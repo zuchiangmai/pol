@@ -86,6 +86,7 @@ test("the views read the calendar and the honoured records at once", async () =>
     city: true,
     venue: "v1",
     kind: null,
+    pending: false,
   });
   expect(now(api).status?.events[e.id]).toEqual({ state: "sent", url: "https://sola.day/event/detail/5" });
   expect(now(api).reviewer).toBe(true);
@@ -135,6 +136,7 @@ test("a reviewer sets the rule, picks an event with its venue, follows a group a
     city: true,
     venue: "v1",
     kind: "talk",
+    pending: false,
   });
 
   const group = { id: "77", name: "builders", nickname: "Builders" };
@@ -327,7 +329,7 @@ test("a reading again reads this device alone, and the parts that did not change
   expect(refresh).not.toHaveBeenCalled();
   const after = now(api);
   expect(after).not.toBe(was);
-  expect(after.picks.get(talk.id)).toEqual({ host: false, city: false, venue: null, kind: null });
+  expect(after.picks.get(talk.id)).toEqual({ host: false, city: false, venue: null, kind: null, pending: false });
   expect(after.events).toBe(was.events);
   expect(after.follows).toBe(was.follows);
   expect(after.rule).toBe(was.rule);

@@ -173,13 +173,26 @@ function Cell({
 }): ReactNode {
   const { b } = cell;
   const on = !!sel?.has(b.id);
-  const cls = `ar-pick ar-wc k-${cell.kind}${cell.wide ? " wide" : ""}${pick ? " picking" : ""}${on ? " on" : ""}${b.state === "hide" ? " hid" : ""}${b.private ? " mine" : ""}`;
+  const cls = `ar-pick ar-wc k-${cell.kind}${cell.wide ? " wide" : ""}${pick ? " picking" : ""}${on ? " on" : ""}${b.state === "hide" || b.waiting ? " hid" : ""}${b.private ? " mine" : ""}`;
   const by = [sharerName(b.sharer, names), ago(b.at)].filter(Boolean).join(" · ");
+  const tags = b.in.flatMap((x) => {
+    const e = x.chan === c?.id ? undefined : w.chans.get(x.chan);
+    return e?.kind === "event" ? [e] : [];
+  });
   const inner = (
     <>
       <Face cell={cell} c={c} tapes={tapes} reports={reports} useFile={useFile} t={t} />
       <span className="ar-wc-cap">
         {cell.kind === "text" ? null : <b className="ar-wc-t">{nameOf(b, c, t)}</b>}
+        {tags.length ? (
+          <span className="ar-wc-evs">
+            {tags.map((x) => (
+              <span key={x.id} className="ar-wc-ev" dir="auto">
+                {x.title || t("未命名")}
+              </span>
+            ))}
+          </span>
+        ) : null}
         <span className="ar-wc-h">
           <span className="ar-wc-by">{by}</span>
           <Unsent pending={!!b.pending} />
@@ -191,7 +204,11 @@ function Cell({
           <span className="sr">{t("不公开")}</span>
         </span>
       ) : null}
-      {b.state === "hide" ? <span className="ar-hid">{t("已隐藏")}</span> : null}
+      {b.state === "hide" ? (
+        <span className="ar-hid">{t("已隐藏")}</span>
+      ) : b.waiting ? (
+        <span className="ar-hid wait">{t("待收录")}</span>
+      ) : null}
       {pick ? <span className="ar-check" aria-hidden="true" /> : null}
     </>
   );

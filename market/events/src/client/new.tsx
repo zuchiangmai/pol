@@ -1,12 +1,32 @@
-import { CONTACT_CHANNELS, defaultHostApplyDef, isStandIn, recordSlug, validateFormAnswers, verifiedHostsOf } from "@pol/app-kit";
+import {
+  CAPABILITY_IDS,
+  type CapabilityId,
+  CONTACT_CHANNELS,
+  defaultHostApplyDef,
+  isStandIn,
+  recordSlug,
+  validateFormAnswers,
+  verifiedHostsOf,
+} from "@pol/app-kit";
+import type { InternalRoute } from "@pol/contract/routes";
 import { shortName } from "@pol/ui";
 import { Button } from "@pol/ui-kit/button";
 import { FormRenderer } from "@pol/ui-kit/form-renderer";
 import { TagInput } from "@pol/ui-kit/tag-input";
 import { Textarea } from "@pol/ui-kit/textarea";
 import { AlignLeft, Hash, Landmark } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { type Ev, type EvAgendaPart, type EvFields, type Scope, TITLE_MAX } from "../model.ts";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  type CheckinMode,
+  type Created,
+  type Ev,
+  type EvAgendaPart,
+  type EventSlotOwner,
+  type EvFields,
+  type Scope,
+  TITLE_MAX,
+} from "../model.ts";
+import { CapabilityList } from "./capabilities.tsx";
 import {
   CreateWhen,
   type DraftAgendaRow,
@@ -17,6 +37,16 @@ import {
   type RepeatState,
 } from "./create-parts.tsx";
 import { checkDraft, type Draft, draftOf, draftRange, hintsOf, whenWhy } from "./form.tsx";
+import {
+  CAPABILITY_META,
+  type CreateDraft,
+  capabilityOn,
+  capabilityStatuses,
+  decodeDraft,
+  draftKeyOf,
+  encodeDraft,
+  installAddress,
+} from "./jit.ts";
 import { coverOf, hostCandidates, type Kit } from "./kit.ts";
 import {
   buildSeriesDates,
@@ -49,6 +79,42 @@ function initialDraft(like?: Ev): Draft {
   const tz = localTz();
   const day = inputValue(Date.now() + 24 * HOUR, tz).split("T")[0] ?? "";
   return { title: "", about: "", place: "", link: "", tags: [], tz, start: `${day}T19:00`, end: `${day}T21:00` };
+}
+
+function firstOf(like: Ev | undefined, me: string) {
+  const base = like ? like.hosts.filter((x) => !isStandIn(x)) : [];
+  return {
+    d: initialDraft(like),
+    repeat: { mode: "none", count: 4, skipped: [] } satisfies RepeatState,
+    agenda: initialAgenda(like),
+    hosts: me ? [...new Set([me, ...base])] : base,
+    rules: { approve: !!like?.approve, plan: like?.plan ?? null } satisfies Opts,
+    checkin: like?.checkin ?? "off",
+    selected: new Set(like ? CAPABILITY_IDS.filter((id) => capabilityOn(like, id)) : []),
+    cover: like && coverOf(like) ? like.cover : "",
+    style: like ? { tint: like.tint || "", motif: motifOf(like) } : randomStyle(),
+  };
+}
+
+const untouched = <T,>(now: T, was: T, kept: T): T => (now === was ? kept : now);
+
+function formAfter(now: Draft, was: Draft, kept: Draft): Draft {
+  const pick = <K extends keyof Draft>(key: K): Draft[K] => untouched(now[key], was[key], kept[key]);
+  const allDay = pick("allDay");
+  const link = pick("link");
+  const space = pick("space");
+  return {
+    title: pick("title"),
+    start: pick("start"),
+    end: pick("end"),
+    tz: pick("tz"),
+    place: pick("place"),
+    about: pick("about"),
+    tags: pick("tags"),
+    ...(allDay === undefined ? {} : { allDay }),
+    ...(link === undefined ? {} : { link }),
+    ...(space === undefined ? {} : { space }),
+  };
 }
 
 function initialAgenda(like?: Ev): DraftAgendaRow[] {
@@ -100,9 +166,10 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
     return verifiedHostsOf(k.forms.entries, signals).has(me);
   }, [me, c, k.forms.verifiedHosts, k.forms.entries, k.world]);
   const polis = c?.id ?? "";
-  const [d, setD] = useState<Draft>(() => initialDraft(like));
-  const [repeat, setRepeat] = useState<RepeatState>({ mode: "none", count: 4, skipped: [] });
-  const [agenda, setAgenda] = useState<readonly DraftAgendaRow[]>(() => initialAgenda(like));
+  const [first] = useState(() => firstOf(like, me));
+  const [d, setD] = useState<Draft>(first.d);
+  const [repeat, setRepeat] = useState<RepeatState>(first.repeat);
+  const [agenda, setAgenda] = useState<readonly DraftAgendaRow[]>(first.agenda);
   const [scopePick, setScope] = useState<string | null>(null);
   const defaultScope: Scope = canPublishCalendar ? (like?.scope === "polis" && !resident ? "public" : (like?.scope ?? "public")) : "link";
   const scope = scopePick ? scopeOf(scopePick) : defaultScope;
@@ -127,25 +194,20 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
     };
   });
   const [vettingCheck, setVettingCheck] = useState(false);
-  const [hosts, setHosts] = useState<readonly string[]>(() => {
-    const base = like ? like.hosts.filter((x) => !isStandIn(x)) : [];
-    const merged = me ? [...new Set([me, ...base])] : base;
-    return merged;
-  });
-  const [opts, setOpts] = useState<Opts>({
-    approve: !!like?.approve,
-    plan: like?.plan ?? null,
-    checkin: like?.checkin ?? "off",
-    live: !!like?.live,
-  });
+  const [hosts, setHosts] = useState<readonly string[]>(first.hosts);
+  const [rules, setRules] = useState<Opts>(first.rules);
+  const [checkin, setCheckin] = useState<CheckinMode>(first.checkin);
+  const [selected, setSelected] = useState<ReadonlySet<CapabilityId>>(first.selected);
+  const [focus, setFocus] = useState<CapabilityId | undefined>(undefined);
+  const [keptCover, setKeptCover] = useState<CreateDraft["cover"]>(null);
   const [err, setErr] = useState<{ readonly msg: string; readonly check: boolean; readonly field?: "title" | "place" }>({
     msg: "",
     check: false,
   });
   const [busy, setBusy] = useState(false);
-  const [cover, setCover] = useState(() => (like && coverOf(like) ? like.cover : ""));
+  const [cover, setCover] = useState(first.cover);
   const [file, setFile] = useState<File | null>(null);
-  const [style, setStyle] = useState(() => (like ? { tint: like.tint || "", motif: motifOf(like) } : randomStyle()));
+  const [style, setStyle] = useState(first.style);
 
   const titleRef = useRef<HTMLTextAreaElement>(null);
   const placeRef = useRef<HTMLInputElement>(null);
@@ -159,7 +221,68 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
     },
     [local, a],
   );
-  const kept = !local && like && cover ? coverOf(like) : null;
+  const kept = local ? null : keptCover && cover === keptCover.cid ? keptCover : like && cover ? coverOf(like) : null;
+  const draftKey = draftKeyOf(like?.id);
+  const here: InternalRoute = like ? `/events/new/copy/${like.id}` : "/events/new";
+  const rows = useMemo(() => capabilityStatuses(k.apps, (id) => selected.has(id)), [k.apps, selected]);
+  const toolboxOwner = useMemo<EventSlotOwner>(
+    () => ({ event: { city: polis, event: draftKey }, sub: draftKey, phase: "before", surface: "create", role: "host", from: here }),
+    [polis, draftKey, here],
+  );
+  const edited = useRef(false);
+  useLayoutEffect(() => {
+    edited.current =
+      d !== first.d ||
+      agenda !== first.agenda ||
+      repeat !== first.repeat ||
+      scopePick !== null ||
+      hosts !== first.hosts ||
+      rules !== first.rules ||
+      checkin !== first.checkin ||
+      selected !== first.selected ||
+      style !== first.style ||
+      cover !== first.cover ||
+      file !== null;
+  });
+  const restored = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (restored.current) return;
+    restored.current = true;
+    void a.draft(draftKey).then(
+      (text) => {
+        if (text === "" || !mounted.current) return;
+        const back = decodeDraft(text);
+        if (back) {
+          const { scope: keptScope, cover: keptCoverRef } = back;
+          setD((now) => formAfter(now, first.d, back.form));
+          setAgenda((now) => untouched(now, first.agenda, back.agenda));
+          setRepeat((now) => untouched(now, first.repeat, back.repeat));
+          if (keptScope) setScope((now) => now ?? keptScope);
+          setHosts((now) => untouched(now, first.hosts, back.hosts));
+          setRules((now) => untouched(now, first.rules, back.rules));
+          setCheckin((now) => untouched(now, first.checkin, back.checkin));
+          setSelected((now) => untouched(now, first.selected, new Set(back.selected)));
+          setStyle((now) => untouched(now, first.style, back.style));
+          if (keptCoverRef) {
+            setKeptCover(keptCoverRef);
+            setCover((now) => untouched(now, first.cover, keptCoverRef.cid));
+          }
+          if (!edited.current) setFocus(back.focus);
+        }
+        void a.keepDraft(draftKey, "").catch(() => undefined);
+      },
+      () => {
+        if (mounted.current) k.toast(t("没能读回刚才的草稿，它还留在这台设备上，可刷新再试"), true);
+      },
+    );
+  }, [a, draftKey, first, k, t]);
   const needsVetting = !!c && c.loaded && scope !== "link" && !resident && !c.reviewer && !verifiedHost;
   const review = !!c && scope !== "link" && !resident && !c.reviewer && (!verifiedHost || c.allowVisitors === false);
   const vettingErrors = useMemo(() => {
@@ -170,7 +293,8 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
     return out;
   }, [needsVetting, vettingCheck, vettingDef, vettingValues, t]);
   const all = k.world;
-  const hints = useMemo(() => hintsOf([...all.values()], me, c, a.places), [all, me, c, a.places]);
+  const spacesOn = k.apps.some((x) => x.name === "spaces" && x.enabled);
+  const hints = useMemo(() => hintsOf([...all.values()], me, c, a.places, spacesOn), [all, me, c, a.places, spacesOn]);
   const owner = useMemo(() => ({ sub: polis, scope, review }), [polis, scope, review]);
 
   const [sDay = "", sTime = "19:00"] = d.start.split("T");
@@ -237,6 +361,7 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
     }
 
     const hostList = [...new Set(hosts.filter((x) => x.trim() !== ""))];
+    const switchOn = rows.filter((r) => r.setup === "ready" && selected.has(r.id)).map((r) => r.id);
     const hasCustomHosts = like ? true : hostList.length > 1 || (hostList[0] !== undefined && hostList[0] !== me);
     const agendaParts = buildAgendaParts(agenda, sDay, w.start, d.tz);
     const linkVal = (d.link ?? "").trim();
@@ -251,14 +376,10 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
       ...(resolvedSpace ? { space: resolvedSpace } : {}),
       ...(d.tags.length ? { tags: cleanTags(d.tags) } : like?.tags.length ? { tags: [] } : {}),
       ...(agendaParts.length > 0 || like?.agenda.length ? { agenda: agendaParts } : {}),
-      ...(opts.approve ? { approve: true } : {}),
-      ...(opts.plan ? { plan: opts.plan } : {}),
-      ...(opts.checkin && opts.checkin !== "off"
-        ? { checkin: opts.checkin }
-        : like?.checkin && like.checkin !== "off"
-          ? { checkin: "off" }
-          : {}),
-      ...(opts.live ? { live: true } : like?.live ? { live: false } : {}),
+      ...(rules.approve ? { approve: true } : {}),
+      ...(rules.plan ? { plan: rules.plan } : {}),
+      ...(checkin !== "off" ? { checkin } : like?.checkin && like.checkin !== "off" ? { checkin: "off" } : {}),
+      ...(switchOn.includes("live") ? { live: true } : like?.live ? { live: false } : {}),
       ...(hasCustomHosts ? { hosts: hostList } : {}),
       ...(cover && !file ? { cover } : {}),
       ...(style.tint ? { tint: style.tint } : {}),
@@ -268,6 +389,18 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
     going.current = true;
     setBusy(true);
     setErr({ msg: "", check: false });
+    const made: Created[] = [];
+    const arrive = (): void => {
+      const first = made[0] ? recordSlug(made[0].id, baseBody.title ?? "", [...k.world.keys(), ...made.map((m) => m.id)]) : "";
+      const left = made.reduce((n, m) => n + m.unfinished.length, 0);
+      if (left > 0) {
+        k.toast(t("活动已建好，有 {n} 项没设成，请在设置里再开一次", { n: left }), true);
+        k.go(`/events/${first}/manage/settings`);
+        return;
+      }
+      if (made.length > 1) k.toast(t("已创建 {n} 场系列活动", { n: made.length }));
+      k.go(`/events/${first}`);
+    };
     try {
       const saveVetting = async (createdEventId: string): Promise<void> => {
         if (!needsVetting || !applyDef) return;
@@ -279,9 +412,9 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
         });
       };
       if (activeDates.length <= 1) {
-        const id = like ? await a.copy(like, baseBody, file) : await a.create(baseBody, file);
-        await saveVetting(id);
-        k.go(`/events/${recordSlug(id, baseBody.title ?? "", [...k.world.keys(), id])}`);
+        made.push(like ? await a.copy(like, baseBody, file, switchOn) : await a.create(baseBody, file, switchOn));
+        await saveVetting(made[0]?.id ?? "");
+        arrive();
         return;
       }
       const seriesId = `s-${w.start.toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
@@ -289,8 +422,6 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
       const eDay = (d.end.split("T")[0] ?? "") || sDay;
       const eTime = d.end.split("T")[1] ?? "21:00";
       const spanDays = Math.max(0, Math.round((Date.parse(`${eDay}T00:00Z`) - Date.parse(`${sDay}T00:00Z`)) / (24 * HOUR)));
-      let firstId = "";
-      const createdIds: string[] = [];
       for (const occDay of activeDates) {
         const occStart = d.allDay ? zoned(`${occDay}T00:00`, d.tz) : zoned(`${occDay}T${sTime}`, d.tz);
         const occEndDay = spanDays > 0 ? shiftDay(occDay, spanDays) : occDay;
@@ -304,17 +435,44 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
           ...(uploadedCover ? { cover: uploadedCover } : {}),
           ...(occAgenda.length > 0 ? { agenda: occAgenda } : {}),
         };
-        const createdId = like && !firstId ? await a.copy(like, occBody, null) : await a.create(occBody, null);
-        createdIds.push(createdId);
-        if (!firstId) firstId = createdId;
+        made.push(like && made.length === 0 ? await a.copy(like, occBody, null, switchOn) : await a.create(occBody, null, switchOn));
       }
-      await saveVetting(firstId);
-      k.toast(t("已创建 {n} 场系列活动", { n: activeDates.length }));
-      k.go(`/events/${recordSlug(firstId, baseBody.title ?? "", [...k.world.keys(), ...createdIds])}`);
+      await saveVetting(made[0]?.id ?? "");
+      arrive();
     } catch (x) {
+      const first = made[0];
+      if (first) {
+        k.toast(t("已建好 {n} 场，后面的没建成：{why}", { n: made.length, why: (x as Error).message }), true);
+        k.go(`/events/${recordSlug(first.id, baseBody.title ?? "", [...k.world.keys(), ...made.map((m) => m.id)])}`);
+        return;
+      }
       going.current = false;
       setBusy(false);
       setErr({ msg: (x as Error).message, check: false });
+    }
+  };
+
+  const install = async (id: CapabilityId): Promise<void> => {
+    try {
+      const picked = file ? { cid: await a.uploadCover(null, await a.picture(file)), type: file.type } : null;
+      const draft: CreateDraft = {
+        v: 1,
+        form: d,
+        agenda,
+        repeat,
+        scope: scopePick ? scopeOf(scopePick) : null,
+        hosts,
+        rules,
+        checkin,
+        selected: [...selected],
+        style,
+        cover: picked ?? (keptCover && cover === keptCover.cid ? keptCover : null),
+        focus: id,
+      };
+      await a.keepDraft(draftKey, encodeDraft(draft));
+      k.go(installAddress(CAPABILITY_META[id].app, here));
+    } catch (x) {
+      k.toast((x as Error).message, true);
     }
   };
 
@@ -424,12 +582,12 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
         <div className="ev-fbox ev-about-card">
           <div className="ev-about-card-h">
             <AlignLeft className="ev-opt-i" aria-hidden />
-            <span>{t("介绍")}</span>
+            <span>{t("活动介绍")}</span>
             <span className="ev-about-count">{d.about.length}/4000</span>
           </div>
           <Textarea
             className="ev-about-inline"
-            aria-label={t("介绍")}
+            aria-label={t("活动介绍")}
             placeholder={t("添加活动介绍（选填）")}
             maxLength={4000}
             rows={3}
@@ -466,8 +624,27 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
 
         <HostsPicker k={k} hosts={hosts} candidates={people} onChange={setHosts} />
 
-        <h4 className="ev-form-sec">{t("活动选项")}</h4>
-        <Options t={t} value={opts} onChange={setOpts} planHint={t("仅作参考，不限制报名")} />
+        <h4 className="ev-form-sec">{t("报名规则")}</h4>
+        <Options t={t} value={rules} onChange={setRules} planHint={t("仅作参考，不限制报名")} />
+
+        <h4 className="ev-form-sec">{t("本场启用")}</h4>
+        <CapabilityList
+          t={t}
+          rows={rows}
+          checkin={checkin}
+          onCheckin={setCheckin}
+          onSwitch={(id, on) =>
+            setSelected((was) => {
+              const next = new Set(was);
+              if (on) next.add(id);
+              else next.delete(id);
+              return next;
+            })
+          }
+          onInstall={(id) => void install(id)}
+          focus={focus}
+          toolbox={k.renderSlot("events.toolbox", toolboxOwner)}
+        />
 
         <section className="ev-fbox ev-pub-box" aria-label={t("发布去向")}>
           {k.city ? (

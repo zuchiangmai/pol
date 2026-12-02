@@ -29,7 +29,7 @@ test("the new-event form names its Visibility control by the words it shows", ()
 test("Live sealing sheet and Archive report view resolve English translations", () => {
   const tl = domain("live");
   const ta = domain("archive");
-  expect([tl("现场讨论"), tl("更新报告"), tl("自动拟一句")]).toEqual(["Live Discussion", "Update Report", "Draft Summary"]);
+  expect([tl("现场讨论"), tl("自动拟一句")]).toEqual(["Live Discussion", "Draft Summary"]);
   expect([ta("现场"), ta("{people} 人参与 · {says} 条想法", { people: 12, says: 5 }), ta("其余 {n} 条想法", { n: 3 })]).toEqual([
     "Live",
     "12 participated · 5 thoughts",

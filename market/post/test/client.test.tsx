@@ -86,6 +86,7 @@ test("post interface plugin registers into main when model arrives and unregiste
     sources: {
       studio: cell(SNAP),
       tile: cell({ waiting: 0, label: "", unread: false }),
+      events: cell({ loaded: true, rows: new Map() }),
     },
     createDraft: async () => "d2",
     saveDraft: async () => {},
@@ -114,6 +115,7 @@ test("post interface plugin registers into main when model arrives and unregiste
     loadTapeQuotes: async () => [],
     updateMaterialPrefs: async () => {},
     createDraftFromRefs: async () => "d4",
+    createEventDraft: async () => "d5",
     splitTextToSegments: async (_, text) => [text],
   };
 

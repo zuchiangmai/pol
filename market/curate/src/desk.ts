@@ -1,6 +1,7 @@
 import {
   type AppContext,
   approvedHostSinceFromReviews,
+  cleanLine,
   compareCid,
   derive,
   type EventBody,
@@ -17,6 +18,8 @@ import {
   parseRef,
   Reviews,
   refusal,
+  refused,
+  reviewDecisionOf,
   summarizeEventFeedback,
   type Tile,
   Trash,
@@ -24,6 +27,9 @@ import {
   verifiedEventSignalsOf,
   verifiedHostSinceOf,
 } from "@pol/app-kit";
+import type { ActionError, ActionOutcome } from "@pol/contract/outcome";
+import { actionErrorOf } from "@pol/contract/outcome";
+import type { ReviewEventInput } from "@pol-market/events";
 import {
   type CurateCity,
   type CurateEvent,
@@ -43,6 +49,27 @@ import { curateFormsUnit, curateUnit } from "./units.ts";
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
 
 const ARCHIVED = "这场活动来自旧版，发起人还没有升级，保持旧版的审核结果。";
+const ERR_NO_EVENT = "找不到这场活动";
+const ERR_OFFICE = "仅协调者和策展人可访问";
+const ERR_CLOSED = "这座城已关闭，不能再审核活动。";
+
+type Refusal = Readonly<{ ok: false; error: ActionError }>;
+
+type Verdict = Readonly<{ city: string; event: string; body: { readonly ok: boolean; readonly why?: string } }>;
+
+const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> => typeof v === "object" && v !== null;
+
+function verdictOf(input: unknown): Refusal | Readonly<{ ok: true; data: Verdict }> {
+  if (!isRecord(input)) return refused("invalid", ERR_NO_EVENT, "key");
+  const raw = input;
+  const key = raw.key;
+  if (typeof key !== "object" || key === null || !("city" in key) || !("event" in key)) return refused("invalid", ERR_NO_EVENT, "key");
+  const { city, event } = key;
+  if (typeof city !== "string" || typeof event !== "string" || event === "") return refused("invalid", ERR_NO_EVENT, "key");
+  const decision = reviewDecisionOf(raw, WHY_MAX);
+  if (!decision.ok) return decision;
+  return { ok: true, data: { city, event, body: decision.data } };
+}
 
 /** V0.2's cleanPlaces: trimmed, cut to PLACE_MAX, each once, at most PLACES_MAX. */
 export const cleanPlaces = (list: readonly string[]): string[] =>
@@ -362,18 +389,35 @@ export function deskOf(ctx: Ctx): CurateModel {
     snap.getSnapshot();
     const now = ctx.city.source.getSnapshot();
     const me = now.me ?? "";
-    if (me === "" || !read?.reviewers.has(me) || read.city === null || read.city.id !== now.did) throw new Error("仅协调者和策展人可访问");
+    if (me === "" || !read?.reviewers.has(me) || read.city === null || read.city.id !== now.did) throw new Error(ERR_OFFICE);
     return now.did;
   };
   const open = (e: CurateEvent): void => {
     if (e.archived === true || read?.world.get(e.id)?.archived === true) throw new Error(ARCHIVED);
   };
-  const judge = async (list: readonly CurateEvent[], body: { ok: boolean; why?: string }): Promise<boolean> => {
+  const decide = async (ids: readonly string[], body: Verdict["body"]): Promise<Refusal | undefined> => {
     await localReady(slice);
-    const to = office();
-    for (const e of list) open(e);
-    for (const e of list) await Reviews.put(ctx.store, { key: e.id, to, body });
+    snap.getSnapshot();
+    const view = ctx.city.source.getSnapshot();
+    const me = view.me ?? "";
+    if (me === "" || !read?.reviewers.has(me) || read.city?.id !== view.did) return refused("forbidden", ERR_OFFICE);
+    if (view.closed !== undefined) return refused("forbidden", ERR_CLOSED);
+    for (const id of ids) {
+      const e = read.world.get(id);
+      if (!e || e.trash !== null) return refused("not_found", ERR_NO_EVENT);
+      if (e.archived === true) return refused("forbidden", ARCHIVED);
+    }
+    for (const id of ids) await Reviews.put(ctx.store, { key: id, to: view.did, body });
     await localReady(slice);
+    return undefined;
+  };
+  const judge = async (list: readonly CurateEvent[], body: Verdict["body"]): Promise<boolean> => {
+    if (list.length === 0) return false;
+    const no = await decide(
+      list.map((e) => e.id),
+      body,
+    );
+    if (no) throw new Error(no.error.messageKey);
     return true;
   };
   const setPlaces = async (list: readonly string[]): Promise<boolean> => {
@@ -387,10 +431,23 @@ export function deskOf(ctx: Ctx): CurateModel {
     snap.getSnapshot();
     return read?.city?.places ?? [];
   };
+  const reviewEvent = async (input: ReviewEventInput): Promise<ActionOutcome> => {
+    const said = verdictOf(input);
+    if (!said.ok) return said;
+    await localReady(slice);
+    const view = ctx.city.source.getSnapshot();
+    if (view.did === "" || said.data.city !== view.did) return refused("not_found", ERR_NO_EVENT);
+    try {
+      return (await decide([said.data.event], said.data.body)) ?? { ok: true, data: undefined };
+    } catch (err) {
+      return { ok: false, error: actionErrorOf(err) };
+    }
+  };
 
   return {
     sources: { curate: snap, forms: formsSnap },
     tile,
+    reviewEvent,
     async pass(list, note = "") {
       if (list.length === 0) return false;
       await Promise.all([localReady(slice), localReady(formSlice)]);
@@ -421,7 +478,7 @@ export function deskOf(ctx: Ctx): CurateModel {
       await Promise.all([localReady(slice), localReady(formSlice)]);
       const snapForms = formsSnap.getSnapshot();
       const vetting = snapForms.vetting ?? snapForms.applications;
-      const said = why.trim().slice(0, WHY_MAX);
+      const said = cleanLine(why).slice(0, WHY_MAX);
       const ok = await judge(list, said === "" ? { ok: false } : { ok: false, why: said });
       if (!ok) return false;
       const to = office();

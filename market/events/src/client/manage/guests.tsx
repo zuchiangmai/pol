@@ -6,17 +6,19 @@ import { Menu } from "@pol/ui-kit/menu";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@pol/ui-kit/select";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { Textarea } from "@pol/ui-kit/textarea";
+import { Unsent } from "@pol/ui-kit/unsent";
 import { offsetText } from "@pol/ui-kit/zone-picker";
 import { ChevronDown, Download, Search, UserPlus, X } from "lucide-react";
-import { Fragment, type ReactNode, useEffect, useState } from "react";
-import { type Ev, type Person, WHY_MAX } from "../../model.ts";
+import { Fragment, type ReactNode, useEffect, useMemo, useState } from "react";
+import { type BatchGuestsOutcome, type Ev, type GuestsInput, type Person, WHY_MAX } from "../../model.ts";
+import { eventKeyOf } from "../../select.ts";
 import type { PageProps } from "../event.tsx";
-import { evSlug, isAccountHost, type Kit, type T } from "../kit.ts";
+import { errorText, evSlug, isAccountHost, type Kit, type T } from "../kit.ts";
 import { clock, localTz, mdLabel, wall, wallFmt } from "../lib/ev.ts";
 import { SHORT_ID, sourceOf, twins } from "../lib/people.ts";
 import { Count, Mark, tone } from "../parts.tsx";
-import { guestsCsv, KIND } from "./csv.ts";
-import { Panel } from "./ui.tsx";
+import { exportGuests, KIND } from "./csv.ts";
+import { GuestMark, manageHome, Panel, snapOfKit, type Undone, undone } from "./ui.tsx";
 
 type Filter = { readonly k: string; readonly name: string; readonly has: (p: Person) => boolean; readonly sub?: boolean };
 const FILTERS = (t: T): Filter[] => [
@@ -38,6 +40,13 @@ const OK = (t: T) => t("通过", { $ctx: "按钮：通过报名" });
 const NO = (t: T) => t("不通过", { $ctx: "按钮：不通过报名" });
 const CHECK = (t: T) => t("签到", { $ctx: "按钮：给这个人手动签到" });
 const UNCHECK = (t: T) => t("撤销签到");
+const undoneHead = (t: T, left: readonly Undone[]): string => {
+  const again = left.filter((x) => x.retryable).length;
+  if (again === left.length) return t("{n} 人未完成，仍为选中，可再试一次", { n: left.length });
+  if (again === 0) return t("{n} 人未完成", { n: left.length });
+  return t("{n} 人未完成，其中 {m} 人仍为选中，可再试一次", { n: left.length, m: again });
+};
+
 const NEXT = (t: T): Record<string, [string, string][]> => ({
   pending: [
     ["ok", OK(t)],
@@ -86,25 +95,35 @@ export function Guests({ k, e, run, part = "" }: PageProps & { readonly part?: s
   const [sel, setSel] = useState<Set<string>>(() => new Set());
   const [open, setOpen] = useState("");
   const [no, setNo] = useState<string[]>([]);
-  const all = [...e.people.values()];
-  const keep = (filters.find((f) => f.k === on) ?? filters[0])?.has ?? (() => true);
+  const [left, setLeft] = useState<readonly Undone[]>([]);
+  const all = useMemo(() => [...e.people.values()], [e.people]);
+  const tally = useMemo(() => new Map(FILTERS(t).map((f) => [f.k, all.filter(f.has).length])), [all, t]);
   const [q, setQ] = useState("");
   const want = q.trim().toLowerCase();
-  const people = all.filter(keep).filter((p) => !want || k.nameOf(p.who).toLowerCase().includes(want) || p.who.startsWith(want));
+  const { nameOf } = k;
+  const people = useMemo(() => {
+    const keep = (FILTERS(t).find((f) => f.k === on) ?? FILTERS(t)[0])?.has ?? (() => true);
+    return all.filter((p) => keep(p) && (!want || nameOf(p.who).toLowerCase().includes(want) || p.who.startsWith(want)));
+  }, [all, on, want, nameOf, t]);
   const [page0, setPage] = useState(0);
   useEffect(() => {
     void on;
     setSel(new Set());
+    setLeft([]);
     setPage(0);
   }, [on]);
   const pages = Math.max(1, Math.ceil(people.length / PAGE)),
     page = Math.min(page0, pages - 1),
     shown = people.slice(page * PAGE, (page + 1) * PAGE);
-  const same = twins(
-    people.map((p) => p.who),
-    (who) => k.nameOf(who),
+  const same = useMemo(
+    () =>
+      twins(
+        people.map((p) => p.who),
+        (who) => nameOf(who),
+      ),
+    [people, nameOf],
   );
-  const picked = people.filter((p) => sel.has(p.who));
+  const picked = useMemo(() => people.filter((p) => sel.has(p.who)), [people, sel]);
   const pageOn = shown.length > 0 && shown.every((p) => sel.has(p.who));
   const pageSome = !pageOn && shown.some((p) => sel.has(p.who));
   const flip = (whos: readonly string[], add: boolean): void =>
@@ -122,30 +141,35 @@ export function Guests({ k, e, run, part = "" }: PageProps & { readonly part?: s
     toCheck = of("going"),
     toUncheck = of("checked");
   const held = on === "checked" ? 0 : toUncheck.length;
-  const bulk = (fn: (e: Ev, whos: readonly string[]) => Promise<unknown>, whos: readonly string[]): (() => void) =>
-    run(async () => {
-      await fn(e, whos);
-      setSel(new Set());
-    });
+  const key = eventKeyOf(e);
+  const settle = (out: BatchGuestsOutcome): void => {
+    const still = undone(k, out);
+    setLeft(out.items.length > 1 ? still : []);
+    setSel(new Set(still.filter((x) => x.retryable).map((x) => x.who)));
+  };
+  const bulk = (fn: (input: GuestsInput) => Promise<BatchGuestsOutcome>, whos: readonly string[]): (() => void) =>
+    run(async () => settle(await fn({ key, whos })));
   const reject = (why: string): void =>
     run(async () => {
-      const checked = no.filter((who) => e.people.get(who)?.status === "checked");
-      if (checked.length) await k.a.uncheckMany(e, checked);
-      await k.a.decide(e, no, false, why);
-      setSel(new Set());
+      settle(await k.a.decide({ key, whos: no, decision: "decline", reason: why, uncheck: true }));
       setNo([]);
     })();
-  const act = (p: Person, key: string): void =>
-    key === "no"
+  const act = (p: Person, what: string): void =>
+    what === "no"
       ? setNo([p.who])
-      : run(() => (key === "ok" ? k.a.decide(e, [p.who], true) : key === "check" ? k.a.checkIn(e, p.who, {}) : k.a.uncheck(e, p.who)))();
+      : run(async () => {
+          if (what === "ok") undone(k, await k.a.decide({ key, whos: [p.who], decision: "approve" }));
+          else if (what === "check") await k.a.checkIn(e, p.who, {});
+          else await k.a.uncheck(e, p.who);
+        })();
   const one = e.people.get(open);
   const csv = (): void => {
-    const title = (e.title || t("未命名"))
-      .replace(/[\\/:*?"<>|]+/g, " ")
-      .trim()
-      .slice(0, 60);
-    const dump = k.a.save(`${t("{title} 名单", { title })}.csv`, guestsCsv(t, e, k.nameOf), "text/csv");
+    const out = exportGuests(t, snapOfKit(k), key, k.nameOf);
+    if (!out.ok) {
+      k.toast(errorText(out.error), true);
+      return;
+    }
+    const dump = k.a.save(out.data.name, out.data.text, "text/csv");
     if (dump) k.open({ kind: "dump", dump });
   };
   return (
@@ -162,8 +186,8 @@ export function Guests({ k, e, run, part = "" }: PageProps & { readonly part?: s
       </div>
       <div className="ev-filters">
         <fieldset className="ev-seg" aria-label={t("按状态筛选", { $ctx: "名单上的一排筛选" })}>
-          {filters.map(({ k: key, name, has, sub }) => {
-            const n = all.filter(has).length;
+          {filters.map(({ k: key, name, sub }) => {
+            const n = tally.get(key) ?? 0;
             return (
               <Fragment key={key}>
                 <button
@@ -180,6 +204,19 @@ export function Guests({ k, e, run, part = "" }: PageProps & { readonly part?: s
           })}
         </fieldset>
       </div>
+      {left.length ? (
+        <div className="ev-undone" role="status">
+          <p className="ev-undone-h">{undoneHead(t, left)}</p>
+          <ul className="plain">
+            {left.map((x) => (
+              <li key={x.who}>
+                <span className="ev-name">{k.nameOf(x.who)}</span>
+                <span className="m">{x.why}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       <Panel className="ev-roster">
         <div className="ev-search">
           <Search aria-hidden />
@@ -232,12 +269,17 @@ export function Guests({ k, e, run, part = "" }: PageProps & { readonly part?: s
                       aria-label={k.nameOf(p.who)}
                       onChange={() => flip([p.who], !sel.has(p.who))}
                     />
-                    <button type="button" className="ev-who ev-who-b" onClick={() => setOpen(p.who)}>
-                      <Mark who={p.who} size={28} />
-                      <span className="ev-name">{k.nameOf(p.who)}</span>
-                      {same.has(p.who) ? <span className="mono ev-id">{p.who.slice(0, SHORT_ID)}</span> : null}
-                    </button>
+                    <span className="ev-roster-name">
+                      <button type="button" className="ev-who ev-who-b" onClick={() => setOpen(p.who)}>
+                        <Mark who={p.who} size={28} />
+                        <span className="ev-name">{k.nameOf(p.who)}</span>
+                        {same.has(p.who) ? <span className="mono ev-id">{p.who.slice(0, SHORT_ID)}</span> : null}
+                        <Unsent pending={!!p.pending} />
+                      </button>
+                      <GuestMark k={k} e={e} who={p.who} at="row" from={`${manageHome(k, e)}/guests`} className="ev-roster-x" />
+                    </span>
                     <Menu
+                      tone="warm"
                       trigger={
                         <button
                           type="button"
@@ -248,6 +290,7 @@ export function Guests({ k, e, run, part = "" }: PageProps & { readonly part?: s
                           <ChevronDown aria-hidden />
                         </button>
                       }
+                      className="ev-sheet"
                       items={(next[p.status] ?? []).map(([key, label]) => ({ label, danger: key === "no", onSelect: () => act(p, key) }))}
                     />
                     <span className="m ev-at">{ts !== null ? when(e, ts, k.now) : ""}</span>
@@ -285,7 +328,7 @@ export function Guests({ k, e, run, part = "" }: PageProps & { readonly part?: s
           }
         >
           {toOk.length ? (
-            <Button variant="primary" onClick={bulk((x, whos) => k.a.decide(x, whos, true), toOk)}>
+            <Button variant="primary" onClick={bulk((input) => k.a.decide({ ...input, decision: "approve" }), toOk)}>
               {t("通过（{n}）", { n: toOk.length, $ctx: "批量按钮：通过勾了的人里待审批、未通过的几个" })}
             </Button>
           ) : null}
@@ -327,10 +370,12 @@ function NoSheet({
   const title = whos.length === 1 ? t("不通过「{name}」？", { name: k.nameOf(whos[0] ?? "") }) : t("不通过 {n} 人？", { n: whos.length });
   return (
     <Sheet
+      tone="warm"
       open
       onOpenChange={(on) => (on ? null : close())}
       title={title}
       closeLabel={t("关闭")}
+      className="ev-sheet"
       actions={
         <>
           <Button variant="ghost" onClick={close}>
@@ -406,11 +451,12 @@ function Guest({
           </li>
         ))}
       </ul>
+      <GuestMark k={k} e={e} who={p.who} at="detail" from={`${manageHome(k, e)}/guests`} />
       <Select value="" onValueChange={act}>
         <SelectTrigger className="ev-guest-st" aria-label={t("状态")}>
           <SelectValue placeholder={state[p.status]} />
         </SelectTrigger>
-        <SelectContent align="start">
+        <SelectContent tone="warm" align="start" className="ev-sheet">
           {(NEXT(t)[p.status] ?? []).map(([key, label]) => (
             <SelectItem key={key} value={key}>
               {label}

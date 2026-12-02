@@ -2,6 +2,7 @@ import {
   blobSchema,
   EMPTY_PATHS,
   entriesOf,
+  eventHeldUnit,
   type HeldRecord,
   type Infer,
   type Item,
@@ -205,4 +206,9 @@ export function resolveSocialGrants(entries: readonly SocialGrantEntry[], city: 
     }
   }
   return [...winners.values()].filter((g) => g.shared && (g.members.length > 0 || g.roles.length > 0));
+}
+
+/** The city's event records 发布 reads its events from (calendarFromHeld), under its own key. */
+export function postEventsUnit(city: string): Unit<Paths<HeldRecord>, readonly HeldRecord[]> {
+  return eventHeldUnit(city, "post.events");
 }

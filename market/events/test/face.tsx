@@ -1,8 +1,8 @@
 import { type Cell, cell } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
-import { shortName } from "@pol/ui";
+import { type AppEntry, shortName } from "@pol/ui";
 import { hookOf, standardKit } from "@pol/ui/testing";
-import { act } from "react";
+import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { EventsActions, EventsDevice, EventsProps, NameOf } from "../src/client/kit.ts";
 import { EventsPage } from "../src/client/page.tsx";
@@ -31,7 +31,13 @@ export interface Setting {
   readonly useCity?: EventsProps["useCity"];
   readonly renderSlot?: EventsProps["renderSlot"];
   readonly title?: string;
+  /** The apps on this device besides 活动; those pol turns on by default when not given. */
+  readonly apps?: readonly string[];
 }
+
+/** The apps pol turns on by default that bring an event capability. */
+export const DEFAULT_APPS: readonly string[] = ["live", "archive", "echo"];
+const appOf = (name: string, title = name): AppEntry => ({ id: `pol/${name}`, name, title, publisher: "pol", enabled: true });
 
 /** The page as drawn, and what reached the model and the root from it. */
 export interface Drawn {
@@ -52,6 +58,28 @@ export interface Drawn {
 
 const NO_SEEN = { since: 0, ids: {} } as const;
 const never = (): Promise<never> => new Promise<never>(() => {});
+
+/**
+ * Slots as dsh draws them: each one an anchor `div[data-slot]` with `display: contents`, there even when nothing fills it,
+ * so a page cannot tell an empty slot by a null.
+ */
+export const anchored =
+  (fill: (name: string, owner: unknown) => ReactNode): EventsProps["renderSlot"] =>
+  (name: string, owner: unknown) => (
+    <div data-slot={name} style={{ display: "contents" }}>
+      {fill(name, owner)}
+    </div>
+  );
+
+const MEDIA = "img, svg, video, audio, canvas, iframe, input, select, textarea, button";
+const drawnIn = (el: Element): boolean => !el.matches("[data-slot-error]") && (el.childNodes.length > 0 || el.matches(MEDIA));
+
+/**
+ * Whether a box around other apps' places shows nothing, as events.css decides it in a browser: every child is a dsh anchor
+ * holding no more than error marks and empty wrappers. happy-dom cannot evaluate that `:has` rule, so the tests ask this.
+ */
+export const takesNoRoom = (el: Element | null | undefined): boolean =>
+  !!el && [...el.children].every((c) => c.matches("[data-slot]") && ![...c.children].some(drawnIn));
 
 /** The snapshot the model would hand for these events. */
 export function snapOf(s: Setting): EventsSnap {
@@ -109,7 +137,6 @@ export async function draw(sub: string, s: Setting): Promise<Drawn> {
     undoCheck: wrote("undoCheck", never),
     uncheck: wrote("uncheck", never),
     uncheckMany: wrote("uncheckMany", never),
-    review: wrote("review", never),
     ticket: async (e) => `os:ticket:${e.id}`,
     readTicket: wrote("readTicket", never),
     uploadCover: wrote("uploadCover", never),
@@ -118,6 +145,10 @@ export async function draw(sub: string, s: Setting): Promise<Drawn> {
     places: async () => [],
     importFrom: wrote("importFrom", never),
     pushTo: wrote("pushTo", never),
+    setCapability: wrote("setCapability", never),
+    saveRules: wrote("saveRules", never),
+    keepDraft: wrote("keepDraft", async () => {}),
+    draft: async () => "",
     submitForm: wrote("submitForm", never),
   };
   for (const [name, fn] of Object.entries(s.actions ?? {})) {
@@ -143,7 +174,7 @@ export async function draw(sub: string, s: Setting): Promise<Drawn> {
     ...s.device,
   };
   const kit = standardKit({
-    useApps: hookOf([{ id: "pol/events", name: "events", title: s.title ?? "活动", publisher: "pol", enabled: true }]),
+    useApps: hookOf([appOf("events", s.title ?? "活动"), ...(s.apps ?? DEFAULT_APPS).map((name) => appOf(name))]),
     ...(s.useFile ? { useFile: s.useFile } : {}),
     ...(s.useCity ? { useCity: s.useCity } : {}),
     go: (to) => void went.push(to),

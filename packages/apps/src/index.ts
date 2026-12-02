@@ -3,7 +3,7 @@ import { MARKET_SHARED } from "@pol/app-kit/platform";
 import type { PolLoader } from "@pol/boot";
 import { field, fields } from "@pol/boot/config";
 import { evaluateBundle, guarded, prepareWorkerPlugin } from "@pol/boot/sandbox";
-import { type Audience, codeCid, forPerson, type Listing, outdated, type Standing } from "@pol/contract/market";
+import { type Audience, codeCid, forPerson, type Listing, outdated, SHORT_NAME, type Standing } from "@pol/contract/market";
 import type {} from "@pol/device";
 import { Cid } from "@pol/zu";
 import { type Context, Service } from "cordis";
@@ -241,6 +241,19 @@ const PREFIX = "@app/";
 const POL = "pol";
 const clientOf = (name: string): string => `@pol-market/${name}/client`;
 const CLIENT = /^@pol-market\/[a-z0-9-]+\/client$/;
+
+const FILLS_MAX = 64;
+
+function fillsField(fills: unknown): { readonly fills?: readonly string[] } {
+  if (!Array.isArray(fills)) return {};
+  const names = fills.filter((name): name is string => typeof name === "string" && SHORT_NAME.test(name));
+  const kept = [...new Set(names)].sort().slice(0, FILLS_MAX);
+  return kept.length > 0 ? { fills: kept } : {};
+}
+
+function sameList(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((item, i) => item === b[i]);
+}
 
 const TILE_WARM_MS = 400;
 
@@ -497,7 +510,7 @@ export class AppsService extends Service {
       desk: listing.desk,
       ...(listing.codeUrl ? { codeUrl: listing.codeUrl } : {}),
       ...(types && types.length > 0 ? { types } : {}),
-      ...(listing.fills && listing.fills.length > 0 ? { fills: [...listing.fills] } : {}),
+      ...fillsField(listing.fills),
       ...(listing.hasTile ? { hasTile: true } : {}),
       enabled,
     };
@@ -714,7 +727,7 @@ export class AppsService extends Service {
                 color,
                 ...(listing.codeUrl ? { code: "", codeUrl: listing.codeUrl } : {}),
                 ...(types && types.length > 0 ? { types } : {}),
-                ...(listing.fills && listing.fills.length > 0 ? { fills: [...listing.fills] } : {}),
+                ...fillsField(listing.fills),
                 ...(listing.hasTile ? { hasTile: true } : {}),
               }
             : a,
@@ -746,11 +759,20 @@ export class AppsService extends Service {
   }
 
   private takeAudience(listing: Listing): void {
-    const said = (x: { readonly for?: readonly Audience[]; readonly desk?: boolean }): string =>
-      `${(x.for ?? []).join(" ")}|${x.desk !== false}`;
     const app = this.roster.apps.find((a) => a.id === listing.id);
-    if (!app || said(app) === said(listing)) return;
-    this.roster.apps = this.roster.apps.map((a) => (a.id === app.id ? { ...a, for: listing.for, desk: listing.desk } : a));
+    if (!app) return;
+    const fills = fillsField(listing.fills);
+    if (
+      sameList(app.for ?? [], listing.for ?? []) &&
+      (app.desk !== false) === (listing.desk !== false) &&
+      sameList(fillsField(app.fills).fills ?? [], fills.fills ?? [])
+    )
+      return;
+    this.roster.apps = this.roster.apps.map((a) => {
+      if (a.id !== app.id) return a;
+      const { fills: _old, ...rest } = a;
+      return { ...rest, for: listing.for, desk: listing.desk, ...fills };
+    });
     this.write();
   }
 

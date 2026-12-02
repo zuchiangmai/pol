@@ -207,11 +207,13 @@ function Door({ k, e, run }: PageProps): ReactNode {
         <p className="meta">{t("未找到此人，可请对方出示门票")}</p>
       )}
       <AlertDialog
+        tone="warm"
         open={!!undo}
         onOpenChange={(open) => open || setUndo("")}
         title={t("撤销「{name}」的签到？", { name: undo ? k.nameOf(undo) : "" })}
         cancelLabel={t("取消")}
         actionLabel={t("撤销签到")}
+        className="ev-sheet"
         onAction={run(() => k.a.undoCheck(e, undo))}
       />
     </section>

@@ -5,6 +5,7 @@ import {
   citySpacesUnit,
   EMPTY_PATHS,
   entriesOf,
+  eventHeldUnit,
   type FormsUnitView,
   formsUnit,
   type HeldRecord,
@@ -243,6 +244,11 @@ export function podTapeUnit(city: string): Unit<Paths<HeldRecord>, readonly Impo
 /** Pure order-invariant fold over visible City Archive and own private Archive materials for `@pol-market/podcast`. */
 export function podMaterialsUnit(city: string): Unit<Paths<HeldRecord>, ArchiveMaterialsFolded> {
   return archiveMaterialsUnit(city, "podcast.materials");
+}
+
+/** The city's event records 播客 reads its events from (calendarFromHeld), under its own key. */
+export function podEventsUnit(city: string): Unit<Paths<HeldRecord>, readonly HeldRecord[]> {
+  return eventHeldUnit(city, "podcast.events");
 }
 
 /** Pure order-invariant fold over city space items, holds, reviews and place lists for `@pol-market/podcast`. */

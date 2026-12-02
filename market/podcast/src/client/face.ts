@@ -1,4 +1,5 @@
 import type { Source } from "@pol/app-kit";
+import type { InternalRoute } from "@pol/contract/routes";
 import type { EntryProps } from "@pol/ui";
 import { chapterTimes } from "../edit.ts";
 import type {
@@ -61,6 +62,8 @@ interface PodcastFace {
   readonly deleteDraft: (draftId: string) => Promise<void>;
   readonly addFiles: (draftId: string, files: readonly File[], as: AddAs) => Promise<void>;
   readonly importTapeTake: (draftId: string, takeKey: string) => Promise<void>;
+  readonly createEventDraft: (event: string) => Promise<string>;
+  readonly backTo: (fallback: InternalRoute) => InternalRoute;
   readonly addKitMusic: (draftId: string, slot: "intro" | "outro") => Promise<void>;
   readonly refreshInputs: () => Promise<void>;
   readonly startRecording: (deviceId?: string) => Promise<void>;
@@ -121,6 +124,7 @@ export function createFace(
     | "deleteDraft"
     | "addSounds"
     | "importTapeTake"
+    | "createEventDraft"
     | "recordExport"
     | "saveShow"
     | "saveSoundKit"
@@ -142,6 +146,7 @@ export function createFace(
     >;
     readonly work: { getSnapshot(): Work; set(v: Work): void } & Source<Work>;
     readonly noise: Noise;
+    readonly backTo: (fallback: InternalRoute) => InternalRoute;
   },
 ): PodcastFace {
   const { recorder, player, inputs, work, noise } = page;
@@ -236,6 +241,8 @@ export function createFace(
     },
 
     importTapeTake: actions.importTapeTake,
+    createEventDraft: actions.createEventDraft,
+    backTo: page.backTo,
 
     async addKitMusic(draftId, slot) {
       const item = model.sources.studio.getSnapshot().soundKit[slot];

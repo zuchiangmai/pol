@@ -1,24 +1,25 @@
 import {
   type CityView,
   calendarFromHeld,
-  Edits,
+  calendarOf,
   EMPTY_PATHS,
   Events,
   entriesOf,
-  calendar as foldCalendar,
+  eventRecordsOf,
+  type FoldedSpaces,
+  foldSpaces,
   type Happening,
   type HeldRecord,
-  HostLists,
   type Item,
-  Joins,
   latest,
   type Paths,
   parseHeld,
   Reviews,
   retractPath,
-  Seen,
+  SpaceHolds,
   SpaceItems,
   SpacePlaces,
+  SpaceReviews,
   Trash,
   type Unit,
   v02FromHeld,
@@ -33,6 +34,10 @@ export interface SolaBoardSlice {
 
 function isRelevant(type: string): boolean {
   return type.startsWith("ev/") || type.startsWith("sola/") || type === "space/item" || type === "v02/link";
+}
+
+function isLayerRelevant(type: string): boolean {
+  return isRelevant(type) || type.startsWith("space/");
 }
 
 /** Pure order-invariant fold unit for Social Layer's board page. */
@@ -67,6 +72,7 @@ export function solaBoardUnit(city: string): Unit<Paths<HeldRecord>, SolaBoardSl
 interface SolaLayerSlice {
   readonly held: ReturnType<typeof parseHeld<typeof Events extends { parse: (r: HeldRecord) => Item<infer T> | undefined } ? T : never>>;
   readonly calendar: (city: CityView) => readonly Happening[];
+  readonly spaces: (city: CityView) => FoldedSpaces;
   readonly binds: ReturnType<typeof parseHeld<typeof Binds extends { parse: (r: HeldRecord) => Item<infer T> | undefined } ? T : never>>;
   readonly rules: ReturnType<typeof parseHeld<typeof Rules extends { parse: (r: HeldRecord) => Item<infer T> | undefined } ? T : never>>;
   readonly picks: ReturnType<typeof parseHeld<typeof Picks extends { parse: (r: HeldRecord) => Item<infer T> | undefined } ? T : never>>;
@@ -86,15 +92,9 @@ interface SolaLayerSlice {
     typeof parseHeld<typeof Reviews extends { parse: (r: HeldRecord) => Item<infer T> | undefined } ? T : never>
   >;
   readonly trash: ReturnType<typeof parseHeld<typeof Trash extends { parse: (r: HeldRecord) => Item<infer T> | undefined } ? T : never>>;
-  readonly spaceItems: ReturnType<
-    typeof parseHeld<typeof SpaceItems extends { parse: (r: HeldRecord) => Item<infer T> | undefined } ? T : never>
-  >;
-  readonly spacePlaces: ReturnType<
-    typeof parseHeld<typeof SpacePlaces extends { parse: (r: HeldRecord) => Item<infer T> | undefined } ? T : never>
-  >;
 }
 
-/** Pure order-invariant fold unit for Social Layer's shared layer (calendar + all sola/* records). */
+/** Pure order-invariant fold unit for Social Layer's shared layer (calendar, the city's spaces, all sola/* records). */
 export function solaLayerUnit(city: string): Unit<Paths<HeldRecord>, SolaLayerSlice> {
   return {
     key: "sola.layer",
@@ -104,27 +104,37 @@ export function solaLayerUnit(city: string): Unit<Paths<HeldRecord>, SolaLayerSl
       { to: city, type: "space/*" },
       { to: city, by: city, type: "v02/link" },
     ],
-    version: 2,
+    version: 3,
     init: () => EMPTY_PATHS,
     apply(state, record, draft) {
-      if (record.header.to !== city || !isRelevant(record.header.type)) return state;
+      if (record.header.to !== city || !isLayerRelevant(record.header.type)) return state;
       return latest(state, record, (r) => r, draft);
     },
     retract: retractPath,
     view(state): SolaLayerSlice {
       const all = entriesOf(state).map((e) => e.value);
+      const v02 = v02FromHeld(all, city);
+      const r = eventRecordsOf(all, city, v02);
       const held = parseHeld(all, Events, city);
-      const joins = parseHeld(all, Joins, city);
-      const seen = parseHeld(all, Seen, city);
-      const edits = parseHeld(all, Edits, city);
-      const hostLists = parseHeld(all, HostLists, city);
       const trash = parseHeld(all, Trash, city);
       const reviewsSigned = parseHeld(all, Reviews, city);
       const grants = parseHeld(all, Autos, city);
+      const spaceItems = parseHeld(all, SpaceItems, city);
+      const spaceHolds = parseHeld(all, SpaceHolds, city);
+      const spaceReviews = parseHeld(all, SpaceReviews, city);
+      const spacePlaces = v02.with(SpacePlaces, parseHeld(all, SpacePlaces, city)).filter((p) => p.key === "list");
+      const calendar = (view: CityView): readonly Happening[] => calendarOf(view, r, { keepBinned: true });
       return {
         held,
-        calendar: (view) =>
-          foldCalendar(view, held, joins, seen, reviewsSigned, { edits, hosts: hostLists, trash, keepBinned: true, grants }),
+        calendar,
+        spaces: (view) =>
+          foldSpaces(view, {
+            items: spaceItems,
+            holds: spaceHolds,
+            reviews: spaceReviews,
+            places: spacePlaces,
+            events: calendarOf(view, r),
+          }),
         binds: parseHeld(all, Binds, city).filter((b) => b.key === "bind"),
         rules: parseHeld(all, Rules, city).filter((r) => r.key === "rule"),
         picks: parseHeld(all, Picks, city),
@@ -136,8 +146,6 @@ export function solaLayerUnit(city: string): Unit<Paths<HeldRecord>, SolaLayerSl
         hosts: parseHeld(all, HostState, city).filter((h) => h.by === city && h.key === "host"),
         reviewsSigned,
         trash,
-        spaceItems: parseHeld(all, SpaceItems, city),
-        spacePlaces: parseHeld(all, SpacePlaces, city),
       };
     },
   };

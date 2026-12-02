@@ -1,7 +1,10 @@
 import {
+  type CityView,
+  calendarFromHeld,
   EMPTY_PATHS,
   entriesOf,
   type HeldRecord,
+  heldInCidOrder,
   type Item,
   isReading,
   latest,
@@ -9,8 +12,9 @@ import {
   type RecordType,
   retractPath,
   type Unit,
+  v02FromHeld,
 } from "@pol/app-kit";
-import { MAX_GRANT_CENTS, MIN_GRANT_CENTS } from "./model.ts";
+import { MAX_GRANT_CENTS, MIN_GRANT_CENTS, type ZutalkEvent } from "./model.ts";
 import type { GrantBody } from "./records.ts";
 
 const DID_RE = /^did:(?:zu|web):[A-Za-z0-9._:%-]+$/;
@@ -53,4 +57,40 @@ export function zutalkUnit(city: string, Grants: RecordType<GrantBody>): Unit<Pa
       return out;
     },
   };
+}
+
+const isEventType = (type: string): boolean => type.startsWith("ev/") || type === "v02/link";
+
+interface ZutalkEventsSlice {
+  readonly all: readonly HeldRecord[];
+  readonly v02: ReturnType<typeof v02FromHeld>;
+}
+
+/** Pure order-invariant fold unit for the city's event records (`ev/*`) and its V0.2 links. */
+export function zutalkEventsUnit(city: string): Unit<Paths<HeldRecord>, ZutalkEventsSlice> {
+  return {
+    key: `zutalk.events:${city}`,
+    reads: [
+      { to: city, type: "ev/*" },
+      { to: city, by: city, type: "v02/link" },
+    ],
+    version: 1,
+    init: () => EMPTY_PATHS,
+    apply(state, record, draft) {
+      if (record.header.to !== city || !isEventType(record.header.type)) return state;
+      return latest(state, record, (r) => r, draft);
+    },
+    retract: retractPath,
+    view(state) {
+      const all = heldInCidOrder(state);
+      return { all, v02: v02FromHeld(all, city) };
+    },
+  };
+}
+
+/** Each of the city's events, by ref, read against `view`: its hosts. */
+export function zutalkEvents(slice: ZutalkEventsSlice, view: CityView): ReadonlyMap<string, ZutalkEvent> {
+  const out = new Map<string, ZutalkEvent>();
+  for (const e of calendarFromHeld(slice.all, view, slice.v02)) out.set(e.ref, { hosts: e.hosts?.length ? e.hosts : [e.host] });
+  return out;
 }

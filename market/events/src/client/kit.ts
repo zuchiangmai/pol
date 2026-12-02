@@ -1,8 +1,12 @@
 import { isAccountHost, isStandIn, recordCodeMap, recordSlug, resolveRecordSlug } from "@pol/app-kit";
-import type { MainProps, RenderSlotOf, Source, SourceHook } from "@pol/ui";
+import { sentence } from "@pol/locale/said";
+import type { AppEntry, MainProps, RenderSlotOf, Source, SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
 import { useMemo, useState } from "react";
 import type {
+  ActionError,
+  CapabilityId,
+  Created,
   Ev,
   EvCity,
   EventsFormsSnap,
@@ -18,6 +22,9 @@ import { inCity, isHost, listed } from "./lib/ev.ts";
 import type { SheetSpec } from "./sheets.tsx";
 
 export { isAccountHost };
+
+/** What an action's error says to the person: its source sentence, in their language, through the domains that know it. */
+export const errorText = (error: ActionError): string => sentence("events", error.messageKey, error.messageValues);
 
 interface EventsUiState {
   calPast: boolean;
@@ -154,8 +161,8 @@ export interface EventsDevice {
 
 /** The model's actions, each saying what it throws in the person's words; with the cover's file kept on the way. */
 export interface EventsActions extends Omit<EventsModel, "sources" | "tile" | "create" | "copy" | "submitForm"> {
-  create(fields: Parameters<EventsModel["create"]>[0], file?: File | null): Promise<string>;
-  copy(e: Ev, fields: Parameters<EventsModel["copy"]>[1], file?: File | null): Promise<string>;
+  create(fields: Parameters<EventsModel["create"]>[0], file?: File | null, capabilities?: readonly CapabilityId[]): Promise<Created>;
+  copy(e: Ev, fields: Parameters<EventsModel["copy"]>[1], file?: File | null, capabilities?: readonly CapabilityId[]): Promise<Created>;
   submitForm(options: SubmitEventFormOptions): Promise<{ readonly id: string; readonly key: string }>;
 }
 
@@ -194,6 +201,8 @@ export interface Kit {
   readonly closed: number | undefined;
   readonly nameOf: NameOf;
   readonly useFile: EventsProps["useFile"];
+  /** The apps on this device: which capabilities an event may switch on here. */
+  readonly apps: readonly AppEntry[];
   /** Moves to an address of the page ("/events/…"). */
   readonly go: (address: string) => void;
   readonly toast: (text: string, bad?: boolean) => void;
@@ -210,8 +219,6 @@ export const cityOf = (k: Kit, e: Ev): EvCity | null => (e.polis ? k.city : null
 export const ofCity = (e: Ev, c: EvCity): boolean => inCity(e, c) && (e.scope === "public" || (e.scope === "polis" && c.member));
 /** Shown with no city: on a calendar, and public. */
 export const shownAlone = (e: Ev): boolean => listed(e) && e.scope === "public";
-/** Whether the person reviews the events of the city `c`. */
-export const curates = (k: Kit, c: EvCity | null): boolean => !!c && c.id === k.city?.id && k.city.reviewer;
 /** The poster's picture: the cover file, else the picture of an event taken in; null for none. */
 export const coverOf = (e: Ev): PictureRef | null =>
   e.cover !== "" && e.coverType !== "" ? { cid: e.cover, type: e.coverType } : e.src !== null && e.image !== "" ? { url: e.image } : null;

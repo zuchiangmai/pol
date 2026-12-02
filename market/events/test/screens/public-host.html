@@ -1,5 +1,5 @@
 <div class="frame">
-<div class="ev ev-app" data-at="one">
+<div class="ev ev-app ui-tone-warm" data-at="one">
 <div class="v2bar">
 <button type="button" class="sq dark" title="返回活动" aria-label="返回活动">
 <svg aria-hidden="true">
@@ -24,6 +24,7 @@
 <div class="ev-cols">
 <section class="ev-listcol">
 <div class="ev-list">
+<div class="ev-duties">
 <section class="ev-due" aria-label="2 场活动有 2 人等你审批">
 <b>2 场活动有 2 人等你审批</b>
 <ul class="plain">
@@ -41,6 +42,7 @@
 </li>
 </ul>
 </section>
+</div>
 <div class="ev-tabs" role="tablist">
 <button type="button" role="tab" class="on" aria-selected="true">社区日历</button>
 <button type="button" role="tab" class="" aria-selected="false">你的活动</button>
@@ -387,8 +389,17 @@
 </div>
 </section>
 <section class="ev-onecol">
-<div class="ev-page" data-m="before">
+<div class="ev-page ui-tone-warm" data-m="before">
 <div class="ev-pub">
+<div class="ev-banner" data-role="host">
+<div class="ev-banner-me">
+<span class="ev-banner-who">你是发起人</span>
+<span class="ev-status ok" data-s="on">已发布</span>
+<span class="grow">
+</span>
+<a class="btn sm primary" href="/events/read/manage">管理</a>
+</div>
+</div>
 <div class="ev-cover">
 <span class="ev-poster big" data-motif="rings" style="--h: 185;" aria-hidden="true">
 <b>读书会：城市与记忆</b>
@@ -430,16 +441,7 @@
 </svg>
 </span>地图</button>
 </div>
-<section class="ev-box">
-<h4>
-<span>你是发起人</span>
-<span class="ev-status ok" data-s="on">已发布</span>
-</h4>
-<div class="in">
-<a class="btn primary wide" href="/events/read/manage">管理</a>
-</div>
-</section>
-<h4 class="ev-sec">关于</h4>
+<h4 class="ev-sec">活动详情</h4>
 <div class="ev-about">带一本书，分享一段。</div>
 <h4 class="ev-sec" id="ev-agenda">
 <span>议程</span>

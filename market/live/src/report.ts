@@ -1,32 +1,35 @@
 import type { LivePackFile, LivePackQuote, LivePackView, LiveReportBody } from "@pol/app-kit";
 import type { BlobRef } from "@pol/zu";
 import type { LiveEvent, Thought, ViewDoc } from "./model.ts";
-import { agreed, place, seatOrder, thoughtsOf } from "./place.ts";
+import { agreed, byTime, place, resolveThoughts, seatOrder, thoughtIds, thoughtsOf } from "./place.ts";
 
 const SMALL_ROOM_MIN = 8;
 
 const byRank = (a: Thought, b: Thought): number => b.ups - a.ups || a.at - b.at || (a.id < b.id ? -1 : 1);
-const byTime = (a: Thought, b: Thought): number => a.at - b.at || (a.id < b.id ? -1 : 1);
 
-/** Compiles an event's open thoughts and moderator summary into a deterministic `LivePackFile`. */
-export function buildLivePack(e: LiveEvent, open: readonly Thought[], view: ViewDoc | null, archivedAt: number): LivePackFile {
+/** Compiles an event's thoughts and moderator summary into a deterministic `LivePackFile`. */
+export function buildLivePack(e: LiveEvent, thoughts: readonly Thought[], view: ViewDoc | null, archivedAt: number): LivePackFile {
+  const open = thoughts.filter((x) => x.state === "open");
   const sortedQuotes: LivePackQuote[] = [...open].sort(byTime).map((x) => ({
     id: x.id,
     by: x.anon ? "" : x.by,
     at: x.at,
     text: x.text,
     ups: x.ups,
+    ...(x.re === undefined ? {} : { re: x.re }),
+    ...(x.mark === undefined ? {} : { mark: x.mark }),
+    ...(x.dupOf === undefined ? {} : { dupOf: x.dupOf }),
     ...(x.anon ? { anon: true } : {}),
   }));
 
-  const placed = place(open, view, { here: e.here.size });
+  const placed = place(thoughts, view, { here: e.here });
   const split = placed.total >= SMALL_ROOM_MIN && view !== null && view.views.length > 0;
-  const agree = split ? agreed(open, view) : null;
+  const agree = split ? agreed(thoughts, view, placed.of) : null;
   const sizeById = new Map(placed.views.map((v) => [v.id, v.n]));
 
   const views: LivePackView[] = split
     ? seatOrder(view.views).map((v) => {
-        const raw = thoughtsOf(open, v).map((q) => q.id);
+        const raw = thoughtsOf(thoughts, v).map((q) => q.id);
         const deduped = agree && raw.length > 1 ? raw.filter((id) => id !== agree.id) : raw;
         return {
           id: v.id,
@@ -42,8 +45,9 @@ export function buildLivePack(e: LiveEvent, open: readonly Thought[], view: View
   const claimed = new Set(views.flatMap((v) => v.quoteIds));
   if (agree) claimed.add(agree.id);
 
+  const off = thoughtIds(resolveThoughts(thoughts), view?.off ?? []);
   const looseIds = [...open]
-    .filter((q) => !claimed.has(q.id))
+    .filter((q) => !claimed.has(q.id) && q.mark === undefined && !off.has(q.id))
     .sort(byRank)
     .map((q) => q.id);
 
@@ -141,4 +145,9 @@ export function cleanAbout(raw: string): string {
     .replace(/^["'「『“”]+|["'」』“”]+$/g, "")
     .trim()
     .slice(0, 200);
+}
+
+/** Encodes the pack with its reply and moderation metadata. */
+export function livePackBytes(pack: LivePackFile): Uint8Array {
+  return new TextEncoder().encode(JSON.stringify(pack));
 }

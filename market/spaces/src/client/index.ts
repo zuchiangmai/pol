@@ -1,6 +1,7 @@
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import type { SpacesModel } from "../model.ts";
+import { type FillFace, SpaceBanner, SpaceDuty } from "./fills.tsx";
 import { type SpacesFace, SpacesPage } from "./page.tsx";
 import { spacesStore } from "./store.ts";
 
@@ -28,4 +29,11 @@ export function apply(ctx: Context): void {
   });
   const store = spacesStore();
   ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "spaces", locale: "spaces", store, inject: face }, SpacesPage));
+  const fill = (): FillFace => ({ hooks: model.sources, reviewHold: actions.reviewHold });
+  ctx.slots.inject("events.banner", () =>
+    ctx.slots.register({ name: "events.banner", id: "spaces", order: 20, locale: "spaces", inject: fill }, SpaceBanner),
+  );
+  ctx.slots.inject("events.duties", () =>
+    ctx.slots.register({ name: "events.duties", id: "spaces", order: 20, locale: "spaces", inject: fill }, SpaceDuty),
+  );
 }

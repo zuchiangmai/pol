@@ -7,6 +7,7 @@
   "exports": {
     "./app": "./src/app.ts",
     "./city": "./src/city.ts",
+    "./duty": "./src/duty.ts",
     "./files": "./src/files.ts",
     "./identity": "./src/identity.ts",
     "./link": "./src/link.ts",
@@ -14,6 +15,7 @@
     "./market": "./src/market.ts",
     "./names": "./src/names.ts",
     "./near": "./src/near.ts",
+    "./outcome": "./src/outcome.ts",
     "./places": "./src/places.ts",
     "./pod": "./src/pod.ts",
     "./projection": "./src/projection.ts",

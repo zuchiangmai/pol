@@ -300,8 +300,7 @@ test("event materials thumb, channel wall, and video block page render poster wi
   const over = { useArchive: hookOf(cell(custom)), useFile: trackFile };
 
   const matBox = await materials(data.EVENTS[0]?.ref ?? "", {}, undefined, [], over);
-  expect(matBox.querySelector(".arm-t.vid")).not.toBeNull();
-  expect(matBox.querySelector(".arm-t.vid")?.textContent).toContain("0:42");
+  expect(matBox.querySelector(".arc-peek img")).not.toBeNull();
   expect(requestedCids).toContain("bafy-vid-cover");
   expect(requestedCids).not.toContain("bafy-vid-50mb");
   await unmount();

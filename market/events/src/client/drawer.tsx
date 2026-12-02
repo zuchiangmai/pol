@@ -1,7 +1,9 @@
+import { hostsEvent } from "@pol/app-kit";
 import { fmt } from "@pol/ui/helpers";
 import { ChevronDown, ChevronUp, ExternalLink, Link2, X } from "lucide-react";
-import { type ReactNode, useEffect, useMemo } from "react";
+import { type MouseEvent, type ReactNode, useEffect, useMemo } from "react";
 import type { Ev } from "../model.ts";
+import { eventPhase, eventRole, publicEventOf, publicEvOf, slotOwnerOf } from "../select.ts";
 import type { PageProps } from "./event.tsx";
 import { coverOf, evSlug, type Kit } from "./kit.ts";
 import { moment, partOf, phase, unheld } from "./lib/ev.ts";
@@ -24,6 +26,18 @@ import { Join, Steward } from "./public.tsx";
 
 export const PEEK = "peek";
 
+const QUIET = "a, button, input, select, textarea, label, summary, [role], [contenteditable], .ev-drawer";
+
+function shutPeek(k: Kit): void {
+  if (!k.a.leavePeek()) k.go("/events");
+}
+
+export function besidePeek(k: Kit, x: MouseEvent<HTMLElement>): void {
+  const el = x.target;
+  if (x.button !== 0 || !(el instanceof Element) || !x.currentTarget.contains(el) || el.closest(QUIET)) return;
+  shutPeek(k);
+}
+
 interface DrawerProps {
   readonly k: Kit;
   readonly e: Ev | undefined;
@@ -38,9 +52,7 @@ export function Drawer({ k, e, id, ids, run }: DrawerProps): ReactNode {
   const prev = i > 0 ? (ids[i - 1] ?? "") : "";
   const next = i >= 0 && i < ids.length - 1 ? (ids[i + 1] ?? "") : "";
   const slug = e ? evSlug(k, e) : id;
-  const close = (): void => {
-    if (!k.a.leavePeek()) k.go("/events");
-  };
+  const close = (): void => shutPeek(k);
   const to = (x: string) => () => {
     const target = k.world.get(x);
     k.go(`/events/${PEEK}/${target ? evSlug(k, target) : x}`);
@@ -101,9 +113,16 @@ function Body({ k, e, run }: { readonly k: Kit; readonly e: Ev; readonly run: Ru
   const now = k.now;
   const m = moment(e, now);
   const role = partOf(e, k.me);
+  const host = hostsEvent(role);
   const owner = useMemo(() => ({ sub: e.id }), [e.id]);
-  const props: PageProps = { k, e, m, now, role, run, owner };
-  const materials = m === "cancelled" || rejected(e) ? null : k.renderSlot("events.materials", owner);
+  const own = useMemo(() => (host ? undefined : publicEvOf(e, k.me)), [e, host, k.me]);
+  const ownWorld = useMemo(() => (own ? new Map([[own.id, own]]) : undefined), [own]);
+  const access = eventRole(e, k.me, k.city);
+  const when = eventPhase(e, now);
+  const banner = useMemo(() => slotOwnerOf(e, "drawer", access, when, `/events/${PEEK}/${e.id}`), [e, access, when]);
+  const view = publicEventOf({ world: k.world, me: k.me, city: k.city }, { city: e.polis, event: e.id }, now);
+  const props: PageProps = { k, e, m, now, role, run, owner, view };
+  const seen: PageProps = own && ownWorld ? { ...props, k: { ...k, world: ownWorld }, e: own } : props;
   const p = phase(e, now);
   const nh = unheld(e, k.closed);
   const kicker = nh ? "" : kickerOf(t, p, m, e);
@@ -115,6 +134,7 @@ function Body({ k, e, run }: { readonly k: Kit; readonly e: Ev; readonly run: Ru
   const theirs = only && !("who" in only) ? only.url : "";
   return (
     <div className="ev-drawer-b">
+      {k.renderSlot("events.banner", banner)}
       <Poster k={k} e={e} kind="big" cover={coverOf(e)} />
       {kicker ? <p className={`ev-kicker ${p}`}>{kicker}</p> : null}
       <h2 className="ev-drawer-t">{e.title || t("未命名")}</h2>
@@ -162,14 +182,13 @@ function Body({ k, e, run }: { readonly k: Kit; readonly e: Ev; readonly run: Ru
         </Box>
       ) : (
         <>
-          <Join {...props} />
+          <Join {...seen} />
           {role === "steward" ? <Steward k={k} e={e} m={m} /> : null}
         </>
       )}
-      {materials ? <div className="ev-after">{materials}</div> : null}
       {e.about ? (
         <>
-          <h4 className="ev-sec">{t("关于")}</h4>
+          <h4 className="ev-sec">{t("活动详情", { $ctx: "小标题：活动介绍那一段，抽屉和公开页上都用" })}</h4>
           <div className="ev-about" dir="auto">
             {e.about}
           </div>

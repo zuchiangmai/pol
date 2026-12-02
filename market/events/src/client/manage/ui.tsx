@@ -1,9 +1,10 @@
 import { ChevronRight } from "lucide-react";
-import { type AnchorHTMLAttributes, type ReactNode, useId } from "react";
+import { type ReactNode, useId, useMemo } from "react";
 import "@pol/ui-kit/button.css";
 import "@pol/ui-theme/tokens.css";
-import type { Ev } from "../../model.ts";
-import type { T } from "../kit.ts";
+import type { BatchGuestsOutcome, Ev, EventGuestAt, EventGuestOwner, EventSlotOwner, EventSurface, EventsSnap } from "../../model.ts";
+import { eventPhase, eventRole, slotOwnerOf } from "../../select.ts";
+import { errorText, evSlug, type Kit, type T } from "../kit.ts";
 import { LISTED, REVIEW, reviewOf, tone } from "../parts.tsx";
 
 export function Panel({
@@ -74,14 +75,6 @@ export function Row({ icon, title, sub, action, href, onClick, tone }: RowProps)
   );
 }
 
-export function LinkButton({
-  variant = "secondary",
-  className,
-  ...rest
-}: AnchorHTMLAttributes<HTMLAnchorElement> & { readonly variant?: "primary" | "secondary" | "ghost" }): ReactNode {
-  return <a data-variant={variant} className={`ui-button ev-lbtn${className ? ` ${className}` : ""}`} {...rest} />;
-}
-
 export function statusOf(t: T, e: Ev, m: string): [string, string] {
   if (m === "cancelled") return ["cancelled", t("已取消")];
   if (m === "after") return ["ended", t("已结束")];
@@ -98,4 +91,69 @@ export function StatusBadge({ t, e, m }: { readonly t: T; readonly e: Ev; readon
       {name}
     </span>
   );
+}
+
+/** What the page knows, as the model's selectors read it. */
+export const snapOfKit = (k: Kit): EventsSnap => ({
+  loaded: true,
+  me: k.me,
+  world: k.world,
+  gone: k.gone,
+  city: k.city,
+  pref: k.pref,
+  reviewSeen: k.reviewSeen,
+  joinSeen: k.joinSeen,
+});
+
+/** The model's read in `k`, the same object until one of the fields it holds changes. */
+export function useSnap(k: Kit): EventsSnap {
+  const { me, world, gone, city, pref, reviewSeen, joinSeen } = k;
+  return useMemo(
+    () => ({ loaded: true, me, world, gone, city, pref, reviewSeen, joinSeen }),
+    [me, world, gone, city, pref, reviewSeen, joinSeen],
+  );
+}
+
+/** One person a batch left undone, why, and whether trying again may go through. */
+export interface Undone {
+  readonly who: string;
+  readonly why: string;
+  readonly retryable: boolean;
+}
+
+/** Who a batch left undone and each reason, so they can be tried again; a change about one person is told at once. */
+export function undone(k: Kit, out: BatchGuestsOutcome): Undone[] {
+  const left = out.items.flatMap((x) =>
+    x.status === "failed" ? [{ who: x.who, why: errorText(x.error), retryable: x.error.retryable }] : [],
+  );
+  const [only] = left;
+  if (only && out.items.length === 1) k.toast(only.why, true);
+  return left;
+}
+
+/** Where the manage page of `e` is: every way out of it comes back here. */
+export const manageHome = (k: Pick<Kit, "world" | "codes">, e: Pick<Ev, "id" | "title">): `/${string}` => `/events/${evSlug(k, e)}/manage`;
+
+/** The owner a slot on the manage page of `e` gets, on `surface`. */
+export function useManageOwner(k: Kit, e: Ev, surface: EventSurface): EventSlotOwner {
+  const role = eventRole(e, k.me, k.city);
+  const phase = eventPhase(e, k.now);
+  return useMemo(() => slotOwnerOf(e, surface, role, phase, manageHome(k, e)), [k, e, surface, role, phase]);
+}
+
+interface GuestMarkProps {
+  readonly k: Kit;
+  readonly e: Pick<Ev, "polis" | "id">;
+  readonly who: string;
+  readonly at: EventGuestAt;
+  readonly from: `/${string}`;
+  readonly className?: string;
+}
+
+/** Other apps' line about one person on the manage page: one compact mark on a row or feed row, more in the detail. */
+export function GuestMark({ k, e, who, at, from, className }: GuestMarkProps): ReactNode {
+  const { polis: city, id } = e;
+  const owner = useMemo((): EventGuestOwner => ({ event: { city, event: id }, sub: id, who, from, at }), [city, id, who, from, at]);
+  const slot = k.renderSlot("events.guest", owner);
+  return className ? <span className={className}>{slot}</span> : slot;
 }

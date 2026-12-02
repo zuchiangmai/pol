@@ -1,5 +1,8 @@
+import { hostsEvent } from "@pol/app-kit";
+import { toneClass } from "@pol/ui-kit/tone";
 import { type ReactNode, useMemo } from "react";
-import type { Ev } from "../model.ts";
+import type { Ev, PublicEventView } from "../model.ts";
+import { publicEventOf, publicEvOf } from "../select.ts";
 import { CheckinPage, SelfCheckinPage } from "./checkin.tsx";
 import { EditPage } from "./edit.tsx";
 import { FeedbackPage, HostApplyPage } from "./forms.tsx";
@@ -19,6 +22,8 @@ export interface PageProps {
   readonly role: string;
   readonly run: Run;
   readonly owner: { readonly sub: string };
+  /** The event's public page for the person on this device, read from everything this device holds. */
+  readonly view: PublicEventView | undefined;
 }
 
 export function EventPage({ k, sub, run }: { readonly k: Kit; readonly sub: string; readonly run: Run }): ReactNode {
@@ -26,11 +31,16 @@ export function EventPage({ k, sub, run }: { readonly k: Kit; readonly sub: stri
   const e = id !== "new" && id !== "host-apply" ? resolveEv(k, id) : undefined;
   const canonicalId = e?.id ?? id;
   const owner = useMemo(() => ({ sub: canonicalId }), [canonicalId]);
+  const mine = e ? partOf(e, k.me) : "";
+  const host = hostsEvent(mine);
+  const shown = page === "self-checkin" ? k.a.query("k") : "";
+  const own = useMemo(() => (e && !host ? publicEvOf(e, k.me, shown) : undefined), [e, host, k.me, shown]);
+  const ownWorld = useMemo(() => (own ? new Map([[own.id, own]]) : undefined), [own]);
   if (id === "new") {
     const like = page === "copy" ? resolveEv(k, tab) : undefined;
     if (page === "copy" && !like) return <Missing k={k} id={tab} wait={false} />;
     return (
-      <div className="ev-page wide">
+      <div className={`ev-page wide ${toneClass("warm")}`}>
         <NewPage key={like?.id || ""} k={k} like={like} />
       </div>
     );
@@ -45,18 +55,17 @@ export function EventPage({ k, sub, run }: { readonly k: Kit; readonly sub: stri
   if (!e) return <Missing k={k} id={id} />;
   const now = k.now;
   const m = moment(e, now);
-  const mine = partOf(e, k.me);
-  const host = mine === "host" || mine === "steward";
-  const props: PageProps = { k, e, m, now, role: host ? "host" : mine, run, owner };
-  const seen: PageProps = { ...props, role: mine };
+  const view = publicEventOf({ world: k.world, me: k.me, city: k.city }, { city: e.polis, event: e.id }, now);
+  const props: PageProps = { k, e, m, now, role: host ? "host" : mine, run, owner, view };
+  const seen: PageProps = own && ownWorld ? { ...props, k: { ...k, world: ownWorld }, e: own, role: mine } : { ...props, role: mine };
   const hostOnly = !host && ["manage", "edit", "checkin"].includes(page);
   const pub: PageProps = hostOnly
     ? {
         ...seen,
         k: {
-          ...k,
+          ...seen.k,
           a: {
-            ...k.a,
+            ...seen.k.a,
             join: async (x: Ev) => {
               if (!(await k.a.hostNow(x))) await k.a.join(x);
             },
@@ -80,7 +89,7 @@ export function EventPage({ k, sub, run }: { readonly k: Kit; readonly sub: stri
     );
   else body = <PublicPage {...pub} />;
   return (
-    <div className={page === "edit" && host && k.closed === undefined ? "ev-page wide" : "ev-page"} data-m={m}>
+    <div className={`${page === "edit" && host && k.closed === undefined ? "ev-page wide" : "ev-page"} ${toneClass("warm")}`} data-m={m}>
       {body}
     </div>
   );

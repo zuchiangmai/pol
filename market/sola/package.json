@@ -18,6 +18,7 @@
     "./client": "./src/client/index.ts"
   },
   "devDependencies": {
+    "@pol-market/events": "*",
     "@pol/app-kit": "*",
     "@pol/contract": "*",
     "@pol/device": "*",

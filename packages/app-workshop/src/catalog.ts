@@ -1,5 +1,5 @@
 import { manifestOf, optionalOf, optionalOfInWorker } from "@pol/app-kit/platform";
-import { appId, audienceOf, codeCid, type Listing, scanOptionalServices } from "@pol/contract/market";
+import { appId, audienceOf, codeCid, type Listing, SHORT_NAME, scanOptionalServices } from "@pol/contract/market";
 import { POL } from "./model.ts";
 
 export { optionalOf, optionalOfInWorker, scanOptionalServices };
@@ -20,6 +20,12 @@ export interface Shipped {
 
 function stringList(value: unknown): readonly string[] {
   return Array.isArray(value) ? value.filter((x): x is string => typeof x === "string") : [];
+}
+
+const FILLS_MAX = 64;
+
+function fillList(value: unknown): readonly string[] {
+  return [...new Set(stringList(value).filter((name) => SHORT_NAME.test(name)))].sort().slice(0, FILLS_MAX);
 }
 
 function precompiledTypes(value: unknown): Listing["types"] {
@@ -75,7 +81,7 @@ export async function readShipped(address: string): Promise<Shipped> {
       if (entry.default === true) defaults.add(id);
       optional.set(entry.cid, stringList(entry.optional));
       const types = precompiledTypes(entry.types);
-      const fills = stringList(entry.fills);
+      const fills = fillList(entry.fills);
       return {
         id,
         cid: entry.cid,

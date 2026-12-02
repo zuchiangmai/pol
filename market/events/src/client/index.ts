@@ -13,14 +13,16 @@ const EMPTY_FORMS: Source<EventsFormsSnap> = cell<EventsFormsSnap>({ loaded: tru
 export const inject = ["slots", "model.events"];
 
 const PLACES = {
-  "events.live": { kind: "list", scope: "root" },
-  "events.says": { kind: "list", scope: "root" },
-  "events.materials": { kind: "list", scope: "root" },
-  "events.poap": { kind: "list", scope: "root" },
-  "events.record": { kind: "list", scope: "root" },
-  "events.curate": { kind: "list", scope: "root" },
+  "events.strip": { kind: "list", scope: "root" },
+  "events.next": { kind: "list", scope: "root" },
+  "events.promote": { kind: "list", scope: "root" },
+  "events.recap": { kind: "list", scope: "root" },
+  "events.toolbox": { kind: "list", scope: "root" },
+  "events.banner": { kind: "list", scope: "root" },
+  "events.duties": { kind: "list", scope: "root" },
   "events.out": { kind: "list", scope: "root" },
   "events.new": { kind: "list", scope: "root" },
+  "events.guest": { kind: "list", scope: "root" },
   "events.person": { kind: "list", scope: "root" },
 } as const;
 
@@ -181,13 +183,13 @@ export function apply(ctx: Context): void {
     inRange: said.inRange,
     setPref: said.setPref,
     look: said.look,
-    async create(fields, file) {
+    async create(fields, file, capabilities) {
       const cover = file ? await said.uploadCover(null, await picture(file)) : "";
-      return said.create(cover ? { ...fields, cover } : fields);
+      return said.create(cover ? { ...fields, cover } : fields, capabilities);
     },
-    async copy(e, fields, file) {
+    async copy(e, fields, file, capabilities) {
       const cover = file ? await said.uploadCover(null, await picture(file)) : "";
-      return said.copy(e, cover ? { ...fields, cover } : fields);
+      return said.copy(e, cover ? { ...fields, cover } : fields, capabilities);
     },
     edit: said.edit,
     state: said.state,
@@ -202,7 +204,6 @@ export function apply(ctx: Context): void {
     undoCheck: said.undoCheck,
     uncheck: said.uncheck,
     uncheckMany: said.uncheckMany,
-    review: said.review,
     ticket: said.ticket,
     readTicket: said.readTicket,
     uploadCover: said.uploadCover,
@@ -210,6 +211,10 @@ export function apply(ctx: Context): void {
     linkCard: said.linkCard,
     places: said.places,
     importFrom: said.importFrom,
+    setCapability: said.setCapability,
+    saveRules: said.saveRules,
+    keepDraft: said.keepDraft,
+    draft: said.draft,
     pushTo: said.pushTo,
     submitForm: (opts) => (said.submitForm ? said.submitForm(opts) : Promise.reject(new Error("暂不支持提交表单"))),
   };

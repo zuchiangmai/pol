@@ -1,7 +1,7 @@
 import type { CityView } from "@pol/contract/city";
-import { compareCid } from "@pol/contract/projection";
+import { compareCid, EMPTY_PATHS, entriesOf, latest, type Paths, retractPath, type Unit } from "@pol/contract/projection";
 import type { HeldRecord } from "@pol/contract/records";
-import { recordSlug, resolveRecordSlug } from "@pol/contract/routes";
+import { type InternalRoute, readSafeFrom, recordSlug, resolveRecordSlug } from "@pol/contract/routes";
 import { heldAt } from "@pol/zu";
 import type { AppServices } from "../context.ts";
 import { type Item, type RecordType, record } from "../record.ts";
@@ -159,6 +159,155 @@ const TrashBody = s.object({ on: s.boolean(), series: s.optional(s.boolean()) })
 export type TrashBody = Infer<typeof TrashBody>;
 export const Trash = record("ev/trash", TrashBody);
 export const VisitorPolicy = record("ev/places", s.object({ allowVisitors: s.boolean() }));
+
+/** How far a write has got: kept on this device only, waiting to reach the city, kept by the city, or refused. */
+export type SyncState = "local" | "pending" | "synced" | "failed";
+
+/** The optional capabilities a host turns on or off for one event, in the order the settings list them. */
+export const CAPABILITY_IDS = ["live"] as const;
+export type CapabilityId = (typeof CAPABILITY_IDS)[number];
+
+const CAPABILITY_SET: ReadonlySet<string> = new Set(CAPABILITY_IDS);
+
+/** Whether `id` is a capability this build knows; a record naming any other is kept but ignored. */
+export const isCapabilityId = (id: string): id is CapabilityId => CAPABILITY_SET.has(id);
+
+/** One capability of one event switched on or off (`ev/capability`); `capability` is free text so later ids can be read. */
+export const EventCapabilityBody = s.object({
+  event: s.string(600),
+  capability: s.string(40),
+  enabled: s.boolean(),
+});
+export type EventCapabilityBody = Infer<typeof EventCapabilityBody>;
+
+/** The key of an `ev/capability` record: the event's ref, then the capability, so each capability has a path of its own. */
+export const capabilityKey = (event: string, capability: CapabilityId): string => `${event}~${capability}`;
+
+export const EventCapabilities = record("ev/capability", EventCapabilityBody);
+export const EventCapabilityTable = defineTable({
+  type: "ev/capability",
+  reach: "public",
+  schema: EventCapabilityBody,
+});
+
+/** Where a capability's state came from: a host's record, the event's own history (D4), or the default (off). */
+export type CapabilitySource = "record" | "proven" | "default";
+
+/** One capability of one event after folding. `by`, `at` and `pending` describe the record that decided it. */
+export interface EventCapabilityState {
+  readonly enabled: boolean;
+  readonly source: CapabilitySource;
+  readonly by?: string;
+  readonly at?: number;
+  readonly pending?: boolean;
+}
+
+/** Every capability of one event, folded. */
+export type EventCapabilityMap = Readonly<Record<CapabilityId, EventCapabilityState>>;
+
+const OFF: EventCapabilityState = Object.freeze({ enabled: false, source: "default" });
+const PROVEN: EventCapabilityState = Object.freeze({ enabled: true, source: "proven" });
+
+/** Every capability off by default: an event with no records and no history. */
+export const CAPABILITIES_OFF: EventCapabilityMap = Object.freeze({ live: OFF });
+
+/**
+ * A record that shows the live room was used for an event before `ev/capability` existed (D4). `anyone`: whoever
+ * signed it, it counts (a thought in the room); otherwise only a host of the event when they signed it counts.
+ */
+export interface CapabilityProof {
+  readonly event: string;
+  readonly capability: CapabilityId;
+  readonly by: string;
+  readonly at: number;
+  readonly anyone: boolean;
+}
+
+/** The record types that can prove a capability was used (proofOf). */
+export const PROOF_TYPES = ["live/say", "live/report"] as const;
+
+type Proves = { readonly capability: CapabilityId; readonly anyone: boolean };
+
+const PROVES: Readonly<Record<(typeof PROOF_TYPES)[number], Proves>> = {
+  "live/say": { capability: "live", anyone: true },
+  "live/report": { capability: "live", anyone: false },
+};
+
+const isProofType = (type: string): type is (typeof PROOF_TYPES)[number] => Object.hasOwn(PROVES, type);
+const eventRefOk = (v: unknown): v is string => typeof v === "string" && v !== "" && v.length <= 600;
+
+/**
+ * What one record of type `type` proves: the event it names in `body.event` and the capability it shows was used.
+ * Undefined for any other record.
+ */
+export function proofOf(type: string, body: unknown): ({ readonly event: string } & Proves) | undefined {
+  if (!isProofType(type) || body === null || typeof body !== "object") return undefined;
+  const event = (body as { readonly event?: unknown }).event;
+  return eventRefOk(event) ? { event, ...PROVES[type] } : undefined;
+}
+
+/**
+ * The capabilities of the event at ref `event`, created by `creator`. A record counts when its signer is the event's creator, or a co-host both when they
+ * signed it and now, and its key is capabilityKey of its own body; of those, the newest (time, then CID) of each
+ * capability decides. A capability with no such record is on when the event's history proves it was used (`proofs`,
+ * `live` for the event's own live switch), off otherwise; so an explicit off always wins. Unknown ids are ignored.
+ */
+export function capabilitiesOf(input: {
+  readonly event: string;
+  readonly creator: string;
+  readonly turns: readonly HostTurn[];
+  readonly records: readonly Item<EventCapabilityBody>[];
+  readonly proofs: readonly CapabilityProof[];
+  readonly live?: boolean;
+}): EventCapabilityMap {
+  const { creator, turns } = input;
+  const newest = new Map<CapabilityId, Item<EventCapabilityBody>>();
+  for (const r of input.records) {
+    const id = r.body.capability;
+    if (!isCapabilityId(id) || r.body.event !== input.event || r.key !== capabilityKey(input.event, id)) continue;
+    if (r.by !== creator && !(hostAt(turns, r.by, r.at) && hostAt(turns, r.by))) continue;
+    const had = newest.get(id);
+    if (!had || r.at > had.at || (r.at === had.at && compareCid(r.cid, had.cid) > 0)) newest.set(id, r);
+  }
+  const proven = new Set<CapabilityId>(input.live === true ? ["live"] : []);
+  for (const p of input.proofs) {
+    if (p.event !== input.event || proven.has(p.capability)) continue;
+    if (p.anyone || p.by === creator || hostAt(turns, p.by, p.at)) proven.add(p.capability);
+  }
+  if (newest.size === 0 && proven.size === 0) return CAPABILITIES_OFF;
+  const out: Partial<Record<CapabilityId, EventCapabilityState>> = {};
+  for (const id of CAPABILITY_IDS) {
+    const r = newest.get(id);
+    out[id] = r ? { enabled: r.body.enabled, source: "record", by: r.by, at: r.at, pending: r.pending } : proven.has(id) ? PROVEN : OFF;
+  }
+  return { ...CAPABILITIES_OFF, ...out };
+}
+
+/** How long an event with no end runs. */
+export const EVENT_SPAN_MS = 3 * 3_600_000;
+
+/** How long a live event still counts as live after its end. */
+export const LIVE_GRACE_MS = 12 * 3_600_000;
+
+const RUNNERS: ReadonlySet<string> = new Set(["host", "steward"]);
+
+/** Whether a person's role on an event's pages runs it: its host or a co-host. */
+export const hostsEvent = (role: string): boolean => RUNNERS.has(role);
+
+/** Where a page opened from an event's pages goes back to: the safe route in its `?from=`, or `fallback`. */
+export const backTo = (fallback: InternalRoute): InternalRoute => readSafeFrom(location.search, fallback);
+
+/** A stable tag for an event's path, which an app's draft for that event is keyed by. */
+export function eventDraftTag(event: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < event.length; i++) {
+    const c = event.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193);
+    h2 = Math.imul(h2 ^ c, 0x5bd1e995);
+  }
+  return `${(h1 >>> 0).toString(36)}${(h2 >>> 0).toString(36)}`;
+}
 
 /** Whether an entry in `ev/hosts` names a Zu/web/stand-in DID rather than a plain display name. */
 export const isAccountHost = (entry: string): boolean => entry.startsWith("did:");
@@ -641,6 +790,56 @@ export function calendarFromHeld(
 }
 
 /**
+ * The capabilities of every event in a held record slice, by the event's ref, folded as 活动 folds them
+ * (capabilitiesOf): the creator's and current co-hosts' `ev/capability` records, then the history the slice holds
+ * (PROOF_TYPES records and the event's own live switch). An app that shows an event's capability reads it here and
+ * never recomputes it; one whose slice lacks a proof type only misses that proof.
+ */
+export function capabilitiesFromHeld(
+  held: readonly HeldRecord[],
+  city: CityView,
+  v02?: V02Archive,
+): ReadonlyMap<string, EventCapabilityMap> {
+  const byType = heldByType(held);
+  const r = eventRecordsOf(held, city.did, v02, byType);
+  const reviewers = reviewersOf(city);
+  const hostsBy = byKey(r.hosts);
+  const editsBy = byKey(r.edits);
+  const recordsBy = groupBy(parseHeld(byType.get(EventCapabilities.type) ?? NONE, EventCapabilities, city.did), (c) => c.body.event);
+  const proofsBy = new Map<string, CapabilityProof[]>();
+  for (const type of PROOF_TYPES) {
+    for (const h of byType.get(type) ?? NONE) {
+      const proof = proofOf(type, h.body);
+      if (!proof) continue;
+      const item = { ...proof, by: h.header.by, at: Number(h.header.at) };
+      const list = proofsBy.get(proof.event);
+      if (list) list.push(item);
+      else proofsBy.set(proof.event, [item]);
+    }
+  }
+  const out = new Map<string, EventCapabilityMap>();
+  for (const event of r.events) {
+    const id = ref(event.by, event.key);
+    const archived = event.archived === true;
+    if (archived && event.listed !== true) continue;
+    const turns = hostsOf(event, hostsBy.get(id) ?? NONE, reviewers);
+    const { body } = archived ? { body: event.body } : bodyOf(event, editsBy.get(id) ?? NONE, turns);
+    out.set(
+      id,
+      capabilitiesOf({
+        event: id,
+        creator: event.by,
+        turns,
+        records: recordsBy.get(id) ?? NONE,
+        proofs: proofsBy.get(id) ?? NONE,
+        live: body.live === true,
+      }),
+    );
+  }
+  return out;
+}
+
+/**
  * Reads the city's calendar from its host. An event a curator or coordinator took off every app is not on it. The
  * events the city keeps from V0.2 (kinds/v02.ts) are on it as V0.2 listed them, with V0.2's sign-ups; `v02` is that
  * archive when the caller has read it already, with the readings of ev/* (readV02's `read`).
@@ -672,4 +871,36 @@ export async function readCalendar(store: AppServices["store"], city: CityView, 
     grants,
     allowVisitors: visitorsAllowed(city, policies),
   });
+}
+
+const isEventHeldType = (type: string): boolean => type.startsWith("ev/") || type === "v02/link";
+
+/** The held records of a `latest()` table, in the text order of their CIDs, each CID encoded once already at fold time. */
+export function heldInCidOrder(state: Paths<HeldRecord>): HeldRecord[] {
+  return entriesOf(state)
+    .slice()
+    .sort((a, b) => (a.cid < b.cid ? -1 : a.cid > b.cid ? 1 : 0))
+    .map((e) => e.value);
+}
+
+/**
+ * Pure order-invariant fold of the city's event records (`ev/*`) and its V0.2 links, as held records sorted by CID:
+ * an app that only needs the city's events registers this under its own `key` and reads them with calendarFromHeld.
+ */
+export function eventHeldUnit(city: string, key: string): Unit<Paths<HeldRecord>, readonly HeldRecord[]> {
+  return {
+    key,
+    reads: [
+      { to: city, type: "ev/*" },
+      { to: city, by: city, type: "v02/link" },
+    ],
+    version: 1,
+    init: () => EMPTY_PATHS,
+    apply(state, rec, draft) {
+      if (rec.header.to !== city || !isEventHeldType(rec.header.type)) return state;
+      return latest(state, rec, (r) => r, draft);
+    },
+    retract: retractPath,
+    view: heldInCidOrder,
+  };
 }

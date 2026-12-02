@@ -1,4 +1,5 @@
 import { latestHostApplyOf, recordCodeMap, recordSlug } from "@pol/app-kit";
+import { isSafeInternalRoute, withFrom } from "@pol/contract/routes";
 import { fmt } from "@pol/ui/helpers";
 import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { CurateEvent } from "../model.ts";
@@ -9,6 +10,12 @@ import { clock, dayLabel, gmt, hueOf, placeKey, SCOPES, wall } from "./lib/ev.ts
 import { contactLine, DateTile, hostName, reviewStatusBadge, stepsOf, Tags, titleOf, trashStep } from "./parts.tsx";
 
 const when = (at: number): string => (at ? fmt.date(at) : "");
+
+const eventPage = (id: string, from: string): string => {
+  const page = `/events/${id}`;
+  if (!isSafeInternalRoute(page)) return "/events";
+  return isSafeInternalRoute(from) ? withFrom(page, from) : page;
+};
 
 /** Where 策展 left the event the drawer shows: `section` of the page, in `list`; `slots` when other apps add to it there. */
 export function Drawer({
@@ -122,7 +129,7 @@ export function Drawer({
                 {t("复制反馈链接")}
               </button>
             )}
-            <a className="cu-b sm ghost" href={`/events/${evSlug}?from=${encodeURIComponent(`${close}/${evSlug}`.slice(1))}`}>
+            <a className="cu-b sm ghost" href={eventPage(evSlug, href(e))}>
               {t("活动页面")}
               <Ico name="open" size={16} />
             </a>

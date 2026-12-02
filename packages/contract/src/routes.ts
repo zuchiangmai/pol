@@ -95,6 +95,96 @@ export function scrollOf(state: unknown): number {
   return typeof y === "number" && Number.isFinite(y) && y > 0 ? y : 0;
 }
 
+/** A path on this site: one slash, then anything. Only isSafeInternalRoute says a string is one. */
+export type InternalRoute = `/${string}`;
+
+/** The longest return point a page carries, in characters. */
+export const INTERNAL_ROUTE_MAX = 2048;
+
+const NAMED_SCHEME = /(?:^|[^a-z0-9+.-])(?:javascript|vbscript|data|file|blob|https?):/i;
+
+const isLetter = (code: number): boolean => (code >= 0x61 && code <= 0x7a) || (code >= 0x41 && code <= 0x5a);
+const isSchemeChar = (code: number): boolean =>
+  isLetter(code) || (code >= 0x30 && code <= 0x39) || code === 0x2b || code === 0x2e || code === 0x2d;
+
+const hasAuthority = (text: string): boolean => {
+  for (let at = text.indexOf("://"); at >= 0; at = text.indexOf("://", at + 3)) {
+    for (let i = at - 1; i >= 0 && isSchemeChar(text.charCodeAt(i)); i--) if (isLetter(text.charCodeAt(i))) return true;
+  }
+  return false;
+};
+
+const unsafeChar = (text: string): boolean => {
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f) || code === 0x2028 || code === 0x2029 || code === 0x5c) return true;
+    if ((code >= 0x200b && code <= 0x200f) || (code >= 0x202a && code <= 0x202e) || (code >= 0x2066 && code <= 0x2069)) return true;
+    if (code === 0x061c || code === 0xfeff) return true;
+  }
+  return false;
+};
+
+const pathOf = (text: string): string => {
+  const cut = text.search(/[?#]/);
+  return cut < 0 ? text : text.slice(0, cut);
+};
+
+const plainPath = (path: string): boolean => !path.includes("//") && path.split("/").every((part) => part !== "." && part !== "..");
+
+const plain = (text: string): boolean =>
+  !text.startsWith("//") && !unsafeChar(text) && !NAMED_SCHEME.test(text) && !hasAuthority(text) && plainPath(pathOf(text));
+
+/**
+ * Whether `value` is a path on this site that is safe to go to: it starts with one slash, not `//` or `/\`, holds no
+ * scheme (`http:`, `javascript:`…), no backslash, no control, line-break, zero-width or bidi character, and its path
+ * has no empty, `.` or `..` segment, as written or once decoded; and it is at most INTERNAL_ROUTE_MAX characters long.
+ * Its time is linear in its length.
+ */
+export function isSafeInternalRoute(value: string | null | undefined): value is InternalRoute {
+  if (typeof value !== "string" || value.length > INTERNAL_ROUTE_MAX || !value.startsWith("/")) return false;
+  if (!plain(value)) return false;
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(value);
+  } catch {
+    return false;
+  }
+  return plain(decoded);
+}
+
+/**
+ * `target` with `?from=` set to `from`, the rest of its query and its hash kept. An unsafe `from`, or one that would make
+ * the address longer than INTERNAL_ROUTE_MAX, is left off (and an old one taken away); an unsafe `target` throws a
+ * RangeError, as it is the caller's mistake.
+ */
+export function withFrom(target: InternalRoute, from: InternalRoute): InternalRoute {
+  if (!isSafeInternalRoute(target)) throw new RangeError("withFrom: the target is not a safe internal route");
+  const hashAt = target.indexOf("#");
+  const head = hashAt < 0 ? target : target.slice(0, hashAt);
+  const hash = hashAt < 0 ? "" : target.slice(hashAt);
+  const queryAt = head.indexOf("?");
+  const path = queryAt < 0 ? head : head.slice(0, queryAt);
+  const params = new URLSearchParams(queryAt < 0 ? "" : head.slice(queryAt + 1));
+  const build = (): string => {
+    const query = params.toString();
+    return `${path}${query === "" ? "" : `?${query}`}${hash}`;
+  };
+  if (isSafeInternalRoute(from)) params.set("from", from);
+  else params.delete("from");
+  const out = build();
+  if (isSafeInternalRoute(out)) return out;
+  params.delete("from");
+  const bare = build();
+  if (isSafeInternalRoute(bare)) return bare;
+  return isSafeInternalRoute(path) ? path : "/";
+}
+
+/** The first `from` in a query (`?from=…` or `from=…`) when it is a safe internal route; `fallback` otherwise. */
+export function readSafeFrom(search: string, fallback: InternalRoute): InternalRoute {
+  const from = new URLSearchParams(search).get("from");
+  return isSafeInternalRoute(from) ? from : fallback;
+}
+
 /** What the shell keeps in a history entry: where it was opened from, and where it was scrolled to when left. */
 export interface Entry {
   readonly from?: string;

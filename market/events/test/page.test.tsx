@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { cell } from "@pol/app-kit";
+import { CAPABILITIES_OFF, cell } from "@pol/app-kit";
 import type { CityNow } from "@pol/ui";
 import { hookOf } from "@pol/ui/testing";
 import { act } from "react";
@@ -8,7 +8,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { bodyFor } from "../src/api.ts";
 import { ics, inputValue, localTz, zoned } from "../src/client/lib/ev.ts";
 import type { Ev, EvCity, EvFields, OsRecord, Person } from "../src/model.ts";
-import { type Drawn, draw, type Setting } from "./face.tsx";
+import { DEFAULT_APPS, type Drawn, draw, type Setting } from "./face.tsx";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
@@ -137,6 +137,7 @@ function ev(id: string, host: string, title: string, over: Partial<Ev> = {}): Ev
     key: id.split("~")[1] ?? "",
     cap: null,
     pending: false,
+    capabilities: CAPABILITIES_OFF,
     ...over,
   };
 }
@@ -243,7 +244,7 @@ test("making an event through the form reaches the model with what was written",
   expect(document.querySelector(".ui-sheet")).toBeNull();
   expect(box.querySelector(".ev-about-count")?.textContent).toBe("7/4000");
 
-  button(box, "添加议程环节")?.click();
+  button(box, "添加环节")?.click();
   await settle();
   type(box.querySelector('input[aria-label="环节主题"]') as HTMLInputElement, "开场分享");
   await settle();
@@ -432,15 +433,26 @@ test("an event's page leaves its places to other apps with the event's id", asyn
     asked.push([name, owner]);
     return null;
   }) as Setting["renderSlot"];
-  await open(TEA, [ev(TEA, OTHER, "茶会", { state: "ended", live: true })], { ...(renderSlot ? { renderSlot } : {}) });
+  const archive = { ...CAPABILITIES_OFF, archive: { enabled: true, source: "record" as const } };
+  await open(TEA, [ev(TEA, OTHER, "茶会", { state: "ended", live: true, capabilities: archive })], {
+    ...(renderSlot ? { renderSlot } : {}),
+  });
   const places = new Map(asked);
-  for (const name of ["events.live", "events.materials", "events.out", "events.curate"]) {
-    expect(places.get(name)).toEqual({ sub: TEA });
+  expect(places.get("events.out")).toEqual({ sub: TEA });
+  for (const name of ["events.live", "events.says", "events.materials", "events.poap", "events.record", "events.curate"]) {
+    expect(places.has(name)).toBe(false);
   }
+  expect(places.get("events.recap")).toMatchObject({
+    sub: TEA,
+    event: { event: TEA },
+    surface: "public",
+    phase: "after",
+    from: `/events/t1`,
+  });
   expect(places.has("events.echo")).toBe(false);
 });
 
-test("any account host edits through the edit page and public page links account hosts to their @handle", async () => {
+test("any account host edits through the edit page, finds the hosts in settings, and the public page links account hosts to their @handle", async () => {
   const shared = ev(READING, OTHER, "读书会", { hosts: [OTHER, ME, "清迈老城茶馆"] });
   const events = [shared, ev(TEA, OTHER, "茶会")];
   const { box, asked } = await open(`${READING}/edit`, events, {
@@ -451,13 +463,20 @@ test("any account host edits through the edit page and public page links account
   const form = box.querySelector(".ev-form") as HTMLElement;
   expect(form.textContent).not.toContain("不能改");
   expect([...form.querySelectorAll(".ev-pill[data-locked]")].map((x) => x.textContent)).toEqual(["本城", "公开"]);
-  expect(form.querySelector(".ev-hosts-card .ev-cohost-chips")?.textContent).toContain("小茶@xiaocha");
-  expect(form.querySelector(".ev-hosts-card .ev-cohost-chips")?.textContent).toContain("清迈老城茶馆");
+  expect(form.querySelector(".ev-hosts-card")).toBeNull();
   type(box.querySelector(".ev-title-in") as HTMLTextAreaElement, "读书夜");
   await settle();
   [...box.querySelectorAll<HTMLButtonElement>(".ev-go")].find((b) => b.textContent === "保存")?.click();
   await settle();
   expect(asked).toContainEqual(["edit", READING, expect.objectContaining({ title: "读书夜" })]);
+
+  const settings = await open(`${READING}/manage/settings`, events, {
+    names: { [ME]: "我", [OTHER]: "小茶" },
+    handles: { [ME]: "me", [OTHER]: "xiaocha" },
+  });
+  await shown(settings.box, ".ev-hosts");
+  expect(settings.box.querySelector(".ev-hosts")?.textContent).toContain("小茶@xiaocha");
+  expect(settings.box.querySelector(".ev-hosts")?.textContent).toContain("清迈老城茶馆");
 
   const pub = await open(READING, events, {
     names: { [ME]: "我", [OTHER]: "小茶" },
@@ -494,16 +513,23 @@ test("someone with no identity sees the city's calendar and an event's public pa
   expect(home.box.querySelector(".ev-tabs")).toBeNull();
   expect(home.box.querySelector(".ev-list")?.textContent).toContain("茶会");
 
-  const page = await open(TEA, [tea], { me: "" });
+  const copied: string[] = [];
+  const copyText = async (text: string): Promise<boolean> => {
+    copied.push(text);
+    return true;
+  };
+  const page = await open(TEA, [tea], { me: "", device: { copyText } });
   await shown(page.box, ".ev-page");
   expect(page.box.querySelector(".ev-page")?.textContent).toContain("茶会");
   (page.box.querySelector('.v2bar [aria-label="邀请"]') as HTMLButtonElement).click();
   await shown(document, ".ui-sheet");
-  const sheet = document.querySelector(".ui-sheet")?.textContent ?? "";
-  expect(sheet).toContain("http://localhost:3000/events/t1");
-  expect(sheet).toContain("复制链接");
+  const sheet = document.querySelector(".ui-sheet") as HTMLElement;
+  expect(sheet.textContent).not.toContain("http://localhost:3000/events/t1");
+  const copy = [...sheet.querySelectorAll("button")].find((b) => b.textContent === "复制链接") as HTMLButtonElement;
+  await act(async () => copy.click());
+  expect(copied).toEqual(["http://localhost:3000/events/t1"]);
 
-  const file = ics(tea, `https://city.example/events/${TEA}`, Date.UTC(2026, 10, 18));
+  const file = ics(tea, `https://city.example/events/t1`, Date.UTC(2026, 10, 18));
   expect(file).toContain(`UID:${TEA}`);
   expect(file).toContain("SUMMARY:茶会");
   expect(file).toContain("LOCATION:天台");
@@ -553,7 +579,8 @@ test("an event the city keeps from V0.2 shows as any event, unmarked, and is sig
   expect(asked).toContainEqual(["join", OLD]);
   const after = box.querySelector(".ev-page")?.textContent ?? "";
   expect(after).toContain("取消报名");
-  expect(links(box.querySelector(".ev-page"))).toContain("/events/talk/ticket");
+  expect(after).toContain("添加到日历");
+  expect(links(box.querySelector(".ev-pub .ev-act"))).not.toContain("/events/talk/ticket");
 
   const home = await open("", [joined(kept)], { pref: { tab: "mine" } });
   const item = [...home.box.querySelectorAll(".ev-item")].find((c) => c.textContent?.includes("去年的分享会"));
@@ -632,13 +659,74 @@ test("closing and restoring: the row says once what it does, the dialog only ask
   expect(button(tab(), "关闭活动")?.disabled).toBe(false);
 }, 30_000);
 
-test("the overview says no 「0 人已报名」 and the hosts card keeps 添加发起人 in its header without redundant curator-removal copy", async () => {
+test("a host starts the event before its time and ends it: each asks once, writes the state and goes back to manage", async () => {
+  const targets: string[] = [];
+  let land = (): void => {};
+  const state = (e: Ev, target: string): Promise<void> =>
+    new Promise<void>((resolve) => {
+      targets.push(target);
+      land = () => {
+        drawn?.put({ ...e, state: target === "live" || target === "ended" ? target : "", stateAt: Date.now() });
+        resolve();
+      };
+    });
+  const { box, went, at: go } = await open(`${READING}/manage`, [ev(READING, ME, "读书会")], { actions: { state } });
+  await shown(box, '.ev-overview[data-phase="before"]');
+  expect(button(box, "结束活动")).toBeUndefined();
+
+  button(box, "提前开始")?.click();
+  const asked = await vi.waitFor(() => {
+    const found = document.querySelector('[role="alertdialog"]');
+    expect(found).not.toBeNull();
+    return found as HTMLElement;
+  });
+  expect(asked.textContent).toContain("现在开始「读书会」？");
+  button(asked, "开始活动")?.click();
+  await settle();
+  expect(targets).toEqual(["live"]);
+  expect(button(box, "正在开始…")?.disabled).toBe(true);
+  land();
+  await settle();
+  expect(went).toContain(`/events/a1/manage`);
+
+  await go(`${READING}/manage`);
+  await shown(box, ".ev-live-tab");
+  expect(button(box, "提前开始")).toBeUndefined();
+  button(box, "结束活动")?.click();
+  const ending = await vi.waitFor(() => {
+    const found = document.querySelector('[role="alertdialog"]');
+    expect(found).not.toBeNull();
+    return found as HTMLElement;
+  });
+  expect(ending.textContent).toContain("结束「读书会」？");
+  button(ending, "结束活动，查看复盘")?.click();
+  await settle();
+  expect(targets).toEqual(["live", "ended"]);
+  land();
+  await settle();
+  await go(`${READING}/manage`);
+  await shown(box, '.ev-overview[data-phase="after"]');
+  expect(button(box, "结束活动")).toBeUndefined();
+  expect(button(box, "提前开始")).toBeUndefined();
+}, 30_000);
+
+test("the 活动中 tab, opened before the day, offers to start now", async () => {
+  const { box } = await open(`${READING}/manage/live`, [ev(READING, ME, "读书会")]);
+  await shown(box, ".ev-live-tab");
+  expect(button(box, "提前开始")?.disabled).toBe(false);
+  expect(button(box, "结束活动")).toBeUndefined();
+}, 30_000);
+
+test("the overview says no 「0 人已报名」 and the hosts card, in settings, keeps 添加发起人 in its header without redundant curator-removal copy", async () => {
   const waiting = ev(READING, ME, "读书会", { approve: true, people: new Map([[OTHER, person(OTHER, "pending")]]) });
-  const { box } = await open(`${READING}/manage`, [waiting]);
+  const { box, at: go } = await open(`${READING}/manage`, [waiting]);
   await shown(box, ".ev-overview");
   const sum = box.querySelector(".ev-ov-sum") as HTMLElement;
   expect(sum.textContent).not.toContain("人已报名");
   expect(sum.textContent).toContain("待审批 1");
+  expect(box.querySelector(".ev-overview .ev-hosts")).toBeNull();
+  await go(`${READING}/manage/settings`);
+  await settle();
   expect(box.querySelector(".ev-hosts-head")?.textContent).toContain("添加发起人");
   expect(box.querySelector(".ev-hosts")?.textContent).not.toContain("本城策展人或协调者可在策展中移除你");
 
@@ -669,8 +757,8 @@ test("on the edit page the poster keeps its date clear of overlay buttons, while
 test("a rejected event: its hosts read why on its page, and are offered only to copy it, or delete it, not to send it out or run it", async () => {
   const e = ev(READING, ME, "读书会", { review: "no", why: "地点不对", everListed: false });
   const page = await open(READING, [e]);
-  await shown(page.box, ".ev-box");
-  const box = page.box.querySelector(".ev-box")?.textContent ?? "";
+  await shown(page.box, ".ev-banner");
+  const box = page.box.querySelector(".ev-banner")?.textContent ?? "";
   expect(box).toContain("已驳回");
   expect(box).toContain("驳回原因");
   expect(box).toContain("地点不对");
@@ -725,24 +813,26 @@ test("manage separates 活动中 into its own tab: opens on 活动中 during the
     ["名单", "false"],
     ["设置", "false"],
   ]);
-  expect(before.box.querySelector(".ev-overview")?.textContent).toContain("邀请");
+  expect(before.box.querySelector(".ev-overview")?.textContent).toContain("编辑活动内容");
   expect(before.box.querySelector(".ev-overview")?.textContent).not.toContain("进入现场");
 
   await before.at(`${READING}/manage/live`);
   await settle();
   expect(before.box.querySelector(".ev-live-tab")?.textContent).not.toContain("已签到");
-  expect(before.box.querySelector(".ev-live-tab")?.textContent).toContain("开启现场");
+  expect(before.box.querySelector('.ev-live-tab [aria-label="开启现场"]')).toBeNull();
   expect(before.box.querySelector('.ev-live-tab a[href^="/live/"]')).toBeNull();
-  (before.box.querySelector('.ev-live-tab [aria-label="开启现场"]') as HTMLButtonElement).click();
-  await settle();
-  expect(before.asked).toContainEqual(["edit", READING, { live: true }]);
 
-  const liveEv = ev(READING, ME, "读书会", { start: now - 30 * 60_000, end: now + 90 * 60_000, live: true, checkin: "host" });
+  const liveEv = ev(READING, ME, "读书会", {
+    start: now - 30 * 60_000,
+    end: now + 90 * 60_000,
+    live: true,
+    checkin: "host",
+  });
   const day = await open(`${READING}/manage`, [liveEv], {
     now,
     renderSlot: (name, owner) => {
-      if (name === "events.materials") return <div data-slot={(owner as { variant?: string }).variant}>本场素材</div>;
-      if (name === "events.record")
+      if (name === "events.strip") return <div data-slot={(owner as { surface?: string }).surface}>本场素材</div>;
+      if (name === "events.toolbox")
         return (
           <a href="/zutalk" data-record={(owner as { sub?: string }).sub}>
             ZuTalk
@@ -759,23 +849,34 @@ test("manage separates 活动中 into its own tab: opens on 活动中 during the
     ["设置", "false"],
   ]);
   expect(day.box.querySelector(".ev-live-dot")).not.toBeNull();
-  expect(day.box.querySelector('[data-slot="manage"]')?.textContent).toBe("本场素材");
-  expect(day.box.querySelector('.ev-live-tab a[href$="/checkin?from=manage"]')).not.toBeNull();
-  expect(day.box.querySelector(`.ev-live-tab a[href="/zutalk"][data-record="${READING}"]`)?.textContent).toContain("ZuTalk");
+  expect(day.box.querySelector('.ev-live-tab [data-slot="live"]')?.textContent).toBe("本场素材");
+  const scan = day.box.querySelector(`.ev-live-tab a[href^="/events/a1/checkin?"]`)?.getAttribute("href") ?? "";
+  expect(new URL(scan, "http://x").searchParams.get("from")).toBe(`/events/a1/manage`);
+  await act(async () => button(day.box, "更多工具")?.click());
+  await settle();
+  expect(document.querySelector(`a[href="/zutalk"][data-record="${READING}"]`)?.textContent).toContain("ZuTalk");
 
   await day.at(`${READING}/manage/overview`);
   await settle();
-  expect(day.box.querySelector(".ev-overview")?.textContent).toContain("邀请");
-  expect(day.box.querySelector(".ev-overview")?.textContent).toContain("发起人");
+  expect(day.box.querySelector(".ev-overview")?.textContent).toContain("发起人与协作者");
 
-  const checkin = await open(`${READING}/checkin`, [liveEv], { now, device: { query: (k) => (k === "from" ? "manage" : "") } });
+  const checkin = await open(`${READING}/checkin`, [liveEv], {
+    now,
+    device: { query: (k) => (k === "from" ? `/events/a1/manage` : "") },
+  });
   const backBtn = checkin.box.querySelector(".v2bar .sq.dark") as HTMLButtonElement;
   expect(backBtn?.getAttribute("aria-label")).toBe("返回管理");
   backBtn?.click();
-  expect(checkin.went).toEqual(["/events/a1/manage"]);
+  expect(checkin.went).toEqual([`/events/a1/manage`]);
+
+  const legacy = await open(`${READING}/checkin`, [liveEv], { now, device: { query: (k) => (k === "from" ? "manage" : "") } });
+  const legacyBack = legacy.box.querySelector(".v2bar .sq.dark") as HTMLButtonElement;
+  expect(legacyBack?.getAttribute("aria-label")).toBe("返回活动");
+  legacyBack?.click();
+  expect(legacy.went).toEqual(["/events/a1"]);
 }, 30_000);
 
-test("the public page lifts materials above the description during the event, and lifts recap and materials above it once over, without echo", async () => {
+test("the public page lifts only the recap above the description once over, and draws no old live or materials place", async () => {
   const now = Date.now();
   const renderSlot = (name: string) => <div data-place={name}>{name}</div>;
 
@@ -792,12 +893,13 @@ test("the public page lifts materials above the description during the event, an
 
   const liveEv = ev(TEA, OTHER, "现场讨论会", { start: now - 20 * 60_000, end: now + HOUR, about: "长介绍正文", crew: [ME], live: true });
   const during = await open(TEA, [liveEv], { now, renderSlot });
-  expect(during.box.querySelector('a[href^="/live/"]')?.textContent).toContain("进入现场");
+  expect(during.box.querySelector('a[href^="/live/"]')).toBeNull();
+  expect(during.box.querySelector('[data-place="events.strip"]')).not.toBeNull();
   expect(during.box.querySelector('a[href^="/tape/"]')).toBeNull();
   expect(during.box.textContent).not.toContain("录制");
   expect(during.box.querySelector('[data-place="events.echo"]')).toBeNull();
-  const duringHtml = during.box.querySelector(".ev-pub")?.innerHTML ?? "";
-  expect(duringHtml.indexOf('data-place="events.materials"')).toBeLessThan(duringHtml.indexOf("长介绍正文"));
+  expect(during.box.querySelector(".ev-after")).toBeNull();
+  expect(during.box.querySelector('[data-place="events.materials"], [data-place="events.live"]')).toBeNull();
 
   const endedEv = ev(TEA, OTHER, "往期讨论会", { start: now - 4 * HOUR, end: now - 2 * HOUR, about: "长介绍正文", crew: [ME], live: true });
   const after = await open(TEA, [endedEv], { now, renderSlot });
@@ -805,25 +907,29 @@ test("the public page lifts materials above the description during the event, an
   expect(after.box.textContent).not.toContain("录制");
   expect(after.box.querySelector('[data-place="events.echo"]')).toBeNull();
   const afterHtml = after.box.querySelector(".ev-pub")?.innerHTML ?? "";
-  expect(afterHtml.indexOf('data-place="events.live"')).toBeLessThan(afterHtml.indexOf("长介绍正文"));
-  expect(afterHtml.indexOf('data-place="events.materials"')).toBeLessThan(afterHtml.indexOf("长介绍正文"));
+  expect(afterHtml.indexOf('data-place="events.recap"')).toBeGreaterThan(-1);
+  expect(afterHtml.indexOf('data-place="events.recap"')).toBeLessThan(afterHtml.indexOf("长介绍正文"));
+  expect(after.box.querySelector('[data-place="events.materials"], [data-place="events.live"]')).toBeNull();
 }, 30_000);
 
-test("enabling Live and check-in in manage/settings immediately saves them and legacy registration/more routes open Settings", async () => {
-  const { box, asked, at } = await open(`${READING}/manage/registration`, [ev(READING, ME, "读书会")]);
+test("enabling Live and check-in in manage/settings immediately saves each as a rule and legacy registration/more routes open Settings", async () => {
+  const { box, asked, at } = await open(`${READING}/manage/registration`, [ev(READING, ME, "读书会")], {
+    actions: { saveRules: async () => ({ ok: true, data: undefined }) },
+  });
   await shown(box, ".ev-settings-tab");
   expect(box.querySelector('.ev-tabs a[aria-selected="true"]')?.textContent?.trim()).toBe("设置");
-  const switches = [...box.querySelectorAll<HTMLButtonElement>('.ev-opts [role="switch"]')];
-  const checkinSwitch = switches[2];
-  const liveSwitch = switches[3];
+  const checkinSwitch = box.querySelector<HTMLButtonElement>('.ev-cap[data-cap="checkin"] [role="switch"]');
+  const liveSwitch = box.querySelector<HTMLButtonElement>('.ev-cap[data-cap="live"] [role="switch"]');
   expect(checkinSwitch?.getAttribute("aria-checked")).toBe("false");
   expect(liveSwitch?.getAttribute("aria-checked")).toBe("false");
   liveSwitch?.click();
   await settle();
-  expect(asked).toContainEqual(["edit", READING, { live: true }]);
+  const key = { city: CITY, event: READING };
+  expect(asked).toContainEqual(["saveRules", { key, patch: { live: true } }]);
   checkinSwitch?.click();
   await settle();
-  expect(asked).toContainEqual(["edit", READING, { checkin: "self", live: true }]);
+  expect(asked).toContainEqual(["saveRules", { key, patch: { checkin: "self" } }]);
+  expect(asked.filter(([what]) => what === "edit")).toEqual([]);
 
   await at(`${READING}/manage/more`);
   await settle();
@@ -939,8 +1045,9 @@ test("in a closed city a host has no 新建活动, no 管理 · 签到 · 复制
   act(() => city.set(cityNow(CLOSED)));
   await page.at(`${READING}/manage`);
   await settle();
-  expect(box.querySelector(".ev-pub .ev-box")?.textContent).toContain("这座城已关闭，不能再管理这场活动。");
-  expect(links(box.querySelector(".ev-pub .ev-box"))).toEqual([]);
+  expect(box.querySelector(".ev-pub .ev-banner")?.textContent).toContain("这座城已关闭，不能再管理这场活动。");
+  expect(links(box.querySelector(".ev-pub .ev-banner"))).toEqual([]);
+  expect(box.querySelector(".ev-pub .ev-act")).toBeNull();
   await page.at("new");
   await settle();
   expect(box.querySelector(".ev-app")?.getAttribute("data-at")).toBe("");
@@ -980,28 +1087,42 @@ test("a long calendar draws its first fifty events and fifty more on asking; pas
   expect(again.box.querySelectorAll(".ev-list .ev-item").length).toBe(60);
 }, 60_000);
 
-test("the home right-side peek drawer renders events.materials so hosts and residents can add materials directly in place", async () => {
+test("Escape leaves only the event's own page, never an edit or manage page with work on it", async () => {
   const reading = at(NOW + 2 * HOUR, ev(READING, ME, "读书会", { about: "详细介绍" }));
-  const cancelled = at(NOW + 4 * HOUR, ev(TEA, OTHER, "已取消茶会", { state: "cancelled" }));
-  const seenOwners: unknown[] = [];
-  const page = await open(`peek/${READING}`, [reading, cancelled], {
+  const asked: string[] = [];
+  const onEscape = (): (() => void) => {
+    asked.push("esc");
+    return () => {};
+  };
+  for (const sub of [`${READING}/edit`, `${READING}/manage`, `${READING}/manage/settings`]) {
+    await open(sub, [reading], { device: { onEscape } });
+    expect(asked, sub).toEqual([]);
+  }
+  await open(READING, [reading], { device: { onEscape } });
+  expect(asked).toEqual(["esc"]);
+});
+
+test("the home right-side peek drawer leaves its banner to other apps and asks for no old materials place", async () => {
+  const reading = at(NOW + 2 * HOUR, ev(READING, ME, "读书会", { about: "详细介绍" }));
+  const asked: string[] = [];
+  const page = await open(`peek/${READING}`, [reading], {
     now: NOW,
-    renderSlot: (name, owner) => {
-      if (name !== "events.materials") return null;
-      seenOwners.push(owner);
-      return <div data-peek-materials="">+ 添加素材</div>;
+    renderSlot: (name) => {
+      asked.push(name);
+      return null;
     },
   });
   await settle();
-  expect(page.box.querySelector(".ev-drawer [data-peek-materials]")?.textContent).toBe("+ 添加素材");
-  expect(seenOwners).toContainEqual({ sub: READING });
-
-  await page.at(`peek/${TEA}`);
-  await settle();
-  expect(page.box.querySelector(".ev-drawer [data-peek-materials]")).toBeNull();
+  expect(page.box.querySelector(".ev-drawer")).not.toBeNull();
+  expect(asked).toContain("events.banner");
+  expect(asked).not.toContain("events.materials");
+  expect(page.box.querySelector(".ev-drawer .ev-after")).toBeNull();
 });
 
-test("new and edit pages show day schedule for selected fixed space, flag overlaps with conflict details, and disable submit", async () => {
+const hintText = (box: ParentNode): string =>
+  [...box.querySelectorAll(".ev-when-why, .ui-space-panel")].map((x) => x.textContent ?? "").join(" ");
+
+test("new and edit pages show day schedule for selected fixed space, flag overlaps by time alone, re-check a moved event, disable submit, and say nothing without 空间", async () => {
   const tz = localTz();
   const baseDay = Date.UTC(2026, 10, 22, 12, 0);
   const tomorrow = inputValue(baseDay + 24 * HOUR, tz).split("T")[0] ?? "";
@@ -1092,7 +1213,8 @@ test("new and edit pages show day schedule for selected fixed space, flag overla
 
   vi.useFakeTimers({ toFake: ["Date"], now: baseDay });
   try {
-    const createPage = await open("new", [existing, editable], { city: spaceCity, now: baseDay });
+    const withSpaces = [...DEFAULT_APPS, "spaces"];
+    const createPage = await open("new", [existing, editable], { city: spaceCity, now: baseDay, apps: withSpaces });
     await shown(createPage.box, ".ev-title-in");
     type(createPage.box.querySelector(".ev-title-in") as HTMLTextAreaElement, "新沙龙");
 
@@ -1102,32 +1224,37 @@ test("new and edit pages show day schedule for selected fixed space, flag overla
 
     const panelText = createPage.box.querySelector(".ui-space-panel")?.textContent ?? "";
     expect(panelText).toContain(`主厅 · ${tomorrow}`);
-    expect(panelText).toContain("现有工作坊");
+    expect(panelText).not.toContain("现有工作坊");
     expect(panelText).toContain("19:00–21:00");
     expect(panelText).toContain("14:00–16:00");
     expect(createPage.box.querySelector(".ui-space-bar")).not.toBeNull();
-    expect(createPage.box.textContent).toContain("与《现有工作坊》（19:00–21:00）时间冲突");
+    expect(createPage.box.textContent).toContain("该时段已被占用（19:00–21:00）");
+    expect(hintText(createPage.box)).toContain("19:00–21:00");
+    expect(hintText(createPage.box)).not.toContain("现有工作坊");
+    expect(createPage.box.querySelector(".ui-space-note")).toBeNull();
     const submitBtn = createPage.box.querySelector(".ev-go") as HTMLButtonElement;
     expect(submitBtn.disabled).toBe(true);
 
     type(placeInput, "街角咖啡馆");
     await settle();
     expect(createPage.box.querySelector(".ui-space-panel")).toBeNull();
-    expect(createPage.box.textContent).not.toContain("时间冲突");
+    expect(createPage.box.textContent).not.toContain("已被占用");
     expect(submitBtn.disabled).toBe(false);
 
-    const editPage = await open(`${READING}/edit`, [existing, editable], { city: spaceCity, now: baseDay });
+    const editPage = await open(`${READING}/edit`, [existing, editable], { city: spaceCity, now: baseDay, apps: withSpaces });
     await shown(editPage.box, ".ev-title-in");
     const editPanel = editPage.box.querySelector(".ui-space-panel")?.textContent ?? "";
-    expect(editPanel).toContain("现有工作坊");
+    expect(editPanel).toContain("19:00–21:00");
+    expect(editPanel).not.toContain("现有工作坊");
     expect(editPanel).not.toContain("可编辑分享");
-    expect(editPage.box.textContent).not.toContain("时间冲突");
+    expect(editPage.box.textContent).not.toContain("已被占用");
     const saveBtn = editPage.box.querySelector(".ev-go") as HTMLButtonElement;
     expect(saveBtn.disabled).toBe(false);
 
     const overlapEdit = await open(`${freeEditId}/edit`, [existing, editableOverlapOtherPlace], {
       city: spaceCity,
       now: baseDay,
+      apps: withSpaces,
     });
     await shown(overlapEdit.box, ".ev-title-in");
     const overlapSaveBtn = overlapEdit.box.querySelector(".ev-go") as HTMLButtonElement;
@@ -1139,8 +1266,24 @@ test("new and edit pages show day schedule for selected fixed space, flag overla
     await settle();
     (document.body.querySelector('[role="option"]') as HTMLElement | null)?.click();
     await settle();
-    expect(overlapEdit.box.textContent).toContain("与《现有工作坊》（19:00–21:00）时间冲突");
+    expect(overlapEdit.box.textContent).toContain("该时段已被占用（19:00–21:00）");
+    expect(hintText(overlapEdit.box)).toContain("该时段已被占用");
+    expect(hintText(overlapEdit.box)).not.toContain("现有工作坊");
     expect(overlapSaveBtn.disabled).toBe(true);
+
+    const reviewed: EvCity = { ...spaceCity, spaces: (spaceCity.spaces ?? []).map((x) => ({ ...x, rule: "review" as const })) };
+    const ruled = await open("new", [existing, editable], { city: reviewed, now: baseDay, apps: withSpaces });
+    await shown(ruled.box, ".ev-title-in");
+    type(ruled.box.querySelector('input[aria-label="地点"]') as HTMLInputElement, "主厅");
+    await settle();
+    expect(ruled.box.querySelector(".ui-space-note")?.textContent).toBe("该空间需空间管理员审批，审批前活动仍可保存并在城内分享");
+
+    const without = await open("new", [existing, editable], { city: spaceCity, now: baseDay });
+    await shown(without.box, ".ev-title-in");
+    type(without.box.querySelector('input[aria-label="地点"]') as HTMLInputElement, "主厅");
+    await settle();
+    expect(without.box.querySelector(".ui-space-panel")).toBeNull();
+    expect(without.box.textContent).not.toContain("已被占用");
   } finally {
     vi.useRealTimers();
   }

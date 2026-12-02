@@ -2,6 +2,7 @@ import { Command } from "cmdk";
 import { type InputHTMLAttributes, useRef, useState } from "react";
 import { given } from "./given.ts";
 import { Popover, PopoverAnchor, PopoverContent } from "./popover.tsx";
+import type { Tone } from "./tone.ts";
 import "@pol/ui-theme/tokens.css";
 import "./time-picker.css";
 
@@ -64,9 +65,11 @@ export type TimePickerProps = Omit<InputHTMLAttributes<HTMLInputElement>, "value
   step?: number;
   min?: string;
   invalid?: boolean;
+  /** A palette laid over the open list. */
+  tone?: Tone | undefined;
 };
 
-export function TimePicker({ value, onChange, lang = "zh-Hans", step = 30, min, invalid, className, ...rest }: TimePickerProps) {
+export function TimePicker({ value, onChange, lang = "zh-Hans", step = 30, min, invalid, className, tone, ...rest }: TimePickerProps) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<string | null>(null);
   const [lit, setLit] = useState("");
@@ -130,6 +133,7 @@ export function TimePicker({ value, onChange, lang = "zh-Hans", step = 30, min, 
         </PopoverAnchor>
         <PopoverContent
           className="ui-timepop"
+          tone={tone}
           onOpenAutoFocus={(e) => {
             e.preventDefault();
             const pop = e.currentTarget as HTMLElement;

@@ -1,4 +1,5 @@
 import { appId } from "@pol/contract/market";
+import { type InternalRoute, isSafeInternalRoute } from "@pol/contract/routes";
 import { OWN, POL } from "../model.ts";
 
 /** The workshop's own page: a key of `main`, and the address it registers with the layout. */
@@ -79,4 +80,23 @@ export function cameForApp(
   const same = (place.kind === "app" && place.id === id) || (place.kind === "named" && asked.name !== "" && place.name === asked.name);
   if (!same) return undefined;
   return has(asked.name === "" ? (asked.id ?? "") : asked.name) ? undefined : asked;
+}
+
+interface AppSent {
+  readonly key: string;
+  readonly back: InternalRoute;
+}
+
+/**
+ * The app a page sent the person to the workshop for with `?from=` (an event's create or settings page, going to
+ * switch on a capability): the workshop's page of one app (`path`, as inWorkshop gives it), not here yet, and the first
+ * `from` of `search` a safe page of this site. Undefined for the list, 已装, 系统, an app already here, or no safe from.
+ */
+export function sentForApp(search: string, path: string, has: (key: string) => boolean): AppSent | undefined {
+  const back = new URLSearchParams(search).get("from");
+  if (!isSafeInternalRoute(back)) return undefined;
+  const place = placeOf(path);
+  const key = place.kind === "named" ? place.name : place.kind === "app" ? place.id : undefined;
+  if (key === undefined || has(key)) return undefined;
+  return { key, back };
 }

@@ -82,7 +82,7 @@
   {
     "file": "market/archive/src/client/archive.css",
     "rule": "raw-css-color",
-    "max": 63
+    "max": 61
   },
   {
     "file": "market/bulletin/src/client/bulletin.css",
@@ -112,7 +112,7 @@
   {
     "file": "market/events/src/client/events.css",
     "rule": "raw-css-color",
-    "max": 45
+    "max": 41
   },
   {
     "file": "market/garden/src/client/garden.css",
@@ -147,7 +147,7 @@
   {
     "file": "market/live/src/client/live.css",
     "rule": "raw-css-color",
-    "max": 42
+    "max": 9
   },
   {
     "file": "market/local/src/client/local.css",
@@ -158,11 +158,6 @@
     "file": "market/plaza/src/client/plaza.css",
     "rule": "raw-css-color",
     "max": 83
-  },
-  {
-    "file": "market/poap/src/client/poap.css",
-    "rule": "undefined-ui-var",
-    "max": 4
   },
   {
     "file": "market/poap/src/client/poap.css",

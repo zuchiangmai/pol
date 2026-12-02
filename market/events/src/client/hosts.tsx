@@ -61,7 +61,7 @@ export function HostList({ k, e, run }: Props): ReactNode {
         })}
       </ul>
       {canEdit ? (
-        <Sheet open={adding} onOpenChange={setAdding} title={t("添加发起人")} closeLabel={t("关闭")} className="ev-sheet">
+        <Sheet tone="warm" open={adding} onOpenChange={setAdding} title={t("添加发起人")} closeLabel={t("关闭")} className="ev-sheet">
           <AddHosts k={k} e={e} add={(who) => set([...hosts, who])} done={() => setAdding(false)} />
         </Sheet>
       ) : null}
@@ -136,7 +136,7 @@ function AddHosts({
           <li>
             <span className="ev-crew-who">
               <Mark who={customCandidate} size={24} />
-              {t("添加“{name}”", { name: customCandidate })}
+              {t("添加「{name}」", { name: customCandidate })}
             </span>
             <Button variant="secondary" onClick={addCustom}>
               {t("添加", { $ctx: "按钮：把这个人加成这一场的主办" })}

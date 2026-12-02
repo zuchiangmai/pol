@@ -1,19 +1,17 @@
 import { Button } from "@pol/ui-kit/button";
 import { Switch } from "@pol/ui-kit/switch";
-import { Check, DoorOpen, Minus, Plus, QrCode, Users } from "lucide-react";
+import { Minus, Plus, UserCheck, Users } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
-import type { CheckinMode } from "../model.ts";
 import type { T } from "./kit.ts";
 
 export interface Opts {
   readonly plan: number | null;
   readonly approve: boolean;
-  readonly checkin?: CheckinMode;
-  readonly live?: boolean;
 }
 
 const PLAN_START = 20;
 
+/** The rules of signing up: whether a host approves each one, and how many are planned for. */
 export function Options({
   t,
   value,
@@ -26,65 +24,16 @@ export function Options({
   readonly planHint?: string;
 }): ReactNode {
   const approve = useId();
-  const checkinId = useId();
-  const liveId = useId();
-  const checkinMode: CheckinMode = value.checkin ?? "off";
-  const checkinOn = checkinMode !== "off";
   return (
     <div className="ev-opts">
       <div className="ev-opt">
-        <Check className="ev-opt-i" aria-hidden />
+        <UserCheck className="ev-opt-i" aria-hidden />
         <label className="grow" htmlFor={approve}>
           {t("需要审批")}
         </label>
         <Switch id={approve} checked={value.approve} onCheckedChange={(approve) => onChange({ ...value, approve })} />
       </div>
       <Plan t={t} value={value.plan} onChange={(plan) => onChange({ ...value, plan })} {...(planHint ? { hint: planHint } : {})} />
-      <div className="ev-opt">
-        <QrCode className="ev-opt-i" aria-hidden />
-        <div className="grow ev-opt-stack">
-          <label htmlFor={checkinId}>{t("开启签到")}</label>
-          <span className="ev-opt-sub">
-            {checkinMode === "self"
-              ? t("来宾扫现场二维码自助签到，无需发起人确认")
-              : checkinMode === "host"
-                ? t("来宾出示动态门票码，由发起人扫码核验")
-                : t("默认关闭；需要统计到场或现场核验时按需开启")}
-          </span>
-        </div>
-        <Switch id={checkinId} checked={checkinOn} onCheckedChange={(on) => onChange({ ...value, checkin: on ? "self" : "off" })} />
-      </div>
-      {checkinOn ? (
-        <div className="ev-opt ev-opt-subrow">
-          <span className="grow ev-opt-mode-label">{t("签到方式")}</span>
-          <fieldset className="ev-scope-seg" aria-label={t("签到方式")}>
-            <button
-              type="button"
-              aria-pressed={checkinMode === "self"}
-              className={checkinMode === "self" ? "on" : undefined}
-              onClick={() => onChange({ ...value, checkin: "self" })}
-            >
-              {t("自助扫码")}
-            </button>
-            <button
-              type="button"
-              aria-pressed={checkinMode === "host"}
-              className={checkinMode === "host" ? "on" : undefined}
-              onClick={() => onChange({ ...value, checkin: "host" })}
-            >
-              {t("主办核验")}
-            </button>
-          </fieldset>
-        </div>
-      ) : null}
-      <div className="ev-opt">
-        <DoorOpen className="ev-opt-i" aria-hidden />
-        <div className="grow ev-opt-stack">
-          <label htmlFor={liveId}>{t("开启现场")}</label>
-          <span className="ev-opt-sub">{t("开启后，所有人当天可进入现场互动")}</span>
-        </div>
-        <Switch id={liveId} checked={!!value.live} onCheckedChange={(live) => onChange({ ...value, live })} />
-      </div>
     </div>
   );
 }

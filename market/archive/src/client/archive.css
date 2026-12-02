@@ -264,43 +264,39 @@ span.ar-sheet-meta { margin: 0; }
 .mm { display: grid; gap: 10px; }
 .mm .mm-body { font: inherit; line-height: 1.6; resize: vertical; min-height: 280px; }
 
-/* ---------- 放进活动页与管理页的「素材」那一格（画在活动的页面里，跟着活动的线和灰） ---------- */
-.arm-h { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 22px 0 10px; padding-bottom: 8px; border-bottom: 1px solid var(--ev-line, var(--line)); }
-.arm-h h4 { margin: 0; font-size: 15px; font-weight: 500; color: var(--muted); }
-.arm-acts { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.arm-add { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 11px 0 8px; border-radius: 999px; background: var(--soft); color: var(--soft-ink); font-size: 13.5px; font-weight: 600; cursor: pointer; transition: background-color .15s; }
-.arm-add:hover { background: color-mix(in srgb, var(--soft-ink) 14%, var(--soft)); }
-.arm-add svg { width: 15px; height: 15px; flex: none; }
-.arm-all { font-size: 14px; font-weight: 600; color: var(--accent); text-decoration: none; }
-.arm-all:hover { text-decoration: underline; text-underline-offset: 3px; }
-.arm-empty { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 52px; padding: 12px 16px; border: 1.5px dashed color-mix(in srgb, var(--ink) 18%, transparent); border-radius: 14px; background: color-mix(in srgb, var(--ink) 2%, transparent); color: var(--muted); font-size: 14px; font-weight: 500; cursor: pointer; transition: border-color .15s, color .15s, background-color .15s; }
-.arm-empty:hover { border-color: var(--accent); color: var(--ink); background: color-mix(in srgb, var(--accent) 5%, transparent); }
-.arm-panel { display: flex; flex-direction: column; border: 1px solid var(--ev-line, var(--line)); border-radius: var(--ui-radius-lg, 12px); background: var(--ui-raised, var(--ar-raised)); overflow: hidden; }
-.arm-mh { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 12px 16px; }
-.arm-mh-t { display: inline-flex; align-items: center; gap: 8px; }
-.arm-mh-t h3 { margin: 0; font-size: 15px; font-weight: 600; color: var(--ink); }
-.arm-mbtn { gap: 5px; }
-.arm-mbtn svg { width: 16px; height: 16px; flex: none; }
-.arm-mbody { padding: 0 16px 16px; }
-.arm-hint { margin: 0; padding: 0 16px 14px; color: var(--muted); font-size: 13.5px; line-height: 1.5; }
-.arm-g { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.arm-t { position: relative; aspect-ratio: 1; display: block; overflow: hidden; border-radius: 12px; border: 1px solid var(--ev-line, var(--line)); color: inherit; text-decoration: none; }
-.arm-unsent { position: absolute; left: 6px; top: 6px; z-index: 1; }
-.arm-t img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.arm-t.txt span { display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; padding: 8px 10px; font-size: 12px; line-height: 1.45; color: var(--muted); }
-.arm-t.txt b { color: var(--ink); }
-.arm-t.aud span { height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 8px; background: var(--soft); color: var(--muted); font-size: 12px; }
-.arm-t.aud i { width: 60%; height: 24px; background: repeating-linear-gradient(90deg, var(--ar-rec) 0 3px, transparent 3px 6px); border-radius: 2px; }
-.arm-t.aud b { color: var(--ink); font-variant-numeric: tabular-nums; }
-@container ev-one (min-width: 740px) { .arm-g { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-/* Links on an event's page: one line each, the title and the host, wrapped whole (materials.tsx) */
-.arm-lks { display: grid; gap: 8px; }
-.arm-g + .arm-lks { margin-top: 8px; }
-.arm-lk { display: grid; gap: 2px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--ev-line, var(--line)); color: inherit; text-decoration: none; }
-.arm-lk:hover { border-color: color-mix(in srgb, var(--ink) 35%, transparent); }
-.arm-lk-t { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.arm-lk b { font-size: 14px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
-.arm-lk span { font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
+/* ---------- 活动页上的「资料」入口（materials.tsx）：几张缩略图、件数，旁边「传资料」；资料本身在档案馆的活动频道里 ---------- */
+.arc-mat { display: inline-flex; align-items: stretch; max-width: 100%; height: 34px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 4%, transparent); color: var(--ink); font-size: 14px; }
+.arc-mat > * + * { border-inline-start: 1px solid color-mix(in srgb, var(--ink) 10%, transparent); }
+.arc-mat-see, .arc-mat-up { display: inline-flex; align-items: center; gap: 6px; min-width: 0; padding: 0 12px; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; transition: background-color .15s; }
+.arc-mat-see { padding-inline-start: 5px; border-radius: 999px 0 0 999px; }
+.arc-mat-see:only-child, .arc-mat-up:only-child { border-radius: 999px; }
+.arc-mat-up { border-radius: 0 999px 999px 0; }
+.arc-mat-up:only-child { padding-inline-start: 10px; }
+.arc-mat-see:hover, .arc-mat-up:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.arc-mat-see:focus-visible, .arc-mat-up:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.arc-mat-up svg { width: 15px; height: 15px; flex: none; color: var(--muted); }
+.arc-mat-t { display: grid; min-width: 0; }
+.arc-mat-n { display: inline-flex; align-items: baseline; gap: 6px; white-space: nowrap; }
+.arc-mat .m { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+.arc-mat-chev { width: 15px; height: 15px; flex: none; margin-inline-start: -2px; color: var(--muted); }
+.arc-peek { display: inline-flex; flex: none; }
+.arc-peek-t { display: grid; place-items: center; width: 24px; height: 24px; overflow: hidden; border-radius: 7px; border: 2px solid var(--bg); background: var(--soft); color: var(--muted); }
+.arc-peek-t + .arc-peek-t { margin-inline-start: -9px; }
+.arc-peek-t img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.arc-peek-ic { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+.arc-mat.wide { display: flex; height: auto; min-height: 64px; margin: 18px 0 0; border-radius: 14px; border: 1px solid var(--ev-line, var(--line)); background: none; }
+.arc-mat.wide .arc-mat-see { flex: 1; gap: 12px; padding: 10px 14px; border-radius: 13px 0 0 13px; }
+.arc-mat.wide .arc-mat-see:only-child { border-radius: 13px; }
+.arc-mat.wide .arc-mat-up { flex: none; padding: 0 16px; border-radius: 0 13px 13px 0; }
+.arc-mat.wide .arc-mat-up:only-child { border-radius: 13px; }
+.arc-mat.wide .arc-peek-t { width: 40px; height: 40px; border-radius: 10px; }
+.arc-mat.wide .arc-peek-t + .arc-peek-t { margin-inline-start: -14px; }
+.arc-mat.wide .arc-peek-ic { width: 18px; height: 18px; }
+.arc-mat-k { overflow: hidden; color: var(--muted); font-size: 13px; font-weight: 400; white-space: nowrap; text-overflow: ellipsis; }
+.arc-mat-go { margin-inline-start: auto; color: var(--muted); font-size: 13px; font-weight: 500; white-space: nowrap; }
+.arc-mat-none { flex: 1; display: flex; align-items: center; padding: 0 16px; color: var(--muted); }
+@container ev-one (max-width: 479px) { .arc-mat-go { display: none; } }
 
 /* ---------- 窄（手机，或者右边开着日志的时候）：格子两列，页头叠起来，素材的信息栏排到内容下面 ---------- */
 @container app (max-width: 699px) {
@@ -340,6 +336,10 @@ span.ar-sheet-meta { margin: 0; }
 .ar-trs p { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 12px; margin: 8px 0 0; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .ar-hid { position: absolute; left: 8px; top: 8px; z-index: 1; padding: 1px 8px; border-radius: 4px; background: var(--ink); color: var(--bg); font-size: 12px; font-weight: 700; }
+.ar-hid.wait { background: var(--accent); color: var(--on-accent); }
+.ar-wait { margin-top: 10px; }
+.ar-wc-evs { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.ar-wc-ev { max-width: 100%; overflow: hidden; padding: 0 6px; border-radius: 4px; background: var(--soft, var(--line)); color: var(--muted); font-size: 12px; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
 .ar-hid-n { color: var(--ink); font-weight: 600; }
 .ar-wall-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 14px; }
 .ar-tag-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; padding: 0; border: 0; }
@@ -352,6 +352,13 @@ span.ar-sheet-meta { margin: 0; }
 .ar-cal-pop { padding: 8px; }
 .ar-cal-has .ui-cal-b { position: relative; font-weight: 600; }
 .ar-cal-has .ui-cal-b::after { content: ""; position: absolute; bottom: 3px; left: 50%; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--ui-accent, var(--accent)); }
+
+/* 从活动进来的素材页：顶上一行说只看这场活动，点叉回到全部素材 */
+.ar-ev-on { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; height: 30px; margin: 0 0 12px; padding: 0 4px 0 12px; border: 1px solid var(--ui-accent, var(--accent)); border-radius: 999px; background: color-mix(in srgb, var(--ui-accent, var(--accent)) 10%, transparent); color: var(--ui-accent, var(--accent)); font-size: 13px; }
+.ar-ev-on-k { flex: none; opacity: .75; }
+.ar-ev-on > b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ar-ev-on-x { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 22px; height: 22px; border: 0; border-radius: 999px; background: transparent; color: inherit; cursor: pointer; }
+.ar-ev-on-x:hover { background: color-mix(in srgb, var(--ui-accent, var(--accent)) 18%, transparent); }
 
 /* 素材页侧栏顶上一行：左边是在哪个频道里，右边是在这个频道里翻上一件、下一件 */
 .ar-bnav { justify-content: space-between; flex-wrap: nowrap; }
@@ -394,17 +401,7 @@ span.ar-sheet-meta { margin: 0; }
 .ar-drop > span { position: relative; padding: 10px 18px; border-radius: 12px; background: var(--ar-raised); color: var(--ink); font-size: 15px; font-weight: 600; box-shadow: 0 8px 24px rgb(8 16 28 / 14%); }
 @media (pointer: coarse) { .ar-x { width: 40px; height: 40px; } }
 
-/* ---------- Documents (PDF, PPTX): their covers in an event's 「素材」 block, and a document's own page ---------- */
-.arm-t.dk { position: relative; background: var(--soft); }
-.arm-t.dk img { object-fit: contain; }
-.arm-t.dk > b { position: absolute; right: 6px; bottom: 6px; padding: 1px 6px; border-radius: 6px; background: var(--bg); color: var(--muted); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.arm-t.vid { background: var(--soft); }
-.arm-vid-ph { height: 100%; display: grid; place-items: center; padding: 8px; text-align: center; font-size: 11.5px; color: var(--muted); }
-.arm-vid-ph b { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; color: var(--ink); }
-.arm-vid-b { position: absolute; right: 6px; bottom: 6px; display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border-radius: 6px; background: rgb(8 16 28 / 72%); color: #FFFFFF; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.arm-vid-b i { width: 0; height: 0; border-style: solid; border-width: 4px 0 4px 6px; border-color: transparent transparent transparent currentColor; }
-.arm-t.txt.dk span { height: 100%; box-sizing: border-box; background: var(--ink); color: var(--bg); }
-.arm-t.txt.dk b { color: inherit; opacity: .75; }
+/* ---------- Documents (PDF, PPTX): a document's own page ---------- */
 .ar-dslide.wait { background: var(--soft); }
 /* 文件素材（block.tsx 的 FileRead）：顶上一行格式、大小和「下载」，下面一页一屏 */
 .ar-fread { display: grid; gap: 20px; width: 100%; }

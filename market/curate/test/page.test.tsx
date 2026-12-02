@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 
 import { cell, recordCodeMap, recordSlug } from "@pol/app-kit";
+import { readSafeFrom } from "@pol/contract/routes";
 import type { CityNow } from "@pol/ui";
 import { hookOf } from "@pol/ui/testing";
 import { act } from "react";
@@ -142,7 +143,7 @@ test("记录 says how many once, groups entries by day with clock times, and fil
 
 test("approving in the drawer reaches the model and moves on to the next; 撤回 asks for a reason in a sheet, then signs", async () => {
   let world = new Map(data.EVENTS.map((e) => [e.id, e]));
-  const drawn = await page(at("inbox", data.READING.id), {
+  const drawn = await page(at("inbox", slug(data.READING)), {
     actions: {
       pass: async (list) => {
         world = new Map(world);
@@ -179,7 +180,7 @@ test("approving in the drawer reaches the model and moves on to the next; 撤回
 });
 
 test("a sheet closed without signing signs nothing and does not move on", async () => {
-  const { box, asked, went } = await page(at("inbox", data.READING.id));
+  const { box, asked, went } = await page(at("inbox", slug(data.READING)));
   await press($(box, ".cu-drawer .cu-actions"), "驳回");
   expect($(sheet(), ".ui-sheet-title").textContent).toBe("驳回「读书会」");
   await press(sheet(), "取消");
@@ -192,7 +193,7 @@ test("what an action throws is said at the foot of the page, and a sheet keeps i
   const no = async (): Promise<never> => {
     throw new Error("仅协调者和策展人可访问");
   };
-  const { box, said } = await page(at("inbox", data.READING.id), { actions: { pass: no, decline: no } });
+  const { box, said } = await page(at("inbox", slug(data.READING)), { actions: { pass: no, decline: no } });
   await press($(box, ".cu-drawer .cu-actions"), "通过");
   expect(said).toEqual(["!仅协调者和策展人可访问"]);
   await press($(box, ".cu-drawer .cu-actions"), "驳回");
@@ -215,7 +216,7 @@ test("an event taken off is put back from 已删除; deleting asks first and adv
   await press($(box, ".cu-drawer .cu-actions"), "恢复");
   expect(asked).toEqual([["bin", "删掉的", false]]);
 
-  const inbox = await page(at("inbox", data.READING.id), { actions: { bin: async () => true } });
+  const inbox = await page(at("inbox", slug(data.READING)), { actions: { bin: async () => true } });
   await press($(inbox.box, ".cu-drawer .cu-actions"), "删除");
   expect($(sheet(), ".ui-sheet-title").textContent).toBe("删除「读书会」？");
   await press(sheet(), "删除");
@@ -266,7 +267,7 @@ test("the drawer ends with its actions, and an event kept from the old version s
 test("in a closed city the queue, an event and the places are shown and nothing signs: no step, no pick, no host or place changed; reopened, they are back", async () => {
   const open: CityNow = { did: data.CITY, name: data.CITY_NAME, loaded: true, resident: true, roles: ["curator"] };
   const city = cell<CityNow>({ ...open, closed: data.AT });
-  const { box } = await page(at("inbox", data.READING.id), { useCity: hookOf(city) });
+  const { box } = await page(at("inbox", slug(data.READING)), { useCity: hookOf(city) });
   expect(texts(box, ".cu-rows .cu-what b")).toEqual(["读书会", "夜跑", "旧茶会"]);
   expect(box.querySelector(".cu-rows input[type=checkbox], .cu-lhead input")).toBeNull();
   expect(box.querySelector(".cu-rows .cu-pill, .cu-rows .cu-row-more")).toBeNull();
@@ -291,7 +292,7 @@ test("in a closed city the queue, an event and the places are shown and nothing 
 });
 
 test("hosts: accounts and custom plain names are added without role clutter, handles link out, and hosts are removed", async () => {
-  const { box, asked } = await page(at("inbox", data.READING.id), {
+  const { box, asked } = await page(at("inbox", slug(data.READING)), {
     handles: { [data.ANN]: "anna", [data.BEN]: "ben" },
     actions: { setHosts: async () => true },
   });
@@ -392,9 +393,9 @@ test("the drawer copies the event's public address, and its cover is the file th
   await press($(box, ".cu-dbar"), "复制链接");
   expect(copied).toEqual([`https://city.example/events/${slug(data.MARKET)}`]);
   expect(said).toEqual(["已复制"]);
-  expect($(box, ".cu-dbar a.cu-b").getAttribute("href")).toBe(
-    `/events/${slug(data.MARKET)}?from=${encodeURIComponent(`curate/${at("calendar", slug(data.MARKET))}`)}`,
-  );
+  const href = $(box, ".cu-dbar a.cu-b").getAttribute("href") ?? "";
+  expect(href.slice(0, href.indexOf("?"))).toBe(`/events/${slug(data.MARKET)}`);
+  expect(readSafeFrom(href.slice(href.indexOf("?")), "/events")).toBe(`/curate/${at("calendar", slug(data.MARKET))}`);
 });
 
 test("the search finds by title, place and host's name, across the inbox's pages", async () => {
@@ -414,20 +415,123 @@ test("the search finds by title, place and host's name, across the inbox's pages
   expect($(box, ".cu-empty").textContent).toBe("未找到相关的活动");
 });
 
-test("the fills: on an event's page a line to review it or see it in 策展, for a reviewer only; on 大使馆's today how many wait", async () => {
+test("the fills: on an event's role bar its review in place for a reviewer only, on the events home how many wait, on 大使馆's today how many wait", async () => {
   const base = { me: data.ME, events: data.EVENTS, city: data.CITY_OF, office: "curator" as const, now: data.AT };
-  const links = (e: CurateEvent, over: Partial<Setting> = {}) => fill("links", e.id, { ...base, ...over });
-  expect(
-    [...(await links(data.READING)).box.querySelectorAll(".cu-evlinks a")].map((a) => [a.textContent, a.getAttribute("href")]),
-  ).toEqual([["审核", `/curate/${at("inbox", slug(data.READING))}`]]);
-  expect($((await links(data.JOG)).box, ".cu-evlinks a").getAttribute("href")).toBe(`/curate/${at("returned", slug(data.JOG))}`);
-  expect($((await links(data.MARKET)).box, ".cu-evlinks a").textContent).toBe("在策展中查看");
-  expect((await links(data.MARKET, { office: "" })).box.innerHTML).toBe("");
-  expect((await links(data.GONE)).box.innerHTML).toBe("");
-  expect((await links(data.SECRET)).box.innerHTML).toBe("");
+  const banner = (e: CurateEvent, over: Partial<Setting> = {}) => fill("banner", e.id, { ...base, ...over });
+  const from = (e: CurateEvent): string => new URLSearchParams({ from: `/events/${e.id}` }).toString();
+  const wait = await banner(data.READING);
+  expect($(wait.box, ".cu-ban-v").textContent).toBe("待策展审核");
+  expect([...wait.box.querySelectorAll(".cu-ban-acts :is(a, button)")].map((x) => [x.textContent, x.getAttribute("href")])).toEqual([
+    ["驳回", null],
+    ["通过", null],
+    ["在策展中打开", `/curate/${at("inbox", slug(data.READING))}?${from(data.READING)}`],
+  ]);
+  const back = await banner(data.JOG);
+  expect([$(back.box, ".cu-ban-v").textContent, $(back.box, ".cu-ban-why").textContent]).toEqual(["已驳回", "和晚餐撞了"]);
+  expect(back.box.querySelectorAll("button")).toHaveLength(0);
+  expect($(back.box, ".cu-ban-open").getAttribute("href")).toBe(`/curate/${at("returned", slug(data.JOG))}?${from(data.JOG)}`);
+  expect($((await banner(data.MARKET)).box, ".cu-ban-v").textContent).toBe("已通过");
+  expect((await banner(data.DINNER)).box.innerHTML).toBe("");
+  expect((await banner(data.READING, { office: "" })).box.innerHTML).toBe("");
+  expect((await banner(data.GONE)).box.innerHTML).toBe("");
+  expect((await banner(data.SECRET)).box.innerHTML).toBe("");
+  const cancelled = await fill("banner", data.READING.id, base, { phase: "cancelled" });
+  expect(cancelled.box.querySelectorAll("button")).toHaveLength(0);
+  const drawer = await fill("banner", data.READING.id, base, { surface: "drawer" });
+  expect($(drawer.box, ".cu-ban").hasAttribute("data-compact")).toBe(true);
+
+  const duty = await fill("duty", data.CITY, base);
+  expect($(duty.box, "a.cu-duty").textContent).toBe("3 场活动待审核");
+  expect($(duty.box, "a.cu-duty").getAttribute("href")).toBe("/curate/inbox?from=%2Fevents");
+  expect((await fill("duty", data.CITY, { ...base, office: "" })).box.innerHTML).toBe("");
 
   const today = await fill("today", data.CITY, base);
   expect($(today.box, ".cu-today b").textContent).toBe("3 场活动待审核");
   expect($(today.box, ".cu-today a").getAttribute("href")).toBe("/curate/inbox");
   expect((await fill("today", "did:zu:elsewhere", base)).box.innerHTML).toBe("");
+});
+
+test("on the role bar a reviewer approves in place, and declines only with a reason written in a sheet that Escape closes", async () => {
+  const outcomes: { ok: true; data: undefined }[] = [];
+  const base: Setting = {
+    me: data.ME,
+    events: data.EVENTS,
+    city: data.CITY_OF,
+    office: "curator",
+    now: data.AT,
+    actions: {
+      reviewEvent: async () => {
+        const out = { ok: true as const, data: undefined };
+        outcomes.push(out);
+        return out;
+      },
+    },
+  };
+  const key = { city: data.CITY, event: data.READING.id };
+  const shown = await fill("banner", data.READING.id, base);
+  const button = (text: string): HTMLElement => {
+    const found = [...document.querySelectorAll("button")].find((b) => b.textContent === text);
+    if (!found) throw new Error(`no button says ${text}`);
+    return found;
+  };
+  await act(async () => button("通过").click());
+  expect(shown.asked).toEqual([["reviewEvent", { key, decision: "approve" }]]);
+  expect(shown.said).toEqual(["已通过"]);
+
+  await act(async () => button("驳回").click());
+  const area = $<HTMLTextAreaElement>(document, ".ui-sheet .ui-field textarea");
+  expect(area.required).toBe(true);
+  expect(area.labels?.[0]?.textContent).toBe("驳回理由");
+  expect($(document, ".ui-sheet").classList.contains("cu-sheet")).toBe(true);
+  expect(button("确认驳回").hasAttribute("disabled")).toBe(true);
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(area, "和市集撞了");
+    area.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => button("确认驳回").click());
+  expect(shown.asked.at(-1)).toEqual(["reviewEvent", { key, decision: "decline", reason: "和市集撞了" }]);
+  await vi.waitFor(() => expect(document.querySelector(".ui-sheet")).toBeNull());
+
+  await act(async () => button("驳回").click());
+  await act(async () => {
+    document.querySelector(".ui-sheet")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  await vi.waitFor(() => expect(document.querySelector(".ui-sheet")).toBeNull());
+  expect(outcomes).toHaveLength(2);
+});
+
+test("on the role bar a write that fails says so, gives the buttons back and keeps the reason written in the sheet", async () => {
+  const shown = await fill("banner", data.READING.id, {
+    me: data.ME,
+    events: data.EVENTS,
+    city: data.CITY_OF,
+    office: "curator",
+    now: data.AT,
+    actions: {
+      reviewEvent: async () => {
+        throw new Error("store down");
+      },
+    },
+  });
+  const button = (text: string): HTMLButtonElement => {
+    const found = [...document.querySelectorAll("button")].find((b) => b.textContent === text);
+    if (!found) throw new Error(`no button says ${text}`);
+    return found;
+  };
+  await act(async () => button("通过").click());
+  expect(shown.said).toEqual(["!没有保存，请再试一次"]);
+  expect(button("通过").disabled).toBe(false);
+  expect(button("驳回").disabled).toBe(false);
+
+  await act(async () => button("驳回").click());
+  const area = $<HTMLTextAreaElement>(document, ".ui-sheet textarea");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(area, "和市集撞了");
+    area.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => button("确认驳回").click());
+  expect(shown.asked).toHaveLength(2);
+  expect($(document, ".ui-sheet").textContent).toContain("没有保存，请再试一次");
+  expect($<HTMLTextAreaElement>(document, ".ui-sheet textarea").value).toBe("和市集撞了");
+  expect(button("确认驳回").disabled).toBe(false);
 });

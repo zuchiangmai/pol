@@ -48,6 +48,12 @@ export interface ZutalkMine {
   readonly until: number;
 }
 
+/** What the desk knows of one of the city's events, by its ref. */
+export interface ZutalkEvent {
+  /** Who hosts it now, the first host first. */
+  readonly hosts: readonly string[];
+}
+
 export interface ZutalkDesk {
   /** False while the local projection has not completed its first fold. */
   readonly loaded?: boolean;
@@ -67,6 +73,8 @@ export interface ZutalkDesk {
   readonly mine: ZutalkMine;
   /** All grants signed by current coordinators, newest first. */
   readonly grants: readonly ZutalkGrant[];
+  /** The city's events by ref: their hosts and whether ZuTalk is switched on for each. */
+  readonly events: ReadonlyMap<string, ZutalkEvent>;
 }
 
 export interface ZutalkModel {

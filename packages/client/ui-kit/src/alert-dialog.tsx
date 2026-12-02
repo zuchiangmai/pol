@@ -5,6 +5,7 @@ import "./button.css";
 import "./alert-dialog.css";
 import { given } from "./given.ts";
 import { scopeHost } from "./host.ts";
+import { surfaceClass, type Tone } from "./tone.ts";
 
 export type AlertDialogProps = {
   trigger?: ReactNode;
@@ -17,6 +18,9 @@ export type AlertDialogProps = {
   danger?: boolean;
   onAction: () => void;
   container?: HTMLElement | null;
+  className?: string;
+  /** A palette laid over the dialog. */
+  tone?: Tone | undefined;
 };
 
 export function AlertDialog({
@@ -30,13 +34,15 @@ export function AlertDialog({
   danger,
   onAction,
   container,
+  className,
+  tone,
 }: AlertDialogProps) {
   return (
     <Dialog.Root {...given({ open, onOpenChange })}>
       {trigger ? <Dialog.Trigger asChild>{trigger}</Dialog.Trigger> : null}
       <Dialog.Portal container={container ?? scopeHost()}>
         <Dialog.Overlay className="ui-alert-overlay" />
-        <Dialog.Content className="ui-alert" {...(description ? {} : { "aria-describedby": undefined })}>
+        <Dialog.Content className={surfaceClass("ui-alert", tone, className)} {...(description ? {} : { "aria-describedby": undefined })}>
           <Dialog.Title className="ui-alert-title">{title}</Dialog.Title>
           {description ? <Dialog.Description className="ui-alert-description">{description}</Dialog.Description> : null}
           <div className="ui-alert-actions">

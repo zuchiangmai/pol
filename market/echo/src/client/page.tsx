@@ -44,14 +44,13 @@ export function EchoPage(props: EchoProps): ReactNode {
     const codes = echoCodeMap(s);
     return s.watches.find((w) => w.id === id || w.eventRef === id || recordSlug(w.id, w.title, codes) === id)?.title;
   });
+  const from = props.backTo(isDirectReport ? "/echo" : "/");
   const plain = (
     <PageBar
       title={subTitle ?? title}
       picture={null}
       back={
-        isDirectReport
-          ? { label: t("返回"), go: () => (props.up ? props.up("/echo") : go("/echo")) }
-          : { label: t("返回桌面"), go: () => go("/") }
+        from === "/" ? { label: t("返回桌面"), go: () => go("/") } : { label: t("返回"), go: () => (props.up ? props.up(from) : go(from)) }
       }
     />
   );
@@ -61,7 +60,7 @@ export function EchoPage(props: EchoProps): ReactNode {
       title,
       ...(subTitle ? { subTitle } : {}),
       picture: { app: { icon: "p-echo", color: "ink" } },
-      ...(isDirectReport ? { goBack: "/echo" } : {}),
+      ...(from === "/" ? {} : { goBack: from }),
     },
     { fallback: plain },
   );

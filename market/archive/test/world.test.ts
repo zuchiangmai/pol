@@ -239,6 +239,46 @@ test("opened with no way to the city, the archive shows what this device holds a
   expect(now_.blocks.get(id)).toMatchObject({ pending: true, body: "断网时写的" });
 });
 
+test("a visitor's material waits to be taken in, offline too: seen by them, the host and coordinators; taken in by the host, not by others", async () => {
+  const GOING = "did:zu:going-visitor";
+  const { device, model, world, read } = open(GOING, [], { offline: true, resident: false });
+  device.seed(GOING, { type: "ev/join", key: `${HOST}~e1`, to: CITY, at: now - 90_000_000, body: {} });
+  await device.settle();
+  const id = await model.addItem(EVENT, { kind: "text", body: "访客提交的笔记" });
+  expect(world().blocks.get(id)).toMatchObject({ waiting: true, pending: true, may: { see: true } });
+  const ref = `${GOING}~${device.records("arc/item")[0]?.header.key}`;
+
+  await model.mark(id, "open");
+  expect(world().blocks.get(id)?.waiting).toBe(true);
+
+  device.as(ADA);
+  let w = await read();
+  expect(w.blocks.get(id)).toMatchObject({ waiting: true, may: { see: false, open: false } });
+  await expect(model.mark(id, "open")).rejects.toThrow("没有权限");
+  device.seed(BOB, { type: "arc/mark", key: ref, to: CITY, at: now + 1, body: { to: "open" } });
+  w = await read();
+  expect(w.blocks.get(id)?.waiting).toBe(true);
+
+  device.as(COORD, ["coordinator"]);
+  w = await read();
+  expect(w.blocks.get(id)?.may).toMatchObject({ see: true, open: true });
+
+  device.as(HOST);
+  device.online(false);
+  await device.settle();
+  expect(world().blocks.get(id)?.may).toMatchObject({ see: true, open: true });
+  await model.mark(id, "open");
+  expect(world().blocks.get(id)?.waiting).toBeUndefined();
+
+  device.as(ADA);
+  w = await read();
+  expect(w.blocks.get(id)).toMatchObject({ state: "open", may: { see: true } });
+  expect(w.blocks.get(id)?.waiting).toBeUndefined();
+
+  const own = await model.addItem(EVENT, { kind: "text", body: "居民直接上传" });
+  expect(world().blocks.get(own)?.waiting).toBeUndefined();
+});
+
 test("who may hide and delete: the author, the city's coordinators, the event's host hides; others' marks do not count", async () => {
   const { device, model, world, read } = open(ADA);
   await read();

@@ -5,7 +5,7 @@ import type { Cell } from "@pol/contract/source";
 import type { T } from "@pol/locale/words";
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
-import { type AppAsked, addressOf, BASE, cameForApp, inWorkshop, KEY } from "./address.ts";
+import { type AppAsked, addressOf, BASE, cameForApp, inWorkshop, KEY, sentForApp } from "./address.ts";
 import { CityApps } from "./city-apps.tsx";
 import { type OpeningFace, OpeningPage, type OpeningView } from "./opening.tsx";
 import { type WorkshopFace, WorkshopPage } from "./page.tsx";
@@ -113,7 +113,7 @@ export function apply(ctx: Context): void {
     return lead.kind === "app" ? { name: lead.name, ...(lead.id === undefined ? {} : { id: lead.id }) } : undefined;
   };
   let seen = -1;
-  let wanted: { readonly key: string; readonly move: number } | undefined;
+  let wanted: { readonly key: string; readonly move: number; readonly back?: string } | undefined;
   let openingKey = "";
   let openingRound = 0;
   const checkDeepLink = (): void => {
@@ -153,7 +153,13 @@ export function apply(ctx: Context): void {
     const path = inWorkshop(at.path);
     const here = path !== undefined;
     const asked = here ? cameForApp(at.from, path, appAsked, has) : undefined;
-    wanted = asked === undefined ? undefined : { key: asked.name === "" ? (asked.id ?? "") : asked.name, move: at.move };
+    const sent = here && asked === undefined ? sentForApp(at.search, path, has) : undefined;
+    wanted =
+      asked !== undefined
+        ? { key: asked.name === "" ? (asked.id ?? "") : asked.name, move: at.move }
+        : sent !== undefined
+          ? { key: sent.key, move: at.move, back: sent.back }
+          : undefined;
     if (here) void model.open();
     else if (at.missing?.kind === "none" && !model.sources.market.getSnapshot().read) {
       const [first = ""] = at.path.slice(1).split("/");
@@ -171,9 +177,12 @@ export function apply(ctx: Context): void {
   ctx.effect(
     () =>
       model.sources.device.subscribe(() => {
-        if (wanted === undefined || !has(wanted.key) || layout.panelInfo.getSnapshot().move !== wanted.move) return;
+        const at = layout.panelInfo.getSnapshot();
+        if (wanted === undefined || !has(wanted.key) || at.move !== wanted.move) return;
+        const { back } = wanted;
         wanted = undefined;
-        layout.back();
+        if (back === undefined || at.from === back) layout.back();
+        else layout.go(back);
       }),
     "workshop.came-for",
   );

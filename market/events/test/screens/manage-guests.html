@@ -1,5 +1,5 @@
 <div class="frame">
-<div class="ev ev-app" data-at="one">
+<div class="ev ev-app ui-tone-warm" data-at="one">
 <div class="v2bar">
 <button type="button" class="sq dark" title="返回活动" aria-label="返回活动">
 <svg aria-hidden="true">
@@ -14,6 +14,7 @@
 <div class="ev-cols">
 <section class="ev-listcol">
 <div class="ev-list">
+<div class="ev-duties">
 <section class="ev-due" aria-label="2 场活动有 2 人等你审批">
 <b>2 场活动有 2 人等你审批</b>
 <ul class="plain">
@@ -31,6 +32,7 @@
 </li>
 </ul>
 </section>
+</div>
 <div class="ev-tabs" role="tablist">
 <button type="button" role="tab" class="on" aria-selected="true">社区日历</button>
 <button type="button" role="tab" class="" aria-selected="false">你的活动</button>
@@ -377,7 +379,7 @@
 </div>
 </section>
 <section class="ev-onecol">
-<div class="ev-page" data-m="before">
+<div class="ev-page ui-tone-warm" data-m="before">
 <div class="ev-manage">
 <div class="ev-manage-h">
 <div class="ev-manage-top">
@@ -385,7 +387,17 @@
 </div>
 <div class="ev-manage-title">
 <h2 class="ev-title">读书会：城市与记忆</h2>
-<a data-variant="secondary" class="ui-button ev-lbtn" href="/events/read">
+<div class="ev-mbar">
+<button type="button" data-variant="secondary" class="ui-button ev-promote-open">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-megaphone" aria-hidden="true">
+<path d="M11 6a13 13 0 0 0 8.4-2.8A1 1 0 0 1 21 4v12a1 1 0 0 1-1.6.8A13 13 0 0 0 11 14H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z">
+</path>
+<path d="M6 14a12 12 0 0 0 2.4 7.2 2 2 0 0 0 3.2-2.4A8 8 0 0 1 10 14">
+</path>
+<path d="M8 6v8">
+</path>
+</svg>宣发与分享</button>
+<a data-variant="secondary" class="ui-button" href="/events/read">
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-external-link" aria-hidden="true">
 <path d="M15 3h6v6">
 </path>
@@ -396,12 +408,51 @@
 </svg>公开页</a>
 </div>
 </div>
+</div>
 <div class="ev-tabs" role="tablist">
-<a role="tab" aria-selected="false" class="" href="/events/read/manage" data-replace="">概览</a>
-<a role="tab" aria-selected="false" class="" href="/events/read/manage/live" data-replace="">活动中</a>
-<a role="tab" aria-selected="true" class="on" href="/events/read/manage/guests/pending" data-replace="">名单 <span class="ev-count-n due">1</span>
+<a role="tab" aria-selected="false" class="" href="/events/read/manage" data-replace="">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-layout-dashboard ev-tab-i" aria-hidden="true">
+<rect width="7" height="9" x="3" y="3" rx="1">
+</rect>
+<rect width="7" height="5" x="14" y="3" rx="1">
+</rect>
+<rect width="7" height="9" x="14" y="12" rx="1">
+</rect>
+<rect width="7" height="5" x="3" y="16" rx="1">
+</rect>
+</svg>概览</a>
+<a role="tab" aria-selected="false" class="" href="/events/read/manage/live" data-replace="">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-radio ev-tab-i" aria-hidden="true">
+<path d="M16.247 7.761a6 6 0 0 1 0 8.478">
+</path>
+<path d="M19.075 4.933a10 10 0 0 1 0 14.134">
+</path>
+<path d="M4.925 19.067a10 10 0 0 1 0-14.134">
+</path>
+<path d="M7.753 16.239a6 6 0 0 1 0-8.478">
+</path>
+<circle cx="12" cy="12" r="2">
+</circle>
+</svg>活动中</a>
+<a role="tab" aria-selected="true" class="on" href="/events/read/manage/guests/pending" data-replace="">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-users ev-tab-i" aria-hidden="true">
+<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2">
+</path>
+<path d="M16 3.128a4 4 0 0 1 0 7.744">
+</path>
+<path d="M22 21v-2a4 4 0 0 0-3-3.87">
+</path>
+<circle cx="9" cy="7" r="4">
+</circle>
+</svg>名单 <span class="ev-count-n due">1</span>
 </a>
-<a role="tab" aria-selected="false" class="" href="/events/read/manage/settings" data-replace="">设置</a>
+<a role="tab" aria-selected="false" class="" href="/events/read/manage/settings" data-replace="">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-settings ev-tab-i" aria-hidden="true">
+<path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915">
+</path>
+<circle cx="12" cy="12" r="3">
+</circle>
+</svg>设置</a>
 </div>
 <div class="ev-tab" role="tabpanel">
 <section class="ev-guests">
@@ -467,6 +518,7 @@
 <ul class="plain ev-roster-rows">
 <li class="ev-roster-row" data-testid="guest">
 <input aria-label="顾客" type="checkbox">
+<span class="ev-roster-name">
 <button type="button" class="ev-who ev-who-b">
 <span style="display: contents;">
 <svg class="sigil" viewBox="-1 -1 7 7" width="28" height="28" aria-hidden="true">
@@ -502,6 +554,9 @@
 </span>
 <span class="ev-name">顾客</span>
 </button>
+<span class="ev-roster-x">
+</span>
+</span>
 <button type="button" class="ev-tag ev-pill wait" aria-label="顾客：待审批，点开修改状态" id="radix-«id2»" aria-haspopup="menu" aria-expanded="false" data-state="closed">待审批<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down" aria-hidden="true">
 <path d="m6 9 6 6 6-6">
 </path>
@@ -511,6 +566,7 @@
 </li>
 <li class="ev-roster-row" data-testid="guest">
 <input aria-label="安娜" type="checkbox">
+<span class="ev-roster-name">
 <button type="button" class="ev-who ev-who-b">
 <span style="display: contents;">
 <svg class="sigil" viewBox="-1 -1 7 7" width="28" height="28" aria-hidden="true">
@@ -546,6 +602,9 @@
 </span>
 <span class="ev-name">安娜</span>
 </button>
+<span class="ev-roster-x">
+</span>
+</span>
 <button type="button" class="ev-tag ev-pill dim" aria-label="安娜：未签到，点开修改状态" id="radix-«id3»" aria-haspopup="menu" aria-expanded="false" data-state="closed">未签到<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down" aria-hidden="true">
 <path d="m6 9 6 6 6-6">
 </path>
@@ -555,6 +614,7 @@
 </li>
 <li class="ev-roster-row" data-testid="guest">
 <input aria-label="路人" type="checkbox">
+<span class="ev-roster-name">
 <button type="button" class="ev-who ev-who-b">
 <span style="display: contents;">
 <svg class="sigil" viewBox="-1 -1 7 7" width="28" height="28" aria-hidden="true">
@@ -590,6 +650,9 @@
 </span>
 <span class="ev-name">路人</span>
 </button>
+<span class="ev-roster-x">
+</span>
+</span>
 <button type="button" class="ev-tag ev-pill bad" aria-label="路人：未通过，点开修改状态" id="radix-«id4»" aria-haspopup="menu" aria-expanded="false" data-state="closed">未通过<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down" aria-hidden="true">
 <path d="m6 9 6 6 6-6">
 </path>

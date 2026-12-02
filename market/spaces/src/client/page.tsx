@@ -16,6 +16,7 @@ import { EmptyState, PageSkeleton } from "@pol/ui-kit/page-state";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { SpaceSchedulePanel } from "@pol/ui-kit/space-schedule";
 import { Unsent } from "@pol/ui-kit/unsent";
+import type { ActionOutcome } from "@pol-market/events";
 import { type FormEvent, type ReactNode, useId, useMemo, useState } from "react";
 import {
   type CityHold,
@@ -65,6 +66,11 @@ const START_TIMES = halfHourOptions(8, 21);
 const END_TIMES = halfHourOptions(9, 22);
 
 const errMsg = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+async function decided(t: T, out: Promise<ActionOutcome>): Promise<void> {
+  const said = await out;
+  if (!said.ok) throw new Error(t(said.error.messageKey));
+}
 
 function tabFromSub(sub: string | undefined, canManage: boolean): TabKey {
   const seg = (sub ?? "").split("/")[0] ?? "";
@@ -778,8 +784,12 @@ function ReviewSection({
 
   const onDecision = async (id: string, ok: boolean, why?: string): Promise<void> => {
     setBusyId(id);
+    const city = board.city?.id ?? "";
     try {
-      await reviewHold(id, ok, why);
+      await decided(
+        t,
+        reviewHold(ok ? { city, holdId: id, decision: "approve" } : { city, holdId: id, decision: "decline", reason: (why ?? "").trim() }),
+      );
     } catch (err) {
       toast(errMsg(err), true);
     }
@@ -1055,6 +1065,7 @@ function HoldDetailSheet({
   const canCancel = mayCancel && !closed;
   const canReview = mayReview && !closed;
   const fromTag = sourceLabel(hold.from, t);
+  const city = board.city?.id ?? "";
 
   const act = async (fn: () => Promise<void>, doneMsg: string): Promise<void> => {
     setBusy(true);
@@ -1100,14 +1111,19 @@ function HoldDetailSheet({
           ) : null}
           {canReview ? (
             <>
-              <button type="button" className="btn" disabled={busy} onClick={() => act(() => reviewHold(hold.id, false, why), t("已驳回"))}>
+              <button
+                type="button"
+                className="btn"
+                disabled={busy}
+                onClick={() => act(() => decided(t, reviewHold({ city, holdId: hold.id, decision: "decline", reason: why })), t("已驳回"))}
+              >
                 {t("驳回")}
               </button>
               <button
                 type="button"
                 className="btn accent"
                 disabled={busy}
-                onClick={() => act(() => reviewHold(hold.id, true), t("已通过"))}
+                onClick={() => act(() => decided(t, reviewHold({ city, holdId: hold.id, decision: "approve" })), t("已通过"))}
               >
                 {t("通过")}
               </button>

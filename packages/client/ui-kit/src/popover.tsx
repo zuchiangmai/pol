@@ -3,6 +3,7 @@ import { type ComponentProps, createContext, useContext } from "react";
 import "@pol/ui-theme/tokens.css";
 import "./popover.css";
 import { scopeHost } from "./host.ts";
+import { surfaceClass, type Tone } from "./tone.ts";
 
 export const Popover = Radix.Root;
 export const PopoverTrigger = Radix.Trigger;
@@ -16,13 +17,14 @@ export function PopoverContent({
   sideOffset = 6,
   collisionPadding = 8,
   container,
+  tone,
   ...props
-}: ComponentProps<typeof Radix.Content> & { container?: HTMLElement | null }) {
+}: ComponentProps<typeof Radix.Content> & { container?: HTMLElement | null; tone?: Tone | undefined }) {
   const host = useContext(PortalHost);
   return (
     <Radix.Portal container={container ?? host ?? scopeHost()}>
       <Radix.Content
-        className={className ? `ui-popover ${className}` : "ui-popover"}
+        className={surfaceClass("ui-popover", tone, className)}
         align={align}
         sideOffset={sideOffset}
         collisionPadding={collisionPadding}

@@ -1,3 +1,4 @@
+import { CAPABILITIES_OFF } from "@pol/app-kit";
 import type { Ev, OsRecord, Person, PersonLog } from "../../src/model.ts";
 
 export const AT = Date.UTC(2026, 10, 18, 4, 0);
@@ -123,6 +124,7 @@ export function ev(id: string, host: string, title: string, start: number, over:
     key: id.split("~")[1] ?? "",
     cap: null,
     pending: false,
+    capabilities: CAPABILITIES_OFF,
     ...over,
   };
 }

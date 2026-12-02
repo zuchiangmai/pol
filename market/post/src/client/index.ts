@@ -1,4 +1,4 @@
-import { cell } from "@pol/app-kit";
+import { backTo, cell } from "@pol/app-kit";
 import { shortName } from "@pol/contract/names";
 import { domain } from "@pol/locale/words";
 import type { NameService } from "@pol/names";
@@ -7,6 +7,7 @@ import type { Context } from "cordis";
 import type { InsTheme, MediaAttachment, MediaOrigin, PostDraft, PostModel, ReplyEntry, SocialPlatform } from "../model.ts";
 import { mediaForPlatform } from "../model.ts";
 import { copyText, readFileBytes, renderCarouselPack, renderWaveQuoteJpeg } from "./cards.ts";
+import { type PostEventFace, PostNext, PostPromote } from "./event.tsx";
 import { type PostFace, type PostNames, PostPage, postUiStore } from "./page.tsx";
 import { SIGN_IN_PARAMS, type SignInReturn, signInFrom } from "./sign-in.ts";
 
@@ -42,6 +43,7 @@ export function apply(ctx: Context): void {
       loadTapeQuotes: model.loadTapeQuotes,
       updateMaterialPrefs: model.updateMaterialPrefs,
       createDraftFromRefs: model.createDraftFromRefs,
+      createEventDraft: model.createEventDraft,
       splitTextToSegments: model.splitTextToSegments,
     },
     "post",
@@ -195,11 +197,21 @@ export function apply(ctx: Context): void {
     loadTapeQuotes: raw.loadTapeQuotes,
     updateMaterialPrefs: raw.updateMaterialPrefs,
     createDraftFromRefs: raw.createDraftFromRefs,
+    createEventDraft: (event, kind, refs) =>
+      raw.createEventDraft({ event, kind, ...(refs.length > 0 ? { refs } : {}), ...(origin ? { link: `${origin}/events/${event}` } : {}) }),
+    backTo,
     splitTextToSegments: raw.splitTextToSegments,
   });
 
   const store = postUiStore();
   ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "post", locale: "post", store, inject: face }, PostPage));
+  const eventFace: PostEventFace = { hooks: { events: model.sources.events } };
+  ctx.slots.inject("events.promote", () =>
+    ctx.slots.register({ name: "events.promote", id: "post", order: 20, locale: "post", inject: () => eventFace }, PostPromote),
+  );
+  ctx.slots.inject("events.next", () =>
+    ctx.slots.register({ name: "events.next", id: "post", order: 20, locale: "post", inject: () => eventFace }, PostNext),
+  );
 
   ctx.effect(() => {
     let lastRefreshAt = 0;

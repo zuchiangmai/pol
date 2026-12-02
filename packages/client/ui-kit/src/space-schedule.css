@@ -84,6 +84,13 @@
     margin-top: -2px;
   }
 
+  .ui-space-note {
+    margin: 0;
+    color: var(--ui-muted);
+    font-size: var(--ui-text-xs);
+    overflow-wrap: anywhere;
+  }
+
   .ui-space-empty {
     margin: 0;
     color: var(--ui-muted);

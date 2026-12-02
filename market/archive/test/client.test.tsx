@@ -88,7 +88,7 @@ test("the plugin comes up with the app's model, draws the archive in main, says 
   const box = frame?.box as HTMLElement;
   frame?.open("archive");
   await vi.waitFor(() => expect(box.querySelector(".ar-row")).not.toBeNull(), { timeout: 5000 });
-  expect([...box.querySelectorAll(".ar-row-n")].map((b) => b.textContent)).toEqual(["城邦夜谈：身份怎么带走", "城史"]);
+  expect([...box.querySelectorAll(".ar-row-n")].map((b) => b.textContent)).toEqual(["城史"]);
   (box.querySelector(".ar-sp-tools .ar-seg button:nth-child(2)") as HTMLElement | null)?.click();
   await vi.waitFor(() => expect(box.querySelector(".ar-sp-tools .ar-seg button:nth-child(2)")?.getAttribute("aria-pressed")).toBe("true"));
   frame?.open("shell.home");
@@ -302,17 +302,23 @@ interface AnyPlace {
 const TestArchiveEvent = ({ renderSlot }: { readonly renderSlot: (name: string, owner: object) => ReactNode }): ReactNode =>
   createElement("div", { className: "ev" }, renderSlot("events.materials", { sub: data.EVENTS[0]?.ref }));
 
-test("the archive's block goes into the place an event's page leaves, and goes with the app", async () => {
+test("the archive's way in goes into the places an event's page leaves, and goes with the app", async () => {
   const { model } = modelOf();
   const { app } = await up(model);
   const slots = root?.slots as unknown as AnyPlace;
+  const places = ["events.strip", "events.recap"] as const;
   slots.register(
-    { name: "main", key: "events", children: { "events.materials": { kind: "list", scope: "root" } }, inject: () => ({}) },
+    {
+      name: "main",
+      key: "events",
+      children: Object.fromEntries(places.map((p) => [p, { kind: "list", scope: "root" }])),
+      inject: () => ({}),
+    },
     TestArchiveEvent,
   );
-  await vi.waitFor(() => expect(slots.entriesOfSlot("events.materials").map((e) => e.options.id)).toEqual(["archive"]));
+  for (const p of places) await vi.waitFor(() => expect(slots.entriesOfSlot(p).map((e) => e.options.id)).toEqual(["archive"]));
   await app.dispose();
-  await vi.waitFor(() => expect(slots.entriesOfSlot("events.materials")).toEqual([]));
+  for (const p of places) await vi.waitFor(() => expect(slots.entriesOfSlot(p)).toEqual([]));
 });
 
 test("an item of the add sheet reaches the model as the app takes it; a link's card is asked once and fills in what was added", async () => {

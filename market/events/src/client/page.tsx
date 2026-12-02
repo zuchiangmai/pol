@@ -1,11 +1,14 @@
+import { hostsEvent } from "@pol/app-kit";
+import { type InternalRoute, isSafeInternalRoute } from "@pol/contract/routes";
 import { PageBar } from "@pol/ui-kit/page-bar";
+import { toneClass } from "@pol/ui-kit/tone";
 import { type ReactNode, type UIEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Ev } from "../model.ts";
-import { PEEK } from "./drawer.tsx";
+import { besidePeek, PEEK } from "./drawer.tsx";
 import { EventPage } from "./event.tsx";
 import { Home } from "./home.tsx";
 import { PLUS, Raw, SCAN, SHARE } from "./icons.tsx";
-import { cityOf, curates, type EventsProps, evCodeMap, evSlug, type Kit, resolveEv, useEventsUi } from "./kit.ts";
+import { type EventsProps, evCodeMap, evSlug, type Kit, resolveEv, useEventsUi } from "./kit.ts";
 import { partOf } from "./lib/ev.ts";
 import { type SheetSpec, Sheets } from "./sheets.tsx";
 import "@pol/ui-kit/kiln.css";
@@ -15,26 +18,17 @@ import "./events.css";
 const PICTURE = { app: { icon: "p-theatre", color: "rose" } } as const;
 const RESERVED = new Set(["", "new", "host-apply", PEEK]);
 
-function backOf(k: Kit, e: Ev | undefined, page: string, spage: string, from: string, id: string): string {
-  if (id === "host-apply") return "events";
+function backOf(k: Kit, e: Ev | undefined, page: string, spage: string, from: string, id: string): InternalRoute {
+  if (isSafeInternalRoute(from)) return from;
+  if (id === "host-apply") return "/events";
   if (id === "new" && page === "copy" && spage) {
-    const copyEv = resolveEv(k, spage);
-    if (copyEv) {
-      const role = partOf(copyEv, k.me);
-      if (role === "host" || role === "steward") return `events/${evSlug(k, copyEv)}/manage`;
-    }
-    return "events";
+    const copy = resolveEv(k, spage);
+    return copy && hostsEvent(partOf(copy, k.me)) ? `/events/${evSlug(k, copy)}/manage` : "/events";
   }
-  if (e) {
-    const slug = evSlug(k, e);
-    const role = partOf(e, k.me);
-    const canManage = role === "host" || role === "steward";
-    if (page === "feedback") return from === "manage" && canManage ? `events/${slug}/manage` : `events/${slug}`;
-    if (page === "edit") return canManage ? `events/${slug}/manage` : `events/${slug}`;
-    if (page === "checkin") return from === "manage" && canManage ? `events/${slug}/manage` : `events/${slug}`;
-    if (page === "self-checkin" || page === "ticket" || page === "manage") return `events/${slug}`;
-  }
-  return /^curate\/[\w/-]+$/.test(from) && e && curates(k, cityOf(k, e)) ? from : "events";
+  if (!e) return "/events";
+  const slug = evSlug(k, e);
+  if (page === "edit" && hostsEvent(partOf(e, k.me))) return `/events/${slug}/manage`;
+  return page === "" ? "/events" : `/events/${slug}`;
 }
 
 export function EventsPage(props: EventsProps): ReactNode {
@@ -52,6 +46,7 @@ export function EventsPage(props: EventsProps): ReactNode {
   const now = useClock((n) => n);
   const closed = useCity((c) => c.closed);
   const appName = useApps((apps) => apps.find((a) => a.name === "events")?.title ?? "events");
+  const apps = useApps((list) => list);
   const { ui, uiActions } = useEventsUi(props.useStore, props.actions);
   const [sheet, setSheet] = useState<SheetSpec | null>(null);
   const k: Kit = {
@@ -71,6 +66,7 @@ export function EventsPage(props: EventsProps): ReactNode {
     closed,
     nameOf,
     useFile,
+    apps,
     go,
     toast,
     renderSlot,
@@ -96,15 +92,14 @@ export function EventsPage(props: EventsProps): ReactNode {
   const hostApply = id === "host-apply";
   const one = looking || hostApply || (id === "new" && closed === undefined);
   const back = backOf(k, world.get(looking), sid, spage, props.query("from"), id);
-  const backAddress = `/${back}`;
+  const goUp = (): void => (props.up ? props.up(back) : go(back));
 
   useLayoutEffect(() => {
     void props.look(looking || peek).catch(() => undefined);
   }, [looking, peek, props.look]);
-  useEffect(
-    () => (looking ? props.onEscape(() => (props.up ? props.up(backAddress) : go(backAddress))) : undefined),
-    [looking, backAddress, go, props.up, props.onEscape],
-  );
+  const leaves = !!looking && !tail.replace(/^\/+/, "");
+  const up = props.up;
+  useEffect(() => (leaves ? props.onEscape(() => (up ? up(back) : go(back))) : undefined), [leaves, back, go, up, props.onEscape]);
   const frame = useRef<HTMLDivElement>(null);
   const kept = useRef(0);
   const at = (sub || "").split("/").slice(0, 3).join("/");
@@ -131,11 +126,11 @@ export function EventsPage(props: EventsProps): ReactNode {
   const backLabel = one
     ? back.endsWith("/manage")
       ? t("返回管理")
-      : back === "events" || back.startsWith("events/")
-        ? t("返回活动")
-        : t("返回策展")
+      : back === "/curate" || back.startsWith("/curate/")
+        ? t("返回策展")
+        : t("返回活动")
     : t("返回桌面");
-  const onBack = one ? () => (props.up ? props.up(backAddress) : go(backAddress)) : () => go("/");
+  const onBack = one ? goUp : () => go("/");
   const barActions = (
     <>
       {open && sid === "" ? (
@@ -178,7 +173,7 @@ export function EventsPage(props: EventsProps): ReactNode {
         title: appName,
         ...(subTitle ? { subTitle } : {}),
         picture: PICTURE,
-        ...(one ? { goBack: backAddress, backLabel } : {}),
+        ...(one ? { goBack: back, backLabel } : {}),
         actions: barActions,
       },
       { fallback: plain },
@@ -186,10 +181,11 @@ export function EventsPage(props: EventsProps): ReactNode {
   const line = props.renderFactorySlot("city.line", {});
   return (
     <div className="frame" ref={frame} onScroll={onScroll}>
-      <div className="ev ev-app" data-at={one ? "one" : ""} data-peek={peek ? "" : undefined}>
+      <div className={`ev ev-app ${toneClass("warm")}`} data-at={one ? "one" : ""} data-peek={peek ? "" : undefined}>
         {bar}
         {line}
-        <div className="ev-cols">
+        {/* biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: a click on the list's empty space puts the drawer away; the keyboard does it with Escape and the close button */}
+        <div className="ev-cols" onClick={peek ? (x) => besidePeek(k, x) : undefined}>
           <section className="ev-listcol">
             <Home k={k} looking={looking || peek} peek={peek} run={run} />
           </section>

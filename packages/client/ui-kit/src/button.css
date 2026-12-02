@@ -7,6 +7,7 @@
   transition: background-color .15s, color .15s, border-color .15s, transform .1s var(--ui-ease-out, ease-out);
 }
 .ui-button svg { width: 18px; height: 18px; flex: none; }
+a.ui-button { text-decoration: none; }
 .ui-button:hover:not(:disabled), .ui-button[data-preview="hover"] { background: color-mix(in srgb, var(--ui-soft-ink) 14%, var(--ui-soft)); }
 .ui-button:active:not(:disabled) { transform: scale(var(--ui-press-scale, 0.97)); }
 @media (prefers-reduced-motion: reduce) {

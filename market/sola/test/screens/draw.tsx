@@ -6,7 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 import type { SolaFace } from "../../src/client/face.ts";
 import { reader } from "../../src/client/lib/remote.ts";
 import { solaStore } from "../../src/client/store.ts";
-import type { SolaBoard, SolaLayer, SolaPicks, SolaStatus } from "../../src/model.ts";
+import type { SolaBoard, SolaEvent, SolaLayer, SolaPicks, SolaStatus } from "../../src/model.ts";
 import * as data from "./data.ts";
 
 /** Answers a fetch of Social Layer's public interface from the made-up data; anything else cannot be reached. */
@@ -23,13 +23,15 @@ export interface Shape {
   readonly status?: SolaStatus | null;
   readonly picks?: Partial<SolaPicks>;
   readonly served?: boolean;
+  readonly events?: Readonly<Record<string, Partial<SolaEvent>>>;
 }
 
 /** The layer the model would hand, over the made-up data. */
 export function layerOf(shape: Shape = {}): SolaLayer {
   const me = shape.me ?? data.ME;
   const picks = new Map<string, SolaPicks>();
-  if (shape.picks) for (const e of data.EVENTS) picks.set(e.id, { host: null, city: null, venue: null, kind: null, ...shape.picks });
+  if (shape.picks)
+    for (const e of data.EVENTS) picks.set(e.id, { host: null, city: null, venue: null, kind: null, pending: false, ...shape.picks });
   return {
     city: { ...data.CITY },
     me,
@@ -38,7 +40,7 @@ export function layerOf(shape: Shape = {}): SolaLayer {
     reviewers: new Set(data.REVIEWERS),
     residents: [...data.RESIDENTS],
     served: shape.served ?? true,
-    events: new Map(data.EVENTS.map((e) => [e.id, e])),
+    events: new Map(data.EVENTS.map((e) => [e.id, { ...e, ...shape.events?.[e.id] }])),
     bind: shape.bound === false ? null : data.BIND,
     rule: data.RULE,
     picks,

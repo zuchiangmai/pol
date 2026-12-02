@@ -678,6 +678,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     ...r.marks.map((m) => ({ key: m.key, by: m.by, at: m.at, cid: m.cid, to: m.body.to })),
     ...r.hides.map((h) => ({ key: h.key, by: h.by, at: h.at, cid: h.cid, to: "hide" as const })),
   ];
+  const taken = new Set<string>();
   for (const m of marking.sort(byTime)) {
     const id = byRef.get(m.key);
     const b = id === undefined ? undefined : blocks.get(id);
@@ -688,8 +689,10 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       b.state = m.to as ArcState;
       b.markedBy = m.by;
       b.markedAt = m.at;
+      if (m.by !== b.by) taken.add(b.id);
     }
   }
+  for (const b of blocks.values()) if (!taken.has(b.id) && submits(w, b)) b.waiting = true;
 
   for (const c of [...r.comments].sort(byTime)) {
     const id = byRef.get(here(c.body.item));
@@ -720,6 +723,18 @@ function mayPut(c: ArcChan, who: string, residents: ReadonlySet<string>, coordin
   }
   return c.by === who || (c.status === "open" && (c.city === "" || residents.has(who)));
 }
+
+function submits(w: World, b: ArcBlock): boolean {
+  if (b.archived === true || b.by === "") return false;
+  const { residents, coordinators } = cityOf(w);
+  if (residents.has(b.by) || coordinators.has(b.by)) return false;
+  return b.in.some((x) => {
+    const c = w.chans.get(x.chan);
+    return x.own && c?.kind === "event" && !hostsChan(c, b.by);
+  });
+}
+
+const hostsChan = (c: ArcChan, who: string): boolean => !!c.ev && (c.ev.host === who || !!c.ev.hosts?.includes(who));
 
 const cityOf = (w: World): { residents: ReadonlySet<string>; coordinators: ReadonlySet<string> } => {
   const c = w.cities.get(w.city.did);
@@ -753,17 +768,21 @@ export function markable(w: World, b: ArcBlock, who: string, what: ArcMarkTo): b
   if (b.by === who) return true;
   if (what === "mine") return false;
   if (steers(w, b, who)) return true;
-  return what !== "drop" && homes(w, b).some((c) => c.kind === "event" && c.ev?.host === who);
+  return what !== "drop" && homes(w, b).some((c) => c.kind === "event" && hostsChan(c, who));
 }
 
 export const canShare = (w: World, b: ArcBlock, who: string): boolean =>
   who !== "" && b.archived !== true && (b.by === who || steers(w, b, who));
 
-/** What the person is shown: nothing deleted; private ones to the author and coordinators; hidden ones to those who may open them. */
+/**
+ * What the person is shown: nothing deleted; private ones to the author and coordinators; hidden ones, and those waiting to
+ * be taken in, to those who may open them.
+ */
 export const visible = (w: World, b: ArcBlock, who: string): boolean =>
   b.state !== "drop" &&
   (!b.private || (who !== "" && (b.by === who || steers(w, b, who)))) &&
-  (b.state !== "hide" || markable(w, b, who, "open"));
+  (b.state !== "hide" || markable(w, b, who, "open")) &&
+  (b.waiting !== true || markable(w, b, who, "open"));
 
 /** Who may comment on a block: the residents, and anyone who may add to a channel it is in. */
 export function mayTalk(w: World, b: ArcBlock, who: string): boolean {

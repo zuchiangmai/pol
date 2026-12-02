@@ -1,0 +1,11 @@
+.ps-sent { margin: 8px 12px 0; padding: 10px 12px; border: 1px solid var(--ps-line); border-radius: 12px; background: var(--ps-pane); }
+.ps-sent-h { display: flex; align-items: center; gap: 8px; }
+.ps-sent-x { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; min-height: 32px; margin-inline-start: auto; border: 0; border-radius: 8px; background: transparent; color: var(--ps-muted); cursor: pointer; }
+.ps-sent-x:focus-visible { outline: 2px solid var(--ps-blue); }
+.ps-sent-list { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
+.ps-sent-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--ps-body); overflow-wrap: anywhere; }
+.ps-sent-list li > svg { flex: none; color: var(--ps-danger); }
+.ps-sent-list li[data-ok] > svg { color: var(--ps-blue); }
+.ps-sent-who { font-weight: 600; }
+.ps-sent-why { color: var(--ps-danger); }
+.ps-sent-list a { color: var(--ps-blue); }

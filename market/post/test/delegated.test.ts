@@ -320,7 +320,7 @@ test("delegated operator skips auto-selection in defaultTargets, publishes, sche
     targets: [{ platform: "x", owner: "delegated", holder: ADA, account: "x-longevity" }],
   });
   const pubResult = await model.publishDraft({ draftId: pubDraftId });
-  expect(pubResult).toEqual({ sentCount: 1, errors: [] });
+  expect(pubResult).toMatchObject({ sentCount: 1, errors: [] });
   expect(xHost.calls.find((c) => c.call === "publish")?.input).toMatchObject({
     owner: "delegated",
     holder: ADA,

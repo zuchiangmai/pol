@@ -1,5 +1,5 @@
 <div class="frame">
-<div class="ev ev-app" data-at="one">
+<div class="ev ev-app ui-tone-warm" data-at="one">
 <div class="v2bar">
 <button type="button" class="sq dark" title="返回管理" aria-label="返回管理">
 <svg aria-hidden="true">
@@ -14,6 +14,7 @@
 <div class="ev-cols">
 <section class="ev-listcol">
 <div class="ev-list">
+<div class="ev-duties">
 <section class="ev-due" aria-label="2 场活动有 2 人等你审批">
 <b>2 场活动有 2 人等你审批</b>
 <ul class="plain">
@@ -31,6 +32,7 @@
 </li>
 </ul>
 </section>
+</div>
 <div class="ev-tabs" role="tablist">
 <button type="button" role="tab" class="on" aria-selected="true">社区日历</button>
 <button type="button" role="tab" class="" aria-selected="false">你的活动</button>
@@ -377,7 +379,7 @@
 </div>
 </section>
 <section class="ev-onecol">
-<div class="ev-page wide">
+<div class="ev-page wide ui-tone-warm">
 <div class="ev-create">
 <div class="ev-create-main">
 <div class="ev-title-wrap">
@@ -398,13 +400,14 @@
 <div class="ev-when-row ev-create-when-row">
 <span class="ev-dot end" aria-hidden="true">
 </span>
-<span class="grow">结束</span>
+<span class="grow">结束<span class="ev-dur-in">2 小时</span>
+</span>
 <input role="combobox" autocomplete="off" class="ui-datebox" aria-haspopup="dialog" aria-expanded="false" aria-label="结束日期" type="text" value="11月20日周五">
 <div tabindex="-1" class="ui-time" cmdk-root="">
 <label cmdk-label="" for="radix-«id4»" id="radix-«id5»" style="position: absolute; width: 1px; height: 1px; padding: 0px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border-width: 0px;">结束时间</label>
 <input autocomplete="off" class="ui-timebox" aria-expanded="true" aria-label="结束时间" cmdk-input="" autocorrect="off" spellcheck="false" aria-autocomplete="list" role="combobox" aria-controls="radix-«id6»" aria-labelledby="radix-«id5»" id="radix-«id4»" type="text" value="下午1:00">
 </div>
-<span class="ev-dur">2h</span>
+<span class="ev-dur">2 小时</span>
 </div>
 <div class="ev-time-bar">
 <div class="ev-time-allday">
@@ -488,11 +491,11 @@
 <path d="M17 19H3">
 </path>
 </svg>
-<span>介绍</span>
+<span>活动介绍</span>
 <span class="ev-about-count">10/4000</span>
 </div>
 <div class="ui-field">
-<textarea class="ui-field-box ev-about-inline" aria-label="介绍" placeholder="添加活动介绍（选填）" maxlength="4000" rows="3" id="«id8»">带一本书，分享一段。</textarea>
+<textarea class="ui-field-box ev-about-inline" aria-label="活动介绍" placeholder="添加活动介绍（选填）" maxlength="4000" rows="3" id="«id8»">带一本书，分享一段。</textarea>
 </div>
 </div>
 <div class="ev-tags-wrap">
@@ -561,7 +564,7 @@
 </path>
 <path d="M12 5v14">
 </path>
-</svg>添加议程环节</button>
+</svg>添加环节</button>
 </div>
 <ol class="ev-create-ag-list">
 <li class="ev-create-ag-row">
@@ -657,12 +660,16 @@
 <input class="ev-cohost-in" role="combobox" aria-label="添加发起人" aria-expanded="false" placeholder="搜索姓名、@handle，或输入名字回车" autocomplete="off" value="">
 </div>
 </section>
-<h4 class="ev-form-sec">活动选项</h4>
+<h4 class="ev-form-sec">报名规则</h4>
 <div class="ev-opts">
 <div class="ev-opt">
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-check ev-opt-i" aria-hidden="true">
-<path d="M20 6 9 17l-5-5">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-user-check ev-opt-i" aria-hidden="true">
+<path d="m16 11 2 2 4-4">
 </path>
+<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2">
+</path>
+<circle cx="9" cy="7" r="4">
+</circle>
 </svg>
 <label class="grow" for="«id20»">需要审批</label>
 <button type="button" role="switch" aria-checked="true" data-state="checked" value="on" class="ui-switch" id="«id20»">
@@ -707,8 +714,12 @@
 </span>
 </button>
 </div>
-<div class="ev-opt">
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-qr-code ev-opt-i" aria-hidden="true">
+</div>
+<h4 class="ev-form-sec">本场启用</h4>
+<div class="ev-caps">
+<div class="ev-cap" data-cap="checkin">
+<span class="ev-cap-i">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-qr-code" aria-hidden="true">
 <rect width="5" height="5" x="3" y="3" rx="1">
 </rect>
 <rect width="5" height="5" x="16" y="3" rx="1">
@@ -734,17 +745,21 @@
 <path d="M12 21v-1">
 </path>
 </svg>
-<div class="grow ev-opt-stack">
-<label for="«id22»">开启签到</label>
-<span class="ev-opt-sub">默认关闭；需要统计到场或现场核验时按需开启</span>
-</div>
-<button type="button" role="switch" aria-checked="false" data-state="unchecked" value="on" class="ui-switch" id="«id22»">
+</span>
+<span class="ev-cap-b">
+<b class="ev-cap-t">开启签到</b>
+<span class="ev-cap-sub">默认关闭；需要统计到场或现场核验时按需开启</span>
+</span>
+<span class="ev-cap-c">
+<button type="button" role="switch" aria-checked="false" data-state="unchecked" value="on" class="ui-switch" aria-label="开启签到">
 <span data-state="unchecked" class="ui-switch-thumb">
 </span>
 </button>
+</span>
 </div>
-<div class="ev-opt">
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-door-open ev-opt-i" aria-hidden="true">
+<div class="ev-cap" data-cap="live">
+<span class="ev-cap-i">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-door-open" aria-hidden="true">
 <path d="M10 21H2">
 </path>
 <path d="M10 3H7a2 2 0 00-2 2v16">
@@ -756,14 +771,17 @@
 <path d="M22 21h-3">
 </path>
 </svg>
-<div class="grow ev-opt-stack">
-<label for="«id23»">开启现场</label>
-<span class="ev-opt-sub">开启后，所有人当天可进入现场互动</span>
-</div>
-<button type="button" role="switch" aria-checked="false" data-state="unchecked" value="on" class="ui-switch" id="«id23»">
+</span>
+<span class="ev-cap-b">
+<b class="ev-cap-t">现场互动</b>
+<span class="ev-cap-sub">活动当天开放现场，来宾可以发想法和提问</span>
+</span>
+<span class="ev-cap-c">
+<button type="button" role="switch" aria-checked="false" data-state="unchecked" value="on" class="ui-switch" aria-label="现场互动">
 <span data-state="unchecked" class="ui-switch-thumb">
 </span>
 </button>
+</span>
 </div>
 </div>
 <section class="ev-fbox ev-pub-box" aria-label="发布去向">

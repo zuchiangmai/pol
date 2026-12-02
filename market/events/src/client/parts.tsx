@@ -305,19 +305,31 @@ export function Agenda({ k, e, host, run }: { readonly k: Kit; readonly e: Ev; r
     <>
       <h4 className="ev-sec" id="ev-agenda" ref={head}>
         <span>{t("议程")}</span>
-        {host && list.length ? <span className="ev-n">{t("{n} 个环节", { n: list.length })}</span> : null}
+        {host ? (
+          <span className="ev-n">
+            {list.length ? `${t("{n} 个环节", { n: list.length })} · ` : ""}
+            {t("改动即时保存", { $ctx: "议程小标题旁的灰字：议程的改动不用按保存，当场就记下" })}
+          </span>
+        ) : null}
       </h4>
       {list.length ? (
         <ol className="ev-ag">
           {list.map((x, i) => (
             <li key={`${x.at}:${x.title}:${x.by ?? ""}`} className={i === at ? "now" : ""}>
               {host ? (
-                <TimePicker className="ev-ag-t" lang={localeNow()} value={hm(wall(x.at, e.tz))} aria-label={t("时间")} onChange={time(i)} />
+                <TimePicker
+                  tone="warm"
+                  className="ev-ag-t"
+                  lang={localeNow()}
+                  value={hm(wall(x.at, e.tz))}
+                  aria-label={t("时间")}
+                  onChange={time(i)}
+                />
               ) : (
                 <span className="ev-ag-t">{clock(wall(x.at, e.tz))}</span>
               )}
               <div className="ev-ag-b">
-                {host ? <Editable t={t} as="b" value={x.title} onSave={field(i)} ph={t("主题")} max={120} /> : <b>{x.title}</b>}
+                {host ? <Editable t={t} as="b" value={x.title} onSave={field(i)} ph={t("环节主题")} max={120} /> : <b>{x.title}</b>}
                 <div className="ev-ag-m">
                   <Speaker k={k} x={x} host={host} onPick={() => k.open({ kind: "speaker", e, i })} />
                 </div>
@@ -381,40 +393,5 @@ export function Box({
       </h4>
       <div className="in">{children}</div>
     </section>
-  );
-}
-
-export function Tile({
-  kind,
-  icon,
-  name,
-  sub,
-  href,
-  onClick,
-}: {
-  readonly kind: string;
-  readonly icon: ReactNode;
-  readonly name: string;
-  readonly sub?: string;
-  readonly href?: string;
-  readonly onClick?: () => void;
-}): ReactNode {
-  const inner = (
-    <>
-      <Raw>{icon}</Raw>
-      <span className="ev-t2-b">
-        <b>{name}</b>
-        {sub ? <span>{sub}</span> : null}
-      </span>
-    </>
-  );
-  return href ? (
-    <a className={`ev-t2 ${kind}`} href={href}>
-      {inner}
-    </a>
-  ) : (
-    <button type="button" className={`ev-t2 ${kind}`} onClick={onClick}>
-      {inner}
-    </button>
   );
 }

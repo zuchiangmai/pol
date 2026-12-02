@@ -108,3 +108,49 @@ test("readShipped falls back to fetching <name>.js when index.json lacks precomp
     grants: { data: { read: ["x/y"] } },
   });
 });
+
+function indexWithFills(fills: unknown): () => void {
+  return () =>
+    vi.stubGlobal("fetch", async () =>
+      Response.json([
+        {
+          name: "live",
+          title: "现场",
+          summary: "",
+          version: "0.1.0",
+          category: "活动",
+          icon: "a-sheet",
+          color: "blue",
+          cid: "bafkreilive",
+          grants: {},
+          services: [],
+          fills,
+        },
+      ]),
+    );
+}
+
+test("a catalogue's fills keep only app short names, each once, in a stable order", async () => {
+  indexWithFills(["events", "curate", "events", "events archive", "Events", "", "-x", 3, null, "curate"])();
+  const shipped = await readShipped("https://zuchiangmai.com/market/index.json");
+  expect(shipped.listings[0]?.fills).toEqual(["curate", "events"]);
+});
+
+test("a catalogue entry's fills are capped at 64 names, the same ones every time", async () => {
+  const many = Array.from({ length: 20_000 }, (_, i) => `a${i}`);
+  indexWithFills(many)();
+  const first = (await readShipped("https://zuchiangmai.com/market/index.json")).listings[0]?.fills;
+  indexWithFills([...many].reverse())();
+  const again = (await readShipped("https://zuchiangmai.com/market/index.json")).listings[0]?.fills;
+  expect(first).toHaveLength(64);
+  expect(again).toEqual(first);
+});
+
+test("a catalogue entry whose fills hold no app short name, or are not a list, fills nothing", async () => {
+  for (const fills of [["events archive", "EVENTS"], "events", { events: true }, undefined]) {
+    indexWithFills(fills)();
+    const shipped = await readShipped("https://zuchiangmai.com/market/index.json");
+    expect(shipped.listings).toHaveLength(1);
+    expect(shipped.listings[0]).not.toHaveProperty("fills");
+  }
+});

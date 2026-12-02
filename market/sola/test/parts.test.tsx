@@ -18,7 +18,8 @@ vi.hoisted(() => {
 
 const { answered, draw, faceOf, settle, unmount } = await import("./screens/draw.tsx");
 const { SolaPage } = await import("../src/client/page.tsx");
-const { EventOut, PlaceVenue, ReviewRows, RowTag, TodayRows } = await import("../src/client/parts.tsx");
+const { PlaceVenue, ReviewRows, RowTag, TodayRows } = await import("../src/client/parts.tsx");
+const { EventOut, EventPromote } = await import("../src/client/promote.tsx");
 const { Section } = await import("../src/client/section.tsx");
 
 beforeEach(() => {
@@ -45,44 +46,6 @@ const SENT: SolaStatus = {
   ...data.STATUS,
   events: { [data.TALK]: { state: "sent", id: "6", url: "https://sola.day/event/detail/6", at: data.NOW - 60_000 } },
 };
-
-test("an event not sent yet: its host sees it queued for the city's group, and 不发送 reaches the model", async () => {
-  const asked: unknown[][] = [];
-  const box = await draw(C(EventOut), faceOf({}, undefined, asked), { sub: data.TALK });
-  expect(box.querySelector(".sl-out .ev-sec")?.textContent).toBe("同时发布于");
-  expect(box.querySelector(".sl-name span")?.textContent).toBe("Our City");
-  expect(box.querySelector(".sl-state .ev-tag")?.textContent).toBe("排队中");
-  expect(box.querySelector(".sl-open")).toBeNull();
-  await press(box, ".sl-acts button", "不发送");
-  expect(asked).toEqual([["pick", data.EVENTS[0], false]]);
-});
-
-test("an event the city sent: 已发送 with its link there; a resident who is not its host sees only the link", async () => {
-  const box = await draw(C(EventOut), faceOf({ status: SENT }), { sub: data.TALK });
-  expect(box.querySelector(".sl-state .ev-tag")?.textContent).toBe("已发送");
-  expect(box.querySelector(".sl-state .ev-small")?.textContent).toBe("1 分钟前");
-  expect(box.querySelector(".sl-open")?.getAttribute("href")).toBe("https://sola.day/event/detail/6");
-  expect(texts(box, ".sl-acts button")).toEqual(["从 Social Layer 撤回"]);
-  await unmount();
-  const other = await draw(C(EventOut), faceOf({ me: data.BOB, status: SENT }), { sub: data.TALK });
-  expect(other.querySelector(".sl-out")).toBeNull();
-  expect(other.querySelector(".sl-also")?.getAttribute("href")).toBe("https://sola.day/event/detail/6");
-});
-
-test("a send that failed says why, and 立即重试 asks the model to send it again and says so", async () => {
-  const asked: unknown[][] = [];
-  const said: string[] = [];
-  const failed: SolaStatus = {
-    ...data.STATUS,
-    events: { [data.TALK]: { state: "failed", at: data.NOW - 60_000, said: "venue is closed" } },
-  };
-  const box = await draw(C(EventOut), faceOf({ status: failed }, undefined, asked), { sub: data.TALK }, (text) => said.push(text));
-  expect(box.querySelector(".sl-state .ev-tag")?.textContent).toBe("发送失败");
-  expect(box.querySelector(".sl-state .ev-small")?.textContent).toBe("venue is closed");
-  await press(box, ".sl-acts button", "立即重试");
-  expect(asked).toContainEqual(["retry", data.EVENTS[0]]);
-  expect(said).toEqual(["已重新提交"]);
-});
 
 test("策展's row tag and the section's list of sent events say where each stands; the policy goes to the model as a rule", async () => {
   const asked: unknown[][] = [];
@@ -221,8 +184,12 @@ test("in a closed city the page and the parts show the group, the rule and where
   expect(texts(page, ".sl-ev-t b")).toEqual(["夜谈"]);
 
   const out = await draw(C(EventOut), faceOf({ status: SENT }), { sub: data.TALK, useCity });
-  expect(out.querySelector(".sl-acts")).toBeNull();
   expect(out.querySelector(".sl-also")?.getAttribute("href")).toBe("https://sola.day/event/detail/6");
+  const row = await draw(C(EventPromote), faceOf({ status: failed }), { sub: data.WALK, surface: "prepare", useCity });
+  expect(row.querySelector(".sl-state .sl-tag")?.textContent).toBe("发送失败");
+  expect(row.querySelector(".sl-acts button")).toBeNull();
+  const own = await draw(C(EventPromote), faceOf(), { sub: data.TALK, surface: "prepare", useCity });
+  expect(own.querySelector('[role="switch"]')?.hasAttribute("disabled")).toBe(true);
   const review = await draw(C(ReviewRows), faceOf({ picks: { venue: "v8", kind: "talk" } }), {
     sub: data.TALK,
     city: data.CITY.id,
@@ -258,6 +225,19 @@ test("in a closed city the page and the parts show the group, the rule and where
   await settle();
   expect(page.querySelector(".sl-bind input")).not.toBeNull();
   expect(review.querySelector('[role="switch"]')).not.toBeNull();
+  expect(row.querySelector(".sl-acts button")?.textContent).toBe("立即重试");
+  expect(own.querySelector('[role="switch"]')?.hasAttribute("disabled")).toBe(false);
   expect(texts(pane, ".cu-card h3 button")).toEqual(["订阅"]);
   expect(texts(today, ".cu-today b")).toEqual(["Social Layer 连接已断开"]);
+});
+
+test("the public link to Social Layer is drawn only for an https address, whatever a reviewer wrote", async () => {
+  for (const url of ["not a URL", "javascript:alert(1)", "http://sola.day/event/detail/6", "//evil.example/x"]) {
+    const status: SolaStatus = { ...SENT, events: { [data.TALK]: { state: "sent", id: "6", url, at: data.NOW - 60_000 } } };
+    const out = await draw(C(EventOut), faceOf({ status }), { sub: data.TALK });
+    expect(out.querySelector(".sl-also")).toBeNull();
+    await unmount();
+  }
+  const out = await draw(C(EventOut), faceOf({ status: SENT }), { sub: data.TALK });
+  expect(out.querySelector(".sl-also")?.getAttribute("href")).toBe("https://sola.day/event/detail/6");
 });

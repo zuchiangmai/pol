@@ -2,6 +2,7 @@ import { cell, type Source } from "@pol/app-kit";
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import { type PlazaFace, PlazaPage } from "./page.tsx";
+import { EventShowcase } from "./promote.tsx";
 import { plazaStore } from "./store.ts";
 
 export const inject = ["slots", "model.plaza"];
@@ -46,4 +47,7 @@ export function apply(ctx: Context): void {
   };
   const store = plazaStore();
   ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "plaza", locale: "plaza", store, inject: () => face }, PlazaPage));
+  ctx.slots.inject("events.promote", () =>
+    ctx.slots.register({ name: "events.promote", id: "plaza", order: 10, locale: "plaza", inject: () => face }, EventShowcase),
+  );
 }

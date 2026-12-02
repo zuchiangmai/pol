@@ -6,6 +6,7 @@ import { cell } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
 import type { CityNow } from "@pol/ui";
 import { hookOf, standardKit } from "@pol/ui/testing";
+import type { ReviewHoldInput } from "@pol-market/events";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
@@ -68,7 +69,7 @@ async function screen(shape: Shape): Promise<string> {
         removeSpace={async () => {}}
         book={async () => "h-new"}
         cancelHold={async () => {}}
-        reviewHold={async () => {}}
+        reviewHold={async () => ({ ok: true, data: undefined })}
         t={domain("spaces")}
       />,
     ),
@@ -130,7 +131,7 @@ test("in a closed city the bookings stay and nothing writes: no booking, cancell
       removeSpace={async () => {}}
       book={async () => "h-new"}
       cancelHold={async () => {}}
-      reviewHold={async () => {}}
+      reviewHold={async () => ({ ok: true, data: undefined })}
       t={t}
     />
   );
@@ -179,7 +180,7 @@ test("review list expands screening details, supports rejection reason, detail s
   const t = domain("spaces");
   const open: CityNow = { did: data.CITY.id, name: data.CITY.name, loaded: true, resident: true, roles: ["coordinator"] };
   const city = cell<CityNow>(open);
-  const reviewed: Array<{ id: string; ok: boolean; why?: string | undefined }> = [];
+  const reviewed: ReviewHoldInput[] = [];
   const savedSpaces: Array<{ name: string; screenForm?: string | undefined }> = [];
   const booked: Array<{ space: string; title: string; answers?: Readonly<Record<string, unknown>> | undefined }> = [];
 
@@ -266,8 +267,9 @@ test("review list expands screening details, supports rejection reason, detail s
             return "h-new";
           }}
           cancelHold={async () => {}}
-          reviewHold={async (id, ok, why) => {
-            reviewed.push({ id, ok, why });
+          reviewHold={async (input) => {
+            reviewed.push(input);
+            return { ok: true, data: undefined };
           }}
           t={t}
         />,
@@ -293,7 +295,7 @@ test("review list expands screening details, supports rejection reason, detail s
   });
   const confirmReject = [...box.querySelectorAll("button")].find((b) => b.textContent === t("确认驳回")) as HTMLButtonElement;
   await act(async () => confirmReject.click());
-  expect(reviewed).toEqual([{ id: podHold.id, ok: false, why: "请附录音大纲" }]);
+  expect(reviewed).toEqual([{ city: data.CITY.id, holdId: podHold.id, decision: "decline", reason: "请附录音大纲" }]);
 
   await renderAt("list");
   const addSpaceBtn = [...box.querySelectorAll("button")].find((b) => b.textContent === t("添加空间")) as HTMLButtonElement;

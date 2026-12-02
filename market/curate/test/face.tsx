@@ -4,8 +4,8 @@ import { shortName } from "@pol/ui";
 import { hookOf, standardKit } from "@pol/ui/testing";
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { EventLinks, TodayRow } from "../src/client/fills.tsx";
-import type { CurateActions, CurateDevice, CurateProps, FillProps, LinksProps, NameOf } from "../src/client/kit.ts";
+import { CurateBanner, CurateDuty, TodayRow } from "../src/client/fills.tsx";
+import type { BannerProps, CurateActions, CurateDevice, CurateProps, DutyProps, FillProps, NameOf } from "../src/client/kit.ts";
 import { CuratePage } from "../src/client/page.tsx";
 import { curateStore } from "../src/client/store.ts";
 import type { CurateCity, CurateEvent, CurateFormsSnap, CurateLog, CurateOffice, CurateSnap } from "../src/model.ts";
@@ -99,6 +99,7 @@ function parts(s: Setting) {
     addPlace: wrote("addPlace", never),
     removePlace: wrote("removePlace", never),
     setAllowVisitors: wrote("setAllowVisitors", never),
+    reviewEvent: wrote("reviewEvent", never),
     reviewApplication: wrote("reviewApplication", never),
     setFormOpen: wrote("setFormOpen", never),
   };
@@ -161,17 +162,44 @@ export async function draw(sub: string, s: Setting): Promise<Drawn> {
   return mount(page, sub, p);
 }
 
-/** Draws one of 策展's fills on another app's page (`links`: 活动's events.curate; `today`: 大使馆's embassy.today) at `sub`. */
-export async function fill(which: "links" | "today", sub: string, s: Setting): Promise<Drawn> {
+/** How the role bar is handed to 策展's banner fill: the event page's surface, phase and way back. */
+export interface BannerOwner {
+  readonly surface?: "public" | "drawer";
+  readonly phase?: "before" | "day" | "after" | "cancelled";
+  readonly from?: `/${string}`;
+}
+
+/**
+ * Draws one of 策展's fills on another app's page (`banner`: 活动's events.banner; `duty`: 活动's events.duties;
+ * `today`: 大使馆's embassy.today) at `sub`.
+ */
+export async function fill(which: "banner" | "duty" | "today", sub: string, s: Setting, owner: BannerOwner = {}): Promise<Drawn> {
   const p = parts(s);
   const props = (at: string) => ({
     ...p.kit,
     sub: at,
     useCurate: hookOf(p.snap),
     useClock: hookOf(s.now ?? Date.now()),
+    reviewEvent: p.actions.reviewEvent,
     t: domain("curate"),
   });
-  const node = (at: string) =>
-    which === "links" ? <EventLinks {...(props(at) as unknown as LinksProps)} /> : <TodayRow {...(props(at) as unknown as FillProps)} />;
+  const node = (at: string) => {
+    if (which === "banner") {
+      const bar: BannerProps = {
+        ...props(at),
+        event: { city: s.city?.id ?? "", event: at },
+        role: "curator",
+        surface: owner.surface ?? "public",
+        phase: owner.phase ?? "before",
+        from: owner.from ?? `/events/${at}`,
+      };
+      return <CurateBanner {...bar} />;
+    }
+    if (which === "duty") {
+      const row: DutyProps = { ...props(at), city: at, role: "curator" };
+      return <CurateDuty {...row} />;
+    }
+    return <TodayRow {...(props(at) as unknown as FillProps)} />;
+  };
   return mount(node, sub, p);
 }

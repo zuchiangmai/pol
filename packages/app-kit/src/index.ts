@@ -5,6 +5,7 @@ export * from "./keep.ts";
 export * from "./kinds/index.ts";
 export * from "./local.ts";
 export * from "./os-record.ts";
+export * from "./outcome.ts";
 export * from "./projection.ts";
 export * from "./record.ts";
 export * from "./refusal.ts";

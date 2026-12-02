@@ -1,6 +1,7 @@
 import {
   binnedOf,
   bodyOf,
+  CAPABILITIES_OFF,
   checkedIn,
   compareCid,
   type DecisionBody,
@@ -73,6 +74,7 @@ interface Life {
   why: string;
   readonly log: { at: number; state: string; reg: string; ok: string }[];
   readonly told: PersonLog[];
+  unsent: boolean;
 }
 
 const RANK: Record<Act["kind"], number> = { add: 0, join: 0, ok: 1, no: 1 };
@@ -206,6 +208,7 @@ export function foldBefore(city: CityView, r: Records): Folded {
           why: "",
           log: [],
           told: [],
+          unsent: false,
         };
         lives.set(x.who, p);
       }
@@ -232,6 +235,7 @@ export function foldBefore(city: CityView, r: Records): Folded {
         if (p.state) p.state = "rejected";
         p.told.push({ k: "no", at: x.at, by: x.by, why: x.why ?? "" });
       }
+      if (x.kind !== "add" && x.rec.pending) p.unsent = true;
       if (was !== "going" && p.state === "going") going++;
       if (was === "going" && p.state !== "going") going--;
       if (p.state !== was || x.kind === "ok") p.log.push({ at: x.at, state: p.state, reg: p.rec?.id ?? "", ok: p.okRec });
@@ -253,10 +257,14 @@ export function foldBefore(city: CityView, r: Records): Folded {
       .filter((x) => (x.body.event === undefined ? x.by === event.by && x.key.startsWith(`${event.key}~`) : x.body.event === id))
       .filter((x) => isHost(x.by, x.at))
       .sort((a, b) => a.at - b.at || compareCid(a.cid, b.cid));
+    const unsentChecks = new Set<string>();
     for (const x of mine) {
       const who = x.body.who;
       if (x.body.undo === true) {
-        if (checks.has(who)) tell(who, { k: "uncheck", at: x.at, by: x.by });
+        if (checks.has(who)) {
+          tell(who, { k: "uncheck", at: x.at, by: x.by });
+          if (x.pending) unsentChecks.add(who);
+        }
         checks.delete(who);
         continue;
       }
@@ -266,6 +274,7 @@ export function foldBefore(city: CityView, r: Records): Folded {
       const how = x.body.how ?? "manual";
       checks.set(who, { at: x.at, by: x.by, kind: how, rec, here: rec, reg: st?.reg ?? "", ok: st?.ok ?? "" });
       tell(who, { k: "check", at: x.at, by: x.by, how });
+      if (rec.pending) unsentChecks.add(who);
     }
 
     const goingMap = new Map<string, OsRecord>();
@@ -299,6 +308,7 @@ export function foldBefore(city: CityView, r: Records): Folded {
         start: stateAt(p, body.start) === "going",
         recs: x ? [x.reg, x.ok].filter((s) => s !== "") : [p?.rec?.id ?? "", p?.okRec ?? ""].filter((s) => s !== ""),
         log,
+        ...(p?.unsent || unsentChecks.has(who) ? { pending: true } : {}),
       });
     }
 
@@ -370,6 +380,7 @@ export function foldBefore(city: CityView, r: Records): Folded {
       ...(body.live === true ? { live: true } : {}),
       ...(body.series ? { series: body.series } : {}),
       ...(also.length > 0 ? { also } : {}),
+      capabilities: CAPABILITIES_OFF,
     });
   }
   return { world, gone, turns: turnsOf, records, bodies };

@@ -34,7 +34,11 @@ function modelOf(state: Echo = makeEchoState()) {
     throw new Error(REFUSED.coordinator);
   };
   const model: EchoModel = {
-    sources: { echo: cell(state), pref: cell({ period: "30d", sort: "start", intro: false }) },
+    sources: {
+      echo: cell(state),
+      pref: cell({ period: "30d", sort: "start", intro: false }),
+      recap: cell({ loaded: true, rows: new Map() }),
+    },
     setPref: async (...args) => void asked.push(["setPref", ...args]),
     saveSeed: async (...args) => void asked.push(["saveSeed", ...args]),
     saveWatch: async (...args) => {

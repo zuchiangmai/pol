@@ -25,14 +25,6 @@
       "en": "You can’t comment here."
     },
     {
-      "s": "上传现场照片、讲义、链接或 50MB 内短视频，公开页同步可见",
-      "en": "Upload photos, slides, links, or short videos up to 50MB. They also show on the public page."
-    },
-    {
-      "s": "上传现场照片、讲义、链接或 50MB 内短视频",
-      "en": "Upload photos, slides, links, or short videos up to 50MB"
-    },
-    {
       "s": "信息",
       "en": "Details"
     },
@@ -59,14 +51,6 @@
     {
       "s": "更多",
       "en": "More"
-    },
-    {
-      "s": "所在专题",
-      "en": "In collections"
-    },
-    {
-      "s": "未添加到专题",
-      "en": "Not in any collection"
     },
     {
       "s": "我的",
@@ -251,6 +235,294 @@
     {
       "s": "无法预览此视频，可下载原文件查看",
       "en": "Can’t play this video. Download the file to watch it."
+    },
+    {
+      "s": "传资料",
+      "en": "Upload"
+    },
+    {
+      "s": "本场活动未开启档案馆",
+      "en": "The Archive isn’t on for this event."
+    },
+    {
+      "s": "录音",
+      "ctx": "添加素材：托盘里一组的标题",
+      "en": "Recordings"
+    },
+    {
+      "s": "{n} 段录音",
+      "en": "{n, plural, one {# recording} other {# recordings}}"
+    },
+    {
+      "s": "无法播放此录音，可下载原文件收听",
+      "en": "Can’t play this recording. Download the file to listen."
+    },
+    {
+      "s": "录音尚未同步",
+      "en": "This recording hasn’t synced yet."
+    },
+    {
+      "s": "在档案馆查看",
+      "en": "Open in Archive"
+    },
+    {
+      "s": "还没有资料",
+      "en": "Nothing shared yet"
+    },
+    {
+      "s": "只看这一类",
+      "en": "Show only these"
+    },
+    {
+      "s": "最新上传",
+      "en": "Newest first"
+    },
+    {
+      "s": "最早上传",
+      "en": "Oldest first"
+    },
+    {
+      "s": "规格",
+      "en": "Details"
+    },
+    {
+      "s": "来自活动",
+      "en": "From event"
+    },
+    {
+      "s": "上传人",
+      "en": "Uploaded by"
+    },
+    {
+      "s": "上传时间",
+      "en": "Uploaded"
+    },
+    {
+      "s": "未归入活动",
+      "en": "Not in an event"
+    },
+    {
+      "s": "全部资料",
+      "en": "All materials"
+    },
+    {
+      "s": "我上传的",
+      "en": "My uploads"
+    },
+    {
+      "s": "搜索名称、上传人、活动",
+      "en": "Search names, uploaders, events"
+    },
+    {
+      "s": "找到 {n} 件",
+      "en": "{n, plural, one {# match} other {# matches}}"
+    },
+    {
+      "s": "没有找到「{q}」",
+      "en": "Nothing matches “{q}”"
+    },
+    {
+      "s": "列表",
+      "ctx": "切换：资料一件一行，带名称、类型、大小等列",
+      "en": "List"
+    },
+    {
+      "s": "还没有带资料的活动",
+      "en": "No events with materials yet"
+    },
+    {
+      "s": "还没有专题",
+      "en": "No collections yet"
+    },
+    {
+      "s": "暂无未归入活动的资料",
+      "en": "Everything here belongs to an event"
+    },
+    {
+      "s": "类型",
+      "en": "Type"
+    },
+    {
+      "s": "排序",
+      "en": "Sort"
+    },
+    {
+      "s": "视图",
+      "en": "View"
+    },
+    {
+      "s": "网格",
+      "en": "Grid"
+    },
+    {
+      "s": "大小",
+      "en": "Size"
+    },
+    {
+      "s": "位置",
+      "en": "Location"
+    },
+    {
+      "s": "放大查看",
+      "en": "View larger"
+    },
+    {
+      "s": "复制链接",
+      "ctx": "按钮：复制这件资料在档案馆里的地址",
+      "en": "Copy link"
+    },
+    {
+      "s": "复制网址",
+      "en": "Copy URL"
+    },
+    {
+      "s": "复制文字",
+      "en": "Copy text"
+    },
+    {
+      "s": "已复制",
+      "en": "Copied"
+    },
+    {
+      "s": "复制失败",
+      "en": "Could not copy"
+    },
+    {
+      "s": "共 {n} 页",
+      "en": "{n} pages"
+    },
+    {
+      "s": "全部活动",
+      "en": "All events"
+    },
+    {
+      "s": "最近活动",
+      "en": "Recent events"
+    },
+    {
+      "s": "查看全部 {n} 场",
+      "en": "See all {n} events"
+    },
+    {
+      "s": "已取消",
+      "en": "Cancelled"
+    },
+    {
+      "s": "进行中",
+      "en": "Happening now"
+    },
+    {
+      "s": "主办 {name}",
+      "en": "Hosted by {name}"
+    },
+    {
+      "s": "未结束",
+      "en": "Not over"
+    },
+    {
+      "s": "已结束",
+      "en": "Over"
+    },
+    {
+      "s": "活动时间从新到旧",
+      "en": "Event date, newest first"
+    },
+    {
+      "s": "活动时间从旧到新",
+      "en": "Event date, oldest first"
+    },
+    {
+      "s": "最近添加资料",
+      "en": "Recently added material"
+    },
+    {
+      "s": "资料最多",
+      "en": "Most material"
+    },
+    {
+      "s": "找到 {n} 场",
+      "en": "{n} found"
+    },
+    {
+      "s": "{n} 场",
+      "en": "{n} events"
+    },
+    {
+      "s": "搜索活动名、地点、主办、标签",
+      "en": "Search event names, places, hosts, tags"
+    },
+    {
+      "s": "列表",
+      "ctx": "切换：活动一场一行，带日期、时间地点和资料",
+      "en": "List"
+    },
+    {
+      "s": "这一段时间没有带资料的活动",
+      "en": "No events with material in this period"
+    },
+    {
+      "s": "另有 {n} 场活动暂无资料",
+      "en": "{n} more events have no material yet"
+    },
+    {
+      "s": "翻页",
+      "en": "Pages"
+    },
+    {
+      "s": "第 {from}–{to} 场，共 {n} 场",
+      "en": "{from}–{to} of {n} events"
+    },
+    {
+      "s": "活动",
+      "en": "Event"
+    },
+    {
+      "s": "主办",
+      "en": "Host"
+    },
+    {
+      "s": "资料",
+      "en": "Material"
+    },
+    {
+      "s": "最近更新",
+      "en": "Last updated"
+    },
+    {
+      "s": "待收录",
+      "en": "Awaiting approval"
+    },
+    {
+      "s": "{n} 件待收录",
+      "en": "{n} awaiting approval"
+    },
+    {
+      "s": "收录",
+      "en": "Approve"
+    },
+    {
+      "s": "不收录",
+      "en": "Decline"
+    },
+    {
+      "s": "待收录：主办或协调者收录后，大家才看得到",
+      "en": "Awaiting approval: everyone can see it once a host or coordinator approves it."
+    },
+    {
+      "s": "待收录：非居民提交，收录后大家才看得到",
+      "en": "Awaiting approval: sent in by a non-resident. Everyone can see it once it’s approved."
+    },
+    {
+      "s": "已提交 {n} 件，主办收录后公开",
+      "en": "Sent {n}. They’ll be public once the host approves them."
+    },
+    {
+      "s": "清除活动筛选",
+      "en": "Clear event filter"
+    },
+    {
+      "s": "这场活动还没有资料",
+      "en": "No materials from this event yet"
     }
   ],
   "bulletin": [
@@ -626,6 +898,70 @@
       "en": "Sent to this city and the hosts"
     },
     {
+      "s": "在策展中打开",
+      "en": "Open in Curate"
+    },
+    {
+      "s": "已通过",
+      "en": "Approved"
+    },
+    {
+      "s": "已驳回",
+      "en": "Declined"
+    },
+    {
+      "s": "活动审核",
+      "en": "Event review"
+    },
+    {
+      "s": "待策展审核",
+      "en": "Awaiting review"
+    },
+    {
+      "s": "确认驳回",
+      "en": "Decline"
+    },
+    {
+      "s": "简短说明原因",
+      "en": "Briefly say why"
+    },
+    {
+      "s": "驳回理由",
+      "en": "Reason for declining"
+    },
+    {
+      "s": "驳回这场活动",
+      "en": "Decline this event"
+    },
+    {
+      "s": "找不到这场活动",
+      "en": "This event can’t be found."
+    },
+    {
+      "s": "请选择通过或驳回",
+      "en": "Choose approve or decline."
+    },
+    {
+      "s": "通过时不填写理由",
+      "en": "Approving takes no reason."
+    },
+    {
+      "s": "请填写驳回理由",
+      "en": "Give a reason for declining."
+    },
+    {
+      "s": "理由太长了",
+      "en": "The reason is too long."
+    },
+    {
+      "s": "没有保存，请再试一次",
+      "en": "Not saved. Please try again."
+    },
+    {
+      "s": "未通过",
+      "en": "Declined"
+    },
+    {
       "s": "未发送",
       "en": "Not sent yet"
     },
@@ -770,10 +1106,6 @@
     {
       "s": "暂不支持调整表单状态",
       "en": "Updating form status is unavailable."
-    },
-    {
-      "s": "已通过",
-      "en": "Approved"
     },
     {
       "s": "通过",
@@ -957,10 +1289,6 @@
       "en": "The event has started, so sign-up is closed."
     },
     {
-      "s": "仅本城策展人和协调者可审核活动",
-      "en": "Only this city’s curators and coordinators can review events."
-    },
-    {
       "s": "本城尚未启用链接卡片",
       "en": "Link cards aren’t turned on in this city."
     },
@@ -979,14 +1307,6 @@
     {
       "s": "该时段已有安排",
       "en": "This time slot is already booked."
-    },
-    {
-      "s": "与《{title}》（{time}）时间冲突",
-      "en": "Conflicts with “{title}” ({time})."
-    },
-    {
-      "s": "{date} 与《{title}》（{time}）时间冲突",
-      "en": "{date}: conflicts with “{title}” ({time})."
     },
     {
       "s": "当日 {n} 条占用",
@@ -1189,14 +1509,6 @@
       "en": "Change Image"
     },
     {
-      "s": "开启现场",
-      "en": "Turn on Live"
-    },
-    {
-      "s": "开启后，所有人当天可进入现场互动",
-      "en": "Everyone can join Live on the day of the event."
-    },
-    {
       "s": "城已关闭，未举行",
       "en": "Not held: the city closed"
     },
@@ -1283,6 +1595,442 @@
     {
       "s": "设置",
       "en": "Settings"
+    },
+    {
+      "s": "现场互动",
+      "en": "Live interaction"
+    },
+    {
+      "s": "活动当天开放现场，来宾可以发想法和提问",
+      "en": "On the day, guests can share ideas and ask questions live."
+    },
+    {
+      "s": "现场",
+      "ctx": "应用名：活动当天的现场互动",
+      "en": "Live"
+    },
+    {
+      "s": "发放电子纪念章",
+      "en": "Hand out digital badges"
+    },
+    {
+      "s": "到场的来宾可以领取本场纪念章",
+      "en": "Guests who attend can claim this event’s badge."
+    },
+    {
+      "s": "收集活动资料",
+      "en": "Collect event materials"
+    },
+    {
+      "s": "照片、讲稿等资料汇入档案馆",
+      "en": "Photos, slides and other materials go to the Archive."
+    },
+    {
+      "s": "实时字幕",
+      "en": "Live captions"
+    },
+    {
+      "s": "把现场发言转写成字幕",
+      "en": "Turns what’s said into captions."
+    },
+    {
+      "s": "同步到 Social Layer",
+      "en": "Sync to Social Layer"
+    },
+    {
+      "s": "把本场同步到 Social Layer 的日历",
+      "en": "Puts this event on the Social Layer calendar."
+    },
+    {
+      "s": "活动回声",
+      "en": "Event echo"
+    },
+    {
+      "s": "会后汇总本场的数据和反馈",
+      "en": "Sums up this event’s numbers and feedback afterwards."
+    },
+    {
+      "s": "发预热与复盘帖",
+      "en": "Teaser and recap posts"
+    },
+    {
+      "s": "会前预热、会后复盘，一键成帖",
+      "en": "Write a teaser before and a recap after in one tap."
+    },
+    {
+      "s": "发布",
+      "ctx": "应用名：发帖",
+      "en": "Post"
+    },
+    {
+      "s": "剪辑播客",
+      "en": "Make a podcast"
+    },
+    {
+      "s": "把现场录音剪成播客",
+      "en": "Turns the event’s recording into a podcast."
+    },
+    {
+      "s": "纪念章",
+      "en": "Badges"
+    },
+    {
+      "s": "档案馆",
+      "en": "Archive"
+    },
+    {
+      "s": "回声",
+      "en": "Echo"
+    },
+    {
+      "s": "播客",
+      "en": "Podcast"
+    },
+    {
+      "s": "去启用",
+      "en": "Set up"
+    },
+    {
+      "s": "基础功能",
+      "en": "Basics"
+    },
+    {
+      "s": "插件功能",
+      "en": "Plugins"
+    },
+    {
+      "s": "启用「{title}」",
+      "en": "Turn on “{title}”"
+    },
+    {
+      "s": "需要先在工坊安装「{app}」。装好后会回到这里，已填的内容都在，开不开由你决定。",
+      "en": "First install “{app}” from the Workshop. You’ll come back here with everything you filled in, and it’s still up to you whether to turn it on."
+    },
+    {
+      "s": "暂不",
+      "en": "Not now"
+    },
+    {
+      "s": "前往工坊启用",
+      "en": "Go to the Workshop"
+    },
+    {
+      "s": "报名规则、本场启用与协作者",
+      "en": "Sign-up rules, features and collaborators"
+    },
+    {
+      "s": "在设置中修改",
+      "en": "Change in Settings"
+    },
+    {
+      "s": "报名规则",
+      "en": "Sign-up rules"
+    },
+    {
+      "s": "本场启用",
+      "en": "Features for this event"
+    },
+    {
+      "s": "协作者",
+      "en": "Collaborators"
+    },
+    {
+      "s": "这项不能在规则里修改",
+      "en": "This can’t be changed in the rules."
+    },
+    {
+      "s": "请选择开启或关闭",
+      "en": "Choose on or off."
+    },
+    {
+      "s": "计划人数须为 1 到 999999 之间的整数",
+      "en": "The planned number must be a whole number from 1 to 999999."
+    },
+    {
+      "s": "请选择签到方式",
+      "en": "Choose a check-in method."
+    },
+    {
+      "s": "这个能力不在本场可选范围内",
+      "en": "This feature isn’t available for this event."
+    },
+    {
+      "s": "草稿无法保存",
+      "en": "The draft couldn’t be saved."
+    },
+    {
+      "s": "草稿太长，无法保存",
+      "en": "The draft is too long to save."
+    },
+    {
+      "s": "你是共同主办",
+      "en": "You’re a co-host"
+    },
+    {
+      "s": "你是本场记录员",
+      "en": "You’re keeping the record for this event"
+    },
+    {
+      "s": "登录后报名",
+      "en": "Sign in to register"
+    },
+    {
+      "s": "仅本城居民可报名",
+      "en": "Only residents of this city can register."
+    },
+    {
+      "s": "申请加入本城",
+      "en": "Apply to join this city"
+    },
+    {
+      "s": "这个人不在名单上",
+      "en": "This person isn’t on the list."
+    },
+    {
+      "s": "这个身份号无效",
+      "en": "This ID isn’t valid."
+    },
+    {
+      "s": "请选择通过或不通过",
+      "en": "Choose approve or decline."
+    },
+    {
+      "s": "已签到的人需先撤销签到",
+      "en": "Undo this person’s check-in first."
+    },
+    {
+      "s": "这个人还没有签到",
+      "en": "This person hasn’t checked in."
+    },
+    {
+      "s": "查询无效",
+      "en": "This search isn’t valid."
+    },
+    {
+      "s": "宣发与分享",
+      "en": "Promote & share"
+    },
+    {
+      "s": "海报二维码：居民用应用内的「扫码」即可打开",
+      "en": "Poster QR code: residents open it with Scan in the app."
+    },
+    {
+      "s": "更多工具",
+      "en": "More tools"
+    },
+    {
+      "s": "本场能力设置",
+      "en": "Event features"
+    },
+    {
+      "s": "编辑活动内容",
+      "en": "Edit event details"
+    },
+    {
+      "s": "发起人与协作者",
+      "en": "Hosts and collaborators"
+    },
+    {
+      "s": "封面、时间地点、介绍与议程",
+      "en": "Cover, time and place, description and agenda"
+    },
+    {
+      "s": "{name}（发起人）",
+      "en": "{name} (host)"
+    },
+    {
+      "s": "{name}（记录员）",
+      "en": "{name} (recorder)"
+    },
+    {
+      "s": "延续",
+      "en": "Follow-up",
+      "ctx": "会后管理页的一张卡：导出名单、复制办下一期"
+    },
+    {
+      "s": "CSV，在本机生成",
+      "en": "CSV, made on this device"
+    },
+    {
+      "s": "复制办下一期",
+      "en": "Copy for the next one"
+    },
+    {
+      "s": "沿用主题与地点，不带名单",
+      "en": "Keeps the topic and place, not the guest list"
+    },
+    {
+      "s": "复盘",
+      "en": "Recap",
+      "ctx": "会后管理页的标签：这一场的数字和下一步"
+    },
+    {
+      "s": "临时到场 {n} 人",
+      "en": "{n} walk-ins"
+    },
+    {
+      "s": "{date} 该时段已被占用（{time}）",
+      "en": "{date}: this time is already taken ({time})."
+    },
+    {
+      "s": "该时段已被占用（{time}）",
+      "en": "This time is already taken ({time})."
+    },
+    {
+      "s": "该空间需空间管理员审批，审批前活动仍可保存并在城内分享",
+      "en": "This space needs a space officer’s approval. Until then you can still save the event and share it in the city."
+    },
+    {
+      "s": "安装「发布」，用本场资料写复盘连帖",
+      "en": "Install Post to write a recap thread from this event's materials"
+    },
+    {
+      "s": "安装「发布」，发预热帖",
+      "en": "Install Post to write a warm-up post"
+    },
+    {
+      "s": "在工坊装好后回到这里",
+      "en": "Install it in the Workshop, then come back here"
+    },
+    {
+      "s": "装好后在设置里为这场开启「发布」",
+      "en": "Once installed, turn on Post for this event in Settings"
+    },
+    {
+      "s": "通过时不附原因",
+      "en": "An approval doesn’t take a reason."
+    },
+    {
+      "s": "{space}：空间已确认",
+      "en": "{space}: booking confirmed"
+    },
+    {
+      "s": "{space}：空间待审批",
+      "en": "{space}: booking awaits approval"
+    },
+    {
+      "s": "{space}：空间未通过",
+      "en": "{space}: booking declined"
+    },
+    {
+      "s": "{n} 人未完成，仍为选中，可再试一次",
+      "en": "{n} not done. They are still picked so you can try again."
+    },
+    {
+      "s": "没能读回刚才的草稿，它还留在这台设备上，可刷新再试",
+      "en": "Couldn’t read back your draft. It is still on this device; refresh to try again."
+    },
+    {
+      "s": "只有不通过时可一并撤销签到",
+      "en": "Only a decline can take back a check-in"
+    },
+    {
+      "s": "活动已建好，有 {n} 项没设成，请在设置里再开一次",
+      "en": "The event is made, but {n} setting(s) did not save. Turn them on again in settings."
+    },
+    {
+      "s": "已建好 {n} 场，后面的没建成：{why}",
+      "en": "{n} made; the rest were not: {why}"
+    },
+    {
+      "s": "{n} 人未完成",
+      "en": "{n} not done"
+    },
+    {
+      "s": "{n} 人未完成，其中 {m} 人仍为选中，可再试一次",
+      "en": "{n} not done; {m} of them are still selected to try again"
+    },
+    {
+      "s": "活动已建好，在设置里选好纪念章怎么发放",
+      "en": "Event created. Choose how its POAP is issued in Settings."
+    },
+    {
+      "s": "提前开始",
+      "en": "Start early"
+    },
+    {
+      "s": "原定 {time} 开始；开始后签到和现场工具马上可用",
+      "en": "Scheduled for {time}. Once started, check-in and live tools are available right away."
+    },
+    {
+      "s": "正在开始…",
+      "ctx": "按钮：正在把这一场提前开始，按不了",
+      "en": "Starting…"
+    },
+    {
+      "s": "现在开始「{title}」？",
+      "en": "Start “{title}” now?"
+    },
+    {
+      "s": "活动马上进入「活动中」，结束时间不变。",
+      "en": "The event goes live right away. Its end time stays the same."
+    },
+    {
+      "s": "开始活动",
+      "en": "Start event"
+    },
+    {
+      "s": "结束活动",
+      "en": "End event"
+    },
+    {
+      "s": "报名和签到随之关闭，管理页转入复盘",
+      "en": "Sign-up and check-in close, and the manage page turns to the recap."
+    },
+    {
+      "s": "正在结束…",
+      "ctx": "按钮：正在结束这一场，按不了",
+      "en": "Ending…"
+    },
+    {
+      "s": "结束「{title}」？",
+      "en": "End “{title}”?"
+    },
+    {
+      "s": "结束后不能再报名和签到。",
+      "en": "After it ends, no one can sign up or check in."
+    },
+    {
+      "s": "结束活动，查看复盘",
+      "en": "End event and view recap"
+    },
+    {
+      "s": "活动详情",
+      "ctx": "小标题：活动介绍那一段，抽屉和公开页上都用",
+      "en": "About the event"
+    },
+    {
+      "s": "活动介绍",
+      "en": "Description"
+    },
+    {
+      "s": "添加「{name}」",
+      "en": "Add “{name}”"
+    },
+    {
+      "s": "{m} 分钟",
+      "en": "{m} min"
+    },
+    {
+      "s": "{h} 小时",
+      "en": "{h} hr"
+    },
+    {
+      "s": "{h} 小时 {m} 分",
+      "en": "{h} hr {m} min"
+    },
+    {
+      "s": "改动即时保存",
+      "ctx": "议程小标题旁的灰字：议程的改动不用按保存，当场就记下",
+      "en": "Changes save right away"
+    },
+    {
+      "s": "发起人核验",
+      "en": "Host scans"
+    },
+    {
+      "s": "你是共同发起人",
+      "en": "You’re a co-host"
     },
     {
       "s": "这座城已关闭，不能再提交活动反馈。",
@@ -5680,6 +6428,26 @@
       "en": "None"
     },
     {
+      "s": "传播回声",
+      "en": "Echo"
+    },
+    {
+      "s": "城内衍生",
+      "en": "In the city"
+    },
+    {
+      "s": "城外提及",
+      "en": "Outside mentions"
+    },
+    {
+      "s": "完整报告",
+      "en": "Full report"
+    },
+    {
+      "s": "返回",
+      "en": "Back"
+    },
+    {
       "s": "活动尚未开始：当前已报名 {registered} 人，已有 {mentions} 条预热提及。",
       "en": "Event has not started yet: {registered} registered, {mentions} early mentions."
     },
@@ -6100,6 +6868,43 @@
   ],
   "live": [
     {
+      "s": "不能给自己的想法点赞",
+      "en": "You cannot like your own thought."
+    },
+    {
+      "s": "不能给已隐藏的想法点赞",
+      "en": "You cannot like a hidden thought."
+    },
+    {
+      "s": "等发起人或审核人打开现场后开始归纳",
+      "en": "Summarising starts when a host or reviewer opens the room."
+    },
+    {
+      "s": "显示哪些想法",
+      "en": "Which thoughts to show"
+    },
+    {
+      "s": "全部",
+      "ctx": "筛选：全场所有人的想法",
+      "en": "All"
+    },
+    {
+      "s": "我发的",
+      "en": "Mine"
+    },
+    {
+      "s": "已隐藏",
+      "en": "Hidden"
+    },
+    {
+      "s": "没有隐藏的想法",
+      "en": "No hidden thoughts"
+    },
+    {
+      "s": "你还没有发过想法",
+      "en": "You have not shared a thought yet"
+    },
+    {
       "s": "本城尚未启用匿名现场，可切换署名发表",
       "en": "Anonymous posting isn’t enabled in this city yet. Switch to Named to post."
     },
@@ -6117,7 +6922,7 @@
     },
     {
       "s": "此条由另一位主办隐藏，仅隐藏者可恢复",
-      "en": "Another host hid this. Only they can restore it."
+      "en": "Another moderator hid this. Only they can restore it."
     },
     {
       "s": "正在载入…",
@@ -6136,10 +6941,6 @@
       "en": "This city has closed. You can no longer save to Archive."
     },
     {
-      "s": "再显示 {n} 条",
-      "en": "Show {n} More"
-    },
-    {
       "s": "发起人",
       "en": "Hosting"
     },
@@ -6148,16 +6949,12 @@
       "en": "Only hosts can do this."
     },
     {
-      "s": "此条由另一位发起人隐藏，仅隐藏者可恢复",
-      "en": "Another host hid this. Only they can restore it."
+      "s": "此条由其他管理者隐藏，仅隐藏者可恢复",
+      "en": "Another moderator hid this. Only they can restore it."
     },
     {
       "s": "现场讨论",
       "en": "Live Discussion"
-    },
-    {
-      "s": "更新报告",
-      "en": "Update Report"
     },
     {
       "s": "已收入档案馆",
@@ -6198,6 +6995,385 @@
     {
       "s": "尚未启用观点归纳",
       "en": "View summarization isn’t turned on."
+    },
+    {
+      "s": "预置话题",
+      "en": "Starter topics"
+    },
+    {
+      "s": "现场开场时先摆出的几个话题，参与者可以接着写。",
+      "en": "Topics laid out when the room opens; people can write under them."
+    },
+    {
+      "s": "添加话题",
+      "en": "Add a topic"
+    },
+    {
+      "s": "进入现场",
+      "en": "Enter the room"
+    },
+    {
+      "s": "现场讨论已封存：{title}",
+      "en": "Room discussion sealed: {title}"
+    },
+    {
+      "s": "现场 {n} 条想法尚未封存",
+      "en": "{n} thoughts from the room aren’t sealed yet"
+    },
+    {
+      "s": "查看报告",
+      "en": "View report"
+    },
+    {
+      "s": "一键封存进档案馆",
+      "en": "Seal into the archive"
+    },
+    {
+      "s": "现场共识",
+      "en": "Room consensus"
+    },
+    {
+      "s": "签到后才能写想法",
+      "en": "Check in to write thoughts."
+    },
+    {
+      "s": "签到后才能点赞",
+      "en": "Check in to like thoughts."
+    },
+    {
+      "s": "活动开始后才能写想法",
+      "en": "You can write thoughts once the event starts."
+    },
+    {
+      "s": "活动已结束，不能再写想法",
+      "en": "This event has ended. You can no longer write thoughts."
+    },
+    {
+      "s": "活动开始后才能点赞",
+      "en": "You can like thoughts once the event starts."
+    },
+    {
+      "s": "活动已结束，不能再点赞",
+      "en": "This event has ended. You can no longer like thoughts."
+    },
+    {
+      "s": "签到后可以写想法",
+      "en": "Check in to write a thought."
+    },
+    {
+      "s": "活动开始后可以写想法",
+      "en": "You can write a thought once the event starts."
+    },
+    {
+      "s": "正在读取…",
+      "en": "Reading…"
+    },
+    {
+      "s": "想法",
+      "ctx": "现场页签：全场的想法时间线",
+      "en": "Thoughts"
+    },
+    {
+      "s": "目前大家看法一致",
+      "en": "So far everyone sees it the same way."
+    },
+    {
+      "s": "未归类",
+      "ctx": "现场观点页：有立场但归不进任何一种观点的想法",
+      "en": "Unsorted"
+    },
+    {
+      "s": "提问与闲聊",
+      "en": "Questions and chat"
+    },
+    {
+      "s": "AI 读全场的想法，把主张相同的归成一种观点：至少 {n} 人写下有立场的想法才开始归纳，每种观点至少有 {k} 人写过",
+      "en": "AI reads every thought and groups those that argue the same thing into a view. It starts once {n} people have written something with a stance, and each view needs at least {k} writers."
+    },
+    {
+      "s": "每人只算进一种观点：看你写的想法大多在哪一种，写得一样多再看你赞的；只赞没写的，按赞的算",
+      "en": "Each person counts toward one view: where most of what they wrote falls, their likes breaking a tie. Those who only liked count by their likes."
+    },
+    {
+      "s": "提问、闲聊和发起人的话题不算立场；有立场但还归不进的放在「未归类」，攒够了会归纳出新的观点",
+      "en": "Questions, chat and the host's topic are not stances. Thoughts with a stance that fit no view yet wait under Unsorted until there are enough to form a new view."
+    },
+    {
+      "s": "「大家都认同」的那条，要有至少两种观点的人写过或赞过",
+      "en": "What all agree on must be written or liked by people from at least two views."
+    },
+    {
+      "s": "观点",
+      "en": "Views"
+    },
+    {
+      "s": "{n} 条新想法",
+      "en": "{n} new"
+    },
+    {
+      "s": "显示更早的 {n} 条",
+      "en": "Show {n} Earlier"
+    },
+    {
+      "s": "{m} 人签到 · {n} 人发言或点赞",
+      "en": "{m} checked in · {n} wrote or liked"
+    },
+    {
+      "s": "说说你此刻的想法",
+      "en": "What are you thinking right now?"
+    },
+    {
+      "s": "写想法",
+      "en": "Write a thought"
+    },
+    {
+      "s": "想法",
+      "ctx": "统计：现场一共写了几条想法",
+      "en": "Thoughts"
+    },
+    {
+      "s": "参与",
+      "ctx": "统计：现场有几个人写过或赞过",
+      "en": "Taking part"
+    },
+    {
+      "s": "签到",
+      "ctx": "统计：活动有几个人签到",
+      "en": "Checked in"
+    },
+    {
+      "s": "查看观点",
+      "en": "See Views"
+    },
+    {
+      "s": "最多赞",
+      "ctx": "现场侧栏：赞最多的一条想法",
+      "en": "Most liked"
+    },
+    {
+      "s": "发起人",
+      "ctx": "小标记：这条想法是活动发起人写的",
+      "en": "Host"
+    },
+    {
+      "s": "人",
+      "ctx": "半圆图正中：有几个人表了态",
+      "en": "people"
+    },
+    {
+      "s": "未定",
+      "ctx": "图例：还没有归到哪种观点的人",
+      "en": "Undecided"
+    },
+    {
+      "s": "先看看大家在说什么",
+      "en": "See what others are saying first"
+    },
+    {
+      "s": "开始写",
+      "en": "Start writing"
+    },
+    {
+      "s": "我有不同看法",
+      "en": "I see it differently"
+    },
+    {
+      "s": "说说你的不同看法",
+      "en": "Share how you see it differently"
+    },
+    {
+      "s": "回应 {name}",
+      "en": "Replying to {name}"
+    },
+    {
+      "s": "回应的想法已不可见",
+      "en": "The thought this replies to is no longer shown"
+    },
+    {
+      "s": "要回应的想法已不可见",
+      "en": "The thought you are replying to is no longer shown."
+    },
+    {
+      "s": "取消",
+      "en": "Cancel"
+    },
+    {
+      "s": "标记这条想法",
+      "en": "Mark this thought"
+    },
+    {
+      "s": "标为无关",
+      "en": "Mark as off-topic"
+    },
+    {
+      "s": "标为重复…",
+      "en": "Mark as a repeat…"
+    },
+    {
+      "s": "取消标记",
+      "en": "Remove mark"
+    },
+    {
+      "s": "选出它重复的那条想法",
+      "en": "Pick the thought it repeats"
+    },
+    {
+      "s": "选为原想法",
+      "en": "Pick as the original"
+    },
+    {
+      "s": "无关",
+      "ctx": "小标记：发起人把这条想法标成和讨论无关",
+      "en": "Off-topic"
+    },
+    {
+      "s": "重复",
+      "ctx": "小标记：发起人把这条想法标成和另一条重复",
+      "en": "Repeat"
+    },
+    {
+      "s": "与这条重复：",
+      "en": "Repeats:"
+    },
+    {
+      "s": "此条由其他管理者标记，仅标记者可撤回",
+      "en": "Another moderator marked this; only they can remove the mark"
+    },
+    {
+      "s": "重复要指向本场的另一条想法",
+      "en": "A repeat must point to another thought in this room"
+    },
+    {
+      "s": "这条想法不在本场活动里",
+      "en": "This thought is not in this event's room"
+    },
+    {
+      "s": "只能标为无关或重复",
+      "en": "A thought can only be marked off-topic or a repeat"
+    },
+    {
+      "s": "这样标记会让重复绕成一圈",
+      "en": "This mark would make repeats point back to each other"
+    },
+    {
+      "s": "依据 {n} 条想法归纳",
+      "en": "Summarized from {n} thoughts"
+    },
+    {
+      "s": "{n} 人，{k} 种观点",
+      "en": "{n, plural, one {# person} other {# people}}, {k, plural, one {# view} other {# views}}"
+    },
+    {
+      "s": "怎么算的",
+      "en": "How this is counted"
+    },
+    {
+      "s": "观点的排法",
+      "en": "View layout"
+    },
+    {
+      "s": "气泡",
+      "en": "Bubbles"
+    },
+    {
+      "s": "便签墙",
+      "en": "Note wall"
+    },
+    {
+      "s": "人",
+      "ctx": "气泡里的大字：跟在人数后面",
+      "en": "people"
+    },
+    {
+      "s": "我",
+      "ctx": "气泡角上的小标记：我算在这一种观点",
+      "en": "Me"
+    },
+    {
+      "s": "还在想",
+      "en": "Still thinking"
+    },
+    {
+      "s": "还在想 {n} 人",
+      "en": "{n, plural, one {# person is} other {# people are}} still thinking"
+    },
+    {
+      "s": "{name} {n} 人，你在这里",
+      "en": "{name}: {n, plural, one {# person} other {# people}}, you are here"
+    },
+    {
+      "s": "你在这里",
+      "en": "You are here"
+    },
+    {
+      "s": "大家都认同",
+      "en": "Everyone agrees"
+    },
+    {
+      "s": "未归类 · 闲聊",
+      "en": "Unsorted · Chat"
+    },
+    {
+      "s": "再看 {n} 条",
+      "en": "Show {n} more"
+    },
+    {
+      "s": "全部",
+      "ctx": "观点页：回到所有观点",
+      "en": "All"
+    },
+    {
+      "s": "回应",
+      "ctx": "便签上别人回应的一条：跟在回应者名字后面",
+      "en": "replied"
+    },
+    {
+      "s": "{a}、{b} 等 {n} 人",
+      "en": "{a}, {b} and others · {n} people"
+    },
+    {
+      "s": "{n} 人 · {m} 条想法 · 获赞 {k}",
+      "en": "{n, plural, one {# person} other {# people}} · {m, plural, one {# thought} other {# thoughts}} · {k, plural, one {# like} other {# likes}}"
+    },
+    {
+      "s": "有立场、但还归不进哪一种观点的想法",
+      "en": "Thoughts that take a stance but fit none of the views yet"
+    },
+    {
+      "s": "提问、闲聊，和被标为无关的想法：不算立场",
+      "en": "Questions, chat, and thoughts marked off-topic: not counted as a stance"
+    },
+    {
+      "s": "收集中",
+      "en": "Collecting"
+    },
+    {
+      "s": "再有 {m} 人表态，就开始归纳观点",
+      "en": "Views are summarised once {m, plural, one {# more person takes} other {# more people take}} a stance"
+    },
+    {
+      "s": "写下一条自己的想法，就算表态",
+      "en": "Writing a thought of your own counts as taking a stance"
+    },
+    {
+      "s": "已经写下的想法",
+      "en": "Thoughts so far"
+    },
+    {
+      "s": "还没有人写想法",
+      "en": "No one has written a thought yet"
+    },
+    {
+      "s": "去写第一条",
+      "en": "Write the first one"
+    },
+    {
+      "s": "目前大家看法一致 · {n} 人",
+      "en": "So far everyone sees it the same way · {n, plural, one {# person} other {# people}}"
+    },
+    {
+      "s": "另有 {n} 人还在想",
+      "en": "{n, plural, one {# more person is} other {# more people are}} still thinking"
     }
   ],
   "sola": [
@@ -6245,6 +7421,54 @@
     {
       "s": "本城已通过和以后通过的公开活动都将发送至该组，署名为各场发起人",
       "en": "Public events this city has approved, and those it approves later, will be posted to this group, credited to each event’s host."
+    },
+    {
+      "s": "活动审核未通过",
+      "en": "The event was not approved."
+    },
+    {
+      "s": "等待活动审核",
+      "en": "Waiting for the event’s review."
+    },
+    {
+      "s": "「{space}」的空间审批未通过：{why}",
+      "en": "{space} declined the booking: {why}"
+    },
+    {
+      "s": "「{space}」的空间审批未通过",
+      "en": "{space} declined the booking."
+    },
+    {
+      "s": "等待「{space}」的空间审批",
+      "en": "Waiting for {space} to approve the booking."
+    },
+    {
+      "s": "待空间审批通过",
+      "en": "Waiting for space approval"
+    },
+    {
+      "s": "待同步",
+      "en": "Not synced yet"
+    },
+    {
+      "s": "以 {account} 的名义发送",
+      "en": "Posted as {account}"
+    },
+    {
+      "s": "策展人或协调者会重新发送",
+      "en": "A curator or coordinator will send it again."
+    },
+    {
+      "s": "空间审批通过后才能发送到 Social Layer",
+      "en": "This event can’t go to Social Layer until its space booking is approved."
+    },
+    {
+      "s": "本场未开启 Social Layer",
+      "en": "Social Layer is off for this event."
+    },
+    {
+      "s": "找不到这场活动",
+      "en": "Can’t find this event."
     }
   ],
   "garden": [
@@ -9017,6 +10241,70 @@
       "en": "To connect an official account, switch to that X account in your browser (or use a private window) before authorizing."
     },
     {
+      "s": "这场活动没有开启发布",
+      "en": "This event hasn’t turned on Post."
+    },
+    {
+      "s": "发预热帖",
+      "en": "Write a warm-up post"
+    },
+    {
+      "s": "用活动的标题、时间和地点起一份草稿，确认后再发",
+      "en": "Starts a draft from the event’s title, time and place. Nothing is sent until you confirm."
+    },
+    {
+      "s": "用本场资料写复盘连帖",
+      "en": "Write a recap thread from this event’s materials"
+    },
+    {
+      "s": "带入 {n} 件可公开的资料",
+      "en": "Brings in {n} public materials"
+    },
+    {
+      "s": "本场还没有可公开的资料，先从标题和时间写起",
+      "en": "No public materials yet. Start from the title and time."
+    },
+    {
+      "s": "已发往 {ok} 处，{n} 处没有发出",
+      "en": "Sent to {ok}. {n} didn’t go out."
+    },
+    {
+      "s": "都没有发出",
+      "en": "Nothing was sent."
+    },
+    {
+      "s": "查看",
+      "en": "View"
+    },
+    {
+      "s": "已发出",
+      "en": "Sent"
+    },
+    {
+      "s": "没有连上网络，草稿留着，可稍后再发",
+      "en": "You’re offline. The draft is kept, so you can send it later."
+    },
+    {
+      "s": "没有发出：{why}",
+      "en": "Not sent: {why}"
+    },
+    {
+      "s": "已起好预热帖草稿",
+      "en": "Warm-up draft ready"
+    },
+    {
+      "s": "已起好复盘连帖草稿",
+      "en": "Recap thread draft ready"
+    },
+    {
+      "s": "返回",
+      "en": "Back"
+    },
+    {
+      "s": "这个账号要重新连接，草稿留着，连上后可再发",
+      "en": "This account needs reconnecting. The draft is kept, so you can send it once it’s connected."
+    },
+    {
       "s": "现场录音",
       "en": "Live recording"
     },
@@ -9401,8 +10689,52 @@
       "en": "Not held: the city closed"
     },
     {
+      "s": "已确认",
+      "en": "Confirmed"
+    },
+    {
+      "s": "未通过",
+      "en": "Declined"
+    },
+    {
+      "s": "待审批",
+      "en": "Awaiting approval"
+    },
+    {
+      "s": "空间审批",
+      "en": "Space approval"
+    },
+    {
+      "s": "驳回空间预订",
+      "en": "Decline the space booking"
+    },
+    {
       "s": "确认驳回",
       "en": "Confirm Decline"
+    },
+    {
+      "s": "{n} 条空间预订待审批",
+      "en": "{n, plural, one {# space booking awaits approval} other {# space bookings await approval}}"
+    },
+    {
+      "s": "请选择通过或驳回",
+      "en": "Choose approve or decline."
+    },
+    {
+      "s": "通过时不填写理由",
+      "en": "Approving takes no reason."
+    },
+    {
+      "s": "请填写驳回理由",
+      "en": "Give a reason for declining."
+    },
+    {
+      "s": "理由太长了",
+      "en": "The reason is too long."
+    },
+    {
+      "s": "没有保存，请再试一次",
+      "en": "Not saved. Please try again."
     },
     {
       "s": "不启用",
@@ -9726,6 +11058,74 @@
     {
       "s": "输入主题词或发起人…",
       "en": "Theme or host name"
+    },
+    {
+      "s": "策展人置顶在广场头条",
+      "en": "A curator pinned it to the top of the plaza."
+    },
+    {
+      "s": "取消置顶",
+      "en": "Unpin"
+    },
+    {
+      "s": "广场展示中",
+      "en": "On the plaza"
+    },
+    {
+      "s": "策展人选中",
+      "en": "A curator picked it."
+    },
+    {
+      "s": "自动挑选：符合「{rule}」",
+      "en": "Picked automatically: matches “{rule}”"
+    },
+    {
+      "s": "自动挑选：本场有现场照片或资料",
+      "en": "Picked automatically: it has photos or materials."
+    },
+    {
+      "s": "从广场隐藏",
+      "en": "Hide from plaza"
+    },
+    {
+      "s": "策展人隐藏了这个系列",
+      "en": "A curator hid this series."
+    },
+    {
+      "s": "策展人从广场隐藏了这一场",
+      "en": "A curator hid this event from the plaza."
+    },
+    {
+      "s": "恢复展示",
+      "en": "Show again"
+    },
+    {
+      "s": "未展示",
+      "en": "Not shown"
+    },
+    {
+      "s": "广场为手动挑选，等策展人选中",
+      "en": "The plaza is curated by hand. It shows once a curator picks it."
+    },
+    {
+      "s": "这次自动挑选没有选中",
+      "en": "Not picked this time."
+    },
+    {
+      "s": "在广场展示",
+      "en": "Show on plaza"
+    },
+    {
+      "s": "出现在广场的近期日程",
+      "en": "Listed in the plaza’s upcoming events."
+    },
+    {
+      "s": "公开且通过审核的活动会出现在广场的近期日程",
+      "en": "Public, approved events are listed in the plaza’s upcoming events."
+    },
+    {
+      "s": "没有保存，请再试一次",
+      "en": "Not saved. Please try again."
     }
   ],
   "pol-shell": [
@@ -10924,6 +12324,22 @@
       "en": "No event recordings match this filter"
     },
     {
+      "s": "这场活动没有你能用的录音",
+      "en": "This event has no recordings you can use."
+    },
+    {
+      "s": "用本场录音剪辑播客",
+      "en": "Edit a podcast from this event's recordings"
+    },
+    {
+      "s": "{n} 段录音 · {length}",
+      "en": "{n} recordings · {length}"
+    },
+    {
+      "s": "返回",
+      "en": "Back"
+    },
+    {
       "s": "文稿",
       "en": "Transcript"
     },
@@ -11590,6 +13006,22 @@
     {
       "s": "取消",
       "en": "Cancel"
+    },
+    {
+      "s": "约 {h} 小时额度",
+      "en": "About {h} hours of quota"
+    },
+    {
+      "s": "暂无字幕额度",
+      "en": "No caption quota yet"
+    },
+    {
+      "s": "需在 macOS 上使用",
+      "en": "Needs macOS"
+    },
+    {
+      "s": "实时字幕",
+      "en": "Live captions"
     }
   ],
   "pol-said": [
@@ -11879,38 +13311,6 @@
     {
       "s": "编辑 / 空投",
       "en": "Edit / Airdrop"
-    },
-    {
-      "s": "活动纪念章（POAP）",
-      "en": "Event POAP"
-    },
-    {
-      "s": "新增一枚",
-      "en": "Add another"
-    },
-    {
-      "s": "发行活动纪念章",
-      "en": "Issue Event POAP"
-    },
-    {
-      "s": "签到后领取",
-      "en": "Claim after check-in"
-    },
-    {
-      "s": "口令 / 扫码领取",
-      "en": "Claim by secret / QR"
-    },
-    {
-      "s": "打开 POAP",
-      "en": "Open POAP"
-    },
-    {
-      "s": "完成活动签到后可领取",
-      "en": "Check in to claim"
-    },
-    {
-      "s": "由发起人手动空投",
-      "en": "Airdropped by host"
     },
     {
       "s": "编辑纪念章",
@@ -12214,6 +13614,102 @@
       "en": "POAP"
     },
     {
+      "s": "关闭",
+      "en": "Close"
+    },
+    {
+      "s": "本场未开启纪念章",
+      "en": "Keepsakes are not on for this event"
+    },
+    {
+      "s": "这枚纪念章已被发起人撤销",
+      "en": "The host has revoked this keepsake"
+    },
+    {
+      "s": "发放纪念章",
+      "en": "Grant keepsake"
+    },
+    {
+      "s": "口令领取",
+      "en": "Claim by code"
+    },
+    {
+      "s": "在纪念章里编辑",
+      "en": "Edit in POAP"
+    },
+    {
+      "s": "已发放纪念章",
+      "en": "Keepsake granted"
+    },
+    {
+      "s": "已开始发放纪念章",
+      "en": "Keepsakes are now being issued"
+    },
+    {
+      "s": "已撤销纪念章",
+      "en": "Keepsake revoked"
+    },
+    {
+      "s": "已暂停领取",
+      "en": "Claiming paused"
+    },
+    {
+      "s": "已领 {n} 枚",
+      "en": "{n} claimed"
+    },
+    {
+      "s": "已领纪念章",
+      "en": "Keepsake claimed"
+    },
+    {
+      "s": "开始发放",
+      "en": "Start issuing"
+    },
+    {
+      "s": "恢复领取",
+      "en": "Resume claiming"
+    },
+    {
+      "s": "手动发放",
+      "en": "Grant by hand"
+    },
+    {
+      "s": "撤销纪念章",
+      "en": "Revoke keepsake"
+    },
+    {
+      "s": "暂停领取",
+      "en": "Pause claiming"
+    },
+    {
+      "s": "未领纪念章",
+      "en": "No keepsake yet"
+    },
+    {
+      "s": "纪念章发放",
+      "en": "Keepsake issuing"
+    },
+    {
+      "s": "纪念章口令",
+      "en": "Keepsake code"
+    },
+    {
+      "s": "输入现场公布的口令",
+      "en": "Enter the code announced at the event"
+    },
+    {
+      "s": "领取口令",
+      "en": "Claim code"
+    },
+    {
+      "s": "领取方式",
+      "en": "How to claim"
+    },
+    {
+      "s": "已领章",
+      "en": "Has badge"
+    },
+    {
       "s": "活动与城邦 POAP 徽章发行与领取",
       "ctx": "manifest.about",
       "en": "Issue and claim event and city POAP keepsakes"
@@ -12229,14 +13725,6 @@
     {
       "s": "实时预览",
       "en": "Live Preview"
-    },
-    {
-      "s": "打开纪念章工作台",
-      "en": "Open POAP Studio"
-    },
-    {
-      "s": "尚未为本场配置纪念章，支持签到领取、现场扫码口令与手动空投。",
-      "en": "No keepsake configured for this event yet. Supports check-in claims, QR / secret codes, and manual airdrops."
     }
   ],
   "pol-vault": [

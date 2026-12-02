@@ -85,6 +85,16 @@ function city(me: string, roles: ("coordinator" | "curator")[], svc?: FakeServic
     at: NOW - DAY,
     body: { policy: "auto", kind: "meetup", venues: [{ place: "hall a", id: "v7", name: "Hall A" }] },
   });
+  for (const host of [ADA, CY, BOB]) {
+    const event = `${host}~talk`;
+    device.seed(host, {
+      type: "ev/capability",
+      key: `${event}~sola`,
+      to: CITY,
+      at: NOW - DAY,
+      body: { event, capability: "sola", enabled: true },
+    });
+  }
   return device;
 }
 
@@ -354,6 +364,15 @@ test("outgoing push preserves unmapped place, agenda, meeting link, backlink, an
     },
   });
   device.seed(CY, { type: "ev/review", key: `${BOB}~lounge-talk`, to: CITY, at: NOW - 1500, body: { ok: true } });
+  for (const event of [`${BOB}~cafe`, `${BOB}~lounge-talk`]) {
+    device.seed(BOB, {
+      type: "ev/capability",
+      key: `${event}~sola`,
+      to: CITY,
+      at: NOW - 1000,
+      body: { event, capability: "sola", enabled: true },
+    });
+  }
 
   const api = await layerOn(device);
   const cafePush = sl.pushed.find((p) => (p.event as ValueMap).title === "咖啡共学")?.event as ValueMap;

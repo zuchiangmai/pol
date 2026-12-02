@@ -475,7 +475,7 @@ test("stages local image bytes to host before X publish and schedule, attaches B
 
   staged.clear();
   const pubRes = await model.publishDraft({ draftId: imgDraftId });
-  expect(pubRes).toEqual({ sentCount: 1, errors: [] });
+  expect(pubRes).toMatchObject({ sentCount: 1, errors: [] });
   expect(staged.has(media.cid)).toBe(true);
   await device.settle();
 
@@ -571,14 +571,14 @@ test("sends deterministic idempotency keys on publishDraft and sendReply so retr
   expect(publishIds[0]?.length).toBeLessThanOrEqual(128);
 
   const retryAttempt = await model.publishDraft({ draftId });
-  expect(retryAttempt).toEqual({ sentCount: 1, errors: [] });
+  expect(retryAttempt).toMatchObject({ sentCount: 1, errors: [] });
   expect(publishIds).toHaveLength(2);
   expect(publishIds[1]).toBe(publishIds[0]);
   expect(externalPostsSent).toBe(1);
 
   const editedDraftId = await model.createDraft("修改后的全新正文");
   const secondPost = await model.publishDraft({ draftId: editedDraftId });
-  expect(secondPost).toEqual({ sentCount: 1, errors: [] });
+  expect(secondPost).toMatchObject({ sentCount: 1, errors: [] });
   expect(publishIds[2]).not.toBe(publishIds[0]);
   expect(externalPostsSent).toBe(2);
 

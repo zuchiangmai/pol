@@ -11,7 +11,7 @@ import { KindIcon, nameOf } from "./home.tsx";
 import type { Deck } from "./lib/deck.ts";
 import { mdLabel, wall } from "./lib/ev.ts";
 import { hostOf, linkParts } from "./lib/link.ts";
-import { blockCodesOf, blockHrefOf, chanCodesOf, chanHref, personHrefOf } from "./lib/routes.ts";
+import { blockCodesOf, blockHrefOf, chanCodesOf, chanHref, eventMatsHref, personHrefOf } from "./lib/routes.ts";
 import { bars, clock, locate, speaker } from "./lib/tape.ts";
 import { wallOf } from "./lib/wall.ts";
 import { LiveReportView } from "./live-report.tsx";
@@ -313,6 +313,23 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
             {author ? t("仅本人和协调者可见") : t("仅作者和协调者可见")}
           </p>
         ) : null}
+        {b.waiting ? (
+          <div className="ar-wait">
+            <p className="ar-who">{author ? t("待收录：主办或协调者收录后，大家才看得到") : t("待收录：非居民提交，收录后大家才看得到")}</p>
+            {!author && b.may.open && !closed ? (
+              <div className="ar-btns">
+                <button type="button" className="btn" onClick={() => face.mark(b.id, "open").catch((x: unknown) => toast(said(x), true))}>
+                  {t("收录")}
+                </button>
+                {b.may.hide ? (
+                  <button type="button" className="btn" onClick={() => face.mark(b.id, "hide").catch((x: unknown) => toast(said(x), true))}>
+                    {t("不收录")}
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
         {closed ? (
           author || w.here?.member ? (
             <p className="ar-none-s ar-shut">{t("这座城已关闭，不能再添加或更改内容。")}</p>
@@ -351,7 +368,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
                     {events.map((c, i) => (
                       <Fragment key={c.id}>
                         {i ? t("、", { $ctx: "并列的几个名字之间的分隔号" }) : ""}
-                        <a href={chanHref(w, c, chanCodes)}>{c.title || t("未命名")}</a>
+                        <a href={eventMatsHref(w, c, chanCodes)}>{c.title || t("未命名")}</a>
                         {c.ev ? ` · ${mdLabel(wall(c.ev.start, c.ev.tz))}` : ""}
                       </Fragment>
                     ))}

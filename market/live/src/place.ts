@@ -1,9 +1,46 @@
 import { type Placed, type SeatKey, type Thought, UNDECIDED, type View, type ViewDoc } from "./model.ts";
 
-const tailOf = (id: string): string => id.slice(-8);
+export const tailOf = (id: string): string => id.slice(-8);
 
 /** Newest first. */
 export const byNew = (a: Thought, b: Thought): number => b.at - a.at || (a.id < b.id ? 1 : -1);
+/** Oldest first. */
+export const byTime = (a: Thought, b: Thought): number => a.at - b.at || (a.id < b.id ? -1 : 1);
+
+/** Resolves full ids and legacy aliases, using signing time and id to break collisions. */
+export function resolveThoughts<T extends { readonly id: string; readonly at: number }>(
+  says: Iterable<T>,
+  alias: (x: T) => string = (x) => tailOf(x.id),
+): (ref: string) => T | undefined {
+  const full = new Map<string, T>();
+  const tails = new Map<string, T>();
+  for (const x of says) {
+    full.set(x.id, x);
+    const key = alias(x);
+    if (key === "") continue;
+    const prev = tails.get(key);
+    if (!prev || x.at < prev.at || (x.at === prev.at && x.id < prev.id)) tails.set(key, x);
+  }
+  return (ref) => full.get(ref) ?? tails.get(ref);
+}
+
+export function thoughtIds(resolve: (ref: string) => { readonly id: string } | undefined, refs: readonly string[]): Set<string> {
+  const ids = new Set<string>();
+  for (const ref of refs) {
+    const thought = resolve(ref);
+    if (thought) ids.add(thought.id);
+  }
+  return ids;
+}
+
+const PRIMER = 3;
+
+/** The room's primer for `me` (Room.primer): `thoughts` are all of the room's, hidden or not; `open` those not hidden. */
+export function primerOf(thoughts: readonly Thought[], open: readonly Thought[], me: string, seat = ""): Thought[] {
+  const mine = (who: string): boolean => who !== "" && (who === me || who === seat);
+  if (me === "" || thoughts.some((x) => x.mine === true || mine(x.by) || [...x.likes].some(mine))) return [];
+  return [...open].sort((a, b) => b.ups - a.ups || byNew(a, b)).slice(0, PRIMER);
+}
 
 /** The views from left to right on the seats: the first leftmost, the second rightmost, the rest between. */
 export function seatOrder<T extends { readonly id: number }>(views: readonly T[]): T[] {
@@ -12,19 +49,29 @@ export function seatOrder<T extends { readonly id: number }>(views: readonly T[]
   return first === undefined || second === undefined ? v : [first, ...rest, second];
 }
 
-/** The open thoughts a view rests on, most liked first, then the earlier. */
+/** The open thoughts a view rests on, none marked, most liked first, then the earlier. */
 export function thoughtsOf(says: Iterable<Thought>, v: View): Thought[] {
-  const mine = new Set(v.of);
-  return [...says]
-    .filter((x) => x.state !== "hide" && mine.has(tailOf(x.id)))
+  const resolve = resolveThoughts(says);
+  return [...new Set(v.of.map(resolve))]
+    .filter((x): x is Thought => x !== undefined && x.state !== "hide" && x.mark === undefined)
     .sort((a, b) => b.ups - a.ups || a.at - b.at || (a.id < b.id ? -1 : 1));
 }
 
-/** The thought the room agrees on; null when hidden, missing, or there is no summary. */
-export function agreed(says: Iterable<Thought>, view: ViewDoc | null): Thought | null {
+/**
+ * The thought the room agrees on; null when hidden, marked, missing, there is no summary, or those who back it
+ * (backers) sit in fewer than two views (`of`, by person; in one view when the summary has one): what one view alone
+ * backs is not what all agree on.
+ */
+export function agreed(says: readonly Thought[], view: ViewDoc | null, of: ReadonlyMap<string, number>): Thought | null {
   if (!view?.agree) return null;
-  for (const x of says) if (x.state !== "hide" && tailOf(x.id) === view.agree) return x;
-  return null;
+  const x = resolveThoughts(says)(view.agree);
+  if (!x || x.state === "hide" || x.mark !== undefined) return null;
+  const sides = new Set<number>();
+  for (const who of backers(says).get(x.id) ?? []) {
+    const side = of.get(who);
+    if (side !== undefined) sides.add(side);
+  }
+  return sides.size >= Math.min(2, view.views.length) ? x : null;
 }
 
 const POKE_MIN = 3;
@@ -57,11 +104,10 @@ export function pendingOf(heard: Heard, n: number | null = heard.n): number {
 /** The thoughts a summary rests on that this device does not see, sorted. */
 export function missingOf(view: ViewDoc | null, says: Iterable<Thought>): string[] {
   if (!view) return [];
-  const have = new Set<string>();
-  for (const x of says) if (x.state !== "hide") have.add(tailOf(x.id));
+  const resolve = resolveThoughts(says);
   const named = new Set(view.views.flatMap((v) => v.of));
   if (view.agree) named.add(view.agree);
-  return [...named].filter((k) => !have.has(k)).sort();
+  return [...named].filter((k) => resolve(k)?.state !== "open").sort();
 }
 
 /** Whether to poke the city's AI ("post"), only fetch ("get"), or neither (""), now. */
@@ -82,11 +128,34 @@ export function nextAsk(
 }
 
 /**
+ * Who backs each thought, by its id: those who liked it or a repeat of it, and the writers of it and of its repeats
+ * whose thoughts count as their own (`own`), each person once. Hidden thoughts back nothing; a repeat backs the
+ * thought it repeats, not itself.
+ */
+export function backers(says: Iterable<Thought>): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  for (const x of says) {
+    if (x.state === "hide") continue;
+    const root = x.mark === "dup" && x.dupOf ? x.dupOf : x.id;
+    let set = out.get(root);
+    if (!set) {
+      set = new Set();
+      out.set(root, set);
+    }
+    if (x.own) set.add(x.by);
+    for (const who of x.likes) set.add(who);
+  }
+  return out;
+}
+
+/**
  * Which view each person leans to, how many each has, and the blocks of seats
- * from left to right. A person counts by the thoughts they liked and those
- * they wrote that count as theirs (`seat ?? anon`); most wins, a tie goes to the
- * lower view id; none is undecided. The seats are as many as were there or as
- * took part, whichever is more. `me`: the seat key(s) belonging to the local person.
+ * from left to right. A person leans by the thoughts they wrote that count as theirs (`own`): the view most of them
+ * are in, likes breaking a tie; one who wrote none in a view leans by the thoughts they liked, most wins. A tie left,
+ * or none, is undecided. One marked off the point leans nowhere; a repeat leans with the
+ * thought it repeats, whatever the summary said of it, and one who backs a thought and its repeats counts once for
+ * it (backers). The seats are as many as were there or as took part, whichever is more. `me`: the person's keys, their
+ * DID and their blind seat in this room.
  */
 export function place(
   says: Iterable<Thought>,
@@ -94,34 +163,54 @@ export function place(
   { here = 0, me = "" }: { readonly here?: number; readonly me?: string | readonly string[] } = {},
 ): Placed {
   const viewAt = new Map<string, number>();
-  for (const v of view ? view.views : []) for (const k of v.of) viewAt.set(k, v.id);
-  const counts = new Map<string, Map<number, number>>();
-  const count = (who: string, vid: number | undefined): void => {
+  const resolve = resolveThoughts(says);
+  for (const v of view?.views ?? []) {
+    for (const key of v.of) {
+      const thought = resolve(key);
+      if (thought?.state === "open" && thought.mark === undefined) viewAt.set(thought.id, v.id);
+    }
+  }
+  const aside = new Set<string>();
+  for (const x of says) if (x.mark === "off") aside.add(x.id);
+  const writers = new Map<string, Set<string>>();
+  for (const x of says) {
+    if (x.state === "hide" || !x.own) continue;
+    const root = x.mark === "dup" && x.dupOf ? x.dupOf : x.id;
+    const set = writers.get(root) ?? new Set<string>();
+    set.add(x.by);
+    writers.set(root, set);
+  }
+  const counts = new Map<string, Map<number, { wrote: number; liked: number }>>();
+  const count = (who: string, vid: number | undefined, wrote: boolean): void => {
     let c = counts.get(who);
     if (!c) {
       c = new Map();
       counts.set(who, c);
     }
-    if (vid !== undefined) c.set(vid, (c.get(vid) ?? 0) + 1);
+    if (vid === undefined) return;
+    const k = c.get(vid) ?? { wrote: 0, liked: 0 };
+    c.set(vid, wrote ? { ...k, wrote: k.wrote + 1 } : { ...k, liked: k.liked + 1 });
   };
-  for (const x of says) {
-    if (x.state === "hide") continue;
-    const vid = viewAt.get(tailOf(x.id));
-    if (x.seat ?? x.anon) count(x.by, vid);
-    for (const who of x.likes) count(who, vid);
+  for (const [root, people] of backers(says)) {
+    const vid = aside.has(root) ? undefined : viewAt.get(root);
+    const wrote = writers.get(root);
+    for (const who of people) count(who, vid, wrote?.has(who) ?? false);
   }
   const of = new Map<string, number>();
   const size = new Map<number, number>();
   for (const [who, c] of counts) {
     let best = -1;
-    let most = 0;
+    let top = { wrote: 0, liked: 0 };
+    let tie = false;
     for (const [vid, k] of c) {
-      if (k > most || (k === most && vid < best)) {
+      const more = k.wrote - top.wrote || k.liked - top.liked;
+      if (more > 0) {
         best = vid;
-        most = k;
-      }
+        top = k;
+        tie = false;
+      } else if (more === 0) tie = true;
     }
-    if (most > 0) {
+    if (top.wrote + top.liked > 0 && !tie) {
       of.set(who, best);
       size.set(best, (size.get(best) ?? 0) + 1);
     }

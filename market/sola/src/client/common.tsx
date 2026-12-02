@@ -37,7 +37,7 @@ export function Open(): ReactNode {
 }
 
 const NO_RULE: SolaRule = { rec: "", policy: "auto", kind: "other", venues: {}, names: {} };
-const NO_PICKS: SolaPicks = { host: null, city: null, venue: null, kind: null };
+const NO_PICKS: SolaPicks = { host: null, city: null, venue: null, kind: null, pending: false };
 
 /** Whether the layer was read for the city `cid`. */
 export const here = (l: SolaLayer, cid: string | undefined): boolean => cid !== undefined && l.city !== null && l.city.id === cid;
@@ -49,8 +49,28 @@ export const picksOf = (l: SolaLayer, e: SolaEvent): SolaPicks => l.picks.get(e.
 export const reviews = (l: SolaLayer, cid: string | undefined): boolean => here(l, cid) && l.reviewer;
 /** Whether the person is a coordinator of `cid`. */
 export const manages = (l: SolaLayer, cid: string | undefined): boolean => here(l, cid) && l.coordinator;
-/** Whether the person is the event's host: its own, or one taken in from Social Layer as a reviewer. */
-export const hosts = (l: SolaLayer, e: SolaEvent): boolean => l.me !== "" && (l.me === e.host || (e.src !== null && reviews(l, e.polis)));
+function httpsOnly(url: string | undefined): string {
+  if (!url) return "";
+  try {
+    return new URL(url).protocol === "https:" ? url : "";
+  } catch {
+    return "";
+  }
+}
+
+function blockedBy(e: SolaEvent, t: T): readonly string[] {
+  const out: string[] = [];
+  if (e.review === "no") out.push(t("活动审核未通过"));
+  else if (e.review !== "ok") out.push(t("等待活动审核"));
+  if (e.space && e.space.standing === "no")
+    out.push(
+      e.space.why
+        ? t("「{space}」的空间审批未通过：{why}", { space: e.space.name, why: e.space.why })
+        : t("「{space}」的空间审批未通过", { space: e.space.name }),
+    );
+  else if (e.space && e.space.standing === "wait") out.push(t("等待「{space}」的空间审批", { space: e.space.name }));
+  return out;
+}
 
 /** Where an event stands on Social Layer, as a tag says it. */
 export interface Standing {
@@ -68,10 +88,34 @@ export interface Standing {
  * (waiting for review, the host or the city keeps it, queued). Null for one that does not go there at all.
  */
 export function statusOf(l: SolaLayer, e: SolaEvent | undefined, t: T): Standing | null {
-  if (!e?.polis || e.src || e.scope !== "public" || !bindOf(l, e.polis)) return null;
-  const x = statusAt(l, e.polis)?.events[e.id];
-  const r = ruleOf(l, e.polis);
-  const p = picksOf(l, e);
+  return standingOf(
+    { bind: bindOf(l, e?.polis), status: statusAt(l, e?.polis), rule: ruleOf(l, e?.polis), picks: e ? picksOf(l, e) : NO_PICKS },
+    e,
+    t,
+  );
+}
+
+interface StandingParts {
+  readonly bind: SolaBind | null;
+  readonly status: SolaStatus | null;
+  readonly rule: SolaRule;
+  readonly picks: SolaPicks;
+}
+
+/** The parts statusOf reads for event `sub` in layer `l`, as selectors; each returns a reference the layer keeps while it does not change. */
+export const standingParts = {
+  bind: (l: SolaLayer, sub: string): SolaBind | null => bindOf(l, l.events.get(sub)?.polis),
+  status: (l: SolaLayer, sub: string): SolaStatus | null => statusAt(l, l.events.get(sub)?.polis),
+  rule: (l: SolaLayer, sub: string): SolaRule => ruleOf(l, l.events.get(sub)?.polis),
+  picks: (l: SolaLayer, sub: string): SolaPicks => l.picks.get(sub) ?? NO_PICKS,
+} as const;
+
+/** statusOf over parts picked one by one (standingParts). */
+export function standingOf(parts: StandingParts, e: SolaEvent | undefined, t: T): Standing | null {
+  if (!e?.polis || e.src || e.scope !== "public" || !parts.bind) return null;
+  const x = parts.status?.events[e.id];
+  const r = parts.rule;
+  const p = parts.picks;
   const LABEL: Readonly<Record<string, readonly [string, string]>> = {
     sent: [t("已发送"), "ok"],
     queued: [t("排队中"), "soft"],
@@ -87,7 +131,7 @@ export function statusOf(l: SolaLayer, e: SolaEvent | undefined, t: T): Standing
       key: x.state,
       label: shown[0],
       cls: shown[1],
-      url: x.url || "",
+      url: httpsOnly(x.url),
       at: x.at || 0,
       why: x.state === "failed" || x.why === "later" ? why : "",
       sent: x.state === "sent" || x.state === "pending",
@@ -97,7 +141,9 @@ export function statusOf(l: SolaLayer, e: SolaEvent | undefined, t: T): Standing
   if (p.host === false) return { key: "hostoff", label: t("发起人不发送"), cls: "" };
   if (r.policy === "off" || !(p.city ?? r.policy === "auto"))
     return { key: "cityoff", label: t("不发送", { $ctx: "小标记：这一场不发到 Social Layer" }), cls: "" };
-  if (e.review !== "ok") return { key: "wait", label: t("待审核通过"), cls: "" };
+  const held = blockedBy(e, t);
+  if (e.review !== "ok") return { key: "wait", label: t("待审核通过"), cls: "", why: held.join(" · ") };
+  if (held.length) return { key: "space", label: t("待空间审批通过"), cls: "warn", why: held.join(" · ") };
   return { key: "queued", label: t("排队中"), cls: "soft" };
 }
 

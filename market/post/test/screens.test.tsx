@@ -3,6 +3,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cell, type Source } from "@pol/app-kit";
+import { readSafeFrom, withFrom } from "@pol/contract/routes";
 import { domain } from "@pol/locale/words";
 import type { CityNow } from "@pol/ui";
 import { hookOf, standardKit } from "@pol/ui/testing";
@@ -10,7 +11,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import type { SignInReturn } from "../src/client/sign-in.ts";
-import type { PostDraft, PostSnapshot, SetAccountGrantInput } from "../src/model.ts";
+import type { PostDraft, PostSnapshot, PublishOutcome, SetAccountGrantInput } from "../src/model.ts";
 
 vi.hoisted(() => {
   process.env.TZ = "UTC";
@@ -129,6 +130,8 @@ async function draw(
     readonly resident?: boolean;
     readonly city?: Source<CityNow>;
     readonly signIn?: SignInReturn;
+    readonly search?: string;
+    readonly publish?: PublishOutcome;
   },
 ) {
   const box = document.createElement("div");
@@ -148,6 +151,7 @@ async function draw(
   const refreshed: number[] = [];
   const toasts: string[] = [];
   const went: string[] = [];
+  const eventDrafts: { event: string; mode: string; refs: readonly string[] }[] = [];
 
   await act(async () =>
     root.render(
@@ -193,7 +197,7 @@ async function draw(
         })}
         publishNow={async (d) => {
           published.push(d.id);
-          return { sentCount: d.targets.length, errors: [] };
+          return opts?.publish ?? { sentCount: d.targets.length, errors: [], results: [] };
         }}
         scheduleAt={async () => ({ sentCount: 1, errors: [] })}
         unscheduleDraft={async () => {}}
@@ -240,6 +244,11 @@ async function draw(
           { timeMs: 252_000, timeLabel: "04:12", speaker: "Vitalik", text: "公共记忆归城邦，私人草稿归个人 Pod。", marked: true },
         ]}
         updateMaterialPrefs={async () => {}}
+        createEventDraft={async (event, mode, refs) => {
+          eventDrafts.push({ event, mode, refs });
+          return "draft-1";
+        }}
+        backTo={(fallback) => readSafeFrom(opts?.search ?? "", fallback)}
         createDraftFromRefs={async (refs, eventRef) => {
           importedFromRefs.push({ refs, ...(eventRef ? { eventRef } : {}) });
           return "draft-1";
@@ -266,6 +275,7 @@ async function draw(
     signIn,
     toasts,
     went,
+    eventDrafts,
   };
 }
 
@@ -990,4 +1000,65 @@ test("deep links open connect sheet or select target draft, connected return ref
   const activeTab = document.querySelector('.ps-conn-tab[aria-selected="true"]');
   expect(activeTab?.textContent).toContain("Bluesky");
   act(() => second.root.unmount());
+});
+
+const TALK = "did:zu:host~talk";
+const backButton = (box: HTMLElement): HTMLButtonElement | undefined =>
+  box.querySelector<HTMLButtonElement>(".v2bar button[aria-label^='返回']") ?? undefined;
+
+test("an event's draft address makes the event's draft and stays on 发布 with the way back to the event", async () => {
+  const from = `/events/${TALK}/manage`;
+  const { box, root, eventDrafts, went } = await draw([], SAMPLE, {
+    sub: `from-event/${TALK}|did:zu:bob~notes|recap`,
+    search: `?from=${encodeURIComponent(from)}`,
+  });
+  await vi.waitFor(() => expect(eventDrafts).toEqual([{ event: TALK, mode: "recap", refs: ["did:zu:bob~notes"] }]));
+  await vi.waitFor(() => expect(went).toContain(withFrom("/post", from)));
+  const back = backButton(box);
+  expect(back?.getAttribute("aria-label")).toBe("返回");
+  await act(async () => back?.click());
+  expect(went.at(-1)).toBe(from);
+  act(() => root.unmount());
+});
+
+test("an unsafe ?from= is never followed: 发布 goes back to the desktop instead", async () => {
+  for (const bad of ["//evil.com", "https://evil.com", "javascript:alert(1)", "/\\evil.com", "/%2F%2Fevil.com", "/events\u0000x"]) {
+    const { box, root, went } = await draw([], SAMPLE, { sub: `from-event/${TALK}||promote`, search: `?from=${encodeURIComponent(bad)}` });
+    await vi.waitFor(() => expect(went).toContain("/post"));
+    expect(went.some((w) => w.includes("evil") || w.includes("javascript"))).toBe(false);
+    const back = backButton(box);
+    expect(back?.getAttribute("aria-label"), bad).toBe("返回桌面");
+    await act(async () => back?.click());
+    expect(went.at(-1)).toBe("/");
+    act(() => root.unmount());
+  }
+});
+
+test("a send that reached only some accounts lists each one, sent or not and why", async () => {
+  const { box, root, published } = await draw([], SAMPLE, {
+    publish: {
+      sentCount: 1,
+      errors: ["Instagram @kant.studio: rate limited"],
+      results: [
+        { platform: "x", label: "X @kant_zu", ok: true, url: "https://x.com/kant_zu/status/1" },
+        { platform: "ins", label: "Instagram @kant.studio", ok: false, error: "rate limited" },
+      ],
+    },
+  });
+  const pubBtn = box.querySelector(".ps-btn-pub") as HTMLButtonElement;
+  await act(async () => pubBtn.click());
+  await act(async () => pubBtn.click());
+  expect(published).toEqual(["draft-1"]);
+  const panel = box.querySelector(".ps-sent");
+  expect(panel?.getAttribute("role")).toBe("status");
+  const rows = [...(panel?.querySelectorAll("li") ?? [])];
+  expect(rows.map((r) => r.hasAttribute("data-ok"))).toEqual([true, false]);
+  expect(rows[0]?.textContent).toContain("X @kant_zu");
+  expect(rows[0]?.querySelector("a")?.getAttribute("href")).toBe("https://x.com/kant_zu/status/1");
+  expect(rows[1]?.textContent).toContain("Instagram @kant.studio");
+  expect(rows[1]?.textContent).toContain("rate limited");
+  const close = panel?.querySelector<HTMLButtonElement>(".ps-sent-x");
+  await act(async () => close?.click());
+  expect(box.querySelector(".ps-sent")).toBeNull();
+  act(() => root.unmount());
 });

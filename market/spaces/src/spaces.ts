@@ -1,7 +1,9 @@
 import {
   type AppContext,
+  type CityHold,
   canManageSpaces,
   cell,
+  cleanLine,
   DAY_MS,
   derive,
   type FoldedFormEntry,
@@ -10,7 +12,9 @@ import {
   newKey,
   type PAGE_SERVICES,
   type ResolvedFormDef,
+  refused,
   resolveSpaceScreenDef,
+  reviewDecisionOf,
   SpaceHolds,
   SpaceItems,
   SpaceReviews,
@@ -19,6 +23,8 @@ import {
   submitScreenedSpaceHold,
   type Tile,
 } from "@pol/app-kit";
+import { actionErrorOf } from "@pol/contract/outcome";
+import type { ActionOutcome } from "@pol-market/events";
 import {
   HOLD_TITLE_MAX,
   REVIEW_WHY_MAX,
@@ -44,6 +50,25 @@ const ERR_TIME_ORDER = "结束时间须晚于开始时间";
 const ERR_SLOT_TAKEN = "该时段已有安排";
 const ERR_HOLD_MISSING = "记录不存在";
 const ERR_CANCEL_OWN = "只能取消自己的预订";
+const ERR_CITY_CLOSED = "这座城已关闭，不能再更改预订。";
+
+const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> => typeof v === "object" && v !== null;
+
+function screenedBy(entry: FoldedFormEntry, hold: CityHold): FoldedFormEntry {
+  if (hold.reviewBy === "" || hold.reviewAt < entry.reviewAt) return entry;
+  if (hold.standing !== "ok" && hold.standing !== "no") return entry;
+  if (entry.status === hold.standing && entry.reviewAt >= hold.reviewAt) return entry;
+  return { ...entry, status: hold.standing, note: hold.why, reviewBy: hold.reviewBy, reviewAt: hold.reviewAt };
+}
+
+function reviewOf(input: unknown): ActionOutcome<{ readonly ok: boolean; readonly why?: string }> {
+  if (!isRecord(input)) return refused("invalid", ERR_HOLD_MISSING, "holdId");
+  const raw = input;
+  if (typeof raw.holdId !== "string" || raw.holdId === "") return refused("invalid", ERR_HOLD_MISSING, "holdId");
+  const unsaid = raw.reason === undefined || (typeof raw.reason === "string" && cleanLine(raw.reason) === "");
+  if (raw.decision === "decline" && unsaid) return { ok: true, data: { ok: false } };
+  return reviewDecisionOf(raw, REVIEW_WHY_MAX);
+}
 
 function dayBounds(now: number, zone: number): readonly [from: number, to: number] {
   const shift = zone * 60_000;
@@ -115,6 +140,10 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
           if (!holdId) continue;
           const prev = screenEntries.get(holdId);
           if (!prev || entry.at >= prev.at) screenEntries.set(holdId, entry);
+        }
+        for (const hold of folded.holds) {
+          const entry = screenEntries.get(hold.id);
+          if (entry) screenEntries.set(hold.id, screenedBy(entry, hold));
         }
       }
       const next: SpacesBoard = {
@@ -262,43 +291,48 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
         await SpaceReviews.put(ctx.store, {
           key: hold.id,
           to: ctx.city.now().did,
-          body: { ok: false },
+          body: { ok: false, space: hold.space, start: hold.start, end: hold.end },
         });
         return;
       }
       throw new Error(ERR_CANCEL_OWN);
     },
-    async reviewHold(id, ok, why) {
-      const snap = board.getSnapshot();
+    async reviewHold(input) {
+      const said = reviewOf(input);
+      if (!said.ok) return said;
+      await localReady(slice);
       const view = ctx.city.source.getSnapshot();
-      if (!canManageSpaces(view, view.me)) throw new Error(ERR_OFFICE_REVIEW);
-      const hold = snap.holds.find((h) => h.id === id);
-      if (!hold) throw new Error(ERR_HOLD_MISSING);
-      if (ok && spaceConflict(snap.holds, hold.space, hold.start, hold.end, { holdId: hold.id })) {
-        throw new Error(ERR_SLOT_TAKEN);
+      if (input.city !== view.did) return refused("not_found", ERR_HOLD_MISSING);
+      if (!canManageSpaces(view, view.me)) return refused("forbidden", ERR_OFFICE_REVIEW);
+      if (view.closed !== undefined) return refused("forbidden", ERR_CITY_CLOSED);
+      const snap = board.getSnapshot();
+      const hold = snap.holds.find((h) => h.id === input.holdId);
+      if (!hold) return refused("not_found", ERR_HOLD_MISSING);
+      if (said.data.ok && spaceConflict(snap.holds, hold.space, hold.start, hold.end, { holdId: hold.id })) {
+        return refused("conflict", ERR_SLOT_TAKEN);
       }
-      const cleanWhy = (why ?? "").trim().slice(0, REVIEW_WHY_MAX);
-      const city = ctx.city.now().did;
-      await SpaceReviews.put(ctx.store, {
-        key: hold.id,
-        to: city,
-        body: {
-          ok,
-          ...(cleanWhy ? { why: cleanWhy } : {}),
-        },
-      });
+      try {
+        await SpaceReviews.put(ctx.store, {
+          key: hold.id,
+          to: view.did,
+          body: { ...said.data, space: hold.space, start: hold.start, end: hold.end },
+        });
+      } catch (err) {
+        return { ok: false, error: actionErrorOf(err) };
+      }
       const entry = snap.screenEntries?.get(hold.id);
       if (entry) {
         await FormReviews.put(ctx.store, {
           key: entry.id,
-          to: city,
+          to: view.did,
           body: {
             entry: entry.id,
-            status: ok ? "ok" : "no",
-            ...(cleanWhy ? { note: cleanWhy } : {}),
+            status: said.data.ok ? "ok" : "no",
+            ...(said.data.why ? { note: said.data.why } : {}),
           },
-        });
+        }).catch(() => undefined);
       }
+      return { ok: true, data: undefined };
     },
   };
 }

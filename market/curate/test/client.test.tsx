@@ -54,6 +54,7 @@ function modelOf(): CurateModel {
     addPlace: no,
     removePlace: no,
     setAllowVisitors: no,
+    reviewEvent: no,
   };
 }
 
@@ -116,22 +117,32 @@ test("another app's block goes into each place 策展 leaves once 策展's page 
   for (const name of PLACES) await vi.waitFor(() => expect(slots.entriesOfSlot(name)).toEqual([]));
 });
 
-test("策展's lines go into 活动's and 大使馆's places once their pages declare them, and leave with 策展", async () => {
+test("策展's review line and duty go into 活动's banner and duties, and its today row into 大使馆's, once their pages declare them, and leave with 策展", async () => {
   const { app } = await up(modelOf());
   const slots = root?.slots as unknown as AnyPlace;
-  expect(slots.entriesOfSlot("events.curate")).toEqual([]);
+  expect(slots.entriesOfSlot("events.banner")).toEqual([]);
   slots.register(
-    { name: "main", key: "events", children: { "events.curate": { kind: "list", scope: "root" } }, inject: () => ({}) },
+    {
+      name: "main",
+      key: "events",
+      children: {
+        "events.banner": { kind: "list", scope: "root" },
+        "events.duties": { kind: "list", scope: "root" },
+      },
+      inject: () => ({}),
+    },
     EmptyPage,
   );
   slots.register(
     { name: "main", key: "embassy", children: { "embassy.today": { kind: "list", scope: "root" } }, inject: () => ({}) },
     EmptyPage,
   );
-  await vi.waitFor(() => expect(slots.entriesOfSlot("events.curate").map((e) => e.options.id)).toEqual(["curate"]));
+  await vi.waitFor(() => expect(slots.entriesOfSlot("events.banner").map((e) => e.options.id)).toEqual(["curate"]));
+  expect(slots.entriesOfSlot("events.duties").map((e) => e.options.id)).toEqual(["curate"]);
   await vi.waitFor(() => expect(slots.entriesOfSlot("embassy.today").map((e) => e.options.id)).toEqual(["curate"]));
   await app.dispose();
-  await vi.waitFor(() => expect(slots.entriesOfSlot("events.curate")).toEqual([]));
+  await vi.waitFor(() => expect(slots.entriesOfSlot("events.banner")).toEqual([]));
+  expect(slots.entriesOfSlot("events.duties")).toEqual([]);
   expect(slots.entriesOfSlot("embassy.today")).toEqual([]);
 });
 

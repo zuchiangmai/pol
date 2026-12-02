@@ -1,4 +1,6 @@
 import type { EventFeedbackSummary, FoldedFormEntry, FormReviewStatus, ResolvedFormDef, Source, Tile } from "@pol/app-kit";
+import type { ActionOutcome } from "@pol/contract/outcome";
+import type { ReviewEventInput } from "@pol-market/events";
 
 declare module "cordis" {
   interface Context {
@@ -189,6 +191,12 @@ export interface CurateModel {
   removePlace(name: string): Promise<boolean>;
   /** Sets whether visitors' events go straight onto the city's calendar without waiting for review. */
   setAllowVisitors(on: boolean): Promise<boolean>;
+  /**
+   * A reviewer approves one event, or declines it with a reason, from wherever it is shown (the event's role bar).
+   * Refused as invalid, not_found (another city, no such event, one taken off) or forbidden (no office, a closed
+   * city, an event kept from V0.2).
+   */
+  reviewEvent(input: ReviewEventInput): Promise<ActionOutcome>;
   /** Records an office review status (`wait` | `ok` | `no`) and outreach note for a host application. */
   reviewApplication?(entryId: string, status: FormReviewStatus, note?: string): Promise<boolean>;
   /** Opens or closes a form definition (`form/def`) under city coordinator or curator authority. */

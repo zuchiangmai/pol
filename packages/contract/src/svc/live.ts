@@ -53,6 +53,7 @@ export const description = service({
           event: { type: "string", doc: "Event ref (<host>~<key>)" },
           key: { type: "string", doc: "Fresh record key for this live/say record" },
           text: { type: "string", doc: "Thought text (up to 280 characters)" },
+          re: { type: "string", doc: "Ref of the thought in the same room this one answers (<author>~<key>)" },
           pub: { type: "bytes", doc: "32-byte per-event Ed25519 alias public key" },
           token: { type: "bytes", doc: "64-byte finalized POPRF token for (event, pub)" },
           sig: { type: "bytes", doc: "64-byte Ed25519 signature over the canonical say action" },

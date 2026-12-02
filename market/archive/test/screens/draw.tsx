@@ -1,10 +1,11 @@
 import { cell } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
 import { hookOf, standardKit } from "@pol/ui/testing";
+import type { EventSlotOwner } from "@pol-market/events";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { ArchiveProps } from "../../src/client/face.ts";
-import { Materials, type MaterialsProps } from "../../src/client/materials.tsx";
+import { ArchiveRecap, ArchiveStrip, type MaterialsProps } from "../../src/client/materials.tsx";
 import { ArchivePage } from "../../src/client/page.tsx";
 import { archiveStore } from "../../src/client/store.ts";
 import type { ArchivePref } from "../../src/model.ts";
@@ -118,9 +119,10 @@ export async function moveTo(sub: string): Promise<void> {
   await settle();
 }
 
+/** Draws archive's way in on an event's page (活动's strip, or its recap after the event), as 活动 hands its places to it. */
 export async function materials(
   sub: string,
-  shape: Shape & { readonly pref?: ArchivePref; readonly variant?: "public" | "manage" } = {},
+  shape: Shape & { readonly pref?: ArchivePref; readonly owner?: Partial<EventSlotOwner> } = {},
   then?: (box: HTMLElement) => void | Promise<void>,
   asked?: unknown[][],
   over: Partial<MaterialsProps> = {},
@@ -128,15 +130,18 @@ export async function materials(
   const box = document.createElement("div");
   document.body.append(box);
   root = createRoot(box);
-  const props: MaterialsProps = {
-    ...kit(),
-    ...faceOf(shape, asked),
+  const owner: EventSlotOwner = {
+    event: { city: data.CITY.id, event: sub },
     sub,
-    ...(shape.variant ? { variant: shape.variant } : {}),
-    t: domain("archive"),
-    ...over,
+    phase: "day",
+    surface: "public",
+    role: "host",
+    from: "/events/e1",
+    ...shape.owner,
   };
-  await act(async () => root?.render(createElement(Materials, props)));
+  const props: MaterialsProps = { ...kit(), ...faceOf(shape, asked), ...owner, t: domain("archive"), ...over };
+  const part = owner.surface === "recap" ? ArchiveRecap : ArchiveStrip;
+  await act(async () => root?.render(createElement(part, props)));
   await settle();
   if (then) {
     await act(async () => then(box));

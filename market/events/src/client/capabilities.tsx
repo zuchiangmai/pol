@@ -1,0 +1,201 @@
+import type { CapabilityId } from "@pol/app-kit";
+import { Button } from "@pol/ui-kit/button";
+import { Sheet } from "@pol/ui-kit/sheet";
+import { Switch } from "@pol/ui-kit/switch";
+import { Unsent } from "@pol/ui-kit/unsent";
+import { DoorOpen, QrCode } from "lucide-react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import type { CapabilityStatus, CheckinMode } from "../model.ts";
+import type { T } from "./kit.ts";
+
+interface Words {
+  readonly title: string;
+  readonly sub: string;
+  readonly app: string;
+}
+
+const WORDS = (t: T): Readonly<Record<CapabilityId, Words>> => ({
+  live: { title: t("现场互动"), sub: t("活动当天开放现场，来宾可以发想法和提问"), app: t("现场", { $ctx: "应用名：活动当天的现场互动" }) },
+});
+
+const ICONS: Readonly<Record<CapabilityId, ReactNode>> = {
+  live: <DoorOpen aria-hidden />,
+};
+
+interface CapabilityListProps {
+  readonly t: T;
+  readonly rows: readonly CapabilityStatus[];
+  readonly checkin: CheckinMode;
+  readonly onCheckin: (mode: CheckinMode) => void;
+  readonly onSwitch: (id: CapabilityId, on: boolean) => void;
+  readonly onInstall: (id: CapabilityId) => void;
+  readonly focus?: CapabilityId | undefined;
+  readonly toolbox?: ReactNode;
+  readonly unsent?: (id: CapabilityId) => boolean;
+}
+
+/**
+ * Check-in, then each capability on its own line, then the toolbox the apps put under them. One the device has is a
+ * switch; one it has not offers to go and install its app, and is never switched on for the person.
+ */
+export function CapabilityList({
+  t,
+  rows,
+  checkin,
+  onCheckin,
+  onSwitch,
+  onInstall,
+  focus,
+  toolbox,
+  unsent,
+}: CapabilityListProps): ReactNode {
+  const words = WORDS(t);
+  const controls = useRef(new Map<CapabilityId, HTMLButtonElement>());
+  const [asking, setAsking] = useState<CapabilityId | null>(null);
+  const [back, setBack] = useState<CapabilityId | null>(null);
+  useEffect(() => {
+    if (focus) controls.current.get(focus)?.focus();
+  }, [focus]);
+  useEffect(() => {
+    if (asking !== null || back === null) return;
+    controls.current.get(back)?.focus();
+    setBack(null);
+  }, [asking, back]);
+  const dismiss = (): void => {
+    setBack(asking);
+    setAsking(null);
+  };
+  const keep = (id: CapabilityId) => (node: HTMLButtonElement | null) => {
+    if (node) controls.current.set(id, node);
+    else controls.current.delete(id);
+  };
+  const listed = rows.filter((r) => r.setup !== "unavailable");
+  const line = (r: CapabilityStatus): ReactNode => (
+    <CapabilityRow
+      key={r.id}
+      id={r.id}
+      icon={ICONS[r.id]}
+      title={words[r.id].title}
+      sub={words[r.id].sub}
+      unsent={!!unsent?.(r.id)}
+      control={
+        r.setup === "ready" ? (
+          <Switch ref={keep(r.id)} aria-label={words[r.id].title} checked={r.enabled} onCheckedChange={(on) => onSwitch(r.id, on)} />
+        ) : (
+          <Button ref={keep(r.id)} className="ev-cap-get" onClick={() => setAsking(r.id)}>
+            {t("去启用")}
+          </Button>
+        )
+      }
+    />
+  );
+  const asked = asking ? words[asking] : null;
+  return (
+    <div className="ev-caps">
+      <Checkin t={t} mode={checkin} onChange={onCheckin} />
+      {listed.map(line)}
+      {toolbox ? <div className="ev-cap-tools">{toolbox}</div> : null}
+      <Sheet
+        tone="warm"
+        open={asking !== null}
+        onOpenChange={(open) => {
+          if (!open) dismiss();
+        }}
+        title={asked ? t("启用「{title}」", { title: asked.title }) : ""}
+        description={asked ? t("需要先在工坊安装「{app}」。装好后会回到这里，已填的内容都在，开不开由你决定。", { app: asked.app }) : ""}
+        closeLabel={t("关闭")}
+        className="ev-sheet ev-jit"
+        actions={
+          <>
+            <Button variant="ghost" onClick={dismiss}>
+              {t("暂不")}
+            </Button>
+            <Button
+              variant="primary"
+              onClick={() => {
+                const id = asking;
+                setAsking(null);
+                if (id) onInstall(id);
+              }}
+            >
+              {t("前往工坊启用")}
+            </Button>
+          </>
+        }
+      />
+    </div>
+  );
+}
+
+function CapabilityRow({
+  id,
+  icon,
+  title,
+  sub,
+  control,
+  more,
+  unsent = false,
+}: {
+  readonly id: string;
+  readonly icon: ReactNode;
+  readonly title: string;
+  readonly sub: string;
+  readonly control: ReactNode;
+  readonly more?: ReactNode;
+  readonly unsent?: boolean;
+}): ReactNode {
+  return (
+    <div className="ev-cap" data-cap={id}>
+      <span className="ev-cap-i">{icon}</span>
+      <span className="ev-cap-b">
+        <b className="ev-cap-t">
+          {title}
+          <Unsent pending={unsent} />
+        </b>
+        <span className="ev-cap-sub">{sub}</span>
+      </span>
+      <span className="ev-cap-c">{control}</span>
+      {more ? <div className="ev-cap-more">{more}</div> : null}
+    </div>
+  );
+}
+
+function Checkin({
+  t,
+  mode,
+  onChange,
+}: {
+  readonly t: T;
+  readonly mode: CheckinMode;
+  readonly onChange: (m: CheckinMode) => void;
+}): ReactNode {
+  const on = mode !== "off";
+  const pick = (m: CheckinMode, label: string): ReactNode => (
+    <button type="button" aria-pressed={mode === m} className={mode === m ? "on" : undefined} onClick={() => onChange(m)}>
+      {label}
+    </button>
+  );
+  return (
+    <CapabilityRow
+      id="checkin"
+      icon={<QrCode aria-hidden />}
+      title={t("开启签到")}
+      sub={
+        mode === "self"
+          ? t("来宾扫现场二维码自助签到，无需发起人确认")
+          : mode === "host"
+            ? t("来宾出示动态门票码，由发起人扫码核验")
+            : t("默认关闭；需要统计到场或现场核验时按需开启")
+      }
+      control={<Switch aria-label={t("开启签到")} checked={on} onCheckedChange={(next) => onChange(next ? "self" : "off")} />}
+      more={
+        on ? (
+          <fieldset className="ev-scope-seg" aria-label={t("签到方式")}>
+            {pick("self", t("自助扫码"))}
+            {pick("host", t("发起人核验"))}
+          </fieldset>
+        ) : null
+      }
+    />
+  );
+}

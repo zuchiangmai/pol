@@ -51,7 +51,7 @@ const FileRef = s.object({
 const PicRef = s.object({ cid: s.string(200), type: s.string(80), size: s.int(), w: s.int(), h: s.int(), blob: s.optional(blobSchema) });
 
 const FileBody = s.object({
-  kind: s.oneOf("image", "file", "video"),
+  kind: s.oneOf("image", "file", "video", "audio"),
   title: s.text(120),
   about: s.optional(s.string(1000)),
   file: FileRef,

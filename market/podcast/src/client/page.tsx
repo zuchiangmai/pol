@@ -1,10 +1,11 @@
+import { type InternalRoute, withFrom } from "@pol/contract/routes";
 import { fmt } from "@pol/ui/helpers";
 import { AlertDialog } from "@pol/ui-kit/alert-dialog";
 import { Button } from "@pol/ui-kit/button";
 import { Menu } from "@pol/ui-kit/menu";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { EmptyState, PageSkeleton } from "@pol/ui-kit/page-state";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { episodeLength } from "../edit.ts";
 import type { EpisodeDraft, PodcastSnapshot } from "../model.ts";
 import { Editor } from "./editor.tsx";
@@ -17,9 +18,11 @@ import "./podcast.css";
 export const PODCAST_PICTURE = { app: { icon: "a-wave", color: "clay" } } as const;
 
 export function PodcastPage(props: PodcastProps): ReactNode {
-  const { useStudio, useApps, renderFactorySlot, go, sub, t } = props;
+  const { useStudio, useApps, renderFactorySlot, go, sub, t, backTo } = props;
   const snap = useStudio((s) => s);
   const title = useApps((apps) => apps.find((a) => a.name === "podcast")?.title ?? t("播客"));
+  const from = backTo("/");
+  if (sub.startsWith("from-event/")) return <FromEvent {...props} event={sub.slice("from-event/".length)} from={from} />;
   const parts = (sub || "").split("/");
   if (parts[0] === "e" && parts[1]) {
     const draft = snap.drafts.find((d) => d.id === parts[1]) ?? snap.binned.find((d) => d.id === parts[1]);
@@ -35,8 +38,9 @@ export function PodcastPage(props: PodcastProps): ReactNode {
       );
     }
   }
-  const plain = <PageBar title={title} picture={null} back={{ label: t("返回桌面"), go: () => go("/") }} />;
-  const bar = renderFactorySlot("city.bar", { title, picture: PODCAST_PICTURE }, { fallback: plain });
+  const goBack = (): void => go(from);
+  const plain = <PageBar title={title} picture={null} back={{ label: from === "/" ? t("返回桌面") : t("返回"), go: goBack }} />;
+  const bar = renderFactorySlot("city.bar", { title, picture: PODCAST_PICTURE, ...(from === "/" ? {} : { goBack }) }, { fallback: plain });
   const line = renderFactorySlot("city.line", {});
   const inBin = parts[0] === "bin";
   return (
@@ -48,6 +52,24 @@ export function PodcastPage(props: PodcastProps): ReactNode {
       {!snap.loaded ? <PageSkeleton label={t("正在打开")} /> : inBin ? <Bin {...props} snap={snap} /> : <Home {...props} snap={snap} />}
     </div>
   );
+}
+
+function FromEvent(props: PodcastProps & { readonly event: string; readonly from: InternalRoute }): ReactNode {
+  const { event, from, createEventDraft, go, toast, t } = props;
+  const started = useRef("");
+  useEffect(() => {
+    if (started.current === event) return;
+    started.current = event;
+    const keep = (to: InternalRoute): InternalRoute => (from === "/" ? to : withFrom(to, from));
+    createEventDraft(event).then(
+      (id) => go(keep(`/podcast/e/${id}`)),
+      (err: unknown) => {
+        toast(err instanceof Error ? err.message : String(err), true);
+        go(keep("/podcast"));
+      },
+    );
+  }, [event, from, createEventDraft, go, toast]);
+  return <PageSkeleton variant="workbench" label={t("正在打开")} />;
 }
 
 function statusOf(d: EpisodeDraft, t: T): { text: string; tone: "" | "ok" } {

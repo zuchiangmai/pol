@@ -1,13 +1,64 @@
 import { type AppContext, derive, type Grants, PAGE_SERVICES } from "@pol/app-kit";
-import { eventsOf, MARKS, OPTIONAL, PREF } from "./api.ts";
+import { DRAFT, eventsOf, MARKS, OPTIONAL, PREF } from "./api.ts";
 
+export type {
+  ActionError,
+  ActionErrorCode,
+  ActionOutcome,
+  AttendanceCounts,
+  AttendanceQuery,
+  AttendanceRow,
+  AttendanceView,
+  BatchGuestsOutcome,
+  BatchPersonResult,
+  CalendarQuery,
+  CapabilityId,
+  CapabilityStatus,
+  DecideInput,
+  DutyItem,
+  EventAccess,
+  EventGuestAt,
+  EventGuestOwner,
+  EventKey,
+  EventPhase,
+  EventRole,
+  EventSlotOwner,
+  EventSurface,
+  EventsPlace,
+  EventsPlaces,
+  GuestsInput,
+  InternalRoute,
+  Page,
+  PublicEventSummary,
+  PublicEventView,
+  ReviewEventInput,
+  ReviewHoldInput,
+  SaveRulesInput,
+  SetCapabilityInput,
+  SyncState,
+  SyncView,
+} from "./model.ts";
 export { types } from "./types.ts";
 
 export const name = "events";
 export const inject = { required: [...PAGE_SERVICES, "pod", "data", "files", "keys"], optional: OPTIONAL } as const;
 export const grants: Grants = {
-  keys: { types: ["ev/event", "ev/edit", "ev/hosts", "ev/join", "ev/ok", "ev/seen", "ev/checkin", "ev/review", "ev/ticket", "form/entry"] },
-  data: { read: [PREF, MARKS], write: [PREF, MARKS] },
+  keys: {
+    types: [
+      "ev/event",
+      "ev/edit",
+      "ev/hosts",
+      "ev/join",
+      "ev/ok",
+      "ev/seen",
+      "ev/checkin",
+      "ev/review",
+      "ev/capability",
+      "ev/ticket",
+      "form/entry",
+    ],
+  },
+  data: { read: [PREF, MARKS, DRAFT], write: [PREF, MARKS, DRAFT] },
   files: { write: ["image/*"] },
 };
 

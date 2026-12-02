@@ -1,5 +1,6 @@
 import {
   type AppContext,
+  calendarFromHeld,
   cell,
   checkedIn,
   derive,
@@ -14,6 +15,7 @@ import {
   reviewersOf,
   sameData,
   localReady as unitReady,
+  v02FromHeld,
 } from "@pol/app-kit";
 import type { EchoChannelId, EchoProviderId } from "@pol/contract/svc/echo";
 import {
@@ -49,6 +51,8 @@ import {
   type EchoPref,
   type EchoProcessStep,
   type EchoProviderStatus,
+  type EchoRecap,
+  type EchoRecapRow,
   type EchoResidentOption,
   type EchoSeed,
   type EchoServiceView,
@@ -77,7 +81,7 @@ import {
   type WatchBody,
   Watches,
 } from "./records.ts";
-import { echoUnit } from "./units.ts";
+import { echoEventsUnit, echoUnit } from "./units.ts";
 
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "data", "svc.echo" | "svc.link" | "svc.ai">;
 
@@ -1010,6 +1014,23 @@ export function echoOf(ctx: Ctx): EchoModel {
     },
   );
 
+  const held = ctx.projections.register(echoEventsUnit(cityDid));
+  let lastRecap: EchoRecap = { loaded: false, rows: new Map() };
+  const recap = derive([echo, held, held.status, ctx.city.source], (snap, records, status, view): EchoRecap => {
+    if (snap.loaded !== true || !status.ready) return lastRecap;
+    const rows = new Map<string, EchoRecapRow>();
+    if (snap.echoServiceAvailable) {
+      for (const h of calendarFromHeld(records, view, v02FromHeld(records, view.did))) {
+        const report = snap.reports.get(h.ref);
+        if (report)
+          rows.set(h.ref, { event: h.ref, inCity: report.city.total, outside: report.outward.mentions, pending: report.pending.length });
+      }
+    }
+    const nextRows = keptMap(lastRecap.rows, rows);
+    if (!lastRecap.loaded || nextRows !== lastRecap.rows) lastRecap = { loaded: true, rows: nextRows };
+    return lastRecap;
+  });
+
   const requireReport = (eventId: string): EchoEventReport => {
     const r = echo.getSnapshot().reports.get(eventId);
     if (!r) throw new Error(REFUSED.unknownEvent);
@@ -1108,7 +1129,7 @@ export function echoOf(ctx: Ctx): EchoModel {
   };
 
   return {
-    sources: { echo, pref },
+    sources: { echo, pref, recap },
 
     async setPref(key, value) {
       await localReady;

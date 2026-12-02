@@ -17,12 +17,13 @@ import {
   MIN_GRANT_CENTS,
   MIN_GRANT_DAYS,
   type ZutalkDesk,
+  type ZutalkEvent,
   type ZutalkGrant,
   type ZutalkMine,
   type ZutalkModel,
 } from "./model.ts";
 import type { GrantBody } from "./records.ts";
-import { isGrantDid, zutalkUnit } from "./units.ts";
+import { isGrantDid, zutalkEvents, zutalkEventsUnit, zutalkUnit } from "./units.ts";
 
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
 
@@ -44,14 +45,25 @@ const EMPTY_DESK: ZutalkDesk = {
   activeRecipients: 0,
   mine: EMPTY_MINE,
   grants: [],
+  events: new Map(),
 };
 
 const keepDesk = keepFields<ZutalkDesk>;
+
+function sameEvents(was: ReadonlyMap<string, ZutalkEvent>, next: ReadonlyMap<string, ZutalkEvent>): ReadonlyMap<string, ZutalkEvent> {
+  if (was.size !== next.size) return next;
+  for (const [ref, e] of next) {
+    const had = was.get(ref);
+    if (!had || had.hosts.join("\n") !== e.hosts.join("\n")) return next;
+  }
+  return was;
+}
 const keepMine = keepFields<ZutalkMine>;
 
 export function deskOf(ctx: Ctx, Grants: RecordType<GrantBody>): ZutalkModel {
   const cityDid = ctx.city.now().did;
   const slice = ctx.projections.register(zutalkUnit(cityDid, Grants));
+  const held = ctx.projections.register(zutalkEventsUnit(cityDid));
   const day = ctx.clock.day ?? cell(dayBounds(ctx.clock.now(), ctx.clock.zone()));
   void ctx.city.refresh().catch(() => undefined);
 
@@ -59,67 +71,73 @@ export function deskOf(ctx: Ctx, Grants: RecordType<GrantBody>): ZutalkModel {
   let lastMine: ZutalkMine = EMPTY_MINE;
   let last: ZutalkDesk = EMPTY_DESK;
 
-  const desk = derive([slice, slice.status, ctx.city.source, day], (data, status, view): ZutalkDesk => {
-    if (!status.ready) return last;
-    const now = ctx.clock.now();
-    const me = view.me ?? "";
-    const coordinators = new Set(view.holders.coordinator);
-    const can = me !== "" && coordinators.has(me);
+  let lastEvents: ReadonlyMap<string, ZutalkEvent> = EMPTY_DESK.events;
+  const desk = derive(
+    [slice, slice.status, held, held.status, ctx.city.source, day],
+    (data, status, eventsHeld, heldStatus, view): ZutalkDesk => {
+      if (!status.ready || !heldStatus.ready) return last;
+      const now = ctx.clock.now();
+      const me = view.me ?? "";
+      const coordinators = new Set(view.holders.coordinator);
+      const can = me !== "" && coordinators.has(me);
 
-    const valid = data
-      .filter((item: Item<GrantBody>) => coordinators.has(item.by))
-      .sort((a, b) => b.at - a.at || (b.key < a.key ? -1 : b.key > a.key ? 1 : 0));
+      const valid = data
+        .filter((item: Item<GrantBody>) => coordinators.has(item.by))
+        .sort((a, b) => b.at - a.at || (b.key < a.key ? -1 : b.key > a.key ? 1 : 0));
 
-    const nextEntries = new Map<string, { readonly by: string; readonly key: string }>();
-    let activeCents = 0;
-    const recipients = new Set<string>();
-    let mineCents = 0;
-    let mineCount = 0;
-    let mineUntil = 0;
+      const nextEntries = new Map<string, { readonly by: string; readonly key: string }>();
+      let activeCents = 0;
+      const recipients = new Set<string>();
+      let mineCents = 0;
+      let mineCount = 0;
+      let mineUntil = 0;
 
-    const grants = valid.map((item): ZutalkGrant => {
-      const id = `${item.by}~${item.key}`;
-      nextEntries.set(id, { by: item.by, key: item.key });
-      const active = item.body.until > now;
-      if (active) {
-        activeCents += item.body.cents;
-        recipients.add(item.body.to);
-        if (me !== "" && item.body.to === me) {
-          mineCents += item.body.cents;
-          mineCount += 1;
-          if (item.body.until > mineUntil) mineUntil = item.body.until;
+      const grants = valid.map((item): ZutalkGrant => {
+        const id = `${item.by}~${item.key}`;
+        nextEntries.set(id, { by: item.by, key: item.key });
+        const active = item.body.until > now;
+        if (active) {
+          activeCents += item.body.cents;
+          recipients.add(item.body.to);
+          if (me !== "" && item.body.to === me) {
+            mineCents += item.body.cents;
+            mineCount += 1;
+            if (item.body.until > mineUntil) mineUntil = item.body.until;
+          }
         }
-      }
-      return {
-        id,
-        by: item.by,
-        to: item.body.to,
-        at: item.at,
-        cents: item.body.cents,
-        until: item.body.until,
-        active,
-        pending: item.pending,
-        mineToRevoke: can && item.by === me,
-      };
-    });
-    entries = nextEntries;
+        return {
+          id,
+          by: item.by,
+          to: item.body.to,
+          at: item.at,
+          cents: item.body.cents,
+          until: item.body.until,
+          active,
+          pending: item.pending,
+          mineToRevoke: can && item.by === me,
+        };
+      });
+      entries = nextEntries;
 
-    lastMine = keepMine(lastMine, { cents: mineCents, count: mineCount, until: mineUntil });
-    const residents = [...view.residents].sort();
-    const next: ZutalkDesk = {
-      loaded: true,
-      city: view.did !== "" ? { id: view.did, name: view.label } : null,
-      me,
-      can,
-      residents,
-      activeCents,
-      activeRecipients: recipients.size,
-      mine: lastMine,
-      grants,
-    };
-    last = keepDesk(last, next);
-    return last;
-  });
+      lastMine = keepMine(lastMine, { cents: mineCents, count: mineCount, until: mineUntil });
+      const residents = [...view.residents].sort();
+      lastEvents = sameEvents(lastEvents, zutalkEvents(eventsHeld, view));
+      const next: ZutalkDesk = {
+        loaded: true,
+        city: view.did !== "" ? { id: view.did, name: view.label } : null,
+        me,
+        can,
+        residents,
+        activeCents,
+        activeRecipients: recipients.size,
+        mine: lastMine,
+        grants,
+        events: lastEvents,
+      };
+      last = keepDesk(last, next);
+      return last;
+    },
+  );
 
   const guardCoordinator = (): { readonly city: string; readonly me: string } => {
     const view = ctx.city.source.getSnapshot();

@@ -5,6 +5,7 @@ import { PortalHost } from "./popover.tsx";
 import "@pol/ui-theme/tokens.css";
 import "./select.css";
 import { scopeHost } from "./host.ts";
+import { surfaceClass, type Tone } from "./tone.ts";
 
 const cls = (base: string, extra?: string) => (extra ? `${base} ${extra}` : base);
 
@@ -28,12 +29,19 @@ export function SelectContent({
   children,
   position = "popper",
   container,
+  tone,
   ...props
-}: ComponentProps<typeof Radix.Content> & { container?: HTMLElement | null }) {
+}: ComponentProps<typeof Radix.Content> & { container?: HTMLElement | null; tone?: Tone | undefined }) {
   const host = useContext(PortalHost);
   return (
     <Radix.Portal container={container ?? host ?? scopeHost()}>
-      <Radix.Content className={cls("ui-select-content", className)} position={position} sideOffset={6} collisionPadding={8} {...props}>
+      <Radix.Content
+        className={surfaceClass("ui-select-content", tone, className)}
+        position={position}
+        sideOffset={6}
+        collisionPadding={8}
+        {...props}
+      >
         <Radix.Viewport className="ui-select-viewport">{children}</Radix.Viewport>
       </Radix.Content>
     </Radix.Portal>

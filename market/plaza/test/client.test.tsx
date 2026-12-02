@@ -129,6 +129,23 @@ test("the plugin mounts under plaza in main and unloads cleanly with the app", a
   expect(root?.slots.entriesOfSlot("main").some((e) => e.options.key === "plaza")).toBe(false);
 });
 
+test("its 宣发与分享 line goes into 活动's events.promote place and leaves with the app", async () => {
+  const { model } = modelOf();
+  const { app } = await up(model);
+  const slots = root?.slots as unknown as {
+    register(options: object, component: unknown): () => void;
+    entriesOfSlot(name: string): readonly { readonly options: { readonly id?: string; readonly order?: number } }[];
+  };
+  slots.register(
+    { name: "main", key: "Events", children: { "events.promote": { kind: "list", scope: "root" } }, inject: () => ({}) },
+    () => null,
+  );
+  const places = () => slots.entriesOfSlot("events.promote").map((e) => [e.options.id, e.options.order]) ?? [];
+  await vi.waitFor(() => expect(places()).toEqual([["plaza", 10]]));
+  await app.dispose();
+  await vi.waitFor(() => expect(places()).toEqual([]));
+});
+
 test("at /plaza/pick a curator toggles presentation and closes on Escape", async () => {
   const { model, shows } = modelOf();
   const { frame } = await up(model);

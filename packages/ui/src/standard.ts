@@ -295,7 +295,7 @@ export function filesOf(
       release?.();
       release = undefined;
       url.set(undefined);
-      live.delete(key);
+      if (live.get(key)?.source === source) live.delete(key);
     };
     const ask = (): void => {
       if (asking || release || listeners === 0 || !cid || cid === "none") return;

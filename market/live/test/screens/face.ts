@@ -9,7 +9,7 @@ const AFTER_END = 2 * 3_600_000;
 
 /** What 现场's model holds for `shape`. */
 export function liveOf(shape: data.Shape = {}): Live {
-  const me = shape.me ?? data.ME;
+  const me = shape.me ?? (shape.newcomer ? data.FAY : data.ME);
   const read = shape.read ?? true;
   const ai = shape.ai ?? true;
   const events = data.worldOf(shape);
@@ -18,12 +18,24 @@ export function liveOf(shape: data.Shape = {}): Live {
   const rooms = new Map(
     [...events.values()].map((e) => {
       const h = heard(e);
-      return [e.id, roomFrom(e, data.thoughtsOf(e, shape), data.viewOf(e, shape), me, h, h === "idle" ? (shape.pending ?? 0) : 0)];
+      return [
+        e.id,
+        roomFrom(
+          e,
+          data.thoughtsOf(e, shape),
+          data.viewOf(e, shape),
+          me,
+          h,
+          h === "idle" ? (shape.pending ?? 0) : 0,
+          data.reportOf(e, shape),
+        ),
+      ];
     }),
   );
   return {
     read,
     settled: read,
+    syncing: shape.syncing ?? false,
     me,
     city: { id: data.CITY.id, name: data.CITY.name, resident: shape.resident ?? true, manage: shape.coordinator ?? false },
     ai,
@@ -58,9 +70,12 @@ export function faceOf(live: Live, asked: unknown[][] = [], now = data.NOW) {
     like: note("like"),
     hide: note("hide"),
     restore: note("restore"),
+    mark: note("mark"),
+    unmark: note("unmark"),
     seed: note("seed"),
     seal: note("seal"),
     draftAbout: note("draftAbout", ""),
+    backTo: (fallback: string) => fallback,
     follow: (id: string) => {
       asked.push(["follow", id]);
       return () => void asked.push(["unfollow", id]);

@@ -46,6 +46,7 @@ export function Editor(props: EditorProps): ReactNode {
     snap,
     t,
     go,
+    backTo,
     toast,
     renderFactorySlot,
     usePlayer,
@@ -242,6 +243,8 @@ export function Editor(props: EditorProps): ReactNode {
   const musicAssets = draft.assets.filter((a) => a.kind === "music");
   const lanesHeight = lanes.length * (LANE_H + 1);
 
+  const backTarget = backTo("/podcast");
+  const goBack = (): void => go(backTarget);
   const epTitle = draftTitle(draft, t);
   const editorActions = (
     <>
@@ -255,17 +258,18 @@ export function Editor(props: EditorProps): ReactNode {
     </>
   );
   const plainBar = (
-    <PageBar title={epTitle} picture={null} back={{ label: t("返回单集列表"), go: () => go("/podcast") }} actions={editorActions} />
+    <PageBar
+      title={epTitle}
+      picture={null}
+      back={{ label: backTarget === "/podcast" ? t("返回单集列表") : t("返回"), go: goBack }}
+      actions={editorActions}
+    />
   );
 
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the editor's keys work while focus is anywhere inside it
     <div className="frame pc-editor" onKeyDown={onKey} data-pane={pane} tabIndex={-1} ref={rootRef}>
-      {renderFactorySlot(
-        "city.bar",
-        { title: epTitle, picture: PODCAST_PICTURE, goBack: () => go("/podcast"), actions: editorActions },
-        { fallback: plainBar },
-      )}
+      {renderFactorySlot("city.bar", { title: epTitle, picture: PODCAST_PICTURE, goBack, actions: editorActions }, { fallback: plainBar })}
       {renderFactorySlot("city.line", {})}
       <nav className="pc-panes" aria-label={t("剪辑器")}>
         {(

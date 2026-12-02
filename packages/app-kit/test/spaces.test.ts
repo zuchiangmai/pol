@@ -424,3 +424,61 @@ test("submitScreenedSpaceHold validates before writing, rolls back SpaceHolds if
   });
   okDev.dispose();
 });
+
+test("an event the city took in from Social Layer and listed holds a review space at once; one a resident made, or one not yet listed, waits", () => {
+  const hall = item<SpaceItemBody>(COORD, "sp-hall", BASE - HOUR, { name: "主厅", kind: "room", rule: "review" });
+  const src = { from: "sola", id: "201", gid: "77" };
+  const [taken, mine] = calendar(
+    city,
+    [
+      item<EventBody>(CITY, "sola-201", BASE - HOUR, eventBody("导入的", BASE, BASE + HOUR, { space: "sp-hall", src })),
+      item<EventBody>(ALICE, "e-mine", BASE - HOUR, eventBody("自己办的", BASE + 2 * HOUR, BASE + 3 * HOUR, { space: "sp-hall" })),
+    ],
+    [],
+    [],
+    [],
+  ).sort((a, b) => a.body.start - b.body.start);
+  if (!taken || !mine) throw new Error("both events should be on the calendar");
+  const standingOf = (events: (typeof taken)[]) =>
+    foldSpaces(city, { items: [hall], holds: [], reviews: [], events }).holds.map((h) => [h.title, h.standing]);
+  expect(
+    standingOf([
+      { ...taken, standing: "on" },
+      { ...mine, standing: "on" },
+    ]),
+  ).toEqual([
+    ["导入的", "ok"],
+    ["自己办的", "wait"],
+  ]);
+  expect(standingOf([{ ...taken, standing: "pending" }])).toEqual([["导入的", "wait"]]);
+  const { src: _, ...bare } = taken.body;
+  expect(standingOf([{ ...taken, standing: "on", body: bare }])).toEqual([["导入的", "wait"]]);
+});
+
+test("an event on a space with a screening form waits for review like a booking does, even an officer's; one the city took in from Social Layer still holds it at once", () => {
+  const pod = item<SpaceItemBody>(COORD, "sp-pod", BASE - HOUR, {
+    name: "二楼静音室",
+    kind: "room",
+    rule: "direct",
+    screenForm: "space-screen:podcast",
+  });
+  const src = { from: "sola", id: "202", gid: "77" };
+  const [own, coord, taken] = calendar(
+    city,
+    [
+      item<EventBody>(ALICE, "e-alice", BASE - HOUR, eventBody("成员办的", BASE, BASE + HOUR, { space: "sp-pod" })),
+      item<EventBody>(COORD, "e-coord", BASE - HOUR, eventBody("管理员办的", BASE + 2 * HOUR, BASE + 3 * HOUR, { space: "sp-pod" })),
+      item<EventBody>(CITY, "sola-202", BASE - HOUR, eventBody("导入的", BASE + 4 * HOUR, BASE + 5 * HOUR, { space: "sp-pod", src })),
+    ],
+    [],
+    [],
+    [],
+  ).sort((a, b) => a.body.start - b.body.start);
+  if (!own || !coord || !taken) throw new Error("all three events should be on the calendar");
+  const events = [own, coord, taken].map((e) => ({ ...e, standing: "on" as const }));
+  expect(foldSpaces(city, { items: [pod], holds: [], reviews: [], events }).holds.map((h) => [h.title, h.standing])).toEqual([
+    ["成员办的", "wait"],
+    ["管理员办的", "wait"],
+    ["导入的", "ok"],
+  ]);
+});

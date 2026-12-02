@@ -3,14 +3,18 @@ import {
   Marks as ArchiveMarks,
   type CityHold,
   type CitySpace,
+  capabilityKey,
   cell,
+  cleanLine,
   clock,
   DEFAULT_SPACE_HOLD_MS,
   Decisions,
   defineTable,
   derive,
   Edits,
+  EVENT_SPAN_MS,
   type EventBody,
+  EventCapabilities,
   type EventSource,
   EventsTable,
   FileMaterials,
@@ -22,14 +26,16 @@ import {
   HostLists,
   hostAt,
   isAccountHost,
+  isCapabilityId,
   isStandIn,
   Joins,
+  LIVE_GRACE_MS,
   matchCitySpace,
   newKey,
   type PAGE_SERVICES,
-  Reviews,
   ref,
   refusal,
+  refused,
   reviewersOf,
   Seen,
   SelfCheckins,
@@ -43,12 +49,21 @@ import {
   verifiedHostsOf,
 } from "@pol/app-kit";
 import { checkTicket, mintTicket, readTicketCode, TICKET_CODE, type TicketWhy, verifyTicket } from "@pol/app-kit/ticket";
+import { actionErrorOf } from "@pol/contract/outcome";
 import { base64urlEncode, encode, type Header } from "@pol/zu";
 import { endOf, type Folded } from "./fold.ts";
 import { notYet } from "./later.ts";
 import {
+  type ActionError,
+  type ActionOutcome,
+  type BatchGuestsOutcome,
+  type BatchPersonResult,
+  type CapabilityId,
   type CheckHow,
+  type CheckinMode,
   CREW_MAX,
+  type Created,
+  DRAFT_MAX,
   type Ev,
   type EvCity,
   type EventsFormsSnap,
@@ -57,12 +72,16 @@ import {
   type EvFields,
   GUESTS_MAX,
   MODS_MAX,
+  type Person,
+  PLAN_MAX,
+  type SaveRulesInput,
   type Seen as SeenMarks,
   type SpaceSlotConflict,
   TITLE_MAX,
   WHY_MAX,
 } from "./model.ts";
-import { eventFormsUnit, eventsUnit } from "./units.ts";
+import { hasControls } from "./select.ts";
+import { eventFormsUnit, eventsProofUnit, eventsUnit } from "./units.ts";
 
 /** The city's services 活动 can do without: link cards, place suggestions, Social Layer. */
 export const OPTIONAL = ["svc.link", "svc.geo", "svc.sola"] as const;
@@ -71,6 +90,8 @@ type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "pod" | "data" | "files" 
 /** Where this device keeps the page's choices and what the person has seen (`ctx.pod` device tables). */
 export const PREF = "events/pref";
 export const MARKS = "events/marks";
+/** Where this device keeps a form's draft while the person installs an app in the workshop. */
+export const DRAFT = "events/draft";
 
 const PrefTable = defineTable({
   type: PREF,
@@ -87,8 +108,26 @@ const MarksTable = defineTable({
   }),
 });
 
-const HOUR = 3_600_000;
-const LIVE_GRACE = 12 * HOUR;
+const withLive = (on: readonly CapabilityId[], live: boolean | undefined): readonly CapabilityId[] =>
+  live === undefined ? on : live ? (on.includes("live") ? on : [...on, "live"]) : on.filter((id) => id !== "live");
+
+function capabilityIds(given: unknown): readonly CapabilityId[] {
+  if (!Array.isArray(given)) throw new Error("这个能力不在本场可选范围内");
+  const on: CapabilityId[] = [];
+  for (const id of given) {
+    if (typeof id !== "string" || !isCapabilityId(id)) throw new Error("这个能力不在本场可选范围内");
+    if (!on.includes(id)) on.push(id);
+  }
+  return on;
+}
+
+const DraftTable = defineTable({
+  type: DRAFT,
+  reach: "device",
+  schema: s.object({ text: s.string(DRAFT_MAX) }),
+});
+const DRAFT_KEY = /^[\w:~.-]{1,200}$/;
+
 const DEFAULT_PREF: Readonly<Record<string, string>> = { when: "up", view: "list", f: "all" };
 const SOLA = "Social Layer";
 const GEO_LANGS = new Set(["en", "de", "fr"]);
@@ -97,7 +136,7 @@ const NOT_RUN = { link: "本城尚未启用链接卡片", geo: "本城尚未启�
 
 function phase(e: Ev, now: number): "cancelled" | "ended" | "past" | "live" | "due" | "upcoming" {
   if (e.state === "cancelled" || e.state === "ended") return e.state;
-  if (e.state === "live") return now > Math.max(endOf(e), e.stateAt) + LIVE_GRACE ? "past" : "live";
+  if (e.state === "live") return now > Math.max(endOf(e), e.stateAt) + LIVE_GRACE_MS ? "past" : "live";
   if (now > endOf(e)) return "past";
   return now >= e.start ? "due" : "upcoming";
 }
@@ -209,10 +248,6 @@ export function bodyFor(fields: EvFields, base: EventBody | undefined, now: numb
     if (fields.allDay) out.allDay = true;
     else delete out.allDay;
   }
-  if (fields.live !== undefined) {
-    if (fields.live) out.live = true;
-    else delete out.live;
-  }
   if (fields.series !== undefined) {
     const v = clip(fields.series.trim(), 120);
     if (v === "") delete out.series;
@@ -300,7 +335,7 @@ function takenBody(x: Record<string, unknown>, group: string, now: number): Even
   const id = text(x.id, 80);
   const start = Number(x.start);
   if (id === "" || !Number.isSafeInteger(start)) return undefined;
-  const end = Number.isSafeInteger(Number(x.end)) && Number(x.end) > start ? Number(x.end) : start + 3 * HOUR;
+  const end = Number.isSafeInteger(Number(x.end)) && Number(x.end) > start ? Number(x.end) : start + EVENT_SPAN_MS;
   const src: EventSource = { from: SOLA, id, url: https(x.url), group, seen: now };
   const image = https(x.image);
   const tz = text(x.tz, 64);
@@ -369,6 +404,18 @@ function same(a: unknown, b: unknown): boolean {
   return ka.every((k) => Object.hasOwn(b, k) && same((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
 }
 
+function withKeptPeople(was: Ev, next: Ev): Ev {
+  const people = new Map<string, Person>();
+  let reused = false;
+  for (const [who, p] of next.people) {
+    const old = was.people.get(who);
+    const kept = old !== undefined && same(old, p) ? old : p;
+    if (kept !== p) reused = true;
+    people.set(who, kept);
+  }
+  return reused ? { ...next, people } : next;
+}
+
 function keptWorld(was: ReadonlyMap<string, Ev>, next: ReadonlyMap<string, Ev>): ReadonlyMap<string, Ev> {
   const out = new Map<string, Ev>();
   const order = [...was.keys()];
@@ -376,7 +423,7 @@ function keptWorld(was: ReadonlyMap<string, Ev>, next: ReadonlyMap<string, Ev>):
   let i = 0;
   for (const [id, e] of next) {
     const old = was.get(id);
-    const kept = old !== undefined && same(old, e) ? old : e;
+    const kept = old === undefined ? e : same(old, e) ? old : withKeptPeople(old, e);
     if (kept !== old || order[i] !== id) changed = true;
     out.set(id, kept);
     i += 1;
@@ -386,10 +433,66 @@ function keptWorld(was: ReadonlyMap<string, Ev>, next: ReadonlyMap<string, Ev>):
 
 const NOTHING_SEEN: SeenMarks = { since: 0, ids: {} };
 
+const FORBIDDEN = refused("forbidden", "仅发起人可执行此操作");
+const NOT_FOUND = refused("not_found", "未找到活动");
+
+const WHO_MAX = 512;
+const whoOk = (who: unknown): who is string =>
+  typeof who === "string" && who !== "" && who.length <= WHO_MAX && who.trim() === who && !hasControls(who);
+const failed = (who: string, error: ActionError): BatchPersonResult => ({ who, status: "failed", error });
+const done = (who: string): BatchPersonResult => ({ who, status: "ok" });
+const notOnList = (who: string): BatchPersonResult => failed(who, { code: "not_found", retryable: false, messageKey: "这个人不在名单上" });
+const conflict = (who: string, messageKey: string): BatchPersonResult => failed(who, { code: "conflict", retryable: false, messageKey });
+const distinct = (whos: readonly unknown[]): unknown[] => [...new Set(whos)];
+const named = (who: unknown): string => (typeof who === "string" ? who : typeof who);
+
+const eventKeyOk = (key: unknown): key is { readonly city: string; readonly event: string } =>
+  typeof key === "object" &&
+  key !== null &&
+  typeof (key as { city?: unknown }).city === "string" &&
+  typeof (key as { event?: unknown }).event === "string";
+
+type Rules = { -readonly [K in keyof SaveRulesInput["patch"]]: SaveRulesInput["patch"][K] };
+
+const isCheckinMode = (v: unknown): v is CheckinMode => v === "off" || v === "self" || v === "host";
+const badRule = (field: string, messageKey: string): ActionError<"invalid"> => ({ code: "invalid", field, retryable: false, messageKey });
+
+function readRules(patch: unknown): Rules | ActionError<"invalid"> {
+  if (typeof patch !== "object" || patch === null || Array.isArray(patch)) return badRule("patch", "这项不能在规则里修改");
+  const out: Rules = {};
+  for (const [field, value] of Object.entries(patch)) {
+    if (value === undefined) continue;
+    if (field === "approve" || field === "live") {
+      if (typeof value !== "boolean") return badRule(field, "请选择开启或关闭");
+      out[field] = value;
+    } else if (field === "plan") {
+      if (value !== null && !(typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= PLAN_MAX))
+        return badRule(field, "计划人数须为 1 到 999999 之间的整数");
+      out.plan = value;
+    } else if (field === "checkin") {
+      if (!isCheckinMode(value)) return badRule(field, "请选择签到方式");
+      out.checkin = value;
+    } else return badRule(field, "这项不能在规则里修改");
+  }
+  return out;
+}
+
+function changedRules(e: Ev, rules: Rules): EvFields {
+  return {
+    ...(rules.approve !== undefined && rules.approve !== e.approve ? { approve: rules.approve } : {}),
+    ...(rules.plan !== undefined && rules.plan !== e.plan ? { plan: rules.plan } : {}),
+    ...(rules.checkin !== undefined && rules.checkin !== e.checkin ? { checkin: rules.checkin } : {}),
+  };
+}
+
+const liveRecordFor = (e: Ev, on: boolean): boolean =>
+  e.capabilities.live.enabled !== on || (on && e.capabilities.live.source !== "record");
+
 export function eventsOf(ctx: Ctx): EventsModel {
   const initialCity = ctx.city.now();
   const cityDid = initialCity.did;
   const slice = ctx.projections.register(eventsUnit(cityDid));
+  const proofSlice = ctx.projections.register(eventsProofUnit(cityDid));
   const formSlice = ctx.projections.register(eventFormsUnit(cityDid));
   if (!initialCity.loaded) void ctx.city.refresh().catch(() => undefined);
 
@@ -459,14 +562,14 @@ export function eventsOf(ctx: Ctx): EventsModel {
   let lastTile: Tile = {};
 
   const snap = derive(
-    [slice, slice.status, formSlice, formSlice.status, ctx.city.source, localTick],
-    (data, status, formData, formStatus, view): EventsSnap => {
+    [slice, slice.status, proofSlice, formSlice, formSlice.status, ctx.city.source, localTick],
+    (data, status, proofs, formData, formStatus, view): EventsSnap => {
       const foldedSpaces = status.ready ? data.spaces(view) : undefined;
       if (status.ready) {
         const formVerifiedSince = formStatus.ready
           ? verifiedHostSinceOf(formData.fold(view).entries, verifiedEventSignalsOf(data.reviews, reviewersOf(view)))
           : undefined;
-        read = data.fold(view, formVerifiedSince);
+        read = data.fold(view, proofs, formVerifiedSince);
         for (const body of read.bodies.values()) if (body.coverFile) files.set(fileCid(body.coverFile), body.coverFile);
         if (keptFrom !== read) {
           world = keptWorld(world, read.world);
@@ -486,6 +589,8 @@ export function eventsOf(ctx: Ctx): EventsModel {
               members: new Set(view.residents),
               member: view.resident,
               reviewer: who !== "" && reviewersOf(view).has(who),
+              curators: new Set(view.holders.curator),
+              coordinators: new Set(view.holders.coordinator),
               allowVisitors: status.ready ? data.allowVisitors(view) : true,
               ...(foldedSpaces && foldedSpaces.spaces.length > 0 ? { spaces: foldedSpaces.spaces, spaceHolds: foldedSpaces.holds } : {}),
             };
@@ -550,7 +655,7 @@ export function eventsOf(ctx: Ctx): EventsModel {
   );
 
   const load = async (): Promise<void> => {
-    await Promise.all([unitReady(slice), unitReady(formSlice), localReady]);
+    await Promise.all([unitReady(slice), unitReady(proofSlice), unitReady(formSlice), localReady]);
     snap.getSnapshot();
     formsSnap.getSnapshot();
   };
@@ -570,6 +675,56 @@ export function eventsOf(ctx: Ctx): EventsModel {
     if (!isHost(x)) throw new Error("仅发起人可执行此操作");
     return x;
   };
+  const mayHost = (x: Ev): boolean => {
+    const who = me();
+    return who !== "" && x.archived !== true && (who === x.host || isHost(x, who));
+  };
+  const hostOf = async (key: unknown): Promise<Ev | ActionOutcome> => {
+    await load();
+    const x = eventKeyOk(key) ? read?.world.get(key.event) : undefined;
+    if (!eventKeyOk(key) || !x || x.polis !== key.city) return NOT_FOUND;
+    return mayHost(x) ? x : FORBIDDEN;
+  };
+  const everyone = (whos: unknown, error: ActionError): BatchGuestsOutcome => ({
+    items: Array.isArray(whos) ? distinct(whos).map((who) => failed(named(who), error)) : [],
+  });
+  const batch = async (
+    key: unknown,
+    whos: unknown,
+    one: (x: Ev, who: string) => Promise<BatchPersonResult>,
+  ): Promise<BatchGuestsOutcome> => {
+    if (!Array.isArray(whos)) return { items: [] };
+    if (!eventKeyOk(key)) return everyone(whos, { code: "invalid", field: "key", retryable: false, messageKey: "未找到活动" });
+    const x = await hostOf(key);
+    if ("ok" in x) return x.ok ? { items: [] } : everyone(whos, x.error);
+    const items: BatchPersonResult[] = [];
+    for (const who of distinct(whos)) {
+      if (!whoOk(who)) {
+        items.push(failed(named(who), { code: "invalid", field: "whos", retryable: false, messageKey: "这个身份号无效" }));
+        continue;
+      }
+      try {
+        items.push(await one(x, who));
+      } catch (err) {
+        items.push(failed(who, actionErrorOf(err)));
+      }
+    }
+    if (items.some((item) => item.status === "ok")) await load();
+    return { items };
+  };
+  const writeRules = async (x: Ev, fields: EvFields): Promise<void> => {
+    if (Object.keys(fields).length === 0) return;
+    const base = read?.bodies.get(x.id);
+    if (!base) throw new Error("未找到活动");
+    await write(x, bodyFor(fields, base, now()));
+  };
+  const writeCapability = (x: Pick<Ev, "id" | "polis">, capability: CapabilityId, enabled: boolean): Promise<void> =>
+    EventCapabilities.put(ctx.store, {
+      key: capabilityKey(x.id, capability),
+      to: x.polis,
+      body: { event: x.id, capability, enabled },
+    });
+  const unavailable = (err: unknown): ActionOutcome => ({ ok: false, error: actionErrorOf(err) });
   const write = async (e: Ev, body: EventBody): Promise<void> => {
     if (me() === e.host) await EventsTable.put(ctx.pod, { key: e.key, to: e.polis, body });
     else await Edits.put(ctx.store, { key: e.id, to: e.polis, body });
@@ -600,13 +755,12 @@ export function eventsOf(ctx: Ctx): EventsModel {
       space: hit.space,
       ...(spaceName === undefined ? {} : { spaceName }),
       holdId: hit.id,
-      title: hit.title,
       start: hit.start,
       end: hit.end,
       tz: rawZone,
       ...(hit.ref === "" ? {} : { ref: hit.ref }),
     };
-    throw Object.assign(refusal("与《{title}》（{time}）时间冲突", { title: hit.title, time }), { conflict });
+    throw Object.assign(refusal("该时段已被占用（{time}）", { time }), { conflict });
   };
   const spaceState = async (): Promise<{ readonly spaces: readonly CitySpace[]; readonly holds: readonly CityHold[] }> => {
     await unitReady(slice);
@@ -627,6 +781,13 @@ export function eventsOf(ctx: Ctx): EventsModel {
     void MarksTable.put(ctx.pod, { key, body: marks[key] }).catch(() => undefined);
   };
 
+  const finish = async (id: string, hosts: readonly string[] | null, on: readonly CapabilityId[]): Promise<Created> => {
+    const unfinished: ("hosts" | CapabilityId)[] = [];
+    if (hosts) await HostLists.put(ctx.store, { key: id, to: to(), body: { hosts } }).catch(() => unfinished.push("hosts"));
+    for (const capability of on) await writeCapability({ id, polis: to() }, capability, true).catch(() => unfinished.push(capability));
+    await load();
+    return { id, unfinished };
+  };
   const make = async (fields: EvFields): Promise<{ id: string; key: string }> => {
     const at = now();
     const file = await coverFile(fields.cover);
@@ -713,20 +874,17 @@ export function eventsOf(ctx: Ctx): EventsModel {
       if (moved) publish();
     },
 
-    async create(fields) {
+    async create(fields, capabilities = []) {
+      const on = withLive(capabilityIds(capabilities), fields.live);
       const { id } = await make(fields);
-      if (fields.hosts !== undefined) {
-        const clean = cleanHostEntries(fields.hosts);
-        const desired = clean.some(isAccountHost) ? clean : [me(), ...clean];
-        if (desired.length > 0 && (desired.length !== 1 || desired[0] !== me())) {
-          await HostLists.put(ctx.store, { key: id, to: to(), body: { hosts: desired } });
-        }
-      }
-      await load();
-      return id;
+      const clean = fields.hosts === undefined ? [] : cleanHostEntries(fields.hosts);
+      const desired = clean.some(isAccountHost) ? clean : [me(), ...clean];
+      const hosts = fields.hosts !== undefined && desired.length > 0 && (desired.length !== 1 || desired[0] !== me()) ? desired : null;
+      return finish(id, hosts, on);
     },
-    async copy(e, fields) {
+    async copy(e, fields, capabilities = []) {
       const like = fresh(e);
+      const on = withLive(capabilityIds(capabilities), fields.live ?? (like.live ? true : undefined));
       const start = fields.start ?? like.start;
       const shift = start - like.start;
       const { id } = await make({
@@ -739,16 +897,13 @@ export function eventsOf(ctx: Ctx): EventsModel {
         ...(like.tags.length ? { tags: like.tags } : {}),
         ...(like.link ? { link: like.link } : {}),
         ...(like.allDay ? { allDay: true } : {}),
-        ...(like.live ? { live: true } : {}),
         scope: like.scope,
         ...fields,
       });
       const raw =
         fields.hosts !== undefined ? cleanHostEntries(fields.hosts) : cleanHostEntries([me(), ...like.hosts.filter((x) => x !== me())]);
       const desired = raw.some(isAccountHost) ? raw : [me(), ...raw];
-      if (desired.length !== 1 || desired[0] !== me()) await HostLists.put(ctx.store, { key: id, to: to(), body: { hosts: desired } });
-      await load();
-      return id;
+      return finish(id, desired.length !== 1 || desired[0] !== me() ? desired : null, on);
     },
     async edit(e, patch) {
       await change(e, patch);
@@ -810,17 +965,34 @@ export function eventsOf(ctx: Ctx): EventsModel {
       await Joins.remove(ctx.store, { key: e.id, to: e.polis });
       await load();
     },
-    async decide(e, whos, ok, why = "") {
-      const x = mustHost(e);
-      const said = ok ? "" : clip(why.trim(), WHY_MAX);
-      for (const who of whos) {
+    async decide(input) {
+      const given: { key?: unknown; whos?: unknown; decision?: unknown; reason?: unknown; uncheck?: unknown } =
+        typeof input === "object" && input !== null ? input : {};
+      const decision = given.decision;
+      if (decision !== "approve" && decision !== "decline")
+        return everyone(given.whos, { code: "invalid", field: "decision", retryable: false, messageKey: "请选择通过或不通过" });
+      if (decision === "approve" && given.reason !== undefined)
+        return everyone(given.whos, { code: "invalid", field: "reason", retryable: false, messageKey: "通过时不附原因" });
+      if (given.uncheck !== undefined && (decision === "approve" || typeof given.uncheck !== "boolean"))
+        return everyone(given.whos, { code: "invalid", field: "uncheck", retryable: false, messageKey: "只有不通过时可一并撤销签到" });
+      const uncheck = given.uncheck === true;
+      const why = decision === "decline" && typeof given.reason === "string" ? clip(cleanLine(given.reason), WHY_MAX) : "";
+      return batch(given.key, given.whos, async (x, who) => {
+        const p = x.people.get(who);
+        if (!p) return notOnList(who);
+        if (decision === "approve" && (p.status === "going" || p.status === "checked")) return done(who);
+        if (decision === "decline" && p.status === "checked") {
+          if (!uncheck) return conflict(who, "已签到的人需先撤销签到");
+          await check(x, who, true);
+        }
+        const ok = decision === "approve";
         await Decisions.put(ctx.store, {
           key: `${x.id}~${who}`,
           to: x.polis,
-          body: { event: x.id, who, ok, ...(said === "" ? {} : { why: said }) },
+          body: { event: x.id, who, ok, ...(why === "" ? {} : { why }) },
         });
-      }
-      await load();
+        return done(who);
+      });
     },
     async checkIn(e, who, how: CheckHow = {}) {
       let x = mustHost(e);
@@ -858,11 +1030,15 @@ export function eventsOf(ctx: Ctx): EventsModel {
       await load();
       return true;
     },
-    async checkInMany(e, whos) {
-      const x = mustHost(e);
-      for (const who of whos) await check(x, who, false);
-      await load();
-      return true;
+    async checkInMany(input) {
+      return batch(input?.key, input?.whos, async (x, who) => {
+        const p = x.people.get(who);
+        if (!p) return notOnList(who);
+        if (p.status === "checked") return done(who);
+        if (p.status !== "going") return conflict(who, "需要主办审批通过后才能签到");
+        await check(x, who, false);
+        return done(who);
+      });
     },
     async undoCheck(e, who) {
       await check(mustHost(e), who, true);
@@ -873,19 +1049,15 @@ export function eventsOf(ctx: Ctx): EventsModel {
       await check(mustHost(e), who, true);
       await load();
     },
-    async uncheckMany(e, whos) {
-      const x = mustHost(e);
-      for (const who of whos) await check(x, who, true);
-      await load();
+    async uncheckMany(input) {
+      return batch(input?.key, input?.whos, async (x, who) => {
+        const p = x.people.get(who);
+        if (!p) return notOnList(who);
+        if (p.status !== "checked") return conflict(who, "这个人还没有签到");
+        await check(x, who, true);
+        return done(who);
+      });
     },
-    async review(e, ok, why = "") {
-      if (!reviewer()) throw new Error("仅本城策展人和协调者可审核活动");
-      open(e);
-      const said = ok ? "" : clip(why.trim(), 400);
-      await Reviews.put(ctx.store, { key: e.id, to: e.polis, body: { ok, ...(said === "" ? {} : { why: said }) } });
-      await load();
-    },
-
     async ticket(e) {
       fresh(e);
       return mintTicket((input, body) => ctx.keys.sign(input, body), me(), e.polis, e.id, now());
@@ -981,6 +1153,54 @@ export function eventsOf(ctx: Ctx): EventsModel {
       return taken;
     },
     pushTo: async () => notYet("cities"),
+
+    async setCapability(input) {
+      const { key, capability, enabled }: { key?: unknown; capability?: unknown; enabled?: unknown } =
+        typeof input === "object" && input !== null ? input : {};
+      if (!eventKeyOk(key)) return refused("invalid", "未找到活动", "key");
+      if (typeof capability !== "string" || !isCapabilityId(capability))
+        return refused("invalid", "这个能力不在本场可选范围内", "capability");
+      if (typeof enabled !== "boolean") return refused("invalid", "请选择开启或关闭", "enabled");
+      const x = await hostOf(key);
+      if ("ok" in x) return x;
+      try {
+        await writeCapability(x, capability, enabled);
+      } catch (err) {
+        return unavailable(err);
+      }
+      await load();
+      return { ok: true, data: undefined };
+    },
+
+    async saveRules(input) {
+      const given: { key?: unknown; patch?: unknown } = typeof input === "object" && input !== null ? input : {};
+      if (!eventKeyOk(given.key)) return refused("invalid", "未找到活动", "key");
+      const rules = readRules(given.patch);
+      if ("code" in rules) return { ok: false, error: rules };
+      const x = await hostOf(given.key);
+      if ("ok" in x) return x;
+      try {
+        await writeRules(x, changedRules(x, rules));
+        if (rules.live !== undefined && liveRecordFor(x, rules.live)) await writeCapability(x, "live", rules.live);
+      } catch (err) {
+        return unavailable(err);
+      }
+      await load();
+      return { ok: true, data: undefined };
+    },
+
+    async keepDraft(key, text) {
+      if (typeof key !== "string" || !DRAFT_KEY.test(key)) throw new Error("草稿无法保存");
+      if (typeof text !== "string" || text.length > DRAFT_MAX) throw new Error("草稿太长，无法保存");
+      if (text === "") await DraftTable.remove(ctx.pod, { key });
+      else await DraftTable.put(ctx.pod, { key, body: { text } });
+    },
+    async draft(key) {
+      if (typeof key !== "string" || !DRAFT_KEY.test(key)) return "";
+      const row = await DraftTable.get(ctx.pod, key);
+      return row?.body.text ?? "";
+    },
+
     async submitForm(options) {
       await load();
       const activeDef = foldedForms?.defs.get(options.def.id) ?? options.def;

@@ -6,7 +6,7 @@ import { lens } from "@pol/qr";
 import { hookOf } from "@pol/ui/testing";
 import { act } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { type Drawn, draw } from "./face.tsx";
+import { DEFAULT_APPS, type Drawn, draw } from "./face.tsx";
 import * as data from "./screens/data.ts";
 
 vi.hoisted(() => {
@@ -76,8 +76,17 @@ async function screen(
     me = data.ME,
     pref = {},
     closed,
+    city = CITY,
+    apps,
     act: doing,
-  }: { me?: string; pref?: Record<string, string>; closed?: number; act?: (box: HTMLElement) => Promise<void> | void } = {},
+  }: {
+    me?: string;
+    pref?: Record<string, string>;
+    closed?: number;
+    city?: typeof CITY & { readonly curators?: ReadonlySet<string> };
+    apps?: readonly string[];
+    act?: (box: HTMLElement) => Promise<void> | void;
+  } = {},
 ): Promise<{ page: string; sheet: string }> {
   const shut =
     closed === undefined
@@ -86,11 +95,12 @@ async function screen(
   const drawn: Drawn = await draw(sub, {
     me,
     events: data.EVENTS,
-    city: CITY,
+    city,
     pref,
     names: data.NAMES,
     now: data.AT,
     device: { lens },
+    ...(apps ? { apps } : {}),
     ...shut,
   });
   await settle();
@@ -122,6 +132,7 @@ const PAGES: Readonly<Record<string, () => Promise<string>>> = {
   "calendar-past": async () => (await screen("", { act: press("往期", () => document) })).page,
   mine: async () => (await screen("", { pref: { tab: "mine" } })).page,
   "mine-past": async () => (await screen("", { pref: { tab: "mine", when: "past" } })).page,
+  "home-curator": async () => (await screen("", { me: data.WALK, city: { ...CITY, reviewer: true, curators: new Set([data.WALK]) } })).page,
   guest: async () => (await screen("", { me: "" })).page,
   peek: async () => (await screen(`peek/${data.TEA}`)).page,
   public: async () => (await screen(data.RUN)).page,
@@ -155,10 +166,12 @@ const PAPERS: Readonly<Record<string, () => Promise<string>>> = {
   "sheet-map": async () => (await screen(data.RUN, { act: click(".ev-map") })).sheet,
   "sheet-cover": async () => (await screen(`${data.READING}/edit`, { act: press("上传图片", () => document) })).sheet,
   "sheet-style": async () => (await screen(`${data.READING}/edit`, { act: press("换样式", () => document) })).sheet,
-  "sheet-crew": async () => (await screen(`${data.READING}/edit`, { act: click(".ev-check li:last-child button") })).sheet,
+  "sheet-crew": async () => (await screen(`${data.READING}/manage/settings`, { act: click(".ev-settings-tab button.ev-mrow") })).sheet,
   "sheet-speaker": async () => (await screen(`${data.READING}/edit`, { act: click(".ev-ag li:last-child .ev-ag-m button") })).sheet,
   "sheet-going": async () => (await screen(`${data.READING}/manage/guests`, { act: press("直接加人", () => document) })).sheet,
-  "sheet-hosts": async () => (await screen(`${data.READING}/manage`, { act: press("添加发起人", () => document) })).sheet,
+  "sheet-jit": async () =>
+    (await screen("new", { apps: DEFAULT_APPS.filter((a) => a !== "live"), act: click('.ev-cap[data-cap="live"] .ev-cap-get') })).sheet,
+  "sheet-hosts": async () => (await screen(`${data.READING}/manage/settings`, { act: press("添加发起人", () => document) })).sheet,
 };
 
 const SHEETS: Readonly<Record<string, () => Promise<string>>> = {

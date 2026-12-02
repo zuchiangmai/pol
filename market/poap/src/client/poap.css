@@ -43,7 +43,7 @@
 }
 
 .poap-tab.on {
-  background: var(--ui-surface, var(--surface));
+  background: var(--ui-raised);
   color: var(--ui-ink, var(--ink));
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
 }
@@ -60,7 +60,7 @@
   gap: 12px;
   padding: 16px;
   border-radius: 16px;
-  background: var(--ui-surface, var(--surface));
+  background: var(--ui-raised);
   border: 1px solid var(--ui-line, var(--line));
 }
 
@@ -112,6 +112,17 @@
   color: #15803d;
 }
 
+.poap-pill svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  margin-inline-end: 3px;
+}
+
+.poap-mark {
+  white-space: nowrap;
+}
+
 .poap-claim-row {
   display: flex;
   gap: 8px;
@@ -149,7 +160,7 @@
   gap: 14px;
   padding: 18px;
   border-radius: 16px;
-  background: var(--ui-surface, var(--surface));
+  background: var(--ui-raised);
   border: 1px solid var(--ui-line, var(--line));
 }
 
@@ -293,17 +304,6 @@
   font-size: 14px;
 }
 
-.poap-slot-card {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 14px 16px;
-  border-radius: 14px;
-  border: 1px solid var(--ui-line, var(--line));
-  background: var(--ui-surface, var(--surface));
-  margin: 12px 0;
-}
-
 .poap-slot-head {
   display: flex;
   align-items: center;
@@ -314,13 +314,6 @@
 .poap-slot-head h4 {
   margin: 0;
   font-size: 14.5px;
-}
-
-.poap-slot-row {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  flex-wrap: wrap;
 }
 
 .poap-stamp-at {
@@ -501,4 +494,130 @@
 
 .poap-badge-at.sm .poap-badge-cap b {
   font-size: 9.5px;
+}
+
+.poap-tb {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.poap-tb-h {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.poap-tb-modes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.poap-tb-modes > legend {
+  float: left;
+  width: 100%;
+  padding: 0;
+  margin-bottom: 6px;
+  font-size: 12.5px;
+}
+
+.poap-tb-seg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-self: flex-start;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--ui-soft, var(--soft));
+}
+
+.poap-tb-seg > button {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 8px;
+  color: var(--ui-muted, var(--muted));
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.poap-tb-seg > button.on {
+  background: var(--ui-bg, var(--bg));
+  color: var(--ui-ink, var(--ink));
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--ui-ink) 10%, transparent);
+}
+
+.poap-tb-seg > button:focus-visible {
+  outline: 2px solid var(--ui-accent, var(--accent));
+  outline-offset: 2px;
+}
+
+.poap-tb > .ui-button {
+  align-self: flex-start;
+}
+
+.poap-code {
+  margin: 8px 0;
+  font-size: 32px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-align: center;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.poap-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ui-ink, var(--ink)) 3.5%, transparent);
+  color: var(--ui-ink, var(--ink));
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.poap-chip svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--ui-muted, var(--muted));
+}
+
+.poap-chip .m {
+  color: var(--ui-muted, var(--muted));
+  font-weight: 400;
+}
+
+.poap-sheet .ui-sheet-title {
+  overflow-wrap: anywhere;
+}
+
+.poap-code-open,
+.poap-held {
+  border: 0;
+  font-family: inherit;
+}
+
+.poap-code-open {
+  cursor: pointer;
+}
+
+.poap-code-open:focus-visible {
+  outline: 2px solid var(--ui-focus, var(--accent));
+  outline-offset: 2px;
+}
+
+.poap-guest {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
 }

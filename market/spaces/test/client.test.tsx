@@ -120,3 +120,49 @@ test("registers in main, translates thrown refusal to English, and tears down on
   expect(root.ui.has("spaces")).toBe(false);
   expect(root.slots.entriesOfSlot("main").some((entry) => entry.options.key === "spaces")).toBe(false);
 });
+
+interface AnyPlace {
+  register(options: object, component: unknown): () => void;
+  entriesOfSlot(name: string): readonly { readonly options: { readonly id?: string } }[];
+}
+
+const EmptyPage = (): null => null;
+
+test("空间's approval line and duty go into 活动's banner and duties once its page declares them, and leave with 空间", async () => {
+  await applyLanguages(["en"]);
+  root = new Context();
+  await root.plugin(ViewService);
+  await root.plugin(renderer);
+  await root.plugin(locale);
+  await framed(root);
+  await root.plugin(UiService);
+  await root.plugin(client);
+  const model: SpacesModel = {
+    sources: { board: cell(BOARD) },
+    tile: cell({}),
+    saveSpace: async () => "",
+    removeSpace: async () => {},
+    book: async () => "",
+    cancelHold: async () => {},
+    reviewHold: async () => ({ ok: true, data: undefined }),
+  };
+  const app = root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("spaces", model) }, "spaces"));
+  await app;
+  await vi.waitFor(() => expect(root.ui.has("spaces")).toBe(true));
+  const slots: AnyPlace = root.slots;
+  expect(slots.entriesOfSlot("events.banner")).toEqual([]);
+  slots.register(
+    {
+      name: "main",
+      key: "events",
+      children: { "events.banner": { kind: "list", scope: "root" }, "events.duties": { kind: "list", scope: "root" } },
+      inject: () => ({}),
+    },
+    EmptyPage,
+  );
+  await vi.waitFor(() => expect(slots.entriesOfSlot("events.banner").map((e) => e.options.id)).toEqual(["spaces"]));
+  expect(slots.entriesOfSlot("events.duties").map((e) => e.options.id)).toEqual(["spaces"]);
+  await app.dispose();
+  await vi.waitFor(() => expect(slots.entriesOfSlot("events.banner")).toEqual([]));
+  expect(slots.entriesOfSlot("events.duties")).toEqual([]);
+});

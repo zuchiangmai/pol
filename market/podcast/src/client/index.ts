@@ -1,4 +1,4 @@
-import { cell } from "@pol/app-kit";
+import { backTo, cell } from "@pol/app-kit";
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import type { PodcastModel, PodcastPlaces } from "../model.ts";
@@ -7,6 +7,7 @@ import { createFace, type Work } from "./face.ts";
 import { createNoise } from "./noise.ts";
 import { PodcastPage } from "./page.tsx";
 import { createPlayer } from "./player.ts";
+import { type PodcastEventFace, PodcastRecap } from "./recap.tsx";
 import { podcastStore } from "./store.ts";
 
 export const inject = ["slots", "model.podcast"];
@@ -29,6 +30,7 @@ export function apply(ctx: Context): void {
       deleteDraft: model.deleteDraft,
       addSounds: model.addSounds,
       importTapeTake: model.importTapeTake,
+      createEventDraft: model.createEventDraft,
       recordExport: model.recordExport,
       saveShow: model.saveShow,
       saveSoundKit: model.saveSoundKit,
@@ -57,7 +59,7 @@ export function apply(ctx: Context): void {
     "podcast.media",
   );
   void noise.fetchModel();
-  const face = createFace(model, actions, { recorder, player, inputs, work, noise });
+  const face = createFace(model, actions, { recorder, player, inputs, work, noise, backTo });
   const said = withSaid(
     {
       addFiles: face.addFiles,
@@ -84,5 +86,9 @@ export function apply(ctx: Context): void {
       { name: "main", key: "podcast", locale: "podcast", store, inject: () => ({ ...face, ...said }), children: PLACES },
       PodcastPage,
     ),
+  );
+  const eventFace: PodcastEventFace = { hooks: { events: model.sources.events } };
+  ctx.slots.inject("events.recap", () =>
+    ctx.slots.register({ name: "events.recap", id: "podcast", order: 40, locale: "podcast", inject: () => eventFace }, PodcastRecap),
   );
 }

@@ -1,3 +1,4 @@
+import { hostsEvent } from "@pol/app-kit";
 import { Qr } from "@pol/ui-kit/figures";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -7,20 +8,19 @@ import { evSlug } from "./kit.ts";
 
 const EVERY = 30;
 
-export function TicketSheet({ k, e, m, role, owner }: PageProps): ReactNode {
+export function TicketSheet({ k, e, m, view }: PageProps): ReactNode {
   const { t } = k;
+  const hosting = hostsEvent(view?.role ?? "");
   const slug = evSlug(k, e);
-  const p = e.people.get(k.me);
   let title: string;
   let body: ReactNode;
-  if (p?.status === "checked") {
+  if (view?.myCheckedIn) {
     title = t("已签到", { $ctx: "门票页：主办已经给我签了到" });
     body = (
       <>
         <div className="ev-line">
           <span className="ev-tag ok">{t("已签到", { $ctx: "门票页：主办已经给我签了到" })}</span>
         </div>
-        {k.renderSlot("events.poap", owner)}
         <a className="ev-sbtn primary wide" href={`/events/${slug}`}>
           {t("返回活动页")}
         </a>
@@ -29,14 +29,14 @@ export function TicketSheet({ k, e, m, role, owner }: PageProps): ReactNode {
   } else {
     let why = "";
     let no = false;
-    if (role === "host") why = t("你是发起人，不需要门票");
+    if (hosting) why = t("你是发起人，不需要门票");
     else if (m === "cancelled") why = t("活动已取消");
     else if (m === "after") why = t("活动已结束");
-    else if (p?.status === "pending") why = t("等待审批：发起人通过后才有门票");
-    else if (p?.status === "rejected") {
+    else if (view?.mySignup === "pending") why = t("等待审批：发起人通过后才有门票");
+    else if (view?.mySignup === "rejected") {
       no = true;
       why = t("未通过审批，暂无门票。可在活动页重新报名");
-    } else if (p?.status !== "going") why = t("尚未报名：报名后才有门票");
+    } else if (view?.mySignup !== "going") why = t("尚未报名：报名后才有门票");
     title = no
       ? t("未通过", { $ctx: "门票页标题：主办没通过我的报名" })
       : why
@@ -44,13 +44,13 @@ export function TicketSheet({ k, e, m, role, owner }: PageProps): ReactNode {
         : t("门票", { $ctx: "标题：本人出示给主办扫的门票" });
     body = why ? (
       <>
-        {no && p?.why ? (
+        {no && view?.myDecline ? (
           <p className="ev-door-why" dir="auto">
-            {p.why}
+            {view.myDecline}
           </p>
         ) : null}
         <p className={no ? "ev-sheet-meta" : "ev-door-why"}>{why}</p>
-        {role === "host" ? (
+        {hosting ? (
           <a className="ev-sbtn wide" href={`/events/${slug}/checkin`}>
             {t("去签到页")}
           </a>
@@ -61,7 +61,14 @@ export function TicketSheet({ k, e, m, role, owner }: PageProps): ReactNode {
     );
   }
   return (
-    <Sheet open onOpenChange={(on) => (on ? null : k.go(`/events/${slug}`))} title={title} closeLabel={t("关闭")} className="ev-sheet">
+    <Sheet
+      tone="warm"
+      open
+      onOpenChange={(on) => (on ? null : k.go(`/events/${slug}`))}
+      title={title}
+      closeLabel={t("关闭")}
+      className="ev-sheet"
+    >
       <div className="ev-ticket">{body}</div>
     </Sheet>
   );

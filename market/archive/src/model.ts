@@ -73,6 +73,8 @@ export interface ArcBlock {
   readonly in: readonly ArcConn[];
   readonly state: ArcState;
   readonly private: boolean;
+  /** Put into an event by someone who is no resident, coordinator or host of it, and not yet taken in by one who is. */
+  readonly waiting?: boolean;
   readonly sharer: ArcSharer;
   /** Written on this device and not yet kept by the city's host: the record, or a file it refers to. */
   readonly pending: boolean;

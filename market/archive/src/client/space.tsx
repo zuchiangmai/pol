@@ -12,7 +12,7 @@ import { KindIcon, Results } from "./home.tsx";
 import { monLabel, wall, weekday } from "./lib/ev.ts";
 import { canSelect } from "./lib/pick.ts";
 import { chanCodesOf, chanHref } from "./lib/routes.ts";
-import { cityBlocks, cityRows, personBlocks, personRows, previewOf, type Row, restCount, rowOf, subsOf } from "./lib/shelf.ts";
+import { cityBlocks, cityRows, itemsOf, personBlocks, personRows, previewOf, type Row, rowOf, subsOf } from "./lib/shelf.ts";
 import { countsOf, kindOf, roleOf, shownOf, viewOf, type WallCell } from "./lib/wall.ts";
 import { ago, CityMark, Meta, PersonMark, Seg } from "./parts.tsx";
 import { SelectBar, SelectButton, useSelecting } from "./select.tsx";
@@ -31,6 +31,18 @@ function noonInZone(key: string, tz: string): Date | undefined {
   const [y = Number.NaN, m = Number.NaN, d = Number.NaN] = key.split("-").map(Number);
   if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) return undefined;
   return new TZDate(y, m - 1, d, 12, tz);
+}
+
+function EventOn({ c, clear, t }: { readonly c: Chan; readonly clear: () => void; readonly t: T }): ReactNode {
+  return (
+    <div className="ar-ev-on">
+      <span className="ar-ev-on-k">{t("活动", { $ctx: "频道的种类标记" })}</span>
+      <b dir="auto">{c.title || t("未命名")}</b>
+      <button type="button" className="ar-ev-on-x" aria-label={t("清除活动筛选")} onClick={clear}>
+        <X size={13} aria-hidden="true" />
+      </button>
+    </div>
+  );
 }
 
 const whoAdds = (c: Chan, t: T): string =>
@@ -179,6 +191,8 @@ export function SpacePage({
   w,
   who,
   tabs,
+  event = "",
+  pickEvent,
   canNew,
   onNew,
   loadTapes,
@@ -195,6 +209,8 @@ export function SpacePage({
   readonly w: Archive;
   readonly who: string | null;
   readonly tabs: SpaceTabs | null;
+  readonly event?: string;
+  readonly pickEvent?: (id: string) => void;
   readonly canNew: boolean;
   readonly onNew: () => void;
   readonly loadTapes?: ArchiveFace["loadTapes"];
@@ -221,10 +237,14 @@ export function SpacePage({
     () => (who !== null ? personBlocks(w, who) : cityBlocks(w, hereId ? { id: hereId, member: hereMember } : null)),
     [w, who, hereId, hereMember],
   );
-  const rest = useMemo(
-    () => (who !== null ? 0 : restCount(w, { here: hereId ? { id: hereId, member: hereMember } : null, now: Date.now() })),
-    [w, who, hereId, hereMember],
-  );
+  const eventChan = event ? w.chans.get(event) : undefined;
+  const onEvent = eventChan?.kind === "event" ? eventChan : undefined;
+  const eventItems = useMemo(() => (onEvent ? itemsOf(w, onEvent) : []), [w, onEvent]);
+  const view = onEvent ? "blocks" : look.view;
+  const leaveEvent = (): void => {
+    select.stop();
+    pickEvent?.("");
+  };
   const [tagFilter, setTagFilter] = useState("");
   const [dayFilter, setDayFilter] = useState("");
   const [calOpen, setCalOpen] = useState(false);
@@ -236,7 +256,7 @@ export function SpacePage({
     const allDays = new Set<string>();
     let firstTz = "";
 
-    for (const b of blocks) {
+    for (const b of onEvent ? eventItems : blocks) {
       const bTags: string[] = [];
       const bDays: string[] = [];
       for (const conn of b.in) {
@@ -272,11 +292,12 @@ export function SpacePage({
       .map((x) => x.label);
 
     return { tagsByBlock, daysByBlock, tags, allDays, tz: firstTz || "UTC" };
-  }, [blocks, w.chans]);
+  }, [blocks, eventItems, onEvent, w.chans]);
 
   const filteredBlocks = useMemo(() => {
-    if (!tagFilter && !dayFilter) return blocks;
-    return blocks.filter((b: Block) => {
+    const from = onEvent ? eventItems : blocks;
+    if (onEvent || (!tagFilter && !dayFilter)) return from;
+    return from.filter((b: Block) => {
       if (tagFilter) {
         const bTags = blockEventMeta.tagsByBlock.get(b.id) ?? [];
         if (!bTags.some((x) => x.toLowerCase() === tagFilter.toLowerCase())) return false;
@@ -287,7 +308,7 @@ export function SpacePage({
       }
       return true;
     });
-  }, [blocks, tagFilter, dayFilter, blockEventMeta]);
+  }, [blocks, eventItems, onEvent, tagFilter, dayFilter, blockEventMeta]);
 
   const cells = useMemo(() => filteredBlocks.map((b): WallCell => ({ b, role: "plain", kind: kindOf(b), wide: false })), [filteredBlocks]);
   const counts = countsOf(cells);
@@ -309,7 +330,8 @@ export function SpacePage({
   const chanCodes = useMemo(() => chanCodesOf(w), [w]);
   const shared = { w, chanCodes, names, tapes: w.tapes, reports: w.reports, useFile, t };
 
-  const topics = rows.filter((r) => r.topic).length;
+  const topicRows = rows.filter((r) => r.topic);
+  const topics = topicRows.length;
   const count = (key: string, said: string): ReactNode => <span key={key}>{said}</span>;
   const counted = [count("chans", t("专题 {n} 个", { n: topics })), count("blocks", t("素材 {n} 件", { n: blocks.length }))];
   const search = (
@@ -355,18 +377,15 @@ export function SpacePage({
     );
   const chansView = (
     <>
-      {rows.length ? (
+      {topicRows.length ? (
         <div className="ar-rows">
-          {rows.map((r) => (
+          {topicRows.map((r) => (
             <SpaceRow key={r.chan.id} row={r} owner={who === null} slots={slots} {...shared} />
           ))}
         </div>
-      ) : who === null ? (
-        <p className="ar-none">{t("暂无素材")}</p>
       ) : who !== w.me ? (
         <p className="ar-none">{t("暂无专题")}</p>
       ) : null}
-      {rest ? <p className="ar-rest">{t("另有 {n} 场活动暂无素材", { n: rest })}</p> : null}
     </>
   );
   const eventDayDates = useMemo(
@@ -439,33 +458,39 @@ export function SpacePage({
       </div>
     ) : null;
 
-  const blocksView = blocks.length ? (
+  const pool = onEvent ? eventItems : blocks;
+  const blocksView = (
     <>
-      {blocksFilterBar}
-      {cells.length ? (
-        <div className="ar-sp-blocks">
-          <div className="ar-sp-look">
-            <h3 className="ar-wh-l">{t("查看")}</h3>
-            <Looks total={cells.length} counts={counts} on={kind} look={(k) => actions.setLook({ ...look, kind: k })} t={t} />
-          </div>
-          <Wall
-            w={w}
-            cells={shown}
-            tapes={w.tapes}
-            reports={w.reports}
-            pick={sel ? select.pick : undefined}
-            sel={sel}
-            names={names}
-            useFile={useFile}
-            t={t}
-          />
-        </div>
+      {onEvent ? <EventOn c={onEvent} clear={leaveEvent} t={t} /> : null}
+      {pool.length ? (
+        <>
+          {onEvent ? null : blocksFilterBar}
+          {cells.length ? (
+            <div className="ar-sp-blocks">
+              <div className="ar-sp-look">
+                <h3 className="ar-wh-l">{t("查看")}</h3>
+                <Looks total={cells.length} counts={counts} on={kind} look={(k) => actions.setLook({ ...look, kind: k })} t={t} />
+              </div>
+              <Wall
+                w={w}
+                cells={shown}
+                tapes={w.tapes}
+                reports={w.reports}
+                pick={sel ? select.pick : undefined}
+                sel={sel}
+                names={names}
+                useFile={useFile}
+                t={t}
+              />
+            </div>
+          ) : (
+            <p className="ar-none">{t("当前筛选下暂无素材")}</p>
+          )}
+        </>
       ) : (
-        <p className="ar-none">{t("当前筛选下暂无素材")}</p>
+        <p className="ar-none">{onEvent ? t("这场活动还没有资料") : who === null ? t("暂无素材") : t("暂无内容")}</p>
       )}
     </>
-  ) : (
-    <p className="ar-none">{who === null ? t("暂无素材") : t("暂无内容")}</p>
   );
   const bar = sel ? (
     <SelectBar
@@ -493,13 +518,14 @@ export function SpacePage({
                 ["chans", who === null ? t("专题", { $ctx: "空间页的看法：本城的活动和专题，一行一个" }) : t("专题")],
                 ["blocks", t("素材")],
               ]}
-              on={look.view}
+              on={view}
               pick={(v) => {
                 select.stop();
                 actions.setLook({ ...look, view: v });
+                if (onEvent && v === "chans") pickEvent?.("");
               }}
             />
-            {look.view === "blocks" && canSelect({ cells: cells.length, add: false, dests: w.dests.length }) ? (
+            {view === "blocks" && canSelect({ cells: cells.length, add: false, dests: w.dests.length }) ? (
               <SelectButton s={select} t={t} />
             ) : null}
             {canNew ? (
@@ -509,7 +535,7 @@ export function SpacePage({
               </Button>
             ) : null}
           </div>
-          {look.view === "blocks" ? blocksView : chansView}
+          {view === "blocks" ? blocksView : chansView}
           {bar}
         </>
       )}

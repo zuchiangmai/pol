@@ -1,3 +1,4 @@
+import { LIVE_GRACE_MS } from "@pol/app-kit";
 import { fmt } from "@pol/ui/helpers";
 import { zoneSuffix } from "@pol/ui-kit/zone-picker";
 import type { PlazaEvent } from "../model.ts";
@@ -57,7 +58,7 @@ export function whenOf(e: PlazaEvent, now: number, today: string, tomorrow: stri
 function phaseOf(e: PlazaEvent, now: number): "cancelled" | "ended" | "live" | "past" | "due" | "upcoming" {
   if (e.state === "cancelled") return "cancelled";
   if (e.state === "ended") return "ended";
-  if (e.state === "live") return now > e.end + 12 * HOUR ? "past" : "live";
+  if (e.state === "live") return now > e.end + LIVE_GRACE_MS ? "past" : "live";
   if (now > e.end) return "past";
   if (e.end - e.start > 36 * HOUR) return now >= e.start + 12 * HOUR ? "past" : now >= e.start ? "due" : "upcoming";
   if (now >= e.start) return "due";

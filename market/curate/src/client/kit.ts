@@ -1,6 +1,7 @@
 import { type FormReviewStatus, isAccountHost, isStandIn, type ResolvedFormDef } from "@pol/app-kit";
 import type { EntryProps, MainProps, RenderSlotOf, Source } from "@pol/ui";
 import type {} from "@pol/ui-city";
+import type {} from "@pol-market/events";
 import type { CurateCity, CurateEvent, CurateFormsSnap, CurateModel, CuratePlace, CurateSnap } from "../model.ts";
 import type { SheetSpec } from "./sheets.tsx";
 import type { CurateStoreProps } from "./store.ts";
@@ -63,8 +64,14 @@ export interface FillFace {
 
 /** What a fill is given in the place it fills: the owner's `sub` (a city's on 大使馆's today), its face and `t`. */
 export type FillProps = MainProps<FillFace, "curate">;
-/** What the line on an event's page is given in 活动's place: the event's id as `sub`, its face and `t`. */
-export type LinksProps = EntryProps<"events.curate", FillFace, never, "curate">;
+/** What 策展's lines on 活动's pages are handed: what it read, the time, and the way to review one event. */
+export interface EventsFace extends FillFace {
+  readonly reviewEvent: CurateModel["reviewEvent"];
+}
+/** What the review line on an event's role bar is given; React keeps the owner's `key` to itself, so the event is `sub`. */
+export type BannerProps = EntryProps<"events.banner", EventsFace, never, "curate">;
+/** What the row on 活动's home is given: the city and the person's role there. */
+export type DutyProps = EntryProps<"events.duties", EventsFace, never, "curate">;
 
 /** What every part of the page is handed: the words, the city and its events, the time, and the ways to act. */
 export interface Kit {

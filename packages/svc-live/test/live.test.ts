@@ -179,6 +179,23 @@ describe("svc-live blind-signature service", () => {
     });
   });
 
+  test("an anonymous reply keeps the thought it answers, signed with the rest, and a bad ref or a tampered one is refused", async () => {
+    const { provider, records, issuePass } = makeHarness();
+    const pass = await issuePass(ALICE, EVENT_A);
+    const key = "anonreply000001";
+    const text = "I see it differently";
+    const re = `${BOB}~first`;
+    const sig = signBlindAction(pass.aliasSk, { $type: "live/anon-say", event: EVENT_A, key, text, re });
+    const args = { event: EVENT_A, key, text, pub: pass.aliasPub, token: pass.token, sig };
+
+    await expect(provider.call("say", { ...args, re: `${BOB}~other` }, { to: CITY })).rejects.toMatchObject({ word: "deny" });
+    await expect(provider.call("say", args, { to: CITY })).rejects.toMatchObject({ word: "deny" });
+    await expect(provider.call("say", { ...args, re: "no-ref" }, { to: CITY })).rejects.toMatchObject({ word: "bad" });
+
+    await provider.call("say", { ...args, re }, { to: CITY });
+    expect(records.get(`live/say\0${key}`)).toEqual({ event: EVENT_A, text, re, anon: true, seat: toMultikey(pass.aliasPub) });
+  });
+
   test("rejects forged tokens, cross-event tokens, non-live events, and closed cities", async () => {
     const { provider, issuePass, setClosed } = makeHarness({ liveEvents: new Set([EVENT_A]) });
     const passA = await issuePass(ALICE, EVENT_A);

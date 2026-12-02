@@ -138,6 +138,7 @@ async function draw(sub: string, echoState: Echo = makeCoordinatorEcho(), overri
     shareCard: async (_r: EchoEventReport, ratio: string) => `data:image/png;base64,${ratio}`,
     keys: () => () => {},
     print: () => void asked.push(["print"]),
+    backTo: (fallback: string) => fallback,
     toast: (msg: string, bad?: boolean) => void said.push([msg, bad]),
     go: (to: string) => void went.push(to),
     sub,

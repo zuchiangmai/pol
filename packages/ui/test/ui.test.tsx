@@ -380,6 +380,38 @@ test("filesOf retries unresolved file CIDs once link/state comes up without wedg
   }
 });
 
+test("filesOf keeps the address a newer listener holds when an older source of the same file stops", async () => {
+  const ctx = new Context();
+  try {
+    let made = 0;
+    const revoked: string[] = [];
+    ctx.provide("files", {
+      show: async (cid: string) => {
+        made += 1;
+        const url = `blob:${cid}:${made}`;
+        return { url, release: () => revoked.push(url) };
+      },
+    });
+    const file = filesOf(ctx, 0);
+    const old = file("bafkreitestcid", "image/png");
+    const offOld = old.subscribe(() => undefined);
+    await vi.waitFor(() => expect(old.getSnapshot()).toBe("blob:bafkreitestcid:1"));
+    offOld();
+    const kept = file("bafkreitestcid", "image/png");
+    expect(kept).not.toBe(old);
+    const offKept = kept.subscribe(() => undefined);
+    await vi.waitFor(() => expect(kept.getSnapshot()).toBe("blob:bafkreitestcid:2"));
+    const offStale = old.subscribe(() => undefined);
+    offStale();
+    expect(file("bafkreitestcid", "image/png")).toBe(kept);
+    expect(kept.getSnapshot()).toBe("blob:bafkreitestcid:2");
+    expect(revoked).not.toContain("blob:bafkreitestcid:2");
+    offKept();
+  } finally {
+    await ctx.fiber.dispose();
+  }
+});
+
 test("filesOf releases idle object URLs after the grace window expires", async () => {
   vi.useFakeTimers();
   const ctx = new Context();

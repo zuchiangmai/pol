@@ -263,6 +263,10 @@ export function liveProvider(opts: LiveServiceOptions): Provider {
         const text = input.text.trim().slice(0, SAY_MAX);
         if (text === "") throw new SvcFailure("bad", "thought text is empty");
         if (!isKey(input.key)) throw new SvcFailure("bad", "invalid record key");
+        const re = input.re;
+        if (re !== undefined && (re === "" || re.length > THOUGHT_MAX || !re.includes("~"))) {
+          throw new SvcFailure("bad", "invalid thought ref");
+        }
 
         const { secretKey } = opts.store.keyPair();
         const seat = verifyPass(input.event, secretKey, input.pub, input.token, input.sig, {
@@ -270,11 +274,12 @@ export function liveProvider(opts: LiveServiceOptions): Provider {
           event: input.event,
           key: input.key,
           text,
+          ...(re === undefined ? {} : { re }),
         });
 
         const existing = opts.readCityRecord("live/say", input.key);
         if (existing) {
-          if (existing.seat === seat && existing.event === input.event && existing.text === text) {
+          if (existing.seat === seat && existing.event === input.event && existing.text === text && existing.re === re) {
             return { ref: `${opts.city}~${input.key}`, key: input.key };
           }
           throw new SvcFailure("deny", "record key already used");
@@ -284,6 +289,7 @@ export function liveProvider(opts: LiveServiceOptions): Provider {
         const word = await opts.putCityRecord("live/say", input.key, {
           event: input.event,
           text,
+          ...(re === undefined ? {} : { re }),
           anon: true,
           seat,
         });

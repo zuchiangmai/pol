@@ -1,8 +1,8 @@
-import { cell } from "@pol/app-kit";
+import { backTo, cell } from "@pol/app-kit";
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import type { LiveModel } from "../model.ts";
-import { LiveRecap, LiveReview, LiveSays } from "./boxes.tsx";
+import { LiveNext, LiveRecap, LiveReview, LiveStrip, LiveTools } from "./boxes.tsx";
 import type { LiveFace } from "./face.ts";
 import { LivePage } from "./page.tsx";
 import { liveStore } from "./store.ts";
@@ -67,6 +67,8 @@ export function apply(ctx: Context): void {
       like: model.like,
       hide: model.hide,
       restore: model.restore,
+      mark: model.mark,
+      unmark: model.unmark,
       seed: model.seed,
       seal: model.seal,
       draftAbout: model.draftAbout,
@@ -88,15 +90,22 @@ export function apply(ctx: Context): void {
     "live.follow",
   );
 
-  const face: LiveFace = { hooks: { live: model.sources.live, now }, ...acts, follow: follower(model, held) };
+  const face: LiveFace = {
+    hooks: { live: model.sources.live, now },
+    ...acts,
+    follow: follower(model, held),
+    backTo,
+  };
   const store = liveStore();
   ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "live", locale: "live", store, inject: () => face }, LivePage));
-  ctx.slots.inject("events.says", () =>
-    ctx.slots.register({ name: "events.says", id: "live", order: 10, locale: "live", inject: () => face }, LiveSays),
-  );
-  ctx.slots.inject("events.live", () =>
-    ctx.slots.register({ name: "events.live", id: "live", order: 10, locale: "live", inject: () => face }, LiveRecap),
-  );
+  const places = [
+    ["events.toolbox", LiveTools],
+    ["events.strip", LiveStrip],
+    ["events.next", LiveNext],
+    ["events.recap", LiveRecap],
+  ] as const;
+  for (const [name, part] of places)
+    ctx.slots.inject(name, () => ctx.slots.register({ name, id: "live", order: 10, locale: "live", inject: () => face }, part));
   ctx.slots.inject("curate.review", () =>
     ctx.slots.register({ name: "curate.review", id: "live", order: 10, locale: "live", inject: () => face }, LiveReview),
   );

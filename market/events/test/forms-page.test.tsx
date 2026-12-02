@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
 
-import { defaultHostApplyDef, type FoldedFormEntry, formDefKey } from "@pol/app-kit";
+import { CAPABILITIES_OFF, defaultHostApplyDef, type FoldedFormEntry, formDefKey } from "@pol/app-kit";
 import type { CityNow } from "@pol/ui";
 import { hookOf } from "@pol/ui/testing";
 import { act } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Ev, EvCity } from "../src/model.ts";
-import { type Drawn, draw, type Setting } from "./face.tsx";
+import { DEFAULT_APPS, type Drawn, draw, type Setting } from "./face.tsx";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
@@ -103,6 +103,7 @@ function sampleEvent(over: Partial<Ev> = {}): Ev {
     people: new Map(),
     checked: new Map(),
     atStart: new Set(),
+    capabilities: CAPABILITIES_OFF,
     ...over,
   };
 }
@@ -274,6 +275,7 @@ test("/events/host-apply submits host application and shows live office review s
 test("new event page gates unverified external hosts with inline vetting once and skips it once verified or for residents", async () => {
   const newVisitor = await open("new", {
     me: VISITOR,
+    apps: [...DEFAULT_APPS, "spaces"],
     city: {
       ...city,
       member: false,
@@ -298,7 +300,7 @@ test("new event page gates unverified external hosts with inline vetting once an
     },
     events: [],
     actions: {
-      create: async () => `${VISITOR}~created1`,
+      create: async () => ({ id: `${VISITOR}~created1`, unfinished: [] }),
       submitForm: async () => ({ id: `${VISITOR}~vet1`, key: "vet1" }),
     },
   });
@@ -327,7 +329,12 @@ test("new event page gates unverified external hosts with inline vetting once an
   await act(async () => (newVisitor.box.querySelector(".ev-go") as HTMLButtonElement).click());
   await settle();
 
-  expect(newVisitor.asked).toContainEqual(["create", expect.objectContaining({ title: "清迈声音共学", scope: "public" }), null]);
+  expect(newVisitor.asked).toContainEqual([
+    "create",
+    expect.objectContaining({ title: "清迈声音共学", scope: "public", space: "sp1" }),
+    null,
+    [],
+  ]);
   expect(newVisitor.asked).toContainEqual([
     "submitForm",
     expect.objectContaining({

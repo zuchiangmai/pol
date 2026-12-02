@@ -1,6 +1,7 @@
 import { Globe } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Combobox, type ComboboxItem } from "./combobox.tsx";
+import type { Tone } from "./tone.ts";
 import { countryOf } from "./zone-country.ts";
 import "@pol/ui-theme/tokens.css";
 import "./zone-picker.css";
@@ -123,9 +124,11 @@ export type ZonePickerProps = {
   placeholder?: string;
   lang?: string;
   className?: string;
+  /** A palette laid over the open list. */
+  tone?: Tone | undefined;
 };
 
-export function ZonePicker({ value, onChange, label, placeholder, lang = "zh-Hans", className }: ZonePickerProps) {
+export function ZonePicker({ value, onChange, label, placeholder, lang = "zh-Hans", className, tone }: ZonePickerProps) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const rows = useMemo<Row[]>(() => {
@@ -181,6 +184,7 @@ export function ZonePicker({ value, onChange, label, placeholder, lang = "zh-Han
       onEnter={() => pick(found[0]?.tz || "")}
       align="end"
       className="ui-zonepop"
+      tone={tone}
     />
   );
 }

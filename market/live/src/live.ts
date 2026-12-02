@@ -6,7 +6,6 @@ import {
   type Item,
   LIVE_PACK_TYPE,
   type LiveReport,
-  livePackBytes,
   localReady,
   newKey,
   type PAGE_SERVICES,
@@ -17,22 +16,50 @@ import { encode, signBytes } from "@pol/zu";
 import type { Live, LiveCity, LiveEvent, LiveModel, Room, RoomReport, RoomView, Thought, ViewDoc } from "./model.ts";
 import { SAY_MAX } from "./model.ts";
 import { PassBox } from "./pass.ts";
-import { type Asked, agreed, byNew, type Heard, missingOf, nextAsk, pendingOf, place, seatOrder, thoughtsOf } from "./place.ts";
-import { Hides, type Lean, Leans, Reports, type Say, Says, type ViewBody, Views } from "./records.ts";
-import { aboutPrompt, buildLivePack, cleanAbout, reportBodyFromPack } from "./report.ts";
+import { finished, isHost, moderates, RULES_FROM, stage } from "./phase.ts";
+import {
+  type Asked,
+  agreed,
+  byNew,
+  byTime,
+  type Heard,
+  missingOf,
+  nextAsk,
+  pendingOf,
+  place,
+  primerOf,
+  resolveThoughts,
+  seatOrder,
+  thoughtIds,
+  thoughtsOf,
+} from "./place.ts";
+import { Hides, type Lean, Leans, type Mark, Marks, Reports, type Say, Says, type ViewBody, Views } from "./records.ts";
+import { aboutPrompt, buildLivePack, cleanAbout, livePackBytes, reportBodyFromPack } from "./report.ts";
 import {
   AFTER_END,
   answerOf,
   BACKOFF_MS,
   CALLS_MAX,
+  freshOf,
   GAP_MS,
   goneOf,
+  learnIn,
+  learnOf,
+  learnPrompt,
   merge,
+  mostViews,
   OUT_TOKENS,
   outOf,
   pick,
-  stale,
+  SENT_MAX,
+  type Step,
+  settled,
+  sortIn,
+  sortPrompt,
+  sound,
+  stepOf,
   viewsPrompt,
+  voicesOf,
 } from "./summary.ts";
 import { liveUnit } from "./units.ts";
 
@@ -40,13 +67,27 @@ type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "files" | "data" | "rando
 
 /** What the room rejects with: its source words, which the page says in the person's language (withSaid). */
 export const REFUSED = {
-  resident: "仅本城居民可发表想法",
+  writer: "签到后才能写想法",
+  liker: "签到后才能点赞",
+  early: "活动开始后才能写想法",
+  late: "活动已结束，不能再写想法",
+  earlyLike: "活动开始后才能点赞",
+  lateLike: "活动已结束，不能再点赞",
   host: "仅发起人可执行此操作",
-  mine: "此条由另一位发起人隐藏，仅隐藏者可恢复",
+  mine: "此条由其他管理者隐藏，仅隐藏者可恢复",
+  selfLike: "不能给自己的想法点赞",
+  hiddenLike: "不能给已隐藏的想法点赞",
+  marked: "此条由其他管理者标记，仅标记者可撤回",
+  dup: "重复要指向本场的另一条想法",
   off: "本场活动未开启现场",
   closed: "这座城已关闭，不能再收入档案馆。",
   empty: "暂无可封存的想法",
   noAi: "尚未启用观点归纳",
+  resident: "仅本城居民可发表想法",
+  re: "要回应的想法已不可见",
+  elsewhere: "这条想法不在本场活动里",
+  kind: "只能标为无关或重复",
+  ring: "这样标记会让重复绕成一圈",
   noAnon: "本城尚未启用匿名现场，可切换署名发表",
   already: "已在另一台设备领取本场匿名通行证，可切换署名发表",
 } as const;
@@ -72,9 +113,29 @@ function hostState(e: Happening): LiveEvent["state"] {
   return e.body.state === "live" || e.body.state === "ended" ? e.body.state : "";
 }
 
-function eventOf(e: Happening, city: string, reviewers: readonly string[]): LiveEvent {
+interface RoomEvent extends LiveEvent {
+  readonly admitted: ReadonlySet<string>;
+  readonly checkedIn: ReadonlySet<string>;
+}
+
+const writes = (e: RoomEvent, who: string, residents: ReadonlySet<string>): boolean => {
+  if (who === "") return false;
+  if (isHost(e, who)) return true;
+  if (e.start < RULES_FROM && residents.has(who)) return true;
+  return e.admitted.has(who) && (!e.checkin || e.checkedIn.has(who));
+};
+
+function eventOf(
+  e: Happening,
+  city: string,
+  reviewers: readonly string[],
+  on: boolean,
+  who: string,
+  residents: ReadonlySet<string>,
+): RoomEvent {
   const review = e.standing === "on" || e.standing === "cancelled" ? "ok" : e.standing === "pending" ? "pending" : "no";
-  return {
+  const approved = e.approved ?? e.joined;
+  const room: RoomEvent = {
     id: e.ref,
     title: e.body.title,
     start: e.body.start,
@@ -87,53 +148,153 @@ function eventOf(e: Happening, city: string, reviewers: readonly string[]): Live
     state: hostState(e),
     hosts: e.hosts ?? [e.host],
     mods: [...new Set([...(e.body.mods ?? []), ...reviewers])],
-    going: new Set(e.joined),
-    here: new Set(e.seen),
-    ...(e.body.live === true ? { live: true } : {}),
+    going: e.joined.length,
+    approved: approved.length,
+    here: e.seen.length,
+    amGoing: e.joined.includes(who),
+    amApproved: approved.includes(who),
+    amHere: e.seen.includes(who),
+    admitted: new Set(approved),
+    checkedIn: new Set(e.seen),
+    canWrite: false,
+    checkin: e.body.checkin === "self" || e.body.checkin === "host",
+    ...(on ? { live: true } : {}),
+  };
+  return { ...room, canWrite: writes(room, who, residents) };
+}
+
+function unanswered(x: Thought): Thought {
+  const { re: _, ...rest } = x;
+  return rest;
+}
+
+interface Index {
+  readonly leans: ReadonlyMap<string, readonly Item<Lean>[]>;
+  readonly hides: ReadonlyMap<string, readonly Item<object>[]>;
+  readonly marks: ReadonlyMap<string, readonly Item<Mark>[]>;
+}
+
+function byKey<T>(items: readonly Item<T>[]): Map<string, Item<T>[]> {
+  const out = new Map<string, Item<T>[]>();
+  for (const item of items) {
+    const list = out.get(item.key);
+    if (list) list.push(item);
+    else out.set(item.key, [item]);
+  }
+  return out;
+}
+
+function leansOf(leans: readonly Item<Lean>[], city: string): Map<string, Item<Lean>[]> {
+  const out = new Map<string, Item<Lean>[]>();
+  for (const lean of leans) {
+    const k = lean.by === city && lean.body.thought !== undefined && lean.body.seat !== undefined ? lean.body.thought : lean.key;
+    const list = out.get(k);
+    if (list) list.push(lean);
+    else out.set(k, [lean]);
+  }
+  return out;
+}
+
+function likersOf(e: RoomEvent, leans: readonly Item<Lean>[] | undefined, residents: ReadonlySet<string>): Set<string> {
+  const liked = new Set<string>();
+  for (const lean of leans ?? []) {
+    if (lean.body.off === true) continue;
+    if (lean.by === e.polis && lean.body.seat !== undefined) {
+      if (lean.body.event === undefined || lean.body.event === e.id) liked.add(lean.body.seat);
+    } else if (writes(e, lean.by, residents)) liked.add(lean.by);
+  }
+  return liked;
+}
+
+function markOf(e: LiveEvent, marks: readonly Item<Mark>[] | undefined): Item<Mark> | undefined {
+  let best: Item<Mark> | undefined;
+  for (const m of marks ?? []) {
+    if (!moderates(e, m.by)) continue;
+    if (!best || m.at > best.at || (m.at === best.at && m.by > best.by)) best = m;
+  }
+  return best;
+}
+
+function endsOf(next: (id: string) => string | undefined): (id: string) => string | null {
+  const memo = new Map<string, string | null>();
+  return (id) => {
+    const path: string[] = [];
+    const on = new Set<string>();
+    let at = id;
+    let end: string | null;
+    for (;;) {
+      const known = memo.get(at);
+      if (known !== undefined) {
+        end = known;
+        break;
+      }
+      if (on.has(at)) {
+        end = null;
+        break;
+      }
+      path.push(at);
+      on.add(at);
+      const to = next(at);
+      if (to === undefined) {
+        end = at;
+        break;
+      }
+      at = to;
+    }
+    for (const k of path) memo.set(k, end);
+    return end;
   };
 }
 
-const moderates = (e: LiveEvent, who: string): boolean => who !== "" && (e.hosts.includes(who) || e.mods.includes(who));
+function ringsOf(ids: Iterable<string>, next: (id: string) => string | undefined): Set<string> {
+  const rings = new Set<string>();
+  const done = new Set<string>();
+  for (const id of ids) {
+    const path: string[] = [];
+    const at = new Map<string, number>();
+    let x: string | undefined = id;
+    while (x !== undefined && !done.has(x) && !at.has(x)) {
+      at.set(x, path.length);
+      path.push(x);
+      x = next(x);
+    }
+    const from = x === undefined ? undefined : at.get(x);
+    if (from !== undefined) for (const k of path.slice(from)) rings.add(k);
+    for (const k of path) done.add(k);
+  }
+  return rings;
+}
 
 function fold(
-  e: LiveEvent,
+  e: RoomEvent,
   says: readonly Item<Say>[],
-  leans: readonly Item<Lean>[],
-  hides: readonly Item<object>[],
+  index: Index,
   residents: ReadonlySet<string>,
   me: string,
   mySeat: string,
 ): Thought[] {
-  const likes = new Map<string, Set<string>>();
-  for (const lean of leans) {
-    if (lean.by === e.polis && typeof lean.body.thought === "string" && typeof lean.body.seat === "string") {
-      if (lean.body.event !== undefined && lean.body.event !== e.id) continue;
-      if (lean.body.off === true) continue;
-      const set = likes.get(lean.body.thought) ?? new Set<string>();
-      set.add(lean.body.seat);
-      likes.set(lean.body.thought, set);
-      continue;
-    }
-    if (!residents.has(lean.by) || lean.body.off === true) continue;
-    const set = likes.get(lean.key) ?? new Set<string>();
-    set.add(lean.by);
-    likes.set(lean.key, set);
-  }
-  const hidden = new Set(hides.filter((h) => moderates(e, h.by)).map((h) => h.key));
   const out = new Map<string, Thought>();
+  const marked = new Map<string, Mark>();
   for (const say of says) {
     if (say.body.event !== e.id) continue;
-    const cityAnon = say.by === e.polis && say.body.anon === true && typeof say.body.seat === "string" && say.body.seat !== "";
-    if (!cityAnon && !residents.has(say.by)) continue;
+    const seat = say.by === e.polis && say.body.anon === true ? (say.body.seat ?? "") : "";
+    const cityAnon = seat !== "";
+    if (!cityAnon && !writes(e, say.by, residents)) continue;
     const id = ref(say.by, say.key);
-    const text = say.body.text.trim().slice(0, SAY_MAX);
+    const text = say.body.text
+      .trim()
+      .slice(0, SAY_MAX)
+      .replace(/(?:\r?\n){3,}/g, "\n\n");
     if (text === "") continue;
-    const liked = likes.get(id) ?? new Set<string>();
-    const by = cityAnon ? (say.body.seat as string) : say.by;
+    const liked = likersOf(e, index.leans.get(id), residents);
+    const hidden = (index.hides.get(id) ?? []).some((h) => moderates(e, h.by));
+    const mark = markOf(e, index.marks.get(id));
+    if (mark) marked.set(id, mark.body);
+    const by = cityAnon ? seat : say.by;
     const isSeed = !cityAnon && say.body.seed === true;
     const isNamed = !cityAnon && say.body.named === true;
-    const countsSeat = cityAnon ? true : isSeed || isNamed ? false : !moderates(e, say.by);
-    const mine = cityAnon ? mySeat !== "" && by === mySeat : me !== "" && by === me;
+    const own = cityAnon || (!isSeed && !isNamed && !isHost(e, say.by));
+    const mine = cityAnon ? mySeat !== "" && seat === mySeat : me !== "" && say.by === me;
     out.set(id, {
       id,
       by,
@@ -141,15 +302,32 @@ function fold(
       text,
       likes: liked,
       ups: liked.size,
-      state: hidden.has(id) ? "hide" : "open",
+      state: hidden ? "hide" : "open",
+      own,
       anon: cityAnon,
-      seat: countsSeat,
       ...(isSeed ? { seed: true } : {}),
       mine,
+      liked: (me !== "" && liked.has(me)) || (mySeat !== "" && liked.has(mySeat)),
       pending: say.pending,
+      ...(say.body.re === undefined ? {} : { re: say.body.re }),
     });
   }
-  return [...out.values()];
+  const endOf = endsOf((id) => {
+    const m = marked.get(id);
+    return m?.as === "dup" && m.of !== undefined && out.has(m.of) ? m.of : undefined;
+  });
+  const rings = ringsOf(out.keys(), (id) => {
+    const re = out.get(id)?.re;
+    return re !== undefined && out.has(re) ? re : undefined;
+  });
+  return [...out.values()].map((said) => {
+    const x = said.re === undefined || (out.has(said.re) && !rings.has(said.id)) ? said : unanswered(said);
+    const as = marked.get(x.id)?.as;
+    if (as === "off") return { ...x, mark: "off" };
+    if (as !== "dup") return x;
+    const end = endOf(x.id);
+    return end === null || end === x.id ? x : { ...x, mark: "dup", dupOf: end };
+  });
 }
 
 /**
@@ -168,16 +346,27 @@ export function roomFrom(
 ): Room {
   const open = thoughts.filter((x) => x.state === "open").sort(byNew);
   const myIds = mySeat ? (me ? [mySeat, me] : [mySeat]) : me;
-  const placed = place(open, view, { here: e.here.size, me: myIds });
+  const placed = place(thoughts, view, { here: e.here, me: myIds });
   const size = new Map(placed.views.map((v) => [v.id, v.n]));
-  const views: RoomView[] = seatOrder(view?.views ?? []).map((v) => ({ ...v, n: size.get(v.id) ?? 0, says: thoughtsOf(open, v) }));
+  const views: RoomView[] = seatOrder(view?.views ?? []).map((v) => ({ ...v, n: size.get(v.id) ?? 0, says: thoughtsOf(thoughts, v) }));
+  const resolve = resolveThoughts(thoughts);
+  const aside = thoughtIds(resolve, view?.off ?? []);
+  const named = thoughtIds(resolve, view?.views.flatMap((v) => v.of) ?? []);
+  const left = view?.loose === undefined ? undefined : thoughtIds(resolve, view.loose);
+  const free = (x: Thought): boolean => x.mark === undefined;
+  const fits = (x: Thought, at: number): boolean => (left ? left.has(x.id) : x.at <= at);
   return {
     open,
+    flow: [...open].sort(byTime),
     hidden: thoughts.filter((x) => x.state === "hide").sort(byNew),
     placed,
     view,
     views,
-    agree: agreed(open, view),
+    agree: agreed(thoughts, view, placed.of),
+    off: open.filter((x) => x.mark === "off" || (view !== null && free(x) && x.own && aside.has(x.id))),
+    loose: view ? open.filter((x) => free(x) && x.own && fits(x, view.t) && !aside.has(x.id) && !named.has(x.id)) : [],
+    primer: primerOf(thoughts, open.filter(free), me, mySeat),
+    voices: voicesOf(outOf(thoughts), view),
     heard,
     pending,
     report,
@@ -188,12 +377,46 @@ export function roomFrom(
 const json = (v: unknown): string =>
   JSON.stringify(v, (_k, x: unknown) => (x instanceof Set ? [...x].sort() : x instanceof Map ? [...x.entries()] : x));
 
+const sameThought = (a: Thought, b: Thought): boolean =>
+  a.id === b.id &&
+  a.by === b.by &&
+  a.at === b.at &&
+  a.text === b.text &&
+  a.ups === b.ups &&
+  a.state === b.state &&
+  a.own === b.own &&
+  a.anon === b.anon &&
+  a.seed === b.seed &&
+  a.mine === b.mine &&
+  a.liked === b.liked &&
+  a.pending === b.pending &&
+  a.re === b.re &&
+  a.mark === b.mark &&
+  a.dupOf === b.dupOf &&
+  a.likes.size === b.likes.size &&
+  [...a.likes].every((who) => b.likes.has(who));
+
+const sameList = <T>(a: readonly T[] | undefined, b: readonly T[]): boolean =>
+  a !== undefined && a.length === b.length && a.every((x, i) => x === b[i]);
+
+interface Made {
+  readonly e: LiveEvent;
+  readonly thoughts: readonly Thought[];
+  readonly view: string;
+  readonly report: string;
+  readonly me: string;
+  readonly mySeat: string;
+  readonly heard: Room["heard"];
+  readonly pending: number;
+  readonly room: Room;
+}
+
 function keptMap<T>(was: ReadonlyMap<string, T>, next: ReadonlyMap<string, T>): ReadonlyMap<string, T> {
   const out = new Map<string, T>();
   let same = was.size === next.size;
   for (const [id, v] of next) {
     const before = was.get(id);
-    const keep = before !== undefined && json(before) === json(v);
+    const keep = before !== undefined && (before === v || json(before) === json(v));
     out.set(id, keep ? before : v);
     if (!keep) same = false;
   }
@@ -204,12 +427,13 @@ function kept(was: Live, next: Live): Live {
   const live: Live = {
     read: next.read,
     settled: next.settled,
+    syncing: next.syncing,
     me: next.me,
     city: json(was.city) === json(next.city) ? was.city : next.city,
     ai: next.ai,
     anon: next.anon === true,
     events: keptMap(was.events, next.events),
-    rooms: keptMap(was.rooms, next.rooms),
+    rooms: next.rooms.size === was.rooms.size && [...next.rooms].every(([id, r]) => was.rooms.get(id) === r) ? was.rooms : next.rooms,
   };
   return (Object.keys(live) as (keyof Live)[]).every((k) => live[k] === was[k]) ? was : live;
 }
@@ -217,10 +441,9 @@ function kept(was: Live, next: Live): Live {
 interface Read {
   readonly city: LiveCity;
   readonly me: string;
-  readonly residents: ReadonlySet<string>;
-  readonly events: ReadonlyMap<string, LiveEvent>;
+  readonly events: ReadonlyMap<string, RoomEvent>;
   readonly thoughts: ReadonlyMap<string, readonly Thought[]>;
-  readonly hides: readonly Item<object>[];
+  readonly index: Index;
   readonly views: readonly Item<ViewBody>[];
   readonly reports: readonly LiveReport[];
 }
@@ -231,10 +454,23 @@ interface Asking {
   calls: number;
   wait: number;
   asked: Asked;
+  failures: number;
+  redo: boolean;
+  inputs: Map<string, string>;
 }
 
 const NO_CITY: LiveCity = { id: "", name: "", resident: false, manage: false };
-const EMPTY: Live = { read: false, settled: false, me: "", city: NO_CITY, ai: false, anon: false, events: new Map(), rooms: new Map() };
+const EMPTY: Live = {
+  read: false,
+  settled: false,
+  syncing: false,
+  me: "",
+  city: NO_CITY,
+  ai: false,
+  anon: false,
+  events: new Map(),
+  rooms: new Map(),
+};
 const NO_THOUGHTS: readonly Thought[] = [];
 const NEVER: Asked = { post: -Infinity, ask: -Infinity, count: null, miss: "" };
 
@@ -255,11 +491,13 @@ export function liveOf(ctx: Ctx): LiveModel {
 
   let read: Read | undefined;
   let last: Live = EMPTY;
+  let known: ReadonlyMap<string, Thought> = new Map();
+  let made: ReadonlyMap<string, Made> = new Map();
   const asking = new Map<string, Asking>();
   const askingOf = (id: string): Asking => {
     let a = asking.get(id);
     if (!a) {
-      a = { busy: false, tried: Number.NEGATIVE_INFINITY, calls: 0, wait: 0, asked: NEVER };
+      a = { busy: false, tried: Number.NEGATIVE_INFINITY, calls: 0, wait: 0, asked: NEVER, failures: 0, redo: false, inputs: new Map() };
       asking.set(id, a);
     }
     return a;
@@ -267,10 +505,25 @@ export function liveOf(ctx: Ctx): LiveModel {
   const ai = () => ctx["svc.ai"];
   const liveSvc = () => ctx["svc.live"];
 
+  const viewsOf = (e: LiveEvent): Item<ViewBody>[] =>
+    (read?.views ?? []).filter((v) => v.key === e.id && v.body.event === e.id && moderates(e, v.by) && sound(v.body, v.at));
+  const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
   const viewOf = (e: LiveEvent): ViewDoc | null => {
-    const mine = (read?.views ?? []).filter((v) => v.key === e.id && v.body.event === e.id && moderates(e, v.by));
-    const best = mine.sort((a, b) => b.body.t - a.body.t || b.at - a.at)[0];
-    return best ? { t: best.body.t, n: best.body.n, views: best.body.views, agree: best.body.agree ?? "" } : null;
+    const best = viewsOf(e).sort((a, b) => b.body.t - a.body.t || b.at - a.at || compare(a.by, b.by) || compare(a.key, b.key))[0];
+    if (!best) return null;
+    const { t, n, views, agree, off, loose, full, most, last, readThrough } = best.body;
+    return {
+      t,
+      n,
+      views,
+      agree: agree ?? "",
+      off: off ?? [],
+      ...(loose === undefined ? {} : { loose }),
+      ...(full === undefined ? {} : { full }),
+      ...(most === undefined ? {} : { most }),
+      ...(readThrough === undefined ? {} : { readThrough }),
+      ...(last === true ? { last } : {}),
+    };
   };
   const reportOf = (e: LiveEvent): RoomReport | null => {
     const mine = (read?.reports ?? []).filter((r) => r.body.event === e.id && moderates(e, r.by));
@@ -282,6 +535,7 @@ export function liveOf(ctx: Ctx): LiveModel {
           title: best.body.title,
           about: best.body.about ?? "",
           archivedAt: best.body.archivedAt,
+          pending: best.pending,
         }
       : null;
   };
@@ -289,7 +543,7 @@ export function liveOf(ctx: Ctx): LiveModel {
   const openOf = (e: LiveEvent): Thought[] => thoughtsOfEvent(e).filter((x) => x.state === "open");
   const heardOf = (e: LiveEvent): Heard => {
     const view = viewOf(e);
-    const out = outOf(openOf(e));
+    const out = outOf(thoughtsOfEvent(e));
     const base = { seen: out.length, n: view?.n ?? null, gone: goneOf(view, out).length };
     const a = asking.get(e.id);
     const open = e.state !== "cancelled" && ctx.clock.now() <= e.end + AFTER_END && (a?.calls ?? 0) < CALLS_MAX;
@@ -307,10 +561,14 @@ export function liveOf(ctx: Ctx): LiveModel {
       return last;
     }
     const calendar = data.calendar(view);
+    const caps = data.capabilities(view);
     const mods = [...reviewersOf(view)];
-    const residents = new Set(view.residents);
     const who = view.me ?? "";
-    const events = new Map(calendar.map((e) => [e.ref, eventOf(e, to, mods)]));
+    const residents = new Set(view.residents);
+    const events = keptMap(
+      read?.events ?? new Map(),
+      new Map(calendar.map((e) => [e.ref, eventOf(e, to, mods, caps.get(e.ref)?.live.enabled === true, who, residents)])),
+    );
     const byEvent = new Map<string, Item<Say>[]>();
     for (const say of data.says) {
       const list = byEvent.get(say.body.event);
@@ -318,37 +576,67 @@ export function liveOf(ctx: Ctx): LiveModel {
       else byEvent.set(say.body.event, [say]);
     }
     const thoughts = new Map<string, readonly Thought[]>();
+    const seen = new Map<string, Thought>();
+    const same = (x: Thought): Thought => {
+      const was = known.get(x.id);
+      const out = was !== undefined && sameThought(was, x) ? was : x;
+      seen.set(x.id, out);
+      return out;
+    };
+    const index: Index = { leans: leansOf(data.leans, to), hides: byKey(data.hides), marks: byKey(data.marks) };
     for (const [id, list] of byEvent) {
       const e = events.get(id);
-      if (e) thoughts.set(id, fold(e, list, data.leans, data.hides, residents, who, passes.seatOf(to, who, id)));
+      if (!e) continue;
+      const folded = fold(e, list, index, residents, who, passes.seatOf(to, who, id)).map(same);
+      const before = read?.thoughts.get(id);
+      thoughts.set(id, before && sameList(before, folded) ? before : folded);
     }
+    known = seen;
     read = {
       city: { id: to, name: view.label, resident: view.resident, manage: who !== "" && view.holders.coordinator.includes(who) },
       me: who,
-      residents,
       events,
       thoughts,
-      hides: data.hides,
+      index,
       views: data.views,
       reports: data.reports,
     };
     const rooms = new Map<string, Room>();
+    const making = new Map<string, Made>();
     for (const e of read.events.values()) {
       const heard = heardOf(e);
+      const state = heard.state as Room["heard"];
+      const pending = pendingOf(heard);
+      const said = thoughtsOfEvent(e);
+      const doc = viewOf(e);
+      const report = reportOf(e);
       const mySeat = passes.seatOf(to, who, e.id);
-      rooms.set(
-        e.id,
-        roomFrom(e, thoughtsOfEvent(e), viewOf(e), read.me, heard.state as Room["heard"], pendingOf(heard), reportOf(e), mySeat),
-      );
+      const key = { view: json(doc), report: json(report) };
+      const was = made.get(e.id);
+      const same =
+        was !== undefined &&
+        was.e === e &&
+        was.thoughts === said &&
+        was.me === read.me &&
+        was.mySeat === mySeat &&
+        was.heard === state &&
+        was.pending === pending &&
+        was.view === key.view &&
+        was.report === key.report;
+      const room = same ? was.room : roomFrom(e, said, doc, read.me, state, pending, report, mySeat);
+      making.set(e.id, { e, thoughts: said, ...key, me: read.me, mySeat, heard: state, pending, room });
+      rooms.set(e.id, room);
     }
+    made = making;
     last = kept(last, {
       read: true,
       settled: true,
+      syncing: status.syncing === true,
       me: read.me,
       city: read.city,
       ai: ai() !== undefined,
       anon: liveSvc() !== undefined,
-      events: read.events,
+      events: new Map([...events].map(([id, { admitted: _admitted, checkedIn: _checkedIn, ...event }]) => [id, event])),
       rooms,
     });
     return last;
@@ -364,20 +652,45 @@ export function liveOf(ctx: Ctx): LiveModel {
   const host = (e: LiveEvent): void => {
     if (!moderates(e, me())) throw new Error(REFUSED.host);
   };
+  const writer = (e: LiveEvent, refused: string): void => {
+    const who = me();
+    if (who !== "" && !e.canWrite) throw new Error(refused);
+  };
+  const when = (e: LiveEvent, early: string, late: string): void => {
+    const at = stage(e, ctx.clock.now());
+    if (at === "early") throw new Error(early);
+    if (at === "over") throw new Error(late);
+  };
+  const inRoom = (e: LiveEvent, thought: string): Thought => {
+    const target = thoughtsOfEvent(e).find((x) => x.id === thought);
+    if (!target) throw new Error(REFUSED.elsewhere);
+    return target;
+  };
+  const ringsBack = (e: LiveEvent, thought: string, of: string): boolean => {
+    const seen = new Set<string>();
+    let at: string | undefined = of;
+    while (at !== undefined && !seen.has(at)) {
+      if (at === thought) return true;
+      seen.add(at);
+      const m: Mark | undefined = markOf(e, read?.index.marks.get(at))?.body;
+      at = m?.as === "dup" ? m.of : undefined;
+    }
+    return false;
+  };
   const notClosed = (): void => {
     if (ctx.city.source.getSnapshot().closed !== undefined) throw new Error(REFUSED.closed);
   };
-  const writeDirect = async (
+  const write = async (
     text: string,
     e: LiveEvent,
-    extra: { readonly named?: boolean; readonly seed?: boolean } = {},
+    extra: { readonly named?: boolean; readonly seed?: boolean; readonly re?: string } = {},
   ): Promise<void> => {
     const tx = text.trim().slice(0, SAY_MAX);
     if (tx === "") return;
-    if (!ctx.city.source.getSnapshot().resident) throw new Error(REFUSED.resident);
     const body: Say = {
       event: e.id,
       text: tx,
+      ...(extra.re === undefined ? {} : { re: extra.re }),
       ...(extra.named ? { named: true } : {}),
       ...(extra.seed ? { seed: true } : {}),
     };
@@ -406,38 +719,99 @@ export function liveOf(ctx: Ctx): LiveModel {
     const a = askingOf(id);
     const now = ctx.clock.now();
     const open = openOf(e);
-    a.asked = poke ? { post: now, ask: now, count: open.length, miss: missingOf(viewOf(e), open).join(",") } : { ...a.asked, ask: now };
+    a.asked = poke
+      ? { post: now, ask: now, count: open.length, miss: missingOf(viewOf(e), thoughtsOfEvent(e)).join(",") }
+      : { ...a.asked, ask: now };
     bump();
-    if (!poke || !moderates(e, me()) || heardOf(e).state !== "idle" || ctx.city.source.getSnapshot().closed !== undefined) return;
-    const out = outOf(open);
+    if (!poke || !e.live || !moderates(e, me()) || heardOf(e).state !== "idle" || ctx.city.source.getSnapshot().closed !== undefined)
+      return;
+    const out = outOf(thoughtsOfEvent(e));
     const prev = viewOf(e);
-    if (a.calls >= CALLS_MAX || now - a.tried < GAP_MS || now < a.wait || !stale(prev, out, now)) return;
+    if (a.calls >= CALLS_MAX || now - a.tried < GAP_MS || now < a.wait) return;
+    const most = mostViews(voicesOf(out, prev));
+    const done = finished(e, now);
+    const wanted = stepOf(prev, out, now, e.end, done);
+    const step: Step = wanted === "sort" && a.redo ? "whole" : wanted;
+    const locked = settled(prev, e.end, done);
+    const batch = step === "whole" ? pick(out) : step === "sort" ? freshOf(prev, out).slice(0, SENT_MAX) : [];
+    const phase = step === "whole" && done ? "final" : step;
+    const fingerprint = (items: readonly { readonly id: string }[]): string => JSON.stringify(items.map((x) => x.id));
+    const input = fingerprint(batch);
+    const due = step !== "" && a.inputs.get(phase) !== input;
+    const learnable = (v: ViewDoc | null) => (locked ? [] : learnOf(v, out, most));
+    const left = learnable(prev);
+    if (!due && (left.length === 0 || a.inputs.get("learn") === fingerprint(left))) return;
     const service = ai();
     if (!service) return;
     a.busy = true;
     a.tried = now;
-    a.calls += 1;
     bump();
     let made = false;
+    let attempted = false;
+    const chat = async (
+      step: string,
+      input: string,
+      messages: { role: string; content: string }[],
+    ): Promise<Record<string, unknown> | undefined> => {
+      attempted = true;
+      a.calls += 1;
+      const got = await service.call("chat", { messages, json: true, max: OUT_TOKENS, think: false });
+      a.inputs.set(step, input);
+      return answerOf(got.text);
+    };
     try {
-      const sent = pick(out);
-      const got = await service.call("chat", {
-        messages: viewsPrompt(e.title, sent, prev ? prev.views.map((v) => v.name) : []),
-        json: true,
-        max: OUT_TOKENS,
-        think: false,
-      });
-      const answer = answerOf(got.text);
-      const body = answer ? merge(viewOf(e), answer, sent, out.length, ctx.clock.now()) : undefined;
+      let body: ViewDoc | undefined;
+      if (due && step === "whole") {
+        const sent = batch;
+        const answer = await chat(phase, input, viewsPrompt(e.title, sent, prev ? prev.views.map((v) => v.name) : [], most, out));
+        body = answer ? merge(prev, answer, sent, out.length, ctx.clock.now(), most) : undefined;
+        if (body) a.redo = false;
+        if (body && prev?.readThrough) body = { ...body, readThrough: prev.readThrough };
+        if (body && done) body = { ...body, last: true };
+      } else if (due && step === "sort" && prev) {
+        const fresh = batch;
+        const answer = await chat(phase, input, sortPrompt(e.title, prev, out, fresh));
+        body = answer ? sortIn(prev, answer, fresh, out.length, ctx.clock.now()) : undefined;
+        if (!body) a.redo = true;
+        const through = fresh.at(-1);
+        if (body && through && out.length > SENT_MAX) body = { ...body, readThrough: { at: through.at, id: through.id } };
+      }
+      const base = step === "whole" ? undefined : (body ?? prev);
+      const loose = learnable(base ?? null);
+      if (base && loose.length > 0 && a.inputs.get("learn") !== fingerprint(loose) && a.calls < CALLS_MAX) {
+        try {
+          const answer = await chat("learn", fingerprint(loose), learnPrompt(e.title, base, loose, most - base.views.length, out));
+          if (answer) {
+            body = learnIn(base, answer, loose, out.length, ctx.clock.now(), most) ?? body;
+            made = Array.isArray(answer.views);
+          }
+        } catch {}
+      }
       if (body) {
-        const { agree, ...rest } = body;
-        await Views.put(ctx.store, { key: e.id, to: city(), body: { event: e.id, ...rest, ...(agree ? { agree } : {}) } });
+        const { agree, off, loose, ...rest } = body;
+        await Views.put(ctx.store, {
+          key: e.id,
+          to: city(),
+          body: {
+            event: e.id,
+            ...rest,
+            ...(agree ? { agree } : {}),
+            ...(off?.length ? { off: [...off] } : {}),
+            ...(loose === undefined ? {} : { loose: [...loose] }),
+          },
+        });
         made = true;
       }
     } catch {
     } finally {
       a.busy = false;
-      if (!made) a.wait = ctx.clock.now() + BACKOFF_MS;
+      if (made) {
+        a.failures = 0;
+        a.wait = 0;
+      } else if (attempted) {
+        a.failures += 1;
+        a.wait = ctx.clock.now() + BACKOFF_MS * 2 ** Math.min(a.failures - 1, 4);
+      }
       await localReady(slice);
       bump();
     }
@@ -451,24 +825,34 @@ export function liveOf(ctx: Ctx): LiveModel {
       const e = await eventAt(id);
       if (!e) return;
       if (!e.live) throw new Error(REFUSED.off);
+      when(e, REFUSED.early, REFUSED.late);
+      writer(e, REFUSED.writer);
+      const re = options?.re;
+      if (re !== undefined && !openOf(e).some((x) => x.id === re)) throw new Error(REFUSED.re);
       const svc = liveSvc();
       const wantAnon = options?.named === true ? false : options?.named === false ? true : svc !== undefined;
       if (!wantAnon) {
-        await writeDirect(tx, e, options?.named ? { named: true } : {});
+        await write(tx, e, { ...(options?.named ? { named: true } : {}), ...(re === undefined ? {} : { re }) });
         return;
       }
       notClosed();
       const pass = await ensurePass(e);
       if (!svc) throw new Error(REFUSED.noAnon);
       const key = randomBlindKey(ctx.random.bytes(16));
-      const sig = signBytes(pass.sk, encode({ $type: "live/anon-say", event: e.id, key, text: tx }));
-      await svc.call("say", { event: e.id, key, text: tx, pub: pass.pub, token: pass.token, sig });
+      const action = { $type: "live/anon-say", event: e.id, key, text: tx, ...(re === undefined ? {} : { re }) };
+      const sig = signBytes(pass.sk, encode(action));
+      await svc.call("say", { event: e.id, key, text: tx, ...(re === undefined ? {} : { re }), pub: pass.pub, token: pass.token, sig });
       await localReady(slice);
     },
     async like(id, thought, on) {
       const e = await eventAt(id);
       if (!e) return;
+      const target = inRoom(e, thought);
       if (!e.live) throw new Error(REFUSED.off);
+      when(e, REFUSED.earlyLike, REFUSED.lateLike);
+      writer(e, REFUSED.liker);
+      if (target.by === me() || target.mine === true) throw new Error(REFUSED.selfLike);
+      if (target.state === "hide") throw new Error(REFUSED.hiddenLike);
       const svc = liveSvc();
       if (svc && ctx.city.source.getSnapshot().resident) {
         notClosed();
@@ -496,6 +880,7 @@ export function liveOf(ctx: Ctx): LiveModel {
     async hide(id, thought) {
       const e = await eventAt(id);
       if (!e) return;
+      inRoom(e, thought);
       host(e);
       await Hides.put(ctx.store, { key: thought, to: city(), body: {} });
       await localReady(slice);
@@ -503,28 +888,57 @@ export function liveOf(ctx: Ctx): LiveModel {
     async restore(id, thought) {
       const e = await eventAt(id);
       if (!e) return;
+      inRoom(e, thought);
       host(e);
       const by = me();
-      const holders = (read?.hides ?? []).filter((h) => h.key === thought && moderates(e, h.by)).map((h) => h.by);
+      const holders = (read?.index.hides.get(thought) ?? []).filter((h) => moderates(e, h.by)).map((h) => h.by);
       if (holders.includes(by)) await Hides.remove(ctx.store, { key: thought, to: city() });
       await localReady(slice);
       if (holders.some((who) => who !== by)) throw new Error(REFUSED.mine);
     },
+    async mark(id, thought, as, of) {
+      const e = await eventAt(id);
+      if (!e) return;
+      if (as !== "off" && as !== "dup") throw new Error(REFUSED.kind);
+      inRoom(e, thought);
+      host(e);
+      let body: Mark = { as: "off" };
+      if (as === "dup") {
+        if (of === undefined || of === thought || !thoughtsOfEvent(e).some((x) => x.id === of)) throw new Error(REFUSED.dup);
+        if (ringsBack(e, thought, of)) throw new Error(REFUSED.ring);
+        body = { as, of };
+      }
+      await Marks.put(ctx.store, { key: thought, to: city(), body });
+      await localReady(slice);
+    },
+    async unmark(id, thought) {
+      const e = await eventAt(id);
+      if (!e) return;
+      inRoom(e, thought);
+      host(e);
+      const by = me();
+      const holders = (read?.index.marks.get(thought) ?? []).filter((m) => moderates(e, m.by)).map((m) => m.by);
+      if (holders.includes(by)) await Marks.remove(ctx.store, { key: thought, to: city() });
+      await localReady(slice);
+      if (holders.some((who) => who !== by)) throw new Error(REFUSED.marked);
+    },
     async seed(id, text) {
       const e = await eventAt(id);
       if (!e) return;
-      host(e);
+      if (!isHost(e, me())) throw new Error(REFUSED.host);
       if (!e.live) throw new Error(REFUSED.off);
-      await writeDirect(text, e, { seed: true });
+      if (stage(e, ctx.clock.now()) === "over") throw new Error(REFUSED.late);
+      await write(text, e, { seed: true });
     },
     async seal(id, input) {
       notClosed();
       const e = await eventAt(id);
       if (!e) return;
       host(e);
+      if (!e.live) throw new Error(REFUSED.off);
       const open = openOf(e);
       if (open.length === 0) throw new Error(REFUSED.empty);
-      const pack = buildLivePack(e, open, viewOf(e), ctx.clock.now());
+      const pack = buildLivePack(e, thoughtsOfEvent(e), viewOf(e), ctx.clock.now());
       const stored = await ctx.files.put(livePackBytes(pack), LIVE_PACK_TYPE);
       const prev = reportOf(e);
       const title = input?.title ?? prev?.title ?? "现场讨论";
@@ -541,9 +955,10 @@ export function liveOf(ctx: Ctx): LiveModel {
       const e = await eventAt(id);
       if (!e) return "";
       host(e);
+      if (!e.live) throw new Error(REFUSED.off);
       const service = ai();
       if (!service) throw new Error(REFUSED.noAi);
-      const pack = buildLivePack(e, openOf(e), viewOf(e), ctx.clock.now());
+      const pack = buildLivePack(e, thoughtsOfEvent(e), viewOf(e), ctx.clock.now());
       const got = await service.call("chat", {
         messages: aboutPrompt(e.title, pack),
         json: false,
@@ -559,11 +974,14 @@ export function liveOf(ctx: Ctx): LiveModel {
       const open = openOf(e);
       const step = nextAsk(
         heardOf(e),
-        { count: open.length, miss: missingOf(viewOf(e), open).join(",") },
+        { count: open.length, miss: missingOf(viewOf(e), thoughtsOfEvent(e)).join(",") },
         askingOf(id).asked,
         ctx.clock.now(),
       );
-      if (step) await ask(id, step === "post");
+      const now = ctx.clock.now();
+      if (viewsOf(e).some((v) => v.by !== me() && Math.abs(now - v.at) < GAP_MS)) return;
+      const due = moderates(e, me()) && stepOf(viewOf(e), outOf(thoughtsOfEvent(e)), now, e.end, finished(e, now)) !== "";
+      if (step || due) await ask(id, step === "post" || due);
     },
   };
 }

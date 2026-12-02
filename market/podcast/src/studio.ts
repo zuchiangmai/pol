@@ -1,7 +1,9 @@
 import {
   type AppContext,
+  calendarFromHeld,
   cell,
   derive,
+  eventDraftTag,
   extractTapeQuotes,
   type FoldedFormEntry,
   isPodcastSpace,
@@ -18,7 +20,10 @@ import {
   SpaceHolds,
   s,
   submitScreenedSpaceHold,
+  type Take,
   type TapeQuote,
+  type TranscriptFile,
+  v02FromHeld,
 } from "@pol/app-kit";
 import { sha256, toHex, utf8 } from "@pol/zu";
 import { applyEdit } from "./edit.ts";
@@ -33,6 +38,9 @@ import type {
   Edit,
   EpisodeDraft,
   ExportResult,
+  ImportedTapeTake,
+  PodcastEventRow,
+  PodcastEvents,
   PodcastModel,
   PodcastRoomBooking,
   PodcastRoomBookingInput,
@@ -49,7 +57,16 @@ import type {
 } from "./model.ts";
 import { pauseRuleOk } from "./pauses.ts";
 import { buildTranscriptSegs } from "./transcript.ts";
-import { podEpisodesUnit, podFormsUnit, podMaterialsUnit, podShowsUnit, podSpacesUnit, podTapeUnit, Shows } from "./units.ts";
+import {
+  podEpisodesUnit,
+  podEventsUnit,
+  podFormsUnit,
+  podMaterialsUnit,
+  podShowsUnit,
+  podSpacesUnit,
+  podTapeUnit,
+  Shows,
+} from "./units.ts";
 
 type PodcastRequired = (typeof PAGE_SERVICES)[number] | "data" | "files";
 type PodcastOptional = "svc.stt";
@@ -195,6 +212,24 @@ const KitStore = local("pod/kit", KitSchema);
 
 const LOUDNESS = new Set([-16, -14, -23]);
 
+const eventDraftId = (event: string): string => `ev-${eventDraftTag(event)}`;
+
+function readableTakes(tapes: readonly ImportedTapeTake[], shown: ReadonlyMap<string, Take>, me: string): Map<string, ImportedTapeTake[]> {
+  const out = new Map<string, ImportedTapeTake[]>();
+  for (const take of tapes) {
+    if (!take.eventRef || take.partCids.length === 0) continue;
+    if (take.by !== me && !shown.has(`arc:${take.by}~${take.key}`)) continue;
+    const list = out.get(take.eventRef) ?? [];
+    list.push(take);
+    out.set(take.eventRef, list);
+  }
+  return out;
+}
+
+function sameEventRow(a: PodcastEventRow, b: PodcastEventRow): boolean {
+  return a.title === b.title && a.start === b.start && a.cancelled === b.cancelled && a.takes === b.takes && a.durationMs === b.durationMs;
+}
+
 function showGuid(seed: string): string {
   const hex = toHex(sha256(utf8(`pol-podcast-guid:${seed}`)));
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
@@ -248,6 +283,7 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
   const episodesSlice = ctx.projections.register(podEpisodesUnit(initialCity));
   const tapesSlice = ctx.projections.register(podTapeUnit(initialCity));
   const materialsSlice = ctx.projections.register(podMaterialsUnit(initialCity));
+  const eventsSlice = ctx.projections.register(podEventsUnit(initialCity));
   const spacesSlice = ctx.projections.register(podSpacesUnit(initialCity));
   const formsSlice = ctx.projections.register(podFormsUnit(initialCity));
 
@@ -610,7 +646,7 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
   };
 
   void ctx.city.refresh().catch(() => undefined);
-  void loadLocal().catch(() => undefined);
+  const loaded = loadLocal().catch(() => undefined);
 
   let last: PodcastSnapshot | undefined;
   const studio = derive(
@@ -740,6 +776,99 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
     unread: false,
   }));
 
+  let lastEvents: PodcastEvents = { loaded: false, rows: new Map() };
+  const events = derive(
+    [eventsSlice, eventsSlice.status, tapesSlice, materialsSlice, ctx.city.source],
+    (held, status, tapes, matFold, city): PodcastEvents => {
+      if (!status.ready) return lastEvents;
+      const readable = readableTakes(tapes, matFold.resolve(city).takesByItemId, city.me ?? "");
+      const rows = new Map<string, PodcastEventRow>();
+      for (const h of calendarFromHeld(held, city, v02FromHeld(held, city.did))) {
+        const takes = readable.get(h.ref);
+        if (!takes) continue;
+        const row: PodcastEventRow = {
+          event: h.ref,
+          title: h.body.title,
+          start: h.body.start,
+          cancelled: h.standing === "cancelled",
+          takes: takes.length,
+          durationMs: takes.reduce((sum, t) => sum + t.durationMs, 0),
+        };
+        const was = lastEvents.rows.get(h.ref);
+        rows.set(h.ref, was && sameEventRow(was, row) ? was : row);
+      }
+      const kept = lastEvents.loaded && rows.size === lastEvents.rows.size && [...rows].every(([k, v]) => lastEvents.rows.get(k) === v);
+      if (!kept) lastEvents = { loaded: true, rows };
+      return lastEvents;
+    },
+  );
+
+  const takeText = async (take: ImportedTapeTake): Promise<TranscriptFile | undefined> => {
+    if (!take.transcriptCid) return undefined;
+    const bytes = await ctx.files.read(take.transcriptCid);
+    return bytes ? readTranscript(bytes) : undefined;
+  };
+
+  const withTake = (d: EpisodeDraft, take: ImportedTapeTake, now: number, text: TranscriptFile | undefined): EpisodeDraft => {
+    const session = newId("s");
+    let at = 0;
+    const assets: Asset[] = take.partCids.map((p, i) => {
+      const asset: Asset = {
+        id: newId("a"),
+        name: take.partCids.length > 1 ? `${take.title} ${i + 1}` : take.title,
+        kind: "voice",
+        speaker: "",
+        session,
+        offsetMs: at,
+        source: "tape",
+        cid: p.cid,
+        mime: p.mime,
+        size: p.size,
+        durationMs: p.durMs,
+        peaks: [],
+        muted: false,
+      };
+      at += p.durMs;
+      return asset;
+    });
+    const importedSegs: TranscriptSeg[] = (text?.segs ?? [])
+      .map((x) => {
+        const fromMs = Math.max(0, Math.round(x.t));
+        const dur = x.d > 0 ? Math.round(x.d) : 1500;
+        return {
+          id: newId("t"),
+          session,
+          fromMs,
+          toMs: Math.min(at, Math.max(fromMs + 400, fromMs + dur)),
+          speaker: x.sp.trim() || "1",
+          text: x.text.trim().slice(0, 500),
+        };
+      })
+      .filter((x) => x.text);
+    const hasText = importedSegs.length > 0 || (take.speakers && Object.keys(take.speakers).length > 0);
+    const nextTranscript: Transcript | undefined = hasText
+      ? {
+          segs: [...(d.transcript?.segs ?? []), ...importedSegs],
+          speakers: { ...(take.speakers ?? {}), ...(d.transcript?.speakers ?? {}) },
+          ...(d.transcript?.lang ? { lang: d.transcript.lang } : {}),
+        }
+      : d.transcript;
+    return {
+      ...d,
+      assets: [...d.assets, ...assets],
+      sessions: [...d.sessions, { id: session, at: take.start, durationMs: at }],
+      clips: [...d.clips, { id: newId("c"), session, fromMs: 0, toMs: at }],
+      chapters: [
+        ...d.chapters,
+        ...take.marks.map((m) => ({ id: newId("m"), session, atMs: Math.max(0, Math.min(at, m.atMs)), title: m.text.slice(0, 160) })),
+      ],
+      ...(nextTranscript ? { transcript: nextTranscript } : {}),
+      title: d.title || take.title.slice(0, 120),
+      editedAt: now,
+      updatedAt: now,
+    };
+  };
+
   const storeAsset = async (bytes: Uint8Array, mime: string, path: string): Promise<StoredAsset> => {
     const kept = await ctx.files.put(bytes, mime);
     return { cid: kept.cid, hash: toHex(sha256(bytes)), mime, size: kept.size, path };
@@ -804,7 +933,7 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
   };
 
   return {
-    sources: { studio, tile },
+    sources: { studio, tile, events },
 
     async saveShow(input: ShowInput): Promise<void> {
       const city = ctx.city.now();
@@ -896,76 +1025,32 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
     async importTapeTake(draftId: string, takeKey: string): Promise<void> {
       const take = studio.getSnapshot().tapeTakes.find((t) => t.key === takeKey);
       if (!take) throw refusal("未找到这场录音");
+      if (take.partCids.length === 0) throw refusal("这场录音没有声音");
       const now = ctx.clock.now();
-      const session = newId("s");
-      let at = 0;
-      const assets: Asset[] = take.partCids.map((p, i) => {
-        const asset: Asset = {
-          id: newId("a"),
-          name: take.partCids.length > 1 ? `${take.title} ${i + 1}` : take.title,
-          kind: "voice",
-          speaker: "",
-          session,
-          offsetMs: at,
-          source: "tape",
-          cid: p.cid,
-          mime: p.mime,
-          size: p.size,
-          durationMs: p.durMs,
-          peaks: [],
-          muted: false,
-        };
-        at += p.durMs;
-        return asset;
-      });
-      if (assets.length === 0) throw refusal("这场录音没有声音");
+      const text = await takeText(take);
+      await change(draftId, (d) => withTake(d, take, now, text));
+    },
 
-      let importedSegs: TranscriptSeg[] = [];
-      if (take.transcriptCid) {
-        const bytes = await ctx.files.read(take.transcriptCid);
-        const parsed = bytes ? readTranscript(bytes) : undefined;
-        if (parsed) {
-          importedSegs = parsed.segs
-            .map((x) => {
-              const fromMs = Math.max(0, Math.round(x.t));
-              const dur = x.d > 0 ? Math.round(x.d) : 1500;
-              return {
-                id: newId("t"),
-                session,
-                fromMs,
-                toMs: Math.min(at, Math.max(fromMs + 400, fromMs + dur)),
-                speaker: x.sp.trim() || "1",
-                text: x.text.trim().slice(0, 500),
-              };
-            })
-            .filter((x) => x.text);
-        }
-      }
-
-      await change(draftId, (d) => {
-        const hasText = importedSegs.length > 0 || (take.speakers && Object.keys(take.speakers).length > 0);
-        const nextTranscript: Transcript | undefined = hasText
-          ? {
-              segs: [...(d.transcript?.segs ?? []), ...importedSegs],
-              speakers: { ...(take.speakers ?? {}), ...(d.transcript?.speakers ?? {}) },
-              ...(d.transcript?.lang ? { lang: d.transcript.lang } : {}),
-            }
-          : d.transcript;
-        return {
-          ...d,
-          assets: [...d.assets, ...assets],
-          sessions: [...d.sessions, { id: session, at: take.start, durationMs: at }],
-          clips: [...d.clips, { id: newId("c"), session, fromMs: 0, toMs: at }],
-          chapters: [
-            ...d.chapters,
-            ...take.marks.map((m) => ({ id: newId("m"), session, atMs: Math.max(0, Math.min(at, m.atMs)), title: m.text.slice(0, 160) })),
-          ],
-          ...(nextTranscript ? { transcript: nextTranscript } : {}),
-          title: d.title || take.title.slice(0, 120),
-          editedAt: now,
-          updatedAt: now,
-        };
+    async createEventDraft(event: string): Promise<string> {
+      await loaded;
+      await localReady(eventsSlice).catch(() => undefined);
+      const row = events.getSnapshot().rows.get(event);
+      if (!row) throw refusal("这场活动没有你能用的录音");
+      const id = eventDraftId(event);
+      if (draftsCell.getSnapshot().some((d) => d.id === id)) return id;
+      const city = ctx.city.now();
+      const takes =
+        readableTakes(tapesSlice.getSnapshot(), materialsSlice.getSnapshot().resolve(city).takesByItemId, city.me ?? "").get(event) ?? [];
+      const ordered = [...takes].sort((a, b) => a.start - b.start || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+      const texts = await Promise.all(ordered.map(takeText));
+      if (draftsCell.getSnapshot().some((d) => d.id === id)) return id;
+      const now = ctx.clock.now();
+      const draft = ordered.reduce((d, take, i) => withTake(d, take, now, texts[i]), {
+        ...blankDraft(id, now),
+        title: row.title.slice(0, 120),
       });
+      await put(draft);
+      return id;
     },
 
     async bin(draftId: string): Promise<void> {

@@ -141,7 +141,10 @@ test("direct booking, review request, conflict rejection, and deterministic conc
   await curDevice.settle();
   expect(curModel.tile.getSnapshot()).toEqual({ waiting: 1 });
 
-  await curModel.reviewHold("did:zu:bob~req1", true);
+  expect(await curModel.reviewHold({ city: "did:zu:city", holdId: "did:zu:bob~req1", decision: "approve" })).toEqual({
+    ok: true,
+    data: undefined,
+  });
   expect(curModel.tile.getSnapshot()).toEqual({});
   expect(curModel.sources.board.getSnapshot().holds.map((h) => [h.id, h.standing])).toEqual([["did:zu:bob~req1", "ok"]]);
 });
@@ -240,7 +243,7 @@ test("cross-plugin coordination: events read spaces/conflicts and appear on the 
       tz: "UTC",
       scope: "public",
     }),
-  ).rejects.toThrow("与《已有预订》（08:20–09:20）时间冲突");
+  ).rejects.toThrow("该时段已被占用（08:20–09:20）");
 });
 
 test("spacesUnit is order-invariant and ignores unrelated records", () => {
@@ -456,7 +459,7 @@ test("spaceFormsUnit is order-invariant and spaces reviewHold inspects screening
     outline: "https://example.org/ep-outline",
   });
 
-  await model.reviewHold(bobHoldId, true);
+  expect(await model.reviewHold({ city, holdId: bobHoldId, decision: "approve" })).toEqual({ ok: true, data: undefined });
   await reviewer.settle();
   let boardMid = model.sources.board.getSnapshot();
   expect(boardMid.holds.find((h) => h.id === bobHoldId)?.standing).toBe("ok");
@@ -472,7 +475,10 @@ test("spaceFormsUnit is order-invariant and spaces reviewHold inspects screening
     }),
   ).rejects.toThrow("该时段已有安排");
 
-  await model.reviewHold(bobHoldId, false, "补充嘉宾授权说明后再试");
+  expect(await model.reviewHold({ city, holdId: bobHoldId, decision: "decline", reason: "补充嘉宾授权说明后再试" })).toEqual({
+    ok: true,
+    data: undefined,
+  });
   await reviewer.settle();
   boardMid = model.sources.board.getSnapshot();
   expect(boardMid.holds.find((h) => h.id === bobHoldId)).toMatchObject({
@@ -500,5 +506,58 @@ test("spaceFormsUnit is order-invariant and spaces reviewHold inspects screening
   });
   const memberModel = member.model<SpacesModel>("spaces");
   await member.settle();
-  await expect(memberModel.reviewHold(bobHoldId, true)).rejects.toThrow("仅协调者或策展人可审核");
+  expect(await memberModel.reviewHold({ city, holdId: bobHoldId, decision: "approve" })).toMatchObject({
+    ok: false,
+    error: { code: "forbidden" },
+  });
+});
+
+test("a space review that took hold is not reported as failed when the screening write fails, and the screening follows it", async () => {
+  const city = "did:zu:city";
+  const reviewer = start(spacesApp, {
+    me: "did:zu:ada",
+    roles: ["coordinator"],
+    residents: ["did:zu:ada", "did:zu:bob"],
+    now: NOW,
+    offline: true,
+  });
+  const model = reviewer.model<SpacesModel>("spaces");
+  await reviewer.settle();
+  const podId = await model.saveSpace({ name: "隔音播客室", kind: "room", rule: "review", screenForm: "space-screen:podcast" });
+  const holdId = "did:zu:bob~h-pod";
+  reviewer.seed("did:zu:bob", {
+    type: "space/hold",
+    key: "h-pod",
+    to: city,
+    at: NOW - 5_000,
+    body: { space: podId, start: NOW + H, end: NOW + 2 * H, title: "对谈", from: "podcast", screen: true },
+  });
+  reviewer.seed("did:zu:bob", {
+    type: "form/entry",
+    key: "en-pod",
+    to: city,
+    at: NOW - 5_000,
+    body: {
+      form: "space-screen:podcast",
+      target: holdId,
+      ref: holdId,
+      at: NOW - 5_000,
+      answers: { topic: "田野录音", background: "两位" },
+    },
+  });
+  await reviewer.settle();
+  expect(model.sources.board.getSnapshot().screenEntries?.get(holdId)?.status).toBe("wait");
+
+  const write = reviewer.ctx.store.write.bind(reviewer.ctx.store);
+  vi.spyOn(reviewer.ctx.store, "write").mockImplementation(async (input) => {
+    if (input.type === "form/review") throw new Error("screening write failed");
+    return write(input);
+  });
+  expect(await model.reviewHold({ city, holdId, decision: "decline", reason: "补充大纲" })).toEqual({ ok: true, data: undefined });
+  await reviewer.settle();
+  const board = model.sources.board.getSnapshot();
+  expect(reviewer.records("form/review")).toHaveLength(0);
+  expect(board.holds.find((h) => h.id === holdId)).toMatchObject({ standing: "no", why: "补充大纲" });
+  expect(board.screenEntries?.get(holdId)).toMatchObject({ status: "no", note: "补充大纲" });
+  vi.restoreAllMocks();
 });

@@ -518,8 +518,22 @@ export interface Echo {
   readonly jobs: ReadonlyMap<string, EchoJobView>;
 }
 
+/** One event's echo in a line for its recap: what the city made of it, how often it was mentioned outside, and what waits to be judged. */
+export interface EchoRecapRow {
+  readonly event: string;
+  readonly inCity: number;
+  readonly outside: number;
+  readonly pending: number;
+}
+
+/** The recap lines, by event ref: only for events with echo switched on while the city runs its echo service. */
+export interface EchoRecap {
+  readonly loaded: boolean;
+  readonly rows: ReadonlyMap<string, EchoRecapRow>;
+}
+
 export interface EchoModel {
-  readonly sources: { readonly echo: Source<Echo>; readonly pref: Source<EchoPref> };
+  readonly sources: { readonly echo: Source<Echo>; readonly pref: Source<EchoPref>; readonly recap: Source<EchoRecap> };
   setPref<K extends keyof EchoPref>(key: K, value: EchoPref[K]): Promise<void>;
   /** Saves category, tags, official accounts, links, and queries for an event (host or coordinator). */
   saveSeed(event: string, seed: Partial<EchoSeed>): Promise<void>;

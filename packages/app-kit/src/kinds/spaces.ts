@@ -5,7 +5,7 @@ import type { AppServices } from "../context.ts";
 import { type Item, newKey, type RecordType, record } from "../record.ts";
 import { refusal } from "../refusal.ts";
 import { type Infer, s } from "../schema.ts";
-import { calendarOf, eventRecordsOf, type Happening, heldByType } from "./events.ts";
+import { calendarOf, eventRecordsOf, type Happening, heldByType, type SyncState } from "./events.ts";
 import { type ResolvedFormDef, submitFormEntry, validateFormAnswers } from "./forms.ts";
 import { parseHeld, v02FromHeld } from "./v02.ts";
 
@@ -42,6 +42,9 @@ export type SpaceHoldBody = Infer<typeof SpaceHoldBody>;
 const SpaceReviewBody = s.object({
   ok: s.boolean(),
   why: s.optional(s.string(400)),
+  space: s.optional(s.string(200)),
+  start: s.optional(s.int()),
+  end: s.optional(s.int()),
 });
 export type SpaceReviewBody = Infer<typeof SpaceReviewBody>;
 
@@ -115,6 +118,15 @@ function isExcludedEvent(ev: Happening): boolean {
 
 function newer<T>(a: Item<T>, b: Item<T>): boolean {
   return a.at > b.at || (a.at === b.at && compareCid(a.cid, b.cid) > 0);
+}
+
+function judged(rev: Item<SpaceReviewBody> | undefined, space: string, start: number, end: number): Item<SpaceReviewBody> | undefined {
+  if (!rev) return undefined;
+  const { body } = rev;
+  if (body.space !== undefined && body.space !== space) return undefined;
+  if (body.start !== undefined && body.start !== start) return undefined;
+  if (body.end !== undefined && body.end !== end) return undefined;
+  return rev;
 }
 
 function normPlace(text: string): string {
@@ -285,9 +297,27 @@ export function foldSpaces(
   const candidates: Candidate[] = [];
   const linkedEventRefs = new Set<string>();
   const excludedEventRefs = new Set<string>();
+  const slotOf = new Map<
+    string,
+    { readonly space: CitySpace; readonly start: number; readonly end: number; readonly hosts: ReadonlySet<string> }
+  >();
   for (const ev of input.events ?? []) {
-    if (isExcludedEvent(ev)) excludedEventRefs.add(ev.ref);
+    if (isExcludedEvent(ev)) {
+      excludedEventRefs.add(ev.ref);
+      continue;
+    }
+    const sp =
+      (ev.body.space ? spaceById.get(ev.body.space) : undefined) ?? (ev.body.place ? spaceByName.get(normPlace(ev.body.place)) : undefined);
+    if (!sp) continue;
+    const start = ev.body.start;
+    const end = ev.body.end && ev.body.end > start ? ev.body.end : start + DEFAULT_SPACE_HOLD_MS;
+    slotOf.set(ev.ref, { space: sp, start, end, hosts: new Set(ev.hosts ?? [ev.host]) });
   }
+  const standsFor = (h: Item<SpaceHoldBody>, ref: string): boolean => {
+    const slot = slotOf.get(ref);
+    if (!slot) return false;
+    return slot.hosts.has(h.by) && slot.space.id === h.body.space && slot.start === h.body.start && slot.end === h.body.end;
+  };
 
   for (const h of input.holds) {
     if (h.body.ref && excludedEventRefs.has(h.body.ref)) continue;
@@ -295,8 +325,9 @@ export function foldSpaces(
     const title = h.body.title.trim();
     if (!sp || title === "" || !(h.body.end > h.body.start)) continue;
     const id = `${h.by}~${h.key}`;
-    if (h.body.ref) linkedEventRefs.add(h.body.ref);
-    const rev = latestReview.get(id);
+    const ref = h.body.ref && standsFor(h, h.body.ref) ? h.body.ref : "";
+    if (ref !== "") linkedEventRefs.add(ref);
+    const rev = judged(latestReview.get(id), sp.id, h.body.start, h.body.end);
     const byOfficer = officers.has(h.by);
     const needsReview = h.body.screen === true || Boolean(sp.screenForm);
     let baseStanding: HoldStanding;
@@ -334,7 +365,7 @@ export function foldSpaces(
       reviewBy: rev?.by ?? "",
       reviewAt: rev?.at ?? 0,
       from: h.body.from ?? "",
-      ref: h.body.ref ?? "",
+      ref,
       screen: h.body.screen === true,
       eventHold: false,
       pending: h.pending || rev?.pending === true,
@@ -342,25 +373,30 @@ export function foldSpaces(
   }
 
   for (const ev of input.events ?? []) {
-    if (isExcludedEvent(ev)) continue;
-    if (linkedEventRefs.has(ev.ref)) continue;
-    const sp =
-      (ev.body.space ? spaceById.get(ev.body.space) : undefined) ?? (ev.body.place ? spaceByName.get(normPlace(ev.body.place)) : undefined);
-    if (!sp) continue;
-    const start = ev.body.start;
-    const end = ev.body.end && ev.body.end > start ? ev.body.end : start + DEFAULT_SPACE_HOLD_MS;
+    const slot = slotOf.get(ev.ref);
+    if (!slot || linkedEventRefs.has(ev.ref)) continue;
+    const { space: sp, start, end } = slot;
     const title = ev.body.title.trim();
     if (title === "") continue;
     const id = `ev:${ev.ref}`;
-    const rev = latestReview.get(id);
+    const rev = judged(latestReview.get(id), sp.id, start, end);
     let baseStanding: HoldStanding;
     let priority = 1;
     if (rev) {
       baseStanding = rev.body.ok ? "ok" : "no";
       priority = 0;
-    } else if (ev.standing === "on") {
+    } else if (ev.host === city.did && ev.body.src !== undefined && ev.standing === "on") {
       baseStanding = "ok";
       priority = 1;
+    } else if (sp.screenForm) {
+      baseStanding = "wait";
+      priority = 3;
+    } else if (officers.has(ev.host)) {
+      baseStanding = "ok";
+      priority = 1;
+    } else if (sp.rule === "direct") {
+      baseStanding = "ok";
+      priority = 2;
     } else {
       baseStanding = "wait";
       priority = 3;
@@ -452,6 +488,47 @@ export function matchCitySpace(spaces: readonly CitySpace[] | undefined, place: 
   const key = normPlace(place);
   if (key === "") return undefined;
   return spaces.find((s) => normPlace(s.name) === key);
+}
+
+/** Where an event's managed space stands: the hold that counts for it and the newest office review of that hold. */
+export type EventSpaceStatus = Readonly<{
+  spaceId: string;
+  spaceName: string;
+  rule: SpaceRule;
+  holdId: string;
+  standing: HoldStanding;
+  why?: string;
+  sync: SyncState;
+}>;
+
+/**
+ * The space status of the event at `eventRef`, from folded spaces (foldSpaces): the newest explicit `space/hold` that a
+ * host of the event signed for its current space and time (time, then id), else the hold the event makes itself
+ * (`ev:<ref>`); its standing already carries the newest review by a space officer, and an approved event does not
+ * approve its space, save one the city took in from Social Layer and listed, which holds it at once. Undefined when
+ * the event holds no managed space.
+ */
+export function eventSpaceStatus(folded: Pick<FoldedSpaces, "spaces" | "holds">, eventRef: string): EventSpaceStatus | undefined {
+  let hold: CityHold | undefined;
+  let derived: CityHold | undefined;
+  for (const h of folded.holds) {
+    if (h.eventHold) {
+      if (h.id === `ev:${eventRef}`) derived = h;
+    } else if (h.ref === eventRef && (!hold || h.at > hold.at || (h.at === hold.at && h.id > hold.id))) hold = h;
+  }
+  const chosen = hold ?? derived;
+  if (!chosen) return undefined;
+  const space = folded.spaces.find((sp) => sp.id === chosen.space);
+  if (!space) return undefined;
+  return {
+    spaceId: space.id,
+    spaceName: space.name,
+    rule: space.rule,
+    holdId: chosen.id,
+    standing: chosen.standing,
+    ...(chosen.why === "" ? {} : { why: chosen.why }),
+    sync: chosen.pending ? "pending" : "synced",
+  };
 }
 
 /** First accepted hold on `spaceId` overlapping `[start, end)`, falling back to `DEFAULT_SPACE_HOLD_MS` when `end` is omitted and ignoring `holdId` or event `ref`. */
@@ -627,7 +704,10 @@ function ignoreOpt(
   return typeof ignore === "string" ? { eventRef: ignore } : ignore;
 }
 
-/** Finds the first conflicting accepted hold across one or more candidate time slots. */
+/**
+ * Finds the first conflicting accepted hold across one or more candidate time slots. With `anonymous` the message says
+ * only when the space is taken, never the title of what holds it.
+ */
 export function findSpaceConflict(
   t: SpaceTranslate,
   holds: readonly CityHold[],
@@ -635,6 +715,7 @@ export function findSpaceConflict(
   slots: readonly SpaceSlot[],
   tz: string | number,
   ignore?: string | { readonly holdId?: string; readonly eventRef?: string },
+  options?: { readonly anonymous?: boolean },
 ): SpaceConflictInfo | undefined {
   if (!space || holds.length === 0) return undefined;
   const ignoreArg = ignoreOpt(ignore);
@@ -645,9 +726,13 @@ export function findSpaceConflict(
     if (!hit) continue;
     const effectiveTz = typeof tz === "number" ? tz : safeZone(tz || hit.tz);
     const timeText = formatHoldSpan(hit.start, hit.end, effectiveTz);
-    const message =
-      i > 0 && slot.day
-        ? t("{date} 与《{title}》（{time}）时间冲突", { date: slot.day, title: hit.title, time: timeText })
+    const dated = i > 0 && slot.day !== undefined && slot.day !== "";
+    const message = options?.anonymous
+      ? dated
+        ? t("{date} 该时段已被占用（{time}）", { date: slot.day ?? "", time: timeText })
+        : t("该时段已被占用（{time}）", { time: timeText })
+      : dated
+        ? t("{date} 与《{title}》（{time}）时间冲突", { date: slot.day ?? "", title: hit.title, time: timeText })
         : t("与《{title}》（{time}）时间冲突", { title: hit.title, time: timeText });
     return {
       hold: hit,

@@ -34,6 +34,7 @@ market/<应用>/
 | 界面插件 `src/client/` | 页面里，受信的代码，随 pol 发布 | 登记组件、接浏览器的能力 | `market/bulletin/src/client/index.ts`、`market/clock/src/client/index.ts` |
 
 - `npm run build:market` 只打 `src/index.ts`：界面那一面不进应用包，进了就报错（`scripts/build-market.ts`）。
+- 目录 `index.json` 的 `fills` 由 `build:market` 从 `src/client/index.ts` 的 `ctx.slots.register({ name })` 读出：名字写成字面量、不带插值的模板字符串，或 `for (const [name, …] of 表)` 里表中的字面量；读不出名字就报错，注释和别的元组不算。打开一个应用时，名册顺带挂上填它地方的已装应用（`packages/apps/src/index.ts` 的 `activate`）。
 - 界面插件随页面发布：在 `packages/bundle-page/src/modules.ts` 加一行 `"@pol-market/<应用>/client": () => import("@pol-market/<应用>/client")`。
 - 界面插件的行不用写：名册装上一个发布者是 `pol` 的应用时，在它的行旁边加一行 `app-<ID>-ui`，名字是 `@pol-market/<应用>/client`，行上写 `inject: ["model.<应用>"]`（`packages/apps/src/index.ts`）。应用起来、交出模型，这一行才起来；应用卸了，模型没了，它自己停，登记跟着撤。没装的应用不加这一行，它的界面代码也不下载。（装载器先导入行的模块、再等行上的 `inject`，`vendor/cordis-loader` 的 `entry.ts`；所以不把每个应用的界面行都放进组合包。）
 - 发布者不是 `pol` 的应用不能交模型：门在 `show` 里拒绝（`packages/views/src/index.ts`）。别人发布的应用照旧交数据树（`ctx.views.register("app.page", …)`），由外壳 `ui-tree` 画。
@@ -103,6 +104,30 @@ export function apply(ctx: Context): void {
 - 外壳的顶栏和城的状态：`renderFactorySlot("city.bar", { title, picture: { art } })`（根页面画灵动双舱胶囊 `[⌂ 返回桌面 | 应用图标+标题 ▾]`，子页面传 `goBack` 自动收拢为 `[← 返回 | 应用图标 ▾] + 子页标题`，入城/登录/升级向导传 `flow: true` 画专注步进栏，末尾是城的标记；全站支持 `⌘K` / `Ctrl+K` 唤出快速跳转命令面板）、`renderFactorySlot("city.line", {})`（顶栏下那条线：同步中、离线和「更新于…」）、`renderFactorySlot("city.button", {})`（桌面的城名按钮）。它们是 `ui-city` 装的 dsh Component Factory（类型在 `src/dsh.ts` 的 `SlotFactoryMap`），页面不用 import 它，也不用拿城的钩子；`ui-city` 不在时画 `fallback`。
 - 换页：页面里的同源链接（`<a href="/events/abc">`，旧地址也行）由根接住换页；要在代码里换页用 `go(地址)`，不写旧版 `[data-home]` 按钮。
 
+## 别的应用的位置：活动的 `events.*`
+
+活动给别的应用留了一组列表位置（`market/events/src/model.ts` 的 `EventsPlaces`，登记在 `market/events/src/client/index.ts` 的 `PLACES`）。填的应用在自己的 `src/client/index.ts` 里 `ctx.slots.register({ name: "events.strip", … }, 组件)`，组件从 props 的 `owner` 拿到下面这些，只 `import type` 活动的类型：
+
+| 位置 | 画在哪里 | `owner` |
+|---|---|---|
+| `events.strip` | 一个应用一个小标：管理页，和公开页的当天与之后（不论这个人签没签到） | `EventSlotOwner` |
+| `events.next` | 这一阶段的下一步（准备或回顾） | `EventSlotOwner` |
+| `events.promote` | 宣发与分享里的一行渠道 | `EventSlotOwner` |
+| `events.recap` | 活动留下了什么：之后，和公开页 | `EventSlotOwner` |
+| `events.toolbox` | 创建页、设置页里一个能力一行开关或设置 | `EventSlotOwner` |
+| `events.banner` | 顶上的角色提示（待审、空间审批、协办备注） | `EventSlotOwner` |
+| `events.duties` | 首页里这个角色等着办的数 | `{ city, role }` |
+| `events.guest` | 名单上的一个人，只在主办和协办的管理页 | `EventGuestOwner` |
+| `events.out`、`events.new` | 活动首页的外链与新建入口 | `{ sub }`、`{ sub, scope, review }` |
+
+- `EventSlotOwner` 是 `{ event: { city, event }, sub, phase, surface, role, from }`：`event` 是活动的键（创建页上是本机草稿的键），`sub` 等于 `event.event`，`from` 是回来的安全地址。键叫 `event` 不叫 `key`，因为 React 自己留着 `key`。
+- `events.guest` 的 `owner.at` 说画在哪：`"detail"` 是打开的那个人的详情，只有这里可以放动作；`"row"` 是名单的每一行，`"feed"` 是现场「刚签到」的每一行，这两处每人至多一个只读的小标，或者 `null`，不放按钮、弹层，不为一行扫整张表（选择器按键取值或按活动记住）。旧的 owner 没有 `at`，当作 `"detail"`。
+- 一个位置谁都没填（或填的组件出错，只剩 `[data-slot-error]`），活动就不留那块地方。
+
+### 去别处再回来：`?from=`
+
+带人去别的页面再回来，用 `@pol/contract/routes`：`withFrom(目标, 回来的地址)` 给目标加上 `?from=`，保留它原来的查询和 `#`；回来的地址不安全、或加上后超过 `INTERNAL_ROUTE_MAX`，就不加；目标本身不安全是调用方写错了，抛 `RangeError`。到了那一页用 `readSafeFrom(location.search, 默认地址)` 读回来，只认站内安全地址。
+
 ## 弹层、文字、文件
 
 - **弹层**用部件库 `@pol/ui-kit`（`packages/client/ui-kit`）的 React 部件，开关是状态：`@pol/ui-kit/sheet` 的 `Sheet`（`open`、`onOpenChange`、`title`、`actions`）。水钟的「清空本机记录？」和导出的复制纸都是它（`market/clock/src/client/page.tsx` 的 `Clear`、`Copy`）。不写 `os.sheet(html)`。
@@ -110,6 +135,8 @@ export function apply(ctx: Context): void {
 - **日期、数字**用 `@pol/ui/helpers` 的 `fmt`；活动的时间和时区用 `@pol/ui-kit/zone-picker` 的 `zoneSuffix`（布告栏的 `src/client/time.ts`）。
 - **文件**：组件用 `useFile(cid, 媒体类型)` 拿一个地址给 `<img>`、`<audio>`、`<a>`，没拿到是 `undefined`。存文件是对象层的事：`ctx.files.put(字节, 类型)`，把 `kept.ref` 写进记录。读本机文件、缩图这类要 DOM 的事放在界面插件的 `apply` 里，做成动作。
 - **没送到的记录**：`@pol/ui-kit/unsent` 的 `<Unsent pending={…} />`。
+- **看起来像按钮的链接**：换页仍是 `<a>`（能在新标签打开、读作链接），样子用 `@pol/ui-kit/button` 的 `<ButtonLink href={…} variant="primary">`，不手写 `className="ui-button"`。
+- **写理由的驳回**：`@pol/ui-kit/reason-sheet` 的 `<ReasonSheet>`（`optional` 时可空），`onSubmit` 回 `""` 即关闭，否则当错误显示。
 - **要等主机回答的按钮**（入城申请、管城的写入）：组件读 `useLink((link) => link === "down")`，离线时 `disabled`，字后面接「 · 要联网」（样子见 `ui-city` 的城的面板）。不用类名 `net`。
 - **应用的名字**（顶栏）：`useApps((apps) => apps.find((a) => a.name === "<应用>")?.title ?? "<应用>")`。
 

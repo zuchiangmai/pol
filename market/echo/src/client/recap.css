@@ -1,0 +1,7 @@
+.ec-recap { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); }
+.ec-recap-h { font-weight: 600; }
+.ec-recap-m { display: inline-flex; align-items: baseline; gap: 4px; }
+.ec-recap-m b { font-variant-numeric: tabular-nums; }
+.ec-recap-m span { color: var(--muted); font-size: 13px; }
+.ec-recap-wait { padding: 2px 8px; border-radius: 999px; background: var(--warn-bg, var(--raised)); color: var(--warn, var(--ink)); font-size: 12px; }
+.ec-recap-a { display: inline-flex; align-items: center; gap: 2px; margin-inline-start: auto; min-height: 32px; color: var(--accent); text-decoration: none; }

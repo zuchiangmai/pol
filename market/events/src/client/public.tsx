@@ -1,19 +1,26 @@
-import { isStandIn } from "@pol/app-kit";
+import { hostsEvent, isStandIn } from "@pol/app-kit";
+import { type InternalRoute, withFrom } from "@pol/contract/routes";
 import { shortName } from "@pol/ui";
 import { Sigil } from "@pol/ui-kit/figures";
+import { Unsent } from "@pol/ui-kit/unsent";
 import { Link2 } from "lucide-react";
-import { Fragment, type ReactNode } from "react";
-import type { Ev } from "../model.ts";
+import { Fragment, type ReactNode, useMemo } from "react";
+import type { Ev, PublicEventView } from "../model.ts";
+import { slotOwnerOf } from "../select.ts";
 import type { PageProps } from "./event.tsx";
-import { CAL, DOOR, Raw } from "./icons.tsx";
-import { cityOf, coverOf, evSlug, handleOf, isAccountHost, type T } from "./kit.ts";
+import { CAL, Raw } from "./icons.tsx";
+import { cityOf, coverOf, evSlug, handleOf, isAccountHost, type Kit, type T } from "./kit.ts";
 import { ics, phase, SCOPES, unheld } from "./lib/ev.ts";
 import { StatusBadge } from "./manage/ui.tsx";
-import { Agenda, Box, FaceIcon, faceKey, faceName, facesOf, kickerOf, Mark, Poster, reviewOf, Tile, Unheld, WhenWhere } from "./parts.tsx";
+import { Agenda, Box, FaceIcon, faceKey, faceName, facesOf, kickerOf, Mark, Poster, reviewOf, Unheld, WhenWhere } from "./parts.tsx";
 
 export function PublicPage(props: PageProps): ReactNode {
-  const { k, e, m, now, run, owner } = props;
+  const { k, e, m, now, run, owner, view } = props;
   const { t } = k;
+  const role = view?.role ?? "visitor";
+  const at = view?.phase ?? "before";
+  const slotOwner = useMemo(() => slotOwnerOf(e, "public", role, at, `/events/${evSlug(k, e)}`), [k, e, role, at]);
+  if (!view) return null;
   const p = phase(e, now);
   const city = cityOf(k, e);
   const nh = unheld(e, k.closed);
@@ -28,20 +35,8 @@ export function PublicPage(props: PageProps): ReactNode {
     seen.add(key);
     speakers.push({ ...(x.by ? { by: x.by } : {}), who: x.who, title: x.title });
   }
-  const placesOf = (names: readonly ("events.live" | "events.materials" | "events.poap")[]): (ReactNode | null)[] =>
-    names.map((place) => {
-      if (place === "events.live" && !e.live) return null;
-      const shown = k.renderSlot(place, owner);
-      return shown ? <Fragment key={place}>{shown}</Fragment> : null;
-    });
-  const topAfter =
-    m === "after"
-      ? placesOf(["events.live", "events.poap", "events.materials"])
-      : m === "day"
-        ? placesOf(["events.poap", "events.materials"])
-        : [];
-  const bottomAfter =
-    m === "after" ? [] : m === "day" ? placesOf(["events.live"]) : placesOf(["events.live", "events.poap", "events.materials"]);
+  const strip = (): ReactNode => k.renderSlot("events.strip", slotOwner);
+  const hosting = hostsEvent(view.role);
   const showPastFeedbackBar = props.role === "host" && m === "after" && !e.archived && k.closed === undefined;
   const copyFeedbackLink = run(async () => {
     const url = k.a.publicUrl(`/events/${evSlug(k, e)}/feedback`);
@@ -59,6 +54,11 @@ export function PublicPage(props: PageProps): ReactNode {
           </button>
         </div>
       ) : null}
+      <RoleBanner
+        view={view}
+        own={view.access.canEdit || view.role === "crew" ? <BannerMe k={k} e={e} m={m} view={view} /> : undefined}
+        slot={() => k.renderSlot("events.banner", slotOwner)}
+      />
       <div className="ev-cover">
         <Poster k={k} e={e} kind="big" cover={coverOf(e)} />
       </div>
@@ -68,13 +68,29 @@ export function PublicPage(props: PageProps): ReactNode {
       </h2>
       <WhenWhere k={k} e={e} />
       {nh ? <Unheld t={t} /> : null}
-      <Join {...props} />
-      {props.role === "steward" ? <Steward k={k} e={e} m={m} /> : null}
-      <Doors {...props} />
-      {topAfter.some(Boolean) ? <div className="ev-after">{topAfter}</div> : null}
+      <ActionCard
+        t={t}
+        view={view}
+        signedIn={k.me !== ""}
+        here={`/events/${evSlug(k, e)}`}
+        closed={k.closed !== undefined}
+        acts={{
+          join: run(() => k.a.join(e)),
+          leave: run(() => k.a.leave(e)),
+          calendar: () => saveIcs(k, e),
+          scan: () => k.open({ kind: "scan" }),
+        }}
+        strip={strip}
+      />
+      {hosting && (view.phase === "day" || view.phase === "after") && k.closed === undefined ? <Strip slot={strip} /> : null}
+      {view.phase === "after" ? (
+        <div className="ev-after">
+          <div className="ev-recap">{k.renderSlot("events.recap", slotOwner)}</div>
+        </div>
+      ) : null}
       {e.about ? (
         <>
-          <h4 className="ev-sec">{t("关于")}</h4>
+          <h4 className="ev-sec">{t("活动详情", { $ctx: "小标题：活动介绍那一段，抽屉和公开页上都用" })}</h4>
           <div className="ev-about">{e.about}</div>
         </>
       ) : null}
@@ -136,7 +152,6 @@ export function PublicPage(props: PageProps): ReactNode {
           return <Fragment key={x.by || x.who}>{fallback}</Fragment>;
         })}
       </div>
-      {bottomAfter.some(Boolean) ? <div className="ev-after">{bottomAfter}</div> : null}
       <div className="ev-foot">
         {city ? (
           <a className="ev-foot-c" href="/passport">
@@ -159,25 +174,230 @@ export function PublicPage(props: PageProps): ReactNode {
           </span>
         ) : null}
         {k.renderSlot("events.out", owner)}
-        {city ? k.renderSlot("events.curate", owner) : null}
       </div>
     </div>
   );
 }
 
-function liveDoor(e: Ev, m: string, status: string, mod: boolean): boolean {
-  return !!e.live && m === "day" && (mod || status !== "rejected");
+interface CardActs {
+  readonly join: () => void;
+  readonly leave: () => void;
+  readonly calendar: () => void;
+  readonly scan: () => void;
 }
 
-function Doors({ k, e, m, role }: PageProps): ReactNode {
-  const { t } = k;
-  const status = e.people.get(k.me)?.status || "";
-  const mod = role === "host" || role === "steward" || role === "mod";
-  if (!liveDoor(e, m, status, mod) || unheld(e, k.closed)) return null;
+interface ActionCardProps {
+  readonly t: T;
+  readonly view: PublicEventView;
+  readonly signedIn: boolean;
+  readonly closed: boolean;
+  readonly acts: CardActs;
+  readonly strip: () => ReactNode;
+  readonly here: InternalRoute;
+}
+
+function countOf(t: T, view: PublicEventView): string {
+  const n = view.event.going;
+  return view.event.plan != null
+    ? t("已报名 {n} · 计划 {m} 人", { n, m: view.event.plan })
+    : n
+      ? t("已报名 {n} 人", { n })
+      : t("报名", { $ctx: "标题：报名这一块，还没人报名的时候" });
+}
+
+function Card({ at, head, children }: { readonly at: string; readonly head: ReactNode; readonly children: ReactNode }): ReactNode {
   return (
-    <div className="ev-tiles">
-      <Tile kind="stage" icon={DOOR} name={t("进入现场")} href={`/live/${evSlug(k, e)}`} />
+    <section className="ev-box ev-act" data-phase={at}>
+      <h4>
+        <span>{head}</span>
+      </h4>
+      {children === null || children === undefined || children === false ? null : <div className="in">{children}</div>}
+    </section>
+  );
+}
+
+function Strip({ slot }: { readonly slot: () => ReactNode }): ReactNode {
+  return <div className="ev-strip">{slot()}</div>;
+}
+
+export function ActionCard({ t, view, signedIn, closed, acts, strip, here: from }: ActionCardProps): ReactNode {
+  const { role, phase: at, event } = view;
+  if (hostsEvent(role)) return null;
+  const checked = view.myCheckedIn === true;
+  const going = checked || view.mySignup === "going";
+  const signed = going || view.mySignup === "pending";
+  const sync = <Unsent pending={view.mySync === "pending"} />;
+  const here = <span className="ev-tag ok">{t("已签到", { $ctx: "小标记：主办给我签了到" })}</span>;
+  if (at === "cancelled")
+    return (
+      <Card at={at} head={t("活动已取消")}>
+        {signed ? (
+          <p className="ev-shut">
+            <b>{t("你报名了这场活动。")}</b>
+          </p>
+        ) : null}
+      </Card>
+    );
+  if (at === "after") {
+    if (!checked) return <Strip slot={strip} />;
+    return (
+      <Card at={at} head={t("到场")}>
+        <div className="ev-line">
+          {here}
+          {sync}
+        </div>
+        <Strip slot={strip} />
+      </Card>
+    );
+  }
+  if (closed)
+    return (
+      <Card at={at} head={countOf(t, view)}>
+        <p className="ev-shut">
+          {signed ? <b>{t("你报名了这场活动。")}</b> : null}
+          <span>{t("这座城已关闭，不能再报名或取消。")}</span>
+        </p>
+      </Card>
+    );
+  const leave = (
+    <button type="button" className="link" onClick={acts.leave}>
+      {t("取消报名")}
+    </button>
+  );
+  const join = (name: string): ReactNode => (
+    <button type="button" className="btn primary wide" onClick={acts.join}>
+      {name}
+    </button>
+  );
+  let body: ReactNode;
+  if (going)
+    body = (
+      <>
+        <div className="ev-line">
+          {checked ? here : <span className="ev-tag ok">{t("已报名")}</span>}
+          {sync}
+          <span className="grow" />
+          {checked ? null : leave}
+        </div>
+        {at === "day" && !checked ? (
+          event.checkin === "host" ? (
+            <a className="btn primary wide" href={`${from}/ticket`}>
+              {t("门票", { $ctx: "链接：去看自己这一场的门票（二维码）" })}
+            </a>
+          ) : event.checkin === "self" ? (
+            <button type="button" className="btn primary wide" onClick={acts.scan}>
+              {t("扫码签到", { $ctx: "按钮：来宾扫现场二维码自助签到" })}
+            </button>
+          ) : null
+        ) : null}
+        {at === "before" ? (
+          <button type="button" className="btn wide ev-ic" onClick={acts.calendar}>
+            <Raw>{CAL}</Raw>
+            {t("添加到日历")}
+          </button>
+        ) : null}
+      </>
+    );
+  else if (view.mySignup === "pending")
+    body = (
+      <div className="ev-line">
+        <span className="ev-tag wait">{t("等待审批", { $ctx: "小标记：我申请了报名，主办还没通过" })}</span>
+        {sync}
+        <span className="grow" />
+        {leave}
+      </div>
+    );
+  else if (view.mySignup === "rejected")
+    body = (
+      <>
+        <div className="ev-line">
+          <span className="ev-tag bad">{t("未通过", { $ctx: "小标记：主办没有通过我的报名" })}</span>
+          {sync}
+        </div>
+        {view.myDecline ? (
+          <p className="ev-no-said">
+            <span className="m">{t("发起人说明")}</span>
+            <span dir="auto">{view.myDecline}</span>
+          </p>
+        ) : null}
+        {join(t("再次报名", { $ctx: "按钮：报名没通过，再报一次（回到待审批）" }))}
+      </>
+    );
+  else if (signedIn && event.scope === "polis" && role === "visitor")
+    body = (
+      <p className="ev-handoff">
+        <span className="m">{t("仅本城居民可报名")}</span>
+        <a className="link" href={withFrom("/passport", from)}>
+          {t("申请加入本城")}
+        </a>
+      </p>
+    );
+  else if (!signedIn)
+    body = (
+      <a className="btn primary wide" href={withFrom("/receive", from)}>
+        {t("登录后报名")}
+      </a>
+    );
+  else body = join(event.approve ? t("申请报名", { $ctx: "按钮：报名需要主办审批的一场" }) : t("报名", { $ctx: "按钮：报名这一场" }));
+  return (
+    <Card at={at} head={countOf(t, view)}>
+      {body}
+      {at === "day" ? <Strip slot={strip} /> : null}
+    </Card>
+  );
+}
+
+interface RoleBannerProps {
+  readonly view: PublicEventView;
+  readonly own?: ReactNode;
+  readonly slot: () => ReactNode;
+}
+
+export function RoleBanner({ view, own, slot }: RoleBannerProps): ReactNode {
+  if (view.role === "attendee" || view.role === "visitor") return null;
+  return (
+    <div className="ev-banner" data-role={view.role}>
+      {own ? <div className="ev-banner-me">{own}</div> : null}
+      {slot()}
     </div>
+  );
+}
+
+function BannerMe({ k, e, m, view }: { readonly k: Kit; readonly e: Ev; readonly m: string; readonly view: PublicEventView }): ReactNode {
+  const { t } = k;
+  const shut = k.closed !== undefined;
+  if (view.role === "crew")
+    return (
+      <>
+        <span className="ev-banner-who">{t("你是本场记录员")}</span>
+        <span className="grow" />
+      </>
+    );
+  return (
+    <>
+      <span className="ev-banner-who">{view.role === "host" ? t("你是发起人") : t("你是共同发起人")}</span>
+      {view.phase === "after" ? null : <StatusBadge t={t} e={e} m={m} />}
+      <span className="grow" />
+      {shut ? (
+        <span className="m">{t("这座城已关闭，不能再管理这场活动。")}</span>
+      ) : (
+        <>
+          {view.phase !== "day" ? null : e.checkin === "host" ? (
+            <a className="btn sm" href={`/events/${evSlug(k, e)}/checkin`}>
+              {t("签到", { $ctx: "链接：去这一场的签到页（主办扫门票）" })}
+            </a>
+          ) : e.checkin === "self" ? (
+            <button type="button" className="btn sm" onClick={() => k.open({ kind: "checkin-qr", e })}>
+              {t("现场签到码")}
+            </button>
+          ) : null}
+          <a className="btn sm primary" href={`/events/${evSlug(k, e)}/manage`}>
+            {t("管理", { $ctx: "链接：去这一场的管理页" })}
+          </a>
+        </>
+      )}
+      <Why t={t} e={e} />
+    </>
   );
 }
 
@@ -282,6 +502,12 @@ export function Join({ k, e, m, run, role }: PageProps): ReactNode {
         ) : null}
         {join(t("再次报名", { $ctx: "按钮：报名没通过，再报一次（回到待审批）" }))}
       </>
+    );
+  else if (k.me === "")
+    body = (
+      <a className="btn primary wide" href={withFrom("/receive", `/events/${evSlug(k, e)}`)}>
+        {t("登录后报名")}
+      </a>
     );
   else body = join(e.approve ? t("申请报名", { $ctx: "按钮：报名需要主办审批的一场" }) : t("报名", { $ctx: "按钮：报名这一场" }));
   return <Box head={head}>{body}</Box>;

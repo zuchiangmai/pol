@@ -155,7 +155,7 @@ test("two accounts on one platform: a draft picks both, each gets its own call, 
   });
   device.tick(1_000);
   const res = await model.publishDraft({ draftId: id });
-  expect(res).toEqual({ sentCount: 2, errors: [] });
+  expect(res).toMatchObject({ sentCount: 2, errors: [] });
   const published = x.calls.filter((c) => c.call === "publish").map((c) => ({ owner: c.input.owner, account: c.input.account }));
   expect(published).toEqual([
     { owner: undefined, account: "x-ada" },
@@ -241,7 +241,7 @@ test("a thread that stopped midway keeps its draft, says where, and the posts th
 
   stopAfter = undefined;
   const second = await model.publishDraft({ draftId: "thread" });
-  expect(second).toEqual({ sentCount: 1, errors: [] });
+  expect(second).toMatchObject({ sentCount: 1, errors: [] });
   const pubCalls = x.calls.filter((c) => c.call === "publish");
   const sent = pubCalls.map((c) => (c.input.posts as ValueMap[]).map((p) => p.text));
   expect(sent).toEqual([
@@ -411,7 +411,7 @@ test("a failed job keeps its draft in the queue with the reason; a partial one s
   expect(model.sources.studio.getSnapshot().posted[0]?.receipts.map((r) => `${r.owner}:${r.handle}`)).toEqual(["city:zuchiangmai"]);
 
   const retry = await model.publishDraft({ draftId: "both" });
-  expect(retry).toEqual({ sentCount: 2, errors: [] });
+  expect(retry).toMatchObject({ sentCount: 2, errors: [] });
   const sent = x.calls
     .filter((c) => c.call === "publish")
     .map((c) => `${String(c.input.account)}:${(c.input.posts as ValueMap[]).map((p) => p.text).join("|")}`);
@@ -777,4 +777,47 @@ test("withdrawStep takes off only what still waits on the host", () => {
   expect(withdrawStep([{ status: "failed" }])).toBe("done");
   expect(withdrawStep([{ status: "sent" }, { status: "queued" }])).toBe("again");
   expect(withdrawStep([{ status: "running" }])).toBe("again");
+});
+
+test("an account that is gone or broken is not dropped from a send: it is listed as not sent, kept on the draft, and sent once back", async () => {
+  const x = fakeHost("x", [
+    { id: "x-ada", handle: "ada_x", owner: "me" },
+    { id: "x-zu", handle: "zuchiangmai", owner: "city" },
+  ]);
+  const device = start(postApp, { me: ADA, now: NOW, roles: ["coordinator"], services: { x: x.service } });
+  const model = device.model<PostModel>("post");
+  await device.settle();
+  await model.refreshConnections();
+  await model.saveDraft(
+    blank(
+      "three",
+      ["一条"],
+      [
+        { platform: "x", owner: "me", account: "x-ada" },
+        { platform: "x", owner: "city", account: "x-zu" },
+        { platform: "x", owner: "me", account: "x-old" },
+      ],
+    ),
+  );
+
+  const res = await model.publishDraft({ draftId: "three" });
+  expect(res.sentCount).toBe(2);
+  expect(res.results.map((r) => [r.ok, r.ok ? "" : r.error])).toEqual([
+    [true, ""],
+    [true, ""],
+    [false, "account"],
+  ]);
+  expect(res.errors).toHaveLength(1);
+  expect(draftOf(model, "three")?.targets).toEqual([{ platform: "x", owner: "me", account: "x-old" }]);
+  expect(x.calls.filter((c) => c.call === "publish").map((c) => c.input.account)).toEqual(["x-ada", "x-zu"]);
+
+  const again = await model.publishDraft({ draftId: "three" });
+  expect(again).toMatchObject({ sentCount: 0, results: [{ ok: false, error: "account" }] });
+  expect(draftOf(model, "three")?.targets).toEqual([{ platform: "x", owner: "me", account: "x-old" }]);
+
+  x.accounts.push({ id: "x-old", handle: "ada_old", owner: "me" });
+  await model.refreshConnections();
+  const back = await model.publishDraft({ draftId: "three" });
+  expect(back).toMatchObject({ sentCount: 1, errors: [] });
+  expect(draftOf(model, "three")).toBeUndefined();
 });

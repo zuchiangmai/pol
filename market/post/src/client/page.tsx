@@ -1,4 +1,5 @@
 import { shortName } from "@pol/contract/names";
+import { type InternalRoute, withFrom } from "@pol/contract/routes";
 import type { MainProps, Source, SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
@@ -39,6 +40,7 @@ import {
   type PostSnapshot,
   type PostTarget,
   type PublishedNote,
+  type PublishOutcome,
   type ReplyEntry,
   type SetAccountGrantInput,
   type SocialAccount,
@@ -65,6 +67,8 @@ import {
 import "./post.css";
 import { type CropApplyScope, type CropRequest, type CropResult, CropSheet } from "./crop-sheet.tsx";
 import { buildUpcomingSlots, outcomeText, PostRail, type PostTranslate, type RailTab, TARGET_BADGE, type WorkMode } from "./rail.tsx";
+import { SendResults } from "./results.tsx";
+import { type EventDraftMode, postRouteOf } from "./route.ts";
 import type { SignInReturn } from "./sign-in.ts";
 import { MaterialTray, type TraySource } from "./tray.tsx";
 
@@ -107,7 +111,7 @@ export interface PostFace {
     draft: PostDraft,
     cityHost: string,
     resolveUrl?: (cid: string, mime: string) => string | undefined,
-  ) => Promise<{ readonly sentCount: number; readonly errors: readonly string[] }>;
+  ) => Promise<PublishOutcome>;
   readonly scheduleAt: (
     draft: PostDraft,
     runAt: number,
@@ -141,6 +145,10 @@ export interface PostFace {
   readonly loadTapeQuotes: (itemId: string) => Promise<readonly TapeQuote[]>;
   readonly updateMaterialPrefs: (patch: Partial<MaterialPrefs>) => Promise<void>;
   readonly createDraftFromRefs: (refs: readonly string[], eventRef?: string) => Promise<string>;
+  /** Makes the event's warm-up or recap draft on this device once; `refs` narrows a recap to some of its materials. */
+  readonly createEventDraft: (event: string, mode: EventDraftMode, refs: readonly string[]) => Promise<string>;
+  /** Where the page goes back to: the safe `?from=`, else `fallback`. */
+  readonly backTo: (fallback: InternalRoute) => InternalRoute;
   readonly splitTextToSegments: (title: string, text: string) => Promise<readonly string[]>;
 }
 
@@ -357,6 +365,8 @@ export function PostPage(props: PostPageProps): ReactNode {
     loadTapeQuotes,
     updateMaterialPrefs,
     createDraftFromRefs,
+    createEventDraft,
+    backTo,
     splitTextToSegments,
   } = props;
 
@@ -387,6 +397,7 @@ export function PostPage(props: PostPageProps): ReactNode {
   const [focusedIdx, setFocusedIdx] = useState(0);
   const [confirmPub, setConfirmPub] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState<PublishOutcome["results"] | undefined>(undefined);
 
   const [schedSheetOpen, setSchedSheetOpen] = useState(false);
   const [schedInput, setSchedInput] = useState("");
@@ -403,48 +414,39 @@ export function PostPage(props: PostPageProps): ReactNode {
   const mediaUrlsRef = useRef<Map<string, string>>(new Map());
   const handledSubRef = useRef("");
 
+  const backFrom = backTo("/");
+  const goBack = (): void => go(backFrom);
+
   useEffect(() => {
     const rawSub = props.sub.trim();
     if (!rawSub || handledSubRef.current === rawSub) return;
     handledSubRef.current = rawSub;
-
-    if (rawSub.startsWith("from-event/")) {
-      const body = rawSub.slice("from-event/".length);
-      const sep = body.indexOf("|");
-      const eventRef = sep >= 0 ? body.slice(0, sep).trim() : "";
-      const refs = (sep >= 0 ? body.slice(sep + 1) : body)
-        .split(",")
-        .map((x) => x.trim())
-        .filter(Boolean);
-      if (refs.length === 0 && !eventRef) return;
-      void createDraftFromRefs(refs, eventRef || undefined).then((id) => {
-        setViewingNoteKey("");
-        setSelectedId(id);
-        setFocusedIdx(0);
-        setMode("write");
-        go("/post");
-        toast(t("已从档案馆调入 {n} 件素材", { n: Math.max(1, refs.length) }));
-      });
+    const route = postRouteOf(rawSub);
+    if (!route) return;
+    const home = backFrom === "/" ? "/post" : withFrom("/post", backFrom);
+    const open = (id: string): void => {
+      setViewingNoteKey("");
+      setSelectedId(id);
+      setFocusedIdx(0);
+      setMode("write");
+      go(home);
+    };
+    const fail = (err: unknown): void => {
+      go(home);
+      toast(err instanceof Error ? err.message : String(err), true);
+    };
+    if (route.kind === "event") {
+      void createEventDraft(route.event, route.mode, route.refs).then((id) => {
+        open(id);
+        toast(route.mode === "promote" ? t("已起好预热帖草稿") : t("已起好复盘连帖草稿"));
+      }, fail);
       return;
     }
-
-    if (rawSub.startsWith("from/")) {
-      const refs = rawSub
-        .slice(5)
-        .split(",")
-        .map((x) => x.trim())
-        .filter(Boolean);
-      if (refs.length === 0) return;
-      void createDraftFromRefs(refs).then((id) => {
-        setViewingNoteKey("");
-        setSelectedId(id);
-        setFocusedIdx(0);
-        setMode("write");
-        go("/post");
-        toast(t("已从档案馆调入 {n} 件素材", { n: refs.length }));
-      });
-    }
-  }, [props.sub, createDraftFromRefs, go, toast, t, setMode, setSelectedId, setViewingNoteKey]);
+    void createDraftFromRefs(route.refs, route.event).then((id) => {
+      open(id);
+      toast(t("已从档案馆调入 {n} 件素材", { n: Math.max(1, route.refs.length) }));
+    }, fail);
+  }, [props.sub, backFrom, createDraftFromRefs, createEventDraft, go, toast, t, setMode, setSelectedId, setViewingNoteKey]);
 
   const activeDraft: PostDraft | undefined = snap.drafts.find((d) => d.id === selectedId) ?? snap.drafts[0];
   const latestDraftRef = useRef<PostDraft | undefined>(activeDraft);
@@ -1099,12 +1101,7 @@ export function PostPage(props: PostPageProps): ReactNode {
     setConfirmPub(false);
     try {
       const res = await publishNow({ ...activeDraft, targets: activeTargets }, cityName, (cid) => mediaUrlsRef.current.get(cid));
-      if (res.sentCount > 0) {
-        toast(t("已发往 {n} 处", { n: res.sentCount }));
-      }
-      if (res.errors.length > 0) {
-        toast(res.errors[0] ?? t("部分平台发送失败"), true);
-      }
+      tell(res);
     } catch (err) {
       toast(err instanceof Error ? err.message : String(err), true);
     } finally {
@@ -1112,13 +1109,22 @@ export function PostPage(props: PostPageProps): ReactNode {
     }
   };
 
+  const tell = (res: PublishOutcome): void => {
+    if (res.results.some((r) => !r.ok)) {
+      setSent(res.results);
+      return;
+    }
+    setSent(undefined);
+    if (res.sentCount > 0) toast(t("已发往 {n} 处", { n: res.sentCount }));
+    else if (res.errors.length > 0) toast(res.errors[0] ?? t("部分平台发送失败"), true);
+  };
+
   const handleSendStopped = async (): Promise<void> => {
     if (!activeDraft || busy) return;
     setBusy(true);
     try {
       const res = await publishNow(activeDraft, cityName, (cid) => mediaUrlsRef.current.get(cid));
-      if (res.sentCount > 0) toast(t("已发往 {n} 处", { n: res.sentCount }));
-      if (res.errors.length > 0) toast(res.errors[0] ?? t("部分平台发送失败"), true);
+      tell(res);
     } catch (err) {
       toast(err instanceof Error ? err.message : String(err), true);
     } finally {
@@ -1177,14 +1183,20 @@ export function PostPage(props: PostPageProps): ReactNode {
   };
 
   const { cells: calendarDays, beyond: beyondScheduled } = buildCalendarGrid(snap.now, snap.slotTimes, snap.drafts);
-  const plainBar = <PageBar title={appTitle} picture={null} back={{ label: t("返回桌面"), go: () => go("/") }} />;
-  const cityBar = props.renderFactorySlot("city.bar", { title: appTitle, picture: POST_PICTURE }, { fallback: plainBar }) ?? plainBar;
+  const plainBar = <PageBar title={appTitle} picture={null} back={{ label: backFrom === "/" ? t("返回桌面") : t("返回"), go: goBack }} />;
+  const cityBar =
+    props.renderFactorySlot(
+      "city.bar",
+      { title: appTitle, picture: POST_PICTURE, ...(backFrom === "/" ? {} : { goBack }) },
+      { fallback: plainBar },
+    ) ?? plainBar;
   const cityLine = props.renderFactorySlot("city.line", {});
 
   return (
     <div className="frame ps-shell">
       {cityBar}
       {cityLine}
+      {sent ? <SendResults results={sent} t={t} onClose={() => setSent(undefined)} /> : null}
       <div className="ps-body">
         {mobileOpen ? (
           <button type="button" className="ps-mobile-mask" aria-label={t("关闭")} onClick={() => setMobileOpen(false)} />

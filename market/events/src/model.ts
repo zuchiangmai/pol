@@ -1,17 +1,23 @@
 import type {
+  CapabilityId,
   CardSectionOwner,
   CheckinMode,
   CityHold,
   CitySpace,
+  EventCapabilityMap,
   EventPersonOwner,
   FoldedFormEntry,
   OsRecord,
   ResolvedFormDef,
   Source,
+  SyncState,
   Tile,
 } from "@pol/app-kit";
+import type { DutyItem } from "@pol/contract/duty";
+import type { ActionError, ActionErrorCode, ActionOutcome } from "@pol/contract/outcome";
+import type { InternalRoute } from "@pol/contract/routes";
 
-export type { CheckinMode, OsRecord };
+export type { ActionError, ActionErrorCode, ActionOutcome, CapabilityId, CheckinMode, DutyItem, InternalRoute, OsRecord, SyncState };
 
 declare module "cordis" {
   interface Context {
@@ -19,15 +25,69 @@ declare module "cordis" {
   }
 }
 
-interface EventsPlaces {
-  readonly "events.live": { readonly sub: string };
-  readonly "events.says": { readonly sub: string };
-  readonly "events.materials": { readonly sub: string; readonly variant?: "public" | "manage" };
-  readonly "events.poap": { readonly sub: string; readonly variant?: "public" | "manage" };
-  readonly "events.record": { readonly sub: string };
-  readonly "events.curate": { readonly sub: string };
+/** One event, by the city it belongs to and its ref there. */
+export type EventKey = Readonly<{ city: string; event: string }>;
+
+/** Where an event stands for its pages: before its day, on its day (or live), after it, or cancelled. */
+export type EventPhase = "before" | "day" | "after" | "cancelled";
+
+/** The page an event slot is drawn on. */
+export type EventSurface = "home" | "create" | "public" | "prepare" | "live" | "recap" | "settings" | "drawer" | "ticket";
+
+/** What the person is to one event: its creator, a co-host, crew, a curator, a space officer, an attendee or a visitor. */
+export type EventRole = "host" | "steward" | "crew" | "attendee" | "curator" | "space-admin" | "visitor";
+
+/**
+ * What every event slot hands its contributors. `event` names the event (a local draft id on the create page), under a
+ * name React does not keep for itself; `sub` is `event.event`; `from` is the safe route to come back to.
+ */
+export interface EventSlotOwner {
+  readonly event: EventKey;
+  readonly sub: string;
+  readonly phase: EventPhase;
+  readonly surface: EventSurface;
+  readonly role: EventRole;
+  readonly from: InternalRoute;
+}
+
+/**
+ * Where a guest line is drawn on the manage page: the open guest detail (which may hold actions), a roster row or a
+ * row of the live check-in feed (one compact read-only mark each, or nothing).
+ */
+export type EventGuestAt = "detail" | "row" | "feed";
+
+/**
+ * What a guest line on the manage page hands its contributors: the event, the person shown, the route back, and where
+ * it is drawn (`at`; absent from an owner made before rows took contributions, and then read as "detail").
+ */
+export interface EventGuestOwner {
+  readonly event: EventKey;
+  readonly sub: string;
+  readonly who: string;
+  readonly from: InternalRoute;
+  readonly at?: EventGuestAt;
+}
+
+/** The places 活动 leaves for other apps, and what each hands them. */
+export interface EventsPlaces {
+  /** One compact capability chip per app. */
+  readonly "events.strip": EventSlotOwner;
+  /** The one next step for the phase (prepare or recap). */
+  readonly "events.next": EventSlotOwner;
+  /** A channel row in the promote and share sheet. */
+  readonly "events.promote": EventSlotOwner;
+  /** What the event left behind, after it and on its public page. */
+  readonly "events.recap": EventSlotOwner;
+  /** One switch or settings row per capability, on the create and settings pages. */
+  readonly "events.toolbox": EventSlotOwner;
+  /** The role bar at the top (review waiting, space approval, co-host notes). */
+  readonly "events.banner": EventSlotOwner;
+  /** The home page's count of what waits for the person in this role. */
+  readonly "events.duties": Readonly<{ city: string; role: EventRole }>;
   readonly "events.out": { readonly sub: string };
   readonly "events.new": { readonly sub: string; readonly scope: string; readonly review: boolean };
+  /** One status line per app about a person on the guest list, in their detail, roster row or live feed row (a host's view only). */
+  readonly "events.guest": EventGuestOwner;
   readonly "events.person": EventPersonOwner;
 }
 
@@ -36,17 +96,199 @@ export type EventsPlace = keyof EventsPlaces;
 
 declare module "../../../packages/ui/node_modules/@deepseek-ai/dsh-client-ui-slots/lib/types/index.js" {
   interface SlotMap {
-    "events.live": { kind: "list"; scope: "root"; owner: EventsPlaces["events.live"] };
-    "events.says": { kind: "list"; scope: "root"; owner: EventsPlaces["events.says"] };
-    "events.materials": { kind: "list"; scope: "root"; owner: EventsPlaces["events.materials"] };
-    "events.poap": { kind: "list"; scope: "root"; owner: EventsPlaces["events.poap"] };
-    "events.record": { kind: "list"; scope: "root"; owner: EventsPlaces["events.record"] };
-    "events.curate": { kind: "list"; scope: "root"; owner: EventsPlaces["events.curate"] };
+    "events.strip": { kind: "list"; scope: "root"; owner: EventsPlaces["events.strip"] };
+    "events.next": { kind: "list"; scope: "root"; owner: EventsPlaces["events.next"] };
+    "events.promote": { kind: "list"; scope: "root"; owner: EventsPlaces["events.promote"] };
+    "events.recap": { kind: "list"; scope: "root"; owner: EventsPlaces["events.recap"] };
+    "events.toolbox": { kind: "list"; scope: "root"; owner: EventsPlaces["events.toolbox"] };
+    "events.banner": { kind: "list"; scope: "root"; owner: EventsPlaces["events.banner"] };
+    "events.duties": { kind: "list"; scope: "root"; owner: EventsPlaces["events.duties"] };
     "events.out": { kind: "list"; scope: "root"; owner: EventsPlaces["events.out"] };
     "events.new": { kind: "list"; scope: "root"; owner: EventsPlaces["events.new"] };
+    "events.guest": { kind: "list"; scope: "root"; owner: EventsPlaces["events.guest"] };
     "events.person": { kind: "list"; scope: "root"; owner: EventsPlaces["events.person"] };
     "card.sections": { kind: "list"; scope: "root"; owner: CardSectionOwner };
   }
+}
+
+/** How far a write has got, and why it failed when it did. */
+export type SyncView = Readonly<{ state: SyncState; reason?: string }>;
+
+/** The home page's query for its calendar. */
+export interface CalendarQuery {
+  readonly city: string;
+  readonly tab: "city" | "mine";
+  readonly range: Readonly<{ from: number; until: number }>;
+  readonly filters?: Readonly<{ query?: string; tags?: readonly string[]; when?: "upcoming" | "past" }>;
+  readonly page?: Readonly<{ limit?: number; cursor?: string }>;
+}
+
+/** One page of results, and where the next starts. */
+export interface Page<T> {
+  readonly items: readonly T[];
+  readonly nextCursor?: string;
+}
+
+/** The rules a host may change on their own: omitted keeps, `plan: null` clears the plan. */
+export interface SaveRulesInput {
+  readonly key: EventKey;
+  readonly patch: Readonly<{
+    approve?: boolean;
+    plan?: number | null;
+    checkin?: CheckinMode;
+    live?: boolean;
+  }>;
+}
+
+/** One capability of one event switched on or off by a host. */
+export interface SetCapabilityInput {
+  readonly key: EventKey;
+  readonly capability: CapabilityId;
+  readonly enabled: boolean;
+}
+
+/** A capability as the settings list it: whether its app is installed, switched on, and ready to use. */
+export interface CapabilityStatus {
+  readonly id: CapabilityId;
+  readonly installed: boolean;
+  readonly enabled: boolean;
+  readonly setup: "ready" | "required" | "unavailable";
+  readonly reason?: string;
+}
+
+/** A reviewer's word on an event: approving takes no reason, declining needs one. */
+export type ReviewEventInput =
+  | Readonly<{ key: EventKey; decision: "approve"; reason?: never }>
+  | Readonly<{ key: EventKey; decision: "decline"; reason: string }>;
+
+/** A space officer's word on a hold: approving takes no reason, declining may say why. */
+export type ReviewHoldInput =
+  | Readonly<{ city: string; holdId: string; decision: "approve"; reason?: never }>
+  | Readonly<{ city: string; holdId: string; decision: "decline"; reason?: string }>;
+
+/** The attendance list's query. */
+export interface AttendanceQuery {
+  readonly key: EventKey;
+  readonly filter?: "all" | "checked" | "going" | "pending" | "walkin";
+  readonly query?: string;
+  readonly page?: Readonly<{ limit?: number; cursor?: string }>;
+}
+
+/** One person on the attendance list. `badgeClaimed` comes from 纪念章 and is left out when it is not installed. */
+export interface AttendanceRow {
+  readonly who: string;
+  readonly displayName: string;
+  readonly status: "checked" | "going" | "pending" | "rejected";
+  readonly method?: "scan" | "self" | "manual";
+  readonly checkedAt?: number;
+  readonly badgeClaimed?: boolean;
+  readonly sync: SyncView;
+}
+
+/** What a batch action did to one person: done, or failed and why. */
+export type BatchPersonResult = Readonly<{ who: string; status: "ok" }> | Readonly<{ who: string; status: "failed"; error: ActionError }>;
+
+/** A batch action's result, person by person; a batch is never reported as one yes or no. */
+export interface BatchGuestsOutcome {
+  readonly items: readonly BatchPersonResult[];
+}
+
+/** What a create or copy wrote: the event's id, and the host list or capabilities that could not be written after it. */
+export interface Created {
+  readonly id: string;
+  readonly unfinished: readonly ("hosts" | CapabilityId)[];
+}
+
+/** Hosts let these people in, or not: a decline may carry a reason the person sees, and with `uncheck` takes back a check-in first. */
+export type DecideInput =
+  | Readonly<{ key: EventKey; whos: readonly string[]; decision: "approve"; reason?: never; uncheck?: never }>
+  | Readonly<{ key: EventKey; whos: readonly string[]; decision: "decline"; reason?: string; uncheck?: boolean }>;
+
+/** Hosts check these people in, or undo it. */
+export interface GuestsInput {
+  readonly key: EventKey;
+  readonly whos: readonly string[];
+}
+
+/** The attendance numbers: `approved` sign-ups are the base of `rate` (null with none); walk-ins are counted on their own. */
+export interface AttendanceCounts {
+  readonly approved: number;
+  readonly checked: number;
+  readonly walkIn: number;
+  readonly pending: number;
+  readonly rejected: number;
+  readonly rate: number | null;
+}
+
+/** The attendance list for its hosts: the numbers and one page of people. */
+export interface AttendanceView {
+  readonly counts: AttendanceCounts;
+  readonly recent: Page<AttendanceRow>;
+}
+
+/** How many rows a page of the attendance list holds when it does not say, and at most. */
+export const ATTENDANCE_PAGE = 50;
+export const ATTENDANCE_PAGE_MAX = 200;
+/** The longest search of the attendance list, in characters. */
+export const ATTENDANCE_QUERY_MAX = 200;
+
+/** What the person may do on an event's page. */
+export interface EventAccess {
+  readonly canView: boolean;
+  readonly canEdit: boolean;
+  readonly canManageGuests: boolean;
+  readonly canReview: boolean;
+  readonly canCheckIn: boolean;
+  readonly canUpload: boolean;
+}
+
+/** An event as anyone may see it: no list of people, no venue code, no reviewer and no one's reason. */
+export interface PublicEventSummary {
+  readonly key: EventKey;
+  readonly title: string;
+  readonly about: string;
+  readonly place: string;
+  readonly link?: string;
+  readonly start: number;
+  readonly end: number | null;
+  readonly tz: string;
+  readonly allDay?: boolean;
+  readonly scope: Scope;
+  readonly state: EvState;
+  readonly review: EvReview;
+  readonly hosts: readonly string[];
+  readonly agenda: readonly EvAgendaPart[];
+  readonly cover: string;
+  readonly coverType: string;
+  readonly image: string;
+  readonly tint: string;
+  readonly motif: string;
+  readonly tags: readonly string[];
+  readonly plan: number | null;
+  readonly cap: number | null;
+  readonly approve: boolean;
+  readonly checkin: CheckinMode;
+  readonly space?: string;
+  readonly series?: string;
+  /** How many are going now. */
+  readonly going: number;
+}
+
+/**
+ * An event's public page for the person on this device: what they may do, their own sign-up and the reason they were
+ * not let in (theirs only), and the capabilities switched on. It never carries the list or a secret.
+ */
+export interface PublicEventView {
+  readonly role: EventRole;
+  readonly phase: EventPhase;
+  readonly access: EventAccess;
+  readonly event: PublicEventSummary;
+  readonly capabilities: readonly CapabilityId[];
+  readonly mySignup?: "going" | "pending" | "rejected";
+  readonly myDecline?: string;
+  readonly myCheckedIn?: boolean;
+  /** Whether the person's own sign-up or check-in has reached the city; absent when they have neither. */
+  readonly mySync?: "pending" | "synced";
 }
 
 export type Scope = "public" | "polis" | "link";
@@ -117,6 +359,8 @@ export interface Person {
   readonly start: boolean;
   readonly recs: readonly string[];
   readonly log: readonly PersonLog[];
+  /** A write about this person is still only on this device. */
+  readonly pending?: boolean;
 }
 
 export interface EvCheck {
@@ -240,6 +484,8 @@ export interface Ev {
    * leads here: an event V0.2 took in from elsewhere and the city then took in itself, or one its host signed again.
    */
   readonly also?: readonly string[];
+  /** Which capabilities are on for this event (ev/capability, else its history, else off). */
+  readonly capabilities: EventCapabilityMap;
 }
 
 /** What this device remembers the person has seen (V0.2's reviewSeen and joinSeen): since when, and by event. */
@@ -259,6 +505,10 @@ export interface EvCity {
   readonly member: boolean;
   /** The person is one of its curators or coordinators. */
   readonly reviewer: boolean;
+  /** Its curators now. */
+  readonly curators?: ReadonlySet<string>;
+  /** Its coordinators (the officers of its spaces) now. */
+  readonly coordinators?: ReadonlySet<string>;
   /** Whether visitors may publish directly onto the city's calendar (default true). */
   readonly allowVisitors?: boolean;
   /** Managed spaces in the city (`space/item`), when any exist. */
@@ -267,12 +517,11 @@ export interface EvCity {
   readonly spaceHolds?: readonly CityHold[];
 }
 
-/** Structured details attached to space conflict errors when creating, editing, or restoring an event. */
+/** Structured details attached to space conflict errors when creating, editing, or restoring an event; never the other booking's title. */
 export interface SpaceSlotConflict {
   readonly space: string;
   readonly spaceName?: string;
   readonly holdId: string;
-  readonly title: string;
   readonly start: number;
   readonly end: number;
   readonly tz: string;
@@ -386,10 +635,17 @@ export interface EventsModel {
   setPref(key: string, value: string): Promise<void>;
   /** The event the person is looking at: its review, and the decision on their sign-up, count as seen. */
   look(id: string): Promise<void>;
-  /** Makes an event from the form; gives its id. */
-  create(fields: EvFields): Promise<string>;
-  /** A new event like `e`, at the form's time, with its run sheet moved along and its other hosts; gives its id. */
-  copy(e: Ev, fields: EvFields): Promise<string>;
+  /**
+   * Makes an event from the form with `capabilities` switched on in the same action. A capability that is not one
+   * refuses the whole create before anything is written; once the event is written the create no longer throws, and
+   * what could not be written is named in `unfinished`, to be done again on that id.
+   */
+  create(fields: EvFields, capabilities?: readonly CapabilityId[]): Promise<Created>;
+  /**
+   * A new event like `e`, at the form's time, with its run sheet moved along, its other hosts and `capabilities`
+   * switched on; answers as create does.
+   */
+  copy(e: Ev, fields: EvFields, capabilities?: readonly CapabilityId[]): Promise<Created>;
   edit(e: Ev, patch: EvFields): Promise<void>;
   /** Starts, ends, cancels or takes away an event (to: live, ended, cancelled, upcoming, removed). */
   state(e: Ev, to: string): Promise<void>;
@@ -398,17 +654,17 @@ export interface EventsModel {
   hostNow(e: Ev): Promise<boolean>;
   join(e: Ev): Promise<void>;
   leave(e: Ev): Promise<void>;
-  /** Lets these people in, or not (with a reason they see). */
-  decide(e: Ev, whos: readonly string[], ok: boolean, why?: string): Promise<void>;
+  /** Hosts let these people in, or not (with a reason they see); each person gets their own result. */
+  decide(input: DecideInput): Promise<BatchGuestsOutcome>;
   checkIn(e: Ev, who: string, how?: CheckHow): Promise<boolean>;
   /** Attendee self check-in by scanning the venue QR carrying `code`. */
   selfCheckIn(e: Ev, code: string): Promise<boolean>;
-  checkInMany(e: Ev, whos: readonly string[]): Promise<boolean>;
+  /** Hosts check in people who are going; each person gets their own result. */
+  checkInMany(input: GuestsInput): Promise<BatchGuestsOutcome>;
   undoCheck(e: Ev, who: string): Promise<boolean>;
   uncheck(e: Ev, who: string): Promise<void>;
-  uncheckMany(e: Ev, whos: readonly string[]): Promise<void>;
-  /** A curator or coordinator lets the event onto the city's calendar, or not. */
-  review(e: Ev, ok: boolean, why?: string): Promise<void>;
+  /** Hosts undo the check-in of people checked in; each person gets their own result. */
+  uncheckMany(input: GuestsInput): Promise<BatchGuestsOutcome>;
   /** A ticket for the door, signed now by the person's key and never written, as text for a QR code (`os:ticket:…`, good for 60 s). */
   ticket(e: Ev): Promise<string>;
   /**
@@ -434,6 +690,17 @@ export interface EventsModel {
   importFrom(source: "sola" | "luma", url: string): Promise<readonly string[]>;
   /** Puts the event on other cities' calendars too. Waits for cities to talk to one another. */
   pushTo(e: Ev, cities: readonly string[]): Promise<void>;
+  /** A host or current co-host switches one capability of one event on or off; anyone else is refused. */
+  setCapability(input: SetCapabilityInput): Promise<ActionOutcome>;
+  /**
+   * A host or current co-host changes the event's rules: what the patch leaves out stays, `plan: null` clears the plan.
+   * Only the rule fields are taken; `live` switches the live capability too, so the two never disagree.
+   */
+  saveRules(input: SaveRulesInput): Promise<ActionOutcome>;
+  /** Keeps a form's draft on this device only (the trip to the workshop and back); "" lets it go. */
+  keepDraft(key: string, text: string): Promise<void>;
+  /** The draft kept under `key` on this device; "" for none. Rejects when this device cannot read it, so a draft is never taken for absent. */
+  draft(key: string): Promise<string>;
   /** Validates and submits a `form/entry` (`#4` feedback, `#5` host application, or embedded screening). */
   submitForm?(options: SubmitEventFormOptions): Promise<{ readonly id: string; readonly key: string }>;
 }
@@ -445,3 +712,7 @@ export const GUESTS_MAX = 200;
 export const WHY_MAX = 200;
 /** An event's name, in characters: what the name box takes is what is kept of it. */
 export const TITLE_MAX = 80;
+/** The largest plan a host may set: what the plan box takes. */
+export const PLAN_MAX = 999_999;
+/** The longest draft this device keeps, in characters. */
+export const DRAFT_MAX = 64_000;

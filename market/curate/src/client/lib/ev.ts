@@ -1,9 +1,8 @@
+import { EVENT_SPAN_MS } from "@pol/app-kit";
 import { lang } from "@pol/locale/words";
 import type { CurateEvent } from "../../model.ts";
 
 type Say = (src: string, values?: Readonly<Record<string, unknown>>) => string;
-
-const HOUR = 3_600_000;
 
 /** Who sees an event: the keys are what records hold, the names in the person's words (V0.2's os words). */
 export const SCOPES = (t: Say): Readonly<Record<string, string>> => ({
@@ -136,7 +135,7 @@ export function gmt(ts: number, tz: string): string {
   return `GMT${o < 0 ? "-" : "+"}${h}${m ? `:${two(m)}` : ""}`;
 }
 
-const endOf = (e: CurateEvent): number => e.end ?? e.start + 3 * HOUR;
+const endOf = (e: CurateEvent): number => e.end ?? e.start + EVENT_SPAN_MS;
 type Phase = "cancelled" | "past" | "due" | "upcoming";
 export function phase(e: CurateEvent, now: number): Phase {
   if (e.state === "cancelled") return "cancelled";

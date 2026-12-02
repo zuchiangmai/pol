@@ -1,7 +1,49 @@
-import { effectiveSpaceEnd, findSpaceConflict, matchCitySpace, type SpaceConflictInfo, type SpaceSlot } from "@pol/app-kit";
+import {
+  type CityHold,
+  type CitySpace,
+  effectiveSpaceEnd,
+  findSpaceConflict as findHoldConflict,
+  matchCitySpace,
+  type SpaceSlot,
+  type SpaceTranslate,
+} from "@pol/app-kit";
 import { shiftDay, zoned } from "./ev.ts";
 
-export { effectiveSpaceEnd, findSpaceConflict, matchCitySpace, type SpaceConflictInfo };
+export { effectiveSpaceEnd, matchCitySpace };
+
+/** The time that is taken, as the form may say it: when, never whose it is or what for. */
+export interface SpaceConflictInfo {
+  readonly start: number;
+  readonly end: number;
+  readonly timeText: string;
+  readonly message: string;
+  readonly day?: string;
+}
+
+export function findSpaceConflict(
+  t: SpaceTranslate,
+  holds: readonly CityHold[],
+  space: CitySpace | undefined,
+  slots: readonly SpaceSlot[],
+  tz: string,
+  ignoreEventRef?: string,
+): SpaceConflictInfo | undefined {
+  const hit = findHoldConflict(t, holds, space, slots, tz, ignoreEventRef, { anonymous: true });
+  if (!hit) return undefined;
+  return {
+    start: hit.hold.start,
+    end: hit.hold.end,
+    timeText: hit.timeText,
+    message: hit.message,
+    ...(hit.day === undefined ? {} : { day: hit.day }),
+  };
+}
+
+/** What choosing this space means before the event is saved: one an officer approves says so; one booked directly says nothing. */
+export function spaceRuleHint(t: SpaceTranslate, space: CitySpace | undefined): string | undefined {
+  if (!space || space.rule === "direct") return undefined;
+  return t("该空间需空间管理员审批，审批前活动仍可保存并在城内分享");
+}
 
 const DAY_MS = 86_400_000;
 

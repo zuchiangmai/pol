@@ -7,7 +7,7 @@ export { types } from "./types.ts";
 export const name = "live";
 export const inject = { required: [...PAGE_SERVICES, "files", "data", "random"], optional: ["svc.ai", "svc.live"] } as const;
 export const grants: Grants = {
-  keys: { types: ["live/say", "live/lean", "live/hide", "live/view", "live/report"] },
+  keys: { types: ["live/say", "live/lean", "live/hide", "live/mark", "live/view", "live/report"] },
   data: { read: ["live/pass"], write: ["live/pass"] },
   files: { write: ["application/json"] },
 };

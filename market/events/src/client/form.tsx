@@ -141,7 +141,7 @@ export function Pills({
             <CalendarRange aria-hidden />
             <SelectValue />
           </SelectTrigger>
-          <SelectContent align="end">
+          <SelectContent tone="warm" align="end" className="ev-sheet">
             {Object.entries(scopes).map(([k, name]) => (
               <SelectItem key={k} value={k} disabled={k === "polis" && !city} hint={hints[k]}>
                 {name}
@@ -169,10 +169,11 @@ export interface Hints {
   readonly spaceHolds?: readonly CityHold[];
   readonly ask?: Ask;
 }
-export function hintsOf(list: readonly Ev[], me: string, city: City | null, ask?: Ask): Hints {
+/** The place hints for the form; `spacesOn` false (空间 not on this device) leaves the city's spaces and their holds out. */
+export function hintsOf(list: readonly Ev[], me: string, city: City | null, ask?: Ask, spacesOn = true): Hints {
   const mine = list.filter((e) => !e.src && (e.by === me || e.hosts.includes(me))).sort((a, b) => b.at - a.at);
   const ofCity = city ? list.filter((e) => e.polis === city.id) : [];
-  const spaces = city?.spaces ?? [];
+  const spaces = spacesOn ? (city?.spaces ?? []) : [];
   return {
     recent: uniq(mine.map((e) => e.place)).slice(0, 5),
     common: spaces.map((s) => s.name),
@@ -252,6 +253,7 @@ export function Fields({
             <span className="ev-dot" aria-hidden />
             <span className="grow">{t("开始", { $ctx: "表单：开始时间" })}</span>
             <DatePicker
+              tone="warm"
               aria-label={t("开始日期")}
               lang={lang}
               timeZone={d.tz}
@@ -261,6 +263,7 @@ export function Fields({
               onChange={(x) => start(`${x}T${sTime}`)}
             />
             <TimePicker
+              tone="warm"
               aria-label={t("开始时间")}
               lang={lang}
               {...(sDay === today ? { min: nowHm } : {})}
@@ -273,6 +276,7 @@ export function Fields({
             <span className="ev-dot end" aria-hidden />
             <span className="grow">{t("结束", { $ctx: "表单：结束时间" })}</span>
             <DatePicker
+              tone="warm"
               aria-label={t("结束日期")}
               lang={lang}
               timeZone={d.tz}
@@ -282,6 +286,7 @@ export function Fields({
               onChange={(x) => set({ end: `${x}T${eTime || bTime}` })}
             />
             <TimePicker
+              tone="warm"
               aria-label={t("结束时间")}
               lang={lang}
               {...(endMin === undefined ? {} : { min: endMin })}
@@ -292,6 +297,7 @@ export function Fields({
           </div>
         </div>
         <ZonePicker
+          tone="warm"
           className="ev-tz"
           label={t("时区")}
           placeholder={t("搜城市、时区或 GMT+7")}
@@ -433,6 +439,7 @@ function Place({
   return (
     <>
       <Combobox
+        tone="warm"
         open={open}
         onOpenChange={setOpen}
         trigger={
@@ -489,7 +496,7 @@ function About({ t, value, set }: { readonly t: T; readonly value: string; reado
       <button
         type="button"
         className="ev-fbox ev-srow ev-srow-about"
-        aria-label={t("介绍")}
+        aria-label={t("活动介绍")}
         aria-describedby={id}
         onClick={() => setOpen(true)}
       >
@@ -499,17 +506,19 @@ function About({ t, value, set }: { readonly t: T; readonly value: string; reado
         </span>
       </button>
       <Sheet
+        tone="warm"
         open={open}
         onOpenChange={setOpen}
-        title={t("介绍")}
+        title={t("活动介绍")}
         closeLabel={t("关闭")}
+        className="ev-sheet"
         actions={
           <Button variant="primary" onClick={() => setOpen(false)}>
             {t("完成")}
           </Button>
         }
       >
-        <Textarea className="ev-about-in" aria-label={t("介绍")} maxLength={4000} value={value} onChange={(x) => set(x.target.value)} />
+        <Textarea className="ev-about-in" aria-label={t("活动介绍")} maxLength={4000} value={value} onChange={(x) => set(x.target.value)} />
         <p className="ev-about-n">{value.length}/4000</p>
       </Sheet>
     </>

@@ -1,5 +1,5 @@
 <div class="frame">
-<div class="ev ev-app" data-at="one">
+<div class="ev ev-app ui-tone-warm" data-at="one">
 <div class="v2bar">
 <button type="button" class="sq dark" title="返回活动" aria-label="返回活动">
 <svg aria-hidden="true">
@@ -14,6 +14,7 @@
 <div class="ev-cols">
 <section class="ev-listcol">
 <div class="ev-list">
+<div class="ev-duties">
 <section class="ev-due" aria-label="2 场活动有 2 人等你审批">
 <b>2 场活动有 2 人等你审批</b>
 <ul class="plain">
@@ -31,6 +32,7 @@
 </li>
 </ul>
 </section>
+</div>
 <div class="ev-tabs" role="tablist">
 <button type="button" role="tab" class="on" aria-selected="true">社区日历</button>
 <button type="button" role="tab" class="" aria-selected="false">你的活动</button>
@@ -377,7 +379,7 @@
 </div>
 </section>
 <section class="ev-onecol">
-<div class="ev-page" data-m="before">
+<div class="ev-page ui-tone-warm" data-m="before">
 <div class="ev-manage">
 <div class="ev-manage-h">
 <div class="ev-manage-top">
@@ -385,7 +387,8 @@
 </div>
 <div class="ev-manage-title">
 <h2 class="ev-title">被驳回的分享</h2>
-<a data-variant="secondary" class="ui-button ev-lbtn" href="/events/share">
+<div class="ev-mbar">
+<a data-variant="secondary" class="ui-button" href="/events/share">
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-external-link" aria-hidden="true">
 <path d="M15 3h6v6">
 </path>
@@ -396,13 +399,40 @@
 </svg>公开页</a>
 </div>
 </div>
+</div>
 <div class="ev-tabs" role="tablist">
-<a role="tab" aria-selected="true" class="on" href="/events/share/manage" data-replace="">概览</a>
-<a role="tab" aria-selected="false" class="" href="/events/share/manage/guests" data-replace="">名单</a>
-<a role="tab" aria-selected="false" class="" href="/events/share/manage/settings" data-replace="">设置</a>
+<a role="tab" aria-selected="true" class="on" href="/events/share/manage" data-replace="">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-layout-dashboard ev-tab-i" aria-hidden="true">
+<rect width="7" height="9" x="3" y="3" rx="1">
+</rect>
+<rect width="7" height="5" x="14" y="3" rx="1">
+</rect>
+<rect width="7" height="9" x="14" y="12" rx="1">
+</rect>
+<rect width="7" height="5" x="3" y="16" rx="1">
+</rect>
+</svg>概览</a>
+<a role="tab" aria-selected="false" class="" href="/events/share/manage/guests" data-replace="">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-users ev-tab-i" aria-hidden="true">
+<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2">
+</path>
+<path d="M16 3.128a4 4 0 0 1 0 7.744">
+</path>
+<path d="M22 21v-2a4 4 0 0 0-3-3.87">
+</path>
+<circle cx="9" cy="7" r="4">
+</circle>
+</svg>名单</a>
+<a role="tab" aria-selected="false" class="" href="/events/share/manage/settings" data-replace="">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-settings ev-tab-i" aria-hidden="true">
+<path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915">
+</path>
+<circle cx="12" cy="12" r="3">
+</circle>
+</svg>设置</a>
 </div>
 <div class="ev-tab" role="tabpanel">
-<section class="ev-overview">
+<section class="ev-overview" data-phase="rejected">
 <section class="ev-panel ev-review-why">
 <div class="ev-mrow">
 <span class="ev-row-i" data-tone="danger">
@@ -428,7 +458,7 @@
 </span>
 </span>
 <span class="ev-row-a">
-<a data-variant="secondary" class="ui-button ev-lbtn" href="/events/new/copy/share">
+<a data-variant="secondary" class="ui-button" href="/events/new/copy/share">
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-copy-plus" aria-hidden="true">
 <line x1="15" x2="15" y1="12" y2="18">
 </line>

@@ -27,6 +27,7 @@ market/<短名>/
 - `desk` 写 `false` 的应用不上桌面，从别的应用的页面打开，或者出现在别的应用的页面里（现场、录制、Social Layer）。不写就有磁贴。
 - `for`、`desk` 只管显示，不拦任何事：应用签的记录照城的规则判，不是协调者签的任命不算数（`specs/city.md`）。
 - `inject` 写它要的服务。有页面的应用用 `PAGE_SERVICES`（`views`、`store`、`city`、`clock`、`projections`）；要本机数据再加 `"data"`。把界面交给页面的服务叫 `views`（`ctx.views.show`、`ctx.views.register`）；按旧版 pol 打的包写的是 `slots`，出品不收，装了也不运行，工坊在它那一行写明要重新打包。
+- `fills` 不手写：打包时从 `src/client/index.ts` 的 `ctx.slots.register({ name })` 读出它填了哪些应用的位置，读不出就报错（写法见 [packages/ui/README.md](../packages/ui/README.md)）。
 - `grants` 写它要本人授权的：`keys.types` 是它签的记录种类；`data.read`、`data.write` 是它在本机读写的种类。没写的种类签不了。`near.topics` 是它经同网（`ctx.near`，可选的服务）和附近的设备收发的话题。
 
 工具在 `packages/app-kit/src/`（可按子路径引入），先读完再动手：
@@ -41,7 +42,7 @@ market/<短名>/
 | `@pol/app-kit/source` | 模型交给界面插件的源：`cell`、`Source`（随 pol 来的应用） |
 | `@pol/app-kit/tree` | 投影驱动 `definePage({ state, units, render })`、`ui`、`v`：数据树页面与部件（别人发布的应用） |
 | `time.ts` | 时间的显示。隔间里没有时钟：`ctx.clock.now()`、`ctx.clock.zone()` |
-| `@pol/app-kit/kinds` | 几个应用共用的记录种类与同步纯折叠：`events`、`archive`、`site`、`tape`、`v02` |
+| `@pol/app-kit/kinds` | 几个应用共用的记录种类与同步纯折叠：`events`、`archive`、`site`、`tape`、`v02`。`events` 里有 `ev/capability`（一场活动的现场互动开或关，键是 `capabilityKey(活动 ref, "live")`，即 `<ref>~live`；主办或当时在任的协办签的才算，别的插件不按场开关）：只要读活动的应用登记 `eventHeldUnit(城, 自己的 key)`，再用 `calendarFromHeld` 读 |
 | `@pol/app-kit/testing` | 测试用的假设备：`start(app, {...})`，按按钮上的字点、按标签填 |
 
 ## 声明类型
