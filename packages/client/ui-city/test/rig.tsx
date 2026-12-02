@@ -89,6 +89,7 @@ export function markProps(model: CityModel) {
     useMark: hookOf(model.sources.mark),
     useSwitchApps: hookOf([]),
     useSheet: hookOf(model.sources.sheet),
+    useViewportWidth: hookOf(1280),
     words: WORDS,
     open: model.open,
     need: model.need,

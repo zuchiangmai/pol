@@ -5,13 +5,13 @@ import { fmt } from "@pol/ui/helpers";
 import { Sigil } from "@pol/ui-kit/figures";
 import type { ReactNode } from "react";
 import { POL } from "../model.ts";
-import { AppIcon, Crumb, Err, type Parts, useByDefault, useClosed, useDown, useLabel, useMissing, useWorkshopOf } from "./parts.tsx";
+import { AppIcon, Err, type Parts, useByDefault, useClosed, useDown, useLabel, useMissing, useWorkshopOf } from "./parts.tsx";
 import { Permissions } from "./perm.tsx";
 import { UpdateCard } from "./rows.tsx";
 import { ago, categoryOf, categoryTitle, spaced, summaryOf, titleOf } from "./words.tsx";
 
 export function AppPage({ l, ...parts }: Parts & { readonly l: Listing }): ReactNode {
-  const { useCity, useMarket, useDevice, useCities, say, t, back, install, uninstall, setEnabled } = parts;
+  const { useCity, useMarket, useDevice, useCities, say, t, install, uninstall, setEnabled } = parts;
   const installed = useDevice((d) => d.apps.find((a) => a.id === l.id));
   const listings = useMarket((m) => m.listings);
   const coordinator = useMarket((m) => m.coordinator);
@@ -25,7 +25,6 @@ export function AppPage({ l, ...parts }: Parts & { readonly l: Listing }): React
   const versions = listings.filter((x) => x.id === l.id);
   return (
     <div className="ws-app">
-      <Crumb to={tKiln("工坊")} onClick={() => back(["", "installed"])} />
       <div className="hero">
         <AppIcon app={l} size="xl" />
         <div className="name">

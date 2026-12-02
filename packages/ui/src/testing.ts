@@ -47,6 +47,7 @@ export function standardKit(over: Partial<StandardKit> = {}): StandardKit & { re
       y: 0,
     }),
     go: () => {},
+    up: (fallback = "/") => (over.go ?? (() => {}))(fallback, { replace: true }),
     toast: () => {},
     renderFactorySlot: () => null,
     ...over,

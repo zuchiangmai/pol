@@ -106,7 +106,7 @@ test("with nobody on this device 日志 is no page: it goes to the desktop", () 
 test("the bar's way back says where it goes and goes the layout's way, and a missing page from another subpage goes back first", () => {
   const straight = drawNotes({ notes: { by: ME, ready: true, list: [] } });
   expect(straight.factories).toEqual([
-    ["city.bar", { title: "日志", picture: { art: "stele" }, goBack: true }],
+    ["city.bar", { title: "日志", picture: { art: "stele" } }],
     ["city.line", {}],
   ]);
   const back = straight.box.querySelector(".v2bar > button") as HTMLButtonElement;
@@ -119,18 +119,22 @@ test("the bar's way back says where it goes and goes the layout's way, and a mis
     coming: false,
     waited: false,
   });
-  expect(opened.factories).toEqual([]);
-  expect(opened.box.querySelector(".v2bar")).toBeNull();
+  expect(opened.factories).toEqual([
+    ["city.bar", { title: "找不到这个页面", picture: { art: "tholos" }, named: false, goBack: true }],
+    ["city.line", {}],
+  ]);
+  expect(opened.box.querySelector(".v2bar")).not.toBeNull();
   const buttons = [...opened.box.querySelectorAll(".ms-acts button")];
   expect(buttons.map((b) => b.textContent)).toEqual(["返回上一页", "返回桌面"]);
   act(() => (buttons[0] as HTMLButtonElement).click());
   expect(opened.backs()).toBe(1);
 });
 
-test("an address nothing answers to draws on the canvas with no top bar and leads to the desktop or workshop; one of V0.2's says what became of it", () => {
+test("an address nothing answers to draws under the shell bar with a single h1 and leads to the desktop or workshop; one of V0.2's says what became of it", () => {
   const none: AppWait = { name: undefined, installed: false, coming: false, waited: false };
   const lost = drawMissing(at({ path: "/nowhere", missing: { kind: "none" } }), none);
-  expect(lost.box.querySelector(".v2bar")).toBeNull();
+  expect(lost.box.querySelector(".v2bar")).not.toBeNull();
+  expect(lost.box.querySelectorAll("h1")).toHaveLength(1);
   expect(lost.box.querySelector(".ms-path")?.textContent).toBe("/nowhere");
   expect(lost.box.querySelector("h1")?.textContent).toBe("找不到这个页面");
   expect(lost.box.querySelector(".ms-desc")?.textContent).toBe("地址可能输入有误，或该页面已移除。");
@@ -140,7 +144,8 @@ test("an address nothing answers to draws on the canvas with no top bar and lead
   act(() => acts[1]?.click());
   expect(lost.went).toEqual(["/", "/workshop"]);
   const gone = drawMissing(at({ path: "/invite/x", missing: { kind: "gone" } }), none);
-  expect(gone.box.querySelector(".v2bar")).toBeNull();
+  expect(gone.box.querySelector(".v2bar")).not.toBeNull();
+  expect(gone.box.querySelectorAll("h1")).toHaveLength(1);
   expect(gone.box.querySelector(".ms-path")?.textContent).toBe("/invite/x");
   expect(gone.box.querySelector("h1")?.textContent).toBe("旧版的地址");
   expect(gone.box.querySelectorAll(".ms-desc")).toHaveLength(2);
@@ -157,8 +162,12 @@ test("an old app's address opens while the app may still come; once waited for, 
   expect(box.querySelector(".body .ui-skel")).not.toBeNull();
   factories.length = 0;
   act(() => wait.set({ ...wait.getSnapshot(), waited: true }));
-  expect(factories).toEqual([]);
-  expect(box.querySelector(".v2bar")).toBeNull();
+  expect(factories).toEqual([
+    ["city.bar", { title: "活动", picture: { art: "tholos" }, named: false, goBack: true }],
+    ["city.line", {}],
+  ]);
+  expect(box.querySelector(".v2bar")).not.toBeNull();
+  expect(box.querySelectorAll("h1")).toHaveLength(1);
   expect(box.querySelector("h1")?.textContent).toBe("活动");
   expect(box.querySelector(".ms-desc")?.textContent).toBe("未安装此应用");
   act(() => (box.querySelector(".ms-acts button") as HTMLButtonElement).click());

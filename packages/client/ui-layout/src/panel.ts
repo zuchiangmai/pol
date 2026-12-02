@@ -3,6 +3,7 @@ import type { SourceHook } from "@pol/ui";
 declare module "@pol/ui" {
   interface ShellKit {
     usePanelInfo: SourceHook<PanelInfo>;
+    up?: (fallback?: string) => void;
   }
 }
 

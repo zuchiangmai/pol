@@ -229,24 +229,12 @@ function Preview({
   );
 }
 
-/** A form's back link: to the list, or to the app's page. */
-export function Crumb({ text, onClick }: { readonly text: string; readonly onClick: () => void }): ReactNode {
-  return (
-    <button type="button" className="crumb" onClick={onClick}>
-      <Icon name="i-left" />
-      {text}
-    </button>
-  );
-}
-
 function FormPage({
-  back,
   form,
   card,
   error,
   buttons,
 }: {
-  readonly back: ReactNode;
   readonly form: ReactNode;
   readonly card: ReactNode;
   readonly error: string | undefined;
@@ -254,7 +242,6 @@ function FormPage({
 }): ReactNode {
   return (
     <>
-      {back}
       <div className="cols">
         {form}
         {card}
@@ -375,7 +362,6 @@ export function NewForm(props: FormProps & { readonly me: string | undefined; re
   };
   return (
     <FormPage
-      back={<Crumb text={t("出品")} onClick={toList} />}
       form={form}
       card={<Preview draft={d} myName={push.myName} t={t} words={words} />}
       error={d.error}
@@ -478,7 +464,6 @@ export function EditForm(props: FormProps & { readonly app: PushApp; readonly re
   };
   return (
     <FormPage
-      back={<Crumb text={l.title} onClick={back} />}
       form={form}
       card={<Preview draft={d} myName={push.myName} t={t} words={words} />}
       error={d.error}

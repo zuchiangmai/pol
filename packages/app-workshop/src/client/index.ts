@@ -60,18 +60,11 @@ export function apply(ctx: Context): void {
   const move = (path: string): void => layout.go(addressOf(path));
   const select = (path: string): void => layout.go(addressOf(path), { replace: true });
   const keys = cell<KeyPress>({ n: 0, key: "" });
-  const back = (lists: readonly string[]): void => {
-    const from = layout.panelInfo.getSnapshot().from;
-    const came = from === undefined ? undefined : inWorkshop(from);
-    if (came !== undefined && lists.includes(came)) layout.back();
-    else move(lists[0] ?? "");
-  };
   const face = (): WorkshopFace => ({
     hooks: { ...model.sources, at: layout.panelInfo, keys },
     say,
     move,
     select,
-    back,
     visit: actions.visit,
     install: actions.install,
     uninstall: actions.uninstall,

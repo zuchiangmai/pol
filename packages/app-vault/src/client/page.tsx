@@ -7,7 +7,6 @@ import {
   Activity,
   Archive,
   Calendar,
-  ChevronLeft,
   ChevronRight,
   FileAudio,
   FileText,
@@ -290,19 +289,9 @@ export function VaultPage(props: VaultProps): ReactNode {
     <div className="vault-frame">
       {renderFactorySlot("city.bar", {
         title: t("数据舱"),
+        ...(mobileIn && !isEmpty ? { subTitle: activeNavTitle } : {}),
         picture: { art: "seal" },
-        goBack:
-          mobileIn && !isEmpty
-            ? () => {
-                if (typeof window !== "undefined" && window.matchMedia?.("(max-width: 759px)").matches) {
-                  actions.backToIndex();
-                  return;
-                }
-                go(fromAddress ?? "/settings");
-              }
-            : fromAddress !== undefined
-              ? true
-              : () => go("/settings"),
+        goBack: mobileIn && !isEmpty ? () => actions.backToIndex() : "/settings",
       })}
       {renderFactorySlot("city.line", {})}
 
@@ -449,15 +438,6 @@ export function VaultPage(props: VaultProps): ReactNode {
                 </aside>
 
                 <section className="vault-detail">
-                  <div className="vault-mobile-head">
-                    <button type="button" className="vault-back-btn" onClick={() => actions.backToIndex()}>
-                      <ChevronLeft size={15} aria-hidden="true" />
-                      <span>{t("数据舱")}</span>
-                    </button>
-                    <span className="vault-mobile-title">{activeNavTitle}</span>
-                    <span className="vault-mobile-spacer" aria-hidden="true" />
-                  </div>
-
                   {activeCityRow && activeCityRow.cachedOthers > 0 ? (
                     <div className="vault-missing-bar vault-cache-bar">
                       <span>{t("含 {n} 条他人公开记录缓存", { n: activeCityRow.cachedOthers })}</span>

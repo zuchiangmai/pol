@@ -540,6 +540,21 @@ test("page-shell catches route-conditional null suppression of city.bar or city.
       [],
     ),
   ).toEqual([]);
+  rmSync(root, { recursive: true, force: true });
+
+  expect(
+    check(
+      repo(
+        {
+          "packages/client/ui-multi/src/index.ts": `import { GoodPage } from "./good.tsx"; import { BarePage } from "./bare.tsx"; export function apply(ctx) { ctx.slots.register({ name: "main", key: "good" }, GoodPage); ctx.slots.register({ name: "main", key: "bare" }, BarePage); }`,
+          "packages/client/ui-multi/src/good.tsx": `export function GoodPage({ renderFactorySlot }) { return <>{renderFactorySlot("city.bar", { title: "G" })}{renderFactorySlot("city.line", {})}</>; }`,
+          "packages/client/ui-multi/src/bare.tsx": `export function BarePage() { return <div className="v2page"><main /></div>; }`,
+        },
+        [],
+      ),
+      [],
+    ),
+  ).toEqual([expect.stringMatching(/^packages\/client\/ui-multi\/src\/index\.ts: page-shell \(standard 16\)/)]);
 });
 
 test("no-suspense-null and no-data-home reject blank Suspense fallbacks and legacy data-home buttons outside exempt prefixes", () => {

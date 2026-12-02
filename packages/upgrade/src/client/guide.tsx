@@ -23,6 +23,8 @@ export interface UpgradeGuideProps {
   readonly setName: GuideModel["setName"];
   /** Moves to one of the shell's pages, by its address. */
   readonly go: (address: string) => void;
+  /** Steps one hierarchy level up toward `fallback`. */
+  readonly up?: (fallback?: string) => void;
   /** Enters the desktop with persistent storage once the upgrade is done; falls back to `go("/")`. */
   readonly enter?: () => void;
   readonly renderFactorySlot?: MainProps<object>["renderFactorySlot"];
@@ -52,6 +54,7 @@ export function UpgradePage({
   enter,
   renderFactorySlot,
   go,
+  up,
   sub,
   t,
 }: EntryProps<"main", GuideFace, never, "pol-upgrade">): ReactNode {
@@ -67,6 +70,7 @@ export function UpgradePage({
         {...(enter ? { enter } : {})}
         renderFactorySlot={renderFactorySlot}
         go={go}
+        {...(up ? { up } : {})}
         sub={sub}
       />
     </div>
@@ -110,6 +114,7 @@ export function UpgradeGuide({
   enter,
   renderFactorySlot,
   go,
+  up,
   sub,
 }: UpgradeGuideProps): ReactNode {
   const snapshot = useGuide((s) => s);
@@ -136,8 +141,7 @@ export function UpgradeGuide({
       return (
         <Page
           title={words.kernel("登录")}
-          back={{ label: words.os("返回"), go: () => go("/receive") }}
-          stepBack
+          back={{ label: words.os("返回"), go: () => (up ? up("/receive") : go("/receive")) }}
           {...(renderFactorySlot ? { renderFactorySlot } : {})}
         >
           <KeyScreen read={read} found={() => go("/upgrade")} words={words} />
@@ -155,8 +159,7 @@ export function UpgradeGuide({
     return (
       <Page
         title={title}
-        back={screen.typed ? { label: words.os("返回"), go: () => go("/upgrade/key") } : home}
-        stepBack={screen.typed}
+        back={screen.typed ? { label: words.os("返回"), go: () => (up ? up("/upgrade/key") : go("/upgrade/key")) } : home}
         {...(renderFactorySlot ? { renderFactorySlot } : {})}
       >
         <IdentityScreen
@@ -195,9 +198,15 @@ export function UpgradeGuide({
     const records = stepOf(snapshot, "records");
     const settledDone =
       snapshot.steps.length > 0 && snapshot.steps.every((s) => s.state === "done") && (records?.detail.sending ?? 0) === 0;
+    const leaveNow = () => (settledDone && enter ? enter() : go("/"));
     return (
-      <Page title={title} back={home} mark={mark} {...(renderFactorySlot ? { renderFactorySlot } : {})}>
-        <MigrateScreen steps={snapshot.steps} leave={() => (settledDone && enter ? enter() : go("/"))} words={words} />
+      <Page
+        title={title}
+        back={{ label: words.os("返回桌面"), go: leaveNow }}
+        mark={mark}
+        {...(renderFactorySlot ? { renderFactorySlot } : {})}
+      >
+        <MigrateScreen steps={snapshot.steps} leave={leaveNow} words={words} />
       </Page>
     );
   }

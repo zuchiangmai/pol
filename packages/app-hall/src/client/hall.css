@@ -131,7 +131,7 @@
   display: none;
 }
 .hl-head {
-  display: flex;
+  display: none;
   align-items: center;
   gap: 12px;
   margin-bottom: 18px;
@@ -141,10 +141,9 @@
   font-size: 22px;
   font-weight: 700;
 }
-/* On narrow screens (< 720px), .hl-head .home returns to the settings list; on wide screens, only deep sub-pages show it. */
 @container app (min-width: 720px) {
-  .hl-head:not(.deep) .home {
-    display: none;
+  .hl-head:not(.deep) {
+    display: flex;
   }
 }
 .hl-sec {

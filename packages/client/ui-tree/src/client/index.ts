@@ -123,8 +123,7 @@ export function apply(ctx: Context): void {
       const title = installed ? titleOf(installed.name, installed.title) : tHall("应用");
       const subRoute = info.rest !== "" && info.rest !== "/";
       const base = installed ? layout.appBase(installed) : "";
-      const subBack: true | (() => void) = info.from !== undefined ? true : () => go(base || "/");
-      return { title, picture: { app: installed }, named: false, ...(subRoute ? { goBack: subBack } : {}) };
+      return { title, picture: { app: installed }, ...(subRoute ? { goBack: base || "/" } : {}) };
     },
     report: (err) => ctx.logger(SLOT).warn(err),
     after,
