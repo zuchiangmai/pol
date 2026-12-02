@@ -5,9 +5,8 @@
 :root[data-theme="dark"] .dk { --dk: #e3cf94; --dk-soft: #3a3118; }
 
 .dk-page { max-inline-size: 560px; margin-inline: auto; padding: 0 16px 24px; }
-.dk-bar { display: flex; align-items: center; gap: 12px; padding-block: calc(16px + env(safe-area-inset-top, 0px)) 12px; }
-.dk-bar h1 { margin: 0; font-size: 22px; font-weight: 700; flex: 1; min-inline-size: 0; overflow-wrap: anywhere; }
-.dk-bar-acts { display: flex; gap: 8px; flex: none; margin-inline-start: auto; }
+.dk-page > .v2bar { padding-block: calc(14px + env(safe-area-inset-top, 0px)) 10px; padding-inline: 0; }
+.dk-page > .city-line { margin-inline: 0; margin-block-end: 8px; }
 
 .dk-group { margin-block-start: 20px; }
 .dk-group h2 { margin: 0 0 4px; font-size: 13px; font-weight: 600; letter-spacing: .06em; color: var(--muted); }
@@ -74,6 +73,6 @@
 .ui-button.dk-tab { flex: 1; max-inline-size: 180px; color: var(--muted); font-size: 14px; font-weight: 400; }
 .ui-button.dk-tab[aria-current="page"] { background: var(--dk-soft); color: var(--dk); font-weight: 700; }
 @media print {
-  .dk-tabs, .dk-bar, .dk-noprint, .dk-note { display: none; }
+  .dk-tabs, .v2bar, .city-line, .dk-noprint, .dk-note { display: none; }
   .dk-qr { break-inside: avoid; }
 }

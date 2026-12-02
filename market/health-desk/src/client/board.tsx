@@ -131,14 +131,9 @@ export function BoardScreen({ k }: { readonly k: Kit }): ReactNode {
     }
     k.fail(r.code);
   };
-  const switcher = p.renderFactorySlot("city.switcher", {
-    title: k.title,
-    picture: { app: { icon: "p-asklepios", color: "teal" } },
-    named: false,
-  });
   return (
     <>
-      <Header title={k.title} top switcher={switcher} t={t}>
+      <Header title={k.title} p={p} t={t}>
         {k.admin ? (
           <Button variant="ghost" aria-label={t("授权使用者")} onClick={() => k.go({ k: "staff" })}>
             {t("授权")}
@@ -208,7 +203,7 @@ export function RunningScreen({ k, session }: { readonly k: Kit; readonly sessio
   const { ask, dialog } = useStop(k, k.home);
   return (
     <>
-      <Header title={room ? t("睡眠屋入住") : t("开始检测")} back={k.home} t={t} />
+      <Header title={room ? t("睡眠屋入住") : t("开始检测")} p={p} back={k.home} t={t} />
       <div className="dk-center">
         <p className="dk-who">{t("{place} · {name}", { place: line?.name ?? id, name })}</p>
         {room ? (
@@ -283,14 +278,9 @@ export function PendingScreen({ k }: { readonly k: Kit }): ReactNode {
         onAction={() => void confirm(asking)}
       />
     ) : null;
-  const switcher = p.renderFactorySlot("city.switcher", {
-    title: k.title,
-    picture: { app: { icon: "p-asklepios", color: "teal" } },
-    named: false,
-  });
   return (
     <>
-      <Header title={t("待认领")} top switcher={switcher} t={t} />
+      <Header title={k.title} p={p} t={t} />
       {!b ? (
         <Note>{t("正在读取…")}</Note>
       ) : b.pending.length ? (
@@ -347,14 +337,9 @@ export function CodesScreen({ k }: { readonly k: Kit }): ReactNode {
       dead = true;
     };
   }, [key, p]);
-  const switcher = p.renderFactorySlot("city.switcher", {
-    title: k.title,
-    picture: { app: { icon: "p-asklepios", color: "teal" } },
-    named: false,
-  });
   return (
     <>
-      <Header title={t("设备码")} top switcher={switcher} t={t} />
+      <Header title={k.title} p={p} t={t} />
       {!b ? (
         <Note>{t("正在读取…")}</Note>
       ) : list.length ? (

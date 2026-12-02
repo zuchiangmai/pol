@@ -74,7 +74,7 @@ export function SubmitScreen({ k, qr, uid }: { readonly k: Kit; readonly qr: str
 
   return (
     <>
-      <Header title={t("手动提交")} back={() => void k.customer(qr)} t={t} />
+      <Header title={t("手动提交")} p={p} back={() => void k.customer(qr)} t={t} />
       <div className="dk-pad">
         <p className="dk-who">{name}</p>
         <div className="dk-field">
