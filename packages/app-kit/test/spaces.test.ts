@@ -334,12 +334,10 @@ test("submitScreenedSpaceHold validates before writing, rolls back SpaceHolds if
     name: "probe-no-form-grant",
     inject: { required: [...PAGE_SERVICES] } as const,
     grants: { keys: { types: ["space/hold"] } },
-    apply(ctx: AppContext<(typeof PAGE_SERVICES)[number]>) {
-      ctx.views.show("probe-no-form-grant", { store: ctx.store });
-    },
+    apply(_ctx: AppContext<(typeof PAGE_SERVICES)[number]>) {},
   };
   const badDev = start(noEntryGrantApp, { me: ALICE, city: CITY, now: BASE, offline: true });
-  const { store: badStore } = badDev.model<{ store: AppContext<(typeof PAGE_SERVICES)[number]>["store"] }>("probe-no-form-grant");
+  const badStore = badDev.ctx.store;
   const sp = foldSpaces(city, {
     items: [item<SpaceItemBody>(COORD, "sp-pod", BASE - HOUR, { name: "播客室", kind: "room", rule: "review" })],
     holds: [],
@@ -369,12 +367,10 @@ test("submitScreenedSpaceHold validates before writing, rolls back SpaceHolds if
     name: "probe-full",
     inject: { required: [...PAGE_SERVICES] } as const,
     grants: { keys: { types: ["space/hold", "form/entry"] } },
-    apply(ctx: AppContext<(typeof PAGE_SERVICES)[number]>) {
-      ctx.views.show("probe-full", { store: ctx.store });
-    },
+    apply(_ctx: AppContext<(typeof PAGE_SERVICES)[number]>) {},
   };
   const okDev = start(fullApp, { me: ALICE, city: CITY, now: BASE, offline: true, hangHost: true });
-  const { store: okStore } = okDev.model<{ store: AppContext<(typeof PAGE_SERVICES)[number]>["store"] }>("probe-full");
+  const okStore = okDev.ctx.store;
 
   await expect(
     submitScreenedSpaceHold(okStore, {

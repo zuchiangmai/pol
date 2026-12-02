@@ -9,8 +9,10 @@ import {
   clock,
   DEFAULT_SPACE_HOLD_MS,
   Decisions,
+  type DomainCalendarSnap,
   defineTable,
   derive,
+  deriveKept,
   Edits,
   EVENT_SPAN_MS,
   type EventBody,
@@ -39,6 +41,7 @@ import {
   reviewersOf,
   Seen,
   SelfCheckins,
+  type Source,
   s,
   spaceConflict,
   submitFormEntry,
@@ -488,7 +491,11 @@ function changedRules(e: Ev, rules: Rules): EvFields {
 const liveRecordFor = (e: Ev, on: boolean): boolean =>
   e.capabilities.live.enabled !== on || (on && e.capabilities.live.source !== "record");
 
-export function eventsOf(ctx: Ctx): EventsModel {
+/** Builds both the `EventsModel` and the shared read-only `domain.events` calendar source from one projection slice. */
+export function eventsBundleOf(ctx: Ctx): {
+  readonly model: EventsModel;
+  readonly calendar: Source<DomainCalendarSnap>;
+} {
   const initialCity = ctx.city.now();
   const cityDid = initialCity.did;
   const slice = ctx.projections.register(eventsUnit(cityDid));
@@ -564,11 +571,12 @@ export function eventsOf(ctx: Ctx): EventsModel {
   const snap = derive(
     [slice, slice.status, proofSlice, formSlice, formSlice.status, ctx.city.source, localTick],
     (data, status, proofs, formData, formStatus, view): EventsSnap => {
-      const foldedSpaces = status.ready ? data.spaces(view) : undefined;
-      if (status.ready) {
-        const formVerifiedSince = formStatus.ready
+      const formVerifiedSince =
+        status.ready && formStatus.ready
           ? verifiedHostSinceOf(formData.fold(view).entries, verifiedEventSignalsOf(data.reviews, reviewersOf(view)))
           : undefined;
+      const foldedSpaces = status.ready ? data.spaces(view, formVerifiedSince) : undefined;
+      if (status.ready) {
         read = data.fold(view, proofs, formVerifiedSince);
         for (const body of read.bodies.values()) if (body.coverFile) files.set(fileCid(body.coverFile), body.coverFile);
         if (keptFrom !== read) {
@@ -651,6 +659,21 @@ export function eventsOf(ctx: Ctx): EventsModel {
         lastFormsSnap = next;
       }
       return lastFormsSnap;
+    },
+  );
+
+  const calendar = deriveKept<
+    readonly [typeof slice, typeof slice.status, typeof formSlice, typeof formSlice.status, typeof ctx.city.source],
+    DomainCalendarSnap
+  >(
+    { ready: false, happenings: [] },
+    [slice, slice.status, formSlice, formSlice.status, ctx.city.source],
+    (prev, data, status, formData, formStatus, view) => {
+      if (!status.ready) return prev;
+      const verifiedHostSince = formStatus.ready
+        ? verifiedHostSinceOf(formData.fold(view).entries, verifiedEventSignalsOf(data.reviews, reviewersOf(view)))
+        : undefined;
+      return { ready: true, happenings: data.calendar(view, verifiedHostSince), unchecked: data.unchecked(view) };
     },
   );
 
@@ -820,7 +843,7 @@ export function eventsOf(ctx: Ctx): EventsModel {
     if (!(await ctx.store.verify(read.header).catch(() => false))) throw ticketRefused("bad");
   };
 
-  return {
+  const model: EventsModel = {
     sources: { events: snap, forms: formsSnap },
     tile,
 
@@ -1217,4 +1240,5 @@ export function eventsOf(ctx: Ctx): EventsModel {
       return written;
     },
   };
+  return { model, calendar };
 }

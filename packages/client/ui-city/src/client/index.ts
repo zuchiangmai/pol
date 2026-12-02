@@ -196,18 +196,16 @@ export function apply(ctx: Context): void {
       },
     },
   });
-  ctx.inject(["ui"], (ready) => {
-    ready.slots.inject("shell.overlay", () =>
-      ready.slots.register(
-        { name: "shell.overlay", id: "city-sheet", order: 10, locale: "pol-shell", store, inject: () => sheet },
-        CitySheetView,
-      ),
-    );
-    ready.slots.inject("shell.overlay", () =>
-      ready.slots.register(
-        { name: "shell.overlay", id: "city-command", order: 20, locale: "pol-shell", store: commandStore, inject: () => commandFace },
-        CommandPaletteView,
-      ),
-    );
-  });
+  ctx.slots.inject("shell.overlay", () =>
+    ctx.slots.register(
+      { name: "shell.overlay", id: "city-sheet", order: 10, locale: "pol-shell", store, inject: () => sheet },
+      CitySheetView,
+    ),
+  );
+  ctx.slots.inject("shell.overlay", () =>
+    ctx.slots.register(
+      { name: "shell.overlay", id: "city-command", order: 20, locale: "pol-shell", store: commandStore, inject: () => commandFace },
+      CommandPaletteView,
+    ),
+  );
 }

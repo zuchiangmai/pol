@@ -722,8 +722,6 @@ export class WorkerSandbox {
       case "views.refresh":
         (ctx.get("views", false) as HostViews | undefined)?.refresh();
         return null;
-      case "views.show":
-        throw new SandboxError(`${this.name} is published by ${this.publisher}: only pol's own apps hand a model to the page`);
       default:
         throw new SandboxError(`unsupported worker operation ${op}`);
     }

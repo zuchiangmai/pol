@@ -11,6 +11,7 @@ import {
   type FormsUnitView,
   foldSpaces,
   formsUnit,
+  type Happening,
   type HeldRecord,
   heldByType,
   type Item,
@@ -26,6 +27,7 @@ import {
   SpacePlaces,
   SpaceReviews,
   type Unit,
+  uncheckedOf,
   v02FromHeld,
   visitorsAllowed,
 } from "@pol/app-kit";
@@ -38,7 +40,9 @@ interface EventsSlice {
     proofs?: ReadonlyMap<string, readonly CapabilityProof[]>,
     verifiedHostSince?: ReadonlyMap<string, number>,
   ) => Folded;
-  readonly spaces: (city: CityView) => FoldedSpaces;
+  readonly calendar: (city: CityView, verifiedHostSince?: ReadonlyMap<string, number>) => readonly Happening[];
+  readonly unchecked: (city: CityView) => ReadonlyMap<string, ReadonlySet<string>>;
+  readonly spaces: (city: CityView, verifiedHostSince?: ReadonlyMap<string, number>) => FoldedSpaces;
   readonly allowVisitors: (city: CityView) => boolean;
 }
 
@@ -79,6 +83,8 @@ export function eventsUnit(city: string): Unit<Paths<HeldRecord>, EventsSlice> {
       return {
         reviews: r.reviews,
         allowVisitors: (view) => visitorsAllowed(view, r.policies),
+        calendar: (view, verifiedHostSince) => calendarOf(view, r, verifiedHostSince ? { verifiedHostSince } : undefined),
+        unchecked: (view) => uncheckedOf(view, r),
         fold: (view, proofs, verifiedHostSince) =>
           fold(view, {
             events: r.events,
@@ -99,13 +105,13 @@ export function eventsUnit(city: string): Unit<Paths<HeldRecord>, EventsSlice> {
             capabilities,
             ...(proofs === undefined ? {} : { proofs }),
           }),
-        spaces: (view) =>
+        spaces: (view, verifiedHostSince) =>
           foldSpaces(view, {
             items: spaceItems,
             holds: spaceHolds,
             reviews: spaceReviews,
             places: spacePlaces,
-            events: calendarOf(view, r),
+            events: calendarOf(view, r, verifiedHostSince ? { verifiedHostSince } : undefined),
           }),
       };
     },

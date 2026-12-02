@@ -5,8 +5,8 @@ import { guarded } from "@pol/boot/sandbox";
 import * as locale from "@pol/locale";
 import { applyLanguages } from "@pol/locale/words";
 import { framed } from "@pol/page-testing";
-import { UiService } from "@pol/ui";
 import * as renderer from "@pol/ui/renderer";
+import { hasMainEntry } from "@pol/ui/testing";
 import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
@@ -80,9 +80,8 @@ test("registers in main, translates thrown refusal to English, and tears down on
   await root.plugin(renderer);
   await root.plugin(locale);
   const frame = await framed(root);
-  await root.plugin(UiService);
   await root.plugin(client);
-  expect(root.ui.has("spaces")).toBe(false);
+  expect(hasMainEntry(root, "spaces")).toBe(false);
 
   const model: SpacesModel = {
     sources: { board: cell(BOARD) },
@@ -96,9 +95,9 @@ test("registers in main, translates thrown refusal to English, and tears down on
     },
   };
 
-  const app = root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("spaces", model) }, "spaces"));
+  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.spaces", model) }, "spaces"));
   await app;
-  await vi.waitFor(() => expect(root.ui.has("spaces")).toBe(true));
+  await vi.waitFor(() => expect(hasMainEntry(root, "spaces")).toBe(true));
 
   const { box } = frame;
   frame.open("spaces", "review");
@@ -117,7 +116,7 @@ test("registers in main, translates thrown refusal to English, and tears down on
 
   await app.dispose();
   await vi.waitFor(() => expect(box.querySelector(".sp-frame")).toBeNull());
-  expect(root.ui.has("spaces")).toBe(false);
+  expect(hasMainEntry(root, "spaces")).toBe(false);
   expect(root.slots.entriesOfSlot("main").some((entry) => entry.options.key === "spaces")).toBe(false);
 });
 
@@ -135,7 +134,6 @@ test("空间's approval line and duty go into 活动's banner and duties once it
   await root.plugin(renderer);
   await root.plugin(locale);
   await framed(root);
-  await root.plugin(UiService);
   await root.plugin(client);
   const model: SpacesModel = {
     sources: { board: cell(BOARD) },
@@ -146,9 +144,9 @@ test("空间's approval line and duty go into 活动's banner and duties once it
     cancelHold: async () => {},
     reviewHold: async () => ({ ok: true, data: undefined }),
   };
-  const app = root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("spaces", model) }, "spaces"));
+  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.spaces", model) }, "spaces"));
   await app;
-  await vi.waitFor(() => expect(root.ui.has("spaces")).toBe(true));
+  await vi.waitFor(() => expect(hasMainEntry(root, "spaces")).toBe(true));
   const slots: AnyPlace = root.slots;
   expect(slots.entriesOfSlot("events.banner")).toEqual([]);
   slots.register(

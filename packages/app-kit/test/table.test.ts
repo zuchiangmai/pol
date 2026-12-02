@@ -48,7 +48,7 @@ const testApp = {
       where: { index: "price", gte: 100, lte: 300 },
       order: "asc",
     });
-    ctx.views.show("market-demo", {
+    ctx.provide("model.market-demo", {
       sources: { midRange },
       putItem: (key: string, body: { title: string; price: number; tag: string }) => Items.put(ctx.pod, { key, body }),
       removeItem: (key: string) => Items.remove(ctx.pod, { key }),
@@ -59,7 +59,7 @@ const testApp = {
       listBookmarks: () => Bookmarks.query(ctx.pod, { where: { index: "rank", gte: 0 }, order: "asc" }),
       savePref: (sort: string) => UiPrefs.put(ctx.pod, { key: "ui", body: { sort } }),
       readPref: () => UiPrefs.get(ctx.pod, "ui"),
-    });
+    } as import("../src/index.ts").Model);
   },
 };
 

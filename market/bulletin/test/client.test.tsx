@@ -5,8 +5,8 @@ import { guarded } from "@pol/boot/sandbox";
 import * as locale from "@pol/locale";
 import { applyLanguages } from "@pol/locale/words";
 import { framed } from "@pol/page-testing";
-import { UiService } from "@pol/ui";
 import * as renderer from "@pol/ui/renderer";
+import { hasMainEntry } from "@pol/ui/testing";
 import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
@@ -41,9 +41,8 @@ test("the plugin comes up with the app's model, draws its page in main, says a r
   await root.plugin(renderer);
   await root.plugin(locale);
   const frame = await framed(root);
-  await root.plugin(UiService);
   await root.plugin(client);
-  expect(root.ui.has("bulletin")).toBe(false);
+  expect(hasMainEntry(root, "bulletin")).toBe(false);
 
   const model: BulletinModel = {
     sources: { board: cell(BOARD) },
@@ -52,9 +51,9 @@ test("the plugin comes up with the app's model, draws its page in main, says a r
       throw new Error("仅协调者可张贴告示");
     },
   };
-  const app = root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("bulletin", model) }, "bulletin"));
+  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.bulletin", model) }, "bulletin"));
   await app;
-  await vi.waitFor(() => expect(root.ui.has("bulletin")).toBe(true));
+  await vi.waitFor(() => expect(hasMainEntry(root, "bulletin")).toBe(true));
   const { box } = frame;
   frame.open("bulletin");
   await vi.waitFor(() => expect(box.querySelector(".bb-off")).not.toBeNull(), { timeout: 5000 });
@@ -72,6 +71,6 @@ test("the plugin comes up with the app's model, draws its page in main, says a r
 
   await app.dispose();
   await vi.waitFor(() => expect(box.querySelector(".bb")).toBeNull());
-  expect(root.ui.has("bulletin")).toBe(false);
+  expect(hasMainEntry(root, "bulletin")).toBe(false);
   expect(root.slots.entriesOfSlot("main").some((entry) => entry.options.key === "bulletin")).toBe(false);
 });

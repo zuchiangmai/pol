@@ -17,7 +17,7 @@
 market/<应用>/
   package.json        清单（pol 字段）；exports 有 "." 和 "./client"
   src/
-    index.ts          对象层：在隔间里跑，读写记录，ctx.views.show("<应用>", 模型)
+    index.ts          对象层：在隔间里跑，读写记录，ctx.provide("model.<应用>", 模型)
     model.ts          两面共用的类型：模型、快照；Context 上的 "model.<应用>"
     board.ts          模型本身：源和动作（水钟是 log.ts）
     client/
@@ -29,15 +29,15 @@ market/<应用>/
 
 | 哪一面 | 跑在哪 | 能做什么 | 样板 |
 |---|---|---|---|
-| 对象层 `src/` | 纯 dsh 共享平台模块并经门面拿 `ctx`（0193） | 读写记录、存本机数据、调城的服务；没有 DOM、网络、时钟 | `market/bulletin/src/index.ts`、`board.ts` |
+| 对象层 `src/` | 纯 dsh 原生模块，共享平台模块并经门面拿 `ctx`（0193、0194） | 读写记录、存本机数据、调城的服务；没有 DOM、网络、时钟 | `market/bulletin/src/index.ts`、`board.ts` |
 | 共用的类型 `src/model.ts` | 只是类型（和一两个两面都要的常数） | 两面只靠它；不互相引用代码 | `market/bulletin/src/model.ts` |
 | 界面插件 `src/client/` | 页面里，受信的代码，随 pol 发布 | 登记组件、接浏览器的能力 | `market/bulletin/src/client/index.ts`、`market/clock/src/client/index.ts` |
 
-- `npm run build:market` 只打 `src/index.ts`：界面那一面不进应用包，进了就报错（`scripts/build-market.ts`）。
+- `npm run build:market` 只打 `src/index.ts` 到 `market/dist/` 并生成 `/market/index.json`：界面那一面不进应用包，进了就报错（`scripts/build-market.ts`）。
 - 目录 `index.json` 的 `fills` 由 `build:market` 从 `src/client/index.ts` 的 `ctx.slots.register({ name })` 读出：名字写成字面量、不带插值的模板字符串，或 `for (const [name, …] of 表)` 里表中的字面量；读不出名字就报错，注释和别的元组不算。打开一个应用时，名册顺带挂上填它地方的已装应用（`packages/apps/src/index.ts` 的 `activate`）。
-- 界面插件随页面发布：在 `packages/bundle-page/src/modules.ts` 加一行 `"@pol-market/<应用>/client": () => import("@pol-market/<应用>/client")`。
-- 界面插件的行不用写：名册装上一个发布者是 `pol` 的应用时，在它的行旁边加一行 `app-<ID>-ui`，名字是 `@pol-market/<应用>/client`，行上写 `inject: ["model.<应用>"]`（`packages/apps/src/index.ts`）。应用起来、交出模型，这一行才起来；应用卸了，模型没了，它自己停，登记跟着撤。没装的应用不加这一行，它的界面代码也不下载。（装载器先导入行的模块、再等行上的 `inject`，`vendor/cordis-loader` 的 `entry.ts`；所以不把每个应用的界面行都放进组合包。）
-- 发布者不是 `pol` 的应用不能交模型：门在 `show` 里拒绝（`packages/views/src/index.ts`）。别人发布的应用照旧交数据树（`ctx.views.register("app.page", …)`），由外壳 `ui-tree` 画。
+- 官方插件两面都作为原生动态模块随页面发布：在 `packages/bundle-page/src/modules.ts` 同时登记 `"@pol-market/<应用>"` 与 `"@pol-market/<应用>/client"`，Vite 自动拆成按需路由分包。
+- 界面插件的行不用写：名册装上一个发布者是 `pol` 的应用时，在它的行旁边加一行 `app-<ID>-ui`，名字是 `@pol-market/<应用>/client`，行上写 `inject: ["model.<应用>"]`（`packages/apps/src/index.ts`）。应用起来、提供 `model.<应用>`，这一行才起来；应用卸了，模型没了，它自己停，登记跟着撤。没装的应用不加这一行，它的两面分包都不下载。
+- 发布者不是 `pol` 的应用进 Worker 沙箱，门面拒绝提供 `model.*`；别人发布的应用交数据树（`ctx.views.register("app.page", …)` 或伴生插槽），由外壳 `ui-tree` 画。
 
 ## 模型怎么写
 
@@ -52,15 +52,15 @@ export interface BulletinModel {
 }
 ```
 
-- **源与投影**：记录切片通过纯折叠单元 `Unit<S, V>` 登记到 `ctx.projections.register(unit)`（见 `market/bulletin/src/units.ts`），再经 `derive([slice, slice.status, ctx.city.source, ...], compute)` 派生视图源；简单局部状态用 `@pol/app-kit/source` 的 `cell(初值)`。不要在领域代码里订阅 `ctx.store.watch` 或自己手写重入重读循环（`npm run check:explicit` 会拦截）。
-- **快照里没变的部分保持同一个引用**，组件用选择器取，没变就不重画。布告栏用 `kept(旧, 新)` 逐部分比，全没变就保持原引用（`market/bulletin/src/board.ts`）。
+- **源与投影**：记录切片通过纯折叠单元 `Unit<S, V>` 登记到 `ctx.projections.register(unit)`（见 `market/bulletin/src/units.ts`），再经 `deriveKept(slice, [ctx.city.source, ...], empty, compute)` 派生视图源；简单局部状态用 `@pol/app-kit/source` 的 `cell(初值)`。不要在领域代码里订阅 `ctx.store.watch` 或自己手写重入重读循环（`npm run check:explicit` 会拦截）。
+- **快照里没变的部分保持同一个引用**，组件用选择器取，没变就不重画。`deriveKept` 自动处理未就绪兜底与 `keepFields(旧, 新)`（`market/bulletin/src/board.ts`）。
 - **顺序无关性**：所有 `Unit` 必须按 `(at, cid)` 确定性折叠（`latest()`），并用 `@pol/app-kit/projection` 的 `checkUnit(unit, records, unrelated)` 测顺序无关与忽略无关记录。
 - **重读只读本机**：应用启动时可调用一次 `ctx.city.refresh()` 拉治理链，之后状态随 `ctx.city.source` 与 `ctx.projections` 自动刷新，不再向主机发请求；和主机对齐是同步服务的事。
 - **动作**是异步函数。做不了就抛错，句子用中文原文（`refusal(…)` 或 `new Error("仅协调者可张贴告示")`），由界面插件包一层翻译（`withSaid`）。
 - **本地优先**：断网时照样能写，记录先存本机，没送到的带 `pending`，界面标「未发送」。不要因为断网就拒绝写。
-- **磁贴**上的数和点由模型的 `tile` 源给（`{ waiting, label, unread }`），没有就不写；React 层把它做成根上按应用名的钩子 `useTile`，桌面的磁贴读它。
-- 交出去：`ctx.views.show("<应用>", 模型)`。门在应用自己的纤程上把它提供成 Cordis 服务 `model.<应用>`（和城的服务 `svc.<名>` 同样的起名），应用卸了就没了。
-- 界面插件拿到的 `model.<应用>` 一定是新形状的：门只把有 `sources` 的模型提供成服务（`@pol/app-kit` 的 `isModel`），应用的旧包交的旧 `api` 不提供，界面插件就等着，页面先画静默骨架（`<PageSkeleton>`），名册跟到新包以后自己换成新界面。逻辑和界面分开发布，改模型的形状时旧界面、旧包会和新的一方短暂并存：新加的字段要能缺省。
+- **磁贴**上的数和点由模型的 `tile` 源给（`{ waiting, label, unread }`），没有就不写；`@pol/ui/renderer` 直接观察 `model.<应用>` 并做成根上按应用名的钩子 `useTile`，桌面的磁贴读它。
+- 交出去：`ctx.provide("model.<应用>", 模型)`。门面校验模型含 `sources` 且名字与当前官方应用一致后，在应用自己的纤程上提供 Cordis 服务 `model.<应用>`（共享只读领域源可提供 `domain.<名>`），应用卸了就没了。
+- 逻辑和界面分包按需加载，改模型的形状时注意向后兼容：新加的字段要能缺省；模型服务尚未就绪时页面先画静默骨架（`<PageSkeleton>`），就绪后自动切换。
 
 ## 界面插件怎么写
 
@@ -149,7 +149,7 @@ export function apply(ctx: Context): void {
 | 模型 | `@pol/app-kit/testing`：`start(应用)` 起一台测试设备，`device.model<模型>("<应用>")` 拿到模型，读源、调动作；`device.settle()` 等读完；`seed` 放记录，`online(false/true)` 断网和恢复；重读不问主机：`vi.spyOn(device.ctx.city, "refresh")` | `market/bulletin/test/board.test.ts`、`market/clock/test/log.test.ts` |
 | 组件 | `@pol/ui/testing`：`standardKit()` 给标准钩子，`hookOf(源或值)` 给自己的钩子；用 `react-dom/client` 画，假的动作记下被叫了什么 | `market/bulletin/test/page.test.tsx` |
 | 每一屏的对照 | 给每一屏存一份同样假数据下的 HTML（`test/screens/*.html`，数据在 `screens/data.ts`），画出来比，逐字相等；有意改样子时连快照一起改 | `market/bulletin/test/screens.test.tsx`、`market/clock/test/screens.test.tsx` |
-| 界面插件 | 在根上起 `ViewService`、渲染器、`locale`，再用 `@pol/page-testing` 的 `framed(root)` 起布局的框架和城（会话作用域、`useCity`）并把渲染器挂上一个盒子，然后起 `UiService`；应用经门交模型，插件起来、登记进 `main`，`open("<应用>", sub)` 换到它画的页；应用卸了，登记没了；`apply` 里的浏览器能力用 `vi.stubGlobal` 换掉 | `market/bulletin/test/client.test.tsx`、`market/clock/test/client.test.tsx` |
+| 界面插件 | 在根上起渲染器（`@pol/ui/renderer`，自带 `slots`、`.ui-portals` 与标准钩子）与 `locale`，再用 `@pol/page-testing` 的 `framed(root)` 起布局的框架和城（会话作用域、`useCity`）并把渲染器挂上一个盒子；纤程提供 `ctx.provide("model.<应用>", 模型)`，插件起来、登记进 `main`（可用 `@pol/ui/testing` 的 `hasMainEntry(root, "<应用>")` 断言），`open("<应用>", sub)` 换到它画的页；应用卸了，登记没了；`apply` 里的浏览器能力用 `vi.stubGlobal` 换掉 | `market/bulletin/test/client.test.tsx`、`market/clock/test/client.test.tsx` |
 | 组合 | 经装载器起 `page` profile，把渲染器挂上一个盒子，应用照工坊打包、以 `pol` 发布者装上：`ctx.layout.go("/<短名>")` 就画出来，卸掉就消失；断网时照样打开、能写、标出没送到的 | `apps/cli/test/samples.test.tsx`、`apps/cli/test/root.test.tsx` |
 
 视图测试的文件开头写 `// @vitest-environment happy-dom`，语言钉成原文：`vi.hoisted(() => globalThis.localStorage?.setItem("pol.langs", JSON.stringify(["zh-Hans"])))`。和时间有关的屏幕对照钉 `process.env.TZ = "UTC"`。

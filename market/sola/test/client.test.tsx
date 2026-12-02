@@ -5,8 +5,8 @@ import { guarded } from "@pol/boot/sandbox";
 import * as locale from "@pol/locale";
 import { applyLanguages } from "@pol/locale/words";
 import { type Framed, framed } from "@pol/page-testing";
-import { UiService } from "@pol/ui";
 import * as renderer from "@pol/ui/renderer";
+import { hasMainEntry } from "@pol/ui/testing";
 import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import { createElement, type ReactNode } from "react";
@@ -81,12 +81,11 @@ async function up(m: SolaModel) {
   await root.plugin(renderer);
   await root.plugin(locale);
   frame = await framed(root);
-  await root.plugin(UiService);
   await root.plugin(client);
-  expect(root.ui.has("sola")).toBe(false);
-  const app = root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("sola", m) }, "sola"));
+  expect(hasMainEntry(root, "sola")).toBe(false);
+  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.sola", m) }, "sola"));
   await app;
-  await vi.waitFor(() => expect(root?.ui.has("sola")).toBe(true));
+  await vi.waitFor(() => expect(root !== undefined && hasMainEntry(root, "sola")).toBe(true));
   const [entry] = root.slots.entriesOfSlot("main").filter((e) => e.options.key === "sola");
   return { app, face: entry?.inject?.() as unknown as SolaFace };
 }
@@ -109,7 +108,7 @@ test("the plugin comes up with the app's model, draws its page in main, says a r
 
   await app.dispose();
   await vi.waitFor(() => expect(box.querySelector(".sl-page")).toBeNull());
-  expect(root?.ui.has("sola")).toBe(false);
+  expect(root !== undefined && hasMainEntry(root, "sola")).toBe(false);
   expect(root?.slots.entriesOfSlot("main").some((entry) => entry.options.key === "sola")).toBe(false);
 });
 

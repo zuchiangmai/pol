@@ -1,8 +1,7 @@
 import { declareTypes, POL_TYPES, type TypeDecl } from "@pol/app-kit";
-import { MARKET_SHARED } from "@pol/app-kit/platform";
 import type { PolLoader } from "@pol/boot";
 import { field, fields } from "@pol/boot/config";
-import { evaluateBundle, guarded, prepareWorkerPlugin } from "@pol/boot/sandbox";
+import { guarded, prepareWorkerPlugin } from "@pol/boot/sandbox";
 import { type Audience, codeCid, forPerson, type Listing, outdated, SHORT_NAME, type Standing } from "@pol/contract/market";
 import type {} from "@pol/device";
 import { Cid } from "@pol/zu";
@@ -239,8 +238,9 @@ export class AppsError extends Error {
 
 const PREFIX = "@app/";
 const POL = "pol";
+const objectOf = (name: string): string => `@pol-market/${name}`;
 const clientOf = (name: string): string => `@pol-market/${name}/client`;
-const CLIENT = /^@pol-market\/[a-z0-9-]+\/client$/;
+const MARKET_MOD = /^@pol-market\/[a-z0-9-]+(?:\/client)?$/;
 
 const FILLS_MAX = 64;
 
@@ -396,7 +396,7 @@ export class AppsService extends Service {
   /** The rows that came with pol, kernel services and boot-group apps, in the tree's order: to read, not to change. */
   shipped(): Shipped[] {
     return Object.values(this.loader?.store ?? {})
-      .filter((entry) => !entry.options.group && !entry.options.name.startsWith(PREFIX) && !CLIENT.test(entry.options.name))
+      .filter((entry) => !entry.options.group && !entry.options.name.startsWith(PREFIX) && !MARKET_MOD.test(entry.options.name))
       .map((entry) => {
         const said = this.loader?.describe(entry.options.name);
         return {
@@ -442,9 +442,14 @@ export class AppsService extends Service {
   warm(id: string): void {
     const app = this.roster.apps.find((a) => a.id === id && a.enabled !== false);
     if (!app) return;
+    if (app.publisher === POL) {
+      const obj = objectOf(app.name);
+      if (this.loader?.has(obj)) void this.loader.import(obj).catch(() => undefined);
+      const client = clientOf(app.name);
+      if (this.loader?.has(client)) void this.loader.import(client).catch(() => undefined);
+      return;
+    }
     if (app.code === "" && app.codeUrl) void this.loadCode(app).catch(() => undefined);
-    const client = clientOf(app.name);
-    if (app.publisher === POL && this.loader?.has(client)) void this.loader.import(client).catch(() => undefined);
   }
 
   /** Pre-fetches bundle code and client UI module by short name. */
@@ -872,7 +877,7 @@ export class AppsService extends Service {
   }
 
   private isLazyCatalogApp(app: Installed): boolean {
-    return app.publisher === POL && Boolean(app.codeUrl) && this.hasPageLayout();
+    return app.publisher === POL && (Boolean(app.codeUrl) || Boolean(this.loader?.has(objectOf(app.name)))) && this.hasPageLayout();
   }
 
   private defersClientOnBoot(app: Installed): boolean {
@@ -954,17 +959,14 @@ export class AppsService extends Service {
   private needsWarm(app: Installed): boolean {
     if (app.enabled === false) return false;
     if (app.byDefault && !forPerson(app.for ?? [], this.standingHere())) return false;
-    const needsCode = app.code === "" && Boolean(app.codeUrl) && !this.codeCache.has(app.listing);
-    if (needsCode) return true;
-    if (!this.shouldWarmClients()) return false;
+    if (app.publisher !== POL) {
+      return app.code === "" && Boolean(app.codeUrl) && !this.codeCache.has(app.listing);
+    }
+    if (!this.shouldWarmClients() || !this.hasPageLayout()) return false;
+    const obj = objectOf(app.name);
+    if (this.loader?.has(obj) && !this.warmedClients.has(obj) && !this.loader.store[rowId(app.id)]) return true;
     const client = clientOf(app.name);
-    return (
-      this.hasPageLayout() &&
-      app.publisher === POL &&
-      Boolean(this.loader?.has(client)) &&
-      !this.warmedClients.has(client) &&
-      !this.loader?.store[clientRowId(app.id)]
-    );
+    return Boolean(this.loader?.has(client)) && !this.warmedClients.has(client) && !this.loader?.store[clientRowId(app.id)];
   }
 
   private isPagePending(): boolean {
@@ -1012,23 +1014,25 @@ export class AppsService extends Service {
           if (!app) continue;
           const current = this.roster.apps.find((a) => a.id === app.id);
           if (!current || !this.needsWarm(current)) continue;
-          if (current.code === "" && current.codeUrl && !this.codeCache.has(current.listing)) {
+          if (current.publisher !== POL && current.code === "" && current.codeUrl && !this.codeCache.has(current.listing)) {
             await this.loadCode(current).catch(() => undefined);
           }
           if (this.disposed) return;
-          const client = clientOf(current.name);
-          if (
-            this.shouldWarmClients() &&
-            this.hasPageLayout() &&
-            current.publisher === POL &&
-            this.loader?.has(client) &&
-            !this.warmedClients.has(client) &&
-            !this.loader.store[clientRowId(current.id)]
-          ) {
-            this.warmedClients.add(client);
-            await this.loader.import(client).catch(() => {
-              this.warmedClients.delete(client);
-            });
+          if (this.shouldWarmClients() && this.hasPageLayout() && current.publisher === POL) {
+            const obj = objectOf(current.name);
+            if (this.loader?.has(obj) && !this.warmedClients.has(obj) && !this.loader.store[rowId(current.id)]) {
+              this.warmedClients.add(obj);
+              await this.loader.import(obj).catch(() => {
+                this.warmedClients.delete(obj);
+              });
+            }
+            const client = clientOf(current.name);
+            if (this.loader?.has(client) && !this.warmedClients.has(client) && !this.loader.store[clientRowId(current.id)]) {
+              this.warmedClients.add(client);
+              await this.loader.import(client).catch(() => {
+                this.warmedClients.delete(client);
+              });
+            }
           }
           await waitIdle();
         }
@@ -1096,9 +1100,9 @@ export class AppsService extends Service {
     const app = this.roster.apps.find((a) => a.id === id);
     if (!app) throw new AppsError(`no app ${id} is installed`);
     try {
-      const code = await this.loadCode(app);
       const print = (line: string): void => this.ctx.logger("apps").info(line);
       if (app.publisher !== POL) {
+        const code = await this.loadCode(app);
         await this.preparedWorkers.get(id)?.();
         this.preparedWorkers.delete(id);
         const prepared = await prepareWorkerPlugin(app.name, code, {
@@ -1116,7 +1120,12 @@ export class AppsService extends Service {
         this.preparedWorkers.set(id, () => prepared.dispose());
         return prepared.plugin;
       }
-      const exports = evaluateBundle(app.name, code, { shared: MARKET_SHARED, print });
+      const modName = objectOf(app.name);
+      if (this.loader?.hasModuleTable && !this.loader.has(modName)) {
+        throw new AppsError(`pol does not carry ${app.name}`);
+      }
+      const raw = await this.loader?.import(modName);
+      const exports = raw !== null && typeof raw === "object" && "default" in raw ? (raw as { default: unknown }).default : raw;
       const old = outdated((exports as { inject?: unknown } | null)?.inject);
       if (old !== undefined) throw new AppsError(`${app.name} ${old}`);
       const found = readDeclaredTypes(exports);

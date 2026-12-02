@@ -4,8 +4,8 @@ import { cell } from "@pol/app-kit";
 import { guarded } from "@pol/boot/sandbox";
 import * as locale from "@pol/locale";
 import { framed } from "@pol/page-testing";
-import { UiService } from "@pol/ui";
 import * as renderer from "@pol/ui/renderer";
+import { hasMainEntry } from "@pol/ui/testing";
 import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
@@ -49,10 +49,9 @@ async function up(m: ClockModel): Promise<ClockFace> {
   await root.plugin(renderer);
   await root.plugin(locale);
   await framed(root);
-  await root.plugin(UiService);
-  await root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("clock", m) }, "clock"));
+  await root.plugin(guarded({ apply: (c: Context) => void c.provide("model.clock", m) }, "clock"));
   await root.plugin(client);
-  await vi.waitFor(() => expect(root?.ui.has("clock")).toBe(true));
+  await vi.waitFor(() => expect(root !== undefined && hasMainEntry(root, "clock")).toBe(true));
   const entry = root.slots.entriesOfSlot("main").find((e) => e.options.key === "clock");
   return entry?.inject?.() as unknown as ClockFace;
 }
@@ -126,11 +125,10 @@ test("registers ClockPage with defineStore and renders city.bar and city.line in
   await root.plugin(renderer);
   await root.plugin(locale);
   const frame = await framed(root);
-  await root.plugin(UiService);
   const { model: m } = model([{ kind: "probe", at: Date.UTC(2026, 10, 18), rtt: 42 }]);
-  await root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("clock", m) }, "clock"));
+  await root.plugin(guarded({ apply: (c: Context) => void c.provide("model.clock", m) }, "clock"));
   await root.plugin(client);
-  await vi.waitFor(() => expect(root?.ui.has("clock")).toBe(true));
+  await vi.waitFor(() => expect(root !== undefined && hasMainEntry(root, "clock")).toBe(true));
   frame.open("clock");
   await vi.waitFor(() => expect(frame.box.querySelector(".v2bar")).not.toBeNull(), { timeout: 5000 });
   expect(frame.box.querySelector(".city-line")).not.toBeNull();

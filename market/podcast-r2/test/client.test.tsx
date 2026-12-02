@@ -5,9 +5,8 @@ import { guarded } from "@pol/boot/sandbox";
 import * as locale from "@pol/locale";
 import { domain } from "@pol/locale/words";
 import { framed } from "@pol/page-testing";
-import { UiService } from "@pol/ui";
 import * as renderer from "@pol/ui/renderer";
-import { hookOf, standardKit } from "@pol/ui/testing";
+import { hasMainEntry, hookOf, standardKit } from "@pol/ui/testing";
 import { ViewService } from "@pol/views";
 import { utf8 } from "@pol/zu";
 import type { PodcastHostSlotOwner } from "@pol-market/podcast";
@@ -154,11 +153,10 @@ test("registers main and podcast.host slots with defineStore, renders city.bar a
   await root.plugin(renderer);
   await root.plugin(locale);
   const frame = await framed(root);
-  await root.plugin(UiService);
-  const app = root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("podcast-r2", r2Model) }, "podcast-r2"));
+  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.podcast-r2", r2Model) }, "podcast-r2"));
   await app;
   await root.plugin(client);
-  await vi.waitFor(() => expect(root?.ui.has("podcast-r2")).toBe(true));
+  await vi.waitFor(() => expect(root !== undefined && hasMainEntry(root, "podcast-r2")).toBe(true));
 
   frame.open("podcast-r2");
   await vi.waitFor(() => expect(frame.box.querySelector(".v2bar")).not.toBeNull(), { timeout: 5000 });

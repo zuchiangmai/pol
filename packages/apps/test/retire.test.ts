@@ -29,7 +29,6 @@ const profile: Profile = {
 };
 
 function listing(publisher: string, name: string): Listing {
-  const apply = publisher === "pol" ? `ctx.views.show("${name}", { sources: {} });` : "";
   return {
     id: appId(publisher, name),
     cid: `cid-${publisher}-${name}`,
@@ -39,7 +38,7 @@ function listing(publisher: string, name: string): Listing {
     summary: "",
     version: "0.1.0",
     notes: "",
-    code: `(require) => ({ name: "${name}", inject: ["views"], apply(ctx) { ${apply} } })`,
+    code: publisher === "pol" ? "" : `(require) => ({ name: "${name}", inject: ["views"], apply() {} })`,
     grants: {},
     services: [],
     category: "工具",
@@ -85,6 +84,17 @@ async function start(): Promise<{ apps: AppsService; running: App; seen: { up: n
       ...deviceModules,
       "@pol/apps": async () => (await import("../src/index.ts")).AppsService,
       "@pol/views": async () => (await import("@pol/views")).ViewService,
+      ...Object.fromEntries(
+        ["friends", "sleep", "events", "hack", "aide", "tape", "podcast"].map((name) => [
+          `@pol-market/${name}`,
+          async () => ({
+            name,
+            apply(ctx: Context) {
+              ctx.provide(`model.${name}`, { sources: {} });
+            },
+          }),
+        ]),
+      ),
       "@pol-market/sleep/client": async () => client,
     },
   });

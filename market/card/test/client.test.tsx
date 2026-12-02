@@ -5,8 +5,8 @@ import { guarded } from "@pol/boot/sandbox";
 import * as locale from "@pol/locale";
 import { applyLanguages } from "@pol/locale/words";
 import { type Framed, framed } from "@pol/page-testing";
-import { UiService } from "@pol/ui";
 import * as renderer from "@pol/ui/renderer";
+import { hasMainEntry } from "@pol/ui/testing";
 import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import { createElement, type ReactNode } from "react";
@@ -92,11 +92,10 @@ async function mountCard(model: CardModel) {
   await root.plugin(renderer);
   await root.plugin(locale);
   frame = await framed(root);
-  await root.plugin(UiService);
   await root.plugin(client);
-  const app = root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("card", model) }, "card"));
+  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.card", model) }, "card"));
   await app;
-  await vi.waitFor(() => expect(root?.ui.has("card")).toBe(true));
+  await vi.waitFor(() => expect(root !== undefined && hasMainEntry(root, "card")).toBe(true));
   return { app };
 }
 

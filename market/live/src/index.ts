@@ -13,5 +13,5 @@ export const grants: Grants = {
 };
 
 export function apply(ctx: AppContext<(typeof inject.required)[number], "svc.ai" | "svc.live">): void {
-  ctx.views.show("live", liveOf(ctx));
+  ctx.provide("model.live", liveOf(ctx));
 }

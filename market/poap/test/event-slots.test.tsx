@@ -5,7 +5,7 @@ import { guarded } from "@pol/boot/sandbox";
 import * as locale from "@pol/locale";
 import { applyLanguages } from "@pol/locale/words";
 import { framed } from "@pol/page-testing";
-import { type EntryProps, UiService } from "@pol/ui";
+import type { EntryProps } from "@pol/ui";
 import * as renderer from "@pol/ui/renderer";
 import { ViewService } from "@pol/views";
 import type { EventGuestOwner, EventPhase, EventRole, EventSlotOwner, EventSurface } from "@pol-market/events";
@@ -170,7 +170,6 @@ async function mount(first: PoapSnap, set: Owners): Promise<Mounted> {
   await root.plugin(renderer);
   await root.plugin(locale);
   const frame = await framed(root);
-  await root.plugin(UiService);
   await root.plugin(client);
   const snap = cell(first);
   const calls: [string, ...unknown[]][] = [];
@@ -200,7 +199,7 @@ async function mount(first: PoapSnap, set: Owners): Promise<Mounted> {
     uploadImage: async () => ({ cid: "bafy", type: "image/png", size: 1 }),
     drawArt: async () => [],
   };
-  const app = root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("poap", model) }, "poap"));
+  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.poap", model) }, "poap"));
   await app;
   root.slots.register(
     {

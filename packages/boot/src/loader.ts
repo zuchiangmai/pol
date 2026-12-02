@@ -72,6 +72,11 @@ export class PolLoader extends Loader {
     return this.modules !== undefined && Object.hasOwn(this.modules, name);
   }
 
+  /** Whether this loader resolves packages exclusively from an explicit `ModuleTable` rather than Node resolution. */
+  get hasModuleTable(): boolean {
+    return this.modules !== undefined;
+  }
+
   /** What the module a row names says about itself; nothing before it was imported, or for a provider's modules. */
   describe(name: string): Described | undefined {
     return this.described.get(name);

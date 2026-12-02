@@ -33,5 +33,5 @@ export const grants: Grants = {
 };
 
 export function apply(ctx: PodcastCtx): void {
-  ctx.views.show("podcast", podcastStudio(ctx));
+  ctx.provide("model.podcast", podcastStudio(ctx));
 }

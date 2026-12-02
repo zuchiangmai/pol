@@ -20,6 +20,14 @@ export interface TreeFace {
   readonly after: () => void;
 }
 
+/** Face handed to a bridged third-party companion slot rendered inside a dsh React host slot. */
+export interface CompanionFace {
+  readonly hooks: { readonly revision: Source<number>; readonly words: Source<number> };
+  readonly draw: (owner: Readonly<Record<string, unknown>>) => readonly View[];
+  readonly report: (err: unknown) => void;
+  readonly after: () => void;
+}
+
 export function TreePage({
   usePanelInfo,
   useTrees,
@@ -46,5 +54,26 @@ export function TreePage({
         </div>
       )}
     </ShellPage>
+  );
+}
+
+export function CompanionTreeSlot(props: EntryProps<"shell.overlay", CompanionFace>): ReactNode {
+  const { useRevision, useWords, draw, report, after } = props;
+  useRevision((n) => n);
+  useWords((n) => n);
+  const entries = new Map<string, unknown>(Object.entries(props));
+  const owner: Record<string, unknown> = {};
+  for (const key of ["sub", "variant", "section", "place", "home", "city"]) {
+    if (entries.has(key)) owner[key] = entries.get(key);
+  }
+  const views = draw(owner);
+  if (views.length === 0) return null;
+  return (
+    <div className="kit">
+      {views.map((view, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: declarative slot entries render in registration order
+        <TreeView key={i} view={view} report={report} after={after} />
+      ))}
+    </div>
   );
 }

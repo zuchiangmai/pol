@@ -1,17 +1,22 @@
 import { cell, type Source } from "@pol/app-kit/source";
 import type { AppStatus, AppsService } from "@pol/apps";
 import { APP_PAGE, decodedRest } from "@pol/contract/routes";
-import { type View, v } from "@pol/contract/view";
+import { checkView, type View, v } from "@pol/contract/view";
 import type { ServiceTable } from "@pol/device";
 import { domain, appTitle as titleOf } from "@pol/locale/words";
 import type { PanelInfo } from "@pol/ui-layout";
 import type { ViewService } from "@pol/views";
 import type { Context } from "cordis";
-import { type TreeFace, TreePage, type TreeState } from "./page.tsx";
+import { type CompanionFace, CompanionTreeSlot, type TreeFace, TreePage, type TreeState } from "./page.tsx";
 
 export const inject = ["slots", "layout", "views"];
 
 const SLOT = "app.page";
+const HOME_SLOT = "home.apps";
+
+function isCompanionListSlot(slot: string): slot is "shell.overlay" {
+  return slot.length > 0 && slot !== "root" && slot !== "main" && slot !== SLOT && slot !== HOME_SLOT;
+}
 
 export function apply(ctx: Context): void {
   const layout = ctx.layout;
@@ -24,11 +29,49 @@ export function apply(ctx: Context): void {
   const tWorkshop = domain("pol-workshop");
 
   const asked = new Set<() => void>();
+  const companionRevision = cell(0);
+  const bridgedCompanions = new Map<string, () => void>();
+
+  const baseOrigin = (): string => (typeof location !== "undefined" ? location.origin : "https://pol.local/");
+
+  const syncCompanionBridges = (): void => {
+    const active = new Set(views.slots().filter(isCompanionListSlot));
+    for (const [slot, stop] of bridgedCompanions) {
+      if (!isCompanionListSlot(slot) || !active.has(slot)) {
+        bridgedCompanions.delete(slot);
+        stop();
+      }
+    }
+    for (const slot of active) {
+      if (bridgedCompanions.has(slot)) continue;
+      const companionFace: CompanionFace = {
+        hooks: { revision: companionRevision, words },
+        draw: (owner) =>
+          views.draw(slot, owner).map(({ plugin, view }) => {
+            try {
+              checkView(view, baseOrigin());
+              return view;
+            } catch (err) {
+              ctx.logger(slot).warn(err);
+              return `${plugin}: ${err instanceof Error ? err.message : String(err)}`;
+            }
+          }),
+        report: (err) => ctx.logger(slot).warn(err),
+        after,
+      };
+      const stop = ctx.slots.inject(slot, () =>
+        ctx.slots.register({ name: slot, id: `ui-tree:${slot}`, inject: () => companionFace }, CompanionTreeSlot),
+      );
+      bridgedCompanions.set(slot, stop);
+    }
+  };
+
   const redraw = (): void => {
+    companionRevision.set(companionRevision.getSnapshot() + 1);
+    syncCompanionBridges();
     for (const read of [...asked]) read();
   };
-  views.watch(redraw);
-  ctx.on("apps/changed", redraw);
+
   const after = (): void => {
     redraw();
     void (ctx.get("services") as ServiceTable | undefined)?.settled().then(redraw);
@@ -38,6 +81,16 @@ export function apply(ctx: Context): void {
     words.set(revision);
     redraw();
   });
+  views.watch(redraw);
+  ctx.on("apps/changed", redraw);
+  ctx.effect(
+    () => () => {
+      for (const stop of bridgedCompanions.values()) stop();
+      bridgedCompanions.clear();
+    },
+    "ui-tree.companions",
+  );
+  syncCompanionBridges();
 
   const installedAt = (at: PanelInfo): AppStatus | undefined =>
     at.app === null

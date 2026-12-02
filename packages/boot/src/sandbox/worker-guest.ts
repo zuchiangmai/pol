@@ -454,9 +454,14 @@ export const GUEST_RUNTIME = String.raw`((send, setReceiver) => {
             refresh: () => {
               for (const [slot, fn] of registeredFns) send({ kind: "slot.update", slot, view: encodeView(slot, fn(slotProps(slot))) });
               void rpc("views.refresh", {});
-            },
-            show: (name) => { const p = rpc("views.show", { name }); pendingSlots.push(p); return () => {}; }
+            }
           }),
+          provide: (name) => {
+            if (typeof name === "string" && name.startsWith("model.")) {
+              throw new SandboxError(pluginName + " is published by a third party: only pol's own apps hand a model to the page");
+            }
+            throw new SandboxError(pluginName + " may not provide " + String(name) + " from a worker");
+          },
           effect: (fn) => {
             if (typeof fn !== "function") throw new SandboxError("effect expects a function");
             const stop = fn.call(undefined);

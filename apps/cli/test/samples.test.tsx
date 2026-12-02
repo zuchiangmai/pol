@@ -8,6 +8,7 @@ import { deviceModules } from "@pol/bundle-device/modules";
 import { pageModules } from "@pol/bundle-page/modules";
 import { cell, type Source } from "@pol/contract/source";
 import { appId, type CityView, codeCid, type Listing, manifestOf } from "@pol/device";
+import { hasMainEntry } from "@pol/ui/testing";
 import { randomSecretKey, secretKeySigner } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
@@ -152,8 +153,7 @@ test("布告栏 installed with no network: its page is drawn, a notice is writte
   await apps?.install(bulletin, CITY, bulletin.grants);
   await loader.await();
   expect(apps?.installed(bulletin.id)?.error).toBeUndefined();
-  const ui = ctx.get("ui");
-  await vi.waitFor(() => expect(ui?.has("bulletin")).toBe(true));
+  await vi.waitFor(() => expect(hasMainEntry(ctx, "bulletin")).toBe(true));
   const box = mounted(ctx);
   ctx.layout.go("/bulletin");
   expect(ctx.layout.panelInfo.getSnapshot()).toMatchObject({ activePanelId: "bulletin", app: bulletin.id });
@@ -173,7 +173,7 @@ test("布告栏 installed with no network: its page is drawn, a notice is writte
   await apps?.uninstall(bulletin.id);
   await vi.waitFor(() => expect(box.querySelector(".bb")).toBeNull());
   await vi.waitFor(() => expect(box.querySelector(".pol-page .v2page")).not.toBeNull());
-  expect(ui?.has("bulletin")).toBe(false);
+  expect(hasMainEntry(ctx, "bulletin")).toBe(false);
   expect(loader.store[`app-${bulletin.id}-ui`]).toBeUndefined();
 }, 30_000);
 
@@ -184,8 +184,7 @@ test("水钟 installed with no network: its page is drawn from what this device 
   await apps?.install(clock, CITY, clock.grants);
   await loader.await();
   expect(apps?.installed(clock.id)?.error).toBeUndefined();
-  const ui = ctx.get("ui");
-  await vi.waitFor(() => expect(ui?.has("clock")).toBe(true));
+  await vi.waitFor(() => expect(hasMainEntry(ctx, "clock")).toBe(true));
   const box = mounted(ctx);
   ctx.layout.go("/clock");
   await vi.waitFor(() => expect(box.querySelector(".v2bar h1")?.textContent).toBe("水钟"), { timeout: 5000 });
@@ -193,5 +192,5 @@ test("水钟 installed with no network: its page is drawn from what this device 
 
   await apps?.uninstall(clock.id);
   await vi.waitFor(() => expect(box.querySelector(".ck")).toBeNull());
-  expect(ui?.has("clock")).toBe(false);
+  expect(hasMainEntry(ctx, "clock")).toBe(false);
 }, 30_000);

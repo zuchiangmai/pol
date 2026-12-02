@@ -5,8 +5,8 @@ import { start } from "@pol/app-kit/testing";
 import { guarded } from "@pol/boot/sandbox";
 import * as locale from "@pol/locale";
 import { type Framed, framed } from "@pol/page-testing";
-import { UiService } from "@pol/ui";
 import * as renderer from "@pol/ui/renderer";
+import { hasMainEntry } from "@pol/ui/testing";
 import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import { act } from "react";
@@ -98,12 +98,11 @@ async function up(m: PlazaModel): Promise<{ app: ReturnType<Context["plugin"]>; 
   await root.plugin(renderer);
   await root.plugin(locale);
   const frame = await framed(root);
-  await root.plugin(UiService);
   await root.plugin(client);
-  expect(root.ui.has("plaza")).toBe(false);
-  const app = root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("plaza", m) }, "plaza"));
+  expect(hasMainEntry(root, "plaza")).toBe(false);
+  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.plaza", m) }, "plaza"));
   await app;
-  await vi.waitFor(() => expect(root?.ui.has("plaza")).toBe(true));
+  await vi.waitFor(() => expect(root !== undefined && hasMainEntry(root, "plaza")).toBe(true));
   const face = (): PlazaFace => {
     const [entry] = root?.slots.entriesOfSlot("main").filter((e) => e.options.key === "plaza") ?? [];
     return entry?.inject?.() as unknown as PlazaFace;
@@ -125,7 +124,7 @@ test("the plugin mounts under plaza in main and unloads cleanly with the app", a
 
   await app.dispose();
   await vi.waitFor(() => expect(box.querySelector(".pz")).toBeNull());
-  expect(root?.ui.has("plaza")).toBe(false);
+  expect(root !== undefined && hasMainEntry(root, "plaza")).toBe(false);
   expect(root?.slots.entriesOfSlot("main").some((e) => e.options.key === "plaza")).toBe(false);
 });
 

@@ -2,10 +2,9 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { cell, type Source } from "@pol/app-kit";
+import { cell } from "@pol/app-kit";
 import * as locale from "@pol/locale";
 import { framed } from "@pol/page-testing";
-import type { AppEntry, LinkNow, TileNow } from "@pol/ui";
 import * as renderer from "@pol/ui/renderer";
 import { ViewService } from "@pol/views";
 import { Context } from "cordis";
@@ -44,22 +43,10 @@ async function screen({ me = true, apps = data.APPS, resident = true, roles = ["
   root.set("keys", { did: () => did });
   root.provide("city");
   root.set("city", { now: () => ({ did: data.CITY, loaded: true, me: did, resident: me && resident, roles: me ? roles : [] }) });
-  const tiles = new Map<string, Source<TileNow | undefined>>();
-  root.slots.provideRoot({
-    hooks: {
-      me: cell({ did }),
-      apps: cell<readonly AppEntry[]>(apps.map(({ id, name, title, publisher, enabled }) => ({ id, name, title, publisher, enabled }))),
-      link: cell<LinkNow>("up"),
-    },
-    keyedHooks: {
-      avatar: () => cell(undefined),
-      file: () => cell(undefined),
-      tile: (name: string) => {
-        if (!tiles.has(name)) tiles.set(name, cell(data.SIGNALS.get(name)));
-        return tiles.get(name);
-      },
-    },
-  });
+  for (const [appName, sig] of data.SIGNALS) {
+    root.provide(`model.${appName}`);
+    root.set(`model.${appName}`, { sources: {}, tile: cell(sig) });
+  }
   const frame = await framed(root, { city: data.CITY, label: data.CITY_NAME });
   if (widgets) {
     for (const widget of data.WIDGETS) {

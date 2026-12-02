@@ -5,8 +5,8 @@ import { guarded } from "@pol/boot/sandbox";
 import * as locale from "@pol/locale";
 import { applyLanguages } from "@pol/locale/words";
 import { framed } from "@pol/page-testing";
-import { UiService } from "@pol/ui";
 import * as renderer from "@pol/ui/renderer";
+import { hasMainEntry } from "@pol/ui/testing";
 import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
@@ -74,12 +74,11 @@ async function up(m: EchoModel) {
   await root.plugin(renderer);
   await root.plugin(locale);
   const frame = await framed(root);
-  await root.plugin(UiService);
   await root.plugin(client);
-  expect(root.ui.has("echo")).toBe(false);
-  const app = root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("echo", m) }, "echo"));
+  expect(hasMainEntry(root, "echo")).toBe(false);
+  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.echo", m) }, "echo"));
   await app;
-  await vi.waitFor(() => expect(root?.ui.has("echo")).toBe(true));
+  await vi.waitFor(() => expect(root !== undefined && hasMainEntry(root, "echo")).toBe(true));
   const [entry] = root.slots.entriesOfSlot("main").filter((e) => e.options.key === "echo");
   return { app, frame, face: entry?.inject?.() as unknown as EchoFace };
 }
@@ -113,7 +112,7 @@ test("interface plugin renders unified Event & Creator watches in English, prese
 
   await app.dispose();
   await vi.waitFor(() => expect(frame.box.querySelector(".ec-frame")).toBeNull());
-  expect(root?.ui.has("echo")).toBe(false);
+  expect(root !== undefined && hasMainEntry(root, "echo")).toBe(false);
 });
 
 test("interface plugin registers only its own main page and mounts nothing on event pages", async () => {

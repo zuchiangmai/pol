@@ -105,9 +105,7 @@ test("the layout's moves reach the line: bad news stays across pages until its t
   await root.plugin(locale);
   const frame = await framed(root);
   try {
-    await root.plugin(
-      guarded({ inject: ["views"], apply: (ctx: Context) => void ctx.views.show("bulletin", { sources: {} }) }, "bulletin"),
-    );
+    await root.plugin(guarded({ apply: (ctx: Context) => void ctx.provide("model.bulletin", { sources: {} }) }, "bulletin"));
     await root.plugin({
       name: "bulletin-ui",
       inject: ["slots", "model.bulletin"],

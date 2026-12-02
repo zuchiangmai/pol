@@ -677,6 +677,7 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
     for (const t of podTables.values()) total += t.subs.size;
     return total;
   };
+  const domains = new Map<string, unknown>();
   const ctx: TestAppContext = {
     effect: (fn: () => () => void) => registerEffect(fn),
     on: (_name: "services/changed", listener: (name: string) => void) =>
@@ -684,6 +685,38 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
         hearing.add(listener);
         return () => void hearing.delete(listener);
       }),
+    provide: ((name: string, surface: object) => {
+      if (name.startsWith("model.")) {
+        const viewName = name.slice(6);
+        return registerEffect(() => {
+          const item = { view: viewName, api: surface };
+          shown = item;
+          allShown.push(item);
+          return () => {
+            const idx = allShown.indexOf(item);
+            if (idx >= 0) allShown.splice(idx, 1);
+            shown = allShown.at(-1);
+          };
+        });
+      }
+      if (name.startsWith("domain.")) {
+        return registerEffect(() => {
+          domains.set(name, surface);
+          Object.defineProperty(ctx, name, {
+            configurable: true,
+            enumerable: true,
+            get: () => domains.get(name),
+          });
+          return () => {
+            if (domains.get(name) === surface) {
+              domains.delete(name);
+              Reflect.deleteProperty(ctx, name);
+            }
+          };
+        });
+      }
+      throw new Error(`unsupported test provision ${name}`);
+    }) as TestAppContext["provide"],
     views: {
       register: (slot: string, c: SlotComponent) =>
         registerEffect(() => {
@@ -693,17 +726,6 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
           };
         }),
       refresh: () => {},
-      show: (view: string, api: object) =>
-        registerEffect(() => {
-          const item = { view, api };
-          shown = item;
-          allShown.push(item);
-          return () => {
-            const idx = allShown.indexOf(item);
-            if (idx >= 0) allShown.splice(idx, 1);
-            shown = allShown.at(-1);
-          };
-        }),
     },
     store: {
       query: async (q: RecordQuery) => {

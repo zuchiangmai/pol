@@ -12,5 +12,5 @@ export const grants: Grants = {
 };
 
 export function apply(ctx: CardCtx): void {
-  ctx.views.show("card", cardOf(ctx));
+  ctx.provide("model.card", cardOf(ctx));
 }

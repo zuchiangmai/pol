@@ -7,7 +7,7 @@ import { withFrom } from "@pol/contract/routes";
 import * as locale from "@pol/locale";
 import { applyLanguages } from "@pol/locale/words";
 import { framed } from "@pol/page-testing";
-import { type EntryProps, UiService } from "@pol/ui";
+import type { EntryProps } from "@pol/ui";
 import * as renderer from "@pol/ui/renderer";
 import { ViewService } from "@pol/views";
 import type { EventPhase, EventRole, EventSlotOwner, EventSurface } from "@pol-market/events";
@@ -187,10 +187,9 @@ async function mount(recap: EchoRecap, state: Echo = makeEchoState()) {
   await root.plugin(renderer);
   await root.plugin(locale);
   const frame = await framed(root);
-  await root.plugin(UiService);
   await root.plugin(client);
   const { model, recapCell } = modelOf(state, recap);
-  const app = root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("echo", model) }, "echo"));
+  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.echo", model) }, "echo"));
   await app;
   root.slots.register(
     { name: "main", key: "events", children: { "events.recap": { kind: "list", scope: "root" } }, inject: () => ({}) },

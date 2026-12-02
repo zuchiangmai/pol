@@ -11,17 +11,17 @@ React components (props only)                  HTTP router (ctx.http)
         │ selector hooks (use<Name>)                   ├── /.well-known/zu-recs   (ctx.records)
 @pol/ui renderer + dsh slot registry                   ├── /.well-known/zu-diff   (ctx.sync)
         ▲                                              ├── /.well-known/zu-live   (ctx.sync)
-        │ Source<T> via ctx.views (model.<app>)        ├── /.well-known/zu-blob   (ctx.blobs)
-Projection units + derive() (ctx.projections)          └── /.well-known/zu-svc    (ctx.svc)
+        │ Source<T> via model.<app>                    ├── /.well-known/zu-blob   (ctx.blobs)
+Projection units + deriveKept() (ctx.projections)      └── /.well-known/zu-svc    (ctx.svc)
         ▲                                                      │
         │ store/batch (one listener)                    Unified host.sqlite + blobs/
 Local store (ctx.store, OPFS SQLite) ◀─ ctx.link ─▶ Host sync & verify (Ed25519 + DRISL)
 ```
 
-- **Local-first.** The device holds the person's keys and primary record store. The host syncs, relays, and indexes public records. Device boot never waits on the network (`apps/cli/test/offline.test.ts`).
-- **One truth.** Signed Zu records (`header` + DRISL `body`, addressed by CID) hold all durable state. Every view is a pure fold over records (`view = f(records)`).
-- **One bridge.** The device talks to the host only through `ctx.link` over `/.well-known/zu-*`. Host services listed on `zu-svc` (re-read on a city `pol/svc` record) show up on the device as `ctx["svc.<name>"]`.
-- **No special kernel.** Both trees load every part—kernel rows included—through Cordis plugins and layered config patches.
+- **Local-first.** Keys and the primary record store live on the device; the host syncs, relays, and indexes public records. Device boot never waits on the network (`apps/cli/test/offline.test.ts`).
+- **One truth.** Signed Zu records (`header` + DRISL `body`, addressed by CID) hold all durable state (`view = f(records)`).
+- **One bridge.** The device talks to the host only through `ctx.link` over `/.well-known/zu-*`. Host services on `zu-svc` (re-read on `pol/svc`) appear on the device as `ctx["svc.<name>"]`.
+- **No special kernel.** Both trees load every row through Cordis plugins and layered config patches.
 
 ## Data path
 
@@ -30,9 +30,9 @@ Signed records (ctx.store)
   ▼ store/batch
 Projection registry (ctx.projections.register(unit))
   ▼ + ctx.city.source, ctx.clock.day
-derive([sources], compute)
+deriveKept([sources], empty, compute)
   ▼
-Model door (ctx.views.show(name, { sources, actions }))
+App facade (ctx.provide("model.<name>", { sources, ...actions }))
   ▼ provides service `model.<name>`
 Interface plugin (src/client/ → ctx.slots.register)
   ▼ binds sources to `use<Name>(pick)`
@@ -40,10 +40,10 @@ React components (props only, no subscriptions)
 ```
 
 - **Framework drives; domain computes.** Domain plugins supply record schemas, pure fold units (`Unit<S, V>`), write-only actions, and React components; never `store.watch`.
-- **Order-invariant, path-retractable folding.** Units fold per `(by, type, key)` path with `latest()` and retract edited/removed paths via `retractPath` (`keyedUnit`), verified with `checkUnit(...)`. A fold is one batch under a `FoldDraft` (tables copied once); bursts coalesce per `settleMs`.
+- **Order-invariant, path-retractable folding.** Units fold per `(by, type, key)` path with `latest()` and retract edited/removed paths via `retractPath` (`keyedUnit`), verified with `checkUnit(...)`. Folds run once per batch under a `FoldDraft` and coalesce bursts per `settleMs`.
 - **Write-only actions.** Actions check authority, call `store.write` or `store.remove`, and stop; `store/batch` drives units.
 - **Per-unit error bounds.** A throwing unit sets only its own `source.status.error`.
-- **Glitch-free topological turns.** `batch()` coalesces synchronous cell writes (`store/batch`, `keys/loaded`, projection `(value, status)` commits); `derive()` runs at most once per turn in topological order, skips equal inputs (`Object.is`), and keeps equal output refs.
+- **Glitch-free topological turns.** `batch()` coalesces synchronous cell writes; `derive()` runs at most once per turn in topological order, skips equal inputs (`Object.is`), and preserves equal output refs.
 
 ## Package kinds and import rules
 
@@ -74,8 +74,8 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 | `health` | `pol-base`, `pol-health-page` | Standalone `/health` profile without device kernel |
 
 - Config layers stack in order: profile bundles → city patch → person patch → `--patch`. Later patches match rows by `id` and replace `config` or toggle `disabled`.
-- Configs stay plain JSON objects (`vendor/cordis-loader` strips JS eval). Print the tree: `npm run pol -- --profile dev --dump`.
-- `packages/boot/src/boot.ts` holds the `REQUIRED` row list per tree. A required row that is enabled and fails to start stops boot (`BootError`); other rows log a warning.
+- Configs stay plain JSON (`vendor/cordis-loader` strips JS eval). Print the tree: `npm run pol -- --profile dev --dump`.
+- `packages/boot/src/boot.ts` lists `REQUIRED` rows per tree; enabled required failures stop boot (`BootError`), others warn.
 
 ## Kernel and default plugins
 
@@ -111,7 +111,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 | `@pol/device/data` | `ctx.data` | Encrypted device-only key/value store (isolated per group, e.g. `health`) |
 | `@pol/device/services`, `env`, `host-link`, `confirm`, `registration` | `ctx.*` | Service bridge table, local env vars, host service discovery, sign confirm, PLC re-registration |
 | `@pol/apps` (`apps`, `roster`) | `ctx.apps` | Installed app roster, permission cover check, cross-device `me/box` sync |
-| `@pol/views` | `ctx.views` | Model door (`model.<app>`) and data-tree slot door |
+| `@pol/views` | `ctx.views` | Declarative data-tree slot host for third-party Worker plugins (`app.page` and granted companion slots) |
 | `@pol/places` | `ctx.places` | Multi-city DID list, background isolated city sync groups, route prefixes |
 | `@pol/pod` | `ctx.pod` | Personal Pod `SortedBTree` table driver (`defineTable`), first-city anchor, `.car`/disk portability |
 | `@pol/names` | `ctx.names` | Display names and avatars from cards, V0.2 archive, and garden names |
@@ -119,28 +119,28 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 
 ### Page layer (`@pol/bundle-page`)
 
-- `@pol/ui/renderer` mounts the dsh slot registry (`ctx.slots`) and React renderer (`ctx.uiRenderer`).
+- `@pol/ui/renderer` mounts the dsh slot registry (`ctx.slots`), React renderer (`ctx.uiRenderer`), `.ui-portals` container, and root standard hooks (`me`, `apps`, `link`, `name`, `file`, `tile`).
 - `@pol/locale` provides `ctx.locale` translation packs and domain lookup (zero React/dsh dependency).
 - `@pol/ui-theme` owns design tokens (`tokens.css`), light/dark state, and SVG icon sprites.
 - `@pol/ui-layout` owns the `root` slot (`main`, `shell.overlay`), route table (`ctx.layout.page`), History API navigation, and toasts.
 - `@pol/ui-city` installs the dsh session scope for the active city and renders the city bar, sync line, and city picker.
-- `@pol/ui-desk`, `@pol/ui-identity`, `@pol/ui-notes`, `@pol/ui-tree`, and core `app-*/client` plugins (`hall`, `log`, `passport`, `push`, `services`, `vault`, `workshop`) register pages into `main`.
+- `@pol/ui-desk`, `@pol/ui-identity`, `@pol/ui-notes`, `@pol/ui-tree` (including third-party companion slot bridges), and core `app-*/client` plugins (`hall`, `log`, `passport`, `push`, `services`, `vault`, `workshop`) register pages into `main`.
 
 ## Device and host sync
 
-- **Reads.** `ctx.store.query` answers locally. First reads of `(by, to, type)` or `[since, until)` fetch page 1 (up to `firstReadMs`) and page the rest behind; offline reads return local data cleanly.
-- **Writes.** `ctx.store.write` signs locally, saves with `pending: true`, emits `store/batch`, and queues delivery (`deliverLimit` 100 / `deliverBytes` 512 KiB per `POST zu-recs`, settled per store tx). `city/role` and `confirmed: true` writes await host acceptance and fail offline.
-- **Sync.** `ctx.sync` diffs ranges via `zu-diff` (deferred by `bootKickMs` on boot), pulls missing CIDs via `rasl` or pages `zu-recs`, verifies signatures locally, and commits per batch. `zu-live` carries records (asked) or wakes CID fetches.
-- **Errors.** Host/link errors carry a `word` (`busy`, `offline`, `timeout`, `stale`, `full`, `big`, `auth`, `deny`, `bad`, `none`, `broken`, `closed`) and `step` (`wait`, `again`, `you`, `no`, `bug`).
+- **Reads.** `ctx.store.query` answers locally; first reads fetch page 1 (up to `firstReadMs`) and page the rest behind, returning local data offline.
+- **Writes.** `ctx.store.write` signs locally, saves with `pending: true`, emits `store/batch`, and queues delivery (`deliverLimit` 100 / `deliverBytes` 512 KiB per `POST zu-recs`). `city/role` and `confirmed: true` writes await host acceptance and fail offline.
+- **Sync.** `ctx.sync` diffs ranges via `zu-diff` (deferred by `bootKickMs` on boot), pulls missing CIDs via `rasl` or `zu-recs`, verifies signatures locally, and commits per batch. `zu-live` carries records or wakes CID fetches.
+- **Errors.** Host/link errors carry `word` (`busy`, `offline`, `timeout`, `stale`, `full`, `big`, `auth`, `deny`, `bad`, `none`, `broken`, `closed`) and `step` (`wait`, `again`, `you`, `no`, `bug`).
 - **Private sync.** `me/box` slots seal under `VaultKeyring` (`kv` + naming secret) wrapped via `age` (`keychain`) to `#zu-*` and recovery keys; hosts gate `me/*` reads to the owner.
 
 ## Sandboxes and grants
 
-- **Two-tier isolation (no SES).** Kernel/boot rows get real `ctx`. `pol`-shipped apps run as pure dsh factories sharing frozen `PLATFORM_MODULES` (`@pol/zu`, `@pol/app-kit`, `@pol/contract/source`, `@pol/view`) with `[no-market-ambient]` AST gates; third-party apps run in opaque Worker sandboxes over `MessagePort` with preemptive `terminate()`.
-- **Explicit facade.** `boot/src/sandbox/facade.ts` exposes `effect`, `on`/`once` (`APP_EVENTS`), `provide("domain.<name>", …)`, and `inject` services via `[appSurface]`, blocking `Context`/`Fiber`/`Service`/`CryptoKey` leaks.
+- **Two-tier isolation (no SES).** Kernel/boot rows get real `ctx`. `pol`-shipped apps load as native dynamic ES modules via `bundle-page/src/modules.ts` with `[no-market-ambient]` AST gates; third-party apps run in Worker sandboxes over `MessagePort` with preemptive `terminate()`.
+- **Explicit facade.** `boot/src/sandbox/facade.ts` exposes `effect`, `on`/`once` (`APP_EVENTS`), `provide("model.<ownName>", …)` (guarded `pol` apps), `provide("domain.<name>", …)`, and `inject` services via `[appSurface]`, blocking `Context`/`Fiber`/`Service`/`CryptoKey` leaks.
 - **Row-level grants.** Permissions live on `intercept` (`keys.types`, `data.read/write`, `files.write`, `near.topics`, `slots`), checked via `grantOf(this.ctx, service)`.
 - **Auto-update gate.** `@pol/apps` updates silently only when agreed grants cover the new listing (`covers.ts`), else keeps the running version (`waiting`).
-- **Single-circle plugins.** Only `pol`-published apps bind bundled `src/client/` UI via `ctx.views.show`; third-party apps render checked data trees into `app.page` (`@pol/ui-kit/tree`).
+- **Single-circle plugins.** Only `pol`-published apps provide `model.<name>` and bind bundled `src/client/` UI; third-party apps render checked data trees into `app.page` and granted companion slots (`@pol/ui-kit/tree`, bridged into `ctx.slots` by `@pol/ui-tree`).
 
 ## UI slots and styles
 
@@ -152,7 +152,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 
 | Goal | Hook |
 |---|---|
-| Add a `pol`-shipped workshop app | Create `market/<name>/` with `pol` manifest, `src/index.ts` (`views.show`), `src/client/` (`slots.register`), and `bundle-page/src/modules.ts` entry |
+| Add a `pol`-shipped workshop app | Create `market/<name>/` with `pol` manifest, `src/index.ts` (`ctx.provide("model.<name>", …)`), `src/client/` (`slots.register`), and `bundle-page/src/modules.ts` entries (`@pol-market/<name>` and `./client`) |
 | Add a third-party workshop app | Create `market/<name>/` with `pol` manifest and `src/index.ts` (`views.register("app.page", …)` via `@pol/app-kit/tree`; see `market/README.md`) |
 | Add durable state | Define a record schema in `src/` (or `app-kit/src/kinds/` if shared) and a pure projection `Unit` |
 | Add a host service | Define its typed contract in `packages/contract/src/svc/<name>.ts`, implement `ctx.svc.provide` on host, inject `svc.<name>` in apps |
@@ -180,10 +180,10 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 
 ## Where detail lives
 
-- Protocol specs (records, sync, auth, blobs, cities): [zuchiangmai/zu](https://github.com/zuchiangmai/zu) (`specs/`, or local `../zu/specs/`)
-- Plugin architecture, projection & slot patterns, and gates: [docs/插件开发指南.md](docs/插件开发指南.md)
+- Protocol specs (records, sync, auth, blobs, cities): [zuchiangmai/zu](https://github.com/zuchiangmai/zu) (`specs/`)
+- Plugin architecture, projections, and gates: [docs/插件开发指南.md](docs/插件开发指南.md)
 - Host service contracts and quotas: [packages/host/SERVICES.md](packages/host/SERVICES.md)
-- Writing a dsh-style app UI: [packages/ui/README.md](packages/ui/README.md) (reference apps: `market/bulletin`, `market/clock`)
-- Workshop manifest and resident data-tree reference: [market/README.md](market/README.md)
+- Writing a dsh app UI: [packages/ui/README.md](packages/ui/README.md) (`market/bulletin`, `market/clock`)
+- Workshop manifest and data-tree reference: [market/README.md](market/README.md)
 - Frontend quality checklist: [docs/前端质量标准.md](docs/前端质量标准.md)
-- Vendor forks and local patches: [vendor/cordis/README.md](vendor/cordis/README.md), [vendor/cordis-loader/README.md](vendor/cordis-loader/README.md)
+- Vendor forks and patches: [vendor/cordis/README.md](vendor/cordis/README.md), [vendor/cordis-loader/README.md](vendor/cordis-loader/README.md)

@@ -1,10 +1,11 @@
 import {
   type AppContext,
   cell,
+  type DomainCalendarSnap,
   dayBounds,
-  derive,
+  deriveKept,
+  domainCalendarOf,
   type Item,
-  keepFields,
   localReady,
   newKey,
   type PAGE_SERVICES,
@@ -17,7 +18,7 @@ import { bulletinUnit } from "./units.ts";
 
 export type { NoticeBody } from "./records.ts";
 
-type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
+type Ctx = AppContext<(typeof PAGE_SERVICES)[number], "domain.events">;
 
 /** The viewer's day around `now`, in a zone `zone` minutes ahead of UTC. */
 export const dayOf = dayBounds;
@@ -37,65 +38,66 @@ const EMPTY_BOARD: Board = {
   today: { from: 0, to: 0, events: [], joined: 0, posted: 0 },
 };
 
-const kept = keepFields<Board>;
-
 export function boardOf(ctx: Ctx, Notices: RecordType<NoticeBody>): BulletinModel {
   const cityDid = ctx.city.now().did;
-  const slice = ctx.projections.register(bulletinUnit(cityDid, Notices));
+  const sharedCalendar = domainCalendarOf(ctx["domain.events"]);
+  const calendarSource = sharedCalendar ?? cell<DomainCalendarSnap>({ ready: true, happenings: [] });
+  const slice = ctx.projections.register(bulletinUnit(cityDid, Notices, sharedCalendar === undefined));
   const day = ctx.clock.day ?? cell(dayBounds(ctx.clock.now(), ctx.clock.zone()));
   void ctx.city.refresh().catch(() => undefined);
 
   let keys: ReadonlyMap<string, string> = new Map();
-  let last: Board = EMPTY_BOARD;
 
-  const board = derive([slice, slice.status, ctx.city.source, day], (data, status, view, [from, to]): Board => {
-    if (!status.ready) return last;
-    const now = ctx.clock.now();
-    const coordinators = new Set(view.holders.coordinator);
-    const shown = data.notices
-      .filter((n: Item<NoticeBody>) => (n.archived === true || coordinators.has(n.by)) && textOf(n.body) !== "")
-      .sort((a, b) => b.at - a.at);
+  const board = deriveKept(
+    EMPTY_BOARD,
+    [slice, slice.status, ctx.city.source, day, calendarSource],
+    (prev, data, status, view, [from, to], cal): Board => {
+      if (!status.ready || (sharedCalendar !== undefined && !cal.ready)) return prev;
+      const now = ctx.clock.now();
+      const coordinators = new Set(view.holders.coordinator);
+      const shown = data.notices
+        .filter((n: Item<NoticeBody>) => (n.archived === true || coordinators.has(n.by)) && textOf(n.body) !== "")
+        .sort((a, b) => b.at - a.at);
 
-    const ids = new Map<string, string>();
-    const notices = shown.map((n): BoardNotice => {
-      const id = `${n.by}~${n.key}`;
-      if (n.archived === true) return { id, by: n.by, at: n.at, body: { text: textOf(n.body) }, pending: false, archived: true };
-      ids.set(id, n.key);
-      return { id, by: n.by, at: n.at, body: { text: textOf(n.body) }, pending: n.pending };
-    });
-    keys = ids;
+      const ids = new Map<string, string>();
+      const notices = shown.map((n): BoardNotice => {
+        const id = `${n.by}~${n.key}`;
+        if (n.archived === true) return { id, by: n.by, at: n.at, body: { text: textOf(n.body) }, pending: false, archived: true };
+        ids.set(id, n.key);
+        return { id, by: n.by, at: n.at, body: { text: textOf(n.body) }, pending: n.pending };
+      });
+      keys = ids;
 
-    const events = data
-      .events(view)
-      .filter((e) => e.standing === "on")
-      .filter((e) => (e.body.start >= from && e.body.start < to) || (e.body.start < from && (e.body.end ?? e.body.start) > now))
-      .map((e) => ({ id: e.ref, start: e.body.start, title: e.body.title, tz: e.body.tz ?? "" }));
+      const happenings = sharedCalendar ? cal.happenings : data.events(view);
+      const events = happenings
+        .filter((e) => e.standing === "on")
+        .filter((e) => (e.body.start >= from && e.body.start < to) || (e.body.start < from && (e.body.end ?? e.body.start) > now))
+        .map((e) => ({ id: e.ref, start: e.body.start, title: e.body.title, tz: e.body.tz ?? "" }));
 
-    const residents = new Set(view.residents);
-    let joined = 0;
-    for (const [who, at] of data.admittedAt) {
-      if (residents.has(who) && at >= from && at < to) joined++;
-    }
+      const residents = new Set(view.residents);
+      let joined = 0;
+      for (const [who, at] of data.admittedAt) {
+        if (residents.has(who) && at >= from && at < to) joined++;
+      }
 
-    const today: BoardDay = {
-      from,
-      to,
-      events,
-      joined,
-      posted: notices.filter((n) => n.at >= from && n.at < to).length,
-    };
-    const next: Board = {
-      loaded: true,
-      city: { id: view.did, name: view.label },
-      can: view.me !== undefined && coordinators.has(view.me),
-      residents: view.residents.length,
-      notices,
-      programs: [],
-      today,
-    };
-    last = kept(last, next);
-    return last;
-  });
+      const today: BoardDay = {
+        from,
+        to,
+        events,
+        joined,
+        posted: notices.filter((n) => n.at >= from && n.at < to).length,
+      };
+      return {
+        loaded: true,
+        city: { id: view.did, name: view.label },
+        can: view.me !== undefined && coordinators.has(view.me),
+        residents: view.residents.length,
+        notices,
+        programs: [],
+        today,
+      };
+    },
+  );
 
   const guardCoordinator = (): string => {
     const view = ctx.city.source.getSnapshot();

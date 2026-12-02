@@ -210,7 +210,7 @@ test.each(APPS)("%s comes up in its compartment with the grants it asks for, and
   const views = device.ctx.get("views");
   await new Promise((resolve) => setTimeout(resolve, 300));
   expect(apps?.installed(listing.id)?.error).toBeUndefined();
-  const shown = views?.shown().filter((s) => s.plugin === built.name) ?? [];
+  const model = device.ctx.get(`model.${built.name}`, false);
   const page = views?.drawOne("app.page", built.name, { path: "", go: () => {} });
-  expect(shown.length > 0 || page !== undefined).toBe(true);
+  expect(model !== undefined || page !== undefined).toBe(true);
 });

@@ -4,8 +4,8 @@ import { guarded } from "@pol/boot/sandbox";
 import * as locale from "@pol/locale";
 import { applyLanguages } from "@pol/locale/words";
 import { framed } from "@pol/page-testing";
-import { UiService } from "@pol/ui";
 import * as renderer from "@pol/ui/renderer";
+import { hasMainEntry } from "@pol/ui/testing";
 import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
@@ -38,7 +38,6 @@ test("the plugin comes up with the app's model, draws 健康 in main once wired,
   await root.plugin(renderer);
   await root.plugin(locale);
   const frame = await framed(root);
-  await root.plugin(UiService);
   const health = root.plugin(client);
   await health;
   expect(root.slots.entriesOfSlot("main").some((entry) => entry.options.key === "health")).toBe(true);
@@ -53,9 +52,9 @@ test("the plugin comes up with the app's model, draws 健康 in main once wired,
       set: async (k, json) => void (json === undefined ? kept.delete(k) : kept.set(k, json)),
     },
   };
-  const app = root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("health", model) }, "health"));
+  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.health", model) }, "health"));
   await app;
-  await vi.waitFor(() => expect(root.ui.has("health")).toBe(true));
+  await vi.waitFor(() => expect(hasMainEntry(root, "health")).toBe(true));
   const { box } = frame;
   frame.open("health");
   await vi.waitFor(() => expect(box.querySelector(".ui-root.v02 .health")).not.toBeNull(), { timeout: 10_000 });
@@ -66,7 +65,7 @@ test("the plugin comes up with the app's model, draws 健康 in main once wired,
 
   await health.dispose();
   await vi.waitFor(() => expect(box.querySelector(".health")).toBeNull());
-  expect(root.ui.has("health")).toBe(false);
+  expect(hasMainEntry(root, "health")).toBe(false);
   expect(root.slots.entriesOfSlot("main").some((entry) => entry.options.key === "health")).toBe(false);
 }, 15_000);
 

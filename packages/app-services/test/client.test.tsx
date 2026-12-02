@@ -90,7 +90,7 @@ test("the plugin comes up with the model, draws the section in hall.section, say
   const unmount = root.uiRenderer.mount(box);
   await vi.waitFor(() => expect(box.querySelector("nav a.hl-item .grow")?.textContent).toBe("Services"), { timeout: 5000 });
   expect(box.querySelector("nav a.hl-item")?.classList.contains("on")).toBe(true);
-  expect(box.querySelector("main .sv-source")?.textContent).toBe("zutest");
+  await vi.waitFor(() => expect(box.querySelector("main .sv-source")?.textContent).toBe("zutest"), { timeout: 5000 });
   expect(box.querySelector("main .sv-pick")).toBeNull();
   const face = slots.entriesOfSlot("hall.section")[0]?.inject?.() as ServicesFace;
   await face.choose("ai", "city");

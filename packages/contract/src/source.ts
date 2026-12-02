@@ -20,8 +20,8 @@ export interface Tile {
 }
 
 /**
- * What a model hands the page (ctx.views.show(name, model)): its sources by name, which its interface plugin puts
- * into `inject().hooks`; its actions, async functions beside them; and `tile`, when its desktop tile says something.
+ * What a model hands the page (ctx.provide("model.<name>", model)): its sources by name, which its interface plugin
+ * puts into `inject().hooks`; its actions, async functions beside them; and `tile`, when its desktop tile says something.
  */
 export interface Model {
   readonly sources: Readonly<Record<string, Source<unknown>>>;

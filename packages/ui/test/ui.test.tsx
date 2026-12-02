@@ -9,9 +9,10 @@ import { Context, Service } from "cordis";
 import { type ReactNode, useEffect } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { keepFresh } from "../src/fresh.ts";
-import { type MainProps, UiService } from "../src/index.ts";
+import { type MainProps, tilesOf } from "../src/index.ts";
 import * as renderer from "../src/renderer.ts";
 import { avatarsOf, filesOf, namesOf } from "../src/standard.ts";
+import { hasMainEntry } from "../src/testing.ts";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
@@ -24,7 +25,6 @@ beforeEach(async () => {
   await root.plugin(renderer);
   await root.plugin(locale);
   frame = await framed(root);
-  await root.plugin(UiService);
 });
 
 afterEach(async () => {
@@ -36,8 +36,7 @@ const settle = async (): Promise<void> => {
   for (let i = 0; i < 3; i++) await new Promise<void>((resolve) => setTimeout(resolve, 20));
 };
 
-const app = (name: string, model: object) =>
-  root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show(name, model) }, name));
+const app = (name: string, model: object) => root.plugin(guarded({ apply: (c: Context) => void c.provide(`model.${name}`, model) }, name));
 
 interface BoardFace {
   readonly hooks: { readonly board: Source<readonly string[]> };
@@ -106,7 +105,7 @@ test("an app's page in main is drawn when the shell shows the app, and goes, wit
   frame.open("board", "notes/1");
   await root.plugin(client("board", BoardPage));
   await settle();
-  expect(root.ui.has("board")).toBe(true);
+  expect(hasMainEntry(root, "board")).toBe(true);
   await vi.waitFor(() => expect(box.querySelector("#board")?.textContent).toBe("周五停水"));
   expect(box.querySelector("#board")?.getAttribute("data-sub")).toBe("notes/1");
   board.set(["周五停水", "明天集市"]);
@@ -114,7 +113,7 @@ test("an app's page in main is drawn when the shell shows the app, and goes, wit
 
   await running.dispose();
   await settle();
-  expect(root.ui.has("board")).toBe(false);
+  expect(hasMainEntry(root, "board")).toBe(false);
   expect(box.querySelector("#board")).toBeNull();
   expect(root.slots.entriesOfSlot("main").some((entry) => entry.options.key === "board")).toBe(false);
 });
@@ -164,12 +163,9 @@ test("every component gets the standard kit, and each hook follows only what it 
   await kernel.plugin(renderer);
   await kernel.plugin(locale);
   const page = await framed(kernel, { city: "did:zu:city", label: "测试城" });
-  await kernel.plugin(UiService);
   try {
     const drawn = seen.drawn;
-    await kernel.plugin(
-      guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("board", { sources: { board: cell([]) } }) }, "board"),
-    );
+    await kernel.plugin(guarded({ apply: (c: Context) => void c.provide("model.board", { sources: { board: cell([]) } }) }, "board"));
     await kernel.plugin({
       name: "kit-ui",
       inject: ["slots", "model.board"],
@@ -216,22 +212,23 @@ test("every component gets the standard kit, and each hook follows only what it 
 
 test("a model's tile goes on its app's tile while the app hands it, and comes off with the app", async () => {
   const tile = cell<Tile>({ waiting: 2, label: "2 场待审核" });
+  const tileFor = tilesOf(root);
   const running = app("board", { sources: {}, tile });
   await running;
   let told = 0;
-  root.ui.tile("board").subscribe(() => told++);
-  expect(root.ui.tile("board").getSnapshot()).toEqual({ waiting: 2, label: "2 场待审核", unread: false });
+  tileFor("board").subscribe(() => told++);
+  expect(tileFor("board").getSnapshot()).toEqual({ waiting: 2, label: "2 场待审核", unread: false });
   tile.set({ unread: true });
-  expect(root.ui.tile("board").getSnapshot()).toEqual({ waiting: 0, label: "", unread: true });
+  expect(tileFor("board").getSnapshot()).toEqual({ waiting: 0, label: "", unread: true });
   expect(told).toBeGreaterThan(0);
   await running.dispose();
-  expect(root.ui.tile("board").getSnapshot()).toBeUndefined();
+  expect(tileFor("board").getSnapshot()).toBeUndefined();
 });
 
 test("an app whose view did not come with pol and that registers no page has nothing in main", async () => {
-  await app("other", {});
+  await app("other", { sources: {} });
   await settle();
-  expect(root.ui.has("other")).toBe(false);
+  expect(hasMainEntry(root, "other")).toBe(false);
   expect(root.slots.entriesOfSlot("main").some((entry) => entry.options.key === "other")).toBe(false);
 });
 
@@ -460,11 +457,10 @@ test("namesOf updates mounted subscribers, evicts unmounted DIDs, and bounds unc
   await kernel.plugin(renderer);
   await kernel.plugin(locale);
   const page = await framed(kernel, { city: "did:zu:city", label: "测试城" });
-  await kernel.plugin(UiService);
   try {
     k.named.set("did:zu:ephemeral", "旧友");
     const running = await kernel.plugin(
-      guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("board", { sources: { board: cell([]) } }) }, "board"),
+      guarded({ apply: (c: Context) => void c.provide("model.board", { sources: { board: cell([]) } }) }, "board"),
     );
     await kernel.plugin({
       name: "ephemeral-ui",

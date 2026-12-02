@@ -9,6 +9,18 @@ const MODULES = {
   ...deviceModules,
   "@pol/apps": async () => (await import("../src/index.ts")).AppsService,
   "@pol/views": async () => (await import("@pol/views")).ViewService,
+  "@pol-market/board": async () => ({
+    name: "board",
+    apply(ctx: Context) {
+      ctx.provide("model.board", { sources: {} });
+    },
+  }),
+  "@pol-market/post": async () => ({
+    name: "post",
+    apply(ctx: Context) {
+      ctx.provide("model.post", { sources: {} });
+    },
+  }),
 };
 
 const PUBLISHER = "did:zu:ewvi7nxzyoun6zhxrhs64oiz";
@@ -421,7 +433,7 @@ function board(publisher = "pol"): Listing {
     cid: `cid-board-${publisher}`,
     publisher,
     name: "board",
-    code: `(require) => ({ name: "board", inject: ["views"], apply(ctx) { ctx.views.show("board", { sources: {} }); } })`,
+    code: publisher === "pol" ? "" : `(require) => ({ name: "board", apply() {} })`,
   };
 }
 

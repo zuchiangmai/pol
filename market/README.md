@@ -1,6 +1,6 @@
 # market：工坊里的应用
 
-这里每个文件夹是一个工坊应用的源码。应用不随 pol 启动：打包成一段脚本，页面在 `/market/` 提供，工坊直接列出来，本人装了才运行，经门面拿授权能力（zumind 0193）。完整架构规范、标准模具与门禁见 [docs/插件开发指南.md](../docs/插件开发指南.md)。
+这里每个文件夹是一个工坊应用的源码。应用不随 pol 启动：工坊从 `/market/index.json` 列出来，本人装了才运行，经门面拿授权能力（zumind 0193、0194）。完整架构规范、标准模具与门禁见 [docs/插件开发指南.md](../docs/插件开发指南.md)。
 
 ## 一个应用的样子
 
@@ -17,16 +17,16 @@ market/<短名>/
   test/
 ```
 
-数据驱动统一走 `ctx.projections.register(unit)` 纯折叠单元与 `derive`；界面按发布者分两种交付方式：
+数据驱动统一走 `ctx.projections.register(unit)` 纯折叠单元与 `deriveKept`；界面按发布者分两种交付方式：
 
-- **随 pol 来的应用**（发布者是 `pol`）：两面。对象层在 `src/`，登记纯投影单元并用 `ctx.views.show("<短名>", 模型)` 交出模型；界面插件在 `src/client/`，用 `ctx.slots.inject("main", () => ctx.slots.register(…))` 登记纯 props React 组件。样板见 `market/bulletin` 与 `market/clock`，细则见 [packages/ui/README.md](../packages/ui/README.md) 与 [docs/前端质量标准.md](../docs/前端质量标准.md)。
-- **别人发布的应用**：只有对象层，代码进不透明 Worker 沙箱，不能交 React 组件（门在 `show` 里拒绝别的发布者交模型）。用 `@pol/app-kit/tree` 的投影驱动 `definePage(ctx, { state, units, render })` 登记纯投影单元并同步画出数据树，由外壳的 `TreeView` 画（`ctx.views.register("app.page", …)`）。
+- **随 pol 来的应用**（发布者是 `pol`）：两面均以原生模块随页面分包。对象层在 `src/`，登记纯投影单元并用 `ctx.provide("model.<短名>", 模型)` 交出模型；界面插件在 `src/client/`，用 `ctx.slots.inject("main", () => ctx.slots.register(…))` 登记纯 props React 组件。样板见 `market/bulletin` 与 `market/clock`，细则见 [packages/ui/README.md](../packages/ui/README.md) 与 [docs/前端质量标准.md](../docs/前端质量标准.md)。
+- **别人发布的应用**：只有对象层，代码进不透明 Worker 沙箱，不能交 React 组件（门面拒绝 Worker 提供 `model.*`）。用 `@pol/app-kit/tree` 的投影驱动 `definePage(ctx, { state, units, render })`（需在 `inject` 加 `"views"`）登记纯投影单元并同步画出数据树，由外壳的 `TreeView` 画（`ctx.views.register("app.page", …)` 或授权伴生插槽）。
 
 - `category` 取 活动、记录、AI、空间、工具 之一；`color` 取 blue、ink、green、violet、clay、teal、rose 之一；`icon` 取 a-wave、a-branch、a-book、a-caption、a-sheet、a-pin、a-quote、a-vote、a-cal 之一，或者取城里的一张图（V0.2 的图，名字见 `packages/contract/src/market.ts` 的 `APP_ART`，如 `p-heroes`）。取了图，磁贴用这张图自己的底色和字色，`color` 不起作用。
 - `for` 写应用给谁用，取 resident、coordinator、curator、inviter 中的几个（`packages/contract/src/market.ts` 的 `AUDIENCES`），是其中任何一种人就算；inviter 要住在本城才算。写了，桌面的磁贴和工坊里的卡片只给这些人，城读到之前谁都不给；不写，给所有人。如大使馆写 `["coordinator", "inviter"]`。
 - `desk` 写 `false` 的应用不上桌面，从别的应用的页面打开，或者出现在别的应用的页面里（现场、录制、Social Layer）。不写就有磁贴。
 - `for`、`desk` 只管显示，不拦任何事：应用签的记录照城的规则判，不是协调者签的任命不算数（`specs/city.md`）。
-- `inject` 写它要的服务。有页面的应用用 `PAGE_SERVICES`（`views`、`store`、`city`、`clock`、`projections`）；要本机数据再加 `"data"`。把界面交给页面的服务叫 `views`（`ctx.views.show`、`ctx.views.register`）；按旧版 pol 打的包写的是 `slots`，出品不收，装了也不运行，工坊在它那一行写明要重新打包。
+- `inject` 写它要的服务。官方双面应用用 `PAGE_SERVICES`（`store`、`city`、`clock`、`projections`）；要本机数据再加 `"data"`。第三方数据树应用在 `inject` 里加 `"views"`（`ctx.views.register`）；按旧版 pol 打的包写的是 `slots`，出品不收，装了也不运行，工坊在它那一行写明要重新打包。
 - `fills` 不手写：打包时从 `src/client/index.ts` 的 `ctx.slots.register({ name })` 读出它填了哪些应用的位置，读不出就报错（写法见 [packages/ui/README.md](../packages/ui/README.md)）。
 - `grants` 写它要本人授权的：`keys.types` 是它签的记录种类；`data.read`、`data.write` 是它在本机读写的种类。没写的种类签不了。`near.topics` 是它经同网（`ctx.near`，可选的服务）和附近的设备收发的话题。
 
@@ -37,7 +37,7 @@ market/<短名>/
 | `context.ts` | `AppContext`：隔间里看得到的服务和它们的方法 |
 | `schema.ts`、`record.ts` | 每种记录一份 schema：`record(种类, s.object({...}))`，给出类型，也检查读到的记录；`list`、`put`、`remove` |
 | `local.ts` | 只留在本机的数据：`local(种类, schema)`，经 `ctx.data`，加密、不外传 |
-| `keep.ts` | 引用保持与本地日界：`sameData`、`keepSame`、`keepFields`、`dayBounds`（不走 `JSON.stringify`） |
+| `keep.ts` | 引用保持与派生辅助：`deriveKept`、`sameData`、`keepSame`、`keepFields`、`dayBounds`（不走 `JSON.stringify`） |
 | `@pol/app-kit/projection` | 纯投影单元工具：`Unit`、`latest`、`entriesOf`、`derive`、`localReady`、`sliceUnit`、`allUnit`、`checkUnit` |
 | `@pol/app-kit/source` | 模型交给界面插件的源：`cell`、`Source`（随 pol 来的应用） |
 | `@pol/app-kit/tree` | 投影驱动 `definePage({ state, units, render })`、`ui`、`v`：数据树页面与部件（别人发布的应用） |

@@ -1,25 +1,19 @@
 import {
-  byKey,
   type CityView,
   calendarOf,
   EMPTY_PATHS,
-  type EventRecords,
   entriesOf,
   eventRecordsOf,
   type Happening,
   type HeldRecord,
-  hostAt,
-  hostsOf,
   type Item,
   isReading,
   latest,
   type Paths,
   type RecordType,
-  ref,
   retractPath,
-  reviewersOf,
-  seenByEvent,
   type Unit,
+  uncheckedOf,
   v02ArchiveOf,
 } from "@pol/app-kit";
 import { type ClaimBody, Claims, type DropBody, Drops, type GrantBody, Grants } from "./records.ts";
@@ -33,10 +27,13 @@ export interface PoapSlice {
   readonly unchecked: (city: CityView) => ReadonlyMap<string, ReadonlySet<string>>;
 }
 
-const RELEVANT = new Set(["poap/drop", "poap/claim", "poap/grant", "sola/auto", "v02/link"]);
+const OWN_RELEVANT = new Set(["poap/drop", "poap/claim", "poap/grant"]);
+const EXTRA_RELEVANT = new Set(["sola/auto", "v02/link"]);
 
-function isRelevant(type: string): boolean {
-  return RELEVANT.has(type) || type.startsWith("ev/");
+function isRelevant(type: string, includeEvents: boolean): boolean {
+  if (OWN_RELEVANT.has(type)) return true;
+  if (!includeEvents) return false;
+  return EXTRA_RELEVANT.has(type) || type.startsWith("ev/");
 }
 
 function parseList<T>(held: readonly HeldRecord[], kind: RecordType<T>, city: string): Item<T>[] {
@@ -49,51 +46,41 @@ function parseList<T>(held: readonly HeldRecord[], kind: RecordType<T>, city: st
   return out;
 }
 
-const NONE: readonly never[] = [];
-
-function uncheckedOf(city: CityView, r: EventRecords): Map<string, Set<string>> {
-  const reviewers = reviewersOf(city);
-  const hostsBy = byKey(r.hosts);
-  const seenBy = seenByEvent(r.seen.filter((x) => x.body.undo === true));
-  const out = new Map<string, Set<string>>();
-  for (const event of r.events) {
-    const id = ref(event.by, event.key);
-    const undos = seenBy.get(id);
-    if (!undos) continue;
-    const turns = hostsOf(event, hostsBy.get(id) ?? NONE, reviewers);
-    for (const x of undos) {
-      const own = x.body.event === undefined ? x.by === event.by && x.key.startsWith(`${event.key}~`) : x.body.event === id;
-      if (!own || !hostAt(turns, x.by, x.at)) continue;
-      const set = out.get(id) ?? new Set<string>();
-      set.add(x.body.who);
-      out.set(id, set);
-    }
-  }
-  return out;
-}
-
-/** Pure order-invariant fold unit for POAP drops, claims, grants, and linked events. */
-export function poapUnit(city: string): Unit<Paths<HeldRecord>, PoapSlice> {
+/** Pure order-invariant fold unit for POAP drops, claims, grants, and optional standalone linked events. */
+export function poapUnit(city: string, includeEvents = true): Unit<Paths<HeldRecord>, PoapSlice> {
   return {
     key: "poap.records",
     reads: [
       { to: city, type: "poap/drop" },
       { to: city, type: "poap/claim" },
       { to: city, type: "poap/grant" },
-      { to: city, type: "ev/*" },
-      { to: city, type: "sola/auto" },
-      { to: city, by: city, type: "v02/link" },
-      { to: city, by: city, type: "ev/*" },
+      ...(includeEvents
+        ? [
+            { to: city, type: "ev/*" },
+            { to: city, type: "sola/auto" },
+            { to: city, by: city, type: "v02/link" },
+            { to: city, by: city, type: "ev/*" },
+          ]
+        : []),
     ],
     version: 1,
     init: () => EMPTY_PATHS,
     apply(state, record, draft) {
-      if (record.header.to !== city || !isRelevant(record.header.type)) return state;
+      if (record.header.to !== city || !isRelevant(record.header.type, includeEvents)) return state;
       return latest(state, record, (r) => r, draft);
     },
     retract: retractPath,
     view(state): PoapSlice {
       const all = entriesOf(state).map((e) => e.value);
+      if (!includeEvents) {
+        return {
+          drops: parseList(all, Drops, city),
+          claims: parseList(all, Claims, city),
+          grants: parseList(all, Grants, city),
+          events: () => [],
+          unchecked: () => new Map(),
+        };
+      }
       const v02Held = all.filter(
         (h) => h.header.by === city && (h.header.type === "v02/link" || isReading({ by: h.header.by, body: h.body }, city)),
       );

@@ -107,7 +107,7 @@ const diamondBundle = `
     const { derive } = require("@pol/contract/source");
     return {
       name: "diamond",
-      inject: ["projections", "views"],
+      inject: ["projections"],
       apply(ctx) {
         const slice = ctx.projections.register({
           key: "diamond.notices",
@@ -131,7 +131,7 @@ const diamondBundle = `
           seen.push(tag);
           return { tag, runs, seen: [...seen] };
         });
-        ctx.views.show("diamond", {
+        ctx.provide("model.diamond", {
           sources: { slice, board },
         });
       },

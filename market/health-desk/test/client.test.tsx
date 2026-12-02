@@ -5,8 +5,8 @@ import { guarded } from "@pol/boot/sandbox";
 import * as locale from "@pol/locale";
 import { applyLanguages } from "@pol/locale/words";
 import { framed } from "@pol/page-testing";
-import { UiService } from "@pol/ui";
 import * as renderer from "@pol/ui/renderer";
+import { hasMainEntry } from "@pol/ui/testing";
 import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
@@ -41,9 +41,8 @@ test("the plugin comes up with the app's model, draws the desk in main, says who
   await root.plugin(renderer);
   await root.plugin(locale);
   const frame = await framed(root);
-  await root.plugin(UiService);
   await root.plugin(client);
-  expect(root.ui.has("health-desk")).toBe(false);
+  expect(hasMainEntry(root, "health-desk")).toBe(false);
 
   const model: HealthDeskModel = {
     sources: { account: cell<string | null>(ME), notes: cell({}), recent: cell([]) },
@@ -52,9 +51,9 @@ test("the plugin comes up with the app's model, draws the desk in main, says who
     addRecent: async () => {},
     dropRecent: async () => {},
   };
-  const app = root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("health-desk", model) }, "health-desk"));
+  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.health-desk", model) }, "health-desk"));
   await app;
-  await vi.waitFor(() => expect(root.ui.has("health-desk")).toBe(true));
+  await vi.waitFor(() => expect(hasMainEntry(root, "health-desk")).toBe(true));
   const { box } = frame;
   frame.open("health-desk");
   await vi.waitFor(() => expect(box.textContent).toContain("你还不是工作人员"), { timeout: 5000 });
@@ -63,6 +62,6 @@ test("the plugin comes up with the app's model, draws the desk in main, says who
 
   await app.dispose();
   await vi.waitFor(() => expect(box.querySelector(".dk")).toBeNull());
-  expect(root.ui.has("health-desk")).toBe(false);
+  expect(hasMainEntry(root, "health-desk")).toBe(false);
   expect(root.slots.entriesOfSlot("main").some((entry) => entry.options.key === "health-desk")).toBe(false);
 });
