@@ -258,3 +258,48 @@ test.skipIf(NOT_REWRITTEN === undefined)(
   },
   30_000,
 );
+
+test("profiles.page exits TreePage PageSkeleton when curate client chunk fails offline and mounts CuratePage once link recovers", async () => {
+  let online = false;
+  const curate = await listing("curate");
+  const codeStore = new Map<string, string>([[`https://pol.bundle/${encodeURIComponent(curate.cid)}`, curate.code]]);
+  vi.stubGlobal("caches", {
+    open: async (name: string) => ({
+      match: async (key: string) => {
+        if (name !== "pol-app-code-v1") return undefined;
+        const text = codeStore.get(key);
+        return text === undefined ? undefined : new Response(text, { status: 200 });
+      },
+      put: async (key: string, res: Response) => {
+        if (name === "pol-app-code-v1") codeStore.set(key, await res.text());
+      },
+    }),
+  });
+  vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
+
+  page = await boot(profiles.page, [layer(await silentHost())], {
+    modules: {
+      ...MODULES,
+      "@pol-market/curate/client": async () => {
+        if (!online) throw new TypeError("Failed to fetch dynamically imported module");
+        return pageModules["@pol-market/curate/client"]();
+      },
+    },
+  });
+  const { ctx, loader } = page;
+  ctx.get("keys")?.load({ did: ME, signer: secretKeySigner(randomSecretKey()) });
+  const apps = ctx.get("apps");
+  const catalogCurate: Listing = { ...curate, code: "", codeUrl: "/market/curate.js", hasTile: true };
+  await apps?.applyDefaults(CITY, [catalogCurate], new Set([catalogCurate.id]));
+  await loader.await();
+
+  const box = mounted(ctx);
+  ctx.layout.go("/curate");
+  await vi.waitFor(() => expect(box.querySelector(".pol-page .kit")?.textContent).toContain("无法打开："), { timeout: 5000 });
+  expect(box.querySelector(".pol-page .ui-skel")).toBeNull();
+
+  online = true;
+  ctx.emit("link/state", "up", "down", "https://zuchiangmai.com");
+  await vi.waitFor(() => expect(box.querySelector(".pol-page .cu-frame")).not.toBeNull(), { timeout: 5000 });
+  expect(box.querySelector(".pol-page .kit")).toBeNull();
+}, 30_000);

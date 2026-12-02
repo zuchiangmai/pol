@@ -870,3 +870,383 @@ test("applyDefaults promotes a city default previously downgraded with byDefault
     grants: { keys: { types: ["form/entry"] } },
   });
 });
+
+test("cached tile bundle whose ./client UI chunk fails to import offline records error, emits apps/changed, and recovers on link/state up", async () => {
+  vi.useFakeTimers();
+  try {
+    const curateCode = `(require) => ({ name: "curate", inject: ["views"], apply(ctx) { ctx.views.show("curate", { sources: {} }); } })`;
+    const curate = catalogListing("curate", curateCode, { hasTile: true });
+
+    const codeStore = new Map<string, string>();
+    vi.stubGlobal("caches", {
+      open: async (name: string) => ({
+        match: async (key: string) => {
+          if (name !== "pol-app-code-v1") return undefined;
+          const text = codeStore.get(key);
+          return text === undefined ? undefined : new Response(text, { status: 200 });
+        },
+        put: async (key: string, res: Response) => {
+          if (name === "pol-app-code-v1") codeStore.set(key, await res.text());
+        },
+      }),
+    });
+
+    let online = true;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      if (!online) throw new TypeError("Failed to fetch");
+      const url = String(input);
+      if (url.endsWith("/curate.js")) return new Response(curateCode, { status: 200 });
+      return new Response("", { status: 404 });
+    });
+
+    const panelInfo = cell({
+      activePanelId: "shell.home" as string | null,
+      app: null as string | null,
+      path: "/",
+    });
+    const clientImports: string[] = [];
+    const mountedClients: string[] = [];
+
+    const profile: Profile = {
+      name: "test-offline-client-chunk",
+      kind: "device",
+      layers: [
+        {
+          source: "test",
+          patches: [
+            { op: "insert", row: { id: "views", name: "@pol/views" } },
+            { op: "insert", row: { id: "test-keys", name: "test-keys" } },
+            { op: "insert", row: { id: "ui-layout", name: "@pol/ui-layout/client" } },
+            { op: "insert", row: { id: "apps", name: "@pol/apps", config: { key: "" } } },
+          ],
+        },
+      ],
+    };
+
+    const running = await boot(profile, [], {
+      modules: {
+        ...deviceModules,
+        "@pol/views": async () => (await import("@pol/views")).ViewService,
+        "test-keys": async () => ({
+          apply(ctx: Context) {
+            ctx.provide("keys", { did: () => "did:zu:ada" });
+          },
+        }),
+        "@pol/ui-layout/client": async () => ({
+          apply(ctx: Context) {
+            ctx.provide("layout", { panelInfo });
+          },
+        }),
+        "@pol/apps": async () => (await import("../src/index.ts")).AppsService,
+        "@pol-market/curate/client": async () => {
+          clientImports.push("curate");
+          if (!online) throw new TypeError("Failed to fetch dynamically imported module");
+          return {
+            inject: ["model.curate"],
+            apply() {
+              mountedClients.push("curate");
+            },
+          };
+        },
+      },
+    });
+    stop = running.dispose;
+    await running.loader.await();
+
+    const apps = running.ctx.get("apps") as AppsService;
+    await apps.applyDefaults(CITY, [curate], new Set([curate.id]));
+
+    await vi.advanceTimersByTimeAsync(500);
+    expect(running.ctx.get("model.curate")).toBeDefined();
+    expect(codeStore.get(`https://pol.bundle/${encodeURIComponent(curate.cid)}`)).toBe(curateCode);
+    expect(clientImports).toEqual([]);
+
+    online = false;
+    let changes = 0;
+    running.ctx.on("apps/changed", () => {
+      changes++;
+    });
+
+    panelInfo.set({ activePanelId: "curate", app: curate.id, path: "/curate" });
+    await vi.advanceTimersByTimeAsync(50);
+
+    expect(apps.installed(curate.id)?.error).toContain("Failed to fetch dynamically imported module");
+    expect(changes).toBeGreaterThan(0);
+    expect(mountedClients).toEqual([]);
+
+    const changesAfterOfflineFailure = changes;
+    online = true;
+    running.ctx.emit("link/state", "up", "down", "https://zuchiangmai.com");
+    await vi.advanceTimersByTimeAsync(50);
+
+    expect(mountedClients).toEqual(["curate"]);
+    expect(apps.installed(curate.id)?.error).toBeUndefined();
+    expect(changes).toBeGreaterThan(changesAfterOfflineFailure);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("repeated identical offline bundle error still emits apps/changed after retry clears error", async () => {
+  vi.useFakeTimers();
+  try {
+    const curateCode = `(require) => ({ name: "curate", inject: ["views"], apply(ctx) { ctx.views.show("curate", { sources: {} }); } })`;
+    const curate = catalogListing("curate", curateCode, { hasTile: true });
+
+    let fetchCount = 0;
+    let releaseRetryGate!: () => void;
+    const retryGate = new Promise<void>((resolve) => {
+      releaseRetryGate = resolve;
+    });
+
+    vi.stubGlobal("fetch", async () => {
+      fetchCount++;
+      if (fetchCount >= 2) await retryGate;
+      throw new TypeError("Failed to fetch");
+    });
+
+    const panelInfo = cell({
+      activePanelId: "shell.home" as string | null,
+      app: null as string | null,
+      path: "/",
+    });
+
+    const profile: Profile = {
+      name: "test-repeated-offline-error",
+      kind: "device",
+      layers: [
+        {
+          source: "test",
+          patches: [
+            { op: "insert", row: { id: "views", name: "@pol/views" } },
+            { op: "insert", row: { id: "test-keys", name: "test-keys" } },
+            { op: "insert", row: { id: "ui-layout", name: "@pol/ui-layout/client" } },
+            { op: "insert", row: { id: "apps", name: "@pol/apps", config: { key: "" } } },
+          ],
+        },
+      ],
+    };
+
+    const running = await boot(profile, [], {
+      modules: {
+        ...deviceModules,
+        "@pol/views": async () => (await import("@pol/views")).ViewService,
+        "test-keys": async () => ({
+          apply(ctx: Context) {
+            ctx.provide("keys", { did: () => "did:zu:ada" });
+          },
+        }),
+        "@pol/ui-layout/client": async () => ({
+          apply(ctx: Context) {
+            ctx.provide("layout", { panelInfo });
+          },
+        }),
+        "@pol/apps": async () => (await import("../src/index.ts")).AppsService,
+        "@pol-market/curate/client": async () => ({
+          inject: ["model.curate"],
+          apply() {},
+        }),
+      },
+    });
+    stop = running.dispose;
+    await running.loader.await();
+
+    const apps = running.ctx.get("apps") as AppsService;
+    await apps.applyDefaults(CITY, [curate], new Set([curate.id]));
+
+    await vi.advanceTimersByTimeAsync(500);
+    expect(apps.installed(curate.id)?.error).toBe("Failed to fetch");
+
+    let changesAfterTileWarm = 0;
+    running.ctx.on("apps/changed", () => {
+      changesAfterTileWarm++;
+    });
+
+    panelInfo.set({ activePanelId: "curate", app: curate.id, path: "/curate" });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(fetchCount).toBe(2);
+    expect(apps.installed(curate.id)?.error).toBeUndefined();
+
+    releaseRetryGate();
+    await vi.advanceTimersByTimeAsync(50);
+
+    expect(apps.installed(curate.id)?.error).toBe("Failed to fetch");
+    expect(changesAfterTileWarm).toBeGreaterThan(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("role-gated default app warms once keys/loaded arrives including mid-runBundleWarm", async () => {
+  vi.useFakeTimers();
+  try {
+    const eventsCode = `(require) => ({ name: "events", inject: ["views"], apply(ctx) { ctx.views.show("events", { sources: {} }); } })`;
+    const curateCode = `(require) => ({ name: "curate", inject: ["views"], apply(ctx) { ctx.views.show("curate", { sources: {} }); } })`;
+
+    const codeStore = new Map<string, string>();
+    vi.stubGlobal("caches", {
+      open: async (name: string) => ({
+        match: async (key: string) => {
+          if (name !== "pol-app-code-v1") return undefined;
+          const text = codeStore.get(key);
+          return text === undefined ? undefined : new Response(text, { status: 200 });
+        },
+        put: async (key: string, res: Response) => {
+          if (name === "pol-app-code-v1") codeStore.set(key, await res.text());
+        },
+      }),
+    });
+
+    const localData = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => localData.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        localData.set(k, v);
+      },
+      removeItem: (k: string) => {
+        localData.delete(k);
+      },
+    });
+
+    let online = true;
+    const fetched: string[] = [];
+    let releaseEventsFetch!: () => void;
+    const eventsGate = new Promise<void>((resolve) => {
+      releaseEventsFetch = resolve;
+    });
+
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      if (!online) throw new TypeError("Failed to fetch");
+      const url = String(input);
+      fetched.push(url);
+      if (url.endsWith("/events.js")) {
+        await eventsGate;
+        return new Response(eventsCode, { status: 200 });
+      }
+      if (url.endsWith("/curate.js")) {
+        return new Response(curateCode, { status: 200 });
+      }
+      return new Response("", { status: 404 });
+    });
+
+    let currentDid: string | undefined;
+    let citySnapshot = {
+      loaded: true,
+      me: undefined as string | undefined,
+      resident: false,
+      roles: [] as readonly string[],
+    };
+
+    const panelInfo = cell({
+      activePanelId: "shell.home" as string | null,
+      app: null as string | null,
+      path: "/",
+    });
+    const clientFactoryCalls: string[] = [];
+    const cachedClientChunks = new Set<string>();
+    const mountedClients: string[] = [];
+
+    const profile: Profile = {
+      name: "test-role-gated-warm",
+      kind: "device",
+      layers: [
+        {
+          source: "test",
+          patches: [
+            { op: "insert", row: { id: "views", name: "@pol/views" } },
+            { op: "insert", row: { id: "test-standing", name: "test-standing" } },
+            { op: "insert", row: { id: "ui-layout", name: "@pol/ui-layout/client" } },
+            { op: "insert", row: { id: "apps", name: "@pol/apps", config: { key: "pol.apps:role-warm" } } },
+          ],
+        },
+      ],
+    };
+
+    const makeModules = () => ({
+      ...deviceModules,
+      "@pol/views": async () => (await import("@pol/views")).ViewService,
+      "test-standing": async () => ({
+        apply(ctx: Context) {
+          ctx.provide("keys", { did: () => currentDid });
+          ctx.provide("city", { now: () => citySnapshot });
+        },
+      }),
+      "@pol/ui-layout/client": async () => ({
+        apply(ctx: Context) {
+          ctx.provide("layout", { panelInfo });
+        },
+      }),
+      "@pol/apps": async () => (await import("../src/index.ts")).AppsService,
+      "@pol-market/events/client": async () => {
+        if (!online && !cachedClientChunks.has("events")) {
+          throw new TypeError("Failed to fetch dynamically imported module");
+        }
+        cachedClientChunks.add("events");
+        clientFactoryCalls.push("events");
+        return {
+          inject: ["model.events"],
+          apply: () => void mountedClients.push("events"),
+        };
+      },
+      "@pol-market/curate/client": async () => {
+        if (!online && !cachedClientChunks.has("curate")) {
+          throw new TypeError("Failed to fetch dynamically imported module");
+        }
+        cachedClientChunks.add("curate");
+        clientFactoryCalls.push("curate");
+        return {
+          inject: ["model.curate"],
+          apply: () => void mountedClients.push("curate"),
+        };
+      },
+    });
+
+    const running = await boot(profile, [], { modules: makeModules() });
+    stop = running.dispose;
+    await running.loader.await();
+
+    const apps = running.ctx.get("apps") as AppsService;
+    const events = catalogListing("events", eventsCode);
+    const curate = catalogListing("curate", curateCode, { for: ["coordinator", "curator"] });
+
+    await apps.applyDefaults(CITY, [events, curate], new Set([events.id, curate.id]));
+
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(fetched).toEqual(["https://zuchiangmai.com/market/events.js"]);
+
+    currentDid = "did:zu:ada";
+    citySnapshot = {
+      loaded: true,
+      me: "did:zu:ada",
+      resident: true,
+      roles: ["curator"],
+    };
+    running.ctx.emit("keys/loaded", "did:zu:ada");
+
+    releaseEventsFetch();
+    await vi.advanceTimersByTimeAsync(500);
+
+    expect(fetched.sort()).toEqual(["https://zuchiangmai.com/market/curate.js", "https://zuchiangmai.com/market/events.js"]);
+    expect(codeStore.get(`https://pol.bundle/${encodeURIComponent(events.cid)}`)).toBe(eventsCode);
+    expect(codeStore.get(`https://pol.bundle/${encodeURIComponent(curate.cid)}`)).toBe(curateCode);
+    expect(clientFactoryCalls.sort()).toEqual(["curate", "events"]);
+    expect(mountedClients).toEqual([]);
+
+    await running.dispose();
+    stop = undefined;
+    online = false;
+
+    const offlineSession = await boot(profile, [], { modules: makeModules() });
+    stop = offlineSession.dispose;
+    await offlineSession.loader.await();
+
+    const offlineApps = offlineSession.ctx.get("apps") as AppsService;
+    panelInfo.set({ activePanelId: "curate", app: curate.id, path: "/curate" });
+    await vi.advanceTimersByTimeAsync(50);
+
+    expect(mountedClients).toEqual(["curate"]);
+    expect(offlineApps.installed(curate.id)?.error).toBeUndefined();
+  } finally {
+    vi.useRealTimers();
+  }
+});
