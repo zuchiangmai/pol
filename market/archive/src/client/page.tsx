@@ -114,12 +114,14 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
       else props.replace(wallAt);
       return;
     }
-    if (props.came()) {
+    const first = kind === "b" ? w.blocks.get(id)?.in[0]?.chan : "";
+    const fallback = inChan ? chanHrefById(w, inChan, chanCodes) : first ? chanHrefById(w, first, chanCodes) : "/archive";
+    const came = props.came();
+    if (came && !came.startsWith(`/archive/${sub}/`) && came !== `/archive/${sub}`) {
       props.back();
       return;
     }
-    const first = kind === "b" ? w.blocks.get(id)?.in[0]?.chan : "";
-    props.replace(inChan ? chanHrefById(w, inChan, chanCodes) : first ? chanHrefById(w, first, chanCodes) : "/archive");
+    props.replace(fallback);
   };
   const backRef = useRef(back);
   backRef.current = back;
@@ -284,9 +286,18 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
         {addButton}
       </>
     ) : null;
+  const subTitle = root
+    ? undefined
+    : under === "c"
+      ? chan?.title || undefined
+      : under === "u"
+        ? names.of(id) || undefined
+        : under === "b"
+          ? w.blocks.get(id)?.title || undefined
+          : undefined;
   const plain = (
     <PageBar
-      title={title}
+      title={subTitle ?? title}
       picture={null}
       back={{ label: root ? t("返回桌面") : t("返回", { $ctx: "按钮：回到上一页" }), go: root ? () => go("/") : back }}
       {...(barActs ? { actions: barActs } : {})}
@@ -296,6 +307,7 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
     "city.bar",
     {
       title,
+      ...(subTitle ? { subTitle } : {}),
       picture: { app: { icon: "p-shelves", color: "clay" } },
       ...(root ? {} : { goBack: back }),
       ...(barActs ? { actions: barActs } : {}),

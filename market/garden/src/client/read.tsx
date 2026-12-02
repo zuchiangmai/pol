@@ -40,16 +40,19 @@ interface ReadProps {
   readonly useFile: (cid: string, type: string) => string | undefined;
   readonly useGarden?: <R>(selector: (g: ReadGarden) => R) => R;
   readonly useStroll?: <R>(selector: (on: boolean) => R) => R;
+  readonly usePanelInfo?: <R>(selector: (info: { readonly from?: string | undefined }) => R) => R;
   readonly leaveStroll?: () => void;
   readonly versionParam?: () => string;
   readonly replace?: (address: string) => void;
   readonly go?: (path: string) => void;
+  readonly up?: (fallback?: string) => void;
   readonly renderSlot?: RenderSlotOf<"garden.card"> | (() => ReactNode);
   readonly t: T;
 }
 
 const useNoGarden = <R,>(selector: (g: ReadGarden) => R): R => selector({ exhibits: [], me: "", read: true });
 const useNoStroll = <R,>(selector: (on: boolean) => R): R => selector(false);
+const useNoPanelInfo = <R,>(selector: (info: { readonly from?: string | undefined }) => R): R => selector({ from: undefined });
 
 export function ReadPage({
   sub,
@@ -57,10 +60,12 @@ export function ReadPage({
   useFile,
   useGarden = useNoGarden,
   useStroll = useNoStroll,
+  usePanelInfo = useNoPanelInfo,
   leaveStroll,
   versionParam,
   replace,
   go,
+  up,
   renderSlot,
   t,
 }: ReadProps): ReactNode {
@@ -226,9 +231,31 @@ export function ReadPage({
       </nav>
     ) : null;
 
+  const from = usePanelInfo((i) => i.from);
+  const showCallerBack = from !== undefined && from !== "/" && !from.startsWith("/garden") && !from.startsWith("/@");
   const cornerPill =
     !strolling && go ? (
       <nav className="dr-corner" aria-label={t("逛展导航")}>
+        {showCallerBack ? (
+          <>
+            <a
+              className="dr-corner-home"
+              href={from}
+              data-corner-back=""
+              aria-label={t("返回")}
+              title={t("返回")}
+              onClick={(e) => {
+                if (e.metaKey || e.ctrlKey) return;
+                e.preventDefault();
+                if (up) up("/garden");
+                else go(from);
+              }}
+            >
+              <ChevronLeft size={15} aria-hidden="true" />
+            </a>
+            <i className="dr-corner-sep" aria-hidden="true" />
+          </>
+        ) : null}
         <a
           className="dr-corner-home"
           href="/"

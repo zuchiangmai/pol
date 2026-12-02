@@ -78,9 +78,6 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
   const closed = useCity((x) => x.closed !== undefined);
   const theirs = useCity((x) => (x.roles.includes("coordinator") || (x.roles.includes("inviter") && x.resident) ? x.did : ""));
   const title = useApps((apps) => apps.find((a) => a.name === "embassy")?.title ?? t("大使馆"));
-  const plain = <PageBar title={title} picture={<Picture art="acropolis" />} back={{ label: t("返回桌面"), go: () => go("/") }} />;
-  const bar = renderFactorySlot("city.bar", { title, picture: { art: "acropolis" } }, { fallback: plain });
-  const line = renderFactorySlot("city.line", {});
   const parts = (sub || "").split("/");
   const first = parts[0] ?? "";
   const isLegacyCity = first.startsWith("did:") || /^[0-9a-f]{16,64}$/.test(first);
@@ -114,16 +111,16 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
   useEffect(() => {
     const to = EVT[section];
     if (to) {
-      go(`/curate/${to}${item ? `/${item}` : ""}`);
+      go(`/curate/${to}${item ? `/${item}` : ""}`, { replace: true });
       return;
     }
     if (cid && c && cid === c.id) {
       if (typeof location !== "undefined" && (location.pathname.includes(cid) || location.pathname.includes(encodeURIComponent(cid)))) {
-        go(`/embassy${section ? `/${section}` : ""}${item ? `/${item}` : ""}`);
+        go(`/embassy${section ? `/${section}` : ""}${item ? `/${item}` : ""}`, { replace: true });
       }
       return;
     }
-    if (cid && !c && !wait) go("/embassy");
+    if (cid && !c && !wait) go("/embassy", { replace: true });
   }, [cid, c, wait, section, item, go]);
   const scroller = useRef<HTMLElement>(null);
   const scrolled = useRef(new Set<() => void>());
@@ -139,7 +136,12 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
     if (scroller.current) scroller.current.scrollTop = 0;
   }, [cityId, section]);
 
-  if (!c) return <NoCity t={t} wait={wait} title={title} bar={bar} line={line} go={go} />;
+  if (!c) {
+    const rootPlain = <PageBar title={title} picture={<Picture art="acropolis" />} back={{ label: t("返回桌面"), go: () => go("/") }} />;
+    const rootBar = renderFactorySlot("city.bar", { title, picture: { art: "acropolis" } }, { fallback: rootPlain });
+    const rootLine = renderFactorySlot("city.line", {});
+    return <NoCity t={t} wait={wait} title={title} bar={rootBar} line={rootLine} go={go} />;
+  }
   const steward = isSteward(c, me);
   const base = "/embassy";
   const href = (k: string): string => (k ? `${base}/${k}` : base);
@@ -217,8 +219,49 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
       );
   }
   const cur = (k: string): "page" | undefined => (nav === k ? "page" : undefined);
-  const tabs = groups.flatMap((g) => g.items).filter((s) => s.tab);
+  const allItems = groups.flatMap((g) => g.items);
+  const tabs = allItems.filter((s) => s.tab);
   const fromAll = steward && nav !== ALL && nav !== "" && !tabs.some((s) => s.key === nav);
+  const isReviewSub = steward && !side && (section === "review" || (section === "gate" && item !== ""));
+  const isInvitesSub = steward && !side && (section === "invites" || section === "visas" || section === "links");
+  const isPersonSub = steward && !side && nav === "people" && item !== "";
+  const subBack = isReviewSub || isInvitesSub ? `${base}/gate` : isPersonSub ? `${base}/people` : fromAll ? href(ALL) : undefined;
+  const subTitle = isReviewSub
+    ? t("逐个审核", { $ctx: "标题：一次看一份入城申请" })
+    : isInvitesSub
+      ? t("全部邀请")
+      : isPersonSub
+        ? t("居民")
+        : fromAll
+          ? (allItems.find((s) => s.key === nav)?.label ?? title)
+          : undefined;
+  const subSplitAt = isPersonSub ? 1040 : fromAll ? 720 : undefined;
+  const plain = (
+    <PageBar
+      title={subTitle ?? title}
+      picture={<Picture art="acropolis" />}
+      back={
+        subBack ? { label: t("返回"), go: () => (props.up ? props.up(subBack) : go(subBack)) } : { label: t("返回桌面"), go: () => go("/") }
+      }
+    />
+  );
+  const bar = renderFactorySlot(
+    "city.bar",
+    {
+      title,
+      picture: { art: "acropolis" },
+      ...(subBack
+        ? {
+            goBack: subBack,
+            ...(subTitle ? { subTitle } : {}),
+            ...(subSplitAt ? { splitAt: subSplitAt } : {}),
+          }
+        : {}),
+    },
+    { fallback: plain },
+  );
+  const line = renderFactorySlot("city.line", {});
+  const replacePeer = section !== "" ? { "data-replace": "" } : {};
   return (
     <div className="frame em-frame">
       {bar}
@@ -237,7 +280,7 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
               <div key={g.title || g.items[0]?.key || ""} className="em-group">
                 {g.title ? <p className="em-group-t">{g.title}</p> : null}
                 {g.items.map((s) => (
-                  <a key={s.key} href={href(s.key)} className={nav === s.key ? "on" : ""} aria-current={cur(s.key)}>
+                  <a key={s.key} href={href(s.key)} className={nav === s.key ? "on" : ""} aria-current={cur(s.key)} {...replacePeer}>
                     <Ico name={s.icon} />
                     <span className="grow">{s.label}</span>
                     {badgeOf(s.key) ? (
@@ -258,19 +301,11 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
             for (const f of scrolled.current) f();
           }}
         >
-          <div className="em-body">
-            {fromAll ? (
-              <a className="em-back em-allback" href={href(ALL)}>
-                <Chevron />
-                {t("全部", { $ctx: "大使馆手机底栏：列出全部分区" })}
-              </a>
-            ) : null}
-            {body}
-          </div>
+          <div className="em-body">{body}</div>
         </main>
         <nav className="em-tabs" aria-label={title}>
           {tabs.map((s) => (
-            <a key={s.key} href={href(s.key)} className={nav === s.key ? "on" : ""} aria-current={cur(s.key)}>
+            <a key={s.key} href={href(s.key)} className={nav === s.key ? "on" : ""} aria-current={cur(s.key)} {...replacePeer}>
               <span className="em-ti">
                 <Ico name={s.icon} size={24} />
                 {badgeOf(s.key) ? <i className="em-badge">{badgeOf(s.key)}</i> : null}
@@ -279,7 +314,7 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
             </a>
           ))}
           {steward ? (
-            <a href={href(ALL)} className={nav === ALL || fromAll ? "on" : ""} aria-current={cur(ALL)}>
+            <a href={href(ALL)} className={nav === ALL || fromAll ? "on" : ""} aria-current={cur(ALL)} {...replacePeer}>
               <span className="em-ti">
                 <Ico name="grid" size={24} />
                 {tabs.some((s) => s.key === "council") || !mine ? null : <i className="em-badge">{mine}</i>}

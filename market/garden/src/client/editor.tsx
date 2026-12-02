@@ -609,6 +609,8 @@ export function Editor({
       <StudioBar
         env={env}
         mode="write"
+        backHref={pageId !== d.root ? "/garden/edit" : "/garden"}
+        {...(pageId !== d.root ? { subTitle: page.title || t("未命名") } : {})}
         leftExtra={
           <>
             <Unsent pending={pending} />

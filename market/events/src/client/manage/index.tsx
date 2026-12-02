@@ -55,7 +55,7 @@ export function Manage({ part = "", tab, ...props }: PageProps & { readonly tab:
       </div>
       <div className="ev-tabs" role="tablist">
         {tabs.map(([key, name]) => (
-          <a key={key} role="tab" aria-selected={key === on} className={key === on ? "on" : ""} href={hrefOf(key)}>
+          <a key={key} role="tab" aria-selected={key === on} className={key === on ? "on" : ""} href={hrefOf(key)} data-replace="">
             {key === "live" && m === "day" ? <i className="ev-live-dot" aria-hidden /> : null}
             {name}
             {key === "guests" && pending ? (

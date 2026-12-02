@@ -7,7 +7,6 @@ import {
   resolveRecordSlug,
 } from "@pol/app-kit";
 import { fmt } from "@pol/ui/helpers";
-import { Chevron } from "@pol/ui-kit/chevron";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Ico, Mark } from "./icons.tsx";
 import type { Kit } from "./kit.ts";
@@ -208,11 +207,18 @@ function ApplicationDrawer({
   return (
     <aside className="cu-drawer" aria-label={name}>
       <div className="cu-dbar">
-        <a className="cu-back cu-dback" href={close}>
-          <Chevron />
-          {t("返回")}
-        </a>
-        <a className="cu-ib cu-dclose" href={close} aria-label={t("关闭")} title={t("关闭")}>
+        <a
+          className="cu-ib cu-dclose"
+          href={close}
+          aria-label={t("关闭")}
+          title={t("关闭")}
+          onClick={(ev) => {
+            if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
+            ev.preventDefault();
+            if (k.up) k.up(close);
+            else k.go(close);
+          }}
+        >
           <Ico name="x" size={18} />
         </a>
         <span className="grow" />
@@ -466,11 +472,18 @@ function FeedbackDrawer({
   return (
     <aside className="cu-drawer" aria-label={title}>
       <div className="cu-dbar">
-        <a className="cu-back cu-dback" href={close}>
-          <Chevron />
-          {t("返回")}
-        </a>
-        <a className="cu-ib cu-dclose" href={close} aria-label={t("关闭")} title={t("关闭")}>
+        <a
+          className="cu-ib cu-dclose"
+          href={close}
+          aria-label={t("关闭")}
+          title={t("关闭")}
+          onClick={(ev) => {
+            if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
+            ev.preventDefault();
+            if (k.up) k.up(close);
+            else k.go(close);
+          }}
+        >
           <Ico name="x" size={18} />
         </a>
         <button type="button" className="cu-b sm ghost" onClick={copyFeedback}>

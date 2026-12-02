@@ -1,5 +1,4 @@
 import { fmt } from "@pol/ui/helpers";
-import { Chevron } from "@pol/ui-kit/chevron";
 import { type ReactNode, type RefObject, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type Desk, personSegment, resolvePersonSegment } from "./face.ts";
 import { ancestors, branchSize, DAY, type Lineage, lineage, type Resident, residents, toCsv } from "./lib/people.ts";
@@ -212,11 +211,17 @@ function Person({ desk, p, tree }: { readonly desk: Desk; readonly p: Shown; rea
   return (
     <aside className="em-card em-detail">
       <div className="em-dtop">
-        <a className="em-back" href={`${base}/people`}>
-          <Chevron />
-          {t("居民")}
-        </a>
-        <a className="em-x" href={`${base}/people`} aria-label={t("关闭")}>
+        <a
+          className="em-x"
+          href={`${base}/people`}
+          aria-label={t("关闭")}
+          onClick={(ev) => {
+            if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
+            ev.preventDefault();
+            if (props.up) props.up(`${base}/people`);
+            else props.go(`${base}/people`);
+          }}
+        >
           <Ico name="x" size={18} />
         </a>
       </div>

@@ -956,11 +956,12 @@ export function NewWatchSheet(props: EchoProps): ReactNode {
       .finally(() => setBusy(false));
   };
 
+  const closeSheet = (): void => (props.up ? props.up("/echo") : go("/echo"));
   return (
     <Sheet
       open
       onOpenChange={(open) => {
-        if (!open) go("/echo");
+        if (!open) closeSheet();
       }}
       title={t("新建回声追踪")}
       description={t("仅在此显式立项或开启调研的对象才会进入回声列表；日常未追踪活动不再自动刷屏。")}
@@ -969,7 +970,7 @@ export function NewWatchSheet(props: EchoProps): ReactNode {
       className="ec-sheet-wide"
       actions={
         <div className="ec-sheet-foot">
-          <button type="button" className="ec-btn" onClick={() => go("/echo")}>
+          <button type="button" className="ec-btn" onClick={closeSheet}>
             {t("取消")}
           </button>
           {!eventBlockedForResident ? (
@@ -1515,11 +1516,12 @@ export function NewWatchSheet(props: EchoProps): ReactNode {
 /** Reference sheet documenting Echo's admission, permission, filtering, and attribution rules. */
 export function RulesSheet(props: EchoProps): ReactNode {
   const { go, t } = props;
+  const closeSheet = (): void => (props.up ? props.up("/echo") : go("/echo"));
   return (
     <Sheet
       open
       onOpenChange={(open) => {
-        if (!open) go("/echo");
+        if (!open) closeSheet();
       }}
       title={t("回声追踪与归因规则")}
       description={t("明确界定什么内容进入回声列表、各角色权限边界、噪音过滤机制与双轨归因口径。")}
@@ -1527,7 +1529,7 @@ export function RulesSheet(props: EchoProps): ReactNode {
       className="ec-sheet-wide"
       actions={
         <div className="ec-sheet-foot">
-          <button type="button" className="ec-btn primary" onClick={() => go("/echo")}>
+          <button type="button" className="ec-btn primary" onClick={closeSheet}>
             {t("知道了")}
           </button>
         </div>

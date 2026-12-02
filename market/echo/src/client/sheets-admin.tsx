@@ -126,7 +126,10 @@ export function SettingsSheet(props: EchoProps): ReactNode {
     <Sheet
       open
       onOpenChange={(open) => {
-        if (!open) go("/echo");
+        if (!open) {
+          if (props.up) props.up("/echo");
+          else go("/echo");
+        }
       }}
       title={t("回声检索渠道与配额设置")}
       description={t("钥匙仅加密保存在城邦主机上，绝不下发至浏览器。开放免钥渠道无需配置即可使用。")}

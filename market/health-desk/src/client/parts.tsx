@@ -7,12 +7,14 @@ const DESK_PICTURE = { app: { icon: "p-asklepios", color: "teal" } } as const;
 
 export function Header({
   title,
+  subTitle,
   p,
   back,
   t,
   children,
 }: {
   readonly title: string;
+  readonly subTitle?: string;
   readonly p: DeskProps;
   readonly back?: () => void;
   readonly t: T;
@@ -20,7 +22,7 @@ export function Header({
 }): ReactNode {
   const plain = (
     <PageBar
-      title={title}
+      title={subTitle ?? title}
       picture={null}
       back={back ? { label: t("返回"), go: back } : { label: t("返回桌面"), go: () => p.go("/") }}
       {...(children ? { actions: children } : {})}
@@ -30,6 +32,7 @@ export function Header({
     "city.bar",
     {
       title,
+      ...(subTitle ? { subTitle } : {}),
       picture: DESK_PICTURE,
       ...(back ? { goBack: back } : {}),
       ...(children ? { actions: children } : {}),

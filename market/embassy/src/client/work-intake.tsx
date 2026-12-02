@@ -1,5 +1,4 @@
 import { fmt } from "@pol/ui/helpers";
-import { Chevron } from "@pol/ui-kit/chevron";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { type ReactNode, useEffect, useMemo, useRef } from "react";
 import type { EmbassyInvite } from "../model.ts";
@@ -57,12 +56,6 @@ function Admission({ desk }: { readonly desk: Desk }): ReactNode {
   );
 }
 
-const Back = ({ href, children }: { readonly href: string; readonly children: ReactNode }): ReactNode => (
-  <a className="em-back show" href={href}>
-    <Chevron />
-    {children}
-  </a>
-);
 const gateWord = (t: T): string => t("入城", { $ctx: "控制台的一区：申请、待领签证、邀请链接" });
 
 export function Pipeline({ desk }: { readonly desk: Desk }): ReactNode {
@@ -270,18 +263,11 @@ export function Review({ desk, item }: { readonly desk: Desk; readonly item: str
   };
   const { keys } = props;
   useEffect(() => keys((e) => heard.current(e)), [keys]);
-  if (!j)
-    return (
-      <>
-        <Back href={`${base}/gate`}>{gateWord(t)}</Back>
-        <p className="em-empty">{t("暂无新申请")}</p>
-      </>
-    );
+  if (!j) return <p className="em-empty">{t("暂无新申请")}</p>;
   const handle = names.handle?.(j.by);
   return (
     <div className="em-review">
       <header className="em-rhead">
-        <Back href={`${base}/gate`}>{gateWord(t)}</Back>
         <b>{t("逐个审核", { $ctx: "标题：一次看一份入城申请" })}</b>
         <span className="em-sub">{t("{i} / {n}", { i: idx + 1, n: list.length, $ctx: "逐个审：第几份 / 一共几份" })}</span>
         <span className="em-pips" aria-hidden="true">
@@ -346,11 +332,10 @@ export function Review({ desk, item }: { readonly desk: Desk; readonly item: str
 }
 
 export function Invites({ desk }: { readonly desk: Desk }): ReactNode {
-  const { c, t, base, open, closed } = desk;
+  const { c, t, open, closed } = desk;
   const links = c.invites;
   return (
     <>
-      <Back href={`${base}/gate`}>{gateWord(t)}</Back>
       <Head title={t("全部邀请")}>{closed ? null : <InviteButton t={t} onClick={() => open({ kind: "invite" })} />}</Head>
       <Links desk={desk} links={links} />
     </>

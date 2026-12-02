@@ -18,12 +18,14 @@ const said = (x: unknown): string => (x instanceof Error ? x.message : String(x)
 function LiveBar({
   props,
   title,
+  subTitle,
   named = true,
   backHref,
   actions,
 }: {
   readonly props: LiveProps;
   readonly title: string;
+  readonly subTitle?: string;
   readonly named?: boolean;
   readonly backHref?: string;
   readonly actions?: ReactNode;
@@ -31,10 +33,14 @@ function LiveBar({
   const { renderFactorySlot, go, t } = props;
   const plain = (
     <PageBar
-      title={title}
+      title={subTitle ?? title}
       named={named}
       picture={null}
-      back={backHref ? { label: t("返回"), go: () => go(backHref) } : { label: t("返回桌面"), go: () => go("/") }}
+      back={
+        backHref
+          ? { label: t("返回"), go: () => (props.up ? props.up(backHref) : go(backHref)) }
+          : { label: t("返回桌面"), go: () => go("/") }
+      }
       {...(actions ? { actions } : {})}
     />
   );
@@ -42,9 +48,10 @@ function LiveBar({
     "city.bar",
     {
       title,
+      ...(subTitle ? { subTitle } : {}),
       named,
       picture: LIVE_PICTURE,
-      ...(backHref ? { goBack: () => go(backHref) } : {}),
+      ...(backHref ? { goBack: backHref } : {}),
       ...(actions ? { actions } : {}),
     },
     { fallback: plain },
@@ -96,11 +103,16 @@ export function LivePage(props: LivePageProps): ReactNode {
   else if (!e.live)
     body = (
       <div className="lv">
-        <LiveBar props={props} title={title} backHref={`/events/${slug}`} />
+        <LiveBar props={props} title={title} backHref="/live" />
         <p className="lv-empty">{t("本场活动未开启现场")}</p>
       </div>
     );
-  else body = all ? <All {...props} e={e} room={room} slug={slug} /> : <Write {...props} title={title} e={e} room={room} slug={slug} />;
+  else
+    body = all ? (
+      <All {...props} title={title} e={e} room={room} slug={slug} />
+    ) : (
+      <Write {...props} title={title} e={e} room={room} slug={slug} />
+    );
   return <div className="frame lv-frame">{body}</div>;
 }
 
@@ -174,7 +186,7 @@ function Write(props: RoomProps & { readonly title: string }): ReactNode {
   );
   return (
     <div className="lv lv-p1">
-      <LiveBar props={props} title={title} named={false} backHref={`/events/${slug}`} actions={allLink} />
+      <LiveBar props={props} title={title} named={false} backHref="/live" actions={allLink} />
       <h1 className="lv-ev" dir="auto">
         {e.title || t("未命名")}
       </h1>
@@ -421,8 +433,8 @@ function ViewCard({
   );
 }
 
-function All(props: RoomProps): ReactNode {
-  const { e, room, slug, useLive, useNow, useCity, useName, like, hide, toast, t } = props;
+function All(props: RoomProps & { readonly title: string }): ReactNode {
+  const { e, room, slug, title, useLive, useNow, useCity, useName, like, hide, toast, t } = props;
   const me = useLive((l) => l.me);
   const city = useLive((l) => l.city);
   const ai = useLive((l) => l.ai);
@@ -431,11 +443,13 @@ function All(props: RoomProps): ReactNode {
   const run = runner(toast);
   const { placed, view, views, agree } = room;
   const most = Math.max(0, ...placed.views.map((x) => x.n));
+  const subTitle = e.title ? `${e.title} · ${t("全场")}` : t("全场");
   return (
     <div className="lv lv-p2">
       <LiveBar
         props={props}
-        title={t("全场")}
+        title={title}
+        subTitle={subTitle}
         backHref={`/live/${slug}`}
         actions={<span className="lv-presence">{t("{n} 人在场", { n: placed.total })}</span>}
       />
