@@ -105,8 +105,7 @@ export function LogPage(props: LogProps): ReactNode {
   };
 
   const logTitle = t("签名记录", { $ctx: "页面标题：这台设备上全部已签名的记录" });
-  const fromAddress = props.usePanelInfo((info) => info.from);
-  const stepBack = at ? () => props.go(HOME) : fromAddress !== undefined ? undefined : () => props.go("/settings");
+  const parentAddress = at ? HOME : "/settings";
   const barActions = (
     <>
       <span className="lg-sum">{t("{n} 条", { n: all.length })}</span>
@@ -117,14 +116,14 @@ export function LogPage(props: LogProps): ReactNode {
     <PageBar
       title={logTitle}
       picture={<Picture art="stele" />}
-      back={{ label: t("返回"), go: stepBack ?? (() => props.go("/settings")) }}
+      back={{ label: t("返回"), go: () => (props.up ? props.up(parentAddress) : props.go(parentAddress)) }}
       actions={barActions}
     />
   );
   const bar =
     props.renderFactorySlot(
       "city.bar",
-      { title: logTitle, picture: { art: "stele" }, goBack: stepBack ?? true, actions: barActions },
+      { title: logTitle, picture: { art: "stele" }, goBack: parentAddress, actions: barActions },
       { fallback: plain },
     ) ?? plain;
   const line = props.renderFactorySlot("city.line", {});

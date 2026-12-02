@@ -9,10 +9,11 @@ import "@pol/ui-kit/kiln.css";
 import "./missing.css";
 
 export function MissingPage(props: MissingProps): ReactNode {
-  const { usePanelInfo, back, go, words, t } = props;
+  const { usePanelInfo, renderFactorySlot, back, go, words, t } = props;
   const missing = usePanelInfo((info) => info.missing);
   const path = usePanelInfo((info) => info.path);
   const from = usePanelInfo((info) => info.from);
+  const backLabel = usePanelInfo((info) => backTitle(info));
   if (missing?.kind === "app") {
     return <AppComing {...props} path={path} name={missing.name} rawTitle={missing.title} id={missing.id} />;
   }
@@ -21,6 +22,9 @@ export function MissingPage(props: MissingProps): ReactNode {
       <MissingStage
         path={path}
         title={t("旧版的地址")}
+        backLabel={backLabel}
+        back={back}
+        renderFactorySlot={renderFactorySlot}
         actions={
           <button type="button" className="btn primary" onClick={() => go("/")}>
             {words.os("返回桌面")}
@@ -39,6 +43,9 @@ export function MissingPage(props: MissingProps): ReactNode {
     <MissingStage
       path={path}
       title={t("找不到这个页面")}
+      backLabel={backLabel}
+      back={back}
+      renderFactorySlot={renderFactorySlot}
       actions={
         hasPrev ? (
           <>
@@ -69,14 +76,23 @@ export function MissingPage(props: MissingProps): ReactNode {
 interface StageProps {
   readonly path?: string | undefined;
   readonly title: string;
+  readonly backLabel: string;
+  readonly back: () => void;
+  readonly renderFactorySlot: MissingProps["renderFactorySlot"];
   readonly children?: ReactNode;
   readonly actions: ReactNode;
 }
 
-function MissingStage({ path, title, children, actions }: StageProps): ReactNode {
+function MissingStage({ path, title, backLabel, back, renderFactorySlot, children, actions }: StageProps): ReactNode {
+  const plain = (
+    <PageBar title={title} picture={<Picture art="tholos" title={title} />} named={false} back={{ label: backLabel, go: back }} />
+  );
   return (
-    <div className="v2page ms-page">
-      <div className="body ms-stage">
+    <ShellPage
+      bar={renderFactorySlot("city.bar", { title, picture: { art: "tholos" }, named: false, goBack: true }, { fallback: plain }) ?? plain}
+      line={renderFactorySlot("city.line", {})}
+    >
+      <div className="ms-stage">
         <div className="ms-content">
           {path ? <code className="ms-path">{path}</code> : null}
           <h1 className="ms-title">{title}</h1>
@@ -84,7 +100,7 @@ function MissingStage({ path, title, children, actions }: StageProps): ReactNode
           <div className="ms-acts acts">{actions}</div>
         </div>
       </div>
-    </div>
+    </ShellPage>
   );
 }
 
@@ -125,6 +141,9 @@ function AppComing({
     <MissingStage
       path={path}
       title={title || words.os("未安装此应用")}
+      backLabel={backLabel}
+      back={back}
+      renderFactorySlot={renderFactorySlot}
       actions={
         <>
           <button type="button" className="btn primary" onClick={() => go(`/workshop/app/${targetId}`)}>

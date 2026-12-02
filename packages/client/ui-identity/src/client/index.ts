@@ -237,7 +237,7 @@ function register(ctx: Context): void {
         ready.join.set(false);
         void readStanding().then((now) => {
           if (!still()) return;
-          if (!passport() || now === "resident" || now === "waiting") layout.go("/new/done");
+          if (!passport() || now === "resident" || now === "waiting") layout.go("/new/done", { replace: true });
           else ready.join.set(true);
         });
         break;
@@ -255,7 +255,7 @@ function register(ctx: Context): void {
         ready.give.set(false);
         void identity.load().then((held) => {
           if (!still()) return;
-          if (!held && handed === undefined) return layout.go("/");
+          if (!held && handed === undefined) return layout.go("/", { replace: true });
           open = giver.start(handed);
           ready.give.set(true);
         });

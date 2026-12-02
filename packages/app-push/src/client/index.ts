@@ -10,7 +10,11 @@ import { DOMAINS, type PushFace, type Say } from "./face.ts";
 
 const LazyPushPage = lazy(async () => ({ default: (await import("./page.tsx")).PushPage }));
 function PushPage(props: Parameters<typeof import("./page.tsx").PushPage>[0]): ReactNode {
-  const bar = props.renderFactorySlot("city.bar", { title: props.t("出品"), picture: { art: "stoa", ground: "kiln" } });
+  const bar = props.renderFactorySlot("city.bar", {
+    title: props.t("出品"),
+    picture: { art: "stoa", ground: "kiln" },
+    goBack: "/workshop",
+  });
   const line = props.renderFactorySlot("city.line", {});
   const fallback = createElement("div", { className: "frame push-frame" }, bar, line, createElement(PageSkeleton));
   return createElement(Suspense, { fallback }, createElement(LazyPushPage, props));

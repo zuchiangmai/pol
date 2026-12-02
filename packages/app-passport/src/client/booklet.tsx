@@ -335,7 +335,6 @@ export function PassportPage({
     <PageBar
       title={passportTitle}
       picture={plainPicture}
-      named={false}
       back={{
         label: isSubPage || panelFrom !== undefined ? words.os("返回") : words.passport("返回桌面"),
         go: () => go(isSubPage ? "/passport" : "/"),
@@ -349,8 +348,7 @@ export function PassportPage({
       {
         title: passportTitle,
         picture: { app: { icon: "p-passport", color: "blue" } },
-        named: false,
-        ...(isSubPage ? { goBack: panelFrom !== undefined ? true : () => go("/passport") } : {}),
+        ...(isSubPage ? { goBack: "/passport" } : {}),
         actions: scanAction,
       },
       { fallback: plain },

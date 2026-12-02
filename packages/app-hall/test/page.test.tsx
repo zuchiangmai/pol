@@ -172,7 +172,8 @@ test("the side has the name card, then 城, 语言, 数据 and 应用 with what 
 
 test("a section's own pages are handed on: /settings/hall/me/key gives 身份 the sub key, and 服务 its pane", async () => {
   const key = await draw("me/key");
-  expect(key.box.querySelector(".hl-head.deep .home")?.getAttribute("href")).toBe("/settings/hall/me");
+  expect(key.box.querySelector(".hl-head.deep h2")?.textContent).toBe("身份");
+  expect(key.box.querySelector(".hl-head .home")).toBeNull();
   expect(key.places).toContainEqual({ section: "me", place: "pane", sub: "key", home: "/settings/hall" });
   const services = await draw("services");
   expect(services.box.querySelector(".hl-head h2")?.textContent).toBe("服务");
@@ -221,7 +222,7 @@ test("下载待译文本 on /settings/hall/lang/<locale> asks for the text still
       return true;
     },
   });
-  expect(box.querySelector(".hl-head.deep .home")?.getAttribute("href")).toBe("/settings/hall/lang");
+  expect(box.querySelector(".hl-head.deep .home")).toBeNull();
   expect(box.querySelector(".hl-langhead b")?.textContent).toBe("日本語");
   expect(box.textContent).not.toContain("机翻");
   expect([...box.querySelectorAll(".hl-doms li > span:first-child")].map((s) => s.textContent)).toEqual(["hall", "os"]);

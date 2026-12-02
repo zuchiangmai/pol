@@ -9,7 +9,7 @@ import { POL } from "../model.ts";
 import { inWorkshop, pageOf, placeOf } from "./address.ts";
 import { AppPage } from "./app-page.tsx";
 import { type Entry, List, ListHead, useEntries } from "./list.tsx";
-import { Crumb, Err, type Parts, useClosed, useLabel, useMayUse, type WorkshopProps } from "./parts.tsx";
+import { Err, type Parts, useClosed, useLabel, useMayUse, type WorkshopProps } from "./parts.tsx";
 import { PartPage, SystemList } from "./system.tsx";
 import { spaced } from "./words.tsx";
 import "@pol/ui-kit/kiln.css";
@@ -69,15 +69,29 @@ export function WorkshopPage({
       back={{ label: say("os")("返回桌面"), go: () => go("/") }}
     />
   );
+  const place = placeOf(path);
   const isSubRoute = path !== "" && path !== "installed";
-  const subBack = isSubRoute
-    ? () => go(path === "system" || path.startsWith("installed/") ? "/workshop/installed" : "/workshop")
-    : undefined;
+  const parentAddress =
+    place.kind === "shipped"
+      ? "/workshop/system"
+      : place.kind === "system" || lastTab === "installed"
+        ? "/workshop/installed"
+        : "/workshop";
   return (
     <div className="ws-page">
       {renderFactorySlot(
         "city.bar",
-        { title, picture: { art: "stoa", ground: "kiln" }, named: false, ...(subBack ? { goBack: subBack } : {}) },
+        {
+          title,
+          picture: { art: "stoa", ground: "kiln" },
+          named: false,
+          ...(isSubRoute
+            ? {
+                goBack: parentAddress,
+                ...(place.kind === "shipped" ? {} : { subTitle: title, splitAt: 960 }),
+              }
+            : {}),
+        },
         { fallback: plain },
       )}
       {renderFactorySlot("city.line", {})}
@@ -313,13 +327,12 @@ function Unreachable({ useMarket, say }: Parts): ReactNode {
   return unreachable ? <Err text={tSaid("无法连接到本城。这一步需要联网。")} /> : null;
 }
 
-function Nowhere({ useMarket, say, back }: Parts): ReactNode {
+function Nowhere({ useMarket, say }: Parts): ReactNode {
   const read = useMarket((m) => m.read);
   const error = useMarket((m) => m.error);
   const tKiln = say("kiln");
   return (
     <div className="ws-app">
-      <Crumb to={tKiln("工坊")} onClick={() => back(["", "installed"])} />
       <Err text={error} />
       <p className="empty">{read ? tKiln("工坊中没有此应用") : "…"}</p>
     </div>

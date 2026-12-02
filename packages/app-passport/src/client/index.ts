@@ -13,7 +13,7 @@ import { browser } from "./browser.ts";
 const LazyPassportPage = lazy(async () => ({ default: (await import("./booklet.tsx")).PassportPage }));
 function PassportShellFallback(props: Pick<EntryProps<"main", object>, "renderFactorySlot">): ReactNode {
   const title = domain("passport")("护照");
-  const bar = props.renderFactorySlot("city.bar", { title, picture: { app: { icon: "p-passport", color: "blue" } }, named: false });
+  const bar = props.renderFactorySlot("city.bar", { title, picture: { app: { icon: "p-passport", color: "blue" } } });
   const line = props.renderFactorySlot("city.line", {});
   return createElement("div", { className: "ppf" }, bar, line, createElement(PageSkeleton, { label: title }));
 }

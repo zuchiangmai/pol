@@ -87,16 +87,6 @@ export function Err({ text }: { readonly text: string | undefined }): ReactNode 
   ) : null;
 }
 
-/** The way back at the top of a page, as the design draws it. */
-export function Crumb({ to, onClick }: { readonly to: string; readonly onClick: () => void }): ReactNode {
-  return (
-    <button type="button" className="crumb" onClick={onClick}>
-      <Icon name="i-left" />
-      {to}
-    </button>
-  );
-}
-
 /** A city's name: the home city's as people say it, another's DID cut short. */
 export const useLabel = (useCities: Parts["useCities"]): ((city: string) => string) => {
   const home = useCities((c) => c.home);

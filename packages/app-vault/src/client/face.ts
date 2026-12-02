@@ -50,7 +50,7 @@ export const vaultUiStore = () =>
     actions: {
       pickNav(state, nav: string) {
         state.nav = nav;
-        state.mobileIn = true;
+        state.mobileIn = typeof window !== "undefined" && window.innerWidth <= 759;
       },
       backToIndex(state) {
         state.mobileIn = false;
