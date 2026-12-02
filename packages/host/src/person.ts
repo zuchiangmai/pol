@@ -21,6 +21,8 @@ export interface Filter {
   until?: number | bigint;
   /** Whether private `me/*` records are visible to an authenticated owner request. */
   includePrivate?: boolean;
+  /** Whether a comparison or scan restricts each path to its causal frontier. */
+  frontier?: boolean;
 }
 
 /** How far a person's headers in `heads` extend: largest `rowid` and total header count. */

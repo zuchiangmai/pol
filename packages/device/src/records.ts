@@ -14,11 +14,13 @@ import {
   decode,
   encode,
   type Header,
+  type Held,
   HOLD_BACK_MS,
   isHeldBack,
   type Lookup,
   type NegentropyItem,
   nextAt,
+  prunesReplacedBodies,
   ResolveError,
   ROLE_TYPE,
   recordCid,
@@ -375,6 +377,10 @@ const TOUCH_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 
 const answers = (e: Entry): boolean => !e.delivery?.startsWith("refused:");
+
+const supersedes = (newer: Entry, olderId: string, nowMs: number): boolean =>
+  newer.bodyId === undefined ||
+  (prunesReplacedBodies(newer.type) && !isHeldBack(newer.at, nowMs) && !newer.header.prev.some((p) => p.toString() === olderId));
 const MAX_ALARM_DELAY_MS = 2_147_483_647;
 
 function releaseAtOf(at: number | bigint): number {
@@ -989,6 +995,45 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       if (answers(e) && matches(filter, e) && BigInt(e.at) >= 0n) out.push({ timestamp: e.at, id: e.cid.digest });
     }
     return out;
+  }
+
+  /**
+   * A set's causal frontier as comparison items (zu-diff `mode=frontier`): per path the records no settled active
+   * record follows (live winners, concurrent tips, the latest removal), plus records held back by their time.
+   * Records waiting for or refused by the host are left out, as `SyncService` leaves them out of the full set.
+   */
+  async frontierItems(filter: Pick<RecordQuery, "by" | "to" | "type" | "since" | "until">): Promise<NegentropyItem[]> {
+    await this.opened;
+    const nowMs = this.now();
+    const byPath = new Map<string, Held[]>();
+    const byCid = new Map<string, Header>();
+    const out: NegentropyItem[] = [];
+    for (const row of await this.db.slices([partOf(filter)])) {
+      if (row.delivery !== undefined || BigInt(row.at) < 0n) continue;
+      if (filter.to !== undefined && row.to !== filter.to) continue;
+      const header = asHeader(decode(row.header));
+      if (typeof header === "string") continue;
+      const cid = Cid.parse(row.cid);
+      byCid.set(row.cid, header);
+      if (isHeldBack(header.at, nowMs)) {
+        out.push({ timestamp: header.at, id: cid.digest });
+        continue;
+      }
+      const path = pathOf(header);
+      const list = byPath.get(path);
+      if (list) list.push({ cid, header });
+      else byPath.set(path, [{ cid, header }]);
+    }
+    const lookup: Lookup = (id) => {
+      const h = byCid.get(id);
+      return h && !isHeldBack(h.at, nowMs) ? h : undefined;
+    };
+    for (const held of byPath.values()) {
+      for (const tip of resolvePath(held, lookup).current) out.push({ timestamp: tip.header.at, id: tip.cid.digest });
+    }
+    const since = filter.since === undefined ? undefined : BigInt(filter.since);
+    const until = filter.until === undefined ? undefined : BigInt(filter.until);
+    return out.filter((i) => (since === undefined || BigInt(i.timestamp) >= since) && (until === undefined || BigInt(i.timestamp) < until));
   }
 
   /** The records written here that the host has not kept yet, in the order they were written. */
@@ -1905,6 +1950,12 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     );
   }
 
+  private superseded(header: Pick<Header, "by" | "type" | "key">, id: string, nowMs: number): boolean {
+    return (this.m.paths.get(pathOf(header)) ?? []).some(
+      (e) => e.id !== id && supersedes(e, id, nowMs) && answers(e) && follows(e.header, new Set([id]), this.lookup).has(id),
+    );
+  }
+
   private isKey(by: string, pub: string, at: number | bigint): Promise<boolean> {
     return this.home.bail("store/is-key", by, pub, at) ?? this.resolver.isKeyOf(by, pub, at);
   }
@@ -2024,12 +2075,13 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     delivery: string | undefined,
   ): Promise<Set<string>> {
     const given = [...checked, ...late];
+    const nowMs = this.now();
     const judged = given.filter((g) => g.header.body === null || g.body !== undefined).map((g) => g.header);
     const chain = await this.loadPagedChain(
       judged.map((h) => ({ by: h.by, type: h.type, key: h.key })),
       given.map((g) => g.id),
       true,
-      judged.filter((h) => h.body === null),
+      judged.filter((h) => h.body === null || prunesReplacedBodies(h.type)),
     );
     const existingChecked = checked.length > 0 ? await paged.hasCids(checked.map((g) => g.id)) : new Set<string>();
     for (const hit of existingChecked) this.rememberId(hit);
@@ -2044,7 +2096,8 @@ export class RecordClient extends Service implements AppFacing, AppStore {
 
     const atRisk = new Set<string>();
     for (const g of checked) {
-      if (g.header.body !== null || existingChecked.has(g.id) || chain.byCid.has(g.id)) continue;
+      if (existingChecked.has(g.id) || chain.byCid.has(g.id)) continue;
+      if (g.header.body !== null && !prunesReplacedBodies(g.header.type)) continue;
       for (const e of chain.byPath.get(pathOf(g.header)) ?? []) {
         if (e.bodyId !== undefined) atRisk.add(e.bodyId);
       }
@@ -2089,7 +2142,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     const isNew = new Set(fresh.map((e) => e.id));
     const isRemovedInChain = (header: Pick<Header, "by" | "type" | "key">, id: string): boolean =>
       (chain.byPath.get(pathOf(header)) ?? []).some(
-        (e) => e.bodyId === undefined && answers(e) && follows(e.header, new Set([id]), chain.lookup).has(id),
+        (e) => e.id !== id && supersedes(e, id, nowMs) && answers(e) && follows(e.header, new Set([id]), chain.lookup).has(id),
       );
 
     const puts = new Map<string, Uint8Array>();
@@ -2118,13 +2171,13 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     };
 
     const dropped = new Set<string>();
-    for (const removal of fresh) {
-      if (removal.bodyId !== undefined) continue;
-      const atPath = chain.byPath.get(pathOf(removal)) ?? [];
-      const followed = follows(removal.header, new Set(atPath.map((e) => e.id)), chain.lookup);
+    for (const newer of fresh) {
+      if (newer.bodyId !== undefined && !prunesReplacedBodies(newer.type)) continue;
+      const atPath = chain.byPath.get(pathOf(newer)) ?? [];
+      const followed = follows(newer.header, new Set(atPath.map((e) => e.id)), chain.lookup);
       for (const e of atPath) {
         const body = e.bodyId;
-        if (body === undefined || !followed.has(e.id) || usedElsewhere(body, e.id)) continue;
+        if (body === undefined || !followed.has(e.id) || !supersedes(newer, e.id, nowMs) || usedElsewhere(body, e.id)) continue;
         puts.delete(body);
         values.delete(body);
         dropped.add(body);
@@ -2181,9 +2234,11 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       if (!this.m.bodies.has(body)) asked.push(body);
     }
     const present = asked.length > 0 ? await this.db.bodiesHeld(asked) : new Set<string>();
+    const nowMs = this.now();
     const atRisk = new Set<string>();
     for (const g of checked) {
-      if (g.header.body !== null || this.m.ids.has(g.id)) continue;
+      if (this.m.ids.has(g.id)) continue;
+      if (g.header.body !== null && !prunesReplacedBodies(g.header.type)) continue;
       for (const e of this.m.paths.get(pathOf(g.header)) ?? []) if (e.bodyId !== undefined) atRisk.add(e.bodyId);
     }
     const naming = atRisk.size > 0 ? await this.db.naming([...atRisk]) : new Map<string, string[]>();
@@ -2208,7 +2263,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       if (puts.has(body)) continue;
       if (!isNew.has(g.id) && (this.m.bodies.has(body) || present.has(body))) continue;
       const bytes = encode(g.body);
-      if (!bodyMatches(g.header, bytes) || this.removed(g.header, g.id)) continue;
+      if (!bodyMatches(g.header, bytes) || this.superseded(g.header, g.id, nowMs)) continue;
       puts.set(body, bytes);
       values.set(body, g.body);
       if (!isNew.has(g.id)) told.push(g.header);
@@ -2217,13 +2272,13 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       (naming.get(body)?.some((id) => id !== except && this.m.ids.has(id)) ?? true) ||
       fresh.some((e) => e.id !== except && e.bodyId === body);
     const dropped = new Set<string>();
-    for (const removal of fresh) {
-      if (removal.bodyId !== undefined) continue;
-      const atPath = this.m.paths.get(pathOf(removal)) ?? [];
-      const followed = follows(removal.header, new Set(atPath.map((e) => e.id)), this.lookup);
+    for (const newer of fresh) {
+      if (newer.bodyId !== undefined && !prunesReplacedBodies(newer.type)) continue;
+      const atPath = this.m.paths.get(pathOf(newer)) ?? [];
+      const followed = follows(newer.header, new Set(atPath.map((e) => e.id)), this.lookup);
       for (const e of atPath) {
         const body = e.bodyId;
-        if (body === undefined || !followed.has(e.id) || usedElsewhere(body, e.id)) continue;
+        if (body === undefined || !followed.has(e.id) || !supersedes(newer, e.id, nowMs) || usedElsewhere(body, e.id)) continue;
         puts.delete(body);
         values.delete(body);
         dropped.add(body);

@@ -26,6 +26,7 @@ import { LinkError, wordOfStatus } from "./link.ts";
 import type { MultiTabCoordEnv, OpfsChannelLike } from "./opfs-db.ts";
 import type { Arrival, Entry, RecordQuery } from "./records.ts";
 import {
+  comparesFrontier,
   covers,
   idOf,
   isMap,
@@ -786,7 +787,7 @@ export class SyncService extends Service {
     let whole = true;
     for (let page = 0; page < this.config.maxPages; page++) {
       const params = paramsOf(run.set);
-      params.set("all", "");
+      params.set(comparesFrontier(run.set) ? "frontier" : "all", "");
       params.set("n", String(this.config.page));
       if (from !== undefined) params.set("from", from);
       const path = `/.well-known/zu-recs?${params}`;
@@ -825,9 +826,10 @@ export class SyncService extends Service {
     const link = this.home.link;
     const pendingBefore = new Set(store.pending().map((e) => e.id));
     const items = await this.itemsOf(run, pendingBefore);
+    const frontier = comparesFrontier(run.set);
     let diff: Diff;
     try {
-      diff = await diffWithHost(`${link.origin}/.well-known/zu-diff`, run.set, items, {
+      diff = await diffWithHost(`${link.origin}/.well-known/zu-diff${frontier ? "?mode=frontier" : ""}`, run.set, items, {
         fetch: async (input, init) => {
           const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
           return link.fetch(input, await this.authInit(url, run.set, init));
@@ -844,10 +846,7 @@ export class SyncService extends Service {
       const e = await store.entryOf(cidText);
       if (e && e.delivery === undefined) lacked.push(e);
     }
-    if (lacked.length > 0) {
-      await store.queueAll(lacked.sort((a, b) => compareRecent(b, a)).map((e) => e.id));
-      this.drain();
-    }
+    if (lacked.length > 0 && !frontier) await this.offer(lacked);
     const batch = this.config.fetchLimit;
     if (diff.need.length > batch && (items.size === 0 || batch === 0)) return this.read(run);
     const most = this.config.maxPages * this.config.page;
@@ -874,7 +873,17 @@ export class SyncService extends Service {
       whole = !got.includes(false) && whole;
     }
     this.cutShort(run, diff.need.length > most);
+    if (lacked.length > 0 && frontier) {
+      const tips = new Set((await store.frontierItems(run.set)).map((item) => recordCidOfId(item.id).toString()));
+      await this.offer(lacked.filter((e) => tips.has(e.id)));
+    }
     if (!whole) throw new LinkError("busy", 0, "some records could not be checked now");
+  }
+
+  private async offer(lacked: readonly Entry[]): Promise<void> {
+    if (lacked.length === 0) return;
+    await this.home.store.queueAll([...lacked].sort((a, b) => compareRecent(b, a)).map((e) => e.id));
+    this.drain();
   }
 
   private async itemsOf(run: Run, pending: ReadonlySet<string>): Promise<NegentropyView> {
@@ -885,7 +894,7 @@ export class SyncService extends Service {
       return kept;
     }
     const touched = this.s.touched.get(run.id) ?? 0;
-    const read = await this.home.store.items(run.set);
+    const read = comparesFrontier(run.set) ? await this.home.store.frontierItems(run.set) : await this.home.store.items(run.set);
     const items = NegentropyStorage.of(pending.size === 0 ? read : read.filter((item) => !pending.has(recordCidOfId(item.id).toString())));
     if (items.size <= this.config.keepSorted && (this.s.touched.get(run.id) ?? 0) === touched) {
       this.s.sorted.set(run.id, items);
@@ -940,7 +949,7 @@ export class SyncService extends Service {
     for (let page = 0; page < this.config.maxPages && wanted.size > 0; page++) {
       const params = paramsOf(run.set);
       params.set("since", String(from));
-      params.set("all", "");
+      params.set(comparesFrontier(run.set) ? "frontier" : "all", "");
       params.set("n", String(this.config.page));
       if (cursor !== undefined) params.set("from", cursor);
       const path = `/.well-known/zu-recs?${params}`;

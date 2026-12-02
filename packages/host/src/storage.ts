@@ -1,7 +1,18 @@
 import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { Cid, decodeHeader, type Header, type Held, HOLD_BACK_MS, isDid, isHeldBack, type Lookup, toHex } from "@pol/zu";
+import {
+  Cid,
+  decodeHeader,
+  type Header,
+  type Held,
+  HOLD_BACK_MS,
+  isDid,
+  isHeldBack,
+  type Lookup,
+  prunesReplacedBodies,
+  toHex,
+} from "@pol/zu";
 import { discardBlobs, discardBodiesAndBlobs } from "./blobs.ts";
 import { Catalog, type CatalogFilter } from "./catalog.ts";
 import type { LiveBus } from "./live.ts";
@@ -36,6 +47,8 @@ export interface StorageOptions {
   readonly onReleased?: ReleaseListener;
   /** Told of legacy `actors/` migration progress on startup. */
   readonly log?: (line: string) => void;
+  /** Policy deciding which record types discard superseded bodies and blobs on non-delete updates. */
+  readonly pruneReplaced?: (type: string) => boolean;
 }
 
 interface Path {
@@ -107,6 +120,7 @@ export class Storage {
   readonly catalog: Catalog;
   /** The host's clock in milliseconds. */
   readonly now: () => number;
+  readonly pruneReplaced: (type: string) => boolean;
   private readonly handles = new Map<string, PersonStore>();
   private readonly newPeople: Allowance;
   private writing: Write | undefined;
@@ -122,6 +136,7 @@ export class Storage {
     mkdirSync(root, { recursive: true });
     this.root = root;
     this.now = options.now ?? Date.now;
+    this.pruneReplaced = options.pruneReplaced ?? prunesReplacedBodies;
     if (options.onReleased) this.releaseListeners.add(options.onReleased);
     this.newPeople = new Allowance(
       options.newPeopleBurst ?? DEFAULT_NEW_PEOPLE_BURST,
@@ -141,6 +156,7 @@ export class Storage {
       note: (cid, header) => this.note(cid, header),
     };
     this.migrateLegacyActors(options.log ?? (() => undefined));
+    this.compactLegacySuperseded();
     this.syncHeldBackAlarm();
   }
 
@@ -223,8 +239,22 @@ export class Storage {
 
   private syncPaths(paths: Iterable<Path>, nowMs = this.now()): void {
     for (const { by, type, key } of paths) {
-      this.catalog.syncCurrentPath(by, type, key, this.lookup, nowMs);
+      const replaced = this.catalog.syncCurrentPath(by, type, key, this.lookup, nowMs);
+      if (replaced.length > 0 && this.pruneReplaced(type)) {
+        const store = this.existing(by);
+        if (store) discardBodiesAndBlobs(this, store, replaced);
+      }
     }
+  }
+
+  private compactLegacySuperseded(): void {
+    if (this.catalog.meta("replaced_pruned_v1") === "yes") return;
+    const nowInt = Math.trunc(this.now());
+    const paths = this.catalog.prunableMultiVersionPaths(this.pruneReplaced);
+    this.write(() => {
+      for (const p of paths) this.writing?.paths.set(pathKey(p), p);
+      this.catalog.setMeta("replaced_pruned_v1", "yes");
+    }, nowInt);
   }
 
   private migrateLegacyActors(log: (line: string) => void): void {
@@ -322,7 +352,7 @@ export class Storage {
         if (!store) continue;
         if (header.body === null) {
           this.applyActiveRemoval(store, header, cid, nowInt);
-        } else if (this.isRemovedAfterActive(store, cid, header, nowInt)) {
+        } else if (this.isSupersededAfterActive(store, cid, header, nowInt)) {
           discardBodiesAndBlobs(this, store, [cid]);
         }
       }
@@ -391,14 +421,18 @@ export class Storage {
     this.releaseTimer = timer;
   }
 
-  /** Whether an active (non-held-back) removal at `(h.type, h.key)` follows `cid`. */
-  isRemovedAfterActive(store: PersonStore, cid: Cid, h: Header, nowMs = this.now()): boolean {
+  /** Whether an active removal, or an active replacement on a pruned record type, at `(h.type, h.key)` follows `cid`. */
+  isSupersededAfterActive(store: PersonStore, cid: Cid, h: Header, nowMs = this.now()): boolean {
     const followers = this.catalog.followers(cid);
     if (followers.size === 0) return false;
     const nowInt = Math.trunc(nowMs);
+    const prunes = this.pruneReplaced(h.type);
     return store
       .atPath(h.type, h.key)
-      .some((r) => r.header.body === null && !isHeldBack(r.header.at, nowInt) && followers.has(toHex(r.cid.bytes)));
+      .some(
+        (r) =>
+          !r.cid.equals(cid) && !isHeldBack(r.header.at, nowInt) && followers.has(toHex(r.cid.bytes)) && (r.header.body === null || prunes),
+      );
   }
 
   /** Discards bodies and blobs of active records at `(removal.type, removal.key)` followed by `removal`. */

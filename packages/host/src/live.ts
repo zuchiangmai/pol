@@ -1,16 +1,29 @@
-import { asksToCarry, base64urlEncode, type Cid, type Header, isDid, isType } from "@pol/zu";
+import { asksToCarry, base64urlEncode, type Cid, type Header, isDid, isHeldBack, isType } from "@pol/zu";
 import { gatePrivateStream, isPrivateType } from "./auth.ts";
 import { BadRequest } from "./deliver.ts";
 import { CORS, type Endpoint, type HandlerOptions } from "./respond.ts";
 import type { Storage } from "./storage.ts";
+
+const LIVE_REPLAY_LIMIT = 500;
+const NON_NEG_INTEGER = /^(0|[1-9][0-9]*)$/;
 
 export interface LiveFilter {
   by?: string;
   to?: string;
   /** A type, or a class with a star such as `ev/*`. */
   type?: string;
+  /** Optional `heads` `rowid` watermark after which missed records are replayed on open. */
+  after?: number;
   /** Whether private `me/*` records are visible to an authenticated owner stream. */
   includePrivate?: boolean;
+}
+
+function matchesLiveFilter(f: LiveFilter, h: Header): boolean {
+  if (!f.includePrivate && h.type.startsWith("me/")) return false;
+  if (f.by !== undefined && f.by !== h.by) return false;
+  if (f.to !== undefined && f.to !== h.to) return false;
+  if (f.type !== undefined && (f.type.endsWith("/*") ? !h.type.startsWith(f.type.slice(0, -1)) : f.type !== h.type)) return false;
+  return true;
 }
 
 /** One record that has newly reached the host, as zu-live tells of it: each form of its event is written once, for every stream. */
@@ -91,10 +104,7 @@ export class LiveBus {
     for (const news of this.queue.splice(0)) {
       const h = news.header;
       for (const [listener, f] of this.listeners) {
-        if (!f.includePrivate && h.type.startsWith("me/")) continue;
-        if (f.by !== undefined && f.by !== h.by) continue;
-        if (f.to !== undefined && f.to !== h.to) continue;
-        if (f.type !== undefined && (f.type.endsWith("/*") ? !h.type.startsWith(f.type.slice(0, -1)) : f.type !== h.type)) continue;
+        if (!matchesLiveFilter(f, h)) continue;
         listener(news);
       }
     }
@@ -106,12 +116,15 @@ const CLASS_STAR = /^[a-z][a-z0-9-]{0,31}\/\*$/;
 export function parseLiveFilter(params: URLSearchParams): LiveFilter {
   const f: LiveFilter = {};
   for (const name of params.keys()) {
-    if (name !== "by" && name !== "to" && name !== "type") throw new BadRequest(`zu-live takes by, to and type, not ${name}`);
+    if (name !== "by" && name !== "to" && name !== "type" && name !== "after") {
+      throw new BadRequest(`zu-live takes by, to, type and after, not ${name}`);
+    }
     if (params.getAll(name).length > 1) throw new BadRequest(`${name} given more than once`);
   }
   const by = params.get("by");
   const to = params.get("to");
   const type = params.get("type");
+  const after = params.get("after");
   if (by !== null) {
     if (!isDid(by)) throw new BadRequest("by is not a DID");
     f.by = by;
@@ -123,6 +136,12 @@ export function parseLiveFilter(params: URLSearchParams): LiveFilter {
   if (type !== null) {
     if (!isType(type) && !CLASS_STAR.test(type)) throw new BadRequest("type is neither a type nor a class with a star");
     f.type = type;
+  }
+  if (after !== null) {
+    if (!NON_NEG_INTEGER.test(after)) throw new BadRequest("after must be a non-negative integer");
+    const parsed = Number(after);
+    if (!Number.isSafeInteger(parsed) || parsed < 0) throw new BadRequest("after is out of range");
+    f.after = parsed;
   }
   if (f.by === undefined && f.to === undefined && f.type === undefined) throw new BadRequest("give by, to or type");
   return f;
@@ -187,6 +206,18 @@ export const live: Endpoint<
         };
         req.signal.addEventListener("abort", () => stop());
         send(":\n\n");
+        if (filter.after !== undefined && opts.storage) {
+          const last = opts.storage.catalog.lastAdded();
+          if (filter.after < last && last - filter.after <= LIVE_REPLAY_LIMIT) {
+            const nowMs = opts.storage.now();
+            for (const entry of opts.storage.catalog.addedRecordsAfter(filter.after, LIVE_REPLAY_LIMIT)) {
+              if (isHeldBack(entry.header.at, nowMs)) continue;
+              if (!matchesLiveFilter(filter, entry.header)) continue;
+              const news = new LiveNews(entry.cid, entry.header);
+              send(`id: ${entry.row}\ndata: ${storage ? news.carried(storage, most) : news.plain()}\n\n`);
+            }
+          }
+        }
       },
       cancel() {
         stop();

@@ -9,6 +9,7 @@ export interface Query extends Filter {
   n?: number;
   from?: string;
   all?: boolean;
+  frontier?: boolean;
 }
 
 /** Decoded `zu-recs` page response (`recs`, optional inline `blocks`, optional `next` cursor). */
@@ -66,7 +67,9 @@ export function parseQuery(params: URLSearchParams): Query {
     q.n = Number(v > 10_000n ? 10_000n : v);
   }
   if (from !== undefined) q.from = from;
+  if (params.has("all") && params.has("frontier")) throw new BadRequest("all and frontier cannot be combined");
   if (params.has("all")) q.all = true;
+  if (params.has("frontier")) q.frontier = true;
   return q;
 }
 
@@ -91,7 +94,9 @@ function fromCatalog(storage: Storage, q: Query, limit: number): Answer {
   const cursor = from && { at: from.at, cid: from.cid.bytes };
   const rows: CatalogRow[] = q.all
     ? storage.catalog.recent(q, limit + 1, cursor, storage.now())
-    : storage.catalog.recentCurrent(q, limit + 1, cursor);
+    : q.frontier
+      ? storage.catalog.recentFrontier(q, limit + 1, cursor)
+      : storage.catalog.recentCurrent(q, limit + 1, cursor);
   const page: Header[] = [];
   const blocks: ValueMap = {};
   let hasBlocks = false;

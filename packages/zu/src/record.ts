@@ -213,6 +213,15 @@ export function compareRecent(a: Held, b: Held): number {
 }
 
 /**
+ * Whether `type` holds overwritten state rather than history: once an active record replaces one of these, the
+ * replaced body and the blobs only it referred to are discarded (specs/record.md "Updating and Removing" allows it),
+ * and sync compares only each path's causal frontier.
+ */
+export function prunesReplacedBodies(type: string): boolean {
+  return type === "me" || type.startsWith("me/") || type === "app/listing" || type === "pol/svc" || type.startsWith("sola/");
+}
+
+/**
  * specs/record.md "Which Record a Path Refers To". `atPath` is every valid
  * record held at one path; `lookup` finds held records of any path, so that
  * "follows" can go through records at other paths.
