@@ -38,14 +38,14 @@ All feature requests, bugs, architecture proposals, optimizations, and research 
 - **Rebase only on conflict** (owner, 2026-12-02; see `AGENTS.md`): merge branches that merely lag `main` directly without rebasing or re-running CI; rebase (`git rebase origin/main`, resolve, `git push --force-with-lease`) only when `CONFLICTING`.
 - **Merge commit, never squash** (owner, 2026-11-27): branch commits land on `main` intact with self-contained English messages, under merge commit subject `<PR title> (#<num>)`.
 - **Preview and production deploys**:
-  - Merging to `main` runs `Verify` and automatically deploys passing builds to https://polis.exe.xyz with automatic rollback on failure (see [`deploy/polis.exe.xyz/README.md`](deploy/polis.exe.xyz/README.md)).
+  - Merging to `main` runs `Verify` and automatically deploys passing builds to https://polis.exe.xyz (`preview` environment) with automatic rollback on failure (see [`deploy/polis.exe.xyz/README.md`](deploy/polis.exe.xyz/README.md)).
   - CI runs three stages: `Gates`, `Tests (n/4)`, and `Verify` (summary gate). Up-to-date merges skip redundant `main` re-verification (`scripts/ci-verified.ts`); behind merges re-verify in full on `main`.
   - Outside automatic merge deploys, agents never run `deploy/polis.exe.xyz/deploy.sh`, `reset.sh`, `ship.sh`, or `install.sh` on preview, and never manually trigger/re-run `Deploy preview` or `main` `CI` unless explicitly ordered by the owner in the current conversation.
-  - Production `zuchiangmai.com` deploys, rollbacks, and SSH operations run strictly on explicit in-conversation owner orders.
+  - Production `zuchiangmai.com` releases and rollbacks run through [`Deploy production`](.github/workflows/deploy-production.yml) (`production` environment, requiring owner approval) or manual scripts; status is visible in GitHub Deployments and `/version.json`. Agents never trigger production workflows, scripts, or SSH without explicit in-conversation owner orders.
 
 ## From Change to Preview
 
-Agents execute steps 1–9 end-to-end without pausing unless hitting a **STOP** condition (GitHub branch protection and auto-merge are unavailable on the private free plan, so agents enforce CI waiting and merge discipline directly):
+The repository is public: `Protect main` ruleset and [`.github/CODEOWNERS`](.github/CODEOWNERS) protect `main`, `Verify`, and deployment paths. Agents still execute steps 1–9 end-to-end without pausing unless hitting a **STOP** condition:
 
 1. **Branch**: claim any board Issue via `pol-issue`, run `git fetch origin`, and create an isolated worktree/branch from `origin/main`.
 2. **Implement**: write code and regression/offline tests with English commits, leaving `version` and `CHANGELOG.md` untouched.

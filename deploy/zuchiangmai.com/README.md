@@ -254,3 +254,29 @@ Handles require four pieces working together:
 4. **Resident's DID document**: When the device holding the resident's recovery key sees the assigned city handle, it signs a directory update placing `zu://<name>.zuchiangmai.com` first in `alsoKnownAs` (`packages/client/ui-identity` `handle.ts`).
 
 Verify steps 1 and 2 (`https://test.zuchiangmai.com/.well-known/zu-did` reaching the VM and returning `404`) before enabling `HANDLES=on`.
+
+## GitHub Actions Approval-Gated Releases and Rollback
+
+In addition to running `deploy.sh` / `rollback.sh` from an operator's laptop, the repository provides the approval-gated [`.github/workflows/deploy-production.yml`](../../.github/workflows/deploy-production.yml) workflow so collaborators can see live `preview` and `production` status in GitHub **Actions** and **Deployments** while ensuring nobody can bypass `main` verification or owner approval:
+
+1. **Security isolation**:
+   - The production VM does not host a self-hosted GitHub Actions runner; deploys run on GitHub-hosted `ubuntu-latest` inside `environment: production` over SSH.
+   - `.github/CODEOWNERS` protects `/.github/workflows/`, `/deploy/`, and `/.github/CODEOWNERS`, paired with `Protect main` (`Require review from Code Owners` + required `Verify` check) so unreviewed PRs cannot alter deployment workflows or scripts.
+   - The `plan` job accesses zero production secrets and runs `scripts/prod-gate.ts` to verify that the target commit (a) is reachable from `origin/main`, (b) passed `CI / Verify`, and (c) is already live on `https://polis.exe.xyz/version.json` unless `skip_preview_check` is explicitly checked for emergencies, then writes a compare summary for reviewers.
+   - The `deploy` job binds to GitHub Environment `production` (Required Reviewers restricted to repo owners) and neither starts nor receives secrets until an owner clicks **Approve**.
+2. **One-time GitHub Settings setup (repo owner)**:
+   - **Settings -> Rules -> Rulesets -> `Protect main`**:
+     - Add **`Verify`** under `Require status checks to pass`.
+     - Enable **`Require review from Code Owners`** under `Require a pull request before merging`.
+   - **Settings -> Environments -> `production`**:
+     - Enable **Required reviewers** (repo owners only).
+     - Set **Deployment branches and tags** to **Selected branches and tags** and allow only `main` and `v*`.
+     - Add three `production`-scoped **Environment secrets** (never Repository secrets):
+       - `PROD_SSH_KEY`: dedicated VM-scoped deploy SSH private key;
+       - `PROD_SSH_KNOWN_HOSTS`: hashed host key lines from `ssh-keyscan -H <PROD_SSH_HOST>`;
+       - `PROD_VALUES_ENV`: complete `zuchiangmai.com.env` contents (matching `values.example.env`, with a real `PROD_SSH_HOST`).
+   - **Settings -> Environments -> `preview`** (auto-created on first `Deploy preview` run): no reviewers required; tracks preview deployments in the repository Deployments sidebar.
+3. **Day-to-day releases and fast rollback**:
+   - **Release**: after verifying `https://polis.exe.xyz`, open **Actions -> Deploy production -> Run workflow** (`action: deploy`, leaving `ref` empty to promote the commit currently live on preview; or publish a non-draft, non-prerelease GitHub Release `v0.3.x`) -> inspect the `plan` summary -> click **Review deployments -> Approve** -> builds, runs side-port smoke checks, switches atomically, and verifies live + public endpoints (including `/version.json`). If post-switch checks fail, `--auto-rollback` restores `/srv/pol-previous` automatically and marks the run failed.
+   - **Fast rollback**: run **Deploy production** with `action: rollback` (empty `ref` switches back to `/srv/pol-previous`; a historical `main` SHA or tag switches directly to `/srv/pol-releases/<12-hex>` if among the 5 retained releases, or rebuilds with side-port smoke checks otherwise) -> click **Approve**.
+   - **Check live version**: inspect `https://zuchiangmai.com/version.json` (`Cache-Control: no-cache`) or the repository **Deployments** panel.

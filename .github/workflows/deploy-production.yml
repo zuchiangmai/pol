@@ -1,0 +1,200 @@
+name: Deploy production
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "deploy (promote verified main commit) or rollback"
+        required: true
+        default: deploy
+        type: choice
+        options:
+          - deploy
+          - rollback
+      ref:
+        description: "Commit SHA or tag on main (empty: deploy = live preview commit, rollback = previous release)"
+        required: false
+        default: ""
+        type: string
+      skip_preview_check:
+        description: "Allow a verified main commit not yet live on preview (emergencies only)"
+        required: false
+        default: false
+        type: boolean
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zuchiangmai-production
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'release' && !github.event.release.draft && !github.event.release.prerelease)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      checks: read
+    outputs:
+      action: ${{ steps.gate.outputs.action }}
+      mode: ${{ steps.gate.outputs.mode }}
+      commit: ${{ steps.gate.outputs.commit }}
+      short_sha: ${{ steps.gate.outputs.short_sha }}
+      live_commit: ${{ steps.gate.outputs.live_commit }}
+      preview_commit: ${{ steps.gate.outputs.preview_commit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+
+      - name: Validate production target and write approval summary
+        id: gate
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PROD_ACTION: ${{ github.event_name == 'workflow_dispatch' && inputs.action || 'deploy' }}
+          PROD_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || github.event.release.tag_name }}
+          PROD_SKIP_PREVIEW: ${{ github.event_name == 'workflow_dispatch' && inputs.skip_preview_check || false }}
+        run: node scripts/prod-gate.ts
+
+  deploy:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: production
+      url: https://zuchiangmai.com
+    permissions:
+      contents: read
+    steps:
+      - name: Check production environment secrets
+        env:
+          HAS_SSH_KEY: ${{ secrets.PROD_SSH_KEY != '' }}
+          HAS_KNOWN_HOSTS: ${{ secrets.PROD_SSH_KNOWN_HOSTS != '' }}
+          HAS_VALUES_ENV: ${{ secrets.PROD_VALUES_ENV != '' }}
+        run: |
+          missing=""
+          [ "$HAS_SSH_KEY" = true ] || missing="$missing PROD_SSH_KEY"
+          [ "$HAS_KNOWN_HOSTS" = true ] || missing="$missing PROD_SSH_KNOWN_HOSTS"
+          [ "$HAS_VALUES_ENV" = true ] || missing="$missing PROD_VALUES_ENV"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing secrets in GitHub Environment 'production':$missing (see deploy/zuchiangmai.com/README.md)"
+            exit 1
+          fi
+
+      - name: Configure SSH and production values
+        env:
+          PROD_SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
+          PROD_SSH_KNOWN_HOSTS: ${{ secrets.PROD_SSH_KNOWN_HOSTS }}
+          PROD_VALUES_ENV: ${{ secrets.PROD_VALUES_ENV }}
+        run: |
+          install -d -m 0700 "$HOME/.ssh"
+          printf '%s\n' "$PROD_SSH_KEY" > "$HOME/.ssh/prod_deploy_key"
+          chmod 0600 "$HOME/.ssh/prod_deploy_key"
+          printf '%s\n' "$PROD_SSH_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 0644 "$HOME/.ssh/known_hosts"
+          cat > "$HOME/.ssh/config" <<'EOF'
+          Host *
+            IdentityFile ~/.ssh/prod_deploy_key
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+            UserKnownHostsFile ~/.ssh/known_hosts
+            BatchMode yes
+            ServerAliveInterval 15
+            ServerAliveCountMax 4
+          EOF
+          chmod 0600 "$HOME/.ssh/config"
+          printf '%s\n' "$PROD_VALUES_ENV" > "$RUNNER_TEMP/zuchiangmai.com.env"
+          chmod 0600 "$RUNNER_TEMP/zuchiangmai.com.env"
+
+      - name: Checkout main tools (rollback)
+        if: needs.plan.outputs.mode != 'deploy'
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check whether rollback target is kept on the production machine
+        id: kept
+        if: needs.plan.outputs.mode == 'commit'
+        env:
+          SHORT_SHA: ${{ needs.plan.outputs.short_sha }}
+          POL_VALUES: ${{ runner.temp }}/zuchiangmai.com.env
+        run: |
+          HOST=$(grep -E '^PROD_SSH_HOST=' "$POL_VALUES" | tail -n 1 | cut -d= -f2- | tr -d '"')
+          if ssh "$HOST" "test -d /srv/pol-releases/$SHORT_SHA"; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Fast rollback to previous release
+        if: needs.plan.outputs.mode == 'previous'
+        env:
+          POL_VALUES: ${{ runner.temp }}/zuchiangmai.com.env
+        run: deploy/zuchiangmai.com/rollback.sh
+
+      - name: Fast rollback to kept release
+        if: needs.plan.outputs.mode == 'commit' && steps.kept.outputs.exists == 'true'
+        env:
+          SHORT_SHA: ${{ needs.plan.outputs.short_sha }}
+          POL_VALUES: ${{ runner.temp }}/zuchiangmai.com.env
+        run: deploy/zuchiangmai.com/rollback.sh --release "$SHORT_SHA"
+
+      - name: Checkout verified target commit
+        if: needs.plan.outputs.mode == 'deploy' || (needs.plan.outputs.mode == 'commit' && steps.kept.outputs.exists == 'false')
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.commit }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Node.js
+        if: needs.plan.outputs.mode == 'deploy' || (needs.plan.outputs.mode == 'commit' && steps.kept.outputs.exists == 'false')
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+
+      - name: Install build dependencies
+        if: needs.plan.outputs.mode == 'deploy' || (needs.plan.outputs.mode == 'commit' && steps.kept.outputs.exists == 'false')
+        run: npm ci
+
+      - name: Deploy verified commit with side-port smoke check and auto-rollback
+        if: needs.plan.outputs.mode == 'deploy' || (needs.plan.outputs.mode == 'commit' && steps.kept.outputs.exists == 'false')
+        env:
+          COMMIT: ${{ needs.plan.outputs.commit }}
+          POL_VALUES: ${{ runner.temp }}/zuchiangmai.com.env
+        run: deploy/zuchiangmai.com/deploy.sh --commit "$COMMIT" --skip-verify --auto-rollback
+
+      - name: Record live production version and clean up secrets
+        if: always()
+        env:
+          ACTION: ${{ needs.plan.outputs.action }}
+          MODE: ${{ needs.plan.outputs.mode }}
+          TARGET_COMMIT: ${{ needs.plan.outputs.commit }}
+        run: |
+          rm -rf "$HOME/.ssh" "$RUNNER_TEMP/zuchiangmai.com.env"
+          live_json=$(curl -fsS --max-time 15 -H 'Cache-Control: no-cache' https://zuchiangmai.com/version.json 2>/dev/null || true)
+          {
+            echo "## Production result"
+            echo ""
+            echo "- Action: \`$ACTION\` (\`$MODE\`)"
+            [ -n "$TARGET_COMMIT" ] && echo "- Requested commit: \`$TARGET_COMMIT\`"
+            if [ -n "$live_json" ]; then
+              echo "- Live \`https://zuchiangmai.com/version.json\`: \`$live_json\`"
+            else
+              echo "- Live \`https://zuchiangmai.com/version.json\`: _unavailable_"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

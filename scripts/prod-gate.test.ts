@@ -1,0 +1,173 @@
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, test } from "vitest";
+import { formatOutputs, formatPlanSummary, type GateDeps, type GateInput, planProduction } from "./prod-gate.ts";
+
+const ROOT = join(import.meta.dirname, "..");
+
+const LIVE = "1111111111111111111111111111111111111111";
+const PREVIEW = "2222222222222222222222222222222222222222";
+const NEWER_MAIN = "3333333333333333333333333333333333333333";
+const BRANCH_ONLY = "4444444444444444444444444444444444444444";
+
+const ORDER = [LIVE, PREVIEW, NEWER_MAIN];
+
+function deps(overrides: Partial<GateDeps> = {}): GateDeps {
+  return {
+    resolveRef(ref) {
+      if (ref === "v0.3.23") return PREVIEW;
+      if (ref === "v0.3.22") return LIVE;
+      if ([LIVE, PREVIEW, NEWER_MAIN, BRANCH_ONLY].includes(ref)) return ref;
+      return null;
+    },
+    onMain: (commit) => ORDER.includes(commit),
+    contains: (newer, older) => {
+      const a = ORDER.indexOf(older);
+      const b = ORDER.indexOf(newer);
+      return a !== -1 && b !== -1 && a <= b;
+    },
+    subject: (commit) => `commit ${commit.slice(0, 8)}`,
+    verifyPassed: async (commit) => commit !== BRANCH_ONLY,
+    siteVersion: async (origin) => {
+      if (origin === "https://polis.exe.xyz") return PREVIEW;
+      if (origin === "https://zuchiangmai.com") return LIVE;
+      return null;
+    },
+    ...overrides,
+  };
+}
+
+function input(overrides: Partial<GateInput> = {}): GateInput {
+  return {
+    action: "deploy",
+    ref: "",
+    skipPreviewCheck: false,
+    previewOrigin: "https://polis.exe.xyz",
+    prodOrigin: "https://zuchiangmai.com",
+    ...overrides,
+  };
+}
+
+test("deploy with empty ref defaults to the verified commit currently live on preview", async () => {
+  const plan = await planProduction(input(), deps());
+  expect(plan).toEqual({
+    action: "deploy",
+    mode: "deploy",
+    commit: PREVIEW,
+    shortSha: PREVIEW.slice(0, 12),
+    subject: `commit ${PREVIEW.slice(0, 8)}`,
+    previewCommit: PREVIEW,
+    liveCommit: LIVE,
+    previewChecked: true,
+  });
+});
+
+test("deploy with a tag resolves and validates main ancestry, CI Verify, and preview ancestry", async () => {
+  const plan = await planProduction(input({ ref: "v0.3.23" }), deps());
+  expect(plan.commit).toBe(PREVIEW);
+  expect(plan.mode).toBe("deploy");
+  expect(plan.previewChecked).toBe(true);
+});
+
+test("deploy rejects commits outside origin/main even if CI Verify passed", async () => {
+  await expect(planProduction(input({ ref: BRANCH_ONLY }), deps({ verifyPassed: async () => true }))).rejects.toThrow(
+    "not reachable from origin/main",
+  );
+});
+
+test("deploy rejects commits that have not passed CI Verify", async () => {
+  await expect(planProduction(input({ ref: PREVIEW }), deps({ verifyPassed: async () => false }))).rejects.toThrow(
+    "has not passed CI Verify",
+  );
+});
+
+test("deploy rejects main commits not yet verified on preview unless skipPreviewCheck is true", async () => {
+  await expect(planProduction(input({ ref: NEWER_MAIN }), deps())).rejects.toThrow("not yet verified on preview");
+
+  const emergency = await planProduction(input({ ref: NEWER_MAIN, skipPreviewCheck: true }), deps());
+  expect(emergency.commit).toBe(NEWER_MAIN);
+  expect(emergency.previewChecked).toBe(false);
+});
+
+test("deploy rejects promoting a commit already live on production", async () => {
+  await expect(planProduction(input({ ref: LIVE }), deps())).rejects.toThrow("already live");
+});
+
+test("deploy with empty ref fails clearly when preview /version.json cannot be read", async () => {
+  await expect(planProduction(input(), deps({ siteVersion: async () => null }))).rejects.toThrow("Cannot read live commit from preview");
+});
+
+test("rollback with empty ref resolves to fast /srv/pol-previous switch", async () => {
+  const plan = await planProduction(input({ action: "rollback", ref: "" }), deps());
+  expect(plan.mode).toBe("previous");
+  expect(plan.commit).toBe("");
+  expect(plan.shortSha).toBe("");
+});
+
+test("rollback with explicit ref validates main ancestry and CI Verify", async () => {
+  const plan = await planProduction(
+    input({ action: "rollback", ref: "v0.3.22" }),
+    deps({
+      siteVersion: async (origin) => (origin === "https://zuchiangmai.com" ? PREVIEW : PREVIEW),
+    }),
+  );
+  expect(plan.mode).toBe("commit");
+  expect(plan.commit).toBe(LIVE);
+  expect(plan.shortSha).toBe(LIVE.slice(0, 12));
+
+  await expect(planProduction(input({ action: "rollback", ref: BRANCH_ONLY }), deps())).rejects.toThrow("not reachable from origin/main");
+});
+
+test("formatPlanSummary and formatOutputs render approval table and workflow outputs", async () => {
+  const plan = await planProduction(input(), deps());
+  const summary = formatPlanSummary(plan, "zuchiangmai/pol");
+  expect(summary).toContain("## Production deploy plan");
+  expect(summary).toContain(`https://github.com/zuchiangmai/pol/compare/${LIVE}...${PREVIEW}`);
+  expect(summary).toContain("verified on preview");
+
+  const outputs = formatOutputs(plan);
+  expect(outputs).toContain("action=deploy");
+  expect(outputs).toContain("mode=deploy");
+  expect(outputs).toContain(`commit=${PREVIEW}`);
+  expect(outputs).toContain(`short_sha=${PREVIEW.slice(0, 12)}`);
+});
+
+test("workflows, CODEOWNERS, and production nginx enforce environment isolation and /version.json", () => {
+  const prodWorkflow = readFileSync(join(ROOT, ".github/workflows/deploy-production.yml"), "utf8");
+  const planSection = prodWorkflow.slice(prodWorkflow.indexOf("  plan:"), prodWorkflow.indexOf("  deploy:"));
+  const deploySection = prodWorkflow.slice(prodWorkflow.indexOf("  deploy:"));
+  expect(planSection).not.toContain("secrets.");
+  expect(planSection).not.toContain("name: production");
+  expect(deploySection).toContain("name: production");
+  expect(deploySection).toContain("url: https://zuchiangmai.com");
+  expect(deploySection).toContain("--auto-rollback");
+
+  const previewWorkflow = readFileSync(join(ROOT, ".github/workflows/deploy-preview.yml"), "utf8");
+  expect(previewWorkflow).toContain("name: preview");
+  expect(previewWorkflow).toContain("url: https://polis.exe.xyz");
+
+  const codeowners = readFileSync(join(ROOT, ".github/CODEOWNERS"), "utf8");
+  expect(codeowners).toContain("/.github/workflows/");
+  expect(codeowners).toContain("/deploy/");
+  expect(codeowners).toContain("/.github/CODEOWNERS");
+
+  const prodLocations = readFileSync(join(ROOT, "deploy/zuchiangmai.com/locations.inc"), "utf8");
+  expect(prodLocations).toContain("location = /version.json {");
+  expect(prodLocations).toContain('add_header Cache-Control "no-cache" always;');
+});
+
+test("production deploy.sh and rollback.sh pass bash syntax check and reject malformed target arguments", () => {
+  for (const script of ["deploy/zuchiangmai.com/deploy.sh", "deploy/zuchiangmai.com/rollback.sh"]) {
+    const check = spawnSync("bash", ["-n", join(ROOT, script)], { encoding: "utf8" });
+    expect(check.status, check.stderr).toBe(0);
+  }
+
+  const badCommit = spawnSync("bash", [join(ROOT, "deploy/zuchiangmai.com/deploy.sh"), "--commit", "not-a-sha"], { encoding: "utf8" });
+  expect(badCommit.status).toBe(2);
+  expect(badCommit.stderr).toContain("40-char lowercase hex");
+
+  const badRelease = spawnSync("bash", [join(ROOT, "deploy/zuchiangmai.com/rollback.sh"), "--release", "../etc"], { encoding: "utf8" });
+  expect(badRelease.status).toBe(2);
+  expect(badRelease.stderr).toContain("12-char lowercase hex");
+});
