@@ -19,6 +19,7 @@ import {
   type SpaceHoldBody,
   type SpaceItemBody,
   type SpaceReviewBody,
+  spaceCategoryOf,
   spaceConflict,
   submitScreenedSpaceHold,
   type TrashBody,
@@ -477,4 +478,11 @@ test("an event on a space with a screening form waits for review like a booking 
     ["管理员办的", "wait"],
     ["导入的", "ok"],
   ]);
+});
+
+test("spaceCategoryOf classifies event spaces and libraries as venue rather than commons", () => {
+  expect(spaceCategoryOf({ name: "Zuzalu Library Event Space - 3rd Floor, Building F", kind: "public", about: "" })).toBe("venue");
+  expect(spaceCategoryOf({ name: "4Seas Main Event Space - 1st Floor", kind: "public", about: "" })).toBe("venue");
+  expect(spaceCategoryOf({ name: "4Seas Conference Room - 3rd Floor", kind: "room", about: "" })).toBe("meeting");
+  expect(spaceCategoryOf({ name: "Open Coworking Lounge", kind: "public", about: "" })).toBe("commons");
 });
