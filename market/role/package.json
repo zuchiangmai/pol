@@ -1,0 +1,35 @@
+{
+  "name": "@pol-market/role",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Composable city roles, custom badges, delegated issuance, and reusable resident cohorts embedded in Embassy.",
+  "pol": {
+    "name": "role",
+    "title": "身份组",
+    "summary": "发放城邦专项身份并自由组合可复用人群",
+    "default": true,
+    "desk": false,
+    "category": "工具",
+    "icon": "p-seal",
+    "color": "blue"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./client": "./src/client/index.ts"
+  },
+  "devDependencies": {
+    "@pol/app-kit": "*",
+    "@pol/contract": "*",
+    "@pol/device": "*",
+    "@pol/locale": "*",
+    "@pol/names": "*",
+    "@pol/page-testing": "*",
+    "@pol/ui": "*",
+    "@pol/ui-kit": "*",
+    "@pol/ui-theme": "*",
+    "cordis": "*",
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
+  }
+}

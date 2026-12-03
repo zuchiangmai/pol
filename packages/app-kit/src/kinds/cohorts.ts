@@ -178,6 +178,17 @@ export interface FoldedPoapOption {
   readonly holders: ReadonlySet<string>;
 }
 
+/** One active reusable named cohort folded from `id/cohort`. */
+export interface FoldedCohort {
+  readonly slug: string;
+  readonly title: string;
+  readonly about: string;
+  readonly expr: CohortExpr;
+  readonly by: string;
+  readonly at: number;
+  readonly pending: boolean;
+}
+
 /** Folded city cohort state: known atoms, per-person verified atoms, active badges, named cohorts, and POAP options. */
 export interface FoldedCohorts {
   readonly city: CityView;
@@ -186,6 +197,7 @@ export interface FoldedCohorts {
   readonly badges: readonly FoldedBadge[];
   readonly cohorts: ReadonlyMap<string, CohortExpr>;
   readonly cohortTitles: ReadonlyMap<string, string>;
+  readonly cohortList?: readonly FoldedCohort[];
   readonly poaps: readonly FoldedPoapOption[];
 }
 
@@ -418,10 +430,20 @@ export function foldCohorts(city: CityView, input: FoldCohortsInput = {}): Folde
   }
   const cohorts = new Map<string, CohortExpr>();
   const cohortTitles = new Map<string, string>();
-  for (const [slug, item] of latestCohort) {
+  const cohortList: FoldedCohort[] = [];
+  for (const [slug, item] of [...latestCohort.entries()].sort((a, b) => (a[1].at !== b[1].at ? a[1].at - b[1].at : a[0] < b[0] ? -1 : 1))) {
     if (item.body.off === true) continue;
     cohorts.set(slug, item.body.expr);
     cohortTitles.set(slug, item.body.title.trim());
+    cohortList.push({
+      slug,
+      title: item.body.title.trim(),
+      about: (item.body.about ?? "").trim(),
+      expr: item.body.expr,
+      by: item.by,
+      at: item.at,
+      pending: item.pending,
+    });
   }
 
   const latestOfficerBadge = new Map<string, Item<BadgeDefBody>>();
@@ -509,6 +531,7 @@ export function foldCohorts(city: CityView, input: FoldCohortsInput = {}): Folde
     badges,
     cohorts,
     cohortTitles,
+    cohortList,
     poaps,
   };
 }
@@ -529,18 +552,25 @@ export function withCooldownUsers(base: FoldedCohorts, cooldownUsers: ReadonlySe
 }
 
 /** High-level base audience choice for the simplified space booking permission editor. */
-export type SimpleAccessGroup = "member" | "resident" | "officer" | "none";
+export type SimpleAccessGroup = "member" | "resident" | "officer" | "cohort" | "none";
 
 /** Decomposed human-readable space booking access settings backed by a single canonical `CohortExpr`. */
 export interface SimpleAccessSpec {
   readonly baseGroup: SimpleAccessGroup;
   readonly needAny: readonly CohortAtomId[];
   readonly pauseCooldown: boolean;
+  readonly cohortRef?: string;
 }
 
 /** Compiles a `SimpleAccessSpec` into a canonical set-algebra `CohortExpr` (`undefined` when `baseGroup === "none"`). */
 export function compileSimpleAccessPolicy(spec: SimpleAccessSpec): CohortExpr | undefined {
   if (spec.baseGroup === "none") return undefined;
+  if (spec.baseGroup === "cohort") {
+    const slug = (spec.cohortRef ?? "").trim();
+    if (!SLUG_RE.test(slug)) return undefined;
+    const refExpr: CohortExpr = { op: "ref", cohort: slug };
+    return spec.pauseCooldown ? { op: "diff", base: refExpr, exclude: { op: "atom", id: "fact:spaces:cooldown" } } : refExpr;
+  }
   const baseExpr: CohortExpr =
     spec.baseGroup === "member"
       ? { op: "atom", id: "city:member" }
@@ -578,6 +608,9 @@ export function inspectSimpleAccessPolicy(expr: CohortExpr | undefined): SimpleA
     pauseCooldown = true;
     cur = cur.base;
   }
+  if (cur.op === "ref") {
+    return { baseGroup: "cohort", cohortRef: cur.cohort, needAny: [], pauseCooldown };
+  }
   const extractBase = (node: CohortExpr): SimpleAccessGroup | null => {
     if (node.op === "atom") {
       if (node.id === "city:member") return "member";
@@ -608,6 +641,140 @@ export function inspectSimpleAccessPolicy(expr: CohortExpr | undefined): SimpleA
     }
   }
   return { baseGroup: "resident", needAny: [], pauseCooldown };
+}
+
+/** One selectable term inside the composable cohort builder: either an atomic predicate or a reference to another cohort (`cohort:<slug>`). */
+export type CohortTermId = CohortAtomId | `cohort:${string}`;
+
+/** Structured plain-language specification edited by `@pol-market/role` and compiled to `CohortExpr`. */
+export interface CohortBuilderSpec {
+  readonly baseGroup: "any" | "member" | "resident" | "officer";
+  readonly requireAll: readonly CohortTermId[];
+  readonly requireAny: readonly CohortTermId[];
+  readonly excludeAny: readonly CohortTermId[];
+}
+
+function termToExpr(term: CohortTermId): CohortExpr | null {
+  if (term.startsWith("cohort:")) {
+    const slug = term.slice(7);
+    return SLUG_RE.test(slug) ? { op: "ref", cohort: slug } : null;
+  }
+  return isCohortAtomId(term) ? { op: "atom", id: term } : null;
+}
+
+function exprToTerm(expr: CohortExpr): CohortTermId | null {
+  if (expr.op === "atom") return expr.id;
+  if (expr.op === "ref") return `cohort:${expr.cohort}`;
+  return null;
+}
+
+/** Compiles a `CohortBuilderSpec` into a valid `CohortExpr` (returns `null` when empty). */
+export function compileCohortBuilderSpec(spec: CohortBuilderSpec): CohortExpr | null {
+  const parts: CohortExpr[] = [];
+  if (spec.baseGroup === "member") {
+    parts.push({ op: "atom", id: "city:member" });
+  } else if (spec.baseGroup === "resident") {
+    parts.push({ op: "atom", id: "city:resident" });
+  } else if (spec.baseGroup === "officer") {
+    parts.push({
+      op: "any",
+      of: [
+        { op: "atom", id: "city:coordinator" },
+        { op: "atom", id: "city:curator" },
+      ],
+    });
+  }
+  const seenAll = new Set<string>();
+  for (const term of spec.requireAll) {
+    if (seenAll.has(term)) continue;
+    const expr = termToExpr(term);
+    if (expr) {
+      seenAll.add(term);
+      parts.push(expr);
+    }
+  }
+  const anyExprs: CohortExpr[] = [];
+  const seenAny = new Set<string>();
+  for (const term of spec.requireAny) {
+    if (seenAny.has(term)) continue;
+    const expr = termToExpr(term);
+    if (expr) {
+      seenAny.add(term);
+      anyExprs.push(expr);
+    }
+  }
+  if (anyExprs.length === 1 && anyExprs[0]) {
+    parts.push(anyExprs[0]);
+  } else if (anyExprs.length > 1) {
+    parts.push({ op: "any", of: anyExprs });
+  }
+  if (parts.length === 0) return null;
+  const base: CohortExpr = parts.length === 1 && parts[0] ? parts[0] : { op: "all", of: parts };
+  const excExprs: CohortExpr[] = [];
+  const seenExc = new Set<string>();
+  for (const term of spec.excludeAny) {
+    if (seenExc.has(term)) continue;
+    const expr = termToExpr(term);
+    if (expr) {
+      seenExc.add(term);
+      excExprs.push(expr);
+    }
+  }
+  if (excExprs.length === 0) return base;
+  const exclude: CohortExpr = excExprs.length === 1 && excExprs[0] ? excExprs[0] : { op: "any", of: excExprs };
+  return { op: "diff", base, exclude };
+}
+
+/** Decomposes a `CohortExpr` back into `CohortBuilderSpec` for editing in `@pol-market/role`. */
+export function inspectCohortBuilderSpec(expr: CohortExpr | undefined): CohortBuilderSpec {
+  if (!expr) return { baseGroup: "resident", requireAll: [], requireAny: [], excludeAny: [] };
+  let cur: CohortExpr = expr;
+  const excludeAny: CohortTermId[] = [];
+  if (cur.op === "diff") {
+    const exc = cur.exclude;
+    if (exc.op === "any") {
+      for (const child of exc.of) {
+        const term = exprToTerm(child);
+        if (term) excludeAny.push(term);
+      }
+    } else {
+      const term = exprToTerm(exc);
+      if (term) excludeAny.push(term);
+    }
+    cur = cur.base;
+  }
+  let baseGroup: CohortBuilderSpec["baseGroup"] = "any";
+  const requireAll: CohortTermId[] = [];
+  const requireAny: CohortTermId[] = [];
+  const isOfficerAny = (node: CohortExpr): boolean =>
+    node.op === "any" &&
+    node.of.length === 2 &&
+    node.of.every((c) => c.op === "atom" && (c.id === "city:coordinator" || c.id === "city:curator"));
+  const clauses: readonly CohortExpr[] = cur.op === "all" ? cur.of : [cur];
+  for (const clause of clauses) {
+    if (baseGroup === "any" && clause.op === "atom" && clause.id === "city:member") {
+      baseGroup = "member";
+      continue;
+    }
+    if (baseGroup === "any" && clause.op === "atom" && clause.id === "city:resident") {
+      baseGroup = "resident";
+      continue;
+    }
+    if (baseGroup === "any" && isOfficerAny(clause)) {
+      baseGroup = "officer";
+      continue;
+    }
+    if (clause.op === "any") {
+      for (const child of clause.of) {
+        const term = exprToTerm(child);
+        if (term && !requireAny.includes(term)) requireAny.push(term);
+      }
+      continue;
+    }
+    const term = exprToTerm(clause);
+    if (term && !requireAll.includes(term)) requireAll.push(term);
+  }
+  return { baseGroup, requireAll, requireAny, excludeAny };
 }
 
 function checkinMessageBytes(input: {

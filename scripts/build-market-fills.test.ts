@@ -50,6 +50,7 @@ const EXPECTED: Readonly<Record<string, readonly string[]>> = {
   podcast: ["events"],
   "podcast-r2": ["podcast"],
   post: ["events"],
+  role: ["embassy"],
   sola: ["curate", "embassy", "events"],
   spaces: ["events"],
   zutalk: ["events"],
