@@ -41,7 +41,12 @@ const ITEMS: Item[] = [
   { name: "ONNX Runtime Web", license: "MIT", by: "Copyright (c) Microsoft Corporation", url: "https://onnxruntime.ai" },
   { name: "Tokenizers.js", license: "Apache-2.0", by: "Hugging Face", url: "https://www.npmjs.com/package/@huggingface/tokenizers" },
   { name: "node-qrcode", license: "MIT", by: "Copyright (c) 2012 Ryan Day", url: "https://github.com/soldair/node-qrcode" },
-  { name: "jsQR", license: "Apache-2.0", by: "Cosmo Wolfe", url: "https://github.com/cozmo/jsQR" },
+  {
+    name: "zxing-wasm (ZXing-C++)",
+    license: "MIT",
+    by: "Copyright (c) Ze-Zheng Wu & ZXing-C++ Contributors",
+    url: "https://github.com/Sec-ant/zxing-wasm",
+  },
   { name: "PP-OCRv5", license: "Apache-2.0", by: "PaddlePaddle Authors", url: "https://github.com/PaddlePaddle/PaddleOCR" },
   { name: "multilingual-e5-small", license: "MIT", by: "intfloat", url: "https://huggingface.co/intfloat/multilingual-e5-small" },
   {

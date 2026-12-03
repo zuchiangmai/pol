@@ -316,7 +316,7 @@ export default defineConfig({
           if (chunk.moduleIds.some((id) => DSH_RENDERER.test(id))) {
             return "assets/boot-dsh-renderer-[hash].js";
           }
-          if (chunk.moduleIds.some((id) => /[\\/](?:pdfjs-dist|onnxruntime-web|pptxtojson|jsqr|@mediabunny)[\\/]/.test(id))) {
+          if (chunk.moduleIds.some((id) => /[\\/](?:pdfjs-dist|onnxruntime-web|pptxtojson|zxing-wasm|@mediabunny)[\\/]/.test(id))) {
             return "assets/ondemand/[name]-[hash].js";
           }
           if (
@@ -335,7 +335,7 @@ export default defineConfig({
           if (
             loaded ||
             asset.originalFileNames.some((file) =>
-              /[\\/](?:pdfjs-dist|onnxruntime-web|pptxtojson|jsqr)[\\/]|[\\/]market[\\/]health[\\/]/.test(file),
+              /[\\/](?:pdfjs-dist|onnxruntime-web|pptxtojson|zxing-wasm)[\\/]|[\\/]market[\\/]health[\\/]/.test(file),
             )
           ) {
             return "assets/ondemand/[name]-[hash][extname]";

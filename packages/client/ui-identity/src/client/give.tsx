@@ -53,6 +53,8 @@ function Answer({
 }): ReactNode {
   const done = (): void => go("/");
   switch (at.step) {
+    case "reading":
+      return <p className="muted">{t("正在读取…")}</p>;
     case "confirm":
       return (
         <>

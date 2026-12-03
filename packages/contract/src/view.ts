@@ -310,19 +310,28 @@ export interface QrFigure {
   readonly path: string;
 }
 
-/** A QR code of `value`, built here; nothing the app passes becomes markup. */
+/** A QR code of `value` with an ISO 18004 4-module quiet zone and merged horizontal runs; nothing the app passes becomes markup. */
 export function qrFigure(value: string): QrFigure {
   let data: boolean[][];
   try {
-    ({ data } = qrEncode(value, { ecc: "L", border: 0 }));
+    ({ data } = qrEncode(value, { ecc: "L", border: 4 }));
   } catch {
     throw new RenderError(`too long for a QR code: ${value.length} characters`);
   }
   let path = "";
   data.forEach((row, y) => {
-    row.forEach((dark, x) => {
-      if (dark) path += `M${x} ${y}h1v1h-1z`;
-    });
+    let x = 0;
+    while (x < row.length) {
+      if (!row[x]) {
+        x++;
+        continue;
+      }
+      let end = x + 1;
+      while (end < row.length && row[end]) end++;
+      const w = end - x;
+      path += `M${x} ${y}h${w}v1h-${w}z`;
+      x = end;
+    }
   });
   return { size: data.length, path };
 }

@@ -119,6 +119,10 @@ export interface GiveEnv {
     { readonly did: string; readonly secret: Uint8Array; readonly homeCity?: string; readonly vault?: Uint8Array } | undefined
   >;
   readonly post: (roomUrl: string, sealed: Uint8Array) => Promise<void>;
+  /** Synchronous local snapshot of the person's name when already in memory. */
+  readonly cachedName?: () => string | undefined;
+  /** Synchronous local snapshot of the city's name for `origin` when already in memory. */
+  readonly cachedCityOf?: (origin: string) => string | undefined;
   /** The person's name in the city, when it can be read. */
   readonly name: () => Promise<string | undefined>;
   /** The name of the city a site belongs to, said with the site the key goes to (did.md "Login"). */
@@ -175,7 +179,7 @@ function parseRetryAfterMs(header: string | null): number | undefined {
 
 /**
  * Posts a sealed login envelope to `roomUrl`, automatically retrying transient 408/429/5xx
- * relay rate-limit or edge-proxy blips with bounded backoff before failing.
+ * relay rate-limit or network blips with bounded backoff before failing.
  */
 export async function postSealedWithRetry(
   roomUrl: string,
@@ -187,8 +191,7 @@ export async function postSealedWithRetry(
 ): Promise<void> {
   const f = options.fetch ?? fetch;
   const wait = options.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
-  let lastStatus = 0;
-  for (let attempt = 0; attempt <= RELAY_BACKOFF_MS.length; attempt++) {
+  for (let attempt = 0; ; attempt++) {
     let res: Response;
     try {
       res = await f(roomUrl, {
@@ -197,24 +200,19 @@ export async function postSealedWithRetry(
         body: sealed.slice(),
       });
     } catch (err) {
-      if (attempt < RELAY_BACKOFF_MS.length) {
-        await wait(RELAY_BACKOFF_MS[attempt] ?? 600);
-        continue;
-      }
-      throw err;
-    }
-    if (res.ok) return;
-    if (res.status === 409) throw new Error("this code was used already");
-    lastStatus = res.status;
-    const transient = res.status === 429 || res.status === 408 || res.status >= 500;
-    if (transient && attempt < RELAY_BACKOFF_MS.length) {
-      const delay = parseRetryAfterMs(res.headers.get("retry-after")) ?? RELAY_BACKOFF_MS[attempt] ?? 600;
+      const delay = RELAY_BACKOFF_MS[attempt];
+      if (delay === undefined) throw err;
       await wait(delay);
       continue;
     }
-    throw new Error(`the relay answered ${res.status}`);
+    if (res.ok) return;
+    if (res.status === 409) throw new Error("this code was used already");
+    const retryable = res.status === 408 || res.status === 429 || res.status >= 500;
+    const delay = RELAY_BACKOFF_MS[attempt];
+    if (!retryable || delay === undefined) throw new Error(`the relay answered ${res.status}`);
+    const retryAfter = parseRetryAfterMs(res.headers.get("retry-after"));
+    await wait(retryAfter ?? delay);
   }
-  throw new Error(`the relay answered ${lastStatus}`);
 }
 
 export function giver(env: GiveEnv): Giver {
@@ -233,7 +231,9 @@ export function giver(env: GiveEnv): Giver {
     if (mine !== visit) return;
     if (!held) return giving.set({ step: "none" });
     const { origin, publicKey } = readLoginCode(code);
-    const [name, city] = await Promise.all([env.name().catch(() => undefined), env.cityOf(origin).catch(() => undefined)]);
+    const site = new URL(origin).host;
+    let name = env.cachedName?.();
+    let city = env.cachedCityOf?.(origin);
     const { roomUrl, sealed } = await sealKey(code, keyMessage(held.did, held.secret, held.homeCity, held.vault));
     const epk = epkOf(sealed);
     if (!epk) throw new Error("sealing gave no public key");
@@ -242,7 +242,35 @@ export function giver(env: GiveEnv): Giver {
       return;
     }
     pending = { roomUrl, sealed, number: spaced(checkNumber(publicKey, epk)) };
-    giving.set({ step: "confirm", name, city, site: new URL(origin).host, sending: false });
+    giving.set({ step: "confirm", name, city, site, sending: false });
+
+    const backfill = (): void => {
+      if (mine !== visit) return;
+      const cur = giving.getSnapshot();
+      if (cur.step !== "confirm") return;
+      if (cur.name === name && cur.city === city) return;
+      giving.set({ ...cur, name, city });
+    };
+
+    void env
+      .name()
+      .then((resolved) => {
+        if (resolved !== undefined && resolved !== "") {
+          name = resolved;
+          backfill();
+        }
+      })
+      .catch(() => undefined);
+
+    void env
+      .cityOf(origin)
+      .then((resolved) => {
+        if (resolved !== undefined && resolved !== "") {
+          city = resolved;
+          backfill();
+        }
+      })
+      .catch(() => undefined);
   }
 
   return {
@@ -273,8 +301,12 @@ export function giver(env: GiveEnv): Giver {
       if (giving.getSnapshot().step !== "scan" || !normalized) return false;
       said.set("");
       const mine = visit;
+      giving.set({ step: "reading" });
       void confirm(normalized, mine).catch((err: unknown) => {
-        if (mine === visit) said.set(messageOf(err));
+        if (mine === visit) {
+          giving.set({ step: "scan" });
+          said.set(messageOf(err));
+        }
       });
       return true;
     },

@@ -1,33 +1,27 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { lens } from "../src/index.ts";
-import jsQrDefault, { type JsQrOptions } from "../src/vendor/jsQR.js";
+import { lens, readImage } from "../src/index.ts";
 import { create as createQr } from "../src/vendor/qrcode.js";
 
-const ZUTALK_LOGIN_URL =
-  "https://zuchiangmai.com/.well-known/zu-relay/0123456789abcdef0123456789abcdef#uBKar9xLmN2pQvW8zYtR4jHs6fGd3kPc1vBn7mXq5wZa9eUi2oPl8yTr4vCx6nMq1sKd7fGh3jKl9pQw2eRt5yUi";
-
-type JsQrFn = (data: Uint8ClampedArray, width: number, height: number, options?: JsQrOptions) => { readonly data: string } | null;
+const LOGIN_URL =
+  "https://zuchiangmai.com/.well-known/zu-relay/0123456789abcdef0123456789abcdef#BBKar9xLmN2pQvW8zYtR4jHs6fGd3kPc1vBn7mXq5wZa9eUi2oPl8yTr4vCx6nMq1sKd7fGh3jKl9pQw2eRt5yU";
 
 interface TestQrWindow extends Window {
-  jsQR?: JsQrFn;
   BarcodeDetector?: unknown;
 }
 
-const realJsQr: JsQrFn = jsQrDefault;
-
-function rasterizeQrInFrame(frameWidth: number, frameHeight: number, value: string, modulePx: number): Uint8ClampedArray {
+function rasterizeQrInFrame(frameWidth: number, frameHeight: number, value: string, modulePx: number, blurPasses = 0): Uint8ClampedArray {
   const { modules } = createQr(value, { errorCorrectionLevel: "L" });
   const pad = 4;
   const totalModules = modules.size + pad * 2;
   const qrPixels = totalModules * modulePx;
   const ox = Math.floor((frameWidth - qrPixels) / 2);
   const oy = Math.floor((frameHeight - qrPixels) / 2);
-  const out = new Uint8ClampedArray(frameWidth * frameHeight * 4);
+  let out = new Uint8ClampedArray(frameWidth * frameHeight * 4);
   for (let i = 0; i < out.length; i += 4) {
-    out[i] = 28;
-    out[i + 1] = 32;
-    out[i + 2] = 38;
+    out[i] = 20;
+    out[i + 1] = 24;
+    out[i + 2] = 30;
     out[i + 3] = 255;
   }
   for (let my = 0; my < totalModules; my++) {
@@ -50,6 +44,26 @@ function rasterizeQrInFrame(frameWidth: number, frameHeight: number, value: stri
         }
       }
     }
+  }
+  for (let pass = 0; pass < blurPasses; pass++) {
+    const blurred = new Uint8ClampedArray(out.length);
+    for (let y = 1; y < frameHeight - 1; y++) {
+      for (let x = 1; x < frameWidth - 1; x++) {
+        let sum = 0;
+        for (let ky = -1; ky <= 1; ky++) {
+          for (let kx = -1; kx <= 1; kx++) {
+            sum += out[((y + ky) * frameWidth + (x + kx)) * 4] ?? 0;
+          }
+        }
+        const v = Math.round(sum / 9);
+        const idx = (y * frameWidth + x) * 4;
+        blurred[idx] = v;
+        blurred[idx + 1] = v;
+        blurred[idx + 2] = v;
+        blurred[idx + 3] = 255;
+      }
+    }
+    out = blurred;
   }
   return out;
 }
@@ -83,7 +97,6 @@ function cropAndScaleRgba(
 
 beforeEach(() => {
   localStorage.clear();
-  (window as TestQrWindow).jsQR = realJsQr;
   delete (window as TestQrWindow).BarcodeDetector;
   Object.defineProperty(HTMLMediaElement.prototype, "srcObject", {
     configurable: true,
@@ -94,7 +107,6 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
-  delete (window as TestQrWindow).jsQR;
   delete (window as TestQrWindow).BarcodeDetector;
 });
 
@@ -158,7 +170,7 @@ test("camera requests FullHD resolution, enables continuous autofocus, and expos
   expect(stopped).toBe(true);
 });
 
-test("camera decodes dense 166-char ZuTalk login QR via native BarcodeDetector first", async () => {
+test("camera decodes dense login QR via native BarcodeDetector first", async () => {
   const hits: string[] = [];
   const track = {
     stop: () => {},
@@ -173,14 +185,12 @@ test("camera decodes dense 166-char ZuTalk login QR via native BarcodeDetector f
     },
   });
 
-  delete (window as TestQrWindow).jsQR;
-
   class MockBarcodeDetector {
     static async getSupportedFormats(): Promise<string[]> {
       return ["qr_code"];
     }
     async detect(): Promise<{ rawValue: string }[]> {
-      return [{ rawValue: ZUTALK_LOGIN_URL }];
+      return [{ rawValue: LOGIN_URL }];
     }
   }
   (window as TestQrWindow).BarcodeDetector = MockBarcodeDetector;
@@ -195,38 +205,25 @@ test("camera decodes dense 166-char ZuTalk login QR via native BarcodeDetector f
     vi.spyOn(video, "play").mockResolvedValue(undefined);
 
     box.querySelector<HTMLButtonElement>(".cam-go")?.click();
-    await vi.waitFor(() => expect(hits).toContain(ZUTALK_LOGIN_URL));
+    await vi.waitFor(() => expect(hits).toContain(LOGIN_URL));
   } finally {
     close();
     box.remove();
   }
 });
 
-test("jsQR fallback decodes centered dense ZuTalk QR on 1080p stream where 640x480 VGA cannot", async () => {
-  const frame1080p = rasterizeQrInFrame(1920, 1080, ZUTALK_LOGIN_URL, 2);
-  const vgaFrame = cropAndScaleRgba(frame1080p, 1920, 1080, 0, 0, 1920, 1080, 640, 480);
-  expect(realJsQr(vgaFrame, 640, 480, { inversionAttempts: "attemptBoth" })).toBeNull();
-
+test("ZXing WASM decodes blurred dense 165-char login QR on 1080p stream without BarcodeDetector", async () => {
+  const frame1080p = rasterizeQrInFrame(1920, 1080, LOGIN_URL, 3, 2);
   const hits: string[] = [];
   const track = {
     stop: () => {},
     getSettings: () => ({ deviceId: "rear-main", width: 1920, height: 1080 }),
   };
 
-  let streamWidth = 640;
-  let streamHeight = 480;
-
   Object.defineProperty(navigator, "mediaDevices", {
     configurable: true,
     value: {
-      getUserMedia: async (c: MediaStreamConstraints) => {
-        const v = c.video as MediaTrackConstraints | undefined;
-        if (v && typeof v === "object" && v.width) {
-          streamWidth = 1920;
-          streamHeight = 1080;
-        }
-        return { getTracks: () => [track], getVideoTracks: () => [track] };
-      },
+      getUserMedia: async () => ({ getTracks: () => [track], getVideoTracks: () => [track] }),
       enumerateDevices: async () => [{ kind: "videoinput", deviceId: "rear-main" }],
     },
   });
@@ -248,16 +245,12 @@ test("jsQR fallback decodes centered dense ZuTalk QR on 1080p stream where 640x4
           dw?: number,
           dh?: number,
         ) => {
-          const activeFrame = streamWidth === 1920 ? frame1080p : vgaFrame;
           if (sw !== undefined && sh !== undefined && dw !== undefined && dh !== undefined && dx !== undefined && dy !== undefined) {
-            canvasBuffers.set(this, cropAndScaleRgba(activeFrame, streamWidth, streamHeight, sxOrDx, syOrDy, sw, sh, dw, dh));
+            canvasBuffers.set(this, cropAndScaleRgba(frame1080p, 1920, 1080, sxOrDx, syOrDy, sw, sh, dw, dh));
           } else if (sw !== undefined && sh !== undefined) {
-            canvasBuffers.set(this, cropAndScaleRgba(activeFrame, streamWidth, streamHeight, 0, 0, streamWidth, streamHeight, sw, sh));
+            canvasBuffers.set(this, cropAndScaleRgba(frame1080p, 1920, 1080, 0, 0, 1920, 1080, sw, sh));
           } else {
-            canvasBuffers.set(
-              this,
-              cropAndScaleRgba(activeFrame, streamWidth, streamHeight, 0, 0, streamWidth, streamHeight, this.width, this.height),
-            );
+            canvasBuffers.set(this, cropAndScaleRgba(frame1080p, 1920, 1080, 0, 0, 1920, 1080, this.width, this.height));
           }
         },
         getImageData: (_x: number, _y: number, w: number, h: number) => ({
@@ -275,15 +268,68 @@ test("jsQR fallback decodes centered dense ZuTalk QR on 1080p stream where 640x4
   const close = lens(box, (code) => hits.push(code), { auto: false });
   try {
     const video = box.querySelector("video") as HTMLVideoElement;
-    Object.defineProperty(video, "videoWidth", { configurable: true, get: () => streamWidth });
-    Object.defineProperty(video, "videoHeight", { configurable: true, get: () => streamHeight });
+    Object.defineProperty(video, "videoWidth", { configurable: true, get: () => 1920 });
+    Object.defineProperty(video, "videoHeight", { configurable: true, get: () => 1080 });
     vi.spyOn(video, "play").mockResolvedValue(undefined);
 
     box.querySelector<HTMLButtonElement>(".cam-go")?.click();
-    await vi.waitFor(() => expect(hits).toContain(ZUTALK_LOGIN_URL), { timeout: 2_000 });
+    await vi.waitFor(() => expect(hits).toContain(LOGIN_URL), { timeout: 5_000 });
   } finally {
     close();
     box.remove();
+    if (origGetContext) Object.defineProperty(HTMLCanvasElement.prototype, "getContext", origGetContext);
+  }
+});
+
+test("readImage decodes QR codes via ZXing WASM canvas fallback when blob is non-raster", async () => {
+  const frame = rasterizeQrInFrame(400, 400, LOGIN_URL, 4, 1);
+  const origImage = globalThis.Image;
+  const origGetContext = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, "getContext");
+
+  class FakeImage {
+    naturalWidth = 400;
+    naturalHeight = 400;
+    onload: (() => void) | null = null;
+    onerror: ((e: unknown) => void) | null = null;
+    set src(_v: string) {
+      queueMicrotask(() => this.onload?.());
+    }
+  }
+  globalThis.Image = FakeImage as unknown as typeof Image;
+
+  const canvasBuffers = new WeakMap<HTMLCanvasElement, Uint8ClampedArray>();
+  Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
+    configurable: true,
+    value(this: HTMLCanvasElement) {
+      return {
+        drawImage: (
+          _img: CanvasImageSource,
+          _sx: number,
+          _sy: number,
+          _sw: number,
+          _sh: number,
+          _dx: number,
+          _dy: number,
+          dw: number,
+          dh: number,
+        ) => {
+          canvasBuffers.set(this, cropAndScaleRgba(frame, 400, 400, 0, 0, 400, 400, dw, dh));
+        },
+        getImageData: (_x: number, _y: number, w: number, h: number) => ({
+          data: canvasBuffers.get(this) ?? new Uint8ClampedArray(w * h * 4),
+          width: w,
+          height: h,
+          colorSpace: "srgb" as PredefinedColorSpace,
+        }),
+      };
+    },
+  });
+
+  try {
+    const decoded = await readImage(new Blob(["not-a-png"], { type: "image/svg+xml" }));
+    expect(decoded).toBe(LOGIN_URL);
+  } finally {
+    globalThis.Image = origImage;
     if (origGetContext) Object.defineProperty(HTMLCanvasElement.prototype, "getContext", origGetContext);
   }
 });

@@ -121,16 +121,18 @@
 }
 
 .id-qr {
-  width: min(260px, 70vw);
+  width: fit-content;
+  max-width: 100%;
   margin: 14px auto;
   background: #ffffff;
   color: #0c1117;
-  border-radius: 20px;
-  padding: 12px;
+  border: 1px solid var(--ui-line);
+  border-radius: 0;
+  padding: 0;
 }
 .id-qr svg {
   display: block;
-  width: 100%;
+  max-width: 100%;
   height: auto;
 }
 

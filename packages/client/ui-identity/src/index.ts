@@ -394,7 +394,13 @@ export class UiIdentityService extends Service {
     this.giver = giver({
       held: () => exportHeld(),
       post: (roomUrl, sealed) => postSealedWithRetry(roomUrl, sealed),
-      name: async () => (await ctx.get("garden")?.mine())?.name ?? (await load())?.name ?? undefined,
+      cachedName: () => {
+        const snap = person.person.getSnapshot();
+        return snap?.nickname || snap?.name || undefined;
+      },
+      cachedCityOf: (origin) => (origin === host ? city.city.getSnapshot().name || undefined : undefined),
+      name: async () =>
+        person.person.getSnapshot()?.nickname ?? (await ctx.get("garden")?.mine())?.name ?? (await load())?.name ?? undefined,
       cityOf: (origin) => (origin === host ? Promise.resolve(city.city.getSnapshot().name || undefined) : cityAt(origin)),
     });
 
