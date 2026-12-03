@@ -24,6 +24,16 @@ const TOMBSTONE_RULES: readonly TombstoneRule[] = [
     fix: 'Use ctx.provide("model.<name>", model) for pol-shipped apps or views.register("app.page", ...) for third-party data-tree apps.',
   },
   {
+    pattern: /\bUiService\b/,
+    label: "retired class 'UiService'",
+    fix: "Reference SlotRegistry on ctx.slots and ViewService on ctx.views instead of the retired UiService.",
+  },
+  {
+    pattern: /\bctx\.ui\.[A-Za-z]/,
+    label: "retired API 'ctx.ui.*'",
+    fix: "Use ctx.slots (SlotRegistry) for React slot registration instead of the retired ctx.ui.",
+  },
+  {
     pattern: /\bSES compartments?\b|\blockdown\s*\(/,
     label: "retired SES compartment instruction",
     fix: "Document pol's two-tier isolation ([no-market-ambient] AST gate + opaque Worker sandbox) instead of SES.",

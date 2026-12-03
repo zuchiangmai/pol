@@ -1,8 +1,8 @@
-import { calendarFromHeld, checkUnit, type HeldRecord, v02FromHeld } from "@pol/app-kit";
+import { checkUnit, type HeldRecord } from "@pol/app-kit";
 import type { CityView } from "@pol/contract/city";
 import { type Header, recordCid, type ValueMap } from "@pol/zu";
 import { expect, test } from "vitest";
-import { echoEventsUnit } from "../src/units.ts";
+import { echoUnit } from "../src/units.ts";
 
 const CITY = "did:zu:city";
 const HOST = "did:zu:host";
@@ -29,11 +29,11 @@ const event = held(HOST, "ev/event", "k1", 100, { title: "读书会", start: 10_
 const cap = (by: string, at: number, enabled: boolean): HeldRecord =>
   held(by, "ev/capability", `${EVENT}~echo`, at, { event: EVENT, capability: "echo", enabled });
 
-test("echoEventsUnit folds the city's event records in any order, and lists the event whatever a switch record says", () => {
+test("echoUnit folds the city's event records in any order, and lists the event whatever a switch record says", () => {
   const unrelated = [
     held(GUEST, "pod/show", "podcast", 50, { title: "x", about: "" }),
     held(HOST, "ev/event", "k9", 1, { title: "x" }, "did:zu:other"),
   ];
-  const off = checkUnit(echoEventsUnit(CITY), [event, cap(HOST, 200, false)], unrelated);
-  expect(calendarFromHeld(off, city, v02FromHeld(off, CITY)).map((h) => h.ref)).toEqual([EVENT]);
+  const off = checkUnit(echoUnit(CITY), [event, cap(HOST, 200, false)], unrelated);
+  expect(off.calendar(city).map((h) => h.ref)).toEqual([EVENT]);
 });

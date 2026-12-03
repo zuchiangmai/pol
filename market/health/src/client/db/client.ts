@@ -55,7 +55,29 @@ const K_CHECKED = "checked";
 const CHECK_EVERY_MS = 86_400_000;
 const CLOSE_MS = 1_000;
 
-const realWorker = (): WorkerLike => new Worker(new URL("../db.worker.ts", import.meta.url), { type: "module" }) as unknown as WorkerLike;
+const realWorker = (): WorkerLike => {
+  const w = new Worker(new URL("../db.worker.ts", import.meta.url), { type: "module" });
+  let onmsg: ((e: { data: unknown }) => void) | null = null;
+  let onerr: ((e: unknown) => void) | null = null;
+  w.onmessage = (ev) => onmsg?.({ data: ev.data });
+  w.onerror = (ev) => onerr?.(ev);
+  return {
+    postMessage: (m, transfer) => (transfer ? w.postMessage(m, transfer) : w.postMessage(m)),
+    terminate: () => w.terminate(),
+    get onmessage() {
+      return onmsg;
+    },
+    set onmessage(fn) {
+      onmsg = fn;
+    },
+    get onerror() {
+      return onerr;
+    },
+    set onerror(fn) {
+      onerr = fn;
+    },
+  };
+};
 
 export function createDbClient(deps: DbDeps): DbClient {
   const { os } = deps;

@@ -1,8 +1,10 @@
 import {
   type AppContext,
   cell,
+  type DomainCalendarSnap,
   dayBounds,
-  derive,
+  deriveKept,
+  domainCalendarOf,
   type Item,
   keepFields,
   localReady,
@@ -10,6 +12,7 @@ import {
   type PAGE_SERVICES,
   type RecordType,
   refusal,
+  v02FromHeld,
 } from "@pol/app-kit";
 import {
   DEFAULT_ASYNC_MICROS_PER_SECOND,
@@ -32,7 +35,7 @@ import {
 import type { GrantBody } from "./records.ts";
 import { isGrantDid, zutalkEvents, zutalkEventsUnit, zutalkUnit } from "./units.ts";
 
-type Ctx = AppContext<(typeof PAGE_SERVICES)[number], "svc.zutalk">;
+type Ctx = AppContext<(typeof PAGE_SERVICES)[number], "svc.zutalk" | "domain.events">;
 
 const DAY_MS = 86_400_000;
 
@@ -60,7 +63,6 @@ const EMPTY_DESK: ZutalkDesk = {
   events: new Map(),
 };
 
-const keepDesk = keepFields<ZutalkDesk>;
 const keepMine = keepFields<ZutalkMine>;
 
 function isPlainRecord(value: unknown): value is Readonly<Record<string, unknown>> {
@@ -174,8 +176,12 @@ function sameEvents(was: ReadonlyMap<string, ZutalkEvent>, next: ReadonlyMap<str
 
 export function deskOf(ctx: Ctx, Grants: RecordType<GrantBody>): ZutalkModel {
   const cityDid = ctx.city.now().did;
+  const sharedCalendar = domainCalendarOf(ctx["domain.events"]);
+  const calendarSource = sharedCalendar ?? cell<DomainCalendarSnap>({ ready: true, happenings: [] });
   const slice = ctx.projections.register(zutalkUnit(cityDid, Grants));
-  const held = ctx.projections.register(zutalkEventsUnit(cityDid));
+  const held = sharedCalendar ? undefined : ctx.projections.register(zutalkEventsUnit(cityDid));
+  const fallbackHeld = held ?? cell({ all: [], v02: v02FromHeld([], cityDid) });
+  const fallbackStatus = held?.status ?? cell({ ready: true });
   const day = ctx.clock.day ?? cell(dayBounds(ctx.clock.now(), ctx.clock.zone()));
   const quotaCell = cell<ZutalkLiveQuota | null>(null);
   const overviewCell = cell<ZutalkOverview | null>(null);
@@ -267,13 +273,13 @@ export function deskOf(ctx: Ctx, Grants: RecordType<GrantBody>): ZutalkModel {
 
   let entries: ReadonlyMap<string, { readonly by: string; readonly key: string }> = new Map();
   let lastMine: ZutalkMine = EMPTY_MINE;
-  let last: ZutalkDesk = EMPTY_DESK;
   let lastEvents: ReadonlyMap<string, ZutalkEvent> = EMPTY_DESK.events;
 
-  const desk = derive(
-    [slice, slice.status, held, held.status, ctx.city.source, day, quotaCell, overviewCell],
-    (data, status, eventsHeld, heldStatus, view, _day, liveQuota, overview): ZutalkDesk => {
-      if (!status.ready || !heldStatus.ready) return last;
+  const desk = deriveKept(
+    EMPTY_DESK,
+    [slice, slice.status, fallbackHeld, fallbackStatus, ctx.city.source, day, quotaCell, overviewCell, calendarSource],
+    (prev, data, status, eventsHeld, heldStatus, view, _day, liveQuota, overview, cal): ZutalkDesk => {
+      if (!status.ready || (sharedCalendar !== undefined ? !cal.ready : !heldStatus.ready)) return prev;
       const now = ctx.clock.now();
       const me = view.me ?? "";
       const residentSet = new Set(view.residents);
@@ -324,8 +330,11 @@ export function deskOf(ctx: Ctx, Grants: RecordType<GrantBody>): ZutalkModel {
       lastMine = keepMine(lastMine, { cents: mineCents, count: mineCount, until: mineUntil });
       const residents = [...view.residents].sort();
       const coordList = [...coordinators].sort();
-      lastEvents = sameEvents(lastEvents, zutalkEvents(eventsHeld, view));
-      const next: ZutalkDesk = {
+      const nextEvents = sharedCalendar
+        ? new Map(cal.happenings.map((e) => [e.ref, { hosts: e.hosts?.length ? e.hosts : [e.host] }]))
+        : zutalkEvents(eventsHeld, view);
+      lastEvents = sameEvents(lastEvents, nextEvents);
+      return {
         loaded: true,
         city: view.did !== "" ? { id: view.did, name: view.label } : null,
         me,
@@ -342,8 +351,6 @@ export function deskOf(ctx: Ctx, Grants: RecordType<GrantBody>): ZutalkModel {
         grants,
         events: lastEvents,
       };
-      last = keepDesk(last, next);
-      return last;
     },
   );
 

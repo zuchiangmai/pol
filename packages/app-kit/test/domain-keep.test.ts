@@ -1,6 +1,11 @@
 import * as bulletinApp from "@pol-market/bulletin";
+import * as echoApp from "@pol-market/echo";
 import * as eventsApp from "@pol-market/events";
 import * as poapApp from "@pol-market/poap";
+import * as podcastApp from "@pol-market/podcast";
+import * as postApp from "@pol-market/post";
+import * as spacesApp from "@pol-market/spaces";
+import * as zutalkApp from "@pol-market/zutalk";
 import fc from "fast-check";
 import { describe, expect, test } from "vitest";
 import * as appKit from "../src/index.ts";
@@ -124,6 +129,141 @@ describe("domain.events shared read-only projection source", () => {
 
     const queriesAfter = shared.queries.filter((q) => q.type?.startsWith("ev/")).length;
     expect(queriesAfter).toBe(queriesBefore);
+    shared.dispose();
+  });
+
+  test("zutalk, post, podcast, and spaces reuse domain.events.calendar with zero duplicate ev/* queries while keeping standalone offline fallback, and echo drops its duplicate echo.events unit", async () => {
+    const city = "did:zu:city";
+    const ada = "did:zu:ada";
+    const evRef = `${ada}~ev3`;
+
+    const standaloneZutalk = start(zutalkApp, { me: ada, city, residents: [ada], offline: true, hangHost: true });
+    standaloneZutalk.seed(ada, {
+      type: "ev/event",
+      key: "ev3",
+      to: city,
+      body: { title: "独立字幕讨论", start: 1_700_000_000_000, end: 1_700_003_600_000, place: "会议室", about: "" },
+    });
+    await standaloneZutalk.settle();
+    const zutalkAlone = standaloneZutalk.model<{
+      sources: { desk: { getSnapshot(): { loaded: boolean; events: ReadonlyMap<string, { hosts: readonly string[] }> } } };
+    }>("zutalk");
+    expect(zutalkAlone.sources.desk.getSnapshot().loaded).toBe(true);
+    expect(zutalkAlone.sources.desk.getSnapshot().events.get(evRef)?.hosts).toEqual([ada]);
+    standaloneZutalk.dispose();
+
+    const standaloneEcho = start(echoApp, {
+      me: ada,
+      city,
+      residents: [ada],
+      offline: true,
+      hangHost: true,
+      services: { echo: async () => ({}) },
+    });
+    standaloneEcho.seed(ada, {
+      type: "ev/event",
+      key: "ev3",
+      to: city,
+      body: {
+        title: "独立回声夜谈",
+        start: standaloneEcho.ctx.clock.now() - 7_200_000,
+        end: standaloneEcho.ctx.clock.now() - 3_600_000,
+        place: "院子",
+        about: "",
+      },
+    });
+    await standaloneEcho.settle();
+    const echoAloneEvQueries = standaloneEcho.queries.filter((q) => q.type === "ev/*").length;
+    expect(echoAloneEvQueries).toBeLessThanOrEqual(2);
+    expect(
+      standaloneEcho
+        .model<{ sources: { recap: { getSnapshot(): { rows: ReadonlyMap<string, unknown> } } } }>("echo")
+        .sources.recap.getSnapshot()
+        .rows.has(evRef),
+    ).toBe(true);
+    standaloneEcho.dispose();
+
+    const shared = start(eventsApp, {
+      me: ada,
+      city,
+      residents: [ada],
+      roles: ["coordinator"],
+      offline: true,
+      hangHost: true,
+      services: { echo: async () => ({}) },
+    });
+    const startMs = shared.ctx.clock.now() - 7_200_000;
+    shared.seed(ada, {
+      type: "ev/event",
+      key: "ev3",
+      to: city,
+      body: { title: "城邦共学沙龙", start: startMs, end: startMs + 3_600_000, place: "主厅", about: "" },
+    });
+    shared.seed(ada, {
+      type: "space/item",
+      key: "sp1",
+      to: city,
+      body: { name: "录音棚", kind: "room", rule: "open" },
+    });
+    shared.seed(ada, {
+      type: "arc/item",
+      key: "m1",
+      to: city,
+      body: { kind: "note", title: "沙龙纪要", text: "共学记录", event: evRef },
+    });
+    shared.seed(ada, {
+      type: "tape/take",
+      key: "t1",
+      to: city,
+      body: {
+        title: "沙龙录音",
+        event: evRef,
+        start: startMs,
+        parts: [{ n: 0, t0: 0, file: "bafkreiaaa", mime: "audio/webm", size: 128, dur: 5_000, lv: "55" }],
+      },
+    });
+    await shared.settle();
+
+    const evQueriesBefore = shared.queries.filter((q) => q.type?.startsWith("ev/")).length;
+
+    zutalkApp.apply(shared.ctx as never);
+    postApp.apply(shared.ctx as never);
+    podcastApp.apply(shared.ctx as never);
+    spacesApp.apply(shared.ctx as never);
+    await shared.settle();
+
+    const evQueriesAfter = shared.queries.filter((q) => q.type?.startsWith("ev/")).length;
+    expect(evQueriesAfter).toBe(evQueriesBefore);
+
+    const zutalkSnap = shared
+      .model<{ sources: { desk: { getSnapshot(): { events: ReadonlyMap<string, { hosts: readonly string[] }> } } } }>("zutalk")
+      .sources.desk.getSnapshot();
+    expect(zutalkSnap.events.get(evRef)?.hosts).toEqual([ada]);
+
+    const postSnap = shared
+      .model<{ sources: { events: { getSnapshot(): { rows: ReadonlyMap<string, { title: string; materials: readonly string[] }> } } } }>(
+        "post",
+      )
+      .sources.events.getSnapshot();
+    expect(postSnap.rows.get(evRef)?.title).toBe("城邦共学沙龙");
+    expect(postSnap.rows.get(evRef)?.materials).toEqual([`${ada}~m1`, `${ada}~t1`]);
+
+    const podSnap = shared.model<{
+      sources: {
+        events: { getSnapshot(): { rows: ReadonlyMap<string, { title: string; takes: number }> } };
+        studio: { getSnapshot(): { room?: { spaces: readonly { name: string }[] } } };
+      };
+    }>("podcast");
+    expect(podSnap.sources.events.getSnapshot().rows.get(evRef)?.title).toBe("城邦共学沙龙");
+    expect(podSnap.sources.events.getSnapshot().rows.get(evRef)?.takes).toBe(1);
+    expect(podSnap.sources.studio.getSnapshot().room?.spaces.map((r) => r.name)).toEqual(["录音棚"]);
+
+    const spacesSnap = shared
+      .model<{ sources: { board: { getSnapshot(): { loaded: boolean; spaces: readonly { name: string }[] } } } }>("spaces")
+      .sources.board.getSnapshot();
+    expect(spacesSnap.loaded).toBe(true);
+    expect(spacesSnap.spaces.map((s) => s.name)).toEqual(["录音棚"]);
+
     shared.dispose();
   });
 });

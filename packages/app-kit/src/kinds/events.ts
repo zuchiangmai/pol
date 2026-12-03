@@ -8,6 +8,7 @@ import type { AppServices } from "../context.ts";
 import { type Item, type RecordType, record } from "../record.ts";
 import { type Infer, type Schema, s } from "../schema.ts";
 import { defineTable } from "../table.ts";
+import type { SpacePlacesBody } from "./spaces.ts";
 import { NO_LINKS, parseHeld, readV02, type V02Archive, type V02Links, v02FromHeld } from "./v02.ts";
 
 const AgendaPart = s.object({
@@ -833,6 +834,8 @@ export interface DomainCalendarSnap {
   readonly ready: boolean;
   readonly happenings: readonly Happening[];
   readonly unchecked?: ReadonlyMap<string, ReadonlySet<string>>;
+  readonly places?: readonly Item<SpacePlacesBody>[];
+  readonly hereEvent?: (ref: string) => string;
 }
 
 /** Extracts the shared `calendar` `Source` from an optional `domain.events` service when present. */
@@ -840,6 +843,21 @@ export function domainCalendarOf(domainEvents: unknown): Source<DomainCalendarSn
   if (domainEvents === null || typeof domainEvents !== "object") return undefined;
   const candidate = (domainEvents as { readonly calendar?: unknown }).calendar;
   return isSource(candidate) ? (candidate as Source<DomainCalendarSnap>) : undefined;
+}
+
+/** Resolves once the shared `domain.events` calendar source has completed its initial projection pass. */
+export async function domainCalendarReady(calendar: Source<DomainCalendarSnap>): Promise<DomainCalendarSnap> {
+  const now = calendar.getSnapshot();
+  if (now.ready) return now;
+  return new Promise<DomainCalendarSnap>((resolve) => {
+    const stop = calendar.subscribe(() => {
+      const next = calendar.getSnapshot();
+      if (next.ready) {
+        stop();
+        resolve(next);
+      }
+    });
+  });
 }
 
 /** Fold the city's calendar synchronously from a held record slice (pure, no store queries). */

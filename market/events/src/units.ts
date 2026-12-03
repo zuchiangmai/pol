@@ -66,6 +66,8 @@ interface EventsSlice {
   readonly unchecked: (city: CityView) => ReadonlyMap<string, ReadonlySet<string>>;
   readonly spaces: (city: CityView, verifiedHostSince?: ReadonlyMap<string, number>) => FoldedSpaces;
   readonly allowVisitors: (city: CityView) => boolean;
+  readonly hereEvent: (ref: string) => string;
+  readonly spacePlaces: readonly Item<SpacePlacesBody>[];
 }
 
 type EventsEntry =
@@ -302,6 +304,8 @@ export function eventsUnit(city: string): Unit<Paths<EventsEntry>, EventsSlice> 
       return {
         reviews: r.reviews,
         allowVisitors: (view) => visitorsAllowed(view, r.policies),
+        hereEvent: (eventRef) => v02.here(eventRef),
+        spacePlaces,
         calendar: (view, verifiedHostSince) => calendarOf(view, r, verifiedHostSince ? { verifiedHostSince } : undefined),
         unchecked: (view) => uncheckedOf(view, r),
         fold: (view, proofs, verifiedHostSince) =>

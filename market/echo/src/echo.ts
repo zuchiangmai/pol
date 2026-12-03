@@ -1,9 +1,10 @@
 import {
   type AppContext,
-  calendarFromHeld,
   cell,
   checkedIn,
+  type DomainCalendarSnap,
   derive,
+  domainCalendarOf,
   type Happening,
   Hidden,
   hostsOf,
@@ -15,7 +16,6 @@ import {
   reviewersOf,
   sameData,
   localReady as unitReady,
-  v02FromHeld,
 } from "@pol/app-kit";
 import type { EchoChannelId, EchoProviderId } from "@pol/contract/svc/echo";
 import {
@@ -81,9 +81,9 @@ import {
   type WatchBody,
   Watches,
 } from "./records.ts";
-import { echoEventsUnit, echoUnit } from "./units.ts";
+import { echoUnit } from "./units.ts";
 
-type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "data", "svc.echo" | "svc.link" | "svc.ai">;
+type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "data", "svc.echo" | "svc.link" | "svc.ai" | "domain.events">;
 
 interface LinkFacts {
   readonly at?: number;
@@ -375,6 +375,8 @@ function cleanHandles(handles: readonly CreatorHandleBody[] | undefined): Creato
 
 export function echoOf(ctx: Ctx): EchoModel {
   const cityDid = ctx.city.now().did;
+  const sharedCalendar = domainCalendarOf(ctx["domain.events"]);
+  const calendarSource = sharedCalendar ?? cell<DomainCalendarSnap>({ ready: true, happenings: [] });
   const slice = ctx.projections.register(echoUnit(cityDid));
   void ctx.city.refresh().catch(() => undefined);
 
@@ -403,9 +405,9 @@ export function echoOf(ctx: Ctx): EchoModel {
   let last: Echo = EMPTY;
 
   const echo = derive(
-    [slice, slice.status, ctx.city.source, notesCell, serviceCell, jobsCell],
-    (data, status, view, noteOf, svcState, jobs): Echo => {
-      if (!status.ready) return last;
+    [slice, slice.status, ctx.city.source, notesCell, serviceCell, jobsCell, calendarSource],
+    (data, status, view, noteOf, svcState, jobs, cal): Echo => {
+      if (!status.ready || (sharedCalendar !== undefined && !cal.ready)) return last;
       const to = view.did;
       const now = ctx.clock.now();
       const zone = ctx.clock.zone();
@@ -420,7 +422,7 @@ export function echoOf(ctx: Ctx): EchoModel {
         if (residents.has(gn.by)) gardenHandleByDid.set(gn.by, gn.key);
       }
 
-      const allCalendar = data.calendar(view);
+      const allCalendar = sharedCalendar ? cal.happenings : data.calendar(view);
       const standingOn = allCalendar.filter((h) => h.standing === "on").sort((a, b) => b.body.start - a.body.start);
 
       const archiveItems = data.archive(view);
@@ -1014,13 +1016,13 @@ export function echoOf(ctx: Ctx): EchoModel {
     },
   );
 
-  const held = ctx.projections.register(echoEventsUnit(cityDid));
   let lastRecap: EchoRecap = { loaded: false, rows: new Map() };
-  const recap = derive([echo, held, held.status, ctx.city.source], (snap, records, status, view): EchoRecap => {
-    if (snap.loaded !== true || !status.ready) return lastRecap;
+  const recap = derive([echo, slice, slice.status, ctx.city.source, calendarSource], (snap, data, status, view, cal): EchoRecap => {
+    if (snap.loaded !== true || !status.ready || (sharedCalendar !== undefined && !cal.ready)) return lastRecap;
     const rows = new Map<string, EchoRecapRow>();
     if (snap.echoServiceAvailable) {
-      for (const h of calendarFromHeld(records, view, v02FromHeld(records, view.did))) {
+      const happenings = sharedCalendar ? cal.happenings : data.calendar(view);
+      for (const h of happenings) {
         const report = snap.reports.get(h.ref);
         if (report)
           rows.set(h.ref, { event: h.ref, inCity: report.city.total, outside: report.outward.mentions, pending: report.pending.length });

@@ -17,7 +17,7 @@ type WithPool = Sqlite3Like & {
   installOpfsSAHPoolVfs(o: { name: string; directory: string; initialCapacity: number; clearOnInit: boolean }): Promise<Pool>;
 };
 
-const post = (m: WorkerEvent | Reply, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(m, transfer);
+const post = (m: WorkerEvent | Reply, transfer: Transferable[] = []) => self.postMessage(m, { transfer });
 const fail = (code: FailCode, detail?: string) => post({ evt: "fail", code, ...(detail === undefined ? {} : { detail }) });
 
 const hasStore = (): boolean =>
@@ -86,11 +86,11 @@ async function start(uid: string, hexkey: string, check: boolean) {
   if (!(await lock(uid))) return fail("busy");
   lap("lock");
   try {
-    const sqlite3 = (await init({
+    const sqlite3: WithPool = await init({
       locateFile: (p: string) => (p.endsWith(".wasm") ? WASM : p),
       print() {},
       printErr() {},
-    })) as unknown as WithPool;
+    });
     lap("wasm");
     const pool = await sqlite3.installOpfsSAHPoolVfs({
       name: "health",
@@ -121,7 +121,7 @@ async function start(uid: string, hexkey: string, check: boolean) {
         await files.remove(files.path(name));
       } catch {}
     }
-    handlers = createHandlers(db, { files, progress: (p) => post({ evt: "progress", ...p }) }) as unknown as HandlerMap;
+    handlers = Object.fromEntries(Object.entries(createHandlers(db, { files, progress: (p) => post({ evt: "progress", ...p }) })));
     ms.total = Math.round(performance.now() - t0);
     post({ evt: "ready", ms });
     if (check)
@@ -135,7 +135,7 @@ async function start(uid: string, hexkey: string, check: boolean) {
 }
 
 self.onmessage = (ev: MessageEvent) => {
-  const m = ev.data as unknown;
+  const m: unknown = ev.data;
   if (m && typeof m === "object" && "init" in m) {
     const { uid, hexkey, check } = (m as InitMsg).init;
     void start(uid, hexkey, check !== false);

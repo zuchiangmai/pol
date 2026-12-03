@@ -6,7 +6,7 @@ export { types } from "./types.ts";
 export const name = "echo";
 export const inject = {
   required: [...PAGE_SERVICES, "data"],
-  optional: ["svc.echo", "svc.link", "svc.ai"],
+  optional: ["svc.echo", "svc.link", "svc.ai", "domain.events"],
 } as const;
 
 export const grants: Grants = {

@@ -242,8 +242,8 @@ export function podTapeUnit(city: string): Unit<Paths<HeldRecord>, readonly Impo
 }
 
 /** Pure order-invariant fold over visible City Archive and own private Archive materials for `@pol-market/podcast`. */
-export function podMaterialsUnit(city: string): Unit<Paths<HeldRecord>, ArchiveMaterialsFolded> {
-  return archiveMaterialsUnit(city, "podcast.materials");
+export function podMaterialsUnit(city: string, includeEvents = true): Unit<Paths<HeldRecord>, ArchiveMaterialsFolded> {
+  return archiveMaterialsUnit(city, "podcast.materials", includeEvents);
 }
 
 /** The city's event records 播客 reads its events from (calendarFromHeld), under its own key. */
@@ -252,8 +252,8 @@ export function podEventsUnit(city: string): Unit<Paths<HeldRecord>, readonly He
 }
 
 /** Pure order-invariant fold over city space items, holds, reviews and place lists for `@pol-market/podcast`. */
-export function podSpacesUnit(city: string): Unit<Paths<HeldRecord>, SpaceSlice> {
-  return citySpacesUnit(city, "podcast.spaces");
+export function podSpacesUnit(city: string, includeEvents = true): Unit<Paths<HeldRecord>, SpaceSlice> {
+  return citySpacesUnit(city, "podcast.spaces", includeEvents);
 }
 
 /** Pure order-invariant fold over screening form definitions, entries and reviews for `@pol-market/podcast`. */

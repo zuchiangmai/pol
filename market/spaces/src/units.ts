@@ -10,6 +10,7 @@ import {
   DAY_MS,
   type DecisionBody,
   Decisions,
+  type DomainCalendarSnap,
   Edits,
   EMPTY_PATHS,
   type EventBody,
@@ -91,15 +92,12 @@ type SpacesEntry =
   | { readonly tag: "poapClaim"; readonly item: Item<PoapClaimFactBody> }
   | { readonly tag: "poapGrant"; readonly item: Item<PoapGrantFactBody> };
 
-function isRelevant(type: string): boolean {
-  return (
-    type.startsWith("space/") ||
-    type.startsWith("ev/") ||
-    type.startsWith("id/") ||
-    type.startsWith("poap/") ||
-    type === "sola/auto" ||
-    type === LINK_TYPE
-  );
+function isRelevant(type: string, includeEvents: boolean): boolean {
+  if (type.startsWith("space/") || type.startsWith("id/") || type.startsWith("poap/") || type === LINK_TYPE) {
+    return true;
+  }
+  if (!includeEvents) return false;
+  return type.startsWith("ev/") || type === "sola/auto";
 }
 
 function toV02Held(record: HeldRecord): V02Held {
@@ -224,22 +222,26 @@ function decodeSpaceRecord(record: HeldRecord, city: string): SpacesEntry | unde
 }
 
 /** Pure order-invariant fold unit for a city's spaces, policies, check-ins, cohorts, POAP facts, and schedule holds. */
-export function spacesUnit(city: string): Unit<Paths<SpacesEntry>, SpaceSlice> {
+export function spacesUnit(city: string, includeEvents = true): Unit<Paths<SpacesEntry>, SpaceSlice> {
   return {
     key: "spaces.records",
     reads: [
       { to: city, type: "space/*" },
       { to: city, type: "id/*" },
       { to: city, type: "poap/*" },
-      { to: city, type: "ev/*" },
-      { to: city, type: "sola/auto" },
+      ...(includeEvents
+        ? [
+            { to: city, type: "ev/*" },
+            { to: city, type: "sola/auto" },
+            { to: city, by: city, type: "ev/*" },
+          ]
+        : []),
       { to: city, by: city, type: LINK_TYPE },
-      { to: city, by: city, type: "ev/*" },
     ],
     version: 3,
     init: () => EMPTY_PATHS,
     apply(state, rec, draft) {
-      if (rec.header.to !== city || !isRelevant(rec.header.type)) return state;
+      if (rec.header.to !== city || !isRelevant(rec.header.type, includeEvents)) return state;
       return latest(state, rec, (r) => decodeSpaceRecord(r, city), draft);
     },
     retract: retractPath,
@@ -367,8 +369,9 @@ export function spacesUnit(city: string): Unit<Paths<SpacesEntry>, SpaceSlice> {
         policies,
       };
       return {
-        fold: (view: CityView, evalNow?: number) => {
-          const happenings = calendarOf(view, events);
+        fold: (view: CityView, evalNow?: number, sharedCalendar?: DomainCalendarSnap) => {
+          const happenings = sharedCalendar ? sharedCalendar.happenings : calendarOf(view, events);
+          const resolvedPlaces = sharedCalendar ? (sharedCalendar.places ?? placesList) : placesList;
           const cohorts0 = foldCohorts(view, {
             badges,
             grants: badgeGrants,
@@ -387,7 +390,7 @@ export function spacesUnit(city: string): Unit<Paths<SpacesEntry>, SpaceSlice> {
             checkins: spaceCheckins,
             cohorts: cohorts0,
             events: happenings,
-            places: placesList,
+            places: resolvedPlaces,
           });
           if (evalNow === undefined) return pass1;
 
@@ -415,7 +418,7 @@ export function spacesUnit(city: string): Unit<Paths<SpacesEntry>, SpaceSlice> {
             cohorts: cohortsFinal,
             cooldownAfterMs: evalNow,
             events: happenings,
-            places: placesList,
+            places: resolvedPlaces,
           });
         },
       };

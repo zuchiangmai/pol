@@ -7,7 +7,7 @@ export const name = "spaces";
 
 export const inject = {
   required: [...PAGE_SERVICES],
-  optional: ["files", "data", "random"],
+  optional: ["files", "data", "random", "domain.events"],
 } as const;
 
 export const grants: Grants = {

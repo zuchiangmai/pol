@@ -200,7 +200,7 @@ function cursor(v: unknown): Cursor {
 
 function readMsg(bytes: Uint8Array): Msg {
   try {
-    const v = JSON.parse(utf8d.decode(bytes)) as unknown;
+    const v: unknown = JSON.parse(utf8d.decode(bytes));
     if (!isObj(v) || typeof v.t !== "string") throw new Error();
     switch (v.t) {
       case "hello": {

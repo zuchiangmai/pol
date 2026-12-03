@@ -2,8 +2,12 @@ import {
   type AppContext,
   calendarFromHeld,
   cell,
+  type DomainCalendarSnap,
   derive,
+  domainCalendarOf,
+  domainCalendarReady,
   eventDraftTag,
+  type HeldRecord,
   localReady,
   newKey,
   type PAGE_SERVICES,
@@ -69,7 +73,7 @@ import { MAX_POST_IMAGE_BYTES, MAX_POST_VIDEO_BYTES, SOCIAL_UPLOAD_CHUNK_BYTES, 
 import { formatXPosts, measureXPost } from "./x-text.ts";
 
 type PostRequired = (typeof PAGE_SERVICES)[number] | "data" | "files" | "pod";
-type PostOptional = "svc.x" | "svc.ins" | "svc.fb" | "svc.bsky" | "svc.farcaster" | "svc.ai";
+type PostOptional = "svc.x" | "svc.ins" | "svc.fb" | "svc.bsky" | "svc.farcaster" | "svc.ai" | "domain.events";
 export type PostCtx = AppContext<PostRequired, PostOptional>;
 
 const SLOT_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -326,11 +330,15 @@ interface LocalState {
 
 export function postStudio(ctx: PostCtx): PostModel {
   const initialCity = ctx.city.now().did;
+  const sharedCalendar = domainCalendarOf(ctx["domain.events"]);
+  const calendarSource = sharedCalendar ?? cell<DomainCalendarSnap>({ ready: true, happenings: [] });
   const notesSlice = ctx.projections.register(postNotesUnit(initialCity));
   const noteKeysSlice = ctx.projections.register(postNoteKeysUnit(initialCity));
-  const materialsSlice = ctx.projections.register(postMaterialsUnit(initialCity));
+  const materialsSlice = ctx.projections.register(postMaterialsUnit(initialCity, sharedCalendar === undefined));
   const grantsSlice = ctx.projections.register(socialGrantsUnit(initialCity));
-  const eventsSlice = ctx.projections.register(postEventsUnit(initialCity));
+  const eventsSlice = sharedCalendar ? undefined : ctx.projections.register(postEventsUnit(initialCity));
+  const fallbackEventsHeld = eventsSlice ?? cell<readonly HeldRecord[]>([]);
+  const fallbackEventsStatus = eventsSlice?.status ?? cell({ ready: true });
   void ctx.city.refresh().catch(() => {});
 
   const authKindOf = (platform: SocialPlatform): string =>
@@ -780,13 +788,13 @@ export function postStudio(ctx: PostCtx): PostModel {
   if (stopHearing) ctx.effect(() => stopHearing, "post.services");
 
   const studio = derive(
-    [notesSlice, materialsSlice, grantsSlice, ctx.city.source, localCell, accountRows],
-    (allNotes, matFold, rawGrants, cityView, loc, rows): PostSnapshot => {
+    [notesSlice, materialsSlice, grantsSlice, ctx.city.source, localCell, accountRows, calendarSource],
+    (allNotes, matFold, rawGrants, cityView, loc, rows, cal): PostSnapshot => {
       const me = cityView.me;
       const city = cityView.did ?? "";
       const posted = me ? allNotes.filter((n) => n.by === me) : allNotes;
       const now = ctx.clock.now();
-      const resolved = matFold.resolve(cityView);
+      const resolved = matFold.resolve(cityView, sharedCalendar ? cal : undefined);
       const grants = resolveSocialGrants(rawGrants, cityView);
       const sharedKeys = new Set(grants.map((g) => `${g.platform}\u0000${g.holder}\u0000${g.account}`));
       const withShared = (list: readonly PlatformStatus[]): PlatformStatus[] =>
@@ -844,34 +852,38 @@ export function postStudio(ctx: PostCtx): PostModel {
   });
 
   let lastEvents: PostEvents = { loaded: false, rows: new Map() };
-  const events = derive([eventsSlice, eventsSlice.status, materialsSlice, ctx.city.source], (held, status, matFold, cityView) => {
-    if (!status.ready) return lastEvents;
-    const readable = new Map<string, string[]>();
-    for (const m of matFold.resolve(cityView).archiveMaterials) {
-      if (m.source !== "archive" || !m.eventRef) continue;
-      const list = readable.get(m.eventRef) ?? [];
-      list.push(m.ref);
-      readable.set(m.eventRef, list);
-    }
-    const rows = new Map<string, PostEventRow>();
-    for (const h of calendarFromHeld(held, cityView, v02FromHeld(held, cityView.did))) {
-      const row: PostEventRow = {
-        event: h.ref,
-        title: h.body.title,
-        start: h.body.start,
-        end: h.body.end,
-        place: h.body.place,
-        ...(h.body.tz ? { tz: h.body.tz } : {}),
-        cancelled: h.standing === "cancelled",
-        materials: readable.get(h.ref) ?? [],
-      };
-      const was = lastEvents.rows.get(h.ref);
-      rows.set(h.ref, was && sameEventRow(was, row) ? was : row);
-    }
-    const kept = lastEvents.loaded && rows.size === lastEvents.rows.size && [...rows].every(([k, v]) => lastEvents.rows.get(k) === v);
-    if (!kept) lastEvents = { loaded: true, rows };
-    return lastEvents;
-  });
+  const events = derive(
+    [fallbackEventsHeld, fallbackEventsStatus, materialsSlice, ctx.city.source, calendarSource],
+    (held, status, matFold, cityView, cal) => {
+      if (sharedCalendar ? !cal.ready : !status.ready) return lastEvents;
+      const readable = new Map<string, string[]>();
+      for (const m of matFold.resolve(cityView, sharedCalendar ? cal : undefined).archiveMaterials) {
+        if (m.source !== "archive" || !m.eventRef) continue;
+        const list = readable.get(m.eventRef) ?? [];
+        list.push(m.ref);
+        readable.set(m.eventRef, list);
+      }
+      const rows = new Map<string, PostEventRow>();
+      const happenings = sharedCalendar ? cal.happenings : calendarFromHeld(held, cityView, v02FromHeld(held, cityView.did));
+      for (const h of happenings) {
+        const row: PostEventRow = {
+          event: h.ref,
+          title: h.body.title,
+          start: h.body.start,
+          end: h.body.end,
+          place: h.body.place,
+          ...(h.body.tz ? { tz: h.body.tz } : {}),
+          cancelled: h.standing === "cancelled",
+          materials: readable.get(h.ref) ?? [],
+        };
+        const was = lastEvents.rows.get(h.ref);
+        rows.set(h.ref, was && sameEventRow(was, row) ? was : row);
+      }
+      const kept = lastEvents.loaded && rows.size === lastEvents.rows.size && [...rows].every(([k, v]) => lastEvents.rows.get(k) === v);
+      if (!kept) lastEvents = { loaded: true, rows };
+      return lastEvents;
+    },
+  );
 
   const putDraft = async (draft: PostDraft): Promise<void> => {
     const cleaned = cleanDraft(draft, ctx.clock.now());
@@ -1045,7 +1057,7 @@ export function postStudio(ctx: PostCtx): PostModel {
   const readQuotesInternal = async (itemId: string): Promise<readonly TapeQuote[]> => {
     const cached = localCell.getSnapshot().tapeQuotes[itemId];
     if (cached && cached.length > 0) return cached;
-    const resolved = materialsSlice.getSnapshot().resolve(ctx.city.now());
+    const resolved = materialsSlice.getSnapshot().resolve(ctx.city.now(), sharedCalendar?.getSnapshot());
     const take = resolved.takesByItemId.get(itemId);
     if (!take) return [];
     let transcript: ReturnType<typeof readTranscript>;
@@ -1871,7 +1883,8 @@ export function postStudio(ctx: PostCtx): PostModel {
 
     async createEventDraft({ event, kind, refs, link }) {
       await loaded;
-      await localReady(eventsSlice).catch(() => {});
+      if (eventsSlice) await localReady(eventsSlice).catch(() => {});
+      else if (sharedCalendar) await domainCalendarReady(sharedCalendar).catch(() => {});
       const row = events.getSnapshot().rows.get(event);
       if (!row) throw refusal("这场活动没有开启发布");
       const id = eventDraftId(kind, event);

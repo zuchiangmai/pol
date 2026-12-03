@@ -2,19 +2,16 @@ import {
   archiveFilesFromHeld,
   archiveFromHeld,
   type CityView,
-  calendar,
-  Edits,
+  calendarFromHeld,
   EMPTY_PATHS,
   type EventBody,
   Events,
   entriesOf,
-  eventHeldUnit,
   type FileMaterial,
   FileMaterials,
   type Happening,
   type HeldRecord,
   HostLists,
-  IntakeGrants,
   type Item,
   Joins,
   latest,
@@ -23,7 +20,6 @@ import {
   Pages,
   type Paths,
   parseHeld,
-  Reviews,
   retractPath,
   Seen,
   type SitePage,
@@ -136,10 +132,7 @@ export function echoUnit(city: string): Unit<Paths<HeldRecord>, EchoSlice> {
       const realEvents = parseHeld(all, Events, city);
       const realJoins = parseHeld(all, Joins, city);
       const seen = parseHeld(all, Seen, city);
-      const reviews = parseHeld(all, Reviews, city);
-      const edits = parseHeld(all, Edits, city);
       const realHosts = parseHeld(all, HostLists, city);
-      const grants = parseHeld(all, IntakeGrants, city);
       const events = v02.with(Events, realEvents);
       const joins = v02.with(Joins, realJoins);
       const hosts = v02.with(HostLists, realHosts);
@@ -148,14 +141,7 @@ export function echoUnit(city: string): Unit<Paths<HeldRecord>, EchoSlice> {
         joins,
         seen,
         hosts,
-        calendar: (view) =>
-          calendar(view, events, joins, seen, reviews, {
-            edits,
-            hosts,
-            links: v02.links,
-            listedBefore: (event) => v02.listedBefore(event),
-            grants,
-          }),
+        calendar: (view) => calendarFromHeld(all, view, v02),
         archive: (view) => archiveFromHeld(all, view, v02),
         archiveFiles: (view) => archiveFilesFromHeld(all, view),
         files: parseHeld(all, FileMaterials, city),
@@ -178,9 +164,4 @@ export function echoUnit(city: string): Unit<Paths<HeldRecord>, EchoSlice> {
       };
     },
   };
-}
-
-/** The city's event records 传播回声 reads its events from (calendarFromHeld), under its own key. */
-export function echoEventsUnit(city: string): Unit<Paths<HeldRecord>, readonly HeldRecord[]> {
-  return eventHeldUnit(city, "echo.events");
 }

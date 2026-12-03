@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
@@ -36,6 +36,11 @@ function fixture(files: Record<string, string>, exempt: ExplicitExempt[] = []): 
 }
 
 describe("explicitness matchers", () => {
+  test("repository check-explicit-exempt.json has reached zero legacy exemptions", () => {
+    const raw = JSON.parse(readFileSync(join(import.meta.dirname, "check-explicit-exempt.json"), "utf8")) as unknown[];
+    expect(raw).toEqual([]);
+  });
+
   test("counts as unknown outside line comments", () => {
     expect(countAsUnknown("const x = a as unknown as B;\n// as unknown comment\nconst y = c as unknown;")).toBe(2);
   });

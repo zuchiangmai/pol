@@ -673,7 +673,13 @@ export function eventsBundleOf(ctx: Ctx): {
       const verifiedHostSince = formStatus.ready
         ? verifiedHostSinceOf(formData.fold(view).entries, verifiedEventSignalsOf(data.reviews, reviewersOf(view)))
         : undefined;
-      return { ready: true, happenings: data.calendar(view, verifiedHostSince), unchecked: data.unchecked(view) };
+      return {
+        ready: true,
+        happenings: data.calendar(view, verifiedHostSince),
+        unchecked: data.unchecked(view),
+        places: data.spacePlaces,
+        hereEvent: data.hereEvent,
+      };
     },
   );
 

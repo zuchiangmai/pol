@@ -9,6 +9,6 @@ export default defineConfig({
     // had not touched them. A test that needs the second try is named in the run's summary. Not so on a person's
     // machine, where a failure should be seen at once.
     retry: process.env.CI ? 1 : 0,
-    exclude: [...configDefaults.exclude, ".worktrees/**", ".claude/**"],
+    exclude: [...configDefaults.exclude, ".worktrees/**", ".delta/**", ".claude/**"],
   },
 });
