@@ -161,6 +161,7 @@ export interface StudioArticle {
   readonly summary: string;
   readonly html: string;
   readonly enabled: boolean;
+  readonly pinned?: boolean;
 }
 
 /** One curation entry (from Archive channels or picked materials) baked into the static site. */
@@ -179,6 +180,7 @@ export interface StudioCuration {
   readonly title: string;
   readonly note: string;
   readonly enabled: boolean;
+  readonly pinned?: boolean;
   readonly channelRef?: string;
   readonly items: readonly StudioCurationItem[];
 }
@@ -209,6 +211,10 @@ export interface StudioProfile {
   readonly secArticlesTitle: string;
   readonly secCurationsTitle: string;
   readonly secEventsTitle: string;
+  readonly avatarPath?: string;
+  readonly avatarCid?: string;
+  readonly avatarMime?: string;
+  readonly avatarSize?: number;
 }
 
 /** Device-local AI static studio state persisted in `ctx.data` (`garden/studio`). */
@@ -224,6 +230,7 @@ export interface StudioDraft {
   readonly postTemplate: string;
   readonly externalHtml?: string;
   readonly profile: StudioProfile;
+  readonly links?: readonly CardLink[];
   readonly textOverrides: Readonly<Record<string, string>>;
   readonly articles: readonly StudioArticle[];
   readonly curations: readonly StudioCuration[];
@@ -402,6 +409,7 @@ export interface Garden {
   readonly materialChannels: readonly MaterialChannel[];
   readonly studioCanUndo: boolean;
   readonly studioCanRedo: boolean;
+  readonly studioMediaUrls: Readonly<Record<string, string>>;
   readonly shown: Shown;
   readonly pub: Published | null;
   readonly mine: Published | Unpublished | null;
@@ -455,6 +463,8 @@ export interface GardenModel {
   importStudioFiles(files: readonly SiteFile[]): Promise<void>;
   /** Updates the city's featured garden handles (`garden/featured`, office holders only). */
   setFeatured(handles: readonly string[]): Promise<void>;
+  /** Stores an avatar or inline article image locally for static studio preview and `/media/*` baking. */
+  keepStudioMedia(bytes: Uint8Array, mime: string): Promise<{ readonly path: string; readonly cid: string; readonly size: number }>;
   /** Loads timestamped quotes for an Archive audio material item. */
   loadTapeQuotes(itemId: string): Promise<readonly TapeQuote[]>;
 

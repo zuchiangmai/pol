@@ -221,7 +221,7 @@ function CardSheet({ env, mode, done }: Common & { readonly mode: "publish" | "s
     }
   };
 
-  const sheetTitle = justPublished ? t("已发布") : isStaticConfirm ? t("发布独立网页") : showPublishBtn ? t("发布花园") : t("我的花园名片");
+  const sheetTitle = justPublished ? t("已发布") : showPublishBtn ? t("发布花园") : t("我的花园名片");
 
   const space = g.space;
   const pct = space && space.quota > 0 ? Math.min(100, Math.round((space.used / space.quota) * 100)) : 0;

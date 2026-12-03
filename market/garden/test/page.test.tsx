@@ -195,7 +195,7 @@ test("in a closed city the hall, the editor and the webpage studio show what is 
   expect(upload.querySelector(".dr-closed")).toBeNull();
 });
 
-test("unified studio topbar switches between Write and Webpage modes and studio supports AI chat, content modules, and Tiptap article writer", async () => {
+test("creator studio unifies Home, Write, and Style without dual-track header switches and opens Tiptap writer with reader preview", async () => {
   const asked: unknown[][] = [];
   const box = await page(
     "studio",
@@ -215,24 +215,25 @@ test("unified studio topbar switches between Write and Webpage modes and studio 
     undefined,
     asked,
   );
-  expect([...box.querySelectorAll(".dr-mode-tab")].map((el) => el.textContent)).toEqual(["写作", "网页"]);
-  expect(box.querySelector(".dr-mode-tab.active")?.textContent).toBe("网页");
-  expect([...box.querySelectorAll(".gs-mod-tab")].map((el) => el.textContent?.replace(/\d+$/, ""))).toEqual([
-    "AI 对话",
-    "文章",
-    "策展",
-    "活动",
-  ]);
-  expect(box.querySelector(".dr-ai-card .dr-ai-title")?.textContent).toContain("用 AI 协作做一个专属网页");
+  expect(box.querySelector(".dr-mode-switch")).toBeNull();
+  expect([...box.querySelectorAll(".gs-mod-tab")].map((el) => el.textContent?.replace(/\d+$/, ""))).toEqual(["主页", "写文章", "风格"]);
+  expect(box.querySelector(".gs-composer")).toBeNull();
+  expect(box.textContent).toContain("清迈声音漫步");
+
+  await press(box, "写新文章");
+  expect(box.querySelector(".gs-writer-desk")).not.toBeNull();
+  expect(box.querySelector(".gs-tiptap-surface .tiptap")).not.toBeNull();
+  await press(box, "预览读者视角");
+  expect(box.querySelector(".gs-writer-desk .gs-site-iframe")).not.toBeNull();
+  await press(box, "继续写字");
+  await press(box, "返回主页预览");
+  expect(box.querySelector(".gs-writer-desk")).toBeNull();
+
+  await press(box, "风格");
+  expect(box.querySelector(".gs-composer")).not.toBeNull();
   expect(box.querySelector(".dr-ai-prompt")).toBeNull();
   await press(box, "查看提示词");
   expect(box.querySelector(".dr-ai-prompt")?.textContent).toContain(".zip");
-
-  await press(box, "写文章");
-  expect(box.querySelector(".gs-writer-desk")).not.toBeNull();
-  expect(box.querySelector(".gs-tiptap-surface .tiptap")).not.toBeNull();
-  await press(box, "回到首页预览");
-  expect(box.querySelector(".gs-writer-desk")).toBeNull();
 });
 
 test("a block's menu turns a paragraph into a heading, and the slash menu puts a divider in", async () => {

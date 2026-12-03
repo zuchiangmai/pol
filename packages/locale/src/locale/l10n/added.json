@@ -11014,6 +11014,482 @@
     {
       "s": "仅协调员或策展人可设置精选花园",
       "en": "Only coordinators or curators can feature gardens"
+    },
+    {
+      "s": "打开新版花园工作台",
+      "en": "Open Garden Studio"
+    },
+    {
+      "s": "借鉴风格",
+      "en": "Borrow Style"
+    },
+    {
+      "s": "已保存修改",
+      "en": "Changes saved"
+    },
+    {
+      "s": "删除这篇文章？",
+      "en": "Delete this essay?"
+    },
+    {
+      "s": "删除后可以通过顶部撤回按钮找回。",
+      "en": "You can restore it using the Undo button at the top."
+    },
+    {
+      "s": "头像已更新",
+      "en": "Avatar updated"
+    },
+    {
+      "s": "请输入有效的网址（如 https://...）",
+      "en": "Please enter a valid URL (such as https://...)"
+    },
+    {
+      "s": "花园已发布",
+      "en": "Garden published"
+    },
+    {
+      "s": "已导入自定义网页，点击右侧文字即可微调",
+      "en": "Custom webpage imported. Click any text on the right to fine-tune it."
+    },
+    {
+      "s": "已读取简历文字（仅在本机处理）",
+      "en": "Extracted resume text locally on your device"
+    },
+    {
+      "s": "已下载网站备份包",
+      "en": "Downloaded site backup (.zip)"
+    },
+    {
+      "s": "预览公开效果",
+      "en": "Preview Public Site"
+    },
+    {
+      "s": "分享与名片二维码",
+      "en": "Share & QR Card"
+    },
+    {
+      "s": "撤回上一步",
+      "en": "Undo Last Step"
+    },
+    {
+      "s": "导出网站备份 (.zip)",
+      "en": "Export Site Backup (.zip)"
+    },
+    {
+      "s": "打开经典信纸页",
+      "en": "Open Classic Stationery"
+    },
+    {
+      "s": "已加入参考资料",
+      "en": "Added to references"
+    },
+    {
+      "s": "已添加到策展单",
+      "en": "Added to curation"
+    },
+    {
+      "s": "我的推荐单",
+      "en": "My Picks"
+    },
+    {
+      "s": "已新建策展单，可填写标题和推荐语",
+      "en": "Created curation list — add a title and note"
+    },
+    {
+      "s": "未发布更改",
+      "en": "Unpublished changes"
+    },
+    {
+      "s": "花园工作台",
+      "en": "Garden Studio"
+    },
+    {
+      "s": "编辑我的花园",
+      "en": "Edit My Garden"
+    },
+    {
+      "s": "看页面效果",
+      "en": "View Page"
+    },
+    {
+      "s": "花园栏目",
+      "en": "Garden Sections"
+    },
+    {
+      "s": "主页",
+      "en": "Home"
+    },
+    {
+      "s": "风格",
+      "en": "Style"
+    },
+    {
+      "s": "当前使用自定义导入网页。点击右侧文字可直接修改，或切回智能模板。",
+      "en": "Using an imported custom webpage. Click text on the right to edit, or switch back to a template."
+    },
+    {
+      "s": "切回模板",
+      "en": "Use Template"
+    },
+    {
+      "s": "我的名片",
+      "en": "My Card"
+    },
+    {
+      "s": "一句近况或所在城市（选填）",
+      "en": "Current focus or city (optional)"
+    },
+    {
+      "s": "近况或城市",
+      "en": "Focus or city"
+    },
+    {
+      "s": "写一两句介绍，让来访的人认识你…",
+      "en": "Write a short bio so visitors know who you are…"
+    },
+    {
+      "s": "个人简介",
+      "en": "Bio"
+    },
+    {
+      "s": "添加社交链接",
+      "en": "Add Social Link"
+    },
+    {
+      "s": "名称（如 GitHub / 小红书）",
+      "en": "Label (e.g. GitHub / X)"
+    },
+    {
+      "s": "链接名称",
+      "en": "Link label"
+    },
+    {
+      "s": "链接网址",
+      "en": "Link URL"
+    },
+    {
+      "s": "文章与随笔",
+      "en": "Essays & Notes"
+    },
+    {
+      "s": "还没有文章。写下的长文会收录在你的花园主页里。",
+      "en": "No essays yet. Anything you write appears on your garden home."
+    },
+    {
+      "s": "未命名草稿",
+      "en": "Untitled draft"
+    },
+    {
+      "s": "草稿",
+      "en": "Draft"
+    },
+    {
+      "s": "查看全部 {n} 篇文章",
+      "en": "View all {n} essays"
+    },
+    {
+      "s": "我的策展",
+      "en": "My Curations"
+    },
+    {
+      "s": "挑选素材",
+      "en": "Pick Items"
+    },
+    {
+      "s": "来自档案馆专题，共 {n} 条内容",
+      "en": "From Archive channel · {n} items"
+    },
+    {
+      "s": "把档案馆里的好文章、录音摘句整理成你的推荐单。",
+      "en": "Curate favorite Archive posts and audio quotes into personal reading lists."
+    },
+    {
+      "s": "{n} 条推荐",
+      "en": "{n} picks"
+    },
+    {
+      "s": "置顶策展",
+      "en": "Pin curation"
+    },
+    {
+      "s": "置顶",
+      "en": "Pin"
+    },
+    {
+      "s": "公开",
+      "en": "Public"
+    },
+    {
+      "s": "编辑",
+      "en": "Edit"
+    },
+    {
+      "s": "策展单标题…",
+      "en": "Curation title…"
+    },
+    {
+      "s": "策展标题",
+      "en": "Curation title"
+    },
+    {
+      "s": "写几句你的推荐理由…",
+      "en": "Why you recommend these…"
+    },
+    {
+      "s": "推荐理由",
+      "en": "Recommendation note"
+    },
+    {
+      "s": "移除条目",
+      "en": "Remove item"
+    },
+    {
+      "s": "继续添加素材",
+      "en": "Add More Items"
+    },
+    {
+      "s": "我主持的活动",
+      "en": "Events I Hosted"
+    },
+    {
+      "s": "你在「活动」里发起或主持过的聚会，会自动出现在这里供你勾选展示。",
+      "en": "Gatherings you host in Events appear here automatically so you can feature them."
+    },
+    {
+      "s": "补充一句你的主持角色或回顾…",
+      "en": "Add a short note on your role or recap…"
+    },
+    {
+      "s": "活动备注",
+      "en": "Event note"
+    },
+    {
+      "s": "文章目录",
+      "en": "All Essays"
+    },
+    {
+      "s": "还没有文章，点击右上角「写新文章」即可开始动笔。",
+      "en": "No essays yet — tap New Essay to start writing."
+    },
+    {
+      "s": "置顶文章",
+      "en": "Pin essay"
+    },
+    {
+      "s": "正在借鉴 @{author} 的版式气质（仅参考排版，不复制对方内容）",
+      "en": "Borrowing layout vibe from @{author} (layout only, never their personal content)"
+    },
+    {
+      "s": "精选版式",
+      "en": "Curated Styles"
+    },
+    {
+      "s": "让 AI 定制风格",
+      "en": "Customize Style with AI"
+    },
+    {
+      "s": "AI 在线",
+      "en": "AI Ready"
+    },
+    {
+      "s": "预设匹配",
+      "en": "Smart Presets"
+    },
+    {
+      "s": "发一段自我介绍、贴上简历，或者描述你想要的氛围（比如水墨、海面夜色、极简留白），我会为你调整整站气质。",
+      "en": "Share a short intro, attach a resume, or describe the mood you want — I’ll tailor your site’s look and feel."
+    },
+    {
+      "s": "高级：导入自定义网页或用外部 AI 制作",
+      "en": "Advanced: Import custom HTML or build with external AI"
+    },
+    {
+      "s": "如果你用 Claude Code、Codex 等工具做好了网页，可以直接导入 .html 或 .zip。",
+      "en": "Built a site in Claude Code or Codex? Import your .html or .zip directly."
+    },
+    {
+      "s": "导入网页 (.html / .zip)",
+      "en": "Import Webpage (.html / .zip)"
+    },
+    {
+      "s": "复制建站提示词",
+      "en": "Copy Site Prompt"
+    },
+    {
+      "s": "移除参考资料",
+      "en": "Remove reference"
+    },
+    {
+      "s": "说说你想要的氛围，或粘贴一段自我介绍…",
+      "en": "Describe the mood you want, or paste a short self-intro…"
+    },
+    {
+      "s": "风格描述",
+      "en": "Style prompt"
+    },
+    {
+      "s": "引用素材",
+      "en": "Cite Archive"
+    },
+    {
+      "s": "简历 PDF",
+      "en": "Resume PDF"
+    },
+    {
+      "s": "生成风格",
+      "en": "Apply Style"
+    },
+    {
+      "s": "个人花园实时画布",
+      "en": "Live Garden Canvas"
+    },
+    {
+      "s": "当前为只读预览",
+      "en": "Read-only preview"
+    },
+    {
+      "s": "点击页面上的文字可直接修改",
+      "en": "Click any text on the page to edit directly"
+    },
+    {
+      "s": "我的花园预览",
+      "en": "My Garden Preview"
+    },
+    {
+      "s": "插入链接",
+      "en": "Insert Link"
+    },
+    {
+      "s": "移动端快捷操作",
+      "en": "Mobile quick actions"
+    },
+    {
+      "s": "选择参考素材",
+      "en": "Choose Reference Material"
+    },
+    {
+      "s": "从档案馆挑选推荐内容",
+      "en": "Pick Items from Archive"
+    },
+    {
+      "s": "已选 {n} 条内容",
+      "en": "{n} selected"
+    },
+    {
+      "s": "完成添加",
+      "en": "Add Selected"
+    },
+    {
+      "s": "加入参考",
+      "en": "Use as Reference"
+    },
+    {
+      "s": "加入推荐",
+      "en": "Add to Picks"
+    },
+    {
+      "s": "公开效果预览",
+      "en": "Public Site Preview"
+    },
+    {
+      "s": "回到花园首页",
+      "en": "Back to Home"
+    },
+    {
+      "s": "返回编辑",
+      "en": "Back to Studio"
+    },
+    {
+      "s": "从这里开始写正文…",
+      "en": "Start writing here…"
+    },
+    {
+      "s": "返回主页预览",
+      "en": "Back to Home"
+    },
+    {
+      "s": "插入图片",
+      "en": "Insert Image"
+    },
+    {
+      "s": "继续写字",
+      "en": "Keep Writing"
+    },
+    {
+      "s": "预览读者视角",
+      "en": "Reader View"
+    },
+    {
+      "s": "主页公开",
+      "en": "Public on Home"
+    },
+    {
+      "s": "仅存草稿",
+      "en": "Draft Only"
+    },
+    {
+      "s": "已置顶",
+      "en": "Pinned"
+    },
+    {
+      "s": "网址后缀",
+      "en": "URL slug"
+    },
+    {
+      "s": "改网址",
+      "en": "Edit URL"
+    },
+    {
+      "s": "草稿自动保存",
+      "en": "Saved automatically"
+    },
+    {
+      "s": "写下文章标题…",
+      "en": "Essay title…"
+    },
+    {
+      "s": "一句话导语（选填，显示在主页文章列表里）…",
+      "en": "Short subtitle (optional, shown on your home page)…"
+    },
+    {
+      "s": "素雅信纸",
+      "en": "Warm Stationery"
+    },
+    {
+      "s": "温润米白纸面与经典衬线排版，适合安静写随笔与长信",
+      "en": "Warm ivory paper and classic serif typography for essays and letters"
+    },
+    {
+      "s": "宣纸水系",
+      "en": "River Scroll"
+    },
+    {
+      "s": "手工宣纸底纹、水墨河网与朱砂闲章，东方书卷气质",
+      "en": "Handmade xuan paper, river linework, and cinnabar seal"
+    },
+    {
+      "s": "海平线夜色",
+      "en": "Night Horizon"
+    },
+    {
+      "s": "暮色暖阳海面与深海夜读底色，安静深邃",
+      "en": "Warm horizon sun over deep maritime twilight"
+    },
+    {
+      "s": "时光刻度",
+      "en": "Chrono Grid"
+    },
+    {
+      "s": "暖灰石纹纸、几何星轨图与等宽排版，清爽克制",
+      "en": "Warm stone paper, orbital geometry, and crisp monospace"
+    },
+    {
+      "s": "七成留白",
+      "en": "Quiet Void"
+    },
+    {
+      "s": "大尺度建筑感留白与纤细分割线，干净松弛",
+      "en": "Generous architectural whitespace and fine hairline dividers"
     }
   ],
   "clock": [

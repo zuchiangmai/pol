@@ -17,7 +17,7 @@ import {
 } from "@pol/app-kit";
 import { type BlobRef, isValueMap, type ValueMap } from "@pol/zu";
 import { applyPatches, enablePatches, type Patch, produceWithPatches } from "immer";
-import { dataUrlBytes } from "./bytes.ts";
+import { bytesToDataUrl, dataUrlBytes } from "./bytes.ts";
 import {
   bare,
   blocksText,
@@ -190,12 +190,42 @@ function stripTagsToPlain(html: string): string {
     .trim();
 }
 
+const DEFAULT_TAGLINES = new Set([
+  "",
+  "在这里记录真实思考、文章、策展与主持的活动。",
+  "在这里记录我的近况、随笔、策展与在城邦主持的活动。",
+]);
+
+function mediaExtForMime(mime: string): string {
+  const clean = mime.toLowerCase();
+  if (clean.includes("webp")) return "webp";
+  if (clean.includes("jpeg") || clean.includes("jpg")) return "jpg";
+  if (clean.includes("gif")) return "gif";
+  if (clean.includes("svg")) return "svg";
+  if (clean.includes("avif")) return "avif";
+  return "png";
+}
+
+function extractIntroFallback(cur: StudioDraft, prompt: string): Partial<StudioDraft["profile"]> {
+  const text = prompt.trim();
+  if (!text) return {};
+  const patch: { name?: string; tagline?: string } = {};
+  const m = /^(?:我叫|名字是|My name is|我是(?!一[位个名]|做|在|研究|负责))\s*([^\s，,。！!；;\n]{1,24})/i.exec(text);
+  if (m?.[1]) patch.name = m[1].trim();
+  if (DEFAULT_TAGLINES.has(cur.profile.tagline.trim()) && text.length >= 12 && !/^(?:换成|改成|切换|变成|想要)/.test(text)) {
+    const firstSentence = text.split(/\n+/)[0]?.trim().slice(0, 240);
+    if (firstSentence) patch.tagline = firstSentence;
+  }
+  return patch;
+}
+
 function pickLocalFallbackStyle(prompt: string, inspireDna?: string): (typeof FOUNDATION_STYLES)[number] {
   const combined = `${prompt} ${inspireDna ?? ""}`;
-  if (/海|太阳|日照|昼夜|dark|sea|horizon|ray/i.test(combined)) return styleById("horizon");
-  if (/倒计时|细胞|几何|刻度|mono|chrono|ivan/i.test(combined)) return styleById("chrono");
-  if (/留白|极简|白|void|minimal|tank/i.test(combined)) return styleById("void");
-  return styleById("folio");
+  if (/海|太阳|日照|昼夜|夜|深色|dark|sea|horizon|ray/i.test(combined)) return styleById("horizon");
+  if (/倒计时|细胞|几何|刻度|网格|mono|chrono|ivan/i.test(combined)) return styleById("chrono");
+  if (/留白|极简|白|建筑|void|minimal|tank/i.test(combined)) return styleById("void");
+  if (/宣纸|水墨|河|古籍|手卷|书脊|茶|东方|folio|andy/i.test(combined)) return styleById("folio");
+  return styleById("letter");
 }
 
 export function gardenOf(ctx: Ctx, files: Files): GardenModel {
@@ -349,6 +379,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
 
   let studio: StudioDraft = defaultStudioDraft({ now: ctx.clock.now() });
   let studioKept = false;
+  let studioMediaUrls: Readonly<Record<string, string>> = {};
   const studioPast: { readonly patches: Patch[]; readonly inversePatches: Patch[] }[] = [];
   let studioFuture: { readonly patches: Patch[]; readonly inversePatches: Patch[] }[] = [];
   let lastStudioKey = "";
@@ -391,6 +422,12 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     const card = owner.card?.body;
     const name = card?.name?.trim() || handle() || studio.profile.name;
     const bio = card?.bio?.trim() || studio.profile.tagline;
+    const cardAvatar = card?.avatar && "file" in card.avatar ? card.avatar.file : undefined;
+    const avatarPath =
+      studio.profile.avatarPath ??
+      (cardAvatar
+        ? `/media/avatar-${cardAvatar.hash.replace(/[^A-Za-z0-9_-]/g, "").slice(-16)}.${mediaExtForMime(cardAvatar.mime)}`
+        : undefined);
     const storedArticles: StudioArticle[] = [];
     for (const [pageKey, versions] of owner.pages) {
       const latestPage = versions.at(-1);
@@ -410,6 +447,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
             .map((p) => `<p>${p.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</p>`)
             .join(""),
         enabled: true,
+        ...(body.pinned === true ? { pinned: true } : {}),
       });
     }
     const storedCurations: StudioCuration[] = [...owner.curations.entries()].map(([cidKey, item]) => ({
@@ -417,20 +455,36 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
       title: item.body.title,
       note: item.body.note,
       enabled: item.body.enabled,
+      ...(item.body.pinned === true ? { pinned: true } : {}),
       ...(item.body.channelRef ? { channelRef: item.body.channelRef } : {}),
       items: item.body.items,
     }));
     const nextArticles = storedArticles.length > 0 ? storedArticles : studio.articles;
     const nextCurations = storedCurations.length > 0 ? storedCurations : studio.curations;
+    const nextLinks = card?.links && card.links.length > 0 ? card.links : (studio.links ?? []);
+    const nextMediaFiles =
+      cardAvatar && avatarPath && !studio.mediaFiles[avatarPath]
+        ? { ...studio.mediaFiles, [avatarPath]: { hash: cardAvatar.hash, mime: cardAvatar.mime, size: cardAvatar.size } }
+        : studio.mediaFiles;
     if (
       name !== studio.profile.name ||
       bio !== studio.profile.tagline ||
+      avatarPath !== studio.profile.avatarPath ||
       nextArticles !== studio.articles ||
-      nextCurations !== studio.curations
+      nextCurations !== studio.curations ||
+      nextLinks !== studio.links
     ) {
       studio = {
         ...studio,
-        profile: { ...studio.profile, name, tagline: bio },
+        profile: {
+          ...studio.profile,
+          name,
+          tagline: bio,
+          ...(avatarPath ? { avatarPath } : {}),
+          ...(cardAvatar ? { avatarCid: cardAvatar.hash, avatarMime: cardAvatar.mime, avatarSize: cardAvatar.size } : {}),
+        },
+        links: nextLinks,
+        mediaFiles: nextMediaFiles,
         articles: nextArticles,
         curations: nextCurations,
       };
@@ -834,6 +888,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
       materialChannels: read?.materialChannels ?? [],
       studioCanUndo: studioPast.length > 0,
       studioCanRedo: studioFuture.length > 0,
+      studioMediaUrls,
       shown: r.shown,
       pub: r.pub,
       mine: r.mine,
@@ -1165,19 +1220,63 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     }
   };
 
+  const hydrateStudioMediaUrls = async (): Promise<void> => {
+    const entries = Object.entries(studio.mediaFiles);
+    if (entries.length === 0) return;
+    let changed = false;
+    const next: Record<string, string> = { ...studioMediaUrls };
+    for (const [path, ref] of entries) {
+      if (next[path] || !ref.mime.startsWith("image/")) continue;
+      const bytes = await ctx.files.read(ref.hash).catch(() => undefined);
+      if (bytes) {
+        next[path] = bytesToDataUrl(bytes, ref.mime);
+        changed = true;
+      }
+    }
+    if (changed) {
+      studioMediaUrls = next;
+      say();
+    }
+  };
+
+  const keepStudioMedia = async (
+    bytes: Uint8Array,
+    mime: string,
+  ): Promise<{ readonly path: string; readonly cid: string; readonly size: number }> => {
+    const cleanMime = mime || "image/png";
+    const keptRef = remember(await files.keep(bytes, cleanMime));
+    const ext = mediaExtForMime(cleanMime);
+    const shortHash = keptRef.hash.replace(/[^A-Za-z0-9_-]/g, "").slice(-24) || newId(8);
+    const path = `/media/${shortHash}.${ext}`;
+    if (cleanMime.startsWith("image/")) {
+      studioMediaUrls = { ...studioMediaUrls, [path]: bytesToDataUrl(bytes, cleanMime) };
+    }
+    applyStudioUpdate(
+      (cur) => ({
+        ...cur,
+        mediaFiles: { ...cur.mediaFiles, [path]: keptRef },
+      }),
+      `media:${path}`,
+    );
+    return { path, cid: keptRef.hash, size: keptRef.size };
+  };
+
   const generateStudioSite = async (input: StudioGenerateInput): Promise<void> => {
     const prompt = input.prompt.trim();
     if (!prompt && !input.inspireDna) return;
     const now = ctx.clock.now();
-    const userText = prompt || (input.inspireAuthor ? `照 ${input.inspireAuthor} 的排版气质生成我的静态网站` : "生成专属纯静态个人网站");
+    const userText = prompt || (input.inspireAuthor ? `参考 @${input.inspireAuthor} 的排版氛围更新我的主页设计` : "更新主页设计风格");
     const ai = ctx["svc.ai"];
     if (!ai) {
       const picked = pickLocalFallbackStyle(userText, input.inspireDna);
       const dnaToKeep = input.inspireDna?.trim() || picked.dna;
       applyStudioUpdate((cur) => {
         const { externalHtml: _ext, ...rest } = cur;
+        const introPatch = extractIntroFallback(cur, prompt);
+        const updatedIntro = Boolean(introPatch.name || introPatch.tagline);
         return {
           ...rest,
+          profile: { ...cur.profile, ...introPatch },
           styleId: picked.id,
           styleLabel: picked.label,
           styleDna: dnaToKeep,
@@ -1192,7 +1291,9 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
             {
               id: newId(6),
               role: "ai",
-              text: `已按「${picked.label}」为你生成纯静态个人网站。若需更深度的外部大模型定制，也可点下方复制提示词到 Claude Code / Codex 生成后拖回。`,
+              text: updatedIntro
+                ? `已帮你填入个人介绍，并换上「${picked.label}」设计风格。右侧任何文字点一下就能直接修改。`
+                : `已换上「${picked.label}」设计风格。当前未连接城邦 AI 服务，你也可以直接在右侧点击文字修改内容。`,
               at: now + 1,
               canUndo: true,
             },
@@ -1220,8 +1321,10 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
         const picked = pickLocalFallbackStyle(userText, input.inspireDna);
         applyStudioUpdate((cur) => {
           const { externalHtml: _ext, ...rest } = cur;
+          const introPatch = extractIntroFallback(cur, prompt);
           return {
             ...rest,
+            profile: { ...cur.profile, ...introPatch },
             styleId: picked.id,
             styleLabel: picked.label,
             styleDna: input.inspireDna?.trim() || picked.dna,
@@ -1233,7 +1336,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
             turns: [
               ...cur.turns,
               { id: newId(6), role: "user", text: userText, at: now },
-              { id: newId(6), role: "ai", text: `已为你切换至「${picked.label}」纯静态母版。`, at: now + 1, canUndo: true },
+              { id: newId(6), role: "ai", text: `已为你切换至「${picked.label}」设计风格。`, at: now + 1, canUndo: true },
             ],
           };
         }, `ai:${now}`);
@@ -1241,8 +1344,17 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
       }
       applyStudioUpdate((cur) => {
         const { externalHtml: _ext, ...rest } = cur;
+        const canFillName = cur.profile.name === "我的花园" || cur.profile.name.trim() === "";
+        const canFillTagline = DEFAULT_TAGLINES.has(cur.profile.tagline.trim());
+        const nextProfile = {
+          ...cur.profile,
+          ...(canFillName && parsed.suggestedName ? { name: parsed.suggestedName } : {}),
+          ...(cur.profile.kicker === "" && parsed.suggestedKicker ? { kicker: parsed.suggestedKicker } : {}),
+          ...(canFillTagline && parsed.suggestedTagline ? { tagline: parsed.suggestedTagline } : {}),
+        };
         return {
           ...rest,
+          profile: nextProfile,
           styleId: "custom",
           styleLabel: parsed.styleLabel,
           styleDna: parsed.styleDna,
@@ -1273,8 +1385,9 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     say();
     try {
       const p = personOf(me());
-      const links = draft.card.links ?? p.card?.body.links ?? [];
-      const baked = bakeStaticSite(studio, hostedEventsNow(), links, { preview: false });
+      const fallbackLinks = draft.card.links ?? p.card?.body.links ?? [];
+      const effectiveLinks = studio.links && studio.links.length > 0 ? studio.links : fallbackLinks;
+      const baked = bakeStaticSite(studio, hostedEventsNow(), effectiveLinks, { preview: false });
       const allFiles: { readonly path: string; readonly bytes: Uint8Array; readonly mime: string }[] = [];
       let totalBytes = 0;
       for (const f of baked.files) {
@@ -1309,6 +1422,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
               summary: art.summary.slice(0, 400),
               html: art.html.slice(0, 80_000),
               date: art.date.slice(0, 32),
+              ...(art.pinned === true ? { pinned: true } : {}),
             },
           });
         }
@@ -1322,6 +1436,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
               note: cur.note.slice(0, 600),
               enabled: cur.enabled,
               order: idx,
+              ...(cur.pinned === true ? { pinned: true } : {}),
               ...(cur.channelRef ? { channelRef: cur.channelRef } : {}),
               items: cur.items.slice(0, 50),
             },
@@ -1338,11 +1453,36 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
             styleDna: studio.styleDna.slice(0, 300),
           },
         });
-        if (cardChanged(studio.profile.name, studio.profile.tagline)) {
+        const baseCard = cardBody(studio.profile.name, studio.profile.tagline);
+        const studioLinksClean = studio.links !== undefined ? cleanCardLinks(studio.links) : baseCard.links;
+        const avatarCid = studio.profile.avatarCid;
+        const avatarBlob = avatarCid ? blobs.get(avatarCid) : undefined;
+        const nextAvatar: CardRecord["avatar"] = avatarCid
+          ? {
+              file: {
+                hash: avatarCid,
+                mime: studio.profile.avatarMime ?? "image/png",
+                size: studio.profile.avatarSize ?? 0,
+                ...(avatarBlob ? { blob: avatarBlob } : {}),
+              },
+            }
+          : baseCard.avatar;
+        const nextCardBody: CardRecord = {
+          ...baseCard,
+          links: studioLinksClean,
+          ...(nextAvatar ? { avatar: nextAvatar } : {}),
+        };
+        const hadCard = p.card?.body;
+        if (
+          nextCardBody.name.trim() !== "" &&
+          (hadCard === undefined ||
+            JSON.stringify([hadCard.name, hadCard.bio, hadCard.avatar ?? null, hadCard.links ?? []]) !==
+              JSON.stringify([nextCardBody.name, nextCardBody.bio, nextCardBody.avatar ?? null, nextCardBody.links ?? []]))
+        ) {
           await Cards.put(ctx.store, {
             key: "card",
             to: city,
-            body: cardBody(studio.profile.name, studio.profile.tagline),
+            body: plainValue(nextCardBody),
           });
         }
       } catch (err) {
@@ -1370,11 +1510,16 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     const indexEntry = clean.find((f) => f.path === "/index.html");
     if (!indexEntry) throw refusal("根目录需要 index.html");
     const extraMedia: Record<string, FileRef> = {};
+    const nextUrls: Record<string, string> = { ...studioMediaUrls };
     for (const f of clean) {
       if (f.path === "/index.html") continue;
       const keptRef = remember(await files.keep(f.bytes, f.mime));
       extraMedia[f.path] = keptRef;
+      if (f.mime.startsWith("image/")) {
+        nextUrls[f.path] = bytesToDataUrl(f.bytes, f.mime);
+      }
     }
+    studioMediaUrls = nextUrls;
     const rawHtml = new TextDecoder().decode(indexEntry.bytes);
     const checked = validateStaticHtml(rawHtml);
     const now = ctx.clock.now();
@@ -1382,7 +1527,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
       (cur) => ({
         ...cur,
         styleId: "imported",
-        styleLabel: "外部导入静态站",
+        styleLabel: "自定义上传网页",
         externalHtml: checked.cleanHtml,
         textOverrides: {},
         mediaFiles: { ...cur.mediaFiles, ...extraMedia },
@@ -1391,7 +1536,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
           {
             id: newId(6),
             role: "ai",
-            text: `已导入静态网页（共 ${clean.length} 个文件）。右侧画布上的纯文本段落现可直接点击改字，确认无误即可一键发布。`,
+            text: `已导入你的网页文件（共 ${clean.length} 个文件）。右侧文字点一下就能直接修改，确认无误即可点右上角发布。`,
             at: now,
             canUndo: true,
           },
@@ -1627,6 +1772,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     async openStudio() {
       await ensureStudioSlices();
       follow(reads.getSnapshot());
+      await hydrateStudioMediaUrls();
       say();
     },
     async changeStudio(fn, key) {
@@ -1637,6 +1783,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     generateStudioSite,
     publishStudioSite,
     importStudioFiles,
+    keepStudioMedia,
     setFeatured,
     loadTapeQuotes,
 

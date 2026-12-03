@@ -4,11 +4,10 @@ import { defineStore } from "@pol/ui/helpers";
 import { useMemo, useState } from "react";
 import type { CoverFocal, Draft, FileRef, Garden, GardenModel, SiteFile, StudioDraft } from "../model.ts";
 
-/** Active left-column tab in the AI Garden Studio. */
-export type StudioTab = "ai" | "articles" | "curations" | "events";
+/** Active left-column intent tab in the Garden Studio. */
+export type StudioTab = "home" | "write" | "style";
 
 interface GardenUiState {
-  studioMode: "write" | "web";
   hallQuery: string;
   stylingOpen: boolean;
   phonePreview: boolean;
@@ -22,7 +21,6 @@ interface GardenUiState {
 }
 
 interface GardenUiActions {
-  readonly setStudioMode: (mode: "write" | "web") => void;
   readonly setHallQuery: (query: string) => void;
   readonly setStylingOpen: (open: boolean) => void;
   readonly setPhonePreview: (phone: boolean) => void;
@@ -35,12 +33,11 @@ interface GardenUiActions {
 }
 
 const DEFAULT_GARDEN_UI: GardenUiState = {
-  studioMode: "web",
   hallQuery: "",
   stylingOpen: false,
   phonePreview: false,
   showPrompt: false,
-  studioTab: "ai",
+  studioTab: "home",
   activeArticleId: null,
   zenWriting: false,
   mobileDrawerOpen: false,
@@ -54,9 +51,6 @@ export const gardenUiStore = () =>
   defineStore({
     init: (): GardenUiState => ({ ...DEFAULT_GARDEN_UI }),
     actions: {
-      setStudioMode(state, mode: "write" | "web") {
-        state.studioMode = mode;
-      },
       setHallQuery(state, query: string) {
         state.hallQuery = query;
       },
@@ -100,7 +94,6 @@ export function useGardenUi(
   const [local, setLocal] = useState<GardenUiState>(DEFAULT_GARDEN_UI);
   const localActions = useMemo<GardenUiActions>(
     () => ({
-      setStudioMode: (studioMode) => setLocal((s) => ({ ...s, studioMode })),
       setHallQuery: (hallQuery) => setLocal((s) => ({ ...s, hallQuery })),
       setStylingOpen: (stylingOpen) => setLocal((s) => ({ ...s, stylingOpen })),
       setPhonePreview: (phonePreview) => setLocal((s) => ({ ...s, phonePreview })),
@@ -161,6 +154,7 @@ type Actions = Pick<
   | "generateStudioSite"
   | "publishStudioSite"
   | "importStudioFiles"
+  | "keepStudioMedia"
   | "setFeatured"
   | "loadTapeQuotes"
   | "publish"
@@ -191,6 +185,9 @@ export interface GardenFace extends Actions {
   pickFolder(): Promise<File[]>;
   shrink(file: File): Promise<Shrunk>;
   keepFile(file: File): Promise<string>;
+  keepStudioImage(
+    file: File,
+  ): Promise<{ readonly path: string; readonly cid: string; readonly mime: string; readonly size: number; readonly focal: CoverFocal }>;
   keepOriginal(file: File, shown: Shrunk): Promise<string | null>;
   siteFiles(list: readonly File[]): Promise<SiteFile[]>;
   readImport(file: File): Promise<Imported>;
