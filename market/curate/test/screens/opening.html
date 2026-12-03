@@ -1,48 +1,97 @@
 <div class="frame cu-frame">
-<div class="ui-skel ui-skel-workbench" role="status" aria-busy="true" aria-label="策展">
-<aside class="ui-skel-rail" aria-hidden="true">
-<div class="ui-skel-standing">
-<i class="ui-skel-box">
-</i>
-<div class="ui-skel-lines">
-<i class="ui-skel-line w-60">
-</i>
-<i class="ui-skel-line sm w-40">
-</i>
+<div class="cu">
+<aside class="cu-rail">
+<div class="cu-standing">
+<span class="cu-init" style="width: 34px; height: 34px; font-size: 16px;" aria-hidden="true">c</span>
+<span class="grow">
+<b>策展</b>
+<span>策展</span>
+</span>
 </div>
+<nav class="cu-nav" aria-label="策展">
+<div class="cu-group">
+<a href="/curate/inbox" class="on">
+<span style="display: contents;">
+<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;">
+<path d="M3.5 13.5h4.5l1.5 2.5h5l1.5-2.5h4.5">
+</path>
+<path d="M5.5 5h13l2 8.5V19a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19v-5.5z">
+</path>
+</svg>
+</span>
+<span class="grow">待审核</span>
+</a>
+<a href="/curate/calendar" class="">
+<span style="display: contents;">
+<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;">
+<rect x="3.5" y="5" width="17" height="15.5" rx="2.5">
+</rect>
+<path d="M3.5 10h17M8 3v4M16 3v4">
+</path>
+</svg>
+</span>
+<span class="grow">日历</span>
+</a>
+<a href="/curate/places" class="">
+<span style="display: contents;">
+<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;">
+<path d="M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11Z">
+</path>
+<circle cx="12" cy="10" r="2.6">
+</circle>
+</svg>
+</span>
+<span class="grow">地点</span>
+</a>
 </div>
-<div class="ui-skel-nav">
-<i class="ui-skel-pill">
-</i>
-<i class="ui-skel-pill">
-</i>
-<i class="ui-skel-pill">
-</i>
-<i class="ui-skel-pill">
-</i>
+<div class="cu-group">
+<a href="/curate/hosts" class="">
+<span style="display: contents;">
+<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;">
+<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2">
+</path>
+<circle cx="9" cy="7" r="3.5">
+</circle>
+<path d="M22 21v-2a4 4 0 0 0-3-3.87">
+</path>
+<path d="M16 3.13a3.5 3.5 0 0 1 0 6.74">
+</path>
+</svg>
+</span>
+<span class="grow">发起人</span>
+</a>
+<a href="/curate/feedback" class="">
+<span style="display: contents;">
+<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;">
+<polygon points="12 3 14.9 8.8 21.3 9.7 16.6 14.2 17.7 20.6 12 17.5 6.3 20.6 7.4 14.2 2.7 9.7 9.1 8.8 12 3">
+</polygon>
+</svg>
+</span>
+<span class="grow">反馈</span>
+</a>
+<a href="/curate/log" class="">
+<span style="display: contents;">
+<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;">
+<path d="M7 4h11a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H7">
+</path>
+<path d="M7 4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2">
+</path>
+<path d="M9 9h7M9 13h7M9 17h4">
+</path>
+</svg>
+</span>
+<span class="grow">记录</span>
+</a>
 </div>
+</nav>
 </aside>
-<div class="ui-skel-main" aria-hidden="true">
-<div class="ui-skel-head">
-<i class="ui-skel-line lg w-30">
+<main class="cu-scroll">
+<div class="cu-body">
+<div class="ui-sec-skel ui-sec-skel-rows" role="status" aria-busy="true" aria-label="策展">
+<div class="ui-sec-skel-list" aria-hidden="true">
+<i class="ui-skel-row">
 </i>
-</div>
-<div class="ui-skel-stats">
-<div class="ui-skel-card">
-<i class="ui-skel-line sm w-40">
-</i>
-<i class="ui-skel-line xl w-30">
-</i>
-</div>
-<div class="ui-skel-card">
-<i class="ui-skel-line sm w-40">
-</i>
-<i class="ui-skel-line xl w-30">
-</i>
-</div>
-</div>
-<div class="ui-skel-card">
-<i class="ui-skel-line w-40">
+<i class="ui-skel-row">
 </i>
 <i class="ui-skel-row">
 </i>
@@ -52,5 +101,65 @@
 </i>
 </div>
 </div>
+</div>
+</main>
+<nav class="cu-tabs" aria-label="策展">
+<a href="/curate/inbox" class="on">
+<span class="cu-ti">
+<span style="display: contents;">
+<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;">
+<path d="M3.5 13.5h4.5l1.5 2.5h5l1.5-2.5h4.5">
+</path>
+<path d="M5.5 5h13l2 8.5V19a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19v-5.5z">
+</path>
+</svg>
+</span>
+</span>
+<span class="cu-tl">待审核</span>
+</a>
+<a href="/curate/calendar" class="">
+<span class="cu-ti">
+<span style="display: contents;">
+<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;">
+<rect x="3.5" y="5" width="17" height="15.5" rx="2.5">
+</rect>
+<path d="M3.5 10h17M8 3v4M16 3v4">
+</path>
+</svg>
+</span>
+</span>
+<span class="cu-tl">日历</span>
+</a>
+<a href="/curate/places" class="">
+<span class="cu-ti">
+<span style="display: contents;">
+<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;">
+<path d="M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11Z">
+</path>
+<circle cx="12" cy="10" r="2.6">
+</circle>
+</svg>
+</span>
+</span>
+<span class="cu-tl">地点</span>
+</a>
+<a href="/curate/more" class="">
+<span class="cu-ti">
+<span style="display: contents;">
+<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;">
+<rect x="4" y="4" width="6.5" height="6.5" rx="1.5">
+</rect>
+<rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5">
+</rect>
+<rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5">
+</rect>
+<rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5">
+</rect>
+</svg>
+</span>
+</span>
+<span class="cu-tl">更多</span>
+</a>
+</nav>
 </div>
 </div>

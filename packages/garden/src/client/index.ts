@@ -25,6 +25,7 @@ export function apply(ctx: Context): void {
 
   const face: PersonFace = {
     hooks: { words, readers },
+    backLabel: () => tOs("返回桌面"),
     none: (name) => noGarden(name, tOs("未找到花园"), { label: tOs("返回桌面"), go: () => ctx.layout.go("/") }),
     report: (err) => ctx.logger("garden").warn(err),
   };

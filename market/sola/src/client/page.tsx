@@ -1,6 +1,6 @@
 import { Button } from "@pol/ui-kit/button";
 import { PageBar, Picture } from "@pol/ui-kit/page-bar";
-import { EmptyState, PageSkeleton } from "@pol/ui-kit/page-state";
+import { EmptyState, SectionSkeleton } from "@pol/ui-kit/page-state";
 import { Switch } from "@pol/ui-kit/switch";
 import { zoneSuffix } from "@pol/ui-kit/zone-picker";
 import { type FormEvent, type ReactNode, useState } from "react";
@@ -73,7 +73,7 @@ export function SolaPage({
               <Events read={read} served={served} closed={closed} choose={choose} t={t} />
             </>
           ) : (
-            <PageSkeleton label={title} />
+            <SectionSkeleton variant="cards" rows={2} label={title} />
           )}
         </main>
       </div>

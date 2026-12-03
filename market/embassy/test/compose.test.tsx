@@ -181,7 +181,8 @@ test("大使馆 installed with no network: its page opens on what this device ho
   await vi.waitFor(() => expect(hasMainEntry(ctx, "embassy")).toBe(true));
   const box = mounted(ctx);
   ctx.layout.go("/embassy");
-  await vi.waitFor(() => expect(box.querySelector(".ui-skel.ui-skel-workbench")).not.toBeNull(), { timeout: 5000 });
+  await vi.waitFor(() => expect(box.querySelector(".em .em-body .ui-sec-skel")).not.toBeNull(), { timeout: 5000 });
+  expect(box.querySelector(".em .em-rail")).not.toBeNull();
   expect(box.querySelector(".v2bar h1")?.textContent).toBe("大使馆");
 
   await apps?.uninstall(embassy.id);

@@ -1,6 +1,6 @@
 import type { Source } from "@pol/app-kit";
 import type { RenderSlotOf } from "@pol/ui";
-import { PageSkeleton } from "@pol/ui-kit/page-state";
+import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import type { Garden, GardenModel, Opened, Published } from "../model.ts";
@@ -326,9 +326,9 @@ export function ReadPage({
     return (
       <div className="dr-read-page dr-read-frame">
         <div className="dr-read">
-          <PageSkeleton variant="reader" label={`@${name}`} />
+          <SectionSkeleton variant="reader" label={`@${name}`} />
         </div>
-        {strollPill}
+        {floatingNav}
       </div>
     );
   if (shown.error !== undefined) return fallback(t("无法连接"));

@@ -77,7 +77,9 @@ test("a coordinator is named as one; a person in no office reads one line, once 
   expect($(box, ".cu-rail .cu-standing span span").textContent).toBe("协调者");
 
   const before = await page(at("inbox"), { loaded: false, office: "", city: null });
-  expect(before.box.querySelector(".ui-skel.ui-skel-workbench")).not.toBeNull();
+  expect(before.box.querySelector(".cu .cu-rail")).not.toBeNull();
+  expect(before.box.querySelector(".cu .cu-tabs")).not.toBeNull();
+  expect(before.box.querySelector(".cu-body .ui-sec-skel")).not.toBeNull();
   act(() => before.snap.set({ ...before.snap.getSnapshot(), loaded: true, city: data.CITY_OF }));
   expect($(before.box, ".ui-empty-title").textContent).toBe("仅协调者和策展人可访问");
   expect(before.box.textContent).not.toContain("读书会");
@@ -88,7 +90,8 @@ test("a coordinator is named as one; a person in no office reads one line, once 
     city: null,
     useCity: hookOf({ did: data.CITY, name: data.CITY_NAME, loaded: true, resident: true, roles: ["curator"] }),
   });
-  expect(catching.box.querySelector(".ui-skel.ui-skel-workbench")).not.toBeNull();
+  expect(catching.box.querySelector(".cu .cu-rail")).not.toBeNull();
+  expect(catching.box.querySelector(".cu-body .ui-sec-skel")).not.toBeNull();
 
   const direct = await page("places");
   expect($(direct.box, ".cu-head h2").textContent).toBe("地点");

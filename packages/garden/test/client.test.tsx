@@ -42,7 +42,8 @@ test("/@name is the plugin's page: opening while a reader may still come, no gar
   layout.go("/@Ada");
   expect(layout.entriesAt(layout.panelInfo.getSnapshot())).toEqual([{ key: "garden.person", sub: "Ada" }, missing]);
   expect(layout.titleOf(layout.panelInfo.getSnapshot())).toBe("@Ada");
-  await vi.waitFor(() => expect(box.querySelector(".ui-skel.ui-skel-reader")).not.toBeNull());
+  await vi.waitFor(() => expect(box.querySelector(".ui-sec-skel.ui-sec-skel-reader")).not.toBeNull());
+  expect(box.querySelector(".v2bar")).not.toBeNull();
   expect(box.querySelector("a.back")).toBeNull();
   act(() => void vi.advanceTimersByTime(15_000));
   vi.useRealTimers();

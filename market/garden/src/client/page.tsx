@@ -1,4 +1,4 @@
-import { PageSkeleton } from "@pol/ui-kit/page-state";
+import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { Editor } from "./editor.tsx";
 import { type Answer, type Ask, type Env, type GardenProps, type SheetAsk, useGardenUi } from "./face.ts";
@@ -101,7 +101,7 @@ function View({
       <div className="frame dr-studio">
         <StudioBar env={env} mode="write" right={null} />
         <div className="dr-read">
-          <PageSkeleton variant="reader" label={env.appTitle} />
+          <SectionSkeleton variant="reader" label={env.appTitle} />
         </div>
       </div>
     );

@@ -113,3 +113,32 @@ test("mounts poap page in main and cleans up when app disposes", async () => {
   await vi.waitFor(() => expect(root?.slots.entriesOfSlot("events.strip")).toEqual([]));
   expect(hasMainEntry(root, "poap")).toBe(false);
 });
+
+test("renders real POAP tabs and SectionSkeleton while model is unhydrated", async () => {
+  await applyLanguages(["zh-Hans"]);
+  root = new Context();
+  await root.plugin(ViewService);
+  await root.plugin(renderer);
+  await root.plugin(locale);
+  const frame = await framed(root);
+  await root.plugin(client);
+
+  const model: PoapModel = {
+    sources: { poap: cell({ ...SNAP, loaded: false, drops: [], events: [] }) },
+    createDrop: async () => "did:zu:ada~d2",
+    updateDrop: async () => true,
+    deleteDrop: async () => true,
+    claim: async () => true,
+    grant: async () => true,
+    revoke: async () => true,
+    uploadImage: async () => ({ cid: "bafy1", type: "image/png", size: 4 }),
+    drawArt: async () => [],
+  };
+  await root.plugin(guarded({ apply: (c: Context) => void c.provide("model.poap", model) }, "poap"));
+  await vi.waitFor(() => expect(root !== undefined && hasMainEntry(root, "poap")).toBe(true));
+
+  frame.open("poap");
+  await vi.waitFor(() => expect(frame.box.querySelector(".poap-tabs")).not.toBeNull());
+  expect(frame.box.querySelector(".poap-main .ui-sec-skel")).not.toBeNull();
+  expect(frame.box.querySelector(".poap-empty")).toBeNull();
+});

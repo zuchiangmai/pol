@@ -3,7 +3,8 @@ import type { Source } from "@pol/app-kit/source";
 import { decodedRest } from "@pol/contract/routes";
 import type { View } from "@pol/contract/view";
 import type { EntryProps } from "@pol/ui";
-import { PageSkeleton } from "@pol/ui-kit/page-state";
+import { PageBar } from "@pol/ui-kit/page-bar";
+import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { TreeView } from "@pol/ui-kit/tree";
 import { type ReactNode, useEffect, useState } from "react";
 
@@ -19,6 +20,8 @@ export interface PersonFace {
     readonly words: Source<number>;
     readonly readers: Source<boolean>;
   };
+  /** Accessible label for the fallback desktop back button while waiting on a reader app. */
+  readonly backLabel?: () => string;
   /** Fallback view when no app renders the requested handle, using the V0.2 reader message from the `os` domain. */
   readonly none: (name: string) => View;
   readonly report: (err: unknown) => void;
@@ -33,6 +36,9 @@ export function PersonPage({
   useWords,
   useReaders,
   renderSlot,
+  renderFactorySlot,
+  go,
+  backLabel,
   none,
   report,
 }: EntryProps<"main", PersonFace, "garden.reader", "pol-shell">): ReactNode {
@@ -46,14 +52,29 @@ export function PersonPage({
     return () => clearTimeout(timer);
   }, [readers]);
   const { name, slug } = personAt(rest);
+  const label = `@${name}`;
+  const plain = <PageBar title={label} picture={null} back={{ label: backLabel?.() ?? label, go: () => go("/") }} />;
+  const bar = renderFactorySlot("city.bar", { title: label, picture: { app: { icon: "p-garden", color: "green" } } }, { fallback: plain });
+  const line = renderFactorySlot("city.line", {});
+  const readerShell = (
+    <div className="frame">
+      {bar}
+      {line}
+      <main className="v2page">
+        <SectionSkeleton variant="reader" label={label} />
+      </main>
+    </div>
+  );
   if (readers) {
     return (
-      <div className="ui-root">{renderSlot("garden.reader", { sub: slug === "" ? name : `${name}/${slug}` }, { fallback: null })}</div>
+      <div className="ui-root">
+        {renderSlot("garden.reader", { sub: slug === "" ? name : `${name}/${slug}` }, { fallback: readerShell })}
+      </div>
     );
   }
   void words;
   if (!waited) {
-    return <PageSkeleton variant="reader" label={`@${name}`} />;
+    return readerShell;
   }
   return (
     <div className="kit">

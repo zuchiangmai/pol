@@ -2,6 +2,7 @@ import { fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
 import { Calendar } from "@pol/ui-kit/calendar";
 import { dayText } from "@pol/ui-kit/date-picker";
+import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
 import { Calendar as CalendarIcon, X } from "lucide-react";
 import { type ReactNode, useDeferredValue, useMemo, useState } from "react";
@@ -189,6 +190,7 @@ export function SpaceSwitch({ tabs, t }: { readonly tabs: SpaceTabs; readonly t:
 
 export function SpacePage({
   w,
+  loading = false,
   who,
   tabs,
   event = "",
@@ -207,6 +209,7 @@ export function SpacePage({
   t,
 }: {
   readonly w: Archive;
+  readonly loading?: boolean;
   readonly who: string | null;
   readonly tabs: SpaceTabs | null;
   readonly event?: string;
@@ -535,7 +538,13 @@ export function SpacePage({
               </Button>
             ) : null}
           </div>
-          {view === "blocks" ? blocksView : chansView}
+          {loading ? (
+            <SectionSkeleton variant={view === "blocks" ? "cards" : "rows"} rows={4} label={t("查看")} />
+          ) : view === "blocks" ? (
+            blocksView
+          ) : (
+            chansView
+          )}
           {bar}
         </>
       )}

@@ -121,3 +121,13 @@ test("interface plugin registers only its own main page and mounts nothing on ev
   const entriesOfSlot = root?.slots.entriesOfSlot.bind(root.slots) as ((name: string) => readonly object[]) | undefined;
   expect(entriesOfSlot?.("events.echo")).toEqual([]);
 });
+
+test("renders real topbar, rail chrome, and slot-local SectionSkeleton before records settle", async () => {
+  const { model } = modelOf({ ...makeEchoState(), loaded: false, city: null, watches: [], events: [] });
+  const { frame } = await up(model);
+  frame.open("echo");
+  await vi.waitFor(() => expect(frame.box.querySelector(".ec-topbar")).not.toBeNull());
+  expect(frame.box.querySelector(".ec-rail .ec-rail-seg")).not.toBeNull();
+  expect(frame.box.querySelector(".ec-rail .ui-sec-skel")).not.toBeNull();
+  expect(frame.box.querySelector(".ec-stage .ui-sec-skel")).not.toBeNull();
+});

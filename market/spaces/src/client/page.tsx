@@ -12,7 +12,7 @@ import type { MainProps, Source } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
 import { FormRenderer } from "@pol/ui-kit/form-renderer";
 import { PageBar, Picture } from "@pol/ui-kit/page-bar";
-import { EmptyState, PageSkeleton } from "@pol/ui-kit/page-state";
+import { EmptyState, SectionSkeleton } from "@pol/ui-kit/page-state";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { SpaceSchedulePanel } from "@pol/ui-kit/space-schedule";
 import { Unsent } from "@pol/ui-kit/unsent";
@@ -163,19 +163,9 @@ export function SpacesPage({
     }
   }, [cityReady, board.loaded, board.city, sub, expectedSub, go]);
 
-  if (!cityReady || !board.loaded) {
-    return (
-      <div className="frame sp-frame">
-        {bar}
-        {line}
-        <div className="sp-body">
-          <PageSkeleton variant="page" label={title} />
-        </div>
-      </div>
-    );
-  }
+  const loading = !cityReady || !board.loaded;
 
-  if (!board.city) {
+  if (!loading && !board.city) {
     return (
       <div className="frame sp-frame">
         {bar}
@@ -225,7 +215,7 @@ export function SpacesPage({
             <button type="button" className={tab === "mine" ? "sp-tab on" : "sp-tab"} onClick={() => switchTab("mine")}>
               {myCount > 0 ? `${t("我的")} (${fmt.number(myCount)})` : t("我的")}
             </button>
-            {board.canManage ? (
+            {!loading && board.canManage ? (
               <button type="button" className={tab === "review" ? "sp-tab on" : "sp-tab"} onClick={() => switchTab("review")}>
                 <span>{t("待审核")}</span>
                 {waitCount > 0 ? <b className="sp-badge">{fmt.number(waitCount)}</b> : null}
@@ -234,12 +224,12 @@ export function SpacesPage({
           </nav>
 
           <div className="acts">
-            {!closed && board.canManage && (tab === "list" || board.spaces.length === 0) ? (
+            {!loading && !closed && board.canManage && (tab === "list" || board.spaces.length === 0) ? (
               <button type="button" className="btn" onClick={() => setModal({ kind: "space" })}>
                 {t("添加空间")}
               </button>
             ) : null}
-            {!closed && board.spaces.length > 0 ? (
+            {!loading && !closed && board.spaces.length > 0 ? (
               <button type="button" className="btn accent" onClick={() => openBook()}>
                 {t("预订时段")}
               </button>
@@ -247,7 +237,9 @@ export function SpacesPage({
           </div>
         </div>
 
-        {board.spaces.length === 0 && tab !== "mine" ? (
+        {loading ? (
+          <SectionSkeleton variant={tab === "list" ? "cards" : "rows"} rows={4} label={title} />
+        ) : board.spaces.length === 0 && tab !== "mine" ? (
           <EmptyState
             title={t("暂无空间")}
             description={board.canManage && !closed ? t("添加公共空间、播客室或房间后即可开始排期") : undefined}

@@ -1,6 +1,7 @@
 import { recordSlug } from "@pol/app-kit";
 import { fmt } from "@pol/ui/helpers";
 import { PageBar } from "@pol/ui-kit/page-bar";
+import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { type ReactNode, useLayoutEffect, useRef } from "react";
 import type { EchoEventReport, EchoPeriodKey, EchoSortKey } from "../model.ts";
 import { echoCodeMap, WatchReportView, watchRouteOf } from "./event.tsx";
@@ -66,10 +67,19 @@ export function EchoPage(props: EchoProps): ReactNode {
   );
   const line = renderFactorySlot("city.line", {});
 
+  const loading = !city && !echoLoaded;
   const body = !city ? (
     echoLoaded ? (
       <p className="ec-empty">{t("请先进入一座城邦。")}</p>
-    ) : null
+    ) : isDirectReport ? (
+      <SectionSkeleton variant="reader" label={subTitle ?? title} />
+    ) : kind === "pulse" ? (
+      <div className="ec-home">
+        <SectionSkeleton variant="rows" rows={4} label={title} />
+      </div>
+    ) : (
+      <WatchWorkspace {...props} closed={closed} loading />
+    )
   ) : isDirectReport ? (
     <WatchReportView key={id} {...props} id={id} panel={panel} />
   ) : kind === "pulse" ? (
@@ -82,7 +92,7 @@ export function EchoPage(props: EchoProps): ReactNode {
     <div className="frame ec-frame" ref={frameRef}>
       {bar}
       {line}
-      {city && !isDirectReport ? (
+      {(city || loading) && !isDirectReport ? (
         <header className="ec-topbar no-print">
           <nav className="ec-topnav" aria-label={t("视图切换")}>
             <a className={`ec-nav-pill${kind !== "pulse" ? " on" : ""}`} href="/echo" data-replace="">
@@ -93,18 +103,18 @@ export function EchoPage(props: EchoProps): ReactNode {
             </a>
           </nav>
           <span className="grow" />
-          {steward && usage?.month ? (
+          {city && steward && usage?.month ? (
             <span className="ec-muted">{t("{m} 已调 {n} 次", { m: usage.month, n: fmt.number(usage.calls) })}</span>
           ) : null}
           <a className="ec-btn small" href="/echo/rules">
             {t("追踪规则")}
           </a>
-          {!closed && viewerRole !== "visitor" ? (
+          {city && !closed && viewerRole !== "visitor" ? (
             <a className="ec-btn small primary" href="/echo/new">
               {t("+ 新建追踪")}
             </a>
           ) : null}
-          {steward && !closed ? (
+          {city && steward && !closed ? (
             <a className="ec-btn small" href="/echo/settings">
               {t("渠道与配额")}
             </a>
@@ -119,8 +129,8 @@ export function EchoPage(props: EchoProps): ReactNode {
   );
 }
 
-function WatchWorkspace(props: EchoProps & { readonly closed: boolean }): ReactNode {
-  const { useEcho, useStore, actions, closed, t } = props;
+function WatchWorkspace(props: EchoProps & { readonly closed: boolean; readonly loading?: boolean }): ReactNode {
+  const { useEcho, useStore, actions, closed, loading = false, t } = props;
   const watches = useEcho((s) => s.watches);
   const untrackedEvents = useEcho((s) => s.untrackedEvents);
   const steward = useEcho((s) => s.steward);
@@ -183,7 +193,11 @@ function WatchWorkspace(props: EchoProps & { readonly closed: boolean }): ReactN
           ))}
         </div>
 
-        {filteredWatches.length === 0 ? (
+        {loading ? (
+          <div className="ec-empty">
+            <SectionSkeleton variant="rows" rows={1} />
+          </div>
+        ) : filteredWatches.length === 0 ? (
           <div className="ec-empty">
             <p>{watches.length === 0 ? t("暂无已触发调研的追踪单。") : t("没有匹配的追踪单。")}</p>
             {!closed && viewerRole !== "visitor" && watches.length === 0 ? (
@@ -238,7 +252,9 @@ function WatchWorkspace(props: EchoProps & { readonly closed: boolean }): ReactN
       </aside>
 
       <main className="ec-stage">
-        {activeWatch ? (
+        {loading ? (
+          <SectionSkeleton variant="cards" rows={2} label={t("追踪单")} />
+        ) : activeWatch ? (
           <WatchReportView key={activeWatch.id} {...props} id={activeWatch.id} panel="" embedded />
         ) : (
           <div className="ec-empty-box">

@@ -3,6 +3,7 @@ import type { MainProps, Source } from "@pol/ui";
 import { Button } from "@pol/ui-kit/button";
 import { Qr } from "@pol/ui-kit/figures";
 import { PageBar } from "@pol/ui-kit/page-bar";
+import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { Copy, Sparkles, Upload } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
@@ -84,10 +85,9 @@ function DropVisual({
 
 /** Main standalone POAP workbench page at `/poap`. */
 export function PoapPage(props: PoapProps): ReactNode {
-  const { sub = "", usePoap, useStore, actions, useCity, useApps, renderFactorySlot, go, t } = props;
+  const { sub = "", usePoap, useStore, actions, useApps, renderFactorySlot, go, t } = props;
   const snap = usePoap((s) => s);
   const tab = useStore((s) => s.tab);
-  const ready = useCity((c) => c.loaded);
   const title = useApps((apps) => apps.find((a) => a.name === "poap")?.title ?? t("纪念章"));
   const parts = sub.split("/").filter(Boolean);
   const routeKind = parts[0] ?? "";
@@ -172,12 +172,14 @@ export function PoapPage(props: PoapProps): ReactNode {
       {bar}
       {line}
       <main className="poap-main">
-        {!snap.loaded ? (
-          ready ? (
-            <p className="poap-empty">{t("正在加载纪念章…")}</p>
-          ) : null
-        ) : routeKind === "claim" && routeArg ? (
-          <ClaimView props={props} snap={snap} dropId={resolvedDrop?.id ?? routeArg} evCodes={evCodes} />
+        {routeKind === "claim" && routeArg ? (
+          !snap.loaded ? (
+            <section className="poap-panel">
+              <SectionSkeleton variant="reader" label={subTitle ?? title} />
+            </section>
+          ) : (
+            <ClaimView props={props} snap={snap} dropId={resolvedDrop?.id ?? routeArg} evCodes={evCodes} />
+          )
         ) : (
           <Workbench props={props} snap={snap} tab={tab} initialEvent={resolvedInitialEvent} dropCodes={dropCodes} evCodes={evCodes} />
         )}
@@ -327,7 +329,9 @@ function Workbench({
           {t("新建纪念章")}
         </Button>
       </div>
-      {tab === "studio" ? (
+      {!snap.loaded ? (
+        <SectionSkeleton variant="cards" rows={3} label={t("纪念章视图")} />
+      ) : tab === "studio" ? (
         <StudioView props={props} snap={snap} initialEvent={initialEvent} dropCodes={dropCodes} />
       ) : (
         <DropList
