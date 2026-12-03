@@ -13,6 +13,7 @@ describe("verification steps as shown", () => {
     ]);
     expect(row?.status).toBe("fail");
     expect(row?.byNode).toEqual({ n1: "fail" });
+    expect(row?.detail).toBe("session id");
   });
 
   it("keeps a failure next to a skip for the same check", () => {

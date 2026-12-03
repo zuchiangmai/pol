@@ -14,14 +14,22 @@ const worst = (list: readonly Step["status"][]): Step["status"] =>
 const merge = (old: Step["status"] | undefined, next: Step["status"]): Step["status"] =>
   old === undefined || old === "run" || next === "run" ? next : worst([old, next]);
 
-/** Adds a reported step: a check reported again keeps its worst result, and a step that runs again starts over. */
+/** Adds a reported step: a check reported again keeps its worst result and what that report said, and a step that runs again starts over. */
 export function addStep(list: readonly StepRow[], s: Step): StepRow[] {
   const i = list.findIndex((r) => r.id === s.id);
   const old = i >= 0 ? list[i] : undefined;
-  let row: StepRow = { ...s, status: merge(old?.status, s.status) };
+  const said = (status: Step["status"]) => {
+    const detail = status === s.status || !old ? s.detail : old.detail;
+    return detail ? { detail } : {};
+  };
+  let row: StepRow;
   if (s.node) {
     const byNode = { ...old?.byNode, [s.node]: merge(old?.byNode?.[s.node], s.status) };
-    row = { id: s.id, status: worst(Object.values(byNode)), byNode, ...(s.detail ? { detail: s.detail } : {}) };
+    const status = worst(Object.values(byNode));
+    row = { id: s.id, status, byNode, ...said(status) };
+  } else {
+    const status = merge(old?.status, s.status);
+    row = { id: s.id, status, ...said(status) };
   }
   if (i < 0) return [...list, row];
   const next = list.slice();
