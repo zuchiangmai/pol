@@ -276,24 +276,26 @@ export function Wall({
   const blockCodes = useMemo(() => blockCodesOf(w), [w]);
   if (!cells.length) return null;
   return (
-    <div className="ar-wall">
-      {cells.map((cell) => (
-        <Cell
-          key={cell.b.id}
-          w={w}
-          chanCodes={chanCodes}
-          blockCodes={blockCodes}
-          cell={cell}
-          c={c}
-          tapes={tapes}
-          reports={reports}
-          pick={pick}
-          sel={sel}
-          names={names}
-          useFile={useFile}
-          t={t}
-        />
-      ))}
+    <div className="ar-wall-wrap">
+      <div className="ar-wall">
+        {cells.map((cell) => (
+          <Cell
+            key={cell.b.id}
+            w={w}
+            chanCodes={chanCodes}
+            blockCodes={blockCodes}
+            cell={cell}
+            c={c}
+            tapes={tapes}
+            reports={reports}
+            pick={pick}
+            sel={sel}
+            names={names}
+            useFile={useFile}
+            t={t}
+          />
+        ))}
+      </div>
     </div>
   );
 }

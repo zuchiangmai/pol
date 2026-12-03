@@ -50,12 +50,12 @@ export type AddApi = {
   readonly dests: (keep: string) => readonly Dest[];
   readonly have: (chanId: string) => readonly string[];
   readonly card: (url: string) => Promise<Card | null>;
-  readonly addItem: (chanId: string, item: IntakeItem, priv: boolean, sharer: Sharer) => Promise<unknown>;
-  readonly addDeck?: (chanId: string, input: DeckBuildInput, priv: boolean, sharer: Sharer) => Promise<string>;
+  readonly addItem: (chanId: string, item: IntakeItem, priv: boolean, sharer: Sharer | null) => Promise<unknown>;
+  readonly addDeck?: (chanId: string, input: DeckBuildInput, priv: boolean, sharer: Sharer | null) => Promise<string>;
   readonly takes?: (chanId: string) => readonly DeckTakeOption[];
   readonly me: string;
   readonly people: (chanId: string) => readonly Person[];
-  readonly sharerName: (s: Sharer) => string;
+  readonly sharerName: (s: Sharer | null) => string;
   readonly preview: (f: File) => string;
   readonly unpreview: (url: string) => void;
 };
@@ -138,7 +138,7 @@ export function AddSheet({
   const [raw, setRaw] = useState<IntakeItem[]>(() => initial ?? []);
   const [draft, setDraft] = useState("");
   const [priv, setPriv] = useState(false);
-  const [sharer, setSharer] = useState<Sharer>({ by: api.me });
+  const [sharer, setSharer] = useState<Sharer | null>(null);
   const [over, setOver] = useState(false);
   const [run, setRun] = useState<Run | null>(null);
   const [quit, setQuit] = useState(false);
@@ -537,7 +537,7 @@ export function AddSheet({
           </div>
         )}
         <div className="aa-dest aa-who" hidden={done}>
-          <span className="aa-dest-l">{t("分享者")}</span>
+          <span className="aa-dest-l">{t("创作者")}</span>
           <SharerPick
             value={sharer}
             name={api.sharerName(sharer)}

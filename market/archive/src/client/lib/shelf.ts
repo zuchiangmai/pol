@@ -96,9 +96,9 @@ export function cityBlocks(w: Shelf, here: Here): Block[] {
   return out.sort(latestFirst);
 }
 
-/** A person's materials the person may see: those they shared (#515: by the sharer, not by who added it). */
+/** A person's materials the person may see: those attributed to them as creator, plus their unattributed uploads. */
 export function personBlocks(w: Shelf, who: string): Block[] {
-  const out = [...w.blocks.values()].filter((b) => seen(b) && "by" in b.sharer && b.sharer.by === who);
+  const out = [...w.blocks.values()].filter((b) => seen(b) && (b.sharer ? "by" in b.sharer && b.sharer.by === who : b.by === who));
   return out.sort(latestFirst);
 }
 

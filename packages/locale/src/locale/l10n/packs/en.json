@@ -500,7 +500,14 @@
   "1j74cki1bew": "Re-compose",
   "10t07wqjseb": "{n, plural, one {# slide collapsed} other {# slides collapsed}}",
   "1i3yzyj3n9x": "Play from {at}",
-  "21pqyecsldz": "Could not compose the article. Please try again."
+  "21pqyecsldz": "Could not compose the article. Please try again.",
+  "18q903gtqkv": "Creator",
+  "1vb019ahp6n": "Edit creator",
+  "0rbl2dtpezi": "Creator: {name}",
+  "1a06xq8ro3w": "Search residents or enter creator name",
+  "068wbp45pvy": "Unspecified",
+  "1te3hqh6sds": "Clear creator",
+  "0vulwk6pjqu": "Uploaded by"
  },
  "beam": {
   "0g6lw8imbol": "Beam",

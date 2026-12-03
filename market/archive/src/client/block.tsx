@@ -27,8 +27,8 @@ export const visOf = (c: Chan): string => (c.kind === "channel" ? c.status : c.k
 /** Whether the design assistant may make minutes for a place: it is on for the person, or its city says it is not. */
 export type MinutesOk = (chanId: string) => boolean;
 
-/** The name the page writes for a block's sharer. */
-export const sharerName = (s: Block["sharer"], names: Names): string => ("by" in s ? names.of(s.by) : s.who || "");
+/** The name the page writes for a block's explicit creator (empty when unspecified). */
+export const sharerName = (s: Block["sharer"], names: Names): string => (!s ? "" : "by" in s ? names.of(s.by) : s.who || "");
 function peopleOf(w: Archive, b: Block, names: Names): { id: string; name: string }[] {
   const ids = [...new Set([w.me, b.by, ...(b.inCity ? w.residents : [])].filter((id) => id !== ""))];
   return named(ids, w.me, names);
@@ -200,9 +200,13 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
       return said(x);
     }
   };
-  const sharer = (
+  const creator = (
     <span className="ar-sharer-v">
-      <SharerName s={b.sharer} name={sharerName(b.sharer, names)} personHref={(did) => personHrefOf(w, names, did)} />
+      {b.sharer ? (
+        <SharerName s={b.sharer} name={sharerName(b.sharer, names)} personHref={(did) => personHrefOf(w, names, did)} />
+      ) : (
+        <span className="ar-sharer-none">{t("未指定")}</span>
+      )}
       {b.may.share ? (
         <SharerPick
           edit
@@ -381,7 +385,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
         )}
         <Kv
           rows={[
-            [t("分享者"), sharer],
+            b.sharer || b.may.share ? [t("创作者"), creator] : null,
             events.length
               ? [
                   t("活动", { $ctx: "频道的种类标记" }),
@@ -403,6 +407,12 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
                 <Unsent pending={!!b.pending} />
               </>,
             ],
+            b.by
+              ? [
+                  t("上传者"),
+                  <SharerName key="up" s={{ by: b.by }} name={names.of(b.by)} personHref={(did) => personHrefOf(w, names, did)} />,
+                ]
+              : null,
             b.url
               ? [
                   t("来源"),

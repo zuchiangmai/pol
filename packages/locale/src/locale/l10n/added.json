@@ -1,6 +1,34 @@
 {
   "archive": [
     {
+      "s": "创作者",
+      "en": "Creator"
+    },
+    {
+      "s": "编辑创作者",
+      "en": "Edit creator"
+    },
+    {
+      "s": "创作者：{name}",
+      "en": "Creator: {name}"
+    },
+    {
+      "s": "搜索居民或输入创作者名字",
+      "en": "Search residents or enter creator name"
+    },
+    {
+      "s": "未指定",
+      "en": "Unspecified"
+    },
+    {
+      "s": "清除创作者",
+      "en": "Clear creator"
+    },
+    {
+      "s": "上传者",
+      "en": "Uploaded by"
+    },
+    {
       "s": "图文稿",
       "ctx": "查看：按种类筛选，这一种的全部素材",
       "en": "Slide Transcripts"
