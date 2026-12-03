@@ -1,6 +1,19 @@
 import { type FakeService, start } from "@pol/app-kit/testing";
 import { describe, expect, test } from "vitest";
-import { draftFlips, evenFlips, joins, paragraphs, sections, trLines } from "../src/client/lib/flip.ts";
+import {
+  buildAlignPayload,
+  buildArticlePayload,
+  defaultArticle,
+  draftFlips,
+  evenFlips,
+  formatDeckTranscriptText,
+  joins,
+  paragraphs,
+  parseAlignResult,
+  parseArticleResult,
+  sections,
+  trLines,
+} from "../src/client/lib/flip.ts";
 import { idOf } from "../src/fold.ts";
 import * as archive from "../src/index.ts";
 import type { Archive, ArchiveModel, ArcTape } from "../src/model.ts";
@@ -279,5 +292,87 @@ describe("slide transcript (arc/deck), collaborative flips (arc/flip), and AI tr
     };
     const projected = trLines(mockTape, "zh-Hans");
     expect(projected.map((x) => x.state)).toEqual(["ok", "stale", "none"]);
+
+    const exported = formatDeckTranscriptText(mockTape, grouped.secs, projected, "InfoFi Talk", "zh-Hans", (s, v) =>
+      s.replace(/\{(\w+)\}/g, (_, k: string) => String(v?.[k] ?? "")),
+    );
+    expect(exported).toContain("=== 第 1 页 (0:00–0:03) ===");
+    expect(exported).toContain("欢迎来到清迈");
+
+    const art = defaultArticle(mockTape, grouped.secs, projected, "zh-Hans", joins(segs), grouped.missing);
+    expect(art.ai).toBe(false);
+    expect(art.collapsed).toEqual([3]);
+    expect(art.sections).toHaveLength(2);
+  });
+
+  test("design service supports mode=align and mode=article with strict output sanitization", async () => {
+    const ai: FakeService = async (_op, input) => {
+      const { messages } = input as { messages: { role: string; content: string }[] };
+      const sys = messages[0]?.content ?? "";
+      if (sys.includes("同步对齐")) {
+        return {
+          text: JSON.stringify({
+            flips: [
+              { t: 0, page: 1 },
+              { t: 15_000, page: 2 },
+              { t: 10_000, page: 3 },
+              { t: 25_000, page: 99 },
+            ],
+          }),
+          cut: false,
+        };
+      }
+      return {
+        text: JSON.stringify({
+          collapsed: [1, 99],
+          sections: [
+            {
+              title: "核心架构",
+              slide: 2,
+              t: 15_000,
+              paragraphs: [{ t: 15_000, text: "去除口头禅后的精排段落。" }],
+              quote: "好的设计不靠文字提示。",
+            },
+          ],
+        }),
+        cut: false,
+      };
+    };
+    const { api } = open({ services: { ai } });
+
+    const alignRes = await api.design(
+      buildAlignPayload(
+        ["Cover", "Architecture"],
+        [
+          { t: 0, d: 3000, sp: "1", text: "Hello" },
+          { t: 15_000, d: 3000, sp: "1", text: "Architecture overview" },
+        ],
+      ),
+    );
+    expect(parseAlignResult(alignRes)).toEqual([
+      { t: 0, page: 1 },
+      { t: 15_000, page: 2 },
+    ]);
+
+    const artRes = await api.design(
+      buildArticlePayload(
+        "InfoFi",
+        "zh-Hans",
+        [
+          { k: 0, n: 1, t0: 0, t1: 15_000, idx: [0], again: false },
+          { k: 1, n: 2, t0: 15_000, t1: 30_000, idx: [1], again: false },
+        ],
+        [
+          { t: 0, d: 3000, sp: "1", text: "Hello", tr: "大家好", state: "ok" },
+          { t: 15_000, d: 3000, sp: "1", text: "Architecture", tr: "架构", state: "ok" },
+        ],
+        ["Cover", "Architecture"],
+      ),
+    );
+    const parsed = parseArticleResult(artRes);
+    expect(parsed?.ai).toBe(true);
+    expect(parsed?.collapsed).toEqual([1]);
+    expect(parsed?.sections[0]?.title).toBe("核心架构");
+    expect(parsed?.sections[0]?.quote).toBe("好的设计不靠文字提示。");
   });
 });

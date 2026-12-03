@@ -267,6 +267,50 @@
       "en": "Filter events"
     },
     {
+      "s": "阅读模式",
+      "en": "Reading mode"
+    },
+    {
+      "s": "同步听读",
+      "en": "Synced"
+    },
+    {
+      "s": "精排图文",
+      "en": "Article"
+    },
+    {
+      "s": "下载",
+      "en": "Download"
+    },
+    {
+      "s": "AI 对齐",
+      "en": "AI Align"
+    },
+    {
+      "s": "AI 精排",
+      "en": "AI Compose"
+    },
+    {
+      "s": "精排中…",
+      "en": "Composing…"
+    },
+    {
+      "s": "重新精排",
+      "en": "Re-compose"
+    },
+    {
+      "s": "已折叠 {n} 页",
+      "en": "{n, plural, one {# slide collapsed} other {# slides collapsed}}"
+    },
+    {
+      "s": "从 {at} 播放",
+      "en": "Play from {at}"
+    },
+    {
+      "s": "精排图文未能生成，请重试",
+      "en": "Could not compose the article. Please try again."
+    },
+    {
       "s": "活动 {n} 场",
       "en": "{n, plural, one {# event} other {# events}}"
     },

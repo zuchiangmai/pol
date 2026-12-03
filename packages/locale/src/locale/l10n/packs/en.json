@@ -489,7 +489,18 @@
   "1bxg0rfc75z": "Invalid slide turn timestamps.",
   "0yn328596o2": "Slide transcript synthesis is not supported in this version.",
   "22fpcyvs7rx": "Search",
-  "002jky9kh29": "Filter events"
+  "002jky9kh29": "Filter events",
+  "07rfhcsw3c7": "Reading mode",
+  "12wnn2z324y": "Synced",
+  "0ksqy4u9fm1": "Article",
+  "0bxa50plcpb": "Download",
+  "0txlkmfsoe6": "AI Align",
+  "2c2ruzffpgl": "AI Compose",
+  "1flc2je56j7": "Composing…",
+  "1j74cki1bew": "Re-compose",
+  "10t07wqjseb": "{n, plural, one {# slide collapsed} other {# slides collapsed}}",
+  "1i3yzyj3n9x": "Play from {at}",
+  "21pqyecsldz": "Could not compose the article. Please try again."
  },
  "beam": {
   "0g6lw8imbol": "Beam",

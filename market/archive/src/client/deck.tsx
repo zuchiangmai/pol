@@ -1,15 +1,50 @@
 import { fmt } from "@pol/ui/helpers";
 import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
-import { ArrowDown, Check, ChevronDown, ChevronLeft, ChevronRight, Download, Globe, SlidersHorizontal, Sparkles, X } from "lucide-react";
+import {
+  ArrowDown,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  FileText,
+  Globe,
+  Headphones,
+  Layers,
+  SlidersHorizontal,
+  Sparkles,
+  X,
+} from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { ArcFlip, ArcFlipSet, Archive, ArcTape, Block } from "../model.ts";
 import type { ArchiveFace, ArchiveProps, T } from "./face.ts";
 import type { Deck } from "./lib/deck.ts";
-import { draftFlips, endonym, evenFlips, gapOf, joins, paragraphs, sections, TR_LANGS, trLines } from "./lib/flip.ts";
-import { clock, locate, speaker } from "./lib/tape.ts";
+import {
+  buildAlignPayload,
+  buildArticlePayload,
+  type DeckArticle,
+  defaultArticle,
+  draftFlips,
+  endonym,
+  evenFlips,
+  formatDeckTranscriptText,
+  gapOf,
+  joins,
+  paragraphs,
+  parseAlignResult,
+  parseArticleResult,
+  sections,
+  TR_LANGS,
+  trLines,
+} from "./lib/flip.ts";
+import { clock, locate, speaker, transcriptFileName } from "./lib/tape.ts";
 
 const said = (x: unknown): string => (x instanceof Error ? x.message : String(x));
+const sizeOf = (n: number): string =>
+  n >= 1024 * 1024 ? `${(n / (1024 * 1024)).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`;
 const pageName = (n: number, t: T): string => (n ? t("第 {n} 页", { n }) : t("无幻灯片"));
+const artKey = (blockId: string, trLang: string): string => `${blockId}:${trLang || "orig"}`;
+const ARTICLE_CACHE = new Map<string, DeckArticle>();
 
 /** Shared AI multi-language transcript switcher and translator bar for recordings and slide transcripts. */
 export function TranslateBar({
@@ -128,10 +163,11 @@ export function TranslateBar({
   );
 }
 
-/** Synchronized slide-transcript reader (`DeckRead`) with sticky slides, segmented playback bar, AI translation, and click-to-edit page turns. */
+/** Synchronized slide-transcript reader (`DeckRead`) with sticky slides, editorial article view, segmented playback bar, AI translation, full downloads, and visual drop-pin calibration. */
 export function DeckRead({
   b,
   w,
+  title,
   face,
   toast,
   useFile,
@@ -140,7 +176,9 @@ export function DeckRead({
 }: {
   readonly b: Block;
   readonly w: Archive;
-  readonly face: Pick<ArchiveFace, "openDeck" | "saveFlips" | "translateTake" | "at">;
+  readonly title?: string;
+  readonly face: Pick<ArchiveFace, "openDeck" | "saveFlips" | "translateTake" | "at"> &
+    Partial<Pick<ArchiveFace, "design" | "saveText" | "saveRecording" | "online">>;
   readonly toast: ArchiveProps["toast"];
   readonly useFile: ArchiveProps["useFile"];
   readonly Slide: (props: { readonly d: Deck | null; readonly i: number; readonly label: string; readonly t: T }) => ReactNode;
@@ -195,6 +233,15 @@ export function DeckRead({
   const [draft, setDraft] = useState<readonly ArcFlip[]>([]);
   const [saving, setSaving] = useState(false);
   const [aligning, setAligning] = useState(false);
+  const [mode, setMode] = useState<"sync" | "article">("sync");
+  const [dlOpen, setDlOpen] = useState(false);
+  const [savingAudio, setSavingAudio] = useState(false);
+  const [composing, setComposing] = useState(false);
+  const [aiArt, setAiArt] = useState<DeckArticle | null>(() => ARTICLE_CACHE.get(artKey(b.id, "")) ?? null);
+
+  useEffect(() => {
+    setAiArt(ARTICLE_CACHE.get(artKey(b.id, trLang)) ?? null);
+  }, [b.id, trLang]);
 
   const part = tp ? (tp.parts.find((p) => p.n === n) ?? tp.parts[0]) : undefined;
   const audioUrl = useFile(part?.file ?? "", part?.mime || "audio/webm");
@@ -275,16 +322,65 @@ export function DeckRead({
     try {
       const texts: string[] = [];
       for (let i = 0; i < d.count; i++) texts.push((await d.text(i).catch(() => "")) || "");
-      const suggested = draftFlips(texts, tp.segs);
-      if (!suggested) {
+      let aligned: readonly ArcFlip[] | null = null;
+      if (w.ai !== "" && face.design) {
+        try {
+          const got = await face.design(buildAlignPayload(texts, tp.segs));
+          aligned = parseAlignResult(got);
+        } catch {}
+      }
+      if (!aligned) {
+        const local = draftFlips(texts, tp.segs);
+        aligned = local?.flips ?? null;
+      }
+      if (!aligned || aligned.length === 0) {
         toast(t("幻灯片文字无法与转写匹配，请手动点选每页起点"), true);
         return;
       }
-      setDraft(suggested.flips);
-      toast(t("已按幻灯片文字自动对齐 {n} 个翻页点", { n: fmt.number(suggested.flips.length) }));
+      setDraft(aligned);
+      toast(t("已按幻灯片文字自动对齐 {n} 个翻页点", { n: fmt.number(aligned.length) }));
     } finally {
       setAligning(false);
     }
+  };
+
+  const composeArticle = async (): Promise<void> => {
+    if (!face.design || !tp || secs.length === 0 || composing) return;
+    setComposing(true);
+    try {
+      const slideTexts: string[] = [];
+      if (d) {
+        for (let i = 0; i < d.count; i++) slideTexts.push((await d.text(i).catch(() => "")) || "");
+      }
+      const got = await face.design(buildArticlePayload(deckTitle, trLang, secs, lines, slideTexts));
+      const parsed = parseArticleResult(got);
+      if (!parsed) {
+        toast(t("精排图文未能生成，请重试"), true);
+        return;
+      }
+      setAiArt(parsed);
+      ARTICLE_CACHE.set(artKey(b.id, trLang), parsed);
+    } catch (err) {
+      toast(said(err), true);
+    } finally {
+      setComposing(false);
+    }
+  };
+
+  const runAudioSave = (targetParts: NonNullable<typeof tp>["parts"], merged: boolean, partIndex?: number): void => {
+    if (!tp || !face.saveRecording || savingAudio) return;
+    setDlOpen(false);
+    setSavingAudio(true);
+    const offline = face.online ? !face.online() : false;
+    face
+      .saveRecording(targetParts, deckTitle, merged, tp.parts.length, partIndex)
+      .then(
+        (ok) => {
+          if (!ok) toast(offline ? t("录音文件尚未同步") : t("无法读取此文件"), true);
+        },
+        (err: unknown) => toast(said(err), true),
+      )
+      .finally(() => setSavingAudio(false));
   };
 
   const commitFlips = async (): Promise<void> => {
@@ -307,8 +403,19 @@ export function DeckRead({
     }
   };
 
+  const deckTitle = title || b.title || "slides";
   const href = useFile(f?.file ?? "", f?.type || "application/octet-stream");
   const canEditFlips = !!b.may.flip && !!face.saveFlips && !!tp && tp.segs.length > 0;
+  const canArticle = !!tp && tp.segs.length > 0 && secs.length > 0;
+  const canAi = w.ai !== "" && !!face.design;
+  const hasSlideDl = !!(f && href);
+  const hasTextDl = !!(tp && tp.segs.length > 0 && face.saveText);
+  const hasAudioDl = !!(tp && tp.parts.length > 0 && face.saveRecording);
+  const hasAnyDl = hasSlideDl || hasTextDl || hasAudioDl;
+  const article = useMemo(
+    () => (mode === "article" ? (aiArt ?? defaultArticle(tp, secs, lines, trLang, seps, missing)) : null),
+    [mode, aiArt, tp, secs, lines, trLang, seps, missing],
+  );
   const spanTotal = effectiveFlip ? Math.max(1, effectiveFlip.end - (effectiveFlip.flips[0]?.t ?? 0)) : total;
 
   return (
@@ -360,18 +467,105 @@ export function DeckRead({
             </>
           ) : null}
           <div className="ar-dk-acts">
+            {canArticle ? (
+              <fieldset className="ar-seg ar-dk-mode" aria-label={t("阅读模式")}>
+                <button
+                  type="button"
+                  className={mode === "sync" ? "on" : ""}
+                  aria-pressed={mode === "sync"}
+                  onClick={() => setMode("sync")}
+                >
+                  {t("同步听读")}
+                </button>
+                <button
+                  type="button"
+                  className={mode === "article" ? "on" : ""}
+                  aria-pressed={mode === "article"}
+                  onClick={() => {
+                    setEditing(false);
+                    setMode("article");
+                  }}
+                >
+                  {t("精排图文")}
+                </button>
+              </fieldset>
+            ) : null}
             {tp ? (
               <TranslateBar w={w} tp={tp} lang={trLang} onLang={setTrLang} translateTake={face.translateTake} toast={toast} t={t} />
             ) : null}
-            {canEditFlips && !editing ? (
+            {canEditFlips && !editing && mode === "sync" ? (
               <button type="button" className="ar-dk-ic" aria-label={t("调整翻页")} title={t("调整翻页")} onClick={startEdit}>
                 <SlidersHorizontal size={15} aria-hidden="true" />
               </button>
             ) : null}
-            {f && href ? (
-              <a className="ar-dk-ic" download={f.name || b.title || "slides"} href={href} aria-label={t("下载讲稿")} title={t("下载讲稿")}>
-                <Download size={15} aria-hidden="true" />
-              </a>
+            {hasAnyDl ? (
+              <Popover open={dlOpen} onOpenChange={setDlOpen}>
+                <PopoverTrigger asChild>
+                  <button type="button" className="ar-dk-ic" aria-label={t("下载")} title={t("下载")} disabled={savingAudio}>
+                    <Download size={15} aria-hidden="true" />
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent className="ar-dl-pop" align="end">
+                  {hasSlideDl && f ? (
+                    <a className="ar-dl-item" download={f.name || deckTitle} href={href} onClick={() => setDlOpen(false)}>
+                      <Layers size={14} aria-hidden="true" />
+                      <span className="ar-dl-lbl">{t("下载讲稿")}</span>
+                      {f.size ? <span className="ar-dl-sub">{sizeOf(f.size)}</span> : null}
+                    </a>
+                  ) : null}
+                  {hasTextDl && tp && face.saveText ? (
+                    <button
+                      type="button"
+                      className="ar-dl-item"
+                      onClick={() => {
+                        setDlOpen(false);
+                        face.saveText?.(formatDeckTranscriptText(tp, secs, lines, deckTitle, trLang, t), transcriptFileName(deckTitle));
+                      }}
+                    >
+                      <FileText size={14} aria-hidden="true" />
+                      <span className="ar-dl-lbl">{t("下载文字稿")}</span>
+                      <span className="ar-dl-sub">{trLang ? endonym(trLang) : t("原文")}</span>
+                    </button>
+                  ) : null}
+                  {hasAudioDl && tp && tp.parts.length === 1 && tp.parts[0] ? (
+                    <button
+                      type="button"
+                      className="ar-dl-item"
+                      disabled={savingAudio}
+                      onClick={() => {
+                        const first = tp.parts[0];
+                        if (first) runAudioSave([first], false, 0);
+                      }}
+                    >
+                      <Headphones size={14} aria-hidden="true" />
+                      <span className="ar-dl-lbl">{t("下载录音")}</span>
+                      {tp.parts[0].size ? <span className="ar-dl-sub">{sizeOf(tp.parts[0].size)}</span> : null}
+                    </button>
+                  ) : null}
+                  {hasAudioDl && tp && tp.parts.length > 1 ? (
+                    <>
+                      <button type="button" className="ar-dl-item" disabled={savingAudio} onClick={() => runAudioSave(tp.parts, true)}>
+                        <Headphones size={14} aria-hidden="true" />
+                        <span className="ar-dl-lbl">{t("完整下载（WAV）")}</span>
+                        <span className="ar-dl-sub">{t("共 {n} 段", { n: fmt.number(tp.parts.length) })}</span>
+                      </button>
+                      {tp.parts.map((p, idx) => (
+                        <button
+                          key={p.n}
+                          type="button"
+                          className="ar-dl-item sub"
+                          disabled={savingAudio}
+                          onClick={() => runAudioSave([p], false, idx)}
+                        >
+                          <span className="ar-dl-lbl">
+                            {t("第 {n} 段（{at} · {size}）", { n: fmt.number(idx + 1), at: clock(p.t0), size: sizeOf(p.size) })}
+                          </span>
+                        </button>
+                      ))}
+                    </>
+                  ) : null}
+                </PopoverContent>
+              </Popover>
             ) : null}
           </div>
         </div>
@@ -443,7 +637,7 @@ export function DeckRead({
             {d && tp && tp.segs.length > 0 ? (
               <button type="button" className="ar-dk-pill" disabled={aligning} onClick={() => void autoAlign()}>
                 <Sparkles size={13} aria-hidden="true" />
-                <span>{aligning ? t("对齐中…") : t("自动对齐")}</span>
+                <span>{aligning ? t("对齐中…") : canAi ? t("AI 对齐") : t("自动对齐")}</span>
               </button>
             ) : null}
             <button type="button" className="ar-dk-ic" aria-label={t("取消")} title={t("取消")} onClick={() => setEditing(false)}>
@@ -465,7 +659,55 @@ export function DeckRead({
 
       {bad ? <p className="ar-fill-why">{t("无法预览此文件")}</p> : null}
 
-      {secs.length > 0 ? (
+      {mode === "article" && article ? (
+        <div className="ar-art">
+          <div className="ar-art-top">
+            {article.collapsed.length > 0 ? (
+              <details className="ar-art-fold">
+                <summary>{t("已折叠 {n} 页", { n: fmt.number(article.collapsed.length) })}</summary>
+                <div className="ar-dk-rest-grid">
+                  {article.collapsed.map((pg) => (
+                    <div key={pg} className="ar-dk-rest-card">
+                      <Slide d={d} i={pg - 1} label={pageName(pg, t)} t={t} />
+                      <span>{pageName(pg, t)}</span>
+                    </div>
+                  ))}
+                </div>
+              </details>
+            ) : null}
+            {canAi ? (
+              <button type="button" className="ar-dk-pill ar-art-ai" disabled={composing} onClick={() => void composeArticle()}>
+                <Sparkles size={13} aria-hidden="true" />
+                <span>{composing ? t("精排中…") : article.ai ? t("重新精排") : t("AI 精排")}</span>
+              </button>
+            ) : null}
+          </div>
+          {article.sections.map((sec) => (
+            <article key={`${sec.slide}-${sec.t}-${sec.title}`} className="ar-art-sec">
+              {sec.title ? <h3 className="ar-art-h">{sec.title}</h3> : null}
+              {sec.slide > 0 ? (
+                <button
+                  type="button"
+                  className="ar-dk-slide-btn ar-art-slide"
+                  aria-label={t("从{page}开始播放", { page: pageName(sec.slide, t) })}
+                  onClick={() => seek(sec.t)}
+                >
+                  <Slide d={d} i={sec.slide - 1} label={pageName(sec.slide, t)} t={t} />
+                </button>
+              ) : null}
+              {sec.paragraphs.map((p) => (
+                <p key={`${p.t}-${p.text.slice(0, 24)}`} className="ar-art-p" lang={trLang || undefined}>
+                  <span>{p.text}</span>
+                  <button type="button" className="ar-art-t" aria-label={t("从 {at} 播放", { at: clock(p.t) })} onClick={() => seek(p.t)}>
+                    {`▶ ${clock(p.t)}`}
+                  </button>
+                </p>
+              ))}
+              {sec.quote ? <blockquote className="ar-art-quote">{sec.quote}</blockquote> : null}
+            </article>
+          ))}
+        </div>
+      ) : secs.length > 0 ? (
         <div className="ar-dk-secs">
           {secs.map((sec, sIdx) => {
             const paras = tp ? paragraphs(tp.segs, sec.idx) : [];
@@ -547,7 +789,7 @@ export function DeckRead({
         </div>
       )}
 
-      {missing.length > 0 && secs.length > 0 ? (
+      {mode === "sync" && missing.length > 0 && secs.length > 0 ? (
         <details className="ar-dk-rest">
           <summary>{t("其余 {n} 页（未在讲演中翻到）", { n: fmt.number(missing.length) })}</summary>
           <div className="ar-dk-rest-grid">
