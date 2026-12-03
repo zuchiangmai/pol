@@ -18,6 +18,7 @@ import type { HeldRecord, RecordQuery } from "@pol/contract/records";
 import { batch, type Cell, cell } from "@pol/contract/source";
 import { asHeader, Cid, decode, encode, type Header, sha256, toHex, utf8, type Value } from "@pol/zu";
 import { type Context, Service } from "cordis";
+import type { DeltaSinceResult, UnitSnapshotRow } from "./record-db.ts";
 import { MAX_UNIT_SNAPSHOT_BYTES } from "./sqlite-views.ts";
 import { stretch } from "./turns.ts";
 import { VERSION } from "./version.ts";
@@ -74,6 +75,8 @@ interface UnitEntry {
   folded: Map<string, Map<string, string>> | undefined;
   changed: Map<string, Header> | "all";
   lastDigest: string | undefined;
+  retainedDigestHash: string | undefined;
+  retainedWatermark: { readonly epoch: string; readonly seq: number } | undefined;
   watermarkSeq: number;
   snapshotDirty: boolean;
   skippedOversize: boolean;
@@ -113,8 +116,17 @@ function fingerprintUnit(unit: Unit<unknown, unknown>): string {
   return toHex(sha256(utf8(source))).slice(0, 32);
 }
 
-function hashReads(reads: readonly RecordQuery[]): string {
-  return toHex(sha256(utf8(JSON.stringify(reads)))).slice(0, 32);
+function hashText(text: string): string {
+  return toHex(sha256(utf8(text))).slice(0, 32);
+}
+
+function matchesSnapshot(entry: UnitEntry, snap: UnitSnapshotRow): boolean {
+  return (
+    snap.dbEpoch !== "" &&
+    snap.fingerprint === entry.fingerprint &&
+    snap.version === entry.unit.version &&
+    snap.readsHash === entry.readsHash
+  );
 }
 
 function isPathsState(state: unknown): state is Paths<unknown> {
@@ -200,7 +212,7 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
     this.settleMs = config.settleMs ?? 150;
     this.snapshotDebounceMs = config.snapshotDebounceMs ?? 3_000;
     this.evictAfterMs = config.evictAfterMs ?? 30_000;
-    ctx.on("store/batch", (headers) => {
+    ctx.on("store/batch", (headers, local) => {
       for (const entry of this.units.values()) {
         if (!entry.started || entry.evicted) continue;
         let touched = false;
@@ -209,7 +221,16 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
           touched = true;
           if (entry.changed !== "all") entry.changed.set(pathOf(h), h);
         }
-        if (touched) this.scheduleLater(entry);
+        if (!touched) continue;
+        if (local === true) {
+          if (entry.cancelTimer !== undefined) {
+            entry.cancelTimer();
+            entry.cancelTimer = undefined;
+          }
+          this.schedule(entry);
+        } else {
+          this.scheduleLater(entry);
+        }
       }
     });
     ctx.on("keys/loaded", () => {
@@ -262,7 +283,7 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
       reads: scopedReads,
       allowHeader,
       fingerprint: fingerprintUnit(typedUnit),
-      readsHash: hashReads(scopedReads),
+      readsHash: hashText(JSON.stringify(scopedReads)),
       initialView: initial,
       value: valueCell,
       status: statusCell,
@@ -270,6 +291,8 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
       folded: undefined,
       changed: "all",
       lastDigest: undefined,
+      retainedDigestHash: undefined,
+      retainedWatermark: undefined,
       watermarkSeq: 0,
       snapshotDirty: false,
       skippedOversize: false,
@@ -474,10 +497,17 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
     entry.lastDigest = undefined;
     entry.changed = "all";
     entry.evicted = true;
-    batch(() => {
-      entry.value.set(entry.initialView);
-      entry.status.set({ ready: false });
-    });
+    const prevStatus = entry.status.getSnapshot();
+    if (!prevStatus.ready || prevStatus.error !== undefined) {
+      entry.retainedDigestHash = undefined;
+      entry.retainedWatermark = undefined;
+      batch(() => {
+        entry.value.set(entry.initialView);
+        entry.status.set({ ready: false });
+      });
+    } else if (prevStatus.syncing && !entry.syncing) {
+      entry.status.set({ ready: true });
+    }
     return true;
   }
 
@@ -508,11 +538,13 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
       if (typeof store.deleteUnitSnapshot === "function") {
         await store.deleteUnitSnapshot(entry.id).catch(() => undefined);
       }
+      const cp = typeof store.checkpoint === "function" ? store.checkpoint() : undefined;
+      await cp?.deleteUnit(entry.id).catch(() => undefined);
       return;
     }
     const wm = store.currentWatermark();
     if (!wm.epoch || entry.disposed) return;
-    const kept = await store.putUnitSnapshot({
+    const row: UnitSnapshotRow = {
       unitId: entry.id,
       fingerprint: entry.fingerprint,
       version: entry.unit.version,
@@ -521,9 +553,39 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
       watermarkSeq: entry.watermarkSeq,
       updatedAt: this.now(),
       payload,
-    });
+    };
+    const kept = await store.putUnitSnapshot(row);
+    const cp = typeof store.checkpoint === "function" ? store.checkpoint() : undefined;
+    if (kept) await cp?.putUnit(row).catch(() => undefined);
+    else await cp?.deleteUnit(entry.id).catch(() => undefined);
     entry.skippedOversize = !kept;
     entry.snapshotDirty = false;
+  }
+
+  private async tryHydratePreWasm(entry: UnitEntry, readAll: ReadAll): Promise<boolean> {
+    const store = this.home.get("store");
+    const cp = store && typeof store.checkpoint === "function" ? store.checkpoint() : undefined;
+    if (!store || !cp) return false;
+    const snap = await cp.getUnit(entry.id);
+    if (entry.disposed || entry.evicted || !snap || !matchesSnapshot(entry, snap)) return false;
+    const decoded = decodeUnitState(snap.payload);
+    if (!decoded) return false;
+    const view = entry.unit.view(decoded.state);
+    if (entry.disposed || entry.evicted) return true;
+    entry.watermarkSeq = snap.watermarkSeq;
+    batch(() => {
+      entry.value.set(view);
+      this.settle(entry);
+    });
+    if (typeof store.ready === "function") await store.ready();
+    if (entry.disposed || entry.evicted) return true;
+    if (typeof store.currentWatermark !== "function" || typeof store.deltaSince !== "function") return false;
+    const wm = store.currentWatermark();
+    if (!wm.epoch || wm.epoch !== snap.dbEpoch) return false;
+    const delta = await store.deltaSince(snap.watermarkSeq);
+    if (entry.disposed || entry.evicted) return true;
+    if (!delta || delta.gap || delta.truncated || delta.dbEpoch !== snap.dbEpoch) return false;
+    return this.applyHydratedSnapshot(entry, readAll, snap, decoded, delta, true);
   }
 
   private async tryHydrateSnapshot(entry: UnitEntry, readAll: ReadAll): Promise<boolean> {
@@ -539,20 +601,29 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
     const snap = await store.getUnitSnapshot(entry.id);
     if (entry.disposed || !snap) return false;
     const wm = store.currentWatermark();
-    if (
-      !wm.epoch ||
-      snap.fingerprint !== entry.fingerprint ||
-      snap.version !== entry.unit.version ||
-      snap.readsHash !== entry.readsHash ||
-      snap.dbEpoch !== wm.epoch
-    ) {
-      return false;
-    }
+    if (!wm.epoch || snap.dbEpoch !== wm.epoch || !matchesSnapshot(entry, snap)) return false;
     const delta = await store.deltaSince(snap.watermarkSeq);
     if (entry.disposed || !delta || delta.gap || delta.truncated || delta.dbEpoch !== snap.dbEpoch) return false;
     const decoded = decodeUnitState(snap.payload);
     if (!decoded) return false;
 
+    const prevStatus = entry.status.getSnapshot();
+    const alreadyPublished =
+      prevStatus.ready &&
+      prevStatus.error === undefined &&
+      entry.retainedWatermark?.epoch === snap.dbEpoch &&
+      entry.retainedWatermark.seq === snap.watermarkSeq;
+    return this.applyHydratedSnapshot(entry, readAll, snap, decoded, delta, alreadyPublished);
+  }
+
+  private async applyHydratedSnapshot(
+    entry: UnitEntry,
+    readAll: ReadAll,
+    snap: UnitSnapshotRow,
+    decoded: { readonly state: Paths<unknown>; readonly folded: Map<string, Map<string, string>> },
+    delta: DeltaSinceResult,
+    alreadyPublished: boolean,
+  ): Promise<boolean> {
     entry.state = decoded.state;
     entry.folded = decoded.folded;
     entry.lastDigest = undefined;
@@ -568,28 +639,41 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
         }
       }
       if (matched.length > 0) {
+        const prevState = entry.state;
         const applied = await this.foldOn(entry, readAll, matched);
         if (!applied) {
           entry.state = undefined;
           entry.folded = undefined;
           return false;
         }
-        const hydratedView = entry.unit.view(entry.state);
-        batch(() => {
-          entry.value.set(hydratedView);
-          this.settle(entry);
-        });
+        if (entry.disposed) return true;
+        if (!alreadyPublished && Object.is(entry.state, prevState)) {
+          const hydratedView = entry.unit.view(entry.state);
+          batch(() => {
+            entry.value.set(hydratedView);
+            this.settle(entry);
+          });
+        }
         entry.watermarkSeq = delta.currentSeq;
+        entry.retainedWatermark = { epoch: snap.dbEpoch, seq: delta.currentSeq };
+        entry.retainedDigestHash = undefined;
         entry.snapshotDirty = true;
         this.scheduleSnapshotFlush();
         return true;
       }
     }
 
-    const view = entry.unit.view(decoded.state);
     if (entry.disposed) return true;
+    entry.retainedWatermark = { epoch: snap.dbEpoch, seq: delta.currentSeq };
+    entry.retainedDigestHash = undefined;
     entry.snapshotDirty = delta.currentSeq > snap.watermarkSeq;
     if (entry.snapshotDirty) this.scheduleSnapshotFlush();
+    if (alreadyPublished) {
+      this.settle(entry);
+      return true;
+    }
+    const view = entry.unit.view(decoded.state);
+    if (entry.disposed) return true;
     batch(() => {
       entry.value.set(view);
       this.settle(entry);
@@ -710,12 +794,16 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
         const wm = typeof store.currentWatermark === "function" ? store.currentWatermark() : undefined;
         if (wm?.epoch !== undefined) {
           entry.watermarkSeq = wm.seq;
+          entry.retainedWatermark = { epoch: wm.epoch, seq: wm.seq };
           if (!entry.skippedOversize) {
             entry.snapshotDirty = true;
             this.scheduleSnapshotFlush();
           }
         }
         return;
+      }
+      if (entry.folded === undefined && typeof store.isReady === "function" && !store.isReady()) {
+        if (await this.tryHydratePreWasm(entry, readAll)) return;
       }
       if (entry.folded === undefined && (await this.tryHydrateSnapshot(entry, readAll))) return;
       await this.foldAll(entry, read, typeof localQuery === "function");
@@ -792,6 +880,7 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
       else folded.delete(path);
     }
     entry.lastDigest = undefined;
+    entry.retainedDigestHash = undefined;
     batch(() => {
       if (view !== undefined) {
         entry.state = state;
@@ -829,6 +918,7 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
     }
 
     const digest = [...seen].sort().join("\n");
+    const digestHash = hashText(digest);
     const prevStatus = entry.status.getSnapshot();
     if (entry.folded !== undefined && prevStatus.ready && prevStatus.error === undefined && digest === entry.lastDigest) {
       this.settle(entry);
@@ -846,20 +936,30 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
       }
       state = entry.unit.apply(state, rec, draft);
     }
-    const view = entry.unit.view(state);
+    const sameAsRetained =
+      entry.folded === undefined &&
+      prevStatus.ready &&
+      prevStatus.error === undefined &&
+      entry.retainedDigestHash !== undefined &&
+      entry.retainedDigestHash === digestHash;
+    const view = sameAsRetained ? undefined : { of: entry.unit.view(state) };
     if (entry.disposed) return;
 
     entry.state = state;
     entry.folded = folded;
     entry.lastDigest = digest;
+    entry.retainedDigestHash = digestHash;
     entry.skippedOversize = false;
     if (wm?.epoch !== undefined) {
       entry.watermarkSeq = wm.seq;
+      entry.retainedWatermark = { epoch: wm.epoch, seq: wm.seq };
       entry.snapshotDirty = true;
       this.scheduleSnapshotFlush();
+    } else {
+      entry.retainedWatermark = undefined;
     }
     batch(() => {
-      entry.value.set(view);
+      if (view !== undefined) entry.value.set(view.of);
       this.settle(entry);
     });
   }

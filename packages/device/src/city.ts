@@ -15,6 +15,7 @@ import {
 import { type Cell, cell, type Source } from "@pol/contract/source";
 import { Governance, type Header, INVITE_TYPE, ROLE_TYPE, type Role, recordCid } from "@pol/zu";
 import { type Context, Service } from "cordis";
+import type { CityCheckpoint } from "./checkpoint-idb.ts";
 import type { HeldRecord } from "./records.ts";
 import { VERSION } from "./version.ts";
 
@@ -79,7 +80,11 @@ export class CityService extends Service implements AppFacing, AppCity {
   private readonly config: CityConfig;
   private readonly governance: Governance;
   private held: City | undefined;
+  private hydrated: CityCheckpoint | undefined;
+  private hydratedClosed: number | undefined;
   private closedAt: number | undefined;
+  private cardRead = false;
+  private disposed = false;
   private carding: Promise<void> = Promise.resolve();
   private syncing: Promise<void> | undefined;
   private folding: Promise<void> = Promise.resolve();
@@ -116,6 +121,24 @@ export class CityService extends Service implements AppFacing, AppCity {
       }
       void this.fold().catch(() => undefined);
     });
+    let checkpointHydrated = false;
+    const hydrateCheckpoint = (): void => {
+      if (checkpointHydrated || this.config.city === "") return;
+      const store = this.ctx.get("store", false);
+      const cp = store && typeof store.checkpoint === "function" ? store.checkpoint() : undefined;
+      if (!cp) return;
+      checkpointHydrated = true;
+      void cp
+        .getCity(this.config.city)
+        .then((saved) => {
+          if (this.disposed || this.held !== undefined || !saved || saved.did !== this.config.city) return;
+          this.hydrated = saved;
+          if (!this.cardRead && saved.closed !== undefined) this.hydratedClosed = saved.closed;
+          this.publish();
+          this.home.emit("city/changed");
+        })
+        .catch(() => undefined);
+    };
     let bootFolded = false;
     const bootLocalFold = (): void => {
       if (bootFolded) return;
@@ -146,19 +169,46 @@ export class CityService extends Service implements AppFacing, AppCity {
               this.config.city,
               this.governance,
             );
-            if (local.chain.length === 0 || !chainComplete(roles, invites, this.governance.now())) return;
+            if (local.chain.length === 0 || !chainComplete(roles, invites, this.governance.now())) {
+              if (local.chain.length === 0 && this.hydrated !== undefined) {
+                const wm = typeof store.currentWatermark === "function" ? store.currentWatermark() : undefined;
+                if (this.hydrated.dbEpoch !== undefined && wm?.epoch !== undefined && wm.epoch !== this.hydrated.dbEpoch) {
+                  this.hydrated = undefined;
+                  this.hydratedClosed = undefined;
+                  this.publish();
+                  this.home.emit("city/changed");
+                  if (typeof store.checkpoint === "function") {
+                    void store
+                      .checkpoint()
+                      ?.deleteCity(this.config.city)
+                      .catch(() => undefined);
+                  }
+                }
+              }
+              return;
+            }
             this.held = local;
+            this.hydrated = undefined;
             this.publish();
+            this.persistCheckpoint();
             this.home.emit("city/changed");
           })
           .catch(() => undefined);
       }
     };
+    hydrateCheckpoint();
     bootLocalFold();
     ctx.inject(["store"], () => {
+      hydrateCheckpoint();
       void this.readCard().catch(() => undefined);
       bootLocalFold();
     });
+    ctx.effect(
+      () => () => {
+        this.disposed = true;
+      },
+      "city.lifecycle",
+    );
     ctx.effect(() => ctx.get("places")?.attach(config.city, "city", this) ?? (() => undefined), "city places");
   }
 
@@ -170,24 +220,58 @@ export class CityService extends Service implements AppFacing, AppCity {
   private snapshot(from: Context = this.home): CityView {
     const me = from.get("keys")?.did();
     const state = this.held?.state;
+    const saved = state ? undefined : this.hydrated;
+    const closed = this.cardRead ? this.closedAt : (this.closedAt ?? this.hydratedClosed);
     const holders = { ...NO_HOLDERS };
     if (state) {
       for (const role of Object.keys(NO_HOLDERS) as Role[]) {
         holders[role] = [...state.roles].filter(([, held]) => held.has(role)).map(([did]) => did);
       }
+    } else if (saved) {
+      for (const role of Object.keys(NO_HOLDERS) as Role[]) holders[role] = [...saved.holders[role]];
     }
+    const residents = state ? [...state.residents] : saved ? [...saved.residents] : [];
+    const roles =
+      me === undefined
+        ? []
+        : state
+          ? [...(state.roles.get(me) ?? [])]
+          : saved
+            ? (Object.keys(NO_HOLDERS) as Role[]).filter((role) => saved.holders[role].includes(me))
+            : [];
     return {
       did: this.config.city,
       label: this.config.label,
       me,
-      resident: me !== undefined && (state?.residents.has(me) ?? false),
-      roles: me === undefined ? [] : [...(state?.roles.get(me) ?? [])],
-      residents: [...(state?.residents ?? [])],
+      resident: me !== undefined && (state ? state.residents.has(me) : (saved?.residents.includes(me) ?? false)),
+      roles,
+      residents,
       holders,
-      terms: [...(this.held?.terms ?? [])],
-      loaded: state !== undefined,
-      ...(this.closedAt === undefined ? {} : { closed: this.closedAt }),
+      terms: [...(this.held?.terms ?? saved?.terms ?? [])],
+      loaded: state !== undefined || saved !== undefined,
+      ...(closed === undefined ? {} : { closed }),
     };
+  }
+
+  private persistCheckpoint(): void {
+    if (this.disposed || this.held === undefined || this.config.city === "") return;
+    const store = this.ctx.get("store", false);
+    const cp = store && typeof store.checkpoint === "function" ? store.checkpoint() : undefined;
+    if (!store || !cp) return;
+    if (typeof store.isLeader === "function" && !store.isLeader()) return;
+    const snap = this.snapshot();
+    const wm = typeof store.currentWatermark === "function" ? store.currentWatermark() : undefined;
+    void cp
+      .putCity({
+        did: this.config.city,
+        residents: snap.residents,
+        holders: snap.holders,
+        terms: snap.terms ?? [],
+        ...(snap.closed === undefined ? {} : { closed: snap.closed }),
+        ...(wm?.epoch === undefined ? {} : { dbEpoch: wm.epoch }),
+        updatedAt: this.home.get("clock")?.now() ?? Date.now(),
+      })
+      .catch(() => undefined);
   }
 
   private publish(): void {
@@ -286,9 +370,13 @@ export class CityService extends Service implements AppFacing, AppCity {
         if (!store || city === "") return;
         const held = await store.localQuery({ by: city, to: city, type: CITY_CARD_TYPE, key: CITY_CARD_KEY });
         const closed = cardOf(held.find((r) => r.header.by === city)?.body)?.closed;
-        if (closed === this.closedAt) return;
+        const prevClosed = this.cardRead ? this.closedAt : (this.closedAt ?? this.hydratedClosed);
+        this.cardRead = true;
+        this.hydratedClosed = undefined;
         this.closedAt = closed;
+        if (closed === prevClosed) return;
         this.publish();
+        this.persistCheckpoint();
         this.home.emit("city/changed");
       })
       .catch(() => undefined);
@@ -327,7 +415,9 @@ export class CityService extends Service implements AppFacing, AppCity {
         );
         if (!chainComplete(roles, invites, this.governance.now())) return;
         this.held = town;
+        this.hydrated = undefined;
         this.publish();
+        this.persistCheckpoint();
         this.home.emit("city/changed");
       })
       .catch(() => undefined);

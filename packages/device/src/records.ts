@@ -2,7 +2,14 @@ import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import type { AppStore } from "@pol/contract/app";
 import { CARD_ASK_TYPE, CITY_CARD_KEY, CITY_CARD_TYPE, cardOf } from "@pol/contract/city";
-import { checkPodWriteTarget, isCompartmentApp, type PodKernelBridge, type ScopedQueryRule, scopePodQuery } from "@pol/contract/pod";
+import {
+  checkPodWriteTarget,
+  isCompartmentApp,
+  onPodAccountPurge,
+  type PodKernelBridge,
+  type ScopedQueryRule,
+  scopePodQuery,
+} from "@pol/contract/pod";
 import { type HeldRecord, parseRecordCursor, type RecordQuery, type WriteInput } from "@pol/contract/records";
 import { batch, type Cell, cell, type Source } from "@pol/contract/source";
 import {
@@ -34,6 +41,7 @@ import {
 } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { type CellSlot, CellStore, cellSlot, type HeldCellEntry } from "./cells.ts";
+import { CheckpointIdb, checkpointDbName } from "./checkpoint-idb.ts";
 import type { DataSpaceHandle } from "./data.ts";
 import { DID_DB, type DidCacheConfig, deviceResolver, didCacheField, openDidStore } from "./did-cache.ts";
 import { removeOpfsRecordDir } from "./idb-migrate.ts";
@@ -90,7 +98,7 @@ declare module "cordis" {
   interface Events {
     "store/written"(header: Header): void;
     "store/changed"(header: Header): void;
-    "store/batch"(headers: readonly Header[]): void;
+    "store/batch"(headers: readonly Header[], local?: boolean): void;
     "store/cell"(by: string, slot: string): void;
     "store/is-key"(by: string, pub: string, at: number | bigint): Promise<boolean> | undefined;
     "store/db"(name: string): RecordDb | undefined;
@@ -429,10 +437,12 @@ export class RecordClient extends Service implements AppFacing, AppStore {
   readonly directory: string;
   private readonly config: Tuned;
   private readonly dbName: string;
+  private readonly checkpointStore: CheckpointIdb | undefined;
   private readonly chosen: Promise<Chosen>;
   private chosenDb: RecordDb | undefined;
   private readonly pool: VerifyPool;
   private readonly opened: Promise<void>;
+  private openedDone = false;
   private readonly leadsCell: Cell<boolean>;
   /** Reactive source reporting whether this tab currently leads multi-tab coordination (always `true` when single-tab). */
   readonly leadsSource: Source<boolean>;
@@ -488,6 +498,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       publicCacheDays: config.publicCacheDays ?? TUNED.publicCacheDays,
     };
     this.dbName = config.name;
+    this.checkpointStore = config.keep !== "memory" && config.name !== "" ? new CheckpointIdb(config.name) : undefined;
     this.pool = new VerifyPool({ size: this.config.verifyWorkers, dev: config.dev, createWorker: ctx.bail("store/verifier") });
     const given = ctx.bail("store/db", config.name);
     const initialLeads = given
@@ -514,6 +525,8 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       let unwatch: (() => void) | undefined;
       let stopLeads: (() => void) | undefined;
       let stopped = false;
+      const accountDid = this.dbName.startsWith("pol-records:did:") ? this.dbName.slice("pol-records:".length) : undefined;
+      const stopPurge = accountDid && this.checkpointStore ? onPodAccountPurge(accountDid, () => this.checkpointStore?.close()) : undefined;
       void this.opened.then(
         () => {
           if (stopped) return;
@@ -538,6 +551,8 @@ export class RecordClient extends Service implements AppFacing, AppStore {
         this.m.cancelHeldBackAlarm?.();
         this.m.cancelHeldBackAlarm = undefined;
         this.m.armedReleaseAt = undefined;
+        stopPurge?.();
+        this.checkpointStore?.close();
         unwatch?.();
         stopLeads?.();
         this.pool.close();
@@ -589,10 +604,21 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     await this.pagedDb?.deleteUnitSnapshot?.(unitId);
   }
 
+  /** Kernel only: whether initial record storage open (`ready()`) has completed. */
+  isReady(): boolean {
+    return this.openedDone;
+  }
+
+  /** Kernel only: lightweight pre-WASM IndexedDB checkpoint mirror for this persistent record store, if enabled. */
+  checkpoint(): CheckpointIdb | undefined {
+    return this.checkpointStore;
+  }
+
   /** Kernel only: detaches, unlinks, and recreates disposable `views.db` without touching `records.db`. */
   async recoverViews(): Promise<void> {
     await this.ready();
     await this.pagedDb?.recoverViews?.();
+    await this.checkpointStore?.clear();
   }
 
   /** Kernel only: refreshes cached synced set watermarks from SQLite (used on cross-tab sync leader promotion). */
@@ -1636,9 +1662,11 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       held: (name) => [`pol-opfs-lock:${name}`, idbLockName(name)],
       drop: async (name) => {
         await removeOpfsRecordDir(name);
+        await deleteIndexedDb(checkpointDbName(name));
         return deleteIndexedDb(name);
       },
     }).catch((err: unknown) => this.home.logger("store").warn(err));
+    this.openedDone = true;
   }
 
   private restore(stored: StoredRecord): Entry | undefined {
@@ -2142,6 +2170,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     checked: readonly Staged[],
     late: readonly Staged[],
     delivery: string | undefined,
+    local?: boolean,
   ): Promise<Set<string>> {
     const given = [...checked, ...late];
     const nowMs = this.now();
@@ -2282,12 +2311,20 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       throw err;
     }
     await this.finishPagedMutation(paged, freshByCid);
-    this.changed(told.filter((h) => !isHeldBack(h.at, now)));
+    this.changed(
+      told.filter((h) => !isHeldBack(h.at, now)),
+      local,
+    );
     return isNew;
   }
 
-  private async keepAll(checked: readonly Staged[], late: readonly Staged[], delivery: string | undefined): Promise<Set<string>> {
-    if (this.pagedDb) return this.keepAllPaged(this.pagedDb, checked, late, delivery);
+  private async keepAll(
+    checked: readonly Staged[],
+    late: readonly Staged[],
+    delivery: string | undefined,
+    local?: boolean,
+  ): Promise<Set<string>> {
+    if (this.pagedDb) return this.keepAllPaged(this.pagedDb, checked, late, delivery, local);
     const given = [...checked, ...late];
     await this.fetch(given.map((g) => g.id));
     const judged = given.filter((g) => g.header.body === null || g.body !== undefined).map((g) => g.header);
@@ -2371,14 +2408,17 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       }
       throw err;
     }
-    this.changed(told.filter((h) => !isHeldBack(h.at, now)));
+    this.changed(
+      told.filter((h) => !isHeldBack(h.at, now)),
+      local,
+    );
     return isNew;
   }
 
   private async commit(header: Header, body: ValueMap | undefined, confirmed: boolean): Promise<void> {
     await this.opened;
     const mine = staged(header, body);
-    await this.keepAll([mine], [], "pending");
+    await this.keepAll([mine], [], "pending", true);
     const entry = this.m.held.get(mine.id) as Entry;
     this.home.emit("store/written", header);
     const sync = this.syncFor(header.to, true);
@@ -2748,11 +2788,12 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     return this.m.serial;
   }
 
-  private changed(headers: readonly Header[]): void {
+  private changed(headers: readonly Header[], local?: boolean): void {
     if (headers.length === 0) return;
     batch(() => {
       for (const header of headers) this.home.emit("store/changed", header);
-      this.home.emit("store/batch", headers);
+      if (local === true) this.home.emit("store/batch", headers, true);
+      else this.home.emit("store/batch", headers);
       for (const watcher of [...this.m.watchers]) {
         if (!headers.some((header) => matches(watcher.query, header))) continue;
         try {

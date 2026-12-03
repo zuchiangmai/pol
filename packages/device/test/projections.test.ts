@@ -478,3 +478,41 @@ test("pure dsh plugin factories share frozen @pol/contract/source and execute cr
   expect(report.notificationsAfterWrite).toBe(3);
   expect(report.observed).toEqual(["1:seeded|true:true", "1:seeded|true:false", "2:alpha,seeded|true:false"]);
 });
+
+test("soft memory eviction releases fold paths while retaining last computed view and ready status across wake", async () => {
+  const ctx = await setup();
+  const writer = ctx.intercept("keys", { types: ["notice/post"] });
+  await writer.store.write({ type: "notice/post", key: "n1", to: CITY, at: 1_000, body: { text: "alpha" } });
+  await writer.store.write({ type: "notice/post", key: "n2", to: CITY, at: 2_000, body: { text: "beta" } });
+
+  const source = ctx.projections.register(noticeUnit);
+  expect(await source.settled()).toEqual(["beta", "alpha"]);
+  expect(ctx.projections.inspect().units[0]?.paths).toBe(2);
+
+  expect(await ctx.projections.evictInactive()).toBe(1);
+  const evictedDiag = ctx.projections.inspect().units[0];
+  expect(evictedDiag?.evicted).toBe(true);
+  expect(evictedDiag?.paths).toBe(0);
+  expect(evictedDiag?.ready).toBe(true);
+
+  let notifications = 0;
+  const unsub = source.subscribe(() => {
+    notifications += 1;
+  });
+  expect(source.status.getSnapshot()).toEqual({ ready: true });
+  expect(source.getSnapshot()).toEqual(["beta", "alpha"]);
+  expect(await source.settled()).toEqual(["beta", "alpha"]);
+  expect(ctx.projections.inspect().units[0]?.evicted).toBe(false);
+  expect(ctx.projections.inspect().units[0]?.paths).toBe(2);
+  expect(notifications).toBe(0);
+  unsub();
+
+  expect(await ctx.projections.evictInactive()).toBe(1);
+  expect(ctx.projections.inspect().units[0]?.evicted).toBe(true);
+  expect(ctx.projections.inspect().units[0]?.paths).toBe(0);
+
+  await writer.store.write({ type: "notice/post", key: "n3", to: CITY, at: 3_000, body: { text: "gamma" } });
+  expect(source.getSnapshot()).toEqual(["beta", "alpha"]);
+  expect(source.status.getSnapshot()).toEqual({ ready: true });
+  expect(await source.settled()).toEqual(["gamma", "beta", "alpha"]);
+});
