@@ -465,6 +465,10 @@ function Empty({ fill, pick, trust }: { fill: (s: string) => void; pick: () => v
 
 const hintLines = (): string[] => [t("我的体重降低了 1kg，帮我记录下来。"), t("我最近的血糖情况如何？"), t("请你帮我解读下这份化验单。")];
 
+const LONGEST_HINT = (): string => hintLines().reduce((a, b) => (b.length > a.length ? b : a), "");
+
+const touchKeys = (): boolean => window.matchMedia?.("(pointer: coarse)").matches ?? false;
+
 function useHint(on: boolean): string {
   const still = t("问问你的记录");
   const [text, setText] = useState(still);
@@ -579,7 +583,8 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
   const shown = msgs.filter((m) => !quiet(m));
   const empty = !opening && !shown.length && !live;
   const composing = !!ready && !(opening && !shown.length && !live);
-  const hint = useHint(empty && !touched && !draft);
+  const hinting = empty && !touched && !draft;
+  const hint = useHint(hinting);
   const scroller = useCallback((): Element | null => page.current?.closest(".h-shell") ?? document.scrollingElement, []);
   const toEnd = useCallback(
     (smooth = false) => {
@@ -1138,26 +1143,29 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
             </p>
           ) : null}
           <div className="h-compose-box">
-            <textarea
-              ref={box}
-              value={draft}
-              rows={Math.min(6, Math.max(1, draft.split("\n").length))}
-              maxLength={4000}
-              placeholder={hint}
-              aria-label={t("输入问题")}
-              onFocus={() => setTouched(true)}
-              onCompositionStart={() => setTouched(true)}
-              onChange={(e) => {
-                setTouched(true);
-                setDraft(e.target.value);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                  e.preventDefault();
-                  void send();
-                }
-              }}
-            />
+            <div className="h-grow" data-text={`${draft || (hinting ? LONGEST_HINT() : hint)} `}>
+              <textarea
+                ref={box}
+                value={draft}
+                rows={1}
+                maxLength={4000}
+                placeholder={hint}
+                aria-label={t("输入问题")}
+                onFocus={() => setTouched(true)}
+                onCompositionStart={() => setTouched(true)}
+                onChange={(e) => {
+                  setTouched(true);
+                  setDraft(e.target.value);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+                  if (e.metaKey || e.ctrlKey || (!e.shiftKey && !touchKeys())) {
+                    e.preventDefault();
+                    void send();
+                  }
+                }}
+              />
+            </div>
             <div className="h-compose-bar">
               <input ref={fileIn} type="file" accept="image/*,application/pdf" hidden onChange={picked} />
               <button type="button" className="h-tool" aria-label={t("上传报告、图片或拍照")} disabled={!!run?.live} onClick={pick}>

@@ -120,6 +120,35 @@ test("an empty conversation offers what it can do; a suggestion fills the box an
   expect(await deps.db.rpc.chatSessions()).toEqual([]);
 });
 
+test("on a phone the return key makes a new line; on a computer it sends", async () => {
+  const { box, deps } = await open("chat/new");
+  deps.ai.call = async () => answer("好");
+  const enter = (init: KeyboardEventInit = {}) =>
+    act(async () => {
+      (box.querySelector("textarea") as HTMLTextAreaElement).dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...init }),
+      );
+    });
+  vi.stubGlobal("matchMedia", (q: string) => ({ matches: q === "(pointer: coarse)", addEventListener() {}, removeEventListener() {} }));
+  try {
+    await type(box, "第一行");
+    await enter();
+    await tick();
+    expect(await deps.db.rpc.chatSessions()).toEqual([]);
+    await enter({ shiftKey: true });
+    await tick();
+    expect(await deps.db.rpc.chatSessions()).toEqual([]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+  await enter({ shiftKey: true });
+  await tick();
+  expect(await deps.db.rpc.chatSessions()).toEqual([]);
+  await enter();
+  await tick();
+  expect(await deps.db.rpc.chatSessions()).toHaveLength(1);
+});
+
 test("while the AI works the seal shows each stage; once words arrive it folds into one line; the answer ends with the verified line", async () => {
   const { box, deps } = await open("chat");
   let step: ((s: Step) => void) | undefined;
