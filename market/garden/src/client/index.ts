@@ -109,6 +109,7 @@ export function apply(ctx: Context): void {
       generateStudioSite: model.generateStudioSite,
       publishStudioSite: model.publishStudioSite,
       importStudioFiles: model.importStudioFiles,
+      keepStudioMedia: model.keepStudioMedia,
       setFeatured: model.setFeatured,
       loadTapeQuotes: model.loadTapeQuotes,
       publish: model.publish,
@@ -208,6 +209,7 @@ export function apply(ctx: Context): void {
     generateStudioSite: said.generateStudioSite,
     publishStudioSite: said.publishStudioSite,
     importStudioFiles: said.importStudioFiles,
+    keepStudioMedia: said.keepStudioMedia,
     setFeatured: said.setFeatured,
     loadTapeQuotes: said.loadTapeQuotes,
     publish: said.publish,
@@ -228,6 +230,31 @@ export function apply(ctx: Context): void {
     pickFolder: () => pick("", true, true),
     shrink: (file) => shrink(file, BIG, "无法读取图片").catch((e: unknown) => said.again(e)),
     keepFile,
+    async keepStudioImage(file) {
+      if (file.size > FILE_MAX) {
+        return said.again(refusal("「{name}」过大，单个文件最多 {mb} MB", { name: file.name, mb: Math.floor(FILE_MAX / 1048576) }));
+      }
+      if (!file.type.startsWith("image/") || !MIMES.has(file.type)) {
+        return said.again(refusal("不支持此类文件"));
+      }
+      const focal = await detectPortraitFocal(file);
+      let outBytes: Uint8Array | null = null;
+      let outMime = file.type;
+      if (file.size > 900_000 && file.type !== "image/gif") {
+        const shrunk = await shrink(file, BIG, "无法读取图片").catch((e: unknown) => said.again(e));
+        const decoded = dataUrlBytes(shrunk.src);
+        if (decoded) {
+          outBytes = decoded.bytes;
+          outMime = decoded.mime;
+        }
+      }
+      if (!outBytes) {
+        outBytes = strip(new Uint8Array(await file.arrayBuffer()), file.type);
+      }
+      if (!outBytes) return said.again(refusal("不支持此类文件"));
+      const stored = await said.keepStudioMedia(outBytes, outMime);
+      return { ...stored, mime: outMime, focal };
+    },
     async keepOriginal(file, shown) {
       const got = dataUrlBytes(shown.src);
       if (!MIMES.has(file.type) || !file.type.startsWith("image/") || (got && file.size <= got.bytes.length)) return null;

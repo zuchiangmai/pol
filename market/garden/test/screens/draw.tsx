@@ -69,6 +69,7 @@ export function gardenOf(shape: Shape): Garden {
     archiveMaterials: [],
     privateMaterials: [],
     materialChannels: [],
+    studioMediaUrls: {},
     studioCanUndo: false,
     studioCanRedo: false,
     shown: shape.shown ?? NONE,
@@ -129,6 +130,12 @@ export function faceOf(shape: Shape, asked: unknown[][] = []) {
       return { status: "done" as const };
     },
     importStudioFiles: note("importStudioFiles") as GardenFace["importStudioFiles"],
+    keepStudioMedia: note("keepStudioMedia", {
+      path: "/media/test.png",
+      cid: data.PHOTO,
+      mime: "image/png",
+      size: 68,
+    }) as GardenFace["keepStudioMedia"],
     setFeatured: note("setFeatured") as GardenFace["setFeatured"],
     loadTapeQuotes: async () => [],
     async publish() {
@@ -155,6 +162,13 @@ export function faceOf(shape: Shape, asked: unknown[][] = []) {
     pickFolder: note("pickFolder", []) as GardenFace["pickFolder"],
     shrink: async () => ({ src: data.PNG, w: 4, h: 3 }),
     keepFile: note("keepFile", data.PHOTO) as GardenFace["keepFile"],
+    keepStudioImage: note("keepStudioImage", {
+      path: "/media/test.png",
+      cid: data.PHOTO,
+      mime: "image/png",
+      size: 68,
+      focal: { x: 50, y: 38 },
+    }) as GardenFace["keepStudioImage"],
     keepOriginal: async () => null,
     siteFiles: async () => [],
     readImport: async () => ({ draft: drafts.getSnapshot(), skipped: [] }),

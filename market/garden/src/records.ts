@@ -21,6 +21,7 @@ const PageBody = s.object({
   summary: s.optional(s.string(400)),
   html: s.optional(s.string(80_000)),
   date: s.optional(s.string(32)),
+  pinned: s.optional(s.boolean()),
 });
 export type PageRecord = Infer<typeof PageBody>;
 export const Pages = record("site/page", PageBody);
@@ -104,6 +105,7 @@ const CurationBody = s.object({
   note: s.string(600),
   enabled: s.boolean(),
   order: s.optional(s.int()),
+  pinned: s.optional(s.boolean()),
   channelRef: s.optional(s.string(600)),
   items: s.array(CurationItemBody, 50),
 });

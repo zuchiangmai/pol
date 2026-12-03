@@ -25,12 +25,16 @@ function ExhibitAvatar({ ex, useFile }: { readonly ex: Exhibit; readonly useFile
 }
 
 function DraftAvatar({ env }: { readonly env: Env }): ReactNode {
-  const { g, draft, useFile } = env;
+  const { g, draft, studio, useFile } = env;
+  const studioMediaUrl = studio.profile.avatarPath ? g.studioMediaUrls[studio.profile.avatarPath] : undefined;
   const file = draft.card.avatar && "file" in draft.card.avatar ? draft.card.avatar.file : null;
-  const src = useFile(file?.hash ?? "", file?.mime ?? "image/png");
-  if (file) {
-    return src ? (
-      <img className="gh-av" src={src} alt="" width={20} height={20} />
+  const cid = studio.profile.avatarCid || file?.hash || "";
+  const mime = studio.profile.avatarMime || file?.mime || "image/png";
+  const src = useFile(cid, mime);
+  const finalSrc = studioMediaUrl || src;
+  if (studioMediaUrl || cid) {
+    return finalSrc ? (
+      <img className="gh-av" src={finalSrc} alt="" width={20} height={20} />
     ) : (
       <span className="gh-av gh-av-loading" aria-hidden="true" />
     );
@@ -120,7 +124,7 @@ function VitrineStage({ ex, env }: { readonly ex: Exhibit; readonly env: Env }):
 
 function MyGardenCard({ ex, env }: { readonly ex: Exhibit | undefined; readonly env: Env }): ReactNode {
   const { face, g, draft, studio, t, go, useFile } = env;
-  const myRoute = g.shown.kind === "garden" && !g.shown.off ? "/garden/edit" : "/garden/studio";
+  const myRoute = "/garden/studio";
   const hasStudioDraft = studio.rev > 0;
   const hasDraft = !ex && (hasStudioDraft || draft.rev > 0 || (g.uploads.length > 0 && g.shown.off));
 
@@ -161,7 +165,6 @@ function MyGardenCard({ ex, env }: { readonly ex: Exhibit | undefined; readonly 
             <ExhibitAvatar ex={ex} useFile={useFile} />
             <span className="gh-name">{t("我的花园")}</span>
             <span className="gh-handle">@{ex.handle}</span>
-            {ex.kind === "static" ? <span className="gh-kind">HTML</span> : null}
           </a>
           <a
             className="gh-visit-btn"
@@ -179,7 +182,7 @@ function MyGardenCard({ ex, env }: { readonly ex: Exhibit | undefined; readonly 
   }
 
   if (hasDraft) {
-    const draftRoute = hasStudioDraft ? "/garden/studio" : draft.rev > 0 ? "/garden/edit" : "/garden/studio";
+    const draftRoute = "/garden/studio";
     const openDraft = (e: MouseEvent<HTMLAnchorElement>): void => {
       if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
       if (!e.defaultPrevented) {
@@ -253,7 +256,7 @@ function ExhibitCard({ ex, env }: { readonly ex: Exhibit; readonly env: Env }): 
       ex.handle,
       ex.styleDna || "Expressive bespoke static personal site with custom layout rhythm and clean typography.",
     );
-    uiActions.setStudioTab("ai");
+    uiActions.setStudioTab("style");
     go("/garden/studio");
   };
 
@@ -276,13 +279,12 @@ function ExhibitCard({ ex, env }: { readonly ex: Exhibit; readonly env: Env }): 
             {ex.name}
           </span>
           <span className="gh-handle">@{ex.handle}</span>
-          {ex.kind === "static" ? <span className="gh-kind">HTML</span> : null}
           <ArrowUpRight className="gh-arrow" size={14} aria-hidden="true" />
         </a>
         {!closed && ex.kind === "static" ? (
           <button type="button" className="gh-inspire-btn" onClick={inspire}>
             <Sparkles size={11} aria-hidden="true" />
-            <span>{t("照这种感觉做")}</span>
+            <span>{t("借鉴风格")}</span>
           </button>
         ) : null}
       </div>

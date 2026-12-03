@@ -697,8 +697,13 @@ test("AI static studio drafts offline, folds hosted events, supports immer undo/
   expect(await model.studioRedo()).toBe(true);
   expect(model.sources.studio.getSnapshot().profile.tagline).toBe("离线直接改字");
 
-  await model.generateStudioSite({ prompt: "想要大海和太阳倒影的感觉" });
+  await model.generateStudioSite({ prompt: "我是林清禾，在清迈研究声音田野与社区电台。想要大海和太阳倒影的感觉" });
   expect(model.sources.studio.getSnapshot().styleId).toBe("horizon");
+  expect(model.sources.studio.getSnapshot().profile.name).toBe("林清禾");
+
+  const media = await model.keepStudioMedia(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), "image/png");
+  expect(media.path).toMatch(/^\/media\/.+\.png$/);
+  expect(gardenNow(model).studioMediaUrls[media.path]).toContain("data:image/png;base64,");
 
   const res = await model.publishStudioSite();
   expect(res).toEqual({ status: "done" });
@@ -707,10 +712,10 @@ test("AI static studio drafts offline, folds hosted events, supports immer undo/
   expect(index?.body).toMatchObject({
     kind: "static",
     coverFocal: { x: 50, y: 38 },
-    coverSnap: { bg: "#182734", headline: "阿达" },
+    coverSnap: { bg: "#182734", headline: "林清禾" },
   });
   const files = (index?.body?.files ?? {}) as Record<string, unknown>;
-  expect(Object.keys(files).sort()).toEqual(["/first-note/index.html", "/index.html"]);
+  expect(Object.keys(files).sort()).toEqual(["/first-note/index.html", "/index.html", media.path].sort());
   expect(device.records("site/page")).toHaveLength(1);
   expect(device.records("site/curation")).toHaveLength(1);
 });

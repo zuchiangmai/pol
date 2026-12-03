@@ -3,8 +3,10 @@ import { type MenuItem, Menu as UiMenu } from "@pol/ui-kit/menu";
 import { Sheet } from "@pol/ui-kit/sheet";
 import idiomorphScript from "idiomorph/dist/idiomorph.min.js?raw";
 import {
-  Calendar,
+  Camera,
   Check,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Download,
   ExternalLink,
@@ -13,22 +15,27 @@ import {
   FileText,
   FolderOpen,
   History as HistoryIcon,
-  Layers,
+  Home,
+  Link2,
   MoreHorizontal,
   PenLine,
   Plus,
   RotateCcw,
+  Share2,
   Sparkles,
+  Star,
   Trash2,
   X,
 } from "lucide-react";
-import { type DragEvent, type MouseEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import type { StudioArticle, StudioCurationItem } from "../model.ts";
+import { type CSSProperties, type DragEvent, type MouseEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import type { CardLink, StudioArticle, StudioCuration, StudioCurationItem } from "../model.ts";
 import { applyStudioTextEdit, bakeStaticSite, FOUNDATION_STYLES, normalizeSlug } from "../static-baker.ts";
 import type { Env, StudioTab, T } from "./face.ts";
+import { cleanHref } from "./lib/blocks.ts";
 import { type PromptTool, promptLaunch, promptTool, uploadPrompt } from "./lib/prompt.ts";
 import { writeZip } from "./lib/zip.ts";
 import { formatSpace } from "./sheets.tsx";
+import { Sigil } from "./site.tsx";
 import { StudioBar } from "./studio-bar.tsx";
 import { TiptapArticleWriter } from "./tiptap-writer.tsx";
 import "./studio.css";
@@ -83,17 +90,28 @@ function gardenPickerLabels(t: T): MaterialPickerLabels {
   };
 }
 
-/** Left-Chat + Content Modules + Right-Live-Static-Canvas & Tiptap Article Writer Studio (`/garden/studio`). */
+/** Creator-first single-track Garden Studio (`/garden/studio`): Home card & modules, Tiptap writing, and bespoke Style. */
 export function Studio({
   env,
   openCard,
+  defaultStyleTab = false,
 }: {
   readonly env: Env;
   readonly openCard: (mode?: "publish" | "share" | "static") => void;
+  readonly defaultStyleTab?: boolean;
 }): ReactNode {
-  const { face, g, draft, studio, ui, uiActions, closed, t, toast, ask, useFile } = env;
-  const tab = ui.studioTab;
-  const setTab = uiActions.setStudioTab;
+  const { face, g, draft, studio, ui, uiActions, closed, t, toast, ask, useFile, go } = env;
+  const [tabTouched, setTabTouched] = useState(false);
+  const tab: StudioTab = !tabTouched && defaultStyleTab ? "style" : ui.studioTab;
+  const selectTab = (next: StudioTab): void => {
+    setTabTouched(true);
+    uiActions.setStudioTab(next);
+    if (next !== "write") {
+      uiActions.setActiveArticleId(null);
+      uiActions.setZenWriting(false);
+    }
+  };
+
   const activeArticleId = ui.activeArticleId;
   const setActiveArticleId = uiActions.setActiveArticleId;
   const zen = ui.zenWriting;
@@ -106,9 +124,14 @@ export function Studio({
   const setShowPrompt = uiActions.setShowPrompt;
 
   const [chatText, setChatText] = useState("");
-  const [mobileText, setMobileText] = useState("");
   const [attachments, setAttachments] = useState<readonly { readonly id: string; readonly label: string; readonly text: string }[]>([]);
-  const [pickerMode, setPickerMode] = useState<"chat" | "curation" | null>(null);
+  const [pickerTarget, setPickerTarget] = useState<
+    { readonly kind: "chat" } | { readonly kind: "curation"; readonly curationId?: string } | null
+  >(null);
+  const [expandedCurId, setExpandedCurId] = useState<string | null>(null);
+  const [addingLink, setAddingLink] = useState(false);
+  const [linkLabel, setLinkLabel] = useState("");
+  const [linkUrl, setLinkUrl] = useState("");
   const [tapeQuotes, setTapeQuotes] = useState<Readonly<Record<string, readonly PickerTapeQuote[]>>>({});
   const [visitorSlug, setVisitorSlug] = useState<string | null | false>(false);
   const [dragging, setDragging] = useState(false);
@@ -118,6 +141,7 @@ export function Studio({
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const htmlInputRef = useRef<HTMLInputElement>(null);
   const pdfInputRef = useRef<HTMLInputElement>(null);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
   const mountedRef = useRef<{ sig: string; srcDoc: string }>({ sig: "", srcDoc: "" });
   const latestHtmlRef = useRef<string>("");
 
@@ -131,16 +155,31 @@ export function Studio({
     return () => clearTimeout(timer);
   }, [copiedPrompt]);
 
-  const cardLinks = useMemo(() => draft.card.links ?? g.people.get(g.me)?.card?.body.links ?? [], [draft.card.links, g.people, g.me]);
+  const fallbackLinks = useMemo(() => draft.card.links ?? g.people.get(g.me)?.card?.body.links ?? [], [draft.card.links, g.people, g.me]);
+  const effectiveLinks = studio.links ?? fallbackLinks;
+
+  const cardAvatarFile = draft.card.avatar && "file" in draft.card.avatar ? draft.card.avatar.file : null;
+  const avatarCidSrc = useFile(
+    studio.profile.avatarCid || cardAvatarFile?.hash || "",
+    studio.profile.avatarMime || cardAvatarFile?.mime || "image/png",
+  );
+  const avatarPreviewSrc = (studio.profile.avatarPath ? g.studioMediaUrls[studio.profile.avatarPath] : undefined) || avatarCidSrc;
+
+  const previewMediaUrls = useMemo(() => {
+    if (studio.profile.avatarPath && avatarPreviewSrc && !g.studioMediaUrls[studio.profile.avatarPath]) {
+      return { ...g.studioMediaUrls, [studio.profile.avatarPath]: avatarPreviewSrc };
+    }
+    return g.studioMediaUrls;
+  }, [g.studioMediaUrls, studio.profile.avatarPath, avatarPreviewSrc]);
 
   const bakedPreview = useMemo(
-    () => bakeStaticSite(studio, g.hostedEvents, cardLinks, { preview: true }),
-    [studio, g.hostedEvents, cardLinks],
+    () => bakeStaticSite(studio, g.hostedEvents, effectiveLinks, { preview: true, mediaUrls: previewMediaUrls }),
+    [studio, g.hostedEvents, effectiveLinks, previewMediaUrls],
   );
 
   const bakedClean = useMemo(
-    () => bakeStaticSite(studio, g.hostedEvents, cardLinks, { preview: false }),
-    [studio, g.hostedEvents, cardLinks],
+    () => bakeStaticSite(studio, g.hostedEvents, effectiveLinks, { preview: false }),
+    [studio, g.hostedEvents, effectiveLinks],
   );
 
   const styleSignature = `${studio.styleId}\0${studio.bg}\0${studio.ink}\0${studio.homeTemplate}\0${studio.externalHtml ?? ""}`;
@@ -163,19 +202,31 @@ export function Studio({
           `inline:${bind || editId}`,
         );
         if (data.done === true) {
-          toast(t("文字已写回静态页"));
+          toast(t("已保存修改"));
         }
       } else if (data.type === "garden:open-article" && typeof data.id === "string") {
+        setTabTouched(true);
+        uiActions.setStudioTab("write");
         setActiveArticleId(data.id);
-        setTab("articles");
       }
     });
-  }, [face, setActiveArticleId, setTab, t, toast]);
+  }, [face, setActiveArticleId, uiActions, t, toast]);
+
+  const sortedArticles = useMemo(
+    () => [...studio.articles].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))),
+    [studio.articles],
+  );
 
   const activeArticle = useMemo(
     () => (activeArticleId ? (studio.articles.find((a) => a.id === activeArticleId) ?? null) : null),
     [studio.articles, activeArticleId],
   );
+
+  const activeArticlePreviewHtml = useMemo(() => {
+    if (!activeArticle) return "";
+    const slug = normalizeSlug(activeArticle.slug, "post");
+    return bakedPreview.articleHtmlBySlug[slug] ?? bakedPreview.homeHtml;
+  }, [activeArticle, bakedPreview]);
 
   const addNewArticle = (): void => {
     if (closed) return;
@@ -184,16 +235,17 @@ export function Studio({
     const today = new Date().toISOString().slice(0, 10);
     const created: StudioArticle = {
       id,
-      slug: `post-${nextIdx}`,
+      slug: `note-${nextIdx}`,
       date: today,
-      title: t("新写的一篇随笔"),
-      summary: t("一句话概括这篇文章…"),
-      html: `<p>${t("在这里写正文，保存与发布时自动烘焙为纯静态页面。")}</p>`,
+      title: "",
+      summary: "",
+      html: "<p></p>",
       enabled: true,
     };
     void face.changeStudio((cur) => ({ ...cur, articles: [created, ...cur.articles] }), `new-art:${id}`);
+    setTabTouched(true);
+    uiActions.setStudioTab("write");
     setActiveArticleId(id);
-    setTab("articles");
     setDrawerOpen(false);
   };
 
@@ -207,12 +259,99 @@ export function Studio({
     );
   };
 
-  const deleteArticle = (id: string): void => {
-    if (activeArticleId === id) {
-      setActiveArticleId(null);
-      setZen(false);
+  const deleteArticle = (art: StudioArticle): void => {
+    const doRemove = (): void => {
+      if (activeArticleId === art.id) {
+        setActiveArticleId(null);
+        setZen(false);
+      }
+      void face.changeStudio((cur) => ({ ...cur, articles: cur.articles.filter((a) => a.id !== art.id) }), `del-art:${art.id}`);
+    };
+    if (art.title.trim() || art.html.replace(/<[^>]+>/g, "").trim().length > 20) {
+      void ask({
+        kind: "yesNo",
+        title: t("删除这篇文章？"),
+        body: t("删除后可以通过顶部撤回按钮找回。"),
+        yes: t("删除"),
+        danger: true,
+      }).then((ok) => {
+        if (ok) doRemove();
+      });
+      return;
     }
-    void face.changeStudio((cur) => ({ ...cur, articles: cur.articles.filter((a) => a.id !== id) }), `del-art:${id}`);
+    doRemove();
+  };
+
+  const updateCuration = (id: string, patch: Partial<StudioCuration>): void => {
+    void face.changeStudio(
+      (cur) => ({
+        ...cur,
+        curations: cur.curations.map((c) => (c.id === id ? { ...c, ...patch } : c)),
+      }),
+      `cur-edit:${id}`,
+    );
+  };
+
+  const handleAvatarFiles = async (files: readonly File[]): Promise<void> => {
+    const file = files[0];
+    if (!file || closed) return;
+    try {
+      const stored = await face.keepStudioImage(file);
+      await face.changeStudio(
+        (cur) => ({
+          ...cur,
+          coverCid: stored.cid,
+          coverFocal: stored.focal,
+          profile: {
+            ...cur.profile,
+            avatarPath: stored.path,
+            avatarCid: stored.cid,
+            avatarMime: stored.mime,
+            avatarSize: stored.size,
+          },
+        }),
+        "profile:avatar",
+      );
+      toast(t("头像已更新"));
+    } catch (err) {
+      toast(said(err), true);
+    }
+  };
+
+  const handleUploadInlineArticleImage = async (): Promise<{ readonly path: string } | null> => {
+    if (closed) return null;
+    try {
+      const picked = await face.pick("image/png,image/jpeg,image/webp,image/gif", false);
+      const file = picked[0];
+      if (!file) return null;
+      const stored = await face.keepStudioImage(file);
+      return { path: stored.path };
+    } catch (err) {
+      toast(said(err), true);
+      return null;
+    }
+  };
+
+  const handleAddSocialLink = (): void => {
+    const label = linkLabel.trim();
+    const rawUrl = linkUrl.trim();
+    if (!label || !rawUrl) return;
+    const normalized = /^(https?:\/\/|mailto:|\/)/i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
+    const safeUrl = cleanHref(normalized);
+    if (!safeUrl) {
+      toast(t("请输入有效的网址（如 https://...）"), true);
+      return;
+    }
+    const nextLinks: readonly CardLink[] = [...effectiveLinks, { label, url: safeUrl }].slice(0, 8);
+    void face.changeStudio((cur) => ({ ...cur, links: nextLinks }), "profile:links");
+    setLinkLabel("");
+    setLinkUrl("");
+    setAddingLink(false);
+  };
+
+  const handleRemoveSocialLink = (idx: number): void => {
+    const nextLinks = effectiveLinks.filter((_, i) => i !== idx);
+    void face.changeStudio((cur) => ({ ...cur, links: nextLinks }), "profile:links");
   };
 
   const sendPrompt = async (rawInput?: string): Promise<void> => {
@@ -220,7 +359,6 @@ export function Studio({
     const text = (rawInput ?? chatText).trim();
     if (!text && !ui.inspireDna && attachments.length === 0) return;
     setChatText("");
-    setMobileText("");
     const materialsText = attachments.map((a) => `【${a.label}】\n${a.text}`).join("\n\n");
     const inspireDna = ui.inspireDna;
     const inspireAuthor = ui.inspireAuthor;
@@ -241,8 +379,15 @@ export function Studio({
     }
   };
 
+  const liveStatic = g.shown.kind === "static" && !g.shown.off;
+  const studioDirty = !liveStatic || studio.rev !== (studio.pubRev ?? 0);
+
   const doPublish = async (): Promise<void> => {
     if (closed || g.busy) return;
+    if (!studioDirty && liveStatic && g.handle) {
+      openCard("share");
+      return;
+    }
     if (!g.handle) {
       const ok = await ask({ kind: "card", mode: "static" });
       if (!ok) return;
@@ -250,7 +395,7 @@ export function Studio({
     try {
       const res = await face.publishStudioSite();
       if (res.status === "done") {
-        toast(t("纯静态花园已发布"));
+        toast(t("花园已发布"));
         openCard("share");
       }
     } catch (err) {
@@ -263,16 +408,13 @@ export function Studio({
     try {
       const firstImage = files.find((f) => f.type.startsWith("image/"));
       if (firstImage && files.every((f) => f.type.startsWith("image/"))) {
-        const focal = await face.detectPortraitFocal(firstImage);
-        const cid = await face.keepFile(firstImage);
-        await face.changeStudio((cur) => ({ ...cur, coverCid: cid, coverFocal: focal }), "cover:focal");
-        toast(t("已导入图片并自动对齐人像焦点"));
+        await handleAvatarFiles([firstImage]);
         return;
       }
       const parsed = await face.siteFiles(files);
       await face.importStudioFiles(parsed);
       setActiveArticleId(null);
-      toast(t("已导入静态网页，可直接点击右侧文字微调"));
+      toast(t("已导入自定义网页，点击右侧文字即可微调"));
     } catch (err) {
       toast(said(err), true);
     }
@@ -288,7 +430,7 @@ export function Studio({
         return;
       }
       setAttachments((prev) => [...prev, { id: `pdf-${Date.now()}`, label: pdf.name, text: extracted }]);
-      toast(t("已在本机提取 PDF 文本，原文件不会上传"));
+      toast(t("已读取简历文字（仅在本机处理）"));
     } catch (err) {
       toast(said(err), true);
     }
@@ -296,9 +438,9 @@ export function Studio({
 
   const exportStaticZip = (): void => {
     const zipBytes = writeZip(bakedClean.files);
-    const name = `${g.handle || "garden"}-static.zip`;
+    const name = `${g.handle || "garden"}.zip`;
     face.downloadBytes(name, zipBytes, "application/zip");
-    toast(t("已导出纯静态网站压缩包"));
+    toast(t("已下载网站备份包"));
   };
 
   const promptText = uploadPrompt(t);
@@ -332,11 +474,26 @@ export function Studio({
   };
 
   const spaceLabel = g.space ? `${t("空间")} ${formatSpace(g.space.used, g.space.quota)}` : "";
+  const hasClassicStationery = g.shown.kind === "garden" || draft.rev > 0;
   const menuItems: MenuItem[] = [
+    {
+      label: t("预览公开效果"),
+      icon: <Eye size={15} aria-hidden="true" />,
+      onSelect: () => setVisitorSlug(null),
+    },
+    ...(g.handle && !closed
+      ? [
+          {
+            label: t("分享与名片二维码"),
+            icon: <Share2 size={15} aria-hidden="true" />,
+            onSelect: () => openCard("share"),
+          },
+        ]
+      : []),
     ...(!closed && g.studioCanUndo
       ? [
           {
-            label: t("撤回上一版"),
+            label: t("撤回上一步"),
             icon: <RotateCcw size={15} aria-hidden="true" />,
             onSelect: () => {
               void face.studioUndo();
@@ -345,39 +502,23 @@ export function Studio({
         ]
       : []),
     {
-      label: t("查看生成的纯静态页"),
-      icon: <Eye size={15} aria-hidden="true" />,
-      onSelect: () => setVisitorSlug(null),
-    },
-    {
-      label: t("导出整站静态 .zip"),
-      icon: <Download size={15} aria-hidden="true" />,
-      onSelect: exportStaticZip,
-    },
-    {
-      label: t("上传文件夹"),
-      icon: <FolderOpen size={15} aria-hidden="true" />,
-      onSelect: () => {
-        void face.pickFolder().then((list) => handleImportFiles(list));
-      },
-    },
-    ...(g.pub && g.shown.kind === "static" && !closed
-      ? [
-          {
-            label: t("切回展示写作版花园"),
-            onSelect: () =>
-              void face.showForm("garden").then(
-                () => toast(t("已切换回写作版")),
-                (e) => toast(said(e), true),
-              ),
-          },
-        ]
-      : []),
-    {
       label: t("历史版本"),
       icon: <HistoryIcon size={15} aria-hidden="true" />,
       onSelect: () => void ask({ kind: "history" }),
     },
+    {
+      label: t("导出网站备份 (.zip)"),
+      icon: <Download size={15} aria-hidden="true" />,
+      onSelect: exportStaticZip,
+    },
+    ...(hasClassicStationery
+      ? [
+          {
+            label: t("打开经典信纸页"),
+            onSelect: () => go("/garden/edit"),
+          },
+        ]
+      : []),
     ...(spaceLabel ? [{ label: spaceLabel, disabled: true, onSelect: () => {} }] : []),
     ...(g.shown.kind && !g.shown.off && !closed
       ? [
@@ -416,11 +557,11 @@ export function Studio({
   const addMaterialToChat = (item: PickerMaterialItem): void => {
     const snippet = [item.title, item.fullText || item.excerpt, item.url || ""].filter(Boolean).join("\n");
     setAttachments((prev) => [...prev, { id: `mat-${item.id}-${Date.now()}`, label: item.title, text: snippet }]);
-    setPickerMode(null);
-    toast(t("已加入对话素材"));
+    setPickerTarget(null);
+    toast(t("已加入参考资料"));
   };
 
-  const addItemsAsCuration = (items: readonly PickerMaterialItem[]): void => {
+  const addItemsAsCuration = (items: readonly PickerMaterialItem[], targetCurationId?: string): void => {
     if (!items.length) return;
     const mapped: StudioCurationItem[] = items.map((it) => ({
       ref: it.ref,
@@ -430,6 +571,24 @@ export function Studio({
       ...(it.cid ? { cid: it.cid } : {}),
       ...(it.mime ? { mime: it.mime } : {}),
     }));
+    if (targetCurationId) {
+      void face.changeStudio(
+        (cur) => ({
+          ...cur,
+          curations: cur.curations.map((c) => {
+            if (c.id !== targetCurationId) return c;
+            const seen = new Set(c.items.map((x) => x.ref));
+            const extra = mapped.filter((x) => !seen.has(x.ref));
+            return { ...c, items: [...c.items, ...extra] };
+          }),
+        }),
+        `cur-append:${targetCurationId}`,
+      );
+      setPickerTarget(null);
+      setExpandedCurId(targetCurationId);
+      toast(t("已添加到策展单"));
+      return;
+    }
     const id = `cur-${Date.now().toString(36)}`;
     void face.changeStudio(
       (cur) => ({
@@ -437,7 +596,7 @@ export function Studio({
         curations: [
           {
             id,
-            title: items[0]?.channelTitle || t("精选策展集"),
+            title: items[0]?.channelTitle || t("我的推荐单"),
             note: items
               .map((x) => x.title)
               .slice(0, 3)
@@ -450,10 +609,10 @@ export function Studio({
       }),
       `cur:${id}`,
     );
-    setPickerMode(null);
-    setTab("curations");
-    setActiveArticleId(null);
-    toast(t("已加入策展并烘焙进静态预览"));
+    setPickerTarget(null);
+    selectTab("home");
+    setExpandedCurId(id);
+    toast(t("已新建策展单，可填写标题和推荐语"));
   };
 
   const handleLoadQuotes = async (itemId: string): Promise<readonly PickerTapeQuote[]> => {
@@ -469,35 +628,26 @@ export function Studio({
         ? bakedClean.homeHtml
         : (bakedClean.articleHtmlBySlug[visitorSlug] ?? bakedClean.homeHtml);
 
+  const publishLabel = g.busy ? t("发布中…") : !liveStatic ? t("发布") : studioDirty ? t("发布更新") : t("分享");
+
   return (
     <div className="frame gs-studio-shell">
       <StudioBar
         env={env}
-        mode="web"
-        right={
+        leftExtra={
           <>
             {!closed ? (
-              <button type="button" className="gs-bar-pill gs-hide-mobile" onClick={addNewArticle}>
-                <Plus size={13} aria-hidden="true" />
-                <span>{t("写文章")}</span>
+              <button type="button" className="gs-handle-pill gs-hide-mobile" onClick={() => openCard(g.handle ? "share" : "static")}>
+                {g.handle ? `@${g.handle}` : t("设置 @名字")}
               </button>
+            ) : g.handle ? (
+              <span className="gs-handle-text gs-hide-mobile">@{g.handle}</span>
             ) : null}
-
-            {activeArticle ? (
-              <button type="button" className="gs-mini-btn gs-hide-mobile" onClick={() => setZen(!zen)}>
-                <span>{zen ? t("展开左栏") : t("专注写字")}</span>
-              </button>
-            ) : (
-              <fieldset className="gs-bar-seg gs-hide-mobile" aria-label={t("预览尺寸")}>
-                <button type="button" aria-pressed={!phonePreview} onClick={() => setPhonePreview(false)}>
-                  {t("桌面")}
-                </button>
-                <button type="button" aria-pressed={phonePreview} onClick={() => setPhonePreview(true)}>
-                  {t("手机")}
-                </button>
-              </fieldset>
-            )}
-
+            {!closed && liveStatic && studioDirty ? <span className="gs-dirty-hint gs-hide-mobile">{t("未发布更改")}</span> : null}
+          </>
+        }
+        right={
+          <>
             {!closed ? (
               <button
                 type="button"
@@ -521,8 +671,13 @@ export function Studio({
             />
 
             {!closed ? (
-              <button type="button" className="dr-bar-pub" disabled={g.busy} onClick={() => void doPublish()}>
-                {g.busy ? t("发布中…") : t("发布")}
+              <button
+                type="button"
+                className={!liveStatic || studioDirty ? "dr-bar-pub" : "dr-bar-share"}
+                disabled={g.busy}
+                onClick={() => void doPublish()}
+              >
+                {publishLabel}
               </button>
             ) : null}
           </>
@@ -531,6 +686,17 @@ export function Studio({
 
       {closed ? <div className="gs-closed-banner dr-closed">{t("这座城已关闭，不能再发布。")}</div> : null}
 
+      <input
+        ref={avatarInputRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp,image/gif"
+        hidden
+        onChange={(e) => {
+          const files = [...(e.target.files ?? [])];
+          e.target.value = "";
+          void handleAvatarFiles(files);
+        }}
+      />
       <input
         ref={htmlInputRef}
         type="file"
@@ -556,163 +722,459 @@ export function Studio({
       />
 
       <main className={`gs-grid${activeArticle && zen ? " zen" : ""}${drawerOpen ? " drawer-open" : ""}`}>
-        <section className="gs-left-col" aria-label={t("对话与内容模块")}>
+        <section className="gs-left-col" aria-label={t("花园工作台")}>
           <div className="gs-drawer-head">
-            <span>{t("对话与内容模块")}</span>
+            <span>{t("编辑我的花园")}</span>
             <button type="button" className="gs-mini-btn" onClick={() => setDrawerOpen(false)}>
-              {t("返回预览")}
+              {t("看页面效果")}
             </button>
           </div>
 
-          <div className="gs-mod-tabs" role="tablist" aria-label={t("内容模块")}>
-            {(
-              [
-                { id: "ai", label: t("AI 对话"), icon: <Sparkles size={13} aria-hidden="true" />, cnt: null },
-                {
-                  id: "articles",
-                  label: t("文章"),
-                  icon: <PenLine size={13} aria-hidden="true" />,
-                  cnt: studio.articles.filter((a) => a.enabled).length,
-                },
-                {
-                  id: "curations",
-                  label: t("策展"),
-                  icon: <Layers size={13} aria-hidden="true" />,
-                  cnt: studio.curations.filter((c) => c.enabled).length,
-                },
-                {
-                  id: "events",
-                  label: t("活动"),
-                  icon: <Calendar size={13} aria-hidden="true" />,
-                  cnt: g.hostedEvents.filter((ev) => ev.enabled).length,
-                },
-              ] as const
-            ).map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                role="tab"
-                className="gs-mod-tab"
-                aria-selected={tab === item.id}
-                onClick={() => setTab(item.id as StudioTab)}
-              >
-                {item.icon}
-                <span>{item.label}</span>
-                {item.cnt !== null ? <span className="gs-tab-cnt">{item.cnt}</span> : null}
-              </button>
-            ))}
+          <div className="gs-mod-tabs" role="tablist" aria-label={t("花园栏目")}>
+            <button type="button" role="tab" className="gs-mod-tab" aria-selected={tab === "home"} onClick={() => selectTab("home")}>
+              <Home size={13} aria-hidden="true" />
+              <span>{t("主页")}</span>
+            </button>
+            <button type="button" role="tab" className="gs-mod-tab" aria-selected={tab === "write"} onClick={() => selectTab("write")}>
+              <PenLine size={13} aria-hidden="true" />
+              <span>{t("写文章")}</span>
+              {studio.articles.length > 0 ? <span className="gs-tab-cnt">{studio.articles.length}</span> : null}
+            </button>
+            <button type="button" role="tab" className="gs-mod-tab" aria-selected={tab === "style"} onClick={() => selectTab("style")}>
+              <Sparkles size={13} aria-hidden="true" />
+              <span>{t("风格")}</span>
+            </button>
           </div>
 
           <div className="gs-left-body">
-            {tab === "ai" ? (
+            {tab === "home" ? (
               <>
-                {ui.inspireDna ? (
+                {studio.externalHtml ? (
                   <div className="gs-inspire-banner">
-                    <span>{t("已载入 @{author} 的排版气质（不复制其私人文字与照片）", { author: ui.inspireAuthor || "garden" })}</span>
-                    <button type="button" className="gs-mini-btn" onClick={() => uiActions.setInspiration("", "")}>
-                      <X size={12} aria-hidden="true" />
-                    </button>
+                    <span>{t("当前使用自定义导入网页。点击右侧文字可直接修改，或切回智能模板。")}</span>
+                    {!closed ? (
+                      <button
+                        type="button"
+                        className="gs-mini-btn"
+                        onClick={() =>
+                          void face.changeStudio((cur) => {
+                            const { externalHtml: _ext, ...rest } = cur;
+                            return rest;
+                          }, "reset:template")
+                        }
+                      >
+                        {t("切回模板")}
+                      </button>
+                    ) : null}
                   </div>
                 ) : null}
 
-                <div className="gs-chip-row">
-                  {FOUNDATION_STYLES.map((st) => (
+                <div className="gs-card-sec">
+                  <div className="gs-sec-title">{t("我的名片")}</div>
+                  <div className="gs-profile-row">
                     <button
-                      key={st.id}
                       type="button"
-                      className={`gs-mini-btn${studio.styleId === st.id ? " on" : ""}`}
+                      className="gs-avatar-btn"
                       disabled={closed}
-                      onClick={() => {
-                        void face.changeStudio((cur) => {
-                          const { externalHtml: _ext, ...rest } = cur;
-                          return {
-                            ...rest,
-                            styleId: st.id,
-                            styleLabel: st.label,
-                            styleDna: st.dna,
-                            bg: st.bg,
-                            ink: st.ink,
-                            accent: st.accent,
-                            homeTemplate: st.homeTemplate,
-                            postTemplate: st.postTemplate,
-                          };
-                        }, `preset:${st.id}`);
-                        setActiveArticleId(null);
-                      }}
+                      aria-label={t("更换头像")}
+                      title={t("更换头像")}
+                      onClick={() => avatarInputRef.current?.click()}
                     >
-                      <span>{t(st.label)}</span>
+                      {avatarPreviewSrc ? (
+                        <img src={avatarPreviewSrc} alt="" style={{ objectPosition: `${studio.coverFocal.x}% ${studio.coverFocal.y}%` }} />
+                      ) : (
+                        <Sigil id={g.me || "garden"} size={52} />
+                      )}
+                      {!closed ? (
+                        <span className="gs-avatar-badge" aria-hidden="true">
+                          <Camera size={11} />
+                        </span>
+                      ) : null}
                     </button>
-                  ))}
-                </div>
-
-                {studio.turns.length === 0 ? (
-                  <div className="gs-turn ai">
-                    <div className="gs-bubble">
-                      {t("视觉与动效由 AI 按你的个人气质生成纯静态网页；右侧画布上的任何文字点击即可原地修改，无需调用 AI。")}
+                    <div className="gs-profile-inputs">
+                      <input
+                        type="text"
+                        className="gs-field-inp gs-field-strong"
+                        value={studio.profile.name}
+                        maxLength={60}
+                        disabled={closed}
+                        placeholder={t("你的名字")}
+                        aria-label={t("名字")}
+                        onChange={(e) =>
+                          void face.changeStudio((s) => ({ ...s, profile: { ...s.profile, name: e.target.value } }), "profile:name")
+                        }
+                      />
+                      <input
+                        type="text"
+                        className="gs-field-inp"
+                        value={studio.profile.kicker}
+                        maxLength={60}
+                        disabled={closed}
+                        placeholder={t("一句近况或所在城市（选填）")}
+                        aria-label={t("近况或城市")}
+                        onChange={(e) =>
+                          void face.changeStudio((s) => ({ ...s, profile: { ...s.profile, kicker: e.target.value } }), "profile:kicker")
+                        }
+                      />
                     </div>
                   </div>
-                ) : null}
 
-                {studio.turns.map((turn) => (
-                  <div key={turn.id} className={`gs-turn ${turn.role}`}>
-                    <div className="gs-bubble">{turn.text}</div>
-                    {turn.canUndo && g.studioCanUndo && !closed ? (
-                      <button type="button" className="gs-mini-btn" onClick={() => void face.studioUndo()}>
-                        <RotateCcw size={11} aria-hidden="true" />
-                        <span>{t("撤回上一版")}</span>
-                      </button>
-                    ) : null}
-                  </div>
-                ))}
+                  <textarea
+                    className="gs-field-ta"
+                    rows={2}
+                    value={studio.profile.tagline}
+                    maxLength={400}
+                    disabled={closed}
+                    placeholder={t("写一两句介绍，让来访的人认识你…")}
+                    aria-label={t("个人简介")}
+                    onChange={(e) =>
+                      void face.changeStudio((s) => ({ ...s, profile: { ...s.profile, tagline: e.target.value } }), "profile:tagline")
+                    }
+                  />
 
-                <div className="gs-ext-card dr-ai-card">
-                  <div className="gs-ext-head">
-                    <span className="dr-ai-title">{t("用 AI 协作做一个专属网页")}</span>
-                    <button type="button" className="gs-mini-btn" onClick={() => setShowPrompt(!showPrompt)}>
-                      <span>{showPrompt ? t("收起提示词") : t("查看提示词")}</span>
-                    </button>
-                  </div>
-                  <span className="gs-sec-hint">
-                    {g.aiAvailable
-                      ? t("当前已连接 AI 服务，也可复制提示词到外部 Claude Code / Codex 生成 .html 或 .zip 拖回。")
-                      : t("当前离线或未配置城邦 AI：可一键复制提示词去外部 AI 工具生成，完成后拖回 .html 或 .zip。")}
-                  </span>
                   <div className="gs-chip-row">
-                    {(["codex", "claude-desktop", "chatgpt", "gemini"] as const).map((k) => (
-                      <button
-                        key={k}
-                        type="button"
-                        className={`gs-mini-btn${tool === k ? " on" : ""}`}
-                        onClick={() => {
-                          setTool(k);
-                          void face.setPref("promptTool", k);
-                        }}
-                      >
-                        {toolNames[k]}
-                      </button>
+                    {effectiveLinks.map((item, idx) => (
+                      <span key={`${item.url}-${item.label}`} className="gs-link-chip">
+                        <span>{item.label}</span>
+                        {!closed ? (
+                          <button
+                            type="button"
+                            className="gs-chip-del"
+                            aria-label={t("删除链接")}
+                            onClick={() => handleRemoveSocialLink(idx)}
+                          >
+                            <X size={11} aria-hidden="true" />
+                          </button>
+                        ) : null}
+                      </span>
                     ))}
-                  </div>
-                  <div className="gs-chip-row">
-                    <button type="button" className="gs-mini-btn" onClick={() => void copyExternalPrompt()}>
-                      {copiedPrompt ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
-                      <span>{copiedPrompt ? t("已复制") : t("复制提示词")}</span>
-                    </button>
-                    {launch.url ? (
-                      <a className="gs-mini-btn" href={launch.url} target="_blank" rel="noopener noreferrer" onClick={openExternalAi}>
-                        <span>{t("在 {tool} 中打开", { tool: toolNames[tool] })}</span>
-                        <ExternalLink size={11} aria-hidden="true" />
-                      </a>
+                    {!closed && effectiveLinks.length < 8 && !addingLink ? (
+                      <button type="button" className="gs-mini-btn" onClick={() => setAddingLink(true)}>
+                        <Link2 size={12} aria-hidden="true" />
+                        <span>{t("添加社交链接")}</span>
+                      </button>
                     ) : null}
                   </div>
-                  {showPrompt ? <pre className="gs-ext-prompt dr-ai-prompt">{promptText}</pre> : null}
+
+                  {addingLink && !closed ? (
+                    <form
+                      className="gs-inline-form"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        handleAddSocialLink();
+                      }}
+                    >
+                      <input
+                        type="text"
+                        className="gs-field-inp"
+                        value={linkLabel}
+                        maxLength={32}
+                        placeholder={t("名称（如 GitHub / 小红书）")}
+                        aria-label={t("链接名称")}
+                        onChange={(e) => setLinkLabel(e.target.value)}
+                      />
+                      <input
+                        type="text"
+                        className="gs-field-inp"
+                        value={linkUrl}
+                        placeholder="https://..."
+                        aria-label={t("链接网址")}
+                        onChange={(e) => setLinkUrl(e.target.value)}
+                      />
+                      <div className="gs-chip-row">
+                        <button type="submit" className="gs-mini-btn on">
+                          {t("添加")}
+                        </button>
+                        <button type="button" className="gs-mini-btn" onClick={() => setAddingLink(false)}>
+                          {t("取消")}
+                        </button>
+                      </div>
+                    </form>
+                  ) : null}
+                </div>
+
+                <div className="gs-card-sec">
+                  <div className="gs-sec-row">
+                    <span className="gs-sec-title">{t("文章与随笔")}</span>
+                    {!closed ? (
+                      <button type="button" className="gs-bar-pill" onClick={addNewArticle}>
+                        <Plus size={12} aria-hidden="true" />
+                        <span>{t("写新文章")}</span>
+                      </button>
+                    ) : null}
+                  </div>
+                  {sortedArticles.length === 0 ? (
+                    <span className="gs-sec-hint">{t("还没有文章。写下的长文会收录在你的花园主页里。")}</span>
+                  ) : (
+                    <div className="gs-compact-list">
+                      {sortedArticles.slice(0, 4).map((art) => (
+                        <button
+                          key={art.id}
+                          type="button"
+                          className="gs-compact-row"
+                          onClick={() => {
+                            setTabTouched(true);
+                            uiActions.setStudioTab("write");
+                            setActiveArticleId(art.id);
+                            setDrawerOpen(false);
+                          }}
+                        >
+                          <span className="gs-compact-title">{art.title.trim() || t("未命名草稿")}</span>
+                          <span className="gs-compact-badges">
+                            {art.pinned ? <span className="gs-pill-tag">{t("精选")}</span> : null}
+                            {!art.enabled ? <span className="gs-pill-muted">{t("草稿")}</span> : null}
+                          </span>
+                        </button>
+                      ))}
+                      {sortedArticles.length > 4 ? (
+                        <button type="button" className="gs-link-more" onClick={() => selectTab("write")}>
+                          {t("查看全部 {n} 篇文章", { n: sortedArticles.length })}
+                        </button>
+                      ) : null}
+                    </div>
+                  )}
+                </div>
+
+                <div className="gs-card-sec">
+                  <div className="gs-sec-row">
+                    <span className="gs-sec-title">{t("我的策展")}</span>
+                    {!closed ? (
+                      <button type="button" className="gs-mini-btn on" onClick={() => setPickerTarget({ kind: "curation" })}>
+                        <Plus size={12} aria-hidden="true" />
+                        <span>{t("挑选素材")}</span>
+                      </button>
+                    ) : null}
+                  </div>
+
+                  {g.materialChannels.length > 0 && !closed ? (
+                    <div className="gs-chip-row">
+                      {g.materialChannels.slice(0, 5).map((ch) => {
+                        const already = studio.curations.some((c) => c.channelRef === ch.id);
+                        return (
+                          <button
+                            key={ch.id}
+                            type="button"
+                            className={`gs-mini-btn${already ? " on" : ""}`}
+                            onClick={() => {
+                              if (already) return;
+                              const chanItems = g.archiveMaterials
+                                .filter((m) => m.channelRef === ch.id)
+                                .slice(0, 12)
+                                .map((m) => ({
+                                  ref: m.ref,
+                                  title: m.title,
+                                  ...(m.url ? { url: m.url } : {}),
+                                  ...(m.excerpt ? { excerpt: m.excerpt } : {}),
+                                }));
+                              const id = `chan-${Date.now().toString(36)}`;
+                              void face.changeStudio(
+                                (cur) => ({
+                                  ...cur,
+                                  curations: [
+                                    {
+                                      id,
+                                      title: ch.title,
+                                      note: t("来自档案馆专题，共 {n} 条内容", { n: chanItems.length }),
+                                      enabled: true,
+                                      channelRef: ch.id,
+                                      items: chanItems,
+                                    },
+                                    ...cur.curations,
+                                  ],
+                                }),
+                                `chan:${ch.id}`,
+                              );
+                              setExpandedCurId(id);
+                            }}
+                          >
+                            <span>+ {ch.title}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+
+                  {studio.curations.length === 0 ? (
+                    <span className="gs-sec-hint">{t("把档案馆里的好文章、录音摘句整理成你的推荐单。")}</span>
+                  ) : null}
+
+                  {studio.curations.map((cur) => {
+                    const expanded = expandedCurId === cur.id;
+                    return (
+                      <div key={cur.id} className={`gs-mod-card${cur.enabled ? "" : " off"}`}>
+                        <div className="gs-mod-top">
+                          <span className="gs-mod-tag">{t("{n} 条推荐", { n: cur.items.length })}</span>
+                          <div className="gs-chip-row">
+                            {!closed ? (
+                              <>
+                                <button
+                                  type="button"
+                                  className={`gs-mini-btn${cur.pinned ? " on" : ""}`}
+                                  aria-label={t("置顶策展")}
+                                  title={t("置顶")}
+                                  onClick={() => updateCuration(cur.id, { pinned: !cur.pinned })}
+                                >
+                                  <Star size={11} aria-hidden="true" />
+                                </button>
+                                <button
+                                  type="button"
+                                  className={`gs-mini-btn${cur.enabled ? " on" : ""}`}
+                                  onClick={() => updateCuration(cur.id, { enabled: !cur.enabled })}
+                                >
+                                  {cur.enabled ? t("公开") : t("隐藏")}
+                                </button>
+                              </>
+                            ) : null}
+                            <button type="button" className="gs-mini-btn" onClick={() => setExpandedCurId(expanded ? null : cur.id)}>
+                              {expanded ? <ChevronUp size={12} aria-hidden="true" /> : <ChevronDown size={12} aria-hidden="true" />}
+                              <span>{expanded ? t("收起") : t("编辑")}</span>
+                            </button>
+                            {!closed ? (
+                              <button
+                                type="button"
+                                className="gs-mini-btn danger"
+                                aria-label={t("删除策展")}
+                                onClick={() =>
+                                  void face.changeStudio((s) => ({
+                                    ...s,
+                                    curations: s.curations.filter((c) => c.id !== cur.id),
+                                  }))
+                                }
+                              >
+                                <Trash2 size={12} aria-hidden="true" />
+                              </button>
+                            ) : null}
+                          </div>
+                        </div>
+
+                        {expanded && !closed ? (
+                          <div className="gs-cur-editor">
+                            <input
+                              type="text"
+                              className="gs-field-inp gs-field-strong"
+                              value={cur.title}
+                              maxLength={120}
+                              placeholder={t("策展单标题…")}
+                              aria-label={t("策展标题")}
+                              onChange={(e) => updateCuration(cur.id, { title: e.target.value })}
+                            />
+                            <textarea
+                              className="gs-field-ta"
+                              rows={2}
+                              value={cur.note}
+                              maxLength={400}
+                              placeholder={t("写几句你的推荐理由…")}
+                              aria-label={t("推荐理由")}
+                              onChange={(e) => updateCuration(cur.id, { note: e.target.value })}
+                            />
+                            {cur.items.length > 0 ? (
+                              <ul className="gs-cur-items">
+                                {cur.items.map((it, idx) => (
+                                  <li key={`${it.ref}-${it.title}`} className="gs-cur-item-row">
+                                    <span>{it.title}</span>
+                                    <button
+                                      type="button"
+                                      className="gs-chip-del"
+                                      aria-label={t("移除条目")}
+                                      onClick={() =>
+                                        updateCuration(cur.id, {
+                                          items: cur.items.filter((_, i) => i !== idx),
+                                        })
+                                      }
+                                    >
+                                      <X size={12} aria-hidden="true" />
+                                    </button>
+                                  </li>
+                                ))}
+                              </ul>
+                            ) : null}
+                            <button
+                              type="button"
+                              className="gs-mini-btn"
+                              onClick={() => setPickerTarget({ kind: "curation", curationId: cur.id })}
+                            >
+                              <Plus size={12} aria-hidden="true" />
+                              <span>{t("继续添加素材")}</span>
+                            </button>
+                          </div>
+                        ) : (
+                          <>
+                            <div className="gs-mod-title">{cur.title}</div>
+                            {cur.note ? <div className="gs-mod-sub">{cur.note}</div> : null}
+                          </>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="gs-card-sec">
+                  <div className="gs-sec-title">{t("我主持的活动")}</div>
+                  {g.hostedEvents.length === 0 ? (
+                    <span className="gs-sec-hint">{t("你在「活动」里发起或主持过的聚会，会自动出现在这里供你勾选展示。")}</span>
+                  ) : null}
+                  {g.hostedEvents.map((ev) => (
+                    <div key={ev.id} className={`gs-mod-card${ev.enabled ? "" : " off"}`}>
+                      <div className="gs-mod-top">
+                        <span className="gs-mod-tag">
+                          {ev.date}
+                          {ev.place ? ` · ${ev.place}` : ""}
+                        </span>
+                        <button
+                          type="button"
+                          className={`gs-mini-btn${ev.enabled ? " on" : ""}`}
+                          disabled={closed}
+                          onClick={() =>
+                            void face.changeStudio((s) => {
+                              const prev = s.eventOverrides[ev.id];
+                              return {
+                                ...s,
+                                eventOverrides: {
+                                  ...s.eventOverrides,
+                                  [ev.id]: { ...prev, enabled: !ev.enabled },
+                                },
+                              };
+                            })
+                          }
+                        >
+                          {ev.enabled ? t("公开") : t("隐藏")}
+                        </button>
+                      </div>
+                      <div className="gs-mod-title">{ev.title}</div>
+                      {ev.enabled && !closed ? (
+                        <input
+                          type="text"
+                          className="gs-field-inp"
+                          value={ev.note}
+                          maxLength={120}
+                          placeholder={t("补充一句你的主持角色或回顾…")}
+                          aria-label={t("活动备注")}
+                          onChange={(e) =>
+                            void face.changeStudio((s) => {
+                              const prev = s.eventOverrides[ev.id];
+                              return {
+                                ...s,
+                                eventOverrides: {
+                                  ...s.eventOverrides,
+                                  [ev.id]: { ...prev, enabled: true, note: e.target.value },
+                                },
+                              };
+                            })
+                          }
+                        />
+                      ) : ev.note ? (
+                        <div className="gs-mod-sub">{ev.note}</div>
+                      ) : null}
+                    </div>
+                  ))}
                 </div>
               </>
             ) : null}
 
-            {tab === "articles" ? (
+            {tab === "write" ? (
               <>
                 <div className="gs-sec-row">
-                  <span className="gs-sec-hint">{t("每篇文章自动烘焙为独立纯静态子页面")}</span>
+                  <span className="gs-sec-title">{t("文章目录")}</span>
                   {!closed ? (
                     <button type="button" className="gs-bar-pill" onClick={addNewArticle}>
                       <Plus size={12} aria-hidden="true" />
@@ -720,200 +1182,216 @@ export function Studio({
                     </button>
                   ) : null}
                 </div>
-                {studio.articles.map((art) => {
-                  const slug = normalizeSlug(art.slug, "post");
+
+                {sortedArticles.length === 0 ? (
+                  <div className="gs-mod-card">
+                    <span className="gs-mod-sub">{t("还没有文章，点击右上角「写新文章」即可开始动笔。")}</span>
+                  </div>
+                ) : null}
+
+                {sortedArticles.map((art) => {
+                  const isOpen = activeArticleId === art.id;
                   return (
-                    <div key={art.id} className={`gs-mod-card${art.enabled ? "" : " off"}`}>
+                    <div key={art.id} className={`gs-mod-card gs-art-card${art.enabled ? "" : " off"}${isOpen ? " active" : ""}`}>
                       <div className="gs-mod-top">
-                        <span className="gs-mod-tag">/{slug}/index.html</span>
+                        <span className="gs-mod-tag">{art.date}</span>
                         <div className="gs-chip-row">
-                          <button
-                            type="button"
-                            className={`gs-mini-btn${art.enabled ? " on" : ""}`}
-                            disabled={closed}
-                            onClick={() => updateArticle(art.id, { enabled: !art.enabled })}
-                          >
-                            {art.enabled ? t("展示") : t("隐藏")}
-                          </button>
-                          <button
-                            type="button"
-                            className="gs-mini-btn"
-                            onClick={() => {
-                              setActiveArticleId(art.id);
-                              setDrawerOpen(false);
-                            }}
-                          >
-                            {t("编辑全文")}
-                          </button>
-                          {!closed && studio.articles.length > 1 ? (
-                            <button
-                              type="button"
-                              className="gs-mini-btn danger"
-                              aria-label={t("删除文章")}
-                              onClick={() => deleteArticle(art.id)}
-                            >
-                              <Trash2 size={12} aria-hidden="true" />
-                            </button>
+                          {!closed ? (
+                            <>
+                              <button
+                                type="button"
+                                className={`gs-mini-btn${art.pinned ? " on" : ""}`}
+                                aria-label={t("置顶文章")}
+                                title={t("置顶")}
+                                onClick={() => updateArticle(art.id, { pinned: !art.pinned })}
+                              >
+                                <Star size={11} aria-hidden="true" />
+                              </button>
+                              <button
+                                type="button"
+                                className={`gs-mini-btn${art.enabled ? " on" : ""}`}
+                                onClick={() => updateArticle(art.id, { enabled: !art.enabled })}
+                              >
+                                {art.enabled ? t("公开") : t("草稿")}
+                              </button>
+                              <button
+                                type="button"
+                                className="gs-mini-btn danger"
+                                aria-label={t("删除文章")}
+                                onClick={() => deleteArticle(art)}
+                              >
+                                <Trash2 size={12} aria-hidden="true" />
+                              </button>
+                            </>
                           ) : null}
                         </div>
                       </div>
-                      <div className="gs-mod-title">{art.title}</div>
-                      <div className="gs-mod-sub">{art.summary}</div>
+                      <button
+                        type="button"
+                        className="gs-art-open"
+                        onClick={() => {
+                          setActiveArticleId(art.id);
+                          setDrawerOpen(false);
+                        }}
+                      >
+                        <span className="gs-mod-title">{art.title.trim() || t("未命名草稿")}</span>
+                        {art.summary.trim() ? <span className="gs-mod-sub">{art.summary}</span> : null}
+                      </button>
                     </div>
                   );
                 })}
               </>
             ) : null}
 
-            {tab === "curations" ? (
+            {tab === "style" ? (
               <>
-                <div className="gs-sec-row">
-                  <span className="gs-sec-hint">{t("勾选展示，右侧画布可直接点击修改策展按语")}</span>
-                  {!closed ? (
-                    <button type="button" className="gs-bar-pill" onClick={() => setPickerMode("curation")}>
-                      <Plus size={12} aria-hidden="true" />
-                      <span>{t("选素材建策展")}</span>
+                {ui.inspireDna ? (
+                  <div className="gs-inspire-banner">
+                    <span>
+                      {t("正在借鉴 @{author} 的版式气质（仅参考排版，不复制对方内容）", { author: ui.inspireAuthor || "garden" })}
+                    </span>
+                    <button type="button" className="gs-mini-btn" onClick={() => uiActions.setInspiration("", "")}>
+                      <X size={12} aria-hidden="true" />
                     </button>
-                  ) : null}
-                </div>
-                {g.materialChannels.length > 0 && !closed ? (
-                  <div className="gs-chip-row">
-                    {g.materialChannels.slice(0, 6).map((ch) => {
-                      const already = studio.curations.some((c) => c.channelRef === ch.id);
+                  </div>
+                ) : null}
+
+                <div className="gs-card-sec">
+                  <div className="gs-sec-title">{t("精选版式")}</div>
+                  <div className="gs-style-grid">
+                    {FOUNDATION_STYLES.map((st) => {
+                      const active = studio.styleId === st.id && !studio.externalHtml;
+                      const swStyle = {
+                        "--sw-bg": st.bg,
+                        "--sw-ink": st.ink,
+                        "--sw-accent": st.accent,
+                      } as CSSProperties;
                       return (
                         <button
-                          key={ch.id}
+                          key={st.id}
                           type="button"
-                          className={`gs-mini-btn${already ? " on" : ""}`}
+                          className={`gs-style-card${active ? " on" : ""}`}
+                          style={swStyle}
+                          disabled={closed}
                           onClick={() => {
-                            if (already) return;
-                            const chanItems = g.archiveMaterials
-                              .filter((m) => m.channelRef === ch.id)
-                              .slice(0, 12)
-                              .map((m) => ({
-                                ref: m.ref,
-                                title: m.title,
-                                ...(m.url ? { url: m.url } : {}),
-                                ...(m.excerpt ? { excerpt: m.excerpt } : {}),
-                              }));
-                            void face.changeStudio(
-                              (cur) => ({
-                                ...cur,
-                                curations: [
-                                  {
-                                    id: `chan-${Date.now().toString(36)}`,
-                                    title: ch.title,
-                                    note: t("来自档案馆专题，共 {n} 条记录", { n: chanItems.length }),
-                                    enabled: true,
-                                    channelRef: ch.id,
-                                    items: chanItems,
-                                  },
-                                  ...cur.curations,
-                                ],
-                              }),
-                              `chan:${ch.id}`,
-                            );
+                            void face.changeStudio((cur) => {
+                              const { externalHtml: _ext, ...rest } = cur;
+                              return {
+                                ...rest,
+                                styleId: st.id,
+                                styleLabel: st.label,
+                                styleDna: st.dna,
+                                bg: st.bg,
+                                ink: st.ink,
+                                accent: st.accent,
+                                homeTemplate: st.homeTemplate,
+                                postTemplate: st.postTemplate,
+                              };
+                            }, `preset:${st.id}`);
                             setActiveArticleId(null);
                           }}
                         >
-                          <span>+ {ch.title}</span>
+                          <div className="gs-style-top">
+                            <span className="gs-style-dots" aria-hidden="true">
+                              <i className="gs-dot-bg" />
+                              <i className="gs-dot-ink" />
+                              <i className="gs-dot-acc" />
+                            </span>
+                            <span className="gs-style-name">{t(st.label)}</span>
+                            {active ? <Check size={13} aria-hidden="true" /> : null}
+                          </div>
+                          <span className="gs-style-desc">{t(st.desc)}</span>
                         </button>
                       );
                     })}
                   </div>
-                ) : null}
+                </div>
 
-                {studio.curations.length === 0 ? (
-                  <div className="gs-mod-card">
-                    <span className="gs-mod-sub">{t("尚未添加策展。可从档案馆挑选录音、文章或专题生成你的个人策展单。")}</span>
+                <div className="gs-card-sec">
+                  <div className="gs-sec-row">
+                    <span className="gs-sec-title">{t("让 AI 定制风格")}</span>
+                    <span className="gs-ai-status">{g.aiAvailable ? t("AI 在线") : t("预设匹配")}</span>
                   </div>
-                ) : null}
 
-                {studio.curations.map((cur) => (
-                  <div key={cur.id} className={`gs-mod-card${cur.enabled ? "" : " off"}`}>
-                    <div className="gs-mod-top">
-                      <span className="gs-mod-tag">{t("{n} 条目", { n: cur.items.length })}</span>
-                      <div className="gs-chip-row">
-                        <button
-                          type="button"
-                          className={`gs-mini-btn${cur.enabled ? " on" : ""}`}
-                          disabled={closed}
-                          onClick={() =>
-                            void face.changeStudio((s) => ({
-                              ...s,
-                              curations: s.curations.map((c) => (c.id === cur.id ? { ...c, enabled: !c.enabled } : c)),
-                            }))
-                          }
-                        >
-                          {cur.enabled ? t("展示") : t("隐藏")}
-                        </button>
-                        {!closed ? (
-                          <button
-                            type="button"
-                            className="gs-mini-btn danger"
-                            aria-label={t("删除策展")}
-                            onClick={() =>
-                              void face.changeStudio((s) => ({
-                                ...s,
-                                curations: s.curations.filter((c) => c.id !== cur.id),
-                              }))
-                            }
-                          >
-                            <Trash2 size={12} aria-hidden="true" />
-                          </button>
-                        ) : null}
+                  {studio.turns.length === 0 ? (
+                    <div className="gs-turn ai">
+                      <div className="gs-bubble">
+                        {t("发一段自我介绍、贴上简历，或者描述你想要的氛围（比如水墨、海面夜色、极简留白），我会为你调整整站气质。")}
                       </div>
                     </div>
-                    <div className="gs-mod-title">{cur.title}</div>
-                    <div className="gs-mod-sub">{cur.note}</div>
-                  </div>
-                ))}
-              </>
-            ) : null}
+                  ) : null}
 
-            {tab === "events" ? (
-              <>
-                <span className="gs-sec-hint">{t("自动读取你在本城主持的活动，开启即可烘焙进纯静态首页")}</span>
-                {g.hostedEvents.length === 0 ? (
-                  <div className="gs-mod-card">
-                    <span className="gs-mod-sub">{t("暂无你主持的活动记录。在「活动」应用发起或联席主持后会自动出现在这里。")}</span>
-                  </div>
-                ) : null}
-                {g.hostedEvents.map((ev) => (
-                  <div key={ev.id} className={`gs-mod-card${ev.enabled ? "" : " off"}`}>
-                    <div className="gs-mod-top">
-                      <span className="gs-mod-tag">{ev.date}</span>
-                      <button
-                        type="button"
-                        className={`gs-mini-btn${ev.enabled ? " on" : ""}`}
-                        disabled={closed}
-                        onClick={() =>
-                          void face.changeStudio((s) => {
-                            const prev = s.eventOverrides[ev.id];
-                            return {
-                              ...s,
-                              eventOverrides: {
-                                ...s.eventOverrides,
-                                [ev.id]: { ...prev, enabled: !ev.enabled },
-                              },
-                            };
-                          })
-                        }
-                      >
-                        {ev.enabled ? t("展示") : t("隐藏")}
+                  {studio.turns.map((turn) => (
+                    <div key={turn.id} className={`gs-turn ${turn.role}`}>
+                      <div className="gs-bubble">{turn.text}</div>
+                      {turn.canUndo && g.studioCanUndo && !closed ? (
+                        <button type="button" className="gs-mini-btn" onClick={() => void face.studioUndo()}>
+                          <RotateCcw size={11} aria-hidden="true" />
+                          <span>{t("撤回上一版")}</span>
+                        </button>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+
+                <details className="gs-adv-box">
+                  <summary>{t("高级：导入自定义网页或用外部 AI 制作")}</summary>
+                  <div className="gs-adv-body">
+                    <span className="gs-sec-hint">{t("如果你用 Claude Code、Codex 等工具做好了网页，可以直接导入 .html 或 .zip。")}</span>
+                    {!closed ? (
+                      <div className="gs-chip-row">
+                        <button type="button" className="gs-mini-btn" onClick={() => htmlInputRef.current?.click()}>
+                          <FileCode2 size={12} aria-hidden="true" />
+                          <span>{t("导入网页 (.html / .zip)")}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="gs-mini-btn"
+                          onClick={() => void face.pickFolder().then((list) => handleImportFiles(list))}
+                        >
+                          <FolderOpen size={12} aria-hidden="true" />
+                          <span>{t("上传文件夹")}</span>
+                        </button>
+                      </div>
+                    ) : null}
+                    <div className="gs-chip-row">
+                      {(["codex", "claude-desktop", "chatgpt", "gemini"] as const).map((k) => (
+                        <button
+                          key={k}
+                          type="button"
+                          className={`gs-mini-btn${tool === k ? " on" : ""}`}
+                          onClick={() => {
+                            setTool(k);
+                            void face.setPref("promptTool", k);
+                          }}
+                        >
+                          {toolNames[k]}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="gs-chip-row">
+                      <button type="button" className="gs-mini-btn" onClick={() => void copyExternalPrompt()}>
+                        {copiedPrompt ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
+                        <span>{copiedPrompt ? t("已复制") : t("复制建站提示词")}</span>
                       </button>
+                      <button type="button" className="gs-mini-btn" onClick={() => setShowPrompt(!showPrompt)}>
+                        <span>{showPrompt ? t("收起提示词") : t("查看提示词")}</span>
+                      </button>
+                      {launch.url ? (
+                        <a className="gs-mini-btn" href={launch.url} target="_blank" rel="noopener noreferrer" onClick={openExternalAi}>
+                          <span>{t("在 {tool} 中打开", { tool: toolNames[tool] })}</span>
+                          <ExternalLink size={11} aria-hidden="true" />
+                        </a>
+                      ) : null}
                     </div>
-                    <div className="gs-mod-title">{ev.title}</div>
-                    <div className="gs-mod-sub">
-                      {ev.place} · {ev.note}
-                    </div>
+                    {showPrompt ? <pre className="gs-ext-prompt dr-ai-prompt">{promptText}</pre> : null}
                   </div>
-                ))}
+                </details>
               </>
             ) : null}
           </div>
 
-          {!closed ? (
+          {!closed && tab === "style" ? (
             <div className="gs-composer">
               {attachments.length > 0 ? (
                 <div className="gs-attach-strip">
@@ -922,7 +1400,7 @@ export function Studio({
                       <span>{att.label}</span>
                       <button
                         type="button"
-                        aria-label={t("移除素材")}
+                        aria-label={t("移除参考资料")}
                         onClick={() => setAttachments((prev) => prev.filter((x) => x.id !== att.id))}
                       >
                         <X size={11} aria-hidden="true" />
@@ -936,8 +1414,8 @@ export function Studio({
                   className="gs-composer-ta"
                   rows={2}
                   value={chatText}
-                  placeholder={t("发资料或说想要什么感觉（视觉效果由 AI 量身生成）…")}
-                  aria-label={t("给 AI 的建站要求")}
+                  placeholder={t("说说你想要的氛围，或粘贴一段自我介绍…")}
+                  aria-label={t("风格描述")}
                   onChange={(e) => setChatText(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -948,21 +1426,17 @@ export function Studio({
                 />
                 <div className="gs-composer-bar">
                   <div className="gs-tool-row">
-                    <button type="button" className="gs-tool-btn" onClick={() => setPickerMode("chat")}>
+                    <button type="button" className="gs-tool-btn" onClick={() => setPickerTarget({ kind: "chat" })}>
                       <Plus size={12} aria-hidden="true" />
-                      <span>{t("档案馆/Pod")}</span>
+                      <span>{t("引用素材")}</span>
                     </button>
                     <button type="button" className="gs-tool-btn" onClick={() => pdfInputRef.current?.click()}>
                       <FileText size={12} aria-hidden="true" />
-                      <span>{t("PDF 简历")}</span>
-                    </button>
-                    <button type="button" className="gs-tool-btn" onClick={() => htmlInputRef.current?.click()}>
-                      <FileCode2 size={12} aria-hidden="true" />
-                      <span>{t("导入 HTML")}</span>
+                      <span>{t("简历 PDF")}</span>
                     </button>
                   </div>
                   <button type="button" className="gs-send-btn" disabled={g.aiBusy} onClick={() => void sendPrompt()}>
-                    {g.aiBusy ? t("生成中…") : t("发送")}
+                    {g.aiBusy ? t("生成中…") : t("生成风格")}
                   </button>
                 </div>
               </div>
@@ -972,7 +1446,7 @@ export function Studio({
 
         <section
           className={`gs-right-col${dragging ? " dragging" : ""}`}
-          aria-label={t("纯静态个人网站画布")}
+          aria-label={t("个人花园实时画布")}
           onDragOver={(e) => {
             if (!closed) {
               e.preventDefault();
@@ -982,76 +1456,126 @@ export function Studio({
           onDragLeave={() => setDragging(false)}
           onDrop={onDropCanvas}
         >
-          <div className={`gs-canvas-paper${!activeArticle && phonePreview ? " phone" : ""}`}>
-            <iframe
-              ref={iframeRef}
-              id="gs-site-iframe"
-              className="gs-site-iframe"
-              title={t("个人网站静态预览")}
-              sandbox="allow-scripts"
-              referrerPolicy="no-referrer"
-              srcDoc={mountedRef.current.srcDoc}
-              onLoad={() => {
-                iframeRef.current?.contentWindow?.postMessage({ type: "garden:morph", html: latestHtmlRef.current }, "*");
-              }}
-            />
-
-            {activeArticle ? (
-              <TiptapArticleWriter
-                key={activeArticle.id}
-                article={activeArticle}
-                handle={g.handle}
-                bg={studio.bg}
-                ink={studio.ink}
-                accent={studio.accent}
-                t={t}
-                onChange={(patch) => updateArticle(activeArticle.id, patch)}
-                onBack={() => {
-                  setActiveArticleId(null);
-                  setZen(false);
-                }}
-                onPreviewStatic={() => setVisitorSlug(normalizeSlug(activeArticle.slug, "post"))}
-              />
+          <div className="gs-canvas-stage">
+            {!activeArticle ? (
+              <div className="gs-canvas-bar gs-hide-mobile">
+                <span className="gs-canvas-hint">{closed ? t("当前为只读预览") : t("点击页面上的文字可直接修改")}</span>
+                <div className="gs-canvas-tools">
+                  <fieldset className="gs-bar-seg" aria-label={t("预览尺寸")}>
+                    <button type="button" aria-pressed={!phonePreview} onClick={() => setPhonePreview(false)}>
+                      {t("桌面")}
+                    </button>
+                    <button type="button" aria-pressed={phonePreview} onClick={() => setPhonePreview(true)}>
+                      {t("手机")}
+                    </button>
+                  </fieldset>
+                  <button type="button" className="gs-mini-btn" onClick={() => setVisitorSlug(null)}>
+                    <Eye size={12} aria-hidden="true" />
+                    <span>{t("预览公开效果")}</span>
+                  </button>
+                </div>
+              </div>
             ) : null}
+
+            <div className={`gs-canvas-paper${!activeArticle && phonePreview ? " phone" : ""}`}>
+              <iframe
+                ref={iframeRef}
+                id="gs-site-iframe"
+                className="gs-site-iframe"
+                title={t("我的花园预览")}
+                sandbox="allow-scripts"
+                referrerPolicy="no-referrer"
+                srcDoc={mountedRef.current.srcDoc}
+                onLoad={() => {
+                  iframeRef.current?.contentWindow?.postMessage({ type: "garden:morph", html: latestHtmlRef.current }, "*");
+                }}
+              />
+
+              {activeArticle ? (
+                <TiptapArticleWriter
+                  key={activeArticle.id}
+                  article={activeArticle}
+                  handle={g.handle}
+                  bg={studio.bg}
+                  ink={studio.ink}
+                  accent={studio.accent}
+                  mediaUrls={previewMediaUrls}
+                  previewHtml={activeArticlePreviewHtml}
+                  zen={zen}
+                  closed={closed}
+                  t={t}
+                  onChange={(patch) => updateArticle(activeArticle.id, patch)}
+                  onBack={() => {
+                    setActiveArticleId(null);
+                    setZen(false);
+                  }}
+                  onToggleZen={() => setZen(!zen)}
+                  onUploadImage={handleUploadInlineArticleImage}
+                  onAskUrl={async (was) => {
+                    const ans = await ask({
+                      kind: "url",
+                      title: t("插入链接"),
+                      ph: "https://...",
+                      was,
+                    });
+                    return typeof ans === "string" ? ans : null;
+                  }}
+                />
+              ) : null}
+            </div>
           </div>
 
           {!closed ? (
-            <div className="gs-mobile-dock">
-              <button type="button" className="gs-mini-btn" onClick={() => setDrawerOpen(true)}>
-                {t("内容/对话")}
+            <nav className="gs-mobile-dock" aria-label={t("移动端快捷操作")}>
+              <button
+                type="button"
+                className={`gs-dock-btn${drawerOpen && tab === "home" ? " on" : ""}`}
+                onClick={() => {
+                  selectTab("home");
+                  setDrawerOpen(true);
+                }}
+              >
+                <Home size={13} aria-hidden="true" />
+                <span>{t("主页")}</span>
+              </button>
+              <button
+                type="button"
+                className={`gs-dock-btn${drawerOpen && tab === "write" ? " on" : ""}`}
+                onClick={() => {
+                  selectTab("write");
+                  setDrawerOpen(true);
+                }}
+              >
+                <PenLine size={13} aria-hidden="true" />
+                <span>{t("文章")}</span>
+              </button>
+              <button
+                type="button"
+                className={`gs-dock-btn${drawerOpen && tab === "style" ? " on" : ""}`}
+                onClick={() => {
+                  selectTab("style");
+                  setDrawerOpen(true);
+                }}
+              >
+                <Sparkles size={13} aria-hidden="true" />
+                <span>{t("风格")}</span>
               </button>
               <button type="button" className="gs-bar-pill" onClick={addNewArticle}>
                 <Plus size={12} aria-hidden="true" />
-                <span>{t("写文章")}</span>
+                <span>{t("写新文章")}</span>
               </button>
-              <input
-                type="text"
-                value={mobileText}
-                placeholder={t("跟 AI 说怎么改视觉…")}
-                aria-label={t("给 AI 的建站要求")}
-                onChange={(e) => setMobileText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                    e.preventDefault();
-                    void sendPrompt(mobileText);
-                  }
-                }}
-              />
-              <button type="button" className="gs-send-btn" disabled={g.aiBusy} onClick={() => void sendPrompt(mobileText)}>
-                {t("发送")}
-              </button>
-            </div>
+            </nav>
           ) : null}
         </section>
       </main>
 
-      {pickerMode ? (
+      {pickerTarget ? (
         <Sheet
           open
           onOpenChange={(on) => {
-            if (!on) setPickerMode(null);
+            if (!on) setPickerTarget(null);
           }}
-          title={pickerMode === "chat" ? t("从档案馆或个人库引用素材") : t("挑选素材新建策展")}
+          title={pickerTarget.kind === "chat" ? t("选择参考素材") : t("从档案馆挑选推荐内容")}
           closeLabel={t("关闭")}
           closable
         >
@@ -1059,22 +1583,22 @@ export function Studio({
             archiveItems={g.archiveMaterials}
             privateItems={g.privateMaterials}
             channels={g.materialChannels}
-            selectable={pickerMode === "curation"}
+            selectable={pickerTarget.kind === "curation"}
             tapeQuotes={tapeQuotes}
             onLoadTapeQuotes={handleLoadQuotes}
             useFile={useFile}
             labels={gardenPickerLabels(t)}
-            {...(pickerMode === "curation"
+            {...(pickerTarget.kind === "curation"
               ? {
                   renderBatchBar: (sel, clear) => (
                     <div className="gs-sec-row">
-                      <span>{t("已选 {n} 条素材", { n: sel.length })}</span>
+                      <span>{t("已选 {n} 条内容", { n: sel.length })}</span>
                       <div className="gs-chip-row">
                         <button type="button" className="gs-mini-btn" onClick={clear}>
                           {t("清空")}
                         </button>
-                        <button type="button" className="gs-send-btn" onClick={() => addItemsAsCuration(sel)}>
-                          {t("生成策展")}
+                        <button type="button" className="gs-send-btn" onClick={() => addItemsAsCuration(sel, pickerTarget.curationId)}>
+                          {t("完成添加")}
                         </button>
                       </div>
                     </div>
@@ -1082,13 +1606,13 @@ export function Studio({
                 }
               : {})}
             renderItemActions={(item) =>
-              pickerMode === "chat" ? (
+              pickerTarget.kind === "chat" ? (
                 <button type="button" className="gs-mini-btn on" onClick={() => addMaterialToChat(item)}>
-                  {t("加入对话")}
+                  {t("加入参考")}
                 </button>
               ) : (
-                <button type="button" className="gs-mini-btn on" onClick={() => addItemsAsCuration([item])}>
-                  {t("加入策展")}
+                <button type="button" className="gs-mini-btn on" onClick={() => addItemsAsCuration([item], pickerTarget.curationId)}>
+                  {t("加入推荐")}
                 </button>
               )
             }
@@ -1097,25 +1621,26 @@ export function Studio({
       ) : null}
 
       {visitorSlug !== false ? (
-        <div className="gs-visitor-overlay" role="dialog" aria-label={t("纯静态公开页预览")}>
+        <div className="gs-visitor-overlay" role="dialog" aria-label={t("公开效果预览")}>
           <iframe
             className="gs-site-iframe"
-            title={t("纯静态公开页预览")}
+            title={t("公开效果预览")}
             sandbox="allow-scripts"
             referrerPolicy="no-referrer"
             srcDoc={visitorHtml}
           />
           <nav className="gs-visitor-bar">
             <span>
-              /@{g.handle || "garden"}/{visitorSlug ? `${visitorSlug}/index.html` : "index.html"}
+              /@{g.handle || "garden"}
+              {visitorSlug ? `/${visitorSlug}` : ""}
             </span>
             {visitorSlug ? (
               <button type="button" className="gs-mini-btn" onClick={() => setVisitorSlug(null)}>
-                {t("静态首页")}
+                {t("回到花园首页")}
               </button>
             ) : null}
             <button type="button" className="gs-mini-btn on" onClick={() => setVisitorSlug(false)}>
-              {t("返回工作台")}
+              {t("返回编辑")}
             </button>
           </nav>
         </div>

@@ -12,13 +12,31 @@ test("bakeStaticSite renders pure clean static /index.html and /<slug>/index.htm
   const base = defaultStudioDraft({ name: "林清禾", bio: "声音田野记录", now: Date.UTC(2026, 11, 3) });
   const studio = {
     ...base,
+    profile: {
+      ...base.profile,
+      avatarPath: "/media/avatar1.png",
+    },
+    articles: [
+      ...base.articles,
+      {
+        id: "art-pinned",
+        slug: "pinned-essay",
+        date: "2026-12-03",
+        title: "置顶长文：山中来信",
+        summary: "排在最前面的精选文章",
+        html: '<p>附图：</p><img src="/media/photo1.png" alt="" />',
+        enabled: true,
+        pinned: true,
+      },
+    ],
     curations: [
       {
         id: "cur-1",
         title: "四海圆桌录音精选",
         note: "最值得反复听的四段对话",
         enabled: true,
-        items: [{ ref: "did:zu:ada/1", title: "夜谈一" }],
+        pinned: true,
+        items: [{ ref: "did:zu:ada/1", title: "夜谈一", url: "https://zuchiangmai.com" }],
       },
     ],
   };
@@ -35,24 +53,35 @@ test("bakeStaticSite renders pure clean static /index.html and /<slug>/index.htm
   ];
 
   const published = bakeStaticSite(studio, events, [{ label: "GitHub", url: "https://github.com/example" }], { preview: false });
-  expect(published.files.map((f) => f.path)).toEqual(["/index.html", "/first-note/index.html"]);
+  expect(published.files.map((f) => f.path)).toEqual(["/index.html", "/pinned-essay/index.html", "/first-note/index.html"]);
   expect(published.homeHtml).toContain("林清禾");
+  expect(published.homeHtml.indexOf("置顶长文：山中来信")).toBeLessThan(published.homeHtml.indexOf("写给来访朋友的第一封信"));
   expect(published.homeHtml).toContain("四海圆桌录音精选");
+  expect(published.homeHtml).toContain("夜谈一");
   expect(published.homeHtml).toContain("清迈声音漫步");
+  expect(published.homeHtml).toContain("./media/avatar1.png");
   expect(published.homeHtml).not.toContain("contenteditable");
   expect(published.homeHtml).not.toContain("data-garden-studio");
-  expect(published.articleHtmlBySlug["first-note"]).toContain("← 林清禾");
-  expect(published.articleHtmlBySlug["first-note"]).toContain("../index.html");
+  expect(published.articleHtmlBySlug["pinned-essay"]).toContain("← 林清禾");
+  expect(published.articleHtmlBySlug["pinned-essay"]).toContain("../index.html");
+  expect(published.articleHtmlBySlug["pinned-essay"]).toContain("../media/photo1.png");
 
-  const preview = bakeStaticSite(studio, events, [], { preview: true });
+  const preview = bakeStaticSite(studio, events, [], {
+    preview: true,
+    mediaUrls: { "/media/avatar1.png": "data:image/png;base64,AAAA" },
+  });
   expect(preview.homeHtml).toContain('contenteditable="plaintext-only"');
   expect(preview.homeHtml).toContain('data-bind="profile.name"');
+  expect(preview.homeHtml).toContain("data:image/png;base64,AAAA");
   expect(preview.homeHtml).toContain("garden:text");
 
   const edited = applyStudioTextEdit(studio, { bind: "profile.tagline", value: "原地修改后的新简介" });
   expect(edited.profile.tagline).toBe("原地修改后的新简介");
-  const roundtripped = studioFrom(JSON.parse(JSON.stringify(edited)));
+  const eventEdited = applyStudioTextEdit(edited, { bind: "event:did:zu:ada/ev1:note", value: "主理人 · 已满员" });
+  expect(eventEdited.eventOverrides["did:zu:ada/ev1"]?.note).toBe("主理人 · 已满员");
+  const roundtripped = studioFrom(JSON.parse(JSON.stringify(eventEdited)));
   expect(roundtripped?.profile.tagline).toBe("原地修改后的新简介");
+  expect(roundtripped?.articles.find((a) => a.id === "art-pinned")?.pinned).toBe(true);
 });
 
 test("validateStaticHtml strips external scripts, external stylesheets, inline event handlers, and javascript: URLs while preserving inline SVG/style", () => {

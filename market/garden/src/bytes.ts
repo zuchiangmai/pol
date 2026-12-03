@@ -26,3 +26,19 @@ export function dataUrlBytes(src: unknown): { readonly type: string; readonly by
   const bytes = fromBase64(m[2] ?? "");
   return bytes === undefined ? undefined : { type: m[1] ?? "", bytes };
 }
+
+/** Encodes `bytes` and `mime` into an in-memory `data:<mime>;base64,...` URL safe for `origin="null"` sandboxed previews. */
+export function bytesToDataUrl(bytes: Uint8Array, mime: string): string {
+  let out = "";
+  const len = bytes.length;
+  for (let i = 0; i < len; i += 3) {
+    const b0 = bytes[i] ?? 0;
+    const b1 = i + 1 < len ? (bytes[i + 1] ?? 0) : 0;
+    const b2 = i + 2 < len ? (bytes[i + 2] ?? 0) : 0;
+    out += ALPHABET[b0 >> 2];
+    out += ALPHABET[((b0 & 3) << 4) | (b1 >> 4)];
+    out += i + 1 < len ? ALPHABET[((b1 & 15) << 2) | (b2 >> 6)] : "=";
+    out += i + 2 < len ? ALPHABET[b2 & 63] : "=";
+  }
+  return `data:${mime || "image/png"};base64,${out}`;
+}

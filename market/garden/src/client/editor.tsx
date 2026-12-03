@@ -536,6 +536,10 @@ export function Editor({
 
   const menuItems: MenuItem[] = [
     {
+      label: t("打开新版花园工作台"),
+      onSelect: () => env.go("/garden/studio"),
+    },
+    {
       label: t("历史版本"),
       icon: <HistoryIcon size={15} aria-hidden="true" />,
       onSelect: () => void ask({ kind: "history" }),
@@ -608,7 +612,6 @@ export function Editor({
     <div className="frame dr-studio">
       <StudioBar
         env={env}
-        mode="write"
         backHref={pageId !== d.root ? "/garden/edit" : "/garden"}
         {...(pageId !== d.root ? { subTitle: page.title || t("未命名") } : {})}
         leftExtra={
