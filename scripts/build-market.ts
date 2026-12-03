@@ -1,4 +1,4 @@
-import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { manifestOf, optionalOf, PLATFORM_SPECIFIERS } from "@pol/app-kit/platform";
 import { codeCid, SHORT_NAME } from "@pol/contract/market";
@@ -385,7 +385,8 @@ export async function readClientFills(dir: string): Promise<readonly string[]> {
   return [...owners].sort();
 }
 
-async function readHasTile(dir: string): Promise<boolean> {
+/** Returns true when an app's model declares a desktop `tile` signal. */
+export async function readHasTile(dir: string): Promise<boolean> {
   try {
     const src = await readFile(join(dir, "src", "model.ts"), "utf8");
     return /^\s*readonly\s+tile\s*:/m.test(src);
@@ -397,8 +398,6 @@ async function readHasTile(dir: string): Promise<boolean> {
 if (import.meta.main) {
   const out = join(ROOT, "dist");
   await mkdir(out, { recursive: true });
-  const served = join(ROOT, "..", "apps", "web", "public", "market");
-  await rm(served, { recursive: true, force: true });
   const entries = await readdir(ROOT, { withFileTypes: true });
   const dirs = entries
     .filter((e) => e.isDirectory() && e.name !== "dist" && e.name !== "node_modules")
@@ -430,7 +429,5 @@ if (import.meta.main) {
       }),
     )}\n`,
   );
-  await mkdir(served, { recursive: true });
-  await cp(join(out, "index.json"), join(served, "index.json"));
   for (const { app } of built) console.log(`${app.name} ${app.version}  ${(app.code.length / 1024).toFixed(1)} KB`);
 }

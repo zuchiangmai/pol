@@ -47,8 +47,8 @@ function stageAsset(source: string, part: string, stat: Stats): void {
   }
 }
 
-function storedAssets(site: string): string[] {
-  const root = resolve(site, "assets");
+function storedFiles(site: string, subdir: string): string[] {
+  const root = resolve(site, subdir);
   if (!existsSync(root)) return [];
   return readdirSync(root, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
@@ -61,6 +61,25 @@ function storedAssets(site: string): string[] {
     );
 }
 
+function carryLegacyMarket(from: string, to: string, cutoff: number): void {
+  for (const file of storedFiles(to, "market")) {
+    if (statSync(join(to, file)).mtimeMs < cutoff) rmSync(join(to, file));
+  }
+  const legacyFiles = storedFiles(from, "market");
+  if (!legacyFiles.some((file) => file.endsWith(".js"))) return;
+  for (const file of legacyFiles) {
+    const source = join(from, file);
+    const target = join(to, file);
+    if (existsSync(target)) continue;
+    const stat = statSync(source);
+    if (stat.mtimeMs < cutoff) continue;
+    mkdirSync(dirname(target), { recursive: true });
+    const part = `${target}.part`;
+    stageAsset(source, part, stat);
+    renameSync(part, target);
+  }
+}
+
 /**
  * A page opened before the switch still asks for the scripts of its own build.
  * The target gets the build being replaced, and whatever that one still held
@@ -70,11 +89,11 @@ export function carryAssets(from: string, to: string, now = Date.now()): void {
   const own = builtAssets(to);
   const previous = builtAssets(from);
   const cutoff = now - KEPT_MS;
-  for (const asset of storedAssets(to)) {
+  for (const asset of storedFiles(to, "assets")) {
     if (isBuiltAsset(own, asset) || isBuiltAsset(previous, asset)) continue;
     if (statSync(join(to, asset)).mtimeMs < cutoff) rmSync(join(to, asset));
   }
-  for (const asset of storedAssets(from)) {
+  for (const asset of storedFiles(from, "assets")) {
     const source = join(from, asset);
     const target = join(to, asset);
     if (existsSync(target)) continue;
@@ -85,6 +104,7 @@ export function carryAssets(from: string, to: string, now = Date.now()): void {
     stageAsset(source, part, stat);
     renameSync(part, target);
   }
+  carryLegacyMarket(from, to, cutoff);
 }
 
 if (import.meta.main) {

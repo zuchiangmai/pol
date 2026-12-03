@@ -20,7 +20,6 @@ sha=$(git rev-parse --short HEAD)
 release=/srv/pol-releases/$sha
 
 echo "== the page, built for $SITE"
-npm run build:market
 VITE_DIRECTORY="$DIRECTORY" npx vite build apps/web --outDir dist --emptyOutDir
 
 echo "== release $sha"

@@ -33,8 +33,8 @@ market/<应用>/
 | 共用的类型 `src/model.ts` | 只是类型（和一两个两面都要的常数） | 两面只靠它；不互相引用代码 | `market/bulletin/src/model.ts` |
 | 界面插件 `src/client/` | 页面里，受信的代码，随 pol 发布 | 登记组件、接浏览器的能力 | `market/bulletin/src/client/index.ts`、`market/clock/src/client/index.ts` |
 
-- `npm run build:market` 只打 `src/index.ts` 到 `market/dist/` 并生成 `/market/index.json`：界面那一面不进应用包，进了就报错（`scripts/build-market.ts`）。
-- 目录 `index.json` 的 `fills` 由 `build:market` 从 `src/client/index.ts` 的 `ctx.slots.register({ name })` 读出：名字写成字面量、不带插值的模板字符串，或 `for (const [name, …] of 表)` 里表中的字面量；读不出名字就报错，注释和别的元组不算。打开一个应用时，名册顺带挂上填它地方的已装应用（`packages/apps/src/index.ts` 的 `activate`）。
+- 构建期由 `scripts/shipped-catalog.ts` 抽出内置应用目录并经 `virtual:pol-shipped` 编入页面；`npm run build:market` 仅产出 `market/dist/`，界面侧不得进应用包（`scripts/build-market.ts`）。
+- 内置目录的 `fills` 在构建期从 `src/client/index.ts` 的 `ctx.slots.register({ name })` 静态读出（字面量、无插值模板串或循环表字面量），读不出即报错；打开应用时名册顺带挂上已装伴生应用（`packages/apps/src/index.ts`）。
 - 官方插件两面都作为原生动态模块随页面发布：在 `packages/bundle-page/src/modules.ts` 同时登记 `"@pol-market/<应用>"` 与 `"@pol-market/<应用>/client"`，Vite 自动拆成按需路由分包。
 - 界面插件的行不用写：名册装上一个发布者是 `pol` 的应用时，在它的行旁边加一行 `app-<ID>-ui`，名字是 `@pol-market/<应用>/client`，行上写 `inject: ["model.<应用>"]`（`packages/apps/src/index.ts`）。应用起来、提供 `model.<应用>`，这一行才起来；应用卸了，模型没了，它自己停，登记跟着撤。没装的应用不加这一行，它的两面分包都不下载。
 - 发布者不是 `pol` 的应用进 Worker 沙箱，门面拒绝提供 `model.*`；别人发布的应用交数据树（`ctx.views.register("app.page", …)` 或伴生插槽），由外壳 `ui-tree` 画。

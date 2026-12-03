@@ -55,7 +55,7 @@ node scripts/check-market.ts <短名>     # 打包单个工坊应用并做沙箱
 npx biome check --write <路径>          # 格式化与 lint 修复
 node scripts/check-deps.ts --write      # 自动补写/清理 package.json 依赖
 npm run typecheck                       # 全仓库 TypeScript 严格检查
-npm run build:market                    # 打包工坊应用到 market/dist/ 与页面 /market/
+npm run build:market                    # 打包工坊应用到 market/dist/（供离线检查与独立分发）
 npm run build -w cordis                 # 改了 vendor/cordis 后重编
 npm run build -w @cordisjs/loader       # 改了 vendor/cordis-loader 后重编
 ```

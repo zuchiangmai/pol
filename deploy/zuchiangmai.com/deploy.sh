@@ -367,7 +367,6 @@ npm run verify
 # ---- 3. build once (after the verification) -------------------------------------
 
 echo "== the page, built for $SITE (directory $DID_DIRECTORY)"
-npm run build:market
 VITE_DIRECTORY="$DID_DIRECTORY" VITE_CITY="$CITY_DID" npx vite build apps/web --outDir "$stage/site" --emptyOutDir
 [ -f "$stage/site/index.html" ] && [ -f "$stage/site/sw.js" ] || die "the build has no page or no service worker"
 
@@ -598,6 +597,26 @@ if [ -d /srv/pol/site/assets ]; then
       }
     };
     copyDir(fromDir, toDir);' /srv/pol/site/assets "$RELEASE/site/assets"
+fi
+# Keep legacy pre-#225 /market/*.js bundles (and their index.json) for 7 days
+# after upgrading off a release that shipped runtime market scripts, so unrefreshed
+# tabs never hit 404 before reloading; skipped once no .js files remain.
+if [ -d /srv/pol/site/market ]; then
+  node -e '
+    const fs = require("fs"), path = require("path");
+    const [fromDir, toDir] = process.argv.slice(1);
+    const cutoff = Date.now() - 7 * 86400 * 1000;
+    const entries = fs.readdirSync(fromDir, { withFileTypes: true }).filter((e) => e.isFile());
+    if (!entries.some((e) => e.name.endsWith(".js"))) process.exit(0);
+    for (const ent of entries) {
+      const s = path.join(fromDir, ent.name), d = path.join(toDir, ent.name);
+      if (fs.existsSync(d)) continue;
+      const st = fs.statSync(s);
+      if (st.mtimeMs < cutoff) continue;
+      fs.mkdirSync(toDir, { recursive: true });
+      fs.copyFileSync(s, d);
+      fs.utimesSync(d, st.atime, st.mtime);
+    }' /srv/pol/site/market "$RELEASE/site/market"
 fi
 REMOTE
 

@@ -31,7 +31,6 @@ trap 'rm -rf "$stage"' EXIT
 chmod 755 "$stage"
 
 echo "== the page, built for $SITE"
-npm run build:market
 VITE_DIRECTORY="$DIRECTORY" npx vite build apps/web --outDir "$stage/site" --emptyOutDir
 [ -f "$stage/site/index.html" ] || die "the build made no page"
 if [ ! -f "$stage/site/version.json" ]; then
