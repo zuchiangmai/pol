@@ -156,6 +156,46 @@ export async function nodesFor(
 }
 
 /**
+ * The first of the models, in order, with model nodes that pass verification. A model whose nodes can't be reached is
+ * passed over like one whose nodes fail; the error is the network only when no model could be reached.
+ */
+export async function firstModel(
+  models: readonly string[],
+  nodes: (model: string) => ReturnType<typeof nodesFor>,
+  step: (s: Step) => void,
+): Promise<{ model: string; pinned: Pinned[] }> {
+  let found: { model: string; pinned: Pinned[] } | null = null;
+  const refused: Check[] = [];
+  const whys: string[] = [];
+  let unreached = 0;
+  for (const model of models) {
+    step({ id: "nodes", status: "run", detail: model });
+    let got: Awaited<ReturnType<typeof nodesFor>>;
+    try {
+      got = await nodes(model);
+    } catch (e) {
+      if (!(e instanceof ChannelError) || e.code !== "network") throw e;
+      unreached++;
+      whys.push(`${model}: ${e.message}`);
+      continue;
+    }
+    if (got.pinned.length) {
+      found = { model, pinned: got.pinned };
+      step({ id: "nodes", status: "pass", detail: `${model}: ${got.pinned.length} verified` });
+      break;
+    }
+    refused.push(...got.refused);
+    whys.push(got.why);
+  }
+  if (!found) {
+    step({ id: "nodes", status: "fail", detail: whys.join(" | ") });
+    if (unreached === models.length) throw new ChannelError("network", whys.join(" | "), refused);
+    throw new ChannelError("upstream", `no model node passed verification. ${whys.join(" | ")}`, refused);
+  }
+  return found;
+}
+
+/**
  * Sets up the channel before any personal data is sent: verifies the gateway's TDX quote, keyset binding, expiry and
  * code (id-1–4), its key custody and on-chain authorization (id-5), binds the channel to its E2EE v2.1 key (id-6), then
  * takes the first of the models, in order, with phala model nodes that pass verification on their own evidence, and pins
@@ -222,25 +262,7 @@ export async function establish(
     throw new ChannelError("gateway", msg(e), gateway);
   }
 
-  let found: { model: string; pinned: Pinned[] } | null = null;
-  const refused: Check[] = [];
-  const whys: string[] = [];
-  for (const model of models) {
-    step({ id: "nodes", status: "run", detail: model });
-    const got = await nodesFor(model, fetchImpl, now, tell);
-    if (got.pinned.length) {
-      found = { model, pinned: got.pinned };
-      step({ id: "nodes", status: "pass", detail: `${model}: ${got.pinned.length} verified` });
-      break;
-    }
-    refused.push(...got.refused);
-    whys.push(got.why);
-  }
-  if (!found) {
-    step({ id: "nodes", status: "fail", detail: whys.join(" | ") });
-    throw new ChannelError("upstream", `no model node passed verification. ${whys.join(" | ")}`, refused);
-  }
-  const { model, pinned } = found;
+  const { model, pinned } = await firstModel(models, (m) => nodesFor(m, fetchImpl, now, tell), step);
 
   const prov = report.attestation.source_provenance;
   return {
