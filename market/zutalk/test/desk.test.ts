@@ -8,6 +8,7 @@ import {
   DEFAULT_RESIDENT_MONTHLY_MICROS,
   effectiveLeftMicros,
   estimateHours,
+  hoursToGrantCents,
   microsToHours,
   type ZutalkModel,
 } from "../src/model.ts";
@@ -39,6 +40,10 @@ test("microsToHours and effectiveLeftMicros convert 20h monthly base and grants 
   expect(microsToHours(DEFAULT_RESIDENT_MONTHLY_MICROS, 3)).toBeCloseTo(20 / 3, 5);
   expect(estimateHours(1800, 1)).toBe(100);
   expect(estimateHours(1800, 3)).toBe(33);
+  expect(hoursToGrantCents(10)).toBe(180);
+  expect(hoursToGrantCents(20)).toBe(360);
+  expect(hoursToGrantCents(50)).toBe(900);
+  expect(hoursToGrantCents(100)).toBe(1800);
   expect(
     effectiveLeftMicros({
       me: "did:zu:bob",

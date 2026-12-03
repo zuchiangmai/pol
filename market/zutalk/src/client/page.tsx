@@ -12,13 +12,15 @@ import {
   buildHorizonScale,
   type CaptionLanes,
   computeAccountPeaks,
-  DEFAULT_ASYNC_MICROS_PER_SECOND,
   DEFAULT_MICROS_PER_SECOND,
   DEFAULT_RESIDENT_MONTHLY_MICROS,
   estimateHours,
+  hoursToGrantCents,
   MAX_GRANT_CENTS,
+  MAX_GRANT_HOURS,
   MICROS_PER_CENT,
   MIN_GRANT_CENTS,
+  MIN_GRANT_HOURS,
   microsToHours,
   resolveZutalkView,
   ZUTALK_RELEASE_URL,
@@ -53,22 +55,9 @@ export interface ZutalkFace {
 export type ZutalkProps = MainProps<ZutalkFace, "zutalk"> & ZutalkStoreProps;
 type T = ZutalkProps["t"];
 
-const AMOUNT_PRESETS: readonly number[] = [500, 1000, 2500, 5000];
+const HOUR_PRESETS: readonly number[] = [10, 20, 50, 100];
 const DAY_PRESETS: readonly number[] = [30, 90, 180, 365];
 const LANE_OPTIONS: readonly CaptionLanes[] = [1, 3];
-
-/** Formats integer cents as USD (`$5` for whole dollars, `$3.60` otherwise). */
-export function formatUsd(cents: number): string {
-  const safe = Math.max(0, Math.round(cents));
-  const whole = Math.floor(safe / 100);
-  const rem = safe % 100;
-  return rem === 0 ? `$${fmt.number(whole)}` : `$${fmt.number(whole)}.${String(rem).padStart(2, "0")}`;
-}
-
-/** Formats micro-dollars as USD rounded to the nearest cent. */
-export function formatMicrosUsd(micros: number): string {
-  return formatUsd(Math.round(Math.max(0, micros) / MICROS_PER_CENT));
-}
 
 /** Formats converted caption hours cleanly (`20`, `6.7`, `<0.1`, `0`). */
 export function formatHours(hours: number): string {
@@ -251,7 +240,6 @@ function DeskStage({
   };
 
   const rateMicros = liveQuota?.microsPerSecond ?? overview?.microsPerSecond ?? DEFAULT_MICROS_PER_SECOND;
-  const asyncRateMicros = liveQuota?.asyncMicrosPerSecond ?? overview?.asyncMicrosPerSecond ?? DEFAULT_ASYNC_MICROS_PER_SECOND;
   const baseMonthlyMicros = overview?.residentMonthlyMicros ?? DEFAULT_RESIDENT_MONTHLY_MICROS;
   const purseByCid = new Map<string, ZutalkGrantPurse>();
   if (liveQuota) {
@@ -293,9 +281,6 @@ function DeskStage({
             served={served}
             mine={mine}
             liveQuota={liveQuota}
-            overview={null}
-            accountsCount={0}
-            activeCents={0}
             myGrants={[]}
             purseByCid={purseByCid}
             lanes={lanes}
@@ -311,15 +296,7 @@ function DeskStage({
         </div>
       ) : activeView === "client" ? (
         <div key="client" className="zt-surface" data-surface="client">
-          <ClientBlueprintSurface
-            me={me}
-            lanes={lanes}
-            rateMicros={rateMicros}
-            asyncRateMicros={asyncRateMicros}
-            baseMonthlyMicros={baseMonthlyMicros}
-            go={go}
-            t={t}
-          />
+          <ClientBlueprintSurface me={me} go={go} t={t} />
         </div>
       ) : activeView === "pulse" && isCoordinator ? (
         <div key="pulse" className="zt-surface" data-surface="pulse">
@@ -364,9 +341,6 @@ function DeskStage({
             served={served}
             mine={mine}
             liveQuota={liveQuota}
-            overview={overview}
-            accountsCount={accounts.length}
-            activeCents={activeCents}
             myGrants={myGrants}
             purseByCid={purseByCid}
             lanes={lanes}
@@ -423,24 +397,24 @@ function FloatingGlassDock({
   readonly onSetLanes: (lanes: CaptionLanes) => void;
   readonly t: T;
 }): ReactNode {
-  const items: readonly { readonly id: ZutalkView; readonly code: string; readonly label: string; readonly badge?: string }[] =
-    isCoordinator
-      ? [
-          { id: "quota", code: "01", label: t("我的额度") },
-          { id: "client", code: "02", label: t("客户端") },
-          { id: "pulse", code: "03", label: t("全城脉搏"), ...(liveOpenLanes > 0 ? { badge: `${liveOpenLanes}` } : {}) },
-          { id: "accounts", code: "04", label: t("账号配额"), ...(accountsCount > 0 ? { badge: `${accountsCount}` } : {}) },
-        ]
-      : [
-          { id: "quota", code: "01", label: t("我的额度") },
-          { id: "client", code: "02", label: t("客户端") },
-        ];
+  const items: readonly { readonly id: ZutalkView; readonly label: string; readonly badge?: string }[] = isCoordinator
+    ? [
+        { id: "quota", label: t("我的额度") },
+        { id: "client", label: t("客户端") },
+        { id: "pulse", label: t("全城用时"), ...(liveOpenLanes > 0 ? { badge: `${liveOpenLanes}` } : {}) },
+        { id: "accounts", label: t("账号配额"), ...(accountsCount > 0 ? { badge: `${accountsCount}` } : {}) },
+      ]
+    : [
+        { id: "quota", label: t("我的额度") },
+        { id: "client", label: t("客户端") },
+      ];
 
   const activeIdx = Math.max(
     0,
     items.findIndex((item) => item.id === activeView),
   );
   const laneIdx = lanes === 3 ? 1 : 0;
+  const showLanes = activeView !== "client";
 
   return (
     <header className="zt-dock-wrap">
@@ -462,7 +436,6 @@ function FloatingGlassDock({
                 aria-current={on ? "page" : undefined}
                 onClick={() => onSelectView(item.id)}
               >
-                <span className="zt-idx">{item.code}</span>
                 <span className="zt-view-lbl">{item.label}</span>
                 {item.badge ? <span className="zt-view-badge">{item.badge}</span> : null}
               </button>
@@ -470,22 +443,23 @@ function FloatingGlassDock({
           })}
         </nav>
 
-        <fieldset className="zt-lanes" aria-label={t("字幕路数折算")} style={cssVars({ "--zt-lane-idx": laneIdx })}>
-          <span className="zt-glider zt-lane-glider" aria-hidden />
-          {LANE_OPTIONS.map((option) => (
-            <button
-              key={option}
-              type="button"
-              className={lanes === option ? "zt-lane-btn is-on" : "zt-lane-btn"}
-              aria-pressed={lanes === option}
-              data-lanes={option}
-              onClick={() => onSetLanes(option)}
-            >
-              <span className="zt-idx">{option === 1 ? "1L" : "3L"}</span>
-              <span>{option === 1 ? t("1–2 语") : t("3–4 语")}</span>
-            </button>
-          ))}
-        </fieldset>
+        {showLanes ? (
+          <fieldset className="zt-lanes" aria-label={t("字幕路数折算")} style={cssVars({ "--zt-lane-idx": laneIdx })}>
+            <span className="zt-glider zt-lane-glider" aria-hidden />
+            {LANE_OPTIONS.map((option) => (
+              <button
+                key={option}
+                type="button"
+                className={lanes === option ? "zt-lane-btn is-on" : "zt-lane-btn"}
+                aria-pressed={lanes === option}
+                data-lanes={option}
+                onClick={() => onSetLanes(option)}
+              >
+                <span>{option === 1 ? t("1–2 语") : t("3–4 语")}</span>
+              </button>
+            ))}
+          </fieldset>
+        ) : null}
       </div>
     </header>
   );
@@ -500,9 +474,6 @@ function PersonalQuotaSurface({
   served,
   mine,
   liveQuota,
-  overview,
-  accountsCount,
-  activeCents,
   myGrants,
   purseByCid,
   lanes,
@@ -522,9 +493,6 @@ function PersonalQuotaSurface({
   readonly served: boolean;
   readonly mine: ZutalkMine;
   readonly liveQuota: ZutalkLiveQuota | null;
-  readonly overview: ZutalkOverview | null;
-  readonly accountsCount: number;
-  readonly activeCents: number;
   readonly myGrants: readonly ZutalkGrant[];
   readonly purseByCid: ReadonlyMap<string, ZutalkGrantPurse>;
   readonly lanes: CaptionLanes;
@@ -583,24 +551,22 @@ function PersonalQuotaSurface({
     }
   };
 
+  const keysMissing = liveQuota !== null && (!liveQuota.sttReady || !liveQuota.aiReady);
+
   return (
     <div className="zt-stack">
       <section className="zt-glass-card zt-hero-card">
         <div className="zt-swiss-head">
-          <div className="zt-swiss-title">
-            <span className="zt-kicker">01 / QUOTA HORIZON</span>
-            <div className="zt-title-row">
-              <h2>{t("我的字幕额度")}</h2>
-              {!loading ? <span className="zt-role-pill">{roleText}</span> : null}
-            </div>
+          <div className="zt-title-row">
+            <h2>{t("我的字幕额度")}</h2>
+            {!loading ? <span className="zt-role-pill">{roleText}</span> : null}
           </div>
           {!loading ? (
             <div className="zt-hero-meta">
-              <span className="zt-rate-tag">{lanes === 1 ? t("单路 $0.18/h") : t("三路 $0.54/h")}</span>
               {liveQuota ? (
                 served && onRefresh ? (
                   <button type="button" className="zt-ghost-btn" disabled={refreshing} onClick={() => void handleRefresh()}>
-                    {refreshing ? t("同步中…") : t("刷新账本")}
+                    {refreshing ? t("同步中…") : t("刷新")}
                   </button>
                 ) : null
               ) : me !== "" ? (
@@ -616,13 +582,15 @@ function PersonalQuotaSurface({
           <div className="zt-visitor-hero">
             <div className="zt-balance-main">
               <b>{t("{hours} 小时", { hours: formatHours(defaultResidentHours) })}</b>
-              <span>{t("每位本城居民每月默认享有的实时字幕时长（当前按 {lanes} 路折算）", { lanes })}</span>
+              <span>
+                {lanes === 1 ? t("每位本城居民每月默认享有的 1–2 语实时字幕时长") : t("每位本城居民每月默认享有的 3–4 语同传时长")}
+              </span>
             </div>
             <SwissRuler ticks={horizon.ticks} t={t} />
             <div className="zt-visitor-actions">
-              <p className="zt-muted">{t("登录本城身份后自动启用社区额度；外部访客可由协调者发放专项补充券。")}</p>
+              <p className="zt-muted">{t("登录本城身份后自动启用月度额度；外部访客可由协调者分配补充额度。")}</p>
               <button type="button" className="zt-action-link" onClick={() => onSelectView("client")}>
-                {t("查看客户端与计费规则")}
+                {t("下载与连接客户端")}
               </button>
             </div>
           </div>
@@ -630,7 +598,7 @@ function PersonalQuotaSurface({
           <div className="zt-visitor-hero">
             <p className="zt-muted">{t("当前身份非本城居民且暂无有效补充额度，可联系本城协调者分配。")}</p>
             <button type="button" className="zt-action-link" onClick={() => onSelectView("client")}>
-              {t("前往下载与连接指南")}
+              {t("下载与连接客户端")}
             </button>
           </div>
         ) : (
@@ -638,15 +606,10 @@ function PersonalQuotaSurface({
             <div className="zt-balance-hero">
               <div className="zt-balance-main">
                 <b>{t("{hours} 小时", { hours: formatHours(leftHours) })}</b>
-                <span>
-                  {t("按 {lanes} 路实时折算 · 折合 {usd}", {
-                    lanes,
-                    usd: formatMicrosUsd(totalLeftMicros),
-                  })}
-                </span>
+                <span>{lanes === 1 ? t("当前按 1–2 语单路折算") : t("当前按 3–4 语三路同传折算")}</span>
               </div>
               <div className="zt-reset-stat">
-                <span className="zt-kicker">{t("结算周期")}</span>
+                <span>{t("月度重置")}</span>
                 <strong>{liveQuota ? fmt.date(liveQuota.monthResetsAt) : t("每月 1 日 UTC")}</strong>
               </div>
             </div>
@@ -661,27 +624,27 @@ function PersonalQuotaSurface({
               <div className="zt-legend">
                 <span>
                   <i className="zt-dot is-base" aria-hidden />
-                  {t("月度基础池")}
+                  {t("月度额度")}
                 </span>
                 <span>
                   <i className="zt-dot is-grant" aria-hidden />
-                  {t("协调者补充券")}
+                  {t("补充额度")}
                 </span>
                 <span>
                   <i className="zt-dot is-used" aria-hidden />
-                  {t("已核销")}
+                  {t("已用")}
                 </span>
               </div>
             </div>
 
             <div className="zt-spec-grid">
               <div className="zt-spec-cell">
-                <span className="zt-kicker">A / MONTHLY BASE</span>
+                <span className="zt-cell-label">{t("月度基础额度")}</span>
                 <div className="zt-spec-val">
                   <strong>
                     {effectiveResident
                       ? t("{left} / {limit} 小时", { left: formatHours(monthlyLeftHours), limit: formatHours(monthlyLimitHours) })
-                      : t("非居民无基础池")}
+                      : t("非居民无月度额度")}
                   </strong>
                   <span>{effectiveResident ? t("每月自动重置 · 优先扣减") : t("仅使用补充额度")}</span>
                 </div>
@@ -691,102 +654,28 @@ function PersonalQuotaSurface({
               </div>
 
               <div className="zt-spec-cell">
-                <span className="zt-kicker">B / EXTRA GRANTS</span>
+                <span className="zt-cell-label">{t("补充额度")}</span>
                 <div className="zt-spec-val">
-                  <strong>
-                    {grantTotalMicros > 0
-                      ? `${t("{hours} 小时", { hours: formatHours(grantLeftHours) })} (${formatMicrosUsd(grantLeftMicros)})`
-                      : t("暂无补充")}
-                  </strong>
+                  <strong>{grantTotalMicros > 0 ? t("{hours} 小时", { hours: formatHours(grantLeftHours) }) : t("暂无补充")}</strong>
                   <span>
-                    {mine.until > 0 ? t("有效至 {date} · 最早到期先扣", { date: fmt.date(mine.until) }) : t("超出月度池后由协调者追加")}
+                    {mine.until > 0 ? t("有效至 {date} · 最早到期先扣", { date: fmt.date(mine.until) }) : t("超出月度额度后由协调者分配")}
                   </span>
                 </div>
                 <div className="zt-hair-bar" aria-hidden>
                   <i className="is-grant" style={cssVars({ width: `${meterPercent(grantLeftMicros, grantTotalMicros)}%` })} />
                 </div>
               </div>
-
-              <div className="zt-spec-cell">
-                <span className="zt-kicker">C / DAILY GUARD</span>
-                {liveQuota ? (
-                  <div className="zt-spec-val">
-                    <strong>
-                      {t("出字 {sUsed}/{sLim} · AI {aUsed}/{aLim}", {
-                        sUsed: fmt.number(liveQuota.sonioxUsed),
-                        sLim: fmt.number(liveQuota.sonioxLimit),
-                        aUsed: fmt.number(liveQuota.aiUsed),
-                        aLim: fmt.number(liveQuota.aiLimit),
-                      })}
-                    </strong>
-                    <span>{!liveQuota.sttReady || !liveQuota.aiReady ? t("本城尚未配齐语音或 AI 密钥") : t("UTC 每日频次保护正常")}</span>
-                  </div>
-                ) : (
-                  <div className="zt-spec-val">
-                    <strong>{t("离线本地折算")}</strong>
-                    <span>{t("连接本城服务后同步实时日频次")}</span>
-                  </div>
-                )}
-                <div className="zt-hair-bar" aria-hidden>
-                  <i
-                    className="is-guard"
-                    style={cssVars({
-                      width: `${liveQuota ? Math.max(8, 100 - meterPercent(liveQuota.sonioxUsed, liveQuota.sonioxLimit)) : 100}%`,
-                    })}
-                  />
-                </div>
-              </div>
             </div>
+
+            {keysMissing ? <p className="zt-warn-banner">{t("本城尚未配齐语音或 AI 密钥，请联系协调者配置。")}</p> : null}
           </>
         )}
       </section>
 
-      {isCoordinator ? (
-        <section className="zt-bridge-grid" aria-label={t("协调员工作台入口")}>
-          <button type="button" className="zt-glass-card zt-bridge-card" onClick={() => onSelectView("pulse")}>
-            <span className="zt-kicker">03 / CITY PULSE</span>
-            <div className="zt-bridge-body">
-              <strong>{t("全城脉搏与成本图谱")}</strong>
-              <span>
-                {overview
-                  ? t("实时字幕 {live} · 录音转写 {async} · AI {ai} 次", {
-                      live: formatDuration(overview.monthLiveSeconds, t),
-                      async: formatDuration(overview.monthAsyncSeconds, t),
-                      ai: fmt.number(overview.monthAiCalls),
-                    })
-                  : t("查看三项服务总消耗、资金池水位与用时排行")}
-              </span>
-            </div>
-            <span className="zt-bridge-arrow" aria-hidden>
-              →
-            </span>
-          </button>
-
-          <button type="button" className="zt-glass-card zt-bridge-card" onClick={() => onSelectView("accounts")}>
-            <span className="zt-kicker">04 / ACCOUNT LEDGER</span>
-            <div className="zt-bridge-body">
-              <strong>{t("账号配额与补充券发放")}</strong>
-              <span>
-                {t("共 {n} 个账号 · 有效补充总额 {usd}", {
-                  n: fmt.number(accountsCount),
-                  usd: formatUsd(activeCents),
-                })}
-              </span>
-            </div>
-            <span className="zt-bridge-arrow" aria-hidden>
-              →
-            </span>
-          </button>
-        </section>
-      ) : null}
-
       {myGrants.length > 0 ? (
         <section className="zt-glass-card zt-voucher-section" aria-label={t("我的补充额度记录")}>
           <div className="zt-swiss-head">
-            <div className="zt-swiss-title">
-              <span className="zt-kicker">VOUCHERS / MY GRANTS</span>
-              <h2>{t("我的补充额度记录")}</h2>
-            </div>
+            <h2>{t("我的补充额度记录")}</h2>
           </div>
           <div className="zt-list">
             {myGrants.map((item) => (
@@ -829,38 +718,15 @@ function SwissRuler({
   );
 }
 
-function ClientBlueprintSurface({
-  me,
-  lanes,
-  rateMicros,
-  asyncRateMicros,
-  baseMonthlyMicros,
-  go,
-  t,
-}: {
-  readonly me: string;
-  readonly lanes: CaptionLanes;
-  readonly rateMicros: number;
-  readonly asyncRateMicros: number;
-  readonly baseMonthlyMicros: number;
-  readonly go: StageProps["go"];
-  readonly t: T;
-}): ReactNode {
-  const oneLaneHours = microsToHours(baseMonthlyMicros, 1, rateMicros);
-  const threeLaneHours = microsToHours(baseMonthlyMicros, 3, rateMicros);
-  const asyncHours = baseMonthlyMicros / (Math.max(1, asyncRateMicros) * 3600);
-
+function ClientBlueprintSurface({ me, go, t }: { readonly me: string; readonly go: StageProps["go"]; readonly t: T }): ReactNode {
   return (
     <div className="zt-stack">
       <section className="zt-glass-card zt-client-hero">
         <div className="zt-swiss-head">
-          <div className="zt-swiss-title">
-            <span className="zt-kicker">02 / DESKTOP CLIENT & PAIRING</span>
-            <h2>{t("桌面客户端")}</h2>
-          </div>
-          <span className="zt-rate-tag">macOS Universal</span>
+          <h2>{t("ZuTalk 桌面客户端")}</h2>
+          <span className="zt-offline-pill">macOS</span>
         </div>
-        <p className="zt-client-lead">{t("macOS 实时多语字幕、会议录音与双语精修。用本城身份扫码登录后自动接入社区月度额度。")}</p>
+        <p className="zt-client-lead">{t("实时多语字幕、会议录音与双语精修。用本城身份扫码登录后自动使用社区额度。")}</p>
         <div className="zt-client-cta-row">
           <a className="zt-dl" href={ZUTALK_RELEASE_URL} target="_blank" rel="noreferrer">
             {t("下载 macOS 版")}
@@ -875,73 +741,20 @@ function ClientBlueprintSurface({
 
       <section className="zt-step-grid" aria-label={t("三步接入流程")}>
         <article className="zt-glass-card zt-step-card">
-          <span className="zt-kicker">STEP 01</span>
+          <span className="zt-idx">01</span>
           <h3>{t("安装并启动客户端")}</h3>
-          <p>{t("下载最新 macOS 安装包拖入 Applications，未登录时也可作为纯本地高隐私录音机使用。")}</p>
+          <p>{t("下载最新 macOS 安装包拖入 Applications，未登录时也可直接作为本地录音机使用。")}</p>
         </article>
         <article className="zt-glass-card zt-step-card">
-          <span className="zt-kicker">STEP 02</span>
-          <h3>{t("扫码绑定本城身份")}</h3>
-          <p>{t("在客户端点击扫码登录，用已登录手机点开「连接新设备」对准二维码，即可签发临时服务凭证。")}</p>
+          <span className="zt-idx">02</span>
+          <h3>{t("手机扫码绑定身份")}</h3>
+          <p>{t("在客户端点击扫码登录，用已登录手机点开「连接新设备」对准二维码即可完成绑定。")}</p>
         </article>
         <article className="zt-glass-card zt-step-card">
-          <span className="zt-kicker">STEP 03</span>
-          <h3>{t("按语言数自动开路")}</h3>
-          <p>{t("字幕窗选 1–2 种语言开 1 路双语互译；选 3–4 种语言自动并发 3 路同传流。")}</p>
+          <span className="zt-idx">03</span>
+          <h3>{t("选择活动字幕语言")}</h3>
+          <p>{t("字幕窗选 1–2 种语言开启单路互译；选 3–4 种语言自动开启三路同传。")}</p>
         </article>
-      </section>
-
-      <section className="zt-glass-card zt-rate-card" aria-label={t("费率折算矩阵")}>
-        <div className="zt-swiss-head">
-          <div className="zt-swiss-title">
-            <span className="zt-kicker">TARIFF / SWISS RATE SPECIFICATION</span>
-            <h2>{t("三项服务计费规格")}</h2>
-          </div>
-          <span className="zt-rate-tag">{lanes === 1 ? t("当前高亮：1 路") : t("当前高亮：3 路")}</span>
-        </div>
-        <div className="zt-rate-matrix">
-          <div className={lanes === 1 ? "zt-rate-row is-active" : "zt-rate-row"}>
-            <div className="zt-rate-name">
-              <span className="zt-idx">L1</span>
-              <div>
-                <strong>{t("实时字幕 · 单路（1–2 语）")}</strong>
-                <span>{t("按实际发往语音服务的音频秒数结算，断网只录音不扣费")}</span>
-              </div>
-            </div>
-            <div className="zt-rate-nums">
-              <code>$0.18 / h</code>
-              <span>{t("月度池可用 {h} 小时", { h: formatHours(oneLaneHours) })}</span>
-            </div>
-          </div>
-
-          <div className={lanes === 3 ? "zt-rate-row is-active" : "zt-rate-row"}>
-            <div className="zt-rate-name">
-              <span className="zt-idx">L3</span>
-              <div>
-                <strong>{t("实时字幕 · 三路（3–4 语）")}</strong>
-                <span>{t("三路独立同传流并发，任意语种发言同步译入其余语种")}</span>
-              </div>
-            </div>
-            <div className="zt-rate-nums">
-              <code>$0.54 / h</code>
-              <span>{t("月度池可用 {h} 小时", { h: formatHours(threeLaneHours) })}</span>
-            </div>
-          </div>
-
-          <div className="zt-rate-row">
-            <div className="zt-rate-name">
-              <span className="zt-idx">WAV</span>
-              <div>
-                <strong>{t("录音文件转写 + AI 标题与精修")}</strong>
-                <span>{t("整段 WAV 导入或手动精修时按真实音频时长扣减")}</span>
-              </div>
-            </div>
-            <div className="zt-rate-nums">
-              <code>$0.10 / h</code>
-              <span>{t("月度池约合 {h} 小时", { h: formatHours(asyncHours) })}</span>
-            </div>
-          </div>
-        </div>
       </section>
     </div>
   );
@@ -975,11 +788,11 @@ function CoordinatorPulseSurface({
   readonly t: T;
 }): ReactNode {
   const baseHoursPerResident = microsToHours(baseMonthlyMicros, lanes, rateMicros);
-  const liveMicros = overview?.monthLiveMicros ?? 0;
-  const asyncMicros = overview?.monthAsyncMicros ?? 0;
-  const spendTotal = Math.max(1, liveMicros + asyncMicros);
-  const liveSharePct = liveMicros + asyncMicros > 0 ? Math.round((liveMicros / spendTotal) * 100) : 50;
-  const asyncSharePct = liveMicros + asyncMicros > 0 ? 100 - liveSharePct : 50;
+  const liveSeconds = overview?.monthLiveSeconds ?? 0;
+  const asyncSeconds = overview?.monthAsyncSeconds ?? 0;
+  const totalSeconds = liveSeconds + asyncSeconds;
+  const liveSharePct = totalSeconds > 0 ? Math.round((liveSeconds / totalSeconds) * 100) : 50;
+  const asyncSharePct = totalSeconds > 0 ? 100 - liveSharePct : 50;
 
   const cityMonthlyCap = Math.max(1, residentsCount * baseMonthlyMicros);
   const cityMonthlyUsed = accounts.reduce((sum, r) => sum + r.monthlyUsedMicros, 0);
@@ -989,6 +802,12 @@ function CoordinatorPulseSurface({
   );
   const grantUsed = accounts.reduce((sum, r) => sum + r.grantUsedMicros, 0);
 
+  const cityUsedHours = microsToHours(cityMonthlyUsed, lanes, rateMicros);
+  const cityCapHours = microsToHours(residentsCount * baseMonthlyMicros, lanes, rateMicros);
+  const grantUsedHours = microsToHours(grantUsed, lanes, rateMicros);
+  const grantCapHours = microsToHours(grantCap, lanes, rateMicros);
+  const activeGrantHours = microsToHours(activeCents * MICROS_PER_CENT, lanes, rateMicros);
+
   const ranked = accounts.filter(hasServiceUsage).slice(0, 6);
   const peaks = computeAccountPeaks(accounts);
 
@@ -996,9 +815,8 @@ function CoordinatorPulseSurface({
     <div className="zt-stack">
       <section className="zt-pulse-kpis" aria-label={t("本城三项服务总览")}>
         <div className="zt-glass-card zt-kpi-cell">
-          <span className="zt-kicker">01 / COVERAGE</span>
-          <b>{t("{hours} 小时", { hours: formatHours(baseHoursPerResident) })}</b>
           <strong>{t("每位居民月度额度")}</strong>
+          <b>{t("{hours} 小时", { hours: formatHours(baseHoursPerResident) })}</b>
           <span>
             {overview
               ? t("{n} 位本城居民 · 本月 {active} 人活跃", {
@@ -1010,45 +828,29 @@ function CoordinatorPulseSurface({
         </div>
 
         <div className="zt-glass-card zt-kpi-cell">
-          <span className="zt-kicker">02 / LIVE STREAM</span>
-          <b>{overview ? formatDuration(overview.monthLiveSeconds, t) : "—"}</b>
           <strong>{t("实时字幕用时")}</strong>
+          <b>{overview ? formatDuration(overview.monthLiveSeconds, t) : "—"}</b>
           <span>
             {overview
               ? overview.openLanes > 0
-                ? t("本月 {usd} · {lanes} 路进行中", {
-                    usd: formatMicrosUsd(overview.monthLiveMicros),
-                    lanes: fmt.number(overview.openLanes),
-                  })
-                : t("本月折合 {usd}", { usd: formatMicrosUsd(overview.monthLiveMicros) })
-              : t("连接本城服务后显示实时消耗")}
+                ? t("当前 {lanes} 路实时进行中", { lanes: fmt.number(overview.openLanes) })
+                : t("本月全城累计实时时长")
+              : t("连接本城服务后显示实时用时")}
           </span>
         </div>
 
         <div className="zt-glass-card zt-kpi-cell">
-          <span className="zt-kicker">03 / ASYNC & AI</span>
-          <b>{overview ? formatDuration(overview.monthAsyncSeconds, t) : "—"}</b>
           <strong>{t("录音转写与 AI")}</strong>
+          <b>{overview ? formatDuration(overview.monthAsyncSeconds, t) : "—"}</b>
           <span>
-            {overview
-              ? t("转写 {usd} · AI 精修 {calls} 次", {
-                  usd: formatMicrosUsd(overview.monthAsyncMicros),
-                  calls: fmt.number(overview.monthAiCalls),
-                })
-              : t("连接本城服务后显示分项用时")}
+            {overview ? t("AI 标题与精修 {calls} 次", { calls: fmt.number(overview.monthAiCalls) }) : t("连接本城服务后显示分项用时")}
           </span>
         </div>
 
         <div className="zt-glass-card zt-kpi-cell">
-          <span className="zt-kicker">04 / EXTRA GRANTS</span>
-          <b>{formatUsd(activeCents)}</b>
-          <strong>{t("有效总额")}</strong>
-          <span>
-            {t("{n} 位受助人 · 约 {hours} 小时", {
-              n: fmt.number(activeRecipients),
-              hours: formatHours(microsToHours(activeCents * MICROS_PER_CENT, lanes, rateMicros)),
-            })}
-          </span>
+          <strong>{t("有效补充额度")}</strong>
+          <b>{t("{hours} 小时", { hours: formatHours(activeGrantHours) })}</b>
+          <span>{t("当前 {n} 位受助人", { n: fmt.number(activeRecipients) })}</span>
         </div>
       </section>
 
@@ -1061,14 +863,11 @@ function CoordinatorPulseSurface({
         </p>
       ) : null}
 
-      <section className="zt-chart-pair" aria-label={t("成本与水位结构")}>
+      <section className="zt-chart-pair" aria-label={t("用时与水位结构")}>
         <div className="zt-glass-card zt-chart-card">
           <div className="zt-swiss-head">
-            <div className="zt-swiss-title">
-              <span className="zt-kicker">03A / COST COMPOSITION</span>
-              <h2>{t("服务消耗构成")}</h2>
-            </div>
-            <code className="zt-mono-sum">{formatMicrosUsd(liveMicros + asyncMicros)}</code>
+            <h2>{t("服务用时构成")}</h2>
+            <span className="zt-offline-pill">{formatDuration(totalSeconds, t)}</span>
           </div>
           <div className="zt-horizon-track" aria-hidden>
             <span className="zt-seg zt-seg-base" style={cssVars({ width: `${liveSharePct}%` })} />
@@ -1080,32 +879,27 @@ function CoordinatorPulseSurface({
                 <i className="zt-dot is-base" aria-hidden />
                 {t("实时字幕")} ({liveSharePct}%)
               </span>
-              <strong>{formatMicrosUsd(liveMicros)}</strong>
+              <strong>{formatDuration(liveSeconds, t)}</strong>
             </div>
             <div>
               <span>
                 <i className="zt-dot is-grant" aria-hidden />
                 {t("录音转写")} ({asyncSharePct}%)
               </span>
-              <strong>{formatMicrosUsd(asyncMicros)}</strong>
+              <strong>{formatDuration(asyncSeconds, t)}</strong>
             </div>
           </div>
         </div>
 
         <div className="zt-glass-card zt-chart-card">
           <div className="zt-swiss-head">
-            <div className="zt-swiss-title">
-              <span className="zt-kicker">03B / POOL UTILIZATION</span>
-              <h2>{t("额度池核销水位")}</h2>
-            </div>
+            <h2>{t("额度池已用水位")}</h2>
           </div>
           <div className="zt-pool-bars">
             <div className="zt-pool-row">
               <div className="zt-pool-meta">
-                <span>{t("全城居民月度池")}</span>
-                <code>
-                  {formatMicrosUsd(cityMonthlyUsed)} / {formatMicrosUsd(residentsCount * baseMonthlyMicros)}
-                </code>
+                <span>{t("全城居民月度额度")}</span>
+                <code>{t("{used}h / {cap}h", { used: formatHours(cityUsedHours), cap: formatHours(cityCapHours) })}</code>
               </div>
               <div className="zt-hair-bar" aria-hidden>
                 <i className="is-base" style={cssVars({ width: `${meterPercent(cityMonthlyUsed, cityMonthlyCap)}%` })} />
@@ -1114,10 +908,8 @@ function CoordinatorPulseSurface({
 
             <div className="zt-pool-row">
               <div className="zt-pool-meta">
-                <span>{t("协调者补充券池")}</span>
-                <code>
-                  {formatMicrosUsd(grantUsed)} / {formatMicrosUsd(grantCap)}
-                </code>
+                <span>{t("补充额度池")}</span>
+                <code>{t("{used}h / {cap}h", { used: formatHours(grantUsedHours), cap: formatHours(grantCapHours) })}</code>
               </div>
               <div className="zt-hair-bar" aria-hidden>
                 <i className="is-grant" style={cssVars({ width: `${meterPercent(grantUsed, grantCap)}%` })} />
@@ -1129,12 +921,9 @@ function CoordinatorPulseSurface({
 
       <section className="zt-glass-card zt-rank-card" aria-label={t("活跃账号用时排行")}>
         <div className="zt-swiss-head">
-          <div className="zt-swiss-title">
-            <span className="zt-kicker">03C / ACTIVE RANKING</span>
-            <h2>{t("本月活跃账号排行")}</h2>
-          </div>
+          <h2>{t("本月活跃账号排行")}</h2>
           <button type="button" className="zt-ghost-btn" onClick={onJumpAccounts}>
-            {t("打开完整账号表")}
+            {t("查看全部账号")}
           </button>
         </div>
 
@@ -1256,10 +1045,7 @@ function CoordinatorAccountsSurface({
     <section className="zt-accounts" aria-label={t("全部账号与配额")}>
       <div className="zt-glass-card zt-omnibox-card">
         <div className="zt-swiss-head">
-          <div className="zt-swiss-title">
-            <span className="zt-kicker">04 / ACCOUNT MATRIX & GRANTS</span>
-            <h2>{t("全部账号与配额")}</h2>
-          </div>
+          <h2>{t("全部账号与配额")}</h2>
           <fieldset className="zt-filters" aria-label={t("筛选账号")}>
             {filters.map((f) => (
               <button
@@ -1354,6 +1140,7 @@ function AccountLedgerRow({
   const totalHours = microsToHours(row.totalLeftMicros, lanes, rateMicros);
   const baseHours = microsToHours(row.monthlyLeftMicros, lanes, rateMicros);
   const extraHours = microsToHours(row.grantLeftMicros, lanes, rateMicros);
+  const extraTotalHours = microsToHours(row.grantTotalMicros, lanes, rateMicros);
   const activeGrantsCount = row.grants.filter((g) => g.active).length;
 
   const livePct = overviewLoaded ? meterPercent(row.liveSeconds, peaks.maxLiveSeconds) : 0;
@@ -1373,7 +1160,7 @@ function AccountLedgerRow({
             <span className="zt-acct-tag is-guest">{t("外部访客")}</span>
           )}
           {activeGrantsCount > 0 ? (
-            <span className="zt-acct-tag is-grant">{t("补充 {usd}", { usd: formatMicrosUsd(row.grantTotalMicros) })}</span>
+            <span className="zt-acct-tag is-grant">{t("补充 +{h}h", { h: formatHours(extraTotalHours) })}</span>
           ) : null}
           {row.openLanes > 0 ? <span className="zt-acct-tag is-live">{t("{n} 路实时中", { n: fmt.number(row.openLanes) })}</span> : null}
         </div>
@@ -1493,13 +1280,14 @@ function AccountInspectorSheet({
     grants: [],
   };
 
-  const dollars = useStore((s) => s.dollars);
+  const grantHours = useStore((s) => s.grantHours);
   const days = useStore((s) => s.days);
   const [busy, setBusy] = useState(false);
 
-  const parsedDollars = Number(dollars);
-  const cents = Number.isInteger(parsedDollars) ? parsedDollars * 100 : 0;
-  const validCents = cents >= MIN_GRANT_CENTS && cents <= MAX_GRANT_CENTS;
+  const parsedHours = Number(grantHours);
+  const validHours = Number.isInteger(parsedHours) && parsedHours >= MIN_GRANT_HOURS && parsedHours <= MAX_GRANT_HOURS;
+  const cents = validHours ? hoursToGrantCents(parsedHours, rateMicros) : 0;
+  const validCents = validHours && cents >= MIN_GRANT_CENTS && cents <= MAX_GRANT_CENTS;
   const readyToSubmit = did !== "" && validCents && !busy;
 
   const oneLaneHours = microsToHours(cents * MICROS_PER_CENT, 1, rateMicros);
@@ -1554,35 +1342,34 @@ function AccountInspectorSheet({
           {canWrite ? (
             <form className="zt-compose" onSubmit={submit}>
               <div className="zt-compose-head">
-                <span className="zt-kicker">ALLOCATE / GRANT VOUCHER</span>
                 <strong>{t("追加补充额度")}</strong>
               </div>
 
               <div className="zt-fields">
                 <div className="zt-field">
-                  <span>{t("额度（美元）")}</span>
+                  <span>{t("补充时长（小时）")}</span>
                   <div className="zt-chips">
-                    {AMOUNT_PRESETS.map((preset) => {
-                      const d = String(preset / 100);
+                    {HOUR_PRESETS.map((preset) => {
+                      const val = String(preset);
                       return (
                         <button
                           key={preset}
                           type="button"
-                          className={dollars === d ? "zt-chip is-on" : "zt-chip"}
-                          onClick={() => actions.setDollars(d)}
+                          className={grantHours === val ? "zt-chip is-on" : "zt-chip"}
+                          onClick={() => actions.setGrantHours(val)}
                         >
-                          {formatUsd(preset)}
+                          {t("{h} 小时", { h: preset })}
                         </button>
                       );
                     })}
                     <input
                       type="number"
-                      min={MIN_GRANT_CENTS / 100}
-                      max={MAX_GRANT_CENTS / 100}
+                      min={MIN_GRANT_HOURS}
+                      max={MAX_GRANT_HOURS}
                       step={1}
-                      value={dollars}
-                      onChange={(e) => actions.setDollars(e.target.value)}
-                      aria-label={t("额度（美元）")}
+                      value={grantHours}
+                      onChange={(e) => actions.setGrantHours(e.target.value)}
+                      aria-label={t("补充时长（小时）")}
                       className="zt-amount-input"
                     />
                   </div>
@@ -1603,11 +1390,11 @@ function AccountInspectorSheet({
               <div className="zt-send">
                 <span>
                   {validCents
-                    ? t("折合 1 路约 {h1} 小时 · 3 路约 {h3} 小时", {
+                    ? t("1–2 语约 {h1} 小时 · 3–4 语同传约 {h3} 小时", {
                         h1: formatHours(oneLaneHours),
                         h3: formatHours(threeLaneHours),
                       })
-                    : t("请输入 1 至 1000 之间的整数美元")}
+                    : t("请输入 {min} 至 {max} 之间的整数小时", { min: MIN_GRANT_HOURS, max: MAX_GRANT_HOURS })}
                 </span>
                 <button type="submit" className="zt-submit" disabled={!readyToSubmit}>
                   {t("分配")}
@@ -1637,7 +1424,7 @@ function AccountInspectorSheet({
               </div>
             </div>
           ) : (
-            <p className="zt-empty-inline">{t("该账号当前暂无补充额度券记录。")}</p>
+            <p className="zt-empty-inline">{t("该账号当前暂无补充额度记录。")}</p>
           )}
         </div>
       ) : null}
@@ -1685,12 +1472,10 @@ function GrantRow({
     <article className={item.active ? "zt-row" : "zt-row is-expired"}>
       <div className="zt-row-main">
         <div className="zt-row-who">
-          <span className="zt-badge">{formatUsd(item.cents)}</span>
-          <span className="zt-hours">
-            {purse
-              ? t("剩 {left} / {total} 小时", { left: formatHours(leftHours), total: formatHours(totalHours) })
-              : t("约 {hours} 小时", { hours: formatHours(totalHours) })}
-          </span>
+          <span className="zt-badge">{t("+{h} 小时", { h: formatHours(totalHours) })}</span>
+          {purse && purse.usedMicros > 0 ? (
+            <span className="zt-hours">{t("剩 {hours} 小时", { hours: formatHours(leftHours) })}</span>
+          ) : null}
           {!item.active ? <span className="zt-expired">{t("已到期")}</span> : null}
         </div>
         <div className="zt-row-meta">

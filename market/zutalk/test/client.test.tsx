@@ -97,7 +97,7 @@ test("client plugin mounts with model.zutalk, translates refusals in English, an
 
   const { box } = frame;
   frame.open("events");
-  const back = `/zutalk?${new URLSearchParams({ from: OWNER.from })}`;
+  const back = `/zutalk/client?${new URLSearchParams({ from: OWNER.from })}`;
   await vi.waitFor(() => expect(box.querySelector(`a.zt-tool[href="${back}"]`)).not.toBeNull(), { timeout: 5000 });
   expect(box.querySelector("a.zt-tool .zt-tool-t")?.textContent).toBe("Live captions");
 
@@ -107,14 +107,14 @@ test("client plugin mounts with model.zutalk, translates refusals in English, an
   await vi.waitFor(() => expect(box.querySelector('[data-did="did:zu:bob"] .zt-manage-btn')).not.toBeNull(), { timeout: 5000 });
   (box.querySelector('[data-did="did:zu:bob"] .zt-manage-btn') as HTMLElement).click();
   await vi.waitFor(() => expect(box.querySelector(".zt-off")).not.toBeNull(), { timeout: 5000 });
-  const chip25 = [...box.querySelectorAll<HTMLButtonElement>(".zt-chip")].find((b) => b.textContent === "$25");
-  chip25?.click();
-  await vi.waitFor(() => expect(chip25?.classList.contains("is-on")).toBe(true));
+  const chip50 = [...box.querySelectorAll<HTMLButtonElement>(".zt-chip")].find((b) => b.textContent === "50h");
+  chip50?.click();
+  await vi.waitFor(() => expect(chip50?.classList.contains("is-on")).toBe(true));
   frame.open("shell.home");
   await vi.waitFor(() => expect(box.querySelector(".zt")).toBeNull());
   frame.open("zutalk");
   await vi.waitFor(() =>
-    expect([...box.querySelectorAll(".zt-chip")].find((b) => b.textContent === "$25")?.classList.contains("is-on")).toBe(true),
+    expect([...box.querySelectorAll(".zt-chip")].find((b) => b.textContent === "50h")?.classList.contains("is-on")).toBe(true),
   );
   (box.querySelector(".zt-off") as HTMLElement).click();
   await vi.waitFor(() => expect(box.querySelector("[data-yes]")).not.toBeNull());

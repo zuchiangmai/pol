@@ -7,20 +7,16 @@
 <span class="zt-glider zt-view-glider" aria-hidden="true">
 </span>
 <button type="button" class="zt-view-btn" data-view="quota">
-<span class="zt-idx">01</span>
 <span class="zt-view-lbl">我的额度</span>
 </button>
 <button type="button" class="zt-view-btn" data-view="client">
-<span class="zt-idx">02</span>
 <span class="zt-view-lbl">客户端</span>
 </button>
 <button type="button" class="zt-view-btn" data-view="pulse">
-<span class="zt-idx">03</span>
-<span class="zt-view-lbl">全城脉搏</span>
+<span class="zt-view-lbl">全城用时</span>
 <span class="zt-view-badge">3</span>
 </button>
 <button type="button" class="zt-view-btn is-on" data-view="accounts" aria-current="page">
-<span class="zt-idx">04</span>
 <span class="zt-view-lbl">账号配额</span>
 <span class="zt-view-badge">3</span>
 </button>
@@ -29,11 +25,9 @@
 <span class="zt-glider zt-lane-glider" aria-hidden="true">
 </span>
 <button type="button" class="zt-lane-btn is-on" aria-pressed="true" data-lanes="1">
-<span class="zt-idx">1L</span>
 <span>1–2 语</span>
 </button>
 <button type="button" class="zt-lane-btn" aria-pressed="false" data-lanes="3">
-<span class="zt-idx">3L</span>
 <span>3–4 语</span>
 </button>
 </fieldset>
@@ -43,10 +37,7 @@
 <section class="zt-accounts" aria-label="全部账号与配额">
 <div class="zt-glass-card zt-omnibox-card">
 <div class="zt-swiss-head">
-<div class="zt-swiss-title">
-<span class="zt-kicker">04 / ACCOUNT MATRIX &amp; GRANTS</span>
 <h2>全部账号与配额</h2>
-</div>
 <fieldset class="zt-filters" aria-label="筛选账号">
 <button type="button" class="zt-filter-btn is-on" aria-pressed="true">全部 (3)</button>
 <button type="button" class="zt-filter-btn" aria-pressed="false">有用量 (2)</button>
@@ -62,7 +53,7 @@
 <div class="zt-acct-title">
 <b dir="auto">小博</b>
 <span class="zt-acct-tag is-res">居民</span>
-<span class="zt-acct-tag is-grant">补充 $10</span>
+<span class="zt-acct-tag is-grant">补充 +55.6h</span>
 <span class="zt-acct-tag is-live">3 路实时中</span>
 </div>
 <span class="zt-acct-did" dir="ltr">did:zu:bob</span>
@@ -235,18 +226,17 @@
 </div>
 <form class="zt-compose">
 <div class="zt-compose-head">
-<span class="zt-kicker">ALLOCATE / GRANT VOUCHER</span>
 <strong>追加补充额度</strong>
 </div>
 <div class="zt-fields">
 <div class="zt-field">
-<span>额度（美元）</span>
+<span>补充时长（小时）</span>
 <div class="zt-chips">
-<button type="button" class="zt-chip">$5</button>
-<button type="button" class="zt-chip is-on">$10</button>
-<button type="button" class="zt-chip">$25</button>
-<button type="button" class="zt-chip">$50</button>
-<input min="1" max="1000" step="1" aria-label="额度（美元）" class="zt-amount-input" type="number" value="10">
+<button type="button" class="zt-chip">10 小时</button>
+<button type="button" class="zt-chip is-on">20 小时</button>
+<button type="button" class="zt-chip">50 小时</button>
+<button type="button" class="zt-chip">100 小时</button>
+<input min="6" max="500" step="1" aria-label="补充时长（小时）" class="zt-amount-input" type="number" value="20">
 </div>
 </div>
 <div class="zt-field">
@@ -260,7 +250,7 @@
 </div>
 </div>
 <div class="zt-send">
-<span>折合 1 路约 55.6 小时 · 3 路约 18.5 小时</span>
+<span>1–2 语约 20 小时 · 3–4 语同传约 6.7 小时</span>
 <button type="submit" class="zt-submit">分配</button>
 </div>
 </form>
@@ -270,8 +260,7 @@
 <article class="zt-row">
 <div class="zt-row-main">
 <div class="zt-row-who">
-<span class="zt-badge">$10</span>
-<span class="zt-hours">约 55.6 小时</span>
+<span class="zt-badge">+55.6 小时</span>
 </div>
 <div class="zt-row-meta">
 <span>有效至 2027年2月16日 · 阿达 · 11/18 2:00</span>

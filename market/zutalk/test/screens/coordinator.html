@@ -7,20 +7,16 @@
 <span class="zt-glider zt-view-glider" aria-hidden="true">
 </span>
 <button type="button" class="zt-view-btn" data-view="quota">
-<span class="zt-idx">01</span>
 <span class="zt-view-lbl">我的额度</span>
 </button>
 <button type="button" class="zt-view-btn" data-view="client">
-<span class="zt-idx">02</span>
 <span class="zt-view-lbl">客户端</span>
 </button>
 <button type="button" class="zt-view-btn is-on" data-view="pulse" aria-current="page">
-<span class="zt-idx">03</span>
-<span class="zt-view-lbl">全城脉搏</span>
+<span class="zt-view-lbl">全城用时</span>
 <span class="zt-view-badge">3</span>
 </button>
 <button type="button" class="zt-view-btn" data-view="accounts">
-<span class="zt-idx">04</span>
 <span class="zt-view-lbl">账号配额</span>
 <span class="zt-view-badge">3</span>
 </button>
@@ -29,11 +25,9 @@
 <span class="zt-glider zt-lane-glider" aria-hidden="true">
 </span>
 <button type="button" class="zt-lane-btn is-on" aria-pressed="true" data-lanes="1">
-<span class="zt-idx">1L</span>
 <span>1–2 语</span>
 </button>
 <button type="button" class="zt-lane-btn" aria-pressed="false" data-lanes="3">
-<span class="zt-idx">3L</span>
 <span>3–4 语</span>
 </button>
 </fieldset>
@@ -43,72 +37,62 @@
 <div class="zt-stack">
 <section class="zt-pulse-kpis" aria-label="本城三项服务总览">
 <div class="zt-glass-card zt-kpi-cell">
-<span class="zt-kicker">01 / COVERAGE</span>
-<b>20 小时</b>
 <strong>每位居民月度额度</strong>
+<b>20 小时</b>
 <span>3 位本城居民 · 本月 2 人活跃</span>
 </div>
 <div class="zt-glass-card zt-kpi-cell">
-<span class="zt-kicker">02 / LIVE STREAM</span>
-<b>9 小时 7 分</b>
 <strong>实时字幕用时</strong>
-<span>本月 $1.64 · 3 路进行中</span>
+<b>9 小时 7 分</b>
+<span>当前 3 路实时进行中</span>
 </div>
 <div class="zt-glass-card zt-kpi-cell">
-<span class="zt-kicker">03 / ASYNC &amp; AI</span>
-<b>3 小时 3 分</b>
 <strong>录音转写与 AI</strong>
-<span>转写 $0.31 · AI 精修 30 次</span>
+<b>3 小时 3 分</b>
+<span>AI 标题与精修 30 次</span>
 </div>
 <div class="zt-glass-card zt-kpi-cell">
-<span class="zt-kicker">04 / EXTRA GRANTS</span>
-<b>$10</b>
-<strong>有效总额</strong>
-<span>1 位受助人 · 约 55.6 小时</span>
+<strong>有效补充额度</strong>
+<b>55.6 小时</b>
+<span>当前 1 位受助人</span>
 </div>
 </section>
-<section class="zt-chart-pair" aria-label="成本与水位结构">
+<section class="zt-chart-pair" aria-label="用时与水位结构">
 <div class="zt-glass-card zt-chart-card">
 <div class="zt-swiss-head">
-<div class="zt-swiss-title">
-<span class="zt-kicker">03A / COST COMPOSITION</span>
-<h2>服务消耗构成</h2>
-</div>
-<code class="zt-mono-sum">$1.95</code>
+<h2>服务用时构成</h2>
+<span class="zt-offline-pill">12 小时 10 分</span>
 </div>
 <div class="zt-horizon-track" aria-hidden="true">
-<span class="zt-seg zt-seg-base" style="width: 84%;">
+<span class="zt-seg zt-seg-base" style="width: 75%;">
 </span>
-<span class="zt-seg zt-seg-grant" style="width: 16%;">
+<span class="zt-seg zt-seg-grant" style="width: 25%;">
 </span>
 </div>
 <div class="zt-split-stats">
 <div>
 <span>
 <i class="zt-dot is-base" aria-hidden="true">
-</i>实时字幕 (84%)</span>
-<strong>$1.64</strong>
+</i>实时字幕 (75%)</span>
+<strong>9 小时 7 分</strong>
 </div>
 <div>
 <span>
 <i class="zt-dot is-grant" aria-hidden="true">
-</i>录音转写 (16%)</span>
-<strong>$0.31</strong>
+</i>录音转写 (25%)</span>
+<strong>3 小时 3 分</strong>
 </div>
 </div>
 </div>
 <div class="zt-glass-card zt-chart-card">
 <div class="zt-swiss-head">
-<div class="zt-swiss-title">
-<span class="zt-kicker">03B / POOL UTILIZATION</span>
-<h2>额度池核销水位</h2>
-</div>
+<h2>额度池已用水位</h2>
 </div>
 <div class="zt-pool-bars">
 <div class="zt-pool-row">
 <div class="zt-pool-meta">
-<span>全城居民月度池</span>
-<code>$2.08 / $10.80</code>
+<span>全城居民月度额度</span>
+<code>11.6h / 60h</code>
 </div>
 <div class="zt-hair-bar" aria-hidden="true">
 <i class="is-base" style="width: 19%;">
@@ -117,8 +101,8 @@
 </div>
 <div class="zt-pool-row">
 <div class="zt-pool-meta">
-<span>协调者补充券池</span>
-<code>$0 / $10</code>
+<span>补充额度池</span>
+<code>0h / 55.6h</code>
 </div>
 <div class="zt-hair-bar" aria-hidden="true">
 <i class="is-grant" style="width: 0%;">
@@ -130,11 +114,8 @@
 </section>
 <section class="zt-glass-card zt-rank-card" aria-label="活跃账号用时排行">
 <div class="zt-swiss-head">
-<div class="zt-swiss-title">
-<span class="zt-kicker">03C / ACTIVE RANKING</span>
 <h2>本月活跃账号排行</h2>
-</div>
-<button type="button" class="zt-ghost-btn">打开完整账号表</button>
+<button type="button" class="zt-ghost-btn">查看全部账号</button>
 </div>
 <div class="zt-rank-list">
 <div class="zt-rank-row">

@@ -100,10 +100,15 @@ test("multi-interface routing resolves sub-routes by role and navigates via floa
 
   const { box, calls } = draw(cell(makeDesk([makeGrant(1)])));
   expect(box.querySelector('[data-surface="quota"]')).not.toBeNull();
+  expect(box.querySelector(".zt-bridge-grid")).toBeNull();
   expect(box.querySelectorAll(".zt-view-btn")).toHaveLength(4);
+  expect(box.querySelector(".zt-lanes")).not.toBeNull();
 
   act(() => (box.querySelector('[data-view="client"]') as HTMLButtonElement).click());
   expect(box.querySelector('[data-surface="client"]')).not.toBeNull();
+  expect(box.querySelector(".zt-lanes")).toBeNull();
+  expect(box.querySelector(".zt-rate-card")).toBeNull();
+  expect(box.textContent).not.toContain("$");
   expect(calls.go).toContain("/zutalk/client");
 
   act(() => (box.querySelector('[data-view="pulse"]') as HTMLButtonElement).click());
@@ -152,7 +157,8 @@ test("dynamic 1-lane vs 3-lane switcher converts remaining hours and Swiss horiz
   act(() => lane3.click());
   expect(box.querySelector(".zt-balance-main b")?.textContent).toBe("25.2 小时");
   expect(box.textContent).toContain("6.7 / 6.7 小时");
-  expect(box.querySelector(".zt-hours")?.textContent).toBe("约 18.5 小时");
+  expect(box.querySelector(".zt-badge")?.textContent).toBe("+18.5 小时");
+  expect(box.textContent).not.toContain("$");
 });
 
 test("coordinator pulse and accounts views render 3-service Swiss bars, filter rows, and inspect vouchers in floating glass sheet", () => {
@@ -211,25 +217,26 @@ test("coordinator pulse and accounts views render 3-service Swiss bars, filter r
 
   act(() => filterButtons[0]?.click());
   act(() => (box.querySelector('[data-did="did:zu:bob"] .zt-manage-btn') as HTMLButtonElement).click());
-  expect([...box.querySelectorAll(".zt-badge")].map((el) => el.textContent)).toEqual(["$5"]);
+  expect([...box.querySelectorAll(".zt-badge")].map((el) => el.textContent)).toEqual(["+27.8 小时"]);
 
   act(() => source.set(makeDesk([makeGrant(2, true), makeGrant(1, false)])));
-  expect([...box.querySelectorAll(".zt-badge")].map((el) => el.textContent)).toEqual(["$10", "$5"]);
+  expect([...box.querySelectorAll(".zt-badge")].map((el) => el.textContent)).toEqual(["+55.6 小时", "+27.8 小时"]);
   expect([...box.querySelectorAll(".zt-row")].map((row) => row.querySelector(".unsent") !== null)).toEqual([true, false]);
+  expect(box.textContent).not.toContain("$");
 });
 
-test("floating glass sheet allocates to resident or pasted external DID and reports rejections via toast", async () => {
+test("floating glass sheet allocates hours to resident or pasted external DID and reports rejections via toast", async () => {
   const { box, calls } = draw(cell(makeDesk([])), { sub: "accounts" });
   act(() => (box.querySelector('[data-did="did:zu:bob"] .zt-manage-btn') as HTMLButtonElement).click());
-  expect(box.querySelector(".zt-send span")?.textContent).toBe("折合 1 路约 55.6 小时 · 3 路约 18.5 小时");
-  const chip25 = [...box.querySelectorAll(".zt-chip")].find((b) => b.textContent === "$25") as HTMLButtonElement;
+  expect(box.querySelector(".zt-send span")?.textContent).toBe("1–2 语约 20 小时 · 3–4 语同传约 6.7 小时");
+  const chip50 = [...box.querySelectorAll(".zt-chip")].find((b) => b.textContent === "50 小时") as HTMLButtonElement;
   const chip30 = [...box.querySelectorAll(".zt-chip")].find((b) => b.textContent === "30 天") as HTMLButtonElement;
   act(() => {
-    chip25.click();
+    chip50.click();
     chip30.click();
   });
   await act(async () => (box.querySelector(".zt-submit") as HTMLButtonElement).click());
-  expect(calls.grant).toEqual([["did:zu:bob", 2500, 30]]);
+  expect(calls.grant).toEqual([["did:zu:bob", 900, 30]]);
 
   const search = box.querySelector(".zt-search") as HTMLInputElement;
   const setVal = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
@@ -241,7 +248,7 @@ test("floating glass sheet allocates to resident or pasted external DID and repo
   expect(extBtn).not.toBeNull();
   act(() => extBtn.click());
   await act(async () => (box.querySelector(".zt-submit") as HTMLButtonElement).click());
-  expect(calls.grant[1]).toEqual(["did:zu:externalguest", 2500, 30]);
+  expect(calls.grant[1]).toEqual(["did:zu:externalguest", 900, 30]);
 
   const refused = draw(cell(makeDesk([])), {
     sub: "accounts",
@@ -271,7 +278,7 @@ test("closed city hides write controls while keeping voucher history sheet visib
   act(() => (box.querySelector('[data-did="did:zu:bob"] .zt-manage-btn') as HTMLElement).click());
   expect(box.querySelector(".zt-compose")).toBeNull();
   expect(box.querySelector(".zt-row .zt-off")).toBeNull();
-  expect(box.querySelector(".zt-badge")?.textContent).toBe("$5");
+  expect(box.querySelector(".zt-badge")?.textContent).toBe("+27.8 小时");
 
   act(() => city.set({ did: "did:zu:city", name: "测试城", loaded: true, resident: true, roles: ["coordinator"] }));
   expect(box.querySelector(".zt-compose")).not.toBeNull();
@@ -365,11 +372,11 @@ test("for an event it does not know, or someone its hosts are not, there is no i
   expect(tool(toolOwner(), undefined, { closed: true }).innerHTML).toBe("");
 });
 
-test("the item says the person's quota and platform, and links to ZuTalk with the way back; an unsafe from is dropped", () => {
+test("the item says the person's quota and platform, and links directly to ZuTalk client sub-view with the way back; an unsafe from is dropped", () => {
   expect(tool(toolOwner()).querySelector(".zt-tool-m")?.textContent).toBe("约 20 小时额度 · macOS");
   const box = tool(toolOwner(), undefined, { resident: false, cents: 1800 });
   const a = box.querySelector("a.zt-tool");
-  expect(a?.getAttribute("href")).toBe(`/zutalk?${new URLSearchParams({ from: `/events/${EV}/manage` })}`);
+  expect(a?.getAttribute("href")).toBe(`/zutalk/client?${new URLSearchParams({ from: `/events/${EV}/manage` })}`);
   expect(a?.querySelector(".zt-tool-m")?.textContent).toBe("约 100 小时额度 · macOS");
   expect(tool(toolOwner(), undefined, { resident: false, mac: false }).querySelector(".zt-tool-m")?.textContent).toBe(
     "暂无字幕额度 · 需在 macOS 上使用",
@@ -379,7 +386,7 @@ test("the item says the person's quota and platform, and links to ZuTalk with th
       tool(toolOwner({ from: from as InternalRoute }))
         .querySelector("a")
         ?.getAttribute("href"),
-    ).toBe("/zutalk");
+    ).toBe("/zutalk/client");
 });
 
 test("the page goes back where the address says it came from, and to the desktop otherwise", () => {
