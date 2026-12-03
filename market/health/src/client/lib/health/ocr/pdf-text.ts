@@ -86,7 +86,6 @@ export function usable(lines: readonly OcrLine[]): boolean {
   return chars.filter(bad).length / chars.length <= MAX_BAD;
 }
 
-/** The pdf.js operator codes imageShare reads, passed in so this module does not load pdf.js. */
 interface ImageOps {
   save: number;
   restore: number;
@@ -97,36 +96,48 @@ interface ImageOps {
   paintInlineImageXObject: number;
   paintImageMaskXObject: number;
   paintImageXObjectRepeat: number;
+  paintImageMaskXObjectRepeat: number;
+  paintInlineImageXObjectGroup: number;
+  paintImageMaskXObjectGroup: number;
 }
 
+const numbers = (m: unknown): number[] | null =>
+  Array.isArray(m) ? m.map(Number) : m instanceof Float32Array || m instanceof Float64Array ? Array.from(m) : null;
+
 const det = (m: unknown): number => {
-  if (!Array.isArray(m) || m.length < 4) return 1;
-  const [a, b, c, d] = m.map(Number);
-  return (a ?? 1) * (d ?? 1) - (b ?? 0) * (c ?? 0);
+  const [a = 1, b = 0, c = 0, d = 1] = numbers(m) ?? [];
+  return a * d - b * c;
 };
+
+const pairs = (m: unknown): number => (numbers(m)?.length ?? 2) / 2;
+
+const transforms = (list: unknown): number =>
+  Array.isArray(list) ? list.reduce((n: number, x: unknown) => n + Math.abs(det((x as { transform?: unknown } | null)?.transform)), 0) : 0;
 
 /**
  * How much of a page its images cover, from the page's operator list: each image is the unit square under the current
- * transform, so its area is the transform's determinant. Overlaps count twice; the share is capped at 1.
+ * transform, so its area is the transform's determinant, including the repeated and grouped draws pdf.js folds small
+ * images into. Overlaps count twice; the share is capped at 1.
  */
 export function imageShare(list: { fnArray: readonly number[]; argsArray: readonly unknown[] }, op: ImageOps, pageArea: number): number {
   const stack: number[] = [];
   let scale = 1;
   let area = 0;
   list.fnArray.forEach((fn, i) => {
-    const args = list.argsArray[i];
+    const raw = list.argsArray[i];
+    const args: unknown[] = Array.isArray(raw) ? raw : [];
     if (fn === op.save) stack.push(scale);
     else if (fn === op.restore) scale = stack.pop() ?? 1;
     else if (fn === op.transform) scale *= det(args);
     else if (fn === op.paintFormXObjectBegin) {
       stack.push(scale);
-      scale *= det(Array.isArray(args) ? args[0] : null);
+      scale *= det(args[0]);
     } else if (fn === op.paintFormXObjectEnd) scale = stack.pop() ?? 1;
     else if (fn === op.paintImageXObject || fn === op.paintInlineImageXObject || fn === op.paintImageMaskXObject) area += Math.abs(scale);
-    else if (fn === op.paintImageXObjectRepeat && Array.isArray(args)) {
-      const [, sx, sy, at] = args;
-      area += Math.abs(scale * Number(sx) * Number(sy)) * (Array.isArray(at) ? at.length / 2 : 1);
-    }
+    else if (fn === op.paintImageXObjectRepeat) area += Math.abs(scale * Number(args[1]) * Number(args[2])) * pairs(args[3]);
+    else if (fn === op.paintImageMaskXObjectRepeat) area += Math.abs(scale * det(args.slice(1, 5))) * pairs(args[5]);
+    else if (fn === op.paintInlineImageXObjectGroup) area += Math.abs(scale) * transforms(args[1]);
+    else if (fn === op.paintImageMaskXObjectGroup) area += Math.abs(scale) * transforms(args[0]);
   });
   return pageArea > 0 ? Math.min(1, area / pageArea) : 0;
 }

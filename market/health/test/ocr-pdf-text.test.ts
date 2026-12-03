@@ -96,6 +96,18 @@ describe("imageShare", () => {
     expect(s).toBeLessThan(0.05);
   });
 
+  it("counts the repeated and grouped draws pdf.js may fold small images into", async () => {
+    const { OPS } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+    const strip = [500, 0, 0, 18, 40, 40];
+    const at = new Float32Array(Array.from({ length: 40 }, (_, i) => [40, 40 + i * 18]).flat());
+    const page = 600 * 800;
+    const one = (fn: number, args: unknown[]) => imageShare({ fnArray: [fn], argsArray: [args] }, OPS, page);
+    expect(one(OPS.paintImageXObjectRepeat, ["img", 500, 18, at])).toBeCloseTo(0.75);
+    expect(one(OPS.paintImageMaskXObjectRepeat, [{}, 500, 0, 0, 18, at])).toBeCloseTo(0.75);
+    expect(one(OPS.paintInlineImageXObjectGroup, [{}, Array.from({ length: 40 }, () => ({ transform: strip }))])).toBeCloseTo(0.75);
+    expect(one(OPS.paintImageMaskXObjectGroup, [Array.from({ length: 40 }, () => ({ transform: strip }))])).toBeCloseTo(0.75);
+  });
+
   it("sees no image on a text-only page", async () => {
     expect(await share(header)).toBe(0);
   });
