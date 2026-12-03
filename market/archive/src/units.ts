@@ -1,14 +1,26 @@
 import {
   type CityView,
-  calendarFromHeld,
+  calendarOf,
+  type DecisionBody,
+  Decisions,
   EMPTY_PATHS,
+  type EventBody,
+  Edits as EventEdits,
+  type EventRecords,
+  Events,
   entriesOf,
   type FileMaterial,
   FileMaterials,
   type Happening,
   type HeldRecord,
   Hidden,
+  HostLists,
+  type HostsBody,
+  IntakeGrants,
   type Item,
+  isReading,
+  Joins,
+  LINK_TYPE,
   LiveHides,
   type LiveReport,
   LiveReports,
@@ -17,13 +29,23 @@ import {
   type Material,
   Materials,
   type Paths,
-  parseHeld,
+  type RealRecord,
+  Reviews,
   retractPath,
+  Seen,
+  type SeenBody,
+  type SelfCheckinBody,
+  SelfCheckins,
   type Take,
   Takes,
+  Trash,
+  type TrashBody,
   type Unit,
   type V02Archive,
-  v02FromHeld,
+  type V02Held,
+  VisitorPolicy,
+  v02ArchiveOf,
+  v02IdOf,
 } from "@pol/app-kit";
 import type { ArcMarkTo } from "./model.ts";
 import { Channels, Comments, Connects, type Edit, Edits, Sharers } from "./records.ts";
@@ -52,6 +74,33 @@ export interface ArchiveSlice {
   readonly calendar: (city: CityView) => readonly Happening[];
 }
 
+type ArchiveEntry =
+  | { readonly tag: "v02"; readonly held: V02Held }
+  | { readonly tag: "channel"; readonly item: ArchiveSlice["channels"][number] }
+  | { readonly tag: "item"; readonly item: Item<Material> }
+  | { readonly tag: "file"; readonly item: Item<FileMaterial> }
+  | { readonly tag: "connect"; readonly item: ArchiveSlice["connects"][number] }
+  | { readonly tag: "edit"; readonly item: Item<Edit> }
+  | { readonly tag: "sharer"; readonly item: ArchiveSlice["sharers"][number] }
+  | { readonly tag: "mark"; readonly item: Item<{ readonly to: ArcMarkTo }> }
+  | { readonly tag: "hide"; readonly item: Item<object> }
+  | { readonly tag: "comment"; readonly item: ArchiveSlice["comments"][number] }
+  | { readonly tag: "take"; readonly item: Take }
+  | { readonly tag: "report"; readonly item: LiveReport }
+  | { readonly tag: "liveHide"; readonly item: Item<object> }
+  | { readonly tag: "deck"; readonly real: RealRecord }
+  | { readonly tag: "event"; readonly item: Item<EventBody> }
+  | { readonly tag: "join"; readonly item: Item<object> }
+  | { readonly tag: "seen"; readonly item: Item<SeenBody> }
+  | { readonly tag: "checkin"; readonly item: Item<SelfCheckinBody> }
+  | { readonly tag: "decision"; readonly item: Item<DecisionBody> }
+  | { readonly tag: "review"; readonly item: Item<{ readonly ok: boolean; readonly why?: string }> }
+  | { readonly tag: "eventEdit"; readonly item: Item<EventBody> }
+  | { readonly tag: "hosts"; readonly item: Item<HostsBody> }
+  | { readonly tag: "trash"; readonly item: Item<TrashBody> }
+  | { readonly tag: "grant"; readonly item: Item<{ on: boolean; key?: string }> }
+  | { readonly tag: "policy"; readonly item: Item<{ allowVisitors: boolean }> };
+
 function isRelevant(type: string): boolean {
   return (
     type.startsWith("arc/") ||
@@ -60,12 +109,133 @@ function isRelevant(type: string): boolean {
     type === "live/report" ||
     type === "live/hide" ||
     type === "sola/auto" ||
-    type === "v02/link"
+    type === LINK_TYPE
   );
 }
 
+function toV02Held(record: HeldRecord): V02Held {
+  const { header, body } = record;
+  return {
+    cid: record.cid.toString(),
+    header: {
+      type: header.type,
+      by: header.by,
+      ...(header.to === undefined ? {} : { to: header.to }),
+      key: header.key,
+      at: Number(header.at),
+    },
+    body,
+  };
+}
+
+function decodeArchiveRecord(record: HeldRecord, city: string): ArchiveEntry | undefined {
+  const { by, type, key } = record.header;
+  if (by === city && (type === LINK_TYPE || isReading({ by, body: record.body }, city))) {
+    return { tag: "v02", held: toV02Held(record) };
+  }
+  switch (type) {
+    case Channels.type: {
+      const item = Channels.parse(record);
+      return item ? { tag: "channel", item } : undefined;
+    }
+    case Materials.type: {
+      const item = Materials.parse(record);
+      return item ? { tag: "item", item } : undefined;
+    }
+    case FileMaterials.type: {
+      const item = FileMaterials.parse(record);
+      return item ? { tag: "file", item } : undefined;
+    }
+    case Connects.type: {
+      const item = Connects.parse(record);
+      return item ? { tag: "connect", item } : undefined;
+    }
+    case Edits.type: {
+      const item = Edits.parse(record);
+      return item ? { tag: "edit", item } : undefined;
+    }
+    case Sharers.type: {
+      const item = Sharers.parse(record);
+      return item ? { tag: "sharer", item } : undefined;
+    }
+    case Marks.type: {
+      const item = Marks.parse(record);
+      return item ? { tag: "mark", item } : undefined;
+    }
+    case Hidden.type: {
+      const item = Hidden.parse(record);
+      return item ? { tag: "hide", item } : undefined;
+    }
+    case Comments.type: {
+      const item = Comments.parse(record);
+      return item ? { tag: "comment", item } : undefined;
+    }
+    case Takes.type: {
+      const item = Takes.parse(record);
+      return item ? { tag: "take", item } : undefined;
+    }
+    case LiveReports.type: {
+      const item = LiveReports.parse(record);
+      return item ? { tag: "report", item } : undefined;
+    }
+    case LiveHides.type: {
+      const item = LiveHides.parse(record);
+      return item ? { tag: "liveHide", item } : undefined;
+    }
+    case "arc/deck":
+      return v02IdOf(record.body) !== undefined ? { tag: "deck", real: { by, key, body: record.body } } : undefined;
+    case Events.type: {
+      const item = Events.parse(record);
+      return item ? { tag: "event", item } : undefined;
+    }
+    case Joins.type: {
+      const item = Joins.parse(record);
+      return item ? { tag: "join", item } : undefined;
+    }
+    case Seen.type: {
+      const item = Seen.parse(record);
+      return item ? { tag: "seen", item } : undefined;
+    }
+    case SelfCheckins.type: {
+      const item = SelfCheckins.parse(record);
+      return item ? { tag: "checkin", item } : undefined;
+    }
+    case Decisions.type: {
+      const item = Decisions.parse(record);
+      return item ? { tag: "decision", item } : undefined;
+    }
+    case Reviews.type: {
+      const item = Reviews.parse(record);
+      return item ? { tag: "review", item } : undefined;
+    }
+    case EventEdits.type: {
+      const item = EventEdits.parse(record);
+      return item ? { tag: "eventEdit", item } : undefined;
+    }
+    case HostLists.type: {
+      const item = HostLists.parse(record);
+      return item ? { tag: "hosts", item } : undefined;
+    }
+    case Trash.type: {
+      const item = Trash.parse(record);
+      return item ? { tag: "trash", item } : undefined;
+    }
+    case IntakeGrants.type: {
+      const item = IntakeGrants.parse(record);
+      return item ? { tag: "grant", item } : undefined;
+    }
+    case VisitorPolicy.type: {
+      if (key !== "policy") return undefined;
+      const item = VisitorPolicy.parse(record);
+      return item ? { tag: "policy", item } : undefined;
+    }
+    default:
+      return undefined;
+  }
+}
+
 /** Pure order-invariant fold unit for archive's city records. */
-export function archiveUnit(city: string): Unit<Paths<HeldRecord>, ArchiveSlice> {
+export function archiveUnit(city: string): Unit<Paths<ArchiveEntry>, ArchiveSlice> {
   return {
     key: "archive.records",
     reads: [
@@ -75,40 +245,165 @@ export function archiveUnit(city: string): Unit<Paths<HeldRecord>, ArchiveSlice>
       { to: city, type: "live/report" },
       { to: city, type: "live/hide" },
       { to: city, type: "sola/auto" },
-      { to: city, by: city, type: "v02/link" },
+      { to: city, by: city, type: LINK_TYPE },
       { to: city, by: city, type: "arc/*" },
       { to: city, by: city, type: "ev/*" },
       { to: city, by: city, type: "tape/*" },
     ],
     settleMs: 32,
-    version: 1,
+    version: 2,
     init: () => EMPTY_PATHS,
     apply(state, record, draft) {
       if (record.header.to !== city || !isRelevant(record.header.type)) return state;
-      return latest(state, record, (r) => r, draft);
+      return latest(state, record, (r) => decodeArchiveRecord(r, city), draft);
     },
     retract: retractPath,
     view(state): ArchiveSlice {
-      const all = entriesOf(state)
+      const sorted = entriesOf(state)
         .slice()
-        .sort((a, b) => (a.at !== b.at ? a.at - b.at : a.rawCid.compare(b.rawCid)))
-        .map((e) => e.value);
-      const v02 = v02FromHeld(all, city);
-      return {
-        channels: parseHeld(all, Channels, city),
-        items: v02.with(Materials, parseHeld(all, Materials, city)),
-        files: v02.with(FileMaterials, parseHeld(all, FileMaterials, city)),
-        connects: parseHeld(all, Connects, city),
-        edits: parseHeld(all, Edits, city),
-        sharers: parseHeld(all, Sharers, city),
-        marks: parseHeld(all, Marks, city),
-        hides: parseHeld(all, Hidden, city),
-        comments: v02.with(Comments, parseHeld(all, Comments, city)),
-        takes: v02.with(Takes, parseHeld(all, Takes, city)),
-        reports: parseHeld(all, LiveReports, city),
-        liveHides: parseHeld(all, LiveHides, city),
+        .sort((a, b) => b.at - a.at || a.rawCid.compare(b.rawCid));
+      const v02Held: V02Held[] = [];
+      const channels: ArchiveSlice["channels"][number][] = [];
+      const rawItems: Item<Material>[] = [];
+      const rawFiles: Item<FileMaterial>[] = [];
+      const connects: ArchiveSlice["connects"][number][] = [];
+      const edits: Item<Edit>[] = [];
+      const sharers: ArchiveSlice["sharers"][number][] = [];
+      const marks: Item<{ readonly to: ArcMarkTo }>[] = [];
+      const hides: Item<object>[] = [];
+      const rawComments: ArchiveSlice["comments"][number][] = [];
+      const rawTakes: Take[] = [];
+      const reports: LiveReport[] = [];
+      const liveHides: Item<object>[] = [];
+      const decks: RealRecord[] = [];
+      const rawEvents: Item<EventBody>[] = [];
+      const rawJoins: Item<object>[] = [];
+      const seen: Item<SeenBody>[] = [];
+      const selfCheckins: Item<SelfCheckinBody>[] = [];
+      const rawDecisions: Item<DecisionBody>[] = [];
+      const reviews: Item<{ readonly ok: boolean; readonly why?: string }>[] = [];
+      const eventEdits: Item<EventBody>[] = [];
+      const rawHosts: Item<HostsBody>[] = [];
+      const rawTrash: Item<TrashBody>[] = [];
+      const grants: Item<{ on: boolean; key?: string }>[] = [];
+      const policies: Item<{ allowVisitors: boolean }>[] = [];
+
+      for (const { value } of sorted) {
+        switch (value.tag) {
+          case "v02":
+            v02Held.push(value.held);
+            break;
+          case "channel":
+            channels.push(value.item);
+            break;
+          case "item":
+            rawItems.push(value.item);
+            break;
+          case "file":
+            rawFiles.push(value.item);
+            break;
+          case "connect":
+            connects.push(value.item);
+            break;
+          case "edit":
+            edits.push(value.item);
+            break;
+          case "sharer":
+            sharers.push(value.item);
+            break;
+          case "mark":
+            marks.push(value.item);
+            break;
+          case "hide":
+            hides.push(value.item);
+            break;
+          case "comment":
+            rawComments.push(value.item);
+            break;
+          case "take":
+            rawTakes.push(value.item);
+            break;
+          case "report":
+            reports.push(value.item);
+            break;
+          case "liveHide":
+            liveHides.push(value.item);
+            break;
+          case "deck":
+            decks.push(value.real);
+            break;
+          case "event":
+            rawEvents.push(value.item);
+            break;
+          case "join":
+            rawJoins.push(value.item);
+            break;
+          case "seen":
+            seen.push(value.item);
+            break;
+          case "checkin":
+            selfCheckins.push(value.item);
+            break;
+          case "decision":
+            rawDecisions.push(value.item);
+            break;
+          case "review":
+            reviews.push(value.item);
+            break;
+          case "eventEdit":
+            eventEdits.push(value.item);
+            break;
+          case "hosts":
+            rawHosts.push(value.item);
+            break;
+          case "trash":
+            rawTrash.push(value.item);
+            break;
+          case "grant":
+            grants.push(value.item);
+            break;
+          case "policy":
+            policies.push(value.item);
+            break;
+        }
+      }
+
+      const realByType = new Map<string, readonly RealRecord[]>([
+        [Events.type, rawEvents],
+        [Materials.type, rawItems],
+        [Takes.type, rawTakes],
+        ["arc/deck", decks],
+      ]);
+      const v02 = v02ArchiveOf(v02Held, realByType, city);
+      const eventRecords: EventRecords = {
         v02,
-        calendar: (view) => calendarFromHeld(all, view, v02),
+        events: v02.with(Events, rawEvents),
+        joins: v02.with(Joins, rawJoins),
+        seen,
+        selfCheckins,
+        decisions: v02.with(Decisions, rawDecisions),
+        reviews,
+        edits: eventEdits,
+        hosts: v02.with(HostLists, rawHosts),
+        trash: v02.with(Trash, rawTrash),
+        grants,
+        policies,
+      };
+      return {
+        channels,
+        items: v02.with(Materials, rawItems),
+        files: v02.with(FileMaterials, rawFiles),
+        connects,
+        edits,
+        sharers,
+        marks,
+        hides,
+        comments: v02.with(Comments, rawComments),
+        takes: v02.with(Takes, rawTakes),
+        reports,
+        liveHides,
+        v02,
+        calendar: (view) => calendarOf(view, eventRecords),
       };
     },
   };

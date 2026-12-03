@@ -6,9 +6,9 @@ import {
   entriesOf,
   type FoldDraft,
   type HeldRecord,
+  isReading,
   latest,
   type Paths,
-  parseHeld,
   Reviews,
   retractPath,
   retractRecordsAtPath,
@@ -18,8 +18,10 @@ import { cardOf } from "@pol/contract/city";
 import { grantKey, parseSocialGrant, SOCIAL_GRANT_TYPE, SOCIAL_PLATFORMS } from "@pol/contract/svc/social";
 import { SWITCH_TYPE } from "@pol/contract/svc/switch";
 import {
+  type Cid,
   cityState,
   type GovernanceRecord,
+  type Header,
   hasRole,
   INVITE_TYPE,
   type Invitation,
@@ -34,13 +36,73 @@ import { APP_TYPES, type AppWord, appIdOf, type Elsewhere, type ReviewWord } fro
 import type { EmbassySocialGrant } from "./model.ts";
 import { noteOfRole, type Town } from "./town.ts";
 
+interface PathHeader {
+  readonly by: string;
+  readonly type: string;
+  readonly key: string;
+}
+
+interface ParsedCard {
+  readonly name: string;
+  readonly tagline: string;
+  readonly about: string;
+  readonly logo: string;
+  readonly admit: "" | "open" | "manual";
+  readonly listed: boolean;
+  readonly asked: number;
+  readonly closed: number;
+}
+
+type EmbassyLatestEntry =
+  | { readonly tag: "invite"; readonly invitation: Invitation }
+  | { readonly tag: "card"; readonly card: ParsedCard }
+  | { readonly tag: "ask"; readonly ask: Ask }
+  | { readonly tag: "event"; readonly ref: string; readonly title: string }
+  | { readonly tag: "listing"; readonly id: string; readonly title: string }
+  | { readonly tag: "switch"; readonly key: string; readonly switched: Switched }
+  | { readonly tag: "grant"; readonly rawCid: Cid; readonly entry: EmbassySocialGrant };
+
+interface RoleEntry {
+  readonly header: Header;
+  readonly pending: boolean;
+  readonly record: GovernanceRecord;
+  readonly note?: string;
+}
+
+interface InviteHistoryEntry {
+  readonly header: PathHeader;
+  readonly version: InviteVersion;
+}
+
+interface KeyChangeEntry {
+  readonly header: PathHeader;
+  readonly pending: boolean;
+  readonly change: KeyChange;
+}
+
+interface ReviewHistoryEntry {
+  readonly header: PathHeader;
+  readonly pending: boolean;
+  readonly id: string;
+  readonly by: string;
+  readonly at: number;
+  readonly ok: boolean;
+  readonly key: string;
+}
+
+interface AppWordEntry {
+  readonly header: PathHeader;
+  readonly pending: boolean;
+  readonly word: AppWord;
+}
+
 interface EmbassyState {
-  readonly latest: Paths<HeldRecord>;
-  readonly roles: ReadonlyMap<string, HeldRecord>;
-  readonly invites: ReadonlyMap<string, HeldRecord>;
-  readonly keyChanges: ReadonlyMap<string, HeldRecord>;
-  readonly reviews: ReadonlyMap<string, HeldRecord>;
-  readonly appWords: ReadonlyMap<string, HeldRecord>;
+  readonly latest: Paths<EmbassyLatestEntry>;
+  readonly roles: ReadonlyMap<string, RoleEntry>;
+  readonly invites: ReadonlyMap<string, InviteHistoryEntry>;
+  readonly keyChanges: ReadonlyMap<string, KeyChangeEntry>;
+  readonly reviews: ReadonlyMap<string, ReviewHistoryEntry>;
+  readonly appWords: ReadonlyMap<string, AppWordEntry>;
 }
 
 interface EmbassySlice {
@@ -73,15 +135,6 @@ const APP_DEFAULT = APP_TYPES.default;
 const APP_TAKEDOWN = APP_TYPES.takedown;
 const APP_LISTING = "app/listing";
 
-function addAll(map: ReadonlyMap<string, HeldRecord>, record: HeldRecord, draft?: FoldDraft): ReadonlyMap<string, HeldRecord> {
-  const key = record.cid.toString();
-  const prev = map.get(key);
-  if (prev !== undefined && prev.pending === record.pending && prev.body === record.body) return map;
-  const next = draftMap(map, draft);
-  next.set(key, record);
-  return next;
-}
-
 function isLatestType(type: string): boolean {
   return (
     type === INVITE_TYPE ||
@@ -111,6 +164,191 @@ function isRelevant(city: string, record: HeldRecord): boolean {
   return false;
 }
 
+function decodeLatestRecord(record: HeldRecord, city: string): EmbassyLatestEntry | undefined {
+  const { header, body } = record;
+  switch (header.type) {
+    case INVITE_TYPE: {
+      const hash = body && parseInviteBody(body);
+      return hash ? { tag: "invite", invitation: { cid: record.cid, header, hash } } : undefined;
+    }
+    case CARD_TYPE: {
+      if (header.by !== city || header.key !== CARD_KEY) return undefined;
+      const cardBody = body as Record<string, unknown> | undefined;
+      return {
+        tag: "card",
+        card: {
+          name: text(cardBody?.name),
+          tagline: text(cardBody?.tagline),
+          about: text(cardBody?.about),
+          logo: text(cardBody?.logo),
+          admit: cardBody?.admit === "open" || cardBody?.admit === "manual" ? cardBody.admit : "",
+          listed: cardBody?.listed !== false,
+          asked: typeof cardBody?.asked === "number" ? cardBody.asked : 0,
+          closed: cardOf(cardBody)?.closed ?? 0,
+        },
+      };
+    }
+    case ASK_TYPE: {
+      const change = changeOf(body as Record<string, unknown> | undefined);
+      if (!change) return undefined;
+      return {
+        tag: "ask",
+        ask: { id: record.cid.toString(), by: header.by, at: Number(header.at), change, pending: record.pending === true },
+      };
+    }
+    case Events.type: {
+      if (isReading({ by: header.by, body }, city)) return undefined;
+      const item = Events.parse(record);
+      return item ? { tag: "event", ref: `${item.by}~${item.key}`, title: item.body.title } : undefined;
+    }
+    case APP_LISTING: {
+      if (typeof body?.name !== "string" || typeof body.title !== "string" || body.name !== header.key) return undefined;
+      return { tag: "listing", id: appIdOf(header.by, body.name), title: body.title };
+    }
+    case SWITCH_TYPE: {
+      if (header.by !== city) return undefined;
+      const rec = body as Record<string, unknown> | undefined;
+      if (typeof rec?.on !== "boolean" || typeof rec.by !== "string") return undefined;
+      return { tag: "switch", key: header.key, switched: { on: rec.on, by: rec.by, at: Number(header.at) } };
+    }
+    case SOCIAL_GRANT_TYPE: {
+      if (!body || typeof body !== "object" || Array.isArray(body) || body instanceof Uint8Array) return undefined;
+      const parsed = parseSocialGrant(body as Readonly<Record<string, unknown>>);
+      if (!parsed || parsed.holder !== city || header.key !== grantKey(parsed.platform, city, parsed.account)) return undefined;
+      return {
+        tag: "grant",
+        rawCid: record.cid,
+        entry: {
+          key: header.key,
+          cid: record.cid.toString(),
+          by: header.by,
+          at: Number(header.at),
+          pending: record.pending === true,
+          platform: parsed.platform,
+          account: parsed.account,
+          ...(parsed.handle !== undefined ? { handle: parsed.handle } : {}),
+          ...(parsed.name !== undefined ? { name: parsed.name } : {}),
+          shared: parsed.shared,
+          members: parsed.members,
+          roles: parsed.roles,
+        },
+      };
+    }
+    default:
+      return undefined;
+  }
+}
+
+function addRole(map: ReadonlyMap<string, RoleEntry>, record: HeldRecord, draft?: FoldDraft): ReadonlyMap<string, RoleEntry> {
+  const cid = record.cid.toString();
+  const pending = record.pending === true;
+  const parsedBody = record.body && parseRoleBody(record.body);
+  const note = noteOfRole(record.body);
+  const prev = map.get(cid);
+  if (prev !== undefined && prev.pending === pending && (prev.record.body !== undefined) === (parsedBody !== undefined)) {
+    return map;
+  }
+  const next = draftMap(map, draft);
+  next.set(cid, {
+    header: record.header,
+    pending,
+    record: { cid: record.cid, header: record.header, body: parsedBody },
+    ...(note === undefined ? {} : { note }),
+  });
+  return next;
+}
+
+function addInvite(
+  map: ReadonlyMap<string, InviteHistoryEntry>,
+  record: HeldRecord,
+  draft?: FoldDraft,
+): ReadonlyMap<string, InviteHistoryEntry> {
+  const cid = record.cid.toString();
+  const pending = record.pending === true;
+  const removed = record.header.body === null || (record.body === undefined && record.header.body === undefined);
+  const prev = map.get(cid);
+  if (prev !== undefined && prev.version.pending === pending && prev.version.removed === removed) return map;
+  const next = draftMap(map, draft);
+  next.set(cid, {
+    header: { by: record.header.by, type: record.header.type, key: record.header.key },
+    version: {
+      cid,
+      by: record.header.by,
+      key: record.header.key,
+      to: record.header.to,
+      at: Number(record.header.at),
+      removed,
+      pending,
+    },
+  });
+  return next;
+}
+
+function addKeyChange(
+  map: ReadonlyMap<string, KeyChangeEntry>,
+  record: HeldRecord,
+  draft?: FoldDraft,
+): ReadonlyMap<string, KeyChangeEntry> {
+  const body = record.body as Record<string, unknown> | undefined;
+  if (typeof body?.by !== "string") return map;
+  const cid = record.cid.toString();
+  const pending = record.pending === true;
+  const prev = map.get(cid);
+  if (prev !== undefined && prev.pending === pending) return map;
+  const next = draftMap(map, draft);
+  next.set(cid, {
+    header: { by: record.header.by, type: record.header.type, key: record.header.key },
+    pending,
+    change: {
+      id: cid,
+      at: Number(record.header.at),
+      by: body.by,
+      what: KIND_OF[record.header.key] ?? record.header.key,
+      on: body.on !== false,
+    },
+  });
+  return next;
+}
+
+function addReview(
+  map: ReadonlyMap<string, ReviewHistoryEntry>,
+  record: HeldRecord,
+  draft?: FoldDraft,
+): ReadonlyMap<string, ReviewHistoryEntry> {
+  const item = Reviews.parse(record);
+  if (!item) return map;
+  const prev = map.get(item.cid);
+  if (prev !== undefined && prev.pending === item.pending) return map;
+  const next = draftMap(map, draft);
+  next.set(item.cid, {
+    header: { by: record.header.by, type: record.header.type, key: record.header.key },
+    pending: item.pending,
+    id: item.cid,
+    by: item.by,
+    at: item.at,
+    ok: item.body.ok,
+    key: item.key,
+  });
+  return next;
+}
+
+function addAppWord(map: ReadonlyMap<string, AppWordEntry>, record: HeldRecord, draft?: FoldDraft): ReadonlyMap<string, AppWordEntry> {
+  const { header, body } = record;
+  if (!body || typeof body.app !== "string" || typeof body.ok !== "boolean" || body.app !== header.key) return map;
+  const cid = record.cid.toString();
+  const pending = record.pending === true;
+  const prev = map.get(cid);
+  if (prev !== undefined && prev.pending === pending) return map;
+  const what = header.type === APP_DEFAULT ? "default" : "takedown";
+  const next = draftMap(map, draft);
+  next.set(cid, {
+    header: { by: header.by, type: header.type, key: header.key },
+    pending,
+    word: { id: cid, by: header.by, at: Number(header.at), what, ok: body.ok, app: body.app, name: "" },
+  });
+  return next;
+}
+
 /** Pure order-invariant fold unit for embassy's city governance, card, and activity records. */
 export function embassyUnit(city: string): Unit<EmbassyState, EmbassySlice> {
   return {
@@ -129,17 +367,17 @@ export function embassyUnit(city: string): Unit<EmbassyState, EmbassySlice> {
       { to: city, type: APP_TAKEDOWN, all: true },
       { to: city, type: APP_LISTING },
     ],
-    version: 3,
+    version: 4,
     init: () => EMPTY_STATE,
     apply(state, record, draft) {
       if (!isRelevant(city, record)) return state;
       const { type } = record.header;
-      const nextLatest = isLatestType(type) ? latest(state.latest, record, (r) => r, draft) : state.latest;
-      const nextRoles = type === ROLE_TYPE ? addAll(state.roles, record, draft) : state.roles;
-      const nextInvites = type === INVITE_TYPE ? addAll(state.invites, record, draft) : state.invites;
-      const nextKeyChanges = type === "pol/keys" ? addAll(state.keyChanges, record, draft) : state.keyChanges;
-      const nextReviews = type === Reviews.type ? addAll(state.reviews, record, draft) : state.reviews;
-      const nextAppWords = type === APP_DEFAULT || type === APP_TAKEDOWN ? addAll(state.appWords, record, draft) : state.appWords;
+      const nextLatest = isLatestType(type) ? latest(state.latest, record, (r) => decodeLatestRecord(r, city), draft) : state.latest;
+      const nextRoles = type === ROLE_TYPE ? addRole(state.roles, record, draft) : state.roles;
+      const nextInvites = type === INVITE_TYPE ? addInvite(state.invites, record, draft) : state.invites;
+      const nextKeyChanges = type === "pol/keys" ? addKeyChange(state.keyChanges, record, draft) : state.keyChanges;
+      const nextReviews = type === Reviews.type ? addReview(state.reviews, record, draft) : state.reviews;
+      const nextAppWords = type === APP_DEFAULT || type === APP_TAKEDOWN ? addAppWord(state.appWords, record, draft) : state.appWords;
       if (
         nextLatest === state.latest &&
         nextRoles === state.roles &&
@@ -188,25 +426,51 @@ export function embassyUnit(city: string): Unit<EmbassyState, EmbassySlice> {
       };
     },
     view(state): EmbassySlice {
-      const latestAll = entriesOf(state.latest)
+      const sortedLatest = entriesOf(state.latest)
         .slice()
-        .sort((a, b) => (a.at !== b.at ? a.at - b.at : a.rawCid.compare(b.rawCid)))
-        .map((e) => e.value);
+        .sort((a, b) => (a.at !== b.at ? a.at - b.at : a.rawCid.compare(b.rawCid)));
+
+      const invitations: Invitation[] = [];
+      let parsedCard: ParsedCard | undefined;
+      const asks: Ask[] = [];
+      const titles = new Map<string, string>();
+      const listingNames = new Map<string, string>();
+      const switches = new Map<string, Switched>();
+      const rawGrants: { readonly rawCid: Cid; readonly entry: EmbassySocialGrant }[] = [];
+
+      for (const { value } of sortedLatest) {
+        switch (value.tag) {
+          case "invite":
+            invitations.push(value.invitation);
+            break;
+          case "card":
+            parsedCard = value.card;
+            break;
+          case "ask":
+            asks.push(value.ask);
+            break;
+          case "event":
+            titles.set(value.ref, value.title);
+            break;
+          case "listing":
+            listingNames.set(value.id, value.title);
+            break;
+          case "switch":
+            switches.set(value.key, value.switched);
+            break;
+          case "grant":
+            rawGrants.push(value);
+            break;
+        }
+      }
 
       const notes = new Map<string, string>();
       const roleRecords: GovernanceRecord[] = [...state.roles.values()]
-        .sort((a, b) => Number(a.header.at) - Number(b.header.at) || a.cid.compare(b.cid))
-        .map((r) => {
-          const note = noteOfRole(r.body);
-          if (note !== undefined) notes.set(r.cid.toString(), note);
-          return { cid: r.cid, header: r.header, body: r.body && parseRoleBody(r.body) };
+        .sort((a, b) => Number(a.header.at) - Number(b.header.at) || a.record.cid.compare(b.record.cid))
+        .map((entry) => {
+          if (entry.note !== undefined) notes.set(entry.record.cid.toString(), entry.note);
+          return entry.record;
         });
-      const invitations: Invitation[] = [];
-      for (const r of latestAll) {
-        if (r.header.type !== INVITE_TYPE) continue;
-        const hash = r.body && parseInviteBody(r.body);
-        if (hash) invitations.push({ cid: r.cid, header: r.header, hash });
-      }
       const { chain } = orderChain(roleRecords);
       const town: Town = {
         did: city,
@@ -217,119 +481,50 @@ export function embassyUnit(city: string): Unit<EmbassyState, EmbassySlice> {
       };
 
       const invites: InviteVersion[] = [...state.invites.values()]
-        .map((r) => ({
-          cid: r.cid.toString(),
-          by: r.header.by,
-          key: r.header.key,
-          to: r.header.to,
-          at: Number(r.header.at),
-          removed: r.header.body === null || (r.body === undefined && r.header.body === undefined),
-          pending: r.pending === true,
-        }))
+        .map((entry) => entry.version)
         .sort((a, b) => a.at - b.at || compareCid(a.cid, b.cid));
       const keys = new Map(invites.filter((v) => !v.removed).map((v) => [v.cid, v.key]));
 
-      const cardRec = latestAll.find((r) => r.header.type === CARD_TYPE && r.header.by === city && r.header.key === CARD_KEY);
-      const cardBody = cardRec?.body as Record<string, unknown> | undefined;
-      const asks: Ask[] = [];
-      for (const r of latestAll) {
-        if (r.header.type !== ASK_TYPE) continue;
-        const change = changeOf(r.body as Record<string, unknown> | undefined);
-        if (change) asks.push({ id: String(r.cid), by: r.header.by, at: Number(r.header.at), change, pending: r.pending === true });
-      }
       asks.sort((a, b) => a.at - b.at || compareCid(a.id, b.id));
       const card: CardRead = {
-        name: text(cardBody?.name),
-        tagline: text(cardBody?.tagline),
-        about: text(cardBody?.about),
-        logo: text(cardBody?.logo),
-        admit: cardBody?.admit === "open" || cardBody?.admit === "manual" ? cardBody.admit : "",
-        listed: cardBody?.listed !== false,
-        asked: typeof cardBody?.asked === "number" ? cardBody.asked : 0,
-        closed: cardOf(cardBody)?.closed ?? 0,
+        name: parsedCard?.name ?? "",
+        tagline: parsedCard?.tagline ?? "",
+        about: parsedCard?.about ?? "",
+        logo: parsedCard?.logo ?? "",
+        admit: parsedCard?.admit ?? "",
+        listed: parsedCard?.listed ?? true,
+        asked: parsedCard?.asked ?? 0,
+        closed: parsedCard?.closed ?? 0,
         asks,
       };
 
-      const keyChanges: KeyChange[] = [];
-      for (const r of state.keyChanges.values()) {
-        const body = r.body as Record<string, unknown> | undefined;
-        if (typeof body?.by !== "string") continue;
-        keyChanges.push({
-          id: String(r.cid),
-          at: Number(r.header.at),
-          by: body.by,
-          what: KIND_OF[r.header.key] ?? r.header.key,
-          on: body.on !== false,
-        });
-      }
-      keyChanges.sort((a, b) => a.at - b.at || compareCid(a.id, b.id));
+      const keyChanges: KeyChange[] = [...state.keyChanges.values()]
+        .map((entry) => entry.change)
+        .sort((a, b) => a.at - b.at || compareCid(a.id, b.id));
 
-      const events = parseHeld(latestAll, Events, city);
-      const titles = new Map(events.map((e) => [`${e.by}~${e.key}`, e.body.title]));
-      const reviewWords: ReviewWord[] = [];
-      for (const held of state.reviews.values()) {
-        const item = Reviews.parse(held);
-        if (item) reviewWords.push({ id: item.cid, by: item.by, at: item.at, ok: item.body.ok, title: titles.get(item.key) ?? "" });
-      }
-      reviewWords.sort((a, b) => a.at - b.at || compareCid(a.id, b.id));
+      const reviewWords: ReviewWord[] = [...state.reviews.values()]
+        .map((entry) => ({
+          id: entry.id,
+          by: entry.by,
+          at: entry.at,
+          ok: entry.ok,
+          title: titles.get(entry.key) ?? "",
+        }))
+        .sort((a, b) => a.at - b.at || compareCid(a.id, b.id));
 
-      const rawWords: AppWord[] = [];
-      for (const { cid, header, body } of state.appWords.values()) {
-        if (!body || typeof body.app !== "string" || typeof body.ok !== "boolean" || body.app !== header.key) continue;
-        const what = header.type === APP_DEFAULT ? "default" : "takedown";
-        rawWords.push({ id: String(cid), by: header.by, at: Number(header.at), what, ok: body.ok, app: body.app, name: "" });
-      }
-      rawWords.sort((a, b) => a.at - b.at || compareCid(a.id, b.id));
+      const rawWords: AppWord[] = [...state.appWords.values()]
+        .map((entry) => entry.word)
+        .sort((a, b) => a.at - b.at || compareCid(a.id, b.id));
+      const apps: AppWord[] = rawWords.length > 0 ? rawWords.map((w) => ({ ...w, name: listingNames.get(w.app) ?? "" })) : rawWords;
 
-      let apps: AppWord[] = rawWords;
-      if (rawWords.length > 0) {
-        const wanted = new Set(rawWords.map((w) => w.app));
-        const names = new Map<string, string>();
-        for (const { header, body } of latestAll) {
-          if (header.type !== APP_LISTING) continue;
-          if (typeof body?.name !== "string" || typeof body.title !== "string" || body.name !== header.key) continue;
-          const id = appIdOf(header.by, body.name);
-          if (wanted.has(id)) names.set(id, body.title);
-        }
-        apps = rawWords.map((w) => ({ ...w, name: names.get(w.app) ?? "" }));
-      }
-
-      const switches = new Map<string, Switched>();
-      for (const r of latestAll) {
-        if (r.header.type !== SWITCH_TYPE || r.header.by !== city) continue;
-        const body = r.body as Record<string, unknown> | undefined;
-        if (typeof body?.on !== "boolean" || typeof body.by !== "string") continue;
-        switches.set(r.header.key, { on: body.on, by: body.by, at: Number(r.header.at) });
-      }
-
-      const grantWinners = new Map<string, { readonly rawCid: HeldRecord["cid"]; readonly entry: EmbassySocialGrant }>();
-      for (const r of latestAll) {
-        if (r.header.type !== SOCIAL_GRANT_TYPE) continue;
-        if (!r.body || typeof r.body !== "object" || Array.isArray(r.body) || r.body instanceof Uint8Array) continue;
-        const parsed = parseSocialGrant(r.body as Readonly<Record<string, unknown>>);
-        if (!parsed || parsed.holder !== city || r.header.key !== grantKey(parsed.platform, city, parsed.account)) continue;
-        if (!hasRole(town.state, r.header.by, "coordinator")) continue;
-        const id = `${parsed.platform}\u0000${parsed.account}`;
-        const at = Number(r.header.at);
+      const grantWinners = new Map<string, { readonly rawCid: Cid; readonly entry: EmbassySocialGrant }>();
+      for (const candidate of rawGrants) {
+        const { rawCid, entry } = candidate;
+        if (!hasRole(town.state, entry.by, "coordinator")) continue;
+        const id = `${entry.platform}\u0000${entry.account}`;
         const prev = grantWinners.get(id);
-        if (!prev || at > prev.entry.at || (at === prev.entry.at && r.cid.compare(prev.rawCid) > 0)) {
-          grantWinners.set(id, {
-            rawCid: r.cid,
-            entry: {
-              key: r.header.key,
-              cid: r.cid.toString(),
-              by: r.header.by,
-              at,
-              pending: r.pending === true,
-              platform: parsed.platform,
-              account: parsed.account,
-              ...(parsed.handle !== undefined ? { handle: parsed.handle } : {}),
-              ...(parsed.name !== undefined ? { name: parsed.name } : {}),
-              shared: parsed.shared,
-              members: parsed.members,
-              roles: parsed.roles,
-            },
-          });
+        if (!prev || entry.at > prev.entry.at || (entry.at === prev.entry.at && rawCid.compare(prev.rawCid) > 0)) {
+          grantWinners.set(id, { rawCid, entry });
         }
       }
       const socialGrants = [...grantWinners.values()]

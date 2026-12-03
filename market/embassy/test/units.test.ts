@@ -1,4 +1,4 @@
-import { checkUnit } from "@pol/app-kit";
+import { checkUnit, decodePathsSnapshot, encodePathsSnapshot } from "@pol/app-kit";
 import { grantKey, SOCIAL_GRANT_TYPE } from "@pol/contract/svc/social";
 import { Cid, INVITE_TYPE, ROLE_TYPE, sha256, type ValueMap } from "@pol/zu";
 import { expect, test } from "vitest";
@@ -62,6 +62,25 @@ test("embassyUnit is order-invariant and ignores unrelated records", () => {
   expect(res.keyChanges).toHaveLength(1);
   expect(res.elsewhere.reviews).toHaveLength(1);
   expect([...res.switches]).toEqual([["social", { on: false, by: ALICE, at: expect.any(Number) }]]);
+
+  let state = unit.init();
+  for (const r of [
+    rec(1, CITY, ROLE_TYPE, "r1", { who: ALICE, kind: "coordinator", ok: true }),
+    rec(2, ALICE, INVITE_TYPE, "i1", { hash }),
+    rec(4, CITY, CARD_TYPE, CARD_KEY, { name: "Polis", about: "City", listed: true }),
+    rec(5, ALICE, ASK_TYPE, "a1", { about: "Updated" }),
+    rec(7, ALICE, "ev/event", "e1", { title: "Demo", start: 2000, end: 3000, place: "Hall", about: "" }),
+    rec(13, CITY, "pol/svc", "social", { on: true, by: ALICE }),
+  ]) {
+    state = unit.apply(state, r);
+  }
+  const encoded = encodePathsSnapshot(state.latest);
+  expect(encoded).toBeInstanceOf(Uint8Array);
+  const decoded = decodePathsSnapshot(encoded as Uint8Array);
+  expect(decoded).toBeDefined();
+  const rehydrated = unit.view({ ...state, latest: decoded as typeof state.latest });
+  expect(rehydrated.card).toEqual(unit.view(state).card);
+  expect([...rehydrated.switches]).toEqual([...unit.view(state).switches]);
 });
 
 test("embassyUnit preserves join self-introduction notes order-invariantly", () => {

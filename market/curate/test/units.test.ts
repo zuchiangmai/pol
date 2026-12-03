@@ -1,4 +1,4 @@
-import { checkUnit } from "@pol/app-kit";
+import { checkUnit, decodePathsSnapshot, encodePathsSnapshot } from "@pol/app-kit";
 import { Cid, type ValueMap } from "@pol/zu";
 import { expect, test } from "vitest";
 import { curateFormsUnit, curateUnit } from "../src/units.ts";
@@ -45,6 +45,22 @@ test("curateUnit is order-invariant and preserves review and trash history", () 
   expect(res.reviewLog).toHaveLength(2);
   expect(res.trashLog).toHaveLength(1);
   expect(res.places).toHaveLength(1);
+
+  let state = unit.init();
+  for (const r of [
+    rec(1, "ev/event", "e1", { title: "Demo", start: 2000, end: 3000, place: "Hall", about: "" }),
+    rec(2, "ev/review", `${ALICE}~e1`, { ok: true }),
+    rec(5, "ev/places", "list", { places: ["Hall"] }),
+  ]) {
+    state = unit.apply(state, r);
+  }
+  const encoded = encodePathsSnapshot(state.latest);
+  expect(encoded).toBeInstanceOf(Uint8Array);
+  const decoded = decodePathsSnapshot(encoded as Uint8Array);
+  expect(decoded).toBeDefined();
+  const rehydrated = unit.view({ ...state, latest: decoded as typeof state.latest });
+  expect(rehydrated.events).toEqual(unit.view(state).events);
+  expect(rehydrated.places).toEqual(unit.view(state).places);
 });
 
 test("curateFormsUnit is order-invariant and ignores unrelated records", () => {

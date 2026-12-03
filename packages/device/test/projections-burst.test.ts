@@ -57,24 +57,53 @@ test("a burst folds at once when it starts after a quiet spell, and once more wh
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(T);
   const ctx = await setup(10_000);
-  const writer = ctx.intercept("keys", { types: [NOTE] });
   const { unit, views } = counted();
   const source = ctx.projections.register(unit);
   await source.settled();
   const afterFirst = views();
 
   vi.setSystemTime(T + 60_000);
-  await writer.store.write({ type: NOTE, key: "a", to: CITY, body: { text: "a" }, at: T + 1 });
+  const first = await make(bob, { by: BOB, type: NOTE, key: "a", to: CITY, at: T + 1 }, { text: "a" });
+  await ctx.store.accept(first.header, first.body ?? undefined);
   await vi.waitFor(() => expect(source.getSnapshot()).toEqual(["a"]));
   expect(views()).toBe(afterFirst + 1);
 
-  for (const key of ["b", "c", "d", "e"]) await writer.store.write({ type: NOTE, key, to: CITY, body: { text: key }, at: T + 2 });
+  for (const [i, key] of ["b", "c", "d", "e"].entries()) {
+    const rec = await make(bob, { by: BOB, type: NOTE, key, to: CITY, at: T + 2 + i }, { text: key });
+    await ctx.store.accept(rec.header, rec.body ?? undefined);
+  }
   await new Promise((r) => setTimeout(r, 50));
   expect(source.getSnapshot()).toEqual(["a"]);
   expect(views()).toBe(afterFirst + 1);
 
   expect(await source.settled()).toEqual(["a", "b", "c", "d", "e"]);
   expect(views()).toBe(afterFirst + 2);
+});
+
+test("local write and remove bypass settleMs and cancel any pending remote burst timer", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(T);
+  const ctx = await setup(10_000);
+  const writer = ctx.intercept("keys", { types: [NOTE] });
+  const { unit } = counted();
+  const source = ctx.projections.register(unit);
+  await source.settled();
+
+  vi.setSystemTime(T + 60_000);
+  const r1 = await make(bob, { by: BOB, type: NOTE, key: "r1", to: CITY, at: T + 1 }, { text: "r1" });
+  await ctx.store.accept(r1.header, r1.body ?? undefined);
+  await vi.waitFor(() => expect(source.getSnapshot()).toEqual(["r1"]));
+
+  const r2 = await make(bob, { by: BOB, type: NOTE, key: "r2", to: CITY, at: T + 2 }, { text: "r2" });
+  await ctx.store.accept(r2.header, r2.body ?? undefined);
+  await new Promise((r) => setTimeout(r, 20));
+  expect(source.getSnapshot()).toEqual(["r1"]);
+
+  await writer.store.write({ type: NOTE, key: "mine", to: CITY, body: { text: "mine" }, at: T + 3 });
+  await vi.waitFor(() => expect(source.getSnapshot()).toEqual(["mine", "r1", "r2"]), { timeout: 500 });
+
+  await writer.store.remove({ type: NOTE, key: "mine", to: CITY, at: T + 4 });
+  await vi.waitFor(() => expect(source.getSnapshot()).toEqual(["r1", "r2"]), { timeout: 500 });
 });
 
 test("a unit's own settleMs of 0 folds every batch at once", async () => {

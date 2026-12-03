@@ -1,4 +1,4 @@
-import { checkUnit } from "@pol/app-kit";
+import { checkUnit, decodePathsSnapshot, encodePathsSnapshot } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { bodyCid, type Header, recordCid, type ValueMap } from "@pol/zu";
 import { expect, test, vi } from "vitest";
@@ -287,6 +287,30 @@ test("spacesUnit is order-invariant and ignores unrelated records", () => {
   });
   expect(folded.spaces.map((s) => s.name)).toEqual(["播客室"]);
   expect(folded.holds.map((h) => [h.title, h.standing])).toEqual([["试录", "ok"]]);
+
+  let state = unit.init();
+  for (const r of [
+    mk("did:zu:ada", "space/item", "s1", NOW - 20_000, { name: "播客室", kind: "room", rule: "review", cap: 4 }),
+    mk("did:zu:bob", "space/hold", "h1", NOW - 15_000, { space: "s1", start: NOW + H, end: NOW + 2 * H, title: "试录" }),
+    mk("did:zu:ada", "space/review", "did:zu:bob~h1", NOW - 5_000, { ok: true }),
+  ]) {
+    state = unit.apply(state, r);
+  }
+  const encoded = encodePathsSnapshot(state);
+  expect(encoded).toBeInstanceOf(Uint8Array);
+  const decoded = decodePathsSnapshot(encoded as Uint8Array);
+  expect(decoded).toBeDefined();
+  const cityView = {
+    did: city,
+    label: "本城",
+    me: "did:zu:ada",
+    resident: true,
+    roles: ["coordinator" as const],
+    residents: ["did:zu:ada", "did:zu:bob"],
+    holders: { coordinator: ["did:zu:ada"], curator: [], inviter: [] },
+    loaded: true,
+  };
+  expect(unit.view(decoded as typeof state).fold(cityView)).toEqual(unit.view(state).fold(cityView));
 });
 
 test("city usual places (ev/places) lift into spaces and upgrade or hide cleanly when edited", async () => {
