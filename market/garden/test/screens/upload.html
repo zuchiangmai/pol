@@ -39,6 +39,7 @@
 <span>编辑我的花园</span>
 <button class="gs-mini-btn" type="button">看页面效果</button>
 </div>
+<div class="gs-mod-head">
 <div aria-label="花园栏目" class="gs-mod-tabs" role="tablist">
 <button aria-selected="false" class="gs-mod-tab" role="tab" type="button">
 <svg aria-hidden="true" class="lucide lucide-house lucide-home" fill="none" height="13" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="13" xmlns="http://www.w3.org/2000/svg">
@@ -71,6 +72,17 @@
 </circle>
 </svg>
 <span>风格</span>
+</button>
+</div>
+<button aria-label="收起侧边栏" class="gs-collapse-btn gs-hide-mobile" title="收起侧边栏" type="button">
+<svg aria-hidden="true" class="lucide lucide-panel-left-close lucide-sidebar-close" fill="none" height="15" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="15" xmlns="http://www.w3.org/2000/svg">
+<rect height="18" rx="2" width="18" x="3" y="3">
+</rect>
+<path d="M9 3v18">
+</path>
+<path d="m16 15-3-3 3-3">
+</path>
+</svg>
 </button>
 </div>
 <div class="gs-left-body">
@@ -261,7 +273,20 @@
 <section aria-label="个人花园实时画布" class="gs-right-col">
 <div class="gs-canvas-stage">
 <div class="gs-canvas-bar gs-hide-mobile">
+<div class="gs-canvas-left">
+<button aria-expanded="true" class="gs-mini-btn" type="button">
+<svg aria-hidden="true" class="lucide lucide-panel-left-close lucide-sidebar-close" fill="none" height="13" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="13" xmlns="http://www.w3.org/2000/svg">
+<rect height="18" rx="2" width="18" x="3" y="3">
+</rect>
+<path d="M9 3v18">
+</path>
+<path d="m16 15-3-3 3-3">
+</path>
+</svg>
+<span>收起侧边栏</span>
+</button>
 <span class="gs-canvas-hint">点击页面上的文字可直接修改</span>
+</div>
 <div class="gs-canvas-tools">
 <fieldset aria-label="预览尺寸" class="gs-bar-seg">
 <button aria-pressed="true" type="button">桌面</button>

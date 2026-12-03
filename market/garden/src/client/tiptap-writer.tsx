@@ -13,9 +13,9 @@ import {
   Link2,
   List,
   ListOrdered,
-  Maximize2,
-  Minimize2,
   Minus,
+  PanelLeftClose,
+  PanelLeftOpen,
   PenLine,
   Quote,
   Star,
@@ -182,10 +182,22 @@ export function TiptapArticleWriter({
   return (
     <div className="gs-writer-desk" style={paletteStyle}>
       <div className="gs-writer-topbar">
-        <button type="button" className="gs-writer-pill" onClick={onBack}>
-          <ArrowLeft size={13} aria-hidden="true" />
-          <span>{t("返回主页预览")}</span>
-        </button>
+        <div className="gs-writer-left">
+          <button
+            type="button"
+            className="gs-writer-pill gs-hide-mobile"
+            aria-expanded={!zen}
+            aria-label={zen ? t("展开侧边栏") : t("收起侧边栏")}
+            onClick={onToggleZen}
+          >
+            {zen ? <PanelLeftOpen size={13} aria-hidden="true" /> : <PanelLeftClose size={13} aria-hidden="true" />}
+            <span>{zen ? t("展开侧边栏") : t("收起侧边栏")}</span>
+          </button>
+          <button type="button" className="gs-writer-pill" onClick={onBack}>
+            <ArrowLeft size={13} aria-hidden="true" />
+            <span>{t("返回主页预览")}</span>
+          </button>
+        </div>
 
         {!readerView && !closed ? (
           <div className="gs-writer-tools" role="toolbar" aria-label={t("文章排版")}>
@@ -283,15 +295,6 @@ export function TiptapArticleWriter({
         ) : null}
 
         <div className="gs-writer-actions">
-          <button
-            type="button"
-            className="gs-writer-pill gs-hide-mobile"
-            aria-label={zen ? t("展开左栏") : t("专注写字")}
-            onClick={onToggleZen}
-          >
-            {zen ? <Minimize2 size={12} aria-hidden="true" /> : <Maximize2 size={12} aria-hidden="true" />}
-            <span>{zen ? t("展开左栏") : t("专注写字")}</span>
-          </button>
           <button type="button" className="gs-writer-pill" onClick={() => setReaderView(!readerView)}>
             {readerView ? <PenLine size={12} aria-hidden="true" /> : <Eye size={12} aria-hidden="true" />}
             <span>{readerView ? t("继续写字") : t("预览读者视角")}</span>
