@@ -110,6 +110,103 @@ export function isSocialGrantee(grant: SocialGrant, did: string, hasRole: (role:
   return grant.members.includes(did) || grant.roles.some((role) => hasRole(role));
 }
 
+/**
+ * Zu record type for one of the city's posting entities: a named group of the city's own accounts (one per platform).
+ * Entities are peers; coordinators sign them to the city, and the newest signed version of a key wins.
+ */
+export const SOCIAL_ENTITY_TYPE = "social/entity";
+
+/** One city account an entity posts from. */
+export interface SocialEntityAccount {
+  readonly platform: SocialPlatform;
+  readonly account: string;
+}
+
+/** Validated body of a `social/entity` record. */
+export interface SocialEntity {
+  readonly name: string;
+  /** When the entity was first made, in milliseconds; entities are listed in this order. */
+  readonly since: number;
+  /** The entity's accounts, at most one per platform. */
+  readonly accounts: readonly SocialEntityAccount[];
+  /** True once a coordinator removed the entity; its accounts stay bound to the city. */
+  readonly removed: boolean;
+}
+
+/** Longest entity name, in characters. */
+export const SOCIAL_ENTITY_NAME_MAX = 40;
+
+/** Parses and validates a `social/entity` record body; returns `undefined` for malformed bodies. */
+export function parseSocialEntity(body: Readonly<Record<string, unknown>> | undefined): SocialEntity | undefined {
+  if (!body) return undefined;
+  const name = typeof body.name === "string" ? body.name.trim() : "";
+  if (!name || [...name].length > SOCIAL_ENTITY_NAME_MAX) return undefined;
+  const since = body.since;
+  if (typeof since !== "number" || !Number.isSafeInteger(since) || since < 0) return undefined;
+  if (!Array.isArray(body.accounts)) return undefined;
+  const accounts: SocialEntityAccount[] = [];
+  for (const raw of body.accounts) {
+    if (typeof raw !== "object" || raw === null) return undefined;
+    const platform: unknown = "platform" in raw ? raw.platform : undefined;
+    const account: unknown = "account" in raw ? raw.account : undefined;
+    if (typeof platform !== "string" || !(SOCIAL_PLATFORMS as readonly string[]).includes(platform)) return undefined;
+    if (typeof account !== "string" || !account.trim() || account.length > 256) return undefined;
+    if (accounts.some((a) => a.platform === platform)) continue;
+    accounts.push({ platform: platform as SocialPlatform, account: account.trim() });
+  }
+  return { name, since, accounts, removed: body.removed === true };
+}
+
+/** One signed version of a `social/entity` record, as a fold keeps it. */
+export interface SocialEntityVersion {
+  readonly key: string;
+  readonly by: string;
+  readonly at: number;
+  readonly cid: string;
+  readonly pending: boolean;
+  readonly entity: SocialEntity;
+}
+
+/** A city's entity as it stands now. */
+export interface ResolvedSocialEntity {
+  readonly key: string;
+  readonly name: string;
+  readonly since: number;
+  readonly accounts: readonly SocialEntityAccount[];
+  readonly by: string;
+  readonly at: number;
+  readonly pending: boolean;
+}
+
+/**
+ * The city's entities now: for each key the newest version a coordinator signed, removed ones left out, oldest first.
+ * An account claimed by two entities stays with the one made first.
+ */
+export function resolveSocialEntities(
+  versions: readonly SocialEntityVersion[],
+  isCoordinator: (did: string) => boolean,
+): readonly ResolvedSocialEntity[] {
+  const winners = new Map<string, SocialEntityVersion>();
+  for (const v of versions) {
+    if (!isCoordinator(v.by)) continue;
+    const prev = winners.get(v.key);
+    if (!prev || v.at > prev.at || (v.at === prev.at && v.cid > prev.cid)) winners.set(v.key, v);
+  }
+  const live = [...winners.values()]
+    .filter((v) => !v.entity.removed)
+    .sort((a, b) => a.entity.since - b.entity.since || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  const taken = new Set<string>();
+  return live.map((v) => {
+    const accounts = v.entity.accounts.filter((a) => {
+      const id = `${a.platform}\u0000${a.account}`;
+      if (taken.has(id)) return false;
+      taken.add(id);
+      return true;
+    });
+    return { key: v.key, name: v.entity.name, since: v.entity.since, accounts, by: v.by, at: v.at, pending: v.pending };
+  });
+}
+
 const ACCOUNT = {
   type: "map",
   req: ["id", "handle", "name"],

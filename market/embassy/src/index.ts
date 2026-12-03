@@ -1,5 +1,5 @@
 import { type AppContext, type Grants, PAGE_SERVICES } from "@pol/app-kit";
-import { SOCIAL_GRANT_TYPE } from "@pol/contract/svc/social";
+import { SOCIAL_ENTITY_TYPE, SOCIAL_GRANT_TYPE } from "@pol/contract/svc/social";
 import { INVITE_TYPE, ROLE_TYPE } from "@pol/zu";
 import { ASK_TYPE } from "./card.ts";
 import { CITY_SERVICES, CONFIG_SERVICE, embassyOf, SECRET_TYPE, SOCIAL_SERVICES, SWITCH_SERVICE } from "./embassy.ts";
@@ -12,7 +12,7 @@ export const inject = {
   optional: [...CITY_SERVICES, ...SOCIAL_SERVICES, SWITCH_SERVICE, CONFIG_SERVICE],
 } as const;
 export const grants: Grants = {
-  keys: { types: [ROLE_TYPE, INVITE_TYPE, ASK_TYPE, SOCIAL_GRANT_TYPE] },
+  keys: { types: [ROLE_TYPE, INVITE_TYPE, ASK_TYPE, SOCIAL_GRANT_TYPE, SOCIAL_ENTITY_TYPE] },
   data: { read: [SECRET_TYPE], write: [SECRET_TYPE] },
 };
 

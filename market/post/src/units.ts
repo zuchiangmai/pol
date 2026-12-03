@@ -15,7 +15,15 @@ import {
   type Unit,
 } from "@pol/app-kit";
 import type { CityView } from "@pol/contract/city";
-import { grantKey, parseSocialGrant, SOCIAL_GRANT_TYPE, type SocialPlatform } from "@pol/contract/svc/social";
+import {
+  grantKey,
+  parseSocialEntity,
+  parseSocialGrant,
+  SOCIAL_ENTITY_TYPE,
+  SOCIAL_GRANT_TYPE,
+  type SocialEntityVersion,
+  type SocialPlatform,
+} from "@pol/contract/svc/social";
 import type { ExternalReceipt, MediaAttachment, MediaOrigin, PublishedNote, SocialGrantEntry } from "./model.ts";
 
 const MediaItemBody = s.object({
@@ -197,6 +205,31 @@ export function socialGrantsUnit(city: string): Unit<Paths<HeldRecord>, readonly
       return grants.sort(
         (a, b) => b.at - a.at || (a.cid < b.cid ? 1 : a.cid > b.cid ? -1 : 0) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0),
       );
+    },
+  };
+}
+
+/** Pure order-invariant fold over `social/entity` records in `city`: every signed version, resolved against the city's coordinators later. */
+export function socialEntitiesUnit(city: string): Unit<Paths<HeldRecord>, readonly SocialEntityVersion[]> {
+  return {
+    key: "post.social-entities",
+    reads: [{ to: city, type: SOCIAL_ENTITY_TYPE }],
+    version: 1,
+    init: () => EMPTY_PATHS,
+    apply(state, rec, draft) {
+      if (rec.header.to !== city || rec.header.type !== SOCIAL_ENTITY_TYPE) return state;
+      return latest(state, rec, (r) => r, draft);
+    },
+    retract: retractPath,
+    view(state) {
+      const out: SocialEntityVersion[] = [];
+      for (const entry of entriesOf(state)) {
+        const { body } = entry.value;
+        if (!body || typeof body !== "object" || Array.isArray(body) || body instanceof Uint8Array) continue;
+        const entity = parseSocialEntity(body as Readonly<Record<string, unknown>>);
+        if (entity) out.push({ key: entry.key, by: entry.by, at: entry.at, cid: entry.cid, pending: entry.pending, entity });
+      }
+      return out.sort((a, b) => a.at - b.at || (a.cid < b.cid ? -1 : a.cid > b.cid ? 1 : 0));
     },
   };
 }
