@@ -487,7 +487,9 @@
   "24d5vmltso8": "Leave blank to use the slide filename",
   "1qcg8rrdnpw": "Audio file is invalid or exceeds the 50 MB limit.",
   "1bxg0rfc75z": "Invalid slide turn timestamps.",
-  "0yn328596o2": "Slide transcript synthesis is not supported in this version."
+  "0yn328596o2": "Slide transcript synthesis is not supported in this version.",
+  "22fpcyvs7rx": "Search",
+  "002jky9kh29": "Filter events"
  },
  "beam": {
   "0g6lw8imbol": "Beam",

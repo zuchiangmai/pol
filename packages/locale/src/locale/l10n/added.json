@@ -259,6 +259,14 @@
       "en": "Files can’t be added to this collection."
     },
     {
+      "s": "搜索",
+      "en": "Search"
+    },
+    {
+      "s": "筛选活动",
+      "en": "Filter events"
+    },
+    {
       "s": "活动 {n} 场",
       "en": "{n, plural, one {# event} other {# events}}"
     },

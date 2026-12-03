@@ -100,7 +100,8 @@ test("remembered, 我的 is the person's own space: their topics, the materials 
   expect(box.querySelector(".ar-sp-head .btn")?.getAttribute("href")).toBe(`/@${data.ME}`);
   expect(rowsOf(box)).toEqual([`/archive/c/${short(data.TOPIC)}`]);
   expect(box.querySelector(".ar-row-by")).toBeNull();
-  expect(box.querySelector(".ar-row-m")?.textContent).toBe("所有人可添加·2 件·5 天前更新");
+  expect(box.querySelector(".ar-row-who")?.textContent).toBe("所有人可添加");
+  expect(box.querySelector(".ar-row-m")?.textContent).toBe("2 件·5 天前更新");
   expect(box.querySelector(".ar-sp-tools .ar-new-t")).not.toBeNull();
   expect(box.querySelector(".ar-rest")).toBeNull();
   await act(async () => blocksView(box));

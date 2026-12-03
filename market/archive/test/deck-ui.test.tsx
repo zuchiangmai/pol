@@ -175,25 +175,32 @@ test("DeckRead renders synchronized slide sections, switches AI translation lang
   expect(box.querySelectorAll(".ar-dk-sec")).toHaveLength(2);
   expect(box.textContent).toContain("Prediction markets are epistemic engines.");
 
-  const zhBtn = [...box.querySelectorAll(".ar-lang-seg button")].find((b) => b.getAttribute("lang") === "zh-Hans");
+  const langTrigger = box.querySelector(".ar-lang-btn") as HTMLButtonElement;
+  expect(langTrigger).toBeTruthy();
+  await act(async () => {
+    langTrigger.click();
+  });
+  const zhBtn = [...document.body.querySelectorAll(".ar-lang-opt")].find((b) => b.getAttribute("lang") === "zh-Hans");
   expect(zhBtn).toBeTruthy();
   await act(async () => {
     (zhBtn as HTMLButtonElement).click();
   });
   expect(box.textContent).toContain("预测市场是认知引擎。");
 
-  const editBtn = [...box.querySelectorAll("button")].find((b) => b.textContent === "调整翻页");
+  const editBtn = box.querySelector('button[aria-label="调整翻页"]') as HTMLButtonElement;
+  expect(editBtn).toBeTruthy();
   await act(async () => {
-    (editBtn as HTMLButtonElement).click();
+    editBtn.click();
   });
-  const saveBtn = [...box.querySelectorAll("button")].find((b) => b.textContent === "保存翻页");
+  const saveBtn = box.querySelector('button[aria-label="保存翻页"]') as HTMLButtonElement;
+  expect(saveBtn).toBeTruthy();
   await act(async () => {
-    (saveBtn as HTMLButtonElement).click();
+    saveBtn.click();
   });
   expect(saveFlips).toHaveBeenCalledTimes(1);
 });
 
-test("TranslateBar exposes AI translation button when AI is enabled", () => {
+test("TranslateBar opens compact globe popover exposing existing and AI translation languages", async () => {
   const box = mount(
     <TranslateBar
       w={WORLD}
@@ -205,8 +212,12 @@ test("TranslateBar exposes AI translation button when AI is enabled", () => {
       t={t}
     />,
   );
-  expect(box.textContent).toContain("原文");
-  expect(box.textContent).toContain("AI 翻译");
+  const trigger = box.querySelector(".ar-lang-btn") as HTMLButtonElement;
+  expect(trigger.textContent).toContain("原文");
+  await act(async () => {
+    trigger.click();
+  });
+  expect(document.body.textContent).toContain("AI 翻译");
 });
 
 const UI_BLOCKS_STATE = {
@@ -243,10 +254,9 @@ test("SpacePage items view shows deck kind filter and dual-pane calendar event p
       t={t}
     />,
   );
-  expect(box.textContent).toContain("按日历或名称选活动");
-  expect(box.textContent).toContain("图文稿");
-
   const trigger = box.querySelector(".ar-date-btn") as HTMLButtonElement;
+  expect(trigger.getAttribute("aria-label")).toBe("按日历或名称选活动");
+  expect(box.textContent).toContain("图文稿");
   await act(async () => {
     trigger.click();
   });
