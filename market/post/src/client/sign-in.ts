@@ -4,7 +4,7 @@ export interface SignInReturn {
   /** Absent when an older host named no platform with its error. */
   readonly platform?: SocialPlatform;
   readonly connected: boolean;
-  /** `denied`, `expired`, `missing_code` or `failed`; empty when connected. */
+  /** `denied`, `expired`, `missing_code`, `no_fb_page`, `no_ig_account` or `failed`; empty when connected. */
   readonly reason: string;
   readonly openConnect?: SocialPlatform;
   readonly draftId?: string;

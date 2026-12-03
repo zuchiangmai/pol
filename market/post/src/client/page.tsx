@@ -416,6 +416,7 @@ export function PostPage(props: PostPageProps): ReactNode {
   const [tagTarget, setTagTarget] = useState<PostDraft | undefined>(undefined);
   const [tagText, setTagText] = useState("");
   const [connectTarget, setConnectTarget] = useState<SocialPlatform | undefined>(undefined);
+  const [connectError, setConnectError] = useState("");
   const [cropTarget, setCropTarget] = useState<CropTarget | undefined>(undefined);
 
   const [replyDraft, setReplyDraft] = useState("");
@@ -543,6 +544,7 @@ export function PostPage(props: PostPageProps): ReactNode {
   };
 
   const openConnect = (pl?: SocialPlatform): void => {
+    setConnectError("");
     setConnectTarget(pl ?? ALL_PLATFORMS.find((k) => !connectedSet.has(k)) ?? "x");
     void refreshConnections().catch(() => {});
   };
@@ -557,18 +559,24 @@ export function PostPage(props: PostPageProps): ReactNode {
       setMode("write");
     }
     if (signIn.openConnect) {
+      setConnectError("");
       setConnectTarget(signIn.openConnect);
       void refreshConnections().catch(() => {});
     }
     const name = signIn.platform ? targetLabel(signIn.platform) : "";
     if (signIn.connected) {
+      setConnectError("");
       void refreshConnections().catch(() => {});
       toast(tSocial("已连接 {name}", { name }));
       return;
     }
     if (signIn.reason) {
-      toast(signInLine(t, name, signIn.reason));
-      if (signIn.platform) setConnectTarget(signIn.platform);
+      const line = signInLine(t, name, signIn.reason);
+      toast(line);
+      if (signIn.platform) {
+        setConnectError(line);
+        setConnectTarget(signIn.platform);
+      }
     }
   }, [signIn, clearSignIn, refreshConnections, toast, t, tSocial, setViewingNoteKey, setSelectedId, setMode]);
 
@@ -2364,6 +2372,7 @@ export function PostPage(props: PostPageProps): ReactNode {
       <ConnectPlatformSheet
         key={connectTarget ?? "closed"}
         target={connectTarget}
+        initialError={connectError}
         platforms={snap.platforms}
         coordinator={isCoordinator}
         resident={isResident}
@@ -2373,8 +2382,14 @@ export function PostPage(props: PostPageProps): ReactNode {
         cityMe={cityMe ?? ""}
         cityDid={cityDid}
         names={names}
-        onSelectPlatform={setConnectTarget}
-        onClose={() => setConnectTarget(undefined)}
+        onSelectPlatform={(pl) => {
+          setConnectError("");
+          setConnectTarget(pl);
+        }}
+        onClose={() => {
+          setConnectError("");
+          setConnectTarget(undefined);
+        }}
         go={go}
         startPlatformAuth={startPlatformAuth}
         connectPlatform={connectPlatform}
@@ -3210,6 +3225,12 @@ function troubleLine(t: PostTranslate, name: string, trouble: string, known: boo
 }
 
 function signInLine(t: PostTranslate, name: string, reason: string): string {
+  if (reason === "no_fb_page") {
+    return t("没有选中可发帖的 Facebook 公共主页。Meta 只支持绑定公共主页（不支持个人号），请先创建主页并在授权弹窗中勾选。");
+  }
+  if (reason === "no_ig_account") {
+    return t("没有选中可发帖的 Instagram 专业账号。请先转为创作者或企业号，并在授权弹窗中勾选要连接的账号。");
+  }
   if (!name) return t("这次授权没有完成，请再连接一次。");
   if (reason === "denied") return t("你在 {name} 上没有同意授权，账号没有连接。", { name });
   if (reason === "expired") return t("这次授权等得太久，已经失效，请再连接一次 {name}。", { name });
@@ -3228,6 +3249,7 @@ function serviceOffLine(t: PostTranslate, name: string, standing: { readonly res
 
 function ConnectPlatformSheet({
   target,
+  initialError,
   platforms,
   coordinator,
   resident,
@@ -3251,6 +3273,7 @@ function ConnectPlatformSheet({
   tSocial,
 }: {
   readonly target: SocialPlatform | undefined;
+  readonly initialError?: string;
   readonly platforms: readonly PlatformStatus[];
   readonly coordinator: boolean;
   readonly resident: boolean;
@@ -3284,7 +3307,10 @@ function ConnectPlatformSheet({
   const [shareMembers, setShareMembers] = useState<readonly string[]>([]);
   const [didInput, setDidInput] = useState("");
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
+  const [err, setErr] = useState(initialError ?? "");
+  useEffect(() => {
+    if (initialError) setErr(initialError);
+  }, [initialError]);
   const formId = useId();
   if (!target) return null;
   const current: PlatformStatus = platforms.find((p) => p.platform === target) ?? {

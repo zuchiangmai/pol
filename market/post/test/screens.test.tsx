@@ -888,7 +888,20 @@ test("coming back from a platform's sign-in, the page says how it went and takes
   const no = await draw([], SAMPLE, { signIn: { platform: "x", connected: false, reason: "denied" } });
   expect(no.toasts).toEqual(["你在 X 上没有同意授权，账号没有连接。"]);
   expect(dialog().textContent).toContain("官方页面授权");
+  expect(dialog().textContent).toContain("你在 X 上没有同意授权");
   act(() => no.root.unmount());
+
+  const noFbPage = await draw([], SAMPLE, { signIn: { platform: "fb", connected: false, reason: "no_fb_page" } });
+  expect(noFbPage.toasts).toEqual([
+    "没有选中可发帖的 Facebook 公共主页。Meta 只支持绑定公共主页（不支持个人号），请先创建主页并在授权弹窗中勾选。",
+  ]);
+  expect(dialog().textContent).toContain("没有选中可发帖的 Facebook 公共主页");
+  act(() => noFbPage.root.unmount());
+
+  const noIg = await draw([], SAMPLE, { signIn: { platform: "ins", connected: false, reason: "no_ig_account" } });
+  expect(noIg.toasts).toEqual(["没有选中可发帖的 Instagram 专业账号。请先转为创作者或企业号，并在授权弹窗中勾选要连接的账号。"]);
+  expect(dialog().textContent).toContain("没有选中可发帖的 Instagram 专业账号");
+  act(() => noIg.root.unmount());
 
   const old = await draw([], SAMPLE, { signIn: { connected: false, reason: "expired" } });
   expect(old.toasts).toEqual(["这次授权没有完成，请再连接一次。"]);

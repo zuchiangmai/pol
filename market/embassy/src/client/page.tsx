@@ -110,10 +110,17 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
     }
     if (socialReturn.reason) {
       const label = socialReturn.platform ? SOCIAL_NAMES[socialReturn.platform] : t("社交平台");
-      toast(
-        socialReturn.reason === "denied" ? t("已取消 {name} 授权", { name: label }) : t("{name} 绑定未完成，请重试", { name: label }),
-        true,
-      );
+      const msg =
+        socialReturn.reason === "denied"
+          ? t("已取消 {name} 授权", { name: label })
+          : socialReturn.reason === "expired"
+            ? t("{name} 授权已失效，请重新绑定", { name: label })
+            : socialReturn.reason === "no_fb_page"
+              ? t("未选中 Facebook 公共主页。Meta 仅支持绑定公共主页（不支持个人号），请先创建主页并在弹窗中勾选。")
+              : socialReturn.reason === "no_ig_account"
+                ? t("未选中 Instagram 专业账号。请先转为创作者或企业号，并在授权弹窗中勾选要绑定的账号。")
+                : t("{name} 绑定未完成，请重试", { name: label });
+      toast(msg, true);
     }
   }, [socialReturn, clearSocialReturn, refreshSocialAccounts, toast, t]);
   useEffect(() => {

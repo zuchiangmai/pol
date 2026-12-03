@@ -247,7 +247,11 @@ export async function handleSocialHandoff(req: Request, rest: string, deps: Soci
                 ? `<h1>授权已取消</h1><p>你在 ${escapeHtml(label)} 页面取消了授权，账号未绑定。</p>`
                 : err === "expired"
                   ? `<h1>绑定链接已失效</h1><p>此一次性绑定链接已过期或已使用，请联系城邦协调者重新生成。</p>`
-                  : `<h1>绑定未完成</h1><p>${escapeHtml(label)} 未能完成本次授权，请联系城邦协调者重新生成绑定链接再试。</p>`;
+                  : err === "no_fb_page"
+                    ? `<h1>未选中 Facebook 公共主页</h1><p>Meta 只支持绑定 Facebook 公共主页（不支持个人号）。请先创建公共主页，联系城邦协调者重新生成链接并在授权弹窗中勾选主页。</p>`
+                    : err === "no_ig_account"
+                      ? `<h1>未选中 Instagram 专业账号</h1><p>请确认 Instagram 已转为创作者或企业号，联系城邦协调者重新生成链接并在授权弹窗中勾选要绑定的账号。</p>`
+                      : `<h1>绑定未完成</h1><p>${escapeHtml(label)} 未能完成本次授权，请联系城邦协调者重新生成绑定链接再试。</p>`;
             return htmlPage(lang, "绑定未完成", body);
           })()
         : err === "denied"
@@ -262,11 +266,23 @@ export async function handleSocialHandoff(req: Request, rest: string, deps: Soci
                 "Link Expired",
                 `<h1>Link Expired</h1><p>This one-time connect link has expired or has already been used. Ask a city coordinator to generate a new link.</p>`,
               )
-            : htmlPage(
-                lang,
-                "Connection Incomplete",
-                `<h1>Connection Incomplete</h1><p>${escapeHtml(isSocialPlatform(plRaw) ? PLATFORM_TITLE[plRaw] : "The platform")} could not complete authorization. Ask a city coordinator for a new connect link and try again.</p>`,
-              );
+            : err === "no_fb_page"
+              ? htmlPage(
+                  lang,
+                  "No Facebook Page Selected",
+                  `<h1>No Facebook Page Selected</h1><p>Meta only allows publishing to Facebook Pages, not personal profiles. Create a Facebook Page first, then ask a city coordinator for a new connect link and select the Page during sign-in.</p>`,
+                )
+              : err === "no_ig_account"
+                ? htmlPage(
+                    lang,
+                    "No Instagram Professional Account Selected",
+                    `<h1>No Instagram Professional Account Selected</h1><p>Switch your Instagram account to a Creator or Business account first, then ask a city coordinator for a new connect link and select it during sign-in.</p>`,
+                  )
+                : htmlPage(
+                    lang,
+                    "Connection Incomplete",
+                    `<h1>Connection Incomplete</h1><p>${escapeHtml(isSocialPlatform(plRaw) ? PLATFORM_TITLE[plRaw] : "The platform")} could not complete authorization. Ask a city coordinator for a new connect link and try again.</p>`,
+                  );
     return req.method === "HEAD" ? new Response(null, { status: res.status, headers: res.headers }) : res;
   }
 

@@ -3150,6 +3150,18 @@
       "en": "Couldn’t finish connecting {name}. Try again."
     },
     {
+      "s": "{name} 授权已失效，请重新绑定",
+      "en": "{name} authorization expired. Connect again."
+    },
+    {
+      "s": "未选中 Facebook 公共主页。Meta 仅支持绑定公共主页（不支持个人号），请先创建主页并在弹窗中勾选。",
+      "en": "No Facebook Page was selected. Meta only allows connecting Facebook Pages (not personal profiles); create a Page first and select it during sign-in."
+    },
+    {
+      "s": "未选中 Instagram 专业账号。请先转为创作者或企业号，并在授权弹窗中勾选要绑定的账号。",
+      "en": "No Instagram professional account was selected. Switch to a Creator or Business account first and select it during sign-in."
+    },
+    {
       "s": "请先配置 {name} 应用密钥，再绑定城邦账号。",
       "en": "Set {name}’s application credentials first before connecting a city account."
     },
@@ -13579,6 +13591,14 @@
     {
       "s": "{name} 没有完成这次授权，请再试一次。",
       "en": "{name} didn’t finish signing you in. Try again."
+    },
+    {
+      "s": "没有选中可发帖的 Facebook 公共主页。Meta 只支持绑定公共主页（不支持个人号），请先创建主页并在授权弹窗中勾选。",
+      "en": "No Facebook Page was selected. Meta only allows publishing to Facebook Pages (not personal profiles); create a Page first and select it during sign-in."
+    },
+    {
+      "s": "没有选中可发帖的 Instagram 专业账号。请先转为创作者或企业号，并在授权弹窗中勾选要连接的账号。",
+      "en": "No Instagram professional account was selected. Switch to a Creator or Business account first and select it during sign-in."
     },
     {
       "s": "这次授权没有完成，请再连接一次。",

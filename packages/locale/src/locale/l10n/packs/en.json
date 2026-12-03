@@ -2763,7 +2763,10 @@
   "1ulyibmq8c9": "Unified Login Config ID",
   "0juxkw3s6s2": "App ID (leave empty to reuse Facebook)",
   "163ygv7772x": "App secret (leave empty to reuse Facebook)",
-  "15oa2fpbrzx": "Role Groups"
+  "15oa2fpbrzx": "Role Groups",
+  "0fjzbkuh5vp": "{name} authorization expired. Connect again.",
+  "1osgx2jy55e": "No Facebook Page was selected. Meta only allows connecting Facebook Pages (not personal profiles); create a Page first and select it during sign-in.",
+  "0kp3crxzxoi": "No Instagram professional account was selected. Switch to a Creator or Business account first and select it during sign-in."
  },
  "events": {
   "07gw0opedvi": "Thoughts, likes and the room’s views",
@@ -10149,7 +10152,9 @@
   "260yey2erxu": "Unable to read this video file",
   "1kzxbn3bmfs": "Short video is too large (50 MB limit)",
   "0ny4ebhvbh0": "Could not recognize this video file. Please make sure it is a valid MP4 or MOV.",
-  "0ijkd54sba0": "Short video cannot exceed 50 MB"
+  "0ijkd54sba0": "Short video cannot exceed 50 MB",
+  "27ly4abbmh2": "No Facebook Page was selected. Meta only allows publishing to Facebook Pages (not personal profiles); create a Page first and select it during sign-in.",
+  "15npuyu8y47": "No Instagram professional account was selected. Switch to a Creator or Business account first and select it during sign-in."
  },
  "spaces": {
   "13ifropim7h": "Spaces",
