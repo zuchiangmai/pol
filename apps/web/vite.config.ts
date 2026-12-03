@@ -218,9 +218,6 @@ export default defineConfig({
     },
   },
   plugins: [shippedCatalog(), versionStamp(), precacheList(), inlineImportMap()],
-  // In development Vite bundles the packages it finds from the page before serving it, and the page's own imports are
-  // all it looks at: a worker's packages (健康's private AI verifies the gateway with @phala/dcap-qvl and @peculiar/*)
-  // were found only when the worker first ran, and Vite then bundled them again and reloaded the page under the person.
   optimizeDeps: {
     entries: ["index.html", "../../market/*/src/**/*.worker.ts", "../../packages/*/src/**/*.worker.ts"],
   },
