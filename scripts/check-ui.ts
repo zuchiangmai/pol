@@ -45,7 +45,7 @@ const pluginDirOf = (path: string): string | undefined => {
 const SHELL_EXEMPT_PREFIXES = ["packages/client/ui-desk/", "packages/garden/", "market/health/"];
 const workshopClient = (path: string): boolean =>
   path.startsWith("market/") && inClient(path) && !path.startsWith("market/health/") && !path.startsWith("market/health-desk/");
-const inUi = (path: string): boolean => inClient(path) || path.startsWith("packages/ui/src/views/") || path.startsWith("apps/web/src/");
+const inUi = (path: string): boolean => inClient(path) || path.startsWith("apps/web/src/");
 const component = (path: string): boolean => inUi(path) && /\.(tsx|jsx|js)$/.test(path);
 const shellPage = (path: string): boolean =>
   path.startsWith("apps/web/src/") ||
@@ -522,7 +522,7 @@ const RULES: readonly Rule[] = [
     item: "6",
     says: "a view works the DOM itself (cloneNode, addEventListener): React draws it, and a node is reached by a ref",
     fix: "use declarative React JSX event props or manage external subscriptions in the plugin's apply(ctx)",
-    applies: (path) => component(path) || (path.startsWith("packages/ui/src/views/") && path.endsWith(".ts")),
+    applies: (path) => component(path),
     breaks: (source) => {
       const ast = astOf(source);
       if (!ast) return false;

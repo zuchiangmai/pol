@@ -2,11 +2,11 @@
 
 This standard governs all UI code on the `pol` device page: shell plugins, core plugins, and workshop apps. Every rule is written as a verifiable fact; rules enforced by `npm run check:ui` end with `check:ui: <rule>`. For step-by-step authoring guidance see [packages/ui/README.md](../packages/ui/README.md); canonical reference apps are `market/bulletin/` and `market/clock/`.
 
-Basis: owner direction (2026-11-20, zumind 0160: build every app in dsh-style React with clean architecture, following the upstream framework first before inventing `pol`-specific mechanisms); DeepSeek Harness `0.2.2-rc.5` `packages/client/AGENTS.md` plus slot and renderer docs; zumind 0130, 0131, 0132, 0143, 0144.
+Basis: owner direction (2026-11-20, zumind 0160: build every app in dsh-style React with clean architecture, following the upstream framework first before inventing `pol`-specific mechanisms); DeepSeek Harness `0.2.2-rc.5` (upstream packages/client/AGENTS.md plus slot and renderer docs); zumind 0130, 0131, 0132, 0143, 0144.
 
 Core principle: wherever dsh already defines a pattern (slot registration, data-to-component flow, slot naming, service naming, package layout), follow dsh verbatim. Add `pol`-specific machinery only for gaps dsh does not cover, and note why dsh omits it.
 
-Every rule below is active today and applies to all new or modified UI code. Legacy exceptions live in `scripts/check-ui-exempt.json` with exact file, rule, and rationale; that ratchet table may only shrink (currently holding only `apps/web` boot wiring and landing glue).
+Every rule below is active today and applies to all new or modified UI code. Legacy exceptions live in `scripts/check-ui-exempt.json` (TS/JSX component rules) and `scripts/check-ui-css-exempt.json` (CSS token and color rules) with exact file, rule, and rationale; both ratchet tables may only shrink.
 
 ## 1. Structure
 
@@ -35,7 +35,7 @@ Every rule below is active today and applies to all new or modified UI code. Leg
     - **Sources**: `{ getSnapshot(): T; subscribe(listener): () => void }` (`Source` from `@pol/app-kit`, backed by `cell` or `derive`). Between changes `getSnapshot()` returns the exact same reference, and the `Source` instance itself never swaps.
     - **Actions**: async functions. Refusals throw canonical source text via `refusal(...)`, translated at the UI boundary with `withSaid`.
     - Record-writing actions never pre-check `if (!me)` before writing: they write directly to `ctx.store`, which emits `store/no-identity` so the shell prompts sign-in/creation on demand before rejecting with `auth` (owner, 2026-11-20). Read-only actions are unaffected.
-13. Reading records goes through `ctx.projections.register(unit)` and `derive()`, never direct `store.watch` in domain code (`check:explicit`). Pure folds (`Unit<S, V>`) verify order-invariance with `checkUnit`. Record-driven refreshes read local state only without querying the host; unchanged snapshot branches keep stable references so selector hooks skip re-renders.
+13. Reading records goes through `ctx.projections.register(unit)` and `deriveKept()` / `derive()`, never direct `store.watch` in domain code (`check:explicit`). Pure folds (`Unit<S, V>`) verify order-invariance with `checkUnit`. Record-driven refreshes read local state only without querying the host; unchanged snapshot branches keep stable references so selector hooks skip re-renders.
 14. Local-first (zumind 0143): offline pages open immediately, show cached records, and accept new writes marked `pending` (rendered with the unsent indicator). Every new user-facing feature includes an offline test.
 15. All state has an explicit owner on a service, model, or slot registration—never module-scope mutable state, singletons, or `globalThis`.
 
