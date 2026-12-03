@@ -117,3 +117,12 @@ test("deploy.sh and rollback.sh isolate every SSH, SCP, and rsync call from Cont
     expect(line).toMatch(/^\s*send\s+"[^"]+"\s+"[^"]+"/);
   }
 });
+
+test("deploy.sh reuses cached node_modules and hardlinks carried site assets across releases", () => {
+  const deployLines = activeLines(DEPLOY);
+  expect(deployLines).toContain('if node "$RELEASE/scripts/preview-deps.ts" restore /srv/pol-releases "$RELEASE"; then');
+  expect(deployLines).toContain('node "$RELEASE/scripts/preview-deps.ts" store /srv/pol-releases "$RELEASE"');
+  expect(deployLines).toContain("node /srv/pol/scripts/preview-deps.ts prune /srv/pol-releases");
+  expect(deployLines).toContain('node "$RELEASE/scripts/preview-assets.ts" /srv/pol/site "$RELEASE/site"');
+  expect(deployLines.filter((line) => line.includes("copyFileSync"))).toEqual([]);
+});

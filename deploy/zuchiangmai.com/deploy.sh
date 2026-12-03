@@ -605,48 +605,18 @@ EOF
   fi
 fi
 cd "$RELEASE"
-npm ci --omit=dev --no-audit --no-fund
-# A page opened before this release still asks for the scripts of its own
-# build. Keep recent /assets/ files from the previous release directory (up to
-# 7 days old) next to the new ones, so tabs open across rapid releases never
-# hit lazy-chunk 404s.
-if [ -d /srv/pol/site/assets ]; then
-  node -e '
-    const fs = require("fs"), path = require("path");
-    const [fromDir, toDir] = process.argv.slice(1);
-    const cutoff = Date.now() - 7 * 86400 * 1000;
-    const copyDir = (srcDir, dstDir) => {
-      if (!fs.existsSync(srcDir)) return;
-      fs.mkdirSync(dstDir, { recursive: true });
-      for (const ent of fs.readdirSync(srcDir, { withFileTypes: true })) {
-        const s = path.join(srcDir, ent.name), d = path.join(dstDir, ent.name);
-        if (ent.isDirectory()) { copyDir(s, d); continue; }
-        if (!ent.isFile() || fs.existsSync(d)) continue;
-        const st = fs.statSync(s);
-        if (st.mtimeMs >= cutoff) fs.copyFileSync(s, d);
-      }
-    };
-    copyDir(fromDir, toDir);' /srv/pol/site/assets "$RELEASE/site/assets"
+if node "$RELEASE/scripts/preview-deps.ts" restore /srv/pol-releases "$RELEASE"; then
+  echo "reused runtime dependencies"
+else
+  npm ci --omit=dev --no-audit --no-fund
+  node "$RELEASE/scripts/preview-deps.ts" store /srv/pol-releases "$RELEASE"
 fi
-# Keep legacy pre-#225 /market/*.js bundles (and their index.json) for 7 days
-# after upgrading off a release that shipped runtime market scripts, so unrefreshed
-# tabs never hit 404 before reloading; skipped once no .js files remain.
-if [ -d /srv/pol/site/market ]; then
-  node -e '
-    const fs = require("fs"), path = require("path");
-    const [fromDir, toDir] = process.argv.slice(1);
-    const cutoff = Date.now() - 7 * 86400 * 1000;
-    const entries = fs.readdirSync(fromDir, { withFileTypes: true }).filter((e) => e.isFile());
-    if (!entries.some((e) => e.name.endsWith(".js"))) process.exit(0);
-    for (const ent of entries) {
-      const s = path.join(fromDir, ent.name), d = path.join(toDir, ent.name);
-      if (fs.existsSync(d)) continue;
-      const st = fs.statSync(s);
-      if (st.mtimeMs < cutoff) continue;
-      fs.mkdirSync(toDir, { recursive: true });
-      fs.copyFileSync(s, d);
-      fs.utimesSync(d, st.atime, st.mtime);
-    }' /srv/pol/site/market "$RELEASE/site/market"
+# A page opened before this release still asks for the scripts of its own
+# build. Carry the outgoing build and recent /assets/ (plus any legacy
+# /market/*.js) via hardlinks so tabs open across rapid releases never hit
+# lazy-chunk 404s.
+if [ -d /srv/pol/site ]; then
+  node "$RELEASE/scripts/preview-assets.ts" /srv/pol/site "$RELEASE/site"
 fi
 REMOTE
 
@@ -840,5 +810,6 @@ node -e '
     if (!keep.has(d.full)) fs.rmSync(d.full, { recursive: true, force: true });
   }
 ' /srv/pol-releases "$live" "$prev"
+node /srv/pol/scripts/preview-deps.ts prune /srv/pol-releases
 REMOTE
 echo "== $sha is live at $SITE; the previous release stays for: $rollback_hint"
