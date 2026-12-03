@@ -18,7 +18,7 @@
 
 ## 用法
 
-源码是纯 TypeScript（可擦除语法），pol 根目录的严格设置直接能查，不另编译；别的包经 `import … from "aci-verifier"` 用 `src/index.ts`。运行时依赖 `@phala/dcap-qvl`（Apache-2.0）验证 TDX quote，它要全局 `Buffer`，使用方在 Worker 里先装上（见 `market/health/src/client/ai.worker.ts`）。
+源码是纯 TypeScript（可擦除语法），pol 根目录的严格设置直接能查，不另编译；别的包经 `import … from "aci-verifier"` 用 `src/index.ts`。运行时依赖 `@phala/dcap-qvl`（Apache-2.0）验证 TDX quote；它的每个文件自己引入 npm 包 `buffer`，不需要全局 `Buffer`，使用方什么也不用装。
 
 ## 升级
 
