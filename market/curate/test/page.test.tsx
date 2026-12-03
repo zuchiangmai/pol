@@ -79,6 +79,7 @@ test("a coordinator is named as one; a person in no office reads one line, once 
   const before = await page(at("inbox"), { loaded: false, office: "", city: null });
   expect(before.box.querySelector(".cu .cu-rail")).not.toBeNull();
   expect(before.box.querySelector(".cu .cu-tabs")).not.toBeNull();
+  expect($(before.box, ".cu-head h2").textContent).toBe("待审核");
   expect(before.box.querySelector(".cu-body .ui-sec-skel")).not.toBeNull();
   act(() => before.snap.set({ ...before.snap.getSnapshot(), loaded: true, city: data.CITY_OF }));
   expect($(before.box, ".ui-empty-title").textContent).toBe("仅协调者和策展人可访问");
@@ -91,6 +92,7 @@ test("a coordinator is named as one; a person in no office reads one line, once 
     useCity: hookOf({ did: data.CITY, name: data.CITY_NAME, loaded: true, resident: true, roles: ["curator"] }),
   });
   expect(catching.box.querySelector(".cu .cu-rail")).not.toBeNull();
+  expect($(catching.box, ".cu-head h2").textContent).toBe("地点");
   expect(catching.box.querySelector(".cu-body .ui-sec-skel")).not.toBeNull();
 
   const direct = await page("places");

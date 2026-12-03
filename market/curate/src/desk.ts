@@ -3,7 +3,7 @@ import {
   approvedHostSinceFromReviews,
   cleanLine,
   compareCid,
-  derive,
+  deriveKept,
   type EventBody,
   type FoldedFormEntry,
   FormDefs,
@@ -12,6 +12,7 @@ import {
   formDefKey,
   HostLists,
   type Item,
+  keepFields,
   latestHostApplyOf,
   localReady,
   type PAGE_SERVICES,
@@ -20,6 +21,7 @@ import {
   refusal,
   refused,
   reviewDecisionOf,
+  sameData,
   summarizeEventFeedback,
   type Tile,
   Trash,
@@ -44,7 +46,7 @@ import {
   WHY_MAX,
 } from "./model.ts";
 import { Places } from "./records.ts";
-import { curateFormsUnit, curateUnit } from "./units.ts";
+import { curateFormsUnit, curateLogUnit, curateUnit } from "./units.ts";
 
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
 
@@ -89,33 +91,6 @@ const sourceOf = (body: EventBody): CurateSource | null =>
 
 const newest = <T>(a: Item<T>, b: Item<T>): number => b.at - a.at || compareCid(b.cid, a.cid);
 
-function same(a: unknown, b: unknown): boolean {
-  if (Object.is(a, b)) return true;
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
-  if (a instanceof Map || b instanceof Map) {
-    if (!(a instanceof Map && b instanceof Map) || a.size !== b.size) return false;
-    const there = [...b];
-    let i = 0;
-    for (const [k, v] of a) {
-      const [k2, v2] = there[i++] ?? [];
-      if (!Object.is(k, k2) || !same(v, v2)) return false;
-    }
-    return true;
-  }
-  if (a instanceof Set || b instanceof Set) {
-    if (!(a instanceof Set && b instanceof Set) || a.size !== b.size) return false;
-    const there = [...b];
-    let i = 0;
-    for (const v of a) if (!Object.is(v, there[i++])) return false;
-    return true;
-  }
-  if (Array.isArray(a) !== Array.isArray(b)) return false;
-  const ka = Object.keys(a);
-  const kb = Object.keys(b);
-  if (ka.length !== kb.length) return false;
-  return ka.every((k) => Object.hasOwn(b, k) && same((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
-}
-
 function keptWorld(was: ReadonlyMap<string, CurateEvent>, next: ReadonlyMap<string, CurateEvent>): ReadonlyMap<string, CurateEvent> {
   const out = new Map<string, CurateEvent>();
   const order = [...was.keys()];
@@ -123,12 +98,18 @@ function keptWorld(was: ReadonlyMap<string, CurateEvent>, next: ReadonlyMap<stri
   let i = 0;
   for (const [id, e] of next) {
     const old = was.get(id);
-    const kept = old !== undefined && same(old, e) ? old : e;
+    const kept = old !== undefined && sameData(old, e) ? old : e;
     if (kept !== old || order[i] !== id) changed = true;
     out.set(id, kept);
     i += 1;
   }
   return changed ? out : was;
+}
+
+function keepCurateSnap(was: CurateSnap, next: CurateSnap): CurateSnap {
+  if (Object.is(was, next)) return was;
+  const world = keptWorld(was.world, next.world);
+  return keepFields(was, { ...next, world });
 }
 
 interface Read {
@@ -154,18 +135,17 @@ function tileOf(s: CurateSnap): Tile {
 export function deskOf(ctx: Ctx): CurateModel {
   const cityDid = ctx.city.now().did;
   const slice = ctx.projections.register(curateUnit(cityDid));
+  const logSlice = ctx.projections.register(curateLogUnit(cityDid));
   const formSlice = ctx.projections.register(curateFormsUnit(cityDid));
   void ctx.city.refresh().catch(() => undefined);
 
   let read: Read | undefined;
-  let lastSnap: CurateSnap = EMPTY;
-  let lastForms: CurateFormsSnap = EMPTY_FORMS;
-  let lastTile: Tile = {};
 
-  const snap = derive(
-    [slice, slice.status, formSlice, formSlice.status, ctx.city.source],
-    (data, status, formData, formStatus, view): CurateSnap => {
-      if (!status.ready) return lastSnap;
+  const snap = deriveKept(
+    EMPTY,
+    [slice, slice.status, logSlice, logSlice.status, formSlice, formSlice.status, ctx.city.source],
+    (prev, data, status, logData, logStatus, formData, formStatus, view): CurateSnap => {
+      if (!status.ready) return prev;
       const me = view.me ?? "";
       const to = view.did;
       const reviewers = new Set([...view.holders.curator, ...view.holders.coordinator]);
@@ -178,7 +158,9 @@ export function deskOf(ctx: Ctx): CurateModel {
       if (to === "") {
         r = { me, city: null, reviewers, office: "", world: new Map(), log: [], waiting: false };
       } else {
-        const { events, joins, reviews, reviewLog, hostLists, trash, trashLog, places, v02 } = data;
+        const { events, joins, reviews, hostLists, trash, places, v02 } = data;
+        const reviewLog = logStatus.ready ? logData.reviewLog : reviews;
+        const trashLog = logStatus.ready ? v02.with(Trash, logData.trashLog).sort(newest) : v02.with(Trash, trash).sort(newest);
         const counted = <T>(list: readonly Item<T>[]): Item<T>[] => list.filter((x) => reviewers.has(x.by));
         const kept =
           counted(places).sort(newest)[0] ??
@@ -280,108 +262,95 @@ export function deskOf(ctx: Ctx): CurateModel {
         r = { me, city, reviewers, office, world, log, waiting };
       }
       read = r;
-      const was = lastSnap;
-      const keep = <T>(a: T, b: T): T => (same(a, b) ? a : b);
-      const next: CurateSnap = {
+      return {
         loaded: true,
         me: r.me,
-        city: keep(was.city, r.city),
+        city: r.city,
         office: r.office,
-        world: keptWorld(was.world, r.world),
-        log: keep(was.log, r.log),
+        world: r.world,
+        log: r.log,
         online: !r.waiting,
       };
-      const changed = (Object.keys(next) as (keyof CurateSnap)[]).some((k) => next[k] !== was[k]);
-      if (changed) lastSnap = next;
-      return lastSnap;
     },
+    keepCurateSnap,
   );
 
-  const tile = derive([snap], (s): Tile => {
-    const said = tileOf(s);
-    if (!same(said, lastTile)) lastTile = said;
-    return lastTile;
-  });
+  const tile = deriveKept<readonly [typeof snap], Tile>({}, [snap], (_prev, s): Tile => tileOf(s));
 
-  const formsSnap = derive(
+  const formsSnap = deriveKept(
+    EMPTY_FORMS,
     [formSlice, formSlice.status, slice, slice.status, ctx.city.source],
-    (formData, formStatus, evData, evStatus, view): CurateFormsSnap => {
-      if (!formStatus.ready) return lastForms;
+    (prev, formData, formStatus, evData, evStatus, view): CurateFormsSnap => {
+      if (!formStatus.ready) return prev;
       const me = view.me ?? "";
       const to = view.did;
-      let next: CurateFormsSnap;
       if (to === "") {
-        next = { loaded: true, online: true, defs: new Map(), feedback: [], applications: [], vetting: [] };
-      } else {
-        const reviewers = new Set([...view.holders.curator, ...view.holders.coordinator]);
-        const baseFold = formData.fold(view);
-        const hostByEvent = new Map<string, ReadonlySet<string>>();
-        const evById = new Map<string, ReturnType<typeof evData.calendar>[number]>();
-        const lastEvReview = new Map<string, Item<{ readonly ok: boolean; readonly why?: string }>>();
-        const waitingHosts = new Set<string>();
-        if (evStatus.ready) {
-          const verifiedSince = verifiedHostSinceOf(baseFold.entries, verifiedEventSignalsOf(evData.reviews, reviewers));
-          for (const rev of evData.reviews.filter((r) => reviewers.has(r.by)).sort(newest)) {
-            if (!lastEvReview.has(rev.key)) lastEvReview.set(rev.key, rev);
-          }
-          for (const h of evData.calendar(view, verifiedSince)) {
-            evById.set(h.ref, h);
-            if (!h.binned) {
-              hostByEvent.set(h.ref, new Set(h.hosts));
-              if (h.standing === "pending" && (h.body.scope ?? "public") !== "link") waitingHosts.add(h.host);
-            }
-          }
-        }
-        const folded = formData.fold(view, {
-          allowDef: (def) => def.body.scope === "event-feedback" && (hostByEvent.get(def.body.target)?.has(def.by) ?? false),
-        });
-        const targetIds = [...new Set(folded.entries.filter((x) => x.scope === "event-feedback").map((x) => x.target))];
-        const feedback = targetIds
-          .map((id) => summarizeEventFeedback(folded.entries, id))
-          .sort((a, b) => (b.entries[0]?.at ?? 0) - (a.entries[0]?.at ?? 0) || a.target.localeCompare(b.target));
-        const vetting = folded.entries
-          .filter((x) => x.scope === "host-apply")
-          .map((e): FoldedFormEntry => {
-            if (e.status !== "wait" || e.ref === undefined) return e;
-            const linked = evById.get(e.ref);
-            const evRev = lastEvReview.get(e.ref);
-            if (!linked || linked.binned || !evRev) return e;
-            return {
-              ...e,
-              status: evRev.body.ok ? "ok" : "no",
-              reviewBy: evRev.by,
-              reviewAt: evRev.at,
-              reviewRec: evRev.cid,
-              ...(e.note === "" && !evRev.body.ok && evRev.body.why ? { note: evRev.body.why } : {}),
-            };
-          });
-        const seenHost = new Set<string>();
-        const applications: FoldedFormEntry[] = [];
-        for (const e of vetting) {
-          const linked = e.ref !== undefined ? evById.get(e.ref) : undefined;
-          if (e.status !== "ok" && linked?.binned) continue;
-          if (e.status === "wait" && (e.ref !== undefined ? !linked || linked.standing === "pending" : waitingHosts.has(e.by))) {
-            continue;
-          }
-          if (seenHost.has(e.by)) continue;
-          seenHost.add(e.by);
-          applications.push(e);
-        }
-        const waiting =
-          formData.records.defs.some((d) => d.by === me && d.pending) || formData.records.reviews.some((r) => r.by === me && r.pending);
-        const keep = <T>(a: T, b: T): T => (same(a, b) ? a : b);
-        next = {
-          loaded: true,
-          online: !waiting,
-          defs: keep(lastForms.defs, folded.defs),
-          feedback: keep(lastForms.feedback, feedback),
-          applications: keep(lastForms.applications, applications),
-          vetting: keep(lastForms.vetting ?? [], vetting),
-        };
+        return { loaded: true, online: true, defs: new Map(), feedback: [], applications: [], vetting: [] };
       }
-      const changed = (Object.keys(next) as (keyof CurateFormsSnap)[]).some((k) => next[k] !== lastForms[k]);
-      if (changed) lastForms = next;
-      return lastForms;
+      const reviewers = new Set([...view.holders.curator, ...view.holders.coordinator]);
+      const baseFold = formData.fold(view);
+      const hostByEvent = new Map<string, ReadonlySet<string>>();
+      const evById = new Map<string, ReturnType<typeof evData.calendar>[number]>();
+      const lastEvReview = new Map<string, Item<{ readonly ok: boolean; readonly why?: string }>>();
+      const waitingHosts = new Set<string>();
+      if (evStatus.ready) {
+        const verifiedSince = verifiedHostSinceOf(baseFold.entries, verifiedEventSignalsOf(evData.reviews, reviewers));
+        for (const rev of evData.reviews.filter((r) => reviewers.has(r.by)).sort(newest)) {
+          if (!lastEvReview.has(rev.key)) lastEvReview.set(rev.key, rev);
+        }
+        for (const h of evData.calendar(view, verifiedSince)) {
+          evById.set(h.ref, h);
+          if (!h.binned) {
+            hostByEvent.set(h.ref, new Set(h.hosts));
+            if (h.standing === "pending" && (h.body.scope ?? "public") !== "link") waitingHosts.add(h.host);
+          }
+        }
+      }
+      const folded = formData.fold(view, {
+        allowDef: (def) => def.body.scope === "event-feedback" && (hostByEvent.get(def.body.target)?.has(def.by) ?? false),
+      });
+      const targetIds = [...new Set(folded.entries.filter((x) => x.scope === "event-feedback").map((x) => x.target))];
+      const feedback = targetIds
+        .map((id) => summarizeEventFeedback(folded.entries, id))
+        .sort((a, b) => (b.entries[0]?.at ?? 0) - (a.entries[0]?.at ?? 0) || a.target.localeCompare(b.target));
+      const vetting = folded.entries
+        .filter((x) => x.scope === "host-apply")
+        .map((e): FoldedFormEntry => {
+          if (e.status !== "wait" || e.ref === undefined) return e;
+          const linked = evById.get(e.ref);
+          const evRev = lastEvReview.get(e.ref);
+          if (!linked || linked.binned || !evRev) return e;
+          return {
+            ...e,
+            status: evRev.body.ok ? "ok" : "no",
+            reviewBy: evRev.by,
+            reviewAt: evRev.at,
+            reviewRec: evRev.cid,
+            ...(e.note === "" && !evRev.body.ok && evRev.body.why ? { note: evRev.body.why } : {}),
+          };
+        });
+      const seenHost = new Set<string>();
+      const applications: FoldedFormEntry[] = [];
+      for (const e of vetting) {
+        const linked = e.ref !== undefined ? evById.get(e.ref) : undefined;
+        if (e.status !== "ok" && linked?.binned) continue;
+        if (e.status === "wait" && (e.ref !== undefined ? !linked || linked.standing === "pending" : waitingHosts.has(e.by))) {
+          continue;
+        }
+        if (seenHost.has(e.by)) continue;
+        seenHost.add(e.by);
+        applications.push(e);
+      }
+      const waiting =
+        formData.records.defs.some((d) => d.by === me && d.pending) || formData.records.reviews.some((r) => r.by === me && r.pending);
+      return {
+        loaded: true,
+        online: !waiting,
+        defs: folded.defs,
+        feedback,
+        applications,
+        vetting,
+      };
     },
   );
 
@@ -389,18 +358,22 @@ export function deskOf(ctx: Ctx): CurateModel {
     snap.getSnapshot();
     const now = ctx.city.source.getSnapshot();
     const me = now.me ?? "";
-    if (me === "" || !read?.reviewers.has(me) || read.city === null || read.city.id !== now.did) throw new Error(ERR_OFFICE);
+    if (now.did === "" || read?.city === null || read?.city.id !== now.did) throw refusal(ERR_OFFICE);
+    if (me !== "" && !read.reviewers.has(me)) throw refusal(ERR_OFFICE);
     return now.did;
   };
   const open = (e: CurateEvent): void => {
-    if (e.archived === true || read?.world.get(e.id)?.archived === true) throw new Error(ARCHIVED);
+    if (e.archived === true || read?.world.get(e.id)?.archived === true) throw refusal(ARCHIVED);
   };
-  const decide = async (ids: readonly string[], body: Verdict["body"]): Promise<Refusal | undefined> => {
+  const decide = async (ids: readonly string[], body: Verdict["body"], requireIdentity = false): Promise<Refusal | undefined> => {
     await localReady(slice);
     snap.getSnapshot();
     const view = ctx.city.source.getSnapshot();
     const me = view.me ?? "";
-    if (me === "" || !read?.reviewers.has(me) || read.city?.id !== view.did) return refused("forbidden", ERR_OFFICE);
+    if (view.did === "" || read?.city?.id !== view.did) return refused("forbidden", ERR_OFFICE);
+    if (requireIdentity ? me === "" || !read.reviewers.has(me) : me !== "" && !read.reviewers.has(me)) {
+      return refused("forbidden", ERR_OFFICE);
+    }
     if (view.closed !== undefined) return refused("forbidden", ERR_CLOSED);
     for (const id of ids) {
       const e = read.world.get(id);
@@ -408,7 +381,7 @@ export function deskOf(ctx: Ctx): CurateModel {
       if (e.archived === true) return refused("forbidden", ARCHIVED);
     }
     for (const id of ids) await Reviews.put(ctx.store, { key: id, to: view.did, body });
-    await localReady(slice);
+    await Promise.all([localReady(slice), localReady(logSlice)]);
     return undefined;
   };
   const judge = async (list: readonly CurateEvent[], body: Verdict["body"]): Promise<boolean> => {
@@ -416,8 +389,9 @@ export function deskOf(ctx: Ctx): CurateModel {
     const no = await decide(
       list.map((e) => e.id),
       body,
+      false,
     );
-    if (no) throw new Error(no.error.messageKey);
+    if (no) throw refusal(no.error.messageKey);
     return true;
   };
   const setPlaces = async (list: readonly string[]): Promise<boolean> => {
@@ -438,7 +412,7 @@ export function deskOf(ctx: Ctx): CurateModel {
     const view = ctx.city.source.getSnapshot();
     if (view.did === "" || said.data.city !== view.did) return refused("not_found", ERR_NO_EVENT);
     try {
-      return (await decide([said.data.event], said.data.body)) ?? { ok: true, data: undefined };
+      return (await decide([said.data.event], said.data.body, true)) ?? { ok: true, data: undefined };
     } catch (err) {
       return { ok: false, error: actionErrorOf(err) };
     }
@@ -502,7 +476,7 @@ export function deskOf(ctx: Ctx): CurateModel {
       await localReady(slice);
       const to = office();
       await Trash.put(ctx.store, { key: e.id, to, body: { on } });
-      await localReady(slice);
+      await Promise.all([localReady(slice), localReady(logSlice)]);
       return true;
     },
     async setHosts(e, hosts) {
