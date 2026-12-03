@@ -1,4 +1,4 @@
-# The iroh relay of same-network transfer (在地传输) on the preview https://polis.exe.xyz:
+# The iroh relay of same-network transfer (local transfer) on the preview https://polis.exe.xyz:
 # iroh-relay 1.3.0, the version the device's iroh is built with. nginx sends
 # wss://polis.exe.xyz/relay here (nginx.conf); TLS is the platform's
 # proxy's, so the relay listens on this machine only, in plain HTTP. V0.2's

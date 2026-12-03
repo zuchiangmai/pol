@@ -2,7 +2,7 @@
 # it as /etc/systemd/system/pol-backup.service, with <SERVICE_USER> and <BACKUP_OFFSITE> filled in from the values
 # file. scripts/data-backup.ts takes every SQLite file with SQLite's backup (the catalog first) and keeps seven
 # snapshots under /srv/pol-snapshots, unchanged files shared between them; then, when BACKUP_OFFSITE names an rsync
-# destination, mirrors them there over SSH (README.md 「备份」). Empty: the snapshots stay on this machine only.
+# destination, mirrors them there over SSH (README.md "Backups"). Empty: the snapshots stay on this machine only.
 [Unit]
 Description=Snapshot of the data of https://zuchiangmai.com
 After=local-fs.target

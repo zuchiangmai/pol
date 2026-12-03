@@ -3,7 +3,7 @@ import pkg from "../package.json" with { type: "json" };
 import { field, fields } from "./config.ts";
 
 export const name = "log";
-export const about = { title: "日志", summary: "打印这棵树的日志", version: pkg.version };
+export const about = { title: "Log", summary: "Prints the log of this tree", version: pkg.version };
 
 export interface Config {
   /** 0 errors, 1 warnings, 2 information, 3 debugging. */

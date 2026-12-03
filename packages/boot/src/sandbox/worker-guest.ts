@@ -106,7 +106,7 @@ export const GUEST_RUNTIME = String.raw`((send, setReceiver) => {
     page: (head, ...body) => v(
       "div", { class: "k-page" },
       v("header", { class: "k-head" },
-        head.back && v("button", { class: "k-back", title: "返回", onClick: head.back }, v("icon", { name: "i-left" })),
+        head.back && v("button", { class: "k-back", title: "Back", onClick: head.back }, v("icon", { name: "i-left" })),
         v("div", { class: "k-title" }, v("h2", {}, head.title), head.sub && v("p", {}, head.sub)),
         head.actions && v("div", { class: "k-acts" }, head.actions)),
       ...body
@@ -129,7 +129,7 @@ export const GUEST_RUNTIME = String.raw`((send, setReceiver) => {
     chip: (text, tone = "plain") => v("span", { class: cls("k-chip", tone !== "plain" && tone) }, text),
     unsent: (item) => item.pending && v("span", { class: "unsent" }, v("span", { class: "off" }, "未发送"), v("span", { class: "on" }, "正在发送")),
     note: (text, tone = "plain") => v("p", { class: cls("k-note", tone !== "plain" && tone) }, text),
-    needs: (service) => v("p", { class: "k-note warn" }, "需要本城提供「" + service + "」服务。"),
+    needs: (service) => v("p", { class: "k-note warn" }, 'Requires the "' + service + '" service from this city.'),
     stat: (value, label) => v("div", { class: "k-stat" }, v("b", {}, value), v("small", {}, label)),
     stats: (...items) => v("div", { class: "k-stats" }, ...items),
     button: (label, onClick, options = {}) => v("button", { class: cls("k-btn", options.tone ?? "plain", options.small && "sm", options.net && "net"), onClick, ...(options.disabled ? { disabled: true } : {}) }, options.icon && v("icon", { name: options.icon }), label),

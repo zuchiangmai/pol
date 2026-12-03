@@ -212,7 +212,7 @@ export interface Held {
   saved?: number;
   /** When the person last filled the key back here (recovery.ts nextCheck: when they are asked again). */
   checked?: number;
-  /** When they pressed 稍后 on being asked to fill it back: not asked again before a week has passed. */
+  /** When they chose "Later" on being asked to fill it back: not asked again before a week has passed. */
   later?: number;
   /** Cached name in the city, so the account switcher can show it offline and while signed out. */
   name?: string;

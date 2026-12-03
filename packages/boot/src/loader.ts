@@ -13,7 +13,7 @@ export interface PolLoaderConfig {
 
 /**
  * What a plugin that comes with pol says about itself: a module exports
- * `about`, a service class has it as a static field. The workshop's 已装 shows it.
+ * `about`, a service class has it as a static field. The workshop's "Installed" view shows it.
  */
 export interface About {
   /** Its name, as people say it. */

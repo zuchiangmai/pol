@@ -293,7 +293,7 @@ browser_ready() {
     process.stdout.write(rows.at(-1)?.config?.sandbox === false ? "off" : "on");' "$1/$HERE/layer.json")
   if [ "$sandbox" = on ]; then
     browser_userns
-    browser_tried on || die "$BROWSER does not start with its sandbox, which needs unprivileged user namespaces, and $HERE/layer.json has the shot row keep its sandbox on. Allow them on this machine (unshare --user --map-root-user --net --pid --fork true, as $(id -un), shows whether they are), or set \"sandbox\": false on the shot row in $HERE/layer.json; README.md 「网页截图的浏览器」"
+    browser_tried on || die "$BROWSER does not start with its sandbox, which needs unprivileged user namespaces, and $HERE/layer.json has the shot row keep its sandbox on. Allow them on this machine (unshare --user --map-root-user --net --pid --fork true, as $(id -un), shows whether they are), or set \"sandbox\": false on the shot row in $HERE/layer.json; README.md \"Headless Browser for Link Screenshots\""
     echo "the shot row's browser starts with its sandbox"
   else
     echo "the shot row's browser starts; layer.json has it run without its sandbox"

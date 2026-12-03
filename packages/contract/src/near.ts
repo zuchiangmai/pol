@@ -25,7 +25,7 @@ export interface NearArrival {
 }
 
 export interface NearOpen {
-  /** What is handed over, so that two uses do not mix (`local` for 在地传输); a-z, at most 16. */
+  /** What is handed over, so that two uses do not mix (`local` for local transfer); a-z, at most 16. */
   readonly topic?: string;
   /** The devices listed now: called each time one comes or goes. */
   readonly onPeers?: (peers: readonly NearPeer[]) => void;

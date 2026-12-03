@@ -131,7 +131,7 @@ location /market/ {
 
 # The service worker and its list decide which release the page runs; the
 # browser asks again every time. A V0.2 device finds this /sw.js in place
-# of V0.2's and is taken over (README.md "V0.2 设备上的 service worker").
+# of V0.2's and is taken over (README.md "Service Worker on V0.2 Devices").
 location = /sw.js {
     add_header Cache-Control "no-cache";
 }
@@ -151,7 +151,7 @@ location = /health.webmanifest {
     add_header Cache-Control "no-cache";
 }
 
-# ---- V0.2's addresses (README.md "V0.2 的地址") ----
+# ---- V0.2's addresses (README.md "V0.2 Addresses") ----
 
 # V0.2's server interfaces: relay, rooms, files by hash, sites, DID logs,
 # transparency log, AI, transcription, and the rest. V0.3 has none of
@@ -243,7 +243,7 @@ location / {
 }
 
 # The page, with its head filled by the host from the city's card: title,
-# description, og: tags, and noindex when 大使馆's 公开本城 is off
+# description, og: tags, and noindex when Embassy's public listing toggle is off
 # (packages/city-head, zumind 0173). / reaches here through `index`, every
 # other path of the app through the try_files above; $request_uri is still the
 # address asked for, and goes to the host as X-Original-URI. The host has a

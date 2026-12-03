@@ -30,7 +30,7 @@
 #                  file as upgrade-report.<time>.json for a person to read
 #                  (not in the checkout: an untracked file there stops the
 #                  next deploy.sh at its first gate)
-#                  (RUNBOOK.md 「导入 V0.2 的数据」). The live data is not touched
+#                  (RUNBOOK.md "Importing V0.2 Data"). The live data is not touched
 #
 # The operator's values come from a file outside the repository,
 # $POL_VALUES (default ~/.config/pol/zuchiangmai.com.env); README.md lists
@@ -145,7 +145,7 @@ trap cleanup_local EXIT
 
 # ---- the operator's values -------------------------------------------------
 
-[ -f "$values" ] || die "no values file at $values (README.md: 运营者要填的值)"
+[ -f "$values" ] || die "no values file at $values (README.md: \"Operator Values\")"
 # Read as NAME=value lines, never sourced: the file is data.
 value() {
   local line
@@ -172,11 +172,11 @@ SITE=$(value SITE)
 SITE=${SITE:-https://zuchiangmai.com}
 [[ "$SITE" =~ ^https?://[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || die "SITE must be an origin (scheme, host, port)"
 # Where the daily snapshots are mirrored, an rsync destination [user@]host:path reached over SSH as SERVICE_USER;
-# empty: they stay on this machine only (README.md 「备份」). The owner's choice.
+# empty: they stay on this machine only (README.md "Backups"). The owner's choice.
 BACKUP_OFFSITE=$(value BACKUP_OFFSITE)
 [ -z "$BACKUP_OFFSITE" ] || [[ "$BACKUP_OFFSITE" =~ ^([A-Za-z0-9._-]+@)?[A-Za-z0-9.-]+:[A-Za-z0-9._/~+-]*$ ]] ||
   die "BACKUP_OFFSITE must be an rsync destination [user@]host:path, or empty"
-# Each name also a handle, <name>.<the site's host> (README.md 「句柄」): "on", or empty / "off" for names only.
+# Each name also a handle, <name>.<the site's host> (README.md "Handles"): "on", or empty / "off" for names only.
 HANDLES=$(value HANDLES)
 [ -z "$HANDLES" ] || [ "$HANDLES" = on ] || [ "$HANDLES" = off ] || die "HANDLES is on, off or empty"
 HANDLE_DOMAIN=
@@ -307,7 +307,7 @@ send() {
 
 if [ "$import_dry" = 1 ]; then
   for name in V02_IMPORT_KEEP V02_CITY V02_ROSTER; do
-    [ -n "$(value "$name")" ] || die "--import-dry-run needs $name in $values (RUNBOOK.md 「导入 V0.2 的数据」)"
+    [ -n "$(value "$name")" ] || die "--import-dry-run needs $name in $values (RUNBOOK.md \"Importing V0.2 Data\")"
   done
   send "import layer" "scp -q -o ControlMaster=no -o ControlPath=none $(printf %q "$stage/layer.smoke.json") $(printf %q "$HOST:/tmp/pol-layer.import.json")"
   on_machine "the import of V0.2's data, on a copy of the data" <<'REMOTE'
@@ -507,7 +507,7 @@ tried() {
   return 1
 }
 if [ "$(uname -m)" != x86_64 ]; then
-  echo "note: no chrome-headless-shell build for $(uname -m): the shot row cannot start here, and 网页截图 stays off"
+  echo "note: no chrome-headless-shell build for $(uname -m): the shot row cannot start here, and link screenshots stay off"
 else
   missing=""
   for pkg in $SHELL_PACKAGES; do
@@ -569,9 +569,9 @@ EOF
   elif tried on "$restrict"; then
     echo "the shot row's browser starts with its sandbox under pol.service's ${restrict:-namespaces}"
   elif tried on; then
-    echo "ERROR (网页截图): the browser starts with its sandbox on this machine, but not under pol.service's $restrict, which should allow user pid net: 网页截图 will not turn on (Embassy says the server has no usable browser); README.md 「链接截图」" >&2
+    echo "ERROR (shot): the browser starts with its sandbox on this machine, but not under pol.service's $restrict, which should allow user pid net: link screenshots will not turn on (Embassy says the server has no usable browser); README.md \"Link Screenshots\"" >&2
   else
-    echo "ERROR (网页截图): this machine gives the browser's sandbox no user namespaces, even with its AppArmor profile: 网页截图 will not turn on (Embassy says the server has no usable browser) until they are allowed; the sandbox stays on (README.md 「链接截图」)" >&2
+    echo "ERROR (shot): this machine gives the browser's sandbox no user namespaces, even with its AppArmor profile: link screenshots will not turn on (Embassy says the server has no usable browser) until they are allowed; the sandbox stays on (README.md \"Link Screenshots\")" >&2
   fi
 fi
 cd "$RELEASE"
@@ -752,7 +752,7 @@ REMOTE
 
 rollback_hint="deploy/zuchiangmai.com/rollback.sh"
 [ "$first" = 1 ] && rollback_hint="deploy/zuchiangmai.com/rollback.sh --to-v02"
-on_machine "smoke check on the live port" <<'REMOTE' || die "the live check failed; RUNBOOK.md 回滚: $rollback_hint"
+on_machine "smoke check on the live port" <<'REMOTE' || die "the live check failed; RUNBOOK.md \"Rollback\": $rollback_hint"
 cd /srv/pol
 node scripts/release-smoke.ts check http://127.0.0.1:8000 --directory "$DID_DIRECTORY" --headers --head ${UPGRADE:+--upgrade}
 # The iroh relay: running, answering on 127.0.0.1:3340, and the host's pass
@@ -772,6 +772,6 @@ if [ "$dry" = 1 ]; then
   echo "dry run: nothing was sent to the machine"
   exit 0
 fi
-curl -fsS -o /dev/null -w "page %{http_code}\n" "$SITE/" || die "$SITE/ does not answer; RUNBOOK.md 回滚: $rollback_hint"
-curl -fsS -o /dev/null -w "zu-svc %{http_code}\n" "$SITE/.well-known/zu-svc" || die "$SITE/.well-known/zu-svc does not answer; RUNBOOK.md 回滚: $rollback_hint"
+curl -fsS -o /dev/null -w "page %{http_code}\n" "$SITE/" || die "$SITE/ does not answer; RUNBOOK.md \"Rollback\": $rollback_hint"
+curl -fsS -o /dev/null -w "zu-svc %{http_code}\n" "$SITE/.well-known/zu-svc" || die "$SITE/.well-known/zu-svc does not answer; RUNBOOK.md \"Rollback\": $rollback_hint"
 echo "== $sha is live at $SITE; the previous release stays for: $rollback_hint"

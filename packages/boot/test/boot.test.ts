@@ -1,6 +1,7 @@
 import type { Context } from "cordis";
 import { afterEach, expect, test } from "vitest";
 import { type App, audit, BootError, boot, type ModuleTable, type Profile, REQUIRED } from "../src/index.ts";
+import { about as logAbout } from "../src/log.ts";
 
 let app: App | undefined;
 
@@ -24,6 +25,7 @@ test("REQUIRED keeps only kernel/platform rows and excludes views, apps, and ui"
   expect(REQUIRED.device).not.toContain("apps");
   expect(REQUIRED.page).toEqual([...REQUIRED.device, "ui-renderer", "locale", "ui-layout", "ui-city"]);
   expect(REQUIRED.page).not.toContain("ui");
+  expect(logAbout).toMatchObject({ title: "Log", summary: "Prints the log of this tree" });
 });
 
 test("device tree still boots with warnings when views or apps fails to start", async () => {
