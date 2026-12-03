@@ -609,3 +609,35 @@ test("the state file reads back what was written, and a broken one reads as empt
   store.write(st);
   expect(store.read()).toEqual(st);
 });
+
+test("nameless Social Layer owners and anonymous events fall back to the group name while keeping account ids", async () => {
+  const s = setup();
+  s.sola.add("401", 2, {
+    owner: { id: 42, nickname: "", name: "", image_url: "" },
+    event_roles: [],
+  });
+  s.sola.add("402", 3, {
+    owner: {},
+    event_roles: [],
+  });
+  s.follow();
+  s.grant();
+  expect(await s.job.round()).toMatchObject({ groups: 1, took: 2, fixed: 0, ok: true });
+
+  expect(body(s, "401")).toMatchObject({
+    srcHosts: [{ id: "42", name: "Builders", image: "", url: "https://sola.day/profile/42", own: true }],
+    src: { id: "401", group: "Builders", host: "Builders" },
+  });
+  expect(body(s, "402")).toMatchObject({
+    srcHosts: [{ id: "", name: "Builders", image: "", url: "" }],
+    src: { id: "402", group: "Builders", host: "Builders" },
+  });
+
+  (s.sola.events.get("401") as Record<string, unknown>).owner = { id: 42, nickname: "Real Name", image_url: "" };
+  s.tick();
+  expect(await s.job.round()).toMatchObject({ took: 0, fixed: 1, ok: true });
+  expect(body(s, "401")).toMatchObject({
+    srcHosts: [{ id: "42", name: "Real Name", image: "", url: "https://sola.day/profile/42", own: true }],
+    src: { id: "401", group: "Builders", host: "Real Name" },
+  });
+});

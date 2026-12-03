@@ -746,7 +746,7 @@ export function HostsPicker({
         <div className="ev-cohost-chips">
           {hosts.map((who) => {
             const handle = isAccountHost(who) ? handleOf(k, who) : undefined;
-            const removable = !(isAccountHost(who) && accountCount <= 1);
+            const removable = k.city?.reviewer ? hosts.length > 1 : !(isAccountHost(who) && accountCount <= 1);
             return (
               <span key={who} className="ev-cohost-chip">
                 <Mark who={who} size={18} />

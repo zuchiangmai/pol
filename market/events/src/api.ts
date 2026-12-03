@@ -907,7 +907,7 @@ export function eventsBundleOf(ctx: Ctx): {
       const on = withLive(capabilityIds(capabilities), fields.live);
       const { id } = await make(fields);
       const clean = fields.hosts === undefined ? [] : cleanHostEntries(fields.hosts);
-      const desired = clean.some(isAccountHost) ? clean : [me(), ...clean];
+      const desired = reviewer() && clean.length > 0 ? clean : clean.some(isAccountHost) ? clean : [me(), ...clean];
       const hosts = fields.hosts !== undefined && desired.length > 0 && (desired.length !== 1 || desired[0] !== me()) ? desired : null;
       return finish(id, hosts, on);
     },
@@ -931,7 +931,7 @@ export function eventsBundleOf(ctx: Ctx): {
       });
       const raw =
         fields.hosts !== undefined ? cleanHostEntries(fields.hosts) : cleanHostEntries([me(), ...like.hosts.filter((x) => x !== me())]);
-      const desired = raw.some(isAccountHost) ? raw : [me(), ...raw];
+      const desired = reviewer() && raw.length > 0 ? raw : raw.some(isAccountHost) ? raw : [me(), ...raw];
       return finish(id, desired.length !== 1 || desired[0] !== me() ? desired : null, on);
     },
     async edit(e, patch) {
@@ -939,7 +939,7 @@ export function eventsBundleOf(ctx: Ctx): {
       if (patch.hosts !== undefined) {
         const x = fresh(e);
         const clean = cleanHostEntries(patch.hosts);
-        const desired = clean.some(isAccountHost) ? clean : [me(), ...clean];
+        const desired = reviewer() && clean.length > 0 ? clean : clean.some(isAccountHost) ? clean : [me(), ...clean];
         if (!same(desired, x.hosts)) await HostLists.put(ctx.store, { key: x.id, to: x.polis, body: { hosts: desired } });
       }
       await load();

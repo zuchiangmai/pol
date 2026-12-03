@@ -13,7 +13,8 @@ type Props = Pick<PageProps, "k" | "e" | "run">;
 export function HostList({ k, e, run }: Props): ReactNode {
   const { t } = k;
   const hosts = e.hosts;
-  const canEdit = isHost(e, k.me) && k.closed === undefined;
+  const byReviewer = k.city?.reviewer === true;
+  const canEdit = (isHost(e, k.me) || byReviewer) && k.closed === undefined;
   const accountCount = hosts.filter(isAccountHost).length;
   const [adding, setAdding] = useState(false);
   const set = (list: readonly string[]): (() => void) => run(() => k.a.setHosts(e, list));
@@ -31,7 +32,7 @@ export function HostList({ k, e, run }: Props): ReactNode {
       <ul className="plain ev-hosts-list">
         {hosts.map((who) => {
           const handle = isAccountHost(who) ? handleOf(k, who) : undefined;
-          const removable = canEdit && !(isAccountHost(who) && accountCount <= 1);
+          const removable = canEdit && (byReviewer ? hosts.length > 1 : !(isAccountHost(who) && accountCount <= 1));
           const addr = isAccountHost(who) ? (handle ? `/@${handle}` : `/@${who}`) : "";
           return (
             <li key={who}>

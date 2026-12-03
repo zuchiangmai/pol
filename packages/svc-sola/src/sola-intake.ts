@@ -120,14 +120,15 @@ function dayIn(ms: number, tz: string): string {
   return `${get("year")}-${get("month")}-${get("day")}`;
 }
 
-function cleanHosts(list: readonly SourceHost[]): SourceHost[] {
+function cleanHosts(list: readonly SourceHost[], fallback = ""): SourceHost[] {
   const out: SourceHost[] = [];
   const seen = new Set<string>();
+  const fb = fallback.slice(0, 120).trim();
   for (const h of list) {
-    const name = h.name.slice(0, 120).trim();
     const id = SID.test(h.id) ? h.id : "";
+    const name = (h.name.slice(0, 120).trim() || (id ? fb : "")).slice(0, 120).trim();
     const k = id ? `i:${id}` : `n:${name}`;
-    if (!name || seen.has(k)) continue;
+    if ((!name && !id) || seen.has(k)) continue;
     seen.add(k);
     out.push({ id, name, image: https(h.image), url: https(h.url), ...(h.own === true && id ? { own: true } : {}) });
     if (out.length === 8) break;
@@ -135,7 +136,7 @@ function cleanHosts(list: readonly SourceHost[]): SourceHost[] {
   return out;
 }
 
-function hostsOf(x: Record<string, unknown>, web: string): SourceHost[] {
+function hostsOf(x: Record<string, unknown>, web: string, fallback = ""): SourceHost[] {
   const roles = (Array.isArray(x.event_roles) ? x.event_roles : []).map(asObject).filter((r) => r !== undefined);
   const named =
     roles.find((r) => r.role === "custom_host" && str(r.display_name)) ?? roles.find((r) => r.role === "group_host" && str(r.display_name));
@@ -143,15 +144,17 @@ function hostsOf(x: Record<string, unknown>, web: string): SourceHost[] {
   const profile = (id: string) => `${web.replace(/\/$/, "")}/profile/${encodeURIComponent(id)}`;
   const out: SourceHost[] = [];
   if (named) out.push({ id: "", name: str(named.display_name), image: imageOf(named.image_url), url: "" });
-  else if (o && (str(o.nickname) || str(o.name))) {
+  else if (o) {
     const id = account(o.id);
-    out.push({ id, name: str(o.nickname) || str(o.name), image: imageOf(o.image_url), url: id ? profile(id) : "", own: true });
+    const name = str(o.nickname) || str(o.name);
+    if (name || id) out.push({ id, name: name || fallback, image: imageOf(o.image_url), url: id ? profile(id) : "", own: true });
   }
   for (const r of roles) {
     const id = r.role === "co_host" && r.item_type === "User" ? account(r.item_id) : "";
-    if (id && str(r.display_name)) out.push({ id, name: str(r.display_name), image: imageOf(r.image_url), url: profile(id) });
+    const name = str(r.display_name);
+    if (id && (name || fallback)) out.push({ id, name: name || fallback, image: imageOf(r.image_url), url: profile(id) });
   }
-  return cleanHosts(out);
+  return cleanHosts(out, fallback);
 }
 
 /** An event as Social Layer answers it, read as the intake uses it (V0.2's event_of); undefined when it is not one. */
@@ -164,14 +167,16 @@ export function remoteOf(v: unknown, web: string): Remote | undefined {
   const end = msOf(x.end_time);
   const roles = (Array.isArray(x.event_roles) ? x.event_roles : []).map(asObject).filter((r) => r !== undefined);
   const owner = asObject(x.owner) ?? {};
+  const g = asObject(x.group) ?? {};
+  const groupLabel = str(g.nickname) || str(g.name);
   const host =
     str(roles.find((r) => r.role === "custom_host" && str(r.display_name))?.display_name) ||
     str(roles.find((r) => r.role === "group_host" && str(r.display_name))?.display_name) ||
     str(owner.nickname) ||
-    str(owner.name);
+    str(owner.name) ||
+    groupLabel;
   const venue = asObject(x.venue) ?? {};
   const place = asObject(x.place) ?? {};
-  const g = asObject(x.group) ?? {};
   const tz = str(x.timezone) && zoneOk(str(x.timezone)) ? str(x.timezone) : "UTC";
   const cap = x.max_participant;
   return {
@@ -185,12 +190,12 @@ export function remoteOf(v: unknown, web: string): Remote | undefined {
     venueId: account(venue.id),
     url: `${web.replace(/\/$/, "")}/event/detail/${encodeURIComponent(id)}`,
     host: host.slice(0, 120),
-    group: { id: ident(g.id), name: str(g.name), nickname: str(g.nickname) || str(g.name) },
+    group: { id: ident(g.id), name: str(g.name), nickname: groupLabel },
     series: x.recurring_id ? ident(x.recurring_id) : "",
     cancelled: x.status === "cancelled",
     image: imageOf(x.image_url),
     plan: typeof cap === "number" && Number.isSafeInteger(cap) && cap >= 1 ? cap : null,
-    hosts: hostsOf(x, web),
+    hosts: hostsOf(x, web, groupLabel),
     full: Array.isArray(x.event_roles),
     owner: [account(owner.id), str(owner.nickname) || str(owner.name), imageOf(owner.image_url)].join("|"),
     ...(str(x.external_url) ? { external: str(x.external_url).slice(0, 2000) } : {}),
@@ -291,9 +296,19 @@ function resolveSpace(venueId: string, rawPlace: string, index: SpaceIndex): Spa
   return { place: rawPlace };
 }
 
+function resolvedHostsOf(raw: readonly SourceHost[], fallback: string): SourceHost[] {
+  const cleaned = cleanHosts(raw, fallback);
+  if (cleaned.length > 0) return cleaned;
+  const fb = fallback.slice(0, 120).trim();
+  return fb ? [{ id: "", name: fb, image: "", url: "" }] : [];
+}
+
 function snapshot(x: Remote, group: { id: string; name: string }, now: number, resolved: SpaceMatch): ValueMap {
   const f = formOf(x);
-  const hosts = cleanHosts(x.hosts);
+  const groupLabel = (group.name || x.group.nickname || x.group.name).slice(0, 200);
+  const fallback = groupLabel || FROM;
+  const hosts = resolvedHostsOf(x.hosts, fallback);
+  const hostLabel = (x.host || hosts[0]?.name || fallback).slice(0, 200);
   return {
     title: f.title,
     start: f.start,
@@ -322,8 +337,8 @@ function snapshot(x: Remote, group: { id: string; name: string }, now: number, r
       from: FROM,
       id: x.id,
       url: x.url.slice(0, 2000),
-      group: (group.name || x.group.nickname || x.group.name).slice(0, 200),
-      host: x.host.slice(0, 200),
+      group: groupLabel,
+      host: hostLabel,
       seen: now,
       gid: group.id,
       ...(x.series ? { series: x.series } : {}),
@@ -442,16 +457,39 @@ function activeGroups(o: Pick<IntakeOptions, "city" | "reviewerAt" | "records">)
   return out;
 }
 
-function currentBody(event: Rec, edits: readonly Rec[], lists: readonly Rec[], office: ReadonlySet<string>): Record<string, unknown> {
+function linkedAccountsOf(records: readonly Rec[], office: ReadonlySet<string>): ReadonlyMap<string, string> {
+  const out = new Map<string, string>();
+  for (const [id, r] of newestBy(records, inOffice(office))) {
+    const who = str(r.body.who);
+    if (r.body.on === true && who.startsWith("did:")) out.set(id, who);
+  }
+  return out;
+}
+
+function currentBody(
+  event: Rec,
+  edits: readonly Rec[],
+  lists: readonly Rec[],
+  office: ReadonlySet<string>,
+  linked: ReadonlyMap<string, string>,
+): Record<string, unknown> {
   const ref = `${event.by}~${event.key}`;
-  const turns: { at: number; hosts: readonly string[] }[] = [{ at: Number.NEGATIVE_INFINITY, hosts: [event.by] }];
-  let cur: readonly string[] = [event.by];
+  const rawSrcHosts = Array.isArray(event.body.srcHosts) ? event.body.srcHosts : [];
+  const initHosts: string[] = [];
+  for (const item of rawSrcHosts) {
+    const h = asObject(item);
+    const id = h ? account(h.id) : "";
+    const did = id ? linked.get(id) : undefined;
+    if (did && !initHosts.includes(did)) initHosts.push(did);
+  }
+  let cur: readonly string[] = srcOf(event.body) ? initHosts : [event.by];
+  const turns: { at: number; hosts: readonly string[] }[] = [{ at: Number.NEGATIVE_INFINITY, hosts: cur }];
   for (const l of lists.filter((x) => x.key === ref).sort((a, b) => a.at - b.at || compareCid(a.cid, b.cid))) {
     const named = [
       ...new Set((Array.isArray(l.body.hosts) ? l.body.hosts : []).filter((x): x is string => typeof x === "string" && x !== "")),
     ];
-    if (l.by === event.by && cur.includes(event.by)) cur = [...new Set([event.by, ...named])];
-    else if (office.has(l.by)) cur = named;
+    if (office.has(l.by)) cur = named;
+    else if (l.by.startsWith("did:") && cur.includes(l.by)) cur = named.some((x) => x.startsWith("did:")) ? named : [l.by, ...named];
     else continue;
     turns.push({ at: l.at, hosts: cur });
   }
@@ -566,10 +604,11 @@ export function intake(o: IntakeOptions) {
 
         const edits = o.records("ev/edit");
         const lists = o.records("ev/hosts");
+        const linked = linkedAccountsOf(o.records("sola/account"), office);
         for (const e of o.records("ev/event")) {
           const src = srcOf(e.body);
           if (e.by !== o.city || !src || src.gid !== g.id || binned.has(`${e.by}~${e.key}`)) continue;
-          const body = currentBody(e, edits, lists, office);
+          const body = currentBody(e, edits, lists, office, linked);
           if (body.state === "removed") continue;
           const sid = src.id as string;
           const cancelledHere = body.cancelled === true || body.state === "cancelled";
@@ -611,6 +650,7 @@ export function intake(o: IntakeOptions) {
               }
             }
           }
+          let nextHostLabel: string | undefined;
           if (x !== "gone" && saw.owner !== was.owner) {
             let hosts: SourceHost[] | undefined;
             if (!saw.cancelled && !cancel) {
@@ -619,7 +659,12 @@ export function intake(o: IntakeOptions) {
                 budget.hosts--;
                 full = await whole(sid);
               }
-              if (full !== undefined && full !== "gone") hosts = full.hosts;
+              if (full !== undefined && full !== "gone") {
+                const groupLabel = (g.name || full.group.nickname || full.group.name).slice(0, 200);
+                const fallback = groupLabel || FROM;
+                hosts = resolvedHostsOf(full.hosts, fallback);
+                nextHostLabel = (full.host || hosts[0]?.name || fallback).slice(0, 200);
+              }
             }
             if (hosts === undefined) {
               if (was.owner === undefined) delete saw.owner;
@@ -631,7 +676,11 @@ export function intake(o: IntakeOptions) {
             continue;
           }
           const baseSrc = asObject(body.src ?? e.body.src) ?? {};
-          const nextSrc = x !== "gone" && x.venueId ? { ...baseSrc, venueId: x.venueId } : baseSrc;
+          const nextSrc: Record<string, unknown> = {
+            ...baseSrc,
+            ...(x !== "gone" && x.venueId ? { venueId: x.venueId } : {}),
+            ...(nextHostLabel !== undefined && change.srcHosts !== undefined ? { host: nextHostLabel } : {}),
+          };
           const next: Record<string, unknown> = { ...body, src: nextSrc };
           if (cancel) Object.assign(next, { cancelled: true, state: "cancelled", stateFrom: FROM });
           else {

@@ -105,6 +105,11 @@ export function drift(e: SolaEvent, x: Peeked | null | undefined): SolaDrift | n
   if (x.tz && x.tz !== e.tz) d.tz = x.tz;
   if (x.plan !== undefined && (x.plan ?? null) !== (e.plan ?? null)) d.plan = x.plan ?? null;
   if (x.image !== undefined && (x.image || "") !== (e.image || "")) d.image = x.image || "";
-  if (x.full && JSON.stringify(x.hosts || []) !== JSON.stringify(e.srcHosts || [])) d.srcHosts = (x.hosts || []) as SolaHost[];
+  if (x.full) {
+    const fallback = (e.src?.group || x.group.nickname || x.group.name || "Social Layer").trim();
+    const raw = (x.hosts || []).map((h) => (h.name.trim() ? h : { ...h, name: fallback }));
+    const nextHosts: SolaHost[] = raw.length > 0 ? raw : fallback ? [{ id: "", name: fallback, image: "", url: "" }] : [];
+    if (JSON.stringify(nextHosts) !== JSON.stringify(e.srcHosts || [])) d.srcHosts = nextHosts;
+  }
   return Object.keys(d).length ? d : null;
 }

@@ -760,3 +760,68 @@ test("setFeatured refuses non-office residents and orders featured exhibits firs
   expect(gardenNow(coordModel).exhibits.map((e) => e.handle)).toEqual(["ada", "eve"]);
   expect(gardenNow(coordModel).exhibits[0]?.featured).toBe(true);
 });
+
+test("hostedEvents excludes events handed off via ev/hosts or imported from Social Layer, and includes sola/account linked events", async () => {
+  const device = start(garden, {
+    me: "did:zu:ada",
+    residents: ["did:zu:ada", "did:zu:bob"],
+    roles: ["curator"],
+  });
+  device.seed("did:zu:ada", {
+    type: "ev/event",
+    key: "ev-mine",
+    to: CITY,
+    body: { title: "我自己的活动", start: 1_796_500_000_000, end: 1_796_507_200_000, place: "4Seas", about: "" },
+  });
+  device.seed("did:zu:ada", {
+    type: "ev/event",
+    key: "ev-proxy",
+    to: CITY,
+    body: { title: "帮别人建的活动", start: 1_796_600_000_000, end: 1_796_607_200_000, place: "4Seas", about: "" },
+  });
+  device.seed("did:zu:ada", {
+    type: "ev/hosts",
+    key: "did:zu:ada~ev-proxy",
+    to: CITY,
+    body: { hosts: ["did:zu:bob"] },
+  });
+  device.seed("did:zu:ada", {
+    type: "ev/event",
+    key: "sola-other",
+    to: CITY,
+    body: {
+      title: "代同步的外部活动",
+      start: 1_796_700_000_000,
+      end: 1_796_707_200_000,
+      place: "4Seas",
+      about: "",
+      src: { from: "Social Layer", id: "other", group: "4Seas", host: "4Seas" },
+      srcHosts: [{ id: "u99", name: "4Seas", image: "", url: "https://app.sola.day/profile/u99", own: true }],
+    },
+  });
+  device.seed(CITY, {
+    type: "ev/event",
+    key: "sola-linked",
+    to: CITY,
+    body: {
+      title: "绑到我账号的外部活动",
+      start: 1_796_800_000_000,
+      end: 1_796_807_200_000,
+      place: "4Seas",
+      about: "",
+      src: { from: "Social Layer", id: "linked", group: "4Seas", host: "Ada SL" },
+      srcHosts: [{ id: "u1", name: "Ada SL", image: "", url: "https://app.sola.day/profile/u1", own: true }],
+    },
+  });
+  device.seed("did:zu:ada", {
+    type: "sola/account",
+    key: "u1",
+    to: CITY,
+    body: { from: "Social Layer", who: "did:zu:ada", on: true },
+  });
+
+  const model = await modelOf(device);
+  await model.openStudio();
+  await settle();
+  expect(gardenNow(model).hostedEvents.map((e) => e.title)).toEqual(["绑到我账号的外部活动", "我自己的活动"]);
+});

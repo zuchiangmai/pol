@@ -370,3 +370,47 @@ describe("drafts kept on this device for the trip to the workshop", () => {
     expect((await api.draft("new")).length).toBe(DRAFT_MAX);
   });
 });
+
+describe("proxy creation and imported Social Layer host attribution", () => {
+  test("a reviewer creating an event for a plain display-name host is not forced onto ev/hosts", async () => {
+    const device = start(events, { me: HOST, residents: [HOST], roles: ["curator"], now: NOW, offline: true });
+    const api = await modelOn(device);
+    const { id } = await api.create({
+      title: "外部嘉宾分享",
+      place: "4Seas",
+      start: NOW + 24 * HOUR,
+      hosts: ["清迈独立乐手"],
+    });
+    expect(one(api, id).hosts).toEqual(["清迈独立乐手"]);
+  });
+
+  test("imported events attribute hosts via sola/account rather than the importer", async () => {
+    const device = start(events, { me: HOST, residents: [HOST, COHOST], roles: ["curator"], now: NOW });
+    device.seed(HOST, {
+      type: "ev/event",
+      key: "sola-55",
+      to: CITY,
+      at: NOW - 60_000,
+      body: {
+        title: "外部活动",
+        start: NOW + 24 * HOUR,
+        end: NOW + 26 * HOUR,
+        place: "4Seas",
+        about: "",
+        src: { from: "Social Layer", id: "55", group: "4Seas", host: "4Seas" },
+        srcHosts: [{ id: "u55", name: "4Seas", image: "", url: "https://app.sola.day/profile/u55", own: true }],
+      },
+    });
+    device.seed(HOST, {
+      type: "sola/account",
+      key: "u55",
+      to: CITY,
+      at: NOW - 30_000,
+      body: { from: "Social Layer", who: COHOST, on: true },
+    });
+    const api = await modelOn(device);
+    const ev = one(api, `${HOST}~sola-55`);
+    expect(ev.hosts).toEqual([COHOST]);
+    expect(ev.srcHosts[0]?.who).toBe(COHOST);
+  });
+});

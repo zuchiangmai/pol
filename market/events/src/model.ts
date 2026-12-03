@@ -312,6 +312,7 @@ export interface EvSrcHost {
   readonly image: string;
   readonly url: string;
   readonly own?: boolean;
+  readonly who?: string;
 }
 
 /** Where an event taken in from another platform came from (V0.2's src); null for the city's own. */

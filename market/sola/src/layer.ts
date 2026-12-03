@@ -68,21 +68,29 @@ const placeKey = (place: string): string =>
 const str = (v: unknown, max: number): string => (typeof v === "string" ? v.slice(0, max) : "");
 const https = (v: unknown): string => (typeof v === "string" && HTTPS.test(v) ? v : "");
 
-function cleanHosts(list: unknown): SolaHost[] {
+function cleanHosts(list: unknown, fallback = ""): SolaHost[] {
   const out: SolaHost[] = [];
   const seen = new Set<string>();
+  const fb = fallback.slice(0, 120).trim();
   for (const x of Array.isArray(list) ? list : []) {
     if (!x || typeof x !== "object") continue;
     const h = x as Record<string, unknown>;
-    const name = str(h.name, 120).trim();
     const id = typeof h.id === "string" && SID.test(h.id) ? h.id : "";
+    const name = (str(h.name, 120).trim() || (id ? fb : "")).slice(0, 120).trim();
     const k = id ? `i:${id}` : `n:${name}`;
-    if (!name || seen.has(k)) continue;
+    if ((!name && !id) || seen.has(k)) continue;
     seen.add(k);
     out.push({ id, name, image: https(h.image), url: https(h.url), ...(h.own === true && id ? { own: true } : {}) });
     if (out.length === SRC_HOSTS_MAX) break;
   }
   return out;
+}
+
+function resolvedHostsOf(list: unknown, fallback: string): SolaHost[] {
+  const cleaned = cleanHosts(list, fallback);
+  if (cleaned.length > 0) return cleaned;
+  const fb = fallback.slice(0, 120).trim();
+  return fb ? [{ id: "", name: fb, image: "", url: "" }] : [];
 }
 
 function sourceOf(v: unknown): SolaSource | null {
@@ -186,6 +194,10 @@ function snapshot(
   const start = x.start;
   const title = (x.title || FROM).trim().slice(0, 80) || FROM;
   const resolved = resolveRemoteSpace(x, rule, spaces);
+  const groupLabel = (x.group.nickname || x.group.name).slice(0, 200);
+  const fallback = groupLabel || FROM;
+  const hosts = resolvedHostsOf(x.hosts, fallback);
+  const hostLabel = (x.host || hosts[0]?.name || fallback).slice(0, 200);
   return {
     title,
     start,
@@ -196,13 +208,13 @@ function snapshot(
     ...(x.tz ? { tz: x.tz.slice(0, 64) } : {}),
     ...(x.plan != null ? { plan: x.plan } : {}),
     ...(x.image ? { image: x.image } : {}),
-    ...(x.hosts.length ? { srcHosts: cleanHosts(x.hosts).map((h) => ({ ...h })) } : {}),
+    ...(hosts.length ? { srcHosts: hosts.map((h) => ({ ...h })) } : {}),
     src: {
       from: FROM,
       id: x.id,
       url: x.url.slice(0, 2000),
-      group: (x.group.nickname || x.group.name).slice(0, 200),
-      host: x.host.slice(0, 200),
+      group: groupLabel,
+      host: hostLabel,
       seen: now,
       ...(x.group.id ? { gid: x.group.id } : {}),
       ...(x.series ? { series: x.series } : {}),
@@ -905,9 +917,16 @@ export function layerOf(ctx: Ctx): LayerPart {
         if (cancelled) Object.assign(next, { cancelled: true, stateFrom: FROM });
         else {
           if (restore) Object.assign(next, { cancelled: false, stateFrom: FROM });
+          const fallback = (e.src?.group || FROM).slice(0, 200);
           for (const [k, v] of Object.entries(edit)) {
             if (v === null || v === undefined) delete next[k];
-            else next[k] = k === "srcHosts" ? cleanHosts(v).map((h) => ({ ...h })) : v;
+            else if (k === "srcHosts") {
+              const hosts = resolvedHostsOf(v, fallback);
+              next[k] = hosts.map((h) => ({ ...h }));
+              if (next.src && typeof next.src === "object" && hosts[0]?.name) {
+                next.src = { ...(next.src as Record<string, unknown>), host: hosts[0].name.slice(0, 200) };
+              }
+            } else next[k] = v;
           }
           if (next.end === undefined) next.end = (next.start as number) + EVENT_SPAN_MS;
         }

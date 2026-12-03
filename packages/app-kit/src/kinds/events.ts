@@ -460,6 +460,42 @@ export function newestByReviewers<T>(city: CityView, items: readonly Item<T>[]):
  */
 export const IntakeGrants = record("sola/auto", s.object({ on: s.boolean(), key: s.optional(s.string(512)) }));
 
+const SourceAccountBody = s.object({ from: s.string(40), who: s.string(512), on: s.boolean() });
+export type SourceAccountBody = Infer<typeof SourceAccountBody>;
+
+/** Links an external platform account id (such as a Social Layer user id) to a resident DID. */
+export const SourceAccounts = record("sola/account", SourceAccountBody);
+
+/** Active external-account-to-resident DID mappings signed by reviewers (newest per account id). */
+export function linkedSourceAccounts(
+  city: CityView,
+  accounts: readonly Item<SourceAccountBody>[],
+  links: V02Links = NO_LINKS,
+): ReadonlyMap<string, string> {
+  const out = new Map<string, string>();
+  for (const [id, rec] of newestByReviewers(city, accounts)) {
+    const who = links.did(rec.body.who);
+    if (rec.body.on === true && isAccountHost(who)) out.set(id, who);
+  }
+  return out;
+}
+
+/** Resident DIDs matched from an imported event's `srcHosts` through `sola/account` mappings. */
+export function sourceLinkedHosts(body: EventBody, linked?: ReadonlyMap<string, string>): string[] {
+  if (!body.src || !linked || linked.size === 0) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const h of body.srcHosts ?? []) {
+    if (!h.id) continue;
+    const did = linked.get(h.id);
+    if (did && !seen.has(did)) {
+      seen.add(did);
+      out.push(did);
+    }
+  }
+  return out;
+}
+
 /**
  * Whether an event the city itself signed is on the calendar without a review: it was taken in from a Social Layer
  * group, and the intake grant for that group holds, that is, the newest sola/auto for the group by someone who could
@@ -483,14 +519,21 @@ export interface HostTurn {
 }
 
 /**
- * The event's host list over time. It starts as its creator alone; an ev/hosts
- * record counts when any current account host on the list signs it (keeping at
- * least one account host), or when someone who may review the city's events
- * signs it (taken as written). Plain non-DID entries are display-only names.
+ * The event's host list over time. Native events start with their creator alone;
+ * imported events (`body.src`) start with resident DIDs linked via `sola/account`
+ * (or empty when none are linked, never the importer). An ev/hosts record counts
+ * when any current account host on the list signs it (keeping at least one
+ * account host), or when someone who may review the city's events signs it
+ * (taken as written). Plain non-DID entries are display-only names.
  */
-export function hostsOf(event: Item<EventBody>, lists: readonly Item<HostsBody>[], reviewers: ReadonlySet<string>): HostTurn[] {
+export function hostsOf(
+  event: Item<EventBody>,
+  lists: readonly Item<HostsBody>[],
+  reviewers: ReadonlySet<string>,
+  linked?: ReadonlyMap<string, string>,
+): HostTurn[] {
   const id = ref(event.by, event.key);
-  let cur: readonly string[] = [event.by];
+  let cur: readonly string[] = event.body.src ? sourceLinkedHosts(event.body, linked) : [event.by];
   const turns: HostTurn[] = [{ at: Number.NEGATIVE_INFINITY, by: event.by, hosts: cur }];
   const mine = lists.filter((l) => l.key === id).sort((a, b) => a.at - b.at || compareCid(a.cid, b.cid));
   for (const list of mine) {
@@ -639,6 +682,7 @@ export function calendar(
     readonly links?: V02Links;
     readonly listedBefore?: (event: Item<EventBody>) => boolean;
     readonly grants?: readonly Item<{ on: boolean; key?: string }>[];
+    readonly accounts?: readonly Item<SourceAccountBody>[];
     readonly allowVisitors?: boolean;
     readonly verifiedHosts?: ReadonlySet<string>;
     readonly verifiedHostSince?: ReadonlyMap<string, number>;
@@ -649,6 +693,7 @@ export function calendar(
   const residents = new Set(city.residents);
   const bin = binnedOf(more.trash ?? [], mayReview);
   const links = more.links ?? NO_LINKS;
+  const linked = linkedSourceAccounts(city, more.accounts ?? NONE, links);
   const hostsBy = byKey(more.hosts ?? []);
   const editsBy = byKey(more.edits ?? []);
   const reviewsBy = byKey(reviews);
@@ -662,7 +707,7 @@ export function calendar(
       const id = ref(event.by, event.key);
       const archived = event.archived === true;
       if (archived && event.listed !== true) return undefined;
-      const turns = hostsOf(event, hostsBy.get(id) ?? NONE, mayReview);
+      const turns = hostsOf(event, hostsBy.get(id) ?? NONE, mayReview, linked);
       const { body } = archived ? { body: event.body } : bodyOf(event, editsBy.get(id) ?? NONE, turns);
       if (body.state === "removed") return undefined;
       const binned = bin.get(id);
@@ -751,6 +796,7 @@ export interface EventRecords {
   /** ev/trash, with V0.2's takings-off. */
   readonly trash: readonly Item<TrashBody>[];
   readonly grants: readonly Item<{ on: boolean; key?: string }>[];
+  readonly accounts?: readonly Item<SourceAccountBody>[];
   readonly policies: readonly Item<{ allowVisitors: boolean }>[];
 }
 
@@ -777,6 +823,7 @@ export function eventRecordsOf(
     hosts: v02.with(HostLists, of(HostLists)),
     trash: v02.with(Trash, of(Trash)),
     grants: of(IntakeGrants),
+    accounts: of(SourceAccounts),
     policies: of(VisitorPolicy).filter((p) => p.key === "policy"),
   };
 }
@@ -800,6 +847,7 @@ export function calendarOf(
     links: r.v02.links,
     listedBefore: (event) => r.v02.listedBefore(event),
     grants: r.grants,
+    ...(r.accounts ? { accounts: r.accounts } : {}),
     allowVisitors: visitorsAllowed(city, r.policies),
     ...(options?.keepBinned ? { keepBinned: true } : {}),
     ...(options?.verifiedHosts ? { verifiedHosts: options.verifiedHosts } : {}),
@@ -810,6 +858,7 @@ export function calendarOf(
 /** Per-event DIDs whose host check-in carry an undo record (`ev/seen { undo: true }`). */
 export function uncheckedOf(city: CityView, r: EventRecords): ReadonlyMap<string, ReadonlySet<string>> {
   const reviewers = reviewersOf(city);
+  const linked = linkedSourceAccounts(city, r.accounts ?? NONE, r.v02.links);
   const hostsBy = byKey(r.hosts);
   const seenBy = seenByEvent(r.seen.filter((x) => x.body.undo === true));
   const out = new Map<string, Set<string>>();
@@ -817,7 +866,7 @@ export function uncheckedOf(city: CityView, r: EventRecords): ReadonlyMap<string
     const id = ref(event.by, event.key);
     const undos = seenBy.get(id);
     if (!undos) continue;
-    const turns = hostsOf(event, hostsBy.get(id) ?? NONE, reviewers);
+    const turns = hostsOf(event, hostsBy.get(id) ?? NONE, reviewers, linked);
     for (const x of undos) {
       const own = x.body.event === undefined ? x.by === event.by && x.key.startsWith(`${event.key}~`) : x.body.event === id;
       if (!own || !hostAt(turns, x.by, x.at)) continue;
@@ -884,6 +933,7 @@ export function capabilitiesFromHeld(
   const byType = heldByType(held);
   const r = eventRecordsOf(held, city.did, v02, byType);
   const reviewers = reviewersOf(city);
+  const linked = linkedSourceAccounts(city, r.accounts ?? NONE, r.v02.links);
   const hostsBy = byKey(r.hosts);
   const editsBy = byKey(r.edits);
   const recordsBy = groupBy(parseHeld(byType.get(EventCapabilities.type) ?? NONE, EventCapabilities, city.did), (c) => c.body.event);
@@ -903,7 +953,7 @@ export function capabilitiesFromHeld(
     const id = ref(event.by, event.key);
     const archived = event.archived === true;
     if (archived && event.listed !== true) continue;
-    const turns = hostsOf(event, hostsBy.get(id) ?? NONE, reviewers);
+    const turns = hostsOf(event, hostsBy.get(id) ?? NONE, reviewers, linked);
     const { body } = archived ? { body: event.body } : bodyOf(event, editsBy.get(id) ?? NONE, turns);
     out.set(
       id,
@@ -927,7 +977,7 @@ export function capabilitiesFromHeld(
  */
 export async function readCalendar(store: AppServices["store"], city: CityView, v02?: V02Archive): Promise<Happening[]> {
   const to = city.did;
-  const [events, joins, seen, selfCheckins, decisions, reviews, edits, hosts, trash, old, grants, policies] = await Promise.all([
+  const [events, joins, seen, selfCheckins, decisions, reviews, edits, hosts, trash, old, grants, accounts, policies] = await Promise.all([
     Events.list(store, { to }),
     Joins.list(store, { to }),
     Seen.list(store, { to }),
@@ -939,6 +989,7 @@ export async function readCalendar(store: AppServices["store"], city: CityView, 
     Trash.list(store, { to }),
     v02 ?? readV02(store, to, ["ev/*"]),
     IntakeGrants.list(store, { to }),
+    SourceAccounts.list(store, { to }),
     VisitorPolicy.list(store, { to, key: "policy" }),
   ]);
   return calendar(city, old.with(Events, events), old.with(Joins, joins), seen, reviews, {
@@ -950,11 +1001,12 @@ export async function readCalendar(store: AppServices["store"], city: CityView, 
     links: old.links,
     listedBefore: (event) => old.listedBefore(event),
     grants,
+    accounts,
     allowVisitors: visitorsAllowed(city, policies),
   });
 }
 
-const isEventHeldType = (type: string): boolean => type.startsWith("ev/") || type === "v02/link";
+const isEventHeldType = (type: string): boolean => type.startsWith("ev/") || type === "v02/link" || type === SourceAccounts.type;
 
 /** The held records of a `latest()` table, in the text order of their CIDs, each CID encoded once already at fold time. */
 export function heldInCidOrder(state: Paths<HeldRecord>): HeldRecord[] {
@@ -965,7 +1017,8 @@ export function heldInCidOrder(state: Paths<HeldRecord>): HeldRecord[] {
 }
 
 /**
- * Pure order-invariant fold of the city's event records (`ev/*`) and its V0.2 links, as held records sorted by CID:
+ * Pure order-invariant fold of the city's event records (`ev/*`), Social Layer account links (`sola/account`),
+ * and its V0.2 links, as held records sorted by CID:
  * an app that only needs the city's events registers this under its own `key` and reads them with calendarFromHeld.
  */
 export function eventHeldUnit(city: string, key: string): Unit<Paths<HeldRecord>, readonly HeldRecord[]> {
@@ -973,9 +1026,10 @@ export function eventHeldUnit(city: string, key: string): Unit<Paths<HeldRecord>
     key,
     reads: [
       { to: city, type: "ev/*" },
+      { to: city, type: SourceAccounts.type },
       { to: city, by: city, type: "v02/link" },
     ],
-    version: 1,
+    version: 2,
     init: () => EMPTY_PATHS,
     apply(state, rec, draft) {
       if (rec.header.to !== city || !isEventHeldType(rec.header.type)) return state;

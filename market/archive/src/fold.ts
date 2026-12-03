@@ -275,7 +275,6 @@ function reportsOf(
   const reviewers = new Set([...city.coordinators, ...(city.reviewers ?? [])]);
   const modsOf = (ev: Happening): Set<string> => {
     const out = new Set<string>(ev.hosts ?? [ev.host]);
-    out.add(ev.host);
     for (const m of ev.body.mods ?? []) out.add(m);
     for (const r of reviewers) out.add(r);
     return out;
@@ -827,7 +826,7 @@ function mayPut(c: ArcChan, who: string, residents: ReadonlySet<string>, coordin
   if (c.kind === "event") {
     const e = c.ev;
     if (!e) return false;
-    if (e.host === who || e.hosts?.includes(who) || e.going.has(who) || e.here.has(who) || coordinators.has(who)) return true;
+    if ((e.hosts ?? [e.host]).includes(who) || e.going.has(who) || e.here.has(who) || coordinators.has(who)) return true;
     return residents.has(who);
   }
   return c.by === who || (c.status === "open" && (c.city === "" || residents.has(who)));
@@ -843,7 +842,7 @@ function submits(w: World, b: ArcBlock): boolean {
   });
 }
 
-const hostsChan = (c: ArcChan, who: string): boolean => !!c.ev && (c.ev.host === who || !!c.ev.hosts?.includes(who));
+const hostsChan = (c: ArcChan, who: string): boolean => !!c.ev && (c.ev.hosts ?? [c.ev.host]).includes(who);
 
 const cityOf = (w: World): { residents: ReadonlySet<string>; coordinators: ReadonlySet<string> } => {
   const c = w.cities.get(w.city.did);
