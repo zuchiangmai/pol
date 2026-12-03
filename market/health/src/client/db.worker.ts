@@ -111,9 +111,11 @@ async function start(uid: string, hexkey: string, check: boolean) {
     const db = openWasm(sqlite3, { filename: "file:/health.db", hexkey, baseVfs: "health" });
     openDb = db;
     lap("decrypt");
-    gate = checkGate(() => quickCheck(db), check);
     const version = Number(db.all<{ user_version: number }>("PRAGMA user_version")[0]?.user_version ?? 0);
-    if (version < 3 && damaged(gate.run())) return;
+    const crashed = version > 0 && db.all("SELECT 1 FROM import WHERE status = 'running' LIMIT 1").length > 0;
+    const first = version < 3 || crashed;
+    if (first && damaged(quickCheck(db))) return;
+    gate = checkGate(() => quickCheck(db), check && !first);
     openPrepared(db);
     lap("prepare");
     const files: PlainFiles = {
