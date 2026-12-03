@@ -460,6 +460,24 @@ describe("consultation tools and the turn loop (§7)", () => {
     }
   });
 
+  it("a day that is 25 hours long because the clocks go back is asked for whole", async () => {
+    const tz = process.env.TZ;
+    process.env.TZ = "America/New_York";
+    try {
+      const asked: { from: number; to: number }[] = [];
+      const db: ToolDb = { ...toolDb(), aiObservations: async (a) => (asked.push(a), []) };
+      await createToolbox(db, () => NOW).run(
+        "query_health_indicators",
+        JSON.stringify({ keywords: ["glucose"], from: "2026-11-01", to: "2026-11-01" }),
+      );
+      expect(asked[0]?.from).toBe(Date.UTC(2026, 10, 1, 4));
+      expect(asked[0]?.to).toBe(Date.UTC(2026, 10, 2, 5));
+    } finally {
+      if (tz === undefined) delete process.env.TZ;
+      else process.env.TZ = tz;
+    }
+  });
+
   it("offline: finds indicators by the person's Chinese words through the name table and the LOINC lexicon", async () => {
     vi.stubGlobal("fetch", async () => Promise.reject(new TypeError("offline")));
     try {
