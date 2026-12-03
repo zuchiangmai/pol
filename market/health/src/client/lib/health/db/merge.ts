@@ -134,6 +134,8 @@ export function upgradeForMerge(db: Db, now: number): void {
 const PATCH_001: Array<[string, string]> = [
   ...SCHEMA_SQL.matchAll(/^CREATE TABLE (chat_message|chat_erased|api_key) [\s\S]*?\) STRICT, WITHOUT ROWID;/gm),
 ].map((m) => [m[1] as string, m[0]]);
+if (PATCH_001.map(([name]) => name).join() !== "chat_message,chat_erased,api_key")
+  throw new Error(`schema.sql no longer yields patch 001's three tables: ${PATCH_001.map(([name]) => name).join() || "none"}`);
 
 function widen(span: Span, rows: Span): Span | null {
   const out: Span = { ...span };
