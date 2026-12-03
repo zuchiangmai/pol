@@ -193,6 +193,40 @@ describe("patch 001: conversations and model keys", () => {
     expect(messages(b).map((m) => m.role)).toEqual(["user"]);
   });
 
+  it("an answer only the other device has survives a merge that brings the changed entry and the old one's tombstone together", () => {
+    const a = device();
+    const b = device();
+    const W = "loinc:29463-7";
+    const AT = T - 3_600_000;
+    const full = (from: NodeDb, to: NodeDb) => {
+      const p = file("full");
+      exportSubset(
+        from,
+        from.all<{ uid: string }>("SELECT uid FROM import").map((r) => r.uid),
+        false,
+        p,
+        true,
+      );
+      mergeFrom(to, p, { now: T });
+    };
+    const first = enterManual(a, [{ metric: W, value: 70, unit: "kg", at: { ms: AT, tz_min: 480 } }], { now: T });
+    const uid = String(a.all<{ uid: string }>("SELECT uid FROM import WHERE id = ?", [first.importId])[0]?.uid);
+    full(a, b);
+    const sid = uuidv7();
+    ask(b, sid, text("q"));
+    const cites = [
+      { type: "text", text: "70 kg [r1]" },
+      { type: "cites", map: { r1: { kind: "obs", import: uid, code: W, name: "体重", at: AT, value: "70", unit: "kg", source: "手动" } } },
+    ];
+    addMessage(b, { session_uid: sid, uid: uuidv7(), role: "assistant", blocks: JSON.stringify(cites) });
+    editManual(a, { code: W, start_ms: AT }, { metric: W, value: 70.5, unit: "kg", at: { ms: AT, tz_min: 480 } }, { now: T });
+    full(a, b);
+    expect(messages(b).map((m) => m.role)).toEqual(["user", "assistant"]);
+    removeManual(a, { code: W, start_ms: AT }, { now: T });
+    full(a, b);
+    expect(messages(b).map((m) => m.role)).toEqual(["user"]);
+  });
+
   it("a decision takes the report's rows and text out of the conversation, here and on a device that merges it", () => {
     const a = device();
     const b = device();

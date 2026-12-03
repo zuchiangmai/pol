@@ -494,7 +494,7 @@ export function mergeAttached(db: Db, schema = "plain", opts: MergeOptions = {})
         continue;
       }
       if ((local.status === "done" || local.status === "review") && i.status === "erased") {
-        const r = erase(db, num(local.id), opts);
+        const r = erase(db, num(local.id), { ...opts, later: true });
         rep.orphanBlobs.push(...r.orphanBlobs);
         rep.erasedImports++;
       } else if (local.status === "review" && i.status === "done") {
