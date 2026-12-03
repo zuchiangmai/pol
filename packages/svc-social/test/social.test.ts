@@ -735,6 +735,7 @@ test("Facebook OAuth stores every authorized Page, stages multi-photo feed posts
 
   const auth = await fbProv.call("auth", { returnTo: "/post" }, { asker: ADA, to: CITY });
   expect(auth.kind).toBe("oauth");
+  expect(new URL(String(auth.url)).searchParams.get("auth_type")).toBe("rerequest");
   await fbProv.call("login", { kind: "oauth", code: "fb-code-1", state: String(auth.state) }, { asker: ADA, to: CITY });
 
   const state = await fbProv.call("state", {}, { asker: ADA, to: CITY });
@@ -1038,6 +1039,7 @@ test("Instagram Unified login authorizes via Facebook Login for Business, discov
   expect(authUrl.origin + authUrl.pathname).toBe("https://www.facebook.com/v21.0/dialog/oauth");
   expect(authUrl.searchParams.get("config_id")).toBe("cfg-ig-1");
   expect(authUrl.searchParams.get("client_id")).toBe("meta-app-1");
+  expect(authUrl.searchParams.get("prompt")).toBe("login");
 
   await insProv.call("login", { kind: "oauth", code: "ig-unified-code", state: String(auth.state) }, { asker: ADA, to: CITY });
 

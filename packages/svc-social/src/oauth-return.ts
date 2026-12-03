@@ -1,10 +1,19 @@
 import type { SocialPlatform } from "@pol/contract/svc/social";
+import { SvcFailure } from "@pol/svc-kit";
 import type { PendingAuthTable } from "./store.ts";
 
 const FALLBACK = "/post";
 
 function safePath(path: string | undefined): string {
   return path && /^\/[A-Za-z0-9._:/-]*$/.test(path) && !path.startsWith("//") && !path.includes("..") ? path : FALLBACK;
+}
+
+function classifyFailure(platform: SocialPlatform, err: unknown): string {
+  if (err instanceof SvcFailure && err.word === "refused") {
+    if (platform === "fb" && /no Facebook Page/i.test(err.message)) return "no_fb_page";
+    if (platform === "ins" && /no Instagram professional account/i.test(err.message)) return "no_ig_account";
+  }
+  return "failed";
 }
 
 export interface OAuthReturnIn {
@@ -42,6 +51,6 @@ export async function oauthReturn(input: OAuthReturnIn, deps: OAuthReturnDeps): 
     await deps.complete(platform, entry.by, code, state);
     return `${back}?connected=${platform}`;
   } catch (err) {
-    return fail("failed", err instanceof Error ? err.message : String(err));
+    return fail(classifyFailure(platform, err), err instanceof Error ? err.message : String(err));
   }
 }

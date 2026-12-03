@@ -1,3 +1,4 @@
+import { SvcFailure } from "@pol/svc-kit";
 import { expect, test } from "vitest";
 import { type OAuthReturnDeps, oauthReturn, PendingAuthTable } from "../src/social.ts";
 
@@ -71,4 +72,22 @@ test("a return path that leaves the site is not followed, while city-prefixed po
   expect(await oauthReturn({ platform: "x", code: "c", state: "s1", error: "" }, deps)).toBe(`${ORIGIN}/post?connected=x`);
   pending.put("s2", { ...START, returnTo: "/zuchiangmai.com/post" });
   expect(await oauthReturn({ platform: "x", code: "c", state: "s2", error: "" }, deps)).toBe(`${ORIGIN}/zuchiangmai.com/post?connected=x`);
+});
+
+test("missing Facebook Page and Instagram professional account map to specific safe error codes", async () => {
+  const fb = setup(async () => {
+    throw new SvcFailure("refused", "no Facebook Page was authorized; create or select a Facebook Page first");
+  });
+  fb.pending.put("fb-s1", { ...START, platform: "fb" });
+  expect(await oauthReturn({ platform: "fb", code: "c", state: "fb-s1", error: "" }, fb.deps)).toBe(
+    `${ORIGIN}/post?social_err=no_fb_page&platform=fb`,
+  );
+
+  const ins = setup(async () => {
+    throw new SvcFailure("refused", "no Instagram professional account was authorized; switch to a Creator or Business account");
+  });
+  ins.pending.put("ins-s1", { ...START, platform: "ins" });
+  expect(await oauthReturn({ platform: "ins", code: "c", state: "ins-s1", error: "" }, ins.deps)).toBe(
+    `${ORIGIN}/post?social_err=no_ig_account&platform=ins`,
+  );
 });

@@ -1296,6 +1296,7 @@ export function insAdapter(env: AdapterEnv): SocialAdapter {
           config_id: u.configId,
           response_type: "code",
           override_default_response_type: "true",
+          prompt: "login",
           state,
         });
         const url = `${unifiedOAuth}?${params}`;
@@ -1602,6 +1603,7 @@ export function fbAdapter(env: AdapterEnv): SocialAdapter {
         redirect_uri: cb,
         response_type: "code",
         scope: "pages_show_list,pages_read_engagement,pages_manage_posts,pages_manage_engagement",
+        auth_type: "rerequest",
         state,
       });
       const url = `https://www.facebook.com/v21.0/dialog/oauth?${params}`;

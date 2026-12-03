@@ -423,4 +423,19 @@ test("handoff HTML negotiates Accept-Language and ?lang=, defaulting to English 
   ))!.text();
   expect(langParamOverride).toContain('<html lang="en">');
   expect(HAN.test(langParamOverride)).toBe(false);
+
+  const noFbPageZh = await (await handleSocialHandoff(
+    new Request(`${ORIGIN}${SOCIAL_HANDOFF_RETURN}?social_err=no_fb_page&platform=fb`, { headers: zhHeaders }),
+    "handoff",
+    deps,
+  ))!.text();
+  expect(noFbPageZh).toContain("未选中 Facebook 公共主页");
+
+  const noIgEn = await (await handleSocialHandoff(
+    new Request(`${ORIGIN}${SOCIAL_HANDOFF_RETURN}?social_err=no_ig_account&platform=ins`, { headers: enHeaders }),
+    "handoff",
+    deps,
+  ))!.text();
+  expect(noIgEn).toContain("No Instagram Professional Account Selected");
+  expect(HAN.test(noIgEn)).toBe(false);
 });
