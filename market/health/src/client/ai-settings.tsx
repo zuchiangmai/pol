@@ -45,8 +45,7 @@ export function AiSettings({ deps, db, back }: { deps: Deps; db: boolean; back: 
 
   const save = async () => {
     setFailed(null);
-    const r = await deps.ai.saveKey(draft, setStep);
-    setStep(null);
+    const r = await deps.ai.saveKey(draft, setStep).finally(() => setStep(null));
     if (!r.ok) return setFailed(r);
     setDraft("");
     setEditing(false);

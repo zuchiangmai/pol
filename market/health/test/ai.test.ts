@@ -853,6 +853,22 @@ describe("the AI service: key and per-device switches (§5.1)", () => {
     expect(await good.s.usable()).toMatchObject({ key: "k-123456" });
   });
 
+  it("a key that verifies but can't be stored says so instead of hanging", async () => {
+    const s = createAiService({
+      client: {
+        channel: async () => INFO,
+        complete: async () => ({ turn: turn({}), receipt: OK, info: INFO }),
+        jpeg: async () => "",
+        last: () => null,
+        close() {},
+      },
+      scratch: { get: async () => undefined, set: async () => {} },
+      db: { aiKey: async () => null, aiSetKey: async () => Promise.reject(new Error("disk full")) },
+      now: () => NOW,
+    });
+    expect(await s.saveKey("k-123456")).toMatchObject({ ok: false, step: "receipt", code: "crash", detail: "disk full" });
+  });
+
   it("a call whose receipt fails throws instead of returning its text; calls are counted on this device", async () => {
     let receipt: Receipt = { id: "r", ok: false, checks: [{ id: "receipt-3", status: "fail" }] };
     const r = rig({

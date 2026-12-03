@@ -184,7 +184,11 @@ export function createAiService(d: AiDeps): AiService {
       }
       onStep?.("receipt");
       if (!r.receipt.ok) return { ok: false, step: "receipt", code: "receipt", detail: "", checks: r.receipt.checks };
-      await d.db.aiSetKey({ vendor: VENDOR, key: k, model: PHALA.model });
+      try {
+        await d.db.aiSetKey({ vendor: VENDOR, key: k, model: PHALA.model });
+      } catch (e) {
+        return { ok: false, step: "receipt", code: "crash", detail: detailOf(e), checks: [] };
+      }
       return { ok: true, info: r.info };
     },
     async removeKey() {
