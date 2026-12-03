@@ -1,12 +1,13 @@
+import type { SpaceCategory } from "@pol/app-kit";
 import type { SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
 
-/** Space category filter on the schedule grid. */
-export type KindFilter = "all" | "public" | "room";
+/** Category filter on the space gallery view. */
+export type CategoryFilter = "all" | SpaceCategory;
 
 interface SpacesUiState {
   dayOffset: number;
-  filter: KindFilter;
+  filter: CategoryFilter;
 }
 
 /** Creates a per-registration dsh store for SpacesPage. */
@@ -23,7 +24,7 @@ export const spacesStore = () =>
       resetDay(state) {
         state.dayOffset = 0;
       },
-      setFilter(state, filter: KindFilter) {
+      setFilter(state, filter: CategoryFilter) {
         state.filter = filter;
       },
     },
@@ -35,6 +36,6 @@ export interface SpacesStoreProps {
   readonly actions: {
     readonly shiftDay: (delta: number) => void;
     readonly resetDay: () => void;
-    readonly setFilter: (filter: KindFilter) => void;
+    readonly setFilter: (filter: CategoryFilter) => void;
   };
 }

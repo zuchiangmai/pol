@@ -88,10 +88,30 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   opening: () => screen({ loaded: false }),
 };
 
+const BANNED_JARGON = [
+  "命中规则通道",
+  "容量模式",
+  "独占锁场",
+  "独占时段",
+  "池化",
+  "签到与违约规则",
+  "可提前排期",
+  "所选时段已有占用",
+  "已锁定",
+  "批准锁场",
+  "专项身份徽章",
+  "签发权",
+  "加密筛查备注",
+  "空间详情与预订",
+];
+
 for (const [name, draw] of Object.entries(SCREENS)) {
   test(`空间's screen ${name} matches snapshot`, async () => {
     const p = join(import.meta.dirname, "screens", `${name}.html`);
     const got = await draw();
+    for (const bad of BANNED_JARGON) {
+      expect(got).not.toContain(bad);
+    }
     if (process.env.KEEP_SCREENS) writeFileSync(p, got);
     expect(got).toBe(readFileSync(p, "utf8"));
   });
@@ -181,7 +201,7 @@ test("review list expands screening details, supports rejection reason, detail s
   const open: CityNow = { did: data.CITY.id, name: data.CITY.name, loaded: true, resident: true, roles: ["coordinator"] };
   const city = cell<CityNow>(open);
   const reviewed: ReviewHoldInput[] = [];
-  const savedSpaces: Array<{ name: string; screenForm?: string | undefined }> = [];
+  const savedSpaces: Array<{ name: string; exhibition?: string | undefined; screenForm?: string | undefined }> = [];
   const booked: Array<{ space: string; title: string; answers?: Readonly<Record<string, unknown>> | undefined }> = [];
 
   const podHold: CityHold = {
@@ -258,7 +278,7 @@ test("review list expands screening details, supports rejection reason, detail s
           useStore={hookOf(store)}
           actions={store.actions}
           saveSpace={async (input) => {
-            savedSpaces.push({ name: input.name, screenForm: input.screenForm });
+            savedSpaces.push({ name: input.name, exhibition: input.exhibition, screenForm: input.screenForm });
             return input.id ?? "sp-new";
           }}
           removeSpace={async () => {}}
@@ -278,22 +298,22 @@ test("review list expands screening details, supports rejection reason, detail s
   };
 
   await renderAt("review");
-  const toggleBtn = [...box.querySelectorAll("button")].find((b) => b.textContent === t("查看筛查表")) as HTMLButtonElement;
-  expect(toggleBtn).toBeDefined();
-  await act(async () => toggleBtn.click());
+  expect(box.textContent).toContain(t("来自播客"));
   expect(box.textContent).toContain("城市声音档案");
   expect(box.textContent).toContain("主播阿泽与嘉宾林溪");
   expect(box.querySelector('a[href="https://example.org/ep13"]')).not.toBeNull();
+  const toggleBtn = [...box.querySelectorAll("button")].find((b) => b.textContent === t("收起申请详情")) as HTMLButtonElement;
+  expect(toggleBtn).toBeDefined();
 
-  const rejectBtn = [...box.querySelectorAll("button")].find((b) => b.textContent === t("驳回")) as HTMLButtonElement;
+  const rejectBtn = [...box.querySelectorAll("button")].find((b) => b.textContent === t("婉拒")) as HTMLButtonElement;
   await act(async () => rejectBtn.click());
-  const reasonInput = box.querySelector(`input[aria-label="${t("驳回说明（选填）")}"]`) as HTMLInputElement;
+  const reasonInput = box.querySelector(`input[aria-label="${t("婉拒说明（选填）")}"]`) as HTMLInputElement;
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(reasonInput, "请附录音大纲");
     reasonInput.dispatchEvent(new Event("input", { bubbles: true }));
     reasonInput.dispatchEvent(new Event("change", { bubbles: true }));
   });
-  const confirmReject = [...box.querySelectorAll("button")].find((b) => b.textContent === t("确认驳回")) as HTMLButtonElement;
+  const confirmReject = [...box.querySelectorAll("button")].find((b) => b.textContent === t("确认婉拒")) as HTMLButtonElement;
   await act(async () => confirmReject.click());
   expect(reviewed).toEqual([{ city: data.CITY.id, holdId: podHold.id, decision: "decline", reason: "请附录音大纲" }]);
 
@@ -303,16 +323,20 @@ test("review list expands screening details, supports rejection reason, detail s
   const editDialog = document.body.querySelector('[role="dialog"]') as HTMLElement;
   const selects = [...editDialog.querySelectorAll("select")];
   const screenSel = selects[selects.length - 1] as HTMLSelectElement;
-  const nameIn = editDialog.querySelector('input[type="text"]') as HTMLInputElement;
+  const textInputs = [...editDialog.querySelectorAll('input[type="text"]')] as HTMLInputElement[];
+  const nameIn = textInputs[0] as HTMLInputElement;
+  const exhibitionIn = textInputs[1] as HTMLInputElement;
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(nameIn, "二楼播客室");
     nameIn.dispatchEvent(new Event("input", { bubbles: true }));
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(exhibitionIn, "声音文献展");
+    exhibitionIn.dispatchEvent(new Event("input", { bubbles: true }));
     screenSel.value = "space-screen:podcast";
     screenSel.dispatchEvent(new Event("change", { bubbles: true }));
   });
   const saveSpaceBtn = [...editDialog.querySelectorAll("button")].find((b) => b.textContent === t("保存")) as HTMLButtonElement;
   await act(async () => saveSpaceBtn.click());
-  expect(savedSpaces).toEqual([{ name: "二楼播客室", screenForm: "space-screen:podcast" }]);
+  expect(savedSpaces).toEqual([{ name: "二楼播客室", exhibition: "声音文献展", screenForm: "space-screen:podcast" }]);
 
   await renderAt("");
   const holdBar = [...box.querySelectorAll<HTMLElement>(".sp-hold")].find((el) => el.textContent?.includes("播客录音申请"));

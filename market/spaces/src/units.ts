@@ -1,6 +1,13 @@
 import {
+  type BadgeDefBody,
+  BadgeDefs,
+  type BadgeGrantBody,
+  BadgeGrants,
   type CityView,
+  type CohortDefBody,
+  CohortDefs,
   calendarOf,
+  DAY_MS,
   type DecisionBody,
   Decisions,
   Edits,
@@ -10,6 +17,7 @@ import {
   Events,
   entriesOf,
   type FormsUnitView,
+  foldCohorts,
   foldSpaces,
   formsUnit,
   type HeldRecord,
@@ -22,6 +30,12 @@ import {
   LINK_TYPE,
   latest,
   type Paths,
+  type PoapClaimFactBody,
+  PoapClaimFacts,
+  type PoapDropFactBody,
+  PoapDropFacts,
+  type PoapGrantFactBody,
+  PoapGrantFacts,
   type RealRecord,
   Reviews,
   retractPath,
@@ -29,12 +43,16 @@ import {
   type SeenBody,
   type SelfCheckinBody,
   SelfCheckins,
+  type SpaceCheckinBody,
+  SpaceCheckins,
   type SpaceHoldBody,
   SpaceHolds,
   type SpaceItemBody,
   SpaceItems,
   SpacePlaces,
   type SpacePlacesBody,
+  SpacePolicies,
+  type SpacePolicyBody,
   type SpaceReviewBody,
   SpaceReviews,
   type SpaceSlice,
@@ -44,6 +62,7 @@ import {
   type V02Held,
   VisitorPolicy,
   v02ArchiveOf,
+  withCooldownUsers,
 } from "@pol/app-kit";
 
 type SpacesEntry =
@@ -62,10 +81,25 @@ type SpacesEntry =
   | { readonly tag: "places"; readonly item: Item<SpacePlacesBody> }
   | { readonly tag: "spaceItem"; readonly item: Item<SpaceItemBody> }
   | { readonly tag: "spaceHold"; readonly item: Item<SpaceHoldBody> }
-  | { readonly tag: "spaceReview"; readonly item: Item<SpaceReviewBody> };
+  | { readonly tag: "spaceReview"; readonly item: Item<SpaceReviewBody> }
+  | { readonly tag: "spacePolicy"; readonly item: Item<SpacePolicyBody> }
+  | { readonly tag: "spaceCheckin"; readonly item: Item<SpaceCheckinBody> }
+  | { readonly tag: "badgeDef"; readonly item: Item<BadgeDefBody> }
+  | { readonly tag: "badgeGrant"; readonly item: Item<BadgeGrantBody> }
+  | { readonly tag: "cohortDef"; readonly item: Item<CohortDefBody> }
+  | { readonly tag: "poapDrop"; readonly item: Item<PoapDropFactBody> }
+  | { readonly tag: "poapClaim"; readonly item: Item<PoapClaimFactBody> }
+  | { readonly tag: "poapGrant"; readonly item: Item<PoapGrantFactBody> };
 
 function isRelevant(type: string): boolean {
-  return type.startsWith("space/") || type.startsWith("ev/") || type === "sola/auto" || type === LINK_TYPE;
+  return (
+    type.startsWith("space/") ||
+    type.startsWith("ev/") ||
+    type.startsWith("id/") ||
+    type.startsWith("poap/") ||
+    type === "sola/auto" ||
+    type === LINK_TYPE
+  );
 }
 
 function toV02Held(record: HeldRecord): V02Held {
@@ -100,6 +134,38 @@ function decodeSpaceRecord(record: HeldRecord, city: string): SpacesEntry | unde
     case SpaceReviews.type: {
       const item = SpaceReviews.parse(record);
       return item ? { tag: "spaceReview", item } : undefined;
+    }
+    case SpacePolicies.type: {
+      const item = SpacePolicies.parse(record);
+      return item ? { tag: "spacePolicy", item } : undefined;
+    }
+    case SpaceCheckins.type: {
+      const item = SpaceCheckins.parse(record);
+      return item ? { tag: "spaceCheckin", item } : undefined;
+    }
+    case BadgeDefs.type: {
+      const item = BadgeDefs.parse(record);
+      return item ? { tag: "badgeDef", item } : undefined;
+    }
+    case BadgeGrants.type: {
+      const item = BadgeGrants.parse(record);
+      return item ? { tag: "badgeGrant", item } : undefined;
+    }
+    case CohortDefs.type: {
+      const item = CohortDefs.parse(record);
+      return item ? { tag: "cohortDef", item } : undefined;
+    }
+    case PoapDropFacts.type: {
+      const item = PoapDropFacts.parse(record);
+      return item ? { tag: "poapDrop", item } : undefined;
+    }
+    case PoapClaimFacts.type: {
+      const item = PoapClaimFacts.parse(record);
+      return item ? { tag: "poapClaim", item } : undefined;
+    }
+    case PoapGrantFacts.type: {
+      const item = PoapGrantFacts.parse(record);
+      return item ? { tag: "poapGrant", item } : undefined;
     }
     case Events.type: {
       const item = Events.parse(record);
@@ -157,18 +223,20 @@ function decodeSpaceRecord(record: HeldRecord, city: string): SpacesEntry | unde
   }
 }
 
-/** Pure order-invariant fold unit for a city's spaces and schedule holds. */
+/** Pure order-invariant fold unit for a city's spaces, policies, check-ins, cohorts, POAP facts, and schedule holds. */
 export function spacesUnit(city: string): Unit<Paths<SpacesEntry>, SpaceSlice> {
   return {
     key: "spaces.records",
     reads: [
       { to: city, type: "space/*" },
+      { to: city, type: "id/*" },
+      { to: city, type: "poap/*" },
       { to: city, type: "ev/*" },
       { to: city, type: "sola/auto" },
       { to: city, by: city, type: LINK_TYPE },
       { to: city, by: city, type: "ev/*" },
     ],
-    version: 2,
+    version: 3,
     init: () => EMPTY_PATHS,
     apply(state, rec, draft) {
       if (rec.header.to !== city || !isRelevant(rec.header.type)) return state;
@@ -183,6 +251,14 @@ export function spacesUnit(city: string): Unit<Paths<SpacesEntry>, SpaceSlice> {
       const items: Item<SpaceItemBody>[] = [];
       const holds: Item<SpaceHoldBody>[] = [];
       const spaceReviews: Item<SpaceReviewBody>[] = [];
+      const spacePolicies: Item<SpacePolicyBody>[] = [];
+      const spaceCheckins: Item<SpaceCheckinBody>[] = [];
+      const badges: Item<BadgeDefBody>[] = [];
+      const badgeGrants: Item<BadgeGrantBody>[] = [];
+      const cohortDefs: Item<CohortDefBody>[] = [];
+      const poapDrops: Item<PoapDropFactBody>[] = [];
+      const poapClaims: Item<PoapClaimFactBody>[] = [];
+      const poapGrants: Item<PoapGrantFactBody>[] = [];
       const rawPlaces: Item<SpacePlacesBody>[] = [];
       const rawEvents: Item<EventBody>[] = [];
       const rawJoins: Item<object>[] = [];
@@ -209,6 +285,30 @@ export function spacesUnit(city: string): Unit<Paths<SpacesEntry>, SpaceSlice> {
             break;
           case "spaceReview":
             spaceReviews.push(value.item);
+            break;
+          case "spacePolicy":
+            spacePolicies.push(value.item);
+            break;
+          case "spaceCheckin":
+            spaceCheckins.push(value.item);
+            break;
+          case "badgeDef":
+            badges.push(value.item);
+            break;
+          case "badgeGrant":
+            badgeGrants.push(value.item);
+            break;
+          case "cohortDef":
+            cohortDefs.push(value.item);
+            break;
+          case "poapDrop":
+            poapDrops.push(value.item);
+            break;
+          case "poapClaim":
+            poapClaims.push(value.item);
+            break;
+          case "poapGrant":
+            poapGrants.push(value.item);
             break;
           case "places":
             rawPlaces.push(value.item);
@@ -267,14 +367,57 @@ export function spacesUnit(city: string): Unit<Paths<SpacesEntry>, SpaceSlice> {
         policies,
       };
       return {
-        fold: (view: CityView) =>
-          foldSpaces(view, {
+        fold: (view: CityView, evalNow?: number) => {
+          const happenings = calendarOf(view, events);
+          const cohorts0 = foldCohorts(view, {
+            badges,
+            grants: badgeGrants,
+            cohorts: cohortDefs,
+            poapDrops,
+            poapClaims,
+            poapGrants,
+            events: happenings,
+            ...(evalNow !== undefined ? { now: evalNow } : {}),
+          });
+          const pass1 = foldSpaces(view, {
             items,
             holds,
             reviews: spaceReviews,
-            events: calendarOf(view, events),
+            policies: spacePolicies,
+            checkins: spaceCheckins,
+            cohorts: cohorts0,
+            events: happenings,
             places: placesList,
-          }),
+          });
+          if (evalNow === undefined) return pass1;
+
+          const spaceById = new Map(pass1.spaces.map((sp) => [sp.id, sp]));
+          const cooldownUsers = new Set<string>();
+          for (const h of pass1.holds) {
+            if (h.eventHold || h.standing !== "ok" || h.checkedIn) continue;
+            const sp = spaceById.get(h.space);
+            if (!sp?.graceMin || sp.graceMin <= 0) continue;
+            const deadline = h.start + sp.graceMin * 60_000;
+            const until = deadline + (sp.cooldownDays ?? 7) * DAY_MS;
+            if (evalNow >= deadline && evalNow < until) {
+              cooldownUsers.add(h.by);
+            }
+          }
+          if (cooldownUsers.size === 0) return pass1;
+
+          const cohortsFinal = withCooldownUsers(cohorts0, cooldownUsers);
+          return foldSpaces(view, {
+            items,
+            holds,
+            reviews: spaceReviews,
+            policies: spacePolicies,
+            checkins: spaceCheckins,
+            cohorts: cohortsFinal,
+            cooldownAfterMs: evalNow,
+            events: happenings,
+            places: placesList,
+          });
+        },
       };
     },
   };

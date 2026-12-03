@@ -12395,6 +12395,510 @@
     {
       "s": "播客室合规筛查（默认）",
       "en": "Podcast compliance screening (default)"
+    },
+    {
+      "s": "录音与创作",
+      "en": "Studios"
+    },
+    {
+      "s": "展厅与活动",
+      "en": "Venues & Galleries"
+    },
+    {
+      "s": "电话亭",
+      "en": "Phone Booths"
+    },
+    {
+      "s": "研讨室",
+      "en": "Meeting Rooms"
+    },
+    {
+      "s": "开放工位",
+      "en": "Open Desks"
+    },
+    {
+      "s": "长住院落",
+      "en": "Co-living"
+    },
+    {
+      "s": "来自播客",
+      "en": "From Podcast"
+    },
+    {
+      "s": "来自活动",
+      "en": "From Events"
+    },
+    {
+      "s": "纪念章",
+      "en": "Keepsake"
+    },
+    {
+      "s": "常驻居民",
+      "en": "Residents"
+    },
+    {
+      "s": "身份凭证",
+      "en": "Role"
+    },
+    {
+      "s": "日常随时入座 · 办活动可申请时段",
+      "en": "Walk in anytime · request a slot for events"
+    },
+    {
+      "s": "可直接预订",
+      "en": "Instant booking"
+    },
+    {
+      "s": "近期未按时签到，本次由主理人确认",
+      "en": "Missed recent check-in · steward confirmation required"
+    },
+    {
+      "s": "持有「{badge}」可直接预订，也可申请",
+      "en": "Instant with {badge}, or send a request"
+    },
+    {
+      "s": "主理人确认后生效",
+      "en": "Confirmed by steward"
+    },
+    {
+      "s": "随时入座",
+      "en": "Walk in"
+    },
+    {
+      "s": "现在空闲",
+      "en": "Available now"
+    },
+    {
+      "s": "待确认",
+      "en": "To Confirm"
+    },
+    {
+      "s": "身份",
+      "en": "Roles"
+    },
+    {
+      "s": "添加录音室、展厅或房间后即可开放预订",
+      "en": "Add a studio, gallery or room to open bookings."
+    },
+    {
+      "s": "空间列表",
+      "en": "Spaces"
+    },
+    {
+      "s": "空间类型",
+      "en": "Space category"
+    },
+    {
+      "s": "该分类下暂无空间",
+      "en": "No spaces in this category"
+    },
+    {
+      "s": "{n} 人",
+      "en": "{n, plural, one {# person} other {# people}}"
+    },
+    {
+      "s": "查看",
+      "en": "View"
+    },
+    {
+      "s": "上一张",
+      "en": "Previous photo"
+    },
+    {
+      "s": "下一张",
+      "en": "Next photo"
+    },
+    {
+      "s": "展出中 · {title}",
+      "en": "On view · {title}"
+    },
+    {
+      "s": "选择 {space} {hour}:00",
+      "en": "Select {space} at {hour}:00"
+    },
+    {
+      "s": "办活动申请",
+      "en": "Request for Event"
+    },
+    {
+      "s": "空间目录",
+      "en": "Space directory"
+    },
+    {
+      "s": "还没有你的预订记录",
+      "en": "You have no bookings yet"
+    },
+    {
+      "s": "我的预订",
+      "en": "My bookings"
+    },
+    {
+      "s": "已签到",
+      "en": "Checked in"
+    },
+    {
+      "s": "扫码签到",
+      "en": "Check In"
+    },
+    {
+      "s": "收起申请详情",
+      "en": "Hide Details"
+    },
+    {
+      "s": "查看申请详情",
+      "en": "View Details"
+    },
+    {
+      "s": "婉拒说明（选填）",
+      "en": "Note for applicant (optional)"
+    },
+    {
+      "s": "确认婉拒",
+      "en": "Confirm Decline"
+    },
+    {
+      "s": "同意",
+      "en": "Approve"
+    },
+    {
+      "s": "婉拒",
+      "en": "Decline"
+    },
+    {
+      "s": "暂无待确认申请",
+      "en": "No requests waiting for confirmation"
+    },
+    {
+      "s": "已发放",
+      "en": "Granted"
+    },
+    {
+      "s": "已移除",
+      "en": "Removed"
+    },
+    {
+      "s": "{n} 人持有",
+      "en": "{n, plural, one {# holder} other {# holders}}"
+    },
+    {
+      "s": "移除",
+      "en": "Remove"
+    },
+    {
+      "s": "暂未发放给任何成员",
+      "en": "Not granted to anyone yet"
+    },
+    {
+      "s": "选择居民",
+      "en": "Select resident"
+    },
+    {
+      "s": "备注（选填）",
+      "en": "Note (optional)"
+    },
+    {
+      "s": "发放给居民",
+      "en": "Grant to Resident"
+    },
+    {
+      "s": "身份管理",
+      "en": "Role management"
+    },
+    {
+      "s": "用于录音室、工坊等空间的直接预订凭证与空间主理分工",
+      "en": "Credentials for instant studio access and delegated space stewards"
+    },
+    {
+      "s": "新建身份",
+      "en": "New Role"
+    },
+    {
+      "s": "暂无身份凭证",
+      "en": "No roles yet"
+    },
+    {
+      "s": "例如创建「音频证」或「播客主理」，发放给完成培训的成员",
+      "en": "Create roles like Audio Pass or Podcast Steward for trained members."
+    },
+    {
+      "s": "当天已满",
+      "en": "Day Full"
+    },
+    {
+      "s": "预订 {span}",
+      "en": "Book {span}"
+    },
+    {
+      "s": "申请 {span}",
+      "en": "Request {span}"
+    },
+    {
+      "s": "当天时段已排满，请切换其他日期",
+      "en": "All slots on this date are booked. Choose another date."
+    },
+    {
+      "s": "开始时间",
+      "en": "Start time"
+    },
+    {
+      "s": "时长",
+      "en": "Duration"
+    },
+    {
+      "s": "{n} 小时",
+      "en": "{n, plural, one {# hr} other {# hrs}}"
+    },
+    {
+      "s": "主题备注",
+      "en": "Topic"
+    },
+    {
+      "s": "例如：播客对谈录制、项目研讨",
+      "en": "Like Episode 4 recording or design sync"
+    },
+    {
+      "s": "给主理人留言（选填）",
+      "en": "Note to steward (optional)"
+    },
+    {
+      "s": "人数、设备需求或补充说明",
+      "en": "Group size, gear needs or context"
+    },
+    {
+      "s": "申请资料",
+      "en": "Request details"
+    },
+    {
+      "s": "已登记到场",
+      "en": "Marked as arrived"
+    },
+    {
+      "s": "标记已到场",
+      "en": "Mark Arrived"
+    },
+    {
+      "s": "已婉拒",
+      "en": "Declined"
+    },
+    {
+      "s": "已同意",
+      "en": "Approved"
+    },
+    {
+      "s": "申请详情",
+      "en": "Request Details"
+    },
+    {
+      "s": "播客室申请表",
+      "en": "Podcast Studio Form"
+    },
+    {
+      "s": "空间配置",
+      "en": "Space settings"
+    },
+    {
+      "s": "实景与展览",
+      "en": "Photos & Exhibition"
+    },
+    {
+      "s": "预订权限",
+      "en": "Access"
+    },
+    {
+      "s": "例如：光影播客室、一楼展厅",
+      "en": "Like Content Studio or Main Gallery"
+    },
+    {
+      "s": "空间与展览图片",
+      "en": "Space & exhibition photos"
+    },
+    {
+      "s": "图片说明（选填）",
+      "en": "Caption (optional)"
+    },
+    {
+      "s": "上传实景或展览照片",
+      "en": "Upload Space or Exhibition Photo"
+    },
+    {
+      "s": "当期展览（选填）",
+      "en": "Current exhibition (optional)"
+    },
+    {
+      "s": "例如：清迈声音地景文献展（留空则不显示）",
+      "en": "Like Soundscapes of Chiang Mai (leave blank if none)"
+    },
+    {
+      "s": "类型",
+      "en": "Type"
+    },
+    {
+      "s": "容纳人数",
+      "en": "Capacity"
+    },
+    {
+      "s": "例如：主楼二层内侧",
+      "en": "Like Main Building, 2F"
+    },
+    {
+      "s": "空间亮点（选填，用逗号分隔）",
+      "en": "Highlights (optional, comma-separated)"
+    },
+    {
+      "s": "例如：四路话筒，声学隔音，自然采光",
+      "en": "Like 4x mics, acoustic isolation, daylight"
+    },
+    {
+      "s": "空间介绍",
+      "en": "About"
+    },
+    {
+      "s": "环境氛围、设备与使用礼仪",
+      "en": "Atmosphere, equipment and house etiquette"
+    },
+    {
+      "s": "申请表单（选填）",
+      "en": "Request form (optional)"
+    },
+    {
+      "s": "日常随时入座（仅办活动时申请时段）",
+      "en": "Open for daily walk-in (request slots only for events)"
+    },
+    {
+      "s": "谁可以直接预订",
+      "en": "Who can book instantly"
+    },
+    {
+      "s": "所有成员",
+      "en": "All members"
+    },
+    {
+      "s": "协调与策展人",
+      "en": "Coordinators & curators"
+    },
+    {
+      "s": "均需主理人确认",
+      "en": "Everyone requests confirmation"
+    },
+    {
+      "s": "还需持有任一身份或纪念章（不选则不限）",
+      "en": "Also require any of these roles or keepsakes (optional)"
+    },
+    {
+      "s": "开场 15 分钟内扫码签到，未到场暂停 7 天直接预订",
+      "en": "Require QR check-in within 15 min (7-day pause on no-show)"
+    },
+    {
+      "s": "已复制签到码",
+      "en": "Check-in code copied"
+    },
+    {
+      "s": "复制签到码",
+      "en": "Copy Code"
+    },
+    {
+      "s": "查看门口签到码",
+      "en": "Show Door Check-in QR"
+    },
+    {
+      "s": "委托空间主理身份（选填）",
+      "en": "Delegated steward role (optional)"
+    },
+    {
+      "s": "仅协调与策展人管理",
+      "en": "Coordinators & curators only"
+    },
+    {
+      "s": "签到成功",
+      "en": "Checked in"
+    },
+    {
+      "s": "到场签到",
+      "en": "Check In"
+    },
+    {
+      "s": "确认签到",
+      "en": "Confirm Check-In"
+    },
+    {
+      "s": "门口签到码",
+      "en": "Door check-in code"
+    },
+    {
+      "s": "粘贴或扫描房间门口的签到码",
+      "en": "Paste or scan the code at the room entrance"
+    },
+    {
+      "s": "请填写身份名称",
+      "en": "Enter a role name."
+    },
+    {
+      "s": "已创建身份",
+      "en": "Role created"
+    },
+    {
+      "s": "创建",
+      "en": "Create"
+    },
+    {
+      "s": "身份名称",
+      "en": "Role name"
+    },
+    {
+      "s": "例如：音频证、播客主理",
+      "en": "Like Audio Pass or Podcast Steward"
+    },
+    {
+      "s": "英文标识（选填）",
+      "en": "Identifier (optional)"
+    },
+    {
+      "s": "用途说明（选填）",
+      "en": "Description (optional)"
+    },
+    {
+      "s": "例如：完成调音台与话筒培训后可直接预订录音室",
+      "en": "Like Instant studio booking after completing audio orientation"
+    },
+    {
+      "s": "谁可以发放",
+      "en": "Who can grant it"
+    },
+    {
+      "s": "协调与策展人，以及「{role}」持有者",
+      "en": "Coordinators, curators and {role} holders"
+    },
+    {
+      "s": "无权发放该身份",
+      "en": "You don’t have permission to grant this role."
+    },
+    {
+      "s": "身份不存在",
+      "en": "Role not found"
+    },
+    {
+      "s": "请选择居民",
+      "en": "Select a resident."
+    },
+    {
+      "s": "当前设备不支持图片存储",
+      "en": "Photo storage isn’t available on this device."
+    },
+    {
+      "s": "请先为该空间开启到场签到",
+      "en": "Turn on check-in for this space first."
+    },
+    {
+      "s": "签到码不匹配，请扫描门口二维码",
+      "en": "Invalid check-in code. Scan the QR code at the room."
+    },
+    {
+      "s": "仅支持图片文件",
+      "en": "Choose an image file."
+    },
+    {
+      "s": "图片过大，请控制在 4 MB 以内",
+      "en": "Choose an image under 4 MB."
     }
   ],
   "plaza": [

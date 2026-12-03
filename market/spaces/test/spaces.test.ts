@@ -4,6 +4,8 @@ import { bodyCid, type Header, recordCid, type ValueMap } from "@pol/zu";
 import { expect, test, vi } from "vitest";
 import * as eventsApp from "../../events/src/index.ts";
 import type { EventsModel } from "../../events/src/model.ts";
+import * as podcastApp from "../../podcast/src/index.ts";
+import type { PodcastModel } from "../../podcast/src/model.ts";
 import * as spacesApp from "../src/index.ts";
 import type { SpacesModel } from "../src/model.ts";
 import { spaceFormsUnit, spacesUnit } from "../src/units.ts";
@@ -584,4 +586,216 @@ test("a space review that took hold is not reported as failed when the screening
   expect(board.holds.find((h) => h.id === holdId)).toMatchObject({ standing: "no", why: "补充大纲" });
   expect(board.screenEntries?.get(holdId)).toMatchObject({ status: "no", note: "补充大纲" });
   vi.restoreAllMocks();
+});
+
+test("cross-plugin podcast booking appears in spaces review queue, delegated steward approves it and uploads exhibition photos", async () => {
+  const city = "did:zu:city";
+  const coordDev = start(spacesApp, {
+    me: "did:zu:ada",
+    roles: ["coordinator"],
+    residents: ["did:zu:ada", "did:zu:steward", "did:zu:bob"],
+    now: NOW,
+  });
+  const coordSpaces = coordDev.model<SpacesModel>("spaces");
+  await coordDev.settle();
+
+  const stewardSlug = await coordSpaces.saveBadge?.({
+    slug: "podcast-steward",
+    title: "播客主理",
+    about: "负责播客录音室日常排期与展览陈列",
+  });
+  expect(stewardSlug).toBe("podcast-steward");
+  await coordSpaces.grantBadge?.({ badge: "podcast-steward", subject: "did:zu:steward", note: "驻地主理" });
+
+  const uploaded = await coordSpaces.uploadPhoto?.({
+    bytes: new Uint8Array([137, 80, 78, 71, 1, 2, 3, 4]),
+    type: "image/png",
+    caption: "录音台实景",
+  });
+  expect(uploaded?.cid).toBeTruthy();
+
+  const studioId = await coordSpaces.saveSpace({
+    name: "光影录音室",
+    place: "二楼西侧",
+    kind: "room",
+    category: "studio",
+    cap: 4,
+    rule: "review",
+    exhibition: "清迈声音地景展",
+    highlights: ["Shure SM7B × 4", "浮筑声学隔音"],
+    ...(uploaded ? { photos: [uploaded] } : {}),
+    stewardBadge: "podcast-steward",
+  });
+  await coordDev.settle();
+
+  const copyRecords = (from: typeof coordDev, to: typeof coordDev, types: readonly string[]): void => {
+    for (const type of types) {
+      for (const r of from.records(type)) {
+        if (!r.body) continue;
+        to.seed(r.header.by, { type: r.header.type, key: r.header.key, to: city, at: Number(r.header.at), body: r.body });
+      }
+    }
+  };
+
+  const podDev = start(podcastApp, {
+    me: "did:zu:bob",
+    residents: ["did:zu:ada", "did:zu:steward", "did:zu:bob"],
+    now: NOW + 1_000,
+  });
+  podDev.office("coordinator", ["did:zu:ada"]);
+  copyRecords(coordDev, podDev, ["space/item"]);
+  const podModel = podDev.model<PodcastModel>("podcast");
+  await podDev.settle();
+
+  expect(podModel.sources.studio.getSnapshot().room?.spaces.map((s) => s.id)).toEqual([studioId]);
+  if (!podModel.bookRoom) throw new Error("expected podcast bookRoom");
+
+  const booked = await podModel.bookRoom({
+    spaceId: studioId,
+    start: NOW + 2 * H,
+    end: NOW + 4 * H,
+    title: "独立书店口述史录制",
+    answers: {
+      topic: "清迈旧城独立书店生态",
+      background: "驻地作者林默与店主访谈",
+      outline: "https://example.org/bookstore-ep",
+      equipment: "需要双机位与四支话筒",
+    },
+  });
+  await podDev.settle();
+  expect(podModel.sources.studio.getSnapshot().room?.mine[0]?.hold.standing).toBe("wait");
+
+  const stewardDev = start(spacesApp, {
+    me: "did:zu:steward",
+    residents: ["did:zu:ada", "did:zu:steward", "did:zu:bob"],
+    now: NOW + 2_000,
+  });
+  stewardDev.office("coordinator", ["did:zu:ada"]);
+  copyRecords(coordDev, stewardDev, ["id/badge", "id/grant", "space/item", "space/policy"]);
+  copyRecords(podDev, stewardDev, ["space/hold", "form/entry"]);
+  const stewardSpaces = stewardDev.model<SpacesModel>("spaces");
+  await stewardDev.settle();
+
+  const stewardSnap = stewardSpaces.sources.board.getSnapshot();
+  expect(stewardSnap.canManage).toBe(true);
+  expect(stewardSnap.canManageCity).toBe(false);
+  expect(stewardSpaces.tile.getSnapshot()).toEqual({ waiting: 1 });
+  expect(stewardSnap.spaces[0]?.exhibition).toBe("清迈声音地景展");
+  expect(stewardSnap.spaces[0]?.photos).toHaveLength(1);
+
+  const pendingHold = stewardSnap.holds.find((h) => h.id === booked.holdId);
+  expect(pendingHold).toMatchObject({
+    from: "podcast",
+    standing: "wait",
+    title: "独立书店口述史录制",
+  });
+  expect(stewardSnap.screenEntries?.get(booked.holdId)?.answers).toMatchObject({
+    topic: "清迈旧城独立书店生态",
+    outline: "https://example.org/bookstore-ep",
+  });
+
+  await stewardSpaces.saveSpace({
+    id: studioId,
+    name: "光影录音室",
+    kind: "room",
+    category: "studio",
+    rule: "review",
+    exhibition: "二期展出 · 雨季田野录音档案",
+  });
+  expect(await stewardSpaces.reviewHold({ city, holdId: booked.holdId, decision: "approve" })).toEqual({
+    ok: true,
+    data: undefined,
+  });
+  await stewardDev.settle();
+  expect(stewardSpaces.sources.board.getSnapshot().spaces[0]?.exhibition).toBe("二期展出 · 雨季田野录音档案");
+
+  copyRecords(coordDev, podDev, ["id/badge", "id/grant", "space/policy"]);
+  copyRecords(stewardDev, podDev, ["space/review"]);
+  await podDev.settle();
+  expect(podModel.sources.studio.getSnapshot().room?.mine[0]?.hold.standing).toBe("ok");
+});
+
+test("badge credential unlocks instant booking, door QR verifies check-in proof, and missed check-in pauses instant access", async () => {
+  const city = "did:zu:city";
+  const adaDev = start(spacesApp, {
+    me: "did:zu:ada",
+    roles: ["coordinator"],
+    residents: ["did:zu:ada", "did:zu:cal", "did:zu:dan"],
+    now: NOW,
+  });
+  const adaModel = adaDev.model<SpacesModel>("spaces");
+  await adaDev.settle();
+
+  await adaModel.saveBadge?.({ slug: "audio-cert", title: "音频证" });
+  await adaModel.grantBadge?.({ badge: "audio-cert", subject: "did:zu:cal" });
+
+  const roomId = await adaModel.saveSpace({
+    name: "合成器工坊",
+    kind: "room",
+    category: "studio",
+    rule: "review",
+    graceMin: 15,
+    cooldownDays: 7,
+    access: {
+      baseGroup: "resident",
+      needAny: ["badge:audio-cert"],
+      pauseCooldown: true,
+    },
+  });
+  await adaDev.settle();
+  const qrToken = await adaModel.venueQrToken?.(roomId);
+  expect(qrToken?.startsWith(`zsp1:${roomId}:`)).toBe(true);
+
+  const calDev = start(spacesApp, {
+    me: "did:zu:cal",
+    residents: ["did:zu:ada", "did:zu:cal", "did:zu:dan"],
+    now: NOW,
+  });
+  calDev.office("coordinator", ["did:zu:ada"]);
+  for (const type of ["id/badge", "id/grant", "space/item", "space/policy"] as const) {
+    for (const r of adaDev.records(type)) {
+      if (!r.body) continue;
+      calDev.seed(r.header.by, { type: r.header.type, key: r.header.key, to: city, at: Number(r.header.at), body: r.body });
+    }
+  }
+  const calModel = calDev.model<SpacesModel>("spaces");
+  await calDev.settle();
+
+  expect(calModel.sources.board.getSnapshot().accessBySpace?.get(roomId)?.instant).toBe(true);
+  const holdKey1 = await calModel.book({
+    space: roomId,
+    start: NOW + H,
+    end: NOW + 2 * H,
+    title: "模块化合成排练",
+  });
+  await calDev.settle();
+  const holdId1 = `did:zu:cal~${holdKey1}`;
+  expect(calModel.sources.board.getSnapshot().holds.find((h) => h.id === holdId1)?.standing).toBe("ok");
+
+  calDev.tick(H + 5 * 60_000);
+  await expect(calModel.checkInHold?.(holdId1, "zsp1:wrong:00")).rejects.toThrow("签到码不匹配");
+  await calModel.checkInHold?.(holdId1, qrToken);
+  await calDev.settle();
+  expect(calModel.sources.board.getSnapshot().holds.find((h) => h.id === holdId1)?.checkedIn).toBe(true);
+
+  const holdKey2 = await calModel.book({
+    space: roomId,
+    start: NOW + 3 * H,
+    end: NOW + 4 * H,
+    title: "午后混音",
+  });
+  await calDev.settle();
+  expect(calModel.sources.board.getSnapshot().holds.find((h) => h.id === `did:zu:cal~${holdKey2}`)?.standing).toBe("ok");
+
+  calDev.tick(2 * H + 15 * 60_000);
+  const holdKey3 = await calModel.book({
+    space: roomId,
+    start: NOW + 6 * H,
+    end: NOW + 7 * H,
+    title: "未签到后的新预约",
+  });
+  await calDev.settle();
+  const afterMiss = calModel.sources.board.getSnapshot();
+  expect(afterMiss.accessBySpace?.get(roomId)).toMatchObject({ instant: false, blockedByCooldown: true });
+  expect(afterMiss.holds.find((h) => h.id === `did:zu:cal~${holdKey3}`)?.standing).toBe("wait");
 });

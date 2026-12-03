@@ -5,7 +5,25 @@ import type { AppServices } from "../context.ts";
 import { type Item, newKey, type RecordType, record } from "../record.ts";
 import { refusal } from "../refusal.ts";
 import { type Infer, s } from "../schema.ts";
-import { calendarOf, eventRecordsOf, type Happening, heldByType, type SyncState } from "./events.ts";
+import { boundsOfYmd, epochOf, ymdOf } from "../time.ts";
+import {
+  BadgeDefs,
+  BadgeGrants,
+  type CohortAtomId,
+  CohortDefs,
+  CohortExprSchema,
+  evalCohort,
+  evalPersonCohort,
+  type FoldedCohorts,
+  foldCohorts,
+  inspectSimpleAccessPolicy,
+  PoapClaimFacts,
+  PoapDropFacts,
+  PoapGrantFacts,
+  verifySpaceCheckinProof,
+  withCooldownUsers,
+} from "./cohorts.ts";
+import { calendarOf, eventRecordsOf, type FileRef, FileRefSchema, fileCid, type Happening, heldByType, type SyncState } from "./events.ts";
 import { type ResolvedFormDef, submitFormEntry, validateFormAnswers } from "./forms.ts";
 import { parseHeld, v02FromHeld } from "./v02.ts";
 
@@ -13,14 +31,34 @@ export type SpaceRule = "direct" | "review" | "open";
 export type SpaceKind = "public" | "room";
 export type HoldStanding = "ok" | "wait" | "no";
 
+/** Functional space categories used for filtering, visual scenes, and cross-plugin discovery. */
+export const SPACE_CATEGORIES = ["studio", "venue", "booth", "meeting", "commons", "coliving"] as const;
+export type SpaceCategory = (typeof SPACE_CATEGORIES)[number];
+
+const SpacePhotoItemSchema = s.object({
+  image: FileRefSchema,
+  caption: s.optional(s.string(120)),
+});
+/** On-record representation of a space or exhibition photograph (`space/item.photos`). */
+export type SpacePhotoItem = Infer<typeof SpacePhotoItemSchema>;
+
 const SpaceItemBody = s.object({
   name: s.text(80),
   place: s.optional(s.string(120)),
   kind: s.optional(s.oneOf("public", "room")),
+  category: s.optional(s.oneOf(...SPACE_CATEGORIES)),
   cap: s.optional(s.int()),
   hours: s.optional(s.string(60)),
   rule: s.oneOf("direct", "review", "open"),
   about: s.optional(s.string(400)),
+  exhibition: s.optional(s.string(160)),
+  highlights: s.optional(s.array(s.string(60), 8)),
+  photos: s.optional(s.array(SpacePhotoItemSchema, 8)),
+  graceMin: s.optional(s.int()),
+  cooldownDays: s.optional(s.int()),
+  checkinPub: s.optional(s.string(120)),
+  maxHours: s.optional(s.int()),
+  reviewMaxHours: s.optional(s.int()),
   screenForm: s.optional(s.string(200)),
   order: s.optional(s.int()),
   off: s.optional(s.boolean()),
@@ -33,6 +71,7 @@ const SpaceHoldBody = s.object({
   end: s.int(),
   tz: s.optional(s.string(64)),
   title: s.text(120),
+  note: s.optional(s.string(400)),
   from: s.optional(s.string(40)),
   ref: s.optional(s.string(600)),
   screen: s.optional(s.boolean()),
@@ -48,6 +87,27 @@ const SpaceReviewBody = s.object({
 });
 export type SpaceReviewBody = Infer<typeof SpaceReviewBody>;
 
+const SpacePolicyBody = s.object({
+  space: s.text(200),
+  stewards: s.optional(CohortExprSchema),
+  instant: s.optional(CohortExprSchema),
+  review: s.optional(CohortExprSchema),
+  instantMaxHours: s.optional(s.int()),
+  reviewMaxHours: s.optional(s.int()),
+});
+/** Record body schema for per-space cohort booking rules and delegated stewards (`space/policy`). */
+export type SpacePolicyBody = Infer<typeof SpacePolicyBody>;
+
+const SpaceCheckinBody = s.object({
+  space: s.text(200),
+  holdId: s.text(320),
+  at: s.int(),
+  proof: s.optional(s.string(256)),
+  bySteward: s.optional(s.boolean()),
+});
+/** Record body schema for a cryptographic QR or steward space arrival check-in (`space/checkin`). */
+export type SpaceCheckinBody = Infer<typeof SpaceCheckinBody>;
+
 const SpacePlacesBody = s.object({
   places: s.array(s.text(120), 200),
 });
@@ -56,18 +116,38 @@ export type SpacePlacesBody = Infer<typeof SpacePlacesBody>;
 export const SpaceItems = record("space/item", SpaceItemBody);
 export const SpaceHolds = record("space/hold", SpaceHoldBody);
 export const SpaceReviews = record("space/review", SpaceReviewBody);
+export const SpacePolicies = record("space/policy", SpacePolicyBody);
+export const SpaceCheckins = record("space/checkin", SpaceCheckinBody);
 export const SpacePlaces = record("ev/places", SpacePlacesBody);
 
-/** One space in the city after folding office records per key. */
+/** Resolved photograph entry on a folded `CitySpace`. */
+export interface SpacePhoto {
+  readonly cid: string;
+  readonly mime: string;
+  readonly size: number;
+  readonly caption: string;
+  readonly ref: FileRef;
+}
+
+/** One space in the city after folding office and steward records per key. */
 export interface CitySpace {
   readonly id: string;
   readonly name: string;
   readonly place: string;
   readonly kind: SpaceKind;
+  readonly category?: SpaceCategory;
   readonly cap: number;
   readonly hours: string;
   readonly rule: SpaceRule;
   readonly about: string;
+  readonly exhibition?: string;
+  readonly highlights?: readonly string[];
+  readonly photos?: readonly SpacePhoto[];
+  readonly graceMin?: number;
+  readonly cooldownDays?: number;
+  readonly checkinPub?: string;
+  readonly maxHours?: number;
+  readonly reviewMaxHours?: number;
   readonly screenForm?: string;
   readonly order: number;
   readonly by: string;
@@ -84,6 +164,7 @@ export interface CityHold {
   readonly end: number;
   readonly tz: string;
   readonly title: string;
+  readonly note?: string;
   readonly by: string;
   readonly at: number;
   readonly standing: HoldStanding;
@@ -93,6 +174,7 @@ export interface CityHold {
   readonly from: string;
   readonly ref: string;
   readonly screen?: boolean;
+  readonly checkedIn?: boolean;
   readonly eventHold: boolean;
   readonly pending: boolean;
 }
@@ -100,10 +182,15 @@ export interface CityHold {
 export interface FoldedSpaces {
   readonly spaces: readonly CitySpace[];
   readonly holds: readonly CityHold[];
+  readonly policies?: ReadonlyMap<string, SpacePolicyBody>;
+  readonly cohorts?: FoldedCohorts;
 }
 
 /** Default duration (60 minutes) when an event or booking omits an explicit end timestamp. */
 export const DEFAULT_SPACE_HOLD_MS = 3_600_000;
+
+const DAY_MS = 86_400_000;
+const HOUR_MS = 3_600_000;
 
 function isExcludedEvent(ev: Happening): boolean {
   return (
@@ -156,29 +243,209 @@ function guessPlaceKind(name: string): SpaceKind {
   return /室|房|间|room|studio|pod|booth/i.test(name) ? "room" : "public";
 }
 
-/** Whether `person` holds an office that manages spaces and reviews space requests in `city`. */
+/** Resolves the effective `SpaceCategory` of a space, inferring a sensible category when legacy records omit it. */
+export function spaceCategoryOf(
+  space: Pick<CitySpace, "name" | "kind" | "about"> & { readonly category?: SpaceCategory; readonly screenForm?: string },
+): SpaceCategory {
+  if (space.category) return space.category;
+  const text = `${space.name} ${space.about}`;
+  if (space.screenForm?.trim() || /播客|录音|podcast|studio/i.test(text)) return "studio";
+  if (/电话亭|隔音仓|静音舱|phone|booth|pod/i.test(text)) return "booth";
+  if (/院|宿|住|coliving|villa|house/i.test(text)) return "coliving";
+  if (/展|厅|剧场|舞台|广场|hall|stage|gallery|venue/i.test(text)) return "venue";
+  if (space.kind === "public" || /工位|客厅|花园|露台|commons|cowork|lounge/i.test(text)) return "commons";
+  return "meeting";
+}
+
+/** Whether `person` holds a city office (`coordinator` or `curator`) that manages spaces across the city. */
 export function canManageSpaces(city: CityView, person: string | undefined): boolean {
-  if (person === undefined) return false;
+  if (person === undefined || person === "") return false;
   return city.holders.coordinator.includes(person) || city.holders.curator.includes(person);
 }
 
-/** Pure order-invariant fold of a city's spaces, holds, reviews, usual places, and space-linked events. */
-export function foldSpaces(
+/** Whether `person` manages `spaceId` either via city office or via delegated `stewards` on `space/policy`. */
+export function canManageSpace(
   city: CityView,
-  input: {
-    readonly items: readonly Item<SpaceItemBody>[];
-    readonly holds: readonly Item<SpaceHoldBody>[];
-    readonly reviews: readonly Item<SpaceReviewBody>[];
-    readonly events?: readonly Happening[];
-    readonly places?: readonly Item<SpacePlacesBody>[];
-  },
-): FoldedSpaces {
-  const officers = new Set([...city.holders.coordinator, ...city.holders.curator]);
+  spaceId: string,
+  policies: ReadonlyMap<string, SpacePolicyBody> | undefined,
+  cohorts: FoldedCohorts | undefined,
+  person: string | undefined,
+): boolean {
+  if (!person) return false;
+  if (canManageSpaces(city, person)) return true;
+  const pol = policies?.get(spaceId);
+  if (!pol?.stewards || !cohorts) return false;
+  return evalPersonCohort(pol.stewards, cohorts, person);
+}
 
-  const latestItem = new Map<string, Item<SpaceItemBody>>();
+/** Whether `person` manages at least one space in `spaces` (or holds a city space office). */
+export function canManageAnySpace(
+  city: CityView,
+  spaces: readonly Pick<CitySpace, "id">[],
+  policies: ReadonlyMap<string, SpacePolicyBody> | undefined,
+  cohorts: FoldedCohorts | undefined,
+  person: string | undefined,
+): boolean {
+  if (!person) return false;
+  if (canManageSpaces(city, person)) return true;
+  return spaces.some((sp) => canManageSpace(city, sp.id, policies, cohorts, person));
+}
+
+/** Effective booking capability for one person on one space, expressed in plain user-facing terms. */
+export interface SpacePersonAccess {
+  readonly canManage: boolean;
+  readonly instant: boolean;
+  readonly open: boolean;
+  readonly maxHours: number;
+  readonly blockedByCooldown: boolean;
+  readonly missingAny: readonly CohortAtomId[];
+}
+
+/** Evaluates how `person` can book or manage `space` given optional `policy` and `cohorts`. */
+export function evaluateSpaceForPerson(
+  city: CityView,
+  space: CitySpace,
+  policy: SpacePolicyBody | undefined,
+  cohorts: FoldedCohorts | undefined,
+  person: string | undefined,
+): SpacePersonAccess {
+  const singleMap = policy ? new Map<string, SpacePolicyBody>([[space.id, policy]]) : undefined;
+  const canManage = canManageSpace(city, space.id, singleMap, cohorts, person);
+  const instantMax = policy?.instantMaxHours && policy.instantMaxHours > 0 ? policy.instantMaxHours : (space.maxHours ?? 4);
+  const reviewMax = policy?.reviewMaxHours && policy.reviewMaxHours > 0 ? policy.reviewMaxHours : (space.reviewMaxHours ?? instantMax);
+
+  if (space.rule === "open") {
+    return { canManage, instant: canManage, open: true, maxHours: reviewMax, blockedByCooldown: false, missingAny: [] };
+  }
+  const mandatoryScreen = Boolean(space.screenForm?.trim());
+  if (canManage && !mandatoryScreen) {
+    return { canManage: true, instant: true, open: false, maxHours: instantMax, blockedByCooldown: false, missingAny: [] };
+  }
+  if (mandatoryScreen) {
+    return { canManage, instant: false, open: false, maxHours: reviewMax, blockedByCooldown: false, missingAny: [] };
+  }
+  if (policy && cohorts) {
+    if (!policy.instant) {
+      return { canManage, instant: false, open: false, maxHours: reviewMax, blockedByCooldown: false, missingAny: [] };
+    }
+    const okNow = person ? evalPersonCohort(policy.instant, cohorts, person) : false;
+    if (okNow) {
+      return { canManage, instant: true, open: false, maxHours: instantMax, blockedByCooldown: false, missingAny: [] };
+    }
+    let blockedByCooldown = false;
+    if (person) {
+      const pAtoms = cohorts.atomsByPerson.get(person);
+      if (pAtoms?.has("fact:spaces:cooldown")) {
+        const withoutCooldown = new Set(pAtoms);
+        withoutCooldown.delete("fact:spaces:cooldown");
+        if (evalCohort(policy.instant, cohorts.knownAtoms, withoutCooldown, cohorts.cohorts, 1)) {
+          blockedByCooldown = true;
+        }
+      }
+    }
+    const spec = inspectSimpleAccessPolicy(policy.instant);
+    const missingAny =
+      !blockedByCooldown && spec.needAny.length > 0 && person
+        ? spec.needAny.every((id) => !(cohorts.atomsByPerson.get(person)?.has(id) ?? false))
+          ? spec.needAny
+          : []
+        : [];
+    return { canManage, instant: false, open: false, maxHours: reviewMax, blockedByCooldown, missingAny };
+  }
+  const legacyInstant = space.rule === "direct";
+  return {
+    canManage,
+    instant: legacyInstant,
+    open: false,
+    maxHours: legacyInstant ? instantMax : reviewMax,
+    blockedByCooldown: false,
+    missingAny: [],
+  };
+}
+
+function foldPoliciesFor(
+  officers: ReadonlySet<string>,
+  policies: readonly Item<SpacePolicyBody>[] | undefined,
+  cohorts: FoldedCohorts | undefined,
+): Map<string, SpacePolicyBody> {
+  const out = new Map<string, SpacePolicyBody>();
+  if (!policies || policies.length === 0) return out;
+
+  const latestOfficerPolicy = new Map<string, Item<SpacePolicyBody>>();
+  for (const p of policies) {
+    if (!officers.has(p.by)) continue;
+    const spaceId = p.body.space.trim() || p.key;
+    if (!spaceId) continue;
+    const had = latestOfficerPolicy.get(spaceId);
+    if (!had || newer(p, had)) latestOfficerPolicy.set(spaceId, p);
+  }
+
+  for (const [spaceId, item] of latestOfficerPolicy) {
+    out.set(spaceId, item.body);
+  }
+
+  const latestAuthorized = new Map<string, Item<SpacePolicyBody>>();
+  for (const p of policies) {
+    const spaceId = p.body.space.trim() || p.key;
+    if (!spaceId) continue;
+    const officerBase = latestOfficerPolicy.get(spaceId)?.body;
+    const isSteward =
+      officers.has(p.by) || Boolean(officerBase?.stewards && cohorts && evalPersonCohort(officerBase.stewards, cohorts, p.by));
+    if (!isSteward) continue;
+    const had = latestAuthorized.get(spaceId);
+    if (!had || newer(p, had)) latestAuthorized.set(spaceId, p);
+  }
+
+  for (const [spaceId, item] of latestAuthorized) {
+    const officerStewards = latestOfficerPolicy.get(spaceId)?.body.stewards;
+    const merged: SpacePolicyBody = {
+      ...item.body,
+      space: spaceId,
+      ...(officers.has(item.by)
+        ? item.body.stewards
+          ? { stewards: item.body.stewards }
+          : {}
+        : officerStewards
+          ? { stewards: officerStewards }
+          : {}),
+    };
+    out.set(spaceId, merged);
+  }
+  return out;
+}
+
+/** Inputs accepted by `foldSpaces`. */
+export interface FoldSpacesInput {
+  readonly items: readonly Item<SpaceItemBody>[];
+  readonly holds: readonly Item<SpaceHoldBody>[];
+  readonly reviews: readonly Item<SpaceReviewBody>[];
+  readonly policies?: readonly Item<SpacePolicyBody>[];
+  readonly checkins?: readonly Item<SpaceCheckinBody>[];
+  readonly cohorts?: FoldedCohorts;
+  readonly cooldownAfterMs?: number;
+  readonly events?: readonly Happening[];
+  readonly places?: readonly Item<SpacePlacesBody>[];
+}
+
+/** Pure order-invariant fold of a city's spaces, policies, holds, reviews, check-ins, usual places, and space-linked events. */
+export function foldSpaces(city: CityView, input: FoldSpacesInput): FoldedSpaces {
+  const officers = new Set([...city.holders.coordinator, ...city.holders.curator]);
+  const policiesMap = foldPoliciesFor(officers, input.policies, input.cohorts);
+
+  const officerCreatedSpaces = new Set<string>();
   const firstAt = new Map<string, number>();
   for (const item of input.items) {
     if (!officers.has(item.by)) continue;
+    officerCreatedSpaces.add(item.key);
+    const prevFirst = firstAt.get(item.key);
+    if (prevFirst === undefined || item.at < prevFirst) firstAt.set(item.key, item.at);
+  }
+
+  const latestItem = new Map<string, Item<SpaceItemBody>>();
+  for (const item of input.items) {
+    const allowed =
+      officers.has(item.by) || (officerCreatedSpaces.has(item.key) && canManageSpace(city, item.key, policiesMap, input.cohorts, item.by));
+    if (!allowed) continue;
     const prevFirst = firstAt.get(item.key);
     if (prevFirst === undefined || item.at < prevFirst) firstAt.set(item.key, item.at);
     const had = latestItem.get(item.key);
@@ -193,15 +460,38 @@ export function foldSpaces(
     if (norm !== "") knownItemNames.add(norm);
     if (item.body.off === true || name === "") continue;
     const screenForm = (item.body.screenForm ?? "").trim();
+    const exhibition = (item.body.exhibition ?? "").trim();
+    const highlights = (item.body.highlights ?? []).map((x) => x.trim()).filter((x) => x !== "");
+    const photos: SpacePhoto[] = (item.body.photos ?? []).map((p) => ({
+      cid: fileCid(p.image),
+      mime: p.image.mime,
+      size: Number(p.image.size),
+      caption: (p.caption ?? "").trim(),
+      ref: p.image,
+    }));
+    const graceMin = item.body.graceMin !== undefined && item.body.graceMin > 0 ? item.body.graceMin : undefined;
+    const cooldownDays = item.body.cooldownDays !== undefined && item.body.cooldownDays > 0 ? item.body.cooldownDays : undefined;
+    const checkinPub = (item.body.checkinPub ?? "").trim();
+    const maxHours = item.body.maxHours !== undefined && item.body.maxHours > 0 ? item.body.maxHours : undefined;
+    const reviewMaxHours = item.body.reviewMaxHours !== undefined && item.body.reviewMaxHours > 0 ? item.body.reviewMaxHours : undefined;
     spaces.push({
       id: key,
       name,
       place: (item.body.place ?? "").trim(),
       kind: item.body.kind ?? "room",
+      ...(item.body.category ? { category: item.body.category } : {}),
       cap: item.body.cap && item.body.cap > 0 ? item.body.cap : 0,
       hours: (item.body.hours ?? "").trim(),
       rule: item.body.rule,
       about: (item.body.about ?? "").trim(),
+      ...(exhibition ? { exhibition } : {}),
+      ...(highlights.length > 0 ? { highlights } : {}),
+      ...(photos.length > 0 ? { photos } : {}),
+      ...(graceMin !== undefined ? { graceMin } : {}),
+      ...(cooldownDays !== undefined ? { cooldownDays } : {}),
+      ...(checkinPub ? { checkinPub } : {}),
+      ...(maxHours !== undefined ? { maxHours } : {}),
+      ...(reviewMaxHours !== undefined ? { reviewMaxHours } : {}),
       ...(screenForm ? { screenForm } : {}),
       order: item.body.order ?? 0,
       by: item.by,
@@ -264,12 +554,22 @@ export function foldSpaces(
     if (k !== "" && !spaceByName.has(k)) spaceByName.set(k, sp);
   }
 
-  const latestReview = new Map<string, Item<SpaceReviewBody>>();
+  const reviewsByHold = new Map<string, Item<SpaceReviewBody>[]>();
   for (const rev of input.reviews) {
-    if (!officers.has(rev.by)) continue;
-    const had = latestReview.get(rev.key);
-    if (!had || newer(rev, had)) latestReview.set(rev.key, rev);
+    const list = reviewsByHold.get(rev.key);
+    if (list) list.push(rev);
+    else reviewsByHold.set(rev.key, [rev]);
   }
+  const pickLatestReview = (holdId: string, spaceId: string): Item<SpaceReviewBody> | undefined => {
+    const list = reviewsByHold.get(holdId);
+    if (!list) return undefined;
+    let best: Item<SpaceReviewBody> | undefined;
+    for (const rev of list) {
+      if (!canManageSpace(city, spaceId, policiesMap, input.cohorts, rev.by)) continue;
+      if (!best || newer(rev, best)) best = rev;
+    }
+    return best;
+  };
 
   interface Candidate {
     readonly id: string;
@@ -280,6 +580,7 @@ export function foldSpaces(
     readonly end: number;
     readonly tz: string;
     readonly title: string;
+    readonly note: string;
     readonly by: string;
     readonly at: number;
     readonly baseStanding: HoldStanding;
@@ -313,10 +614,34 @@ export function foldSpaces(
     const end = ev.body.end && ev.body.end > start ? ev.body.end : start + DEFAULT_SPACE_HOLD_MS;
     slotOf.set(ev.ref, { space: sp, start, end, hosts: new Set(ev.hosts ?? [ev.host]) });
   }
-  const standsFor = (h: Item<SpaceHoldBody>, ref: string): boolean => {
-    const slot = slotOf.get(ref);
+  const standsFor = (h: Item<SpaceHoldBody>, refId: string): boolean => {
+    const slot = slotOf.get(refId);
     if (!slot) return false;
     return slot.hosts.has(h.by) && slot.space.id === h.body.space && slot.start === h.body.start && slot.end === h.body.end;
+  };
+
+  const evaluateInstantForHold = (sp: CitySpace, who: string, start: number, end: number): boolean => {
+    const pol = policiesMap.get(sp.id);
+    const durHours = (end - start) / HOUR_MS;
+    if (pol && input.cohorts) {
+      if (!pol.instant) return false;
+      const maxH = pol.instantMaxHours && pol.instantMaxHours > 0 ? pol.instantMaxHours : (sp.maxHours ?? 4);
+      if (durHours > maxH + 1e-6) return false;
+      if (input.cooldownAfterMs !== undefined && start <= input.cooldownAfterMs) {
+        const pAtoms = input.cohorts.atomsByPerson.get(who);
+        if (pAtoms?.has("fact:spaces:cooldown")) {
+          const withoutCooldown = new Set(pAtoms);
+          withoutCooldown.delete("fact:spaces:cooldown");
+          return evalCohort(pol.instant, input.cohorts.knownAtoms, withoutCooldown, input.cohorts.cohorts, 1);
+        }
+      }
+      return evalPersonCohort(pol.instant, input.cohorts, who);
+    }
+    if (sp.rule === "direct") {
+      if (sp.maxHours !== undefined && durHours > sp.maxHours + 1e-6) return false;
+      return true;
+    }
+    return false;
   };
 
   for (const h of input.holds) {
@@ -325,10 +650,10 @@ export function foldSpaces(
     const title = h.body.title.trim();
     if (!sp || title === "" || !(h.body.end > h.body.start)) continue;
     const id = `${h.by}~${h.key}`;
-    const ref = h.body.ref && standsFor(h, h.body.ref) ? h.body.ref : "";
-    if (ref !== "") linkedEventRefs.add(ref);
-    const rev = judged(latestReview.get(id), sp.id, h.body.start, h.body.end);
-    const byOfficer = officers.has(h.by);
+    const refId = h.body.ref && standsFor(h, h.body.ref) ? h.body.ref : "";
+    if (refId !== "") linkedEventRefs.add(refId);
+    const rev = judged(pickLatestReview(id, sp.id), sp.id, h.body.start, h.body.end);
+    const byManager = canManageSpace(city, sp.id, policiesMap, input.cohorts, h.by);
     const needsReview = h.body.screen === true || Boolean(sp.screenForm);
     let baseStanding: HoldStanding;
     let priority = 2;
@@ -338,10 +663,10 @@ export function foldSpaces(
     } else if (needsReview) {
       baseStanding = "wait";
       priority = 3;
-    } else if (byOfficer) {
+    } else if (byManager) {
       baseStanding = "ok";
       priority = 1;
-    } else if (sp.rule === "direct") {
+    } else if (evaluateInstantForHold(sp, h.by, h.body.start, h.body.end)) {
       baseStanding = "ok";
       priority = 2;
     } else {
@@ -357,6 +682,7 @@ export function foldSpaces(
       end: h.body.end,
       tz: h.body.tz ?? "",
       title,
+      note: (h.body.note ?? "").trim(),
       by: h.by,
       at: h.at,
       baseStanding,
@@ -365,7 +691,7 @@ export function foldSpaces(
       reviewBy: rev?.by ?? "",
       reviewAt: rev?.at ?? 0,
       from: h.body.from ?? "",
-      ref,
+      ref: refId,
       screen: h.body.screen === true,
       eventHold: false,
       pending: h.pending || rev?.pending === true,
@@ -379,7 +705,7 @@ export function foldSpaces(
     const title = ev.body.title.trim();
     if (title === "") continue;
     const id = `ev:${ev.ref}`;
-    const rev = judged(latestReview.get(id), sp.id, start, end);
+    const rev = judged(pickLatestReview(id, sp.id), sp.id, start, end);
     let baseStanding: HoldStanding;
     let priority = 1;
     if (rev) {
@@ -391,10 +717,10 @@ export function foldSpaces(
     } else if (sp.screenForm) {
       baseStanding = "wait";
       priority = 3;
-    } else if (officers.has(ev.host)) {
+    } else if (canManageSpace(city, sp.id, policiesMap, input.cohorts, ev.host)) {
       baseStanding = "ok";
       priority = 1;
-    } else if (sp.rule === "direct") {
+    } else if (evaluateInstantForHold(sp, ev.host, start, end)) {
       baseStanding = "ok";
       priority = 2;
     } else {
@@ -410,6 +736,7 @@ export function foldSpaces(
       end,
       tz: ev.body.tz ?? "",
       title,
+      note: "",
       by: ev.host,
       at: ev.at,
       baseStanding,
@@ -449,9 +776,37 @@ export function foldSpaces(
     }
   }
 
+  const checkinsByHold = new Map<string, Item<SpaceCheckinBody>[]>();
+  for (const ci of input.checkins ?? []) {
+    const list = checkinsByHold.get(ci.body.holdId);
+    if (list) list.push(ci);
+    else checkinsByHold.set(ci.body.holdId, [ci]);
+  }
+
   const holds: CityHold[] = candidates
     .map((c): CityHold => {
       const lost = conflictLost.has(c.id);
+      const standing: HoldStanding = lost ? "no" : c.baseStanding;
+      const sp = spaceById.get(c.space);
+      let checkedIn = false;
+      let checkinPending = false;
+      if (sp && !c.eventHold) {
+        for (const ci of checkinsByHold.get(c.id) ?? []) {
+          if (ci.body.space !== sp.id) continue;
+          const byHolderWithProof =
+            ci.by === c.by &&
+            verifySpaceCheckinProof(
+              sp.checkinPub,
+              { city: city.did, space: sp.id, holdId: c.id, by: ci.by, at: ci.body.at },
+              ci.body.proof,
+            );
+          const bySteward = ci.body.bySteward === true && canManageSpace(city, sp.id, policiesMap, input.cohorts, ci.by);
+          if (byHolderWithProof || bySteward) {
+            checkedIn = true;
+            if (ci.pending) checkinPending = true;
+          }
+        }
+      }
       return {
         id: c.id,
         key: c.key,
@@ -460,22 +815,29 @@ export function foldSpaces(
         end: c.end,
         tz: c.tz,
         title: c.title,
+        ...(c.note ? { note: c.note } : {}),
         by: c.by,
         at: c.at,
-        standing: lost ? "no" : c.baseStanding,
+        standing,
         why: lost ? "该时段已有安排" : c.why,
         reviewBy: c.reviewBy,
         reviewAt: c.reviewAt,
         from: c.from,
         ref: c.ref,
         ...(c.screen ? { screen: true } : {}),
+        ...(checkedIn ? { checkedIn: true } : {}),
         eventHold: c.eventHold,
-        pending: c.pending,
+        pending: c.pending || checkinPending,
       };
     })
     .sort((a, b) => (a.start !== b.start ? a.start - b.start : a.at !== b.at ? a.at - b.at : a.id < b.id ? -1 : 1));
 
-  return { spaces, holds };
+  return {
+    spaces,
+    holds,
+    ...(policiesMap.size > 0 ? { policies: policiesMap } : {}),
+    ...(input.cohorts ? { cohorts: input.cohorts } : {}),
+  };
 }
 
 /** Match an enabled `CitySpace` by explicit id or normalized exact name. */
@@ -554,9 +916,71 @@ export function spaceConflict(
   );
 }
 
-/** Whether a city space is marked as a podcast room or configured with a screening form. */
-export function isPodcastSpace(space: Pick<CitySpace, "id" | "name" | "about" | "screenForm">): boolean {
-  return Boolean(space.screenForm?.trim()) || /播客|podcast/i.test(`${space.id} ${space.name} ${space.about}`);
+/** Finds the earliest genuinely free 1-hour start slot on `dayYmd` so booking sheets never default onto a busy slot. */
+export function firstFreeSlotStart(
+  holds: readonly CityHold[],
+  spaceId: string,
+  dayYmd: string,
+  zone: number,
+  minStartMs = 0,
+  preferredHour?: number,
+  openHour = 8,
+  closeHour = 22,
+): { readonly hour: number; readonly hm: string; readonly startMs: number } | null {
+  const hourToSlot = (h: number): { readonly hour: number; readonly hm: string; readonly startMs: number } | null => {
+    if (h < openHour || h >= closeHour) return null;
+    const hm = `${String(h).padStart(2, "0")}:00`;
+    const startMs = epochOf(dayYmd, hm, zone);
+    if (!Number.isFinite(startMs) || startMs + HOUR_MS <= minStartMs) return null;
+    if (minStartMs > 0 && startMs < minStartMs) return null;
+    if (spaceConflict(holds, spaceId, startMs, startMs + HOUR_MS)) return null;
+    return { hour: h, hm, startMs };
+  };
+  if (preferredHour !== undefined) {
+    const preferred = hourToSlot(preferredHour);
+    if (preferred) return preferred;
+  }
+  for (let h = openHour; h < closeHour; h++) {
+    const cand = hourToSlot(h);
+    if (cand) return cand;
+  }
+  return null;
+}
+
+/** Computes the maximum consecutive free integer hours starting at `startMs` before either `closeHour` or the next booking. */
+export function maxFreeHoursFrom(
+  holds: readonly CityHold[],
+  spaceId: string,
+  dayYmd: string,
+  startMs: number,
+  zone: number,
+  capHours = 4,
+  closeHour = 22,
+): number {
+  if (!Number.isFinite(startMs) || capHours <= 0) return 0;
+  const closeHm = `${String(closeHour).padStart(2, "0")}:00`;
+  const closeMs = epochOf(dayYmd, closeHm, zone);
+  const hardEnd = Number.isFinite(closeMs) ? closeMs : boundsOfYmd(ymdOf(startMs, zone), zone)[1];
+  let best = 0;
+  const limit = Math.min(8, Math.max(1, Math.floor(capHours)));
+  for (let dur = 1; dur <= limit; dur++) {
+    const candEnd = startMs + dur * HOUR_MS;
+    if (candEnd > hardEnd) break;
+    if (spaceConflict(holds, spaceId, startMs, candEnd)) break;
+    best = dur;
+  }
+  return best;
+}
+
+/** Whether a city space is marked as a podcast/recording studio or configured with a screening form. */
+export function isPodcastSpace(
+  space: Pick<CitySpace, "id" | "name" | "about" | "screenForm"> & { readonly category?: SpaceCategory },
+): boolean {
+  return (
+    space.category === "studio" ||
+    Boolean(space.screenForm?.trim()) ||
+    /播客|录音|podcast|studio/i.test(`${space.id} ${space.name} ${space.about}`)
+  );
 }
 
 /** Filters `spaces` down to rooms configured for podcast booking or compliance screening. */
@@ -596,9 +1020,6 @@ export interface SpaceConflictInfo {
   readonly message: string;
   readonly day?: string;
 }
-
-const DAY_MS = 86_400_000;
-const HOUR_MS = 3_600_000;
 
 function pad2(n: number): string {
   return String(n).padStart(2, "0");
@@ -793,10 +1214,10 @@ export function buildDaySchedule(
     .sort((a, b) => a.start - b.start || a.end - b.end || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
   const items: DayHoldBar[] = dayHolds.map((hold) => {
-    const s = Math.max(hold.start, dayStartMs);
-    const e = Math.min(hold.end, dayEndMs);
-    const leftPct = ((s - dayStartMs) / span) * 100;
-    const widthPct = Math.max(1.5, ((e - s) / span) * 100);
+    const st = Math.max(hold.start, dayStartMs);
+    const en = Math.min(hold.end, dayEndMs);
+    const leftPct = ((st - dayStartMs) / span) * 100;
+    const widthPct = Math.max(1.5, ((en - st) / span) * 100);
     const conflicting = hold.standing === "ok" && hasSlot && startMs < hold.end && slotEnd > hold.start;
     return {
       hold,
@@ -821,27 +1242,36 @@ export function buildDaySchedule(
   return { day, dayStartMs, dayEndMs, zone: zoneLabel, items, pick };
 }
 
-/** View object returned by `citySpacesUnit` once resolved against a `CityView`. */
+/** View object returned by `citySpacesUnit` once resolved against a `CityView` and optional clock `evalNow`. */
 export interface SpaceSlice {
-  readonly fold: (city: CityView) => FoldedSpaces;
+  readonly fold: (city: CityView, evalNow?: number) => FoldedSpaces;
 }
 
 function isSpaceRelevant(type: string): boolean {
-  return type.startsWith("space/") || type.startsWith("ev/") || type === "sola/auto" || type === "v02/link";
+  return (
+    type.startsWith("space/") ||
+    type.startsWith("ev/") ||
+    type.startsWith("id/") ||
+    type.startsWith("poap/") ||
+    type === "sola/auto" ||
+    type === "v02/link"
+  );
 }
 
-/** Pure order-invariant fold unit for a city's spaces, holds, reviews, usual places, and space-linked events. */
+/** Pure order-invariant fold unit for a city's spaces, policies, holds, reviews, check-ins, cohorts, POAP facts, and events. */
 export function citySpacesUnit(city: string, key = "spaces.records"): Unit<Paths<HeldRecord>, SpaceSlice> {
   return {
     key,
     reads: [
       { to: city, type: "space/*" },
+      { to: city, type: "id/*" },
+      { to: city, type: "poap/*" },
       { to: city, type: "ev/*" },
       { to: city, type: "sola/auto" },
       { to: city, by: city, type: "v02/link" },
       { to: city, by: city, type: "ev/*" },
     ],
-    version: 1,
+    version: 2,
     init: () => EMPTY_PATHS,
     apply(state, rec, draft) {
       if (rec.header.to !== city || !isSpaceRelevant(rec.header.type)) return state;
@@ -855,18 +1285,70 @@ export function citySpacesUnit(city: string, key = "spaces.records"): Unit<Paths
       const items = of(SpaceItems);
       const holds = of(SpaceHolds);
       const spaceReviews = of(SpaceReviews);
+      const policies = of(SpacePolicies);
+      const checkins = of(SpaceCheckins);
+      const badges = of(BadgeDefs);
+      const grants = of(BadgeGrants);
+      const cohortDefs = of(CohortDefs);
+      const poapDrops = of(PoapDropFacts);
+      const poapClaims = of(PoapClaimFacts);
+      const poapGrants = of(PoapGrantFacts);
       const v02 = v02FromHeld(all, city);
       const placesList = v02.with(SpacePlaces, of(SpacePlaces)).filter((p) => p.key === "list");
-      const events = eventRecordsOf(all, city, v02, byType);
+      const eventRecs = eventRecordsOf(all, city, v02, byType);
+
       return {
-        fold: (view: CityView) =>
-          foldSpaces(view, {
+        fold: (view: CityView, evalNow?: number) => {
+          const happenings = calendarOf(view, eventRecs);
+          const cohorts0 = foldCohorts(view, {
+            badges,
+            grants,
+            cohorts: cohortDefs,
+            poapDrops,
+            poapClaims,
+            poapGrants,
+            events: happenings,
+            ...(evalNow !== undefined ? { now: evalNow } : {}),
+          });
+          const pass1 = foldSpaces(view, {
             items,
             holds,
             reviews: spaceReviews,
-            events: calendarOf(view, events),
+            policies,
+            checkins,
+            cohorts: cohorts0,
+            events: happenings,
             places: placesList,
-          }),
+          });
+          if (evalNow === undefined) return pass1;
+
+          const spaceById = new Map(pass1.spaces.map((sp) => [sp.id, sp]));
+          const cooldownUsers = new Set<string>();
+          for (const h of pass1.holds) {
+            if (h.eventHold || h.standing !== "ok" || h.checkedIn) continue;
+            const sp = spaceById.get(h.space);
+            if (!sp?.graceMin || sp.graceMin <= 0) continue;
+            const deadline = h.start + sp.graceMin * 60_000;
+            const until = deadline + (sp.cooldownDays ?? 7) * DAY_MS;
+            if (evalNow >= deadline && evalNow < until) {
+              cooldownUsers.add(h.by);
+            }
+          }
+          if (cooldownUsers.size === 0) return pass1;
+
+          const cohortsFinal = withCooldownUsers(cohorts0, cooldownUsers);
+          return foldSpaces(view, {
+            items,
+            holds,
+            reviews: spaceReviews,
+            policies,
+            checkins,
+            cohorts: cohortsFinal,
+            cooldownAfterMs: evalNow,
+            events: happenings,
+            places: placesList,
+          });
+        },
       };
     },
   };
@@ -882,6 +1364,7 @@ export interface ScreenedSpaceHoldInput {
   readonly tz?: string;
   readonly zoneOffset?: number;
   readonly title: string;
+  readonly note?: string;
   readonly from?: string;
   readonly now: number;
   readonly def: Pick<ResolvedFormDef, "id" | "scope" | "target" | "open" | "fields">;
@@ -911,12 +1394,14 @@ export async function submitScreenedSpaceHold(
   const firstError = Object.values(errors)[0];
   if (firstError !== undefined) throw new Error(firstError);
 
+  const cleanNote = input.note?.trim().slice(0, 400);
   const holdBody: SpaceHoldBody = {
     space: input.space.id,
     start: Math.floor(input.start),
     end: Math.floor(input.end),
     title: cleanTitle,
     screen: true,
+    ...(cleanNote ? { note: cleanNote } : {}),
     ...(input.tz?.trim() ? { tz: input.tz.trim().slice(0, 64) } : {}),
     ...(input.from?.trim() ? { from: input.from.trim().slice(0, 40) } : {}),
   };
