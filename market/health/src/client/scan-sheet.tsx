@@ -33,7 +33,18 @@ export function ScanSheet({ ask, close }: { ask: ScanAsk; close: () => void }) {
   useEffect(() => (box ? (lens(box, (c: string) => void takeRef.current(c)) as () => void) : undefined), [box]);
   const ok = () => (code.trim() ? void take(code) : setErr(tOs("请先粘贴")));
   return (
-    <Sheet open onOpenChange={(o) => !o && close()} title={ask.title} closeLabel={t("关闭")} container={host} error={err}>
+    <Sheet
+      open
+      onOpenChange={(o) => !o && close()}
+      title={ask.title}
+      closeLabel={t("关闭")}
+      container={host}
+      error={err}
+      onOpenAutoFocus={(e) => {
+        e.preventDefault();
+        if (e.currentTarget instanceof HTMLElement) e.currentTarget.focus();
+      }}
+    >
       {ask.hint ? <p className="h-m">{ask.hint}</p> : null}
       <div className="cam" ref={setBox} />
       <div className="h-scan-row">
