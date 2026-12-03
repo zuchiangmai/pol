@@ -46,7 +46,7 @@ test("a coordinator's embassy opens on its overview: the shell's city bar, the r
   expect(box.querySelector(".em-todo")?.textContent).toContain("2 份入城申请");
   expect(box.querySelector(".em-todo")?.textContent).toContain("Soniox 密钥未配置");
   expect(box.querySelector(".em-todo")?.textContent).toContain("祖城：DeepSeek API 密钥无效");
-  expect(texts(box, ".em-rail .em-group-t")).toEqual(["人", "城", "配置", "记录"]);
+  expect(texts(box, ".em-rail .em-group-t")).toEqual(["人", "城", "对外", "配置", "记录"]);
   expect(texts(box, ".em-tabs .em-tl")).toEqual(["概览", "入城", "居民", "全部"]);
   expect(places).toContainEqual(["embassy.today", { sub: CITY }]);
 });
@@ -592,27 +592,54 @@ test("embassy routes omit redundant city DID and address residents by @handle or
   expect(byHandle.box.querySelector(".em-detail .em-who-big")?.textContent).toContain("林安");
 });
 
-test("账号与通道 shows 城邦社交账号, supports direct OAuth and one-time Connect Link, and assigns member permissions", async () => {
+test("社交账号 binds the city's accounts to peer entities and sets who may post as each, with no activity shown", async () => {
   const copied: string[] = [];
   const switches = data.SWITCHES.map((w) => (w.id === "social" ? { id: "social", on: true, by: data.ADA, at: data.NOW } : w));
+  const grant = (platform: "x" | "ins", account: string, handle: string) => ({
+    key: `g-${account}`,
+    cid: `cid-${account}`,
+    by: data.ADA,
+    at: data.NOW,
+    pending: false,
+    platform,
+    account,
+    handle,
+    shared: true,
+    members: [data.EVE],
+    roles: ["curator" as const],
+  });
   const { box, asked, went } = await draw({
-    sub: "channels",
+    sub: "social",
     services: [...data.SERVICES, "social"],
     switches,
-    socialAccounts: [{ platform: "x", id: "x-org-1", handle: "zuchiangmai", name: "ZuChiangMai Official", broken: false }],
-    socialGrants: [
+    socialAccounts: [
+      { platform: "x", id: "x-org-1", handle: "zuchiangmai", name: "ZuChiangMai Official", broken: false },
+      { platform: "ins", id: "ins-org-1", handle: "zuchiangmai.city", name: "ZuChiangMai", broken: true },
+      { platform: "x", id: "x-long-1", handle: "zu_longevity", name: "Zu Longevity", broken: false },
+      { platform: "fb", id: "fb-org-1", handle: "zuchiangmai.page", name: "ZuChiangMai Page", broken: false },
+    ],
+    socialGrants: [grant("x", "x-org-1", "zuchiangmai"), grant("ins", "ins-org-1", "zuchiangmai.city")],
+    socialEntities: [
       {
-        key: "g1",
-        cid: "cid1",
+        key: "e-city",
+        name: "ZuChiangMai",
+        since: data.NOW - 1000,
+        accounts: [
+          { platform: "x", account: "x-org-1" },
+          { platform: "ins", account: "ins-org-1" },
+        ],
+        by: data.ADA,
+        at: data.NOW,
+        pending: false,
+      },
+      {
+        key: "e-long",
+        name: "Longevity",
+        since: data.NOW,
+        accounts: [{ platform: "x", account: "x-long-1" }],
         by: data.ADA,
         at: data.NOW,
         pending: true,
-        platform: "x",
-        account: "x-org-1",
-        handle: "zuchiangmai",
-        shared: true,
-        members: [data.EVE],
-        roles: ["curator"],
       },
     ],
     over: {
@@ -623,21 +650,29 @@ test("账号与通道 shows 城邦社交账号, supports direct OAuth and one-ti
     },
   });
 
-  const card = box.querySelector("[data-social-card]") as HTMLElement;
-  expect(card).not.toBeNull();
-  expect(card.textContent).toContain("X · @zuchiangmai");
-  expect(card.textContent).toContain("策展人");
-  expect(card.textContent).toContain("叶伊");
-  expect(card.querySelector(".unsent")).not.toBeNull();
+  expect(box.querySelector(".em-head h2")?.textContent).toBe("社交账号");
+  expect(box.querySelector('.em-rail a[href="/embassy/social"] .em-badge')?.textContent).toBe("1");
+  const rows = [...box.querySelectorAll("[data-social-matrix] tbody tr")];
+  expect(rows.map((r) => r.getAttribute("data-entity"))).toEqual(["e-city", "e-long", ""]);
+  expect(rows[0]?.textContent).toContain("@zuchiangmai");
+  expect(rows[0]?.textContent).toContain("需重连");
+  expect(rows[1]?.textContent).toContain("@zu_longevity");
+  expect(rows[1]?.querySelector(".unsent")).not.toBeNull();
+  expect(rows[2]?.textContent).toContain("未归入主体");
+  expect(rows[2]?.textContent).toContain("@zuchiangmai.page");
+  expect(box.textContent).not.toContain("旗下");
+  expect(box.textContent).not.toContain("最近");
+  const cityGrant = box.querySelector('[data-entity-grant="e-city"]') as HTMLElement;
+  expect(cityGrant.textContent).toContain("叶伊");
+  expect(cityGrant.textContent).toContain("策展人能发布");
+  expect(box.querySelector('[data-entity-grant="e-long"]')?.textContent).toContain("策展人不能发布");
 
-  await click(card.querySelector("[data-social-add]"));
+  await click(box.querySelector("[data-social-add]"));
   let openSheet = await sheet();
   expect(openSheet.querySelector(".ui-sheet-title")?.textContent).toBe("绑定城邦社交账号");
-
   await click(openSheet.querySelector('[data-k="direct"]'));
   expect(asked).toContain("startSocialAuth x");
   expect(went).toContain("https://x.example/oauth");
-
   await click(openSheet.querySelector('[data-k="handoff"]'));
   await vi.waitFor(() => expect(document.querySelector(".ui-sheet [data-copy]")).not.toBeNull());
   openSheet = await sheet();
@@ -646,24 +681,57 @@ test("账号与通道 shows 城邦社交账号, supports direct OAuth and one-ti
   expect(copied).toEqual([`${location.origin}/.well-known/pol-social/connect/x/st-x`]);
   await click(openSheet.querySelector(".ui-sheet-close"));
 
-  await click(card.querySelector('[data-social-grant="x:x-org-1"]'));
+  await click(box.querySelector("[data-entity-new]"));
   openSheet = await sheet();
-  expect(openSheet.querySelector(".ui-sheet-title")?.textContent).toContain("@zuchiangmai");
+  const name = openSheet.querySelector("[data-entity-name]") as HTMLInputElement;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(name, "Garden");
+    name.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(openSheet.querySelector('[data-entity-option="x:x-org-1"] input')?.hasAttribute("disabled")).toBe(true);
+  await click(openSheet.querySelector('[data-entity-option="fb:fb-org-1"] input'));
+  await click(openSheet.querySelector("[data-yes]"));
+  expect(asked).toContain(`saveSocialEntity ${JSON.stringify({ name: "Garden", accounts: [{ platform: "fb", account: "fb-org-1" }] })}`);
+
+  await click(box.querySelector('[data-entity-grant-edit="e-city"]'));
+  openSheet = await sheet();
+  expect(openSheet.querySelector(".ui-sheet-title")?.textContent).toContain("ZuChiangMai");
+  await click(openSheet.querySelector(`[data-member="${data.CAL}"] input`));
+  await click(openSheet.querySelector("[data-yes]"));
+  expect(asked).toContain(`setEntityGrant ${JSON.stringify({ key: "e-city", members: [data.EVE, data.CAL], roles: ["curator"] })}`);
+
+  await click(box.querySelector('[data-entity-edit="e-long"]'));
+  openSheet = await sheet();
+  await click(openSheet.querySelector("[data-entity-remove-ask]"));
+  await click(openSheet.querySelector("[data-entity-remove]"));
+  expect(asked).toContain("removeSocialEntity e-long");
+
+  await click(box.querySelector('[data-social-account="fb:fb-org-1"]'));
+  openSheet = await sheet();
+  await click(openSheet.querySelector('[data-social-grant="fb:fb-org-1"]'));
+  openSheet = await sheet();
   await click(openSheet.querySelector(`[data-member="${data.CAL}"] input`));
   await click(openSheet.querySelector("[data-yes]"));
   expect(asked).toContain(
-    `setSocialGrant ${JSON.stringify({
-      platform: "x",
-      account: "x-org-1",
-      handle: "zuchiangmai",
-      name: "ZuChiangMai Official",
-      members: [data.EVE, data.CAL],
-      roles: ["curator"],
-    })}`,
+    `setSocialGrant ${JSON.stringify({ platform: "fb", account: "fb-org-1", handle: "zuchiangmai.page", name: "ZuChiangMai Page", members: [data.CAL], roles: [] })}`,
   );
 
-  await click(card.querySelector('[data-social-out="x:x-org-1"]'));
+  await click(box.querySelector('[data-social-account="x:x-org-1"]'));
+  openSheet = await sheet();
+  expect(openSheet.querySelector('[data-social-grant="x:x-org-1"]')).toBeNull();
+  await click(openSheet.querySelector('[data-social-out="x:x-org-1"]'));
   openSheet = await sheet();
   await click(openSheet.querySelector("[data-yes]"));
   expect(asked).toContain("disconnectSocialAccount x x-org-1");
+});
+
+test("外部通道 no longer lists the city's social accounts", async () => {
+  const { box } = await draw({
+    sub: "channels",
+    services: [...data.SERVICES, "social"],
+    socialAccounts: [{ platform: "x", id: "x-org-1", handle: "zuchiangmai", name: "ZuChiangMai Official", broken: false }],
+  });
+  expect(box.querySelector(".em-head h2")?.textContent).toBe("外部通道");
+  expect(box.querySelector("[data-social-account]")).toBeNull();
+  expect(box.textContent).not.toContain("@zuchiangmai");
 });
