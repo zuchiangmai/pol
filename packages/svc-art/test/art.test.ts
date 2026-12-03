@@ -13,7 +13,7 @@ import {
   openrouterProber,
   type Picture,
 } from "@pol/svc-art";
-import { KeyProbe, KeyState, type KeyStore, ProviderError, type Who } from "@pol/svc-kit";
+import { CityServiceHub, defaultCityRoutes, KeyProbe, KeyState, type KeyStore, ProviderError, type Who } from "@pol/svc-kit";
 import { Cid, RAW, retOf, valueProblem } from "@pol/zu";
 import { afterEach, beforeEach, expect, test } from "vitest";
 
@@ -285,4 +285,24 @@ test("pictures are blobs the host holds, marked under art/; one no record refers
   } finally {
     storage.close();
   }
+});
+
+test("artProvider accepts hub-routed OpenAI keys when no OpenRouter key is configured", async () => {
+  const hub = new CityServiceHub({ root: dir, city: CITY, env: { OPENAI_API_KEY: "oa-art-secret" } });
+  hub.saveRoutes({ ...defaultCityRoutes(), art: { provider: "openai", model: "gpt-image-1" } });
+  const keysSeen: string[] = [];
+  const p = provider({
+    keys: new KeyState(undefined),
+    hub,
+    illustrator: fake((i, key) => {
+      keysSeen.push(key);
+      return { bytes: png(i), mime: "image/png" };
+    }),
+  });
+  expect(p.allows?.(ANA)).toBe(true);
+  const { job } = await p.call("start", { prompt: "night market lantern" }, { asker: ANA, to: CITY });
+  await p.idle();
+  const got = await p.call("get", { job: job as string }, { asker: ANA, to: CITY });
+  expect(got).toMatchObject({ done: true, drawn: 1 });
+  expect(keysSeen).toEqual(["oa-art-secret"]);
 });

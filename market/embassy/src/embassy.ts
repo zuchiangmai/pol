@@ -332,7 +332,14 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
         const bridge: KeyedService | undefined = ctx[service];
         if (!bridge) return;
         try {
-          next[kind] = keyOf(await bridge.call("state", {}));
+          const fresh = keyOf(await bridge.call("state", {}));
+          const cur = prev[kind];
+          if (cur && fresh.state === "unknown" && cur.state !== "unknown" && cur.at >= fresh.at) {
+            const model = fresh.model ?? cur.model;
+            next[kind] = { ...cur, ...(model !== undefined ? { model } : {}) };
+          } else {
+            next[kind] = fresh;
+          }
         } catch {
           next[kind] = { state: "unreachable", at: 0, from: prev[kind]?.from ?? "" };
         }
@@ -400,6 +407,30 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     socialAccountsCell.set(out);
   };
 
+  const syncKeysFromConfig = (cfg: EmbassyConfigState | undefined, force: boolean): void => {
+    if (!cfg) return;
+    const prev = keysCell.getSnapshot();
+    let changed = false;
+    const next: Record<string, EmbassyKey> = { ...prev };
+    for (const kind of Object.keys(KINDS)) {
+      const p = cfg.providers.find((item) => item.id === kind);
+      if (!p) continue;
+      const cur = prev[kind];
+      if (!cur && ctx[KINDS[kind as keyof typeof KINDS]] === undefined) continue;
+      if (!force && cur && p.at < cur.at && p.status === "unknown") continue;
+      next[kind] = {
+        ...(cur?.model !== undefined ? { model: cur.model } : {}),
+        state: p.status,
+        at: p.at,
+        from: p.from,
+        ...(p.balance !== undefined ? { balance: p.balance } : {}),
+        ...(p.currency !== undefined ? { currency: p.currency } : {}),
+      };
+      changed = true;
+    }
+    if (changed) keysCell.set(next);
+  };
+
   const readConfig = async (): Promise<void> => {
     if (!standing().coordinator) return;
     const bridge = ctx[CONFIG_SERVICE];
@@ -409,7 +440,9 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     }
     try {
       const got = await bridge.call("state", {});
-      configCell.set(parseConfigState(got));
+      const parsed = parseConfigState(got);
+      configCell.set(parsed);
+      syncKeysFromConfig(parsed, false);
     } catch {}
   };
 
@@ -533,7 +566,9 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       const bridge = ctx[CONFIG_SERVICE];
       if (bridge) {
         const got = await bridge.call("set-key", { provider, values: { ...values } });
-        configCell.set(parseConfigState(got));
+        const parsed = parseConfigState(got);
+        configCell.set(parsed);
+        syncKeysFromConfig(parsed, true);
         void Promise.all([readKeys(), readApps()]).catch(() => undefined);
         return;
       }
@@ -556,8 +591,9 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       const bridge = ctx[CONFIG_SERVICE];
       if (bridge) {
         const got = await bridge.call("state", { check: true, provider });
-        configCell.set(parseConfigState(got));
-        void readKeys().catch(() => undefined);
+        const parsed = parseConfigState(got);
+        configCell.set(parsed);
+        syncKeysFromConfig(parsed, true);
         return;
       }
       if (provider in KINDS) {

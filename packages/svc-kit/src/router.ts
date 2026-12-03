@@ -283,9 +283,12 @@ export class CityServiceHub {
   private readonly procEnv: NodeJS.ProcessEnv;
   private readonly fetcher: typeof fetch;
   private readonly now: () => number;
+  private readonly probeMs: number;
   private readonly timeoutMs: number;
   private readonly fieldStates = new Map<string, KeyState>();
   private readonly probes = new Map<string, KeyProbe>();
+  private readonly probeStops = new Map<string, () => void>();
+  private startedProbes = false;
 
   constructor(opts: CityServiceHubOptions) {
     this.root = opts.root;
@@ -296,14 +299,44 @@ export class CityServiceHub {
     this.procEnv = opts.env ?? process.env;
     this.fetcher = opts.fetcher ?? fetch;
     this.now = opts.now ?? Date.now;
+    this.probeMs = opts.probeMs ?? 0;
     this.timeoutMs = opts.timeoutMs ?? 60_000;
     this.reloadKeys();
+  }
+
+  private registerProbe(id: string, state: KeyState, prober: Prober): void {
+    const probe = new KeyProbe(state, prober, {
+      probeMs: this.probeMs,
+      ...(this.warn ? { log: this.warn } : {}),
+    });
+    this.probes.set(id, probe);
+    if (this.startedProbes) {
+      this.probeStops.set(id, probe.start());
+    }
+  }
+
+  /** Starts periodic and startup key probing for all configured probables; returns a stop callback. */
+  startProbes(): () => void {
+    this.startedProbes = true;
+    this.reloadKeys();
+    for (const [id, probe] of this.probes) {
+      if (!this.probeStops.has(id)) {
+        this.probeStops.set(id, probe.start());
+      }
+    }
+    return () => {
+      this.startedProbes = false;
+      for (const stop of this.probeStops.values()) stop();
+      this.probeStops.clear();
+    };
   }
 
   /** Reloads all provider credentials from `keyStore` and `procEnv`, preserving probe standings for unchanged keys. */
   reloadKeys(): void {
     const routes = this.routes();
+    const activeCustom = new Set<string>();
     for (const meta of PROVIDER_CATALOG) {
+      let changed = false;
       for (const field of meta.fields) {
         const entryKey = `${meta.id}:${field.name}`;
         const envVal = readKey(field.envName, this.procEnv);
@@ -315,31 +348,44 @@ export class CityServiceHub {
           this.fieldStates.set(entryKey, state);
         } else if (state.key !== (ownVal ?? envVal)) {
           state.setOwn(ownVal);
+          changed = true;
         }
       }
       if (meta.fields.length === 1 && meta.probeSupported && !this.probes.has(meta.id)) {
         const state = this.fieldStates.get(`${meta.id}:key`);
         const prober = proberForProvider(meta.id, meta.defaultBase, this.fetcher);
         if (state && prober) {
-          this.probes.set(meta.id, new KeyProbe(state, prober, { probeMs: 0 }));
+          this.registerProbe(meta.id, state, prober);
         }
       }
+      if (changed) this.probes.get(meta.id)?.changed();
     }
     for (const custom of routes.customProviders) {
       const pid = `custom:${custom.id}`;
+      activeCustom.add(pid);
       const entryKey = `${pid}:key`;
       const ownVal = this.keyStore.read(`custom.${custom.id}`)?.trim();
       let state = this.fieldStates.get(entryKey);
+      let changed = false;
       if (!state) {
         state = new KeyState(undefined, this.now);
         state.setOwn(ownVal);
         this.fieldStates.set(entryKey, state);
       } else if (state.key !== ownVal) {
         state.setOwn(ownVal);
+        changed = true;
       }
       if (!this.probes.has(pid)) {
         const prober = proberForProvider(pid, custom.baseUrl, this.fetcher);
-        if (prober) this.probes.set(pid, new KeyProbe(state, prober, { probeMs: 0 }));
+        if (prober) this.registerProbe(pid, state, prober);
+      }
+      if (changed) this.probes.get(pid)?.changed();
+    }
+    for (const pid of [...this.probes.keys()]) {
+      if (pid.startsWith("custom:") && !activeCustom.has(pid)) {
+        this.probeStops.get(pid)?.();
+        this.probeStops.delete(pid);
+        this.probes.delete(pid);
       }
     }
   }
@@ -378,8 +424,8 @@ export class CityServiceHub {
     return this.fieldStates.get(`${provider}:${fieldName}`)?.key;
   }
 
-  /** Whether `provider` currently has all required credentials configured and not known-invalid/empty. */
-  hasUsableKey(provider: string): boolean {
+  /** Whether `provider` has all required credentials configured (regardless of current balance or probe standing). */
+  hasConfiguredKey(provider: string): boolean {
     this.reloadKeys();
     if (provider.startsWith("custom:")) {
       const st = this.fieldStates.get(`${provider}:key`);
@@ -388,6 +434,23 @@ export class CityServiceHub {
     const meta = PROVIDER_BY_ID.get(provider);
     if (!meta) return false;
     return meta.fields.every((f) => this.fieldStates.get(`${meta.id}:${f.name}`)?.key !== undefined);
+  }
+
+  /** Whether `provider` currently has all required credentials configured and not known-invalid/empty. */
+  hasUsableKey(provider: string): boolean {
+    this.reloadKeys();
+    if (provider.startsWith("custom:")) {
+      const st = this.fieldStates.get(`${provider}:key`);
+      const word = st?.get().key;
+      return st?.key !== undefined && word !== "invalid" && word !== "empty";
+    }
+    const meta = PROVIDER_BY_ID.get(provider);
+    if (!meta) return false;
+    return meta.fields.every((f) => {
+      const st = this.fieldStates.get(`${meta.id}:${f.name}`);
+      const word = st?.get().key;
+      return st?.key !== undefined && word !== "invalid" && word !== "empty";
+    });
   }
 
   /** Sets or clears credentials for `provider`, notifies sibling host services, and runs a live probe when supported. */
@@ -426,7 +489,7 @@ export class CityServiceHub {
     }
     this.reloadKeys();
     for (const keyName of emitted) ctx?.emit("svc/key", keyName);
-    if (this.hasUsableKey(meta.id)) await this.probes.get(meta.id)?.now();
+    if (this.hasConfiguredKey(meta.id)) await this.probes.get(meta.id)?.now();
     return this.providerSnapshot(meta.id);
   }
 
@@ -437,7 +500,7 @@ export class CityServiceHub {
       await this.probes.get(provider)?.now();
       return;
     }
-    await Promise.all([...this.probes.entries()].filter(([id]) => this.hasUsableKey(id)).map(([, p]) => p.now()));
+    await Promise.all([...this.probes.entries()].filter(([id]) => this.hasConfiguredKey(id)).map(([, p]) => p.now()));
   }
 
   /** Builds a key-free status snapshot for `provider`. */
@@ -525,14 +588,29 @@ export class CityServiceHub {
 
   /** Resolves the active AI execution chain for `slot`. */
   aiChain(slot: AiSlot = "main"): ModelTarget[] {
-    return resolveAiChain(this.routes(), slot, (p) => this.hasUsableKey(p));
+    return resolveAiChain(
+      this.routes(),
+      slot,
+      (p) => this.hasUsableKey(p),
+      (p) => this.hasConfiguredKey(p),
+    );
   }
 
   /** Executes a multi-model chat completion across the resolved primary + fallback chain. */
   async chat(req: RoutedChatRequest): Promise<RoutedChatAnswer> {
-    const slot: AiSlot = req.slot ?? (req.think ? "main" : "main");
+    const slot: AiSlot = req.slot ?? "main";
     const chain = this.aiChain(slot);
     if (chain.length === 0) {
+      const primary = this.routes().ai.main.provider;
+      const standing = this.fieldStates.get(`${primary}:key`)?.get().key;
+      if (standing === "invalid" || standing === "empty") {
+        void this.probe(primary);
+        const label = PROVIDER_BY_ID.get(primary)?.label ?? primary;
+        throw new SvcFailure(
+          "busy",
+          standing === "invalid" ? `this city's ${label} key was refused` : `this city's ${label} account has no balance`,
+        );
+      }
       throw new SvcFailure("busy", "no AI provider key is configured for this city");
     }
 
@@ -630,25 +708,25 @@ export async function callOpenAiCompatible(opts: {
     return providerJson(opts.providerLabel, res);
   };
 
+  const isDeepSeek = opts.providerLabel === "DeepSeek" || opts.baseUrl.includes("deepseek.com");
   const baseBody: Record<string, unknown> = {
     model: opts.model,
     messages: opts.req.messages,
     ...(opts.req.maxTokens !== undefined ? { max_tokens: opts.req.maxTokens } : {}),
     ...(opts.req.temperature !== undefined ? { temperature: opts.req.temperature } : {}),
-    ...(opts.req.user ? { user: opts.req.user } : {}),
+    ...(opts.req.user ? (isDeepSeek ? { user_id: opts.req.user } : { user: opts.req.user }) : {}),
     ...(opts.req.json ? { response_format: { type: "json_object" } } : {}),
     ...(opts.req.tools && opts.req.tools.length > 0 ? { tools: opts.req.tools, tool_choice: "auto" } : {}),
     ...(opts.openRouterZdr ? { provider: { zdr: true, data_collection: "deny" } } : {}),
   };
 
-  const isDeepSeek = opts.providerLabel === "DeepSeek" || opts.baseUrl.includes("deepseek.com");
   let answer: unknown;
   if (isDeepSeek && !opts.req.think) {
     try {
       answer = await post({ ...baseBody, thinking: { type: "disabled" } });
     } catch (err) {
       if (!(err instanceof ProviderError) || err.status !== 400) throw err;
-      answer = await post(baseBody);
+      answer = await post({ ...baseBody, reasoning_effort: "low" });
     }
   } else {
     answer = await post(baseBody);
