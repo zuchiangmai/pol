@@ -100,17 +100,17 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 
 | Row / package | Key | Role |
 |---|---|---|
-| `@pol/device/keys` | `ctx.keys` | Ed25519 identity, signing, `me/box` self-sealing (only signer on device) |
+| `@pol/device/keys` | `ctx.keys` | Ed25519 identity, sync `pol.keyring.did` boot hint, signing, `me/box` self-sealing (only signer on device) |
 | `@pol/device/link` | `ctx.link` | Single HTTP gate to the city host: timeouts, retry, `up`/`retrying`/`down` |
 | `@pol/device/store` | `ctx.store` | OPFS SQLite Worker RPC, `current` range index, `local_seq` delta fanout, `freeze` handover, disposable `views.db`, sigs, `store/batch`, `sealed` |
 | `@pol/device/sync` | `ctx.sync` | Per-`(account, city)` Web Locks leader, follower forwarding, paging, `zu-diff`, `zu-live`, write queue |
 | `@pol/device/files` | `ctx.files` | Local-first blob cache, upload queue, CID lookup |
-| `@pol/device/projections` | `ctx.projections` | `store/batch` unit fold registry; `<= 2 MiB` snapshots in `views.db`, `deltaSince` catch-up, idle TTL eviction |
+| `@pol/device/projections` | `ctx.projections` | `store/batch` unit folds; `<= 2 MiB` `views.db` snapshots + OPFS pre-WASM checkpoints, immediate local-write flush, soft idle TTL eviction |
 | `@pol/device/city` | `ctx.city` | City governance fold and `closed` card (`now`, `refresh`, `settled`, `source`); folds locally on boot before host sync |
 | `@pol/device/clock`, `random` | `ctx.clock`, `ctx.random` | Time (`now`, `zone`, `day`, `pause`), single-alarm kernel `EventQueue` (`scheduleAt`, `advanceBy`), and random bytes for compartments |
 | `@pol/device/data` | `ctx.data` | Encrypted device-only key/value store (isolated per group, e.g. `health`) |
 | `@pol/device/services`, `env`, `host-link`, `confirm`, `registration` | `ctx.*` | Service bridge table, local env vars, host service discovery, sign confirm, PLC re-registration |
-| `@pol/apps` (`apps`, `roster`) | `ctx.apps` | Installed app roster, permission cover check, cross-device `me/box` sync |
+| `@pol/apps` (`apps`, `roster`) | `ctx.apps` | Installed app roster, primary-route boot mount, SW idle pre-mount, permission cover check, cross-device `me/box` sync |
 | `@pol/views` | `ctx.views` | Declarative data-tree slot host for third-party Worker plugins (`app.page` and granted companion slots) |
 | `@pol/places` | `ctx.places` | Multi-city DID list, background isolated city sync groups, route prefixes |
 | `@pol/pod` | `ctx.pod` | Personal Pod `SortedBTree` table driver (`defineTable`), first-city anchor, `.car`/disk portability |
@@ -143,8 +143,8 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 
 ## UI slots and styles
 
-- **Dsh bridge.** Only `@pol/ui` imports `@deepseek-ai/dsh-client-*`. Slot types merge into dsh's `SlotMap` so the compiler checks slot names, child slots, hooks, and props.
-- **Lazy app UI.** `@pol/apps` mounts `app-<id>-ui` (`@pol-market/<name>/client`, `inject: ["model.<name>"]`) only when installed and in `pageModules`; uninstalling removes both.
+- **Dsh bridge.** Only `@pol/ui` imports `@deepseek-ai/dsh-client-*`. Slot types merge into dsh's `SlotMap`. Client slot entries stay synchronous (no `React.lazy`/`Suspense`); deferred modules swap registrations after background `import()`.
+- **Instant-Shell & App-Shell-First.** Non-root routes dismiss `#landing` at `0 ms`. `@pol/apps` mounts the primary route app during boot (`app-<id>-ui`, `inject: ["model.<name>"]`) and pre-mounts installed desktop apps on idle under SW; first-party pages paint `city.bar`, `city.line`, and navigation chrome on frame 1 with `<SectionSkeleton>` inside unhydrated panes.
 - **CSS layers.** Packages import their own CSS (`apps/web` holds no page stylesheets). Shared layers declare `@layer tokens, base, v02, parts;`; package CSS stays unlayered to win regardless of chunk order.
 
 ## Extension seams

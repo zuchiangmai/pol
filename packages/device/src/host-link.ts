@@ -2,10 +2,10 @@ import { SWITCH_TYPE } from "@pol/contract/svc/switch";
 import { type Cid, callService, type Description, listServices, ROLE_TYPE, SvcError, type ValueMap } from "@pol/zu";
 import { type Context, type Fiber, Service } from "cordis";
 import type {} from "./city.ts";
-import { LinkError } from "./link.ts";
+import { LinkError, ServiceError } from "./link-error.ts";
 import { reconcile } from "./reconcile.ts";
 import type {} from "./registration.ts";
-import { ServiceError, type SvcBridge } from "./services.ts";
+import type { SvcBridge } from "./services.ts";
 import { VERSION } from "./version.ts";
 
 const DEFAULT_RETRY_MS: readonly number[] = [2_000, 5_000, 15_000];
