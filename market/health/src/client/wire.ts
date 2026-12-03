@@ -61,6 +61,7 @@ export async function wire(o: {
   offs.push(deps.runLan());
   const stop = () => {
     deps.chat.close();
+    deps.ai.client.close();
     for (const off of offs.splice(0)) off();
     handoff.stop();
     deps.db.close();

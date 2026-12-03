@@ -138,6 +138,22 @@ describe("wiring Health to its own store", () => {
     expect(cleared).toBe(1);
   });
 
+  it("stopping lets the AI worker go too", async () => {
+    const w = await wire({
+      model: { sources: {}, secret: async () => new Uint8Array(32), scratch: { get: async () => undefined, set: async () => {} } },
+      shell: { go: () => {}, toast: () => {} },
+      sinks: sinks(),
+      store: createPageStore({ kv: mapKv() }),
+      clearOld: async () => {},
+    });
+    let closed = 0;
+    w.deps.ai.client.close = () => {
+      closed++;
+    };
+    w.stop();
+    expect(closed).toBe(1);
+  });
+
   it("lets go of the database when another tab clears the data, and loads again when it says it's done", async () => {
     if (typeof BroadcastChannel === "undefined") return;
     let reloaded = 0;

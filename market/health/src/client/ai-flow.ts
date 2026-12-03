@@ -28,7 +28,7 @@ export type ReadPage = { img: Img } | { text: string };
 
 /** AI for the page: settings, the key, verified calls. */
 export interface AiService {
-  client: Pick<AiClient, "channel" | "last">;
+  client: Pick<AiClient, "channel" | "last" | "close">;
   key(): Promise<{ key: string; model: string } | null>;
   /** Verifies the service and the key with a real encrypted call and its receipt; saves the key only if all pass. */
   saveKey(key: string, onStep?: (s: VerifyStep) => void): Promise<VerifyResult>;
