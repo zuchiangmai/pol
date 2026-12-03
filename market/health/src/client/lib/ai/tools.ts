@@ -160,8 +160,8 @@ const dayMs = (s: unknown, end = false): number | null => {
   if (typeof s !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
   const [y = 0, m = 0, d = 0] = s.split("-").map(Number);
   if (!realDay(y, m, d)) return null;
-  const t = new Date(`${s}T00:00:00`).getTime();
-  return Number.isFinite(t) ? t + (end ? 86_400_000 : 0) : null;
+  const t = new Date(y, m - 1, d + (end ? 1 : 0)).getTime();
+  return Number.isFinite(t) ? t : null;
 };
 const fmt = (v: unknown) => (typeof v === "number" ? String(Math.round(v * 1000) / 1000) : String(v ?? "").slice(0, 200));
 

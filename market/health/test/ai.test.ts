@@ -460,6 +460,24 @@ describe("consultation tools and the turn loop (§7)", () => {
     }
   });
 
+  it("a day that is 25 hours long because the clocks go back is asked for whole", async () => {
+    const tz = process.env.TZ;
+    process.env.TZ = "America/New_York";
+    try {
+      const asked: { from: number; to: number }[] = [];
+      const db: ToolDb = { ...toolDb(), aiObservations: async (a) => (asked.push(a), []) };
+      await createToolbox(db, () => NOW).run(
+        "query_health_indicators",
+        JSON.stringify({ keywords: ["glucose"], from: "2026-11-01", to: "2026-11-01" }),
+      );
+      expect(asked[0]?.from).toBe(Date.UTC(2026, 10, 1, 4));
+      expect(asked[0]?.to).toBe(Date.UTC(2026, 10, 2, 5));
+    } finally {
+      if (tz === undefined) delete process.env.TZ;
+      else process.env.TZ = tz;
+    }
+  });
+
   it("offline: finds indicators by the person's Chinese words through the name table and the LOINC lexicon", async () => {
     vi.stubGlobal("fetch", async () => Promise.reject(new TypeError("offline")));
     try {
@@ -488,6 +506,24 @@ describe("consultation tools and the turn loop (§7)", () => {
     expect(Object.keys((blocks.find((b) => b.type === "cites") as { map: object }).map)).toEqual(["r1"]);
     expect(calls[1]?.messages.at(-1)).toMatchObject({ role: "tool", tool_call_id: "c1" });
     expect(blocks.at(-1)).toEqual({ type: "end", reason: "done" });
+  });
+
+  it("stopped while a tool runs, the turn calls the model no more", async () => {
+    const ctl = new AbortController();
+    const calls: CallRequest[] = [];
+    const db: ToolDb = { ...toolDb(), aiFindMetrics: async () => (ctl.abort(), []) };
+    const ai = {
+      call: async (req: CallRequest) => (
+        calls.push(req),
+        {
+          turn: turn({ toolCalls: [{ id: "c1", name: "query_health_indicators", args: JSON.stringify({ keywords: ["glucose"] }) }] }),
+          receipt: OK,
+        }
+      ),
+    };
+    const blocks = await runTurn({ ai, db, now: () => NOW }, [], "q", () => {}, ctl.signal);
+    expect(calls).toHaveLength(1);
+    expect(blocks.at(-1)).toEqual({ type: "end", reason: "cancelled" });
   });
 
   it("a reply that fails verification ends the turn and keeps none of its text", async () => {
@@ -835,6 +871,22 @@ describe("the AI service: key and per-device switches (§5.1)", () => {
     expect(await good.s.usable()).toMatchObject({ key: "k-123456" });
   });
 
+  it("a key that verifies but can't be stored says so instead of hanging", async () => {
+    const s = createAiService({
+      client: {
+        channel: async () => INFO,
+        complete: async () => ({ turn: turn({}), receipt: OK, info: INFO }),
+        jpeg: async () => "",
+        last: () => null,
+        close() {},
+      },
+      scratch: { get: async () => undefined, set: async () => {} },
+      db: { aiKey: async () => null, aiSetKey: async () => Promise.reject(new Error("disk full")) },
+      now: () => NOW,
+    });
+    expect(await s.saveKey("k-123456")).toMatchObject({ ok: false, step: "save", code: "save", detail: "disk full" });
+  });
+
   it("a call whose receipt fails throws instead of returning its text; calls are counted on this device", async () => {
     let receipt: Receipt = { id: "r", ok: false, checks: [{ id: "receipt-3", status: "fail" }] };
     const r = rig({
@@ -891,6 +943,40 @@ describe("the AI service: key and per-device switches (§5.1)", () => {
     expect(sent[0]?.req.reasoning).toEqual({ enabled: false });
     expect(sizes).toEqual(["2x3", "3x2"]);
     expect(got.items[0]?.v).toBe(5.47);
+  });
+
+  it("a read of turned photos that is cut off is split in halves like a first read", async () => {
+    const counts: number[] = [];
+    const r = rig({
+      complete: async (_k, req) => {
+        if (req.response_format === undefined)
+          return { turn: turn({ toolCalls: [{ id: "1", name: "ping", args: "{}" }] }), receipt: OK, info: INFO };
+        const images = JSON.stringify(req.messages).split("data:image/jpeg").length - 1;
+        counts.push(images);
+        const first = counts.length === 1;
+        const content = JSON.stringify({
+          turn: Array(images).fill(first ? "right" : "up"),
+          report_date: null,
+          lab: null,
+          items: [],
+          text: "",
+        });
+        return { turn: turn({ content, finish: !first && images > 1 ? "length" : "stop" }), receipt: OK, info: INFO };
+      },
+    });
+    await r.s.saveKey("k-123456");
+    const img = () => ({ img: { data: new Uint8ClampedArray(2 * 3 * 4), width: 2, height: 3 } });
+    await r.s.read([img(), img()]);
+    expect(counts).toEqual([2, 2, 1, 1]);
+  });
+
+  it("calls finished together are all counted", async () => {
+    const r = rig();
+    await r.s.saveKey("k-123456");
+    const before = (await r.s.usage())?.calls ?? 0;
+    await Promise.all([r.s.call({ messages: [] }), r.s.call({ messages: [] }), r.s.call({ messages: [] })]);
+    await r.s.usage();
+    expect(((await r.s.usage())?.calls ?? 0) - before).toBe(3);
   });
 
   it("offline: reads a report in one call, splits it in halves only when the answer is cut off, and marks values not in the PDF text", async () => {

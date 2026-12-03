@@ -12,7 +12,12 @@ const json = (b: Uint8Array): Claims => JSON.parse(new TextDecoder().decode(b)) 
 class Unavailable extends Error {}
 
 async function jwks(fetchImpl: Fetch): Promise<{ kid?: string; x5c?: string[] }[]> {
-  const r = await fetchImpl(PHALA.nrasJwks);
+  let r: Response;
+  try {
+    r = await fetchImpl(PHALA.nrasJwks);
+  } catch (e) {
+    throw new Unavailable(`JWKS: ${e instanceof Error ? e.message : String(e)}`);
+  }
   if (!r.ok) throw new Unavailable(`JWKS HTTP ${r.status}`);
   const j = (await r.json()) as { keys?: { kid?: string; x5c?: string[] }[] };
   return j.keys ?? [];
@@ -40,9 +45,36 @@ async function verifyJwt(jwt: string, keys: readonly { kid?: string; x5c?: strin
 }
 
 /**
+ * Judges NRAS's verified verdict for up-5: the platform token must pass for this nonce and list at least one GPU, and
+ * every GPU it lists must have its own passing token whose digest the platform token carries.
+ */
+export function gpuVerdict(plat: Claims, gpus: Readonly<Record<string, { jwt: string; claims: Claims }>>, nonce: string): Check[] {
+  const out: Check[] = [];
+  const add = (ok: boolean, detail: string) => out.push({ id: "up-5", status: ok ? "pass" : "fail", detail });
+  const submods = (plat.submods ?? {}) as Record<string, [string, [string, string]] | undefined>;
+  const listed = Object.keys(submods);
+  add(plat["x-nvidia-overall-att-result"] === true && plat.eat_nonce === nonce, `platform: ${listed.length} GPU`);
+  add(listed.length > 0, "platform lists at least one GPU");
+  for (const name of listed) if (!gpus[name]) add(false, `${name}: no GPU token`);
+  for (const [name, { jwt, claims: g }] of Object.entries(gpus)) {
+    const digest = submods[name]?.[1]?.[1] === bytesToHex(sha256(new TextEncoder().encode(jwt)));
+    add(
+      g.measres === "success" &&
+        g.dbgstat === "disabled" &&
+        g.secboot === true &&
+        g["x-nvidia-gpu-attestation-report-nonce-match"] === true &&
+        g.eat_nonce === nonce &&
+        digest,
+      `${name}: ${String(g.hwmodel)}`,
+    );
+  }
+  return out;
+}
+
+/**
  * up-5: the node's NVIDIA GPU evidence, judged by NVIDIA NRAS through the backend's forwarding proxy. The proxy only
  * carries bytes; the JWTs are verified here, so it can't forge a verdict. When the proxy or NRAS can't be reached the
- * step is a skip, never a pass.
+ * step is a skip, never a pass, and a failure already found stays a failure.
  */
 export async function verifyGpu(nvidiaPayload: string, nonce: string, fetchImpl: Fetch = fetch, now = Date.now()): Promise<Check[]> {
   const out: Check[] = [];
@@ -58,26 +90,14 @@ export async function verifyGpu(nvidiaPayload: string, nonce: string, fetchImpl:
     }
     if (r.status === 502 || r.status === 429 || r.status === 503) throw new Unavailable(`proxy HTTP ${r.status}`);
     if (!r.ok) throw new Error(`NRAS HTTP ${r.status}: ${(await r.text()).slice(0, 160)}`);
-    const [[, platformJwt = ""] = [], gpus = {}] = (await r.json()) as [[string, string], Record<string, string>];
+    const [[, platformJwt = ""] = [], gpuJwts = {}] = (await r.json()) as [[string, string], Record<string, string>];
     const keys = await jwks(fetchImpl);
     const plat = await verifyJwt(platformJwt, keys, now);
-    add(plat["x-nvidia-overall-att-result"] === true && plat.eat_nonce === nonce, `platform: ${Object.keys(gpus).length} GPU`);
-    const submods = (plat.submods ?? {}) as Record<string, [string, [string, string]]>;
-    for (const [name, jwt] of Object.entries(gpus)) {
-      const g = await verifyJwt(jwt, keys, now);
-      const digest = submods[name]?.[1]?.[1] === bytesToHex(sha256(new TextEncoder().encode(jwt)));
-      add(
-        g.measres === "success" &&
-          g.dbgstat === "disabled" &&
-          g.secboot === true &&
-          g["x-nvidia-gpu-attestation-report-nonce-match"] === true &&
-          g.eat_nonce === nonce &&
-          digest,
-        `${name}: ${String(g.hwmodel)}`,
-      );
-    }
+    const gpus: Record<string, { jwt: string; claims: Claims }> = {};
+    for (const [name, jwt] of Object.entries(gpuJwts)) gpus[name] = { jwt, claims: await verifyJwt(jwt, keys, now) };
+    out.push(...gpuVerdict(plat, gpus, nonce));
   } catch (e) {
-    if (e instanceof Unavailable) return [{ id: "up-5", status: "skip", detail: `GPU verification unavailable: ${e.message}` }];
+    if (e instanceof Unavailable) return [...out, { id: "up-5", status: "skip", detail: `GPU verification unavailable: ${e.message}` }];
     add(false, e instanceof Error ? e.message : String(e));
   }
   return out;

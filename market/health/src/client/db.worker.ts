@@ -1,4 +1,5 @@
 import init from "@aztec/sqlite3mc-wasm";
+import { type CheckGate, checkGate } from "./db/check-gate.ts";
 import { createHandlers, openPrepared, type PlainFiles, quickCheck } from "./db/handlers.ts";
 import { dirOf } from "./db/key.ts";
 import { dispatch, type FailCode, type HandlerMap, type InitMsg, isWire, type Reply, transfersOf, type WorkerEvent } from "./db/rpc.ts";
@@ -62,13 +63,20 @@ let queue: Promise<unknown> = Promise.resolve();
 
 const CHECK_AFTER_MS = 5_000;
 
-function checkLater(db: Parameters<typeof quickCheck>[0]) {
-  if (!openDb) return;
-  const at = performance.now();
-  const bad = quickCheck(db);
-  if (!bad.length) return post({ evt: "checked", ms: Math.round(performance.now() - at) });
+let gate: CheckGate | null = null;
+
+function damaged(bad: string[]): boolean {
+  if (!bad.length) return false;
   letGo();
   fail("damaged", bad.join("; "));
+  return true;
+}
+
+function checkLater() {
+  if (!openDb || !gate) return;
+  const at = performance.now();
+  const bad = gate.run();
+  if (!damaged(bad)) post({ evt: "checked", ms: Math.round(performance.now() - at) });
 }
 
 async function start(uid: string, hexkey: string, check: boolean) {
@@ -103,6 +111,11 @@ async function start(uid: string, hexkey: string, check: boolean) {
     const db = openWasm(sqlite3, { filename: "file:/health.db", hexkey, baseVfs: "health" });
     openDb = db;
     lap("decrypt");
+    const version = Number(db.all<{ user_version: number }>("PRAGMA user_version")[0]?.user_version ?? 0);
+    const crashed = version > 0 && db.all("SELECT 1 FROM import WHERE status = 'running' LIMIT 1").length > 0;
+    const first = version < 3 || crashed;
+    if (first && damaged(quickCheck(db))) return;
+    gate = checkGate(() => quickCheck(db), check && !first);
     openPrepared(db);
     lap("prepare");
     const files: PlainFiles = {
@@ -126,7 +139,7 @@ async function start(uid: string, hexkey: string, check: boolean) {
     post({ evt: "ready", ms });
     if (check)
       setTimeout(() => {
-        queue = queue.then(() => checkLater(db)).catch(() => {});
+        queue = queue.then(() => checkLater()).catch(() => {});
       }, CHECK_AFTER_MS);
   } catch (e) {
     letGo();
@@ -154,6 +167,8 @@ self.onmessage = (ev: MessageEvent) => {
   queue = queue
     .then(async () => {
       if (!handlers) return post({ id: m.id, ok: false, code: "not_ready" });
+      const bad = gate?.before(m.op) ?? [];
+      if (damaged(bad)) return post({ id: m.id, ok: false, code: "not_ready" });
       const r = await dispatch(handlers, m);
       try {
         post(r, r.ok ? transfersOf(r.value) : []);

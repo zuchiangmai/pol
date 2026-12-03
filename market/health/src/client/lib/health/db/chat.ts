@@ -27,13 +27,19 @@ const MAX_BLOCKS = 256 * 1024;
 
 /**
  * Deletes the answers that cite an erased import (its tombstone stays for good), so a report's values and passages do
- * not outlive its erasure in a conversation. Runs after erasing an import, and after every merge.
+ * not outlive its erasure in a conversation. A cited value whose row a newer import of the same source took over, as
+ * when an entry is changed or a newer import replaces an older one, keeps its answer. Runs after erasing an import, and
+ * after every merge.
  */
 export function dropCitingAnswers(db: Db): number {
   db.exec(
     `DELETE FROM chat_message WHERE role = 'assistant' AND json_valid(blocks) AND EXISTS (
        SELECT 1 FROM json_each(chat_message.blocks) b, json_each(b.value, '$.map') m, import i
-        WHERE json_extract(b.value, '$.type') = 'cites' AND i.uid = json_extract(m.value, '$.import') AND i.status = 'erased')`,
+        WHERE json_extract(b.value, '$.type') = 'cites' AND i.uid = json_extract(m.value, '$.import') AND i.status = 'erased'
+          AND NOT (json_extract(m.value, '$.kind') = 'obs' AND EXISTS (
+            SELECT 1 FROM observation o JOIN metric t ON t.id = o.metric_id JOIN import j ON j.id = o.import_id
+             WHERE t.code = json_extract(m.value, '$.code') AND o.start_ms = json_extract(m.value, '$.at')
+               AND o.source_id = i.source_id AND j.status IN ('done', 'review'))))`,
   );
   return Number(db.all<{ n: number }>("SELECT changes() AS n")[0]?.n ?? 0);
 }

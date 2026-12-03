@@ -23,7 +23,7 @@ export class AiError extends Error {
 
 /** The verified, encrypted model calls, run in their own worker so the page stays responsive. */
 export interface AiClient {
-  /** Verifies the service (or reuses the verification of the last hour) and says what was checked. */
+  /** Verifies the service (or reuses a verification from the last day that is not near its expiry) and says what was checked. */
   channel(fresh?: boolean): Promise<ChannelInfo>;
   /** One model call; deltas arrive unverified, the result carries the verified receipt. */
   complete(
@@ -75,6 +75,7 @@ export function createAiClient(spawn: () => AiWorkerLike = realWorker): AiClient
   };
   function call<T>(req: AiCall, pick: (e: AiEvent) => T | undefined, signal?: AbortSignal): Promise<T> {
     return new Promise<T>((ok, no) => {
+      if (signal?.aborted) return no(new AiError("cancelled"));
       const id = next++;
       const stop = () => worker?.postMessage({ op: "cancel", target: id, id: next++ });
       waiting.set(id, {

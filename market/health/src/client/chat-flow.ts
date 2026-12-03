@@ -219,6 +219,7 @@ export async function runTurn(
     return blocks;
   };
   for (let i = 0; i < MAX_CALLS; i++) {
+    if (signal?.aborted) return finish("cancelled");
     let streaming = "";
     let thinking = "";
     let turn: Turn;

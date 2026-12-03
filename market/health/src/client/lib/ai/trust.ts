@@ -1,3 +1,5 @@
+import { HEALTH_BACKEND } from "@pol/health-kit/backend";
+
 /** One verification step, as shown on the trust page: a pass, a failure, a step that could not run, or a note. */
 export interface Check {
   id: string;
@@ -21,7 +23,7 @@ export const PHALA = {
   ],
   upstreamCompose: ["3672176ea6df3e6f565235c867038991eb6ad8764a30d75b9fc96cc0ede40c9f"],
   upstreamVerifier: "private-ai-verifier/phala-direct/v1",
-  nrasProxy: "https://api-dev-health.4seas.xyz/h/1/nras/gpu",
+  nrasProxy: `${HEALTH_BACKEND}/h/1/nras/gpu`,
   nrasIssuer: "https://nras.attestation.nvidia.com",
   nrasJwks: "https://nras.attestation.nvidia.com/.well-known/jwks.json",
   nvidiaIntermediates: [

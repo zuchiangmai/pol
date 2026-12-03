@@ -45,8 +45,7 @@ export function AiSettings({ deps, db, back }: { deps: Deps; db: boolean; back: 
 
   const save = async () => {
     setFailed(null);
-    const r = await deps.ai.saveKey(draft, setStep);
-    setStep(null);
+    const r = await deps.ai.saveKey(draft, setStep).finally(() => setStep(null));
     if (!r.ok) return setFailed(r);
     setDraft("");
     setEditing(false);
@@ -149,7 +148,9 @@ export function AiSettings({ deps, db, back }: { deps: Deps; db: boolean; back: 
         {failed ? (
           <div role="alert">
             <p className="h-warn">
-              {t("「{step}」未通过，key 未保存：{why}", { step: stepName(failed.step), why: failLabel(failed.code) })}
+              {failed.step === "save"
+                ? t("key 已通过验证，但没能存进这台设备：{why}", { why: failed.detail })
+                : t("「{step}」未通过，key 未保存：{why}", { step: stepName(failed.step), why: failLabel(failed.code) })}
             </p>
             {failed.checks
               .filter((c) => c.status === "fail")
@@ -159,7 +160,7 @@ export function AiSettings({ deps, db, back }: { deps: Deps; db: boolean; back: 
                   {c.detail ? ` · ${c.detail}` : ""}
                 </p>
               ))}
-            {failed.detail ? <p className="h-help">{failed.detail}</p> : null}
+            {failed.detail && failed.step !== "save" ? <p className="h-help">{failed.detail}</p> : null}
           </div>
         ) : null}
       </section>

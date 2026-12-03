@@ -7,11 +7,13 @@ import { codesIn, type Index, indexOf } from "../health/ocr/loinc.ts";
 /** Finds the catalog codes a person's words name, in English or Chinese, from the report name table and the LOINC lexicon. */
 export type NameLookup = (words: readonly string[]) => Promise<string[]>;
 
-/** A lookup that loads the LOINC lexicon on first use and keeps it for the lookup's lifetime. */
-export function createNameLookup(): NameLookup {
+/** A lookup that loads the LOINC lexicon on first use and keeps it for the lookup's lifetime; a failed load is tried again next time. */
+export function createNameLookup(
+  load: () => Promise<{ default: Parameters<typeof indexOf>[0] }> = () => import("../health/ocr/loinc.json"),
+): NameLookup {
   let index: Promise<Index> | null = null;
   return async (words) => {
-    index ??= import("../health/ocr/loinc.json").then((m) =>
+    index ??= load().then((m) =>
       indexOf(
         m.default,
         [...CATALOG, ...LAB_METRICS].map(([code, , unit, agg]) => ({
@@ -22,7 +24,10 @@ export function createNameLookup(): NameLookup {
         })),
       ),
     );
-    const ix = await index;
+    const ix = await index.catch((e: unknown) => {
+      index = null;
+      throw e;
+    });
     return [...new Set(words.flatMap((w) => [...codesNamed(w), ...shownAs(w), ...codesIn(ix, w)]))];
   };
 }

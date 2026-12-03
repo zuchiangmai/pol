@@ -4965,6 +4965,10 @@
       "en": "Key verified and saved"
     },
     {
+      "s": "key 已通过验证，但没能存进这台设备：{why}",
+      "en": "The key passed verification but couldn't be stored on this device: {why}"
+    },
+    {
       "s": "key 已删除",
       "en": "Key removed"
     },

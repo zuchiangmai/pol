@@ -15,6 +15,7 @@ import {
 } from "../src/client/lib/health/db/chat.ts";
 import { erase } from "../src/client/lib/health/db/erase.ts";
 import { HLC_SHIFT } from "../src/client/lib/health/db/hlc.ts";
+import { editManual, enterManual, removeManual } from "../src/client/lib/health/db/manual.ts";
 import { exportPlain, mergeFrom, upgradeForMerge } from "../src/client/lib/health/db/merge.ts";
 import { exportSubset } from "../src/client/lib/health/db/subset.ts";
 import { inventory, nextAt, wants } from "../src/client/lib/health/db/sync.ts";
@@ -153,6 +154,77 @@ describe("patch 001: conversations and model keys", () => {
     exportSubset(a, [uid], false, tomb);
     mergeFrom(b, tomb, { now: T });
     expect(messages(b)).toEqual(messages(a));
+  });
+
+  it("changing a cited entry keeps the answer, here and on a device that merges it; removing it deletes the answer", () => {
+    const a = device();
+    const W = "loinc:29463-7";
+    const AT = T - 3_600_000;
+    const first = enterManual(a, [{ metric: W, value: 70, unit: "kg", at: { ms: AT, tz_min: 480 } }], { now: T });
+    const uid = String(a.all<{ uid: string }>("SELECT uid FROM import WHERE id = ?", [first.importId])[0]?.uid);
+    const sid = uuidv7();
+    ask(a, sid, text("我的体重？"));
+    const cites = [
+      { type: "text", text: "70 kg [r1]" },
+      { type: "cites", map: { r1: { kind: "obs", import: uid, code: W, name: "体重", at: AT, value: "70", unit: "kg", source: "手动" } } },
+    ];
+    addMessage(a, { session_uid: sid, uid: uuidv7(), role: "assistant", blocks: JSON.stringify(cites) });
+    const b = device();
+    const both = (from: NodeDb, to: NodeDb) => {
+      const imports = file("imp");
+      exportSubset(
+        from,
+        from.all<{ uid: string }>("SELECT uid FROM import").map((r) => r.uid),
+        false,
+        imports,
+      );
+      mergeFrom(to, imports, { now: T });
+      sync(from, to);
+    };
+    both(a, b);
+    editManual(a, { code: W, start_ms: AT }, { metric: W, value: 70.5, unit: "kg", at: { ms: AT, tz_min: 480 } }, { now: T });
+    expect(a.all("SELECT status FROM import WHERE uid = ?", [uid])).toEqual([{ status: "erased" }]);
+    expect(messages(a).map((m) => m.role)).toEqual(["user", "assistant"]);
+    both(a, b);
+    expect(messages(b).map((m) => m.role)).toEqual(["user", "assistant"]);
+    removeManual(a, { code: W, start_ms: AT }, { now: T });
+    expect(messages(a).map((m) => m.role)).toEqual(["user"]);
+    both(a, b);
+    expect(messages(b).map((m) => m.role)).toEqual(["user"]);
+  });
+
+  it("an answer only the other device has survives a merge that brings the changed entry and the old one's tombstone together", () => {
+    const a = device();
+    const b = device();
+    const W = "loinc:29463-7";
+    const AT = T - 3_600_000;
+    const full = (from: NodeDb, to: NodeDb) => {
+      const p = file("full");
+      exportSubset(
+        from,
+        from.all<{ uid: string }>("SELECT uid FROM import").map((r) => r.uid),
+        false,
+        p,
+        true,
+      );
+      mergeFrom(to, p, { now: T });
+    };
+    const first = enterManual(a, [{ metric: W, value: 70, unit: "kg", at: { ms: AT, tz_min: 480 } }], { now: T });
+    const uid = String(a.all<{ uid: string }>("SELECT uid FROM import WHERE id = ?", [first.importId])[0]?.uid);
+    full(a, b);
+    const sid = uuidv7();
+    ask(b, sid, text("q"));
+    const cites = [
+      { type: "text", text: "70 kg [r1]" },
+      { type: "cites", map: { r1: { kind: "obs", import: uid, code: W, name: "体重", at: AT, value: "70", unit: "kg", source: "手动" } } },
+    ];
+    addMessage(b, { session_uid: sid, uid: uuidv7(), role: "assistant", blocks: JSON.stringify(cites) });
+    editManual(a, { code: W, start_ms: AT }, { metric: W, value: 70.5, unit: "kg", at: { ms: AT, tz_min: 480 } }, { now: T });
+    full(a, b);
+    expect(messages(b).map((m) => m.role)).toEqual(["user", "assistant"]);
+    removeManual(a, { code: W, start_ms: AT }, { now: T });
+    full(a, b);
+    expect(messages(b).map((m) => m.role)).toEqual(["user"]);
   });
 
   it("a decision takes the report's rows and text out of the conversation, here and on a device that merges it", () => {
@@ -298,6 +370,7 @@ describe("patch 001: conversations and model keys", () => {
     expect(hit).toHaveLength(1);
     expect(hit[0]).toMatchObject({ line: 3, at: T });
     expect(searchReports(db, "葡萄糖")).toHaveLength(1);
+    expect(searchReports(db, "MMOL")).toMatchObject([{ line: 2 }]);
     expect(readReport(db, hit[0]?.import as string, 2, 1)).toMatchObject({ total: 3, from: 2, lines: ["葡萄糖 6.4 mmol/L"] });
     expect(readReport(db, "nope")).toBeNull();
     expect(findMetrics(db, []).map((m) => m.code)).toEqual([glu.code]);

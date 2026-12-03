@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nodesFor } from "../src/client/lib/ai/channel.ts";
+import { ChannelError, firstModel, nodesFor } from "../src/client/lib/ai/channel.ts";
 import { PHALA } from "../src/client/lib/ai/trust.ts";
 
 const NOW = Date.UTC(2026, 11, 3);
@@ -61,7 +61,56 @@ describe("why a model has no verified node", () => {
     expect(asked.filter((u) => /\/sessions\/[de]$/.test(u))).toEqual([`${PHALA.root}/v1/aci/sessions/d`]);
   });
 
+  it("a node whose record can't be fetched is left out, and the others are still tried", async () => {
+    const fetchImpl = async (url: string) => {
+      if (url.includes("/sessions?"))
+        return new Response(
+          JSON.stringify({ sessions: [session(PHALA.upstreamVerifier, 60, "f"), session(PHALA.upstreamVerifier, 60, "g")] }),
+        );
+      if (url.endsWith("/sessions/f")) return new Response("", { status: 404 });
+      return new Response(JSON.stringify({ session_id: "g", verifier_id: PHALA.upstreamVerifier, expires_at: (NOW + 3_600_000) / 1000 }));
+    };
+    const r = await nodesFor(
+      "phala/m",
+      fetchImpl,
+      () => NOW,
+      () => {},
+    );
+    expect(r.why).toContain("0/2 verified");
+    expect(r.why).toMatch(/f\.example failed up-0 \(session record: HTTP 404/);
+    expect(r.why).toMatch(/; g failed up-0/);
+  });
+
   it("lists the models in the order they are tried, the uncensored one first", () => {
     expect(PHALA.models).toEqual(["phala/deepseek-v4.1-flash-1017-uncensored", "deepseek/deepseek-v4.1-flash-1017"]);
+  });
+});
+
+describe("choosing the model", () => {
+  const pinned = [{ id: "n", endpoint: "https://n.example", expiresAt: NOW + 3_600_000, checks: [] }];
+  it("passes over a model whose nodes can't be reached and takes the next", async () => {
+    const got = await firstModel(
+      ["a", "b"],
+      async (m) => {
+        if (m === "a") throw new ChannelError("network", "HTTP 404 from /v1/aci/sessions/x");
+        return { pinned, refused: [], why: "" };
+      },
+      () => {},
+    );
+    expect(got.model).toBe("b");
+  });
+
+  it("says the network when no model could be reached, and verification when one was reached and failed", async () => {
+    const down = async () => {
+      throw new ChannelError("network", "offline");
+    };
+    await expect(firstModel(["a", "b"], down, () => {})).rejects.toMatchObject({ code: "network" });
+    await expect(
+      firstModel(
+        ["a", "b"],
+        async (m) => (m === "a" ? down() : { pinned: [], refused: [{ id: "up-1", status: "fail" as const }], why: "b: 0/1 verified" }),
+        () => {},
+      ),
+    ).rejects.toMatchObject({ code: "upstream" });
   });
 });

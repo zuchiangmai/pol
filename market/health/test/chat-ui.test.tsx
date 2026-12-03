@@ -120,6 +120,35 @@ test("an empty conversation offers what it can do; a suggestion fills the box an
   expect(await deps.db.rpc.chatSessions()).toEqual([]);
 });
 
+test("on a phone the return key makes a new line; on a computer it sends", async () => {
+  const { box, deps } = await open("chat/new");
+  deps.ai.call = async () => answer("好");
+  const enter = (init: KeyboardEventInit = {}) =>
+    act(async () => {
+      (box.querySelector("textarea") as HTMLTextAreaElement).dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...init }),
+      );
+    });
+  vi.stubGlobal("matchMedia", (q: string) => ({ matches: q === "(pointer: coarse)", addEventListener() {}, removeEventListener() {} }));
+  try {
+    await type(box, "第一行");
+    await enter();
+    await tick();
+    expect(await deps.db.rpc.chatSessions()).toEqual([]);
+    await enter({ shiftKey: true });
+    await tick();
+    expect(await deps.db.rpc.chatSessions()).toEqual([]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+  await enter({ shiftKey: true });
+  await tick();
+  expect(await deps.db.rpc.chatSessions()).toEqual([]);
+  await enter();
+  await tick();
+  expect(await deps.db.rpc.chatSessions()).toHaveLength(1);
+});
+
 test("while the AI works the seal shows each stage; once words arrive it folds into one line; the answer ends with the verified line", async () => {
   const { box, deps } = await open("chat");
   let step: ((s: Step) => void) | undefined;
@@ -283,7 +312,7 @@ const reportMsg = (name: string) => [
   { type: "end", reason: "done" },
 ];
 
-test("the assistant tab goes on with the last conversation of the past 12 hours; a new conversation starts empty", async () => {
+test("the assistant tab goes on with the last conversation of the past 12 hours; after a new conversation it starts empty", async () => {
   const recent = hoursAgo(3, 1);
   const seed = async (deps: Deps) => {
     const at = hoursAgo;
@@ -312,7 +341,8 @@ test("the assistant tab goes on with the last conversation of the past 12 hours;
   await draw("more");
   await draw("chat");
   await tick();
-  expect(box.querySelector('.h-msg[data-role="user"]')?.textContent).toBe("刚才的问题");
+  expect(box.querySelector(".h-msg")).toBeNull();
+  expect(box.querySelector(".h-chat[data-empty] .h-hello")).not.toBeNull();
 });
 
 test("an old conversation opened from history comes back the same after the list, without the welcome in between", async () => {
@@ -620,4 +650,23 @@ test("an empty conversation types example questions into the box's hint, and sto
   await tick(10);
   expect(ta.value).toBe("血压");
   expect(ta.placeholder).toBe("问问你的记录");
+});
+
+test("a key that passed verification but couldn't be stored says so and the form is usable again", async () => {
+  const { box, deps } = await open("ai");
+  deps.ai.key = async () => null;
+  deps.ai.saveKey = async (_k, onStep) => {
+    onStep?.("receipt");
+    return { ok: false, step: "save", code: "save", detail: "disk full", checks: [] };
+  };
+  await tick();
+  const input = box.querySelector('input[type="password"]') as HTMLInputElement;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, "sk-0123456789");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => button(box, "验证并保存")?.click());
+  await tick();
+  expect(box.querySelector('[role="alert"] .h-warn')?.textContent).toBe("key 已通过验证，但没能存进这台设备：disk full");
+  expect(box.querySelector('[role="status"]')).toBeNull();
 });

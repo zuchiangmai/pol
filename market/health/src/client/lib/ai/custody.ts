@@ -1,7 +1,7 @@
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import { bytesToHex, concatBytes, hexToBytes, utf8ToBytes } from "@noble/hashes/utils.js";
-import { ethCall } from "./chain.ts";
+import { ethCall, Unreachable } from "./chain.ts";
 import { type Check, PHALA } from "./trust.ts";
 
 interface Event {
@@ -86,7 +86,8 @@ export async function custody(
     const owner = `0x${(await ethCall(PHALA.rpcs, app, "owner()", "", fetchImpl)).slice(26)}`;
     add("id-5e", owner === PHALA.appOwner, owner);
   } catch (e) {
-    add("id-5d", false, e instanceof Error ? e.message : String(e));
+    if (e instanceof Unreachable) out.push({ id: "id-5d", status: "skip", detail: `Base RPC unreachable: ${e.message}` });
+    else add("id-5d", false, e instanceof Error ? e.message : String(e));
   }
   return out;
 }

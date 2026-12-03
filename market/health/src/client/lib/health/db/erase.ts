@@ -10,8 +10,11 @@ interface EraseResult {
   deleted: number;
 }
 
-/** 擦除一个导入。已经是 erased 的什么也不做。 */
-export function erase(db: Db, importId: number, opts: { now?: number } = {}): EraseResult {
+/**
+ * 擦除一个导入。已经是 erased 的什么也不做。pol: `later` means the caller deletes the answers citing it itself once its
+ * rows are in place (a merge does, in mergeChat), so a row another import brings in the same merge still saves them.
+ */
+export function erase(db: Db, importId: number, opts: { now?: number; later?: boolean } = {}): EraseResult {
   return db.tx(() => {
     const imp = db.all<{ source_id: number; blob: string | null; status: string; meta: string | null }>(
       "SELECT source_id, blob, status, meta FROM import WHERE id = ?",
@@ -59,7 +62,7 @@ export function erase(db: Db, importId: number, opts: { now?: number } = {}): Er
       )[0];
       if (heir) db.exec("UPDATE import SET blob = ? WHERE id = ?", [imp.blob, heir.id]);
     }
-    dropCitingAnswers(db);
+    if (!opts.later) dropCitingAnswers(db);
     rebuildDaily(db, scopes, opts);
     const orphanBlobs = [...candidates].filter((sha) => !referenced(db, sha));
     return { orphanBlobs, deleted };
