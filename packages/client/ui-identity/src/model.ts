@@ -106,7 +106,7 @@ export type Giving =
     }
   | { readonly step: "sent"; readonly number: string }
   | { readonly step: "used" }
-  | { readonly step: "failed"; readonly why: string; readonly answered: boolean };
+  | { readonly step: "failed"; readonly why: string; readonly answered: boolean; readonly retrying?: boolean };
 
 /** A Pol city whose `.well-known/pol-city` DID and PLC `#pol` (`type: "city"`) service endpoint match its origin. */
 export interface VerifiedCity {

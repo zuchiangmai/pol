@@ -20,28 +20,36 @@ const { zutalkStore } = await import("../src/client/store.ts");
 afterEach(() => document.body.replaceChildren());
 
 const DAY = Date.UTC(2026, 10, 18);
-const makeGrant = (i: number, pending = false): ZutalkGrant => ({
+const makeGrant = (i: number, pending = false, active = true): ZutalkGrant => ({
   id: `did:zu:ada~g${i}`,
+  cid: `cid-g${i}`,
   by: "did:zu:ada",
   to: "did:zu:bob",
+  toResident: true,
   at: DAY + i * 1000,
   cents: i * 500,
-  until: DAY + 30 * 86_400_000,
-  active: true,
+  until: active ? DAY + 30 * 86_400_000 : DAY - 1000,
+  active,
   pending,
   mineToRevoke: true,
 });
 
-const makeDesk = (grants: readonly ZutalkGrant[], can = true): ZutalkDesk => ({
+const makeDesk = (grants: readonly ZutalkGrant[], over: Partial<ZutalkDesk> = {}): ZutalkDesk => ({
   city: { id: "did:zu:city", name: "测试城" },
   me: "did:zu:ada",
-  can,
+  resident: true,
+  can: true,
+  served: false,
   residents: ["did:zu:bob", "did:zu:ada"],
+  coordinators: ["did:zu:ada"],
   activeCents: grants.reduce((sum, g) => sum + (g.active ? g.cents : 0), 0),
-  activeRecipients: grants.length > 0 ? 1 : 0,
-  mine: { cents: 1000, count: 1, until: DAY + 30 * 86_400_000 },
+  activeRecipients: grants.some((g) => g.active) ? 1 : 0,
+  mine: { cents: 0, count: 0, until: 0 },
+  liveQuota: null,
+  overview: null,
   grants,
   events: new Map(),
+  ...over,
 });
 
 function draw(source: ReturnType<typeof cell<ZutalkDesk>>, over: Partial<Parameters<typeof ZutalkPage>[0]> = {}) {
@@ -73,12 +81,78 @@ function draw(source: ReturnType<typeof cell<ZutalkDesk>>, over: Partial<Paramet
     ...over,
   };
   act(() => root.render(<ZutalkPage {...props} />));
-  return { box, calls, root, props };
+  return { box, calls, root, props, store };
 }
 
-test("page follows desk source and marks pending grants as unsent", () => {
-  const source = cell(makeDesk([makeGrant(1)]));
+test("dynamic 1-lane vs 3-lane switcher converts remaining hours across resident base, grants, and visitor prompt", () => {
+  const residentDesk = makeDesk([makeGrant(2), { ...makeGrant(1, false, false), to: "did:zu:carol" }], {
+    me: "did:zu:bob",
+    resident: true,
+    can: false,
+    mine: { cents: 1000, count: 1, until: DAY + 30 * 86_400_000 },
+  });
+  const { box } = draw(cell(residentDesk));
+
+  expect(box.querySelector(".zt-balance-main b")?.textContent).toBe("75.6 小时");
+  expect(box.querySelector(".zt-accounts")).toBeNull();
+  expect(box.querySelectorAll(".zt-row")).toHaveLength(1);
+
+  const lane3 = box.querySelector('[data-lanes="3"]') as HTMLButtonElement;
+  act(() => lane3.click());
+  expect(box.querySelector(".zt-balance-main b")?.textContent).toBe("25.2 小时");
+  expect(box.textContent).toContain("6.7 / 6.7 小时");
+  expect(box.querySelector(".zt-hours")?.textContent).toBe("约 18.5 小时");
+});
+
+test("coordinator table lists all accounts with 3-service usage, filters rows, and marks pending grants inside drawer", () => {
+  const source = cell(
+    makeDesk([makeGrant(1)], {
+      overview: {
+        sttReady: true,
+        aiReady: true,
+        microsPerSecond: 50,
+        asyncMicrosPerSecond: 28,
+        residentMonthlyMicros: 3_600_000,
+        monthResetsAt: DAY + 13 * 86_400_000,
+        monthLiveSeconds: 4500,
+        monthLiveMicros: 225_000,
+        monthAsyncSeconds: 900,
+        monthAsyncMicros: 25_200,
+        monthAiCalls: 7,
+        monthActiveUsers: 1,
+        openLanes: 1,
+        maxOpenLanes: 24,
+        recipientUsage: {
+          "did:zu:bob": {
+            did: "did:zu:bob",
+            grantTotalMicros: 5_000_000,
+            grantUsedMicros: 0,
+            grantLeftMicros: 5_000_000,
+            monthResidentUsedMicros: 250_200,
+            liveSeconds: 4500,
+            liveMicros: 225_000,
+            asyncSeconds: 900,
+            asyncMicros: 25_200,
+            aiCalls: 7,
+            openLanes: 1,
+            lastUsedAt: DAY,
+          },
+        },
+      },
+    }),
+  );
   const { box } = draw(source);
+  expect([...box.querySelectorAll(".zt-acct")].map((el) => el.getAttribute("data-did"))).toEqual(["did:zu:bob", "did:zu:ada"]);
+  expect(box.querySelector('[data-did="did:zu:bob"]')?.textContent).toContain("1 小时 15 分");
+  expect(box.querySelector('[data-did="did:zu:bob"]')?.textContent).toContain("15 分");
+  expect(box.querySelector('[data-did="did:zu:bob"]')?.textContent).toContain("7 次");
+
+  const filterButtons = [...box.querySelectorAll<HTMLButtonElement>(".zt-filter-btn")];
+  act(() => filterButtons[1]?.click());
+  expect([...box.querySelectorAll(".zt-acct")].map((el) => el.getAttribute("data-did"))).toEqual(["did:zu:bob"]);
+
+  act(() => filterButtons[0]?.click());
+  act(() => (box.querySelector('[data-did="did:zu:bob"] .zt-manage-btn') as HTMLButtonElement).click());
   expect([...box.querySelectorAll(".zt-badge")].map((el) => el.textContent)).toEqual(["$5"]);
 
   act(() => source.set(makeDesk([makeGrant(2, true), makeGrant(1, false)])));
@@ -86,8 +160,10 @@ test("page follows desk source and marks pending grants as unsent", () => {
   expect([...box.querySelectorAll(".zt-row")].map((row) => row.querySelector(".unsent") !== null)).toEqual([true, false]);
 });
 
-test("compose form submits selected resident, amount preset, and duration, and reports rejections via toast", async () => {
+test("inline drawer allocates to resident or pasted external DID and reports rejections via toast", async () => {
   const { box, calls } = draw(cell(makeDesk([])));
+  act(() => (box.querySelector('[data-did="did:zu:bob"] .zt-manage-btn') as HTMLButtonElement).click());
+  expect(box.querySelector(".zt-send span")?.textContent).toBe("折合 1 路约 55.6 小时 · 3 路约 18.5 小时");
   const chip25 = [...box.querySelectorAll(".zt-chip")].find((b) => b.textContent === "$25") as HTMLButtonElement;
   const chip30 = [...box.querySelectorAll(".zt-chip")].find((b) => b.textContent === "30 天") as HTMLButtonElement;
   act(() => {
@@ -97,17 +173,29 @@ test("compose form submits selected resident, amount preset, and duration, and r
   await act(async () => (box.querySelector(".zt-submit") as HTMLButtonElement).click());
   expect(calls.grant).toEqual([["did:zu:bob", 2500, 30]]);
 
+  const search = box.querySelector(".zt-search") as HTMLInputElement;
+  const setVal = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+  act(() => {
+    setVal?.call(search, "did:zu:externalguest");
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(box.querySelector('.is-external-slot [data-did="did:zu:externalguest"]')).not.toBeNull();
+  await act(async () => (box.querySelector(".is-external-slot .zt-submit") as HTMLButtonElement).click());
+  expect(calls.grant[1]).toEqual(["did:zu:externalguest", 2500, 30]);
+
   const refused = draw(cell(makeDesk([])), {
     grant: async () => {
       throw new Error("仅协调者可分配字幕额度");
     },
   });
+  act(() => (refused.box.querySelector('[data-did="did:zu:bob"] .zt-manage-btn') as HTMLButtonElement).click());
   await act(async () => (refused.box.querySelector(".zt-submit") as HTMLButtonElement).click());
   expect(refused.calls.toast).toEqual([["仅协调者可分配字幕额度", true]]);
 });
 
-test("withdrawal asks for confirmation inline before calling revoke", async () => {
+test("withdrawal asks for confirmation inline inside account drawer before calling revoke", async () => {
   const { box, calls } = draw(cell(makeDesk([makeGrant(2)])));
+  act(() => (box.querySelector('[data-did="did:zu:bob"] .zt-manage-btn') as HTMLElement).click());
   act(() => (box.querySelector(".zt-row .zt-off") as HTMLElement).click());
   expect(box.querySelector(".zt-ask")?.textContent).toContain("撤回这笔额度？");
   expect(calls.revoke).toEqual([]);
@@ -116,9 +204,10 @@ test("withdrawal asks for confirmation inline before calling revoke", async () =
   expect(box.querySelector(".zt-ask")).toBeNull();
 });
 
-test("closed city hides write controls while keeping ledger visible, and restores controls when reopened", () => {
+test("closed city hides write controls while keeping history drawer visible, and restores controls when reopened", () => {
   const city = cell<CityNow>({ did: "did:zu:city", name: "测试城", loaded: true, resident: true, roles: ["coordinator"], closed: DAY });
   const { box } = draw(cell(makeDesk([makeGrant(1)])), { useCity: hookOf(city) });
+  act(() => (box.querySelector('[data-did="did:zu:bob"] .zt-manage-btn') as HTMLElement).click());
   expect(box.querySelector(".zt-compose")).toBeNull();
   expect(box.querySelector(".zt-row .zt-off")).toBeNull();
   expect(box.querySelector(".zt-badge")?.textContent).toBe("$5");
@@ -128,27 +217,21 @@ test("closed city hides write controls while keeping ledger visible, and restore
   expect(box.querySelector(".zt-row .zt-off")).not.toBeNull();
 });
 
-test("switching language updates words without remounting form inputs", async () => {
+test("switching language updates words without remounting search input or losing open drawer", async () => {
   const { box, root, props } = draw(cell(makeDesk([])));
-  const select = box.querySelector(".zt-compose select") as HTMLSelectElement;
-  const setSelect = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set;
-  act(() => {
-    setSelect?.call(select, "__custom__");
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-  });
-  const input = box.querySelector('.zt-compose input[type="text"]') as HTMLInputElement;
+  const search = box.querySelector(".zt-search") as HTMLInputElement;
   const setInput = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
   act(() => {
-    setInput?.call(input, "did:zu:custom");
-    input.dispatchEvent(new Event("input", { bubbles: true }));
+    setInput?.call(search, "did:zu:custom");
+    search.dispatchEvent(new Event("input", { bubbles: true }));
   });
 
   await applyLanguages(["en"]);
   const t = domain("zutalk");
   act(() => root.render(<ZutalkPage {...props} t={(s, v) => t(s, v)} />));
   expect(box.querySelector(".zt-submit")?.textContent).toBe("Allocate");
-  expect(box.querySelector('.zt-compose input[type="text"]')).toBe(input);
-  expect(input.value).toBe("did:zu:custom");
+  expect(box.querySelector(".zt-search")).toBe(search);
+  expect(search.value).toBe("did:zu:custom");
   await applyLanguages(["zh-Hans"]);
 });
 
@@ -166,13 +249,15 @@ const toolOwner = (more: Partial<EventSlotOwner> = {}): EventSlotOwner => ({
 function tool(
   who: EventSlotOwner,
   ev: { readonly hosts: readonly string[] } | null = { hosts: ["did:zu:ada"] },
-  more: { readonly cents?: number; readonly mac?: boolean; readonly closed?: boolean } = {},
+  more: { readonly cents?: number; readonly resident?: boolean; readonly mac?: boolean; readonly closed?: boolean } = {},
 ): HTMLElement {
   const box = document.createElement("div");
   document.body.append(box);
   const root = createRoot(box);
+  const resident = more.resident ?? true;
   const d: ZutalkDesk = {
     ...makeDesk([]),
+    resident,
     mine: { cents: more.cents ?? 0, count: more.cents ? 1 : 0, until: 0 },
     events: new Map(ev ? [[EV, ev]] : []),
   };
@@ -180,7 +265,7 @@ function tool(
     did: "did:zu:city",
     name: "测试城",
     loaded: true,
-    resident: true,
+    resident,
     roles: [],
     ...(more.closed ? { closed: DAY } : {}),
   };
@@ -219,11 +304,14 @@ test("for an event it does not know, or someone its hosts are not, there is no i
 });
 
 test("the item says the person's quota and platform, and links to ZuTalk with the way back; an unsafe from is dropped", () => {
-  const box = tool(toolOwner(), undefined, { cents: 1800 });
+  expect(tool(toolOwner()).querySelector(".zt-tool-m")?.textContent).toBe("约 20 小时额度 · macOS");
+  const box = tool(toolOwner(), undefined, { resident: false, cents: 1800 });
   const a = box.querySelector("a.zt-tool");
   expect(a?.getAttribute("href")).toBe(`/zutalk?${new URLSearchParams({ from: `/events/${EV}/manage` })}`);
   expect(a?.querySelector(".zt-tool-m")?.textContent).toBe("约 100 小时额度 · macOS");
-  expect(tool(toolOwner(), undefined, { mac: false }).querySelector(".zt-tool-m")?.textContent).toBe("暂无字幕额度 · 需在 macOS 上使用");
+  expect(tool(toolOwner(), undefined, { resident: false, mac: false }).querySelector(".zt-tool-m")?.textContent).toBe(
+    "暂无字幕额度 · 需在 macOS 上使用",
+  );
   for (const from of ["//evil.com", "https://evil.com", "javascript:alert(1)"])
     expect(
       tool(toolOwner({ from: from as InternalRoute }))

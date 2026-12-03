@@ -70,7 +70,8 @@ test("Config validates optional http(s) relay server URLs and service defaults",
       aiBase: "https://api.deepseek.com",
       aiModel: "deepseek-flash",
       microsPerSecond: 50,
-      residentDailyMicros: 720_000,
+      residentMonthlyMicros: 3_600_000,
+      asyncMicrosPerSecond: 28,
     },
   });
   expect(validate({ server: "https://talk.example.org///" })).toMatchObject({

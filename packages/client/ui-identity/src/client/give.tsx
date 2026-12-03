@@ -30,6 +30,12 @@ function Back({ label, onClick }: { label: string; onClick: () => void }): React
   );
 }
 
+function describeRelayError(why: string, t: T): string {
+  if (/the relay answered 429\b/.test(why)) return t("登录中继繁忙（429），请稍候点「重试」。");
+  if (/the relay answered (?:408|5\d\d)\b/.test(why)) return t("登录中继暂时繁忙，请稍候点「重试」。");
+  return why;
+}
+
 function Answer({
   at,
   allow,
@@ -101,8 +107,25 @@ function Answer({
       return (
         <>
           <h2>{t("没有交出")}</h2>
-          <p className="muted">{at.why}</p>
-          {at.answered ? <Back label={t("好")} onClick={done} /> : null}
+          <p className="muted">{describeRelayError(at.why, t)}</p>
+          {at.answered ? (
+            <div className="row">
+              <button
+                className="btn"
+                type="button"
+                disabled={at.retrying === true}
+                onClick={() => {
+                  cancel();
+                  done();
+                }}
+              >
+                {words.kernel("取消")}
+              </button>
+              <button className="btn primary" type="button" disabled={at.retrying === true} onClick={() => void allow()}>
+                {t("重试")}
+              </button>
+            </div>
+          ) : null}
         </>
       );
     default:

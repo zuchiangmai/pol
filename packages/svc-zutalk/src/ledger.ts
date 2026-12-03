@@ -1,19 +1,55 @@
 import { randomBytes } from "node:crypto";
-import { asObject, StateFile } from "@pol/svc-kit";
+import { asArray, asObject, StateFile } from "@pol/svc-kit";
 
 const DAY_MS = 86_400_000;
 const STREAM_WINDOW_S = 3 * 3_600;
+const WARM_WINDOW_S = 900;
 const SONIOX_MAX_SESSION_S = 5 * 3_600;
 const RESERVATION_TTL_MS = 6 * 3_600_000;
+const GRANT_RETENTION_MS = 30 * DAY_MS;
 const MAX_LANES = 4;
 const KEYS_PER_LANE = 256;
 const SESSION_KEY_FLOOR = 16;
+const MAX_ACTIVE_USERS_TRACKED = 10_000;
+
+/** Active coordinator-signed `talk/grant` purse resolved at its path. */
+export interface ActiveGrantPurse {
+  readonly id: string;
+  readonly by: string;
+  readonly to: string;
+  readonly key: string;
+  readonly at: number;
+  readonly micros: number;
+  readonly until: number;
+}
+
+interface GrantSlice {
+  readonly id: string;
+  readonly until: number;
+  micros: number;
+}
+
+/** Exact pool breakdown returned by `chargeAsync` so upstream failures refund the same pools. */
+export interface AsyncChargeReceipt {
+  readonly month: number;
+  readonly audioSeconds: number;
+  readonly totalMicros: number;
+  readonly residentMicros: number;
+  readonly grantSlices: readonly GrantSlice[];
+}
+
+interface SettledSessionReceipt {
+  readonly month: number;
+  readonly chargedSeconds: number;
+  readonly residentMicros: number;
+  readonly grantSlices: GrantSlice[];
+}
 
 interface ClaimEntry {
   readonly token: string;
   readonly addedSeconds: number;
   readonly addedResidentMicros: number;
-  readonly addedGrantMicros: number;
+  readonly addedGrantSlices: GrantSlice[];
   readonly keysCount: number;
   readonly createdSession: boolean;
   readonly prevLastKeyAt: number;
@@ -22,21 +58,50 @@ interface ClaimEntry {
 interface SessionState {
   readonly id: string;
   readonly asker: string;
+  readonly month: number;
   readonly day: number;
   readonly lanes: number;
+  readonly warm: boolean;
   reservedSeconds: number;
   residentMicros: number;
-  grantMicros: number;
+  grantSlices: GrantSlice[];
   settledSeconds: number | null;
+  autoSettled: boolean;
+  settledReceipt: SettledSessionReceipt | null;
   readonly createdAt: number;
   lastKeyAt: number;
   keysIssued: number;
   claims: ClaimEntry[];
 }
 
+interface StoredGrantSpend {
+  micros: number;
+  until: number;
+}
+
+interface UserMonthStats {
+  liveSeconds: number;
+  liveMicros: number;
+  asyncSeconds: number;
+  asyncMicros: number;
+  aiCalls: number;
+  lastUsedAt: number;
+}
+
+interface CityMonthStats {
+  liveSeconds: number;
+  liveMicros: number;
+  asyncSeconds: number;
+  asyncMicros: number;
+  aiCalls: number;
+  activeUsers: string[];
+  users: Record<string, UserMonthStats>;
+}
+
 interface StoredLedger {
-  spentGrantMicros: Record<string, number>;
-  residentDayMicros: Record<string, { day: number; micros: number }>;
+  grantSpent: Record<string, StoredGrantSpend>;
+  residentMonthMicros: Record<string, { month: number; micros: number }>;
+  cityMonths: Record<string, CityMonthStats>;
   sessions: Record<string, SessionState>;
 }
 
@@ -50,19 +115,73 @@ interface LedgerOptions {
 interface BalanceQuery {
   readonly asker: string;
   readonly isResident: boolean;
-  readonly activeGrantMicros: number;
-  readonly residentDailyMicros: number;
+  readonly grants: readonly ActiveGrantPurse[];
+  readonly residentMonthlyMicros: number;
   readonly nowMs: number;
 }
 
 interface ReserveLiveInput extends BalanceQuery {
   readonly lanes: number;
   readonly count: number;
+  readonly warm?: boolean;
 }
 
 interface ExtendLiveInput extends BalanceQuery {
   readonly sessionId: string;
   readonly count: number;
+}
+
+/** Per-grant balance item returned in `quota` responses. */
+export interface GrantBalanceView {
+  readonly id: string;
+  readonly by: string;
+  readonly key: string;
+  readonly at: number;
+  readonly micros: number;
+  readonly usedMicros: number;
+  readonly leftMicros: number;
+  readonly until: number;
+}
+
+/** Detailed balance snapshot for a single caller. */
+export interface BalanceReport {
+  readonly left: number;
+  readonly residentLimit: number;
+  readonly residentUsed: number;
+  readonly residentFree: number;
+  readonly grantTotal: number;
+  readonly grantUsed: number;
+  readonly grantFree: number;
+  readonly grants: GrantBalanceView[];
+}
+
+/** Per-recipient usage entry surfaced in coordinator `overview`. */
+export interface RecipientUsageView {
+  readonly did: string;
+  readonly grantTotalMicros: number;
+  readonly grantUsedMicros: number;
+  readonly grantLeftMicros: number;
+  readonly monthlyUsedMicros: number;
+  readonly liveSeconds: number;
+  readonly liveMicros: number;
+  readonly asyncSeconds: number;
+  readonly asyncMicros: number;
+  readonly aiCalls: number;
+  readonly openLanes: number;
+  readonly lastUsedAt: number;
+}
+
+/** City-wide monthly consumption snapshot surfaced in coordinator `overview`. */
+export interface CityOverviewReport {
+  readonly monthResetsAt: number;
+  readonly monthLiveSeconds: number;
+  readonly monthLiveMicros: number;
+  readonly monthAsyncSeconds: number;
+  readonly monthAsyncMicros: number;
+  readonly monthAiCalls: number;
+  readonly monthActiveUsers: number;
+  readonly openLanes: number;
+  readonly recipientUsage: RecipientUsageView[];
 }
 
 type LiveClaimResult =
@@ -82,6 +201,8 @@ type SettleResult =
   | {
       readonly ok: true;
       readonly alreadyClosed: boolean;
+      readonly refundDailyCount: boolean;
+      readonly sessionDay: number;
     }
   | {
       readonly ok: false;
@@ -92,33 +213,142 @@ function utcDay(nowMs: number): number {
   return Math.floor(nowMs / DAY_MS);
 }
 
+function utcMonth(nowMs: number): number {
+  const d = new Date(nowMs);
+  return d.getUTCFullYear() * 12 + d.getUTCMonth();
+}
+
 /** Next UTC midnight epoch timestamp in milliseconds after `nowMs`. */
 export function nextUtcMidnightMs(nowMs: number): number {
   return (utcDay(nowMs) + 1) * DAY_MS;
+}
+
+/** First millisecond of the next UTC calendar month after `nowMs`. */
+export function nextUtcMonthMs(nowMs: number): number {
+  const d = new Date(nowMs);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1);
 }
 
 function clampInt(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, Math.trunc(v)));
 }
 
+function emptyUserStats(): UserMonthStats {
+  return { liveSeconds: 0, liveMicros: 0, asyncSeconds: 0, asyncMicros: 0, aiCalls: 0, lastUsedAt: 0 };
+}
+
+function emptyMonthStats(): CityMonthStats {
+  return { liveSeconds: 0, liveMicros: 0, asyncSeconds: 0, asyncMicros: 0, aiCalls: 0, activeUsers: [], users: {} };
+}
+
+function ensureMonthStats(state: StoredLedger, month: number): CityMonthStats {
+  const key = String(month);
+  let stats = state.cityMonths[key];
+  if (!stats) {
+    stats = emptyMonthStats();
+    state.cityMonths[key] = stats;
+  }
+  return stats;
+}
+
+function ensureUserStats(stats: CityMonthStats, asker: string): UserMonthStats {
+  let u = stats.users[asker];
+  if (!u) {
+    u = emptyUserStats();
+    stats.users[asker] = u;
+  }
+  return u;
+}
+
+function markActiveUser(stats: CityMonthStats, asker: string, nowMs: number): void {
+  if (!asker) return;
+  if (!stats.activeUsers.includes(asker) && stats.activeUsers.length < MAX_ACTIVE_USERS_TRACKED) {
+    stats.activeUsers.push(asker);
+  }
+  if (Object.keys(stats.users).length < MAX_ACTIVE_USERS_TRACKED || stats.users[asker] !== undefined) {
+    const u = ensureUserStats(stats, asker);
+    if (nowMs > u.lastUsedAt) u.lastUsedAt = nowMs;
+  }
+}
+
+function parseGrantSlices(raw: unknown): GrantSlice[] {
+  const arr = asArray(raw);
+  if (!arr) return [];
+  const out: GrantSlice[] = [];
+  for (const item of arr) {
+    const o = asObject(item);
+    if (o && typeof o.id === "string" && typeof o.until === "number" && typeof o.micros === "number" && o.micros > 0) {
+      out.push({ id: o.id, until: Math.trunc(o.until), micros: Math.trunc(o.micros) });
+    }
+  }
+  return out;
+}
+
+function parseSettledReceipt(raw: unknown): SettledSessionReceipt | null {
+  const o = asObject(raw);
+  if (!o || typeof o.month !== "number" || typeof o.chargedSeconds !== "number" || typeof o.residentMicros !== "number") {
+    return null;
+  }
+  return {
+    month: Math.trunc(o.month),
+    chargedSeconds: Math.max(0, Math.trunc(o.chargedSeconds)),
+    residentMicros: Math.max(0, Math.trunc(o.residentMicros)),
+    grantSlices: parseGrantSlices(o.grantSlices),
+  };
+}
+
 function parseLedger(raw: unknown): StoredLedger | undefined {
   const root = asObject(raw);
   if (!root) return undefined;
-  const spentRaw = asObject(root.spentGrantMicros) ?? {};
-  const dayRaw = asObject(root.residentDayMicros) ?? {};
+  const grantRaw = asObject(root.grantSpent) ?? {};
+  const monthRaw = asObject(root.residentMonthMicros) ?? {};
+  const cityMonthsRaw = asObject(root.cityMonths) ?? {};
   const sessionsRaw = asObject(root.sessions) ?? {};
 
-  const spentGrantMicros: Record<string, number> = {};
-  for (const [k, v] of Object.entries(spentRaw)) {
-    if (typeof v === "number" && Number.isFinite(v) && v >= 0) spentGrantMicros[k] = Math.trunc(v);
+  const grantSpent: Record<string, StoredGrantSpend> = {};
+  for (const [k, v] of Object.entries(grantRaw)) {
+    const o = asObject(v);
+    if (o && typeof o.micros === "number" && Number.isFinite(o.micros) && o.micros >= 0 && typeof o.until === "number") {
+      grantSpent[k] = { micros: Math.trunc(o.micros), until: Math.trunc(o.until) };
+    }
   }
 
-  const residentDayMicros: Record<string, { day: number; micros: number }> = {};
-  for (const [k, v] of Object.entries(dayRaw)) {
+  const residentMonthMicros: Record<string, { month: number; micros: number }> = {};
+  for (const [k, v] of Object.entries(monthRaw)) {
     const o = asObject(v);
-    if (o && typeof o.day === "number" && typeof o.micros === "number" && o.micros >= 0) {
-      residentDayMicros[k] = { day: Math.trunc(o.day), micros: Math.trunc(o.micros) };
+    if (o && typeof o.month === "number" && typeof o.micros === "number" && o.micros >= 0) {
+      residentMonthMicros[k] = { month: Math.trunc(o.month), micros: Math.trunc(o.micros) };
     }
+  }
+
+  const cityMonths: Record<string, CityMonthStats> = {};
+  for (const [k, v] of Object.entries(cityMonthsRaw)) {
+    const o = asObject(v);
+    if (!o) continue;
+    const rawUsers = asArray(o.activeUsers) ?? [];
+    const usersRaw = asObject(o.users) ?? {};
+    const users: Record<string, UserMonthStats> = {};
+    for (const [did, uv] of Object.entries(usersRaw)) {
+      const uo = asObject(uv);
+      if (!uo || !did) continue;
+      users[did] = {
+        liveSeconds: typeof uo.liveSeconds === "number" && uo.liveSeconds >= 0 ? Math.trunc(uo.liveSeconds) : 0,
+        liveMicros: typeof uo.liveMicros === "number" && uo.liveMicros >= 0 ? Math.trunc(uo.liveMicros) : 0,
+        asyncSeconds: typeof uo.asyncSeconds === "number" && uo.asyncSeconds >= 0 ? Math.trunc(uo.asyncSeconds) : 0,
+        asyncMicros: typeof uo.asyncMicros === "number" && uo.asyncMicros >= 0 ? Math.trunc(uo.asyncMicros) : 0,
+        aiCalls: typeof uo.aiCalls === "number" && uo.aiCalls >= 0 ? Math.trunc(uo.aiCalls) : 0,
+        lastUsedAt: typeof uo.lastUsedAt === "number" && uo.lastUsedAt >= 0 ? Math.trunc(uo.lastUsedAt) : 0,
+      };
+    }
+    cityMonths[k] = {
+      liveSeconds: typeof o.liveSeconds === "number" && o.liveSeconds >= 0 ? Math.trunc(o.liveSeconds) : 0,
+      liveMicros: typeof o.liveMicros === "number" && o.liveMicros >= 0 ? Math.trunc(o.liveMicros) : 0,
+      asyncSeconds: typeof o.asyncSeconds === "number" && o.asyncSeconds >= 0 ? Math.trunc(o.asyncSeconds) : 0,
+      asyncMicros: typeof o.asyncMicros === "number" && o.asyncMicros >= 0 ? Math.trunc(o.asyncMicros) : 0,
+      aiCalls: typeof o.aiCalls === "number" && o.aiCalls >= 0 ? Math.trunc(o.aiCalls) : 0,
+      activeUsers: rawUsers.filter((u): u is string => typeof u === "string").slice(0, MAX_ACTIVE_USERS_TRACKED),
+      users,
+    };
   }
 
   const sessions: Record<string, SessionState> = {};
@@ -131,7 +361,6 @@ function parseLedger(raw: unknown): StoredLedger | undefined {
       typeof o.lanes !== "number" ||
       typeof o.reservedSeconds !== "number" ||
       typeof o.residentMicros !== "number" ||
-      typeof o.grantMicros !== "number" ||
       (o.settledSeconds !== null && typeof o.settledSeconds !== "number") ||
       typeof o.createdAt !== "number" ||
       typeof o.lastKeyAt !== "number" ||
@@ -139,25 +368,112 @@ function parseLedger(raw: unknown): StoredLedger | undefined {
     ) {
       return undefined;
     }
+    const createdAt = Math.trunc(o.createdAt);
+    const month = typeof o.month === "number" ? Math.trunc(o.month) : utcMonth(createdAt);
     sessions[id] = {
       id,
       asker: o.asker,
+      month,
       day: Math.trunc(o.day),
       lanes: clampInt(o.lanes, 1, MAX_LANES),
+      warm: o.warm === true,
       reservedSeconds: Math.max(0, Math.trunc(o.reservedSeconds)),
       residentMicros: Math.max(0, Math.trunc(o.residentMicros)),
-      grantMicros: Math.max(0, Math.trunc(o.grantMicros)),
+      grantSlices: parseGrantSlices(o.grantSlices),
       settledSeconds: o.settledSeconds === null ? null : Math.max(0, Math.trunc(o.settledSeconds)),
-      createdAt: Math.trunc(o.createdAt),
+      autoSettled: o.autoSettled === true,
+      settledReceipt: parseSettledReceipt(o.settledReceipt),
+      createdAt,
       lastKeyAt: Math.trunc(o.lastKeyAt),
       keysIssued: Math.max(0, Math.trunc(o.keysIssued)),
       claims: [],
     };
   }
-  return { spentGrantMicros, residentDayMicros, sessions };
+  return { grantSpent, residentMonthMicros, cityMonths, sessions };
 }
 
-/** Persistent quota and realtime-session reservation book backed by `@pol/svc-kit` `StateFile`. */
+function addGrantSlices(target: GrantSlice[], added: readonly GrantSlice[]): void {
+  for (const slice of added) {
+    if (slice.micros <= 0) continue;
+    const existing = target.find((s) => s.id === slice.id);
+    if (existing) existing.micros += slice.micros;
+    else target.push({ id: slice.id, until: slice.until, micros: slice.micros });
+  }
+}
+
+function subtractGrantSlices(target: GrantSlice[], removed: readonly GrantSlice[]): void {
+  for (const slice of removed) {
+    const existing = target.find((s) => s.id === slice.id);
+    if (!existing) continue;
+    existing.micros = Math.max(0, existing.micros - slice.micros);
+  }
+  for (let i = target.length - 1; i >= 0; i--) {
+    if ((target[i]?.micros ?? 0) <= 0) target.splice(i, 1);
+  }
+}
+
+function sortedGrants(grants: readonly ActiveGrantPurse[], nowMs: number): ActiveGrantPurse[] {
+  return grants
+    .filter((g) => g.until > nowMs && g.micros > 0)
+    .sort((a, b) => a.until - b.until || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
+function commitSessionCharge(
+  state: StoredLedger,
+  session: SessionState,
+  chargedSeconds: number,
+  microsPerSecond: number,
+  autoSettled: boolean,
+): void {
+  let remMicros = chargedSeconds * microsPerSecond;
+  const chargeResident = Math.min(session.residentMicros, remMicros);
+  remMicros -= chargeResident;
+  const takenGrants: GrantSlice[] = [];
+  for (const gs of session.grantSlices) {
+    if (remMicros <= 0) break;
+    const take = Math.min(gs.micros, remMicros);
+    if (take > 0) {
+      takenGrants.push({ id: gs.id, until: gs.until, micros: take });
+      remMicros -= take;
+    }
+  }
+  const actualMicros = chargeResident + takenGrants.reduce((sum, g) => sum + g.micros, 0);
+  if (chargeResident > 0) {
+    const prev = state.residentMonthMicros[session.asker];
+    const base = prev && prev.month === session.month ? prev.micros : 0;
+    state.residentMonthMicros[session.asker] = { month: session.month, micros: base + chargeResident };
+  }
+  for (const tg of takenGrants) {
+    const prev = state.grantSpent[tg.id]?.micros ?? 0;
+    state.grantSpent[tg.id] = { micros: prev + tg.micros, until: tg.until };
+  }
+  if (chargedSeconds > 0) {
+    const stats = ensureMonthStats(state, session.month);
+    stats.liveSeconds += chargedSeconds;
+    stats.liveMicros += actualMicros;
+    markActiveUser(stats, session.asker, session.lastKeyAt);
+    const u = stats.users[session.asker];
+    if (u) {
+      u.liveSeconds += chargedSeconds;
+      u.liveMicros += actualMicros;
+    }
+  }
+  session.settledSeconds = chargedSeconds;
+  session.autoSettled = autoSettled;
+  session.settledReceipt = autoSettled
+    ? {
+        month: session.month,
+        chargedSeconds,
+        residentMicros: chargeResident,
+        grantSlices: takenGrants,
+      }
+    : null;
+  session.residentMicros = 0;
+  session.grantSlices = [];
+  session.claims = [];
+}
+
+/** Persistent monthly and per-grant quota ledger backed by `@pol/svc-kit` `StateFile`. */
 export class LedgerBook {
   private readonly file: StateFile<StoredLedger>;
   private readonly microsPerSecond: number;
@@ -167,98 +483,313 @@ export class LedgerBook {
     this.microsPerSecond = Math.max(1, Math.trunc(opts.microsPerSecond));
     this.maxOpenLanes = opts.maxOpenLanes ?? 32;
     this.file = new StateFile<StoredLedger>(path, {
-      empty: () => ({ spentGrantMicros: {}, residentDayMicros: {}, sessions: {} }),
+      empty: () => ({ grantSpent: {}, residentMonthMicros: {}, cityMonths: {}, sessions: {} }),
       read: parseLedger,
       ...(opts.warn ? { warn: opts.warn } : {}),
       ...(opts.now ? { now: opts.now } : {}),
     });
   }
 
-  /** Sweeps unsettled sessions idle past the 6-hour reservation TTL and prunes closed history older than 7 days. */
+  /** Auto-settles abandoned reservations past the 6-hour TTL and prunes expired history. */
   expireStale(nowMs: number): void {
     const state = this.file.load();
     let dirty = false;
     for (const [id, session] of Object.entries(state.sessions)) {
       if (session.settledSeconds === null && nowMs - session.lastKeyAt >= RESERVATION_TTL_MS) {
-        session.settledSeconds = 0;
-        session.residentMicros = 0;
-        session.grantMicros = 0;
-        session.claims = [];
+        commitSessionCharge(state, session, session.reservedSeconds, this.microsPerSecond, true);
         dirty = true;
       } else if (session.settledSeconds !== null && nowMs - session.lastKeyAt >= 7 * DAY_MS) {
         delete state.sessions[id];
         dirty = true;
       }
     }
+    for (const [gid, entry] of Object.entries(state.grantSpent)) {
+      if (nowMs - entry.until >= GRANT_RETENTION_MS) {
+        delete state.grantSpent[gid];
+        dirty = true;
+      }
+    }
+    const curMonth = utcMonth(nowMs);
+    for (const key of Object.keys(state.cityMonths)) {
+      const m = Number(key);
+      if (!Number.isInteger(m) || curMonth - m > 2) {
+        delete state.cityMonths[key];
+        dirty = true;
+      }
+    }
     if (dirty) this.file.save(state);
   }
 
-  private pools(state: StoredLedger, q: BalanceQuery): { residentFree: number; grantFree: number; openLanes: number } {
-    const day = utcDay(q.nowMs);
-    const dayEntry = state.residentDayMicros[q.asker];
-    const settledDayMicros = dayEntry && dayEntry.day === day ? dayEntry.micros : 0;
+  private pools(
+    state: StoredLedger,
+    q: BalanceQuery,
+  ): BalanceReport & { readonly openLanes: number; readonly grantOrder: Array<{ purse: ActiveGrantPurse; free: number }> } {
+    const month = utcMonth(q.nowMs);
+    const monthEntry = state.residentMonthMicros[q.asker];
+    const settledMonthMicros = monthEntry && monthEntry.month === month ? monthEntry.micros : 0;
     let openResident = 0;
-    let openGrant = 0;
     let openLanes = 0;
+    const openByGrant = new Map<string, number>();
+
     for (const s of Object.values(state.sessions)) {
       if (s.settledSeconds !== null) continue;
       openLanes += s.lanes;
-      if (s.asker !== q.asker) continue;
-      if (s.day === day) openResident += s.residentMicros;
-      openGrant += s.grantMicros;
+      if (s.asker === q.asker && s.month === month) {
+        openResident += s.residentMicros;
+      }
+      for (const gs of s.grantSlices) {
+        openByGrant.set(gs.id, (openByGrant.get(gs.id) ?? 0) + gs.micros);
+      }
     }
-    const residentFree = q.isResident ? Math.max(0, q.residentDailyMicros - settledDayMicros - openResident) : 0;
-    const spentGrant = state.spentGrantMicros[q.asker] ?? 0;
-    const grantFree = Math.max(0, q.activeGrantMicros - spentGrant - openGrant);
-    return { residentFree, grantFree, openLanes };
+
+    const residentLimit = q.isResident ? Math.max(0, Math.trunc(q.residentMonthlyMicros)) : 0;
+    const residentUsed = Math.min(residentLimit, settledMonthMicros + openResident);
+    const residentFree = Math.max(0, residentLimit - settledMonthMicros - openResident);
+
+    const ordered = sortedGrants(q.grants, q.nowMs);
+    const grants: GrantBalanceView[] = [];
+    const grantOrder: Array<{ purse: ActiveGrantPurse; free: number }> = [];
+    let grantTotal = 0;
+    let grantUsed = 0;
+    let grantFree = 0;
+
+    for (const purse of ordered) {
+      const spent = state.grantSpent[purse.id]?.micros ?? 0;
+      const open = openByGrant.get(purse.id) ?? 0;
+      const used = Math.min(purse.micros, spent + open);
+      const free = Math.max(0, purse.micros - spent - open);
+      grantTotal += purse.micros;
+      grantUsed += used;
+      grantFree += free;
+      grants.push({
+        id: purse.id,
+        by: purse.by,
+        key: purse.key,
+        at: purse.at,
+        micros: purse.micros,
+        usedMicros: used,
+        leftMicros: free,
+        until: purse.until,
+      });
+      if (free > 0) grantOrder.push({ purse, free });
+    }
+
+    return {
+      left: residentFree + grantFree,
+      residentLimit,
+      residentUsed,
+      residentFree,
+      grantTotal,
+      grantUsed,
+      grantFree,
+      grants,
+      openLanes,
+      grantOrder,
+    };
   }
 
-  /** Computes remaining micro-dollars available to `asker`. */
-  balance(q: BalanceQuery): { left: number; residentFree: number; grantFree: number } {
+  /** Computes remaining monthly and per-grant micro-dollars available to `asker`. */
+  balance(q: BalanceQuery): BalanceReport {
     this.expireStale(q.nowMs);
     const state = this.file.load();
-    const { residentFree, grantFree } = this.pools(state, q);
-    return { left: residentFree + grantFree, residentFree, grantFree };
+    const { openLanes: _lanes, grantOrder: _order, ...report } = this.pools(state, q);
+    return report;
   }
 
-  /** Charges a fixed micro-dollar slice (for whole-recording async transcription) against resident base then grants. */
-  chargeFixed(q: BalanceQuery, micros: number): boolean {
+  /** Charges duration-based async transcription micro-dollars against monthly resident base then soonest-expiring grants. */
+  chargeAsync(q: BalanceQuery, audioSeconds: number, asyncMicrosPerSecond: number): AsyncChargeReceipt | undefined {
     this.expireStale(q.nowMs);
     const state = this.file.load();
-    const { residentFree, grantFree } = this.pools(state, q);
-    const cost = Math.max(0, Math.trunc(micros));
-    if (residentFree + grantFree < cost) return false;
+    const { residentFree, grantFree, grantOrder } = this.pools(state, q);
+    const secs = Math.max(1, Math.trunc(audioSeconds));
+    const rate = Math.max(1, Math.trunc(asyncMicrosPerSecond));
+    const cost = secs * rate;
+    if (residentFree + grantFree < cost) return undefined;
+
+    const month = utcMonth(q.nowMs);
     const takeResident = Math.min(residentFree, cost);
-    const takeGrant = cost - takeResident;
-    const day = utcDay(q.nowMs);
+    let rem = cost - takeResident;
+    const grantSlices: GrantSlice[] = [];
+    for (const item of grantOrder) {
+      if (rem <= 0) break;
+      const take = Math.min(item.free, rem);
+      if (take > 0) {
+        grantSlices.push({ id: item.purse.id, until: item.purse.until, micros: take });
+        rem -= take;
+      }
+    }
+
     if (takeResident > 0) {
-      const prev = state.residentDayMicros[q.asker];
-      const base = prev && prev.day === day ? prev.micros : 0;
-      state.residentDayMicros[q.asker] = { day, micros: base + takeResident };
+      const prev = state.residentMonthMicros[q.asker];
+      const base = prev && prev.month === month ? prev.micros : 0;
+      state.residentMonthMicros[q.asker] = { month, micros: base + takeResident };
     }
-    if (takeGrant > 0) {
-      state.spentGrantMicros[q.asker] = (state.spentGrantMicros[q.asker] ?? 0) + takeGrant;
+    for (const gs of grantSlices) {
+      const prev = state.grantSpent[gs.id]?.micros ?? 0;
+      state.grantSpent[gs.id] = { micros: prev + gs.micros, until: gs.until };
     }
+    const stats = ensureMonthStats(state, month);
+    stats.asyncSeconds += secs;
+    stats.asyncMicros += cost;
+    markActiveUser(stats, q.asker, q.nowMs);
+    const u = stats.users[q.asker];
+    if (u) {
+      u.asyncSeconds += secs;
+      u.asyncMicros += cost;
+    }
+
     this.file.save(state);
-    return true;
+    return {
+      month,
+      audioSeconds: secs,
+      totalMicros: cost,
+      residentMicros: takeResident,
+      grantSlices,
+    };
   }
 
-  /** Refunds a fixed micro-dollar slice after an upstream failure. */
-  refundFixed(asker: string, micros: number, nowMs: number): void {
+  /** Refunds an `AsyncChargeReceipt` back into the exact pools from which it was drawn. */
+  refundAsync(asker: string, receipt: AsyncChargeReceipt): void {
     const state = this.file.load();
-    let leftToRefund = Math.max(0, Math.trunc(micros));
-    const spentGrant = state.spentGrantMicros[asker] ?? 0;
-    const refundGrant = Math.min(spentGrant, leftToRefund);
-    if (refundGrant > 0) {
-      state.spentGrantMicros[asker] = spentGrant - refundGrant;
-      leftToRefund -= refundGrant;
+    if (receipt.residentMicros > 0) {
+      const entry = state.residentMonthMicros[asker];
+      if (entry && entry.month === receipt.month) {
+        entry.micros = Math.max(0, entry.micros - receipt.residentMicros);
+      }
     }
-    const day = utcDay(nowMs);
-    const dayEntry = state.residentDayMicros[asker];
-    if (leftToRefund > 0 && dayEntry && dayEntry.day === day) {
-      dayEntry.micros = Math.max(0, dayEntry.micros - leftToRefund);
+    for (const gs of receipt.grantSlices) {
+      const entry = state.grantSpent[gs.id];
+      if (entry) {
+        entry.micros = Math.max(0, entry.micros - gs.micros);
+        if (entry.micros === 0) delete state.grantSpent[gs.id];
+      }
+    }
+    const stats = state.cityMonths[String(receipt.month)];
+    if (stats) {
+      stats.asyncSeconds = Math.max(0, stats.asyncSeconds - receipt.audioSeconds);
+      stats.asyncMicros = Math.max(0, stats.asyncMicros - receipt.totalMicros);
+      const u = stats.users[asker];
+      if (u) {
+        u.asyncSeconds = Math.max(0, u.asyncSeconds - receipt.audioSeconds);
+        u.asyncMicros = Math.max(0, u.asyncMicros - receipt.totalMicros);
+      }
     }
     this.file.save(state);
+  }
+
+  /** Records a completed AI title or translation call in the city's monthly usage stats. */
+  noteAiCall(asker: string, nowMs: number): void {
+    const state = this.file.load();
+    const stats = ensureMonthStats(state, utcMonth(nowMs));
+    stats.aiCalls += 1;
+    markActiveUser(stats, asker, nowMs);
+    const u = stats.users[asker];
+    if (u) {
+      u.aiCalls += 1;
+    }
+    this.file.save(state);
+  }
+
+  /** Computes city-wide monthly usage and per-recipient consumption for coordinator overview. */
+  overview(opts: {
+    readonly allActiveGrants: readonly ActiveGrantPurse[];
+    readonly residentMonthlyMicros: number;
+    readonly nowMs: number;
+  }): CityOverviewReport {
+    this.expireStale(opts.nowMs);
+    const state = this.file.load();
+    const month = utcMonth(opts.nowMs);
+    const stats = state.cityMonths[String(month)] ?? emptyMonthStats();
+
+    let openLanes = 0;
+    const openResidentByDid = new Map<string, number>();
+    const openLanesByDid = new Map<string, number>();
+    const openByGrant = new Map<string, number>();
+    for (const s of Object.values(state.sessions)) {
+      if (s.settledSeconds !== null) continue;
+      openLanes += s.lanes;
+      if (!s.warm) {
+        openLanesByDid.set(s.asker, (openLanesByDid.get(s.asker) ?? 0) + s.lanes);
+      }
+      if (s.month === month && s.residentMicros > 0) {
+        openResidentByDid.set(s.asker, (openResidentByDid.get(s.asker) ?? 0) + s.residentMicros);
+      }
+      for (const gs of s.grantSlices) {
+        openByGrant.set(gs.id, (openByGrant.get(gs.id) ?? 0) + gs.micros);
+      }
+    }
+
+    const dids = new Set<string>();
+    const grantsByDid = new Map<string, ActiveGrantPurse[]>();
+    for (const g of opts.allActiveGrants) {
+      if (g.until <= opts.nowMs || g.micros <= 0) continue;
+      dids.add(g.to);
+      const list = grantsByDid.get(g.to);
+      if (list) list.push(g);
+      else grantsByDid.set(g.to, [g]);
+    }
+    for (const [did, entry] of Object.entries(state.residentMonthMicros)) {
+      if (entry.month === month && entry.micros > 0) dids.add(did);
+    }
+    for (const did of Object.keys(stats.users)) dids.add(did);
+    for (const did of openResidentByDid.keys()) dids.add(did);
+    for (const did of openLanesByDid.keys()) dids.add(did);
+
+    const resCap = Math.max(0, Math.trunc(opts.residentMonthlyMicros));
+    const recipientUsage: RecipientUsageView[] = [];
+    for (const did of [...dids].sort()) {
+      const settledRes = state.residentMonthMicros[did]?.month === month ? (state.residentMonthMicros[did]?.micros ?? 0) : 0;
+      const openRes = openResidentByDid.get(did) ?? 0;
+      const monthlyUsedMicros = Math.min(resCap > 0 ? resCap : settledRes + openRes, settledRes + openRes);
+      let grantTotalMicros = 0;
+      let grantUsedMicros = 0;
+      let grantLeftMicros = 0;
+      for (const g of grantsByDid.get(did) ?? []) {
+        const spent = state.grantSpent[g.id]?.micros ?? 0;
+        const open = openByGrant.get(g.id) ?? 0;
+        const used = Math.min(g.micros, spent + open);
+        const free = Math.max(0, g.micros - spent - open);
+        grantTotalMicros += g.micros;
+        grantUsedMicros += used;
+        grantLeftMicros += free;
+      }
+      const u = stats.users[did];
+      const liveSeconds = u?.liveSeconds ?? 0;
+      const liveMicros = u?.liveMicros ?? 0;
+      const asyncSeconds = u?.asyncSeconds ?? 0;
+      const asyncMicros = u?.asyncMicros ?? 0;
+      const aiCalls = u?.aiCalls ?? 0;
+      const userOpenLanes = openLanesByDid.get(did) ?? 0;
+      const lastUsedAt = u?.lastUsedAt ?? 0;
+      if (grantTotalMicros > 0 || monthlyUsedMicros > 0 || liveSeconds > 0 || asyncSeconds > 0 || aiCalls > 0 || userOpenLanes > 0) {
+        recipientUsage.push({
+          did,
+          grantTotalMicros,
+          grantUsedMicros,
+          grantLeftMicros,
+          monthlyUsedMicros,
+          liveSeconds,
+          liveMicros,
+          asyncSeconds,
+          asyncMicros,
+          aiCalls,
+          openLanes: userOpenLanes,
+          lastUsedAt,
+        });
+      }
+    }
+
+    return {
+      monthResetsAt: nextUtcMonthMs(opts.nowMs),
+      monthLiveSeconds: stats.liveSeconds,
+      monthLiveMicros: stats.liveMicros,
+      monthAsyncSeconds: stats.asyncSeconds,
+      monthAsyncMicros: stats.asyncMicros,
+      monthAiCalls: stats.aiCalls,
+      monthActiveUsers: stats.activeUsers.length,
+      openLanes,
+      recipientUsage,
+    };
   }
 
   /** Opens a new realtime session reservation and claims `count` key slots. */
@@ -267,31 +798,47 @@ export class LedgerBook {
     const state = this.file.load();
     const lanes = clampInt(input.lanes, 1, MAX_LANES);
     const count = clampInt(input.count, 1, MAX_LANES);
-    const { residentFree, grantFree, openLanes } = this.pools(state, input);
+    const warm = input.warm === true;
+    const { residentFree, grantFree, openLanes, grantOrder } = this.pools(state, input);
     if (openLanes + lanes > this.maxOpenLanes) return { ok: false, reason: "busy" };
 
     const freeMicros = residentFree + grantFree;
     const freeSeconds = Math.floor(freeMicros / this.microsPerSecond);
-    const wantedSeconds = STREAM_WINDOW_S * lanes;
+    const windowS = warm ? WARM_WINDOW_S : STREAM_WINDOW_S;
+    const wantedSeconds = windowS * lanes;
     let reservedSeconds = Math.min(wantedSeconds, freeSeconds);
     reservedSeconds -= reservedSeconds % lanes;
     if (reservedSeconds < lanes) return { ok: false, reason: "quota" };
 
     const costMicros = reservedSeconds * this.microsPerSecond;
     const fromResident = Math.min(residentFree, costMicros);
-    const fromGrant = costMicros - fromResident;
+    let rem = costMicros - fromResident;
+    const grantSlices: GrantSlice[] = [];
+    for (const item of grantOrder) {
+      if (rem <= 0) break;
+      const take = Math.min(item.free, rem);
+      if (take > 0) {
+        grantSlices.push({ id: item.purse.id, until: item.purse.until, micros: take });
+        rem -= take;
+      }
+    }
+
     const sessionId = randomBytes(16).toString("hex");
     const claimToken = randomBytes(12).toString("hex");
 
     state.sessions[sessionId] = {
       id: sessionId,
       asker: input.asker,
+      month: utcMonth(input.nowMs),
       day: utcDay(input.nowMs),
       lanes,
+      warm,
       reservedSeconds,
       residentMicros: fromResident,
-      grantMicros: fromGrant,
+      grantSlices: grantSlices.map((g) => ({ ...g })),
       settledSeconds: null,
+      autoSettled: false,
+      settledReceipt: null,
       createdAt: input.nowMs,
       lastKeyAt: input.nowMs,
       keysIssued: count,
@@ -300,7 +847,7 @@ export class LedgerBook {
           token: claimToken,
           addedSeconds: reservedSeconds,
           addedResidentMicros: fromResident,
-          addedGrantMicros: fromGrant,
+          addedGrantSlices: grantSlices.map((g) => ({ ...g })),
           keysCount: count,
           createdSession: true,
           prevLastKeyAt: input.nowMs,
@@ -332,26 +879,35 @@ export class LedgerBook {
       return { ok: false, reason: "quota" };
     }
 
-    const { residentFree, grantFree } = this.pools(state, input);
+    const { residentFree, grantFree, grantOrder } = this.pools(state, input);
+    const sameMonth = session.month === utcMonth(input.nowMs);
+    const availResident = sameMonth ? residentFree : 0;
     const elapsedS = Math.max(0, Math.ceil((input.nowMs - session.createdAt) / 1_000));
     let coveredS = Math.floor(session.reservedSeconds / session.lanes);
     const wantedS = elapsedS + STREAM_WINDOW_S;
     let addedSeconds = 0;
     let addedResidentMicros = 0;
-    let addedGrantMicros = 0;
+    const addedGrantSlices: GrantSlice[] = [];
 
     if (coveredS < wantedS) {
-      const freeSeconds = Math.floor((residentFree + grantFree) / this.microsPerSecond);
+      const freeSeconds = Math.floor((availResident + grantFree) / this.microsPerSecond);
       addedSeconds = Math.min(session.lanes * (wantedS - coveredS), freeSeconds);
       addedSeconds -= addedSeconds % session.lanes;
       if (addedSeconds > 0) {
         const addMicros = addedSeconds * this.microsPerSecond;
-        const sameDay = session.day === utcDay(input.nowMs);
-        addedResidentMicros = sameDay ? Math.min(residentFree, addMicros) : 0;
-        addedGrantMicros = addMicros - addedResidentMicros;
+        addedResidentMicros = Math.min(availResident, addMicros);
+        let rem = addMicros - addedResidentMicros;
+        for (const item of grantOrder) {
+          if (rem <= 0) break;
+          const take = Math.min(item.free, rem);
+          if (take > 0) {
+            addedGrantSlices.push({ id: item.purse.id, until: item.purse.until, micros: take });
+            rem -= take;
+          }
+        }
         session.reservedSeconds += addedSeconds;
         session.residentMicros += addedResidentMicros;
-        session.grantMicros += addedGrantMicros;
+        addGrantSlices(session.grantSlices, addedGrantSlices);
         coveredS = Math.floor(session.reservedSeconds / session.lanes);
       }
     }
@@ -361,7 +917,7 @@ export class LedgerBook {
       if (addedSeconds > 0) {
         session.reservedSeconds -= addedSeconds;
         session.residentMicros -= addedResidentMicros;
-        session.grantMicros -= addedGrantMicros;
+        subtractGrantSlices(session.grantSlices, addedGrantSlices);
       }
       return { ok: false, reason: "quota" };
     }
@@ -374,18 +930,19 @@ export class LedgerBook {
       token: claimToken,
       addedSeconds,
       addedResidentMicros,
-      addedGrantMicros,
+      addedGrantSlices,
       keysCount: count,
       createdSession: false,
       prevLastKeyAt,
     });
     this.file.save(state);
+    const addedGrantTotal = addedGrantSlices.reduce((sum, g) => sum + g.micros, 0);
     return {
       ok: true,
       session: session.id,
       claimToken,
       sessionCapS: streamSeconds,
-      left: residentFree + grantFree - addedResidentMicros - addedGrantMicros,
+      left: residentFree + grantFree - addedResidentMicros - addedGrantTotal,
     };
   }
 
@@ -404,7 +961,7 @@ export class LedgerBook {
     } else {
       session.reservedSeconds = Math.max(0, session.reservedSeconds - claim.addedSeconds);
       session.residentMicros = Math.max(0, session.residentMicros - claim.addedResidentMicros);
-      session.grantMicros = Math.max(0, session.grantMicros - claim.addedGrantMicros);
+      subtractGrantSlices(session.grantSlices, claim.addedGrantSlices);
       session.keysIssued = Math.max(0, session.keysIssued - claim.keysCount);
       session.lastKeyAt = claim.prevLastKeyAt;
     }
@@ -417,27 +974,73 @@ export class LedgerBook {
     const state = this.file.load();
     const session = state.sessions[sessionId];
     if (!session || session.asker !== asker) return { ok: false, reason: "gone" };
-    if (session.settledSeconds !== null) {
-      return { ok: true, alreadyClosed: true };
-    }
-    const chargedSeconds = clampInt(usedSeconds, 0, session.reservedSeconds);
-    const chargedMicros = chargedSeconds * this.microsPerSecond;
-    const chargeResident = Math.min(session.residentMicros, chargedMicros);
-    const chargeGrant = Math.min(session.grantMicros, chargedMicros - chargeResident);
 
-    if (chargeResident > 0) {
-      const prev = state.residentDayMicros[asker];
-      const base = prev && prev.day === session.day ? prev.micros : 0;
-      state.residentDayMicros[asker] = { day: session.day, micros: base + chargeResident };
+    if (session.settledSeconds !== null) {
+      if (!session.autoSettled || !session.settledReceipt) {
+        return { ok: true, alreadyClosed: true, refundDailyCount: false, sessionDay: session.day };
+      }
+      const prevReceipt = session.settledReceipt;
+      const actualSeconds = clampInt(usedSeconds, 0, prevReceipt.chargedSeconds);
+      let rem = actualSeconds * this.microsPerSecond;
+      const keepResident = Math.min(prevReceipt.residentMicros, rem);
+      rem -= keepResident;
+      const refundResident = prevReceipt.residentMicros - keepResident;
+      if (refundResident > 0) {
+        const entry = state.residentMonthMicros[asker];
+        if (entry && entry.month === prevReceipt.month) {
+          entry.micros = Math.max(0, entry.micros - refundResident);
+        }
+      }
+      let prevGrantTotal = 0;
+      let keepGrantTotal = 0;
+      for (const gs of prevReceipt.grantSlices) {
+        prevGrantTotal += gs.micros;
+        const keep = Math.min(gs.micros, rem);
+        rem -= keep;
+        keepGrantTotal += keep;
+        const refund = gs.micros - keep;
+        if (refund > 0) {
+          const entry = state.grantSpent[gs.id];
+          if (entry) {
+            entry.micros = Math.max(0, entry.micros - refund);
+            if (entry.micros === 0) delete state.grantSpent[gs.id];
+          }
+        }
+      }
+      const stats = state.cityMonths[String(prevReceipt.month)];
+      if (stats) {
+        const diffSecs = prevReceipt.chargedSeconds - actualSeconds;
+        stats.liveSeconds = Math.max(0, stats.liveSeconds - diffSecs);
+        const prevMicros = prevReceipt.residentMicros + prevGrantTotal;
+        const keepMicros = keepResident + keepGrantTotal;
+        const diffMicros = prevMicros - keepMicros;
+        stats.liveMicros = Math.max(0, stats.liveMicros - diffMicros);
+        const u = stats.users[asker];
+        if (u) {
+          u.liveSeconds = Math.max(0, u.liveSeconds - diffSecs);
+          u.liveMicros = Math.max(0, u.liveMicros - diffMicros);
+        }
+      }
+      session.settledSeconds = actualSeconds;
+      session.autoSettled = false;
+      session.settledReceipt = null;
+      this.file.save(state);
+      return {
+        ok: true,
+        alreadyClosed: false,
+        refundDailyCount: actualSeconds === 0 && session.keysIssued <= session.lanes,
+        sessionDay: session.day,
+      };
     }
-    if (chargeGrant > 0) {
-      state.spentGrantMicros[asker] = (state.spentGrantMicros[asker] ?? 0) + chargeGrant;
-    }
-    session.settledSeconds = chargedSeconds;
-    session.residentMicros = 0;
-    session.grantMicros = 0;
-    session.claims = [];
+
+    const chargedSeconds = clampInt(usedSeconds, 0, session.reservedSeconds);
+    commitSessionCharge(state, session, chargedSeconds, this.microsPerSecond, false);
     this.file.save(state);
-    return { ok: true, alreadyClosed: false };
+    return {
+      ok: true,
+      alreadyClosed: false,
+      refundDailyCount: chargedSeconds === 0 && session.keysIssued <= session.lanes,
+      sessionDay: session.day,
+    };
   }
 }

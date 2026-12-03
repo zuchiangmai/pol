@@ -31,13 +31,23 @@ interface Shape {
 }
 
 function desk({ me = "", can = false, city = true, empty = false }: Shape): ZutalkDesk {
-  const grants = empty ? [] : data.GRANTS.map((g) => ({ ...g, mineToRevoke: can && g.by === me }));
+  const residents = empty ? [] : data.RESIDENTS;
+  const residentSet = new Set(residents);
+  const grants = empty
+    ? []
+    : data.GRANTS.map((g) => ({
+        ...g,
+        toResident: residentSet.has(g.to),
+        mineToRevoke: can && g.by === me,
+      }));
   const mineGrants = grants.filter((g) => me !== "" && g.to === me && g.active);
   return {
     city: city ? data.CITY : null,
     me,
+    resident: me !== "" && residentSet.has(me),
     can,
-    residents: empty ? [] : data.RESIDENTS,
+    served: false,
+    residents,
     activeCents: empty ? 0 : 1000,
     activeRecipients: empty ? 0 : 1,
     mine: {
@@ -45,6 +55,8 @@ function desk({ me = "", can = false, city = true, empty = false }: Shape): Zuta
       count: mineGrants.length,
       until: mineGrants.reduce((m, g) => Math.max(g.until, m), 0),
     },
+    liveQuota: null,
+    overview: null,
     grants,
     events: new Map(),
   };
@@ -56,7 +68,13 @@ async function screen(shape: Shape, then?: (box: HTMLElement) => void): Promise<
   document.body.append(box);
   const root = createRoot(box);
   const kit = standardKit({
-    useCity: hookOf({ did: data.CITY.id, name: data.CITY.name, loaded: shape.ready ?? true, resident: shape.me !== "", roles: [] }),
+    useCity: hookOf({
+      did: data.CITY.id,
+      name: data.CITY.name,
+      loaded: shape.ready ?? true,
+      resident: shape.me !== "" && !shape.empty,
+      roles: shape.can ? ["coordinator"] : [],
+    }),
     useApps: hookOf([{ id: "a", name: "zutalk", title: "ZuTalk", publisher: "pol", enabled: true }]),
     useName: ((did: string) => data.NAMES[did] ?? `…${did.slice(-6)}`) as ReturnType<typeof standardKit>["useName"],
   });
@@ -75,7 +93,7 @@ async function screen(shape: Shape, then?: (box: HTMLElement) => void): Promise<
       />,
     ),
   );
-  if (then) await act(async () => then(box));
+  if (then) then(box);
   const html = lines(box.innerHTML);
   act(() => root.unmount());
   return html;
@@ -85,7 +103,11 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   visitor: () => screen({}),
   resident: () => screen({ me: "did:zu:bob" }),
   coordinator: () => screen({ me: "did:zu:ada", can: true }),
-  asking: () => screen({ me: "did:zu:ada", can: true }, (box) => (box.querySelector(".zt-row .zt-off") as HTMLElement).click()),
+  asking: () =>
+    screen({ me: "did:zu:ada", can: true }, (box) => {
+      act(() => (box.querySelector('[data-did="did:zu:bob"] .zt-manage-btn') as HTMLElement).click());
+      act(() => (box.querySelector(".zt-row .zt-off") as HTMLElement).click());
+    }),
   empty: () => screen({ me: "did:zu:ada", can: true, empty: true }),
   "no-city": () => screen({ city: false }),
   reading: () => screen({ city: false, ready: false }),

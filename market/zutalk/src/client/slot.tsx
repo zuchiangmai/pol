@@ -3,8 +3,7 @@ import { withFrom } from "@pol/contract/routes";
 import type { MainProps, Source } from "@pol/ui";
 import type { EventSlotOwner } from "@pol-market/events";
 import type { ReactNode } from "react";
-import type { ZutalkDesk } from "../model.ts";
-import { estimateHours } from "./page.tsx";
+import { DEFAULT_MICROS_PER_SECOND, effectiveLeftMicros, microsToHours, type ZutalkDesk } from "../model.ts";
 import "./zutalk.css";
 
 /** What the `events.toolbox` item is handed: the desk, and whether this device is a Mac (ZuTalk's desktop app is macOS only). */
@@ -19,13 +18,15 @@ export type ZutalkToolProps = MainProps<ZutalkToolFace, "zutalk"> & EventSlotOwn
 export function ZutalkTool({ sub, surface, role, from, useDesk, useCity, onMac, t }: ZutalkToolProps): ReactNode {
   const ev = useDesk((d) => d.events.get(sub));
   const me = useDesk((d) => d.me);
-  const cents = useDesk((d) => d.mine.cents);
+  const leftMicros = useDesk((d) => effectiveLeftMicros(d));
+  const rateMicros = useDesk((d) => d.liveQuota?.microsPerSecond ?? DEFAULT_MICROS_PER_SECOND);
   const closed = useCity((c) => c.closed !== undefined);
   if (surface !== "live" || !hostsEvent(role) || closed || !ev || me === "" || !ev.hosts.includes(me)) return null;
-  const quota = cents > 0 ? t("约 {h} 小时额度", { h: estimateHours(cents) }) : t("暂无字幕额度");
+  const hours = Math.max(1, Math.round(microsToHours(leftMicros, 1, rateMicros)));
+  const quota = leftMicros > 0 ? t("约 {h} 小时额度", { h: hours }) : t("暂无字幕额度");
   const where = onMac() ? "macOS" : t("需在 macOS 上使用");
   return (
-    <a className="zt-tool" href={withFrom("/zutalk", from)} data-quota={cents > 0 ? "" : undefined}>
+    <a className="zt-tool" href={withFrom("/zutalk", from)} data-quota={leftMicros > 0 ? "" : undefined}>
       <svg
         viewBox="0 0 24 24"
         fill="none"

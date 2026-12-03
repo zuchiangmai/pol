@@ -30,16 +30,21 @@ const DAY = Date.UTC(2026, 10, 18);
 const DESK: ZutalkDesk = {
   city: { id: "did:zu:city", name: "测试城" },
   me: "did:zu:ada",
+  resident: true,
   can: true,
+  served: false,
   residents: ["did:zu:ada", "did:zu:bob"],
   activeCents: 1000,
   activeRecipients: 1,
   mine: { cents: 0, count: 0, until: 0 },
+  liveQuota: null,
+  overview: null,
   grants: [
     {
       id: "did:zu:ada~g1",
       by: "did:zu:ada",
       to: "did:zu:bob",
+      toResident: true,
       at: DAY,
       cents: 1000,
       until: DAY + 30 * 86_400_000,
@@ -97,6 +102,8 @@ test("client plugin mounts with model.zutalk, translates refusals in English, an
   expect(box.querySelector("a.zt-tool .zt-tool-t")?.textContent).toBe("Live captions");
 
   frame.open("zutalk");
+  await vi.waitFor(() => expect(box.querySelector('[data-did="did:zu:bob"] .zt-manage-btn')).not.toBeNull(), { timeout: 5000 });
+  (box.querySelector('[data-did="did:zu:bob"] .zt-manage-btn') as HTMLElement).click();
   await vi.waitFor(() => expect(box.querySelector(".zt-off")).not.toBeNull(), { timeout: 5000 });
   const chip25 = [...box.querySelectorAll<HTMLButtonElement>(".zt-chip")].find((b) => b.textContent === "$25");
   chip25?.click();

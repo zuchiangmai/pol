@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { appendFileSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, mkdirSync, openSync, readdirSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Storage } from "@pol/host";
 import {
@@ -18,7 +18,7 @@ import {
 } from "@pol/svc-kit";
 import { Cid, decode, resolvePath, type Value, type ValueMap } from "@pol/zu";
 import { description } from "./contract.ts";
-import { LedgerBook, nextUtcMidnightMs } from "./ledger.ts";
+import { type ActiveGrantPurse, LedgerBook, nextUtcMidnightMs, nextUtcMonthMs } from "./ledger.ts";
 import {
   generateTitlesWithAi,
   mintSonioxKeys,
@@ -34,6 +34,8 @@ const MAX_UPLOAD_CHUNK_BYTES = 6 * 1024 * 1024;
 const MAX_BATCH_LINES = 40;
 const MAX_CONTEXT_LINES = 20;
 const UPLOAD_IDLE_TTL_MS = 30 * 60_000;
+const DEFAULT_WAV_BYTE_RATE = 32_000;
+const WAV_HEADER_BYTES = 44;
 
 interface UploadJob {
   readonly id: string;
@@ -61,8 +63,8 @@ export interface ZutalkServiceConfig {
   readonly aiModel: string;
   readonly aiKeyEnv: string;
   readonly microsPerSecond: number;
-  readonly residentDailyMicros: number;
-  readonly asyncSliceMicros: number;
+  readonly residentMonthlyMicros: number;
+  readonly asyncMicrosPerSecond: number;
   readonly sonioxPerDay: number;
   readonly citySonioxPerDay: number;
   readonly aiPerDay: number;
@@ -98,15 +100,15 @@ function isValueMap(value: Value | undefined): value is ValueMap {
   return typeof value === "object" && value !== null && !Array.isArray(value) && !(value instanceof Uint8Array) && !Cid.isCid(value);
 }
 
-/** Sums active `talk/grant` micro-dollars (`cents * 10_000`) granted to `recipient` in `city` at `nowMs`. */
-export function activeGrantMicrosFor(
+/** Collects active `talk/grant` purses in `city` at `nowMs`, optionally filtered to `recipient`. */
+export function collectActiveGrants(
   storage: Storage,
   city: string,
   maySign: (by: string, at: number) => boolean,
-  recipient: string,
   nowMs: number,
-): number {
-  let total = 0;
+  recipient?: string,
+): ActiveGrantPurse[] {
+  const out: ActiveGrantPurse[] = [];
   for (const store of storage.holders({ type: GRANT_TYPE, to: city })) {
     const keys = new Set<string>();
     for (const { header } of store.select({ type: GRANT_TYPE, to: city })) {
@@ -128,18 +130,74 @@ export function activeGrantMicrosFor(
       if (!isValueMap(decoded)) continue;
       const { to, cents, until } = decoded;
       if (
-        to === recipient &&
+        typeof to === "string" &&
+        to.startsWith("did:") &&
+        (recipient === undefined || to === recipient) &&
         typeof cents === "number" &&
         Number.isSafeInteger(cents) &&
         cents > 0 &&
         typeof until === "number" &&
         until > nowMs
       ) {
-        total += cents * MICROS_PER_CENT;
+        out.push({
+          id: top.cid.toString(),
+          by: store.did,
+          to,
+          key,
+          at,
+          micros: cents * MICROS_PER_CENT,
+          until,
+        });
       }
     }
   }
-  return total;
+  return out.sort((a, b) => a.until - b.until || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
+/** Sums active `talk/grant` micro-dollars (`cents * 10_000`) granted to `recipient` in `city` at `nowMs`. */
+export function activeGrantMicrosFor(
+  storage: Storage,
+  city: string,
+  maySign: (by: string, at: number) => boolean,
+  recipient: string,
+  nowMs: number,
+): number {
+  return collectActiveGrants(storage, city, maySign, nowMs, recipient).reduce((sum, g) => sum + g.micros, 0);
+}
+
+function wavDurationSeconds(wavPath: string, totalSize: number): number {
+  let byteRate = DEFAULT_WAV_BYTE_RATE;
+  if (totalSize >= WAV_HEADER_BYTES) {
+    let fd: number | undefined;
+    try {
+      fd = openSync(wavPath, "r");
+      const hdr = new Uint8Array(WAV_HEADER_BYTES);
+      const n = readSync(fd, hdr, 0, WAV_HEADER_BYTES, 0);
+      if (
+        n >= 32 &&
+        hdr[0] === 0x52 &&
+        hdr[1] === 0x49 &&
+        hdr[2] === 0x46 &&
+        hdr[3] === 0x46 &&
+        hdr[8] === 0x57 &&
+        hdr[9] === 0x41 &&
+        hdr[10] === 0x56 &&
+        hdr[11] === 0x45
+      ) {
+        const parsedRate = new DataView(hdr.buffer).getUint32(28, true);
+        if (parsedRate >= 8_000 && parsedRate <= 384_000) byteRate = parsedRate;
+      }
+    } catch {
+    } finally {
+      if (fd !== undefined) {
+        try {
+          closeSync(fd);
+        } catch {}
+      }
+    }
+  }
+  const pcmBytes = Math.max(0, totalSize - WAV_HEADER_BYTES);
+  return Math.max(1, Math.ceil(pcmBytes / byteRate));
 }
 
 function asStrings(raw: unknown, maxItems: number, maxLen = 64): string[] {
@@ -216,6 +274,14 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
     map.set(asker, { win, count: prev && prev.win === win ? prev.count + 1 : 1 });
   };
 
+  const giveBackUsed = (map: Map<string, { win: number; count: number }>, asker: string, nowMs: number) => {
+    const win = Math.floor(nowMs / 86_400_000);
+    const prev = map.get(asker);
+    if (prev && prev.win === win && prev.count > 0) {
+      map.set(asker, { win, count: prev.count - 1 });
+    }
+  };
+
   const readUsed = (bookName: string, map: Map<string, { win: number; count: number }>, asker: string, nowMs: number): number => {
     const win = Math.floor(nowMs / 86_400_000);
     if (opts.usage) {
@@ -254,28 +320,27 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
 
   sweepTmp(now());
 
+  const resolveSonioxKey = (): string | undefined => opts.hub?.keyOf("soniox") ?? sttKeys.key;
+  const needSonioxKey = (): string => opts.hub?.keyOf("soniox") ?? sttKeys.need("Soniox");
+  const hasStt = (): boolean => resolveSonioxKey() !== undefined;
   const hasAi = (): boolean => aiKeys.key !== undefined || (opts.hub !== undefined && opts.hub.aiChain("fast").length > 0);
 
   const hasAccess = (asker: string | undefined): boolean => {
     if (asker === undefined) return false;
-    if (sttKeys.key === undefined && !hasAi()) {
-      return is(asker, "coordinator");
-    }
-    if (is(asker, config.who)) return true;
-    return activeGrantMicrosFor(storage, city, opts.maySignGrant, asker, now()) > 0;
+    if (is(asker, config.who) || is(asker, "coordinator")) return true;
+    return collectActiveGrants(storage, city, opts.maySignGrant, now(), asker).length > 0;
   };
 
   const balanceOf = (asker: string, nowMs: number) => {
     const isResident = is(asker, "resident");
-    const activeGrantMicros = activeGrantMicrosFor(storage, city, opts.maySignGrant, asker, nowMs);
+    const grants = collectActiveGrants(storage, city, opts.maySignGrant, nowMs, asker);
     return {
       isResident,
-      activeGrantMicros,
       ...ledger.balance({
         asker,
         isResident,
-        activeGrantMicros,
-        residentDailyMicros: config.residentDailyMicros,
+        grants,
+        residentMonthlyMicros: config.residentMonthlyMicros,
         nowMs,
       }),
     };
@@ -301,22 +366,64 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
         const bal = balanceOf(asker, nowMs);
         return {
           left: bal.left,
+          isResident: bal.isResident,
+          microsPerSecond: config.microsPerSecond,
+          asyncMicrosPerSecond: config.asyncMicrosPerSecond,
+          monthlyLimit: bal.residentLimit,
+          monthlyUsed: bal.residentUsed,
+          monthlyLeft: bal.residentFree,
+          monthResetsAt: nextUtcMonthMs(nowMs),
+          grantTotal: bal.grantTotal,
+          grantUsed: bal.grantUsed,
+          grantLeft: bal.grantFree,
+          grants: bal.grants.map((g) => ({ ...g })),
           ...dailyReport(asker, nowMs),
-          sttReady: sttKeys.key !== undefined,
+          sttReady: hasStt(),
           aiReady: hasAi(),
+        };
+      },
+
+      async overview(_input, ctx) {
+        if (!is(ctx.asker, "coordinator")) {
+          throw new SvcFailure("deny", "only coordinators view city ZuTalk usage");
+        }
+        const nowMs = now();
+        const allActiveGrants = collectActiveGrants(storage, city, opts.maySignGrant, nowMs);
+        const snap = ledger.overview({
+          allActiveGrants,
+          residentMonthlyMicros: config.residentMonthlyMicros,
+          nowMs,
+        });
+        return {
+          sttReady: hasStt(),
+          aiReady: hasAi(),
+          residentMonthlyMicros: config.residentMonthlyMicros,
+          microsPerSecond: config.microsPerSecond,
+          asyncMicrosPerSecond: config.asyncMicrosPerSecond,
+          monthResetsAt: snap.monthResetsAt,
+          monthLiveSeconds: snap.monthLiveSeconds,
+          monthLiveMicros: snap.monthLiveMicros,
+          monthAsyncSeconds: snap.monthAsyncSeconds,
+          monthAsyncMicros: snap.monthAsyncMicros,
+          monthAiCalls: snap.monthAiCalls,
+          monthActiveUsers: snap.monthActiveUsers,
+          openLanes: snap.openLanes,
+          maxOpenLanes: config.maxOpenLanes,
+          recipientUsage: snap.recipientUsage.map((r) => ({ ...r })),
         };
       },
 
       async live(input, ctx) {
         const asker = ctx.asker ?? "";
         const nowMs = now();
-        const sonioxKey = sttKeys.need("Soniox");
+        const sonioxKey = needSonioxKey();
         const sessionArg = typeof input.session === "string" && input.session.trim() !== "" ? input.session.trim() : undefined;
         const lanes = typeof input.lanes === "number" || typeof input.lanes === "bigint" ? Number(input.lanes) : 1;
         const count =
           typeof input.count === "number" || typeof input.count === "bigint" ? Math.max(1, Math.min(4, Number(input.count))) : 1;
+        const warm = input.warm === true;
         const isResident = is(asker, "resident");
-        const activeGrantMicros = activeGrantMicrosFor(storage, city, opts.maySignGrant, asker, nowMs);
+        const grants = collectActiveGrants(storage, city, opts.maySignGrant, nowMs, asker);
 
         const sonioxTakers = [[`p:${asker}`, config.sonioxPerDay] as const, ["city", config.citySonioxPerDay] as const];
         if (sessionArg === undefined) {
@@ -334,18 +441,19 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
               ? ledger.reserveLive({
                   asker,
                   isResident,
-                  activeGrantMicros,
-                  residentDailyMicros: config.residentDailyMicros,
+                  grants,
+                  residentMonthlyMicros: config.residentMonthlyMicros,
                   lanes,
                   count,
+                  warm,
                   nowMs,
                 })
               : ledger.extendLive({
                   asker,
                   sessionId: sessionArg,
                   isResident,
-                  activeGrantMicros,
-                  residentDailyMicros: config.residentDailyMicros,
+                  grants,
+                  residentMonthlyMicros: config.residentMonthlyMicros,
                   count,
                   nowMs,
                 });
@@ -396,6 +504,11 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
         }
         const res = ledger.settleSession(asker, sessionId, usedSeconds, nowMs);
         if (!res.ok) throw new SvcFailure("gone");
+        if (res.refundDailyCount && Math.floor(nowMs / 86_400_000) === res.sessionDay) {
+          const sonioxTakers = [[`p:${asker}`, config.sonioxPerDay] as const, ["city", config.citySonioxPerDay] as const];
+          sonioxDay.giveBack(1, ...sonioxTakers);
+          giveBackUsed(memSonioxUsed, asker, nowMs);
+        }
         const bal = balanceOf(asker, nowMs);
         return {
           left: bal.left,
@@ -407,37 +520,28 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
         const asker = ctx.asker ?? "";
         const nowMs = now();
         sweepTmp(nowMs);
-        const sonioxKey = sttKeys.need("Soniox");
+        const sonioxKey = needSonioxKey();
         const chunk = input.chunk instanceof Uint8Array ? input.chunk : undefined;
         const isDone = input.done === true;
         if (!chunk) throw new SvcFailure("bad", "missing audio chunk");
         if (chunk.byteLength > MAX_UPLOAD_CHUNK_BYTES) throw new SvcFailure("big", "upload chunk exceeds limit");
 
+        const sonioxTakers = [[`p:${asker}`, config.sonioxPerDay] as const, ["city", config.citySonioxPerDay] as const];
         const jobIdArg = typeof input.job === "string" && input.job.trim() !== "" ? input.job.trim() : undefined;
         let job: UploadJob;
 
         if (jobIdArg === undefined) {
           if (runningAsyncFor(asker)) throw new SvcFailure("busy", "another transcription of yours is still running");
           if (runningAsyncCount() >= config.maxAsyncRunning) throw new SvcFailure("busy", "transcription service is busy");
-          const sonioxTakers = [[`p:${asker}`, config.sonioxPerDay] as const, ["city", config.citySonioxPerDay] as const];
           try {
             sonioxDay.check(1, ...sonioxTakers);
           } catch {
             throw new SvcFailure("quota", "daily transcription limit reached");
           }
-          const isResident = is(asker, "resident");
-          const activeGrantMicros = activeGrantMicrosFor(storage, city, opts.maySignGrant, asker, nowMs);
-          if (
-            !ledger.chargeFixed(
-              { asker, isResident, activeGrantMicros, residentDailyMicros: config.residentDailyMicros, nowMs },
-              config.asyncSliceMicros,
-            )
-          ) {
+          const bal = balanceOf(asker, nowMs);
+          if (bal.left < config.asyncMicrosPerSecond) {
             throw new SvcFailure("quota", "no quota remains for transcription");
           }
-          sonioxDay.take(...sonioxTakers);
-          noteUsed(memSonioxUsed, asker, nowMs);
-
           const id = randomBytes(12).toString("hex");
           mkdirSync(tmpDir, { recursive: true, mode: 0o700 });
           const wavPath = join(tmpDir, `${id}.wav`);
@@ -455,7 +559,6 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
         if (job.size + chunk.byteLength > config.maxAudioBytes) {
           rmSync(job.wavPath, { force: true });
           jobs.delete(job.id);
-          ledger.refundFixed(asker, config.asyncSliceMicros, nowMs);
           throw new SvcFailure("big", `recording exceeds ${config.maxAudioBytes} bytes`);
         }
 
@@ -466,12 +569,34 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
         job.updatedAt = nowMs;
 
         if (isDone) {
-          if (job.size <= 44) {
+          if (job.size <= WAV_HEADER_BYTES) {
             rmSync(job.wavPath, { force: true });
             jobs.delete(job.id);
-            ledger.refundFixed(asker, config.asyncSliceMicros, nowMs);
             throw new SvcFailure("bad", "recording audio is empty");
           }
+          try {
+            sonioxDay.check(1, ...sonioxTakers);
+          } catch {
+            rmSync(job.wavPath, { force: true });
+            jobs.delete(job.id);
+            throw new SvcFailure("quota", "daily transcription limit reached");
+          }
+          const audioSeconds = wavDurationSeconds(job.wavPath, job.size);
+          const isResident = is(asker, "resident");
+          const grants = collectActiveGrants(storage, city, opts.maySignGrant, nowMs, asker);
+          const receipt = ledger.chargeAsync(
+            { asker, isResident, grants, residentMonthlyMicros: config.residentMonthlyMicros, nowMs },
+            audioSeconds,
+            config.asyncMicrosPerSecond,
+          );
+          if (!receipt) {
+            rmSync(job.wavPath, { force: true });
+            jobs.delete(job.id);
+            throw new SvcFailure("quota", "no quota remains for transcription");
+          }
+          sonioxDay.take(...sonioxTakers);
+          noteUsed(memSonioxUsed, asker, nowMs);
+
           job.started = true;
           const model =
             typeof input.model === "string" && input.model.startsWith("stt-async-") ? input.model.slice(0, 32) : config.asyncModel;
@@ -485,6 +610,7 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
             pairs: asPairList(input.pairs, 100),
           };
           const target = job;
+          const startedDay = Math.floor(nowMs / 86_400_000);
           const task = transcribeSonioxFile({
             base: config.sonioxBase,
             key: sonioxKey,
@@ -503,7 +629,12 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
                 target.tokens = tokens;
               },
               (err: unknown) => {
-                ledger.refundFixed(asker, config.asyncSliceMicros, now());
+                ledger.refundAsync(asker, receipt);
+                const failNow = now();
+                if (Math.floor(failNow / 86_400_000) === startedDay) {
+                  sonioxDay.giveBack(1, ...sonioxTakers);
+                  giveBackUsed(memSonioxUsed, asker, failNow);
+                }
                 target.failed = asFailure(err, sttKeys).message;
               },
             )
@@ -567,8 +698,10 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
                 fetcher,
               },
             );
+            const doneMs = now();
             aiDay.take(...takers);
-            noteUsed(memAiUsed, asker, now());
+            noteUsed(memAiUsed, asker, doneMs);
+            ledger.noteAiCall(asker, doneMs);
             return out;
           } catch (err) {
             throw asFailure(err, aiKeys);
@@ -658,8 +791,10 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
                 fetcher,
               },
             );
+            const doneMs = now();
             aiDay.take(...takers);
-            noteUsed(memAiUsed, asker, now());
+            noteUsed(memAiUsed, asker, doneMs);
+            ledger.noteAiCall(asker, doneMs);
             return out;
           } catch (err) {
             throw asFailure(err, aiKeys);

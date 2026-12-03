@@ -1,6 +1,6 @@
 import { keyMessage, newLoginCode, randomSecretKey, readKeyMessage, readLoginCode, sealKey } from "@pol/zu";
 import { expect, test } from "vitest";
-import { CODE_MS, type GiveEnv, giver, normalizeLoginCode, receiver } from "../src/link.ts";
+import { CODE_MS, type GiveEnv, giver, normalizeLoginCode, postSealedWithRetry, receiver } from "../src/link.ts";
 import { checkNumber, epkOf, spaced } from "../src/link-check.ts";
 
 const flush = async (n = 20) => {
@@ -154,6 +154,51 @@ test("a code used already, and a relay that fails, say so after 允许", async (
   await flush();
   await failed.allow();
   expect(failed.giving.getSnapshot()).toEqual({ step: "failed", why: "the relay answered 500", answered: true });
+
+  let attempts = 0;
+  const recoverable = giver(
+    holding("did:zu:x", randomSecretKey(), {
+      post: async () => {
+        attempts += 1;
+        if (attempts === 1) throw new Error("the relay answered 429");
+      },
+    }),
+  );
+  recoverable.start(code);
+  await flush();
+  await recoverable.allow();
+  expect(recoverable.giving.getSnapshot()).toEqual({ step: "failed", why: "the relay answered 429", answered: true });
+  await recoverable.allow();
+  expect(attempts).toBe(2);
+  expect(recoverable.giving.getSnapshot().step).toBe("sent");
+});
+
+test("postSealedWithRetry backs off on 429 with Retry-After and 503 blips, and fails fast on 409", async () => {
+  const waits: number[] = [];
+  let calls = 0;
+  await postSealedWithRetry("https://city.test/.well-known/zu-relay/00112233445566778899aabbccddeeff", new Uint8Array([9, 8, 7]), {
+    sleep: async (ms) => void waits.push(ms),
+    fetch: async () => {
+      calls += 1;
+      if (calls === 1) return new Response("rate limited", { status: 429, headers: { "retry-after": "2" } });
+      if (calls === 2) return new Response("busy", { status: 503 });
+      return new Response(null, { status: 204 });
+    },
+  });
+  expect(calls).toBe(3);
+  expect(waits).toEqual([2000, 1400]);
+
+  let conflictCalls = 0;
+  await expect(
+    postSealedWithRetry("https://city.test/.well-known/zu-relay/00112233445566778899aabbccddeeff", new Uint8Array([1]), {
+      sleep: async () => {},
+      fetch: async () => {
+        conflictCalls += 1;
+        return new Response("used", { status: 409 });
+      },
+    }),
+  ).rejects.toThrow("this code was used already");
+  expect(conflictCalls).toBe(1);
 });
 
 test("/link on a browser without the identity says where it is; a link cut short says so", async () => {

@@ -3,7 +3,14 @@ import { start } from "@pol/app-kit/testing";
 import { bodyCid, type Header, recordCid, type ValueMap } from "@pol/zu";
 import { expect, test, vi } from "vitest";
 import * as zutalk from "../src/index.ts";
-import type { ZutalkModel } from "../src/model.ts";
+import {
+  buildAccountRows,
+  DEFAULT_RESIDENT_MONTHLY_MICROS,
+  effectiveLeftMicros,
+  estimateHours,
+  microsToHours,
+  type ZutalkModel,
+} from "../src/model.ts";
 import { Grants } from "../src/records.ts";
 import { zutalkEvents, zutalkEventsUnit, zutalkUnit } from "../src/units.ts";
 
@@ -27,7 +34,30 @@ function held(by: string, type: string, key: string, at: number, body?: ValueMap
   return { cid: recordCid(header), header, body };
 }
 
-test("zutalkEventsUnit is order-invariant: hosts and the ZuTalk switch come out the same whatever order the records arrive in", () => {
+test("microsToHours and effectiveLeftMicros convert 20h monthly base and grants across 1-lane and 3-lane modes", () => {
+  expect(microsToHours(DEFAULT_RESIDENT_MONTHLY_MICROS, 1)).toBe(20);
+  expect(microsToHours(DEFAULT_RESIDENT_MONTHLY_MICROS, 3)).toBeCloseTo(20 / 3, 5);
+  expect(estimateHours(1800, 1)).toBe(100);
+  expect(estimateHours(1800, 3)).toBe(33);
+  expect(
+    effectiveLeftMicros({
+      me: "did:zu:bob",
+      resident: true,
+      mine: { cents: 360, count: 1, until: NOW + DAY },
+      liveQuota: null,
+    }),
+  ).toBe(7_200_000);
+  expect(
+    effectiveLeftMicros({
+      me: "did:zu:guest",
+      resident: false,
+      mine: { cents: 0, count: 0, until: 0 },
+      liveQuota: null,
+    }),
+  ).toBe(0);
+});
+
+test("zutalkEventsUnit is order-invariant: hosts come out the same whatever order the records arrive in", () => {
   const city = "did:zu:city";
   const host = "did:zu:ada";
   const cohost = "did:zu:bob";
@@ -128,19 +158,138 @@ test("desk reads coordinator grants, filters out non-coordinators, computes view
   const snap = model.sources.desk.getSnapshot();
   expect(snap.city).toEqual({ id: "did:zu:city", name: "本城" });
   expect(snap.me).toBe("did:zu:bob");
+  expect(snap.resident).toBe(true);
   expect(snap.can).toBe(false);
   expect(snap.activeCents).toBe(1000);
   expect(snap.activeRecipients).toBe(1);
   expect(snap.mine).toEqual({ cents: 1000, count: 1, until: NOW + 30 * DAY });
-  expect(snap.grants.map((g) => [g.id, g.cents, g.active])).toEqual([
-    ["did:zu:ada~g-active", 1000, true],
-    ["did:zu:ada~g-expired", 500, false],
+  expect(snap.grants.map((g) => [g.id, g.cents, g.active, g.toResident])).toEqual([
+    ["did:zu:ada~g-active", 1000, true, true],
+    ["did:zu:ada~g-expired", 500, false, true],
   ]);
 
   device.online(true);
   await device.settle();
   expect(model.sources.desk.getSnapshot()).toBe(snap);
   expect(refresh).not.toHaveBeenCalled();
+});
+
+test("desk syncs personal quota and coordinator overview from svc.zutalk without blocking offline readiness", async () => {
+  let liveLeft = 2_700_000;
+  const device = start(zutalk, {
+    me: "did:zu:ada",
+    roles: ["coordinator"],
+    residents: ["did:zu:ada", "did:zu:bob"],
+    now: NOW,
+    services: {
+      zutalk: async (call) => {
+        if (call === "quota") {
+          return {
+            isResident: true,
+            microsPerSecond: 50,
+            asyncMicrosPerSecond: 28,
+            left: liveLeft,
+            monthlyLimit: 3_600_000,
+            monthlyUsed: 3_600_000 - liveLeft,
+            monthlyLeft: liveLeft,
+            monthResetsAt: Date.UTC(2026, 11, 1),
+            grantTotal: 5_000_000,
+            grantUsed: 1_000_000,
+            grantLeft: 4_000_000,
+            grants: [
+              {
+                id: "bafy-grant-1",
+                by: "did:zu:ada",
+                key: "g1",
+                at: NOW,
+                micros: 5_000_000,
+                usedMicros: 1_000_000,
+                leftMicros: 4_000_000,
+                until: NOW + 30 * DAY,
+              },
+            ],
+            sonioxUsed: 3,
+            sonioxLimit: 40,
+            aiUsed: 5,
+            aiLimit: 60,
+            resetsAt: Date.UTC(2026, 10, 19),
+            sttReady: true,
+            aiReady: true,
+          };
+        }
+        if (call === "overview") {
+          return {
+            sttReady: true,
+            aiReady: false,
+            microsPerSecond: 50,
+            asyncMicrosPerSecond: 28,
+            residentMonthlyMicros: 3_600_000,
+            monthResetsAt: Date.UTC(2026, 11, 1),
+            monthLiveSeconds: 7200,
+            monthLiveMicros: 360_000,
+            monthAsyncSeconds: 600,
+            monthAsyncMicros: 16_800,
+            monthAiCalls: 12,
+            monthActiveUsers: 4,
+            openLanes: 3,
+            maxOpenLanes: 24,
+            recipientUsage: [
+              {
+                did: "did:zu:bob",
+                grantTotalMicros: 10_000_000,
+                grantUsedMicros: 2_500_000,
+                grantLeftMicros: 7_500_000,
+                monthlyUsedMicros: 3_600_000,
+                liveSeconds: 5_400,
+                liveMicros: 270_000,
+                asyncSeconds: 600,
+                asyncMicros: 16_800,
+                aiCalls: 9,
+                openLanes: 3,
+                lastUsedAt: NOW,
+              },
+            ],
+          };
+        }
+        return {};
+      },
+    },
+  });
+
+  const model = device.model<ZutalkModel>("zutalk");
+  await device.settle();
+  await vi.waitFor(() => expect(model.sources.desk.getSnapshot().overview).not.toBeNull());
+
+  const snap = model.sources.desk.getSnapshot();
+  expect(snap.served).toBe(true);
+  expect(snap.liveQuota?.leftMicros).toBe(2_700_000);
+  expect(snap.liveQuota?.monthlyUsedMicros).toBe(900_000);
+  expect(snap.overview?.monthActiveUsers).toBe(4);
+  expect(snap.overview?.aiReady).toBe(false);
+  expect(snap.overview?.recipientUsage["did:zu:bob"]?.grantLeftMicros).toBe(7_500_000);
+  expect(snap.overview?.recipientUsage["did:zu:bob"]?.liveSeconds).toBe(5_400);
+  expect(snap.overview?.recipientUsage["did:zu:bob"]?.asyncSeconds).toBe(600);
+  expect(snap.overview?.recipientUsage["did:zu:bob"]?.aiCalls).toBe(9);
+
+  const accounts = buildAccountRows({
+    residents: snap.residents,
+    coordinators: snap.coordinators ?? [],
+    grants: snap.grants,
+    overview: snap.overview,
+  });
+  expect(accounts.map((a) => [a.did, a.openLanes, a.liveSeconds, a.asyncSeconds, a.aiCalls])).toEqual([
+    ["did:zu:bob", 3, 5_400, 600, 9],
+    ["did:zu:ada", 0, 0, 0, 0],
+  ]);
+
+  liveLeft = 1_800_000;
+  await model.refresh?.();
+  expect(model.sources.desk.getSnapshot().liveQuota?.leftMicros).toBe(1_800_000);
+
+  device.as("did:zu:bob", [], true);
+  await device.settle();
+  await vi.waitFor(() => expect(model.sources.desk.getSnapshot().overview).toBeNull());
+  expect(model.sources.desk.getSnapshot().can).toBe(false);
 });
 
 test("coordinators allocate and revoke their own grants; residents and other coordinators are refused in source words", async () => {

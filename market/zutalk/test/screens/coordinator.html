@@ -2,6 +2,48 @@
 <div class="zt">
 <main class="zt-main">
 <section class="zt-top">
+<div class="zt-card zt-mine">
+<div class="zt-mine-head">
+<div class="zt-mine-title">
+<h2>我的字幕额度</h2>
+<span class="zt-role-pill">协调者</span>
+</div>
+<fieldset class="zt-lanes" aria-label="字幕路数折算">
+<button type="button" class="zt-lane-btn is-on" aria-pressed="true" data-lanes="1">1 路 · 1–2 语</button>
+<button type="button" class="zt-lane-btn" aria-pressed="false" data-lanes="3">3 路 · 3–4 语</button>
+</fieldset>
+</div>
+<p class="zt-rate-note">单路实时转写或双语互译 · 约 $0.18/小时</p>
+<div class="zt-mine-stats">
+<div class="zt-balance-main">
+<b>20 小时</b>
+<span>按 1 路折算剩余 · 折合 $3.60</span>
+</div>
+<div class="zt-sync-box">
+<span class="zt-sync">本地估算</span>
+</div>
+</div>
+<div class="zt-pools">
+<div class="zt-pool">
+<div class="zt-pool-row">
+<span>本月居民基础额度</span>
+<b>20 / 20 小时</b>
+</div>
+<div class="zt-meter" aria-hidden="true">
+<div class="zt-meter-fill" style="width: 100%;">
+</div>
+</div>
+<span class="zt-pool-note">每月 1 日 UTC 自动重置 · 优先扣减</span>
+</div>
+<div class="zt-pool">
+<div class="zt-pool-row">
+<span>协调者补充额度</span>
+<b>暂无补充</b>
+</div>
+<span class="zt-pool-note">超出月度基础额度时，可由协调者追加专项额度</span>
+</div>
+</div>
+</div>
 <div class="zt-card zt-download">
 <div class="zt-card-body">
 <h2>桌面客户端</h2>
@@ -9,90 +51,149 @@
 </div>
 <a class="zt-dl" href="https://github.com/zuchiangmai/ZuTalk/releases/latest" target="_blank" rel="noreferrer">下载 macOS 版</a>
 </div>
-<div class="zt-card zt-mine">
-<h2>我的社区额度</h2>
-<p class="zt-muted">当前暂无有效额度，可联系本城协调者分配</p>
-</div>
 </section>
-<section class="zt-stats" aria-label="额度概览">
+<section class="zt-overview" aria-label="额度概览">
+<div class="zt-section-head">
+<h2>本城三项服务总览</h2>
+</div>
+<div class="zt-stats">
 <div class="zt-stat">
-<b>3</b>
-<span>本城居民</span>
+<b>20 小时</b>
+<span>每位居民月度额度</span>
+<small>3 位本城居民</small>
 </div>
 <div class="zt-stat">
-<b>1</b>
-<span>有效受助人</span>
+<b>—</b>
+<span>实时字幕用时</span>
+<small>连接本城服务后显示实时消耗</small>
+</div>
+<div class="zt-stat">
+<b>—</b>
+<span>录音转写与 AI</span>
+<small>连接本城服务后显示分项用时</small>
 </div>
 <div class="zt-stat">
 <b>$10</b>
 <span>有效总额</span>
+<small>1 位受助人 · 约 55.6 小时</small>
+</div>
 </div>
 </section>
-<form class="zt-compose">
-<h2>分配额度</h2>
-<div class="zt-fields">
-<div class="zt-field">
-<span>接收居民</span>
-<select aria-label="接收居民">
-<option value="did:zu:ada">阿达 (did:zu:ada…)</option>
-<option value="did:zu:bob">小博 (did:zu:bob…)</option>
-<option value="did:zu:carol">卡萝 (did:zu:carol…)</option>
-<option value="__custom__">填写其他 DID</option>
-</select>
+<section class="zt-accounts" aria-label="全部账号与配额">
+<div class="zt-section-head">
+<div class="zt-accounts-title">
+<h2>全部账号与配额</h2>
+<p>查看每位居民与受助访客的三项服务用时，点开任意账号直接追加或撤回额度。</p>
 </div>
-<div class="zt-field">
-<span>额度（美元）</span>
-<div class="zt-chips">
-<button type="button" class="zt-chip">$5</button>
-<button type="button" class="zt-chip is-on">$10</button>
-<button type="button" class="zt-chip">$25</button>
-<button type="button" class="zt-chip">$50</button>
-<input min="1" max="1000" step="1" aria-label="额度（美元）" class="zt-amount-input" type="number" value="10">
+<fieldset class="zt-filters" aria-label="筛选账号">
+<button type="button" class="zt-filter-btn is-on" aria-pressed="true">全部 (3)</button>
+<button type="button" class="zt-filter-btn" aria-pressed="false">有用量 (0)</button>
+<button type="button" class="zt-filter-btn" aria-pressed="false">含补充额度 (2)</button>
+</fieldset>
 </div>
+<div class="zt-toolbar">
+<input class="zt-search" placeholder="搜索居民昵称、DID，或直接粘贴外部访客 DID 分配额度…" aria-label="搜索账号或输入 DID" dir="auto" type="search" value="">
 </div>
-<div class="zt-field">
-<span>有效期</span>
-<div class="zt-chips">
-<button type="button" class="zt-chip">30 天</button>
-<button type="button" class="zt-chip is-on">90 天</button>
-<button type="button" class="zt-chip">180 天</button>
-</div>
-</div>
-</div>
-<div class="zt-send">
-<span>约可使用 56 小时实时字幕</span>
-<button type="submit" class="zt-submit">分配</button>
-</div>
-</form>
-<section class="zt-ledger" aria-label="分配记录">
-<h2>分配记录</h2>
-<div class="zt-list">
-<article class="zt-row">
-<div class="zt-row-main">
-<div class="zt-row-who">
+<div class="zt-acct-list">
+<article class="zt-acct" data-did="did:zu:bob">
+<div class="zt-acct-summary">
+<div class="zt-acct-who">
+<div class="zt-acct-name-line">
 <b dir="auto">小博</b>
-<span class="zt-badge">$10</span>
+<span class="zt-kind is-res">居民</span>
+<span class="zt-grant-pill">补充 $10</span>
 </div>
-<div class="zt-row-meta">
-<span>有效至 2027年2月16日 · 阿达 · 11/18 2:00</span>
-<button type="button" class="zt-off">撤回</button>
+<span class="zt-acct-did" dir="ltr">did:zu:bob</span>
+</div>
+<div class="zt-acct-services">
+<div class="zt-svc-cell">
+<span>实时字幕</span>
+<b>—</b>
+</div>
+<div class="zt-svc-cell">
+<span>录音转写</span>
+<b>—</b>
+</div>
+<div class="zt-svc-cell">
+<span>AI 精修</span>
+<b>—</b>
+</div>
+</div>
+<div class="zt-acct-quota">
+<div class="zt-acct-left">
+<b>剩 75.6 小时</b>
+<span>基础 20h + 补充 55.6h</span>
+</div>
+<button type="button" class="zt-manage-btn" aria-expanded="false">管理 (1)</button>
 </div>
 </div>
 </article>
-<article class="zt-row is-expired">
-<div class="zt-row-main">
-<div class="zt-row-who">
+<article class="zt-acct" data-did="did:zu:carol">
+<div class="zt-acct-summary">
+<div class="zt-acct-who">
+<div class="zt-acct-name-line">
 <b dir="auto">卡萝</b>
-<span class="zt-badge">$5</span>
-<span class="zt-expired">已到期</span>
+<span class="zt-kind is-res">居民</span>
 </div>
-<div class="zt-row-meta">
-<span>有效至 2026年11月17日 · 阿达 · 11/16 0:00</span>
-<button type="button" class="zt-off">撤回</button>
+<span class="zt-acct-did" dir="ltr">did:zu:carol</span>
+</div>
+<div class="zt-acct-services">
+<div class="zt-svc-cell">
+<span>实时字幕</span>
+<b>—</b>
+</div>
+<div class="zt-svc-cell">
+<span>录音转写</span>
+<b>—</b>
+</div>
+<div class="zt-svc-cell">
+<span>AI 精修</span>
+<b>—</b>
+</div>
+</div>
+<div class="zt-acct-quota">
+<div class="zt-acct-left">
+<b>剩 20 小时</b>
+<span>月度基础 20h</span>
+</div>
+<button type="button" class="zt-manage-btn" aria-expanded="false">管理 (1)</button>
+</div>
+</div>
+</article>
+<article class="zt-acct" data-did="did:zu:ada">
+<div class="zt-acct-summary">
+<div class="zt-acct-who">
+<div class="zt-acct-name-line">
+<b dir="auto">阿达</b>
+<span class="zt-kind is-res">协调者</span>
+</div>
+<span class="zt-acct-did" dir="ltr">did:zu:ada</span>
+</div>
+<div class="zt-acct-services">
+<div class="zt-svc-cell">
+<span>实时字幕</span>
+<b>—</b>
+</div>
+<div class="zt-svc-cell">
+<span>录音转写</span>
+<b>—</b>
+</div>
+<div class="zt-svc-cell">
+<span>AI 精修</span>
+<b>—</b>
+</div>
+</div>
+<div class="zt-acct-quota">
+<div class="zt-acct-left">
+<b>剩 20 小时</b>
+<span>月度基础 20h</span>
+</div>
+<button type="button" class="zt-manage-btn" aria-expanded="false">分配额度</button>
 </div>
 </div>
 </article>
 </div>
+<p class="zt-empty zt-search-empty">未找到匹配的账号；可直接输入完整 did:zu: 或 did:web: 分配专项额度</p>
 </section>
 </main>
 </div>

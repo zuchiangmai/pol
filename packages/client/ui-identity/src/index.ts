@@ -25,7 +25,6 @@ import {
   keyBelongs,
   newLoginCode,
   type PlcOperation,
-  postSealed,
   ROLE_TYPE,
   readKeyMessage,
   recordCid,
@@ -40,7 +39,7 @@ import { type Context, Service } from "cordis";
 import { CARD_TYPE, type CreateModel, cleanNickname, createModel, unlockWith } from "./create.ts";
 import { claimHandle } from "./handle.ts";
 import { type Held, type Keys, keysHere } from "./keys.ts";
-import { type Giver, giver, normalizeLoginCode, type Receiver, receiver } from "./link.ts";
+import { type Giver, giver, normalizeLoginCode, postSealedWithRetry, type Receiver, receiver } from "./link.ts";
 import type { IdentityConfig } from "./model.ts";
 import { type PersonModel, personModel } from "./person.ts";
 import { type ProfileModel, profileModel } from "./profile.ts";
@@ -394,7 +393,7 @@ export class UiIdentityService extends Service {
 
     this.giver = giver({
       held: () => exportHeld(),
-      post: (roomUrl, sealed) => postSealed(roomUrl, sealed),
+      post: (roomUrl, sealed) => postSealedWithRetry(roomUrl, sealed),
       name: async () => (await ctx.get("garden")?.mine())?.name ?? (await load())?.name ?? undefined,
       cityOf: (origin) => (origin === host ? Promise.resolve(city.city.getSnapshot().name || undefined) : cityAt(origin)),
     });
