@@ -59,6 +59,7 @@ import {
   type KeyringHint,
   markQuietBoot,
   purgeAccountStorage,
+  readActiveKeyringDid,
   readExplicitKeyringHint,
   writeKeyringHint,
   writeKeyringReconcileHint,
@@ -119,6 +120,7 @@ export class UiIdentityService extends Service {
     readonly me: Cell<boolean>;
     keyringHint: KeyringHint | undefined;
     keysReady: boolean;
+    disposed: boolean;
     /** Which DID this page's stores were booted for (undefined when booted as a visitor). */
     bootDid: string | undefined;
     /** Whether V0.2 left an identity on this origin, as last read. */
@@ -165,17 +167,24 @@ export class UiIdentityService extends Service {
       me,
       keyringHint: undefined,
       keysReady: false,
+      disposed: false,
       bootDid: undefined,
       olds: false,
       upgrading: undefined,
     };
+    ctx.effect(
+      () => () => {
+        this.m.disposed = true;
+      },
+      "ui-identity.dispose",
+    );
     this.meOpen = { getSnapshot: me.getSnapshot, subscribe: me.subscribe };
     const { load, get, list, save: rawSave, note, activate: rawActivate, deactivate: rawDeactivate, forget: rawForget } = keys;
     const syncHintFromKeyring = async (): Promise<void> => {
       try {
         const active = await load();
         if (active?.did) {
-          this.writeHint("active");
+          this.writeHint("active", active.did);
           return;
         }
         const saved = await list();
@@ -192,12 +201,12 @@ export class UiIdentityService extends Service {
     };
     const save: Keys["save"] = async (held, activateAccount) => {
       await rawSave(held, activateAccount);
-      if (activateAccount !== false) this.writeHint("active");
+      if (activateAccount !== false) this.writeHint("active", held.did);
       else if (this.readHint() === "empty") this.writeHint("signed-out");
     };
     const activate: Keys["activate"] = async (did) => {
       const ok = await rawActivate(did);
-      if (ok) this.writeHint("active");
+      if (ok) this.writeHint("active", did);
       return ok;
     };
     const deactivate: Keys["deactivate"] = async () => {
@@ -554,10 +563,10 @@ export class UiIdentityService extends Service {
     return next;
   }
 
-  private writeHint(hint: KeyringHint): void {
+  private writeHint(hint: KeyringHint, did?: string): void {
     this.m.keyringHint = hint;
     this.m.keysReady = true;
-    if (this.m.persistentKeyring) writeKeyringHint(this.localStore(), hint);
+    if (this.m.persistentKeyring) writeKeyringHint(this.localStore(), hint, did);
   }
 
   private readSavedAnchor(did: string): string | undefined {
@@ -589,6 +598,16 @@ export class UiIdentityService extends Service {
       await this.readOlds();
       return;
     }
+    const hintedDid = hint === "active" && this.m.persistentKeyring ? readActiveKeyringDid(this.localStore()) : undefined;
+    if (hintedDid !== undefined) {
+      this.m.bootDid = hintedDid;
+      void this.hydrateKeys(hintedDid);
+      return;
+    }
+    await this.hydrateKeys(undefined);
+  }
+
+  private async hydrateKeys(hintedDid: string | undefined): Promise<void> {
     let unlocked: Held | undefined;
     let loadOk = false;
     try {
@@ -597,16 +616,17 @@ export class UiIdentityService extends Service {
     } catch {
       loadOk = false;
     }
+    if (this.m.disposed) return;
     if (!loadOk) {
-      this.m.bootDid = undefined;
+      if (hintedDid === undefined) this.m.bootDid = undefined;
       this.m.keysReady = false;
       void this.m.upgrading?.resume().catch((err: unknown) => this.ctx.logger("upgrade").debug(err));
       await this.readOlds();
       return;
     }
-    this.m.bootDid = unlocked?.did;
+    if (hintedDid === undefined) this.m.bootDid = unlocked?.did;
     if (unlocked) {
-      this.writeHint("active");
+      this.writeHint("active", unlocked.did);
       const storage = this.localStore();
       if (storage && unlocked.homeCity !== undefined) {
         let existingAnchor: string | null = null;
@@ -621,8 +641,9 @@ export class UiIdentityService extends Service {
             return { ...unlocked, vault };
           })
         : Promise.resolve(unlocked));
+      if (this.m.disposed) return;
       this.ctx.get("keys")?.load(identityOf(hydrated.did, hydrated.secret, hydrated.vault, hydrated.recoveryAge));
-      if (hydrated.vault !== undefined) {
+      if (hydrated.vault !== undefined && (hintedDid === undefined || hydrated.did === hintedDid)) {
         void this.ctx
           .get("pod")
           ?.syncKeychain()
@@ -640,6 +661,7 @@ export class UiIdentityService extends Service {
       ),
       this.readOlds(),
     ]);
+    if (this.m.disposed) return;
     if (unlocked) {
       this.m.keysReady = true;
       return;
@@ -649,8 +671,16 @@ export class UiIdentityService extends Service {
       const degraded = isDegradedKv(this.m.keyring);
       if (savedCount > 0) {
         this.writeHint("signed-out");
+        if (hintedDid !== undefined && typeof indexedDB !== "undefined" && globalThis.location) {
+          markQuietBoot();
+          globalThis.location.reload();
+        }
       } else if (!degraded) {
         this.writeHint("empty");
+        if (hintedDid !== undefined && typeof indexedDB !== "undefined" && globalThis.location) {
+          markQuietBoot();
+          globalThis.location.reload();
+        }
       }
     }
   }

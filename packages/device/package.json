@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./keys": "./src/keys.ts",
+    "./modules": "./src/modules.ts",
     "./sqlite": "./src/sqlite-db.ts"
   },
   "dependencies": {

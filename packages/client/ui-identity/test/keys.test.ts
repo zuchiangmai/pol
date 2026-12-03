@@ -8,9 +8,13 @@ import {
   migrateAccountStorage,
   migrateHealthToDevice,
   purgeAccountStorage,
+  readActiveKeyringDid,
+  readBootAccount,
   readExplicitKeyringHint,
   type WebStorage,
+  writeActiveKeyringDid,
   writeKeyringHint,
+  writeKeyringReconcileHint,
 } from "../src/start.ts";
 
 function memStorage(initial: Record<string, string> = {}): WebStorage & { readonly map: Map<string, string> } {
@@ -541,6 +545,66 @@ test("activeAccount skips touching KeyringKv on fresh browser storage or signed-
   expect(await activeAccount({ storage: upgradingStorage, kv: countedKv })).toBe("did:zu:alice");
   expect(kvReads).toBeGreaterThan(0);
   expect(upgradingStorage.getItem("pol.keyring.hint")).toBe("active");
+  expect(upgradingStorage.getItem("pol.keyring.did")).toBe("did:zu:alice");
+});
+
+test("readBootAccount resolves active DID, signed-out, and fresh visits synchronously in 0 ms and falls back for legacy/reconcile/poisoned hints", async () => {
+  const fresh = memStorage({ "pol.city": '{"did":"did:zu:city"}', "pol.visit": "1" });
+  expect(readBootAccount(fresh)).toEqual({ resolved: true, did: undefined });
+  expect(fresh.getItem("pol.keyring.hint")).toBe("none");
+  expect(fresh.getItem("pol.keyring.did")).toBeNull();
+
+  const signedOut = memStorage({ "pol.keyring.hint": "signed-out", "pol.keyring.did": "did:zu:stale" });
+  expect(readBootAccount(signedOut)).toEqual({ resolved: true, did: undefined });
+  expect(signedOut.getItem("pol.keyring.did")).toBeNull();
+
+  const activeFast = memStorage({
+    "pol.keyring.hint": "active",
+    "pol.keyring.did": "did:zu:alice",
+    "pol.apps": '{"apps":["events"]}',
+  });
+  expect(readBootAccount(activeFast)).toEqual({ resolved: true, did: "did:zu:alice" });
+  expect(activeFast.getItem("pol.apps")).toBeNull();
+  expect(activeFast.getItem("pol.apps:did:zu:alice")).toBe('{"apps":["events"]}');
+
+  const legacyActive = memStorage({ "pol.keyring.hint": "active" });
+  expect(readBootAccount(legacyActive)).toEqual({ resolved: false, did: undefined });
+
+  const invalidDid = memStorage({ "pol.keyring.hint": "active", "pol.keyring.did": "not-a-did" });
+  expect(readBootAccount(invalidDid)).toEqual({ resolved: false, did: undefined });
+
+  const reconcile = memStorage({ "pol.keyring.hint": "reconcile", "pol.keyring.did": "did:zu:alice" });
+  expect(readBootAccount(reconcile)).toEqual({ resolved: false, did: undefined });
+
+  const poisonedEmpty = memStorage({ "pol.keyring.hint": "empty", "pol.keyring.did": "did:zu:alice" });
+  expect(readBootAccount(poisonedEmpty)).toEqual({ resolved: false, did: undefined });
+
+  const poisonedNone = memStorage({ "pol.keyring.hint": "none", "pol.pod.anchor:did:zu:alice": "did:zu:city" });
+  expect(readBootAccount(poisonedNone)).toEqual({ resolved: false, did: undefined });
+
+  const v02 = memStorage({ "sibian-os:langs": '["zh-Hans"]' });
+  expect(readBootAccount(v02)).toEqual({ resolved: false, did: undefined });
+
+  const s = memStorage();
+  writeKeyringHint(s, "active", "did:zu:alice");
+  expect(readActiveKeyringDid(s)).toBe("did:zu:alice");
+  writeKeyringHint(s, "signed-out");
+  expect(readActiveKeyringDid(s)).toBeUndefined();
+
+  writeActiveKeyringDid(s, "did:zu:alice");
+  writeKeyringHint(s, "empty");
+  expect(readActiveKeyringDid(s)).toBeUndefined();
+
+  writeActiveKeyringDid(s, "did:zu:alice");
+  writeKeyringReconcileHint(s);
+  expect(s.getItem("pol.keyring.hint")).toBe("reconcile");
+  expect(readActiveKeyringDid(s)).toBeUndefined();
+
+  writeKeyringHint(s, "active", "did:zu:alice");
+  await purgeAccountStorage("did:zu:bob", { storage: s });
+  expect(readActiveKeyringDid(s)).toBe("did:zu:alice");
+  await purgeAccountStorage("did:zu:alice", { storage: s });
+  expect(readActiveKeyringDid(s)).toBeUndefined();
 });
 
 test("activeAccount never poisons keyring hint on transient errors or degraded fallback, and self-heals legacy empty hints", async () => {
