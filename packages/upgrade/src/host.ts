@@ -74,7 +74,7 @@ export interface Config {
   readonly from: string;
   /** The V0.2 city's id (64 hex digits). */
   readonly city: string;
-  /** The roster snapshot V0.2's own code exported (README.md "名册快照"). */
+  /** The roster snapshot exported by V0.2's own code (see README.md). */
   readonly roster: string;
   /** The city's key file: the one the cities row operates the city with. */
   readonly keyFile: string;

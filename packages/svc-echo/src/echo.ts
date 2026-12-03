@@ -607,7 +607,7 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
             const no = preJudged.filter((c) => c.ai === "n");
             const rawUnsure = preJudged.filter((c) => c.ai === "u");
 
-            const summaryText = `标题：${title}\n地点：${place}\n讲者：${speakers.join("、")}\n关键词：${terms.join("、")}\n简介：${about}`;
+            const summaryText = `Title: ${title}\nLocation: ${place}\nSpeakers: ${speakers.join(", ")}\nKeywords: ${terms.join(", ")}\nAbout: ${about}`;
             const refinedUnsure = token.cancelled ? rawUnsure : await refineUncertainWithAi(rawUnsure, summaryText, adapterEnv);
 
             const rawFinalYes = [...yes, ...refinedUnsure.filter((c) => c.ai === "y")];

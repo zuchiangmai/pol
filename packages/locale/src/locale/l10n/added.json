@@ -5054,6 +5054,634 @@
     {
       "s": "合规筛查表",
       "en": "Compliance screening"
+    },
+    {
+      "s": "日志",
+      "en": "Log"
+    },
+    {
+      "s": "打印这棵树的日志",
+      "en": "Print logs for this component tree"
+    },
+    {
+      "s": "告诉应用现在在哪座城、本人是什么角色",
+      "en": "Tell apps the current city and the user’s roles"
+    },
+    {
+      "s": "时钟",
+      "en": "Clock"
+    },
+    {
+      "s": "告诉应用现在几点",
+      "en": "Provide the current time to apps"
+    },
+    {
+      "s": "确认框",
+      "en": "Confirmation"
+    },
+    {
+      "s": "签名之前问本人",
+      "en": "Ask for confirmation before signing"
+    },
+    {
+      "s": "数据",
+      "en": "Data"
+    },
+    {
+      "s": "应用存在本机的数据，按空间加密",
+      "en": "Encrypted per-space local app storage"
+    },
+    {
+      "s": "变量",
+      "en": "Secrets"
+    },
+    {
+      "s": "本人导入的密钥和地址，只留在本机",
+      "en": "Device-local API keys and endpoints imported by the user"
+    },
+    {
+      "s": "文件",
+      "en": "Files"
+    },
+    {
+      "s": "应用的图片、声音和别的文件：先存本机，再送本城",
+      "en": "Store app images, audio, and files locally before syncing to the city"
+    },
+    {
+      "s": "主机连接",
+      "en": "Host Bridge"
+    },
+    {
+      "s": "把城的主机提供的服务接到本机",
+      "en": "Connect services provided by the city host to this device"
+    },
+    {
+      "s": "签名",
+      "en": "Signing"
+    },
+    {
+      "s": "保管本人的密钥，签每一条记录",
+      "en": "Hold the user’s keys and sign every record"
+    },
+    {
+      "s": "连接",
+      "en": "Connection"
+    },
+    {
+      "s": "到本城主机的唯一出口：限时、重试、知道现在通不通",
+      "en": "Single gateway to the city host with timeouts, retries, and reachability"
+    },
+    {
+      "s": "投影",
+      "en": "Projections"
+    },
+    {
+      "s": "把记录折成应用要的视图",
+      "en": "Fold signed records into views for apps"
+    },
+    {
+      "s": "随机数",
+      "en": "Random"
+    },
+    {
+      "s": "给应用不可预测的字节",
+      "en": "Provide unpredictable random bytes to apps"
+    },
+    {
+      "s": "本机的记录库：先读写本机，逐条核对签名",
+      "en": "Local record store with local-first reads and per-record signature verification"
+    },
+    {
+      "s": "身份注册",
+      "en": "Identity Registration"
+    },
+    {
+      "s": "问 PLC 这台设备的身份还在不在；不在时重新注册，注册好之前不往城里发",
+      "en": "Verify this device’s identity on PLC and re-register before syncing to the city"
+    },
+    {
+      "s": "服务表",
+      "en": "Service Registry"
+    },
+    {
+      "s": "每种服务用哪个来源",
+      "en": "Track which provider backs each service"
+    },
+    {
+      "s": "同步",
+      "en": "Sync"
+    },
+    {
+      "s": "把本机的记录和本城的主机对齐；连不上时先存着，连上了再送",
+      "en": "Reconcile local records with the city host and queue writes while offline"
+    },
+    {
+      "s": "应用名册",
+      "en": "Installed Apps"
+    },
+    {
+      "s": "本机装了哪些应用",
+      "en": "Apps installed on this device"
+    },
+    {
+      "s": "应用跟着人走",
+      "en": "App Roster Sync"
+    },
+    {
+      "s": "本人装了、卸了、停了哪些应用，带到本人的每台设备",
+      "en": "Carry installed, removed, and disabled apps across your devices"
+    },
+    {
+      "s": "数据树插槽",
+      "en": "View Tree Slots"
+    },
+    {
+      "s": "第三方插件把受检声明式视图树放进页面的位置",
+      "en": "Slots where third-party apps mount checked declarative view trees"
+    },
+    {
+      "s": "渲染器",
+      "en": "Renderer"
+    },
+    {
+      "s": "插槽注册表与 React 渲染器，照 DeepSeek Harness",
+      "en": "Slot registry and React renderer built on DeepSeek Harness"
+    },
+    {
+      "s": "同网",
+      "en": "Nearby"
+    },
+    {
+      "s": "发现同一网络或附近的设备，端到端加密传输",
+      "en": "Discover devices on the same network or nearby for end-to-end encrypted transfer"
+    },
+    {
+      "s": "界面的文字，按人选的语言",
+      "en": "Interface strings in the user’s chosen language"
+    },
+    {
+      "s": "名字",
+      "en": "Names"
+    },
+    {
+      "s": "本机知道的每个人叫什么",
+      "en": "Display names known on this device"
+    },
+    {
+      "s": "城的列表",
+      "en": "Cities"
+    },
+    {
+      "s": "这台设备记着哪几座城、各在哪里，后台同步住的城",
+      "en": "Cities remembered on this device and background sync for home cities"
+    },
+    {
+      "s": "个人 Pod",
+      "en": "Personal Pod"
+    },
+    {
+      "s": "一账户一 Pod：应用与公共域的受控中间层、统一表驱动、首城同步锚点与本机归档内核",
+      "en": "One account, one Pod: controlled data layer, table store, home-city sync anchor, and local archive"
+    },
+    {
+      "s": "花园",
+      "en": "Garden"
+    },
+    {
+      "s": "每位居民在城里的空间：名字、个人页、用量",
+      "en": "Each resident’s space in the city: handle, personal site, and storage quota"
+    },
+    {
+      "s": "这一页的城：dsh 的会话作用域、城的面板和状态词",
+      "en": "Current city session scope, city switcher sheet, and status labels"
+    },
+    {
+      "s": "身份",
+      "en": "Identity"
+    },
+    {
+      "s": "本机的身份：新建、多账户切换、退出、连接、找回",
+      "en": "Device identities: create, switch accounts, sign out, pair, and recover"
+    },
+    {
+      "s": "布局",
+      "en": "Layout"
+    },
+    {
+      "s": "页面的地址、换页和后退",
+      "en": "Page routing, navigation, and back history"
+    },
+    {
+      "s": "外观",
+      "en": "Appearance"
+    },
+    {
+      "s": "明暗，以及页面上的图标和图",
+      "en": "Light and dark themes, icons, and illustrations"
+    },
+    {
+      "s": "语言与数据",
+      "en": "Language & Data"
+    },
+    {
+      "s": "界面用哪门语言；这台设备存着什么、存了多少",
+      "en": "Interface language and local storage usage on this device"
+    },
+    {
+      "s": "全部已签名记录的查验、导出与导入",
+      "en": "Verify, export, and import all signed records"
+    },
+    {
+      "s": "本人的身份，和住在、参观的城",
+      "en": "Your identity and the cities you live in or visit"
+    },
+    {
+      "s": "出品",
+      "en": "Publish"
+    },
+    {
+      "s": "发布自己的应用、发新版本、撤下",
+      "en": "Publish your own apps, release updates, or take them down"
+    },
+    {
+      "s": "服务",
+      "en": "Services"
+    },
+    {
+      "s": "每种服务用哪个来源，和各来源要的密钥",
+      "en": "Configure service providers and their API keys"
+    },
+    {
+      "s": "数据舱",
+      "en": "Data Vault"
+    },
+    {
+      "s": "个人数据导入、导出与本机磁盘镜像",
+      "en": "Import, export, and mirror your personal Pod data to disk"
+    },
+    {
+      "s": "工坊",
+      "en": "Workshop"
+    },
+    {
+      "s": "浏览和安装城里的应用",
+      "en": "Browse and install apps in the city"
+    },
+    {
+      "s": "这不是有效的 .car 或 JSON 归档文件。",
+      "en": "This is not a valid .car or JSON archive file."
+    },
+    {
+      "s": "归档文件格式无法识别。",
+      "en": "Unrecognized archive file format."
+    },
+    {
+      "s": "这不是受支持的数据舱归档或 pol/records 文件。",
+      "en": "This is not a supported Vault archive or pol/records file."
+    },
+    {
+      "s": "不是一条记录。",
+      "en": "Not a valid record."
+    },
+    {
+      "s": "缺少签名记录头。",
+      "en": "Missing signed record header."
+    },
+    {
+      "s": "记录头不是有效的 base64。",
+      "en": "Record header is not valid base64."
+    },
+    {
+      "s": "记录头格式不合法。",
+      "en": "Invalid record header format."
+    },
+    {
+      "s": "记录指纹与内容不符。",
+      "en": "Record digest does not match its content."
+    },
+    {
+      "s": "删除记录不应携带正文。",
+      "en": "A tombstone record must not include a body."
+    },
+    {
+      "s": "正文不是有效的 base64。",
+      "en": "Record body is not valid base64."
+    },
+    {
+      "s": "正文与记录头指纹不匹配。",
+      "en": "Record body does not match the header digest."
+    },
+    {
+      "s": "正文不是有效的映射结构。",
+      "en": "Record body is not a valid map."
+    },
+    {
+      "s": "归档文件为空。",
+      "en": "The archive file is empty."
+    },
+    {
+      "s": "CAR 归档校验失败：{why}",
+      "en": "CAR archive verification failed: {why}"
+    },
+    {
+      "s": "不支持第 {v} 版数据舱归档清单。",
+      "en": "Vault archive manifest version {v} is not supported."
+    },
+    {
+      "s": "清单引用的记录块缺失。",
+      "en": "A record block referenced by the manifest is missing."
+    },
+    {
+      "s": "不是合法的 Zu 记录头。",
+      "en": "Invalid Zu record header."
+    },
+    {
+      "s": "记录头的规范编码与 CID 不一致。",
+      "en": "Record header canonical encoding does not match its CID."
+    },
+    {
+      "s": "正文与记录头 CID 不一致。",
+      "en": "Record body does not match the header CID."
+    },
+    {
+      "s": "正文结构无效。",
+      "en": "Invalid record body structure."
+    },
+    {
+      "s": "本机数据包格式损坏。",
+      "en": "Local data bundle is corrupted."
+    },
+    {
+      "s": "此归档包含口令加密的本机数据，请输入口令以恢复。",
+      "en": "This archive contains passphrase-encrypted local data. Enter the passphrase to restore."
+    },
+    {
+      "s": "本机数据包的口令盐值缺失。",
+      "en": "Missing passphrase salt in the local data bundle."
+    },
+    {
+      "s": "本机数据密文长度无效。",
+      "en": "Invalid ciphertext length in the local data bundle."
+    },
+    {
+      "s": "本机数据解密口令不正确。",
+      "en": "Incorrect passphrase for local data decryption."
+    },
+    {
+      "s": "当前设备未打开身份密钥，暂无法解开 self-key 封装的本机数据。",
+      "en": "No identity key is unlocked on this device to open self-key encrypted local data."
+    },
+    {
+      "s": "无法用当前身份密钥解开本机空间「{space}」（可能由其他身份钥匙封装）。",
+      "en": "Cannot decrypt local space “{space}” with the current identity key (it may have been sealed by another identity)."
+    },
+    {
+      "s": "当前浏览器不支持本机磁盘直连，请使用 .car 导入与导出。",
+      "en": "Direct disk access is not supported in this browser. Use .car import and export instead."
+    },
+    {
+      "s": "未授予磁盘读写权限。",
+      "en": "Disk read/write permission was not granted."
+    },
+    {
+      "s": "无法连接到本城，请联网后再试。",
+      "en": "Cannot reach this city. Connect to the internet and try again."
+    },
+    {
+      "s": "现在读不到签名者的钥匙，联网后再试一次。",
+      "en": "Cannot read the signer’s key right now. Connect to the internet and try again."
+    },
+    {
+      "s": "签名者或收件人不是认得的身份。",
+      "en": "Unrecognized signer or recipient identity."
+    },
+    {
+      "s": "类型或键写得不对。",
+      "en": "Invalid record type or key."
+    },
+    {
+      "s": "它跟着的记录写得不对。",
+      "en": "Invalid previous record reference."
+    },
+    {
+      "s": "签名对不上。",
+      "en": "Signature verification failed."
+    },
+    {
+      "s": "签名的钥匙不是签名者的钥匙。",
+      "en": "Signing key does not belong to the signer."
+    },
+    {
+      "s": "时间不晚于它跟着的记录。",
+      "en": "Timestamp is not newer than the record it follows."
+    },
+    {
+      "s": "正文和它的指纹对不上。",
+      "en": "Body does not match its digest."
+    },
+    {
+      "s": "签名者的身份查不到。",
+      "en": "Signer identity could not be resolved."
+    },
+    {
+      "s": "附件内容与 CID 哈希不一致。",
+      "en": "Attachment bytes do not match the CID hash."
+    },
+    {
+      "s": "当前设备未启用本机空间「{space}」。",
+      "en": "Local space “{space}” is not enabled on this device."
+    },
+    {
+      "s": "这台设备上还没有打开身份。",
+      "en": "No identity is unlocked on this device."
+    },
+    {
+      "s": "这不是 JSON。",
+      "en": "This is not valid JSON."
+    },
+    {
+      "s": "这不是 pol 导出的记录文件。",
+      "en": "This is not a record file exported by pol."
+    },
+    {
+      "s": "这个文件是第 {v} 版的格式，这里只认第 {supported} 版。",
+      "en": "This file uses format version {v}; only version {supported} is supported."
+    },
+    {
+      "s": "其中没有记录",
+      "en": "No records found in this file."
+    },
+    {
+      "s": "这一项不是一条记录。",
+      "en": "This entry is not a record."
+    },
+    {
+      "s": "签名的字节不是 base64。",
+      "en": "Signed header bytes are not valid base64."
+    },
+    {
+      "s": "不是一条记录的头。",
+      "en": "Invalid record header."
+    },
+    {
+      "s": "头的编码不是规范的编码。",
+      "en": "Header encoding is not canonical."
+    },
+    {
+      "s": "写着的指纹和内容对不上。",
+      "en": "Recorded digest does not match the content."
+    },
+    {
+      "s": "这条记录没有正文，却带着正文。",
+      "en": "This record declares no body, yet includes one."
+    },
+    {
+      "s": "正文的字节不是 base64。",
+      "en": "Body bytes are not valid base64."
+    },
+    {
+      "s": "同网只有收和递两种。",
+      "en": "Nearby transfer supports only sending and receiving."
+    },
+    {
+      "s": "这不是一个同网的话题。",
+      "en": "Invalid Nearby topic."
+    },
+    {
+      "s": "这个应用没有和附近的设备收发的授权。",
+      "en": "This app does not have permission to communicate with nearby devices."
+    },
+    {
+      "s": "同网已经停了。",
+      "en": "Nearby transfer has stopped."
+    },
+    {
+      "s": "要先有身份。",
+      "en": "Sign in with an identity first."
+    },
+    {
+      "s": "这一页不在任何一座城里。",
+      "en": "This page is not inside any city."
+    },
+    {
+      "s": "这个网络上打开同网的设备太多了，请稍后再试。",
+      "en": "Too many devices on this network are using Nearby right now. Try again shortly."
+    },
+    {
+      "s": "口令是四位数字，位置是一个格子。",
+      "en": "Passcode must be four digits and location must be a grid cell."
+    },
+    {
+      "s": "同网已经关了。",
+      "en": "Nearby session is closed."
+    },
+    {
+      "s": "对方已经不在了。",
+      "en": "The other device is no longer available."
+    },
+    {
+      "s": "这不是可以递的东西。",
+      "en": "Invalid payload for Nearby transfer."
+    },
+    {
+      "s": "一次最多递 64 MB。",
+      "en": "Transfers are limited to 64 MB at a time."
+    },
+    {
+      "s": "同网的组件没有载入。",
+      "en": "The Nearby component failed to load."
+    },
+    {
+      "s": "这不是一种文件类型。",
+      "en": "Invalid media type."
+    },
+    {
+      "s": "这个应用没有存这类文件的授权。",
+      "en": "This app is not authorized to store files of this type."
+    },
+    {
+      "s": "这不是一个文件。",
+      "en": "Invalid file payload."
+    },
+    {
+      "s": "文件太大：最多 {mb} MB。",
+      "en": "File is too large (up to {mb} MB)."
+    },
+    {
+      "s": "这不是一个文件的地址。",
+      "en": "Invalid file reference."
+    },
+    {
+      "s": "应用只能写给它所在的城。",
+      "en": "An app can only write records to its current city."
+    },
+    {
+      "s": "需要本城提供「{service}」服务。",
+      "en": "Requires the “{service}” service from this city."
+    },
+    {
+      "s": "讲者",
+      "en": "Speaker"
+    },
+    {
+      "s": "重点标记",
+      "en": "Highlight"
+    },
+    {
+      "s": "活动配图",
+      "en": "Event Image"
+    },
+    {
+      "s": "文档",
+      "en": "Document"
+    },
+    {
+      "s": "现场讨论",
+      "en": "Live Discussion"
+    },
+    {
+      "s": "外部链接",
+      "en": "External Link"
+    },
+    {
+      "s": "现场手记",
+      "en": "Session Notes"
+    },
+    {
+      "s": "不公开图片素材",
+      "en": "Private Image"
+    },
+    {
+      "s": "不公开视频",
+      "en": "Private Video"
+    },
+    {
+      "s": "不公开文档",
+      "en": "Private Document"
+    },
+    {
+      "s": "仅自己可见的档案素材",
+      "en": "Private archive item visible only to you"
+    },
+    {
+      "s": "不公开链接",
+      "en": "Private Link"
+    },
+    {
+      "s": "不公开手记",
+      "en": "Private Note"
+    },
+    {
+      "s": "匿名",
+      "en": "Anonymous"
+    },
+    {
+      "s": "共识",
+      "en": "Consensus"
+    },
+    {
+      "s": "其他想法与提问：",
+      "en": "Other thoughts & questions:"
     }
   ],
   "echo": [
@@ -7297,6 +7925,90 @@
     {
       "s": "前往大使馆 · 第三方服务 →",
       "en": "Open Embassy · Third-Party Providers →"
+    },
+    {
+      "s": "阶段",
+      "en": "Stage"
+    },
+    {
+      "s": "现场录音",
+      "en": "Live Recording"
+    },
+    {
+      "s": "档案收录",
+      "en": "Archived Item"
+    },
+    {
+      "s": "档案文件",
+      "en": "Archived File"
+    },
+    {
+      "s": "档案讨论",
+      "en": "Archive Comment"
+    },
+    {
+      "s": "花园长文",
+      "en": "Garden Essay"
+    },
+    {
+      "s": "{date} 讨论节点",
+      "en": "{date} Discussion"
+    },
+    {
+      "s": "{date} 共收录 {n} 篇讨论",
+      "en": "{n, plural, one {# mention} other {# mentions}} collected on {date}"
+    },
+    {
+      "s": "{date} 收录 {n} 篇讨论",
+      "en": "{n, plural, one {# mention} other {# mentions}} collected on {date}"
+    },
+    {
+      "s": "现场共鸣与正向支持",
+      "en": "Resonance & Support"
+    },
+    {
+      "s": "现场共鸣与支持观点",
+      "en": "Resonance & Support"
+    },
+    {
+      "s": "跨圈层延伸与深度阐释",
+      "en": "Cross-Circle Extension & Deep Dive"
+    },
+    {
+      "s": "延伸阐释与跨圈层复盘",
+      "en": "Extended Analysis & Cross-Circle Recap"
+    },
+    {
+      "s": "不同立场质疑与批评",
+      "en": "Counterarguments & Critique"
+    },
+    {
+      "s": "具体细节求证与实操追问",
+      "en": "Practical Questions & Follow-ups"
+    },
+    {
+      "s": "认同核心议题与现场表达，分享一手体悟与收获。",
+      "en": "Endorses the core theme and shares firsthand takeaways from the session."
+    },
+    {
+      "s": "结合其他案例或自身经历做进一步拆解与长文复盘。",
+      "en": "Connects the discussion to broader cases or personal experience in longer reflections."
+    },
+    {
+      "s": "结合其他社区实践或长文播客做进一步拆解。",
+      "en": "Expands on the topic through related community practices, essays, or podcasts."
+    },
+    {
+      "s": "提出反面追问、边界反思或对现实落差的批评。",
+      "en": "Raises critical questions, boundary reflections, or critiques of practical gaps."
+    },
+    {
+      "s": "围绕具体做法、材料经验或后续落地提出问题。",
+      "en": "Asks concrete questions about methods, materials, or follow-up implementation."
+    },
+    {
+      "s": "围绕具体做法、材料经验或后续协作机制提出追问。",
+      "en": "Asks concrete questions about methods, materials, or follow-up collaboration."
     }
   ],
   "health-desk": [
@@ -11971,6 +12683,10 @@
     {
       "s": "已复制链接",
       "en": "Link Copied"
+    },
+    {
+      "s": "需要本城提供「{service}」服务。",
+      "en": "Requires the “{service}” service from this city."
     }
   ],
   "pol-passport": [
@@ -13783,6 +14499,34 @@
     {
       "s": "这座城已关闭，只能查看。",
       "en": "This city is closed and can only be viewed."
+    },
+    {
+      "s": "这个文件是第 {v} 版的格式，这里只认第 {supported} 版。",
+      "en": "This file uses format version {v}; only version {supported} is supported."
+    },
+    {
+      "s": "CAR 归档校验失败：{why}",
+      "en": "CAR archive verification failed: {why}"
+    },
+    {
+      "s": "不支持第 {v} 版数据舱归档清单。",
+      "en": "Vault archive manifest version {v} is not supported."
+    },
+    {
+      "s": "无法用当前身份密钥解开本机空间「{space}」（可能由其他身份钥匙封装）。",
+      "en": "Cannot decrypt local space “{space}” with the current identity key (it may have been sealed by another identity)."
+    },
+    {
+      "s": "当前设备未启用本机空间「{space}」。",
+      "en": "Local space “{space}” is not enabled on this device."
+    },
+    {
+      "s": "文件太大：最多 {mb} MB。",
+      "en": "File is too large (up to {mb} MB)."
+    },
+    {
+      "s": "需要本城提供「{service}」服务。",
+      "en": "Requires the “{service}” service from this city."
     }
   ],
   "pol-hall": [

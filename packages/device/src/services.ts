@@ -73,7 +73,7 @@ export interface Source {
   /** Unique among the sources of one service: "city", or the plugin that offers it. */
   id: string;
   kind: SourceKind;
-  /** For people, such as 清迈城 or 本机 · Ollama. */
+  /** Human-readable provider label, such as "Chiang Mai City" or "Local · Ollama". */
   label: string;
   bridge: SvcBridge;
 }

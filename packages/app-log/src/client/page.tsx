@@ -1,3 +1,4 @@
+import { sentence } from "@pol/locale/said";
 import { fmt } from "@pol/ui/helpers";
 import { Sigil } from "@pol/ui-kit/figures";
 import { PageBar, Picture } from "@pol/ui-kit/page-bar";
@@ -19,7 +20,7 @@ const HOME = "/settings/log";
 const ID = /^b[a-z2-7]{20,}$/;
 
 const when = (at: number, t: T): string => (at ? fmt.stamp(at) : t("身份创建", { $ctx: "日志的时间一栏：开户记录没有时间，写这个" }));
-const said = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+const said = (err: unknown): string => sentence("log", err instanceof Error ? err.message : String(err));
 
 type Open =
   | { readonly kind: "menu" }
@@ -50,7 +51,7 @@ function Mark({ did }: { readonly did: string }): ReactNode {
 
 function Refused({ word, t }: { readonly word: string | undefined; readonly t: T }): ReactNode {
   return word === undefined ? null : (
-    <span className="unkept" title={word}>
+    <span className="unkept" title={sentence("log", word)}>
       {t("没收下")}
     </span>
   );
@@ -276,7 +277,7 @@ function Opened({ r, useBook, useName, json, t }: LogProps & { readonly r: LogRe
         {r.refused !== undefined ? (
           <>
             <dt>{t("没收下")}</dt>
-            <dd>{r.refused}</dd>
+            <dd>{sentence("log", r.refused)}</dd>
           </>
         ) : null}
       </dl>

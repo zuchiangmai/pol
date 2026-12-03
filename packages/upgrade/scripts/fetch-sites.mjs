@@ -1,15 +1,3 @@
-// Fills KEEP/sites/<id16>/<sha-256> from a V0.2 site: the files of people's
-// sites and cards that the city's reading names (README.md「花园」), for a
-// copy of V0.2's data made without them (RUNBOOK.md copies only the records,
-// files/ and did/; the public dry run has none).
-//
-//   node packages/upgrade/scripts/fetch-sites.mjs --origin <https://V0.2 site> --keep <KEEP> [--pause <ms>]
-//
-// It reads the site/tree and site/card records in KEEP/*.jsonl and, for each
-// file a version or a card names, GETs /sites/<id16>/<sha-256>, which V0.2
-// gives any visitor. A file already there, and one whose bytes do not hash to
-// its name, are not written. It prints counts, never content.
-
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";

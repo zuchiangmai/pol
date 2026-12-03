@@ -1,3 +1,4 @@
+import { sentence } from "@pol/locale/said";
 import { Button } from "@pol/ui-kit/button";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { Textarea } from "@pol/ui-kit/textarea";
@@ -153,7 +154,7 @@ export function LinesSheet({
         {lines.map((r) => (
           <li key={r.index ?? r.id}>
             <span className="lg-id">{r.id ? r.id.slice(-8) : `#${(r.index ?? 0) + 1}`}</span> {r.type ? `${r.type} · ` : ""}
-            {r.why}
+            {sentence("log", r.why)}
           </li>
         ))}
       </ul>

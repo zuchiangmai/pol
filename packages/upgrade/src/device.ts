@@ -550,10 +550,10 @@ export class UpgradeService extends Service {
   }
 
   /**
-   * Signs the person's application to enter the city: a city/role join by them, after the chain's latest record, as
-   * 护照 signs one. Nothing is signed for someone who lives there, whose join waits for the city, or who left: the
-   * answer says which. A governance record needs the host's word, so with no way to the city this fails (RecordError
-   * "offline") and nothing is kept.
+   * Signs the person's application to enter the city: a city/role join by them, after the chain's latest record, just
+   * as Passport signs one. Nothing is signed for someone who lives there, whose join waits for the city, or who left:
+   * the answer says which. A governance record needs the host's word, so with no way to the city this fails
+   * (RecordError "offline") and nothing is kept.
    */
   async join(cityDid: string): Promise<"signed" | "resident" | "waiting" | "left"> {
     const me = this.me();

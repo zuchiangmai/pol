@@ -1,34 +1,10 @@
-// Reads a V0.2 city's PUBLIC records the way a visitor's page does, and lays
-// them out as V0.2's server keeps them, so export-roster.mjs and the host's
-// import read them as they read a copy of V0.2's data directory (RUNBOOK.md
-// 「上线前：用公开记录空跑一遍」):
-//
-//   <out>/<tag>.jsonl                one record per line (server/state.py `save`)
-//   <out>/did/<SCID>.log.jsonl       a person's did:webvh log
-//   <out>/did/<SCID>.witness.json    its witness proofs
-//
-//   node packages/upgrade/scripts/fetch-public.mjs --origin <https://V0.2 site> --out <new empty dir> [--pause <ms>]
-//
-// GET only, and only what V0.2 gives any visitor: /hub/_door (which city the
-// site is), /hub/<tag>?since=<n>&wait=0 page by page (the city's tag, the
-// events board, and each event's own tag), /u/<16 hex>/did.jsonl and
-// /u/<16 hex>/did-witness.json for each person who published a did:webvh
-// log. Nothing is sent but the tag and a sequence number. A pause between
-// requests (default 300 ms); a dropped line is asked again, a few times,
-// later each time. It prints counts and record types, never content.
-//
-// What this cannot see: records V0.2 keeps back from visitors (private,
-// sealed, held), the files V0.2 stores, and the server's own keys.
-
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-// V0.2's own rule for a record's id, as this package reads it.
 import { fingerprint } from "../src/v02.ts";
 
 const AGENT = "pol-upgrade-public-copy";
-/** The most pages read of one tag (V0.2 pages its tags; a city's tag is a few dozen pages). */
 const PAGES_MAX = 400;
 const ATTEMPTS = 5;
 
@@ -47,7 +23,6 @@ export async function fetchPublic({
   const base = origin.replace(/\/+$/, "");
   let requests = 0;
 
-  /** GETs a path; undefined on 404; the line dropping or timing out is tried again, later each time. */
   async function ask(path, raw = false) {
     await sleep(pause);
     requests++;
@@ -59,14 +34,12 @@ export async function fetchPublic({
         if (!res.ok) throw Object.assign(new Error(`${path.split("?")[0]} answered ${res.status}`), { status: res.status });
         return raw ? new Uint8Array(await res.arrayBuffer()) : await res.json();
       } catch (err) {
-        // An answer that is not 2xx or 404 is the site's word: not asked again.
         if (err?.status !== undefined || attempt >= ATTEMPTS) throw err;
         await sleep(retryMs * attempt);
       }
     }
   }
 
-  /** Every record the site gives a visitor on one tag, and how many it said it holds back. */
   async function tagAll(tag) {
     const recs = [];
     let since = 0;
@@ -100,7 +73,6 @@ export async function fetchPublic({
     if (recs.length === 0) continue;
     const text = [];
     for (const rec of recs) {
-      // As server/state.py writes a line (the separators of json.dumps(…, separators=(",", ":")), its characters as they are).
       text.push(JSON.stringify(rec));
       const e = rec !== null && typeof rec === "object" ? rec.e : undefined;
       if (e === null || typeof e !== "object") continue;
@@ -126,7 +98,6 @@ export async function fetchPublic({
     } catch {
       continue;
     }
-    // A SCID names the files (host.ts readDidFiles takes only 46 base58 characters).
     if (!/^[1-9A-HJ-NP-Za-km-z]{46}$/.test(scid)) continue;
     writeFileSync(join(out, "did", `${scid}.log.jsonl`), log);
     didLogs++;

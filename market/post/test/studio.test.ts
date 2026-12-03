@@ -599,3 +599,36 @@ test("sends deterministic idempotency keys on publishDraft and sendReply so retr
   expect(replyIds[2]).not.toBe(replyIds[0]);
   expect(externalRepliesSent).toBe(2);
 });
+
+test("polishSegment and splitTextToSegments send language-preserving English prompts without hardcoded Han text", async () => {
+  const prompts: string[] = [];
+  const device = start(postApp, {
+    me: ADA,
+    now: NOW,
+    services: {
+      ai: async (_call, rawInput) => {
+        const input = rawInput as ValueMap;
+        const messages = Array.isArray(input.messages) ? (input.messages as ValueMap[]) : [];
+        const first = messages[0];
+        prompts.push(typeof first?.content === "string" ? first.content : "");
+        if (prompts.length === 3) {
+          return { text: "First segment\n---\nSecond segment\n---\nThird segment", model: "deepseek-flash", tokens: 60, cut: false };
+        }
+        return { text: "Polished English segment.", model: "deepseek-flash", tokens: 24, cut: false };
+      },
+    },
+  });
+
+  const model = device.model<PostModel>("post");
+  await device.settle();
+
+  await expect(model.polishSegment("Draft social post in English.", "polish")).resolves.toBe("Polished English segment.");
+  await expect(model.polishSegment("Opening thread thought.", "continue")).resolves.toBe("Polished English segment.");
+  const segments = await model.splitTextToSegments("Open Workshop Notes", "Long English workshop summary ready for splitting.");
+  expect(segments).toEqual(["First segment", "Second segment", "Third segment"]);
+  expect(prompts).toHaveLength(3);
+  for (const prompt of prompts) {
+    expect(/[\u3400-\u9fff\uf900-\ufaff]/.test(prompt)).toBe(false);
+    expect(prompt.toLowerCase()).toContain("language");
+  }
+});

@@ -1,5 +1,6 @@
 // The words of `t`: pol-vault.
 
+import { sentence } from "@pol/locale/said";
 import { fmt } from "@pol/ui/helpers";
 import { PageSkeleton } from "@pol/ui-kit/page-state";
 import { Unsent } from "@pol/ui-kit/unsent";
@@ -260,7 +261,7 @@ export function VaultPage(props: VaultProps): ReactNode {
       const res = await pinMissingFiles();
       toast(res.fetched > 0 ? t("已下载 {n} 个文件", { n: res.fetched }) : t("暂无可下载文件"));
     } catch (e) {
-      toast(e instanceof Error ? e.message : String(e), true);
+      toast(sentence("pol-vault", e instanceof Error ? e.message : String(e)), true);
     } finally {
       setBusyPin(false);
     }
@@ -272,7 +273,7 @@ export function VaultPage(props: VaultProps): ReactNode {
       const removed = await clearCityCache(cityDid);
       toast(removed > 0 ? t("已清理 {n} 条缓存记录", { n: removed }) : t("暂无可清理缓存"));
     } catch (e) {
-      toast(e instanceof Error ? e.message : String(e), true);
+      toast(sentence("pol-vault", e instanceof Error ? e.message : String(e)), true);
     } finally {
       setBusyClearCity(null);
     }

@@ -1,7 +1,7 @@
 {
-  "name": "健康",
-  "short_name": "健康",
-  "description": "记录健康数据，导入 Apple 健康，加密存于本机",
+  "name": "Polis Health",
+  "short_name": "Polis Health",
+  "description": "Track health readings and import Apple Health, encrypted on this device.",
   "id": "/health",
   "start_url": "/health",
   "scope": "/health",
@@ -11,7 +11,7 @@
   },
   "background_color": "#F7F6F2",
   "theme_color": "#F7F6F2",
-  "lang": "zh-Hans",
+  "lang": "en",
   "icons": [
     { "src": "/health-icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "/health-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },

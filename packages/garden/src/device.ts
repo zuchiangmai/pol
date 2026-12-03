@@ -17,7 +17,7 @@ declare module "cordis" {
 export interface GardenConfig {
   /** The origin of the city's host. */
   readonly origin: string;
-  /** The city and its name: no longer read here (a person's page is 花园's); kept while the layers that set them do. */
+  /** The city and its display name: no longer read here (personal pages belong to Garden); kept while upper layers set them. */
   readonly city: string;
   readonly label: string;
 }
@@ -65,8 +65,8 @@ export default class GardenClient extends Service implements AppFacing {
 
   /**
    * Forgets what the host last said of a person's space. A name is kept on the device before the host has its
-   * word, and a question asked in between is answered from before; whoever waited for that word (新建身份) calls
-   * this once it came. Not for apps: they read through `mine`.
+   * word, and a question asked in between is answered from before; whoever waited for that word (such as onboarding)
+   * calls this once it came. Not for apps: they read through `mine`.
    */
   forget(did: string): void {
     this.spaces.delete(did);

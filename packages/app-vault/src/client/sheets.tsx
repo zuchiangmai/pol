@@ -1,5 +1,6 @@
 // The words of `t`: pol-vault.
 
+import { sentence } from "@pol/locale/said";
 import { fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
@@ -74,7 +75,7 @@ export function ExportSheet({
       close();
       toast(t("已导出 {name}", { name: out.name }));
     } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
+      setErr(sentence("pol-vault", e instanceof Error ? e.message : String(e)));
     } finally {
       setBusy(false);
     }
@@ -89,7 +90,7 @@ export function ExportSheet({
       if (dump) onDump(dump);
       else toast(t("已导出 JSON"));
     } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
+      setErr(sentence("pol-vault", e instanceof Error ? e.message : String(e)));
     } finally {
       setBusy(false);
     }
@@ -186,7 +187,7 @@ export function ImportSheet({
       })
       .catch((e: unknown) => {
         if (cancelled) return;
-        setErr(e instanceof Error ? e.message : String(e));
+        setErr(sentence("pol-vault", e instanceof Error ? e.message : String(e)));
       });
     return () => {
       cancelled = true;
@@ -213,14 +214,14 @@ export function ImportSheet({
       const res = await importFile(file, opts);
       if (res.needsPassphrase) {
         setAskPassphrase(true);
-        setErr(res.refused[0]?.why ?? t("请输入口令"));
+        setErr(res.refused[0]?.why ? sentence("pol-vault", res.refused[0].why) : t("请输入口令"));
         return;
       }
       const totalAdded = res.recordsKept + res.blobsKept + res.localItemsRestored;
       close();
       toast(totalAdded > 0 ? t("已导入 {n} 项", { n: totalAdded }) : t("所有内容均已在此设备上"));
     } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
+      setErr(sentence("pol-vault", e instanceof Error ? e.message : String(e)));
     } finally {
       setBusy(false);
     }
@@ -309,7 +310,7 @@ export function DiskSheet({
       await connectFolder();
       onOpenChange(false);
     } catch (e) {
-      toast(e instanceof Error ? e.message : String(e), true);
+      toast(sentence("pol-vault", e instanceof Error ? e.message : String(e)), true);
     }
   };
 
@@ -317,7 +318,7 @@ export function DiskSheet({
     try {
       await reconnectFolder();
     } catch (e) {
-      toast(e instanceof Error ? e.message : String(e), true);
+      toast(sentence("pol-vault", e instanceof Error ? e.message : String(e)), true);
     }
   };
 
@@ -328,7 +329,7 @@ export function DiskSheet({
       title={t("本机磁盘镜像")}
       closeLabel={t("关闭")}
       className="vault-sheet"
-      {...(folder.error ? { error: folder.error } : {})}
+      {...(folder.error ? { error: sentence("pol-vault", folder.error) } : {})}
       actions={
         connected ? (
           <div className="vault-sheet-actions">

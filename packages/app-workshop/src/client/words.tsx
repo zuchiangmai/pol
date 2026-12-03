@@ -81,7 +81,9 @@ export function serviceTitle(say: Say, name: string): string {
 /** What a plugin that came with pol is called: the name it gave itself in the person's words, or, with no name of its own, its package's, as code. */
 export function pluginName(say: Say, p: Shipped): ReactNode {
   return (
-    partTitle(say, p.id) ?? pluginTitle(say, p.title) ?? (p.title === p.name.replace(/^@pol\//, "") ? <code>{p.title}</code> : p.title)
+    partTitle(say, p.id) ??
+    pluginTitle(say, p.title) ??
+    (p.title === p.name.replace(/^@pol\//, "") ? <code>{p.title}</code> : say("os")(p.title))
   );
 }
 
@@ -211,7 +213,7 @@ export function partSummary(say: Say, p: Shipped): string {
     case "ui-renderer":
       return tW("插槽注册表与 React 渲染器，照 DeepSeek Harness", ABOUT);
     default:
-      return p.summary;
+      return say("os")(p.summary);
   }
 }
 

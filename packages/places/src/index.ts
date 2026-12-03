@@ -34,7 +34,7 @@ const RANK: Record<CityStanding, number> = { coordinator: 0, curator: 1, residen
 
 const MEMBER: ReadonlySet<CityStanding> = new Set(["coordinator", "curator", "resident", "waiting"]);
 
-/** A kept city with how it stands now, for the city's sheet and 设置 › 城. */
+/** A kept city with how it stands now, for the city switcher sheet and Settings > Cities. */
 export interface Place extends KeptCity {
   /** The page's own city: its host serves the page. */
   readonly own: boolean;

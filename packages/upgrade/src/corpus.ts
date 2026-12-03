@@ -105,7 +105,7 @@ export const linkOf = (r: Kept, i: number): string | undefined => {
 /**
  * Why V0.2 did not give a record to everyone, or might not have:
  * "undecided" is an archive item someone other than its author marked to
- * drop, when V0.2's own verdict on it was not exported (README.md "名册快照").
+ * drop, when V0.2's own verdict on it was not exported (see roster snapshot in README.md).
  */
 export type Withheld = "self" | "held" | "private" | "dropped" | "undecided";
 
