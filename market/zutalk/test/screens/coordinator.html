@@ -1,200 +1,182 @@
 <div class="frame zt-frame">
 <div class="zt">
 <main class="zt-main">
-<section class="zt-top">
-<div class="zt-card zt-mine">
-<div class="zt-mine-head">
-<div class="zt-mine-title">
-<h2>我的字幕额度</h2>
-<span class="zt-role-pill">协调者</span>
-</div>
-<fieldset class="zt-lanes" aria-label="字幕路数折算">
-<button type="button" class="zt-lane-btn is-on" aria-pressed="true" data-lanes="1">1 路 · 1–2 语</button>
-<button type="button" class="zt-lane-btn" aria-pressed="false" data-lanes="3">3 路 · 3–4 语</button>
+<header class="zt-dock-wrap">
+<div class="zt-dock">
+<nav class="zt-view-nav" aria-label="功能界面" style="--zt-nav-count: 4; --zt-nav-idx: 2;">
+<span class="zt-glider zt-view-glider" aria-hidden="true">
+</span>
+<button type="button" class="zt-view-btn" data-view="quota">
+<span class="zt-idx">01</span>
+<span class="zt-view-lbl">我的额度</span>
+</button>
+<button type="button" class="zt-view-btn" data-view="client">
+<span class="zt-idx">02</span>
+<span class="zt-view-lbl">客户端</span>
+</button>
+<button type="button" class="zt-view-btn is-on" data-view="pulse" aria-current="page">
+<span class="zt-idx">03</span>
+<span class="zt-view-lbl">全城脉搏</span>
+<span class="zt-view-badge">3</span>
+</button>
+<button type="button" class="zt-view-btn" data-view="accounts">
+<span class="zt-idx">04</span>
+<span class="zt-view-lbl">账号配额</span>
+<span class="zt-view-badge">3</span>
+</button>
+</nav>
+<fieldset class="zt-lanes" aria-label="字幕路数折算" style="--zt-lane-idx: 0;">
+<span class="zt-glider zt-lane-glider" aria-hidden="true">
+</span>
+<button type="button" class="zt-lane-btn is-on" aria-pressed="true" data-lanes="1">
+<span class="zt-idx">1L</span>
+<span>1–2 语</span>
+</button>
+<button type="button" class="zt-lane-btn" aria-pressed="false" data-lanes="3">
+<span class="zt-idx">3L</span>
+<span>3–4 语</span>
+</button>
 </fieldset>
 </div>
-<p class="zt-rate-note">单路实时转写或双语互译 · 约 $0.18/小时</p>
-<div class="zt-mine-stats">
-<div class="zt-balance-main">
+</header>
+<div class="zt-surface" data-surface="pulse">
+<div class="zt-stack">
+<section class="zt-pulse-kpis" aria-label="本城三项服务总览">
+<div class="zt-glass-card zt-kpi-cell">
+<span class="zt-kicker">01 / COVERAGE</span>
 <b>20 小时</b>
-<span>按 1 路折算剩余 · 折合 $3.60</span>
+<strong>每位居民月度额度</strong>
+<span>3 位本城居民 · 本月 2 人活跃</span>
 </div>
-<div class="zt-sync-box">
-<span class="zt-sync">本地估算</span>
+<div class="zt-glass-card zt-kpi-cell">
+<span class="zt-kicker">02 / LIVE STREAM</span>
+<b>9 小时 7 分</b>
+<strong>实时字幕用时</strong>
+<span>本月 $1.64 · 3 路进行中</span>
 </div>
+<div class="zt-glass-card zt-kpi-cell">
+<span class="zt-kicker">03 / ASYNC &amp; AI</span>
+<b>3 小时 3 分</b>
+<strong>录音转写与 AI</strong>
+<span>转写 $0.31 · AI 精修 30 次</span>
 </div>
-<div class="zt-pools">
-<div class="zt-pool">
-<div class="zt-pool-row">
-<span>本月居民基础额度</span>
-<b>20 / 20 小时</b>
-</div>
-<div class="zt-meter" aria-hidden="true">
-<div class="zt-meter-fill" style="width: 100%;">
-</div>
-</div>
-<span class="zt-pool-note">每月 1 日 UTC 自动重置 · 优先扣减</span>
-</div>
-<div class="zt-pool">
-<div class="zt-pool-row">
-<span>协调者补充额度</span>
-<b>暂无补充</b>
-</div>
-<span class="zt-pool-note">超出月度基础额度时，可由协调者追加专项额度</span>
-</div>
-</div>
-</div>
-<div class="zt-card zt-download">
-<div class="zt-card-body">
-<h2>桌面客户端</h2>
-<p>macOS 实时多语字幕、会议录音与双语精修。用本城身份扫码登录后可使用社区额度。</p>
-</div>
-<a class="zt-dl" href="https://github.com/zuchiangmai/ZuTalk/releases/latest" target="_blank" rel="noreferrer">下载 macOS 版</a>
-</div>
-</section>
-<section class="zt-overview" aria-label="额度概览">
-<div class="zt-section-head">
-<h2>本城三项服务总览</h2>
-</div>
-<div class="zt-stats">
-<div class="zt-stat">
-<b>20 小时</b>
-<span>每位居民月度额度</span>
-<small>3 位本城居民</small>
-</div>
-<div class="zt-stat">
-<b>—</b>
-<span>实时字幕用时</span>
-<small>连接本城服务后显示实时消耗</small>
-</div>
-<div class="zt-stat">
-<b>—</b>
-<span>录音转写与 AI</span>
-<small>连接本城服务后显示分项用时</small>
-</div>
-<div class="zt-stat">
+<div class="zt-glass-card zt-kpi-cell">
+<span class="zt-kicker">04 / EXTRA GRANTS</span>
 <b>$10</b>
-<span>有效总额</span>
-<small>1 位受助人 · 约 55.6 小时</small>
+<strong>有效总额</strong>
+<span>1 位受助人 · 约 55.6 小时</span>
+</div>
+</section>
+<section class="zt-chart-pair" aria-label="成本与水位结构">
+<div class="zt-glass-card zt-chart-card">
+<div class="zt-swiss-head">
+<div class="zt-swiss-title">
+<span class="zt-kicker">03A / COST COMPOSITION</span>
+<h2>服务消耗构成</h2>
+</div>
+<code class="zt-mono-sum">$1.95</code>
+</div>
+<div class="zt-horizon-track" aria-hidden="true">
+<span class="zt-seg zt-seg-base" style="width: 84%;">
+</span>
+<span class="zt-seg zt-seg-grant" style="width: 16%;">
+</span>
+</div>
+<div class="zt-split-stats">
+<div>
+<span>
+<i class="zt-dot is-base" aria-hidden="true">
+</i>实时字幕 (84%)</span>
+<strong>$1.64</strong>
+</div>
+<div>
+<span>
+<i class="zt-dot is-grant" aria-hidden="true">
+</i>录音转写 (16%)</span>
+<strong>$0.31</strong>
+</div>
+</div>
+</div>
+<div class="zt-glass-card zt-chart-card">
+<div class="zt-swiss-head">
+<div class="zt-swiss-title">
+<span class="zt-kicker">03B / POOL UTILIZATION</span>
+<h2>额度池核销水位</h2>
+</div>
+</div>
+<div class="zt-pool-bars">
+<div class="zt-pool-row">
+<div class="zt-pool-meta">
+<span>全城居民月度池</span>
+<code>$2.08 / $10.80</code>
+</div>
+<div class="zt-hair-bar" aria-hidden="true">
+<i class="is-base" style="width: 19%;">
+</i>
+</div>
+</div>
+<div class="zt-pool-row">
+<div class="zt-pool-meta">
+<span>协调者补充券池</span>
+<code>$0 / $10</code>
+</div>
+<div class="zt-hair-bar" aria-hidden="true">
+<i class="is-grant" style="width: 0%;">
+</i>
+</div>
+</div>
 </div>
 </div>
 </section>
-<section class="zt-accounts" aria-label="全部账号与配额">
-<div class="zt-section-head">
-<div class="zt-accounts-title">
-<h2>全部账号与配额</h2>
-<p>查看每位居民与受助访客的三项服务用时，点开任意账号直接追加或撤回额度。</p>
+<section class="zt-glass-card zt-rank-card" aria-label="活跃账号用时排行">
+<div class="zt-swiss-head">
+<div class="zt-swiss-title">
+<span class="zt-kicker">03C / ACTIVE RANKING</span>
+<h2>本月活跃账号排行</h2>
 </div>
-<fieldset class="zt-filters" aria-label="筛选账号">
-<button type="button" class="zt-filter-btn is-on" aria-pressed="true">全部 (3)</button>
-<button type="button" class="zt-filter-btn" aria-pressed="false">有用量 (0)</button>
-<button type="button" class="zt-filter-btn" aria-pressed="false">含补充额度 (2)</button>
-</fieldset>
+<button type="button" class="zt-ghost-btn">打开完整账号表</button>
 </div>
-<div class="zt-toolbar">
-<input class="zt-search" placeholder="搜索居民昵称、DID，或直接粘贴外部访客 DID 分配额度…" aria-label="搜索账号或输入 DID" dir="auto" type="search" value="">
-</div>
-<div class="zt-acct-list">
-<article class="zt-acct" data-did="did:zu:bob">
-<div class="zt-acct-summary">
-<div class="zt-acct-who">
-<div class="zt-acct-name-line">
+<div class="zt-rank-list">
+<div class="zt-rank-row">
+<span class="zt-idx">01</span>
+<div class="zt-rank-who">
 <b dir="auto">小博</b>
-<span class="zt-kind is-res">居民</span>
-<span class="zt-grant-pill">补充 $10</span>
+<span>did:zu:bob</span>
 </div>
-<span class="zt-acct-did" dir="ltr">did:zu:bob</span>
+<div class="zt-rank-bars">
+<div class="zt-rank-track" aria-hidden="true">
+<span class="zt-seg zt-seg-base" style="width: 100%;">
+</span>
+<span class="zt-seg zt-seg-grant" style="width: 0%;">
+</span>
 </div>
-<div class="zt-acct-services">
-<div class="zt-svc-cell">
-<span>实时字幕</span>
-<b>—</b>
+<span class="zt-rank-nums">5 小时 7 分 · 1 小时 17 分 · 19 次</span>
 </div>
-<div class="zt-svc-cell">
-<span>录音转写</span>
-<b>—</b>
+<button type="button" class="zt-manage-btn">配额</button>
 </div>
-<div class="zt-svc-cell">
-<span>AI 精修</span>
-<b>—</b>
-</div>
-</div>
-<div class="zt-acct-quota">
-<div class="zt-acct-left">
-<b>剩 75.6 小时</b>
-<span>基础 20h + 补充 55.6h</span>
-</div>
-<button type="button" class="zt-manage-btn" aria-expanded="false">管理 (1)</button>
-</div>
-</div>
-</article>
-<article class="zt-acct" data-did="did:zu:carol">
-<div class="zt-acct-summary">
-<div class="zt-acct-who">
-<div class="zt-acct-name-line">
-<b dir="auto">卡萝</b>
-<span class="zt-kind is-res">居民</span>
-</div>
-<span class="zt-acct-did" dir="ltr">did:zu:carol</span>
-</div>
-<div class="zt-acct-services">
-<div class="zt-svc-cell">
-<span>实时字幕</span>
-<b>—</b>
-</div>
-<div class="zt-svc-cell">
-<span>录音转写</span>
-<b>—</b>
-</div>
-<div class="zt-svc-cell">
-<span>AI 精修</span>
-<b>—</b>
-</div>
-</div>
-<div class="zt-acct-quota">
-<div class="zt-acct-left">
-<b>剩 20 小时</b>
-<span>月度基础 20h</span>
-</div>
-<button type="button" class="zt-manage-btn" aria-expanded="false">管理 (1)</button>
-</div>
-</div>
-</article>
-<article class="zt-acct" data-did="did:zu:ada">
-<div class="zt-acct-summary">
-<div class="zt-acct-who">
-<div class="zt-acct-name-line">
+<div class="zt-rank-row">
+<span class="zt-idx">02</span>
+<div class="zt-rank-who">
 <b dir="auto">阿达</b>
-<span class="zt-kind is-res">协调者</span>
+<span>did:zu:ada</span>
 </div>
-<span class="zt-acct-did" dir="ltr">did:zu:ada</span>
+<div class="zt-rank-bars">
+<div class="zt-rank-track" aria-hidden="true">
+<span class="zt-seg zt-seg-base" style="width: 78%;">
+</span>
+<span class="zt-seg zt-seg-grant" style="width: 22%;">
+</span>
 </div>
-<div class="zt-acct-services">
-<div class="zt-svc-cell">
-<span>实时字幕</span>
-<b>—</b>
+<span class="zt-rank-nums">4 小时 · 1 小时 47 分 · 11 次</span>
 </div>
-<div class="zt-svc-cell">
-<span>录音转写</span>
-<b>—</b>
-</div>
-<div class="zt-svc-cell">
-<span>AI 精修</span>
-<b>—</b>
+<button type="button" class="zt-manage-btn">配额</button>
 </div>
 </div>
-<div class="zt-acct-quota">
-<div class="zt-acct-left">
-<b>剩 20 小时</b>
-<span>月度基础 20h</span>
-</div>
-<button type="button" class="zt-manage-btn" aria-expanded="false">分配额度</button>
-</div>
-</div>
-</article>
-</div>
-<p class="zt-empty zt-search-empty">未找到匹配的账号；可直接输入完整 did:zu: 或 did:web: 分配专项额度</p>
 </section>
+</div>
+</div>
 </main>
+</div>
+<div class="zt-sheet-host">
 </div>
 </div>

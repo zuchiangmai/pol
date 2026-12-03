@@ -1,38 +1,53 @@
 <div class="frame zt-frame">
 <div class="zt">
 <main class="zt-main">
-<section class="zt-top">
-<div class="zt-card zt-mine">
-<div class="zt-mine-head">
-<div class="zt-mine-title">
-<h2>我的字幕额度</h2>
-</div>
-<fieldset class="zt-lanes" aria-label="字幕路数折算">
-<button type="button" class="zt-lane-btn is-on" aria-pressed="true" data-lanes="1">1 路 · 1–2 语</button>
-<button type="button" class="zt-lane-btn" aria-pressed="false" data-lanes="3">3 路 · 3–4 语</button>
+<header class="zt-dock-wrap">
+<div class="zt-dock">
+<nav class="zt-view-nav" aria-label="功能界面" style="--zt-nav-count: 2; --zt-nav-idx: 0;">
+<span class="zt-glider zt-view-glider" aria-hidden="true">
+</span>
+<button type="button" class="zt-view-btn is-on" data-view="quota" aria-current="page">
+<span class="zt-idx">01</span>
+<span class="zt-view-lbl">我的额度</span>
+</button>
+<button type="button" class="zt-view-btn" data-view="client">
+<span class="zt-idx">02</span>
+<span class="zt-view-lbl">客户端</span>
+</button>
+</nav>
+<fieldset class="zt-lanes" aria-label="字幕路数折算" style="--zt-lane-idx: 0;">
+<span class="zt-glider zt-lane-glider" aria-hidden="true">
+</span>
+<button type="button" class="zt-lane-btn is-on" aria-pressed="true" data-lanes="1">
+<span class="zt-idx">1L</span>
+<span>1–2 语</span>
+</button>
+<button type="button" class="zt-lane-btn" aria-pressed="false" data-lanes="3">
+<span class="zt-idx">3L</span>
+<span>3–4 语</span>
+</button>
 </fieldset>
 </div>
-<p class="zt-rate-note">单路实时转写或双语互译 · 约 $0.18/小时</p>
+</header>
+<div class="zt-surface" data-surface="loading">
+<div class="zt-stack">
+<section class="zt-glass-card zt-hero-card">
+<div class="zt-swiss-head">
+<div class="zt-swiss-title">
+<span class="zt-kicker">01 / QUOTA HORIZON</span>
+<div class="zt-title-row">
+<h2>我的字幕额度</h2>
+</div>
+</div>
+</div>
 <div class="ui-sec-skel ui-sec-skel-rows" role="status" aria-busy="true" aria-label="ZuTalk">
 <div class="ui-sec-skel-list" aria-hidden="true">
 <i class="ui-skel-row">
 </i>
 </div>
-</div>
-</div>
-<div class="zt-card zt-download">
-<div class="zt-card-body">
-<h2>桌面客户端</h2>
-<p>macOS 实时多语字幕、会议录音与双语精修。用本城身份扫码登录后可使用社区额度。</p>
-<ol class="zt-steps">
-<li>安装并打开 macOS 版 ZuTalk</li>
-<li>在设置中选择本城并扫码登录</li>
-<li>选 1–2 语走 1 路，选 3–4 语自动开 3 路同传</li>
-</ol>
-</div>
-<a class="zt-dl" href="https://github.com/zuchiangmai/ZuTalk/releases/latest" target="_blank" rel="noreferrer">下载 macOS 版</a>
 </div>
 </section>
+</div>
 <div class="ui-sec-skel ui-sec-skel-rows" role="status" aria-busy="true" aria-label="ZuTalk">
 <div class="ui-sec-skel-list" aria-hidden="true">
 <i class="ui-skel-row">
@@ -41,8 +56,11 @@
 </i>
 <i class="ui-skel-row">
 </i>
+</div>
 </div>
 </div>
 </main>
+</div>
+<div class="zt-sheet-host">
 </div>
 </div>

@@ -23,14 +23,18 @@ const lines = (html: string): string => `${html.replace(/></g, ">\n<")}\n`;
 afterEach(() => document.body.replaceChildren());
 
 interface Shape {
+  readonly sub?: string;
   readonly me?: string;
   readonly can?: boolean;
   readonly city?: boolean;
   readonly ready?: boolean;
   readonly empty?: boolean;
+  readonly live?: boolean;
 }
 
-function desk({ me = "", can = false, city = true, empty = false }: Shape): ZutalkDesk {
+const LIVE_DAY = Date.UTC(2026, 10, 18, 9, 0, 0);
+
+function desk({ me = "", can = false, city = true, empty = false, live = false }: Shape): ZutalkDesk {
   const residents = empty ? [] : data.RESIDENTS;
   const residentSet = new Set(residents);
   const grants = empty
@@ -46,17 +50,87 @@ function desk({ me = "", can = false, city = true, empty = false }: Shape): Zuta
     me,
     resident: me !== "" && residentSet.has(me),
     can,
-    served: false,
+    served: live,
     residents,
     activeCents: empty ? 0 : 1000,
     activeRecipients: empty ? 0 : 1,
     mine: {
       cents: mineGrants.reduce((s, g) => s + g.cents, 0),
       count: mineGrants.length,
-      until: mineGrants.reduce((m, g) => Math.max(g.until, m), 0),
+      until: mineGrants.reduce((m, g) => Math.max(m, g.until), 0),
     },
-    liveQuota: null,
-    overview: null,
+    liveQuota: live
+      ? {
+          isResident: true,
+          microsPerSecond: 50,
+          asyncMicrosPerSecond: 28,
+          leftMicros: 12_550_000,
+          totalLimitMicros: 13_600_000,
+          monthlyLimitMicros: 3_600_000,
+          monthlyUsedMicros: 1_050_000,
+          monthlyLeftMicros: 2_550_000,
+          monthResetsAt: LIVE_DAY + 13 * 86_400_000,
+          grantTotalMicros: 10_000_000,
+          grantUsedMicros: 0,
+          grantLeftMicros: 10_000_000,
+          grants: [],
+          sonioxUsed: 6,
+          sonioxLimit: 40,
+          aiUsed: 14,
+          aiLimit: 120,
+          sttReady: true,
+          aiReady: true,
+        }
+      : null,
+    overview:
+      live && can
+        ? {
+            sttReady: true,
+            aiReady: true,
+            microsPerSecond: 50,
+            asyncMicrosPerSecond: 28,
+            residentMonthlyMicros: 3_600_000,
+            monthResetsAt: LIVE_DAY + 13 * 86_400_000,
+            monthLiveSeconds: 32_820,
+            monthLiveMicros: 1_641_000,
+            monthAsyncSeconds: 11_000,
+            monthAsyncMicros: 308_000,
+            monthAiCalls: 30,
+            monthActiveUsers: 2,
+            openLanes: 3,
+            maxOpenLanes: 24,
+            recipientUsage: {
+              "did:zu:bob": {
+                did: "did:zu:bob",
+                grantTotalMicros: 10_000_000,
+                grantUsedMicros: 0,
+                grantLeftMicros: 10_000_000,
+                monthResidentUsedMicros: 1_179_800,
+                liveSeconds: 18_420,
+                liveMicros: 921_000,
+                asyncSeconds: 4_600,
+                asyncMicros: 128_800,
+                aiCalls: 19,
+                openLanes: 3,
+                lastUsedAt: LIVE_DAY,
+              },
+              "did:zu:ada": {
+                did: "did:zu:ada",
+                grantTotalMicros: 0,
+                grantUsedMicros: 0,
+                grantLeftMicros: 0,
+                monthResidentUsedMicros: 899_200,
+                liveSeconds: 14_400,
+                liveMicros: 720_000,
+                asyncSeconds: 6_400,
+                asyncMicros: 179_200,
+                aiCalls: 11,
+                openLanes: 0,
+                lastUsedAt: LIVE_DAY - 3_600_000,
+              },
+            },
+          }
+        : null,
     grants,
     events: new Map(),
   };
@@ -82,7 +156,7 @@ async function screen(shape: Shape, then?: (box: HTMLElement) => void): Promise<
     root.render(
       <ZutalkPage
         {...kit}
-        sub=""
+        sub={shape.sub ?? ""}
         useDesk={hookOf(desk(shape))}
         useStore={hookOf(store)}
         actions={store.actions}
@@ -101,14 +175,16 @@ async function screen(shape: Shape, then?: (box: HTMLElement) => void): Promise<
 
 const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   visitor: () => screen({}),
-  resident: () => screen({ me: "did:zu:bob" }),
-  coordinator: () => screen({ me: "did:zu:ada", can: true }),
+  resident: () => screen({ me: "did:zu:bob", live: true }),
+  client: () => screen({ sub: "client", me: "did:zu:bob" }),
+  coordinator: () => screen({ sub: "pulse", me: "did:zu:ada", can: true, live: true }),
+  accounts: () => screen({ sub: "accounts", me: "did:zu:ada", can: true, live: true }),
   asking: () =>
-    screen({ me: "did:zu:ada", can: true }, (box) => {
+    screen({ sub: "accounts", me: "did:zu:ada", can: true, live: true }, (box) => {
       act(() => (box.querySelector('[data-did="did:zu:bob"] .zt-manage-btn') as HTMLElement).click());
       act(() => (box.querySelector(".zt-row .zt-off") as HTMLElement).click());
     }),
-  empty: () => screen({ me: "did:zu:ada", can: true, empty: true }),
+  empty: () => screen({ sub: "accounts", me: "did:zu:ada", can: true, empty: true }),
   "no-city": () => screen({ city: false }),
   reading: () => screen({ city: false, ready: false }),
 };
