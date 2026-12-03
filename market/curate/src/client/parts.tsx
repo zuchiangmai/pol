@@ -18,21 +18,6 @@ export function reviewStatusBadge(t: T, status: FormReviewStatus): { text: strin
   return { text: t("待审核", { $ctx: "状态：等待审核" }), cls: "wait" };
 }
 
-export function CopyApplyLinkButton({ k }: { readonly k: Kit }): ReactNode {
-  const { t } = k;
-  const copy = k.run(async () => {
-    const url = k.a.publicUrl("/events/host-apply");
-    if (await k.a.copyText(url)) k.toast(t("已复制"));
-    else k.toast(t("复制失败"), true);
-  });
-  return (
-    <button type="button" className="cu-b sm ghost" onClick={copy}>
-      <Ico name="link" size={16} />
-      {t("申请链接")}
-    </button>
-  );
-}
-
 export const titleOf = (t: T, e: CurateEvent): string => e.title || t("未命名");
 export const hostName = (k: Kit, e: CurateEvent): string => {
   if (e.src) return e.src.host || e.src.group;

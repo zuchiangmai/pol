@@ -1,5 +1,6 @@
 import { cell, type Source } from "@pol/app-kit";
 import { shortName } from "@pol/contract/names";
+import { qrFigure } from "@pol/contract/view";
 import type { NameService } from "@pol/names";
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
@@ -70,6 +71,51 @@ const device: CurateDevice = {
   async copyText(text) {
     try {
       await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      return false;
+    }
+  },
+  async saveQrImage(title, label, url) {
+    try {
+      const fig = qrFigure(url);
+      const canvas = document.createElement("canvas");
+      canvas.width = 600;
+      canvas.height = 720;
+      const g = canvas.getContext("2d");
+      if (!g) return false;
+      g.fillStyle = "#ffffff";
+      g.fillRect(0, 0, canvas.width, canvas.height);
+      g.fillStyle = "#111827";
+      g.textAlign = "center";
+      g.font = "700 26px system-ui, -apple-system, sans-serif";
+      g.fillText(Array.from(title.trim()).slice(0, 20).join(""), 300, 74);
+      g.fillStyle = "#6b7280";
+      g.font = "600 18px system-ui, -apple-system, sans-serif";
+      g.fillText(label, 300, 112);
+      const qrBox = 380;
+      const cellPx = Math.max(4, Math.floor(qrBox / Math.max(1, fig.size)));
+      const side = fig.size * cellPx;
+      const ox = Math.floor((canvas.width - side) / 2);
+      const oy = 152;
+      g.save();
+      g.translate(ox, oy);
+      g.scale(cellPx, cellPx);
+      g.fillStyle = "#111827";
+      g.fill(new Path2D(fig.path));
+      g.restore();
+      g.fillStyle = "#6b7280";
+      g.font = "500 15px ui-monospace, Menlo, monospace";
+      g.fillText(url.replace(/^https?:\/\//, "").slice(0, 48), 300, oy + side + 54);
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+      if (!blob) return false;
+      const href = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      const safeName = `${title}-${label}`.replace(/[\\/:*?"<>|]+/g, "-").trim() || "qr";
+      a.href = href;
+      a.download = `${safeName}.png`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(href), 1000);
       return true;
     } catch {
       return false;

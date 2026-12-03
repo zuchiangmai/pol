@@ -1,4 +1,6 @@
 import {
+  defaultEventFeedbackDef,
+  defaultHostApplyDef,
   type EventFeedbackSummary,
   type FoldedFormEntry,
   type FormReviewStatus,
@@ -6,18 +8,48 @@ import {
   recordSlug,
   resolveRecordSlug,
 } from "@pol/app-kit";
+import { isSafeInternalRoute, withFrom } from "@pol/contract/routes";
 import { fmt } from "@pol/ui/helpers";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { Qr } from "@pol/ui-kit/figures";
+import { Switch } from "@pol/ui-kit/switch";
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import type { CurateEvent } from "../model.ts";
 import { Ico, Mark } from "./icons.tsx";
 import type { Kit } from "./kit.ts";
-import { dayLabel, wall } from "./lib/ev.ts";
-import { CopyApplyLinkButton, contactLine, Find, Head, reviewStatusBadge, titleOf } from "./parts.tsx";
+import { clock, dayLabel, gmt, wall } from "./lib/ev.ts";
+import { contactLine, Find, Head, hostName, reviewStatusBadge, startOf, titleOf } from "./parts.tsx";
 
 const fmtScore = (val: number | null): string => (val === null ? "—" : val.toFixed(1));
 
-/** Coordinator and curator directory for external hosts and standalone inquiries (`/curate/<city>/hosts`). */
+const entryAverage = (entry: FoldedFormEntry): string => {
+  let sum = 0;
+  let n = 0;
+  for (const key of ["overall", "communication", "support"] as const) {
+    const v = entry.answers[key];
+    if (typeof v === "number" && Number.isFinite(v)) {
+      sum += v;
+      n += 1;
+    }
+  }
+  return n > 0 ? (sum / n).toFixed(1) : "—";
+};
+
+const emptySummary = (target: string): EventFeedbackSummary => ({
+  target,
+  count: 0,
+  pendingCount: 0,
+  averages: { overall: null, communication: null, support: null },
+  entries: [],
+});
+
+const safeWithFrom = (path: string, from: string): string =>
+  isSafeInternalRoute(path) && isSafeInternalRoute(from) ? withFrom(path, from) : path;
+
+/** Coordinator and curator directory for external hosts and standalone inquiries (`/curate/hosts`). */
 export function ApplicationsView({ k, item }: { readonly k: Kit; readonly item: string }): ReactNode {
   const { t, c, forms } = k;
+  const applyOpenId = useId();
+  const [togglingApply, setTogglingApply] = useState(false);
   const filter = k.useStore((s) => s.appFilter);
   const setFilter = k.ui.setAppFilter;
   const query = k.useStore((s) => s.appQuery);
@@ -58,14 +90,60 @@ export function ApplicationsView({ k, item }: { readonly k: Kit; readonly item: 
   const next = idx >= 0 && idx + 1 < list.length ? (list[idx + 1] ?? null) : null;
   const basePath = `${k.base}/hosts`;
 
+  const baseApplyDef = defaultHostApplyDef(c.id);
+  const resolvedApplyDef = forms.defs.get(baseApplyDef.id) ?? baseApplyDef;
+  const applyHref = safeWithFrom("/events/host-apply", picked ? `${basePath}/${appSlug(picked)}` : basePath);
+
+  const copyApplyLink = k.run(async () => {
+    const url = k.a.publicUrl("/events/host-apply");
+    if (await k.a.copyText(url)) k.toast(t("已复制"));
+    else k.toast(t("复制失败"), true);
+  });
+
+  const toggleApplyOpen = (nextOpen: boolean): void => {
+    void k.run(async () => {
+      setTogglingApply(true);
+      try {
+        await k.a.setFormOpen(resolvedApplyDef, nextOpen);
+        k.toast(nextOpen ? t("已开启申请") : t("已关闭申请"));
+      } finally {
+        setTogglingApply(false);
+      }
+    })();
+  };
+
   return (
     <>
       <Head title={t("发起人")} sub={pendingCount ? t("{n} 人待审核", { n: pendingCount }) : null}>
         <div className="cu-form-headacts">
-          <CopyApplyLinkButton k={k} />
+          <a className="cu-b sm ghost" href={applyHref}>
+            {t("申请表")}
+          </a>
+          <button type="button" className="cu-b sm ghost" onClick={copyApplyLink}>
+            <Ico name="link" size={16} />
+            {t("复制链接")}
+          </button>
+          <button
+            type="button"
+            className="cu-b sm"
+            onClick={() => k.open({ kind: "host-qr", from: picked ? `${basePath}/${appSlug(picked)}` : basePath })}
+          >
+            <Ico name="qr" size={16} />
+            {t("二维码")}
+          </button>
         </div>
         {all.length > 0 ? <Find t={t} q={query} setQ={setQuery} label={t("搜索发起人或联系方式")} /> : null}
       </Head>
+
+      <div className="cu-card cu-policy">
+        <div className="cu-policy-t">
+          <label htmlFor={applyOpenId}>
+            {t("开放申请")}
+            {!resolvedApplyDef.open ? <span className="cu-fb-shut"> · {t("已关闭")}</span> : null}
+          </label>
+        </div>
+        <Switch id={applyOpenId} disabled={k.closed || togglingApply} checked={resolvedApplyDef.open} onCheckedChange={toggleApplyOpen} />
+      </div>
 
       {all.length > 0 ? (
         <div className="cu-chips">
@@ -129,7 +207,7 @@ export function ApplicationsView({ k, item }: { readonly k: Kit; readonly item: 
               </ul>
             </div>
           ) : (
-            <p className="cu-empty">{needle ? t("未找到匹配的发起人") : t("暂无外部发起人，可复制申请链接分享给意向发起人")}</p>
+            <p className="cu-empty">{needle ? t("未找到匹配的发起人") : t("暂无外部发起人")}</p>
           )}
         </div>
         {picked ? (
@@ -332,79 +410,128 @@ function ApplicationDrawer({
   );
 }
 
-/** Curate summary dashboard for post-event feedback ratings, response counts, and comments (`/curate/<city>/feedback`) (#4). */
+interface FeedbackRow {
+  readonly target: string;
+  readonly ev: CurateEvent | undefined;
+  readonly summary: EventFeedbackSummary;
+}
+
+/** Curate dashboard for all city events' feedback links, QR codes, switches, and submitted ratings (`/curate/feedback`). */
 export function FeedbackView({ k, item }: { readonly k: Kit; readonly item: string }): ReactNode {
   const { t, evs, forms } = k;
+  const filter = k.useStore((s) => s.feedbackFilter);
+  const setFilter = k.ui.setFeedbackFilter;
   const query = k.useStore((s) => s.feedbackQuery);
   const setQuery = k.ui.setFeedbackQuery;
   const byId = useMemo(() => new Map(evs.map((e) => [e.id, e])), [evs]);
   const needle = query.trim().toLowerCase();
 
-  const summaries = useMemo(() => {
-    if (!needle) return forms.feedback;
-    return forms.feedback.filter((summary) => {
-      const ev = byId.get(summary.target);
-      const title = ev?.title ?? summary.target;
-      const hosts = (ev?.hosts ?? []).map((h) => k.nameOf(h)).join(" ");
-      return `${title} ${hosts} ${summary.target}`.toLowerCase().includes(needle);
-    });
-  }, [forms.feedback, needle, byId, k]);
+  const allRows = useMemo((): readonly FeedbackRow[] => {
+    const summaryByTarget = new Map(forms.feedback.map((s) => [s.target, s]));
+    const activeEvs = evs.filter((e) => !e.archived && e.review !== "no").sort((a, b) => b.start - a.start || a.id.localeCompare(b.id));
+    const seen = new Set(activeEvs.map((e) => e.id));
+    const rows: FeedbackRow[] = activeEvs.map((ev) => ({
+      target: ev.id,
+      ev,
+      summary: summaryByTarget.get(ev.id) ?? emptySummary(ev.id),
+    }));
+    for (const s of forms.feedback) {
+      if (!seen.has(s.target)) rows.push({ target: s.target, ev: byId.get(s.target), summary: s });
+    }
+    return rows;
+  }, [evs, forms.feedback, byId]);
 
-  const fbCodes = useMemo(() => recordCodeMap([...evs.map((e) => e.id), ...forms.feedback.map((x) => x.target)]), [evs, forms.feedback]);
+  const searched = useMemo(() => {
+    if (!needle) return allRows;
+    return allRows.filter((row) => {
+      const title = row.ev ? titleOf(t, row.ev) : row.target;
+      const hosts = (row.ev?.hosts ?? []).map((h) => k.nameOf(h)).join(" ");
+      const place = row.ev?.place ?? "";
+      return `${title} ${hosts} ${place} ${row.target}`.toLowerCase().includes(needle);
+    });
+  }, [allRows, needle, k, t]);
+
+  const counts = useMemo(() => {
+    const has = searched.filter((r) => r.summary.count > 0).length;
+    return { all: searched.length, has, none: searched.length - has };
+  }, [searched]);
+
+  const list = useMemo(
+    () =>
+      filter === "has"
+        ? searched.filter((r) => r.summary.count > 0)
+        : filter === "none"
+          ? searched.filter((r) => r.summary.count === 0)
+          : searched,
+    [searched, filter],
+  );
+
+  const fbCodes = useMemo(() => recordCodeMap([...evs.map((e) => e.id), ...allRows.map((x) => x.target)]), [evs, allRows]);
   const fbSlug = (target: string): string => recordSlug(target, byId.get(target)?.title ?? "", fbCodes);
   const picked = item
     ? resolveRecordSlug(
         item,
-        forms.feedback,
+        allRows,
         (x) => x.target,
         (x) => byId.get(x.target)?.title ?? "",
         fbCodes,
       )
     : undefined;
   const basePath = `${k.base}/feedback`;
-  const idx = picked ? summaries.findIndex((x) => x.target === picked.target) : -1;
-  const prev = idx > 0 ? (summaries[idx - 1] ?? null) : null;
-  const next = idx >= 0 && idx + 1 < summaries.length ? (summaries[idx + 1] ?? null) : null;
+  const idx = picked ? list.findIndex((x) => x.target === picked.target) : -1;
+  const prev = idx > 0 ? (list[idx - 1] ?? null) : null;
+  const next = idx >= 0 && idx + 1 < list.length ? (list[idx + 1] ?? null) : null;
 
   return (
     <>
-      <Head title={t("反馈")} sub={forms.feedback.length ? t("已有 {n} 场收到反馈", { n: forms.feedback.length }) : null}>
-        {forms.feedback.length > 0 ? <Find t={t} q={query} setQ={setQuery} label={t("搜索活动或发起人")} /> : null}
-      </Head>
+      <Head title={t("反馈")}>{allRows.length > 0 ? <Find t={t} q={query} setQ={setQuery} label={t("搜索活动")} /> : null}</Head>
+
+      {allRows.length > 0 ? (
+        <div className="cu-chips">
+          {(
+            [
+              ["all", t("全部"), counts.all],
+              ["has", t("有反馈"), counts.has],
+              ["none", t("无反馈"), counts.none],
+            ] as const
+          ).map(([key, label, n]) => (
+            <button
+              key={key}
+              type="button"
+              className={`cu-chip${filter === key ? " on" : ""}`}
+              aria-pressed={filter === key}
+              onClick={() => setFilter(key)}
+            >
+              {label}
+              <i>{fmt.number(n)}</i>
+            </button>
+          ))}
+        </div>
+      ) : null}
 
       <div className="cu-split" data-item={picked ? "1" : ""}>
         <div className="cu-listcol">
-          {summaries.length > 0 ? (
+          {list.length > 0 ? (
             <div className="cu-card cu-flush">
               <ul className="cu-rows cu-pad">
-                {summaries.map((summary) => {
-                  const ev = byId.get(summary.target);
-                  const title = ev?.title ?? summary.target;
-                  const meta = ev
-                    ? `${dayLabel(wall(ev.start, ev.tz))} · ${(ev.hosts.length ? ev.hosts : [ev.host]).map((h) => k.nameOf(h)).join(" · ")}`
-                    : "";
+                {list.map((row) => {
+                  const title = row.ev ? titleOf(t, row.ev) : row.target;
+                  const time = row.ev ? startOf(row.ev) : "";
+                  const overall = row.summary.averages.overall;
                   return (
-                    <li key={summary.target}>
+                    <li key={row.target}>
                       <a
-                        href={`${basePath}/${fbSlug(summary.target)}`}
-                        className={`cu-rowlink${picked?.target === summary.target ? " on" : ""}`}
-                        aria-current={picked?.target === summary.target ? "page" : undefined}
+                        href={`${basePath}/${fbSlug(row.target)}`}
+                        className={`cu-rowlink${picked?.target === row.target ? " on" : ""}`}
+                        aria-current={picked?.target === row.target ? "page" : undefined}
                       >
-                        <span className="cu-ico">
-                          <Ico name="star" size={19} />
-                        </span>
                         <span className="grow">
                           <b dir="auto">{title}</b>
-                          <span className="m cu-wrap">
-                            {meta ? `${meta} · ` : ""}
-                            {t("整体 {overall} · 沟通 {comm} · 支持 {support}", {
-                              overall: fmtScore(summary.averages.overall),
-                              comm: fmtScore(summary.averages.communication),
-                              support: fmtScore(summary.averages.support),
-                            })}
-                          </span>
+                          {time ? <span className="m">{time}</span> : null}
                         </span>
-                        <span className="cu-tag">{t("{n} 份反馈", { n: summary.count })}</span>
+                        <span className={overall !== null ? "cu-fb-rate on" : "cu-fb-rate"}>
+                          {overall !== null ? `★ ${overall.toFixed(1)}` : "—"}
+                        </span>
                         <Ico name="go" size={16} />
                       </a>
                     </li>
@@ -413,21 +540,10 @@ export function FeedbackView({ k, item }: { readonly k: Kit; readonly item: stri
               </ul>
             </div>
           ) : (
-            <p className="cu-empty">{needle ? t("未找到匹配的活动反馈") : t("暂无活动后反馈，可在活动详情或管理页复制反馈表链接收集")}</p>
+            <p className="cu-empty">{needle ? t("未找到相关的活动") : t("暂无活动")}</p>
           )}
         </div>
-        {picked ? (
-          <FeedbackDrawer
-            k={k}
-            summary={picked}
-            title={byId.get(picked.target)?.title ?? picked.target}
-            hosts={(byId.get(picked.target)?.hosts ?? []).map((h) => k.nameOf(h)).join(" · ")}
-            close={basePath}
-            slugOf={fbSlug}
-            prev={prev}
-            next={next}
-          />
-        ) : null}
+        {picked ? <FeedbackDrawer k={k} row={picked} close={basePath} codes={fbCodes} slugOf={fbSlug} prev={prev} next={next} /> : null}
       </div>
     </>
   );
@@ -435,31 +551,82 @@ export function FeedbackView({ k, item }: { readonly k: Kit; readonly item: stri
 
 function FeedbackDrawer({
   k,
-  summary,
-  title,
-  hosts,
+  row,
   close,
+  codes,
   slugOf,
   prev,
   next,
 }: {
   readonly k: Kit;
-  readonly summary: EventFeedbackSummary;
-  readonly title: string;
-  readonly hosts: string;
+  readonly row: FeedbackRow;
   readonly close: string;
+  readonly codes: ReadonlyMap<string, string>;
   readonly slugOf: (target: string) => string;
-  readonly prev: EventFeedbackSummary | null;
-  readonly next: EventFeedbackSummary | null;
+  readonly prev: FeedbackRow | null;
+  readonly next: FeedbackRow | null;
 }): ReactNode {
   const { t } = k;
+  const fbOpenId = useId();
+  const [toggling, setToggling] = useState(false);
+  const { ev, summary, target } = row;
+  const title = ev ? titleOf(t, ev) : target;
+  const slug = slugOf(target);
+  const drawerPath = `${close}/${slug}`;
+  const fbPath = `/events/${slug}/feedback`;
+  const fbUrl = k.a.publicUrl(fbPath);
+  const shortUrl = fbUrl.replace(/^https?:\/\//, "");
+  const fbHref = safeWithFrom(fbPath, drawerPath);
+
+  const baseDef = defaultEventFeedbackDef(target, title);
+  const resolvedDef = k.forms.defs.get(baseDef.id) ?? baseDef;
+
+  const eventDetailHref = ev
+    ? `${k.base}/${ev.review === "wait" ? "inbox" : ev.review === "no" ? "returned" : "calendar"}/${recordSlug(ev.id, ev.title, codes)}`
+    : "";
+
+  const timeLine = useMemo(() => {
+    if (!ev) return "";
+    const w0 = wall(ev.start, ev.tz);
+    const w1 = ev.end ? wall(ev.end, ev.tz) : null;
+    return `${dayLabel(w0)} ${clock(w0)}${w1 ? ` – ${w1.key === w0.key ? "" : `${dayLabel(w1)} `}${clock(w1)}` : ""} ${gmt(ev.start, ev.tz)}`;
+  }, [ev]);
+
+  const metaLine = useMemo(() => {
+    if (!ev) return "";
+    const hosts = ev.src ? hostName(k, ev) : (ev.hosts.length ? ev.hosts : [ev.host]).map((h) => k.nameOf(h)).join("、");
+    const going = ev.going.size ? t("{n} 人报名", { n: ev.going.size }) : "";
+    return [ev.place, hosts, going].filter(Boolean).join(" · ");
+  }, [ev, k, t]);
+
   const copyFeedback = k.run(async () => {
-    const url = k.a.publicUrl(`/events/${slugOf(summary.target)}/feedback`);
-    if (await k.a.copyText(url)) k.toast(t("已复制"));
+    if (await k.a.copyText(fbUrl)) k.toast(t("已复制"));
     else k.toast(t("复制失败"), true);
   });
 
-  const step = (x: EventFeedbackSummary | null, label: string, icon: "up" | "down"): ReactNode =>
+  const openQr = (): void =>
+    k.open({
+      kind: "qr",
+      title,
+      slug,
+      mode: "feedback",
+      from: drawerPath,
+      allowEventMode: ev !== undefined,
+    });
+
+  const toggleOpen = (nextOpen: boolean): void => {
+    void k.run(async () => {
+      setToggling(true);
+      try {
+        await k.a.setFormOpen(resolvedDef, nextOpen);
+        k.toast(nextOpen ? t("已开启反馈") : t("已关闭反馈"));
+      } finally {
+        setToggling(false);
+      }
+    })();
+  };
+
+  const step = (x: FeedbackRow | null, label: string, icon: "up" | "down"): ReactNode =>
     x ? (
       <a className="cu-ib" href={`${close}/${slugOf(x.target)}`} aria-label={label} title={label}>
         <Ico name={icon} size={18} />
@@ -479,19 +646,28 @@ function FeedbackDrawer({
           data-up=""
           aria-label={t("关闭")}
           title={t("关闭")}
-          onClick={(ev) => {
-            if (ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
-            ev.preventDefault();
+          onClick={(evClick) => {
+            if (
+              evClick.defaultPrevented ||
+              evClick.metaKey ||
+              evClick.ctrlKey ||
+              evClick.shiftKey ||
+              evClick.altKey ||
+              evClick.button !== 0
+            )
+              return;
+            evClick.preventDefault();
             if (k.up) k.up(close);
             else k.go(close);
           }}
         >
           <Ico name="x" size={18} />
         </a>
-        <button type="button" className="cu-b sm ghost" onClick={copyFeedback}>
-          <Ico name="link" size={16} />
-          {t("复制反馈链接")}
-        </button>
+        {eventDetailHref ? (
+          <a className="cu-b sm ghost" href={eventDetailHref}>
+            {t("活动详情")}
+          </a>
+        ) : null}
         <span className="grow" />
         {step(prev, t("上一场"), "up")}
         {step(next, t("下一场"), "down")}
@@ -501,62 +677,97 @@ function FeedbackDrawer({
           <h2 className="cu-dtitle" dir="auto">
             {title}
           </h2>
-          <p className="cu-sub">
-            {hosts ? `${hosts} · ` : ""}
-            {t("{n} 份反馈", { n: summary.count })}
-          </p>
+          {timeLine ? <p className="cu-sub cu-fb-meta">{timeLine}</p> : null}
+          {metaLine ? (
+            <p className="cu-sub cu-fb-meta" dir="auto">
+              {metaLine}
+            </p>
+          ) : null}
+        </div>
+
+        <div className="cu-fb-share">
+          <div className="cu-fb-share-main">
+            <button type="button" className="cu-qr-thumb" aria-label={t("二维码")} title={t("二维码")} onClick={openQr}>
+              <Qr value={fbUrl} className="cu-qr-svg" />
+            </button>
+            <div className="cu-fb-share-acts">
+              <a className="cu-fb-url" href={fbHref} title={fbUrl}>
+                <span>{shortUrl}</span>
+                <Ico name="open" size={14} />
+              </a>
+              <div className="cu-inline">
+                <a className="cu-b sm primary" href={fbHref}>
+                  {t("打开表单")}
+                </a>
+                <button type="button" className="cu-b sm ghost" onClick={copyFeedback}>
+                  {t("复制链接")}
+                </button>
+                <button type="button" className="cu-b sm ghost" onClick={openQr}>
+                  {t("二维码")}
+                </button>
+              </div>
+            </div>
+          </div>
+          {k.closed ? null : (
+            <div className="cu-fb-toggle">
+              <label htmlFor={fbOpenId}>
+                {t("接收反馈")}
+                {!resolvedDef.open ? <span className="cu-fb-shut"> · {t("已关闭")}</span> : null}
+              </label>
+              <Switch id={fbOpenId} disabled={toggling} checked={resolvedDef.open} onCheckedChange={toggleOpen} />
+            </div>
+          )}
         </div>
 
         <dl className="cu-fb-stats">
           <div>
-            <dt>{t("整体体验")}</dt>
+            <dt>{t("整体")}</dt>
             <dd>{fmtScore(summary.averages.overall)}</dd>
           </div>
           <div>
-            <dt>{t("团队沟通")}</dt>
+            <dt>{t("沟通")}</dt>
             <dd>{fmtScore(summary.averages.communication)}</dd>
           </div>
           <div>
-            <dt>{t("现场支持")}</dt>
+            <dt>{t("支持")}</dt>
             <dd>{fmtScore(summary.averages.support)}</dd>
           </div>
         </dl>
 
-        <ul className="cu-fb-list">
-          {summary.entries.map((entry) => {
-            const highlights = typeof entry.answers.highlights === "string" ? entry.answers.highlights : "";
-            const issues = typeof entry.answers.issues === "string" ? entry.answers.issues : "";
-            return (
-              <li key={entry.id} className="cu-fb-item">
-                <div className="cu-fb-top">
-                  <Mark id={entry.by} size={26} />
-                  <b className="grow">{k.nameOf(entry.by)}</b>
-                  {entry.pending ? <i className="cu-tag">{t("未发送")}</i> : null}
-                  <span className="cu-sub">{fmt.dateTime(entry.at)}</span>
-                </div>
-                <p className="cu-fb-scores">
-                  {t("整体 {o} · 沟通 {c} · 支持 {s}", {
-                    o: String(entry.answers.overall ?? "—"),
-                    c: String(entry.answers.communication ?? "—"),
-                    s: String(entry.answers.support ?? "—"),
-                  })}
-                </p>
-                {highlights ? (
-                  <p className="cu-fb-txt" dir="auto">
-                    <span>{t("亮点")}：</span>
-                    {highlights}
-                  </p>
-                ) : null}
-                {issues ? (
-                  <p className="cu-fb-txt" dir="auto">
-                    <span>{t("待解决问题")}：</span>
-                    {issues}
-                  </p>
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
+        {summary.entries.length === 0 ? (
+          <p className="cu-fb-none">{t("暂无反馈")}</p>
+        ) : (
+          <div className="cu-fb-sec">
+            <div className="cu-fb-cnt">{t("{n} 条反馈", { n: summary.count })}</div>
+            <ul className="cu-fb-list">
+              {summary.entries.map((entry, entryIdx) => {
+                const highlights = typeof entry.answers.highlights === "string" ? entry.answers.highlights : "";
+                const issues = typeof entry.answers.issues === "string" ? entry.answers.issues : "";
+                const preview = [highlights, issues ? `${t("建议")}：${issues}` : ""].filter(Boolean).join(" · ") || t("已评分");
+                return (
+                  <li key={entry.id}>
+                    <button
+                      type="button"
+                      className="cu-fb-card"
+                      onClick={() => k.open({ kind: "comment", title, entries: summary.entries, index: entryIdx })}
+                    >
+                      <span className="cu-fb-top">
+                        <Mark id={entry.by} size={24} />
+                        <b className="grow">{k.nameOf(entry.by)}</b>
+                        {entry.pending ? <i className="cu-tag">{t("未发送")}</i> : null}
+                        <span className="cu-fb-entry-score">★ {entryAverage(entry)}</span>
+                        <Ico name="go" size={14} />
+                      </span>
+                      <span className="cu-fb-preview" dir="auto">
+                        {preview}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
       </div>
     </aside>
   );

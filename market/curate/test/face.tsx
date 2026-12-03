@@ -109,6 +109,7 @@ function parts(s: Setting) {
   const device: CurateDevice = {
     publicUrl: (path) => new URL(path, "http://localhost:3000/").href,
     copyText: async () => true,
+    saveQrImage: async () => true,
     ...s.device,
   };
   const kit = standardKit({
