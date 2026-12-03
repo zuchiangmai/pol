@@ -109,7 +109,44 @@ describe("CityServiceHub unified vault & multi-provider failover", () => {
     expect(snap.powers).toEqual(["social", "echo"]);
   });
 
-  test("fails over from exhausted primary provider (402) to secondary provider and marks primary empty", async () => {
+  test("default routes never silently cross-bill OpenRouter when DeepSeek is keyed and fails", async () => {
+    const root = makeTempDir();
+    const calls: string[] = [];
+    const fakeFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      calls.push(url);
+      if (url.includes("api.deepseek.com/chat/completions")) {
+        return new Response(JSON.stringify({ error: { message: "Insufficient Balance" } }), { status: 402 });
+      }
+      if (url.includes("api.deepseek.com/user/balance")) {
+        return new Response(JSON.stringify({ is_available: false, balance_infos: [{ total_balance: "0.00", currency: "CNY" }] }), {
+          status: 200,
+        });
+      }
+      return new Response("{}", { status: 200 });
+    };
+
+    const hub = new CityServiceHub({
+      root,
+      city: "did:zu:zuchiangmai",
+      env: {
+        DEEPSEEK_API_KEY: "ds-host-key",
+        OPENROUTER_API_KEY: "or-badge-key",
+      },
+      fetcher: fakeFetch,
+    });
+
+    expect(hub.aiChain("main")).toEqual([{ provider: "deepseek", model: "deepseek-flash" }]);
+    await expect(hub.chat({ messages: [{ role: "user", content: "Summarize" }] })).rejects.toThrow();
+    expect(hub.providerSnapshot("deepseek").status).toBe("empty");
+    expect(hub.hasUsableKey("deepseek")).toBe(false);
+    expect(hub.hasConfiguredKey("deepseek")).toBe(true);
+    expect(hub.aiChain("main")).toEqual([]);
+    await expect(hub.chat({ messages: [{ role: "user", content: "Retry" }] })).rejects.toThrow(/no balance/i);
+    expect(calls.some((u) => u.includes("openrouter.ai"))).toBe(false);
+  });
+
+  test("fails over from exhausted primary provider (402) when coordinator explicitly configures a fallback", async () => {
     const root = makeTempDir();
     const calls: string[] = [];
     const fakeFetch: typeof fetch = async (input) => {
@@ -140,6 +177,13 @@ describe("CityServiceHub unified vault & multi-provider failover", () => {
       },
       fetcher: fakeFetch,
     });
+    hub.saveRoutes({
+      ...defaultCityRoutes(),
+      ai: {
+        main: { provider: "deepseek", model: "deepseek-flash" },
+        fallbacks: [{ provider: "openrouter", model: "anthropic/claude-sonnet-4.6", zdr: true }],
+      },
+    });
 
     const answer = await hub.chat({
       messages: [{ role: "user", content: "Summarize event" }],
@@ -149,6 +193,90 @@ describe("CityServiceHub unified vault & multi-provider failover", () => {
     expect(answer.provider).toBe("OpenRouter");
     expect(hub.providerSnapshot("deepseek").status).toBe("empty");
     expect(hub.providerSnapshot("openrouter").status).toBe("ok");
+    expect(hub.aiChain("main")).toEqual([{ provider: "openrouter", model: "anthropic/claude-sonnet-4.6", zdr: true }]);
+  });
+
+  test("startProbes populates startup balances for configured providers and re-probes topped-up empty keys", async () => {
+    const root = makeTempDir();
+    let dsAvailable = false;
+    const fakeFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.includes("api.deepseek.com/user/balance")) {
+        return new Response(
+          JSON.stringify({
+            is_available: dsAvailable,
+            balance_infos: [{ total_balance: dsAvailable ? "68.69" : "0.00", currency: "CNY" }],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes("openrouter.ai/api/v1/key")) {
+        return new Response(JSON.stringify({ data: { limit_remaining: 1.994392 } }), { status: 200 });
+      }
+      return new Response("{}", { status: 200 });
+    };
+
+    const hub = new CityServiceHub({
+      root,
+      city: "did:zu:zuchiangmai",
+      probeMs: 60_000,
+      env: {
+        DEEPSEEK_API_KEY: "ds-host-key",
+        OPENROUTER_API_KEY: "or-badge-key",
+      },
+      fetcher: fakeFetch,
+    });
+
+    const stop = hub.startProbes();
+    try {
+      await new Promise((r) => setTimeout(r, 30));
+      expect(hub.providerSnapshot("deepseek")).toMatchObject({ status: "empty", balance: "0.00", currency: "CNY" });
+      expect(hub.providerSnapshot("openrouter")).toMatchObject({ status: "ok", balance: "1.994392", currency: "USD" });
+      expect(hub.hasUsableKey("deepseek")).toBe(false);
+
+      dsAvailable = true;
+      await hub.probe();
+      expect(hub.providerSnapshot("deepseek")).toMatchObject({ status: "ok", balance: "68.69", currency: "CNY" });
+      expect(hub.hasUsableKey("deepseek")).toBe(true);
+    } finally {
+      stop();
+    }
+  });
+
+  test("sends DeepSeek user_id and retries with reasoning_effort=low on 400", async () => {
+    const root = makeTempDir();
+    const bodies: Array<Record<string, unknown>> = [];
+    const fakeFetch: typeof fetch = async (_input, init) => {
+      const parsed = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      bodies.push(parsed);
+      if (bodies.length === 1) {
+        return new Response(JSON.stringify({ error: { message: "unknown field thinking" } }), { status: 400 });
+      }
+      return new Response(
+        JSON.stringify({
+          model: "deepseek-flash",
+          choices: [{ message: { content: "ok" }, finish_reason: "stop" }],
+          usage: { total_tokens: 10 },
+        }),
+        { status: 200 },
+      );
+    };
+
+    const hub = new CityServiceHub({
+      root,
+      city: "did:zu:testcity",
+      env: { DEEPSEEK_API_KEY: "ds-key" },
+      fetcher: fakeFetch,
+    });
+
+    const ans = await hub.chat({ messages: [{ role: "user", content: "hi" }], user: "anon-hash-1" });
+    expect(ans.text).toBe("ok");
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0]?.user_id).toBe("anon-hash-1");
+    expect(bodies[0]?.user).toBeUndefined();
+    expect(bodies[0]?.thinking).toEqual({ type: "disabled" });
+    expect(bodies[1]?.user_id).toBe("anon-hash-1");
+    expect(bodies[1]?.reasoning_effort).toBe("low");
   });
 
   test("supports custom OpenAI-compatible endpoints persisted in routes without exposing raw keys", async () => {

@@ -3,7 +3,7 @@ import { open } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SvcFailure } from "@pol/host";
-import { KeyState, usageBook, type Who } from "@pol/svc-kit";
+import { CityServiceHub, defaultCityRoutes, KeyState, usageBook, type Who } from "@pol/svc-kit";
 import {
   type Audio,
   audioOf,
@@ -15,6 +15,7 @@ import {
   sttProvider,
   type Token,
   type Transcriber,
+  whisper,
 } from "@pol/svc-stt";
 import { Cid, DRISL, RAW } from "@pol/zu";
 import { expect, test } from "vitest";
@@ -298,6 +299,81 @@ test("a blob file goes out as a stream from the open file, and is closed once", 
     await a.close();
     await a.close();
     await expect(file.stat()).rejects.toThrow();
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("whisper transcribes multipart audio for Groq verbose_json and OpenAI json models", async () => {
+  const captured: Array<{ url: string; model: string; fmt: string; lang: string | null; fileName: string; bytes: Uint8Array }> = [];
+  const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    const headers = new Headers(init?.headers);
+    const raw = new Uint8Array(await new Response(init?.body as BodyInit).arrayBuffer());
+    const form = await new Response(raw, { headers: { "content-type": headers.get("content-type") ?? "" } }).formData();
+    const file = form.get("file") as File;
+    captured.push({
+      url,
+      model: String(form.get("model") ?? ""),
+      fmt: String(form.get("response_format") ?? ""),
+      lang: form.get("language") === null ? null : String(form.get("language")),
+      fileName: file.name,
+      bytes: new Uint8Array(await file.arrayBuffer()),
+    });
+    if (url.includes("api.groq.com")) {
+      return new Response(
+        JSON.stringify({
+          text: "hello world",
+          segments: [
+            { text: "hello ", start: 0.1, end: 0.5 },
+            { text: "world", start: 0.5, end: 1.2 },
+          ],
+        }),
+      );
+    }
+    return new Response(JSON.stringify({ text: "你好世界" }));
+  }) as typeof fetch;
+
+  const groqDriver = whisper("Groq", "https://api.groq.com/openai/v1", "whisper-large-v3-turbo", { waitMs: 10_000, fetcher });
+  const groqTokens = await groqDriver.transcribe(audioOf(audio), "audio/wav", ["zh"], "gsk-secret");
+  expect(groqTokens).toEqual([
+    { text: "hello ", start: 100, end: 500 },
+    { text: "world", start: 500, end: 1200 },
+  ]);
+  expect(captured[0]).toMatchObject({
+    url: "https://api.groq.com/openai/v1/audio/transcriptions",
+    model: "whisper-large-v3-turbo",
+    fmt: "verbose_json",
+    lang: "zh",
+    fileName: "recording.wav",
+  });
+  expect(captured[0]?.bytes).toEqual(audio);
+
+  const openaiDriver = whisper("OpenAI", "https://api.openai.com/v1", "gpt-4o-mini-transcribe", { waitMs: 10_000, fetcher });
+  const oaTokens = await openaiDriver.transcribe(audioOf(audio), "audio/mpeg", ["zh", "en"], "sk-secret");
+  expect(oaTokens).toEqual([{ text: "你好世界", start: 0, end: 0 }]);
+  expect(captured[1]).toMatchObject({
+    url: "https://api.openai.com/v1/audio/transcriptions",
+    model: "gpt-4o-mini-transcribe",
+    fmt: "json",
+    lang: null,
+    fileName: "recording.mp3",
+  });
+});
+
+test("sttProvider accepts hub-routed Groq Whisper keys when no Soniox key is configured", async () => {
+  const root = mkdtempSync(join(tmpdir(), "pol-stt-hub-"));
+  try {
+    const hub = new CityServiceHub({ root, city: CITY, env: { GROQ_API_KEY: "gsk-city-key" } });
+    hub.saveRoutes({ ...defaultCityRoutes(), stt: { provider: "groq", model: "whisper-large-v3-turbo" } });
+    const transcriber = fake();
+    const p = provider({ keys: new KeyState(undefined), hub, transcriber });
+    expect(p.allows?.(ANA)).toBe(true);
+    const { job } = await p.call("start", { audio, mime: "audio/webm" }, { asker: ANA, to: CITY });
+    await p.idle();
+    const got = await p.call("get", { job: job as string }, { asker: ANA, to: CITY });
+    expect(got).toMatchObject({ done: true, text: "大家好" });
+    expect(transcriber.seen[0]?.key).toBe("gsk-city-key");
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

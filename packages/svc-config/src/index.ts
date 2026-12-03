@@ -43,7 +43,7 @@ function boolField(fallback: boolean) {
 }
 
 export const Config = fields<Config>({
-  probeMs: probeMsField(0),
+  probeMs: probeMsField(),
   always: boolField(false),
 });
 
@@ -275,9 +275,11 @@ export function apply(ctx: Context, config: Config): void {
   const hub = new CityServiceHub({
     root,
     city,
+    probeMs: config.probeMs,
     warn: (msg) => log.warn(msg),
   });
   hub.bindContext(ctx);
+  ctx.effect(() => hub.startProbes(), "config probes");
   ctx.svc.provide(
     city,
     configProvider({

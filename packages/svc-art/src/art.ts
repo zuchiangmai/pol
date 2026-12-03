@@ -205,6 +205,8 @@ export interface ArtOptions {
   config: Config;
   city: string;
   keys: KeyState;
+  /** Optional unified multi-provider hub backing routed art backends (OpenRouter / OpenAI). */
+  hub?: CityServiceHub;
   /** Where the uses are counted on disk, so a quota holds across a restart (usage.ts); in memory only without one. */
   usage?: UsageBook;
   illustrator: Illustrator;
@@ -222,11 +224,13 @@ export interface ArtOptions {
 
 /** The art service as a provider for zu-svc. `idle()` resolves when no round is running, for tests. */
 export function artProvider(opts: ArtOptions): Provider & { idle(): Promise<void> } {
-  const { config, keys, illustrator, is } = opts;
+  const { config, keys, hub, illustrator, is } = opts;
   const now = opts.now ?? Date.now;
   const day = new Allowance(86_400_000, now, opts.usage && { book: opts.usage, name: "day" });
   const jobs = new Map<string, Job>();
   const work = new Set<Promise<void>>();
+  const routedTarget = () => (hub ? resolveArtChain(hub.routes(), (p) => hub.hasUsableKey(p))[0] : undefined);
+  const hasArtKey = (): boolean => keys.key !== undefined || routedTarget() !== undefined;
 
   const prune = () => {
     for (const [id, job] of jobs) if (job.done && now() - job.at > config.keepMs) jobs.delete(id);
@@ -234,13 +238,13 @@ export function artProvider(opts: ArtOptions): Provider & { idle(): Promise<void
   const runningFor = (asker: string) => [...jobs.values()].some((j) => j.asker === asker && !j.done);
   const running = () => [...jobs.values()].filter((j) => !j.done).length;
 
-  const round = async (job: Job, req: DrawRequest, n: number, key: string): Promise<void> => {
+  const round = async (job: Job, req: DrawRequest, n: number, key: string, trackOpenRouterKey: boolean): Promise<void> => {
     for (let i = 0; i < n; i++) {
       const picture = await illustrator.draw(req, key);
       if (picture.bytes.length > config.maxBytes) throw new ProviderError(illustrator.provider, 502, "the picture is too large");
       const mime = imageType(picture.bytes);
       if (!mime) throw new ProviderError(illustrator.provider, 502, "not a PNG, JPEG or WebP picture");
-      keys.worked();
+      if (trackOpenRouterKey) keys.worked();
       job.pictures.push({ ref: await opts.keep({ bytes: picture.bytes, mime }), mime, size: picture.bytes.length });
     }
   };
@@ -274,14 +278,19 @@ export function artProvider(opts: ArtOptions): Provider & { idle(): Promise<void
       async start(input, ctx) {
         const asker = ctx.asker ?? "";
         prune();
-        const key = keys.need(illustrator.provider);
-        const standing = keys.get().key;
-        if (standing === "invalid" || standing === "empty") {
-          void opts.probe?.();
-          throw new SvcFailure(
-            "busy",
-            standing === "invalid" ? "this city's OpenRouter key was refused" : "this city's OpenRouter account has no balance",
-          );
+        const activeTarget = routedTarget();
+        const usesPrimaryOpenRouter = activeTarget === undefined || activeTarget.provider === "openrouter";
+        const key = activeTarget !== undefined ? (hub?.keyOf(activeTarget.provider) ?? "") : keys.need(illustrator.provider);
+        if (key === "") throw new SvcFailure("busy", `no key for ${illustrator.provider}`);
+        if (usesPrimaryOpenRouter) {
+          const standing = keys.get().key;
+          if (standing === "invalid" || standing === "empty") {
+            void opts.probe?.();
+            throw new SvcFailure(
+              "busy",
+              standing === "invalid" ? "this city's OpenRouter key was refused" : "this city's OpenRouter account has no balance",
+            );
+          }
         }
         const prompt = input.prompt.trim();
         if (prompt === "") throw new SvcFailure("bad", "say what to draw");
@@ -298,13 +307,13 @@ export function artProvider(opts: ArtOptions): Provider & { idle(): Promise<void
         const job: Job = { asker, done: false, pictures: [], at: now() };
         jobs.set(id, job);
         const user = createHash("sha256").update(`${opts.city}${asker}`).digest("hex").slice(0, 16);
-        const task = round(job, { prompt, aspect, user }, n, key)
+        const task = round(job, { prompt, aspect, user }, n, key, usesPrimaryOpenRouter)
           .catch((err: unknown) => {
             if (err instanceof ProviderError && err.status === 403) {
               job.failed = `${illustrator.provider} would not draw this prompt with this model (403)`;
               return;
             }
-            job.failed = asFailure(err, keys).message;
+            job.failed = asFailure(err, usesPrimaryOpenRouter ? keys : undefined).message;
           })
           .finally(() => {
             job.done = true;
@@ -315,7 +324,7 @@ export function artProvider(opts: ArtOptions): Provider & { idle(): Promise<void
         return { job: id };
       },
     },
-    (asker) => (keys.key === undefined ? is(asker, "coordinator") : is(asker, config.who)),
+    (asker) => (!hasArtKey() ? is(asker, "coordinator") : is(asker, config.who)),
     keyWards(is),
   );
   return {
@@ -407,6 +416,7 @@ export function apply(ctx: Context, config: Config): void {
       config,
       city,
       keys,
+      hub,
       illustrator: dynamicIllustrator,
       keep: async (picture) => drawn.put(picture.bytes, Date.now()),
       usage,

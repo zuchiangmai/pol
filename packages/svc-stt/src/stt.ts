@@ -246,6 +246,119 @@ export function soniox(
   };
 }
 
+function audioExtOf(mime: string): string {
+  const base = mime.split(";")[0]?.trim().toLowerCase() ?? "";
+  switch (base) {
+    case "audio/mpeg":
+    case "audio/mp3":
+      return "mp3";
+    case "audio/mp4":
+    case "audio/m4a":
+    case "audio/x-m4a":
+      return "m4a";
+    case "audio/wav":
+    case "audio/x-wav":
+    case "audio/wave":
+      return "wav";
+    case "audio/ogg":
+      return "ogg";
+    case "audio/flac":
+    case "audio/x-flac":
+      return "flac";
+    default:
+      return "webm";
+  }
+}
+
+function multipartWhisper(
+  audio: Audio,
+  mime: string,
+  extraFields: Readonly<Record<string, string>>,
+): { body: ReadableStream<Uint8Array>; type: string; length: number } {
+  const boundary = `pol-${randomBytes(12).toString("hex")}`;
+  const type = MIME.test(mime) ? mime : "application/octet-stream";
+  const ext = audioExtOf(type);
+  const enc = new TextEncoder();
+  const fieldChunks = Object.entries(extraFields)
+    .map(([k, v]) => `--${boundary}\r\nContent-Disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`)
+    .join("");
+  const head = enc.encode(
+    `${fieldChunks}--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="recording.${ext}"\r\nContent-Type: ${type}\r\n\r\n`,
+  );
+  const tail = enc.encode(`\r\n--${boundary}--\r\n`);
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  let done = false;
+  const body = new ReadableStream<Uint8Array>({
+    start(c) {
+      c.enqueue(head);
+    },
+    async pull(c) {
+      if (done) return;
+      reader ??= audio.stream().getReader();
+      const next = await reader.read();
+      if (next.done) {
+        done = true;
+        c.enqueue(tail);
+        c.close();
+      } else c.enqueue(next.value);
+    },
+    async cancel(why) {
+      await reader?.cancel(why);
+    },
+  });
+  return { body, type: `multipart/form-data; boundary=${boundary}`, length: head.length + audio.size + tail.length };
+}
+
+/** OpenAI/Groq-compatible synchronous Whisper `/audio/transcriptions` driver. */
+export function whisper(providerName: string, base: string, model: string, opts: { waitMs: number; fetcher?: typeof fetch }): Transcriber {
+  const fetcher = opts.fetcher ?? fetch;
+  const endpoint = `${base.replace(/\/$/, "")}/audio/transcriptions`;
+  const wantsVerbose = model.startsWith("whisper-");
+  return {
+    provider: providerName,
+    model,
+    async transcribe(audio, mime, langs, key) {
+      const fields: Record<string, string> = {
+        model,
+        response_format: wantsVerbose ? "verbose_json" : "json",
+        ...(langs.length === 1 && langs[0] && /^[a-z]{2,3}$/i.test(langs[0]) ? { language: langs[0].toLowerCase() } : {}),
+      };
+      const form = multipartWhisper(audio, mime, fields);
+      const req: RequestInit & { duplex: "half" } = {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${key}`,
+          "content-type": form.type,
+          "content-length": String(form.length),
+        },
+        body: form.body,
+        duplex: "half",
+      };
+      const answer = asObject(await providerJson(providerName, await timedFetch(providerName, fetcher, endpoint, req, opts.waitMs)));
+      const rawSegments = asArray(answer?.segments);
+      if (rawSegments && rawSegments.length > 0) {
+        const tokens: Token[] = [];
+        for (const seg of rawSegments) {
+          const o = asObject(seg);
+          if (!o || typeof o.text !== "string") continue;
+          const start = typeof o.start === "number" && Number.isFinite(o.start) ? Math.max(0, Math.round(o.start * 1000)) : 0;
+          const end = typeof o.end === "number" && Number.isFinite(o.end) ? Math.max(start, Math.round(o.end * 1000)) : start;
+          tokens.push({ text: o.text.slice(0, 200), start, end });
+          if (tokens.length >= MAX_TOKENS) break;
+        }
+        if (tokens.length > 0) return tokens;
+      }
+      const text = typeof answer?.text === "string" ? answer.text.trim() : "";
+      if (text === "") return [];
+      const tokens: Token[] = [];
+      for (let i = 0; i < text.length && tokens.length < MAX_TOKENS; i += 200) {
+        tokens.push({ text: text.slice(i, i + 200), start: 0, end: 0 });
+      }
+      return tokens;
+    },
+  };
+}
+
 /** Soniox's list of models (GET <base>/v1/models): a 2xx says the key works; Soniox tells no balance there. */
 export function sonioxProber(base: string, fetcher: typeof fetch = fetch): Prober {
   return bearerProber("Soniox", `${base.replace(/\/$/, "")}/v1/models`, fetcher);
@@ -262,6 +375,8 @@ interface Job {
 export interface SttOptions {
   config: Config;
   keys: KeyState;
+  /** Optional unified multi-provider hub backing routed STT backends (Soniox / OpenAI / Groq). */
+  hub?: CityServiceHub;
   transcriber: Transcriber;
   /** A blob the host holds, opened and not read yet; undefined when it holds none. */
   open(cid: Cid): Promise<HeldAudio | undefined>;
@@ -287,11 +402,13 @@ export function textOf(tokens: readonly Token[]): string {
 
 /** The stt service as a provider for zu-svc. `idle()` resolves when no work is running, for tests. */
 export function sttProvider(opts: SttOptions): Provider & { idle(): Promise<void> } {
-  const { config, keys, transcriber, is } = opts;
+  const { config, keys, hub, transcriber, is } = opts;
   const now = opts.now ?? Date.now;
   const day = new Allowance(86_400_000, now, opts.usage && { book: opts.usage, name: "day" });
   const jobs = new Map<string, Job>();
   const work = new Set<Promise<void>>();
+  const routedTarget = () => (hub ? resolveSttChain(hub.routes(), (p) => hub.hasUsableKey(p))[0] : undefined);
+  const hasSttKey = (): boolean => keys.key !== undefined || routedTarget() !== undefined;
 
   const prune = () => {
     for (const [id, job] of jobs) if (job.done && now() - job.at > config.keepMs) jobs.delete(id);
@@ -325,7 +442,10 @@ export function sttProvider(opts: SttOptions): Provider & { idle(): Promise<void
       async start(input, ctx) {
         const asker = ctx.asker ?? "";
         prune();
-        const key = keys.need(transcriber.provider);
+        const activeTarget = routedTarget();
+        const usesPrimarySoniox = activeTarget === undefined || activeTarget.provider === "soniox";
+        const key = activeTarget !== undefined ? (hub?.keyOf(activeTarget.provider) ?? "") : keys.need(transcriber.provider);
+        if (key === "") throw new SvcFailure("busy", `no key for ${transcriber.provider}`);
         const ref = input.ref instanceof Cid ? input.ref : undefined;
         const bytes = ref === undefined && input.audio instanceof Uint8Array ? input.audio : undefined;
         if (ref === undefined && bytes === undefined) throw new SvcFailure("bad", "give ref or audio");
@@ -360,11 +480,11 @@ export function sttProvider(opts: SttOptions): Provider & { idle(): Promise<void
           .transcribe(sent, mime, langs, key)
           .then(
             (tokens) => {
-              keys.worked();
+              if (usesPrimarySoniox) keys.worked();
               job.tokens = tokens;
             },
             (err: unknown) => {
-              job.failed = asFailure(err, keys).message;
+              job.failed = asFailure(err, usesPrimarySoniox ? keys : undefined).message;
             },
           )
           .finally(async () => {
@@ -377,7 +497,7 @@ export function sttProvider(opts: SttOptions): Provider & { idle(): Promise<void
         return { job: id };
       },
     },
-    (asker) => (keys.key === undefined ? is(asker, "coordinator") : is(asker, config.who)),
+    (asker) => (!hasSttKey() ? is(asker, "coordinator") : is(asker, config.who)),
     keyWards(is),
   );
   return {
@@ -413,6 +533,18 @@ export function apply(ctx: Context, config: Config): void {
     },
     async transcribe(audio, mime, langs, fallbackKey) {
       const target = resolveSttChain(hub.routes(), (p) => hub.hasUsableKey(p))[0] ?? hub.routes().stt;
+      if (target.provider === "openai") {
+        const key = hub.keyOf("openai") ?? fallbackKey;
+        return whisper("OpenAI", "https://api.openai.com/v1", target.model || "gpt-4o-mini-transcribe", {
+          waitMs: config.waitMs,
+        }).transcribe(audio, mime, langs, key);
+      }
+      if (target.provider === "groq") {
+        const key = hub.keyOf("groq") ?? fallbackKey;
+        return whisper("Groq", "https://api.groq.com/openai/v1", target.model || "whisper-large-v3-turbo", {
+          waitMs: config.waitMs,
+        }).transcribe(audio, mime, langs, key);
+      }
       const model = target.provider === "soniox" ? target.model : config.model;
       const key = hub.keyOf("soniox") ?? fallbackKey;
       return soniox(config.base, model, { waitMs: config.waitMs, pollMs: config.pollMs }).transcribe(audio, mime, langs, key);
@@ -423,6 +555,7 @@ export function apply(ctx: Context, config: Config): void {
     sttProvider({
       config,
       keys,
+      hub,
       transcriber: dynamicTranscriber,
       async open(cid) {
         const held = await ctx.records.openBlob(cid);

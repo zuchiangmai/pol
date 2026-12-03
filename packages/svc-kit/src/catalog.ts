@@ -586,12 +586,12 @@ export interface CityRoutes {
   readonly customProviders: readonly CustomProviderDef[];
 }
 
-/** Default city routing configuration matching historical Pol defaults while enabling auto-chain fallbacks. */
+/** Default city routing configuration matching historical Pol defaults without implicit cross-provider failover. */
 export function defaultCityRoutes(): CityRoutes {
   return {
     ai: {
       main: { provider: "deepseek", model: "deepseek-flash" },
-      fallbacks: [{ provider: "openrouter", model: "anthropic/claude-sonnet-4.6", zdr: true }],
+      fallbacks: [],
     },
     art: { provider: "openrouter", model: "google/gemini-2.5-flash-image" },
     stt: { provider: "soniox", model: "stt-async-v5" },
@@ -615,33 +615,7 @@ function defaultModelForSlot(provider: string, slot: AiSlot, custom: readonly Cu
   return meta.models.main?.[0];
 }
 
-/**
- * Resolves the ordered `(provider, model)` execution chain for `slot` using Hermes-style Auto-Chain:
- * explicit slot override -> main model (when compatible with the modality) -> configured fallbacks ->
- * remaining keyed AI providers in deterministic priority order.
- */
-export function resolveAiChain(routes: CityRoutes, slot: AiSlot, hasKey: (provider: string) => boolean): ModelTarget[] {
-  const candidates: ModelTarget[] = [];
-  if (slot === "fast" && routes.ai.fast) candidates.push(routes.ai.fast);
-  if (slot === "vision" && routes.ai.vision) candidates.push(routes.ai.vision);
-  if (slot !== "vision" || !VISION_UNSUPPORTED_PROVIDERS.has(routes.ai.main.provider)) {
-    candidates.push(routes.ai.main);
-  }
-  for (const fb of routes.ai.fallbacks) {
-    if (slot !== "vision" || !VISION_UNSUPPORTED_PROVIDERS.has(fb.provider)) {
-      candidates.push(fb);
-    }
-  }
-  for (const pid of AUTO_AI_ORDER) {
-    const model = defaultModelForSlot(pid, slot, routes.customProviders);
-    if (model) candidates.push({ provider: pid, model, ...(pid === "openrouter" ? { zdr: true } : {}) });
-  }
-  for (const custom of routes.customProviders) {
-    const pid = `custom:${custom.id}`;
-    const model = custom.models[0];
-    if (model && slot !== "vision") candidates.push({ provider: pid, model });
-  }
-
+function dedupeUsableTargets(candidates: readonly ModelTarget[], hasKey: (provider: string) => boolean): ModelTarget[] {
   const seen = new Set<string>();
   const out: ModelTarget[] = [];
   for (const item of candidates) {
@@ -654,6 +628,48 @@ export function resolveAiChain(routes: CityRoutes, slot: AiSlot, hasKey: (provid
     out.push(item);
   }
   return out;
+}
+
+/**
+ * Resolves the ordered `(provider, model)` execution chain for `slot`:
+ * explicit slot override -> main model (when compatible with the modality) -> explicitly configured fallbacks.
+ * Only when none of those explicit targets has a configured key does it bootstrap from the first usable AI provider.
+ */
+export function resolveAiChain(
+  routes: CityRoutes,
+  slot: AiSlot,
+  hasKey: (provider: string) => boolean,
+  isConfigured: (provider: string) => boolean = hasKey,
+): ModelTarget[] {
+  const explicit: ModelTarget[] = [];
+  if (slot === "fast" && routes.ai.fast) explicit.push(routes.ai.fast);
+  if (slot === "vision" && routes.ai.vision) explicit.push(routes.ai.vision);
+  if (slot !== "vision" || !VISION_UNSUPPORTED_PROVIDERS.has(routes.ai.main.provider)) {
+    explicit.push(routes.ai.main);
+  }
+  for (const fb of routes.ai.fallbacks) {
+    if (slot !== "vision" || !VISION_UNSUPPORTED_PROVIDERS.has(fb.provider)) {
+      explicit.push(fb);
+    }
+  }
+
+  const usableExplicit = dedupeUsableTargets(explicit, hasKey);
+  if (usableExplicit.length > 0) return usableExplicit;
+  if (explicit.some((item) => item.provider.trim() !== "" && item.model.trim() !== "" && isConfigured(item.provider.trim()))) {
+    return [];
+  }
+
+  for (const pid of AUTO_AI_ORDER) {
+    if (!hasKey(pid)) continue;
+    const model = defaultModelForSlot(pid, slot, routes.customProviders);
+    if (model) return [{ provider: pid, model, ...(pid === "openrouter" ? { zdr: true } : {}) }];
+  }
+  for (const custom of routes.customProviders) {
+    const pid = `custom:${custom.id}`;
+    const model = custom.models[0];
+    if (model && slot !== "vision" && hasKey(pid)) return [{ provider: pid, model }];
+  }
+  return [];
 }
 
 /** Resolves the ordered execution chain for `art` image generation across configured providers. */
