@@ -173,20 +173,70 @@ test("a code used already, and a relay that fails, say so after 允许", async (
   expect(recoverable.giving.getSnapshot().step).toBe("sent");
 });
 
-test("postSealedWithRetry backs off on 429 with Retry-After and 503 blips, and fails fast on 409", async () => {
+test("take opens confirm immediately without blocking on slow network name or city lookups, then backfills", async () => {
+  const code = (await newLoginCode("https://city.test")).url;
+  let resolveName: ((v: string | undefined) => void) | undefined;
+  let resolveCity: ((v: string | undefined) => void) | undefined;
+  const posted: string[] = [];
+
+  const giving = giver(
+    holding("did:zu:x", randomSecretKey(), {
+      cachedName: () => "本地昵称",
+      name: () =>
+        new Promise((r) => {
+          resolveName = r;
+        }),
+      cityOf: () =>
+        new Promise((r) => {
+          resolveCity = r;
+        }),
+      post: async (roomUrl) => void posted.push(roomUrl),
+    }),
+  );
+
+  giving.start();
+  expect(giving.take(code)).toBe(true);
+  expect(giving.giving.getSnapshot().step).toBe("reading");
+  await flush();
+  expect(giving.giving.getSnapshot()).toEqual({
+    step: "confirm",
+    name: "本地昵称",
+    city: undefined,
+    site: "city.test",
+    sending: false,
+  });
+
+  resolveName?.("远端花园名");
+  resolveCity?.("清迈城");
+  await flush();
+  expect(giving.giving.getSnapshot()).toEqual({
+    step: "confirm",
+    name: "远端花园名",
+    city: "清迈城",
+    site: "city.test",
+    sending: false,
+  });
+
+  await giving.allow();
+  expect(posted).toHaveLength(1);
+  expect(giving.giving.getSnapshot().step).toBe("sent");
+});
+
+test("postSealedWithRetry retries 429, 503, and transient network failures, and fails fast on 409", async () => {
   const waits: number[] = [];
   let calls = 0;
   await postSealedWithRetry("https://city.test/.well-known/zu-relay/00112233445566778899aabbccddeeff", new Uint8Array([9, 8, 7]), {
     sleep: async (ms) => void waits.push(ms),
     fetch: async () => {
       calls += 1;
-      if (calls === 1) return new Response("rate limited", { status: 429, headers: { "retry-after": "2" } });
-      if (calls === 2) return new Response("busy", { status: 503 });
+      if (calls === 1) throw new TypeError("Failed to fetch");
+      if (calls === 2) return new Response("rate limited", { status: 429, headers: { "retry-after": "2" } });
+      if (calls === 3) return new Response("busy", { status: 503 });
       return new Response(null, { status: 204 });
     },
   });
-  expect(calls).toBe(3);
-  expect(waits).toEqual([2000, 1400]);
+  expect(calls).toBe(4);
+  expect(waits).toEqual([600, 2000, 2800]);
 
   let conflictCalls = 0;
   await expect(

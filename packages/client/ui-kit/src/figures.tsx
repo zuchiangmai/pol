@@ -55,8 +55,11 @@ export function drawIcon(icon: CheckedIcon): ReactElement {
 
 export function drawQr(qr: CheckedQr): ReactElement {
   const { size, path } = qr.figure;
+  const scale = Math.max(4, Math.floor(285 / size));
+  const px = size * scale;
   return (
-    <svg className={qr.class} viewBox={`0 0 ${size} ${size}`} shapeRendering="crispEdges" role="img" aria-label="QR">
+    <svg className={qr.class} width={px} height={px} viewBox={`0 0 ${size} ${size}`} shapeRendering="crispEdges" role="img" aria-label="QR">
+      <rect width={size} height={size} fill="#ffffff" />
       <path d={path} fill="currentColor" />
     </svg>
   );

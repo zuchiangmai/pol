@@ -3,12 +3,13 @@
   "version": "0.1.4",
   "private": true,
   "type": "module",
-  "description": "Local QR code generation (SVG), image reading (jsQR), and camera viewfinder for pol pages.",
+  "description": "Local QR code generation (SVG), image reading (ZXing WASM), and camera viewfinder for pol pages.",
   "exports": {
     ".": "./src/index.ts",
     "./qr.css": "./src/qr.css"
   },
   "dependencies": {
-    "@pol/locale": "*"
+    "@pol/locale": "*",
+    "zxing-wasm": "^3.1.8"
   }
 }

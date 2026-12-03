@@ -1,12 +1,14 @@
 import { domain } from "@pol/locale/words";
+import type { ReaderOptions, ZXingModuleOverrides } from "zxing-wasm/reader";
 import "./qr.css";
 import { toString as qrSvg } from "./vendor/qrcode.js";
 
-interface JsQrOptions {
-  readonly inversionAttempts?: "dontInvert" | "onlyInvert" | "attemptBoth";
-}
+type ZxingScanDataFn = (imageData: ImageData) => Promise<string | undefined>;
 
-type JsQrFn = (data: Uint8ClampedArray, width: number, height: number, options?: JsQrOptions) => { readonly data?: string } | null;
+interface ZxingReader {
+  readonly scanData: ZxingScanDataFn;
+  readonly scanBlob: (blob: Blob) => Promise<string | undefined>;
+}
 
 interface DetectedQr {
   readonly rawValue?: string;
@@ -22,8 +24,20 @@ interface QrBarcodeDetectorCtor {
 }
 
 interface QrWindow extends Window {
-  jsQR?: JsQrFn;
   BarcodeDetector?: QrBarcodeDetectorCtor;
+}
+
+interface NodeFsBuiltin {
+  readFileSync(path: string): Uint8Array;
+}
+
+interface NodeModuleBuiltin {
+  createRequire(filename: string): { resolve(id: string): string };
+}
+
+interface NodeProcessWithBuiltin {
+  getBuiltinModule?(id: "node:fs"): NodeFsBuiltin | undefined;
+  getBuiltinModule?(id: "node:module"): NodeModuleBuiltin | undefined;
 }
 
 interface CameraCapabilities extends MediaTrackCapabilities {
@@ -51,37 +65,69 @@ interface CameraControls {
 
 const t = domain("os");
 
+const ZXING_WASM_URL = new URL("../../../node_modules/zxing-wasm/dist/reader/zxing_reader.wasm", import.meta.url).href;
+
 const HD_VIDEO_CONSTRAINTS: MediaTrackConstraints = {
   width: { ideal: 1920 },
   height: { ideal: 1080 },
 };
 
-const SCAN_INTERVAL_MS = 140;
-const CENTER_CROP_MAX_PX = 720;
-const FULL_FRAME_MAX_PX = 1024;
+const SCAN_INTERVAL_MS = 120;
+const CENTER_CROP_MAX_PX = 960;
+const FULL_FRAME_MAX_PX = 1280;
 const IMAGE_MAX_PX = 1600;
-const JSQR_OPTIONS: JsQrOptions = { inversionAttempts: "attemptBoth" };
+
+const ZXING_OPTIONS: ReaderOptions = {
+  formats: ["QRCode"],
+  tryHarder: true,
+  tryRotate: true,
+  tryInvert: true,
+  tryDownscale: true,
+  tryDenoise: true,
+  maxNumberOfSymbols: 1,
+  textMode: "Plain",
+};
+
+function buildZxingOverrides(): ZXingModuleOverrides {
+  const proc = (globalThis as { readonly process?: NodeProcessWithBuiltin }).process;
+  const fs = proc?.getBuiltinModule?.("node:fs");
+  const mod = proc?.getBuiltinModule?.("node:module");
+  if (fs && mod) {
+    try {
+      const wasmPath = mod.createRequire(import.meta.url).resolve("zxing-wasm/reader/zxing_reader.wasm");
+      const bytes = new Uint8Array(fs.readFileSync(wasmPath));
+      return { wasmBinary: bytes.buffer };
+    } catch {}
+  }
+  return {
+    locateFile: (path: string, prefix: string): string => (path.endsWith(".wasm") ? ZXING_WASM_URL : prefix + path),
+  };
+}
+
+const ZXING_OVERRIDES: ZXingModuleOverrides = buildZxingOverrides();
 
 /** An SVG QR code of `text`. */
 export const qr = (text: string): Promise<string> =>
   qrSvg(text, { type: "svg", margin: 2, errorCorrectionLevel: "M", color: { dark: "#0A1D15", light: "#FFFFFF" } });
 
-async function jsQR(): Promise<JsQrFn> {
-  const win = window as QrWindow;
-  if (!win.jsQR) {
-    await new Promise<void>((ok, no) => {
-      const s = document.createElement("script");
-      s.src = new URL("./vendor/jsQR.js", import.meta.url).href;
-      s.onload = () => ok();
-      s.onerror = (e) => {
-        s.remove();
-        no(e);
-      };
-      document.head.appendChild(s);
-    });
+async function zxingReader(): Promise<ZxingReader> {
+  const { prepareZXingModule, purgeZXingModule, readBarcodes } = await import("zxing-wasm/reader");
+  try {
+    await prepareZXingModule({ overrides: ZXING_OVERRIDES, fireImmediately: true });
+  } catch (err) {
+    purgeZXingModule();
+    throw err;
   }
-  if (!win.jsQR) throw new Error("jsQR failed to load");
-  return win.jsQR;
+  return {
+    async scanData(imageData: ImageData): Promise<string | undefined> {
+      const hits = await readBarcodes(imageData, ZXING_OPTIONS);
+      return hits.find((h) => h.isValid && h.text !== "")?.text;
+    },
+    async scanBlob(blob: Blob): Promise<string | undefined> {
+      const hits = await readBarcodes(blob, ZXING_OPTIONS);
+      return hits.find((h) => h.isValid && h.text !== "")?.text;
+    },
+  };
 }
 
 async function createBarcodeDetector(): Promise<QrBarcodeDetector | null> {
@@ -103,8 +149,8 @@ function resizeCanvas(canvas: HTMLCanvasElement, width: number, height: number):
   if (canvas.height !== height) canvas.height = height;
 }
 
-function decodeSourceWithJsQr(
-  scan: JsQrFn,
+async function decodeSourceWithZxing(
+  scan: ZxingScanDataFn,
   source: CanvasImageSource,
   sourceWidth: number,
   sourceHeight: number,
@@ -113,7 +159,7 @@ function decodeSourceWithJsQr(
   fullCanvas: HTMLCanvasElement,
   fullCtx: CanvasRenderingContext2D,
   fullMaxPx: number,
-): string | undefined {
+): Promise<string | undefined> {
   if (sourceWidth <= 0 || sourceHeight <= 0) return undefined;
   if (sourceWidth > CENTER_CROP_MAX_PX || sourceHeight > CENTER_CROP_MAX_PX) {
     const cropSide = Math.min(sourceWidth, sourceHeight, CENTER_CROP_MAX_PX);
@@ -121,45 +167,62 @@ function decodeSourceWithJsQr(
     const sy = Math.floor((sourceHeight - cropSide) / 2);
     resizeCanvas(cropCanvas, cropSide, cropSide);
     cropCtx.drawImage(source, sx, sy, cropSide, cropSide, 0, 0, cropSide, cropSide);
-    const cropped = scan(cropCtx.getImageData(0, 0, cropSide, cropSide).data, cropSide, cropSide, JSQR_OPTIONS);
-    if (cropped?.data) return cropped.data;
+    const cropped = await scan(cropCtx.getImageData(0, 0, cropSide, cropSide)).catch(() => undefined);
+    if (cropped) return cropped;
   }
   const scale = Math.min(1, fullMaxPx / Math.max(sourceWidth, sourceHeight));
   const fw = Math.max(1, Math.round(sourceWidth * scale));
   const fh = Math.max(1, Math.round(sourceHeight * scale));
   resizeCanvas(fullCanvas, fw, fh);
   fullCtx.drawImage(source, 0, 0, sourceWidth, sourceHeight, 0, 0, fw, fh);
-  const full = scan(fullCtx.getImageData(0, 0, fw, fh).data, fw, fh, JSQR_OPTIONS);
-  return full?.data ? full.data : undefined;
+  return scan(fullCtx.getImageData(0, 0, fw, fh)).catch(() => undefined);
 }
 
 /** The text of the QR code in a picture, read on this device; undefined when it holds none. */
 export async function readImage(file: Blob): Promise<string | undefined> {
-  const url = URL.createObjectURL(file);
   try {
-    const img = await new Promise<HTMLImageElement>((ok, no) => {
-      const i = new Image();
-      i.onload = () => ok(i);
-      i.onerror = (e) => no(e);
-      i.src = url;
-    });
-    const detector = await createBarcodeDetector();
-    if (detector) {
-      const hits = await detector.detect(img).catch(() => [] as readonly DetectedQr[]);
-      const raw = hits.find((h) => Boolean(h.rawValue))?.rawValue;
-      if (raw) return raw;
+    const readerPromise = zxingReader().catch(() => null);
+    const directReader = await readerPromise;
+    if (directReader) {
+      const fromBlob = await directReader.scanBlob(file).catch(() => undefined);
+      if (fromBlob) return fromBlob;
     }
-    const scan = await jsQR();
-    const cropCanvas = document.createElement("canvas");
-    const fullCanvas = document.createElement("canvas");
-    const cropCtx = cropCanvas.getContext("2d", { willReadFrequently: true });
-    const fullCtx = fullCanvas.getContext("2d", { willReadFrequently: true });
-    if (!cropCtx || !fullCtx) return undefined;
-    return decodeSourceWithJsQr(scan, img, img.naturalWidth, img.naturalHeight, cropCanvas, cropCtx, fullCanvas, fullCtx, IMAGE_MAX_PX);
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await new Promise<HTMLImageElement>((ok, no) => {
+        const i = new Image();
+        i.onload = () => ok(i);
+        i.onerror = (e) => no(e);
+        i.src = url;
+      });
+      const detector = await createBarcodeDetector();
+      if (detector) {
+        const hits = await detector.detect(img).catch(() => [] as readonly DetectedQr[]);
+        const raw = hits.find((h) => Boolean(h.rawValue))?.rawValue;
+        if (raw) return raw;
+      }
+      if (!directReader) return undefined;
+      const cropCanvas = document.createElement("canvas");
+      const fullCanvas = document.createElement("canvas");
+      const cropCtx = cropCanvas.getContext("2d", { willReadFrequently: true });
+      const fullCtx = fullCanvas.getContext("2d", { willReadFrequently: true });
+      if (!cropCtx || !fullCtx) return undefined;
+      return await decodeSourceWithZxing(
+        directReader.scanData,
+        img,
+        img.naturalWidth,
+        img.naturalHeight,
+        cropCanvas,
+        cropCtx,
+        fullCanvas,
+        fullCtx,
+        IMAGE_MAX_PX,
+      );
+    } finally {
+      URL.revokeObjectURL(url);
+    }
   } catch {
     return undefined;
-  } finally {
-    URL.revokeObjectURL(url);
   }
 }
 
@@ -230,9 +293,24 @@ function camera(
       up(activeTrack?.getSettings?.().deviceId || "");
 
       const detector = await createBarcodeDetector();
-      let scanFn: JsQrFn | null = detector ? null : await jsQR();
-      let loadingJsQr = false;
+      let scanFn: ZxingScanDataFn | null = null;
+      let loadingZxing = false;
       let detectorMisses = 0;
+
+      const ensureZxing = (): void => {
+        if (scanFn || loadingZxing) return;
+        loadingZxing = true;
+        void zxingReader()
+          .then((r) => {
+            scanFn = r.scanData;
+          })
+          .catch(() => undefined)
+          .finally(() => {
+            loadingZxing = false;
+          });
+      };
+
+      if (!detector) ensureZxing();
 
       const cropCanvas = document.createElement("canvas");
       const fullCanvas = document.createElement("canvas");
@@ -251,17 +329,12 @@ function camera(
                 return;
               }
               detectorMisses += 1;
-              if (!scanFn && !loadingJsQr && detectorMisses >= 3) {
-                loadingJsQr = true;
-                void jsQR()
-                  .then((fn) => {
-                    scanFn = fn;
-                  })
-                  .catch(() => undefined);
-              }
+              if (detectorMisses >= 3) ensureZxing();
+            } else {
+              ensureZxing();
             }
             if (scanFn && cropCtx && fullCtx) {
-              const decoded = decodeSourceWithJsQr(
+              const decoded = await decodeSourceWithZxing(
                 scanFn,
                 video,
                 video.videoWidth,
@@ -272,7 +345,10 @@ function camera(
                 fullCtx,
                 FULL_FRAME_MAX_PX,
               );
-              if (decoded && !stopped) onHit(decoded);
+              if (decoded && !stopped) {
+                onHit(decoded);
+                return;
+              }
             }
           }
         } finally {

@@ -9919,6 +9919,10 @@
       "en": "Nickname in this city (optional)"
     },
     {
+      "s": "正在读取…",
+      "en": "Reading…"
+    },
+    {
       "s": "重试",
       "en": "Try again"
     },

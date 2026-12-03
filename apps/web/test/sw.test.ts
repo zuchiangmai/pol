@@ -228,7 +228,7 @@ test("on install, apps' heavy parts wait until asked, concurrency stays bounded,
     "/assets/tokens-YzAb5678.css",
     "/manifest.webmanifest",
     "/assets/ondemand/pdf-D6J7PVQ0.js",
-    "/assets/ondemand/jsQR-B14VOGw5.js",
+    "/assets/ondemand/zxing_reader-B14VOGw5.wasm",
     "/assets/l10n/en-DEt_PoTN.js",
     "/assets/record-db.worker-Bf20Wd90.js",
     "/assets/sqlite3-CsziU1lZ.wasm",
@@ -263,7 +263,7 @@ test("on install, apps' heavy parts wait until asked, concurrency stays bounded,
   const paths = added.map((x) => x.path).sort();
   expect(paths).toContain("/manifest.webmanifest");
   expect(paths).not.toContain("/assets/ondemand/pdf-D6J7PVQ0.js");
-  expect(paths).not.toContain("/assets/ondemand/jsQR-B14VOGw5.js");
+  expect(paths).not.toContain("/assets/ondemand/zxing_reader-B14VOGw5.wasm");
   expect(paths).not.toContain("/assets/l10n/en-DEt_PoTN.js");
   expect(paths).toContain("/assets/record-db.worker-Bf20Wd90.js");
   expect(paths).toContain("/assets/sqlite3-CsziU1lZ.wasm");
