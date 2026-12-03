@@ -409,9 +409,6 @@ export function SpacePage({
             <Meta items={counted} />
           </p>
         </div>
-        <a className="btn" href={`/@${names.handle?.(who) || who}`}>
-          {who === w.me ? t("你的花园") : t("花园", { $ctx: "按钮：去这个人的花园（个人主页）" })}
-        </a>
         {search}
       </header>
     ) : c ? (

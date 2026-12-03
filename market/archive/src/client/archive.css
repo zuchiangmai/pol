@@ -409,7 +409,6 @@ mark { padding: 0 1px; border-radius: 3px; background: color-mix(in srgb, var(--
 .ar-sp-name h2 { margin: 0; font-size: 28px; line-height: 1.2; font-weight: 700; overflow-wrap: anywhere; }
 .ar-sp-count { display: flex; flex-wrap: wrap; gap: 2px 8px; margin: 2px 0 0; font-size: 14px; color: var(--muted); }
 .ar-sp-count .ar-mi, .ar-row-m .ar-mi { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
-.ar-sp-head > .btn { flex: none; }
 .ar-sp-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 16px; }
 .ar-new-t { height: 40px; padding: 0 14px; font-size: 14px; }
 .ar-new-t .ar-ic { width: 16px; height: 16px; }

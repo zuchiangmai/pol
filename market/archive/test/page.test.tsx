@@ -96,8 +96,7 @@ test("remembered, 我的 is the person's own space: their topics, the materials 
     ["我的", "true"],
   ]);
   expect(headOf(box)).toEqual(["小明", "专题 1 个·素材 5 件"]);
-  expect(box.querySelector(".ar-sp-head .btn")?.textContent).toBe("你的花园");
-  expect(box.querySelector(".ar-sp-head .btn")?.getAttribute("href")).toBe(`/@${data.ME}`);
+  expect(box.querySelector(".ar-sp-head .btn")).toBeNull();
   expect(rowsOf(box)).toEqual([`/archive/c/${short(data.TOPIC)}`]);
   expect(box.querySelector(".ar-row-by")).toBeNull();
   expect(box.querySelector(".ar-row-who")?.textContent).toBe("所有人可添加");
@@ -136,7 +135,7 @@ test("on a wide screen the choice of space and 添加素材 are at the top bar's
   expect(mine.querySelector(".ar-space > .ar-tabs")).toBeNull();
   expect(
     [...(mine.querySelector(".ar-sp-head")?.children ?? [])].map((x) => x.className || x.firstElementChild?.getAttribute("class")),
-  ).toEqual(["sigil", "ar-sp-name", "btn", "ar-search"]);
+  ).toEqual(["sigil", "ar-sp-name", "ar-search"]);
 });
 
 test("remembered 我的 with no identity unlocked shows the city's space, and no choice of space", async () => {
@@ -175,19 +174,18 @@ test("the person's own page is 我的 with its choice of space; choosing the cit
     ["测试城", "false"],
     ["我的", "true"],
   ]);
-  expect(box.querySelector(".ar-sp-head .btn")?.textContent).toBe("你的花园");
+  expect(box.querySelector(".ar-sp-head .btn")).toBeNull();
   expect(box.querySelector(".ar-add-b")).not.toBeNull();
   await act(async () => click(box, ".ar-tabs button:first-child"));
   expect(asked.filter((a) => a[0] === "setPref")).toEqual([["setPref", "space", "city"]]);
   expect(went).toEqual(["/archive"]);
 });
 
-test("someone else's page is their space, with 花园 and no choice of space", async () => {
+test("someone else's page is their space, with no garden button and no choice of space", async () => {
   const box = await page(`u/${data.ADA}`);
   expect(tabsOf(box)).toEqual([]);
   expect(headOf(box)).toEqual(["阿达", "专题 0 个·素材 4 件"]);
-  expect(box.querySelector(".ar-sp-head .btn")?.getAttribute("href")).toBe(`/@${data.ADA}`);
-  expect(box.querySelector(".ar-sp-head .btn")?.textContent).toBe("花园");
+  expect(box.querySelector(".ar-sp-head .btn")).toBeNull();
   expect(box.querySelector(".ar-none")?.textContent).toBe("暂无专题");
   expect(box.querySelector(".ar-sp-tools .ar-new-t")).toBeNull();
   expect(box.querySelector(".ar-add-b")).toBeNull();
@@ -1084,7 +1082,7 @@ test("channels, blocks, and contributor pages use readable slugs and @handles wh
 
   const adaBox = await page("u/@ada", {}, undefined, [], { useArchive: hookOf(cell(world)), useNames });
   expect(headOf(adaBox)[0]).toBe("阿达");
-  expect(adaBox.querySelector(".ar-sp-head .btn")?.getAttribute("href")).toBe("/@ada");
+  expect(adaBox.querySelector(".ar-sp-head .btn")).toBeNull();
 });
 
 test("wall cards hide uploaders when creator is unspecified and show explicit creators, while detail separates 创作者 from 上传者", async () => {
