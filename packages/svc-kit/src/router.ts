@@ -426,16 +426,11 @@ export class CityServiceHub {
 
   private isProviderSatisfied(meta: ProviderMeta, isReady: (providerId: string, fieldName: string) => boolean): boolean {
     if (meta.id === "ins") {
-      const hasConfig = isReady("ins", "configId");
       const hasOwnId = isReady("ins", "appId");
       const hasOwnSecret = isReady("ins", "appSecret");
-      const hasOwnPair = hasOwnId && hasOwnSecret;
-      if (hasConfig) {
-        if (hasOwnPair) return true;
-        if (hasOwnId || hasOwnSecret) return false;
-        return isReady("fb", "appId") && isReady("fb", "appSecret");
-      }
-      return hasOwnPair;
+      if (hasOwnId && hasOwnSecret) return true;
+      if (hasOwnId || hasOwnSecret) return false;
+      return isReady("fb", "appId") && isReady("fb", "appSecret");
     }
     return meta.fields.every((f) => isReady(meta.id, f.name));
   }

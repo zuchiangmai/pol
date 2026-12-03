@@ -921,6 +921,14 @@ export function insAdapter(env: AdapterEnv): SocialAdapter {
     return appId && appSecret ? { appId, appSecret } : undefined;
   };
 
+  const fbLoginCreds = (): { readonly appId: string; readonly appSecret: string } | undefined => {
+    if (env.insConfigId?.trim()) return undefined;
+    if (env.insAppId?.trim() || env.insAppSecret?.trim()) return undefined;
+    const fbId = env.fbAppId?.trim();
+    const fbSecret = env.fbAppSecret?.trim();
+    return fbId && fbSecret ? { appId: fbId, appSecret: fbSecret } : undefined;
+  };
+
   const graphOf = (cred: SocialCred): string => (cred.graph === "facebook" ? unifiedGraph : legacyGraph);
 
   const callGraph = async (host: string, method: "GET" | "POST" | "DELETE", path: string, params: Record<string, string>) => {
@@ -1057,6 +1065,7 @@ export function insAdapter(env: AdapterEnv): SocialAdapter {
     token: string,
     u: { readonly appId: string; readonly appSecret: string },
     expiresAt: number | undefined,
+    preferPages = false,
   ): Promise<readonly SocialCred[]> => {
     const rawList: Record<string, unknown>[] = [];
     const seen = new Set<string>();
@@ -1067,37 +1076,57 @@ export function insAdapter(env: AdapterEnv): SocialAdapter {
       rawList.push(raw ?? { id });
     };
 
-    try {
-      const assigned = asObject(
-        await callGraph(unifiedGraph, "GET", "/me/assigned_instagram_accounts", {
-          fields: "id,username,name,profile_picture_url",
-          limit: "100",
-          access_token: token,
-        }),
-      );
-      for (const item of asArray(assigned?.data) ?? []) addRaw(asObject(item));
-    } catch {}
-
-    if (rawList.length === 0) {
+    const collectPageLinked = async (): Promise<void> => {
       try {
-        const me = asObject(
-          await callGraph(unifiedGraph, "GET", "/me", {
-            fields: "id,client_business_id",
+        const pages = asObject(
+          await callGraph(unifiedGraph, "GET", "/me/accounts", {
+            fields: "id,name,instagram_business_account{id,username,name,profile_picture_url}",
+            limit: "100",
             access_token: token,
           }),
         );
-        const bizId = str(me?.client_business_id);
-        if (bizId) {
-          const owned = asObject(
-            await callGraph(unifiedGraph, "GET", `/${encodeURIComponent(bizId)}/owned_instagram_accounts`, {
-              fields: "id,username,name,profile_picture_url",
-              limit: "100",
+        for (const page of asArray(pages?.data) ?? []) {
+          const ig = asObject(asObject(page)?.instagram_business_account);
+          if (ig) addRaw(ig);
+        }
+      } catch {}
+    };
+
+    if (preferPages) {
+      await collectPageLinked();
+    } else {
+      try {
+        const assigned = asObject(
+          await callGraph(unifiedGraph, "GET", "/me/assigned_instagram_accounts", {
+            fields: "id,username,name,profile_picture_url",
+            limit: "100",
+            access_token: token,
+          }),
+        );
+        for (const item of asArray(assigned?.data) ?? []) addRaw(asObject(item));
+      } catch {}
+
+      if (rawList.length === 0) {
+        try {
+          const me = asObject(
+            await callGraph(unifiedGraph, "GET", "/me", {
+              fields: "id,client_business_id",
               access_token: token,
             }),
           );
-          for (const item of asArray(owned?.data) ?? []) addRaw(asObject(item));
-        }
-      } catch {}
+          const bizId = str(me?.client_business_id);
+          if (bizId) {
+            const owned = asObject(
+              await callGraph(unifiedGraph, "GET", `/${encodeURIComponent(bizId)}/owned_instagram_accounts`, {
+                fields: "id,username,name,profile_picture_url",
+                limit: "100",
+                access_token: token,
+              }),
+            );
+            for (const item of asArray(owned?.data) ?? []) addRaw(asObject(item));
+          }
+        } catch {}
+      }
     }
 
     if (rawList.length === 0) {
@@ -1121,20 +1150,8 @@ export function insAdapter(env: AdapterEnv): SocialAdapter {
       } catch {}
     }
 
-    if (rawList.length === 0) {
-      try {
-        const pages = asObject(
-          await callGraph(unifiedGraph, "GET", "/me/accounts", {
-            fields: "id,name,instagram_business_account{id,username,name,profile_picture_url}",
-            limit: "100",
-            access_token: token,
-          }),
-        );
-        for (const page of asArray(pages?.data) ?? []) {
-          const ig = asObject(asObject(page)?.instagram_business_account);
-          if (ig) addRaw(ig);
-        }
-      } catch {}
+    if (!preferPages && rawList.length === 0) {
+      await collectPageLinked();
     }
 
     const out: SocialCred[] = [];
@@ -1157,13 +1174,14 @@ export function insAdapter(env: AdapterEnv): SocialAdapter {
         throw new SvcFailure("bad", "missing Instagram OAuth code or state");
       }
       const u = unifiedCreds();
-      if (u) {
+      const fbFlow = u ?? fbLoginCreds();
+      if (fbFlow) {
         const held = env.pending.take(input.state, "ins", by);
         if (!held) throw new SvcFailure("bad", "OAuth state expired; try signing in again");
         const shortJson = asObject(
           await callGraph(unifiedGraph, "GET", "/oauth/access_token", {
-            client_id: u.appId,
-            client_secret: u.appSecret,
+            client_id: fbFlow.appId,
+            client_secret: fbFlow.appSecret,
             redirect_uri: held.redirectUri,
             code: input.code,
           }),
@@ -1179,8 +1197,8 @@ export function insAdapter(env: AdapterEnv): SocialAdapter {
             const longJson = asObject(
               await callGraph(unifiedGraph, "GET", "/oauth/access_token", {
                 grant_type: "fb_exchange_token",
-                client_id: u.appId,
-                client_secret: u.appSecret,
+                client_id: fbFlow.appId,
+                client_secret: fbFlow.appSecret,
                 fb_exchange_token: shortToken,
               }),
             );
@@ -1194,7 +1212,7 @@ export function insAdapter(env: AdapterEnv): SocialAdapter {
         } else if (Number.isFinite(shortExpires) && shortExpires > 0) {
           expiresAt = env.now() + shortExpires * 1000;
         }
-        return discoverUnifiedAccounts(token, u, expiresAt);
+        return discoverUnifiedAccounts(token, fbFlow, expiresAt, !u);
       }
 
       const l = legacyCreds();
@@ -1283,7 +1301,7 @@ export function insAdapter(env: AdapterEnv): SocialAdapter {
   return {
     platform: "ins",
     get authKind() {
-      return unifiedCreds() || legacyCreds() ? "oauth" : "password";
+      return unifiedCreds() || legacyCreds() || fbLoginCreds() ? "oauth" : "password";
     },
     async startAuth(by, redirectUri, returnTo) {
       const u = unifiedCreds();
@@ -1297,6 +1315,22 @@ export function insAdapter(env: AdapterEnv): SocialAdapter {
           response_type: "code",
           override_default_response_type: "true",
           prompt: "login",
+          state,
+        });
+        const url = `${unifiedOAuth}?${params}`;
+        env.pending.put(state, { platform: "ins", by, verifier: "", redirectUri: cb, authUrl: url, ...(returnTo ? { returnTo } : {}) });
+        return { kind: "oauth", state, url };
+      }
+      const fb = fbLoginCreds();
+      if (fb) {
+        const state = b64url(randomBytes(18));
+        const cb = callbackUri(env.publicOrigin, "ins", redirectUri);
+        const params = new URLSearchParams({
+          client_id: fb.appId,
+          redirect_uri: cb,
+          response_type: "code",
+          scope: "instagram_basic,instagram_content_publish,instagram_manage_comments,pages_show_list,pages_read_engagement",
+          auth_type: "rerequest",
           state,
         });
         const url = `${unifiedOAuth}?${params}`;
