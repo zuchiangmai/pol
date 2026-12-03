@@ -85,3 +85,48 @@ export function usable(lines: readonly OcrLine[]): boolean {
   if (chars.length < MIN_CHARS) return false;
   return chars.filter(bad).length / chars.length <= MAX_BAD;
 }
+
+/** The pdf.js operator codes imageShare reads, passed in so this module does not load pdf.js. */
+interface ImageOps {
+  save: number;
+  restore: number;
+  transform: number;
+  paintFormXObjectBegin: number;
+  paintFormXObjectEnd: number;
+  paintImageXObject: number;
+  paintInlineImageXObject: number;
+  paintImageMaskXObject: number;
+  paintImageXObjectRepeat: number;
+}
+
+const det = (m: unknown): number => {
+  if (!Array.isArray(m) || m.length < 4) return 1;
+  const [a, b, c, d] = m.map(Number);
+  return (a ?? 1) * (d ?? 1) - (b ?? 0) * (c ?? 0);
+};
+
+/**
+ * How much of a page its images cover, from the page's operator list: each image is the unit square under the current
+ * transform, so its area is the transform's determinant. Overlaps count twice; the share is capped at 1.
+ */
+export function imageShare(list: { fnArray: readonly number[]; argsArray: readonly unknown[] }, op: ImageOps, pageArea: number): number {
+  const stack: number[] = [];
+  let scale = 1;
+  let area = 0;
+  list.fnArray.forEach((fn, i) => {
+    const args = list.argsArray[i];
+    if (fn === op.save) stack.push(scale);
+    else if (fn === op.restore) scale = stack.pop() ?? 1;
+    else if (fn === op.transform) scale *= det(args);
+    else if (fn === op.paintFormXObjectBegin) {
+      stack.push(scale);
+      scale *= det(Array.isArray(args) ? args[0] : null);
+    } else if (fn === op.paintFormXObjectEnd) scale = stack.pop() ?? 1;
+    else if (fn === op.paintImageXObject || fn === op.paintInlineImageXObject || fn === op.paintImageMaskXObject) area += Math.abs(scale);
+    else if (fn === op.paintImageXObjectRepeat && Array.isArray(args)) {
+      const [, sx, sy, at] = args;
+      area += Math.abs(scale * Number(sx) * Number(sy)) * (Array.isArray(at) ? at.length / 2 : 1);
+    }
+  });
+  return pageArea > 0 ? Math.min(1, area / pageArea) : 0;
+}

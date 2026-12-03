@@ -1,4 +1,4 @@
-import { type TextRun, textLines, usable } from "./lib/health/ocr/pdf-text.ts";
+import { imageShare, type TextRun, textLines, usable } from "./lib/health/ocr/pdf-text.ts";
 import type { Img, OcrLine } from "./lib/health/ocr/types.ts";
 
 const MAX_SIDE = 3200;
@@ -8,6 +8,7 @@ async function sha256Hex(bytes: Uint8Array): Promise<string> {
   return Array.from(d, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 const MAX_PAGES = 12;
+const IMAGE_SHARE = 0.2;
 const MAX_BYTES = 40 * 1024 * 1024;
 
 type Page = { img: Img } | { lines: OcrLine[] };
@@ -75,7 +76,7 @@ const realDecoders: Decoders = {
         const v1 = p.getViewport({ scale: 1 });
         const v = p.getViewport({ scale: Math.min(3, MAX_SIDE / Math.max(v1.width, v1.height)) });
         const lines = textLines(runsOf(await p.getTextContent(), v.transform, pdfjs.Util.transform));
-        if (usable(lines)) {
+        if (usable(lines) && imageShare(await p.getOperatorList(), pdfjs.OPS, v1.width * v1.height) < IMAGE_SHARE) {
           out.push({ lines });
           p.cleanup();
           continue;
