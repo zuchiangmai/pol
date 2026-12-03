@@ -394,3 +394,21 @@ test("taking an event off is the shared ev/trash: the calendar every app reads l
   await model.bin(e, false);
   expect(listed(device).map((x) => x.id)).toEqual([e.id]);
 });
+
+test("unsigned interactive write actions reach ctx.store to prompt on-demand sign-in; dead-host offline opens immediately", async () => {
+  const anon = start(curate, { me: "", residents: [CURATOR, HOST], now: NOW });
+  anon.office("curator", [CURATOR]);
+  anon.seed(HOST, event("读书会", NOW + 24 * HOUR));
+  await anon.settle();
+  const anonModel = modelOf(anon);
+  await expect(anonModel.addPlace("屋顶")).rejects.toMatchObject({ word: "auth" });
+  expect(anon.askedForIdentity).toBeGreaterThan(0);
+
+  const deadHost = start(curate, { me: CURATOR, roles: ["curator"], residents: [CURATOR, HOST], now: NOW, offline: true, hangHost: true });
+  deadHost.seed(HOST, event("断网沙龙", NOW + 24 * HOUR));
+  await deadHost.settle();
+  expect(snapOf(deadHost)).toMatchObject({ loaded: true, office: "curator", online: true });
+  expect(await modelOf(deadHost).addPlace("露台")).toBe(true);
+  expect(snapOf(deadHost).city?.places).toEqual(["露台"]);
+  expect(snapOf(deadHost).online).toBe(false);
+});

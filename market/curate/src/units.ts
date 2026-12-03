@@ -70,8 +70,7 @@ type CurateEntry =
   | { readonly tag: "policy"; readonly item: Item<{ allowVisitors: boolean }> }
   | { readonly tag: "places"; readonly item: Item<{ readonly places: readonly string[] }> };
 
-interface CurateState {
-  readonly latest: Paths<CurateEntry>;
+interface CurateHistoryState {
   readonly reviewHistory: ReadonlyMap<string, HistoryEntry<{ readonly ok: boolean; readonly why?: string }>>;
   readonly trashHistory: ReadonlyMap<string, HistoryEntry<TrashBody>>;
 }
@@ -80,18 +79,20 @@ interface CurateSlice {
   readonly events: readonly Item<EventBody>[];
   readonly joins: readonly Item<object>[];
   readonly reviews: readonly Item<{ readonly ok: boolean; readonly why?: string }>[];
-  readonly reviewLog: readonly Item<{ readonly ok: boolean; readonly why?: string }>[];
   readonly hostLists: readonly Item<{ readonly hosts: readonly string[] }>[];
   readonly trash: readonly Item<{ readonly on: boolean }>[];
-  readonly trashLog: readonly Item<{ readonly on: boolean }>[];
   readonly places: readonly Item<{ readonly places: readonly string[] }>[];
   readonly v02: V02Archive;
   readonly allowVisitors: (city: CityView) => boolean;
   readonly calendar: (city: CityView, verifiedHostSince?: ReadonlyMap<string, number>) => readonly Happening[];
 }
 
-const EMPTY_STATE: CurateState = {
-  latest: EMPTY_PATHS,
+interface CurateHistorySlice {
+  readonly reviewLog: readonly Item<{ readonly ok: boolean; readonly why?: string }>[];
+  readonly trashLog: readonly Item<{ readonly on: boolean }>[];
+}
+
+const EMPTY_HISTORY_STATE: CurateHistoryState = {
   reviewHistory: new Map(),
   trashHistory: new Map(),
 };
@@ -197,38 +198,26 @@ function addHistory<T>(
   return next;
 }
 
-/** Pure order-invariant fold unit for curate's city records and review/trash history. */
-export function curateUnit(city: string): Unit<CurateState, CurateSlice> {
+/** Pure order-invariant `Paths` fold unit for curate's city records, eligible for OPFS pre-WASM checkpoints. */
+export function curateUnit(city: string): Unit<Paths<CurateEntry>, CurateSlice> {
   return {
     key: "curate.records",
     reads: [
       { to: city, type: "ev/*" },
       { to: city, type: Reviews.type, all: true },
-      { to: city, type: Trash.type, all: true },
       { to: city, type: "sola/auto" },
       { to: city, by: city, type: LINK_TYPE },
       { to: city, by: city, type: "ev/*" },
     ],
-    version: 2,
-    init: () => EMPTY_STATE,
+    version: 3,
+    init: () => EMPTY_PATHS,
     apply(state, record, draft) {
       if (record.header.to !== city || !isRelevant(record.header.type)) return state;
-      const nextLatest = latest(state.latest, record, (r) => decodeCurateRecord(r, city), draft);
-      const nextReview =
-        record.header.type === Reviews.type ? addHistory(state.reviewHistory, record, Reviews.parse, draft) : state.reviewHistory;
-      const nextTrash = record.header.type === Trash.type ? addHistory(state.trashHistory, record, Trash.parse, draft) : state.trashHistory;
-      if (nextLatest === state.latest && nextReview === state.reviewHistory && nextTrash === state.trashHistory) return state;
-      return { latest: nextLatest, reviewHistory: nextReview, trashHistory: nextTrash };
+      return latest(state, record, (r) => decodeCurateRecord(r, city), draft);
     },
-    retract(state, path, draft) {
-      const nextLatest = retractPath(state.latest, path, draft);
-      const nextReview = path.type === Reviews.type ? retractRecordsAtPath(state.reviewHistory, path, draft) : state.reviewHistory;
-      const nextTrash = path.type === Trash.type ? retractRecordsAtPath(state.trashHistory, path, draft) : state.trashHistory;
-      if (nextLatest === state.latest && nextReview === state.reviewHistory && nextTrash === state.trashHistory) return state;
-      return { latest: nextLatest, reviewHistory: nextReview, trashHistory: nextTrash };
-    },
+    retract: retractPath,
     view(state): CurateSlice {
-      const sorted = entriesOf(state.latest)
+      const sorted = entriesOf(state)
         .slice()
         .sort((a, b) => b.at - a.at || a.rawCid.compare(b.rawCid));
       const v02Held: V02Held[] = [];
@@ -305,27 +294,51 @@ export function curateUnit(city: string): Unit<CurateState, CurateSlice> {
         grants,
         policies,
       };
-      const reviewLog = [...state.reviewHistory.values()].map((entry) => entry.item).sort(newest);
-      const trashLog = v02
-        .with(
-          Trash,
-          [...state.trashHistory.values()].map((entry) => entry.item),
-        )
-        .sort(newest);
 
       return {
         events: r.events,
         joins: r.joins,
         reviews: r.reviews,
-        reviewLog,
         hostLists: r.hosts,
         trash: r.trash,
-        trashLog,
         places,
         v02,
         allowVisitors: (view) => visitorsAllowed(view, r.policies),
         calendar: (view, verifiedHostSince) =>
           calendarOf(view, r, { keepBinned: true, ...(verifiedHostSince ? { verifiedHostSince } : {}) }),
+      };
+    },
+  };
+}
+
+/** Pure order-invariant history fold unit for curate's full review and trash audit log (`all: true`). */
+export function curateLogUnit(city: string): Unit<CurateHistoryState, CurateHistorySlice> {
+  return {
+    key: "curate.history",
+    reads: [
+      { to: city, type: Reviews.type, all: true },
+      { to: city, type: Trash.type, all: true },
+    ],
+    version: 1,
+    init: () => EMPTY_HISTORY_STATE,
+    apply(state, record, draft) {
+      if (record.header.to !== city) return state;
+      const nextReview =
+        record.header.type === Reviews.type ? addHistory(state.reviewHistory, record, Reviews.parse, draft) : state.reviewHistory;
+      const nextTrash = record.header.type === Trash.type ? addHistory(state.trashHistory, record, Trash.parse, draft) : state.trashHistory;
+      if (nextReview === state.reviewHistory && nextTrash === state.trashHistory) return state;
+      return { reviewHistory: nextReview, trashHistory: nextTrash };
+    },
+    retract(state, path, draft) {
+      const nextReview = path.type === Reviews.type ? retractRecordsAtPath(state.reviewHistory, path, draft) : state.reviewHistory;
+      const nextTrash = path.type === Trash.type ? retractRecordsAtPath(state.trashHistory, path, draft) : state.trashHistory;
+      if (nextReview === state.reviewHistory && nextTrash === state.trashHistory) return state;
+      return { reviewHistory: nextReview, trashHistory: nextTrash };
+    },
+    view(state): CurateHistorySlice {
+      return {
+        reviewLog: [...state.reviewHistory.values()].map((entry) => entry.item).sort(newest),
+        trashLog: [...state.trashHistory.values()].map((entry) => entry.item).sort(newest),
       };
     },
   };

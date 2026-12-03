@@ -84,6 +84,12 @@ export function CuratePage(props: CurateProps): ReactNode {
     const shellTabs = shellSections.filter((s) => s.tab);
     const shellRest = shellSections.filter((s) => !s.tab);
     const shellNav = section0 === "applications" ? "hosts" : section0 || "inbox";
+    const shellSectionLabel =
+      shellNav === "sola"
+        ? "Social Layer"
+        : shellNav === MORE
+          ? t("更多", { $ctx: "策展手机底栏：列出更多分区" })
+          : (shellSections.find((s) => s.key === shellNav)?.label ?? title);
     return (
       <div className="frame cu-frame">
         {rootBar}
@@ -119,7 +125,8 @@ export function CuratePage(props: CurateProps): ReactNode {
             </aside>
             <main className="cu-scroll">
               <div className="cu-body">
-                <SectionSkeleton variant="rows" rows={5} label={title} />
+                <Head title={shellSectionLabel} />
+                <SectionSkeleton variant="rows" rows={5} label={shellSectionLabel} />
               </div>
             </main>
             <nav className="cu-tabs" aria-label={title}>
