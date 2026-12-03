@@ -23,6 +23,7 @@ import {
   randomSecretKey,
   readKeyMessage,
   readLoginRequest,
+  recordCid,
   rotationKey,
   toMultikey,
   unsealKey,
@@ -1188,6 +1189,12 @@ test("create, /receive/city (acceptKeyBytes), and recover all persist pod anchor
 
     vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+      if (url === "https://city.test/.well-known/zu-recs" && init?.method === "POST") {
+        const packet = decode(new Uint8Array(init.body as ArrayBuffer)) as { readonly recs?: readonly unknown[] };
+        const header = packet.recs?.[0] as Parameters<typeof recordCid>[0];
+        const cid = recordCid(header).toString();
+        return new Response(encode({ stat: { [cid]: "ok" } }).slice(), { status: 200 });
+      }
       if (url === "https://other.test/.well-known/zu-login") return new Response("https://other.test/login", { status: 200 });
       if (url === "https://other.test/.well-known/pol-city") {
         return new Response(JSON.stringify({ did: otherCityGenesis.did, name: "清迈城" }), { status: 200 });
@@ -1242,11 +1249,29 @@ test("create, /receive/city (acceptKeyBytes), and recover all persist pod anchor
 
     broadcasts.length = 0;
     globalThis.localStorage.removeItem("pol.keyring.hint");
-    await app.identity().recover.recover(recoveredGenesis.did, recoveryText({ curve: "p256", secret: recoverRotationSecret }));
+    expect(
+      await app.identity().recover.recover(recoveredGenesis.did, recoveryText({ curve: "p256", secret: recoverRotationSecret })),
+    ).toBeUndefined();
     expect(app.identity().person.person.getSnapshot()?.did).toBe(recoveredGenesis.did);
     expect(globalThis.localStorage.getItem(`pol.pod.anchor:${recoveredGenesis.did}`)).toBe(CITY);
     expect(globalThis.localStorage.getItem("pol.keyring.hint")).toBe("active");
     await vi.waitFor(() => expect(broadcasts).toContainEqual({ activeDid: recoveredGenesis.did }));
+    expect(reloads).not.toHaveBeenCalled();
+
+    await root.fiber.dispose();
+    root = undefined;
+    document.body.replaceChildren();
+    broadcasts.length = 0;
+
+    const booted = await page({ keyring: kv });
+    expect(booted.identity().bootedDid()).toBe(recoveredGenesis.did);
+    expect(await booted.identity().create.make("bob", undefined, true)).toBe("/new/key");
+    const bobDid = booted.identity().person.person.getSnapshot()?.did;
+    expect(bobDid).toMatch(/^did:zu:/);
+    expect(bobDid).not.toBe(recoveredGenesis.did);
+    expect(globalThis.localStorage.getItem(`pol.pod.anchor:${bobDid}`)).toBe(CITY);
+    expect(globalThis.localStorage.getItem("pol.keyring.hint")).toBe("active");
+    await vi.waitFor(() => expect(broadcasts).toContainEqual({ activeDid: bobDid }));
     expect(reloads).not.toHaveBeenCalled();
   } finally {
     channel.close();

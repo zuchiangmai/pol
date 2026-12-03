@@ -17,6 +17,12 @@ export const LEGACY_KEYRING_IDB = "pol";
 /** Key in the IndexedDB `"keys"` fallback store marking un-reconciled degraded writes (`"1"`). */
 export const IDB_DIRTY_KEY = "idb_dirty";
 
+/** Key in the IndexedDB `"meta"` store holding the SHA-256 fingerprint of the OPFS `DataDb` AES-GCM raw key. */
+export const IDB_DATA_KEY_FP = "key_fp";
+
+/** Sentinel `cid` record key in the IndexedDB `"files"` store marking un-reconciled degraded file mutations. */
+export const IDB_FILE_DIRTY_CID = "__idb_dirty__";
+
 /** Maps an OPFS keyring `dbName` to its sibling IndexedDB fallback/mirror database name. */
 export function idbKeyringName(dbName: string): string {
   return dbName === KEYRING_DB ? LEGACY_KEYRING_IDB : `${LEGACY_KEYRING_IDB}:${dbName}`;
@@ -48,10 +54,12 @@ export type AuxOp =
   | "files.file"
   | "files.bytes"
   | "files.remove"
+  | "files.reconcile"
   | "data.key"
   | "data.load"
   | "data.put"
   | "data.remove"
+  | "data.replace"
   | "did.get"
   | "did.flush"
   | "keys.get"
@@ -60,6 +68,12 @@ export type AuxOp =
   | "keys.delete"
   | "keys.batch"
   | "keys.replace";
+
+/** One IndexedDB file entry and optional blob bytes reconciled into `SqliteFilesCore`. */
+export interface ReconcileFileInput {
+  readonly file: StoredFile;
+  readonly bytes?: Uint8Array | undefined;
+}
 
 function asBytes(val: unknown): Uint8Array {
   if (val instanceof Uint8Array) return new Uint8Array(val);
@@ -231,18 +245,25 @@ export class SqliteFilesCore {
       .run(file.cid, JSON.stringify(file), bytes);
   }
 
-  putMissingBatch(entries: readonly { readonly file: StoredFile; readonly bytes: Uint8Array }[]): number {
-    if (entries.length === 0) return 0;
+  reconcileBatch(entries: readonly ReconcileFileInput[]): string[] {
+    if (entries.length === 0) return [];
     return this.sql.tx(() => {
-      const check = this.sql.stmt("select 1 as ok from files where cid = ?");
-      const ins = this.sql.stmt("insert or ignore into files (cid, json, bytes) values (?, ?, ?)");
-      let copied = 0;
+      const changed: string[] = [];
       for (const { file, bytes } of entries) {
-        if (check.get(file.cid)) continue;
-        ins.run(file.cid, JSON.stringify(file), bytes);
-        copied += 1;
+        const existing = this.file(file.cid);
+        if (!existing) {
+          if (!bytes) continue;
+          this.put(file, bytes);
+          changed.push(file.cid);
+          continue;
+        }
+        const merged = mergeStoredFile(existing, file);
+        if (!storedFilesEqual(existing, merged)) {
+          this.update(merged);
+          changed.push(file.cid);
+        }
       }
-      return copied;
+      return changed;
     });
   }
 
@@ -340,6 +361,22 @@ export class SqliteDataCore {
           ins.run(id, item.type, item.key, item.iv, item.ciphertext);
           count += 1;
         }
+      }
+      this.setMeta(MOVED_KEY, MOVED_BLOB);
+      return count;
+    });
+  }
+
+  replaceAllDataBatch(entries: readonly Sealed[]): number {
+    return this.sql.tx(() => {
+      this.sql.stmt("delete from items").run();
+      const ins = this.sql.stmt(
+        "insert into items (id, type, item_key, iv, ciphertext) values (?, ?, ?, ?, ?) on conflict (id) do update set type = excluded.type, item_key = excluded.item_key, iv = excluded.iv, ciphertext = excluded.ciphertext",
+      );
+      let count = 0;
+      for (const item of entries) {
+        ins.run(dataItemId(item.type, item.key), item.type, item.key, item.iv, item.ciphertext);
+        count += 1;
       }
       this.setMeta(MOVED_KEY, MOVED_BLOB);
       return count;
@@ -554,6 +591,9 @@ export function executeAuxRpc(store: SqliteAuxStore, op: AuxOp, args: readonly u
       if (store.kind !== "files") throw new Error(`wrong store kind ${store.kind} for ${op}`);
       store.core.remove(args[0] as string);
       return undefined;
+    case "files.reconcile":
+      if (store.kind !== "files") throw new Error(`wrong store kind ${store.kind} for ${op}`);
+      return store.core.reconcileBatch(args[0] as readonly ReconcileFileInput[]);
     case "data.key":
       if (store.kind !== "data") throw new Error(`wrong store kind ${store.kind} for ${op}`);
       return store.core.ensureRawKey();
@@ -567,6 +607,10 @@ export function executeAuxRpc(store: SqliteAuxStore, op: AuxOp, args: readonly u
     case "data.remove":
       if (store.kind !== "data") throw new Error(`wrong store kind ${store.kind} for ${op}`);
       store.core.remove(args[0] as string, args[1] as string);
+      return undefined;
+    case "data.replace":
+      if (store.kind !== "data") throw new Error(`wrong store kind ${store.kind} for ${op}`);
+      store.core.replaceAllDataBatch(args[0] as readonly Sealed[]);
       return undefined;
     case "did.get":
       if (store.kind !== "did") throw new Error(`wrong store kind ${store.kind} for ${op}`);
@@ -845,7 +889,8 @@ async function reconcileKeyringIdb(
   return copied;
 }
 
-function normalizeStoredFile(raw: unknown): StoredFile | undefined {
+/** Normalizes an untrusted IndexedDB record into a `StoredFile` or `undefined`. */
+export function normalizeStoredFile(raw: unknown): StoredFile | undefined {
   if (raw === null || typeof raw !== "object") return undefined;
   const obj = raw as Record<string, unknown>;
   if (typeof obj.cid !== "string" || typeof obj.size !== "number" || typeof obj.type !== "string") return undefined;
@@ -862,13 +907,204 @@ function normalizeStoredFile(raw: unknown): StoredFile | undefined {
   };
 }
 
-function normalizeSealed(raw: unknown): Sealed | undefined {
+/** True when two normalized `StoredFile` records have identical fields and arrays. */
+export function storedFilesEqual(a: StoredFile, b: StoredFile): boolean {
+  const sa = a.sentOrigins ?? [];
+  const sb = b.sentOrigins ?? [];
+  const ta = a.targetOrigins ?? [];
+  const tb = b.targetOrigins ?? [];
+  return (
+    a.cid === b.cid &&
+    a.size === b.size &&
+    a.type === b.type &&
+    a.delivery === b.delivery &&
+    a.queued === b.queued &&
+    a.kept === b.kept &&
+    a.usedAt === b.usedAt &&
+    sa.length === sb.length &&
+    sa.every((v, i) => v === sb[i]) &&
+    ta.length === tb.length &&
+    ta.every((v, i) => v === tb[i])
+  );
+}
+
+function minDefined(a: number | undefined, b: number | undefined): number | undefined {
+  if (a === undefined) return b;
+  if (b === undefined) return a;
+  return Math.min(a, b);
+}
+
+function maxDefined(a: number | undefined, b: number | undefined): number | undefined {
+  if (a === undefined) return b;
+  if (b === undefined) return a;
+  return Math.max(a, b);
+}
+
+function mergeStoredFile(existing: StoredFile, incoming: StoredFile): StoredFile {
+  const sentSet = new Set([...(existing.sentOrigins ?? []), ...(incoming.sentOrigins ?? [])]);
+  const sentOrigins = [...sentSet];
+  const targetOrigins = [...new Set([...(existing.targetOrigins ?? []), ...(incoming.targetOrigins ?? [])])].filter(
+    (o) => o !== "" && !sentSet.has(o),
+  );
+  let delivery: string | undefined;
+  if (incoming.delivery === "pending") {
+    if (existing.delivery === undefined && targetOrigins.length === 0 && sentSet.size > 0) {
+      delivery = undefined;
+    } else {
+      delivery = "pending";
+    }
+  } else if (incoming.delivery === undefined) {
+    delivery = existing.delivery === "pending" && targetOrigins.length === 0 && sentSet.size > 0 ? undefined : existing.delivery;
+  } else if (existing.delivery === "pending") {
+    delivery = (incoming.usedAt ?? 0) >= (existing.usedAt ?? 0) && sentSet.size === 0 ? incoming.delivery : "pending";
+  } else {
+    delivery = incoming.delivery;
+  }
+  const queued = delivery === "pending" ? minDefined(existing.queued, incoming.queued) : undefined;
+  const kept = existing.kept === "copy" && incoming.kept === "copy" ? ("copy" as const) : undefined;
+  const usedAt = maxDefined(existing.usedAt, incoming.usedAt);
+  const type = existing.type !== "application/octet-stream" ? existing.type : incoming.type;
+  return {
+    cid: existing.cid,
+    size: existing.size,
+    type,
+    ...(delivery !== undefined ? { delivery } : {}),
+    ...(queued !== undefined ? { queued } : {}),
+    ...(sentOrigins.length > 0 ? { sentOrigins } : {}),
+    ...(targetOrigins.length > 0 ? { targetOrigins } : {}),
+    ...(kept !== undefined ? { kept } : {}),
+    ...(usedAt !== undefined ? { usedAt } : {}),
+  };
+}
+
+/** True when a `"files"` store entry represents the degraded dirty marker. */
+export function isFileDirtyEntry(val: unknown): boolean {
+  return val === "1" || (val !== null && typeof val === "object" && (val as { cid?: unknown }).cid === IDB_FILE_DIRTY_CID);
+}
+
+/** True when a `"meta"` store value marks un-reconciled degraded writes (`"1"`). */
+export function isDataDirtyFlag(val: unknown): boolean {
+  return val === "1";
+}
+
+/** Resolves the AAD `space` name for a `DataDb` database name. */
+export function resolveDataSpace(dbName: string, space?: string): string {
+  return space ?? (dbName.includes(":") ? dbName.slice(dbName.lastIndexOf(":") + 1) : dbName);
+}
+
+/** Imports a 32-byte raw AES-GCM key as a non-extractable `CryptoKey`. */
+export async function importDataCryptoKey(rawKey: Uint8Array): Promise<CryptoKey> {
+  return globalThis.crypto.subtle.importKey("raw", rawKey.slice(), { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+}
+
+/** Computes a stable SHA-256 hex fingerprint of a raw AES-GCM key for mirror/dirty key matching. */
+export async function aesKeyFingerprint(rawKey: Uint8Array): Promise<string> {
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", rawKey.slice());
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** Decrypts `items` under `fromKey` and re-encrypts them under `toKey` for `space`. */
+export async function reencryptDataItems(items: readonly Sealed[], space: string, fromKey: CryptoKey, toKey: CryptoKey): Promise<Sealed[]> {
+  const out: Sealed[] = [];
+  for (const item of items) {
+    const aad = utf8(`${space}\u0000${item.type}\u0000${item.key}`).slice();
+    const plain = await globalThis.crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: item.iv.slice(), additionalData: aad },
+      fromKey,
+      item.ciphertext.slice(),
+    );
+    const nextIv = globalThis.crypto.getRandomValues(new Uint8Array(12));
+    const nextCiphertext = await globalThis.crypto.subtle.encrypt({ name: "AES-GCM", iv: nextIv, additionalData: aad }, toKey, plain);
+    out.push({ type: item.type, key: item.key, iv: nextIv, ciphertext: new Uint8Array(nextCiphertext) });
+  }
+  return out;
+}
+
+/** True when two `Sealed` item lists carry identical ciphertexts and metadata in any order. */
+export function sealedListsEqual(a: readonly Sealed[], b: readonly Sealed[]): boolean {
+  if (a.length !== b.length) return false;
+  const byId = new Map<string, Sealed>();
+  for (const item of a) byId.set(dataItemId(item.type, item.key), item);
+  for (const item of b) {
+    const other = byId.get(dataItemId(item.type, item.key));
+    if (!other || !equalBytes(other.iv, item.iv) || !equalBytes(other.ciphertext, item.ciphertext)) return false;
+  }
+  return true;
+}
+
+/** Normalizes an untrusted IndexedDB entry into a `Sealed` record or `undefined`. */
+export function normalizeSealed(raw: unknown): Sealed | undefined {
   if (raw === null || typeof raw !== "object") return undefined;
   const obj = raw as Record<string, unknown>;
   const iv = asOptionalBytes(obj.iv);
   const ciphertext = asOptionalBytes(obj.ciphertext);
   if (typeof obj.type !== "string" || typeof obj.key !== "string" || !iv || !ciphertext) return undefined;
   return { type: obj.type, key: obj.key, iv, ciphertext };
+}
+
+/** Reconciles degraded/legacy file records and blobs from an open IndexedDB `files` database and cleans reconciled rows. */
+export async function reconcileFilesFromIdbDb(
+  db: IDBDatabase,
+  apply: (batch: readonly ReconcileFileInput[]) => Promise<readonly string[]> | readonly string[],
+  hasInTarget: (cid: string) => Promise<boolean> | boolean,
+  progress?: (copied: number) => void,
+): Promise<string[]> {
+  const allChanged: string[] = [];
+  const hasBytesStore = db.objectStoreNames.contains("bytes");
+  for (;;) {
+    const rawFiles = await idbDone<unknown[]>(db.transaction("files", "readonly").objectStore("files").getAll());
+    const files = rawFiles.map(normalizeStoredFile).filter((f): f is StoredFile => f !== undefined && f.cid !== IDB_FILE_DIRTY_CID);
+    const snapshot = new Map<string, StoredFile>();
+    const reconciledCids = new Set<string>();
+    for (let at = 0; at < files.length; at += FILE_LOT) {
+      const slice = files.slice(at, at + FILE_LOT);
+      const rawBlobs = hasBytesStore
+        ? await (() => {
+            const bytesStore = db.transaction("bytes", "readonly").objectStore("bytes");
+            return Promise.all(slice.map((f) => idbDone<unknown>(bytesStore.get(f.cid))));
+          })()
+        : [];
+      const batch: ReconcileFileInput[] = [];
+      for (let i = 0; i < slice.length; i++) {
+        const file = slice[i];
+        if (!file) continue;
+        snapshot.set(file.cid, file);
+        const blob = asOptionalBytes(rawBlobs[i]);
+        if (blob) {
+          batch.push({ file, bytes: blob });
+          reconciledCids.add(file.cid);
+        } else if (await hasInTarget(file.cid)) {
+          batch.push({ file });
+          reconciledCids.add(file.cid);
+        }
+      }
+      const changed = await apply(batch);
+      for (const cid of changed) allChanged.push(cid);
+      if (changed.length > 0) progress?.(allChanged.length);
+    }
+    const tx = db.transaction(hasBytesStore ? ["files", "bytes"] : ["files"], "readwrite");
+    const done = idbTxComplete(tx);
+    const filesStore = tx.objectStore("files");
+    const bytesStore = hasBytesStore ? tx.objectStore("bytes") : undefined;
+    const rawNow = await idbDone<unknown[]>(filesStore.getAll());
+    const nowFiles = rawNow.map(normalizeStoredFile).filter((f): f is StoredFile => f !== undefined && f.cid !== IDB_FILE_DIRTY_CID);
+    let raced = false;
+    for (const f of nowFiles) {
+      const prev = snapshot.get(f.cid);
+      if (!prev || !storedFilesEqual(prev, f)) {
+        raced = true;
+        continue;
+      }
+      if (reconciledCids.has(f.cid)) {
+        filesStore.delete(f.cid);
+        bytesStore?.delete(f.cid);
+      }
+    }
+    if (!raced) filesStore.delete(IDB_FILE_DIRTY_CID);
+    await done;
+    if (!raced) break;
+  }
+  return [...new Set(allChanged)];
 }
 
 function normalizeKeptDid(raw: unknown, cutoff: number): KeptDid | undefined {
@@ -916,40 +1152,206 @@ export interface AuxMoveOptions {
   readonly progress?: ((copied: number) => void) | undefined;
 }
 
+function openOrCreateDataIdb(idb: IDBFactory, name: string): Promise<IDBDatabase> {
+  const open = idb.open(name, 1);
+  open.onupgradeneeded = () => {
+    const db = open.result;
+    if (!db.objectStoreNames.contains("meta")) db.createObjectStore("meta");
+    if (!db.objectStoreNames.contains("items")) db.createObjectStore("items");
+  };
+  return idbDone(open);
+}
+
+function rewriteIdbDataItems(itemsStore: IDBObjectStore, existingKeys: readonly IDBValidKey[], entries: readonly Sealed[]): void {
+  for (const k of existingKeys) itemsStore.delete(k);
+  for (const item of entries) itemsStore.put(item, dataItemId(item.type, item.key));
+}
+
+async function reconcileDataIdb(
+  db: IDBDatabase,
+  core: SqliteDataCore,
+  alreadyMoved: boolean,
+  space: string,
+  targetKey: CryptoKey,
+  targetFp: string,
+  options: AuxMoveOptions,
+): Promise<number> {
+  const tx = db.transaction(["meta", "items"], "readwrite");
+  const done = idbTxComplete(tx);
+  const metaStore = tx.objectStore("meta");
+  const itemsStore = tx.objectStore("items");
+  const [flag, idbKey, idbKeyFp, rawKeys, rawItems] = await Promise.all([
+    idbDone<unknown>(metaStore.get(IDB_DIRTY_KEY)),
+    idbDone<unknown>(metaStore.get("key")),
+    idbDone<unknown>(metaStore.get(IDB_DATA_KEY_FP)),
+    idbDone<IDBValidKey[]>(itemsStore.getAllKeys()),
+    idbDone<unknown[]>(itemsStore.getAll()),
+  ]);
+  const idbItems = rawItems.map(normalizeSealed).filter((x): x is Sealed => x !== undefined);
+  const opfsItems = core.load();
+
+  if (alreadyMoved && !isDataDirtyFlag(flag)) {
+    rewriteIdbDataItems(itemsStore, rawKeys, opfsItems);
+    metaStore.put(targetKey, "key");
+    metaStore.put(targetFp, IDB_DATA_KEY_FP);
+    await done;
+    return 0;
+  }
+
+  if (alreadyMoved && isDataDirtyFlag(flag) && (idbKeyFp === targetFp || idbItems.length === 0)) {
+    let copied: number;
+    try {
+      copied = core.replaceAllDataBatch(idbItems);
+      if (idbKeyFp !== targetFp) {
+        metaStore.put(targetKey, "key");
+        metaStore.put(targetFp, IDB_DATA_KEY_FP);
+      }
+      metaStore.delete(IDB_DIRTY_KEY);
+    } catch (err) {
+      try {
+        tx.abort();
+      } catch {}
+      await done.catch(() => undefined);
+      throw err;
+    }
+    await done;
+    if (copied > 0) options.progress?.(copied);
+    return copied;
+  }
+
+  if (!alreadyMoved && (!idbKey || idbItems.length === 0)) {
+    rewriteIdbDataItems(itemsStore, rawKeys, opfsItems);
+    metaStore.put(targetKey, "key");
+    metaStore.put(targetFp, IDB_DATA_KEY_FP);
+    metaStore.delete(IDB_DIRTY_KEY);
+    core.setMeta(MOVED_KEY, MOVED_BLOB);
+    await done;
+    return 0;
+  }
+
+  await done;
+  let curDirty = isDataDirtyFlag(flag);
+  let curKey = idbKey;
+  let curKeyFp = idbKeyFp;
+  let curItems = idbItems;
+
+  for (;;) {
+    if (!curKey || curItems.length === 0) {
+      if (!alreadyMoved) {
+        core.setMeta(MOVED_KEY, MOVED_BLOB);
+        return 0;
+      }
+      if (!curDirty) return 0;
+      const cleanTx = db.transaction(["meta", "items"], "readwrite");
+      const cleanDone = idbTxComplete(cleanTx);
+      const cleanMeta = cleanTx.objectStore("meta");
+      const cleanItemsStore = cleanTx.objectStore("items");
+      const [cFlag, cKeys, cRaw] = await Promise.all([
+        idbDone<unknown>(cleanMeta.get(IDB_DIRTY_KEY)),
+        idbDone<IDBValidKey[]>(cleanItemsStore.getAllKeys()),
+        idbDone<unknown[]>(cleanItemsStore.getAll()),
+      ]);
+      const cItems = cRaw.map(normalizeSealed).filter((x): x is Sealed => x !== undefined);
+      if (isDataDirtyFlag(cFlag) && cItems.length > 0) {
+        curDirty = true;
+        curKey = await idbDone<unknown>(cleanMeta.get("key"));
+        curKeyFp = await idbDone<unknown>(cleanMeta.get(IDB_DATA_KEY_FP));
+        curItems = cItems;
+        await cleanDone;
+        continue;
+      }
+      const copied = core.replaceAllDataBatch([]);
+      rewriteIdbDataItems(cleanItemsStore, cKeys, []);
+      cleanMeta.put(targetKey, "key");
+      cleanMeta.put(targetFp, IDB_DATA_KEY_FP);
+      cleanMeta.delete(IDB_DIRTY_KEY);
+      await cleanDone;
+      if (copied > 0) options.progress?.(copied);
+      return copied;
+    }
+
+    const prepared = curDirty
+      ? curKeyFp === targetFp
+        ? curItems
+        : await reencryptDataItems(curItems, space, curKey as CryptoKey, targetKey)
+      : curKeyFp === targetFp
+        ? curItems.filter((item) => !core.hasItem(item.type, item.key))
+        : await reencryptDataItems(
+            curItems.filter((item) => !core.hasItem(item.type, item.key)),
+            space,
+            curKey as CryptoKey,
+            targetKey,
+          );
+
+    const checkTx = db.transaction(["meta", "items"], "readwrite");
+    const checkDone = idbTxComplete(checkTx);
+    const checkMeta = checkTx.objectStore("meta");
+    const checkItemsStore = checkTx.objectStore("items");
+    const [checkFlag, checkKey, checkFp, checkKeys, checkRaw] = await Promise.all([
+      idbDone<unknown>(checkMeta.get(IDB_DIRTY_KEY)),
+      idbDone<unknown>(checkMeta.get("key")),
+      idbDone<unknown>(checkMeta.get(IDB_DATA_KEY_FP)),
+      idbDone<IDBValidKey[]>(checkItemsStore.getAllKeys()),
+      idbDone<unknown[]>(checkItemsStore.getAll()),
+    ]);
+    const checkItems = checkRaw.map(normalizeSealed).filter((x): x is Sealed => x !== undefined);
+    const changed = isDataDirtyFlag(checkFlag) !== curDirty || checkFp !== curKeyFp || !sealedListsEqual(checkItems, curItems);
+    if (changed) {
+      curDirty = isDataDirtyFlag(checkFlag);
+      curKey = checkKey;
+      curKeyFp = checkFp;
+      curItems = checkItems;
+      await checkDone;
+      continue;
+    }
+
+    let copied: number;
+    try {
+      copied = curDirty ? core.replaceAllDataBatch(prepared) : core.putMigratedBatch(prepared);
+      const nextMirrorItems = curDirty ? prepared : core.load();
+      rewriteIdbDataItems(checkItemsStore, checkKeys, nextMirrorItems);
+      checkMeta.put(targetKey, "key");
+      checkMeta.put(targetFp, IDB_DATA_KEY_FP);
+      checkMeta.delete(IDB_DIRTY_KEY);
+    } catch (err) {
+      try {
+        checkTx.abort();
+      } catch {}
+      await checkDone.catch(() => undefined);
+      throw err;
+    }
+    await checkDone;
+    if (copied > 0) options.progress?.(copied);
+    return copied;
+  }
+}
+
 /** Migrates legacy IndexedDB `files`, `data`, and `did` stores once, and reconciles `keys` with its IndexedDB mirror/fallback. */
 export async function moveAuxIndexedDb(store: SqliteAuxStore, init: AuxInit, options: AuxMoveOptions): Promise<number> {
   if (store.kind === "files") {
-    if (store.core.getMeta(MOVED_KEY) === MOVED_TEXT) return 0;
+    const alreadyMoved = store.core.getMeta(MOVED_KEY) === MOVED_TEXT;
     if (!options.idb) {
-      store.core.setMeta(MOVED_KEY, MOVED_TEXT);
+      if (!alreadyMoved) store.core.setMeta(MOVED_KEY, MOVED_TEXT);
       return 0;
     }
     const db = await openExistingIdb(options.idb, init.dbName, "files");
     if (!db) {
-      store.core.setMeta(MOVED_KEY, MOVED_TEXT);
+      if (!alreadyMoved) store.core.setMeta(MOVED_KEY, MOVED_TEXT);
       return 0;
     }
     try {
-      const rawFiles = await idbDone<unknown[]>(db.transaction("files", "readonly").objectStore("files").getAll());
-      const files = rawFiles.map(normalizeStoredFile).filter((f): f is StoredFile => f !== undefined);
-      let copied = 0;
-      if (files.length > 0 && db.objectStoreNames.contains("bytes")) {
-        for (let at = 0; at < files.length; at += FILE_LOT) {
-          const slice = files.slice(at, at + FILE_LOT);
-          const bytesStore = db.transaction("bytes", "readonly").objectStore("bytes");
-          const rawBlobs = await Promise.all(slice.map((f) => idbDone<unknown>(bytesStore.get(f.cid))));
-          const batch: { readonly file: StoredFile; readonly bytes: Uint8Array }[] = [];
-          for (let i = 0; i < slice.length; i++) {
-            const file = slice[i];
-            const blob = asOptionalBytes(rawBlobs[i]);
-            if (file && blob) batch.push({ file, bytes: blob });
-          }
-          copied += store.core.putMissingBatch(batch);
-          options.progress?.(copied);
-        }
+      if (alreadyMoved) {
+        const dirtyFlag = await idbDone<unknown>(db.transaction("files", "readonly").objectStore("files").get(IDB_FILE_DIRTY_CID));
+        if (!isFileDirtyEntry(dirtyFlag)) return 0;
       }
-      store.core.setMeta(MOVED_KEY, MOVED_TEXT);
-      return copied;
+      const changed = await reconcileFilesFromIdbDb(
+        db,
+        (batch) => store.core.reconcileBatch(batch),
+        (cid) => store.core.file(cid) !== undefined,
+        options.progress,
+      );
+      if (!alreadyMoved) store.core.setMeta(MOVED_KEY, MOVED_TEXT);
+      return changed.length;
     } finally {
       db.close();
     }
@@ -958,51 +1360,51 @@ export async function moveAuxIndexedDb(store: SqliteAuxStore, init: AuxInit, opt
   if (store.kind === "data") {
     const rawKey = store.core.ensureRawKey();
     const moved = store.core.getMeta(MOVED_KEY);
-    if (moved && moved.byteLength === 1 && moved[0] === 49) return 0;
+    const alreadyMoved = Boolean(moved && moved.byteLength === 1 && moved[0] === 49);
+    const opfsItems = store.core.load();
     if (!options.idb) {
-      store.core.setMeta(MOVED_KEY, MOVED_BLOB);
+      if (!alreadyMoved) store.core.setMeta(MOVED_KEY, MOVED_BLOB);
       return 0;
     }
-    const db = await openExistingIdb(options.idb, init.dbName, "items");
-    if (!db?.objectStoreNames.contains("meta")) {
-      db?.close();
-      store.core.setMeta(MOVED_KEY, MOVED_BLOB);
-      return 0;
+    const targetKey = await importDataCryptoKey(rawKey);
+    const targetFp = await aesKeyFingerprint(rawKey);
+    const existingDb = await openExistingIdb(options.idb, init.dbName, "items");
+    const usableDb = existingDb && existingDb.objectStoreNames.contains("meta") ? existingDb : undefined;
+    if (existingDb && !usableDb) existingDb.close();
+    if (!usableDb) {
+      if (opfsItems.length === 0) {
+        if (!alreadyMoved) store.core.setMeta(MOVED_KEY, MOVED_BLOB);
+        return 0;
+      }
+      const created = await openOrCreateDataIdb(options.idb, init.dbName);
+      try {
+        const tx = created.transaction(["meta", "items"], "readwrite");
+        const done = idbTxComplete(tx);
+        const metaStore = tx.objectStore("meta");
+        const itemsStore = tx.objectStore("items");
+        metaStore.put(targetKey, "key");
+        metaStore.put(targetFp, IDB_DATA_KEY_FP);
+        for (const item of opfsItems) itemsStore.put(item, dataItemId(item.type, item.key));
+        if (!alreadyMoved) store.core.setMeta(MOVED_KEY, MOVED_BLOB);
+        await done;
+        return 0;
+      } finally {
+        created.close();
+      }
     }
-    let legacyKey: unknown;
-    let rawItems: unknown[];
     try {
-      const tx = db.transaction(["meta", "items"], "readonly");
-      [legacyKey, rawItems] = await Promise.all([
-        idbDone<unknown>(tx.objectStore("meta").get("key")),
-        idbDone<unknown[]>(tx.objectStore("items").getAll()),
-      ]);
-    } finally {
-      db.close();
-    }
-    const legacyItems = rawItems.map(normalizeSealed).filter((item): item is Sealed => item !== undefined);
-    if (!legacyKey || legacyItems.length === 0) {
-      store.core.setMeta(MOVED_KEY, MOVED_BLOB);
-      return 0;
-    }
-    const space = init.space ?? (init.dbName.includes(":") ? init.dbName.slice(init.dbName.lastIndexOf(":") + 1) : init.dbName);
-    const targetKey = await globalThis.crypto.subtle.importKey("raw", rawKey.slice(), { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
-    const migrated: Sealed[] = [];
-    for (const item of legacyItems) {
-      if (store.core.hasItem(item.type, item.key)) continue;
-      const aad = utf8(`${space}\u0000${item.type}\u0000${item.key}`).slice();
-      const plain = await globalThis.crypto.subtle.decrypt(
-        { name: "AES-GCM", iv: item.iv.slice(), additionalData: aad },
-        legacyKey as CryptoKey,
-        item.ciphertext.slice(),
+      return await reconcileDataIdb(
+        usableDb,
+        store.core,
+        alreadyMoved,
+        resolveDataSpace(init.dbName, init.space),
+        targetKey,
+        targetFp,
+        options,
       );
-      const nextIv = globalThis.crypto.getRandomValues(new Uint8Array(12));
-      const nextCiphertext = await globalThis.crypto.subtle.encrypt({ name: "AES-GCM", iv: nextIv, additionalData: aad }, targetKey, plain);
-      migrated.push({ type: item.type, key: item.key, iv: nextIv, ciphertext: new Uint8Array(nextCiphertext) });
+    } finally {
+      usableDb.close();
     }
-    const copied = store.core.putMigratedBatch(migrated);
-    options.progress?.(copied);
-    return copied;
   }
 
   if (store.kind === "did") {

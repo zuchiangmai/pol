@@ -994,7 +994,8 @@ test("openDataDb('auto') defers worker creation, shares AES key across frozen-ta
 
     await degraded.put(await sealTestItem(key2, "personal", "notes/draft", "k3", { n: "from-degraded" }));
     await degraded.remove("notes/draft", "k1");
-    degraded.close();
+    expect(degraded.degraded()).toBe(true);
+    await degraded.closeAsync();
     releaseFrozen();
     await vi.waitFor(() => expect(world.locks.held(`pol-opfs-lock:${dbName}`)).toBe(false));
 
@@ -1002,12 +1003,13 @@ test("openDataDb('auto') defers worker creation, shares AES key across frozen-ta
     const recKey = await recovered.key(() => {
       throw new Error("recovered OPFS DataDb must keep original AES key");
     });
+    expect(recovered.degraded()).toBe(false);
     const recItems = await recovered.load();
     expect(await unsealTestMap(recKey, "personal", recItems)).toEqual({
       k2: "from-opfs-2",
       k3: "from-degraded",
     });
-    recovered.close();
+    await recovered.closeAsync();
     await vi.waitFor(() => expect(world.auxOpen(dbName)).toBe(0));
 
     const dbStale = "pol-data:did:zu:stale:personal";
@@ -1084,8 +1086,15 @@ test("openDataDb('auto') defers worker creation, shares AES key across frozen-ta
     expect(await unsealTestMap(coldRecKey, "personal", await coldRecovered.load())).toEqual({
       c1: "cold-degraded",
     });
-    coldRecovered.close();
+    await coldRecovered.closeAsync();
     await vi.waitFor(() => expect(world.auxOpen(dbCold)).toBe(0));
+
+    world.unsupported = true;
+    const permData = openDataDb("auto", "pol-data:did:zu:perm:personal", { space: "personal", opfs: world.auxEnv(new Page()) });
+    await permData.key(() => globalThis.crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]));
+    expect(permData.degraded()).toBe(false);
+    await permData.closeAsync();
+    world.unsupported = false;
   } finally {
     vi.unstubAllGlobals();
     world.dispose();
@@ -1135,18 +1144,22 @@ test("openFileDb('auto') reconciles degraded pending-blob writes into OpfsFileDb
       targetOrigins: ["https://city.one"],
     };
     await degraded.put(degFile, degBytes);
-    expect(await degraded.load()).toEqual([degFile]);
+    const updatedDegFile: StoredFile = { ...degFile, queued: 450, targetOrigins: ["https://city.one", "https://city.two"] };
+    await degraded.update(updatedDegFile);
+    expect(degraded.degraded()).toBe(true);
+    expect(await degraded.load()).toEqual([updatedDegFile]);
     expect(await degraded.file("__idb_dirty__")).toBeUndefined();
-    degraded.close();
+    await degraded.closeAsync();
     releaseFrozen();
     await vi.waitFor(() => expect(world.locks.held(`pol-opfs-lock:${dbName}`)).toBe(false));
 
     const recovered = openFileDb("auto", dbName, { opfs: world.auxEnv(new Page()) });
     const recoveredFiles = await recovered.load();
+    expect(recovered.degraded()).toBe(false);
     expect(recoveredFiles.map((f) => f.cid).sort()).toEqual([opfsFile.cid, degFile.cid].sort());
     expect(await recovered.bytes(degFile.cid)).toEqual(degBytes);
-    expect(await recovered.file(degFile.cid)).toEqual(degFile);
-    recovered.close();
+    expect(await recovered.file(degFile.cid)).toEqual(updatedDegFile);
+    await recovered.closeAsync();
     await vi.waitFor(() => expect(world.auxOpen(dbName)).toBe(0));
 
     const idbCheck = new IndexedFileDb(dbName);
@@ -1184,8 +1197,15 @@ test("openFileDb('auto') reconciles degraded pending-blob writes into OpfsFileDb
     expect(await staleTab.bytes(f2.cid)).toEqual(b2);
     expect(watched).toContain(f2.cid);
     unwatch();
-    staleTab.close();
+    await staleTab.closeAsync();
     await vi.waitFor(() => expect(world.auxOpen(dbStale)).toBe(0));
+
+    world.unsupported = true;
+    const permFiles = openFileDb("auto", "pol-files:did:zu:perm", { opfs: world.auxEnv(new Page()) });
+    expect(await permFiles.load()).toEqual([]);
+    expect(permFiles.degraded()).toBe(false);
+    await permFiles.closeAsync();
+    world.unsupported = false;
   } finally {
     vi.unstubAllGlobals();
     world.dispose();
