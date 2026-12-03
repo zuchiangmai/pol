@@ -73,21 +73,35 @@ export class LiveNews {
 }
 
 type Listener = (news: LiveNews) => void;
+type CellListener = (event: { readonly by: string; readonly slot: string; readonly seq: number }) => void;
 
-/** The host's stream of new records, in memory. Delivery publishes; each open zu-live answer listens. */
+/** The host's stream of new records and cell updates, in memory. Delivery publishes; each open zu-live answer listens. */
 export class LiveBus {
   private readonly listeners = new Map<Listener, LiveFilter>();
+  private readonly cellListeners = new Map<CellListener, LiveFilter>();
   private readonly queue: LiveNews[] = [];
 
   get size(): number {
     return this.listeners.size;
   }
 
-  listen(filter: LiveFilter, listener: Listener): () => void {
+  listen(filter: LiveFilter, listener: Listener, onCell?: CellListener): () => void {
     this.listeners.set(listener, filter);
+    if (onCell) this.cellListeners.set(onCell, filter);
     return () => {
       this.listeners.delete(listener);
+      if (onCell) this.cellListeners.delete(onCell);
     };
+  }
+
+  /** Publishes a non-log state cell change hint to authenticated private streams watching `by`. */
+  publishCell(by: string, slot: string, seq: number): void {
+    queueMicrotask(() => {
+      for (const [listener, f] of this.cellListeners) {
+        if (!f.includePrivate || f.by !== by) continue;
+        listener({ by, slot, seq });
+      }
+    });
   }
 
   /**
@@ -176,23 +190,41 @@ export const live: Endpoint<
             stop();
           }
         };
-        const unlisten = bus.listen(filter, (news) => {
-          const line = `data: ${storage ? news.carried(storage, most) : news.plain()}\n\n`;
-          if (isPrivateType(news.header.type)) {
-            if (!opts.keys || !gated.pub) {
-              stop();
+        const unlisten = bus.listen(
+          filter,
+          (news) => {
+            const line = `data: ${storage ? news.carried(storage, most) : news.plain()}\n\n`;
+            if (isPrivateType(news.header.type)) {
+              if (!opts.keys || !gated.pub) {
+                stop();
+                return;
+              }
+              void Promise.resolve(opts.keys.isCurrentKey(news.header.by, gated.pub))
+                .then((ok) => {
+                  if (ok) send(line);
+                  else stop();
+                })
+                .catch(() => stop());
               return;
             }
-            void Promise.resolve(opts.keys.isCurrentKey(news.header.by, gated.pub))
-              .then((ok) => {
-                if (ok) send(line);
-                else stop();
-              })
-              .catch(() => stop());
-            return;
-          }
-          send(line);
-        });
+            send(line);
+          },
+          filter.includePrivate
+            ? (cellEvent) => {
+                if (!opts.keys || !gated.pub) {
+                  stop();
+                  return;
+                }
+                const line = `event: cell\ndata: ${JSON.stringify(cellEvent)}\n\n`;
+                void Promise.resolve(opts.keys.isCurrentKey(cellEvent.by, gated.pub))
+                  .then((ok) => {
+                    if (ok) send(line);
+                    else stop();
+                  })
+                  .catch(() => stop());
+              }
+            : undefined,
+        );
         const beat = setInterval(() => send(":\n\n"), opts.liveHeartbeatMs ?? 15_000);
         let closed = false;
         stop = () => {

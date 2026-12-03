@@ -3,6 +3,7 @@
   "version": "0.1.13",
   "private": true,
   "type": "module",
+  "sideEffects": false,
   "description": "The Zu protocol core shared by the browser and the host: DRISL, CIDs, Ed25519, records, paths.",
   "exports": {
     ".": "./src/index.ts",

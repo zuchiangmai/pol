@@ -1,6 +1,7 @@
 export { type Account, type CredentialStore, type Credentials, cityKeys, type KeyStore, solaCredentials } from "@pol/svc-kit";
 export * from "./auth.ts";
 export * from "./blobs.ts";
+export * from "./cells.ts";
 export * from "./deliver.ts";
 export * from "./diff.ts";
 export * from "./endpoints.ts";

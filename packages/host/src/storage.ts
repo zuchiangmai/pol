@@ -475,11 +475,11 @@ export class Storage {
   }
 
   /**
-   * Whether a record of `did` may be kept now: either the host already holds records of theirs, or `newPeople`
-   * allowance grants a slot.
+   * Whether a record or state cell of `did` may be kept now: either the host already holds state of theirs,
+   * or `newPeople` allowance grants a slot.
    */
   admits(did: string): boolean {
-    return this.existing(did) !== undefined || this.newPeople.take();
+    return this.existing(did) !== undefined || this.catalog.hasCells(did) || this.newPeople.take();
   }
 
   /** Exact total bytes of stored headers and owned bodies for `did` in `host.sqlite`. */
@@ -487,10 +487,10 @@ export class Storage {
     return this.catalog.recordBytes(did);
   }
 
-  /** Atomically removes all records, owned unshared bodies, and unreferenced blobs of `did`, updating dependent paths. */
+  /** Atomically removes all records, state cells, owned unshared bodies, and unreferenced blobs of `did`, updating dependent paths. */
   forget(did: string): void {
     this.write(() => {
-      const blobs = this.catalog.referredBlobs(did);
+      const blobs = [...this.catalog.referredBlobs(did), ...this.catalog.cellReferredBlobs(did)];
       for (const dep of this.catalog.forget(did)) {
         this.writing?.paths.set(pathKey(dep), dep);
       }

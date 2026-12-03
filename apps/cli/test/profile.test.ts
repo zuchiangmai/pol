@@ -85,6 +85,7 @@ test("turning a service row off takes its endpoints, and those of the rows that 
     "pol-near/",
     "rasl/",
     "zu-blob/",
+    "zu-cells",
     "zu-did",
     "zu-diff",
     "zu-live",
