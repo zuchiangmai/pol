@@ -41,7 +41,7 @@ import {
 } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { type CellSlot, CellStore, cellSlot, type HeldCellEntry } from "./cells.ts";
-import { CheckpointIdb, checkpointDbName } from "./checkpoint-idb.ts";
+import { CheckpointOpfs, type OpfsDirLike } from "./checkpoint-opfs.ts";
 import type { DataSpaceHandle } from "./data.ts";
 import { DID_DB, type DidCacheConfig, deviceResolver, didCacheField, openDidStore } from "./did-cache.ts";
 import { removeOpfsRecordDir } from "./idb-migrate.ts";
@@ -103,6 +103,7 @@ declare module "cordis" {
     "store/is-key"(by: string, pub: string, at: number | bigint): Promise<boolean> | undefined;
     "store/db"(name: string): RecordDb | undefined;
     "store/verifier"(): (() => VerifyWorkerLike) | undefined;
+    "store/checkpoint-root"(): (() => Promise<OpfsDirLike | undefined>) | undefined;
     "store/no-identity"(type: string): Promise<void> | undefined;
     "store/refused"(header: Header, word: string): void;
   }
@@ -437,7 +438,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
   readonly directory: string;
   private readonly config: Tuned;
   private readonly dbName: string;
-  private readonly checkpointStore: CheckpointIdb | undefined;
+  private readonly checkpointStore: CheckpointOpfs | undefined;
   private readonly chosen: Promise<Chosen>;
   private chosenDb: RecordDb | undefined;
   private readonly pool: VerifyPool;
@@ -498,7 +499,11 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       publicCacheDays: config.publicCacheDays ?? TUNED.publicCacheDays,
     };
     this.dbName = config.name;
-    this.checkpointStore = config.keep !== "memory" && config.name !== "" ? new CheckpointIdb(config.name) : undefined;
+    const checkpointRoot = ctx.bail("store/checkpoint-root");
+    this.checkpointStore =
+      config.keep !== "memory" && config.name !== ""
+        ? new CheckpointOpfs(config.name, checkpointRoot ? { getRoot: checkpointRoot } : undefined)
+        : undefined;
     this.pool = new VerifyPool({ size: this.config.verifyWorkers, dev: config.dev, createWorker: ctx.bail("store/verifier") });
     const given = ctx.bail("store/db", config.name);
     const initialLeads = given
@@ -609,8 +614,8 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     return this.openedDone;
   }
 
-  /** Kernel only: lightweight pre-WASM IndexedDB checkpoint mirror for this persistent record store, if enabled. */
-  checkpoint(): CheckpointIdb | undefined {
+  /** Kernel only: native OPFS pre-WASM checkpoint store for this persistent record store, if enabled. */
+  checkpoint(): CheckpointOpfs | undefined {
     return this.checkpointStore;
   }
 
@@ -1662,7 +1667,6 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       held: (name) => [`pol-opfs-lock:${name}`, idbLockName(name)],
       drop: async (name) => {
         await removeOpfsRecordDir(name);
-        await deleteIndexedDb(checkpointDbName(name));
         return deleteIndexedDb(name);
       },
     }).catch((err: unknown) => this.home.logger("store").warn(err));

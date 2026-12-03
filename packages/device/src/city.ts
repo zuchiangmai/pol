@@ -15,7 +15,7 @@ import {
 import { type Cell, cell, type Source } from "@pol/contract/source";
 import { Governance, type Header, INVITE_TYPE, ROLE_TYPE, type Role, recordCid } from "@pol/zu";
 import { type Context, Service } from "cordis";
-import type { CityCheckpoint } from "./checkpoint-idb.ts";
+import type { CityCheckpoint } from "./checkpoint-opfs.ts";
 import type { HeldRecord } from "./records.ts";
 import { VERSION } from "./version.ts";
 
