@@ -1,14 +1,23 @@
-import { sha256Hex } from "./lib/health/ocr/models.ts";
-import type { Img } from "./lib/health/ocr/types.ts";
+import { type TextRun, textLines, usable } from "./lib/health/ocr/pdf-text.ts";
+import type { Img, OcrLine } from "./lib/health/ocr/types.ts";
 
 const MAX_SIDE = 3200;
+
+async function sha256Hex(bytes: Uint8Array): Promise<string> {
+  const d = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes as BufferSource));
+  return Array.from(d, (b) => b.toString(16).padStart(2, "0")).join("");
+}
 const MAX_PAGES = 12;
 const MAX_BYTES = 40 * 1024 * 1024;
+
+type Page = { img: Img } | { lines: OcrLine[] };
 
 export interface Input {
   /** 原始文件的 SHA-256（判断是不是导入过） */
   sha: string;
-  pages: Img[];
+  pages: Page[];
+  /** How many pages the file has; more than were read when a PDF is longer than MAX_PAGES */
+  total: number;
 }
 
 type InputError = "too_big" | "unsupported" | "unreadable" | "password" | "load";
@@ -24,7 +33,7 @@ export class InputFail extends Error {
 
 export interface Decoders {
   image(file: Blob): Promise<Img>;
-  pdf(bytes: Uint8Array): Promise<Img[]>;
+  pdf(bytes: Uint8Array): Promise<{ pages: Page[]; total: number }>;
 }
 
 const fit = (w: number, h: number) => {
@@ -56,13 +65,21 @@ const realDecoders: Decoders = {
       pdfjs.GlobalWorkerOptions.workerSrc = (await import("pdfjs-dist/legacy/build/pdf.worker.min.mjs?url")).default;
     const { PDF_ASSET_OPTIONS } = await import("./pdf-assets.ts");
     const task = pdfjs.getDocument({ data: bytes.slice(), enableXfa: false, disableAutoFetch: true, ...PDF_ASSET_OPTIONS });
-    const out: Img[] = [];
+    const out: Page[] = [];
+    let total = 0;
     try {
       const doc = await task.promise;
+      total = doc.numPages;
       for (let i = 1; i <= Math.min(doc.numPages, MAX_PAGES); i++) {
         const p = await doc.getPage(i);
         const v1 = p.getViewport({ scale: 1 });
         const v = p.getViewport({ scale: Math.min(3, MAX_SIDE / Math.max(v1.width, v1.height)) });
+        const lines = textLines(runsOf(await p.getTextContent(), v.transform, pdfjs.Util.transform));
+        if (usable(lines)) {
+          out.push({ lines });
+          p.cleanup();
+          continue;
+        }
         const c = document.createElement("canvas");
         c.width = Math.floor(v.width);
         c.height = Math.floor(v.height);
@@ -71,7 +88,7 @@ const realDecoders: Decoders = {
           if (!g) throw new Error("canvas");
           await p.render({ canvas: c, canvasContext: g, viewport: v, annotationMode: pdfjs.AnnotationMode.DISABLE }).promise;
           const d = g.getImageData(0, 0, c.width, c.height);
-          out.push({ data: d.data, width: c.width, height: c.height });
+          out.push({ img: { data: d.data, width: c.width, height: c.height } });
         } finally {
           c.width = 0;
           c.height = 0;
@@ -81,9 +98,29 @@ const realDecoders: Decoders = {
     } finally {
       void task.destroy();
     }
-    return out;
+    return { pages: out, total };
   },
 };
+
+type Mat = number[];
+interface TextContent {
+  items: readonly unknown[];
+}
+
+function runsOf(tc: TextContent, view: Mat, mul: (a: Mat, b: Mat) => Mat): TextRun[] {
+  const out: TextRun[] = [];
+  for (const it of tc.items) {
+    if (!it || typeof it !== "object" || !("str" in it) || !("transform" in it)) continue;
+    const { str, transform, width } = it as { str: unknown; transform: unknown; width: unknown };
+    if (typeof str !== "string" || !Array.isArray(transform) || typeof width !== "number") continue;
+    const t = mul(view, transform as Mat);
+    const [, , c = 0, dd = 0, e = 0, f = 0] = t;
+    const h = Math.hypot(c, dd);
+    const scale = Math.hypot(view[0] ?? 0, view[1] ?? 0);
+    out.push({ str, x: e, y: f, w: width * scale, h });
+  }
+  return out;
+}
 
 export async function readInput(file: File, dec: Decoders = realDecoders): Promise<Input> {
   if (file.size > MAX_BYTES) throw new InputFail("too_big");
@@ -92,9 +129,9 @@ export async function readInput(file: File, dec: Decoders = realDecoders): Promi
   const pdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
   if (!pdf && !file.type.startsWith("image/")) throw new InputFail("unsupported");
   try {
-    const pages = pdf ? await dec.pdf(bytes) : [await dec.image(file)];
+    const { pages, total } = pdf ? await dec.pdf(bytes) : { pages: [{ img: await dec.image(file) }], total: 1 };
     if (!pages.length) throw new InputFail("unreadable");
-    return { sha, pages };
+    return { sha, pages, total: Math.max(total, pages.length) };
   } catch (e) {
     if (e instanceof InputFail) throw e;
     console.warn("health: cannot read file", e);

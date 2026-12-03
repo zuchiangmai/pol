@@ -121,17 +121,14 @@ async function viaPipe(env: NodeJS.ProcessEnv, host: Parameters<typeof Session.s
 }
 
 describe.skipIf(!has)("the web's LAN sync session against the desktop's (health sync-pipe)", () => {
-  it("syncs a web database and a Rust profile both ways, up to date with equal digests, then sends nothing", async () => {
+  it("ends at once on both sides while the desktop speaks sync 1 and the web sync 2 (patch 001), changing nothing", async () => {
     const env = rustProfile();
     const web = webDevice();
+    const before = await web.digest();
     const one = await viaPipe(env, web.host);
-    expect(one.web.status, one.err).toEqual({ state: "up_to_date" });
-    expect(one.rust.status.state).toBe("up_to_date");
-    expect(one.web.report.packs).toBeGreaterThan(0);
-    expect(one.rust.report.packs).toBeGreaterThan(0);
-    expect(await web.digest()).toBe(one.rust.digest);
-    const two = await viaPipe(env, web.host);
-    expect([two.web.status.state, two.rust.status.state]).toEqual(["up_to_date", "up_to_date"]);
-    expect(two.web.report.packs + two.rust.report.packs).toBe(0);
+    expect(one.web.status, one.err).toEqual({ state: "ended", code: "sync_proto" });
+    expect(one.rust.status.state).toBe("ended");
+    expect(one.web.report.packs + one.rust.report.packs).toBe(0);
+    expect(await web.digest()).toBe(before);
   }, 90_000);
 });

@@ -41,9 +41,9 @@ const ROWS = "FROM main.observation WHERE metric_id = ? AND start_ms BETWEEN ? A
  * Writes a plain database holding only the imports `uids` (any listed status: tombstones travel as such), the rows
  * they own now (found through their spans over the primary key, as erase finds them), their genotypes and report
  * text, plus the whole metric, alias and source tables (small; sources carry the R3 settings) and, when asked, the
- * whole correction table. `path` must not exist. Not inside a transaction.
+ * whole correction table, and when asked the chat tables and API keys (patch 001). `path` must not exist. Not inside a transaction.
  */
-export function exportSubset(db: Db, uids: readonly string[], corrections: boolean, path: string): void {
+export function exportSubset(db: Db, uids: readonly string[], corrections: boolean, path: string, chat = false): void {
   intoPlain(db, path, () => {
     db.exec("DROP TABLE IF EXISTS temp.subset_uid");
     db.exec("CREATE TEMP TABLE subset_uid (uid TEXT PRIMARY KEY)");
@@ -57,6 +57,7 @@ export function exportSubset(db: Db, uids: readonly string[], corrections: boole
         db.exec("INSERT INTO plain.report_text (rowid, text) SELECT rowid, text FROM main.report_text WHERE rowid = ?", [id]);
       }
       if (corrections) db.exec("INSERT INTO plain.correction SELECT * FROM main.correction");
+      if (chat) for (const t of ["chat_message", "chat_erased", "api_key"]) db.exec(`INSERT INTO plain."${t}" SELECT * FROM main."${t}"`);
     } finally {
       db.exec("DROP TABLE temp.subset_uid");
     }

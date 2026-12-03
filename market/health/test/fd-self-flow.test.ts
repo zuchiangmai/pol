@@ -249,15 +249,15 @@ describe("starting and results", () => {
 
   it("catches up once for a device with a lease in the last 7 days, and not after", async () => {
     const r = await ready();
-    expect(await r.fd.catchUp()).toBe(0);
+    expect(await r.fd.catchUp()).toEqual({ taken: 0, following: false });
     expect(r.gets.length).toBe(0);
     r.replies.push({ ok: true, body: { state: "opening" } });
     await r.fd.start(DEV);
     r.answer(`/h/1/fd/${FEED}`, r.view({ items: [{ seq: 9, ct: await sealed(result("z")) }] }));
-    expect(await r.fd.catchUp()).toBe(1);
+    expect((await r.fd.catchUp()).taken).toBe(1);
     r.tick(KEEP_MS + 1);
     const before = r.gets.length;
-    expect(await r.fd.catchUp()).toBe(0);
+    expect((await r.fd.catchUp()).taken).toBe(0);
     expect(r.gets.length).toBe(before);
   });
 });

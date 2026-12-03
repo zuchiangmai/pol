@@ -11,6 +11,7 @@
       "!.claude",
       "!vendor",
       "!**/dist",
+      "!scripts/health-shared-limit.ts",
       "!apps/web/public/market",
       "!apps/web/public/near",
       "!apps/web/design",

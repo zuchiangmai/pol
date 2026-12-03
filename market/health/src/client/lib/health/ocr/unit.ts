@@ -13,6 +13,7 @@ function unitKey(u: string): string {
     .replace(/[µμ]/g, "u")
     .replace(/\^/g, "*")
     .replace(/[[\]{}_]/g, "")
+    .replace(/arb'u/g, "u")
     .replace(/^[x×*]/, "")
     .replace(/(^|[mku])lu(?=\/)/, "$1iu");
   const same: Record<string, string> = {

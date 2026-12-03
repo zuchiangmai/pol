@@ -51,6 +51,8 @@ export interface DbClient {
 }
 
 const K_OPENED = "opened";
+const K_CHECKED = "checked";
+const CHECK_EVERY_MS = 86_400_000;
 const CLOSE_MS = 1_000;
 
 const realWorker = (): WorkerLike => new Worker(new URL("../db.worker.ts", import.meta.url), { type: "module" }) as unknown as WorkerLike;
@@ -145,8 +147,11 @@ export function createDbClient(deps: DbDeps): DbClient {
     const uid = os.me().id;
     set({ state: "opening" });
     let hexkey: string;
+    const keyAt = performance.now();
+    let keyMs = 0;
     try {
       hexkey = await dbKey(uid);
+      keyMs = Math.round(performance.now() - keyAt);
     } catch (e) {
       if (mine !== gen) return { state: "idle" };
       set({ state: "fail", code: "key", detail: e instanceof Error ? e.message : String(e) });
@@ -163,6 +168,8 @@ export function createDbClient(deps: DbDeps): DbClient {
       return status;
     }
     worker = w;
+    const last = Number(await os.scratch.get(K_CHECKED).catch(() => 0)) || 0;
+    const fresh = Date.now() - last < CHECK_EVERY_MS;
     return new Promise<DbStatus>((resolve) => {
       const end = (s: DbStatus) => {
         if (mine !== gen) return resolve({ state: "idle" });
@@ -183,7 +190,13 @@ export function createDbClient(deps: DbDeps): DbClient {
           return;
         }
         if (data.evt === "fail") return end({ state: "fail", code: data.code, ...(data.detail ? { detail: data.detail } : {}) });
+        if (data.evt === "checked") {
+          console.info(`health: database checked in the background (ms) ${data.ms}`);
+          await os.scratch.set(K_CHECKED, Date.now()).catch(() => {});
+          return;
+        }
         if (data.evt !== "ready") return;
+        if (data.ms) console.info(`health: database opened (ms) ${JSON.stringify({ key: keyMs, ...data.ms })}`);
         const isFirst = await first();
         if (mine === gen && (status.state !== "opening" || worker !== w)) return;
         end({ state: "ready", first: isFirst });
@@ -195,7 +208,7 @@ export function createDbClient(deps: DbDeps): DbClient {
           caller.failAll("crash");
         }
       };
-      w.postMessage({ init: { uid, hexkey } });
+      w.postMessage({ init: { uid, hexkey, ...(fresh ? { check: false } : {}) } });
     });
   };
 

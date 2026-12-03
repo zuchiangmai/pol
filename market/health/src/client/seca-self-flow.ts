@@ -52,8 +52,8 @@ export interface SecaSelf {
   start(device: string): Promise<{ ok: true } | Failure | { ok: false; code: "noprofile" | "server" }>;
   /** 取消這次等待：告訴後端（失敗也不管），本機的票一律清掉 */
   cancel(): Promise<void>;
-  /** 有沒有還沒取到結果的票 */
-  pending(): Promise<boolean>;
+  /** When the measurement still waiting for its result started; null when there is none */
+  pending(): Promise<number | null>;
   /** 用存著的票問一次結果；取到了但存不進本機（unsaved）時票留著，下次再取 */
   poll(): Promise<PollState>;
   /** 這次測量的 PDF 地址（沒過期才給） */
@@ -162,7 +162,7 @@ export function createSecaSelf(d: SecaSelfDeps): SecaSelf {
       await clear();
       await d.keys.post("/h/1/seca", "health/seca", { op: "cancel", ticket: t.ticket });
     },
-    pending: async () => (await ticketOf()) !== null,
+    pending: async () => (await ticketOf())?.at ?? null,
     async poll() {
       const t = await ticketOf();
       if (!t) return { state: "none" };

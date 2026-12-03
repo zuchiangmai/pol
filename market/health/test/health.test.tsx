@@ -9,6 +9,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import { HealthApp } from "../src/client/app.tsx";
 import type { AppleState } from "../src/client/apple-state.ts";
+import type { ChatRun } from "../src/client/chat-run.ts";
 import { createDbClient } from "../src/client/db/client.ts";
 import { createHandoff, type Handoff } from "../src/client/db/handoff.ts";
 import { createDeps, type Deps, type HealthShell } from "../src/client/deps.ts";
@@ -46,7 +47,7 @@ const settle = async (rounds = 3): Promise<void> => {
 function wired(shell: Pick<HealthShell, "go" | "toast">, model: HealthModel, backend: ReturnType<typeof quietBackend>) {
   const scan = cell<ScanAsk | null>(null);
   const apple: Cell<AppleState> = cell<AppleState>({ s: "idle" });
-  return createDeps(shell, model, { scan, apple }, backend);
+  return createDeps(shell, model, { scan, apple, chat: cell<ChatRun | null>(null) }, backend);
 }
 function liveOf(deps: Deps, handoff?: Handoff): Live {
   const mirror = <T,>(read: () => T, subscribe: (fn: () => void) => () => void) => {
@@ -61,6 +62,7 @@ function liveOf(deps: Deps, handoff?: Handoff): Live {
     useTake: handoff ? mirror(handoff.state, handoff.subscribe) : hookOf("idle" as const),
     useApple: mirror(deps.apple.getSnapshot, () => () => {}),
     useLan: mirror(deps.lan.live, deps.lan.subscribe),
+    useChat: hookOf<ChatRun | null>(null),
   } as Live;
 }
 function App({ deps, sub, handoff }: { deps: Deps; sub: string; handoff?: Handoff }) {
@@ -188,14 +190,18 @@ test("身份码 with no identity on the device asks the person to sign in, and o
   expect([...page.querySelectorAll("button")].some((b) => b.textContent === "去授权")).toBe(false);
 });
 
-test("记录 and 更多 are tab pages: no back button at the top, the tab bar is there; 更多 lists 隐私说明 above 开源许可", async () => {
+test("AI and 更多 are tab pages and 记录 is not: 手动记录 opens from 更多 with a back button; 更多 lists 隐私说明 above 开源许可", async () => {
   const { deps, went } = await openDeps();
-  for (const sub of ["add", "more"]) {
+  for (const sub of ["chat", "more"]) {
     const page = mount(<App deps={deps} sub={sub} />);
     await settle(5);
     expect(page.querySelector(".h-top .h-back")).toBeNull();
     expect(page.querySelector(".h-tabs")).not.toBeNull();
+    expect([...(page.querySelector(".h-tabs")?.querySelectorAll("button, a") ?? [])].map((b) => b.textContent)).not.toContain("记录");
   }
+  const add = mount(<App deps={deps} sub="add" />);
+  await settle(5);
+  expect(add.querySelector(".h-top .h-back")).not.toBeNull();
   const more = mount(<App deps={deps} sub="more" />);
   await settle(5);
   const about = more.querySelector('[aria-labelledby="h-more-about"]');
@@ -369,21 +375,12 @@ test("the wide screen's side panel: the pages, 报告 only once there is one, �
   expect(none.querySelector(".h-side-t")?.textContent).toBe("PhysiMind");
   expect(none.querySelector("[data-home]")).not.toBeNull();
   expect(none.textContent).not.toContain("报告");
-  expect(labels(none)).toEqual(["看板", "记录", "更多", "局域网同步", "连接其他设备", "身份码"]);
+  expect(labels(none)).toEqual(["看板", "AI", "更多", "局域网同步", "连接其他设备", "身份码"]);
   const both = mount(<SideNav here="fd" go={(p) => went.push(p)} reports={{ seca: true, fd: true }} />);
-  expect(labels(both)).toEqual([
-    "看板",
-    "记录",
-    "更多",
-    "身体成分报告",
-    "VALD ForceDecks 测试记录",
-    "局域网同步",
-    "连接其他设备",
-    "身份码",
-  ]);
+  expect(labels(both)).toEqual(["看板", "AI", "更多", "身体成分报告", "VALD ForceDecks 测试记录", "局域网同步", "连接其他设备", "身份码"]);
   expect(both.querySelector('[aria-current="page"]')?.textContent).toBe("VALD ForceDecks 测试记录");
   for (const b of both.querySelectorAll<HTMLButtonElement>(".h-side-i")) act(() => b.click());
-  expect(went).toEqual(["health", "health/add", "health/more", "health/seca", "health/fd", "health/sync", "health/link", "health/id"]);
+  expect(went).toEqual(["health", "health/chat", "health/more", "health/seca", "health/fd", "health/sync", "health/link", "health/id"]);
 });
 
 test("the app tells its side panel where you are, and lists 报告 only with a report", async () => {
@@ -424,7 +421,14 @@ test("更多 lists every way in with how far each has come; 身份码 says how t
   expect(more.textContent).toContain("数据来源");
   expect(more.textContent).not.toContain("Health Connect");
   const rows = [...(more.querySelector('[aria-labelledby="h-more-src"]')?.querySelectorAll(".h-rowbtn") ?? [])];
-  expect(rows.map((r) => r.querySelector(".h-rowbtn-l")?.textContent)).toEqual(["管理数据", "WHOOP", "Apple 健康", "化验单拍照", "检测室"]);
+  expect(rows.map((r) => r.querySelector(".h-rowbtn-l")?.textContent)).toEqual([
+    "管理数据",
+    "WHOOP",
+    "Apple 健康",
+    "化验单拍照",
+    "手动记录",
+    "检测室",
+  ]);
   expect(rows[1]?.textContent).toContain("未连接");
   expect(rows[2]?.textContent).toContain("未导入");
 
@@ -586,7 +590,7 @@ test("隐私说明 says where the data lives and to back it up, and goes back to
   await settle(5);
   expect(page.textContent).toContain("加密保存在这个浏览器里");
   expect(page.textContent).toContain("请定期在「备份与换设备」里导出备份");
-  expect(page.textContent).toContain("化验单识别完全在本机完成");
+  expect(page.textContent).toContain("报告加密发送到已验证的 Phala 可信硬件识别");
   expect(page.textContent).toContain("WHOOP");
   expect(page.textContent).not.toContain("后续会推出");
   expect(page.textContent).toContain("这些数据不会用于广告或出售，只按本页写的方式共享。");

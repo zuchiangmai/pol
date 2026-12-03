@@ -58,17 +58,5 @@
     "rule": "as-unknown",
     "max": 1,
     "why": "pre-gate type cast; narrow or replace with typed contract"
-  },
-  {
-    "file": "market/health/src/client/ocr-client.ts",
-    "rule": "as-unknown",
-    "max": 1,
-    "why": "pre-gate type cast; narrow or replace with typed contract"
-  },
-  {
-    "file": "market/health/src/client/ocr.worker.ts",
-    "rule": "as-unknown",
-    "max": 3,
-    "why": "pre-gate type cast; narrow or replace with typed contract"
   }
 ]

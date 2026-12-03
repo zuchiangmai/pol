@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { type BikeCheck, type BikeSample, type BikeSession, type BikeState, HR_WARN_MS, readinessOf } from "./bike-flow.ts";
 import { bikePage } from "./bike-model.ts";
 import type { Deps } from "./deps.ts";
+import { DevicePhoto } from "./device-photo.tsx";
 import { TopBar } from "./parts.tsx";
 import { type SpeedUnit, speedIn, speedLabel, speedUnitOf } from "./speed.ts";
 
@@ -221,6 +222,7 @@ export function BikeSelf({
     <div className="h-page h-self h-bike">
       <TopBar title={t("功率自行车")} back="page" onBack={back} />
       <p className="h-dev">{name}</p>
+      <DevicePhoto kind="bike" />
       <LiveFigures sample={connected ? sample : null} />
       {page.phase === "riding" ? (
         <section className="h-card h-bike-ride" aria-live="polite">
@@ -251,7 +253,7 @@ export function BikeSelf({
             <div className="h-notice h-wait" role="status">
               <span className="h-spin" aria-hidden="true" />
               <p className="h-notice-t">{t("数据已收到，还没存入本机，正在重试…")}</p>
-              <p className="h-note">{t("请先不要关掉这个页面")}</p>
+              <p className="h-note">{t("不要关掉这个页面")}</p>
             </div>
           ) : null}
           {page.phase === "saved" ? (

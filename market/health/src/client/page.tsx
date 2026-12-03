@@ -29,7 +29,12 @@ export function HealthPage(p: HealthProps): ReactNode {
   useEffect(() => {
     if (toApp) location.replace(appPageOf(location.pathname, toApp));
   }, [toApp]);
-  if (toApp) return null;
+  const from = sub === "app" ? new URLSearchParams(location.search).get("from") : null;
+  const backToWeb = from && DEVICE.test(from) && !toApp ? webPageOf(location.pathname, from) : null;
+  useEffect(() => {
+    if (backToWeb) location.replace(backToWeb);
+  }, [backToWeb]);
+  if (toApp || backToWeb) return null;
   const room = roomDeviceOf(sub);
   if (room)
     return (
@@ -46,12 +51,11 @@ export function HealthPage(p: HealthProps): ReactNode {
       </div>
     );
   if (sub === "app") {
-    const from = new URLSearchParams(location.search).get("from");
     return (
       <div className="ui-root v02">
         <GetApp
           os={osOf(navigator.userAgent)}
-          web={from && DEVICE.test(from) ? webPageOf(location.pathname, from) : null}
+          web={null}
           apk={() => latestApk(fetch)}
           open={(url) => location.assign(url)}
           stay={stayOnWeb}
@@ -93,9 +97,10 @@ function Wired({ p }: { p: HealthProps }): ReactNode {
       useTake: p.useTake,
       useApple: p.useApple,
       useLan: p.useLan,
+      useChat: p.useChat,
       switcher,
     }),
-    [p.useDb, p.useInbox, p.useScan, p.useTake, p.useApple, p.useLan, switcher],
+    [p.useDb, p.useInbox, p.useScan, p.useTake, p.useApple, p.useLan, p.useChat, switcher],
   );
   const retry = () => {
     if (tried) location.reload();

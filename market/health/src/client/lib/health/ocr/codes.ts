@@ -247,7 +247,8 @@ for (const [keys, code, kind, ctx] of ROWS)
     BY_KEY.set(f, [...(BY_KEY.get(f) ?? []), { code, kind, ...(ctx ? { ctx } : {}) }]);
   }
 
-const OTHER_SPECIMEN =
+/** Words naming a specimen other than blood or urine: stool, spinal fluid, effusions, sputum, semen. */
+export const OTHER_SPECIMEN =
   /stool|f(a)?eces|fecal|occult\s*blood\s*stool|csf|cerebrospinal|pleural|peritoneal|ascit|synovial|sputum|semen|body\s*fluid|粪|大便|便常规|脑脊液|胸水|腹水|积液|关节液|痰|精液/i;
 
 interface Printed {
@@ -257,8 +258,10 @@ interface Printed {
   v: number | string;
 }
 
+const MARKER = /^(?:[o•·◦▪●○*\-–—]|\d{1,2}[.)、])\s+/;
+
 function variants(name: string): string[] {
-  const s = name.normalize("NFKC");
+  const s = name.normalize("NFKC").trim().replace(MARKER, "");
   const out = [s, s.replace(/[（(][^()（）]*[)）]/g, " ")];
   for (const m of s.matchAll(/[（(]([^()（）]+)[)）]/g)) out.push(m[1] as string);
   return [...new Set(out.map(foldName).filter(Boolean))];
@@ -268,16 +271,29 @@ function variants(name: string): string[] {
 export function codeFor(it: Printed): string | null {
   const kind: Kind = typeof it.v === "number" ? "num" : "text";
   const where = `${it.name} ${it.panel ?? ""}`;
-  const urine = it.specimen === "urine" || /urin|尿/i.test(where);
+  const urine = it.specimen === "urine" || /urin|尿(?![酸素])/i.test(where);
   const other = !urine && OTHER_SPECIMEN.test(where);
   const ok = (e: Entry) =>
     e.kind === kind && (other ? !e.ctx : e.ctx === "urine" ? urine || kind === "text" : e.ctx === "blood" ? !urine : true);
   const panel = it.panel ? variants(it.panel)[1] || variants(it.panel)[0] || "" : "";
-  for (const v of variants(it.name))
-    for (const key of panel ? [panel + v, v] : [v]) {
-      const es = (BY_KEY.get(key) ?? []).filter(ok);
-      const e = es.find((x) => x.ctx === (urine ? "urine" : "blood")) ?? es[0];
-      if (e) return e.code;
-    }
-  return null;
+  const look = (name: string): string | null => {
+    for (const v of variants(name))
+      for (const key of panel ? [panel + v, v] : [v]) {
+        const es = (BY_KEY.get(key) ?? []).filter(ok);
+        const e = es.find((x) => x.ctx === (urine ? "urine" : "blood")) ?? es[0];
+        if (e) return e.code;
+      }
+    return null;
+  };
+  const whole = look(it.name);
+  if (whole) return whole;
+  const parts = it.name.split("/");
+  if (parts.length !== 2) return null;
+  const a = look(parts[0] as string);
+  return a !== null && a === look(parts[1] as string) ? a : null;
+}
+
+/** Every catalog code a name is listed under, whatever the kind of result or specimen: for looking up what a person asks about. */
+export function codesNamed(name: string): string[] {
+  return [...new Set(variants(name).flatMap((v) => (BY_KEY.get(v) ?? []).map((e) => e.code)))];
 }

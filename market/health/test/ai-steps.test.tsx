@@ -1,0 +1,110 @@
+// @vitest-environment happy-dom
+
+import { act, useEffect } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, expect, it } from "vitest";
+import { createAiClient } from "../src/client/ai-client.ts";
+import { AiSteps, useSteps } from "../src/client/ai-steps.tsx";
+import type { AiRequest, Step } from "../src/client/lib/ai/protocol.ts";
+
+afterEach(() => {
+  document.body.innerHTML = "";
+});
+
+function Harness({ feed, folded = false }: { feed: (push: (s: Step) => void) => void; folded?: boolean }) {
+  const { steps, push, started } = useSteps();
+  useEffect(() => feed(push), [feed, push]);
+  return <AiSteps steps={steps} started={started} folded={folded} />;
+}
+
+function draw(folded = false) {
+  let push: (s: Step) => void = () => {};
+  const box = document.createElement("div");
+  document.body.append(box);
+  act(() =>
+    createRoot(box).render(
+      <Harness
+        folded={folded}
+        feed={(p) => {
+          push = p;
+        }}
+      />,
+    ),
+  );
+  return { box, feed: (list: Step[]) => act(() => list.forEach(push)) };
+}
+
+const STEPS: Step[] = [
+  { id: "attest", status: "run", detail: "nonce 0123456789abcdef…" },
+  { id: "id-1", status: "pass" },
+  { id: "attest", status: "pass" },
+  { id: "up-5", status: "run", node: "aaaa" },
+  { id: "up-5", status: "pass", node: "aaaa" },
+  { id: "up-5", status: "skip", node: "bbbb" },
+  { id: "seal", status: "pass", detail: "x25519-aes-256-gcm-hkdf-sha256-v2.1" },
+  { id: "receipt", status: "run" },
+];
+
+it("fills four stages as their checks pass and lists the checks of the stage under way", () => {
+  const { box, feed } = draw();
+  feed(STEPS);
+  const bar = [...box.querySelectorAll(".h-seal-bar li")].map((li) => [li.getAttribute("data-s"), li.textContent]);
+  expect(bar).toEqual([
+    ["pass", "网关2"],
+    ["skip", "节点0"],
+    ["pass", "加密1"],
+    ["run", "回执0"],
+  ]);
+  expect(box.querySelector(".h-seal-t")?.textContent).toBe("正在核对签名回执");
+  expect(box.querySelector(".h-seal-tech")?.textContent).toBe("Ed25519 · JCS · SHA-256");
+  expect([...box.querySelectorAll(".h-seal-list li")].map((li) => li.getAttribute("data-s"))).toEqual(["run"]);
+  feed([{ id: "receipt", status: "pass" }]);
+  expect(box.querySelector(".h-seal-t")?.textContent).toBe("已通过 4 项验证");
+});
+
+it("folded, it is one line that opens to every check, a model node check counted once per node", () => {
+  const { box, feed } = draw(true);
+  feed(STEPS);
+  expect(box.querySelector("details summary")?.textContent).toContain("正在核对签名回执");
+  const text = box.textContent ?? "";
+  expect(text).toContain("Intel TDX · dstack KMS · Base");
+  expect(text).toContain("X25519 · AES-256-GCM");
+  expect(text).toContain("1/2 个节点");
+});
+
+it("a failed check stops the seal and shows every check", () => {
+  const { box, feed } = draw();
+  feed([...STEPS.slice(0, 3), { id: "id-2", status: "fail" }]);
+  expect(box.querySelector(".h-seal-t")?.textContent).toBe("验证未通过，已停止");
+  expect(box.querySelector(".h-seal-mark")?.getAttribute("data-s")).toBe("fail");
+  expect(box.querySelector(".h-seal-all")).not.toBeNull();
+});
+
+it("passes the worker's steps to the caller before the verified answer", async () => {
+  const seen: Step[] = [];
+  let send: (m: unknown) => void = () => {};
+  const client = createAiClient(() => ({
+    postMessage(m) {
+      const r = m as AiRequest;
+      if (r.op !== "complete") return;
+      queueMicrotask(() => {
+        send({ id: r.id, evt: "step", step: { id: "id-1", status: "pass" } });
+        send({ id: r.id, evt: "step", step: { id: "receipt", status: "pass", detail: "5/5" } });
+        send({
+          id: r.id,
+          evt: "done",
+          turn: { content: "ok", reasoning: "", toolCalls: [], finish: "stop" },
+          receipt: { id: "r", ok: true, checks: [] },
+          info: { at: 0, notAfter: 0, composeHash: "", reviewed: true, source: "", gateway: [], pinned: [] },
+        });
+      });
+    },
+    terminate() {},
+    listen(onData) {
+      send = onData;
+    },
+  }));
+  const r = await client.complete("k", { messages: [] }, { onStep: (s) => seen.push(s) });
+  expect(r.turn.content).toBe("ok");
+  expect(seen.map((s) => s.id)).toEqual(["id-1", "receipt"]);
+});

@@ -1,8 +1,11 @@
 import { domain } from "@pol/locale/words";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AiSettings } from "./ai-settings.tsx";
+import { AiTrust } from "./ai-trust.tsx";
 import { AppleRow } from "./apple-import.tsx";
 import type { BikeRide } from "./bike-model.ts";
 import { BikeReport } from "./bike-report.tsx";
+import { Chat } from "./chat.tsx";
 import type { BodyScan, Counts, LatestRow } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
 import type { Live } from "./face.ts";
@@ -26,8 +29,9 @@ import { Review } from "./review.tsx";
 import { ScanSheet } from "./scan-sheet.tsx";
 import { SecaReport } from "./seca.tsx";
 import { SelfService } from "./self.tsx";
-import { SelfDevice } from "./self-device.tsx";
+import { SelfDevice, scanDevice } from "./self-device.tsx";
 import { deviceOf, secaDeviceOf } from "./self-flow.ts";
+import { watchTests } from "./self-watch.ts";
 import { Share } from "./share.tsx";
 import { SourcePage, SourcesPage } from "./sources.tsx";
 import { SyncPage } from "./sync-page.tsx";
@@ -35,8 +39,8 @@ import { abandonedText, WhoopReturn } from "./whoop.tsx";
 
 const t = domain("health");
 
-type Tab = "home" | "add" | "more";
-const TAB_PATH: Record<Tab, string> = { home: "health", add: "health/add", more: "health/more" };
+type Tab = "home" | "chat" | "more";
+const TAB_PATH: Record<Tab, string> = { home: "health", chat: "health/chat", more: "health/more" };
 
 export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; live: Live; take: () => void }) {
   const shell = deps.shell;
@@ -187,24 +191,12 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   const onSecaPage = secaDevice !== null;
   useEffect(() => {
     if (!ready || onSecaPage) return;
-    let live = true;
-    void (async () => {
-      const fd = (await deps.fd.catchUp().catch(() => 0)) + (await deps.bike.catchUp().catch(() => 0));
-      if (live && fd > 0) {
-        setFresh((n) => n + fd);
-        refresh();
-      }
-      if (!(await deps.seca.pending())) return;
-      const r = await deps.seca.poll();
-      if (live && r.state === "ready") {
-        setFresh((n) => n + 1);
-        refresh();
-      }
-    })().catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, [ready, onSecaPage, deps, refresh]);
+    return watchTests(deps, (n) => {
+      setFresh((m) => m + n);
+      refresh();
+      shell.toast(t("收到新的检测结果，已存入本机"));
+    });
+  }, [ready, onSecaPage, deps, refresh, shell]);
   const onWhoopPage = sub === "whoop";
   useEffect(() => {
     if (!ready || onWhoopPage) return;
@@ -242,11 +234,14 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
     sub === "profile" ||
     sub === "sources" ||
     sub === "sync" ||
+    sub === "ai" ||
+    sub === "chat" ||
+    sub.startsWith("chat/") ||
     sub.startsWith("sources/") ||
     device !== null ||
     secaDevice !== null;
   if (needsDb && view !== "opening" && view !== "ready") {
-    if (sub === "add" || sub === "more") at = sub;
+    if (sub === "more" || sub === "chat") at = sub;
     if (sub === "more")
       page = (
         <More
@@ -264,7 +259,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
           onRetry={retryNow}
           trying={trying}
           detail={dbDetail}
-          {...(at ? { title: at === "add" ? t("记录") : t("更多") } : { back: onWhoopPage ? leaveWhoop : up })}
+          {...(at ? { title: at === "chat" ? t("AI 健康助理") : t("更多") } : { back: onWhoopPage ? leaveWhoop : up })}
         />
       );
   } else if ((device || secaDevice) && !ready)
@@ -283,12 +278,15 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   else if (sub === "sync") page = <SyncPage deps={deps} back={toMore} />;
   else if (sub === "licenses") page = <Licenses back={toMore} />;
   else if (sub === "privacy") page = <Privacy back={toMore} />;
-  else if (device) page = <SelfService deps={deps} device={device} onGot={boost} back={up} />;
+  else if (sub === "ai") page = <AiSettings deps={deps} db={ready} back={toMore} />;
+  else if (sub === "ai/trust") page = <AiTrust deps={deps} back={() => shell.go("health/ai")} />;
+  else if (sub === "chat" || sub.startsWith("chat/")) {
+    if (sub !== "chat/list") at = "chat";
+    page = <Chat deps={deps} sub={sub} db={ready} changed={refresh} />;
+  } else if (device) page = <SelfService deps={deps} device={device} onGot={boost} back={up} />;
   else if (secaDevice) page = <SelfDevice deps={deps} device={secaDevice} back={up} changed={refresh} />;
-  else if (sub === "add") {
-    at = "add";
-    page = <Manual deps={deps} saved={() => (refresh(), home())} changed={refresh} />;
-  } else if (sub === "share") page = <Share deps={deps} ready={ready} back={toMore} />;
+  else if (sub === "add") page = <Manual deps={deps} saved={() => (refresh(), home())} changed={refresh} back={up} />;
+  else if (sub === "share") page = <Share deps={deps} ready={ready} back={toMore} />;
   else if (sub === "sources") page = <SourcesPage deps={deps} ready={ready} back={toMore} stamp={version} />;
   else if (sub.startsWith("sources/"))
     page = (
@@ -330,6 +328,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
           dbDetail={dbDetail}
           onReload={refresh}
           go={go}
+          scan={() => scanDevice(deps)}
           nameOf={nameOf}
           open={setEditing}
           apple={<AppleRow deps={deps} changed={refresh} dbReady={ready} onOpen={setAppleSheet} />}
@@ -359,6 +358,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
                     : null)
               }
               go={go}
+              scan={() => scanDevice(deps)}
               reports={{ seca: ready && !!scans?.length, fd: ready && !!fd?.length, bike: ready && !!rides?.length }}
             />
             <div className="h-body">{page}</div>

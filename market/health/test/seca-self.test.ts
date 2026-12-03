@@ -162,12 +162,12 @@ describe("measuring", () => {
     r.gets[`/h/1/seca/result/${T}`] = () => ({ state: "ready", ct });
     r.db.shut = true;
     expect(await r.s.poll()).toEqual({ state: "unsaved" });
-    expect(await r.s.pending()).toBe(true);
+    expect(await r.s.pending()).toBeTypeOf("number");
     expect(r.ingested).toEqual([]);
     r.db.shut = false;
     expect(await r.s.poll()).toEqual({ state: "ready", at });
     expect(r.ingested).toHaveLength(1);
-    expect(await r.s.pending()).toBe(false);
+    expect(await r.s.pending()).toBeNull();
   });
 
   it("cancels with the saved ticket and forgets it, even when the backend cannot be reached", async () => {

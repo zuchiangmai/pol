@@ -60,17 +60,38 @@ function letGo() {
 let started = false;
 let queue: Promise<unknown> = Promise.resolve();
 
-async function start(uid: string, hexkey: string) {
+const CHECK_AFTER_MS = 5_000;
+
+function checkLater(db: Parameters<typeof quickCheck>[0]) {
+  if (!openDb) return;
+  const at = performance.now();
+  const bad = quickCheck(db);
+  if (!bad.length) return post({ evt: "checked", ms: Math.round(performance.now() - at) });
+  letGo();
+  fail("damaged", bad.join("; "));
+}
+
+async function start(uid: string, hexkey: string, check: boolean) {
   if (started) return;
   started = true;
   if (!hasStore()) return fail("nostore");
+  const t0 = performance.now();
+  const ms: Record<string, number> = {};
+  let mark = t0;
+  const lap = (name: string) => {
+    const now = performance.now();
+    ms[name] = Math.round(now - mark);
+    mark = now;
+  };
   if (!(await lock(uid))) return fail("busy");
+  lap("lock");
   try {
     const sqlite3 = (await init({
       locateFile: (p: string) => (p.endsWith(".wasm") ? WASM : p),
       print() {},
       printErr() {},
     })) as unknown as WithPool;
+    lap("wasm");
     const pool = await sqlite3.installOpfsSAHPoolVfs({
       name: "health",
       directory: `/${dirOf(uid)}`,
@@ -78,14 +99,12 @@ async function start(uid: string, hexkey: string) {
       clearOnInit: false,
     });
     openPool = pool;
+    lap("storage");
     const db = openWasm(sqlite3, { filename: "file:/health.db", hexkey, baseVfs: "health" });
     openDb = db;
-    const bad = quickCheck(db);
-    if (bad.length) {
-      letGo();
-      return fail("damaged", bad.join("; "));
-    }
+    lap("decrypt");
     openPrepared(db);
+    lap("prepare");
     const files: PlainFiles = {
       path: (n) => `/${n}`,
       prepare: async () => void (await pool.reserveMinimumCapacity(12)),
@@ -103,7 +122,12 @@ async function start(uid: string, hexkey: string) {
       } catch {}
     }
     handlers = createHandlers(db, { files, progress: (p) => post({ evt: "progress", ...p }) }) as unknown as HandlerMap;
-    post({ evt: "ready" });
+    ms.total = Math.round(performance.now() - t0);
+    post({ evt: "ready", ms });
+    if (check)
+      setTimeout(() => {
+        queue = queue.then(() => checkLater(db)).catch(() => {});
+      }, CHECK_AFTER_MS);
   } catch (e) {
     letGo();
     fail("open", e instanceof Error ? e.message : String(e));
@@ -113,8 +137,8 @@ async function start(uid: string, hexkey: string) {
 self.onmessage = (ev: MessageEvent) => {
   const m = ev.data as unknown;
   if (m && typeof m === "object" && "init" in m) {
-    const { uid, hexkey } = (m as InitMsg).init;
-    void start(uid, hexkey);
+    const { uid, hexkey, check } = (m as InitMsg).init;
+    void start(uid, hexkey, check !== false);
     return;
   }
   if (m && typeof m === "object" && "close" in m) {

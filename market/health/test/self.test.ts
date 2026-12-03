@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { accountKeyStore } from "../src/client/account-keys.ts";
 import { createAccount } from "../src/client/lib/account.ts";
-import { deviceFromScan, deviceOf, requestSelfCode } from "../src/client/self-flow.ts";
+import { deviceOf, requestSelfCode, scanTarget } from "../src/client/self-flow.ts";
 import { type FakeOs, fakeOs } from "./fake-os.ts";
 
 function createKeyStore(os: FakeOs, n: { fetch: typeof fetch; base: string; aud: string }) {
@@ -33,13 +33,20 @@ describe("device from the address", () => {
       expect(deviceOf(bad), bad).toBeNull();
   });
 
-  it("reads a scanned address only when it is this site's device page", () => {
-    const prefix = "https://city.example.com/health/d/";
-    expect(deviceFromScan("https://city.example.com/health/d/seca-1", prefix)).toBe("seca-1");
-    expect(deviceFromScan(" https://city.example.com/health/d/seca-1?x=1#y ", prefix)).toBe("seca-1");
-    expect(deviceFromScan("https://evil.example.com/health/d/seca-1", prefix)).toBeNull();
-    expect(deviceFromScan("https://city.example.com/health/d/seca/1", prefix)).toBeNull();
-    expect(deviceFromScan("SBH1:ABC", prefix)).toBeNull();
+  it("reads a scanned code as a device's self-test or short-code page, on this site or the one the codes are printed for", () => {
+    const here = "https://city.example.com/health/d/";
+    expect(scanTarget("https://zuchiangmai.com/health/s/seca-mbca-01", here)).toBe("health/s/seca-mbca-01");
+    expect(scanTarget("https://zuchiangmai.com/health/s/forcedecks-01", here)).toBe("health/s/forcedecks-01");
+    expect(scanTarget(" https://zuchiangmai.com/health/s/kickr-01/?x=1#y ", here)).toBe("health/s/kickr-01");
+    expect(scanTarget("https://city.example.com/health/s/kickr-01", here)).toBe("health/s/kickr-01");
+    expect(scanTarget("https://city.example.com/health/d/seca-1", here)).toBe("health/d/seca-1");
+    expect(scanTarget("https://evil.example.com/health/s/kickr-01", here)).toBeNull();
+    expect(scanTarget("http://zuchiangmai.com/health/s/kickr-01", here)).toBeNull();
+    expect(scanTarget("https://zuchiangmai.com.evil.com/health/s/kickr-01", here)).toBeNull();
+    expect(scanTarget("https://zuchiangmai.com/health/s/seca/1", here)).toBeNull();
+    expect(scanTarget("https://zuchiangmai.com/health/room/kickr-01", here)).toBeNull();
+    expect(scanTarget("https://zuchiangmai.com/health/s/UPPER", here)).toBeNull();
+    expect(scanTarget("SBH1:ABC", here)).toBeNull();
   });
 });
 

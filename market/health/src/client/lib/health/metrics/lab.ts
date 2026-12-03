@@ -1,6 +1,7 @@
 import type { CatalogRow } from "./catalog.data.ts";
+import { COMMON_LABS } from "./lab-common.data.ts";
 
-export const LAB_METRICS: readonly CatalogRow[] = [
+const NAMED: readonly CatalogRow[] = [
   ["loinc:770-8", "Neutrophils/Leukocytes in Blood by Automated count", "%", "instant"],
   ["loinc:736-9", "Lymphocytes/Leukocytes in Blood by Automated count", "%", "instant"],
   ["loinc:5905-5", "Monocytes/Leukocytes in Blood by Automated count", "%", "instant"],
@@ -45,5 +46,10 @@ export const LAB_METRICS: readonly CatalogRow[] = [
   ["loinc:49755-2", "Crystals [Presence] in Urine sediment by Light microscopy", "", "none"],
   ["loinc:24124-0", "Casts [Presence] in Urine sediment by Light microscopy", "", "none"],
 ];
+
+export const LAB_METRICS: readonly CatalogRow[] = [...NAMED, ...COMMON_LABS];
+
+/** Codes generated from LOINC's common lab results rather than chosen by hand: a report row takes one only when no chosen code fits. */
+export const COMMON_CODES: ReadonlySet<string> = new Set(COMMON_LABS.map((r) => r[0]));
 
 export const LAB_CODES: ReadonlySet<string> = new Set(LAB_METRICS.map((r) => r[0]));

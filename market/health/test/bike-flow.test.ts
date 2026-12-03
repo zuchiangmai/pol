@@ -265,10 +265,12 @@ describe("power bike test, against the backend", () => {
     const r = rig();
     await started(r);
     r.answer(`/h/1/bike/${FEED}`, r.feed({ state: "closed", result: "ready" }, [{ seq: 1, ct: await sealed(ride(S1)) }]));
-    expect(await r.bike.catchUp()).toBe(1);
+    expect(await r.bike.catchUp()).toEqual({ taken: 1, following: false });
+    r.answer(`/h/1/bike/${FEED}`, r.feed({ state: "open", result: null }, []));
+    expect(await r.bike.catchUp()).toEqual({ taken: 0, following: true });
     r.tick(KEEP_MS + 1);
     const asked = r.gets.length;
-    expect(await r.bike.catchUp()).toBe(0);
+    expect((await r.bike.catchUp()).taken).toBe(0);
     expect(r.gets.length).toBe(asked);
     await r.bike.forget();
     expect(await r.bike.saved(DEV)).toBeNull();

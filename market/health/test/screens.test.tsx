@@ -11,6 +11,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import { HealthApp } from "../src/client/app.tsx";
 import type { AppleState } from "../src/client/apple-state.ts";
+import type { ChatRun } from "../src/client/chat-run.ts";
 import { createDbClient } from "../src/client/db/client.ts";
 import { createDeps, type Deps } from "../src/client/deps.ts";
 import type { HealthProps, Live, Wiring } from "../src/client/face.ts";
@@ -28,6 +29,9 @@ vi.hoisted(() => {
   globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"]));
 });
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const reduced = window.matchMedia.bind(window);
+window.matchMedia = (q: string) => (q.includes("prefers-reduced-motion") ? { ...reduced(q), matches: true } : reduced(q));
 
 const WECHAT =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.40";
@@ -80,9 +84,15 @@ async function wired(fetch: typeof globalThis.fetch = async () => new Response(J
     fetch,
   };
   const apple: Cell<AppleState> = cell<AppleState>({ s: "idle" });
-  const deps = createDeps({ go: () => {}, toast: () => {} }, model, { scan: cell<ScanAsk | null>(null), apple }, backend);
+  const deps = createDeps(
+    { go: () => {}, toast: () => {} },
+    model,
+    { scan: cell<ScanAsk | null>(null), apple, chat: cell<ChatRun | null>(null) },
+    backend,
+  );
   deps.db = createDbClient({ os: deps.shell, spawn: () => loopback().w, storage: {}, hold: () => () => {} });
   await deps.db.open();
+  deps.ai.hasShared = async () => false;
   return deps;
 }
 
@@ -98,6 +108,7 @@ async function app(sub: string, seed?: (deps: Deps) => Promise<void>, fetch?: ty
     useTake: hookOf("idle" as const),
     useApple: hookOf(deps.apple.getSnapshot()),
     useLan: hookOf(deps.lan.live()),
+    useChat: hookOf<ChatRun | null>(null),
   } as unknown as Live;
   const html = await draw(
     <LiveCtx.Provider value={live}>
@@ -116,6 +127,54 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   opening: () => page({ k: "opening" }),
   failed: () => page({ k: "failed" }),
   add: () => app("add"),
+  chat: () =>
+    app("chat", async (deps) => {
+      deps.ai.usable = async () => ({ key: "k", model: "m" });
+    }),
+  "chat-thread": () =>
+    app("chat/0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b", async (deps) => {
+      deps.ai.usable = async () => ({ key: "k", model: "m" });
+      const sid = "0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
+      const add = (uid: string, role: "user" | "assistant", blocks: unknown[]) =>
+        deps.db.rpc.chatAdd({ session_uid: sid, uid, role, blocks: JSON.stringify(blocks) });
+      await add("0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a01", "user", [
+        { type: "file", name: "血常规.jpg", size: 1_834_000 },
+        { type: "text", text: "上传了「血常规.jpg」" },
+      ]);
+      await add("0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a02", "assistant", [
+        {
+          type: "report",
+          name: "血常规.jpg",
+          sha: "abc",
+          scan: true,
+          got: {
+            day: { y: 2026, m: 11, d: 20 },
+            text: "",
+            turns: [],
+            items: [
+              { name: "葡萄糖", v: 5.47, unit: "mmol/L", ref: "3.90–6.10", text: "" },
+              { name: "尿酸", v: 512.5, unit: "umol/L", ref: "208–428", flag: "H", text: "" },
+              { name: "肌酐", v: 88, unit: "umol/L", ref: "57–111", text: "", unverified: true },
+            ],
+          },
+        },
+        { type: "text", text: "**尿酸**偏高，其余在范围内。" },
+        { type: "verify", status: "ok", receipts: ["a", "b"] },
+        { type: "end", reason: "done" },
+      ]);
+      await add("0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a03", "user", [{ type: "text", text: "记一下体重 70.5 公斤" }]);
+      await add("0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a04", "assistant", [
+        { type: "tool_result", name: "propose_records", ok: true, rows: 1 },
+        { type: "text", text: "请确认后保存。" },
+        {
+          type: "records",
+          id: "r1",
+          items: [{ metric: "loinc:29463-7", name: "体重", value: 70.5, unit: "kg", at: { ms: Date.UTC(2026, 11, 3, 0, 30), tz_min: 0 } }],
+        },
+        { type: "verify", status: "ok", receipts: ["c"] },
+        { type: "end", reason: "done" },
+      ]);
+    }),
   more: () => app("more"),
   privacy: () => app("privacy"),
   licenses: () => app("licenses"),
@@ -214,7 +273,7 @@ test("the report the self-service page opens shows the measurement it has just t
   deps.seca = {
     ...deps.seca,
     idp: async () => "IDP",
-    pending: async () => false,
+    pending: async () => null,
     shouldWarn: async () => ({ warn: false, queue: 0 }),
     start: async () => ({ ok: true }),
     poll: async () => {
@@ -234,6 +293,7 @@ test("the report the self-service page opens shows the measurement it has just t
     useTake: hookOf("idle" as const),
     useApple: hookOf(deps.apple.getSnapshot()),
     useLan: hookOf(deps.lan.live()),
+    useChat: hookOf<ChatRun | null>(null),
   } as unknown as Live;
   const sub = cell("s/seca-mbca-01");
   deps.shell.go = (to: string) => sub.set(to.replace(/^health\//, ""));

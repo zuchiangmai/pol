@@ -19,11 +19,6 @@ export function v02Backend(env: Record<string, string | undefined> = import.meta
   return v02Config(env)?.base ?? "";
 }
 
-/** Where the reader's model files come from (ocr-flow.ts treats empty as "not configured" and never fetches). */
-export function modelBase(): string {
-  return v02Backend();
-}
-
 /** A Net (proto/request.ts) that reaches the health backend; with none configured, every call fails with NoService. */
 export function backendNet(env: Record<string, string | undefined> = import.meta.env): Net {
   const c = v02Config(env);

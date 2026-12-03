@@ -12,6 +12,7 @@ import {
   Moon,
   PersonStanding,
   QrCode,
+  ScanLine,
   ScanText,
   Shapes,
   SmartphoneNfc,
@@ -193,6 +194,7 @@ interface HomeProps {
   dbDetail?: string | undefined;
   onReload?(): void;
   go(path: string): void;
+  scan?(): void;
   nameOf(id: string): string;
   open?(r: LatestRow): void;
   apple?: ReactNode;
@@ -246,6 +248,11 @@ export function Home(p: HomeProps) {
         back="desk"
         right={
           <>
+            {p.scan ? (
+              <Button aria-label={t("扫码检测")} onClick={p.scan}>
+                <ScanLine /> <span className="h-top-lbl">{t("扫码检测")}</span>
+              </Button>
+            ) : null}
             <Button aria-label={t("身份码")} onClick={() => p.go("health/id")}>
               <QrCode /> <span className="h-top-lbl">{t("身份码")}</span>
             </Button>

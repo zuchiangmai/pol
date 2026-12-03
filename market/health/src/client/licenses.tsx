@@ -36,10 +36,22 @@ const ITEMS: Item[] = [
   },
   { name: "SQLite", license: "Public domain", by: "SQLite Consortium", url: "https://sqlite.org/copyright.html" },
   { name: "noble-curves, noble-hashes", license: "MIT", by: "Copyright (c) 2022 Paul Miller", url: "https://paulmillr.com/noble/" },
+  { name: "aci-verifier", license: "Apache-2.0", by: "Dstack-TEE", url: "https://github.com/Dstack-TEE/private-ai-gateway" },
+  { name: "dcap-qvl", license: "Apache-2.0", by: "Phala Network", url: "https://github.com/Phala-Network/dcap-qvl" },
+  {
+    name: "@peculiar/asn1-schema, asn1-x509",
+    license: "MIT",
+    by: "Copyright (c) 2020 Peculiar Ventures",
+    url: "https://github.com/PeculiarVentures/asn1-schema",
+  },
+  {
+    name: "buffer",
+    license: "MIT",
+    by: "Copyright (c) Feross Aboukhadijeh, and other contributors",
+    url: "https://github.com/feross/buffer",
+  },
   { name: "fflate", license: "MIT", by: "Copyright (c) 2026 Arjun Barrett", url: "https://github.com/101arrowz/fflate" },
   { name: "PDF.js", license: "Apache-2.0", by: "Copyright 2024 Mozilla Foundation", url: "https://mozilla.github.io/pdf.js/" },
-  { name: "ONNX Runtime Web", license: "MIT", by: "Copyright (c) Microsoft Corporation", url: "https://onnxruntime.ai" },
-  { name: "Tokenizers.js", license: "Apache-2.0", by: "Hugging Face", url: "https://www.npmjs.com/package/@huggingface/tokenizers" },
   { name: "node-qrcode", license: "MIT", by: "Copyright (c) 2012 Ryan Day", url: "https://github.com/soldair/node-qrcode" },
   {
     name: "zxing-wasm (ZXing-C++)",
@@ -47,8 +59,6 @@ const ITEMS: Item[] = [
     by: "Copyright (c) Ze-Zheng Wu & ZXing-C++ Contributors",
     url: "https://github.com/Sec-ant/zxing-wasm",
   },
-  { name: "PP-OCRv5", license: "Apache-2.0", by: "PaddlePaddle Authors", url: "https://github.com/PaddlePaddle/PaddleOCR" },
-  { name: "multilingual-e5-small", license: "MIT", by: "intfloat", url: "https://huggingface.co/intfloat/multilingual-e5-small" },
   {
     name: "LOINC",
     license: "LOINC License",
@@ -64,7 +74,7 @@ const ITEMS: Item[] = [
 ];
 
 const LOINC_NOTICE =
-  "This product includes all or a portion of the LOINC® table, LOINC panels and forms file, LOINC document ontology file, and/or LOINC hierarchies file, or is derived from one or more of the foregoing, subject to a license from Regenstrief Institute, Inc. LOINC is a registered United States trademark of Regenstrief Institute, Inc. Full license: https://loinc.org/license/";
+  "This material contains content from LOINC (http://loinc.org). LOINC is copyright © Regenstrief Institute, Inc. and the Logical Observation Identifiers Names and Codes (LOINC) Committee and is available at no cost under the license at http://loinc.org/license. LOINC® is a registered United States trademark of Regenstrief Institute, Inc. Names and synonyms used to recognize lab reports come from LOINC 2.83 and its Chinese (zh-CN) linguistic variant.";
 
 const MIT_TEXT = `Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

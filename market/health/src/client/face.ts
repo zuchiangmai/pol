@@ -1,6 +1,7 @@
 import type { MainProps, Source } from "@pol/ui";
 import type { ReactNode } from "react";
 import type { AppleState } from "./apple-state.ts";
+import type { ChatRun } from "./chat-run.ts";
 import type { DbStatus } from "./db/client.ts";
 import type { TakeState } from "./db/handoff.ts";
 import type { Deps } from "./deps.ts";
@@ -30,6 +31,8 @@ export interface HealthFace {
     readonly apple: Source<AppleState>;
     /** pol: LAN sync with this person's other devices: a row per device (lib/health/sync/lan.ts). */
     readonly lan: Source<LanLive>;
+    /** The assistant's turn that runs or has just ended (chat-run.ts): it goes on while the person is on another page. */
+    readonly chat: Source<ChatRun | null>;
   };
   /** Makes the wiring again, after it failed. */
   rewire(): void;
@@ -42,6 +45,6 @@ export interface HealthFace {
 export type HealthProps = MainProps<HealthFace, "health">;
 
 /** The hooks the page's parts read, as the page was given them (page.tsx puts them in a context). */
-export type Live = Pick<HealthProps, "useDb" | "useInbox" | "useScan" | "useTake" | "useApple" | "useLan"> & {
+export type Live = Pick<HealthProps, "useDb" | "useInbox" | "useScan" | "useTake" | "useApple" | "useLan" | "useChat"> & {
   readonly switcher?: ReactNode;
 };

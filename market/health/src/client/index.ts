@@ -1,6 +1,7 @@
 import { cell, type Source } from "@pol/app-kit";
 import type { Context } from "cordis";
 import type { AppleState } from "./apple-state.ts";
+import type { ChatRun } from "./chat-run.ts";
 import type { DbStatus } from "./db/client.ts";
 import type { TakeState } from "./db/handoff.ts";
 import { envOf, isFramed } from "./env.ts";
@@ -77,6 +78,7 @@ export function apply(ctx: Context): void {
   const take = cell<TakeState>("idle");
   const apple = cell<AppleState>({ s: "idle" });
   const lan = cell<LanLive>({ clock_off: false, peers: [] });
+  const chat = cell<ChatRun | null>(null);
   let wired: Wired | undefined;
   let round = 0;
 
@@ -90,7 +92,7 @@ export function apply(ctx: Context): void {
     const mine = ++round;
     wiring.set({ k: "opening" });
     import("./wire.ts")
-      .then((m) => m.wire({ ...(model ? { model } : {}), shell, sinks: { db, inbox, scan, take, apple, lan } }))
+      .then((m) => m.wire({ ...(model ? { model } : {}), shell, sinks: { db, inbox, scan, take, apple, lan, chat } }))
       .then(
         (w) => {
           if (mine !== round) return w.stop();
@@ -122,7 +124,7 @@ export function apply(ctx: Context): void {
   }
 
   const face: HealthFace = {
-    hooks: { wiring: starting(wiring, wire), db, inbox, scan, take, apple, lan },
+    hooks: { wiring: starting(wiring, wire), db, inbox, scan, take, apple, lan, chat },
     rewire: () => {
       unwire();
       wiring.set({ k: "idle" });

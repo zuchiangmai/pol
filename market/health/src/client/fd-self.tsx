@@ -316,7 +316,7 @@ export function FdSelf({
         <div className="h-notice h-wait" role="status">
           <span className="h-spin" aria-hidden="true" />
           <p className="h-notice-t">{t("数据已收到，还没存入本机，正在重试…")}</p>
-          <p className="h-note">{t("请先不要关掉这个页面")}</p>
+          <p className="h-note">{t("不要关掉这个页面")}</p>
         </div>
       ) : null}
       {earlier > 0 && got === 0 ? (

@@ -145,6 +145,8 @@ export interface Inventory {
   corrections: string[];
   settings: string[];
   aliases: string[];
+  /** Section 5 (patch 001): erased conversations, API keys (by a hash, never the key) and conversations by content */
+  chat: string[];
   /** Files referenced here and missing here: import files and waveform pointers (section 5) */
   lacks: Set<string>;
   /** Imports being written here: never wanted (§6.4), and not sent */
@@ -156,6 +158,7 @@ const emptyInventory = (): Inventory => ({
   corrections: [],
   settings: [],
   aliases: [],
+  chat: [],
   lacks: new Set(),
   running: new Set(),
 });
@@ -207,20 +210,41 @@ export function inventory(db: Db, has: (sha: string) => boolean, settings: reado
       "SELECT a.alias, a.unit, m.code FROM metric_alias a JOIN metric m ON m.id = a.metric_id",
     )
     .map((r) => `a ${text(r.alias)} ${text(r.unit)} ${text(r.code)}`);
-  for (const v of [inv.corrections, inv.settings, inv.aliases]) v.sort(utf8Cmp);
+  inv.chat = chatLines(db);
+  for (const v of [inv.corrections, inv.settings, inv.aliases, inv.chat]) v.sort(utf8Cmp);
   return inv;
 }
 
-/** The inventory text, sections in order (imports, corrections, settings, aliases), each line ending in `\n`.
+function chatLines(db: Db): string[] {
+  const out: string[] = [];
+  if (!db.all("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'chat_message'").length) return out;
+  for (const r of db.all<{ session_uid: string }>("SELECT session_uid FROM chat_erased")) out.push(`h e ${text(r.session_uid)}`);
+  for (const r of db.all<{ vendor: string; at: string; key: string | null; model: string }>(
+    "SELECT vendor, CAST(at AS TEXT) AS at, key, model FROM api_key",
+  ))
+    out.push(`h k ${text(r.vendor)} ${r.at} ${hex(sha256(utf8.encode(JSON.stringify([r.key, r.model]))))}`);
+  const sessions = new Map<string, string[]>();
+  for (const r of db.all<{ session_uid: string; uid: string; role: string; blocks: string }>(
+    "SELECT session_uid, uid, role, blocks FROM chat_message ORDER BY session_uid, uid",
+  )) {
+    const list = sessions.get(r.session_uid) ?? [];
+    list.push(`${r.uid} ${r.role} ${hex(sha256(utf8.encode(r.blocks)))}`);
+    sessions.set(r.session_uid, list);
+  }
+  for (const [sid, list] of sessions) out.push(`h m ${text(sid)} ${list.length} ${hex(sha256(utf8.encode(list.join("\n"))))}`);
+  return out;
+}
+
+/** The inventory text, sections in order (imports, corrections, settings, aliases, chat), each line ending in `\n`.
     Missing files (`b` lines) are left out: they are wants, not data */
 export function inventoryText(inv: Inventory): string {
   const out: string[] = [];
   for (const [uid, l] of inv.imports) out.push(`i ${uid} ${l.status} ${l.blob ?? "-"} ${l.fp ?? "-"}\n`);
-  for (const l of [...inv.corrections, ...inv.settings, ...inv.aliases]) out.push(`${l}\n`);
+  for (const l of [...inv.corrections, ...inv.settings, ...inv.aliases, ...inv.chat]) out.push(`${l}\n`);
   return out.join("");
 }
 
-/** SHA-256 of the text of sections 1–4 */
+/** SHA-256 of the text of sections 1–5 */
 export const digest = (inv: Inventory): string => hex(sha256(utf8.encode(inventoryText(inv))));
 
 /** What goes over the channel: the text, then a `b <sha>` line per missing file */
@@ -348,7 +372,7 @@ class Cur {
   }
 }
 
-const SECTION: Record<string, number> = { i: 1, c: 2, s: 3, a: 4, b: 5 };
+const SECTION: Record<string, number> = { i: 1, c: 2, s: 3, a: 4, h: 5, b: 6 };
 
 /**
  * Reads the other side's inventory (untrusted): every line by its grammar, sections in order, each sorted bytewise
@@ -397,6 +421,16 @@ export function parseInventory(bytes: Uint8Array): Inventory {
       case 4:
         ok = p.text() && p.text() && p.text();
         break;
+      case 5: {
+        const w = p.word();
+        const k = w ? ascii(w) : "";
+        const sha = () => {
+          const h = p.word();
+          return !!h && h.length === 64 && h.every(isHex);
+        };
+        ok = k === "e" ? p.text() : k === "k" ? p.text() && p.int() && sha() : k === "m" ? p.text() && p.int() && sha() : false;
+        break;
+      }
       default: {
         const w = p.word();
         ok = !!w && w.length === 64 && w.every(isHex);
@@ -408,14 +442,14 @@ export function parseInventory(bytes: Uint8Array): Inventory {
     p.i++;
     if (last && bytesCmp(last, line) >= 0) throw bad("order");
     last = line;
-    if (sec >= 2 && sec <= 4) {
+    if (sec >= 2 && sec <= 5) {
       let owned: string;
       try {
         owned = strict.decode(line);
       } catch {
         throw bad("utf8");
       }
-      (sec === 2 ? inv.corrections : sec === 3 ? inv.settings : inv.aliases).push(owned);
+      (sec === 2 ? inv.corrections : sec === 3 ? inv.settings : sec === 4 ? inv.aliases : inv.chat).push(owned);
     }
   }
   return inv;
@@ -427,6 +461,7 @@ export interface Want {
   corrections: boolean;
   settings: boolean;
   aliases: boolean;
+  chat: boolean;
   blobs: string[];
 }
 
@@ -434,7 +469,7 @@ const sameLines = (a: readonly string[], b: readonly string[]): boolean => a.len
 
 /** Compares this side's inventory with the other's. `skip` holds uids a negative cache keeps out (§6.4) */
 export function wants(local: Inventory, remote: Inventory, skip: (uid: string) => boolean = () => false): Want {
-  const w: Want = { imports: [], corrections: false, settings: false, aliases: false, blobs: [] };
+  const w: Want = { imports: [], corrections: false, settings: false, aliases: false, chat: false, blobs: [] };
   for (const [uid, r] of remote.imports) {
     if (local.running.has(uid)) continue;
     const l = local.imports.get(uid);
@@ -450,6 +485,7 @@ export function wants(local: Inventory, remote: Inventory, skip: (uid: string) =
   w.corrections = !sameLines(local.corrections, remote.corrections);
   w.settings = !sameLines(local.settings, remote.settings);
   w.aliases = !sameLines(local.aliases, remote.aliases);
+  w.chat = !sameLines(local.chat, remote.chat);
   w.blobs = [...local.lacks].filter((b) => !remote.lacks.has(b));
   return w;
 }
@@ -495,11 +531,12 @@ export function nextAt(db: Db, now: number): bigint {
   const limit = BigInt(Math.max(0, Math.floor(now)) + MAX_SKEW_MS) << HLC_SHIFT;
   const row = db.all<{ m: string | null }>(
     `SELECT CAST(max(m) AS TEXT) AS m FROM (SELECT max(at) AS m FROM correction
+       UNION ALL SELECT max(at) FROM api_key WHERE at <= CAST(? AS INTEGER)
        UNION ALL SELECT max(s) FROM (
          SELECT CAST(v AS INTEGER) AS s FROM (
            SELECT CASE WHEN json_valid(meta) AND json_type(meta, '$.set_at') = 'text' THEN json_extract(meta, '$.set_at') END AS v FROM source)
           WHERE v GLOB '[1-9]*' AND v NOT GLOB '*[^0-9]*' AND length(v) <= 19) WHERE s <= CAST(? AS INTEGER))`,
-    [limit.toString()],
+    [limit.toString(), limit.toString()],
   )[0];
   const last = row?.m ? BigInt(row.m) : 0n;
   const wall = BigInt(Math.max(0, Math.floor(now))) << HLC_SHIFT;
