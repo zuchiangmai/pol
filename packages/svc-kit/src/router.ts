@@ -1,0 +1,725 @@
+import { join } from "node:path";
+import type { Context } from "cordis";
+import {
+  type AiSlot,
+  type CapabilityId,
+  type CityRoutes,
+  type CustomProviderDef,
+  defaultCityRoutes,
+  type ModelTarget,
+  PROVIDER_BY_ID,
+  PROVIDER_CATALOG,
+  type ProviderMeta,
+  resolveAiChain,
+} from "./catalog.ts";
+import { SvcFailure } from "./provider.ts";
+import { StateFile } from "./state-file.ts";
+import {
+  asArray,
+  asFailure,
+  asObject,
+  balanceOf,
+  bearerProber,
+  cityKeys,
+  int,
+  KeyProbe,
+  type KeyReport,
+  KeyState,
+  type KeyStore,
+  type Prober,
+  ProviderError,
+  providerJson,
+  readKey,
+  timedFetch,
+} from "./svc-kit.ts";
+
+declare module "cordis" {
+  interface Events {
+    "svc/config"(city: string): void;
+  }
+}
+
+/** Chat message payload shared across routed LLM providers. */
+export interface RoutedChatMessage {
+  readonly role: string;
+  readonly content: string;
+  readonly tool_calls?: unknown;
+  readonly tool_call_id?: string;
+}
+
+/** Input to a routed multi-model chat call. */
+export interface RoutedChatRequest {
+  readonly messages: readonly RoutedChatMessage[];
+  readonly slot?: AiSlot;
+  readonly json?: boolean;
+  readonly maxTokens?: number;
+  readonly think?: boolean;
+  readonly tools?: readonly unknown[];
+  readonly temperature?: number;
+  readonly user?: string;
+}
+
+/** Standardized output from a routed multi-model chat call. */
+export interface RoutedChatAnswer {
+  readonly text: string;
+  readonly calls?: unknown[];
+  readonly provider: string;
+  readonly model: string;
+  readonly tokens: number;
+  readonly cut: boolean;
+}
+
+function safeCityFile(city: string): string {
+  return `${city.replace(/[^A-Za-z0-9._-]/g, "_")}.json`;
+}
+
+function parseTarget(raw: unknown): ModelTarget | undefined {
+  const o = asObject(raw);
+  if (!o || typeof o.provider !== "string" || typeof o.model !== "string") return undefined;
+  const provider = o.provider.trim();
+  const model = o.model.trim();
+  if (!provider || !model) return undefined;
+  return { provider, model, ...(o.zdr === true ? { zdr: true } : {}) };
+}
+
+function parseCustomProvider(raw: unknown): CustomProviderDef | undefined {
+  const o = asObject(raw);
+  if (!o || typeof o.id !== "string" || typeof o.label !== "string" || typeof o.baseUrl !== "string") return undefined;
+  const id = o.id
+    .trim()
+    .replace(/[^a-z0-9_-]/gi, "")
+    .toLowerCase()
+    .slice(0, 32);
+  const label = o.label.trim().slice(0, 64);
+  const baseUrl = o.baseUrl.trim().replace(/\/+$/, "");
+  if (!id || !label || !/^https?:\/\//i.test(baseUrl)) return undefined;
+  const models = (asArray(o.models) ?? [])
+    .filter((m): m is string => typeof m === "string" && m.trim() !== "")
+    .map((m) => m.trim().slice(0, 120))
+    .slice(0, 24);
+  if (models.length === 0) return undefined;
+  return { id, label, baseUrl, models };
+}
+
+/** Validates and normalizes persisted `CityRoutes` JSON. */
+export function parseCityRoutes(raw: unknown): CityRoutes | undefined {
+  const base = defaultCityRoutes();
+  const o = asObject(raw);
+  if (!o) return undefined;
+  const aiObj = asObject(o.ai);
+  const main = parseTarget(aiObj?.main) ?? base.ai.main;
+  const fallbacks = (asArray(aiObj?.fallbacks) ?? []).flatMap((x) => {
+    const t = parseTarget(x);
+    return t ? [t] : [];
+  });
+  const fast = parseTarget(aiObj?.fast);
+  const vision = parseTarget(aiObj?.vision);
+  const art = parseTarget(o.art) ?? base.art;
+  const stt = parseTarget(o.stt) ?? base.stt;
+  const customProviders = (asArray(o.customProviders) ?? []).flatMap((x) => {
+    const c = parseCustomProvider(x);
+    return c ? [c] : [];
+  });
+  return {
+    ai: {
+      main,
+      fallbacks,
+      ...(fast ? { fast } : {}),
+      ...(vision ? { vision } : {}),
+    },
+    art,
+    stt,
+    customProviders,
+  };
+}
+
+/** Opens the non-secret city routing state file (`<root>/svc-config/<city>.json`). */
+export function cityRoutesStore(root: string, city: string, warn?: (msg: string) => void): StateFile<CityRoutes> {
+  return new StateFile<CityRoutes>(join(root, "svc-config", safeCityFile(city)), {
+    read: parseCityRoutes,
+    empty: defaultCityRoutes,
+    ...(warn ? { warn } : {}),
+  });
+}
+
+/** Builds a lightweight zero-cost key prober for known providers. */
+export function proberForProvider(id: string, baseUrl: string | undefined, fetcher: typeof fetch = fetch): Prober | undefined {
+  if (id.startsWith("custom:")) {
+    if (!baseUrl) return undefined;
+    return bearerProber(id, `${baseUrl.replace(/\/+$/, "")}/models`, fetcher);
+  }
+  const meta = PROVIDER_BY_ID.get(id);
+  const base = (baseUrl || meta?.defaultBase || "").replace(/\/+$/, "");
+  if (!meta) return undefined;
+  switch (meta.id) {
+    case "deepseek":
+      return bearerProber("DeepSeek", `${base}/user/balance`, fetcher, (answer) => {
+        const o = asObject(answer);
+        const info = asObject(asArray(o?.balance_infos)?.[0]);
+        return {
+          ...(o?.is_available === false ? { empty: true } : {}),
+          ...(info && typeof info.total_balance === "string" ? { balance: info.total_balance } : {}),
+          ...(info && typeof info.currency === "string" ? { currency: info.currency } : {}),
+        };
+      });
+    case "openrouter":
+      return bearerProber("OpenRouter", `${base}/key`, fetcher, (answer) => {
+        const data = asObject(asObject(answer)?.data);
+        const left = data?.limit_remaining;
+        if (typeof left !== "number") return {};
+        const balance = balanceOf(left);
+        return { ...(left <= 0 ? { empty: true } : {}), ...(balance ? { balance, currency: "USD" } : {}) };
+      });
+    case "soniox":
+      return bearerProber("Soniox", `${base}/v1/models`, fetcher);
+    case "openai":
+    case "groq":
+    case "zhipu":
+    case "gemini":
+      return bearerProber(meta.label, `${base}/models`, fetcher);
+    case "anthropic":
+      return {
+        provider: "Anthropic",
+        async probe(key, ms) {
+          const res = await timedFetch(
+            "Anthropic",
+            fetcher,
+            `${base}/v1/models`,
+            { headers: { "x-api-key": key, "anthropic-version": "2023-06-01" } },
+            ms,
+          );
+          await providerJson("Anthropic", res);
+          return {};
+        },
+      };
+    case "elevenlabs":
+      return {
+        provider: "ElevenLabs",
+        async probe(key, ms) {
+          const res = await timedFetch("ElevenLabs", fetcher, `${base}/v1/user`, { headers: { "xi-api-key": key } }, ms);
+          await providerJson("ElevenLabs", res);
+          return {};
+        },
+      };
+    case "github":
+      return bearerProber("GitHub", `${base}/rate_limit`, fetcher);
+    default:
+      return undefined;
+  }
+}
+
+/** Snapshot of one provider's credential standing returned to coordinators (never raw secret values). */
+export interface ProviderStatusSnapshot {
+  readonly id: string;
+  readonly label: string;
+  readonly category: string;
+  readonly summary: string;
+  readonly custom: boolean;
+  readonly baseUrl?: string;
+  readonly status: "ok" | "missing" | "invalid" | "empty" | "unknown" | "unreachable";
+  readonly from: "city" | "host" | "";
+  readonly at: number;
+  readonly balance?: string;
+  readonly currency?: string;
+  readonly fields: readonly {
+    readonly name: string;
+    readonly label: string;
+    readonly envName: string;
+    readonly set: boolean;
+    readonly from: "city" | "host" | "";
+  }[];
+  readonly powers: readonly CapabilityId[];
+}
+
+/** Options for creating a `CityServiceHub`. */
+export interface CityServiceHubOptions {
+  readonly root: string;
+  readonly city: string;
+  readonly env?: NodeJS.ProcessEnv;
+  readonly fetcher?: typeof fetch;
+  readonly now?: () => number;
+  readonly probeMs?: number;
+  readonly timeoutMs?: number;
+  readonly warn?: (msg: string) => void;
+  readonly keyStore?: KeyStore;
+}
+
+function readStoredField(
+  store: KeyStore,
+  field: { readonly storeKey: string; readonly legacyKeys?: readonly string[] },
+): string | undefined {
+  const primary = store.read(field.storeKey)?.trim();
+  if (primary) return primary;
+  for (const legacy of field.legacyKeys ?? []) {
+    const val = store.read(legacy)?.trim();
+    if (val) return val;
+  }
+  return undefined;
+}
+
+function writeStoredField(
+  store: KeyStore,
+  field: { readonly storeKey: string; readonly legacyKeys?: readonly string[] },
+  value: string | undefined,
+): void {
+  store.write(field.storeKey, value);
+  for (const legacy of field.legacyKeys ?? []) {
+    if (value === undefined) store.write(legacy, undefined);
+    else if (store.read(legacy) !== undefined) store.write(legacy, value);
+  }
+}
+
+/**
+ * Central host-side vault and multi-model router for one city.
+ * Separates secrets (`svc-keys/<city>.json`) from non-secret routing (`svc-config/<city>.json`)
+ * and executes Hermes-style `Main + Auxiliary Auto-Chain + Fallbacks`.
+ */
+export class CityServiceHub {
+  readonly city: string;
+  readonly keyStore: KeyStore;
+  routesFile: StateFile<CityRoutes>;
+  private readonly root: string;
+  private readonly warn: ((msg: string) => void) | undefined;
+  private readonly procEnv: NodeJS.ProcessEnv;
+  private readonly fetcher: typeof fetch;
+  private readonly now: () => number;
+  private readonly timeoutMs: number;
+  private readonly fieldStates = new Map<string, KeyState>();
+  private readonly probes = new Map<string, KeyProbe>();
+
+  constructor(opts: CityServiceHubOptions) {
+    this.root = opts.root;
+    this.warn = opts.warn;
+    this.city = opts.city;
+    this.keyStore = opts.keyStore ?? cityKeys(opts.root, opts.city);
+    this.routesFile = cityRoutesStore(opts.root, opts.city, opts.warn);
+    this.procEnv = opts.env ?? process.env;
+    this.fetcher = opts.fetcher ?? fetch;
+    this.now = opts.now ?? Date.now;
+    this.timeoutMs = opts.timeoutMs ?? 60_000;
+    this.reloadKeys();
+  }
+
+  /** Reloads all provider credentials from `keyStore` and `procEnv`, preserving probe standings for unchanged keys. */
+  reloadKeys(): void {
+    const routes = this.routes();
+    for (const meta of PROVIDER_CATALOG) {
+      for (const field of meta.fields) {
+        const entryKey = `${meta.id}:${field.name}`;
+        const envVal = readKey(field.envName, this.procEnv);
+        const ownVal = readStoredField(this.keyStore, field);
+        let state = this.fieldStates.get(entryKey);
+        if (!state) {
+          state = new KeyState(envVal, this.now);
+          state.setOwn(ownVal);
+          this.fieldStates.set(entryKey, state);
+        } else if (state.key !== (ownVal ?? envVal)) {
+          state.setOwn(ownVal);
+        }
+      }
+      if (meta.fields.length === 1 && meta.probeSupported && !this.probes.has(meta.id)) {
+        const state = this.fieldStates.get(`${meta.id}:key`);
+        const prober = proberForProvider(meta.id, meta.defaultBase, this.fetcher);
+        if (state && prober) {
+          this.probes.set(meta.id, new KeyProbe(state, prober, { probeMs: 0 }));
+        }
+      }
+    }
+    for (const custom of routes.customProviders) {
+      const pid = `custom:${custom.id}`;
+      const entryKey = `${pid}:key`;
+      const ownVal = this.keyStore.read(`custom.${custom.id}`)?.trim();
+      let state = this.fieldStates.get(entryKey);
+      if (!state) {
+        state = new KeyState(undefined, this.now);
+        state.setOwn(ownVal);
+        this.fieldStates.set(entryKey, state);
+      } else if (state.key !== ownVal) {
+        state.setOwn(ownVal);
+      }
+      if (!this.probes.has(pid)) {
+        const prober = proberForProvider(pid, custom.baseUrl, this.fetcher);
+        if (prober) this.probes.set(pid, new KeyProbe(state, prober, { probeMs: 0 }));
+      }
+    }
+  }
+
+  /** Attaches Cordis event listeners so changes through legacy or unified calls stay synchronized. */
+  bindContext(ctx: Context): void {
+    ctx.on("svc/key", () => this.reloadKeys());
+    ctx.on("svc/config", (changedCity) => {
+      if (changedCity !== this.city) return;
+      this.routesFile = cityRoutesStore(this.root, this.city, this.warn);
+      this.reloadKeys();
+    });
+  }
+
+  /** Reads the current non-secret routing table for this city. */
+  routes(): CityRoutes {
+    try {
+      return this.routesFile.load();
+    } catch {
+      return defaultCityRoutes();
+    }
+  }
+
+  /** Saves updated non-secret routes and reloads custom provider bindings. */
+  saveRoutes(next: CityRoutes, ctx?: Context): CityRoutes {
+    const normalized = parseCityRoutes(next) ?? defaultCityRoutes();
+    this.routesFile.save(normalized);
+    this.reloadKeys();
+    ctx?.emit("svc/config", this.city);
+    return normalized;
+  }
+
+  /** Returns the active secret value for `provider` (and `fieldName`, defaulting to `"key"`). */
+  keyOf(provider: string, fieldName = "key"): string | undefined {
+    this.reloadKeys();
+    return this.fieldStates.get(`${provider}:${fieldName}`)?.key;
+  }
+
+  /** Whether `provider` currently has all required credentials configured and not known-invalid/empty. */
+  hasUsableKey(provider: string): boolean {
+    this.reloadKeys();
+    if (provider.startsWith("custom:")) {
+      const st = this.fieldStates.get(`${provider}:key`);
+      return st?.key !== undefined;
+    }
+    const meta = PROVIDER_BY_ID.get(provider);
+    if (!meta) return false;
+    return meta.fields.every((f) => this.fieldStates.get(`${meta.id}:${f.name}`)?.key !== undefined);
+  }
+
+  /** Sets or clears credentials for `provider`, notifies sibling host services, and runs a live probe when supported. */
+  async setCredentials(provider: string, values: Readonly<Record<string, string>>, ctx?: Context): Promise<ProviderStatusSnapshot> {
+    if (provider.startsWith("custom:")) {
+      const id = provider.slice(7);
+      const custom = this.routes().customProviders.find((c) => c.id === id);
+      if (!custom) throw new SvcFailure("bad", `unknown custom provider ${provider}`);
+      const raw = values.key?.trim() ?? "";
+      if (raw.length > 500 || /\s/.test(raw)) throw new SvcFailure("bad", "a key has no spaces and at most 500 characters");
+      const val = raw === "" ? undefined : raw;
+      this.keyStore.write(`custom.${id}`, val);
+      this.reloadKeys();
+      ctx?.emit("svc/key", `custom.${id}`);
+      if (val !== undefined) await this.probes.get(provider)?.now();
+      return this.providerSnapshot(provider);
+    }
+
+    const meta = PROVIDER_BY_ID.get(provider);
+    if (!meta) throw new SvcFailure("bad", `unknown provider ${provider}`);
+    const emitted = new Set<string>();
+    for (const field of meta.fields) {
+      if (!(field.name in values)) continue;
+      const raw = (values[field.name] ?? "").trim();
+      if (raw.length > 500 || /\s/.test(raw)) throw new SvcFailure("bad", "a key has no spaces and at most 500 characters");
+      const val = raw === "" ? undefined : raw;
+      writeStoredField(this.keyStore, field, val);
+      emitted.add(field.storeKey);
+      for (const leg of field.legacyKeys ?? []) emitted.add(leg);
+    }
+    if (meta.id === "neynar" && "key" in values) {
+      const raw = (values.key ?? "").trim();
+      const val = raw === "" ? undefined : raw;
+      this.keyStore.write("echo.neynar", val);
+      emitted.add("echo.neynar");
+    }
+    this.reloadKeys();
+    for (const keyName of emitted) ctx?.emit("svc/key", keyName);
+    if (this.hasUsableKey(meta.id)) await this.probes.get(meta.id)?.now();
+    return this.providerSnapshot(meta.id);
+  }
+
+  /** Probes one provider (or all configured probables when `provider` is omitted). */
+  async probe(provider?: string): Promise<void> {
+    this.reloadKeys();
+    if (provider) {
+      await this.probes.get(provider)?.now();
+      return;
+    }
+    await Promise.all([...this.probes.entries()].filter(([id]) => this.hasUsableKey(id)).map(([, p]) => p.now()));
+  }
+
+  /** Builds a key-free status snapshot for `provider`. */
+  providerSnapshot(provider: string): ProviderStatusSnapshot {
+    this.reloadKeys();
+    if (provider.startsWith("custom:")) {
+      const id = provider.slice(7);
+      const custom = this.routes().customProviders.find((c) => c.id === id);
+      if (!custom) throw new SvcFailure("bad", `unknown custom provider ${provider}`);
+      const st = this.fieldStates.get(`${provider}:key`)?.get();
+      return {
+        id: provider,
+        label: custom.label,
+        category: "ai",
+        summary: `自定义兼容端点 · ${custom.baseUrl}`,
+        custom: true,
+        baseUrl: custom.baseUrl,
+        status: st?.key ?? "missing",
+        from: st?.from ?? "",
+        at: st?.at ?? 0,
+        ...(st?.balance ? { balance: st.balance } : {}),
+        ...(st?.currency ? { currency: st.currency } : {}),
+        fields: [
+          {
+            name: "key",
+            label: "API Key",
+            envName: `CUSTOM_${id.toUpperCase()}_KEY`,
+            set: (st?.key ?? "missing") !== "missing",
+            from: st?.from ?? "",
+          },
+        ],
+        powers: ["ai", "echo", "zutalk"],
+      };
+    }
+
+    const meta = PROVIDER_BY_ID.get(provider);
+    if (!meta) throw new SvcFailure("bad", `unknown provider ${provider}`);
+    return this.metaSnapshot(meta);
+  }
+
+  /** Lists snapshots for all built-in and custom providers. */
+  listProviders(): ProviderStatusSnapshot[] {
+    this.reloadKeys();
+    const builtIn = PROVIDER_CATALOG.map((meta) => this.metaSnapshot(meta));
+    const custom = this.routes().customProviders.map((c) => this.providerSnapshot(`custom:${c.id}`));
+    return [...builtIn, ...custom];
+  }
+
+  private metaSnapshot(meta: ProviderMeta): ProviderStatusSnapshot {
+    const fieldSnaps = meta.fields.map((f) => {
+      const rep: KeyReport | undefined = this.fieldStates.get(`${meta.id}:${f.name}`)?.get();
+      return {
+        name: f.name,
+        label: f.label,
+        envName: f.envName,
+        set: rep !== undefined && rep.key !== "missing",
+        from: rep?.from ?? ("" as const),
+        rep,
+      };
+    });
+    const allSet = fieldSnaps.every((f) => f.set);
+    const firstRep = fieldSnaps[0]?.rep;
+    const from: "city" | "host" | "" = fieldSnaps.some((f) => f.from === "city")
+      ? "city"
+      : fieldSnaps.some((f) => f.from === "host")
+        ? "host"
+        : "";
+    const status: ProviderStatusSnapshot["status"] = !allSet ? "missing" : fieldSnaps.length === 1 && firstRep ? firstRep.key : "ok";
+    return {
+      id: meta.id,
+      label: meta.label,
+      category: meta.category,
+      summary: meta.summary,
+      custom: false,
+      ...(meta.defaultBase ? { baseUrl: meta.defaultBase } : {}),
+      status,
+      from,
+      at: firstRep?.at ?? 0,
+      ...(firstRep?.balance ? { balance: firstRep.balance } : {}),
+      ...(firstRep?.currency ? { currency: firstRep.currency } : {}),
+      fields: fieldSnaps.map(({ name, label, envName, set, from: fFrom }) => ({ name, label, envName, set, from: fFrom })),
+      powers: meta.powers,
+    };
+  }
+
+  /** Resolves the active AI execution chain for `slot`. */
+  aiChain(slot: AiSlot = "main"): ModelTarget[] {
+    return resolveAiChain(this.routes(), slot, (p) => this.hasUsableKey(p));
+  }
+
+  /** Executes a multi-model chat completion across the resolved primary + fallback chain. */
+  async chat(req: RoutedChatRequest): Promise<RoutedChatAnswer> {
+    const slot: AiSlot = req.slot ?? (req.think ? "main" : "main");
+    const chain = this.aiChain(slot);
+    if (chain.length === 0) {
+      throw new SvcFailure("busy", "no AI provider key is configured for this city");
+    }
+
+    let lastErr: unknown;
+    for (const target of chain) {
+      const key = this.keyOf(target.provider);
+      if (!key) continue;
+      const state = this.fieldStates.get(`${target.provider}:key`);
+      try {
+        const answer = await this.invokeTarget(target, req, key);
+        state?.worked();
+        return answer;
+      } catch (err) {
+        lastErr = err;
+        if (err instanceof ProviderError) {
+          state?.failed(err.status, asFailure(err).word);
+          if (err.status === 400 && chain.length === 1) throw asFailure(err);
+          continue;
+        }
+        throw asFailure(err);
+      }
+    }
+    throw asFailure(lastErr);
+  }
+
+  private async invokeTarget(target: ModelTarget, req: RoutedChatRequest, key: string): Promise<RoutedChatAnswer> {
+    if (target.provider.startsWith("custom:")) {
+      const id = target.provider.slice(7);
+      const custom = this.routes().customProviders.find((c) => c.id === id);
+      if (!custom) throw new ProviderError(target.provider, 502, "missing custom endpoint");
+      return callOpenAiCompatible({
+        providerLabel: custom.label,
+        baseUrl: custom.baseUrl,
+        model: target.model,
+        key,
+        req,
+        timeoutMs: this.timeoutMs,
+        fetcher: this.fetcher,
+      });
+    }
+
+    const meta = PROVIDER_BY_ID.get(target.provider);
+    if (!meta) throw new ProviderError(target.provider, 502, "unknown provider");
+    if (meta.transport === "anthropic") {
+      return callAnthropic({
+        baseUrl: meta.defaultBase ?? "https://api.anthropic.com",
+        model: target.model,
+        key,
+        req,
+        timeoutMs: this.timeoutMs,
+        fetcher: this.fetcher,
+      });
+    }
+    return callOpenAiCompatible({
+      providerLabel: meta.label,
+      baseUrl: meta.defaultBase ?? "https://openrouter.ai/api/v1",
+      model: target.model,
+      key,
+      req,
+      timeoutMs: this.timeoutMs,
+      fetcher: this.fetcher,
+      ...(meta.id === "openrouter" && target.zdr ? { openRouterZdr: true } : {}),
+    });
+  }
+}
+
+/** Shared OpenAI-compatible chat completions driver supporting DeepSeek, OpenRouter (with ZDR), OpenAI, Gemini, Groq, Zhipu, and Ollama. */
+export async function callOpenAiCompatible(opts: {
+  readonly providerLabel: string;
+  readonly baseUrl: string;
+  readonly model: string;
+  readonly key: string;
+  readonly req: RoutedChatRequest;
+  readonly timeoutMs: number;
+  readonly fetcher?: typeof fetch;
+  readonly openRouterZdr?: boolean;
+}): Promise<RoutedChatAnswer> {
+  const fetcher = opts.fetcher ?? fetch;
+  const url = `${opts.baseUrl.replace(/\/+$/, "")}/chat/completions`;
+  const post = async (body: Record<string, unknown>): Promise<unknown> => {
+    const res = await timedFetch(
+      opts.providerLabel,
+      fetcher,
+      url,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...(opts.key ? { authorization: `Bearer ${opts.key}` } : {}),
+        },
+        body: JSON.stringify(body),
+      },
+      opts.timeoutMs,
+    );
+    return providerJson(opts.providerLabel, res);
+  };
+
+  const baseBody: Record<string, unknown> = {
+    model: opts.model,
+    messages: opts.req.messages,
+    ...(opts.req.maxTokens !== undefined ? { max_tokens: opts.req.maxTokens } : {}),
+    ...(opts.req.temperature !== undefined ? { temperature: opts.req.temperature } : {}),
+    ...(opts.req.user ? { user: opts.req.user } : {}),
+    ...(opts.req.json ? { response_format: { type: "json_object" } } : {}),
+    ...(opts.req.tools && opts.req.tools.length > 0 ? { tools: opts.req.tools, tool_choice: "auto" } : {}),
+    ...(opts.openRouterZdr ? { provider: { zdr: true, data_collection: "deny" } } : {}),
+  };
+
+  const isDeepSeek = opts.providerLabel === "DeepSeek" || opts.baseUrl.includes("deepseek.com");
+  let answer: unknown;
+  if (isDeepSeek && !opts.req.think) {
+    try {
+      answer = await post({ ...baseBody, thinking: { type: "disabled" } });
+    } catch (err) {
+      if (!(err instanceof ProviderError) || err.status !== 400) throw err;
+      answer = await post(baseBody);
+    }
+  } else {
+    answer = await post(baseBody);
+  }
+
+  const choice = asObject(asArray(asObject(answer)?.choices)?.[0]);
+  const message = asObject(choice?.message);
+  if (!message) throw new ProviderError(opts.providerLabel, 502, "the answer has no message");
+  const rawCalls = asArray(message.tool_calls);
+  const calls = rawCalls && rawCalls.length > 0 ? rawCalls : undefined;
+  return {
+    text: typeof message.content === "string" ? message.content : "",
+    ...(calls ? { calls } : {}),
+    provider: opts.providerLabel,
+    model: typeof asObject(answer)?.model === "string" ? String(asObject(answer)?.model) : opts.model,
+    tokens: int(asObject(asObject(answer)?.usage)?.total_tokens),
+    cut: choice?.finish_reason === "length",
+  };
+}
+
+async function callAnthropic(opts: {
+  readonly baseUrl: string;
+  readonly model: string;
+  readonly key: string;
+  readonly req: RoutedChatRequest;
+  readonly timeoutMs: number;
+  readonly fetcher: typeof fetch;
+}): Promise<RoutedChatAnswer> {
+  const systemParts: string[] = [];
+  const messages: Array<{ role: "user" | "assistant"; content: string }> = [];
+  for (const m of opts.req.messages) {
+    if (m.role === "system") systemParts.push(m.content);
+    else if (m.role === "assistant") messages.push({ role: "assistant", content: m.content });
+    else messages.push({ role: "user", content: m.content });
+  }
+  if (opts.req.json) systemParts.push("Respond strictly with a single valid JSON object and no surrounding prose.");
+  const res = await timedFetch(
+    "Anthropic",
+    opts.fetcher,
+    `${opts.baseUrl.replace(/\/+$/, "")}/v1/messages`,
+    {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-api-key": opts.key,
+        "anthropic-version": "2023-06-01",
+      },
+      body: JSON.stringify({
+        model: opts.model,
+        max_tokens: opts.req.maxTokens ?? 4_096,
+        ...(systemParts.length > 0 ? { system: systemParts.join("\n\n") } : {}),
+        messages: messages.length > 0 ? messages : [{ role: "user", content: "" }],
+      }),
+    },
+    opts.timeoutMs,
+  );
+  const answer = asObject(await providerJson("Anthropic", res));
+  const blocks = asArray(answer?.content) ?? [];
+  const text = blocks
+    .map((b) => {
+      const o = asObject(b);
+      return o?.type === "text" && typeof o.text === "string" ? o.text : "";
+    })
+    .join("");
+  const usage = asObject(answer?.usage);
+  const tokens = int(usage?.input_tokens) + int(usage?.output_tokens);
+  return {
+    text,
+    provider: "Anthropic",
+    model: typeof answer?.model === "string" ? answer.model : opts.model,
+    tokens,
+    cut: answer?.stop_reason === "max_tokens",
+  };
+}

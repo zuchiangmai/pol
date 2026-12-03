@@ -5,7 +5,8 @@
   "type": "module",
   "description": "Shared host city service helpers: provider builder, key stores and probes, allowances, public address checks, and Social Layer credentials.",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./catalog": "./src/catalog.ts"
   },
   "dependencies": {
     "@pol/boot": "*",
