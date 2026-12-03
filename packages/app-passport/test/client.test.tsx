@@ -8,6 +8,7 @@ import * as renderer from "@pol/ui/renderer";
 import { MISSING_PAGE } from "@pol/ui-layout";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
+import { PassportPage } from "../src/client/booklet.tsx";
 import * as client from "../src/client/index.ts";
 import type { Passport } from "../src/index.ts";
 import type { Booklet, PassportModel, Wanted } from "../src/model.ts";
@@ -129,4 +130,51 @@ test("its addresses are its own: /passport and what follows it; an invitation th
   await provider.dispose();
   await vi.waitFor(() => expect(layout.pages().some((p) => p.key === "app-passport")).toBe(false));
   expect(drawers()).toEqual([missing]);
+});
+
+test("booting on / registers routes synchronously without loading booklet until idle, then swaps directly to PassportPage; direct /passport boot awaits PassportPage", async () => {
+  await applyLanguages(["en"]);
+  vi.useFakeTimers();
+  try {
+    history.replaceState(null, "", "/");
+    root = new Context();
+    await root.plugin(renderer);
+    await root.plugin(locale);
+    const frame = await framed(root);
+    root.provide("model.passport", MODEL);
+    root.provide("passport", passport());
+    await root.plugin(client);
+
+    const entry = () => root.slots.entriesOfSlot("main").find((e) => e.options.key === "app-passport");
+    expect(root.layout.pages().some((p) => p.key === "app-passport")).toBe(true);
+    expect(entry()).toBeDefined();
+    expect(entry()?.component).not.toBe(PassportPage);
+
+    await vi.advanceTimersByTimeAsync(100);
+    expect(entry()?.component).toBe(PassportPage);
+
+    vi.useRealTimers();
+    root.layout.go("/passport");
+    await vi.waitFor(() => expect(frame.box.querySelector(".ppf .pf-me h3")?.textContent).toBe("林夏"), { timeout: 5000 });
+    expect(frame.box.querySelector(".ui-skel")).toBeNull();
+
+    await root.fiber.dispose();
+    document.body.replaceChildren();
+
+    vi.useFakeTimers();
+    history.replaceState(null, "", "/passport");
+    root = new Context();
+    await root.plugin(renderer);
+    await root.plugin(locale);
+    await framed(root);
+    root.provide("model.passport", MODEL);
+    root.provide("passport", passport());
+    await root.plugin(client);
+
+    const directEntry = root.slots.entriesOfSlot("main").find((e) => e.options.key === "app-passport");
+    expect(directEntry?.component).toBe(PassportPage);
+  } finally {
+    vi.useRealTimers();
+    history.replaceState(null, "", "/");
+  }
 });

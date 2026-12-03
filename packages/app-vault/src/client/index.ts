@@ -1,14 +1,79 @@
 import { domain } from "@pol/locale/words";
 import type { PodMirrorTarget, PodMirrorTargetSnapshot } from "@pol/pod";
 import { withSaid } from "@pol/ui/helpers";
-import type {} from "@pol/ui-layout";
+import type { PanelInfo } from "@pol/ui-layout";
 import type { Context } from "cordis";
+import { createElement, type ReactNode, useEffect } from "react";
 import { VAULT_HOME, type VaultModel, type VaultSnapshot } from "../model.ts";
 import { copyToClipboard, downloadBinary, downloadText } from "./browser.ts";
-import { type VaultFace, vaultUiStore } from "./face.ts";
+import { type VaultFace, type VaultProps, vaultUiStore } from "./face.ts";
 import { type VaultNavFace, VaultSettingsNav } from "./nav.tsx";
+import type { VaultPage as VaultPageComponent } from "./page.tsx";
 
 export const inject = ["slots", "layout", "model.vault", "pod"];
+
+const KEY = "app-vault";
+
+interface IdleHost {
+  readonly requestIdleCallback?: (cb: () => void, options?: { timeout: number }) => number;
+  readonly cancelIdleCallback?: (id: number) => void;
+}
+
+function scheduleIdle(cb: () => void): () => void {
+  let cancelled = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let idleId: number | undefined;
+  const host = globalThis as IdleHost;
+  const run = (): void => {
+    if (cancelled) return;
+    if (typeof document !== "undefined") {
+      const root = document.documentElement;
+      if (root.dataset.polBoot && root.dataset.polReady !== "1") {
+        timer = setTimeout(run, 200);
+        return;
+      }
+    }
+    if (typeof host.requestIdleCallback === "function") {
+      idleId = host.requestIdleCallback(
+        () => {
+          idleId = undefined;
+          if (!cancelled) cb();
+        },
+        { timeout: 2_000 },
+      );
+    } else {
+      timer = setTimeout(() => {
+        timer = undefined;
+        if (!cancelled) cb();
+      }, 50);
+    }
+  };
+  timer = setTimeout(run, 0);
+  return () => {
+    cancelled = true;
+    if (timer !== undefined) clearTimeout(timer);
+    if (idleId !== undefined) host.cancelIdleCallback?.(idleId);
+  };
+}
+
+const targetsVault = (at: PanelInfo): boolean =>
+  at.activePanelId === KEY ||
+  at.path === VAULT_HOME ||
+  at.path.startsWith(`${VAULT_HOME}/`) ||
+  at.path === "/settings/pod" ||
+  at.path === "/vault" ||
+  at.path.startsWith("/vault/");
+
+function PendingVault(props: VaultProps & { readonly onNeed?: () => void }): ReactNode {
+  const { onNeed } = props;
+  useEffect(() => {
+    onNeed?.();
+  }, [onNeed]);
+  const title = props.t("数据舱");
+  const bar = props.renderFactorySlot("city.bar", { title, picture: { art: "seal" }, goBack: () => props.go("/settings") });
+  const line = props.renderFactorySlot("city.line", {});
+  return createElement("div", { className: "vault-frame" }, bar, line);
+}
 
 function archiveStamp(): string {
   return new Date().toISOString().slice(0, 10);
@@ -39,8 +104,6 @@ function mirrorOf(model: VaultModel): PodMirrorTarget {
 }
 
 export async function apply(ctx: Context): Promise<void> {
-  const { VaultPage } = await import("./page.tsx");
-  if (!ctx.fiber.uid) return;
   const model = ctx["model.vault"];
   const folder = ctx.pod.createFolderController(mirrorOf(model));
   ctx.effect(() => () => folder.dispose(), "app-vault.folder");
@@ -99,10 +162,6 @@ export async function apply(ctx: Context): Promise<void> {
   });
 
   const store = vaultUiStore();
-  ctx.slots.inject("main", () =>
-    ctx.slots.register({ name: "main", key: "app-vault", locale: "pol-vault", store, inject: face }, VaultPage),
-  );
-
   const navFace = (): VaultNavFace => ({
     hooks: { vault: model.sources.vault },
   });
@@ -112,15 +171,59 @@ export async function apply(ctx: Context): Promise<void> {
 
   const tVault = domain("pol-vault");
   ctx.layout.page({
-    key: "app-vault",
+    key: KEY,
     exact: [VAULT_HOME, "/settings/pod", "/vault"],
     prefixes: [`${VAULT_HOME}/`, "/vault/"],
     title: () => tVault("数据舱"),
     wide: true,
-    draws: () => [{ key: "app-vault", sub: "" }],
+    draws: () => [{ key: KEY, sub: "" }],
   });
+
+  let loaded: typeof VaultPageComponent | undefined;
+  let loading: Promise<void> | undefined;
+  let mainOpen = false;
+  let offPage: (() => void) | undefined;
+
+  const onNeed = (): void => {
+    void ensureLoaded();
+  };
+
+  const registerPage = (): void => {
+    if (!mainOpen || !ctx.fiber.uid) return;
+    offPage?.();
+    offPage = undefined;
+    offPage = loaded
+      ? ctx.slots.register({ name: "main", key: KEY, locale: "pol-vault", store, inject: face }, loaded)
+      : ctx.slots.register({ name: "main", key: KEY, locale: "pol-vault", store, inject: () => ({ ...face(), onNeed }) }, PendingVault);
+  };
+
+  const ensureLoaded = (): Promise<void> => {
+    if (loaded) return Promise.resolve();
+    loading ??= import("./page.tsx")
+      .then((mod) => {
+        loaded = mod.VaultPage;
+        registerPage();
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        loading = undefined;
+      });
+    return loading;
+  };
+
+  ctx.slots.inject("main", () => {
+    mainOpen = true;
+    registerPage();
+    return () => {
+      mainOpen = false;
+      offPage?.();
+      offPage = undefined;
+    };
+  });
+
   const redirectVaultAlias = (): void => {
     const info = ctx.layout.panelInfo.getSnapshot();
+    if (targetsVault(info)) void ensureLoaded();
     if (info.path !== "/vault" && !info.path.startsWith("/vault/")) return;
     const rest = info.path.slice("/vault".length);
     ctx.layout.go(`${VAULT_HOME}${rest}${info.search}${info.hash}`, { replace: true });
@@ -129,4 +232,9 @@ export async function apply(ctx: Context): Promise<void> {
     redirectVaultAlias();
     return ctx.layout.panelInfo.subscribe(redirectVaultAlias);
   }, "app-vault.redirect");
+  ctx.effect(() => scheduleIdle(() => void ensureLoaded()), "app-vault.preload");
+  ctx.on("link/state", (state) => {
+    if (state === "up" && !loaded && targetsVault(ctx.layout.panelInfo.getSnapshot())) void ensureLoaded();
+  });
+  if (targetsVault(ctx.layout.panelInfo.getSnapshot())) await ensureLoaded();
 }
