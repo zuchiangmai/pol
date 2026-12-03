@@ -520,8 +520,7 @@ test("scheduleBundleWarm waits for data-pol-ready when boot is in progress for t
       id: appId(THIRD, "memo"),
       publisher: THIRD,
       cid: codeCid(thirdCode),
-      code: "",
-      codeUrl: "https://example.org/memo.js",
+      code: thirdCode,
     };
     const apps = running.ctx.get("apps") as AppsService;
     await apps.applyDefaults(CITY, [archive, bulletin], new Set([archive.id, bulletin.id]));
@@ -535,84 +534,6 @@ test("scheduleBundleWarm waits for data-pol-ready when boot is in progress for t
   } finally {
     vi.useRealTimers();
   }
-});
-
-test("loadCode rejects poisoned pol-app-code-v1 cache and stale fetched bundle whose SHA-256 CID disagrees with listing.cid, retrying with ?cid=", async () => {
-  const staleCode = `(require) => ({ name: "memo", types: [{ type: "memo/stale", word: "旧", reach: "public", growth: "state" }], apply() {} })`;
-  const freshCode = `(require) => ({ name: "memo", types: [{ type: "memo/fresh", word: "新", reach: "public", growth: "state" }], apply() {} })`;
-  const memoListing: Listing = {
-    ...catalogListing("memo"),
-    id: appId(THIRD, "memo"),
-    publisher: THIRD,
-    cid: codeCid(freshCode),
-    code: "",
-    codeUrl: "https://example.org/memo.js",
-  };
-
-  const codeStore = new Map<string, string>([[`https://pol.bundle/${memoListing.cid}`, staleCode]]);
-  vi.stubGlobal("caches", {
-    open: async (name: string) => ({
-      match: async (key: string) => {
-        if (name !== "pol-app-code-v1") return undefined;
-        const text = codeStore.get(key);
-        return text === undefined ? undefined : new Response(text, { status: 200 });
-      },
-      put: async (key: string, res: Response) => {
-        if (name === "pol-app-code-v1") codeStore.set(key, await res.text());
-      },
-    }),
-  });
-
-  const seenRequests: { url: string; cache: string | undefined }[] = [];
-  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = String(input);
-    seenRequests.push({ url, cache: init?.cache });
-    if (url.includes(`cid=${encodeURIComponent(memoListing.cid)}`)) {
-      return new Response(freshCode, { status: 200 });
-    }
-    return new Response(staleCode, { status: 200 });
-  });
-
-  const panelInfo = cell({
-    activePanelId: null as string | null,
-    app: memoListing.id as string | null,
-    path: `/app/${memoListing.id}`,
-  });
-  const profile: Profile = {
-    name: "test-cid-verify",
-    kind: "device",
-    layers: [
-      {
-        source: "test",
-        patches: [
-          { op: "insert", row: { id: "ui-layout", name: "@pol/ui-layout/client" } },
-          { op: "insert", row: { id: "apps", name: "@pol/apps", config: { key: "" } } },
-        ],
-      },
-    ],
-  };
-
-  const running = await boot(profile, [], {
-    modules: {
-      ...deviceModules,
-      "@pol/ui-layout/client": async () => ({
-        apply(ctx: Context) {
-          ctx.provide("layout", { panelInfo });
-        },
-      }),
-      "@pol/apps": async () => (await import("../src/index.ts")).AppsService,
-    },
-  });
-  stop = running.dispose;
-  await running.loader.await();
-
-  const apps = running.ctx.get("apps") as AppsService;
-  await apps.applyDefaults(CITY, [memoListing], new Set([memoListing.id]));
-  await vi.waitFor(() => expect(apps.types().has("memo/fresh")).toBe(true));
-
-  expect(apps.types().has("memo/stale")).toBe(false);
-  expect(seenRequests.some((r) => r.url.includes(`cid=${encodeURIComponent(memoListing.cid)}`) && r.cache === "no-store")).toBe(true);
-  await vi.waitFor(() => expect(codeStore.get(`https://pol.bundle/${memoListing.cid}`)).toBe(freshCode));
 });
 
 test("applyDefaults promotes a city default previously downgraded with byDefault: false instead of freezing in waiting", async () => {

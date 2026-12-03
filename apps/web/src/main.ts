@@ -131,6 +131,7 @@ const bootCityPage = async (): Promise<App> => {
     { bootCity },
     { accountScope, activeAccount, DEVICE_DATA, readPodAnchor },
     { shownCity },
+    { default: shippedCatalog },
   ] = await Promise.all([
     import("@pol/bundle-device/modules"),
     import("@pol/bundle-page/modules"),
@@ -139,6 +140,7 @@ const bootCityPage = async (): Promise<App> => {
     import("@pol/ui-city/start"),
     import("@pol/ui-identity/start"),
     import("@pol/ui-layout/place"),
+    import("virtual:pol-shipped"),
   ]);
 
   const lastSeen = (): Running | undefined => {
@@ -215,7 +217,7 @@ const bootCityPage = async (): Promise<App> => {
             { op: "config", id: "data-health", config: { space: "health", keep: "auto", name: DEVICE_DATA, attachToPod: false } },
             { op: "config", id: "city", config: { city, label: cityLabel } },
             { op: "config", id: "garden", config: { origin: cityHost, city, label: cityLabel } },
-            { op: "config", id: "apps", config: { key: scope.appsKey } },
+            { op: "config", id: "apps", config: { key: scope.appsKey, shipped: shippedCatalog } },
             { op: "config", id: "roster", config: { part: city } },
             {
               op: "config",
@@ -224,7 +226,7 @@ const bootCityPage = async (): Promise<App> => {
             },
             { op: "config", id: "pod", config: { anchor: podAnchor } },
             { op: "config", id: "sync", config: { city, bootKickMs: 350 } },
-            { op: "config", id: "app-workshop", config: { city, label: cityLabel, catalog: "/market/index.json", followAfterMs: 2000 } },
+            { op: "config", id: "app-workshop", config: { city, label: cityLabel } },
             { op: "config", id: "app-push", config: { city, label: cityLabel } },
             { op: "config", id: "app-passport", config: { city, label: cityLabel } },
             { op: "config", id: "ui-layout", config: { prefix: shown?.prefix ?? "" } },

@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as createTcpServer } from "node:net";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
@@ -176,13 +176,6 @@ function runChild(cmd: string, args: readonly string[], cwd: string): Promise<nu
   });
 }
 
-async function ensureMarketBuilt(rootDir: string): Promise<void> {
-  const marketIndex = join(rootDir, "apps/web/public/market/index.json");
-  if (statSync(marketIndex, { throwIfNoEntry: false })?.isFile()) return;
-  const code = await runChild(process.execPath, [join(rootDir, "scripts/build-market.ts")], rootDir);
-  if (code !== 0) throw new Error(`scripts/build-market.ts exited with code ${code}`);
-}
-
 async function waitForPolCity(hostOrigin: string, hostProc: ChildProcess, timeoutMs = 20_000): Promise<string> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -228,7 +221,6 @@ async function main(): Promise<number> {
     return runChild(bombadilBin, buildBombadilArgs(rootDir, options.url, options), rootDir);
   }
 
-  await ensureMarketBuilt(rootDir);
   const ports = await reserveFuzzPorts();
   const tempDir = mkdtempSync(join(tmpdir(), "pol-fuzz-ui-"));
   const patchPath = join(tempDir, "patch.json");

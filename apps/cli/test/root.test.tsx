@@ -63,7 +63,7 @@ function layer(nowhere: string): Layer {
       {
         op: "config",
         id: "app-workshop",
-        config: { city: "did:zu:q4cm5j2xk7hvn3oaz6t2wplb", label: "测试城", catalog: `${nowhere}/market/index.json`, followAfterMs: 0 },
+        config: { city: "did:zu:q4cm5j2xk7hvn3oaz6t2wplb", label: "测试城" },
       },
     ],
   };

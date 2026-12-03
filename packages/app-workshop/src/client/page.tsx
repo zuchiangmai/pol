@@ -224,7 +224,6 @@ function Workshop({
             <Err text={error} />
           </div>
         ) : null}
-        {tab === "browse" ? <Unreachable {...parts} /> : null}
         <List
           tab={tab}
           entries={entries}
@@ -322,12 +321,6 @@ function Visiting({ useCities, t, visit }: Parts): ReactNode {
       </button>
     </div>
   );
-}
-
-function Unreachable({ useMarket, say }: Parts): ReactNode {
-  const unreachable = useMarket((m) => m.unreachable);
-  const tSaid = say("pol-said");
-  return unreachable ? <Err text={tSaid("无法连接到本城。这一步需要联网。")} /> : null;
 }
 
 function Nowhere({ useMarket, say }: Parts): ReactNode {

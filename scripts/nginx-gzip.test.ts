@@ -37,3 +37,19 @@ test("every machine sends anti-framing headers on the @page_as_built static fall
     expect(block, path).toContain('add_header X-Frame-Options "DENY";');
   }
 });
+
+test("every machine answers /market/index.json with 200 {} when no legacy market catalog exists on disk", () => {
+  for (const path of CONFIGS) {
+    const text = readFileSync(join(ROOT, path), "utf8");
+    const locStart = text.indexOf("location = /market/index.json {");
+    expect(locStart, path).toBeGreaterThanOrEqual(0);
+    const locBlock = text.slice(locStart, text.indexOf("}", locStart) + 1);
+    expect(locBlock, path).toContain("try_files $uri @retired_market;");
+
+    const fallbackMatch = /location @retired_market \{[\s\S]*?\n\s*\}/.exec(text);
+    expect(fallbackMatch, path).not.toBeNull();
+    const fallbackBlock = fallbackMatch?.[0] ?? "";
+    expect(fallbackBlock, path).toContain("default_type application/json;");
+    expect(fallbackBlock, path).toContain('return 200 "{}\\n";');
+  }
+});

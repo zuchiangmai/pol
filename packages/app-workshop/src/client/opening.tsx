@@ -95,19 +95,6 @@ export function OpeningPage({ useState: useOpening, usePanelInfo, renderFactoryS
     );
   }
 
-  if (view.status === "unreachable") {
-    return (
-      <ShellPage bar={bar} line={line}>
-        <Err text={say("pol-said")("无法连接到本城。这一步需要联网。")} />
-        <div className="acts">
-          <button type="button" className="btn primary" onClick={() => go("/")}>
-            {tOs("返回桌面")}
-          </button>
-        </div>
-      </ShellPage>
-    );
-  }
-
   return (
     <ShellPage bar={bar} line={line}>
       <EmptyState

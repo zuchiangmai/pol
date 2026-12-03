@@ -90,8 +90,6 @@ export interface Listing {
   /** False for an app with no tile: it is opened from another app's page, or fills a place in one (V0.2's `desktop: false`). */
   readonly desk: boolean;
   readonly at: number;
-  /** Bundle URL when `code` is omitted in a precompiled catalogue. */
-  readonly codeUrl?: string;
   /** Precompiled declared types from the bundle when `code` is omitted. */
   readonly types?: readonly {
     readonly type: string;
@@ -105,6 +103,84 @@ export interface Listing {
   readonly fills?: readonly string[];
   /** Whether this app's model exposes a desktop `tile` signal. */
   readonly hasTile?: boolean;
+}
+
+type JsonValue = null | boolean | number | string | readonly JsonValue[] | { readonly [key: string]: JsonValue };
+
+/** Precompiled built-in app manifest bundled directly into a pol build (`publisher === "pol"`). */
+export type ShippedEntry = {
+  readonly name: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly version: string;
+  readonly category: string;
+  readonly icon: string;
+  readonly color: string;
+  readonly default: boolean;
+  readonly for: readonly Audience[];
+  readonly desk: boolean;
+  readonly cid: string;
+  readonly grants: Readonly<Record<string, JsonValue>>;
+  readonly services: readonly string[];
+  readonly optional?: readonly string[];
+  readonly types?: readonly {
+    readonly type: string;
+    readonly word: string;
+    readonly reach: string;
+    readonly growth: string;
+    readonly sign?: string;
+    readonly key?: string;
+  }[];
+  readonly fills?: readonly string[];
+  readonly hasTile?: boolean;
+};
+
+/** In-memory catalogue of built-in pol apps carried by this build. */
+export interface ShippedCatalog {
+  readonly listings: readonly Listing[];
+  readonly defaults: ReadonlySet<string>;
+  readonly catalogued: ReadonlySet<string>;
+  readonly optional: ReadonlyMap<string, readonly string[]>;
+}
+
+const FILLS_MAX = 64;
+
+/** Converts precompiled built-in app entries into a synchronous in-memory `ShippedCatalog`. */
+export function shippedCatalogOf(entries: readonly ShippedEntry[]): ShippedCatalog {
+  const listings: Listing[] = [];
+  const defaults = new Set<string>();
+  const catalogued = new Set<string>();
+  const optional = new Map<string, readonly string[]>();
+  for (const entry of entries) {
+    const id = appId("pol", entry.name);
+    catalogued.add(id);
+    if (entry.default) defaults.add(id);
+    optional.set(entry.cid, entry.optional ? [...entry.optional] : []);
+    const fills = entry.fills ? [...new Set(entry.fills.filter((name) => SHORT_NAME.test(name)))].sort().slice(0, FILLS_MAX) : [];
+    listings.push({
+      id,
+      cid: entry.cid,
+      publisher: "pol",
+      name: entry.name,
+      title: entry.title,
+      summary: entry.summary,
+      version: entry.version,
+      notes: "",
+      code: "",
+      grants: entry.grants,
+      services: [...entry.services],
+      category: entry.category,
+      icon: entry.icon,
+      color: entry.color,
+      for: audienceOf(entry.for),
+      desk: entry.desk,
+      at: 0,
+      ...(entry.types && entry.types.length > 0 ? { types: entry.types } : {}),
+      ...(fills.length > 0 ? { fills } : {}),
+      ...(entry.hasTile ? { hasTile: true } : {}),
+    });
+  }
+  return { listings, defaults, catalogued, optional };
 }
 
 /**
@@ -386,14 +462,8 @@ function validateManifestParts(raw: InspectedBundle): Manifest {
   return { services: servicesOf(raw.inject), grants: JSON.parse(JSON.stringify(raw.grants)) as Record<string, unknown>, types };
 }
 
-/** Evaluates a trusted bundle via its factory and reads its manifest; throws ManifestError when it is not a plugin. */
-export function manifestOf(code: string, shared: Readonly<Record<string, unknown>> = MARKET_SHARED): Manifest {
-  let exports: unknown;
-  try {
-    exports = evaluateBundle("manifest", code, { shared, print: () => {} });
-  } catch (err) {
-    throw new ManifestError(err instanceof Error ? err.message : String(err));
-  }
+/** Extracts and validates a plugin manifest from an already-evaluated module exports object. */
+export function manifestFromExports(exports: unknown): Manifest {
   const plugin = exports as { apply?: unknown; inject?: unknown; grants?: unknown; types?: unknown } | null;
   const isPlugin = typeof plugin === "function" || (plugin !== null && typeof plugin === "object" && typeof plugin.apply === "function");
   if (!isPlugin || plugin === null) throw new ManifestError("the bundle does not export a plugin");
@@ -408,6 +478,17 @@ export function manifestOf(code: string, shared: Readonly<Record<string, unknown
     types: typesValid ? (declared as unknown[]) : [],
     typesValid,
   });
+}
+
+/** Evaluates a trusted bundle via its factory and reads its manifest; throws ManifestError when it is not a plugin. */
+export function manifestOf(code: string, shared: Readonly<Record<string, unknown>> = MARKET_SHARED): Manifest {
+  let exports: unknown;
+  try {
+    exports = evaluateBundle("manifest", code, { shared, print: () => {} });
+  } catch (err) {
+    throw new ManifestError(err instanceof Error ? err.message : String(err));
+  }
+  return manifestFromExports(exports);
 }
 
 /** Evaluates an untrusted bundle inside an isolated Worker with preemptive timeout and reads its manifest. */
@@ -538,6 +619,12 @@ export function scanOptionalServices(code: string): readonly string[] | undefine
     if (code[i] !== "]") return undefined;
   }
   return matchedAny ? [...found] : [];
+}
+
+/** Extracts `inject.optional` city service names from an already-evaluated module exports object. */
+export function optionalFromExports(exports: unknown): readonly string[] {
+  const plugin = exports as { inject?: unknown } | null;
+  return extractOptionalServices(plugin?.inject);
 }
 
 /** The city services a trusted bundle names in `inject.optional`; empty when it names none or cannot be read. */

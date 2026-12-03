@@ -25,7 +25,6 @@ const market = (coordinator: boolean): Market => ({
   read: true,
   loading: false,
   error: undefined,
-  unreachable: false,
   listings: [data.EVENTS],
   defaults: new Set([data.EVENTS.id]),
   desk: new Set([data.EVENTS.id]),

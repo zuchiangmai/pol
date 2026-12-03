@@ -107,7 +107,6 @@ test("profiles.page recovers from stale poisoned events bundle and lets visitor 
     version: built.version,
     notes: "",
     code: "",
-    codeUrl: "https://pol.local/market/events.js",
     grants: manifest.grants,
     services: [],
     category: built.category,

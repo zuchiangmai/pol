@@ -32,7 +32,6 @@ const MARKET: Market = {
   read: true,
   loading: false,
   error: undefined,
-  unreachable: false,
   listings: [data.NOTES],
   defaults: new Set(),
   desk: new Set(),

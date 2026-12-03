@@ -13,12 +13,9 @@
 // this page finds no V0.2 cache, and the page's own keepFresh reloads it at a
 // quiet moment instead.
 //
-// Four rules:
+// Three rules:
 //   the page itself   from the network when it answers within three seconds, so a
 //                     new release is seen at once; otherwise the page that was kept
-//   the apps (/market/)  the same: the list of apps and their code are what a
-//                     release offers, and a device follows them, so a kept copy
-//                     is only for when the network does not answer
 //   a file            the kept copy at once; names with a hash in them never
 //                     change, the others are fetched again behind the answer
 //   everything else   left to the browser
@@ -40,12 +37,11 @@ const KEPT = "pol-page-v1";
 const ANY = { ignoreVary: true };
 const NOT_OURS = ["/.well-known/", "/directory/", "/health/whoop/app"];
 const HASHED = /-[A-Za-z0-9_-]{8}\.[a-z0-9]+$/;
-const FRESH = ["/market/"];
-// Kept only once a device has asked for them: the language packs (/assets/l10n/), the workshop's app code bundles
-// (/market/*.js), 同网's iroh endpoint (/near/), and the heavy parts of apps under /assets/ondemand/: every worker but
-// the record store's, every WebAssembly file but the record store's SQLite (健康's ONNX Runtime and 播客's noise model
-// are 15 and 34 MB), QR scanning, and the PDF and slide readers with their fonts and character maps.
-const ON_DEMAND = /^\/assets\/(?:l10n|ondemand)\/|^\/near\/|^\/market\/.+\.js$/;
+// Kept only once a device has asked for them: the language packs (/assets/l10n/), 同网's iroh endpoint (/near/),
+// and the heavy parts of apps under /assets/ondemand/: every worker but the record store's, every WebAssembly file
+// but the record store's SQLite (健康's ONNX Runtime and 播客's noise model are 15 and 34 MB), QR scanning, and the
+// PDF and slide readers with their fonts and character maps.
+const ON_DEMAND = /^\/assets\/(?:l10n|ondemand)\/|^\/near\//;
 // Non-initial route chunks (/assets/routes/): excluded from initial install and navigation checks so they never
 // compete with first-screen boot or sync, then progressively cached in the background once the page signals idle.
 const DEFERRED_ROUTE = /^\/assets\/routes\//;
@@ -90,7 +86,6 @@ function isHtml(res) {
 function isStaticAssetPath(pathname) {
   return (
     pathname.startsWith("/assets/") ||
-    pathname.startsWith("/market/") ||
     pathname.startsWith("/near/") ||
     /\.(?:webmanifest|json|css|js|mjs|wasm|png|svg|ico|pfb|ttf|bcmap)$/i.test(pathname)
   );
@@ -115,12 +110,6 @@ async function runKeepRelease(pageFresh) {
   const held = new Set((await cache.keys()).map((request) => request.url));
   const here = (path) => new URL(path, self.location.origin).href;
   const hasNewRelease = !pageFresh || files.some((path) => HASHED.test(path) && !held.has(here(path)));
-  if (hasNewRelease) {
-    for (const request of await cache.keys()) {
-      const { pathname } = new URL(request.url, self.location.origin);
-      if (/^\/market\/.+\.js$/.test(pathname)) await cache.delete(request);
-    }
-  }
   const eager = files.filter(
     (path) => !ON_DEMAND.test(path) && !DEFERRED_ROUTE.test(path) && (!held.has(here(path)) || (hasNewRelease && !HASHED.test(path))),
   );
@@ -301,35 +290,6 @@ async function page(event) {
   }
 }
 
-async function fresh(event) {
-  const cache = await caches.open(KEPT);
-  const url = new URL(event.request.url);
-  const bypass = event.request.cache === "no-store" || event.request.cache === "reload" || url.searchParams.has("cid");
-  const kept = bypass ? undefined : await cache.match(event.request, ANY);
-  if (kept) {
-    event.waitUntil(
-      within(3000, fetch(event.request))
-        .then((res) => {
-          if (res.ok) return cache.put(event.request, res.clone());
-          return undefined;
-        })
-        .catch(() => undefined),
-    );
-    return kept;
-  }
-  try {
-    const res = await within(3000, fetch(event.request));
-    if (res.ok) {
-      const cacheKey = url.searchParams.has("cid") ? new Request(url.origin + url.pathname) : event.request;
-      event.waitUntil(cache.put(cacheKey, res.clone()));
-      return res;
-    }
-    return (await cache.match(event.request, ANY)) ?? res;
-  } catch {
-    return (await cache.match(event.request, ANY)) ?? Response.error();
-  }
-}
-
 async function file(event) {
   const cache = await caches.open(KEPT);
   const url = new URL(event.request.url);
@@ -367,6 +327,5 @@ self.addEventListener("fetch", (event) => {
   // /version.json says which release answers now (scripts/version.ts): a kept copy would say which one answered once.
   if (url.pathname === "/sw.js" || url.pathname === "/precache.json" || url.pathname === "/version.json") return;
   if (request.mode === "navigate") event.respondWith(page(event));
-  else if (FRESH.some((prefix) => url.pathname.startsWith(prefix))) event.respondWith(fresh(event));
   else event.respondWith(file(event));
 });

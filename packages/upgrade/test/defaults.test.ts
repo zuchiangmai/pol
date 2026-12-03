@@ -1,11 +1,11 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createServer as httpServer, type Server } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type App, boot, type Layer } from "@pol/boot";
 import { deviceModules } from "@pol/bundle-device/modules";
 import { profiles } from "@pol/cli";
+import type { ShippedEntry } from "@pol/contract/market";
 import { appId, type RecordClient } from "@pol/device";
 import type CitiesService from "@pol/host/cities";
 import {
@@ -27,11 +27,10 @@ import { type OldCity, oldCity, writeKeep } from "./city.ts";
 let dir: string;
 let host: App | undefined;
 let device: App | undefined;
-let catalog: Server;
 let old: OldCity;
 let origin: string;
 let directory: string;
-let ports: [number, number, number];
+let ports: [number, number];
 
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -44,53 +43,35 @@ function freePort(): Promise<number> {
 
 const SHIPPED = ["events", "archive", "bulletin", "plaza", "live"];
 const SHIPPED_DEFAULT = new Set(["live"]);
-function serveCatalog(port: number): Promise<Server> {
-  const server = httpServer((req, res) => {
-    const path = req.url ?? "";
-    if (path === "/market/index.json") {
-      res.setHeader("content-type", "application/json");
-      res.end(
-        JSON.stringify(
-          SHIPPED.map((name) => ({
-            name,
-            title: name,
-            summary: name,
-            version: "0.1.0",
-            category: "工具",
-            icon: "a-sheet",
-            color: "blue",
-            ...(SHIPPED_DEFAULT.has(name) ? { default: true } : {}),
-          })),
-        ),
-      );
-      return;
-    }
-    const name = /^\/market\/([a-z-]+)\.js$/.exec(path)?.[1];
-    if (name && SHIPPED.includes(name)) {
-      res.end("(require) => ({ inject: [], grants: {}, apply(ctx) {} })");
-      return;
-    }
-    res.statusCode = 404;
-    res.end();
-  });
-  return new Promise((resolve) => server.listen(port, "127.0.0.1", () => resolve(server)));
-}
+const SHIPPED_ENTRIES: readonly ShippedEntry[] = SHIPPED.map((name) => ({
+  name,
+  title: name,
+  summary: name,
+  version: "0.1.0",
+  category: "工具",
+  icon: "a-sheet",
+  color: "blue",
+  default: SHIPPED_DEFAULT.has(name),
+  for: [],
+  desk: true,
+  cid: `cid-${name}`,
+  grants: {},
+  services: [],
+}));
 
 beforeAll(async () => {
   old = await oldCity();
   dir = mkdtempSync(join(tmpdir(), "pol-upgrade-defaults-"));
-  ports = [await freePort(), await freePort(), await freePort()];
+  ports = [await freePort(), await freePort()];
   origin = `http://127.0.0.1:${ports[0]}`;
   directory = `http://127.0.0.1:${ports[1]}`;
   writeKeep(join(dir, "KEEP"), old);
   mkdirSync(join(dir, "data"), { recursive: true });
-  catalog = await serveCatalog(ports[2]);
 });
 
 afterAll(async () => {
   await device?.dispose();
   await host?.dispose();
-  await new Promise((r) => catalog.close(r));
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -158,11 +139,8 @@ async function startDevice(): Promise<string> {
       { op: "disabled", id: "app-passport", disabled: true },
       { op: "config", id: "link", config: { origin } },
       { op: "config", id: "store", config: { directory, dev: true } },
-      {
-        op: "config",
-        id: "app-workshop",
-        config: { city, label: "本城", catalog: `http://127.0.0.1:${ports[2]}/market/index.json`, followAfterMs: 50 },
-      },
+      { op: "config", id: "apps", config: { shipped: SHIPPED_ENTRIES } },
+      { op: "config", id: "app-workshop", config: { city, label: "本城" } },
     ],
   };
   device = await boot(profiles.device, [layer], {

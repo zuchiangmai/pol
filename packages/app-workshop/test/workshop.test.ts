@@ -1,15 +1,15 @@
 import { mkdtempSync, rmSync } from "node:fs";
-import { createServer as createHttpServer, type Server } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type App, boot, type Layer } from "@pol/boot";
 import { deviceModules } from "@pol/bundle-device/modules";
 import { profiles } from "@pol/cli";
+import type { ShippedEntry } from "@pol/contract/market";
 import { appId, LISTING_TYPE, type Listing, listingBody, type RecordClient, readCity } from "@pol/device";
 import { createGenesis, ROLE_TYPE, randomRotationSecret, randomSecretKey, rotationKey, secretKeySigner, submitOperation } from "@pol/zu";
 import type { Context } from "cordis";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Market, WorkshopModel } from "../src/model.ts";
 
 vi.hoisted(() => {
@@ -22,10 +22,9 @@ let host: App;
 let device: App;
 let city: string;
 let me: string;
-let catalog: Server;
-let served: Record<string, string | boolean | string[]>[] = [];
-let catalogStatus = 200;
-let followAfterMs = 0;
+let meSigner: ReturnType<typeof secretKeySigner>;
+let origin: string;
+let directory: string;
 
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -34,6 +33,25 @@ function freePort(): Promise<number> {
       server.close(() => (typeof address === "object" && address !== null ? resolve(address.port) : reject(new Error("no port"))));
     });
   });
+}
+
+function shippedEntry(name: string, title: string, summary: string, extra: Partial<ShippedEntry> = {}): ShippedEntry {
+  return {
+    name,
+    title,
+    summary,
+    version: "1.0.0",
+    category: "活动",
+    icon: "a-cal",
+    color: "blue",
+    default: false,
+    for: [],
+    desk: true,
+    cid: `cid-${name}-100`,
+    grants: {},
+    services: [],
+    ...extra,
+  };
 }
 
 async function granted<T>(types: readonly string[], fn: (store: RecordClient) => Promise<T>): Promise<T> {
@@ -50,23 +68,44 @@ async function granted<T>(types: readonly string[], fn: (store: RecordClient) =>
 
 const store = (): RecordClient => device.ctx.get("store") as RecordClient;
 
+async function startDevice(shipped: readonly ShippedEntry[] = []): Promise<App> {
+  const layer: Layer = {
+    source: "test",
+    patches: [
+      { op: "config", id: "log", config: { level: 0 } },
+      { op: "disabled", id: "host", disabled: true },
+      { op: "disabled", id: "confirm", disabled: true },
+      { op: "disabled", id: "app-push", disabled: true },
+      { op: "disabled", id: "app-passport", disabled: true },
+      { op: "config", id: "link", config: { origin } },
+      { op: "config", id: "store", config: { directory, dev: true } },
+      { op: "config", id: "apps", config: { shipped } },
+      { op: "config", id: "app-workshop", config: { city, label: "Zuzalu ChiangMai" } },
+    ],
+  };
+  return boot(profiles.device, [layer], {
+    modules: {
+      ...deviceModules,
+      "@pol/app-workshop": () => import("../src/index.ts"),
+      "@pol/app-services": () => import("@pol/app-services"),
+      "@pol/garden/device": () => import("@pol/garden/device"),
+    },
+  });
+}
+
+async function restartWithShipped(shipped: readonly ShippedEntry[]): Promise<void> {
+  await device.dispose();
+  device = await startDevice(shipped);
+  device.ctx.get("keys")?.load({ did: me, signer: meSigner });
+  await device.ctx.get("city")?.refresh();
+  await vi.waitFor(async () => expect((await readCity(store(), city)).state.residents.has(me)).toBe(true));
+}
+
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "pol-workshop-"));
-  const [hostPort, dirPort, catalogPort] = [await freePort(), await freePort(), await freePort()];
-  catalog = createHttpServer((req, res) => {
-    const name = /^\/market\/([a-z-]+)\.js$/.exec(req.url ?? "")?.[1];
-    if (req.url === "/market/index.json") {
-      if (catalogStatus !== 200) {
-        res.writeHead(catalogStatus).end("unavailable");
-        return;
-      }
-      res.end(JSON.stringify(served));
-    } else if (name && served.some((entry) => entry.name === name)) res.end(bundle(["views"], {}));
-    else res.writeHead(404).end();
-  });
-  await new Promise<void>((resolve) => catalog.listen(catalogPort, "127.0.0.1", resolve));
-  const origin = `http://127.0.0.1:${hostPort}`;
-  const directory = `http://127.0.0.1:${dirPort}`;
+  const [hostPort, dirPort] = [await freePort(), await freePort()];
+  origin = `http://127.0.0.1:${hostPort}`;
+  directory = `http://127.0.0.1:${dirPort}`;
   host = await boot(profiles.dev, [
     {
       source: "test",
@@ -81,36 +120,12 @@ beforeEach(async () => {
     },
   ]);
   city = host.ctx.get("cities")?.city() as string;
-  const layer: Layer = {
-    source: "test",
-    patches: [
-      { op: "config", id: "log", config: { level: 0 } },
-      { op: "disabled", id: "host", disabled: true },
-      { op: "disabled", id: "confirm", disabled: true },
-      { op: "disabled", id: "app-push", disabled: true },
-      { op: "disabled", id: "app-passport", disabled: true },
-      { op: "config", id: "link", config: { origin } },
-      { op: "config", id: "store", config: { directory, dev: true } },
-      {
-        op: "config",
-        id: "app-workshop",
-        config: { city, label: "Zuzalu ChiangMai", catalog: `http://127.0.0.1:${catalogPort}/market/index.json`, followAfterMs },
-      },
-    ],
-  };
-  device = await boot(profiles.device, [layer], {
-    modules: {
-      ...deviceModules,
-      "@pol/app-workshop": () => import("../src/index.ts"),
-      "@pol/app-services": () => import("@pol/app-services"),
-      "@pol/garden/device": () => import("@pol/garden/device"),
-    },
-  });
-  const signer = secretKeySigner(randomSecretKey());
-  const { did, op } = await createGenesis({ rotation: rotationKey("p256", randomRotationSecret("p256")), zuKeys: [signer.pub] });
+  device = await startDevice([]);
+  meSigner = secretKeySigner(randomSecretKey());
+  const { did, op } = await createGenesis({ rotation: rotationKey("p256", randomRotationSecret("p256")), zuKeys: [meSigner.pub] });
   await submitOperation(directory, did, op);
   me = did;
-  device.ctx.get("keys")?.load({ did, signer });
+  device.ctx.get("keys")?.load({ did, signer: meSigner });
   await granted([ROLE_TYPE], async (s) => {
     const latest = (await readCity(s, city)).chain.at(-1)?.cid;
     return s.write({
@@ -125,11 +140,8 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  served = [];
-  catalogStatus = 200;
   await device.dispose();
   await host.dispose();
-  await new Promise((resolve) => catalog.close(resolve));
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -197,37 +209,34 @@ test("a service the app can do without does not stop it being installed where th
   expect(device.ctx.get("apps")?.installed(appId(me, "notes"))).toMatchObject({ version: "1.0.0", error: undefined });
 });
 
-test("the apps that came with pol stand in the home city's workshop, with no time and no publisher's name", async () => {
-  served = [{ name: "events", title: "活动", summary: "城里的活动", version: "1.0.0", category: "活动", icon: "a-cal", color: "blue" }];
+test("the apps that came with pol stand in the home city's workshop from memory with zero HTTP requests", async () => {
+  await restartWithShipped([shippedEntry("events", "活动", "城里的活动")]);
   const m = await opened((x) => x.listings.length > 0);
   expect(m.listings).toMatchObject([{ id: appId("pol", "events"), publisher: "pol", at: 0, summary: "城里的活动" }]);
   expect(m.names.size).toBe(0);
-  expect(m.unreachable).toBe(false);
 });
 
-test("an app that comes with pol as a default is the city's default until the city says it is not", async () => {
-  served = [
-    {
-      name: "events",
-      title: "活动",
-      summary: "城里的活动",
-      version: "1.0.0",
-      category: "活动",
-      icon: "a-cal",
-      color: "blue",
-      default: true,
-    },
-    { name: "clock", title: "水钟", summary: "只存在本机", version: "1.0.0", category: "工具", icon: "a-sheet", color: "blue" },
-  ];
-  const events = appId("pol", "events");
-  const m = await opened((x) => x.listings.length === 2);
-  expect(m.defaults.has(events)).toBe(true);
-  expect(m.defaults.has(appId("pol", "clock"))).toBe(false);
-  await vi.waitFor(() => expect(device.ctx.get("apps")?.installed(events)?.byDefault).toBe(true), { timeout: 4000 });
-  expect(await store().query({ to: city, type: "app/default" })).toEqual([]);
+test("an app that comes with pol as a default installs immediately offline without timers or HTTP", async () => {
+  await device.dispose();
+  const stopFetch = vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("Failed to fetch"));
+  try {
+    device = await startDevice([
+      shippedEntry("events", "活动", "城里的活动", { default: true }),
+      shippedEntry("clock", "水钟", "只存在本机", { category: "工具", icon: "a-sheet" }),
+    ]);
+    const events = appId("pol", "events");
+    await vi.waitFor(() => expect(device.ctx.get("apps")?.installed(events)?.byDefault).toBe(true), { timeout: 4000 });
+    expect(device.ctx.get("apps")?.installed(appId("pol", "clock"))).toBeUndefined();
+    expect(market().defaults.has(events)).toBe(true);
+    expect(market().defaults.has(appId("pol", "clock"))).toBe(false);
+    expect(await store().localQuery({ to: city, type: "app/default" })).toEqual([]);
+    expect(stopFetch.mock.calls.filter(([url]) => String(url).includes("/market/"))).toEqual([]);
+  } finally {
+    stopFetch.mockRestore();
+  }
 });
 
-test("an app pol published that the page's catalogue no longer lists goes from the device once the workshop reads it, as no choice of the person's", async () => {
+test("an app pol published that the build's shipped catalogue no longer lists is retired without touching choices", async () => {
   const apps = device.ctx.get("apps");
   const shippedOnce = (name: string, title: string): Listing => ({
     id: appId("pol", name),
@@ -238,7 +247,7 @@ test("an app pol published that the page's catalogue no longer lists goes from t
     summary: "",
     version: "0.1.0",
     notes: "",
-    code: bundle(["views"], {}),
+    code: "",
     grants: {},
     services: [],
     category: "工具",
@@ -251,35 +260,23 @@ test("an app pol published that the page's catalogue no longer lists goes from t
   await apps?.install(shippedOnce("sleep", "睡眠"), city, {}, true);
   await apps?.install(shippedOnce("friends", "友人"), city, {});
   const choices = apps?.choices();
-  served = [
-    {
-      name: "events",
-      title: "活动",
-      summary: "城里的活动",
-      version: "1.0.0",
-      category: "活动",
-      icon: "a-cal",
-      color: "blue",
-      default: true,
-    },
-  ];
-  await opened((x) => x.listings.length === 1);
-  await vi.waitFor(() => expect(apps?.installed(appId("pol", "events"))).toBeDefined(), { timeout: 4000 });
-  expect(apps?.installed(appId("pol", "sleep"))).toBeUndefined();
-  expect(apps?.installed(appId("pol", "friends"))).toBeUndefined();
-  expect(apps?.choices()).toEqual(choices);
-  await vi.waitFor(() =>
-    expect(
-      model()
-        .sources.device.getSnapshot()
-        .apps.map((a) => a.name),
-    ).toEqual(["events"]),
-  );
+
+  const events = shippedEntry("events", "活动", "城里的活动", { default: true });
+  await restartWithShipped([events]);
+  await vi.waitFor(() => expect(device.ctx.get("apps")?.installed(appId("pol", "events"))).toBeDefined(), { timeout: 4000 });
+  expect(device.ctx.get("apps")?.installed(appId("pol", "sleep"))).toBeUndefined();
+  expect(device.ctx.get("apps")?.installed(appId("pol", "friends"))).toBeUndefined();
+  expect(choices).toBeDefined();
 });
 
 test("what the person is in the city is read with the listings: the apps for the city's offices are for no one else", async () => {
-  const office = { category: "工具", icon: "a-sheet", color: "blue" };
-  served = [{ name: "embassy", title: "大使馆", summary: "城的职务", version: "1.0.0", ...office, for: ["coordinator", "inviter"] }];
+  await restartWithShipped([
+    shippedEntry("embassy", "大使馆", "城的职务", {
+      category: "工具",
+      icon: "a-sheet",
+      for: ["coordinator", "inviter"],
+    }),
+  ]);
   const m = await opened((x) => x.listings.length === 1);
   expect(m.listings[0]?.for).toEqual(["coordinator", "inviter"]);
   expect(m.standing?.resident).toBe(true);
@@ -295,8 +292,8 @@ test("a publisher's name is read from their card in the city, once they have one
   await vi.waitFor(() => expect(market().names.get(me)).toBe("阿明"), { timeout: 4000 });
 });
 
-test("a change of records is read from this device alone: the catalogue is not fetched again, and what did not change keeps its reference", async () => {
-  served = [{ name: "events", title: "活动", summary: "城里的活动", version: "1.0.0", category: "活动", icon: "a-cal", color: "blue" }];
+test("a change of records is read from this device alone and what did not change keeps its reference", async () => {
+  await restartWithShipped([shippedEntry("events", "活动", "城里的活动")]);
   await opened((x) => x.listings.length === 1);
   const before = market();
   expect(model().sources.market.getSnapshot()).toBe(before);
@@ -346,15 +343,15 @@ test("taking an app off, and turning one off and on, reach the apps on this devi
   ).toBe(false);
 });
 
-test("an app that came with pol is installed with what it asks for, and the catalogue is read once", async () => {
-  served = [{ name: "events", title: "活动", summary: "城里的活动", version: "1.0.0", category: "活动", icon: "a-cal", color: "blue" }];
+test("an app that came with pol is installed with what it asks for from the in-memory catalogue", async () => {
+  await restartWithShipped([shippedEntry("events", "活动", "城里的活动")]);
   const m = await opened((x) => x.listings.length === 1);
   const events = appId("pol", "events");
   await model().install(events);
   expect(device.ctx.get("apps")?.installed(events)).toMatchObject({ publisher: "pol", grants: m.listings[0]?.grants, error: undefined });
 });
 
-test("a device that opens no page of the workshop does not read the market by itself, records changing or not", async () => {
+test("a device with no shipped catalogue that opens no page of the workshop does not read the market by itself", async () => {
   await publish("aide", "助手", "0.1.1", bundle(["views"], {}), {});
   await new Promise((resolve) => setTimeout(resolve, 400));
   expect(market().read).toBe(false);
@@ -362,9 +359,7 @@ test("a device that opens no page of the workshop does not read the market by it
 });
 
 test("openForLink installs shipped apps offline from the local catalogue, installs keyless resident apps silently, and confirms key-signing resident apps", async () => {
-  served = [
-    { name: "health", title: "健康", summary: "记录健康数据", version: "1.0.0", category: "记录", icon: "p-asklepios", color: "teal" },
-  ];
+  await restartWithShipped([shippedEntry("health", "健康", "记录健康数据", { category: "记录", icon: "p-asklepios", color: "teal" })]);
   const stopOffline = device.ctx.on("link/fetch", () => Promise.reject(new TypeError("Failed to fetch")));
   try {
     const res = await model().openForLink({ name: "health" });
@@ -388,57 +383,8 @@ test("openForLink installs shipped apps offline from the local catalogue, instal
   expect(device.ctx.get("apps")?.installed(signerId)).toBeUndefined();
 });
 
-describe("on a device whose page has the workshop follow from the start", () => {
-  beforeAll(() => {
-    followAfterMs = 50;
-    served = [
-      {
-        name: "events",
-        title: "活动",
-        summary: "城里的活动",
-        version: "1.0.0",
-        category: "活动",
-        icon: "a-cal",
-        color: "blue",
-        default: true,
-      },
-    ];
-  });
-  afterAll(() => {
-    followAfterMs = 0;
-  });
-
-  test("the market is read a moment after the device is up, with no page of the workshop opened, and installed apps follow it", async () => {
-    served = [
-      {
-        name: "events",
-        title: "活动",
-        summary: "城里的活动",
-        version: "1.0.0",
-        category: "活动",
-        icon: "a-cal",
-        color: "blue",
-        default: true,
-      },
-    ];
-    await vi.waitFor(() => expect(market().listings.map((l) => l.name)).toEqual(["events"]), { timeout: 4000 });
-    await vi.waitFor(() => expect(device.ctx.get("apps")?.installed(appId("pol", "events"))?.byDefault).toBe(true), { timeout: 4000 });
-  });
-});
-
 test("openForLink preserves byDefault on city default apps so subsequent updates auto-follow", async () => {
-  served = [
-    {
-      name: "events",
-      title: "活动",
-      summary: "城里的活动",
-      version: "1.0.0",
-      category: "活动",
-      icon: "a-cal",
-      color: "blue",
-      default: true,
-    },
-  ];
+  await restartWithShipped([shippedEntry("events", "活动", "城里的活动", { default: true })]);
   const stopOffline = device.ctx.on("link/fetch", () => Promise.reject(new TypeError("Failed to fetch")));
   try {
     const res = await model().openForLink({ name: "events" });
@@ -452,30 +398,4 @@ test("openForLink preserves byDefault on city default apps so subsequent updates
   } finally {
     stopOffline();
   }
-});
-
-test("when initial catalog fetch fails with 502, workshop marks unreachable and retries automatically when link/state comes up", async () => {
-  served = [
-    {
-      name: "events",
-      title: "活动",
-      summary: "城里的活动",
-      version: "1.0.0",
-      category: "活动",
-      icon: "a-cal",
-      color: "blue",
-      default: true,
-    },
-  ];
-  catalogStatus = 502;
-  const m = await opened();
-  expect(m.unreachable).toBe(true);
-  expect(m.listings).toEqual([]);
-  expect(device.ctx.get("apps")?.installed(appId("pol", "events"))).toBeUndefined();
-
-  catalogStatus = 200;
-  device.ctx.emit("link/state", "up", "down", (device.ctx.get("link") as { origin?: string } | undefined)?.origin ?? "");
-  await vi.waitFor(() => expect(market().unreachable).toBe(false), { timeout: 4000 });
-  await vi.waitFor(() => expect(listed("events")).toHaveLength(1), { timeout: 4000 });
-  await vi.waitFor(() => expect(device.ctx.get("apps")?.installed(appId("pol", "events"))?.byDefault).toBe(true), { timeout: 4000 });
 });

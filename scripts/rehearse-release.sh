@@ -65,7 +65,7 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/pol-rehearsal.XXXXXX")
 pids=()
 # Generated build outputs in the tree (both ignored by git). Whichever this
 # run creates, it removes again; ones that were there are left as they were.
-generated=("$root/market/dist" "$root/apps/web/public/market")
+generated=("$root/market/dist")
 created=()
 for path in "${generated[@]}"; do
   [ -e "$path" ] || created+=("$path")
@@ -168,7 +168,6 @@ page="http://127.0.0.1:$page_port"
 echo "rehearsal: in $tmp; host :$host_port, directory :$dir_port, page :$page_port, side :$side_host_port/:$side_page_port"
 
 step "1. build once"
-(cd "$root" && npm run --silent build:market)
 (cd "$root" && VITE_DIRECTORY="$directory" "$node_bin" "$vite" build apps/web --outDir "$tmp/site" --emptyOutDir --logLevel warn)
 [ -f "$tmp/site/index.html" ] && [ -f "$tmp/site/sw.js" ] && [ -f "$tmp/site/precache.json" ] || die "the build has no page, worker or list"
 echo "built: $(find "$tmp/site" -type f | wc -l | tr -d ' ') files"

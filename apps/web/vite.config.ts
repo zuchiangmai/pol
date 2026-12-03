@@ -5,6 +5,7 @@ import { join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import { constants, gzip } from "node:zlib";
 import { defineConfig, type Plugin } from "vite";
+import { readShippedCatalog } from "../../scripts/shipped-catalog.ts";
 import { stamp, treeOf } from "../../scripts/version.ts";
 
 // In development the host runs on its own port; the page's /.well-known/ is
@@ -156,6 +157,76 @@ function inlineImportMap(): Plugin {
   };
 }
 
+const VIRTUAL_SHIPPED = "virtual:pol-shipped";
+const RESOLVED_SHIPPED = "\0virtual:pol-shipped";
+const MARKET_ROOT = resolve(import.meta.dirname, "..", "..", "market");
+
+const REACHES = ["public", "self", "device"] as const;
+const GROWTHS = ["state", "event"] as const;
+
+function encodeShippedCatalog(entries: Awaited<ReturnType<typeof readShippedCatalog>>): string {
+  const rows = entries.map((e) => [
+    e.name,
+    e.title,
+    e.summary,
+    e.version,
+    e.category,
+    e.icon,
+    e.color,
+    e.cid,
+    e.grants,
+    (e.default ? 1 : 0) | (e.desk ? 2 : 0) | (e.hasTile ? 4 : 0),
+    e.for,
+    e.services,
+    e.optional ?? [],
+    e.fills ?? [],
+    (e.types ?? []).map((t) => [
+      t.type,
+      t.word === e.title ? 0 : t.word,
+      REACHES.indexOf(t.reach as (typeof REACHES)[number]),
+      GROWTHS.indexOf(t.growth as (typeof GROWTHS)[number]),
+      ...(t.sign ? [t.sign] : []),
+    ]),
+  ]);
+  const json = JSON.stringify(rows);
+  return `const R=["public","self","device"],G=["state","event"];
+export default JSON.parse(${JSON.stringify(json)}).map(([n,t,s,v,c,i,k,d,g,f,a,sv,op,fl,ty])=>({
+name:n,title:t,summary:s,version:v,category:c,icon:i,color:k,cid:d,grants:g,
+default:Boolean(f&1),desk:Boolean(f&2),for:a,services:sv,
+...(op.length?{optional:op}:{}),...(fl.length?{fills:fl}:{}),...(f&4?{hasTile:true}:{}),
+...(ty.length?{types:ty.map(([y,w,r,gr,sg])=>({type:y,word:w||t,reach:R[r],growth:G[gr],...(sg?{sign:sg}:{})}))}:{})
+}));\n`;
+}
+
+/**
+ * Generates `virtual:pol-shipped` directly from `market/*` sources at build and dev time so the browser boots with an
+ * in-memory built-in app catalogue and zero `/market/` HTTP requests.
+ */
+function shippedCatalog(): Plugin {
+  let devCounter = 0;
+  return {
+    name: "pol-shipped-catalog",
+    resolveId(id) {
+      return id === VIRTUAL_SHIPPED ? RESOLVED_SHIPPED : null;
+    },
+    async load(id) {
+      if (id !== RESOLVED_SHIPPED) return null;
+      const entries = await readShippedCatalog(MARKET_ROOT, devCounter > 0 ? String(devCounter) : undefined);
+      return encodeShippedCatalog(entries);
+    },
+    handleHotUpdate({ file, server }) {
+      if (!file.startsWith(MARKET_ROOT) || file.startsWith(join(MARKET_ROOT, "dist"))) return;
+      devCounter += 1;
+      const mod = server.moduleGraph.getModuleById(RESOLVED_SHIPPED);
+      if (mod) {
+        server.moduleGraph.invalidateModule(mod);
+        return [mod];
+      }
+      return;
+    },
+  };
+}
+
 const L10N_DYNAMIC = /[\\/]locale[\\/]l10n[\\/](?:packs[\\/]|catalog\.json$)/;
 const BOOT_RENDERER = /[\\/]packages[\\/]ui[\\/]src[\\/](?:renderer|dsh)\.ts$/;
 const DSH_RENDERER = /[\\/]@deepseek-ai[\\/]dsh-client-ui-renderer[\\/]/;
@@ -185,7 +256,7 @@ export default defineConfig({
       "/ping": { target: relay, changeOrigin: false },
     },
   },
-  plugins: [versionStamp(), precacheList(), inlineImportMap()],
+  plugins: [shippedCatalog(), versionStamp(), precacheList(), inlineImportMap()],
   // Workers are modules, as in V0.2: ONNX Runtime loads a module at run time inside 健康's OCR worker. The record store's
   // worker and its SQLite are the device's own (packages/device record-db.worker.ts) and kept when the service worker
   // is installed; every other worker and what it loads (健康's OCR and database, 播客's noise filter, ONNX Runtime) is
@@ -279,7 +350,7 @@ export default defineConfig({
             },
             {
               name: "city-kernel",
-              test: (id) => CITY_KERNEL_PKG.test(id),
+              test: (id) => id === RESOLVED_SHIPPED || CITY_KERNEL_PKG.test(id),
               priority: 20,
               minSize: 0,
             },

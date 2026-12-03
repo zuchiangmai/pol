@@ -80,3 +80,47 @@ test("carried assets hardlink the source inode, preserve build mtime and .gz sib
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("legacy site/market/*.js bundles are carried for 7 days only when .js bundles exist, and expire cleanly", () => {
+  const root = mkdtempSync(join(tmpdir(), "pol-preview-market-"));
+  const now = Date.UTC(2026, 11, 3);
+  const site = (name: string) => join(root, name);
+  try {
+    mkdirSync(join(site("legacy"), "assets"), { recursive: true });
+    mkdirSync(join(site("legacy"), "market"), { recursive: true });
+    writeFileSync(join(site("legacy"), "precache.json"), JSON.stringify(["/assets/a.js"]));
+    writeFileSync(join(site("legacy"), "assets", "a.js"), "a");
+    const idx = join(site("legacy"), "market", "index.json");
+    const ev = join(site("legacy"), "market", "events.js");
+    writeFileSync(idx, '[{"name":"events"}]');
+    writeFileSync(ev, "legacy-events");
+    const twoDaysAgo = new Date(now - 2 * DAY);
+    utimesSync(idx, twoDaysAgo, twoDaysAgo);
+    utimesSync(ev, twoDaysAgo, twoDaysAgo);
+
+    mkdirSync(join(site("next"), "assets"), { recursive: true });
+    writeFileSync(join(site("next"), "precache.json"), JSON.stringify(["/assets/b.js"]));
+    writeFileSync(join(site("next"), "assets", "b.js"), "b");
+
+    carryAssets(site("legacy"), site("next"), now);
+    expect(readdirSync(join(site("next"), "market")).sort()).toEqual(["events.js", "index.json"]);
+    expect(statSync(join(site("next"), "market", "events.js")).ino).toBe(statSync(ev).ino);
+
+    mkdirSync(join(site("later"), "assets"), { recursive: true });
+    writeFileSync(join(site("later"), "precache.json"), JSON.stringify(["/assets/c.js"]));
+    writeFileSync(join(site("later"), "assets", "c.js"), "c");
+    carryAssets(site("next"), site("later"), now + 6 * DAY);
+    expect(() => readdirSync(join(site("later"), "market"))).toThrow();
+
+    mkdirSync(join(site("post225"), "assets"), { recursive: true });
+    mkdirSync(join(site("post225"), "market"), { recursive: true });
+    writeFileSync(join(site("post225"), "precache.json"), JSON.stringify(["/assets/d.js"]));
+    writeFileSync(join(site("post225"), "market", "index.json"), '[{"name":"events"}]');
+    mkdirSync(join(site("after225"), "assets"), { recursive: true });
+    writeFileSync(join(site("after225"), "precache.json"), JSON.stringify(["/assets/e.js"]));
+    carryAssets(site("post225"), site("after225"), now);
+    expect(() => readdirSync(join(site("after225"), "market"))).toThrow();
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

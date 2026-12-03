@@ -159,7 +159,6 @@ async function device(
       { op: "config", id: "city", config: { city: cityDid, label: "测试城" } },
       { op: "config", id: "garden", config: { origin: at, city: cityDid, label: "测试城" } },
       { op: "config", id: "places", config: { home: cityDid, current: cityDid, directory: dirAt, dev: true } },
-      { op: "config", id: "app-workshop", config: { catalog: `${at}/market/index.json`, followAfterMs: 0 } },
       { op: "config", id: "ui-city", config: { city: cityDid, own: cityDid, host: at, label: "测试城" } },
       { op: "config", id: "ui-identity", config: { directory: dirAt, dev: devMode, host: at } },
     ],
