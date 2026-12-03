@@ -161,6 +161,62 @@ export function normalizeLoginCode(input: string): string | undefined {
   }
 }
 
+const RELAY_BACKOFF_MS: readonly number[] = [600, 1400, 2800];
+const MAX_RETRY_AFTER_MS = 4000;
+
+function parseRetryAfterMs(header: string | null): number | undefined {
+  if (!header) return undefined;
+  const secs = Number(header.trim());
+  if (Number.isFinite(secs) && secs >= 0) {
+    return Math.min(MAX_RETRY_AFTER_MS, Math.max(200, Math.round(secs * 1000)));
+  }
+  return undefined;
+}
+
+/**
+ * Posts a sealed login envelope to `roomUrl`, automatically retrying transient 408/429/5xx
+ * relay rate-limit or edge-proxy blips with bounded backoff before failing.
+ */
+export async function postSealedWithRetry(
+  roomUrl: string,
+  sealed: Uint8Array,
+  options: {
+    readonly fetch?: typeof fetch;
+    readonly sleep?: (ms: number) => Promise<void>;
+  } = {},
+): Promise<void> {
+  const f = options.fetch ?? fetch;
+  const wait = options.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  let lastStatus = 0;
+  for (let attempt = 0; attempt <= RELAY_BACKOFF_MS.length; attempt++) {
+    let res: Response;
+    try {
+      res = await f(roomUrl, {
+        method: "POST",
+        headers: { "content-type": "application/octet-stream" },
+        body: sealed.slice(),
+      });
+    } catch (err) {
+      if (attempt < RELAY_BACKOFF_MS.length) {
+        await wait(RELAY_BACKOFF_MS[attempt] ?? 600);
+        continue;
+      }
+      throw err;
+    }
+    if (res.ok) return;
+    if (res.status === 409) throw new Error("this code was used already");
+    lastStatus = res.status;
+    const transient = res.status === 429 || res.status === 408 || res.status >= 500;
+    if (transient && attempt < RELAY_BACKOFF_MS.length) {
+      const delay = parseRetryAfterMs(res.headers.get("retry-after")) ?? RELAY_BACKOFF_MS[attempt] ?? 600;
+      await wait(delay);
+      continue;
+    }
+    throw new Error(`the relay answered ${res.status}`);
+  }
+  throw new Error(`the relay answered ${lastStatus}`);
+}
+
 export function giver(env: GiveEnv): Giver {
   const giving: Cell<Giving> = cell<Giving>({ step: "scan" });
   const said = cell("");
@@ -225,16 +281,22 @@ export function giver(env: GiveEnv): Giver {
     async allow() {
       const at = giving.getSnapshot();
       const out = pending;
-      if (at.step !== "confirm" || at.sending || !out) return;
-      giving.set({ ...at, sending: true });
+      const canSend = (at.step === "confirm" && !at.sending) || (at.step === "failed" && at.answered && at.retrying !== true);
+      if (!canSend || !out) return;
+      if (at.step === "confirm") giving.set({ ...at, sending: true });
+      else giving.set({ step: "failed", why: at.why, answered: true, retrying: true });
       try {
         await env.post(out.roomUrl, out.sealed);
+        if (pending === out) drop();
         giving.set({ step: "sent", number: out.number });
       } catch (err) {
         const why = messageOf(err);
-        giving.set(/409|used already/.test(why) ? { step: "used" } : { step: "failed", why, answered: true });
-      } finally {
-        if (pending === out) drop();
+        if (/409|used already/.test(why)) {
+          if (pending === out) drop();
+          giving.set({ step: "used" });
+        } else {
+          giving.set({ step: "failed", why, answered: true });
+        }
       }
     },
     cancel: drop,
