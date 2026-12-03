@@ -5149,8 +5149,8 @@
       "en": "The gateway is confirmed to run on Intel TDX trusted hardware"
     },
     {
-      "s": "网关密钥已绑定在硬件证明里",
-      "en": "The gateway's keys are bound into this hardware attestation"
+      "s": "已确认网关密钥的证明位置",
+      "en": "Confirmed where the gateway's keys sit in the attestation"
     },
     {
       "s": "证明未过期",
@@ -5537,8 +5537,8 @@
       "en": "Gateway trusted hardware"
     },
     {
-      "s": "用一次性随机数取回网关的硬件证明",
-      "en": "Fetch the gateway's hardware attestation with a one-time nonce"
+      "s": "获取网关的硬件证明",
+      "en": "Fetch the gateway's hardware attestation"
     },
     {
       "s": "核对网关密钥的托管和链上授权",
@@ -5549,8 +5549,8 @@
       "en": "Reuse the verification this device completed at {time}"
     },
     {
-      "s": "核对候选模型节点，只固定全部通过验证的",
-      "en": "Verify the candidate model nodes and pin only those that pass every check"
+      "s": "固定全部通过验证的模型节点",
+      "en": "Pin the model nodes that pass every check"
     },
     {
       "s": "用网关已验证的公钥在本机加密请求",

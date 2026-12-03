@@ -62,13 +62,13 @@ function groupTech(g: Group): string {
 function stageLabel(s: StepRow): string {
   switch (s.id) {
     case "attest":
-      return t("用一次性随机数取回网关的硬件证明");
+      return t("获取网关的硬件证明");
     case "custody":
       return t("核对网关密钥的托管和链上授权");
     case "cached":
       return t("沿用本设备 {time} 完成的验证", { time: s.detail ? new Date(s.detail).toLocaleTimeString() : "" });
     case "nodes":
-      return t("核对候选模型节点，只固定全部通过验证的");
+      return t("固定全部通过验证的模型节点");
     case "seal":
       return t("用网关已验证的公钥在本机加密请求");
     case "send":

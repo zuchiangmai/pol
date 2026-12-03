@@ -5692,7 +5692,10 @@
   "19nl6x5c7d7": "This report is no longer in your records.",
   "0x8f9emtmjj": "{n} more lines",
   "0pstw9yk9hr": "Source {n}",
-  "176u61kjg85": "See why"
+  "176u61kjg85": "See why",
+  "283zy9dz1xf": "Confirmed where the gateway's keys sit in the attestation",
+  "1ebhh6gy6ow": "Fetch the gateway's hardware attestation",
+  "1f8ncxhpu39": "Pin the model nodes that pass every check"
  },
  "health-desk": {
   "1mcwbwn38tr": "Health desk",
