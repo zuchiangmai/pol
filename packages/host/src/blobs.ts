@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { type FileHandle, open } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { Cid, equalBytes, RAW, resolvePath, toHex } from "@pol/zu";
@@ -152,6 +152,7 @@ export async function putBlob(opts: HostOptions, cid: Cid, body: ReadableStream<
     if (!hasRoom(size)) return "full";
     const path = blobPath(storage.root, cid);
     mkdirSync(dirname(path), { recursive: true });
+    chmodSync(tmp, 0o444);
     renameSync(tmp, path);
     kept = true;
     return "stored";
@@ -205,6 +206,7 @@ export function madeBlobs(storage: Storage, marks: string): MadeBlobs {
         const tmp = join(tmpDir, randomBytes(16).toString("hex"));
         writeFileSync(tmp, bytes, { flag: "wx" });
         mkdirSync(dirname(path), { recursive: true });
+        chmodSync(tmp, 0o444);
         renameSync(tmp, path);
       }
       mkdirSync(dir, { recursive: true });

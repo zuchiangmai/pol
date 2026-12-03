@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -24,7 +24,7 @@ import {
   type ValueMap,
 } from "@pol/zu";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { blobPath, createHandler, deliver, type HandlerOptions, listen, Storage, staticKeys, usage } from "../src/index.ts";
+import { blobPath, createHandler, deliver, type HandlerOptions, listen, madeBlobs, Storage, staticKeys, usage } from "../src/index.ts";
 
 const alice = secretKeySigner(fromHex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"));
 const bob = secretKeySigner(fromHex("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb"));
@@ -133,6 +133,23 @@ describe("uploading a blob", () => {
   test("references deep in a body count", async () => {
     await send([await post("p1", { pages: [{ figures: [{ image: photoRef }] }] })]);
     expect(await put(photo)).toBe(201);
+  });
+
+  test("stored and host-made blobs are immutable read-only files (0444) that still unlink on discard", async () => {
+    const p = await post("p1");
+    await send([p]);
+    expect(await put(photo)).toBe(201);
+    expect(statSync(blobPath(root, photoRef.ref)).mode & 0o777).toBe(0o444);
+
+    const made = madeBlobs(storage, "marks");
+    const generated = utf8("generated-picture");
+    const madeCid = made.put(generated, T);
+    expect(statSync(blobPath(root, madeCid)).mode & 0o777).toBe(0o444);
+    made.sweep(T + 1);
+    expect(existsSync(blobPath(root, madeCid))).toBe(false);
+
+    await send([await make(alice, { by: ALICE, type: "ev/post", key: "p1", at: T + 1, prev: [recordCid(p.header)] }, null)]);
+    expect(held(photo)).toBe(false);
   });
 });
 
