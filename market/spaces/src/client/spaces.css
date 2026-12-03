@@ -24,6 +24,13 @@
   flex-direction: column;
 }
 
+.sp-frame,
+.sp-frame *,
+.sp-frame *::before,
+.sp-frame *::after {
+  box-sizing: border-box;
+}
+
 .sp-body {
   width: 100%;
   max-width: 1080px;
@@ -435,6 +442,12 @@
   font-weight: 650;
   letter-spacing: -0.01em;
   line-height: 1.35;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sp-card-edit {
+  flex-shrink: 0;
 }
 
 .sp-about {
@@ -521,13 +534,32 @@
   font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
   display: inline-flex;
   align-items: center;
   gap: 4px;
   cursor: pointer;
   z-index: 2;
   font-variant-numeric: tabular-nums;
+  min-width: 18px;
+}
+
+.sp-hold > span {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sp-now-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--ui-clay);
+  pointer-events: none;
+  z-index: 3;
+  transform: translateX(-1px);
 }
 
 .sp-hold.wait {
@@ -555,6 +587,13 @@
   font-size: 0.78rem;
   color: var(--ui-muted);
   line-height: 1.35;
+  min-width: 0;
+  flex: 1;
+}
+
+.sp-card-cta {
+  flex-shrink: 0;
+  border-radius: var(--ui-radius-full);
 }
 
 .sp-list {
@@ -711,15 +750,21 @@
   font-size: 0.9rem;
 }
 
-.sp-slot-pills,
+.sp-slot-pills {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(66px, 1fr));
+  gap: 6px;
+}
+
 .sp-dur-pills {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px;
 }
 
 .sp-pill-btn {
-  padding: 7px 12px;
+  padding: 8px 10px;
+  min-height: 38px;
   border-radius: var(--ui-radius-full);
   border: 1px solid var(--ui-line);
   background: var(--ui-raised);
@@ -727,6 +772,9 @@
   font-size: 0.82rem;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   transition:
     background-color 0.18s var(--sp-spring),
     color 0.18s ease,
@@ -1023,4 +1071,263 @@
 
 .sp-mt {
   margin-top: 12px;
+}
+
+.sp-card,
+.sp-card-body,
+.sp-card-head,
+.sp-item-main,
+.sp-item-head,
+.sp-kv > div {
+  min-width: 0;
+}
+
+.sp-kv b {
+  overflow-wrap: anywhere;
+}
+
+@media (hover: none) {
+  .sp-card:hover {
+    transform: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .sp-body {
+    padding: 12px 14px 40px;
+    gap: 12px;
+  }
+
+  .sp-top {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .sp-tabs {
+    width: 100%;
+    display: flex;
+    gap: 2px;
+    padding: 3px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .sp-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .sp-tab {
+    flex: 1 0 auto;
+    justify-content: center;
+    min-height: 36px;
+    padding: 6px 8px;
+    gap: 4px;
+    font-size: 0.8rem;
+  }
+
+  .sp-top-acts {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .sp-top-acts .btn {
+    width: 100%;
+    min-height: 44px;
+    justify-content: center;
+  }
+
+  .sp-subbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .sp-daynav {
+    width: 100%;
+    justify-content: space-between;
+    padding: 4px;
+  }
+
+  .sp-iconbtn {
+    width: 38px;
+    height: 38px;
+    flex-shrink: 0;
+  }
+
+  .sp-daylabel {
+    flex: 1;
+    text-align: center;
+    font-size: 0.88rem;
+  }
+
+  .sp-chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    margin: 0 -14px;
+    padding: 2px 14px;
+  }
+
+  .sp-chips::-webkit-scrollbar {
+    display: none;
+  }
+
+  .sp-chips .chip {
+    flex-shrink: 0;
+    white-space: nowrap;
+    min-height: 36px;
+    display: inline-flex;
+    align-items: center;
+    padding: 6px 14px;
+    font-size: 0.83rem;
+  }
+
+  .sp-gallery {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  .sp-card {
+    border-radius: 18px;
+  }
+
+  .sp-media {
+    aspect-ratio: 16 / 9;
+  }
+
+  .sp-media-top {
+    top: 8px;
+    left: 8px;
+    right: 8px;
+    gap: 6px;
+  }
+
+  .sp-float-pill {
+    padding: 4px 9px;
+    font-size: 0.72rem;
+  }
+
+  .sp-float-meta {
+    max-width: 48%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .sp-card-body {
+    padding: 13px 14px 14px;
+    gap: 10px;
+  }
+
+  .sp-card-title {
+    font-size: 0.98rem;
+  }
+
+  .sp-card-edit {
+    min-height: 34px;
+  }
+
+  .sp-ribbon {
+    height: 36px;
+    border-radius: 10px;
+  }
+
+  .sp-hold {
+    top: 4px;
+    bottom: 4px;
+    padding: 0 5px;
+    font-size: 0.68rem;
+  }
+
+  .sp-card-foot {
+    gap: 8px;
+    padding-top: 10px;
+  }
+
+  .sp-card-cta {
+    min-height: 40px;
+    padding: 0 16px;
+    font-weight: 600;
+  }
+
+  .sp-sheet-hero {
+    aspect-ratio: 2 / 1;
+    border-radius: 14px;
+    margin-bottom: 10px;
+  }
+
+  .sp-slot-pills {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .sp-pill-btn {
+    min-height: 40px;
+    padding: 8px 6px;
+  }
+
+  .sp-field input,
+  .sp-field select,
+  .sp-field textarea {
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  .sp-item {
+    padding: 14px;
+    gap: 12px;
+    border-radius: 16px;
+  }
+
+  .sp-item-main {
+    width: 100%;
+  }
+
+  .sp-item .acts {
+    width: 100%;
+    display: flex;
+    gap: 8px;
+  }
+
+  .sp-item .acts .btn {
+    flex: 1;
+    min-height: 42px;
+    justify-content: center;
+  }
+
+  .sp-grant-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .sp-grant-bar select,
+  .sp-grant-bar input,
+  .sp-grant-bar .btn {
+    width: 100%;
+    min-height: 42px;
+    font-size: 16px;
+  }
+
+  .sp-screen-row {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+
+  .sp-photo-row {
+    flex-wrap: wrap;
+  }
+
+  .sp-photo-row input {
+    flex: 1 1 160px;
+    min-width: 0;
+  }
+
+  .sp-gal-btn {
+    width: 36px;
+    height: 36px;
+  }
 }

@@ -326,7 +326,7 @@ export function SpacesPage(props: SpacesProps): ReactNode {
             ) : null}
           </nav>
 
-          <div className="acts">
+          <div className="acts sp-top-acts">
             {!loading && !closed && canCreateSpace ? (
               <button type="button" className="btn" onClick={() => setModal({ kind: "space" })}>
                 {t("添加空间")}
@@ -587,7 +587,7 @@ function GallerySection({
                         <span>{live.label}</span>
                       </span>
                     </div>
-                    {metaParts ? <span className="sp-float-pill">{metaParts}</span> : null}
+                    {metaParts ? <span className="sp-float-pill sp-float-meta">{metaParts}</span> : null}
                   </div>
                   {sp.exhibition ? <div className="sp-exhibit-pill">{t("展出中 · {title}", { title: sp.exhibition })}</div> : null}
                 </div>
@@ -599,7 +599,7 @@ function GallerySection({
                       <Unsent pending={sp.pending} />
                     </h3>
                     {!closed && access.canManage ? (
-                      <button type="button" className="btn ghost sm" onClick={() => onEditSpace(sp)}>
+                      <button type="button" className="btn ghost sm sp-card-edit" onClick={() => onEditSpace(sp)}>
                         {t("编辑")}
                       </button>
                     ) : null}
@@ -639,6 +639,13 @@ function GallerySection({
                             />
                           ))
                         : null}
+                      {dayOffset === 0 && board.now >= ribbonStartMs && board.now <= ribbonEndMs ? (
+                        <span
+                          className="sp-now-line"
+                          aria-hidden="true"
+                          style={{ left: `${((board.now - ribbonStartMs) / ribbonSpan) * 100}%` }}
+                        />
+                      ) : null}
                       {dayHolds.map((h) => {
                         const clampedStart = Math.max(h.start, ribbonStartMs);
                         const clampedEnd = Math.min(h.end, ribbonEndMs);
@@ -647,12 +654,15 @@ function GallerySection({
                         const closedFuture = notHeld(h, cut);
                         const cls = closedFuture ? "sp-hold muted" : h.standing === "wait" ? "sp-hold wait" : "sp-hold";
                         const label = closedFuture ? `${h.title} · ${t("城已关闭，未举行")}` : h.title;
+                        const spanHint = `${hmOf(h.start, board.zone)}–${hmOf(h.end, board.zone)}`;
                         return (
                           <button
                             key={h.id}
                             type="button"
                             className={cls}
                             style={{ left: `${left}%`, width: `${width}%` }}
+                            title={`${label} · ${spanHint}`}
+                            aria-label={`${label} ${spanHint}`}
                             onClick={() => onOpenHold(h.id)}
                           >
                             <span>{label}</span>
@@ -666,7 +676,7 @@ function GallerySection({
                     <span className="sp-access-hint">{humanAccessHint(sp, access, board, t)}</span>
                     {!closed ? (
                       <div className="acts">
-                        <button type="button" className="btn sm" onClick={() => onOpenBook(sp.id)}>
+                        <button type="button" className="btn sm sp-card-cta" onClick={() => onOpenBook(sp.id)}>
                           {sp.rule === "open" ? t("办活动申请") : access.instant ? t("预订") : t("申请")}
                         </button>
                       </div>

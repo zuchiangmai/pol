@@ -252,7 +252,7 @@ export function spaceCategoryOf(
   if (space.screenForm?.trim() || /播客|录音|podcast|studio/i.test(text)) return "studio";
   if (/电话亭|隔音仓|静音舱|phone|booth|pod/i.test(text)) return "booth";
   if (/院|宿|住|coliving|villa|house/i.test(text)) return "coliving";
-  if (/展|厅|剧场|舞台|广场|hall|stage|gallery|venue/i.test(text)) return "venue";
+  if (/展|厅|剧场|舞台|广场|event\s*space|library|hall|stage|gallery|venue/i.test(text)) return "venue";
   if (space.kind === "public" || /工位|客厅|花园|露台|commons|cowork|lounge/i.test(text)) return "commons";
   return "meeting";
 }
