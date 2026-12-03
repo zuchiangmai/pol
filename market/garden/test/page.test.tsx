@@ -185,24 +185,54 @@ test("in a closed city the hall, the editor and the webpage studio show what is 
   document.body.replaceChildren();
 
   const upload = await page("upload", {}, undefined, undefined, over);
-  expect(upload.querySelector(".dr-dropzone")).toBeNull();
+  expect(upload.querySelector(".gs-composer")).toBeNull();
   expect(upload.querySelector(".dr-bar-pub, .dr-bar-share")).toBeNull();
   expect(upload.querySelector(".dr-closed")?.textContent).toBe("这座城已关闭，不能再发布。");
 
   act(() => city.set(open));
-  expect(upload.querySelector(".dr-dropzone")).not.toBeNull();
+  expect(upload.querySelector(".gs-composer")).not.toBeNull();
   expect(upload.querySelector(".dr-bar-pub")).not.toBeNull();
   expect(upload.querySelector(".dr-closed")).toBeNull();
 });
 
-test("unified studio topbar switches between Write and Webpage modes and upload shows elevated AI builder", async () => {
-  const box = await page("upload");
+test("unified studio topbar switches between Write and Webpage modes and studio supports AI chat, content modules, and Tiptap article writer", async () => {
+  const asked: unknown[][] = [];
+  const box = await page(
+    "studio",
+    {
+      hostedEvents: [
+        {
+          id: "did:zu:ada/ev1",
+          title: "清迈声音漫步",
+          date: "2026/12/06",
+          startMs: 1_796_500_000_000,
+          place: "4Seas 庭院",
+          note: "主理人",
+          enabled: true,
+        },
+      ],
+    },
+    undefined,
+    asked,
+  );
   expect([...box.querySelectorAll(".dr-mode-tab")].map((el) => el.textContent)).toEqual(["写作", "网页"]);
   expect(box.querySelector(".dr-mode-tab.active")?.textContent).toBe("网页");
+  expect([...box.querySelectorAll(".gs-mod-tab")].map((el) => el.textContent?.replace(/\d+$/, ""))).toEqual([
+    "AI 对话",
+    "文章",
+    "策展",
+    "活动",
+  ]);
   expect(box.querySelector(".dr-ai-card .dr-ai-title")?.textContent).toContain("用 AI 协作做一个专属网页");
   expect(box.querySelector(".dr-ai-prompt")).toBeNull();
   await press(box, "查看提示词");
   expect(box.querySelector(".dr-ai-prompt")?.textContent).toContain(".zip");
+
+  await press(box, "写文章");
+  expect(box.querySelector(".gs-writer-desk")).not.toBeNull();
+  expect(box.querySelector(".gs-tiptap-surface .tiptap")).not.toBeNull();
+  await press(box, "回到首页预览");
+  expect(box.querySelector(".gs-writer-desk")).toBeNull();
 });
 
 test("a block's menu turns a paragraph into a heading, and the slash menu puts a divider in", async () => {

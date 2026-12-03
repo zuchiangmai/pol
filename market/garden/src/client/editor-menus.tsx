@@ -20,8 +20,8 @@ import { link, type Ops } from "./editor-ops.ts";
 import type { Env, T } from "./face.ts";
 import { Plus } from "./icons.tsx";
 import * as D from "./lib/blocks.ts";
-import { blur } from "./lib/caret.ts";
 import { useDocument } from "./lib/dom.ts";
+import { blur } from "./lib/tiptap-inline.ts";
 
 export function SlashMenu({
   menu,

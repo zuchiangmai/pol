@@ -6,7 +6,20 @@ import { createRoot, type Root } from "react-dom/client";
 import type { GardenFace } from "../../src/client/face.ts";
 import { GardenPage } from "../../src/client/page.tsx";
 import { ReadPage } from "../../src/client/read.tsx";
-import type { Draft, Exhibit, Garden, GardenView, Opened, Published, Shown, SpaceInfo, Tree } from "../../src/model.ts";
+import type {
+  Draft,
+  Exhibit,
+  Garden,
+  GardenView,
+  HostedEventItem,
+  Opened,
+  Published,
+  Shown,
+  SpaceInfo,
+  StudioDraft,
+  Tree,
+} from "../../src/model.ts";
+import { defaultStudioDraft } from "../../src/static-baker.ts";
 import * as data from "./data.ts";
 
 let roots: Root[] = [];
@@ -18,10 +31,15 @@ export async function unmount(): Promise<void> {
 
 export interface Shape {
   readonly draft?: Draft;
+  readonly studio?: StudioDraft;
   readonly pub?: Published | null;
   readonly shown?: Shown;
   readonly hosted?: boolean;
   readonly read?: boolean;
+  readonly aiAvailable?: boolean;
+  readonly canFeature?: boolean;
+  readonly featuredHandles?: readonly string[];
+  readonly hostedEvents?: readonly HostedEventItem[];
   readonly mine?: Partial<GardenView>;
   readonly uploads?: readonly Tree[];
   readonly handle?: string;
@@ -43,6 +61,16 @@ export function gardenOf(shape: Shape): Garden {
     hosted: shape.hosted ?? true,
     space: shape.space === undefined ? { used: 1_500_000, quota: 200_000_000, resident: true } : shape.space,
     busy: false,
+    aiBusy: false,
+    aiAvailable: shape.aiAvailable ?? false,
+    canFeature: shape.canFeature ?? false,
+    featuredHandles: shape.featuredHandles ?? [],
+    hostedEvents: shape.hostedEvents ?? [],
+    archiveMaterials: [],
+    privateMaterials: [],
+    materialChannels: [],
+    studioCanUndo: false,
+    studioCanRedo: false,
     shown: shape.shown ?? NONE,
     pub,
     mine: pub,
@@ -64,6 +92,7 @@ export function gardenOf(shape: Shape): Garden {
 /** What the plugin hands the page, over `shape`: a model in memory, browser actions that say what they were asked. */
 export function faceOf(shape: Shape, asked: unknown[][] = []) {
   const drafts: Cell<Draft> = cell(shape.draft ?? (data.DRAFT as unknown as Draft));
+  const studios: Cell<StudioDraft> = cell(shape.studio ?? defaultStudioDraft({ name: "阿达", bio: "种豆子。", now: data.AT }));
   const garden: Cell<Garden> = cell(gardenOf(shape));
   const note =
     (name: string, answer: unknown = undefined) =>
@@ -86,6 +115,22 @@ export function faceOf(shape: Shape, asked: unknown[][] = []) {
     takeTheirs: note("takeTheirs") as GardenFace["takeTheirs"],
     templateWords: note("templateWords") as GardenFace["templateWords"],
     setPref: note("setPref") as GardenFace["setPref"],
+    openStudio: note("openStudio") as GardenFace["openStudio"],
+    async changeStudio(fn) {
+      asked.push(["changeStudio"]);
+      const s = studios.getSnapshot();
+      studios.set({ ...fn(s), rev: s.rev + 1 });
+    },
+    studioUndo: async () => false,
+    studioRedo: async () => false,
+    generateStudioSite: note("generateStudioSite") as GardenFace["generateStudioSite"],
+    async publishStudioSite() {
+      asked.push(["publishStudioSite"]);
+      return { status: "done" as const };
+    },
+    importStudioFiles: note("importStudioFiles") as GardenFace["importStudioFiles"],
+    setFeatured: note("setFeatured") as GardenFace["setFeatured"],
+    loadTapeQuotes: async () => [],
     async publish() {
       asked.push(["publish"]);
       return { status: "done" as const };
@@ -104,6 +149,7 @@ export function faceOf(shape: Shape, asked: unknown[][] = []) {
       throw new Error("no");
     },
     draftNow: () => drafts.getSnapshot(),
+    studioNow: () => studios.getSnapshot(),
     gardenNow: () => garden.getSnapshot(),
     pick: note("pick", []) as GardenFace["pick"],
     pickFolder: note("pickFolder", []) as GardenFace["pickFolder"],
@@ -115,10 +161,14 @@ export function faceOf(shape: Shape, asked: unknown[][] = []) {
     staticPreview: async () => {
       throw new Error("no");
     },
+    detectPortraitFocal: async () => ({ x: 50, y: 38 }),
+    extractPdfText: async () => "",
+    onPreviewMessage: () => () => {},
     dataUrl: async () => "",
     copy: note("copy") as GardenFace["copy"],
     copyBlocks: note("copyBlocks") as GardenFace["copyBlocks"],
     download: (...args) => void asked.push(["download", ...args]),
+    downloadBytes: (...args) => void asked.push(["downloadBytes", ...args]),
     qr: async () => ({ tag: "svg", attrs: { viewBox: "0 0 27 27" }, kids: [] }),
     canShare: false,
     share: note("share") as GardenFace["share"],
@@ -130,7 +180,7 @@ export function faceOf(shape: Shape, asked: unknown[][] = []) {
     host: "localhost:3000",
     mac: typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform),
   };
-  return { face, drafts, garden };
+  return { face, drafts, studios, garden };
 }
 
 /** Lets what the page does a little later be done. */
@@ -156,11 +206,12 @@ export async function page(
   document.body.append(box);
   const root = createRoot(box);
   roots.push(root);
-  const { face, drafts, garden } = faceOf(shape, asked);
+  const { face, drafts, studios, garden } = faceOf(shape, asked);
   const props = {
     ...kit(),
     ...face,
     useDraft: hookOf(drafts),
+    useStudio: hookOf(studios),
     useGarden: hookOf(garden),
     useKeyboard: hookOf(0),
     sub,

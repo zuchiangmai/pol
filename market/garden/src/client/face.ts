@@ -2,7 +2,10 @@ import type { Source } from "@pol/app-kit";
 import type { MainProps, SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
 import { useMemo, useState } from "react";
-import type { Draft, FileRef, Garden, GardenModel, SiteFile } from "../model.ts";
+import type { CoverFocal, Draft, FileRef, Garden, GardenModel, SiteFile, StudioDraft } from "../model.ts";
+
+/** Active left-column tab in the AI Garden Studio. */
+export type StudioTab = "ai" | "articles" | "curations" | "events";
 
 interface GardenUiState {
   studioMode: "write" | "web";
@@ -10,6 +13,12 @@ interface GardenUiState {
   stylingOpen: boolean;
   phonePreview: boolean;
   showPrompt: boolean;
+  studioTab: StudioTab;
+  activeArticleId: string | null;
+  zenWriting: boolean;
+  mobileDrawerOpen: boolean;
+  inspireAuthor: string;
+  inspireDna: string;
 }
 
 interface GardenUiActions {
@@ -18,14 +27,25 @@ interface GardenUiActions {
   readonly setStylingOpen: (open: boolean) => void;
   readonly setPhonePreview: (phone: boolean) => void;
   readonly setShowPrompt: (show: boolean) => void;
+  readonly setStudioTab: (tab: StudioTab) => void;
+  readonly setActiveArticleId: (id: string | null) => void;
+  readonly setZenWriting: (zen: boolean) => void;
+  readonly setMobileDrawerOpen: (open: boolean) => void;
+  readonly setInspiration: (author: string, dna: string) => void;
 }
 
 const DEFAULT_GARDEN_UI: GardenUiState = {
-  studioMode: "write",
+  studioMode: "web",
   hallQuery: "",
   stylingOpen: false,
   phonePreview: false,
   showPrompt: false,
+  studioTab: "ai",
+  activeArticleId: null,
+  zenWriting: false,
+  mobileDrawerOpen: false,
+  inspireAuthor: "",
+  inspireDna: "",
 };
 
 const fallbackGardenStore: SourceHook<GardenUiState> = (pick) => pick(DEFAULT_GARDEN_UI);
@@ -49,6 +69,22 @@ export const gardenUiStore = () =>
       setShowPrompt(state, show: boolean) {
         state.showPrompt = show;
       },
+      setStudioTab(state, tab: StudioTab) {
+        state.studioTab = tab;
+      },
+      setActiveArticleId(state, id: string | null) {
+        state.activeArticleId = id;
+      },
+      setZenWriting(state, zen: boolean) {
+        state.zenWriting = zen;
+      },
+      setMobileDrawerOpen(state, open: boolean) {
+        state.mobileDrawerOpen = open;
+      },
+      setInspiration(state, author: string, dna: string) {
+        state.inspireAuthor = author;
+        state.inspireDna = dna;
+      },
     },
   });
 
@@ -69,6 +105,11 @@ export function useGardenUi(
       setStylingOpen: (stylingOpen) => setLocal((s) => ({ ...s, stylingOpen })),
       setPhonePreview: (phonePreview) => setLocal((s) => ({ ...s, phonePreview })),
       setShowPrompt: (showPrompt) => setLocal((s) => ({ ...s, showPrompt })),
+      setStudioTab: (studioTab) => setLocal((s) => ({ ...s, studioTab })),
+      setActiveArticleId: (activeArticleId) => setLocal((s) => ({ ...s, activeArticleId })),
+      setZenWriting: (zenWriting) => setLocal((s) => ({ ...s, zenWriting })),
+      setMobileDrawerOpen: (mobileDrawerOpen) => setLocal((s) => ({ ...s, mobileDrawerOpen })),
+      setInspiration: (inspireAuthor, inspireDna) => setLocal((s) => ({ ...s, inspireAuthor, inspireDna })),
     }),
     [],
   );
@@ -113,6 +154,15 @@ type Actions = Pick<
   | "takeTheirs"
   | "templateWords"
   | "setPref"
+  | "openStudio"
+  | "changeStudio"
+  | "studioUndo"
+  | "studioRedo"
+  | "generateStudioSite"
+  | "publishStudioSite"
+  | "importStudioFiles"
+  | "setFeatured"
+  | "loadTapeQuotes"
   | "publish"
   | "send"
   | "unpublish"
@@ -129,58 +179,42 @@ export interface GardenFace extends Actions {
   readonly restoreVersion: GardenModel["useVersion"];
   readonly hooks: {
     readonly draft: Source<Draft>;
+    readonly studio: Source<StudioDraft>;
     readonly garden: Source<Garden>;
-    /** How far the phone's keyboard pushes the bottom of what can be seen up, in pixels; 0 with none. */
     readonly keyboard: Source<number>;
   };
-  /** The draft and the snapshot as they are at this moment: what an event changes goes on from them, not from the last drawing. */
   draftNow(): Draft;
+  studioNow(): StudioDraft;
   gardenNow(): Garden;
 
-  /** Files the person picks, of `accept`; none when they cancel. */
   pick(accept: string, multiple: boolean): Promise<File[]>;
-  /** A folder the person picks, every file in it. */
   pickFolder(): Promise<File[]>;
-  /** A picture made small for a page (the long side 2000, about 800 KB). */
   shrink(file: File): Promise<Shrunk>;
-  /** Keeps a file as it is (an original picture, a video), its metadata taken out first; its CID. Refuses a kind it cannot clean. */
   keepFile(file: File): Promise<string>;
-  /** Keeps the original of a picture drawn small, when it is bigger than what is drawn; its CID, or null. */
   keepOriginal(file: File, shown: Shrunk): Promise<string | null>;
-  /** The files of a folder, single HTML, or .zip archive picked, as an uploaded site's normalized paths and bytes. */
   siteFiles(list: readonly File[]): Promise<SiteFile[]>;
-  /** A file the person picked to import: an exported .html, an old .json, person-os's export. */
   readImport(file: File): Promise<Imported>;
-  /** A file of the site's as a data: address, read from this device (or the city's host): for a file saved to read anywhere. */
   dataUrl(cid: string, type: string): Promise<string>;
-  /** Assembles a sandboxed srcDoc preview from local SiteFiles or a saved static version's FileRef map. */
   staticPreview(input: readonly SiteFile[] | Readonly<Record<string, FileRef>>): Promise<{ readonly document: string; close(): void }>;
+  detectPortraitFocal(file: Blob): Promise<CoverFocal>;
+  extractPdfText(file: File): Promise<string>;
+  onPreviewMessage(handler: (data: Readonly<Record<string, unknown>>) => void): () => void;
 
-  /** Copies text; rejects when the browser would not. */
   copy(text: string): Promise<void>;
-  /** Copies blocks: their words, and HTML other editors read (and 花园 reads back as they were). */
   copyBlocks(text: string, html: string): Promise<void>;
-  /** Saves `text` as a file named `name`. */
   download(name: string, text: string, type: string): void;
-  /** The QR code of `text`, to draw; null when it does not fit in one. */
+  downloadBytes(name: string, bytes: Uint8Array, type: string): void;
   qr(text: string): Promise<SvgNode | null>;
-  /** Whether the system's share sheet is there, and sharing a link through it. */
   readonly canShare: boolean;
   share(url: string): Promise<void>;
-  /** Opens an address in a tab of its own. */
   open(url: string): void;
-  /** Opens a tab at once (as the person clicked), and goes to `url` in it once `ready` said yes; closes it otherwise. */
   openAfter(url: string, ready: () => Promise<boolean>): void;
 
-  /** Marks that the visitor entered /@name from the Garden exhibition hall so the stroll pill appears. */
   enterExhibit(): void;
-  /** Leaves exhibition strolling mode. */
   leaveStroll(): void;
 
-  /** The city's public address (https://…), and its host as the page shows it. */
   readonly origin: string;
   readonly host: string;
-  /** Whether the keys are a Mac's (⌘, ⌥), for the shortcuts a menu shows. */
   readonly mac: boolean;
 }
 
@@ -190,6 +224,7 @@ export type GardenProps = MainProps<GardenFace, "garden"> & GardenStoreProps;
 export type SheetAsk =
   | { readonly kind: "yesNo"; readonly title: string; readonly body: string; readonly yes: string; readonly danger?: boolean }
   | { readonly kind: "card"; readonly mode?: "publish" | "share" | "static" }
+  | { readonly kind: "featured" }
   | { readonly kind: "history" }
   | { readonly kind: "export"; readonly pageId: string }
   | { readonly kind: "url"; readonly title: string; readonly ph: string; readonly was: string }
@@ -206,11 +241,11 @@ export interface Env {
   readonly face: Omit<GardenFace, "hooks">;
   readonly g: Garden;
   readonly draft: Draft;
+  readonly studio: StudioDraft;
   readonly appTitle: string;
   readonly ui: GardenUiState;
   readonly uiActions: GardenUiActions;
   readonly city: { readonly did: string; readonly name: string };
-  /** The city has closed (zumind 0184): it is only viewed, and nothing is published to it. */
   readonly closed: boolean;
   readonly t: T;
   readonly go: GardenProps["go"];
@@ -218,7 +253,6 @@ export interface Env {
   readonly toast: GardenProps["toast"];
   readonly ask: Ask;
   readonly useFile: GardenProps["useFile"];
-  /** How far the phone's keyboard pushes the bottom of what can be seen up. */
   readonly useKeyboard: GardenProps["useKeyboard"];
   readonly renderFactorySlot?: GardenProps["renderFactorySlot"];
 }

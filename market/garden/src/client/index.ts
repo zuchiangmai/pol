@@ -4,11 +4,13 @@ import { qr as qrSvg } from "@pol/qr";
 import { withSaid } from "@pol/ui/helpers";
 import type {} from "@pol/ui-layout";
 import type { Context } from "cordis";
-import type { Draft, FileRef, SiteFile } from "../model.ts";
+import type { Draft, FileRef, SiteFile, StudioDraft } from "../model.ts";
 import { type GardenFace, gardenUiStore, type Imported, type SvgNode } from "./face.ts";
 import { dataUrlBytes, importHtml } from "./lib/file.ts";
+import { detectPortraitFocal } from "./lib/focal.ts";
 import { shrink } from "./lib/image.ts";
 import { fillAssets, fromPersonOs, readTar } from "./lib/import.ts";
+import { extractPdfTextLocal } from "./lib/pdf-extract.ts";
 import { strip } from "./lib/strip.ts";
 import { buildStaticPreview, guessMime, readZip } from "./lib/zip.ts";
 import { GardenPage } from "./page.tsx";
@@ -100,6 +102,15 @@ export function apply(ctx: Context): void {
       takeTheirs: model.takeTheirs,
       templateWords: model.templateWords,
       setPref: model.setPref,
+      openStudio: model.openStudio,
+      changeStudio: model.changeStudio,
+      studioUndo: model.studioUndo,
+      studioRedo: model.studioRedo,
+      generateStudioSite: model.generateStudioSite,
+      publishStudioSite: model.publishStudioSite,
+      importStudioFiles: model.importStudioFiles,
+      setFeatured: model.setFeatured,
+      loadTapeQuotes: model.loadTapeQuotes,
       publish: model.publish,
       send: model.send,
       unpublish: model.unpublish,
@@ -120,6 +131,7 @@ export function apply(ctx: Context): void {
   );
   const files = (): FileService | undefined => ctx.get("files", false) as FileService | undefined;
   const draftNow = (): Draft => model.sources.draft.getSnapshot();
+  const studioNow = (): StudioDraft => model.sources.studio.getSnapshot();
 
   const keepFile = async (file: File): Promise<string> => {
     if (file.size > FILE_MAX)
@@ -145,6 +157,17 @@ export function apply(ctx: Context): void {
 
   const stroll = cell(false);
   const origin = publicOrigin();
+  const previewListeners = new Set<(data: Readonly<Record<string, unknown>>) => void>();
+  ctx.effect(() => {
+    const onMsg = (event: MessageEvent): void => {
+      const d = event.data;
+      if (d !== null && typeof d === "object" && !Array.isArray(d)) {
+        for (const fn of previewListeners) fn(d as Readonly<Record<string, unknown>>);
+      }
+    };
+    window.addEventListener("message", onMsg);
+    return () => window.removeEventListener("message", onMsg);
+  }, "garden.preview-messages");
 
   const staticPreview = async (
     input: readonly SiteFile[] | Readonly<Record<string, FileRef>>,
@@ -167,7 +190,7 @@ export function apply(ctx: Context): void {
   };
 
   const face: GardenFace = {
-    hooks: { draft: model.sources.draft, garden: model.sources.garden, keyboard },
+    hooks: { draft: model.sources.draft, studio: model.sources.studio, garden: model.sources.garden, keyboard },
     change: said.change,
     setHere: said.setHere,
     undo: said.undo,
@@ -178,6 +201,15 @@ export function apply(ctx: Context): void {
     takeTheirs: said.takeTheirs,
     templateWords: said.templateWords,
     setPref: said.setPref,
+    openStudio: said.openStudio,
+    changeStudio: said.changeStudio,
+    studioUndo: said.studioUndo,
+    studioRedo: said.studioRedo,
+    generateStudioSite: said.generateStudioSite,
+    publishStudioSite: said.publishStudioSite,
+    importStudioFiles: said.importStudioFiles,
+    setFeatured: said.setFeatured,
+    loadTapeQuotes: said.loadTapeQuotes,
     publish: said.publish,
     send: said.send,
     unpublish: said.unpublish,
@@ -189,6 +221,7 @@ export function apply(ctx: Context): void {
     imageFrom: said.imageFrom,
     uploadSite: said.uploadSite,
     draftNow,
+    studioNow,
     gardenNow: () => model.sources.garden.getSnapshot(),
 
     pick: (accept, multiple) => pick(accept, multiple),
@@ -274,6 +307,14 @@ export function apply(ctx: Context): void {
       return { draft: { ...d, pages, style: d.style?.cover ? { ...d.style, cover: local(d.style.cover) } : d.style }, skipped };
     },
     staticPreview,
+    detectPortraitFocal: (file) => detectPortraitFocal(file),
+    extractPdfText: (file) => extractPdfTextLocal(file).catch((e: unknown) => said.again(e)),
+    onPreviewMessage(handler) {
+      previewListeners.add(handler);
+      return () => {
+        previewListeners.delete(handler);
+      };
+    },
     async dataUrl(cid, type) {
       const shown = await files()?.show(cid, type);
       if (!shown) return "";
@@ -300,6 +341,13 @@ export function apply(ctx: Context): void {
     download(name, text, type) {
       const a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob([text], { type }));
+      a.download = name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    },
+    downloadBytes(name, bytes, type) {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([bytes as BlobPart], { type }));
       a.download = name;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 2000);

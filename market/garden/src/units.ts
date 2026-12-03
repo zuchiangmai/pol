@@ -1,7 +1,10 @@
 import {
+  type ArchiveMaterialsFolded,
+  archiveMaterialsUnit,
   draftMap,
   EMPTY_PATHS,
   entriesOf,
+  eventHeldUnit,
   type FoldDraft,
   type HeldRecord,
   type Item,
@@ -15,7 +18,18 @@ import {
   v02FromHeld,
 } from "@pol/app-kit";
 import type { BlobRef } from "@pol/zu";
-import { type CardRecord, Cards, Indexes, type IndexRecord, type PageRecord, Pages } from "./records.ts";
+import {
+  type CardRecord,
+  Cards,
+  type CurationRecord,
+  Curations,
+  Featured,
+  type FeaturedRecord,
+  Indexes,
+  type IndexRecord,
+  type PageRecord,
+  Pages,
+} from "./records.ts";
 
 export interface Person {
   readonly card: Item<CardRecord> | undefined;
@@ -23,6 +37,8 @@ export interface Person {
   readonly indexes: Item<IndexRecord>[];
   /** Every version of every page, by key. */
   readonly pages: Map<string, Item<PageRecord>[]>;
+  /** Latest personal curations by key. */
+  readonly curations: Map<string, Item<CurationRecord>>;
 }
 
 interface GardenState {
@@ -33,6 +49,7 @@ interface GardenState {
 interface GardenSlice {
   readonly people: ReadonlyMap<string, Person>;
   readonly names: ReadonlyMap<string, string>;
+  readonly featuredRecords: readonly Item<FeaturedRecord>[];
   readonly types: readonly (readonly [string, string])[];
   readonly blobs: readonly (readonly [string, BlobRef])[];
   readonly filesOf: ReadonlyMap<string, ReadonlySet<string>>;
@@ -62,7 +79,7 @@ function addVersion(map: ReadonlyMap<string, HeldRecord>, record: HeldRecord, dr
 
 const byAtCid = (a: HeldRecord, b: HeldRecord): number => Number(a.header.at) - Number(b.header.at) || a.cid.compare(b.cid);
 
-/** Pure order-invariant fold unit for the city's gardens. */
+/** Pure order-invariant fold unit for the city's gardens, curations, and featured records. */
 export function gardenUnit(city: string): Unit<GardenState, GardenSlice> {
   return {
     key: "garden.records",
@@ -71,7 +88,7 @@ export function gardenUnit(city: string): Unit<GardenState, GardenSlice> {
       { to: city, type: "garden/*" },
       { to: city, by: city, type: "v02/link" },
     ],
-    version: 1,
+    version: 2,
     init: () => EMPTY_STATE,
     apply(state, record, draft) {
       if (!isRelevant(city, record)) return state;
@@ -105,14 +122,21 @@ export function gardenUnit(city: string): Unit<GardenState, GardenSlice> {
         )
         .filter((i) => i.key === "site");
       const pages = v02.with(Pages, parseHeld(every, Pages, city));
+      const curations = parseHeld(held, Curations, city);
+      const featuredRecords = parseHeld(held, Featured, city).filter((f) => f.key === "_config");
 
-      type Building = { card: Item<CardRecord> | undefined; indexes: Item<IndexRecord>[]; pages: Map<string, Item<PageRecord>[]> };
+      type Building = {
+        card: Item<CardRecord> | undefined;
+        indexes: Item<IndexRecord>[];
+        pages: Map<string, Item<PageRecord>[]>;
+        curations: Map<string, Item<CurationRecord>>;
+      };
       const people = new Map<string, Building>();
       const of = (signer: string): Building => {
         const did = v02.links.did(signer);
         const had = people.get(did);
         if (had) return had;
-        const made: Building = { card: undefined, indexes: [], pages: new Map() };
+        const made: Building = { card: undefined, indexes: [], pages: new Map(), curations: new Map() };
         people.set(did, made);
         return made;
       };
@@ -122,6 +146,9 @@ export function gardenUnit(city: string): Unit<GardenState, GardenSlice> {
       for (const p of [...pages].sort(oldest)) {
         const person = of(p.by);
         person.pages.set(p.key, [...(person.pages.get(p.key) ?? []), p]);
+      }
+      for (const cur of [...curations].sort(oldest)) {
+        of(cur.by).curations.set(cur.key, cur);
       }
 
       const names = new Map<string, string>();
@@ -158,7 +185,17 @@ export function gardenUnit(city: string): Unit<GardenState, GardenSlice> {
         const avatar = person.card?.body.avatar;
         if (avatar && "file" in avatar) note(avatar.file, did);
       }
-      return { people, names, types, blobs, filesOf };
+      return { people, names, featuredRecords, types, blobs, filesOf };
     },
   };
+}
+
+/** Pure order-invariant fold unit of city event records (`ev/*`) for Garden Studio hosted-event projection. */
+export function gardenEventsUnit(city: string): Unit<Paths<HeldRecord>, readonly HeldRecord[]> {
+  return eventHeldUnit(city, "garden.events");
+}
+
+/** Pure order-invariant fold unit of public and private Archive materials (`arc/*`, `tape/take`) for Garden Studio. */
+export function gardenMaterialsUnit(city: string): Unit<Paths<HeldRecord>, ArchiveMaterialsFolded> {
+  return archiveMaterialsUnit(city, "garden.materials");
 }

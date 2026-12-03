@@ -17,6 +17,10 @@ const PageBody = s.object({
   blocks: s.optional(blocks),
   pageTitle: s.optional(s.string(200)),
   home: s.optional(s.boolean()),
+  slug: s.optional(s.string(64)),
+  summary: s.optional(s.string(400)),
+  html: s.optional(s.string(80_000)),
+  date: s.optional(s.string(32)),
 });
 export type PageRecord = Infer<typeof PageBody>;
 export const Pages = record("site/page", PageBody);
@@ -52,6 +56,23 @@ const CardBody = s.object({
 export type CardRecord = Infer<typeof CardBody>;
 export const Cards = record("site/card", CardBody);
 
+const CoverFocalBody = s.object({
+  x: s.int(),
+  y: s.int(),
+});
+export type CoverFocalRecord = Infer<typeof CoverFocalBody>;
+
+const CoverSnapBody = s.object({
+  bg: s.string(40),
+  ink: s.string(40),
+  accent: s.optional(s.string(40)),
+  kicker: s.optional(s.string(120)),
+  headline: s.string(120),
+  subline: s.optional(s.string(240)),
+  coverCid: s.optional(s.string(200)),
+});
+export type CoverSnapRecord = Infer<typeof CoverSnapBody>;
+
 const FileRefBody = s.object({ hash: s.string(200), mime: s.string(100), size: s.int(), blob: s.optional(blobSchema) });
 const IndexBody = s.object({
   kind: s.optional(s.oneOf("garden", "static")),
@@ -61,13 +82,43 @@ const IndexBody = s.object({
   style: s.optional(map),
   files: s.optional(s.object({}) as Schema<Readonly<Record<string, unknown>>>),
   off: s.optional(s.boolean()),
+  coverFocal: s.optional(CoverFocalBody),
+  coverSnap: s.optional(CoverSnapBody),
+  styleDna: s.optional(s.string(300)),
 });
 export type IndexRecord = Infer<typeof IndexBody>;
 export const Indexes = record("site/index", IndexBody);
 
+const CurationItemBody = s.object({
+  ref: s.string(600),
+  title: s.string(160),
+  url: s.optional(s.string(2000)),
+  excerpt: s.optional(s.string(400)),
+  cid: s.optional(s.string(200)),
+  mime: s.optional(s.string(80)),
+});
+export type CurationItemRecord = Infer<typeof CurationItemBody>;
+
+const CurationBody = s.object({
+  title: s.text(120),
+  note: s.string(600),
+  enabled: s.boolean(),
+  order: s.optional(s.int()),
+  channelRef: s.optional(s.string(600)),
+  items: s.array(CurationItemBody, 50),
+});
+export type CurationRecord = Infer<typeof CurationBody>;
+export const Curations = record("site/curation", CurationBody);
+
+const FeaturedBody = s.object({
+  handles: s.array(s.string(40), 100),
+});
+export type FeaturedRecord = Infer<typeof FeaturedBody>;
+export const Featured = record("garden/featured", FeaturedBody);
+
 /** A file a version lists, if it has the shape of one. */
 export const fileRef = (x: unknown): Infer<typeof FileRefBody> | undefined => (FileRefBody.is(x) ? x : undefined);
 
-export const TYPES = ["site/card", "site/page", "site/index", "garden/name"] as const;
-/** What 花园 keeps on this device only (ctx.data): the draft, and this device's settings. */
-export const LOCAL = ["garden/draft", "garden/local"] as const;
+export const TYPES = ["site/card", "site/page", "site/index", "site/curation", "garden/name", "garden/featured"] as const;
+/** What 花园 keeps on this device only (ctx.data): the legacy draft, the AI static studio state, and this device's settings. */
+export const LOCAL = ["garden/draft", "garden/studio", "garden/local"] as const;

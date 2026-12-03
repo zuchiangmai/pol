@@ -663,3 +663,95 @@ test("a reading again after records changed reads this device alone, and a snaps
   await model.load();
   expect(gardenNow(model)).toBe(now);
 });
+
+test("AI static studio drafts offline, folds hosted events, supports immer undo/redo, and bakes static index + article subpages", async () => {
+  const device = start(garden, { me: "did:zu:ada", residents: ["did:zu:ada"] });
+  device.seed("did:zu:ada", {
+    type: "ev/event",
+    key: "ev-sound",
+    to: CITY,
+    body: {
+      title: "声音田野工作坊",
+      start: 1_796_500_000_000,
+      end: 1_796_507_200_000,
+      place: "4Seas 庭院",
+      about: "录下清迈清晨",
+    },
+  });
+  const model = await modelOf(device);
+  await named(device, "ada");
+  device.online(false);
+  await model.openStudio();
+  await settle();
+
+  expect(gardenNow(model).hostedEvents.map((e) => e.title)).toEqual(["声音田野工作坊"]);
+
+  await model.changeStudio((s) => ({
+    ...s,
+    profile: { ...s.profile, name: "阿达", tagline: "离线直接改字" },
+    curations: [{ id: "cur-1", title: "清迈阅读单", note: "六篇好文", enabled: true, items: [] }],
+  }));
+  expect(model.sources.studio.getSnapshot().profile.tagline).toBe("离线直接改字");
+  expect(await model.studioUndo()).toBe(true);
+  expect(model.sources.studio.getSnapshot().profile.tagline).not.toBe("离线直接改字");
+  expect(await model.studioRedo()).toBe(true);
+  expect(model.sources.studio.getSnapshot().profile.tagline).toBe("离线直接改字");
+
+  await model.generateStudioSite({ prompt: "想要大海和太阳倒影的感觉" });
+  expect(model.sources.studio.getSnapshot().styleId).toBe("horizon");
+
+  const res = await model.publishStudioSite();
+  expect(res).toEqual({ status: "done" });
+  expect(gardenNow(model).shown.kind).toBe("static");
+  const [index] = device.records("site/index");
+  expect(index?.body).toMatchObject({
+    kind: "static",
+    coverFocal: { x: 50, y: 38 },
+    coverSnap: { bg: "#182734", headline: "阿达" },
+  });
+  const files = (index?.body?.files ?? {}) as Record<string, unknown>;
+  expect(Object.keys(files).sort()).toEqual(["/first-note/index.html", "/index.html"]);
+  expect(device.records("site/page")).toHaveLength(1);
+  expect(device.records("site/curation")).toHaveLength(1);
+});
+
+test("setFeatured refuses non-office residents and orders featured exhibits first when signed by a coordinator", async () => {
+  const resDevice = start(garden, { me: "did:zu:bob", residents: ["did:zu:bob"] });
+  const resModel = await modelOf(resDevice);
+  await expect(resModel.setFeatured(["ada"])).rejects.toThrow("仅协调员或策展人可设置精选花园");
+
+  const coordDevice = start(garden, {
+    me: "did:zu:coord",
+    residents: ["did:zu:coord", "did:zu:ada", "did:zu:eve"],
+    roles: ["coordinator"],
+  });
+  coordDevice.seed(CITY, {
+    type: "city/role",
+    key: "r-coord",
+    to: CITY,
+    body: { who: "did:zu:coord", kind: "coordinator", ok: true },
+  });
+  coordDevice.seed("did:zu:ada", { type: "garden/name", key: "ada", to: CITY, body: {} });
+  coordDevice.seed("did:zu:ada", {
+    type: "site/index",
+    key: "site",
+    to: CITY,
+    at: 100,
+    body: { kind: "static", files: {} },
+  });
+  coordDevice.seed("did:zu:eve", { type: "garden/name", key: "eve", to: CITY, body: {} });
+  coordDevice.seed("did:zu:eve", {
+    type: "site/index",
+    key: "site",
+    to: CITY,
+    at: 500,
+    body: { kind: "static", files: {} },
+  });
+
+  const coordModel = await modelOf(coordDevice);
+  expect(gardenNow(coordModel).exhibits.map((e) => e.handle)).toEqual(["eve", "ada"]);
+  await coordModel.setFeatured(["ada"]);
+  await settle();
+  expect(gardenNow(coordModel).exhibits.map((e) => e.handle)).toEqual(["ada", "eve"]);
+  expect(gardenNow(coordModel).exhibits[0]?.featured).toBe(true);
+});

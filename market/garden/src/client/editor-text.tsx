@@ -17,8 +17,18 @@ import { link, type Ops } from "./editor-ops.ts";
 import type { Env } from "./face.ts";
 import { Grip, Plus, Twist } from "./icons.tsx";
 import * as D from "./lib/blocks.ts";
-import { edgeLine, markEmpty, ownBlocks, pastedBlocks, range, readRuns, showRuns } from "./lib/caret.ts";
 import { useElement } from "./lib/dom.ts";
+import {
+  edgeLine,
+  markEmpty,
+  mountInlineEditor,
+  ownBlocks,
+  pastedBlocks,
+  range,
+  readRuns,
+  showRuns,
+  unmountInlineEditor,
+} from "./lib/tiptap-inline.ts";
 import { PageIcon } from "./site.tsx";
 
 interface BlockProps {
@@ -188,20 +198,61 @@ function TextBlock({
   const ref = useRef<HTMLDivElement>(null);
   const shown = useRef<readonly Run[] | null>(null);
   const composing = useRef(false);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    if (shown.current !== b.content) {
-      if (shown.current === null || JSON.stringify(readRuns(el)) !== JSON.stringify(b.content)) showRuns(el, b.content);
-      shown.current = b.content ?? [];
-    }
-    markEmpty(el);
-  });
+  const handleRunsRef = useRef<(runs: Run[]) => void>(() => {});
+
   const kind = D.kindOf(b);
   const code = b.type === "codeBlock";
   const ph = PH(kind, t);
   const p = P(b);
   const el = (): HTMLDivElement => ref.current as HTMLDivElement;
+
+  handleRunsRef.current = (runs: Run[]): void => {
+    if (composing.current) return;
+    const text = D.plain(runs);
+    if (b.type === "paragraph") {
+      const s = D.shortcut(text);
+      const r = range(el());
+      const was = D.shortcut(D.plain(shown.current || []));
+      if (s && r && r.start >= s.cut && !(was && was.cut === s.cut)) {
+        ops.turn(b.id, s.type === "heading" ? `h${s.props?.level}` : s.type, D.dropHead(runs, s.cut), r.start - s.cut);
+        if (s.type === "checkListItem" && s.props?.checked) ops.set(b.id, { props: { checked: true } });
+        setMenu(null);
+        return;
+      }
+      if (D.isRule(text) && text.length === 3) {
+        ops.setText(b.id, [], 0);
+        void ops.pick(b.id, "divider");
+        return;
+      }
+    }
+    shown.current = runs;
+    ops.typed(b.id, runs);
+    const slash = code ? null : SLASH.exec(text);
+    const q = (slash?.[1] ?? "").toLowerCase();
+    if (slash && filtered(q, t).length) setMenu({ id: b.id, q, sel: menu?.q === q ? menu.sel : 0 });
+    else if (menu) setMenu(null);
+  };
+
+  const initialRuns = useRef(b.content);
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node) return undefined;
+    mountInlineEditor(node, initialRuns.current, (nextRuns) => handleRunsRef.current(nextRuns));
+    shown.current = initialRuns.current ?? [];
+    return () => unmountInlineEditor(node);
+  }, []);
+
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    if (!node.querySelector(".ProseMirror")) {
+      mountInlineEditor(node, b.content, (nextRuns) => handleRunsRef.current(nextRuns));
+    } else if (shown.current !== b.content) {
+      showRuns(node, b.content);
+    }
+    shown.current = b.content ?? [];
+    markEmpty(node);
+  });
 
   const act = {
     newline: (s: number, end: number): void => ops.setText(b.id, D.insertText(D.cutRuns(readRuns(el()), s, end), s, "\n"), s + 1),
@@ -230,32 +281,14 @@ function TextBlock({
   });
 
   const onInput = (): void => {
-    markEmpty(el());
+    const node = el();
+    markEmpty(node);
     if (composing.current) return;
-    const runs = readRuns(el());
-    const text = D.plain(runs);
-    if (b.type === "paragraph") {
-      const s = D.shortcut(text);
-      const r = range(el());
-      const was = D.shortcut(D.plain(shown.current || []));
-      if (s && r && r.start >= s.cut && !(was && was.cut === s.cut)) {
-        ops.turn(b.id, s.type === "heading" ? `h${s.props?.level}` : s.type, D.dropHead(runs, s.cut), r.start - s.cut);
-        if (s.type === "checkListItem" && s.props?.checked) ops.set(b.id, { props: { checked: true } });
-        setMenu(null);
-        return;
-      }
-      if (D.isRule(text) && text.length === 3) {
-        ops.setText(b.id, [], 0);
-        void ops.pick(b.id, "divider");
-        return;
-      }
+    if (!node.querySelector(".ProseMirror")) {
+      const fallbackRuns = readRuns(node);
+      mountInlineEditor(node, fallbackRuns, (nextRuns) => handleRunsRef.current(nextRuns));
+      handleRunsRef.current(fallbackRuns);
     }
-    shown.current = runs;
-    ops.typed(b.id, runs);
-    const slash = code ? null : SLASH.exec(text);
-    const q = (slash?.[1] ?? "").toLowerCase();
-    if (slash && filtered(q, t).length) setMenu({ id: b.id, q, sel: menu?.q === q ? menu.sel : 0 });
-    else if (menu) setMenu(null);
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
@@ -456,9 +489,6 @@ function TextBlock({
         ref={ref}
         data-text=""
         className={`dr-text${code ? " dr-code" : ""}${b.type === "checkListItem" && p.checked ? " done" : ""}`}
-        contentEditable
-        suppressContentEditableWarning
-        spellCheck={false}
         role="textbox"
         aria-multiline="true"
         aria-label={ph || KIND(t).paragraph}
@@ -472,7 +502,7 @@ function TextBlock({
         }}
         onCompositionEnd={() => {
           composing.current = false;
-          onInput();
+          handleRunsRef.current(readRuns(el()));
         }}
         onBlur={() => {
           if (menu) setTimeout(() => setMenu((m) => (m?.id === b.id ? null : m)), 150);

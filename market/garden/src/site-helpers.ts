@@ -1,15 +1,19 @@
-import type { AppContext, PAGE_SERVICES, Space } from "@pol/app-kit";
-import type { Exhibit, Garden, GardenView, Published, Shown, Tree, Unpublished, Version } from "./model.ts";
+import type { AppContext, ArchiveMaterialItem, Happening, Item, MaterialChannel, PAGE_SERVICES, Space, Take } from "@pol/app-kit";
+import type { CityView } from "@pol/contract/city";
+import type { Exhibit, Garden, GardenView, HostedEventItem, Published, Shown, Tree, Unpublished, Version } from "./model.ts";
+import type { FeaturedRecord } from "./records.ts";
 import type { Person } from "./units.ts";
 
-export type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "garden" | "data" | "random" | "files", "svc.link">;
+export type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "garden" | "data" | "random" | "files", "svc.link" | "svc.ai">;
 
 export const DRAFT = "garden/draft";
+export const STUDIO = "garden/studio";
 export const LOCAL = "garden/local";
 /** The largest site, without its pictures, that one publish takes (V0.2: a record had to go in one batch). */
 export const TEXT_MAX = 840_000;
 export const MB = 1_048_576;
 export const UNDO_MAX = 200;
+export const STUDIO_UNDO_MAX = 25;
 export const GUIDE_KEYS = { editor: "guide-seen", upload: "guide-seen-upload" } as const;
 
 /** Why a picture cannot be taken from a link: the city's link service names a page's picture, and nothing fetches it for the person. */
@@ -27,10 +31,16 @@ export const said = (err: unknown): string => (err instanceof Error ? err.messag
 export const NO_PROOFS: Garden["proofs"] = { stamps: [], cities: [], channels: [], programs: [] };
 
 export interface Read {
-  readonly city: { readonly did: string; readonly label: string; readonly resident: boolean; readonly residents: readonly string[] };
+  readonly city: CityView;
   readonly people: ReadonlyMap<string, Person>;
   /** The newest name each person took (including V0.2 readings and short addresses). */
   readonly names: ReadonlyMap<string, string>;
+  readonly featuredRecords: readonly Item<FeaturedRecord>[];
+  readonly happenings: readonly Happening[];
+  readonly archiveMaterials: readonly ArchiveMaterialItem[];
+  readonly privateMaterials: readonly ArchiveMaterialItem[];
+  readonly materialChannels: readonly MaterialChannel[];
+  readonly takesByItemId: ReadonlyMap<string, Take>;
   readonly space: Space | undefined;
   /** The newest name the person took, as this device holds their garden/name records: their name while the host cannot be asked. */
   readonly named: string;
@@ -50,7 +60,46 @@ export interface FromRead {
   readonly sent: ReadonlySet<string>;
   readonly proofs: Garden["proofs"];
   readonly people: ReadonlyMap<string, GardenView>;
+  readonly featuredHandles: readonly string[];
+  readonly hostedEvents: readonly HostedEventItem[];
   readonly exhibits: readonly Exhibit[];
+}
+
+/** Formats an event start timestamp (`ms`) into a compact local date label. */
+export function formatEventDateLabel(ms: number, tz?: string): string {
+  if (!Number.isFinite(ms) || ms <= 0) return "";
+  try {
+    return new Intl.DateTimeFormat("zh-CN", {
+      ...(tz ? { timeZone: tz } : {}),
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(ms);
+  } catch {
+    return new Date(ms).toISOString().slice(0, 10);
+  }
+}
+
+/** Resolves the active featured handle list signed by a current coordinator or curator. */
+export function resolveFeaturedHandles(records: readonly Item<FeaturedRecord>[], city: CityView): readonly string[] {
+  const allowed = new Set<string>([...(city.holders?.coordinator ?? []), ...(city.holders?.curator ?? [])]);
+  let winner: Item<FeaturedRecord> | undefined;
+  for (const r of records) {
+    if (!allowed.has(r.by)) continue;
+    if (!winner || r.at > winner.at || (r.at === winner.at && r.cid > winner.cid)) {
+      winner = r;
+    }
+  }
+  if (!winner) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of winner.body.handles) {
+    const clean = raw.trim().toLowerCase();
+    if (!clean || seen.has(clean)) continue;
+    seen.add(clean);
+    out.push(clean);
+  }
+  return out;
 }
 
 /** Whether two values read the same: plain data, maps and sets, compared by what they hold. */

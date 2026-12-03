@@ -1,4 +1,4 @@
-import type { ContactKind, Source } from "@pol/app-kit";
+import type { ArchiveMaterialItem, ContactKind, MaterialChannel, Source, TapeQuote } from "@pol/app-kit";
 
 declare module "cordis" {
   interface Context {
@@ -22,14 +22,7 @@ export interface Run {
   readonly href?: string;
 }
 
-/**
- * One block of a page. `type` is one of V0.2's kinds: paragraph, heading,
- * bulletListItem, numberedListItem, checkListItem, quote, toggle, codeBlock,
- * image, video, pageLink, divider, bookmark, table, stamps, cities,
- * channels, programs. Text blocks have `content`; the rest have `props`.
- * An image in a draft has `src` (a data: URL on this device); once published
- * it has `media`, the CID the file service gave for it.
- */
+/** One block of a page. */
 export interface Block {
   readonly id: string;
   readonly type: string;
@@ -142,6 +135,126 @@ export interface FileRef {
   readonly size: number;
 }
 
+/** Portrait-aware crop focal point percentages (`0..100`) for exhibition vitrine cards. */
+export interface CoverFocal {
+  readonly x: number;
+  readonly y: number;
+}
+
+/** Lightweight static vitrine snapshot eliminating blank exhibition cards before iframe hydration. */
+export interface CoverSnap {
+  readonly bg: string;
+  readonly ink: string;
+  readonly accent?: string;
+  readonly kicker?: string;
+  readonly headline: string;
+  readonly subline?: string;
+  readonly coverCid?: string;
+}
+
+/** One long-form article authored in the Garden Studio and baked into static `/<slug>/index.html`. */
+export interface StudioArticle {
+  readonly id: string;
+  readonly slug: string;
+  readonly date: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly html: string;
+  readonly enabled: boolean;
+}
+
+/** One curation entry (from Archive channels or picked materials) baked into the static site. */
+export interface StudioCurationItem {
+  readonly ref: string;
+  readonly title: string;
+  readonly url?: string;
+  readonly excerpt?: string;
+  readonly cid?: string;
+  readonly mime?: string;
+}
+
+/** Personal curation collection managed in Garden Studio and baked into static `/index.html`. */
+export interface StudioCuration {
+  readonly id: string;
+  readonly title: string;
+  readonly note: string;
+  readonly enabled: boolean;
+  readonly channelRef?: string;
+  readonly items: readonly StudioCurationItem[];
+}
+
+/** Per-event display override and toggle state for hosted city events in the static site. */
+export interface StudioEventOverride {
+  readonly enabled: boolean;
+  readonly title?: string;
+  readonly place?: string;
+  readonly date?: string;
+  readonly note?: string;
+}
+
+/** A conversation message in the AI Garden Studio left stream. */
+export interface StudioTurn {
+  readonly id: string;
+  readonly role: "user" | "ai";
+  readonly text: string;
+  readonly at: number;
+  readonly canUndo?: boolean;
+}
+
+/** Profile text headings rendered and inline-edited on the static personal site. */
+export interface StudioProfile {
+  readonly name: string;
+  readonly kicker: string;
+  readonly tagline: string;
+  readonly secArticlesTitle: string;
+  readonly secCurationsTitle: string;
+  readonly secEventsTitle: string;
+}
+
+/** Device-local AI static studio state persisted in `ctx.data` (`garden/studio`). */
+export interface StudioDraft {
+  readonly v: 1;
+  readonly styleId: string;
+  readonly styleLabel: string;
+  readonly styleDna: string;
+  readonly bg: string;
+  readonly ink: string;
+  readonly accent: string;
+  readonly homeTemplate: string;
+  readonly postTemplate: string;
+  readonly externalHtml?: string;
+  readonly profile: StudioProfile;
+  readonly textOverrides: Readonly<Record<string, string>>;
+  readonly articles: readonly StudioArticle[];
+  readonly curations: readonly StudioCuration[];
+  readonly eventOverrides: Readonly<Record<string, StudioEventOverride>>;
+  readonly turns: readonly StudioTurn[];
+  readonly mediaFiles: Readonly<Record<string, FileRef>>;
+  readonly coverFocal: CoverFocal;
+  readonly coverCid?: string;
+  readonly rev: number;
+  readonly pubRev: number | null;
+}
+
+/** Folded city event where the current user is creator or co-host, ready to toggle into the static site. */
+export interface HostedEventItem {
+  readonly id: string;
+  readonly title: string;
+  readonly date: string;
+  readonly startMs: number;
+  readonly place: string;
+  readonly note: string;
+  readonly enabled: boolean;
+}
+
+/** Input payload for AI bespoke static site generation. */
+export interface StudioGenerateInput {
+  readonly prompt: string;
+  readonly inspireDna?: string;
+  readonly inspireAuthor?: string;
+  readonly materialsText?: string;
+}
+
 /** One published version of a site, as V0.2's lib/garden.js siteOf gave it. */
 export interface Published {
   /** The version: the CID of its site/index record. */
@@ -204,6 +317,10 @@ export interface Exhibit {
   /** Sandboxed static webpage entry URL when kind === "static". */
   readonly uploadSrc?: string;
   readonly resident: boolean;
+  readonly featured?: boolean;
+  readonly coverFocal?: CoverFocal;
+  readonly coverSnap?: CoverSnap;
+  readonly styleDna?: string;
 }
 
 /** A site/index record as V0.2's views know a version (`site/tree`): enough to tell which form is shown and to show it again. */
@@ -266,104 +383,94 @@ export interface SiteFile {
 /** The parts of the guided tour: one for the editor, one for the uploaded page. */
 export type GuideMode = "editor" | "upload";
 
-/** What the person and the city's garden are now, as the app last read them from this device. A part that did not change keeps its reference. */
+/** What the person and the city's garden are now, as the app last read them from this device. */
 export interface Garden {
-  /** The person on this device (a DID); empty with no identity unlocked. */
   readonly me: string;
-  /** What the person's site is called in addresses when they have no name: their DID. */
   readonly short: string;
-  /** Whether the person's records have been read once. */
   readonly read: boolean;
-  /** The person's name in the city (/@name); "" with none. A person publishes only with one: it is the site's address. */
   readonly handle: string;
-  /** Whether the person may publish here: residents and visitors with a claimed @name may both publish. */
   readonly hosted: boolean;
-  /** The person's host storage quota and usage, when known. */
   readonly space: SpaceInfo | null;
-  /** Publishing is under way. */
   readonly busy: boolean;
+  readonly aiBusy: boolean;
+  readonly aiAvailable: boolean;
+  readonly canFeature: boolean;
+  readonly featuredHandles: readonly string[];
+  readonly hostedEvents: readonly HostedEventItem[];
+  readonly archiveMaterials: readonly ArchiveMaterialItem[];
+  readonly privateMaterials: readonly ArchiveMaterialItem[];
+  readonly materialChannels: readonly MaterialChannel[];
+  readonly studioCanUndo: boolean;
+  readonly studioCanRedo: boolean;
   readonly shown: Shown;
-  /** The last version published from the editor, not taken down. */
   readonly pub: Published | null;
-  /** The newest version the person signed. */
   readonly mine: Published | Unpublished | null;
-  /** Every version, newest first. */
   readonly versions: readonly Version[];
-  /** The uploaded sites the person published, newest first, and the newest. */
   readonly uploads: readonly Tree[];
   readonly lastUpload: Tree | null;
-  /** Whether publishing would sign a new card. */
   readonly cardChanged: boolean;
-  /** The versions signed (every one: pol delivers what was written here by itself; one not delivered says so, Published.pending). */
   readonly sent: ReadonlySet<string>;
-  /** What the proof blocks show for the person. */
   readonly proofs: Proofs;
-  /** Each person whose garden was read, the person on this device among them. */
   readonly people: ReadonlyMap<string, GardenView>;
-  /** Every active published webpage in the city (residents and visitors alike), newest first, for the exhibition hall. */
   readonly exhibits: readonly Exhibit[];
-  /** The media type of each file known, by CID. */
   readonly types: ReadonlyMap<string, string>;
-  /** Bookmark blocks whose card is being asked for. */
   readonly looking: ReadonlySet<string>;
-  /** Whether a link's card can be asked for: a resident, in a city that runs the link service. */
   readonly canLook: boolean;
-  /** This device's settings (folded blocks, opened pages, hints closed, the AI tool picked). */
   readonly pref: Readonly<Record<string, unknown>>;
 }
 
 export interface GardenModel {
   readonly sources: {
     readonly draft: Source<Draft>;
+    readonly studio: Source<StudioDraft>;
     readonly garden: Source<Garden>;
-    /** The parts of the tour still to be shown on this device, space-separated ("editor upload"). */
     readonly guide: Source<string>;
   };
-  /** Changes the draft at once; changes with the same `key` within a second are one step of undo. */
   change(fn: (draft: Draft) => Draft, key?: string): Promise<void>;
-  /** Where the caret is, asked at each step of undo, and given back when that step is undone. */
   setHere(where: (() => Where) | null): Promise<void>;
   undo(onWhere?: (where: Where) => void): Promise<boolean>;
   redo(onWhere?: (where: Where) => void): Promise<boolean>;
-  /** Puts another draft in (imported), on top of the one published; undo brings this one back. Refuses what is not a draft. */
   swapIn(next: unknown): Promise<void>;
-  /** Back to the last version published, or to a new site's template. */
   clearDraft(): Promise<void>;
-  /** Puts a version's content into the draft; publishing it makes it the newest. */
   useVersion(id: string): Promise<boolean>;
-  /** Another device published, and this one changed the draft too: take that version; this one's changes stay in undo. */
   takeTheirs(): Promise<void>;
-  /** The words a new site's template starts with, in the person's language; a draft untouched since it was made from the template is made again with them. */
   templateWords(words: TemplateWords): Promise<void>;
   setPref(key: string, value: unknown): Promise<void>;
   startGuide(): Promise<void>;
   finishGuide(mode: GuideMode): Promise<void>;
 
-  /** Reads again what is published, from this device. */
+  /** Activates city event and archive material projections when entering the AI Garden Studio. */
+  openStudio(): Promise<void>;
+  /** Updates the AI static studio state at once with undo grouping by `key`. */
+  changeStudio(fn: (studio: StudioDraft) => StudioDraft, key?: string): Promise<void>;
+  /** Undoes the last AI static studio turn or text edit. */
+  studioUndo(): Promise<boolean>;
+  /** Redoes a previously undone AI static studio turn or text edit. */
+  studioRedo(): Promise<boolean>;
+  /** Generates or updates the bespoke static site templates via `svc.ai` (or foundational local fallback when requested). */
+  generateStudioSite(input: StudioGenerateInput): Promise<void>;
+  /** Bakes the current AI static studio state into pure static `/index.html` and `/<slug>/index.html` files and publishes them. */
+  publishStudioSite(): Promise<PublishResult>;
+  /** Imports external `.html` / `.zip` static files into the AI static studio for preview, inline text editing, and publishing. */
+  importStudioFiles(files: readonly SiteFile[]): Promise<void>;
+  /** Updates the city's featured garden handles (`garden/featured`, office holders only). */
+  setFeatured(handles: readonly string[]): Promise<void>;
+  /** Loads timestamped quotes for an Archive audio material item. */
+  loadTapeQuotes(itemId: string): Promise<readonly TapeQuote[]>;
+
   load(): Promise<void>;
-  /** Signs the draft: its pages, the site's index and, when it changed, the card. Throws in source words. */
   publish(): Promise<PublishResult>;
-  /** pol delivers what waits by itself: reads again and says whether every version is kept. */
   send(): Promise<boolean>;
-  /** Takes the site down: a version that says off, and its pages removed. */
   unpublish(plot?: string): Promise<boolean>;
-  /** Shows again a version taken down. */
   reshow(id: string): Promise<void>;
   showForm(kind: "garden" | "static"): Promise<void>;
-  /** Takes a name in the city (garden/name, first come first served); the city's host has to say yes, so it needs the network. */
   takeName(name: string): Promise<void>;
-  /** Who holds a name: the person, someone, no one, or the city's host could not be asked. */
   resolve(name: string): Promise<Named>;
 
-  /** Keeps a file's bytes on this device at once and returns the name a page refers to it by (a CID). */
   keep(bytes: Uint8Array, type: string): Promise<string>;
-  /** A bookmark's title, summary and site name from the link service. No picture: nothing fetches it for the person. */
   fillCard(id: string, url: string, again?: boolean): Promise<void>;
-  /** A picture taken from a link: refused (the link service names a picture, nothing fetches its bytes). */
   imageFrom(url: string): Promise<{ readonly src: string; readonly w: number; readonly h: number }>;
-  /** Publishes a folder of files (or a single HTML) as an uploaded static site at /@name. */
   uploadSite(files: readonly SiteFile[], plot?: string): Promise<void>;
 
-  /** The site at /@name (or a specific historical version), read from this device once the host or local records name its holder. */
   open(name: string, versionId?: string): Promise<Opened>;
 }

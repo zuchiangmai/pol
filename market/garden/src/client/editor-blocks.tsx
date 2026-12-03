@@ -6,7 +6,7 @@ import type { Env, T } from "./face.ts";
 import { Eye } from "./icons.tsx";
 import * as D from "./lib/blocks.ts";
 import { brandOf } from "./lib/brands.ts";
-import { focused, insertPlain, markEmpty } from "./lib/caret.ts";
+import { focused, insertPlain, markEmpty } from "./lib/tiptap-inline.ts";
 import { BrandIcon, Proof } from "./site.tsx";
 
 export function Plain({
@@ -81,7 +81,7 @@ export function Plain({
       }}
       onPaste={(e) => {
         e.preventDefault();
-        insertPlain(e.clipboardData.getData("text/plain") || "");
+        insertPlain(ref.current, e.clipboardData.getData("text/plain") || "");
       }}
     />
   );

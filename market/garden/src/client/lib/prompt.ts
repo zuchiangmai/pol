@@ -1,6 +1,6 @@
 import type { T } from "../face.ts";
 
-export const PROMPT_TOOLS = ["codex", "claude-desktop", "claude-terminal", "claude-web", "chatgpt", "gemini", "other"] as const;
+const PROMPT_TOOLS = ["codex", "claude-desktop", "claude-terminal", "claude-web", "chatgpt", "gemini", "other"] as const;
 export type PromptTool = (typeof PROMPT_TOOLS)[number];
 export function promptTool(value: unknown): PromptTool {
   return PROMPT_TOOLS.find((tool) => tool === value) || "codex";

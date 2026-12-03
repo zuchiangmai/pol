@@ -9435,6 +9435,514 @@
     {
       "s": "撤下后将从展厅隐去，他人无法访问；历史版本仍会保留。",
       "en": "Unpublishing hides this from the gallery so others can’t view it. Previous versions are kept."
+    },
+    {
+      "s": "精选",
+      "en": "Featured"
+    },
+    {
+      "s": "照这种感觉做",
+      "en": "Create in this vibe"
+    },
+    {
+      "s": "精选排位",
+      "en": "Featured Order"
+    },
+    {
+      "s": "已更新精选花园排位",
+      "en": "Featured gardens updated."
+    },
+    {
+      "s": "精选花园排位",
+      "en": "Featured Gardens"
+    },
+    {
+      "s": "勾选的个人花园将排在展厅前列，并展示「精选」标识。",
+      "en": "Selected gardens appear first in the hall with a Featured badge."
+    },
+    {
+      "s": "设为精选",
+      "en": "Feature"
+    },
+    {
+      "s": "保存中…",
+      "en": "Saving…"
+    },
+    {
+      "s": "保存精选",
+      "en": "Save Featured"
+    },
+    {
+      "s": "素材来源",
+      "en": "Material sources"
+    },
+    {
+      "s": "公共档案馆",
+      "en": "City Archive"
+    },
+    {
+      "s": "我的私密素材",
+      "en": "My Private Items"
+    },
+    {
+      "s": "仅自己可见的录音、笔记与图片素材",
+      "en": "Recordings, notes, and images visible only to you"
+    },
+    {
+      "s": "专题筛选",
+      "en": "Filter by collection"
+    },
+    {
+      "s": "全部专题",
+      "en": "All collections"
+    },
+    {
+      "s": "按日期",
+      "en": "By date"
+    },
+    {
+      "s": "清除日期",
+      "en": "Clear date"
+    },
+    {
+      "s": "按活动或记录日期筛选",
+      "en": "Filter by event or record date"
+    },
+    {
+      "s": "搜索素材",
+      "en": "Search materials"
+    },
+    {
+      "s": "搜索标题或正文…",
+      "en": "Search title or text…"
+    },
+    {
+      "s": "全部标签",
+      "en": "All tags"
+    },
+    {
+      "s": "全部类型",
+      "en": "All types"
+    },
+    {
+      "s": "音频",
+      "en": "Audio"
+    },
+    {
+      "s": "图片",
+      "en": "Images"
+    },
+    {
+      "s": "视频",
+      "en": "Videos"
+    },
+    {
+      "s": "文件",
+      "en": "Files"
+    },
+    {
+      "s": "笔记",
+      "en": "Notes"
+    },
+    {
+      "s": "链接",
+      "en": "Links"
+    },
+    {
+      "s": "私密",
+      "en": "Private"
+    },
+    {
+      "s": "正在读取录音摘句…",
+      "en": "Loading transcript quotes…"
+    },
+    {
+      "s": "档案馆暂无可引用素材",
+      "en": "No items in the City Archive yet"
+    },
+    {
+      "s": "暂无个人私密素材",
+      "en": "No private items yet"
+    },
+    {
+      "s": "文字已写回静态页",
+      "en": "Text saved to static page."
+    },
+    {
+      "s": "新写的一篇随笔",
+      "en": "Untitled Essay"
+    },
+    {
+      "s": "一句话概括这篇文章…",
+      "en": "A one-line summary for this essay…"
+    },
+    {
+      "s": "在这里写正文，保存与发布时自动烘焙为纯静态页面。",
+      "en": "Write your essay here. It bakes into a pure static page when saved and published."
+    },
+    {
+      "s": "纯静态花园已发布",
+      "en": "Static garden published."
+    },
+    {
+      "s": "已导入图片并自动对齐人像焦点",
+      "en": "Image imported with portrait focal point aligned."
+    },
+    {
+      "s": "已导入静态网页，可直接点击右侧文字微调",
+      "en": "Static webpage imported. Click any text on the right to edit."
+    },
+    {
+      "s": "未能从 PDF 中提取到可识别文字",
+      "en": "No readable text could be extracted from this PDF."
+    },
+    {
+      "s": "已在本机提取 PDF 文本，原文件不会上传",
+      "en": "Extracted PDF text locally on this device; raw file is not uploaded."
+    },
+    {
+      "s": "已导出纯静态网站压缩包",
+      "en": "Exported static site archive (.zip)."
+    },
+    {
+      "s": "提示词已复制",
+      "en": "Prompt copied."
+    },
+    {
+      "s": "查看生成的纯静态页",
+      "en": "Preview pure static page"
+    },
+    {
+      "s": "导出整站静态 .zip",
+      "en": "Export static site (.zip)"
+    },
+    {
+      "s": "上传文件夹",
+      "en": "Upload folder"
+    },
+    {
+      "s": "已加入对话素材",
+      "en": "Added to chat materials."
+    },
+    {
+      "s": "精选策展集",
+      "en": "Curated Collection"
+    },
+    {
+      "s": "已加入策展并烘焙进静态预览",
+      "en": "Added to curations and baked into static preview."
+    },
+    {
+      "s": "写文章",
+      "en": "Write"
+    },
+    {
+      "s": "展开左栏",
+      "en": "Show sidebar"
+    },
+    {
+      "s": "专注写字",
+      "en": "Focus mode"
+    },
+    {
+      "s": "预览尺寸",
+      "en": "Preview size"
+    },
+    {
+      "s": "桌面",
+      "en": "Desktop"
+    },
+    {
+      "s": "手机",
+      "en": "Mobile"
+    },
+    {
+      "s": "撤回",
+      "en": "Undo"
+    },
+    {
+      "s": "对话与内容模块",
+      "en": "Chat & Content Modules"
+    },
+    {
+      "s": "返回预览",
+      "en": "Back to preview"
+    },
+    {
+      "s": "内容模块",
+      "en": "Content modules"
+    },
+    {
+      "s": "AI 对话",
+      "en": "AI Chat"
+    },
+    {
+      "s": "文章",
+      "en": "Articles"
+    },
+    {
+      "s": "策展",
+      "en": "Curations"
+    },
+    {
+      "s": "活动",
+      "en": "Events"
+    },
+    {
+      "s": "已载入 @{author} 的排版气质（不复制其私人文字与照片）",
+      "en": "Loaded layout vibe from @{author} (without copying personal text or photos)"
+    },
+    {
+      "s": "宣纸水系舆图与朱印手卷",
+      "en": "Xuan Paper River Atlas & Seal"
+    },
+    {
+      "s": "海平线日照倒影与深海夜读",
+      "en": "Solar Horizon & Deep Sea"
+    },
+    {
+      "s": "生命刻度仪与几何细胞切片",
+      "en": "Chronometer & Cellular Grid"
+    },
+    {
+      "s": "七成建筑留白与极简铭牌",
+      "en": "Architectural Negative Space"
+    },
+    {
+      "s": "视觉与动效由 AI 按你的个人气质生成纯静态网页；右侧画布上的任何文字点击即可原地修改，无需调用 AI。",
+      "en": "Visual craft and motion are generated as pure static pages by AI; click any text on the right canvas to edit in place without calling AI."
+    },
+    {
+      "s": "撤回上一版",
+      "en": "Undo last version"
+    },
+    {
+      "s": "当前已连接 AI 服务，也可复制提示词到外部 Claude Code / Codex 生成 .html 或 .zip 拖回。",
+      "en": "AI service connected. You can also copy the prompt to Claude Code or Codex and drop back .html or .zip."
+    },
+    {
+      "s": "当前离线或未配置城邦 AI：可一键复制提示词去外部 AI 工具生成，完成后拖回 .html 或 .zip。",
+      "en": "Offline or city AI unavailable: copy the prompt to an external AI tool and drop back .html or .zip."
+    },
+    {
+      "s": "在 {tool} 中打开",
+      "en": "Open in {tool}"
+    },
+    {
+      "s": "每篇文章自动烘焙为独立纯静态子页面",
+      "en": "Each article bakes into its own pure static subpage"
+    },
+    {
+      "s": "写新文章",
+      "en": "New article"
+    },
+    {
+      "s": "隐藏",
+      "en": "Hidden"
+    },
+    {
+      "s": "编辑全文",
+      "en": "Edit article"
+    },
+    {
+      "s": "删除文章",
+      "en": "Delete article"
+    },
+    {
+      "s": "勾选展示，右侧画布可直接点击修改策展按语",
+      "en": "Toggle to display; click notes on the right canvas to edit in place"
+    },
+    {
+      "s": "选素材建策展",
+      "en": "Pick items"
+    },
+    {
+      "s": "来自档案馆专题，共 {n} 条记录",
+      "en": "From Archive collection ({n} items)"
+    },
+    {
+      "s": "尚未添加策展。可从档案馆挑选录音、文章或专题生成你的个人策展单。",
+      "en": "No curations yet. Pick recordings, notes, or collections from the Archive."
+    },
+    {
+      "s": "{n} 条目",
+      "en": "{n} items"
+    },
+    {
+      "s": "删除策展",
+      "en": "Delete curation"
+    },
+    {
+      "s": "自动读取你在本城主持的活动，开启即可烘焙进纯静态首页",
+      "en": "Events you host in this city appear automatically; toggle to bake onto your home page"
+    },
+    {
+      "s": "暂无你主持的活动记录。在「活动」应用发起或联席主持后会自动出现在这里。",
+      "en": "No hosted events yet. Events you host or co-host will appear here automatically."
+    },
+    {
+      "s": "移除素材",
+      "en": "Remove attachment"
+    },
+    {
+      "s": "发资料或说想要什么感觉（视觉效果由 AI 量身生成）…",
+      "en": "Drop notes or describe the vibe you want (AI crafts bespoke visuals)…"
+    },
+    {
+      "s": "给 AI 的建站要求",
+      "en": "Instructions for AI site design"
+    },
+    {
+      "s": "档案馆/Pod",
+      "en": "Archive/Pod"
+    },
+    {
+      "s": "PDF 简历",
+      "en": "PDF Resume"
+    },
+    {
+      "s": "导入 HTML",
+      "en": "Import HTML"
+    },
+    {
+      "s": "生成中…",
+      "en": "Generating…"
+    },
+    {
+      "s": "纯静态个人网站画布",
+      "en": "Pure static personal site canvas"
+    },
+    {
+      "s": "个人网站静态预览",
+      "en": "Personal site static preview"
+    },
+    {
+      "s": "内容/对话",
+      "en": "Modules/Chat"
+    },
+    {
+      "s": "跟 AI 说怎么改视觉…",
+      "en": "Tell AI how to restyle…"
+    },
+    {
+      "s": "从档案馆或个人库引用素材",
+      "en": "Attach from Archive or Private Library"
+    },
+    {
+      "s": "挑选素材新建策展",
+      "en": "Pick items for a new curation"
+    },
+    {
+      "s": "已选 {n} 条素材",
+      "en": "{n} selected"
+    },
+    {
+      "s": "生成策展",
+      "en": "Create curation"
+    },
+    {
+      "s": "加入对话",
+      "en": "Attach to chat"
+    },
+    {
+      "s": "加入策展",
+      "en": "Add to curations"
+    },
+    {
+      "s": "纯静态公开页预览",
+      "en": "Pure static public page preview"
+    },
+    {
+      "s": "静态首页",
+      "en": "Static home"
+    },
+    {
+      "s": "返回工作台",
+      "en": "Back to studio"
+    },
+    {
+      "s": "在这里开始写正文…",
+      "en": "Start writing…"
+    },
+    {
+      "s": "回到首页预览",
+      "en": "Back to home preview"
+    },
+    {
+      "s": "文章排版",
+      "en": "Formatting"
+    },
+    {
+      "s": "二级标题",
+      "en": "Heading 2"
+    },
+    {
+      "s": "三级标题",
+      "en": "Heading 3"
+    },
+    {
+      "s": "粗体",
+      "en": "Bold"
+    },
+    {
+      "s": "斜体",
+      "en": "Italic"
+    },
+    {
+      "s": "删除线",
+      "en": "Strikethrough"
+    },
+    {
+      "s": "引用",
+      "en": "Blockquote"
+    },
+    {
+      "s": "无序列表",
+      "en": "Bullet list"
+    },
+    {
+      "s": "有序列表",
+      "en": "Numbered list"
+    },
+    {
+      "s": "代码块",
+      "en": "Code block"
+    },
+    {
+      "s": "分隔线",
+      "en": "Divider"
+    },
+    {
+      "s": "查看静态文章页",
+      "en": "View static post"
+    },
+    {
+      "s": "短地址",
+      "en": "Slug"
+    },
+    {
+      "s": "日期",
+      "en": "Date"
+    },
+    {
+      "s": "文章标题…",
+      "en": "Article title…"
+    },
+    {
+      "s": "文章标题",
+      "en": "Article title"
+    },
+    {
+      "s": "一句话摘要（显示在静态首页卡片上）…",
+      "en": "One-line summary shown on the home page…"
+    },
+    {
+      "s": "文章摘要",
+      "en": "Article summary"
+    },
+    {
+      "s": "仅协调员或策展人可设置精选花园",
+      "en": "Only coordinators or curators can feature gardens"
     }
   ],
   "clock": [

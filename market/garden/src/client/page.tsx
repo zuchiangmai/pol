@@ -5,17 +5,19 @@ import { type Answer, type Ask, type Env, type GardenProps, type SheetAsk, useGa
 import { Hall } from "./hall.tsx";
 import { pageOf } from "./lib/blocks.ts";
 import { Sheets } from "./sheets.tsx";
+import { Studio } from "./studio.tsx";
 import { StudioBar } from "./studio-bar.tsx";
-import { Upload } from "./upload.tsx";
 import "@pol/ui-kit/kiln.css";
 import "./read.css";
 import "./themes.css";
 import "./garden.css";
 
 export function GardenPage(props: GardenProps): ReactNode {
-  const { sub, t, go, toast, useApps, useDraft, useGarden, useCity, useFile, useKeyboard, leaveStroll, renderFactorySlot } = props;
+  const { sub, t, go, toast, useApps, useDraft, useStudio, useGarden, useCity, useFile, useKeyboard, leaveStroll, renderFactorySlot } =
+    props;
   const face = props;
   const draft = useDraft((d) => d);
+  const studio = useStudio((s) => s);
   const g = useGarden((x) => x);
   const city = useCity((c) => c);
   const appTitle = useApps((apps) => apps.find((a) => a.name === "garden")?.title ?? t("花园", { $ctx: "应用名：花园，一个人的网站" }));
@@ -55,6 +57,7 @@ export function GardenPage(props: GardenProps): ReactNode {
     face,
     g,
     draft,
+    studio,
     appTitle,
     ui,
     uiActions,
@@ -95,7 +98,7 @@ function View({
   const { draft: d } = env;
   const [a = "", b = ""] = (sub || "").split("/");
   if (!a) return <Hall env={env} />;
-  if (a === "upload") return <Upload env={env} openCard={openCard} />;
+  if (a === "studio" || a === "upload") return <Studio env={env} openCard={openCard} />;
   if (!env.g.read && d.rev === 0) {
     return (
       <div className="frame dr-studio">
