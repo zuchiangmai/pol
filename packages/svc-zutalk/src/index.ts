@@ -4,7 +4,7 @@ import { ConfigIssue, field, fields } from "@pol/boot/config";
 import type { Storage } from "@pol/host";
 import type {} from "@pol/host/cities";
 import type {} from "@pol/host/records";
-import { cityKeys, followKey, isWho, KeyState, operatedCity, readKey, usageBook, whoField } from "@pol/svc-kit";
+import { CityServiceHub, cityKeys, followKey, isWho, KeyState, operatedCity, readKey, usageBook, whoField } from "@pol/svc-kit";
 import { Cid, decode, hasRole, heldAt, type Json, resolvePath, toJson, type Value, type ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
 import { description } from "./contract.ts";
@@ -349,6 +349,8 @@ export function apply(ctx: Context, config: Config): void {
   const store = cityKeys(root, city);
   const sttKeys = bindCityKey(ctx, store, "stt", config.sonioxKeyEnv);
   const aiKeys = bindCityKey(ctx, store, "ai", config.aiKeyEnv);
+  const hub = new CityServiceHub({ root, city, timeoutMs: Math.max(config.timeoutMs, 60_000), warn: (msg) => logger.warn(msg) });
+  hub.bindContext(ctx);
 
   const coordinatorHolders = (): string[] => {
     const state = ctx.cities.state(city);
@@ -377,6 +379,7 @@ export function apply(ctx: Context, config: Config): void {
       city,
       sttKeys,
       aiKeys,
+      hub,
       usage,
       is: (asker, who) => isWho(ctx, city, asker, who),
       maySignGrant,

@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { rmSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { Readable } from "node:stream";
-import { asArray, asObject, int, type KeyState, ProviderError, providerJson, timedFetch } from "@pol/svc-kit";
+import { asArray, asObject, type CityServiceHub, int, type KeyState, ProviderError, providerJson, timedFetch } from "@pol/svc-kit";
 import type { ValueMap } from "@pol/zu";
 
 const MAX_TOKENS = 120_000;
@@ -374,12 +374,35 @@ async function runDeepSeekJson(opts: {
   readonly aiBase: string;
   readonly aiModel: string;
   readonly aiKeys: KeyState;
+  readonly hub?: CityServiceHub;
   readonly system: string;
   readonly user: string;
   readonly schema: Record<string, unknown>;
   readonly timeoutMs: number;
   readonly fetcher: typeof fetch;
 }): Promise<{ model: string; json: Record<string, unknown> }> {
+  const systemPrompt = `${opts.system}\nReturn strictly valid JSON matching this schema: ${JSON.stringify(opts.schema)}`;
+  if (opts.hub && opts.hub.aiChain("fast").length > 0) {
+    const res = await opts.hub.chat({
+      slot: "fast",
+      json: true,
+      maxTokens: 4_096,
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: opts.user },
+      ],
+    });
+    const cleaned = res.text.trim().startsWith("```") ? res.text.trim().replace(/^```(?:json)?\s*|\s*```$/g, "") : res.text.trim();
+    try {
+      const parsed: unknown = JSON.parse(cleaned);
+      const obj = asObject(parsed);
+      if (!obj) throw new ProviderError(res.provider, 502, `${res.provider} returned non-object JSON`);
+      return { model: res.model, json: obj };
+    } catch (err) {
+      if (err instanceof ProviderError) throw err;
+      throw new ProviderError(res.provider, 502, `${res.provider} returned malformed JSON`);
+    }
+  }
   const dsKey = opts.aiKeys.need("DeepSeek");
   const url = `${trimBase(opts.aiBase)}/chat/completions`;
   const baseBody: Record<string, unknown> = {
@@ -387,7 +410,7 @@ async function runDeepSeekJson(opts: {
     messages: [
       {
         role: "system",
-        content: `${opts.system}\nReturn strictly valid JSON matching this schema: ${JSON.stringify(opts.schema)}`,
+        content: systemPrompt,
       },
       { role: "user", content: opts.user },
     ],
@@ -438,6 +461,7 @@ export async function generateTitlesWithAi(
     readonly aiBase: string;
     readonly aiModel: string;
     readonly aiKeys: KeyState;
+    readonly hub?: CityServiceHub;
     readonly timeoutMs: number;
     readonly fetcher: typeof fetch;
   },
@@ -518,6 +542,7 @@ export async function translateBatchWithAi(
     readonly aiBase: string;
     readonly aiModel: string;
     readonly aiKeys: KeyState;
+    readonly hub?: CityServiceHub;
     readonly timeoutMs: number;
     readonly fetcher: typeof fetch;
   },

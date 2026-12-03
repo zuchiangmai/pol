@@ -50,6 +50,7 @@ export const KINDS = {
     "@pol/devdir",
     "@pol/svc-ai",
     "@pol/svc-art",
+    "@pol/svc-config",
     "@pol/svc-echo",
     "@pol/svc-geo",
     "@pol/svc-link",

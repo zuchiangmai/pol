@@ -10,6 +10,7 @@ import {
   asFailure,
   asObject,
   bearerProber,
+  CityServiceHub,
   int,
   isWho,
   type KeyState,
@@ -23,6 +24,7 @@ import {
   probeMsField,
   provider,
   providerJson,
+  resolveSttChain,
   SvcFailure,
   timedFetch,
   type UsageBook,
@@ -398,12 +400,30 @@ export function apply(ctx: Context, config: Config): void {
     root,
     city,
   });
+  const hub = new CityServiceHub({ root, city });
+  hub.bindContext(ctx);
+  const dynamicTranscriber: Transcriber = {
+    get provider() {
+      const target = resolveSttChain(hub.routes(), (p) => hub.hasUsableKey(p))[0] ?? hub.routes().stt;
+      return target.provider === "groq" ? "Groq" : target.provider === "openai" ? "OpenAI" : "Soniox";
+    },
+    get model() {
+      const target = resolveSttChain(hub.routes(), (p) => hub.hasUsableKey(p))[0] ?? hub.routes().stt;
+      return target.model || config.model;
+    },
+    async transcribe(audio, mime, langs, fallbackKey) {
+      const target = resolveSttChain(hub.routes(), (p) => hub.hasUsableKey(p))[0] ?? hub.routes().stt;
+      const model = target.provider === "soniox" ? target.model : config.model;
+      const key = hub.keyOf("soniox") ?? fallbackKey;
+      return soniox(config.base, model, { waitMs: config.waitMs, pollMs: config.pollMs }).transcribe(audio, mime, langs, key);
+    },
+  };
   ctx.svc.provide(
     city,
     sttProvider({
       config,
       keys,
-      transcriber: soniox(config.base, config.model, { waitMs: config.waitMs, pollMs: config.pollMs }),
+      transcriber: dynamicTranscriber,
       async open(cid) {
         const held = await ctx.records.openBlob(cid);
         return held && fileAudio(held);

@@ -7,6 +7,7 @@ import {
   asArray,
   asFailure,
   asObject,
+  type CityServiceHub,
   type KeyState,
   type Provider,
   provider,
@@ -83,6 +84,7 @@ export interface ZutalkProviderOptions {
   readonly city: string;
   readonly sttKeys: KeyState;
   readonly aiKeys: KeyState;
+  readonly hub?: CityServiceHub;
   readonly usage?: UsageBook;
   is(asker: string | undefined, who: Who): boolean;
   maySignGrant(by: string, at: number): boolean;
@@ -252,9 +254,11 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
 
   sweepTmp(now());
 
+  const hasAi = (): boolean => aiKeys.key !== undefined || (opts.hub !== undefined && opts.hub.aiChain("fast").length > 0);
+
   const hasAccess = (asker: string | undefined): boolean => {
     if (asker === undefined) return false;
-    if (sttKeys.key === undefined && aiKeys.key === undefined) {
+    if (sttKeys.key === undefined && !hasAi()) {
       return is(asker, "coordinator");
     }
     if (is(asker, config.who)) return true;
@@ -299,7 +303,7 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
           left: bal.left,
           ...dailyReport(asker, nowMs),
           sttReady: sttKeys.key !== undefined,
-          aiReady: aiKeys.key !== undefined,
+          aiReady: hasAi(),
         };
       },
 
@@ -532,7 +536,7 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
 
       async titles(input, ctx) {
         const asker = ctx.asker ?? "";
-        aiKeys.need("DeepSeek");
+        if (!hasAi()) aiKeys.need("AI");
         const excerpt = typeof input.excerpt === "string" ? input.excerpt.trim() : "";
         if (!excerpt) throw new SvcFailure("bad", "excerpt is empty");
         const maxMs = Number(input.maxMs ?? 0);
@@ -558,6 +562,7 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
                 aiBase: config.aiBase,
                 aiModel: config.aiModel,
                 aiKeys,
+                ...(opts.hub ? { hub: opts.hub } : {}),
                 timeoutMs: Math.max(config.timeoutMs, 30_000),
                 fetcher,
               },
@@ -573,7 +578,7 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
 
       async translate(input, ctx) {
         const asker = ctx.asker ?? "";
-        aiKeys.need("DeepSeek");
+        if (!hasAi()) aiKeys.need("AI");
         const into = asStrings(input.into, 4, 16);
         if (into.length === 0) throw new SvcFailure("bad", "into languages required");
 
@@ -648,6 +653,7 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
                 aiBase: config.aiBase,
                 aiModel: config.aiModel,
                 aiKeys,
+                ...(opts.hub ? { hub: opts.hub } : {}),
                 timeoutMs: Math.max(config.timeoutMs, 60_000),
                 fetcher,
               },

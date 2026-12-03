@@ -9,6 +9,7 @@ import {
   asObject,
   balanceOf,
   bearerProber,
+  CityServiceHub,
   isWho,
   type KeyState,
   type KeyStore,
@@ -21,6 +22,7 @@ import {
   probeMsField,
   provider,
   providerJson,
+  resolveArtChain,
   SvcFailure,
   timedFetch,
   type UsageBook,
@@ -354,17 +356,58 @@ export function apply(ctx: Context, config: Config): void {
     timer.unref?.();
     return () => clearInterval(timer);
   }, "art sweep");
+  const hub = new CityServiceHub({ root, city, timeoutMs: config.timeoutMs });
+  hub.bindContext(ctx);
+  const dynamicIllustrator: Illustrator = {
+    get provider() {
+      const target = resolveArtChain(hub.routes(), (p) => hub.hasUsableKey(p))[0] ?? hub.routes().art;
+      return target.provider === "openai" ? "OpenAI" : "OpenRouter";
+    },
+    get model() {
+      const target = resolveArtChain(hub.routes(), (p) => hub.hasUsableKey(p))[0] ?? hub.routes().art;
+      return target.model || config.model;
+    },
+    async draw(req, fallbackKey) {
+      const target = resolveArtChain(hub.routes(), (p) => hub.hasUsableKey(p))[0];
+      if (target?.provider === "openai") {
+        const key = hub.keyOf("openai");
+        if (key) {
+          const res = await timedFetch(
+            "OpenAI",
+            fetch,
+            "https://api.openai.com/v1/images/generations",
+            {
+              method: "POST",
+              headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
+              body: JSON.stringify({ model: target.model, prompt: req.prompt, n: 1, response_format: "b64_json", user: req.user }),
+            },
+            config.timeoutMs,
+          );
+          const first = asObject(asArray(asObject(await providerJson("OpenAI", res))?.data)?.[0]);
+          const b64 = typeof first?.b64_json === "string" ? first.b64_json : "";
+          if (!b64) throw new ProviderError("OpenAI", 502, "the answer has no picture");
+          const bytes = new Uint8Array(Buffer.from(b64, "base64"));
+          const mime = imageType(bytes);
+          if (!mime) throw new ProviderError("OpenAI", 502, "the answer is not a PNG, JPEG or WebP picture");
+          return { bytes, mime };
+        }
+      }
+      const model = target?.provider === "openrouter" ? target.model : config.model;
+      const key = hub.keyOf("openrouter") ?? fallbackKey;
+      return openrouter(config.base, model, {
+        resolution: config.resolution,
+        timeoutMs: config.timeoutMs,
+        maxBytes: config.maxBytes,
+      }).draw(req, key);
+    },
+  };
   ctx.svc.provide(
     city,
     artProvider({
       config,
       city,
       keys,
-      illustrator: openrouter(config.base, config.model, {
-        resolution: config.resolution,
-        timeoutMs: config.timeoutMs,
-        maxBytes: config.maxBytes,
-      }),
+      illustrator: dynamicIllustrator,
       keep: async (picture) => drawn.put(picture.bytes, Date.now()),
       usage,
       is: (asker, who) => isWho(ctx, city, asker, who),
