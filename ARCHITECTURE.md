@@ -18,10 +18,10 @@ Projection units + deriveKept() (ctx.projections)      └── /.well-known/zu
 Local store (ctx.store, OPFS SQLite) ◀─ ctx.link ─▶ Host sync & verify (Ed25519 + DRISL)
 ```
 
-- **Local-first.** Keys and the primary record store live on the device; the host syncs, relays, and indexes public records. Device boot never waits on the network (`apps/cli/test/offline.test.ts`).
-- **One truth.** Signed Zu records (`header` + DRISL `body`, addressed by CID) hold all durable state (`view = f(records)`).
-- **One bridge.** The device talks to the host only through `ctx.link` over `/.well-known/zu-*`. Host services on `zu-svc` (re-read on `pol/svc`) appear on the device as `ctx["svc.<name>"]`.
-- **No special kernel.** Both trees load every row through Cordis plugins and layered config patches.
+- **Local-first.** Keys and records live on the device; the host syncs, relays, and indexes public records. Boot never waits on the network (`apps/cli/test/offline.test.ts`).
+- **One truth.** Signed Zu records (`header` + DRISL `body`, by CID) hold all durable state (`view = f(records)`).
+- **One bridge.** Device-to-host HTTP passes solely through `ctx.link` (`/.well-known/zu-*`). Host `zu-svc` services (re-read on `pol/svc`) appear as `ctx["svc.<name>"]`.
+- **No special kernel.** Both trees load every row via Cordis plugins and JSON config patches.
 
 ## Data path
 
@@ -100,17 +100,17 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 
 | Row / package | Key | Role |
 |---|---|---|
-| `@pol/device/keys` | `ctx.keys` | Ed25519 identity, signing, `me/box` self-sealing (only signer on device) |
+| `@pol/device/keys` | `ctx.keys` | Ed25519 identity, sync `pol.keyring.did` boot hint, signing, `me/box` self-sealing (only signer on device) |
 | `@pol/device/link` | `ctx.link` | Single HTTP gate to the city host: timeouts, retry, `up`/`retrying`/`down` |
 | `@pol/device/store` | `ctx.store` | OPFS SQLite Worker RPC, `current` range index, `local_seq` delta fanout, `freeze` handover, disposable `views.db`, sigs, `store/batch`, `sealed` |
 | `@pol/device/sync` | `ctx.sync` | Per-`(account, city)` Web Locks leader, follower forwarding, paging, `zu-diff`, `zu-live`, write queue |
 | `@pol/device/files` | `ctx.files` | Local-first blob cache, upload queue, CID lookup |
-| `@pol/device/projections` | `ctx.projections` | `store/batch` unit fold registry; `<= 2 MiB` snapshots in `views.db`, `deltaSince` catch-up, idle TTL eviction |
+| `@pol/device/projections` | `ctx.projections` | `store/batch` unit folds; `<= 2 MiB` `views.db` snapshots + OPFS pre-WASM checkpoints, immediate local-write flush, soft idle TTL eviction |
 | `@pol/device/city` | `ctx.city` | City governance fold and `closed` card (`now`, `refresh`, `settled`, `source`); folds locally on boot before host sync |
 | `@pol/device/clock`, `random` | `ctx.clock`, `ctx.random` | Time (`now`, `zone`, `day`, `pause`), single-alarm kernel `EventQueue` (`scheduleAt`, `advanceBy`), and random bytes for compartments |
 | `@pol/device/data` | `ctx.data` | Encrypted device-only key/value store (isolated per group, e.g. `health`) |
 | `@pol/device/services`, `env`, `host-link`, `confirm`, `registration` | `ctx.*` | Service bridge table, local env vars, host service discovery, sign confirm, PLC re-registration |
-| `@pol/apps` (`apps`, `roster`) | `ctx.apps` | Installed app roster, permission cover check, cross-device `me/box` sync |
+| `@pol/apps` (`apps`, `roster`) | `ctx.apps` | Installed app roster, primary-route boot mount, SW idle pre-mount, permission cover check, cross-device `me/box` sync |
 | `@pol/views` | `ctx.views` | Declarative data-tree slot host for third-party Worker plugins (`app.page` and granted companion slots) |
 | `@pol/places` | `ctx.places` | Multi-city DID list, background isolated city sync groups, route prefixes |
 | `@pol/pod` | `ctx.pod` | Personal Pod `SortedBTree` table driver (`defineTable`), first-city anchor, `.car`/disk portability |
@@ -131,29 +131,29 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 - **Sync.** `ctx.sync` diffs ranges via `zu-diff` (`bootKickMs` delay on boot), pulls missing CIDs via `rasl` or `zu-recs`, verifies sigs locally, and commits per batch; `zu-live` carries records or wakes fetches.
 - **Errors.** Host/link errors carry `word` (`busy`, `offline`, `timeout`, `stale`, `full`, `big`, `auth`, `deny`, `bad`, `none`, `broken`, `closed`) and `step` (`wait`, `again`, `you`, `no`, `bug`).
 - **Private sync.** `me/box` slots seal under `VaultKeyring` (`kv` + naming secret) wrapped via `age` (`keychain`) to `#zu-*` and recovery keys; hosts gate `me/*` reads to the owner.
-- **Aux storage failover & hints.** `OpfsAuxClient` (`keys`, `data`, `files`, `did`) elects one Web Locks leader per store and fails over to IndexedDB on frozen-tab lock timeout; mutable stores reconcile dirty IndexedDB writes (`idb_dirty`) atomically before Worker `ready`, and `localStorage` negative-cache hints (`pol.keyring.hint`) are never written on thrown or `degraded()` reads.
+- **Aux storage failover & hints.** `OpfsAuxClient` (`keys`, `data`, `files`, `did`) elects one Web Locks leader per store and fails over to IndexedDB on lock timeout; mutable stores reconcile `idb_dirty` writes before Worker `ready`, and `pol.keyring.hint` negative hints skip thrown or `degraded()` reads.
 
 ## Sandboxes and grants
 
-- **Two-tier isolation (no SES).** Kernel rows get real `ctx`. `pol`-shipped apps load as dynamic ES modules via `bundle-page/src/modules.ts` under `[no-market-ambient]` AST gates; third-party apps run in Worker sandboxes over `MessagePort` with preemptive `terminate()`.
+- **Two-tier isolation (no SES).** Kernel rows get real `ctx`. `pol` apps load as dynamic ES modules via `bundle-page/src/modules.ts` under `[no-market-ambient]`; third-party apps run in Worker sandboxes over `MessagePort` with preemptive `terminate()`.
 - **Explicit facade.** `boot/src/sandbox/facade.ts` exposes `effect`, `on`/`once` (`APP_EVENTS`), `provide("model.<ownName>", …)` (`pol` apps), `provide("domain.<name>", …)`, and `inject` services via `[appSurface]`, blocking `Context`/`Fiber`/`Service`/`CryptoKey` leaks.
 - **Row-level grants.** Permissions live on `intercept` (`keys.types`, `data.read/write`, `files.write`, `near.topics`, `slots`), checked via `grantOf(this.ctx, service)`.
-- **Auto-update gate.** `@pol/apps` updates silently only when agreed grants cover the new listing (`covers.ts`), else stays on `waiting`.
-- **Single-circle plugins.** Only `pol` apps provide `model.<name>` and `src/client/` UI; third-party apps emit data trees into `app.page` and granted companion slots (`@pol/ui-kit/tree`, bridged by `@pol/ui-tree`).
+- **Auto-update gate.** `@pol/apps` updates silently only when agreed grants cover the new listing (`covers.ts`), else stays `waiting`.
+- **Single-circle plugins.** Only `pol` apps provide `model.<name>` and `src/client/` UI; third-party apps emit data trees into `app.page` and granted companion slots (`@pol/ui-kit/tree`, `@pol/ui-tree`).
 
 ## UI slots and styles
 
-- **Dsh bridge.** Only `@pol/ui` imports `@deepseek-ai/dsh-client-*`. Slot types merge into dsh's `SlotMap` so the compiler checks slot names, child slots, hooks, and props.
-- **Lazy app UI.** `@pol/apps` mounts `app-<id>-ui` (`@pol-market/<name>/client`, `inject: ["model.<name>"]`) only when installed and in `pageModules`; uninstalling removes both.
-- **CSS layers.** Packages import their own CSS (`apps/web` holds no page stylesheets). Shared layers declare `@layer tokens, base, v02, parts;`; package CSS stays unlayered to win regardless of chunk order.
+- **Dsh bridge.** Only `@pol/ui` imports `@deepseek-ai/dsh-client-*`. Slot types merge into dsh's `SlotMap`. Client slot entries stay synchronous (no `React.lazy`/`Suspense`); deferred routes swap registrations after background `import()`.
+- **Instant-Shell & App-Shell-First.** Non-root opens dismiss `#landing` at `0 ms`. `@pol/apps` mounts the primary route app during boot (`app-<id>-ui`, `inject: ["model.<name>"]`) and pre-mounts desktop apps on idle under SW; pages paint `city.bar`, `city.line`, and nav on frame 1 with `<SectionSkeleton>` inside unhydrated panes.
+- **CSS layers.** Packages import their own CSS (`apps/web` holds none). Shared sheets declare `@layer tokens, base, v02, parts;`; unlayered package CSS wins regardless of chunk order.
 
 ## Extension seams
 
 | Goal | Hook |
 |---|---|
-| `pol`-shipped workshop app | `market/<name>/` manifest, `src/index.ts` (`ctx.provide("model.<name>", …)`), `src/client/` (`slots.register`), `bundle-page/src/modules.ts` entries |
-| Third-party workshop app | `market/<name>/` manifest, `src/index.ts` (`views.register("app.page", …)` via `@pol/app-kit/tree`; see `market/README.md`) |
-| Durable state | Record schema in `src/` (or `app-kit/src/kinds/` if shared) + pure projection `Unit` |
+| `pol`-shipped workshop app | `market/<name>/` manifest, `src/index.ts` (`provide("model.<name>", …)`), `src/client/` (`slots.register`), `bundle-page/src/modules.ts` |
+| Third-party workshop app | `market/<name>/` manifest, `src/index.ts` (`views.register("app.page", …)` via `@pol/app-kit/tree`; `market/README.md`) |
+| Durable state | Record schema in `src/` (or `app-kit/src/kinds/`) + pure projection `Unit` |
 | Host service | Contract in `packages/contract/src/svc/<name>.ts`, `ctx.svc.provide` on host, `svc.<name>` on device |
 | Device capability | Device plugin exposing `[appSurface]` and checking `grantOf(this.ctx, name)` |
 | Page or overlay | Register in `main` or `shell.overlay` (`ctx.slots.register`) and claim route via `ctx.layout.page` |

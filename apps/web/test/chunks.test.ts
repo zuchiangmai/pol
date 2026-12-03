@@ -8,6 +8,7 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 const WEB = join(import.meta.dirname, "..");
 const out = mkdtempSync(join(tmpdir(), "pol-web-chunks-"));
 let chunks: Rolldown.OutputChunk[] = [];
+const buildWarnings: { readonly code?: string | undefined; readonly message: string }[] = [];
 
 beforeAll(async () => {
   const mode = process.env.NODE_ENV;
@@ -16,7 +17,15 @@ beforeAll(async () => {
     await build({
       configFile: join(WEB, "vite.config.ts"),
       logLevel: "silent",
-      build: { outDir: out, emptyOutDir: true },
+      build: {
+        outDir: out,
+        emptyOutDir: true,
+        rolldownOptions: {
+          onwarn(warning) {
+            buildWarnings.push({ code: warning.code, message: warning.message });
+          },
+        },
+      },
       plugins: [
         {
           name: "test-chunks",
@@ -199,4 +208,11 @@ test("chunks find one another through the page's import map, never by another ch
 test("built sw.js carries a deterministic release stamp so browser update checks detect every release", () => {
   const builtSw = readFileSync(join(out, "sw.js"), "utf8");
   expect(builtSw).toMatch(/^self\.__POL_RELEASE__ = "[0-9a-f]{16}";\n/);
+});
+
+test("build emits zero INEFFECTIVE_DYNAMIC_IMPORT warnings so lazy chunks stay cleanly separated", () => {
+  const ineffective = buildWarnings
+    .filter((w) => w.code === "INEFFECTIVE_DYNAMIC_IMPORT" || w.message.includes("INEFFECTIVE_DYNAMIC_IMPORT"))
+    .map((w) => w.message);
+  expect(ineffective).toEqual([]);
 });

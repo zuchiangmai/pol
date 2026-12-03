@@ -46,7 +46,7 @@ import type { DataSpaceHandle } from "./data.ts";
 import { DID_DB, type DidCacheConfig, deviceResolver, didCacheField, openDidStore } from "./did-cache.ts";
 import { removeOpfsRecordDir } from "./idb-migrate.ts";
 import { deleteIndexedDb, noteOpened, pageLocks, pageStorage, sweepIdle } from "./kept-names.ts";
-import { type NextStep, sentenceOf, stepOf } from "./link.ts";
+import { type NextStep, sentenceOf, stepOf } from "./link-error.ts";
 import { type MultiTabCoordEnv, mayKeepOpfs } from "./opfs-db.ts";
 import {
   type Backend,

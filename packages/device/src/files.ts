@@ -7,7 +7,7 @@ import { type Context, Service } from "cordis";
 import { type FileDb, isCopy, openFileDb, type StoredFile } from "./file-db.ts";
 import { grantedList, grantOf } from "./grant.ts";
 import { deleteIndexedDb, isPublicCopy, noteOpened, pageLocks, pageStorage, sweepIdle } from "./kept-names.ts";
-import { LinkError, type NextStep, sentenceOf, stepOf } from "./link.ts";
+import { LinkError, type NextStep, sentenceOf, stepOf } from "./link-error.ts";
 import { idbLockName } from "./record-db.ts";
 import { removeOpfsAuxDir } from "./sqlite-aux.ts";
 import { VERSION } from "./version.ts";

@@ -1,9 +1,10 @@
 import { appSurface } from "@pol/boot/sandbox";
-import type { ServiceFailure } from "@pol/contract/app";
 import { argsOf, type Cid, type Description, retOf, type ValueMap, valueProblem } from "@pol/zu";
 import { type Context, type Fiber, Service } from "cordis";
-import { LinkError } from "./link.ts";
+import { ServiceError } from "./link-error.ts";
 import { VERSION } from "./version.ts";
+
+export { ServiceError };
 
 declare module "cordis" {
   interface Context {
@@ -11,26 +12,6 @@ declare module "cordis" {
   }
   interface Events {
     "services/changed"(name: string): void;
-  }
-}
-
-/**
- * A call that did not succeed. `word` (also `err`, as specs/svc.md names it)
- * says why: the service's own word, or one of the link's (`offline`,
- * `timeout`, `auth` when the host wants to know who asks). `step` says what
- * happens next; `message` is for the person, `detail` for whoever repairs it.
- */
-export class ServiceError extends LinkError implements ServiceFailure {
-  override name = "ServiceError";
-  readonly service: string;
-  readonly call: string;
-  readonly err: string;
-
-  constructor(service: string, call: string, word: string, status: number, detail: string) {
-    super(word, status, detail);
-    this.service = service;
-    this.call = call;
-    this.err = word;
   }
 }
 

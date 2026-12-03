@@ -55,11 +55,11 @@ export interface BulletinModel {
 - **Actions**: async functions throwing canonical refusal strings via `refusal(...)`, translated at the UI boundary with `withSaid`.
 - **Local-first**: offline writes succeed locally with `pending: true` and render an unsent badge—never block writes when offline.
 - **Home-screen tile**: optional `tile` source (`{ waiting, label, unread }`); `@pol/ui/renderer` observes `model.<app>` directly and exposes `useTile(appName)` on the root scope.
-- **Model service & rollout compatibility**: `ctx.provide("model.<app>", model)` validates `sources` and the official app's name, providing Cordis service `model.<app>` on the app's fiber (or `domain.<name>` for shared read-only domain sources) until unmount. Because object and UI chunks load on demand, keep newly added snapshot fields optional; while the model service is still loading, the page renders `<PageSkeleton />` until ready.
+- **Model service & progressive shell**: `ctx.provide("model.<app>", model)` validates `sources` and the official app's name, providing Cordis service `model.<app>` on the app's fiber (or `domain.<name>` for shared read-only domain sources) until unmount. Keep newly added snapshot fields optional; while projection data is still hydrating, first-party pages render real `city.bar`, `city.line`, and navigation chrome on frame 1 with `<SectionSkeleton />` (`@pol/ui-kit/page-state`) inside the unhydrated content pane rather than returning `null` or replacing outer chrome with `<PageSkeleton />` (`check:ui`: `no-blank-page-gate`).
 
 ## Authoring the UI Plugin
 
-Export named `inject` and `apply` only from `src/client/index.ts`:
+Export named `inject` and `apply` only from `src/client/index.ts`. Slot registrations stay strictly synchronous per dsh: never use `React.lazy` or `<Suspense>` in `src/client/` (`check:ui`: `no-client-lazy-suspense`); when deferring a heavy shell route chunk, register a synchronous shell frame first and swap the `ctx.slots` registration once background `import()` resolves:
 
 ```ts
 export const inject = ["slots", "model.bulletin"];

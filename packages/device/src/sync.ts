@@ -22,7 +22,7 @@ import {
   type ValueMap,
 } from "@pol/zu";
 import { type Context, Service } from "cordis";
-import { LinkError, wordOfStatus } from "./link.ts";
+import { LinkError, wordOfStatus } from "./link-error.ts";
 import type { MultiTabCoordEnv, OpfsChannelLike } from "./opfs-db.ts";
 import type { Arrival, Entry, RecordQuery } from "./records.ts";
 import {

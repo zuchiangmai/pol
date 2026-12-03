@@ -349,6 +349,125 @@ function hasNullSuspenseFallback(ast: AstNode): boolean {
   return hit;
 }
 
+function hasClientLazyOrSuspense(ast: AstNode): boolean {
+  const imports = collectImportedBindings(ast);
+  const reactNamespaces = new Set<string>(["React"]);
+  for (const [local, info] of imports) {
+    if (info.source !== "react" || info.typeOnly) continue;
+    if (info.imported === "lazy" || info.imported === "Suspense") return true;
+    if (info.imported === "*" || info.imported === "default") reactNamespaces.add(local);
+  }
+  let hit = false;
+  walkAst(ast, (node) => {
+    if (hit) return;
+    if (node.type === "JSXOpeningElement") {
+      const name = node.name as AstNode | undefined;
+      if (name?.type === "JSXIdentifier" && name.name === "Suspense") {
+        hit = true;
+        return;
+      }
+      if (name?.type === "JSXMemberExpression") {
+        const obj = name.object as AstNode | undefined;
+        const prop = name.property as AstNode | undefined;
+        if (obj?.type === "JSXIdentifier" && reactNamespaces.has(obj.name as string) && prop?.name === "Suspense") {
+          hit = true;
+          return;
+        }
+      }
+    } else if (node.type === "MemberExpression") {
+      const prop = memberPropName(node);
+      if (prop === "lazy" || prop === "Suspense") {
+        const obj = unwrapExpr(node.object);
+        if (obj?.type === "Identifier" && reactNamespaces.has(obj.name as string)) hit = true;
+      }
+    }
+  });
+  return hit;
+}
+
+function walkOwnFunctionReturns(body: unknown, onReturn: (arg: unknown) => void): void {
+  if (!body || typeof body !== "object") return;
+  const root = body as AstNode;
+  if (root.type !== "BlockStatement") {
+    onReturn(root);
+    return;
+  }
+  const visit = (node: unknown): void => {
+    if (!node || typeof node !== "object") return;
+    if (Array.isArray(node)) {
+      for (const item of node) visit(item);
+      return;
+    }
+    const n = node as AstNode;
+    if (typeof n.type !== "string") return;
+    if (n.type === "FunctionDeclaration" || n.type === "FunctionExpression" || n.type === "ArrowFunctionExpression") return;
+    if (n.type === "ReturnStatement") {
+      onReturn(n.argument);
+      return;
+    }
+    for (const [k, v] of Object.entries(n)) {
+      if (k === "type" || k === "loc" || k === "range" || k === "start" || k === "end" || k === "parent") continue;
+      visit(v);
+    }
+  };
+  visit(root.body);
+}
+
+function functionReturnsNull(ast: AstNode, targetName?: string): boolean {
+  const body = (ast.body as unknown[] | undefined) ?? [];
+  let hit = false;
+  const matchesName = (name: unknown): boolean =>
+    typeof name === "string" && (targetName !== undefined ? name === targetName : name.endsWith("Page"));
+  const checkFn = (name: unknown, fnNode: AstNode | undefined): void => {
+    if (hit || !matchesName(name) || !fnNode) return;
+    walkOwnFunctionReturns(fnNode.body, (arg) => {
+      if (isNullLiteral(arg)) hit = true;
+    });
+  };
+  for (const raw of body) {
+    if (hit) break;
+    const stmt = raw as AstNode | undefined;
+    if (!stmt) continue;
+    const decl =
+      stmt.type === "ExportNamedDeclaration" || stmt.type === "ExportDefaultDeclaration" ? (stmt.declaration as AstNode | undefined) : stmt;
+    if (!decl) continue;
+    if (decl.type === "FunctionDeclaration") {
+      const id = decl.id as AstNode | undefined;
+      checkFn(id?.name, decl);
+    } else if (decl.type === "VariableDeclaration") {
+      const list = (decl.declarations as unknown[] | undefined) ?? [];
+      for (const item of list) {
+        const d = item as AstNode | undefined;
+        const id = d?.id as AstNode | undefined;
+        const init = unwrapExpr(d?.init);
+        if (init?.type === "ArrowFunctionExpression" || init?.type === "FunctionExpression") {
+          checkFn(id?.name, init);
+        }
+      }
+    }
+  }
+  return hit;
+}
+
+function usesWholePageSkeleton(ast: AstNode): boolean {
+  const imports = collectImportedBindings(ast);
+  const skelNames = new Set<string>(["PageSkeleton"]);
+  for (const [local, info] of imports) {
+    if (info.typeOnly) continue;
+    if (info.imported === "PageSkeleton") {
+      skelNames.add(local);
+      return true;
+    }
+  }
+  let hit = false;
+  walkAst(ast, (node) => {
+    if (hit || node.type !== "JSXOpeningElement") return;
+    const name = node.name as AstNode | undefined;
+    if (name?.type === "JSXIdentifier" && skelNames.has(name.name as string)) hit = true;
+  });
+  return hit;
+}
+
 function hasDataHomeAttr(ast: AstNode): boolean {
   let hit = false;
   walkAst(ast, (node) => {
@@ -943,6 +1062,51 @@ const RULES: readonly Rule[] = [
     breaks: (source) => {
       const ast = astOf(source);
       return ast ? hasNullSuspenseFallback(ast) : false;
+    },
+  },
+  {
+    id: "no-client-lazy-suspense",
+    item: "16",
+    says: "a client module uses React.lazy or Suspense instead of synchronous dsh slot registration",
+    fix: "register synchronous slot components via ctx.slots.register, or swap the slot registration after background import() resolves instead of React.lazy/Suspense",
+    applies: (path) => inClient(path) && !path.startsWith("market/health/"),
+    breaks: (source) => {
+      const ast = astOf(source);
+      return ast ? hasClientLazyOrSuspense(ast) : false;
+    },
+  },
+  {
+    id: "no-blank-page-gate",
+    item: "16",
+    says: "a first-party page returns null directly or replaces its outer shell chrome with whole-page PageSkeleton while loading",
+    fix: "render city.bar, city.line, and outer navigation chrome on frame 1 and place <SectionSkeleton /> from @pol/ui-kit/page-state inside the unhydrated content pane",
+    applies: (path) => inClient(path) && path.endsWith(".tsx") && !path.startsWith("market/health/"),
+    breaks: (source, all) => {
+      const ast = astOf(source);
+      if (!ast) return false;
+      if (source.path.endsWith("/page.tsx") && functionReturnsNull(ast)) return true;
+      const dir = pluginDirOf(source.path);
+      if (dir) {
+        const peers = all.filter((peer) => !peer.style && peer.path.startsWith(dir));
+        const byPath = new Map(peers.map((peer) => [peer.path, peer]));
+        for (const peer of peers) {
+          const peerAst = astOf(peer);
+          if (!peerAst) continue;
+          const imports = collectImportedBindings(peerAst);
+          for (const reg of mainRegistrationsOf(peerAst)) {
+            const compIdent = reg.component?.type === "Identifier" ? (reg.component.name as string) : undefined;
+            if (!compIdent) continue;
+            if (peer.path === source.path && functionReturnsNull(ast, compIdent)) return true;
+            const binding = imports.get(compIdent);
+            const target = binding ? resolveLocalPeer(peer.path, binding.source, byPath) : undefined;
+            if (target?.path === source.path && functionReturnsNull(ast, binding?.imported ?? compIdent)) return true;
+          }
+        }
+      }
+      if (workshopClient(source.path) || source.path.startsWith("packages/garden/src/client/")) {
+        return usesWholePageSkeleton(ast);
+      }
+      return false;
     },
   },
   {
