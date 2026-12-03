@@ -42,7 +42,7 @@
   {
     "file": "packages/client/ui-kit/src/material-picker.css",
     "rule": "undefined-ui-var",
-    "max": 37
+    "max": 35
   },
   {
     "file": "packages/client/ui-kit/src/material-picker.css",

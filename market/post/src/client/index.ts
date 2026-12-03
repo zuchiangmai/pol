@@ -6,10 +6,12 @@ import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import type { InsTheme, MediaAttachment, MediaOrigin, PostDraft, PostModel, ReplyEntry, SocialPlatform } from "../model.ts";
 import { mediaForPlatform } from "../model.ts";
+import { draftHasVideo } from "../video.ts";
 import { copyText, readFileBytes, renderCarouselPack, renderWaveQuoteJpeg } from "./cards.ts";
 import { type PostEventFace, PostNext, PostPromote } from "./event.tsx";
 import { type PostFace, type PostNames, PostPage, postUiStore } from "./page.tsx";
 import { SIGN_IN_PARAMS, type SignInReturn, signInFrom } from "./sign-in.ts";
+import { isLocalVideoFile, readPostVideo } from "./video.ts";
 
 /** Cordis dependencies injected by `@pol-market/post/client`. */
 export const inject = ["slots", "model.post"];
@@ -88,6 +90,7 @@ export function apply(ctx: Context): void {
     resolveUrl?: (cid: string, mime: string) => string | undefined,
   ): Promise<MediaAttachment[] | undefined> => {
     if (!draft.targets.some((tg) => tg.platform === "ins")) return undefined;
+    if (draftHasVideo(draft)) return undefined;
     const allAttached = draft.segments.flatMap((s) => s.media);
     if (
       allAttached.length > 0 &&
@@ -129,9 +132,24 @@ export function apply(ctx: Context): void {
     togglePinDraft: raw.togglePinDraft,
     setSlotTimes: raw.setSlotTimes,
     attachFile: async (file: File) => {
+      if (isLocalVideoFile(file)) {
+        const video = await readPostVideo(file);
+        const poster = video.poster
+          ? await raw.uploadMedia(video.poster.bytes, video.poster.mime, `${file.name} cover`, { origin: "local" }).catch(() => undefined)
+          : undefined;
+        return raw.uploadMedia(video.bytes, video.mime, file.name, {
+          origin: "local",
+          ...(poster ? { posterCid: poster.cid, posterMime: poster.mime } : {}),
+          ...(video.durationMs !== undefined ? { durationMs: video.durationMs } : {}),
+          ...(video.width !== undefined ? { width: video.width } : {}),
+          ...(video.height !== undefined ? { height: video.height } : {}),
+          size: video.bytes.byteLength,
+        });
+      }
       const { bytes, mime } = await readFileBytes(file);
       return raw.uploadMedia(bytes, mime, file.name, {
         origin: "local",
+        size: bytes.byteLength,
       });
     },
     saveCroppedMedia: (

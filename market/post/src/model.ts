@@ -37,9 +37,20 @@ export interface MediaAttachment {
   readonly alt?: string;
   readonly origin?: MediaOrigin;
   readonly fromRef?: string;
+  readonly posterCid?: string;
+  readonly posterMime?: string;
+  readonly durationMs?: number;
+  readonly width?: number;
+  readonly height?: number;
+  readonly size?: number;
   readonly originalCid?: string;
   readonly originalMime?: string;
   readonly variants?: Readonly<Partial<Record<SocialPlatform, MediaVariant>>>;
+}
+
+/** Whether `mime` names a video attachment (`video/*`). */
+export function isVideoMime(mime: string): boolean {
+  return mime.trim().toLowerCase().startsWith("video/");
 }
 
 export interface ThreadSegment {
@@ -273,6 +284,12 @@ interface ScheduleInput {
 interface UploadMediaOptions {
   readonly origin?: MediaOrigin;
   readonly fromRef?: string;
+  readonly posterCid?: string;
+  readonly posterMime?: string;
+  readonly durationMs?: number;
+  readonly width?: number;
+  readonly height?: number;
+  readonly size?: number;
 }
 
 /** A city event that switched 发布 on, as far as a draft about it needs. */

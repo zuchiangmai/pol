@@ -31,6 +31,12 @@ const MediaLocal = s.object({
   alt: s.optional(s.string(1000)),
   origin: s.optional(s.oneOf("archive", "pod", "local")),
   fromRef: s.optional(s.string(600)),
+  posterCid: s.optional(s.string(200)),
+  posterMime: s.optional(s.string(80)),
+  durationMs: s.optional(s.int()),
+  width: s.optional(s.int()),
+  height: s.optional(s.int()),
+  size: s.optional(s.int()),
   originalCid: s.optional(s.string(200)),
   originalMime: s.optional(s.string(80)),
   variants: s.optional(s.record(MediaVariantLocal)),
@@ -220,12 +226,19 @@ function cleanMediaItem(m: MediaAttachment): MediaAttachment {
   const variants = cleanVariants(m.variants);
   const originalCid = m.originalCid?.trim().slice(0, 200);
   const originalMime = m.originalMime?.trim().slice(0, 80);
+  const posterCid = m.posterCid?.trim().slice(0, 200);
+  const posterMime = m.posterMime?.trim().slice(0, 80);
   return {
     cid: m.cid,
     mime: m.mime,
     ...(m.alt !== undefined ? { alt: m.alt.slice(0, 1000) } : {}),
     ...(isMediaOrigin(m.origin) ? { origin: m.origin } : {}),
     ...(m.fromRef?.trim() ? { fromRef: m.fromRef.trim().slice(0, 600) } : {}),
+    ...(posterCid ? { posterCid, ...(posterMime ? { posterMime } : {}) } : {}),
+    ...(m.durationMs !== undefined && Number.isFinite(m.durationMs) && m.durationMs > 0 ? { durationMs: Math.round(m.durationMs) } : {}),
+    ...(m.width !== undefined && Number.isFinite(m.width) && m.width > 0 ? { width: Math.round(m.width) } : {}),
+    ...(m.height !== undefined && Number.isFinite(m.height) && m.height > 0 ? { height: Math.round(m.height) } : {}),
+    ...(m.size !== undefined && Number.isFinite(m.size) && m.size > 0 ? { size: Math.round(m.size) } : {}),
     ...(originalCid ? { originalCid, ...(originalMime ? { originalMime } : {}) } : {}),
     ...(variants ? { variants } : {}),
   };

@@ -1,0 +1,142 @@
+import { MAX_POST_VIDEO_BYTES } from "../video.ts";
+
+interface ReadPostVideo {
+  readonly bytes: Uint8Array;
+  readonly mime: string;
+  readonly width?: number;
+  readonly height?: number;
+  readonly durationMs?: number;
+  readonly poster?: {
+    readonly bytes: Uint8Array;
+    readonly mime: string;
+  };
+}
+
+const ISO_ATOMS: ReadonlySet<string> = new Set(["ftyp", "moov", "mdat", "wide", "free", "skip", "pnot", "pict", "uuid", "styp"]);
+
+const PROBE_TIMEOUT_MS = 3500;
+const POSTER_MAX_SIDE = 640;
+
+/** Whether `file` appears to be a video file by MIME type or filename extension. */
+export function isLocalVideoFile(file: Pick<File, "type" | "name">): boolean {
+  const mime = file.type.trim().toLowerCase();
+  if (mime.startsWith("video/")) return true;
+  return /\.(mp4|mov|m4v|webm)$/i.test(file.name);
+}
+
+function normalizedVideoMime(file: Pick<File, "type" | "name">): string | undefined {
+  const mime = (file.type.split(";")[0] ?? "").trim().toLowerCase();
+  if (mime === "video/mp4" || mime === "video/quicktime") return mime;
+  if (mime === "video/webm") return "video/webm";
+  const lower = file.name.toLowerCase();
+  if (lower.endsWith(".mp4") || lower.endsWith(".m4v")) return "video/mp4";
+  if (lower.endsWith(".mov")) return "video/quicktime";
+  if (lower.endsWith(".webm")) return "video/webm";
+  return undefined;
+}
+
+function hasIsoHeader(bytes: Uint8Array): boolean {
+  if (bytes.byteLength < 8) return false;
+  const atom = String.fromCharCode(bytes[4] ?? 0, bytes[5] ?? 0, bytes[6] ?? 0, bytes[7] ?? 0);
+  return ISO_ATOMS.has(atom);
+}
+
+async function capturePoster(video: HTMLVideoElement): Promise<{ readonly bytes: Uint8Array; readonly mime: string } | undefined> {
+  const vw = video.videoWidth;
+  const vh = video.videoHeight;
+  if (!vw || !vh || typeof document === "undefined") return undefined;
+  const scale = Math.min(1, POSTER_MAX_SIDE / Math.max(vw, vh));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(vw * scale));
+  canvas.height = Math.max(1, Math.round(vh * scale));
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return undefined;
+  try {
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise<Blob | null>((resolve) => {
+      if (typeof canvas.toBlob !== "function") {
+        resolve(null);
+        return;
+      }
+      canvas.toBlob((b) => resolve(b), "image/jpeg", 0.8);
+    });
+    if (!blob) return undefined;
+    return { bytes: new Uint8Array(await blob.arrayBuffer()), mime: "image/jpeg" };
+  } catch {
+    return undefined;
+  }
+}
+
+async function probeVideoMeta(file: Blob, mime: string): Promise<Omit<ReadPostVideo, "bytes" | "mime">> {
+  if (typeof document === "undefined" || typeof URL.createObjectURL !== "function") return {};
+  const video = document.createElement("video");
+  if (typeof video.canPlayType !== "function" || video.canPlayType(mime) === "") return {};
+  const url = URL.createObjectURL(file);
+  video.preload = "auto";
+  video.muted = true;
+  video.playsInline = true;
+  try {
+    const ready = await new Promise<boolean>((resolve) => {
+      let settled = false;
+      const finish = (ok: boolean): void => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        video.onloadeddata = null;
+        video.onloadedmetadata = null;
+        video.onseeked = null;
+        video.onerror = null;
+        resolve(ok);
+      };
+      const timer = setTimeout(() => finish(video.readyState >= 1), PROBE_TIMEOUT_MS);
+      video.onerror = () => finish(false);
+      video.onloadeddata = () => {
+        const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+        const target = dur > 0.2 ? Math.min(0.15, dur / 3) : 0;
+        if (target > 0 && video.currentTime === 0) {
+          video.onseeked = () => finish(true);
+          try {
+            video.currentTime = target;
+            return;
+          } catch {
+            finish(true);
+            return;
+          }
+        }
+        finish(true);
+      };
+      video.onloadedmetadata = () => {
+        if (video.readyState >= 2) video.onloadeddata?.(new Event("loadeddata"));
+      };
+      video.src = url;
+    });
+    if (!ready) return {};
+    const width = video.videoWidth > 0 ? video.videoWidth : undefined;
+    const height = video.videoHeight > 0 ? video.videoHeight : undefined;
+    const durationMs = Number.isFinite(video.duration) && video.duration > 0 ? Math.round(video.duration * 1000) : undefined;
+    const poster = await capturePoster(video);
+    return {
+      ...(width !== undefined && height !== undefined ? { width, height } : {}),
+      ...(durationMs !== undefined ? { durationMs } : {}),
+      ...(poster ? { poster } : {}),
+    };
+  } finally {
+    video.removeAttribute("src");
+    video.load?.();
+    URL.revokeObjectURL(url);
+  }
+}
+
+/** Validates a local short video file (`<= 50 MB`, MP4/MOV) and extracts dimensions, duration, and a poster JPEG offline. */
+export async function readPostVideo(file: File): Promise<ReadPostVideo> {
+  const mime = normalizedVideoMime(file);
+  if (!mime || (mime !== "video/mp4" && mime !== "video/quicktime")) {
+    throw new Error("目前仅支持 MP4 或 MOV 格式的短视频");
+  }
+  if (file.size === 0) throw new Error("无法读取该视频文件");
+  if (file.size > MAX_POST_VIDEO_BYTES) throw new Error("短视频体积过大，上限为 50 MB");
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (!hasIsoHeader(bytes)) throw new Error("无法识别该视频文件，请确认是有效的 MP4 或 MOV");
+  const meta = await probeVideoMeta(file, mime).catch(() => ({}));
+  return { bytes, mime, ...meta };
+}

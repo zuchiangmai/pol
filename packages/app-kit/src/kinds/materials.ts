@@ -11,7 +11,7 @@ import { type Take, Takes, type TranscriptFile } from "./tape.ts";
 import { parseHeld, v02FromHeld } from "./v02.ts";
 
 /** Supported Archive material kinds exposed to studio pickers. */
-export type MaterialKind = "image" | "audio" | "text" | "link" | "file";
+export type MaterialKind = "image" | "video" | "audio" | "text" | "link" | "file";
 
 /** Provenance bucket: public City Archive item or the resident's own private Archive item. */
 export type MaterialSource = "archive" | "private";
@@ -50,6 +50,11 @@ export interface ArchiveMaterialItem {
   readonly size?: number;
   readonly fileCid?: string;
   readonly fileMime?: string;
+  readonly posterCid?: string;
+  readonly posterMime?: string;
+  readonly width?: number;
+  readonly height?: number;
+  readonly durationMs?: number;
   readonly authorDid?: string;
   readonly authorNameOverride?: string;
   readonly channelRef?: string;
@@ -445,15 +450,15 @@ export function archiveMaterialsUnit(city: string, key = "archive.materials"): U
             const ctxInfo = resolveContext(itemRef, f.body.event);
             const isImg = f.body.kind === "image";
             const isVid = f.body.kind === "video";
-            const cid = isImg ? f.body.file.cid : f.body.cover?.cid;
-            const mime = isImg ? f.body.file.type : f.body.cover?.type;
+            const cid = isImg || isVid ? f.body.file.cid : f.body.cover?.cid;
+            const mime = isImg || isVid ? f.body.file.type : f.body.cover?.type;
             const auth = resolveAuthor(f.by, itemRef, f.body.sharer);
 
             archiveMaterials.push({
               id: `arc:${itemRef}`,
               ref: itemRef,
               source: "archive",
-              kind: isImg ? "image" : "file",
+              kind: isImg ? "image" : isVid ? "video" : "file",
               title: title || (isImg ? "活动配图" : isVid ? (f.body.file.name ?? "视频") : (f.body.file.name ?? "文档")),
               excerpt: about || title,
               ...(cid ? { cid } : {}),
@@ -461,6 +466,10 @@ export function archiveMaterialsUnit(city: string, key = "archive.materials"): U
               size: f.body.file.size,
               fileCid: f.body.file.cid,
               fileMime: f.body.file.type,
+              ...(isVid && f.body.cover?.cid ? { posterCid: f.body.cover.cid, posterMime: f.body.cover.type } : {}),
+              ...(f.body.w !== undefined ? { width: f.body.w } : {}),
+              ...(f.body.h !== undefined ? { height: f.body.h } : {}),
+              ...(f.body.dur !== undefined ? { durationMs: f.body.dur } : {}),
               ...auth,
               ...ctxInfo,
               at: f.at,
@@ -618,13 +627,13 @@ export function archiveMaterialsUnit(city: string, key = "archive.materials"): U
               const ctxInfo = resolveContext(itemRef, f.body.event);
               const isImg = f.body.kind === "image";
               const isVid = f.body.kind === "video";
-              const cid = isImg ? f.body.file.cid : f.body.cover?.cid;
-              const mime = isImg ? f.body.file.type : f.body.cover?.type;
+              const cid = isImg || isVid ? f.body.file.cid : f.body.cover?.cid;
+              const mime = isImg || isVid ? f.body.file.type : f.body.cover?.type;
               ownPrivateMaterials.push({
                 id: `priv:${itemRef}`,
                 ref: itemRef,
                 source: "private",
-                kind: isImg ? "image" : "file",
+                kind: isImg ? "image" : isVid ? "video" : "file",
                 title:
                   title || (isImg ? "不公开图片素材" : isVid ? (f.body.file.name ?? "不公开视频") : (f.body.file.name ?? "不公开文档")),
                 excerpt: about || "仅自己可见的档案素材",
@@ -633,6 +642,10 @@ export function archiveMaterialsUnit(city: string, key = "archive.materials"): U
                 size: f.body.file.size,
                 fileCid: f.body.file.cid,
                 fileMime: f.body.file.type,
+                ...(isVid && f.body.cover?.cid ? { posterCid: f.body.cover.cid, posterMime: f.body.cover.type } : {}),
+                ...(f.body.w !== undefined ? { width: f.body.w } : {}),
+                ...(f.body.h !== undefined ? { height: f.body.h } : {}),
+                ...(f.body.dur !== undefined ? { durationMs: f.body.dur } : {}),
                 authorDid: me,
                 ...ctxInfo,
                 at: f.at,

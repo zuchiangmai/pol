@@ -23,6 +23,7 @@ import {
   type DraftTarget,
   type EventDraftInput,
   type ExternalReceipt,
+  isVideoMime,
   type MaterialItem,
   type MaterialPrefs,
   type MediaAttachment,
@@ -64,6 +65,7 @@ import {
   resolveSocialGrants,
   socialGrantsUnit,
 } from "./units.ts";
+import { MAX_POST_IMAGE_BYTES, MAX_POST_VIDEO_BYTES, SOCIAL_UPLOAD_CHUNK_BYTES, validateDraftVideo } from "./video.ts";
 import { formatXPosts, measureXPost } from "./x-text.ts";
 
 type PostRequired = (typeof PAGE_SERVICES)[number] | "data" | "files" | "pod";
@@ -965,8 +967,27 @@ export function postStudio(ctx: PostCtx): PostModel {
         if (sent.has(m.cid)) continue;
         const bytes = await ctx.files.read(m.cid).catch(() => undefined);
         if (!bytes) continue;
-        if (bytes.byteLength > 5 * 1024 * 1024) throw refusal("单张配图不能超过 5 MB");
-        await svc.call("upload", { bytes, mime: m.mime });
+        const isVideo = isVideoMime(m.mime);
+        const maxBytes = isVideo ? MAX_POST_VIDEO_BYTES : MAX_POST_IMAGE_BYTES;
+        if (bytes.byteLength > maxBytes) {
+          throw refusal(isVideo ? "短视频不能超过 50 MB" : "单张配图不能超过 5 MB");
+        }
+        if (bytes.byteLength <= SOCIAL_UPLOAD_CHUNK_BYTES) {
+          await svc.call("upload", { bytes, mime: m.mime });
+        } else {
+          const uploadId = `up-${digestHex(`${platform}:${m.cid}:${bytes.byteLength}`)}`;
+          for (let offset = 0; offset < bytes.byteLength; offset += SOCIAL_UPLOAD_CHUNK_BYTES) {
+            const end = Math.min(bytes.byteLength, offset + SOCIAL_UPLOAD_CHUNK_BYTES);
+            await svc.call("upload", {
+              bytes: bytes.subarray(offset, end),
+              mime: m.mime,
+              uploadId,
+              offset,
+              total: bytes.byteLength,
+              done: end >= bytes.byteLength,
+            });
+          }
+        }
         sent.add(m.cid);
       }
     }
@@ -980,6 +1001,12 @@ export function postStudio(ctx: PostCtx): PostModel {
         throw refusal("第 {n} 段超出 X 字数上限（{used}/140 字）", { n: i + 1, used: metrics.cjkUsed, weight: metrics.weighted });
       }
     }
+  };
+
+  const assertVideoWithinLimits = (draft: PostDraft, platforms: readonly SocialPlatform[]): void => {
+    const issues = validateDraftVideo(draft, platforms);
+    const first = issues[0];
+    if (first) throw refusal(first.message);
   };
 
   const submitOne = async (
@@ -1074,10 +1101,15 @@ export function postStudio(ctx: PostCtx): PostModel {
           ? [
               {
                 cid: item.cid,
-                mime: item.mime ?? "image/jpeg",
+                mime: item.mime ?? (item.kind === "video" ? "video/mp4" : "image/jpeg"),
                 alt: item.title,
                 origin: item.source === "private" ? "pod" : "archive",
                 fromRef: item.ref,
+                ...(item.posterCid ? { posterCid: item.posterCid, ...(item.posterMime ? { posterMime: item.posterMime } : {}) } : {}),
+                ...(item.durationMs !== undefined ? { durationMs: item.durationMs } : {}),
+                ...(item.width !== undefined ? { width: item.width } : {}),
+                ...(item.height !== undefined ? { height: item.height } : {}),
+                ...(item.size !== undefined ? { size: item.size } : {}),
               },
             ]
           : [],
@@ -1166,6 +1198,11 @@ export function postStudio(ctx: PostCtx): PostModel {
         ...(alt ? { alt: alt.slice(0, 1000) } : {}),
         origin,
         ...(fromRef ? { fromRef } : {}),
+        ...(opts?.posterCid ? { posterCid: opts.posterCid, ...(opts.posterMime ? { posterMime: opts.posterMime } : {}) } : {}),
+        ...(opts?.durationMs !== undefined ? { durationMs: opts.durationMs } : {}),
+        ...(opts?.width !== undefined ? { width: opts.width } : {}),
+        ...(opts?.height !== undefined ? { height: opts.height } : {}),
+        size: opts?.size ?? bytes.byteLength,
       };
     },
 
@@ -1191,6 +1228,10 @@ export function postStudio(ctx: PostCtx): PostModel {
       }
       const ordered = [...chosen].sort((a, b) => SOCIAL_PLATFORMS.indexOf(a.platform) - SOCIAL_PLATFORMS.indexOf(b.platform));
       if (ordered.some((tg) => tg.platform === "x")) assertXWithinLimit(draft);
+      assertVideoWithinLimits(
+        draft,
+        ordered.map((tg) => tg.platform),
+      );
 
       const now = ctx.clock.now();
       const city = ctx.city.now().did;
@@ -1276,9 +1317,10 @@ export function postStudio(ctx: PostCtx): PostModel {
           }
         } catch (err) {
           const msg = messageOf(err);
+          const errorVal = troubleOf(err) === "offline" ? "offline" : msg.slice(0, 500);
           const targetHolder = target.owner === "delegated" ? (target.holder ?? account?.holder) : undefined;
           errors.push(`${label}: ${msg}`);
-          results.push({ platform: target.platform, label, ok: false, error: msg.slice(0, 500) });
+          results.push({ platform: target.platform, label, ok: false, error: errorVal });
           if (prev) outcomes.set(key, { ...prev, error: msg.slice(0, 500) });
           else if (scheduled)
             outcomes.set(key, {
@@ -1351,10 +1393,14 @@ export function postStudio(ctx: PostCtx): PostModel {
       if (runAt <= ctx.clock.now()) throw new Error("排期时间需要晚于当前时间");
 
       const before = new Map((draft.outcomes ?? []).map((o) => [targetKey(o), o]));
-      const hasPendingX = draft.targets.some(
-        (tg) => tg.platform === "x" && before.get(targetKey(tg))?.state !== "partial" && accountOf(platformsNow(), tg) !== undefined,
+      const pendingTargets = draft.targets.filter(
+        (tg) => before.get(targetKey(tg))?.state !== "partial" && accountOf(platformsNow(), tg) !== undefined,
       );
-      if (hasPendingX) assertXWithinLimit(draft);
+      if (pendingTargets.some((tg) => tg.platform === "x")) assertXWithinLimit(draft);
+      assertVideoWithinLimits(
+        draft,
+        pendingTargets.map((tg) => tg.platform),
+      );
 
       const targets: DraftTarget[] = [];
       const outcomes: TargetOutcome[] = [];

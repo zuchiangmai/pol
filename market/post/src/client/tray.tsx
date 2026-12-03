@@ -93,8 +93,8 @@ export function MaterialTray(props: MaterialTrayProps): ReactNode {
   const localUploadPane = (
     <>
       <button type="button" className="ps-local-drop" onClick={onPickLocalFile}>
-        <b>▣ {t("从本机选择照片配入第 #{n} 段", { n: segNum })}</b>
-        <span>{t("支持 PNG / JPEG / WebP，也可直接粘贴或拖拽图片到左侧段落框")}</span>
+        <b>▣ {t("从本机选择照片或短视频配入第 #{n} 段", { n: segNum })}</b>
+        <span>{t("支持 PNG / JPEG / WebP 图片，或 ≤ 50 MB 的 MP4 / MOV 短视频，也可直接拖拽到左侧段落框")}</span>
       </button>
 
       <div className="ps-pref-list">
@@ -200,12 +200,21 @@ export function MaterialTray(props: MaterialTrayProps): ReactNode {
                   </button>
                 ) : null}
               </>
+            ) : item.kind === "video" ? (
+              <>
+                <button type="button" className="ps-mat-btn primary" onClick={() => onInsertItem(item, "attach")}>
+                  ＋ {t("配入第 #{n} 段", { n: segNum })}
+                </button>
+                <button type="button" className="ps-mat-btn" onClick={() => onInsertItem(item, "append")}>
+                  ＋ {t("新段配视频")}
+                </button>
+              </>
             ) : (
               <button type="button" className="ps-mat-btn primary" onClick={() => onInsertItem(item, "attach")}>
                 ＋ {t("插入第 #{n} 段", { n: segNum })}
               </button>
             )}
-            {item.kind !== "image" ? (
+            {item.kind !== "image" && item.kind !== "video" ? (
               <button
                 type="button"
                 className="ps-mat-btn"
@@ -237,6 +246,7 @@ export function MaterialTray(props: MaterialTrayProps): ReactNode {
           allKinds: t("全部"),
           kindAudio: t("录音转写"),
           kindImage: t("图片"),
+          kindVideo: t("视频"),
           kindFile: t("文件"),
           kindText: t("手记"),
           kindLink: t("链接"),

@@ -1,7 +1,17 @@
 import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
 import type { SocialPlatform } from "@pol/contract/svc/social";
 import { asArray, asObject, ProviderError, providerJson, SvcFailure, timedFetch } from "@pol/svc-kit";
-import { MAX_SOCIAL_MEDIA_BYTES, type PendingAuthTable, type SocialAccount, type SocialCred, type SocialPostIn } from "./store.ts";
+import {
+  isIsoVideoBytes,
+  MAX_SOCIAL_MEDIA_BYTES,
+  MAX_SOCIAL_VIDEO_BYTES,
+  type PendingAuthTable,
+  type SocialAccount,
+  type SocialCred,
+  type SocialPostIn,
+} from "./store.ts";
+
+const isVideoMime = (mime: string): boolean => mime.trim().toLowerCase().startsWith("video/");
 
 export interface PublishedOut {
   readonly id: string;
@@ -279,6 +289,9 @@ export function bskyAdapter(env: AdapterEnv): SocialAdapter {
         let parentRef: { uri: string; cid: string } | undefined = initialRef;
 
         await inOrder(posts, out, async (post) => {
+          if ((post.media ?? []).some((m) => isVideoMime(m.mime))) {
+            throw new SvcFailure("refused", "Bluesky does not support direct video publishing");
+          }
           const images: Record<string, unknown>[] = [];
           for (const m of (post.media ?? []).slice(0, 4)) {
             const bytes = env.readBlob(m.cid);
@@ -492,6 +505,9 @@ export function farcasterAdapter(env: AdapterEnv): SocialAdapter {
       let parentHash: string | undefined = replyToId;
       const cleanChannel = channel?.replace(/^\/+/, "").trim();
       await inOrder(posts, out, async (post) => {
+        if ((post.media ?? []).some((m) => isVideoMime(m.mime))) {
+          throw new SvcFailure("refused", "Farcaster does not support direct video publishing");
+        }
         const embeds = (post.media ?? []).map((m) => ({
           url: `${cleanUrl(env.publicOrigin)}/.well-known/pol-social/media/${encodeURIComponent(m.cid)}.jpg`,
         }));
@@ -644,10 +660,30 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
   const uploadXMedia = async (token: string, item: { readonly cid: string; readonly mime: string }): Promise<string> => {
     const bytes = env.readBlob(item.cid);
     if (!bytes) throw new SvcFailure("bad", `missing media blob ${item.cid}`);
-    if (bytes.byteLength > MAX_SOCIAL_MEDIA_BYTES) throw new SvcFailure("big", "X image exceeds 5 MB limit");
-    const mime = item.mime || "image/jpeg";
-    const ext = mime === "image/png" ? "png" : mime === "image/webp" ? "webp" : mime === "image/gif" ? "gif" : "jpg";
-    const category = mime === "image/gif" ? "tweet_gif" : "tweet_image";
+    const rawMime = (item.mime || "image/jpeg").trim().toLowerCase();
+    const isVideo = isVideoMime(rawMime);
+    if (isVideo) {
+      if ((rawMime !== "video/mp4" && rawMime !== "video/quicktime") || !isIsoVideoBytes(bytes)) {
+        throw new SvcFailure("bad", "X video must be a valid MP4 or MOV file");
+      }
+      if (bytes.byteLength > MAX_SOCIAL_VIDEO_BYTES) throw new SvcFailure("big", "X video exceeds 50 MB limit");
+    } else if (bytes.byteLength > MAX_SOCIAL_MEDIA_BYTES) {
+      throw new SvcFailure("big", "X image exceeds 5 MB limit");
+    }
+    const mime = rawMime;
+    const ext = isVideo
+      ? mime === "video/quicktime"
+        ? "mov"
+        : "mp4"
+      : mime === "image/png"
+        ? "png"
+        : mime === "image/webp"
+          ? "webp"
+          : mime === "image/gif"
+            ? "gif"
+            : "jpg";
+    const category = isVideo ? "tweet_video" : mime === "image/gif" ? "tweet_gif" : "tweet_image";
+    const maxPolls = isVideo ? 60 : 6;
 
     const initRes = asObject(
       await callX("POST", "/2/media/upload/initialize", token, {
@@ -675,7 +711,7 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
     const finData = asObject(finRes?.data) ?? finRes;
     let proc = asObject(finData?.processing_info);
     let attempts = 0;
-    while (proc && (str(proc.state) === "pending" || str(proc.state) === "in_progress") && attempts < 6) {
+    while (proc && (str(proc.state) === "pending" || str(proc.state) === "in_progress") && attempts < maxPolls) {
       await pause(pollDelay);
       const stRes = asObject(await callX("GET", `/2/media/upload?command=STATUS&media_id=${encodeURIComponent(mediaId)}`, token));
       proc = asObject((asObject(stRes?.data) ?? stRes)?.processing_info);
@@ -769,8 +805,12 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
         const out: PublishedOut[] = [];
         let replyToId: string | undefined = initialReplyToId;
         await inOrder(posts, out, async (post) => {
+          const mediaSlice = (post.media ?? []).slice(0, 4);
+          if (mediaSlice.some((m) => isVideoMime(m.mime)) && mediaSlice.length > 1) {
+            throw new SvcFailure("bad", "X allows either 1 video or up to 4 images per post");
+          }
           const mediaIds: string[] = [];
-          for (const m of (post.media ?? []).slice(0, 4)) {
+          for (const m of mediaSlice) {
             mediaIds.push(await uploadXMedia(active.token, m));
           }
           const body: Record<string, unknown> = { text: post.text };
@@ -901,8 +941,8 @@ export function insAdapter(env: AdapterEnv): SocialAdapter {
     }
   };
 
-  const waitContainerReady = async (containerId: string, token: string): Promise<void> => {
-    for (let attempt = 0; attempt < 12; attempt++) {
+  const waitContainerReady = async (containerId: string, token: string, maxAttempts = 12): Promise<void> => {
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
       const info = asObject(
         await callGraph("GET", `/${encodeURIComponent(containerId)}`, {
           fields: "status_code,status",
@@ -1006,15 +1046,44 @@ export function insAdapter(env: AdapterEnv): SocialAdapter {
       const active = await ensureFreshInsCred(cred, saveCred);
       const media = posts.flatMap((p) => p.media ?? []).slice(0, 10);
       if (media.length === 0) {
-        throw new SvcFailure("bad", "Instagram requires at least one image or rendered card");
+        throw new SvcFailure("bad", "Instagram requires at least one image or video");
       }
       const mergedCaption = (caption ?? posts.map((p) => p.text).join("\n\n")).slice(0, 2200);
       const igId = encodeURIComponent(active.account.id);
       const imageUrlOf = (cid: string): string =>
         `${cleanUrl(env.publicOrigin)}/.well-known/pol-social/media/${encodeURIComponent(cid)}.jpg`;
+      const hasVideo = media.some((m) => isVideoMime(m.mime));
 
       let containerId: string;
-      if (media.length === 1) {
+      if (hasVideo) {
+        if (media.length > 1) {
+          throw new SvcFailure("bad", "Instagram Reels supports 1 video per post without mixed attachments");
+        }
+        const vid = media[0];
+        if (!vid) throw new SvcFailure("bad", "missing video");
+        const cleanMime = vid.mime.trim().toLowerCase();
+        const bytes = env.readBlob(vid.cid);
+        if (!bytes) throw new SvcFailure("bad", `missing media blob ${vid.cid}`);
+        if ((cleanMime !== "video/mp4" && cleanMime !== "video/quicktime") || !isIsoVideoBytes(bytes)) {
+          throw new SvcFailure("bad", "Instagram Reels video must be a valid MP4 or MOV file");
+        }
+        if (bytes.byteLength > MAX_SOCIAL_VIDEO_BYTES) {
+          throw new SvcFailure("big", "Instagram Reels video exceeds 50 MB limit");
+        }
+        const ext = cleanMime === "video/quicktime" ? "mov" : "mp4";
+        const videoUrl = `${cleanUrl(env.publicOrigin)}/.well-known/pol-social/media/${encodeURIComponent(vid.cid)}.${ext}`;
+        const created = asObject(
+          await callGraph("POST", `/${igId}/media`, {
+            media_type: "REELS",
+            video_url: videoUrl,
+            ...(mergedCaption ? { caption: mergedCaption } : {}),
+            access_token: active.token,
+          }),
+        );
+        containerId = str(created?.id);
+        if (!containerId) throw new ProviderError(P, 502, "missing Instagram Reels container id");
+        await waitContainerReady(containerId, active.token, 60);
+      } else if (media.length === 1) {
         const first = media[0];
         if (!first) throw new SvcFailure("bad", "missing image");
         const created = asObject(
@@ -1269,6 +1338,39 @@ export function fbAdapter(env: AdapterEnv): SocialAdapter {
       const media = posts.flatMap((p) => p.media ?? []).slice(0, 10);
       if (!message && media.length === 0) throw new SvcFailure("bad", "nothing to publish");
       const pageId = encodeURIComponent(cred.account.id);
+      if (media.some((m) => isVideoMime(m.mime))) {
+        if (media.length > 1) {
+          throw new SvcFailure("bad", "Facebook Page video posts accept 1 video without extra attachments");
+        }
+        const vid = media[0];
+        if (!vid) throw new SvcFailure("bad", "missing video");
+        const bytes = env.readBlob(vid.cid);
+        if (!bytes) throw new SvcFailure("bad", `missing media blob ${vid.cid}`);
+        const cleanMime = vid.mime.trim().toLowerCase();
+        if ((cleanMime !== "video/mp4" && cleanMime !== "video/quicktime") || !isIsoVideoBytes(bytes)) {
+          throw new SvcFailure("bad", "Facebook Page video must be a valid MP4 or MOV file");
+        }
+        if (bytes.byteLength > MAX_SOCIAL_VIDEO_BYTES) {
+          throw new SvcFailure("big", "Facebook Page video exceeds 50 MB limit");
+        }
+        const ext = cleanMime === "video/quicktime" ? "mov" : "mp4";
+        const form = new FormData();
+        form.append("access_token", cred.token);
+        if (message) form.append("description", message);
+        form.append("source", new Blob([Buffer.from(bytes)], { type: cleanMime }), `video.${ext}`);
+        const createdVid = asObject(await callGraph("POST", `/${pageId}/videos`, form));
+        const vidId = str(createdVid?.id);
+        if (!vidId) throw new ProviderError(P, 502, "missing Facebook video upload id");
+        let permalink = `https://www.facebook.com/${cred.account.handle || cred.account.id}/videos/${vidId}/`;
+        try {
+          const info = asObject(
+            await callGraph("GET", `/${encodeURIComponent(vidId)}`, { fields: "permalink_url", access_token: cred.token }),
+          );
+          const rawUrl = str(info?.permalink_url);
+          if (rawUrl) permalink = rawUrl.startsWith("/") ? `https://www.facebook.com${rawUrl}` : rawUrl;
+        } catch {}
+        return [{ id: vidId, url: permalink }];
+      }
       const photoIds: string[] = [];
       for (let i = 0; i < media.length; i++) {
         const m = media[i];

@@ -178,9 +178,11 @@ test("archiveMaterialsUnit is order-invariant, inherits event tags and dates, an
 
   const clip = resolved.archiveMaterials.find((m) => m.title === "开场花絮");
   expect(clip).toMatchObject({
-    kind: "file",
-    cid: "bafy-vid-cover",
-    mime: "image/webp",
+    kind: "video",
+    cid: "bafy-vid-mp4",
+    mime: "video/mp4",
+    posterCid: "bafy-vid-cover",
+    posterMime: "image/webp",
     fileCid: "bafy-vid-mp4",
     fileMime: "video/mp4",
     size: 16_000_000,
