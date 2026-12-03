@@ -102,9 +102,42 @@ const LEGACY_PLACES = "pol.places";
 const CARRIED = "pol.apps.carried";
 const HEALTH_MIGRATED = "pol.health.device-migrated";
 const KEYRING_HINT = "pol.keyring.hint";
+const KEYRING_DID = "pol.keyring.did";
 
 /** Cached keyring presence hint stored in `localStorage` so signed-out and fresh visits skip opening the OPFS keyring worker. */
 export type KeyringHint = "active" | "signed-out" | "empty";
+
+/** Synchronous pre-boot account resolution result (`resolved: false` means OPFS keyring probe is required). */
+export interface BootAccountResult {
+  readonly resolved: boolean;
+  readonly did: string | undefined;
+}
+
+function isValidDidHint(value: string | null | undefined): value is string {
+  if (typeof value !== "string") return false;
+  const trimmed = value.trim();
+  return trimmed.startsWith("did:") && trimmed.length > 4 && !/\s/.test(trimmed);
+}
+
+/** Reads the cached non-sensitive active account DID hint (`pol.keyring.did`) from `localStorage`. */
+export function readActiveKeyringDid(storage: WebStorage | undefined): string | undefined {
+  if (!storage) return undefined;
+  try {
+    const raw = storage.getItem(KEYRING_DID);
+    return isValidDidHint(raw) ? raw.trim() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Persists or clears the cached non-sensitive active account DID hint (`pol.keyring.did`) in `localStorage`. */
+export function writeActiveKeyringDid(storage: WebStorage | undefined, did: string | undefined): void {
+  if (!storage) return;
+  try {
+    if (isValidDidHint(did)) storage.setItem(KEYRING_DID, did.trim());
+    else storage.removeItem(KEYRING_DID);
+  } catch {}
+}
 
 interface EnumerableStorage {
   readonly length: number;
@@ -173,11 +206,16 @@ export function readKeyringHint(storage: WebStorage | undefined): KeyringHint | 
   }
 }
 
-/** Updates the cached keyring presence hint in `localStorage`. */
-export function writeKeyringHint(storage: WebStorage | undefined, hint: KeyringHint): void {
+/** Updates the cached keyring presence hint (and active DID hint when applicable) in `localStorage`. */
+export function writeKeyringHint(storage: WebStorage | undefined, hint: KeyringHint, did?: string): void {
   if (!storage) return;
   try {
     storage.setItem(KEYRING_HINT, hint === "empty" ? "none" : hint);
+    if (hint === "active") {
+      if (did !== undefined) writeActiveKeyringDid(storage, did);
+    } else {
+      storage.removeItem(KEYRING_DID);
+    }
   } catch {}
 }
 
@@ -186,7 +224,29 @@ export function writeKeyringReconcileHint(storage: WebStorage | undefined): void
   if (!storage) return;
   try {
     storage.setItem(KEYRING_HINT, "reconcile");
+    storage.removeItem(KEYRING_DID);
   } catch {}
+}
+
+/**
+ * Resolves the boot account DID synchronously from `localStorage` hints without opening OPFS/WASM SQLite.
+ * Returns `{ resolved: false, did: undefined }` whenever legacy, poisoned, degraded-reconcile, or uncached active
+ * state requires probing the authoritative keyring before `boot()`.
+ */
+export function readBootAccount(storage: WebStorage | undefined): BootAccountResult {
+  const hint = readKeyringHint(storage);
+  if (hint === "empty" || hint === "signed-out") {
+    writeKeyringHint(storage, hint);
+    return { resolved: true, did: undefined };
+  }
+  if (hint === "active") {
+    const did = readActiveKeyringDid(storage);
+    if (did !== undefined) {
+      migrateAccountStorage(did, storage);
+      return { resolved: true, did };
+    }
+  }
+  return { resolved: false, did: undefined };
 }
 
 /** Device-scoped IndexedDB prefix for standalone spaces (`health`) isolated outside `@pol/pod`. */
@@ -494,7 +554,7 @@ export async function activeAccount(
     return undefined;
   }
   if (held?.did) {
-    writeKeyringHint(options.storage, "active");
+    writeKeyringHint(options.storage, "active", held.did);
     migrateAccountStorage(held.did, options.storage);
     let existingAnchor: string | null = null;
     try {
@@ -537,6 +597,8 @@ export async function purgeAccountStorage(
     readonly opfs?: OpfsPurgeEnv | undefined;
   } = {},
 ): Promise<void> {
+  const storage = options.storage ?? (typeof localStorage === "undefined" ? undefined : localStorage);
+  if (readActiveKeyringDid(storage) === did) writeActiveKeyringDid(storage, undefined);
   await purgePodStorage(did, options);
   await purgeOpfsAccountRecords(did, options.opfs);
   await purgeOpfsAccountAux(did, options.opfs);

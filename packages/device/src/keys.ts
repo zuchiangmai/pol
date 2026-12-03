@@ -22,6 +22,7 @@ import { KEYRING_DB } from "./sqlite-aux.ts";
 import { VERSION } from "./version.ts";
 
 export { type Identity, identityOf, type KeyringKv, vaultSelfKey } from "@pol/contract/identity";
+export { openKeyringKv } from "./opfs-aux.ts";
 
 declare module "cordis" {
   interface Context {

@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test, vi } from "vitest";
 import { BOOT_DICTS, createLandingLocale, hashId, L10N_EVENT, readPreferredLanguages, siteNameOf } from "../src/l10n.ts";
 import { DAWN, DAY, DUSK, NIGHT, PERSON_GROUND, paletteFor, routeSegment, splashGroundFor } from "../src/palette.ts";
-import { startLanding } from "../src/runner.ts";
+import { flyLanding, startLanding } from "../src/runner.ts";
 import { KEYS, LEGACY_KEYS, readVisitState, resolveWhere, type StorageLike } from "../src/storage.ts";
 
 const memory = (seed: Record<string, string> = {}): StorageLike & { data: Map<string, string> } => {
@@ -224,29 +224,59 @@ test("once the underlying page signals ready, the descent overlay disables point
   }
 });
 
-test("quiet boot on a direct route shows Opening after 250 ms and escalates to slow-network notice after 7000 ms", () => {
+test("direct routes, repeat same-day / reloads, and quietBoot dismiss #landing immediately at 0 ms and still clear retry on ready", async () => {
+  const day = new Date(2026, 10, 24, 12);
+  for (const scenario of [
+    { url: "/health", storage: memory({ [KEYS.langs]: JSON.stringify(["en"]) }), session: memory({ [KEYS.bootRetry]: "1" }) },
+    { url: "/events", storage: memory(), session: memory({ [KEYS.bootRetry]: "1" }) },
+    { url: "/@alice", storage: memory(), session: memory({ [KEYS.bootRetry]: "1" }) },
+    { url: "/new", storage: memory(), session: memory({ [KEYS.bootRetry]: "1" }) },
+    { url: "/app/abc/s/1", storage: memory(), session: memory({ [KEYS.bootRetry]: "1" }) },
+    {
+      url: "/",
+      storage: memory({ [KEYS.visits]: "2", [KEYS.landedDay]: day.toDateString() }),
+      session: memory({ [KEYS.bootRetry]: "1" }),
+    },
+    {
+      url: "/",
+      storage: memory(),
+      session: memory({ [KEYS.bootRetry]: "1", "pol:quiet-boot": "1" }),
+    },
+  ]) {
+    history.replaceState(null, "", scenario.url);
+    delete document.documentElement.dataset.polReady;
+    delete document.documentElement.dataset.polBoot;
+    document.body.innerHTML = '<div id="landing" role="status"><canvas></canvas><p class="landing-line"></p></div>';
+
+    const stop = startLanding({ storage: scenario.storage, session: scenario.session, now: () => day });
+    try {
+      expect(document.getElementById("landing")).toBeNull();
+      expect(scenario.session.getItem("pol:quiet-boot")).toBeNull();
+      expect(scenario.session.getItem(KEYS.bootRetry)).toBe("1");
+      document.documentElement.dataset.polReady = "1";
+      await vi.waitFor(() => expect(scenario.session.getItem(KEYS.bootRetry)).toBeNull());
+    } finally {
+      stop();
+    }
+  }
+});
+
+test("flyLanding mounts and animates the city-switch descent overlay even on repeat visits", () => {
   const frames: FrameRequestCallback[] = [];
   vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
     frames.push(cb);
     return frames.length;
   });
   vi.stubGlobal("cancelAnimationFrame", () => undefined);
-  history.replaceState(null, "", "/health");
-  delete document.documentElement.dataset.polReady;
-  delete document.documentElement.dataset.polBoot;
-  document.body.innerHTML = '<div id="landing" role="status"><canvas></canvas><p class="landing-line"></p></div>';
-  const host = document.getElementById("landing") as HTMLElement;
-
-  const stop = startLanding({ storage: memory({ [KEYS.langs]: JSON.stringify(["en"]) }), session: memory() });
+  document.body.innerHTML = "";
+  const stop = flyLanding({ storage: memory({ [KEYS.visits]: "5", [KEYS.landedDay]: new Date().toDateString() }), session: memory() });
   try {
-    frames.shift()?.(16);
-    expect(host.querySelector(".landing-line")).toBeNull();
-    frames.shift()?.(300);
-    expect(host.querySelector(".landing-line")?.textContent).toBe("Opening");
-    frames.shift()?.(7300);
-    expect(host.querySelector(".landing-line")?.textContent).toBe("The connection is slow. This may take a moment.");
+    expect(document.getElementById("landing")).not.toBeNull();
+    expect(document.querySelector("#landing canvas")).not.toBeNull();
+    expect(frames.length).toBeGreaterThan(0);
   } finally {
     stop();
+    expect(document.getElementById("landing")).toBeNull();
     vi.unstubAllGlobals();
   }
 });

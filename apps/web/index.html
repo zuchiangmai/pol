@@ -18,6 +18,11 @@
     <meta name="theme-color" content="#F7F6F2" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0C1117" media="(prefers-color-scheme: dark)" />
     <style>
+      /* Theme-matched ground before stylesheets load: zero white flash in dark mode when #landing is dismissed. */
+      html, body { background: var(--bg, #F7F6F2); }
+      @media (prefers-color-scheme: dark) {
+        html:not([data-theme="light"]), html:not([data-theme="light"]) body { background: var(--bg, #0C1117); }
+      }
       /* Pol's loading page (@pol/landing): before any script, a sky and a sea, not a white page. It is the only
          style here: the page's own come with the packages that draw it, after the scripts start. */
       #landing { position: fixed; inset: 0; z-index: 40; overflow: hidden; transition: opacity .35s;
@@ -179,8 +184,8 @@
       <canvas aria-hidden="true"></canvas>
       <p class="landing-line"></p>
     </div>
-    <!-- First-paint ground before scripts run: a person's site (/@name) is paper; direct app/deep-link routes,
-         identity routes, and in-tab account-switch reloads paint the plain theme surface instead of flashing the sky. -->
+    <!-- First-paint dismissal before scripts run: keep the sky descent only for first-today root city opens;
+         quiet reloads, repeat same-day reloads, personal pages, and direct routes uncover #app immediately. -->
     <script>
       (() => {
         const p = location.pathname;
@@ -202,18 +207,20 @@
         }
         const el = document.getElementById("landing");
         if (!el) return;
-        if (p.startsWith("/@")) {
-          el.style.background = "#F7F6F2";
-          return;
-        }
         let quiet = false;
         try {
           quiet = sessionStorage.getItem("pol:quiet-boot") === "1";
         } catch {}
+        let visitedToday = false;
+        try {
+          const day = localStorage.getItem("pol.landed-day") || localStorage.getItem("sibian-os:landed-day");
+          visitedToday = day === new Date().toDateString();
+        } catch {}
         const cityRoot = p === "/" || /^\/(?:did:[^/]+|[^/@]+\.[^/]+)\/?$/.test(p);
         const legacyDeep = location.hash.startsWith("#/") && location.hash !== "#/";
-        if (quiet || !cityRoot || legacyDeep) {
-          el.style.background = matchMedia("(prefers-color-scheme: dark)").matches ? "#0C1117" : "#F7F6F2";
+        if (p.startsWith("/@") || quiet || !cityRoot || legacyDeep || visitedToday) {
+          el.classList.add("gone");
+          el.style.display = "none";
         }
       })();
     </script>

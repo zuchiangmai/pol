@@ -126,15 +126,13 @@ const bootCityPage = async (): Promise<App> => {
   const [
     { deviceModules },
     { pageModules },
-    { keyServiceWithKeyring, openKeyringKv },
     { CITY_KEPT },
     { bootCity },
-    { accountScope, activeAccount, DEVICE_DATA, readPodAnchor },
+    { accountScope, activeAccount, DEVICE_DATA, markQuietBoot, readBootAccount, readPodAnchor, writeKeyringHint },
     { shownCity },
   ] = await Promise.all([
     import("@pol/bundle-device/modules"),
     import("@pol/bundle-page/modules"),
-    import("@pol/device"),
     import("@pol/ui-city"),
     import("@pol/ui-city/start"),
     import("@pol/ui-identity/start"),
@@ -155,20 +153,26 @@ const bootCityPage = async (): Promise<App> => {
       storage?.setItem(CITY_KEPT, JSON.stringify({ did: asked.did, name: asked.name, about: asked.about }));
     } catch {}
     if (asked.did !== started.did) {
-      try {
-        sessionStorage.setItem("pol:quiet-boot", "1");
-      } catch {}
+      markQuietBoot();
       location.reload();
     }
   };
 
-  const bootKeyring = openKeyringKv("auto");
+  type KeysModule = typeof import("@pol/device/keys");
+  const bootAccount = readBootAccount(storage);
+  let bootKeyring: ReturnType<KeysModule["openKeyringKv"]> | undefined;
+  let bindKeys: KeysModule["keyServiceWithKeyring"] | undefined;
   let keyringAdopted = false;
   try {
-    const [{ running }, account] = await Promise.all([
-      bootCity(askCity, lastSeen(), CITY, (ms) => new Promise((r) => setTimeout(r, ms)), keepAsked),
-      activeAccount({ storage, kv: bootKeyring }),
-    ]);
+    const cityPromise = bootCity(askCity, lastSeen(), CITY, (ms) => new Promise((r) => setTimeout(r, ms)), keepAsked);
+    const accountPromise = bootAccount.resolved
+      ? Promise.resolve(bootAccount.did)
+      : import("@pol/device/keys").then(({ keyServiceWithKeyring, openKeyringKv }) => {
+          bindKeys = keyServiceWithKeyring;
+          bootKeyring = openKeyringKv("auto");
+          return activeAccount({ storage, kv: bootKeyring });
+        });
+    const [{ running }, account] = await Promise.all([cityPromise, accountPromise]);
     const ownCity = running.did;
     const shown = await shownCity(location.pathname, ownCity, {
       directory: DIRECTORY,
@@ -176,9 +180,7 @@ const bootCityPage = async (): Promise<App> => {
       storage,
       placesKey: account ? `pol.places:${account}` : "",
       onMoved: () => {
-        try {
-          sessionStorage.setItem("pol:quiet-boot", "1");
-        } catch {}
+        markQuietBoot();
         location.reload();
       },
     });
@@ -201,7 +203,9 @@ const bootCityPage = async (): Promise<App> => {
     const podAnchor = account ? (rawSavedAnchor === "none" ? "none" : (readPodAnchor(account, storage) ?? ownCity)) : "";
     markBootStart();
 
-    return await boot(
+    const preopenedKeyring = bootKeyring;
+    const bindKeyring = bindKeys;
+    const device = await boot(
       profiles.page,
       [
         {
@@ -248,12 +252,16 @@ const bootCityPage = async (): Promise<App> => {
       {
         modules: {
           ...deviceModules,
-          "@pol/device/keys": () =>
-            Promise.resolve(
-              keyServiceWithKeyring(bootKeyring, () => {
-                keyringAdopted = true;
-              }),
-            ),
+          ...(preopenedKeyring && bindKeyring
+            ? {
+                "@pol/device/keys": () =>
+                  Promise.resolve(
+                    bindKeyring(preopenedKeyring, () => {
+                      keyringAdopted = true;
+                    }),
+                  ),
+              }
+            : {}),
           ...pageModules,
           "@pol/app-services": () => import("@pol/app-services"),
           "@pol/app-log": () => import("@pol/app-log"),
@@ -267,8 +275,27 @@ const bootCityPage = async (): Promise<App> => {
         },
       },
     );
+    if (bootAccount.resolved && account !== undefined) {
+      let reconciling = false;
+      const reconcileLoadedDid = (loadedDid: string | undefined): void => {
+        if (reconciling || loadedDid === undefined || loadedDid === account) return;
+        reconciling = true;
+        writeKeyringHint(storage, "active", loadedDid);
+        markQuietBoot();
+        location.reload();
+      };
+      const currentDid = device.ctx.get("keys")?.did();
+      if (currentDid !== undefined && currentDid !== account) {
+        reconcileLoadedDid(currentDid);
+      } else {
+        device.ctx.on("keys/loaded", () => {
+          reconcileLoadedDid(device.ctx.get("keys")?.did());
+        });
+      }
+    }
+    return device;
   } catch (err) {
-    if (!keyringAdopted) await bootKeyring.closeAsync();
+    if (!keyringAdopted && bootKeyring) await bootKeyring.closeAsync();
     throw err;
   }
 };

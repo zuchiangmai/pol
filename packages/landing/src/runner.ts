@@ -1,6 +1,6 @@
 import { SLOW_AFTER_MS, watchExit } from "./exit.ts";
 import { type BootDicts, createLandingLocale, type LandingLocale } from "./l10n.ts";
-import { isBrightColor, paletteFor, routeSegment, SEA, splashGroundFor } from "./palette.ts";
+import { paletteFor, routeSegment, SEA, splashGroundFor } from "./palette.ts";
 import {
   buildScene,
   clamp,
@@ -53,8 +53,6 @@ function prefersReducedMotion(): boolean {
 }
 
 const QUIET_BOOT = "pol:quiet-boot";
-const QUIET_ROUTES = new Set(["new", "receive", "recover", "give", "link", "login", "join", "visit", "upgrade"]);
-const OPENING_HINT_MS = 250;
 
 function takeQuietBoot(session: StorageLike | undefined): boolean {
   if (!session) return false;
@@ -67,90 +65,53 @@ function takeQuietBoot(session: StorageLike | undefined): boolean {
   }
 }
 
-function surfaceColor(): string {
-  return typeof globalThis.matchMedia === "function" && globalThis.matchMedia("(prefers-color-scheme: dark)").matches
-    ? "#0C1117"
-    : "#F7F6F2";
-}
-
-function runQuiet(el: HTMLElement, color: string, deps: RunnerDeps, settleMs = 400): () => void {
-  const { doc, locale, retry, onDispose } = deps;
+function dismissLanding(el: HTMLElement, deps: RunnerDeps): () => void {
+  const { doc, retry, onDispose } = deps;
   const root = doc.documentElement;
-  el.replaceChildren();
-  el.style.background = color;
-  el.setAttribute("aria-label", locale.t("正在打开"));
+  el.classList.add("gone");
+  if (el.isConnected) el.remove();
+  markPerf("landed");
 
-  let deskAt = 0;
-  let startAt = 0;
-  let hintLine: HTMLParagraphElement | undefined;
-  let told = false;
-  let left = false;
-  let lastFrameAt = performance.now();
-  let raf = 0;
-  let removeTimer: ReturnType<typeof setTimeout> | undefined;
+  let done = false;
+  let observer: MutationObserver | undefined;
+  let poll: ReturnType<typeof setInterval> | undefined;
 
-  const ensureLine = (): HTMLParagraphElement => {
-    if (!hintLine) {
-      hintLine = doc.createElement("p");
-      hintLine.className = "landing-line";
-      hintLine.style.color = isBrightColor(color) ? "#14202B" : "#E6EDF3";
-      el.append(hintLine);
-    }
-    return hintLine;
-  };
-
-  const finish = (failed: boolean): void => {
-    if (left) return;
-    left = true;
-    unwatch();
-    cancelAnimationFrame(raf);
+  const finish = (failed: boolean | undefined): void => {
+    if (done) return;
+    done = true;
+    observer?.disconnect();
+    if (poll !== undefined) clearInterval(poll);
+    if (failed === true) retry.retryOnce();
+    else if (failed === false) retry.clearRetry();
     onDispose?.();
-    if (failed) retry.retryOnce();
-    else retry.clearRetry();
-    el.classList.add("gone");
-    markPerf("landed");
-    removeTimer = setTimeout(() => el.remove(), 400);
   };
 
-  const unwatch = watchExit(
-    {
-      ready: () => isPageReady(root),
-      failed: () => isBootFailed(root),
-      lastFrameAt: () => lastFrameAt,
-    },
-    finish,
-  );
-
-  const check = (now: number): void => {
-    if (left) return;
-    lastFrameAt = performance.now();
-    const failed = isBootFailed(root);
-    if (!deskAt && isPageReady(root)) deskAt = now;
-    const done = failed || (deskAt > 0 && now - deskAt >= settleMs);
-    startAt ||= now;
-    if (!done && !told && now - startAt > SLOW_AFTER_MS) {
-      told = true;
-      ensureLine().textContent = locale.t("网络较慢，请稍候");
-    } else if (!done && !hintLine && now - startAt > OPENING_HINT_MS) {
-      ensureLine().textContent = locale.t("正在打开");
+  const check = (): boolean => {
+    if (isPageReady(root)) {
+      finish(false);
+      return true;
     }
-    if (!done) {
-      raf = requestAnimationFrame(check);
-      return;
+    if (isBootFailed(root)) {
+      finish(true);
+      return true;
     }
-    finish(failed);
+    return false;
   };
 
-  raf = requestAnimationFrame(check);
+  if (!check()) {
+    if (typeof MutationObserver === "function") {
+      observer = new MutationObserver(() => {
+        check();
+      });
+      observer.observe(root, { attributes: true, attributeFilter: ["data-pol-ready", "data-pol-boot"] });
+    } else {
+      poll = setInterval(() => {
+        check();
+      }, 250);
+    }
+  }
 
-  return () => {
-    left = true;
-    unwatch();
-    cancelAnimationFrame(raf);
-    if (removeTimer !== undefined) clearTimeout(removeTimer);
-    onDispose?.();
-    if (el.isConnected) el.remove();
-  };
+  return () => finish(undefined);
 }
 
 function runDescent(host: HTMLElement, fly: boolean, deps: RunnerDeps): () => void {
@@ -464,9 +425,8 @@ export function startLanding(options: LandingOptions = {}): () => void {
   const ground = loc ? splashGroundFor(loc.pathname, loc.hash) : undefined;
   const deps: RunnerDeps = { doc, storage, locale, retry, visit, now, onDispose: unlistenLocale };
 
-  if (segment.startsWith("@") && ground) return runQuiet(host, ground, deps, 0);
-  if (quietBoot || QUIET_ROUTES.has(segment) || segment === "app" || ground !== undefined) {
-    return runQuiet(host, surfaceColor(), deps, 0);
+  if (quietBoot || !visit.firstToday || segment !== "" || ground !== undefined) {
+    return dismissLanding(host, deps);
   }
   return runDescent(host, false, deps);
 }

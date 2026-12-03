@@ -53,6 +53,7 @@ afterEach(async () => {
     await root.fiber.dispose();
     root = undefined;
   }
+  globalThis.localStorage?.removeItem("pol.keyring.did");
   document.body.replaceChildren();
 });
 
@@ -787,6 +788,8 @@ test("watchPodAccountChanges reloads on cross-tab sign-out after in-SPA visitor 
     root = undefined;
     document.body.replaceChildren();
     reloads.mockClear();
+    globalThis.localStorage.removeItem("pol.keyring.hint");
+    globalThis.localStorage.removeItem("pol.keyring.did");
 
     const alice = { did: "did:zu:alice", secret: randomSecretKey(), saved: 100, used: 100 };
     const bob = { did: "did:zu:bob", secret: randomSecretKey(), saved: 200, used: 200 };
@@ -1015,5 +1018,92 @@ test("stale OPFS leader unfreezing after degraded write reconciles idb_dirty ins
     expect(cur ? decode(cur) : undefined).toBe(bobDid);
   } finally {
     world.dispose();
+  }
+});
+
+test("cached active pol.keyring.did lets UiIdentityService boot synchronously without awaiting keyring I/O and reconciles sign-out", async () => {
+  const reloads = vi.spyOn(window.location, "reload").mockImplementation(() => {});
+  vi.stubGlobal("indexedDB", {});
+  const alice = { did: "did:zu:alice", secret: randomSecretKey(), saved: 100, used: 100 };
+  const kvMap = new Map<string, Uint8Array>([
+    ["current", encode(alice.did)],
+    [`account:${alice.did}`, encodeHeld(alice)],
+  ]);
+
+  let releaseKv!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    releaseKv = resolve;
+  });
+  const delayedKv: KeyringKv = {
+    get: async (k) => {
+      await gate;
+      return kvMap.get(k);
+    },
+    entries: async () => {
+      await gate;
+      return [...kvMap.entries()];
+    },
+    put: async (k, v) => void kvMap.set(k, new Uint8Array(v)),
+    delete: async (k) => void kvMap.delete(k),
+    close: () => {},
+  };
+
+  try {
+    globalThis.localStorage.setItem("pol.keyring.hint", "active");
+    globalThis.localStorage.setItem("pol.keyring.did", alice.did);
+    const fast = await page({ keyring: delayedKv });
+    expect(fast.identity().bootedDid()).toBe(alice.did);
+    expect(fast.identity().person.person.getSnapshot()).toBeUndefined();
+
+    releaseKv();
+    await vi.waitFor(() => expect(fast.identity().person.person.getSnapshot()?.did).toBe(alice.did));
+    expect(reloads).not.toHaveBeenCalled();
+
+    await fast.root.fiber.dispose();
+    root = undefined;
+    document.body.replaceChildren();
+
+    const signedOutMap = new Map<string, Uint8Array>([[`account:${alice.did}`, encodeHeld(alice)]]);
+    const signedOutKv: KeyringKv = {
+      get: async (k) => signedOutMap.get(k),
+      entries: async () => [...signedOutMap.entries()],
+      put: async () => {},
+      delete: async () => {},
+      close: () => {},
+    };
+    globalThis.localStorage.setItem("pol.keyring.hint", "active");
+    globalThis.localStorage.setItem("pol.keyring.did", alice.did);
+    const signedOutBoot = await page({ keyring: signedOutKv });
+    await vi.waitFor(() => expect(reloads).toHaveBeenCalledTimes(1));
+    expect(globalThis.localStorage.getItem("pol.keyring.hint")).toBe("signed-out");
+    expect(globalThis.localStorage.getItem("pol.keyring.did")).toBeNull();
+    expect(globalThis.sessionStorage.getItem("pol:quiet-boot")).toBe("1");
+
+    await signedOutBoot.root.fiber.dispose();
+    root = undefined;
+    document.body.replaceChildren();
+    reloads.mockClear();
+    globalThis.sessionStorage.removeItem("pol:quiet-boot");
+
+    const degradedEmptyKv: KeyringKv & { degraded(): boolean } = {
+      degraded: () => true,
+      get: async () => undefined,
+      entries: async () => [],
+      put: async () => {},
+      delete: async () => {},
+      close: () => {},
+    };
+    globalThis.localStorage.setItem("pol.keyring.hint", "active");
+    globalThis.localStorage.setItem("pol.keyring.did", alice.did);
+    const degradedBoot = await page({ keyring: degradedEmptyKv });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(degradedBoot.identity().bootedDid()).toBe(alice.did);
+    expect(reloads).not.toHaveBeenCalled();
+    expect(globalThis.localStorage.getItem("pol.keyring.hint")).toBe("active");
+    expect(globalThis.localStorage.getItem("pol.keyring.did")).toBe(alice.did);
+  } finally {
+    globalThis.localStorage.removeItem("pol.keyring.hint");
+    globalThis.localStorage.removeItem("pol.keyring.did");
+    globalThis.sessionStorage.removeItem("pol:quiet-boot");
   }
 });
