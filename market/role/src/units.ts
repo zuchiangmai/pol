@@ -29,8 +29,7 @@ type RoleEntry =
   | { readonly tag: "poapClaim"; readonly item: Item<PoapClaimFactBody> }
   | { readonly tag: "poapGrant"; readonly item: Item<PoapGrantFactBody> };
 
-/** Eagerly decoded records used by `@pol-market/role` to fold badges, cohorts, and POAP facts. */
-export interface RoleSlice {
+interface RoleSlice {
   readonly badges: readonly Item<BadgeDefBody>[];
   readonly grants: readonly Item<BadgeGrantBody>[];
   readonly cohorts: readonly Item<CohortDefBody>[];

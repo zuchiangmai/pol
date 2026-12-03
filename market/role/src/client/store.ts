@@ -1,8 +1,7 @@
 import type { SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
 
-/** Active section tab inside `@pol-market/role`. */
-export type RoleTabKey = "badges" | "cohorts";
+type RoleTabKey = "badges" | "cohorts";
 
 interface RoleUiState {
   tab: RoleTabKey;

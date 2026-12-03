@@ -1,6 +1,4 @@
-import type { CohortExpr, FoldedBadge, FoldedCohort, FoldedCohorts, FoldedPoapOption, Model, Source } from "@pol/app-kit";
-
-export type { CohortExpr, FoldedBadge, FoldedCohort, FoldedCohorts, FoldedPoapOption };
+import type { CohortExpr, FoldedCohorts, Model, Source } from "@pol/app-kit";
 
 /** Maximum title length for a custom city badge (`id/badge.title`). */
 export const ROLE_BADGE_TITLE_MAX = 80;
@@ -13,8 +11,7 @@ export const ROLE_COHORT_TITLE_MAX = 80;
 /** Maximum description length for a composable cohort (`id/cohort.about`). */
 export const ROLE_COHORT_ABOUT_MAX = 300;
 
-/** The active city metadata exposed to `@pol-market/role` views. */
-export interface RoleCity {
+interface RoleCity {
   readonly id: string;
   readonly name: string;
   readonly closed: boolean;
@@ -69,8 +66,7 @@ export interface RoleModel extends Model {
   removeCohort(slug: string): Promise<void>;
 }
 
-/** Owner props handed by Embassy when rendering `embassy.roles`. */
-export interface EmbassyRolesOwner {
+interface EmbassyRolesOwner {
   readonly sub: "roles";
 }
 

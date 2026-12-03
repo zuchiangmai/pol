@@ -43,10 +43,8 @@ export interface RoleFace {
   readonly removeCohort: RoleModel["removeCohort"];
 }
 
-/** Props for the standalone `/role` page. */
-export type RolePageProps = MainProps<RoleFace, "role"> & RoleStoreProps;
-/** Props for the embedded `embassy.roles` slot panel. */
-export type EmbassyRolesProps = EntryProps<"embassy.roles", RoleFace, never, "role">;
+type RolePageProps = MainProps<RoleFace, "role"> & RoleStoreProps;
+type EmbassyRolesProps = EntryProps<"embassy.roles", RoleFace, never, "role">;
 
 type T = RolePageProps["t"];
 type TabKey = "badges" | "cohorts";
