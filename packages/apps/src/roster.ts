@@ -2,7 +2,7 @@ import { field, fields } from "@pol/boot/config";
 import type {} from "@pol/device";
 import { isValueMap, type Value, type ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
-import { type Arranged, arrangedOf, type Choice, laterArranged, mergeChoices } from "./index.ts";
+import { type Arranged, arrangedOf, type Choice, laterArranged, mergeChoices } from "./choices.ts";
 import { VERSION } from "./version.ts";
 
 export const name = "roster";

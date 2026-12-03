@@ -31,6 +31,8 @@ export interface DeskFace {
   readonly openApp: (id: string) => void;
   /** Pre-fetches an installed app's bundle and client chunk on pointer hover or focus. */
   readonly warmApp?: (id: string) => void;
+  /** Starts mounting an installed app on pointer press before navigation fires. */
+  readonly activateApp?: (id: string) => void;
   /** Opens the sheet about the person on this device (ui-identity's). */
   readonly openMe: () => void;
   /** With no identity on this device: 登录 (ui-identity's page). */
@@ -60,6 +62,7 @@ export function DeskPage({
   go,
   openApp,
   warmApp,
+  activateApp,
   openMe,
   login,
   signup,
@@ -100,6 +103,7 @@ export function DeskPage({
         go={go}
         openApp={openApp}
         {...(warmApp ? { warmApp } : {})}
+        {...(activateApp ? { activateApp } : {})}
         words={words}
         t={t}
       />
@@ -108,9 +112,12 @@ export function DeskPage({
   );
 }
 
-type GridProps = Pick<DeskProps, "useApps" | "useCity" | "useTile" | "useLooks" | "go" | "openApp" | "warmApp" | "words" | "t">;
+type GridProps = Pick<
+  DeskProps,
+  "useApps" | "useCity" | "useTile" | "useLooks" | "go" | "openApp" | "warmApp" | "activateApp" | "words" | "t"
+>;
 
-function Grid({ useApps, useCity, useTile, useLooks, go, openApp, warmApp, words, t }: GridProps): ReactNode {
+function Grid({ useApps, useCity, useTile, useLooks, go, openApp, warmApp, activateApp, words, t }: GridProps): ReactNode {
   const apps = useApps((list) => list);
   const forSomeIds = useLooks((looks) =>
     Object.entries(looks)
@@ -135,7 +142,16 @@ function Grid({ useApps, useCity, useTile, useLooks, go, openApp, warmApp, words
         <span>{words.passport("护照")}</span>
       </button>
       {tiles.map((app) => (
-        <AppTile key={app.id} app={app} here={here} useLooks={useLooks} useTile={useTile} openApp={openApp} warmApp={warmApp} />
+        <AppTile
+          key={app.id}
+          app={app}
+          here={here}
+          useLooks={useLooks}
+          useTile={useTile}
+          openApp={openApp}
+          warmApp={warmApp}
+          activateApp={activateApp}
+        />
       ))}
       <AddTile go={go} words={words} t={t} />
     </div>
@@ -149,9 +165,10 @@ interface AppTileProps {
   readonly useTile: DeskProps["useTile"];
   readonly openApp: DeskFace["openApp"];
   readonly warmApp?: DeskFace["warmApp"];
+  readonly activateApp?: DeskFace["activateApp"];
 }
 
-function AppTile({ app, here, useLooks, useTile, openApp, warmApp }: AppTileProps): ReactNode {
+function AppTile({ app, here, useLooks, useTile, openApp, warmApp, activateApp }: AppTileProps): ReactNode {
   const look = useLooks((looks): Look | undefined => looks[app.id]);
   const said = useTile(app.name, (tile) => tile);
   if (look === undefined || !hasTile(look) || !tileFor(look, here)) return null;
@@ -165,7 +182,7 @@ function AppTile({ app, here, useLooks, useTile, openApp, warmApp }: AppTileProp
       data-state={marks.state}
       type="button"
       onPointerEnter={warmApp ? () => warmApp(app.id) : undefined}
-      onPointerDown={warmApp ? () => warmApp(app.id) : undefined}
+      onPointerDown={activateApp ? () => activateApp(app.id) : warmApp ? () => warmApp(app.id) : undefined}
       onFocus={warmApp ? () => warmApp(app.id) : undefined}
       onClick={() => openApp(app.id)}
     >

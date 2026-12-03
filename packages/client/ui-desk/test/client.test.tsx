@@ -113,6 +113,25 @@ test("what an app draws into home.apps is drawn on the desktop, and drawn again 
   await vi.waitFor(() => expect(frame.box.querySelector("#desk .widgets .press")?.textContent).toBe("按了 1 次"));
 });
 
+test("pointerdown on an app tile activates the app before click fires", async () => {
+  const warmed: string[] = [];
+  const activated: string[] = [];
+  root.set("apps", {
+    list: () => apps,
+    installed: (id: string) => apps.find((a) => a.id === id),
+    warm: (id: string) => void warmed.push(id),
+    activate: async (id: string) => void activated.push(id),
+  });
+  root.layout.go("/");
+  await vi.waitFor(() => expect(tile("活动")).not.toBeNull(), { timeout: 5000 });
+  const btn = tile("活动") as HTMLButtonElement;
+  btn.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+  expect(warmed).toEqual(["id-events"]);
+  expect(activated).toEqual([]);
+  btn.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+  expect(activated).toEqual(["id-events"]);
+});
+
 test("when the row unloads, the desktop, its entry in main and its address go", async () => {
   root.layout.go("/");
   await vi.waitFor(() => expect(frame.box.querySelector("#desk")).not.toBeNull(), { timeout: 5000 });

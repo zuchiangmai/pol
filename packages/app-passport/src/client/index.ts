@@ -5,34 +5,83 @@ import type {} from "@pol/ui-identity";
 import { PageSkeleton } from "@pol/ui-kit/page-state";
 import type { PanelInfo } from "@pol/ui-layout";
 import type { Context } from "cordis";
-import { createElement, lazy, type ReactNode, Suspense } from "react";
+import { createElement, type ReactNode, useEffect } from "react";
 import type {} from "../index.ts";
-import type { PassportFace } from "./booklet.tsx";
+import type { PassportFace, PassportPage as PassportPageComponent } from "./booklet.tsx";
 import { browser } from "./browser.ts";
-
-const LazyPassportPage = lazy(async () => ({ default: (await import("./booklet.tsx")).PassportPage }));
-function PassportShellFallback(props: Pick<EntryProps<"main", object>, "renderFactorySlot">): ReactNode {
-  const title = domain("passport")("护照");
-  const bar = props.renderFactorySlot("city.bar", { title, picture: { app: { icon: "p-passport", color: "blue" } } });
-  const line = props.renderFactorySlot("city.line", {});
-  return createElement("div", { className: "ppf" }, bar, line, createElement(PageSkeleton, { label: title }));
-}
-function PassportPage(props: Parameters<typeof import("./booklet.tsx").PassportPage>[0]): ReactNode {
-  return createElement(Suspense, { fallback: createElement(PassportShellFallback, props) }, createElement(LazyPassportPage, props));
-}
 
 export const inject = ["slots", "layout", "model.passport", "passport"];
 
 const KEY = "app-passport";
 const HANDING = "app-passport.handing";
 
-const inviting = (at: PanelInfo): boolean => passportAt({ pathname: at.path, hash: at.hash }).invite !== undefined;
-
-function Handing(props: EntryProps<"main", object>): ReactNode {
-  return createElement(PassportShellFallback, props);
+interface IdleHost {
+  readonly requestIdleCallback?: (cb: () => void, options?: { timeout: number }) => number;
+  readonly cancelIdleCallback?: (id: number) => void;
 }
 
-export function apply(ctx: Context): void {
+function scheduleIdle(cb: () => void): () => void {
+  let cancelled = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let idleId: number | undefined;
+  const host = globalThis as IdleHost;
+  const run = (): void => {
+    if (cancelled) return;
+    if (typeof document !== "undefined") {
+      const root = document.documentElement;
+      if (root.dataset.polBoot && root.dataset.polReady !== "1") {
+        timer = setTimeout(run, 200);
+        return;
+      }
+    }
+    if (typeof host.requestIdleCallback === "function") {
+      idleId = host.requestIdleCallback(
+        () => {
+          idleId = undefined;
+          if (!cancelled) cb();
+        },
+        { timeout: 2_000 },
+      );
+    } else {
+      timer = setTimeout(() => {
+        timer = undefined;
+        if (!cancelled) cb();
+      }, 50);
+    }
+  };
+  timer = setTimeout(run, 0);
+  return () => {
+    cancelled = true;
+    if (timer !== undefined) clearTimeout(timer);
+    if (idleId !== undefined) host.cancelIdleCallback?.(idleId);
+  };
+}
+
+const inviting = (at: PanelInfo): boolean => passportAt({ pathname: at.path, hash: at.hash }).invite !== undefined;
+const targetsPassport = (at: PanelInfo): boolean =>
+  at.activePanelId === KEY || at.activePanelId === HANDING || at.path === "/passport" || at.path.startsWith("/passport/");
+
+function PassportFrame(props: Pick<EntryProps<"main", object>, "renderFactorySlot">, body?: ReactNode): ReactNode {
+  const title = domain("passport")("护照");
+  const bar = props.renderFactorySlot("city.bar", { title, picture: { app: { icon: "p-passport", color: "blue" } } });
+  const line = props.renderFactorySlot("city.line", {});
+  return createElement("div", { className: "ppf" }, bar, line, body ?? null);
+}
+
+function Handing(props: EntryProps<"main", object>): ReactNode {
+  const title = domain("passport")("护照");
+  return PassportFrame(props, createElement(PageSkeleton, { label: title }));
+}
+
+function PendingPassport(props: Parameters<typeof PassportPageComponent>[0] & { readonly onNeed?: () => void }): ReactNode {
+  const { onNeed } = props;
+  useEffect(() => {
+    onNeed?.();
+  }, [onNeed]);
+  return PassportFrame(props);
+}
+
+export async function apply(ctx: Context): Promise<void> {
   const model = ctx["model.passport"];
   const words = {
     passport: domain("passport"),
@@ -50,8 +99,6 @@ export function apply(ctx: Context): void {
     turned: model.turned,
     giveCode: (code) => ctx.get("uiIdentity")?.giveCode(code) ?? false,
   });
-  ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: KEY, locale: "pol-passport", inject: face }, PassportPage));
-  ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: HANDING }, Handing));
 
   const layout = ctx.layout;
   layout.page({
@@ -63,9 +110,53 @@ export function apply(ctx: Context): void {
     draws: (at) => [{ key: inviting(at) ? HANDING : KEY, sub: "" }],
   });
 
+  let loaded: typeof PassportPageComponent | undefined;
+  let loading: Promise<void> | undefined;
+  let mainOpen = false;
+  let offPage: (() => void) | undefined;
+
+  const onNeed = (): void => {
+    void ensureLoaded();
+  };
+
+  const registerPage = (): void => {
+    if (!mainOpen || !ctx.fiber.uid) return;
+    offPage?.();
+    offPage = undefined;
+    offPage = loaded
+      ? ctx.slots.register({ name: "main", key: KEY, locale: "pol-passport", inject: face }, loaded)
+      : ctx.slots.register({ name: "main", key: KEY, locale: "pol-passport", inject: () => ({ ...face(), onNeed }) }, PendingPassport);
+  };
+
+  const ensureLoaded = (): Promise<void> => {
+    if (loaded) return Promise.resolve();
+    loading ??= import("./booklet.tsx")
+      .then((mod) => {
+        loaded = mod.PassportPage;
+        registerPage();
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        loading = undefined;
+      });
+    return loading;
+  };
+
+  ctx.slots.inject("main", () => {
+    mainOpen = true;
+    registerPage();
+    return () => {
+      mainOpen = false;
+      offPage?.();
+      offPage = undefined;
+    };
+  });
+  ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: HANDING }, Handing));
+
   let handing = false;
   const hand = (): void => {
     const at = layout.panelInfo.getSnapshot();
+    if (targetsPassport(at)) void ensureLoaded();
     if (handing || at.activePanelId !== KEY || !inviting(at)) return;
     handing = true;
     void ctx.passport
@@ -77,5 +168,10 @@ export function apply(ctx: Context): void {
       });
   };
   ctx.effect(() => layout.panelInfo.subscribe(hand), "passport.handing");
+  ctx.effect(() => scheduleIdle(() => void ensureLoaded()), "passport.preload");
+  ctx.on("link/state", (state) => {
+    if (state === "up" && !loaded && targetsPassport(layout.panelInfo.getSnapshot())) void ensureLoaded();
+  });
   hand();
+  if (targetsPassport(layout.panelInfo.getSnapshot())) await ensureLoaded();
 }

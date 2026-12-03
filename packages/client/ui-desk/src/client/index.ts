@@ -56,6 +56,11 @@ export function apply(ctx: Context): void {
       }
     },
     warmApp: (id) => (ctx.get("apps") as (AppsService & { warm?: (appId: string) => void }) | undefined)?.warm?.(id),
+    activateApp: (id) => {
+      const apps = ctx.get("apps") as AppsService | undefined;
+      if (apps?.activate) void apps.activate(id);
+      else apps?.warm?.(id);
+    },
     openMe: () => (ctx.get("uiIdentity") as IdentityNow | undefined)?.openMe(),
     login: () => (ctx.get("uiIdentity") as IdentityNow | undefined)?.login(),
     signup: () => {
