@@ -10,7 +10,7 @@ import {
   type FoldedCohorts,
   inspectCohortBuilderSpec,
 } from "@pol/app-kit";
-import type { MainProps, SlotProps, Source } from "@pol/ui";
+import type { EntryProps, MainProps, Source } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
 import { PageBar, Picture } from "@pol/ui-kit/page-bar";
 import { EmptyState, SectionSkeleton } from "@pol/ui-kit/page-state";
@@ -18,7 +18,6 @@ import { Sheet } from "@pol/ui-kit/sheet";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { type ReactNode, useMemo, useState } from "react";
 import {
-  type EmbassyRolesOwner,
   ROLE_BADGE_ABOUT_MAX,
   ROLE_BADGE_TITLE_MAX,
   ROLE_COHORT_ABOUT_MAX,
@@ -47,7 +46,7 @@ export interface RoleFace {
 /** Props for the standalone `/role` page. */
 export type RolePageProps = MainProps<RoleFace, "role"> & RoleStoreProps;
 /** Props for the embedded `embassy.roles` slot panel. */
-export type EmbassyRolesProps = SlotProps<RoleFace, EmbassyRolesOwner>;
+export type EmbassyRolesProps = EntryProps<"embassy.roles", RoleFace, never, "role">;
 
 type T = RolePageProps["t"];
 type TabKey = "badges" | "cohorts";

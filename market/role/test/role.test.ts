@@ -16,13 +16,17 @@ const NOW = Date.UTC(2026, 11, 3, 10, 0);
 
 function mkHeld(by: string, type: string, key: string, at: number, body: ValueMap) {
   const header: Header = {
+    $type: "record",
     v: 1,
     by,
     to: CITY,
     type,
     key,
     at,
+    prev: [],
+    pub: "z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH",
     body: bodyCid(body),
+    sig: new Uint8Array(64),
   };
   return {
     cid: recordCid(header),

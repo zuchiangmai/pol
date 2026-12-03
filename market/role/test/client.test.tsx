@@ -40,7 +40,11 @@ test("role client mounts into main and embassy.roles, renders tabs cleanly, and 
 
   const city = {
     did: CITY,
-    name: "测试城邦",
+    label: "测试城邦",
+    me: COORD,
+    resident: true,
+    roles: ["coordinator" as const],
+    loaded: true,
     holders: { coordinator: [COORD], curator: [], inviter: [] },
     residents: [COORD],
   };
