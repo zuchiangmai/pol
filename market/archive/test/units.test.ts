@@ -1,4 +1,4 @@
-import { checkUnit } from "@pol/app-kit";
+import { checkUnit, decodePathsSnapshot, encodePathsSnapshot } from "@pol/app-kit";
 import { Cid, type ValueMap } from "@pol/zu";
 import { expect, test } from "vitest";
 import { archiveUnit } from "../src/units.ts";
@@ -57,4 +57,23 @@ test("archiveUnit is order-invariant and ignores unrelated records", () => {
   expect(res.takes).toHaveLength(1);
   expect(res.reports).toHaveLength(1);
   expect(res.liveHides).toHaveLength(1);
+
+  let state = unit.init();
+  for (const r of [
+    rec(1, "arc/channel", "c1", { title: "History", about: "", status: "open" }),
+    rec(2, "arc/item", "i1", { kind: "note", title: "Note", text: "Hello" }),
+    rec(5, "ev/event", "e1", { title: "Opening", start: 2000, end: 3000, place: "Hall", about: "" }),
+    rec(6, "tape/take", "t1", { event: `${ALICE}~e1`, title: "Opening", start: 2000 }),
+  ]) {
+    state = unit.apply(state, r);
+  }
+  const encoded = encodePathsSnapshot(state);
+  expect(encoded).toBeInstanceOf(Uint8Array);
+  const decoded = decodePathsSnapshot(encoded as Uint8Array);
+  expect(decoded).toBeDefined();
+  const rehydrated = unit.view(decoded as typeof state);
+  const direct = unit.view(state);
+  expect(rehydrated.channels).toEqual(direct.channels);
+  expect(rehydrated.items).toEqual(direct.items);
+  expect(rehydrated.takes).toEqual(direct.takes);
 });

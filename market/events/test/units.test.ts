@@ -1,4 +1,13 @@
-import { type CityView, checkUnit, eventSpaceStatus, foldDraft, type HeldRecord, type Unit } from "@pol/app-kit";
+import {
+  type CityView,
+  checkUnit,
+  decodePathsSnapshot,
+  encodePathsSnapshot,
+  eventSpaceStatus,
+  foldDraft,
+  type HeldRecord,
+  type Unit,
+} from "@pol/app-kit";
 import { Cid, type ValueMap } from "@pol/zu";
 import { describe, expect, test } from "vitest";
 import { eventFormsUnit, eventsProofUnit, eventsUnit } from "../src/units.ts";
@@ -262,4 +271,38 @@ test("eventFormsUnit is order-invariant and ignores unrelated records", () => {
     loaded: true,
   });
   expect(folded.entries).toHaveLength(1);
+});
+
+test("eventsUnit state roundtrips cleanly through encodePathsSnapshot and decodePathsSnapshot", () => {
+  const unit = eventsUnit(CITY);
+  const records = [
+    rec(1, "ev/event", "e1", { title: "Demo", start: 2000, end: 3000, place: "Hall", about: "Details" }),
+    rec(2, "ev/review", `${ALICE}~e1`, { ok: true }),
+    rec(3, "ev/join", `${ALICE}~e1`, {}),
+    rec(4, "space/item", "room1", { name: "Hall", rule: "open" }),
+    rec(5, "ev/places", "policy", { allowVisitors: true }),
+    rec(6, "ev/places", "list", { places: ["Hall"] }),
+  ];
+  let state = unit.init();
+  for (const r of records) state = unit.apply(state, r);
+  const encoded = encodePathsSnapshot(state);
+  expect(encoded).toBeInstanceOf(Uint8Array);
+  const decoded = decodePathsSnapshot(encoded as Uint8Array);
+  expect(decoded).toBeDefined();
+  const cityView: CityView = {
+    did: CITY,
+    label: "City",
+    me: ALICE,
+    resident: true,
+    roles: ["coordinator"],
+    residents: [ALICE],
+    holders: { coordinator: [ALICE], curator: [], inviter: [] },
+    loaded: true,
+  };
+  const before = unit.view(state);
+  const after = unit.view(decoded as typeof state);
+  expect(after.reviews).toEqual(before.reviews);
+  expect(after.allowVisitors(cityView)).toBe(before.allowVisitors(cityView));
+  expect(after.calendar(cityView)).toEqual(before.calendar(cityView));
+  expect(after.spaces(cityView)).toEqual(before.spaces(cityView));
 });
