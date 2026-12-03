@@ -1,194 +1,194 @@
 # @pol/ui-identity
 
-这个包自己管版本（semver），和别的包无关。
+This package manages its own semver independently of other packages.
 
 ## 0.1.41 — 2026-11-26
 
-- 对齐一账户一 Pod 与多城隔离模型：
-  - `Held` 持久化账号首城同步锚点 `homeCity` 与按城分桶档案 `profiles`，新设备扫码授权（`giver` / `receiver`）及恢复密钥登录同步携带或锚定 `homeCity`。
-  - 未登录访客改为按城只读公共缓存（`pol-records:pub:<city>`、`pol-files:pub:<city>`）与纯内存零落盘个人状态（`appsKey: ""`、`placesKey: ""`），新注册或新登录账号不再复制任何访客残留状态。
-  - `purgeAccountStorage` 委托 `@pol/contract/pod` 先断开该 DID 的磁盘目录句柄库 `pod-fs:<did>` 再清理浏览器内 `:did` 库（不删操作系统磁盘文件、不动独立 `health` 库）；补充 `BroadcastChannel("pol:account")` 跨标签页账号切换自动对齐。
+- Align with the one-account-one-Pod and multi-city isolation model:
+  - `Held` persists the account's initial sync anchor `homeCity` and per-city profile buckets `profiles`; new-device QR authorization (`giver` / `receiver`) and recovery-key sign-in carry or anchor `homeCity` accordingly.
+  - Signed-out visitors now use per-city read-only public caches (`pol-records:pub:<city>`, `pol-files:pub:<city>`) with purely in-memory, zero-disk personal state (`appsKey: ""`, `placesKey: ""`), so newly registered or newly signed-in accounts never inherit residual visitor state.
+  - `purgeAccountStorage` delegates to `@pol/contract/pod` to disconnect the DID's disk directory handle store `pod-fs:<did>` before clearing in-browser `:did` databases (without deleting OS disk files or touching the standalone `health` database); added `BroadcastChannel("pol:account")` to keep account switches aligned across tabs automatically.
 
 ## 0.1.40 — 2026-11-26
 
-- 修复浏览器扫码登录全链路问题：
-  - 新增 `normalizeLoginCode` 与 `uiIdentity.giveCode`：兼容手机相机重定向后的 `/link?room=…#<公钥>` 链接，并支持从其他扫码入口（如护照「扫码」）直接把新设备登录码交给 `/give` 确认页（未登录设备提示先登录，不再静默跳回桌面）。
-  - `/give` 补充粘贴新设备登录链接输入框，无地址栏的主屏幕应用或未授权相机的浏览器也能直接粘贴完成授权。
-  - `/link` 在微信等内置 WebView 中打开时显示系统浏览器打开提示；接收端核验目录网络出错时恢复「一致，登录」可重试状态，验证拒绝时提供「重新生成」按钮。
+- Fix end-to-end browser QR sign-in issues:
+  - Added `normalizeLoginCode` and `uiIdentity.giveCode`: accepts `/link?room=…#<public-key>` URLs redirected from mobile cameras, and supports forwarding a new-device sign-in code from other QR scanners (such as Passport "Scan") directly to the `/give` confirmation page (signed-out devices are prompted to sign in first rather than silently redirecting to the desk).
+  - Added a paste input for new-device sign-in links on `/give`, allowing standalone home-screen apps without an address bar or browsers without camera permission to authorize by pasting.
+  - `/link` displays a prompt to open in the system browser when opened inside an embedded WebView such as WeChat; on the receiving device, directory verification network errors restore the retryable "Matches, sign in" state, and rejected verifications offer a "Regenerate" button.
 
 ## 0.1.39 — 2026-11-26
 
-- 移除与 `@pol/qr` 重复的 `.id-cam .cam-*` 取景器样式；清理「我」弹纸与恢复密钥验证弹纸对 `.v02` / `.v2page` 按钮类名的依赖并补齐自包含样式。
+- Removed `.id-cam .cam-*` viewfinder styles duplicated from `@pol/qr`; removed dependencies on `.v02` / `.v2page` button classes from the "Me" sheet and recovery-key verification sheet in favor of self-contained styles.
 
 ## 0.1.38 — 2026-11-25
 
-- 未登录访客态（`accountScope`）的公共城邦记录库与文件库改为持久化存储（`pol-records:visitor`、`pol-files:visitor`，个人草稿库 `pol-data` 仍保持内存态），使访客跨刷新与离线浏览同样具备本地优先秒开体验；`askWhenNeeded` 在路由切换页面时清空导航点击留下的手势时间戳，防止刚打开插件页面时因后台请求误弹登录框。
+- Switched public city record and file stores in signed-out visitor mode (`accountScope`) to persistent storage (`pol-records:visitor`, `pol-files:visitor`, while keeping the personal draft store `pol-data` in memory) so visitors also get an instant local-first experience across reloads and offline browsing; `askWhenNeeded` clears gesture timestamps left by navigation clicks on route changes to prevent background requests on freshly opened plugin pages from triggering a spurious sign-in sheet.
 
 ## 0.1.37 — 2026-11-25
 
-- 彻底消除从「创建」到「恢复密钥」过渡的闪烁与重载抖动：
-  - 无论访客还是已登录账号追加新号（`?add=1`），`/new` → `/new/key` → `/new/join` → `/new/done` 全程走内存态无刷新过渡（追加新号时入城申请直接签名投递主机），最终离开向导时统一使用 `history.replaceState` + 单次静默刷新，消除刷新前先渲染新页的双重跳闪。
-  - `arrive()` 在内存已有未存密钥身份时同步置 `ready.key = true`（消除正文高度归零空白帧），`KeyPage` 同步由 `usePanelInfo` 计算标题与向导态（消除标题「恢复密钥 → 注册」跳变），`still()` 纳入路由与参数防 `replace` 同 `move` 异步串台，`/new` 自动跳转改用 `replace` 消除返回键死循环。
-  - `<Making>` 移除与 `<Stages>` 重叠的第二条进度条及行回弹动画，固定 `Form` 初始身份快照并按内容字段稳定缓存恢复单二维码图片。
+- Eliminated flicker and reload jank during the transition from "Create" to "Recovery Key":
+  - Whether signing up as a visitor or adding another account while signed in (`?add=1`), `/new` → `/new/key` → `/new/join` → `/new/done` runs entirely in memory without page reloads (when adding an account, the city join request is signed and delivered directly to the host), and exiting the wizard uses `history.replaceState` plus a single quiet reload to eliminate the double flash of rendering the destination page before reloading.
+  - `arrive()` synchronously sets `ready.key = true` when an unsaved-key identity is already in memory (eliminating a zero-height blank frame), `KeyPage` computes its title and wizard state synchronously via `usePanelInfo` (eliminating the "Recovery Key → Register" title jump), `still()` tracks both route and params to prevent async races between `replace` and `move`, and `/new` auto-redirects with `replace` to prevent back-button loops.
+  - `<Making>` removes the duplicate progress bar overlapping `<Stages>` and row bounce animations, pins the initial identity snapshot in `Form`, and stably caches the recovery sheet QR image by content fields.
 
 ## 0.1.36 — 2026-11-25
 
-- 统一全站「注册 / 登录」自然语言文案与无刷新入城向导：
-  - `/receive` 登录页平铺展示本机已存账号、扫码登录与恢复密钥登录并附「注册新账号」入口，`/receive/ways` 自动归并跳转；受限操作弹层与向导标题统一为「登录 / 注册」。
-  - 解决 `/new` 取名过程中的视觉闪烁：固定四段进度条步进与预览头像种子，已查验可用名字回退编辑时即时放行，查验期间平稳提示「正在检查…」并移除进度条常驻扫光动画。
-  - 消除访客建号进入 `/new/key` 时的中途整页 `location.reload()`（统一延后至离开向导进入桌面时挂载持久库），移除身份页双进度条叠压，并将恢复密钥备份收敛为「保存密钥 → 验证确认」两步流（保留密码管理器优先与顶栏页内回退）。
+- Unified site-wide "Register / Sign in" natural-language copy and the reload-free city onboarding wizard:
+  - `/receive` displays saved local accounts, QR sign-in, and recovery-key sign-in flat on one page alongside a "Create new account" link, with `/receive/ways` redirecting into it; restricted-action sheets and wizard titles are unified as "Sign in / Register".
+  - Fixed visual flicker while choosing a name on `/new`: pinned the four-segment progress bar steps and preview avatar seed, immediately allowed previously verified names when editing backward, showed a steady "Checking…" hint during verification, and removed the continuous shimmer animation on the progress bar.
+  - Removed the mid-flow `location.reload()` when a visitor enters `/new/key` after creating an account (deferring persistent store mounting until leaving the wizard for the desk), removed stacked double progress bars on identity pages, and streamlined recovery-key backup into a two-step "Save key → Verify" flow (retaining password-manager-first ordering and in-page back navigation from the top bar).
 
 ## 0.1.35 — 2026-11-25
 
-- 身份各页顶栏恢复返回按钮（`city.bar` 的 `goBack`）；`/new/key` 与 `/recover` 的页内分步（保存 → 学习、确认 → 保存、核对身份 → 输入）由顶栏返回退回上一步。
-- 恢复密钥的两种方式改回「密码管理器」在前并默认选中、「恢复单图片」在后（`/new/key`、`/recover`、验证弹纸、设置 › 身份 › 恢复密钥与确认页），以安全意识为先；同步更新屏幕快照。
+- Restored the top-bar back button (`goBack` on `city.bar`) across identity pages; in-page sub-steps on `/new/key` and `/recover` (save → learn, verify → save, confirm identity → input) step back via the top-bar back button.
+- Restored the ordering of the two recovery-key backup methods with "Password manager" first and selected by default, followed by "Recovery sheet image" (`/new/key`, `/recover`, verification sheet, Settings › Identity › Recovery Key, and confirmation screens) to prioritize security hygiene; updated screen snapshots accordingly.
 
 ## 0.1.34 — 2026-11-25
 
-- 优化新老用户注册、找回与入城全链路体验：
-  - 入城页（`/new/join`）自动识别本机挂起的入城邀请（显示邀请人并支持一键「接受邀请，立即入城」）与本城准入模式（直接入城 vs 人工审核选填自我介绍，离线时自动禁用并提示要联网）；已登录设备扫码接收身份或用恢复密钥找回后若有挂起邀请则自动跳往 `/passport` 核销，并全程通过 `sessionStorage` 保留并恢复深链来源地址（`pol:return-to`）。
-  - 恢复密钥保管、验证与找回全流程默认首选更贴合手机相册习惯的「恢复单图片」，补充长按保存提示与「我已长按保存」快捷流转；密码管理器验证移除「粘贴」捷径防假存，并精确显示实际保存的用户名（`@handle` 或 `name · did`）。
-  - 新建身份输入自动转小写、统一将生涩的「句柄」改为「名字」；微信等内置 WebView 打开时显示系统浏览器（Safari / Chrome）打开提示；V0.2 升级 `keep` 步骤补齐 `readKeys` 接线。
+- Improved the end-to-end registration, recovery, and city onboarding flow for new and returning users:
+  - The join page (`/new/join`) automatically detects pending local city invitations (showing the inviter with a one-tap "Accept invite & join now" action) and the city's admission mode (open admission vs. manual review with an optional bio, automatically disabled offline with a connectivity hint); after receiving an identity via QR or recovering via key on a signed-in device, pending invitations automatically route to `/passport` for redemption while preserving and restoring deep-link return URLs (`pol:return-to`) via `sessionStorage`.
+  - Recovery-key storage, verification, and account recovery defaulted to the mobile-gallery-friendly "Recovery sheet image", adding a long-press save hint and an "I've saved it" shortcut; password-manager verification removed the "Paste" shortcut to prevent fake saves and displays the exact saved username (`@handle` or `name · did`).
+  - New-identity input automatically lowercases text and replaces the technical term "handle" with "name"; embedded WebViews such as WeChat show a prompt to open in the system browser (Safari / Chrome); wired `readKeys` into the V0.2 upgrade `keep` step.
 
 ## 0.1.33 — 2026-11-25
 
-- 未登录访客态的应用名册持久化到设备本地键 `pol.apps:device`（首次新建/登录身份时若该账户名下尚无名册则自动继承，同时保留设备名册）；新增设备级数据前缀 `pol-data:device` 与一次性迁移 `migrateHealthToDevice`，将既有 `pol-data:<did>:health` 密钥、草稿与 OPFS 目录无损迁入设备级健康存储，且移除 `did:zu` 账户时不再删除健康存储。
+- Persisted the signed-out visitor app roster under the device-local key `pol.apps:device` (automatically inherited on first identity creation or sign-in when the account has no roster yet, while preserving the device roster); added the device-scoped data prefix `pol-data:device` and a one-time `migrateHealthToDevice` migration that losslessly moves existing `pol-data:<did>:health` keys, scratch data, and OPFS directories into device-scoped Health storage, so removing a `did:zu` account no longer deletes Health data.
 
 ## 0.1.32 — 2026-11-24
 
-- 从 `@layer` 声明中移除已退休的 `v02` 层。
+- Removed the retired `v02` layer from `@layer` declarations.
 
 ## 0.1.31 — 2026-11-24
 
-- 新增一次性 `pol:quiet-boot` 静默重启标记（`./start`）：切换账户、退出登录与新建身份切库重载前写入，跳过开屏降落动画。
+- Added a one-shot `pol:quiet-boot` quiet restart flag (`./start`), written before store-switching reloads on account switch, sign-out, and new identity creation to skip the splash landing animation.
 
 ## 0.1.30 — 2026-11-24
 
-- 头像弹纸打开时经 `onOpenAutoFocus` 将焦点落在当前账户卡片上，不再落到「切换」或红色的「退出登录」。
-- 钥匙环 `used` 时间戳改用单调递增，避免同毫秒内连续保存/切换账户时排序不稳定。
+- Focused the current account card via `onOpenAutoFocus` when opening the avatar sheet instead of focusing "Switch" or the red "Sign out" button.
+- Switched keyring `used` timestamps to be monotonically increasing to prevent unstable ordering when saving or switching accounts within the same millisecond.
 
 ## 0.1.29 — 2026-11-24
 
-- 支持多账户并存、一键退出回新用户视角与免重输密钥移除本机账户：
-  - 钥匙环（`keys.ts`）改为按 `account:<did>` 存放多个账户并以 `"current"` 指向当前激活账户，旧版单槽 `"me"` 与全局 `pol.apps`/`pol.places` 在首次启动时自动平滑迁移（`./start`）。
-  - 拆开「退出登录」与「从本机移除此账户」：「退出登录」（头像弹纸与设置 › 身份）只清空当前激活账户回到干净的新用户视角，钥匙与恢复密钥副本仍保留在本机账户列表，不再索要恢复密钥；「从本机移除此账户…」（设置 › 身份与登录页账户列表）对已确认保存恢复密钥或扫码登录的账户改为页内二次点击确认直接移除并清理该 `did` 的本地存储库，不再要求重输恢复密钥；对从未保存过恢复密钥的账户优先引导保存并允许确认放弃移除。
-  - 新增添加账户页（`/receive/add`），头像弹纸支持多账户一键切换与添加账户，未登录页（`/receive`）在本机有账户时直接列出账户一键登录；已登录态新建、扫码或用恢复密钥登录第二个账户时追加存入钥匙环并切换到该账户独立空间，不覆盖原账户。
+- Added multi-account coexistence, one-tap sign-out back to a fresh visitor view, and local account removal without re-entering the recovery key:
+  - Refactored the keyring (`keys.ts`) to store multiple accounts under `account:<did>` with `"current"` pointing to the active account, automatically migrating the legacy single-slot `"me"` entry and global `pol.apps`/`pol.places` on first boot (`./start`).
+  - Separated "Sign out" from "Remove account from this device": "Sign out" (avatar sheet and Settings › Identity) clears only the active account pointer to return to a clean visitor view while keeping keys and recovery-key copies in the local account list without asking for the recovery key; "Remove account from this device…" (Settings › Identity and the sign-in account list) uses a two-click in-page confirmation to remove accounts that already confirmed a recovery key or signed in via QR and purges that `did`'s local stores without re-entering the recovery key, while prompting accounts that never saved their recovery key to back it up first or confirm removal anyway.
+  - Added an add-account page (`/receive/add`), multi-account switching and adding in the avatar sheet, and one-tap account sign-in on `/receive` when local accounts exist; creating, QR-linking, or recovering a second account while signed in appends it to the keyring and switches into its isolated workspace without overwriting the previous account.
 
 ## 0.1.28 — 2026-11-24
 
-- 移除未使用的 `ReactNode` 类型导入。
+- Removed unused `ReactNode` type import.
 
 ## 0.1.27 — 2026-11-24
 
-- 复用 `SlotMap` 中的 `hall.section` 声明，移除 `ctx.slots as unknown` 强转。
+- Reused the `hall.section` declaration from `SlotMap` and removed `ctx.slots as unknown` casts.
 
 ## 0.1.26 — 2026-11-24
 
-- 改从 `@pol/names` 引入 `NameService` 类型或从 `@pol/bundle-device/modules` 引入设备模块表；行为不变。
+- Imported `NameService` types from `@pol/names` and the device module map from `@pol/bundle-device/modules`; no behavior change.
 
 ## 0.1.25 — 2026-11-24
 
-- 语言、词典与权限文案改从 `@pol/locale` 引入；行为不变。
+- Imported language, dictionary, and permission copy from `@pol/locale`; no behavior change.
 
 ## 0.1.24 — 2026-11-24
 
-- 改从 `@pol/qr` 与 `@pol/ui-kit/tree` 引入二维码和印纹部件；行为不变。
+- Imported QR code and sigil components from `@pol/qr` and `@pol/ui-kit/tree`; no behavior change.
 
 ## 0.1.23 — 2026-11-24
 
-- 改从 `@pol/contract/routes`、`@pol/ui/helpers` 引入纯函数，并经 `ctx.upgrade` 调用 `listOld`/`oldApps`，不再引用 `@pol/ui-layout` 或 `@pol/upgrade` 代码；行为不变。
+- Imported pure helpers from `@pol/contract/routes` and `@pol/ui/helpers`, calling `listOld`/`oldApps` via `ctx.upgrade` instead of referencing `@pol/ui-layout` or `@pol/upgrade` code directly; no behavior change.
 
 ## 0.1.22 — 2026-11-24
 
-- 从 `@pol/contract` 引入 `shortName`、`identityOf` 与 `appId`，不再引用设备内核代码；行为不变。
+- Imported `shortName`, `identityOf`, and `appId` from `@pol/contract` instead of referencing device kernel internals; no behavior change.
 
 ## 0.1.21 — 2026-11-23
 
-- 修复刷新页面时 `UiIdentityService` 构造函数在 `keys.load()` 解锁 `ctx.keys` 之前就调用 `upgrading.resume()`、导致 `upgrade/steps` 被当成其他人的表清空并把旧密钥用户踢回「输入旧版的恢复密钥」的竞态：`upgrading.resume()` 挪到 `[Service.init]()` 里 `ctx.keys.load()` 之后再执行。
+- Fixed a page-reload race where the `UiIdentityService` constructor called `upgrading.resume()` before `keys.load()` unlocked `ctx.keys`, causing `upgrade/steps` to be treated as belonging to another identity, cleared, and kicking legacy-key users back to "Enter legacy recovery key": moved `upgrading.resume()` into `[Service.init]()` after `ctx.keys.load()`.
 
 ## 0.1.20 — 2026-11-22
 
-- 界面插件的测试改用新包 `@pol/page-testing` 的 `framed`（原来是 `@pol/ui-layout/testing`），写进 `devDependencies`；只改测试。
+- Switched UI plugin tests to `framed` from the new `@pol/page-testing` package (replacing `@pol/ui-layout/testing`) in `devDependencies`; test-only change.
 
 ## 0.1.19 — 2026-11-22
 
-- 二维码的图形函数改从契约包 `@pol/contract/view` 取（原来在设备内核），行为不变。
+- Imported QR geometry helpers from `@pol/contract/view` (previously in the device kernel); no behavior change.
 
 ## 0.1.18 — 2026-11-22
 
-- 「欢迎回来」里本城那一行：居民打勾；访客只写「访客」，不打勾。
+- On the "Welcome back" screen's current-city row: residents get a checkmark; visitors simply show "Visitor" without a checkmark.
 
 ## 0.1.17 — 2026-11-22
 
-- 新账户的注册和登录照升级流程重画（负责人 2026-11-22 定的设计稿）：「登录」先问一件事，新建身份 / 我已有身份两个等宽按钮，旧版恢复密钥退成一行小字；「我已有身份」（`/receive/ways`）两张卡，扫码排第一标「最快」；新建身份分四段（名字 · 建立 · 恢复密钥 · 入城），顶上是分段进度，取名时身份卡随输入画出来，建立时钥匙、身份号、名字一行行打勾（`make` 的 `progress`）；恢复密钥之后接「申请加入本城」（`/new/join`，经护照的 `ask`，可以先逛逛）和「欢迎」（`/new/done`）；扫码登录核对数字时出示身份卡，收下后是「欢迎回来」；恢复密钥登录两种取回方式并列，先出示要登录的身份卡、说清其他设备会退出，再一行行恢复，最后「欢迎回来」（`recover.find`）。共用的部件在 `client/journey.tsx`。
+- Redesigned new-account registration and sign-in to match the upgrade flow (per the 2026-11-22 design spec): "Sign in" asks a single question up front with equal-width "Create identity" and "I already have an identity" buttons while demoting the legacy recovery-key option to a small footer link; "I already have an identity" (`/receive/ways`) shows two cards with QR scan first and badged "Fastest"; new identity creation runs in four stages (Name · Create · Recovery Key · Join City) under a segmented progress bar, rendering the live identity card as the name is typed and checking off key, DID, and name row by row during creation (`progress` on `make`), followed after the recovery key by "Apply to join this city" (`/new/join` via Passport's `ask`, with an option to browse first) and "Welcome" (`/new/done`); QR sign-in displays the identity card during numeric verification before landing on "Welcome back"; recovery-key sign-in presents both retrieval methods side by side, shows the target identity card and explains that other devices will be signed out, restores step by step, and finishes at "Welcome back" (`recover.find`). Shared flow components live in `client/journey.tsx`.
 
 ## 0.1.16 — 2026-11-22
 
-- 保存恢复密钥照负责人 2026-11-22 定的设计重做（「假设保存密钥管理器的不可靠性」「保存为图片 是二选」「复制到密码管理器，比图片更应该被鼓励（不要说这个文字，但是在UIUX的交互体验上设计」「请你按照这个开发与设计」）：不再靠浏览器的「保存密码？」（无痕窗口不弹、被关掉几次就不弹、存过就不提示，网页也无从得知）。两条路一样大、并排：**密码管理器**排第一、默认选中：大字密钥、「复制密钥」、三行教人在密码管理器里填网站、用户名（句柄 · DID）、密码；复制以后「我已存好」才亮。**恢复单图片**：在本机画一张 PNG（`client/sheet.ts`，OffscreenCanvas）：城名、日期、网站、二维码（`zu-recovery:<DID>#<恢复密钥>`，`recovery.ts` 的 `sheetText`/`readSheet`）、账号、四个一组的密钥、警示；手机上交给系统的分享（存进相册），电脑上下载。之后「确认存好了」：同样两段，默认刚才那一种：从密码管理器填入或粘贴，或者选那张图、在本机读二维码；拿错旧密钥直说，图不是这个身份的也直说。完成一屏只说「你拿得回这把密钥」。新建身份、升级时的新密钥（`client/key.tsx`）、设置的恢复密钥（`section.tsx`：状态和上次确认的日期、默认遮住的密钥、两张一样大的卡片，密码管理器那张是主的）、定期验证的纸和「忘记密钥？」（`verify.tsx`）用同一套部件（`client/keeping.tsx`）；用恢复密钥登录可以直接选恢复单图片，账号和密钥一起填好（`recover.tsx`）。桌面上那张卡只剩一句话和「保存恢复密钥」，打开同一套屏。`Person` 多了 `checked`（上次确认的时刻）。去掉 `KeyForm`（请浏览器保存密码的表单）和它那句提示。
+- Rebuilt recovery-key backup per the 2026-11-22 design spec (assuming browser password-save prompts are unreliable, offering image backup as a second option, and encouraging password-manager copy via UX hierarchy rather than preachy copy): stopped relying on the browser's native "Save password?" prompt (which never fires in incognito, stops firing after dismissals, stays silent if already saved, and gives the page zero feedback). Two equal-sized side-by-side paths: **Password manager** comes first and is selected by default, showing the key in large type, "Copy key", and three rows guiding what to enter for website, username (handle · DID), and password, enabling "I've saved it" only after copying; **Recovery sheet image** renders a local PNG (`client/sheet.ts`, `OffscreenCanvas`) with city name, date, website, QR code (`zu-recovery:<DID>#<recovery-key>`, `sheetText`/`readSheet` in `recovery.ts`), account, four-character key groups, and warning copy, invoking the system share sheet (Save Image) on mobile or downloading on desktop. Next comes "Confirm it's saved" with the same two options defaulting to whichever was used: autofill or paste from the password manager, or pick the image to decode its QR code locally, explicitly reporting if an old key was entered or if the image belongs to another identity. The completion screen says simply "You can get this key back." Shared components (`client/keeping.tsx`) power new-identity setup, post-upgrade new key backup (`client/key.tsx`), Settings › Recovery Key (`section.tsx`: status and last-verified date, masked key by default, and two equal-sized cards with password manager primary), periodic verification sheets, and "Forgot key?" (`verify.tsx`); recovery-key sign-in can also pick a recovery sheet image directly to fill both account and key (`recover.tsx`). Simplified the desk reminder card to a single sentence plus "Save recovery key" opening the same flow, added `checked` (last-verified timestamp) to `Person`, and removed `KeyForm` along with its browser-prompt hint.
 
 ## 0.1.15 — 2026-11-21
 
-- 保存恢复密钥的三屏提醒保管好（负责人 2026-11-21：「UIUX设计提醒保管好」）：说明一屏列出三条——存进密码管理器、不要发给任何人（客服也不会问你要）、不要截图也不要存在聊天里；存好、填回来对上以后多一屏「恢复密钥已保存」，再说一遍怎么保管（只存在自己的密码管理器里、任何人问你要都不要给、我们会偶尔请你验证一次），按「完成」才离开。从升级页来的（升级时新建的 did:zu）照负责人定的写法：「你的新恢复密钥」「原来的恢复密钥不再使用：上一个版本的密钥以后不要再用，换设备或设备丢失时请用这把新的恢复密钥找回身份」，标题都是「新」的，确认时提示「从密码管理器填入刚存的那一条（did:zu 开头的账号）」：密码管理器里还有旧版存的那一条。填成了旧版的恢复密钥（`sibian-key-1:`、person-os 的备份码），直接说「这是原来的恢复密钥，已经不再使用。请填新的那一把（p256 开头）。」。新身份的签名钥匙照旧由旧钥匙算出（负责人：「按照现在的模式来」）。
+- Added three-screen safekeeping reminders when saving a recovery key (per 2026-11-21 UX review): an intro screen listing three rules—save in a password manager, never share with anyone (support will never ask for it), and never screenshot or store it in chat; after saving and verifying, an added "Recovery key saved" screen reiterates safekeeping rules (keep only in your own password manager, never hand it over, and expect occasional verification checks) and exits only when pressing "Done". When arriving from the V0.2 upgrade flow (for a newly created `did:zu`), uses dedicated upgrade copy: "Your new recovery key" and "Your old recovery key is retired: stop using the key from the previous version and use this new recovery key if you switch or lose devices", keeping "new" in headings and prompting during confirmation to "Autofill the entry you just saved from your password manager (the account starting with did:zu)" since the legacy entry may still sit alongside it. Entering a legacy recovery key (`sibian-key-1:` or a person-os backup code) explicitly reports "This is your old recovery key and is no longer used. Please enter the new one (starting with p256)." New identity signing keys continue to be derived deterministically from the legacy key.
 
 ## 0.1.14 — 2026-11-21
 
-- 「保存到密码管理器」按下以后停在原处，不再跳到下一步、不抢焦点（负责人 2026-11-21：「是点击保存密钥管理器后，输入了密钥才弹出来，是否有办法直接弹出来」）：Chrome 的「保存密码？」一出来，页面一换屏或者一个输入框拿到焦点，它就缩回地址栏的钥匙图标里，人只在后面把密钥填回来时才看到它。现在四处（新建身份、桌面卡片、设置、「忘记密钥？」）按下后都留在原处，写一句「请在浏览器弹出的「保存密码」里点「保存」。没有弹出？无痕窗口不能保存密码，请复制后手动存进密码管理器。」（Chrome 在无痕窗口里不保存密码，也不告诉网页：`IsSavingAndFillingEnabled` 在 off the record 时为假，`CredentialManagerImpl::Store` 先答完再什么都不做）；「下一步」「存好了，去验证」由人自己按。
+- Clicking "Save to password manager" stays on the current step without advancing or stealing focus (fixing Chrome's "Save password?" bubble collapsing into the address-bar key icon whenever the view changes or an input takes focus, which previously hid the prompt until the user typed the key back in). All four entry points (new identity, desk card, settings, and "Forgot key?") stay put and display: "Click 'Save' in your browser's 'Save password' prompt. Didn't appear? Incognito windows cannot save passwords—copy the key and save it manually in your password manager." (Chrome silently drops `CredentialManagerImpl::Store` when `IsSavingAndFillingEnabled` is false off the record); the user then clicks "Next" or "Saved, verify now" manually.
 
 ## 0.1.13 — 2026-11-21
 
-- 定期验证恢复密钥照 Signal 的「验证恢复密钥」重做（负责人 2026-11-21：「模仿signal」「简单、高级、而且文案使用正确有效果」；Signal-Android 的 `VerifyBackupKeyReminderSchedule`、`buildVerifyBackupKeyMegaphone`、`VerifyBackupPinScreen`，用它的官方中文）：建身份的设备存好恢复密钥两周后、之后每半年（183 天），桌面上出一张安静的卡（手机在底边，宽屏在右下角）：「验证你的恢复密钥」「我们偶尔会请你验证一次，确保你还能找到它。」「验证」「稍后再说」。「稍后再说」只给一次，隔一周，轻提示「我们会在一周后再问你。」。「验证」打开部件库的纸「输入你的恢复密钥」「从密码管理器填入，或者粘贴。」，下面写这是谁的（本城的句柄 `zu://…`，没有句柄时是名字在本站的地址 `…/@名字`）；从密码管理器填进或粘贴的整串对了就自己过（照 Signal 的 PIN 提醒），轻提示「恢复密钥正确。请妥善保管。」；不对写「恢复密钥不正确」。「忘记密钥？」：本机留着一份，当场摊开、复制、「保存到密码管理器」，存好回来再验证一次（新的 `client/verify.tsx`）。保存恢复密钥的卡片只管还没保存的时候，按钮不再一起露出来（以前「我已保存」以后，网格的样式压过 `hidden`，两组按钮同时在）。
-- 句柄（负责人 2026-11-21：「我建议做法1」）：城发句柄时（`garden` 的 `domain`），本人的 `Person` 多了 `handle`；留着恢复密钥的设备把 `zu://<句柄>` 签进本人 DID 文档 `alsoKnownAs` 的第一位，改了名字再签一次，本城旧的句柄换掉，别的城的留在后面（`handle.ts`，`specs/map.md`）。
-- 密码管理器那一条的账号是「句柄 · DID」（没有句柄时「名字 · DID」，都没有时只是 DID），一眼认得出是谁，改名以后照样找得回，和 V0.2 的「名字 · 账号」一样（`remember.tsx` 的 `username`）；用恢复密钥登录认这几种写法，也认 `zu://`、`@` 开头的（`recover.ts` 的 `accountOf`）。
+- Rebuilt periodic recovery-key verification after Signal's backup-key reminders (`VerifyBackupKeyReminderSchedule`, `buildVerifyBackupKeyMegaphone`, and `VerifyBackupPinScreen` in Signal-Android): two weeks after saving the recovery key on the originating device, and every six months (183 days) thereafter, a quiet card appears on the desk (bottom edge on mobile, bottom-right on desktop) reading "Verify your recovery key" / "We occasionally ask you to verify it so you know you can still find it." with "Verify" and "Snooze". "Snooze" is offered once for one week with a toast "We'll ask again in a week." "Verify" opens a UI-kit sheet ("Enter your recovery key" / "Autofill from your password manager, or paste.") showing whose key it is (city handle `zu://…`, or site profile URL `…/@name` when no handle exists); autofilling or pasting the full matching string auto-completes with a toast "Recovery key verified. Keep it safe.", while mismatches show "Incorrect recovery key". "Forgot key?" reveals the locally retained copy on the spot to copy, save to a password manager, and re-verify (`client/verify.tsx`). Fixed the save-recovery-key card so it only renders before initial save and no longer exposes both button groups at once due to grid display overriding `hidden`.
+- Handles: when a city issues handles (`domain` in `garden`), `Person` exposes `handle`; the device holding the recovery key signs `zu://<handle>` into the first slot of `alsoKnownAs` in the user's DID document, re-signing on name changes to replace the old handle for this city while preserving handles from other cities after it (`handle.ts`, `specs/map.md`).
+- Password manager entries use `"handle · DID"` as the username (`"name · DID"` when there is no handle, or bare `DID` when neither exists) so accounts stay human-recognizable and recoverable across renames just like V0.2 (`username` in `remember.tsx`); recovery-key sign-in accepts all of these formats as well as `zu://` and `@`-prefixed inputs (`accountOf` in `recover.ts`).
 
 ## 0.1.12 — 2026-11-21
 
-- 建身份的那台设备一直留着恢复密钥（负责人 2026-11-21：「假设不删除恢复密钥，用户第一次注册的设备。并且会显示让他存储」「用户的水平，会遗忘恢复密钥」）：从密码管理器填回来核对通过以后，本机不再删掉它，恢复密钥的状态多一种 `kept`（存好了、本机也留着）。设置里的「恢复密钥」随时能再显示、再存、再核对。核对过的，两周后、之后每半年，桌面上的卡片换成「确认恢复密钥」，请人从密码管理器填一次（V0.2 的节奏，`recovery.ts` 的 `nextCheck`）；「稍后」隔一周再出，「未找到恢复密钥？」摊开本机留着的那一份和保存的按钮。从本机退出会把这一份也带走，所以先要在十分钟内核对过一次，不然不让退出，并给出「核对恢复密钥」。以前已经删掉副本的设备照旧是「已保存」，不提醒。
-- 「存到密码管理器」在 Chrome 和 Safari 都真的请浏览器存（负责人 2026-11-21：「chrome、safari都解决」）。以前新建身份那一页的按钮交的表单被拦下，哪儿也没去，Chrome、Safari 都不吭声；只有设置那一页问了 Chrome。现在三处（新建身份、桌面卡片、设置）用同一个 `client/remember.tsx`：有 Credential Management 的浏览器（Chrome、Edge）直接 `navigator.credentials.store`；没有的（Safari、Firefox）由本人按下的按钮把表单真的交出去，交到这张表单自己的、看不见的框里的 `about:blank`，页面不动，也不发出任何请求（钥匙不离开设备）。账号是身份号，两格不再是只读。
+- Retained the recovery key on the originating device where the identity was created (since users frequently forget recovery keys): after verifying autofill from a password manager, the local copy is kept rather than deleted, introducing the `kept` recovery-key state (backed up and retained locally). Settings › Recovery Key can reveal, re-save, and re-verify it anytime. Two weeks after verification and every six months thereafter, the desk card switches to "Confirm recovery key" (`nextCheck` in `recovery.ts`), snoozing for a week on "Later" and offering "Can't find recovery key?" to reveal and save the local copy. Signing out from the device wipes this local copy, so sign-out requires having verified the key within the past 10 minutes or prompts "Verify recovery key" first. Devices that already deleted their local copy remain in `"saved"` state without reminders.
+- Fixed "Save to password manager" to reliably trigger browser save prompts in both Chrome and Safari: previously the form submission on the new-identity page was intercepted and went nowhere silently in Chrome and Safari while only Settings triggered Chrome. All three surfaces (new identity, desk card, and settings) now share `client/remember.tsx`: browsers with Credential Management (Chrome, Edge) call `navigator.credentials.store`, while others (Safari, Firefox) submit the real form from the user's click into a hidden `about:blank` iframe owned by the form without navigating the page or sending any network request (keys never leave the device). The username is the DID and neither field is `readonly`.
 
 ## 0.1.11 — 2026-11-21
 
-- 服务 `uiIdentity` 多了 `login()`：去登录页（`/receive`，页脚有新建身份），给桌面上没有身份的人的「登录」按钮用。
+- Added `login()` to `uiIdentity` to navigate to the sign-in page (`/receive`, with new-identity creation in its footer) for the desk's "Sign in" button when signed out.
 
 ## 0.1.10 — 2026-11-21
 
-- 「园地」改名为「花园」（负责人 2026-11-21：「园地应用，改名为：花园」）：界面上的字、说明和注释都改了。
+- Renamed the "Yard" app to "Garden" across UI copy, descriptions, and comments.
 
 ## 0.1.9 — 2026-11-21
 
-- 保存恢复密钥卡片里按钮的重置放进层 `base`：部件库 `kiln.css` 的 `.btn`（层 `parts`）照旧压过它，卡片的两个按钮回到原来的细边框和字号（上一版放在层外时它压过了 `.btn`）。
-- 保存恢复密钥卡片的规则放在 `identity.css` 开头、层外，和它原来在外壳样式里时一样：`.save-remind p` 照旧以权重压过 `.id-warn` 的颜色，本包同样重的规则在后面照旧赢。
-- 保存恢复密钥的卡片（`save-card.tsx`，`.save-remind*`）的样式搬进 `client/identity.css` 末尾的 `parts` 层（原来是外壳 `apps/web/desk.css` 的，样式搬家时暂放在 `@pol/ui-desk`）；说页面铺满窗口的注释改指 `@pol/ui-kit` 的 `page-bar.css`。
-- 取景框和二维码从 `@pol/ui/qr` 拿（原来 `@pol/ui/v02/ui`），自己那份 `v02-ui.d.ts` 删掉（类型在 `@pol/ui` 里）；城里名字的规则 `SITE_NAME` 从 `@pol/app-kit` 拿（`app-kit` 的 `views/garden.ts` 删了）。测试里的语言包路径跟着搬。
+- Placed button resets inside the save-recovery-key card into `@layer base` so `.btn` in UI-kit's `kiln.css` (`@layer parts`) overrides them again, restoring the thin border and font size on both card buttons (previously unlayered rules overrode `.btn`).
+- Placed save-recovery-key card rules unlayered at the top of `identity.css` matching their original shell stylesheet specificity so `.save-remind p` continues to override `.id-warn` color while equal-specificity rules later in the package still win.
+- Moved save-recovery-key card styles (`save-card.tsx`, `.save-remind*`) into `@layer parts` at the end of `client/identity.css` (originally in `apps/web/desk.css` and staged in `@pol/ui-desk` during the stylesheet migration); updated full-viewport layout references to point to `page-bar.css` in `@pol/ui-kit`.
+- Imported the viewfinder and QR helpers from `@pol/ui/qr` (replacing `@pol/ui/v02/ui`), deleted the local `v02-ui.d.ts` shim (types now live in `@pol/ui`), imported `SITE_NAME` city naming rules from `@pol/app-kit` (`views/garden.ts` in `app-kit` was removed), and updated locale bundle paths in tests.
 
 ## 0.1.5 — 2026-11-21
 
-- 从本机退出以后，页面回到桌面并重新载入：内核里这个人的签名钥、用他的钥匙读出来的东西、他的应用和职务都不留在页面里，共用设备上下一个人看到的是访客的桌面（走查 M7：原来退出只删了存着的钥匙，桌面要刷新才变）。组合测试证明退出后本机没有钥匙、页面回到 `/` 并重新载入。
-- 用「连接新设备」登录：组合测试证明收下钥匙以后，标准钩子 `useMe`、`useApps` 的源不刷新就跟着变（走查 M6，重写后已不在：收下钥匙即装进内核，发 `keys/loaded`）。
-- 从别的页打开的新建身份（那里要签东西，「需要时才问」带过来的），存好恢复密钥后回到那一页，不再落到桌面；从登录、找回这几页来的仍回桌面。
-- 「我」的弹纸打开后键盘焦点在纸里（部件库的弹纸，测试补了一句）。
+- Signing out from the device navigates back to `/` and reloads the page so signing keys in the kernel, decrypted personal data, apps, and roles do not linger in memory—leaving a clean visitor desk for the next person on a shared device (audit M7: previously sign-out only deleted stored keys and required a manual refresh). Added a composition test verifying no keys remain, navigation returns to `/`, and the page reloads.
+- Signing in via "Link new device": added a composition test verifying standard hooks (`useMe`, `useApps`) update reactively without a reload once keys arrive (audit M6: keys load directly into the kernel and emit `keys/loaded`).
+- Creating a new identity opened on demand from another page (via ask-when-needed when attempting a signed write) returns to that originating page after saving the recovery key instead of dropping onto the desk; flows started from sign-in or recovery still land on the desk.
+- Verified keyboard focus moves inside the "Me" sheet on open (UI-kit `Sheet`, covered by test).
 
 ## 0.1.4 — 2026-11-21
 
-- 身份各页照 dsh 式 React 重写（P2「身份」，zumind 0160），行为不变。对象层是服务 `uiIdentity`（`src/`，不碰 React）：钥匙照旧在 `keys.ts`；四个模型各出源和动作：本人和恢复密钥在哪（`person.ts`，原 `settings-api.ts`；源里只有身份号、名字、公钥、恢复密钥在哪，没有签名钥）、新建身份（`create.ts`：问城句柄是否可用，建身份、登记目录、取名字并等城确认；城或目录问不到时什么都不建，也不留半个身份）、设备之间接收和交出（`link.ts`：新设备的码和倒计时、核对的六位数、不一致不收、收到的对不上目录就不收；交出前问城和网址，一个按钮）、用恢复密钥登录（`recover.ts`：先看填的对不对，再轮换进本机的新签名钥，别的设备上的钥匙停用）。纯逻辑 `recovery.ts`、`link-check.ts`、`keeper.ts`、`wire.ts` 不变：确认恢复密钥只认完整的一把，恢复密钥只在本机时不让退出。
-- 界面插件（`src/client/`，行的模块 `@pol/ui-identity/client`）：八页（`/new`、`/new/key`、`/receive`、`/receive/scan`、`/recover`、`/give`、`/link`、`/login`）是只拿 props 的组件，键和地址照旧（`shell.new` 等）；每一页的一次打开从人换到这一页开始，离开就结束（码的等待、登录页的 opener 消息跟着停），多步的流程是这一页自己的状态，刷新、后退都从头开始，和原来一样。剪贴板、旧版的取景框、密码管理器、主屏幕上的名字、登录页的 opener 和 `postMessage`、请浏览器保留存储都在 `apply` 里。顶栏和顶栏下那条线由 `ui-city` 的工厂 `city.bar`、`city.line` 画（`renderFactorySlot`，尾上带城的标记；这一行不在时是部件库的 `PageBar`，返回照旧）。「我」的弹纸是部件库的 `Sheet`，登记进 `shell.overlay`，桌面按本人的印记时经 `ctx.uiIdentity.openMe()` 打开。保存恢复密钥的卡片叠在桌面上（`shell.overlay`，只在桌面这一页），桌面不画它。没有身份、旧版留下身份的人从桌面带去升级页由这一行自己做（`toUpgrade()`，只在桌面上，问两次也只带一次）；桌面原来替它问的那段过渡代码删掉（`ui-desk`）。旧桌面用的 `meSheet`、`saveRemind` 删掉。设置里的「身份」一节从 `@pol/ui` 搬进来，照新写法登记进 `hall.section`（`id: identity`、排 0，属主给的 props 不变）。二维码用部件库的 `Qr`。需要时才问、身份未注册两张纸的登记换成这一行同一个 `locale`（`pol-identity`），各句仍在原来的域里说。要联网的按钮（新建、用恢复密钥登录、我可以用已登录的设备）读 `useLink`：断网时按不动，字后面写「 · 要联网」，不再用类名 `net`；身份未注册时按了问恢复密钥（`ctx.registration.need()`）。
-- 「身份未注册」照负责人看过的画布（「身份未注册：提示与恢复」的「设置 › 身份」「头像弹纸」两块）：目录里没有这台设备的身份时，设置里身份一节的名片下面多一行「PLC 注册 · 未注册 ›」，按下问恢复密钥（`ctx.registration.need()`）；「我」的弹纸里本人卡的小字换成「身份未注册」。平时都不显示。状态读内核给的源 `ctx.registration.source`。「PLC 注册」「未注册」是这一行（`pol-identity`）的新句子，配了英文，繁体照脚本生成；「身份未注册」照旧在 `pol-shell`。快照加了这两屏。
-- 有意改了样子的地方（快照在同一个提交里改）：二维码是内核的编码；「我」的弹纸是部件库的弹纸（标题「身份」、右上角关闭，宽屏居中）；设置里「高级」下身份号和公钥直接列出，不再点开（负责人：不做点击收缩）；登录弹出页的「交出」是主按钮；断网时要联网的按钮是按不动的样子（和别的按不动的按钮一样半透明），不再是 `net` 的灰底。
-- 删掉：手写 DOM 的 `pages.ts`、`dom.ts`、`kit.ts`、`key-flow.ts`、`link-pages.ts`、`recover-page.ts`、`save-card.ts`、`settings-api.ts`，没人用的 `me-name.ts` 和它的句子，它们的测试；`DomPage` 的使用；`identity.css` 里欢迎层和旧弹纸的规则；豁免表里这个包的两行。`v02-ui.d.ts` 只剩旧版取景框和二维码的声明（活动、健康服务台也用）。
-- 测试：模型（`person`、`create`、`link`、`recovery`、`keeper`），组件（`pages.test.tsx`），每一屏的快照（`screens.test.tsx`，签名钥的任何写法都不出现在任何一屏上），界面插件经布局的框架（`client.test.tsx`），英文（`words.test.tsx`），经装载器起 `page` profile、连着自己起的主机和目录的组合测试（`compose.test.ts`：新建到桌面、用恢复密钥登录让旧设备的钥匙停用、两台设备扫码连接、断网不建、卸掉这一行）。
+- Rewrote all identity pages in dsh-style React (P2 "Identity", zumind 0160) with no behavior change. The headless service `uiIdentity` (`src/`, zero React imports) owns keys (`keys.ts`) and four reactive models exposing sources and actions: current person and recovery-key location (`person.ts`, formerly `settings-api.ts`; exposes only DID, name, public key, and recovery-key state—never signing keys), identity creation (`create.ts`: checks city handle availability, creates identity, registers in PLC directory, claims name, and waits for city confirmation; creates nothing and leaves no half-created identity if the city or directory is unreachable), cross-device link receive and give (`link.ts`: new-device code and countdown, 6-digit verification code, rejects mismatches or directory discrepancies, prompts city and URL before single-button handoff), and recovery-key sign-in (`recover.ts`: validates input before rotating into a fresh local signing key and revoking keys on other devices). Pure logic in `recovery.ts`, `link-check.ts`, `keeper.ts`, and `wire.ts` is unchanged: confirmation accepts only the complete recovery key, and sign-out is blocked when the recovery key exists only on this device.
+- UI plugin (`src/client/`, module `@pol/ui-identity/client`): eight props-only page components (`/new`, `/new/key`, `/receive`, `/receive/scan`, `/recover`, `/give`, `/link`, `/login`) registered under their existing keys and routes (`shell.new`, etc.); each visit starts on navigation enter and tears down on leave (stopping code polling and `/login` opener listeners), keeping multi-step wizard state per visit so refresh and back restart cleanly as before. Clipboard, legacy viewfinder, password manager, home-screen title, `/login` opener/`postMessage`, and persistent-storage requests live inside `apply`. Top bars and divider lines render via `ui-city` factory slots `city.bar` and `city.line` (`renderFactorySlot` with city badge, falling back to UI-kit `PageBar` when `ui-city` is absent). The "Me" sheet uses UI-kit `Sheet` in `shell.overlay`, opened from the desk avatar via `ctx.uiIdentity.openMe()`. The save-recovery-key reminder card mounts in `shell.overlay` (desk-only) rather than inside `ui-desk`. Routing legacy users without a V0.3 identity from the desk to the upgrade flow now runs here (`toUpgrade()`, desk-only, idempotent across duplicate checks), removing the transitional hook in `ui-desk` along with legacy `meSheet` and `saveRemind`. Moved Settings › Identity from `@pol/ui` into `hall.section` (`id: identity`, order 0, same host props), switched QR rendering to UI-kit `Qr`, and unified locale registration for ask-when-needed and unregistered-identity sheets under `pol-identity`. Network-dependent actions (create, recover, sign in with an existing device) read `useLink`: when offline they disable and append `" · Requires internet"` instead of using the `.net` class, and when the identity is unregistered they trigger `ctx.registration.need()`.
+- Implemented "Identity unregistered" surfaces across Settings › Identity and the avatar sheet: when the device's identity is missing from the PLC directory, Settings › Identity shows `"PLC registration · Unregistered ›"` under the profile card (triggering `ctx.registration.need()`), and the "Me" sheet subtitle switches to `"Identity unregistered"`. Hidden during normal operation, driven by `ctx.registration.source`, with English and script-generated Traditional Chinese translations and screen snapshots for both views.
+- Intentional visual updates (with snapshots updated in the same commit): QR codes use kernel encoding; the "Me" sheet uses UI-kit `Sheet` (titled "Identity" with top-right close, centered on desktop); Settings › Advanced lists the DID and public key inline without a collapsible toggle; `/login`'s "Authorize" button is primary; offline network-dependent buttons use standard disabled opacity rather than a gray `.net` fill.
+- Removed handwritten DOM modules (`pages.ts`, `dom.ts`, `kit.ts`, `key-flow.ts`, `link-pages.ts`, `recover-page.ts`, `save-card.ts`, `settings-api.ts`), unused `me-name.ts` and its strings/tests, `DomPage` usage, legacy welcome/sheet rules in `identity.css`, and this package's two exemption rows; trimmed `v02-ui.d.ts` down to legacy viewfinder and QR declarations still used by Events and Health desk.
+- Tests: model tests (`person`, `create`, `link`, `recovery`, `keeper`), component tests (`pages.test.tsx`), screen snapshots (`screens.test.tsx`, asserting signing keys never appear in any format on any screen), framed client plugin tests (`client.test.tsx`), English copy tests (`words.test.tsx`), and end-to-end `page`-profile composition tests against an in-process host and PLC directory (`compose.test.ts`: create-to-desk, recovery-key rotation revoking old devices, two-device QR linking, offline abort, and plugin unload).
 
 ## 0.1.3 — 2026-11-21
 
-- 「身份未注册」的纸（负责人 2026-11-20 看过画布后说「请你开始实现」）：目录里没有这台设备的身份、设备自己又补不回来时，叠在页面上问本人要恢复密钥（`client/register.tsx`、`registerer.ts`，登记进 `shell.overlay`）。一句话「PLC 里没有这个身份，你写的内容暂时发不出去。」，一格恢复密钥（带着身份号，密码管理器能照账号填），「重新注册」和「以后」。内核发现时自己弹一次；按了「以后」，这次打开不再自己弹，内核发 `registration/needed`（按了城名旁的「身份未注册」、按了要城答复的按钮）时再弹。不是恢复密钥的字和别的身份的钥匙都说「恢复密钥不匹配」，目录没收下说「无法连接到 PLC。这一步需要联网。」；正在注册时按钮写「正在 PLC 注册…」、不能再按也不能关；注册好，或者身份从别处回到了目录，纸自己收起。设置里的那一行和头像弹纸的小字还没有，等身份各页的重写带上。
+- Added the "Identity unregistered" sheet (`client/register.tsx`, `registerer.ts`, registered in `shell.overlay`): when the PLC directory does not have this device's identity and the device cannot self-heal automatically, overlays a prompt asking for the recovery key ("This identity is missing from PLC, so your posts cannot be published right now."), a recovery-key field paired with the DID for password-manager autofill, and "Re-register" / "Later" actions. Opens automatically once per session when detected by the kernel; after clicking "Later", reopens only on explicit `registration/needed` events (tapping "Identity unregistered" beside the city name or clicking an action that requires a city reply). Invalid text or another identity's key reports "Recovery key does not match", directory network failures report "Could not connect to PLC. An internet connection is required.", in-flight registration disables actions with "Registering on PLC…", and the sheet dismisses automatically once registered or observed back in the directory.
 
 ## 0.1.2 — 2026-11-21
 
-- 这个源还留着恢复密钥（本人没存到别处）时，内核问就给（`registration/recovery-key`，`wire.ts` 的 `lendRecoveryKey`）：目录丢了这个身份，设备用它自己重新注册。
+- Responds to kernel `registration/recovery-key` requests (`lendRecoveryKey` in `wire.ts`) whenever this source still holds an unbacked-up recovery key locally, allowing the device to re-register itself automatically if the PLC directory loses the identity.
 
 ## 0.1.1 — 2026-11-21
 
-- 没有身份时「需要时才问」（负责人 2026-11-20：「改成需要時才問」）：行 `ui-identity` 的模块换成 `@pol/ui-identity/client`，照 `ui-layout` 的写法先起服务、再登记界面。界面插件挂内核的能力事件 `store/no-identity`：人刚点过或按过键（10 秒内）时，写入因为没有身份被拒之前，先在 `shell.overlay` 打开一张 ui-kit 的弹纸（「欢迎来到本城」「这台设备上还没有身份。」，登录、新建身份），写入等它结束再拒；页面自己写的不问。新建身份、登录去各自的页，关掉、换页、卸掉这一行都结束这一问。弹纸是只拿 props 的组件（`src/client/ask.tsx`），开关是源（`src/client/asker.ts`）。桌面下的手写欢迎卡去掉：`welcome()` 改成 `toUpgrade()`，只剩把旧版留下身份的人带去升级页。测试 `test/ask.test.tsx`，屏幕 `test/screens/ask.html`。
+- Switched missing-identity handling to ask-when-needed: moved plugin `ui-identity` to `@pol/ui-identity/client`, starting the service first and registering UI surfaces following `ui-layout`. Hooks the kernel capability event `store/no-identity`: if the user clicked or pressed a key within the past 10 seconds, opens a UI-kit sheet in `shell.overlay` ("Welcome to this city" / "There is no identity on this device yet.", with Sign in and Create identity buttons) before rejecting the write, while background writes fail silently without prompting. Navigating to create/sign-in, dismissing, changing routes, or unloading the plugin resolves the prompt. Implemented as a props-only component (`src/client/ask.tsx`) driven by a reactive source (`src/client/asker.ts`). Removed the handwritten welcome card under the desk and renamed `welcome()` to `toUpgrade()`, keeping only the V0.2 legacy-identity upgrade redirect. Added `test/ask.test.tsx` and `test/screens/ask.html`.
 
 ## 0.1.0 — 2026-11-20
 
-- 新包。行 `ui-identity`（授权只有 `garden/name` 一种记录），服务 `ctx.uiIdentity`：本机保管的钥匙（`keys.ts`，原 `apps/web/src/keys.ts`；页面没有 IndexedDB 时放在内存里，和设备的记录库 `auto` 一样，钥匙库归这个服务所有，不是模块级的），页面起来时就装进内核的 `keys`（`Service.init`，在画任何一页之前）；设置里的「身份」一节的外壳一面（`settings-api.ts`）；接着做 V0.2 的升级（`wire.ts`）；有身份以后请浏览器保留本站的存储（`keeper.ts`，原 `shell/installed.ts` 的一半）。
-- 从 `apps/web` 原样搬来、这一期不重写的手写 DOM：新建身份和保存恢复密钥、登录（扫码和恢复密钥）、连接新设备（两头）、给别的站点的登录页、桌面下的欢迎、头像下的「我」、提醒保存恢复密钥的卡片（`pages.ts`，原 `main.ts` 的 `create`、`keyPage`、`receive`、`receiveScan`、`recoverPage`、`give`、`linkPage`、`loginPage`、`welcome`、`meSheet`、`saveRemind`，和 `identity/` 的各文件）。各页经 `@pol/ui/dom-page` 登记进 `main`，向 `ctx.layout` 登记自己的地址；城名核对过以后只让这一页重画。登录页的 `message` 监听在离开这一页时撤掉。测试跟着搬。
+- Initial package. Plugin `ui-identity` (authorized only for `garden/name` records) and service `ctx.uiIdentity`: local key storage (`keys.ts`, moved from `apps/web/src/keys.ts`; falls back to in-memory storage when IndexedDB is unavailable just like the device record store `auto`, scoped to the service instance rather than module globals) loaded into `ctx.keys` during `Service.init` before any page renders; shell adapter for Settings › Identity (`settings-api.ts`); V0.2 upgrade continuation (`wire.ts`); and persistent browser storage request once an identity exists (`keeper.ts`, split out of `shell/installed.ts`).
+- Migrated handwritten DOM views verbatim from `apps/web` prior to React rewrite: create identity and save recovery key, sign in (QR and recovery key), link new device (both sides), cross-origin sign-in popup, desk welcome overlay, avatar "Me" sheet, and save-recovery-key reminder card (`pages.ts`, migrated from `main.ts`'s `create`, `keyPage`, `receive`, `receiveScan`, `recoverPage`, `give`, `linkPage`, `loginPage`, `welcome`, `meSheet`, `saveRemind`, and `identity/*`). Registered pages into `main` via `@pol/ui/dom-page` and routes into `ctx.layout`, re-rendering only the active page once the city name resolves, and detaching `/login`'s `message` listener on route leave. Migrated tests alongside.

@@ -1,6 +1,3 @@
-/* ZuTalk workshop page styles: forest-green accent matching ZuTalk's desktop
-   palette, responsive two-column top cards under `@container app (min-width: 720px)`,
-   and full light/dark theme support via pol's CSS tokens. */
 .zt-frame { --zt-accent: #1F5C44; --zt-accent-ink: #F4F8F5; --zt-tint: color-mix(in srgb, #1F5C44 12%, var(--soft)); }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .zt-frame { --zt-accent: #2E7D5E; --zt-tint: color-mix(in srgb, #2E7D5E 18%, var(--soft)); }

@@ -1,132 +1,132 @@
 # @pol/garden
 
-这个包自己管版本，和别的包无关。
+This package manages its own semver independently of other packages.
 
 ## 0.1.30 — 2026-11-26
 
-- 将 `GardenClient` 内联投影单元抽离为纯函数 `gardenSpacesUnit`（`src/unit.ts`），修复重复记录重放幂等性并补充 `checkUnit` 顺序无关单测。
+- Extract `GardenClient`'s inline projection unit into the pure function `gardenSpacesUnit` (`src/unit.ts`), fixing idempotence on duplicate record replay and adding `checkUnit` order-independence unit tests.
 
 ## 0.1.29 — 2026-11-25
 
-- 成员个人页 `/@名字` 在等待花园阅读器载入时改为渲染静默信纸骨架 `<PageSkeleton variant="reader">`，移除裸文字「正在打开」与冗余样式表 `person.css`。
+- Render a quiet stationery skeleton `<PageSkeleton variant="reader">` on member profile pages (`/@<name>`) while waiting for the Garden reader to load, removing bare "Opening" text and the redundant `person.css` stylesheet.
 
 ## 0.1.28 — 2026-11-24
 
-- 移除成员个人页根节点的 `.v02` 类名并精简 `@layer` 声明。
+- Remove the `.v02` class from the member profile root element and trim `@layer` declarations.
 
 ## 0.1.27 — 2026-11-24
 
-- 简化 `host.ts` 中的可选链判断。
+- Simplify optional-chaining checks in `host.ts`.
 
 ## 0.1.26 — 2026-11-24
 
-- 花园空间缓存失效改由 `ctx.projections.register` 驱动，移除直接 `store/changed` 监听。
+- Drive Garden space cache invalidation through `ctx.projections.register`, removing direct `store/changed` listeners.
 
 ## 0.1.25 — 2026-11-24
 
-- 改从 `@pol/names` 引入 `NameService` 类型或从 `@pol/bundle-device/modules` 引入设备模块表；行为不变。
+- Import the `NameService` type from `@pol/names` or device module tables from `@pol/bundle-device/modules`; no behavioral changes.
 
 ## 0.1.24 — 2026-11-24
 
-- 语言、词典与权限文案改从 `@pol/locale` 引入；行为不变。
+- Import locale helpers, dictionaries, and permission copy from `@pol/locale`; no behavioral changes.
 
 ## 0.1.23 — 2026-11-24
 
-- 改从 `@pol/ui-kit/tree` 引入 `TreeView`；行为不变。
+- Import `TreeView` from `@pol/ui-kit/tree`; no behavioral changes.
 
 ## 0.1.22 — 2026-11-24
 
-- 主机侧改用 `@pol/boot/http` 和 `ctx.records`，客户端改从 `@pol/contract/routes` 引入 `decodedRest`，不再引用 `@pol/host` 或 `@pol/ui-layout` 代码；行为不变。
+- Use `@pol/boot/http` and `ctx.records` on the host side and import `decodedRest` from `@pol/contract/routes` on the client side, removing references to `@pol/host` and `@pol/ui-layout` code; no behavioral changes.
 
 ## 0.1.21 — 2026-11-22
 
-- 界面插件的测试改用新包 `@pol/page-testing` 的 `framed`（原来是 `@pol/ui-layout/testing`），写进 `devDependencies`；只改测试。
+- Switch client plugin tests to `framed` from the new `@pol/page-testing` package (previously `@pol/ui-layout/testing`) and add it to `devDependencies`; test-only change.
 
 ## 0.1.20 — 2026-11-22
 
-- 数据树的类型改从契约包 `@pol/contract/view` 取（原来在设备内核），行为不变。
+- Import data-tree types from the contract package `@pol/contract/view` (previously in the device kernel); no behavioral changes.
 
 ## 0.1.19 — 2026-11-22
 
-- 「未找到花园」只在等了 15 秒还没有阅读器时才说：应用一个个起来，花园还没轮到时不再闪一下「未找到」。
+- Show "Garden not found" only if no reader has mounted after waiting 15 seconds, preventing a brief "not found" flash while apps are still booting sequentially.
 
 ## 0.1.18 — 2026-11-22
 
-- 一个人的网站（/@名字）周围不放城的任何东西；花园的阅读器还在载入时只写「正在打开」，不再先说「未找到花园」，等了 15 秒还没有阅读器才说（负责人 2026-11-22：最小化网站的主体性）。
+- Strip all city chrome from around personal sites (`/@<name>`); show only "Opening" while the Garden reader loads and wait 15 seconds without a reader before showing "Garden not found" (per the maintainer's 2026-11-22 direction to minimize platform presence around personal sites).
 
 ## 0.1.17 — 2026-11-21
 
-- 本人的空间（`/.well-known/pol-garden/of/<DID>`、设备的 `mine()`）在城发句柄时多给 `handle`：`<名字>.<domain>`。
+- Include `handle` (`<name>.<domain>`) in personal space responses (`/.well-known/pol-garden/of/<DID>` and device `mine()`) when the city issues handles.
 
 ## 0.1.16 — 2026-11-21
 
-- 居民的页回本城的链接（`a.back`）的样式搬进这个包（`src/client/person.css`，层 `parts`，样子不变）；原来在 `@pol/ui` 的 `pages/pages.css`。
+- Move styles for the back-to-city link (`a.back`) on resident pages into this package (`src/client/person.css`, `parts` layer, visually unchanged; previously in `pages/pages.css` of `@pol/ui`).
 
 ## 0.1.15 — 2026-11-21
 
-- 居民的页留给读者页的位置改名：`shell.person` → `garden.reader`。位置照规矩用属主的名字（`<属主>.<位置>`，前端质量标准第 17 条），它的属主是这个包的界面插件，不是外壳。
+- Rename the resident-page reader slot from `shell.person` to `garden.reader`, following the `<owner>.<slot>` naming rule (rule 17 in `docs/frontend-standards.md`) since this package's client plugin—not the shell—owns the slot.
 
 ## 0.1.14 — 2026-11-21
 
-- 新的界面插件 `@pol/garden/client`（`pol-page` 的行 `garden-ui`）：居民的页 `/@名字`、`/@名字/<页>` 由它在 `main` 里登记（键 `garden.person`），地址也由它登记，标签页照旧写「@名字」。它留出位置 `shell.person` 给画居民的页的应用（花园的读者页）；那里没有东西时，照旧在回本城的链接下面说「未找到花园」。原来这一页由 React 层（`@pol/ui` 的 `pages/index.tsx`）替它画，「未找到花园」是设备面往门上的数据树位置 `person.page` 放的一棵树；现在这句话由界面插件自己画（样子不变），设备面不再碰门（`inject` 里去掉 `views`），清单里的 `slots` 去掉。这一行卸了，页、地址和位置一起没有。测试 `test/client.test.tsx`。
+- Add client plugin `@pol/garden/client` (`garden-ui` row in `pol-page`): register resident pages `/@<name>` and `/@<name>/<page>` on `main` (key `garden.person`) along with their routes and `@<name>` tab title. Expose the `shell.person` slot for the app that renders resident pages (Garden's reader view), showing "Garden not found" beneath the back-to-city link when empty. Previously this page was rendered by the React layer (`pages/index.tsx` in `@pol/ui`) while the device plugin pushed a data tree into `person.page`; now the client plugin renders it directly (visually unchanged), the device plugin drops `views` from `inject`, and `slots` is removed from the manifest. Unloading this row cleanly removes the page, routes, and slot together. Covered by `test/client.test.tsx`.
 
 ## 0.1.13 — 2026-11-21
 
-- 「园地」改名为「花园」（负责人 2026-11-21：「园地应用，改名为：花园」）：界面上的字、说明和注释都改了。
+- Rename the app display name from legacy "Yard" to "Garden" across UI copy, descriptions, and comments (per 2026-11-21 maintainer decision).
 
 ## 0.1.12 — 2026-11-21
 
-- 主机认 V0.2 给没有名字的人的地址：`/@` 加身份号的前 16 位十六进制（V0.2 的 `KEEP/sites/<前 16 位>`）。城替这个人留着网站、名字或接续记录时，`/name/<前 16 位>` 答他的替身 `did:v02:<身份号>`，城说了谁接续他以后答那个 DID；上传的网站在 `/site/<前 16 位>/` 下出；别人不能把这串取作名字。原来这种地址一律「没人用这个名字」，V0.2 里没取名字的人的网站在新版里找不到。
+- Recognize legacy V0.2 addresses for unnamed members on the host: `/@` followed by the first 16 hex characters of the identity key (`KEEP/sites/<first-16-hex>` in V0.2). When the city holds a legacy site, name, or link record for that member, `/name/<first-16-hex>` resolves to their placeholder `did:v02:<id>` (or their upgraded DID once linked by the city), uploaded static sites are served under `/site/<first-16-hex>/`, and nobody else can claim that hex prefix as a name. Fixes legacy unnamed V0.2 sites returning "name not in use" after upgrade.
 
 ## 0.1.11 — 2026-11-21
 
-- 设备面不再画个人页：`/@名字` 由园地应用的界面插件画（填外壳留的位置 `shell.person`）。没装园地时，`person.page` 只说「未找到园地」，不再从记录拼出名片和页面；`ctx.garden` 不变，不再要 `store`。
+- Stop rendering profile pages from the device plugin: `/@<name>` is now rendered by the Garden app's client plugin (filling `shell.person`). When Garden is not installed, `person.page` simply reports that Garden is not found instead of assembling cards and pages from raw records; `ctx.garden` is unchanged and no longer depends on `store`.
 
 ## 0.1.10 — 2026-11-20
 
-- 主机上的园地从城的读法读 V0.2 的名字和网站时，读新形状（类型是 `garden/name`、`site/index`，原作者在 `v02.by`）；城的读法的键不是名字，不占名字（zumind 0165）。
+- Read V0.2 names and static sites on the host from the city's updated projection shape (`garden/name` and `site/index` with original author in `v02.by`), where city projection keys are not names themselves and do not reserve those keys as names (zumind 0165).
 
 ## 0.1.9 — 2026-11-20
 
-- pol 原来的插槽服务改名 `views`：`inject` 和调用改成 `ctx.views`（根上的 `slots` 让给 dsh 的插槽注册表）。
+- Rename Pol's legacy slot service to `views`: update `inject` and call sites to `ctx.views` (freeing `slots` on the root context for `dsh`'s slot registry).
 
 ## 0.1.8 — 2026-11-20
 
-- 主机读城从 V0.2 带过来的名字和上传网页，改按新的读法类型取（zumind 0159）：`v02-garden/name`、`v02-site/index`，正文的 `type` 和记录头对不上的不认；不再读 `v02/as`。
+- Read V0.2 migrated names and uploaded static sites on the host using the new projection record types (`v02-garden/name` and `v02-site/index`, zumind 0159), rejecting records whose body `type` mismatches the header and dropping `v02/as`.
 
 ## 0.1.7 — 2026-11-20
 
-- 访客也能取名字（`garden/name`）：主机不再只收居民的，先到先得照旧，V0.2 留给本人的名字照旧只归本人（zumind 0161）。
-- 设备面加 `forget(did)`：名字在路上时读到的空间是旧的，等到主机答复的一方（新建身份）用它丢掉。
+- Allow guests to claim names (`garden/name`) as well: the host no longer restricts name registration to residents while keeping first-come-first-served rules and reserving V0.2 legacy names for their original owners (zumind 0161).
+- Add `forget(did)` on the device service so callers awaiting host confirmation (such as identity creation) can evict stale cached space info fetched while a name record was still in flight.
 
 ## 0.1.6 — 2026-11-20
 
-- 城的读法里的 V0.2 短名替原主人占着：没升级时指向替身 `did:v02:<身份号>`，城签了 `v02/link` 以后指向接续他的 DID；别人取不走，本人没入城也能签。V0.3 里先取了的人照旧。
-- 上传网页：`GET /.well-known/pol-garden/site/<名字>/<路径>` 照 `site/index`（`kind: "static"`）给文件，每个回应都带 sandbox，没有自己的源；城替还没重签的人留着的那一份也给。
-- `of/<did>` 也答替身。
+- Reserve legacy V0.2 handles from city projections for their original owners: before upgrade they resolve to placeholder `did:v02:<id>`, and once the city signs `v02/link` they resolve to the upgraded DID; others cannot claim them, the original owner can claim them even before joining the city, and names already claimed first in V0.3 remain unaffected.
+- Serve uploaded static sites at `GET /.well-known/pol-garden/site/<name>/<path>` from `site/index` (`kind: "static"`), attaching sandbox headers with an opaque origin on every response, including legacy sites held by the city for authors who have not re-signed yet.
+- Resolve placeholder DIDs in `of/<did>` as well.
 
 ## 0.1.5 — 2026-11-20
 
-- 同一个人的园地信息 30 秒内只问主机一次（失败 10 秒后再问），这个人一取名、改名就重问；以前每次重画都问一次，新设备同步时一分钟能问上百次。
+- Cache per-member Garden lookups on the device for 30 seconds (retrying after 10 seconds on failure) and invalidate immediately when that member claims or changes a name, preventing hundreds of redundant host requests per minute during initial sync re-renders.
 
 ## 0.1.4 — 2026-11-20
 
-- /@ 和 /@did:… 不再去问主机；找不到时说「未找到园地」（照看的人的语言）。
+- Skip querying the host for bare `/@` and `/@did:…` paths, and localize "Garden not found" in the viewer's language.
 
 ## 0.1.3 — 2026-11-18
 
-- 设备面问主机的两个接口（名字、空间）改走 `ctx.link`，连不上时说的是给人看的句子。
+- Route the device plugin's two host queries (name and space) through `ctx.link`, surfacing human-readable messages when offline.
 
 ## 0.1.2 — 2026-11-18
 
-- 所有非居民有一块数据空间：配置项 `guestQuota`，默认 10 MB（zumind 0140 修订）。非居民的记录不再按类型拒收，超了额度回「full」。取名仍然只给居民。文件还没有算进额度。
+- Grant non-residents a storage quota via `guestQuota` (defaulting to 10 MB, zumind 0140 rev.): stop rejecting non-resident records by type, return `"full"` once over quota, keep name registration resident-only, and leave file blobs uncounted for now.
 
 ## 0.1.1 — 2026-11-18
 
-- 城不替非居民存数据：非居民只有入城申请（写给本城的 `city/role`）被收下，别的记录回「deny」。去掉 `guestQuota` 配置项。撤回照收。
+- Stop storing non-resident data on the city host: accept only city join applications (`city/role` addressed to this city) from non-residents, reject other records with `"deny"`, remove `guestQuota`, and continue accepting withdrawals.
 
 ## 0.1.0 — 2026-11-18
 
-- 新建：居民在城里的空间。
-- 主机面（`@pol/garden/host`）：居民签一条 `garden/name` 记录取一个名字，先到先得，一人一个；每个人存了多少、额度多少；超了额度的记录不收。接口在 `/.well-known/pol-garden/`。
-- 设备面（`@pol/garden/device`）：`ctx.garden`（按名字找人、看一个人的空间），和 `/@名字` 的个人页（`person.page`）。
+- Initial release: resident personal spaces in the city.
+- Host plugin (`@pol/garden/host`): residents sign a `garden/name` record to claim one handle per person on a first-come-first-served basis; tracks per-member usage against storage quotas, rejects records over quota, and serves endpoints under `/.well-known/pol-garden/`.
+- Device plugin (`@pol/garden/device`): provides `ctx.garden` (name lookup and space usage) and the `/@<name>` profile page (`person.page`).

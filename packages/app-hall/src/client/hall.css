@@ -1,5 +1,3 @@
-/* 市政厅的样子：照手机和电脑上的「设置」。分区是一组组圆角的卡片，里面一行一项，左边一块有颜色的小方砖。
-   手机上一次一层（列表 → 推进去），宽的时候（@container app ≥ 720px）左边一列分区、右边点开的那一个，两栏各滚各的。 */
 .hl {
   --hl-card: #ffffff;
   --hl-sel: color-mix(in srgb, var(--accent) 14%, transparent);
@@ -15,7 +13,6 @@
   --hl-card: var(--soft);
 }
 
-/* The city's bar and line over both columns (ui-city's city.bar and city.line), then the columns. */
 .hl-frame {
   display: flex;
   flex-direction: column;
@@ -35,7 +32,6 @@
   padding: 14px 16px calc(40px + env(safe-area-inset-bottom, 0px));
 }
 
-/* 名片和分区：卡片里一行一项 */
 .hl-me,
 .hl-item {
   display: flex;
@@ -81,7 +77,7 @@
   gap: 10px;
   position: relative;
 }
-/* 服务那一行由 hall.section 放进来，外面多一层：按 .hl-group 的子元素画分隔线 */
+
 .hl-group > .hl-item:not(:first-child)::before,
 .hl-group > :not(:first-child) > .hl-item::before {
   content: "";
@@ -126,7 +122,6 @@
   background: var(--hl-sel);
 }
 
-/* 点开的一个分区 */
 .hl-main {
   display: none;
 }
@@ -172,7 +167,6 @@ ul.hl-rows li {
   min-height: 52px;
 }
 
-/* 手机上推进去了：只看这一个分区 */
 .hl:not([data-at=""]) .hl-side {
   display: none;
 }
@@ -180,7 +174,6 @@ ul.hl-rows li {
   display: block;
 }
 
-/* 宽的时候两栏：左边分区一直在，右边是点开的那一个；没点的时候是身份 */
 @container app (min-width: 720px) {
   .frame.hl-frame > .hl {
     display: grid;
@@ -229,7 +222,6 @@ ul.hl-rows li {
   }
 }
 
-/* 语言：每门一行，名字用它自己的话写，只显示覆盖比例；点进单门语言查看各模块比例与语言包操作 */
 ul.plain.set.hl-langs > li {
   padding: 0;
 }
@@ -336,7 +328,6 @@ ul.hl-rows.hl-lang-acts {
   gap: 8px;
 }
 
-/* pol: 数据 after Apple's settings — the space the city gives as one bar, a line under a group, and a switch. */
 .hl-space {
   border-radius: 16px;
   background: var(--hl-card);
@@ -404,7 +395,6 @@ ul.hl-rows.hl-lang-acts {
   color: var(--danger);
 }
 
-/* 城 (zumind 0157): the cities the page keeps, a row each, and one city's head. */
 .hl-city {
   display: flex;
   align-items: center;
@@ -432,7 +422,7 @@ ul.hl-rows.hl-lang-acts {
 .hl-cityhead b {
   font-size: 18px;
 }
-/* A closed city (zumind 0184): its mark grey, as the city's sheet draws it, and the line under its last row muted. */
+
 .hl-cityhead.closed > span:first-child {
   filter: grayscale(1);
   opacity: 0.55;
@@ -489,7 +479,6 @@ ul.hl-rows.hl-city-remove {
   color: var(--ui-muted, var(--muted));
 }
 
-/* 应用 (apps.tsx): installed app list rows and single-app management page. */
 .hl-apps {
   display: flex;
   flex-direction: column;
@@ -642,7 +631,6 @@ ul.hl-rows.hl-app-danger {
   margin-top: 24px;
 }
 
-/* Shared helpers used inside 设置 (moved from the retired .v02 base sheet). */
 .hl-frame .meta {
   color: var(--muted);
   font-size: 14px;
@@ -701,7 +689,7 @@ ul.hl-rows.hl-app-danger {
   padding: 0 8px;
   line-height: 20px;
 }
-/* Base list reset with zero specificity so ul.hl-rows padding and section overrides always win. */
+
 :where(.hl-frame ul.plain) {
   list-style: none;
   margin: 0 0 10px;
@@ -723,7 +711,7 @@ ul.hl-rows.hl-app-danger {
 :where(.hl-frame ul.plain li:last-child) {
   border: 0;
 }
-/* Portal sheet helpers (RecoverSheet and DumpSheet mount into .ui-portals outside .hl-frame). */
+
 .hl-sheet-acts {
   display: flex;
   flex-wrap: wrap;

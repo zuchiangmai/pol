@@ -3,7 +3,7 @@
   "version": "0.1.33",
   "private": true,
   "type": "module",
-  "description": "策展: curators and coordinators review the city's events and keep its list of usual places.",
+  "description": "Curators and coordinators review the city's events and keep its list of usual places.",
   "pol": {
     "name": "curate",
     "title": "策展",

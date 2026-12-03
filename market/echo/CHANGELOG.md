@@ -1,125 +1,125 @@
-# 回声
+# Echo
 
 ## 0.1.27 — 2026-11-26
 
-- 将本机初始化中的 `slice.settled()` 改为 `localReady(slice)`，死主机下照常完成本机读写。
+- Replace `slice.settled()` with `localReady(slice)` during local initialization so local reads and writes proceed normally even when the host is unreachable.
 
 ## 0.1.26 — 2026-11-25
 
-- 全面重做回声：面向全员默认开放（`pol.default: true`，去掉仅协调者限制），按访客/居民、本场主办（`hostsOf`）与城邦协调者分层赋权；居民可在活动页随手贴链，主办可配置本场传播种子（`echo/seed`）、审核待定候选（`echo/judge`）并导出复盘，协调者额外查看全城周期脉搏总表并管理检索渠道钥匙与配额。
-- 新增 `echo/seed`、`echo/mention`（内嵌最多 8 个时间点快照 `snaps`，冻结 `T+7d` 截面并追踪涨势与失效）与 `echo/judge` 三种公开状态记录，同时将城内现场提问（`live/*`）、录音转写（`tape/take`）、档案素材与讨论（`arc/*`）、居民花园长文（`site/page`）与发布台回执（`post/note`）纳入同一张反链图谱。
-- 移除旧版极坐标「剧场散点图」，全部重写为活动页余波条（`events.echo`）、全城周期脉搏与可排序火花线总表（`/echo`）、单场倒金字塔复盘页（一句结论、到场报名曲线、城内反链胶囊、`T-7d..T+30d` 统一时间轴与峰值动因、证据卡片流、同类 `T+7d` 分位区间参考）以及新版多渠道检索、双模式审核、配钥额度与静态分享卡抽屉。
+- Overhaul Echo from the ground up: open to everyone by default (`pol.default: true`, removing the coordinator-only restriction) with tiered capabilities across guests/residents, event hosts (`hostsOf`), and city coordinators; residents can drop links right on event pages, hosts can configure tracking seeds (`echo/seed`), review pending candidates (`echo/judge`), and export recaps, and coordinators additionally view the citywide pulse table and manage search channel keys and quotas.
+- Add three public state record types—`echo/seed`, `echo/mention` (embedding up to 8 point-in-time `snaps`, freezing the `T+7d` cross-section, and tracking momentum and dead links), and `echo/judge`—while unifying in-city live Q&A (`live/*`), audio transcripts (`tape/take`), archive items and discussions (`arc/*`), resident Garden essays (`site/page`), and Post receipts (`post/note`) into a single backlink graph.
+- Replace the legacy polar "theater scatter plot" with an event-page aftermath bar (`events.echo`), a citywide pulse dashboard and sortable sparkline table (`/echo`), a single-event inverted-pyramid recap page (one-line takeaway, RSVP/check-in curve, in-city backlink pills, unified `T-7d..T+30d` timeline with peak drivers, evidence card stream, and peer `T+7d` percentile benchmarks), plus multi-channel search, dual-mode review, API key quota management, and static share-card drawers.
 
 ## 0.1.25 — 2026-11-24
 
-- 将超长单文件 `client/event.tsx`（1,191 行）按区块拆分为 `event.tsx`（主壳与页头）、`event-theater.tsx`（剧场散点与侧栏）、`event-panels.tsx`（指标/时间线/场地/主题/声音/同类对比）与 `event-keep.tsx`（收入档案馆/手记/聆听记录），画面、导出与行为不变。
+- Split the monolithic `client/event.tsx` (1,191 lines) by section into `event.tsx` (shell and header), `event-theater.tsx` (theater scatter plot and sidebar), `event-panels.tsx` (metrics, timeline, venues, topics, voices, and peer comparison), and `event-keep.tsx` (saving to Archive, notes, and listening log) with no visual, export, or behavioral changes.
 
 ## 0.1.24 — 2026-11-24
 
-- 顶栏统一接入外壳工厂插槽 `city.bar` 与 `city.line`（带 `PageBar` 回退），移除自绘返回桌面键与城名标记，并同步更新屏幕快照。
+- Connect the top bar to the shell factory slots `city.bar` and `city.line` (with `PageBar` fallback), remove the custom back-to-desk button and city badge, and update screen snapshots.
 
 ## 0.1.23 — 2026-11-24
 
-- 清除 Biome React 规则豁免（补齐 hook 依赖、移除数组下标 key、避免组件内定义嵌套组件/钩子），画面与行为不变。
+- Clear Biome React rule exemptions (complete hook dependencies, remove array-index keys, and avoid defining nested components/hooks inside components) with no visual or behavioral changes.
 
 ## 0.1.22 — 2026-11-24
 
-- `echo.ts` 迁移至纯增量折叠单元 `echoUnit` 与 `derive()`，补齐 `checkUnit()` 顺序无关性单测。
+- Migrate `echo.ts` to the pure incremental fold unit `echoUnit` and `derive()`, adding `checkUnit()` order-independence unit tests.
 
 ## 0.1.21 — 2026-11-24
 
-- `echo.ts` 改经 `ctx.projections.register(sliceUnit(...))` 与 `ctx.city.source` 驱动刷新，移除通配 `ctx.store.watch({})`。
+- Drive refreshes in `echo.ts` via `ctx.projections.register(sliceUnit(...))` and `ctx.city.source`, removing wildcard `ctx.store.watch({})`.
 
 ## 0.1.20 — 2026-11-24
 
-- 语言、词典与权限文案改从 `@pol/locale` 引入；行为不变。
+- Import locale helpers, dictionaries, and permission copy from `@pol/locale`; no behavioral changes.
 
 ## 0.1.19 — 2026-11-22
 
-- 界面插件的测试改用新包 `@pol/page-testing` 的 `framed`（原来是 `@pol/ui-layout/testing`），写进 `devDependencies`；只改测试。
+- Switch client plugin tests to `framed` from the new `@pol/page-testing` package (previously `@pol/ui-layout/testing`) and add it to `devDependencies`; test-only change.
 
 ## 0.1.18 — 2026-11-22
 
-- 徽记的图形函数改从契约包 `@pol/contract/view` 取（原来在设备内核的 `@pol/device/view`），行为不变。
+- Import sigil graphic helpers from the contract package `@pol/contract/view` (previously `@pol/device/view` in the device kernel); no behavioral changes.
 
 ## 0.1.17 — 2026-11-22
 
-- `package.json` 列出代码里用到、原来没写的包：`@pol/device`、`@pol/ui`、`@pol/ui-kit`、`cordis`、`react`。只是补写，装的东西不变（都由别的包带着装上）。
-- 列出 `react` 以后，Biome 照它对这个包打开 React 的规则，现有 14 处不合（effect 的依赖写得不全或多写、用下标当 key 这一类）。改完之前，`biome.json` 先对这个包不开这组规则（和列出之前一样）；改完一个，从那一条里删一个。
+- Declare previously implicit direct dependencies in `package.json`: `@pol/device`, `@pol/ui`, `@pol/ui-kit`, `cordis`, and `react`. Manifest-only change; installed packages remain identical (previously pulled in transitively).
+- Declaring `react` enables Biome's React rules for this package, surfacing 14 existing violations (incomplete/extra effect dependencies or array-index keys). Keep those rules disabled for this package in `biome.json` temporarily (matching prior behavior) and remove overrides one by one as each is fixed.
 
 ## 0.1.16 — 2026-11-22
 
-- 本城的记录一批批进来、读的时候又有变化时，两次重读之间隔 200 毫秒（时钟的 `pause`），页面先回应点击。
+- Pause 200 ms (`pause` on the clock) between consecutive re-reads when city records arrive in batches while a read is already in flight, keeping click interactions responsive.
 
 ## 0.1.15 — 2026-11-21
 
-- 页面画工坊设计的 `.btn`（和 `.field` 里的输入框等），由页面引入 `@pol/ui-kit/kiln.css`（原来在 `apps/web` 的 `kiln.css`，每一页都有）。
+- Import `@pol/ui-kit/kiln.css` directly in the page for Workshop-designed `.btn` and `.field` input styles (previously loaded globally via `kiln.css` in `apps/web`).
 
 ## 0.1.14 — 2026-11-21
 
-- 声明自己的记录类型（`src/types.ts`，zumind 0168）。
+- Declare Echo's own record types (`src/types.ts`, zumind 0168).
 
 ## 0.1.13 — 2026-11-20
 
-- 照 dsh 式 React 重写：对象层交出模型 `model.echo`（`src/model.ts`）：一个源 `echo`（城、是不是协调者、已开始的活动、每场的剧场和统计、计划与手记、档案馆的频道、封面）和一个源 `pref`（墙或表），没变的部分保持同一个引用；记录变了只读本机（`ctx.city.settled()`）。动作按活动的 ref 做：类别、手记、存档、统计计划，要城的回声服务的照旧说做不了。删掉 `definePage` 的数据页和交给旧视图的 `api`。
-- 界面插件 `@pol-market/echo/client`（`src/client/`）：页面登记进 `main`（键 `echo`），活动页上的那一格登记进活动留的 `events.echo`；组件只拿 props，每一屏的 HTML 和旧视图一样（`test/screens/`）。四张纸（开始统计、审核、分享卡、设置）改用部件库的 `Sheet`；分享卡在插件的 `apply` 里画，审核的按键也在那里听。
+- Rewrite in `dsh` React style: the model layer exposes `model.echo` (`src/model.ts`) with a `echo` source (city, coordinator status, started events, per-event theater and stats, plans and notes, Archive channels, and covers) and a `pref` source (wall vs. table view), preserving object references for unchanged slices and reading local storage only (`ctx.city.settled()`). Actions operate by event ref—category, notes, archive save, and tracking plan—while actions requiring a city Echo service continue reporting why they are unavailable. Remove the `definePage` data page and legacy view `api`.
+- Client plugin `@pol-market/echo/client` (`src/client/`): register the main page on `main` (key `echo`) and the event-page card in `events.echo`; components receive props only, producing HTML identical to the legacy view across all screens (`test/screens/`). Convert all four modals (Start tracking, Review, Share card, Settings) to `Sheet` from the UI kit; render share cards and listen for review keyboard shortcuts inside the plugin's `apply`.
 
 ## 0.1.12 — 2026-11-20
 
-- AI 回答的 `text` 是说明里必有的字段，设备已核对过，不再自己查。行为不变。
+- Stop re-validating the required `text` field on AI responses since the device kernel already verifies it; no behavioral changes.
 
 ## 0.1.11 — 2026-11-20
 
-- 改用 `ctx.views`：pol 原来的插槽服务改名 `views`。按旧版 pol 打的包新版 pol 不再运行，要用这一版。
+- Switch to `ctx.views` after Pol's legacy slot service was renamed to `views`. Bundles built against older Pol versions no longer run on new Pol and must upgrade to this release.
 
 ## 0.1.10 — 2026-11-20
 
-- 城从 V0.2 带过来的内容只取活动一类和档案条目的读法（`v02-ev/*`、`v02-arc/item`，zumind 0159），不再连录制的文字稿一起取回。
+- Query only event records and archive item projections (`v02-ev/*` and `v02-arc/item`, zumind 0159) from V0.2 migrated content, instead of also pulling full recording transcripts.
 
 ## 0.1.9 — 2026-11-20
 
-- 应用报出的错误改由看的人的语言说：开发者的句子（英文、提到记录类型的）换成产品用语，同一句在各语言里都有译文。
+- Localize app error messages into the viewer's language, replacing developer-facing English strings that exposed raw record types with translated product copy across all locales.
 
 ## 0.1.8 — 2026-11-20
 
-- 清单写上 `"for": ["coordinator"]`：桌面的磁贴和工坊里的卡片只给协调者，和 V0.2 一样；以前这条规则写死在外壳和工坊里。
+- Add `"for": ["coordinator"]` to the manifest so Desk tiles and Workshop cards are restricted to coordinators just like V0.2, replacing hardcoded checks in the shell and Workshop.
 
 ## 0.1.7 — 2026-11-19
 
-- 工坊里的简介用回 V0.2 的原句（「统计活动的签到人数、网上提及与互动，仅协调者可用」），各语言都有译文；原来那句只有简体，繁体、英文页面上也显示简体。
+- Restore the original V0.2 Workshop description ("Track event check-ins, web mentions, and engagement; coordinators only") with translations in every supported locale (previously hardcoded in Simplified Chinese even on Traditional Chinese and English pages).
 
 ## 0.1.6 — 2026-11-19
 
-- 城的主机按授权从 Social Layer 收进来的活动（城自己签的）不用审就在日历上；旧版留下的同一场不再并排显示。
+- Events imported from Social Layer and signed by the city host appear on the calendar without separate curation approval, and duplicate legacy V0.2 entries for the same event are no longer shown side by side.
 
 ## 0.1.5 — 2026-11-19
 
-- 回声里的活动带上旧版留下的那些（V0.2 上了日历的），报名照 V0.2。
+- Include legacy V0.2 calendar events in Echo, counting RSVPs with the V0.2 rules.
 
 ## 0.1.4 — 2026-11-19
 
-- 活动页上的「回声」那一格回来了：视图 `echo.event`（放进活动页留的 `events.echo`），照 V0.2 只在活动结束以后、给这座城的协调者画：一座小剧场、提及和互动（没听过的写「网上未统计」）、签到人数或日期、待确认几条，点进回声的这一场。和回声的页面用同一份 api。
+- Restore the "Echo" card on event pages via view `echo.event` (mounted in `events.echo`), rendered as in V0.2 only after an event ends and only for coordinators of this city: a mini theater, mentions and engagement ("Web mentions not tracked" if never scanned), check-in count or date, and pending review count, linking to the event in Echo and sharing the same API as the Echo page.
 
 ## 0.1.3 — 2026-11-19
 
-- 签到分扫码和手动：读共用活动记录的签到（`checkedIn`：在主办名单上的人签的，撤销的不算），`how` 是 scan 的算扫码。
-- 第几天按活动自己的时区算（页面那一侧，V0.2 的 `lib/echo.js`）；活动的时区、谁能看（仅持链接者的不统计）、开始结束取消读共用的活动记录。
-- 封面经 `os.file` 按 CID 画：活动自己写着的图片文件，或它的 `cover` 指着的档案馆图片（`arc/file`）。
-- 「生成」网页检索词经本城的 AI 服务（`svc.ai`，可选）：提示词、交给模型的活动信息（标题、月份、地点、讲者、关键词、介绍）、取回的检索词，都照 V0.2 的 `server/echo.py`。这一格只在能用网页检索时出现，网页检索要回声服务。
-- 城外的回声（开始统计、停止、判定、补一条、设置）仍要回声服务，照旧说明。站内链接交给外壳。
+- Distinguish QR-scan vs. manual check-ins by reading shared event check-in records (`checkedIn`: signed by listed hosts, excluding revocations), counting `how: "scan"` as scanned.
+- Compute day offsets in the event's own time zone (client-side, matching V0.2 `lib/echo.js`); read event time zone, visibility (excluding link-only events), start/end times, and cancellations from shared event records.
+- Render covers by CID via `os.file`, supporting either an image file attached directly to the event or an Archive image (`arc/file`) referenced by `cover`.
+- Generate web search queries via the city's optional AI service (`svc.ai`), matching V0.2 `server/echo.py` for prompts, event metadata (title, month, venue, speakers, keywords, description), and parsed queries; show this control only when web search is available (requires the Echo service).
+- Off-city Echo operations (start/stop tracking, judge, add link, settings) still require a city Echo service and explain why when unavailable. Delegate internal links to the shell.
 
 ## 0.1.2 — 2026-11-19
 
-- 界面换回 V0.2 的回声：所有活动一墙小剧场（或一张表），一场的大剧场、那一句话、几个数、每日提及、同类对比、存档，和叠在上面的「开始统计」「审核」「分享卡」「设置」。画的是随 pol 来的视图（`packages/ui`），应用只管记录：`echo.ts` 把城、开始了的活动、每场的第一排和回声读好放在内存里交给它（`ctx.slots.show`）。
-- 签到人数、签到率、临时到场照 V0.2 的算法：开始前报名的才算报名，主办签的签到才算签到，每人一次；天数按看的人的时区（pol 的活动没有时区）。
-- 类别（`echo/cat`）、统计计划（`echo/plan`）是协调者签给城的记录，只认在任协调者签的；页面的样子和手记只留在本机。「存档」把链接放进这一场在档案馆的频道（`arc/item`），选「隐藏」再签一条 `arc/hide`。
-- 城外的统计（社交平台、网页、AI 判定）要本城的回声服务，pol 还没有：「开始统计」先存下计划，再说明没有这项服务；生成检索词、贴链接、审核、停止、改设置同样。
-- 页面不画视图的地方（测试设备、别的外壳），原来那一页照旧。
+- Restore the V0.2 Echo UI: a wall of mini theaters (or table) across all events, a single-event full theater, summary line, key metrics, daily mentions, peer comparison, archive action, and overlay sheets for "Start tracking", "Review", "Share card", and "Settings". Rendered by the Pol-bundled view (`packages/ui`) while the app manages records in `echo.ts` and passes in-memory state via `ctx.slots.show`.
+- Match V0.2 check-in count, check-in rate, and walk-in formulas: count only pre-start RSVPs as registered, count only host-signed check-ins once per person, and bucket days in the viewer's time zone (while Pol events lacked explicit time zones).
+- Store categories (`echo/cat`) and tracking plans (`echo/plan`) as coordinator-signed city records (honoring only incumbent coordinators), while keeping view preferences and notes local; "Save to Archive" posts links to the event's Archive channel (`arc/item`), and choosing "Hide" additionally signs `arc/hide`.
+- Off-city tracking (social platforms, web search, AI judging) requires a city Echo service not yet present in Pol: "Start tracking" saves the plan first and then explains that the service is unavailable, as do query generation, link submission, review, stop, and settings updates.
+- Environments without custom views (test devices, alternative shells) keep rendering the fallback data page.
 
 ## 0.1.1 — 2026-11-19
 
-- 磁贴换成这个应用在 V0.2 的图和底色（清单的 `icon` 写图的名字）。
+- Update the Desk tile to use this app's V0.2 artwork and background color (setting the image name in manifest `icon`).
 
 ## 0.1.0
 
-- 新建：协调者看各场活动的报名、到场、到场率和素材数，以及到场名单。传播追踪等本城提供服务。
+- Initial release: let coordinators inspect event RSVPs, check-ins, attendance rates, archive item counts, and attendee lists, pending city service support for external reach tracking.

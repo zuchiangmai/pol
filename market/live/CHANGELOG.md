@@ -1,113 +1,113 @@
-# 现场
+# Live
 
 ## 0.1.25 — 2026-11-26
 
-- 将互动动作中的 `slice.settled()` 改为 `localReady(slice)`，避免主机挂起时阻塞现场提问与投票。
+- Replace `slice.settled()` with `localReady(slice)` in interactive actions so a stalled host never blocks live Q&A or voting.
 
 ## 0.1.24 — 2026-11-26
 
-- 收紧 `src/index.ts` 插件入口导出白名单，移除多余值导出。
+- Tighten the plugin export allowlist in `src/index.ts`, removing extraneous value exports.
 
 ## 0.1.23 — 2026-11-26
 
-- 清理「收入档案馆」门户弹纸对 `.v02` 遗留类名的依赖，补齐 `.lv-pick` 与 `.lv-sheet-*` 自包含样式。
+- Remove legacy `.v02` class dependencies from the "Save to Archive" portal sheet, adding self-contained `.lv-pick` and `.lv-sheet-*` styles.
 
 ## 0.1.22 — 2026-11-25
 
-- 现场列表、房间页、会前想法、会后回看与写入动作均校验活动是否已开启现场（`ev/event.live === true`），未开启时默认隐藏并提示「本场活动未开启现场」。
+- Check whether Live is enabled on the event (`ev/event.live === true`) across the Live list, room page, pre-event thoughts, post-event replay, and write actions, hiding disabled events by default and showing "Live is not enabled for this event" on direct visits.
 
 ## 0.1.21 — 2026-11-24
 
-- 顶栏统一接入外壳工厂插槽 `city.bar` 与 `city.line`（带 `PageBar` 回退），移除自绘返回桌面键与城名标记，并同步更新屏幕快照。
+- Connect the top bar to the shell factory slots `city.bar` and `city.line` (with `PageBar` fallback), remove the custom back-to-desk button and city badge, and update screen snapshots.
 
 ## 0.1.20 — 2026-11-24
 
-- 清除 Biome React 规则豁免（补齐 hook 依赖、移除数组下标 key、避免组件内定义嵌套组件/钩子），画面与行为不变。
+- Clear Biome React rule exemptions (complete hook dependencies, remove array-index keys, and avoid defining nested components/hooks inside components) with no visual or behavioral changes.
 
 ## 0.1.19 — 2026-11-24
 
-- `live.ts` 迁移至纯增量折叠单元 `liveUnit` 与 `derive()`，补齐 `checkUnit()` 顺序无关性单测。
+- Migrate `live.ts` to the pure incremental fold unit `liveUnit` and `derive()`, adding `checkUnit()` order-independence unit tests.
 
 ## 0.1.18 — 2026-11-24
 
-- `live.ts` 改经 `ctx.projections.register(sliceUnit(...))` 与 `ctx.city.source` 驱动刷新，移除通配 `ctx.store.watch({})`。
+- Drive refreshes in `live.ts` via `ctx.projections.register(sliceUnit(...))` and `ctx.city.source`, removing wildcard `ctx.store.watch({})`.
 
 ## 0.1.17 — 2026-11-24
 
-- 语言、词典与权限文案改从 `@pol/locale` 引入；行为不变。
+- Import locale helpers, dictionaries, and permission copy from `@pol/locale`; no behavioral changes.
 
 ## 0.1.16 — 2026-11-22
 
-- 界面插件的测试改用新包 `@pol/page-testing` 的 `framed`（原来是 `@pol/ui-layout/testing`），写进 `devDependencies`；只改测试。
+- Switch client plugin tests to `framed` from the new `@pol/page-testing` package (previously `@pol/ui-layout/testing`) and add it to `devDependencies`; test-only change.
 
 ## 0.1.15 — 2026-11-22
 
-- `package.json` 列出代码里用到、原来没写的包：`@pol/ui`、`@pol/ui-kit`、`cordis`、`lucide-react`、`react`。只是补写，装的东西不变（都由别的包带着装上）。
-- 列出 `react` 以后，Biome 照它对这个包打开 React 的规则，现有 1 处不合（effect 的依赖写得不全或多写、用下标当 key 这一类）。改完之前，`biome.json` 先对这个包不开这组规则（和列出之前一样）；改完一个，从那一条里删一个。
+- Declare previously implicit direct dependencies in `package.json`: `@pol/ui`, `@pol/ui-kit`, `cordis`, `lucide-react`, and `react`. Manifest-only change; installed packages remain identical (previously pulled in transitively).
+- Declaring `react` enables Biome's React rules for this package, surfacing 1 existing violation (incomplete/extra effect dependencies or array-index keys). Keep those rules disabled for this package in `biome.json` temporarily (matching prior behavior) and remove the override once fixed.
 
 ## 0.1.14 — 2026-11-22
 
-- 本城的记录一批批进来、读的时候又有变化时，两次重读之间隔 200 毫秒（时钟的 `pause`），页面先回应点击。
+- Pause 200 ms (`pause` on the clock) between consecutive re-reads when city records arrive in batches while a read is already in flight, keeping click interactions responsive.
 
 ## 0.1.13 — 2026-11-21
 
-- 屏幕对照跟上城的新样子：记录上的「未发送」「正在发送」前面多了城的小路标（`@pol/ui-kit` 的 `Unsent`）。
+- Update screen snapshots to match the new city status design: "Unsent" and "Sending" badges on records now carry the mini city signpost (`Unsent` in `@pol/ui-kit`).
 
 ## 0.1.12 — 2026-11-21
 
-- 页面画工坊设计的 `.btn`（和 `.field` 里的输入框等），由页面引入 `@pol/ui-kit/kiln.css`（原来在 `apps/web` 的 `kiln.css`，每一页都有）。
+- Import `@pol/ui-kit/kiln.css` directly in the page for Workshop-designed `.btn` and `.field` input styles (previously loaded globally via `kiln.css` in `apps/web`).
 
 ## 0.1.11 — 2026-11-21
 
-- 声明自己的记录类型（`src/types.ts`，zumind 0168）。
+- Declare Live's own record types (`src/types.ts`, zumind 0168).
 
 ## 0.1.10 — 2026-11-20
 
-- 对象层改成交给页面一个模型（照 dsh 式 React 的写法）：一个源，装着城、本人、这座城日历上的活动和每一场的现场（想法、赞、隐藏、席位、城的 AI 归纳的观点和它此刻的状态），没变的部分保持同一个引用，记录变了只读本机；写想法、点赞、隐藏、恢复、会前写、收入档案馆、看观点、轮询都是动作，按活动的 ref 做。删掉 `definePage` 的数据页和交给旧视图的 api，模型的测试改成驱动模型。
-- 界面改成应用自己的界面插件 `@pol-market/live/client`（`src/client/`，照 dsh 式 React）：页面登记进 `main`（键 `live`），「想法」和回看放进活动页留的 `events.says`、`events.live`，策展里的一行放进 `curate.review`，位置的名字和属主给的 props 照旧；「收入档案馆」从拼 HTML 的纸改成部件库的 `Sheet`；半分钟一次的钟、页面开着时盯着全场的观点（十秒问一次模型该戳还是只看，页面藏起来就停）都在插件的 `apply` 里。每一屏的 HTML 和迁之前逐字相同；样子、文字、类名不变，字幕的样式没人画，删掉。
-- 去掉从没出现过的字幕和「正在录」：要城给转写的流，城没有这项服务；读录制记录（`tape/take`、`tape/part`）只为它，一并去掉。匿名发表本来就做不到，去掉那个参数和那句拒绝。
+- Refactor the model layer to expose a single `dsh`-style model to the page: one source holding the city, current user, calendar events, and each event's live room state (thoughts, upvotes, hidden items, seats, and AI-synthesized room viewpoints with status), preserving object references for unchanged slices and reading local storage only when records change; posting thoughts, upvoting, hiding, restoring, pre-event posting, saving to Archive, viewing viewpoints, and polling all operate as actions keyed by event ref. Remove the `definePage` data page and legacy view `api`, updating model tests to drive the model directly.
+- Add Live's own client plugin `@pol-market/live/client` (`src/client/`, `dsh`-style React): register the page on `main` (key `live`), mount "Thoughts" and post-event replay into the event-page slots `events.says` and `events.live`, and mount the curation row into `curate.review` with unchanged slot names and owner props; convert the "Save to Archive" modal from raw HTML strings to `Sheet` from `@pol/ui-kit`; run the 30-second ticker and 10-second active room-viewpoint watcher inside `apply` (pausing when hidden). Every screen renders character-for-character identical HTML with unchanged visuals, copy, and classes, while unused caption styles are removed.
+- Remove unreachable live captions and the "Recording" badge: streaming transcription is not provided by the city, so reading `tape/take` and `tape/part` solely for that badge is dropped as well. Remove the unused anonymous-post parameter and rejection message since pseudonymous posting is not supported.
 
 ## 0.1.9 — 2026-11-20
 
-- AI 回答的 `text` 是说明里必有的字段，设备已核对过，不再自己查。行为不变。
+- Stop re-validating the required `text` field on AI responses since the device kernel already verifies it; no behavioral changes.
 
 ## 0.1.8 — 2026-11-20
 
-- 改用 `ctx.views`：pol 原来的插槽服务改名 `views`。按旧版 pol 打的包新版 pol 不再运行，要用这一版。
+- Switch to `ctx.views` after Pol's legacy slot service was renamed to `views`. Bundles built against older Pol versions no longer run on new Pol and must upgrade to this release.
 
 ## 0.1.7 — 2026-11-20
 
-- 应用报出的错误改由看的人的语言说：开发者的句子（英文、提到记录类型的）换成产品用语，同一句在各语言里都有译文。现场读完前说「正在载入…」，不再先说「当前没有进行中的活动」。
+- Localize app error messages into the viewer's language, replacing developer-facing English strings that exposed raw record types with translated product copy across all locales. Show "Loading…" before Live finishes its initial read instead of flashing "No ongoing events right now".
 
 ## 0.1.6 — 2026-11-20
 
-- 现场：只有能发表的人才看到写想法的框；去掉还做不到的「匿名」；拒绝的话改为照看的人的语言说。
+- Show the thought composer only to users permitted to post, remove the unsupported "Anonymous" option, and localize rejection messages in the viewer's language.
 
 ## 0.1.5 — 2026-11-20
 
-- 清单写上 `"desk": false`：桌面上没有磁贴，从活动页打开，和 V0.2 一样；以前这条规则写死在外壳里。
+- Add `"desk": false` to the manifest so Live omits a Desk tile and opens from event pages just like V0.2, replacing the hardcoded check in the shell.
 
 ## 0.1.4 — 2026-11-19
 
-- 随 pol 发布时就是默认安装（照 V0.2：清单里没写 `default: false` 的内置应用）；城的协调者可以在工坊里取消。
+- Install by default when bundled with Pol (matching V0.2's rule for built-in apps without `default: false`); city coordinators can disable it in Workshop.
 
 ## 0.1.3 — 2026-11-19
 
-- 「全场」的观点归纳经本城的 AI 服务（`svc.ai`，可选）：提示词、交给模型的想法（多于 200 条时一半赞最多、一半最新）、回话并成下一份（观点沿用编号和颜色）、什么时候算旧了，都照 V0.2 的 `server/liveview.py`。V0.2 由服务器问、城签；pol 由主办或主持的设备问，签成一条 `live/view`（键是这一场），大家画主办、主持签的最新一份，别人的设备只读不问。本城没开 AI：照 V0.2 写「尚未启用观点归纳」。
-- 收入档案馆时能连「全场」一起收（V0.2 的写法：每种观点的名称、几人、那一句话、赞最多的三条，未定几人，共识）。
-- 「录制中」照 V0.2：主办或记录员有一段没录完、最近七分钟有动静的录制（读录制的 `tape/take`、`tape/part`）。实时字幕要一路转写流，本城不给，所以没有字幕。
-- 活动的时区、谁能看、主办名单、主持、开始结束取消、流程单，读共用的活动记录。
-- 写想法默认「署名」：pol 还没有化名，「匿名」照样在，按了说明还不能用。站内链接交给外壳。
+- Synthesize "Room" viewpoints via the city's optional AI service (`svc.ai`), matching V0.2 `server/liveview.py` for prompts, sampled thoughts (half top-upvoted and half newest when over 200), incremental merging (preserving viewpoint numbers and colors), and staleness thresholds. Whereas V0.2 queried from the server and signed as the city, Pol queries from the host's or moderator's device and signs a `live/view` record keyed by the event, rendering the latest host/moderator-signed snapshot while other attendees' devices only read. Show "Viewpoint synthesis not enabled" when the city has no AI service.
+- Allow including the synthesized "Room" summary when saving to Archive (matching V0.2 formatting: viewpoint title, headcount, one-line summary, top three thoughts, undecided count, and consensus).
+- Show "Recording" as in V0.2 when a host or recorder has an unfinished recording active within the last 7 minutes (reading `tape/take` and `tape/part`), without live captions since the city does not stream transcripts.
+- Read event time zone, visibility, host list, moderators, start/end/cancellation status, and agenda from shared event records.
+- Default thought submissions to signed identity; keep the "Anonymous" toggle visible while explaining that pseudonyms are not yet available in Pol. Delegate internal links to the shell.
 
 ## 0.1.2 — 2026-11-19
 
-- 有 React 层的地方，现场是 V0.2 的那一页：进行中的活动、一场的「写」（想法、点赞、署名发布）和「全场」（席位）；主办隐藏、恢复，会前写几条，结束后收入档案馆。应用交给视图的 `api` 见 `@pol/app-kit/views/live`。
-- 还没有的：匿名发布（要化名）、全场的观点归纳（要本城的 AI 服务）、字幕（要转写服务）；入口照留，用到时说明原因。
+- Render the V0.2 Live UI when the React layer is present: ongoing events, per-event "Write" (thoughts, upvotes, signed posting) and "Room" (seating), plus host moderation (hide/restore), pre-event prompts, and post-event saving to Archive. View API contract defined in `@pol/app-kit/views/live`.
+- Keep entry points for not-yet-available capabilities—anonymous posting (requires pseudonyms), room viewpoint synthesis (requires city AI service), and live captions (requires transcription service)—and explain why when triggered.
 
 ## 0.1.1 — 2026-11-19
 
-- 磁贴换成这个应用在 V0.2 的图和底色（清单的 `icon` 写图的名字）。
+- Update the Desk tile to use this app's V0.2 artwork and background color (setting the image name in manifest `icon`).
 
 ## 0.1.0
 
-- 新建：在进行中或将开始的活动里写想法、赞同、按最新或最多赞同排序；主办和策展人、协调者可隐藏。全场观点等本城的 AI 服务。
+- Initial release: post thoughts, upvote, and sort by newest or top upvotes in ongoing or upcoming events, with moderation hiding by hosts, curators, and coordinators; room viewpoint synthesis awaits the city AI service.

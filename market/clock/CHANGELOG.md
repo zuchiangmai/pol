@@ -1,75 +1,75 @@
-# 水钟
+# Clock
 
 ## 0.1.17 — 2026-11-26
 
-- 将浏览器测量与导出辅助函数抽离至 `src/client/measure.ts`，收紧 `src/client/index.ts` 入口仅导出 `inject` 与 `apply`。
+- Extract browser measurement and export helpers into `src/client/measure.ts`, tightening `src/client/index.ts` to export only `inject` and `apply`.
 
 ## 0.1.16 — 2026-11-26
 
-- 清理清空确认与导出复制门户弹纸对 `.v02` 遗留类名的依赖，改用 `@pol/ui-kit` `Button` 与 `.ck-*` 自包含样式。
+- Remove `.v02` legacy class dependencies from the clear-confirmation and export/copy portal sheets, replacing them with `@pol/ui-kit` `Button` and self-contained `.ck-*` styles.
 
 ## 0.1.15 — 2026-11-25
 
-- 顶栏左上角接入壳层 `city.switcher` 灵动应用切换器（保留原返回键作为无壳层回退）。
+- Wire the top-left bar action into the shell `city.switcher` app switcher (retaining the back button as a shell-less fallback).
 
 ## 0.1.14 — 2026-11-24
 
-- 清除 Biome React 规则豁免（补齐 hook 依赖、移除数组下标 key、避免组件内定义嵌套组件/钩子），画面与行为不变。
+- Resolve all Biome React rule suppressions (complete hook dependency arrays, replace array-index keys, and hoist nested components/hooks out of render functions) with no visual or behavioral changes.
 
 ## 0.1.13 — 2026-11-24
 
-- 读的性能标记从 `sibian:*` 改为 `pol:*`（`pol:landing`、`pol:boot`、`pol:desk`、`pol:landed` 等）；来访次数改读 `pol.visits`，没有时回退读 V0.2 的 `sibian-os:visits`（zumind 0170）。
+- Switch performance mark reads from `sibian:*` to `pol:*` (`pol:landing`, `pol:boot`, `pol:desk`, `pol:landed`, etc.); read visit count from `pol.visits` with fallback to V0.2 `sibian-os:visits` (zumind 0170).
 
 ## 0.1.12 — 2026-11-24
 
-- 清理客户端 `index`、`page`、`perf` 中的存量 `as unknown` 强转，改用显式类型与缩窄。
+- Replace remaining `as unknown` casts in client `index`, `page`, and `perf` with explicit types and narrowing.
 
 ## 0.1.11 — 2026-11-24
 
-- 语言、词典与权限文案改从 `@pol/locale` 引入；行为不变。
+- Import locale, dictionary, and permission strings from `@pol/locale`; no behavior change.
 
 ## 0.1.10 — 2026-11-22
 
-- 界面插件的测试改用新包 `@pol/page-testing` 的 `framed`（原来是 `@pol/ui-layout/testing`），写进 `devDependencies`；只改测试。
+- Switch UI plugin tests to `framed` from the new `@pol/page-testing` package (replacing `@pol/ui-layout/testing`) and add it to `devDependencies`; test-only change.
 
 ## 0.1.9 — 2026-11-22
 
-- `package.json` 列出代码里用到、原来没写的包：`cordis`、`react`。只是补写，装的东西不变（都由别的包带着装上）。
-- 列出 `react` 以后，Biome 照它对这个包打开 React 的规则，现有 3 处不合（effect 的依赖写得不全或多写、用下标当 key 这一类）。改完之前，`biome.json` 先对这个包不开这组规则（和列出之前一样）；改完一个，从那一条里删一个。
+- Declare direct dependencies `cordis` and `react` in `package.json` that were already used in code (previously pulled in transitively; installed packages unchanged).
+- Temporarily exempt this package in `biome.json` from the 3 React lint rules automatically activated once `react` is listed in `package.json` (incomplete/extra effect dependencies and array-index keys, matching prior behavior), to be removed one by one as each violation is fixed.
 
 ## 0.1.8 — 2026-11-21
 
-- 页面画工坊设计的 `.btn`（和 `.field` 里的输入框等），由页面引入 `@pol/ui-kit/kiln.css`（原来在 `apps/web` 的 `kiln.css`，每一页都有）。
+- Import `@pol/ui-kit/kiln.css` directly in the page for Workshop `.btn` and `.field` input styles (previously loaded globally on every page from `apps/web`'s `kiln.css`).
 
 ## 0.1.7 — 2026-11-21
 
-- 声明自己的记录类型（`src/types.ts`，zumind 0168）。
+- Declare package-owned record types (`src/types.ts`, zumind 0168).
 
 ## 0.1.6 — 2026-11-20
 
-- 「详细」和「数据」不再折叠，平铺成两节；导出、清空改成 `type="button"` 的按钮；`Chevron` 从 `@pol/ui-kit/chevron` 引，`fmt`、`PAGE_VERSION` 从 `@pol/ui/helpers` 引。
+- Flatten the "Details" and "Data" collapsible sections into two open sections; add explicit `type="button"` to the Export and Clear buttons; import `Chevron` from `@pol/ui-kit/chevron` and `fmt`, `PAGE_VERSION` from `@pol/ui/helpers`.
 
 ## 0.1.5 — 2026-11-20
 
-- 照 dsh 式重写成两面的包：模型（`src/log.ts`）和界面插件（`src/client/`：记这一次打开、测网络、导出、复制都在 `apply` 里，弹纸用部件库的 `Sheet`）；测量从 V0.2 的 `perf.js` 搬进 `src/client/perf.ts`；删掉 `definePage` 数据页和 `clock/open`（P0b，zumind 0160）。
+- Rewrite as a dual-sided dsh package: model (`src/log.ts`) and client UI plugin (`src/client/`, handling open logging, network probes, export, and clipboard copy inside `apply` using `Sheet` from the UI kit); port V0.2 `perf.js` measurements into `src/client/perf.ts`; remove the `definePage` data page and `clock/open` (P0b, zumind 0160).
 
 ## 0.1.4 — 2026-11-20
 
-- 改用 `ctx.views`：pol 原来的插槽服务改名 `views`。按旧版 pol 打的包新版 pol 不再运行，要用这一版。
+- Switch to `ctx.views` after Pol renamed its slot service to `views`. Bundles built against older Pol versions no longer run on newer Pol and require this release.
 
 ## 0.1.3 — 2026-11-19
 
-- 工坊里的简介用回 V0.2 的原句（「记录每次启动的耗时与流量，仅存于本机」），各语言都有译文；原来那句只有简体，繁体、英文页面上也显示简体。
+- Restore the V0.2 Workshop description ("Logs startup timing and data transfer locally on this device") with translations across all locales, fixing the Simplified-Chinese-only string shown on Traditional Chinese and English pages.
 
 ## 0.1.2 — 2026-11-19
 
-- 能画视图的页面上，水钟是 V0.2 的界面：每次打开城邦花了多久、下了多少（打开水钟时记下这一次），测一次网络，导出 JSON、CSV，清空。量页面、测网络、导出都在视图那一侧；应用只把这些记录存在本机（`ctx.data` 的 `clock/log`，最多 400 笔）。
-- 测网络问的是 pol 的页面和主机：往返用 `/.well-known/pol-city`，公告栏用 `/.well-known/zu-recs` 里本城的 `notice/post`。pol 的页面没有构建号，「版本」只写语言。
+- Restore the V0.2 Clock UI on view-capable pages: startup duration and transfer size for each city open (recording the current session when Clock opens), on-demand network probe, JSON/CSV export, and log clearing. Page timing, network probes, and exports run on the view side while the app stores up to 400 entries locally in `ctx.data` under `clock/log`.
+- Probe Pol endpoints during network tests: round-trip latency via `/.well-known/pol-city` and bulletin fetch via city `notice/post` records from `/.well-known/zu-recs`. Since Pol pages have no build number, "Version" reports the active locale.
 
 ## 0.1.1 — 2026-11-19
 
-- 磁贴换成这个应用在 V0.2 的图和底色（清单的 `icon` 写图的名字）。
+- Update the tile to use the V0.2 icon artwork and background color (referencing the icon name in manifest `icon`).
 
 ## 0.1.0
 
-- 新建：每次打开记一条，只存本机；看今天、近 7 天、总计和近 14 天每天的次数。
+- Initial release: log each app open locally on the device and display counts for today, the past 7 days, all time, and daily totals over the past 14 days.

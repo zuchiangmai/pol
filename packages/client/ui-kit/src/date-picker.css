@@ -1,4 +1,3 @@
-/* 日期框：浅底的一小块，字居中，能打字；月历贴在下面。出错（invalid）时字和边是危险色 */
 .ui-datebox {
   box-sizing: border-box; width: 100%; min-width: 0; height: 40px; padding: 0 var(--ui-space-3); border: 1px solid transparent; border-radius: var(--ui-radius-md);
   background: var(--ui-soft); color: var(--ui-ink); font: 600 var(--ui-text-sm) / 1 var(--ui-font); font-variant-numeric: tabular-nums; text-align: center;

@@ -1,8 +1,3 @@
-/* 花园写作台与独立网页工作台样式：
-   - 外壳（.dr-studio / .dr-bar / .dr-workspace）严格使用 Pol --ui-* 浅深色变量，与城邦一致。
-   - 仅居中信纸卡片（.dr-stationery）承载作者选择的纸张主题（themes.css 的 --dr-*）。
-   - 完整保留块编辑、把手、浮出工具条、斜杠菜单、手机键盘栏；清除了 V0.2 侧边栏、双顶栏、引导遮罩与二选一页面。 */
-
 .dr-studio {
   display: flex;
   flex-direction: column;
@@ -165,7 +160,6 @@
   background: var(--ui-surface, rgba(128, 128, 128, 0.06));
 }
 
-/* ---------- 居中信纸工作区：外冷内暖，纸张隔离 ---------- */
 .dr-workspace {
   position: relative;
   flex: 1;
@@ -210,7 +204,6 @@
   display: block;
 }
 
-/* ---------- 就地名片报头（site/card） ---------- */
 .dr-masthead {
   display: flex;
   flex-direction: column;
@@ -391,7 +384,6 @@
   outline: 0;
 }
 
-/* ---------- 细线横向子页签（取代 248px 侧边栏） ---------- */
 .dr-tabs {
   display: flex;
   align-items: center;
@@ -482,7 +474,6 @@
   background: var(--dr-hover);
 }
 
-/* ---------- 块编辑正文 ---------- */
 .dr-title {
   position: relative;
   font-size: 32px;
@@ -904,7 +895,6 @@
   color: var(--dr-tint);
 }
 
-/* ---------- 弹出框：斜杠菜单、块菜单、选中工具条、纸张色卡 ---------- */
 .dr-pop {
   position: absolute;
   z-index: 25;
@@ -1087,7 +1077,6 @@
   text-decoration: line-through;
 }
 
-/* 纸张弹出卡：5 枚纸色圆点 + 字体 + 封面 */
 .dr-style {
   position: fixed;
   top: 60px;
@@ -1226,7 +1215,6 @@
   background: var(--ui-surface, rgba(128, 128, 128, 0.08));
 }
 
-/* ---------- 手机键盘栏 ---------- */
 .dr-phonebar {
   position: fixed;
   left: 0;
@@ -1266,7 +1254,6 @@
   color: var(--ui-accent, var(--dr-accent));
 }
 
-/* ---------- 发布与分享名片纸 / 历史版本 / 表单纸 ---------- */
 .dr-card-sheet {
   display: flex;
   flex-direction: column;
@@ -1365,7 +1352,6 @@
   background: var(--ui-surface, rgba(128, 128, 128, 0.04));
 }
 
-/* 白底静区二维码：确保在深色模式下依然清晰可扫 */
 .dr-qr-well {
   padding: 12px;
   border-radius: 10px;
@@ -1615,7 +1601,6 @@
   gap: 10px;
 }
 
-/* ---------- 独立静态网页上传工作台 ---------- */
 .dr-up-workspace {
   padding: 28px 20px 72px;
 }
@@ -1800,7 +1785,6 @@
   background: #ffffff;
 }
 
-/* 显性化的 AI 协作建站卡片 */
 .dr-ai-card {
   display: flex;
   flex-direction: column;

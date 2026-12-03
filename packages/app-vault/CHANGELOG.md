@@ -1,23 +1,23 @@
 # @pol/app-vault
 
-这个包自己管版本（semver），和别的包无关。
+This package manages its own semver independently of other packages.
 
 ## 0.1.4 — 2026-11-26
 
-- 数据舱按城切片补充统计本地缓存的他人公开记录数（`cachedOthers`），并在选中含有他人缓存的城邦时显示「清理缓存」按钮，一键调用 `ctx.pod.clearCityCache` 清除该城他人公开缓存且完整保留本人签名原件。
+- Track locally cached public records authored by others (`cachedOthers`) per city slice in Vault, and show a "Clear cache" button when a city with cached third-party records is selected to invoke `ctx.pod.clearCityCache`—removing cached public records from others in that city while preserving all self-signed originals intact.
 
 ## 0.1.3 — 2026-11-26
 
-- 归档打包、自加密空间封存、跨城可携性同步、按城清缓存（`clearCityCache`）与每账号独立磁盘镜像句柄（`pod-fs:<did>`，重连先拉后推 Pull-Before-Push）统一委托给内核层 `ctx.pod`（`@pol/pod`）；数据舱仅展示与管理接入个人 Pod 的空间，完全隔离在外的 `health` 空间不再进入数据舱快照、`.car` 导出或磁盘镜像。
+- Delegate archive bundling, self-encrypted space sealing, cross-city portability sync, per-city cache clearing (`clearCityCache`), and per-account local disk mirror handles (`pod-fs:<did>`, pull-before-push on reconnect) to kernel `ctx.pod` (`@pol/pod`); scope Vault strictly to spaces attached to the personal Pod so the isolated `health` space never enters Vault snapshots, `.car` exports, or disk mirrors.
 
 ## 0.1.2 — 2026-11-25
 
-- 在「设置」侧栏（`hall.section`）注册「数据舱」导航项，数据舱页面顶栏改为返回上一级设置页（`goBack`）。
+- Register a "Vault" navigation entry in the Settings sidebar (`hall.section`) and wire the Vault top bar to navigate back to Settings (`goBack`).
 
 ## 0.1.1 — 2026-11-25
 
-- 条目详情弹纸（`InspectSheet`）新增「送往发布台」入口，支持将个人数据舱中的记录、加密数据或照片直接送入「发布」草稿工作台（发布前仍仅保存在本机）。
+- Add a "Send to Post" action in the item detail sheet (`InspectSheet`) to send records, encrypted items, or photos from Vault directly into the Post draft workspace (remaining strictly local until published).
 
 ## 0.1.0 — 2026-11-25
 
-- 产品正式更名为 `Vault`（中文「数据舱」），包由 `@pol/app-pod` 迁为 `@pol/app-vault`：服务名改为 `model.vault`，路由改为 `/settings/vault`（兼容 `/settings/pod`），语言域改为 `pol-vault`，导出归档清单升级为 `pol/vault`（向后兼容读取旧 `pol/pod` 归档与 `self-key` 封包）。
+- Rename the product to `Vault` and migrate the package from `@pol/app-pod` to `@pol/app-vault`: update the service name to `model.vault`, route to `/settings/vault` (keeping `/settings/pod` compatible), locale domain to `pol-vault`, and export archive manifest type to `pol/vault` (maintaining backward-compatible import of legacy `pol/pod` archives and `self-key` envelopes).

@@ -1,5 +1,3 @@
-/* 标签框：一行，最少和输入框一样高，标签多了、长了才折到第二行；标签是浅蓝的小块（字写全，长了折行），× 是圆的小按钮；
-   打字的地方占剩下的宽（至少放得下几个字）；单子贴在框下面，和框一样宽，最多露出八项，亮着的那项浅底 */
 .ui-tags {
   position: relative; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: var(--ui-control-h);
   padding: 6px 10px; border: 1px solid var(--ui-line); border-radius: var(--ui-radius-lg); background: var(--ui-raised); color: var(--ui-ink);

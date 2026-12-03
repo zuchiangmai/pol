@@ -1,335 +1,335 @@
 # @pol/upgrade
 
-这个包自己管版本，和别的包无关。
+This package manages its own semver independently of other packages. Changes prior to 0.1.0 are treated as 0.0.x and are not backfilled individually.
 
 ## 0.1.70 — 2026-11-26
 
-- 将设备升级服务的角色变更投影抽离为纯函数 `upgradeRolesUnit`（`src/unit.ts`）并补齐 `checkUnit` 单测；`unsent` / `did` / `pub` 改走可选 `ctx.get` 读取，避免上下文失活时抛错；`convert.test.ts` 改为经各应用 `./records` 子路径导入记录定义。
+- Extracted the device upgrade service's role-change projection into a pure `upgradeRolesUnit` helper (`src/unit.ts`) with `checkUnit` unit tests; switched `unsent`, `did`, and `pub` lookups to optional `ctx.get` calls to avoid throwing on inactive contexts; updated `convert.test.ts` to import record definitions from each app's `./records` subpath.
 
 ## 0.1.69 — 2026-11-26
 
-- 升级的模型停下（这一行卸载）以后，不再每秒去数本城还没收到几条：`stop()` 一并取消这个计时；停下时正在重签的记录签完了，也不再开始数。之前计时在卸载后还会响一次，去取已经不在的 `keys`，抛出未捕获的错误（`cannot get required service "keys" in inactive context`），CI 因此偶尔失败。
+- Stopped the per-second unsent-record poll once the upgrade model stops (on plugin unload): `stop()` now cancels the active timer, and any in-flight re-signing batch finishing after `stop()` no longer starts polling. Previously a trailing tick after unload accessed the disposed `keys` service and threw an uncaught `cannot get required service "keys" in inactive context` error, causing intermittent CI failures.
 
 ## 0.1.68 — 2026-11-26
 
-- 测试：设备继续用、之后进城的那条，等导入报告出来再看名字到没到，不再在导入中途看（CI 上名字在两次之间到达，预期就错了）。
+- Fixed a flaky test in the "continue using device and enter city later" flow by awaiting the import report before asserting handle arrival rather than checking mid-import.
 
 ## 0.1.67 — 2026-11-25
 
-- `POL_APPS` 同步登记新增的随 `pol` 发布的工坊应用 `"podcast"`（播客）与 `"podcast-r2"`（播客 R2 托管）。
+- Registered the new bundled Workshop apps `"podcast"` (Podcast) and `"podcast-r2"` (Podcast R2 hosting) in `POL_APPS`.
 
 ## 0.1.66 — 2026-11-25
 
-- 升级向导（`/upgrade`）在全部迁移步骤完成且发送完毕后点「进入桌面」时，改为调用 `uiIdentity.enter("/")` 重载切入持久化 IndexedDB，与新建/找回身份保持一致（迁移进行中点击仍保持后台无重载跳转）。
+- Updated the upgrade wizard (`/upgrade`) so clicking `"Enter desktop"` after all migration steps and outbound sync complete calls `uiIdentity.enter("/")` to reload into persistent IndexedDB, matching the create/recover identity flows (clicking while migration is still running continues navigating in-place without reload).
 
 ## 0.1.65 — 2026-11-25
 
-- `POL_APPS` 同步登记新增的随 `pol` 发布的工坊应用 `"spaces"`（空间）。
+- Registered the new bundled Workshop app `"spaces"` (Spaces) in `POL_APPS`.
 
 ## 0.1.64 — 2026-11-25
 
-- `POL_APPS` 同步登记新增的随 `pol` 发布的工坊应用 `"post"`（发布）。
+- Registered the new bundled Workshop app `"post"` (Post) in `POL_APPS`.
 
 ## 0.1.63 — 2026-11-24
 
-- `UpgradeWords` 补充 `"pol-identity"` 键，修复 `guide.tsx` 与 `index.ts` 中 `words["pol-identity"]("升级你的身份")` 被词表扫描误判为 `id` 域的问题。
+- Added `"pol-identity"` to `UpgradeWords`, fixing `words["pol-identity"]("Upgrade your identity")` in `guide.tsx` and `index.ts` being misclassified under the `id` locale domain by the glossary scanner.
 
 ## 0.1.62 — 2026-11-24
 
-- 拆分三处超千行核心文件：从 `model.ts` 拆出 `model-types.ts`、从 `host.ts` 拆出 `host-read.ts`、从 `device.ts` 拆出 `device-old.ts`，行为与公开导出不变。
+- Split three 1,000+ line core modules without changing behavior or public exports: extracted `model-types.ts` from `model.ts`, `host-read.ts` from `host.ts`, and `device-old.ts` from `device.ts`.
 
 ## 0.1.61 — 2026-11-24
 
-- 移除 `src/client/*.tsx` 中全部 20 处模块级 `domain()` 调用，改以 `locale: "pol-upgrade"` 登记并通过 `GuideFace.words` 注入翻译域；移除语言切换重挂 `Fragment key`。
+- Removed all 20 module-scope `domain()` calls across `src/client/*.tsx`, registering `locale: "pol-upgrade"` instead and injecting the translation domain via `GuideFace.words`; removed the language-switch remount `Fragment key`.
 
 ## 0.1.60 — 2026-11-24
 
-- 移除升级引导页根节点的 `.v02` 类名。
+- Removed the legacy `.v02` class name from the upgrade guide root element.
 
 ## 0.1.59 — 2026-11-24
 
-- 播客记录的注释与说明不再提已移除的主机 `feed` 服务（决定 0167）。
+- Removed references to the deleted host `feed` service from podcast conversion comments and docs (zumind 0167).
 
 ## 0.1.58 — 2026-11-24
 
-- 移除 `host.ts` 未使用导入并简化 `model.ts` 可选链判断。
+- Removed unused imports in `host.ts` and simplified optional-chaining checks in `model.ts`.
 
 ## 0.1.57 — 2026-11-24
 
-- 清理 `upgrade` 各模块存量 `as unknown` 强转，改用类型守卫与显式窄化。
+- Replaced remaining `as unknown` casts across `upgrade` modules with type guards and explicit narrowing.
 
 ## 0.1.56 — 2026-11-24
 
-- 治理角色到达监听改走 `ctx.projections.register`，移除直接 `store/changed` 与 `store/batch` 监听。
+- Switched governance role arrival tracking to `ctx.projections.register`, removing direct `store/changed` and `store/batch` event listeners.
 
 ## 0.1.55 — 2026-11-24
 
-- 改从 `@pol/names` 引入 `NameService` 类型或从 `@pol/bundle-device/modules` 引入设备模块表；行为不变。
+- Switched imports of `NameService` types to `@pol/names` and device module tables to `@pol/bundle-device/modules`; behavior unchanged.
 
 ## 0.1.54 — 2026-11-24
 
-- 语言、词典与权限文案改从 `@pol/locale` 引入；行为不变。
+- Switched locale, glossary, and permission copy imports to `@pol/locale`; behavior unchanged.
 
 ## 0.1.53 — 2026-11-24
 
-- 改从 `@pol/ui-kit/tree` 引入 `Icon` 与 `Sigil`；行为不变。
+- Switched `Icon` and `Sigil` imports to `@pol/ui-kit/tree`; behavior unchanged.
 
 ## 0.1.52 — 2026-11-24
 
-- 删掉只测 `@pol/app-kit/pub` 的 `test/pub.test.ts`。
+- Removed `test/pub.test.ts`, which only tested `@pol/app-kit/pub`.
 
 ## 0.1.51 — 2026-11-24
 
-- 设备侧 `UpgradeService` 提供 `listOld` 与 `oldApps` 供身份插件经 `ctx.upgrade` 调用；主机侧改用 `@pol/boot/http` 和 `ctx.records`，不再直接引用 `@pol/host` 代码。行为不变。
+- Exposed `listOld` and `oldApps` on device-side `UpgradeService` for the identity plugin to call via `ctx.upgrade`; switched host-side code to `@pol/boot/http` and `ctx.records`, dropping direct `@pol/host` runtime imports. Behavior unchanged.
 
 ## 0.1.50 — 2026-11-24
 
-- 改经 `ctx.store.sealed(name)` 读写加密槽，不再引用设备内核代码；行为不变。
+- Switched encrypted slot reads and writes to `ctx.store.sealed(name)`, removing direct device kernel imports; behavior unchanged.
 
 ## 0.1.49 — 2026-11-23
 
-- 修复升级取句柄被拒时页面闪回「正在迁移」又切回空白输入页、吞掉报错导致循环的问题：提交本人输入的句柄时 `name` 步骤在 `running` 状态保留询问原因（`why`），`UpgradeGuide` 在检查期间不卸载 `NameScreen`；若页面在拒收后重载，`NameScreen` 直接显示上次被拒的句柄与原因。
-- `NameScreen` 增加输入停顿后的句柄实时可用性检查（`UpgradeModel.checkName` / `GuideModel.checkName`），复用 `holderOf` 提示「可以使用」「这个句柄已被使用，请换一个。」或格式提示，断网时仍允许提交。
+- Fixed an infinite UI loop when handle claiming is rejected during upgrade (where the screen flashed back to `"Migrating"` and returned to a blank input screen, swallowing the error): submitting a user-entered handle now preserves `why` on the `name` step while `running`, `UpgradeGuide` keeps `NameScreen` mounted during verification, and reloading after a rejection displays the previously rejected handle and reason.
+- Added debounced live handle availability checks on `NameScreen` (`UpgradeModel.checkName` / `GuideModel.checkName`), reusing `holderOf` to surface `"Available"`, `"This handle is already taken, please choose another."`, or format hints while still permitting submission when offline.
 
 ## 0.1.48 — 2026-11-22
 
-- `package.json` 列出代码里用到、原来没写的包：`@pol/ui-kit`。只是补写，装的东西不变（都由别的包带着装上）。
+- Declared `@pol/ui-kit` explicitly in `package.json` to match existing imports; resolved dependency graph unchanged.
 
 ## 0.1.47 — 2026-11-21
 
-- 重签记录有进度（负责人 2026-11-21：「显示重签的条数，这样类似于一种进度感，避免用户感觉等了太久」「进度同意你的」）：`carryOver` 一边签一边报几条签了、一共几条（开始一次、每条要等职位的签完一次、每一批签完一次；一批从 200 条改成 50 条），步骤表跟着更新，界面照旧数上去：「正在重签 60 / 152」。签完以后，本人签的还有几条本城没收下（`RecordClient.pending`，`unsent`），每秒看一次，界面写「正在交给本城 · 本城已收到 120 / 152」，都收下了才打勾（`RecordsDetail.sending`）。
+- Added live progress reporting for record re-signing and delivery (decided 2026-11-21): `carryOver` reports signed vs. total counts incrementally (at start, after each office-gated record, and after each batch, reducing batch size from 200 to 50), updating the step table so the UI counts up (`"Re-signing 60 / 152"`). Once signing finishes, the model polls `RecordClient.pending` (`unsent`) every second and displays `"Sending to city · 120 / 152 received"` (`RecordsDetail.sending`), marking the step complete only when every record is acknowledged.
 
 ## 0.1.46 — 2026-11-21
 
-- V0.2 的录音转成一条 `tape/take` 加几个文件（负责人 2026-11-21：「一段录音 = 一条签名记录 + 几个文件」，「之前的文字稿重新处理一遍」）：段、标记、说话人的名字、翻页写进记录，V0.2 显示的转写稿重新整理成一个 JSON 文件，逐句译文按语言各一个文件。文件的字节随转换交出（`Conversion.files`），主机导入时存下（计在报告的 `files`）；本人设备重签时转出同样的字节、同一个 CID。以前一段录音拆成段、转写、译文、说话人、翻页好几十条记录（Logan 的 30 段录音是 1069 条），现在一段一条。设备一面的授权去掉 `tape/part`、`tape/text`、`tape/mark`、`tape/speaker`、`tape/translation`、`tape/turn`。
+- Consolidated V0.2 recordings into one `tape/take` record plus blob files (decided 2026-11-21): segments, markers, speaker names, and slide turns are stored inline on `tape/take`, while the rendered V0.2 transcript is rebuilt into one JSON file and sentence-level translations into one JSON file per language. Generated file bytes are emitted via `Conversion.files` and stored into blobs during host import (counted in `report.files`); device-side re-signing deterministically produces identical bytes and CIDs. Replaces dozens of split records per recording (e.g. collapsing 30 recordings from 1,069 records to 30). Removed `tape/part`, `tape/text`, `tape/mark`, `tape/speaker`, `tape/translation`, and `tape/turn` from device write grants.
 
 ## 0.1.45 — 2026-11-21
 
-- 升级重签本人 V0.2 的记录改用 `ctx.store.writeAll`，每次 200 条，不再一条条写、一条条等本城回话：2026-11-21 演练时 Logan 的 1245 条逐条送，每条一个来回（经平台代理约 0.4 秒），用了约 16 分钟。要等职位的授权和订阅、设置、花园的名字照旧一条条写。查本人已签过的记录改成每种类型查一次，不再每条查一次。
+- Batched V0.2 record re-signing via `ctx.store.writeAll` (200 records per batch) instead of awaiting per-record host round-trips (which took ~16 minutes across 1,245 records at ~0.4s/round-trip during the 2026-11-21 rehearsal). Office-gated grants/follows, settings, and Garden handles continue writing individually. Deduplicated existing user-signed record checks to one query per record type instead of one query per record.
 
 ## 0.1.44 — 2026-11-21
 
-- 界面插件自己登记 `/upgrade` 和 `/upgrade/key`（`ctx.layout.page`，键 `upgrade`，`/upgrade/key` 的 `sub` 是 `"key"`），标签页的名字照旧是「升级你的身份」「登录」。原来这两个地址由 React 层（`@pol/ui` 的 `pages/index.tsx`）替它登记，升级这一行卸了地址还在。现在地址跟着这一行：没起来或卸了，地址就是「找不到这一页」。地址的测试从 `apps/web` 搬到这个包的 `test/client/page.test.tsx`。
+- Registered `/upgrade` and `/upgrade/key` directly from the upgrade UI plugin (`ctx.layout.page`, key `upgrade`, `sub: "key"` for `/upgrade/key`, keeping tab titles `"Upgrade your identity"` and `"Sign in"`), instead of hardcoding those routes in `@pol/ui`'s `pages/index.tsx`. Unloading or disabling the upgrade plugin now cleanly unmounts both routes to `"Page not found"`. Moved route tests from `apps/web` to `test/client/page.test.tsx`.
 
 ## 0.1.43 — 2026-11-21
 
-- 「园地」改名为「花园」（负责人 2026-11-21：「园地应用，改名为：花园」）：界面上的字、说明和注释都改了。
+- Renamed the "Plot" app to "Garden" (decided 2026-11-21): updated UI copy, documentation, and comments.
 
 ## 0.1.42 — 2026-11-21
 
-- 预备园地照 V0.2 的规矩判显示不显示：本人自己的根园地只算文件到齐了的版本。显示的那个替掉本人自己的根园地（城的读法里不再同时带本人旧的，旧版的文件也就不会被判「没有记录引用」而算失败）。
-- 本人升级时，设备向主机要自己的预备园地（新地址 `/.well-known/pol-upgrade/prepared/<旧身份号>`），照同一个 `v02.id` 自己签，换掉城的读法；问不到主机时这一遍不签根园地。以前设备不知道预备园地：升级后签的是本人旧的园地，或什么都不签。
-- 每个读得出的预备园地文件都原样存进主机数据目录的 `upgrade/prepared/`；报告的 `prepared` 多了 `ownFirst`、`kept`。读目录挪到 `src/prepared-folder.ts`，`src/prepared.ts` 设备也用。
-- 签 `v02/from` 之前先问本城的主机跑的是哪座城（`pol-city`），不是这一座就不签，报错让人重开页面：签给别的城的关联送不到、也撤不回。
+- Aligned prepared Garden visibility with V0.2 rules: a user's own root site only counts once all its referenced files are present, and a visible prepared site replaces the user's legacy root site rather than coexisting with it in city readings (preventing unreferenced legacy site blobs from being flagged as missing-reference failures).
+- During user upgrade, devices now fetch any prepared site for the user from `/.well-known/pol-upgrade/prepared/<legacy-id>` and re-sign it under the same `v02.id` to supersede the city reading, skipping root-site signing on that pass if the host is unreachable (fixing devices previously signing stale root sites or nothing).
+- Persisted all valid prepared site files verbatim into `upgrade/prepared/` under the host data directory and added `ownFirst` and `kept` to `report.prepared`. Extracted directory scanning into `src/prepared-folder.ts` while sharing `src/prepared.ts` with the device side.
+- Verified the target city DID via the host (`pol-city`) before signing `v02/from`, refusing with a reload prompt on mismatch so cross-city link records are never signed unrecoverably.
 
 ## 0.1.41 — 2026-11-21
 
-- 导入读 V0.2 运营者替人预备的园地（配置 `prepared`）：V0.2 在 `/@<号>/` 显示过的，照本人的园地带过来，本人后来自己发了园地的不带（zumind 0169）。
+- Imported operator-prepared V0.2 personal sites (`prepared` config): sites previously served at `/@<id>/` in V0.2 are imported as the user's Garden unless superseded by a site published directly by the user (zumind 0169).
 
 ## 0.1.40 — 2026-11-21
 
-- 升级页画外壳的页和顶栏（`.v2page`、`.v2bar`）：引入 `@pol/ui-kit/page-bar.css`；样式表开头的说明指到新的地方。
-- 升级页的按钮是设计的 `.btn`：页面引入 `@pol/ui-kit/kiln.css`。
+- Styled the upgrade page with shell page and top-bar primitives (`.v2page`, `.v2bar`) via `@pol/ui-kit/page-bar.css` and updated stylesheet header comments.
+- Adopted design-system `.btn` styles on the upgrade page via `@pol/ui-kit/kiln.css`.
 
 ## 0.1.38 — 2026-11-21
 
-- `README.md` 里语言包的路径改成 `packages/ui/src/locale/l10n/`。只改文档。
+- Updated the locale bundle path in `README.md` to `packages/ui/src/locale/l10n/` (docs only).
 
 ## 0.1.37 — 2026-11-21
 
-- 升级的引导成了自己的界面插件，照 DeepSeek Harness 的插件提供对象层服务的做法：这一行把 `guide` 提供成服务 `model.upgrade`（`guide.ts` 的 `GuideModel`、`guideModel`：快照是源 `guide`，加 `readKey`、`begin`、`setName`），`src/client/index.ts` 导出 `inject`、`apply`，把页登记进 `main`，键照旧是 `upgrade`（`GUIDE` 搬进 `guide.ts`，`device.ts` 照旧导出）。页拿钩子 `useGuide`、三个动作、标准的 `go(地址)` 和 `sub`；外面照旧包 V0.2 的盒子 `.ui-root.v02`，换语言整个重画。不再经 `ctx.views.show` 交给 React 层，不再拿 `os`，`use-guide.ts`（自己用 `useSyncExternalStore` 订阅）删掉，豁免表少两行。去的地址照旧（`/`、`/new/key`、`/receive`、`/receive/scan`、`/recover`、`/upgrade`、`/upgrade/key`），只是直接写外壳的地址，不再经旧地址换算。测试跟着改：`test/client/fake.ts` 的 `propsOf` 把假的引导做成登记给的那几样；组合测试等界面插件起来。
+- Converted the upgrade wizard into a standalone UI plugin following the dsh object-layer service pattern: exposes `guide` as `model.upgrade` (`GuideModel` / `guideModel` in `guide.ts` with reactive `guide` source plus `readKey`, `begin`, `setName`), exports `inject` and `apply` from `src/client/index.ts`, and registers the `upgrade` page under `main` (`GUIDE` moved to `guide.ts` and re-exported from `device.ts`). The page consumes `useGuide`, the three actions, standard `go(path)`, and `sub`, wrapped in `.ui-root.v02` with full re-render on locale change. Removed `ctx.views.show` bridging, `os` injection, custom `use-guide.ts` (`useSyncExternalStore`), and two exemption-table entries; navigation targets (`/`, `/new/key`, `/receive`, `/receive/scan`, `/recover`, `/upgrade`, `/upgrade/key`) now use shell paths directly. Updated `propsOf` in `test/client/fake.ts` and integration tests accordingly.
 
 ## 0.1.36 — 2026-11-21
 
-- 旧城只转 V0.3 里有东西读的（zumind 0168）：治理和身份的旧记录、旧邀请、被删掉的活动、早期现场玩法、议程进度、自己签到、门口网站、旧应用包不再转，留在封存里。改名：`tape/translation`、`tape/speaker`、`tape/turn`、`arc/question`，现场的标记拆成 `live/hide`、`live/answer`。个人索引不带；`me/box` 的格子叫 `people`、`own`。
+- Restricted V0.2 conversion to record types actively consumed in V0.3 (zumind 0168): legacy governance/identity records, invitations, deleted events, early live widgets, agenda progress, self check-ins, portal site settings, and legacy app bundles remain sealed in `v02/record` without conversion. Renamed converted types `tape/translation`, `tape/speaker`, `tape/turn`, and `arc/question`, split live markers into `live/hide` and `live/answer`, omitted personal indexes, and named `me/box` slots `people` and `own`.
 
 ## 0.1.35 — 2026-11-21
 
-- `POL_APPS` 去掉黑客松（`hack`）：负责人 2026-11-21 定黑客松不做了（zumind 0167），城的 V0.2 默认应用里有它的，升级时算「V0.3 没有这个应用」。读、转 V0.2 记录的部分和 `old-apps.ts` 的 `ADOPT` 不动。
-- `POL_APPS` 也去掉助手（`aide`）。V0.2 的 `os/install`、`os/uninstall` 照旧读。
-- `POL_APPS` 也去掉播客（`podcast`）。V0.2 的播客地块照旧转成 `pod/show`、`pod/episode`（主机的 `feed` 服务读它们）；测试核对转出来的正文用的形状从删掉的 `@pol-market/podcast` 搬进 `test/pod.ts`，开发依赖去掉它。`README.md` 不再说播客取 `v02-pod/*`。
+- Removed Hackathon (`hack`) from `POL_APPS` following its retirement on 2026-11-21 (zumind 0167): V0.2 default-app entries for `hack` now report `"no V0.3 equivalent"` during upgrade, while V0.2 record reading/conversion and `ADOPT` in `old-apps.ts` remain intact.
+- Removed Aide (`aide`) from `POL_APPS` while keeping V0.2 `os/install` and `os/uninstall` parsing.
+- Removed Podcast (`podcast`) from `POL_APPS` while keeping V0.2 podcast plot conversion to `pod/show` and `pod/episode` (consumed by the host `feed` service); moved test body schemas from the deleted `@pol-market/podcast` package into `test/pod.ts`, dropped the devDependency, and updated `README.md` to stop referencing `v02-pod/*`.
 
 ## 0.1.34 — 2026-11-21
 
-- `POL_APPS`（随 pol 来的 V0.2 应用）去掉睡眠：负责人 2026-11-21 定睡眠不做了（zumind 0167），城的 V0.2 默认应用里有它的，升级时算「V0.3 没有这个应用」，不再签它的 `app/default`。读、转 V0.2 记录的部分不动。
-- `POL_APPS` 也去掉友人（zumind 0167）。
+- Removed Sleep from `POL_APPS` following its retirement on 2026-11-21 (zumind 0167), reporting `"no V0.3 equivalent"` rather than signing `app/default` when listed in V0.2 city defaults; V0.2 record parsing/conversion unchanged.
+- Removed Friends from `POL_APPS` (zumind 0167).
 
 ## 0.1.33 — 2026-11-21
 
-- `README.md` 和 `device.ts` 的注释改指 P1b 以后的位置：身份这一侧由 `packages/client/ui-identity/src/wire.ts` 交出，`/upgrade`、`/upgrade/key` 由 React 层登记（`packages/ui/src/pages/index.tsx`），画的是 `main` 里键为 `upgrade` 的那一项。
+- Updated `README.md` and `device.ts` comments for the post-P1b layout: identity wiring lives in `packages/client/ui-identity/src/wire.ts`, and `/upgrade` plus `/upgrade/key` are registered by `packages/ui/src/pages/index.tsx` rendering the `upgrade` entry in `main`.
 
 ## 0.1.32 — 2026-11-21
 
-- 城的读法只带本城的治理过程：本城的建城记录和以本城为第一个链接的记录，别的 V0.2 城的不带（zumind 0166）。
+- Scoped governance city readings strictly to the current city's founding record and governance records whose first link targets this city, excluding records from other V0.2 cities (zumind 0166).
 
 ## 0.1.31 — 2026-11-21
 
-- 带钥匙的测试里 `ai`、`stt` 两行设 `probeMs: 0`，测试不去问真的服务商；行为不变。
+- Set `probeMs: 0` on `ai` and `stt` in service-key import tests to avoid live provider network calls; production behavior unchanged.
 
 ## 0.1.30 — 2026-11-21
 
-- 旧城每一种记录都有 V0.3 的格式（zumind 0166）：现场、专题、录制的逐句译文、说话人名字和翻页、图文稿、问答、议程进度、自己签到、邀请、城的设置、门口网站、应用发布都转成记录；被删掉的活动带过来不上日历、连同 `ev/trash`，不公开的活动写明 `scope`，被隐藏的图文稿连同 `arc/hide`；城的治理过程和身份的公开旧记录由城的读法原样带。本人升级时，设备用旧钥匙打开 `id/sealed`、`id/index`，连同只给本人看的其余记录封进 `me/box`；主机把本人的这两种密文交给本人的设备。
+- Added V0.3 conversion schemas for all remaining V0.2 city record types (zumind 0166): live interactions, special topics, recording sentence translations, speaker names, slide turns, illustrated notes, Q&A, agenda progress, self check-ins, invitations, city settings, portal site config, and app releases; carried deleted events off-calendar alongside `ev/trash`, marked non-public events with `scope`, carried hidden illustrated notes alongside `arc/hide`, and preserved governance history and public legacy identity records verbatim as city readings. On user upgrade, the device decrypts `id/sealed` and `id/index` with the legacy key and reseals them alongside other private records into `me/box`, with the host serving both ciphertexts to the user's device.
 
 ## 0.1.29 — 2026-11-20
 
-- 城的服务商钥匙（V0.2 的 `cities/<城号>.json`：DeepSeek 给 `ai`，Soniox 给 `stt`，OpenRouter、justoneapi 照原名存着）和 Social Layer 登录（V0.2 的 `sola/<城号>.cred.json`）由配置的 `keys`、`sola` 两个字段各自打开，只在主机那边还没有时带过来，重跑不改；报告的 `serviceKeys`、`solaLogin` 写带没带，从不写钥匙。写了的文件不在、读不出，这一行加载时报错。
+- Added optional `keys` and `sola` import config fields to migrate V0.2 provider API keys (`cities/<city-id>.json`: DeepSeek → `ai`, Soniox → `stt`, plus OpenRouter and justoneapi under their original names) and Social Layer credentials (`sola/<city-id>.cred.json`) only when not yet configured on the host (idempotent on re-runs); `report.serviceKeys` and `report.solaLogin` record boolean import status without ever logging secrets, and missing or unreadable configured files fail fast on startup.
 
 ## 0.1.28 — 2026-11-20
 
-- 旧短名不再因为一瞬间的先后被当成「被别人占了」：主机收下本人的 `v02/from` 时，升级那一半马上说已链接，管名字的那一半要等城稍后签的 `v02/link` 才认这个人；这中间签的旧短名会被拒（`deny`），名字一步原来就记成丢了，以后不再要，让人另取一个（预览站 2026-11-20 22:34 一位 V0.2 协调员就这样没拿回旧短名）。现在被拒后再问一次谁拿着这个名字：还是旧身份的替身、没人、或就是本人，就等城的话（`why: "link"`，照常轮询），下一轮再取；只有落在别的 DID 名下才算丢了。
+- Fixed a race condition where reclaiming a legacy handle right after `v02/from` submission could falsely fail as `"taken"`: because the upgrade endpoint reports linked status immediately upon receiving `v02/from` while the naming service waits for the city's asynchronous `v02/link` signature, an immediate `takeName` rejection (`deny`) previously marked the handle permanently lost (observed on preview on 2026-11-20). On rejection, the device now re-checks the current holder: if held by the legacy placeholder DID, nobody, or the user's own DID, it waits for `v02/link` (`why: "link"`, polling normally) and retries, only marking the handle lost if claimed by another DID.
 
 ## 0.1.27 — 2026-11-20
 
-- 导入时城签的读法用记录本来的类型，正文是作者那条，`v02` 写明原作者和原键（zumind 0165）。已按 `v02-<类>/<种>` 或 `v02/as` 导入过的城，下一次运行自动改签成新类型，再删掉旧的。
+- Updated host import to sign V0.2 city readings using each record's native type and body with original author and key metadata under `v02` (zumind 0165). Cities previously imported under `v02-<class>/<kind>` or `v02/as` automatically re-sign into native types and purge legacy reading records on the next run.
 
 ## 0.1.26 — 2026-11-20
 
-- 新身份在 PLC 目录注册的那一段看得见（负责人 2026-11-20）：步骤表 `identity` 一步把创世操作交给目录时，detail 带 `registering: true`，交完就去掉；页面重开时不沿用。「升级你的身份」卡片下面说「正在 PLC 注册…」，「正在迁移」的身份号一行转圈说「正在 PLC 注册」。
+- Surfaced live PLC directory registration state during upgrade (decided 2026-11-20): the `identity` step sets transient `registering: true` on its detail while submitting the genesis operation to PLC (not persisted across reloads), displaying `"Registering on PLC..."` beneath the `"Upgrade your identity"` card and alongside a spinner on the `"Migrating"` screen's identity row.
 
 ## 0.1.25 — 2026-11-20
 
-- 迁移页换成新身份的头像（负责人 2026-11-20）：步骤表的 `identity` 一步带了 did:zu（新建的，或沿用的）之后，顶栏末尾本人的印纹从这个 did:zu 画，和之后桌面上画的是同一个；「正在迁移」「迁移完成」和要名字的那一屏都是。「升级你的身份」的卡片上，还没有 did:zu，仍是旧身份的印纹（`did:v02:<旧身份号>`）。印纹从卡片走到顶栏时落成新的那一个：旧的叠在上面淡出（`upg-was`，只在 `prefers-reduced-motion: no-preference` 里；要求少动效的人直接看到新的）。「这个身份已经升级」那一屏没有改。
+- Updated the upgrade flow to transition to the new `did:zu` sigil (decided 2026-11-20): once the `identity` step resolves a `did:zu` (newly created or continued), the top-bar sigil renders from `did:zu`—matching the desktop—across the handle prompt, `"Migrating"`, and `"Migration complete"` screens, while `"Upgrade your identity"` cards still show the legacy `did:v02:<legacy-id>` sigil before `did:zu` exists. Under `prefers-reduced-motion: no-preference`, the legacy sigil cross-fades out (`upg-was`) as it animates into the top bar; `"This identity has already been upgraded"` is unchanged.
 
 ## 0.1.24 — 2026-11-20
 
-- 测试：起 `page` profile 的那份（`test/client/page.test.tsx`）模块表改用 `@pol/bundle-page/modules` 的 `pageModules`：`pol-page` 多了必需的 `ui-layout` 和 `ui-theme` 两行，`uiModules` 里没有它们。页面的地址归 `ctx.layout`，测试里照外壳那样登记 `/upgrade`（外壳自己的地址以前写死在 `UiService` 的 `POL_PAGES` 里）。代码没改。
+- Updated `test/client/page.test.tsx` (`page` profile integration test) to load `pageModules` from `@pol/bundle-page/modules` (which includes required `ui-layout` and `ui-theme` modules absent from `uiModules`) and register `/upgrade` through `ctx.layout` matching the shell; runtime code unchanged.
 
 ## 0.1.23 — 2026-11-20
 
-- 导入 V0.2 时，`dropped.jsonl`（V0.2 删掉的档案的指纹）不再当成标签文件读，不再报成读不出的行；它列的记录照「已删除」不带过来。同一行在几个标签里只验一次签，验签在主机上分片做，导入时主机照常应答（真实数据上 15.2 秒降到 5.8 秒，最长卡 54 毫秒）。
+- Excluded `dropped.jsonl` (digests of deleted V0.2 archive items) from tag-file parsing during V0.2 import so its entries are treated as deleted rather than logged as malformed lines. Deduplicated signature verification for records appearing across multiple tag files and chunked verification across event-loop slices on the host so HTTP requests stay responsive during import (cutting import time on production data from 15.2s to 5.8s with max stall 54ms).
 
 ## 0.1.22 — 2026-11-20
 
-- 升级的界面，这个包自己的 React 视图（`src/client/`，`@pol/upgrade/client` 导出 `UpgradeGuide`；zumind 0134、0160，整理/2026-11-20-升级插件-页面设计.html）。一页，地址 `/upgrade`，旧版恢复密钥在 `/upgrade/key`；没有桌面图标，工坊里不列。几屏：输入旧版的恢复密钥（密码框，`autocomplete="current-password"`，密码管理器会提出填旧版存的那一条）、升级你的身份（一个旧身份一张卡片：印纹、V0.2 里的名字、城的预检给的名字、身份、记录条数）、名字（城要本人给名字时）、正在迁移（一步一行，全做完同一页变成「迁移完成」）、这个身份已经升级（登录页的两种方式）。画哪一屏只看地址和快照，重开页面看到的就是停在哪。新建了 did:zu 时转到身份那一侧现有的恢复密钥三屏，存完回到这一页。
-- `src/guide.ts`：交给界面的那一份，「源加动作」。快照是步骤表的快照加 `found`（钥匙库里的旧身份和旧版恢复密钥读出来的那一个，各带城的预检）；动作是 `readKey`、`begin(身份号)`、`setName`。打开页面不推步骤表（外壳启动时已经接着走了），只读钥匙库、问预检。钥匙不过界面：快照里没有钥匙，`begin` 只收身份号；读出来的旧版恢复密钥只在内存里。步骤表因为没有旧钥匙停住（`old-key`）时，读到同一个旧身份的密钥就自己接着走。
-- 服务在做出步骤表时把这一份交给 React 层：`ctx.views.show("upgrade", guide)`，由这一行自己名为 `upgrade` 的小插件交（`GUIDE`），卸掉这一行页面就没有了。
-- 品牌：Zuzalu 的原图（`src/client/zuzalu.png`，256 像素，sRGB，原样显示），在「升级你的身份」和「迁移完成」各出现一次；它的底色 `#0a7c66` 是 `--upg-brand`，只用在进度和「迁移完成」的对勾上。别的颜色、圆角、字体都是城的变量，页面、顶栏、按钮用登录页的类。
-- 动效（只动 transform 和 opacity，弹簧缓动用 `linear()`、不支持时退回 `cubic-bezier`，全部写在 `prefers-reduced-motion: no-preference` 里）：各块依次进来，状态变了弹一下，本人的印纹从卡片走到顶栏，重签的条数数上去，填错的密钥轻轻晃一下。
-- 测试：`test/client/guide.test.tsx`（每一屏、每一步的每种状态、断网、`taken`、旧钥匙要再给一次）、`words.test.tsx`（英文下页面上没有一个汉字）、`page.test.tsx`（经装载器起 `page` profile：这一行交出视图、断网时页面画得出且不建身份、卸掉这一行页面消失）、`test/guide.test.ts`（交给界面的那一份）。
+- Added the standalone React upgrade UI (`src/client/`, exporting `UpgradeGuide` from `@pol/upgrade/client`; zumind 0134, 0160; design note `notes/2026-11-20-upgrade-plugin-page-design.html`). Mounted at `/upgrade` with legacy recovery-key entry at `/upgrade/key`, hidden from the desktop and Workshop. Screens cover: legacy recovery-key entry (password input with `autocomplete="current-password"` for password-manager autofill), `"Upgrade your identity"` (per-identity cards showing sigil, V0.2 display name, preflight handle, role, and record count), handle selection (when required by the city), `"Migrating"` (step-by-step progress transitioning in-place to `"Migration complete"`), and `"This identity has already been upgraded"` (offering the two sign-in paths). Screen routing is purely derived from URL and snapshot state so reloading resumes where left off; newly created `did:zu` identities hand off to the existing 3-screen recovery-key backup flow before returning.
+- Added `src/guide.ts`: reactive source-plus-actions adapter for the UI. Combines the step-table snapshot with `found` (legacy identities from the local keystore plus any key parsed in-session, each enriched with city preflight data) and exposes `readKey`, `begin(id)`, and `setName`. Opening the page reads the keystore and preflight without advancing the step table (already resumed at shell startup). Keys never cross into UI snapshots: `begin` accepts only an identity ID and parsed legacy recovery keys stay in memory, automatically resuming a step table paused on `old-key` once the matching key is supplied.
+- Wired the service to publish the guide view via `ctx.views.show("upgrade", guide)` through a small internal `upgrade` plugin (`GUIDE`) so unloading the upgrade row cleanly removes the page.
+- Branding: displays the original 256px sRGB Zuzalu emblem (`src/client/zuzalu.png`) on `"Upgrade your identity"` and `"Migration complete"`, using `#0a7c66` (`--upg-brand`) strictly for progress indicators and completion checkmarks while inheriting city design tokens and sign-in page layout/button classes elsewhere.
+- Motion (restricted to `transform` and `opacity` with `linear()` springs and `cubic-bezier` fallbacks inside `prefers-reduced-motion: no-preference`): staggered card entrance, subtle status-change pop, sigil flight from card to top bar, rolling re-signed record counter, and gentle shake on invalid key input.
+- Added tests: `test/client/guide.test.tsx` (every screen, step state, offline handling, `taken`, and re-prompting for missing legacy key), `words.test.tsx` (verifying zero CJK characters render in English mode), `page.test.tsx` (`page` profile loader test covering view registration, offline rendering without premature identity creation, and clean unload), and `test/guide.test.ts`.
 
 ## 0.1.21 — 2026-11-20
 
-- 升级的对象层收进这个包（zumind 0134、整理/2026-11-20-升级插件-设计.md 第三、四、五节；只有对象层，界面下一次改）。
-- 旧版恢复密钥入口（`src/oldKey.ts` 的 `parseOldKey`）：认 `sibian-key-1:` 加 base58 的那一串，空白不算，前缀可以不写，也认 person-os 的备份码（`PC` 开头 52 个字）。认得出就给出和第 1 版钥匙库一样的旧身份（`keysOf` 照收），认不出给原因：`empty`、`not-old-key`、`checksum`。种子只在内存里，不存、不进日志。
-- 找旧身份和判断去向搬进来：`src/old.ts`（V0.2 的钥匙库）、`src/continuity.ts`（沿用 / 新建 / 等）原来在 `apps/web/src/identity/`，测试一起搬到 `test/continuity.test.ts`。旧钥匙和 did:zu 的纯函数（`keysOf`、`continueAs` 等）挪到 `src/identity.ts`，`@pol/upgrade/device` 照旧导出。
-- 一个旧身份只对应一个 did:zu。设备：新建以前先问城（`find` 读 `pol-upgrade/link/<旧身份号>`），城已经把这个旧身份连到别的钥匙签的 DID 上，结果是 `taken`，什么都不建；城的话在先，这把钥匙以前签过的连接不再挡在前面。主机：一条连接成立以后，别的 DID 再送同一个旧身份号的 `v02/from`，交付时就拒收（`deny`，在 `records/check` 里判）；同一个 DID 重送照收。`link` 的回答多了 `key`（成立的那条 `v02/from` 是哪把钥匙签的）。
-- 自动申请入城：连接被城认下以后，旧身份在名册上、本人还不是居民，设备以本人的钥匙签入城申请（`join`，`city/role`，和护照签的一样），不用去护照；本人自己离开过的、申请还在等的不再签。治理记录要主机当场回答，断网时不留，联网后自己签。这一行的授权多了 `city/role`。
-- 旧短名：城的话为准（`preview` 的 `handle`）。城说了谁接续这个旧身份以后，设备自己取回（`takeName`，等主机回答）；被别人在新版里先取走的、原来没有短名的，这一步等本人给一个名字（`setName`）。`carryOver` 多一个选项 `names: false`，名字只由这一步签。
-- 预检：`preview(旧身份号)` 和主机的 `GET /.well-known/pol-upgrade/person/<旧身份号>`：V0.2 里的名字、在不在名册上和角色、要重签几条（其中等别人的、等职位的各几条）、旧短名、连没连上和连到哪个 DID。访客也能问。
-- 一张步骤表（`src/model.ts`，`@pol/upgrade/model`；`ctx.upgrade.model(...)` 给出）：源 `getSnapshot` / `subscribe`（两次变化之间是同一个对象）和动作 `begin(old)`、`setName(name)`、`resume()`（做不了抛中文句子）。快照里是旧身份的号和名字、结果（`new`、`same`、`taken`、`wait`）和按序的几步：`identity`、`name`、`standing`、`records`，有 Social Layer 授权的人多一步 `intake`；每步 `{ state, detail, at }`。表存在本机（`ctx.data`，类型 `upgrade/steps`，这一行的授权里有），重开页面接着走；每一步重做结果不变；断网的那一步写 `offline`，连上以后自己接着做，城准入、还职位的记录一到也自己接着做。表里没有任何钥匙。
+- Consolidated the upgrade domain/object layer into `@pol/upgrade` (zumind 0134; `notes/2026-11-20-upgrade-plugin-design.md`, sections 3–5; object layer only, UI landed separately).
+- Added legacy recovery-key parser (`parseOldKey` in `src/oldKey.ts`): accepts `sibian-key-1:` + base58 (ignoring whitespace, prefix optional) as well as 52-character `PC`-prefixed `person-os` backup codes, deriving legacy identity keys compatible with `keysOf` or returning structured failure reasons (`empty`, `not-old-key`, `checksum`) while keeping seeds strictly in memory.
+- Moved legacy keystore discovery (`src/old.ts`) and continuity resolution (`src/continuity.ts`: continue / create / wait) plus `test/continuity.test.ts` from `apps/web/src/identity/`, and extracted pure legacy-key / `did:zu` helpers (`keysOf`, `continueAs`, etc.) into `src/identity.ts` (re-exported from `@pol/upgrade/device`).
+- Enforced 1-to-1 binding between a legacy V0.2 identity and `did:zu`: before creating a DID, the device queries `pol-upgrade/link/<legacy-id>` (`find`) and halts with `taken` if the city has already linked that legacy identity to a DID signed by another key (treating the city's link as authoritative over stale local signatures). On the host, once a link is established, subsequent `v02/from` submissions for the same legacy ID from a different DID are rejected at `records/check` (`deny`), while idempotent re-submissions from the same DID succeed; `link` responses now include `key` (the signing public key of the accepted `v02/from`).
+- Added automatic city join requests: once the city acknowledges the link, if the legacy identity is on the roster and the user is not yet a resident, the device signs a `city/role` `join` request automatically (matching Passport) unless the user previously left or already has a pending request; governance writes require live host confirmation, deferring offline and retrying once online. Added `city/role` to upgrade write grants.
+- Added legacy handle reclamation driven by preflight (`preview.handle`): once `v02/link` is established, the device calls `takeName` automatically, falling back to prompting the user (`setName`) only if someone else claimed the handle in V0.3 or no legacy handle existed; added `names: false` to `carryOver` so handles are signed exclusively by the `name` step.
+- Added preflight endpoint `GET /.well-known/pol-upgrade/person/<legacy-id>` and `preview(legacyId)` (accessible to guests), returning V0.2 display name, roster membership and roles, total records to re-sign (including counts awaiting peers or office restoration), legacy handle, and current link status / target DID.
+- Added persistent step-table state machine (`src/model.ts`, `@pol/upgrade/model`, exposed via `ctx.upgrade.model(...)`): provides referentially stable `getSnapshot` / `subscribe` plus `begin(old)`, `setName(name)`, and `resume()`. Tracks legacy ID/name, continuity outcome (`new`, `same`, `taken`, `wait`), and ordered steps (`identity`, `name`, `standing`, `records`, plus `intake` when Social Layer grants exist), each with `{ state, detail, at }`. Persisted locally in `ctx.data` under `upgrade/steps` (without any key material) so reloads resume idempotently, marking blocked steps `offline` while disconnected and automatically resuming upon reconnection or arrival of admission/role-restoration records.
 
 ## 0.1.20 — 2026-11-20
 
-- 按本人的职务签授权和订阅之前，带 `{ force: true }` 读城：`ctx.city.refresh()` 现在不是每次都问主机，这一步要主机现在的状态。
+- Passed `{ force: true }` to `ctx.city.refresh()` before signing office-gated grants and follows so the check reads fresh host governance state rather than cached city state.
 
 ## 0.1.19 — 2026-11-20
 
-- 城的读法按它代表的记录种类分开类型（zumind 0159）：`ev/event` 的读法签成 `v02-ev/event`，键和正文不变。按 `v02/as` 导入过的城重跑时搬一次：新类型下收下了，再由城把旧的那条删除（主机丢掉旧正文），这一遍没算出来的旧条目先原样签到新类型下，再跑一次什么都不签；报告的 `as.old` 写这次删的、以前删的、原样搬的、还留着的各几条。
+- Partitioned V0.2 city readings into per-record-type `v02-` classes (zumind 0159): e.g. `ev/event` readings are signed as `v02-ev/event` with unchanged keys and bodies. Re-running import on a city previously imported with `v02/as` migrates entries once—signing under the new type before purging the old `v02/as` record (and carrying over any unresolved legacy `v02/as` entries verbatim so subsequent runs are no-ops)—and reports deleted, previously deleted, copied, and remaining counts in `report.as.old`.
 
 ## 0.1.18 — 2026-11-20
 
-- 播客搬过来：根以外的 `podcast` 地块转成 `pod/show`（键 `podcast`）和每集一条 `pod/episode`，封面和音频按 CID 写、带 `blob`，主机从 `KEEP/sites/` 交给 blobs。
+- Added V0.2 podcast migration: converts non-root `podcast` site plots into `pod/show` (key `podcast`) and per-episode `pod/episode` records with CID-referenced cover art and audio `blob` descriptors, ingesting bytes from `KEEP/sites/` into host blobs.
 
 ## 0.1.17 — 2026-11-20
 
-- 园地搬过来：每个人根地块现在显示的那一版（`site/tree`）转成 `site/page` 和 `site/index`（园地的页、上传网页的文件），文件按 CID 写、带 `blob`；主机从 `KEEP/sites/<身份号前 16 位>/` 把字节交给 blobs，报告多了 `files.missing`。撤下的不搬，播客地块不转。
-- 名片整张搬：头像（自己的图按 CID 写）、方向、全部格子放在各自的字段里，不再记 `cut`。
-- 短名搬：`id/handle` 照 V0.2 的顺序重放成 `garden/name`；`id/handle` 不再算只给自己的（V0.2 对谁都答一个人叫什么）。
-- 设备上重签时，主机拒收的一条（比如还没入城时的名字）记进 `turnedDown`，其余照签，不再整个停下。
-- 新脚本 `scripts/fetch-sites.mjs`：从 V0.2 网站取园地网站和名片的文件，填进 `KEEP/sites/`。
+- Added V0.2 personal site migration: converts each user's currently displayed root plot (`site/tree`) into `site/page` and `site/index` records with CID-referenced `blob` files, ingesting bytes from `KEEP/sites/<first-16-chars-of-id>/` into host blobs and reporting missing files in `files.missing` (skipping unpublished plots and `podcast` plots).
+- Migrated profile cards in full—preserving CID-backed custom avatars, directions, and all custom grid tiles without `cut` omissions.
+- Migrated handles by replaying `id/handle` records in V0.2 chronological order into `garden/name`, treating `id/handle` as public rather than private.
+- Changed device-side `carryOver` to record individual host-rejected writes (such as handle writes before city admission) in `turnedDown` and continue signing remaining records instead of aborting the entire pass.
+- Added `scripts/fetch-sites.mjs` to mirror V0.2 personal site and profile-card assets into `KEEP/sites/`.
 
 ## 0.1.16 — 2026-11-20
 
-- Social Layer 自动收入的授权（`sola/auto`）和它靠着的订阅（`sola/follow`）只认签的那一刻是策展人或协调者的人签的（zumind 0152），设备就等本人拿回职位再签：升级时先留着（`carryOver` 结果的 `forOffice`），看着 `ctx.city`，城照名册准入、恢复角色的治理记录一到就当场签，签的时刻不早于职位开始的那一刻；页面没开着的，下次打开时签；断网时照设备上已有的城的记录判，还没拿回角色的一样留着。以前在本人还没拿回角色时签过的，不算，不当已经签过，拿回角色时再签一次。协调者升级、入城、拿回角色以后，自动收入自己接着跑，不用谁去策展里重新打开。拿不回职位的，这两条一直不签，主机报告里每个人一行多了 `office`（等职位的条数）；`people` 在有人连上、入城、拿回角色、签了授权或订阅时重算，不等下次启动。别的种类照旧：`ev/review` 等现在的读法按现在的职位判，什么时候重签不影响算不算。
+- Deferred device re-signing of Social Layer auto-intake grants (`sola/auto`) and supporting follows (`sola/follow`) until the user's curator or coordinator role is restored in the city (zumind 0152): `carryOver` reports deferred count in `forOffice`, watches `ctx.city`, and signs immediately once roster admission/role-restoration governance records arrive (clamping `at` to no earlier than role activation), or on next page open, while re-signing any premature pre-office attempts. Coordinators upgrading, joining, and regaining office thus resume auto-intake automatically without manual re-enabling in Curate; users who do not regain office leave those records unsigned, tracked under `office` in per-person host reports (`people` recomputes live as links, joins, roles, and grants arrive). Other record types such as `ev/review` continue evaluating current office at read time regardless of re-signing timestamp.
 
 ## 0.1.15 — 2026-11-20
 
-- 说明里补上：门口的公开（`polis/open` 的 `on`）pol 有地方放了（城的名片 `listed`），升级还不搬，V0.2 默认不公开、pol 默认公开，升级来的城怎么办待负责人定（zumind 0153）。
+- Documented that V0.2 portal visibility (`polis/open` `on`) now maps to `listed` on the V0.3 city card, while keeping upgrade migration of that flag deferred pending product decision since V0.2 defaulted to unlisted whereas Pol defaults to public (zumind 0153).
 
 ## 0.1.14 — 2026-11-20
 
-- 测试：用 V0.2 自己的代码做出来的测试城（`fixtures/v02-city`），把城的读法同时交给 `readCalendar` 和 pub 的活动方法对照：没人升级时、有人升级重签以后，日历上的活动、内容、主办、审核状态都一样；只有两处有意不同：活动开始以后才签的报名不算，V0.2 的签到算。
+- Added parity tests against a real V0.2-generated fixture city (`fixtures/v02-city`) comparing `readCalendar` against the `pub` events method both before any user upgrades and after re-signing: verified identical calendar events, bodies, hosts, and review states aside from two intentional differences (post-start RSVPs are excluded in `pub`, while V0.2 check-ins are counted).
 
 ## 0.1.13 — 2026-11-20
 
-- 说明改成授权、订阅按签的那一刻判（zumind 0152）：设备重签的那一刻签名人还没拿回角色的，这两条不算，要他拿回角色以后在策展里重新打开。行为没有变。
+- Updated documentation to note that `sola/auto` grants and follows are evaluated by office held at signing time (zumind 0152), requiring curators/coordinators who re-signed before regaining office to re-enable them in Curate; runtime behavior unchanged.
 
 ## 0.1.12 — 2026-11-20
 
-- 升级签城的名片时一起写上入城方式（`admit`），大使馆的入城方式选项升级后立即可用，不必等主机重启。用真实公开数据从头跑过一次：名片带上了 V0.2 的城名、简介和标志，活动 350 场、旧版内容 1693 条照旧，0 条失败。
+- Included the city admission mode (`admit`) when signing the initial city card during upgrade so Embassy admission controls work immediately without a host restart. Verified end-to-end dry run against production public data: city card carried name, bio, and logo alongside 350 events and 1,693 legacy records with 0 failures.
 
 ## 0.1.11 — 2026-11-19
 
-- 升级时把 V0.2 城的简介和标志一起写进城的名片（以前只带名字）；只有放不进名片的标志才列在「没带过来」里。
+- Carried V0.2 city bio and logo into the V0.3 city card during upgrade (previously only the city name was carried), listing logos under `cityNotCarried` only when they cannot fit in the card.
 
 ## 0.1.10 — 2026-11-19
 
-- 找旧身份的继承人、看默认安装时，只开写过这两种记录的人的文件（经 `@pol/host` 的全城目录），不再逐个打开全城每个人的文件。
+- Optimized legacy-identity successor lookups and default-app checks to open per-person record files only for authors indexed under those record types in `@pol/host`'s city index rather than scanning every user file in the city.
 
 ## 0.1.9 — 2026-11-19
 
-- 升级时带过来的应用多了 V0.2 的「有记录就有应用」：从别的应用拆出来的布告栏、友人、园地、黑客松、Social Layer、录制，本人有那几类记录、又没有自己装过卸过，就算装着（V0.2 `apps-core.js` 的 `adopt`）。以前这些人升级后桌面上少了这几个应用。
+- Preserved V0.2 implicit app adoption ("has records → has app" from `adopt` in V0.2 `apps-core.js`) during upgrade: users with legacy records in split-out apps (Bulletin, Friends, Plot, Hackathon, Social Layer, Tape) who never explicitly installed or uninstalled them keep those apps installed on their upgraded desktop.
 
 ## 0.1.8 — 2026-11-19
 
-- 文档：「城对封存的读法」写明，V0.2 从别的平台收进来的活动在城自己再收进来以后让位给城签的那一条。
-- 录音搬过来：每一段 V0.2 会显示的录音（属于本城、搬过来的活动；它的录音素材没有隐藏、不公开、删掉），照 V0.2 的 `lib/tape.js` 读成录制的记录，由录的人重签，也由城签成 `v02/as`，第二天就看得到：`tape/take`（标题是 V0.2 录制列表上写的那一场的标题）、每段文件 `tape/part`（文件写 CID，`KEEP/files` 里有字节时带 `blob`）、转写 `tape/text`（录的人的，加上主办、记录员、名册上的协调者补的；改字照用，改空的那句不显示；一条 V0.2 转写一条）、标记 `tape/mark`，录音素材是一条 `tape-<录音键>` 的笔记。那一场的主办没升级时 `event` 写替身的引用。V0.3 放不下的剪掉、记在 `v02.cut`：实时字幕的钥匙、说话人名字、逐句译文、图文稿翻页。
-- 档案馆的图片、文件（`arc/block` 的 `image`、`file`）搬成 `arc/file`，规矩和链接、笔记一样（说明、分享者、活动）；字节按 CID，`KEEP/files` 有的带 `blob`。整张写在记录里的图，主机在城的读法签完以后把字节存进 blobs（报告的 `files` 算在里面）。问答、图文稿 V0.3 没有种类，照旧只封存。
-- 设备的授权 `WRITES` 加上这几种（`tape/take`、`tape/part`、`tape/text`、`tape/mark`、`arc/file`），并有测试看着：转换出什么类型，设备就得能签什么类型，设备的组合包也得给。
-- 城的读法按「第一次来的人最先要看的最后签」的次序签：设备取一批记录是从新到旧取的，活动和名片先到，录音的分段和转写（占大多数）后到。真数据上一台新设备取完 1,693 条要三十多秒，原来活动排在最后。
-- 转换的上下文多了 `kept`（V0.2 存着的文件的大小）和 `coordinators`（名册上的协调者）；设备一面从城签的名册读协调者。
+- Documented under city archive readings that V0.2 externally ingested events yield to the city's own `ev/event` once re-ingested directly by V0.3.
+- Added V0.2 recording migration following `lib/tape.js`: every visible V0.2 city recording (attached to a migrated city event whose archive item is neither hidden, private, nor deleted) converts for both author re-signing and day-one city `v02/as` readings into `tape/take` (titled after the V0.2 recording list entry), `tape/part` segments (by CID with `blob` when bytes exist in `KEEP/files`), `tape/text` transcripts (from the recorder plus hosts, note-takers, and roster coordinators, applying text edits and omitting blanked lines, 1-to-1 per V0.2 transcript), `tape/mark` markers, and a `tape-<take-key>` archive note (pointing `event` to the host's placeholder ref until upgraded, and recording unmigrated live-caption keys, speaker names, sentence translations, and slide turns in `v02.cut`).
+- Added V0.2 Archive image and file migration (`image` and `file` blocks in `arc/block` → `arc/file`), carrying descriptions, sharers, and event links with CID-addressed bytes (`blob` attached when present in `KEEP/files`) and extracting inline data-URI images into host blobs after signing city readings (counted in `report.files`). Q&A and illustrated notes remain archive-only (`v02/record`).
+- Added `tape/take`, `tape/part`, `tape/text`, `tape/mark`, and `arc/file` to device `WRITES` grants, backed by an invariant test ensuring every record type emitted by converters is permitted by both device grants and the device bundle.
+- Ordered city `v02/as` signing so records needed first by new visitors are signed last (since device sync fetches newest-to-oldest): events and profile cards arrive first while bulky recording segments and transcripts arrive later (previously events arrived last across a ~30s initial sync of 1,693 records).
+- Added `kept` (byte sizes of retained V0.2 files) and `coordinators` (roster coordinators, read from the city-signed roster on devices) to the conversion context.
 
 ## 0.1.7 — 2026-11-19
 
-- V0.2 的 Social Layer 设置跟着签的人过来（`src/convert-sola.ts`）：本人升级时，自己签过、V0.2 还算数的那一条重签成 `market/sola` 的记录：自动收入的授权 `polis/sola` → `sola/auto`（`key` 换成 V0.3 城的 DID，起始日期、每周重复、标签、组名照旧；V0.2 服务器的地址 `host` 不带，写进 `v02.cut`）、`sola/follow`、`sola/rule`（两张对照表合成一张场地表）、`sola/bind`（`via` 不带）、`sola/pick`（键是活动在 V0.3 的引用，等活动的作者升级）、`sola/skip`（一个编号一条）、`polis/account` → `sola/account`（等对上的居民升级）。哪一条算数照 V0.2 自己的规矩：名册快照新增的 `sola`（`export-roster.mjs` 用 V0.2 的 `bindOf`、`ruleOf`、`followsOf`、`grants`、`picksOf`、`skipsOf` 和签的那一刻的任免算），没有时取每个键最新的一条。城的读法（`v02/as`）不带这些：设置只认在任的人签的，封存的授权不能打开自动收入。
-- 设置是这个路径上最新的一句话：设备上重签时，这个路径上已经有本人签过的、或者任何人在 V0.3 里签的（正文里没有 `v02`），V0.2 的那条就不签，重跑多少次都一样。
-- 导入多一遍（5c）：V0.2 的审核人删掉的（名册的 `trashed`）、跳过的（算数的 `sola/skip`）Social Layer 活动，城各签一条 `sola/skip`（键是那边的编号），自动收入不再收回来；删除时勾了「同系列之后的一并删除」的，带上 `series`。重跑不签；报告里有 `skips`。`/.well-known/pol-upgrade/items` 多给 `sola`。
-- 设备的授权 `WRITES` 补上转换一直在出的 `ev/hosts`、`ev/ok`，加上 Social Layer 的七种。
-- `scripts/fetch-public.mjs`：照来访的页面那样读一座 V0.2 城的公开记录（只 GET，请求之间停一下，断线重问，只打条数），摆成 V0.2 落盘目录的样子，给上线前用公开记录空跑一遍。
+- Added V0.2 Social Layer settings conversion (`src/convert-sola.ts`) carried by signing reviewers upon upgrade into `market/sola` records: `polis/sola` → `sola/auto` (rewriting `key` to the V0.3 city DID, keeping start date, weekly recurrence, tags, and group handle while recording legacy `host` in `v02.cut`), `sola/follow`, `sola/rule` (merging the two legacy lookup tables into one venue map), `sola/bind` (omitting `via`), `sola/pick` (keyed by V0.3 event ref once its author upgrades), `sola/skip` (one record per external ID), and `polis/account` → `sola/account` (once the mapped resident upgrades). Active records follow V0.2 semantics via `sola` in the roster snapshot (computed by `export-roster.mjs` using V0.2's `bindOf`, `ruleOf`, `followsOf`, `grants`, `picksOf`, `skipsOf`, and historical office terms, falling back to latest-per-key); excluded from city `v02/as` readings so archived grants never trigger live auto-intake.
+- Made settings re-signing idempotent and non-clobbering: devices skip signing a legacy V0.2 setting if that key already has a user-signed V0.3 record or any native V0.3 record (without `v02`).
+- Added import pass 5c: the city signs `sola/skip` records for Social Layer events trashed by V0.2 reviewers (`trashed` in roster) or skipped via active `sola/skip` (preserving `series` when "delete subsequent events in series" was checked) so auto-intake never re-imports them; idempotent across re-runs, reported in `skips`, and exposed under `/.well-known/pol-upgrade/items`.
+- Added `ev/hosts`, `ev/ok`, and all seven `sola/*` record types to device `WRITES` grants.
+- Added `scripts/fetch-public.mjs` to crawl a live V0.2 city's public records via polite read-only GET requests (with pacing, retry on disconnect, and count-only logging) into a V0.2 on-disk directory layout for pre-launch dry runs.
 
 ## 0.1.6 — 2026-11-19
 
-- 设备一侧读出这个人在 V0.2 里自己装、自己卸的应用（`old-apps.ts` 的 `oldApps`，照 V0.2 的 `apps-core.js` 读他自己的 `os/install`、`os/uninstall`，改过名的 id 算到新 id 上）。
+- Added `oldApps` in `old-apps.ts` on the device side to reconstruct a user's V0.2 installed and uninstalled apps from their `os/install` and `os/uninstall` history (matching V0.2 `apps-core.js` and mapping renamed app IDs).
 
 ## 0.1.5 — 2026-11-19
 
-- 城替每一条验得过的 `v02/from` 签一条 `v02/link`（`{ id, did }`，键是旧身份号）：应用在沙盒里验不了旧钥匙的声明，照形状认会被人抢先冒领（借走旧名片的名字、藏掉别人的存档条目），所以应用只认城签的这一条。
+- Added city-signed `v02/link` (`{ id, did }`, keyed by legacy identity ID) for every verified `v02/from` proof so sandboxed apps—which cannot verify legacy key proofs directly and would otherwise be vulnerable to front-running of legacy profile names or archive hides—trust only city-attested links.
 
 ## 0.1.4 — 2026-11-19
 
-- 升级完的第二天城看起来和 V0.2 一样：封存以后，城把整份封存当每个 V0.2 身份都升级了那样转一遍，每一条签一条 `v02/as`（城对封存的读法：作者会签的类型、键、正文，人一律写替身 `did:v02:<V0.2 身份号>`，活动带 `listed`）。应用只读着显示，作者自己签了就让位。以前作者没升级以前城里什么都看不到，Social Layer 自动收入的那几百场活动永远看不到。重跑不签，正文变了在同一个键上换；报告里有 `as`。
-- 名册快照多了 `listed`（V0.2 自己的 `events()`、`inCity()` 算的日历上的活动）和 `defaults`（V0.2 自带的应用和城设的默认安装）。没有 `listed` 的旧快照，活动一律不上日历，日志和报告写明。
-- V0.2 的默认应用（活动、档案馆、广场、现场、策展、大使馆，加上城设的、pol 带着的）由城签 `app/default`；那个路径上已经有人签过的不签。什么都没装的人经工坊的 `applyDefaults` 装上。报告里有 `defaults`、`defaultsSkipped`、`defaultsNone`。
-- 从别的平台收进来的活动带上 `src`、`srcHosts`、`image` 和 `stateFrom`（V0.3 的 `kinds/events.ts` 有位置了），不再记进 `v02.cut`；替居民录的 `host` 照旧不带。
-- `ev/hosts`（主办名单）、`ev/ok`（报名通过、不通过）转成 V0.3 的同名种类，作者重签。
-- 报告的 `cityNotCarried` 写出 V0.2 的城说过、V0.3 没处放的（介绍、标志、自己的服务器、门口）。README「只封存」补上邀请和图片、录音、文件。
+- Enabled day-one V0.2 city continuity via `v02/as` city readings: after sealing `v02/record`, the city converts the entire corpus as if every V0.2 author had upgraded and signs a read-only `v02/as` entry per item (using placeholder DIDs `did:v02:<v02-id>` and marking calendar-listed events with `listed`), yielding automatically once the real author upgrades and re-signs (solving empty cities and invisible Social Layer events prior to author upgrades; idempotent across re-runs and reported in `as`).
+- Extended the roster snapshot with `listed` (calendar events computed by V0.2's `events()` and `inCity()`) and `defaults` (built-in and city-configured default apps); snapshots lacking `listed` leave all legacy events unlisted with an explicit log and report notice.
+- Signed `app/default` records from the city for V0.2 default apps (Events, Archive, Plaza, Live, Curate, Embassy, plus city-configured defaults bundled with Pol) without overwriting existing signatures, allowing fresh users to install them via Workshop's `applyDefaults` (reported in `defaults`, `defaultsSkipped`, `defaultsNone`).
+- Preserved `src`, `srcHosts`, `image`, and `stateFrom` on externally ingested events (now supported in `kinds/events.ts`) instead of dropping them into `v02.cut`, while continuing to omit proxy `host` fields.
+- Added conversion and author re-signing for `ev/hosts` (co-host lists) and `ev/ok` (RSVP approvals/rejections).
+- Added `cityNotCarried` to the import report listing V0.2 city fields without V0.3 equivalents (bio, logo, custom server, portal settings), and documented invitations, images, recordings, and files under archive-only items in `README.md`.
 
 ## 0.1.3 — 2026-11-19
 
-- 城里能审的人在 V0.2 删掉的活动（`polis/trash`）不再在 V0.3 里冒出来：V0.2 哪里都不显示它们，以前转换只看作者自己的 `removed`，作者升级以后会重签。名册快照多了 `trashed`（`scripts/export-roster.mjs` 用 V0.2 自己的 `ev.js` `events()` 算），主机的 `/.well-known/pol-upgrade/items` 一起交出；快照里没有时，最新一条 `polis/trash` 说删了的就不搬，不管谁签的。指着这些活动的报名、审核也不搬。设备的 `itemsFromHost` 换成 `verdictsFromHost`。
-- 封存时主机一时拿不到城的钥匙（「busy」，比如和目录的连接被断开）的那几条，同一遍里隔一会儿再试几次（`whileBusy`）；还不行的在日志里写明是哪一条。以前只记一个数，要等下次启动。
+- Prevented V0.2 moderator-trashed events (`polis/trash`) from reappearing in V0.3 when their original author upgrades: added `trashed` to the roster snapshot (computed via V0.2 `ev.js` `events()` in `scripts/export-roster.mjs`, served from `/.well-known/pol-upgrade/items`, and falling back to the latest `polis/trash` regardless of signer), skipping trashed events along with their RSVPs and reviews, and replacing `itemsFromHost` with `verdictsFromHost` on devices.
+- Added bounded in-pass retries (`whileBusy`) when sealing fails transiently because the city signing key is busy (e.g. directory connection hiccups), logging specific failing record IDs instead of only a summary count awaiting the next restart.
 
 ## 0.1.2 — 2026-11-19
 
-- 迁到 did:webvh 的人（V0.2 钥匙环第 2 版）能接上了：主机和设备照 V0.2 自己的规矩认签名钥匙 Kⱼ——从 V0.2 留下的 `id/did` 记录和 `KEEP/did/<SCID>.witness.json`、`.log.jsonl` 里取这个人的 did:webvh 日志，逐条验（SCID、entryHash、签名、预轮换、见证人），挑规范的那一份，钥匙要在它现在的 `assertionMethod` 里（`src/webvh.ts`，移植 sibian-os 的 `lib/webvh.js`、`lib/didwebvh.js`）。以前只看「V0.2 收下过这把钥匙签的记录」，第 2 版的人一律接不上。
-- `readFrom` 的第三个参数换成 `keyCheckOf(didLogs(corpus, files))`；验不过时回原因代码（`LinkRefusal`，README「升级的回答」）。
-- 主机：`GET /.well-known/pol-upgrade/link/<旧身份号>`；报告里每个人那一行有 `refused`；交给设备的记录带上相关的人的 `id/did`。
-- 设备：`linkStatus`；`carryOver` 先验自己这条 `v02/from`，验不过一条都不签，结果里写 `refused`（换钥匙以前留下的旧设备不再替人签）。
-- 隐藏、删除的素材照 V0.2 的规矩：以前谁签的 `arc/mark { to: "hide" }` 都算，现在只认 V0.2 的 `arc.js`（`markable`）认的——名册快照带上 V0.2 自己算的 `items`（`scripts/export-roster.mjs`，用 V0.2 的 `facts-core`、`polis.js`、`arc.js`）；没有 `items` 时只认作者自己的，别人标过的记作 `undecided`，不再悄悄丢掉。没搬的素材在结果的 `left`、报告的 `leftOut` 和 `left` 里按原因列出；主机多了 `/.well-known/pol-upgrade/items`。`withheld` 的第二个参数从「切换时的协调者」换成 V0.2 的判定。
-- 活动的时区不再丢：`ev/event` 照 V0.2 的 `ev.js` 逐个字段读，V0.3 `kinds/events.ts` 现在有位置的都带上（`tz`、`state`、`agenda`、`cover`、`tint`、`motif`、`crew`、`mods`、`guests`、`plan`、`approve`/`approveSince`、`tags`、`medal`/`frame`），没有位置的记进 `v02.cut`。素材带上 `about`、`desc`、`site`、`sharer`、`event`、`from`；标题就是正文第一行的笔记，正文里不再重复标题。`ev/seen` 写上 `event` 和 `how`。
-- 正式机器能跑升级了：`deploy/zuchiangmai.com/layer.json` 有 `upgrade` 一行和它的配置（值 `V02_IMPORT_KEEP`、`V02_CITY`、`V02_ROSTER`，三个都空时这一行关着，填一半的 `render-layer.ts` 不收）；`deploy.sh --import-dry-run` 在数据副本上演一遍、取回报告；RUNBOOK 有「导入 V0.2 的数据」（备份 → 导出名册 → 副本上演一遍、两人读报告定去不去 → 真的导入 → 告诉居民 → 回滚）；`scripts/rehearse-release.sh` 用 V0.2 做的小城演一遍这一行。
-- 测试用 V0.2 自己的代码做的一座小城（`test/fixtures/v02-city`）：两个迁到 did:webvh 的人，其中一个换过一次钥匙。
+- Added support for V0.2 keyring v2 (`did:webvh`) identities: both host and device now validate legacy signing keys `K_j` against the user's `did:webvh` log reconstructed from V0.2 `id/did` records and `KEEP/did/<SCID>.witness.json` / `.log.jsonl`—verifying SCID, `entryHash`, signatures, pre-rotation, and witnesses, selecting the canonical log, and checking `assertionMethod` membership (`src/webvh.ts`, ported from `sibian-os` `lib/webvh.js` and `lib/didwebvh.js`), fixing keyring v2 users previously being unable to link.
+- Replaced the third parameter of `readFrom` with `keyCheckOf(didLogs(corpus, files))` and returned structured `LinkRefusal` codes on verification failure (documented in `README.md`).
+- Host: added `GET /.well-known/pol-upgrade/link/<legacy-id>`, added `refused` to per-person report entries, and included relevant `id/did` records in device payloads.
+- Device: added `linkStatus`, and updated `carryOver` to pre-verify the local `v02/from` proof before signing anything—returning `refused` so stale devices left behind before a key rotation never sign stale records.
+- Aligned hidden/deleted Archive item filtering with V0.2 `arc.js` (`markable`): added V0.2-computed `items` verdicts to the roster snapshot (`scripts/export-roster.mjs` using V0.2 `facts-core`, `polis.js`, and `arc.js`), falling back when absent to trusting author-signed hides while marking third-party hides `undecided` rather than silently dropping them; exposed `/.well-known/pol-upgrade/items`, reported skipped items by reason in `left` / `leftOut`, and updated `withheld` to take V0.2 verdicts instead of cutover coordinators.
+- Preserved event timezones and full V0.2 metadata: `ev/event` now maps every field supported by V0.3 `kinds/events.ts` (`tz`, `state`, `agenda`, `cover`, `tint`, `motif`, `crew`, `mods`, `guests`, `plan`, `approve`/`approveSince`, `tags`, `medal`/`frame`), recording remaining fields in `v02.cut`; Archive items carry `about`, `desc`, `site`, `sharer`, `event`, and `from` without duplicating first-line note titles in the body; `ev/seen` carries `event` and `how`.
+- Wired production upgrade deployment: added the `upgrade` module entry to `deploy/zuchiangmai.com/layer.json` gated by `V02_IMPORT_KEEP`, `V02_CITY`, and `V02_ROSTER` (disabled when all three are empty; partial configuration rejected by `render-layer.ts`), added `deploy.sh --import-dry-run` to rehearse on a data copy and fetch the report, documented the V0.2 import runbook (backup → export roster → dry run + two-person review → live import → resident announcement → rollback), and added `scripts/rehearse-release.sh`.
+- Added a V0.2-generated test fixture city (`test/fixtures/v02-city`) covering two `did:webvh` users, including one key rotation.
 
 ## 0.1.1 — 2026-11-19
 
-- 服务 `upgrade` 的配置 `v02City` 可以空着（设备组合包的那一行就是空的）：空着时从城签的 `v02/roster` 读旧城号（`v02CityOf`）；城没签名册时 `carryOver` 报错，不瞎转。
-- 设备一面的行进了 `pol-device` 组合包，页面的模块表也加上了；README「没做的」跟着改。
+- Allowed `v02City` in `upgrade` service config to be omitted (as in the device bundle), falling back to reading the legacy city ID from the city-signed `v02/roster` (`v02CityOf`) and failing fast in `carryOver` if no roster is present.
+- Included the device-side `upgrade` module in `pol-device` and page module tables, and updated `README.md` accordingly.
 
 ## 0.1.0 — 2026-11-19
 
-- 新建：从 V0.2 升级到 V0.3 的方案（README.md）。
-- 读和验 V0.2 的记录（JCS、第 2 版、第 3 版），对着 V0.2 的测试向量；分出 V0.2 不给别人看的。
-- 三种新记录：`v02/record`（城担保的原样封存）、`v02/roster`（名册）、`v02/from`（新旧身份互指）。
-- 转换：告示、活动、报名、签到、审核、常用地点、档案馆的链接和笔记、评论、名片。
-- 主机面（`@pol/upgrade/host`）：封存、文件交给 blobs、名册、城的名字、照名册准入并授回角色；`/.well-known/pol-upgrade/` 给报告和每个人待签的原始记录。重跑不再签。
-- 设备面（`@pol/upgrade/device`）：读本机 V0.2 的钥匙环和记录（只读）；`continueAs` 在本机算出 did:zu，另一台设备用同一把钥匙时认领已有的；服务 `upgrade` 的 `link` 签新旧互指，`carryOver` 验、转、以本人身份签，断网时留在本机，联网后送出。
+- Initial design and implementation of the V0.2 → V0.3 upgrade pipeline (`README.md`).
+- Added V0.2 record parsing and signature verification (JCS, v2, v3) tested against V0.2 test vectors, separating private records from public ones.
+- Added three core upgrade record types: `v02/record` (city-attested verbatim archive), `v02/roster` (legacy roster snapshot), and `v02/from` (bidirectional legacy-to-`did:zu` continuity proof).
+- Added record converters for notices, events, RSVPs, check-ins, reviews, common venues, Archive links/notes, comments, and profile cards.
+- Added host module (`@pol/upgrade/host`): verbatim sealing, blob ingestion, roster signing, city naming, roster-based admission and role restoration, and `/.well-known/pol-upgrade/` endpoints serving reports and per-user raw records (idempotent across re-runs).
+- Added device module (`@pol/upgrade/device`): read-only local V0.2 keyring and record inspection, deterministic local `did:zu` derivation (`continueAs`, reclaiming existing DIDs across devices sharing a key), `upgrade.link` continuity signing, and `carryOver` verification, conversion, and user-signed queuing with offline persistence.

@@ -1,10 +1,5 @@
-/* The desktop (page.tsx): the city at the top, the person at the end, a grid of app tiles in each app's own colours,
-   the last tile 「添加应用」, and what apps draw under them. The city's part (ui-city's .city-btn) keeps its own
-   styles; where it stands in the top is the desktop's. Every rule sits under the desktop's own box (#desk), as
-   .grid and .tile are also the workshop design's names. */
 @layer tokens, base, parts;
 
-/* The page under the desktop fills the window; the shell's narrow column is for its other pages. */
 #app:has(#desk) {
   max-width: none;
   margin: 0;
@@ -31,9 +26,7 @@
     sans-serif;
   -webkit-font-smoothing: antialiased;
 }
-/* The desktop's buttons put back to plain, at the page's base (layer base, @pol/ui-theme tokens.css): every part and
-   every rule below (.tile …) wins over it, the parts of the design whatever they weigh (a tile of an app with a plain
-   icon carries the design's .app). */
+
 @layer base {
   :where(#desk) button {
     font: inherit;
@@ -46,7 +39,6 @@
   }
 }
 
-/* ---- the top: the city in the middle, the person at the end ---- */
 #desk .top {
   display: flex;
   align-items: center;
@@ -55,8 +47,7 @@
   margin: 0 auto;
   padding-top: calc(28px + env(safe-area-inset-top, 0px));
 }
-/* The room at the left that keeps the city in the middle, as wide as the person's mark at the right. When the
-   city's name and the words beside it need the room, this is given up first. */
+
 #desk .top::before {
   content: "";
   flex: 0 1000 44px;
@@ -73,18 +64,16 @@
   justify-content: flex-end;
   min-width: 44px;
 }
-/* With no city's part in the top (ui-city away), the person still stands at its end. */
+
 #desk .top:not(:has(.city-btn)) .me-slot {
   margin-inline-start: auto;
 }
-/* 登录 / 注册 at the top's end, for someone with no identity on this device: the parts library's buttons, as tall as the
-   person's mark would be, so the city's line does not move when they sign in. */
+
 #desk .login-btn,
 #desk .signup-btn {
   height: 44px;
 }
-/* On a phone with no identity, 登录 and 注册 in a longer language leave the city's name almost no room: the buttons
-   and the name get a little smaller, so the name is still read. */
+
 @media (max-width: 420px) {
   #desk .top:has(.login-btn) :is(.login-btn, .signup-btn) {
     padding-inline: 12px;
@@ -96,7 +85,7 @@
     padding-inline: 4px;
   }
 }
-/* The person's mark at the top's end, which opens the sheet about them. */
+
 #desk .me-btn {
   position: relative;
   width: 44px;
@@ -119,7 +108,6 @@
   border-radius: 12px;
 }
 
-/* ---- the tiles ---- */
 #desk .grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -197,8 +185,6 @@
   height: 26%;
 }
 
-/* What a tile says besides the app's name (tiles.ts): the small line under the name, the red outline of an app that
-   did not come up, the red count of what waits, the dot for something new. */
 #desk .tile small {
   position: absolute;
   inset-inline-start: 12%;
@@ -244,7 +230,6 @@
     0 2px 8px rgba(8, 16, 28, 0.3);
 }
 
-/* ---- what installed apps draw on the desktop (home.apps), under the tiles ---- */
 #desk .widgets {
   width: min(1160px, 100% - 32px);
   margin: -64px auto 96px;
@@ -256,8 +241,6 @@
   display: none;
 }
 
-/* A tile of an app with a plain icon carries .app (ui-desk mark.ts), and had the design's box for 工坊's page with it
-   (@pol/ui-kit kiln.css, now only div.app): kept here, in the layer it came from, so the tile does not change. */
 @layer parts {
   #desk .tile.app {
     padding: 24px 26px 30px;
@@ -271,8 +254,7 @@
     }
   }
 }
-/* The desktop makes room at its foot while the card is over it: outside the layers, so it wins over the desktop's own
-   spacing of its grid by its weight. */
+
 body:has(.save-remind) #desk .grid {
   margin-block-end: 220px;
 }

@@ -1,147 +1,147 @@
-# 策展
+# Curate
 
 ## 0.1.33 — 2026-11-26
 
-- 本机投影完成首轮折叠后即将 `loaded` 置为 `true`，并将写动作中的 `slice.settled()` 改为 `localReady(slice)`。
+- Set `loaded` to `true` immediately after the local projection completes its initial fold, and replace `slice.settled()` with `localReady(slice)` in write actions.
 
 ## 0.1.32 — 2026-11-26
 
-- 收紧 `src/index.ts` 插件入口导出白名单，记录定义统一经 `./records` 子路径导出。
+- Tighten the plugin entry export allowlist in `src/index.ts` and export record definitions exclusively via `./records`.
 
 ## 0.1.31 — 2026-11-26
 
-- 清理驳回/撤回、删除确认、添加主办与地图门户弹纸对 `.v02` 遗留类名的依赖，补齐 `.cu-sheet-*` 与 `.cu-map-*` 自包含样式。
+- Remove legacy `.v02` class dependencies from the reject/revoke, delete confirmation, add-host, and map portal sheets, adding self-contained `.cu-sheet-*` and `.cu-map-*` styles.
 
 ## 0.1.30 — 2026-11-25
 
-- 补齐策展活动删除体验：放开旧版迁移活动（`archived`）的策展删除与恢复权限（仍保持不可修改审核结果或主办名单）；列表行菜单（含日历与已发布行的「更多操作」入口）与底部多选批量栏补齐「删除」并支持多场确认弹纸，抽屉确认删除后自动推进至下一场。
+- Complete the event deletion workflow in Curate: allow curators to delete and restore legacy migrated (`archived`) events (while keeping review verdicts and host lists read-only); add "Delete" to list row menus (including "More actions" on calendar and published rows) and the multi-select bulk bar with multi-event confirmation sheets; automatically advance to the next event after confirming deletion in the drawer.
 
 ## 0.1.29 — 2026-11-25
 
-- 对接两阶段投影状态 `status.syncing`：本机已知策展或协调身份时立即直出工作台；冷启动等待同步时渲染双栏工作台骨架 `<PageSkeleton variant="workbench">`，移除「正在打开…」裸文字；无权限访问时渲染居中状态卡片 `<EmptyState>` 并附「返回桌面」按钮，同步更新屏幕快照。
+- Integrate two-phase projection state `status.syncing`: render the workbench immediately when local curator or coordinator roles are already known; render the two-column `<PageSkeleton variant="workbench">` on cold start while awaiting sync instead of bare "Opening..." text; render a centered `<EmptyState>` card with a "Back to desk" button when access is unauthorized, and update screen snapshots accordingly.
 
 ## 0.1.28 — 2026-11-24
 
-- 清除 Biome React 规则豁免（补齐 hook 依赖、移除数组下标 key、避免组件内定义嵌套组件/钩子），画面与行为不变。
+- Resolve all Biome React rule exemptions (complete hook dependency arrays, eliminate array-index keys, and avoid defining nested components/hooks inside components) with no visual or behavioral changes.
 
 ## 0.1.27 — 2026-11-24
 
-- `desk.ts` 与 `units.ts` 在 `at` 相同时改用 `compareCid` 按二进制 CID 逐字节排序。
+- Break `at` timestamp ties in `desk.ts` and `units.ts` using byte-wise binary CID ordering via `compareCid`.
 
 ## 0.1.26 — 2026-11-24
 
-- 迭代策展工作台版面与交互细节：顶栏标题与搜索框同行排布（窄屏自动折行满宽）；左栏导航按主工作流与辅助分区清晰分组，并为「已删除」显示待恢复场次计数；详情抽屉改为先呈现时间与地点、再呈现主办与治理记录，无封面图时收缩为紧凑色带并以高对比卡片高亮驳回/撤回理由；「记录」分区改为按天分组、精确时刻展示并支持关键词检索，移除分页折叠按钮与无障碍豁免；统一弹纸内输入框与次要按钮视觉层级。
+- Refine Curate workbench layout and interactions: align the top bar title and search input on a single row (wrapping to full width on narrow viewports); group left-rail navigation into primary workflow and secondary sections with a restorable count badge on "Deleted"; reorder the detail drawer to show time and venue before hosts and governance history, collapsing missing covers into a compact color strip and highlighting rejection/revocation reasons in high-contrast cards; group the "History" section by day with exact timestamps and keyword search while removing pagination collapse buttons and accessibility exemptions; unify input and secondary button hierarchy inside sheets.
 
 ## 0.1.25 — 2026-11-24
 
-- 修复脱离 `.v02` 后的多处界面问题：待审红色计数徽章改读自身 `--cu-attn`（不再引用仅在 `.v02` 与桌面内定义的 `--due`）；搜索框改为 Flex 容器并重置原生 `searchfield` 外观，消除放大镜与提示字重叠；手机「更多」列表改用向右箭头并覆盖插件插槽链接样式；双栏并排断点下调至 `760px` 并移除抽屉内层重复滚动条；窄屏下标题副行、地点场地选择与无额外标记的活动行均自然折行对齐；兼容直达子分区地址并避免城市权限已就绪时的越权误闪。
+- Fix UI regressions after detaching from `.v02`: read `--cu-attn` on the pending-review red badge instead of `--due` (which was only defined inside `.v02` and the desk); make the search box a flex container and reset native `searchfield` appearance so the magnifier icon no longer overlaps placeholder text; use right chevrons on the mobile "More" list and override plugin slot link styles; lower the two-column side-by-side breakpoint to `760px` and remove duplicate inner drawer scrollbars; wrap title sublines, venue pickers, and plain event rows cleanly on narrow screens; support direct sub-section URLs and prevent false unauthorized flashes when city roles are already loaded.
 
 ## 0.1.24 — 2026-11-24
 
-- 客户端 `shortName` 改从 `@pol/contract/names` 直接引入，不再经 `@pol/ui` 转发。
+- Import `shortName` on the client directly from `@pol/contract/names` instead of re-exporting through `@pol/ui`.
 
 ## 0.1.23 — 2026-11-24
 
-- `desk.ts` 迁移至纯增量折叠单元 `curateUnit` 与 `derive()`，保留完整审核/删除历史并补齐 `checkUnit()` 顺序无关性单测。
+- Migrate `desk.ts` to the pure incremental fold unit `curateUnit` and `derive()`, preserving full review and deletion history and adding `checkUnit()` order-independence unit tests.
 
 ## 0.1.22 — 2026-11-24
 
-- 清理客户端 `index` 中的存量 `as unknown` 强转，改用显式槽位与视图上下文类型。
+- Remove remaining `as unknown` casts in client `index` in favor of explicit slot and view context types.
 
 ## 0.1.21 — 2026-11-24
 
-- `desk.ts` 改经 `ctx.projections.register(sliceUnit(...))` 与 `ctx.city.source` 驱动刷新，移除通配 `ctx.store.watch({})`。
+- Drive `desk.ts` refreshes via `ctx.projections.register(sliceUnit(...))` and `ctx.city.source`, removing wildcard `ctx.store.watch({})`.
 
 ## 0.1.20 — 2026-11-24
 
-- 顶栏接入外壳统一的 `city.bar` 与 `city.line`，去掉旧版假换城抽屉与重复断网提示；手机底栏收敛为「待审核、日历、地点、更多」四项，「记录」「已删除」与插件分区收进「更多」。
-- 活动列表与详情抽屉从 `position: absolute` 加整栏右内边距改为真正的双栏 CSS Grid（`cumain` 与 `culist` 容器查询）：标题、搜索框与状态页签保持通栏，批量操作浮条在左栏内居中贴底，互不遮挡挤压。
+- Adopt the unified shell `city.bar` and `city.line` in the top bar, removing the legacy fake city-switcher drawer and duplicate offline banner; condense the mobile bottom bar to four tabs ("Pending", "Calendar", "Places", "More") with "History", "Deleted", and plugin sections tucked under "More".
+- Replace `position: absolute` plus full-column right padding on the event list and detail drawer with a true two-column CSS Grid (`cumain` and `culist` container queries): keep the title, search input, and status tabs full-width while centering the bulk-action bar at the bottom of the left column without overlap.
 
 ## 0.1.19 — 2026-11-24
 
-- 改从 `@pol/names` 引入 `NameService` 类型或从 `@pol/bundle-device/modules` 引入设备模块表；行为不变。
+- Import `NameService` types from `@pol/names` and device module tables from `@pol/bundle-device/modules`; behavior unchanged.
 
 ## 0.1.18 — 2026-11-24
 
-- 语言、词典与权限文案改从 `@pol/locale` 引入；行为不变。
+- Import locale, dictionary, and permission copy from `@pol/locale`; behavior unchanged.
 
 ## 0.1.17 — 2026-11-22
 
-- 界面插件的测试改用新包 `@pol/page-testing` 的 `framed`（原来是 `@pol/ui-layout/testing`），写进 `devDependencies`；只改测试。
+- Switch client plugin tests to `framed` from `@pol/page-testing` (replacing `@pol/ui-layout/testing`) in `devDependencies`; test-only change.
 
 ## 0.1.16 — 2026-11-22
 
-- `package.json` 列出代码里用到、原来没写的包：`@pol/device`、`@pol/ui`、`@pol/ui-kit`、`cordis`、`react`。只是补写，装的东西不变（都由别的包带着装上）。
-- 列出 `react` 以后，Biome 照它对这个包打开 React 的规则，现有 4 处不合（effect 的依赖写得不全或多写、用下标当 key 这一类）。改完之前，`biome.json` 先对这个包不开这组规则（和列出之前一样）；改完一个，从那一条里删一个。
+- Declare direct dependencies previously omitted from `package.json`: `@pol/device`, `@pol/ui`, `@pol/ui-kit`, `cordis`, and `react`. Resolved packages are unchanged (previously pulled in transitively).
+- Temporarily disable Biome React rules for this package in `biome.json` (matching behavior before `react` was listed) until 4 existing hook-dependency and array-index-key violations are fixed one by one.
 
 ## 0.1.15 — 2026-11-22
 
-- 本城的记录一批批进来、读的时候又有变化时，两次重读之间隔 200 毫秒（时钟的 `pause`），页面先回应点击。
+- Throttle consecutive re-reads by 200 ms (clock `pause`) when city records arrive in batches during an active read so user clicks remain responsive.
 
 ## 0.1.14 — 2026-11-21
 
-- 页面画工坊设计的 `.btn`（和 `.field` 里的输入框等），由页面引入 `@pol/ui-kit/kiln.css`（原来在 `apps/web` 的 `kiln.css`，每一页都有）。
+- Import `@pol/ui-kit/kiln.css` for `.btn` and `.field` input styles instead of relying on global `kiln.css` in `apps/web`.
 
 ## 0.1.13 — 2026-11-21
 
-- 测试 `test/client.test.tsx` 读磁贴上的数改经 `ui.tile("curate")`：`@pol/ui` 把 `signals()` 换成了按应用名的源（根上的 `useTile`）。应用本身不变。
+- Read tile counts via `ui.tile("curate")` in `test/client.test.tsx` after `@pol/ui` replaced `signals()` with per-app sources (`useTile` at root). App code unchanged.
 
 ## 0.1.12 — 2026-11-21
 
-- 照 dsh 式重写（P4）。对象层交出模型（`src/model.ts`、`src/desk.ts`）：一个源 `curate`（城、本人的职位、各场活动和它的审核、主办、删除，记录，是否都送到了主机），没变的部分和没变的每一场保持同一个引用，记录变了只读本机；磁贴上的数是模型的 `tile`（`{n} 场待审核`）；通过、驳回、删除和恢复、主办名单、常用地点六个动作。`definePage` 数据页删掉。
-- 界面插件 `@pol-market/curate/client`（`src/client/`）：页面登记进 `main`（键 `curate`），留给别的应用的四个位置（`curate.review`、`.row`、`.place`、`.section`）名字和给的 props 照旧，类型在 `src/model.ts`；往活动的 `events.curate`、大使馆的 `embassy.today` 各放一行；V0.2 拼 HTML 的四张纸（驳回或撤回、删除、换城、添加主办）和地图那张改成部件库的 `Sheet`；名字、每分钟的钟、剪贴板、城的对外地址在插件的 `apply` 里。每一屏的 HTML 和迁之前逐字相同。
+- Rewrite in dsh style (P4). Expose the domain model (`src/model.ts`, `src/desk.ts`) with a single `curate` source (city, user role, events with their reviews/hosts/deletions, audit log, and host delivery state) preserving referential identity for unchanged slices and reading strictly from local state on change; expose `tile` (`{n} pending review`) and six actions (approve, reject, delete/restore, host list, saved places). Remove the `definePage` data page.
+- Add client plugin `@pol-market/curate/client` (`src/client/`): register into `main` (key `curate`), keep the four extension slots (`curate.review`, `.row`, `.place`, `.section`) with identical names and prop types in `src/model.ts`, contribute rows to `events.curate` and `embassy.today`, replace four raw-HTML V0.2 sheets (reject/revoke, delete, switch city, add host) plus the map sheet with UI kit `Sheet`, and wire names, minute clock, clipboard, and public city URL inside `apply`. Rendered HTML matches pre-migration output character for character.
 
 ## 0.1.11 — 2026-11-20
 
-- 改用 `ctx.views`：pol 原来的插槽服务改名 `views`。按旧版 pol 打的包新版 pol 不再运行，要用这一版。
+- Migrate to `ctx.views` after Pol renamed its slot service to `views`. Requires the updated Pol runtime.
 
 ## 0.1.10 — 2026-11-20
 
-- 城从 V0.2 带过来的内容只取活动这一类的读法（`v02-ev/*`，常用地点也在这一类，zumind 0159），不再连档案和录制的文字稿一起取回。
+- Fetch only event-category V0.2 carryover projections (`v02-ev/*`, which includes saved places; zumind 0159) rather than pulling archive and tape transcript projections as well.
 
 ## 0.1.9 — 2026-11-20
 
-- 应用报出的错误改由看的人的语言说：开发者的句子（英文、提到记录类型的）换成产品用语，同一句在各语言里都有译文。
+- Localize user-facing error messages: replace developer-oriented English strings and raw record-type references with translated product copy across all supported languages.
 
 ## 0.1.8 — 2026-11-20
 
-- 策展台读完城的记录前说「正在打开…」，不再先闪一下「仅协调者和策展人可访问」；本城离线时才说「离线」。
+- Show "Opening..." until city records finish loading instead of briefly flashing "Accessible to coordinators and curators only", and show "Offline" only when the city connection is actually offline.
 
 ## 0.1.7 — 2026-11-20
 
-- 清单写上 `"for": ["coordinator", "curator"]`：桌面的磁贴和工坊里的卡片只给协调者和策展人，和 V0.2 一样；以前这条规则写死在外壳和工坊里。
+- Add `"for": ["coordinator", "curator"]` to the manifest so desk tiles and Workshop cards are restricted to coordinators and curators as in V0.2, rather than hardcoding the rule in the shell and Workshop.
 
 ## 0.1.6 — 2026-11-19
 
-- 工坊里的简介用回 V0.2 的原句（「审核活动、管理主办和常用地点」），各语言都有译文；原来那句只有简体，繁体、英文页面上也显示简体。
-- 随 pol 发布时就是默认安装（照 V0.2：清单里没写 `default: false` 的内置应用）；城的协调者可以在工坊里取消。
+- Restore the V0.2 Workshop description ("Review events, manage hosts and saved places") with translations in all languages instead of an untranslated Simplified Chinese string.
+- Ship installed by default with Pol (matching V0.2 built-in apps without `default: false` in the manifest); city coordinators can still uninstall it in Workshop.
 
 ## 0.1.5 — 2026-11-19
 
-- 城的主机按授权从 Social Layer 收进来的活动（城自己签的）不用审就在日历上；旧版留下的同一场不再并排显示。
+- Auto-publish events ingested from Social Layer by the authorized city host (signed by the city itself) directly onto the calendar without review, deduplicating legacy copies of the same event.
 
 ## 0.1.4 — 2026-11-19
 
-- 旧版活动照 V0.2 留下的样子列在已通过里，标「旧版」，没有通过、驳回、撤回、删除、改主办；这些动作在执行时也拒绝。本城还没有在任的人签过常用地点时，用 V0.2 留下的那一份。
+- List legacy V0.2 events under Approved with a "Legacy" badge and disallow approve, reject, revoke, delete, and host-edit actions both in the UI and at execution time. Fall back to V0.2 saved places until an active role-holder signs a new places list.
 
 ## 0.1.3 — 2026-11-19
 
-- `ev/trash`、`ev/hosts` 只有一份定义了：用 `@pol/app-kit` 的 `Trash`、`HostLists`（`kinds/events.ts`），不再自己定义；主办名单、删除和联合主办改过的内容都照共用的 `calendar()` 折，所以策展删了的活动在每个应用里都不见了（活动、Social Layer……），策展自己留着给「已删除」和恢复。
-- 时区、日历范围、议程、底色、封面从共用的活动读；封面是本城存的文件，抽屉里经 `os.file` 显示（`coverOf` 给文件的 CID 和类型）；从 Social Layer 收进来的活动写明来源，封面用那边的图。
-- 桌面磁贴：能审的人看到「n 场待审核」（`os.waiting`），由放在外壳浮层里的 `curate.tile` 一直数着。
-- V0.2 往别处放的两格补上：活动页侧栏给能审的人一行「审核」「在策展中查看」（`events.curate`），大使馆的今天写几场待审核（`embassy.today`）。
+- Consolidate `ev/trash` and `ev/hosts` definitions onto `Trash` and `HostLists` (`kinds/events.ts`) from `@pol/app-kit`, folding host lists, deletions, and co-host edits through the shared `calendar()` so events deleted in Curate disappear across every app (Events, Social Layer, etc.) while remaining recoverable under "Deleted" in Curate.
+- Read time zones, calendar bounds, agenda items, background colors, and covers from shared event helpers; display city-stored cover files in the drawer via `os.file` (`coverOf` supplies CID and MIME type), and show attribution plus remote cover images for Social Layer events.
+- Show "{n} pending review" (`os.waiting`) on the desk tile for reviewers via `curate.tile` mounted in the shell overlay.
+- Restore two cross-app V0.2 slots: a "Review / View in Curate" row in the Events sidebar (`events.curate`) for reviewers, and the pending-review count under Today in Embassy (`embassy.today`).
 
 ## 0.1.2 — 2026-11-19
 
-- 界面换回 V0.2 的策展：左边一栏（换城、待审核、日历、地点、记录，有删除了的再多一区「已删除」），一行一场、点开是抽屉；通过、驳回（写理由的纸）、撤回、改为通过、恢复发布，可以勾几场一起办；日历分即将举行和往期；地点写着用过几次，主办写过的一键加进来；记录按类别筛。画的是随 pol 来的视图（`packages/ui`），应用只管记录：`desk.ts` 把活动、审核、主办、删除、地点和记录读好放在内存里交给它（`ctx.slots.show`）。
-- 新的记录：`ev/trash`（删除、恢复一场，最新的一条算数）和 `ev/hosts`（一场的整份主办名单）。只认在任的策展人、协调者签的；首位主办在名单上时，他签的名单是往上加。
-- 封面图要等文件能带过来；从外面收进来的活动、按签的那一刻判职权、往活动页和大使馆里放的那两格，还没有。
-- 页面不画视图的地方（测试设备、别的外壳），原来那一页照旧。
+- Restore the V0.2 Curate UI: left sidebar (city switcher, Pending, Calendar, Places, History, plus Deleted when trashed events exist), one event per row opening a detail drawer; single and bulk approve, reject (with reason sheet), revoke, re-approve, and restore; Calendar split into Upcoming and Past; saved places with usage counts and one-click addition from event hosts; category filters on History. Rendered via Pol's bundled view (`packages/ui`) while `desk.ts` folds events, reviews, hosts, deletions, places, and logs in memory (`ctx.slots.show`).
+- Add `ev/trash` (delete/restore an event, latest wins) and `ev/hosts` (full host list for an event). Accept signatures only from active curators and coordinators, plus additive host lists signed by the primary host while still listed.
+- Cover images await file sync; externally ingested events, signing-time authority checks, and the Events/Embassy cross-app slots are not yet wired.
+- Keep the fallback tree page in environments that do not render views (test devices and headless shells).
 
 ## 0.1.1 — 2026-11-19
 
-- 磁贴换成这个应用在 V0.2 的图和底色（清单的 `icon` 写图的名字）。
+- Restore the V0.2 tile icon and background color (`icon` in the manifest).
 
 ## 0.1.0
 
-- 新建：策展人和协调者审核活动（通过、退回并写理由、改判），管理常用地点。只认在任的人签的审核和地点。
+- Initial release: event review for curators and coordinators (approve, reject with reason, and update verdicts) plus saved places management, accepting only signatures from active role holders.

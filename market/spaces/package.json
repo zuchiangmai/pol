@@ -3,7 +3,7 @@
   "version": "0.1.2",
   "private": true,
   "type": "module",
-  "description": "空间: schedules, bookings, and requests for the city's public spaces and rooms.",
+  "description": "Schedules, bookings, and requests for the city's public spaces and rooms.",
   "pol": {
     "name": "spaces",
     "title": "空间",

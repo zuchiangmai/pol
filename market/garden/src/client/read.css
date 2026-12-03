@@ -1,6 +1,3 @@
-/* 花园发布出去的样子：访客页（garden.html）、城里的花园、阅读副本（整个抄进文件里）都用这一份。
-   配色照 Notion：白纸黑字，深色模式跟着系统。强调色（--dr-tint：主题的，或者上一版的 data-accent）落在链接、小标题、引用线上，
-   标题字体（data-font）落在标题上。编辑器的样式另在 apps/garden/garden.css，也先加载这一份。 */
 :root {
   --dr-bg: #FFFFFF; --dr-ink: #37352F; --dr-gray: #787774; --dr-soft: rgba(55, 53, 47, .38); --dr-rule: rgba(55, 53, 47, .1);
   --dr-hover: rgba(55, 53, 47, .07); --dr-side: #F7F7F5; --dr-sel: rgba(35, 131, 226, .14); --dr-accent: #2383E2;
@@ -22,7 +19,6 @@
   --dr-shadow: 0 0 0 1px rgba(255, 255, 255, .08), 0 3px 6px rgba(0, 0, 0, .4), 0 9px 24px rgba(0, 0, 0, .5);
 }
 
-/* 上一版的强调色（data-accent），还认 */
 [data-accent="clay"] { --dr-tint: #B5532E; } [data-accent="sea"] { --dr-tint: #2E6FA6; } [data-accent="olive"] { --dr-tint: #5E7432; }
 [data-accent="plum"] { --dr-tint: #7A4B8C; } [data-accent="ochre"] { --dr-tint: #A8741F; }
 @media (prefers-color-scheme: dark) {
@@ -30,7 +26,7 @@
   :root:not([data-theme="light"]) [data-accent="olive"] { --dr-tint: #A9C07A; } :root:not([data-theme="light"]) [data-accent="plum"] { --dr-tint: #C39AD4; }
   :root:not([data-theme="light"]) [data-accent="ochre"] { --dr-tint: #E0B25E; }
 }
-/* 字体：四套字栈。标题字体先看主人挑的（data-font → --f-head），再看主题默认的（--t-head）；正文看主题（--t-body） */
+
 :root {
   --font-hei: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
   --font-song: "Songti SC", "Noto Serif SC", "Source Han Serif SC", STSong, SimSun, serif;
@@ -44,20 +40,18 @@
 html:has(body.dr-read-frame) { background: var(--dr-bg); }
 body.dr-read-frame { margin: 0; }
 .dr-read-frame { background: var(--dr-bg); color: var(--dr-ink); }
-/* 一片花园排在哪一框里，主题就按那一框的宽排（themes.css 的 cqw、@container garden）；城里读的那一框也是应用的容器（app）。
-   盒模型统一成 border-box：城里全局是，访客页、阅读副本本来不是，同一个主题两边的首屏高度会差一截 */
+
 .dr-read-frame { container: garden / inline-size; }
 .frame.dr-read-frame { container-name: app garden; }
 .dr-read-frame, .dr-read-frame *, .dr-read-frame *::before, .dr-read-frame *::after { box-sizing: border-box; }
 
 .dr-read { font-family: var(--t-body, var(--font-hei)); -webkit-font-smoothing: antialiased; }
 .dr { font-family: var(--font-hei); -webkit-font-smoothing: antialiased; }
-/* 中文和英文、数字之间自动空一点（浏览器排版做的，不改字）：编辑器和访客页一样 */
+
 .dr, .dr-read { text-autospace: normal; }
 .dr-read a { color: inherit; }
 .dr-read svg { display: block; }
 
-/* ---------- 访客看到的：一栏字 ---------- */
 .dr-read { box-sizing: border-box; max-width: 740px; margin: 0 auto; padding: calc(10px + env(safe-area-inset-top, 0px)) 22px calc(64px + env(safe-area-inset-bottom, 0px)); font-size: 17px; line-height: 1.75; color: var(--dr-ink); }
 .dr-rhead { display: flex; align-items: center; gap: 12px; min-height: 48px; margin-bottom: 28px; }
 .dr-read .dr-rhome, .dr-plot .dr-rhome { width: 30px; height: 30px; border-radius: 6px; background: var(--dr-hover); color: var(--dr-ink); display: grid; place-items: center; flex: none; border: 0; padding: 0; cursor: pointer; }
@@ -103,14 +97,13 @@ body.dr-read-frame { margin: 0; }
 .dr-cover img { display: block; width: 100%; max-height: calc(42 * var(--dr-vh, 1vh)); object-fit: cover; }
 .dr-cover-loading { width: auto; max-height: calc(42 * var(--dr-vh, 1vh)); min-height: 160px; background: var(--dr-soft); }
 .dr-img-loading { width: 100%; min-height: 120px; border-radius: 4px; background: var(--dr-soft); }
-/* 证明和链接卡片一个样子：细实线框、6px 圆角，一行一条 */
+
 .dr-proof { list-style: none; padding: 0 14px !important; margin: .5em 0; border: 1px solid var(--dr-rule); border-radius: 6px; }
 .dr-proof li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; padding: 9px 0; border-bottom: 1px solid var(--dr-rule); margin: 0 !important; }
 .dr-proof li:last-child { border-bottom: 0; }
 .dr-proof li span { color: var(--dr-gray); font-size: .88em; }
 .dr-read .dr-page-break { border: 0; border-top: 1px dashed var(--dr-rule); margin: 64px 0; }
 
-/* 城里编辑器和访客页都有的块 */
 .dr-img { flex: 1; min-width: 0; margin: 6px 0; }
 .dr-img img { display: block; max-width: 100%; height: auto; border-radius: 4px; }
 .dr-video { position: relative; flex: 1; width: 100%; aspect-ratio: 16 / 9; margin: 6px 0; border-radius: 4px; overflow: hidden; background: #000; }
@@ -123,17 +116,17 @@ video.dr-video { height: auto; aspect-ratio: auto; }
 .dr-plink span { min-width: 0; border-bottom: 1px solid var(--dr-rule); line-height: 1.3; }
 .dr-code { flex: 1; min-width: 0; margin: .6em 0; padding: 14px 16px; border-radius: 6px; background: var(--dr-code); font: 14px/1.6 ui-monospace, "SF Mono", Menlo, monospace; white-space: pre-wrap; word-break: break-word; overflow-x: auto; }
 .dr-code code { background: none !important; padding: 0 !important; color: inherit !important; font-size: inherit !important; }
-/* 编辑器里外面那一层块（.dr-b）也带着 dr-bookmark 这个名字：卡片的样子只给里面那张 */
+
 .dr-bookmark:not(.dr-b) { flex: 1; min-width: 0; display: flex; margin: .5em 0; border: 1px solid var(--dr-rule); border-radius: 6px; overflow: hidden; text-decoration: none !important; color: inherit; }
 .dr-bookmark:not(.dr-b):hover { background: var(--dr-hover); }
 .dr-bm-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; }
 .dr-bookmark b { font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .dr-bm-desc { font-size: 13px; line-height: 1.5; color: var(--dr-gray); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .dr-bm-host { margin-top: auto; font-size: 12px; color: var(--dr-gray); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* 预览图：跟着字的高度裁，不把卡片撑高 */
+
 .dr-bm-pic { position: relative; flex: none; width: min(30%, 220px); min-height: 96px; border-left: 1px solid var(--dr-rule); background: var(--dr-hover); }
 .dr-bm-pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 25%; }
-/* 认得的平台（lib/brands.ts）：卡片最前面是它的图标 */
+
 .dr-bookmark .dr-brand-ico { flex: none; width: 36px; height: 36px; align-self: center; margin-inline-start: 14px; }
 .dr-brand .dr-bm-text { padding-inline-start: 12px; }
 .dr-table { flex: 1; min-width: 0; overflow-x: auto; margin: .6em 0; }
@@ -141,22 +134,19 @@ video.dr-video { height: auto; aspect-ratio: auto; }
 .dr-table td, .dr-table th { border: 1px solid var(--dr-rule); padding: 6px 10px; text-align: left; vertical-align: top; min-width: 64px; }
 .dr-table th { background: var(--dr-hover); font-weight: 600; }
 
-/* 页脚：谁签的、什么时候；查验折起来 */
 .dr-sign { margin-top: 72px; padding-top: 16px; border-top: 1px solid var(--dr-rule); font-size: 13px; color: var(--dr-gray); }
 .dr-signed { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .dr-signed .sigil { border-radius: 5px; }
 .dr-verified { padding: 1px 8px; border-radius: 999px; background: var(--dr-hover); font-size: 12px; list-style: none; cursor: pointer; }
 .dr-verified::-webkit-details-marker { display: none; }
 .dr-verified.ok { color: var(--dr-ok); }
-/* 小标记在这一行最右边；点开的查验是一张小纸，开在它上面 */
+
 .dr-check { position: relative; margin-left: auto; }
 .dr-check dl { position: absolute; z-index: 3; right: 0; bottom: calc(100% + 6px); width: min(560px, 86vw); margin: 0; padding: 12px 14px; display: grid; gap: 4px; border: 1px solid var(--dr-rule); border-radius: 8px; background: var(--dr-bg); box-shadow: 0 6px 24px rgba(15, 15, 15, .12); }
 .dr-check dl div { display: grid; grid-template-columns: 4.5em 1fr; gap: 8px; }
 .dr-check dt { color: var(--dr-gray); }
 .dr-check dd { margin: 0; font: 12px/1.6 ui-monospace, "SF Mono", Menlo, monospace; word-break: break-all; color: var(--dr-ink); }
 
-/* ---------- 名片（花园首页最上面，访客页和编辑器同一套；颜色跟主题走） ---------- */
-/* 从广场点进来的：返回广场、上一位、下一位 */
 .dr-trail { display: flex; align-items: center; gap: 16px; font-size: 14px; margin-bottom: 8px; }
 .dr-trail a { color: var(--dr-gray); text-decoration: none; }
 .dr-trail a:hover { color: var(--dr-ink); }
@@ -166,14 +156,12 @@ video.dr-video { height: auto; aspect-ratio: auto; }
 
 .dr-card-hint { margin: 0; font-size: 13px; color: var(--dr-gray); }
 
-/* The visitor's page at /@name is the whole window: its theme's ground goes to the bottom, however short the page */
 .dr-read-page.dr-read-frame { min-height: 100vh; }
 .ui-root > .dr-read-page { height: 100%; overflow-y: auto; overscroll-behavior: contain; }
-/* An uploaded site in a frame (garden.css .dr-plot, for the visitor's page) */
+
 .dr-read-page.dr-plot { display: flex; flex-direction: column; min-height: 100vh; }
 .dr-read-page.dr-plot > .dr-plot-frame { flex: 1 1 auto; display: block; width: 100%; min-height: 60vh; border: 0; background: var(--ui-raised); }
 
-/* 空态 / 离线 / 未找到花园的返回入口 */
 .dr-read-empty {
   min-height: 70vh;
   display: flex;
@@ -198,7 +186,6 @@ video.dr-video { height: auto; aspect-ratio: auto; }
 }
 .dr-none-link:hover { opacity: 0.7; }
 
-/* 仅从 /garden 展厅点入时显示的底部轻逛展条，及直达访客页的左下角轻胶囊 */
 .dr-stroll,
 .dr-corner {
   position: fixed;

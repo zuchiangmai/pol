@@ -1,115 +1,115 @@
 # @pol/app-log
 
-这个包自己管版本（semver），和别的包无关。
+This package manages its own semver independently of other packages.
 
 ## 0.1.26 — 2026-11-26
 
-- 导入记录时自己验签之前，先把这条记录头 `prev` 列的记录读进记录库的内存（`store.reach`）：记录库现在只把问到的那几段留在内存（`@pol/device` 0.3.75）。
+- Load records listed in `prev` of the record header into the store's in-memory cache (`store.reach`) before verifying signatures on import, since the record store now keeps only queried slices in memory (`@pol/device` 0.3.75).
 
 ## 0.1.25 — 2026-11-26
 
-- 清理导出与导入菜单、粘贴导入、拒收明细及复制文件等门户弹纸对 `.v02` 遗留类名的依赖，改用 `@pol/ui-kit` 组件与 `.lg-*` 自包含样式。
+- Remove legacy `.v02` class dependencies from the export/import menu, paste-import, rejection details, and copy-fallback portal sheets, switching to `@pol/ui-kit` components and self-contained `.lg-*` styles.
 
 ## 0.1.24 — 2026-11-25
 
-- 顶栏左上角接入壳层 `city.switcher` 灵动应用切换器（保留原返回键作为无壳层回退），记录详情页内返回与全站切换分层清晰。
+- Integrate the shell's dynamic `city.switcher` app switcher at the top-left of the header (keeping the back button as fallback when run without the shell), cleanly separating in-page back navigation on record detail views from app-level switching.
 
 ## 0.1.23 — 2026-11-25
 
-- `test/model.test.ts` 对齐 `ProjectionService` 走 `store.localQuery` 的批量读取计数断言。
+- Align batch-read count assertions in `test/model.test.ts` after `ProjectionService` switched to `store.localQuery`.
 
 ## 0.1.22 — 2026-11-24
 
-- 将 `app-log` 的本地记录订阅从 `allUnit` 替换为纯增量折叠单元 `logRecordsUnit`（`src/unit.ts`），并补充 `checkUnit` 顺序无关单测。
+- Replace `allUnit` local record subscriptions in `app-log` with the pure incremental fold unit `logRecordsUnit` (`src/unit.ts`), and add `checkUnit` order-independence unit tests.
 
 ## 0.1.21 — 2026-11-24
 
-- 清除 Biome React 规则豁免（补齐 hook 依赖、移除数组下标 key、避免组件内定义嵌套组件/钩子），画面与行为不变。
+- Clear Biome React rule exemptions (complete hook dependencies, remove array-index keys, and avoid defining nested components/hooks inside components) with no visual or behavioral changes.
 
 ## 0.1.20 — 2026-11-24
 
-- 日志记录排序在 `at` 相同时改用 `compareCid` 按二进制 CID 逐字节比较。
+- Break `at` timestamp ties in log record sorting using bytewise binary CID comparison (`compareCid`).
 
 ## 0.1.19 — 2026-11-24
 
-- 日志页改为按需注册与卸载投影单元并支持防抖，移除直接 `store.watch`。
+- Register and dispose projection units on demand with debouncing while the Log page is open, removing direct `store.watch` listeners.
 
 ## 0.1.18 — 2026-11-24
 
-- 改从 `@pol/names` 引入 `NameService` 类型或从 `@pol/bundle-device/modules` 引入设备模块表；行为不变。
+- Import the `NameService` type from `@pol/names` or device module tables from `@pol/bundle-device/modules`; no behavioral changes.
 
 ## 0.1.17 — 2026-11-24
 
-- 语言、词典与权限文案改从 `@pol/locale` 引入；行为不变。
+- Import locale helpers, dictionaries, and permission copy from `@pol/locale`; no behavioral changes.
 
 ## 0.1.16 — 2026-11-24
 
-- 从 `@pol/contract/routes` 引入 `decodedRest`，不再引用 `@pol/ui-layout` 代码；行为不变。
+- Import `decodedRest` from `@pol/contract/routes` instead of referencing `@pol/ui-layout` code; no behavioral changes.
 
 ## 0.1.15 — 2026-11-22
 
-- 界面插件的测试改用新包 `@pol/page-testing` 的 `framed`（原来是 `@pol/ui-layout/testing`），写进 `devDependencies`；只改测试。
+- Switch client plugin tests to `framed` from the new `@pol/page-testing` package (previously `@pol/ui-layout/testing`) and add it to `devDependencies`; test-only change.
 
 ## 0.1.14 — 2026-11-22
 
-- `package.json` 列出代码里用到、原来没写的包：`@pol/ui`、`@pol/ui-kit`、`@pol/ui-layout`、`react`。只是补写，装的东西不变（都由别的包带着装上）。
-- 列出 `react` 以后，Biome 照它对这个包打开 React 的规则，现有 4 处不合（effect 的依赖写得不全或多写、用下标当 key 这一类）。改完之前，`biome.json` 先对这个包不开这组规则（和列出之前一样）；改完一个，从那一条里删一个。
+- Declare previously implicit direct dependencies in `package.json`: `@pol/ui`, `@pol/ui-kit`, `@pol/ui-layout`, and `react`. Manifest-only change; installed packages remain identical (previously pulled in transitively).
+- Declaring `react` enables Biome's React rules for this package, surfacing 4 existing violations (incomplete/extra effect dependencies or array-index keys). Keep those rules disabled for this package in `biome.json` temporarily (matching prior behavior) and remove overrides one by one as each is fixed.
 
 ## 0.1.13 — 2026-11-21
 
-- 屏幕对照跟上城的新样子：记录上的「未发送」「正在发送」前面多了城的小路标（`@pol/ui-kit` 的 `Unsent`）。
+- Update screen snapshots to match the new city status design: "Unsent" and "Sending" badges on records now carry the mini city signpost (`Unsent` in `@pol/ui-kit`).
 
 ## 0.1.12 — 2026-11-21
 
-- 测试里的示例类型换成现在有的 `tape/take`。
+- Update sample record types in tests to the active `tape/take` type.
 
 ## 0.1.11 — 2026-11-21
 
-- 界面插件自己登记日志的地址（`ctx.layout.page`，键 `app-log`）：`/settings/log`、`/settings/log/<记录>`，标签页照旧写「设置」。原来由 React 层按「`/settings/<名字>` 找键 `app-<名字>`」替它找。日志这一行卸了，地址跟着没有。
+- Register Log routes directly in the client plugin (`ctx.layout.page`, key `app-log`) for `/settings/log` and `/settings/log/<record>`, keeping the tab title as "Settings" (previously resolved by the React layer via the `/settings/<name>` → `app-<name>` convention). Unloading the Log row removes its routes with it.
 
 ## 0.1.10 — 2026-11-21
 
-- 顶栏的标题、条数和「重新逐条验证」各占一行不折；手机宽度下顶栏的间距从 10px 收到 8px，放得下（走查 S13）。
+- Keep the top-bar title, record count, and "Re-verify all" button single-line without wrapping, and tighten top-bar gap from `10px` to `8px` on mobile widths so everything fits cleanly (audit S13).
 
 ## 0.1.9 — 2026-11-21
 
-- 日志（签名记录）画设计的 `.btn`：页面引入 `@pol/ui-kit/kiln.css`。
+- Import `@pol/ui-kit/kiln.css` in the Log (signed records) page for `.btn` design styles.
 
 ## 0.1.8 — 2026-11-20
 
-- 照 dsh 式重写（P3）：对象层不再 `ctx.views.show("log", api)`，改为提供模型 `model.log`（`src/model.ts`）：一个源 `book`（全部记录、按 CID 查、几个数、本机哪个应用签哪一类），没变的行保持同一个引用，只在有人看时读、只读本机；验证、导出、导入、当面递是动作。`inject` 只剩 `store`，清单不再写 `views`。
-- 新的界面插件 `./client`（页面组合包里的 `app-log-ui` 一行）：只拿 props 的 `.tsx`，登记进 `main`（键 `app-log`，外壳的 `/settings/log` 画它）；筛到哪一类、翻到多少条在登记的 `store` 里；三张拼 HTML 的纸（导出与导入、粘贴导入、没通过和没收下的）和在框里不能下载时给人复制的纸改成部件库的 `Sheet`；读文件、下载、剪贴板放在 `apply` 里。每一屏的 HTML 和旧视图一样，只是按钮多了 `type="button"`。粘贴的字读不了时，原因写在纸上，纸不关（旧的先关纸，原因就看不到了）。
-- 页面不再画在 V0.2 的盒子（`.v02`）里：顶栏把按钮推到右边的 `.grow` 改由自己的样式（`.lg .grow`）撑开。
-- 测试：模型的测试驱动模型；页面的测试传假的源；界面插件的测试；经装载器起页面，断网打开、导入一个文件、卸下、再装上。
+- Rewrite in `dsh` style (P3): stop calling `ctx.views.show("log", api)` in the model layer and expose `model.log` (`src/model.ts`) instead—a single `book` source (all records, lookup by CID, summary counts, and local app-to-record-type ownership) preserving row references for unchanged records, reading local storage only while viewed, with `verify`, `export`, `import`, and in-person transfer as actions. Trim `inject` to `store` only and drop `views` from the manifest.
+- Add client plugin `./client` (`app-log-ui` row in `pol-page`): pure props-driven `.tsx` mounted on `main` (key `app-log`, rendered at `/settings/log`), keeping filter and pagination state in the registration `store`; convert the three raw-HTML modals (Export & Import, Paste Import, Invalid & Rejected) plus the copy-fallback sheet for sandboxed frames to `Sheet` from `@pol/ui-kit`; keep file reading, downloads, and clipboard access inside `apply`. Rendered HTML matches the legacy view across every screen except for explicit `type="button"` attributes, and invalid pasted text now displays the error inline without closing the sheet first.
+- Stop wrapping the page in `.v02`: flex growth pushing top-bar buttons right now comes from `.lg .grow` directly.
+- Add model tests, mock-source component tests, client plugin tests, and full loader integration tests (opening offline, importing a file, unloading, and remounting).
 
 ## 0.1.7 — 2026-11-20
 
-- 日志里的记录不再带 `stands`：城的读法就是本来的类型（zumind 0165）。
+- Drop `stands` from log entries: city projections now carry their canonical record types directly (zumind 0165).
 
 ## 0.1.6 — 2026-11-20
 
-- pol 原来的插槽服务改名 `views`：`inject` 和调用改成 `ctx.views`（根上的 `slots` 让给 dsh 的插槽注册表）。
+- Rename Pol's legacy slot service to `views`: update `inject` and call sites to `ctx.views` (freeing `slots` on the root context for `dsh`'s slot registry).
 
 ## 0.1.5 — 2026-11-20
 
-- 日志里城的读法（`v02-ev/event` 这类，zumind 0159）照记录头的类型说出它代表的种类，不再读正文；0159 以前的 `v02/as` 照普通记录列出。
+- Classify city projection records (such as `v02-ev/event`, zumind 0159) directly from the header type without parsing the body, listing pre-0159 `v02/as` records as regular entries.
 
 ## 0.1.4 — 2026-11-20
 
-- 日志不再在每条记录变化时把全部记录重读一遍：没人看签名记录时只记下「过时了」，有人打开时才读；页面开着时连续的变化每 250 毫秒最多读一次。新设备第一次同步时，这一项原先占满了页面的计算：真实数据上新访客的 336 场活动 5 秒内到齐（以前 5 秒时 124 场），往期 106 场 15 秒内全部出现（以前 60 秒）。
+- Stop re-reading the entire record store on every single record mutation: mark state stale while the Log page is closed, read only when opened, and debounce active updates to at most once every 250 ms. Eliminates a major CPU bottleneck during initial sync on new devices—bringing all 336 events for a new visitor in within 5 seconds on production data (previously 124 at 5s) and all 106 past events within 15 seconds (previously 60s).
 
 ## 0.1.3 — 2026-11-20
 
-- 签名记录按签它的应用说类别，不再列记录类型和指纹。
+- Group signed records by the app that signed them rather than displaying raw record types and key fingerprints.
 
 ## 0.1.2 — 2026-11-20
 
-- 应用报出的错误改由看的人的语言说：开发者的句子（英文、提到记录类型的）换成产品用语，同一句在各语言里都有译文。
+- Localize app error messages into the viewer's language, replacing developer-facing English strings that exposed raw record types with translated product copy across all locales.
 
 ## 0.1.1 — 2026-11-19
 
-- 城替还没升级的作者保留的旧版内容（`v02/as`）带上它代表的记录类型（`stands`：ev/event、tape/part……），日志按这个类型列出。
+- Include the represented record type (`stands`: `ev/event`, `tape/part`, etc.) on legacy V0.2 content preserved by the city for not-yet-upgraded authors (`v02/as`), and group log entries by that type.
 
 ## 0.1.0 — 2026-11-19
 
-- 第一个版本。V0.2 的「日志」：本机全部记录，按类型筛，点开一条看原文；重新逐条验证；导出全部、导出本人签名的记录（文件格式见 README.md）；导入文件、粘贴导入，先验再收，没收下的列出原因。当面发送、当面接收要等设备直连，按钮在，按了说明原因。
+- Initial release of V0.2 "Log": browse all local records, filter by type, inspect raw record payloads, re-verify every record one by one, export all records or records signed by you (see `README.md` for format), and import from file or pasted text with signature verification and per-record rejection reasons. Keep in-person send/receive buttons visible with an explanation while peer-to-peer device transport is pending.

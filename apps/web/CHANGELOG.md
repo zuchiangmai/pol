@@ -1,503 +1,503 @@
 # @pol/web
 
-这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
+This package manages its own semver independently of other packages. Changes prior to 0.1.0 are treated as 0.0.x and are not backfilled individually.
 
 ## 0.6.104 — 2026-11-27
 
-- `index.html` 默认英文（负责人 2026-11-27「产品的优先语言应该是英文的。」「界面也默认英文」）：`<html lang>` 是 `en`，构建出来的标题和主屏名字是「Polis」，加载页的 `aria-label` 是「Opening」，第一次打开在脚本到之前也不出中文；主机按名片填了头部时标题照旧是城名。启动守卫的话和 `/health` 的标题按 `pol.langs` 挑语言，没存是英文，存了空列表（选了跟随浏览器）才看浏览器；`/health` 原来只看浏览器。`deploy/zuchiangmai.com` 的 README、RUNBOOK 里构建出来的标题跟着改成「Polis」。
-- `boot-guard.test.ts`：没存语言时守卫说英文（浏览器是中文也一样），存了空列表时说浏览器的语言。
+- Default `index.html` to English (per lead decision on 2026-11-27: English as primary product language and default UI locale): `<html lang>` is `en`, the built document title and home-screen name are `"Polis"`, and the loading screen `aria-label` is `"Opening"`, so first launch never flashes Chinese before scripts load; when the host populates `<head>` from the city card, the title remains the city name as before. Boot-guard messages and the `/health` title pick their language from `pol.langs`, defaulting to English when unset and consulting the browser locale only when an empty list is stored (follow browser); previously `/health` only checked the browser locale. Updated built title references in `deploy/zuchiangmai.com` `README` and `RUNBOOK` to `"Polis"`.
+- `boot-guard.test.ts`: verify that the boot guard speaks English when no language preference is stored (even if the browser locale is Chinese) and uses the browser locale when an empty list is stored.
 
 ## 0.6.103 — 2026-11-26
 
-- `vite.config.ts` 配置最小分包阈值（`minSize: 16_000`）并将首屏静态依赖归组为 `boot-landing`、`boot-vendor`、`boot-kernel`、`boot-ui`，把 `index.html` 首屏静态请求数大幅收敛；非首屏路由分包输出至 `assets/routes/`，文档查看器与 PDF 字符表分包输出至 `assets/ondemand/`。
-- `sw.js` 与 `main.ts` 分阶段渐进缓存：安装与导航阶段仅立即预存首屏启动壳层静态资源，等页面挂载空闲后（`pol:idle`）再以 `2` 并发后台渐进缓存 `assets/routes/` 非首屏页面分包，`assets/ondemand/` 仅按需缓存；`shownCity` 接入 `onMoved` 后台外城迁址静默刷新。
+- Configure a minimum chunk threshold (`minSize: 16_000`) in `vite.config.ts` and group initial static dependencies into `boot-landing`, `boot-vendor`, `boot-kernel`, and `boot-ui`, substantially reducing first-paint static requests from `index.html`; emit non-initial route chunks under `assets/routes/` and document viewers plus PDF CMap chunks under `assets/ondemand/`.
+- Progressive staged caching in `sw.js` and `main.ts`: immediately precache only the initial boot-shell static assets during install and navigation, then progressively cache non-initial route chunks under `assets/routes/` in the background at concurrency `2` once the page is mounted and idle (`pol:idle`), while caching `assets/ondemand/` strictly on demand; wire `shownCity` to `onMoved` for silent background reloads when an external city relocates.
 
 ## 0.6.102 — 2026-11-26
 
-- 页面启动向 `places` 与新增内核行 `pod`（`@pol/pod`）注入当前账号的首城同步锚点 `podAnchor`，并为 `data-health` 传入 `attachToPod: false` 以将健康应用与个人 Pod 完全隔离。
+- Inject the active account's home-city sync anchor `podAnchor` into `places` and the new kernel entry `pod` (`@pol/pod`) at page boot, and pass `attachToPod: false` to `data-health` to completely isolate the Health app from the personal Pod.
 
 ## 0.6.101 — 2026-11-26
 
-- 页面打不开时不再停在加载页上不动。2026-11-26 在 zuchiangmai.com 上实测：入口静态依赖的约 60 个文件里丢任意一个（抽了 6 个，6 次都是），整个入口不执行，天空和海一直停着，没有字，也不重载，因为「没下到就重载一次」的那段脚本自己就在入口里；`boot()` 之前的步骤抛错时（比如 `lockdown()` 碰到浏览器自带的非标准属性），加载页一直停着，还显示「网络较慢，请稍候」。
-- `index.html` 加「启动的守卫」：页面自带的普通脚本，不经打包，写法照顾旧浏览器。入口有文件没下到，每个标签页自动重载一次（和加载页共用 `pol.boot-retry`），还不行就写「pol 没有启动起来：页面文件没有下载完整」和「重试」；pol 的启动开始之前页面自己的脚本出错（旧浏览器读不了的语法），写浏览器报的那句；七秒后入口还没到，在加载页写「网络较慢，请稍候」。这几句随本人的语言：简体、繁体、其余英文。
-- 守卫只认页面自己的文件：别的来源的脚本、浏览器或扩展写进页面里的脚本（它们报的文件就是页面地址）出错不算；守卫说过话之后 pol 的启动又开始了，它把话收回，加载页重新出来。
-- `main.ts`：`lockdown()`、问城、取账号、找别的城这几步出错，和 `boot()` 出错走同一条路：加载页让开，页面写「pol 没有启动起来：…」。
-- `vite.config.ts` 写明页面为哪些浏览器构建（`TARGET`：Chrome 111、Edge 111、Firefox 114、Safari 16.4），就是 Vite 8 不写时取的那一组，产物不变，写下来是为了升级 Vite 时它不跟着动。比这旧的浏览器（守卫看 `color-mix()`）打不开时，页面多写一句「这个浏览器的版本过旧，请更新浏览器后再打开。」；能打开的不拦。
+- Never stay frozen on the loading screen when the page fails to open. Field-tested on `zuchiangmai.com` on 2026-11-26: dropping any single file out of the ~60 static entry dependencies (6 sampled, 6/6 reproduced) prevented the entire entry module from executing, leaving the sky-and-sea backdrop stuck indefinitely with no text and no reload because the reload-once-on-chunk-failure script itself lived inside the entry bundle; likewise, when a pre-`boot()` step threw (such as `lockdown()` encountering a non-standard browser built-in property), the loading screen stayed stuck displaying `"Slow connection, please wait"`.
+- Add a plain unbundled inline boot-guard script to `index.html`, written for older browser compatibility. If an entry asset fails to download, each tab automatically reloads once (sharing `pol.boot-retry` with the loading screen), and if it still fails, renders `"pol failed to start: page files did not finish downloading"` with a `"Retry"` action; if an own-origin script throws before `pol` startup begins (such as syntax unsupported by an older browser), it displays the browser's error message; after 7 seconds without the entry arriving, it shows `"Slow connection, please wait"` on the loading screen. Copy follows the user's locale: Simplified Chinese, Traditional Chinese, or English otherwise.
+- Restrict the boot guard to the page's own files: errors from cross-origin scripts or scripts injected into the page by browsers or extensions (whose reported filename equals the document URL) are ignored; if `pol` startup resumes after the guard has spoken, the guard withdraws its message and restores the loading screen.
+- `main.ts`: route failures in `lockdown()`, city lookup, account loading, and external city resolution through the same error path as `boot()` failures — dismissing the loading screen and rendering `"pol failed to start: …"`.
+- Explicitly pin browser build targets in `vite.config.ts` (`TARGET`: Chrome 111, Edge 111, Firefox 114, Safari 16.4) — matching Vite 8's defaults with identical build output so future Vite upgrades cannot shift them implicitly. When a browser older than this baseline (checked via `color-mix()` in the guard) fails to open the page, append `"This browser version is outdated. Please update your browser and try again."` without blocking older browsers that do succeed.
 
 ## 0.6.100 — 2026-11-26
 
-- `index.html` 的首帧脚本只在城的根地址（`/`、`/<句柄>/`、`/did:zu:…/`）留蓝天渐变；`/join`、`/visit` 这些深链和旧的 `#/…` 深链直接铺明暗主题的底色，和 `@pol/landing` 0.1.6 不播降落的地址一致，不再先闪一下蓝天。
+- Limit the `index.html` first-frame blue-sky gradient to city root URLs (`/`, `/<handle>/`, `/did:zu:…/`); deep links such as `/join` and `/visit` as well as legacy `#/…` deep links immediately paint the light/dark theme background, matching the paths where `@pol/landing` 0.1.6 skips the landing animation and eliminating the brief blue-sky flash.
 
 ## 0.6.99 — 2026-11-26
 
-- 构建时在页面根目录写 `version.json`：`{"commit": 完整提交 SHA, "builtAt": 构建时间（UTC）, "dirty": 已跟踪的文件有没提交的改动}`（形状与读法在 `scripts/version.ts`），打开这一个地址就知道站上是哪个提交；不在 git 检出里构建会在开始时停下。它不进 `precache.json`，`sw.js` 也不拿留着的副本回答它，每次都问网络。
+- Emit `version.json` at the web root during builds: `{"commit": "<full commit SHA>", "builtAt": "<UTC build timestamp>", "dirty": <whether tracked files have uncommitted changes>}` (schema and helpers in `scripts/version.ts`), allowing instant inspection of the deployed commit from a single URL; abort the build upfront if run outside a git checkout. Exclude `version.json` from `precache.json` and always fetch it from the network in `sw.js` rather than serving a cached copy.
 
 ## 0.6.98 — 2026-11-26
 
-- 修复 `sw.js` 页面导航在主机或前置网关返回 HTTP `5xx` / 非 `2xx` 错误页时未回退缓存的问题（当 `"/"` 已有离线缓存时立即回退本地外壳，消除发版重启期间的「服务错误」白屏）；部署脚本同步保留近 7 天内的 `/assets/` 静态分包，杜绝连续发版时旧标签页按需加载插件界面的 `404`。
+- Fix `sw.js` navigation handling failing to fall back to cache when the host or upstream gateway returns an HTTP `5xx` / non-`2xx` error page (immediately serve the cached `"/"` shell when available offline, eliminating `"Service Error"` blank screens during deploy restarts); update deployment scripts to retain `/assets/` static chunks from the past 7 days, preventing `404`s when open tabs lazily load plugin UI chunks across consecutive releases.
 
 ## 0.6.97 — 2026-11-25
 
-- 健康加到主屏幕时用自己的图标：`health-icon-180/192/512.png`（从负责人给的 SVG 渲染，方形满版，系统自己切圆角），`health.webmanifest` 和打开 /health 时的 apple-touch-icon 指向它们。
+- Give Health its own home-screen icons (`health-icon-180/192/512.png`, rendered full-bleed square from the lead-provided SVG for OS corner masking), wired through `health.webmanifest` and the `apple-touch-icon` when opening `/health`.
 
 ## 0.6.96 — 2026-11-25
 
-- 页面启动模块表由 `@pol/app-pod` 更名为 `@pol/app-vault`（数据舱）。
+- Rename `@pol/app-pod` to `@pol/app-vault` (Vault) in the page startup module table.
 
 ## 0.6.95 — 2026-11-25
 
-- 启动改用 `bootCity` 本地优先零阻塞进城（后台校验 `pol-city` 仅在城 DID 变更时静默重载），Service Worker 注册延后至挂载后 `1500ms`；`sw.js` 预缓存排除 `/market/*.js` 与大型按需查看器分包、限制并发数为 `4`，并对带哈希静态资源复用浏览器 HTTP 缓存；`shell-reserved-names.test.ts` 扫描 `market/` 时排除构建产物目录 `dist`。
+- Switch startup to local-first non-blocking city entry via `bootCity` (validating `pol-city` in the background and silently reloading only if the city DID changes), and defer Service Worker registration until `1500ms` after mount; exclude `/market/*.js` and large on-demand viewer chunks from `sw.js` precaching, cap precache concurrency at `4`, and reuse browser HTTP cache for content-hashed static assets; exclude the `dist` build directory when `shell-reserved-names.test.ts` scans `market/`.
 
 ## 0.6.94 — 2026-11-25
 
-- `sw.js` 为 `keepRelease()` 增加单飞去重与 8 并发限流，避免多标签页或新版发布时瞬时并发拉取数百个静态资源冲垮代理连接池；导航响应仅在 `Content-Type` 为 `text/html` 时写入 `"/"` 缓存，并在应用路由偶发收到非 HTML 响应时自动重拉或回退缓存页，防止原始 CSS/JS 直接渲染在页面上。
+- Add single-flight deduplication and an 8-request concurrency limit to `keepRelease()` in `sw.js` so multi-tab sessions or new releases do not overwhelm proxy connection pools with hundreds of simultaneous asset fetches; cache navigation responses under `"/"` only when `Content-Type` is `text/html`, and automatically refetch or fall back to the cached shell if an app route transiently receives a non-HTML response, preventing raw CSS/JS from rendering as page text.
 
 ## 0.6.93 — 2026-11-25
 
-- `shell-reserved-names.test.ts` 新增校验：确保 `market/*` 全部内置应用清单与 `SHIPPED_APPS` 一一对应。
+- Add an assertion in `shell-reserved-names.test.ts` verifying a one-to-one match between all built-in app manifests under `market/*` and `SHIPPED_APPS`.
 
 ## 0.6.92 — 2026-11-25
 
-- 页面启动模块表加入 `@pol/app-pod`（Pod 个人数据舱）。
+- Add `@pol/app-pod` (personal Pod) to the page startup module table.
 
 ## 0.6.91 — 2026-11-25
 
-- `data-health` 改为固定挂载设备级持久化存储 `pol-data:device:health`，彻底与 `did:zu` 账户登录/退出解耦；`index.html` 对非首页应用深度链接首帧直接铺深浅主题底色消除蓝天渐变闪烁，并为 `/health` 提供独立的 `health.webmanifest` 与主屏幕标题。
+- Mount `data-health` onto fixed device-scoped persistent storage `pol-data:device:health`, decoupling it completely from `did:zu` account sign-in and sign-out; paint the current light/dark theme background on the first frame of non-root app deep links in `index.html` to eliminate blue-sky gradient flashes, and provide a dedicated `health.webmanifest` and home-screen title for `/health`.
 
 ## 0.6.90 — 2026-11-24
 
-- 删除载体里的 `src/landing.ts`，`index.html` 与 `src/main.ts` 改为引入 `@pol/landing`（`@pol/landing/boot` 启动落地页、`setBootProgress` 回报启动进度），移除 `check-ui-exempt.json` 中 `landing.ts` 的两条豁免（zumind 0170）。
-- 开机的性能标记从 `sibian:boot` 改为 `pol:boot`；`shell-words.test.ts` 改听 `pol:l10n`、语言钉在 `pol.langs`（zumind 0170）。
-- 身份流程子页（`/new`、`/receive`、`/recover`、`/give`、`/link`、`/login`）与同标签页账户切换/退出重载（`pol:quiet-boot`）首帧直接铺与当前深浅主题一致的底色，跳过竹蜻蜓开屏动画并在页面就绪后立即淡出。
+- Remove host-local `src/landing.ts` and import `@pol/landing` in `index.html` and `src/main.ts` (`@pol/landing/boot` to start the landing screen and `setBootProgress` to report startup progress), dropping the two `landing.ts` exemptions from `check-ui-exempt.json` (zumind 0170).
+- Rename the startup performance mark from `sibian:boot` to `pol:boot`; update `shell-words.test.ts` to listen for `pol:l10n` and store language preferences under `pol.langs` (zumind 0170).
+- Paint the active light/dark theme background on the first frame for identity flow subpages (`/new`, `/receive`, `/recover`, `/give`, `/link`, `/login`) and same-tab account switch/sign-out reloads (`pol:quiet-boot`), skipping the bamboo-dragonfly splash animation and fading out immediately once ready.
 
 ## 0.6.89 — 2026-11-24
 
-- 启动前按当前激活账户 `did` 解析隔离的本地存储作用域（`@pol/ui-identity/start`）：每个登录账户挂载独立的 `pol-records:<did>`、`pol-files:<did>`、`pol-data:<did>`、`pol.apps:<did>` 与 `pol.places:<did>`；退出登录处于未登录态时全部使用干净内存空间，模拟新用户的默认桌面视角。
+- Resolve isolated local storage scopes per active account `did` before boot (`@pol/ui-identity/start`): each signed-in account mounts dedicated `pol-records:<did>`, `pol-files:<did>`, `pol-data:<did>`, `pol.apps:<did>`, and `pol.places:<did>` stores, while signed-out sessions run against clean in-memory stores to mirror a fresh user's default desk view.
 
 ## 0.6.88 — 2026-11-24
 
-- 修复无 2D 画布上下文环境（如测试 DOM）下落地页 `run()` 过早返回、未安装 `watchExit` 的问题；缺上下文时推迟到 `draw()` 内优雅退出。
+- Fix landing screen `run()` returning early without installing `watchExit` in environments lacking a 2D canvas context (such as test DOMs); defer graceful exit into `draw()` when no context is available.
 
 ## 0.6.87 — 2026-11-24
 
-- 清理落地页脚本中的非空断言、未使用捕获变量与测试中已失效的 `@ts-expect-error`。
+- Clean up non-null assertions and unused catch bindings in the landing script along with stale `@ts-expect-error` directives in tests.
 
 ## 0.6.86 — 2026-11-24
 
-- 设备模块表改从 `@pol/bundle-device/modules` 引入；同步测试路径。行为不变。
+- Import the device module table from `@pol/bundle-device/modules` and update test paths accordingly; no behavior change.
 
 ## 0.6.85 — 2026-11-24
 
-- 语言、词典与权限文案改从 `@pol/locale` 引入；行为不变。
+- Import locales, dictionaries, and permission copy from `@pol/locale`; no behavior change.
 
 ## 0.6.84 — 2026-11-22
 
-- 打开 /@名字 时，页面一出来就是纸色，不先闪一下天空和海（index.html 里一行脚本，在任何模块之前）。
+- Paint paper background immediately when opening `/@handle` instead of briefly flashing sky and sea (via a one-line inline script in `index.html` ahead of all modules).
 
 ## 0.6.83 — 2026-11-22
 
-- 打开一个人的网站（/@名字）时不放城的降落动画，只铺一层纸色，网站出来就淡出。
+- Skip the city landing animation when opening a personal site (`/@handle`), showing a solid paper backdrop that fades out once the site renders.
 
 ## 0.6.82 — 2026-11-22
 
-- 从 V0.2 接手的那一次，service worker 把当时开着的页面当场重新载入成 V0.3（负责人 2026-11-21：「切换后…让旧页面立刻刷新」，同意的做法）：接手时找到了 V0.2 的版本缓存，就说明开着的是 V0.2 的页面，它们的每个请求主机都答 410，又不会在有人用的时候自己重载；V0.3 以后自己的新版本照旧由页面挑安静的时候载入。
+- On the one-time handoff from V0.2, have the service worker immediately reload open tabs onto V0.3 (per lead approval on 2026-11-21 to refresh legacy pages immediately after cutover): detecting V0.2 version caches during activation identifies open V0.2 pages whose requests all receive HTTP 410 from the host and would otherwise never self-reload while in use; subsequent V0.3 updates continue reloading quietly during idle moments as usual.
 
 ## 0.6.81 — 2026-11-21
 
-- 加城的状态的设计稿 `design/city-status.html`（Fable 5.2 画）：顶栏、顶栏下那条线、桌面的城名按钮怎么说断网、同步、发送、更新于几点；可播放的演示、每种状态的样子、两种宽度和明暗、实现说明、新句子和请负责人定的几件。只给人看，不进页面的构建。
+- Add city status design spec `design/city-status.html` (authored by Fable 5.2): covers how the top bar, sub-bar line, and desk city-name button communicate offline, syncing, sending, and last-updated timestamps, complete with interactive demos, per-state visuals, narrow/wide and light/dark variants, implementation notes, new strings, and open product questions. Reference-only; excluded from production builds.
 
 ## 0.6.80 — 2026-11-21
 
-- 测试：保留名的测试里，设置、日志的地址由它们自己的行登记，测试带上这两行的代码（`shell-reserved-names.test.ts`）。
+- Tests: include the Settings and Log plugin entries in `shell-reserved-names.test.ts` now that each registers its own routes.
 
 ## 0.6.79 — 2026-11-21
 
-- 测试：升级两个地址的测试搬到 `packages/upgrade`（`test/client/page.test.tsx`），地址现在由升级自己登记。
+- Tests: move the two upgrade route tests to `packages/upgrade` (`test/client/page.test.tsx`), where those routes are now self-registered.
 
 ## 0.6.78 — 2026-11-21
 
-- 「园地」改名为「花园」（负责人 2026-11-21：「园地应用，改名为：花园」）：界面上的字、说明和注释都改了。
+- Rename the `"Homestead"` app to `"Garden"` (per lead decision on 2026-11-21) across UI copy, descriptions, and doc comments.
 
 ## 0.6.77 — 2026-11-21
 
-- 主机没回答 `pol-city`、这台设备又没记过城时，页面不再退到写死的开发用城（`did:zu:q4cm…`，哪里都没有登记），而是隔一会儿再问，问到了才启动（`@pol/ui-city` 的 `start.ts`）。2026-11-21 演练时，主机为导入重启的那一秒打开 `/upgrade` 的人，升级关联签给了那座假城，一直等不到本城确认。构建出来的页面只在设了 `VITE_CITY` 时才有备用的城。
+- When `pol-city` does not respond and the device has no remembered city, retry until the host answers instead of falling back to a hardcoded dev city (`did:zu:q4cm…`, unregistered everywhere) before booting (`start.ts` in `@pol/ui-city`). During the 2026-11-21 rehearsal, visitors opening `/upgrade` during the one-second host import restart signed their upgrade link to that placeholder city and waited indefinitely for confirmation. Production builds now include a fallback city only when `VITE_CITY` is explicitly set.
 
 ## 0.6.76 — 2026-11-21
 
-- 工坊应用的样稿页（`design/market-ui.html`）不再链 `src/` 里已经没有的两张样式表，改由它的模块引入 `@pol/ui-theme/tokens.css` 和 `@pol/ui` 的 `src/tree/kit.css`。
-- 删掉 `src/city.css`（搬进 `@pol/ui-city`）：`src/` 不再有样式表，`index.html` 不链样式表，只留落地页内联的那一段；它给落地页那一行字补上 `line-height: 1.6`，那是原来的样式表在脚本之前就给它的，所以落地页在 React 起来之前的样子不变。
-- 删掉 `src/kit.css`：别人发布的应用的数据树的样子在 `@pol/ui` 的 `src/tree/kit.css`；`index.html` 少一张样式表。
-- 删掉 `src/desk.css`：外壳的页和顶栏的样子在 `@pol/ui-kit/page-bar.css`，手写页的盒子在 `@pol/ui` 的 `dom-page.css`，保存恢复密钥的卡片暂在 `@pol/ui-desk`；`index.html` 少一张样式表。
-- 删掉 `src/style.css`：底样式和外壳给每一页的在 `@pol/ui-layout`，弹纸在 `@pol/ui`，日志的列表在 `@pol/ui-notes`，工坊设计加的几条在 `@pol/ui-kit` 和 `@pol/app-workshop`，没人用的（`.box`、`.sheet-dim`、设置旧导航的 `.snav a`）删掉；`index.html` 少一张样式表。
-- 删掉 `src/kiln.css`：几个包共用的设计类在 `@pol/ui-kit/kiln.css`，只有工坊、出品画的在它们自己的样式里，没人画的（截图条、选择框、样例的设置页和选择行、`.count`、`.tag.gray`/`.yellow`、`.item.fold`、`textarea.code`、`.top h1`，和被 `style.css` 的同名规则盖住的 `.ok`）删掉；`index.html` 少一张样式表。
-- `kiln.css`、`style.css` 里给普通元素的底样式搬进 `@pol/ui-layout` 的 `base.css`。
-- 删掉 `src/tokens.css`，`kiln.css`、`style.css` 里给 `:root` 的变量、明暗和字体也拿走：都在 `@pol/ui-theme` 的 `tokens.css` 里，由它的行引入；`index.html` 少一张样式表。
-- `src/` 的几张样式表就地分进层叠层（`@layer tokens, base, v02, parts`）：设计变量在 `tokens`，给普通元素的底样式在 `base`，类的规则在 `parts`；各包自己的样式不在层里，所以不论样式表到达的先后都压过这些，和它们在 `index.html` 最先加载时一样。是搬进各包之前的一步，每一屏的计算样式逐项不变（对照 264 张截图）。`desk.css` 里桌面给卡片让位的一条留在层外，靠权重压过桌面自己的间距。
-- 删掉没人用的 `src/passport.css`（1511 行，护照现在画 `.ppf`、`.pf-*`，样式在 `@pol/app-passport` 里；`.pp-*` 没有任何代码再画）和 `style.css` 里同样只给 `.pp-*` 的几条，`index.html` 少一张样式表。
+- Update the Workshop app prototype page (`design/market-ui.html`) to stop linking two removed `src/` stylesheets and instead import `@pol/ui-theme/tokens.css` and `@pol/ui`'s `src/tree/kit.css` from its module.
+- Remove `src/city.css` (moved into `@pol/ui-city`): `src/` no longer contains any stylesheets and `index.html` links none, keeping only the inline landing-screen block with `line-height: 1.6` restored on the landing text line so pre-React appearance stays identical.
+- Remove `src/kit.css`: third-party app view-tree styles now live in `@pol/ui`'s `src/tree/kit.css`, removing one stylesheet from `index.html`.
+- Remove `src/desk.css`: shell page and top-bar styles live in `@pol/ui-kit/page-bar.css`, handwritten page wrappers in `@pol/ui`'s `dom-page.css`, and the recovery-key reminder card temporarily in `@pol/ui-desk`, removing one stylesheet from `index.html`.
+- Remove `src/style.css`: base and per-page shell styles move to `@pol/ui-layout`, bottom sheets to `@pol/ui`, note lists to `@pol/ui-notes`, and Workshop design additions to `@pol/ui-kit` and `@pol/app-workshop`, while dead selectors (`.box`, `.sheet-dim`, legacy settings nav `.snav a`) are deleted, removing one stylesheet from `index.html`.
+- Remove `src/kiln.css`: shared design classes move to `@pol/ui-kit/kiln.css`, Workshop- and Publish-only rules move into their own packages, and unused rules (screenshot strip, checkboxes, sample settings/select rows, `.count`, `.tag.gray`/`.yellow`, `.item.fold`, `textarea.code`, `.top h1`, and `.ok` shadowed by `style.css`) are deleted, removing one stylesheet from `index.html`.
+- Move element-level base rules from `kiln.css` and `style.css` into `base.css` in `@pol/ui-layout`.
+- Remove `src/tokens.css` along with `:root` custom properties, color-scheme rules, and font declarations from `kiln.css` and `style.css`: all now live in `@pol/ui-theme`'s `tokens.css` imported by its plugin entry, removing one stylesheet from `index.html`.
+- Partition the remaining `src/` stylesheets in place into CSS cascade layers (`@layer tokens, base, v02, parts`) — design tokens in `tokens`, element defaults in `base`, and class rules in `parts` — while per-package stylesheets stay unlayered so they override base rules regardless of load order just as when `index.html` loaded first; verified zero computed-style diffs across 264 screenshots prior to package extraction. Keep the single `desk.css` card-clearance rule unlayered so its specificity still overrides desk spacing.
+- Remove unused `src/passport.css` (1,511 lines; Passport now renders `.ppf` and `.pf-*` styled inside `@pol/app-passport`, with nothing rendering `.pp-*`) along with `.pp-*`-only rules in `style.css`, removing one stylesheet from `index.html`.
 
 ## 0.6.66 — 2026-11-21
 
-- 测试里语言的模块跟着搬到 `packages/ui/src/locale/`；`shell-words.test.ts` 改听 `sibian:l10n`（`@pol/ui` 的 `onWords` 删了），「同样的话再选一次不重画」那一条随它去掉。构建时语言包分块的路径改成 `/locale/l10n/`。删掉开发用的样稿页 `design/market-ui.{html,ts}`：它用内核的 `renderView` 画每个工坊应用的数据树，现在应用交模型，只剩健康画得出来。
+- Update test locale imports after moving locale modules to `packages/ui/src/locale/`; switch `shell-words.test.ts` to listen for `sibian:l10n` (`onWords` in `@pol/ui` was removed) and drop the redundant re-selecting-same-locale no-op test. Change built locale chunk paths to `/locale/l10n/`. Delete the dev prototype `design/market-ui.{html,ts}`, which used kernel `renderView` on Workshop app trees now migrated to models (leaving only Health renderable there).
 
 ## 0.6.65 — 2026-11-21
 
-- `city.css` 删掉类名 `net` 的规则：要联网的按钮都读 `useLink` 了。只剩记录上的「未发送」标记，靠 `<html data-link>`、`data-held`。
+- Remove `.net` rules from `city.css` now that network-dependent buttons read `useLink`, leaving only the record `"Unsent"` badge driven by `<html data-link>` and `data-held`.
 
 ## 0.6.63 — 2026-11-21
 
-- `desk.css` 删掉只给手写的页的盒子（`.dom-page`）的两条规则（铺满窗口、顶栏的上边距）：过渡组件 `DomPage` 已删，React 画的页由 `@pol/ui-kit` 的 `page-bar.css` 铺满窗口。
-- 测试跟着身份各页的重写改：`test/shell-words.test.ts` 不再画身份的手写页（它们的英文在 `@pol/ui-identity` 的 `test/words.test.tsx`），`test/upgrade-page.test.ts` 去掉读 `pages.ts` 源码的两条（桌面和登录通到升级页、恢复密钥回到升级页，改在 `@pol/ui-identity` 的 `test/client.test.tsx` 里经界面插件测）。
+- Remove the two `.dom-page` rules (viewport fill and top-bar margin) from `desk.css` following removal of the transitional `DomPage` wrapper; React-rendered pages fill the viewport via `page-bar.css` in `@pol/ui-kit`.
+- Update tests for the rewritten identity pages: `test/shell-words.test.ts` no longer renders handwritten identity pages (their English copy is tested in `@pol/ui-identity`'s `test/words.test.tsx`), and `test/upgrade-page.test.ts` drops two source-text checks against `pages.ts` (desk/login links to upgrade and recovery-key return to upgrade are now tested through the UI plugin in `@pol/ui-identity`'s `test/client.test.tsx`).
 
 ## 0.6.62 — 2026-11-21
 
-- `src/kiln.css` 里只有工坊在用的样式搬进 `packages/app-workshop`，没人用的样式（样稿的窗口、截图条、设置页的样例表格和卡片、待定一栏等）删掉；工坊的页键是 `workshop`。
+- Move Workshop-only styles from `src/kiln.css` into `packages/app-workshop` and delete unused prototype rules (mockup window, screenshot strip, sample settings tables/cards, pending column, etc.); Workshop's page key is `workshop`.
 
 ## 0.6.61 — 2026-11-21
 
-- `desk.css` 里只有桌面用的规则（`#desk` 下的顶栏、磁贴、`home.apps`，和 `#app:has(… #desk)`）搬进 `@pol/ui-desk` 的界面，由它自己 `import`；留下保存恢复密钥的卡片和 V0.2 的顶栏、页面框的规则，它们还被别的页用。`:root` 上只给桌面用的 `--gap`、`--r` 跟着挪到 `#desk` 上。
+- Move desk-only rules from `desk.css` (top bar under `#desk`, tiles, `home.apps`, and `#app:has(… #desk)`) into `@pol/ui-desk` for self-import, retaining the recovery-key reminder card and shared V0.2 top-bar/frame rules still used by other pages; scope `--gap` and `--r` from `:root` onto `#desk`.
 
 ## 0.6.60 — 2026-11-21
 
-- 落地页的应用底色表 `COLORS` 去掉友人：负责人 2026-11-21 定友人不做了（zumind 0167），`/friends` 现在是「找不到这一页」，不铺友人的底色。
+- Drop Friends from the landing-screen app background map `COLORS`: Friends was discontinued on 2026-11-21 (zumind 0167), so `/friends` renders page-not-found without a custom app backdrop.
 
 ## 0.6.59 — 2026-11-21
 
-- `city.css` 只剩记录上的「未发送」标记和类名 `net` 的规则（还没迁的部分靠 `<html data-link>`）；`net` 的按钮离线时 `pointer-events: none`，代替删掉的全局点击拦截。城自己的样式搬进 `@pol/ui-city` 的 `src/client/city.css`。
+- Trim `city.css` down to the record `"Unsent"` badge and `.net` rules (for unmigrated elements reading `<html data-link>`), setting `pointer-events: none` on `.net` buttons while offline in place of the removed global click interceptor; move city-specific styles into `src/client/city.css` in `@pol/ui-city`.
 
 ## 0.6.58 — 2026-11-21
 
-- 出品的样式 `src/push.css` 搬进 `@pol/app-push` 的界面插件（`src/client/push.css`，页面自己 `import`），`index.html` 不再加载它。
+- Move Publish styles from `src/push.css` into the `@pol/app-push` UI plugin (`src/client/push.css`, imported directly by the page) and stop loading it from `index.html`.
 
 ## 0.6.57 — 2026-11-21
 
-- `city.css`：城名旁的「身份未注册」和城的面板里那一行（`.city-sheet-note.held`）是可以按的样子，后者也是红色。
+- `city.css`: style `"Identity unregistered"` next to the city name and the matching row in the city sheet (`.city-sheet-note.held`) as interactive buttons, coloring the latter red as well.
 
 ## 0.6.56 — 2026-11-21
 
-- `city.css`：城名旁的字多一种红色的（`.city-word.bad`，「身份未注册」）；`<html data-held>` 时记录上的标记显示「未发送」，和离线时一样。
+- `city.css`: add an error-red variant next to the city name (`.city-word.bad` for `"Identity unregistered"`), and show `"Unsent"` on record badges when `<html data-held>` is set just like when offline.
 
 ## 0.6.55 — 2026-11-21
 
-- 去掉 `desk.css` 里欢迎层（`.welcome`）的样式和测试 `test/welcome-layer.test.ts`：没有身份的人不再看到盖住整页的欢迎层（`ui-identity` 改成需要时才问）。`test/upgrade-page.test.ts` 改读 `toUpgrade`。
+- Remove `.welcome` overlay styles from `desk.css` along with `test/welcome-layer.test.ts`: signed-out visitors no longer see a full-page welcome overlay (`ui-identity` now prompts on demand). Update `test/upgrade-page.test.ts` to read `toUpgrade`.
 
 ## 0.6.54 — 2026-11-20
 
-- `src/main.ts` 只剩启动（约 150 行）：锁住页面、找出显示哪座城、起 `page` profile，最后照 dsh 的启动 `ctx.inject(["uiRenderer"], …mount(#app))` 把渲染器挂上 `<main id="app">`，整页是一棵 React 树（P1b，zumind 0160）。外壳手写 DOM 的各页原样搬进 `packages/client/` 的 `ui-identity`（身份各页、钥匙、升级接续、存储保留）、`ui-desk`（桌面、磁贴）、`ui-notes`（日志、找不到的页）、`ui-city`（城的面板、状态、顶栏、城的列表），设置、升级、护照、工坊、出品、`/@名字`、应用的数据树页搬进 `@pol/ui` 的 `src/pages/`；`identity/`、`shell/`、`city-status.ts`、`notes.ts`、`keys.ts` 和它们的测试跟着走。九处「整页重画」改成只让那一页重画。
-- `desk.css`：`#app:has(> #desk)` 这类子选择器改成认 `.dom-page`（手写的页外面有一层不占位置的盒子），顶栏 `.dom-page > .v2bar`；宽页由布局标在 `.pol-page[data-wide]` 上（`style.css`），`#app:focus` 挪成布局的 `.pol-page:focus`。样子不变。
-- `config.ts` 去掉 `NOTE_TYPE`（在 `ui-notes`）。测试：`shell-reserved-names` 从起好的 `page` profile 读登记的页；`upgrade-page` 经 `ctx.layout.entriesAt` 核对 `/upgrade`、`/upgrade/key`；`shell-words` 改读搬走以后的文件。
+- Slim `src/main.ts` down to startup (~150 lines): lock down the environment, resolve the displayed city, start the `page` profile, and mount the renderer onto `<main id="app">` via `ctx.inject(["uiRenderer"], …mount(#app))` following `dsh`, turning the entire page into a single React tree (P1b, zumind 0160). Move handwritten shell DOM pages as-is into `packages/client/` packages — `ui-identity` (identity flows, keys, upgrade handoff, persistent storage), `ui-desk` (desk and tiles), `ui-notes` (notes and not-found page), and `ui-city` (city sheet, status, top bar, city list) — while Settings, Upgrade, Passport, Workshop, Publish, `/@handle`, and app view-tree pages move into `src/pages/` in `@pol/ui`, taking `identity/`, `shell/`, `city-status.ts`, `notes.ts`, `keys.ts`, and their tests along. Replace nine full-page redraws with targeted per-page re-renders.
+- `desk.css`: update child selectors like `#app:has(> #desk)` to match `.dom-page` (the layout-neutral wrapper around handwritten pages) and `.dom-page > .v2bar`; mark wide pages via `.pol-page[data-wide]` in `style.css` and move `#app:focus` to `.pol-page:focus` with unchanged visuals.
+- Drop `NOTE_TYPE` from `config.ts` (now in `ui-notes`). Update tests: `shell-reserved-names` reads registered routes from a running `page` profile, `upgrade-page` checks `/upgrade` and `/upgrade/key` via `ctx.layout.entriesAt`, and `shell-words` reads from the relocated files.
 
 ## 0.6.53 — 2026-11-20
 
-- 加载页不再只靠动画帧让开：`src/landing.ts` 的 `watchExit` 每 250 毫秒按钟问一次（`leaveByClock`），页面画好（或 pol 报没起来）以后，一秒没有帧就让开，有帧也最多再留四秒；有帧时照旧由帧画完落地。浏览器在后台的标签页、被遮住的窗口、Claude 应用的内置浏览器里会停发动画帧，计时器照走：负责人在内置浏览器里切换城时，桌面 2.7 秒已经画好，加载页停在半空，到 39 秒第一次来帧才落地。`quiet`（只铺底色）和 `run`（降落）两条出路都接上，帧和钟谁先判到谁做，只做一次。测试 `test/landing-exit.test.ts`。
+- Stop relying solely on `requestAnimationFrame` to dismiss the loading screen: `watchExit` in `src/landing.ts` polls every 250 ms via `leaveByClock`, dismissing after 1 s without animation frames once the page has rendered (or `pol` reports startup failure), and capping remaining frame-driven exit time at 4 s while still letting active animation frames complete the landing smoothly. Background tabs, occluded windows, and embedded webviews (such as Claude's in-app browser, where switching cities rendered the desk in 2.7 s but left the landing screen suspended mid-air until the first frame arrived at 39 s) throttle animation frames while keeping timers running. Wire both `quiet` (solid backdrop) and `run` (landing animation) exit paths so whichever trigger fires first runs exactly once; covered by `test/landing-exit.test.ts`.
 
 ## 0.6.52 — 2026-11-20
 
-- 欢迎层（没有身份时盖在桌面上的那一层）压到加载页下面：`desk.css` 的 `.welcome` 从 `z-index: 45` 改成 35，加载页是 40。原来页面一画好，欢迎卡就浮在还在降落的加载页上；现在加载页先落地、淡出，淡出后才露出欢迎层，和 `landing.ts` 里「没有开户层，这一页先落地让开」一致。去掉 `html[data-landing-night="true"] .welcome` 那一套夜色：它只为欢迎层盖在夜里的加载页上而设，现在欢迎层用桌面的颜色，免得加载页淡出时换一次色。测试 `test/welcome-layer.test.ts` 看住这两条。
+- Place the signed-out welcome overlay underneath the loading screen by lowering `.welcome` in `desk.css` from `z-index: 45` to `35` (below the loading screen at `40`). Previously, the welcome card popped over the descending loading animation as soon as the desk rendered; now the loading screen lands and fades out first to reveal the welcome layer, matching `landing.ts`'s assumption. Remove the `html[data-landing-night="true"] .welcome` night-palette overrides so the welcome layer uses standard desk colors without shifting tint as the loading screen fades. Covered by `test/welcome-layer.test.ts`.
 
 ## 0.6.51 — 2026-11-20
 
-- 「保存到密码管理器」改成提交一张真表单（用户名是 DID，密码是恢复密钥），提交后进入核对那一屏：浏览器在带密码的表单提交并离开页面时才问要不要存，Safari、Chrome 和 macOS「密码」都一样。以前调 `navigator.credentials.store`，Chrome 里它不出错就算成功、不一定弹窗，页面却说「已保存到密码管理器」；现在页面不再替人说存好了，核对那一步才算。存进密码管理器的账号一律是 DID，不再用名字（负责人 2026-11-20）。
+- Rework `"Save to password manager"` to submit a real `<form>` (username = DID, password = recovery key) before advancing to the verification step: Safari, Chrome, and macOS Passwords reliably offer to save credentials on password-form submission plus navigation, whereas `navigator.credentials.store` in Chrome resolves silently without guaranteeing a prompt while the UI prematurely claimed `"Saved to password manager"`. Always store the DID (never the handle) as the password-manager username (per lead decision on 2026-11-20), and count the key as saved only after verification succeeds.
 
 ## 0.6.50 — 2026-11-20
 
-- 模块表加上 `@pol/bundle-page/modules` 的界面插件（P0b）。
+- Add `@pol/bundle-page/modules` UI plugins to the module table (P0b).
 
 ## 0.6.49 — 2026-11-20
 
-- 外壳不再自己管地址：路由表改成向 `ctx.layout` 登记（`src/shell/own-pages.ts`，一页一个键），`route()` 听 `ctx.layout` 的源、按它答的键画页；`go()`、`here()`、同源链接的拦截、`popstate`、`#/…` 和 V0.2 的旧地址、`/app/<ID>` 换短名、城的前缀都交给 `ctx.layout`。页面的样子和行为不变：仍由 `main.ts` 手写 DOM 画，标题、焦点、朗读、后退的滚动位置照旧在这里。另一座城的页面上，旧地址和邀请的地址现在也认得（以前带前缀的地址不换算）。`routes.ts`、`shell/addresses.ts`、`shell/back.ts`、`shell/place.ts` 和它们的测试搬进 `@pol/ui-layout`；`icons.ts`、`art.ts` 和放 sprite 的三行搬进 `@pol/ui-theme`。模块表改用 `@pol/bundle-page/modules` 的 `pageModules`。保留名的测试改成从 `ctx.layout` 的登记表读。
+- Delegate URL routing from the shell to `ctx.layout`: register shell routes in `src/shell/own-pages.ts` (one key per page) and drive `route()` from `ctx.layout`'s reactive source; hand off `go()`, `here()`, same-origin link interception, `popstate`, legacy `#/…` and V0.2 URLs, `/app/<ID>` short-name rewriting, and city path prefixes to `ctx.layout`. Visuals and behavior stay unchanged — `main.ts` still renders handwritten DOM and manages document title, focus, live announcements, and back-navigation scroll restoration — while legacy and invite URLs now also resolve under foreign-city path prefixes. Move `routes.ts`, `shell/addresses.ts`, `shell/back.ts`, `shell/place.ts`, and their tests into `@pol/ui-layout`, move `icons.ts`, `art.ts`, and sprite injection into `@pol/ui-theme`, switch the module table to `pageModules` from `@pol/bundle-page/modules`, and read reserved-name test routes from `ctx.layout`.
 
 ## 0.6.47 — 2026-11-20
 
-- 升级的页面换成升级插件自己的视图（`@pol/upgrade/client`）：`main.ts` 加 `upgradePage`（和 `hallPage` 同形，`ui.surface("upgrade", …)`）和路由 `/upgrade`、`/upgrade/key`；欢迎页在钥匙库里有旧身份时把地址换成 `/upgrade`，不再自己画延续页（从那一页点「返回桌面」回来的人看到普通的欢迎页）；登录页多第三项「我有旧版的恢复密钥 / 从旧版迁移身份」，到 `/upgrade/key`；恢复密钥三屏从升级的页面进来的，存完回到 `/upgrade`。后三处只在升级那一行交出页面时才有。
-- 删掉 `identity/continue-page.ts` 和它的测试、`identity/wire.ts` 的 `continueWith`：「在护照里申请入城时直接准入」「去护照入城」两句随它没有了（现在是设备自己申请）。`test/upgrade-page.test.ts` 卡住上面几处。
+- Replace the shell upgrade page with the upgrade plugin's own view (`@pol/upgrade/client`): add `upgradePage` in `main.ts` (matching `hallPage` via `ui.surface("upgrade", …)`) along with routes `/upgrade` and `/upgrade/key`; redirect the welcome view to `/upgrade` when legacy keys exist in the keystore instead of rendering a custom continuity page (clicking `"Back to desk"` from there shows the normal welcome screen); add a third sign-in option `"I have a legacy recovery key / Migrate identity from an older version"` pointing to `/upgrade/key`; and return the three-step recovery-key flow back to `/upgrade` when entered from upgrade. The last three behaviors activate only when the upgrade plugin provides its view.
+- Delete `identity/continue-page.ts` and its tests along with `continueWith` in `identity/wire.ts`, retiring `"Auto-admitted when applying in Passport"` and `"Go to Passport to join"` now that devices submit admission automatically; guarded by `test/upgrade-page.test.ts`.
 
-- 页面把身份交给签名服务时带上开封钥匙（`identityOf`），并告诉 `roster` 行这页是哪座城的名册：在一台设备上装、卸、停用应用，本人的其他设备跟着变（zumind 0163）。
+- Pass the self-sealing key (`identityOf`) when handing an identity to the signing service, and configure the `roster` entry with the displayed city's app roster so installing, uninstalling, or disabling an app on one device syncs across the user's other devices (zumind 0163).
 
 ## 0.6.46 — 2026-11-20
 
-- 找旧身份、判断去向搬进 `@pol/upgrade`（`identity/old.ts`、`identity/continuity.ts` 和它的测试）；`identity/wire.ts` 只剩把身份这一侧（目录、本站的钥匙库）和应用名册交给升级的步骤表。延续页改走步骤表（`continueWith`）：升级以后入城申请、旧短名、重签都在后台自己做，每次打开页面接着做（原来的 `catchUpAll` 去掉）。城已经把旧身份连到别的钥匙的 DID 上时（`taken`）什么都不建，先用「已在别的设备上升级过…请使用恢复密钥登录，或从已登录的设备连接」那一句；没有名字又取不回旧短名的人，「进入桌面」先到取句柄的那一页。
+- Move legacy identity discovery and routing logic (`identity/old.ts`, `identity/continuity.ts`, and tests) into `@pol/upgrade`, leaving `identity/wire.ts` solely to wire local identity dependencies (directory, origin keystore) and the app roster into the upgrade step runner. Switch the continuity flow (`continueWith`) to the step runner so post-upgrade admission requests, legacy short-name claims, and record re-signing run automatically in the background and resume across page loads (replacing `catchUpAll`). When the city has already linked the legacy identity to a different key's DID (`taken`), create nothing and show `"Already upgraded on another device… Sign in with your recovery key or link from a signed-in device"`; users without a name who cannot reclaim their legacy handle are routed to handle selection upon clicking `"Enter desk"`.
 
 ## 0.6.45 — 2026-11-20
 
-- 页面起 profile `page`，不再自己插 `ui` 一行；模块表加上 `@pol/ui/modules` 的 `uiModules`。设置里的身份一节经 `ctx.views.show` 交出（pol 原来的插槽服务改名 `views`）。
+- Start the `page` profile instead of manually injecting a `ui` entry, add `uiModules` from `@pol/ui/modules` to the module table, and expose the Settings identity section via `ctx.views.show` (renamed from `pol`'s former `slots` service).
 
 ## 0.6.44 — 2026-11-20
 
-- 页面在配置里直接告诉 `sync` 它管显示的那座城，不等城的服务起来（设备 0.3.26 的修复的另一半）。
+- Pass the displayed city directly in `sync`'s startup config rather than waiting for the city service to settle (the web counterpart to the `@pol/device` 0.3.26 fix).
 
 ## 0.6.43 — 2026-11-20
 
-- 园地算 V0.2 的默认应用（`V02_DEFAULTS`），和它清单上的 `default` 一致。
+- Include Garden in `V02_DEFAULTS` to match `default` in its manifest.
 
 ## 0.6.42 — 2026-11-20
 
-- 登录照 Signal 分两项平铺：「我可以用已登录的设备」（扫码，不停用别的设备）、「我无法用已登录的设备」（恢复密钥）；页脚「还没有身份？新建身份」。扫码页（`/receive/scan`）下写三步；恢复密钥页（`/recover`）标题「输入你的恢复密钥」，账号也收城里的名字。去掉「用其他城的身份登录…」：一个网页里换城以后用不上（zumind 0157）。
-- 新建身份要填句柄（城里的名字，`garden/name`，访客也能取，zumind 0161）：边输边查能不能用，建好身份后签名字、等主机答复；之后进 `/new/key` 三屏保存恢复密钥（说明 → 显示 → 粘贴整把确认，照 Signal），中途离开，桌面底部的卡片照旧。
-- 栏下的线：「正在载入 x/y」改为「同步中」，2px 的线上两道光相向而行；记录在路上时一道光走向城；首次同步完变绿一下就消失；离线时是不动的虚线。
-- 欢迎卡只说「这台设备上还没有身份。」；头像面板没有名字时显示身份号末 6 位（zumind 0156）。
+- Split sign-in into two Signal-style side-by-side options: `"I have access to a signed-in device"` (QR scan without revoking other devices) and `"I don't have access to a signed-in device"` (recovery key), with footer `"No identity yet? Create identity"`. Show three steps below `/receive/scan`, title `/recover` as `"Enter your recovery key"` while accepting city handles as the account identifier, and drop `"Sign in with an identity from another city…"` now that city switching happens in-place within one web origin (zumind 0157).
+- Require choosing a city handle (`garden/name`, available to visitors as well; zumind 0161) during identity creation with live availability checks, signing the handle and awaiting host confirmation once the identity is created before entering the three-screen `/new/key` recovery-key backup flow (intro → reveal → paste full key to confirm, modeled after Signal); leaving mid-flow keeps the bottom reminder card on the desk.
+- Redesign the sub-bar activity line: replace `"Loading x/y"` with `"Syncing"` accompanied by two light pulses traveling toward each other along a 2px line, a single pulse moving toward the city while records are in flight, a brief green flash that fades upon initial sync completion, and a static dashed line when offline.
+- Simplify the welcome card to `"No identity on this device yet."` and display the last 6 characters of the DID in the avatar menu when no name is set (zumind 0156).
 
 ## 0.6.41 — 2026-11-20
 
-- 页面显示地址里的那座城（`/<句柄>/…` 或 `/did:zu:…/…`），经目录找到它的主机；城的面板列出这个网页记着的城、各写本人在那里是什么、有新动静的亮点，选一座就在本站换过去、重新降落；旧的 `pol.cities` 列表搬进 `places`（zumind 0157）。
+- Render whichever city appears in the URL path (`/<handle>/…` or `/did:zu:…/…`), resolving its host via the directory; list remembered cities in the city sheet alongside the user's standing in each and unread activity dots, switching and re-landing in-place when selected; migrate the legacy `pol.cities` list into `places` (zumind 0157).
 
 ## 0.6.40 — 2026-11-20
 
-- `/passport` 由 React 层画护照的新视图（一本横着翻的小册子）；没有这一层时照旧画原来的页。
+- Render the new horizontal booklet Passport view on `/passport` through the React layer when present, falling back to the legacy page otherwise.
 
 ## 0.6.39 — 2026-11-20
 
-- 确认恢复密钥已存好，只认完整的密钥（填入、粘贴或输入，空格和换行不计）；「只填最后 6 位」删掉，不带曲线前缀的也不再认（负责人 2026-11-20）。桌面的保存卡和设置「身份」的核对走同一个判断，提示改成「粘贴或输入完整的恢复密钥」，对不上仍写「恢复密钥不匹配」。
+- Require the full recovery key (autofilled, pasted, or typed, ignoring spaces and line breaks) when confirming backup, dropping `"last 6 characters"` matching and curve-prefix-less inputs (per lead decision on 2026-11-20). Unify verification between the desk reminder card and Settings → Identity with prompt `"Paste or enter your full recovery key"` and error `"Recovery key does not match"`.
 
 ## 0.6.38 — 2026-11-20
 
-- 首页和 V0.2 一样，外壳自己只放「护照」一格，去掉了「日志」「出品」两格：查验、导出记录的日志在 设置 → 日志，出品从工坊的「发布应用」进。被任命或卸任协调者、策展人、邀请人时，首页开着也马上多出或少掉那几格，不用离开再回来。
+- Match V0.2 on the home desk by keeping only the `"Passport"` built-in shell tile and removing the `"Log"` and `"Publish"` tiles (record verification/export lives under Settings → Log, and app publishing is reached via `"Publish app"` inside Workshop). Dynamically add or remove role-gated tiles while the desk is open whenever coordinator, curator, or inviter appointments change.
 
 ## 0.6.37 — 2026-11-20
 
-- 城的面板里「申请加入」按一下就提交申请，之后显示「申请已发送，等待协调者准入」，不会重复申请；城的简介显示在城名下面。日志没写过时说「暂无记录」。
+- Submit membership applications in a single tap on `"Apply to join"` inside the city sheet, updating to `"Application sent, awaiting coordinator admission"` to prevent duplicate submissions; show the city bio beneath the city name, and show `"No records yet"` when the log is empty.
 
 ## 0.6.36 — 2026-11-20
 
-- 城的面板和各处的时刻统一写法：中文里小时不补零（昨天 9:05）。
+- Standardize timestamp formatting across the city sheet and shell UI without zero-padding hours (e.g., `Yesterday 9:05`).
 
 ## 0.6.35 — 2026-11-20
 
-- 日志：页面重画不再丢掉正在写的那一条，读写改走 `notes.ts`。打开一个还没装的应用的链接，马上说「未安装此应用」，不再等十几秒；从那里去工坊装好后回到原来的链接。添加设备一律叫「连接新设备」（头像菜单、设置、交给新设备的页面）。头像、返回按钮有可读的名称。
+- Preserve in-progress draft text in Notes across page redraws by routing reads and writes through `notes.ts`. Immediately show `"App not installed"` when opening a link to an uninstalled app instead of waiting ~10+ seconds, returning to the original link once installed from Workshop. Standardize device-linking copy to `"Link new device"` across the avatar menu, Settings, and handoff screen, and add accessible labels to the avatar and back buttons.
 
 ## 0.6.34 — 2026-11-20
 
-- 护照的纪念章一行不再有边框和底色。
+- Remove the border and background fill from the commemorative badge row in Passport.
 
 ## 0.6.33 — 2026-11-20
 
-- 城的面板能按名字找城（zumind 0153）：那一栏输名字或网址；输名字时问目录旁边的城的索引（`<目录>/cities`，开发时 `:4103`），把找到的城列在下面，本城标成当前的，点一座就去；输网址照旧直接去；没找到说「未找到此城」；索引连不上时不列，网址照样能去。
+- Support searching cities by name in the city sheet (zumind 0153): typing a name queries the directory's city index (`<directory>/cities`, `:4103` in dev) and lists matching cities below with the current city badged for one-tap navigation, showing `"City not found"` when empty and silently hiding search results if the index is unreachable while keeping direct URL entry working as before.
 
 ## 0.6.32 — 2026-11-20
 
-- 桌面按每个应用清单的 `for`、`desk` 画磁贴（`shell/tiles.ts` 的 `hasTile`、`forSome`、`tileFor`），不再自己写死哪些应用只给管城的人、哪些不上桌面；规则和工坊共用 `@pol/device` 的 `forPerson`。
+- Drive desk tile visibility from each app manifest's `for` and `desk` fields (`hasTile`, `forSome`, `tileFor` in `shell/tiles.ts`) rather than hardcoding officer-only or hidden apps, sharing `@pol/device`'s `forPerson` rule with Workshop.
 
 ## 0.6.31 — 2026-11-19
 
-- 桌面不再放「设置」的格子：设置只从右上角头像打开的面板进，和 V0.2 一样（它的市政厅清单写的是 `desktop: false`）。面板里「设置」「扫码」两行前面加上齿轮和取景框两个图标（`src/icons.ts` 的 `i-gear`、`i-scan`）。
+- Remove the `"Settings"` tile from the desk so Settings is accessed exclusively from the top-right avatar menu as in V0.2 (`desktop: false` in the City Hall manifest), and add gear and viewfinder icons (`i-gear`, `i-scan` in `src/icons.ts`) beside `"Settings"` and `"Scan QR"` in that menu.
 
 ## 0.6.30 — 2026-11-19
 
-- 工坊卡片没有说明行时，标题和图标对齐。
+- Vertically align Workshop card titles with their icons when no description line is present.
 
 ## 0.6.29 — 2026-11-19
 
-- 装好的应用的地址用它的短名：`/health/add`，不再是 `/app/<ID>/add`（zumind 0151；负责人 2026-11-19：「用 ／health/add」）。`/app/<ID>/…` 照旧能打开，打开后地址换成短名的，后面的路径、查询串和 `#` 都留着；桌面的磁贴直接去短名地址。短名是保留名（`@pol/device` 的 `RESERVED_NAMES`）的应用留在 `/app/<ID>/…`。
-- 一台设备上两个应用同一个短名（发布者不同）：随 pol 发布的那个用短名，没有就用本城默认安装的那个；这样还分不出一个，就都在 `/app/<ID>/…`（负责人：「1. pol 自帶的優先 2. 城設的默認安裝優先 其他情况，两个都undefined。」）。
-- 新测试 `shell-reserved-names.test.ts`：外壳的路由、React 层接的 V0.2 页面、各台主机的 nginx 在页面以外回答的地址，第一段都要在保留名里；`market/` 里的应用都不用保留名。
+- Serve installed apps at their short-name URLs (`/health/add` instead of `/app/<ID>/add`; zumind 0151, per lead decision on 2026-11-19). Legacy `/app/<ID>/…` links still open and rewrite in place to the short-name URL while preserving subpaths, query strings, and hashes, and desk tiles link directly to short names; apps whose short name collides with `RESERVED_NAMES` in `@pol/device` remain under `/app/<ID>/…`.
+- Resolve short-name collisions across two installed apps from different publishers on one device by preferring (1) apps shipped with `pol`, then (2) city default-installed apps, falling back to `/app/<ID>/…` for both if still tied.
+- Add `shell-reserved-names.test.ts` verifying that first path segments of shell routes, React-rendered V0.2 pages, and non-SPA nginx host endpoints all appear in `RESERVED_NAMES`, and that no app under `market/` uses a reserved name.
 
 ## 0.6.28 — 2026-11-19
 
-- 城的卡片不再常驻「这台设备 / 上次对齐 / 待送出」三行和「连上了」：一切正常时什么都不说，离线、正在连接或有未发送的记录时只说一行。连接与同步的用词改成标准说法：离线、正在连接…、正在发送 2 项、2 项未发送、更新于 今天 21:24、正在载入 3/7；记录上的「未送出 / 送出中 / 没收下」改为「未发送 / 正在发送 / 被拒绝」；「连不上本城」改为「无法连接到本城」。
+- Replace the permanent `"This device / Last synced / Queued"` rows and `"Connected"` label on the city card with silence when healthy and a single status line only while offline, connecting, or holding unsent records. Standardize connection and sync copy across the UI: `"Offline"`, `"Connecting…"`, `"Sending 2 items"`, `"2 unsent"`, `"Updated Today 21:24"`, and `"Loading 3/7"`; update per-record badges to `"Unsent / Sending / Refused"`, and change `"Cannot reach city"` to `"Unable to connect to this city"`.
 
 ## 0.6.27 — 2026-11-19
 
-- 城的切换里输入的网址不是一座城时，说完以后网址还留在框里（iPhone 上有的键盘不发输入事件，重画时框被清空了）。
+- Preserve typed text in the city-switcher URL input after reporting that the entered URL is not a valid city (fixing iOS keyboards that omit input events and had their field cleared on redraw).
 
 ## 0.6.26 — 2026-11-19
 
-- 点城名打开的那一张照 V0.2 的「切换城」：先列本城和你在城里的身份（协调者、策展人、居民、参观），再列这台设备知道的别的城，点一座就去那座城的网站；可以输入另一座城的网址前往，不是城的网址会说；参观的人多一个「申请加入」（去护照）。连上没有、上次对齐、待送出照旧在下面（负责人：「这里应该是可以选择与切换城邦」）。
-- pol 一个网站就是一座城：换城是去那座城的网站，身份在那边照旧可以从这边登录过去。从别的城切换过来时（地址带 `?from=`），来的那座城也记进列表；列表只存在这个网站自己的浏览器存储里。
+- Redesign the sheet opened by tapping the city name after V0.2's `"Switch city"` dialog: list the current city and the user's standing (`coordinator`, `curator`, `resident`, `visitor`), followed by other cities remembered on this device for one-tap navigation, a URL field for visiting another city (with validation feedback), an `"Apply to join"` link to Passport for visitors, and connection/sync status below.
+- Treat each web origin as a city: switching navigates to the target city's site (where existing identities can sign in) and records the referring city from `?from=` in local browser storage scoped to that origin.
 
 ## 0.6.25 — 2026-11-19
 
-- 城的状态在没有 `ctx.sync` 时补上 `cut: []`，跟上 `@pol/device` 0.3.14 的 `SyncStatus`。
+- Include `cut: []` in fallback city sync status when `ctx.sync` is absent, matching `SyncStatus` in `@pol/device` 0.3.14.
 
 ## 0.6.24 — 2026-11-19
 
-- 一屏登录：`/receive` 上面一格恢复密钥，下面「用手机扫码登录」，新设备立刻出码并倒数五分钟；`/recover` 画同一屏。手机用自带相机扫码，打开本城的 `/link`（主机把浏览器打开的中继地址转过去，见 `@pol/host` 0.2.7），先说「让新设备登录「…」？」，按「允许」才交出钥匙；这台手机上没有身份时，说怎样从主屏幕上的「城」打开再扫。
-- 设置：外壳给 `设置` 的「身份」一段一个 api（`src/identity/settings-api.ts`，`@pol/app-kit/views/identity`）：名字、身份号、公钥，恢复密钥在哪（未保存、已保存、不在本机），核对填回的恢复密钥后本机删掉副本并记下保存的时间（`Held.saved`），退出。签名钥匙不交给视图。`/settings` 和 `/settings/hall/…` 都由 `app-hall` 的视图画，外壳不再自己画 `/me`：它打开设置的「身份」。
-- 头像点开是一张单：名片（去「身份」）、恢复密钥没存时的提醒（去存）、设置、扫码登录新设备。
+- Consolidate sign-in onto a single screen: `/receive` shows recovery-key entry above `"Scan with phone to sign in"`, immediately rendering a QR code with a 5-minute countdown, and `/recover` renders the same view. Scanning with the phone's native camera opens `/link` on the city (redirected from the relay URL by `@pol/host` 0.2.7), prompts `"Sign in new device as '…'?"`, and transfers keys only after tapping `"Allow"`, or explains how to reopen from the home-screen city app if the phone browser lacks an active identity.
+- Provide a shell identity API (`src/identity/settings-api.ts`, `@pol/app-kit/views/identity`) to the Settings → Identity view: exposes name, DID, public key, recovery-key backup status (`unsaved`, `saved`, `elsewhere`), local key deletion plus `Held.saved` timestamp recording upon backup verification, and sign-out — without exposing signing keys to the view. Route both `/settings` and `/settings/hall/…` through `app-hall` views and redirect `/me` to Settings → Identity.
+- Turn the avatar button into a menu sheet containing the identity card (linking to Identity settings), an unsaved recovery-key warning (linking to backup), Settings, and QR device linking.
 
 ## 0.6.23 — 2026-11-19
 
-- 工坊：手机上的安装卡、「同意并更新」卡贴在屏幕底部弹出，和样稿的对话框一样。原来画在应用页头下面，头很高，卡落在屏幕外，点了「安装」像是没反应（在 iOS 模拟器里试出来的）。
+- Workshop: anchor mobile install and `"Accept and update"` sheets to the bottom of the viewport like modal dialogs in the design spec, fixing tall app headers pushing the confirmation card off-screen on iOS Simulator so tapping `"Install"` appeared unresponsive.
 
 ## 0.6.22 — 2026-11-19
 
-- 开发服务器把 `/relay`（websocket）转给本机的 iroh 中继（`POL_RELAY`，默认 `127.0.0.1:3340`），和部署里 nginx 的做法一样，在本机就能试在地传输。
-- `public/near/`：同网的 iroh 端点，V0.2 编好的 `near.js` 和 `near_bg.wasm` 原样搬来，`README.md` 写来源和怎么重编。在地传输第一次打开同网时才载入。
-- service worker 安装时不预取 `/near/`（约 2 MB 的 wasm），等设备要用时再存；新测试卡住这一条。
+- Proxy `/relay` WebSocket traffic in the dev server to the local `iroh` relay (`POL_RELAY`, defaulting to `127.0.0.1:3340`), mirroring production nginx so nearby transfer works locally.
+- Add `public/near/` containing the prebuilt V0.2 `near.js` and `near_bg.wasm` local-network `iroh` endpoint artifacts plus a `README.md` documenting provenance and rebuild steps, loaded lazily on first nearby session.
+- Skip precaching `/near/` (~2 MB WASM) during service worker installation so it is cached only when used, enforced by a dedicated test.
 
 ## 0.6.21 — 2026-11-19
 
-- 工坊权限行里「敏感」用提醒色。
+- Style `"Sensitive"` badges in Workshop permission rows using the warning accent color.
 
 ## 0.6.20 — 2026-11-19
 
-- 工坊的页面拿到它在 `/workshop/` 下的地址、从工坊的哪一页打开的，和换页、后退的办法（`src/shell/workshop.ts`），每一页因此有自己的地址，浏览器后退回到列表原来的位置。
-- 工坊的样式：服务和权限的行、已装的行不再被长代码撑宽，长代码折行，右边的字也折行；已装多一行可展开的「系统组件」；手机上应用页头的「…」排在主按钮后面。
+- Pass `/workshop/` subpaths, referrer context, and navigation/back helpers (`src/shell/workshop.ts`) to Workshop views so every Workshop screen has a distinct URL and browser Back restores list scroll position.
+- Workshop styling: allow long identifiers and right-hand labels in service, permission, and installed rows to wrap without overflowing; add an expandable `"System components"` row under Installed; and place the mobile `"…"` overflow button after the primary action button in app headers.
 
 ## 0.6.19 — 2026-11-19
 
-- 升级页「会带过来、不会带过来」照现在的做法重写：档案馆的图片和文件、录音和转写、Social Layer 的设置、自己装的应用现在都带；不带的是问答、图文稿、逐句译文、说话人名字、没领的邀请等。多一句说明别人在旧版里发的东西标着「旧版」留着。
+- Update the upgrade screen's `"Carried over / Not carried over"` summary to reflect current migration coverage: Archive images/files, audio recordings and transcripts, Social Layer settings, and user-installed apps are now migrated, while Q&A, rich articles, sentence translations, speaker names, and unclaimed invites are excluded, plus a note explaining that legacy posts by others remain visible with a `"Legacy"` badge.
 
 ## 0.6.18 — 2026-11-19
 
-- 本机没装的应用，打开它的地址 `/app/<ID>` 直接换成工坊里它那一页 `/workshop/app/<ID>`，在那里安装；后面的应用内路径不带过去。不是应用 ID 的地址照旧说没有装。
-- 身份页「在园地里改」指向园地的应用地址（`appId("pol", "garden")`），没装时由上面这条送到工坊；原来用短名，总是落到打不开的 `/workshop/app/garden`。
+- Redirect `/app/<ID>` for uninstalled apps directly to `/workshop/app/<ID>` in Workshop (stripping inner app subpaths) so users can install them immediately, while non-app-ID paths continue showing not-installed.
+- Point `"Edit in Garden"` on the Identity screen to `appId("pol", "garden")` so uninstalled devices route cleanly to Workshop instead of hitting broken `/workshop/app/garden`.
 
 ## 0.6.17 — 2026-11-19
 
-- 现场、录制、黑客松、Social Layer 照 V0.2 不在桌面上画格子（从活动页进，或嵌在别的应用里）；装着、运行着，工坊里的「打开」照常。
-- 升级时把这个人在 V0.2 里自己装的应用带过来（pol 自带的那些），他卸掉的默认应用不再装回来；每个旧身份只带一次。
+- Hide desk tiles for Live, Recording, Hackathon, and Social Layer to match V0.2 (entered from Event pages or embedded in other apps) while keeping them installed, running, and openable from Workshop.
+- Carry over user-installed built-in `pol` apps from V0.2 during upgrade without reinstalling default apps the user had removed, running at most once per legacy identity.
 
 ## 0.6.16 — 2026-11-19
 
-- 触屏上外壳的输入框字号不小于 16px：iOS Safari 遇到更小的字，一聚焦就把整页放大。
-- 工坊应用页的事实栏在窄屏上排成两列，不再每行开头多一条竖线。
-- 桌面上大使馆、策展、回声这三格照 V0.2 只画给在任的人（策展：协调者和策展人；大使馆：协调者，和住在本城的邀请人；回声：协调者）。升级时城把 V0.2 的默认应用签成默认安装，人人都装着它们，格子跟着职务走。
-- 还没有身份的访客，桌面上也有本城的默认应用（活动、档案馆、广场、现场），和第一次打开 V0.2 时一样；原来只有护照和「添加应用」。
-- 新测试 `test/words-hant.test.ts`：pol 自己的句子改了或加了而没有重新生成繁体包，测试不过。
+- Enforce at least `16px` font size on shell inputs on touch devices to prevent iOS Safari from zooming the viewport on focus.
+- Lay out the Workshop app facts bar in two columns on narrow viewports without stray leading divider lines on wrapped rows.
+- Restrict Embassy, Curation, and Echo desk tiles to active officeholders as in V0.2 (Curation: coordinators and curators; Embassy: coordinators and resident inviters; Echo: coordinators) even when installed city-wide by default.
+- Show the city's default apps (Events, Archive, Agora, Live) on the desk for signed-out visitors just like first launch in V0.2, rather than only Passport and `"Add apps"`.
+- Add `test/words-hant.test.ts` failing CI whenever `pol` UI strings change without regenerating the Traditional Chinese locale bundle.
 
 ## 0.6.15 — 2026-11-19
 
-- 升级页：本城不认这台设备的钥匙是旧身份的（`LinkRefusal`）时，说清为什么、该怎么办（在换过钥匙的那台设备上升级，或把代码告诉协调者），不再说「重签了 0 条」。
+- Explain why the city rejected a device's legacy key link (`LinkRefusal`) on the upgrade screen and how to resolve it (upgrade from the device where keys were rotated or share the code with a coordinator), instead of misleadingly showing `"Re-signed 0 records"`.
 
 ## 0.6.14 — 2026-11-19
 
-- 桌面磁贴、应用页的栏和标题上，应用的名字按这个人的语言说。
+- Localize app titles across desk tiles, app top bars, and document titles according to the user's selected language.
 
 ## 0.6.12 — 2026-11-19
 
-- 外壳的字跟着这个人的语言：桌面、顶栏、身份的几页、日志、新建身份、登录、交给另一台设备、城的状态、找不到的地址，都经 `@pol/ui/words` 的 `t` 在画的时候取。V0.2 有同一句的用 V0.2 的域（译文现成）；V0.2 说法一样好的改用 V0.2 的原句（「登录已有账号」「返回桌面」「请核对两台设备上的数字是否一致」「确定」）；新句子在 `pol-shell`、`pol-identity`，先有英文。
-- 字变了（语言包到了、在「设置 → 语言」换了）就把当前页按原来的滚动位置重画，不刷新；`<html lang dir>` 跟着走。时间经 `fmt`（今天、昨天、几月几日按语言排）。
-- V0.2 的应用地址等它装上时，标题用应用清单里的名字的译文（`appTitle`）。
+- Localize shell UI copy dynamically via `t` from `@pol/ui/words` across the desk, top bar, identity screens, notes, onboarding, sign-in, device handoff, city status, and not-found pages — reusing existing V0.2 translation domains and phrasings (`"Sign in to existing account"`, `"Back to desk"`, `"Verify that the numbers match on both devices"`, `"Confirm"`) where available and placing new strings in `pol-shell` and `pol-identity` with English baselines.
+- Re-render the active page in place at its current scroll offset whenever translations load or change in Settings → Language, updating `<html lang dir>` and formatting relative/calendar dates via `fmt`.
+- Use localized manifest app titles (`appTitle`) while waiting for a V0.2 app route to finish installing.
 
-- `/@名字`：这台设备上有应用画居民的公开页（园地）就交给它画，是 V0.2 发布出来的园地；没有就照旧。
-- 设置下面的子页（`/settings/log`、`/settings/hall/…`）到得了各自的插件；V0.2 的 `/log` 指到日志。
-- 地址里的邀请交给护照（`ctx.passport.joinWith`）。
+- Delegate `/@handle` public profile rendering to the installed V0.2 Garden app when present on the device, falling back to the legacy view otherwise.
+- Route settings subpages (`/settings/log`, `/settings/hall/…`) to their respective plugins and redirect V0.2 `/log` to Log.
+- Hand URL invite codes off to Passport (`ctx.passport.joinWith`).
 
 ## 0.6.11 — 2026-11-19
 
-- 旧版的身份升级时，一个人还是一个人：先问本城这个身份是否已在别的设备上升级过（`v02/from`，同一把钥匙），有就沿用同一个 did:zu，目录确认钥匙还在用；本城说没有才新建，创世操作先交给目录再存钥匙。连不上本城、或者本城说有但这台设备还没核对上的，不建，页面上说联网后会怎样。不再看 `pol.upgraded`，清掉它也不会多出一个人。
-- 旧版的钥匙环里有几个身份的，欢迎页上一个身份一个按钮，旧版开着的那个在前。
-- 升级后接着签新旧互指（`upgrade.link`），把本人在旧版写的记录用新身份重签（`carryOver`）；每次打开时再跑一次，补上等别人升级的那几条。页面写明带过来什么、不带什么。
-- 新代码在 `src/identity/`；`src/upgrade.ts` 删掉，换成 `@pol/upgrade/device`。
-- 「使用恢复密钥登录」（`/recover`，欢迎页上也有）：填账号（身份号或句柄）和恢复密钥，用恢复密钥签一条目录操作，给这台设备换上新的签名钥匙；别的设备上的钥匙随即停用，页面上写明。
-- 本机还留着恢复密钥（没说存好）时，「退出」被拒，写 V0.2 的那句「本机未保存恢复密钥，请勿从本机退出」；拒绝在忘掉钥匙的那一步里判。
-- 「我已保存」先请人从密码管理器填回恢复密钥，或者输入它的最后 6 位，对上了才从本机拿掉；对不上写「恢复密钥不匹配」，「未找到恢复密钥？」回去再显示一次。卡上也写出账号（身份号），密码管理器照账号、密码存。
-- 「交给另一台设备」和「用已有的身份登录 → 另一台设备」照 V0.2 的「连接新设备」：新设备出示二维码（也能复制码），旧设备开相机扫或粘贴码；两边显示同一个六位数（码里的公钥和封装的公钥算出来），新设备上点「一致，登录」才收下，不一致的不用。
-- 「身份」页写出本人在城里的名字（园地取的 `/@名字`），旁边「在园地里改」打开园地；名字只在园地里取，这里不另做一份。
+- Keep each person as a single identity across V0.2 upgrades: query `v02/from` on the home city first to reuse an existing `did:zu` (verifying key liveness against the directory) if already upgraded under the same key on another device, creating a new genesis operation in the directory before persisting keys only when the city confirms none exists; pause creation with clear offline/pending instructions when unreachable or unverified, and stop relying on `pol.upgraded` so clearing local storage never forks a duplicate identity.
+- Render one button per legacy identity on the welcome screen when multiple keys exist in the V0.2 keyring, ordering the previously active identity first.
+- Sign bidirectional `upgrade.link` records after upgrading and re-sign legacy records under the new identity (`carryOver`), re-running on subsequent opens to catch records awaiting peers' upgrades, and clearly list what is and is not migrated.
+- Move identity code under `src/identity/` and replace `src/upgrade.ts` with `@pol/upgrade/device`.
+- Add `"Sign in with recovery key"` (`/recover` and welcome screen): accept an account (DID or handle) plus recovery key to sign a directory key-rotation operation for this device while revoking signing keys on prior devices, with explicit UI notice.
+- Block sign-out while an unbacked-up recovery key remains on this device with V0.2's message `"Recovery key is not saved elsewhere — do not sign out on this device"`, enforced inside the key-forgetting step.
+- Require autofilling the recovery key from a password manager or typing its last 6 characters in `"I have saved it"` before erasing the local copy, showing `"Recovery key does not match"` on mismatch and `"Can't find your recovery key?"` to reveal it again, alongside displaying the account DID for password managers.
+- Align `"Hand off to another device"` and `"Sign in with existing identity → Another device"` with V0.2's `"Link new device"`: the new device displays/copies a QR code scanned or pasted on the existing device, both compute and show a 6-digit verification number from the QR and encapsulation public keys, and keys are accepted only after tapping `"Numbers match, sign in"`.
+- Show the user's city handle (`/@handle` from Garden) on the Identity screen with an `"Edit in Garden"` button instead of duplicating handle registration outside Garden.
 
 ## 0.6.10 — 2026-11-19
 
-- `/settings/<名字>/…` 由 React 层画插件 `app-<名字>` 的页面：`/settings/log` 是日志（`@pol/app-log`），`/settings/hall/lang`、`/settings/hall/data` 是设置的语言与数据（`@pol/app-hall`）。模块表加上这两个包。
+- Render `/settings/<name>/…` plugin pages for `app-<name>` through the React layer: `/settings/log` maps to Log (`@pol/app-log`) and `/settings/hall/lang` plus `/settings/hall/data` map to Settings language and data (`@pol/app-hall`), adding both packages to the module table.
 
 ## 0.6.9 — 2026-11-19
 
-- V0.2 的地址都有去处，`#` 后面的留着：`/join/<城>#<邀请码>`、`/passport/join/<城>` 是护照的加入页，邀请码交给护照；`/visit/<城>` 是护照里这座城；`/events/<一场>` 这类应用的地址换成装着的同名应用，后面的路径照旧；`/kiln`、`/hall`、`/identity`、`/log`、`/polis`、`/agora`、`/link` 换成新的名字。`/passport/…`、`/settings/…` 打开这两页，不再落到桌面。
-- 应用还没装的（新设备上，城的默认安装要过一会儿才到）：先说「正在打开…」，应用一到就换成它；一直不来就说「未安装此应用」，给去工坊的路。V0.2 自己的邀请、证明页这类新版读不了的，说是旧版的地址；什么都对不上的，说找不到这一页，给回桌面的路。
-- 装成应用：清单和图标（V0.2 的，同一个地址），页面的标签；有身份以后请浏览器保留这个源的存储；有新版时挑不打断人的时候换上（V0.2 的 `fresh.js`）。
-- 服务工作线程接手时删掉 V0.2 的版本缓存（`sibian-` 开头的、`versions-v1`），`media-v1` 和 IndexedDB 不动。
-- 顶栏的返回键回到点进来的那一页；直接打开的链接才回桌面。
-- 桌面：没起来的应用不再消失，照 V0.2 标「出错」，点开说「无法打开：…」；应用说有几件等着处理，图标上是红色数字，有没看过的是小点。
+- Route all legacy V0.2 URLs cleanly while preserving URL hashes: `/join/<city>#<invite-code>` and `/passport/join/<city>` open Passport's join flow with the invite code, `/visit/<city>` opens that city in Passport, app paths like `/events/<event>` rewrite to the installed app preserving subpaths, `/kiln`, `/hall`, `/identity`, `/log`, `/polis`, `/agora`, and `/link` map to their new paths, and `/passport/…` plus `/settings/…` open directly instead of falling back to the desk.
+- Show `"Opening…"` while awaiting city default apps on a fresh device and swap in the app as soon as it arrives, or show `"App not installed"` with a link to Workshop if it does not; identify unmigratable V0.2 invite/proof URLs as legacy links, and show page-not-found with a link back to the desk for unknown paths.
+- PWA installation support: reuse V0.2 manifest/icons at the same URLs, update document titles, request persistent origin storage once an identity exists, and apply app updates unobtrusively when idle (matching V0.2's `fresh.js`).
+- Purge legacy V0.2 caches (`sibian-*` and `versions-v1`) on service worker activation while preserving `media-v1` and IndexedDB.
+- Return to the referring in-app page from the top-bar Back button, falling back to the desk only on direct entry.
+- Desk: keep failed apps visible with an `"Error"` badge as in V0.2 (showing `"Unable to open: …"` when tapped) instead of hiding them, and render red numeric action badges or unread dots on app tiles.
 
 ## 0.6.8 — 2026-11-19
 
-- worker 按模块构建（和 V0.2 一样），健康的 OCR 要在 worker 里动态载入模块。
-- 离线工人不预存健康和读文档用的大文件（WebAssembly、PDF 字体和字符表、它们的 worker）：一台设备用到了才留。预存的部分 5.2 MB，按需的 24.2 MB。
+- Build web workers as ES modules (matching V0.2) so Health OCR can dynamically import modules inside workers.
+- Exclude large Health and document-viewer assets (WebAssembly, PDF fonts/CMaps, and their workers — 24.2 MB on-demand vs. 5.2 MB precached) from service worker precaching, caching them only when used on a device.
 
 ## 0.6.7 — 2026-11-19
 
-- 开发时可以在浏览器控制台里看设备（`polDevice`）。
+- Expose the running device instance as `polDevice` in the browser console during development.
 
 ## 0.6.6 — 2026-11-19
 
-- 这一次打开的两个时刻打上标记（`sibian:boot`、`sibian:desk`），水钟读它们。
+- Record `sibian:boot` and `sibian:desk` performance marks on page open for the water-clock benchmark harness.
 
 ## 0.6.5 — 2026-11-19
 
-- 语言包放在 `assets/l10n/` 下。离线工人不整批预存它们：一台设备只留它要过的那几门。
+- Place locale bundles under `assets/l10n/` and cache only the languages requested on a given device in the service worker rather than precaching all locales upfront.
 
 ## 0.6.4 — 2026-11-19
 
-- 页面多了一层 React（`@pol/ui`，照 DeepSeek Harness 的插槽和渲染器，zumind 0144）。装着的应用如果交出了随 pol 来的视图，`/app/<id>` 由这一层画，外壳只把它的盒子放到页面上；别的页面还是原来的写法，以后一页页搬。
-- V0.2 的视图里指向 `/events/…` 的链接，转到装着的「活动」；没装就去工坊。
+- Add the `@pol/ui` React layer (modeled on DeepSeek Harness slots and renderers; zumind 0144): installed apps that expose a built-in `pol` view render `/app/<id>` through React inside a shell container while remaining pages migrate incrementally.
+- Route `/events/…` links inside V0.2 views to the installed Events app, or to Workshop when uninstalled.
 
 ## 0.6.3 — 2026-11-19
 
-- 服务工作线程对 `/market/`（应用清单和应用代码）改成先问网络，三秒不回才用存着的。以前是先给存着的，所以上线后第一次打开读到旧清单，装着的应用跟不上。
+- Switch `/market/` requests (app manifests and bundles) in the service worker to network-first with a 3-second fallback timeout instead of cache-first, preventing newly deployed releases from serving stale manifests on first open.
 
 ## 0.6.2 — 2026-11-19
 
-- 工坊在启动 2 秒后自己在后台对照一次应用清单（`followAfterMs: 2000`）。以前装的应用不用打开工坊，磁贴就换成 V0.2 的图。
-- 应用名册一变（`apps/changed`），桌面自己重画磁贴。
+- Trigger a background app-manifest sync 2 seconds after startup (`followAfterMs: 2000`) so previously installed apps pick up V0.2 tile artwork without opening Workshop first.
+- Automatically redraw desk tiles whenever the app roster changes (`apps/changed`).
 
 ## 0.6.1 — 2026-11-19
 
-- V0.2 的 24 张图全部搬进来（`art.ts`，和原图逐字一样），放在页面的 sprite 里。桌面磁贴、页面顶栏、工坊都按名字取图，用它在 V0.2 的底色和字色。
-- 出品的磁贴换成 V0.2「工坊」那一块（柱廊，陶土色）；另画的陶罐删掉。工坊里装的应用，磁贴是它在 V0.2 的图，不再是线条图标。
-- 联网状态收到城名旁边（`city-status.ts`）：离线时一个词「离线」，有记录在路上超过一秒半时「送出 2」，别的时候什么都没有。底部的状态小条和它的面板删掉（`status.ts`）。
-- 点城名打开本城面板：这台设备、上次对齐、待送出三行。桌面的城名不再跳到护照（护照在桌面上有磁贴）。
-- 工坊、出品、设置和应用的页面换成 V0.2 的顶栏：深色返回键、应用的小图，右边是城的标记。顶栏下面一行：离线时「截至 今天 21:24」，第一次读时「正在取 · 3 / 7」。
-- 「日志」每条只写时间；还没送到的写「未送出」或「送出中」，本城没收下的写「没收下」。没有另外的页面。
-- 带 `net` 的按钮离线时写「… · 要联网」，按不动。
+- Port all 24 V0.2 illustrations byte-for-byte into `art.ts` inside the page SVG sprite so desk tiles, top bars, and Workshop render each app's V0.2 artwork, background fill, and label color by name.
+- Switch the Publish tile to V0.2's `"Workshop"` colonnade illustration (terracotta) and drop the custom jar icon; use V0.2 illustrations instead of line icons on Workshop-installed app tiles.
+- Condense network status next to the city name (`city-status.ts`) — showing `"Offline"` when disconnected, `"Sending 2"` when records have been in flight past 1.5 s, and nothing otherwise — and remove the bottom status bar and sheet (`status.ts`).
+- Open the city sheet (`This device`, `Last synced`, `Queued`) when tapping the city name instead of jumping to Passport (which has its own desk tile).
+- Adopt V0.2 top bars across Workshop, Publish, Settings, and app screens: dark back button and mini app illustration on the left, city badge on the right, and sub-bar status (`"As of Today 21:24"` offline, `"Fetching · 3 / 7"` on initial load).
+- Show only timestamps on Notes entries plus `"Unsent"`, `"Sending"`, or `"Refused"` badges when applicable, with no separate detail screen.
+- Append `"… · Requires network"` and disable `.net` buttons while offline.
 
 ## 0.6.0 — 2026-11-18
 
-- 城的名字以城签的记录为准：页面先显示主机说的名字，设备起来以后读 `pol/city` 记录并核对签名，不一样就换成记录里的，并记在本机。
+- Treat the city-signed `pol/city` record as authoritative for the city name: render the host-reported name initially, then verify `pol/city` once the device starts and update plus cache the name locally if different.
 
 ## 0.5.1 — 2026-11-18
 
-- 页面底部新增状态小条（`status.ts`）：平时不出现；没有联网或连不上本城、有记录在送、主机没收下某条、刚恢复对齐时各说一句，点开有说明和「再送一次」「丢掉」「现在对齐一次」。
-- 新增服务工作线程（`public/sw.js`），构建时写出 `precache.json`：页面和它的全部文件存在设备上，没有网络也能打开；不碰 `/.well-known/` 和 `/directory/`。只在构建版里注册。
-- 「日志」改成本机优先：经内核的 `ctx.store` 读写，没有网络时写的先存本机并标出来，连上后自己送出。
-- 启动时记住本城是哪座城、叫什么；主机 2.5 秒内不回答就用上次记住的，不再卡在启动页。
+- Add a collapsible bottom status bar (`status.ts`) that stays hidden when healthy and surfaces concise notices when offline/unreachable, sending records, holding host-refused records, or freshly caught up, expanding with details plus `"Send again"`, `"Discard"`, and `"Sync now"` actions.
+- Add a production-only service worker (`public/sw.js`) and build-generated `precache.json` so the page and all static assets work offline without intercepting `/.well-known/` or `/directory/`.
+- Make Notes local-first via `ctx.store`: offline writes save locally with a pending badge and send automatically upon reconnect.
+- Cache the home city's DID and name across launches, falling back to the remembered city if the host does not respond within 2.5 s so startup never hangs.
 
 ## 0.5.0 — 2026-11-18
 
-- 换页时标签页的标题跟着换：页面名 · 城名，桌面只写城名。
-- 换页时焦点移到页面（<main>），读屏软件念出新页面的名字（隐藏的播报区，aria-live）；第一次打开不移焦点。
-- 新开一页从顶部开始；浏览器后退回到原来滚到的位置。
-- 规则在 src/routes.ts（documentTitle、scrollOf），有单元测试。
+- Update the browser tab title on navigation (`Page · City`, or just `City` on the desk).
+- Move focus to `<main>` and announce the new page title to screen readers via a hidden `aria-live` region on navigation (skipping focus transfer on initial load).
+- Scroll new pages to the top and restore prior scroll offsets on browser Back.
+- Centralize routing helpers (`documentTitle`, `scrollOf`) in `src/routes.ts` with unit tests.
 
 ## 0.4.1 — 2026-11-18
 
-- 城的名字从主机的 `pol-city` 读，不再写死；主机没有起名时仍显示「本城」。
+- Read the city name dynamically from the host's `pol-city` endpoint instead of hardcoding it, defaulting to `"This city"` when unnamed.
 
 ## 0.4.0 — 2026-11-18
 
-- 地址改成路径：/push、/workshop、/workshop/app/<ID>、/app/<ID>/…、/@名字，不再带 #。换页用 History API，不重新加载页面；前进后退照常。
-- 外壳接住同源链接（外壳自己的和应用画的）换页；/.well-known/、/directory/、别的源、新窗口、带修饰键的点击交给浏览器。
-- 旧的 #/… 地址打开时换成同名路径，发出去的旧链接还能用。
-- 路由的判断放在 src/routes.ts，有单元测试。
-- 按钮样式的链接（a.btn）不带下划线。
+- Migrate URLs from hash fragments to clean History API paths (`/push`, `/workshop`, `/workshop/app/<ID>`, `/app/<ID>/…`, `/@handle`) without full page reloads and with working Back/Forward navigation.
+- Intercept same-origin shell and app links for client-side navigation while letting the browser handle `/.well-known/`, `/directory/`, cross-origin URLs, new-tab targets, and modified clicks.
+- Rewrite legacy `#/…` URLs to their path equivalents on open so shared links keep working.
+- Extract route matching into `src/routes.ts` with unit tests.
+- Remove underlines from button-styled links (`a.btn`).
 
 ## 0.3.3 — 2026-11-18
 
-- 页面认 `/@名字` 和 `/@名字/页面`：画 garden 放进 `person.page` 的个人页，不登录也能看。
+- Recognize `/@handle` and `/@handle/page` URLs to render public profile pages contributed to `person.page` by `garden`, viewable without signing in.
 
 ## 0.3.2 — 2026-11-18
 
-- 页面把 `/market/` 的目录交给工坊，不再交给出品。
+- Pass the `/market/` catalog to Workshop instead of Publish.
 
 ## 0.3.1 — 2026-11-18
 
-- 装好的应用在桌面上有图标，点开是它自己的页面 `#/app/<id>/…`。
-- 新增 `kit.css`：工坊应用的界面部件的样式，应用自己不带样式。
-- 页面在 `/market/` 提供随 pol 来的应用的代码包，给出品发布用。
+- Render desk icons for installed apps that open `#/app/<id>/…`.
+- Add `kit.css` styling Workshop app UI primitives so apps carry no bundled stylesheets.
+- Serve built-in `pol` app bundles under `/market/` for publishing via Publish.
 
 ## 0.3.0 — 2026-11-18
 
-- 桌面加「出品」图标（新画的陶罐）和 #/push 页；加载页认 push 的底色。
-- #/workshop/<…> 都进工坊页，出品用它打开一个应用的页。
-- 图标：i-up、i-file。出品的样式在 src/push.css，只加设计稿 push-ui.html 比工坊多的部分。
-- 确认框的标题和条目样式。
-- 设计稿：kiln-ui.html 去掉上架按钮；加 push-ui.html。
-- desk.css 按 Biome 排版，min-height 的 svh 回退标上忽略。
+- Add the `"Publish"` desk icon (custom terracotta jar) and `#/push` route, plus `push` background color support on the loading screen.
+- Route `#/workshop/<…>` subpaths to Workshop so Publish can deep-link to individual app pages.
+- Add `i-up` and `i-file` icons and `src/push.css` covering the delta between `push-ui.html` and Workshop styles.
+- Style confirmation dialog titles and item rows.
+- Design mockups: remove the publish button from `kiln-ui.html` and add `push-ui.html`.
+- Format `desk.css` with Biome and add an ignore directive for the `min-height` `svh` fallback.
 
 ## 0.2.0 — 2026-11-18
 
-- 加载页：沿用 V0.2 的降落动画（src/landing.ts），读 pol 写在 <html> 上的启动进度、失败和「已画出」。
-- 首页换成 V0.2 的桌面：顶栏是城和本人，图标格是护照、日志、设置、添加应用，用 V0.2 的插画和配色；没有身份时是欢迎卡，没存恢复密钥时是底部提醒卡。
-- 新的页：#/me（身份）、#/notes（日志）；新建、登录、交出这几页用 V0.2 的页面顶栏。
-- 日志的时间用 Intl 按中文写：lockdown() 之后 toLocaleString 不认语言。
+- Loading screen: port V0.2's landing animation (`src/landing.ts`), driven by `pol` boot progress, failure, and ready attributes on `<html>`.
+- Replace the home screen with V0.2's desk: city and user in the top bar, Passport, Notes, Settings, and Add Apps tiles with V0.2 illustrations and palette, a welcome card when signed out, and a bottom reminder card when the recovery key is unsaved.
+- Add `#/me` (Identity) and `#/notes` (Notes) screens, and apply V0.2 page top bars to create, sign-in, and handoff flows.
+- Format note timestamps via `Intl` explicitly since `toLocaleString` ignores locale arguments after `lockdown()`.
 
 ## 0.1.0 — 2026-11-18
 
-- 第一个独立版本。浏览器里的页面：建身份、存钥匙、写记录、到别处登录；V0.2 身份升级到 did:zu 的升级模块；首页的应用位置。
+- Initial standalone release: browser shell for creating identities, storing keys, writing records, and signing in elsewhere; V0.2-to-`did:zu` identity upgrade module; and home-screen app slots.

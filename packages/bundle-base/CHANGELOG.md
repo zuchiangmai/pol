@@ -1,7 +1,7 @@
 # @pol/bundle-base
 
-这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
+This package manages its own semver independently of other packages. Changes prior to 0.1.0 are treated as 0.0.x and are not backfilled individually.
 
 ## 0.1.0 — 2026-11-18
 
-- 第一个独立版本。两棵树共有的行。
+- Initial standalone release. Rows shared by both host and device trees.

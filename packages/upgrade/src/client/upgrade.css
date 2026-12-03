@@ -1,16 +1,8 @@
-/* The upgrade's guide (the views beside this file). The page, its bar and its buttons are the shell's own
-   (@pol/ui-kit page-bar.css .v2page, .v2bar and kiln.css .btn, which the page imports; ui-identity's identity.css
-   .id-choice, .id-stack), so these pages look like 登录's.
-   What is here is the guide's own: the card of an old identity, the list of steps, the progress, and the motion.
-   Colours, radii and fonts are the city's variables (@pol/ui-theme tokens.css), which follow light and dark by themselves.
-   The one colour that is not a token is Zuzalu's green, the ground of its emblem (zuzalu.png): it is the progress
-   and the tick of a finished upgrade, nothing else. */
-
 .upg {
   width: 100%;
   --upg-brand: #0a7c66;
   --upg-track: color-mix(in srgb, var(--ui-ink) 10%, transparent);
-  /* A spring, for what arrives (a status, the tick), and a softer one for what travels (a row, the person's mark). */
+
   --upg-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
   --upg-spring-dur: 620ms;
   --upg-soft: cubic-bezier(0.22, 1, 0.36, 1);
@@ -19,8 +11,7 @@
 .upg > .body {
   width: min(460px, 100% - 32px);
 }
-/* Where the browser takes linear(), the two springs themselves: a damped oscillation, sampled (stiffness 170,
-   damping 19; and 120, 20, which does not overshoot). */
+
 @supports (transition-timing-function: linear(0, 1)) {
   .upg {
     --upg-spring: linear(
@@ -91,7 +82,6 @@
   }
 }
 
-/* ---- the page ---- */
 .upg .body > h2:first-child,
 .upg .body > form > h2:first-child {
   margin-top: 14px;
@@ -108,14 +98,14 @@
 .upg .upg-wide {
   width: 100%;
 }
-/* What is said under several cards, after the last one's button. */
+
 .upg .body > section + .upg-line {
   margin-top: 14px;
 }
 .upg .body > section + section {
   margin-top: 18px;
 }
-/* The person's mark at the end of the bar. */
+
 .upg .upg-barslot {
   margin-inline-start: auto;
   flex: none;
@@ -137,12 +127,11 @@
 .upg .upg-mark-bar svg {
   border-radius: 6px;
 }
-/* The mark it was where it came from: drawn only while it fades (the motion below). */
+
 .upg .upg-was {
   display: none;
 }
 
-/* ---- Zuzalu's emblem, as it is ---- */
 .upg .upg-crest {
   display: grid;
   place-items: center;
@@ -155,7 +144,6 @@
   border-radius: 18px;
 }
 
-/* ---- the old recovery key ---- */
 .upg .upg-field {
   display: block;
   width: 100%;
@@ -195,7 +183,6 @@
   color: var(--ui-danger);
 }
 
-/* ---- an old identity's card, and the list of steps ---- */
 .upg .upg-card {
   margin: 14px 0;
   padding: 0;
@@ -281,7 +268,7 @@
   font-size: 14px;
   white-space: nowrap;
 }
-/* A step that failed says why in a sentence: it takes the row's whole width, under the step's name. */
+
 .upg .upg-row.failed {
   flex-wrap: wrap;
 }
@@ -316,7 +303,6 @@
   line-height: var(--ui-leading);
 }
 
-/* ---- 正在迁移: the heading, its tick once everything is done, and the progress, one part a step ---- */
 .upg .upg-mh {
   display: flex;
   align-items: center;
@@ -359,7 +345,7 @@
 [dir="rtl"] .upg .upg-fill {
   transform-origin: 100% 50%;
 }
-/* Done: the parts are one line (its own ground, so no seam shows where two parts meet). */
+
 .upg .upg-segs.done {
   gap: 0;
   border-radius: 3px;
@@ -377,29 +363,27 @@
   border-end-end-radius: 3px;
 }
 
-/* ---- motion: transforms and opacity only, and none of it for someone who asked the system for less ---- */
 @media (prefers-reduced-motion: no-preference) {
-  /* What a screen holds comes in one after another (--upg-i is its place in the order). */
   .upg .upg-in {
     animation: upg-rise var(--upg-soft-dur) var(--upg-soft) both;
     animation-delay: calc(60ms + var(--upg-i, 0) * 45ms);
   }
-  /* A status that changed, the tick, the emblem of a finished upgrade. */
+
   .upg .upg-pop {
     animation: upg-pop var(--upg-spring-dur) var(--upg-spring) both;
   }
-  /* A key that is not one. */
+
   .upg .upg-shake {
     animation: upg-shake 0.4s cubic-bezier(0.36, 0.07, 0.19, 0.97);
   }
-  /* The person's mark, from where it was drawn last (mark.tsx sets --upg-fx, --upg-fy, --upg-fs). */
+
   .upg .upg-mark.upg-fly {
     position: relative;
     z-index: 6;
     transform-origin: 0 0;
     animation: upg-fly var(--upg-soft-dur) var(--upg-soft) both;
   }
-  /* It lands as the new identity's mark: the old identity's lies over it and is gone by the time it is there. */
+
   .upg .upg-mark.upg-fly .upg-was {
     display: block;
     position: absolute;
@@ -412,7 +396,7 @@
   .upg .upg-fill {
     transition: transform 0.3s linear;
   }
-  /* The step being done now: a glint runs along its part. */
+
   .upg .upg-seg.live::after {
     content: "";
     position: absolute;

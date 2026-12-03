@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { type CommentExempt, check, findDisallowedComments } from "./check-comments.ts";
+import { type CommentExempt, check, findDisallowedComments, findDisallowedCssComments } from "./check-comments.ts";
 
 let dir: string | undefined;
 afterEach(() => {
@@ -94,5 +94,21 @@ describe("check comment ratchet", () => {
     expect(check(raisedMax, baseline)).toContain(
       "scripts/check-comments-exempt.json: packages/demo/src/legacy.ts raised max from 2 to 3; the comment ratchet only shrinks",
     );
+  });
+
+  test("rejects CSS block comments across workspace stylesheets while allowing biome-ignore directives and CSS strings", () => {
+    expect(
+      findDisallowedCssComments(
+        '.desk {\n  /* biome-ignore lint/suspicious/noDuplicateProperties: fallback */\n  min-height: 100vh;\n  min-height: 100svh;\n  content: "/* not a comment */";\n}\n',
+      ),
+    ).toEqual([]);
+
+    const root = fixture({
+      "market/demo/src/client/demo.css": ".card {\n  /* section banner */\n  color: var(--ink);\n}\n",
+    });
+    const problems = check(root, []);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain("market/demo/src/client/demo.css:2:3: no-comments:");
+    expect(problems[0]).toContain("Fix:");
   });
 });

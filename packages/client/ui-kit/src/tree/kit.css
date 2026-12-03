@@ -1,7 +1,3 @@
-/* What an app published by someone else draws (packages/app-kit ui.ts), on its own page (/app/<id>), drawn by TreeView
-   (tree-view.tsx) inside the page's .kit box. An app brings no styles: these classes are its whole vocabulary. Colours,
-   sizes and spacing are the city's variables (@pol/ui-theme tokens.css) only. In the layer parts, as when they were the
-   shell's; what a record waits for and a button that needs the city (.unsent, .net) are @pol/ui-city's. */
 @layer tokens, base, parts;
 
 @layer parts {
@@ -376,7 +372,7 @@
     width: 100%;
     height: auto;
   }
-  /* A QR code an app drew bare keeps a readable size too. */
+  
   .kit :is(.k-sec, .k-page, .k-card, .k-form) > svg[role="img"] {
     display: block;
     width: min(240px, 100%);

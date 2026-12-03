@@ -1,19 +1,19 @@
 # @pol/city-index
 
-这个包自己管版本（semver），和别的包无关。
+This package manages its own semver independently of other packages.
 
 ## 0.1.3 — 2026-11-24
 
-- 移除 `city-index` 存量 `as unknown[]` 强转。
+- Removed remaining `as unknown[]` cast in `city-index`.
 
 ## 0.1.2 — 2026-11-24
 
-- 从 `@pol/boot/http` 引入 `listen`，不再引用 `@pol/host` 代码；行为不变。
+- Imported `listen` from `@pol/boot/http` instead of referencing `@pol/host`; no behavior change.
 
 ## 0.1.1 — 2026-11-20
 
-- 没回答的网站隔 `retryMs`（默认 1 分钟）再问，再不回答就翻倍，最长到 `recheckMs`：预览上索引在主机刚启动时去问，原来要等一小时才再问。加 `via`：按网站指定从哪里问，预览的索引和城在同一台机器上，连不上自己的公网地址，列出的仍是城自己的网址。
+- Unreachable city sites now retry after `retryMs` (default 1 minute) with exponential backoff up to `recheckMs`, avoiding a 1-hour wait when the index probes a host still booting in preview. Added `via` to override probe targets per origin when the preview index shares a machine with the city and cannot reach its own public URL while still listing the public origin.
 
 ## 0.1.0 — 2026-11-20
 
-- 第一个版本（zumind 0153）：在 did:zu 目录旁边按序号接着读 `/export`，留下 DID 文档里有 `city` 服务的 DID，到城的网站问 `/.well-known/pol-city`，说的 DID 对上、名片没取消公开才列出；`GET /cities?q=&limit=` 按名字、简介、句柄和网站搜，谁都能读。网站连不上时按上次说的列 3 天。读到哪里记在文件里，重启接着读。
+- Initial release (zumind 0153): tails `/export` alongside the `did:zu` directory by sequence number, filters DID documents declaring a `city` service, probes `/.well-known/pol-city` at each city's origin, and indexes cities whose reported DID matches and whose card is not unlisted. Exposes public `GET /cities?q=&limit=` search across name, bio, handle, and origin, keeps unreachable cities listed for 3 days from their last known state, and persists its cursor across restarts.

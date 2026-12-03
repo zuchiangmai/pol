@@ -1,6 +1,3 @@
-/* 水钟的样子：漏壶的陶土和水。数字用等宽字，一眼对得齐；时间线一段一色，从灰（连接、等）到水（取、下）到陶土（启动、落地）。
-   手机上一列往下排；宽的时候（@container app ≥ 820px）这一次在左、历次在右。
-   pol: one column at every width (see the end of this file). */
 .ck {
   --ck-water: #2E7D8C; --ck-deep: #1E4E5C; --ck-clay: #C8643C; --ck-bronze: #C9A45C;
   --ck-mono: ui-monospace, "SF Mono", Menlo, monospace;
@@ -12,7 +9,6 @@
 .ck-probe:disabled { opacity: .6; }
 .ck .empty { grid-column: 1 / -1; }
 
-/* 这一次 */
 .ck-now { display: grid; gap: 14px; }
 .ck-big { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 10px; }
 .ck-big b { font: 700 44px/1 var(--ck-mono); letter-spacing: -.02em; color: var(--ink); }
@@ -41,7 +37,6 @@
 .ck-dot.warm { background: var(--ck-water); border-radius: 50%; }
 .ck-dot.cold { background: var(--ck-clay); border-radius: 50%; }
 
-/* 预算：一个小标记一项，合格是水色，超了是红，算不出来是灰 */
 .ck-checks { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .ck-checks li { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 8px; font-size: 13px; background: var(--soft); color: var(--soft-ink); }
 .ck-checks li::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; opacity: .45; }
@@ -51,7 +46,6 @@
 .ck-checks li.bad { background: color-mix(in srgb, var(--ck-bad) 12%, transparent); color: var(--ck-bad); }
 .ck-checks li.bad::before { opacity: 1; }
 
-/* 「详细」: the timeline, the budget marks, the requests and the device, one part under another */
 .ck-more > * + * { margin-top: 14px; }
 .ck-part h3 { margin: 0; display: flex; align-items: baseline; gap: 8px; font-size: 14px; font-weight: 600; }
 .ck-part h3 span { color: var(--muted); font: 500 12.5px var(--ck-mono); }
@@ -73,7 +67,6 @@
 .ck-kv dd { margin: 0; font-family: var(--ck-mono); font-size: 12.5px; overflow-wrap: anywhere; }
 .ck-ua { margin: 8px 0 0; color: var(--muted); font: 11.5px var(--ck-mono); overflow-wrap: anywhere; }
 
-/* 历次、网络 */
 .ck-past { display: grid; gap: 10px; }
 .ck-past h2 { margin: 0; display: flex; align-items: baseline; gap: 8px; font-size: 16px; }
 .ck-past h2 span { color: var(--muted); font: 500 12.5px var(--ck-mono); }

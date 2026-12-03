@@ -1,209 +1,209 @@
-# 活动
+# Events
 
 ## 0.1.47 — 2026-11-26
 
-- 将写动作前的 `slice.settled()` 改为本机 `localReady(slice)`，避免主机未响应时阻塞活动创建、编辑与报名。
+- Switched pre-write readiness checks from `slice.settled()` to local `localReady(slice)` so unresponsive hosts no longer block creating, editing, or registering for events.
 
 ## 0.1.46 — 2026-11-26
 
-- 新建、复制活动页的「所属城」不再有「不属于任何城」可选（负责人 2026-11-26 定）：这个选择从没存下来，活动照样写给本城并进审核，页面却写着「不关联城邦」。现在所属城只写本城的名字；不想进日历、不经审核的，用「谁能看到」里的「不公开 · 凭链接」；没入住本城的人建的活动固定为「不公开 · 凭链接」。表单不再交出没人读的 `polis`，`form.tsx` 里没人用的选城下拉和 `NO_CITY` 一并删掉；编辑页在还不知道本城时不写所属城。
+- Removed the "Not affiliated with any city" option from "City" on new and duplicated event forms (per maintainer decision on 2026-11-26): that choice was never persisted and events were still written to the current city and queued for curation even though the UI displayed "No city affiliation". "City" now always displays the current city's name; hosts who want an event off the city calendar and out of curation use "Unlisted · Link only" under "Visibility", and non-residents creating events are locked to "Unlisted · Link only". Removed the unread `polis` form field alongside the unused city dropdown and `NO_CITY` in `form.tsx`, and omitted the city row on the edit page before the current city is loaded.
 
 ## 0.1.45 — 2026-11-26
 
-- 活动名称的输入框（新建、复制、编辑页）和保存共用同一个上限 `TITLE_MAX`（80 个字）：原来输入框放得进 120 个字，保存时只留前 80 个，没有提示。
+- Unified the event title input limit (on create, copy, and edit forms) with the save-time `TITLE_MAX` cap (80 characters); previously the input accepted 120 characters and silently truncated to 80 on save.
 
 ## 0.1.44 — 2026-11-26
 
-- 清理邀请、扫码、地图、封面、换样式、人员选择、纪念章、讲者、门票等全部门户弹纸对 `.v02` 遗留类名的依赖，补齐 `.ev-sheet` 自包含样式与邮票/徽章（`.stamp*`、`.badge*`）样式。
+- Removed legacy `.v02` class dependencies across all portal sheets (invites, QR scanner, map, cover picker, style picker, person picker, commemorative stamps, speakers, and tickets), adding self-contained `.ev-sheet` styles as well as stamp and badge (`.stamp*`, `.badge*`) styles.
 
 ## 0.1.43 — 2026-11-25
 
-- 现场功能默认关闭，仅当主办在活动选项（新建、编辑、管理 · 报名或管理 · 活动中）显式开启「开启现场」后，公开页才对所有人展示「进入现场」入口与现场回看，编辑页才展示会前「想法」。
+- Disabled Live session features by default: the public event page shows "Enter Live" and Live replay to everyone — and the edit page shows pre-event "Ideas" — only when a host explicitly enables "Enable Live" in event options (create, edit, Manage · Registration, or Manage · Live).
 
 ## 0.1.42 — 2026-11-25
 
-- `fold.ts` 与 `units.ts` 同步响应策展对旧版迁移活动（`archived`）的 `ev/trash` 删除与恢复。
-- 重构管理页「主办」卡片（`hosts.tsx`）：移除首位主办行多余的策展移除提示文案、修复列表异常圆点缩进，并将「添加主办」收至卡片标题行右侧。
+- Updated `fold.ts` and `units.ts` to honor curation `ev/trash` deletion and restoration for legacy migrated events (`archived`).
+- Refactored the Manage "Hosts" card (`hosts.tsx`): removed redundant curation-removal hint copy on the primary host row, fixed stray list bullet indentation, and moved "Add host" to the right end of the card header row.
 
 ## 0.1.41 — 2026-11-25
 
-- 重构新建与复制活动页（`/events/new`、`/events/new/copy/<一场>`）交互：桌面端采用「左表单 + 右粘性实时海报工作台」，窄屏海报自动收至顶部 16:9。
-- 消灭创建页 4 个多余弹层：地点原地输入并聚焦轻量联想（保留城内空间冲突提示，不设选空间界面）、会议链接独立一行并支持粘贴多行邀请自动提取 URL、介绍原地自增高输入、封面直接唤起选图且 8 色底色与 6 种花纹直接在海报下方切换（同步移除不再使用的 `cover-new` 与 `style-new` 弹层）。
-- 时间区新增实时时长徽标、全天开关、默认跟随本机时区与重复创建（每天 / 每周、2–12 场、可点日期单场跳过并共享 `series`）；新增常用标签一键点选、平铺 0..N 议程构建器、内联联合主办搜索增减与审核人首位主办代建，并将所属城与可见范围移至底部发布区附实时后果说明。
+- Redesigned the create and duplicate event pages (`/events/new`, `/events/new/copy/<event>`): desktop uses a two-column "left form + right sticky live poster studio" layout, while narrow viewports collapse the poster into a top 16:9 header.
+- Eliminated 4 redundant modal sheets on the creation flow: inline location input with lightweight focus suggestions (preserving city space conflict warnings without a separate space-picker modal), a dedicated meeting-link row that automatically extracts URLs pasted from multi-line calendar invites, auto-growing inline description textarea, and direct file picker invocation for covers with 8 background colors and 6 patterns switchable right below the poster (removing unused `cover-new` and `style-new` sheets).
+- Added a live duration badge, all-day toggle, device-local default timezone, and recurring series creation (daily / weekly, 2–12 occurrences, click-to-skip individual dates sharing `series`) in the schedule section; added one-click common tag chips, a flat `0..N` agenda builder, inline co-host search/add/remove, curator creation on behalf of a primary host, and a bottom publish section pairing city affiliation and visibility with live consequence descriptions.
 
 ## 0.1.40 — 2026-11-25
 
-- 活动公开页移除「录制」按钮，录制入口仅保留在管理后台（「活动中」与会后概览）；当天公开页「进入现场」单格自动撑满整行。
+- Removed the "Record" button from public event pages, keeping recording controls exclusively in the host management console ("Live now" and post-event Overview); expanded "Enter Live" to span the full row on the day of the event.
 
 ## 0.1.39 — 2026-11-25
 
-- 活动管理页将「活动中」独立为单独标签（`manage/live.tsx`）：当天打开管理页默认落在「活动中」（签到统计与入口、本场素材卡片、进入现场与录制、最近签到），同时保留「概览」标签不被覆盖；会前与会后概览接入本场素材卡片，方便原地添加讲义与照片。
-- 从管理页进入签到或编辑页携带 `from=manage`，左上角返回键与 Esc 直接退回管理页；公开页在活动中将「素材」提至现场入口下方，活动结束后将现场回看、素材与回声提至介绍上方。
+- Split "Live now" into its own dedicated tab on the event management page (`manage/live.tsx`): opening Manage on the day of an event defaults to "Live now" (check-in stats and entry, session materials card, Enter Live and recording controls, recent check-ins) while keeping the "Overview" tab intact; embedded the session materials card in pre- and post-event Overview for adding slides and photos in place.
+- Carried `from=manage` when entering Check-in or Edit from the management page so the top-left back button and `Esc` return directly to Manage; promoted "Materials" right below the Live entry during active events on the public page, and promoted Live replay, Materials, and Echo above the description once an event ends.
 
 ## 0.1.38 — 2026-11-25
 
-- 顶栏左上角接入壳层 `city.switcher` 灵动应用切换器（保留原返回键作为无壳层回退），详情页页内返回与全站切换分层清晰。
+- Wired the shell `city.switcher` app switcher into the top-left of the top bar (retaining the back button as a shell-less fallback), cleanly separating in-app back navigation on detail pages from site-wide app switching.
 
 ## 0.1.37 — 2026-11-25
 
-- `eventsUnit` 空间折叠同步读取 `ev/places` 常用地点。
+- Folded saved venues (`ev/places`) alongside spaces in `eventsUnit`.
 
 ## 0.1.36 — 2026-11-25
 
-- 新建与编辑活动地点接入城内空间列表与实时时段占用提示，保存时写入可选 `space` 键并校验时段冲突。
+- Connected the location field on create and edit forms to the city space directory with real-time slot occupancy hints, writing the optional `space` key and validating time-slot conflicts on save.
 
 ## 0.1.35 — 2026-11-24
 
-- 清除 Biome React 规则豁免（补齐 hook 依赖、移除数组下标 key、避免组件内定义嵌套组件/钩子），画面与行为不变。
+- Resolved all Biome React rule suppressions (completed hook dependency arrays, removed array-index keys, eliminated nested component/hook definitions); UI and behavior unchanged.
 
 ## 0.1.34 — 2026-11-24
 
-- `fold.ts` 在 `at` 相同时改用 `compareCid` 按二进制 CID 逐字节排序。
+- Switched tie-breaking in `fold.ts` when `at` timestamps are equal to byte-wise binary CID ordering via `compareCid`.
 
 ## 0.1.33 — 2026-11-24
 
-- 客户端 `shortName` 改从 `@pol/contract/names` 直接引入，不再经 `@pol/ui` 转发。
+- Imported `shortName` on the client directly from `@pol/contract/names` instead of re-exporting through `@pol/ui`.
 
 ## 0.1.32 — 2026-11-24
 
-- `api.ts` 迁移至纯增量折叠单元 `eventsUnit` 与 `derive()`，补齐 `checkUnit()` 顺序无关性单测。
+- Migrated `api.ts` to the pure incremental fold unit `eventsUnit` and `derive()`, adding `checkUnit()` order-independence unit tests.
 
 ## 0.1.31 — 2026-11-24
 
-- 清理 `api.ts` 中的存量 `as unknown` 强转，改用显式记录字段缩窄。
+- Replaced legacy `as unknown` casts in `api.ts` with explicit record field narrowing.
 
 ## 0.1.30 — 2026-11-24
 
-- `api.ts` 改经 `ctx.projections.register(sliceUnit(...))` 与 `ctx.city.source` 驱动刷新，移除通配 `ctx.store.watch({})`。
+- Driven refreshes in `api.ts` via `ctx.projections.register(sliceUnit(...))` and `ctx.city.source`, removing wildcard `ctx.store.watch({})`.
 
 ## 0.1.29 — 2026-11-24
 
-- 改从 `@pol/names` 引入 `NameService` 类型或从 `@pol/bundle-device/modules` 引入设备模块表；行为不变。
+- Switched to importing the `NameService` type from `@pol/names` or device module tables from `@pol/bundle-device/modules`; behavior unchanged.
 
 ## 0.1.28 — 2026-11-24
 
-- 语言、词典与权限文案改从 `@pol/locale` 引入；行为不变。
+- Switched language, dictionary, and permission copy imports to `@pol/locale`; behavior unchanged.
 
 ## 0.1.27 — 2026-11-24
 
-- 改从 `@pol/qr` 引入取景框；行为不变。
+- Switched QR viewfinder imports to `@pol/qr`; behavior unchanged.
 
 ## 0.1.26 — 2026-11-22
 
-- 界面插件的测试改用新包 `@pol/page-testing` 的 `framed`（原来是 `@pol/ui-layout/testing`），写进 `devDependencies`；只改测试。
+- Switched UI plugin tests to `framed` from the new `@pol/page-testing` package (replacing `@pol/ui-layout/testing`), added to `devDependencies`; test-only change.
 
 ## 0.1.25 — 2026-11-22
 
-- `package.json` 列出代码里用到、原来没写的包：`@pol/device`、`@pol/ui`、`@pol/ui-kit`、`@pol/ui-theme`、`@pol/zu`、`cordis`、`lucide-react`、`react`。只是补写，装的东西不变（都由别的包带着装上）。
-- 列出 `react` 以后，Biome 照它对这个包打开 React 的规则，现有 34 处不合（effect 的依赖写得不全或多写、用下标当 key 这一类）。改完之前，`biome.json` 先对这个包不开这组规则（和列出之前一样）；改完一个，从那一条里删一个。
+- Declared previously implicit direct dependencies in `package.json`: `@pol/device`, `@pol/ui`, `@pol/ui-kit`, `@pol/ui-theme`, `@pol/zu`, `cordis`, `lucide-react`, and `react` (manifest-only cleanup; resolved packages unchanged).
+- Temporarily disabled Biome's auto-enabled React rules for this package in `biome.json` (34 pre-existing hook dependency and index-key findings) so they can be fixed and re-enabled incrementally.
 
 ## 0.1.24 — 2026-11-22
 
-- 本城的记录一批批进来、读的时候又有变化时，两次重读之间隔 200 毫秒（时钟的 `pause`），页面先回应点击。
+- Throttled consecutive local re-reads by 200 ms (via clock `pause`) when city records stream in batches during an active read so UI clicks stay responsive.
 
 ## 0.1.23 — 2026-11-21
 
-- 页面画工坊设计的 `.btn`（和 `.field` 里的输入框等），由页面引入 `@pol/ui-kit/kiln.css`（原来在 `apps/web` 的 `kiln.css`，每一页都有）。
-- 管理页的部件改为引入 `@pol/ui-theme/tokens.css`（部件库不再有自己的一份设计变量）。
+- Imported `@pol/ui-kit/kiln.css` directly on pages rendering Workshop-designed `.btn` and `.field` controls (previously global in `apps/web`'s `kiln.css`).
+- Switched management components to import `@pol/ui-theme/tokens.css` (the UI kit no longer carries its own copy of design tokens).
 
 ## 0.1.21 — 2026-11-21
 
-- 取景框从 `@pol/ui/qr` 拿；V0.2 视图形状的记录 `OsRecord`、`osRecord` 从 `@pol/app-kit` 拿（原来 `@pol/app-kit/views/record`）。只改 import。
+- Imported the QR viewfinder from `@pol/ui/qr` and V0.2-shaped record helpers `OsRecord` and `osRecord` from `@pol/app-kit` (replacing `@pol/app-kit/views/record`); import-only change.
 
 ## 0.1.20 — 2026-11-21
 
-- 声明自己的记录类型（`src/types.ts`，zumind 0168）。
+- Declared package record types in `src/types.ts` (zumind 0168).
 
 ## 0.1.19 — 2026-11-21
 
-- 去掉留给黑客松的两个位置 `events.hack`、`events.prep`（`src/client/index.ts` 的声明、`src/model.ts` 的 `EventsPlaces` 和插槽表里的两项，测试里的两处）：负责人 2026-11-21 定黑客松不做了（zumind 0167），删掉以后没有应用往里放东西。活动页本来就不画这两个位置，页面不变。「更多」的注释不再说黑客松。
+- Removed the two Hackathon extension slots `events.hack` and `events.prep` (declarations in `src/client/index.ts`, `EventsPlaces` and slot map entries in `src/model.ts`, and two test references) after Hackathon was retired on 2026-11-21 (zumind 0167); the event page never rendered those slots so UI output is unchanged, and updated comments on "More" accordingly.
 
 ## 0.1.18 — 2026-11-21
 
-- 「挑人」的注释改说 pol 没有友人（负责人 2026-11-21 定友人不做了，zumind 0167），不再说「还没有」。只改注释。
+- Updated person-picker comments to note that pol has no Friends app (retired per maintainer decision on 2026-11-21, zumind 0167) instead of saying "not yet"; comment-only change.
 
 ## 0.1.17 — 2026-11-21
 
-- 去掉 `mustMe()`：新建活动、报名、取消报名、改主办名单、从 Social Layer 导入，都不再自己先挡「没有身份」，直接写；没有身份时记录库先问人新建身份或登录，再以 `auth` 拒绝（质量标准第 12 条，负责人 2026-11-20：「改成需要時才問」）。门票是签而不写，记录库问不到，照旧说「请先登录」。测试 `test/visitor.test.ts`。
+- Removed `mustMe()`: creating events, registering, canceling registration, editing hosts, and importing from Social Layer no longer pre-block with "No identity" and instead write directly so the record store prompts the user to create an identity or sign in before rejecting with `auth` (rule 12 in `docs/frontend-standards.md`, per maintainer decision on 2026-11-20: "ask only when needed"). Tickets sign without writing to the store and therefore keep prompting "Please sign in first". Added `test/visitor.test.ts`.
 
 ## 0.1.16 — 2026-11-21
 
-- 照 dsh 式重写：对象层交出模型（`src/model.ts` 的 `EventsModel`：一个源装活动、城、本机的选择和看过的审核与报名结果，加上动作），记录变了只读本机重读（不再向主机问城），没变的部分保持同一个引用；磁贴的数和点是模型的 `tile` 源。删掉数据页 `definePage`。
-- 界面插件 `@pol-market/events/client`（`src/client/`）：页面登记进 `main`（键 `events`），留给别的应用的九个位置（`events.live`、`.echo`、`.says`、`.materials`、`.curate`、`.out`、`.new`、`.hack`、`.prep`）名字和给的 props 照旧，类型在 `src/model.ts`；V0.2 拼 HTML 的纸改成部件库的 `Sheet`，二维码改成部件库的 `Qr`；名字、每分钟的钟、剪贴板、选图缩图、相机取景、城的对外地址、浏览器的后退和 Esc 都在插件的 `apply` 里。每一屏的 HTML 和迁之前逐字相同（门票那张纸的二维码除外）。
-- V0.2 保留下来的活动：报名区和别的活动一样，卡片上照常给门票（zumind 0165）。
-- 样式表删掉没有哪一屏再画的规则（会中停靠条、置顶的当天活动、流程、相遇页和友人页上的两块、团队开关等）。
+- Rewrote in the dsh style: the object layer exposes `EventsModel` (`src/model.ts`: a single source holding events, city state, local preferences, and seen curation/registration outcomes, plus actions), re-reading only local storage on record changes without re-polling the host for city state while preserving reference identity for unchanged slices; desk tile counts and unread dots are driven by the model's `tile` source. Deleted the `definePage` data-tree page.
+- Shipped UI plugin `@pol-market/events/client` (`src/client/`): registered in `main` (key `events`), preserving the nine extension slots (`events.live`, `.echo`, `.says`, `.materials`, `.curate`, `.out`, `.new`, `.hack`, `.prep`) and their props typed in `src/model.ts`, replacing V0.2 raw-HTML sheets and QR codes with `@pol/ui-kit` `Sheet` and `Qr`, and isolating name resolution, minute ticker, clipboard, image picking/resizing, camera viewfinder, public city URL, browser Back, and `Esc` handling inside plugin `apply`. Rendered HTML matches pre-migration output character for character on every screen (except the upgraded QR component on the ticket sheet).
+- Enabled standard registration and ticket display on cards for events carried over from V0.2 (zumind 0165).
+- Pruned dead CSS rules no longer rendered on any screen (in-session dock bar, pinned today banner, flow steps, Encounter/Friends blocks, team toggles, etc.).
 
 ## 0.1.15 — 2026-11-20
 
-- V0.2 保留下来的活动可以报名、取消报名、出示门票；管理仍要主办本人（zumind 0165）。
+- Enabled registration, cancellation, and ticket presentation on events carried over from V0.2, while keeping management restricted to the upgraded host in person (zumind 0165).
 
 ## 0.1.14 — 2026-11-20
 
-- 报名前问谁是主办（`hostNow`）时带 `{ force: true }` 读城：`ctx.city.refresh()` 现在不是每次都问主机，这一步要主机现在的状态。
+- Passed `{ force: true }` when reading city state to resolve current hosts (`hostNow`) before registration, since `ctx.city.refresh()` no longer queries the host on every call and this step requires fresh host state.
 
 ## 0.1.13 — 2026-11-20
 
-- 改用 `ctx.views`：pol 原来的插槽服务改名 `views`。按旧版 pol 打的包新版 pol 不再运行，要用这一版。
+- Migrated to `ctx.views` following the rename of pol's legacy slot service. Bundles built against older pol versions will no longer run on new pol releases and must upgrade to this version.
 
 ## 0.1.12 — 2026-11-20
 
-- 城从 V0.2 带过来的内容只取活动这一类的读法（`v02-ev/*`，zumind 0159），不再连档案和录制的文字稿一起取回。
+- Scoped V0.2 carried-content reads from the city exclusively to event records (`v02-ev/*`, zumind 0159), avoiding pulling archive items and recording transcripts alongside them.
 
 ## 0.1.11 — 2026-11-20
 
-- 应用报出的错误改由看的人的语言说：开发者的句子（英文、提到记录类型的）换成产品用语，同一句在各语言里都有译文。
+- Localized user-facing error messages across all supported languages, replacing developer-oriented English strings and raw record type names with product terminology.
 
 ## 0.1.10 — 2026-11-19
 
-- 活动从本机直接读，不再每次先等主机比对：取消、恢复一写下就看得到；和主机对齐放在后台，第一次读取和 `hostNow` 仍先问主机。
+- Read events directly from local storage without blocking on host reconciliation first so cancellations and restorations appear immediately upon writing; moved host sync to the background while keeping initial read and `hostNow` host-first.
 
 ## 0.1.9 — 2026-11-19
 
-- 随 pol 发布时就是默认安装（照 V0.2：清单里没写 `default: false` 的内置应用）；城的协调者可以在工坊里取消。
+- Enabled default installation when shipped with pol (matching V0.2 built-in apps that do not set `default: false`), with city coordinators able to turn it off in Workshop.
 
 ## 0.1.8 — 2026-11-19
 
-- 每一场带上以前指向它的其他地址（`also`）：城留着它时的引用、它在 V0.2 里的活动号。城自己收进来以后，V0.2 的旧链接和这期间复制出去的链接都还能打开这一场。
-- 「V0.2 收进来、城又收了一次」的规则搬到 `@pol/app-kit` 读旧版存档的地方，这里不再自己判断。
+- Attached historical alias identifiers (`also`) to each event — both the city's carried reference and its original V0.2 event ID — so old V0.2 URLs and links copied before host re-import continue to resolve to the event.
+- Moved deduplication of "imported in V0.2 and re-imported by the city" into `@pol/app-kit`'s legacy archive reader instead of duplicating that logic here.
 
 ## 0.1.7 — 2026-11-19
 
-- 每一场带上它在 V0.2 里的活动号（`was`），旧链接靠它找到这一场。
+- Attached each event's original V0.2 ID (`was`) so legacy links resolve to the migrated event.
 
 ## 0.1.6 — 2026-11-19
 
-- 城的主机按授权从 Social Layer 收进来的活动（城自己签的）不用审就在日历上；旧版留下的同一场不再并排显示。
+- Placed events pulled from Social Layer by the city host under active authorization (signed by the city itself) directly onto the calendar without separate review, deduplicating against legacy V0.2 copies of the same event.
 
 ## 0.1.5 — 2026-11-19
 
-- 城替还没升级的主办留下的旧版活动（`v02/as`）出现在日历上：V0.2 上了日历的才列，报名人数照 V0.2；报名、取消报名、审核、改主办、编辑、开始结束取消、签到、门票一律拒绝，说「这场活动来自旧版，主办还没有升级」。主办升级重签以后，他自己的那一条接替，旧的报名跟过去。
+- Displayed legacy events preserved by the city on behalf of not-yet-upgraded hosts (`v02/as`) on the calendar when they were listed on the V0.2 calendar, preserving V0.2 registration counts while rejecting registration, cancellation, review, host edits, event edits, start/end/cancel, check-in, and tickets with "This event is from an earlier version and its host has not upgraded yet." Once the host upgrades and re-signs, their new record takes over with legacy registrations carried forward.
 
 ## 0.1.4 — 2026-11-19
 
-- 门票是真的了：本人手机现签一张 `ev/ticket`（`@pol/app-kit/ticket` 的 `mintTicket`，`ctx.keys.sign`，不写进记录、不发出去，不弹窗，zumind 0142），画成二维码，每 30 秒换一张；应用注入 `keys`，授权多了 `ev/ticket`。
-- 主办扫码：`readTicket` 核对城、这一场、时间（一分钟内）和签名（`ctx.store.verify`）；`checkIn(…, { ticket })` 从门票签过的那份再核一遍，对得上写 `ev/seen`（`how: "scan"`），过了一分钟的报错并标 `stale`（视图给「手动签到」），别场、别城、别人的、被改过的不签。
-- 徽章凭证（`badge`）、纪念章、推到别的城、Luma 照旧说明还没有。
+- Implemented live cryptographic tickets: the attendee's phone signs an ephemeral `ev/ticket` (`mintTicket` from `@pol/app-kit/ticket` via `ctx.keys.sign`, never written to the store, broadcast, or prompting a modal; zumind 0142) rendered as a QR code rotating every 30 seconds; injected `keys` and added `ev/ticket` to grants.
+- Implemented host QR check-in: `readTicket` verifies city, event, freshness (within 60 seconds), and signature (`ctx.store.verify`); `checkIn(…, { ticket })` re-verifies the signed payload before writing `ev/seen` (`how: "scan"`), flagging tickets older than a minute as `stale` (offering "Manual check-in" in the UI) and rejecting tickets for another event, city, person, or tampered payload.
+- Kept clear "not yet available" explanations on badge credentials (`badge`), commemorative stamps, cross-city push, and Luma import.
 
 ## 0.1.3 — 2026-11-19
 
-- 封面图是真的了：视图先在页面上把图缩小（V0.2 的 `lib/image.js`），字节交给应用，`ctx.files` 立刻存在本机，活动的 `coverFile` 指着它，记录送到本城时文件跟着送；断网也能换封面。海报、抽屉、公开页、编辑页经 `os.file` 显示（`<Poster os cover>`）。新建、复制时选的图一样。
-- 「或从档案馆里挑一张」：列出档案馆里属于这一场、大家看得到的图片（不公开的、在任的人藏起的、作者或协调者收起的不列），挑一张就在本机再存一份，指过去。
-- 链接卡片（`svc.link`）、地点提示（`svc.geo`）、从 Social Layer 群组收进活动（`svc.sola` 的 `pull`，带来源，同一场只收一次）都经城的服务；都是可有可无的，本城没开时 `serves()` 说没有，方法说「本城尚未启用…」，表单照 V0.2 只列本地的地点。
-- 策展人、协调者删了的活动（`ev/trash`）这里也不见了。
-- 桌面磁贴：等我审批的报名数（「n 人待审批」）和没看过的审核结果的小点，经 `os.waiting`、`os.unread`，由放在外壳浮层里的 `events.tile` 一直数着。
-- 门票、徽章凭证、纪念章、推到别的城、Luma 照旧说明还没有。
+- Implemented real cover images: the view downscales selected images client-side (V0.2 `lib/image.js`) and hands bytes to the app, `ctx.files` stores them locally right away referenced by `coverFile`, and files upload alongside records when syncing to the city (allowing offline cover changes); posters, drawers, public pages, and edit forms render covers via `os.file` (`<Poster os cover>`), including on create and duplicate flows.
+- Enabled "Or pick one from Archive": lists publicly visible Archive images attached to the event (excluding private, curator-hidden, or author/coordinator-retracted items) and copies the chosen image into local file storage referenced by the event.
+- Wired link previews (`svc.link`), location autocomplete (`svc.geo`), and pulling events from Social Layer groups (`svc.sola` `pull` with provenance and single-import deduplication) through optional city services; when disabled on the city, `serves()` reports false, methods explain that the service is not enabled on this city, and forms fall back to local venues as in V0.2.
+- Hid events deleted by curators or coordinators (`ev/trash`).
+- Driven desk tile badges — pending registration approvals ("n awaiting approval") and unread curation outcome dots — continuously via `os.waiting` and `os.unread` from `events.tile` mounted in the shell overlay.
+- Kept clear "not yet available" notices on tickets, badge credentials, commemorative stamps, cross-city push, and Luma.
 
 ## 0.1.2 — 2026-11-19
 
-- 有 React 层的地方，活动画的是 V0.2 的活动（首页、日历、活动页、新建和编辑、管理、签到），逻辑在这里按 pol 的办法重写：`ctx.slots.show("events", api)`，约定在 `@pol/app-kit/views/events`。
-- V0.2 的折叠（`lib/ev.js` 的 `events()`）用严格的 TypeScript 重写在 `src/fold.ts`，形状照旧：报名、审批、计划人数、人数上限、直接加人、签到、撤销签到、联合主办、审核，都在读的时候按签名的人和本城现在的职位判。
-- 新的记录：`ev/edit`（联合主办改的整场）、`ev/hosts`（主办名单）、`ev/ok`（报名通过、不通过）；`ev/seen` 多了 `event`、`how`、`undo`，`ev/review` 也由这里写。授权跟着补上，另要 `ctx.data` 记这台设备上的偏好和看过的审核结果。
-- 门票、文件和图片、纪念章（城的 AI）、徽章凭证、链接卡片、地点提示、外部日历、推到别的城：入口照留，用到时说明还没有。
+- Rendered the V0.2 Events UI (home, calendar, event detail, create/edit, manage, check-in) when the React layer is present, backed by pol-native logic via `ctx.slots.show("events", api)` typed against `@pol/app-kit/views/events`.
+- Rewrote V0.2's event fold (`events()` from `lib/ev.js`) in strict TypeScript in `src/fold.ts` with identical output shape: registration, approval, capacity/expected headcount, direct additions, check-in, check-in undo, co-hosts, and curation review are all evaluated at read time against signer identity and current city roles.
+- Added record types `ev/edit` (full-event edits by co-hosts), `ev/hosts` (host roster), and `ev/ok` (registration approval/rejection), extended `ev/seen` with `event`, `how`, and `undo`, added `ev/review` writing, updated manifest grants accordingly, and requested `ctx.data` for device-local preferences and seen curation outcomes.
+- Preserved UI entry points for tickets, files/images, commemorative stamps (city AI), badge credentials, link cards, location autocomplete, external calendars, and cross-city push with clear notices that they are not yet implemented.
 
 ## 0.1.1 — 2026-11-19
 
-- 磁贴换成这个应用在 V0.2 的图和底色（清单的 `icon` 写图的名字）。
+- Updated the desk tile to use this app's V0.2 icon and background color (declaring the icon name in manifest `icon`).
 
 ## 0.1.0
 
-- 新建：居民新建、编辑、取消活动；报名与取消报名；主办人签到。不在任的人办的活动先待审，只显示主办人签的签到。
+- Initial release: residents can create, edit, and cancel events, register and cancel registration, and hosts can check attendees in; events created by non-officeholders start pending review, and only host-signed check-ins are displayed.

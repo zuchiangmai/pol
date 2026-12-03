@@ -1,211 +1,211 @@
-# 大使馆
+# Embassy
 
 ## 0.1.46 — 2026-11-27
 
-- 「主机服务」卡加开关（zumind 0182）：运营者交给城开关的服务，每一行右边是部件库的开关（`@pol/ui-kit/switch`），打开立刻生效；关掉先弹一张纸「停用…？」，一句话说清停了什么（如社交发布：居民将无法发帖或排期，已排期的帖子到时不会发出），确认后才关。没交出的照旧标「已启用」「未启用」，多一行「由服务器运营者决定」。开关中的那一行按不动。
-- 卡里加「社交发布」一行（X、Instagram、Bluesky、Farcaster），计数改成开着的行数 / 全部行数；主机交出了卡里没有的行，排在后面。
-- 开关用大使馆的橄榄绿（和「已启用」一个颜色），每项服务做什么写全，窄了折行，不截断。
-- 模型：协调者第一次读到时向主机要 `svc.switch` 的 `list`，`setService(id, on)` 调 `set`；本机收到的城的 `pol/svc` 比主机上次说的新，就照它显示；设备的服务表 `services/changed` 时重读显示的服务和那一项的密钥，所以打开社交发布后几个平台的密钥行不刷新页面就出现。只有协调者看得到、开得了（模型先判，主机的调用再判一次）。
-- 投影单元折 `pol/svc`（城签的，每行最新一条），版本升到 2。应用的 `inject.optional` 加 `svc.switch`。
-- 快照 `foundations`、`foundations-none` 跟着改，新增 `foundations-fixed`（主机没交出任何行）和 `sheet-service-off`；补模型、单元、页面测试（含断网）。
+- Added switches to the "Host Services" card (zumind 0182): services delegated by the server operator for the city to toggle now render a `@pol/ui-kit/switch` toggle on the right; turning one on takes effect immediately, while turning one off opens a confirmation sheet ("Disable …?") explaining the impact in one sentence (e.g., for Social Publishing: residents will no longer be able to post or schedule, and scheduled posts will not be sent when due) before disabling. Non-delegated services still show "Enabled" or "Disabled" badges plus a "Managed by server operator" note. Rows disable interaction while toggling.
+- Added a "Social Publishing" row (X, Instagram, Bluesky, Farcaster) to the card, changed the summary count to `enabled / total`, and appended any extra rows returned by the host after the built-in ones.
+- Styled switches in Embassy's olive green (matching "Enabled") and allowed service descriptions to wrap cleanly on narrow viewports without truncation.
+- Model: coordinators fetch `svc.switch` `list` on first read and call `set` via `setService(id, on)`; if a locally received city-signed `pol/svc` record is newer than the host's last response, its state takes precedence; when the device service registry fires `services/changed`, visible services and their API key rows reload so enabling Social Publishing reveals platform key rows without a page refresh. Restricted visibility and toggling to coordinators (enforced in both the model and the host RPC).
+- Folded city-signed `pol/svc` records (latest per service row) in the projection unit and bumped unit version to 2; added `svc.switch` to `inject.optional`.
+- Updated `foundations` and `foundations-none` snapshots, added `foundations-fixed` (no host-delegated toggles) and `sheet-service-off` snapshots, and added model, unit, and page tests (including offline coverage).
 
 ## 0.1.45 — 2026-11-27
 
-- 「城的资料」外观卡：城的名称下面、简介上面多一行就地编辑的「城的副标题」（单行，最长 60），保存和名称、简介走同一条路（`edit("tagline", …)` 写 `pol/card`）；名片读写跟着加 `tagline`（`card.ts`，和主机同一套限制）。「搜索结果预览」的标题一行有副标题时是「名称 · 副标题」，下面那句说明改成「取自城的名称、副标题和简介。…」。只改副标题的 `pol/card` 不进城志（城志只记名称和简介改了哪个）。快照改 `profile*`，新增 `profile-tagline`。
+- Added an inline-editable single-line "City Tagline" field (up to 60 characters) between the city name and bio on the "City Profile" appearance card, saved through the same path as name and bio (`edit("tagline", …)` writing `pol/card`), and added `tagline` read/write support in `card.ts` with the same constraints as the host. Updated the "Search Result Preview" title to render "Name · Tagline" when present, with updated helper copy ("Drawn from the city's name, tagline, and bio. …"). `pol/card` edits that only change the tagline do not add city log entries (which track only name and bio changes). Updated `profile*` snapshots and added `profile-tagline`.
 
 ## 0.1.44 — 2026-11-26
 
-- 城的标志存成正方形的 PNG（zumind 0180）：整张图等比缩进 192×192，居中，四周透明，不裁内容；`data:` 地址超过 12 万字符时退到 144×144（最坏的情况也在 12 万以内，所以不再退到 JPEG）。原来存成最长边 256 的 WebP，搜索引擎不认它当小图标。`lib/image.ts` 换成 `squareLogo`、`fitSquare`、`packSquare`，原来的 `shrink`、`pack` 没有别处用，删掉。
-- 「搜索结果预览」的小图标：标志能当网站的小图标（`@pol/contract/logo`，和主机同一条规则）时画标志，否则画 pol 的图标；以前存的 WebP 标志仍画 pol 的图标。新增快照 `profile-logo`、`profile-logo-webp`。
+- Stored city logos as square PNGs (zumind 0180): the full image is proportionally scaled to fit within 192×192, centered with transparent padding and no cropping, falling back to 144×144 if the `data:` URI exceeds 120,000 characters (guaranteed under 120k in the worst case, eliminating JPEG fallback). Previously logos were stored as max-256px WebP images, which search engines reject as favicons. Replaced `shrink` and `pack` in `lib/image.ts` with `squareLogo`, `fitSquare`, and `packSquare`.
+- Updated the favicon in "Search Result Preview" to display the city logo whenever it qualifies as a valid site icon (`@pol/contract/logo`, sharing the host's exact rule) and fall back to the pol icon otherwise (including legacy WebP logos). Added `profile-logo` and `profile-logo-webp` snapshots.
 
 ## 0.1.43 — 2026-11-26
 
-- 「服务与密钥」的「API 密钥」卡加社交平台的应用密钥（zumind 0179）：主机跑着哪个平台的服务，就多一行（X、Instagram、Farcaster；Bluesky 不要密钥），照 AI、转写那几行的样子：平台名、这把钥匙替城做什么、配了的写「本城密钥」或「主机密钥」，标「已配置」或「未配置」，按钮「配置」或「更换」。这几行没有「检测」：主机不自己去试这些密钥。
-- 点开是一张纸，平台要几项就几个密码框（X 的 Client ID、Client Secret，Instagram 的应用编号、应用密钥，Farcaster 的 Neynar API 密钥），要填全才保存，存过的从不显示回来；本城配过的有「移除」，一次清掉全部，回到主机的。只有协调者看得到、配得了（模型 `setAppKeys` 先判，主机的调用再判一次）。
-- 城志里「更换 X 密钥」这类行写平台名（X、Instagram、Farcaster）。
-- 应用的 `inject.optional` 加 `svc.x`、`svc.ins`、`svc.farcaster`。快照 `foundations` 多三行，新增 `sheet-app`；补模型测试和页面测试。
+- Added social platform app credentials to the "API Keys" card under "Services & Keys" (zumind 0179): each social service running on the host adds a row (X, Instagram, Farcaster; Bluesky requires no app key) matching the AI and transcription rows — showing platform name, what the credential enables for the city, "City key" or "Host key" when configured, "Configured" or "Not configured" status, and a "Configure" or "Replace" button (without a "Check" button, since the host does not probe these credentials on its own).
+- Clicking opens a sheet with password inputs for each required field (Client ID and Client Secret for X, App ID and App Secret for Instagram, Neynar API Key for Farcaster); all fields must be filled to save, saved secrets are never echoed back, and city-configured keys offer a "Remove" button to clear them at once and fall back to the host key. Restricted visibility and configuration to coordinators (checked in `setAppKeys` and again on the host).
+- Recorded platform names (X, Instagram, Farcaster) in city log entries such as "Replaced X key".
+- Added `svc.x`, `svc.ins`, and `svc.farcaster` to `inject.optional`; updated the `foundations` snapshot with the three new rows, added `sheet-app`, and added model and page tests.
 
 ## 0.1.42 — 2026-11-26
 
-- 本机投影完成首轮折叠后即将 `settled` 置为 `true`（死主机下非在任访客也不卡在骨架屏），并将动作中的 `slice.settled()` 改为 `localReady(slice)`。
+- Marked `settled` as `true` as soon as the local projection finishes its initial fold (preventing non-officeholder visitors from getting stuck on a skeleton screen when the host is unreachable), and switched action readiness checks from `slice.settled()` to `localReady(slice)`.
 
 ## 0.1.41 — 2026-11-26
 
-- 宽屏（左边导航在时）不再显示「‹ 全部」返回链接：宽屏那段的 `.em-allback { display: none }` 被后面的 `.em-back { display: inline-flex }` 盖掉了，改用 `.em-back.em-allback` 两个类的权重；手机宽度照旧显示。
-- 就地改的字段（`Editable`）空着时用灰字显示 `data-ph`（「城的名称」「城的简介」「名字」），一打字就消失：从没填过的、删光后浏览器留下换行或 `<br>` 的都算空（`data-empty`）。灰字绝对定位，光标停在行首；真空着时排一份看不见的灰字，撑出折行后的高度。
-- 城的资料照设计稿改（zumind 0173）：「公开本城」下面多一行说明（已公开「列在服务器门口，搜索引擎可以收录」，未公开「不列在服务器门口，搜索引擎不收录」，可折行）；新增「搜索结果预览」卡，画 pol 的图标、城的名称（站点名和标题）、本站地址（界面插件 `apply` 给的 `origin()`）和城的简介，简介为空、未公开各有一句，宽屏在右栏，暗色一套；公开、取消公开的确认句各加半句。新增快照 `profile-untold`、`profile-unlisted`、`sheet-list`，`profile`、`sheet-open` 随之更新；补单测、界面插件测试和经装载器的组合测试（含卸载）。
+- Hid the `‹ All` back link on wide screens when the left sidebar navigation is visible by raising selector specificity to `.em-back.em-allback` (fixing `.em-allback { display: none }` being overridden by a later `.em-back { display: inline-flex }`); mobile viewports still display it.
+- Rendered `data-ph` placeholders ("City name", "City bio", "Name") in muted text on empty inline `Editable` fields that vanish as soon as typing begins, treating both untouched fields and fields left with a stray newline or `<br>` after deletion as empty (`data-empty`). Positioned the placeholder absolutely so the caret stays at the start of the line while an invisible copy reserves wrapped height when truly empty.
+- Updated "City Profile" to match the design spec (zumind 0173): added explanatory copy beneath "List this city publicly" ("Listed on the server directory and indexable by search engines" when listed; "Hidden from the server directory and not indexed by search engines" when unlisted, wrapping cleanly); added a "Search Result Preview" card displaying the pol icon, city name (as site name and title), site origin (`origin()` passed from UI plugin `apply`), and city bio with dedicated fallback copy for empty bio or unlisted state, placed in the right column on wide screens with dark-mode styling; expanded confirmation copy for listing and unlisting. Added `profile-untold`, `profile-unlisted`, and `sheet-list` snapshots, updated `profile` and `sheet-open`, and added unit, UI plugin, and loader integration tests (including unload).
 
 ## 0.1.40 — 2026-11-26
 
-- 清理邀请链接、待领签证、扫描申请码、服务密钥、公开设置、标志与协调者/策展人/身份更换议案等全部门户弹纸对 `.v02` 遗留类名的依赖，补齐 `.em-sheet` 自包含样式。
+- Removed legacy `.v02` class dependencies across all portal sheets (invite links, pending visas, application QR scanner, service keys, public listing settings, logo upload, and coordinator/curator/key-rotation proposals) in favor of self-contained `.em-sheet` styles.
 
 ## 0.1.39 — 2026-11-25
 
-- `embassyUnit` 与 `readTown` 从 `city/role` 入城申请记录中读取可选的 `note` 自我介绍，并在「入城」管线与「逐个审核」卡片中展示；修正逐个审核与居民详情页遗留的 V0.2 花园死链（`/@${id.slice(0, 16)}`），改为按本城实际 `@name` 空间地址跳转，无 `@name` 时隐藏链接。
+- Read optional self-introduction `note` fields from `city/role` admission requests in `embassyUnit` and `readTown`, displaying them in the "Admissions" pipeline and "Review one by one" cards; fixed legacy V0.2 Garden dead links (`/@${id.slice(0, 16)}`) on review cards and resident detail views to link to the resident's actual `@name` space in this city (or hide the link when no `@name` is registered).
 
 ## 0.1.38 — 2026-11-25
 
-- 对接两阶段投影状态 `status.syncing`：本机已有治理记录时立即直出工作台；冷启动等待同步时渲染双栏工作台骨架 `<PageSkeleton variant="workbench">`，移除「正在打开…」裸文字；无权限访问时渲染居中状态卡片 `<EmptyState>` 并附「返回桌面」按钮，同步更新屏幕快照。
+- Wired two-phase projection status `status.syncing`: renders the workbench immediately when governance records already exist locally, renders a two-column `<PageSkeleton variant="workbench">` instead of bare "Opening..." text while waiting for cold-start sync, and shows a centered `<EmptyState>` card with a "Back to desk" button when access is unauthorized, updating screen snapshots accordingly.
 
 ## 0.1.37 — 2026-11-24
 
-- 将超长单文件 `client/work.tsx`（1,249 行）按业务分区拆分为 `work.tsx`（概览与聚合导出）、`work-intake.tsx`（入城/逐个审核/邀请）、`work-people.tsx`（居民名录与谱系）与 `work-admin.tsx`（授权/资料/城志），画面、导出与行为不变。
+- Split the oversized 1,249-line `client/work.tsx` by domain into `work.tsx` (overview and barrel exports), `work-intake.tsx` (admissions, individual review, invites), `work-people.tsx` (resident directory and lineage), and `work-admin.tsx` (roles, profile, city log); UI, exports, and behavior unchanged.
 
 ## 0.1.36 — 2026-11-24
 
-- 清除 Biome React 规则豁免（补齐 hook 依赖、移除数组下标 key、避免组件内定义嵌套组件/钩子），画面与行为不变。
+- Resolved all Biome React rule suppressions (completed hook dependency arrays, removed array-index keys, eliminated nested component/hook definitions); UI and behavior unchanged.
 
 ## 0.1.35 — 2026-11-24
 
-- 新增纯投影单元 `embassyUnit`（`src/units.ts`），经 `ctx.projections.register` + `derive` 折叠治理链、邀请、城的资料、密钥日志与他处记录，移除手动重读与重入锁，删去不再使用的 `readCard` / `readKeyChanges` / `readInvites` / `readElsewhere`；补 `checkUnit` 测试，测试链改为直接在记录头携带 `prev`。
+- Added pure projection unit `embassyUnit` (`src/units.ts`) folding the governance chain, invites, city profile, key change logs, and external records via `ctx.projections.register` + `derive`, removing manual re-reads, re-entrancy locks, and unused `readCard` / `readKeyChanges` / `readInvites` / `readElsewhere` helpers; added `checkUnit` tests and updated test chains to carry `prev` directly in record headers.
 
 ## 0.1.34 — 2026-11-24
 
-- 城的服务清单与界面移除已废弃的 `feed`（播客订阅）。
+- Removed deprecated `feed` (podcast subscription) from the city service list and UI.
 
 ## 0.1.33 — 2026-11-24
 
-- 修正手机「全部」分区列表行尾箭头朝向与图标选择器范围，避免误将行首分区图标缩小变灰。
+- Fixed trailing chevron orientation and icon selector scoping on the mobile "All" section list so leading section icons are no longer inadvertently shrunk and dimmed.
 
 ## 0.1.32 — 2026-11-24
 
-- 移除客户端 `parts.tsx` 中剩余 `as never` 强转。
+- Removed remaining `as never` casts in `client/parts.tsx`.
 
 ## 0.1.31 — 2026-11-24
 
-- 清理客户端 `index`、`face` 中的存量 `as unknown` 强转，改用显式类型声明。
+- Replaced legacy `as unknown` casts in client `index` and `face` with explicit type declarations.
 
 ## 0.1.30 — 2026-11-24
 
-- 将 `embassy.today` 与 `embassy.apps` 并入 dsh `SlotMap` 类型声明。
+- Merged `embassy.today` and `embassy.apps` into the dsh `SlotMap` type declaration.
 
 ## 0.1.29 — 2026-11-24
 
-- `embassy.ts` 改经 `ctx.projections.register(sliceUnit(...))` 与 `ctx.city.source` 驱动刷新，移除通配 `ctx.store.watch({})`。
+- Driven refreshes in `embassy.ts` via `ctx.projections.register(sliceUnit(...))` and `ctx.city.source`, removing wildcard `ctx.store.watch({})`.
 
 ## 0.1.28 — 2026-11-24
 
-- 顶栏接入外壳统一的 `city.bar` 与 `city.line`，去掉旧版只列当前城的假换城抽屉与重复断网提示；左栏上方展示本城名称与身份，手机从「全部」进子分区有返回入口。
-- 右栏设独立容器 `emmain`，居民列表列设独立容器 `peoplelist`，按列表列自身宽度切换四列表格与紧凑行，详情栏打开时不再把名字挤成两三个字。
-- 「服务与密钥」补齐 `svc.art`（OpenRouter，纪念章绘制、回声的网页搜索）、密钥来源（本城密钥 / 主机密钥）、模型与账户余额展示，支持移除本城密钥回退主机密钥，并新增「主机服务」卡片展示本城主机 8 项服务的启用状态；`probeKey` 只检测所按的那一把密钥。
-- 邀请历史与城志改为直接平铺展示，不再藏在点击折叠后面，城志不再露出内部记录类型与 CID；弹纸恢复右上角关闭键，邀请二维码加浅色衬底适配深色模式；「角色 / 职务」统一为「身份」。
+- Connected the top bar to the unified shell `city.bar` and `city.line`, removing the legacy single-city pseudo-switcher drawer and duplicate offline banner; displayed the current city name and role above the left sidebar and added a back link when navigating from "All" into a subsection on mobile.
+- Added independent CSS query containers `emmain` (right pane) and `peoplelist` (resident list column), switching between the four-column table and compact rows based on the list column's own width so opening the detail drawer no longer crushes resident names to two or three characters.
+- Expanded "Services & Keys" with `svc.art` (OpenRouter for commemorative stamp generation and Echo web search), key source badges (City key / Host key), model and account balance readouts, removing a city key to fall back to the host key, and a new "Host Services" card showing enabled status across all 8 host services; `probeKey` now checks only the clicked key.
+- Displayed invite history and the city log expanded inline instead of behind click-to-expand disclosures, hid internal record types and CIDs from the city log, restored top-right close buttons on sheets, added a light backing pad behind invite QR codes for dark mode, and unified "Role / Office" terminology to "Standing".
 
 ## 0.1.27 — 2026-11-24
 
-- 改从 `@pol/names` 引入 `NameService` 类型或从 `@pol/bundle-device/modules` 引入设备模块表；行为不变。
+- Switched to importing the `NameService` type from `@pol/names` or device module tables from `@pol/bundle-device/modules`; behavior unchanged.
 
 ## 0.1.26 — 2026-11-24
 
-- 语言、词典与权限文案改从 `@pol/locale` 引入；行为不变。
+- Switched language, dictionary, and permission copy imports to `@pol/locale`; behavior unchanged.
 
 ## 0.1.25 — 2026-11-24
 
-- 改从 `@pol/qr` 引入取景框；行为不变。
+- Switched QR viewfinder imports to `@pol/qr`; behavior unchanged.
 
 ## 0.1.24 — 2026-11-24
 
-- 从 `@pol/contract/names` 引入 `shortName`，不再引用设备内核代码；行为不变。
+- Imported `shortName` from `@pol/contract/names`, removing device kernel imports; behavior unchanged.
 
 ## 0.1.23 — 2026-11-22
 
-- 界面插件的测试改用新包 `@pol/page-testing` 的 `framed`（原来是 `@pol/ui-layout/testing`），写进 `devDependencies`；只改测试。
+- Switched UI plugin tests to `framed` from the new `@pol/page-testing` package (replacing `@pol/ui-layout/testing`), added to `devDependencies`; test-only change.
 
 ## 0.1.22 — 2026-11-22
 
-- `package.json` 列出代码里用到、原来没写的包：`@pol/device`、`@pol/ui`、`@pol/ui-kit`、`cordis`、`react`。只是补写，装的东西不变（都由别的包带着装上）。
-- 列出 `react` 以后，Biome 照它对这个包打开 React 的规则，现有 7 处不合（effect 的依赖写得不全或多写、用下标当 key 这一类）。改完之前，`biome.json` 先对这个包不开这组规则（和列出之前一样）；改完一个，从那一条里删一个。
+- Declared previously implicit direct dependencies in `package.json`: `@pol/device`, `@pol/ui`, `@pol/ui-kit`, `cordis`, and `react` (manifest-only cleanup; resolved packages unchanged).
+- Temporarily disabled Biome's auto-enabled React rules for this package in `biome.json` (7 pre-existing hook dependency and index-key findings) so they can be fixed and re-enabled incrementally.
 
 ## 0.1.21 — 2026-11-22
 
-- 本城的记录一批批进来、读的时候又有变化时，两次重读之间隔 200 毫秒（时钟的 `pause`），页面先回应点击。
+- Throttled consecutive local re-reads by 200 ms (via clock `pause`) when city records stream in batches during an active read so UI clicks stay responsive.
 
 ## 0.1.20 — 2026-11-21
 
-- 屏幕对照跟上城的新样子：记录上的「未发送」「正在发送」前面多了城的小路标（`@pol/ui-kit` 的 `Unsent`）。
+- Updated screen snapshots to match the new city indicator style: "Unsent" and "Sending" badges on records now carry the small city signpost icon (`Unsent` from `@pol/ui-kit`).
 
 ## 0.1.19 — 2026-11-21
 
-- 「园地」改名为「花园」（负责人 2026-11-21：「园地应用，改名为：花园」）：界面上的字、说明和注释都改了。
+- Renamed "Homestead" to "Garden" (per maintainer decision on 2026-11-21) across UI copy, descriptions, and comments.
 
 ## 0.1.18 — 2026-11-21
 
-- 页面画工坊设计的 `.btn`（和 `.field` 里的输入框等），由页面引入 `@pol/ui-kit/kiln.css`（原来在 `apps/web` 的 `kiln.css`，每一页都有）。
+- Imported `@pol/ui-kit/kiln.css` directly from pages rendering Workshop-designed `.btn` and `.field` controls (previously loaded globally via `apps/web`'s `kiln.css`).
 
 ## 0.1.17 — 2026-11-21
 
-- 取景框从 `@pol/ui/qr` 拿（原来 `@pol/ui/v02/ui`），自己那份 `v02-ui.d.ts` 删掉。只改界面插件的 import。
+- Imported the QR viewfinder from `@pol/ui/qr` (replacing `@pol/ui/v02/ui`) and deleted the local `v02-ui.d.ts` shim; UI plugin import change only.
 
 ## 0.1.16 — 2026-11-21
 
-- 声明自己的记录类型（`src/types.ts`，zumind 0168）。
+- Declared package record types in `src/types.ts` (zumind 0168).
 
 ## 0.1.15 — 2026-11-21
 
-- 照 DeepSeek Harness 的写法重写（zumind 0160）：应用交给页面的是模型（`src/model.ts`、`src/embassy.ts`）——一个源（这座城、本人在城里的身份、城志、主机说的密钥状态）和各个动作；记录变了只读本机重读，没变的部分保持同一个引用。界面是随 pol 发布的界面插件 `@pol-market/embassy/client`：只拿 props 的 React 组件登记进 `main`，留给别的应用的两个位置 `embassy.today`、`embassy.apps` 在登记时声明，类型写在模型里；拼 HTML 的弹纸改成部件库的 `Sheet`；碰浏览器的事（对外的地址、复制和分享链接、导出名单、缩小城的标志、扫码的取景框、键盘）放在插件的 `apply` 里。每一屏的样子、文字、按钮和原来一样（`test/screens/`）。
-- 主机上服务的密钥状态，只在第一次读到本人是协调者、设钥匙、检测时问主机，不随记录变化再问。居民详情的「签证码」按看的人的语言说暂不支持，不再是一句开发者的英文。
-- 删掉没有界面再用的数据页，和只给它用的离开本城、`outstanding` 等；驻留计划那一页（pol 没有这种记录，只能手输地址打开）不再有，地址落到概览。
+- Rewrote in the DeepSeek Harness style (zumind 0160): the app exposes a model (`src/model.ts`, `src/embassy.ts`) with a single source (city state, viewer standing, city log, and host-reported key states) plus actions; record updates re-read local storage only while preserving reference identity for unchanged slices. Shipped the UI as `@pol-market/embassy/client`: props-only React components registered into `main`, declaring extension slots `embassy.today` and `embassy.apps` typed in the model, replacing raw HTML sheets with `@pol/ui-kit` `Sheet`, and isolating browser side effects (public origin, link copy/share, roster export, logo resizing, QR viewfinder, keyboard listeners) inside plugin `apply`. Every screen's layout, copy, and controls remain identical (`test/screens/`).
+- Queried host service key states only when first recognizing the viewer as a coordinator, setting a key, or probing a key, rather than re-polling on every record change. Localized the "Visa code" unsupported notice in resident details instead of showing developer-facing English.
+- Removed the unused data-tree page along with helpers only it used (leave-city, `outstanding`, etc.) and dropped the residency program route (pol has no such record type; navigating there now lands on Overview).
 
 ## 0.1.14 — 2026-11-20
 
-- 主机说钥匙 `unreachable`（问的时候连不上服务商）时照样写「检测失败」，不再当成「未检测」。
+- Displayed "Check failed" rather than "Not checked" when the host reports a key as `unreachable` (upstream provider unreachable during probe).
 
 ## 0.1.13 — 2026-11-20
 
-- 问 ai、stt 的钥匙状态、设钥匙时，经 `KeyedService` 调：两种服务共用的 `state`、`key` 有了类型；行为不变。
+- Typed `ai` and `stt` key state checks and updates through `KeyedService` (shared types for `state` and `key`); behavior unchanged.
 
 ## 0.1.12 — 2026-11-20
 
-- 改用 `ctx.views`：pol 原来的插槽服务改名 `views`。按旧版 pol 打的包新版 pol 不再运行，要用这一版。
+- Migrated to `ctx.views` following the rename of pol's legacy slot service. Bundles built against older pol versions will no longer run on new pol releases and must upgrade to this version.
 
 ## 0.1.11 — 2026-11-20
 
-- 城志补上策展的审核结果、默认安装和下架；名称、简介、标志的修改归在「外观」，并写明改的是哪一项。
+- Added curation review outcomes, default-install changes, and delistings to the city log; grouped name, bio, and logo edits under "Appearance" specifying which field changed.
 
 ## 0.1.10 — 2026-11-20
 
-- 应用报出的错误改由看的人的语言说：开发者的句子（英文、提到记录类型的）换成产品用语，同一句在各语言里都有译文。
+- Localized user-facing error messages across all supported languages, replacing developer-oriented English strings and raw record type names with product terminology.
 
 ## 0.1.9 — 2026-11-20
 
-- 「公开本城」能用了（zumind 0153）：协调者在「城的资料」里公开或取消公开，签一条带 `listed` 的 `pol/card` 交给城；城志把它记成 V0.2 的「公开本城 / 取消公开本城」。短名仍然没有。
+- Enabled "List this city publicly" (zumind 0153): coordinators can list or unlist the city under "City Profile" by signing a `pol/card` with `listed` to the city, recorded in the city log as "Listed this city publicly / Unlisted this city" matching V0.2. City short names remain unsupported.
 
 ## 0.1.8 — 2026-11-20
 
-- 清单写上 `"for": ["coordinator", "inviter"]`：桌面的磁贴和工坊里的卡片只给协调者和住在本城的邀请人，和 V0.2 一样；以前这条规则写死在外壳和工坊里。
+- Added `"for": ["coordinator", "inviter"]` to the manifest so desk tiles and Workshop cards appear only for coordinators and resident inviters (matching V0.2), removing hardcoded visibility checks from the shell and Workshop.
 
 ## 0.1.7 — 2026-11-20
 
-- 协调者在「入城」里选入城方式（逐个审核 / 直接入城），写进城的名片；城志里记下谁改的。
+- Enabled coordinators to choose the admission mode ("Review one by one" vs. "Open admission") under "Admissions", writing it to the city card and logging who changed it in the city log.
 
 ## 0.1.6 — 2026-11-20
 
-- 大使馆读得到本城 AI 和转写服务的密钥状态（可用、密钥无效、余额已用完、未检测、未配置），协调者可以配置、更换和检测密钥；密钥只交给主机，不留在设备上。城志里记下谁更换了哪把密钥。
+- Surfaced AI and transcription service key states (Available, Invalid key, Quota exhausted, Not checked, Not configured) in Embassy so coordinators can configure, replace, and probe keys (sent directly to the host and never stored on the device), logging key replacements in the city log.
 
 ## 0.1.5 — 2026-11-19
 
-- 大使馆的「城的资料」能用了：协调者改城的名称、简介和标志，签一条 `pol/card` 交给城；改完马上显示，离线时先存在设备上，城志里记一笔。
+- Enabled "City Profile" editing in Embassy: coordinators can update the city's name, bio, and logo by signing a `pol/card` to the city, updating immediately in the UI, queuing locally when offline, and recording an entry in the city log.
 
 ## 0.1.4 — 2026-11-19
 
-- 随 pol 发布时就是默认安装（照 V0.2：清单里没写 `default: false` 的内置应用）；城的协调者可以在工坊里取消。
+- Enabled default installation when shipped with pol (matching V0.2 built-in apps that do not set `default: false`), with city coordinators able to turn it off in Workshop.
 
 ## 0.1.3 — 2026-11-19
 
-- 有 React 层的页面上，大使馆画的是 V0.2 的大使馆（`packages/ui/src/views/embassy/`）：办事（今天、入城、逐个审、全部邀请、居民和谱系、授权、城志）和议事（议案、协调者、城的根基、城规）。应用把城的链折成 V0.2 视图读的那座城交过去（`@pol/app-kit/views/embassy`）：居民、等待准入的、邀请、谁任什么职务、从何时起、谁任命的，还在等票的提议，城志。
-- 视图经应用做的事，照 specs/city.md 签：开邀请（一份准入一个人，不过期；密钥留在本机，链接能再看）、撤回自己开的邀请、准入、任免策展人和邀请人、对协调者投票、卸任、离开本城。能不能做在签之前对着最新的链再算一遍。
-- 断网时开的邀请留在本机，标「未送出」；城的治理记录要城收下才算，断网时当场拒绝。
-- V0.2 有、pol 还没有的（拒绝申请、待领签证、多人或有期限的邀请、否决、异议、改城的资料和标志、申请说明、改居民的名字、更换身份、公开和短名、城的服务器、API 密钥、友城、建城、驻留计划）：界面照旧，按下去说清 pol 缺什么。
-- 原来的数据页不变。
+- Rendered the V0.2 Embassy interface (`packages/ui/src/views/embassy/`) when the React layer is present: Operations (Today, Admissions, Individual Review, All Invites, Residents & Lineage, Roles, City Log) and Governance (Proposals, Coordinators, Foundations, Charter). Folded the city chain into the shape expected by the V0.2 view (`@pol/app-kit/views/embassy`): residents, pending applicants, invites, role holders with start dates and appointers, open proposals, and the city log.
+- Implemented view actions signed per `specs/city.md`: creating invites (single-use, non-expiring, with secrets kept locally so links remain viewable), revoking one's own invites, admitting applicants, appointing/dismissing curators and inviters, voting on coordinators, stepping down, and leaving the city — re-verifying eligibility against the latest chain before signing.
+- Kept invites created offline on the device marked "Unsent", while rejecting city governance records immediately when offline since they require city acceptance.
+- Preserved V0.2 UI entries not yet implemented in pol (rejecting applications, pre-issued visas, multi-use or expiring invites, vetoes, objections, editing city profile/logo, application instructions, renaming residents, rotating identity keys, public listing and short names, city servers, API keys, sister cities, founding a city, residency programs) with clear explanations of what pol does not yet support when clicked.
+- Kept the legacy data-tree page unchanged.
 
 ## 0.1.2 — 2026-11-19
 
-- 磁贴换成这个应用在 V0.2 的图和底色（清单的 `icon` 写图的名字）。
+- Updated the desk tile to use this app's V0.2 icon and background color (declaring the icon name in manifest `icon`).
 
 ## 0.1.1 — 2026-11-18
 
-- 后果重的几步在页面里多按一次（zumind 0142）：离开本城、辞去协调者、提议任免协调者、赞成一项提议。第一次按只在页面上写出后果，再按才签；可以取消。本城只有一位协调者时，辞去和离开会写明「本城将没有协调者」。
-- 别的动作（准入、任免策展人和邀请人、邀请）照旧按一次就签。
+- Added two-step inline confirmation for high-consequence governance actions (zumind 0142) — leaving the city, stepping down as coordinator, proposing coordinator appointment/removal, and approving a proposal — explaining the consequence on first click before signing on the second (with cancel), and explicitly warning "This city will have no coordinators" when the sole coordinator steps down or leaves.
+- Kept single-click signing for other actions (admitting applicants, appointing/removing curators and inviters, creating invites).
 
 ## 0.1.0
 
-- 新建：居民与职务一览；协调者准入居民、任免策展人和邀请人、提议并表决协调者；邀请人和协调者开邀请、撤回；本人辞去职务、离开本城。居民与职务都按城的记录链算出。
+- Initial release: resident and role directory; coordinator admission of residents, appointment/dismissal of curators and inviters, and coordinator proposals and voting; inviter and coordinator invite creation and revocation; self-resignation and leaving the city — all derived from the city's record chain.

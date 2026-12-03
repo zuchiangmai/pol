@@ -1,11 +1,11 @@
 # @pol/page-testing
 
-这个包自己管版本（semver），和别的包无关。
+This package manages its own semver independently of other packages.
 
 ## 0.1.1 — 2026-11-26
 
-- `framed(root, city, prefix)` 多一个可选的 `prefix`（默认 `""`）：测试页面在地址前缀下显示别的城（zumind 0157）的情形。
+- Add an optional `prefix` parameter (default `""`) to `framed(root, city, prefix)` for testing pages rendered under a city URL prefix when viewing another city (zumind 0157).
 
 ## 0.1.0 — 2026-11-22
 
-- 新包：给测试搭页面的框架（`framed`），从 `@pol/ui-layout/testing` 原样搬来。它起布局的行和城的行，是组合，只给测试用；放在布局插件里时，布局插件要引用城的插件，两个包互相引用成环。
+- New package: extract the `framed` page test harness verbatim from `@pol/ui-layout/testing`. Because `framed` composes both the layout row and the city row solely for tests, keeping it inside `@pol/ui-layout` created a circular dependency with `@pol/ui-city`.

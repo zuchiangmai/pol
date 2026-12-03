@@ -1,5 +1,3 @@
-/* 布告栏的样子：顶上一条深绿（图标的底色），下面一块板，告示是一张张纸莎草色的纸，钉在板上。
-   纸和板跟着城的深浅主题走；宽的时候（@container app ≥ 720px）三个数和今天的活动并排，告示两列。 */
 .bb-frame { --board: #2E4A3A; --paper: #EFE3C4; --paper-ink: #2B2418; --pin: #C8643C; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .bb-frame { --paper: #2A3A30; --paper-ink: #EFE3C4; --pin: #E08A5E; } }
 :root[data-theme="dark"] .bb-frame { --paper: #2A3A30; --paper-ink: #EFE3C4; --pin: #E08A5E; }
@@ -50,7 +48,6 @@
   .bb-notes .bb-empty { grid-column: 1 / -1; }
 }
 
-/* 驻留计划：和「今日活动」同一种底，一期一行 */
 .bb-public { display: grid; gap: 8px; background: var(--soft); border-radius: 14px; padding: 12px 14px; }
 .bb-public h2 { margin: 0; font-size: 16px; }
 .bb-prog { display: grid; gap: 2px; padding: 8px 0; border-top: 1px solid var(--line); color: inherit; text-decoration: none; }

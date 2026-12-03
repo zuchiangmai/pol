@@ -2,144 +2,144 @@
 
 ## 0.1.33 — 2026-11-26
 
-- 将 `layer.ts` 从命令式 `runOnce`（等待 `city.refresh`、`sola.call` 与 `records.settled`）改为纯同步 `derive` + `sameData` 派生与非阻塞主机查询；`board.ts` 改用 `localReady(slice)`。
+- Refactored `layer.ts` from imperative `runOnce` (blocking on `city.refresh`, `sola.call`, and `records.settled`) to synchronous `derive` + `sameData` derivation with non-blocking host queries, and switched `board.ts` to `localReady(slice)`.
 
 ## 0.1.32 — 2026-11-26
 
-- 清理连接、选组、订阅、居民对应与自动收入等全部门户弹纸对 `.v02` 遗留类名的依赖，补齐 `.sl-sheet-*`、分段与标签选择器的自包含样式。
+- Removed legacy `.v02` class dependencies across all portal sheets (connection, group picker, subscriptions, resident account mapping, and auto-intake), adding self-contained `.sl-sheet-*`, segmented control, and tag selector styles.
 
 ## 0.1.31 — 2026-11-24
 
-- 清除 Biome React 规则豁免（补齐 hook 依赖、移除数组下标 key、避免组件内定义嵌套组件/钩子），画面与行为不变。
+- Resolved all Biome React rule suppressions (completed hook dependency arrays, removed array-index keys, eliminated nested component/hook definitions); UI and behavior unchanged.
 
 ## 0.1.30 — 2026-11-24
 
-- `layer.ts` 迁到纯投影单元 `solaLayerUnit`（`src/units.ts`），移除过渡期 `sliceUnit` 与重复读库，补充 `checkUnit` 顺序无关性测试。
+- Migrated `layer.ts` to the pure projection unit `solaLayerUnit` (`src/units.ts`), removing transitional `sliceUnit` wrappers and duplicate store reads, and added `checkUnit` order-independence tests.
 
 ## 0.1.29 — 2026-11-24
 
-- 手机「更多」列表中的 Social Layer 入口补齐右向指示箭头，与策展其余分区行保持一致；全部 8 张弹纸统一接入 `.sl-sheet` 画廊紫配色、输入框与次要按钮样式，移除内联边距样式；场地与类型下拉框改用页面底色，提升暗色主题下与卡片的层次对比。
+- Added a trailing right chevron to the Social Layer row in the mobile "More" list to match other Curate section rows; unified all 8 portal sheets onto `.sl-sheet` gallery-purple palette, input, and secondary button styles while removing inline margin styles; switched venue and event-type selects to page background fills for clearer contrast against cards in dark mode.
 
 ## 0.1.28 — 2026-11-24
 
-- 策展内与独立页面的全部开关统一升级为 `@pol/ui-kit/switch` 胶囊拨杆；独立页面接入 `city.bar` 与 `city.line` 外壳顶栏并补齐脱离 `.v02` 后的按钮、输入框与报错样式；各弹纸恢复右上角关闭键（`closable={!busy}`），补齐自包含 `.sl-lab` 与 `.cu-to` 样式，不再跨包依赖活动应用样式表。
+- Upgraded all toggles across Curate embeds and the standalone page to `@pol/ui-kit/switch` pill switches; wired `city.bar` and `city.line` shell top bars into the standalone page alongside standalone button, input, and error styles decoupled from `.v02`; restored top-right close buttons (`closable={!busy}`) on sheets and added self-contained `.sl-lab` and `.cu-to` styles without cross-package dependencies on Events stylesheets.
 
 ## 0.1.27 — 2026-11-24
 
-- `board.ts` 迁移至纯增量折叠单元 `solaBoardUnit` 与 `derive()`，补齐 `checkUnit()` 顺序无关性单测。
+- Migrated `board.ts` to the pure incremental fold unit `solaBoardUnit` and `derive()`, adding `checkUnit()` order-independence unit tests.
 
 ## 0.1.26 — 2026-11-24
 
-- 清理客户端与 `layer.ts` 中的存量 `as unknown` 强转，并避免 `sendDue()` 在 `runOnce()` 内重入等待 `load()`。
+- Removed legacy `as unknown` casts in the client and `layer.ts`, and prevented `sendDue()` from re-entrantly awaiting `load()` inside `runOnce()`.
 
 ## 0.1.25 — 2026-11-24
 
-- `board.ts` 与 `layer.ts` 改经 `ctx.projections.register(sliceUnit(...))` 与 `ctx.city.source` 驱动刷新，移除通配 `ctx.store.watch({})`。
+- Driven refreshes in `board.ts` and `layer.ts` via `ctx.projections.register(sliceUnit(...))` and `ctx.city.source`, removing wildcard `ctx.store.watch({})`.
 
 ## 0.1.24 — 2026-11-24
 
-- 放进大使馆概览「待处理」的行自带对齐与按钮样式，不靠策展先打开加载样式；策展内分区的双栏断点跟随 `cumain` 容器宽度。
+- Made rows injected into Embassy's "Needs attention" overview carry self-contained alignment and button styles without relying on Curate having been opened first, and tied two-column breakpoints in Curate sections to the `cumain` container width.
 
 ## 0.1.23 — 2026-11-24
 
-- 改从 `@pol/names` 引入 `NameService` 类型或从 `@pol/bundle-device/modules` 引入设备模块表；行为不变。
+- Switched to importing the `NameService` type from `@pol/names` or device module tables from `@pol/bundle-device/modules`; behavior unchanged.
 
 ## 0.1.22 — 2026-11-24
 
-- 语言、词典与权限文案改从 `@pol/locale` 引入；行为不变。
+- Switched language, dictionary, and permission copy imports to `@pol/locale`; behavior unchanged.
 
 ## 0.1.21 — 2026-11-24
 
-- 从 `@pol/contract/names` 引入 `shortName`，不再引用设备内核代码；行为不变。
+- Imported `shortName` from `@pol/contract/names`, removing device kernel imports; behavior unchanged.
 
 ## 0.1.20 — 2026-11-22
 
-- 界面插件的测试改用新包 `@pol/page-testing` 的 `framed`（原来是 `@pol/ui-layout/testing`），写进 `devDependencies`；只改测试。
+- Switched UI plugin tests to `framed` from the new `@pol/page-testing` package (replacing `@pol/ui-layout/testing`), added to `devDependencies`; test-only change.
 
 ## 0.1.19 — 2026-11-22
 
-- `package.json` 列出代码里用到、原来没写的包：`@pol/device`、`@pol/ui`、`@pol/ui-kit`、`cordis`、`react`。只是补写，装的东西不变（都由别的包带着装上）。
-- 列出 `react` 以后，Biome 照它对这个包打开 React 的规则，现有 24 处不合（effect 的依赖写得不全或多写、用下标当 key 这一类）。改完之前，`biome.json` 先对这个包不开这组规则（和列出之前一样）；改完一个，从那一条里删一个。
+- Declared previously implicit direct dependencies in `package.json`: `@pol/device`, `@pol/ui`, `@pol/ui-kit`, `cordis`, and `react` (manifest-only cleanup; resolved packages unchanged).
+- Temporarily disabled Biome's auto-enabled React rules for this package in `biome.json` (24 pre-existing hook dependency and index-key findings) so they can be fixed and re-enabled incrementally.
 
 ## 0.1.18 — 2026-11-22
 
-- 本城的记录一批批进来、读的时候又有变化时，两次重读之间隔 200 毫秒（时钟的 `pause`），页面先回应点击。
+- Throttled consecutive local re-reads by 200 ms (via clock `pause`) when city records stream in batches during an active read so UI clicks stay responsive.
 
 ## 0.1.17 — 2026-11-21
 
-- 页面画工坊设计的 `.btn`（和 `.field` 里的输入框等），由页面引入 `@pol/ui-kit/kiln.css`（原来在 `apps/web` 的 `kiln.css`，每一页都有）。
+- Imported `@pol/ui-kit/kiln.css` directly on pages rendering Workshop-designed `.btn` and `.field` controls (previously global in `apps/web`'s `kiln.css`).
 
 ## 0.1.16 — 2026-11-21
 
-- 声明自己的记录类型（`src/types.ts`，zumind 0168）。
+- Declared package record types in `src/types.ts` (zumind 0168).
 
 ## 0.1.15 — 2026-11-21
 
-- 照 dsh 式重写界面（P4）：应用交出模型（`model.sola`），两个源：活动、策展、大使馆里那几格读的 `layer`（本城的活动和应用的记录，只认在任的人签的），它自己的页读的 `board`；动作照旧。记录变了以后只读本机，不再每次问主机；第一次读才问。删掉数据树的页（`definePage`）。
-- 界面在 `src/client/`（`@pol-market/sola/client`）：自己的页登记进 `main`，七格照旧放进 `events.out`、`events.new`、`curate.review`、`curate.row`、`curate.place`、`curate.section`、`embassy.today`，属主给的 props 不变；八张纸改用部件库的 `Sheet`；读 Social Layer 公开接口（组、场地、标签、活动，读过的留一会儿）放在界面插件的 `apply` 里。每一屏的样子、文字、类名不变，只有标志的行内样式由 React 写出（`flex: none` 等）。
-- 去掉从来画不出来的「已删除 · 恢复」（城的日历没有回收站）和模型里不用的读法。
+- Rewrote the UI in the dsh style (P4): the app exposes `model.sola` with two sources — `layer` (city events and app records signed by active officeholders, consumed by embeds in Events, Curate, and Embassy) and `board` (consumed by its standalone page) — with unchanged actions, re-reading local storage only on record updates after the initial host query. Deleted the `definePage` data-tree page.
+- Shipped `@pol-market/sola/client` (`src/client/`): registered its standalone page in `main` and preserved the seven extension slots (`events.out`, `events.new`, `curate.review`, `curate.row`, `curate.place`, `curate.section`, `embassy.today`) with identical host props; migrated all eight sheets to `@pol/ui-kit` `Sheet`; and moved public Social Layer API fetches (groups, venues, tags, events with short-lived caching) into UI plugin `apply`. Screen layout, copy, and classes remain identical (aside from React-formatted inline styles like `flex: none` on icons).
+- Removed unreachable "Deleted · Restore" UI (the city calendar has no trash view) along with unused model readers.
 
 ## 0.1.14 — 2026-11-20
 
-- `state`、`login` 回答里的 `account`，`pull` 回答里的 `events`，直接用说明给的类型，不再转成 `Record<string, unknown>`。行为不变。
+- Used declared contract types directly for `account` in `state`/`login` responses and `events` in `pull` responses instead of casting to `Record<string, unknown>`; behavior unchanged.
 
 ## 0.1.13 — 2026-11-20
 
-- 发往 Social Layer 的活动（`outgoing`）写成 `svc.sola` 的 `push` 要的类型；行为不变。
+- Typed outgoing Social Layer event payloads (`outgoing`) directly against `svc.sola` `push` input types; behavior unchanged.
 
 ## 0.1.12 — 2026-11-20
 
-- 改用 `ctx.views`：pol 原来的插槽服务改名 `views`。按旧版 pol 打的包新版 pol 不再运行，要用这一版。
+- Migrated to `ctx.views` following the rename of pol's legacy slot service. Bundles built against older pol versions will no longer run on new pol releases and must upgrade to this version.
 
 ## 0.1.11 — 2026-11-20
 
-- 应用报出的错误改由看的人的语言说：开发者的句子（英文、提到记录类型的）换成产品用语，同一句在各语言里都有译文。
+- Localized user-facing error messages across all supported languages, replacing developer-oriented English strings and raw record type names with product terminology.
 
 ## 0.1.10 — 2026-11-20
 
-- Social Layer 页面改为 React 页面：用词经过翻译，时间按活动的时区和活动应用的格式，每行只用一个开关说发不发送，标题换行。
+- Migrated the standalone Social Layer view to React with localized copy, event-timezone timestamps matching Events formatting, a single send toggle per row, and wrapped event titles.
 
 ## 0.1.8 — 2026-11-20
 
-- 授权（`sola/auto`）和它依靠的订阅（`sola/follow`）按签的那一刻判（zumind 0152），和主机一样：开启的人卸任以后，「收入」里这个组照旧订着、自动收入照旧开着，收进来的活动照旧算自动收入的。
+- Evaluated auto-intake authorizations (`sola/auto`) and their underlying group subscriptions (`sola/follow`) against the signer's standing at the time of signing (zumind 0152), matching the host: if the officeholder who enabled them later steps down, the group remains subscribed under "Intake", auto-intake stays active, and imported events continue to count as authorized.
 
-- 清单写上 `"desk": false`：桌面上没有磁贴，在活动、策展、大使馆的页面里出现，和 V0.2 一样；以前这条规则写死在外壳里。
+- Added `"desk": false` to the manifest so the app embeds inside Events, Curate, and Embassy without showing a desk tile (matching V0.2), removing the hardcoded shell exclusion.
 
 ## 0.1.7 — 2026-11-19
 
-- 工坊里的简介用回 V0.2 的原句（「向 Social Layer 发送已通过的公开活动，并从中收入活动」），各语言都有译文；原来那句只有简体，繁体、英文页面上也显示简体。
+- Restored V0.2's original Workshop summary ("Publish approved public events to Social Layer and import events from it") so existing translations apply across Traditional Chinese and English instead of showing Simplified Chinese everywhere.
 
 ## 0.1.6 — 2026-11-19
 
-- 从 V0.2 来的活动（记录里带 `v02`）设备不自己发到 Social Layer：V0.2 发没发过、发到哪一条，V0.3 手里没有记录，自己再发就是两份。审核人手工「重新发送」一次以后，它在这里有了 `sola/sent`，改动和取消照常跟过去。
+- Prevented devices from auto-pushing events carried over from V0.2 (records carrying `v02`) to Social Layer, since V0.3 lacks V0.2's push receipts and auto-sending would create duplicates; once a curator manually clicks "Resend" to record a `sola/sent`, subsequent edits and cancellations sync normally.
 
 ## 0.1.5 — 2026-11-19
 
-- 城自己签的 `sola/skip`（升级导入时替 V0.2 的审核人删掉、跳过的那几场签的）和在任的人签的一样算「已跳过」。`sola/skip` 可以带 `series`：这个系列以后的也不收。
+- Treated city-signed `sola/skip` records (minted during V0.2 migration for events previously deleted or skipped by V0.2 curators) identically to officeholder-signed skips, and added optional `series` support on `sola/skip` to skip future occurrences in the same recurring series.
 
 ## 0.1.4 — 2026-11-19
 
-- 自动收入能开了：`autoOn` 签一条 `sola/auto`（开着、起始日期、每周重复的收不收、标签、组的名字），`key` 写本城的 DID：交给城的主机，由它以城的名义收这个组的活动、跟着那边改（`packages/host` 的 `sola-intake.ts`）。界面上的状态读城签的 `sola/host`。`autoCovers` 只认交给本城的授权。
-- 日历照共用的折法认授权：城收进来的活动在授权有效时进日历，关掉、开启的人卸任以后退出日历，等人审或重新开启。
+- Enabled auto-intake: `autoOn` signs a `sola/auto` record (enabled flag, start date, recurring-weekly toggle, tags, and group handle) keyed by the current city's DID so the city host imports and tracks events from that group on the city's behalf (`sola-intake.ts` in `packages/host`), reading status from city-signed `sola/host` records and scoping `autoCovers` strictly to authorizations targeting the current city.
+- Aligned calendar folding with shared authorization rules: host-imported events appear on the calendar while an authorization is active and drop off for manual review or re-authorization when turned off or if the enabling officeholder steps down (superseded in 0.1.8).
 
 ## 0.1.3 — 2026-11-19
 
-- 经城的 Social Layer 服务（`svc.sola`，可有可无）：协调者收验证码、登录、退出（`requestCode`、`login`、`logout`），连接的状态照 `sola/state` 说（没登录或凭证失效画「连接已断开」）；`pull` 读一个组的活动；本城没开这项服务时，这几样照 V0.2 说「此服务器未启用 Social Layer 发件箱」，`served()` 是假。
-- 发出去：主机的服务不签任何记录、也没有定时的活，所以由在任的策展人、协调者的设备发，并自己签一条 `sola/sent`（发到了哪一场、那边的 id 和地址、发出去的内容的记号）。自动发的只有对这一场最后动手的那位（审核通过、城这边选发、删除；没人审时是在任的主办自己）：他的设备读记录时，该发的发出去，改了的跟着改，取消、撤回、删除的在那边取消；失败的签成「发送失败」写明原因，等人按「重试」「不带场地发送」，任何在任的人都能按；断网不签，下次读时再试。只认在任的人（或城）签的 `sola/sent`。
-- 读活动照共用的折法：联合主办的改动、`ev/trash` 删除的都算；日历范围照活动自己的。
-- 自动收入还是没有（主机不替城签），`autoOn` 说明原因。
+- Wired optional city Social Layer service `svc.sola`: coordinators can request verification codes, sign in, and sign out (`requestCode`, `login`, `logout`), connection state reflects `sola/state` (showing "Disconnected" when signed out or expired), and `pull` fetches group events; when the service is disabled on the city, `served()` returns false and actions report "Social Layer outbox is not enabled on this server" matching V0.2.
+- Implemented outbound publishing from active curator/coordinator devices (since the host neither signs records nor runs background cron jobs for outbound pushes), signing `sola/sent` receipts (target event, remote ID/URL, and content hash). Only the last active actor on an event (approving curator, send-selector, deleter, or an officeholder host when unreviewed) auto-pushes creates, updates, and cancellations upon reading records; failures record "Send failed" with the reason so any officeholder can click "Retry" or "Send without venue", while offline reads defer without signing until reconnected. Only `sola/sent` records signed by active officeholders (or the city) are honored.
+- Reused shared event folding so co-host edits, `ev/trash` deletions, and standard calendar visibility rules apply consistently.
+- Kept `autoOn` explaining that auto-intake is not yet available where the host does not sign on the city's behalf.
 
 ## 0.1.2 — 2026-11-19
 
-- 界面换回 V0.2 的 Social Layer：不占一页，往活动、策展、大使馆留的七个位置里放东西（活动页侧栏「同时发布于」、建活动的一句去向、策展审一场时的发送开关与场地类型、日历一行的小标记、常用地点对场地、策展左栏的 Social Layer 一区、大使馆今天的提醒）。画的是随 pol 来的视图（`packages/ui`），应用只管记录：`layer.ts` 把日历和这些记录读好放在内存里交给它们（`ctx.slots.show`）。
-- 记录照 V0.2 补齐：发送范围和场地对应（`sola/rule`）、订阅的组（`sola/follow`）、跳过的场（`sola/skip`）、自动收入的开关（`sola/auto`）、主办账号对到居民（`sola/account`）；`sola/bind` 多记组的名字、账号和登录的主机，`sola/pick` 多记场地和类型，主办自己说的也算。收入一场就是签一条带来源的 `ev/event`。
-- 本城的 Social Layer 服务还没有：连接（邮箱、验证码）、断开时删凭证、重试、开启自动收入都说「此服务器未启用 Social Layer 发件箱」，不签任何东西。每场发到哪了，读本城签的 `sola/sent`、`sola/host`，等服务来写。
-- 页面不画视图的地方（测试设备、别的外壳），原来那一页照旧。
+- Restored the V0.2 Social Layer embedded UI: claims no standalone tile and populates seven extension slots across Events, Curate, and Embassy ("Also published on" sidebar in Events, creation destination hint, send toggle and venue/type controls during Curate review, calendar row badge, saved-place-to-venue mapping, Curate sidebar Social Layer section, and Embassy Today notice), rendered by pol-shipped views (`packages/ui`) fed from `layer.ts` via `ctx.slots.show`.
+- Completed V0.2 record parity: outbound scope and venue mapping (`sola/rule`), followed groups (`sola/follow`), skipped events (`sola/skip`), auto-intake toggle (`sola/auto`), host-account-to-resident mapping (`sola/account`), extended `sola/bind` (group name, account, login host) and `sola/pick` (venue and event type, honoring host-specified preferences), and importing events by signing provenance-tagged `ev/event` records.
+- Reported "Social Layer outbox is not enabled on this server" without signing records on connect, disconnect credential wipe, retry, and auto-intake until the host service landed, while reading city-signed `sola/sent` and `sola/host` status records.
+- Preserved the fallback data page in headless/non-view environments.
 
 ## 0.1.1 — 2026-11-19
 
-- 磁贴换成这个应用在 V0.2 的图和底色（清单的 `icon` 写图的名字）。
+- Updated the desk tile to use this app's V0.2 icon and background color (declaring the icon name in manifest `icon`).
 
 ## 0.1.0
 
-- 新建：协调者和策展人填群组、开关连接，逐场选择是否发送。实际发送和从 Social Layer 取活动等本城提供服务。
+- Initial release: coordinators and curators can configure groups, toggle connection state, and select events for outbound publishing, awaiting host service integration for live sync.

@@ -1,410 +1,410 @@
 # @pol/device
 
-这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
+This package manages its own semver independently of other packages. Changes prior to 0.1.0 are treated as 0.0.x and are not backfilled individually.
 
 ## 0.3.79 — 2026-11-27
 
-- 收到城自己签给自己的 `pol/svc`（城开关了一项主机服务，zumind 0182），主机连接就重读 `zu-svc`：打开的服务不刷新页面就到设备上，关掉的就撤下（`host-link.ts`）。
-- 服务表每次给出、撤下或换来源后发 `services/changed`（服务名，不带 `svc.`），应用据此重读它显示的那一项（`services.ts`）。
+- Re-read `zu-svc` on the host link whenever a city self-signed `pol/svc` record arrives (indicating the city enabled or disabled a host service; zumind 0182): newly enabled services become available on the device without reloading the page, and disabled ones are withdrawn (`host-link.ts`).
+- Emit `services/changed` (carrying the bare service name without `svc.`) whenever the service table provides, withdraws, or switches the source of a service so apps re-read the displayed entry (`services.ts`).
 
 ## 0.3.78 — 2026-11-26
 
-- 投影单元登记时不再马上折。第一次有人读它或听它（它的值、它的状态、`settled`）才开始：向主机要它的集合，把它折出来；之后一直跟着记录走，直到它的插件卸下。没人读过的单元不折、不向主机要集合，记录变了也不排它：页面折它显示的，没打开过的应用不花工夫（`projections.ts`）。
-- 第一次读拿到的是单元起始的样子（和以前刚登记、还没折完时一样），折完后照常通知。
+- Make projection units lazy upon registration: folding starts only when a caller first reads or subscribes to a unit (its value, status, or `settled`), requesting its sync sets from the host and tracking record updates until its plugin unloads. Unread units never fold, never request sync sets from the host, and are skipped on record updates so unopened apps incur zero work (`projections.ts`).
+- Return the unit's initial value on first read (matching the pre-fold state right after registration previously) and notify subscribers as usual once the initial fold completes.
 
 ## 0.3.77 — 2026-11-26
 
-- 投影服务留着每个单元折好的状态，不再每来一批记录就从头折一遍（`projections.ts`）。它按路径记下状态里折进了哪些记录、各自怎么立着（等主机还是主机已收，有没有正文）；记录变了，只把变了的路径重新问一遍：答案只多不少，就把多出来的记录折到现有状态上；有记录离开了答案（被顶替、被移除、被拒收、被忘掉）或立着的样子变了（主机收下了、正文后到），照旧从头折（`pathDelta`）。折的结果和从头折一样：折叠本来就与记录到来的顺序无关。
-- 从头折一个单元、读一段长答案的记录头和正文，都改成一段一段做，每段 12 毫秒，中间让页面画一帧、收一次输入（`turns.ts`；验一页记录时原来就这样）。
-- 只问一条路径的查询（签名人、类型、键都给了）直接取这条路径的记录，不走这一类型的全部记录。
-- 折叠出错的单元，下一次从头折。
+- Retain each projection unit's folded state in `projections.ts` instead of refolding from scratch on every incoming record batch: track which records and standing states (pending vs. host-accepted, body presence) contributed per path, re-query only changed paths on updates, incrementally fold newly added records onto the existing state when a path grows monotonically, and fall back to a full refold (`pathDelta`) only if a record leaves the answer (superseded, removed, refused, or forgotten) or changes standing (accepted by host or late-arriving body) — preserving identical results since folds are order-independent.
+- Slice full unit refolds and large query header/body reads into 12 ms turns, yielding between slices so the browser can paint a frame and handle input (`turns.ts`, matching existing record-page verification).
+- Fast-path exact single-path queries (where `by`, `type`, and `key` are all specified) directly to that path's records rather than scanning all records of that `type`.
+- Refold from scratch on the next pass if a unit throws during folding.
 
 ## 0.3.76 — 2026-11-26
 
-- 记录库打开 IndexedDB 时不再写死版本号：先照库现在的版本打开，只有低于这份代码的形状（第 2 版）才升级（`record-db.ts` 的 `connect`）。以后的形状只往上加（多一个表、一个索引、一行里多一项），所以更新的页面把库带到更高版本以后，退回这一版的页面照样打得开、照样读写。在真浏览器里验过：升到第 3 版（多一个表、多一个索引）的库，这份代码原样打开、读、写，版本不动。
-- 这一条救不了从第 1 版到第 2 版那一步（0.3.75）：那以前的页面按数字要第 1 版，库到了第 2 版浏览器就拒绝（`VersionError`），在真浏览器里验过，测试里留了一条把这件事摆在明处。
-- 从第 1 版升上来时，记录一次读出、每 200 条写一批，批与批之间让页面画一帧。真浏览器里 5000 条：约 0.9 秒（逐条游标约 1.2 秒），没有超过 50 毫秒的长任务。
+- Stop pinning an explicit IndexedDB version when opening the record store if the existing database is already at or above this code's schema version (v2), upgrading only from lower versions (`connect` in `record-db.ts`). Because future schema changes are strictly additive (new object stores, indexes, or fields), rolling back to this release after a newer release upgrades the database (verified in a real browser against a v3 database) still opens, reads, and writes cleanly without altering the version.
+- Note: this does not retroactively cover the v1-to-v2 jump in `0.3.75`, since pre-`0.3.76` pages explicitly requested version `1` and trigger `VersionError` once upgraded to v2 (documented by an explicit test verified in a real browser).
+- Batch v1-to-v2 record migrations in chunks of 200 records after a single bulk read, yielding a frame between batches (verified in a real browser at ~0.9 s vs. ~1.2 s with a cursor for 5,000 records, with zero long tasks over 50 ms).
 
 ## 0.3.75 — 2026-11-26
 
-- 记录库不再整库载入内存，改成问到哪一段读哪一段（`records.ts`、`record-db.ts`）。打开时只读三样：全部记录的 CID（所以 `has` 仍然当场回答）、同步集合表、投递未了结的记录。一段按一条路径上的记录共有的三项来切（签名人、类型、键，`Slice`），所以读进内存的每条路径都是完整的，路径照旧在它的全部记录上解出。
-- IndexedDB 的库升到第 2 版：每条记录头旁边存下它说的六项（签名人、类型、键、写给哪座城、`at`、正文的 CID），并建五个索引（类型、路径、正文、投递状态、签名人加 `at`）。第 1 版的库在打开时补一次；读不成记录头的、CID 对不上的行留着不动，不进索引。
-- 存下的记录不再重算：读进内存时不解码记录头、不算哈希（存入时验过），用到记录头才解；正文读出时不再重算哈希。比对集合的条目（`items`）直接取存下的 `at` 和 CID 里的哈希，不再把记录头重新编码再算一遍。
-- 查询只走这一类型在内存里的记录，不扫全部；一条路径只有一条记录时不解记录头就得出它指向谁。
-- 签名时「比同一把钥匙签过的都晚」改问库里这个人 `at` 不早于此刻的记录（通常没有），不扫全部记录。
-- 接口：`items`、`isRemoved` 改成异步；新增 `entryOf(id)`（不在内存就读库）、`reach(headers)`（把这些记录头 `prev` 列的记录读进内存，给自己验记录的插件用）、`all()`（全部读进内存）。`entry`、`lookup` 仍是同步的，只答内存里有的。`Entry` 由接口改成类，多了 `by`、`type`、`key`、`to`、`at`、`bodyId`。`RecordDb` 去掉 `load`，换成 `open`、`slices`、`records`、`naming`、`since`。
-- 清一座城的缓存（`purgeForeignCache`）仍要读全部记录：库里没有按城的索引。
+- Switch the record store from full-database eager loading to on-demand slice loading (`records.ts`, `record-db.ts`). Startup loads only three things: all record CIDs (keeping `has` synchronous), the sync-set table, and unsettled outbound deliveries. Slices are keyed by `(by, type, key)` (`Slice`) so every loaded path is complete in memory for path resolution.
+- Upgrade IndexedDB to schema v2: store six extracted header fields (`by`, `type`, `key`, `to`, `at`, `bodyId`) alongside each record header with five indexes (type, path, body, delivery state, and `by + at`). Backfill v1 databases once on open while leaving undecodable or CID-mismatched rows untouched and unindexed.
+- Eliminate redundant hashing and decoding on reads: skip header decoding and hashing when loading into memory (already verified on write), decode headers lazily when accessed, skip body re-hashing on read, and build sync-set `items` directly from stored `at` timestamps and CID digests without re-encoding headers.
+- Restrict queries to in-memory records of the requested `type` rather than scanning everything, and resolve single-record paths without decoding the header.
+- Enforce monotonic per-key `at` timestamps during signing by querying IndexedDB only for records by that author with `at >= now` (typically empty) instead of scanning all records.
+- API changes: `items` and `isRemoved` become async; add `entryOf(id)` (reads from DB on cache miss), `reach(headers)` (loads `prev` chains into memory for self-verifying plugins), and `all()` (loads the entire store into memory), while `entry` and `lookup` remain synchronous over in-memory entries. Convert `Entry` from an interface to a class exposing `by`, `type`, `key`, `to`, `at`, and `bodyId`, and replace `RecordDb.load` with `open`, `slices`, `records`, `naming`, and `since`.
+- `purgeForeignCache` still reads all records since the database has no `to`-city index.
 
 ## 0.3.74 — 2026-11-26
 
-- 配合内核层 `@pol/pod` 落地应用与公共域中间层及独立健康隔离：
-  - `DataService` 新增 `attachToPod` 配置项（默认 `true`；设为 `false` 时如 `health` 完全脱离 Pod 登记），并对 `personal` 空间中的隔间应用按当前城邦隔离键值与 AAD。
-  - `RecordClient` 对隔间应用的 `query` / `localQuery` / `sign` 强制执行当前城邦边界并拦截 `me/*` 密文访问；新增内核态 `purgeForeignCache(cityDid, keepAuthorDid)` 按城清理他人公共缓存（保留本人签名原件）。
-  - `ProjectionService` 对隔间应用单元 ID、`reads`、`store/batch` 与 `fold` 强制执行当前城邦过滤。
-  - `FileService` 记录已投递主机源列表 `sentOrigins`，当同一本地附件在新城邦被引用时自动排队补传至新城主机。
+- Support the `@pol/pod` kernel layer between apps and the public domain along with standalone Health isolation:
+  - Add `attachToPod` config to `DataService` (default `true`; when `false`, as for `health`, omits Pod registration entirely) and isolate keys and AAD by active city for compartment apps in the `personal` space.
+  - Enforce active-city boundaries and block `me/*` ciphertext access on `RecordClient`'s `query`, `localQuery`, and `sign` for compartment apps; add kernel-only `purgeForeignCache(cityDid, keepAuthorDid)` to evict cached third-party public records for a city while retaining the user's own signed records.
+  - Enforce active-city scoping across `ProjectionService` unit IDs, `reads`, `store/batch`, and `fold` for compartment apps.
+  - Track delivered host origins in `FileService` (`sentOrigins`) and automatically re-queue local attachments when referenced in a new city.
 
 ## 0.3.73 — 2026-11-26
 
-- `RecordDb` 新增单事务批量正文读取 `getBodies(cids)`，`RecordClient.localQuery` 改为在单个 IndexedDB 只读事务中并发读取缺失正文并写入内存缓存，`ProjectionService.fold` 对已被同单元宽查询覆盖的子集查询自动去重，消除冷启动多切片投影的重复扫描与逐条事务阻塞。
+- Add single-transaction bulk body reads `getBodies(cids)` on `RecordDb`, update `RecordClient.localQuery` to fetch missing bodies concurrently in one read-only IndexedDB transaction and populate the in-memory cache, and deduplicate subset queries already covered by broader queries within the same unit in `ProjectionService.fold`, eliminating redundant scans and per-record transaction stalls on cold-start multi-slice projections.
 
 ## 0.3.72 — 2026-11-25
 
-- 测试：`sync.test.ts` 等同步追上的几处 `vi.waitFor` 给 10 秒（默认 1 秒在 CI 满载时不够），这个文件的测试超时给 30 秒。代码不变。
+- Tests: raise `vi.waitFor` timeouts to 10 s (up from the 1 s default that flakes under heavy CI load) and file timeout to 30 s in `sync.test.ts`; no production code changes.
 
 ## 0.3.71 — 2026-11-25
 
-- 为 Pod 插件补齐内核态能力（`appSurface` 不变，隔间内应用调用一律拒绝）：`FileService` 新增 `inventory`、`bytesLocal`、`accept`、`queueAll`；`DataService` 向 `RecordClient` 登记跨隔离空间的内核管理句柄（`stats`、`exportItems`、`importItems`、`clearType`）并在变更时发出仅含空间名的 `data/changed`；`RecordClient` 记录已知 `me/box` 槽位名（`sealedSlots`）并在 `queueAll` 后唤醒 `sync/go`。
+- Add kernel-level capabilities for the Pod plugin (`appSurface` unchanged; calls from compartment apps are rejected): add `inventory`, `bytesLocal`, `accept`, and `queueAll` to `FileService`; register cross-space kernel management handles (`stats`, `exportItems`, `importItems`, `clearType`) from `DataService` onto `RecordClient` and emit space-name-only `data/changed` events on mutation; and track known `me/box` slot names (`sealedSlots`) in `RecordClient` while waking `sync/go` after `queueAll`.
 
 ## 0.3.70 — 2026-11-25
 
-- `ProjectionService.register` 改为两阶段本地优先启动：登记时立即经 `store.localQuery` 折叠本机已有记录交出首帧快照，后台并行触发 `store.want` 对齐主机并通过 `status.syncing` 暴露首次同步状态，`settled()` 仍等待首次同步与折叠完成。
+- Switch `ProjectionService.register` to two-stage local-first startup: immediately fold existing local records via `store.localQuery` upon registration to deliver a first-frame snapshot, trigger `store.want` host alignment in parallel while exposing initial sync state on `status.syncing`, and keep `settled()` awaiting both initial sync and fold completion.
 
 ## 0.3.69 — 2026-11-24
 
-- 从 `src/sync.ts` 拆出集合类型、覆盖判定与纯辅助函数至 `src/sync-set.ts`，行为与公开导出不变。
+- Extract sync-set types, coverage checks, and pure helpers from `src/sync.ts` into `src/sync-set.ts` with unchanged behavior and public exports.
 
 ## 0.3.68 — 2026-11-24
 
-- 从 `RecordClient[appSurface]` 移除 `"watch"`：隔间内应用只能经 `ctx.projections.register(unit)` 响应记录变化，不再直接订阅 `store.watch`。
+- Remove `"watch"` from `RecordClient[appSurface]` so compartment apps react to record updates exclusively through `ctx.projections.register(unit)` rather than subscribing to `store.watch` directly.
 
 ## 0.3.67 — 2026-11-24
 
-- `ProjectionService` 实现 `settled()` 并彻底移除旧的 `define` / `value` / `refresh` 投影接口及 `store/changed` 监听。
+- Implement `settled()` on `ProjectionService` and remove the legacy `define`, `value`, and `refresh` projection APIs along with the `store/changed` listener.
 
 ## 0.3.66 — 2026-11-24
 
-- 移除 `keys.ts` 中未使用的 `identityOf` 导入。
+- Remove unused `identityOf` import from `keys.ts`.
 
 ## 0.3.65 — 2026-11-24
 
-- 投影服务初始化视图改用显式 `unit.view`，移除 `as unknown` 强转。
+- Initialize projection views via explicit `unit.view`, removing an `as unknown` type cast.
 
 ## 0.3.64 — 2026-11-24
 
-- 投影服务支持防抖与 `localOnly` 本机查询，并将正文是否就绪纳入折叠摘要以防漏推；补 `RecordClient.localQuery`。
+- Add debouncing and `localOnly` queries to `ProjectionService`, include body availability in fold digests so late-arriving bodies never miss an update, and add `RecordClient.localQuery`.
 
 ## 0.3.63 — 2026-11-24
 
-- `ProjectionService.register` 增加 `dispose()` 与按 `(cid, pending)` 摘要跳过无变化重折，保证输出引用稳定。
+- Add `dispose()` to `ProjectionService.register` and skip no-op refolds via `(cid, pending)` digests to preserve output reference stability.
 
 ## 0.3.62 — 2026-11-24
 
-- 升级 `ProjectionService`：新增 `register(unit)` 统一投影路径，由单一 `store/batch` 监听器驱动、按单元隔离错误并随纤程卸载自动撤销。
-- `CityService` 新增响应式源 `source`，`ClockService` 新增本地自然日响应式源 `day`，均通过 `appSurface` 暴露给隔间应用。
+- Upgrade `ProjectionService` with unified `register(unit)` projections driven by a single `store/batch` listener, isolating per-unit errors and automatically disposing on fiber unload.
+- Add reactive `source` on `CityService` and reactive local calendar `day` on `ClockService`, exposing both to compartment apps via `appSurface`.
 
 ## 0.3.61 — 2026-11-24
 
-- 修复 `sealedSlot` 通过 `ctx.store.sealed(name)` 调用时在 Cordis 影子上下文下直接读 `ctx.keys` / `ctx.store` 触发 `without inject` 报错的问题，统一改用 `ctx.get("keys")` 与 `ctx.get("store")`。
+- Fix `sealedSlot` throwing `without inject` when invoked via `ctx.store.sealed(name)` under a Cordis shadow context by reading `ctx.get("keys")` and `ctx.get("store")` instead of property accessors `ctx.keys` / `ctx.store`.
 
 ## 0.3.60 — 2026-11-24
 
-- 将插槽与应用模型之门 `views.ts`（`ViewService`）迁出为独立默认安装插件包 `@pol/views`。
+- Extract the slot and app-model gate `views.ts` (`ViewService`) into standalone default-installed plugin package `@pol/views`.
 
 ## 0.3.59 — 2026-11-24
 
-- 将 `apps`、`covers`、`roster` 迁出为独立插件包 `@pol/apps`；`views.ts` 仅用窄结构接口读取已装应用发布者，不再直接耦合名册实现。
+- Extract `apps`, `covers`, and `roster` into standalone plugin package `@pol/apps`, decoupling `views.ts` from the roster implementation via a narrow structural publisher interface.
 
 ## 0.3.58 — 2026-11-24
 
-- 移出多城 `PlacesService` 到默认安装插件 `@pol/places`（决策 0171）；行为不变。
+- Extract multi-city `PlacesService` into default-installed plugin `@pol/places` (decision 0171); no behavior change.
 
 ## 0.3.57 — 2026-11-24
 
-- 移出同网 `NearService` 到默认安装插件 `@pol/near/device`（决策 0171），`grant` 与 `stepOf` 改从底座转出；行为不变。
+- Extract local-network `NearService` into default-installed plugin `@pol/near/device` (decision 0171) while re-exporting `grant` and `stepOf` from core; no behavior change.
 
 ## 0.3.56 — 2026-11-24
 
-- 移出 `NameService` 到默认安装插件 `@pol/names`（决策 0171），去掉对 `@pol/app-kit` 的依赖；行为不变。
+- Extract `NameService` into default-installed plugin `@pol/names` (decision 0171) and drop the `@pol/app-kit` dependency; no behavior change.
 
 ## 0.3.55 — 2026-11-24
 
-- 共用的纯函数与常量（`names`、`city`、`market`、`identity`、`places`）改由 `@pol/contract` 导出并原样转出；`RecordClient` 增加 `sealed(name)` 方法供内核侧插件经 `ctx.store` 读写加密槽。行为不变。
+- Source and re-export shared pure functions and constants (`names`, `city`, `market`, `identity`, `places`) from `@pol/contract`, and add `sealed(name)` on `RecordClient` so kernel-side plugins can read/write encrypted slots via `ctx.store`; no behavior change.
 
 ## 0.3.54 — 2026-11-22
 
-- 记录、城、文件、同网的类型和 `NextStep`、`SlotComponent` 搬进契约包，内核从那里取，也照旧从 `@pol/device` 转出；各服务的类声明实现契约里应用看到的样子（`implements AppStore` 等）。行为不变。
+- Move record, city, file, and nearby types plus `NextStep` and `SlotComponent` into `@pol/contract` (re-exporting them from `@pol/device`), and declare explicit app-surface `implements` clauses (`implements AppStore`, etc.) across service classes; no behavior change.
 
 ## 0.3.53 — 2026-11-22
 
-- `isModel`、`Source`、`refusal` 改从契约包取，不再从应用工具包取，行为不变。
+- Import `isModel`, `Source`, and `refusal` from `@pol/contract` instead of `@pol/app-kit`; no behavior change.
 
 ## 0.3.52 — 2026-11-22
 
-- 数据树（应用交给页面的那棵树）的类型、检查、图标、二维码、徽记的图形函数和翻页的算法搬进新的契约包 `@pol/contract`（`@pol/device/view` → `@pol/contract/view`），原样搬，行为不变；`@pol/device` 不再出口它们，`uqr` 随之归契约包。
+- Move view-tree types, validation, icon/QR/sigil geometry helpers, and pagination logic verbatim into `@pol/contract` (`@pol/device/view` → `@pol/contract/view`), removing those exports and the `uqr` dependency from `@pol/device`; no behavior change.
 
 ## 0.3.51 — 2026-11-22
 
-- 时钟加 `pause(ms)`：在稍后的任务里继续（没给 `ms` 时用浏览器的 `scheduler.yield`），让读很多东西的应用中途停一下，页面先回应点击。应用可以调用（`appSurface`）。
+- Add `pause(ms)` to `ClockService` (exposed on `appSurface`) to yield execution to a subsequent task (using `scheduler.yield` when `ms` is omitted) so heavy app reads can let the UI respond to clicks mid-pass.
 
 ## 0.3.50 — 2026-11-21
 
-- 记录库加 `writeAll`：一次签多条，一次存下、通知一次，全部入队就返回，不逐条等主机的词；同步照协议成批送出（`zu-recs`，一次最多 `deliverLimit` 条），再比一次这些记录所在的集合（`zu-diff`）。只有主机说了才算数的和同一路径的两条不收。
+- Add `writeAll` to the record store: sign multiple records in one call, persist and notify once, and return as soon as all are queued without awaiting per-record host replies; sync delivers them in protocol batches (`zu-recs`, up to `deliverLimit` per batch) followed by a single `zu-diff` reconciliation across affected sets. Rejects `confirmed` records and duplicate paths within one batch.
 
 ## 0.3.49 — 2026-11-21
 
-- 删掉内核画 DOM 的 `renderView`、`redrawInto`（`src/render.ts`）：别人发布的应用的数据树由 `@pol/ui` 的 `TreeView` 画，最后一个用 DOM 画的是开发用的样稿页（已删）。`view.ts` 的 `checkView` 留着；`test/view.test.ts` 改成查 `checkView` 收什么、拒什么（点击、打字、文件这些行为的测试在 `@pol/ui` 的 `test/tree/`）。
+- Remove DOM-rendering `renderView` and `redrawInto` (`src/render.ts`) from the kernel now that third-party app view trees render via `TreeView` in `@pol/ui` and the last DOM consumer (the dev prototype page) is gone. Retain `checkView` in `view.ts` and scope `test/view.test.ts` to `checkView` acceptance/rejection (interaction tests live under `test/tree/` in `@pol/ui`).
 
 ## 0.3.48 — 2026-11-21
 
-- `test/deliver.test.ts`「主机丢了的记录再送一次」一条改成 46 条、每次 5 条（原来 230 条、每次 25 条）：同样分十批，签名和核对少了五分之四，机器忙时不再超过 5 秒的上限。断言不变，只改数据量。只改测试。
+- Reduce the `"resend records lost by the host"` test in `test/deliver.test.ts` from 230 records at batch size 25 to 46 records at batch size 5 — exercising the same 10-batch delivery logic with 80% less signing/verification overhead so busy CI runners stay well under the 5 s timeout. Test-only change.
 
 ## 0.3.47 — 2026-11-21
 
-- 读应用的包时一并读出它声明的类型（`manifestOf` 的 `types`）。
+- Extract declared record `types` in `manifestOf` when evaluating an app bundle.
 
 ## 0.3.46 — 2026-11-21
 
-- `test/retire.test.ts` 加一条：黑客松、助手、播客（负责人 2026-11-21 定不做）不在页面照 `market/` 打出的目录里，设备上有的（城的默认、本人装的）在工坊读到目录时一起拿掉，不算本人的选择。只加测试。
+- Add a case in `test/retire.test.ts` verifying that discontinued built-in apps (Hackathon, Assistant, Podcast — dropped per lead decision on 2026-11-21) absent from the `market/` index are retired automatically (whether city-default or user-installed) when Workshop reads the catalog, without recording a user removal choice. Test-only change.
 
 ## 0.3.45 — 2026-11-21
 
-- 门 `ctx.views.show` 只把新形状的模型（`@pol/app-kit` 的 `isModel`：有 `sources`）提供成服务 `model.<名>`。应用的旧包交的旧 `api` 照旧进 `shown()`（没迁的视图靠它），不再提供：部署后第一次加载时，名册里还是旧包的应用不会让随 pol 来的新界面插件读到不认识的形状而报错（预览上大使馆的 `Cannot read properties of undefined (reading 'embassy')`），界面插件等着，名册跟到新包以后自己起来。
-- 名册的 `AppStatus` 多一项 `client`：pol 带着这个应用的界面插件（它的界面行在等模型）。
-- 名册给一个应用换版本（跟到新版本、重装、按别处的选择重装）时，先摘掉旧的两行，等旧插件卸干净，再起新的两行。装载器摘掉一行就返回，旧插件在后台卸；新旧两份插件名相同，新的一份 `show` 时旧的一份还没撤，门报「events shows events already」，页面写「无法打开：…」（预览上部署后第一次打开活动时看到的）。门「同一个插件的同一个视图只 show 一次」的规矩不变。
+- Provide `model.<name>` from `ctx.views.show` only when the payload matches the new model contract (`isModel` from `@pol/app-kit`, carrying `sources`). Legacy `api` objects from pre-migration app bundles still populate `shown()` for unmigrated views without registering `model.<name>`, preventing new `pol` UI plugins on first post-deploy load from crashing on legacy shapes (such as `Cannot read properties of undefined (reading 'embassy')` on preview) while waiting for the roster to update the bundle.
+- Add `client` to `AppStatus` in the app roster indicating that `pol` ships a built-in UI plugin for the app (waiting on its model).
+- Await complete unload of both old plugin entries before starting replacements whenever the roster upgrades, reinstalls, or syncs an app version: because loader detachment returns while teardown finishes asynchronously, starting a new bundle with the same plugin name previously raced `show` against the outgoing instance (`events shows events already`, surfacing `"Unable to open: …"` on first post-deploy open of Events), while preserving the one-`show`-per-plugin-view invariant.
 
 ## 0.3.44 — 2026-11-21
 
-- 名册多出 `retire(listed)`：pol 发布的应用，页面的应用目录（`/market/index.json`）不再列出的，从这台设备上拿掉，连同它的界面那一行，桌面上不再有它的磁贴（负责人 2026-11-21 定友人、睡眠不做了，zumind 0167）。这不是本人的选择：不记、不封进 `me/box`、不告诉本人的别的设备（各台读自己页面的目录）；本人原来的选择留着，城的默认不记成「本人卸了」，目录以后再列出它，它照原样回来。经装载器的测试 `test/retire.test.ts`。
+- Add `retire(listed)` to the app roster: automatically unload `pol`-published apps omitted from `/market/index.json` along with their UI plugin entries and desk tiles (retiring Friends and Sleep per lead decision on 2026-11-21; zumind 0167). Treated as catalog retirement rather than user choice — nothing is written to `me/box` or synced across devices, prior user preferences and city defaults stay intact, and the app returns automatically if relisted later. Covered by loader-backed `test/retire.test.ts`.
 
 ## 0.3.43 — 2026-11-21
 
-- 在地传输（`near.ts`）没有身份时，开一个收或递之前也先问人：发能力事件 `store/no-identity`（带 `near/take` 或 `near/give`），问过再以 `auth` 拒绝，和记录库拒绝写入之前一样（负责人 2026-11-20：「改成需要時才問」）。`store/no-identity` 的说明跟着改。测试 `test/near.test.ts` 加一条。
+- Emit capability event `store/no-identity` (carrying `near/take` or `near/give`) before rejecting unauthenticated nearby transfer (`near.ts`) sessions with `auth`, matching record-write behavior so signed-out users are prompted on demand (per lead decision on 2026-11-20). Update `store/no-identity` docs and add coverage in `test/near.test.ts`.
 
 ## 0.3.42 — 2026-11-21
 
-- `ctx.registration.source`：身份在目录里怎么样的那个状态做成的源（`getSnapshot`、`subscribe`，两次变化之间是同一个对象）。界面插件登记时原样放进 `hooks`（`hooks: { registration: ctx.registration.source }`），组件就有 `useRegistration`，不用各自再包一次（前端升级的统筹会话提的，城名旁的字、设置里的一行、头像处的小字三处都要读它）。
+- Expose `ctx.registration.source` (`getSnapshot` and `subscribe`, preserving snapshot object identity between changes) for PLC directory registration state so UI plugins can pass `hooks: { registration: ctx.registration.source }` directly at registration time and consume `useRegistration` across the top bar, Settings, and avatar menu without custom wrappers.
 
 ## 0.3.41 — 2026-11-21
 
-- 身份不在目录（PLC）里时，设备自己知道，也不再往城里白发（负责人 2026-11-20 看过画布后说「请你开始实现」）。新的一行 `registration`（`ctx.registration`）：页面打开、钥匙解开、重新连上主机、主机对本人的一条记录回 `bad` 时问一次目录。还在，什么都不做；问不到，不下结论，过一会儿再问（5 秒起，每次加倍，最长 5 分钟）；不在，就重新注册：设备还留着恢复密钥（`registration/recovery-key` 能力事件，页面的钥匙库在本人没存到别处时答）时自己做，状态是 `registering`；没有时是 `unregistered`，等本人给（`register(恢复密钥)`，不是这个身份的钥匙抛「恢复密钥不匹配」，目录没收下抛「无法连接到 PLC。这一步需要联网。」）。同步多了按住队列的口子：有插件对 `sync/held` 答一个词，队列就像没网那样等着，不送、也没有一条因此被拒，要主机答复才算数的写入抛这个词的句子（`unregistered`：「身份未注册。这一步要先重新注册。」）；`ctx.sync.status()` 多了 `held`；按住的一方变了发 `sync/go`。发现身份不在时，之前被回 `bad` 的记录排回队里，注册好一起发出去；按住或注册好的那一刻还在路上的请求回 `bad` 的，也再排一次（每条一次）。写入还在等答复时主机就拒了的，记录库多发一个 `store/refused`（那条记录照旧丢掉、告诉写的人；已经放手的照旧是 `sync/refused`），这一行两个都听。`need()` 和 `registration/needed`：本人做了一件要先注册才做得成的事（按了「身份未注册」、按了要主机答复的按钮），页面听到就向本人要恢复密钥。记录库多了只给内核读的 `directory`。
+- Detect missing PLC directory registration on the device and hold outbound city writes until registered (implemented after lead review on 2026-11-20). Add `registration` (`ctx.registration`): probe the directory on page open, key unlock, host reconnect, or when the host rejects a self-authored record with `bad` — doing nothing if registered, backing off exponentially on network failure (5 s doubling up to 5 min), and re-registering if absent: automatically (`registering`) when the local keystore still holds an unsaved recovery key via capability event `registration/recovery-key`, or entering `unregistered` awaiting user input via `register(recoveryKey)` (throwing `"Recovery key does not match"` on wrong key or `"Unable to connect to PLC. An internet connection is required."` on network failure). Add a sync queue hold hook (`sync/held` / `sync/go`, surfaced on `ctx.sync.status().held`) that pauses outbound delivery like offline mode without rejecting queued records while failing `confirmed` writes immediately (`"Identity unregistered. Please re-register first."`), re-queuing prior and in-flight `bad` records once registered. Emit `store/refused` alongside `sync/refused` when an awaited write is rejected by the host, add `need()` and `registration/needed` to prompt for the recovery key on user action, and expose kernel-only `directory` on the record store.
 
 ## 0.3.40 — 2026-11-20
 
-- 没有身份时，写记录之前先问人：记录库因为这台设备上没有身份而拒绝一次写入时，先发能力事件 `store/no-identity`（带记录类型），挂着它的插件（页面上的身份那一行）回一个 promise，问过人才结束；写入照样以 `auth` 拒绝。没有插件挂着，和以前一样立刻拒绝。这样没有身份的访客要到真正签东西时才被问（负责人 2026-11-20：「改成需要時才問」）。测试 `test/no-identity.test.ts`。
+- Prompt signed-out users on demand before rejecting writes: when the record store rejects a write due to missing local identity, emit capability event `store/no-identity` (with the record type) and await the attached UI plugin's promise before rejecting with `auth` (or reject immediately when unlistened), ensuring visitors are prompted only when attempting to sign (per lead decision on 2026-11-20). Covered by `test/no-identity.test.ts`.
 
 ## 0.3.39 — 2026-11-20
 
-- 「应用跟着人走」不再在主机拒收后一遍遍重签：被拒的版本不回答查询，封存槽看上去又落后了，原来就把同一份内容再签一条，主机一直拒（例如身份不在目录里时的 `bad`），设备就每隔几秒签一条，顶栏的「正在发送 1 项」反复出现（预览站 2026-11-20 一小时 100 多条）。现在这一页记得签过的整份内容：主机拒收了同一份，就不再签，等本机有新的选择或页面重新打开；`stale` 照旧取最新再签。封存槽加了 `refused()`，说出最新一版被拒时主机的话。
+- Stop re-signing cross-device app roster records in an infinite loop after host rejection: previously, a rejected record stayed invisible to queries so the sealed slot appeared stale and re-signed identical content every few seconds (`"Sending 1 item"` flashing over 100 times/hour on preview on 2026-11-20 when an identity was missing from the directory). Remember the last signed payload for the session so identical host-rejected content is not re-signed until local choices change or the page reloads (while `stale` still refetches and re-signs), and add `refused()` on sealed slots exposing the host's rejection message.
 
 ## 0.3.38 — 2026-11-20
 
-- 名字服务不把城的读法当成城自己的名片（zumind 0165）。
+- Prevent `NameService` from treating a city's local petname/label as the city's own self-published card (zumind 0165).
 
 ## 0.3.37 — 2026-11-20
 
-- 本人封给自己的记录，类型从 `id/sealed` 改成 `me/box`（zumind 0164）：类 `me` 只放本人封好的东西，和公开的类分开，监听 `id/*` 的应用不再被它唤醒。
+- Rename self-sealed personal records from `id/sealed` to `me/box` (zumind 0164), isolating encrypted personal state under the `me` namespace from public `id/*` records so apps watching `id/*` are no longer woken by private box writes.
 
 ## 0.3.36 — 2026-11-20
 
-- `ctx.views.show(名字, 模型)` 在调用方的纤程上把模型提供成服务 `model.<名字>`，发布者不是 `pol` 的应用在这里被拒；名册给发布者是 `pol` 的应用加一行界面插件 `app-<ID>-ui`（`inject: ["model.<应用>"]`）；新服务 `ctx.names`（名字从 React 层搬来）；`ctx.city.settled()` 和 `city/changed`（P0b，zumind 0160）。
+- Register `model.<name>` on the caller's fiber via `ctx.views.show(name, model)` (rejecting apps not published by `pol`), spawn a companion UI plugin entry `app-<ID>-ui` (`inject: ["model.<app>"]`) in the roster for `pol`-published apps, add `ctx.names` (relocated from the React layer), and add `ctx.city.settled()` plus `city/changed` (P0b, zumind 0160).
 
 ## 0.3.34 — 2026-11-20
 
-- `upgrade` 进保留名（`RESERVED_NAMES`）：`/upgrade` 是升级的页面，应用不能用这个短名发布。
+- Add `upgrade` to `RESERVED_NAMES` so apps cannot claim `/upgrade` as a short name.
 
-- 本人对应用的选择跟着人走（zumind 0163）。名册（`apps.ts`）给本人的每个选择记上时间：装、卸、停用、同意新版本；城的默认和城下架不算选择。新的 `roster` 行把这些选择合成一条封给本人的记录（`id/sealed`），别的设备收到后照着做：后选的算数，两台设备同时改都不丢。新增 `self-key.ts`（开封钥匙从签名私钥派生，AES-256-GCM，补齐到 1 KiB）、`sealed.ts`（本人的私人格子）；签名服务多了只给内核用的 `sealOwn`、`openOwn`、`slotOf`，页面用 `identityOf` 交身份。
+- Sync personal app choices across devices (zumind 0163): timestamp user-initiated installs, uninstalls, disables, and version approvals in the roster (`apps.ts`) while excluding city defaults and takedowns, and merge them into a self-sealed `id/sealed` record via the new `roster` entry using last-write-wins per app so concurrent edits across devices never clobber one another. Add `self-key.ts` (AES-256-GCM key derived from the signing private key, padded to 1 KiB) and `sealed.ts` (personal encrypted slots), expose kernel-only `sealOwn`, `openOwn`, and `slotOf` on the key service, and pass identities via `identityOf`.
 
 ## 0.3.33 — 2026-11-20
 
-- 服务表给应用的 `svc.<名>` 每次调用都按来源声明的说明核对（`checkedCall`）：输入不合 `args` 时回 `bad`，不发请求；回答不合 `ret` 时回 `broken`（下一步是 `bug`：来源错了）。来源没给说明、或调的是说明里没有的调用，原样转交。这样随 pol 来的六种服务在应用里的类型（app-kit 的 `CityServices`），不管回答来自城还是别的来源都站得住。
+- Validate every app call to `svc.<name>` against the provider's declared schema (`checkedCall`): return `bad` without sending a network request when inputs violate `args`, return `broken` (`step: "bug"`) when responses violate `ret`, and pass through undeclared methods or schema-less providers unchanged — guaranteeing type safety for `CityServices` in `@pol/app-kit` regardless of service provider.
 
 ## 0.3.32 — 2026-11-20
 
-- 等着送主机的记录一起送：一次请求带队首最多 100 条、512 KiB（`deliverLimit`、`deliverBytes`），顺序不变，主机对这一次请求的回答一次存下、通知一次（`ctx.store.settleAll`）；比较发现主机缺的记录一起入队、旧的在前（`queueAll`）；整个请求失败时下一次带一半。`ctx.city.refresh()` 只在该对齐时问主机：过了 `freshMs`（默认 5 秒）、其间有管城记录或邀请到了本机、或者带 `{ force: true }`。修好主机丢了本机当作已送达的记录以后页面一直闪的问题（2026-11-20 在真实数据上看到）：以前 1,700 条逐条送、逐条通知，每次通知各应用重读一遍、再和主机比一次治理链；现在 1,700 条送 17 次请求、通知 18 次。
+- Batch outbound record delivery to the host: send up to 100 records or 512 KiB per request (`deliverLimit`, `deliverBytes`) in queue order, persist and notify host settlements once per batch (`ctx.store.settleAll`), enqueue missing records discovered via diffing oldest-first in bulk (`queueAll`), and halve batch size on whole-request failure. Throttle `ctx.city.refresh()` to sync with the host only when stale past `freshMs` (default 5 s), after governance/invite records arrive locally, or when `{ force: true }` is passed — fixing continuous page flickering observed on 2026-11-20 when re-delivering 1,700 records lost by a host (cutting 1,700 individual requests and notifications down to 17 requests and 18 notifications).
 
 ## 0.3.31 — 2026-11-20
 
-- 插槽服务改名：`ctx.slots` → `ctx.views`（`views.ts`：`ViewService`、`ViewError`、`ViewConfig`），根上的 `slots` 让给 dsh 的插槽注册表。按旧名字打的应用包（`inject` 里写 `slots`）不再悄悄等一个不会来的服务：名册装载时拒绝，这一行记下「…was built for an older pol…」，工坊照旧显示；出品读代码时同样拒绝（`manifestOf`，`outdated`）。
+- Rename `ctx.slots` to `ctx.views` (`views.ts`: `ViewService`, `ViewError`, `ViewConfig`) to free root `slots` for `dsh`'s slot registry. Explicitly reject legacy app bundles declaring `slots` in `inject` at roster load time with `"…was built for an older pol…"` (still visible in Workshop) and at publish validation time (`manifestOf`, `outdated`) rather than hanging forever on a missing service.
 
 ## 0.3.30 — 2026-11-20
 
-- 记录库、文件库、应用数据库这三个 IndexedDB 在别的页面要删除或升级它时自己关掉连接。以前一个开着的旧页面会把删除一直挡住，之后这个网站下所有页面都打不开这几个库，页面显示成「这台设备上还没有身份」、应用装不出来（2026-11-20 在预览站的一台旧设备上看到）。连接关掉以后这个页面要重新打开才能再读写。
+- Automatically close IndexedDB connections in the record, file, and app-data stores on `versionchange` when another tab deletes or upgrades a database. Previously, an open legacy tab blocked database deletion indefinitely and left all tabs on the origin unable to open stores — falsely showing `"No identity on this device yet"` and failing app installs (observed on a preview device on 2026-11-20); closed tabs require a reload before resuming reads/writes.
 
 ## 0.3.29 — 2026-11-20
 
-- `places` 挂在 `store/batch` 上，一批到达的记录只写一次城的列表（localStorage），不再每条写一次：首次同步一千多条时少掉一千多次同步写。自己写给别的城的记录不亮点、不写。
+- Subscribe `places` to `store/batch` instead of per-record events so an incoming batch writes the city list to `localStorage` at most once (eliminating 1,000+ synchronous writes during initial sync), and ignore self-authored records addressed to foreign cities when badging unread activity.
 
 ## 0.3.28 — 2026-11-20
 
-- 应用交的数据树分成两半（zumind 0160，P5a）：`view.ts` 只留类型、`v` 和不碰 DOM 的 `checkView`，它查一棵树能不能画、每个元素画成什么，拒绝的树和错误的措辞照旧；图标的地址、二维码的路径、印记的格子、回调的保护（`guard`）、翻页器的几何（`pagerAt`）也在这里，两种画法共用。画 DOM 的 `renderView`、`redrawInto` 搬到 `render.ts`，先调 `checkView` 再画，画出的 HTML 和行为不变。新出口 `@pol/device/view` 只有不碰 DOM 的那一半。
+- Split the app view-tree module into DOM-free validation and DOM rendering (zumind 0160, P5a): keep types, `v`, DOM-free `checkView` (preserving exact validation rules and error messages), icon URLs, QR paths, sigil grids, callback guards (`guard`), and pager geometry (`pagerAt`) in `view.ts` (exported via `@pol/device/view`), and move `renderView` and `redrawInto` into `render.ts` calling `checkView` first with identical HTML output and behavior.
 
 ## 0.3.27 — 2026-11-20
 
-- 修：页面显示的那座城读不到主机。浏览器里各行加载先后不定，`sync` 比 `city`、`places` 先起来时不知道自己是哪座城，向 `places` 登记的是空的，`ctx.store` 找不到显示的城的 `sync`，第一次读不问主机，新访客的活动页一直是空的（0.3.25 起）。现在 `places.syncOf` 对显示的城直接给页面那一行 `sync`；`sync` 的城先看配置，再看 `places.shown`；还没有 `places` 时，配了城的 `sync` 只送自己城的记录，个人的等 `places` 说去哪。
+- Fix the displayed city failing to sync with its host when `sync` starts before `city` and `places` (leaving `places` with an empty city registration so `ctx.store` found no `sync` instance and new visitors saw empty Events pages since `0.3.25`): have `places.syncOf` return the page's primary `sync` instance for the displayed city, resolve `sync`'s target city from config before falling back to `places.shown`, and restrict pre-`places` delivery to explicitly configured city records while holding personal records until `places` initializes.
 
 ## 0.3.26 — 2026-11-20
 
-- 一起到的记录当成一批收：查询回答的一页、一次比较按 CID 取回的一组，逐条核对（同一个签名人的钥匙一批只读一次），核对通过的头和内容一次写入存下（IndexedDB 一个事务，全存或全不存），再通知一次。`ctx.store.watch` 的监听者每批最多叫一次，不再每条一次；新事件 `store/batch` 每批发一次，`ctx.city` 改听它，一页治理记录只重算一次城的状态；`store/changed` 照旧每条一次。新接口 `ctx.store.acceptAll`、`keepBodies`，`RecordDb` 多了 `putAll`、`bodiesHeld`，`watch` 一次给一组 CID。修好新设备第一次打开活动时越读越慢的问题：2,000 条记录、三个页面在看时，Node 里读完从 48 秒降到 3 秒，页面重读从 6,000 次降到 60 次。
+- Ingest arriving records in batches (a query response page or a CID fetch group after diffing): verify signatures across the batch while reading each author's key once, commit verified headers and bodies in a single atomic IndexedDB transaction (`putAll`), notify `ctx.store.watch` listeners at most once per batch with a CID array, and emit `store/batch` once per batch (used by `ctx.city` to recompute governance state once per page while `store/changed` remains per-record). Add `ctx.store.acceptAll`, `keepBodies`, and `RecordDb.bodiesHeld`, cutting initial load of 2,000 Events records with three open views in Node from 48 s and 6,000 re-reads down to 3 s and 60 re-reads.
 
 ## 0.3.25 — 2026-11-20
 
-- 一个网页里的几座城（zumind 0157）：新的核心服务 `places`（`ctx.places`）记着这个网页的城，只记 DID，到目录查每座城的主机和句柄（`findCity`），给本人住的城和页面自己的城各开一组在后台同步；`ctx.store` 把记录交给它写给的那座城的 `sync`，个人的交给页面自己的城；`sync` 多了配置 `city`，只送、只比自己那座城的记录和集合，状态里只数自己的；`link/state` 带上是哪条连接，各服务只听自己的；应用（`@app/`）只能写给它所在的城。
+- Multi-city support within a single web origin (zumind 0157): add core service `places` (`ctx.places`) tracking city DIDs, resolving hosts and handles from the directory (`findCity`), and running background sync instances for both the user's home city and the displayed city; route outbound records in `ctx.store` to the target `to` city's `sync` (or the displayed city for personal records); scope `sync` via `city` config and scope `link/state` events per link; and restrict `@app/` compartment writes to their own city.
 
 ## 0.3.24 — 2026-11-20
 
-- 去掉本机的城的公开日志副本（zumind 0158）：不再读 `pol-log`，配置 `logKeep`、`logCompareMs` 去掉；写给本城的公共集合（如 `to` 本城、`type` 为 `ev/*`）和别的集合一样，第一次用 `zu-recs` 读全，以后用 `zu-diff` 比差别，`zu-live` 说到的记录按 CID 取。第一次读一个集合时，最新的第一页一到查询就回答，其余几页在后面接着读；每读完一页记下读到哪里，断了或重开页面都从那里接着读，读完再比一次差别。旧版本存的 `log|<城>` 那一行不再当成集合。
+- Remove the local replica of the city's public log (zumind 0158): stop reading `pol-log` and drop `logKeep` and `logCompareMs`; sync city-wide public sets (such as `to` this city with `type` matching `ev/*`) like any other set via paged `zu-recs` on first read (answering queries as soon as the newest first page arrives, persisting a cursor after each page to resume across disconnects/reloads, and running a final `zu-diff` upon completion), `zu-diff` thereafter, and per-CID fetches on `zu-live`, ignoring legacy `log|<city>` cursor rows.
 
 ## 0.3.23 — 2026-11-20
 
-- 输入法组字时不把半截文字交给应用，组完再交，打拼音时重画不会打断组字。
+- Defer delivering intermediate text input to apps during active IME composition so re-renders never interrupt Pinyin or CJK composition.
 
 ## 0.3.22 — 2026-11-20
 
-- 城的状态在治理记录一到本机就算出来，不再等和主机对齐完；`ctx.city.refresh()` 先用本机已有的记录算，最多等主机 2 秒（`REFRESH_WAIT_MS`），同时只发起一次对齐。修好新设备第一次打开时各应用（活动、档案馆等）一直空着的问题：真实数据上，新访客的往期活动不刷新页面也会陆续出现，以前要等整份公开日志拷完。
+- Compute city standing as soon as governance records arrive locally without waiting for full host alignment, and cap `ctx.city.refresh()` host wait at 2 s (`REFRESH_WAIT_MS`) with single-flight deduplication after computing immediately from local records — fixing empty app views (Events, Archive, etc.) on first launch so past events stream in progressively without waiting for the entire public log.
 
 ## 0.3.21 — 2026-11-20
 
-- `ctx.city` 的视图多了 `terms`：谁在什么时候担任什么职位，由设备上已有的治理记录算出（`officeTerms`），不用联网；`readCity` 也给出它。手写的视图可以不带，那时只知道现在的职位。
+- Expose `terms` (historical officeholder tenures computed offline from local governance records via `officeTerms`) on `ctx.city` views and `readCity`, remaining optional in handwritten mock views.
 
 ## 0.3.20 — 2026-11-20
 
-- 装好的应用在新版本等本人同意时，也照最新的清单取 `for`、`desk`：它们说的是这个应用给谁用，不是某一版的事。0.3.19 只在不用等的时候才取，手动装过、新版要更多授权的大使馆因此一直没有 `for`，对普通居民也显示了磁贴（预览机上看到的）。
+- Update `for` and `desk` metadata from the latest app manifest even while a new version awaits user permission approval (`0.3.19` only updated them on auto-applied updates, leaving manually installed Embassy tiles visible to non-officers when a newer version requested extra permissions).
 
 ## 0.3.19 — 2026-11-20
 
-- 应用的清单可以说给谁用、有没有磁贴：`Listing` 多了 `for`（`AUDIENCES` 里的几种人：resident、coordinator、curator、inviter）和 `desk`；`app/listing` 只在说了的时候写这两项，没说的清单和以前一字不差。`forPerson(for, standing)` 判断一个应用是不是给这个人的，桌面和工坊共用。装好的应用记下这两项；以前装的，在 `follow` 读到清单时补上，并通知桌面重画。
+- Support audience and desk-tile metadata in app manifests: add optional `for` (`AUDIENCES`: `resident`, `coordinator`, `curator`, `inviter`) and `desk` fields on `Listing` (omitted from `app/listing` records when unset for byte-identical compatibility), export `forPerson(for, standing)` for shared desk/Workshop filtering, persist both fields on installed apps, and backfill existing installs during `follow` with a desk redraw notification.
 
 ## 0.3.18 — 2026-11-20
 
-- `marketOf` 另外给出被下架的应用（`down`），供大使馆「本城的应用」把它们列出来、恢复上架。
+- Expose taken-down apps (`down`) from `marketOf` so Embassy's city-apps view can list and restore them.
 
 ## 0.3.17 — 2026-11-19
 
-- `RESERVED_NAMES`：不能拿来发布的短名。装好的应用在 `/<短名>/…`（zumind 0151），所以这些是别的东西的地址的第一段：页面自己的、V0.2 留下的、主机在页面以外回答的。
+- Export `RESERVED_NAMES` listing disallowed app short names (first path segments reserved by shell routes, legacy V0.2 redirects, and non-SPA host endpoints now that installed apps mount at `/<short-name>/…`; zumind 0151).
 
 ## 0.3.16 — 2026-11-19
 
-- 同步：本机存一份本城整个公共日志（主机的 `pol-log`，zumind 0148；负责人 2026-11-19：「本地应保存与公共有关的日志记录」）。第一次从编号 0 读起，一页 `page` 条，跟着 `next` 读，一次最多 `maxPages` 页，没读完的列进 `cut`，下一轮接着读；以后只取本机最大编号后面的。每一条都照收别的记录那样验过再存。编号一座城一个，存在集合旁边的一行（`log|<城的 DID>`），重开页面还在。本城在 `ctx.city` 里取。
-- 写给本城、不给 `by`、类型或类在城的公共类里的集合从这份日志对齐，不再比差别。整份读到末尾以后，再要这样的集合直接从本机答，不另外读；还没读完时，先要的集合照样用查询读全（新的在前），读之前编号已经记下，读完从它往后读日志，读的时候新到主机的不会漏。主机的公共类变了，设备从原来的编号接着读到末尾，这之前不算整份。
-- 设备在城里时，启动后先问一次主机（`n=1`）：有没有日志、公共类、日志到了第几条，页面开着时不再问。回 404（主机没有这个接口）或 400（这座城没有日志）的，照旧比差别、按 CID 取。
-- 事件说的是本城的公共记录：随机等一会儿以后读一次日志，不按 CID 取；同一时间只读一次，读的时候又来事件，读完只再读一次。流打开时、连接回来时各读一次；没有流时按 `staleMs` 定时读。断网时什么都不问。
-- 新配置 `logCompareMs`（默认 24 小时）：这样的集合隔这么久仍旧比一次差别兜底。读日志失败、又不是「等一下」的，这一页不再用日志，这些集合照旧比差别。
-- 新配置 `logKeep`（`all`，默认；`sets`）：`sets` 只存要过的集合里的记录，给存储小的手机，第一次从日志当时的末尾读起，别的记录跳过、编号照样往后走，每个集合第一次都用查询读全。
-- 一页里的记录先收全部的头，再按 CID 取没带来的正文，同一页里后面的删除也算数。
+- Sync: maintain a local verified replica of the city's public log (`pol-log` on the host; zumind 0148, per lead decision on 2026-11-19). Initial sync reads from sequence `0` in `page`-sized pages via `next` up to `maxPages` per pass (recording incomplete runs in `cut` to resume next pass) and fetches only entries past the highest persisted per-city sequence (`log|<city-did>`) thereafter, verifying every record before storage.
+- Reconcile author-unscoped city-wide sets belonging to the city's public namespaces directly from the local log replica instead of `zu-diff`: serve directly from local storage once caught up to the log tail, or run a standard newest-first query while initial log catch-up is still in progress (recording the log watermark beforehand so records arriving mid-query are picked up afterward), and resume to the new tail whenever the host's public namespaces change.
+- Probe `pol-log` (`n=1`) once per session upon entering a city to discover log support, public namespaces, and current tail index, falling back to `zu-diff` and CID fetches on HTTP 404 or 400.
+- Coalesce `zu-live` notifications for city public records into jittered single-flight log reads (re-reading at most once if more events arrive mid-read), plus reads on stream open, reconnect, or `staleMs` polling when unstreamed, staying silent while offline.
+- Add `logCompareMs` (default 24 h) for periodic fallback `zu-diff` checks on log-backed sets, disabling log sync for the session on non-transient read errors.
+- Add `logKeep` (`"all"` default, or `"sets"` for storage-constrained phones): `"sets"` starts at the current log tail, advances the sequence cursor while retaining only records matching requested sets, and populates each set via a full query on first access.
+- Ingest all record headers in a page before fetching omitted bodies by CID so later removals within the same page take effect immediately.
 
 ## 0.3.15 — 2026-11-19
 
-- 要本城当场认的记录在离线时报「无法连接到本城。这一步需要联网。」
+- Report `"Unable to connect to this city. An internet connection is required."` when writing a `confirmed` record while offline.
 
 ## 0.3.14 — 2026-11-19
 
-- 同步：`zu-live` 说有一条本机没有的新记录时，按 CID 只取这一条（`rasl`，头和内容，照比较以后取缺的那样验过才存），不再比它所在的每个集合。主机查一次索引就够；以前每条新记录，每台在线、看着这个集合的设备都让主机把整个集合过一遍。主机给不出（没有这条、字节对不上）或验不了，才比这条记录所在的集合；连不上或主机忙（`wait`），不取也不比，留给重新连上以后的比较。
-- 前面的事件还没跟完、后来的又多过 `fetchLimit` 条：不再一条条取，每个集合比一次。
-- 跟一个事件之前先随机等一会儿，最多 `liveJitterMs`（新配置，默认 250 毫秒），免得听到同一个事件的设备同一刻去问主机。
-- 第一次读一个集合最多读 `maxPages` 页（新配置，默认 1000，原来是写死的常量）。读到上限还有下一页时，记一条警告，`ctx.sync.status()` 多一项 `cut` 列出这些集合，不再当作读全了。
-- 比较以后缺的记录多过 `fetchLimit` 时，本机已经有这个集合的一部分，就按 CID 一批 `fetchLimit` 条地取（一批里同时取），一次比较最多取 `maxPages` 页那么多条，多出来的同样列进 `cut`；本机一条都没有时才用查询重读。主机一条都不按 CID 给时照旧用查询读；给了别的、只有个别给不出，就跳过这几条，不再为它重读整个集合。同一条记录正在按 CID 取时，不再取第二次。
+- Sync: fetch individual new records announced on `zu-live` directly by CID (`rasl`, verifying header and body before saving) instead of running `zu-diff` across every matching set on every connected device, falling back to set diffing only if the host cannot serve or verify the CID, and deferring to reconnect diffing when offline or `wait`.
+- Fall back from per-CID fetches to one `zu-diff` per set whenever queued `zu-live` events exceed `fetchLimit`.
+- Add random pre-fetch jitter up to `liveJitterMs` (default 250 ms) on `zu-live` events to prevent thundering-herd requests across online devices.
+- Make `maxPages` configurable (default `1000`) on initial set reads, logging a warning and listing truncated sets in `ctx.sync.status().cut` rather than marking them complete when another page remains.
+- When a `zu-diff` uncovers more than `fetchLimit` missing records on an already non-empty local set, fetch them concurrently by CID in `fetchLimit`-sized batches (up to `maxPages` pages' worth per pass, recording overflow in `cut`), falling back to a full query only when the local set is empty or the host serves no CIDs at all, skipping isolated unserved CIDs, and deduplicating in-flight CID requests.
 
 ## 0.3.13 — 2026-11-19
 
-- 同网：页面离开（刷新、换地址、关掉）时用 beacon 当场说一声 bye。以前离开时发的请求会被浏览器掐断，别人那边要等主机 30 秒才把旧的端点去掉，这段时间里同一个人列两次（在预览站上用两台设备试出来的）。
+- Nearby: send an immediate `bye` via `navigator.sendBeacon` on page unload (refresh, navigation, or close) so peers drop the old endpoint right away instead of showing duplicate entries for 30 s until host timeout.
 
 ## 0.3.12 — 2026-11-19
 
-- 新服务 `ctx.near`（`near.ts`，行 `near`，about 是 V0.2 的「同网」）：附近开着同一页的设备互相看得见，东西端到端加密地递过去，照 V0.2 的 near 服务搬来。`open(role, { topic, onPeers, onGot })` 给一个会话：`place({ code, cell })`、`send(端点, 字节, onState?)`（回 `direct` 或 `relay`）、`close()`。
-- 打开时先以本人签一张名片（`near/card`：`key` 是这次的端点，`to` 是本城，`body` 是 `{ endpoint, role, topic, name }`，名字取本人在本城最新一张 `site/card` 上的），`POST /.well-known/pol-near` 交给本城主机，再起 iroh 端点（中继在本城的 `<origin>/relay`）：中继只放行名片挂着的端点。名片不进记录库；用的是这一行自己的授权 `keys.types: ["near/card"]`。
-- 一直向主机问谁在（`GET /.well-known/pol-near?me=…&v=…`，长轮询，失败后 1.5 秒再问）；主机说 `here: false` 就再交一次名片。每张别人的名片在本机再验一遍才列出：签名对得上签名人的 DID 文档、是本城的、十分钟内的、端点和正文对得上、同一个话题、不是自己。名片用到五分钟时重签一张再交，页面开得久也不过期。
-- 递东西前先试 WebRTC 直连（不问 STUN，经主机的信箱交换 offer、answer、ice），等 2.5 秒不通就走中继；只递给列着的人，只收列着的人递来的。
-- 授权：调用方那一行的 `intercept.near.topics`，在 `open` 里判；没有授权抛 `NearError`（`deny`）。会话在打开它的应用卸下时关，服务停时全部关，关时告诉主机 `bye`。
-- iroh 的模块第一次 `open` 时才载入（配置 `module`，默认页面的 `/near/near.js`）；能力事件 `near/module` 可以换一个（测试用）。可调的值：`directMs`、`retryMs`、`pollMs`。
+- Add `ctx.near` (`near.ts`, entry `near`, ported from V0.2's local-network peer transfer service): enables nearby devices viewing the same page to discover each other and exchange end-to-end encrypted payloads. `open(role, { topic, onPeers, onGot })` returns a session with `place({ code, cell })`, `send(endpoint, bytes, onState?)` (resolving to `"direct"` or `"relay"`), and `close()`.
+- Sign an ephemeral `near/card` (`key` = endpoint ID, `to` = home city, `body` = `{ endpoint, role, topic, name }` using the user's latest `site/card` name) via internal `keys.types: ["near/card"]` without persisting to the record store, `POST` it to `/.well-known/pol-near` on the city host, and start an `iroh` endpoint against `<origin>/relay` (which admits only card-registered endpoints).
+- Long-poll `GET /.well-known/pol-near?me=…&v=…` (retrying after 1.5 s on failure and re-submitting the card if `here: false`), locally verifying each peer card's DID signature, city target, 10-minute freshness window, endpoint match, topic match, and distinct DID before listing, and re-signing every 5 minutes so long-lived sessions never expire.
+- Attempt host-mailbox-signaled WebRTC direct data channels (without STUN) for 2.5 s before falling back to the `iroh` relay, sending to and accepting from listed verified peers only.
+- Enforce `intercept.near.topics` permissions inside `open` (throwing `NearError` with `"deny"` when unauthorized), and close sessions automatically on app unload or service shutdown with a host `bye`.
+- Lazily load the `iroh` module on first `open` (`module` config defaulting to `/near/near.js`, overridable in tests via capability event `near/module`), with tunable `directMs`, `retryMs`, and `pollMs`.
 
 ## 0.3.11 — 2026-11-19
 
-- `marketOf`：默认安装、下架，按城和在任协调者说过的**最新一句**算。以前只要有人说过「是」就一直是：城在升级时设的默认安装，协调者在工坊里点「取消预设安装」不起作用；一位协调者下架、另一位恢复，也恢复不了。
-- `Market` 多了 `notDefault`：城说过「不是默认安装」的应用，随 pol 发布的默认应用照这个让开。
+- Compute default-install and takedown states in `marketOf` from the **latest** statement signed by the city or active coordinators rather than sticky-true aggregation, fixing `"Remove from default installs"` in Workshop after city upgrade and allowing one coordinator to restore an app taken down by another.
+- Add `notDefault` to `Market` so built-in `pol` default apps respect explicit city opt-outs.
 
 ## 0.3.10 — 2026-11-19
 
-- `ctx.apps.carry(装着的, 卸掉的)`：升级把这个人在 V0.2 里自己装、自己卸的应用交给名册。装着的等工坊下一次读到它的上架记录就装上（和默认安装一样，要什么给什么）；卸掉的不当默认再装回来，已经作为默认装上的再卸掉。只交一次，之后装卸由本人。新事件 `apps/carried`。
+- Add `ctx.apps.carry(installed, removed)` and `apps/carried` so V0.2 upgrades hand off user-installed and user-removed apps once to the roster: carried installs auto-install with full requested grants on the next catalog sync, while carried removals suppress or uninstall city defaults without overriding subsequent user choices.
 
 ## 0.3.9 — 2026-11-19
 
-- 装着的应用跟发布者的新版本，要看本人同意过的盖不盖得住新版本要的：签的记录种类、本机数据、文件类型（`files` 认 `image/*`、`*/*`）、城的服务，样样都在同意过的里面（要得一样或更少）才自动换，换了还是本人同意过的那份授权。新版本多要了，装着的那一版照常跑，不弹框，不在启动时问（0142）；`ctx.apps.list()` 里这个应用的 `waiting` 写着新版本号和只多要的那些（`grants`、`services`），本人在工坊点「同意并更新」时 `ctx.apps.update(id)` 用新版本要的授权换上。城的默认安装照旧跟着新版本要的授权换（「要什么给什么」）。新函数 `grantsCover`、`grantsBeyond`、`servicesBeyond`（`covers.ts`）。
-- 名册里每个应用多记一项 `services`：同意时这一版用到的城的服务。之前装的没有这一项，跟新版本时不因服务停下，换上以后记下。
-- 本人关掉的应用跟新版本以后还是关着，不再被换版本打开。
+- Gate automatic app updates on previously approved permissions (decision 0142): auto-update an installed app (retaining its existing grant) only when the new version's record types, local data spaces, file MIME patterns (`image/*`, `*/*`), and city services are fully covered by prior user consent; otherwise keep running the current version silently and surface the pending version plus incremental `grants` and `services` under `waiting` in `ctx.apps.list()` until the user approves via `ctx.apps.update(id)` in Workshop (city default installs continue auto-updating with requested grants). Export `grantsCover`, `grantsBeyond`, and `servicesBeyond` (`covers.ts`).
+- Record approved city `services` per app in the roster (allowing pre-`0.3.9` installs lacking `services` to update once and record them thereafter).
+- Keep user-disabled apps disabled across version updates instead of re-enabling them.
 
 ## 0.3.7 — 2026-11-19
 
-- 应用能调城的服务：服务表提供的 `svc.<名>` 只把 `call` 列进 `appSurface`，隔间里的应用看不到来源和说明。
-- `HostLink` 在本人已知时，读 `zu-svc` 的列表和每一次调用都带认证声明（specs/auth.md），由 `ctx.keys.authorize` 以本人的钥匙签，不弹框，不进签名日志，每次一份新的（规范：一份声明只用于一次请求）。列表在启动时（不等）、本人登录时、连接回来时、调用回 `none` 时重读，两次读不会同时跑。
-- 调用失败抛 `ServiceError`（`LinkError` 的子类，带 `word`、`err`、`step`、`message`、`detail`、`service`、`call`）：主机回 401 是 `auth`，连不上是 `offline`，连接「不通」时立刻失败。
+- Allow apps to invoke city services by exposing only `call` on `svc.<name>[appSurface]`, hiding provider origins and schemas from compartments.
+- Attach a single-use per-request auth statement (`specs/auth.md`, signed silently via `ctx.keys.authorize` without logging) to `zu-svc` discovery and service calls in `HostLink` whenever an identity is loaded, refreshing the service list single-flight on startup, sign-in, reconnect, or `none` responses.
+- Throw `ServiceError` (extending `LinkError` with `word`, `err`, `step`, `message`, `detail`, `service`, and `call`) on call failures — mapping HTTP 401 to `auth`, network errors to `offline`, and failing fast when the link is down.
 
-- 身份解开时（`keys/loaded`）告诉所有 `ctx.store.watch` 的订阅者：应用启动在先、身份解开在后，应用第一次读到的「本人」是空的，现在会再读一遍。
+- Notify all `ctx.store.watch` subscribers on `keys/loaded` so apps that started before identity unlock re-read queries with the active user populated.
 
 ## 0.3.6 — 2026-11-19
 
-- `ctx.data` 存的东西下次打开还在：封好的条目和这个空间的钥匙放进 IndexedDB（`data-db.ts`），钥匙是浏览器自己的对象，取不出来。没有 IndexedDB 的地方（测试、Node）还是内存。
-- `ctx.data.remove(type, key)`。
+- Persist `ctx.data` across reloads by storing sealed entries and non-extractable `CryptoKey`s in IndexedDB (`data-db.ts`), falling back to memory in non-IndexedDB environments (Node and tests).
+- Add `ctx.data.remove(type, key)`.
 
 ## 0.3.5 — 2026-11-19
 
-- 新服务 `ctx.files`（`files.ts`，行 `files`）：应用的图片、声音和别的文件。`put(bytes, type)` 先存本机（浏览器里是 IndexedDB `pol-files`，测试里在内存），不等网络就回答 `{ cid, size, type, ref }`；`ref` 是记录里写的文件引用。文件排队送本城（`PUT /.well-known/zu-blob/<cid>`），主机回 403（还没有记录引用它）时等本人的记录送到再送；断网、关页面都不丢，下次打开接着送。`read(cid)` 先读本机，没有就按 CID 向主机取（`rasl`），核对后存下。`state(cid)`：`pending`、`sent`、`refused`、`absent`。`watch(changed)`。
-- 授权写在行的 `intercept.files.write`：媒体类型的列表，如 `image/png`、`image/*`。读不要授权。拒绝抛 `FileError`，词是 `deny`（没授权）、`big`（超过 `maxBytes`，默认 50 MB）、`bad`（不是字节或不是媒体类型）。
-- 只给内核的：`show(cid, type)` 给 `<img>`、`<audio>` 用的地址（本机字节做的 object URL，同一文件共用，最后一个 `release` 时收回）；`pending()`、`refused()`、`retry(cid)`。新的事件 `files/db`（能力事件，换存法）、`files/changed`（运行事件）。
+- Add `ctx.files` (`files.ts`, entry `files`) for app images, audio, and blobs: `put(bytes, type)` persists locally first (`pol-files` IndexedDB in browsers, memory in tests) and immediately returns `{ cid, size, type, ref }`, queuing `PUT /.well-known/zu-blob/<cid>` to the city host (waiting for the referencing record to land on HTTP 403 and surviving offline/reloads); `read(cid)` serves from local storage or fetches and verifies via `rasl`; plus `state(cid)` (`pending`, `sent`, `refused`, `absent`) and `watch(changed)`.
+- Gate writes via MIME patterns in `intercept.files.write` (such as `image/png`, `image/*`) while keeping reads unrestricted, throwing `FileError` with `"deny"` (unauthorized), `"big"` (over `maxBytes`, default 50 MB), or `"bad"` (invalid bytes or MIME type).
+- Add kernel-only helpers `show(cid, type)` (ref-counted shared blob object URLs for `<img>`/`<audio>` freed on last `release`), `pending()`, `refused()`, and `retry(cid)`, plus capability event `files/db` and runtime event `files/changed`.
 
 ## 0.3.4 — 2026-11-19
 
-- `ctx.slots.show`：一个应用可以交几个视图，每个名字交一次（自己的整页，和放进别的视图留的位置里的）。
+- Allow a single app to register multiple named views via `ctx.slots.show` (once per view name, covering both full-page views and embedded slot views).
 
 ## 0.3.3 — 2026-11-19
 
-- `ctx.slots.show(视图名, api)`：应用把一个随 pol 来的视图要读的、要做的交出来，应用卸了就收回。一个应用交一个。`ctx.slots.shown()` 给内核看交了哪些。页面不画这类视图时，应用自己的 `app.page` 照旧（zumind 0144）。
+- Add `ctx.slots.show(viewName, api)` so an app can expose state and actions for a built-in `pol` view (withdrawn automatically on app unload, one per app) alongside kernel-facing `ctx.slots.shown()`, falling back to `app.page` when no built-in view renders it (zumind 0144).
 
 ## 0.3.2 — 2026-11-19
 
-- 新增运行事件 `apps/changed`：应用名册变了（装了、卸了，或者一个应用换了名字、版本或图）。
+- Emit runtime event `apps/changed` whenever the app roster changes (install, uninstall, or name/version/icon update).
 
 ## 0.3.1 — 2026-11-19
 
-- 应用清单的 `icon` 可以是城里的一张图（`APP_ART`，名字以 `p-` 开头，V0.2 的 24 张）；`isPicture(icon)` 判断。视图的 `icon` 标签认 `p-` 的名字。
-- `ctx.apps.follow`：清单的代码没变、只是名字、版本或图换了时，装着的应用换上新的名字和图，不重新装载。
-- `ctx.sync.status()` 多一项 `first`：有集合第一次在读时，说读到了几个、一共几个；离线时没有。
+- Support built-in city illustrations (`APP_ART`, `p-*` names for the 24 V0.2 illustrations, checked via `isPicture(icon)`) in app manifest `icon` fields and view `icon` elements.
+- Update installed app names and icons in place during `ctx.apps.follow` without reloading bundles when code CIDs are unchanged.
+- Include `first` progress (`done` / `total` sets on initial read while online) in `ctx.sync.status()`.
 
 ## 0.3.0 — 2026-11-18
 
-- `readCityName(store, city)`：从城签的 `pol/city` 记录读城的名字，签名在本机核对。
+- Add `readCityName(store, city)` to read and locally verify the city name from the city-signed `pol/city` record.
 
 ## 0.2.4 — 2026-11-18
 
-- 新增 `ctx.link`（`LinkService`，行 `link`）：设备到本城主机的唯一出口。每个请求有时限；失败归成一个词和一个「下一步」（等一下、再看一眼、要你做、不行、坏了）；可以重复的请求在时限内自己重试，间隔加倍并带随机量；连续失败满 `downAfterMs` 后进入「不通」（到时间就算，不等下一次失败），此后请求立刻失败，只留一个探测在问，主机回来时自己恢复。`link/fetch` 能力事件可以换一种走法，`link/state` 事件报告状态变化。
-- `ctx.store` 改成本机优先：查询从本机存着的记录回答，不再每次问主机，也不会因为连不上而失败；写入先签名、存本机，再送主机。记录存在 IndexedDB（没有 IndexedDB 的地方存在内存），同一台设备的几个页面互相通知。来自主机的记录到达时核对一次，本机存着的不再重复核对。配置去掉 `origin`，新增 `keep`、`name`。
-- 新增 `ctx.sync`（`SyncService`，行 `sync`）：把本机的记录和主机对齐。一个集合第一次用查询读全，以后用 `zu-diff` 比差别、按 CID 取缺的；`zu-live` 的事件提醒去比，流打开和断过以后各比一次。本机写的记录排队送出，主机回 `ok` 出队，回 `busy` 或连不上就留着，回别的词就标成没收下，列给本人看（`status()`、`retry()`、`forget()`）。
-- `ctx.store` 新增 `watch`（应用可调）：一个查询的回答可能变了就通知，这就是架构里的「记录的实时订阅」。读到的记录带 `pending`，表示写在本机、主机还没收下。
-- 写入新增 `confirmed`：只有主机收下才算数的记录（先到先得的名字、主机排先后的链）等主机的回答，连不上就失败；管城记录（`city/role`）一律如此。
-- `RecordError` 的 `message` 改成给人看的中文句子，新增 `step` 和 `detail`；主机的词仍在 `word`。
-- 签记录照 specs/record.md：`prev` 自动列出这个路径上现有的记录（更新和撤掉都是；撤掉时主机因此丢掉那些正文），`at` 不低于时钟、大于 `prev` 里的、大于同一把钥匙以前签过的；管城记录的时钟取本机和主机里较晚的（`ctx.link.hostNow()`，读主机回答的 `Date`）。之前这两条都没有做。
-- 收记录照 specs/record.md：`at` 超前本机时钟 5 分钟以上的记录留着、照样参加比较，但不回答查询；一条记录被撤掉以后，它的正文再到也不留。
-- 同步照规范补齐：查询的回答没带正文时按 CID 取；按 CID 取内容不带凭证；主机不肯比的集合、不肯盯的条件（400）不再反复问；流太久没有动静就重开；主机回 `stale` 时先把这个集合和主机对齐，再让写入失败。
-- `HostLink` 的请求改走 `ctx.link`；`ctx.city` 和投影在记录变化时自己重算，`ctx.city.refresh()` 先和主机对齐再算。
+- Add `ctx.link` (`LinkService`, entry `link`) as the single outbound transport to the city host: enforces request deadlines, classifies failures into a code plus actionable `step` (`wait`, `check`, `act`, `deny`, `bug`), retries idempotent requests with exponential backoff and jitter, transitions to `down` as soon as consecutive failures span `downAfterMs` (failing subsequent calls fast while probing in the background to self-heal), and exposes capability event `link/fetch` plus state event `link/state`.
+- Make `ctx.store` local-first: serve queries from local storage without network round-trips or offline errors, sign and persist writes locally before queuing host delivery, store records in IndexedDB (or memory when unavailable) with cross-tab notifications, verify incoming host records once on arrival, and replace `origin` config with `keep` and `name`.
+- Add `ctx.sync` (`SyncService`, entry `sync`) to reconcile local records with the host: run a full query on first access to a set followed by `zu-diff` and per-CID fetches triggered by `zu-live`, stream opens, and reconnects; deliver locally written records in order, dequeuing on `ok`, retaining on `busy`/offline, and surfacing host rejections via `status()`, `retry()`, and `forget()`.
+- Add app-callable `ctx.store.watch` for live query subscriptions, and annotate unacknowledged local records with `pending`.
+- Add `confirmed` writes that await host acceptance (failing if offline) for first-come-first-served names, host-ordered chains, and all `city/role` governance records.
+- Provide human-readable messages plus `step` and `detail` on `RecordError` while preserving the host error code in `word`.
+- Align record signing with `specs/record.md`: automatically populate `prev` with existing path heads on updates and removals (allowing hosts to prune superseded bodies), enforce monotonic `at` past local wall clock, `prev` timestamps, and prior signatures by the same key, and advance governance timestamps to `max(local, ctx.link.hostNow())`.
+- Align record ingestion with `specs/record.md`: retain and diff records whose `at` is more than 5 minutes ahead of local clock while hiding them from queries until due, and discard late-arriving bodies for removed records.
+- Complete protocol sync edge cases: fetch omitted query bodies by unauthenticated CID requests, stop re-polling sets or watch filters rejected with HTTP 400, reopen idle live streams, and reconcile the affected set with the host before failing a `stale` write.
+- Route `HostLink` requests through `ctx.link`, recompute `ctx.city` and projections automatically on record updates, and align with the host before computing in `ctx.city.refresh()`.
 
 ## 0.2.3 — 2026-11-18
 
-- 新增 `ctx.city`（`CityService`）：应用看城的唯一窗口，给出在哪座城、本人是不是居民、任什么职、谁任什么职；应用不自己折叠治理链。
-- 新增 `ctx.random`（`RandomService`）：隔间里没有随机数，要做密文的应用（邀请）在这里取字节。
-- 新增 `ctx.clock`（`ClockService`）：隔间里没有时钟，应用在这里问时间和时区。
-- `ctx.store` 新增 `remove`：撤掉本人在一个路径上的记录（签一条没有正文的记录头），应用可调。
-- 插槽新增 `drawOne`（内核用）：只画一个应用放进插槽的界面，给应用自己的页面用。
-- 界面新增 `select`、`option` 两个标签，输入框新增 `date`、`time`、`datetime-local` 三种类型。
+- Add `ctx.city` (`CityService`) as apps' single window onto city standing, residency, and current officeholders without apps folding governance chains themselves.
+- Add `ctx.random` (`RandomService`) providing cryptographic random bytes to compartment apps (such as invite encryption).
+- Add `ctx.clock` (`ClockService`) providing wall-clock time and timezone access to compartment apps.
+- Add app-callable `ctx.store.remove` to retract the user's records at a path by signing a bodyless header.
+- Add kernel-only `drawOne` on `slots` to render a single app's slot contribution on its own page.
+- Add `select` and `option` view elements plus `date`, `time`, and `datetime-local` input types.
 
 ## 0.2.2 — 2026-11-18
 
-- 每个内核服务有 `about`（名字、一句说明、版本）；版本读自 package.json。
-- apps：`shipped()` 的每一行带名字、说明、版本、页面地址和用到的服务。
+- Attach `about` metadata (name, one-line summary, and version from `package.json`) to every kernel service.
+- Include name, summary, version, route, and consumed services on each entry returned by `apps.shipped()`.
 
 ## 0.2.1 — 2026-11-18
 
-- 确认框的文字按记录种类登记（zumind 0137）：`keys.describe(种类, 读法)`，只有启动组的插件能登记；确认框从正在签的记录和内容读出标题和条目。
-- `keys.sign(记录, 内容)`：给了内容就核对它是记录指向的那一份。
-- 不兼容：`store.write` 和 `keys.sign` 不再收 prompt。
-- apps：`shipped()` 列出随 pol 发布的行（内核服务和启动组的应用），给工坊「已装」用。
+- Register signing confirmation copy per record type (zumind 0137) via `keys.describe(type, describeFn)` (restricted to boot-group plugins) so the confirmation dialog derives its title and fields directly from the record and body being signed.
+- Verify in `keys.sign(record, body)` that `body`, when supplied, matches the digest referenced by `record`.
+- Breaking: remove `prompt` from `store.write` and `keys.sign`.
+- Add `apps.shipped()` listing built-in `pol` entries (kernel services and boot-group apps) for Workshop's Installed view.
 
 ## 0.2.0 — 2026-11-18
 
-- market：app/withdrawal（撤下，ok: false 放回）、withdrawnOf、withdrawalBody；Market 多了 withdrawn。
-- market：listing 可带 notes（更新说明），旧记录不变；SHORT_NAME 导出。
-- market：manifestOf 在隔间里求值代码包，读出 inject 里的 svc.* 和导出的 grants；recordAccess、publishedBy、codeCid。
-- 渲染器：<input type="file"> 的 accept 与 onFile，应用只拿到文件名、大小和文本。
-- 确认框：store.write 和 keys.sign 可带 prompt（标题、条目、确认按钮的字），确认框照它画，底下写明插件和记录种类。
+- `market`: add `app/withdrawal` (takedown, or restore with `ok: false`), `withdrawnOf`, `withdrawalBody`, and `Market.withdrawn`.
+- `market`: support optional release `notes` on `listing` while preserving backward compatibility with existing records; export `SHORT_NAME`.
+- `market`: evaluate app bundles inside a compartment in `manifestOf` to extract `svc.*` injections and exported `grants`, plus `recordAccess`, `publishedBy`, and `codeCid`.
+- Renderer: add `accept` and `onFile` on `<input type="file">`, exposing only file name, byte size, and text content to the app.
+- Confirmation dialog: accept optional `prompt` (title, items, confirm button label) in `store.write` and `keys.sign`, displaying the requesting plugin and record type underneath.
 
 ## 0.1.0 — 2026-11-18
 
-- 第一个独立版本。设备内核：store、projections、apps（应用名册）、slots、渲染器（icon、qr、sigil、vars、pager）、确认框。
+- Initial standalone release: device kernel with `store`, `projections`, `apps` (app roster), `slots`, view renderer (`icon`, `qr`, `sigil`, `vars`, `pager`), and signing confirmation dialog.

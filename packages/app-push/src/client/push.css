@@ -1,8 +1,3 @@
-/* 出品's page (apps/web/design/push-ui.html), on top of the workshop design's styles it shares with 工坊 (@pol/ui-kit
-   kiln.css, which the page imports first): only what the design adds or draws differently, under .push. Imported by
-   the page (page.tsx), so it is loaded with 出品's interface plugin. */
-/* The workshop design's classes only 出品 draws (they were the shared apps/web kiln.css), in the layer parts as the
-   ones it shares with 工坊 are (@pol/ui-kit kiln.css): its own rules below win over them. */
 @layer tokens, base, parts;
 .push > .v2bar {
   padding: calc(14px + env(safe-area-inset-top, 0px)) 0 12px;
@@ -367,7 +362,7 @@
 .push .card {
   cursor: default;
 }
-/* Like the list, the versions scroll sideways on a narrow screen instead of widening the page. */
+
 .push .versions {
   overflow-x: auto;
 }
@@ -407,12 +402,10 @@
   }
 }
 
-/* The apps that came with pol, under the person's own list. */
 .push .bar.sub {
   margin-top: 40px;
 }
 
-/* The city's pictures in the icon picker: each on its own ground. */
 .push .gl.pic {
   width: 44px;
   height: 44px;
@@ -431,7 +424,6 @@
     0 0 0 4px var(--ink);
 }
 
-/* The rows, chips, swatches, glyphs and the way back are buttons, drawn as they were drawn as plain boxes. */
 .push button.li,
 .push button.crumb,
 .push button.chip,

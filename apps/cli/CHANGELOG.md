@@ -1,160 +1,160 @@
 # @pol/cli
 
-这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
+This package manages its own semver independently of other packages. Changes prior to 0.1.0 are treated as 0.0.x and are not backfilled individually.
 
 ## 0.1.38 — 2026-11-27
 
-- `test/appoint.test.ts`：协调者给城加、去掉副标题，`pol-city` 跟着回 `tagline`；`test/root.test.tsx`：页面头部带副标题时，经装载器起的页面首页标题从第一页起就是「名称 · 副标题」，从别的页面回首页也是（zumind 0180）。
+- `test/appoint.test.ts`: when a coordinator sets or clears a city tagline, `pol-city` returns `tagline` accordingly; `test/root.test.tsx`: when the page head includes a tagline, loader-booted pages render the home title as "Name · Tagline" from initial load and when navigating back to home (zumind 0180).
 
 ## 0.1.37 — 2026-11-26
 
-- `test/root.test.tsx` 补一条：页面头部由主机填过城名（`og:site_name`）时，经装载器起的页面从第一页起标签页标题一直是这个名字，不出现「本城」；去别的页面是「页面名 · 城名」（zumind 0173）。
+- `test/root.test.tsx`: added coverage verifying that when the host populates the city name (`og:site_name`) in the page head, loader-booted pages keep that name in the tab title from initial load without flashing "This City", and format other routes as "Page · City" (zumind 0173).
 
 ## 0.1.36 — 2026-11-26
 
-- `test/appoint.test.ts` 补一条：申请人的时钟比主机快时，城邦的准入与任命仍排在申请之后签上。
+- `test/appoint.test.ts`: added coverage verifying that city admission and appointment records are still ordered and signed after the application even when the applicant's clock is ahead of the host.
 
 ## 0.1.35 — 2026-11-25
 
-- `test/desk.test.tsx` 对齐首页桌面移除「数据舱」常驻磁贴后的磁贴列表断言。
+- `test/desk.test.tsx`: updated home desk tile assertions after removing the pinned "Vault" tile.
 
 ## 0.1.34 — 2026-11-25
 
-- 桌面组合测试对齐「数据舱」（`Vault`）磁贴更名。
+- Aligned desk integration tests with the `Vault` tile rename.
 
 ## 0.1.33 — 2026-11-25
 
-- `desk-login.test.tsx` 与 `root.test.tsx` 对齐桌面右上角及受限弹层的「登录 / 注册」双入口测试断言。
+- `desk-login.test.tsx` and `root.test.tsx`: aligned assertions with the dual "Sign in / Register" entry points in the desk top-right corner and restricted prompt sheet.
 
 ## 0.1.32 — 2026-11-25
 
-- `desk-login.test.tsx` 同步桌面右上角未登录入口的新文案「登录 / 注册」。
+- `desk-login.test.tsx`: updated unauthenticated desk top-right entry copy assertion to "Sign in / Register".
 
 ## 0.1.31 — 2026-11-25
 
-- `test/notes.test.tsx` 对齐重设计后的单焦点缺失页与未安装回退页断言。
+- `test/notes.test.tsx`: aligned assertions with the redesigned single-focus missing page and uninstalled fallback page.
 
 ## 0.1.30 — 2026-11-25
 
-- `test/desk.test.tsx` 桌面磁贴列表断言跟上新增的 `Pod` 入口磁贴。
+- `test/desk.test.tsx`: updated desk tile list assertions for the new `Pod` entry tile.
 
 ## 0.1.29 — 2026-11-25
 
-- `test/old-bundle.test.tsx` 对齐 `ui-tree` 等待模型时的静默骨架断言。
+- `test/old-bundle.test.tsx`: aligned assertions with `ui-tree` rendering a silent skeleton while awaiting its model.
 
 ## 0.1.28 — 2026-11-24
 
-- 清理测试文件中未使用的辅助函数以消除 Biome 警告。
+- Removed unused helper functions in test files to clear Biome warnings.
 
 ## 0.1.27 — 2026-11-24
 
-- `places.test.ts` 改从 `@pol/places` 引入 `PlacesService`；行为不变。
+- `places.test.ts`: imported `PlacesService` from `@pol/places`; no behavior change.
 
 ## 0.1.26 — 2026-11-24
 
-- 改从 `@pol/names` 引入 `NameService` 类型或从 `@pol/bundle-device/modules` 引入设备模块表；行为不变。
+- Imported `NameService` types from `@pol/names` and the device module map from `@pol/bundle-device/modules`; no behavior change.
 
 ## 0.1.25 — 2026-11-24
 
-- 语言、词典与权限文案改从 `@pol/locale` 引入；行为不变。
+- Imported locale, dictionary, and permission copy from `@pol/locale`; no behavior change.
 
 ## 0.1.24 — 2026-11-22
 
-- 测试里数据树的函数改从契约包 `@pol/contract/view` 取，行为不变。
+- Imported data-tree helpers in tests from `@pol/contract/view`; no behavior change.
 
 ## 0.1.23 — 2026-11-21
 
-- 组合测试跟上：设置、工坊的顶栏是城的顶栏。
+- Updated integration tests: Settings and Workshop now render the city top bar.
 
 ## 0.1.22 — 2026-11-21
 
-- 组合测试跟上：第一次读完要等两秒半才变绿。
+- Updated integration tests: initial sync waits 2.5 seconds after completion before flashing green.
 
 ## 0.1.21 — 2026-11-21
 
-- 组合测试跟上城的那条线：它一直在，没话说时没有 `data-flow`。
+- Updated integration tests for the city status line: it remains mounted at all times and omits `data-flow` when idle.
 
 ## 0.1.20 — 2026-11-21
 
-- 组合测试跟上城的状态的新规矩：断了持续一秒半才说「离线」。
+- Updated integration tests for the city status rule: reports "Offline" only after staying disconnected for 1.5 seconds.
 
 ## 0.1.19 — 2026-11-21
 
-- 页面测试里删掉健康旧视图的那一条（旧办法已删）。
+- Removed the legacy Health view case from page tests (legacy mechanism removed).
 
 ## 0.1.18 — 2026-11-21
 
-- 测试：最长的前缀答地址，和登记的先后无关（`layout.test.tsx`）。
+- Test: longest route prefix matches regardless of registration order (`layout.test.tsx`).
 
 ## 0.1.17 — 2026-11-21
 
-- 桌面的组合测试多一个文件 `test/desk-login.test.tsx`：断网、没有身份时顶栏末端有「登录」，按下到 `ui-identity` 的登录页；卸掉 `ui-identity` 一行，按钮跟着没了。
+- Added desk integration test `test/desk-login.test.tsx`: when offline without an identity, the end of the top bar renders "Sign in" and navigates to the `ui-identity` login page; unloading the `ui-identity` row removes the button.
 
 ## 0.1.16 — 2026-11-21
 
-- 页面测试里随 pol 来的旧视图的替身改成健康的（只剩它是旧视图），注册成 `views/health`；它进 `main` 是异步的，等它登记。
+- Replaced the legacy bundled view stub in page tests with Health (the sole remaining legacy view), registered as `views/health`, awaiting its async registration into `main`.
 
 ## 0.1.15 — 2026-11-21
 
-- 桌面测试「断网时装上的应用有自己的格子……」开始看改动之前，先等外壳把页名念完（`ui-layout` 的 `Arrival`：一次移动落地 100 毫秒后才写进 `#route-announcer`）。原来观察开始的时间正好和这 100 毫秒赛跑，合并以后稳定红；「只碰这一个格子」的断言不变。只改测试。
+- Desk test ("apps installed offline get their own tile...") now waits for the shell to announce the page title (`Arrival` in `ui-layout` writes to `#route-announcer` 100ms after navigation settles) before observing DOM mutations, eliminating a 100ms race while preserving the single-tile mutation assertion. Test-only change.
 
 ## 0.1.14 — 2026-11-21
 
-- 地址测试里工坊的页键改成 `workshop`（工坊自己的界面插件登记）；整页测试里工坊画的是它自己的页（自己的顶栏，不再是外壳的顶栏加数据树）；城的顶栏和那一行的测试改在一个没装的应用的页（`/app/…`）上看，那里还是外壳的顶栏。
+- Updated route tests to use page key `workshop` (registered by Workshop's own UI plugin); full-page tests now assert Workshop's own page and top bar rather than the shell top bar plus data tree; moved shell city top-bar assertions to an uninstalled app route (`/app/...`).
 
 ## 0.1.13 — 2026-11-21
 
-- 新的组合测试 `test/desk.test.tsx`：经装载器起 `page` profile、断网、本人已登录，装一个应用磁贴出现、卸掉磁贴消失，应用的模型在磁贴上说的数跟着变，桌面上别的磁贴一个节点都不动，按磁贴打开应用的页。
-- `test/root.test.tsx` 跟着桌面的重写改：桌面不在过渡组件的盒子里；换语言时桌面的节点不换；应用名册变了，桌面的节点不换。
+- Added integration test `test/desk.test.tsx`: boots the `page` profile via loader while offline and signed in; verifies tile mount/unmount on app install/uninstall, live count updates from the app model without touching sibling tile DOM nodes, and opening the app page on tile click.
+- Updated `test/root.test.tsx` for the desk rewrite: the desk is no longer wrapped inside a transition container, and desk DOM nodes remain intact across locale switches and app roster changes.
 
 ## 0.1.12 — 2026-11-21
 
-- `test/city.test.tsx`：经装载器起 `page` profile，断网时工坊页的顶栏和城的那条线照样画、说「离线」；第一次同步时线在动，结束时绿一下再消失；城的标记打开城的面板，列出本城和记着的另一座城。`test/root.test.tsx`：工坊的顶栏改看城的 `city.bar`。`test/notes.test.tsx`：写完以后等输入框清空，不再假定它比列表先变（机器忙时列表先收到记录）。
+- `test/city.test.tsx`: boots the `page` profile via loader; verifies that Workshop's top bar and city status line render "Offline" when disconnected, animate during initial sync and flash green before clearing, and open the city sheet listing the home city and a remembered external city. `test/root.test.tsx`: updated Workshop top-bar assertion to inspect `city.bar`. `test/notes.test.tsx`: awaits input clearing after write rather than assuming it precedes list updates under load.
 
 ## 0.1.11 — 2026-11-21
 
-- 组合测试 `test/notes.test.tsx`：经装载器起 `page` profile、断网，日志（`ui-notes`）写一条出现在列表里、标「未发送」，卸掉这一行就没了；没人登记的地址画「找不到这一页」；V0.2 应用的旧地址先说没装，装上以后换成那个应用的页（P2）。
+- Added integration test `test/notes.test.tsx`: boots the `page` profile offline via loader; writing an entry in Notes (`ui-notes`) renders it in the list marked "Unsent" and unloading the row removes it; unregistered paths render "Page not found"; legacy V0.2 app paths show an uninstalled prompt first and switch to the app page once installed (P2).
 
 ## 0.1.10 — 2026-11-21
 
-- `test/layout.test.tsx`：`/push` 的页是出品自己的界面插件登记的（键 `push`），测试的模块表加上 `@pol/app-push`。
+- `test/layout.test.tsx`: `/push` is registered by Push's own UI plugin (key `push`); added `@pol/app-push` to the test module map.
 
 ## 0.1.9 — 2026-11-21
 
-- `test/root.test.tsx`：没有身份时桌面上不盖东西；人点过以后写一条记录，弹出要身份的弹纸，关掉后写入以 `auth` 被拒，点「新建身份」去 `/new`；页面自己写的不问。换语言那一条改看护照磁贴的字。
+- `test/root.test.tsx`: verifies no overlay covers the desk when signed out; user-initiated record writes open the identity prompt sheet, dismissing it rejects the write with `auth`, clicking "Create identity" navigates to `/new`, and background writes do not prompt. Updated the locale-switch test to inspect the Passport tile label.
 
 ## 0.1.8 — 2026-11-20
 
-- 组合测试 `test/samples.test.tsx`：布告栏、水钟经装载器装上、卸掉、断网写（P0b）。
+- Added integration test `test/samples.test.tsx`: installs, uninstalls, and performs offline writes in Bulletin and Clock via the loader (P0b).
 
 ## 0.1.7 — 2026-11-20
 
-- 新的组合测试 `test/layout.test.tsx`：经装载器起 `page` profile，换页和后退（滚动位置）、同源链接、旧地址和城的前缀、登记了地址的插件卸了地址就对不到页、保留名、根上的 `usePanelInfo` 和 `go`、`ui-theme` 的 sprite、断网启动、`ui-layout` 起不来就不启动。`test/page.test.tsx` 的模块表改用 `pageModules`。
+- Added integration test `test/layout.test.tsx`: boots the `page` profile via loader; covers navigation and back scroll restoration, same-origin links, legacy paths and city prefixes, route removal on plugin unload, reserved names, root `usePanelInfo` and `go`, `ui-theme` sprite, offline boot, and startup failure when `ui-layout` fails. Updated `test/page.test.tsx` to use `pageModules`.
 
 ## 0.1.6 — 2026-11-20
 
-- 加 profile `page`（`base`、`device`、`page` 三层），设备页面起它；不画页面的地方仍起 `device`。新的组合测试 `test/page.test.tsx`：经装载器起 `page`，根上的 `slots` 是 dsh 的注册表；应用交的视图画出来，应用卸了就消失；没打开的位置不让放；`ui-renderer` 那一行起不来时启动失败；登记时写了 `locale` 的组件换语言后拿到新的 `t`，`ctx.locale` 发 `locale/change`；断网照样起得来。
+- Added the `page` profile (`base`, `device`, and `page` layers) for browser pages while headless contexts continue booting `device`. Added integration test `test/page.test.tsx`: boots `page` via loader; verifies the root `slots` dsh registry, app view rendering and removal on uninstall, closed-slot rejection, startup failure when `ui-renderer` fails, updated `t` delivery and `ctx.locale` `locale/change` events on locale switch, and offline startup.
 
 ## 0.1.5 — 2026-11-20
 
-- 测试：主机挂的接口里不再有 `pol-log`（zumind 0158）。
+- Test: removed `pol-log` from the host endpoint list (zumind 0158).
 
 ## 0.1.4 — 2026-11-19
 
-- 测试：开发 profile 的接口清单多了 `pol-log`（城的日志，zumind 0148）。
+- Test: added `pol-log` (city log, zumind 0148) to the dev profile endpoint list.
 
 ## 0.1.3 — 2026-11-19
 
-- 测试：开发 profile 的接口清单多了 `pol-near`、`pol-near/`。
+- Test: added `pol-near` and `pol-near/` to the dev profile endpoint list.
 
 ## 0.1.2 — 2026-11-18
 
-- 测试：主机和目录都不回答时，设备从自己的 profile 启动，必需行全部激活，不等网络（zumind 0143）。
+- Test: when both host and directory are unreachable, the device boots from its local profile and activates all required rows without waiting for the network (zumind 0143).
 
 ## 0.1.1 — 2026-11-18
 
-- 测试：开发 profile 的接口清单多了 `pol-garden/`。
+- Test: added `pol-garden/` to the dev profile endpoint list.
 
 ## 0.1.0 — 2026-11-18
 
-- 第一个独立版本。pol 命令和随它发布的 profile；只经 profile 启动。
+- Initial standalone release. Ships the `pol` CLI and bundled profiles; boots exclusively via profiles.

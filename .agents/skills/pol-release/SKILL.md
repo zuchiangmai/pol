@@ -1,6 +1,6 @@
 ---
 name: pol-release
-description: Deploy the latest verified main branch of pol to production (zuchiangmai.com), run post-switch smoke checks, and publish the next v0.3.x Git tag and GitHub Release. Use ONLY when the repo owner explicitly orders a production deploy to zuchiangmai.com in the current conversation (正式站上线、打包上线 zuchiangmai.com、发布生产版).
+description: Deploy the latest verified main branch of pol to production (zuchiangmai.com), run post-switch smoke checks, and publish the next v0.3.x Git tag and GitHub Release. Use ONLY when the repo owner explicitly orders a production deploy to zuchiangmai.com in the current conversation.
 ---
 
 # Release to production (`pol-release`)

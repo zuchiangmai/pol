@@ -1,119 +1,119 @@
 # @pol/ui-desk
 
-这个包自己管版本（semver），和别的包无关。
+This package manages its own semver independently of other packages.
 
 ## 0.1.27 — 2026-11-26
 
-- 收紧 `src/client/index.ts` 入口导出，仅暴露标准插件字段 `name`、`inject`、`apply`。
+- Tighten exports in `src/client/index.ts` to expose only the standard plugin fields `name`, `inject`, and `apply`.
 
 ## 0.1.26 — 2026-11-25
 
-- 首页桌面移除「数据舱」常驻磁贴，统一在「设置」页面展示入口。
+- Remove the persistent "Vault" tile from the home Desk so access is unified under Settings.
 
 ## 0.1.25 — 2026-11-25
 
-- 桌面常驻磁贴由「Pod」（`/settings/pod`）更名为「数据舱」（`/settings/vault`，英文 `Vault`）。
+- Rename the persistent Desk tile from "Pod" (`/settings/pod`) to "Vault" (`/settings/vault`).
 
 ## 0.1.24 — 2026-11-25
 
-- 桌面磁贴支持悬停与聚焦预热目标应用（`warmApp`）及点击前触发 `activate`，补齐身份按钮按压触感并同步 `city.button` 无障碍属性屏幕快照。
+- Pre-warm target apps on Desk tile hover and focus (`warmApp`), trigger `activate` before click navigation, add press feedback to the identity button, and update screen snapshots for `city.button` accessibility attributes.
 
 ## 0.1.23 — 2026-11-25
 
-- `tiles.test.ts` 对齐回声（`echo`）向全员开放后的磁贴可见性断言。
+- Update tile visibility assertions in `tiles.test.ts` after opening Echo (`echo`) to all users.
 
 ## 0.1.22 — 2026-11-25
 
-- 未登录桌面右上角并列提供直达「登录」（`/receive`）与主按钮「注册」（`/new`）入口，一步分流新老用户。
+- Show side-by-side "Sign in" (`/receive`) and primary "Sign up" (`/new`) buttons in the top-right corner of the signed-out Desk to route returning and new users in a single step.
 
 ## 0.1.21 — 2026-11-25
 
-- 只给管理者看的应用（listing 写了 `for`）排在其他应用之后：它们要等城读完才出现，出现时不再把别的图标往后挤（决策 0172）。
+- Sort role-restricted apps (listings with `for`) after general apps: because they only appear once city state finishes loading, placing them last prevents shifting other icons when they arrive (decision 0172).
 
 ## 0.1.20 — 2026-11-25
 
-- 未登录桌面右上角入口文案由「登录」更新为兼顾新老用户的「登录 / 注册」。
+- Update the top-right call-to-action label on the signed-out Desk from "Sign in" to "Sign in / Sign up" for both returning and new users.
 
 ## 0.1.19 — 2026-11-25
 
-- 桌面新增外壳常驻磁贴「Pod」（`/settings/pod`，图标 `p-seal`），直接进入个人数据舱。
+- Add a persistent shell tile "Pod" (`/settings/pod`, icon `p-seal`) on Desk for direct access to the personal data pod.
 
 ## 0.1.18 — 2026-11-24
 
-- 从 `@layer` 声明中移除已退休的 `v02` 层。
+- Remove the retired `v02` layer from `@layer` declarations.
 
 ## 0.1.17 — 2026-11-24
 
-- 从 `@pol/views` 引入 `ViewService` 类型。
+- Import the `ViewService` type from `@pol/views`.
 
 ## 0.1.16 — 2026-11-24
 
-- 从 `@pol/apps` 引入 `AppsService` 与 `AppStatus` 类型。
+- Import `AppsService` and `AppStatus` types from `@pol/apps`.
 
 ## 0.1.15 — 2026-11-24
 
-- 语言、词典与权限文案改从 `@pol/locale` 引入；行为不变。
+- Import locale helpers, dictionaries, and permission copy from `@pol/locale`; no behavioral changes.
 
 ## 0.1.14 — 2026-11-24
 
-- 改从 `@pol/ui-kit/tree` 引入 `TreeView`；行为不变。
+- Import `TreeView` from `@pol/ui-kit/tree`; no behavioral changes.
 
 ## 0.1.13 — 2026-11-24
 
-- 从 `@pol/contract/market` 引入 `isPicture` 与 `forPerson`，不再引用设备内核代码；行为不变。
+- Import `isPicture` and `forPerson` from `@pol/contract/market` instead of referencing device kernel code; no behavioral changes.
 
 ## 0.1.12 — 2026-11-22
 
-- 界面插件的测试改用新包 `@pol/page-testing` 的 `framed`（原来是 `@pol/ui-layout/testing`），写进 `devDependencies`；只改测试。
+- Switch client plugin tests to `framed` from the new `@pol/page-testing` package (previously `@pol/ui-layout/testing`) and add it to `devDependencies`; test-only change.
 
 ## 0.1.11 — 2026-11-22
 
-- 数据树的检查改从契约包 `@pol/contract/view` 取（原来在设备内核），行为不变。
+- Import data-tree validators from the contract package `@pol/contract/view` (previously in the device kernel); no behavioral changes.
 
 ## 0.1.10 — 2026-11-21
 
-- 屏幕对照跟上城的新样子：记录上的「未发送」「正在发送」前面多了城的小路标（`@pol/ui-kit` 的 `Unsent`）；桌面的城名按钮把状态放到城名下面一行。
+- Update screen snapshots to match the new city status design: "Unsent" and "Sending" badges on records now carry the mini city signpost (`Unsent` in `@pol/ui-kit`), and the Desk city button places status text on a second line beneath the city name.
 
 ## 0.1.9 — 2026-11-21
 
-- 这台设备上没有身份时，顶栏末端画「登录」（部件库的 `Button`，和本人的印记一样高），按下请 `ui-identity` 去它的登录页；`ui-identity` 这一行不在时不画（新的源 `canLogin`）。负责人 2026-11-21：「右上角的登录按钮没有了」。以前照手画的桌面，那个位置对没有身份的人什么都不画。访客那一屏的快照多了这个按钮。
+- Render a "Sign in" button (`Button` from `@pol/ui-kit`, matching the height of the user sigil) at the end of the top bar when no identity is present on the device, asking `ui-identity` to navigate to its sign-in page on press; omit it when the `ui-identity` row is absent (via the new `canLogin` source). Fixes the missing top-right sign-in button noted on 2026-11-21 (the prior hand-rolled Desk rendered nothing in that spot for guests). Update the guest screen snapshot accordingly.
 
 ## 0.1.8 — 2026-11-21
 
-- 普通图标的应用磁贴（带 `.app`）原来从工坊设计的 `.app` 拿到的盒子（内边距、竖排、间距）写在桌面自己的样式里，那条规则收窄到 `div.app` 以后磁贴不变。
+- Copy the box layout (padding, column flex, gap) previously inherited by regular-icon app tiles (`.app`) from Workshop's `.app` rule into Desk's own stylesheet so narrowing Workshop's selector to `div.app` leaves Desk tiles unchanged.
 
 ## 0.1.7 — 2026-11-21
 
-- 暂放在这里的保存恢复密钥卡片的样式搬到画它的 `@pol/ui-identity`；桌面给卡片让位的一条留着。
+- Move the temporary recovery-key reminder card styles to `@pol/ui-identity` where the card is rendered, keeping only Desk's spacing rule that makes room for the card.
 
 ## 0.1.6 — 2026-11-21
 
-- 保存恢复密钥的卡片（`ui-identity` 画，只叠在桌面上）的样式从 `apps/web/src/desk.css` 搬来，放在 `desk.css` 末尾的 `parts` 层里，等 `ui-identity` 重写时搬进它自己的样式；桌面给卡片让位的一条在层外。
+- Move styles for the recovery-key reminder card (rendered by `ui-identity` as an overlay on Desk) from `apps/web/src/desk.css` into the `parts` layer at the bottom of `desk.css` until `ui-identity` is rewritten, keeping Desk's clearance rule outside the layer.
 
 ## 0.1.5 — 2026-11-21
 
-- 桌面引入 `@pol/ui-kit/kiln.css`：普通图标的应用磁贴带设计的 `.app`，一直拿着它的内边距和排法。
+- Import `@pol/ui-kit/kiln.css` in Desk so regular-icon app tiles carrying `.app` retain their padding and layout.
 
 ## 0.1.4 — 2026-11-21
 
-- 桌面把按钮还原成素的那条（`:where(#desk) button`）放进 `base` 层，设计的部件（应用磁贴带的 `.app`）照旧压过它。
+- Place Desk's bare button reset (`:where(#desk) button`) inside the `base` layer so styled components (such as `.app` on app tiles) continue to override it.
 
 ## 0.1.3 — 2026-11-21
 
-- 删掉等身份重写的过渡代码：打开桌面时替 `ui-identity` 带旧版留下身份的人去升级页的那段（`ui-identity` 自己在桌面上做了），和印记按下时退回 `meSheet(did)` 的两行（`ui-identity` 有了 `openMe`）。桌面对身份只要 `openMe()`。
+- Remove transitional shims awaiting the identity rewrite: Desk no longer redirects legacy V0.2 identities to the upgrade page on open (`ui-identity` now handles that itself) and drops the two-line `meSheet(did)` fallback when pressing the sigil (`ui-identity` now provides `openMe()`). Desk now only calls `openMe()` on identity.
 
 ## 0.1.2 — 2026-11-21
 
-- 桌面照 dsh 式重写（P2，zumind 0160）：界面插件在 `src/client/`（行的模块 `@pol/ui-desk/client`），页面是只拿 props 的组件，登记进 `main`，键照旧 `shell.home`，地址 `/`。数据只以源到组件：标准钩子 `useApps`（装着哪些应用、名字）、`useCity`（本人在城里的身份，给谁用的磁贴等城读到再画）、`useMe`、`useTile`（应用在磁贴上说的话，按应用分开）；这一行自己的两个源在 `src/desk.ts`：各应用的图标、颜色、出没出错、给谁用、有没有磁贴（没变的应用保持同一个对象），和别人发布的应用放进 `home.apps` 的数据树（只在桌面显示、有人登录时画，用 `TreeView` 画；画不了的树写成出了什么错，不拖垮整个桌面）。都只读本机。
-- 顶栏中间是 `ui-city` 的组件工厂 `city.button`（`renderFactorySlot("city.button", {})`），桌面不 import 它，它不在时那里什么都不画、本人的印记照样靠右。顶栏末端本人的印记照旧由桌面画（`useMe`），按下请 `ui-identity` 打开关于本人的弹纸（`openMe`，它还没有时用 `meSheet(did)`）；保存恢复密钥的卡片改由 `ui-identity` 自己叠在页面上，桌面不再画。桌面不再调 `ui-city` 的服务，也不再自己把钥匙装进内核。城按钮本身的样子从桌面的样式里删掉（在 `ui-city` 的 `city.css`），桌面只管它在顶栏里的摆法。过渡：V0.2 留下身份的人打开桌面时还由桌面请 `ui-identity` 带去升级页（`toUpgrade`），P2「身份」接手后删。
-- 有意改的样子（`test/screens/` 同一提交里改）：每块磁贴加 `type="button"`；印记按钮也加 `type="button"`；城按钮由 `ui-city` 画，它的 `type="button"` 写在最前；不给这个人的磁贴不再画成 `hidden` 的按钮，干脆不画；保存恢复密钥的卡片不在桌面的 HTML 里了（`ui-identity` 叠在页面上）。
-- 删掉：手写 DOM 的 `src/index.ts`（`home`、`top`、`tile`、`appTiles`、`addTile`、`slotBox`，`DomPage`、`renderView`、`ctx.ui` 的调用）、`src/marks.ts`、`src/tiles.css`；`apps/web/src/desk.css` 里只有桌面用的规则搬进 `src/client/desk.css`。应用的图标和颜色的换算搬成 `src/mark.ts`（不碰 DOM）。豁免表里桌面的三行删掉。
-- 测试：对象层 `test/desk.test.ts`，组件 `test/page.test.tsx`（假的源；一个应用的数变了只有它的磁贴重画），界面插件 `test/client.test.tsx`（布局框架下登记、`useTile`、城按钮、`home.apps`、卸载），每一屏 `test/screens.test.tsx`；组合测试在 `apps/cli/test/desk.test.tsx`。
+- Rewrite Desk in `dsh` style (P2, zumind 0160): implement the client plugin in `src/client/` (row module `@pol/ui-desk/client`) as a pure props-driven page registered on `main` under key `shell.home` at `/`. Feed all state through sources—standard hooks `useApps` (installed apps and names), `useCity` (the user's role in the city, deferring role-gated tiles until city state loads), `useMe`, and `useTile` (per-app tile captions)—plus two local sources in `src/desk.ts`: per-app icon, color, error flag, audience filter, and tile visibility (preserving object identity for unchanged apps), and third-party data trees contributed to `home.apps` (rendered via `TreeView` only while Desk is visible and a user is signed in, isolating malformed trees as inline errors without crashing Desk). All reads stay strictly local.
+- Render `ui-city`'s factory slot `city.button` (`renderFactorySlot("city.button", {})`) in the center of the top bar without importing `ui-city`; when absent, nothing renders in the center and the user's sigil stays right-aligned. Keep rendering the user sigil (`useMe`) at the end of the top bar, invoking `openMe` on `ui-identity` (falling back to `meSheet(did)` until ready); let `ui-identity` overlay the recovery-key card itself instead of rendering it inside Desk. Stop calling `ui-city` services or loading keys into the kernel from Desk, and remove city-button styles from `desk.css` (owned by `city.css` in `ui-city`), keeping only top-bar placement. Transitional: keep redirecting legacy V0.2 identities via `toUpgrade` on `ui-identity` until P2 Identity takes over.
+- Intentional markup updates (committed alongside `test/screens/`): add `type="button"` to every tile and to the sigil button; `ui-city` renders the city button with `type="button"` first; omit unauthorized tiles instead of rendering `hidden` buttons; omit the recovery-key card from Desk's own HTML (now overlaid by `ui-identity`).
+- Delete imperative DOM code in `src/index.ts` (`home`, `top`, `tile`, `appTiles`, `addTile`, `slotBox`, `DomPage`, `renderView`, and `ctx.ui` calls), `src/marks.ts`, and `src/tiles.css`; move Desk-only rules from `apps/web/src/desk.css` into `src/client/desk.css`, extract pure icon/color resolution to `src/mark.ts` (DOM-free), and remove Desk's three exemption entries.
+- Add tests for the model layer (`test/desk.test.ts`), page component (`test/page.test.tsx`, verifying with mock sources that updating one app re-renders only its tile), client plugin (`test/client.test.tsx`, covering layout registration, `useTile`, city button, `home.apps`, and teardown), screen snapshots (`test/screens.test.tsx`), and integration (`apps/cli/test/desk.test.tsx`).
 
 ## 0.1.1 — 2026-11-21
 
-- 没有身份时桌面就是访客的桌面，上面不盖欢迎层；要签东西时由 `ui-identity` 问（负责人 2026-11-20：「改成需要時才問」）。旧版留下身份的人照旧先去升级页（`identity.toUpgrade()`）。
+- Show the guest Desk directly without a welcome overlay when no identity exists on the device, letting `ui-identity` prompt only when a signature is needed (per 2026-11-20 decision: "ask only when needed"). Legacy V0.2 identities still route to the upgrade page (`identity.toUpgrade()`).
 
 ## 0.1.0 — 2026-11-20
 
-- 新包。行 `ui-desk`。从 `apps/web` 原样搬来、这一期不重写的手写 DOM：桌面（`/`，原 `main.ts` 的 `home`、`top`、`tile`、`appTiles`、`addTile`，`home.apps` 的数据树还由 DOM 渲染器画），磁贴上的标记（`marks.ts`、`tiles.ts`、`tiles.css`，原 `shell/desk.ts`、`shell/tiles.ts`）。没有身份时桌面在 `ui-identity` 的欢迎底下。经 `@pol/ui/dom-page` 登记进 `main`；应用装卸改名、应用在磁贴上说的话、本人在城里的身份、城名、语言变了，只让桌面自己重画，停在原来的滚动位置。测试跟着搬。
+- Initial package (`ui-desk` row). Lift the existing imperative DOM Desk unchanged from `apps/web` for this phase: Desk at `/` (formerly `home`, `top`, `tile`, `appTiles`, and `addTile` in `main.ts`, with `home.apps` data trees still rendered by the DOM renderer) and tile badges (`marks.ts`, `tiles.ts`, `tiles.css`, formerly `shell/desk.ts` and `shell/tiles.ts`). Sits beneath `ui-identity`'s welcome overlay when signed out. Registered on `main` via `@pol/ui/dom-page`; app installs/uninstalls/renames, tile captions, city role, city name, and locale changes re-render only Desk while preserving scroll position. Migrate accompanying tests.

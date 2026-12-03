@@ -1,11 +1,8 @@
-/* 设置's 服务 (section.tsx): summary card, clean service rows with @pol/ui-kit Select only when switchable,
-   dedicated .env import row, and full-width device source / key cards. */
 .sv {
   display: flex;
   flex-direction: column;
 }
 
-/* Top overview card */
 .sv-summary {
   border-radius: 16px;
   background: var(--hl-card);
@@ -49,7 +46,6 @@
   margin-top: 0;
 }
 
-/* Service rows & aligned horizontal padding across all white cards */
 ul.plain.set.hl-rows.sv-list,
 ul.plain.set.hl-rows.sv-social-list,
 ul.plain.set.hl-rows.sv-env-entry {
@@ -84,7 +80,6 @@ ul.plain.set.hl-rows.sv-list > li.sv-row {
   line-height: 1.4;
 }
 
-/* Right-side source indicator / @pol/ui-kit Select */
 .sv-source {
   color: var(--muted);
   font-size: 14px;
@@ -147,7 +142,6 @@ ul.plain.set.hl-rows.sv-list > li.sv-row {
   color: var(--danger);
 }
 
-/* Dedicated action rows (.env import & social platform rows) */
 ul.plain.set.hl-rows > li.sv-action-li {
   padding: 0;
 }
@@ -174,7 +168,6 @@ ul.plain.set.hl-rows > li.sv-action-li {
   font-size: 14px;
 }
 
-/* Full-width source & key cards */
 .sv-stack {
   display: flex;
   flex-direction: column;
@@ -231,7 +224,6 @@ ul.plain.set.hl-rows > li.sv-action-li {
   line-height: 1.4;
 }
 
-/* Key rows inside source cards */
 .sv-keys {
   border-top: 1px solid var(--line);
   padding: 0 16px;
@@ -286,7 +278,6 @@ ul.plain.set.hl-rows > li.sv-action-li {
   color: var(--clay);
 }
 
-/* Sheets */
 .sv-file {
   display: none;
 }

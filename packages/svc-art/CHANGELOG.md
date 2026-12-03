@@ -1,11 +1,11 @@
 # @pol/svc-art
 
-这个包自己管版本（semver），和别的包无关。
+This package manages its own semver independently of other packages.
 
 ## 0.1.1 — 2026-11-24
 
-- 为 `state` / `key` 调用显式声明 `keyWards(is)` 调用级权限表。
+- Declare explicit call-level permission wards via `keyWards(is)` for `state` and `key` RPC calls.
 
 ## 0.1.0 — 2026-11-24
 
-- 从 `@pol/host` 拆出独立主机服务包 `@pol/svc-art`，保持行 id `art` 与 `ctx.svc` 服务名不变。
+- Extract standalone host service package `@pol/svc-art` from `@pol/host`, keeping row id `art` and the `ctx.svc` service name unchanged.

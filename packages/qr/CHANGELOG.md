@@ -1,23 +1,23 @@
 # @pol/qr
 
-这个包自己管版本（semver），和别的包无关。
+This package manages its own semver independently of other packages.
 
 ## 0.1.4 — 2026-11-26
 
-- 内建相机取景器自包含样式表 `qr.css`（`@layer parts`），修复 `.v02` 全局样式退场后门户弹纸内扫码取景框、相机按钮与状态文案失真问题。
+- Bundle a self-contained camera viewfinder stylesheet `qr.css` (`@layer parts`) to fix broken scanner frame, camera button, and status caption styling inside portal sheets after `.v02` global styles were retired.
 
 ## 0.1.3 — 2026-11-24
 
-- 将入口 `src/index.js` + `src/index.d.ts` 转为严格 TypeScript（`src/index.ts`），仅保留第三方 `vendor/*.js`；纳入 Biome 检查。
+- Convert `src/index.js` + `src/index.d.ts` into strict TypeScript (`src/index.ts`), retaining plain JS only for third-party `vendor/*.js` and enabling Biome checks.
 
 ## 0.1.2 — 2026-11-24
 
-- 记住上次所用镜头的键从 `sibian-os:camera` 改为 `pol.camera`，新键没有时回退读取旧键（zumind 0170）。
+- Migrate the last-used camera storage key from `sibian-os:camera` to `pol.camera`, falling back to the legacy key when unset (zumind 0170).
 
 ## 0.1.1 — 2026-11-24
 
-- 改从 `@pol/locale/words` 引入文案域，不再依赖 `@pol/ui`；行为不变。
+- Import localized strings from `@pol/locale/words` instead of `@pol/ui`; no behavior change.
 
 ## 0.1.0 — 2026-11-24
 
-- 新包：从 `@pol/ui` 拆出二维码生成、图片扫码（`jsQR`）与相机取景框，原样搬，行为不变。
+- New package: extract QR code generation, image QR decoding (`jsQR`), and the camera viewfinder from `@pol/ui` verbatim with no behavior change.

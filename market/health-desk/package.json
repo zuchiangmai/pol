@@ -3,7 +3,7 @@
   "version": "0.1.26",
   "private": true,
   "type": "module",
-  "description": "健康服务台: a lab's staff take in customers by their identity code and keep visit notes on this device.",
+  "description": "A lab's staff take in customers by their identity code and keep visit notes on this device.",
   "pol": {
     "name": "health-desk",
     "title": "健康服务台",

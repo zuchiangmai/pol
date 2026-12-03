@@ -1,15 +1,15 @@
 # @pol/devdir
 
-这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
+This package manages its own semver independently of other packages. Changes prior to 0.1.0 are treated as 0.0.x and are not backfilled individually.
 
 ## 0.1.2 — 2026-11-24
 
-- 从 `@pol/boot/http` 引入 `listen`，不再引用 `@pol/host` 代码；行为不变。
+- Import `listen` from `@pol/boot/http` instead of referencing `@pol/host` internals; no behavior change.
 
 ## 0.1.1 — 2026-11-20
 
-- 加 `GET /export`，照 did:plc 目录：`after` 是数字时按序号给后面的操作，每行一条 `{ did, cid, seq, createdAt, operation, type }`，一页最多 1000 条；没有 `after` 是按时间的旧格式。城的索引读它（zumind 0153）。
+- Add `GET /export` modeled after the `did:plc` directory: when `after` is numeric, stream subsequent operations ordered by sequence number as NDJSON (`{ did, cid, seq, createdAt, operation, type }`, up to 1,000 entries per page), falling back to the legacy timestamp-ordered format when `after` is omitted. Consumed by `city-index` (zumind 0153).
 
 ## 0.1.0 — 2026-11-18
 
-- 第一个独立版本。开发和测试用的 did:zu 目录，可写进文件，重启不丢。
+- Initial standalone release: file-backed persistent `did:zu` directory for local development and testing.

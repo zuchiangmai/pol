@@ -1,116 +1,116 @@
-# 健康服务台
+# Health Desk
 
 ## 0.1.26 — 2026-11-26
 
-- 收紧 `src/client/index.ts` 界面插件入口导出白名单，仅保留 `inject` 与 `apply`。
+- Tighten the client plugin export allowlist in `src/client/index.ts` to expose only `inject` and `apply`.
 
 ## 0.1.25 — 2026-11-26
 
-- 清理扫码门户弹纸对 `.v02` 遗留类名的依赖，改用 `@pol/ui-kit` `Button`、`Sheet` 错误提示与 `.dk-scan-*` 自包含样式。
+- Remove legacy `.v02` class dependencies from the QR scanner portal sheet, switching to `@pol/ui-kit` `Button`, `Sheet` error notices, and self-contained `.dk-scan-*` styles.
 
 ## 0.1.24 — 2026-11-25
 
-- 设备名写全称：「VALD ForceDecks 未连接或未开机」（负责人）。
+- Spell out the full device name in offline notices: "VALD ForceDecks not connected or powered off" (per maintainer).
 
 ## 0.1.23 — 2026-11-25
 
-- 顶栏有城的应用切换器时，标题只留给读屏（切换器上已经写着应用名），右边的按钮靠右。
+- Make the top-bar title screen-reader-only whenever the city app switcher is present (since the switcher already displays the app name) and right-align trailing action buttons.
 
 ## 0.1.22 — 2026-11-25
 
-- 看板上 ForceDecks 不可用时写原因：`detail` 是 `no_plate` 写「ForceDecks 未连接或未开机」，其余照旧写「不可用」。设备故障（不可用）而还有人在用（带着租约）时，两样都写——原因和「检测中 · 名字 · 已用几分钟」——整行标红，提醒工作人员过去。
+- Show the specific reason when ForceDecks is unavailable on the board: display "ForceDecks not connected or powered off" when `detail` is `no_plate`, and "Unavailable" otherwise. When a device faults (unavailable) while an active lease is still in progress, show both—the fault reason alongside "Testing · <name> · <N> min elapsed"—and highlight the entire row in red to alert staff.
 
 ## 0.1.21 — 2026-11-25
 
-- 看板顶栏与详情顶栏接入紧凑型 `city.switcher` 左上角应用切换器（无外壳工厂时回退原返回桌面按钮）。
+- Mount the compact `city.switcher` top-left app switcher in both the board and detail top bars (falling back to the back-to-desk button when the shell factory is absent).
 
 ## 0.1.20 — 2026-11-25
 
-- 看板上 ForceDecks 设备一行：空闲、使用中、不可用；有人在用时写「检测中 · <后端给的全名>」和已用几分钟，超过 1 小时标红，并提示到设备上回到 Profiles 列表。后端没听到过这台设备时 `since` 为空，照常读。
+- Add a ForceDecks device status row on the board (Idle, In use, Unavailable): when in use, show `"Testing · <full name from backend>"` and elapsed minutes, highlight in red past 1 hour with a reminder to return to the Profiles list on the device, and gracefully handle an empty `since` field when the backend has never heard from the device.
 
 ## 0.1.19 — 2026-11-25
 
-- 默认设置 `desk: false`（默认不显示在本城首页，可在大使馆「本城的应用」中开启「首页显示」）。
+- Default `desk: false` (hidden from the city home Desk by default; coordinators can enable "Show on home" under "Apps in this city" in Embassy).
 
 ## 0.1.18 — 2026-11-24
 
-- 清除 Biome React 规则豁免（补齐 hook 依赖、移除数组下标 key、避免组件内定义嵌套组件/钩子），画面与行为不变。
+- Clear Biome React rule exemptions (complete hook dependencies, remove array-index keys, and avoid defining nested components/hooks inside components) with no visual or behavioral changes.
 
 ## 0.1.17 — 2026-11-24
 
-- 清理 `hpke.ts` 中的存量 `as unknown` 强转，改用显式缓冲区视图转换。
+- Replace legacy `as unknown` casts in `hpke.ts` with explicit buffer view conversions.
 
 ## 0.1.16 — 2026-11-24
 
-- 语言、词典与权限文案改从 `@pol/locale` 引入；行为不变。
+- Import locale helpers, dictionaries, and permission copy from `@pol/locale`; no behavioral changes.
 
 ## 0.1.15 — 2026-11-24
 
-- 改从 `@pol/qr` 引入二维码与取景框；行为不变。
+- Import QR code and viewfinder components from `@pol/qr`; no behavioral changes.
 
 ## 0.1.14 — 2026-11-24
 
-- 改从 `@pol/health-kit/account` 与 `@pol/health-kit/backend` 引入健康协议工具；行为不变。
+- Import health protocol utilities from `@pol/health-kit/account` and `@pol/health-kit/backend`; no behavioral changes.
 
 ## 0.1.13 — 2026-11-22
 
-- 界面插件的测试改用新包 `@pol/page-testing` 的 `framed`（原来是 `@pol/ui-layout/testing`），写进 `devDependencies`；只改测试。
+- Switch client plugin tests to `framed` from the new `@pol/page-testing` package (previously `@pol/ui-layout/testing`) and add it to `devDependencies`; test-only change.
 
 ## 0.1.12 — 2026-11-22
 
-- `package.json` 列出代码里用到、原来没写的包：`@noble/curves`、`@pol/ui`、`@pol/ui-kit`、`cordis`、`react`。只是补写，装的东西不变（都由别的包带着装上）。
-- 列出 `react` 以后，Biome 照它对这个包打开 React 的规则，现有 6 处不合（effect 的依赖写得不全或多写、用下标当 key 这一类）。改完之前，`biome.json` 先对这个包不开这组规则（和列出之前一样）；改完一个，从那一条里删一个。
+- Declare previously implicit direct dependencies in `package.json`: `@noble/curves`, `@pol/ui`, `@pol/ui-kit`, `cordis`, and `react`. Manifest-only change; installed packages remain identical (previously pulled in transitively).
+- Declaring `react` enables Biome's React rules for this package, surfacing 6 existing violations (incomplete/extra effect dependencies or array-index keys). Keep those rules disabled for this package in `biome.json` temporarily (matching prior behavior) and remove overrides one by one as each is fixed.
 
 ## 0.1.11 — 2026-11-21
 
-- 测试进 git（前端质量标准第 21、23 条）：`test/screens/` 下五屏的 HTML 快照（读取中、无权限、出错、看板、管理员看板，假数据在 `screens/data.ts`），和经装载器起的组合测试 `client.test.tsx`（等模型、登记进 `main`、问后端是不是服务人员、卸载后界面消失）；对象层的测试 `desk.test.ts` 一起进来。
+- Commit the test suite to git (rules 21 and 23 in `docs/frontend-standards.md`): HTML snapshots for all five screens under `test/screens/` (loading, unauthorized, error, staff board, and admin board, backed by fixtures in `screens/data.ts`), loader-based integration tests in `client.test.tsx` (waiting for the model, registering on `main`, checking staff status with the backend, and unmounting cleanly on unload), and model unit tests in `desk.test.ts`.
 
 ## 0.1.10 — 2026-11-21
 
-- 服务台有了自己的账户（`desk/account`，只在本机），每个请求按健康后端协议的新版本签成 JWS：`inject` 去掉 `keys`、`city`，加 `random`；去掉 `health/desk`、`health/result` 类型。管理员按账户号判断；「无权限」那页显示服务台码（30 秒换一次）和账户号；加授权使用者改成扫服务台码再填名字，名单显示名字；手工录入先向后端要附签再封装；去掉补发。
+- Give Health Desk its own local-only account (`desk/account`) and sign every request as a JWS under the updated health backend protocol: drop `keys` and `city` from `inject`, add `random`, and remove the `health/desk` and `health/result` record types. Determine admin access by account ID; display a rotating 30-second desk QR code and account ID on the "Unauthorized" screen; authorize staff by scanning their desk QR code and entering a name (displaying names in the roster); request a backend counter-signature before sealing manual result entries; and remove result resending.
 
 ## 0.1.9 — 2026-11-21
 
-- 页面画工坊设计的 `.btn`（和 `.field` 里的输入框等），由页面引入 `@pol/ui-kit/kiln.css`（原来在 `apps/web` 的 `kiln.css`，每一页都有）。
+- Import `@pol/ui-kit/kiln.css` directly in the page for Workshop-designed `.btn` and `.field` input styles (previously loaded globally via `kiln.css` in `apps/web`).
 
 ## 0.1.8 — 2026-11-21
 
-- 取景框和二维码从 `@pol/ui/qr` 拿；健康后端的地址从 `@pol/app-kit/health-backend` 拿。只改 import。
+- Import viewfinder and QR helpers from `@pol/ui/qr` and the health backend URL helper from `@pol/app-kit/health-backend`; import-only change.
 
 ## 0.1.7 — 2026-11-21
 
-- 声明自己的记录类型（`src/types.ts`，zumind 0168）。
+- Declare Health Desk's own record types (`src/types.ts`, zumind 0168).
 
 ## 0.1.6 — 2026-11-21
 
-- 照 dsh 式重写（P4）。对象层交出模型（`src/model.ts`、`desk.ts`）：源是本机的顾客备注和最近扫码，动作是以服务人员身份签名（health/desk、health/result，签了不写）、存备注、记和丢最近扫码；改动一次一件，等本机那份第一次读完再做。删掉页面不画视图时的数据页，来访记录 `desk/visit` 和它的读写许可一起去掉。
-- 界面插件 `src/client/`（`@pol-market/health-desk/client`）：页面登记进 `main`，组件只拿 props。扫码的纸改成部件库的 `Sheet`，设备码的二维码照 V0.2 的图形用 React 画；健康后端、看板的轮询（页面开着、看得见时每 5 秒）、把手动提交的结果封给顾客的公钥、相机、打印、城的网址都放在插件的 `apply`。每一屏和 V0.2 的视图画出的 HTML 一样（对照快照和测试只放本机，不进 git）。
+- Rewrite in `dsh` style (P4). The model layer (`src/model.ts`, `desk.ts`) exposes local visitor notes and recent scans as sources, with actions to sign as staff (`health/desk` and `health/result`, signing without writing to the store), save notes, and record or clear recent scans; mutations run sequentially after the initial local read completes. Remove the headless fallback data page along with the `desk/visit` record type and its read/write permissions.
+- Client plugin `src/client/` (`@pol-market/health-desk/client`): register the page on `main` with pure props-driven components. Convert the QR scanner modal to `Sheet` from `@pol/ui-kit` and render device QR codes in React matching V0.2 visuals; keep health backend calls, 5-second board polling while visible, HPKE encryption of manual results to the visitor's public key, camera access, printing, and city URL resolution inside `apply`. Rendered HTML matches the V0.2 view across every screen (comparison snapshots and tests kept local only).
 
 ## 0.1.5 — 2026-11-20
 
-- 改用 `ctx.views`：pol 原来的插槽服务改名 `views`。按旧版 pol 打的包新版 pol 不再运行，要用这一版。
+- Switch to `ctx.views` after Pol's legacy slot service was renamed to `views`. Bundles built against older Pol versions no longer run on new Pol and must upgrade to this release.
 
 ## 0.1.4 — 2026-11-20
 
-- 接回健康后端（照 V0.2 的接口）：看板、查人、开始和结束、提交结果、认领、补发、名单都发给后端，不再写城里的 desk/* 和 health/result 记录。应用以服务人员身份签每个请求和结果里的声明（health/desk、health/result）；加授权使用者交对方此刻出示的身份码，由后端验。顾客备注和最近扫码仍只存本机。
+- Reconnect to the health backend (matching the V0.2 API): route the board, visitor lookup, session start/stop, result submission, claiming, resending, and staff roster through the backend instead of writing `desk/*` and `health/result` records to the city. Sign every request and embedded result attestation (`health/desk`, `health/result`) with the staff member's key; authorize new staff by submitting their live identity QR code for backend verification. Keep visitor notes and recent scans local-only.
 
 ## 0.1.3 — 2026-11-20
 
-- 应用报出的错误改由看的人的语言说：开发者的句子（英文、提到记录类型的）换成产品用语，同一句在各语言里都有译文。
+- Localize app error messages into the viewer's language, replacing developer-facing English strings that exposed raw record types with translated product copy across all locales.
 
 ## 0.1.2 — 2026-11-19
 
-- 界面换回 V0.2 的服务台：看板、待认领、设备码三个页签，扫码受理、开始检测、睡眠屋入住、手动提交、补发、授权使用者。画的是随 pol 来的视图（`packages/ui`），应用只管记录：`desk.ts` 把服务人员、检测设备和房间、进行中的场次读好放在内存里交给它（`ctx.slots.show`）。
-- 服务人员：本城的协调者（管理员），加上协调者签 `desk/staff` 放进来的人；只认现在在任的协调者签的。
-- 场次 `desk/session`、结束 `desk/stop` 写给本城，只写设备、时刻和一个标记，不写顾客：只有拿着顾客身份码的人认得出是谁。设备和房间由协调者签 `desk/place`。
-- 手动提交在页面里封给顾客的公钥（HPKE，和 V0.2 一样），交给顾客的是一条写给他的 `health/result`，内容只有密文。
-- 顾客备注和最近扫码只留在本机（`ctx.data`）。
-- 页面不画视图的地方，原来那一页照旧。
+- Restore the V0.2 Health Desk UI: Board, Unclaimed, and Device Codes tabs, plus QR check-in, test start, sleep-pod check-in, manual result entry, resending, and authorized staff management. Rendered by the Pol-bundled view (`packages/ui`) while `desk.ts` manages records and passes staff, devices/rooms, and active sessions in memory via `ctx.slots.show`.
+- Staff authorization: city coordinators (admins) plus members authorized via coordinator-signed `desk/staff` records (honoring only incumbent coordinators).
+- Write session starts (`desk/session`) and stops (`desk/stop`) to the city with only the device, timestamp, and opaque token—never the visitor's identity, so only someone holding the visitor's code can correlate it; coordinators configure devices and rooms via `desk/place`.
+- Encrypt manual submissions client-side to the visitor's public key (HPKE, matching V0.2), delivering a ciphertext-only `health/result` record addressed to the visitor.
+- Store visitor notes and recent scans strictly on the local device (`ctx.data`).
+- Environments without custom views keep rendering the fallback page.
 
 ## 0.1.1 — 2026-11-19
 
-- 磁贴换成这个应用在 V0.2 的图和底色（清单的 `icon` 写图的名字）。
+- Update the Desk tile to use this app's V0.2 artwork and background color (setting the image name in manifest `icon`).
 
 ## 0.1.0
 
-- 新建：粘贴顾客的身份码受理，来访备注只留在本机。发送结果要等本城的检测室服务。
+- Initial release: check in visitors by pasting their identity code and store visit notes locally, pending city lab service support for delivering results.

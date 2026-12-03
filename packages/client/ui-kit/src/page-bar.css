@@ -1,22 +1,13 @@
-/* A page of the shell under its bar (page-bar.tsx ShellPage) fills the window; the shell's other pages stay in its
-   narrow column. The renderer puts each slot's entries in a box of its own that takes no room (data-slot,
-   display: contents). */
 #app:has(.pol-page > [data-slot="main"] > .v2page) {
   max-width: none;
   margin: 0;
   padding: 0;
 }
 
-/* How the page and its bar look (V0.2's), in the layer parts (@pol/ui-theme tokens.css) as when they were the shell's
-   (apps/web desk.css): a page's own rules win over them. They come after the design's (@pol/ui-kit kiln.css, which
-   page-bar.tsx imports first). The upgrade's guide draws the same .v2page and .v2bar and imports this file. */
 @layer tokens, base, parts;
 
 @layer parts {
-  /* A page of the shell under its bar (V0.2's look, sibian-os src/style.css): the font of the page and its bar, their
-     buttons put back to plain, and the page's buttons. :where() keeps the plain buttons at an element's weight, so the
-     rules below (.sq.dark …) win over it. V0.2's class names (.btn) are also the workshop design's, so every rule here
-     sits under the page's or the bar's own box (.v2page, .v2bar). */
+  
   .v2page,
   .v2bar {
     font:
@@ -37,8 +28,7 @@
     background: none;
     -webkit-tap-highlight-color: transparent;
   }
-  /* .btn.btn: as heavy as the design's two-class buttons (.btn.accent, .btn[disabled] …, @pol/ui-kit kiln.css), which
-     these came after in one sheet: in another file of the same layer they win by weight, whichever arrives first. */
+  
   .v2page .btn.btn {
     height: 44px;
     padding: 0 16px;
@@ -62,7 +52,7 @@
     cursor: default;
   }
 
-  /* ---- the page: V0.2's bar (back, the page's picture, its name), then the page ---- */
+  
   .v2page {
     min-height: 100vh;
     min-height: 100svh;
@@ -71,7 +61,7 @@
     background: var(--bg);
     color: var(--ink);
   }
-  /* The bar is also at the top of the pages apps fill (an installed app's page), inside their column. */
+  
   .v2bar {
     display: flex;
     justify-content: flex-start;
@@ -121,14 +111,13 @@
     width: 34px;
     height: 34px;
   }
-  /* An app with a plain icon: the icon is smaller on its ground than a picture is. */
+  
   .v2bar .dot.app svg {
     inset: 9px;
     width: 22px;
     height: 22px;
   }
-  /* The page's own actions (PageBar actions, BarActions): at the bar's right, before the city's mark when there is one,
-     which then stands right after them (ui-city city.css). */
+  
   .v2bar-acts {
     display: flex;
     align-items: center;
@@ -157,7 +146,7 @@
     margin: 12px 0;
   }
 
-  /* A language written right to left (<html dir="rtl">, packages/ui words.ts): the bar's arrow back turns round. */
+  
   [dir="rtl"] .v2bar > .sq svg {
     transform: scaleX(-1);
   }

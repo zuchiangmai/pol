@@ -1,7 +1,3 @@
-/* What the shell gives every page, in the layer parts (@pol/ui-theme tokens.css): the width of a wide page, the
-   route announcer's hidden text, the box of an app that fills the window and its way home, the kernel's own dialog
-   (packages/device confirm.ts, opened on <body>), and the small classes the shell's pages share (.muted, .mono, .row,
-   .ok, .bad). The frame puts them on the page (frame.tsx), so a page needs no import for them. */
 @layer tokens, base, parts;
 
 @layer parts {
@@ -19,8 +15,7 @@
     flex-wrap: wrap;
     margin: 0.75rem 0;
   }
-  /* A button that reads as a link (V0.2's .link, packages/ui v02/style.css, which keeps it inside its box): the city's
-     blue, bold, underlined on hover; .danger in the danger colour. Only on a button: a link (<a>) keeps its own. */
+
   button.link {
     color: var(--soft-ink);
     font-weight: 600;
@@ -42,14 +37,11 @@
     color: #c0392b;
   }
 
-  /* The workshop and settings use the design's full width (apps/web/design/kiln-ui.html): the layout marks such a page
-     (packages/client/ui-layout frame.tsx). */
   #app:has(.pol-page[data-wide]) {
     max-width: 72rem;
     padding: 0;
   }
 
-  /* Heard by screen readers, not seen: the route announcer. */
   .visually-hidden {
     position: absolute;
     width: 1px;
@@ -62,8 +54,6 @@
     border: 0;
   }
 
-  /* The kernel's confirm dialog (packages/device/src/confirm.ts), as the design's .confirm card; its buttons are the
-     design's (@pol/ui-kit kiln.css). */
   dialog.pol-confirm {
     width: min(360px, 92vw);
     border: 0;
@@ -113,8 +103,6 @@
     gap: 8px;
   }
 
-  /* A full-window app (V0.2's .frame): it covers the page and brings its own way home (.home). The container named
-     app is what an app's wide-screen rules ask about (@container app). */
   .frame {
     position: fixed;
     inset: 0;

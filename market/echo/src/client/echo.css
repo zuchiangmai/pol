@@ -1,6 +1,3 @@
-/* `@pol-market/echo` stylesheet: built strictly on `--ui-*` tokens (light & dark),
-   responsive on desktop and narrow screens, with `@media print` single-page report formatting. */
-
 .ec-frame {
   background: var(--ui-bg);
   color: var(--ui-ink);
@@ -46,8 +43,6 @@
   color: var(--ui-muted);
   font-size: var(--ui-text-sm);
 }
-
-/* ---------- Buttons, chips & pills ---------- */
 
 .ec-btn {
   display: inline-flex;
@@ -186,8 +181,6 @@
   color: var(--ui-danger);
 }
 
-/* ---------- Inputs & forms ---------- */
-
 .ec-input,
 .ec-textarea,
 .ec-select {
@@ -216,8 +209,6 @@
   gap: 8px;
   margin-top: 10px;
 }
-
-/* ---------- Overview & KPI cards ---------- */
 
 .ec-home,
 .ec-report {
@@ -300,8 +291,6 @@
   color: var(--ui-muted);
   line-height: 1.45;
 }
-
-/* ---------- Todo inbox & table ---------- */
 
 .ec-todo-strip {
   display: grid;
@@ -440,8 +429,6 @@
   display: block;
 }
 
-/* ---------- Single-event report ---------- */
-
 .ec-crumb {
   display: flex;
   align-items: center;
@@ -546,8 +533,6 @@
   color: var(--ui-danger);
 }
 
-/* ---------- Panels & two-column layout ---------- */
-
 .ec-two-col {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -638,8 +623,6 @@
   color: var(--ui-muted);
 }
 
-/* ---------- In-city backlinks ---------- */
-
 .ec-backlinks {
   display: flex;
   flex-direction: column;
@@ -694,8 +677,6 @@ a.ec-backlink-card:hover {
   color: var(--ui-accent);
   text-decoration: none;
 }
-
-/* ---------- Unified Cartesian Timeline (`T-7d..T+30d`) ---------- */
 
 .ec-legend {
   display: flex;
@@ -840,8 +821,6 @@ a.ec-backlink-card:hover {
   font-variant-numeric: tabular-nums;
 }
 
-/* ---------- Evidence stream ---------- */
-
 .ec-evidence-list,
 .ec-check-list {
   display: flex;
@@ -968,8 +947,6 @@ a.ec-backlink-card:hover {
   gap: 6px;
 }
 
-/* ---------- Category interval bands & recap note ---------- */
-
 .ec-bands {
   display: flex;
   flex-direction: column;
@@ -1032,8 +1009,6 @@ a.ec-backlink-card:hover {
   justify-content: flex-end;
   gap: 8px;
 }
-
-/* ---------- Sheets ---------- */
 
 .ec-sheet-wide {
   max-width: 680px;
@@ -1201,8 +1176,6 @@ a.ec-backlink-card:hover {
   gap: 6px;
   flex: 1 1 260px;
 }
-
-/* ---------- Dual-watch workspace, process, viewpoints & creator views ---------- */
 
 .ec-topnav {
   display: inline-flex;
@@ -1783,8 +1756,6 @@ a.ec-backlink-card:hover {
   font-size: var(--ui-text-sm);
 }
 
-/* ---------- Mobile responsive ---------- */
-
 @media (max-width: 920px) {
   .ec-workspace {
     grid-template-columns: 1fr;
@@ -1823,8 +1794,6 @@ a.ec-backlink-card:hover {
     width: 100%;
   }
 }
-
-/* ---------- Print / PDF report ---------- */
 
 @media print {
   .no-print,

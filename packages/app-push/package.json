@@ -3,7 +3,7 @@
   "version": "0.1.29",
   "private": true,
   "type": "module",
-  "description": "出品 (push): a resident publishes their apps to the city's workshop, releases new versions and withdraws them (zumind 0133, 0135). Its object layer provides the model model.push; its interface plugin (./client) draws it at /push. The design is apps/web/design/push-ui.html.",
+  "description": "App publisher (push): residents publish, update, and withdraw workshop apps (zumind 0133, 0135), providing model.push and /push.",
   "pol": {
     "title": "出品",
     "role": "boot"

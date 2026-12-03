@@ -1,2 +1,1 @@
-/* 头像：一个圆；上传的照片取到之前是浅灰的底 */
 .ui-avatar { display: inline-block; flex: none; box-sizing: border-box; border-radius: var(--ui-radius-full); background: var(--ui-soft); object-fit: cover; }

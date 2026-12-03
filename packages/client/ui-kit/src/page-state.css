@@ -1,6 +1,3 @@
-/* Shared loading skeleton and empty/access-gate card for shell and app pages.
-   Delays skeleton reveal by 150ms so fast local folds render with zero flicker
-   while slow cold loads fade in smoothly alongside `city.line`. */
 @import "@pol/ui-theme/tokens.css";
 @layer tokens, base, parts;
 
@@ -104,7 +101,7 @@
     border-radius: 10px;
   }
 
-  /* ---- Standard single-column page skeleton ---- */
+  
   .ui-skel-page {
     max-width: 720px;
     margin: 12px auto 48px;
@@ -113,7 +110,7 @@
     gap: 14px;
   }
 
-  /* ---- Two-column admin workbench skeleton (matches 大使馆 & 策展) ---- */
+  
   .ui-skel-workbench {
     flex: 1 1 0;
     min-height: 0;
@@ -209,7 +206,7 @@
     }
   }
 
-  /* ---- Three-column gallery skeleton (matches 花园展厅) ---- */
+  
   .ui-skel-gallery {
     max-width: 1240px;
     margin: 0 auto;
@@ -257,7 +254,7 @@
     flex: none;
   }
 
-  /* ---- Minimalist stationery reader skeleton (matches /@name personal pages) ---- */
+  
   .ui-skel-reader {
     max-width: 680px;
     margin: clamp(48px, 10vh, 96px) auto;
@@ -267,7 +264,7 @@
     gap: 16px;
   }
 
-  /* ---- Centered empty / access-gate state (borderless on the page canvas) ---- */
+  
   .ui-empty-wrap {
     flex: 1 1 auto;
     display: flex;

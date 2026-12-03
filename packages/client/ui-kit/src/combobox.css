@@ -1,4 +1,3 @@
-/* 带输入框的浮层：和按钮一样宽（至少 280），顶上的框贴着纸边，下面的单子最多露出六七项，亮着的那项浅底（打字时不亮，挪过才亮）；字长了折行，不省略 */
 .ui-combo { width: max(var(--radix-popover-trigger-width), 280px); padding: var(--ui-space-1); }
 .ui-combo-input {
   box-sizing: border-box; width: 100%; height: var(--ui-control-h); padding: 0 var(--ui-space-3); border: 0; border-bottom: 1px solid var(--ui-line);

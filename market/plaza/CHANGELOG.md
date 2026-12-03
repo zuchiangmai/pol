@@ -1,134 +1,134 @@
-# 广场
+# Plaza
 
 ## 0.1.29 — 2026-11-26
 
-- 将展示开关动作中的 `slice.settled()` 改为 `localReady(slice)`，避免主机挂起时阻塞本机写入。
+- Switched pre-write readiness checks on display toggle actions from `slice.settled()` to `localReady(slice)` so unresponsive hosts no longer block local writes.
 
 ## 0.1.28 — 2026-11-26
 
-- 将 `plaza/show` 记录定义与键常量抽离至 `src/records.ts`，收紧 `src/index.ts` 插件入口导出白名单。
+- Extracted `plaza/show` record definitions and key constants into `src/records.ts` and tightened the `src/index.ts` plugin entry export allowlist.
 
 ## 0.1.27 — 2026-11-26
 
-- 视觉与封面质量：排除竖版 A4 文字转写文档缩略图冒充活动图片封面（无照片活动统一走深色讲义/录音舞台卡，消灭纯白空卡与搜索白底 PDF 刷屏）；横幅实拍按完整舞台画幅（`1.12..1.52`）优先排序并上移卡片裁切重心（`50% 24%`），避免人物头部被切边；首屏置顶上限对齐首屏 3 个画幅槽位。
-- 前台与工作台交互重构：前台多图卡片悬停新增就地「换封面」缩略图条，一键切换封面；`/plaza/pick` 重构为「活动库 / 首屏 3 格 / 主题排序」三页签，多图活动行内直接展开实拍缩略图一键设封面，「主题排序」改用明确的「已开启 / 已关闭」拨杆开关并仅统计可展示场次，低频版面开关收折至「版面与收录设置」。
+- Visual and cover quality: excluded portrait A4 transcript document thumbnails from masquerading as event photo covers (photo-less events consistently render dark slide/audio stage cards, eliminating blank white cards and white PDF walls in search); prioritized full stage aspect ratios (`1.12..1.52`) for landscape live photos and raised card crop focal points (`50% 24%`) so speaker heads are not clipped; aligned the hero pin cap with the 3 hero Bento slots.
+- Frontstage and studio UX overhaul: added an on-hover inline "Change cover" thumbnail strip on multi-photo frontstage cards for one-click cover switching; reorganized `/plaza/pick` into three tabs ("Event Library / Hero 3 / Topic Order") with inline live-photo thumbnail strips for one-click cover selection, explicit "Enabled / Disabled" pill switches on "Topic Order" counting only displayable sessions, and low-frequency layout toggles tucked under "Layout & Inclusion Settings".
 
 ## 0.1.26 — 2026-11-26
 
-- 关系还原：`plazaUnit`（`version: 7`）补齐 `arc/connect` 补充挂接与 `arc/edit` 改挂接折叠，配合 `@pol/app-kit` 跨作者升级引用恢复，完整找回历史活动下的现场实拍照片、投影片、录音与笔记。
-- 联合检索索引：为每场活动构建跨录音讲者、书签、投影片、档案笔记与活动详情的共现检索索引；在 `/plaza/pick` 搜索讲者或议题（如 `Vitalik`、`depa`）可穿透相机原始文件名直接定位该场活动的全部实拍照片，支持一键设为封面并呈现。
-- 广场选品与运营交互：默认「仅素材库」准入仅自动收录在档案馆留有真实素材的活动（过滤纯日历宣传海报噪音）；未手动指定封面时优先选用非海报横幅现场照作为封面，首屏 Bento 优先排列多张实拍画廊活动；`/plaza/pick` 默认打开「素材库」并新增「实拍图」视觉选图网格。
+- Relationship recovery: added `arc/connect` attachment and `arc/edit` re-attachment folding in `plazaUnit` (`version: 7`), pairing with cross-author upgrade reference recovery in `@pol/app-kit` to restore live photos, slide decks, recordings, and notes under historical events.
+- Unified co-occurrence search index: indexed speaker names, recording bookmarks, slide decks, archive notes, and event details per event so searching a speaker or topic (e.g., `Vitalik`, `depa`) in `/plaza/pick` pierces opaque camera filenames to surface all live photos from that session for one-click cover selection and display.
+- Curation and merchandising defaults: defaulted admission to "Materials only" so only events with real archived materials appear automatically (filtering out calendar-only promo posters); preferred non-poster landscape live photos when no manual cover is set and ranked multi-photo gallery events first in the hero Bento; defaulted `/plaza/pick` to "With Materials" and added a "Live Photos" visual picker grid.
 
 ## 0.1.25 — 2026-11-25
 
-- `materialsOfEvent` 优先读取归档录音卡片（`arc/item` `tape-<key>`）整理后的讲者与主旨标题（自动去掉 `Recording · ` 前缀），避免多段录音回退显示同一活动名。
+- Prioritized curated speaker and keynote titles from archived recording cards (`arc/item` `tape-<key>`, stripping the `Recording · ` prefix automatically) in `materialsOfEvent` so multi-recording events no longer repeat the generic event title on every audio item.
 
 ## 0.1.24 — 2026-11-25
 
-- 新增运营可配置的「主题排序」规则（写入 `plaza/show` `_config.rules`，支持按主题词、主办栏目如 `Questions That Matter`、外部群组、标签或居民个人发起排序、开关与自动提取候选预设），命中开启规则的活动自动聚拢排在下方活动区前排并支持主题筛选胶囊。
-- 补齐 `tape/take` 现场录音折叠与关联素材汇总（`ETHChiangmai 2026 Opening` 等含主旨录音或投影片的活动自动纳入展示，灯箱内直接列出录音、文档、链接与笔记入口）；首屏前 3 位按置顶顺位与真实档案厚度优先排列，界面文案改用平实的「活动」「置顶」「首屏置顶」，并将配置抽屉拆分为独立模块 `pick.tsx`。
+- Added operator-configurable "Topic Order" rules (stored in `plaza/show` `_config.rules`, supporting ordering, toggling, and auto-extracted candidate presets by keyword, host series such as `Questions That Matter`, external group, tag, or resident-initiated events), clustering matching events at the top of the lower feed with topic filter pills.
+- Added `tape/take` live recording folding and linked material aggregation (automatically surfacing events with keynote recordings or slide decks such as `ETHChiangmai 2026 Opening`, and listing recordings, documents, links, and notes directly inside the lightbox); ranked the top 3 hero slots by pin priority and archive depth, simplified UI labels to "Events", "Pin", and "Pin to Hero", and extracted the configuration drawer into `pick.tsx`.
 
 ## 0.1.23 — 2026-11-25
 
-- 现场实拍按首传顺序排列（恢复 `ETHChiangmai 2026 Opening` 首传的 Vitalik 与泰国 `depa`/`NIA` 联合启动照作为默认封面），并在全屏画廊灯箱新增协调者与策展人一键「设为封面」（写入 `plaza/show` `cover` 字段）；修正跨月排期的开幕活动误标「进行中」问题。
-- 「驻地学者与创作者」改为读取 `site/index` 与 `site/page`，仅展示真正发布了个人网页/花园的成员（自动过滤无网页的 `Test` 等账号），并从个人网页首页提取研究与创作方向简介及提供 `/garden` 入口。
+- Ordered live photos by initial upload timestamp (restoring the first-uploaded Vitalik and Thailand `depa`/`NIA` joint launch photo as the default cover for `ETHChiangmai 2026 Opening`), added a one-click coordinator/curator "Set as cover" button inside the fullscreen gallery lightbox (writing `cover` in `plaza/show`), and fixed multi-week opening events being mislabeled "Happening now".
+- Switched "Visiting Scholars & Creators" to read `site/index` and `site/page`, listing only members who have published an actual personal site/Garden (filtering out page-less `Test` accounts), extracting research and creative bios from their home page, and linking to `/garden`.
 
 ## 0.1.22 — 2026-11-25
 
-- 补齐 `arc/deck` 演讲稿封面读取与 `arc/file` 文档/视频封面计入真实档案视觉（恢复 `ETHChiangmai 2025` 路演实录与 `depa` 演讲稿等历史素材呈现），去除标题尾部 `@ 场地` 后缀并按首图 CID 全局去重；首屏 Bento 按实拍与档案丰富度优先排序；界面侧对旧版缓存快照做 `config` 与字段空值兜底，确保热升级期间零报错平滑过渡。
+- Added `arc/deck` slide deck cover reading and counted `arc/file` document/video thumbnails toward real archival visuals (restoring historical sessions such as `ETHChiangmai 2025` demos and `depa` presentations), stripped trailing `@ <venue>` suffixes from titles, deduplicated globally by primary image CID, ranked hero Bento items by live-photo and archive richness, and added null-safe fallbacks for `config` and snapshot fields during hot upgrades.
 
 ## 0.1.21 — 2026-11-25
 
-- 补齐 V0.2 历史 `arc/file` 现场照片读取与活动 `v02.here` 引用延续（`filesWithV02`），使旧版活动与 Social Layer 重导入活动下的实拍照片恢复上墙。
-- 新增协调者与策展人广场配置能力（复用 `plaza/show` 的 `_config` 与 `series~` 键，无需新增权限提示）：支持智能自动/纯手动两种模式、仅现场实拍/含活动封面筛选、重复例会与同名海报自动去重折叠、分区显隐开关、首屏 Bento 精选顺位调整、卡片悬浮快捷「精选 / 撤下」及全量活动搜索筛选；自动门面不再提前纳入尚未开始的未来例会海报。
+- Restored historical V0.2 `arc/file` live photos and `v02.here` event reference continuity (`filesWithV02`) so live photos under migrated V0.2 events and re-imported Social Layer events reappear on the wall.
+- Added coordinator and curator Plaza configuration controls (reusing `_config` and `series~` keys under `plaza/show` without requiring extra permission grants): smart-auto vs. manual curation modes, live-photos-only vs. event-cover filtering, automatic deduplication of recurring meetups and identical posters, section visibility toggles, hero Bento pin reordering, hover "Feature / Hide" quick actions on cards, full-catalog search/filtering, and excluding unstarted future recurring posters from the automatic storefront.
 
 ## 0.1.20 — 2026-11-25
 
-- 重做为「实景门面」：顶栏呈现城名（读取 `pol/city` 并将历史 `Zuzalu ChiangMai` 规范为 `ZuChiangMai`）与三项核心实证数字（居民、公开活动、公共档案）；首屏采用自适应 Bento 画幅并支持页内全屏画廊灯箱；自动提取活动现场图片、活动封面与 Social Layer 自动同步封面（过滤脏链接卡片），新增驻地学者与创作者名片展示（`site/card` + `garden/name`），默认自动呈现新活动并支持策展人精选置顶或单独隐藏；移除旧版等高拼墙计算 `wall.ts`。
+- Redesigned Plaza as a live city storefront: displays the city name in the header (reading `pol/city` and normalizing legacy `Zuzalu ChiangMai` to `ZuChiangMai`) alongside three live metrics (residents, public events, public archive items); introduces an adaptive hero Bento grid with an in-page fullscreen gallery lightbox; automatically extracts live event photos, event covers, and Social Layer synced covers (filtering broken link-preview cards); adds a "Visiting Scholars & Creators" showcase (`site/card` + `garden/name`); surfaces new events automatically with curator pinning and per-event hiding; and removes legacy equal-height masonry layout `wall.ts`.
 
 ## 0.1.19 — 2026-11-24
 
-- 顶栏统一接入外壳工厂插槽 `city.bar` 与 `city.line`（带 `PageBar` 回退），移除自绘返回桌面键与城名标记，并同步更新屏幕快照。
+- Connected the top bar to the unified shell factories `city.bar` and `city.line` (with `PageBar` fallback), removing custom back-to-desk and city-name controls and updating screen snapshots.
 
 ## 0.1.18 — 2026-11-24
 
-- `feed.ts` 迁移至纯增量折叠单元 `plazaUnit` 与 `derive()`，补齐 `checkUnit()` 顺序无关性单测。
+- Migrated `feed.ts` to the pure incremental fold unit `plazaUnit` and `derive()`, adding `checkUnit()` order-independence unit tests.
 
 ## 0.1.17 — 2026-11-24
 
-- `feed.ts` 改经 `ctx.projections.register(sliceUnit(...))` 与 `ctx.city.source` 驱动刷新，移除通配 `ctx.store.watch({})`。
+- Driven refreshes in `feed.ts` via `ctx.projections.register(sliceUnit(...))` and `ctx.city.source`, removing wildcard `ctx.store.watch({})`.
 
 ## 0.1.16 — 2026-11-24
 
-- 改从 `@pol/names` 引入 `NameService` 类型或从 `@pol/bundle-device/modules` 引入设备模块表；行为不变。
+- Switched to importing the `NameService` type from `@pol/names` or device module tables from `@pol/bundle-device/modules`; behavior unchanged.
 
 ## 0.1.15 — 2026-11-24
 
-- 语言、词典与权限文案改从 `@pol/locale` 引入；行为不变。
+- Switched language, dictionary, and permission copy imports to `@pol/locale`; behavior unchanged.
 
 ## 0.1.14 — 2026-11-22
 
-- 界面插件的测试改用新包 `@pol/page-testing` 的 `framed`（原来是 `@pol/ui-layout/testing`），写进 `devDependencies`；只改测试。
+- Switched UI plugin tests to `framed` from the new `@pol/page-testing` package (replacing `@pol/ui-layout/testing`), added to `devDependencies`; test-only change.
 
 ## 0.1.13 — 2026-11-22
 
-- `package.json` 列出代码里用到、原来没写的包：`@pol/device`、`@pol/ui`、`@pol/ui-kit`、`cordis`、`react`。只是补写，装的东西不变（都由别的包带着装上）。
+- Declared previously implicit direct dependencies in `package.json`: `@pol/device`, `@pol/ui`, `@pol/ui-kit`, `cordis`, and `react` (manifest-only cleanup; resolved packages unchanged).
 
 ## 0.1.12 — 2026-11-22
 
-- 本城的记录一批批进来、读的时候又有变化时，两次重读之间隔 200 毫秒（时钟的 `pause`），页面先回应点击。
+- Throttled consecutive local re-reads by 200 ms (via clock `pause`) when city records stream in batches during an active read so UI clicks stay responsive.
 
 ## 0.1.11 — 2026-11-21
 
-- 录音的长度从 `tape/take` 记录里的段算，不再读 `tape/part`；向城要的 V0.2 读法少了 `tape/part`。
+- Computed audio recording duration from segment metadata inside `tape/take` instead of reading `tape/part`, dropping `tape/part` from requested V0.2 carried record types.
 
 ## 0.1.10 — 2026-11-21
 
-- 声明自己的记录类型（`src/types.ts`，zumind 0168）。
+- Declared package record types in `src/types.ts` (zumind 0168).
 
 ## 0.1.9 — 2026-11-21
 
-- 照 dsh 式重写（P4）：对象层交出模型 `model.plaza`（一个源 `plaza`：城、还没结束的活动、有素材的活动一场一段并写明呈现与否；一个动作 `show`），记录变了只读本机重读，没变的部分保持同一个引用；不再交给旧视图 `api`，数据页删掉。V0.2 有、pol 不写的素材种类（图文稿、问答）不再列。
-- 界面是应用自己的界面插件 `@pol-market/plaza/client`：只拿 props 的 React 组件登记进 `main`（键 `plaza`），图片按 CID 经 `useFile` 显示；每一屏的 HTML 和 V0.2 的墙逐字一样。哪一场「进行中」、「接下来」挑哪几场由页面按界面插件给的分钟算；「选择呈现的活动」那张纸在 `/plaza/pick`，Esc 关掉。
+- Rewrote in the dsh style (P4): the object layer exposes `model.plaza` (a single `plaza` source holding the city, upcoming/active events, and one section per event with materials plus visibility flags, alongside the `show` action), re-reading local storage only on record changes while preserving reference identity for unchanged slices; deleted the legacy `api` bridge, data-tree page, and material types unused in pol (rich articles, Q&A).
+- Shipped UI plugin `@pol-market/plaza/client`: props-only React components registered in `main` (key `plaza`) rendering CID images via `useFile`, matching V0.2's wall HTML character for character; computed "Happening now" and "Up next" client-side from the plugin's minute ticker, and mounted the "Choose featured events" sheet at `/plaza/pick` with `Esc` to close.
 
 ## 0.1.8 — 2026-11-20
 
-- 改用 `ctx.views`：pol 原来的插槽服务改名 `views`。按旧版 pol 打的包新版 pol 不再运行，要用这一版。
+- Migrated to `ctx.views` following the rename of pol's legacy slot service. Bundles built against older pol versions will no longer run on new pol releases and must upgrade to this version.
 
 ## 0.1.7 — 2026-11-20
 
-- 城从 V0.2 带过来的内容只取活动一类、档案条目、录音和它的分段的读法（`v02-ev/*`、`v02-arc/item`、`v02-tape/take`、`v02-tape/part`，zumind 0159），不取文字稿。
+- Scoped V0.2 carried-content reads from the city to events, archive items, recordings, and recording segments (`v02-ev/*`, `v02-arc/item`, `v02-tape/take`, `v02-tape/part`, zumind 0159), omitting transcripts.
 
 ## 0.1.6 — 2026-11-20
 
-- 广场把录制的笔记画成录音（播放标记、按文件算出的时长），不再把记录里存的「时长」原文显示出来；链接把网址也带给页面。
+- Rendered recorded voice notes on Plaza as audio cards (play badge and file-derived duration) rather than displaying raw duration text from the record body, and passed link URLs through to the view.
 
 ## 0.1.5 — 2026-11-19
 
-- 工坊里的简介用回 V0.2 的原句（「本城活动留下的素材，一场一段」），各语言都有译文；原来那句只有简体，繁体、英文页面上也显示简体。
-- 随 pol 发布时就是默认安装（照 V0.2：清单里没写 `default: false` 的内置应用）；城的协调者可以在工坊里取消。
+- Restored V0.2's original Workshop summary ("Materials left behind by events in this city, one section per event") so existing translations apply across Traditional Chinese and English instead of showing Simplified Chinese everywhere.
+- Enabled default installation when shipped with pol (matching V0.2 built-in apps that do not set `default: false`), with city coordinators able to turn it off in Workshop.
 
 ## 0.1.4 — 2026-11-19
 
-- 日历和素材里带上旧版留下的活动和素材，只读一次城的旧版记录。
+- Included carried V0.2 events and materials in the calendar and wall, reading the city's legacy records once.
 
 ## 0.1.3 — 2026-11-19
 
-- 墙上画出档案馆的图片和文档（`arc/file`）：图片按 CID 经 `os.file` 画，文档画第一页、写页数，链接画卡片的图和网站名。藏起来的、收起来的、只给自己看的不上墙，规矩和 `readArchive` 对链接、笔记的一样。
-- 日期按活动自己的时区写；主办按过的开始、结束、取消算进「进行中」。
-- 「居民」改到大使馆的居民名单（`/embassy/<城>/people`），只有协调者看得到那一页，所以只给协调者这个链接；别人不出这一格。V0.2 的 `/square` 在 pol 里没有。站内链接交给外壳。
+- Rendered Archive images and documents (`arc/file`) on the wall: images render by CID via `os.file`, documents show page 1 with page count, and links show preview card images and site names — excluding hidden, retracted, or private items under the same visibility rules as `readArchive` for links and notes.
+- Formatted dates in each event's own timezone, and factored host start/end/cancel actions into "Happening now".
+- Linked the "Residents" count to Embassy's resident directory (`/embassy/<city>/people`), shown only to coordinators who have access to that view (since pol has no V0.2 `/square`), and routed internal links through the shell.
 
 ## 0.1.2 — 2026-11-19
 
-- 界面换回 V0.2 的广场：左上角一条（回桌面、广场、城名、居民人数），「接下来」横着几场，下面一面墙，一场活动一段，素材等高成行；点一件进档案馆，点「打开活动」进活动。策展人和协调者多一行「选择活动」，点开是一张纸（`plaza/pick`），一场一个键。画的是随 pol 来的视图（`packages/ui`），应用只管记录：`feed.ts` 把城、接下来的活动、每场的素材和呈现哪几场读好放在内存里交给它（`ctx.slots.show`）。
-- 呈现照 pol 原来的规矩：没人选定时有素材的活动都呈现；在没人选定时撤下一场，等于选定其余各场。别人呈现的一场，自己撤不下。
-- 墙上的活动不再要求已经开始：和 V0.2 一样，有素材就成一段。档案馆现在只有链接和笔记，图片、图文稿、文件、录音、问答还没有。
-- 页面不画视图的地方，原来那一页照旧。
+- Restored the V0.2 Plaza layout: top bar (back to desk, Plaza, city name, resident count), horizontal "Up next" strip, and an equal-height masonry wall below with one section per event linking items to Archive and "Open event" to Events, plus a "Select events" sheet (`plaza/pick`, one key per event) for curators and coordinators, rendered by pol-shipped views (`packages/ui`) fed from `feed.ts` via `ctx.slots.show`.
+- Preserved pol's selection semantics: all events with materials appear when none are explicitly selected; hiding one event when none were selected selects the remaining ones; and an event featured by another curator cannot be hidden unilaterally.
+- Removed the requirement that an event must have started to appear on the wall (matching V0.2: any event with materials gets a section; Archive currently provides links and notes).
+- Preserved the fallback data page where views are not mounted.
 
 ## 0.1.1 — 2026-11-19
 
-- 磁贴换成这个应用在 V0.2 的图和底色（清单的 `icon` 写图的名字）。
+- Updated the desk tile to use this app's V0.2 icon and background color (declaring the icon name in manifest `icon`).
 
 ## 0.1.0
 
-- 新建：按活动列出留下的笔记和链接，新的在前。策展人和协调者可选定呈现哪些活动；没人选定时，有素材的活动都呈现。
+- Initial release: lists archived notes and links grouped by event (newest first); curators and coordinators can choose which events to feature, defaulting to all events with materials when none are selected.
