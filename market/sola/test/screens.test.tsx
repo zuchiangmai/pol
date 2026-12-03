@@ -107,7 +107,9 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   "pane-sent": async () => html(await section("pane")),
   "pane-broken": async () => html(await section("pane", "", { status: { ...data.STATUS, broken: true } })),
   "pane-in": async () => html(await section("pane", "in")),
-  "embassy-channels": async () => html(await embassy({ status: walletStatus, spaces: [{ id: "sp-1", name: "Hall A" }] })),
+  "pane-who": async () => html(await section("pane", "who")),
+  "pane-who-curator": async () => html(await section("pane", "who", { me: data.ADA })),
+  "embassy-channels": async () => html(await embassy({ status: walletStatus })),
   "embassy-unbound": async () => html(await embassy({ bound: false, status: null })),
 };
 
@@ -158,19 +160,19 @@ const SHEETS: Readonly<Record<string, () => Promise<void>>> = {
     await click(await embassy(), "[data-sola-unbind]", "断开");
   },
   "follow-sheet": async () => {
-    await click(await embassy(), '[data-sola-embassy="follows"] h3 button', "订阅");
+    await click(await section("pane", "in"), ".sl-pull h3 button", "订阅");
   },
   "resident-sheet": async () => {
-    await click(await embassy(), ".sl-accts button", "对应居民");
+    await click(await section("pane", "who"), ".sl-accts button", "对应居民");
   },
   "auto-sheet": async () => {
-    await click(await embassy(), ".sl-follow:nth-of-type(2) .sl-switch");
+    await click(await section("pane", "in"), ".sl-follow:nth-of-type(2) .sl-switch");
   },
   "auto-sheet-on": async () => {
-    await click(await embassy(), ".sl-follow:nth-of-type(1) button", "设置");
+    await click(await section("pane", "in"), ".sl-follow:nth-of-type(1) button", "设置");
   },
   "stop-sheet": async () => {
-    await click(await embassy(), ".sl-follow:nth-of-type(1) .sl-switch");
+    await click(await section("pane", "in"), ".sl-follow:nth-of-type(1) .sl-switch");
   },
 };
 

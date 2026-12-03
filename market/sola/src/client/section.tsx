@@ -1,10 +1,11 @@
 import { recordCodeMap, recordSlug } from "@pol/app-kit";
 import { Sigil } from "@pol/ui-kit/figures";
 import { type ReactNode, useState } from "react";
-import type { SolaAccountRow, SolaEvent } from "../model.ts";
-import { bindOf, here, Mark, manages, Open, reviews, type Standing, statusAt, statusOf, useRun } from "./common.tsx";
+import { KINDS, type SolaAccountRow, type SolaEvent } from "../model.ts";
+import { bindOf, here, Mark, manages, Open, reviews, ruleOf, type Standing, statusAt, statusOf, useRun } from "./common.tsx";
 import type { SolaPageProps, SolaProps } from "./face.ts";
 import { clock, dayLabel, over, wall, wallFmt } from "./lib/ev.ts";
+import { PlaceVenue, useGroup } from "./parts.tsx";
 import { Pull } from "./pull.tsx";
 import { ResidentSheet } from "./sheets.tsx";
 
@@ -15,6 +16,8 @@ export interface SectionOwner {
   readonly base: string;
   readonly item?: string;
 }
+
+const KIND = (k: string): string => k.charAt(0).toUpperCase() + k.slice(1);
 
 export function Section(props: SolaPageProps & SectionOwner): ReactNode {
   const { sub, place, city, base, useLayer } = props;
@@ -69,28 +72,38 @@ export function Section(props: SolaPageProps & SectionOwner): ReactNode {
 }
 
 function Pane(props: SolaPageProps & SectionOwner): ReactNode {
-  const { city, item, useLayer, useCity, useStore, actions, t } = props;
+  const { city, item, useLayer, useCity, useStore, actions, group, setRule, toast, t } = props;
+  const [run, busy] = useRun(toast);
   const closed = useCity((x) => x.closed !== undefined);
   const storeTab = useStore((s) => s.tab);
-  const tab = storeTab === "in" || storeTab === "out" ? storeTab : item === "in" ? "in" : "out";
+  const tab = storeTab || (item === "in" || item === "who" ? item : "out");
   const c = useLayer((l) => (here(l, city) ? l.city : null));
   const b = useLayer((l) => bindOf(l, city));
   const follows = useLayer((l) => (here(l, city) ? l.follows : []));
   const coord = useLayer((l) => manages(l, city));
+  const reviewer = useLayer((l) => reviews(l, city));
   const st = useLayer((l) => statusAt(l, city));
+  const r = useLayer((l) => ruleOf(l, city));
+  const spaces = useLayer((l) => (here(l, city) ? (l.spaces ?? []) : []));
+  const img = useGroup(group, b)?.image || "";
   if (!c) return null;
-  const selectTab = (next: "out" | "in"): void => {
+  const selectTab = (next: "out" | "in" | "who"): void => {
     actions.setTab(next);
     if (props.base) props.go(next === "out" ? `${props.base}/sola` : `${props.base}/sola/${next}`, { replace: true });
   };
   if (!b && !follows.length) {
+    const held = coord && st?.here && !st.broken ? st.account : null;
     return (
       <>
         <header className="cu-head">
           <h2>Social Layer</h2>
         </header>
         <div className="cu-card sl-empty">
-          <p className="cu-quiet">{t("尚未连接 Social Layer")}</p>
+          <p className="cu-quiet">
+            {t("尚未连接 Social Layer")}
+            {held?.name ? ` · ${t("账号 {name}", { name: held.name })}` : ""}
+          </p>
+          {coord && closed ? <p className="cu-to">{t("这座城已关闭，不能再更改发送设置。")}</p> : null}
           {coord && !closed ? (
             <a className="cu-b primary" href="/embassy/channels">
               {t("前往大使馆配置")}
@@ -100,26 +113,106 @@ function Pane(props: SolaPageProps & SectionOwner): ReactNode {
       </>
     );
   }
+  const POL = [
+    ["auto", t("通过后发送")],
+    ["pick", t("逐场选择")],
+    ["off", t("不发送", { $ctx: "发送范围：一场也不发到 Social Layer" })],
+  ] as const;
+  const conn = st?.broken
+    ? [t("连接已断开"), "bad"]
+    : st && st.here === false
+      ? [t("已在其他服务器上连接"), ""]
+      : [t("已连接", { $ctx: "小标记：这座城已连接 Social Layer" }), "ok"];
+  const via = (() => {
+    try {
+      return b?.via ? new URL(b.via).host : "";
+    } catch {
+      return "";
+    }
+  })();
   return (
     <>
       <header className="cu-head sl-cu-head">
         <h2>Social Layer</h2>
-        <span className="grow" />
-        {coord ? (
-          <a className="cu-b sm ghost" href="/embassy/channels">
-            {t("前往大使馆配置")}
-          </a>
+        {!b && coord ? (
+          <>
+            <span className="grow" />
+            <a className="cu-b sm ghost" href="/embassy/channels">
+              {t("前往大使馆配置")}
+            </a>
+          </>
         ) : null}
       </header>
-      {b && st?.broken && !closed ? (
-        <div className="cu-note warn sl-fix">
-          <span className="grow">{t("Social Layer 连接已断开")}</span>
-          {coord ? (
-            <a className="cu-b sm primary" href="/embassy/channels">
-              {t("前往配置")}
-            </a>
-          ) : null}
-        </div>
+      {b ? (
+        <section className="cu-card sl-head">
+          <div className="sl-row">
+            <span className="sl-gimg big" style={img ? { backgroundImage: `url("${img}")` } : undefined} />
+            <span className="grow">
+              <b>{b.group.nickname}</b>
+              <span className="m">
+                @{b.group.name}
+                {b.account?.name ? ` · ${t("账号 {name}", { name: b.account.name })}` : ""}
+                {st && st.here === false && via ? ` · ${via}` : ""}
+              </span>
+            </span>
+            <i className={`cu-tag ${conn[1]}`}>{conn[0]}</i>
+            {coord && !closed ? (
+              <span className="sl-coord">
+                <a className={`cu-b sm${st?.broken ? " primary" : " ghost"}`} href="/embassy/channels">
+                  {st?.broken ? t("前往配置") : t("前往大使馆配置")}
+                </a>
+              </span>
+            ) : null}
+          </div>
+          <div className="sl-row">
+            <span className="cu-quiet">{t("发送范围")}</span>
+            {closed ? (
+              <b>{POL.find(([k]) => k === r.policy)?.[1]}</b>
+            ) : (
+              <div className="cu-seg sl-policy" role="radiogroup" aria-label={t("发送范围")}>
+                {POL.map(([k, label]) => (
+                  // biome-ignore lint/a11y/useSemanticElements: segmented control matching curate controls
+                  <button
+                    key={k}
+                    type="button"
+                    role="radio"
+                    aria-checked={r.policy === k}
+                    className={r.policy === k ? "on" : ""}
+                    disabled={busy || !reviewer}
+                    onClick={run(() => setRule(c, { policy: k }))}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="sl-row">
+            <span className="cu-quiet">{t("默认类型")}</span>
+            {closed ? (
+              <b>{KIND(r.kind)}</b>
+            ) : (
+              <select
+                className="sl-select"
+                aria-label={t("默认类型")}
+                value={r.kind}
+                disabled={busy || !reviewer}
+                onChange={(ev) => void run(() => setRule(c, { kind: ev.target.value }))()}
+              >
+                {KINDS.map((k) => (
+                  <option key={k} value={k}>
+                    {KIND(k)}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+          {closed ? (
+            <p className="cu-to">{t("这座城已关闭，不能再更改发送设置。")}</p>
+          ) : (
+            <p className="cu-to">{t("标题、时间、地点、介绍、议程、封面和发起人名称将发送至 Social Layer")}</p>
+          )}
+        </section>
       ) : null}
       <div className="cu-seg" role="tablist" aria-label="Social Layer">
         <button
@@ -134,8 +227,44 @@ function Pane(props: SolaPageProps & SectionOwner): ReactNode {
         <button type="button" role="tab" aria-selected={tab === "in"} className={tab === "in" ? "on" : ""} onClick={() => selectTab("in")}>
           {t("收入", { $ctx: "分页：从 Social Layer 收入活动" })}
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "who"}
+          className={tab === "who" ? "on" : ""}
+          onClick={() => selectTab("who")}
+        >
+          {t("发起人账号")}
+        </button>
       </div>
-      {tab === "out" ? b ? <Sent {...props} /> : <p className="cu-empty">{t("尚未绑定发送群组")}</p> : <Pull {...props} c={c} />}
+      {tab === "out" ? (
+        b ? (
+          <>
+            {spaces.length > 0 && reviewer ? (
+              <section className="cu-card">
+                <h3>{t("Social Layer 的场地")}</h3>
+                <ul className="cu-rows">
+                  {spaces.map((sp) => (
+                    <li key={sp.id}>
+                      <span className="grow" dir="auto">
+                        <b>{sp.name}</b>
+                      </span>
+                      <PlaceVenue {...props} sub={sp.name} city={city} />
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
+            <Sent {...props} />
+          </>
+        ) : (
+          <p className="cu-empty">{t("尚未绑定发送群组")}</p>
+        )
+      ) : tab === "in" ? (
+        <Pull {...props} c={c} />
+      ) : (
+        <HostAccounts {...props} c={c} />
+      )}
     </>
   );
 }
@@ -144,24 +273,13 @@ interface Here {
   readonly c: { readonly id: string; readonly name: string };
 }
 
-/** Lists imported Social Layer host accounts and lets reviewers map each to a city resident. */
-export function HostAccounts({
-  c,
-  useLayer,
-  useCity,
-  useNames,
-  unlinkAccount,
-  linkAccount,
-  toast,
-  t,
-  embedded = false,
-}: SolaProps & Here & { readonly embedded?: boolean }): ReactNode {
+function HostAccounts({ c, useLayer, useCity, useNames, unlinkAccount, linkAccount, toast, t }: SolaProps & Here): ReactNode {
   const [run, busy] = useRun(toast);
   const [picking, setPicking] = useState<SolaAccountRow | null>(null);
-  const rows = useLayer((l) => (here(l, c.id) ? l.accounts : []));
   const closed = useCity((x) => x.closed !== undefined);
+  const rows = useLayer((l) => (here(l, c.id) ? l.accounts : []));
+  const residents = useLayer((l) => (here(l, c.id) ? l.residents : []));
   const reviewer = useLayer((l) => reviews(l, c.id)) && !closed;
-  const residents = useLayer((l) => l.residents);
   const names = useNames((n) => n);
   const sheet = picking ? (
     <ResidentSheet c={c} a={picking} residents={residents} names={names} linkAccount={linkAccount} onClose={() => setPicking(null)} t={t} />
@@ -169,45 +287,44 @@ export function HostAccounts({
   if (!rows.length)
     return (
       <>
-        <p className={embedded ? "cu-quiet" : "cu-empty"}>{t("暂无发起人账号")}</p>
+        <p className="cu-empty">{t("暂无发起人账号")}</p>
         {sheet}
       </>
     );
-  const list = (
-    <ul className={`cu-rows${embedded ? "" : " cu-pad"} sl-accts`}>
-      {rows.map((a) => (
-        <li key={a.id}>
-          <span className="sl-gimg" style={a.image ? { backgroundImage: `url("${a.image}")` } : undefined} />
-          <a className="grow cu-plain" href={a.url || undefined} target="_blank" rel="noopener">
-            <b dir="auto">{a.name}</b>
-            <span className="m">{t("{n} 场", { n: a.n })}</span>
-          </a>
-          {a.who ? (
-            <span className="sl-as">
-              <span style={{ display: "contents" }}>
-                <Sigil value={a.who} size={22} />
-              </span>
-              <span dir="auto">{names.of(a.who)}</span>
-            </span>
-          ) : null}
-          {reviewer ? (
-            a.who ? (
-              <button type="button" className="cu-b sm ghost" disabled={busy} onClick={run(() => unlinkAccount(c, a))}>
-                {t("解除对应")}
-              </button>
-            ) : (
-              <button type="button" className="cu-b sm" disabled={busy} onClick={() => setPicking(a)}>
-                {t("对应居民")}
-              </button>
-            )
-          ) : null}
-        </li>
-      ))}
-    </ul>
-  );
   return (
     <>
-      {embedded ? list : <div className="cu-card cu-flush">{list}</div>}
+      <div className="cu-card cu-flush">
+        <ul className="cu-rows cu-pad sl-accts">
+          {rows.map((a) => (
+            <li key={a.id}>
+              <span className="sl-gimg" style={a.image ? { backgroundImage: `url("${a.image}")` } : undefined} />
+              <a className="grow cu-plain" href={a.url || undefined} target="_blank" rel="noopener">
+                <b dir="auto">{a.name}</b>
+                <span className="m">{t("{n} 场", { n: a.n })}</span>
+              </a>
+              {a.who ? (
+                <span className="sl-as">
+                  <span style={{ display: "contents" }}>
+                    <Sigil value={a.who} size={22} />
+                  </span>
+                  <span dir="auto">{names.of(a.who)}</span>
+                </span>
+              ) : null}
+              {reviewer ? (
+                a.who ? (
+                  <button type="button" className="cu-b sm ghost" disabled={busy} onClick={run(() => unlinkAccount(c, a))}>
+                    {t("解除对应")}
+                  </button>
+                ) : (
+                  <button type="button" className="cu-b sm" disabled={busy} onClick={() => setPicking(a)}>
+                    {t("对应居民")}
+                  </button>
+                )
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      </div>
       <p className="cu-to sl-accts-to">{t("对应后，该账号的活动以这位居民在本城的身份显示")}</p>
       {sheet}
     </>

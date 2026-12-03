@@ -1,17 +1,103 @@
 <header class="cu-head sl-cu-head">
 <h2>Social Layer</h2>
-<span class="grow">
-</span>
-<a class="cu-b sm ghost" href="/embassy/channels">前往大使馆配置</a>
 </header>
+<section class="cu-card sl-head">
+<div class="sl-row">
+<span class="sl-gimg big" style="background-image: url(&quot;https://datastore.sola.day/our-city.png&quot;);">
+</span>
+<span class="grow">
+<b>Our City</b>
+<span class="m">@our-city · 账号 city-account</span>
+</span>
+<i class="cu-tag ok">已连接</i>
+<span class="sl-coord">
+<a class="cu-b sm ghost" href="/embassy/channels">前往大使馆配置</a>
+</span>
+</div>
+<div class="sl-row">
+<span class="cu-quiet">发送范围</span>
+<div class="cu-seg sl-policy" role="radiogroup" aria-label="发送范围">
+<button type="button" role="radio" aria-checked="true" class="on">通过后发送</button>
+<button type="button" role="radio" aria-checked="false" class="">逐场选择</button>
+<button type="button" role="radio" aria-checked="false" class="">不发送</button>
+</div>
+</div>
+<div class="sl-row">
+<span class="cu-quiet">默认类型</span>
+<select class="sl-select" aria-label="默认类型">
+<option value="talk">Talk</option>
+<option value="panel">Panel</option>
+<option value="workshop">Workshop</option>
+<option value="activity">Activity</option>
+<option value="seminar">Seminar</option>
+<option value="conference">Conference</option>
+<option value="meetup">Meetup</option>
+<option value="networking">Networking</option>
+<option value="training">Training</option>
+<option value="exhibition">Exhibition</option>
+<option value="other">Other</option>
+<option value="hackathon">Hackathon</option>
+<option value="demoday">Demoday</option>
+<option value="social">Social</option>
+<option value="openmic">Openmic</option>
+<option value="wellness">Wellness</option>
+</select>
+</div>
+<p class="cu-to">标题、时间、地点、介绍、议程、封面和发起人名称将发送至 Social Layer</p>
+</section>
 <div class="cu-seg" role="tablist" aria-label="Social Layer">
 <button type="button" role="tab" aria-selected="false" class="">已发送的活动</button>
 <button type="button" role="tab" aria-selected="true" class="on">收入</button>
+<button type="button" role="tab" aria-selected="false" class="">发起人账号</button>
 </div>
 <div class="cu-note warn sl-fix">
 <span class="grow">已收入的 1 场在 Social Layer 上有改动</span>
 <button type="button" class="cu-b sm">同步更新</button>
 </div>
+<div class="sl-pull">
+<section class="cu-card">
+<h3>已订阅的组<span class="grow">
+</span>
+<button type="button" class="cu-b sm">订阅</button>
+</h3>
+<ul class="cu-rows">
+<li class="sl-follow">
+<div class="sl-frow">
+<span class="grow">
+<b>Builders</b>
+<span class="m">自 11月1日 起 · 已收入 1 场</span>
+</span>
+<button type="button" role="switch" aria-checked="true" data-state="checked" value="on" class="ui-switch sl-switch" aria-label="自动收入">
+<span data-state="checked" class="ui-switch-thumb">
+</span>
+</button>
+</div>
+<div class="sl-frow">
+<i class="cu-tag ok">11:30 已同步</i>
+<span class="grow">
+</span>
+<button type="button" class="cu-b sm ghost">设置</button>
+</div>
+</li>
+<li class="sl-follow">
+<div class="sl-frow">
+<span class="grow">
+<b>Makers</b>
+<span class="m">无法连接</span>
+</span>
+<button type="button" role="switch" aria-checked="false" data-state="unchecked" value="on" class="ui-switch sl-switch" aria-label="自动收入">
+<span data-state="unchecked" class="ui-switch-thumb">
+</span>
+</button>
+</div>
+<div class="sl-frow">
+<span class="grow">
+</span>
+<button type="button" class="cu-b sm ghost">取消订阅</button>
+</div>
+</li>
+</ul>
+</section>
 <section class="cu-card sl-cal-card">
 <div class="sl-cal-in">
 <div class="sl-cal">
@@ -308,3 +394,4 @@
 </div>
 </div>
 </section>
+</div>

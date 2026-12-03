@@ -1,10 +1,8 @@
 import { type ReactNode, useState } from "react";
-import { KINDS, type SolaAccount } from "../model.ts";
-import { bindOf, here, manages, reviews, ruleOf, statusAt, useRun } from "./common.tsx";
+import type { SolaAccount } from "../model.ts";
+import { bindOf, here, manages, statusAt, useRun } from "./common.tsx";
 import type { SolaPageProps } from "./face.ts";
-import { PlaceVenue, useGroup } from "./parts.tsx";
-import { FollowGroupsCard } from "./pull.tsx";
-import { HostAccounts } from "./section.tsx";
+import { useGroup } from "./parts.tsx";
 import { GroupSheet, UnbindSheet } from "./sheets.tsx";
 
 /** Owner props passed by Embassy's `/embassy/channels` page into `embassy.channels`. */
@@ -15,24 +13,20 @@ export interface EmbassyChannelsOwner {
 
 type Sheet = { readonly kind: "group"; readonly account: SolaAccount | null; readonly via: string } | { readonly kind: "unbind" };
 
-const KIND = (k: string): string => k.charAt(0).toUpperCase() + k.slice(1);
 const shortAddress = (addr: string): string => (addr.length > 12 ? `${addr.slice(0, 6)}…${addr.slice(-4)}` : addr);
 
-/** Centralized Social Layer configuration hub rendered inside Embassy's `/embassy/channels` page. */
+/** Social Layer account and target group binding card rendered inside Embassy's `/embassy/channels` page. */
 export function EmbassyChannels(props: SolaPageProps & EmbassyChannelsOwner): ReactNode {
-  const { sub, useLayer, useCity, group, setRule, connectWallet, copy, origin, toast, t } = props;
+  const { sub, useLayer, useCity, group, connectWallet, copy, origin, toast, t } = props;
   const cid = props.city || sub;
   const [run, busy] = useRun(toast);
   const closed = useCity((x) => x.closed !== undefined);
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const c = useLayer((l) => (here(l, cid) ? l.city : null));
   const coord = useLayer((l) => manages(l, cid));
-  const reviewer = useLayer((l) => reviews(l, cid));
   const served = useLayer((l) => l.served);
   const b = useLayer((l) => bindOf(l, cid));
   const st = useLayer((l) => statusAt(l, cid));
-  const r = useLayer((l) => ruleOf(l, cid));
-  const spaces = useLayer((l) => (here(l, cid) ? (l.spaces ?? []) : []));
   const img = useGroup(group, b)?.image || "";
   if (!c || !coord) return null;
 
@@ -63,12 +57,6 @@ export function EmbassyChannels(props: SolaPageProps & EmbassyChannelsOwner): Re
     const ok = await copy(value);
     toast(ok ? okText : t("复制失败"), !ok);
   };
-
-  const POL = [
-    ["auto", t("通过后发送")],
-    ["pick", t("逐场选择")],
-    ["off", t("不发送", { $ctx: "发送范围：一场也不发到 Social Layer" })],
-  ] as const;
 
   return (
     <div className="sl-em-wrap" data-sola-channels="">
@@ -178,80 +166,6 @@ export function EmbassyChannels(props: SolaPageProps & EmbassyChannelsOwner): Re
           </>
         ) : null}
       </section>
-
-      {b ? (
-        <section className="cu-card sl-em-card" data-sola-embassy="rules">
-          <h3>{t("发送规则与场地映射")}</h3>
-          <div className="sl-row">
-            <span className="cu-quiet">{t("发送范围")}</span>
-            {closed ? (
-              <b>{POL.find(([k]) => k === r.policy)?.[1]}</b>
-            ) : (
-              <div className="cu-seg sl-policy" role="radiogroup" aria-label={t("发送范围")}>
-                {POL.map(([k, label]) => (
-                  // biome-ignore lint/a11y/useSemanticElements: segmented control matching curate and embassy controls
-                  <button
-                    key={k}
-                    type="button"
-                    role="radio"
-                    aria-checked={r.policy === k}
-                    className={r.policy === k ? "on" : ""}
-                    disabled={busy || !reviewer}
-                    onClick={run(() => setRule(c, { policy: k }))}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-          <div className="sl-row">
-            <span className="cu-quiet">{t("默认类型")}</span>
-            {closed ? (
-              <b>{KIND(r.kind)}</b>
-            ) : (
-              <select
-                className="sl-select"
-                aria-label={t("默认类型")}
-                value={r.kind}
-                disabled={busy || !reviewer}
-                onChange={(ev) => void run(() => setRule(c, { kind: ev.target.value }))()}
-              >
-                {KINDS.map((k) => (
-                  <option key={k} value={k}>
-                    {KIND(k)}
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
-          <p className="cu-to">{t("标题、时间、地点、介绍、议程、封面和发起人名称将发送至 Social Layer")}</p>
-          {spaces.length > 0 && reviewer ? (
-            <div className="sl-em-spaces">
-              <div className="sl-em-sep" />
-              <h4>{t("Social Layer 的场地")}</h4>
-              <ul className="cu-rows">
-                {spaces.map((sp) => (
-                  <li key={sp.id}>
-                    <span className="grow" dir="auto">
-                      <b>{sp.name}</b>
-                    </span>
-                    <PlaceVenue {...props} sub={sp.name} city={cid} />
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-        </section>
-      ) : null}
-
-      <div className="sl-em-grid">
-        <FollowGroupsCard {...props} c={c} />
-        <section className="cu-card sl-em-card" data-sola-embassy="accounts">
-          <h3>{t("发起人账号")}</h3>
-          <HostAccounts {...props} c={c} embedded />
-        </section>
-      </div>
 
       {sheet?.kind === "group" ? (
         <GroupSheet
