@@ -77,16 +77,11 @@ function buildFallbackConfig(
       const allSet =
         meta.id === "ins"
           ? (() => {
-              const hasCfg = hasField(legacyApp, "configId");
               const hasOwnId = hasField(legacyApp, "appId");
               const hasOwnSecret = hasField(legacyApp, "appSecret");
-              const hasOwnPair = hasOwnId && hasOwnSecret;
-              if (hasCfg) {
-                if (hasOwnPair) return true;
-                if (hasOwnId || hasOwnSecret) return false;
-                return hasField(apps.fb, "appId") && hasField(apps.fb, "appSecret");
-              }
-              return hasOwnPair;
+              if (hasOwnId && hasOwnSecret) return true;
+              if (hasOwnId || hasOwnSecret) return false;
+              return hasField(apps.fb, "appId") && hasField(apps.fb, "appSecret");
             })()
           : legacyApp.length > 0 && legacyApp.every((a) => a.set);
       const from: "city" | "host" | "" = legacyApp.some((a) => a.from === "city")

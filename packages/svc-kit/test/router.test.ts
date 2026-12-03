@@ -338,5 +338,9 @@ describe("CityServiceHub unified vault & multi-provider failover", () => {
 
     await hub.setCredentials("ins", { appSecret: "ins-only-secret" });
     expect(hub.providerSnapshot("ins").status).toBe("ok");
+
+    await hub.setCredentials("ins", { configId: "", appId: "", appSecret: "" });
+    expect(hub.providerSnapshot("ins").status).toBe("ok");
+    expect(hub.hasConfiguredKey("ins")).toBe(true);
   });
 });

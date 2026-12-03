@@ -1244,3 +1244,104 @@ test("Instagram Unified login refreshes expiring Facebook-graph tokens via fb_ex
   await expect(insProv.call("replies", { account: "17841400099" }, { asker: ADA, to: CITY })).rejects.toMatchObject({ word: "refused" });
   expect(creds.read("ins", ADA, "17841400099")?.broken).toBe(true);
 });
+
+test("Instagram API with Facebook Login (without configId) discovers page-linked accounts and publishes on graph.facebook.com", async () => {
+  const root = mkdtempSync(join(tmpdir(), "pol-ins-fb-login-"));
+  dirs.push(root);
+  const clock = 1_750_000_000_000;
+  const media = fileSocialMedia(root, CITY);
+  const cid = media.put(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]), "image/jpeg", clock);
+  const calledPaths: string[] = [];
+
+  const fakeFetch: typeof fetch = async (input, init) => {
+    const u = new URL(String(input));
+    calledPaths.push(`${init?.method ?? "GET"} ${u.hostname}${u.pathname}`);
+    if (u.hostname === "graph.facebook.com" && u.pathname === "/v21.0/oauth/access_token") {
+      if (u.searchParams.get("grant_type") === "fb_exchange_token") {
+        return jsonResponse({ access_token: "long-fb-ig-tok", expires_in: 5_184_000 });
+      }
+      expect(u.searchParams.get("client_id")).toBe("fb-app-1");
+      expect(u.searchParams.get("client_secret")).toBe("fb-sec-1");
+      return jsonResponse({ access_token: "short-fb-ig-tok", expires_in: 3600 });
+    }
+    if (u.hostname === "graph.facebook.com" && u.pathname === "/v21.0/me/accounts") {
+      return jsonResponse({
+        data: [
+          {
+            id: "page-1",
+            name: "Dev",
+            instagram_business_account: {
+              id: "17841455501",
+              username: "dev_creator",
+              name: "Dev Creator",
+            },
+          },
+        ],
+      });
+    }
+    if (u.hostname === "graph.facebook.com" && u.pathname === "/v21.0/17841455501/media") {
+      return jsonResponse({ id: "c-fb-1" });
+    }
+    if (u.hostname === "graph.facebook.com" && u.pathname === "/v21.0/c-fb-1") {
+      return jsonResponse({ status_code: "FINISHED" });
+    }
+    if (u.hostname === "graph.facebook.com" && u.pathname === "/v21.0/17841455501/media_publish") {
+      return jsonResponse({ id: "ig-post-9" });
+    }
+    if (u.hostname === "graph.facebook.com" && u.pathname === "/v21.0/ig-post-9") {
+      return jsonResponse({ permalink: "https://www.instagram.com/p/FBIG9/" });
+    }
+    throw new Error(`unexpected fetch ${u}`);
+  };
+
+  const creds = fileAccountCreds(root, CITY);
+  const insProv = socialPlatformProvider({
+    city: CITY,
+    description: descriptions.ins,
+    adapter: insAdapter({
+      fetcher: fakeFetch,
+      timeoutMs: 5_000,
+      pollDelayMs: 0,
+      publicOrigin: "https://zuchiangmai.com",
+      readBlob: () => undefined,
+      pending: new PendingAuthTable(() => clock),
+      now: () => clock,
+      fbAppId: "fb-app-1",
+      fbAppSecret: "fb-sec-1",
+      bskyDefaultPds: "https://bsky.social",
+      farcasterHub: "https://api.neynar.com",
+    }),
+    creds,
+    queue: fileQueueStore(root, CITY),
+    media,
+    allowance: new Allowance(86_400_000, () => clock),
+    perDay: 20,
+    cityPerDay: 200,
+    running: new Running(4),
+    is: (asker) => asker === ADA,
+    who: "resident",
+    now: () => clock,
+  });
+
+  const auth = await insProv.call("auth", { returnTo: "/post" }, { asker: ADA, to: CITY });
+  expect(auth.kind).toBe("oauth");
+  const authUrl = new URL(String(auth.url));
+  expect(authUrl.searchParams.get("config_id")).toBeNull();
+  expect(authUrl.searchParams.get("scope")).toContain("instagram_content_publish");
+  expect(authUrl.searchParams.get("auth_type")).toBe("rerequest");
+
+  await insProv.call("login", { kind: "oauth", code: "fb-ig-code", state: String(auth.state) }, { asker: ADA, to: CITY });
+  expect(creds.read("ins", ADA, "17841455501")).toMatchObject({
+    graph: "facebook",
+    token: "long-fb-ig-tok",
+    account: { id: "17841455501", handle: "dev_creator", name: "Dev Creator" },
+  });
+  expect(calledPaths).not.toContain("GET graph.facebook.com/v21.0/me/assigned_instagram_accounts");
+
+  const pub = await insProv.call(
+    "publish",
+    { account: "17841455501", posts: [{ text: "Hello IG", media: [{ cid, mime: "image/jpeg" }] }] },
+    { asker: ADA, to: CITY },
+  );
+  expect(pub.items).toEqual([{ id: "ig-post-9", url: "https://www.instagram.com/p/FBIG9/" }]);
+});

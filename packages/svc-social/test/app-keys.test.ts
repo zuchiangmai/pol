@@ -190,6 +190,25 @@ test("Instagram Unified login reuses Facebook Meta app credentials when configId
   noSecret(await s.ins.call("keys", {}, s.as(ADA)));
 });
 
+test("Instagram falls back to Facebook Login with IG scopes (no config_id) when Facebook app keys are set and Instagram keys are empty", async () => {
+  const s = setup();
+  expect(await s.ins.call("state", {}, s.as(BOB))).toMatchObject({ authKind: "password" });
+
+  await s.fb.call("key", { name: "appId", key: "fb-app" }, s.as(ADA));
+  await s.fb.call("key", { name: "appSecret", key: "fb-secret" }, s.as(ADA));
+  expect(await s.ins.call("state", {}, s.as(BOB))).toMatchObject({ authKind: "oauth" });
+
+  const auth = await s.ins.call("auth", {}, s.as(BOB));
+  const url = new URL(String(auth.url));
+  expect(url.origin + url.pathname).toBe("https://www.facebook.com/v21.0/dialog/oauth");
+  expect(url.searchParams.get("client_id")).toBe("fb-app");
+  expect(url.searchParams.get("config_id")).toBeNull();
+  expect(url.searchParams.get("auth_type")).toBe("rerequest");
+  expect(url.searchParams.get("scope")).toContain("instagram_content_publish");
+  expect(url.searchParams.get("scope")).toContain("pages_show_list");
+  expect(JSON.stringify(auth)).not.toContain("fb-secret");
+});
+
 test("Facebook takes OAuth only once both appId and appSecret are set and requests Page scopes without leaking secret", async () => {
   const s = setup();
   await s.fb.call("key", { name: "appId", key: "fb-app" }, s.as(ADA));
