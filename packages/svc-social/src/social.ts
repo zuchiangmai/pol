@@ -116,6 +116,7 @@ export interface Config {
   readonly farcasterHub: string;
   readonly xClientIdEnv: string;
   readonly xClientSecretEnv: string;
+  readonly insConfigIdEnv: string;
   readonly insAppIdEnv: string;
   readonly insAppSecretEnv: string;
   readonly fbAppIdEnv: string;
@@ -138,6 +139,7 @@ export const Config = fields<Config>({
   farcasterHub: field.string("https://api.neynar.com"),
   xClientIdEnv: field.string("X_CLIENT_ID"),
   xClientSecretEnv: field.string("X_CLIENT_SECRET"),
+  insConfigIdEnv: field.string("INS_CONFIG_ID"),
   insAppIdEnv: field.string("INS_APP_ID"),
   insAppSecretEnv: field.string("INS_APP_SECRET"),
   fbAppIdEnv: field.string("FB_APP_ID"),
@@ -164,7 +166,9 @@ function socialFailure(platform: string, err: unknown): SvcFailure {
 
 function signInGone(err: unknown): boolean {
   const root = err instanceof PartialPublish ? err.cause : err;
-  return root instanceof ProviderError && root.status === 401;
+  if (!(root instanceof ProviderError)) return false;
+  if (root.status === 401) return true;
+  return root.status === 400 && /invalid oauth|error validating access token|session has expired/i.test(root.said);
 }
 
 function normalizePosts(
@@ -1078,6 +1082,7 @@ export function apply(ctx: Context, config: Config): void {
   const envNames: Readonly<Record<string, string>> = {
     [appKeyEntry("x", "clientId")]: config.xClientIdEnv,
     [appKeyEntry("x", "clientSecret")]: config.xClientSecretEnv,
+    [appKeyEntry("ins", "configId")]: config.insConfigIdEnv,
     [appKeyEntry("ins", "appId")]: config.insAppIdEnv,
     [appKeyEntry("ins", "appSecret")]: config.insAppSecretEnv,
     [appKeyEntry("fb", "appId")]: config.fbAppIdEnv,

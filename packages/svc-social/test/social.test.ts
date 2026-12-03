@@ -935,3 +935,310 @@ test("publish and reply deduplicate concurrent, sequential, and restarted retrie
   expect(r3).toEqual(r1);
   expect(createCalls).toBe(2);
 });
+
+test("Instagram Unified login authorizes via Facebook Login for Business, discovers accounts, publishes, and manages comments on graph.facebook.com", async () => {
+  const root = mkdtempSync(join(tmpdir(), "pol-social-ins-unified-"));
+  dirs.push(root);
+  const clock = 1_760_000_000_000;
+  const seenHosts: string[] = [];
+
+  const fakeFetch: typeof fetch = async (input, init) => {
+    const url = new URL(String(input));
+    const method = init?.method ?? "GET";
+    seenHosts.push(url.hostname);
+    if (url.hostname !== "graph.facebook.com") return jsonResponse({ error: { message: "wrong host" } }, 500);
+    if (url.pathname === "/v21.0/oauth/access_token") {
+      expect(url.searchParams.get("client_id")).toBe("meta-app-1");
+      expect(url.searchParams.get("client_secret")).toBe("meta-sec-1");
+      expect(url.searchParams.get("code")).toBe("ig-unified-code");
+      return jsonResponse({ access_token: "suat-tok-1" });
+    }
+    if (url.pathname === "/v21.0/me/assigned_instagram_accounts") {
+      expect(url.searchParams.get("access_token")).toBe("suat-tok-1");
+      return jsonResponse({
+        data: [
+          { id: "17841400001", username: "zuchiangmai", name: "ZuChiangMai", profile_picture_url: "https://ig.example/a1.jpg" },
+          { id: "17841400002", username: "zutalk_ig", name: "ZuTalk" },
+        ],
+      });
+    }
+    if (url.pathname === "/v21.0/17841400002/media" && method === "POST") {
+      const body = new URLSearchParams(String(init?.body ?? ""));
+      expect(body.get("access_token")).toBe("suat-tok-1");
+      if (body.get("is_carousel_item") === "true") return jsonResponse({ id: "ig-child-1" });
+      return jsonResponse({ id: "ig-parent-1" });
+    }
+    if ((url.pathname === "/v21.0/ig-child-1" || url.pathname === "/v21.0/ig-parent-1") && method === "GET") {
+      return jsonResponse({ status_code: "FINISHED" });
+    }
+    if (url.pathname === "/v21.0/17841400002/media_publish" && method === "POST") {
+      return jsonResponse({ id: "ig-pub-77" });
+    }
+    if (url.pathname === "/v21.0/ig-pub-77" && method === "GET") {
+      return jsonResponse({ permalink: "https://www.instagram.com/p/UNIFIED77/" });
+    }
+    if (url.pathname === "/v21.0/17841400002/media" && method === "GET") {
+      return jsonResponse({
+        data: [
+          {
+            id: "ig-pub-77",
+            permalink: "https://www.instagram.com/p/UNIFIED77/",
+            comments: {
+              data: [{ id: "ig-c-1", text: "Great meetup!", username: "hana", timestamp: "2026-12-03T08:00:00+0000" }],
+            },
+          },
+        ],
+      });
+    }
+    if (url.pathname === "/v21.0/ig-c-1/replies" && method === "POST") {
+      return jsonResponse({ id: "ig-r-1" });
+    }
+    return jsonResponse({}, 404);
+  };
+
+  const media = fileSocialMedia(root, CITY);
+  const jpegBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+  const cid1 = media.put(jpegBytes, "image/jpeg", clock);
+  const cid2 = media.put(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x11]), "image/jpeg", clock);
+
+  const env: AdapterEnv = {
+    fetcher: fakeFetch,
+    timeoutMs: 5_000,
+    publicOrigin: "https://zuchiangmai.com",
+    readBlob: (cid) => media.read(cid),
+    pending: new PendingAuthTable(() => clock),
+    now: () => clock,
+    pollDelayMs: 0,
+    insConfigId: "cfg-ig-1",
+    fbAppId: "meta-app-1",
+    fbAppSecret: "meta-sec-1",
+    bskyDefaultPds: "https://bsky.social",
+    farcasterHub: "https://api.neynar.com",
+  };
+  const creds = fileAccountCreds(root, CITY);
+  const insProv = socialPlatformProvider({
+    city: CITY,
+    description: descriptions.ins,
+    adapter: insAdapter(env),
+    creds,
+    queue: fileQueueStore(root, CITY),
+    media,
+    allowance: new Allowance(86_400_000, () => clock),
+    perDay: 20,
+    cityPerDay: 200,
+    running: new Running(4),
+    is: (asker) => asker === ADA,
+    who: "resident",
+    now: () => clock,
+  });
+
+  const auth = await insProv.call("auth", { returnTo: "/post" }, { asker: ADA, to: CITY });
+  expect(auth.kind).toBe("oauth");
+  const authUrl = new URL(String(auth.url));
+  expect(authUrl.origin + authUrl.pathname).toBe("https://www.facebook.com/v21.0/dialog/oauth");
+  expect(authUrl.searchParams.get("config_id")).toBe("cfg-ig-1");
+  expect(authUrl.searchParams.get("client_id")).toBe("meta-app-1");
+
+  await insProv.call("login", { kind: "oauth", code: "ig-unified-code", state: String(auth.state) }, { asker: ADA, to: CITY });
+
+  const state = await insProv.call("state", {}, { asker: ADA, to: CITY });
+  expect(state.accounts).toEqual([
+    { id: "17841400001", handle: "zuchiangmai", name: "ZuChiangMai", avatar: "https://ig.example/a1.jpg", owner: "me", broken: false },
+    { id: "17841400002", handle: "zutalk_ig", name: "ZuTalk", owner: "me", broken: false },
+  ]);
+  expect(creds.read("ins", ADA, "17841400002")).toMatchObject({ graph: "facebook", token: "suat-tok-1" });
+  expect(creds.read("ins", ADA, "17841400002")?.expiresAt).toBeUndefined();
+
+  const pub = await insProv.call(
+    "publish",
+    {
+      account: "17841400002",
+      posts: [
+        { text: "Slide 1", media: [{ cid: cid1, mime: "image/jpeg" }] },
+        { text: "Slide 2", media: [{ cid: cid2, mime: "image/jpeg" }] },
+      ],
+    },
+    { asker: ADA, to: CITY },
+  );
+  expect(pub.items).toEqual([{ id: "ig-pub-77", url: "https://www.instagram.com/p/UNIFIED77/" }]);
+
+  const replies = await insProv.call("replies", { account: "17841400002" }, { asker: ADA, to: CITY });
+  expect(replies.items).toEqual([
+    {
+      id: "ig-c-1",
+      postId: "ig-pub-77",
+      authorName: "hana",
+      authorHandle: "@hana",
+      text: "Great meetup!",
+      at: Date.parse("2026-12-03T08:00:00+0000"),
+      url: "https://www.instagram.com/p/UNIFIED77/",
+    },
+  ]);
+
+  const rep = await insProv.call(
+    "reply",
+    { account: "17841400002", replyToId: "ig-c-1", text: "See you there!" },
+    { asker: ADA, to: CITY },
+  );
+  expect(rep).toEqual({ id: "ig-r-1", url: "https://www.instagram.com/zutalk_ig/" });
+  expect(seenHosts.every((h) => h === "graph.facebook.com")).toBe(true);
+});
+
+test("Instagram Unified login falls back across business owned accounts, debug_token granular_scopes, and page-linked accounts", async () => {
+  const cases = [
+    {
+      name: "owned_instagram_accounts",
+      fetch: (async (input) => {
+        const url = new URL(String(input));
+        if (url.pathname === "/v21.0/oauth/access_token") {
+          if (url.searchParams.get("grant_type") === "fb_exchange_token") {
+            return jsonResponse({ access_token: "long-user-tok", expires_in: 5_184_000 });
+          }
+          return jsonResponse({ access_token: "short-user-tok", expires_in: 3600 });
+        }
+        if (url.pathname === "/v21.0/me/assigned_instagram_accounts") return jsonResponse({ error: { message: "unsupported" } }, 400);
+        if (url.pathname === "/v21.0/me") return jsonResponse({ id: "su-1", client_business_id: "biz-88" });
+        if (url.pathname === "/v21.0/biz-88/owned_instagram_accounts") {
+          return jsonResponse({ data: [{ id: "17841400010", username: "biz_ig", name: "Biz IG" }] });
+        }
+        return jsonResponse({}, 404);
+      }) as typeof fetch,
+      expectedHandle: "biz_ig",
+      expectedToken: "long-user-tok",
+    },
+    {
+      name: "debug_token granular_scopes",
+      fetch: (async (input) => {
+        const url = new URL(String(input));
+        if (url.pathname === "/v21.0/oauth/access_token") return jsonResponse({ access_token: "suat-2" });
+        if (url.pathname === "/v21.0/me/assigned_instagram_accounts") return jsonResponse({ data: [] });
+        if (url.pathname === "/v21.0/me") return jsonResponse({ id: "su-2" });
+        if (url.pathname === "/v21.0/debug_token") {
+          expect(url.searchParams.get("access_token")).toBe("meta-app-1|meta-sec-1");
+          return jsonResponse({
+            data: {
+              granular_scopes: [{ scope: "instagram_content_publish", target_ids: ["17841400020"] }],
+            },
+          });
+        }
+        if (url.pathname === "/v21.0/17841400020") {
+          return jsonResponse({ id: "17841400020", username: "scoped_creator", name: "Scoped Creator" });
+        }
+        return jsonResponse({}, 404);
+      }) as typeof fetch,
+      expectedHandle: "scoped_creator",
+      expectedToken: "suat-2",
+    },
+    {
+      name: "page-linked instagram_business_account",
+      fetch: (async (input) => {
+        const url = new URL(String(input));
+        if (url.pathname === "/v21.0/oauth/access_token") return jsonResponse({ access_token: "suat-3" });
+        if (url.pathname === "/v21.0/me/assigned_instagram_accounts") return jsonResponse({ data: [] });
+        if (url.pathname === "/v21.0/me") return jsonResponse({ id: "su-3" });
+        if (url.pathname === "/v21.0/debug_token") return jsonResponse({ data: { granular_scopes: [] } });
+        if (url.pathname === "/v21.0/me/accounts") {
+          return jsonResponse({
+            data: [{ id: "p-1", name: "Page", instagram_business_account: { id: "17841400030", username: "page_ig", name: "Page IG" } }],
+          });
+        }
+        return jsonResponse({}, 404);
+      }) as typeof fetch,
+      expectedHandle: "page_ig",
+      expectedToken: "suat-3",
+    },
+  ];
+
+  for (const tc of cases) {
+    const clock = 1_760_000_000_000;
+    const adapter = insAdapter({
+      fetcher: tc.fetch,
+      timeoutMs: 5_000,
+      publicOrigin: "https://zuchiangmai.com",
+      readBlob: () => undefined,
+      pending: new PendingAuthTable(() => clock),
+      now: () => clock,
+      insConfigId: "cfg-ig-1",
+      fbAppId: "meta-app-1",
+      fbAppSecret: "meta-sec-1",
+      bskyDefaultPds: "https://bsky.social",
+      farcasterHub: "https://api.neynar.com",
+    });
+    const auth = await adapter.startAuth(ADA);
+    const list = (await adapter.completeLoginAll?.(ADA, { kind: "oauth", code: "c", state: String(auth.state) })) ?? [];
+    expect(list[0]?.account.handle, tc.name).toBe(tc.expectedHandle);
+    expect(list[0]?.token, tc.name).toBe(tc.expectedToken);
+    expect(list[0]?.graph, tc.name).toBe("facebook");
+  }
+});
+
+test("Instagram Unified login refreshes expiring Facebook-graph tokens via fb_exchange_token and marks Meta 190 revoked tokens broken", async () => {
+  const root = mkdtempSync(join(tmpdir(), "pol-social-ins-refresh-"));
+  dirs.push(root);
+  const clock = 1_760_000_000_000;
+  let refreshed = false;
+  let revoked = false;
+
+  const fakeFetch: typeof fetch = async (input, init) => {
+    const url = new URL(String(input));
+    const method = init?.method ?? "GET";
+    if (url.hostname === "graph.facebook.com" && url.pathname === "/v21.0/oauth/access_token") {
+      expect(url.searchParams.get("grant_type")).toBe("fb_exchange_token");
+      refreshed = true;
+      return jsonResponse({ access_token: "fresh-unified-tok", expires_in: 5_184_000 });
+    }
+    if (url.hostname === "graph.facebook.com" && url.pathname === "/v21.0/17841400099/media" && method === "GET") {
+      if (revoked) {
+        return jsonResponse({ error: { message: "Error validating access token: Session has expired", code: 190 } }, 400);
+      }
+      expect(url.searchParams.get("access_token")).toBe("fresh-unified-tok");
+      return jsonResponse({ data: [] });
+    }
+    return jsonResponse({}, 404);
+  };
+
+  const creds = fileAccountCreds(root, CITY);
+  creds.write("ins", ADA, {
+    token: "expiring-unified-tok",
+    expiresAt: clock + 2 * 86_400_000,
+    graph: "facebook",
+    account: { id: "17841400099", handle: "creator_ig", name: "Creator" },
+    at: clock - 50 * 86_400_000,
+    broken: false,
+  });
+
+  const insProv = socialPlatformProvider({
+    city: CITY,
+    description: descriptions.ins,
+    adapter: insAdapter({
+      fetcher: fakeFetch,
+      timeoutMs: 5_000,
+      publicOrigin: "https://zuchiangmai.com",
+      readBlob: () => undefined,
+      pending: new PendingAuthTable(() => clock),
+      now: () => clock,
+      insConfigId: "cfg-ig-1",
+      fbAppId: "meta-app-1",
+      fbAppSecret: "meta-sec-1",
+      bskyDefaultPds: "https://bsky.social",
+      farcasterHub: "https://api.neynar.com",
+    }),
+    creds,
+    queue: fileQueueStore(root, CITY),
+    allowance: new Allowance(86_400_000, () => clock),
+    perDay: 20,
+    cityPerDay: 200,
+    running: new Running(4),
+    is: (asker) => asker === ADA,
+    who: "resident",
+    now: () => clock,
+  });
+
+  await insProv.call("replies", { account: "17841400099" }, { asker: ADA, to: CITY });
+  expect(refreshed).toBe(true);
+  expect(creds.read("ins", ADA, "17841400099")?.token).toBe("fresh-unified-tok");
+
+  revoked = true;
+  await expect(insProv.call("replies", { account: "17841400099" }, { asker: ADA, to: CITY })).rejects.toMatchObject({ word: "refused" });
+  expect(creds.read("ins", ADA, "17841400099")?.broken).toBe(true);
+});

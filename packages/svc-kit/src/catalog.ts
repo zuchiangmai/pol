@@ -65,6 +65,7 @@ export interface CredentialFieldMeta {
   readonly envName: string;
   readonly storeKey: string;
   readonly legacyKeys?: readonly string[];
+  readonly optional?: boolean;
 }
 
 /** Protocol transport used when talking to a provider. */
@@ -359,8 +360,9 @@ export const PROVIDER_CATALOG: readonly ProviderMeta[] = [
     transport: "oauth-app",
     summary: "居民与城邦绑定 Instagram 专业号并发布图文所需的 Meta 应用凭据",
     fields: [
-      { name: "appId", label: "应用编号", envName: "INS_APP_ID", storeKey: "ins.appId" },
-      { name: "appSecret", label: "应用密钥", envName: "INS_APP_SECRET", storeKey: "ins.appSecret" },
+      { name: "configId", label: "统一登录配置编号 (Config ID)", envName: "INS_CONFIG_ID", storeKey: "ins.configId", optional: true },
+      { name: "appId", label: "应用编号（留空复用 Facebook）", envName: "INS_APP_ID", storeKey: "ins.appId", optional: true },
+      { name: "appSecret", label: "应用密钥（留空复用 Facebook）", envName: "INS_APP_SECRET", storeKey: "ins.appSecret", optional: true },
     ],
     powers: ["social"],
   },

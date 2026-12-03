@@ -2480,7 +2480,10 @@
   "1m14az8i6fd": "僅協調者可調整模型路由",
   "27vdvaemk11": "此主機未提供統一配置服務",
   "1toib9eydy4": "僅協調者可配置自定義端點",
-  "0uaox7wjmvk": "僅協調者可移除自定義端點"
+  "0uaox7wjmvk": "僅協調者可移除自定義端點",
+  "1ulyibmq8c9": "統一登錄配置編號 (Config ID)",
+  "0juxkw3s6s2": "應用編號（留空複用 Facebook）",
+  "163ygv7772x": "應用密鑰（留空複用 Facebook）"
  },
  "events": {
   "0ba25o0ubwl": "{n} / {m} 已簽到",

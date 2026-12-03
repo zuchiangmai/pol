@@ -87,6 +87,7 @@ export interface AdapterEnv {
   readonly xClientSecret?: string | undefined;
   readonly insAppId?: string | undefined;
   readonly insAppSecret?: string | undefined;
+  readonly insConfigId?: string | undefined;
   readonly fbAppId?: string | undefined;
   readonly fbAppSecret?: string | undefined;
   readonly neynarApiKey?: string | undefined;
@@ -890,12 +891,41 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
 
 export function insAdapter(env: AdapterEnv): SocialAdapter {
   const P = "Instagram";
-  const graph = "https://graph.instagram.com/v21.0";
+  const legacyGraph = "https://graph.instagram.com/v21.0";
+  const unifiedGraph = "https://graph.facebook.com/v21.0";
+  const unifiedOAuth = "https://www.facebook.com/v21.0/dialog/oauth";
   const pollDelay = env.pollDelayMs ?? 1_500;
 
-  const callGraph = async (method: "GET" | "POST" | "DELETE", path: string, params: Record<string, string>) => {
+  const fbPair = (): { readonly appId: string; readonly appSecret: string } | undefined => {
+    const ownId = env.insAppId?.trim();
+    const ownSecret = env.insAppSecret?.trim();
+    if (ownId && ownSecret) return { appId: ownId, appSecret: ownSecret };
+    if (ownId || ownSecret) return undefined;
+    const fbId = env.fbAppId?.trim();
+    const fbSecret = env.fbAppSecret?.trim();
+    if (fbId && fbSecret) return { appId: fbId, appSecret: fbSecret };
+    return undefined;
+  };
+
+  const unifiedCreds = (): { readonly appId: string; readonly appSecret: string; readonly configId: string } | undefined => {
+    const configId = env.insConfigId?.trim();
+    if (!configId) return undefined;
+    const pair = fbPair();
+    return pair ? { ...pair, configId } : undefined;
+  };
+
+  const legacyCreds = (): { readonly appId: string; readonly appSecret: string } | undefined => {
+    if (env.insConfigId?.trim()) return undefined;
+    const appId = env.insAppId?.trim();
+    const appSecret = env.insAppSecret?.trim();
+    return appId && appSecret ? { appId, appSecret } : undefined;
+  };
+
+  const graphOf = (cred: SocialCred): string => (cred.graph === "facebook" ? unifiedGraph : legacyGraph);
+
+  const callGraph = async (host: string, method: "GET" | "POST" | "DELETE", path: string, params: Record<string, string>) => {
     const q = new URLSearchParams(params);
-    const url = method === "GET" ? `${graph}${path}?${q}` : `${graph}${path}`;
+    const url = method === "GET" ? `${host}${path}?${q}` : `${host}${path}`;
     const res = await timedFetch(
       P,
       env.fetcher,
@@ -913,6 +943,30 @@ export function insAdapter(env: AdapterEnv): SocialAdapter {
   const ensureFreshInsCred = async (cred: SocialCred, saveCred?: SaveCredFn): Promise<SocialCred> => {
     if (cred.expiresAt === undefined || cred.expiresAt - env.now() > 7 * 86_400_000) return cred;
     try {
+      if (cred.graph === "facebook") {
+        const pair = fbPair();
+        if (!pair) return cred;
+        const j = asObject(
+          await callGraph(unifiedGraph, "GET", "/oauth/access_token", {
+            grant_type: "fb_exchange_token",
+            client_id: pair.appId,
+            client_secret: pair.appSecret,
+            fb_exchange_token: cred.token,
+          }),
+        );
+        const nextToken = str(j?.access_token);
+        if (!nextToken) return cred;
+        const expiresSec = Number(j?.expires_in);
+        const next: SocialCred = {
+          ...cred,
+          token: nextToken,
+          ...(Number.isFinite(expiresSec) && expiresSec > 0 ? { expiresAt: env.now() + expiresSec * 1000 } : {}),
+          at: env.now(),
+          broken: false,
+        };
+        saveCred?.(next);
+        return next;
+      }
       const res = await timedFetch(
         P,
         env.fetcher,
@@ -941,10 +995,10 @@ export function insAdapter(env: AdapterEnv): SocialAdapter {
     }
   };
 
-  const waitContainerReady = async (containerId: string, token: string, maxAttempts = 12): Promise<void> => {
+  const waitContainerReady = async (host: string, containerId: string, token: string, maxAttempts = 12): Promise<void> => {
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       const info = asObject(
-        await callGraph("GET", `/${encodeURIComponent(containerId)}`, {
+        await callGraph(host, "GET", `/${encodeURIComponent(containerId)}`, {
           fields: "status_code,status",
           access_token: token,
         }),
@@ -960,19 +1014,302 @@ export function insAdapter(env: AdapterEnv): SocialAdapter {
     throw new SvcFailure("busy", "Instagram is still processing media; try again shortly");
   };
 
+  const hydrateUnifiedAccount = async (
+    raw: Record<string, unknown> | undefined,
+    token: string,
+    expiresAt: number | undefined,
+  ): Promise<SocialCred | undefined> => {
+    const id = str(raw?.id);
+    if (!id) return undefined;
+    let username = str(raw?.username);
+    let name = str(raw?.name);
+    let avatar = str(raw?.profile_picture_url);
+    if (!username) {
+      try {
+        const prof = asObject(
+          await callGraph(unifiedGraph, "GET", `/${encodeURIComponent(id)}`, {
+            fields: "id,username,name,profile_picture_url",
+            access_token: token,
+          }),
+        );
+        username = str(prof?.username) || username;
+        name = str(prof?.name) || name;
+        avatar = str(prof?.profile_picture_url) || avatar;
+      } catch {}
+    }
+    const handle = username || name || id;
+    return {
+      token,
+      ...(expiresAt !== undefined ? { expiresAt } : {}),
+      graph: "facebook",
+      account: {
+        id,
+        handle,
+        name: name || handle,
+        ...(avatar ? { avatar } : {}),
+      },
+      at: env.now(),
+      broken: false,
+    };
+  };
+
+  const discoverUnifiedAccounts = async (
+    token: string,
+    u: { readonly appId: string; readonly appSecret: string },
+    expiresAt: number | undefined,
+  ): Promise<readonly SocialCred[]> => {
+    const rawList: Record<string, unknown>[] = [];
+    const seen = new Set<string>();
+    const addRaw = (raw: Record<string, unknown> | undefined): void => {
+      const id = str(raw?.id);
+      if (!id || seen.has(id)) return;
+      seen.add(id);
+      rawList.push(raw ?? { id });
+    };
+
+    try {
+      const assigned = asObject(
+        await callGraph(unifiedGraph, "GET", "/me/assigned_instagram_accounts", {
+          fields: "id,username,name,profile_picture_url",
+          limit: "100",
+          access_token: token,
+        }),
+      );
+      for (const item of asArray(assigned?.data) ?? []) addRaw(asObject(item));
+    } catch {}
+
+    if (rawList.length === 0) {
+      try {
+        const me = asObject(
+          await callGraph(unifiedGraph, "GET", "/me", {
+            fields: "id,client_business_id",
+            access_token: token,
+          }),
+        );
+        const bizId = str(me?.client_business_id);
+        if (bizId) {
+          const owned = asObject(
+            await callGraph(unifiedGraph, "GET", `/${encodeURIComponent(bizId)}/owned_instagram_accounts`, {
+              fields: "id,username,name,profile_picture_url",
+              limit: "100",
+              access_token: token,
+            }),
+          );
+          for (const item of asArray(owned?.data) ?? []) addRaw(asObject(item));
+        }
+      } catch {}
+    }
+
+    if (rawList.length === 0) {
+      try {
+        const dbg = asObject(
+          await callGraph(unifiedGraph, "GET", "/debug_token", {
+            input_token: token,
+            access_token: `${u.appId}|${u.appSecret}`,
+          }),
+        );
+        const data = asObject(dbg?.data);
+        for (const entry of asArray(data?.granular_scopes) ?? []) {
+          const scopeObj = asObject(entry);
+          const scope = str(scopeObj?.scope);
+          if (!scope.startsWith("instagram_")) continue;
+          for (const targetId of asArray(scopeObj?.target_ids) ?? []) {
+            const id = str(targetId);
+            if (id) addRaw({ id });
+          }
+        }
+      } catch {}
+    }
+
+    if (rawList.length === 0) {
+      try {
+        const pages = asObject(
+          await callGraph(unifiedGraph, "GET", "/me/accounts", {
+            fields: "id,name,instagram_business_account{id,username,name,profile_picture_url}",
+            limit: "100",
+            access_token: token,
+          }),
+        );
+        for (const page of asArray(pages?.data) ?? []) {
+          const ig = asObject(asObject(page)?.instagram_business_account);
+          if (ig) addRaw(ig);
+        }
+      } catch {}
+    }
+
+    const out: SocialCred[] = [];
+    for (const raw of rawList) {
+      const cred = await hydrateUnifiedAccount(raw, token, expiresAt);
+      if (cred) out.push(cred);
+    }
+    if (out.length === 0) {
+      throw new SvcFailure(
+        "refused",
+        "no Instagram professional account was authorized; switch to a Creator or Business account and select it during sign-in",
+      );
+    }
+    return out;
+  };
+
+  const completeInsLoginAll = async (by: string, input: LoginInput): Promise<readonly SocialCred[]> => {
+    if (input.kind === "oauth") {
+      if (!input.code || !input.state) {
+        throw new SvcFailure("bad", "missing Instagram OAuth code or state");
+      }
+      const u = unifiedCreds();
+      if (u) {
+        const held = env.pending.take(input.state, "ins", by);
+        if (!held) throw new SvcFailure("bad", "OAuth state expired; try signing in again");
+        const shortJson = asObject(
+          await callGraph(unifiedGraph, "GET", "/oauth/access_token", {
+            client_id: u.appId,
+            client_secret: u.appSecret,
+            redirect_uri: held.redirectUri,
+            code: input.code,
+          }),
+        );
+        const shortToken = str(shortJson?.access_token);
+        if (!shortToken) throw new ProviderError(P, 502, "missing Instagram access token");
+        let token = shortToken;
+        let expiresAt: number | undefined;
+        const shortExpires = Number(shortJson?.expires_in);
+        if (Number.isFinite(shortExpires) && shortExpires > 0 && shortExpires < 30 * 86_400) {
+          expiresAt = env.now() + shortExpires * 1000;
+          try {
+            const longJson = asObject(
+              await callGraph(unifiedGraph, "GET", "/oauth/access_token", {
+                grant_type: "fb_exchange_token",
+                client_id: u.appId,
+                client_secret: u.appSecret,
+                fb_exchange_token: shortToken,
+              }),
+            );
+            const longToken = str(longJson?.access_token);
+            if (longToken) {
+              token = longToken;
+              const longExpires = Number(longJson?.expires_in);
+              expiresAt = Number.isFinite(longExpires) && longExpires > 0 ? env.now() + longExpires * 1000 : undefined;
+            }
+          } catch {}
+        } else if (Number.isFinite(shortExpires) && shortExpires > 0) {
+          expiresAt = env.now() + shortExpires * 1000;
+        }
+        return discoverUnifiedAccounts(token, u, expiresAt);
+      }
+
+      const l = legacyCreds();
+      if (!l) throw new SvcFailure("bad", "missing Instagram OAuth credentials");
+      const held = env.pending.take(input.state, "ins", by);
+      if (!held) throw new SvcFailure("bad", "OAuth state expired; try signing in again");
+      const shortForm = new URLSearchParams({
+        client_id: l.appId,
+        client_secret: l.appSecret,
+        grant_type: "authorization_code",
+        redirect_uri: held.redirectUri,
+        code: input.code,
+      });
+      const shortRes = await timedFetch(
+        P,
+        env.fetcher,
+        "https://api.instagram.com/oauth/access_token",
+        { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: shortForm.toString() },
+        env.timeoutMs,
+      );
+      const shortJson = asObject(await providerJson(P, shortRes));
+      const shortToken = str(shortJson?.access_token);
+      if (!shortToken) throw new ProviderError(P, 502, "missing short-lived token");
+      const longRes = await timedFetch(
+        P,
+        env.fetcher,
+        `https://graph.instagram.com/access_token?${new URLSearchParams({
+          grant_type: "ig_exchange_token",
+          client_secret: l.appSecret,
+          access_token: shortToken,
+        })}`,
+        { method: "GET", headers: { accept: "application/json" } },
+        env.timeoutMs,
+      );
+      const longJson = asObject(await providerJson(P, longRes));
+      const token = str(longJson?.access_token) || shortToken;
+      const expiresSec = Number(longJson?.expires_in) || 5_184_000;
+      const expiresAt = env.now() + expiresSec * 1000;
+      const me = asObject(
+        await callGraph(legacyGraph, "GET", "/me", { fields: "id,username,name,profile_picture_url", access_token: token }),
+      );
+      const id = str(me?.id);
+      const username = str(me?.username) || (input.handle ?? "").replace(/^@/, "");
+      if (!id || !username) throw new ProviderError(P, 502, "missing Instagram profile");
+      return [
+        {
+          token,
+          expiresAt,
+          graph: "instagram",
+          account: {
+            id,
+            handle: username,
+            name: str(me?.name) || username,
+            ...(str(me?.profile_picture_url) ? { avatar: str(me?.profile_picture_url) } : {}),
+          },
+          at: env.now(),
+          broken: false,
+        },
+      ];
+    }
+
+    const token = (input.secret ?? "").trim();
+    if (!token) throw new SvcFailure("bad", "provide an Instagram Professional access token");
+    const me = asObject(
+      await callGraph(legacyGraph, "GET", "/me", { fields: "id,username,name,profile_picture_url", access_token: token }),
+    );
+    const id = str(me?.id);
+    const username = str(me?.username) || (input.handle ?? "").replace(/^@/, "");
+    if (!id || !username) throw new ProviderError(P, 502, "missing Instagram profile");
+    return [
+      {
+        token,
+        graph: "instagram",
+        account: {
+          id,
+          handle: username,
+          name: str(me?.name) || username,
+          ...(str(me?.profile_picture_url) ? { avatar: str(me?.profile_picture_url) } : {}),
+        },
+        at: env.now(),
+        broken: false,
+      },
+    ];
+  };
+
   return {
     platform: "ins",
     get authKind() {
-      return env.insAppId && env.insAppSecret ? "oauth" : "password";
+      return unifiedCreds() || legacyCreds() ? "oauth" : "password";
     },
     async startAuth(by, redirectUri, returnTo) {
-      if (!env.insAppId || !env.insAppSecret) {
+      const u = unifiedCreds();
+      if (u) {
+        const state = b64url(randomBytes(18));
+        const cb = callbackUri(env.publicOrigin, "ins", redirectUri);
+        const params = new URLSearchParams({
+          client_id: u.appId,
+          redirect_uri: cb,
+          config_id: u.configId,
+          response_type: "code",
+          override_default_response_type: "true",
+          state,
+        });
+        const url = `${unifiedOAuth}?${params}`;
+        env.pending.put(state, { platform: "ins", by, verifier: "", redirectUri: cb, authUrl: url, ...(returnTo ? { returnTo } : {}) });
+        return { kind: "oauth", state, url };
+      }
+      const l = legacyCreds();
+      if (!l) {
         return { kind: "password", url: "https://developers.facebook.com/apps/" };
       }
       const state = b64url(randomBytes(18));
       const cb = callbackUri(env.publicOrigin, "ins", redirectUri);
       const params = new URLSearchParams({
-        client_id: env.insAppId,
+        client_id: l.appId,
         redirect_uri: cb,
         response_type: "code",
         scope: "instagram_business_basic,instagram_business_content_publish,instagram_business_manage_comments",
@@ -983,67 +1320,15 @@ export function insAdapter(env: AdapterEnv): SocialAdapter {
       return { kind: "oauth", state, url };
     },
     async completeLogin(by, input) {
-      let token = (input.secret ?? "").trim();
-      let expiresAt: number | undefined;
-      if (input.kind === "oauth") {
-        if (!env.insAppId || !env.insAppSecret || !input.code || !input.state) {
-          throw new SvcFailure("bad", "missing Instagram OAuth code or state");
-        }
-        const held = env.pending.take(input.state, "ins", by);
-        if (!held) throw new SvcFailure("bad", "OAuth state expired; try signing in again");
-        const shortForm = new URLSearchParams({
-          client_id: env.insAppId,
-          client_secret: env.insAppSecret,
-          grant_type: "authorization_code",
-          redirect_uri: held.redirectUri,
-          code: input.code,
-        });
-        const shortRes = await timedFetch(
-          P,
-          env.fetcher,
-          "https://api.instagram.com/oauth/access_token",
-          { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: shortForm.toString() },
-          env.timeoutMs,
-        );
-        const shortJson = asObject(await providerJson(P, shortRes));
-        const shortToken = str(shortJson?.access_token);
-        if (!shortToken) throw new ProviderError(P, 502, "missing short-lived token");
-        const longRes = await timedFetch(
-          P,
-          env.fetcher,
-          `https://graph.instagram.com/access_token?${new URLSearchParams({
-            grant_type: "ig_exchange_token",
-            client_secret: env.insAppSecret,
-            access_token: shortToken,
-          })}`,
-          { method: "GET", headers: { accept: "application/json" } },
-          env.timeoutMs,
-        );
-        const longJson = asObject(await providerJson(P, longRes));
-        token = str(longJson?.access_token) || shortToken;
-        const expiresSec = Number(longJson?.expires_in) || 5_184_000;
-        expiresAt = env.now() + expiresSec * 1000;
-      }
-      if (!token) throw new SvcFailure("bad", "provide an Instagram Professional access token");
-      const me = asObject(await callGraph("GET", "/me", { fields: "id,username,name,profile_picture_url", access_token: token }));
-      const id = str(me?.id);
-      const username = str(me?.username) || (input.handle ?? "").replace(/^@/, "");
-      if (!id || !username) throw new ProviderError(P, 502, "missing Instagram profile");
-      return {
-        token,
-        ...(expiresAt !== undefined ? { expiresAt } : {}),
-        account: {
-          id,
-          handle: username,
-          name: str(me?.name) || username,
-          ...(str(me?.profile_picture_url) ? { avatar: str(me?.profile_picture_url) } : {}),
-        },
-        at: env.now(),
-        broken: false,
-      };
+      const list = await completeInsLoginAll(by, input);
+      const first = list[0];
+      if (!first) throw new SvcFailure("refused", "no Instagram professional account was authorized");
+      return first;
     },
+    completeLoginAll: completeInsLoginAll,
     async publish(cred, { posts, caption }, saveCred) {
       const active = await ensureFreshInsCred(cred, saveCred);
+      const host = graphOf(active);
       const media = posts.flatMap((p) => p.media ?? []).slice(0, 10);
       if (media.length === 0) {
         throw new SvcFailure("bad", "Instagram requires at least one image or video");
@@ -1073,7 +1358,7 @@ export function insAdapter(env: AdapterEnv): SocialAdapter {
         const ext = cleanMime === "video/quicktime" ? "mov" : "mp4";
         const videoUrl = `${cleanUrl(env.publicOrigin)}/.well-known/pol-social/media/${encodeURIComponent(vid.cid)}.${ext}`;
         const created = asObject(
-          await callGraph("POST", `/${igId}/media`, {
+          await callGraph(host, "POST", `/${igId}/media`, {
             media_type: "REELS",
             video_url: videoUrl,
             ...(mergedCaption ? { caption: mergedCaption } : {}),
@@ -1082,12 +1367,12 @@ export function insAdapter(env: AdapterEnv): SocialAdapter {
         );
         containerId = str(created?.id);
         if (!containerId) throw new ProviderError(P, 502, "missing Instagram Reels container id");
-        await waitContainerReady(containerId, active.token, 60);
+        await waitContainerReady(host, containerId, active.token, 60);
       } else if (media.length === 1) {
         const first = media[0];
         if (!first) throw new SvcFailure("bad", "missing image");
         const created = asObject(
-          await callGraph("POST", `/${igId}/media`, {
+          await callGraph(host, "POST", `/${igId}/media`, {
             image_url: imageUrlOf(first.cid),
             caption: mergedCaption,
             access_token: active.token,
@@ -1095,12 +1380,12 @@ export function insAdapter(env: AdapterEnv): SocialAdapter {
         );
         containerId = str(created?.id);
         if (!containerId) throw new ProviderError(P, 502, "missing Instagram container id");
-        await waitContainerReady(containerId, active.token);
+        await waitContainerReady(host, containerId, active.token);
       } else {
         const children: string[] = [];
         for (const m of media) {
           const item = asObject(
-            await callGraph("POST", `/${igId}/media`, {
+            await callGraph(host, "POST", `/${igId}/media`, {
               image_url: imageUrlOf(m.cid),
               is_carousel_item: "true",
               access_token: active.token,
@@ -1108,11 +1393,11 @@ export function insAdapter(env: AdapterEnv): SocialAdapter {
           );
           const childId = str(item?.id);
           if (!childId) throw new ProviderError(P, 502, "missing carousel item id");
-          await waitContainerReady(childId, active.token);
+          await waitContainerReady(host, childId, active.token);
           children.push(childId);
         }
         const parent = asObject(
-          await callGraph("POST", `/${igId}/media`, {
+          await callGraph(host, "POST", `/${igId}/media`, {
             media_type: "CAROUSEL",
             children: children.join(","),
             caption: mergedCaption,
@@ -1121,11 +1406,11 @@ export function insAdapter(env: AdapterEnv): SocialAdapter {
         );
         containerId = str(parent?.id);
         if (!containerId) throw new ProviderError(P, 502, "missing Instagram carousel container id");
-        await waitContainerReady(containerId, active.token);
+        await waitContainerReady(host, containerId, active.token);
       }
 
       const published = asObject(
-        await callGraph("POST", `/${igId}/media_publish`, {
+        await callGraph(host, "POST", `/${igId}/media_publish`, {
           creation_id: containerId,
           access_token: active.token,
         }),
@@ -1133,7 +1418,9 @@ export function insAdapter(env: AdapterEnv): SocialAdapter {
       const pubId = str(published?.id) || containerId;
       let permalink = `https://www.instagram.com/${active.account.handle}/`;
       try {
-        const info = asObject(await callGraph("GET", `/${encodeURIComponent(pubId)}`, { fields: "permalink", access_token: active.token }));
+        const info = asObject(
+          await callGraph(host, "GET", `/${encodeURIComponent(pubId)}`, { fields: "permalink", access_token: active.token }),
+        );
         if (str(info?.permalink)) permalink = str(info?.permalink);
       } catch {}
       return [{ id: pubId, url: permalink }];
@@ -1143,9 +1430,10 @@ export function insAdapter(env: AdapterEnv): SocialAdapter {
     },
     async replies(cred, { limit = 20 }, saveCred) {
       const active = await ensureFreshInsCred(cred, saveCred);
+      const host = graphOf(active);
       const igId = encodeURIComponent(active.account.id);
       const mediaRes = asObject(
-        await callGraph("GET", `/${igId}/media`, {
+        await callGraph(host, "GET", `/${igId}/media`, {
           fields: "id,permalink,comments{id,text,username,timestamp}",
           limit: String(Math.min(10, Math.max(1, limit))),
           access_token: active.token,
@@ -1179,8 +1467,9 @@ export function insAdapter(env: AdapterEnv): SocialAdapter {
     },
     async reply(cred, { replyToId, text }, saveCred) {
       const active = await ensureFreshInsCred(cred, saveCred);
+      const host = graphOf(active);
       const j = asObject(
-        await callGraph("POST", `/${encodeURIComponent(replyToId)}/replies`, {
+        await callGraph(host, "POST", `/${encodeURIComponent(replyToId)}/replies`, {
           message: text,
           access_token: active.token,
         }),

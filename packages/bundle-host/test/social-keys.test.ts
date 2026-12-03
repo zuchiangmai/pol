@@ -25,7 +25,16 @@ import {
 } from "@pol/zu";
 import { afterEach, expect, test, vi } from "vitest";
 
-const ENV = ["X_CLIENT_ID", "X_CLIENT_SECRET", "INS_APP_ID", "INS_APP_SECRET", "NEYNAR_API_KEY"] as const;
+const ENV = [
+  "X_CLIENT_ID",
+  "X_CLIENT_SECRET",
+  "INS_CONFIG_ID",
+  "INS_APP_ID",
+  "INS_APP_SECRET",
+  "FB_APP_ID",
+  "FB_APP_SECRET",
+  "NEYNAR_API_KEY",
+] as const;
 const saved = ENV.map((k) => [k, process.env[k]] as const);
 
 let dir: string;

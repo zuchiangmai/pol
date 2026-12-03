@@ -26,6 +26,7 @@ export interface SocialCred {
   readonly token: string;
   readonly refreshToken?: string;
   readonly expiresAt?: number;
+  readonly graph?: "instagram" | "facebook";
   readonly secret?: string;
   readonly pds?: string;
   readonly fid?: string;

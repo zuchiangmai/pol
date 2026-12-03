@@ -424,6 +424,22 @@ export class CityServiceHub {
     return this.fieldStates.get(`${provider}:${fieldName}`)?.key;
   }
 
+  private isProviderSatisfied(meta: ProviderMeta, isReady: (providerId: string, fieldName: string) => boolean): boolean {
+    if (meta.id === "ins") {
+      const hasConfig = isReady("ins", "configId");
+      const hasOwnId = isReady("ins", "appId");
+      const hasOwnSecret = isReady("ins", "appSecret");
+      const hasOwnPair = hasOwnId && hasOwnSecret;
+      if (hasConfig) {
+        if (hasOwnPair) return true;
+        if (hasOwnId || hasOwnSecret) return false;
+        return isReady("fb", "appId") && isReady("fb", "appSecret");
+      }
+      return hasOwnPair;
+    }
+    return meta.fields.every((f) => isReady(meta.id, f.name));
+  }
+
   /** Whether `provider` has all required credentials configured (regardless of current balance or probe standing). */
   hasConfiguredKey(provider: string): boolean {
     this.reloadKeys();
@@ -433,7 +449,7 @@ export class CityServiceHub {
     }
     const meta = PROVIDER_BY_ID.get(provider);
     if (!meta) return false;
-    return meta.fields.every((f) => this.fieldStates.get(`${meta.id}:${f.name}`)?.key !== undefined);
+    return this.isProviderSatisfied(meta, (pid, fname) => this.fieldStates.get(`${pid}:${fname}`)?.key !== undefined);
   }
 
   /** Whether `provider` currently has all required credentials configured and not known-invalid/empty. */
@@ -446,8 +462,8 @@ export class CityServiceHub {
     }
     const meta = PROVIDER_BY_ID.get(provider);
     if (!meta) return false;
-    return meta.fields.every((f) => {
-      const st = this.fieldStates.get(`${meta.id}:${f.name}`);
+    return this.isProviderSatisfied(meta, (pid, fname) => {
+      const st = this.fieldStates.get(`${pid}:${fname}`);
       const word = st?.get().key;
       return st?.key !== undefined && word !== "invalid" && word !== "empty";
     });
@@ -561,7 +577,10 @@ export class CityServiceHub {
         rep,
       };
     });
-    const allSet = fieldSnaps.every((f) => f.set);
+    const allSet = this.isProviderSatisfied(meta, (pid, fname) => {
+      const rep = this.fieldStates.get(`${pid}:${fname}`)?.get();
+      return rep !== undefined && rep.key !== "missing";
+    });
     const firstRep = fieldSnaps[0]?.rep;
     const from: "city" | "host" | "" = fieldSnaps.some((f) => f.from === "city")
       ? "city"

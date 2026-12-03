@@ -468,8 +468,9 @@ export const APP_KEYS = (t: T): Readonly<Record<string, readonly [string, string
     "Instagram",
     t("居民绑定 Instagram 账号、发布图文", { $ctx: "城的钥匙：Instagram 应用的编号和密钥替这座城做的事" }),
     [
-      ["appId", t("应用编号", { $ctx: "Instagram 应用的编号（App ID），在 Meta 开发者后台里" })],
-      ["appSecret", t("应用密钥", { $ctx: "Instagram 应用的密钥（App Secret），在 Meta 开发者后台里" })],
+      ["configId", t("统一登录配置编号 (Config ID)", { $ctx: "Instagram 统一登录在 Meta 开发者后台生成的配置编号（Config ID）" })],
+      ["appId", t("应用编号（留空复用 Facebook）", { $ctx: "Instagram 应用的编号（App ID），留空时复用 Facebook 的应用编号" })],
+      ["appSecret", t("应用密钥（留空复用 Facebook）", { $ctx: "Instagram 应用的密钥（App Secret），留空时复用 Facebook 的应用密钥" })],
     ],
   ],
   fb: [

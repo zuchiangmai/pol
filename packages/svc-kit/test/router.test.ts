@@ -320,4 +320,23 @@ describe("CityServiceHub unified vault & multi-provider failover", () => {
     expect(out.text).toBe("custom ok");
     expect(out.provider).toBe("Self Gateway");
   });
+
+  test("Instagram marks configured with Unified login configId reusing Facebook Meta app credentials", async () => {
+    const root = makeTempDir();
+    const hub = new CityServiceHub({ root, city: "did:zu:testcity", env: {} });
+
+    expect(hub.providerSnapshot("ins").status).toBe("missing");
+    await hub.setCredentials("ins", { configId: "cfg-ig-99" });
+    expect(hub.providerSnapshot("ins").status).toBe("missing");
+
+    await hub.setCredentials("fb", { appId: "fb-app-1", appSecret: "fb-sec-1" });
+    expect(hub.providerSnapshot("ins").status).toBe("ok");
+    expect(hub.hasConfiguredKey("ins")).toBe(true);
+
+    await hub.setCredentials("ins", { appId: "ins-only-id" });
+    expect(hub.providerSnapshot("ins").status).toBe("missing");
+
+    await hub.setCredentials("ins", { appSecret: "ins-only-secret" });
+    expect(hub.providerSnapshot("ins").status).toBe("ok");
+  });
 });
