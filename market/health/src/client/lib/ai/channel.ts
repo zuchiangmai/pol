@@ -99,15 +99,25 @@ export async function nodesFor(
   const candidates = (live.length ? live : ending).slice(0, MAX_NODES);
   const pinned: Pinned[] = [];
   const refused: Check[] = [];
+  const unreachable: unknown[] = [];
   const verified = await Promise.all(
     candidates.map(async (s) => {
       const id = s.session_id as string;
-      const record = (await getJson(fetchImpl, `${PHALA.root}/v1/aci/sessions/${id}`)) as SessionRecord;
+      let record: SessionRecord;
+      try {
+        record = (await getJson(fetchImpl, `${PHALA.root}/v1/aci/sessions/${id}`)) as SessionRecord;
+      } catch (e) {
+        unreachable.push(e);
+        const checks: Check[] = [{ id: "up-0", status: "fail", detail: `session record: ${msg(e)}` }];
+        tell(checks, id.slice(0, 12));
+        return { id, record: s, checks };
+      }
       const checks = await verifyUpstream(record, id, fetchImpl, now());
       tell(checks, id.slice(0, 12));
       return { id, record, checks };
     }),
   );
+  if (candidates.length && unreachable.length === candidates.length) throw unreachable[0];
   const failed: string[] = [];
   for (const { id, record, checks } of verified) {
     const bad = checks.filter((c) => c.status === "fail");

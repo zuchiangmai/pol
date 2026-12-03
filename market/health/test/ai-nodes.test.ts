@@ -61,6 +61,26 @@ describe("why a model has no verified node", () => {
     expect(asked.filter((u) => /\/sessions\/[de]$/.test(u))).toEqual([`${PHALA.root}/v1/aci/sessions/d`]);
   });
 
+  it("a node whose record can't be fetched is left out, and the others are still tried", async () => {
+    const fetchImpl = async (url: string) => {
+      if (url.includes("/sessions?"))
+        return new Response(
+          JSON.stringify({ sessions: [session(PHALA.upstreamVerifier, 60, "f"), session(PHALA.upstreamVerifier, 60, "g")] }),
+        );
+      if (url.endsWith("/sessions/f")) return new Response("", { status: 404 });
+      return new Response(JSON.stringify({ session_id: "g", verifier_id: PHALA.upstreamVerifier, expires_at: (NOW + 3_600_000) / 1000 }));
+    };
+    const r = await nodesFor(
+      "phala/m",
+      fetchImpl,
+      () => NOW,
+      () => {},
+    );
+    expect(r.why).toContain("0/2 verified");
+    expect(r.why).toMatch(/f\.example failed up-0 \(session record: HTTP 404/);
+    expect(r.why).toMatch(/; g failed up-0/);
+  });
+
   it("lists the models in the order they are tried, the uncensored one first", () => {
     expect(PHALA.models).toEqual(["phala/deepseek-v4.1-flash-1017-uncensored", "deepseek/deepseek-v4.1-flash-1017"]);
   });
