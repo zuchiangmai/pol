@@ -1,5 +1,6 @@
 import { fmt } from "@pol/ui/helpers";
-import { Menu, type MenuItem } from "@pol/ui-kit/menu";
+import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
+import { ArrowDown, Check, ChevronDown, ChevronLeft, ChevronRight, Download, Globe, SlidersHorizontal, Sparkles, X } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { ArcFlip, ArcFlipSet, Archive, ArcTape, Block } from "../model.ts";
 import type { ArchiveFace, ArchiveProps, T } from "./face.ts";
@@ -28,6 +29,7 @@ export function TranslateBar({
   readonly toast: ArchiveProps["toast"];
   readonly t: T;
 }): ReactNode {
+  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<{ readonly lang: string; readonly done: number; readonly total: number } | null>(null);
   const existing = useMemo(() => [...tp.langs.keys()], [tp.langs]);
   const canAi = w.ai !== "" && !!translateTake && tp.segs.length > 0;
@@ -42,6 +44,7 @@ export function TranslateBar({
 
   const runTranslate = async (target: string): Promise<void> => {
     if (!translateTake || busy) return;
+    setOpen(false);
     onLang(target);
     setBusy({ lang: target, done: 0, total: tp.segs.length });
     try {
@@ -56,49 +59,71 @@ export function TranslateBar({
 
   if (shownLangs.length === 0 && !canAi) return null;
 
-  const menuItems: MenuItem[] = available.map((code) => ({
-    label: endonym(code),
-    onSelect: () => {
-      void runTranslate(code);
-    },
-  }));
-
   return (
     <div className="ar-langs">
-      {shownLangs.length > 0 ? (
-        <fieldset className="ar-seg ar-lang-seg" aria-label={t("转写稿语言")}>
-          <button type="button" className={lang === "" ? "on" : ""} aria-pressed={lang === ""} onClick={() => onLang("")}>
-            {t("原文")}
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <button type="button" className={`ar-lang-btn${lang ? " on" : ""}`} disabled={!!busy} aria-label={t("转写稿语言")}>
+            <Globe size={14} aria-hidden="true" />
+            <span>{busy ? `${fmt.number(busy.done)}/${fmt.number(busy.total)}` : lang ? endonym(lang) : t("原文")}</span>
+            {existing.length > 0 && !busy ? <span className="ar-lang-n">{fmt.number(existing.length + 1)}</span> : null}
+            <ChevronDown size={12} className="ar-chev" aria-hidden="true" />
           </button>
-          {shownLangs.map((code) => (
+        </PopoverTrigger>
+        <PopoverContent className="ar-lang-pop" align="end">
+          <div className="ar-lang-list">
             <button
-              key={code}
               type="button"
-              lang={code}
-              className={lang === code ? "on" : ""}
-              aria-pressed={lang === code}
-              onClick={() => onLang(code)}
+              className={`ar-lang-opt${lang === "" ? " on" : ""}`}
+              aria-pressed={lang === ""}
+              onClick={() => {
+                onLang("");
+                setOpen(false);
+              }}
             >
-              {endonym(code)}
+              <span>{t("原文")}</span>
+              {lang === "" ? <Check size={13} aria-hidden="true" /> : null}
             </button>
-          ))}
-        </fieldset>
-      ) : null}
-      {canAi && menuItems.length > 0 ? (
-        <Menu
-          trigger={
-            <button type="button" className="btn ar-tr-add" disabled={!!busy}>
-              {busy ? t("翻译中 {done}/{total}", { done: fmt.number(busy.done), total: fmt.number(busy.total) }) : t("AI 翻译")}
+            {shownLangs.map((code) => (
+              <button
+                key={code}
+                type="button"
+                lang={code}
+                className={`ar-lang-opt${lang === code ? " on" : ""}`}
+                aria-pressed={lang === code}
+                onClick={() => {
+                  onLang(code);
+                  setOpen(false);
+                }}
+              >
+                <span>{endonym(code)}</span>
+                {lang === code ? <Check size={13} aria-hidden="true" /> : null}
+              </button>
+            ))}
+          </div>
+          {todo > 0 ? (
+            <button type="button" className="ar-lang-fill" onClick={() => void runTranslate(lang)}>
+              <Sparkles size={13} aria-hidden="true" />
+              <span>{t("补译 {n} 句", { n: fmt.number(todo) })}</span>
             </button>
-          }
-          items={menuItems}
-        />
-      ) : null}
-      {todo > 0 ? (
-        <button type="button" className="btn ar-tr-fill" onClick={() => void runTranslate(lang)}>
-          {t("补译 {n} 句", { n: fmt.number(todo) })}
-        </button>
-      ) : null}
+          ) : null}
+          {canAi && available.length > 0 ? (
+            <div className="ar-lang-ai">
+              <div className="ar-lang-ai-h">
+                <Sparkles size={12} aria-hidden="true" />
+                <span>{t("AI 翻译")}</span>
+              </div>
+              <div className="ar-lang-grid">
+                {available.map((code) => (
+                  <button key={code} type="button" lang={code} className="ar-lang-chip" onClick={() => void runTranslate(code)}>
+                    {endonym(code)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
+        </PopoverContent>
+      </Popover>
     </div>
   );
 }
@@ -294,71 +319,58 @@ export function DeckRead({
       }}
     >
       <div className="ar-dk-bar">
-        {part ? (
-          <div className="ar-dk-playrow">
-            <button
-              type="button"
-              className="ar-play ar-dk-play"
-              aria-label={playing ? t("暂停", { $ctx: "按钮：暂停录音" }) : t("播放")}
-              onClick={toggle}
-            >
-              {playing ? "❚❚" : "▶"}
-            </button>
-            <span className="ar-time">
-              <b>{clock(cur)}</b> / {clock(total)}
-            </span>
-            {secs.length > 0 ? (
-              <fieldset className="ar-dk-segs" aria-label={t("按页播放进度")}>
-                {secs.map((s, idx) => {
-                  const dur = Math.max(1, s.t1 - s.t0);
-                  const pct = cur < s.t0 ? 0 : cur >= s.t1 ? 100 : Math.min(100, Math.round(((cur - s.t0) / dur) * 100));
-                  return (
-                    <button
-                      key={`${s.k}-${s.n}`}
-                      type="button"
-                      className={`ar-dk-seg${idx === nowSec ? " on" : ""}`}
-                      style={{ flexGrow: Math.max(1, Math.round((dur / spanTotal) * 100)) }}
-                      title={`${pageName(s.n, t)} · ${clock(s.t0)}`}
-                      aria-label={`${pageName(s.n, t)} ${clock(s.t0)}`}
-                      onClick={() => seek(s.t0)}
-                    >
-                      <i style={{ width: `${pct}%` }} />
-                    </button>
-                  );
-                })}
-              </fieldset>
-            ) : null}
-            <button type="button" className="ar-rate" onClick={cycleRate}>
-              {`${rate}×`}
-            </button>
-          </div>
-        ) : null}
-        <div className="ar-dk-tools">
-          {tp ? (
-            <TranslateBar w={w} tp={tp} lang={trLang} onLang={setTrLang} translateTake={face.translateTake} toast={toast} t={t} />
-          ) : null}
-          <div className="ar-dk-acts">
-            {!follow && playing ? (
+        <div className="ar-dk-playrow">
+          {part ? (
+            <>
               <button
                 type="button"
-                className="btn"
-                onClick={() => {
-                  setFollow(true);
-                  const el = secRefs.current.get(nowSec);
-                  el?.scrollIntoView({ behavior: "smooth", block: "start" });
-                }}
+                className="ar-play ar-dk-play"
+                aria-label={playing ? t("暂停", { $ctx: "按钮：暂停录音" }) : t("播放")}
+                onClick={toggle}
               >
-                {t("回到播放位置")}
+                {playing ? "❚❚" : "▶"}
               </button>
+              <span className="ar-time">
+                <b>{clock(cur)}</b> / {clock(total)}
+              </span>
+              {secs.length > 0 ? (
+                <fieldset className="ar-dk-segs" aria-label={t("按页播放进度")}>
+                  {secs.map((s, idx) => {
+                    const dur = Math.max(1, s.t1 - s.t0);
+                    const pct = cur < s.t0 ? 0 : cur >= s.t1 ? 100 : Math.min(100, Math.round(((cur - s.t0) / dur) * 100));
+                    return (
+                      <button
+                        key={`${s.k}-${s.n}`}
+                        type="button"
+                        className={`ar-dk-seg${idx === nowSec ? " on" : ""}`}
+                        style={{ flexGrow: Math.max(1, Math.round((dur / spanTotal) * 100)) }}
+                        title={`${pageName(s.n, t)} · ${clock(s.t0)}`}
+                        aria-label={`${pageName(s.n, t)} ${clock(s.t0)}`}
+                        onClick={() => seek(s.t0)}
+                      >
+                        <i style={{ width: `${pct}%` }} />
+                      </button>
+                    );
+                  })}
+                </fieldset>
+              ) : null}
+              <button type="button" className="ar-rate" onClick={cycleRate}>
+                {`${rate}×`}
+              </button>
+            </>
+          ) : null}
+          <div className="ar-dk-acts">
+            {tp ? (
+              <TranslateBar w={w} tp={tp} lang={trLang} onLang={setTrLang} translateTake={face.translateTake} toast={toast} t={t} />
             ) : null}
             {canEditFlips && !editing ? (
-              <button type="button" className="btn" onClick={startEdit}>
-                {t("调整翻页")}
+              <button type="button" className="ar-dk-ic" aria-label={t("调整翻页")} title={t("调整翻页")} onClick={startEdit}>
+                <SlidersHorizontal size={15} aria-hidden="true" />
               </button>
             ) : null}
             {f && href ? (
-              <a className="btn" download={f.name || b.title || "slides"} href={href}>
-                {t("下载讲稿")}
+              <a className="ar-dk-ic" download={f.name || b.title || "slides"} href={href} aria-label={t("下载讲稿")} title={t("下载讲稿")}>
+                <Download size={15} aria-hidden="true" />
               </a>
             ) : null}
           </div>
@@ -398,10 +410,17 @@ export function DeckRead({
       {editing ? (
         <div className="ar-dk-editbar">
           <div className="ar-dk-edit-l">
-            <strong>{t("点击右侧任意一句，设为当前页起点")}</strong>
-            <label className="ar-dk-pick">
-              <span>{t("当前标定页")}</span>
-              <select value={pickPage} onChange={(e) => setPickPage(Number(e.target.value))}>
+            <div className="ar-dk-stepper">
+              <button
+                type="button"
+                className="ar-dk-ic"
+                disabled={pickPage <= 0}
+                aria-label={t("上一页")}
+                onClick={() => setPickPage((p) => Math.max(0, p - 1))}
+              >
+                <ChevronLeft size={14} aria-hidden="true" />
+              </button>
+              <select aria-label={t("当前标定页")} value={pickPage} onChange={(e) => setPickPage(Number(e.target.value))}>
                 <option value={0}>{t("无幻灯片")}</option>
                 {Array.from({ length: pages }, (_, i) => i + 1).map((p) => (
                   <option key={p} value={p}>
@@ -409,19 +428,36 @@ export function DeckRead({
                   </option>
                 ))}
               </select>
-            </label>
+              <button
+                type="button"
+                className="ar-dk-ic"
+                disabled={pickPage >= pages}
+                aria-label={t("下一页")}
+                onClick={() => setPickPage((p) => Math.min(pages, p + 1))}
+              >
+                <ChevronRight size={14} aria-hidden="true" />
+              </button>
+            </div>
           </div>
           <div className="ar-dk-edit-r">
             {d && tp && tp.segs.length > 0 ? (
-              <button type="button" className="btn" disabled={aligning} onClick={() => void autoAlign()}>
-                {aligning ? t("对齐中…") : t("自动对齐")}
+              <button type="button" className="ar-dk-pill" disabled={aligning} onClick={() => void autoAlign()}>
+                <Sparkles size={13} aria-hidden="true" />
+                <span>{aligning ? t("对齐中…") : t("自动对齐")}</span>
               </button>
             ) : null}
-            <button type="button" className="btn" onClick={() => setEditing(false)}>
-              {t("取消")}
+            <button type="button" className="ar-dk-ic" aria-label={t("取消")} title={t("取消")} onClick={() => setEditing(false)}>
+              <X size={15} aria-hidden="true" />
             </button>
-            <button type="button" className="btn primary" disabled={saving} onClick={() => void commitFlips()}>
-              {saving ? t("保存中…") : t("保存翻页")}
+            <button
+              type="button"
+              className="ar-dk-pill primary"
+              aria-label={t("保存翻页")}
+              disabled={saving}
+              onClick={() => void commitFlips()}
+            >
+              <Check size={14} aria-hidden="true" />
+              <span>{saving ? t("保存中…") : t("保存翻页")}</span>
             </button>
           </div>
         </div>
@@ -482,6 +518,7 @@ export function DeckRead({
                                 <button
                                   type="button"
                                   lang={trLang && line.state !== "none" ? trLang : undefined}
+                                  data-pin={editing ? pageName(pickPage, t) : undefined}
                                   className={`ar-dk-sent${isNow ? " now" : ""}${editing ? " edit" : ""}${trLang && line.state === "none" ? " dim" : ""}`}
                                   onClick={() => (editing ? assignLine(line.t) : seek(line.t))}
                                 >
@@ -539,6 +576,21 @@ export function DeckRead({
             ))}
           </ol>
         </div>
+      ) : null}
+      {!follow && playing ? (
+        <button
+          type="button"
+          className="ar-dk-jump"
+          aria-label={t("回到播放位置")}
+          title={t("回到播放位置")}
+          onClick={() => {
+            setFollow(true);
+            const el = secRefs.current.get(nowSec);
+            el?.scrollIntoView({ behavior: "smooth", block: "start" });
+          }}
+        >
+          <ArrowDown size={15} aria-hidden="true" />
+        </button>
       ) : null}
     </div>
   );

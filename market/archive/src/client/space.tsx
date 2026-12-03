@@ -5,7 +5,7 @@ import { Calendar } from "@pol/ui-kit/calendar";
 import { dayText } from "@pol/ui-kit/date-picker";
 import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
-import { Calendar as CalendarIcon, Search, X } from "lucide-react";
+import { Calendar as CalendarIcon, ChevronDown, Lock, Search, Shield, X } from "lucide-react";
 import { type ReactNode, useDeferredValue, useMemo, useState } from "react";
 import { TZDate } from "react-day-picker";
 import type { Archive, Block, Chan } from "../model.ts";
@@ -50,6 +50,22 @@ function EventOn({ c, clear, t }: { readonly c: Chan; readonly clear: () => void
 const whoAdds = (c: Chan, t: T): string =>
   c.kind === "set" ? t("仅协调者可添加") : c.status === "open" ? t("所有人可添加") : t("仅创建者可添加");
 
+function RowVis({ c, label }: { readonly c: Chan; readonly label: string }): ReactNode {
+  const vis = c.kind === "set" ? "set" : c.status === "open" ? "open" : "closed";
+  return (
+    <span className={`ar-row-who vis-${vis}`} data-vis={vis} title={label}>
+      {vis === "set" ? (
+        <Shield size={12} aria-hidden="true" />
+      ) : vis === "closed" ? (
+        <Lock size={12} aria-hidden="true" />
+      ) : (
+        <i className="ar-row-dot" aria-hidden="true" />
+      )}
+      <span className="sr">{label}</span>
+    </span>
+  );
+}
+
 function SpaceRow({
   w,
   chanCodes,
@@ -93,11 +109,13 @@ function SpaceRow({
             {c.byName || names.of(c.by)}
           </span>
         ) : null}
-        <b className="ar-row-n">{c.title || t("未命名")}</b>
-        <span className="ar-row-m">
-          <Meta items={who && !owner ? [who, ...facts] : facts} />
+        <span className="ar-row-head">
+          <b className="ar-row-n">{c.title || t("未命名")}</b>
+          {who ? <RowVis c={c} label={who} /> : null}
         </span>
-        {who && owner ? <span className="ar-row-who">{who}</span> : null}
+        <span className="ar-row-m">
+          <Meta items={facts} />
+        </span>
       </span>
       {cells.length ? (
         <span className="ar-row-cells" aria-hidden="true">
@@ -378,13 +396,7 @@ export function SpacePage({
   const search = (
     <label className="ar-search">
       <KindIcon k="search" />
-      <input
-        type="search"
-        value={q}
-        placeholder={t("搜索素材和转写稿")}
-        aria-label={t("搜索素材和转写稿")}
-        onChange={(e) => type(e.target.value)}
-      />
+      <input type="search" value={q} placeholder={t("搜索")} aria-label={t("搜索素材和转写稿")} onChange={(e) => type(e.target.value)} />
     </label>
   );
   const head =
@@ -477,15 +489,20 @@ export function SpacePage({
           <div className="ar-date-filter">
             <Popover open={calOpen} onOpenChange={setCalOpen}>
               <PopoverTrigger asChild>
-                <button type="button" className={`ar-date-btn${dayFilter || effectiveOnEvent ? " on" : ""}`}>
+                <button
+                  type="button"
+                  className={`ar-date-btn${dayFilter || effectiveOnEvent ? " on" : ""}`}
+                  aria-label={t("按日历或名称选活动")}
+                >
                   <CalendarIcon size={14} aria-hidden="true" />
                   <span>
                     {effectiveOnEvent
                       ? effectiveOnEvent.title || t("未命名")
                       : dayFilter
                         ? dayText(dayFilter, lang(), blockEventMeta.tz)
-                        : t("按日历或名称选活动")}
+                        : t("活动", { $ctx: "频道的种类标记" })}
                   </span>
+                  <ChevronDown size={12} className="ar-chev" aria-hidden="true" />
                 </button>
               </PopoverTrigger>
               <PopoverContent className="ar-cal-pop ar-cal-dual" align="start">
@@ -515,7 +532,7 @@ export function SpacePage({
                     <input
                       type="search"
                       value={evSearch}
-                      placeholder={t("按活动名称或日期检索")}
+                      placeholder={t("筛选活动")}
                       aria-label={t("按活动名称或日期检索")}
                       onChange={(e) => setEvSearch(e.target.value)}
                     />
