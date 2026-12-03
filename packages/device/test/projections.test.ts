@@ -1,4 +1,7 @@
 import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { evaluateBundle, guarded } from "@pol/boot/sandbox";
 import { EMPTY_PATHS, entriesOf, keyedUnit, latest, type Paths, type Unit } from "@pol/contract/projection";
@@ -7,11 +10,14 @@ import { ViewService } from "@pol/views";
 import { randomSecretKey, secretKeySigner } from "@pol/zu";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
+import type { OpfsDirLike, OpfsFileHandleLike } from "../src/checkpoint-opfs.ts";
 import { CityService } from "../src/city.ts";
 import { ClockService } from "../src/clock.ts";
 import { KeyService } from "../src/keys.ts";
 import { ProjectionService } from "../src/projections.ts";
+import type { PagedRecordDb } from "../src/record-db.ts";
 import { RecordClient } from "../src/records.ts";
+import { SqliteRecordDb } from "../src/sqlite-db.ts";
 import { BOB, bob, make } from "./rig.ts";
 
 const CITY = "did:zu:q4cm5j2xk7hvn3oaz6t2wplb";
@@ -515,4 +521,134 @@ test("soft memory eviction releases fold paths while retaining last computed vie
   expect(source.getSnapshot()).toEqual(["beta", "alpha"]);
   expect(source.status.getSnapshot()).toEqual({ ready: true });
   expect(await source.settled()).toEqual(["gamma", "beta", "alpha"]);
+});
+
+function createMemOpfsDir(): OpfsDirLike {
+  const dirs = new Map<string, OpfsDirLike>();
+  const files = new Map<string, { bytes: Uint8Array<ArrayBuffer>; handle: OpfsFileHandleLike }>();
+  return {
+    async getDirectoryHandle(name, options) {
+      const existing = dirs.get(name);
+      if (existing) return existing;
+      if (options?.create) {
+        const created = createMemOpfsDir();
+        dirs.set(name, created);
+        return created;
+      }
+      throw new DOMException(name, "NotFoundError");
+    },
+    async getFileHandle(name, options) {
+      const existing = files.get(name);
+      if (existing) return existing.handle;
+      if (options?.create) {
+        const entry = {
+          bytes: new Uint8Array(new ArrayBuffer(0)),
+          handle: {
+            async getFile() {
+              const copy = new Uint8Array(new ArrayBuffer(entry.bytes.byteLength));
+              copy.set(entry.bytes);
+              return { arrayBuffer: async () => copy.buffer };
+            },
+            async createWritable() {
+              let staged = new Uint8Array(new ArrayBuffer(0));
+              return {
+                async write(data: Uint8Array<ArrayBuffer>) {
+                  const copy = new Uint8Array(new ArrayBuffer(data.byteLength));
+                  copy.set(data);
+                  staged = copy;
+                },
+                async close() {
+                  entry.bytes = staged;
+                },
+              };
+            },
+          },
+        };
+        files.set(name, entry);
+        return entry.handle;
+      }
+      throw new DOMException(name, "NotFoundError");
+    },
+    async removeEntry(name) {
+      if (!files.delete(name) && !dirs.delete(name)) throw new DOMException(name, "NotFoundError");
+    },
+  };
+}
+
+test("ProjectionService hydrates from injectable OPFS checkpoint root before delayed SQLite open with indexedDB undefined", async () => {
+  vi.stubGlobal("indexedDB", undefined);
+  const dir = mkdtempSync(join(tmpdir(), "pol-proj-opfs-"));
+  const opfsRoot = createMemOpfsDir();
+  const dbPath = join(dir, "records.db");
+  const dbName = `pol-records:${ALICE}`;
+  const signer = secretKeySigner(randomSecretKey());
+  const localNotices = keyedUnit({
+    key: "proj.opfs.notices",
+    reads: [{ to: CITY, type: "notice/post" }],
+    localOnly: true,
+    decode: (rec) => (typeof rec.body?.text === "string" ? rec.body.text : undefined),
+    view: (paths) => [...paths.values()].map((e) => e.value).sort(),
+  });
+  let ctx1: Context | undefined;
+  let ctx2: Context | undefined;
+  try {
+    ctx1 = new Context();
+    ctx1.on("store/db", () => new SqliteRecordDb(dbPath));
+    ctx1.on("store/checkpoint-root", () => async () => opfsRoot);
+    await ctx1.plugin(KeyService, { sensitive: [] });
+    ctx1.keys.load({ did: ALICE, signer });
+    await ctx1.plugin(RecordClient, { directory: "https://dir.test", dev: true, keep: "auto", name: dbName, verifyWorkers: 0 });
+    await ctx1.plugin(ProjectionService, { settleMs: 0, snapshotDebounceMs: 0, evictAfterMs: 0 });
+    await ctx1.store.ready();
+    const writer = ctx1.intercept("keys", { types: ["notice/post"] });
+    await writer.store.write({ type: "notice/post", key: "k1", to: CITY, at: 1_000, body: { text: "instant" } });
+    const s1 = ctx1.projections.register(localNotices);
+    expect(await s1.settled()).toEqual(["instant"]);
+    await ctx1.projections.flushSnapshots();
+    await ctx1.fiber.dispose();
+    ctx1 = undefined;
+
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const rawDb = new SqliteRecordDb(dbPath);
+    const delayedDb: PagedRecordDb = new Proxy(rawDb, {
+      get(target, prop, receiver) {
+        if (prop === "open") {
+          return async () => {
+            await gate;
+            return target.open();
+          };
+        }
+        const value: unknown = Reflect.get(target, prop, receiver);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+
+    ctx2 = new Context();
+    ctx2.on("store/db", () => delayedDb);
+    ctx2.on("store/checkpoint-root", () => async () => opfsRoot);
+    await ctx2.plugin(KeyService, { sensitive: [] });
+    ctx2.keys.load({ did: ALICE, signer });
+    await ctx2.plugin(RecordClient, { directory: "https://dir.test", dev: true, keep: "auto", name: dbName, verifyWorkers: 0 });
+    await ctx2.plugin(ProjectionService, { settleMs: 0, snapshotDebounceMs: 0, evictAfterMs: 0 });
+    expect(ctx2.store.isReady()).toBe(false);
+
+    const s2 = ctx2.projections.register(localNotices);
+    const unsub = s2.subscribe(() => undefined);
+    await vi.waitFor(() => expect(s2.status.getSnapshot().ready).toBe(true), { timeout: 1_000 });
+    expect(ctx2.store.isReady()).toBe(false);
+    expect(s2.getSnapshot()).toEqual(["instant"]);
+
+    release();
+    expect(await s2.settled()).toEqual(["instant"]);
+    expect(ctx2.store.isReady()).toBe(true);
+    unsub();
+  } finally {
+    vi.unstubAllGlobals();
+    await ctx1?.fiber.dispose();
+    await ctx2?.fiber.dispose();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
