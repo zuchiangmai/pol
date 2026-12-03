@@ -18825,6 +18825,46 @@
     {
       "s": "用「且 / 或 / 排除」自由组合居民职务、专项身份与纪念章，供各应用直接选用",
       "en": "Compose resident roles, badges, and POAPs with AND / OR / EXCLUDE rules"
+    },
+    {
+      "s": "当前没有所在的城",
+      "en": "Not currently in a city."
+    },
+    {
+      "s": "这座城已关闭，不能更改身份组",
+      "en": "This city has closed; role groups can no longer be changed."
+    },
+    {
+      "s": "只有城邦协调者或策展人可以管理身份定义",
+      "en": "Only city coordinators or curators can manage badge definitions."
+    },
+    {
+      "s": "只有城邦协调者或策展人可以删除身份定义",
+      "en": "Only city coordinators or curators can delete badge definitions."
+    },
+    {
+      "s": "未找到该身份",
+      "en": "Badge not found."
+    },
+    {
+      "s": "你没有发放该身份的权限",
+      "en": "You don’t have permission to issue this badge."
+    },
+    {
+      "s": "请选择要发放的居民",
+      "en": "Please select a resident to grant this badge to."
+    },
+    {
+      "s": "你没有撤销该身份的权限",
+      "en": "You don’t have permission to revoke this badge."
+    },
+    {
+      "s": "只有城邦协调者或策展人可以管理组合人群",
+      "en": "Only city coordinators or curators can manage cohorts."
+    },
+    {
+      "s": "只有城邦协调者或策展人可以删除组合人群",
+      "en": "Only city coordinators or curators can delete cohorts."
     }
   ]
 }
