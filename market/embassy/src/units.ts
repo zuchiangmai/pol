@@ -15,7 +15,16 @@ import {
   type Unit,
 } from "@pol/app-kit";
 import { cardOf } from "@pol/contract/city";
-import { grantKey, parseSocialGrant, SOCIAL_GRANT_TYPE, SOCIAL_PLATFORMS } from "@pol/contract/svc/social";
+import {
+  grantKey,
+  parseSocialEntity,
+  parseSocialGrant,
+  resolveSocialEntities,
+  SOCIAL_ENTITY_TYPE,
+  SOCIAL_GRANT_TYPE,
+  SOCIAL_PLATFORMS,
+  type SocialEntityVersion,
+} from "@pol/contract/svc/social";
 import { SWITCH_TYPE } from "@pol/contract/svc/switch";
 import {
   type Cid,
@@ -33,7 +42,7 @@ import {
 import { ASK_TYPE, type Ask, CARD_KEY, CARD_TYPE, type CardRead, changeOf, type KeyChange, KIND_OF, text } from "./card.ts";
 import type { InviteVersion } from "./city.ts";
 import { APP_TYPES, type AppWord, appIdOf, type Elsewhere, type ReviewWord } from "./elsewhere.ts";
-import type { EmbassySocialGrant } from "./model.ts";
+import type { EmbassySocialEntity, EmbassySocialGrant } from "./model.ts";
 import { noteOfRole, type Town } from "./town.ts";
 
 interface PathHeader {
@@ -60,7 +69,8 @@ type EmbassyLatestEntry =
   | { readonly tag: "event"; readonly ref: string; readonly title: string }
   | { readonly tag: "listing"; readonly id: string; readonly title: string }
   | { readonly tag: "switch"; readonly key: string; readonly switched: Switched }
-  | { readonly tag: "grant"; readonly rawCid: Cid; readonly entry: EmbassySocialGrant };
+  | { readonly tag: "grant"; readonly rawCid: Cid; readonly entry: EmbassySocialGrant }
+  | { readonly tag: "entity"; readonly version: SocialEntityVersion };
 
 interface RoleEntry {
   readonly header: Header;
@@ -114,6 +124,7 @@ interface EmbassySlice {
   readonly elsewhere: Elsewhere;
   readonly switches: ReadonlyMap<string, Switched>;
   readonly socialGrants: readonly EmbassySocialGrant[];
+  readonly socialEntities: readonly EmbassySocialEntity[];
 }
 
 interface Switched {
@@ -143,7 +154,8 @@ function isLatestType(type: string): boolean {
     type === Events.type ||
     type === APP_LISTING ||
     type === SWITCH_TYPE ||
-    type === SOCIAL_GRANT_TYPE
+    type === SOCIAL_GRANT_TYPE ||
+    type === SOCIAL_ENTITY_TYPE
   );
 }
 
@@ -161,6 +173,7 @@ function isRelevant(city: string, record: HeldRecord): boolean {
   if (type === "pol/keys" && by === city) return true;
   if (type === SWITCH_TYPE && by === city) return true;
   if (type === SOCIAL_GRANT_TYPE && isCityGrantKey(city, key)) return true;
+  if (type === SOCIAL_ENTITY_TYPE) return true;
   return false;
 }
 
@@ -231,6 +244,22 @@ function decodeLatestRecord(record: HeldRecord, city: string): EmbassyLatestEntr
           shared: parsed.shared,
           members: parsed.members,
           roles: parsed.roles,
+        },
+      };
+    }
+    case SOCIAL_ENTITY_TYPE: {
+      if (!body || typeof body !== "object" || Array.isArray(body) || body instanceof Uint8Array) return undefined;
+      const entity = parseSocialEntity(body as Readonly<Record<string, unknown>>);
+      if (!entity) return undefined;
+      return {
+        tag: "entity",
+        version: {
+          key: header.key,
+          by: header.by,
+          at: Number(header.at),
+          cid: record.cid.toString(),
+          pending: record.pending === true,
+          entity,
         },
       };
     }
@@ -361,13 +390,14 @@ export function embassyUnit(city: string): Unit<EmbassyState, EmbassySlice> {
       { by: city, to: city, type: "pol/keys", all: true },
       { by: city, to: city, type: SWITCH_TYPE },
       { to: city, type: SOCIAL_GRANT_TYPE },
+      { to: city, type: SOCIAL_ENTITY_TYPE },
       { to: city, type: Reviews.type, all: true },
       { to: city, type: Events.type },
       { to: city, type: APP_DEFAULT, all: true },
       { to: city, type: APP_TAKEDOWN, all: true },
       { to: city, type: APP_LISTING },
     ],
-    version: 4,
+    version: 5,
     init: () => EMPTY_STATE,
     apply(state, record, draft) {
       if (!isRelevant(city, record)) return state;
@@ -437,6 +467,7 @@ export function embassyUnit(city: string): Unit<EmbassyState, EmbassySlice> {
       const listingNames = new Map<string, string>();
       const switches = new Map<string, Switched>();
       const rawGrants: { readonly rawCid: Cid; readonly entry: EmbassySocialGrant }[] = [];
+      const entityVersions: SocialEntityVersion[] = [];
 
       for (const { value } of sortedLatest) {
         switch (value.tag) {
@@ -460,6 +491,9 @@ export function embassyUnit(city: string): Unit<EmbassyState, EmbassySlice> {
             break;
           case "grant":
             rawGrants.push(value);
+            break;
+          case "entity":
+            entityVersions.push(value.version);
             break;
         }
       }
@@ -532,7 +566,9 @@ export function embassyUnit(city: string): Unit<EmbassyState, EmbassySlice> {
         .filter((g) => g.shared && (g.members.length > 0 || g.roles.length > 0))
         .sort((a, b) => SOCIAL_PLATFORMS.indexOf(a.platform) - SOCIAL_PLATFORMS.indexOf(b.platform) || a.account.localeCompare(b.account));
 
-      return { town, invites, keys, card, keyChanges, elsewhere: { reviews: reviewWords, apps }, switches, socialGrants };
+      const socialEntities = resolveSocialEntities(entityVersions, (did) => hasRole(town.state, did, "coordinator"));
+
+      return { town, invites, keys, card, keyChanges, elsewhere: { reviews: reviewWords, apps }, switches, socialGrants, socialEntities };
     },
   };
 }
