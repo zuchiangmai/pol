@@ -293,3 +293,111 @@ test("AddSheet offers standalone Slide Transcript synthesis tab when addDeck is 
   expect(document.body.textContent).toContain("InfoFi Talk");
   expect(document.body.textContent).toContain("生成图文稿");
 });
+
+test("DeckRead downloads slides, translated transcript, and recording, and toggles 精排图文 with AI compose and AI align", async () => {
+  const saveText = vi.fn();
+  const saveRecording = vi.fn(async () => true);
+  const design = vi.fn(async (payload: unknown) => {
+    const mode = (payload as { mode?: string }).mode;
+    if (mode === "align") {
+      return {
+        flips: [
+          { t: 0, page: 1 },
+          { t: 45_000, page: 2 },
+        ],
+      };
+    }
+    return {
+      collapsed: [1],
+      sections: [
+        {
+          title: "预测市场是信息金融底座",
+          slide: 2,
+          t: 45_000,
+          paragraphs: [{ t: 45_000, text: "每页幻灯片与完整逐字稿同步。" }],
+          quote: "让观点在真实约束下收敛。",
+        },
+      ],
+    };
+  });
+  const box = mount(
+    <DeckRead
+      b={DECK_BLOCK}
+      w={WORLD}
+      title="InfoFi Keynote"
+      face={{
+        openDeck: async () => ({
+          kind: "pdf",
+          count: 2,
+          ratio: () => 9 / 16,
+          draw: () => undefined,
+          text: async (i) => (i === 0 ? "Cover" : "InfoFi"),
+          cover: async () => null,
+          close: () => undefined,
+        }),
+        saveFlips: vi.fn(async () => undefined),
+        translateTake: vi.fn(async () => ({ done: 2, total: 2 })),
+        design,
+        saveText,
+        saveRecording,
+        online: () => true,
+        at: () => 0,
+      }}
+      toast={vi.fn()}
+      useFile={() => "blob:mock"}
+      Slide={({ label }) => <div className="mock-slide">{label}</div>}
+      t={t}
+    />,
+  );
+  await act(async () => {});
+
+  const dlBtn = box.querySelector('button[aria-label="下载"]') as HTMLButtonElement;
+  expect(dlBtn).toBeTruthy();
+  await act(async () => {
+    dlBtn.click();
+  });
+  expect(document.body.textContent).toContain("下载讲稿");
+  expect(document.body.textContent).toContain("下载文字稿");
+  expect(document.body.textContent).toContain("下载录音");
+
+  const textDl = [...document.body.querySelectorAll(".ar-dl-item")].find((el) => el.textContent?.includes("下载文字稿"));
+  await act(async () => {
+    (textDl as HTMLButtonElement).click();
+  });
+  expect(saveText).toHaveBeenCalledTimes(1);
+  expect(saveText.mock.calls[0]?.[0]).toContain("Prediction markets are epistemic engines.");
+
+  await act(async () => {
+    dlBtn.click();
+  });
+  const audioDl = [...document.body.querySelectorAll(".ar-dl-item")].find((el) => el.textContent?.includes("下载录音"));
+  await act(async () => {
+    (audioDl as HTMLButtonElement).click();
+  });
+  expect(saveRecording).toHaveBeenCalledTimes(1);
+
+  const editBtn = box.querySelector('button[aria-label="调整翻页"]') as HTMLButtonElement;
+  await act(async () => {
+    editBtn.click();
+  });
+  const aiAlignBtn = [...box.querySelectorAll("button")].find((b) => b.textContent?.includes("AI 对齐"));
+  expect(aiAlignBtn).toBeTruthy();
+  await act(async () => {
+    (aiAlignBtn as HTMLButtonElement).click();
+  });
+  expect(design).toHaveBeenCalledWith(expect.objectContaining({ mode: "align" }));
+
+  const artTab = [...box.querySelectorAll(".ar-dk-mode button")].find((b) => b.textContent === "精排图文");
+  expect(artTab).toBeTruthy();
+  await act(async () => {
+    (artTab as HTMLButtonElement).click();
+  });
+  const aiArtBtn = [...box.querySelectorAll("button")].find((b) => b.textContent?.includes("AI 精排"));
+  expect(aiArtBtn).toBeTruthy();
+  await act(async () => {
+    (aiArtBtn as HTMLButtonElement).click();
+  });
+  expect(box.textContent).toContain("预测市场是信息金融底座");
+  expect(box.textContent).toContain("让观点在真实约束下收敛。");
+  expect(box.textContent).toContain("已折叠 1 页");
+});

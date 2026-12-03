@@ -113,6 +113,7 @@ interface BlockProps {
     | "openDeck"
     | "saveFlips"
     | "translateTake"
+    | "design"
     | "saveText"
     | "saveRecording"
     | "online"
@@ -243,7 +244,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
     ) : b.kind === "audio" ? (
       <Player b={b} w={w} title={blockTitle} face={face} toast={toast} useFile={useFile} t={t} />
     ) : b.kind === "deck" ? (
-      <DeckRead b={b} w={w} face={face} toast={toast} useFile={useFile} Slide={Slide} t={t} />
+      <DeckRead b={b} w={w} title={blockTitle} face={face} toast={toast} useFile={useFile} Slide={Slide} t={t} />
     ) : b.kind === "report" ? (
       <LiveReportView b={b} w={w} inChan={inChan ?? ""} names={names} t={t} />
     ) : b.kind === "video" ? (
