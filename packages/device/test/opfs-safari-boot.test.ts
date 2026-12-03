@@ -1,7 +1,9 @@
 import { decodeHeld, encodeHeld } from "@pol/contract/identity";
-import { decode, encode, randomSecretKey } from "@pol/zu";
+import { blobRef, decode, encode, randomSecretKey, utf8 } from "@pol/zu";
 import { Context } from "cordis";
 import { expect, test, vi } from "vitest";
+import { openDataDb, type Sealed } from "../src/data-db.ts";
+import { IndexedFileDb, openFileDb, type StoredFile } from "../src/file-db.ts";
 import { keyServiceWithKeyring } from "../src/keys.ts";
 import { type AuxWorkerResponse, OpfsAuxClient, openKeyringKv } from "../src/opfs-aux.ts";
 import { OpfsRecordDb } from "../src/opfs-db.ts";
@@ -891,6 +893,319 @@ test("passthrough cleanup, raw non-DRISL bytes at 'current', and closeAsync drai
     const opfsVal = opfsStore?.kind === "keys" ? opfsStore.core.get("current") : undefined;
     expect(opfsVal ? decode(opfsVal) : undefined).toBe(bob);
     expect(idbVal ? decode(idbVal) : undefined).toBe(bob);
+  } finally {
+    vi.unstubAllGlobals();
+    world.dispose();
+  }
+});
+
+async function sealTestItem(key: CryptoKey, space: string, type: string, itemKey: string, value: { readonly n: string }): Promise<Sealed> {
+  const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
+  const ciphertext = new Uint8Array(
+    await globalThis.crypto.subtle.encrypt(
+      { name: "AES-GCM", iv, additionalData: utf8(`${space}\u0000${type}\u0000${itemKey}`).slice() },
+      key,
+      encode(value).slice(),
+    ),
+  );
+  return { type, key: itemKey, iv, ciphertext };
+}
+
+async function unsealTestMap(key: CryptoKey, space: string, items: readonly Sealed[]): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  for (const item of items) {
+    const plain = await globalThis.crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: item.iv.slice(), additionalData: utf8(`${space}\u0000${item.type}\u0000${item.key}`).slice() },
+      key,
+      item.ciphertext.slice(),
+    );
+    const decoded = decode(new Uint8Array(plain)) as { readonly n: string };
+    out[item.key] = decoded.n;
+  }
+  return out;
+}
+
+test("openDataDb('auto') defers worker creation, shares AES key across frozen-tab failover, and reconciles degraded writes and removals", async () => {
+  const world = await opfsWorld();
+  vi.stubGlobal("indexedDB", world.idb);
+  try {
+    const baseEnv = world.auxEnv(new Page());
+    const makeBaseWorker = baseEnv.createWorker;
+    if (!makeBaseWorker) throw new Error("missing worker factory");
+    let spawns = 0;
+    const countedEnv = {
+      ...baseEnv,
+      createWorker: () => {
+        spawns += 1;
+        return makeBaseWorker();
+      },
+    };
+
+    const unused = openDataDb("auto", "pol-data:did:zu:unused:personal", { space: "personal", opfs: countedEnv });
+    expect(spawns).toBe(0);
+    unused.close();
+    expect(spawns).toBe(0);
+    expect(world.idb.has("pol-data:did:zu:unused:personal")).toBe(false);
+
+    const empty = openDataDb("auto", "pol-data:did:zu:empty:personal", { space: "personal", opfs: countedEnv });
+    await empty.key(() => globalThis.crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]));
+    expect(await empty.load()).toEqual([]);
+    expect(spawns).toBe(1);
+    empty.close();
+    await vi.waitFor(() => expect(world.auxOpen("pol-data:did:zu:empty:personal")).toBe(0));
+    expect(world.idb.has("pol-data:did:zu:empty:personal")).toBe(false);
+
+    const dbName = "pol-data:did:zu:ernest:personal";
+    const tab1 = openDataDb("auto", dbName, { space: "personal", opfs: world.auxEnv(new Page()) });
+    const key1 = await tab1.key(() =>
+      globalThis.crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]),
+    );
+    await tab1.put(await sealTestItem(key1, "personal", "notes/draft", "k1", { n: "from-opfs-1" }));
+    await tab1.put(await sealTestItem(key1, "personal", "notes/draft", "k2", { n: "from-opfs-2" }));
+    tab1.close();
+    await vi.waitFor(() => expect(world.auxOpen(dbName)).toBe(0));
+
+    let releaseFrozen!: () => void;
+    void world.locks.request(
+      `pol-opfs-lock:${dbName}`,
+      {},
+      () =>
+        new Promise<void>((r) => {
+          releaseFrozen = r;
+        }),
+    );
+    await vi.waitFor(() => expect(world.locks.held(`pol-opfs-lock:${dbName}`)).toBe(true));
+
+    const degraded = openDataDb("auto", dbName, {
+      space: "personal",
+      opfs: { ...world.auxEnv(new Page()), startMs: 10_000, helloMs: 60 },
+    });
+    let generatedInFallback = false;
+    const key2 = await degraded.key(async () => {
+      generatedInFallback = true;
+      return globalThis.crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+    });
+    expect(generatedInFallback).toBe(false);
+    const degradedInitial = await degraded.load();
+    expect(await unsealTestMap(key2, "personal", degradedInitial)).toEqual({
+      k1: "from-opfs-1",
+      k2: "from-opfs-2",
+    });
+
+    await degraded.put(await sealTestItem(key2, "personal", "notes/draft", "k3", { n: "from-degraded" }));
+    await degraded.remove("notes/draft", "k1");
+    expect(degraded.degraded()).toBe(true);
+    await degraded.closeAsync();
+    releaseFrozen();
+    await vi.waitFor(() => expect(world.locks.held(`pol-opfs-lock:${dbName}`)).toBe(false));
+
+    const recovered = openDataDb("auto", dbName, { space: "personal", opfs: world.auxEnv(new Page()) });
+    const recKey = await recovered.key(() => {
+      throw new Error("recovered OPFS DataDb must keep original AES key");
+    });
+    expect(recovered.degraded()).toBe(false);
+    const recItems = await recovered.load();
+    expect(await unsealTestMap(recKey, "personal", recItems)).toEqual({
+      k2: "from-opfs-2",
+      k3: "from-degraded",
+    });
+    await recovered.closeAsync();
+    await vi.waitFor(() => expect(world.auxOpen(dbName)).toBe(0));
+
+    const dbStale = "pol-data:did:zu:stale:personal";
+    const stalePage = new Page();
+    const staleTab = openDataDb("auto", dbStale, { space: "personal", opfs: world.auxEnv(stalePage) });
+    const staleKey = await staleTab.key(() =>
+      globalThis.crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]),
+    );
+    await staleTab.put(await sealTestItem(staleKey, "personal", "notes/draft", "s1", { n: "initial" }));
+
+    stalePage.hidden = true;
+    const degStale = openDataDb("auto", dbStale, {
+      space: "personal",
+      opfs: { ...world.auxEnv(new Page()), startMs: 10_000, helloMs: 60 },
+    });
+    const degStaleKey = await degStale.key(() => {
+      throw new Error("degraded tab must reuse mirrored AES key");
+    });
+    await degStale.put(await sealTestItem(degStaleKey, "personal", "notes/draft", "s2", { n: "degraded-write" }));
+    await degStale.remove("notes/draft", "s1");
+    degStale.close();
+
+    stalePage.hidden = false;
+    await staleTab.put(await sealTestItem(staleKey, "personal", "notes/draft", "s3", { n: "after-unfreeze" }));
+    staleTab.close();
+    await vi.waitFor(() => expect(world.auxOpen(dbStale)).toBe(0));
+
+    const verifyStale = openDataDb("auto", dbStale, { space: "personal", opfs: world.auxEnv(new Page()) });
+    const verifyStaleKey = await verifyStale.key(() => {
+      throw new Error("stale OPFS tab must keep original AES key");
+    });
+    expect(await unsealTestMap(verifyStaleKey, "personal", await verifyStale.load())).toEqual({
+      s2: "degraded-write",
+      s3: "after-unfreeze",
+    });
+    verifyStale.close();
+    await vi.waitFor(() => expect(world.auxOpen(dbStale)).toBe(0));
+
+    const dbCold = "pol-data:did:zu:cold:personal";
+    const coldTab = openDataDb("auto", dbCold, { space: "personal", opfs: world.auxEnv(new Page()) });
+    await coldTab.key(() => globalThis.crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]));
+    expect(await coldTab.load()).toEqual([]);
+    coldTab.close();
+    await vi.waitFor(() => expect(world.auxOpen(dbCold)).toBe(0));
+    expect(world.idb.has(dbCold)).toBe(false);
+
+    let releaseColdFrozen!: () => void;
+    void world.locks.request(
+      `pol-opfs-lock:${dbCold}`,
+      {},
+      () =>
+        new Promise<void>((r) => {
+          releaseColdFrozen = r;
+        }),
+    );
+    await vi.waitFor(() => expect(world.locks.held(`pol-opfs-lock:${dbCold}`)).toBe(true));
+
+    const coldDegraded = openDataDb("auto", dbCold, {
+      space: "personal",
+      opfs: { ...world.auxEnv(new Page()), startMs: 10_000, helloMs: 60 },
+    });
+    const coldFallbackKey = await coldDegraded.key(() =>
+      globalThis.crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]),
+    );
+    await coldDegraded.put(await sealTestItem(coldFallbackKey, "personal", "notes/draft", "c1", { n: "cold-degraded" }));
+    coldDegraded.close();
+    releaseColdFrozen();
+    await vi.waitFor(() => expect(world.locks.held(`pol-opfs-lock:${dbCold}`)).toBe(false));
+
+    const coldRecovered = openDataDb("auto", dbCold, { space: "personal", opfs: world.auxEnv(new Page()) });
+    const coldRecKey = await coldRecovered.key(() => {
+      throw new Error("cold recovery must keep OPFS AES key");
+    });
+    expect(await unsealTestMap(coldRecKey, "personal", await coldRecovered.load())).toEqual({
+      c1: "cold-degraded",
+    });
+    await coldRecovered.closeAsync();
+    await vi.waitFor(() => expect(world.auxOpen(dbCold)).toBe(0));
+
+    world.unsupported = true;
+    const permData = openDataDb("auto", "pol-data:did:zu:perm:personal", { space: "personal", opfs: world.auxEnv(new Page()) });
+    await permData.key(() => globalThis.crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]));
+    expect(permData.degraded()).toBe(false);
+    await permData.closeAsync();
+    world.unsupported = false;
+  } finally {
+    vi.unstubAllGlobals();
+    world.dispose();
+  }
+});
+
+test("openFileDb('auto') reconciles degraded pending-blob writes into OpfsFileDb on recovery and cleans IDB", async () => {
+  const world = await opfsWorld();
+  vi.stubGlobal("indexedDB", world.idb);
+  try {
+    const dbName = "pol-files:did:zu:ernest";
+    const opfsBytes = utf8("from-opfs");
+    const opfsFile: StoredFile = {
+      cid: blobRef(opfsBytes, "text/plain").ref.toString(),
+      size: opfsBytes.byteLength,
+      type: "text/plain",
+      sentOrigins: ["https://city.one"],
+    };
+
+    const tab1 = openFileDb("auto", dbName, { opfs: world.auxEnv(new Page()) });
+    await tab1.put(opfsFile, opfsBytes);
+    expect(world.idb.has(dbName)).toBe(false);
+    tab1.close();
+    await vi.waitFor(() => expect(world.auxOpen(dbName)).toBe(0));
+
+    let releaseFrozen!: () => void;
+    void world.locks.request(
+      `pol-opfs-lock:${dbName}`,
+      {},
+      () =>
+        new Promise<void>((r) => {
+          releaseFrozen = r;
+        }),
+    );
+    await vi.waitFor(() => expect(world.locks.held(`pol-opfs-lock:${dbName}`)).toBe(true));
+
+    const degraded = openFileDb("auto", dbName, {
+      opfs: { ...world.auxEnv(new Page()), startMs: 10_000, helloMs: 60 },
+    });
+    const degBytes = utf8("pending-during-failover");
+    const degFile: StoredFile = {
+      cid: blobRef(degBytes, "text/plain").ref.toString(),
+      size: degBytes.byteLength,
+      type: "text/plain",
+      delivery: "pending",
+      queued: 500,
+      targetOrigins: ["https://city.one"],
+    };
+    await degraded.put(degFile, degBytes);
+    const updatedDegFile: StoredFile = { ...degFile, queued: 450, targetOrigins: ["https://city.one", "https://city.two"] };
+    await degraded.update(updatedDegFile);
+    expect(degraded.degraded()).toBe(true);
+    expect(await degraded.load()).toEqual([updatedDegFile]);
+    expect(await degraded.file("__idb_dirty__")).toBeUndefined();
+    await degraded.closeAsync();
+    releaseFrozen();
+    await vi.waitFor(() => expect(world.locks.held(`pol-opfs-lock:${dbName}`)).toBe(false));
+
+    const recovered = openFileDb("auto", dbName, { opfs: world.auxEnv(new Page()) });
+    const recoveredFiles = await recovered.load();
+    expect(recovered.degraded()).toBe(false);
+    expect(recoveredFiles.map((f) => f.cid).sort()).toEqual([opfsFile.cid, degFile.cid].sort());
+    expect(await recovered.bytes(degFile.cid)).toEqual(degBytes);
+    expect(await recovered.file(degFile.cid)).toEqual(updatedDegFile);
+    await recovered.closeAsync();
+    await vi.waitFor(() => expect(world.auxOpen(dbName)).toBe(0));
+
+    const idbCheck = new IndexedFileDb(dbName);
+    expect(await idbCheck.load()).toEqual([]);
+    expect(await idbCheck.bytes(degFile.cid)).toBeUndefined();
+    idbCheck.close();
+
+    const dbStale = "pol-files:did:zu:stale";
+    const stalePage = new Page();
+    const staleTab = openFileDb("auto", dbStale, { opfs: world.auxEnv(stalePage) });
+    const b1 = utf8("file-1");
+    const f1: StoredFile = { cid: blobRef(b1, "text/plain").ref.toString(), size: b1.byteLength, type: "text/plain" };
+    await staleTab.put(f1, b1);
+    const watched: string[] = [];
+    const unwatch = staleTab.watch((cid) => watched.push(cid));
+
+    stalePage.hidden = true;
+    const deg2 = openFileDb("auto", dbStale, {
+      opfs: { ...world.auxEnv(new Page()), startMs: 10_000, helloMs: 60 },
+    });
+    const b2 = utf8("file-2-pending");
+    const f2: StoredFile = {
+      cid: blobRef(b2, "text/plain").ref.toString(),
+      size: b2.byteLength,
+      type: "text/plain",
+      delivery: "pending",
+      queued: 600,
+    };
+    await deg2.put(f2, b2);
+    deg2.close();
+
+    stalePage.hidden = false;
+    const staleLoaded = await staleTab.load();
+    expect(staleLoaded.map((f) => f.cid).sort()).toEqual([f1.cid, f2.cid].sort());
+    expect(await staleTab.bytes(f2.cid)).toEqual(b2);
+    expect(watched).toContain(f2.cid);
+    unwatch();
+    await staleTab.closeAsync();
+    await vi.waitFor(() => expect(world.auxOpen(dbStale)).toBe(0));
+
+    world.unsupported = true;
+    const permFiles = openFileDb("auto", "pol-files:did:zu:perm", { opfs: world.auxEnv(new Page()) });
+    expect(await permFiles.load()).toEqual([]);
+    expect(permFiles.degraded()).toBe(false);
+    await permFiles.closeAsync();
+    world.unsupported = false;
   } finally {
     vi.unstubAllGlobals();
     world.dispose();

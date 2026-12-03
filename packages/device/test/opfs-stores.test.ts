@@ -5,6 +5,7 @@ import { blobRef, decode, encode, type KeptDid, randomRotationSecret, randomSecr
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 import {
+  type DataDb,
   DataService,
   type DataSpaceHandle,
   DID_DB,
@@ -30,7 +31,7 @@ import {
   type StoredFile,
 } from "../src/index.ts";
 import { FakeKeyRange } from "./fake-idb.ts";
-import { opfsWorld, Page, type World } from "./opfs-world.ts";
+import { opfsWorld, Page } from "./opfs-world.ts";
 import { ALICE, BOB } from "./rig.ts";
 
 const DAY_MS = 86_400_000;
@@ -66,7 +67,7 @@ function makeKeptDid(did: string, fetchedAt: number): KeptDid {
 }
 
 async function mountDataVisit(
-  db: ReturnType<typeof openDataDb>,
+  db: DataDb,
   space = "personal",
   name = `pol-data:${ALICE}`,
 ): Promise<{

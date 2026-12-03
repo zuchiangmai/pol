@@ -3,7 +3,7 @@ import { type Cell, cell, type Source } from "@pol/app-kit/source";
 import { field, fields } from "@pol/boot/config";
 import { type City, readCity } from "@pol/contract/city";
 import { identityOf, type KeyringKv } from "@pol/contract/identity";
-import { POD_ANCHOR_PREFIX, readPodAnchor, watchPodAccountChanges, writePodAnchor } from "@pol/contract/pod";
+import { broadcastPodAccountChange, POD_ANCHOR_PREFIX, readPodAnchor, watchPodAccountChanges, writePodAnchor } from "@pol/contract/pod";
 import type { FileService, LinkService, RecordClient } from "@pol/device";
 import type {} from "@pol/garden/device";
 import { domain } from "@pol/locale/words";
@@ -200,9 +200,15 @@ export class UiIdentityService extends Service {
       } catch {}
     };
     const save: Keys["save"] = async (held, activateAccount) => {
-      await rawSave(held, activateAccount);
+      const saved = this.readSavedAnchor(held.did);
+      const anchor = held.homeCity !== undefined ? held.homeCity : saved !== undefined ? saved : city.did !== "" ? city.did : undefined;
+      this.writeSavedAnchor(held.did, anchor);
+      await rawSave(anchor !== undefined && held.homeCity === undefined ? { ...held, homeCity: anchor } : held, activateAccount);
       if (activateAccount !== false) this.writeHint("active", held.did);
       else if (this.readHint() === "empty") this.writeHint("signed-out");
+    };
+    const notifyActiveAccount = (did: string): void => {
+      broadcastPodAccountChange({ activeDid: did });
     };
     const activate: Keys["activate"] = async (did) => {
       const ok = await rawActivate(did);
@@ -257,15 +263,6 @@ export class UiIdentityService extends Service {
       };
     };
 
-    const readSavedAnchor = (did: string): string | undefined => this.readSavedAnchor(did);
-    const writeSavedAnchor = (did: string, anchor: string | undefined): void => this.writeSavedAnchor(did, anchor);
-    const personSave: Keys["save"] = async (held, activateAccount) => {
-      const saved = readSavedAnchor(held.did);
-      const anchor = held.homeCity !== undefined ? held.homeCity : saved !== undefined ? saved : city.did !== "" ? city.did : undefined;
-      writeSavedAnchor(held.did, anchor);
-      await save(anchor !== undefined && held.homeCity === undefined ? { ...held, homeCity: anchor } : held, activateAccount);
-    };
-
     const profile = profileModel({
       did: () => ctx.get("keys")?.did(),
       city: () => city.did,
@@ -285,7 +282,7 @@ export class UiIdentityService extends Service {
       load,
       get,
       list,
-      save: personSave,
+      save,
       note: (did, info) => note(did, city.did !== "" ? { city: city.did, ...info } : info),
       activate,
       deactivate,
@@ -298,6 +295,19 @@ export class UiIdentityService extends Service {
       left: () => this.leave(),
     });
     const person = this.person;
+
+    const commitActiveIdentity = async (held: Held): Promise<void> => {
+      await save(held);
+      unlockIfCompatible(held.did, held.secret, held.vault, held.recoveryAge);
+      if (ctx.get("keys")?.did() === held.did) {
+        void ctx
+          .get("pod")
+          ?.syncKeychain()
+          .catch(() => undefined);
+      }
+      await person.readKeys();
+      notifyActiveAccount(held.did);
+    };
 
     const postRecords = async (body: Uint8Array): Promise<Uint8Array> => {
       const link = ctx.get("link") as LinkService | undefined;
@@ -323,6 +333,7 @@ export class UiIdentityService extends Service {
     this.create = createModel({
       load,
       save,
+      committed: notifyActiveAccount,
       person,
       garden: () => ctx.get("garden"),
       write: () => {
@@ -343,7 +354,7 @@ export class UiIdentityService extends Service {
       const keysSvc = ctx.get("keys");
       const activeRing = keysSvc?.did() === current.did ? keysSvc.vaultKeyring?.() : undefined;
       const vault = activeRing ? encodeVaultKeyring(activeRing) : current.vault;
-      const saved = readSavedAnchor(current.did);
+      const saved = this.readSavedAnchor(current.did);
       const homeCity =
         saved !== undefined ? saved : current.homeCity !== undefined ? current.homeCity : city.did !== "" ? city.did : undefined;
       return {
@@ -365,23 +376,12 @@ export class UiIdentityService extends Service {
     const acceptKeyBytes = async (bytes: Uint8Array, expectedDid?: string): Promise<string | undefined> => {
       const msg = readKeyMessage(bytes, expectedDid);
       if (!msg || !(await keyBelongs(msg, isCurrentZuKey))) return undefined;
-      const saved = readSavedAnchor(msg.did);
-      const anchor = msg.home ?? (saved !== undefined ? saved : city.did !== "" ? city.did : undefined);
-      writeSavedAnchor(msg.did, anchor);
-      await save({
+      await commitActiveIdentity({
         did: msg.did,
         secret: msg.key,
-        ...(anchor !== undefined ? { homeCity: anchor } : {}),
+        ...(msg.home !== undefined ? { homeCity: msg.home } : {}),
         ...(msg.vault !== undefined ? { vault: msg.vault } : {}),
       });
-      unlockIfCompatible(msg.did, msg.key, msg.vault);
-      if (ctx.get("keys")?.did() === msg.did) {
-        void ctx
-          .get("pod")
-          ?.syncKeychain()
-          .catch(() => undefined);
-      }
-      await person.readKeys();
       return msg.did;
     };
 
@@ -488,20 +488,7 @@ export class UiIdentityService extends Service {
       submit,
       resolveName: async (handle) =>
         handle.includes(".") ? resolveHandle(handle, { fetch: handleFetch, dev }) : ((await ctx.get("garden")?.find(handle)) ?? undefined),
-      keep: async (held) => {
-        const saved = readSavedAnchor(held.did);
-        const anchor = held.homeCity !== undefined ? held.homeCity : saved !== undefined ? saved : city.did !== "" ? city.did : undefined;
-        writeSavedAnchor(held.did, anchor);
-        await save(anchor !== undefined && held.homeCity === undefined ? { ...held, homeCity: anchor } : held);
-        unlockIfCompatible(held.did, held.secret, held.vault, held.recoveryAge);
-        if (ctx.get("keys")?.did() === held.did) {
-          void ctx
-            .get("pod")
-            ?.syncKeychain()
-            .catch(() => undefined);
-        }
-        await person.readKeys();
-      },
+      keep: (held) => commitActiveIdentity(held),
     });
 
     ctx.on("pod/anchor", (anchor) => {
@@ -544,7 +531,7 @@ export class UiIdentityService extends Service {
       "ui-identity.account-sync",
     );
 
-    this.m.upgrading = upgradeSteps(ctx, { city: city.did, directory, resolver, save: personSave, readKeys: () => person.readKeys() });
+    this.m.upgrading = upgradeSteps(ctx, { city: city.did, directory, resolver, commit: commitActiveIdentity });
     lendRecoveryKey(ctx, load, get);
   }
 

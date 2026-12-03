@@ -41,6 +41,7 @@ const HELD_MS = 500;
 export interface CreateEnv {
   readonly load: () => Promise<Held | undefined>;
   readonly save: (held: Held) => Promise<void>;
+  readonly committed?: ((did: string) => void) | undefined;
   readonly person: Pick<PersonModel, "refresh" | "readKeys" | "person">;
   /** The city's names (ctx.garden); undefined without the garden row. */
   readonly garden: () =>
@@ -195,6 +196,7 @@ export function createModel(env: CreateEnv): CreateModel {
       const { directory, dev, host } = env.config;
       const nick = cleanNickname(nickname);
       let createdDid: string | undefined;
+      let notified = false;
       try {
         let me = await currentUnnamed(adding);
         if (!me) {
@@ -235,6 +237,8 @@ export function createModel(env: CreateEnv): CreateModel {
           const booted = env.bootedDid?.();
           if (booted === undefined || booted === did) env.unlock(did, secret, vault);
           await env.person.readKeys();
+          env.committed?.(did);
+          notified = true;
         }
         progress?.("name");
         const booted = env.bootedDid?.();
@@ -267,6 +271,7 @@ export function createModel(env: CreateEnv): CreateModel {
         });
         pendingAddDid = undefined;
         await env.person.refresh();
+        if (!notified) env.committed?.(me.did);
         return next();
       } catch (err) {
         const current = await env.load();
