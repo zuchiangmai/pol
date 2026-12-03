@@ -158,7 +158,19 @@ export function DonePage(props: JoinProps): ReactNode {
   const city = useCity((c) => c.did);
   const here = useCity((c) => standingWord(c, t));
   const resident = useCity((c) => c.resident);
-  if (!person) return null;
+  if (!person) {
+    return (
+      <IdentityPage
+        title={t("注册")}
+        renderFactorySlot={renderFactorySlot}
+        usePanelInfo={usePanelInfo}
+        back={back}
+        onStepBack={() => leave()}
+      >
+        {null}
+      </IdentityPage>
+    );
+  }
   const name = person.nickname || person.name || person.handle || "";
   const subLine =
     person.nickname && person.name ? `@${person.name}` : (person.handle ?? `${person.did.slice(0, 12)}…${person.did.slice(-6)}`);
