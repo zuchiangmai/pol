@@ -90,7 +90,12 @@ const PROBE: CallRequest = {
 };
 
 export function createAiService(d: AiDeps): AiService {
-  const count = async (u: Turn["usage"]) => {
+  let counting: Promise<void> = Promise.resolve();
+  const count = (u: Turn["usage"]): Promise<void> => {
+    counting = counting.then(() => add(u)).catch(() => {});
+    return counting;
+  };
+  const add = async (u: Turn["usage"]) => {
     if (!u) return;
     const month = monthOf(d.now());
     const was = (await d.scratch.get(K_USAGE)) as AiUsage | undefined;
@@ -222,25 +227,33 @@ export function createAiService(d: AiDeps): AiService {
         }
       };
       o.onSending?.();
+      const cutOff = (e: unknown) => e instanceof AiError && e.message === `http: ${CUT_OFF}`;
+      const halves = async (list: readonly ReadPage[], first: number): Promise<Extracted[]> => {
+        const half = Math.ceil(list.length / 2);
+        return [...(await span(list.slice(0, half), first)), ...(await span(list.slice(half), first + half))];
+      };
       const span = async (list: readonly ReadPage[], first: number): Promise<Extracted[]> => {
+        const texts = list.map((p) => ("text" in p ? p.text : null));
         let got: Extracted;
         try {
           got = await once(list, first);
         } catch (e) {
-          if (!(e instanceof AiError && e.message === `http: ${CUT_OFF}`) || list.length < 2) throw e;
-          const half = Math.ceil(list.length / 2);
-          return [...(await span(list.slice(0, half), first)), ...(await span(list.slice(half), first + half))];
+          if (!cutOff(e) || list.length < 2) throw e;
+          return halves(list, first);
         }
         let n = 0;
-        const turned = list.map((p) => ("img" in p ? { img: turnImg(p.img, got.turns[n++] ?? 0) } : p));
-        const final = turned.some((p, i) => p !== list[i]) ? await once(turned, first) : got;
-        return [
-          markUnverified(
-            final,
-            list.map((p) => ("text" in p ? p.text : null)),
-            first,
-          ),
-        ];
+        const turned = list.map((p) => {
+          if (!("img" in p)) return p;
+          const img = turnImg(p.img, got.turns[n++] ?? 0);
+          return img === p.img ? p : { img };
+        });
+        if (!turned.some((p, i) => p !== list[i])) return [markUnverified(got, texts, first)];
+        try {
+          return [markUnverified(await once(turned, first), texts, first)];
+        } catch (e) {
+          if (!cutOff(e) || list.length < 2) throw e;
+          return halves(turned, first);
+        }
       };
       return mergeExtracts(await span(pages, 1));
     },
@@ -251,6 +264,7 @@ export function createAiService(d: AiDeps): AiService {
       return batched(asks, o.signal, checkRequest, readChecks);
     },
     async usage() {
+      await counting;
       const month = monthOf(d.now());
       const v = (await d.scratch.get(K_USAGE)) as AiUsage | undefined;
       return v && v.month === month ? v : { month, prompt: 0, completion: 0, cost: 0, calls: 0 };

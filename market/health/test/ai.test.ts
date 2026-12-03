@@ -945,6 +945,40 @@ describe("the AI service: key and per-device switches (§5.1)", () => {
     expect(got.items[0]?.v).toBe(5.47);
   });
 
+  it("a read of turned photos that is cut off is split in halves like a first read", async () => {
+    const counts: number[] = [];
+    const r = rig({
+      complete: async (_k, req) => {
+        if (req.response_format === undefined)
+          return { turn: turn({ toolCalls: [{ id: "1", name: "ping", args: "{}" }] }), receipt: OK, info: INFO };
+        const images = JSON.stringify(req.messages).split("data:image/jpeg").length - 1;
+        counts.push(images);
+        const first = counts.length === 1;
+        const content = JSON.stringify({
+          turn: Array(images).fill(first ? "right" : "up"),
+          report_date: null,
+          lab: null,
+          items: [],
+          text: "",
+        });
+        return { turn: turn({ content, finish: !first && images > 1 ? "length" : "stop" }), receipt: OK, info: INFO };
+      },
+    });
+    await r.s.saveKey("k-123456");
+    const img = () => ({ img: { data: new Uint8ClampedArray(2 * 3 * 4), width: 2, height: 3 } });
+    await r.s.read([img(), img()]);
+    expect(counts).toEqual([2, 2, 1, 1]);
+  });
+
+  it("calls finished together are all counted", async () => {
+    const r = rig();
+    await r.s.saveKey("k-123456");
+    const before = (await r.s.usage())?.calls ?? 0;
+    await Promise.all([r.s.call({ messages: [] }), r.s.call({ messages: [] }), r.s.call({ messages: [] })]);
+    await r.s.usage();
+    expect(((await r.s.usage())?.calls ?? 0) - before).toBe(3);
+  });
+
   it("offline: reads a report in one call, splits it in halves only when the answer is cut off, and marks values not in the PDF text", async () => {
     vi.stubGlobal("fetch", async () => Promise.reject(new TypeError("offline")));
     try {
