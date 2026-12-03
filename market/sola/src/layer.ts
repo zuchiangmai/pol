@@ -22,6 +22,7 @@ import {
   FROM,
   NO_EVENT,
   SERVICE_MISSING,
+  type SolaAccount,
   type SolaAccountRow,
   type SolaBind,
   type SolaCity,
@@ -323,7 +324,7 @@ interface Read {
 interface Login {
   readonly on: boolean;
   readonly broken: boolean;
-  readonly account: { readonly id: string; readonly name: string } | null;
+  readonly account: SolaAccount | null;
 }
 
 const NO_RULE: SolaRule = { rec: "", policy: "auto", kind: "other", venues: {}, names: {} };
@@ -505,7 +506,13 @@ export function layerOf(ctx: Ctx): LayerPart {
           const next: Login = {
             on: st.on === true,
             broken: st.broken === true,
-            account: a ? { id: String(a.id ?? ""), name: String(a.name ?? "") } : null,
+            account: a
+              ? {
+                  id: String(a.id ?? ""),
+                  name: String(a.name ?? ""),
+                  ...(typeof a.address === "string" && a.address !== "" ? { address: a.address } : {}),
+                }
+              : null,
           };
           if (!same(next, loginCell.getSnapshot())) loginCell.set(next);
         },
@@ -690,10 +697,17 @@ export function layerOf(ctx: Ctx): LayerPart {
 
   const stopRecords = records.subscribe(reload);
   const stopCity = ctx.city.source.subscribe(reload);
+  const stopServices = ctx.on?.("services/changed", (svcName) => {
+    if (svcName === "sola") {
+      askLogin = true;
+      reload();
+    }
+  });
   ctx.effect(
     () => () => {
       stopRecords();
       stopCity();
+      stopServices?.();
     },
     "sola.layer",
   );
@@ -935,6 +949,38 @@ export function layerOf(ctx: Ctx): LayerPart {
       await load();
     },
 
+    async connectWallet(c) {
+      const sola = mustServe();
+      mustManage(c);
+      const got = await sola.call("connect", {});
+      const a = got.account;
+      const account: SolaAccount | null = a
+        ? {
+            id: String(a.id ?? ""),
+            name: String(a.name ?? ""),
+            ...(typeof a.address === "string" && a.address !== "" ? { address: a.address } : {}),
+          }
+        : null;
+      loginCell.set({ on: true, broken: false, account });
+      const cur = bindOf(c.id);
+      if (cur && account) {
+        await Binds.put(ctx.store, {
+          key: "bind",
+          to: c.id,
+          body: {
+            group: cur.group.id,
+            on: true,
+            name: cur.group.name,
+            nickname: cur.group.nickname,
+            account: { id: account.id, name: account.name },
+            ...(cur.via ? { via: cur.via } : {}),
+          },
+        });
+      }
+      askLogin = true;
+      await load();
+      return { account };
+    },
     async requestCode(c, email) {
       const sola = mustServe();
       mustManage(c);

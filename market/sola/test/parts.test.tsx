@@ -17,6 +17,7 @@ vi.hoisted(() => {
 });
 
 const { answered, draw, faceOf, settle, unmount } = await import("./screens/draw.tsx");
+const { EmbassyChannels } = await import("../src/client/embassy.tsx");
 const { SolaPage } = await import("../src/client/page.tsx");
 const { PlaceVenue, ReviewRows, RowTag, TodayRows } = await import("../src/client/parts.tsx");
 const { EventOut, EventPromote } = await import("../src/client/promote.tsx");
@@ -46,54 +47,70 @@ const SENT: SolaStatus = {
   ...data.STATUS,
   events: { [data.TALK]: { state: "sent", id: "6", url: "https://sola.day/event/detail/6", at: data.NOW - 60_000 } },
 };
+const WALLET_STATUS: SolaStatus = {
+  ...data.STATUS,
+  account: { id: "9", name: "pol-7e5f4552", address: "0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf" },
+};
 
-test("策展's row tag and the section's list of sent events say where each stands; the policy goes to the model as a rule", async () => {
+test("策展 keeps operational event lists while 大使馆 centralizes machine account, group binding, rules, subscriptions, and host accounts", async () => {
   const asked: unknown[][] = [];
   const row = await draw(C(RowTag), faceOf(), { sub: data.PAST });
   expect(row.querySelector(".sl-tag")?.textContent).toBe("已发送");
   await unmount();
-  const box = await draw(C(Section), faceOf({}, undefined, asked), {
+
+  const curatePane = await draw(C(Section), faceOf({}, undefined, asked), {
     sub: "sola",
     place: "pane",
     city: data.CITY.id,
     base: `/curate/${data.CITY.id}`,
     item: "",
   });
-  expect(box.querySelector(".cu-head h2")?.textContent).toBe("Social Layer");
-  expect(box.querySelector(".sl-head b")?.textContent).toBe("Our City");
-  expect(box.querySelector(".sl-head .cu-tag")?.textContent).toBe("已连接");
-  expect(texts(box, ".cu-rows b")).toEqual(["城墙散步", "夜谈", "上周的课"]);
-  expect(texts(box, ".cu-rows .sl-st")).toEqual(["发送失败", "排队中", "已发送"]);
-  await press(box, ".sl-policy button", "逐场选择");
-  expect(asked).toEqual([["setRule", data.CITY, { policy: "pick" }]]);
+  expect(curatePane.querySelector(".cu-head h2")?.textContent).toBe("Social Layer");
+  expect(curatePane.querySelector(".cu-head a")?.getAttribute("href")).toBe("/embassy/channels");
+  expect(curatePane.querySelector(".sl-policy")).toBeNull();
+  expect(texts(curatePane, ".cu-rows b")).toEqual(["城墙散步", "夜谈", "上周的课"]);
+  expect(texts(curatePane, ".cu-rows .sl-st")).toEqual(["发送失败", "排队中", "已发送"]);
+  await unmount();
+
+  const embassy = await draw(
+    C(EmbassyChannels),
+    faceOf({ status: WALLET_STATUS, spaces: [{ id: "sp-1", name: "Hall A" }] }, undefined, asked),
+    {
+      sub: data.CITY.id,
+      city: data.CITY.id,
+      base: "/embassy",
+    },
+  );
+  expect(embassy.querySelector('[data-sola-embassy="account"] .sl-em-link')?.textContent).toBe("@pol-7e5f4552");
+  expect(embassy.querySelector('[data-sola-embassy="account"] .cu-tag.ok')?.textContent).toBe("自动续签中");
+  await press(embassy, ".sl-policy button", "逐场选择");
+  expect(asked).toContainEqual(["setRule", data.CITY, { policy: "pick" }]);
 });
 
-test("not connected: a coordinator is offered 连接, whose sheet asks for an email and then the code", async () => {
+test("not connected: 大使馆 generates a dedicated SIWE machine account in one click and opens the group picker", async () => {
   const asked: unknown[][] = [];
-  const box = await draw(C(Section), faceOf({ bound: false, status: null }, undefined, asked), {
+  const curateUnbound = await draw(C(Section), faceOf({ bound: false, follows: [], status: null }, undefined, asked), {
     sub: "sola",
     place: "pane",
     city: data.CITY.id,
     base: `/curate/${data.CITY.id}`,
     item: "",
   });
-  expect(box.querySelector(".sl-empty .cu-quiet")?.textContent).toBe("尚未连接 Social Layer");
-  await press(box, ".sl-coord button", "连接");
-  expect(document.querySelector(".ui-sheet-title")?.textContent).toBe("连接 Social Layer");
-  await press(document, ".ui-sheet button", "发送验证码");
-  expect(document.querySelector(".ui-sheet-error")?.textContent).toBe("邮箱格式不正确");
-  expect(asked).toEqual([]);
-  const input = document.querySelector(".ui-sheet input[type=email]") as HTMLInputElement;
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, " city@example.org ");
-    input.dispatchEvent(new Event("input", { bubbles: true }));
+  expect(curateUnbound.querySelector(".sl-empty .cu-quiet")?.textContent).toBe("尚未连接 Social Layer");
+  expect(curateUnbound.querySelector(".sl-empty a")?.getAttribute("href")).toBe("/embassy/channels");
+  await unmount();
+
+  const embassy = await draw(C(EmbassyChannels), faceOf({ bound: false, status: null }, undefined, asked), {
+    sub: data.CITY.id,
+    city: data.CITY.id,
+    base: "/embassy",
   });
-  await press(document, ".ui-sheet button", "发送验证码");
-  expect(asked).toEqual([["requestCode", data.CITY, "city@example.org"]]);
-  expect(document.querySelector(".ui-sheet-title")?.textContent).toBe("验证码");
+  await press(embassy, "[data-sola-wallet]", "生成机器账号");
+  expect(asked).toEqual([["connectWallet", data.CITY]]);
+  expect(document.querySelector(".ui-sheet-title")?.textContent).toBe("发送至的组");
 });
 
-test("the nav entry of 策展's section counts what failed; 大使馆's today says the login broke", async () => {
+test("the nav entry of 策展's section counts what failed; 大使馆's today links broken sign-in to /embassy/channels", async () => {
   const broken: SolaStatus = { ...data.STATUS, broken: true, events: { a: { state: "failed" }, b: { state: "failed" } } };
   const nav = await draw(C(Section), faceOf({ status: broken }), {
     sub: "",
@@ -115,7 +132,7 @@ test("the nav entry of 策展's section counts what failed; 大使馆's today sa
   await unmount();
   const today = await draw(C(TodayRows), faceOf({ status: broken }), { sub: data.CITY.id });
   expect(today.querySelector(".cu-today b")?.textContent).toBe("Social Layer 连接已断开");
-  expect(today.querySelector(".cu-today a")?.getAttribute("href")).toBe("/curate/sola");
+  expect(today.querySelector(".cu-today a")?.getAttribute("href")).toBe("/embassy/channels");
 });
 
 test("a part given a city the app did not read draws nothing", async () => {
@@ -174,11 +191,11 @@ test("the page saves the group and says a refusal; someone out of office reads o
 
 test("the page's words wrap: no style cuts an event's title with an ellipsis", () => {
   const css = readFileSync(join(import.meta.dirname, "../src/client/sola.css"), "utf8");
-  const page = css.slice(css.indexOf("Social Layer's own page"));
-  expect(page).not.toMatch(/text-overflow:\s*ellipsis|line-clamp|nowrap/);
+  const page = css.slice(css.indexOf(".sl-frame"));
+  expect(page.slice(0, page.indexOf(".sl-cu-head"))).not.toMatch(/text-overflow:\s*ellipsis|line-clamp|nowrap/);
 });
 
-test("in a closed city the page and the parts show the group, the rule and where each event stands, and nothing that changes them; reopened, it is back", async () => {
+test("in a closed city the page, 策展, and 大使馆 show standing state and nothing that changes settings; reopened, controls return", async () => {
   const open: CityNow = { did: data.CITY.id, name: data.CITY.name, loaded: true, resident: true, roles: [] };
   const city = cell<CityNow>({ ...open, closed: data.NOW });
   const useCity = hookOf(city);
@@ -216,14 +233,19 @@ test("in a closed city the page and the parts show the group, the rule and where
     item: "",
     useCity,
   });
-  expect(pane.querySelector(".sl-head b")?.textContent).toBe("Our City");
-  expect(pane.querySelector(".sl-head button, .sl-policy")).toBeNull();
-  expect(texts(pane, ".sl-head .cu-to")).toEqual(["这座城已关闭，不能再更改发送设置。"]);
   expect(texts(pane, ".cu-rows .sl-st")).toContain("发送失败");
   expect(texts(pane, ".cu-rows button")).not.toContain("重试");
   await press(pane, '[role="tab"]', "收入");
-  expect(texts(pane, ".cu-card h3 button")).toEqual([]);
   expect(pane.querySelector(".sl-from")?.textContent).toBe("这座城已关闭，不能再收入活动。");
+
+  const embassy = await draw(C(EmbassyChannels), faceOf({ status: failed }), {
+    sub: data.CITY.id,
+    city: data.CITY.id,
+    base: "/embassy",
+    useCity,
+  });
+  expect(embassy.querySelector("[data-sola-wallet], [data-sola-regroup], [data-sola-unbind], .sl-policy")).toBeNull();
+  expect(texts(embassy, '[data-sola-embassy="follows"] h3 button')).toEqual([]);
 
   const today = await draw(C(TodayRows), faceOf({ status: failed }), { sub: data.CITY.id, useCity });
   expect(texts(today, ".cu-today b")).toEqual(["1 场未发送至 Social Layer"]);
@@ -234,7 +256,7 @@ test("in a closed city the page and the parts show the group, the rule and where
   expect(review.querySelector('[role="switch"]')).not.toBeNull();
   expect(row.querySelector(".sl-acts button")?.textContent).toBe("立即重试");
   expect(own.querySelector('[role="switch"]')?.hasAttribute("disabled")).toBe(false);
-  expect(texts(pane, ".cu-card h3 button")).toEqual(["订阅"]);
+  expect(texts(embassy, '[data-sola-embassy="follows"] h3 button')).toEqual(["订阅"]);
   expect(texts(today, ".cu-today b")).toEqual(["Social Layer 连接已断开"]);
 });
 

@@ -4,10 +4,11 @@ import type { NameService } from "@pol/names";
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import type { SolaRemote } from "../model.ts";
+import { EmbassyChannels } from "./embassy.tsx";
 import type { Names, SolaFace } from "./face.ts";
 import { event, reader } from "./lib/remote.ts";
 import { SolaPage } from "./page.tsx";
-import { NewLine, PlaceVenue, ReviewRows, RowTag, TodayRows } from "./parts.tsx";
+import { NewLine, ReviewRows, RowTag, TodayRows } from "./parts.tsx";
 import { EventOut, EventPromote } from "./promote.tsx";
 import { Section } from "./section.tsx";
 import { solaStore } from "./store.ts";
@@ -35,6 +36,7 @@ export function apply(ctx: Context): void {
       autoOff: model.autoOff,
       linkAccount: model.linkAccount,
       unlinkAccount: model.unlinkAccount,
+      connectWallet: model.connectWallet,
       requestCode: model.requestCode,
       login: model.login,
       logout: model.logout,
@@ -82,9 +84,18 @@ export function apply(ctx: Context): void {
         return false;
       }
     },
+    async copy(text) {
+      try {
+        await globalThis.navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        return false;
+      }
+    },
   };
   const store = solaStore();
   const sectionStore = solaStore();
+  const channelsStore = solaStore();
   ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "sola", locale: "sola", store, inject: () => face }, SolaPage));
 
   ctx.slots.inject("events.out", () =>
@@ -102,13 +113,16 @@ export function apply(ctx: Context): void {
   ctx.slots.inject("curate.row", () =>
     ctx.slots.register({ name: "curate.row", id: "sola", order: 0, locale: "sola", inject: () => face }, RowTag),
   );
-  ctx.slots.inject("curate.place", () =>
-    ctx.slots.register({ name: "curate.place", id: "sola", order: 0, locale: "sola", inject: () => face }, PlaceVenue),
-  );
   ctx.slots.inject("curate.section", () =>
     ctx.slots.register({ name: "curate.section", id: "sola", order: 0, locale: "sola", store: sectionStore, inject: () => face }, Section),
   );
   ctx.slots.inject("embassy.today", () =>
     ctx.slots.register({ name: "embassy.today", id: "sola", order: 0, locale: "sola", inject: () => face }, TodayRows),
+  );
+  ctx.slots.inject("embassy.channels", () =>
+    ctx.slots.register(
+      { name: "embassy.channels", id: "sola", order: 0, locale: "sola", store: channelsStore, inject: () => face },
+      EmbassyChannels,
+    ),
   );
 }

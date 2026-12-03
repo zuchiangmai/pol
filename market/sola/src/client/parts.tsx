@@ -282,8 +282,8 @@ export function TodayRows({ sub, useLayer, useNow, useCity, t }: SolaProps): Rea
             <b>{t("Social Layer 连接已断开")}</b>
             <span className="m">{t("协调者重新连接后继续发送")}</span>
           </span>
-          <a className="cu-b sm primary" href={href}>
-            {t("重新连接")}
+          <a className="cu-b sm primary" href="/embassy/channels">
+            {t("前往配置")}
           </a>
         </div>
       ) : null}

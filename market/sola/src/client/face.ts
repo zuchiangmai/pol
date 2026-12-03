@@ -25,6 +25,7 @@ type Acts = Pick<
   | "autoOff"
   | "linkAccount"
   | "unlinkAccount"
+  | "connectWallet"
   | "requestCode"
   | "login"
   | "logout"
@@ -63,6 +64,8 @@ export interface SolaFace extends Acts {
   readonly host: string;
   /** Whether an address is one of this page's. */
   ours(url: string): boolean;
+  /** Copies text to the clipboard; returns whether it succeeded. */
+  copy(text: string): Promise<boolean>;
 }
 
 /** What a registration of Social Layer's is given: the standard kit, the owner's `sub`, the face and `t`. */

@@ -418,6 +418,12 @@ interface EmbassyAppsOwner {
   readonly sub: "apps";
 }
 
+interface EmbassyChannelsOwner {
+  readonly sub: string;
+  readonly city: string;
+  readonly base: string;
+}
+
 /**
  * The places 大使馆 leaves, as dsh's SlotMap names a slot (dsh's SlotMap can be merged into only from @pol/ui, so
  * they are named here): each a list on the root's scope, with the owner props above.
@@ -425,11 +431,13 @@ interface EmbassyAppsOwner {
 export interface EmbassyPlaces {
   "embassy.today": { kind: "list"; scope: "root"; owner: EmbassyTodayOwner };
   "embassy.apps": { kind: "list"; scope: "root"; owner: EmbassyAppsOwner };
+  "embassy.channels": { kind: "list"; scope: "root"; owner: EmbassyChannelsOwner };
 }
 
 declare module "../../../packages/ui/node_modules/@deepseek-ai/dsh-client-ui-slots/lib/types/index.js" {
   interface SlotMap {
     "embassy.today": { kind: "list"; scope: "root"; owner: EmbassyTodayOwner };
     "embassy.apps": { kind: "list"; scope: "root"; owner: EmbassyAppsOwner };
+    "embassy.channels": { kind: "list"; scope: "root"; owner: EmbassyChannelsOwner };
   }
 }

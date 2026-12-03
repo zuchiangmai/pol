@@ -4,15 +4,20 @@ import { join } from "node:path";
 import { SvcFailure } from "@pol/host";
 import { ProviderError, type Who } from "@pol/svc-kit";
 import {
+  buildSiweMessage,
   Config,
   type CredentialStore,
   type Credentials,
+  defaultWalletHandle,
   fileCredentials,
+  jwtExpMs,
   type SolaApi,
   type SolaOptions,
+  signSiweMessage,
   solaApi,
   solaEvent,
   solaProvider,
+  walletAddress,
 } from "@pol/svc-sola";
 import { afterEach, beforeEach, expect, test } from "vitest";
 
@@ -309,4 +314,153 @@ test("solaApi.place calls POST /places and eventOf captures venueId", async () =
   expect(seen[0]).toEqual({ method: "POST", url: "https://api.sola.day/api/v1/places", body: { place: { name: "Rooftop" } } });
   const list = await api.list({ group: "3579" });
   expect(list[0]).toMatchObject({ id: "5", place: "4Seas Lounge", venueId: "12" });
+});
+
+function makeJwt(userId: string, expSec: number): string {
+  const hdr = Buffer.from(JSON.stringify({ alg: "HS256" })).toString("base64url");
+  const pay = Buffer.from(JSON.stringify({ user_id: userId, exp: expSec })).toString("base64url");
+  return `${hdr}.${pay}.sig`;
+}
+
+test("SIWE wallet connect creates a named machine account, keeps the private key secret, and auto-renews near expiry or on 401", async () => {
+  const fixedKey = `${"00".repeat(31)}01`;
+  expect(walletAddress(fixedKey)).toBe("0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf");
+
+  let clock = Date.UTC(2026, 11, 3, 6, 0, 0);
+  let nonces = 0;
+  let verifyCount = 0;
+  let assignedHandle = "";
+  let failFirstCreate401 = false;
+  const pushedTokens: string[] = [];
+
+  const base = fakeApi();
+  const api: SolaApi = {
+    ...base,
+    async nonce() {
+      nonces += 1;
+      return `nonce-${nonces}`;
+    },
+    async verifyWallet(message, signature) {
+      verifyCount += 1;
+      expect(message).toContain("sola.day wants you to sign in with your Ethereum account:");
+      expect(message).toContain("0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf");
+      expect(signature).toMatch(/^0x[0-9a-f]{130}$/);
+      const expSec = Math.floor((clock + 30 * 86_400_000) / 1000);
+      return {
+        token: makeJwt("bot-1", expSec),
+        account: { id: "bot-1", name: assignedHandle },
+      };
+    },
+    async ensureHandle(_token, handle, nickname) {
+      assignedHandle = handle;
+      expect(nickname).toBe("ZuChiangMai · Pol");
+      return { id: "bot-1", name: handle };
+    },
+    async create(token) {
+      pushedTokens.push(token);
+      if (failFirstCreate401) {
+        failFirstCreate401 = false;
+        throw new ProviderError("Social Layer", 401, "Unauthorized");
+      }
+      return { id: "999", status: "published" };
+    },
+  };
+
+  const credentials = memory();
+  const p = provider({
+    api,
+    credentials,
+    now: () => clock,
+    generateKey: () => fixedKey,
+    cityLabel: () => "ZuChiangMai",
+  });
+
+  expect(await words(p.call("connect", {}, { asker: ANA, to: CITY }))).toBe("deny");
+  const connected = await p.call("connect", {}, { asker: COORD, to: CITY });
+  const expectedHandle = defaultWalletHandle("0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf");
+  expect(connected).toEqual({
+    account: {
+      id: "bot-1",
+      name: expectedHandle,
+      address: "0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf",
+    },
+  });
+  expect(verifyCount).toBe(1);
+  expect(credentials.value?.walletKey).toBe(fixedKey);
+
+  const st = await p.call("state", {}, { asker: COORD, to: CITY });
+  expect(JSON.stringify(st)).not.toContain(fixedKey);
+  expect(JSON.stringify(st)).not.toContain(credentials.value?.token ?? "missing");
+  expect(st).toEqual({
+    on: true,
+    broken: false,
+    account: {
+      id: "bot-1",
+      name: expectedHandle,
+      address: "0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf",
+    },
+  });
+
+  const firstToken = credentials.value?.token ?? "";
+  expect(jwtExpMs(firstToken)).toBe(Math.floor((clock + 30 * 86_400_000) / 1000) * 1000);
+
+  clock += 26 * 86_400_000;
+  await p.call("push", { group: "3579", event }, { asker: CURATOR, to: CITY });
+  expect(verifyCount).toBe(2);
+  expect(pushedTokens.at(-1)).not.toBe(firstToken);
+
+  clock += 1_000;
+  failFirstCreate401 = true;
+  const before401Token = credentials.value?.token ?? "";
+  await p.call("push", { group: "3579", event }, { asker: CURATOR, to: CITY });
+  expect(verifyCount).toBe(3);
+  expect(pushedTokens.slice(-2)[0]).toBe(before401Token);
+  expect(pushedTokens.at(-1)).not.toBe(before401Token);
+  expect(credentials.value?.broken).toBe(false);
+});
+
+test("solaApi supports GET /auth/nonce, POST /auth/verify_wallet, and PATCH /users/me, and legacy expired JWTs report broken", async () => {
+  const seen: { method: string; url: string; auth: string | null; body: unknown }[] = [];
+  const expPast = Math.floor(Date.UTC(2026, 10, 14) / 1000);
+  const answers: unknown[] = [
+    { nonce: "abc123" },
+    { token: "wallet-jwt", user: { id: "u9", name: "" } },
+    { user: { id: "u9", name: "pol-7e5f4552" } },
+  ];
+  const fetcher = (async (url: string, init: RequestInit = {}) => {
+    seen.push({
+      method: init.method ?? "GET",
+      url,
+      auth: new Headers(init.headers).get("authorization"),
+      body: init.body ? JSON.parse(String(init.body)) : undefined,
+    });
+    return new Response(JSON.stringify(answers.shift() ?? {}));
+  }) as typeof fetch;
+  const api = solaApi("https://api.sola.day/api/v1", "https://sola.day", 1000, fetcher);
+  expect(await api.nonce?.()).toBe("abc123");
+  const msg = buildSiweMessage({
+    domain: "sola.day",
+    origin: "https://sola.day",
+    address: "0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf",
+    nonce: "abc123",
+    issuedAt: "2026-12-03T06:00:00Z",
+  });
+  const sig = signSiweMessage(msg, `${"00".repeat(31)}01`);
+  expect(await api.verifyWallet?.(msg, sig)).toEqual({ token: "wallet-jwt", account: { id: "u9", name: "" } });
+  expect(await api.ensureHandle?.("wallet-jwt", "pol-7e5f4552", "Pol")).toEqual({ id: "u9", name: "pol-7e5f4552" });
+  expect(seen.map((s) => [s.method, s.url])).toEqual([
+    ["GET", "https://api.sola.day/api/v1/auth/nonce"],
+    ["POST", "https://api.sola.day/api/v1/auth/verify_wallet"],
+    ["PATCH", "https://api.sola.day/api/v1/users/me"],
+  ]);
+
+  const credentials = memory();
+  credentials.write({ token: makeJwt("legacy-1", expPast), account: { id: "legacy-1", name: "4seas-admin" }, at: 0, broken: false });
+  const p = provider({ credentials, now: () => Date.UTC(2026, 11, 3) });
+  expect(await p.call("state", {}, { asker: COORD, to: CITY })).toEqual({
+    on: true,
+    broken: true,
+    account: { id: "legacy-1", name: "4seas-admin" },
+  });
+  expect(await words(p.call("push", { group: "1", event }, { asker: COORD, to: CITY }))).toBe("busy");
 });

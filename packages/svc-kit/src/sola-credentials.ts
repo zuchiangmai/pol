@@ -4,6 +4,7 @@ import { join } from "node:path";
 export interface Account {
   id: string;
   name: string;
+  address?: string;
 }
 
 /** What the host keeps about the city's account: in a file only the host reads. */
@@ -12,6 +13,10 @@ export interface Credentials {
   account: Account;
   at: number;
   broken: boolean;
+  /** Hex-encoded 32-byte secp256k1 private key for SIWE auto-renewal; absent on legacy email-code credentials. */
+  walletKey?: string;
+  /** JWT expiration timestamp in ms since 1970, when decoded from the token. */
+  exp?: number;
 }
 
 export interface CredentialStore {

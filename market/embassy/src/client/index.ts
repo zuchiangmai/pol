@@ -16,6 +16,7 @@ export const inject = ["slots", "model.embassy"];
 const PLACES: { readonly [K in keyof EmbassyPlaces]: { readonly kind: "list"; readonly scope: "root" } } = {
   "embassy.today": { kind: "list", scope: "root" },
   "embassy.apps": { kind: "list", scope: "root" },
+  "embassy.channels": { kind: "list", scope: "root" },
 };
 
 const SOCIAL_RETURN_KEYS = ["connected", "social_err", "platform"] as const;

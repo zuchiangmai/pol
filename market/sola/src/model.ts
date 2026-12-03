@@ -62,6 +62,7 @@ export interface SolaGroupRef {
 export interface SolaAccount {
   readonly id: string;
   readonly name: string;
+  readonly address?: string;
 }
 
 /** The group the city sends to, as the newest sola/bind by a coordinator says. */
@@ -388,6 +389,8 @@ export interface SolaModel {
   linkAccount(c: SolaCity, a: SolaAccountRow, who: string): Promise<void>;
   unlinkAccount(c: SolaCity, a: SolaAccountRow): Promise<void>;
 
+  /** sola/connect (a coordinator): creates or renews the city's dedicated Ethereum wallet account via SIWE. */
+  connectWallet(c: SolaCity): Promise<{ readonly account: SolaAccount | null }>;
   /** sola/code (a coordinator): Social Layer mails a code to `email`. */
   requestCode(c: SolaCity, email: string): Promise<void>;
   /** sola/login (a coordinator): the host trades the code for a login it keeps; answers the account. */

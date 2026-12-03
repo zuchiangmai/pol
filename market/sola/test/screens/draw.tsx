@@ -6,7 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 import type { SolaFace } from "../../src/client/face.ts";
 import { reader } from "../../src/client/lib/remote.ts";
 import { solaStore } from "../../src/client/store.ts";
-import type { SolaBoard, SolaEvent, SolaLayer, SolaPicks, SolaStatus } from "../../src/model.ts";
+import type { SolaBoard, SolaEvent, SolaFollow, SolaLayer, SolaPicks, SolaStatus } from "../../src/model.ts";
 import * as data from "./data.ts";
 
 /** Answers a fetch of Social Layer's public interface from the made-up data; anything else cannot be reached. */
@@ -24,6 +24,8 @@ export interface Shape {
   readonly picks?: Partial<SolaPicks>;
   readonly served?: boolean;
   readonly events?: Readonly<Record<string, Partial<SolaEvent>>>;
+  readonly follows?: readonly SolaFollow[];
+  readonly spaces?: readonly { readonly id: string; readonly name: string }[];
 }
 
 /** The layer the model would hand, over the made-up data. */
@@ -44,11 +46,12 @@ export function layerOf(shape: Shape = {}): SolaLayer {
     bind: shape.bound === false ? null : data.BIND,
     rule: data.RULE,
     picks,
-    follows: data.FOLLOWS,
+    follows: shape.follows ?? data.FOLLOWS,
     skips: data.SKIPS,
     autos: data.AUTOS,
     accounts: data.ACCOUNTS,
     status: shape.status === undefined ? data.STATUS : shape.status,
+    ...(shape.spaces ? { spaces: shape.spaces } : {}),
   };
 }
 
@@ -77,6 +80,9 @@ export function faceOf(shape: Shape = {}, board: SolaBoard = { may: true, served
     autoOff: note("autoOff"),
     linkAccount: note("linkAccount"),
     unlinkAccount: note("unlinkAccount"),
+    connectWallet: note("connectWallet", {
+      account: { id: "9", name: "pol-7e5f4552", address: "0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf" },
+    }),
     requestCode: note("requestCode"),
     login: note("login", { account: { id: "9", name: "city-account" } }),
     logout: note("logout"),
@@ -91,6 +97,7 @@ export function faceOf(shape: Shape = {}, board: SolaBoard = { may: true, served
         return false;
       }
     },
+    copy: note("copy", true),
   };
 }
 

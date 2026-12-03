@@ -22,6 +22,11 @@ function service() {
   let state: ValueMap = { on: true, broken: false, account: { id: "9", name: "city-account" } };
   const fake: FakeService = async (call, input) => {
     if (call === "state") return state;
+    if (call === "connect") {
+      const account = { id: "bot-9", name: "pol-7e5f4552", address: "0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf" };
+      state = { on: true, broken: false, account };
+      return { account };
+    }
     if (call === "code") return {};
     if (call === "login") {
       state = { on: true, broken: false, account: { id: "9", name: "city-account" } };
@@ -414,4 +419,30 @@ test("outgoing push preserves unmapped place, agenda, meeting link, backlink, an
   ]);
   const taken = device.records("ev/event").find((r) => r.header.key === "sola-888")?.body as ValueMap;
   expect(taken).toMatchObject({ space: "lounge", place: "一楼客厅", src: { venueId: "v9" } });
+});
+
+test("connectWallet switches a bound city onto a dedicated SIWE machine account, updates sola/bind, and reacts to services/changed", async () => {
+  const sl = service();
+  const device = city(ADA, ["coordinator"]);
+  const api = await layerOn(device);
+  expect(now(api).served).toBe(false);
+
+  device.serve("sola", sl.fake);
+  await settle();
+  expect(now(api).served).toBe(true);
+  expect(now(api).status).toMatchObject({ on: true, broken: false, account: { id: "9", name: "city-account" } });
+
+  const got = await api.connectWallet({ id: CITY });
+  expect(got).toEqual({
+    account: { id: "bot-9", name: "pol-7e5f4552", address: "0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf" },
+  });
+  expect(now(api).status?.account).toEqual({
+    id: "bot-9",
+    name: "pol-7e5f4552",
+    address: "0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf",
+  });
+  expect(now(api).bind?.account).toEqual({ id: "bot-9", name: "pol-7e5f4552" });
+
+  device.as(CY, ["curator"]);
+  await expect(api.connectWallet({ id: CITY })).rejects.toThrow("仅协调者可连接 Social Layer");
 });

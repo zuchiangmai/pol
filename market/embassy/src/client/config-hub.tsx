@@ -682,6 +682,7 @@ export function ChannelsPage({ desk }: { readonly desk: Desk }): ReactNode {
           </Card>
         </div>
       </div>
+      {props.renderSlot("embassy.channels", { sub: desk.c.id, city: desk.c.id, base })}
     </>
   );
 }
