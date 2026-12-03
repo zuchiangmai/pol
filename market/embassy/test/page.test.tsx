@@ -46,7 +46,7 @@ test("a coordinator's embassy opens on its overview: the shell's city bar, the r
   expect(box.querySelector(".em-todo")?.textContent).toContain("2 份入城申请");
   expect(box.querySelector(".em-todo")?.textContent).toContain("Soniox 密钥未配置");
   expect(box.querySelector(".em-todo")?.textContent).toContain("祖城：DeepSeek API 密钥无效");
-  expect(texts(box, ".em-rail .em-group-t")).toEqual(["人", "城", "主机", "记录"]);
+  expect(texts(box, ".em-rail .em-group-t")).toEqual(["人", "城", "配置", "记录"]);
   expect(texts(box, ".em-tabs .em-tl")).toEqual(["概览", "入城", "居民", "全部"]);
   expect(places).toContainEqual(["embassy.today", { sub: CITY }]);
 });
@@ -297,36 +297,35 @@ test("an old address opens where its page is now", async () => {
   expect((await draw({ sub: "did:zu:another" })).went).toEqual(["/embassy"]);
   await unmount();
   const { box } = await draw({ sub: `${CITY}/settings/keys` });
-  expect(box.querySelector(".em-head h2")?.textContent).toBe("服务与密钥");
-  expect(box.querySelector('.em-rail a[aria-current="page"]')?.textContent).toBe("服务与密钥");
+  expect(box.querySelector(".em-head h2")?.textContent).toBe("第三方服务");
+  expect(box.querySelector('.em-rail a[aria-current="page"]')?.textContent).toBe("第三方服务");
+  await unmount();
+  const cap = await draw({ sub: `${CITY}/foundations` });
+  expect(cap.box.querySelector(".em-head h2")?.textContent).toBe("能力与路由");
+  expect(cap.box.querySelector('.em-rail a[aria-current="page"]')?.textContent).toBe("能力与路由");
 });
 
-test("服务与密钥 shows OpenRouter, key origin and balance, host services, and clears a city key back to the host's", async () => {
-  const { box, asked } = await draw({ sub: `${CITY}/foundations` });
-  expect(box.querySelector('[data-key="openrouter"]')?.textContent).toContain("OpenRouter");
-  expect(box.querySelector('[data-key="openrouter"] [data-facts]')?.textContent).toContain("本城密钥 · gemini-image · 余额 USD 12.50");
-  expect(box.querySelector(".em-svcs")?.parentElement?.querySelector(".em-cnt")?.textContent).toBe("5 / 8");
-  expect(box.querySelector('[data-svc="art"] [role="switch"]')?.getAttribute("aria-checked")).toBe("true");
-  expect(box.querySelector('[data-svc="sola"] .em-tag')?.textContent).toBe("未启用");
-  expect(box.querySelector('[data-svc="shot"] [role="switch"]')?.getAttribute("aria-checked")).toBe("false");
-  await click(box.querySelector('[data-key="deepseek"] .em-b:not(.ghost)'));
+test("第三方服务 shows categorized providers, origin and balance, filters by category, and saves or clears credentials", async () => {
+  const { box, asked } = await draw({ sub: `${CITY}/providers` });
+  expect(box.querySelector('[data-provider="openrouter"]')?.textContent).toContain("OpenRouter");
+  expect(box.querySelector('[data-provider="openrouter"] [data-facts]')?.textContent).toContain("本城密钥 · 余额 USD 12.50");
+  await click(box.querySelector('[data-config-provider="deepseek"]'));
   await click((await sheet()).querySelector("[data-clear]"));
-  expect(asked).toEqual(["setKey deepseek "]);
+  expect(asked).toEqual(['setProviderCredentials deepseek {"key":""}']);
+
+  await click(button(box, ".em-chips .em-chip", "语音与音频"));
+  expect(box.querySelector('[data-provider="soniox"]')).not.toBeNull();
+  expect(box.querySelector('[data-provider="openrouter"]')).toBeNull();
 });
 
-test("服务与密钥 shows a row per social platform whose application credentials the host keeps, and its sheet hands them all over at once", async () => {
-  const { box, asked } = await draw({ sub: `${CITY}/foundations` });
-  expect(texts(box, "[data-app] b")).toEqual(["X", "Instagram", "Facebook", "Farcaster"]);
-  expect(box.querySelector('[data-app="x"] .em-tag')?.textContent).toBe("已配置");
-  expect(box.querySelector('[data-app="x"] [data-facts]')?.textContent).toBe("本城密钥");
-  expect(box.querySelector('[data-app="ins"] .em-tag')?.textContent).toBe("未配置");
-  expect(box.querySelector('[data-app="ins"] [data-facts]')).toBeNull();
-  expect(box.querySelector('[data-app="fb"] .em-tag')?.textContent).toBe("未配置");
-  expect(box.querySelector('[data-app="fb"] [data-facts]')).toBeNull();
-  expect(box.querySelector('[data-app="farcaster"] [data-facts]')?.textContent).toBe("主机密钥");
-  expect(box.querySelector("[data-app] [data-probe]")).toBeNull();
+test("第三方服务 supports multi-field OAuth apps and custom OpenAI-compatible endpoints", async () => {
+  const { box, asked } = await draw({ sub: `${CITY}/providers` });
+  expect(box.querySelector('[data-provider="x"] .em-tag[data-state]')?.textContent).toBe("可用");
+  expect(box.querySelector('[data-provider="x"] [data-facts]')?.textContent).toBe("本城密钥");
+  expect(box.querySelector('[data-provider="ins"] .em-tag[data-state]')?.textContent).toBe("未配置");
+  expect(box.querySelector('[data-provider="neynar"] [data-facts]')?.textContent).toBe("主机密钥");
 
-  await click(box.querySelector('[data-app="ins"] .em-b'));
+  await click(box.querySelector('[data-config-provider="ins"]'));
   let open = await sheet();
   const fill = async (part: string, text: string): Promise<void> => {
     const input = open.querySelector(`[data-part="${part}"] input`) as HTMLInputElement;
@@ -343,25 +342,45 @@ test("服务与密钥 shows a row per social platform whose application credenti
   expect(open.textContent).toContain("请先粘贴密钥");
   await fill("appSecret", "s3cret");
   await click(open.querySelector("[data-yes]"));
-  expect(asked).toEqual(['setAppKeys ins {"appId":"1234","appSecret":"s3cret"}']);
+  expect(asked).toEqual(['setProviderCredentials ins {"appId":"1234","appSecret":"s3cret"}']);
 
-  await click(box.querySelector('[data-app="fb"] .em-b'));
-  open = await sheet();
-  await fill("appId", "9876");
-  await fill("appSecret", "fb-s3cret");
-  await click(open.querySelector("[data-yes]"));
-  expect(asked.at(-1)).toBe('setAppKeys fb {"appId":"9876","appSecret":"fb-s3cret"}');
-
-  await click(box.querySelector('[data-app="x"] .em-b'));
+  await click(box.querySelector('[data-config-provider="x"]'));
   open = await sheet();
   await click(open.querySelector("[data-clear]"));
-  expect(asked.at(-1)).toBe('setAppKeys x {"clientId":"","clientSecret":""}');
+  expect(asked.at(-1)).toBe('setProviderCredentials x {"clientId":"","clientSecret":""}');
+
+  await click(box.querySelector("[data-add-custom]"));
+  open = await sheet();
+  const setVal = async (sel: string, text: string): Promise<void> => {
+    const input = open.querySelector(sel) as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, text);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+  await setVal("[data-custom-id]", "ollama-lan");
+  await setVal("[data-custom-label]", "城邦 Ollama");
+  await setVal("[data-custom-url]", "http://127.0.0.1:11434/v1");
+  await setVal("[data-custom-models]", "qwen3:32b, llama3.3");
+  await click(open.querySelector("[data-yes]"));
+  expect(asked.at(-1)).toBe(
+    'saveCustomProvider {"id":"ollama-lan","label":"城邦 Ollama","baseUrl":"http://127.0.0.1:11434/v1","models":["qwen3:32b","llama3.3"]}',
+  );
 });
 
-test("服务与密钥 shows no social rows to a host that runs none of the platforms", async () => {
-  const { box } = await draw({ sub: `${CITY}/foundations`, apps: {} });
-  expect(box.querySelector("[data-app]")).toBeNull();
-  expect(box.querySelector('[data-key="deepseek"]')).not.toBeNull();
+test("能力与路由 lets coordinators adjust multi-model routing slots", async () => {
+  const { box, asked } = await draw({ sub: `${CITY}/capabilities` });
+  expect(box.querySelector("[data-routes-summary]")?.textContent).toContain("主对话模型");
+  await click(box.querySelector("[data-edit-routes]"));
+  const open = await sheet();
+  const sel = open.querySelector('[data-route="main-provider"]') as HTMLSelectElement;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set?.call(sel, "openrouter");
+    sel.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await click(open.querySelector("[data-yes]"));
+  expect(asked[0]).toContain("setRoutes ");
+  expect(asked[0]).toContain('"provider":"openrouter"');
 });
 
 test("入城 and 逐个审核 render an applicant's self-introduction note and hide broken garden links when no handle exists", async () => {
@@ -386,16 +405,19 @@ test("入城 and 逐个审核 render an applicant's self-introduction note and h
 });
 
 test("主机服务: a service the operator offers has a switch, one it keeps has its state and says the operator decides it", async () => {
-  const { box } = await draw({ sub: `${CITY}/foundations` });
+  const { box } = await draw({ sub: `${CITY}/capabilities` });
   expect(texts(box, ".em-svcs li b")).toEqual([
     "AI",
     "语音转写",
+    "ZuTalk 实时字幕与额度",
     "纪念章绘制",
+    "回声多渠道检索",
     "链接预览",
     "网页截图",
     "地点提示",
-    "Social Layer",
     "社交发布",
+    "Social Layer",
+    "现场匿名通行",
   ]);
   const switched = [...box.querySelectorAll<HTMLElement>('.em-svcs [role="switch"]')].map((b) => [
     b.closest("li")?.dataset.svc,
@@ -463,14 +485,14 @@ test("主机服务: turning a service on is at once; turning one off asks first 
 });
 
 test("主机服务: a host that offers no switches shows every service's state, and a row being switched cannot be pressed again", async () => {
-  const fixed = await draw({ sub: `${CITY}/foundations`, switches: [] });
+  const fixed = await draw({ sub: `${CITY}/capabilities`, switches: [] });
   expect(fixed.box.querySelector('.em-svcs [role="switch"]')).toBeNull();
-  expect(texts(fixed.box, ".em-svcs [data-fixed]")).toHaveLength(8);
+  expect(texts(fixed.box, ".em-svcs [data-fixed]")).toHaveLength(11);
   expect(fixed.box.querySelector('[data-svc="ai"] .em-tag')?.textContent).toBe("已启用");
   expect(fixed.box.querySelector('[data-svc="social"] .em-tag')?.textContent).toBe("未启用");
   await unmount();
 
-  const busy = await draw({ sub: `${CITY}/foundations`, switching: new Set(["social"]) });
+  const busy = await draw({ sub: `${CITY}/capabilities`, switching: new Set(["social"]) });
   expect((busy.box.querySelector('[data-svc="social"] [role="switch"]') as HTMLButtonElement).disabled).toBe(true);
   expect((busy.box.querySelector('[data-svc="ai"] [role="switch"]') as HTMLButtonElement).disabled).toBe(false);
 });
@@ -519,10 +541,15 @@ test("in a closed city a coordinator sees every section as it stands and nothing
     await unmount();
   }
 
-  const foundations = await draw({ ...closed, sub: `${CITY}/foundations` });
+  const foundations = await draw({ ...closed, sub: `${CITY}/capabilities` });
   expect(foundations.box.querySelector("[data-switch]")).toBeNull();
-  expect(texts(foundations.box, ".em-keys button")).not.toContain("更换");
-  expect(texts(foundations.box, ".em-keys button")).not.toContain("配置");
+  expect(foundations.box.querySelector("[data-edit-routes]")).toBeNull();
+  await unmount();
+
+  const providers = await draw({ ...closed, sub: `${CITY}/providers` });
+  expect(providers.box.querySelector("[data-add-custom]")).toBeNull();
+  expect(texts(providers.box, ".em-keys button")).not.toContain("更换");
+  expect(texts(providers.box, ".em-keys button")).not.toContain("配置");
   await unmount();
 
   const inviter = await draw({ ...closed, me: data.CAL });
@@ -559,11 +586,11 @@ test("embassy routes omit redundant city DID and address residents by @handle or
   expect(byHandle.box.querySelector(".em-detail .em-who-big")?.textContent).toContain("林安");
 });
 
-test("服务与密钥 shows 城邦社交账号 when social is enabled, supports direct OAuth and one-time Connect Link, and assigns member permissions", async () => {
+test("账号与通道 shows 城邦社交账号, supports direct OAuth and one-time Connect Link, and assigns member permissions", async () => {
   const copied: string[] = [];
   const switches = data.SWITCHES.map((w) => (w.id === "social" ? { id: "social", on: true, by: data.ADA, at: data.NOW } : w));
   const { box, asked, went } = await draw({
-    sub: "foundations",
+    sub: "channels",
     services: [...data.SERVICES, "social"],
     switches,
     socialAccounts: [{ platform: "x", id: "x-org-1", handle: "zuchiangmai", name: "ZuChiangMai Official", broken: false }],

@@ -4,7 +4,8 @@ import { PageBar, Picture } from "@pol/ui-kit/page-bar";
 import { EmptyState, PageSkeleton } from "@pol/ui-kit/page-state";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { EmbassyCity } from "../model.ts";
-import { Charter, Coords, Foundations, Motions } from "./council.tsx";
+import { CapabilitiesPage, ChannelsPage, ProvidersPage } from "./config-hub.tsx";
+import { Charter, Coords, Motions } from "./council.tsx";
 import type { Desk, EmbassyProps, T } from "./face.ts";
 import { InviterHome } from "./inviter.tsx";
 import { isSteward } from "./lib/polis.ts";
@@ -46,8 +47,12 @@ const GROUPS = (t: T): readonly Group[] => [
     ],
   },
   {
-    title: t("主机", { $ctx: "大使馆导航的分组：本城主机上的服务和密钥" }),
-    items: [{ key: "foundations", icon: "key", label: t("服务与密钥", { $ctx: "大使馆的一区：本城主机上的 AI、转写服务和它们的密钥" }) }],
+    title: t("配置", { $ctx: "大使馆导航的分组：本城的能力开关、多模型路由、第三方服务商凭据与外部通道" }),
+    items: [
+      { key: "capabilities", icon: "sliders", label: t("能力与路由", { $ctx: "大使馆配置区：能力域开关与多模型路由策略" }) },
+      { key: "providers", icon: "key", label: t("第三方服务", { $ctx: "大使馆配置区：分类管理的第三方服务商凭据与自定义端点" }) },
+      { key: "channels", icon: "globe", label: t("账号与通道", { $ctx: "大使馆配置区：城邦社交账号绑定与外部活动同步通道" }) },
+    ],
   },
   {
     title: t("记录", { $ctx: "大使馆导航的分组：城志" }),
@@ -58,7 +63,7 @@ const INVITER = (t: T): readonly Section[] => [
   { key: "", icon: "link", label: t("邀请"), tab: true },
   { key: "charter", icon: "charter", label: t("城规"), tab: true },
 ];
-const SIDE = new Set(["council", "coords", "foundations", "charter", "settings", "allies"]);
+const SIDE = new Set(["council", "coords", "capabilities", "providers", "channels", "foundations", "charter", "settings", "allies"]);
 const ALL = "all";
 const GATE = new Set(["gate", "review", "invites", "visas", "links"]);
 const EVT: Readonly<Record<string, string>> = { events: "inbox", listed: "calendar", returned: "returned", places: "places" };
@@ -183,7 +188,14 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
     body = <AllSections groups={groups} href={href} badge={badgeOf} people={c.members.size} />;
   } else if (side) {
     groups = GROUPS(t);
-    nav = section === "settings" || section === "allies" ? "foundations" : section;
+    nav =
+      section === "foundations" || section === "settings"
+        ? item === "keys"
+          ? "providers"
+          : "capabilities"
+        : section === "allies"
+          ? "capabilities"
+          : section;
     body =
       nav === "council" ? (
         <Motions desk={desk} />
@@ -191,8 +203,12 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
         <Coords desk={desk} />
       ) : nav === "charter" ? (
         <Charter c={c} t={t} />
+      ) : nav === "providers" ? (
+        <ProvidersPage desk={desk} />
+      ) : nav === "channels" ? (
+        <ChannelsPage desk={desk} />
       ) : (
-        <Foundations desk={desk} keyed={item === "keys"} />
+        <CapabilitiesPage desk={desk} />
       );
   } else {
     groups = GROUPS(t);

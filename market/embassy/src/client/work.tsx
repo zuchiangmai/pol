@@ -103,7 +103,7 @@ export function Today({ desk }: { readonly desk: Desk }): ReactNode {
         text: t("{name} 密钥未配置", { name }),
         meta: t("{use}未启用", { use, $note: "use 是这把钥匙管的几样功能，比如「转写」" }),
         act: t("配置"),
-        href: `${base}/foundations/keys`,
+        href: `${base}/providers`,
       })),
     ...kinds
       .filter(([k]) => keys[k] === true && (held[k]?.state === "empty" || held[k]?.state === "invalid"))
@@ -113,7 +113,7 @@ export function Today({ desk }: { readonly desk: Desk }): ReactNode {
         text: keyLine(t, c.name, k, held[k]?.state ?? ""),
         meta: use,
         act: t("查看"),
-        href: `${base}/foundations/keys`,
+        href: `${base}/providers`,
         primary: true,
       })),
   ];

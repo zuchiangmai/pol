@@ -102,6 +102,11 @@ export async function draw({
     setKey: note("setKey"),
     probeKey: note("probeKey"),
     setAppKeys: async (platform, values) => void asked.push(`setAppKeys ${platform} ${JSON.stringify(values)}`),
+    setProviderCredentials: async (provider, values) => void asked.push(`setProviderCredentials ${provider} ${JSON.stringify(values)}`),
+    probeProvider: note("probeProvider"),
+    setRoutes: async (input) => void asked.push(`setRoutes ${JSON.stringify(input)}`),
+    saveCustomProvider: async (input) => void asked.push(`saveCustomProvider ${JSON.stringify(input)}`),
+    removeCustomProvider: note("removeCustomProvider"),
     setService: note("setService"),
     refreshSocialAccounts: note("refreshSocialAccounts"),
     startSocialAuth: async (platform) => {

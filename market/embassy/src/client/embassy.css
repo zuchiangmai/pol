@@ -24,7 +24,7 @@
 .em-standing b { display: block; font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
 .em-standing span span { display: block; font-size: 12.5px; color: var(--muted); }
 
-.em-scroll { container: emmain / inline-size; width: 100%; max-width: none; margin: 0; overflow: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 10px 16px 28px; }
+.em-scroll { box-sizing: border-box; container: emmain / inline-size; width: 100%; max-width: none; margin: 0; overflow: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 10px 16px 28px; }
 .em-body { max-width: 1120px; margin: 0 auto; width: 100%; min-width: 0; }
 .em-allback { display: inline-flex; margin-bottom: 8px; }
 
@@ -458,3 +458,40 @@ a.em-k:hover { border-color: color-mix(in srgb, var(--em) 40%, var(--line)); }
 /* pol: how joins are admitted (work.tsx Admission) */
 .em-admit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0 0 14px; }
 .em-admit .em-quiet { margin: 0; }
+
+/* ---------- 配置中心：能力域、多模型路由、第三方服务商 ---------- */
+.em-route-lead { margin: 0 0 12px; }
+.em-route-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+@container emmain (min-width: 600px) { .em-route-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container emmain (min-width: 920px) { .em-route-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.em-route-slot { display: flex; flex-direction: column; gap: 5px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: color-mix(in srgb, var(--soft) 55%, var(--em-card)); min-width: 0; }
+.em-route-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.em-route-top b { font-size: 14px; font-weight: 700; min-width: 0; overflow-wrap: anywhere; }
+.em-route-val { margin: 0; font-size: 14px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.em-route-val.miss { color: var(--em-attn); font-weight: 500; }
+.em-route-val a, .em-inline-link { color: var(--em); font-weight: 600; text-decoration: none; }
+.em-route-val a:hover, .em-inline-link:hover { text-decoration: underline; }
+.em-route-meta { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.45; overflow-wrap: anywhere; }
+
+.em-cap-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; }
+@container emmain (min-width: 820px) { .em-cap-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.em-cat-desc { margin: 0 0 6px; font-size: 13px; }
+.em-cap-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.em-cap-head b { white-space: normal; overflow: visible; text-overflow: clip; }
+
+.em-providers > li { align-items: flex-start; gap: 12px; }
+.em-prov-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.em-prov-title b { white-space: normal; overflow: visible; text-overflow: clip; }
+.em-cat-badge { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 6px; background: var(--soft); color: var(--muted); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.em-rows .em-prov-desc { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; margin-top: 2px; line-height: 1.45; }
+.em-powers { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 6px; font-size: 12px; color: var(--muted); }
+.em-powers i { font-style: normal; padding: 1px 7px; border-radius: 6px; background: var(--em-soft); color: var(--em); font-weight: 600; }
+.em-prov-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; flex: none; }
+@container emmain (max-width: 559px) { .em-prov-acts { justify-content: flex-start; flex-basis: 100%; } }
+
+.em-route-form { display: flex; flex-direction: column; gap: 12px; margin-top: 6px; }
+.em-route-field { display: flex; flex-direction: column; gap: 6px; }
+.em-route-field .em-sheet-meta { margin: 0; }
+.em-route-pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+@media (min-width: 520px) { .em-route-pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); } }
+.em-route-check { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 500; cursor: pointer; }

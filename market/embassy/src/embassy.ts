@@ -1,14 +1,35 @@
 import { type AppContext, cell, derive, type KeyedService, localReady, newKey, notYet, type PAGE_SERVICES } from "@pol/app-kit";
 import { grantKey, SOCIAL_GRANT_ROLES, SOCIAL_GRANT_TYPE, SOCIAL_PLATFORMS, type SocialGrantRole } from "@pol/contract/svc/social";
-import { fromHex, INVITE_TYPE, ROLE_TYPE, recordCid, sha256, toHex } from "@pol/zu";
+import { type CityRoutes, defaultCityRoutes, type ModelTarget } from "@pol/svc-kit/catalog";
+import { fromHex, INVITE_TYPE, ROLE_TYPE, recordCid, sha256, toHex, type ValueMap } from "@pol/zu";
 import { ASK_TYPE, changeOf } from "./card.ts";
 import { cityOf, type Read } from "./city.ts";
-import type { Embassy, EmbassyAppKey, EmbassyKey, EmbassyModel, EmbassySocialAccount, EmbassySwitch } from "./model.ts";
+import type {
+  Embassy,
+  EmbassyAppKey,
+  EmbassyConfigState,
+  EmbassyKey,
+  EmbassyModel,
+  EmbassyProvider,
+  EmbassySocialAccount,
+  EmbassySwitch,
+} from "./model.ts";
 import { type Act, admit, appoint, mayInvite, readTown, resign, type Town, vote } from "./town.ts";
 import { embassyUnit } from "./units.ts";
 
 const KINDS = { deepseek: "svc.ai", soniox: "svc.stt", openrouter: "svc.art" } as const;
-export const CITY_SERVICES = ["svc.ai", "svc.stt", "svc.art", "svc.link", "svc.shot", "svc.geo", "svc.sola"] as const;
+export const CITY_SERVICES = [
+  "svc.ai",
+  "svc.stt",
+  "svc.zutalk",
+  "svc.art",
+  "svc.echo",
+  "svc.link",
+  "svc.shot",
+  "svc.geo",
+  "svc.sola",
+  "svc.live",
+] as const;
 const APPS = { x: "svc.x", ins: "svc.ins", fb: "svc.fb", farcaster: "svc.farcaster" } as const;
 const SOCIAL_BRIDGES = {
   x: "svc.x",
@@ -20,11 +41,13 @@ const SOCIAL_BRIDGES = {
 export const SOCIAL_SERVICES = ["svc.x", "svc.ins", "svc.fb", "svc.bsky", "svc.farcaster"] as const;
 /** The switches of the host's rows the operator hands the city (zumind 0182). */
 export const SWITCH_SERVICE = "svc.switch";
+/** Unified coordinator control-plane service for providers and capability routing. */
+export const CONFIG_SERVICE = "svc.config";
 const NO_BROWSER = "这台服务器上没有可用于网页截图的浏览器，需由服务器运营者安装后才能开启";
 const NOT_STARTED = "这项服务在这台服务器上没能启动，需由服务器运营者处理后才能开启";
 const DID_REF = /^did:[a-z]+:[a-zA-Z0-9._:%-]*[a-zA-Z0-9._-]$/;
 const HANDOFF_RETURN = "/.well-known/pol-social/handoff";
-type Optional = (typeof CITY_SERVICES)[number] | (typeof SOCIAL_SERVICES)[number] | typeof SWITCH_SERVICE;
+type Optional = (typeof CITY_SERVICES)[number] | (typeof SOCIAL_SERVICES)[number] | typeof SWITCH_SERVICE | typeof CONFIG_SERVICE;
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "random" | "data", Optional>;
 
 const WORDS: ReadonlySet<string> = new Set(["ok", "missing", "invalid", "empty", "unknown", "unreachable"]);
@@ -65,6 +88,101 @@ const switchesNow = (told: readonly EmbassySwitch[], held: ReadonlyMap<string, {
     const chose = held.get(row.id);
     return chose && chose.at > (row.at ?? 0) ? { id: row.id, on: chose.on, by: chose.by, at: chose.at } : row;
   });
+
+const asRec = (v: unknown): Record<string, unknown> | undefined =>
+  typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
+
+const parseTarget = (v: unknown): ModelTarget | undefined => {
+  const o = asRec(v);
+  if (!o || typeof o.provider !== "string" || typeof o.model !== "string") return undefined;
+  return { provider: o.provider, model: o.model, ...(o.zdr === true ? { zdr: true } : {}) };
+};
+
+const parseTargets = (v: unknown): ModelTarget[] =>
+  Array.isArray(v)
+    ? v.flatMap((x) => {
+        const t = parseTarget(x);
+        return t ? [t] : [];
+      })
+    : [];
+
+function parseConfigState(raw: Record<string, unknown>): EmbassyConfigState | undefined {
+  const rawProviders = Array.isArray(raw.providers) ? raw.providers : undefined;
+  const rawRoutes = asRec(raw.routes);
+  const rawResolved = asRec(raw.resolved);
+  if (!rawProviders || !rawRoutes || !rawResolved) return undefined;
+  const providers: EmbassyProvider[] = [];
+  for (const item of rawProviders) {
+    const o = asRec(item);
+    if (!o || typeof o.id !== "string" || typeof o.label !== "string") continue;
+    const rawFields = Array.isArray(o.fields) ? o.fields : [];
+    const fields = rawFields.flatMap((rf) => {
+      const f = asRec(rf);
+      if (!f || typeof f.name !== "string" || typeof f.label !== "string") return [];
+      const from: "city" | "host" | "" = f.from === "city" || f.from === "host" ? f.from : "";
+      return [
+        {
+          name: f.name,
+          label: f.label,
+          envName: typeof f.envName === "string" ? f.envName : "",
+          set: f.set === true,
+          from,
+        },
+      ];
+    });
+    const statusRaw = typeof o.status === "string" && WORDS.has(o.status) ? (o.status as EmbassyProvider["status"]) : "unknown";
+    const from: "city" | "host" | "" = o.from === "city" || o.from === "host" ? o.from : "";
+    const powers = Array.isArray(o.powers) ? o.powers.filter((p): p is string => typeof p === "string") : [];
+    providers.push({
+      id: o.id,
+      label: o.label,
+      category: typeof o.category === "string" ? o.category : "ai",
+      summary: typeof o.summary === "string" ? o.summary : "",
+      custom: o.custom === true,
+      ...(typeof o.baseUrl === "string" && o.baseUrl !== "" ? { baseUrl: o.baseUrl } : {}),
+      status: statusRaw,
+      from,
+      at: typeof o.at === "number" || typeof o.at === "bigint" ? Number(o.at) : 0,
+      ...(typeof o.balance === "string" && o.balance !== "" ? { balance: o.balance } : {}),
+      ...(typeof o.currency === "string" && o.currency !== "" ? { currency: o.currency } : {}),
+      fields,
+      powers,
+    });
+  }
+
+  const base = defaultCityRoutes();
+  const aiObj = asRec(rawRoutes.ai);
+  const fastTarget = parseTarget(aiObj?.fast);
+  const visionTarget = parseTarget(aiObj?.vision);
+  const routes: CityRoutes = {
+    ai: {
+      main: parseTarget(aiObj?.main) ?? base.ai.main,
+      fallbacks: parseTargets(aiObj?.fallbacks),
+      ...(fastTarget ? { fast: fastTarget } : {}),
+      ...(visionTarget ? { vision: visionTarget } : {}),
+    },
+    art: parseTarget(rawRoutes.art) ?? base.art,
+    stt: parseTarget(rawRoutes.stt) ?? base.stt,
+    customProviders: (Array.isArray(rawRoutes.customProviders) ? rawRoutes.customProviders : []).flatMap((rc) => {
+      const c = asRec(rc);
+      if (!c || typeof c.id !== "string" || typeof c.label !== "string" || typeof c.baseUrl !== "string") return [];
+      const models = Array.isArray(c.models) ? c.models.filter((m): m is string => typeof m === "string") : [];
+      return models.length > 0 ? [{ id: c.id, label: c.label, baseUrl: c.baseUrl, models }] : [];
+    }),
+  };
+
+  return {
+    providers,
+    routes,
+    resolved: {
+      aiMain: parseTargets(rawResolved.aiMain),
+      aiFast: parseTargets(rawResolved.aiFast),
+      aiVision: parseTargets(rawResolved.aiVision),
+      art: parseTargets(rawResolved.art),
+      stt: parseTargets(rawResolved.stt),
+    },
+  };
+}
 
 /** Where an invitation's secret is kept on the device that opened it (ctx.data), by the invitation's record key. */
 export const SECRET_TYPE = "embassy/invite";
@@ -130,6 +248,7 @@ function kept(was: Embassy, next: Embassy): Embassy {
     ...(next.switches !== undefined ? { switches: keep(was.switches ?? [], next.switches) } : {}),
     ...(next.socialAccounts !== undefined ? { socialAccounts: keep(was.socialAccounts ?? [], next.socialAccounts) } : {}),
     ...(next.socialGrants !== undefined ? { socialGrants: keep(was.socialGrants ?? [], next.socialGrants) } : {}),
+    ...(next.config !== undefined ? { config: was.config ? keep(was.config, next.config) : next.config } : {}),
   };
   return (Object.keys(out) as (keyof Embassy)[]).every((k) => out[k] === was[k]) ? was : out;
 }
@@ -141,6 +260,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
   const appsCell = cell<Record<string, readonly EmbassyAppKey[]>>({});
   const switchCell = cell<readonly EmbassySwitch[]>([]);
   const socialAccountsCell = cell<readonly EmbassySocialAccount[]>([]);
+  const configCell = cell<EmbassyConfigState | undefined>(undefined);
   let keysAsked = false;
 
   const cityDid = ctx.city.now().did;
@@ -155,8 +275,8 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
   const servicesCell = cell<readonly string[]>(servicesNow());
 
   const embassy = derive(
-    [slice, slice.status, ctx.city.source, keysCell, appsCell, servicesCell, switchCell, socialAccountsCell],
-    (data, status, view, keyInfo, appInfo, present, told, citySocial): Embassy => {
+    [slice, slice.status, ctx.city.source, keysCell, appsCell, servicesCell, switchCell, socialAccountsCell, configCell],
+    (data, status, view, keyInfo, appInfo, present, told, citySocial, cfg): Embassy => {
       if (!status.ready) return lastEmbassy;
       read =
         view.did === ""
@@ -181,6 +301,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
         switches: coordinator ? switchesNow(told, data.switches) : [],
         socialAccounts: coordinator ? citySocial : [],
         socialGrants: coordinator ? data.socialGrants : [],
+        ...(coordinator && cfg ? { config: cfg } : {}),
       };
       lastEmbassy = kept(lastEmbassy, next);
       return lastEmbassy;
@@ -279,6 +400,19 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     socialAccountsCell.set(out);
   };
 
+  const readConfig = async (): Promise<void> => {
+    if (!standing().coordinator) return;
+    const bridge = ctx[CONFIG_SERVICE];
+    if (!bridge) {
+      configCell.set(undefined);
+      return;
+    }
+    try {
+      const got = await bridge.call("state", {});
+      configCell.set(parseConfigState(got));
+    } catch {}
+  };
+
   const maybeReadKeys = (): void => {
     if (keysAsked) return;
     if (!slice.status.getSnapshot().ready) return;
@@ -288,6 +422,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     void readApps().catch(() => undefined);
     void readSwitches().catch(() => undefined);
     void readSocialAccounts().catch(() => undefined);
+    void readConfig().catch(() => undefined);
   };
   const keyed: ReadonlySet<string> = new Set(Object.values(KINDS).map((s) => s.slice(4)));
   const platforms: ReadonlySet<string> = new Set(Object.values(APPS).map((s) => s.slice(4)));
@@ -299,6 +434,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     if (platforms.has(name)) void readApps().catch(() => undefined);
     if (socialNames.has(name)) void readSocialAccounts().catch(() => undefined);
     if (name === SWITCH_SERVICE.slice(4)) void readSwitches().catch(() => undefined);
+    if (name === CONFIG_SERVICE.slice(4)) void readConfig().catch(() => undefined);
   });
   if (stopHearing) ctx.effect(() => stopHearing, "embassy.services");
   const stopKeys = embassy.subscribe(maybeReadKeys);
@@ -379,6 +515,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     async setKey(kind, value) {
       if (!standing().coordinator) throw new Error("仅协调者可配置密钥");
       keysCell.set({ ...keysCell.getSnapshot(), [kind]: keyOf(await bridgeOf(kind).call("key", { key: value })) });
+      void readConfig().catch(() => undefined);
     },
     async setAppKeys(platform, values) {
       if (!standing().coordinator) throw new Error("仅协调者可配置密钥");
@@ -389,6 +526,87 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
         const got = await bridge.call("key", { name, key });
         appsCell.set({ ...appsCell.getSnapshot(), [platform]: appKeysOf(got) });
       }
+      void readConfig().catch(() => undefined);
+    },
+    async setProviderCredentials(provider, values) {
+      if (!standing().coordinator) throw new Error("仅协调者可配置密钥");
+      const bridge = ctx[CONFIG_SERVICE];
+      if (bridge) {
+        const got = await bridge.call("set-key", { provider, values: { ...values } });
+        configCell.set(parseConfigState(got));
+        void Promise.all([readKeys(), readApps()]).catch(() => undefined);
+        return;
+      }
+      if (provider in KINDS) {
+        keysCell.set({ ...keysCell.getSnapshot(), [provider]: keyOf(await bridgeOf(provider).call("key", { key: values.key ?? "" })) });
+        return;
+      }
+      const platform = provider === "neynar" ? "farcaster" : provider;
+      const service = APPS[platform as keyof typeof APPS];
+      const appBridge = service ? ctx[service] : undefined;
+      if (!appBridge) throw new Error("此主机暂未升级统一配置服务");
+      const mapped = provider === "neynar" ? { apiKey: values.key ?? "" } : values;
+      for (const [name, key] of Object.entries(mapped)) {
+        const got = await appBridge.call("key", { name, key });
+        appsCell.set({ ...appsCell.getSnapshot(), [platform]: appKeysOf(got) });
+      }
+    },
+    async probeProvider(provider) {
+      if (!standing().coordinator) return;
+      const bridge = ctx[CONFIG_SERVICE];
+      if (bridge) {
+        const got = await bridge.call("state", { check: true, provider });
+        configCell.set(parseConfigState(got));
+        void readKeys().catch(() => undefined);
+        return;
+      }
+      if (provider in KINDS) {
+        const b = bridgeOf(provider);
+        const prev = keysCell.getSnapshot();
+        try {
+          keysCell.set({ ...prev, [provider]: keyOf(await b.call("state", { check: true })) });
+        } catch {
+          keysCell.set({ ...prev, [provider]: { state: "unreachable", at: 0, from: prev[provider]?.from ?? "" } });
+        }
+      }
+    },
+    async setRoutes(input) {
+      if (!standing().coordinator) throw new Error("仅协调者可调整模型路由");
+      const bridge = ctx[CONFIG_SERVICE];
+      if (!bridge) throw new Error("此主机未提供统一配置服务");
+      const toMap = (t: ModelTarget): ValueMap => ({ provider: t.provider, model: t.model, ...(t.zdr ? { zdr: true } : {}) });
+      const payload: ValueMap = {
+        ...(input.aiMain ? { aiMain: toMap(input.aiMain) } : {}),
+        ...(input.aiFallbacks ? { aiFallbacks: input.aiFallbacks.map(toMap) } : {}),
+        ...(input.aiFast ? { aiFast: toMap(input.aiFast) } : {}),
+        ...(input.clearAiFast ? { clearAiFast: true } : {}),
+        ...(input.aiVision ? { aiVision: toMap(input.aiVision) } : {}),
+        ...(input.clearAiVision ? { clearAiVision: true } : {}),
+        ...(input.art ? { art: toMap(input.art) } : {}),
+        ...(input.stt ? { stt: toMap(input.stt) } : {}),
+      };
+      const got = await bridge.call("set-routes", payload);
+      configCell.set(parseConfigState(got));
+    },
+    async saveCustomProvider(input) {
+      if (!standing().coordinator) throw new Error("仅协调者可配置自定义端点");
+      const bridge = ctx[CONFIG_SERVICE];
+      if (!bridge) throw new Error("此主机未提供统一配置服务");
+      const got = await bridge.call("save-custom", {
+        id: input.id,
+        label: input.label,
+        baseUrl: input.baseUrl,
+        models: [...input.models],
+        ...(input.key !== undefined ? { key: input.key } : {}),
+      });
+      configCell.set(parseConfigState(got));
+    },
+    async removeCustomProvider(id) {
+      if (!standing().coordinator) throw new Error("仅协调者可移除自定义端点");
+      const bridge = ctx[CONFIG_SERVICE];
+      if (!bridge) throw new Error("此主机未提供统一配置服务");
+      const got = await bridge.call("remove-custom", { id });
+      configCell.set(parseConfigState(got));
     },
     async setService(id, on) {
       if (!standing().coordinator) throw new Error("仅协调者可开关本城的服务");

@@ -1,13 +1,25 @@
-<h2>X 密钥</h2>
-<p class="meta">Client ID</p>
-<input aria-label="Client ID" autocomplete="off" class="field" placeholder="粘贴新密钥" spellcheck="false" type="password">
-<p class="meta">Client Secret</p>
-<input aria-label="Client Secret" autocomplete="off" class="field" placeholder="粘贴新密钥" spellcheck="false" type="password">
-<div class="links" style="margin-top: 12px;">
-<button class="btn primary" data-yes="">保存</button>
-<button class="link danger" data-clear="">移除</button>
-<button class="link" data-close="">取消</button>
+<h2 class="ui-sheet-title" id="radix-_r_m_">X 凭据配置</h2>
+<p class="em-sheet-say">居民与城邦绑定 X 账号、发连帖与定时排期所需的开发者应用凭据</p>
+<p class="em-sheet-meta">影响能力：社交发布</p>
+<div data-part="clientId">
+<p class="em-sheet-meta">Client ID · X_CLIENT_ID · 本城密钥</p>
+<input aria-label="Client ID" autocomplete="off" class="em-sheet-in em-app-in" placeholder="粘贴新密钥以替换" spellcheck="false" type="password" value="">
 </div>
-<p class="meta">密钥将提交至 localhost:3000，仅供本城居民使用</p>
-<p class="say bad" data-err="">
-</p>
+<div data-part="clientSecret">
+<p class="em-sheet-meta">Client Secret · X_CLIENT_SECRET · 本城密钥</p>
+<input aria-label="Client Secret" autocomplete="off" class="em-sheet-in em-app-in" placeholder="粘贴新密钥以替换" spellcheck="false" type="password" value="">
+</div>
+<div class="em-sheet-acts">
+<button class="em-sbtn primary" data-yes="" type="button">保存</button>
+<button class="em-slink danger" data-clear="" type="button">移除</button>
+<button class="em-slink" data-close="" type="button">取消</button>
+</div>
+<p class="em-sheet-meta">密钥将提交至 localhost:3000，仅供本城居民使用，不会下发给浏览器</p>
+<button aria-label="关闭" class="ui-sheet-close" type="button">
+<svg aria-hidden="true" class="lucide lucide-x" fill="none" height="24" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="24" xmlns="http://www.w3.org/2000/svg">
+<path d="M18 6 6 18">
+</path>
+<path d="m6 6 12 12">
+</path>
+</svg>
+</button>

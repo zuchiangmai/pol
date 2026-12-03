@@ -2,7 +2,17 @@ import { fmt } from "@pol/ui/helpers";
 import { Qr } from "@pol/ui-kit/figures";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type ChangeEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Embassy, EmbassyCity, EmbassyInvite, EmbassyMotion, EmbassyRecord, EmbassySocialAccount, SocialPlatform } from "../model.ts";
+import type {
+  Embassy,
+  EmbassyCity,
+  EmbassyInvite,
+  EmbassyMotion,
+  EmbassyProvider,
+  EmbassyRecord,
+  EmbassySocialAccount,
+  SocialPlatform,
+} from "../model.ts";
+import { CustomProviderSheet, ProviderKeySheet, RouteSheet } from "./config-hub.tsx";
 import type { EmbassyProps, Names, T } from "./face.ts";
 import { peopleOf, personOf } from "./lib/people.ts";
 import { APPROVE_DAYS, FOREVER, isSteward, linkLive, motionsOf, need, REASON_MAX, stewardsOf } from "./lib/polis.ts";
@@ -16,6 +26,9 @@ export type Open =
   | { readonly kind: "scan" }
   | { readonly kind: "key"; readonly key: string }
   | { readonly kind: "app"; readonly key: string }
+  | { readonly kind: "providerKey"; readonly provider: EmbassyProvider }
+  | { readonly kind: "routes" }
+  | { readonly kind: "customProvider" }
   | { readonly kind: "listing"; readonly on: boolean }
   | { readonly kind: "service"; readonly id: string }
   | { readonly kind: "socialConnect"; readonly platform?: SocialPlatform }
@@ -1364,6 +1377,12 @@ export function Sheets({ sheet, state, ...s }: SheetProps & { readonly sheet: Op
       return <KeySheet key={sheet.key} {...s} kind={sheet.key} state={state} />;
     case "app":
       return <AppKeySheet key={sheet.key} {...s} platform={sheet.key} state={state} />;
+    case "providerKey":
+      return <ProviderKeySheet key={sheet.provider.id} t={s.t} props={s.props} provider={sheet.provider} close={s.close} />;
+    case "routes":
+      return <RouteSheet t={s.t} props={s.props} state={state} close={s.close} />;
+    case "customProvider":
+      return <CustomProviderSheet t={s.t} props={s.props} close={s.close} />;
     case "listing":
       return <ListingSheet {...s} on={sheet.on} />;
     case "service":

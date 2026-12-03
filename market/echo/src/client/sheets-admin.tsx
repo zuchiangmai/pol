@@ -179,6 +179,21 @@ export function SettingsSheet(props: EchoProps): ReactNode {
 
           <section className="ec-settings-sec">
             <h4>{t("多渠道 API 钥匙配置")}</h4>
+            <p className="ec-muted-line">
+              {t(
+                "城邦的所有第三方服务商钥匙（含 AI 模型、搜索源与 Farcaster Neynar）现已统一归口至大使馆配置中心；你也可以在此直接快捷更新。",
+              )}{" "}
+              <a
+                className="ec-link"
+                href="/embassy/providers"
+                onClick={(ev) => {
+                  ev.preventDefault();
+                  go("/embassy/providers");
+                }}
+              >
+                {t("前往大使馆 · 第三方服务 →")}
+              </a>
+            </p>
             <div className="ec-provider-list">
               {PROVIDER_CATALOG.map((meta) => {
                 const st = statusMap.get(meta.id);

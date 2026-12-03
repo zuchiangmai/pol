@@ -59,6 +59,11 @@ export interface EmbassyFace {
   readonly setClosed: EmbassyModel["setClosed"];
   readonly setKey: EmbassyModel["setKey"];
   readonly setAppKeys: EmbassyModel["setAppKeys"];
+  readonly setProviderCredentials?: NonNullable<EmbassyModel["setProviderCredentials"]>;
+  readonly probeProvider?: NonNullable<EmbassyModel["probeProvider"]>;
+  readonly setRoutes?: NonNullable<EmbassyModel["setRoutes"]>;
+  readonly saveCustomProvider?: NonNullable<EmbassyModel["saveCustomProvider"]>;
+  readonly removeCustomProvider?: NonNullable<EmbassyModel["removeCustomProvider"]>;
   readonly refreshSocialAccounts: EmbassyModel["refreshSocialAccounts"];
   readonly startSocialAuth: (platform: SocialPlatform) => Promise<EmbassySocialAuthOut>;
   readonly createSocialConnectLink: (platform: SocialPlatform) => Promise<{ readonly url: string; readonly state: string }>;
