@@ -21,7 +21,8 @@ export type VerifyStep = "channel" | "call" | "receipt";
 /** What verifying a key found. */
 export type VerifyResult =
   | { ok: true; info: ChannelInfo }
-  | { ok: false; step: VerifyStep; code: AiFailCode | "receipt"; detail: string; checks: Check[] };
+  | { ok: false; step: VerifyStep; code: AiFailCode | "receipt"; detail: string; checks: Check[] }
+  | { ok: false; step: "save"; code: "save"; detail: string; checks: Check[] };
 
 /** A page to recognize: an image, or the text of a PDF page. */
 export type ReadPage = { img: Img } | { text: string };
@@ -192,7 +193,7 @@ export function createAiService(d: AiDeps): AiService {
       try {
         await d.db.aiSetKey({ vendor: VENDOR, key: k, model: PHALA.model });
       } catch (e) {
-        return { ok: false, step: "receipt", code: "crash", detail: detailOf(e), checks: [] };
+        return { ok: false, step: "save", code: "save", detail: detailOf(e), checks: [] };
       }
       return { ok: true, info: r.info };
     },

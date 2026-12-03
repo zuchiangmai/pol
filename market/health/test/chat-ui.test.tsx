@@ -651,3 +651,22 @@ test("an empty conversation types example questions into the box's hint, and sto
   expect(ta.value).toBe("血压");
   expect(ta.placeholder).toBe("问问你的记录");
 });
+
+test("a key that passed verification but couldn't be stored says so and the form is usable again", async () => {
+  const { box, deps } = await open("ai");
+  deps.ai.key = async () => null;
+  deps.ai.saveKey = async (_k, onStep) => {
+    onStep?.("receipt");
+    return { ok: false, step: "save", code: "save", detail: "disk full", checks: [] };
+  };
+  await tick();
+  const input = box.querySelector('input[type="password"]') as HTMLInputElement;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, "sk-0123456789");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => button(box, "验证并保存")?.click());
+  await tick();
+  expect(box.querySelector('[role="alert"] .h-warn')?.textContent).toBe("key 已通过验证，但没能存进这台设备：disk full");
+  expect(box.querySelector('[role="status"]')).toBeNull();
+});

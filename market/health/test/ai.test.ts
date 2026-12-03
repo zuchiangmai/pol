@@ -884,7 +884,7 @@ describe("the AI service: key and per-device switches (§5.1)", () => {
       db: { aiKey: async () => null, aiSetKey: async () => Promise.reject(new Error("disk full")) },
       now: () => NOW,
     });
-    expect(await s.saveKey("k-123456")).toMatchObject({ ok: false, step: "receipt", code: "crash", detail: "disk full" });
+    expect(await s.saveKey("k-123456")).toMatchObject({ ok: false, step: "save", code: "save", detail: "disk full" });
   });
 
   it("a call whose receipt fails throws instead of returning its text; calls are counted on this device", async () => {

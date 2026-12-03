@@ -5684,7 +5684,8 @@
   "1gclllc282y": "How has my blood sugar been lately?",
   "1hmcoh7yz1f": "Please help me read this lab report.",
   "0ntncbk4x26": "Answers come from your records and can't replace a doctor.",
-  "0ycdr03l1qb": "Helps you understand your body's data"
+  "0ycdr03l1qb": "Helps you understand your body's data",
+  "23qzmhyln1b": "The key passed verification but couldn't be stored on this device: {why}"
  },
  "health-desk": {
   "1mcwbwn38tr": "Health desk",
