@@ -17,12 +17,14 @@ import {
   hostAt,
   hostsOf,
   type Item,
+  linkedSourceAccounts,
   type OsRecord,
   osRecord,
   ref,
   reviewersOf,
   type SeenBody,
   type SelfCheckinBody,
+  type SourceAccountBody,
   seenByEvent,
   type TrashBody,
   takenInNow,
@@ -48,6 +50,8 @@ export interface Records {
   readonly listedBefore?: (event: Item<EventBody>) => boolean;
   /** The intake grants (IntakeGrants): what the city took in under one that holds is on without a review. */
   readonly grants?: readonly Item<{ on: boolean; key?: string }>[];
+  /** External account-to-resident mappings (`sola/account`) for imported event host attribution. */
+  readonly accounts?: readonly Item<SourceAccountBody>[];
   /** Whether visitors' events go on the calendar without waiting for a review (default true). */
   readonly allowVisitors?: boolean;
   /** Verified external host DIDs permitted to bypass first-time review when visitors are allowed. */
@@ -130,8 +134,18 @@ const sourceOf = (body: EventBody): EvSource | null =>
       }
     : null;
 
-const srcHostsOf = (body: EventBody): EvSrcHost[] =>
-  (body.srcHosts ?? []).map((h) => ({ id: h.id, name: h.name, image: h.image, url: h.url, ...(h.own === true ? { own: true } : {}) }));
+const srcHostsOf = (body: EventBody, linked: ReadonlyMap<string, string>): EvSrcHost[] =>
+  (body.srcHosts ?? []).map((h) => {
+    const who = h.id ? linked.get(h.id) : undefined;
+    return {
+      id: h.id,
+      name: h.name,
+      image: h.image,
+      url: h.url,
+      ...(h.own === true ? { own: true } : {}),
+      ...(who ? { who } : {}),
+    };
+  });
 
 const NONE: readonly never[] = [];
 
@@ -150,6 +164,7 @@ export function fold(city: CityView, r: Records): Folded {
   const bodies = new Map<string, EventBody>();
   const binned = binnedOf(r.trash ?? [], reviewers);
   const who = (did: string): string => r.links?.did(did) ?? did;
+  const linked = linkedSourceAccounts(city, r.accounts ?? NONE, r.links);
   const hostsBy = byKey(r.hosts);
   const editsBy = byKey(r.edits);
   const reviewsBy = byKey(r.reviews);
@@ -164,7 +179,7 @@ export function fold(city: CityView, r: Records): Folded {
     const id = ref(event.by, event.key);
     const archived = event.archived === true;
     if (archived && event.listed !== true) continue;
-    const turns = hostsOf(event, hostsBy.get(id) ?? NONE, reviewers);
+    const turns = hostsOf(event, hostsBy.get(id) ?? NONE, reviewers, linked);
     turnsOf.set(id, turns);
     records.set(id, event);
     const edits = editsBy.get(id) ?? NONE;
@@ -431,7 +446,7 @@ export function fold(city: CityView, r: Records): Folded {
       cover: body.coverFile ? fileCid(body.coverFile) : (body.cover ?? ""),
       coverType: body.coverFile?.mime ?? "",
       image: body.src ? (body.image ?? "") : "",
-      srcHosts: srcHostsOf(body),
+      srcHosts: srcHostsOf(body, linked),
       tint: body.tint ?? "",
       motif: body.motif ?? "",
       crew: [...new Set(body.crew ?? [])],

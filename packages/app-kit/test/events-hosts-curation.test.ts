@@ -12,6 +12,7 @@ import {
   type Item,
   isAccountHost,
   latestHostApplyOf,
+  type SourceAccountBody,
   verifiedHostSinceOf,
   verifiedHostsOf,
   visitorsAllowed,
@@ -222,4 +223,26 @@ test("hostsOf fold is order-invariant across arbitrary permutations of host list
       expect(reversed).toEqual(forward);
     }),
   );
+});
+
+test("imported events omit the importer from hosts and resolve linked sola/account residents", () => {
+  const imported = item<EventBody>(CURATOR, "sola-42", 100, {
+    ...eventBody("4Seas Jam"),
+    src: { from: "Social Layer", id: "42", group: "4Seas", host: "4Seas" },
+    srcHosts: [{ id: "u42", name: "4Seas", image: "", url: "https://app.sola.day/profile/u42", own: true }],
+  });
+  const unlinked = calendar(city, [imported], [], [], []);
+  expect(unlinked[0]?.hosts).toEqual([]);
+
+  const accounts: Item<SourceAccountBody>[] = [
+    item(VISITOR, "u42", 110, { from: "Social Layer", who: VISITOR, on: true }),
+    item(CURATOR, "u42", 120, { from: "Social Layer", who: RESIDENT, on: true }),
+  ];
+  const linked = calendar(city, [imported], [], [], [], { accounts });
+  expect(linked[0]?.hosts).toEqual([RESIDENT]);
+
+  const unlinkedAgain = calendar(city, [imported], [], [], [], {
+    accounts: [...accounts, item(CURATOR, "u42", 130, { from: "Social Layer", who: "", on: false })],
+  });
+  expect(unlinkedAgain[0]?.hosts).toEqual([]);
 });

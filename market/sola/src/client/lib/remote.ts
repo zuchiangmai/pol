@@ -155,14 +155,15 @@ export async function event(id: string): Promise<Peeked | null> {
 
 const profileUrl = (id: string): string => `${WEB}/profile/${encodeURIComponent(id)}`;
 
-function cleanHosts(list: readonly SolaHost[]): SolaHost[] {
+function cleanHosts(list: readonly SolaHost[], fallback = ""): SolaHost[] {
   const out: SolaHost[] = [];
   const seen = new Set<string>();
+  const fb = fallback.slice(0, 120).trim();
   for (const x of list) {
-    const name = x.name.slice(0, 120).trim();
     const id = SID.test(x.id) ? x.id : "";
+    const name = (x.name.slice(0, 120).trim() || (id ? fb : "")).slice(0, 120).trim();
     const k = id ? `i:${id}` : `n:${name}`;
-    if (!name || seen.has(k)) continue;
+    if ((!name && !id) || seen.has(k)) continue;
     seen.add(k);
     out.push({ id, name, image: https(x.image), url: https(x.url), ...(x.own === true && id ? { own: true } : {}) });
     if (out.length === 8) break;
@@ -170,7 +171,7 @@ function cleanHosts(list: readonly SolaHost[]): SolaHost[] {
   return out;
 }
 
-function hostsOf(x: Json): SolaHost[] {
+function hostsOf(x: Json, fallback = ""): SolaHost[] {
   const roles = Array.isArray(x.event_roles) ? x.event_roles.map(obj).filter((r): r is Json => !!r) : [];
   const acct = (v: unknown): string => (SID.test(str(v)) ? str(v) : "");
   const named =
@@ -179,13 +180,16 @@ function hostsOf(x: Json): SolaHost[] {
   const oid = o ? acct(o.id) : "";
   const out: SolaHost[] = [];
   if (named) out.push({ id: "", name: str(named.display_name), image: imageOf(named.image_url), url: "" });
-  else if (o && (o.nickname || o.name))
-    out.push({ id: oid, name: str(o.nickname || o.name), image: imageOf(o.image_url), url: oid ? profileUrl(oid) : "", own: true });
+  else if (o) {
+    const name = str(o.nickname || o.name);
+    if (name || oid) out.push({ id: oid, name: name || fallback, image: imageOf(o.image_url), url: oid ? profileUrl(oid) : "", own: true });
+  }
   for (const r of roles) {
     const id = r.role === "co_host" && r.item_type === "User" ? acct(r.item_id) : "";
-    if (id && r.display_name) out.push({ id, name: str(r.display_name), image: imageOf(r.image_url), url: profileUrl(id) });
+    const name = str(r.display_name);
+    if (id && (name || fallback)) out.push({ id, name: name || fallback, image: imageOf(r.image_url), url: profileUrl(id) });
   }
-  return cleanHosts(out);
+  return cleanHosts(out, fallback);
 }
 
 function eventOf(raw: unknown): SolaRemote | null {
@@ -197,13 +201,15 @@ function eventOf(raw: unknown): SolaRemote | null {
   if (!Number.isFinite(start)) return null;
   const roles = Array.isArray(x.event_roles) ? x.event_roles.map(obj) : [];
   const owner = obj(x.owner);
+  const g = obj(x.group);
+  const groupLabel = str(g?.nickname || g?.name);
   const host =
     roles.find((r) => r?.role === "custom_host")?.display_name ||
     roles.find((r) => r?.role === "group_host")?.display_name ||
     owner?.nickname ||
     owner?.name ||
+    groupLabel ||
     "";
-  const g = obj(x.group);
   const venue = obj(x.venue);
   const place = obj(x.place);
   const max = x.max_participant;
@@ -219,12 +225,12 @@ function eventOf(raw: unknown): SolaRemote | null {
     url: `${WEB}/event/detail/${encodeURIComponent(str(x.id))}`,
     external: typeof x.external_url === "string" ? x.external_url : "",
     host: str(host).slice(0, 120),
-    group: { id: str(g?.id), name: str(g?.name), nickname: str(g?.nickname || g?.name) },
+    group: { id: str(g?.id), name: str(g?.name), nickname: groupLabel },
     series: x.recurring_id ? str(x.recurring_id) : "",
     cancelled: x.status === "cancelled",
     image: imageOf(x.image_url),
     plan: typeof max === "number" && Number.isInteger(max) && max >= 1 ? max : null,
-    hosts: hostsOf(x),
+    hosts: hostsOf(x, groupLabel),
     full: Array.isArray(x.event_roles),
   };
 }

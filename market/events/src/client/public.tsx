@@ -98,18 +98,36 @@ export function PublicPage(props: PageProps): ReactNode {
       <h4 className="ev-sec">{speakers.length ? t("发起人与讲者") : t("发起人")}</h4>
       <div className="ev-people">
         {e.src
-          ? facesOf(e).map((f) => (
-              <div key={faceKey(f)} className="ev-who">
-                <FaceIcon f={f} size={28} ph />
-                {"who" in f || !f.url ? (
-                  <span>{faceName(k, f)}</span>
-                ) : (
-                  <a className="link" href={f.url} target="_blank" rel="noopener">
-                    {f.name}
+          ? facesOf(e).map((f) => {
+              if ("who" in f && isAccountHost(f.who) && !isStandIn(f.who)) {
+                const handle = handleOf(k, f.who);
+                const addr = handle ? `/@${handle}` : `/@${f.who}`;
+                const fallback = (
+                  <a className="ev-who ev-who-link" href={addr}>
+                    <Mark who={f.who} size={28} />
+                    <span>{k.nameOf(f.who)}</span>
+                    <span className="ev-handle">@{handle ?? shortName(f.who)}</span>
                   </a>
-                )}
-              </div>
-            ))
+                );
+                return (
+                  <Fragment key={f.who}>
+                    {k.renderSlot("events.person", { did: f.who, variant: "host" }, { fallback }) ?? fallback}
+                  </Fragment>
+                );
+              }
+              return (
+                <div key={faceKey(f)} className="ev-who">
+                  <FaceIcon f={f} size={28} ph />
+                  {"who" in f || !f.url ? (
+                    <span>{faceName(k, f)}</span>
+                  ) : (
+                    <a className="link" href={f.url} target="_blank" rel="noopener">
+                      {f.name}
+                    </a>
+                  )}
+                </div>
+              );
+            })
           : hosts.map((h) => {
               if (isAccountHost(h) && !isStandIn(h)) {
                 const handle = handleOf(k, h);

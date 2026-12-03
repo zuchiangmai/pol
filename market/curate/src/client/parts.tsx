@@ -20,7 +20,7 @@ export function reviewStatusBadge(t: T, status: FormReviewStatus): { text: strin
 
 export const titleOf = (t: T, e: CurateEvent): string => e.title || t("未命名");
 export const hostName = (k: Kit, e: CurateEvent): string => {
-  if (e.src) return e.src.host || e.src.group;
+  if (e.src) return e.src.host || e.src.group || e.src.from;
   const handle = handleOf(k, e.host);
   return handle ? `${k.nameOf(e.host)} @${handle}` : k.nameOf(e.host);
 };

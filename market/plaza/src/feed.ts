@@ -431,11 +431,13 @@ const eventOf = (
   cardNames: ReadonlyMap<string, string> = new Map(),
   codes?: ReadonlyMap<string, string>,
 ): PlazaEvent => {
-  const srcHost = e.body.src?.host?.trim() || e.body.srcHosts?.[0]?.name?.trim() || "";
-  const residentName = cardNames.get(e.host) || names.get(e.host) || "";
-  const organizer = srcHost || residentName;
+  const isSrc = e.body.src !== undefined;
+  const primary = e.hosts?.[0] ?? (isSrc ? "" : e.host);
+  const resolvedPrimary = primary ? (primary.startsWith("did:") ? cardNames.get(primary) || names.get(primary) || "" : primary) : "";
   const group = e.body.src?.group?.trim() || e.body.src?.gid?.trim() || "";
-  const residentHosted = e.body.src === undefined;
+  const srcHost = e.body.srcHosts?.[0]?.name?.trim() || e.body.src?.host?.trim() || group || e.body.src?.from?.trim() || "";
+  const organizer = isSrc ? resolvedPrimary || srcHost : resolvedPrimary;
+  const residentHosted = !isSrc;
   const tags = e.body.tags && e.body.tags.length > 0 ? e.body.tags : undefined;
   return {
     id: e.ref,
@@ -447,7 +449,7 @@ const eventOf = (
     state: (e.body.state ?? "") satisfies Pressed,
     seriesKey: seriesKeyOf({ title: e.body.title, series: e.body.src?.series }),
     href: `/events/${recordSlug(e.ref, e.body.title, codes)}`,
-    host: e.host,
+    host: primary,
     ...(organizer ? { organizer } : {}),
     ...(group ? { group } : {}),
     residentHosted,

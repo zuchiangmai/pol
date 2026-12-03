@@ -59,22 +59,23 @@ export function zutalkUnit(city: string, Grants: RecordType<GrantBody>): Unit<Pa
   };
 }
 
-const isEventType = (type: string): boolean => type.startsWith("ev/") || type === "v02/link";
+const isEventType = (type: string): boolean => type.startsWith("ev/") || type === "sola/account" || type === "v02/link";
 
 interface ZutalkEventsSlice {
   readonly all: readonly HeldRecord[];
   readonly v02: ReturnType<typeof v02FromHeld>;
 }
 
-/** Pure order-invariant fold unit for the city's event records (`ev/*`) and its V0.2 links. */
+/** Pure order-invariant fold unit for the city's event records (`ev/*`), Social Layer account links, and V0.2 links. */
 export function zutalkEventsUnit(city: string): Unit<Paths<HeldRecord>, ZutalkEventsSlice> {
   return {
     key: `zutalk.events:${city}`,
     reads: [
       { to: city, type: "ev/*" },
+      { to: city, type: "sola/account" },
       { to: city, by: city, type: "v02/link" },
     ],
-    version: 1,
+    version: 2,
     init: () => EMPTY_PATHS,
     apply(state, record, draft) {
       if (record.header.to !== city || !isEventType(record.header.type)) return state;
@@ -91,6 +92,6 @@ export function zutalkEventsUnit(city: string): Unit<Paths<HeldRecord>, ZutalkEv
 /** Each of the city's events, by ref, read against `view`: its hosts. */
 export function zutalkEvents(slice: ZutalkEventsSlice, view: CityView): ReadonlyMap<string, ZutalkEvent> {
   const out = new Map<string, ZutalkEvent>();
-  for (const e of calendarFromHeld(slice.all, view, slice.v02)) out.set(e.ref, { hosts: e.hosts?.length ? e.hosts : [e.host] });
+  for (const e of calendarFromHeld(slice.all, view, slice.v02)) out.set(e.ref, { hosts: e.hosts ?? [e.host] });
   return out;
 }

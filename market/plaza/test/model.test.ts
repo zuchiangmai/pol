@@ -772,3 +772,68 @@ test("an event a curator hid is listed as hidden even with nothing to show, so i
     { id: "did:zu:host~读书会", series: false },
   ]);
 });
+
+test("imported events in plaza fall back organizer to group name and resolve linked sola/account residents", async () => {
+  const device = seeded();
+  device.seed("did:zu:host", {
+    type: "site/card",
+    key: "card",
+    to: CITY,
+    body: { name: "搬运人", bio: "", links: [] },
+  });
+  device.seed("did:zu:res", {
+    type: "site/card",
+    key: "card",
+    to: CITY,
+    body: { name: "真正主理人", bio: "", links: [] },
+  });
+  device.seed("did:zu:host", {
+    type: "ev/event",
+    key: "sola-nameless",
+    to: CITY,
+    body: {
+      title: "无名发起人活动",
+      start: NOW + 2 * DAY,
+      end: NOW + 2 * DAY + 2 * HOUR,
+      place: "4Seas",
+      about: "",
+      src: { from: "Social Layer", id: "nameless1", gid: "4seas", group: "4Seas Group" },
+    },
+  });
+  device.seed(CITY, {
+    type: "ev/event",
+    key: "sola-linked",
+    to: CITY,
+    body: {
+      title: "已绑账号活动",
+      start: NOW + 3 * DAY,
+      end: NOW + 3 * DAY + 2 * HOUR,
+      place: "4Seas",
+      about: "",
+      src: { from: "Social Layer", id: "linked1", gid: "4seas", group: "4Seas Group", host: "4Seas Group" },
+      srcHosts: [{ id: "u77", name: "4Seas Group", image: "", url: "https://app.sola.day/profile/u77", own: true }],
+    },
+  });
+  device.seed("did:zu:host", {
+    type: "sola/auto",
+    key: "4seas",
+    to: CITY,
+    body: { on: true, key: CITY, since: "2026-01-01" },
+  });
+  device.seed("did:zu:host", {
+    type: "sola/account",
+    key: "u77",
+    to: CITY,
+    body: { from: "Social Layer", who: "did:zu:res", on: true },
+  });
+
+  const model = device.model<PlazaModel>("plaza");
+  await device.settle();
+  const snap = model.sources.plaza.getSnapshot();
+  const nameless = snap.coming.find((e) => e.title === "无名发起人活动");
+  const linked = snap.coming.find((e) => e.title === "已绑账号活动");
+  expect(nameless?.organizer).toBe("4Seas Group");
+  expect(nameless?.host).toBe("");
+  expect(linked?.organizer).toBe("真正主理人");
+  expect(linked?.host).toBe("did:zu:res");
+});

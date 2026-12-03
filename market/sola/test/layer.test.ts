@@ -337,3 +337,33 @@ test("a reading again reads this device alone, and the parts that did not change
   await settle();
   expect(now(api)).toBe(after);
 });
+
+test("manual take falls back to the group name for nameless Social Layer hosts and keeps linkable account ids offline", async () => {
+  const device = start(sola, { me: "did:zu:cy", roles: ["curator"], now: NOW, offline: true });
+  const api = await layerOn(device);
+  const city = { id: CITY };
+
+  const namelessOwner = {
+    ...remote("s401", "Nameless Host Night"),
+    host: "",
+    hosts: [{ id: "u401", name: "", image: "", url: "https://sola.day/profile/u401", own: true }],
+  };
+  const emptyHosts = {
+    ...remote("s402", "Group Fallback Night"),
+    host: "",
+    hosts: [],
+  };
+  expect(await api.take(city, [namelessOwner, emptyHosts])).toBe(true);
+
+  const rec401 = device.records("ev/event").find((r) => r.header.key === "sola-s401");
+  expect(rec401?.body).toMatchObject({
+    srcHosts: [{ id: "u401", name: "Builders", image: "", url: "https://sola.day/profile/u401", own: true }],
+    src: { id: "s401", group: "Builders", host: "Builders" },
+  });
+  const rec402 = device.records("ev/event").find((r) => r.header.key === "sola-s402");
+  expect(rec402?.body).toMatchObject({
+    srcHosts: [{ id: "", name: "Builders", image: "", url: "" }],
+    src: { id: "s402", group: "Builders", host: "Builders" },
+  });
+  expect(now(api).accounts).toEqual([{ id: "u401", name: "Builders", image: "", url: "https://sola.day/profile/u401", n: 1, who: "" }]);
+});

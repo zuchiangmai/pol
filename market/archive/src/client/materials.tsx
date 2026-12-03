@@ -121,7 +121,7 @@ function Adding({
       onAdded={(n) => {
         close();
         toast(
-          resident || c.ev?.host === w.me || c.ev?.hosts?.includes(w.me)
+          resident || (c.ev ? (c.ev.hosts ?? [c.ev.host]).includes(w.me) : false)
             ? t("已添加 {n} 件", { n })
             : t("已提交 {n} 件，主办收录后公开", { n }),
         );

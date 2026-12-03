@@ -245,7 +245,7 @@ function itemsWithConnectsAndEdits(
     if (!evRef || latestByEvent.has(evRef)) continue;
     const ev = calByRef.get(evRef);
     if (!ev) continue;
-    const mods = new Set<string>([ev.host, ...(ev.hosts ?? []), ...(ev.body.mods ?? []), ...inOffice]);
+    const mods = new Set<string>([...(ev.hosts ?? [ev.host]), ...(ev.body.mods ?? []), ...inOffice]);
     if (!mods.has(rep.by)) continue;
     latestByEvent.set(evRef, rep);
   }
@@ -355,7 +355,7 @@ interface PlazaSlice {
   readonly links: V02Links;
 }
 
-const RELEVANT = new Set(["plaza/show", "live/report", "sola/auto", "v02/link", "garden/name", CITY_CARD_TYPE]);
+const RELEVANT = new Set(["plaza/show", "live/report", "sola/auto", "sola/account", "v02/link", "garden/name", CITY_CARD_TYPE]);
 
 function isRelevant(type: string): boolean {
   return RELEVANT.has(type) || type.startsWith("ev/") || type.startsWith("arc/") || type.startsWith("tape/") || type.startsWith("site/");
@@ -372,6 +372,7 @@ export function plazaUnit(city: string, Shows: RecordType<ShowChoice>): Unit<Pat
       { to: city, type: "live/report" },
       { to: city, type: "plaza/show" },
       { to: city, type: "sola/auto" },
+      { to: city, type: "sola/account" },
       { to: city, type: "site/*" },
       { to: city, type: "garden/name" },
       { to: city, by: city, type: CITY_CARD_TYPE },
@@ -382,7 +383,7 @@ export function plazaUnit(city: string, Shows: RecordType<ShowChoice>): Unit<Pat
       { to: city, by: city, type: "site/*" },
       { to: city, by: city, type: "garden/name" },
     ],
-    version: 7,
+    version: 8,
     init: () => EMPTY_PATHS,
     apply(state, rec, draft) {
       if (rec.header.to !== city || !isRelevant(rec.header.type)) return state;

@@ -689,7 +689,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     const out: HostedEventItem[] = [];
     for (const h of read.happenings) {
       if (h.body.cancelled) continue;
-      const isMine = h.host === myDid || (h.hosts?.includes(myDid) ?? false);
+      const isMine = (h.hosts ?? [h.host]).includes(myDid);
       if (!isMine) continue;
       const ov = studio.eventOverrides[h.ref];
       const enabled = ov ? ov.enabled : true;

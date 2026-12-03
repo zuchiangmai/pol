@@ -5,6 +5,20 @@ export type HostFace = { readonly who: string } | { readonly name: string; reado
 
 export function hostFaces(e: Pick<Ev, "src" | "srcHosts">): HostFace[] {
   if (!e.src) return [];
-  const theirs = e.srcHosts.length ? e.srcHosts : [{ id: "", name: e.src.host || e.src.group, image: "", url: e.src.url }];
-  return theirs.flatMap((x): HostFace[] => (x.name ? [{ name: x.name, image: x.image, url: x.url }] : []));
+  const fallback = e.src.host || e.src.group || e.src.from;
+  const out: HostFace[] = [];
+  const seenWho = new Set<string>();
+  const theirs = e.srcHosts.length ? e.srcHosts : fallback ? [{ id: "", name: fallback, image: "", url: e.src.url }] : [];
+  for (const x of theirs) {
+    if (x.who) {
+      if (!seenWho.has(x.who)) {
+        seenWho.add(x.who);
+        out.push({ who: x.who });
+      }
+      continue;
+    }
+    const name = x.name || fallback;
+    if (name) out.push({ name, image: x.image, url: x.url });
+  }
+  return out;
 }

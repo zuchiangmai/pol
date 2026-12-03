@@ -331,7 +331,7 @@ export function deskOf(ctx: Ctx, Grants: RecordType<GrantBody>): ZutalkModel {
       const residents = [...view.residents].sort();
       const coordList = [...coordinators].sort();
       const nextEvents = sharedCalendar
-        ? new Map(cal.happenings.map((e) => [e.ref, { hosts: e.hosts?.length ? e.hosts : [e.host] }]))
+        ? new Map(cal.happenings.map((e) => [e.ref, { hosts: e.hosts ?? [e.host] }]))
         : zutalkEvents(eventsHeld, view);
       lastEvents = sameEvents(lastEvents, nextEvents);
       return {
