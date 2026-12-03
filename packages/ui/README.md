@@ -96,6 +96,30 @@ Type props-only `.tsx` components with `MainProps<Face, "<domain>">` from `@pol/
 - Render shell chrome unconditionally via `renderFactorySlot("city.bar", { title, picture: { art } })` (passing `goBack` on sub-routes or `flow: true` on step wizards; supports `Cmd+K` / `Ctrl+K` quick switcher) and `renderFactorySlot("city.line", {})` (sync/offline status bar); desk uses `renderFactorySlot("city.button", {})`.
 - Same-origin `<a href="...">` links intercept client-side navigation automatically; programmatic navigation calls `go(path)` (never `[data-home]`).
 
+## Instant-Shell & Progressive UI
+
+Every first-party page (workshop apps, core plugins, and settings sub-panels) paints its real frame on frame 1 and streams records into the content pane as OPFS checkpoints and local projections settle:
+
+```tsx
+export function SamplePage({ useBoard, renderFactorySlot, t }: SampleProps): ReactNode {
+  const loaded = useBoard((b) => b.loaded);
+  const items = useBoard((b) => b.items);
+  return (
+    <div className="frame">
+      {renderFactorySlot("city.bar", { title: t("示例"), picture: { art: "board" } })}
+      {renderFactorySlot("city.line", {})}
+      <header className="sample-head">{/* real tabs / filters / actions visible on frame 1 */}</header>
+      {loaded ? <SampleList items={items} /> : <SectionSkeleton variant="rows" rows={5} label={t("示例")} />}
+    </div>
+  );
+}
+```
+
+- **Slot-local skeletons only**: place `<SectionSkeleton variant="rows" | "cards" | "gallery" | "reader" />` (`@pol/ui-kit/page-state`) inside the unhydrated content pane. Its built-in `100 ms` delay keeps cached/OPFS hits flash-free. Never `return null` from a page component and never replace outer chrome with `<PageSkeleton />` (`check:ui`: `no-blank-page-gate`).
+- **Role-gated workbenches**: while `!cityReady`, keep the outer frame and navigation rail visible in a safe read-only state (hide mutation buttons) with `<SectionSkeleton />` in the body; render `<EmptyState>` only after roles settle and deny access.
+- **Zero `CLS` & zero `Suspense`**: keep header, tab bar, and rail geometry identical between `loaded: false` and `loaded: true`, and never wrap client slots in `React.lazy` / `<Suspense>` (`check:ui`: `no-client-lazy-suspense`).
+- **Cache-first boot**: devices with cached `pol.city` dismiss `#landing` at `0 ms` on every route; uncached devices show `#landing` descent on `/` and a `200 ms`-delayed `2px` `#boot-bar` hairline on direct deep links (zero solid loading curtains).
+
 ## Cross-App Extension Slots: `events.*`
 
 `@pol-market/events` exposes typed child slots (`EventsPlaces` in `market/events/src/model.ts`, registered in `market/events/src/client/index.ts`). Consumers `import type` only and register into `ctx.slots.register({ name: "events.<slot>", ... }, Component)`:

@@ -18,6 +18,11 @@ Follow [docs/plugin-guide.md](../../../docs/plugin-guide.md), [docs/frontend-sta
 5. **Strict entry export whitelist**:
    - `market/<name>/src/index.ts` exports runtime values only from `{ name, inject, grants, types, Config, apply }` (plus `export type`). Keep `RecordType` schemas in `src/records.ts`.
    - `src/client/index.ts` exports runtime values only from `{ name, inject, Config, apply }` (plus `export type`).
+6. **Instant-Shell & Progressive UI/UX**:
+   - Paint `city.bar`, `city.line`, and real navigation/header/tab chrome unconditionally on frame 1 with identical geometry across `loaded: false -> true` (`CLS < 0.01`).
+   - Place slot-local `<SectionSkeleton variant="rows" | "cards" | "gallery" | "reader" />` (`@pol/ui-kit/page-state`, `100 ms` delay) inside unhydrated content panes—including settings sub-panels. Never `return null` from a page component or replace outer chrome with `<PageSkeleton />` (`check:ui`: `no-blank-page-gate`).
+   - Keep role-gated workbenches in a safe read-only shell (no write buttons) while `!cityReady`, switching to `<EmptyState>` only after roles settle and deny access.
+   - Never use `React.lazy` or `<Suspense>` in `src/client/` (`check:ui`: `no-client-lazy-suspense`). Register synchronous dsh slot components (or swap `ctx.slots.register` after background `import()`).
 
 ## 2. Required tests for every plugin
 

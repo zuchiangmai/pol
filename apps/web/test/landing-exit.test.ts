@@ -97,6 +97,20 @@ test("a quiet-boot reload on / skips the descent canvas, consumes the flag, and 
   }
 });
 
+test("a cached device (pol.city present) dismisses #landing at 0 ms on / even on a new day without mounting #boot-bar", () => {
+  history.replaceState(null, "", "/");
+  localStorage.setItem("pol.city", JSON.stringify({ did: "did:zu:city1", name: "4Seas" }));
+  localStorage.setItem("pol.visits", "2");
+  localStorage.setItem("pol.landed-day", "Mon Jan 01 2024");
+  const stop = startLanding();
+  try {
+    expect(document.getElementById("landing")).toBeNull();
+    expect(document.getElementById("boot-bar")).toBeNull();
+  } finally {
+    stop();
+  }
+});
+
 test("a repeat same-day reload on / dismisses #landing immediately at 0 ms without replaying the descent", () => {
   history.replaceState(null, "", "/");
   localStorage.setItem("pol.visits", "2");
@@ -135,10 +149,11 @@ test("identity onboarding, invite (/join, /visit), upgrade, and deep links (/hea
   }
 });
 
-test("index.html sets light/dark theme background on html/body and hides #landing at first paint on non-root, quiet, and repeat same-day opens", () => {
+test("index.html sets light/dark theme background, hides #landing on cached and non-root opens, and attaches #boot-bar only for uncached non-root opens", () => {
   const html = readFileSync(join(import.meta.dirname, "../index.html"), "utf8");
   expect(html).toContain("html, body { background: var(--bg, #F7F6F2); }");
   expect(html).toContain("background: var(--bg, #0C1117);");
+  expect(html).toContain("#boot-bar");
   const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
   const firstPaint = scripts.at(-1)?.[1] ?? "";
   expect(firstPaint.length).toBeGreaterThan(100);
@@ -147,12 +162,21 @@ test("index.html sets light/dark theme background on html/body and hides #landin
   document.body.innerHTML = '<div id="landing" role="status"><canvas></canvas><p class="landing-line"></p></div>';
   new Function(firstPaint)();
   expect(document.getElementById("landing")?.style.display).toBe("");
+  expect(document.getElementById("boot-bar")).toBeNull();
 
-  localStorage.setItem("pol.landed-day", new Date().toDateString());
+  localStorage.setItem("pol.city", JSON.stringify({ did: "did:zu:city1", name: "4Seas" }));
+  localStorage.setItem("pol.landed-day", "Mon Jan 01 2024");
   document.body.innerHTML = '<div id="landing" role="status"><canvas></canvas><p class="landing-line"></p></div>';
   new Function(firstPaint)();
   expect(document.getElementById("landing")?.style.display).toBe("none");
   expect(document.getElementById("landing")?.classList.contains("gone")).toBe(true);
+  expect(document.getElementById("boot-bar")).toBeNull();
+
+  history.replaceState(null, "", "/events");
+  document.body.innerHTML = '<div id="landing" role="status"><canvas></canvas><p class="landing-line"></p></div>';
+  new Function(firstPaint)();
+  expect(document.getElementById("landing")?.style.display).toBe("none");
+  expect(document.getElementById("boot-bar")).toBeNull();
 
   localStorage.clear();
   for (const path of ["/events", "/@alice", "/new", "/health"]) {
@@ -160,5 +184,6 @@ test("index.html sets light/dark theme background on html/body and hides #landin
     document.body.innerHTML = '<div id="landing" role="status"><canvas></canvas><p class="landing-line"></p></div>';
     new Function(firstPaint)();
     expect(document.getElementById("landing")?.style.display, path).toBe("none");
+    expect(document.getElementById("boot-bar"), path).not.toBeNull();
   }
 });

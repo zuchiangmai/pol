@@ -566,6 +566,8 @@ test("no-suspense-null, no-client-lazy-suspense, no-blank-page-gate, and no-data
           "packages/app-y/src/client/index.ts": `import { lazy } from "react"; export const Y = lazy(() => import("./page.tsx"));`,
           "market/board/src/client/page.tsx": `export function BoardPage({ loaded, renderFactorySlot }) { if (!loaded) return null; return <div>{renderFactorySlot("city.bar", { title: "B" })}{renderFactorySlot("city.line", {})}</div>; }`,
           "market/spaces/src/client/page.tsx": `import { PageSkeleton } from "@pol/ui-kit/page-state"; export function SpacesPage({ renderFactorySlot }) { return <div>{renderFactorySlot("city.bar", { title: "S" })}{renderFactorySlot("city.line", {})}<PageSkeleton /></div>; }`,
+          "packages/app-hall/src/client/lang.tsx": `import { PageSkeleton } from "@pol/ui-kit/page-state"; export function Lang() { return <PageSkeleton />; }`,
+          "packages/app-vault/src/client/page.tsx": `import { PageSkeleton } from "@pol/ui-kit/page-state"; export function VaultPage({ renderFactorySlot }) { return <div>{renderFactorySlot("city.bar", { title: "V" })}{renderFactorySlot("city.line", {})}<PageSkeleton /></div>; }`,
           "market/ok/src/client/page.tsx": `import { SectionSkeleton } from "@pol/ui-kit/page-state"; export function OkPage({ loaded, renderFactorySlot }) { return <div>{renderFactorySlot("city.bar", { title: "O" })}{renderFactorySlot("city.line", {})}{loaded ? <main /> : <SectionSkeleton />}</div>; }`,
           "market/board/src/client/bar.tsx": `export const Home = () => <button type="button" data-home="">H</button>;`,
           "market/health/src/client/index.ts": `import { createElement, Suspense } from "react"; export const H = (p) => createElement(Suspense, { fallback: null }, p.children);`,
@@ -575,6 +577,8 @@ test("no-suspense-null, no-client-lazy-suspense, no-blank-page-gate, and no-data
       [],
     ),
   ).toEqual([
+    expect.stringMatching(/^packages\/app-hall\/src\/client\/lang\.tsx: no-blank-page-gate \(standard 16\)/),
+    expect.stringMatching(/^packages\/app-vault\/src\/client\/page\.tsx: no-blank-page-gate \(standard 16\)/),
     expect.stringMatching(/^packages\/app-x\/src\/client\/index\.ts: no-suspense-null \(standard 16\)/),
     expect.stringMatching(/^packages\/app-x\/src\/client\/index\.ts: no-client-lazy-suspense \(standard 16\)/),
     expect.stringMatching(/^packages\/app-y\/src\/client\/index\.ts: no-client-lazy-suspense \(standard 16\)/),

@@ -1103,7 +1103,12 @@ const RULES: readonly Rule[] = [
           }
         }
       }
-      if (workshopClient(source.path) || source.path.startsWith("packages/garden/src/client/")) {
+      if (
+        workshopClient(source.path) ||
+        source.path.startsWith("packages/garden/src/client/") ||
+        source.path.startsWith("packages/app-hall/src/client/") ||
+        source.path.startsWith("packages/app-vault/src/client/")
+      ) {
         return usesWholePageSkeleton(ast);
       }
       return false;
