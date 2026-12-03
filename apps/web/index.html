@@ -36,6 +36,17 @@
       #landing p { position: absolute; left: 0; right: 0; margin: 0; text-align: center; line-height: 1.6; font-family: system-ui, -apple-system, "PingFang SC", "Noto Sans SC", sans-serif; }
       .landing-line { bottom: calc(26px + env(safe-area-inset-bottom, 0px)); font-size: 14px; letter-spacing: .12em; color: var(--landing-line, #14202B); opacity: .72; }
       @media (prefers-color-scheme: dark) { .landing-line { color: #E6EDF3; } }
+      /* Subtle top progress hairline for uncached direct/deep-link first visits (>200ms); zero solid curtain. */
+      #boot-bar { position: fixed; top: 0; left: 0; right: 0; height: 2px; z-index: 41; pointer-events: none; overflow: hidden; opacity: 0; animation: pol-boot-bar-in .18s ease-out .2s forwards; }
+      #boot-bar::before { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, var(--ui-accent, #2E6F5E) 45%, transparent); transform: translateX(-100%); animation: pol-boot-bar-slide 1.2s ease-in-out .2s infinite; }
+      @media (prefers-color-scheme: dark) {
+        #boot-bar::before { background: linear-gradient(90deg, transparent, var(--ui-accent, #4EA88F) 45%, transparent); }
+      }
+      @keyframes pol-boot-bar-in { to { opacity: 1; } }
+      @keyframes pol-boot-bar-slide { to { transform: translateX(100%); } }
+      @media (prefers-reduced-motion: reduce) {
+        #boot-bar::before { transform: none; animation: none; background: var(--ui-accent, #2E6F5E); opacity: .65; }
+      }
     </style>
     <!-- The start's guard. A plain script in the page itself, in the language of 2015 and no newer (no ?. and no
          catch without a name), because it must run when the page's modules do not: one file of the entry did not
@@ -115,6 +126,8 @@
           root.setAttribute("data-pol-boot", "failed");
           const landing = document.getElementById("landing");
           if (landing) landing.classList.add("gone");
+          const bar = document.getElementById("boot-bar");
+          if (bar) bar.remove();
           const app = document.getElementById("app");
           if (!app) return;
           app.textContent = w.failed.replace("{why}", why);
@@ -184,8 +197,9 @@
       <canvas aria-hidden="true"></canvas>
       <p class="landing-line"></p>
     </div>
-    <!-- First-paint dismissal before scripts run: keep the sky descent only for first-today root city opens;
-         quiet reloads, repeat same-day reloads, personal pages, and direct routes uncover #app immediately. -->
+    <!-- First-paint dismissal before scripts run: keep the sky descent only for uncached first-visit root city opens;
+         cached devices (pol.city present), quiet reloads, repeat same-day reloads, personal pages, and direct routes uncover #app at 0 ms.
+         Uncached non-root opens show only a delayed 2px top progress bar (#boot-bar) until #app signals ready. -->
     <script>
       (() => {
         const p = location.pathname;
@@ -211,6 +225,11 @@
         try {
           quiet = sessionStorage.getItem("pol:quiet-boot") === "1";
         } catch {}
+        let hasCachedCity = false;
+        try {
+          const raw = JSON.parse(localStorage.getItem("pol.city") || "null");
+          hasCachedCity = Boolean(raw && typeof raw === "object" && typeof raw.did === "string" && raw.did.length > 0);
+        } catch {}
         let visitedToday = false;
         try {
           const day = localStorage.getItem("pol.landed-day") || localStorage.getItem("sibian-os:landed-day");
@@ -218,9 +237,15 @@
         } catch {}
         const cityRoot = p === "/" || /^\/(?:did:[^/]+|[^/@]+\.[^/]+)\/?$/.test(p);
         const legacyDeep = location.hash.startsWith("#/") && location.hash !== "#/";
-        if (p.startsWith("/@") || quiet || !cityRoot || legacyDeep || visitedToday) {
+        if (hasCachedCity || p.startsWith("/@") || quiet || !cityRoot || legacyDeep || visitedToday) {
           el.classList.add("gone");
           el.style.display = "none";
+          if (!hasCachedCity && !quiet && !document.getElementById("boot-bar")) {
+            const bar = document.createElement("div");
+            bar.id = "boot-bar";
+            bar.setAttribute("aria-hidden", "true");
+            document.body.appendChild(bar);
+          }
         }
       })();
     </script>

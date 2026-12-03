@@ -53,6 +53,7 @@ function prefersReducedMotion(): boolean {
 }
 
 const QUIET_BOOT = "pol:quiet-boot";
+const BOOT_BAR_ID = "boot-bar";
 
 function takeQuietBoot(session: StorageLike | undefined): boolean {
   if (!session) return false;
@@ -65,7 +66,20 @@ function takeQuietBoot(session: StorageLike | undefined): boolean {
   }
 }
 
-function dismissLanding(el: HTMLElement, deps: RunnerDeps): () => void {
+function removeBootBar(doc: Document): void {
+  const bar = doc.getElementById(BOOT_BAR_ID);
+  if (bar?.isConnected) bar.remove();
+}
+
+function ensureBootBar(doc: Document): void {
+  if (doc.getElementById(BOOT_BAR_ID) || !doc.body) return;
+  const bar = doc.createElement("div");
+  bar.id = BOOT_BAR_ID;
+  bar.setAttribute("aria-hidden", "true");
+  doc.body.append(bar);
+}
+
+function dismissLanding(el: HTMLElement, deps: RunnerDeps, showTopBar: boolean): () => void {
   const { doc, retry, onDispose } = deps;
   const root = doc.documentElement;
   el.classList.add("gone");
@@ -81,6 +95,7 @@ function dismissLanding(el: HTMLElement, deps: RunnerDeps): () => void {
     done = true;
     observer?.disconnect();
     if (poll !== undefined) clearInterval(poll);
+    removeBootBar(doc);
     if (failed === true) retry.retryOnce();
     else if (failed === false) retry.clearRetry();
     onDispose?.();
@@ -99,6 +114,8 @@ function dismissLanding(el: HTMLElement, deps: RunnerDeps): () => void {
   };
 
   if (!check()) {
+    if (showTopBar) ensureBootBar(doc);
+    else removeBootBar(doc);
     if (typeof MutationObserver === "function") {
       observer = new MutationObserver(() => {
         check();
@@ -422,12 +439,14 @@ export function startLanding(options: LandingOptions = {}): () => void {
   const loc = doc.defaultView?.location ?? globalThis.location;
   const segment = loc ? routeSegment(loc.pathname, loc.hash) : "";
   const quietBoot = takeQuietBoot(session);
+  const hasCachedCity = readPolCity(storage) !== null;
   const ground = loc ? splashGroundFor(loc.pathname, loc.hash) : undefined;
   const deps: RunnerDeps = { doc, storage, locale, retry, visit, now, onDispose: unlistenLocale };
 
-  if (quietBoot || !visit.firstToday || segment !== "" || ground !== undefined) {
-    return dismissLanding(host, deps);
+  if (hasCachedCity || quietBoot || !visit.firstToday || segment !== "" || ground !== undefined) {
+    return dismissLanding(host, deps, !hasCachedCity && !quietBoot);
   }
+  removeBootBar(doc);
   return runDescent(host, false, deps);
 }
 

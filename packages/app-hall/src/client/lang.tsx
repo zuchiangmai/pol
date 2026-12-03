@@ -1,6 +1,6 @@
 import { fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
-import { PageSkeleton } from "@pol/ui-kit/page-state";
+import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@pol/ui-kit/select";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -76,7 +76,7 @@ export function Lang({
       )
     : null;
 
-  if (inner && rows === null) return <PageSkeleton />;
+  if (inner && rows === null) return <SectionSkeleton variant="reader" label={t("全部语言")} />;
   const selected = inner && rows ? rows.find((r) => r.locale === decoded(inner)) : undefined;
   if (selected) {
     return (
@@ -149,7 +149,7 @@ export function Lang({
           })}
         </ul>
       ) : (
-        <PageSkeleton />
+        <SectionSkeleton variant="rows" rows={5} label={t("全部语言")} />
       )}
     </>
   );

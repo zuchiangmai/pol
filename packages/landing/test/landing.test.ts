@@ -224,23 +224,44 @@ test("once the underlying page signals ready, the descent overlay disables point
   }
 });
 
-test("direct routes, repeat same-day / reloads, and quietBoot dismiss #landing immediately at 0 ms and still clear retry on ready", async () => {
+test("cached devices dismiss #landing at 0 ms across days without a boot bar; uncached deep links show #boot-bar until ready", async () => {
   const day = new Date(2026, 10, 24, 12);
+  const yesterday = new Date(2026, 10, 23, 12).toDateString();
+  const cachedCity = JSON.stringify({ did: "did:zu:city1", name: "4Seas" });
   for (const scenario of [
-    { url: "/health", storage: memory({ [KEYS.langs]: JSON.stringify(["en"]) }), session: memory({ [KEYS.bootRetry]: "1" }) },
-    { url: "/events", storage: memory(), session: memory({ [KEYS.bootRetry]: "1" }) },
-    { url: "/@alice", storage: memory(), session: memory({ [KEYS.bootRetry]: "1" }) },
-    { url: "/new", storage: memory(), session: memory({ [KEYS.bootRetry]: "1" }) },
-    { url: "/app/abc/s/1", storage: memory(), session: memory({ [KEYS.bootRetry]: "1" }) },
+    {
+      url: "/health",
+      storage: memory({ [KEYS.langs]: JSON.stringify(["en"]) }),
+      session: memory({ [KEYS.bootRetry]: "1" }),
+      expectBar: true,
+    },
+    { url: "/events", storage: memory(), session: memory({ [KEYS.bootRetry]: "1" }), expectBar: true },
+    { url: "/@alice", storage: memory(), session: memory({ [KEYS.bootRetry]: "1" }), expectBar: true },
+    { url: "/new", storage: memory(), session: memory({ [KEYS.bootRetry]: "1" }), expectBar: true },
+    { url: "/app/abc/s/1", storage: memory(), session: memory({ [KEYS.bootRetry]: "1" }), expectBar: true },
+    {
+      url: "/",
+      storage: memory({ [KEYS.city]: cachedCity, [KEYS.visits]: "3", [KEYS.landedDay]: yesterday }),
+      session: memory({ [KEYS.bootRetry]: "1" }),
+      expectBar: false,
+    },
+    {
+      url: "/events",
+      storage: memory({ [KEYS.city]: cachedCity }),
+      session: memory({ [KEYS.bootRetry]: "1" }),
+      expectBar: false,
+    },
     {
       url: "/",
       storage: memory({ [KEYS.visits]: "2", [KEYS.landedDay]: day.toDateString() }),
       session: memory({ [KEYS.bootRetry]: "1" }),
+      expectBar: true,
     },
     {
       url: "/",
       storage: memory(),
       session: memory({ [KEYS.bootRetry]: "1", "pol:quiet-boot": "1" }),
+      expectBar: false,
     },
   ]) {
     history.replaceState(null, "", scenario.url);
@@ -251,10 +272,12 @@ test("direct routes, repeat same-day / reloads, and quietBoot dismiss #landing i
     const stop = startLanding({ storage: scenario.storage, session: scenario.session, now: () => day });
     try {
       expect(document.getElementById("landing")).toBeNull();
+      expect(document.getElementById("boot-bar") !== null, scenario.url).toBe(scenario.expectBar);
       expect(scenario.session.getItem("pol:quiet-boot")).toBeNull();
       expect(scenario.session.getItem(KEYS.bootRetry)).toBe("1");
       document.documentElement.dataset.polReady = "1";
       await vi.waitFor(() => expect(scenario.session.getItem(KEYS.bootRetry)).toBeNull());
+      expect(document.getElementById("boot-bar")).toBeNull();
     } finally {
       stop();
     }
