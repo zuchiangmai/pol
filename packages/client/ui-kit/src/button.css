@@ -1,4 +1,3 @@
-/* 按钮：主要（强调色）、次要（浅底）、无底、危险。data-preview 只给组件目录（ui.html）摆出悬停、聚焦的样子 */
 .ui-button {
   box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: var(--ui-space-2);
   height: var(--ui-control-h); padding: 0 var(--ui-space-4); border: 1px solid transparent; border-radius: var(--ui-radius-md);

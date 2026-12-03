@@ -1,69 +1,69 @@
 # @pol-market/post
 
-这个包自己管版本（semver），和别的包无关。
+This package manages its own semver independently of other packages.
 
 ## 0.1.14 — 2026-11-26
 
-- 回读只重新提交本人确实排过期、而主机没有收到的草稿。只是放在时间槽里的草稿（「＋ 新建」建的，带着时间但从没提交）回读一律不碰：不提交，不标「未送达」，也不标「已过时间」。草稿多了一个可选的记号 `submitted`，排期时记上，取消排期和复制时去掉；以前存下、没有这个记号的草稿当作没提交过。
-- 主机在记下逐条结果之前发出的旧任务只有一个链接：现在照样从这个链接写回执。任务没有回执可写时，草稿不再从队列里删掉。
-- 账号出现之前排的任务没有账号：取消排期现在连它一起取消；改时间时先把它拿掉，不再多出一个任务发两次。
-- 复制草稿不再带走「已发出几条」和排期的状态，副本从头发。
-- 没排期的草稿发到一半中断时，也显示停在第几条，并可以发出余下的部分。
+- Reconcile scheduled posts by resubmitting only drafts that the user actually scheduled and the host missed. Leave unsubmitted drafts sitting in a time slot (created via "+ New" with a preset time) untouched during reconciliation—neither submitting them nor marking them "Undelivered" or "Past due". Add an optional `submitted` flag on drafts, set when scheduling and cleared when unscheduling or duplicating; treat older saved drafts without this flag as never submitted.
+- Continue writing receipts from single-link legacy host jobs created before per-post results were recorded, and keep drafts in the queue whenever a job has no receipt to write yet.
+- Cancel legacy accountless scheduled jobs (created before multi-account support) alongside normal unscheduling, and remove them before rescheduling so changing the time no longer leaves a duplicate job that fires twice.
+- Strip sent-segment progress and scheduling state when duplicating a draft so copies start fresh.
+- Show which segment an unscheduled thread stopped on if interrupted mid-send, allowing the remaining segments to be sent.
 
 ## 0.1.13 — 2026-11-26
 
-- 回读排期之前等的是这台设备自己的记录（`localReady`），不再等主机的首次同步（`settled()`）。0.1.12 合进 `main` 时落后于 `main`，没碰上同一天新加的门禁 `no-market-settled`（工坊应用不调 `<unit>.settled()`），`main` 的 CI 因此变红；这一行上面的注释说的本来就是「这台设备已有的」，主机连不上时原来也照常往下走。没同步过的设备上，主机有而本机还没收到的回执会被再写一遍（同一条记录的同样内容），已在别的设备撤下的回执可能被写回来：这一点待核对。
+- Wait only for local device records (`localReady`) rather than initial host sync (`settled()`) before reconciling scheduled queues. Merging 0.1.12 behind `main` crossed with the new `no-market-settled` lint gate added the same day (forbidding `<unit>.settled()` in Workshop apps) and turned `main` CI red; the comment above that line already meant "records already on this device", and offline runs previously proceeded anyway. Note for follow-up verification: on an unsynced device, a receipt present on the host but not yet synced locally may be written again with identical content, and a receipt withdrawn on another device could potentially be re-written.
 
 ## 0.1.12 — 2026-11-26
 
-- 发布的账号有持有者（zumind 0175）：每个平台列出本人的账号和本人可用的城的账号，「自动同步」一行按账号出芯片（`X · @账号`，城的账号带「城」字），一份草稿可选多个账号，同一平台两个账号也行；升级前存下的草稿（目标是平台名）照旧打开，指那个平台本人的第一个账号，本机存的草稿仍带平台名，旧版应用也读得出。发帖、排期、取消排期、读回复和回复都带上账号和持有者。连帖发到一半停下时，记下已发出的几条并写回执，草稿留着并说明停在第几条，再次发出只发余下的部分，已发出的不再重发。
-- 排期的回读：打开应用和刷新时向主机读各平台的排期队列。已发出（含发到一半）的写 `post/note` 回执，键由任务号推出、内容只取自任务，几台设备补写也只有同一条，已有就不写，没存过草稿的设备也能补写，本人撤下的回执不再补回、也不再重写（新增纯投影 `postNoteKeysUnit` 认出撤下的键）；回执新增可选的账号字段 `handle`、`owner`，旧回执照常读。各账号都发出后草稿离开「队列」；发送失败、发到一半的留在「队列」，用应用自己的句子说明状态，平台的原话作为「平台的回答：「…」」列在下面，可「立即发出」或改时间；主机没有这条排期、或等的时间和本机不同的，时间未到就重新提交，时间已过标「已过时间」请人改时间。排期提交失败不再悄悄当成已排期：草稿标「未送达」直到提交成功。连不上主机时回读什么也不改。
-- 「绑定社交平台账号」列出所选平台已连接的账号，每行带一个小的「断开连接」（点两次确认），可再连接一个；协调者可在与「草稿 | 队列 | 已发」同款的分段选择里连接为「城的账号」，别人看不到这项；面板说明改为对个人和城的账号都成立的「凭据保存在城邦主机，不写入公开记录；关掉网页后，排期的帖子照常发出。」。平台服务本城没开时直接说明。X 和 Instagram 只经本城登记的应用授权（zumind 0179）：主机说已配好时只给「前往 … 官方页面授权」，没配好时说明要协调者先在大使馆配好应用密钥，主机还没回话时不给按钮；不再让居民粘贴访问令牌，也不再给开发者后台的链接。Bluesky 与 Farcaster 的表单照旧，原来折叠的可选项平铺显示。应用打开的弹纸（挂在 body 上的浮层里，不在 `.ps-shell` 之内）带 `ps-sheet`，弹纸内容改用城的设计变量（`@pol/ui-theme` 的 `--ui-*`），明暗两套都在弹纸所在处取到颜色；此前弹纸里的 `--ps-*` 变量取不到值，「断开连接」不显红色、选中态看不出。
+- Account ownership for Post (zumind 0175): list both personal accounts and accessible city accounts per platform, render per-account chips (`X · @handle`, with a "City" badge on city accounts) in the "Auto-sync" bar, and allow selecting multiple accounts—even two on the same platform—for a single draft; legacy drafts targeting bare platform names still open against the user's first personal account on that platform while preserving the platform name locally for backward compatibility. Carry account handle and owner across publishing, scheduling, unscheduling, reading replies, and replying. When a thread stops mid-send, record how many segments succeeded, write a receipt, keep the draft with the stopping point noted, and send only the remaining segments on retry without reposting earlier ones.
+- Schedule queue reconciliation: query the host's scheduled queues across platforms on app open and refresh. Write `post/note` receipts for sent (including partially sent) jobs using keys derived deterministically from the job ID and content taken solely from the job so multiple devices converge on the exact same record without duplicates—even on devices that never held the draft—while respecting receipts withdrawn by the user (tracked via the new pure projection `postNoteKeysUnit`); add optional `handle` and `owner` fields to receipts while keeping legacy receipts readable. Move drafts out of "Queue" once all target accounts succeed; keep failed or partial jobs in "Queue" with clear status copy and the platform's raw error shown as `Platform response: "…"`, offering "Send now" or rescheduling; resubmit future jobs missing or mismatched on the host, and mark overdue missed jobs "Past due" so the user can pick a new time. Never silently treat failed schedule submissions as scheduled—mark drafts "Undelivered" until submission succeeds—and leave local state untouched when the host is unreachable.
+- List connected accounts for the selected platform in "Link social accounts" with a compact double-click "Disconnect" action per row and the option to connect additional accounts; let coordinators link an account as a "City account" via a segmented control matching `Drafts | Queue | Sent` (hidden for non-coordinators), and update panel copy to apply to both personal and city accounts: "Credentials are stored on the city host and never written to public records; scheduled posts still go out after you close the page." Explain directly when a platform service is disabled on this city. Restrict X and Instagram linking to OAuth apps registered on this city (zumind 0179): show only "Authorize on official … page" when configured on the host, instruct coordinators to configure app keys in Embassy when unconfigured, hide the button while awaiting the host response, and remove raw access-token pasting and developer-portal links. Keep Bluesky and Farcaster forms unchanged with previously collapsed optional fields shown inline. Add `ps-sheet` to portal sheets (mounted on `document.body` outside `.ps-shell`) and style sheet contents with `@pol/ui-theme` `--ui-*` tokens so light and dark themes resolve colors properly (fixing unstyled `--ps-*` variables that left "Disconnect" uncolored and active states invisible).
 
 ## 0.1.11 — 2026-11-25
 
-- 打通「档案馆」与「个人 Pod（数据舱）」双向素材流转：右侧创作台与移动端页签新增「素材库」抽屉（`档案馆 | 个人 Pod | 本机`），支持按活动/议题与类型筛选城内档案、零拷贝直引图片 `CID`、展开录音转写时间轴一键插入金句或生成同色系 `4:5` 声波引文卡、长文手记按句拆成连帖、多选素材合并或逐件拆段；接入 `@pol/app-vault` 实时读取个人数据舱条目与图片缓存并附本机隐私守卫提示与速记入库，同时支持从档案馆与个人数据舱通过 `/post/from/...`、`/post/from-event/...`、`/post/pod/...` 路由反向送入发布台自动绑定活动回声与来源引用（`from`）。
+- Connect bidirectional media flows between Archive and Personal Pod (Vault): add a "Media Library" drawer (`Archive | Personal Pod | Local`) in the right studio pane and mobile tabs, supporting Archive filtering by event/topic and media type, zero-copy image `CID` references, expandable transcript timelines for one-click quote insertion or matching `4:5` waveform quote cards, splitting long notes into threads by sentence, and merging or splitting multi-selected items; integrate `@pol/app-vault` to read live Vault entries and cached images with local privacy-guard hints and quick capture, plus inbound `/post/from/...`, `/post/from-event/...`, and `/post/pod/...` routes from Archive and Vault that pre-bind event Echo links and source references (`from`).
 
 ## 0.1.10 — 2026-11-25
 
-- 移动端顶栏与桌面端收起侧栏顶栏接入紧凑型 `city.switcher` 左上角应用切换器（无外壳工厂时回退原返回首页按钮）。
+- Mount the compact `city.switcher` top-left app switcher in the mobile top bar and collapsed desktop sidebar header (falling back to the home button when the shell factory is absent).
 
 ## 0.1.9 — 2026-11-25
 
-- `post/note` 与本地草稿新增可选关联活动引用字段 `event`，使发布的连帖与跨平台回执可直接接入该场活动的回声图谱。
+- Add an optional `event` reference field to `post/note` and local drafts so published threads and cross-platform receipts feed directly into that event's Echo backlink graph.
 
 ## 0.1.8 — 2026-11-25
 
-- 移除「园地」（`garden` / `site/page`）发布目标与「尾段附园地原文链接」开关，不再向个人园地写入页面副本（应用仅签发 `post/note` 发布回执记录，并对本机旧草稿自动兼容剥离 `garden` 目标）；同时在「自动同步」目标栏、实时预览切换栏（`X | Ins 4:5 | Bluesky | Farcaster`）、账号绑定面板四栏顶签与评论筛选栏统一按 `X → Instagram → Bluesky → Farcaster` 顺序直接展示全部四个外部社交平台。
+- Remove the "Garden" (`garden` / `site/page`) publish target and "Append Garden source link to last post" toggle so Post no longer writes duplicate pages into personal Gardens (signing only `post/note` publish receipts while stripping legacy `garden` targets from saved local drafts); display all four external social platforms in consistent `X → Instagram → Bluesky → Farcaster` order across the "Auto-sync" bar, live preview tabs (`X | Ins 4:5 | Bluesky | Farcaster`), four-tab account linking header, and reply filter bar.
 
 ## 0.1.7 — 2026-11-25
 
-- 支持按已连接状态动态展开 Bluesky 与 Farcaster 专属预览及协议适配面板（未绑定时保持 `编辑 | X 预览 | Instagram 4:5` 极简层级；绑定 Bluesky 后自动解锁 `300` 字独立计数与外链卡片预览；绑定 Farcaster 后自动解锁 `/channel` 频道选择及自定义输入、`320B` 折叠 / `1024B` 字节校验与双图提示）；修复自定义排期时间不在预设时间槽内时未在左栏「队列」与双周「排期日历」展示的缺陷（所有自定义时间与跨双周排期均按真实时序混排展示，排期确认后自动切至队列视图），并修正桌面端 `.ps-only-mobile` 图标优先级。
+- Dynamically expand Bluesky- and Farcaster-specific previews and protocol controls based on connection status (keeping a minimal `Edit | X Preview | Instagram 4:5` hierarchy when unlinked; unlocking the independent `300`-char counter and link-card preview once Bluesky is linked; unlocking `/channel` selection, custom channel input, `320B` fold / `1024B` byte validation, and dual-image hints once Farcaster is linked); fix custom schedule times outside preset slots not appearing in the left "Queue" list or two-week "Schedule Calendar" (interleaving all custom and beyond-two-week items chronologically and switching to Queue upon scheduling), and fix `.ps-only-mobile` icon specificity on desktop.
 
 ## 0.1.6 — 2026-11-25
 
-- 移除免绑号外跳与本地图包导出按钮（`X 直达`、`Ins 图包`、`免绑号在 X 网页发布`），统一收敛为「排期 / 发布」直接多端发送；顶栏改为固定 `52px` 单行独立头部并让左右栏各自独立滚动以彻底消除粘性遮挡；基于容器查询（`@container stage`）重构响应式布局（窄窗与分屏自动切换单栏 `编辑 | X 预览 | Instagram 4:5`，宽屏展开左右分栏并隐藏重复页签），同时精简目标栏与工具行防断词折行。
+- Remove accountless web intents and local card-pack download buttons (`Open in X`, `IG Card Pack`, `Post on X Web without linking`) in favor of unified multi-platform "Schedule / Publish"; switch to a fixed `52px` single-row top bar with independent scrolling panes to eliminate sticky overlap; rebuild responsive layout around `@container stage` (switching narrow/split views to single-column `Edit | X Preview | Instagram 4:5` while expanding side-by-side panes and hiding duplicate tabs on wide viewports) and tighten target/toolbar rows to prevent awkward wrapping.
 
 ## 0.1.5 — 2026-11-25
 
-- 收敛平台信息层级，确保 X 与 Instagram 独占主创作区与账号绑定主栏位：未连接时不再把 Bluesky 与 Farcaster 平铺在主目标栏，统一折叠至次级「更多渠道」；账号绑定面板顶部改为 `X | Instagram` 双主栏，左栏状态徽章直接展示已绑定平台名称而非 `/4` 分子计数，评论筛选栏仅按实际连接或来信展示扩展协议。
+- Streamline platform hierarchy so X and Instagram own the primary composer and account-linking slots: fold unlinked Bluesky and Farcaster targets under a secondary "More channels" menu instead of listing them in the main target bar, simplify the account-linking header to primary `X | Instagram` tabs, show connected platform names directly in the left-rail status badge instead of `/4` counts, and show extended protocols in the reply filter bar only when linked or when replies exist.
 
 ## 0.1.4 — 2026-11-25
 
-- 将 X 与 Instagram 全面前置为第一优先级（`X → Instagram → 园地 → Bluesky → Farcaster`），重构为左右双栏「双端创作」实时工作台：左侧支持 X 官方 `280` 权重 / `140` 汉字环形计数、按句拆段、`1/N` 连帖序号、首条外链权重提醒与尾段移链、粘贴/拖拽配图及段落上下调序；右侧实时联动 `Instagram 4:5` 四套杂志排版主题（素白、深曜、暖砂、松石）、首张封面大字、任意比例照片 `4:5` 留白画框/满幅裁切与 `#标签` 统计；同时补齐免 API 的「X 直达 ↗」（含多段连帖发送助手）与「Ins 图包 ↓」（移动端系统分享 / 桌面端高清卡片包下载并自动复制文案）双通道发布体验。
+- Prioritize X and Instagram first (`X → Instagram → Garden → Bluesky → Farcaster`) in a two-pane live "Dual-Platform Studio": the left pane supports official X `280`-weight / `140`-CJK ring counters, sentence splitting, `1/N` thread numbering, first-post external-link weight hints with one-click move-to-end, paste/drag image attachments, and segment reordering; the right pane live-renders four `Instagram 4:5` editorial carousel themes (Paper White, Obsidian, Warm Sand, Turquoise), cover display typography, `4:5` matted frame vs. full-bleed crop for arbitrary photo ratios, and `#hashtag` counts, alongside API-free "Open in X ↗" (with multi-post thread helper) and "IG Card Pack ↓" (native mobile share sheet / desktop HD card pack download with automatic caption copy).
 
 ## 0.1.3 — 2026-11-25
 
-- 左侧栏左上角接入壳层 `city.switcher` 灵动应用切换器（折叠态自动切换紧凑胶囊，保留原返回键作为无壳层回退）。
+- Integrate the shell's dynamic `city.switcher` app switcher at the top-left of the sidebar (collapsing to a compact pill when folded and keeping the back button as fallback when run outside the shell).
 
 ## 0.1.2 — 2026-11-25
 
-- 根节点补齐 `.frame` 全视口容器（修复被外壳 `#app` 压窄为 `40rem` 的布局变形）并增加移动端抽屉导航；`putDraft` 改为内存同步更新以消除中文输入法光标回跳，编辑器支持随内容自适应增高与 `⌘+Enter` 拆段；新增独立的「同步到」目标勾选栏（自动过滤未绑定平台、绑定后自动纳入）、已发布帖子详情与回执查看、防重复空白草稿，以及四平台创作者分步绑定指引与 OAuth 原页回跳。
+- Add a full-viewport `.frame` root container (fixing layout compression into `40rem` by the shell's `#app`) and mobile drawer navigation; make `putDraft` update memory synchronously to eliminate CJK IME cursor jumps, with auto-growing textareas and `⌘+Enter` segment splitting; add a dedicated "Sync to" target bar (filtering out unlinked platforms and auto-enabling newly linked ones), published post detail and receipt inspection, duplicate blank-draft prevention, step-by-step four-platform creator linking guides, and OAuth return-to-page redirects.
 
 ## 0.1.1 — 2026-11-25
 
-- 左栏账号行与各平台横幅补充直接的「连接账号」入口与页内 `Sheet` 授权绑定面板（支持 Bluesky 应用密码、Farcaster Signer、X / Instagram OAuth 跳转及访问令牌绑定与断开），并修正左栏底栏固定可视高度。
+- Add direct "Connect account" actions in the left-rail account row and platform banners opening an in-page authorization `Sheet` (supporting Bluesky app passwords, Farcaster Signers, X / Instagram OAuth redirects, and access-token linking/disconnecting), and fix the sticky footer height in the left rail.
 
 ## 0.1.0 — 2026-11-25
 
-- 首个版本：多平台发布与回复工作台（支持 Bluesky、Farcaster、X、Instagram 与本城园地原件发布；支持连帖拆段、预设时间槽排期、Instagram `4:5` 纯文字轮播图自动制图、跨平台回复聚合与断网本地优先草稿）。
+- Initial release: multi-platform publishing and reply workbench supporting Bluesky, Farcaster, X, Instagram, and in-city Garden source posts, with thread splitting, preset time-slot scheduling, automatic Instagram `4:5` text carousel generation, cross-platform reply aggregation, and offline local-first drafts.

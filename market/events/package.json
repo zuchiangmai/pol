@@ -3,7 +3,7 @@
   "version": "0.1.47",
   "private": true,
   "type": "module",
-  "description": "活动: the city's calendar. Residents host events, sign up and are checked in by the host.",
+  "description": "The city's calendar. Residents host events, sign up and are checked in by the host.",
   "pol": {
     "name": "events",
     "title": "活动",

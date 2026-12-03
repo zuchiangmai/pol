@@ -1,50 +1,46 @@
-# @pol/ui：写一个 dsh 式的应用
+# `@pol/ui`: Building a dsh-style Application
 
-设备页面的 React 层（zumind 0144、0160）。界面照 DeepSeek Harness（dsh）写：一棵 React 树管整页，每一块界面是登记在 dsh 插槽里、只拿 props 的组件，数据只以「源」到达组件。dsh 有现成做法的照它的，dsh 没有的才写 pol 自己的，并在代码旁写明 dsh 为什么没有。
+React rendering and slot bridge for the `pol` device page (zumind 0144, 0160). Every UI surface follows DeepSeek Harness (dsh): a single React tree owns the page, each surface is a props-only component registered into a dsh slot, and data reaches components exclusively through reactive `Source` hooks. Wherever dsh provides a mechanism, `pol` uses it directly; `pol` adds custom glue only where dsh has none.
 
-这份说明给写一个应用、或把一个旧应用迁成这种写法的人看。完整插件架构与门禁总览见 [docs/插件开发指南.md](../../docs/插件开发指南.md)，界面规矩在 [docs/前端质量标准.md](../../docs/前端质量标准.md)，`npm run check:ui` 与 `npm run check:explicit` 按它们扫代码。两个样板照着抄：
+See [docs/plugin-guide.md](../../docs/plugin-guide.md) for object-layer and projection rules, and [docs/frontend-standards.md](../../docs/frontend-standards.md) for UI gates enforced by `npm run check:ui` and `npm run check:explicit`. Two canonical reference apps illustrate every pattern below:
+- **Bulletin** (`market/bulletin/`): pure `bulletinUnit` fold + `deriveKept` + `ctx.slots.register` (records, form actions, unsent badge).
+- **Clock** (`market/clock/`): browser capabilities wired inside the UI plugin's `apply`, with overlays built on `@pol/ui-kit` `Sheet`.
 
-- **布告栏** `market/bulletin/`：纯投影单元 `bulletinUnit` + `derive` + `ctx.slots.register` 的标准样板（记录、表单、没送到的标记）。
-- **水钟** `market/clock/`：浏览器能力放在界面插件的 `apply` 里，弹纸用部件库的 `Sheet`。
+## Package Shape
 
-下面每一步都写了在样板里对应的文件。
+Each app lives in one dual-surface package (`"."` for the object layer in `src/`, `"./client"` for the UI plugin in `src/client/`):
 
-## 一个应用的包长什么样
-
-一个应用一个包，两面：对象层在 `src/`，界面在 `src/client/`。照 dsh 的包的形状（它的 `./client` 出口）。
-
-```
-market/<应用>/
-  package.json        清单（pol 字段）；exports 有 "." 和 "./client"
+```text
+market/<app>/
+  package.json        pol manifest; exports "." and "./client"
   src/
-    index.ts          对象层：在隔间里跑，读写记录，ctx.provide("model.<应用>", 模型)
-    model.ts          两面共用的类型：模型、快照；Context 上的 "model.<应用>"
-    board.ts          模型本身：源和动作（水钟是 log.ts）
+    index.ts          object layer: runs behind app facade, calls ctx.provide("model.<app>", model)
+    model.ts          shared types: model, snapshots, Context["model.<app>"] augmentation
+    board.ts          model implementation: sources and actions (log.ts in clock)
     client/
-      index.ts        界面插件：只导出 inject、apply
-      page.tsx        只拿 props 的组件
-      <应用>.css       这个应用自己的样式，由 page.tsx import（不进层叠层）
+      index.ts        UI plugin: named-exports only inject and apply
+      page.tsx        props-only React components
+      <app>.css       unlayered package stylesheet imported by page.tsx
   test/
 ```
 
-| 哪一面 | 跑在哪 | 能做什么 | 样板 |
+| Surface | Runtime Environment | Capabilities | Reference |
 |---|---|---|---|
-| 对象层 `src/` | 纯 dsh 原生模块，共享平台模块并经门面拿 `ctx`（0193、0194） | 读写记录、存本机数据、调城的服务；没有 DOM、网络、时钟 | `market/bulletin/src/index.ts`、`board.ts` |
-| 共用的类型 `src/model.ts` | 只是类型（和一两个两面都要的常数） | 两面只靠它；不互相引用代码 | `market/bulletin/src/model.ts` |
-| 界面插件 `src/client/` | 页面里，受信的代码，随 pol 发布 | 登记组件、接浏览器的能力 | `market/bulletin/src/client/index.ts`、`market/clock/src/client/index.ts` |
+| Object layer `src/` | Pure dsh native module sharing platform modules via app facade (zumind 0193, 0194) | Signed records, device `ctx.data`, host `svc.*`; zero DOM, network, or ambient clock | `market/bulletin/src/index.ts`, `board.ts` |
+| Shared types `src/model.ts` | Type-only (plus shared constants) | Sole contract between `src/` and `src/client/`; zero cross-surface runtime imports | `market/bulletin/src/model.ts` |
+| UI plugin `src/client/` | Trusted page bundle shipped with `pol` | Registers React slot components and adapts browser APIs | `market/bulletin/src/client/index.ts`, `market/clock/src/client/index.ts` |
 
-- 构建期由 `scripts/shipped-catalog.ts` 抽出内置应用目录并经 `virtual:pol-shipped` 编入页面；`npm run build:market` 仅产出 `market/dist/`，界面侧不得进应用包（`scripts/build-market.ts`）。
-- 内置目录的 `fills` 在构建期从 `src/client/index.ts` 的 `ctx.slots.register({ name })` 静态读出（字面量、无插值模板串或循环表字面量），读不出即报错；打开应用时名册顺带挂上已装伴生应用（`packages/apps/src/index.ts`）。
-- 官方插件两面都作为原生动态模块随页面发布：在 `packages/bundle-page/src/modules.ts` 同时登记 `"@pol-market/<应用>"` 与 `"@pol-market/<应用>/client"`，Vite 自动拆成按需路由分包。
-- 界面插件的行不用写：名册装上一个发布者是 `pol` 的应用时，在它的行旁边加一行 `app-<ID>-ui`，名字是 `@pol-market/<应用>/client`，行上写 `inject: ["model.<应用>"]`（`packages/apps/src/index.ts`）。应用起来、提供 `model.<应用>`，这一行才起来；应用卸了，模型没了，它自己停，登记跟着撤。没装的应用不加这一行，它的两面分包都不下载。
-- 发布者不是 `pol` 的应用进 Worker 沙箱，门面拒绝提供 `model.*`；别人发布的应用交数据树（`ctx.views.register("app.page", …)` 或伴生插槽），由外壳 `ui-tree` 画。
+- At build time, `scripts/shipped-catalog.ts` compiles the built-in app catalogue into the page via `virtual:pol-shipped`; `npm run build:market` outputs `market/dist/` only, and importing `src/client/` into the app bundle fails the build (`scripts/build-market.ts`).
+- `fills` in the built-in catalogue is statically extracted at build time from `ctx.slots.register({ name })` in `src/client/index.ts` (literal strings, static templates, or literal tuple tables); unreadable slot names fail the build, and opening an app activates installed companion apps (`packages/apps/src/index.ts`).
+- Both surfaces of official apps ship as native dynamic modules with the page: register both `"@pol-market/<app>"` and `"@pol-market/<app>/client"` in `packages/bundle-page/src/modules.ts` so Vite splits them into on-demand route chunks.
+- Do not add app UI rows to static bundles: `@pol/apps` dynamically inserts row `app-<id>-ui` (`@pol-market/<app>/client`, `inject: ["model.<app>"]`) when a `pol`-published app is installed, and tears it down automatically when the app or its model unmounts. Uninstalled apps download neither chunk.
+- Apps published outside `pol` run in Worker sandboxes where the facade rejects `provide("model.*")`; third-party apps supply checked data trees (`ctx.views.register("app.page", ...)` or companion slots) rendered by `@pol/ui-tree`.
 
-## 模型怎么写
+## Authoring the Model
 
-模型交给界面的只有两样：**源**和**动作**（`@pol/app-kit` 的 `Model`）。
+A model exposes only **sources** and **actions** (`Model` from `@pol/app-kit`):
 
 ```ts
-// market/bulletin/src/model.ts
 export interface BulletinModel {
   readonly sources: { readonly board: Source<Board> };
   post(text: string): Promise<boolean>;
@@ -52,22 +48,20 @@ export interface BulletinModel {
 }
 ```
 
-- **源与投影**：记录切片通过纯折叠单元 `Unit<S, V>` 登记到 `ctx.projections.register(unit)`（见 `market/bulletin/src/units.ts`），再经 `deriveKept(slice, [ctx.city.source, ...], empty, compute)` 派生视图源；简单局部状态用 `@pol/app-kit/source` 的 `cell(初值)`。不要在领域代码里订阅 `ctx.store.watch` 或自己手写重入重读循环（`npm run check:explicit` 会拦截）。
-- **快照里没变的部分保持同一个引用**，组件用选择器取，没变就不重画。`deriveKept` 自动处理未就绪兜底与 `keepFields(旧, 新)`（`market/bulletin/src/board.ts`）。
-- **顺序无关性**：所有 `Unit` 必须按 `(at, cid)` 确定性折叠（`latest()`），并用 `@pol/app-kit/projection` 的 `checkUnit(unit, records, unrelated)` 测顺序无关与忽略无关记录。
-- **重读只读本机**：应用启动时可调用一次 `ctx.city.refresh()` 拉治理链，之后状态随 `ctx.city.source` 与 `ctx.projections` 自动刷新，不再向主机发请求；和主机对齐是同步服务的事。
-- **动作**是异步函数。做不了就抛错，句子用中文原文（`refusal(…)` 或 `new Error("仅协调者可张贴告示")`），由界面插件包一层翻译（`withSaid`）。
-- **本地优先**：断网时照样能写，记录先存本机，没送到的带 `pending`，界面标「未发送」。不要因为断网就拒绝写。
-- **磁贴**上的数和点由模型的 `tile` 源给（`{ waiting, label, unread }`），没有就不写；`@pol/ui/renderer` 直接观察 `model.<应用>` 并做成根上按应用名的钩子 `useTile`，桌面的磁贴读它。
-- 交出去：`ctx.provide("model.<应用>", 模型)`。门面校验模型含 `sources` 且名字与当前官方应用一致后，在应用自己的纤程上提供 Cordis 服务 `model.<应用>`（共享只读领域源可提供 `domain.<名>`），应用卸了就没了。
-- 逻辑和界面分包按需加载，改模型的形状时注意向后兼容：新加的字段要能缺省；模型服务尚未就绪时页面先画静默骨架（`<PageSkeleton>`），就绪后自动切换。
+- **Sources & projections**: register pure `Unit<S, V>` folds on `ctx.projections.register(unit)` (`market/bulletin/src/units.ts`) and derive view sources with `deriveKept(slice, [ctx.city.source, ...], empty, compute)`; use `cell(initial)` from `@pol/app-kit/source` for local reactive cells. Never call `ctx.store.watch` in domain code (`npm run check:explicit`).
+- **Reference stability**: preserve unchanged snapshot branches so selector hooks skip unnecessary re-renders; `deriveKept` handles unready fallback and `keepFields(was, next)` automatically (`market/bulletin/src/board.ts`).
+- **Order-invariance**: fold deterministically by `(at, cid)` via `latest()` and verify every `Unit` with `checkUnit(unit, records, unrelated)`.
+- **Local-only re-reads**: fire at most one non-blocking `void ctx.city.refresh()` on start; subsequent updates flow from `ctx.city.source` and `ctx.projections` without querying the host.
+- **Actions**: async functions throwing canonical refusal strings via `refusal(...)`, translated at the UI boundary with `withSaid`.
+- **Local-first**: offline writes succeed locally with `pending: true` and render an unsent badge—never block writes when offline.
+- **Home-screen tile**: optional `tile` source (`{ waiting, label, unread }`); `@pol/ui/renderer` observes `model.<app>` directly and exposes `useTile(appName)` on the root scope.
+- **Model service & rollout compatibility**: `ctx.provide("model.<app>", model)` validates `sources` and the official app's name, providing Cordis service `model.<app>` on the app's fiber (or `domain.<name>` for shared read-only domain sources) until unmount. Because object and UI chunks load on demand, keep newly added snapshot fields optional; while the model service is still loading, the page renders `<PageSkeleton />` until ready.
 
-## 界面插件怎么写
+## Authoring the UI Plugin
 
-界面插件是普通的 Cordis 插件，照 dsh 的写法：`./client` 出口只导出 `inject` 和 `apply`（命名导出，不加默认导出）。
+Export named `inject` and `apply` only from `src/client/index.ts`:
 
 ```ts
-// market/bulletin/src/client/index.ts
 export const inject = ["slots", "model.bulletin"];
 
 export function apply(ctx: Context): void {
@@ -75,99 +69,73 @@ export function apply(ctx: Context): void {
   const actions = withSaid({ post: model.post, takeDown: model.takeDown }, "bulletin");
   const face = (): BulletinFace => ({ hooks: model.sources, post: actions.post, takeDown: actions.takeDown });
   ctx.slots.inject("main", () =>
-    ctx.slots.register({ name: "main", key: "bulletin", locale: "bulletin", inject: face }, BulletinPage),
+    ctx.slots.register({ name: "main", key: "bulletin", locale: "bulletin", inject: face, store: bulletinStore }, BulletinPage),
   );
 }
 ```
 
-- 登记进 `main`，键是应用的短名（dsh 的 `ui-layout` 的主区，按键分派）。外壳自己的页的键是 `shell.<名>`；短名里没有点（`SHORT_NAME`），所以两种不会撞。叠在上面的东西登记进 `shell.overlay`。不往 `root` 登记：`root` 是布局插件 `ui-layout` 的，它的框架画 `main` 里这个地址的那一项。
-- `inject()` 返回的对象里，`hooks` 下的每个源变成组件的钩子 `use<名字>(选择器)`，其他成员原样给组件。
-- **浏览器能力放在 `apply` 里**（dsh 的「界面适配器」那一层）：`fetch`、`localStorage`、`navigator.connection`、`performance`、下载文件、剪贴板、相机和麦克风。做成源和动作交给组件。水钟的测网络、记这一次打开、导出、复制都在这里（`market/clock/src/client/index.ts`），组件只调 `probe()`、`exportJson()`。
-- 应用自己的位置（留给别的应用填的）在登记时的 `children` 里声明，名字 `<应用>.<位置>`，类型写进 `src/model.ts`（`SlotMap` 的声明合并）。声明了就得画，不画编译不过。
+- Register pages into `main` keyed by the app's `SHORT_NAME` (shell pages use `shell.<name>`; overlays use `shell.overlay`; `root` belongs solely to `ui-layout`).
+- Every `Source` under `hooks` in `inject()` becomes a `use<Name>(selector)` prop hook; other fields pass straight through as props.
+- **Wire browser capabilities inside `apply`** (`fetch`, `localStorage`, `navigator.connection`, `performance`, downloads, clipboard, media devices) and pass pure sources/actions to components (`market/clock/src/client/index.ts`).
+- Declare child extension slots in `children` (`<app>.<slot>`) and augment `SlotMap` in `src/model.ts`.
 
-## 组件能拿到哪些 props
+## Component Props
 
-组件是只拿 props 的函数组件，`.tsx`，过仓库根的严格设置。props 的类型不手写，用 `@pol/ui` 的 `MainProps<登记的 inject 返回的类型, "<域>">`（dsh 的 `ComposedProps`）：
+Type props-only `.tsx` components with `MainProps<Face, "<domain>">` from `@pol/ui` (dsh `ComposedProps`):
 
-| 哪一份 | 有什么 | 谁给 |
+| Group | Props | Provided By |
 |---|---|---|
-| 标准钩子和动作 | `useMe`（本机的人）、`useCity`（这座城）、`useApps`（装着的应用，名字已按本人的语言）、`useLink`（到主机的路）；按键的 `useName(did)`、`useFile(cid, 媒体类型)`、`useTile(应用名)`（这个应用在桌面磁贴上说的话）；动作 `go(地址)`、`toast(句子, 坏消息?)` | React 层经 `ctx.slots.provideRoot`（`packages/ui/src/standard.ts`），每个组件都有 |
-| 位置的主人给的 | `sub`：地址里应用后面那一截 | 根 |
-| 自己的源和动作 | `useBoard(选择器)`；`post`、`takeDown` | 登记时的 `inject` |
-| 文字 | `t` | 登记时的 `locale` |
-| 界面状态 | `useStore`、`actions` | 登记时的 `store`（要的才写；在 `apply` 里用 `@pol/ui/helpers` 的 `defineStore` 声明，不放在模块级；样板 `packages/client/ui-notes/src/draft.ts`、`packages/app-push/src/client/draft.ts`） |
-| 画子位置 | `renderSlot` | 登记时的 `children`（声明了的才有） |
+| Standard root hooks & actions | `useMe`, `useCity`, `useApps` (localized titles), `useLink`; keyed `useName(did)`, `useFile(cid, mime)`, `useTile(app)`; actions `go(path)`, `toast(msg, error?)` | `@pol/ui` via `ctx.slots.provideRoot` (`packages/ui/src/standard.ts`) |
+| Slot owner props | `sub` (sub-path after `/<app>/`) | `ui-layout` |
+| App sources & actions | `useBoard(selector)`, `post`, `takeDown`, ... | `inject` factory at registration |
+| Localization | `t` | `locale` domain at registration |
+| Ephemeral UI state | `useStore`, `actions` | `store` (`defineStore` from `@pol/ui/helpers`, instantiated inside `apply`) |
+| Child slots | `renderSlot` | `children` declared at registration |
 
-- 钩子按要读的东西分：一条记录变了，只有读它的组件重画。不要在组件里 `useEffect` 订阅、`watch`、`onBatch`，也不要用 `useSyncExternalStore`（只在 `@pol/ui` 里）。
-- 组件里不出现 `ctx`、服务对象、`os`；不查页面（要一个节点用 `ref`）；不拼 HTML。
-- 子组件照样只拿 props：父组件把钩子、动作、`t` 往下传（`market/bulletin/src/client/page.tsx` 的 `BoardPart`、`Note`）。
-- 外壳的顶栏和城的状态：`renderFactorySlot("city.bar", { title, picture: { art } })`（根页面画灵动双舱胶囊 `[⌂ 返回桌面 | 应用图标+标题 ▾]`，子页面传 `goBack` 自动收拢为 `[← 返回 | 应用图标 ▾] + 子页标题`，入城/登录/升级向导传 `flow: true` 画专注步进栏，末尾是城的标记；全站支持 `⌘K` / `Ctrl+K` 唤出快速跳转命令面板）、`renderFactorySlot("city.line", {})`（顶栏下那条线：同步中、离线和「更新于…」）、`renderFactorySlot("city.button", {})`（桌面的城名按钮）。它们是 `ui-city` 装的 dsh Component Factory（类型在 `src/dsh.ts` 的 `SlotFactoryMap`），页面不用 import 它，也不用拿城的钩子；`ui-city` 不在时画 `fallback`。
-- 换页：页面里的同源链接（`<a href="/events/abc">`，旧地址也行）由根接住换页；要在代码里换页用 `go(地址)`，不写旧版 `[data-home]` 按钮。
+- Never subscribe via `useEffect`, `useSyncExternalStore`, `ctx`, `os`, DOM queries, or HTML strings inside components; pass hooks, actions, and `t` down to child components as props.
+- Render shell chrome unconditionally via `renderFactorySlot("city.bar", { title, picture: { art } })` (passing `goBack` on sub-routes or `flow: true` on step wizards; supports `Cmd+K` / `Ctrl+K` quick switcher) and `renderFactorySlot("city.line", {})` (sync/offline status bar); desk uses `renderFactorySlot("city.button", {})`.
+- Same-origin `<a href="...">` links intercept client-side navigation automatically; programmatic navigation calls `go(path)` (never `[data-home]`).
 
-## 别的应用的位置：活动的 `events.*`
+## Cross-App Extension Slots: `events.*`
 
-活动给别的应用留了一组列表位置（`market/events/src/model.ts` 的 `EventsPlaces`，登记在 `market/events/src/client/index.ts` 的 `PLACES`）。填的应用在自己的 `src/client/index.ts` 里 `ctx.slots.register({ name: "events.strip", … }, 组件)`，组件从 props 的 `owner` 拿到下面这些，只 `import type` 活动的类型：
+`@pol-market/events` exposes typed child slots (`EventsPlaces` in `market/events/src/model.ts`, registered in `market/events/src/client/index.ts`). Consumers `import type` only and register into `ctx.slots.register({ name: "events.<slot>", ... }, Component)`:
 
-| 位置 | 画在哪里 | `owner` |
+| Slot | Placement | `owner` Payload |
 |---|---|---|
-| `events.strip` | 一个应用一个小标：管理页，和公开页的当天与之后（不论这个人签没签到） | `EventSlotOwner` |
-| `events.next` | 这一阶段的下一步（准备或回顾） | `EventSlotOwner` |
-| `events.promote` | 宣发与分享里的一行渠道 | `EventSlotOwner` |
-| `events.recap` | 活动留下了什么：之后，和公开页 | `EventSlotOwner` |
-| `events.toolbox` | 创建页、设置页里一个能力一行开关或设置 | `EventSlotOwner` |
-| `events.banner` | 顶上的角色提示（待审、空间审批、协办备注） | `EventSlotOwner` |
-| `events.duties` | 首页里这个角色等着办的数 | `{ city, role }` |
-| `events.guest` | 名单上的一个人，只在主办和协办的管理页 | `EventGuestOwner` |
-| `events.out`、`events.new` | 活动首页的外链与新建入口 | `{ sub }`、`{ sub, scope, review }` |
+| `events.strip` | Compact app badge on manage view and live/past public event page | `EventSlotOwner` |
+| `events.next` | Stage-appropriate next-step card (prep or recap) | `EventSlotOwner` |
+| `events.promote` | Promotion / sharing channel row | `EventSlotOwner` |
+| `events.recap` | Post-event artifacts on recap and public views | `EventSlotOwner` |
+| `events.toolbox` | Per-capability toggle/config row on create & settings views | `EventSlotOwner` |
+| `events.banner` | Top role banner (review status, room approval, co-host notes) | `EventSlotOwner` |
+| `events.duties` | Pending role count on Events home | `{ city, role }` |
+| `events.guest` | Attendee entry on host/co-host roster (`owner.at`: `"detail"` allows actions; `"row"` and `"feed"` allow at most one read-only badge without full-table scans) | `EventGuestOwner` |
+| `events.out`, `events.new` | External links and creation entry points on Events home | `{ sub }`, `{ sub, scope, review }` |
 
-- `EventSlotOwner` 是 `{ event: { city, event }, sub, phase, surface, role, from }`：`event` 是活动的键（创建页上是本机草稿的键），`sub` 等于 `event.event`，`from` 是回来的安全地址。键叫 `event` 不叫 `key`，因为 React 自己留着 `key`。
-- `events.guest` 的 `owner.at` 说画在哪：`"detail"` 是打开的那个人的详情，只有这里可以放动作；`"row"` 是名单的每一行，`"feed"` 是现场「刚签到」的每一行，这两处每人至多一个只读的小标，或者 `null`，不放按钮、弹层，不为一行扫整张表（选择器按键取值或按活动记住）。旧的 owner 没有 `at`，当作 `"detail"`。
-- 一个位置谁都没填（或填的组件出错，只剩 `[data-slot-error]`），活动就不留那块地方。
+`EventSlotOwner` carries `{ event: { city, event }, sub, phase, surface, role, from }`. Empty or errored slots (`[data-slot-error]`) collapse cleanly. For round-trip navigation across apps, use `withFrom(target, returnPath)` and `readSafeFrom(location.search, fallback)` from `@pol/contract/routes`.
 
-### 去别处再回来：`?from=`
+## Overlays, Localization, and Files
 
-带人去别的页面再回来，用 `@pol/contract/routes`：`withFrom(目标, 回来的地址)` 给目标加上 `?from=`，保留它原来的查询和 `#`；回来的地址不安全、或加上后超过 `INTERNAL_ROUTE_MAX`，就不加；目标本身不安全是调用方写错了，抛 `RangeError`。到了那一页用 `readSafeFrom(location.search, 默认地址)` 读回来，只认站内安全地址。
+- **Overlays**: `<Sheet>` (`@pol/ui-kit/sheet`) and `<ReasonSheet>` (`@pol/ui-kit/reason-sheet`)—never `os.sheet(html)`.
+- **Localization**: pass every user-facing string through `t` with its verbatim canonical source key (falling back to shared `os` domain) and add English entries to `packages/locale/src/locale/l10n/added.json`. Language switches swap `t` without unmounting component state.
+- **Formatting & time zones**: `fmt` from `@pol/ui/helpers` and `zoneSuffix` from `@pol/ui-kit/zone-picker`.
+- **Files**: read object URLs via `useFile(cid, mime)`; write blobs in the object layer via `ctx.files.put(bytes, mime)` and handle DOM file picking/thumbnails in `src/client/` `apply`.
+- **Common UI kit parts**: `<Unsent pending={...} />` (`@pol/ui-kit/unsent`), `<ButtonLink href={...} variant="primary">` (`@pol/ui-kit/button`), `<Chevron>` (`@pol/ui-kit/chevron`); disable online-only actions when `useLink((l) => l === "down")`.
 
-## 弹层、文字、文件
+## Testing
 
-- **弹层**用部件库 `@pol/ui-kit`（`packages/client/ui-kit`）的 React 部件，开关是状态：`@pol/ui-kit/sheet` 的 `Sheet`（`open`、`onOpenChange`、`title`、`actions`）。水钟的「清空本机记录？」和导出的复制纸都是它（`market/clock/src/client/page.tsx` 的 `Clear`、`Copy`）。不写 `os.sheet(html)`。
-- **文字**都过 `t`。中文原文一个字不改，域名不改：15 门语言包按「域 + 原文」查。域里没有的句子，`t` 再查共用的词（V0.2 的 `os` 域，dsh 的 `common`）。新句子在 `packages/locale/src/locale/l10n/added.json` 补英文。换语言时组件拿到新的 `t`，树不卸，打了一半的字还在。
-- **日期、数字**用 `@pol/ui/helpers` 的 `fmt`；活动的时间和时区用 `@pol/ui-kit/zone-picker` 的 `zoneSuffix`（布告栏的 `src/client/time.ts`）。
-- **文件**：组件用 `useFile(cid, 媒体类型)` 拿一个地址给 `<img>`、`<audio>`、`<a>`，没拿到是 `undefined`。存文件是对象层的事：`ctx.files.put(字节, 类型)`，把 `kept.ref` 写进记录。读本机文件、缩图这类要 DOM 的事放在界面插件的 `apply` 里，做成动作。
-- **没送到的记录**：`@pol/ui-kit/unsent` 的 `<Unsent pending={…} />`。
-- **看起来像按钮的链接**：换页仍是 `<a>`（能在新标签打开、读作链接），样子用 `@pol/ui-kit/button` 的 `<ButtonLink href={…} variant="primary">`，不手写 `className="ui-button"`。
-- **写理由的驳回**：`@pol/ui-kit/reason-sheet` 的 `<ReasonSheet>`（`optional` 时可空），`onSubmit` 回 `""` 即关闭，否则当错误显示。
-- **要等主机回答的按钮**（入城申请、管城的写入）：组件读 `useLink((link) => link === "down")`，离线时 `disabled`，字后面接「 · 要联网」（样子见 `ui-city` 的城的面板）。不用类名 `net`。
-- **应用的名字**（顶栏）：`useApps((apps) => apps.find((a) => a.name === "<应用>")?.title ?? "<应用>")`。
-
-部件从 `@pol/ui-kit` 引（一个部件一个出口，返回的箭头是 `@pol/ui-kit/chevron` 的 `Chevron`）；`@pol/ui/helpers` 是 React 层给界面插件的几样：`fmt`、`withSaid`、`PAGE_VERSION`、`defineStore`。
-
-## 测试怎么写
-
-| 测什么 | 怎么测 | 样板 |
+| Layer | Harness & Pattern | Reference |
 |---|---|---|
-| 模型 | `@pol/app-kit/testing`：`start(应用)` 起一台测试设备，`device.model<模型>("<应用>")` 拿到模型，读源、调动作；`device.settle()` 等读完；`seed` 放记录，`online(false/true)` 断网和恢复；重读不问主机：`vi.spyOn(device.ctx.city, "refresh")` | `market/bulletin/test/board.test.ts`、`market/clock/test/log.test.ts` |
-| 组件 | `@pol/ui/testing`：`standardKit()` 给标准钩子，`hookOf(源或值)` 给自己的钩子；用 `react-dom/client` 画，假的动作记下被叫了什么 | `market/bulletin/test/page.test.tsx` |
-| 每一屏的对照 | 给每一屏存一份同样假数据下的 HTML（`test/screens/*.html`，数据在 `screens/data.ts`），画出来比，逐字相等；有意改样子时连快照一起改 | `market/bulletin/test/screens.test.tsx`、`market/clock/test/screens.test.tsx` |
-| 界面插件 | 在根上起渲染器（`@pol/ui/renderer`，自带 `slots`、`.ui-portals` 与标准钩子）与 `locale`，再用 `@pol/page-testing` 的 `framed(root)` 起布局的框架和城（会话作用域、`useCity`）并把渲染器挂上一个盒子；纤程提供 `ctx.provide("model.<应用>", 模型)`，插件起来、登记进 `main`（可用 `@pol/ui/testing` 的 `hasMainEntry(root, "<应用>")` 断言），`open("<应用>", sub)` 换到它画的页；应用卸了，登记没了；`apply` 里的浏览器能力用 `vi.stubGlobal` 换掉 | `market/bulletin/test/client.test.tsx`、`market/clock/test/client.test.tsx` |
-| 组合 | 经装载器起 `page` profile，把渲染器挂上一个盒子，应用照工坊打包、以 `pol` 发布者装上：`ctx.layout.go("/<短名>")` 就画出来，卸掉就消失；断网时照样打开、能写、标出没送到的 | `apps/cli/test/samples.test.tsx`、`apps/cli/test/root.test.tsx` |
+| Model | `start(app)` from `@pol/app-kit/testing` → `device.model<M>("<app>")`, `seed`, `online(false/true)`, spy on `city.refresh` | `market/bulletin/test/board.test.ts`, `market/clock/test/log.test.ts` |
+| Component | `standardKit()` and `hookOf(sourceOrVal)` from `@pol/ui/testing` | `market/bulletin/test/page.test.tsx` |
+| Screen snapshots | Deterministic HTML parity against `test/screens/*.html` (`process.env.TZ = "UTC"`) | `market/bulletin/test/screens.test.tsx` |
+| UI plugin | Boot `@pol/ui/renderer` + `locale`, frame with `framed(root)` from `@pol/page-testing`, provide `ctx.provide("model.<app>", model)`, assert `hasMainEntry(root, "<app>")`, `open("<app>", sub)`, clean fiber dispose, and `vi.stubGlobal` for browser APIs | `market/bulletin/test/client.test.tsx`, `market/clock/test/client.test.tsx` |
+| Full composition | Boot `page` profile via loader, install bundled app as `pol`, navigate with `ctx.layout.go("/<app>")`, test offline pending & clean uninstall | `apps/cli/test/samples.test.tsx`, `apps/cli/test/root.test.tsx` |
 
-视图测试的文件开头写 `// @vitest-environment happy-dom`，语言钉成原文：`vi.hoisted(() => globalThis.localStorage?.setItem("pol.langs", JSON.stringify(["zh-Hans"])))`。和时间有关的屏幕对照钉 `process.env.TZ = "UTC"`。
+Pin DOM tests with `// @vitest-environment happy-dom` and `vi.hoisted(() => globalThis.localStorage?.setItem("pol.langs", JSON.stringify(["zh-Hans"])))`. Run `npm run verify` (and `npx vite build` under `apps/web` when touching build/page wiring) before opening a PR.
 
-交回之前在自己的工作树里跑 `npm run verify`（格式、类型检查、启动入口、`check:ui`、`check:market`、全部测试），再在 `apps/web` 下 `npx vite build`。
+## Health & Shell Surfaces
 
-## 健康
-
-健康和别的应用一样两面（`market/health`）：对象层交出模型（本人和城的源、健康空间的密钥和草稿区），界面插件在 `src/client/`。它的数据在页面这一面：一个加密的 SQLite 库（浏览器的私有文件系统，由 worker 开）、化验单识别、Apple 健康导入、WHOOP；这些在插件的 `apply` 里接（`src/client/wire.ts`，第一次画页时才载入），交给组件的是源和动作。它画在 V0.2 的盒子 `.ui-root.v02` 里，底样式是 `packages/ui/src/v02/` 的两张。
-
-外壳的页在 `packages/client/`：日志和找不到的页（`ui-notes`）、城的面板和状态（`ui-city`）、桌面（`ui-desk`）、身份各页（`ui-identity`）。外壳的页照它们写，顶栏用 `ui-city` 的 `city.bar`（它画的是 `@pol/ui-kit/page-bar` 的 `PageBar`，尾上带城的标记）。核心插件的页（设置、日志、出品、工坊、护照、升级）在各自包的 `src/client/`，地址也由它自己的界面插件登记（`ctx.layout.page`）；一个地址要给条目不同的 `sub` 时，用 `draws` 说（升级的 `/upgrade/key`、设置的 `/me`）。居民的页 `/@名字` 是 `@pol/garden` 的界面插件的；装着的应用没有自己的页时，`ui-tree` 画它的数据树。
-
-## 版本和提交
-
-- 包的 `version` 和 `CHANGELOG.md` 不在 PR 里改，owner 决定出一版时才升。应用的版本在 `market/<应用>/package.json`。
-- 提交信息是英文的一句话，说清做了什么。不加署名行。
-- 要新的 npm 包：精确版本装进用它的包，并写进报告。
-
-## 交回的报告
-
-写清：做到了什么、怎么核对的；没核对的；动了自己范围以外的哪些文件。
+- `market/health` uses the same dual-surface split while keeping its encrypted OPFS SQLite database, lab-sheet OCR, Apple Health import, and WHOOP sync inside `src/client/wire.ts` (lazy-loaded on first visit inside `.ui-root.v02`).
+- Shell pages live in `packages/client/` (`ui-notes`, `ui-city`, `ui-desk`, `ui-identity`, `ui-tree`); core city plugins (`app-hall`, `app-log`, `app-push`, `app-workshop`, `app-passport`, `app-services`, `app-vault`, `upgrade`, `garden`) mount their own `src/client/` pages and `ctx.layout.page` routes.
+- Leave `version` and `CHANGELOG.md` untouched in PRs; write concise English commit messages without attribution trailers, and pin exact versions when adding any npm dependency.

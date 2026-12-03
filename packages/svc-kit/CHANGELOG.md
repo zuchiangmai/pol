@@ -1,11 +1,11 @@
 # @pol/svc-kit
 
-这个包自己管版本（semver），和别的包无关。
+This package follows independent semver versioning.
 
 ## 0.1.1 — 2026-11-24
 
-- `provider()` 新增声明式调用级权限表 `wards`（`CallWard` / `CallWards` / `ward()` / `keyWards()`），在构造期校验调用名、在调用前统一拦截校验并挂载只读权限元数据。
+- Add declarative per-call permission table `wards` (`CallWard` / `CallWards` / `ward()` / `keyWards()`) to `provider()`, validating method names at construction time, enforcing ward checks before invocation, and attaching read-only permission metadata.
 
 ## 0.1.0 — 2026-11-24
 
-- 从 `@pol/host` 拆出主机城服务共用工具库：provider、钥匙读写与探针、配额、公网地址校验与 Social Layer 凭据存储。
+- Extract shared city host service utilities from `@pol/host`: service providers, API key storage and probes, quotas, public URL validation, and Social Layer credential storage.

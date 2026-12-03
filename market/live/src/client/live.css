@@ -1,9 +1,3 @@
-/* 现场的样式。一场活动的公开留言墙：暖米色底上一条实名时间线，新的在上，写的框在最上面。
-   底色、字色、线和陶土色的强调都是 ui-kit 的暖色调（@pol/ui-kit/tone，.ui-tone-warm，和活动同一套）：现场的根 .lv 和它开的菜单、浮层都戴着它，
-   这里只把它重新叫成 --lv-*，再补上暖色调没有名字的：抬起一点的纸色、五种观点的颜色。明暗跟着暖色调走。
-   观点的颜色只标观点（气泡、便签、图例）；人写的话用楷体（只用本机有的字体，不带字体文件），界面用应用平常的字。
-   手机先排：一栏；应用够宽（@container app）时间线收成 600 宽的中栏，再宽右边多一栏「现场」；观点页的气泡摊开，便签墙几列并排。
-   变量都带 lv- 前缀：放进别的应用页面里的几块（.lv-fill：活动页的回看、策展里的一行）跟着那一页的颜色。 */
 .lv, .lv-fill {
   --lv-lift: 50%; --lv-tint: 13%;
   --lv-ground: var(--ui-bg); --lv-slip: color-mix(in oklab, var(--ui-raised) var(--lv-lift), #fff); --lv-ink: var(--ui-ink); --lv-mut: var(--ui-muted); --lv-rule: var(--ui-line);
@@ -12,7 +6,7 @@
   --lv-like: var(--ui-accent); --lv-like-wash: color-mix(in oklab, var(--ui-accent) 11%, transparent);
   --lv-shadow: 0 1px 2px rgb(8 16 28 / 10%); --lv-float: 0 8px 24px rgb(8 16 28 / 12%);
   --lv-bar-h: calc(66px + env(safe-area-inset-top, 0px));
-  /* 观点：石青、陶红、赭黄、苔绿、梅紫依次取，都压低了彩度，和米色、陶土色放得到一起 */
+  
   --lv-s0: oklch(0.52 0.1 252); --lv-s1: oklch(0.55 0.135 18); --lv-s2: oklch(0.555 0.112 76); --lv-s3: oklch(0.54 0.095 145); --lv-s4: oklch(0.5 0.115 328);
   --lv-kai: "LXGW WenKai", "Kaiti SC", "STKaiti", "KaiTi", serif;
 }
@@ -28,7 +22,7 @@
 }
 .lv > .v2bar { padding: calc(14px + env(safe-area-inset-top, 0px)) 16px 12px; flex: none; }
 .lv > .city-line { margin: -12px 16px 8px; }
-/* 观点的颜色只经这一个变量；--cw 是它淡淡染过的纸，--cs 是深一点的边，--ct 是压在纸上读得清的字 */
+
 .lv .s0, .lv-fill .s0 { --c: var(--lv-s0); }
 .lv .s1, .lv-fill .s1 { --c: var(--lv-s1); }
 .lv .s2, .lv-fill .s2 { --c: var(--lv-s2); }
@@ -41,7 +35,6 @@
 .lv svg { display: block; flex: none; }
 .lv :is(button, a):focus-visible { outline: 2px solid var(--lv-accent); outline-offset: 2px; }
 
-/* 顶上一行：返回、活动名和人数、想法与观点两个标签；滚动时贴在顶上 */
 .lv-bar { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 10px; padding: calc(12px + env(safe-area-inset-top, 0px)) 14px 12px;
   border-bottom: 1px solid var(--lv-rule); background: color-mix(in srgb, var(--lv-ground) 90%, transparent); backdrop-filter: blur(12px); }
 .lv-ib { flex: none; width: 40px; height: 40px; padding: 0; border-radius: 12px; border: 1px solid var(--lv-rule); background: none; color: var(--lv-ink); display: grid; place-items: center; transition: background-color .15s; }
@@ -50,7 +43,6 @@
 .lv-tt b, .lv-tt h1 { margin: 0; font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lv-tt span { font-size: 12px; color: var(--lv-mut); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-/* 按钮照活动的：浅底的是平常的，陶土色实底的是这一步要按的，带一圈线的最轻 */
 .lv-btn { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 14px; border: 0; border-radius: 10px;
   background: var(--lv-wash); color: var(--lv-ink); font-size: 13.5px; font-weight: 600; white-space: nowrap; text-decoration: none; transition: background-color .15s, opacity .15s; }
 .lv-btn.solid { border-radius: 12px; background: var(--lv-accent); color: var(--lv-on-accent); font-weight: 700; }
@@ -69,7 +61,6 @@
 .lv-tag { flex: none; background: var(--lv-ink); color: var(--lv-on-ink); font-size: 11px; font-weight: 700; line-height: 17px; padding: 0 6px; border-radius: 5px; }
 .lv-chip { flex: none; border: 1px solid currentColor; color: var(--lv-ink); font-size: 11px; font-weight: 700; line-height: 15px; padding: 0 5px; border-radius: 5px; }
 
-/* 一条想法：左边是写的人的印记，右边一行名字、标记和时间，下面是话，再下面一行动作 */
 .lv-feed { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .lv-slip { background: var(--lv-slip); border-radius: 12px; box-shadow: 0 0 0 1px var(--lv-rule); padding: 15px 16px 10px; color: var(--lv-ink); }
 .lv-slip p { margin: 0; font: 400 18px/1.62 var(--lv-kai); overflow-wrap: anywhere; }
@@ -103,7 +94,6 @@
 .lv-like.st svg { opacity: .55; }
 .lv-like.st:hover { background: none; color: var(--lv-mut); }
 
-/* 时间线：一整块纸，条与条之间一根细线 */
 .lv-stack { gap: 0; margin-top: 12px; overflow: hidden; border: 1px solid var(--lv-rule); border-radius: 16px; background: var(--lv-slip); }
 .lv-stack > .lv-slip { border-radius: 0; box-shadow: none; border-top: 1px solid var(--lv-rule); transition: background-color .15s; }
 .lv-stack > .lv-slip:first-child { border-top: 0; }
@@ -111,7 +101,6 @@
 .lv-stream > .lv-slip.arrive { transition: opacity .35s ease-out, translate .35s ease-out, background-color .15s; }
 @starting-style { .lv-stream > .lv-slip.arrive { opacity: 0; translate: 0 -8px; } }
 
-/* 写：时间线最上面的一块，左边是自己的印记；字多了框跟着长，长到八行就在框里滚 */
 .lv-compose { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 12px; padding: 14px 16px 12px; border: 1px solid var(--lv-rule); border-radius: 16px; background: var(--lv-slip); transition: border-color .15s, box-shadow .15s; }
 .lv-compose:focus-within { border-color: var(--lv-accent); box-shadow: 0 0 0 1px var(--lv-accent); }
 .lv-write { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
@@ -121,7 +110,7 @@
 .lv-line { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding-top: 10px; border-top: 1px solid var(--lv-rule); }
 .lv-r { margin-inline-end: auto; font-size: 12.5px; color: var(--lv-mut); font-variant-numeric: tabular-nums; }
 .lv-r.near { color: var(--lv-like); font-weight: 600; }
-/* 回应：想法下面打开的写框，和回应头上引的原想法 */
+
 .lv-compose.lv-reply { grid-template-columns: minmax(0, 1fr); margin: 4px 0 10px; padding: 10px 12px 10px; border-radius: 12px; background: var(--lv-ground); }
 .lv-acts .lv-act.lv-differ { margin-inline-start: 0; }
 .lv-re { display: flex; align-items: center; gap: 6px; max-width: 100%; margin: 4px 0 2px; padding: 4px 10px; border: 0; border-inline-start: 3px solid var(--lv-rule); border-radius: 0 8px 8px 0;
@@ -133,14 +122,14 @@ button.lv-re:hover { color: var(--lv-ink); }
 .lv-re-tx { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lv-re.gone { font-style: italic; }
 .lv-stack > .lv-slip.hit { background: color-mix(in oklab, var(--lv-accent) 9%, var(--lv-slip)); }
-/* 不能写的时候，写的那块换成一句为什么 */
+
 .lv-why { display: flex; align-items: center; gap: 10px; margin: 0; padding: 14px 16px; border: 1px dashed var(--lv-faint); border-radius: 16px; color: var(--lv-mut); font-size: 14px; }
 .lv-why svg { flex: none; }
-/* 第一次写之前：写框的位置先放最多赞的几条，读过按「开始写」 */
+
 .lv-primer { padding: 14px 16px 12px; border: 1px solid var(--lv-rule); border-radius: 16px; background: var(--lv-wash); }
 .lv-primer .lv-h { margin-bottom: 0; }
 .lv-primer-go { display: flex; justify-content: flex-end; padding-top: 12px; }
-/* 窄屏：写框空着又没点进去时只占一行，好让人先看到全场 */
+
 @container app (width < 720px) {
   .lv-compose:not(:focus-within):has(.lv-tx:placeholder-shown) { align-items: center; padding-block: 10px; }
   .lv-compose:not(:focus-within):has(.lv-tx:placeholder-shown) .lv-tx { min-height: calc(1lh + 8px); padding-block: 4px; }
@@ -148,7 +137,6 @@ button.lv-re:hover { color: var(--lv-ink); }
 }
 .lv-kind { font-size: 12px; color: var(--lv-mut); }
 
-/* 进行中的几场 */
 .lv-list { padding: 10px 16px 20px; display: grid; gap: 10px; }
 .lv-card { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border: 1px solid var(--lv-rule); border-radius: 16px; background: var(--lv-slip); color: var(--lv-ink); text-decoration: none; transition: border-color .15s; }
 .lv-card:hover { border-color: color-mix(in srgb, var(--lv-ink) 22%, transparent); }
@@ -157,15 +145,13 @@ button.lv-re:hover { color: var(--lv-ink); }
 .lv-card-t span { color: var(--lv-mut); font-size: 13px; }
 .lv-card svg { color: var(--lv-mut); }
 
-/* ---------- 全场 ---------- */
-/* 分段的开关（想法和观点两个标签、气泡和便签墙）：照活动的那一种，浅底的槽，选中的一格是抬起来的纸 */
 .lv-tabs, .lv-seg { flex: none; display: inline-flex; min-inline-size: 0; margin: 0; padding: 3px; border: 0; border-radius: 10px; background: var(--lv-wash); }
 .lv-tabs button, .lv-seg button { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border: 0; border-radius: 8px; background: none; color: var(--lv-mut);
   font-size: 13.5px; font-weight: 600; white-space: nowrap; transition: background-color .15s, color .15s; }
 .lv-tabs button:hover, .lv-seg button:hover { color: var(--lv-ink); }
 .lv-tabs button[aria-pressed="true"], .lv-seg button[aria-pressed="true"] { background: var(--lv-ground); color: var(--lv-ink); box-shadow: var(--lv-shadow); }
 .lv-tabs button[aria-pressed="true"] svg, .lv-seg button[aria-pressed="true"] svg { color: var(--lv-accent); }
-/* 想法：新的在上；写的那块在最上面，下面一排下划线标签，「新想法」的胶囊贴在顶栏下面 */
+
 .lv-flow { position: relative; padding: 12px 12px calc(96px + env(safe-area-inset-bottom, 0px)); }
 .lv-head { position: absolute; top: 0; height: 1px; width: 1px; scroll-margin-top: var(--lv-bar-h); }
 .lv-shows { display: flex; gap: 2px; min-inline-size: 0; margin: 14px 0 0; padding: 0; border: 0; border-bottom: 1px solid var(--lv-rule); overflow-x: auto; }
@@ -184,7 +170,6 @@ button.lv-re:hover { color: var(--lv-ink); }
   background: var(--lv-accent); color: var(--lv-on-accent); box-shadow: 0 6px 18px rgb(0 0 0 / 22%); transition: opacity .2s, scale .2s; }
 @starting-style { .lv-fab { opacity: 0; scale: .8; } }
 
-/* 宽屏右边的「现场」：几个数、观点的半圆和图例、赞最多的一条 */
 .lv-side { display: none; }
 .lv-card2 { padding: 14px 16px 16px; border: 1px solid var(--lv-rule); border-radius: 16px; background: var(--lv-slip); }
 .lv-h { margin: 0 0 12px; font-size: 15px; font-weight: 700; }
@@ -200,7 +185,6 @@ button.lv-re:hover { color: var(--lv-ink); }
 .lv-best-by > span:first-child { min-width: 0; overflow-wrap: anywhere; }
 .lv-best-n { flex: none; display: inline-flex; align-items: center; gap: 4px; color: var(--lv-like); font-weight: 700; font-variant-numeric: tabular-nums; }
 
-/* 观点的半圆（侧栏）：一种观点一段，段宽是人数；自己那一段里面一个点；正中是一共几人 */
 .lv-arc { position: relative; width: 100%; max-width: 280px; margin-inline: auto; }
 .lv-arc svg { width: 100%; height: auto; }
 .lv-arc-bed { fill: none; stroke: var(--lv-wash); stroke-width: 22; }
@@ -224,8 +208,6 @@ button.lv-re:hover { color: var(--lv-ink); }
 .lv-off a { color: var(--lv-accent); }
 .lv-lab { font-size: 12px; font-weight: 700; color: var(--lv-mut); }
 
-/* ---------- 观点 ---------- */
-/* 一页从上到下：几人几种观点和排法的开关；气泡或便签墙；大家都认同的一条；归不进观点的几条从小标签点开。点开一种观点：顶上一排标签换着看，回「全部」 */
 .lv-p2 { padding-bottom: env(safe-area-inset-bottom, 0px); }
 .lv-vmain { box-sizing: border-box; width: 100%; max-width: 1280px; min-width: 0; margin-inline: auto; padding: 16px 16px 40px; display: flex; flex-direction: column; gap: 14px; --lv-pad: 16px; }
 .lv-vmain > * { min-width: 0; }
@@ -234,14 +216,13 @@ button.lv-re:hover { color: var(--lv-ink); }
 .lv-vbig { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .lv-vbig h2 { margin: 0; font-size: 26px; line-height: 1.25; font-weight: 700; letter-spacing: -.01em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .lv-vmeta { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; min-height: 28px; }
-/* 「怎么算的」：一个小字的键，点开一张说明（浮层），不占页面 */
+
 .lv-how { display: inline-flex; align-items: center; gap: 4px; height: 28px; margin-inline: -6px; padding: 0 6px; border: 0; border-radius: 8px; background: none; color: var(--lv-mut); font-size: 12.5px; font-weight: 600; transition: background-color .15s, color .15s; }
 .lv-how:hover, .lv-how[data-state="open"] { background: var(--lv-hover); color: var(--lv-ink); }
 .lv-how-pop { box-sizing: border-box; width: min(320px, calc(100vw - 32px)); padding: 12px 14px; font-size: 13.5px; line-height: 1.6; }
 .lv-how-pop p { margin: 0; }
 .lv-how-pop p + p { margin-top: 8px; }
 
-/* 气泡：一种观点一个，面积是人数；位置是算出来的（lib/bubbles.ts），窄屏一套、宽屏一套，这里只按宽度挑一套。字的大小跟着气泡自己的宽度 */
 .lv-cloud { position: relative; width: 100%; max-width: 520px; margin: 4px auto 0; aspect-ratio: var(--nr); }
 .lv-bub { position: absolute; left: calc(var(--nx) * 1%); top: calc(var(--ny) * 1%); width: calc(var(--nd) * 1%); aspect-ratio: 1; translate: -50% -50%; container-type: size; display: grid; place-items: center;
   box-sizing: border-box; padding: 0; border: 0; border-radius: 50%; background: var(--cw); color: var(--lv-ink); box-shadow: inset 0 0 0 2px var(--cs); text-align: center; transition: scale .25s cubic-bezier(.2, .8, .2, 1), box-shadow .15s; }
@@ -263,14 +244,13 @@ button.lv-bub:active { scale: .98; }
   font-size: 11.5px; font-weight: 700; line-height: 22px; box-shadow: 0 0 0 2px var(--lv-ground); }
 @container (max-width: 128px) { .lv-bub-q { display: none; } }
 
-/* 大家都认同：气泡下面头一块 */
 .lv-agree { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px 6px; border: 1px solid color-mix(in oklab, var(--lv-accent) 22%, transparent); border-radius: 16px; background: color-mix(in oklab, var(--lv-accent) 7%, var(--lv-slip)); }
 .lv-agree-k { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: color-mix(in oklab, var(--lv-accent) 15%, transparent); color: var(--lv-accent); }
 .lv-agree-b { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .lv-agree-b h3 { margin: 0; color: color-mix(in oklab, var(--lv-accent) 82%, var(--lv-ink)); font-size: 13px; font-weight: 700; line-height: 1.5; }
 .lv-agree-b > p { margin: 0; font: 400 17px/1.6 var(--lv-kai); overflow-wrap: anywhere; white-space: pre-wrap; }
 .lv-agree-b .lv-reply { margin: 0 0 8px; }
-/* 归不进观点的：小标签，点开各自的一页 */
+
 .lv-rests { display: flex; flex-wrap: wrap; gap: 8px; }
 .lv-rchip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: 34px; padding: 0 12px; border: 1px solid var(--lv-rule); border-radius: 999px; background: var(--lv-slip); color: var(--lv-mut);
   font-size: 13px; font-weight: 600; transition: border-color .15s, color .15s; }
@@ -279,7 +259,6 @@ button.lv-bub:active { scale: .98; }
 .lv-rchip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lv-rchip > b { flex: none; color: var(--lv-ink); font-weight: 700; font-variant-numeric: tabular-nums; }
 
-/* 便签：一条想法一张，染着它那种观点的颜色。话、写的人和动作，下面是回应它的几条 */
 .lv-notes { list-style: none; margin: 0; padding: 0; }
 .lv-notes.column { display: flex; flex-direction: column; gap: 10px; }
 .lv-notes.masonry { columns: 3 300px; column-gap: 12px; }
@@ -306,13 +285,12 @@ button.lv-bub:active { scale: .98; }
 .lv-vpill { display: inline-block; box-sizing: border-box; max-width: 100%; height: 22px; padding: 0 8px; border-radius: 11px; background: var(--cw); box-shadow: inset 0 0 0 1px var(--cs); color: var(--lv-ink);
   font-size: 12px; font-weight: 600; line-height: 22px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lv-vpill i { display: inline-block; width: 7px; height: 7px; margin-inline-end: 5px; border-radius: 50%; background: var(--c); vertical-align: 1px; }
-/* 几个人的印记叠成一排 */
+
 .lv-faces { flex: none; display: inline-flex; align-items: center; }
 .lv-faces .lv-av.sm { width: 28px; height: 28px; box-shadow: 0 0 0 2px var(--lv-ground); }
 .lv-faces .lv-av + .lv-av { margin-inline-start: -6px; }
 .lv-av.more { background: color-mix(in oklab, var(--lv-ink) 10%, var(--lv-slip)); color: var(--lv-ink); font-size: 11px; font-weight: 700; letter-spacing: -.02em; }
 
-/* 便签墙：一种观点一列，最后一列是归不进观点的。窄屏一列占八成半、左右划；宽屏并排，多了横着滚 */
 .lv-wall { display: grid; grid-auto-flow: column; grid-auto-columns: 85%; grid-template-rows: auto auto; align-items: start; gap: 10px 12px; margin-inline: calc(-1 * var(--lv-pad)); padding: 2px var(--lv-pad) 8px; overflow-x: auto;
   scroll-snap-type: x mandatory; scroll-padding-inline: var(--lv-pad); overscroll-behavior-x: contain; }
 .lv-col { scroll-snap-align: start; min-width: 0; grid-row: span 2; display: grid; grid-template-rows: subgrid; }
@@ -326,7 +304,6 @@ button.lv-col-hd:hover { background: var(--cw); }
 .lv-col-hd > span:last-child { flex: none; color: var(--lv-mut); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .lv-col .lv-earlier { margin-top: 2px; }
 
-/* 点开一种观点：顶上一排标签（全部、每种观点和它的人数、归不进观点的），窄屏横着划；下面是它的名字、那一句、靠向它的人，再是它的便签 */
 .lv-strip { position: sticky; top: var(--lv-bar-h); z-index: 3; display: flex; gap: 8px; margin: -16px calc(-1 * var(--lv-pad)) -4px; padding: 10px var(--lv-pad); overflow-x: auto; scrollbar-width: none;
   background: color-mix(in srgb, var(--lv-ground) 92%, transparent); backdrop-filter: blur(10px); }
 .lv-vchip { flex: none; display: inline-flex; align-items: center; gap: 7px; max-width: 78%; height: 36px; padding: 0 14px 0 6px; border: 0; border-radius: 18px; background: var(--lv-wash); color: var(--lv-mut);
@@ -350,7 +327,6 @@ button.lv-col-hd:hover { background: var(--cw); }
 .lv-hero-who > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lv-also { margin-top: -6px; padding-inline: 2px; }
 
-/* 还不够人归纳：差几人、已经表态的人和空着的位子、怎么算表态；下面是已经写下的想法 */
 .lv-gather { padding: 16px 18px 16px; border: 1px solid var(--lv-rule); border-radius: 16px; background: var(--lv-slip); }
 .lv-kick { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--lv-mut); font-size: 12.5px; font-weight: 700; }
 .lv-gather h2 { margin: 6px 0 14px; font-size: 19px; line-height: 1.35; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -362,7 +338,7 @@ button.lv-col-hd:hover { background: var(--cw); }
 .lv-gather .lv-ainote { margin-top: 12px; }
 .lv-sub { display: flex; align-items: baseline; gap: 8px; margin: 6px 2px -4px; font-size: 15px; font-weight: 700; }
 .lv-sub span { color: var(--lv-mut); font-size: 13px; font-weight: 400; font-variant-numeric: tabular-nums; }
-/* 没有可看的：一个图标、一句话，能写的人多一个去写的键 */
+
 .lv-blank { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 56px 16px 40px; text-align: center; }
 .lv-blank-i { display: grid; place-items: center; width: 56px; height: 56px; margin-bottom: 6px; border-radius: 50%; background: var(--lv-wash); color: var(--lv-mut); }
 .lv-blank-t, .lv-blank .lv-empty { margin: 0; color: var(--lv-ink); font-size: 16px; font-weight: 700; }
@@ -370,7 +346,6 @@ button.lv-col-hd:hover { background: var(--cw); }
 .lv-blank .lv-btn { margin-top: 10px; height: 40px; padding: 0 18px; }
 .lv-blank .lv-off { margin: 0; }
 
-/* 宽了：时间线收成 600 宽的中栏；再宽，右边多一栏「现场」，滚动时贴着顶栏。观点页的气泡换成摊开的那一套，便签墙几列并排 */
 @container app (min-width: 720px) {
   .lv-bar { padding-inline: 24px; }
   .lv > .v2bar { padding-inline: 24px; }
@@ -396,7 +371,6 @@ button.lv-col-hd:hover { background: var(--cw); }
   .lv-p2 .lv-tt span, .lv-p3 .lv-tt span { font-size: 13px; }
 }
 
-/* 手指点：能点的不矮于 40 */
 @media (pointer: coarse) {
   .lv-btn, .lv-btn.sm, .lv-like, .lv-act, .lv-new, .lv-more, .lv-how, .lv-rchip, .lv-vchip { height: 40px; }
   .lv-tabs button, .lv-seg button { height: 40px; }
@@ -411,8 +385,6 @@ button.lv-col-hd:hover { background: var(--cw); }
   button.lv-bub:hover, button.lv-bub:active { scale: 1; }
 }
 
-/* ---------- 放进别的应用页面里的几块（.lv-fill）：字的颜色跟着那一页，这里只管席位、小比例带、纸条 ---------- */
-/* 「收入档案馆」的纸（不在 .lv 里，挂在 body > .ui-portals） */
 .lv-sheet-lead { margin: 0 0 14px; color: var(--ui-muted, var(--muted)); font-size: 14px; line-height: 1.55; font-variant-numeric: tabular-nums; }
 .lv-seal-fields { display: flex; flex-direction: column; gap: 12px; }
 .lv-seal-field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 500; color: var(--ui-muted, var(--muted)); }
@@ -428,7 +400,6 @@ p.lv-sheet-meta { margin: 10px 0 0; }
 
 .lv-sec { scroll-margin-top: 76px; margin: 22px 0 10px; padding-bottom: 8px; border-bottom: 1px solid var(--line); font-size: 15px; font-weight: 500; color: var(--muted); letter-spacing: 0; }
 
-/* 活动页上「回看」那一格（结束以后，events.recap）：小席位、几条想法几人、共识；主办多一个收入档案馆 */
 .lv-recap-c { display: flex; align-items: center; gap: 16px; padding: 14px 16px; border: 1px solid color-mix(in srgb, var(--ink) 9%, transparent); border-radius: 18px; color: inherit; text-decoration: none; }
 .lv-recap-c:hover { border-color: color-mix(in srgb, var(--ink) 22%, transparent); }
 .lv-recap-st { flex: none; width: 132px; }
@@ -441,7 +412,6 @@ p.lv-sheet-meta { margin: 10px 0 0; }
 .lv-recap-agree .lv-slip p { font-size: 16.5px; }
 .lv-fill .lv-lab { color: var(--muted); }
 
-/* 策展点开一场多的一行（curate.review）：排法跟着策展的那张清单（.cu-dl） */
 .lv-cu-a { display: flex; align-items: center; gap: 9px; min-height: 40px; color: inherit; text-decoration: none; font-variant-numeric: tabular-nums; }
 .lv-cu-a > span:not(.lv-mini) { flex: 1; min-width: 0; }
 .lv-cu-a svg { flex: none; color: var(--muted); }

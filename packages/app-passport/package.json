@@ -3,7 +3,7 @@
   "version": "0.1.41",
   "private": true,
   "type": "module",
-  "description": "护照: the person's identity, the cities they live in or visit, joining a city, and a code that shows who they are; its model of sources and actions (src/), and the booklet that draws it (src/client/).",
+  "description": "The person's identity, the cities they live in or visit, joining a city, and a code that shows who they are; its model of sources and actions (src/), and the booklet that draws it (src/client/).",
   "pol": {
     "title": "护照",
     "role": "boot"

@@ -180,10 +180,10 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 
 ## Where detail lives
 
-- Protocol specs (records, sync, auth, blobs, cities): [zuchiangmai/zu](https://github.com/zuchiangmai/zu) (`specs/`)
-- Plugin architecture, projections, and gates: [docs/插件开发指南.md](docs/插件开发指南.md)
+- Protocol specs (records, sync, auth, blobs, cities): [zuchiangmai/zu](https://github.com/zuchiangmai/zu) (`specs/`, or local `../zu/specs/`)
+- Plugin architecture, projection & slot patterns, and gates: [docs/plugin-guide.md](docs/plugin-guide.md)
 - Host service contracts and quotas: [packages/host/SERVICES.md](packages/host/SERVICES.md)
-- Writing a dsh app UI: [packages/ui/README.md](packages/ui/README.md) (`market/bulletin`, `market/clock`)
-- Workshop manifest and data-tree reference: [market/README.md](market/README.md)
-- Frontend quality checklist: [docs/前端质量标准.md](docs/前端质量标准.md)
-- Vendor forks and patches: [vendor/cordis/README.md](vendor/cordis/README.md), [vendor/cordis-loader/README.md](vendor/cordis-loader/README.md)
+- Writing a dsh-style app UI: [packages/ui/README.md](packages/ui/README.md) (reference apps: `market/bulletin`, `market/clock`)
+- Workshop manifest and resident data-tree reference: [market/README.md](market/README.md)
+- Frontend quality checklist: [docs/frontend-standards.md](docs/frontend-standards.md)
+- Vendor forks and local patches: [vendor/cordis/README.md](vendor/cordis/README.md), [vendor/cordis-loader/README.md](vendor/cordis-loader/README.md)

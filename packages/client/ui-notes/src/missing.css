@@ -1,6 +1,3 @@
-/* Single-focal-point canvas layout for shell missing, retired-address, and uninstalled-app pages:
-   drawn directly on the city's `--bg` surface with no pseudo-app top bar and no card border,
-   resting slightly above the geometric midpoint of the viewport. */
 .ms-stage {
   flex: 1 1 auto;
   width: 100%;

@@ -28,8 +28,8 @@ export const DOC_BUDGETS: readonly DocBudget[] = [
   { path: "AGENTS.md", maxBytes: 15_000, maxLines: 160 },
   { path: "ARCHITECTURE.md", maxBytes: 16_000, maxLines: 320 },
   { path: "CONTRIBUTING.md", maxBytes: 10_000, maxLines: 100 },
-  { path: "docs/前端质量标准.md", maxBytes: 14_000, maxLines: 140 },
-  { path: "docs/插件开发指南.md", maxBytes: 16_000, maxLines: 280 },
+  { path: "docs/frontend-standards.md", maxBytes: 14_000, maxLines: 140 },
+  { path: "docs/plugin-guide.md", maxBytes: 16_000, maxLines: 280 },
   { path: "market/README.md", maxBytes: 14_000, maxLines: 150 },
   { path: "packages/ui/README.md", maxBytes: 20_000, maxLines: 220 },
 ];

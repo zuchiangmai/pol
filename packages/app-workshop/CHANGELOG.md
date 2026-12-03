@@ -1,264 +1,264 @@
 # @pol/app-workshop
 
-这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
+This package manages its own semver independently of other packages. Changes prior to 0.1.0 are treated as 0.0.x and are not backfilled individually.
 
 ## 0.2.56 — 2026-11-26
 
-- 注释跟上城的顶栏：顶栏右端是状态词，不再是城徽（ui-city 0.1.32）。
+- Updated comments to match the city top bar: the right end of the bar now displays a status word rather than the city emblem (ui-city 0.1.32).
 
 ## 0.2.55 — 2026-11-25
 
-- `readShipped` 支持直接从预编译 `/market/index.json` 读取 `cid`、`grants`、`services`、`optional`、`types`、`fills` 与 `hasTile`，省去首屏逐个拉取与求值全部 `/market/<name>.js` 代码包；未含预编译字段时保持拉取 `<name>.js` 兜底。
+- `readShipped` now reads `cid`, `grants`, `services`, `optional`, `types`, `fills`, and `hasTile` directly from precompiled `/market/index.json`, avoiding fetching and evaluating every `/market/<name>.js` bundle on initial load; falls back to fetching `<name>.js` when precompiled fields are absent.
 
 ## 0.2.54 — 2026-11-25
 
-- 修复：从桌面的「添加应用」进工坊后突然跳到某个应用（zuchiangmai.com 上跳到健康）。工坊「为某个应用而来、装好就回去」只在从那个应用的地址进到它自己在工坊里的页（`/workshop/app/<ID>` 或 `/workshop/<名>`，即「前往工坊」）时才等；进的是列表、已装或别的应用的页，什么都不等，不会自己 `back()`。按 ID 认的应用也能等。
+- Fixed an unexpected jump to an app (jumping to Health on zuchiangmai.com) after entering Workshop from "Add App" on the desk. Workshop's "came for a specific app, go back once installed" behavior now waits only when arriving from that app's URL onto its own Workshop detail page (`/workshop/app/<ID>` or `/workshop/<name>`, i.e., via "Go to Workshop"); opening the browse list, Installed tab, or another app's page waits for nothing and never calls `back()` on its own. Apps matched by ID can also wait.
 
 ## 0.2.53 — 2026-11-25
 
-- 按需打开应用页（`workshop.opening`）顶栏改用 `city.bar` 的 `goBack`，恢复返回按钮。
+- Switched the on-demand app opening page (`workshop.opening`) top bar to `city.bar` with `goBack`, restoring the back button.
 
 ## 0.2.52 — 2026-11-25
 
-- 工坊界面插件向 `ctx.layout.knownListings` 提供本城唯一短名应用源并在冷启动落入未知短名路径时触发目录读取，使城内居民发布的第三方短名应用也能原地展示按需打开卡片；`OpeningPage` 缺失回退补充「前往工坊」次级入口。
+- Exposed unique short-name apps in the current city from the Workshop UI plugin to `ctx.layout.knownListings` and triggered catalog loading when cold-starting onto an unknown short-name path, allowing resident-published third-party short-name apps to render the in-place on-demand opening card as well; added a secondary "Go to Workshop" link to the `OpeningPage` missing fallback.
 
 ## 0.2.51 — 2026-11-25
 
-- 大使馆「本城的应用」新增独立正交的「首页显示」开关（`WorkshopModel.setDesk`，签发 `app/desk` 记录），支持城邦协调者覆盖应用清单默认的首页显隐并实时同步到本城桌面。
+- Added an independent, orthogonal "Show on desk" toggle (`WorkshopModel.setDesk`, signing `app/desk` records) under Embassy's "City Apps", allowing city coordinators to override the default desk visibility from an app manifest and sync changes to the city desk in real time.
 
 ## 0.2.50 — 2026-11-25
 
-- 本机尚未安装任何默认应用时，启动后的首次清单跟进不再空等 `followAfterMs`，并将内置应用目录 `catalog` 拉取与本城记录读取并行化；深度链接按需加载页（`workshop.opening`）移除「正在打开…」裸文字，改为 `<PageSkeleton>` 静默骨架与 `<EmptyState>` 居中状态卡片。
+- Skipped waiting for `followAfterMs` on the first post-boot manifest check when no default apps are installed locally yet, and parallelized built-in `catalog` fetching with local city record reads; removed bare "Opening..." text on the deep-link on-demand loading page (`workshop.opening`) in favor of a silent `<PageSkeleton>` and a centered `<EmptyState>` card.
 
 ## 0.2.49 — 2026-11-25
 
-- 新增深度链接无感直开能力（`WorkshopModel.openForLink` 与 `main` 插槽条目 `workshop.opening`）：打开未安装应用的深度链接时保持原地址不变，内置应用与不申请 `keys` 签名权限的应用直接静默安装挂载并原地切入目标子页；申请 `keys` 签名权限的居民第三方应用在当前深度链接原地展示应用卡片与一键「打开」按钮。
+- Added seamless direct opening for deep links (`WorkshopModel.openForLink` and `main` slot entry `workshop.opening`): opening a deep link to an uninstalled app keeps the original URL intact, silently installs and mounts built-in apps and apps not requesting `keys` signing permissions before switching in place to the target subpage, and renders an in-place app card with a one-click "Open" button for resident third-party apps requesting `keys` signing permissions.
 
 ## 0.2.48 — 2026-11-24
 
-- 将 `app-workshop` 的两处 `allUnit` 过渡投影替换为纯增量折叠单元 `workshopListingsUnit` 与 `workshopWatchUnit`（`src/unit.ts`），并补充 `checkUnit` 顺序无关单测。
+- Replaced both transitional `allUnit` projections in `app-workshop` with pure incremental fold units `workshopListingsUnit` and `workshopWatchUnit` (`src/unit.ts`), and added `checkUnit` order-independence unit tests.
 
 ## 0.2.47 — 2026-11-24
 
-- 从 `@layer` 声明中移除已退休的 `v02` 层。
+- Removed the retired `v02` layer from `@layer` declarations.
 
 ## 0.2.46 — 2026-11-24
 
-- 服务名映射与屏幕测试样本移除已废弃的 `feed`（播客订阅）。
+- Removed deprecated `feed` (podcast subscription) from service name mappings and screen test fixtures.
 
 ## 0.2.45 — 2026-11-24
 
-- 移除旧 `projections.define` / `value` / `refresh` 调用，改经 `projections.register(allUnit(...))` 与 `settled()` 读取工坊列表。
+- Removed legacy `projections.define` / `value` / `refresh` calls and switched to reading Workshop listings via `projections.register(allUnit(...))` and `settled()`.
 
 ## 0.2.44 — 2026-11-24
 
-- 截图测试模拟上下文补齐 `projections.register()`，支持工坊投影监听。
+- Added `projections.register()` to screenshot test mock contexts to support Workshop projection subscriptions.
 
 ## 0.2.43 — 2026-11-24
 
-- 复用 `SlotMap` 中的 `embassy.apps` 声明，移除 `ctx.slots as unknown` 强转。
+- Reused the `embassy.apps` declaration from `SlotMap` and removed the `ctx.slots as unknown` type cast.
 
 ## 0.2.42 — 2026-11-24
 
-- 工坊按当前浏览城邦按需注册防抖投影单元，移除直接 `store/changed` 监听。
+- Registered debounced projection units on demand per currently browsed city in Workshop, removing direct `store/changed` listeners.
 
 ## 0.2.41 — 2026-11-24
 
-- 大使馆「本城的应用」里的「默认安装」「下架」换用部件库 `@pol/ui-kit/switch` 的 `<Switch>`，不再是拉大的原生复选框；工坊详情里的服务名称补齐 `art`（纪念章绘制）与 `shot`（网页截图）。
+- Replaced enlarged native checkboxes for "Install by default" and "Delist" in Embassy's "City Apps" with `<Switch>` from `@pol/ui-kit/switch`; added `art` (commemorative stamp illustration) and `shot` (web screenshot) to service labels in Workshop app details.
 
 ## 0.2.40 — 2026-11-24
 
-- 从 `@pol/apps` 引入应用状态与名册类型，从 `@pol/contract/{city,market}` 引入城市与货架类型。
+- Imported app state and roster types from `@pol/apps`, and city and market shelf types from `@pol/contract/{city,market}`.
 
 ## 0.2.39 — 2026-11-24
 
-- 改从 `@pol/names` 引入 `NameService` 类型或从 `@pol/bundle-device/modules` 引入设备模块表；行为不变。
+- Switched to importing the `NameService` type from `@pol/names` or device module tables from `@pol/bundle-device/modules`; behavior unchanged.
 
 ## 0.2.38 — 2026-11-24
 
-- 语言、词典与权限文案改从 `@pol/locale` 引入；行为不变。
+- Switched language, dictionary, and permission copy imports to `@pol/locale`; behavior unchanged.
 
 ## 0.2.37 — 2026-11-24
 
-- 从 `@pol/contract/market` 和 `@pol/contract/city` 引入目录与城读法，不再引用设备内核代码；行为不变。
+- Imported catalog and city readers from `@pol/contract/market` and `@pol/contract/city`, removing device kernel imports; behavior unchanged.
 
 ## 0.2.36 — 2026-11-22
 
-- 界面插件的测试改用新包 `@pol/page-testing` 的 `framed`（原来是 `@pol/ui-layout/testing`），写进 `devDependencies`；只改测试。
+- Switched UI plugin tests to `framed` from the new `@pol/page-testing` package (replacing `@pol/ui-layout/testing`), added to `devDependencies`; test-only change.
 
 ## 0.2.35 — 2026-11-21
 
-- 工坊每一页的顶栏换成城的顶栏（`ui-city` 的 `city.bar`、`city.line`）：返回、工坊的图（stoa），右端是城的标记，说断网、同步、发送；下面是城的那条线。「工坊」这个名字照旧在顶栏下面说，和城的切换、发布应用一行；原来名字前的「返回桌面」去掉。
+- Replaced the top bar on every Workshop page with the city top bar (`city.bar` and `city.line` from `ui-city`): back button, Workshop icon (stoa), and the city mark on the right showing offline, syncing, and sending states, with the city status line underneath. The "Workshop" heading remains below the top bar on the same row as city switching and "Publish App", removing the previous "Back to desk" link before the title.
 
 ## 0.2.34 — 2026-11-21
 
-- 「园地」改名为「花园」（负责人 2026-11-21：「园地应用，改名为：花园」）：界面上的字、说明和注释都改了。
+- Renamed "Homestead" to "Garden" (per maintainer decision on 2026-11-21) across UI copy, descriptions, and comments.
 
 ## 0.2.33 — 2026-11-21
 
-- 只有工坊画的设计类（工具条、搜索、标记、已装的分组和行、开关、弹出菜单、安装确认卡等）从 `apps/web/src/kiln.css` 搬进 `workshop.css` 开头的 `parts` 层；外壳给它加的几条（应用页的左栏、头像里的印记、锁住的开关、安装卡靠右）也搬来。页面先引入 `@pol/ui-kit/kiln.css`。
+- Moved design classes used exclusively by Workshop (toolbar, search, badges, Installed groups and rows, switches, popovers, install confirmation cards, etc.) from `apps/web/src/kiln.css` into the leading `parts` layer of `workshop.css`, along with shell-specific overrides (app detail left column, sigil inside avatars, locked switches, right-aligned install card). Pages now import `@pol/ui-kit/kiln.css` first.
 
 ## 0.2.32 — 2026-11-21
 
-- 工坊自己的页由 `pol-page` 的 `app-workshop-ui` 一行带上，P1b 的过渡页删掉；列表和已装的顶栏加上返回桌面的按钮（`data-home`，原来由外壳的顶栏给）。
-- `apps/web/src/kiln.css` 里只有工坊在画的样式（应用页的出品人、已装上面的提醒、已装的分组、正在浏览别城的那一行）搬进 `client/workshop.css`，界面自己 `import`；和出品、旧视图共用的留在 `kiln.css`。
+- Bundled Workshop's own pages via the `app-workshop-ui` entry in `pol-page` and deleted the P1b transitional page; added the back-to-desk button (`data-home`, previously supplied by the shell top bar) to the browse and Installed headers.
+- Moved Workshop-only styles from `apps/web/src/kiln.css` (publisher line on app pages, update banner above Installed, Installed groups, and the "browsing another city" banner) into `client/workshop.css` imported directly by the UI; styles shared with Push and legacy views remain in `kiln.css`.
 
 ## 0.2.31 — 2026-11-21
 
-- 照 dsh 式重写成一个包两面（zumind 0160）。对象层 `src/`：模型（`model.ts` 写类型，`workshop.ts`）只交三个源（`cities`、`market`、`device`，两次变化之间是同一个引用）和动作（`open`、`visit`、`install`、`uninstall`、`setEnabled`、`update`、`setDefault`、`setDown`），这一行自己提供成服务 `model.workshop`。记录变了引起的重读只读本机，而且只在工坊读过一次以后（没开过工坊页、也没设 `followAfterMs` 的设备照旧不自己读市场）；取随 pol 来的应用目录只在打开页面、换城、开机后的那一次和 `apps/carried` 时做，取到为止。安装、卸载、下架、默认安装、切换城的行为和授权不变。
-- 界面 `src/client/`（`@pol/app-workshop/client`，只导出 `inject`、`apply`）：只拿 props 的 `.tsx`，登记进 `main`（键 `workshop`），`/workshop`、`/workshop/…` 向 `ctx.layout` 登记；应用页的后退、为了某个没装的旧版应用而来、装好后回去，照旧。数据树的页和 `workshop.page` 删掉。
-- 大使馆的「本城的应用」并进来（`client/city-apps.tsx`），照新写法登记进 `embassy.apps`，位置的名字和属主给的 props 不改；`packages/ui` 的 `views/city-apps` 和 `@pol/app-kit/views/city-apps` 删掉。
-- 有意改了样子（`test/screens/` 同一个提交里改）：按钮都写 `type="button"`；可点的不再是带 `role="button"` 的 `div`、`span`、`article`：页签是到两个地址的链接，卡片的标题是到应用页的链接（盖住整张卡片），已装的一行是链接，返回和开关是按钮；应用页「权限」那一行和已装的「系统」不再点开收起，直接摊开（「系统」成了和「本城默认」「自行安装」一样的一组）；切换城的那一块改成部件库的浮层，贴着按钮弹出；随 pol 来的应用目录取不到时，浏览页写「无法连接到本城。这一步需要联网。」。
+- Rewrote into a single two-sided package in the dsh style (zumind 0160). Object layer `src/`: the model (`model.ts` for types, `workshop.ts`) exposes three sources (`cities`, `market`, `device`, preserving reference identity between changes) and actions (`open`, `visit`, `install`, `uninstall`, `setEnabled`, `update`, `setDefault`, `setDown`), provided as the `model.workshop` service. Re-reads triggered by record changes read only local storage and only after Workshop has been read once (devices that have never opened Workshop and do not set `followAfterMs` still do not read the market on their own); shipped app catalogs are fetched only when opening the page, switching cities, on the single post-boot check, and on `apps/carried`, until fetched. Install, uninstall, delist, default-install, and city-switching behavior and grants remain unchanged.
+- UI `src/client/` (`@pol/app-workshop/client`, exporting only `inject` and `apply`): props-only `.tsx` components registered in `main` (key `workshop`), registering `/workshop` and `/workshop/…` with `ctx.layout`; back navigation on app pages and returning after installing a requested missing legacy app work as before. Deleted the data-tree page and `workshop.page`.
+- Folded Embassy's "City Apps" view into this package (`client/city-apps.tsx`), registered into `embassy.apps` in the new style with unchanged slot name and host props; deleted `views/city-apps` from `packages/ui` and `@pol/app-kit/views/city-apps`.
+- Intentional markup updates (updated alongside `test/screens/` in the same commit): all buttons set `type="button"`; interactive elements no longer use `div`, `span`, or `article` with `role="button"` — tabs are links to the two URLs, card titles are links covering the whole card, Installed rows are links, and back controls and toggles are buttons; the "Permissions" section on app pages and "System" under Installed are expanded inline rather than collapsible ("System" is now a peer group alongside "City defaults" and "Installed by you"); the city switcher uses the UI kit popover anchored to its trigger button; when the shipped app catalog cannot be fetched, the browse page reads "Unable to connect to this city. An internet connection is required for this step."
 
 ## 0.2.30 — 2026-11-21
 
-- 照 dsh 式重写成一个包两面（zumind 0160）。对象层 `src/`：模型（`model.ts` 写类型，`workshop.ts`）只交三个源（`cities`、`market`、`device`，两次变化之间是同一个引用）和动作（`open`、`visit`、`install`、`uninstall`、`setEnabled`、`update`、`setDefault`、`setDown`），这一行自己提供成服务 `model.workshop`。记录变了引起的重读只读本机；取随 pol 来的应用目录只在打开页面、换城、开机后的那一次和 `apps/carried` 时做，取到为止。安装、卸载、下架、默认安装、切换城的行为和授权不变；0.2.29 的「目录里不再列出的 pol 应用从设备上拿掉」搬进模型（`catalog.ts` 交出目录列出的 ID，读完目录后 `ctx.apps.retire`），测试改成驱动模型。
-- 界面 `src/client/`（`@pol/app-workshop/client`，只导出 `inject`、`apply`）：只拿 props 的 `.tsx`，登记进 `main`（键 `workshop`），`/workshop`、`/workshop/…` 向 `ctx.layout` 登记；应用页的后退、为了某个没装的旧版应用而来、装好后回去，照旧。数据树的页和 `workshop.page` 删掉。
-- 大使馆的「本城的应用」并进来（`client/city-apps.tsx`），照新写法登记进 `embassy.apps`，位置的名字和属主给的 props 不改；`packages/ui` 的 `views/city-apps` 和 `@pol/app-kit/views/city-apps` 删掉。
-- 有意改了样子（`test/screens/` 同一个提交里改）：按钮都写 `type="button"`；可点的不再是带 `role="button"` 的 `div`、`span`、`article`：页签是到两个地址的链接，卡片的标题是到应用页的链接（盖住整张卡片），已装的一行是链接，返回和开关是按钮；应用页「权限」那一行和已装的「系统」不再点开收起，直接摊开（「系统」成了和「本城默认」「自行安装」一样的一组）；切换城的那一块改成部件库的浮层，贴着按钮弹出；随 pol 来的应用目录取不到时，浏览页写「无法连接到本城。这一步需要联网。」。
+- Rewrote into a single two-sided package in the dsh style (zumind 0160). Object layer `src/`: the model (`model.ts` for types, `workshop.ts`) exposes three sources (`cities`, `market`, `device`, preserving reference identity between changes) and actions (`open`, `visit`, `install`, `uninstall`, `setEnabled`, `update`, `setDefault`, `setDown`), provided as the `model.workshop` service. Re-reads triggered by record changes read local storage only; shipped app catalogs are fetched only when opening the page, switching cities, on the single post-boot check, and on `apps/carried`, until fetched. Install, uninstall, delist, default-install, and city-switching behavior and grants remain unchanged; moved the 0.2.29 retirement of pol apps removed from the catalog into the model (`catalog.ts` returns listed catalog IDs and calls `ctx.apps.retire` after reading), and updated tests to drive the model.
+- UI `src/client/` (`@pol/app-workshop/client`, exporting only `inject` and `apply`): props-only `.tsx` components registered in `main` (key `workshop`), registering `/workshop` and `/workshop/…` with `ctx.layout`; back navigation on app pages and returning after installing a requested missing legacy app work as before. Deleted the data-tree page and `workshop.page`.
+- Folded Embassy's "City Apps" view into this package (`client/city-apps.tsx`), registered into `embassy.apps` in the new style with unchanged slot name and host props; deleted `views/city-apps` from `packages/ui` and `@pol/app-kit/views/city-apps`.
+- Intentional markup updates (updated alongside `test/screens/` in the same commit): all buttons set `type="button"`; interactive elements no longer use `div`, `span`, or `article` with `role="button"` — tabs are links to the two URLs, card titles are links covering the whole card, Installed rows are links, and back controls and toggles are buttons; the "Permissions" section on app pages and "System" under Installed are expanded inline rather than collapsible ("System" is now a peer group alongside "City defaults" and "Installed by you"); the city switcher uses the UI kit popover anchored to its trigger button; when the shipped app catalog cannot be fetched, the browse page reads "Unable to connect to this city. An internet connection is required for this step."
 
 ## 0.2.29 — 2026-11-21
 
-- 读到页面的应用目录以后，把目录里没有的、pol 发布的已装应用交给名册拿掉（`ctx.apps.retire`，zumind 0167）；目录本身没读到（网络、404、不是 JSON）时什么都不动。
+- After reading the page's app catalog, retired any installed pol-shipped apps no longer listed in the catalog via the roster (`ctx.apps.retire`, zumind 0167); leaves everything untouched when the catalog itself fails to load (network error, 404, or invalid JSON).
 
 ## 0.2.28 — 2026-11-20
 
-- 城下架让应用停下时，告诉名册这不是本人的选择（`setEnabled` 的第三个参数），不会被带到本人的其他设备（zumind 0163）。
+- Marked app disabling caused by city delisting as non-user-initiated in the roster (third argument to `setEnabled`), preventing it from syncing across the user's other devices (zumind 0163).
 
 ## 0.2.27 — 2026-11-20
 
-- pol 原来的插槽服务改名 `views`：`inject` 和调用改成 `ctx.views`（根上的 `slots` 让给 dsh 的插槽注册表）。已装里那一行的 ID 跟着是 `views`。
+- Renamed pol's legacy slot service to `views`: updated `inject` and call sites to `ctx.views` (freeing root `slots` for dsh's slot registry), and updated the corresponding Installed row ID to `views`.
 
 ## 0.2.26 — 2026-11-20
 
-- 本城居民在工坊顶栏的城名旁边有「发布应用」，点它进出品（V0.2 放它的位置）；访客，以及在看别的城的工坊时，都没有这个按钮。
+- Shown a "Publish App" button next to the city name in the Workshop header for residents of the current city, linking to Push (matching its V0.2 placement); hidden for visitors and when browsing another city's Workshop.
 
 ## 0.2.25 — 2026-11-20
 
-- 「已装」里「系统」各部分的简介改成人话并有了译文；两个同名的「日志」「数据」分开叫「运行日志」「健康数据」，园地和升级两部分有了名字和简介。
+- Rewrote "System" component descriptions under "Installed" into plain language with translations; disambiguated duplicate "Logs" and "Data" entries into "Runtime Logs" and "Health Data", and added names and descriptions for the Garden and Upgrade modules.
 
 ## 0.2.24 — 2026-11-20
 
-- 工坊卡片和出品预览写发布者的名字，没有名字时不显示身份号；搜索也能按发布者名字找。
+- Displayed publisher names on Workshop cards and Push previews (hiding raw DIDs when unnamed), and enabled searching by publisher name.
 
 ## 0.2.23 — 2026-11-20
 
-- 「已装」只数列出来的应用，按本城现在的默认安装分组；应用页的服务写人话（如「播客订阅」），不显示 ID，内置应用写「来源 内置应用」，空的服务、权限不画。
+- Counted only listed apps in "Installed", grouped by the current city's default-install state; displayed human-readable service labels (e.g., "Podcast subscription") instead of raw IDs on app pages, labeled built-in apps with "Source: Built-in app", and omitted empty service or permission sections.
 
 ## 0.2.22 — 2026-11-20
 
-- 工坊按清单的 `for` 决定把哪些应用给谁看（`@pol/device` 的 `forPerson`），不再自己写死大使馆、策展、回声三个；内置目录里的 `for`、`desk` 带进列表。
+- Filtered visible apps by manifest `for` rules (`forPerson` from `@pol/device`) rather than hardcoding Embassy, Curate, and Echo; carried `for` and `desk` from the built-in catalog into listings.
 
 ## 0.2.21 — 2026-11-20
 
-- 本城的默认安装和下架改在大使馆的「本城的应用」里管：工坊把本城的全部应用（含已下架的）和两个开关交给那里；应用页上协调者的 ⋯ 菜单换成「在大使馆管理」链接。
+- Moved default-install and delisting controls for the current city into Embassy's "City Apps": Workshop supplies all city apps (including delisted ones) and both toggles there, replacing the coordinator's `⋯` menu on app pages with a "Manage in Embassy" link.
 
 ## 0.2.20 — 2026-11-20
 
-- 浏览页去掉分类标签（全部、活动、记录、AI、空间、工具），所有应用列成一张表，只留搜索（负责人 2026-11-20：「工坊不需要这些分类，简单干净的列出全部的插件。」）。发布记录里的 `category` 照旧存着，工坊不再显示。
+- Removed category filter pills (All, Events, Records, AI, Spaces, Tools) from the browse view, listing all apps in a single clean list with search only (per maintainer decision on 2026-11-20). `category` in listing records is still preserved in storage but no longer displayed in Workshop.
 
 ## 0.2.19 — 2026-11-19
 
-- 点「安装」就装上（zumind 0150）：列表里卡片上的「安装」不再跳到应用页，应用页的「安装」也不再弹出列着授权的安装卡，两处一按就装，装上的授权照应用要的给，按钮当场变成「已安装」。应用要签、读、写、存什么和要哪些城的服务，照旧在应用页「服务」一栏列着。新版本多要授权时的「同意并更新」卡不变。这一步和设计稿 `kiln-ui.html` 的安装卡不同，照负责人的要求。
+- Made clicking "Install" install immediately (zumind 0150): "Install" on browse cards no longer navigates to the app page, and "Install" on app pages no longer opens a permission confirmation card — both install on click with the requested grants and switch immediately to "Installed". Signing, read, write, file storage, and city service requirements remain listed under "Services" on the app page, and the "Approve and update" card when a new version requests extra permissions is unchanged. Intentional departure from the `kiln-ui.html` mockup per maintainer direction.
 
 ## 0.2.18 — 2026-11-19
 
-- 应用详情页每样信息只说一次：作者和「随 pol 发布」只在「作者」一栏；「更新」只在有时间时显示；「历史版本」有两版以上才显示；随 pol 来的应用卡片不再写「随 pol · 0.1.x」；安装卡片打开时页面上的「安装」先收起，一屏只有一个主按钮。
+- Deduplicated app detail metadata so each fact appears once: author and "Shipped with pol" appear only under "Author"; "Updated" appears only when a timestamp exists; "Version history" appears only when two or more versions exist; shipped app cards no longer repeat "Shipped with pol · 0.1.x"; and opening the install card hides the page-level "Install" button so only one primary CTA is visible at a time.
 
 ## 0.2.17 — 2026-11-19
 
-- 大使馆、策展、回声只给在任的人看（照 V0.2：大使馆给协调者和邀请人，策展给策展人和协调者，回声给协调者），别人在浏览和已装里都看不到。以前参观的人看到它们「已安装」、桌面上却没有，回声写着「仅协调者可用」却给参观的人「安装」。
+- Restricted Embassy, Curate, and Echo visibility to active officeholders (matching V0.2: Embassy for coordinators and inviters, Curate for curators and coordinators, Echo for coordinators), hiding them from others in both Browse and Installed. Previously, visitors saw them marked "Installed" with no desk tile, or saw "Install" on Echo despite its "Coordinators only" description.
 
 ## 0.2.16 — 2026-11-19
 
-- 应用的授权里有 `near.topics` 的，安装和更新的卡片上每个话题一行：「同网 `local` 发现同一网络或附近的设备，端到端加密传输」，用 V0.2 的原句，各语言都有译文。系统组件「同网」也用 V0.2 的名字。
+- Rendered one permission line per `near.topics` grant on install and update cards ("Local network `local`: discover devices on the same network or nearby with end-to-end encrypted transfer"), reusing V0.2's translated copy across locales, and aligned the "Local network" system component name with V0.2.
 
 ## 0.2.15 — 2026-11-19
 
-- 应用页、安装卡和「同意并更新」卡里，以本人身份签的那几类记录照 V0.2 说成一句人话（V0.2 的 `lib/perm.js`，有现成译文），同一句的合成一行，后面小字列类型，敏感的排前面、标「敏感」；总数里的「敏感」也照 V0.2 算（以你的名义写进大家都看得到的地方、读你认识谁去过哪），不再把签的每一类都算敏感。
+- Summarized record types signed under the user's identity on app pages, install cards, and "Approve and update" cards into plain-language V0.2 descriptions (`lib/perm.js` with existing translations), merging identical descriptions onto a single line with record types in small print and sorting sensitive items first with a "Sensitive" badge; aligned the "sensitive" count in the summary header with V0.2 (writing publicly under your name or reading who you met and where you went) instead of counting every signed record type as sensitive.
 
 ## 0.2.14 — 2026-11-19
 
-- 协调者的「…」菜单点了「下架」「取消默认安装」等以后自己收起（以前不收，页面一动，再点一下就落在刚换过字的另一项上，又改了回去）。
-- 随 pol 发布的应用里，目录条目写着 `default` 的（档案馆、策展、大使馆、活动、现场、广场，照 V0.2 的清单）在每座城都是默认安装，不签任何记录；城的协调者取消后不再装。以前没导入 V0.2 的城一个默认应用也没有，新人桌面上只有护照。
-- 工坊的每一页有自己的地址：已装在 `/workshop/installed`，随 pol 来的应用在 `/workshop/<短名>`（V0.2 的 `/kiln/<短名>` 落到这里），别的应用在 `/workshop/app/<ID>`，随 pol 发布的组件在 `/workshop/installed/<行 ID>`。页面照外壳给的地址画，换页走外壳的历史：浏览器的后退、页上的「工坊」都回到列表，列表停在原来滚到的地方；从别处直接打开的，「工坊」去列表。不是哪个应用的地址说「工坊中没有此应用」。
-- 应用页的「服务」先写一行总数，照 V0.2 的说法「可读写 n 类记录 · m 类敏感」（以你的身份签的那几类算敏感），有文件的再加「可存 n 类文件」；签、读、写、存一行一行收在这一行下面，点开才列出来。城的服务（包括可选服务）照旧一直列着。安装卡和「同意并更新」卡照旧全列。
-- 动词和代码之间加一个空格（「签 arc/item」）；长的代码（MIME 类型等）在行里折行，手机上不再把页面撑宽。
-- 已装里随 pol 发布的三十来个组件收成一行「系统组件」，带个数，点开才列；有没在运行的，这一行就说「没有运行」。组件的名字按这个人的语言说（日志、护照、园地、出品这些用已有的译名，其余是工坊自己的句子，带英文），没有名字的用包名，按代码显示；行 ID 也按代码显示。
-- 城名是拉丁字母或数字结尾时，和中文之间加空格：「Zuzalu ChiangMai 工坊」「正在浏览 Zuzalu ChiangMai 的工坊」，中文城名照旧连写。
-- 手机上应用页头的按钮，协调者的「…」排在「打开」「卸载」「安装」后面。
-- 应用页不再有「介绍」：上架记录只有一句简介，标题下已经写了。历史版本里写出每一版的更新说明。
+- Auto-closed the coordinator `⋯` menu after clicking actions like "Delist" or "Remove from default install" (previously it stayed open while the layout shifted, causing a second click to land on the toggled item and undo it).
+- Made shipped apps marked `default` in the catalog (Archive, Curate, Embassy, Events, Live, Plaza — matching V0.2's default roster) install by default in every city without signing records, unless turned off by a city coordinator. Previously, fresh cities without V0.2 imports had zero default apps and newcomers only saw Passport on their desk.
+- Gave every Workshop view its own route: Installed at `/workshop/installed`, shipped apps at `/workshop/<short-name>` (with V0.2 `/kiln/<short-name>` redirecting there), other apps at `/workshop/app/<ID>`, and shipped system components at `/workshop/installed/<row-id>`. Views render from the shell route and push shell history on navigation: browser Back and the in-page "Workshop" link both return to the browse list at its previous scroll position (or open the browse list when entered directly), while unknown app URLs show "App not found in Workshop".
+- Added a summary line at the top of the app page "Services" section following V0.2 ("Reads/writes n record types · m sensitive", plus "Stores n file types" when applicable), collapsing individual sign, read, write, and file lines underneath until expanded; city services (including optional ones) remain expanded, as do install and "Approve and update" cards.
+- Added a space between permission verbs and code tokens (e.g., "Sign `arc/item`") and enabled line wrapping for long code tokens (such as MIME types) to prevent horizontal overflow on mobile.
+- Grouped the ~30 shipped system components in Installed under a single collapsible "System components" row with a count badge, showing "Not running" on the summary row if any component is stopped; localized component names (reusing existing translations for Logs, Passport, Garden, Push, etc., and adding `pol-workshop` English/Chinese strings for the rest), falling back to monospace package names and monospace row IDs.
+- Inserted a space between Latin/numeric-ending city names and adjacent words in Workshop titles and banners.
+- Placed the coordinator `⋯` button after "Open", "Uninstall", and "Install" in the mobile app detail header.
+- Removed the redundant "Description" section on app pages since listing records carry only a one-line summary already shown under the title, and displayed per-version release notes under "Version history".
 
 ## 0.2.13 — 2026-11-19
 
-- 收到 `apps/carried` 就重读一遍上架记录，把升级交过来的应用装上。
+- Re-read listing records upon receiving `apps/carried` so apps carried over from a V0.2 upgrade are installed automatically.
 
 ## 0.2.12 — 2026-11-19
 
-- 工坊按这个人的语言说话：列表、应用页、安装和「同意并更新」的卡片、已装、协调者的下架和默认安装，原来对谁都是简体中文。V0.2 工坊（kiln）里有的句子照 V0.2 的写法、走 V0.2 的域（kiln、embassy、os 等），它的语言包都用得上；工坊自己的句子在 `pol-workshop` 域，带英文。
-- 「多久以前」照 V0.2 用 `fmt.ago`，按这个人的语言写（5 分钟前、昨天、3 个月前）；一分钟以内仍写「刚刚」，随 pol 来的应用（时间是 0）仍不写。原来的「几周前」没有了，两周写成「14 天前」。
-- 随 pol 来的应用，名字用 V0.2 语言包里的译名；介绍和 V0.2 那句一样的（友人、黑客松、健康服务台、现场）也按语言说。居民发布的应用照原文。
-- 分类照旧存「活动」「记录」「空间」「工具」，只是显示时按语言说。
-- 改了几句的说法，和 V0.2 一致：「已被本城下架」「本城下架了这个应用」→「已在本城下架」，「制作者」→「作者」，「更新记录」→「历史版本」，「没有应用。」→ 一个都没有时「暂无应用」、筛完没有时「未找到」。
-- 换语言、语言包到了，页面照新的字重画。
+- Localized Workshop into the viewer's language across browse lists, app pages, install and "Approve and update" cards, Installed, and coordinator delist/default-install controls (previously hardcoded in Simplified Chinese). Reused V0.2 domains (`kiln`, `embassy`, `os`, etc.) and language packs where matching copy existed, and placed Workshop-specific strings with English translations in `pol-workshop`.
+- Formatted relative timestamps with `fmt.ago` in the viewer's language ("5m ago", "yesterday", "3mo ago"), keeping "just now" under one minute, omitting timestamps for shipped apps (`at === 0`), and replacing week units with days ("14d ago").
+- Used translated names from V0.2 language packs for shipped apps and localized descriptions that match V0.2 (Friends, Hackathon, Health Desk, Live), while keeping resident-published app copy verbatim.
+- Kept stored category values canonical while localizing their display labels.
+- Aligned several UI labels with V0.2: unified city delisting notices to "Delisted in this city", changed "Creator" to "Author", "Changelog" to "Version history", and split empty copy into "No apps yet" (when empty) vs. "Not found" (when filtered).
+- Re-rendered pages automatically when switching languages or when language packs finish loading.
 
 ## 0.2.11 — 2026-11-19
 
-- 装好的应用，应用页上多一个主按钮「打开」（V0.2 的工坊就有），不用回桌面去找那一格。
+- Added a primary "Open" button on detail pages of installed apps (matching V0.2 Workshop) so users can launch them without returning to the desk.
 
 ## 0.2.10 — 2026-11-19
 
-- 随 pol 来的应用没有自己的签发时间，应用页的「更新」一栏原来从 1970 年算起，写成「693 个月前」。现在这一栏写「随 pol 发布」，更新记录里不写时间。
-- 从列表点进一个应用，应用页从顶上开始显示：原来沿用列表滚到的位置，手机上点靠下的应用，进去看到的是页面中段。
+- Fixed shipped apps (which have no signing timestamp) showing "693 months ago" (counted from the 1970 epoch) under "Updated": they now display "Shipped with pol" and omit timestamps in version history.
+- Reset scroll position to the top when navigating from the browse list into an app page, fixing mobile navigation landing mid-page when tapping an app near the bottom of the list.
 
 ## 0.2.9 — 2026-11-19
 
-- 应用要的东西里列出「存文件」（`grants.files.write`）：安装和「同意并更新」的卡片原来只列签名和本机数据，一个多要了存文件的新版本，卡片上是空的。
+- Listed file-storage permissions (`grants.files.write`) on install and "Approve and update" cards, which previously only listed signing and local data grants and appeared blank when an update requested file storage alone.
 
 ## 0.2.8 — 2026-11-19
 
-- 新版本多要授权时，应用页上出一张和安装同样的卡：「新版本 x 多要了这些」，只列多出来的签名、数据、文件和服务，下面一个按钮「同意并更新」。已装页顶上一块列出这些应用（「新版本」标签，「x 多要了授权，等你同意」），点「查看」进应用页。都不自己弹出来。
-- 应用写在 `inject.optional` 里的城的服务（工坊从代码读出，和出品读清单一样）不再挡安装：城没有加载时照样能装，卡片上不写「本城未加载」，服务一栏写「可选服务」。
+- Added an "Approve and update" card on app pages when a new version requests additional permissions ("Version x requests additional permissions"), listing only newly added signing, data, file, and service grants above an "Approve and update" button, along with a top banner on the Installed tab ("New version" badge, "x requests new permissions and awaits your approval", "View" link) without auto-popping modals.
+- Stopped blocking installation when city services listed under `inject.optional` (parsed from bundle code just like Push manifest inspection) are not loaded on the city: apps still install cleanly, install cards omit "Not loaded in this city", and the Services section labels them "Optional service".
 
 ## 0.2.7 — 2026-11-19
 
-- 新增配置 `followAfterMs`：设备起来后过这么久，在后台读一次市场，让装着的应用跟上发布者的新版本和新图，不用等人打开工坊页。默认 0，不读。
-- 目录没读到时，下一次再读，不当成空目录记住。
+- Added `followAfterMs` configuration to read the market once in the background after boot so installed apps pick up publisher updates and new icons without waiting for someone to open Workshop; defaults to `0` (disabled).
+- Stopped caching failed catalog fetches as empty catalogs so subsequent reads retry properly.
 
 ## 0.2.6 — 2026-11-19
 
-- 应用的图标是城里的图（`p-`）时，画这张图和它自己的底色。
+- Rendered city-hosted image icons (`p-`) alongside their custom background color.
 
 ## 0.2.5 — 2026-11-18
 
-- 本城的 `app/*`、`city/*` 记录在本机变化时（本机写了，或从主机到了）自己重读并重画；连不上主机时照本机存着的内容列出应用，不再整页报错。
+- Automatically re-read and re-rendered on local changes to the current city's `app/*` and `city/*` records (written locally or synced from the host); fell back to locally stored listings instead of showing a full-page error when the host is unreachable.
 
 ## 0.2.4 — 2026-11-18
 
-- 出品的链接认 /workshop/app/<ID>。
-- 随 pol 发布的插件页上，「打开」是指向它的页面的链接，不再改 location.hash。
+- Recognized `/workshop/app/<ID>` links from Push.
+- Changed "Open" on shipped plugin detail pages to a direct link to the plugin's route instead of mutating `location.hash`.
 
 ## 0.2.3 — 2026-11-18
 
-- 工坊直接列出随 pol 来的应用（页面目录里的代码包），不用先有人发布；制作者写「随 pol」；城照样能按应用 ID 下架。配置项 `catalog`。
+- Listed apps shipped with pol (bundles in the page catalog) directly in Workshop without requiring manual publishing first, attributing their author as "Shipped with pol" while still allowing cities to delist them by app ID; added the `catalog` config option.
 
 ## 0.2.2 — 2026-11-18
 
-- 「已装」的「随 pol 发布」：每行显示插件自己的名字、版本和行名；点开是这个插件的页，写明版本、包、状态、用到的服务、能签的记录种类，有页面的可以打开。
-- 工坊自己有了 `about`。
+- Shown each plugin's display name, version, and row name under Installed's "Shipped with pol" section, linking to a detail page with its version, package, status, injected services, signable record types, and an "Open" link when it has a page.
+- Added `about` metadata for Workshop itself.
 
 ## 0.2.1 — 2026-11-18
 
-- 「已装」多一组「随 pol 发布」：内核服务和启动组的应用，写明各自能签的记录种类；只能看，不能停用或卸载。
+- Added a read-only "Shipped with pol" group under Installed listing kernel services and boot-group apps with the record types each can sign (cannot be disabled or uninstalled).
 
 ## 0.2.0 — 2026-11-18
 
-- 拿掉「上架」按钮和上架表单：发布归「出品」（@pol/app-push，zumind 0133、0135）。工坊只读 app/* 记录，不再签 app/listing。
-- 制作者撤下的应用（app/withdrawal）不在工坊里显示；已装的照常使用。
-- 本机写到这座城的 app/* 记录，下一次画页面就读到。
-- 认 #/workshop/app/<ID>：出品的「在工坊查看」直接打开这个应用的页。
-- 插件卸载以后，迟到的读取不再重画。
+- Removed the "Publish" button and listing form: publishing moved to Push (`@pol/app-push`, zumind 0133, 0135). Workshop now only reads `app/*` records and no longer signs `app/listing`.
+- Hid author-withdrawn apps (`app/withdrawal`) from Workshop browse lists while keeping already-installed copies usable.
+- Picked up locally written `app/*` records for the current city on the next render.
+- Recognized `#/workshop/app/<ID>` so Push's "View in Workshop" opens the app's detail page directly.
+- Prevented late async reads from triggering re-renders after plugin unload.
 
 ## 0.1.0 — 2026-11-18
 
-- 第一个独立版本。工坊：浏览、应用页、安装确认、已装、切换城、上架，照 kiln-ui 设计稿；下架的应用在已装设备上停用。
+- Initial standalone release of Workshop: browse list, app detail page, install confirmation, Installed tab, city switcher, and app listing following the `kiln-ui` mockup, with delisted apps disabled on installed devices.

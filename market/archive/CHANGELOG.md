@@ -1,224 +1,223 @@
-# 档案馆
+# Archive
 
 ## 0.1.46 — 2026-11-27
 
-- 本城空间页的「专题｜素材」切换：英文里本城那一栏叫「Events & collections」（列的是活动和专题），个人那一栏仍叫「Collections」；中文不变。
+- On the city space page's "Collections | Items" toggle: the English label for the city tab is now `"Events & collections"` (since it lists both events and collections), while the personal tab remains `"Collections"`; Chinese labels are unchanged.
 
 ## 0.1.45 — 2026-11-27
 
-- 空间页页头的件数一项说成一句（「活动 {n} 场」「专题 {n} 个」「素材 {n} 件」）：原来是名字和件数两句拼起来（`{label} {n}`），英文读成「Events 1 event」；现在英文是「1 event · 1 collection · 10 items」。中文照旧，屏幕对照逐字不变。拼的那个 `count` 和只有它说的「{n} 场」（信息栏：活动场数）去掉（`@pol/locale` 0.1.70）。
-- 只说一个东西的「专题」换成带语境的一句（「种类：这一个是专题」）：添加素材里去处下拉的灰字、搜索结果里专题那一行的种类、手机上专题页标题下那一行；英文是单数 Collection，页签和小标题照旧是复数 Collections。「查看」里的种类换成带语境的一组（`home.tsx` 的 `kindsName`，「查看：按种类筛选，这一种的全部素材」），英文是复数 Recordings、Images、Files、Links、Text、Summaries；一件素材的种类（`kindName`）照旧是单数。
+- Combined each item-count segment in the space page header into a single localized phrase (e.g. `"1 event · 1 collection · 10 items"` in English) instead of concatenating a noun label with a count (`{label} {n}`), which previously read `"Events 1 event"`; Chinese output and screen snapshots remain identical, and removed the concatenated `count` helper and standalone event-count string (`@pol/locale` 0.1.70).
+- Replaced bare singular uses of "Collection" with a context-disambiguated singular key (destination dropdown subtitle in Add Items, collection kind label in search results, and mobile subtitle under a collection title), rendering `"Collection"` in English while tabs and section headings remain `"Collections"`. Replaced filter labels under "View" with a dedicated plural set (`kindsName` in `home.tsx`), rendering `"Recordings"`, `"Images"`, `"Files"`, `"Links"`, `"Text"`, and `"Summaries"` in English while per-item labels (`kindName`) remain singular.
 
 ## 0.1.44 — 2026-11-26
 
-- 电脑上拖入、粘贴就添加（设计稿 ② 的「拖文件到页面任何位置，或直接粘贴，就打开添加纸并把去处定为这个专题」）：能往这一场活动、这个专题添加的人，把文件拖到页面任何位置放下，或者拖进网址、文字，就打开「添加素材」，去处已定为这一页，放下的东西已在托盘里（图片带预览）。拖着文件、网址或文字经过页面时，页面四周一圈虚线，中间一句「拖入文件，或粘贴网址和文字」。焦点不在输入框、可编辑的地方和打开的纸里时按 Ctrl/Cmd+V，粘贴的文件、网址、文字一样放进新开的添加纸。从页面自己拖起的（墙上的格子、链接、图）不算。添加纸或别的纸、素材层开着时，不能往这一页添加时，空间页、素材页上，手机宽度上，都不做什么。添加纸自己接拖入和粘贴的做法不变。听页面的拖放和粘贴在界面插件的 `apply` 里（`ArchiveFace.drops`），页面离开时撤掉。
+- Desktop drag-and-drop or paste anywhere on an event or collection page to add items (design spec 2): for users with permission to add to the current event or collection, dropping files, URLs, or text anywhere on the page—or pressing Ctrl/Cmd+V when focus is outside inputs, editable elements, and open sheets—opens the "Add items" sheet pre-targeted to the current page with the dropped or pasted content staged in the tray (including image previews). Dragging external files, URLs, or text over the page shows a dashed border overlay reading `"Drop files, or paste URLs and text"`. Ignores internal page drags (wall tiles, links, images) and stays inactive when a sheet or item overlay is already open, when the user cannot add to the page, on space or standalone item pages, and at mobile widths; drag/paste inside an already-open Add sheet works as before. Listeners attach in the client plugin's `apply` (`ArchiveFace.drops`) and clean up on page leave.
 
 ## 0.1.43 — 2026-11-26
 
-- 顶栏两角（负责人 2026-11-26 看过预览站后：「左右上脚的布局 以及城邦的应该在个人前面，右上角的设置上」）：电脑上空间页的「〈城名〉 | 我的」放进顶栏右边，城在前、「我的」在后，后面是主按钮「添加素材」，再往右是外壳自己的城的标记。首页的顶栏是外壳的 `city.bar`，经它新的 `actions` 交过去（`ui-city` 不在时，部件库 `PageBar` 的 `actions` 画在同一处）；本人的页在档案馆自己的顶栏里，名字之后。手机上这两栏是顶栏下面一整行的分段，城在前；「添加素材」照旧是底边的按钮。默认照旧是城。首页的顶栏两端对齐这一页的内容栏；档案馆自己的顶栏里「添加素材」原来靠别的应用的 `.grow` 才到右边，现在由档案馆自己的样式放到右边。
-- 页头和搜索：电脑上一行，左边是城或人的印纹、名字和件数，右边是搜索框（约 360px，人的页上「你的花园」「花园」在它前面）；手机上页头下面一整行搜索框。原来那一行「我的 | 城名」加整行搜索去掉。输入以后，页头留着，下面换成搜索结果。
-- 去掉「送往发布台」（负责人：「以及不需要有送往发布台的功能，删掉这个」）：素材页的按钮、活动页和专题页以及空间页选择时底边那一条里的按钮、`block.tsx` 的 `publishHref`、`SelectBar` 的 `publish`，和它们的测试；档案馆域里这一句的英文、繁体一起删掉（`@pol/locale` 0.1.68）。`market/post` 不动。
-- 没有图的图片格：图片的文件这台设备拿不到（这台设备和城的主机都没有，比如 V0.2 没有保留下来的图，`useFile` 就一直没有地址）时，原来 `Pic` 什么都不画，格子是一块空的灰方块；现在画图片的图标和它的名字（墙上、空间页一行里的小格都是），文件格画它的名字，素材页上画图片的图标。图拿到了但浏览器画不出来时也一样（`onError`）。
-- 「你的花园」「花园」去 `/@<DID>`：原来去的是 `/@` 加 DID 的前 16 个字符，那是 V0.2 的地址写法，在 V0.3 里不是一个名字，花园总说「未找到花园」。现在花园把 `/@<DID>` 换成这个人名下的花园，本人还没有花园时换成花园的首页（`@pol-market/garden` 0.1.45）。
-- 素材的「活动」：出自的那一场活动（素材自己的记录写着的 `event`）里，素材被拿出来以后（一条 `off` 的 arc/connect），不再当作它出自的活动；放回去，又是。原来拿出来以后「活动」那一行里照旧写着它（`fold.ts`）。后来放进去的几场照旧排在后面。
-- 电脑上在素材层里翻上一件、下一件，每一步换掉历史里的上一步（布局的 `go` 带 `replace`，经 `ArchiveFace.replace`），关上回到墙上一次，从墙上返回不会再打开素材；直接打开的素材（分享来的链接）关上、返回时，墙换掉这一条历史。手机上的素材页一样。原来每一步都是一条新的历史，关上又推一条墙，墙上返回又回到素材。
-- 素材层打开时焦点进层，关上时回到点开的那一格：外壳每次换页画好以后把焦点给页面（`ui-layout` 的 `frame.tsx`），档案馆在那之后再给一次，外壳对别的页的做法不变。
-- 电脑上直接打开 `/archive/c/<专题>/b/<素材>`：框的宽度量出来以前不画素材，素材只画一次、就画在层里（原来先当一页画，再在层里画一次，文件要打开两次）。窗口跨过 700px 时素材在页和层之间换着画：评论框里写了一半的字留着（`ArchiveFace.unsaid`，页面开着时按素材记着），标题、说明这些行内改的字段停在打字的间隙里没存的，在换走时存上（和离开这个字段一样）。
-- `test/screens/draw.tsx` 去掉 `props as never`，按 `ArchiveProps` 写全类型；测试里外壳的工厂画页面给的后备（像 `ui-city` 不在时），所以首页的屏幕对照里多了顶栏。新的屏幕对照 `person-wide`、`event-no-files`。
+- Top-bar layout and tab order (per 2026-11-26 preview review): on desktop space pages, moved `<City> | Mine` into the top-right bar with the city tab before `"Mine"`, followed by the primary `"Add items"` button and the shell's city badge. The home space page passes these via `actions` on `city.bar` (falling back to `PageBar` `actions` when `ui-city` is absent), while personal pages render them inside Archive's own top bar after the person's name. On mobile, `<City> | Mine` renders as a full-width segmented control directly beneath the top bar (city first, default unchanged) while `"Add items"` stays pinned at the bottom. Aligned the home top bar with the content column width and made Archive's top-bar right alignment self-contained without relying on `.grow` from other apps.
+- Compacted page header and search: on desktop, renders a single row with the city or person sigil, name, and counts on the left and a ~360px search box on the right (preceded by `"Your Garden"` / `"Garden"` on profile pages); on mobile, places a full-width search bar below the header, removing the old combined `"Mine | <City>"` + full-row search block. Typing a query swaps the body below the persistent header to search results.
+- Removed `"Send to publishing desk"` across the item page, bottom selection bar on event/collection/space pages, `publishHref` in `block.tsx`, `publish` in `SelectBar`, tests, and Archive locale strings (`@pol/locale` 0.1.68), leaving `market/post` untouched.
+- Missing-image tile fallback: when an image blob is unavailable on both the device and the city host (e.g. unmigrated V0.2 images where `useFile` never resolves) or fails to decode (`onError`), `Pic` now renders an image icon plus the item title on wall tiles and space-row thumbnails (file tiles show their filename; the item detail view shows the image icon) instead of an empty gray box.
+- Fixed `"Your Garden"` / `"Garden"` links to navigate to `/@<DID>` instead of the legacy V0.2 16-character DID prefix URL that triggered `"Garden not found"`, pairing with `@pol-market/garden` 0.1.45 resolving `/@<DID>` to that user's garden or the Garden home page.
+- Item `"Event"` attribution (`fold.ts`): if an item is explicitly disconnected (`off` in `arc/connect`) from the originating `event` recorded on the item itself, that event is no longer shown as its originating event unless reconnected; subsequently connected events continue to list after it.
+- Stepping through previous/next items in the desktop item overlay (and on mobile item pages) now uses `replace` navigation (`ArchiveFace.replace`) so closing returns to the wall in one step without re-opening the item on browser Back; closing or going back from a directly opened shared item URL replaces that history entry with the wall.
+- Focuses the item overlay on open and restores focus to the originating wall tile on close (applying focus after `ui-layout`'s `frame.tsx` page focus pass without affecting other pages).
+- Opening `/archive/c/<collection>/b/<block>` directly on desktop waits for container width measurement so the item mounts once directly inside the overlay instead of mounting as a page first and re-mounting in the overlay (which opened blobs twice). Crossing the 700px breakpoint seamlessly swaps between page and overlay while preserving unsent draft comments per item (`ArchiveFace.unsaid`) and flushing pending inline title/description edits just like field blur.
+- Removed `props as never` in `test/screens/draw.tsx` in favor of full `ArchiveProps` typing; added `person-wide` and `event-no-files` screen snapshots and updated home snapshots to reflect fallback top-bar rendering.
 
 ## 0.1.42 — 2026-11-26
 
-- 所有专题都收 PDF 和 PPTX（负责人 2026-11-26 定）：原来只有活动收。一个活动或专题只要属于某座城、这个人能往里添加，就收文件；文件由城的文件服务保管，所以专题只收这座城居民的，活动照旧也收主办、联合主办、报了名和到过场的人的。不属于任何城的专题仍只收图片。「添加素材」的纸上，去处是不收文件的专题时写「此专题不可添加文件」，不再写「仅活动可添加 PDF 和 PPTX」。
+- Enabled PDF and PPTX uploads across all city collections (previously restricted to events): any event or collection belonging to a city accepts files from users permitted to add to it—city residents for collections (since blobs are stored by the city's file service), plus hosts, co-hosts, RSVPs, and checked-in attendees for events—while cityless personal collections continue to accept images only. Updated the Add Items sheet hint for non-file collections from `"Only events accept PDF and PPTX"` to `"Files cannot be added to this collection"`.
 
 ## 0.1.41 — 2026-11-26
 
-- 一次选几件素材，一起「添加到…」（负责人 2026-11-26 定的设计稿「⑤ 选择与「添加到…」」）。活动页、专题页和空间页的「素材」都有「选择」：能往这一页添加的人，或者手上有能添加的去处（`dests` 不空）的人才有，墙上没有素材时没有；空间页的「素材」只看有没有去处，在「新建专题」旁边。选的时候点一格是选上或放下；电脑上按住 Shift 点，从上一次点的那一格到这一格（按墙上的次序）都选上。选的时候「选择」换成「全选」，选上「查看」正显示的每一格。空间页换到「专题」、在搜索框里打字，选择就停下。
-- 底边那一条换成部件库的批量操作栏：「已选 n」、「添加到…」（有去处时，主按钮）、「制作海报」和「生成纪要」（照旧：只在能往这一页添加的活动页、专题页上，「生成纪要」的条件不变）、「送往发布台」、「取消」；没有批量删除。栏放在这一页的最后，贴着框的底居中浮着（框自己滚，所以用 sticky，不用 fixed）。打开「添加到…」、海报、纪要或者送往发布台，选择就停下。
-- 「添加到…」的纸，一件和几件是同一张（素材页上的「添加到…」打开的也是它）：顶上是要添加的素材（最多三张小图和「n 件素材」，一件是它的小图和名字）；搜索框；去处分三组：「我的专题」、「活动」（照 `dests` 的次序）、「〈城名〉的专题」，一行是名字、一句灰字（专题是件数，不是自己的带主人；活动是活动所在地的日子）和末尾一个勾选框（`button role="checkbox"`，名字就是这一行的名字）；最下面照旧「或新建专题」「新建并添加」（把每一件都放进新专题）和「完成」。每一件都在那里是勾，一部分在是一道横线（`aria-checked="mixed"`），都不在是空的。勾上，把还不在的一件件放进去；取消，把这个人能拿出来的拿出来（放的人、专题的主人、活动的主办、仅协调者可添加的专题里的协调者，和对象层的规矩一样），别的留着，那一行就成了横线。素材出自的那一场活动拿不出来；什么都拿不出来、又全都在的一行一直勾着，不能点（一件素材出自的那一场就是这样）。出错照旧在页面的提示条上说。电脑上是居中的对话框，焦点先在搜索框，上下键在行之间走，空格和回车勾选；手机上是部件库的底部弹纸。
-- 删掉手写的选择栏和它的样式（`.ar-selbar`、`.ar-selgo`、`.ar-selno`）、一件素材的旧「添加到…」纸（`sheets.tsx` 的 `Connect` 只留「收入专题」）和它的样式（`.ar-conn-new`、`.ar-kind`），以及「选择」按下时的样式（`.ar .btn.on`）。判断谁有「选择」、Shift 连选、三组去处和勾选框状态的是 `lib/pick.ts`，选择本身和底边那一条是 `select.tsx`，纸是 `add-to.tsx`。
+- Multi-select and batch `"Add to…"` (design spec 5): added `"Select"` to event pages, collection pages, and the `"Items"` view on space pages whenever wall items exist and the user can either add to the current page or has writable destinations (`dests` non-empty; space pages check `dests` next to `"New collection"`). Clicking tiles toggles selection, Shift-clicking on desktop selects the contiguous wall range, and `"Select"` switches to `"Select all"` (selecting every item matching the active `"View"` filter). Switching to `"Collections"` or typing in search exits selection mode.
+- Replaced the custom selection bar with UI-kit's sticky floating batch action bar at the bottom of the scroll container: `"n selected"`, primary `"Add to…"` (when destinations exist), `"Make poster"` and `"Generate summary"` (on writable event/collection pages under existing eligibility rules), `"Send to publishing desk"`, and `"Cancel"` (no batch delete). Launching any batch action exits selection mode.
+- Unified single-item and multi-item `"Add to…"` into one sheet (`add-to.tsx`, also opened from the item detail page): shows a preview header (thumbnail + title for one item, up to three thumbnails + `"n items"` for multiple), search input, and three destination groups—`"My collections"`, `"Events"` (ordered by `dests`), and `"<City> collections"`—each rendering title, secondary metadata (item count and owner for collections, local event date for events), and a `role="checkbox"` button (`checked` when all selected items belong, `aria-checked="mixed"` when partial, unchecked when none), followed by `"Or create collection"` / `"Create & add"` and `"Done"`. Checking adds missing items; unchecking removes whichever items the user has permission to disconnect (adder, collection owner, event host, or coordinator on coordinator-only collections), leaving the row mixed if others remain; rows where all items are locked to their originating event stay checked and disabled. Renders as a keyboard-navigable centered dialog on desktop (initial focus in search, arrow keys + Space/Enter) and a bottom `Sheet` on mobile.
+- Removed legacy selection bar styles (`.ar-selbar`, `.ar-selgo`, `.ar-selno`), the old single-item `"Add to…"` sheet (`Connect` in `sheets.tsx` now handles `"Collect into…"` only) and `.ar-conn-new`/`.ar-kind`/`.ar .btn.on` styles, splitting selection state, Shift-range logic, and tri-state destinations into `lib/pick.ts`, `select.tsx`, and `add-to.tsx`.
 
 ## 0.1.40 — 2026-11-26
 
-- 首页改成空间页（负责人 2026-11-26 定的设计稿「① 空间页」）：顶上「我的 | 城名」两栏，同一种页面，只是数据不同。本城：这座城的活动和专题、这座城的素材；「我的」：本人建的专题、本人分享的素材（#515 的规矩），都是公开的。打开档案馆先看本城，之后记住这台设备上次停在哪一栏（`ArchivePref.space`，`setPref("space", …)`，存在本机的 `arc/pref`，断网也能记）；记住的是「我的」而没有解锁的身份时看本城，没有身份、不在哪座城里时没有这两栏。
-- 一页从上往下：搜索框（搜什么照旧，在「我的」里搜本人专题里的素材）；页头（城或人的印纹、名字，「活动 n 场 · 专题 n 个 · 素材 n 件」；人的页头右边照旧是去花园的按钮，本人是「你的花园」，别人是「花园」）；「专题 | 素材」和右边的「新建专题」（条件照旧）；下面是选的那一种。「专题 | 素材」和「查看」在档案馆开着时记着，从素材页返回还是原来那一种。
-- 「专题」：一行一个活动或专题，按最近更新排（活动是最近一次放进看得到的素材的时刻，专题是它的更新时刻），新的在前，不再按月分组。电脑上一行是两栏的卡片：左边 270px 写活动的日子（大号的日、月份和周几，按活动所在地）或专题的主人、名称、「n 件 · 多久以前更新」、谁能添加；右边最新的五格（手机上四格，叠在字下面），多的最后一格写「+N」。格子照墙上的画法缩小。整行通到那一页。本城末尾照旧「另有 N 场活动暂无素材」。仅协调者可添加的专题页墙后的「活动和专题」也是这种行。
-- 「素材」：这一页全部素材的一面墙，新添加的在前，每件一格；「查看」照活动页、专题页（电脑上左边一列，手机上一排横着滚）。本城的墙里有放在本城活动、专题里的，也有哪里都没放的素材（原来这些找不到）。
-- 一个人的页（`/archive/u/<did>`）也是空间页：别人的页是他的专题、他分享的素材和「花园」，没有两栏；本人的页就是「我的」那一栏（带「你的花园」），带两栏，点城名回到首页的本城。
-- 删掉按月分组（`lib/shelf.ts` 的 `byMonth`、`lib/ev.ts` 的 `monthLabel`）、首页原来的行和小格（`ShelfRow`、`Tile`、`Inventory`、清点和挑格子的 `inventory`、`pickStrip`）、一个人的页面的格子和页签（`person.tsx`、`parts.tsx` 的 `Head`、只有它用的 `block.tsx` 的 `AudioCell`）、`ArchivePref.person`（本机存着的旧值照常读，不再用），以及只有它们用的样式。
+- Redesigned the home page into a unified Space page (design spec 1) with `"Mine | <City>"` tabs sharing one layout over two scopes—city events/collections/items vs. personal collections and shared items (#515, all public). Defaults to the city tab on first visit and remembers the last active tab locally in `arc/pref` (`ArchivePref.space`, working offline), falling back to the city tab when signed out and hiding the tab bar when there is no unlocked identity or city context.
+- Top-to-bottom layout: search input (searching personal collection items when on `"Mine"`), space header (city or person sigil, name, `"n events · n collections · n items"`, plus `"Your Garden"` / `"Garden"` on profile headers), `"Collections | Items"` toggle alongside `"New collection"`, and the active view below (preserving `"Collections | Items"` and `"View"` filter state while navigating into items and back).
+- `"Collections"` view: flat list of events and collections sorted by most recent update (latest visible item added for events, collection update time for collections) without month grouping. Desktop renders two-column cards: a 270px left column with local event date (large day, month, weekday) or collection owner, title, `"n items · updated … ago"`, and write-access label, paired with up to five latest item thumbnails on the right (four below text on mobile, badging overflow as `"+N"` on the last tile). Entire row links to the page, ending with `"N more events have no items yet"` on the city tab; reused for the `"Events & collections"` section below coordinator-only collection walls.
+- `"Items"` view: full wall of all items in scope sorted newest-first with `"View"` kind filters matching event/collection pages (left rail on desktop, horizontal scroll strip on mobile); the city wall also surfaces uncollected city items that were previously unreachable.
+- Unified user profile pages (`/archive/u/<did>`) onto the same Space page: other users' pages show their collections, shared items, and `"Garden"` without top tabs, while the user's own profile mirrors the `"Mine"` tab (with `"Your Garden"` and city switch back to home).
+- Removed month grouping (`byMonth` in `lib/shelf.ts`, `monthLabel` in `lib/ev.ts`), legacy shelf rows and inventory tiles (`ShelfRow`, `Tile`, `Inventory`, `inventory`, `pickStrip`), standalone profile grid/tabs (`person.tsx`, `Head` in `parts.tsx`, `AudioCell` in `block.tsx`), `ArchivePref.person` (tolerating stored legacy values), and their unused CSS.
 
 ## 0.1.39 — 2026-11-26
 
-- 素材页（负责人 2026-11-26 定的设计稿「③ 素材页」）：电脑上从活动页、专题页点开的素材是盖在那一页上的一层，墙留在底下、压暗、不动，关上后回到墙上原来的位置，焦点回到点开的那一格；这一层是模态对话框（以素材名为名，打开时焦点进去，底下的页面够不着）。左边内容占满高度，右栏 372px；顶上一行是那一页的名字（点了回去）、「n / N」、上一件、下一件、关闭。← → 翻页、Esc 关闭照旧；翻页照墙上的次序（原来照放进来的先后）；「上一件」不再被画成外壳的强调色按钮。直接打开的素材是同样两栏的一整页；手机上照旧是一整页。
-- 内容自己的动作留在内容上（播放器、「打开 〈网站〉」、「下载」）；右栏「添加到…」「生成纪要」「送往发布台」并排，末尾一个「…」菜单收着「公开 / 隐藏 / 不公开 / 删除…」，谁能做哪几样不变，现在的状态打勾，什么都不能做的人没有这个按钮。原来那一排「可见范围」去掉。
-- 活动是素材的属性（决策 0174）：对象层的 `ArcBlock` 多一个 `event`，是素材自己的记录写着的那一场（V0.2 迁来的活动跟到它现在的记录），记录和种类都不改。信息里分享者和添加于之间多一行「活动」：出自的那一场在前，后来放进去的跟在后面，每一场是名字（去它在档案馆的页面）和活动所在地的日子；不属于任何活动的素材没有这一行。「所在活动和专题」改成「所在专题」，只列专题，没有时写「未添加到专题」。
-- 全部平铺：「所用素材 N 件」和录音的「译文 · …」直接列出，不再折叠；删掉折叠的写法和样式、`parts.tsx` 的 `Bold`。
+- Redesigned the item detail view (design spec 3): opening an item from an event or collection on desktop mounts a modal dialog overlay over the dimmed, stationary wall—restoring scroll position and tile focus on close—with full-height media on the left and a 372px inspector column on the right topped by the parent page link, `"n / N"`, previous/next (following visual wall order rather than raw insertion order, without accent-button styling on Previous), and close (`←`/`→` and `Esc` supported). Direct item URLs and mobile viewports render the same two-column view as a full page.
+- Kept media-intrinsic controls on the content pane (audio player, `"Open <site>"`, `"Download"`), grouped `"Add to…"`, `"Generate summary"`, and `"Send to publishing desk"` in the right column alongside a `"…"` overflow menu housing `"Public / Hidden / Unlisted / Delete…"` (check-marking the current visibility and hiding the menu when the user has no permitted actions), and removed the standalone visibility row.
+- Modeled event origin as an item attribute (decision 0174): added `event` to `ArcBlock` from the item's own record (carrying migrated V0.2 event links forward without changing record schemas), added an `"Events"` metadata row between sharer and timestamp listing the originating event first followed by connected events (each with link and local event date, omitted when none), and narrowed `"In events & collections"` to `"Collections"` (`"Not in any collection"` when empty).
+- Flattened `"Based on N items"` and recording `"Translations · …"` inline instead of behind disclosure toggles, removing collapse state/styles and `Bold` in `parts.tsx`.
 
 ## 0.1.38 — 2026-11-26
 
-- 将写动作中的 `slice.settled()` 改为 `localReady(slice)`，避免主机首次同步挂起时阻塞本机写入。
+- Switched write actions from `slice.settled()` to `localReady(slice)` so pending initial host sync never blocks local writes.
 
 ## 0.1.37 — 2026-11-26
 
-- 活动页和专题页改成一面格子墙（负责人 2026-11-26 定，照 Are.na）：不再按纪要、录音、图片、文件、链接、文字分节，所有素材在一张方格里，电脑上一行五格、手机上一行两格。录音和纪要占两格、一格高，排在最前（全程录音、纪要、其他录音）；别的照放进来的先后，新的在前。每格按种类画：图片铺满，链接是预览图加网站和标题（没有图只有字），文件是深色封面加「PDF · 12 页」，文字是一张淡出的纸，纪要带「纪要」小标签，录音是播放记号、波形和时长；格子下面是名字（文字没有）和「分享者 · 多久以前」。不公开的锁、已隐藏的标记、未发送、「选择」时的圆圈照旧。
-- 页头：电脑上是「城名或主人 / 标题」一行，右边的按钮照旧；下面三栏「信息」（简介，活动的时间、地点，专题的谁能添加、创建者、件数）、「收入于」、「查看」（全部或只看一种，带件数）。手机上依次是标题、一行事实、简介、按钮、一排横着滚的「查看」。活动的日期写进时间里（原来的日期小块去掉），活动的简介在页头最多四行，全文在「活动页面」。
-- 删掉按种类分节的画法（`sections.tsx` 只留「活动和专题」一节和文件的种类）、`lib/shelf.ts` 的 `sectionsOf`、`parts.tsx` 的 `DateTile`，以及只有它们用的样式。
+- Redesigned event and collection pages as a unified Are.na-style grid wall (5 columns on desktop, 2 on mobile) instead of per-type sections: recordings and summaries span two columns by one row at the start (full-session recordings, summaries, then other recordings), followed by remaining items newest-first. Tiles render by kind—full-bleed images, preview + domain + title for links (text-only when imageless), dark cover + `"PDF · 12 pages"` for files, faded sheet for text (badged `"Summary"` for summaries), and play icon + waveform + duration for recordings—with title (except plain text) and `"sharer · time ago"` underneath, preserving unlisted locks, hidden badges, unsent indicators, and selection circles.
+- Updated event/collection headers: desktop shows `"<City or owner> / Title"` with action buttons on top and three metadata columns below—`"Info"` (description capped at four lines with full text on the event page, inline date + time + venue for events, write policy + creator + count for collections), `"Collected in"`, and `"View"` (all or per-kind filter with counts); mobile stacks title, single-line facts, description, actions, and a horizontally scrollable `"View"` strip.
+- Removed per-type section rendering (`sections.tsx` retains only `"Events & collections"` and file-type helpers), `sectionsOf` in `lib/shelf.ts`, `DateTile` in `parts.tsx`, and unused styles.
 
 ## 0.1.36 — 2026-11-26
 
-- 收紧 `src/index.ts` 插件入口导出白名单，记录定义统一由 `./records` 子路径供测试引用。
+- Tightened the `src/index.ts` plugin entry export allowlist and moved record definitions to `./records` for tests.
 
 ## 0.1.35 — 2026-11-26
 
-- 清理新建专题、添加到/收入专题、删除确认、纪要与海报等全部门户弹纸对 `.v02` 遗留类名的依赖，补齐 `.ar-sheet` 自包含样式。
+- Removed legacy `.v02` class dependencies from all portal sheets (new collection, add to / collect into, delete confirmation, summary, and poster) in favor of self-contained `.ar-sheet` styles.
 
 ## 0.1.34 — 2026-11-25
 
-- 单件素材详情页与活动/专题多选栏新增「送往发布台」入口，支持将所选档案引用（`ref`）与所在活动上下文一键送入「发布」草稿台。
+- Added `"Send to publishing desk"` to both single-item detail pages and the event/collection multi-select bar, forwarding selected archive `ref`s and event context directly into the Post draft desk.
 
 ## 0.1.33 — 2026-11-25
 
-- 活动页与管理页的「素材」区块（`events.materials`）常驻「添加素材」按钮，点击后直接在原地拉起锁定当前活动的添加抽屉（`AddSheet` `locked` 模式），添加成功后自动收起并同步展示，不再跳转至档案馆空频道页；支持管理页卡片形态（`variant="manage"`）与离线未发送标记。
-- 联合主办（`ev/hosts`）与已签到访客同步获得本场活动素材及 PDF / PPTX 文件上传权限。
+- Kept `"Add items"` persistently visible inside the `"Materials"` slot (`events.materials`) on event detail and management pages, opening `AddSheet` in `locked` mode in place and refreshing inline on completion instead of navigating away to an empty Archive channel page; added management card styling (`variant="manage"`) and offline unsent badges.
+- Granted co-hosts (`ev/hosts`) and checked-in attendees upload permissions for event items as well as PDF and PPTX files.
 
 ## 0.1.32 — 2026-11-24
 
-- 顶栏统一接入外壳工厂插槽 `city.bar` 与 `city.line`（带 `PageBar` 回退），移除自绘返回桌面键与城名标记，并同步更新屏幕快照。
+- Wired top bars uniformly to shell factory slots `city.bar` and `city.line` (with `PageBar` fallback), removing custom desk-back buttons and city badges and updating screen snapshots.
 
 ## 0.1.31 — 2026-11-24
 
-- 清除 Biome React 规则豁免（补齐 hook 依赖、移除数组下标 key、避免组件内定义嵌套组件/钩子），画面与行为不变。
+- Resolved all Biome React lint exemptions (completing hook dependency arrays, replacing array-index keys, and hoisting nested component/hook definitions) with no UI or behavior changes.
 
 ## 0.1.30 — 2026-11-24
 
-- 新增纯投影单元 `archiveUnit`（`src/units.ts`），经 `ctx.projections.register` + `derive` 折叠 arc/*、ev/*、tape/* 与 V0.2 记录，移除手动重读、`readV02` / `readCalendar` 查询与重入锁；补 `checkUnit` 测试。
+- Added pure projection unit `archiveUnit` (`src/units.ts`), folding `arc/*`, `ev/*`, `tape/*`, and V0.2 records via `ctx.projections.register` + `derive`, removing manual reloads, `readV02` / `readCalendar` queries, and re-entrancy locks; added `checkUnit` tests.
 
 ## 0.1.29 — 2026-11-24
 
-- `fold.ts` 在 `at` 相同时改用 `compareCid` 按二进制 CID 逐字节排序。
+- Updated `fold.ts` to break equal-`at` ties via bytewise binary CID comparison (`compareCid`).
 
 ## 0.1.28 — 2026-11-24
 
-- 移除客户端 `deck.ts` 与 `parts.tsx` 中剩余 `as never` 强转。
+- Removed remaining `as never` casts in client `deck.ts` and `parts.tsx`.
 
 ## 0.1.27 — 2026-11-24
 
-- 清理客户端 `index`、`deck`、`poster` 中的存量 `as unknown` 强转，改用显式类型与缩窄。
+- Replaced legacy `as unknown` casts in client `index`, `deck`, and `poster` with explicit types and narrowing.
 
 ## 0.1.26 — 2026-11-24
 
-- `archive.ts` 改经 `ctx.projections.register(sliceUnit(...))` 与 `ctx.city.source` 驱动刷新，移除通配 `ctx.store.watch({})`。
+- Switched `archive.ts` refreshes to `ctx.projections.register(sliceUnit(...))` and `ctx.city.source`, removing wildcard `ctx.store.watch({})`.
 
 ## 0.1.25 — 2026-11-24
 
-- 改从 `@pol/names` 引入 `NameService` 类型或从 `@pol/bundle-device/modules` 引入设备模块表；行为不变。
+- Imported `NameService` types from `@pol/names` and the device module map from `@pol/bundle-device/modules`; no behavior change.
 
 ## 0.1.24 — 2026-11-24
 
-- 语言、词典与权限文案改从 `@pol/locale` 引入；行为不变。
+- Imported language, dictionary, and permission copy from `@pol/locale`; no behavior change.
 
 ## 0.1.23 — 2026-11-24
 
-- 从 `@pol/contract/names` 引入 `shortName`，不再引用设备内核代码；行为不变。
+- Imported `shortName` from `@pol/contract/names` instead of referencing device kernel internals; no behavior change.
 
 ## 0.1.22 — 2026-11-22
 
-- 界面插件的测试改用新包 `@pol/page-testing` 的 `framed`（原来是 `@pol/ui-layout/testing`），写进 `devDependencies`；只改测试。
+- Switched UI plugin tests to `framed` from `@pol/page-testing` (replacing `@pol/ui-layout/testing`) in `devDependencies`; test-only change.
 
 ## 0.1.21 — 2026-11-22
 
-- `package.json` 列出代码里用到、原来没写的包：`@pol/device`、`@pol/ui`、`@pol/ui-kit`、`@pol/zu`、`cordis`、`lucide-react`、`pdfjs-dist`、`pptxtojson`、`react`。只是补写，装的东西不变（都由别的包带着装上）。
-- 列出 `react` 以后，Biome 照它对这个包打开 React 的规则，现有 47 处不合（effect 的依赖写得不全或多写、用下标当 key 这一类）。改完之前，`biome.json` 先对这个包不开这组规则（和列出之前一样）；改完一个，从那一条里删一个。
+- Declared previously implicit direct dependencies in `package.json`: `@pol/device`, `@pol/ui`, `@pol/ui-kit`, `@pol/zu`, `cordis`, `lucide-react`, `pdfjs-dist`, `pptxtojson`, and `react` (no lockfile resolution changes).
+- Temporarily suppressed the 47 newly activated Biome React lint diagnostics in `biome.json` triggered by declaring `react` so rules can be enabled incrementally as each violation is fixed.
 
 ## 0.1.20 — 2026-11-22
 
-- 文件的变化只在它是本机还没送到本城的那几份时才重读：为录音取来的转写稿、别的应用的文件不再让档案馆整个重读一遍。
+- Scoped file-change reloads strictly to pending local blobs not yet uploaded to the city so fetched recording transcripts and files belonging to other apps no longer trigger full Archive reloads.
 
 ## 0.1.19 — 2026-11-22
 
-- 读得更省：没变的录音沿用上次画好的那一份（按记录和已读到的文件认），不再逐句比对转写稿；转写稿一份一份读，中间让页面回应点击；本城的记录一批批进来时，两次重读之间隔 200 毫秒。在中档手机上，打开档案馆时页面不再连续卡住。
+- Reduced reload work on mid-range phones: unchanged recordings reuse their previous folded object by record and resolved file CIDs instead of re-diffing transcripts line by line, transcripts yield between reads so taps stay responsive, and bursts of incoming city records throttle reloads to 200ms intervals.
 
 ## 0.1.18 — 2026-11-21
 
-- 屏幕对照跟上城的新样子：记录上的「未发送」「正在发送」前面多了城的小路标（`@pol/ui-kit` 的 `Unsent`）。
+- Updated screen snapshots for the new `Unsent` city signpost badge (`@pol/ui-kit`) preceding `"Unsent"` / `"Sending"` indicators.
 
 ## 0.1.17 — 2026-11-21
 
-- 录音从 `tape/take` 一条记录读：段、标记、说话人的名字在记录里，转写稿和各语言译文按记录里的 CID 用 `ctx.files.read` 取（取到的按 CID 记着，取不到的下次再取）。不再读 `tape/part`、`tape/text`、`tape/mark`。
+- Switched recording ingestion to single `tape/take` records carrying segments, markers, and speaker names inline while reading transcripts and subtitle translations by CID via `ctx.files.read` (caching resolved blobs by CID and retrying missing ones later); stopped reading `tape/part`, `tape/text`, and `tape/mark`.
 
 ## 0.1.16 — 2026-11-21
 
-- 「园地」改名为「花园」（负责人 2026-11-21：「园地应用，改名为：花园」）：界面上的字、说明和注释都改了。
+- Renamed the `"Yard"` app to `"Garden"` across UI copy, descriptions, and comments.
 
 ## 0.1.15 — 2026-11-21
 
-- 页面画工坊设计的 `.btn`（和 `.field` 里的输入框等），由页面引入 `@pol/ui-kit/kiln.css`（原来在 `apps/web` 的 `kiln.css`，每一页都有）。
+- Imported `@pol/ui-kit/kiln.css` directly for Workshop `.btn` and `.field` control styling (previously provided globally by `apps/web/kiln.css`).
 
 ## 0.1.14 — 2026-11-21
 
-- 声明自己的记录类型（`src/types.ts`，zumind 0168）。
+- Declared package record schemas in `src/types.ts` (zumind 0168).
 
 ## 0.1.13 — 2026-11-20
 
-- 照 dsh 式 React 重写（P4 第三批）：对象层交出模型（`src/model.ts`、`src/archive.ts`）：一个源 `archive`（折好的频道、素材、连接、评论、录音，每个频道和素材带着这个人能做什么 `may`，能添加的去处 `dests`，设计助手开在哪座城 `ai`）、一个源 `pref`（这台设备记着的看法），和动作；记录变了引起的重读只读本机（`ctx.city.settled()`），没变的部分保持同一个引用。删掉数据树的页（`definePage`）和交给旧视图的 `api`。
-- 界面插件 `./client`（`src/client/`）：只拿 props 的 `.tsx`，页面登记进 `main`，活动页上的「素材」一格登记进活动留的位置 `events.materials`；五张拼 HTML 的弹纸（新建专题、添加到…/收入专题、删除此素材？、纪要、海报）改成部件库的 `Sheet`；读文件、缩图、打开 PDF 和 PPTX、文件的地址、存 PNG、页面的按键、后退放在界面插件的 `apply` 里。每一屏的 HTML 和迁之前的快照一致（`test/screens/`），弹纸比字和按钮。
-- 删掉样式表里没有一屏再画的规则：编辑翻页、图文稿的逐页阅读、问答、补转写和译文、章节，以及模型里没有的种类（问答、图文稿）的格子；注释里的旧文件名改成现在的。
+- Rewrote Archive in dsh-style React (P4 batch 3): headless model (`src/model.ts`, `src/archive.ts`) exposing reactive sources `archive` (folded channels, blocks, connections, comments, and recordings annotated with per-user `may` permissions, writable `dests`, and active city `ai` availability) and `pref` (device view preferences) plus actions; record-driven reloads read strictly from local state (`ctx.city.settled()`) while preserving structural sharing for unchanged slices. Removed `definePage` data-tree pages and the legacy view `api`.
+- Added `./client` UI plugin (`src/client/`): props-only `.tsx` components registered into `main` plus the `events.materials` slot on event pages; converted all five HTML-string sheets (new collection, add to / collect into, delete confirmation, summary, poster) to UI-kit `Sheet`; moved file reading, image downscaling, PDF/PPTX parsing, blob URLs, PNG export, keyboard shortcuts, and history back handling into `apply`. Verified HTML parity against pre-migration screen snapshots (`test/screens/`) and sheet copy/button assertions.
+- Pruned dead CSS rules for deck page-editing, slide-by-slide reading, Q&A, manual transcript/translation patching, chapters, and removed item kinds, updating stale filename references.
 
 ## 0.1.12 — 2026-11-20
 
-- 调城的服务改用带类型的 `ctx`：`servicesOf` 收应用的 `ctx`（用到时才读），不再收一个按名字取桥的函数；AI 的消息不再转成 `ValueMap[]`，回答的 `text`、`cut` 直接用。行为不变。
+- Switched city service calls in `servicesOf` to read typed `ctx` lazily instead of taking a string-keyed bridge lookup function, using `text` and `cut` directly without `ValueMap[]` conversions; no behavior change.
 
 ## 0.1.11 — 2026-11-20
 
-- 改用 `ctx.views`：pol 原来的插槽服务改名 `views`。按旧版 pol 打的包新版 pol 不再运行，要用这一版。
+- Migrated to `ctx.views` following Pol's slot service rename (packages built against older Pol versions require this update).
 
 ## 0.1.10 — 2026-11-20
 
-- 城从 V0.2 带过来的内容按类取读法：档案、录制、活动各一类（`v02-arc/*`、`v02-tape/*`、`v02-ev/*`，zumind 0159），不取名片和告示。
+- Read migrated V0.2 city records by per-domain record classes (`v02-arc/*`, `v02-tape/*`, `v02-ev/*`, zumind 0159), excluding cards and notices.
 
 ## 0.1.9 — 2026-11-20
 
-- 应用报出的错误改由看的人的语言说：开发者的句子（英文、提到记录类型的）换成产品用语，同一句在各语言里都有译文。
+- Localized user-facing error messages into product language across all supported locales instead of exposing English developer strings or raw record type names.
 
 ## 0.1.8 — 2026-11-20
 
-- 活动的时间按这场活动自己的时区算，主办没写时区才用本机的；不认识的时区不再出错。
+- Formatted event timestamps in each event's own declared timezone (falling back to the device timezone only when unset) and handled unrecognized timezone identifiers gracefully without throwing.
 
 ## 0.1.7 — 2026-11-19
 
-- 工坊里的简介用回 V0.2 的原句（「收集、整理素材，构成城的公共记忆」），各语言都有译文；原来那句只有简体，繁体、英文页面上也显示简体。
-- 随 pol 发布时就是默认安装（照 V0.2：清单里没写 `default: false` 的内置应用）；城的协调者可以在工坊里取消。
+- Restored the V0.2 Workshop description (`"Collect and organize materials to form the city's shared memory"`) with translations across all supported locales, and enabled default installation when bundled with Pol (coordinators can disable it in Workshop).
 
 ## 0.1.6 — 2026-11-19
 
-- 录制收入档案馆的笔记（`tape-<录音键>`）作为录音显示，能播放、看转写稿、标记和字幕译文（只认录的人的段、标记、转写）；旧版的录音也一样，谁都不能改字、起名、补转写。
-- 旧版的图片和文件（`arc/file` 的 `v02/as`）和现在的一起显示，只读；作者重签以后让位。
+- Rendered recorder notes archived into Archive (`tape-<recording-key>`) as playable recordings with transcripts, markers, and translated subtitles (honoring only the recorder's segments, markers, and transcripts); legacy V0.2 recordings render identically as read-only.
+- Displayed legacy V0.2 images and files (`v02/as` on `arc/file`) read-only alongside native items, yielding once re-signed by their author.
 
 ## 0.1.5 — 2026-11-19
 
-- 旧版的素材和评论（`v02/as`）和现在的一起显示：谁也不能修改、隐藏、删除、改分享者，可以评论；作者升级重签以后，评论跟到新的那一条。旧版的活动算本城的活动频道。
+- Displayed legacy V0.2 items and comments (`v02/as`) alongside native items (read-only for edits, hiding, deletion, and sharer changes, while allowing new comments that follow the item once its author upgrades and re-signs); treated legacy V0.2 events as city event channels.
 
 ## 0.1.4 — 2026-11-19
 
-- 活动页上的「素材」那一格回来了：视图 `archive.materials`（放进活动页留的 `events.materials`），照 V0.2 画这一场的频道里公开、没设为不公开的素材，最多六张缩略图，「全部 n」；还没有素材时，能往这一场添加的人看到「添加素材」，别人什么也不看到。和档案馆的页面用同一份 api，记录变了就重画。
+- Restored the `"Materials"` card on event pages via view `archive.materials` in slot `events.materials`, showing up to six public, listed thumbnails plus `"All n"` (or `"Add items"` for permitted contributors when empty, hidden otherwise), sharing Archive's reactive `api`.
 
 ## 0.1.3 — 2026-11-19
 
-- 图片、PDF、PPTX 真的能加了：页面上选、照 V0.2 缩小（`v02/lib/image.js`），经设备的文件服务（`ctx.files`）先存在本机；`arc/file` 的内容里 `cid` 旁边写上 blob 引用（`blob`），本城的主机凭它收下文件。视图按 CID 经 `os.file` 显示（`pic.tsx`、`useFile`），在本机马上就有；文件还没送到本城时，那一件标「未送出」。PDF、PPTX 的「下载」也按 CID 给本机的地址。
-- 链接卡片经城的 `link` 服务（`svc.link` 的 `card`）：标题、摘要、网站名；卡片的图只有地址，没有服务替人取回来，不画。
-- 设计助手经城的 `ai` 服务（`svc.ai` 的 `chat`）：海报、纪要、AI 整理的提示词和回话的校验照 V0.2 的 `server/ai.py` 原样搬来；V0.2 排海报前先看图（`AI_LOOK`），pol 的 `ai` 只收文字，这一步不做。只在这座城、给居民、城开着这项服务时开；没开时照 V0.2 画「本城尚未启用…」。整理不再要 `os.detach`。
-- 语音转写经城的 `stt` 服务（`start` 再 `get`，一次问一回，由页面再问）；pol 还没有录音的记录，现在没有地方用它。转写稿的译文照旧说还没有。
-- 三项服务都写在 `inject` 的 `optional` 里：城没开哪一项，只是那一个按钮没有。
+- Enabled image, PDF, and PPTX uploads: selected files downscale client-side (`v02/lib/image.js`) and save locally via `ctx.files` first, recording both `cid` and `blob` reference on `arc/file` for host ingestion; rendered immediately from local storage via `os.file` (`pic.tsx`, `useFile`) with an `"Unsent"` badge until synced, and served local download URLs for PDFs and PPTX files by CID.
+- Wired link preview cards to the city `link` service (`svc.link` `card`) for title, summary, and site name (omitting remote preview images since no image proxy fetches them).
+- Wired the design assistant to the city `ai` service (`svc.ai` `chat`), porting poster, summary, and AI-curation prompts/validation from V0.2's `server/ai.py` (omitting V0.2's vision pre-pass `AI_LOOK` since Pol `ai` is text-only); available to city residents when enabled on the host, showing `"Not yet enabled in this city…"` otherwise, without needing `os.detach`.
+- Wired speech-to-text helper calls to the city `stt` service (`start` then `get` polled by the UI; awaiting native recording records in Pol).
+- Declared all three city services under `inject.optional` so disabled services cleanly hide their respective buttons.
 
 ## 0.1.2 — 2026-11-19
 
-- 有视图的页面上，档案馆是 V0.2 的那一个（`packages/ui/src/views/archive/`）：首页按月列活动和专题，搜索，活动页、专题页按种类分节，素材页，个人页，「添加素材」的纸，新建专题、添加到…、收入专题、删除前确认、纪要和海报的纸。交给视图的那一份是 `src/api.ts`，记录折成 V0.2 的样子在 `src/fold.ts`，谁能添加、隐藏、删除、改分享者都在读的时候按城的现任和签名人判。
-- 新的记录种类：`arc/file`（图片、文件）、`arc/mark`（公开、隐藏、删除、不公开）、`arc/channel`（专题、仅协调者可添加的专题）、`arc/connect`（添加到专题）、`arc/edit`（作者改标题、正文）、`arc/sharer`（分享者）；本机的 `arc/pref`。添加到活动的文字和链接照旧是带 `event` 的 `arc/item`。
-- 文字和链接现在就能用；图片、文件经 `src/files.ts`，链接卡片、AI 整理、设计助手经 `src/services.ts`，这两处等设备的文件服务和城的服务，现在说明还没有。录音、图文稿还没有 pol 的记录，那几屏留着，进不去。
+- Mounted the V0.2 Archive UI (`packages/ui/src/views/archive/`) on view-capable clients: monthly event/collection shelf, search, per-type event/collection sections, item detail, profile page, and sheets for adding items, creating collections, connecting/collecting, delete confirmation, summaries, and posters—backed by `src/api.ts` and `src/fold.ts` computing add/hide/delete/sharer permissions from active city roles and record signers.
+- Added record schemas `arc/file` (images/files), `arc/mark` (public, hidden, deleted, unlisted), `arc/channel` (collections and coordinator-only collections), `arc/connect` (collection links), `arc/edit` (title/body edits), `arc/sharer` (sharer attribution), and local `arc/pref`, keeping `arc/item` with `event` for event text and links.
+- Enabled text and link items end-to-end while stubbing `src/files.ts` and `src/services.ts` pending device file storage and city services.
 
 ## 0.1.1 — 2026-11-19
 
-- 磁贴换成这个应用在 V0.2 的图和底色（清单的 `icon` 写图的名字）。
+- Restored the V0.2 app tile icon and background color (`icon` in manifest).
 
 ## 0.1.0
 
-- 新建：居民添加链接和笔记，按标题、标签、类型、活动筛选，评论；添加的人可撤下；策展人和协调者可隐藏、恢复。文件与图片、AI 整理等本城提供服务。
+- Initial release: residents can add links and notes, filter by title, tag, type, and event, and comment; authors can retract items; curators and coordinators can hide and restore items, pending host file, image, and AI services.

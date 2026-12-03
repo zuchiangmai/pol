@@ -237,13 +237,13 @@ describe("check ratchet and plugin gates", () => {
     const root = fixture(
       {
         "ARCHITECTURE.md": `${"x".repeat(23_000)}\n`,
-        "docs/插件开发指南.md": `${"x".repeat(21_000)}\n`,
+        "docs/plugin-guide.md": `${"x".repeat(21_000)}\n`,
       },
       [],
     );
     const problems = check(root, []);
     expect(problems.some((p) => p.startsWith("ARCHITECTURE.md: doc-budget"))).toBe(true);
-    expect(problems.some((p) => p.startsWith("docs/插件开发指南.md: doc-budget"))).toBe(true);
+    expect(problems.some((p) => p.startsWith("docs/plugin-guide.md: doc-budget"))).toBe(true);
   });
 
   test("enforces no-market-ambient on market/*/src/ object layers with Fix remediation while allowing src/client/", () => {

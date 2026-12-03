@@ -1,128 +1,128 @@
 # @pol/app-push
 
-这个包自己管版本（semver），和别的包无关。
+This package manages its own semver independently of other packages.
 
 ## 0.1.29 — 2026-11-26
 
-- 只改测试：`push.test.ts` 每条测试前起一台主机和一台设备的钩子，以及拆掉它们的钩子，各给一分钟，不再用默认的十秒。2026-11-26 一小时内 CI 两次红在「Hook timed out in 10000ms」（#41、#45 的 Verify），两个改动都没碰这个包；CI 只有两个 worker，忙的时候起主机超过十秒。
+- Test-only: raise setup and teardown hook timeouts for booting and tearing down a host + device pair per test in `push.test.ts` from the default 10s to 60s. CI failed twice within an hour on 2026-11-26 with `Hook timed out in 10000ms` (Verify runs on #41 and #45) on PRs that did not touch this package because two-worker CI runners can take over 10s to boot a host under load.
 
 ## 0.1.28 — 2026-11-24
 
-- 将 `app-push` 的三处 `allUnit` 过渡投影替换为纯增量折叠单元 `pushAppsUnit` 与 `pushWatchUnit`（`src/unit.ts`），并补充 `checkUnit` 顺序无关单测。
+- Replace the three transitional `allUnit` projections in `app-push` with pure incremental fold units `pushAppsUnit` and `pushWatchUnit` (`src/unit.ts`), and add `checkUnit` order-independence unit tests.
 
 ## 0.1.27 — 2026-11-24
 
-- 顶栏统一接入外壳工厂插槽 `city.bar` 与 `city.line`（带 `PageBar` 回退），移除自绘返回桌面键与城名标记，并同步更新屏幕快照。
+- Connect the top bar to the shell factory slots `city.bar` and `city.line` (with `PageBar` fallback), remove the custom back-to-desk button and city badge, and update screen snapshots.
 
 ## 0.1.26 — 2026-11-24
 
-- 从 `@layer` 声明中移除已退休的 `v02` 层。
+- Remove the retired `v02` layer from `@layer` declarations.
 
 ## 0.1.25 — 2026-11-24
 
-- 服务名映射移除已废弃的 `feed`（播客订阅）。
+- Remove the deprecated `feed` (podcast subscription) entry from the service name map.
 
 ## 0.1.24 — 2026-11-24
 
-- 移除旧 `projections.define` / `value` 调用，改经 `projections.register(allUnit(...))` 与 `settled()` 读取应用列表与历史。
+- Replace legacy `projections.define` / `value` calls with `projections.register(allUnit(...))` and `settled()` when reading app listings and history.
 
 ## 0.1.23 — 2026-11-24
 
-- 出品页打开后按需注册投影单元驱动刷新，移除直接 `store/batch` 监听。
+- Register projection units on demand while the Publish page is open to drive refreshes, removing direct `store/batch` listeners.
 
 ## 0.1.22 — 2026-11-24
 
-- 应用发布与权限对比里的服务名称补齐 `art`（纪念章绘制）与 `shot`（网页截图）。
+- Add human-readable service labels for `art` (badge artwork generation) and `shot` (webpage screenshot) in app publishing and permission diffs.
 
 ## 0.1.21 — 2026-11-24
 
-- 改从 `@pol/names` 引入 `NameService` 类型或从 `@pol/bundle-device/modules` 引入设备模块表；行为不变。
+- Import the `NameService` type from `@pol/names` or device module tables from `@pol/bundle-device/modules`; no behavioral changes.
 
 ## 0.1.20 — 2026-11-24
 
-- 语言、词典与权限文案改从 `@pol/locale` 引入；行为不变。
+- Import locale helpers, dictionaries, and permission copy from `@pol/locale`; no behavioral changes.
 
 ## 0.1.19 — 2026-11-24
 
-- 从 `@pol/contract/market` 和 `@pol/contract/city` 引入清单与城读法，不再引用设备内核代码；行为不变。
+- Import manifest helpers and city projections from `@pol/contract/market` and `@pol/contract/city` instead of referencing device kernel code; no behavioral changes.
 
 ## 0.1.18 — 2026-11-21
 
-- 屏幕对照跟上城的新样子：记录上的「未发送」「正在发送」前面多了城的小路标（`@pol/ui-kit` 的 `Unsent`）。
+- Update screen snapshots to match the new city status design: "Unsent" and "Sending" badges on records now carry the mini city signpost (`Unsent` in `@pol/ui-kit`).
 
 ## 0.1.17 — 2026-11-21
 
-- 「园地」改名为「花园」（负责人 2026-11-21：「园地应用，改名为：花园」）：界面上的字、说明和注释都改了。
+- Rename the app display name from legacy "Yard" to "Garden" across UI copy, descriptions, and comments (per 2026-11-21 maintainer decision).
 
 ## 0.1.16 — 2026-11-21
 
-- 测试 `page.test.tsx` 把时钟定在样例数据的 `NOW`：应用行上的「前天」是按现在算的，日期一过测试就不过。行为不变。
+- Pin the clock in `page.test.tsx` to the fixture's `NOW` timestamp so relative labels like "2 days ago" on app rows do not break as wall-clock dates advance; no behavioral changes.
 
 ## 0.1.15 — 2026-11-21
 
-- 只有出品画的设计类（分类的一排、版本号的等宽字、发布状态）从 `apps/web/src/kiln.css` 搬进 `push.css` 开头的 `parts` 层；页面先引入 `@pol/ui-kit/kiln.css`。
+- Move Publish-only design classes (category pills, monospace version strings, release status badges) from `apps/web/src/kiln.css` into the `parts` layer at the top of `push.css`, importing `@pol/ui-kit/kiln.css` first in the page.
 
 ## 0.1.14 — 2026-11-21
 
-- 手写的清单带上空的 `types`。
+- Include an explicit empty `types` array in the handwritten manifest.
 
 ## 0.1.13 — 2026-11-20
 
-- 出品照 dsh 式重写成一个包两面（zumind 0160）：对象层在 `src/`（`model.ts` 写类型，`push.ts` 是模型），只出一个源 `push` 和动作 `inspect`、`publish`、`release`、`withdraw`，提供成服务 `model.push`；界面在 `src/client/`，只拿 props 的 React 组件登记进 `main`（键 `push`），地址 `/push` 向 `ctx.layout` 登记，表单写了一半的字放登记时的 `store`。数据树的页和 `ctx.views.register("push.page", …)` 删掉；配置的 `refresh` 去掉（记录变了就重读，只读本机）。
-- 发布、发新版本、撤下、保留名和简介超长的拒绝都在动作里判；打开出品（或调动作）以前不读任何东西。
-- 「需要时才问」：模型不再自己先挡「没有身份」。没有身份时也能点「新应用」、填表、按发布，写入交给记录库，它先发 `store/no-identity`（页面弹纸问登录还是新建），再以 `auth` 拒绝，表单下面照常说原因；撤下的记录用应用发布者的 DID 写。列出本人的应用这类只读的地方，没有身份时照旧是空的。
-- 「随 pol 来的应用」一栏和它的发布动作、配置的 `catalog` 拿掉：随 pol 来的应用默认是城邦出品，由工坊以 pol 的名义直接列出，不由居民在出品里发布（负责人 2026-11-20：「现在所有的应用都是我、我的同事开发的。默认都是城邦出品的就好。」）。
-- 出品的界面插件是 `pol-page` 的一行（`app-push-ui`），`@pol/ui` 给出品留的过渡页（`src/pages/push.ts`、`shell.push`）删掉。出品自己的样式 `apps/web/src/push.css` 搬进 `src/client/push.css`，由页面 `import`；和工坊共用的 `kiln.css` 还由外壳加载。版本列表在窄屏上横着滚，不再把整页撑宽（原来手机宽度下整页会横向溢出）。
-- 有意改了样子：顶栏左边加返回桌面的按钮（外壳的顶栏不再画在出品上面）；列表的行、返回、分类、颜色、图标改成按钮；「更多」改用部件库的菜单；没送到的应用标「未发送」；出错的一行可被读屏念出。
+- Rewrite Publish in `dsh` style as a dual-sided package (zumind 0160): the model layer in `src/` (`model.ts` types, `push.ts` implementation) exposes a single `push` source and actions `inspect`, `publish`, `release`, and `withdraw` as service `model.push`; the client layer in `src/client/` mounts pure props-driven React components on `main` (key `push`), registers `/push` on `ctx.layout`, and stores in-progress form drafts in the registration `store`. Remove the data-tree page, `ctx.views.register("push.page", …)`, and the `refresh` config option (re-reading locally whenever records change).
+- Validate publishing, version bumps, withdrawals, reserved names, and overlong descriptions inside model actions, and perform zero reads until Publish is opened or an action is invoked.
+- "Ask only when needed": stop pre-blocking signed-out users in the model. Guests can click "New app", fill out the form, and press Publish; writing delegates to the record store, which emits `store/no-identity` (opening the sign-in / create-identity sheet) and rejects with `auth`, surfacing the reason beneath the form as usual. Sign withdrawal records under the publisher's DID, and return an empty list for "My apps" when signed out.
+- Remove the "Apps bundled with Pol" section, its bulk-publish action, and the `catalog` config option: built-in apps are published by the city out of the box and listed directly in Workshop under Pol's name rather than published individually by residents (per 2026-11-20 maintainer decision).
+- Ship the client plugin as the `app-push-ui` row in `pol-page` and delete `@pol/ui`'s transitional wrapper (`src/pages/push.ts`, `shell.push`). Move `apps/web/src/push.css` to `src/client/push.css` (imported by the page while shared `kiln.css` remains shell-loaded), and make the version table scroll horizontally on narrow screens instead of overflowing the viewport.
+- Intentional UI refinements: add a back-to-desk button on the left of the top bar (since the shell top bar no longer sits above Publish); turn list rows, back navigation, categories, colors, and icons into semantic `<button>` elements; use the UI kit `Menu` for "More"; badge unsent apps as "Unsent"; and announce error rows to screen readers.
 
 ## 0.1.12 — 2026-11-20
 
-- pol 原来的插槽服务改名 `views`：`inject` 和调用改成 `ctx.views`（根上的 `slots` 让给 dsh 的插槽注册表）。
+- Rename Pol's legacy slot service to `views`: update `inject` and call sites to `ctx.views` (freeing `slots` on the root context for `dsh`'s slot registry).
 
 ## 0.1.11 — 2026-11-20
 
-- 出品：打字时计数、网址是否可用、发布按钮和预览跟着变；简介超长不再悄悄截掉，计数变红、不能发布；应用页加「编辑」，不换文件也能改名称、简介、分类、图标；分类按看的人的语言显示；统一说「应用文件」，不显示 ID 和 CID，权限用人话；保留的网址说「系统保留」，格式不对说出规则；预览卡去掉假的「安装」；输入框都有可读的名称。
+- Live-update character counts, handle availability, publish button state, and card preview while typing; turn overlong descriptions red and block publishing instead of silently truncating; add "Edit" on app pages to update name, summary, category, or icon without re-uploading bundle files; localize categories; say "App bundle" instead of raw IDs and CIDs, and describe permissions in plain language; report "Reserved by system" for reserved handles and explain format rules on invalid input; remove the non-interactive "Install" button from preview cards; and label all form inputs for accessibility.
 
 ## 0.1.10 — 2026-11-20
 
-- 发布时把清单的 `for`、`desk` 写进 `app/listing`；发新版本沿用上一版说的。
+- Copy `for` and `desk` from the bundle manifest into `app/listing` on initial publish, carrying forward the previous version's values on subsequent releases.
 
 ## 0.1.9 — 2026-11-19
 
-- 第一次发布时，短名是保留名（`@pol/device` 的 `RESERVED_NAMES`，zumind 0151）的：表单上写「不可用」，发布这一步本身也拒绝。之前已经用保留名发布的应用照常发新版本。
+- Reject reserved short names (`RESERVED_NAMES` in `@pol/device`, zumind 0151) on initial publish—both showing "Unavailable" in the form and rejecting in the publish action—while allowing existing apps previously published under reserved names to keep releasing updates.
 
 ## 0.1.8 — 2026-11-19
 
-- 出品的字跟着这个人的语言（`@pol/ui/words`）：V0.2 有的词用 V0.2 的域，「已被本城下架」改用 V0.2 的「已在本城下架」，「只有本城居民可以发布」改用「仅本城居民可发布」；新句子在 `pol-push`。多久以前、文件大小、读写签的列举经 `fmt`（按语言排，简体是「读和写」）。签名确认框里的字也一样。
+- Localize Publish copy in the viewer's language (`@pol/ui/words`), reusing V0.2 domains where available (matching V0.2 phrasing for "Delisted in this city" and "Only residents of this city can publish") and placing new strings in `pol-push`. Format relative times, file sizes, and read/write/sign lists via `fmt` (locale-aware conjunctions), including inside signature confirmation prompts.
 
 ## 0.1.7 — 2026-11-19
 
-- 图标一栏多了一排城里的图（V0.2 的 24 张）。选了图，磁贴用这张图自己的底色，上面选的颜色不起作用。
+- Add the row of 24 city illustrations from V0.2 to the icon picker; selecting an illustration uses its own background palette and ignores the manual color picker above.
 
 ## 0.1.6 — 2026-11-18
 
-- 本城的记录在本机变化时自己重读并重画。
+- Automatically re-read and re-render when city records change locally.
 
 ## 0.1.5 — 2026-11-18
 
-- 随 pol 的设备不再为发布和撤下弹确认框（zumind 0142 的修订）。出品登记的确认文字留着，给把这两种记录重新列为要问的设备用。
+- Stop showing kernel confirmation prompts for app publishing and withdrawal on standard Pol devices (zumind 0142 rev.), while keeping the registered confirmation copy for device profiles that still require confirmation on those record types.
 
 ## 0.1.4 — 2026-11-18
 
-- 「在工坊查看」指向 /workshop/app/<ID>；about.home 是 /push。
+- Point "View in Workshop" to `/workshop/app/<ID>` and set `about.home` to `/push`.
 
 ## 0.1.3 — 2026-11-18
 
-- 新增「随 pol 来的应用」一栏：页面目录里还没发布（或有新版本）的应用，逐个或全部发布；走同一个发布操作和同一个确认框。配置项 `catalog`。
+- Add an "Apps bundled with Pol" section listing unpublished or updated apps from the page catalog so they can be published individually or all at once through the same publish action and confirmation flow (`catalog` config option).
 
 ## 0.1.2 — 2026-11-18
 
-- 有了 `about`（名字、一句说明、版本、页面地址）。
+- Add `about` metadata (name, one-line summary, version, and home path).
 
 ## 0.1.1 — 2026-11-18
 
-- 登记 app/listing 和 app/withdrawal 的确认文字（zumind 0137），不再随写记录带 prompt。要 @pol/device 0.2.1。
+- Register confirmation copy for `app/listing` and `app/withdrawal` (zumind 0137) instead of passing `prompt` per write; requires `@pol/device` 0.2.1.
 
 ## 0.1.0 — 2026-11-18
 
-- 第一个版本。「出品」（zumind 0133、0135）：我的应用、新应用（先选代码文件，服务和记录种类从代码读出，右侧是工坊里的卡片）、应用页（版本列表、在工坊查看、发新版本、撤下与重新发布）、发新版本（列出比上一版新增的服务和记录种类）。发布和撤下都经内核的确认框签名。照 apps/web/design/push-ui.html。
+- Initial release of "Publish" (zumind 0133, 0135): My Apps, New App (pick a bundle file first to extract required services and record types from code alongside a live Workshop card preview), App Detail (version history, View in Workshop, Release New Version, Withdraw / Republish), and Release New Version (highlighting services and record types added since the prior release), signing publishes and withdrawals through kernel confirmation prompts per `apps/web/design/push-ui.html`.

@@ -3,7 +3,7 @@
   "version": "0.1.46",
   "private": true,
   "type": "module",
-  "description": "大使馆: a city's residents, invitations and offices, by the rules of specs/city.md.",
+  "description": "A city's residents, invitations and offices, by the rules of specs/city.md.",
   "pol": {
     "name": "embassy",
     "title": "大使馆",

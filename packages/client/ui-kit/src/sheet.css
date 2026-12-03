@@ -1,4 +1,3 @@
-/* 弹出的纸：手机上从底边升起，宽屏居中。不用 transform 居中：纸里的浮层（挂在纸里，position: fixed）才按窗口定位，不被纸的滚动裁掉 */
 @keyframes ui-sheet-overlay-in {
   from { opacity: 0; }
 }

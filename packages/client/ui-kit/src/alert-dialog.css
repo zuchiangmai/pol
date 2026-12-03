@@ -1,4 +1,3 @@
-/* 确认的纸：手机、宽屏都居中，比弹出的纸窄；按钮靠右，手机上上下排、动作在上。危险的动作按钮是实心的红 */
 .ui-alert-overlay { position: fixed; inset: 0; z-index: 30; background: var(--ui-overlay); }
 .ui-alert {
   box-sizing: border-box; position: fixed; z-index: 31; left: 50%; top: 50%; transform: translate(-50%, -50%);

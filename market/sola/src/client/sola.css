@@ -1,5 +1,3 @@
-/* Social Layer 插件自己的一点样子。放进活动页的那几行（状态标记、小字、发送说明）用这里自己的 sl- 那一套，放进策展、大使馆的用策展的 cu- 那一套；
-   这里还有 Social Layer 的小标记、开关、下拉、找组的列表。标记是深墨色的方块（不用那边的标志），颜色跟着字走 */
 .sl-out .sl-row, .sl-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .sl-out .sl-row svg, .sl-also svg { color: #14202B; --sl-in: #F7F6F2; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.sl-out .sl-row svg, .sl-also svg) { color: #DCE3EA; --sl-in: #0C1117; } }
@@ -19,7 +17,6 @@
 .sl-tag.bad { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
 .sl-small { margin: 0; font-size: 14px; color: var(--muted); }
 
-/* 策展里：开关、下拉、小标记 */
 .cu-nav svg, .cu-tabs svg { --sl-in: var(--bg); }
 .cu-more-list svg { --sl-in: var(--cu-card, var(--bg)); }
 .sl-tag { gap: 4px; padding-inline-start: 4px; }
@@ -35,7 +32,6 @@ span.sl-venue { font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
 .sl-review .cu-dl { margin-top: 0; }
 .cu-to { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
 
-/* 策展的 Social Layer 一区 */
 .sl-head { display: flex; flex-direction: column; gap: 12px; margin-bottom: 14px; }
 .sl-head .sl-row { flex-wrap: wrap; }
 .sl-head b { font-size: 16px; }
@@ -52,7 +48,6 @@ span.sl-venue { font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
 .sl-pull .cu-card + .cu-card { margin-top: 0; }
 .sl-from { padding: 10px 16px 14px; margin: 0; border-top: 1px solid var(--line); }
 
-/* 收入：月历和那一天。格子照活动应用的月历，颜色用策展的；卡片里面够宽（≥ 640px）并排，窄的上下叠 */
 .sl-cal-card { container: slcal / inline-size; }
 .sl-cal-in { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 @container slcal (min-width: 640px) { .sl-cal-in { grid-template-columns: minmax(280px, 360px) minmax(0, 1fr); gap: 22px; } }
@@ -96,7 +91,7 @@ span.sl-venue { font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
 a.cu-tag { text-decoration: none; }
 .sl-retry { display: flex; align-items: center; gap: 12px; }
 .sl-cal-card .sl-from { margin-top: auto; padding: 12px 0 0; border-top: 0; }
-/* 那一天这一栏窄（手机、并排时的中等宽度）：动作折到标题下面一行 */
+
 @container slday (max-width: 459px) {
   .sl-evs > li { flex-wrap: wrap; row-gap: 8px; }
   .sl-do { flex-basis: 100%; padding-inline-start: 68px; flex-wrap: wrap; }
@@ -105,7 +100,7 @@ a.cu-tag { text-decoration: none; }
 .sl-go { padding: 0; width: 34px; }
 .sl-ti { width: 36px; height: 36px; border-radius: 10px; background: color-mix(in srgb, #14202B 10%, transparent); color: #14202B; display: grid; place-items: center; flex: none; }
 .sl-ti svg { --sl-in: #FFFFFF; }
-/* 大使馆概览里的待处理行：不靠 curate.css 先加载也能正常对齐 */
+
 .cu-today.slot-row:has(.sl-ti) { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
 .cu-today.slot-row:has(.sl-ti) .grow { flex: 1; min-width: 0; }
 .cu-today.slot-row:has(.sl-ti) b { display: block; font-weight: 600; overflow-wrap: anywhere; }
@@ -123,7 +118,6 @@ a.cu-tag { text-decoration: none; }
 :root[data-theme="dark"] .cu-today.slot-row:has(.sl-ti) .cu-b { background: rgba(183, 166, 232, .16); color: #B7A6E8; }
 :root[data-theme="dark"] .cu-today.slot-row:has(.sl-ti) .cu-b.primary { background: #B7A6E8; color: #0C1117; }
 
-/* 纸：连上、找组、自动收入（画在 .ui-portals 里，配色与按钮自包含） */
 .sl-sheet { --cu: #4A3A7A; --cu-soft: color-mix(in srgb, #4A3A7A 12%, transparent); --cu-on: #FFFFFF; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .sl-sheet { --cu: #B7A6E8; --cu-soft: color-mix(in srgb, #B7A6E8 16%, transparent); --cu-on: #0C1117; } }
 :root[data-theme="dark"] .sl-sheet { --cu: #B7A6E8; --cu-soft: color-mix(in srgb, #B7A6E8 16%, transparent); --cu-on: #0C1117; }
@@ -164,7 +158,7 @@ a.cu-tag { text-decoration: none; }
 .sl-an { margin: 8px 0 0; font-size: 13.5px; font-weight: 600; color: var(--cu); }
 .sl-an:empty { display: none; }
 @container app (max-width: 559px) { .cu-pad .cu-tag.sl-st { display: inline-flex; } }
-/* 主办账号（#456）：那边的头像是圆的；对到的居民（印记加名字）写在按钮前面，窄了换行不截 */
+
 .sl-accts > li { flex-wrap: wrap; }
 .sl-accts .sl-gimg { border-radius: 50%; }
 .sl-as { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
@@ -172,8 +166,6 @@ a.cu-tag { text-decoration: none; }
 .sl-sig { display: inline-flex; flex: none; }
 .sl-accts-to { margin: 10px 4px 0; }
 
-/* Social Layer's own page (page.tsx, pol's): the group and its switch in one card, the coming events in another.
-   Titles wrap, never cut; a row's switch stays at its end. */
 .sl-frame { display: flex; flex-direction: column; overflow: hidden; }
 .sl-frame > .v2bar { padding: calc(14px + env(safe-area-inset-top, 0px)) 16px 12px; flex: none; }
 .sl-frame > .city-line { margin: -12px 16px 0; flex: none; }

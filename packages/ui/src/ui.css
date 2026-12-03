@@ -1,6 +1,3 @@
-/* The boxes the React layer provides: .ui-root covers the viewport for full-screen pages, and .ui-portals
-   hosts popovers and dialogs on the body (@pol/ui-kit host.ts). Design tokens and element defaults come from
-   @pol/ui-theme and @pol/ui-layout. */
 @layer tokens, base, parts;
 
 .ui-root {

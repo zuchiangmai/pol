@@ -4,7 +4,8 @@ import { dirname, join } from "node:path";
 import { Window } from "happy-dom";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { actOnRef, formatSnapshot, inspectWorkshopApp, snapshotDom } from "./browse.ts";
-import { check as checkFeatures } from "./check-features.ts";
+import { buildFeatureMap, check as checkFeatures } from "./check-features.ts";
+import { localeHashId } from "./i18n-audit.ts";
 
 let tempDir: string | undefined;
 afterEach(() => {
@@ -50,6 +51,38 @@ describe("check-features structured feature map gate", () => {
     );
     const drifted = checkFeatures(root, false);
     expect(drifted.some((p) => p.includes('workshop app "board" metadata drifted') && p.includes("Fix:"))).toBe(true);
+  });
+
+  test("maps manifest title, summary, and category to English via en.json", () => {
+    const titleSrc = "NoticesZh";
+    const summarySrc = "SummaryZh";
+    const root = fixtureRepo({
+      "packages/locale/src/locale/l10n/packs/en.json": JSON.stringify({
+        board: {
+          [localeHashId(titleSrc, "manifest.name")]: "Notices",
+          [localeHashId(summarySrc, "manifest.about")]: "City notices and updates",
+        },
+      }),
+      "market/board/package.json": JSON.stringify({
+        name: "@pol-market/board",
+        pol: { name: "board", title: titleSrc, summary: summarySrc, category: "活动", default: true },
+      }),
+    });
+    const map = buildFeatureMap(root);
+    expect(map.apps).toEqual([
+      {
+        id: "board",
+        package: "@pol-market/board",
+        route: "/board",
+        title: "Notices",
+        summary: "City notices and updates",
+        category: "Events",
+        audience: ["resident"],
+        defaultInstalled: true,
+        bundledClient: false,
+        offlineReady: true,
+      },
+    ]);
   });
 });
 

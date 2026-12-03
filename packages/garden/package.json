@@ -3,7 +3,7 @@
   "version": "0.1.30",
   "private": true,
   "type": "module",
-  "description": "garden: each resident's own space in a city. On the host it gives out names (/@name), counts what each person keeps and holds them to a quota; on the device it finds a person by name; on the page it draws a resident's page at /@name, where 花园's reader goes.",
+  "description": "Garden: each resident's own space in a city. On the host it gives out names (/@name), counts what each person keeps and holds them to a quota; on the device it finds a person by name; on the page it draws a resident's page at /@name, where Garden's reader goes.",
   "pol": {
     "title": "花园",
     "role": "boot"

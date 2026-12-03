@@ -1,5 +1,3 @@
-/* 花园展厅样式：克制的建筑画廊感，完全跟随 Pol --ui-* 浅深色变量，悬停零位移。 */
-
 .gh-shell {
   display: flex;
   flex-direction: column;
@@ -90,7 +88,6 @@
   padding: 32px 24px 72px;
 }
 
-/* 三列画廊网格：手机 1 列、平板 2 列、桌面 3 列 */
 .gh-grid {
   max-width: 1240px;
   margin: 0 auto;
@@ -105,7 +102,6 @@
   min-width: 0;
 }
 
-/* 16:11 展框：严格零位移，悬停仅 140ms 细线边框加深 */
 .gh-vitrine {
   position: relative;
   width: 100%;
@@ -127,7 +123,6 @@
   inset: 0;
 }
 
-/* 第一格：未创建时的虚线 ＋ 展框 */
 .gh-vitrine-add {
   display: flex;
   flex-direction: column;
@@ -175,7 +170,6 @@
   color: var(--ui-ink, var(--ink));
 }
 
-/* 第一格：有未发布草稿时的草稿卡 */
 .gh-vitrine-draft {
   display: flex;
   flex-direction: column;
@@ -289,7 +283,6 @@
   border: 0;
 }
 
-/* 展框下方美术馆铭牌 */
 .gh-plaque-row {
   display: flex;
   align-items: center;

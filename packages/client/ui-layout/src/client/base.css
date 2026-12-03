@@ -1,13 +1,6 @@
-/* The page's element defaults (layer base): what every page of the device stands on, the workshop design's
-   (apps/web/design/kiln-ui.html) and then the shell's own for its pages with no class of their own (a plain button,
-   a field). They name plain elements and stay unscoped: the page's portals (popovers, sheets) and the kernel's dialog
-   open on <body>, outside the frame, and every page counts on them. In the layer, every other rule wins over them,
-   whatever order the sheets arrive in; inside V0.2's box some are put back (@pol/ui v02.css, layer v02). The frame
-   puts them on the page (frame.tsx). */
 @layer tokens, base, parts;
 
 @layer base {
-  /* ---- the workshop design's ---- */
   * {
     box-sizing: border-box;
   }
@@ -36,9 +29,7 @@
     color: inherit;
     cursor: pointer;
   }
-  /* A button is drawn by the page that has it: no border, padding or ground of the browser's (V0.2's base did this
-     inside its box, packages/ui v02/style.css; the pages drawn outside it count on it too). The shell's own buttons
-     with no class, or .quiet, have their look below. */
+
   button {
     border: 0;
     padding: 0;
@@ -53,14 +44,12 @@
     display: block;
   }
 
-  /* ---- the shell's ---- */
   body {
     margin: 0;
     background: var(--bg);
     color: var(--fg);
   }
-  /* The page's <main id="app">: one reading column for the plain pages of the shell. Pages that fill the viewport
-     (.frame, .v2page) sit over it; apps that draw a <main> of their own (设置, 策展, 大使馆, 录制) size their own column. */
+
   #app {
     max-width: 40rem;
     margin: 0 auto;
@@ -77,8 +66,7 @@
   p {
     line-height: 1.6;
   }
-  /* The shell's own buttons: unclassed, or .quiet. An app's buttons carry the design's classes (.btn, .chip …) and
-     keep the design's plain button (above). */
+
   button:not([class]),
   button.quiet {
     font: inherit;
@@ -97,9 +85,7 @@
     opacity: 0.5;
     cursor: default;
   }
-  /* A field: as wide as its column, with a line round it. A checkbox or a radio button is not a field: stretched to
-     the column's width it stands alone in the middle of an empty box and pushes its label aside (Publish's Device
-     settings did), so it keeps the browser's own size and look. */
+
   input:not([type="checkbox"], [type="radio"]),
   textarea {
     font: inherit;
@@ -112,9 +98,6 @@
     color: inherit;
   }
 
-  /* On a phone, Safari zooms the whole page in when a field whose text is under 16px takes the focus, and leaves it
-     zoomed in. The shell's own pages set some fields smaller (the workshop's search); on a touch screen a field's text
-     is never under 16px. V0.2's views are left as they are: their fields are 16px already. */
   @media (hover: none) and (pointer: coarse) {
     :is(input, textarea, select):not(.v02 *) {
       font-size: max(16px, 1em) !important;

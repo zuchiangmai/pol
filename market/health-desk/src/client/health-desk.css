@@ -1,5 +1,3 @@
-/* 健康服务台。手机优先，按应用容器（@container app）排版；只用逻辑属性。
-   强调色用清单的 #5b4a1f / #f0e8d2；进行中是实心蓝（ui.md），红色的数只给待认领。 */
 .dk { --dk: #5b4a1f; --dk-soft: #f0e8d2; --dk-busy: var(--ui-accent, #2e6fa6); --dk-free: var(--ui-ok, #3e7b3b); --dk-red: var(--ui-danger, #b3402e); color: var(--ink); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .dk { --dk: #e3cf94; --dk-soft: #3a3118; } }
 :root[data-theme="dark"] .dk { --dk: #e3cf94; --dk-soft: #3a3118; }

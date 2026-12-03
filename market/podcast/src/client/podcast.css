@@ -1,6 +1,3 @@
-/* 播客: the home (show and episodes) and the editor (assets, timeline with chapters and cuts, episode details).
-   Colours and type come from the city's design variables (@pol/ui-theme/tokens.css); every class starts with pc-. */
-
 .pc-page {
   display: flex;
   flex-direction: column;
@@ -138,8 +135,6 @@
   color: var(--ui-muted);
 }
 
-/* ------------------------------------------------------------------ home */
-
 .pc-home {
   display: flex;
   gap: 56px;
@@ -249,8 +244,6 @@
     padding: var(--ui-space-4);
   }
 }
-
-/* ------------------------------------------------------------------ editor */
 
 .pc-editor {
   display: flex;
@@ -813,8 +806,6 @@
   margin: var(--ui-space-2) 0 0;
 }
 
-/* ------------------------------------------------------------------ sheets */
-
 .pc-seg {
   display: inline-flex;
   gap: 2px;
@@ -984,8 +975,6 @@
   gap: var(--ui-space-3);
 }
 
-/* ------------------------------------------------------------------ narrow: the editor's three columns become tabs */
-
 @container app (max-width: 900px) {
   .pc-home {
     flex-direction: column;
@@ -1062,8 +1051,6 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
-
-/* ---------------------------------------------------------------- 建议: long pauses */
 
 .pc-side-tabs {
   display: flex;
@@ -1196,8 +1183,6 @@
     display: flex;
   }
 }
-
-/* ---------------------------------------------------------------- 声音处理: noise reduction */
 
 .pc-sound {
   display: flex;

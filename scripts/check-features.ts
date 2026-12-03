@@ -1,8 +1,19 @@
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type AstNode, memberPropName, parseModule, staticStringValue, unwrapExpr, walkAst } from "./ast.ts";
+import { localeHashId } from "./i18n-audit.ts";
 
 const FEATURE_MAP_PATH = "docs/feature-map.json";
+const EN_PACK_PATH = "packages/locale/src/locale/l10n/packs/en.json";
+const CATEGORY_EN: Readonly<Record<string, string>> = {
+  活动: "Events",
+  记录: "Records",
+  AI: "AI",
+  空间: "Spaces",
+  工具: "Tools",
+};
+
+type EnPack = Readonly<Record<string, Readonly<Record<string, string>>>>;
 
 /** Shell route entry in `docs/feature-map.json`. */
 export interface ShellFeature {
@@ -209,10 +220,23 @@ function discoverBundledClients(root: string): Set<string> {
   return out;
 }
 
+function loadEnPack(root: string): EnPack {
+  const packPath = join(root, EN_PACK_PATH);
+  if (!statSync(packPath, { throwIfNoEntry: false })?.isFile()) return {};
+  return JSON.parse(readFileSync(packPath, "utf8")) as EnPack;
+}
+
+function resolveEnText(pack: EnPack, domain: string, src: string, ctx: string): string {
+  if (src === "") return "";
+  const key = localeHashId(src, ctx);
+  return pack[domain]?.[key] ?? pack.os?.[key] ?? src;
+}
+
 function discoverAppFeatures(root: string): AppFeature[] {
   const marketDir = join(root, "market");
   if (!statSync(marketDir, { throwIfNoEntry: false })?.isDirectory()) return [];
   const bundled = discoverBundledClients(root);
+  const enPack = loadEnPack(root);
   const apps: AppFeature[] = [];
   for (const sub of readdirSync(marketDir).sort()) {
     const pkgJsonPath = join(marketDir, sub, "package.json");
@@ -230,13 +254,14 @@ function discoverAppFeatures(root: string): AppFeature[] {
     };
     if (!raw.pol) continue;
     const id = raw.pol.name ?? sub;
+    const rawCategory = raw.pol.category ?? "";
     apps.push({
       id,
       package: raw.name ?? `@pol-market/${id}`,
       route: `/${id}`,
-      title: raw.pol.title ?? "",
-      summary: raw.pol.summary ?? "",
-      category: raw.pol.category ?? "",
+      title: resolveEnText(enPack, id, raw.pol.title ?? "", "manifest.name"),
+      summary: resolveEnText(enPack, id, raw.pol.summary ?? "", "manifest.about"),
+      category: CATEGORY_EN[rawCategory] ?? rawCategory,
       audience: [...(raw.pol.for ?? ["resident"])],
       defaultInstalled: raw.pol.default === true,
       bundledClient: bundled.has(id),

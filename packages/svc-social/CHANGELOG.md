@@ -1,37 +1,37 @@
 # @pol/svc-social
 
-这个包自己管版本（semver），和别的包无关。
+This package manages its own semver independently of other packages.
 
 ## 0.1.6 — 2026-11-27
 
-- 服务开起来时，关着的那段时间里到点的排期（含等着再试的）标为失败，写明原因（`MISSED_WHILE_OFF`），不晚发（zumind 0182）；到点不超过 `lateMs`（新配置，默认 120000 毫秒，0 到一小时）的照发，算重启。主机日志记一行标了几条。`failMissed` 导出给测试。
+- When the service starts, mark scheduled posts whose due time passed while the service was off (including pending retries) as failed with `MISSED_WHILE_OFF` instead of publishing them late (zumind 0182); jobs overdue by at most `lateMs` (new option, default `120000` ms, range `0` to 1 hour) still publish to tolerate normal restarts. Log the count of failed missed jobs on the host and export `failMissed` for testing.
 
 ## 0.1.5 — 2026-11-26
 
-- 平台的应用密钥改由协调者配（zumind 0179）：X 的 `clientId`、`clientSecret`，Instagram 的 `appId`、`appSecret`，Farcaster 的 `apiKey`（Neynar），Bluesky 不要。存在主机的城钥匙里（`<records 根>/svc-keys/<城>.json`，权限 0600），一项一条，名字是 `<平台>.<名>`，照 svc-echo 的 `echo.<服务商>`；不进记录，不进回答。城配了的用城的，没配的用原来的环境变量（`X_CLIENT_ID` 等）。新调用 `keys`、`key` 只给协调者，拒绝写在调用里（ward，处理函数里再判一次）；改了记一条 `pol/keys`（键是平台）进城志。
-- 改了马上生效，不用重启：适配器每次调用时才读密钥（`liveAdapterEnv`），`state` 的 `authKind` 按当时配的回。
-- 记进城志的那条 `pol/keys` 签不成时只写进主机日志，不留下没人接的 Promise（密钥已经存好）。
+- Allow coordinators to configure platform app credentials per city (zumind 0179): X `clientId` and `clientSecret`, Instagram `appId` and `appSecret`, and Farcaster `apiKey` (Neynar); Bluesky needs none. Store credentials in the host's city key file (`<records-root>/svc-keys/<city>.json`, mode `0600`), one entry per key named `<platform>.<name>` (matching `echo.<provider>` in `svc-echo`), never exposing them in records or RPC responses. Prefer city-configured keys and fall back to environment variables (`X_CLIENT_ID`, etc.) when unset. Restrict the new `keys` and `key` RPC calls to coordinators via both declarative wards and handler checks, and append a `pol/keys` audit record (keyed by platform) to the city log on update.
+- Apply credential changes immediately without restarting: adapters resolve keys dynamically on each call (`liveAdapterEnv`), and `state` reports `authKind` from the live configuration.
+- Log failures to sign the `pol/keys` city-log entry to the host log without leaving an unhandled Promise rejection (after keys are already persisted).
 
 ## 0.1.4 — 2026-11-26
 
-- 已完成的排期任务改成按人保留：每人留最新的 200 条，不再是全城合计 500 条。别人发得多，不会把某人还没读回的任务挤掉。每人同时最多 100 条在等，排新的之前必先读回，所以没读回的最多 100 条，都在这 200 条里。
+- Retain completed scheduled jobs per user (keeping the latest 200 per user) rather than capping at 500 across the entire city, ensuring heavy publishing by others cannot evict a user's unread job receipts. Since each user can have at most 100 pending jobs and devices read back results before queuing new ones, all unread jobs fit within the 200-entry window.
 
 ## 0.1.3 — 2026-11-26
 
-- 账号有了持有者：居民本人，或者城（zumind 0175）。一个持有者在一个平台可以连多个账号，凭据按账号存在 `social/<城>/<平台>/<持有者>/<账号>.json`；0.1.2 留下的 `<平台>/<人>.json` 第一次读到时挪进去。调用用 `account` 指明用哪个账号，城的账号再加 `owner: "city"`；只有一个账号时都可以不写，旧页面照常能用。
-- 城的账号由协调者连接和断开；谁能用它发帖由新的配置项 `cityWho` 定，默认协调者。拒绝写在调用里，排期到点时再问一次。
-- 排期任务记到账号上，到点只用这个账号；断开一个账号只清它自己的排期。任务记下每条帖子的 id 和链接、试过几次；`queue` 把这些连同排期的内容一起交回，设备据此补写回执。
-- 连帖发到一半出错时不再整条报错：已经发出的几条作为结果交回（立即发布带 `error`，排期任务标 `partial`），主机不重发。
-- 调度器失败后可以等一会再试，等多久由 `retryDelayMs` 定。
+- Add account ownership (`resident` vs. `city`, zumind 0175): each owner can connect multiple accounts per platform, storing credentials at `social/<city>/<platform>/<owner>/<account>.json` and migrating legacy 0.1.2 `<platform>/<person>.json` files on first read. RPC calls accept `account` to select an account plus `owner: "city"` for city accounts; both remain optional when only one account is connected so older clients continue to work.
+- Restrict connecting and disconnecting city accounts to coordinators, and gate publishing through city accounts via the new `cityWho` option (defaulting to coordinators), enforced both at call time via wards and again when scheduled jobs fire.
+- Bind scheduled jobs to a specific account and execute them exclusively under that account; disconnecting an account clears only its own scheduled queue. Track each published post's ID, URL, and attempt count on the job, returning them alongside the scheduled payload from `queue` so devices can backfill receipts.
+- Preserve partial progress when a thread fails mid-publish: return already-published posts in the result (with `error` on immediate publish and `partial` status on scheduled jobs) without re-sending them from the host.
+- Support delayed retries in the scheduler configured via `retryDelayMs`.
 
 ## 0.1.2 — 2026-11-25
 
-- `xAdapter` 补齐 X API v2 原生分片媒体上传（`/2/media/upload/{initialize,append,finalize}` + `media.write` 权限）与 OAuth 2.0 `refresh_token` 过期自动换新；`insAdapter` 补齐容器 `status_code === "FINISHED"` 异步状态轮询与 60 天长期令牌自动续期；`bskyAdapter` 补齐 `refreshSession` 会话自动续期，并在服务调用与后台排期器中持久化更新后的凭据。
+- Add native X API v2 chunked media upload (`/2/media/upload/{initialize,append,finalize}` with `media.write` scope) and automatic OAuth 2.0 `refresh_token` renewal to `xAdapter`; add async container `status_code === "FINISHED"` polling and 60-day long-lived token auto-renewal to `insAdapter`; add `refreshSession` automatic session renewal to `bskyAdapter`, persisting refreshed credentials across both direct RPC calls and background scheduled jobs.
 
 ## 0.1.1 — 2026-11-25
 
-- 支持 OAuth 授权携带受校验的站内 `returnTo` 回跳地址（从 `/post` 发起授权后直接回到 `/post`），并支持 Farcaster 创作者在绑定时填入个人 Neynar API 密钥。
+- Support validated in-site `returnTo` redirect paths across OAuth flows (returning directly to `/post` when authorization starts from `/post`), and allow Farcaster creators to supply a personal Neynar API key when linking an account.
 
 ## 0.1.0 — 2026-11-25
 
-- 新增主机侧多平台社交服务插件 `@pol/svc-social`，提供 `bsky`、`farcaster`、`x`、`ins` 四项服务（按居民 DID 隔离凭据、OAuth 回调、配额守门、JPEG 媒体网关与后台定时排期执行器）。
+- Initial release of host-side multi-platform social publishing plugin `@pol/svc-social`, providing `bsky`, `farcaster`, `x`, and `ins` services with per-resident DID credential isolation, OAuth callbacks, quota guards, a JPEG media gateway, and a background scheduled-post runner.

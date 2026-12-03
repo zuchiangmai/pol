@@ -1,14 +1,7 @@
-/* The workshop design's classes (apps/web/design/kiln-ui.html) that several packages draw: 工坊 and 出品 (what only one of
-   them draws is in its own package), the design's button (.btn) on many pages and on the kernel's dialog, its chips, the
-   shell's link drawn as a button and its quiet line for an empty list. Some of these names are also the names other
-   packages give their own boxes (a desktop tile of an app with a plain icon is .app, as 工坊's page is); those get
-   these rules too, as they always have. Colours are the city's (@pol/ui-theme tokens.css).
-   In the layer parts: a package's own rules, outside any layer, win over these whatever order the sheets arrive in.
-   Every package that draws these classes imports this file; the page has it once. */
 @layer tokens, base, parts;
 
 @layer parts {
-  /* 工坊's and 出品's page. Only that box: a page bar's mark and a desktop tile of an app with a plain icon are .app too. */
+  
   div.app {
     padding: 24px 26px 30px;
     display: flex;
@@ -114,7 +107,7 @@
     border-color: var(--ink);
     color: var(--ink);
   }
-  /* 应用图标 */
+  
   .ic {
     width: 56px;
     height: 56px;
@@ -160,7 +153,7 @@
   .ic.rose {
     background: #a8475f;
   }
-  /* 卡片 */
+  
   .grid {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -204,7 +197,7 @@
     font-weight: 650;
     align-self: end;
   }
-  /* A card with no line under its name (an app that came with pol): the name stands level with the icon. */
+  
   .card h4:has(+ p) {
     grid-row: span 2;
     align-self: center;
@@ -224,7 +217,7 @@
     padding: 0 12px;
     font-size: 0.8rem;
   }
-  /* 应用页 */
+  
   .crumb {
     font-size: 0.82rem;
     color: var(--muted);
@@ -284,9 +277,7 @@
     font-weight: 600;
     white-space: nowrap;
   }
-  /* On a phone the row wraps, and a rule that leaves out only the first fact's
-     dividing line draws one down the left of every later row. Two columns, the
-     line between them only. */
+  
   @media (max-width: 520px) {
     .facts {
       display: grid;
@@ -359,9 +350,7 @@
     display: flex;
     flex-direction: column;
   }
-  /* Nothing in a row is cut short, and nothing pushes the page wider than the
-     screen: a long code (a MIME type, a record type) wraps where it must, and
-     the right-hand word wraps under itself. */
+  
   .r {
     display: grid;
     grid-template-columns: 28px minmax(0, 1fr) auto;
@@ -402,7 +391,7 @@
     max-width: 10em;
     text-align: right;
   }
-  /* A record type V0.2 called sensitive (lib/perm.js): said in the warning colour. */
+  
   .r .who.hot {
     color: var(--orange, #c2410c);
     font-weight: 600;
@@ -457,7 +446,7 @@
     width: 14px;
     height: 14px;
   }
-  /* An app whose icon is one of the city's pictures (art.ts): the picture on its own ground, filling more of the square. */
+  
   .ic.pic {
     background: var(--c);
     box-shadow: none;
@@ -466,13 +455,12 @@
     width: 86%;
     height: 86%;
   }
-  /* A link drawn as a button (an app's 打开, 出品's 在工坊查看): no underline, the button's own colours. */
+  
   a.btn {
     text-decoration: none;
     color: inherit;
   }
-  /* A row that opens another app's page for an event (发布's 宣发 and 回顾, 播客's 本场录音): a title, a muted line under
-     it, an icon at each end. */
+  
   .row-link {
     display: flex;
     align-items: center;
@@ -513,14 +501,14 @@
     font-size: 13px;
     font-variant-numeric: tabular-nums;
   }
-  /* An empty list says so quietly. */
+  
   .empty {
     margin: 0;
     padding: 10px 0;
     color: var(--muted);
     font-size: 0.86rem;
   }
-  /* A language written right to left (<html dir="rtl">, packages/ui words.ts): the crumb's arrow back turns round. */
+  
   [dir="rtl"] .crumb svg {
     transform: scaleX(-1);
   }

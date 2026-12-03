@@ -1,7 +1,7 @@
 # @pol/svc-switch
 
-这个包自己管版本（semver），和别的包无关。
+This package manages its own semver independently of other packages.
 
 ## 0.1.0 — 2026-11-27
 
-- 新的主机服务包 `@pol/svc-switch`，行 id `switch`，服务名 `switch`（zumind 0182）：运营者在这一行的 `offer` 里写明哪些行交给城开关、每一行的默认（`{ "offer": { "social": false, "ai": true } }`）；`offer` 写了不存在的行、主机必需的行或开关自己，这一行加载时就报错。协调者经 `switch/list` 看交出的行和各自开没开，经 `switch/set { id, on }` 开关一行：城签一条 `pol/svc`（键是行 id，内容 `{ on, by }`），主机不重启就照它开关那一行；开机时和这种记录到来时都照最新一条，没有记录用默认。没交出的行回 `fixed`，照层的设置。只给协调者：zu-svc 只列给协调者，拒绝写在 ward 里，处理函数里再判一次。关掉一行只卸下它的插件，不删它留在磁盘上的密钥、凭据和排期。选择签好了、那一行却没跟上时回 `busy` 并说明，选择留着，下次开机或记录到来时再跟。
+- Initial release of host service package `@pol/svc-switch` (row id `switch`, service name `switch`, zumind 0182): operators declare which host rows are delegated to city toggling along with their defaults in `offer` (`{ "offer": { "social": false, "ai": true } }`), failing at row load time if `offer` references a nonexistent row, a required core host row, or `switch` itself. Coordinators inspect offered rows and their live state via `switch/list` and toggle a row via `switch/set { id, on }`, causing the city to sign a `pol/svc` record (keyed by row id with `{ on, by }`) that starts or stops the target row immediately without restarting the host; startup and incoming `pol/svc` records apply the latest state or fall back to the configured default when none exists, while non-offered rows report `fixed` per the host profile. Access is restricted to coordinators (`zu-svc` lists it only for coordinators, enforced by both declarative wards and handler checks). Turning a row off unmounts its plugin without deleting on-disk keys, credentials, or scheduled jobs; if a signed toggle cannot be applied immediately, the call returns `busy` with details while keeping the signed record so the row converges on the next restart or record replay.

@@ -1,15 +1,15 @@
 # @pol-market/spaces
 
-这个包自己管版本（semver），和别的包无关。
+This package manages its own semver independently of other packages.
 
 ## 0.1.2 — 2026-11-26
 
-- 本机投影单元完成首轮折叠后即将 `loaded` 置为 `true`，不再依赖 `city.loaded`。
+- Mark `loaded` as `true` as soon as the local projection unit completes its initial fold instead of waiting on `city.loaded`.
 
 ## 0.1.1 — 2026-11-25
 
-- 设为城邦默认安装应用（`pol.default: true`），并在投影中接入城市既有的 `ev/places` 常用地点。
+- Enable as a default city app (`pol.default: true`) and fold existing `ev/places` common city venues into the projection.
 
 ## 0.1.0 — 2026-11-25
 
-- 新增工坊应用「空间」：支持城内公共空间与房间的时间表查看、时段预订与申请、策展人与协调者审核及空间管理，并自动汇总关联空间的城市活动排期。
+- Initial release of the Spaces Workshop app: browse schedules for shared city spaces and rooms, request and book time slots, review bookings and manage spaces as a curator or coordinator, and automatically aggregate scheduled city events linked to each space.

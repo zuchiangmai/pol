@@ -1,4 +1,3 @@
-/* 大使馆's 本城的应用 (city-apps.tsx): one row an app, two switches at its end; on a phone the switches go under the name. */
 .ca-list li {
   display: flex;
   flex-wrap: wrap;
@@ -11,7 +10,7 @@
 .ca-list .grow b {
   display: block;
 }
-/* What the app does, whole: the row opens nothing that would show the rest. */
+
 .ca-list .grow .m {
   white-space: normal;
   overflow: visible;

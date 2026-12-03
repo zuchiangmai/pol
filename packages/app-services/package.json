@@ -3,7 +3,7 @@
   "version": "0.1.19",
   "private": true,
   "type": "module",
-  "description": "「服务」: the device's settings page for its service table and variable store (zumind 0128, 0129).",
+  "description": "The device's settings page for its service table and variable store (zumind 0128, 0129).",
   "pol": {
     "title": "服务",
     "role": "boot"

@@ -3,7 +3,7 @@
   "version": "0.1.14",
   "private": true,
   "type": "module",
-  "description": "The row ui-notes of the device's page, an interface plugin after DeepSeek Harness's: 日志, the notes the person signs, and the page for an address that leads nowhere yet, as props-only components in main, with the notes' model and the wait at an old app's address beside them.",
+  "description": "Notes and fallback page row on DeepSeek Harness: renders signed personal notes, log entries, and missing-route views as props-only components in main.",
   "exports": {
     ".": "./src/index.ts"
   },

@@ -1,16 +1,13 @@
-/* Social Layer 的自动收入（pull.tsx 的 FollowRow、sheets.tsx 的 AutoSheet）：订阅的组那一行、月历上自动收入的那几天、开启的纸。颜色用策展的 cu- 那一套 */
 .cu-rows > li.sl-follow { flex-direction: column; align-items: stretch; gap: 8px; }
 .sl-frow { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; min-width: 0; }
 .sl-frow .grow { flex: 1; min-width: 0; }
 .sl-small { font-size: 13px; }
 .cu-tag.soft { background: var(--cu-soft); color: var(--cu); }
 
-/* 月历：自动收入从起始日期起的那几天铺一层淡色 */
 .sl-cal-d.auto:not(.on) { background: color-mix(in srgb, var(--cu) 7%, transparent); }
 .sl-cal-d.auto:not(.on):hover { background: var(--cu-soft); }
 .sl-legend u.auto { width: 14px; height: 10px; border-radius: 3px; background: color-mix(in srgb, var(--cu) 14%, transparent); }
 
-/* 开启的纸 */
 .sl-af { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
 .sl-seg { display: inline-flex; align-self: flex-start; gap: 2px; padding: 3px; border-radius: 12px; background: var(--soft); }
 .sl-seg button { height: 34px; padding: 0 14px; border: 0; border-radius: 9px; background: none; color: var(--muted); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }

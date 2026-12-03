@@ -1,8 +1,3 @@
-/* 护照：一本横着翻的小册子。封皮是 Zuzalu 的深绿，烫金的是 Zuzalu 的徽；内页纸色；红只用在章上。
-   手机上一次一页，宽的时候（.pf-wide）摊开左右两页、跟着窗口放大：持有人印在封皮内侧，两边是翻页的箭头，下面是页名。
-   一条丝带夹在「现在」：它左边是离开了的城。本子和页上的长度都乘 --pf-u（页宽的一份），本子放大时字和章跟着放大。
-   每一个类名都带 pf-：外壳和 V0.2 的底样式里有同名的类（sheet、card、mark、seg……）。
-   封皮上的徽在本目录的 zuzalu-emblem.png（它取自 GPL-3.0 的 Zupass，能不能留在 pol 里等负责人定，定了再换或留）。 */
 #app:has(.ppf) {
   max-width: none;
   margin: 0;
@@ -47,7 +42,7 @@ body:has(.ppf) {
   font-size: 15px;
   line-height: 1.4;
 }
-/* 宽的时候页宽由本子按窗口的高算好写在元素上（booklet.tsx 的 widePage）；这里的 320 是算出来之前的 */
+
 .ppf.pf-wide {
   --pf-W: 320px;
   --pf-u: calc(var(--pf-W) / 320);
@@ -115,7 +110,7 @@ body:has(.ppf) {
   color: inherit;
   text-decoration: none;
 }
-/* 归零不带权重：页上各行自己的间距（.pf-hdl、.pf-facts、.pf-mrz……）要压得过它 */
+
 .ppf :where(h3, p:not(.city-line, .city-closed-note), dl, dd) {
   margin: 0;
 }
@@ -204,7 +199,6 @@ body:has(.ppf) {
   white-space: nowrap;
 }
 
-/* 一本：页宽 --pf-W，书脊在 --pf-sx。手机上只看右页，宽的时候左右两页 */
 .pf-book {
   --pf-sx: 0px;
   --open: 0;
@@ -342,7 +336,6 @@ body:has(.ppf) {
   background: linear-gradient(270deg, transparent var(--e, 0%), rgb(0 0 0 / 28%) var(--e, 0%), transparent calc(var(--e, 0%) + 24%));
 }
 
-/* 丝带：夹在「现在」。翻到那一面时躺在书脊上；别的时候夹在页里，只露出本子下面的一截，点它回到现在 */
 .pf-ribbon {
   position: absolute;
   z-index: 150;
@@ -390,7 +383,6 @@ body:has(.ppf) {
   left: calc(var(--pf-sx) - calc(60 * var(--pf-u)));
 }
 
-/* 页面 */
 .pf-face {
   position: absolute;
   inset: 0;
@@ -582,7 +574,6 @@ body:has(.ppf) {
   filter: saturate(0.5);
 }
 
-/* 时间：一条线。长期的右端不封口，一直画到纸上的边框；离开了的两头封口、画满 */
 .pf-span {
   margin-top: calc(16 * var(--pf-u));
   display: flex;
@@ -625,7 +616,7 @@ body:has(.ppf) {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-/* 离开了的那一页：纸旧一点，红印变成旧墨 */
+
 .pf-pg.pf-past {
   background-color: var(--old-bg);
 }
@@ -783,7 +774,6 @@ body:has(.ppf) {
   z-index: 1;
 }
 
-/* 宽的时候：本子摊开，两边是翻页的箭头，下面是页名 */
 .pf-ic {
   transition: background 0.2s;
 }
@@ -832,7 +822,7 @@ body:has(.ppf) {
 .pf-nav.pf-next svg {
   transform: scaleX(-1);
 }
-/* 页名：一个跨页一组，摊开的这组托起来；只占一行，放不下就横着滚，两头淡出。丝带的记号隔开从前和现在 */
+
 .pf-idx {
   position: relative;
   flex: none;
@@ -914,7 +904,7 @@ body:has(.ppf) {
   border-radius: 0;
   clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 4px), 0 100%);
 }
-/* 摊开的本子：落在桌上的影子跟着封皮翻开往左长；右边垫着封底的内侧；持有人那一页贴在封皮内侧，四周露一圈封皮的边 */
+
 .pf-ground {
   position: absolute;
   pointer-events: none;
@@ -955,8 +945,6 @@ body:has(.ppf) {
   flex-direction: row;
 }
 
-/* 盖在上面的：出示的卡、扫到的人。纸是部件库的 Sheet，挂在 .ppf 里（跟着护照的配色）；这里把它的纸换成护照自己的样子：
-   纸本身透明，卡和那一页自己有底；标题只给读屏念，和原来对话框的名字一样 */
 .ppf .ui-sheet-overlay {
   z-index: 500;
   background: rgb(8 14 24 / 46%);
@@ -1128,7 +1116,7 @@ body:has(.ppf) {
   padding: 16px;
   border-radius: 20px;
 }
-/* 扫码纸（挂在 body > .ui-portals，不依赖 .ppf 或旧版全局样式）：粘贴框与确定按钮并排 */
+
 .pf-scan-row {
   display: flex;
   align-items: center;

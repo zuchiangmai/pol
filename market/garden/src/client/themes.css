@@ -1,12 +1,3 @@
-/* 花园的主题（名字、一句话、默认的颜色在 lib/themes.ts）。
-   版式按花园所在的那一框排，不按整个窗口：宽用容器单位（cqw），宽窄两排用 @container garden（.dr-read-frame 就是这个容器，read.css）；
-   一屏多高用 --dr-vh、--dr-svh（访客页、城里读的时候就是窗口的 1vh、1svh）。
-   这样访客页、城里读、编辑器的预览，同一片花园在同样宽的框里排出来一样。data-theme 落在最外面那一层（访客页的 body、城里读的那一格、阅读副本的 body）。
-   每个主题只给三种颜色（--t-bg 底、--t-ink 字、--t-accent 强调）和字体（--t-head 标题、--t-body 正文），
-   主人挑过的颜色是 --c-bg、--c-ink、--c-accent，盖过主题的；其余的灰、线、代码底都从这三种调出来，换了颜色也不会乱。
-   版式各按各的：杂志分两栏、便当拼成格子、画廊把图铺成瀑布流、城邦像柱廊。下架的几套（#218）读出来换成城邦（lib/garden.js 的 cleanStyle）。
-   写了主题的花园不跟着系统的深色模式走：长什么样是主人挑的。 */
-
 [data-theme] {
   --dr-bg: var(--c-bg, var(--t-bg)); --dr-ink: var(--c-ink, var(--t-ink)); --dr-tint: var(--c-accent, var(--t-accent));
   --dr-gray: color-mix(in srgb, var(--dr-ink) 62%, var(--dr-bg)); --dr-soft: color-mix(in srgb, var(--dr-ink) 38%, var(--dr-bg));
@@ -18,14 +9,12 @@
 }
 [data-theme="paper"] { --t-bg: #ffffff; --t-ink: #37352f; --t-accent: #2383e2; }
 
-/* 结构：纸上看不出来的几层 */
 .dr-hero h1 { margin: 0 0 .8em; }
 .dr-images { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; margin: 1.4em 0; }
 .dr-images .dr-img { margin: 0; }
 .dr-images .dr-img img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
 .dr-read .dr-sign { color: var(--dr-gray); }
 
-/* ---------- 杂志：衬线、首字下沉、宽屏两栏、抽言 ---------- */
 [data-theme="magazine"] { --t-bg: #fbf8f1; --t-ink: #1c1917; --t-accent: #b91c1c; --t-head: var(--font-song); --t-body: var(--font-song); }
 [data-theme="magazine"] .dr-read { max-width: 1080px; font-size: 18px; line-height: 1.85; }
 [data-theme="magazine"] .dr-rhead { border-bottom: 4px double var(--dr-ink); padding-bottom: 8px; }
@@ -43,7 +32,6 @@
   [data-theme="magazine"] .dr-sec > p, [data-theme="magazine"] .dr-sec > ul, [data-theme="magazine"] .dr-sec > ol { break-inside: avoid-column; }
 }
 
-/* ---------- 画廊：深色、瀑布流、字很少 ---------- */
 [data-theme="gallery"] { --t-bg: #111111; --t-ink: #ececec; --t-accent: #d4af37; }
 [data-theme="gallery"] .dr-read { max-width: 1280px; font-size: 15px; letter-spacing: .02em; }
 [data-theme="gallery"] .dr-site { font-weight: 300; letter-spacing: .3em; text-transform: uppercase; }
@@ -58,7 +46,6 @@
 [data-theme="gallery"] .dr-article p { max-width: 36em; color: var(--dr-gray); }
 [data-theme="gallery"] .dr-article :is(h2, h3) { font-weight: 300; letter-spacing: .16em; text-transform: uppercase; color: var(--dr-tint); font-size: 1.1em; }
 
-/* ---------- 便当：一节一张卡片，拼成格子 ---------- */
 [data-theme="bento"] { --t-bg: #ffffff; --t-ink: #15171a; --t-accent: #4f46e5; background-color: color-mix(in srgb, var(--dr-bg) 90%, var(--dr-ink)); }
 [data-theme="bento"] .dr-read { max-width: 1180px; }
 [data-theme="bento"] .dr-article { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 16px; align-items: start; }
@@ -73,7 +60,6 @@
 [data-theme="bento"] .dr-sec .dr-img img { border-radius: 14px; }
 @container garden (min-width: 960px) { [data-theme="bento"] .dr-sec:nth-of-type(4n + 1) { grid-column: span 2; } }
 
-/* ---------- 城邦：大理石、陶土、爱琴海蓝、柱廊 ---------- */
 [data-theme="polis"] { --t-bg: #f2efe8; --t-ink: #14202b; --t-accent: #c8643c; --t-head: var(--font-song);
   background-image: linear-gradient(118deg, transparent 38%, rgba(20, 32, 43, .035) 39%, transparent 41%), linear-gradient(32deg, transparent 62%, rgba(20, 32, 43, .03) 63%, transparent 65%); }
 [data-theme="polis"] .dr-read { max-width: 880px; }
@@ -91,7 +77,6 @@
   [data-theme="gallery"] .dr-img img { transition: none; }
 }
 
-/* 编辑器里挑主题的小卡片：用的就是这个主题的颜色和字 */
 .dr-theme-card { display: flex; flex-direction: column; justify-content: space-between; gap: 6px; height: 74px; padding: 10px 12px; border-radius: 10px; text-align: left; overflow: hidden; border: 2px solid transparent; }
 .dr-theme-card b { font-family: var(--dr-head); font-size: 20px; line-height: 1; }
 .dr-theme-card i { font-style: normal; font-size: 12px; display: flex; align-items: center; gap: 6px; }

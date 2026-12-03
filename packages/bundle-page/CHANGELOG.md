@@ -1,151 +1,151 @@
 # @pol/bundle-page
 
-这个包自己管版本（semver），和别的包无关。
+This package manages its own semver independently of other packages.
 
 ## 0.1.36 — 2026-11-25
 
-- 页面行与 `pageModules` 由 `app-pod-ui`（`@pol/app-pod/client`）更名为 `app-vault-ui`（`@pol/app-vault/client`）。
+- Rename the page row and `pageModules` entry from `app-pod-ui` (`@pol/app-pod/client`) to `app-vault-ui` (`@pol/app-vault/client`).
 
 ## 0.1.35 — 2026-11-25
 
-- 页面模块表注册工坊应用「播客」（`@pol-market/podcast/client`）与「播客 R2 托管」（`@pol-market/podcast-r2/client`）。
+- Register Workshop client plugins for "Podcast" (`@pol-market/podcast/client`) and "Podcast R2 Hosting" (`@pol-market/podcast-r2/client`) in the page module table.
 
 ## 0.1.34 — 2026-11-25
 
-- 新增行 `app-pod-ui`（`@pol/app-pod/client`，Pod 界面插件）并在 `pageModules` 注册。
+- Add the `app-pod-ui` row (`@pol/app-pod/client`, Pod client plugin) and register it in `pageModules`.
 
 ## 0.1.33 — 2026-11-25
 
-- 页面模块表注册工坊应用「空间」的界面插件 `@pol-market/spaces/client`。
+- Register the client plugin `@pol-market/spaces/client` for the Workshop "Spaces" app in the page module table.
 
 ## 0.1.32 — 2026-11-25
 
-- 页面模块表注册工坊应用「发布」的界面插件 `@pol-market/post/client`。
+- Register the client plugin `@pol-market/post/client` for the Workshop "Post" app in the page module table.
 
 ## 0.1.31 — 2026-11-24
 
-- `locale` 行改为指向 `@pol/locale`，并在模块表注册 `@pol/locale`；行为不变。
+- Point the `locale` row to `@pol/locale` and register `@pol/locale` in the module table; no behavioral changes.
 
 ## 0.1.30 — 2026-11-22
 
-- `package.json` 列出代码里用到、原来没写的包：`@pol-market/archive`、`@pol-market/curate`、`@pol-market/echo`、`@pol-market/embassy`、`@pol-market/events`、`@pol-market/garden`、`@pol-market/health`、`@pol-market/health-desk`、`@pol-market/live`、`@pol-market/local`、`@pol-market/plaza`、`@pol-market/sola`、`@pol-market/tape`、`@pol/app-hall`、`@pol/app-log`、`@pol/app-passport`、`@pol/app-services`、`@pol/upgrade`。只是补写，装的东西不变（都由别的包带着装上）。
+- Declare previously implicit direct dependencies in `package.json`: `@pol-market/archive`, `@pol-market/curate`, `@pol-market/echo`, `@pol-market/embassy`, `@pol-market/events`, `@pol-market/garden`, `@pol-market/health`, `@pol-market/health-desk`, `@pol-market/live`, `@pol-market/local`, `@pol-market/plaza`, `@pol-market/sola`, `@pol-market/tape`, `@pol/app-hall`, `@pol/app-log`, `@pol/app-passport`, `@pol/app-services`, and `@pol/upgrade`. Manifest-only change; installed packages remain identical (previously pulled in transitively).
 
 ## 0.1.29 — 2026-11-21
 
-- 页面的模块表加上健康的界面插件 `@pol-market/health/client`。
+- Add the Health client plugin `@pol-market/health/client` to the page module table.
 
 ## 0.1.28 — 2026-11-21
 
-- 加一行 `ui-tree`（`@pol/ui-tree/client`）：装着的应用没有自己的页时画它的数据树，默认开；模块表跟上。
+- Add the `ui-tree` row (`@pol/ui-tree/client`, enabled by default) to render the data tree of installed apps that have no custom page of their own, and register it in the module table.
 
 ## 0.1.27 — 2026-11-21
 
-- 加一行 `garden-ui`（`@pol/garden/client`）：居民的页 `/@名字`，默认开；模块表跟上。
+- Add the `garden-ui` row (`@pol/garden/client`, enabled by default) for resident profile pages at `/@<name>`, and register it in the module table.
 
 ## 0.1.26 — 2026-11-21
 
-- 加升级引导的界面插件一行 `upgrade-ui`（`@pol/upgrade/client`，跟着设备的 `upgrade` 行提供的 `model.upgrade` 起）和模块表的一项。
+- Add the upgrade guide client plugin row `upgrade-ui` (`@pol/upgrade/client`, starting alongside `model.upgrade` provided by the device `upgrade` row) and its module table entry.
 
 ## 0.1.25 — 2026-11-21
 
-- 加设置的界面插件一行 `app-hall-ui`（`@pol/app-hall/client`）和它的模块。
+- Add the Settings client plugin row `app-hall-ui` (`@pol/app-hall/client`) and its module entry.
 
 ## 0.1.24 — 2026-11-21
 
-- 加 `app-workshop-ui` 一行（`@pol/app-workshop/client`，工坊的界面插件，跟着设备的 `app-workshop` 起）和模块表的一项。
+- Add the `app-workshop-ui` row (`@pol/app-workshop/client`, Workshop client plugin starting alongside the device `app-workshop` row) and its module table entry.
 
 ## 0.1.23 — 2026-11-21
 
-- 加一行 `app-log-ui`（`@pol/app-log/client`，日志的界面插件，等设备那一行 `app-log` 交出 `model.log` 才起来），模块表加上它。
+- Add the `app-log-ui` row (`@pol/app-log/client`, Log client plugin starting once the device `app-log` row provides `model.log`) and register it in the module table.
 
 ## 0.1.22 — 2026-11-20
 
-- 模块表 `pageModules` 加一项 `@pol-market/tape/client`（录制的界面插件）：名册装上录制时在它旁边加界面那一行。
+- Add `@pol-market/tape/client` (Tape client plugin) to `pageModules` so installing Tape in the roster mounts its companion UI row.
 
 ## 0.1.21 — 2026-11-20
 
-- `pol-page` 的 `ui-desk` 一行的模块换成 `@pol/ui-desk/client`（桌面照 dsh 式重写以后的界面插件），模块表跟着换。
+- Switch the `ui-desk` row in `pol-page` to `@pol/ui-desk/client` (the Desk client plugin after its `dsh`-style rewrite) and update the module table accordingly.
 
 ## 0.1.20 — 2026-11-20
 
-- 模块表 `pageModules` 加一项 `@pol-market/live/client`（现场的界面插件）：名册装上现场时在它旁边加界面那一行。
+- Add `@pol-market/live/client` (Live client plugin) to `pageModules` so installing Live in the roster mounts its companion UI row.
 
 ## 0.1.19 — 2026-11-21
 
-- 模块表 `pageModules` 去掉 `@pol-market/sleep/client`：负责人 2026-11-21 定睡眠不做了（zumind 0167），它的界面插件随应用一起删掉。
+- Remove `@pol-market/sleep/client` from `pageModules`: Sleep was dropped per the maintainer's 2026-11-21 decision (zumind 0167), and its client plugin was removed along with the app.
 
 ## 0.1.18 — 2026-11-21
 
-- 模块表 `pageModules` 加一项 `@pol-market/plaza/client`（广场的界面插件）：名册装上广场时在它旁边加界面那一行。
+- Add `@pol-market/plaza/client` (Plaza client plugin) to `pageModules` so installing Plaza in the roster mounts its companion UI row.
 
 ## 0.1.17 — 2026-11-21
 
-- 模块表 `pageModules` 加一项 `@pol-market/garden/client`（园地的界面插件）：名册装上园地时在它旁边加界面那一行。
+- Add `@pol-market/garden/client` (Garden client plugin) to `pageModules` so installing Garden in the roster mounts its companion UI row.
 
 ## 0.1.16 — 2026-11-21
 
-- 模块表 `pageModules` 加一项 `@pol-market/curate/client`（策展的界面插件）：名册装上策展时在它旁边加界面那一行。
+- Add `@pol-market/curate/client` (Curate client plugin) to `pageModules` so installing Curate in the roster mounts its companion UI row.
 
 ## 0.1.15 — 2026-11-21
 
-- 加出品的界面插件一行 `app-push-ui`（`@pol/app-push/client`）和它的模块；依赖加 `@pol/app-push`。
+- Add the Publish client plugin row `app-push-ui` (`@pol/app-push/client`), its module entry, and the `@pol/app-push` dependency.
 
 ## 0.1.14 — 2026-11-21
 
-- 模块表 `pageModules` 加一项 `@pol-market/embassy/client`：大使馆照 dsh 式重写后的界面插件，随页面发布。
+- Add `@pol-market/embassy/client` to `pageModules`: Embassy's client plugin after its `dsh`-style rewrite, shipped with the page bundle.
 
 ## 0.1.13 — 2026-11-21
 
-- 模块表 `pageModules` 加一项 `@pol-market/sola/client`（Social Layer 的界面插件）：名册装上 Social Layer 时在它旁边加界面那一行。
+- Add `@pol-market/sola/client` (Social Layer client plugin) to `pageModules` so installing Social Layer in the roster mounts its companion UI row.
 
 ## 0.1.12 — 2026-11-21
 
-- 模块表 `pageModules` 加一项 `@pol-market/sleep/client`（睡眠的界面插件）：名册装上睡眠时在它旁边加界面那一行。
+- Add `@pol-market/sleep/client` (Sleep client plugin) to `pageModules` so installing Sleep in the roster mounts its companion UI row.
 
 ## 0.1.11 — 2026-11-21
 
-- 加一行 `app-passport-ui`（`@pol/app-passport/client`，护照的界面插件），模块表加同名一项：设备的 `app-passport` 交出模型以后它起来，把本子登记进 `main`。
+- Add the `app-passport-ui` row (`@pol/app-passport/client`, Passport client plugin) and its matching module table entry: once the device `app-passport` row provides its model, it starts and registers the passport booklet on `main`.
 
 ## 0.1.10 — 2026-11-21
 
-- 模块表 `pageModules` 加一项 `@pol-market/echo/client`（回声的界面插件）：名册装上回声时在它旁边加界面那一行。
+- Add `@pol-market/echo/client` (Echo client plugin) to `pageModules` so installing Echo in the roster mounts its companion UI row.
 
 ## 0.1.9 — 2026-11-21
 
-- 模块表 `pageModules` 加一项 `@pol-market/health-desk/client`（健康服务台的界面插件）：名册装上健康服务台时在它旁边加界面那一行。
+- Add `@pol-market/health-desk/client` (Health Desk client plugin) to `pageModules` so installing Health Desk in the roster mounts its companion UI row.
 
 ## 0.1.8 — 2026-11-21
 
-- `ui-identity` 一行的模块换成 `@pol/ui-identity/client`：它起身份服务，并在页面上登记没有身份时问人的那张弹纸。
+- Switch the `ui-identity` row module to `@pol/ui-identity/client`: it starts the identity service and registers the sheet that prompts the user when no identity is present on the page.
 
 ## 0.1.7 — 2026-11-21
 
-- `pol-page` 的 `ui-layout` 一行的模块换成 `@pol/ui-layout/client`（占 `root`）；加 `ui-city`、`ui-identity`（只授权 `garden/name`）、`ui-desk`、`ui-notes`（只授权 `pol/note`）四行和它们的模块（P1b）。
+- Switch the `ui-layout` row in `pol-page` to `@pol/ui-layout/client` (claiming `root`), and add `ui-city`, `ui-identity` (granted `garden/name` only), `ui-desk`, and `ui-notes` (granted `pol/note` only) along with their modules (P1b).
 
 ## 0.1.6 — 2026-11-21
 
-- 模块表 `pageModules` 加一项 `@pol-market/events/client`（活动的界面插件）：名册装上活动时在它旁边加界面那一行。
+- Add `@pol-market/events/client` (Events client plugin) to `pageModules` so installing Events in the roster mounts its companion UI row.
 
 ## 0.1.5 — 2026-11-21
 
-- 模块表 `pageModules` 加一项 `@pol-market/local/client`：在地传输照 dsh 式重写后的界面插件，随页面发布。
+- Add `@pol-market/local/client` to `pageModules`: Local Transfer's client plugin after its `dsh`-style rewrite, shipped with the page bundle.
 
 ## 0.1.4 — 2026-11-20
 
-- 模块表 `pageModules` 加一项 `@pol-market/archive/client`（档案馆的界面插件）：名册装上档案馆时在它旁边加界面那一行。
+- Add `@pol-market/archive/client` (Archive client plugin) to `pageModules` so installing Archive in the roster mounts its companion UI row.
 
 ## 0.1.3 — 2026-11-20
 
-- `pol-page` 加一行 `app-services-ui`（`@pol/app-services/client`，设置里的「服务」一节），模块表 `pageModules` 跟着加一项；它等设备那一行 `app-services` 交出模型才起来。
+- Add the `app-services-ui` row (`@pol/app-services/client`, the "Services" section in Settings) to `pol-page` and `pageModules`, starting once the device `app-services` row provides its model.
 
 ## 0.1.2 — 2026-11-20
 
-- 新出口 `@pol/bundle-page/modules`：页面带着的、pol 发布的应用的界面插件（布告栏、水钟），给模块表（P0b）。
+- Expose client plugins for Pol-published apps bundled with the page (Bulletin Board, Water Clock) via `@pol/bundle-page/modules` for the module table (P0b).
 
 ## 0.1.1 — 2026-11-20
 
-- `pol-page` 加两行，照 dsh 的名字：`ui-theme`（`@pol/ui-theme`）和 `ui-layout`（`@pol/ui-layout`）。新出口 `@pol/bundle-page/modules`：`pol-page` 各行的模块表 `pageModules`（含 `@pol/ui/modules` 的 `uiModules`），页面和测试都用它。
+- Add two `dsh`-named rows to `pol-page`: `ui-theme` (`@pol/ui-theme`) and `ui-layout` (`@pol/ui-layout`). Add export `@pol/bundle-page/modules` exposing `pageModules` (including `uiModules` from `@pol/ui/modules`) for both the web app and tests.
 
 ## 0.1.0 — 2026-11-20
 
-- 新建组合包 `pol-page`：设备页面在 `pol-device` 之上的三行，照 dsh 的名字：`ui-renderer`（`@pol/ui/renderer`，渲染器挂上根）、`locale`（`@pol/ui/locale`，语言）和 React 层 `ui`（`@pol/ui`）。由 profile `page` 叠上；不画页面的地方仍起 `device`。
+- Initial `pol-page` bundle package: the three `dsh`-named page rows layered atop `pol-device`—`ui-renderer` (`@pol/ui/renderer`, mounting the root renderer), `locale` (`@pol/ui/locale`), and the React layer `ui` (`@pol/ui`). Overlaid by the `page` profile, while headless environments continue booting `device`.

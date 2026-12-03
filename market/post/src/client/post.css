@@ -1,8 +1,3 @@
-/* `@pol-market/post` workspace styles: full-viewport `.frame` creator studio
-   putting X and Instagram front-and-center with split-screen live companion
-   preview, 4 editorial 4:5 Instagram themes (`paper`, `noir`, `sand`, `emerald`),
-   realistic X timeline preview, radial 280-weight counter, and mobile drawer. */
-
 .ps-shell {
   --ps-bg: var(--ui-raised);
   --ps-rail: var(--ui-bg);
@@ -60,9 +55,6 @@
   --ps-danger: var(--ui-danger);
 }
 
-/* The sheets this app opens are portaled to the page's layer on body (ui-kit's `.ui-portals`), outside `.ps-shell`, and
-   drawn on the city's sheet surface. Their content takes the city's tokens (@pol/ui-theme tokens.css), which follow
-   light and dark wherever they are rendered: the app's names are pointed at them inside every sheet it opens. */
 .ps-sheet {
   --ps-bg: var(--ui-raised);
   --ps-rail: var(--ui-bg);
@@ -89,7 +81,6 @@
   display: none;
 }
 
-/* Left rail */
 .ps-rail {
   width: 268px;
   flex: none;
@@ -437,7 +428,6 @@ a.ps-plat-dot:hover {
   color: var(--ps-danger);
 }
 
-/* Queue slots in left rail */
 .ps-q-head {
   display: flex;
   align-items: center;
@@ -565,7 +555,6 @@ a.ps-plat-dot:hover {
   color: var(--ps-ink);
 }
 
-/* Main stage & Adaptive Container-Query Workbench */
 .ps-stage {
   flex: 1;
   min-width: 0;
@@ -688,7 +677,6 @@ a.ps-plat-dot:hover {
   cursor: default;
 }
 
-/* Split workbench: Editor left, Companion live preview right */
 .ps-workbench {
   flex: 1;
   min-height: 0;
@@ -833,7 +821,6 @@ a.ps-plat-dot:hover {
   padding: 20px 24px 96px;
 }
 
-/* Destination selector bar */
 .ps-dest-bar {
   display: flex;
   flex-direction: column;
@@ -956,7 +943,6 @@ a.ps-plat-dot:hover {
   background: var(--ps-soft);
 }
 
-/* X formatting toolbar */
 .ps-x-toolbar {
   display: flex;
   align-items: center;
@@ -1080,7 +1066,6 @@ a.ps-plat-dot:hover {
   font-weight: 560;
 }
 
-/* Thread rows */
 .ps-t-row {
   display: grid;
   grid-template-columns: 36px minmax(0, 1fr);
@@ -1424,7 +1409,6 @@ textarea.ps-t-editor {
   font-weight: 560;
 }
 
-/* Instagram 4:5 Editorial Studio */
 .ps-ins-studio {
   max-width: 920px;
   width: 100%;
@@ -1765,7 +1749,6 @@ textarea.ps-caption-editor {
   opacity: 0.9;
 }
 
-/* Realistic X Timeline Preview */
 .ps-x-preview {
   display: flex;
   flex-direction: column;
@@ -1842,7 +1825,6 @@ textarea.ps-caption-editor {
   color: var(--ps-faint);
 }
 
-/* Connected Bluesky & Farcaster Specialized Previews */
 .ps-proto-head {
   display: flex;
   align-items: center;
@@ -1983,7 +1965,6 @@ textarea.ps-caption-editor {
   color: var(--ps-amber);
 }
 
-/* X step-by-step thread launcher sheet */
 .ps-x-launch-list {
   display: grid;
   gap: 10px;
@@ -2017,7 +1998,6 @@ textarea.ps-caption-editor {
   color: var(--ps-body);
 }
 
-/* Floating AI bar */
 .ps-ai-bar {
   position: sticky;
   bottom: 18px;
@@ -2051,7 +2031,6 @@ textarea.ps-caption-editor {
   cursor: default;
 }
 
-/* Plan calendar grid */
 .ps-cal-wrap {
   padding: 20px 24px 48px;
 }
@@ -2151,7 +2130,6 @@ textarea.ps-caption-editor {
   color: #ffffff;
 }
 
-/* Reply workspace */
 .ps-reply-card {
   border: 1px solid var(--ps-line);
   border-radius: 14px;
@@ -2180,7 +2158,6 @@ textarea.ps-caption-editor {
   color: var(--ps-ink);
 }
 
-/* Creator account connection Sheet */
 .ps-conn-tabs {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -2219,7 +2196,6 @@ textarea.ps-caption-editor {
   background: #16b364;
 }
 
-
 .ps-conn-guide {
   display: grid;
   gap: 8px;
@@ -2255,14 +2231,6 @@ textarea.ps-caption-editor {
   display: grid;
   gap: 12px;
 }
-
-
-
-
-
-
-
-
 
 .ps-conn-off {
   margin: 0 0 4px;
@@ -2499,8 +2467,6 @@ textarea.ps-caption-editor {
   margin-bottom: 12px;
 }
 
-/* On the sheet's surface the chosen tab and the chosen half of a segmented control are tinted with the accent, so
-   they read as chosen in light and in dark alike. */
 .ps-sheet .ps-conn-tab.on,
 .ps-sheet .ps-seg-btn.on {
   background: color-mix(in srgb, var(--ui-accent) 14%, var(--ui-raised));

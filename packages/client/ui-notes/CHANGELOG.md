@@ -1,68 +1,68 @@
 # @pol/ui-notes
 
-这个包自己管版本（semver），和别的包无关。
+This package manages its own semver independently of other packages.
 
 ## 0.1.14 — 2026-11-25
 
-- 重设计 `MissingPage`：移除左上角伪应用图标顶栏与白底卡片框，改为纸面底色上的单焦点居中画布（独立路径胶囊、人话标题与说明、按来源上下文展示「返回上一页 / 返回桌面 / 前往工坊」动作），并更新屏幕快照。
+- Redesign `MissingPage`: remove the pseudo-app-icon top bar and white card border in favor of a single-focus centered canvas on the paper background (standalone path pill, plain-language heading and explanation, and context-aware "Go back / Back to Desk / Open Workshop" actions), and update screen snapshots.
 
 ## 0.1.13 — 2026-11-25
 
-- 缺失页与默认应用等待页移除「正在打开…」裸文字，改为 `<PageSkeleton>` 静默骨架与 `<EmptyState>` 居中状态卡片，并更新屏幕快照。
+- Replace bare "Opening…" text on missing pages and default-app wait screens with `<PageSkeleton>` and centered `<EmptyState>`, updating screen snapshots.
 
 ## 0.1.12 — 2026-11-25
 
-- `MissingPage` 与 `appWait` 兼容仅携带应用 `id` 的未安装深度链接（`/app/<ID>/…`）作为无工坊时的回退视图。
+- Support uninstalled deep links carrying only an app `id` (`/app/<ID>/…`) in `MissingPage` and `appWait` as the fallback view when Workshop is absent.
 
 ## 0.1.11 — 2026-11-24
 
-- 从 `@layer` 声明中移除已退休的 `v02` 层。
+- Remove the retired `v02` layer from `@layer` declarations.
 
 ## 0.1.10 — 2026-11-24
 
-- 新增纯投影单元 `notesUnit`，替换过渡期 `sliceUnit` 并补充 `checkUnit` 顺序无关性测试。
+- Add the pure projection unit `notesUnit` to replace transitional `sliceUnit` usage, with `checkUnit` order-independence unit tests.
 
 ## 0.1.9 — 2026-11-24
 
-- 便条列表改由 `ctx.projections.register` 与身份切换事件驱动，移除直接 `store.watch`。
+- Drive the notes list via `ctx.projections.register` and identity-change events, removing direct `store.watch` listeners.
 
 ## 0.1.8 — 2026-11-24
 
-- 语言、词典与权限文案改从 `@pol/locale` 引入；行为不变。
+- Import locale helpers, dictionaries, and permission copy from `@pol/locale`; no behavioral changes.
 
 ## 0.1.7 — 2026-11-24
 
-- 改从 `@pol/contract/routes` 和 `@pol/ui/helpers` 引入常量与纯函数，不再引用 `@pol/ui-layout` 或 `@pol/ui-city` 代码；行为不变。
+- Import constants and pure helpers from `@pol/contract/routes` and `@pol/ui/helpers` instead of referencing `@pol/ui-layout` or `@pol/ui-city` code; no behavioral changes.
 
 ## 0.1.6 — 2026-11-24
 
-- 从 `@pol/contract/market` 引入 `appId`，不再引用设备内核代码；行为不变。
+- Import `appId` from `@pol/contract/market` instead of referencing device kernel code; no behavioral changes.
 
 ## 0.1.5 — 2026-11-22
 
-- 界面插件的测试改用新包 `@pol/page-testing` 的 `framed`（原来是 `@pol/ui-layout/testing`），写进 `devDependencies`；只改测试。
+- Switch client plugin tests to `framed` from the new `@pol/page-testing` package (previously `@pol/ui-layout/testing`) and add it to `devDependencies`; test-only change.
 
 ## 0.1.4 — 2026-11-21
 
-- 便条上那个词的注释改指 `@pol/ui-city` 的 `city.css`。
+- Point the status-badge comment on note rows to `city.css` in `@pol/ui-city`.
 
 ## 0.1.3 — 2026-11-21
 
-- 日志一行一条的列表（`ul.records`）的样式搬进 `src/notes.css`，由 `notes-page.tsx` 引入，层叠层 `parts`；原来在 `apps/web` 的 `style.css`。
+- Move styles for the single-row note list (`ul.records`) into `src/notes.css` (`parts` layer, imported by `notes-page.tsx`; previously in `style.css` of `apps/web`).
 
 ## 0.1.2 — 2026-11-21
 
-- 日志和找不到的页的按钮是设计的 `.btn`、`.acts`：两页引入 `@pol/ui-kit/kiln.css`。
+- Import `@pol/ui-kit/kiln.css` in both Notes and MissingPage for `.btn` and `.acts` design styles.
 
 ## 0.1.1 — 2026-11-21
 
-- 照 dsh 式重写（P2）：日志（`/notes`）和找不到的页（`shell.missing`：找不到这一页、旧版的地址、还没装的旧应用）是只拿 props 的组件（`notes-page.tsx`、`missing-page.tsx`），经 `ctx.slots.register` 登记进 `main`，不再经过渡组件 `@pol/ui/dom-page`，包里没有手写 DOM；豁免表里这个包的一行删掉。
-- 日志的模型（`notes.ts` 的 `notesModel`）：便条的列表是一个源，读只读本机（这一行只授权 `pol/note`，`ctx.store.watch` 只看这一种），一次只跑一趟读，中途又变了就读完再读一趟，没变的部分保持同一个引用；写一条是动作，断网照样写，没送到的标「未发送」，城不收的标「被拒绝」，写不成的话说在框下面（经 `withSaid` 换成本人的语言）。写了一半的字放在登记时声明的 `store` 里（`draft.ts`），离开这一页再回来还在。没有身份时照旧回桌面。
-- 旧应用地址上的等待做成源（`missing.ts` 的 `appWait`）：地址说的是哪个应用、装着没有、还会不会自己来（城的默认应用，本机还没装过任何默认应用）、等够 `APP_WAIT_MS` 没有；定时器在行的 `apply` 旁边，不在组件里。从每次换页到这个地址起算（原来每次重画都重新起算）。应用装上以后由布局换成它自己的页。
-- 页的顶栏用部件库的 `@pol/ui-kit/page-bar`。有意改了的样子：栏尾城的标记和正文顶上城的那一行暂时空着，等 `ui-city` 合进来再换成它的工厂 `city.bar`、`city.line`（`ShellPage` 的 `bar`、`line`，各一行；不抄 `ui-city` 的代码）；按钮写明 `type="button"`；写的框有名字（`aria-label`），便条的正文按内容定方向（`dir="auto"`）；列表和「暂无记录」不再靠 `hidden` 藏，读完之前两样都不画。每一屏的快照在 `test/screens/`，改动一起提交。
-- 删掉：`listNotes` 和它的测试、`missing.ts` 里手写的三页和借给它们的 `Kit`、对 `@pol/ui-city/chrome` 的引用。新依赖 `@pol/app-kit`、`@pol/ui-kit`、`react`。
-- 测试：模型（真设备的存储上：读、写、断网标出没送到、别处写的自己出现、没有身份）、等待（不会自己来的当场说没装、默认应用等 `APP_WAIT_MS`、每次换页重新等、装上了、停下以后不留东西）、组件（假的源）、每一屏的快照、行经布局的框架起来和卸掉；经装载器起 `page` profile 的组合测试在 `apps/cli/test/notes.test.tsx`。
+- Rewrite in `dsh` style (P2): implement Notes (`/notes`) and the fallback page (`shell.missing` for unknown paths, legacy V0.2 URLs, and uninstalled legacy apps) as pure props-driven components (`notes-page.tsx`, `missing-page.tsx`) registered on `main` via `ctx.slots.register`, dropping `@pol/ui/dom-page`, all imperative DOM code, and this package's exemption entry.
+- Notes model (`notesModel` in `notes.ts`): expose the notes list as a local-only source (scoped solely to `pol/note` via `ctx.store.watch`), serializing reads so concurrent mutations queue at most one follow-up pass while preserving unchanged object references; writing a note works offline, badging unsent items as "Unsent" and city rejections as "Rejected", and surfacing localized errors via `withSaid` beneath the input. Persist in-progress draft text in the registration `store` (`draft.ts`) across navigation, and redirect to Desk when signed out.
+- Model waiting on uninstalled app routes as a source (`appWait` in `missing.ts`): track target app, installation status, whether it may still auto-install (a city default app when defaults have not yet run locally), and whether `APP_WAIT_MS` has elapsed, keeping timers alongside `apply` rather than inside React components and resetting only on route changes rather than every re-render. Automatically hand off to the app's own page once installed.
+- Render page headers with `@pol/ui-kit/page-bar`. Intentional markup updates (committed alongside `test/screens/`): leave trailing city badge and status line slots empty until `ui-city` lands `city.bar` and `city.line`; add explicit `type="button"` on buttons, `aria-label` on the note input, and `dir="auto"` on note bodies; and omit both the list and "No records yet" until the initial read completes instead of toggling `hidden`.
+- Delete `listNotes` and its tests, the three imperative DOM pages and `Kit` helper in `missing.ts`, and `@pol/ui-city/chrome` imports; add `@pol/app-kit`, `@pol/ui-kit`, and `react`.
+- Add tests covering the model (live device store reads, writes, offline unsent state, external writes, signed-out state), `appWait` (immediate missing state for non-default apps, `APP_WAIT_MS` timeout for defaults, route-change reset, installation handoff, clean disposal), mock-source components, screen snapshots, layout mount/unmount, and full `page`-profile integration (`apps/cli/test/notes.test.tsx`).
 
 ## 0.1.0 — 2026-11-20
 
-- 新包。行 `ui-notes`（授权只有 `pol/note` 一种记录）。从 `apps/web` 原样搬来、这一期不重写的手写 DOM：日志（`/notes`，原 `main.ts` 的 `notes` 和 `notes.ts`；正在写的字记在插件里，不是模块变量）；找不到的页、旧版的地址、还没装的应用（`missing.ts`，原 `shell/pages.ts`），作为 `main` 里的 `shell.missing` 一项，`ctx.layout` 答不出一个地址时画它。经 `@pol/ui/dom-page` 登记。测试跟着搬；「从旧地址去工坊、装好了回去」的那条随 `cameForApp` 搬到 `@pol/ui`。
+- Initial package (`ui-notes` row, granted only `pol/note`). Lift the existing imperative DOM views unchanged from `apps/web`: Notes (`/notes`, formerly `notes` in `main.ts` and `notes.ts`, storing draft text on the plugin instance rather than module state) and the fallback view for unknown routes, legacy URLs, and uninstalled apps (`missing.ts`, formerly `shell/pages.ts`), registered as `shell.missing` on `main` via `@pol/ui/dom-page` whenever `ctx.layout` has no matching route. Migrate accompanying tests (moving the Workshop round-trip install redirect test alongside `cameForApp` to `@pol/ui`).

@@ -1,19 +1,19 @@
 # @pol/names
 
-这个包自己管版本（semver），和别的包无关。
+This package follows independent semver versioning.
 
 ## 0.1.3 — 2026-11-24
 
-- 移除 `readV02` 调用：回退路径 `readCardbook` 与 `namesUnit` 共用纯函数 `foldCardbook`（基于 `v02FromHeld`）。
+- Remove `readV02` calls so both the `readCardbook` fallback path and `namesUnit` share the pure `foldCardbook` function (backed by `v02FromHeld`).
 
 ## 0.1.2 — 2026-11-24
 
-- 新增纯投影单元 `namesUnit`，直接折叠名片与旧版链接，替换过渡期 `sliceUnit` 并补充 `checkUnit` 顺序无关性测试。
+- Add pure projection unit `namesUnit` to fold profile cards and legacy links directly, replacing the transitional `sliceUnit` and adding `checkUnit` order-independence tests.
 
 ## 0.1.1 — 2026-11-24
 
-- 名字表刷新改由 `ctx.projections.register` 驱动，移除直接 `store.watch`。
+- Drive name table refreshes via `ctx.projections.register`, removing direct `store.watch` subscriptions.
 
 ## 0.1.0 — 2026-11-24
 
-- 新包（决策 0171）：从 `@pol/device` 移出 `NameService`（`ctx.names`，行 id 保持 `names`），由 `@pol/bundle-device` 默认安装，纯搬，行为不变。
+- Initial package (zumind 0171): extract `NameService` (`ctx.names`, row id `names`) out of `@pol/device` as a default-installed plugin in `@pol/bundle-device` with no behavioral changes.

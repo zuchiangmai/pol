@@ -1,66 +1,66 @@
-# 在地传输
+# Local
 
 ## 0.1.14 — 2026-11-26
 
-- 清理发送文字门户弹纸对 `.v02` 遗留类名的依赖，改用 `@pol/ui-kit` `Button`、`Textarea` 与 `.ld-sheet-acts` 自包含样式。
+- Remove legacy `.v02` class dependencies from the send-text portal sheet in favor of `@pol/ui-kit` `Button`, `Textarea`, and self-contained `.ld-sheet-acts` styles.
 
 ## 0.1.13 — 2026-11-25
 
-- 修复访客状态点击入口误跳旧版失效地址 `/me` 的问题，统一改为直达 `/new`（「注册」）与 `/receive`（「登录」）。
+- Point guest sign-in actions directly to `/new` ("Sign up") and `/receive` ("Log in") instead of the retired `/me` route.
 
 ## 0.1.12 — 2026-11-25
 
-- 顶栏左上角接入壳层 `city.switcher` 灵动应用切换器（保留原返回键作为无壳层回退）。
+- Adopt the shell `city.switcher` app switcher in the top-left bar while keeping the back button as a shell-less fallback.
 
 ## 0.1.11 — 2026-11-24
 
-- 语言、词典与权限文案改从 `@pol/locale` 引入；行为不变。
+- Import locale, dictionary, and permission copy from `@pol/locale`; behavior unchanged.
 
 ## 0.1.10 — 2026-11-22
 
-- 界面插件的测试改用新包 `@pol/page-testing` 的 `framed`（原来是 `@pol/ui-layout/testing`），写进 `devDependencies`；只改测试。
+- Switch client plugin tests to `framed` from `@pol/page-testing` (replacing `@pol/ui-layout/testing`) in `devDependencies`; test-only change.
 
 ## 0.1.9 — 2026-11-22
 
-- `package.json` 列出代码里用到、原来没写的包：`@pol/device`、`@pol/ui`、`@pol/ui-kit`、`cordis`、`react`。只是补写，装的东西不变（都由别的包带着装上）。
+- Declare direct dependencies previously omitted from `package.json`: `@pol/device`, `@pol/ui`, `@pol/ui-kit`, `cordis`, and `react`. Resolved packages are unchanged.
 
 ## 0.1.8 — 2026-11-21
 
-- 页面画工坊设计的 `.btn`（和 `.field` 里的输入框等），由页面引入 `@pol/ui-kit/kiln.css`（原来在 `apps/web` 的 `kiln.css`，每一页都有）。
+- Import `@pol/ui-kit/kiln.css` for `.btn` and `.field` input styles instead of relying on global `kiln.css` in `apps/web`.
 
 ## 0.1.7 — 2026-11-21
 
-- 声明自己的记录类型（`src/types.ts`，zumind 0168）。
+- Declare package-owned record types (`src/types.ts`, zumind 0168).
 
 ## 0.1.6 — 2026-11-20
 
-- 照 dsh 式重写成两面的包：模型（`src/model.ts`、`src/history.ts`：收发记录是源 `history`，动作 `note`、`open`）和界面插件（`src/client/`，登记进 `main`，键 `local`）。页面是只拿 props 的 `.tsx`；挂上同网、口令和定位、读挑的文件、存收到的文件、复制都在插件的 `apply` 里（`src/client/nearby.ts`），交给页面一个源 `nearby` 和几个动作；写文字的弹纸改用部件库的 `Sheet`。删掉 `definePage` 数据页。每一屏的 HTML 和原来逐字相同（`test/screens/`）。
-- 页面开着时有人刚解开身份，页面就挂上同网，不用再开一次。
+- Rewrite as a dual-surface dsh package: domain model (`src/model.ts`, `src/history.ts` with `history` source and `note`/`open` actions) and client plugin (`src/client/`, registered in `main` under key `local`). Keep the page component pure props-only `.tsx`; move nearby-session attachment, PIN and geolocation, file reading/saving, and clipboard handling into plugin `apply` (`src/client/nearby.ts`) exposing a `nearby` source and actions; replace the text-input sheet with UI kit `Sheet`, and remove the `definePage` data page. Rendered HTML matches pre-migration output character for character (`test/screens/`).
+- Automatically attach to the nearby network as soon as an identity is unlocked while the page is open, without requiring a reopen.
 
 ## 0.1.5 — 2026-11-20
 
-- 改用 `ctx.views`：pol 原来的插槽服务改名 `views`。按旧版 pol 打的包新版 pol 不再运行，要用这一版。
+- Migrate to `ctx.views` after Pol renamed its slot service to `views`. Requires the updated Pol runtime.
 
 ## 0.1.4 — 2026-11-20
 
-- 应用报出的错误改由看的人的语言说：开发者的句子（英文、提到记录类型的）换成产品用语，同一句在各语言里都有译文。
+- Localize user-facing error messages: replace developer-oriented English strings and raw record-type references with translated product copy across all supported languages.
 
 ## 0.1.3 — 2026-11-19
 
-- 能收发了：`api.open` 打开设备的同网（`ctx.near`，可选），照 V0.2 的 `near.open("take", { topic: "local", … })`，附近的人、收到的、发送都接到 V0.2 的界面上。授权多一项 `near.topics: ["local"]`。设备没有同网时照旧抛错，界面说「同网服务未开启」。
-- 简介回到 V0.2 的原句「向附近的设备发送文件和文字，端到端加密」。
-- 不画视图的页面：设备有同网时不再说「现在还不能收发」，改为列出这台设备收发过的（收到的、发出的）。
+- Enable live transfers: `api.open` attaches to the optional device nearby transport (`ctx.near`) via `near.open("take", { topic: "local", ... })`, wiring nearby peers, incoming items, and sending to the V0.2 UI. Add `near.topics: ["local"]` permission; throw and display "Nearby service unavailable" when `ctx.near` is absent.
+- Restore the V0.2 description: "Send files and text to nearby devices, end-to-end encrypted".
+- On non-view tree pages, list past sent and received transfers when `ctx.near` is available instead of showing "Transfers not yet available".
 
 ## 0.1.2 — 2026-11-19
 
-- 能画视图的页面上，在地传输是 V0.2 的界面：标题、四位口令、谁看得到你，附近的人（每人「文件」「文字」两个键），下面是已接收。没有身份时是「欢迎」和新建身份、登录已有账号两个键，都去身份页。
-- 收发过的东西记在本机（`ctx.data` 的 `local/history`，最多 200 条）：谁、什么时候、走的哪条路、文件名和大小、文字的内容；下次打开，已接收里还在。文件本身只留在收到它的那一页里，和 V0.2 一样。
-- 还没有的：附近设备之间的传输（`api.open`：找附近的人、端到端加密的通道、发送）。它抛出说明缺什么的错；界面照 V0.2 没有同网服务时的样子说「同网服务未开启」。
+- Render the V0.2 Local UI when view rendering is available: title, 4-digit PIN, visibility selector, nearby peers (each with "File" and "Text" buttons), and received items below; show a welcome prompt with "Create identity" and "Log in" buttons linking to identity setup when signed out.
+- Persist transfer history locally (`local/history` in `ctx.data`, up to 200 entries: peer, timestamp, transport path, file name/size, or text content) across sessions while keeping raw file blobs scoped to the receiving page session as in V0.2.
+- Device-to-device transport (`api.open`: discovery, end-to-end encrypted channel, sending) is not yet wired and throws a descriptive error so the UI renders "Nearby service unavailable" as in V0.2.
 
 ## 0.1.1 — 2026-11-19
 
-- 磁贴换成这个应用在 V0.2 的图和底色（清单的 `icon` 写图的名字）。
+- Restore the V0.2 tile icon and background color (`icon` in the manifest).
 
 ## 0.1.0
 
-- 新建：只画出页面（附近的设备、发送、收到的）。发送要等设备直连，按钮不可点。
+- Initial release: static UI skeleton (nearby devices, send controls, received list) with send actions disabled pending direct peer transport.

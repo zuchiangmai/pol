@@ -1,15 +1,3 @@
-/* The city's design variables, one set for every page (ADR 0007 step 3), light and dark: the system's scheme, unless
-   <html data-theme> says light or dark. Three sets of names for one palette: the city's (--ui-*, what new parts use),
-   the workshop design's (--bg, --ink, --muted …, apps/web/design/kiln-ui.html, which the pages written after it read)
-   and the shell's (--fg, and --bg, --muted, --line, --accent pointed at the city's), with the page's colour scheme and
-   font. The row ui-theme puts them on the page (index.ts); a package whose parts read them imports this file too
-   (@pol/ui-theme/tokens.css), and the page has it once.
-
-   The page's own styles are in cascade layers, in this order: these variables (tokens); the element defaults every
-   page stands on (base, @pol/ui-layout); V0.2's element defaults inside its box (v02, @pol/ui v02); the parts several
-   pages draw (parts: @pol/ui-kit kiln.css and page-bar.css, @pol/ui-layout shell.css, …). A package's own rules are in
-   no layer, so they win over all of these whatever order the sheets arrive in. Every sheet with a layer names the
-   order first, so the first of them to arrive fixes it (docs/前端质量标准.md 27). */
 @layer tokens, base, parts;
 
 @layer tokens {
@@ -111,7 +99,6 @@
     --ui-shadow-3: 0 24px 64px rgb(0 0 0 / 60%);
   }
 
-  /* The workshop design's names (kiln). */
   :root {
     --bg: #f7f6f2;
     --raised: #ffffff;
@@ -189,10 +176,9 @@
     color-scheme: dark;
   }
 
-  /* The shell's names, and the page's colour scheme and font. */
   :root {
     color-scheme: light dark;
-    /* The city's variables (above), light and dark, under the names the shell's pages use. */
+
     --fg: var(--ui-ink);
     --bg: var(--ui-bg);
     --muted: var(--ui-muted);

@@ -1,200 +1,200 @@
-# 园地
+# Garden
 
 ## 0.1.45 — 2026-11-26
 
-- 访客页 `/@<DID>`（档案馆里「你的花园」「花园」去的地址）：这个人发布了花园，就换成他名下的 `/@名字`；是这台设备上的本人、还没有花园，换成花园的首页 `/garden`，看很多人的花园（负责人 2026-11-26：「如果我的花园没有建立，直接进入花园的首页，能看很多人的花园」）。换的是同一条历史（布局的 `go` 带 `replace`），返回不会再回到这个地址；别人没有花园时照旧写「未找到花园」。城里的花园还没读到这台设备上时先画骨架。判断写在 `read.tsx` 的 `leadOf`。
+- Visitor route `/@<DID>` (linked from "Your Garden" / "Garden" in Archive): if that person has published a garden, redirects to their `/@<name>`; if it is the current device owner and they have not set up a garden yet, redirects to `/garden` so they can browse everyone's gardens (maintainer decision 2026-11-26). Uses `go` with `replace` so Back does not loop through `/@<DID>`; visitors without a garden still see "Garden not found". Renders a skeleton while city garden records have not finished loading on this device. Routing logic lives in `leadOf` in `read.tsx`.
 
 ## 0.1.44 — 2026-11-26
 
-- 拆分本机文件等待态与后台非阻塞 `ctx.garden.mine()` 查询，移除首屏及 `publish`、`unpublish`、`reshow`、`uploadSite`、`open` 对 `slice.settled()` 和主机响应的阻塞等待，补充死主机全流程测试。
+- Split local file readiness from background non-blocking `ctx.garden.mine()` queries, removing blocking waits on `slice.settled()` and host responses from initial render as well as `publish`, `unpublish`, `reshow`, `uploadSite`, and `open`; added end-to-end dead-host tests.
 
 ## 0.1.43 — 2026-11-26
 
-- 清理发布名片取名框、历史版本弹纸与链接/视频表单弹纸对 `.v02` 遗留类名的依赖，补齐 `.id-addr-in` 与 `.dr-*` 自包含样式。
+- Removed legacy `.v02` class dependencies from the publish card handle input, version history sheet, and link/video form sheets, adding self-contained `.id-addr-in` and `.dr-*` styles.
 
 ## 0.1.42 — 2026-11-25
 
-- 打通花园真正的本地优先零等待渲染：移除展厅快照对主机空间检查（`word.checked` / `garden.mine`）的首屏门禁，本地记录就绪即刻上屏并在后台异步回填配额；`/@名字`（`open`）优先从本机已持有的 `garden/name` 与 `site/*` 记录零网络返回，仅在本机未命中时请求主机。
+- Enabled true local-first zero-wait rendering: removed the gallery snapshot's initial gate on host quota checks (`word.checked` / `garden.mine`) so local records render immediately while quota fills asynchronously in the background; `/@<name>` (`open`) resolves directly from local `garden/name` and `site/*` records with zero network round-trips whenever present locally, falling back to the host only on a cache miss.
 
 ## 0.1.41 — 2026-11-25
 
-- 展厅顶栏左上角接入壳层 `city.switcher` 灵动应用切换器（保留原返回键作为无壳层回退），支持一键回桌面或直切其他应用。
+- Wired the shell `city.switcher` app switcher into the top-left of the gallery header (keeping the back button as a shell-less fallback) for one-tap return to the desk or switching to other apps.
 
 ## 0.1.40 — 2026-11-25
 
-- 展厅第一格改为「我的花园」入口：未创建时显示极简虚线 `＋` 框，有草稿时显示草稿摘要卡，已发布时置顶自己的实时网页预览（并在其余展位去重）与直达 `/@名字` 的 `↗` 快捷入口；顶栏同步去掉重复按钮，精简为 `‹ 花园` 与 `搜索…`。
-- 统一「我的花园」工作台顶栏：写作与独立网页共用居中分段切换 `写作 ｜ 网页`，当前公开版本一侧以 6px 绿点标示；切换模式发布时在发布名片纸内温和提示历史版本保留。
-- 独立网页工作台新增桌面/手机预览切换，并将内置 AI 协作建站提示词与 7 工具一键唤起升格为主卡片（同步更新提示词以支持 `.zip` 压缩包交付）。
+- Turned the first gallery slot into a "My Garden" entry card: renders a minimal dashed `+` card when uncreated, a draft summary card when a draft exists, or a pinned live preview of the user's published site (deduplicated from remaining slots) with a quick `↗` link to `/@<name>`; simplified the top bar to `‹ Garden` and `Search...`.
+- Unified the "My Garden" studio top bar: writing and standalone web modes share a centered `Write | Web` segmented control with a 6px green dot marking the currently live mode, plus a gentle note in the publish sheet that switching modes preserves version history.
+- Added desktop/mobile preview switching in the standalone web studio and promoted the built-in AI site-builder prompt and 7-tool launcher to a primary card (updated prompt to cover `.zip` archive delivery).
 
 ## 0.1.39 — 2026-11-25
 
-- 花园展厅（`/garden`）与访客阅读页（`/@名字`）移除「打开中…」裸文字，分别改为三列画廊骨架 `<PageSkeleton variant="gallery">` 与极简信纸骨架 `<PageSkeleton variant="reader">`，同步更新屏幕快照。
+- Replaced bare "Opening..." text on the gallery (`/garden`) and visitor reader (`/@<name>`) with `<PageSkeleton variant="gallery">` (3-column gallery skeleton) and `<PageSkeleton variant="reader">` (letterhead skeleton), updating screen snapshots.
 
 ## 0.1.38 — 2026-11-25
 
-- 在展框卡片按下时（`onPointerDown`）即激活逛展态，避开外层路由捕获阶段提前卸载展厅导致 `/@名字` 底部逛展条未激活的问题。
+- Activated gallery-browsing state on `onPointerDown` of exhibit cards so outer route capture unmounting the gallery early no longer prevents the bottom exhibit bar from appearing on `/@<name>`.
 
 ## 0.1.37 — 2026-11-25
 
-- 修复旧版沙箱模型热升级期间 `g.exhibits` 尚未就绪导致的瞬时报错；修复 `/garden` 重渲染重置逛展态导致 `/@名字` 底部逛展条不显示的问题；优化 390px 窄屏搜索框占位文案与弹性宽度。
+- Fixed transient errors when `g.exhibits` is not yet populated during sandbox model hot-upgrades; fixed `/garden` re-renders resetting exhibit-browsing state and hiding the bottom bar on `/@<name>`; refined search placeholder copy and flexible width on 390px viewports.
 
 ## 0.1.36 — 2026-11-25
 
-- 重做花园前端体验：`/garden` 改为三列预加载个人网页展厅（只挂已发布网页，零悬停位移，支持点入 `/@名字` 轻逛展条与左右键切换）；写作台重构为无侧边栏极简信纸编辑器（三元素顶栏、外壳与纸张色彩隔离、就地名片报头编辑 `site/card`、细线横向子页签、统一发布/分享白底二维码名片纸与存储配额展示，移除强制引导遮罩与前置二选一）。
-- 放开已取 `@名字` 的非居民访客发布花园（沿用主机 10 MB 访客额度，全部挂入展厅）。
-- 接通独立静态网页上传（支持单 HTML、文件夹与 `.zip` 解压、本地与历史版本沙箱实时预览），写入 `ctx.files`（授权扩展至 `*/*`）并签名 `site/index` (`kind: "static"`) 对接主机 `/.well-known/pol-garden/site/<name>/`。
-- 修复 `/@name?v=<cid>` 历史版本查看与未知/离线花园页返回入口。
+- Redesigned the Garden frontend: `/garden` is now a 3-column preloaded personal site gallery (published sites only, zero hover shift, bottom browse bar and Left/Right arrow navigation inside `/@<name>`); rebuilt the writing studio as a sidebar-free letterhead editor (three-item top bar, shell/paper surface separation, inline `site/card` masthead editing, hairline horizontal subpage tabs, unified white QR card sheet for publish/share with storage quota display, and no forced onboarding overlay or upfront mode fork).
+- Allowed non-resident visitors who have claimed an `@<name>` handle to publish gardens (using the host's 10 MB visitor quota and appearing in the gallery).
+- Connected standalone static site uploads (single HTML, folder, or `.zip` extraction, with live sandboxed previews for local and historical versions), storing files via `ctx.files` (`*/*` grant) and signing `site/index` (`kind: "static"`) served from `/.well-known/pol-garden/site/<name>/`.
+- Fixed `/@name?v=<cid>` historical version viewing and the back action on unknown/offline garden pages.
 
 ## 0.1.35 — 2026-11-24
 
-- 从 `src/site.ts` 拆出常量、读模型类型与结构比较辅助函数至 `src/site-helpers.ts`，行为与公开导出不变。
+- Extracted constants, read-model types, and structural equality helpers from `src/site.ts` into `src/site-helpers.ts`; behavior and public exports unchanged.
 
 ## 0.1.34 — 2026-11-24
 
-- 将 2,627 行的超长单文件 `client/editor.tsx` 按职责拆分为 7 个模块：`editor.tsx`（主壳）、`editor-meta.tsx`（元数据/类型/封面）、`editor-ops.ts`（草稿变换动作）、`editor-text.tsx`（块容器与富文本编辑）、`editor-menus.tsx`（斜杠菜单/工具条/样式面板）、`editor-blocks.tsx`（图片/视频/书签/表格/证明块）与 `editor-contents.tsx`（侧边目录树与页菜单），画面、导出与行为不变。
+- Split the 2,627-line `client/editor.tsx` into 7 focused modules: `editor.tsx` (shell), `editor-meta.tsx` (metadata/kind/cover), `editor-ops.ts` (draft mutation helpers), `editor-text.tsx` (block container and rich-text editing), `editor-menus.tsx` (slash menu, toolbar, and style panel), `editor-blocks.tsx` (image/video/bookmark/table/attestation blocks), and `editor-contents.tsx` (sidebar outline and page menu); UI, exports, and behavior unchanged.
 
 ## 0.1.33 — 2026-11-24
 
-- 清除 Biome React 规则豁免（补齐 hook 依赖、移除数组下标 key、避免组件内定义嵌套组件/钩子），画面与行为不变。
+- Resolved all Biome React rule suppressions (completed hook dependency arrays, removed array-index keys, and lifted nested component/hook definitions); UI and behavior unchanged.
 
 ## 0.1.32 — 2026-11-24
 
-- 将 `site.ts` 迁到纯投影单元 `gardenUnit`（`src/units.ts`）与 `derive()`，移除 `sliceUnit` 过渡刷新并补充 `checkUnit` 顺序无关性测试。
+- Migrated `site.ts` to the pure projection unit `gardenUnit` (`src/units.ts`) and `derive()`, removing the transitional `sliceUnit` refresh and adding `checkUnit` order-independence tests.
 
 ## 0.1.31 — 2026-11-24
 
-- 清理 `draft`、`site` 与编辑器客户端中的存量 `as unknown` 强转，改用显式类型缩窄。
+- Replaced remaining `as unknown` casts in `draft`, `site`, and the editor client with explicit type narrowing.
 
 ## 0.1.30 — 2026-11-24
 
-- `site.ts` 改经 `ctx.projections.register(sliceUnit(...))` 与 `ctx.city.source` 驱动刷新，移除通配 `ctx.store.watch({})`。
+- Updated `site.ts` to refresh via `ctx.projections.register(sliceUnit(...))` and `ctx.city.source`, removing wildcard `ctx.store.watch({})`.
 
 ## 0.1.29 — 2026-11-24
 
-- 语言、词典与权限文案改从 `@pol/locale` 引入；行为不变。
+- Imported locale, dictionary, and permission copy from `@pol/locale`; no behavior change.
 
 ## 0.1.28 — 2026-11-24
 
-- 改从 `@pol/qr` 引入二维码生成；行为不变。
+- Imported QR code generation from `@pol/qr`; no behavior change.
 
 ## 0.1.27 — 2026-11-22
 
-- 界面插件的测试改用新包 `@pol/page-testing` 的 `framed`（原来是 `@pol/ui-layout/testing`），写进 `devDependencies`；只改测试。
+- Switched UI plugin tests to `framed` from `@pol/page-testing` (replacing `@pol/ui-layout/testing`) in `devDependencies`; test-only change.
 
 ## 0.1.26 — 2026-11-22
 
-- 访客页去掉顶上那一条（网站名和回城的「城」）：整页只有这个人的网站，没填网站名时也不再显示「花园」。屏幕对照可以用 KEEP_SCREENS=1 重写。
+- Removed the top header bar (site title and "City" back link) on visitor pages so the entire viewport belongs to the author's site and untitled sites no longer fall back to "Garden". Screen snapshots can be regenerated with `KEEP_SCREENS=1`.
 
 ## 0.1.25 — 2026-11-22
 
-- `package.json` 列出代码里用到、原来没写的包：`@pol/device`、`@pol/ui`、`@pol/ui-kit`、`@pol/zu`、`cordis`、`lucide-react`、`react`、`react-dom`。只是补写，装的东西不变（都由别的包带着装上）。
-- 列出 `react` 以后，Biome 照它对这个包打开 React 的规则，现有 30 处不合（effect 的依赖写得不全或多写、用下标当 key 这一类）。改完之前，`biome.json` 先对这个包不开这组规则（和列出之前一样）；改完一个，从那一条里删一个。
+- Listed previously undeclared direct dependencies in `package.json`: `@pol/device`, `@pol/ui`, `@pol/ui-kit`, `@pol/zu`, `cordis`, `lucide-react`, `react`, and `react-dom`. Install graph unchanged.
+- Temporarily disabled Biome's auto-enabled React rules for this package in `biome.json` across the 30 pre-existing lint sites (incomplete/extra effect dependencies, index keys, etc.), to be removed incrementally as each violation is fixed.
 
 ## 0.1.24 — 2026-11-22
 
-- 只有自己还没送到本城的文件变了才重读：别人的图片、档案馆取来的转写稿不再让花园重读。
+- Restricted file-change reloads to own unsent local files so other people's images or transcripts fetched by Archive no longer trigger Garden reloads.
 
 ## 0.1.23 — 2026-11-21
 
-- 屏幕对照跟上城的新样子：记录上的「未发送」「正在发送」前面多了城的小路标（`@pol/ui-kit` 的 `Unsent`）。
+- Updated screen snapshots for the new `Unsent` badge icon from `@pol/ui-kit` preceding "Unsent" / "Sending" labels.
 
 ## 0.1.22 — 2026-11-21
 
-- 读者页填的位置跟着改名：`shell.person` → `garden.reader`（`@pol/garden` 的界面插件留的位置）。
+- Renamed the reader slot filled by visitor pages from `shell.person` to `garden.reader` (owned by the `@pol/garden` UI plugin).
 
 ## 0.1.21 — 2026-11-21
 
-- 测试：居民的页 `/@名字` 和它留给读者页的位置 `shell.person` 现在由 `@pol/garden` 的界面插件登记，测试带上它（开发依赖加 `@pol/garden`）。
+- Test: resident `/@<name>` routes and the `shell.person` reader slot are now registered by the `@pol/garden` UI plugin; added `@pol/garden` to `devDependencies` for tests.
 
 ## 0.1.20 — 2026-11-21
 
-- 「园地」改名为「花园」（负责人 2026-11-21：「园地应用，改名为：花园」）：界面上的字、说明和注释都改了。
+- Renamed the app to "Garden" (maintainer decision 2026-11-21): updated UI copy, descriptions, and comments.
 
 ## 0.1.19 — 2026-11-21
 
-- 访客页 `/@名字` 照「我的园地」那样套上 `dr-read-frame`、`dr-read` 两层：原来只有 `dr-read-page`，`read.css` 的栏宽、页边距、主题底色都没落上去，字贴着窗口左边。找不到、打开中、已取消发布这几种也套上；访客页的底色铺满整个窗口。
+- Wrapped visitor pages `/@<name>` (including not-found, loading, and unpublished states) in `dr-read-frame` and `dr-read` alongside `dr-read-page` so column width, padding, and full-bleed theme backgrounds from `read.css` apply consistently with "My Garden".
 
 ## 0.1.18 — 2026-11-21
 
-- 页面画工坊设计的 `.btn`（和 `.field` 里的输入框等），由页面引入 `@pol/ui-kit/kiln.css`（原来在 `apps/web` 的 `kiln.css`，每一页都有）。
+- Imported `@pol/ui-kit/kiln.css` directly in Garden pages for `.btn` and `.field` input styles (previously loaded globally from `apps/web`).
 
 ## 0.1.17 — 2026-11-21
 
-- 不再交占位的 `garden.read`：外壳问位置 `shell.person` 有没有登记来决定 `/@名字` 画不画读者。二维码从 `@pol/ui/qr` 拿。
+- Stopped registering a placeholder `garden.read`: the shell checks whether `shell.person` has an entry to decide whether `/@<name>` renders a reader. Imported QR helpers from `@pol/ui/qr`.
 
 ## 0.1.16 — 2026-11-21
 
-- 声明自己的记录类型（`src/types.ts`，zumind 0168）。
+- Declared package record types in `src/types.ts` (zumind 0168).
 
 ## 0.1.15 — 2026-11-21
 
-- 照 dsh 式重写（P4）：对象层交出模型（`src/model.ts`：草稿、自己和城里居民发布的、引导还剩哪几套三个源，加上动作），重读只读本机；数据页删掉。界面插件 `src/client/`：编辑器、自己的网站、上传网页登记进 `main`（键 `garden`），`/@名字` 的访客页填外壳的位置 `shell.person`，引导放进 `shell.overlay`；十二张纸是部件库的 `Sheet`；发布出去的网站由 React 组件照块画，页面上不再插 HTML 字符串（可编辑的字一个个建节点），导出的文件、阅读副本、剪贴板用同一套组件写；文件、压图、去元数据、剪贴板、下载、分享、二维码、本站地址、手机键盘放在插件的 `apply`。每一屏和改写前的快照逐字一样。V0.2 留下、pol 的城从来不做的（准备稿、跨设备草稿、播客地块、头像选择、按名字进城）不再带着。
-- 「需要时才问」：发布和取名字不再自己先挡「没有身份」（原来的「请先解锁身份」），写入交给记录库，它先发 `store/no-identity` 问人，再以 `auth` 拒绝。只有居民能发布、取名字照旧；还不是居民的（没有身份的也是）打开园地先看到去护照入住的那张纸。
+- Rewrote Garden in dsh style (P4): object layer exposes `src/model.ts` (three sources—drafts, own/resident published sites, and remaining onboarding steps—plus actions) reading purely from local state, dropping the data-tree page. UI plugin `src/client/` registers the editor, own site, and static upload views into `main` (key `garden`), fills `shell.person` for `/@<name>`, and mounts onboarding in `shell.overlay`; uses `Sheet` for all 12 sheets; renders published blocks via React nodes without raw HTML injection (sharing one renderer across live view, exported HTML, reader copy, and clipboard); moves file I/O, image compression, EXIF stripping, clipboard, download, share, QR, origin URL, and mobile keyboard handling into plugin `apply`. Matches pre-rewrite screen snapshots verbatim and drops V0.2-only features unused in Pol (staging drafts, cross-device drafts, podcast blocks, avatar picker, handle-based city entry).
+- Prompt-on-demand auth: publishing and claiming a handle no longer pre-block signed-out users ("Please unlock identity first"); writes go directly to the record store, which emits `store/no-identity` and rejects with `auth`. Non-residents (including signed-out users) opening Garden still see the Passport check-in sheet first.
 
 ## 0.1.14 — 2026-11-20
 
-- 改用 `ctx.views`：pol 原来的插槽服务改名 `views`。按旧版 pol 打的包新版 pol 不再运行，要用这一版。
+- Migrated to `ctx.views` after Pol renamed the slot service to `views`. Bundles built against older Pol versions must upgrade to this release.
 
 ## 0.1.13 — 2026-11-20
 
-- 城从 V0.2 带过来的内容只取网站这一类的读法（`v02-site/*`：名片、页、文件表，zumind 0159），不再把城的全部读法取回来。
+- Scoped V0.2 migrated readings fetched from the city to site record kinds only (`v02-site/*`: cards, pages, and file manifests, zumind 0159) rather than pulling all city readings.
 
 ## 0.1.12 — 2026-11-20
 
-- 随 pol 默认安装（清单的 `default`）：V0.2 的 `/@名字` 人人都看得到，没装园地的访客只看到名片。
+- Marked Garden as `default` in its manifest so it installs with Pol out of the box and V0.2 `/@<name>` pages render in full rather than card-only fallback.
 
 ## 0.1.11 — 2026-11-20
 
-- 访客也能取名字：不再说「居民才能取名字」，按钮不再因为不是居民而灰掉（zumind 0161）。
+- Allowed visitors to claim handles: removed the "Residents only" message and enabled the button for non-residents (zumind 0161).
 
 ## 0.1.10 — 2026-11-20
 
-- 访客页：上传网页（`site/index` 的 `kind: "static"`）不再显示「此园地暂无内容」，读者把主机给的地址交给视图（`upload`）。
+- Visitor page: static uploaded sites (`site/index` with `kind: "static"`) now pass the host URL (`upload`) to the view instead of showing "This garden has no content yet".
 
 ## 0.1.9 — 2026-11-20
 
-- 读城的读法：V0.2 搬来的网站、名片在作者重签以前照样显示，归到接续他的 DID（还没升级的是替身）。
-- `site/card` 多了可选的 `direction`、`blocks`（V0.2 名片的方向和格子）；再发布时照带，不丢。
+- Consumed city-held V0.2 readings so migrated sites and cards continue displaying before authors re-sign, attributed to their linked DID (or stand-in DID before upgrade).
+- Added optional `direction` and `blocks` (V0.2 card layout direction and grid blocks) to `site/card` and preserved them across republishes.
 
 ## 0.1.8 — 2026-11-20
 
-- 应用报出的错误改由看的人的语言说：开发者的句子（英文、提到记录类型的）换成产品用语，同一句在各语言里都有译文。
+- Localized user-facing error messages across all supported languages, replacing developer-facing English strings and raw record type names with product copy.
 
 ## 0.1.7 — 2026-11-20
 
-- 没有名字的人发布园地前先取名字（发布时就地取），不再把「园地」当名字签进公开名片，也不再给出 /@ 这样的空地址；离线时名字从本机的记录读。默认子页的标题用看的人的语言。
+- Prompted unnamed users to claim a handle inline when publishing instead of signing "Garden" as their public card name or emitting empty `/@` URLs; read handles from local records when offline and localized default subpage titles.
 
 ## 0.1.6 — 2026-11-19
 
-- 工坊里的简介用回 V0.2 的原句（「个人网站：直接编辑，签名后发布」），各语言都有译文；原来那句只有简体，繁体、英文页面上也显示简体。
+- Restored the V0.2 Workshop tagline ("Personal website: edit directly, sign to publish") with translations for Simplified Chinese, Traditional Chinese, and English.
 
 ## 0.1.5 — 2026-11-19
 
-- 图片、封面、自己的头像、自己传的视频经设备的文件服务（`ctx.files`）先存在本机：发布时每一版（`site/index`）列出的文件、名片上的头像图都带 blob 引用（`blob`），本城的主机凭它收下文件。编辑器按 CID 从本机读回来显示（`read`）；文件还没送到本城时，那一版照旧标「未送出」。
-- 访客页：园地把读者（`GardenReader`）交给 `garden.read`，这个视图登记在外壳的 `shell.person` 插槽里；读者按名字问本城的主机是谁，再从本机的记录读出那个人发布的园地。图片、视频按 CID 经 `os.file` 显示。
-- 链接卡片经城的 `link` 服务（`svc.link`，可有可无）：标题（自己写过的不换）、摘要、网站名；没有这项服务时不去取（`canLook` 是假）。
-- 还没有的：从链接取一张图（`imageFrom`，`link` 只给图的地址，没有服务替人取回来）；上传网页（`uploadSite`，本城的主机只按 CID 给一份没有类型的字节，不按路径给一个网站的页面）。两样都照旧说明为什么。
+- Stored images, covers, avatars, and uploaded videos locally first via `ctx.files`: each published `site/index` file entry and card avatar carries a `blob` reference accepted by the city host, while the editor reads blobs back locally by CID (`read`) and marks versions "Unsent" until file upload completes.
+- Visitor page: provided `GardenReader` to `garden.read` in the shell's `shell.person` slot, resolving handles via the city host and reading published records locally while serving images and videos by CID via `os.file`.
+- Connected optional link cards via `svc.link` (`canLook` is false when unavailable), filling title (unless customized), description, and site name.
+- Kept clear notices for not-yet-available features: fetching remote link images (`imageFrom`) and static site hosting (`uploadSite`, pending path-based MIME serving on the host).
 
 ## 0.1.4 — 2026-11-19
 
-- 有 React 层的页面上，园地是 V0.2 的编辑器和阅读页：像 Notion 一样点字就改，斜杠插入各种块，子页面、目录、主题、撤销重做；发布、分享、更多、历史版本、导出、导入这几张纸照旧。
-- 草稿只在本机（`ctx.data`），按「发布」才签：每一页一条 `site/page`（带 V0.2 的块，也留纯文字给只认文字的阅读页），再签一条新的 `site/index`（这一版有哪几页、主题、文件），名片改了才签新的 `site/card`（名字、介绍、头像）。下架也是一版 `site/index`（off），页面撤下，历史留着，能重新公开、能拿回草稿。
-- 断网时发布照样写在本机，标「未送出」，联上再送。超过本城给的空间，照 V0.2 的话说「空间不足」。
-- 图片、视频、上传网页要等设备的文件服务（`files.ts`，现在说明还没有）；准备稿、链接卡片、草稿跨设备是主机的功能，入口留着，说明还没有。
+- Added the V0.2 React rich-text editor and reader: Notion-style inline editing, slash-command blocks, subpages, table of contents, themes, undo/redo, and sheets for publish, share, more, version history, export, and import.
+- Kept drafts strictly local (`ctx.data`) until "Publish" signs per-page `site/page` records (carrying V0.2 blocks plus plain text), a new `site/index` (pages, theme, files), and `site/card` when changed; unpublishing signs an `off` `site/index` while preserving history for republishing or restoring to draft.
+- Supported offline publishing (saved locally as "Unsent" and synced on reconnect) and V0.2 quota-exceeded messaging ("Insufficient storage").
+- Left explicit placeholders for media uploads (awaiting device `files.ts`) and host-backed staging drafts, link cards, and cross-device drafts.
 
 ## 0.1.3 — 2026-11-19
 
-- 磁贴换成 V0.2 的图：园地，麦黄底。
-- 「取名」要等本城回答：离线时按钮写「取名 · 要联网」。
+- Updated tile artwork to the V0.2 wheat-yellow Garden icon.
+- Marked handle registration as requiring connectivity ("Claim name · Online required" when offline).
 
 ## 0.1.2 — 2026-11-18
 
-- 取名字的记录带 `confirmed`：谁先到由主机定，所以这一步要等主机的回答，连不上时直接说要联网。
+- Marked handle registration records `confirmed` since first-come uniqueness is arbitrated by the host, reporting an offline notice immediately when disconnected.
 
 ## 0.1.1 — 2026-11-18
 
-- 名片下多了「名字与空间」：取一个名字（`garden/name`），看自己的地址 `/@名字` 和已用的空间。名片、页面的记录种类改用工具包里共用的定义。
+- Added "Name & Storage" under the card section to claim a handle (`garden/name`) and view `/@<name>` plus storage usage; switched card and page schemas to shared `@pol/app-kit` definitions.
 
 ## 0.1.0
 
-- 新建：名片（名字、简介、链接）和页面，本人签名后发布；同一地址再写是替换，可撤下。能读邻居的园地。公开网址等「网站托管」，图片等「文件」。
+- Initial release: personal card (name, bio, links) and pages signed by the user, supporting updates at the same key, unpublishing, and reading neighbors' gardens (public URLs pending site hosting; images pending file service).

@@ -1,61 +1,61 @@
 # @pol/bundle-host
 
-这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
+This package manages its own semver independently of other packages. Changes prior to 0.1.0 are treated as 0.0.x and are not backfilled individually.
 
 ## 0.1.13 — 2026-11-27
 
-- `pol-host` 加一行 `switch`（`@pol/svc-switch`，`offer` 为空：什么都不交给城开关，照旧）。
-- 新测试 `service-switches.test.ts`：经装载器起 dev 配置，`social` 交给城、默认关，`link` 交给城、默认开。`x` 不在；协调者经 HTTP 打开 `social`，不重启 `x` 就答；居民列、开都被拒；选择是城签的 `pol/svc`，谁都读得到；关了 `x` 就没了；关着时到点的排期再打开时标失败、不晚发，没到点的还排着；同一数据目录重启后照协调者选的；没交出的 `geo` 回 `fixed`。`offer` 写了没有的行、主机必需的行，`switch` 这一行加载就报错。
+- Add the `switch` row (`@pol/svc-switch`, with empty `offer` by default so no rows are delegated to city toggling unless configured).
+- Add `service-switches.test.ts`: boot the dev profile through the loader with `social` offered (default off) and `link` offered (default on); verify `x` is absent initially, responds without a host restart once a coordinator enables `social` over HTTP, rejects resident list/toggle calls, records the choice as a publicly readable city-signed `pol/svc` record, removes `x` when turned off, fails scheduled jobs that fell due while off without late publishing while preserving future jobs, restores the coordinator's choice across restarts on the same data directory, reports `fixed` for non-offered `geo`, and fails `switch` row loading if `offer` names a nonexistent or required host row.
 
 ## 0.1.12 — 2026-11-26
 
-- 新测试 `social-keys.test.ts`：经装载器开 `social` 这一行（临时数据目录，不设社交平台的环境变量），协调者经服务表配 X 的两项密钥，`x` 不重载就改回 OAuth、授权链接带城的 Client ID；浏览器回调用城的两项密钥换令牌（假的 fetch 核对）；城志里有 `pol/keys`；这一行关了再开，密钥还在；居民经服务表配、读都被拒（zumind 0179）。
+- Add `social-keys.test.ts`: boot the `social` row via the loader (temporary data directory, no social platform env vars), verify a coordinator can set both X keys via the service API so `x` switches to OAuth immediately without reload and includes the city's Client ID in the authorization URL, verify the OAuth callback exchanges tokens using the city's keys (via mocked `fetch`), confirm `pol/keys` is written to the city log, confirm keys persist across row restarts, and verify residents are rejected when attempting to set or read keys (zumind 0179).
 
 ## 0.1.11 — 2026-11-26
 
-- 新增行 `head`（`@pol/city-head`，zumind 0173）：搜索引擎和链接预览拿到的页面头部取自城的名片。默认不配 `page`，什么都不挂；各部署的层写上构建好的页面才开。
+- Add the `head` row (`@pol/city-head`, zumind 0173) to populate HTML `<head>` metadata for search engines and link previews from the city card. Disabled by default when `page` is unset; deployment overlays enable it by pointing `page` to the built `index.html`.
 
 ## 0.1.10 — 2026-11-25
 
-- 新增回声采集与追踪主机服务行 `echo`（`@pol/svc-echo`，默认关闭，由城配置层按需开启）。
+- Add the `echo` host service row (`@pol/svc-echo`) for Echo mention discovery and tracking, disabled by default and enabled on demand by city configuration overlays.
 
 ## 0.1.9 — 2026-11-25
 
-- 新增多平台社交发布主机服务行 `social`（`@pol/svc-social`，默认关闭，由城配置层按需开启）。
+- Add the `social` host service row (`@pol/svc-social`) for multi-platform social publishing, disabled by default and enabled on demand by city configuration overlays.
 
 ## 0.1.8 — 2026-11-24
 
-- 7 个城服务行改指独立包 `@pol/svc-{ai,art,geo,link,shot,sola,stt}`，保持全部行 id 与默认关闭配置不变。
+- Repoint the 7 city service rows to standalone packages `@pol/svc-{ai,art,geo,link,shot,sola,stt}`, keeping all row IDs and default-disabled settings unchanged.
 
 ## 0.1.7 — 2026-11-24
 
-- 移除未再使用的 `feed` 播客订阅服务行。
+- Remove the unused `feed` podcast subscription service row.
 
 ## 0.1.6 — 2026-11-24
 
-- 默认装上园地主机面（`garden` 行从 `bundle-dev` 移入 `bundle-host`，决策 0171），正式部署不再手工插行。
+- Include the Garden host plugin (`garden` row, moved from `bundle-dev` into `bundle-host`, decision 0171) by default so production deployments no longer inject it manually.
 
 ## 0.1.5 — 2026-11-24
 
-- `near` 行改为指向 `@pol/near/host`（行 id 与默认配置不变）；行为不变。
+- Point the `near` row to `@pol/near/host` (row id and default config unchanged); no behavior change.
 
 ## 0.1.4 — 2026-11-21
 
-- 新的一行 `art`（`@pol/host/art`，照一句话画图，活动的纪念章用），默认关，由城的层打开。
+- Add the `art` row (`@pol/host/art`, prompt-to-image generation for event commemorative badges), disabled by default and enabled by the city overlay.
 
 ## 0.1.3 — 2026-11-20
 
-- 新的一行 `shot`（`@pol/host/shot`，链接截图），默认关，由城的 patch 打开，并写上机器上无头浏览器的路径（`browser`）。
+- Add the `shot` row (`@pol/host/shot`, link screenshot capture), disabled by default and enabled by the city patch with the local headless browser binary path (`browser`).
 
 ## 0.1.2 — 2026-11-19
 
-- 新的一行 `near`（`@pol/host/near`，在地传输），默认关，由部署的层打开。
+- Add the `near` row (`@pol/host/near`, local-network peer transfer), disabled by default and enabled by deployment overlays.
 
 ## 0.1.1 — 2026-11-19
 
-- 城的服务的六行：`ai`、`stt`、`link`、`geo`、`feed`、`sola`（`@pol/host/<名>`），默认关，由城的 patch 打开。
-- 加一行 `upgrade`（`@pol/upgrade/host`，从 V0.2 升级），默认关着；运营者在城的 patch 里打开、写上 V0.2 的数据在哪。
+- Add six city service rows: `ai`, `stt`, `link`, `geo`, `feed`, and `sola` (`@pol/host/<name>`), disabled by default and enabled by the city patch.
+- Add the `upgrade` row (`@pol/upgrade/host`, V0.2 migration), disabled by default; operators enable it in the city patch and point it to the V0.2 data directory.
 
 ## 0.1.0 — 2026-11-18
 
-- 第一个独立版本。宿主内核的行。
+- Initial standalone release: core host plugin rows.

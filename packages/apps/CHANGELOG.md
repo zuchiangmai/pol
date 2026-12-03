@@ -1,45 +1,45 @@
 # @pol/apps
 
-这个包自己管版本（semver），和别的包无关。
+This package manages its own semver independently of other packages.
 
 ## 0.1.9 — 2026-11-26
 
-- 首屏空闲期按需后台预缓存当前用户已启用（含本城默认安装且对当前身份可见）的工坊应用代码包（`/market/<name>.js`，按 `listing` CID 写入 `pol-app-code-v1`）及其界面分包（`@pol-market/<name>/client`），并发上限为 `2`、断网态跳过且补齐 `follow` 瘦身与 `setEnabled` 触发链路，确保桌面上看得到的图标离网后 100% 可开，同时不预拉已停用或无角色权限的应用。
+- Pre-cache enabled Workshop app bundles for the current user (including city default apps visible to the current identity) in the background during post-first-paint idle time (`/market/<name>.js` keyed by `listing` CID in `pol-app-code-v1`) along with their client UI chunks (`@pol-market/<name>/client`), with concurrency capped at `2`, offline skipping, and triggers wired into `follow` pruning and `setEnabled` so every visible home-screen tile opens 100% offline without pre-fetching disabled or role-restricted apps.
 
 ## 0.1.8 — 2026-11-26
 
-- 只改测试：`roster.test.ts` 在发给主机的字节里找明文的词，其中「llm」只有三个字母，那些字节里有 base32 写的哈希，碰巧拼出这三个字母时测试就失败（同一场景连跑 1000 次撞上 1 次）。服务名改成「aide/llm」，两处查找改用 `unreadable`，它要求每个要找的词不短于 8 个字符。去掉密封后这两条测试照样失败，要证明的事没有变弱。
+- Test-only fix: `roster.test.ts` scanned bytes sent to the host for plaintext substrings including the three-letter word `"llm"`, which collided with base32-encoded hashes roughly 1 in 1,000 runs. Rename the fixture service to `"aide/llm"` and switch both assertions to `unreadable`, which enforces a minimum target length of 8 characters while still failing immediately if sealing is removed.
 
 ## 0.1.7 — 2026-11-25
 
-- 应用代码包按 `listing` CID 持久化存入浏览器 `Cache Storage`（`pol-app-code-v1`）并在空闲时静默预存已装应用，使点击应用零网络等待、离线与主机重启期间照常打开；修复 `ensureMounted` 在首次拉取失败（如瞬时 `502` 或断网）后残留死行导致后续点击永久卡在「无法打开」的缺陷（重试及 `link/state` 恢复时自动卸载死行重挂）；为 `localStorage` 写入增加配额溢出保护。
+- Persist app bundles by `listing` CID in browser `Cache Storage` (`pol-app-code-v1`) and silently pre-populate installed apps during idle time so opening an app incurs zero network wait and works offline or across host restarts; fix `ensureMounted` leaving a dead row after a transient initial fetch failure (such as `502` or offline) that permanently wedged subsequent clicks on "Unable to open" (automatically unmounting dead rows and remounting on retry or `link/state` recovery); guard `localStorage` writes against quota overflow.
 
 ## 0.1.6 — 2026-11-25
 
-- 预编译目录应用在浏览器页面按需激活：桌面首页（`/`）零 `.js` 代码包拉取与零客户端样式预载，`types()` 即时返回预编译声明类型；路由进入或调用 `activate` 时自动挂载目标应用及插槽伴随应用（`fills`），已登录停留在桌面时延后仅预热 `hasTile` 对象层，悬停/聚焦支持 `warm` / `warmByName` 预取，存量 `localStorage` 名册自动瘦身为 `codeUrl` 引用。
+- Activate precompiled catalog apps on demand in browser sessions: fetch zero `.js` bundles and preload zero client stylesheets on the home screen (`/`), return precompiled declared types immediately from `types()`, mount target apps and slot companion apps (`fills`) automatically on route entry or `activate`, defer warming to `hasTile` model layers only when signed in on the home screen, support `warm` / `warmByName` prefetching on hover/focus, and slim existing `localStorage` rosters down to `codeUrl` references.
 
 ## 0.1.5 — 2026-11-25
 
-- 桌面不再在同步时跳动（决策 0172）：已装的应用换新版本、默认应用重读、别处同意的应用装上时原地替换，不再挪到名册末尾；新装的才排在末尾，或排到本人排列里给它留的位置。
-- `follow`、`applyDefaults`、`adopt` 一轮里的改动合成一次 `apps/changed`：几轮同时在跑时，等最后一轮结束才说；一轮超过 800 毫秒照样先说一次。本人在本机的操作仍然当即说。
-- 本人的桌面排列（`Arranged`：应用 ID 的顺序和时间）作为本人的选择记进名册：本机每做一次选择，就把当前顺序记下；`arrange(order)` 给以后的拖拽排序用；`adopt` 收下别的设备更晚的排列并照它排。`roster.ts` 把它和选择一起封进同一条格子记录（`desk`，按城的 DID 分），后排的整份算数。
+- Stop home-screen tile jumping during sync (decision 0172): replace upgraded apps, reloaded default apps, and newly adopted remote consents in place rather than moving them to the end of the roster; only newly installed apps append to the end or take their reserved slot in the user's saved arrangement.
+- Coalesce roster updates within a `follow`, `applyDefaults`, or `adopt` pass into a single `apps/changed` event: wait for the last concurrent pass to finish before emitting, while still emitting an intermediate update if a pass exceeds 800 ms. Direct local user actions continue to emit immediately.
+- Record the user's home-screen tile order (`Arranged`: ordered app IDs and timestamp) in the roster: snapshot the current order on every local user choice, expose `arrange(order)` for future drag-and-drop reordering, and adopt newer arrangements from other devices in `adopt`. `roster.ts` seals the arrangement alongside app choices inside the same encrypted box record (`desk`, scoped by city DID) using last-write-wins for the whole arrangement.
 
 ## 0.1.4 — 2026-11-25
 
-- `test/retire.test.ts` 对齐 `market/podcast` 已重新发布的目录现状：仅断言 `hack` 与 `aide` 退役，确认 `podcast` 随目录保留。
+- Align `test/retire.test.ts` with the republished `market/podcast` catalog entry: assert retirement only for `hack` and `aide` while keeping `podcast` in the catalog.
 
 ## 0.1.3 — 2026-11-25
 
-- `AppsService` 新增 `types()` 运行时类型总表（决策 0168）：合并 `POL_TYPES` 与各已加载工坊应用在代码包中导出的 `types` 声明，卸载应用时自动移除。
+- Add the `types()` runtime record-type registry to `AppsService` (decision 0168), merging `POL_TYPES` with `types` declarations exported by loaded Workshop app bundles and removing them automatically on unmount.
 
 ## 0.1.2 — 2026-11-24
 
-- `AppsService` 在 `key` 为空字符串（未登录访客视角）时只用内存、不读写 `localStorage`，每次退出都展示干净的本城默认应用；`roster` 锁定首次解锁的账户 `did`，防止多账户切换前跨账户串写应用选择。
+- Keep `AppsService` purely in memory without reading or writing `localStorage` when `key` is empty (signed-out guest view) so signing out always shows a clean set of city default apps; pin `roster` to the first unlocked account `did` to prevent cross-account choice bleed before multi-account switching completes.
 
 ## 0.1.1 — 2026-11-24
 
-- 名册写入改为显式构造 `ValueMap`，移除 `as unknown` 强转。
+- Build `ValueMap` explicitly when writing roster records instead of casting via `as unknown`.
 
 ## 0.1.0 — 2026-11-24
 
-- 新包（决策 0171）：从 `@pol/device` 移出应用名册 `AppsService`（`ctx.apps`，行 id 保持 `apps`）、`roster`（行 id 保持 `roster`）与权限覆盖 `covers`，由 `@pol/bundle-device` 默认安装，纯搬，行为不变。
+- New package (decision 0171): extract `AppsService` (`ctx.apps`, keeping row id `apps`), `roster` (keeping row id `roster`), and permission coverage helper `covers` from `@pol/device` into `@pol/apps`, installed by default via `@pol/bundle-device` with no behavior change.

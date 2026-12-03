@@ -1,8 +1,3 @@
-/* 广场 · 可配置实景门面（Apple Newsroom 式机构级展示 + 协调人编排工作台）：
-   温润大理石素底（暗色为黑曜石展厅），大留白、细发丝分割线、高张力实拍画幅。
-   访客视角零管理按钮；协调人/策展人支持卡片悬停一键精选/撤下，以及侧栏规则与顺位配置。
-   字句自然折行，不用省略号截断。 */
-
 .pz-frame {
   --pz-bg: #f7f6f2;
   --pz-surface: #ffffff;
@@ -67,7 +62,6 @@
   gap: 40px;
 }
 
-/* 顶栏：城名与核心实证指标 */
 .pz-masthead {
   display: flex;
   flex-wrap: wrap;
@@ -143,7 +137,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* 首屏自适应实景 Bento */
 .pz-bento {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -258,7 +251,6 @@
   overflow-wrap: anywhere;
 }
 
-/* 协调人/策展人就地快捷悬浮键 */
 .pz-card-ops {
   position: absolute;
   top: 10px;
@@ -278,7 +270,6 @@
   opacity: 1;
 }
 
-/* Inline cover switcher overlay strip on Hero and Scene cards */
 .pz-cover-strip {
   position: absolute;
   inset-inline: 10px;
@@ -344,7 +335,6 @@
   color: var(--on-accent);
 }
 
-/* 通用分区抬头 */
 .pz-section {
   display: flex;
   flex-direction: column;
@@ -373,7 +363,6 @@
   gap: 6px;
 }
 
-/* Dark fallback stage for recording/document-backed events without photos */
 .pz-stage-fallback {
   position: absolute;
   inset: 0;
@@ -445,7 +434,6 @@
   height: 15px;
 }
 
-/* 活动现场网格 */
 .pz-scene-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -541,7 +529,6 @@
   overflow-wrap: anywhere;
 }
 
-/* 纯文字/录音活动兜底纪要行 */
 .pz-chronicles {
   display: flex;
   flex-direction: column;
@@ -614,7 +601,6 @@
   height: 16px;
 }
 
-/* 驻地学者与创作者 */
 .pz-talent-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -669,7 +655,6 @@ a.pz-talent-card:hover {
   overflow-wrap: anywhere;
 }
 
-/* 接下来（实时与近期日程） */
 .pz-soon-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -737,7 +722,6 @@ a.pz-talent-card:hover {
   color: var(--muted);
 }
 
-/* 底部安静导航 */
 .pz-also {
   padding-top: 20px;
   border-top: 1px solid var(--pz-hairline);
@@ -772,7 +756,6 @@ a.pz-talent-card:hover {
   background: color-mix(in srgb, var(--ink) 4%, var(--pz-surface));
 }
 
-/* 全屏黑曜石画廊灯箱 */
 .pz-lightbox {
   position: fixed;
   inset: 0;
@@ -973,7 +956,6 @@ button.pz-lb-cover:hover {
   height: 15px;
 }
 
-/* 配置广场工作台抽屉（/plaza/pick） */
 .pz-pick {
   position: fixed;
   inset: 0;
@@ -1144,7 +1126,6 @@ button.pz-lb-cover:hover {
   font-weight: 620;
 }
 
-/* Top pin order and topic priority rules */
 .pz-pins-box,
 .pz-rules-box {
   display: flex;
@@ -1319,7 +1300,6 @@ button.pz-lb-cover:hover {
   cursor: pointer;
 }
 
-/* 活动搜索与候选列表 */
 .pz-lib-box {
   display: flex;
   flex-direction: column;
@@ -1426,7 +1406,6 @@ button.pz-lb-cover:hover {
   object-position: 50% 24%;
 }
 
-/* WYSIWYG 3 Hero slots in `/plaza/pick` */
 .pz-hero-slots {
   display: flex;
   flex-direction: column;
@@ -1511,7 +1490,6 @@ button.pz-lb-cover:hover {
   color: var(--muted);
 }
 
-/* Unambiguous sliding rule switch (`已开启` / `已关闭`) */
 .pz-switch {
   height: 28px;
   padding: 0 9px 0 6px;
@@ -1606,7 +1584,6 @@ button.pz-lb-cover:hover {
   overflow-wrap: anywhere;
 }
 
-/* Visual Archive scene-photo grid inside `/plaza/pick` */
 .pz-mat-wrap {
   display: flex;
   flex-direction: column;
@@ -1673,7 +1650,6 @@ button.pz-lb-cover:hover {
   height: 14px;
 }
 
-/* 桌面宽屏版式（@container app >= 820px） */
 @container app (min-width: 820px) {
   .pz {
     padding-block: 16px 96px;

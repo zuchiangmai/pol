@@ -3,7 +3,7 @@
   "version": "0.1.25",
   "private": true,
   "type": "module",
-  "description": "现场: thoughts written during an event, leaned on by the room, hidden by its host or a reviewer.",
+  "description": "Thoughts written during an event, leaned on by the room, hidden by its host or a reviewer.",
   "pol": {
     "name": "live",
     "title": "现场",

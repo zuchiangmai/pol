@@ -1,180 +1,180 @@
 # @pol/app-passport
 
-这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
+This package manages its own semver independently of other packages. Changes prior to 0.1.0 are treated as 0.0.x and are not backfilled individually.
 
 ## 0.1.41 — 2026-11-26
 
-- 手机窄屏下，没登录的访客打开护照时直接翻开到内页：有待领邀请的到邀请那一页，没有的到「欢迎」持有人页，不再先停在合上的封面等它翻开。
+- Opened the passport directly to its inner pages for signed-out visitors on narrow mobile screens — landing on the pending invite page when an invite is held or the "Welcome" holder page otherwise — instead of pausing on the closed cover first.
 
 ## 0.1.40 — 2026-11-26
 
-- 护照「扫码」支持识别新设备登录二维码（`/.well-known/zu-relay/<房间>#<公钥>` 及相机跳转后的 `/link?room=…` 链接），扫到后自动关闭弹层并转入「连接新设备」确认页，不再误报「此码无效」。
+- Taught Passport's QR scanner to recognize new-device sign-in QR codes (`/.well-known/zu-relay/<room>#<pubkey>` and camera-redirected `/link?room=…` URLs), automatically closing the sheet and navigating to the "Link new device" confirmation page instead of falsely reporting "Invalid code".
 
 ## 0.1.39 — 2026-11-26
 
-- 修复「扫码」门户弹纸因 `.v02` 全局样式移除导致的粘贴栏折行与按钮失真问题，接入 `@pol/ui-kit` `Button`、`Sheet` 错误槽位与 `.pf-scan-*` 自包含样式。
+- Fixed paste-row wrapping and button styling regressions in the QR scanner portal sheet after global `.v02` styles were removed, adopting `@pol/ui-kit` `Button`, `Sheet` error slots, and self-contained `.pf-scan-*` styles.
 
 ## 0.1.38 — 2026-11-25
 
-- 入城申请与邀请核销优化：开放准入或凭邀请入城时主动触发 `sync.now` 拉取治理链记录，人工准入城邦消除多余的 `readCity` 重复重放，复用已加载的 `town` 状态；访客页按钮统一为「注册 / 登录」。
+- Streamlined city admission and invite redemption: open-admission joins and invite claims trigger `sync.now` immediately to pull governance chain records, manual-admission cities reuse already-loaded `town` state instead of replaying redundant `readCity` reads, and visitor page buttons are unified as "Register / Sign in".
 
 ## 0.1.37 — 2026-11-25
 
-- 待领取邀请（`held`）通过 `sessionStorage`（`pol.passport.held`）跨同标签页重载保留，解决新用户点开邀请链接并新建/登录身份重载后邀请丢失的问题；在 `ctx.passport` 新增 `heldInvite`、`claimHeld` 与 `admission` 供入城向导一键核销邀请或按准入模式分支。
-- 人工审核城邦的无邀请申请跳过无意义的 3 秒轮询等待，并支持在 `city/role` 申请记录与护照参观签证页携带选填自我介绍（`note`）；访客签证页补齐「登录已有账号」入口，并在微信等应用内置 WebView 中提示用系统浏览器打开。
+- Persisted held pending invites (`held`) across same-tab reloads via `sessionStorage` (`pol.passport.held`), fixing lost invites when new users open an invite link and reload during identity creation or sign-in; exposed `heldInvite`, `claimHeld`, and `admission` on `ctx.passport` for one-step invite redemption and admission-mode branching in the onboarding flow.
+- Skipped pointless 3-second polling delays on uninvited applications to manual-admission cities, added an optional self-introduction field (`note`) to `city/role` application records and the passport visitor visa page, added a "Sign in to existing account" link on the visitor visa page, and prompted users inside embedded app WebViews (such as WeChat) to open in their system browser.
 
 ## 0.1.36 — 2026-11-25
 
-- 护照顶栏左上角接入壳层 `city.switcher` 灵动应用切换器（保留原返回键作为无壳层回退）。
+- Wired the shell `city.switcher` app switcher into the top-left of the Passport top bar (retaining the back button as a shell-less fallback).
 
 ## 0.1.35 — 2026-11-24
 
-- 更新 `browser.ts` 注释：取景器已归位 `@pol/qr`，移除过期 `for now` 注释。
+- Updated comments in `browser.ts`: the QR viewfinder now lives in `@pol/qr`, removing the stale `for now` note.
 
 ## 0.1.34 — 2026-11-24
 
-- 将 `app-passport` 的全库 `allUnit` 监听收窄并替换为纯增量折叠单元 `passportBookletUnit`（仅订阅护照关心的 5 类记录），补充 `checkUnit` 顺序无关单测。
+- Narrowed and replaced the full-store `allUnit` listener in `app-passport` with the pure incremental fold unit `passportBookletUnit` (subscribing only to the 5 record types relevant to Passport), adding `checkUnit` order-independence unit tests.
 
 ## 0.1.33 — 2026-11-24
 
-- 移除 `booklet.tsx` 与 `sheets.tsx` 中的模块级 `domain()` 调用，改为由客户端插件 `apply` 经 `PassportFace.words` 注入翻译域。
+- Removed module-level `domain()` calls from `booklet.tsx` and `sheets.tsx`, injecting translation domains from client plugin `apply` via `PassportFace.words` instead.
 
 ## 0.1.32 — 2026-11-24
 
-- 清除 Biome React 规则豁免（补齐 hook 依赖、移除数组下标 key、避免组件内定义嵌套组件/钩子），画面与行为不变。
+- Resolved all Biome React rule suppressions (completed hook dependency arrays, removed array-index keys, eliminated nested component/hook definitions); UI and behavior unchanged.
 
 ## 0.1.31 — 2026-11-24
 
-- 护照本刷新改走本机投影单元与 `keys/loaded`，移除直接 `store.watch`。
+- Driven booklet refreshes via local projection units and `keys/loaded`, removing direct `store.watch` listeners.
 
 ## 0.1.30 — 2026-11-24
 
-- 改从 `@pol/names` 引入 `NameService` 类型或从 `@pol/bundle-device/modules` 引入设备模块表；行为不变。
+- Switched to importing the `NameService` type from `@pol/names` or device module tables from `@pol/bundle-device/modules`; behavior unchanged.
 
 ## 0.1.29 — 2026-11-24
 
-- 语言、词典与权限文案改从 `@pol/locale` 引入；行为不变。
+- Switched language, dictionary, and permission copy imports to `@pol/locale`; behavior unchanged.
 
 ## 0.1.28 — 2026-11-24
 
-- 改从 `@pol/qr` 引入二维码扫码模块；行为不变。
+- Switched QR scanner imports to `@pol/qr`; behavior unchanged.
 
 ## 0.1.27 — 2026-11-24
 
-- 从 `@pol/contract/routes` 引入 `passportAt`，不再引用 `@pol/ui-layout` 代码；行为不变。
+- Imported `passportAt` from `@pol/contract/routes`, removing `@pol/ui-layout` code imports; behavior unchanged.
 
 ## 0.1.26 — 2026-11-24
 
-- 从 `@pol/contract/city` 引入城的名片常量与 `readCity`，不再引用设备内核代码；行为不变。
+- Imported city card constants and `readCity` from `@pol/contract/city`, removing device kernel imports; behavior unchanged.
 
 ## 0.1.25 — 2026-11-22
 
-- 界面插件的测试改用新包 `@pol/page-testing` 的 `framed`（原来是 `@pol/ui-layout/testing`），写进 `devDependencies`；只改测试。
+- Switched UI plugin tests to `framed` from the new `@pol/page-testing` package (replacing `@pol/ui-layout/testing`), added to `devDependencies`; test-only change.
 
 ## 0.1.24 — 2026-11-22
 
-- `package.json` 列出代码里用到、原来没写的包：`@pol/ui-kit`、`react`。只是补写，装的东西不变（都由别的包带着装上）。
-- 列出 `react` 以后，Biome 照它对这个包打开 React 的规则，现有 2 处不合（effect 的依赖写得不全或多写、用下标当 key 这一类）。改完之前，`biome.json` 先对这个包不开这组规则（和列出之前一样）；改完一个，从那一条里删一个。
+- Declared previously implicit direct dependencies in `package.json`: `@pol/ui-kit` and `react` (manifest-only cleanup; resolved packages unchanged).
+- Temporarily disabled Biome's auto-enabled React rules for this package in `biome.json` (2 pre-existing hook dependency and index-key findings) so they can be fixed and re-enabled incrementally.
 
 ## 0.1.23 — 2026-11-21
 
-- 界面插件自己登记护照的地址（`ctx.layout.page`，键 `app-passport`）：`/passport` 和它后面的（`/passport/visit/<城>`、`/passport/join/<城>#<码>`），标签页照旧写「护照」。地址里带邀请时，由界面插件把邀请交给 `ctx.passport.joinWith` 一次，交的时候页上什么都不画，交完地址换成 `/passport`（后退不会再交一次）。原来这些都由 React 层（`@pol/ui` 的 `pages/index.tsx`）替它做，还经强转取 `passport` 服务；现在界面插件 `inject` 它，类型照 `Passport`。护照这一行卸了，地址跟着没有。测试：地址、邀请只交一次、卸了地址没有（`test/client.test.tsx`）。
+- Registered Passport routes directly from its UI plugin (`ctx.layout.page`, key `app-passport`): `/passport` and subpaths (`/passport/visit/<city>`, `/passport/join/<city>#<code>`), keeping the tab title "Passport". When a URL carries an invite, the UI plugin hands it once to `ctx.passport.joinWith` while rendering nothing during handoff and replaces the URL with `/passport` so browser Back will not re-submit it. Previously the React layer (`pages/index.tsx` in `@pol/ui`) handled this via an untyped cast to `passport`; the UI plugin now `inject`s typed `Passport`, and unloading the plugin removes the routes cleanly. Added route, single-handoff, and unload tests (`test/client.test.tsx`).
 
 ## 0.1.22 — 2026-11-21
 
-- 签证页上「长期」的时间线右端画到纸上的边框为止，不再穿过边框伸到纸外（走查 S12）。
-- 护照画设计的 `.btn`：引入 `@pol/ui-kit/kiln.css`。
+- Clipped the right end of the "Long-term" timeline bar on visa pages at the page border so it no longer overflows past the edge of the sheet (walkthrough S12).
+- Imported `@pol/ui-kit/kiln.css` so Passport renders Workshop-designed `.btn` buttons.
 
 ## 0.1.20 — 2026-11-21
 
-- 取景框从 `@pol/ui/qr` 拿（原来 `@pol/ui/v02/ui`）。
+- Imported the QR viewfinder from `@pol/ui/qr` (replacing `@pol/ui/v02/ui`).
 
 ## 0.1.19 — 2026-11-21
 
-- 「需要时才问」：入城、申请加入（模型的 `claim`、`ask`）和城那张纸经 `ctx.passport.ask()` 的申请加入，没有身份时不再自己悄悄不签：入城的记录照常交给记录库，它先发 `store/no-identity` 问人，再以 `auth` 拒绝；这个拒绝写在这座城的那一页上，`ctx.passport.ask()` 以它失败。没有身份的人在本子上看到的照旧（签证页给「新建身份」）。出示的身份码（`code`）只签不写，记录库不会问，没有身份时照旧说「没有身份」。
+- Adopted "ask only when needed" for identity prompts: claiming an invite, applying to join (`claim` and `ask` on the model), and applying from the city sheet via `ctx.passport.ask()` no longer silently abort when signed out — instead they pass the record write to the store, which emits `store/no-identity` to prompt the user before rejecting with `auth`, surfacing that rejection on the city's visa page and failing `ctx.passport.ask()` with it. Signed-out booklet rendering is unchanged ("Create identity" on visa pages), and presenting an identity code (`code`, which signs without writing to the store) still reports "No identity".
 
 ## 0.1.18 — 2026-11-21
 
-- 扫码不再认友人的码（`pol:meet:`）、不再说「这是友人的码，请在「友人」中扫描」：负责人 2026-11-21 定友人不做了（zumind 0167）。这样的码现在和别的读不出的码一样回答。「相遇」只验身份码，不读友人的记录，照旧。
-- 封皮上的徽 `zuzalu-emblem.png` 从 `packages/ui/src/views/passport/` 搬到本包的 `src/client/`，`passport.css` 改从本目录引它。图本身不动，许可还等负责人定。
+- Removed recognition of Friends QR codes (`pol:meet:`) and the "This is a Friends code; scan it in Friends" message after Friends was retired on 2026-11-21 (zumind 0167); such codes now return the standard unrecognized-code error, while "Encounter" continues verifying identity codes without reading Friends records.
+- Moved cover emblem `zuzalu-emblem.png` from `packages/ui/src/views/passport/` into `src/client/` and updated `passport.css` to reference it locally (asset unchanged; license review pending maintainer confirmation).
 
 ## 0.1.17 — 2026-11-21
 
-- 照 dsh 式重写（P3「护照」）。对象层交出模型 `model.passport`（`src/model.ts`）：两个源（本子：持有人、按次序的城页、过去的页数，记录、本人、网页记着的城变了就只读本机重读，没变的部分保持同一个引用；要翻到的页：取了邀请就问一次，直到本子说翻到了），五个动作（`code`、`claim`、`ask`、`take`、`turned`）。不再经门交 `api`，`holder()`、`pages()`、`now()` 不再每次现算，`turnTo()` 不再是读一次就清的读。
-- 本子由自己的界面插件 `@pol/app-passport/client` 画（`src/client/`），登记进 `main`，键是 `app-passport`；出示的卡、相遇、扫码三张弹纸改成部件库的 `Sheet`，印纹和二维码改成部件库的 `Sigil`、`Qr`；量本子的盒子和窗口、方向键、页名一行的滚轮、少动画、取景框放在插件里（`browser.ts`）。翻页引擎 `book.ts` 搬进来，只动本子自己的盒子，翻开改用 `onOpen`。每一屏的 HTML 和迁之前的快照逐字一样（`test/screens/`）。
-- 删掉 `passport.page` 数据树后备、只有它画的纪念章（`badges.ts`）和对象层手写 DOM 的扫码纸（`scan.ts`），清单里不再写 `slots`。
+- Rewrote in the dsh style (P3 "Passport"). Object layer exposes `model.passport` (`src/model.ts`) with two sources — the booklet (holder, ordered city pages, and past page count, re-reading local storage only on record/identity/known-city changes while preserving reference identity for unchanged slices) and the target page to turn to (held until acknowledged after receiving an invite) — plus five actions (`code`, `claim`, `ask`, `take`, `turned`), replacing imperative `holder()`, `pages()`, `now()`, and destructive `turnTo()` reads.
+- Rendered the booklet from its own UI plugin `@pol/app-passport/client` (`src/client/`), registered in `main` under key `app-passport`; migrated presentation, encounter, and scanner sheets to `@pol/ui-kit` `Sheet` and sigils/QR codes to `Sigil` and `Qr`; isolated viewport measurement, arrow-key navigation, tab-strip wheel scrolling, reduced-motion checks, and camera viewfinder inside `browser.ts`; and moved the page-turn engine `book.ts` into this package scoped to the booklet container with `onOpen`. Every screen's HTML matches pre-migration snapshots character for character (`test/screens/`).
+- Deleted the `passport.page` data-tree fallback, its standalone commemorative stamps module (`badges.ts`), and the handwritten DOM scanner sheet (`scan.ts`), and removed `slots` from the manifest.
 
 ## 0.1.16 — 2026-11-20
 
-- pol 原来的插槽服务改名 `views`：`inject` 和调用改成 `ctx.views`（根上的 `slots` 让给 dsh 的插槽注册表）。
+- Renamed pol's legacy slot service to `views`: updated `inject` and call sites to `ctx.views` (freeing root `slots` for dsh's slot registry).
 
 ## 0.1.15 — 2026-11-20
 
-- 护照的页序（`inBooklet`）：住着的城里，这个网页所在的那座排最前，本子从丝带那里翻开就是它；别的城照原来的次序。
+- Ordered active resident cities in the booklet (`inBooklet`) so the city hosted by the current site comes first right after the ribbon bookmark, keeping remaining cities in their existing order.
 
 ## 0.1.14 — 2026-11-20
 
-- `ctx.passport.leave(city)`：离开一座住的城（签一条本人离开的记录）；这个网页记着的、本人住的或等准入的城，护照里各有一页（zumind 0157）。
+- Added `ctx.passport.leave(city)` to leave a resident city (signing a self-departure record), and ensured every city remembered by the browser, inhabited by the user, or awaiting admission gets its own passport page (zumind 0157).
 
 ## 0.1.13 — 2026-11-20
 
-- 护照把一份 `api` 交给随 pol 来的新视图（`ctx.slots.show("passport", …)`）：每座城一页，带本人在这座城的短名（`garden/name`）、成为居民的日子；离开了的城留着，带离开的日子，排在最前。没有 React 层的地方照旧画 `passport.page`。纪念章不在新视图里。
+- Passed a typed `api` to the new pol-shipped Passport view (`ctx.slots.show("passport", …)`): one page per city showing the holder's short name in that city (`garden/name`) and residency start date, keeping departed cities at the front with their departure date, while falling back to `passport.page` when no React layer is mounted (commemorative stamps omitted from the new view).
 
 ## 0.1.12 — 2026-11-20
 
-- 护照翻页的小圆点有了读屏能念出来的名字（「第 n 页」）。
+- Added accessible screen-reader labels ("Page n") to passport page-turn indicator dots.
 
 ## 0.1.11 — 2026-11-20
 
-- 去掉永远是空的「驻留凭证」一页：pol 没有驻留计划。
+- Removed the permanently empty "Residency Credential" page since pol has no residency program records.
 
 ## 0.1.10 — 2026-11-20
 
-- 护照：提交入城申请后签证显示「待准入」和一句说明，申请在等时不能再提交；打开邀请链接时写邀请人的名字，已是居民的人看到「已是本城居民」；访客的签证上显示城的简介；持照人下面不再显示身份号；图标按钮有可读的名称。提供 `standing()`、`ask()` 给城的面板用。
+- Shown "Pending admission" with explanatory copy on the visa page after submitting an application (blocking duplicate submissions while pending), displayed the inviter's name when opening an invite link (or "Already a resident of this city" for current residents), displayed the city bio on visitor visas, hid raw DID strings beneath the holder's name, added accessible labels to icon buttons, and exposed `standing()` and `ask()` for the city sheet.
 
 ## 0.1.9 — 2026-11-20
 
-- 护照：纪念章为 0 时不显示，纪念章一行不再画成像输入框的框；「身份码」改为普通按钮，一屏只留「出示签证」一个主按钮。
+- Hid the commemorative stamp count when zero, removed input-like border styling from the stamp row, and demoted "Identity Code" to a secondary button so "Present Visa" remains the sole primary CTA on screen.
 
 ## 0.1.8 — 2026-11-19
 
-- 持照人那一页写本人的名字（名片上的，或者城从他的旧版身份留下的那张名片上的），和 V0.2 的护照一样；还没有名字时照旧写「持照人」。
+- Displayed the user's name on the holder page (from their profile card or legacy V0.2 carried card, matching V0.2 Passport), falling back to "Bearer" when unnamed.
 
 ## 0.1.7 — 2026-11-19
 
-- 护照的字跟着这个人的语言（`@pol/ui/words`）：V0.2 护照有的句子用 `passport` 域，「导出凭证」改用 V0.2 的「导出徽章」、「本城还没有驻留计划」改用「本城暂无驻留计划」、返回首页的提示改用「返回桌面」；新句子在 `pol-passport`。纪念章的日子、数目经 `fmt`。没起名字的城（默认的「本城」）也按语言说。
+- Localized Passport copy into the viewer's language (`@pol/ui/words`): reused the V0.2 `passport` domain (aligning copy to "Export badge", "No residency programs in this city yet", and "Back to desk"), placed new strings in `pol-passport`, formatted stamp dates and counts via `fmt`, and localized the fallback name for unnamed cities ("This city").
 
 ## 0.1.6 — 2026-11-19
 
-- 纪念章：主办给本人签了到（`ev/seen`，签的时候在主办名单上、没有撤销），那一场又在本城的日历上（审过，或主办是策展人、协调者），就是一枚。每次读城的 `ev/*` 记录算出来，不另存记录：主办的签到就是凭据，本人再签一条说不出更多，还能不经主办就签（`badges.ts` 的 `badgesOf`，判法同 `@pol/app-kit` 的 `hostsOf`、`checkedIn`）。
-- 签证页正面有「纪念章 n」，点了翻到背面的邮册（V0.2 的样子）：一枚一张邮票，票面是文字日戳（城名、这一场、日子），下沿城名和 No.01 起的编号；持照人页上也数纪念章。主办挑的图画不出来：pol 的页面不画图片。「导出凭证」说明要本城签发，pol 的城还不签。
-- 「驻留凭证」一页：pol 没有驻留计划的记录，写「暂无驻留凭证」。
+- Derived commemorative stamps directly from city `ev/*` records on read without storing separate claim records (`badgesOf` in `badges.ts`, matching `hostsOf` and `checkedIn` in `@pol/app-kit`): an unrevoked host check-in (`ev/seen` signed by an active host) for an event on the city calendar (curated or hosted by a curator/coordinator) counts as one stamp, since the host's check-in is already the authoritative proof.
+- Added a "Stamps n" flip trigger on the front of each visa page opening a V0.2-style stamp album on the reverse (one postmark stamp per event with city name, event title, date, and sequential `No.01` numbering, plus total count on the holder page; custom artwork is omitted where pages do not render images, and "Export credential" explains that city-signed export is not yet supported).
+- Shown "No residency credentials yet" on the "Residency Credential" page.
 
 ## 0.1.5 — 2026-11-19
 
-- 查验（`check.ts` 的 `checkCode`）：谁都能验，不要身份，也不必住在码上的那座城。验的是：码是 pol/passport 的头和它说的内容；签名按签的人的 DID 文档（`ctx.store.verify`）；签在 90 秒以内、不比本机的钟快 60 秒以上；出示签证的，再按本机读得到的那座城的链看是不是居民、协调者。本机的主机没有那座城的记录时，说「未能核实」，不说「不是居民」。
-- 没有身份的人的护照上也有「身份码」那一页（粘贴、验证、扫码）。
-- 验过的码打开「相遇」（V0.2 的相遇页的上半）：TA 的印纹、本人或几秒前生成、出示的城和身份。扫码纸也认身份码；门票说「此码应由主办扫描」，友人码说去「友人」里扫。
+- Implemented universal verification (`checkCode` in `check.ts`) requiring neither an identity nor residency in the target city: verifies the `pol/passport` header and payload, checks the cryptographic signature against the signer's DID document (`ctx.store.verify`), enforces a 90-second freshness window (allowing at most 60 seconds of forward clock skew), and checks resident/coordinator standing against locally available chain records for presented visas — reporting "Could not verify" rather than "Not a resident" when the local host lacks that city's chain.
+- Exposed the "Identity Code" verification page (paste, verify, scan) even when signed out.
+- Opened the "Encounter" sheet (upper half of V0.2's Encounter view) upon verifying a code, displaying their sigil, freshness, and presented city/standing; recognized identity codes in the QR scanner while guiding event tickets ("Have the host scan this code") and Friends codes appropriately.
 
 ## 0.1.4 — 2026-11-19
 
-- 邀请可以从链接、二维码进来，不只是粘贴：`readInvitation` 读 `/join/<城>#<cid>.<hex>`（整条链接、只有路径和 #、二维码里的字、单独粘贴的码都认）。V0.2 的旧链接（`/join/<16 位>#<种子>`、`/passport/join/…`）认得出、说明不能用：城号和钥匙都换不成 pol 的。
-- 外壳的入口 `ctx.passport.joinWith(code)`：不签名，把邀请留在那座城的签证页上（「待领签证」），翻到那一页；本人按「领取签证」才签带着邀请的申请。没有身份的，那一页给「新建身份」「登录已有账号」。
-- 「扫描邀请码」和顶栏的「扫码」：V0.2 的扫码纸，相机（V0.2 的取景框）或粘贴。
-- 护照上的城：所在的城、本人签过申请的每一座、手上邀请指着的。
+- Accepted invites via links and QR scans in addition to pasting: `readInvitation` parses `/join/<city>#<cid>.<hex>` (full URLs, path + hash, QR payloads, or bare pasted tokens) and recognizes legacy V0.2 invite links (`/join/<16-chars>#<seed>`, `/passport/join/…`) with a clear notice that V0.2 city IDs and keys cannot be converted.
+- Added shell entry point `ctx.passport.joinWith(code)`: parks the invite unsigned on that city's visa page ("Pending visa") and turns the booklet there so signing happens only when the user taps "Claim visa" (or shows "Create identity" / "Sign in to existing account" when signed out).
+- Wired "Scan invite code" and top-bar "Scan" to V0.2's scanner sheet with camera viewfinder and paste support.
+- Populated passport city pages from the current city, every city where the user has signed an application, and any city targeted by a held invite.
 
 ## 0.1.3 — 2026-11-19
 
-- 「申请加入」要等本城回答：按钮加了 `net`，离线时写「申请加入 · 要联网」，按不动。
+- Added `.net` to "Apply to join" since it awaits city acknowledgment, disabling it offline with the label "Apply to join · Requires internet".
 
 ## 0.1.2 — 2026-11-18
 
-- 返回首页、新建身份、登录已有账号的链接改成路径；about.home 是 /passport。
+- Updated "Back to home", "Create identity", and "Sign in to existing account" links to path-based URLs, and set `about.home` to `/passport`.
 
 ## 0.1.1 — 2026-11-18
 
-- 有了 `about`（名字、一句说明、版本、页面地址）。
+- Added `about` metadata (name, one-line summary, version, and home path).
 
 ## 0.1.0 — 2026-11-18
 
-- 第一个独立版本。护照：沿用 V0.2 的护照小册子（持照人页、每城一页签证、身份码页），签证由城的链算出，身份码是可核验的 pol/passport 记录，以二维码出示。
+- Initial standalone release of Passport: carries forward V0.2's passport booklet (holder page, per-city visa pages, and identity code page) with visas derived from city chains and verifiable `pol/passport` QR identity codes.

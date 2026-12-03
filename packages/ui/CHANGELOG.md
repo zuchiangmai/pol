@@ -1,688 +1,687 @@
 # @pol/ui
 
-这个包自己管版本（semver），和别的包无关。
+This package manages its own semver independently of other packages.
 
 ## 0.1.156 — 2026-11-27
 
-- `CityNow` 多一个可选的 `tagline`：城签过的名片上的副标题（zumind 0180），没有是 `""`，本机还没读到名片时不给。
+- Added an optional `tagline` to `CityNow`: the subtitle on the city-signed profile card (zumind 0180), `""` when empty, and omitted when the card has not yet been read locally.
 
 ## 0.1.155 — 2026-11-26
 
-- 移除 `@pol/ui/helpers` 中的冗余包装 `defineClient`，界面插件统一采用 dsh 原生 `ctx.slots.inject` 与 `ctx.slots.register`。
+- Removed the redundant `defineClient` wrapper from `@pol/ui/helpers`; UI plugins now use dsh's native `ctx.slots.inject` and `ctx.slots.register` directly.
 
 ## 0.1.154 — 2026-11-26
 
-- `@pol/ui/helpers` 新增标准界面插件构建器 `defineClient`，自动注入 `slots` 与 `model.<name>`、包裹 `withSaid` 并注册 `main` 页面插槽；同步更新 `README.md` 指向《插件开发指南》。
+- Added the standard UI plugin builder `defineClient` to `@pol/ui/helpers`, automatically injecting `slots` and `model.<name>`, wrapping `withSaid`, and registering the `main` page slot; updated `README.md` to reference `docs/plugin-guide.md`.
 
 ## 0.1.153 — 2026-11-25
 
-- 修复 `filesOf`（`useFile`）：`files` 服务尚未就绪时不锁死 `asking` 状态，并在 `link/state` 连通（`"up"`）或 `files` 服务挂载时自动重试未取到的 CID 文件，消除首屏从本地缓存秒开时图片因链路未就绪而留白的问题。
+- Fixed `filesOf` (`useFile`): avoid locking into the `asking` state when the `files` service is not ready yet, and automatically retry unresolved CID files when `link/state` connects (`"up"`) or the `files` service mounts, fixing blank images on instant local-cache startup before the link is ready.
 
 ## 0.1.152 — 2026-11-25
 
-- `keepFresh` 将 V0.3 弹纸（`.ui-sheet`）及身份创建/恢复/扫码向导路由（`/new`、`/receive`、`/recover`、`/give`、`/link`、`/upgrade`）纳入忙碌保护，避免 Service Worker 热更新在建号与保存恢复密钥中途触发整页刷新。
+- Extended `keepFresh` busy protection to cover V0.3 bottom sheets (`.ui-sheet`) and identity creation/recovery/QR wizard routes (`/new`, `/receive`, `/recover`, `/give`, `/link`, `/upgrade`), preventing Service Worker hot updates from triggering a full-page reload mid-onboarding or while saving a recovery key.
 
 ## 0.1.151 — 2026-11-25
 
-- `@pol/ui/helpers` 的 `v02AppTitle` 改读 `SHIPPED_APPS`，支持 `spaces` 与 `post` 按需加载页的应用名翻译。
+- Updated `v02AppTitle` in `@pol/ui/helpers` to read `SHIPPED_APPS`, supporting localized app titles on lazy-loaded `spaces` and `post` pages.
 
 ## 0.1.150 — 2026-11-25
 
-- 更新 `README.md` 中界面插件等待新模型时的占位说明（`<PageSkeleton>`）。
+- Updated `README.md` documentation on placeholder skeletons (`<PageSkeleton>`) while UI plugins await a new model.
 
 ## 0.1.149 — 2026-11-24
 
-- 移除 V0.2 遗留底样式 `v02/style.css` 与 `v02/v02.css`，改为极简 `ui.css` 仅保留 `.ui-root` 与 `.ui-portals`；移除 `.ui-portals` 上的 `.v02` 类名。
+- Removed legacy V0.2 base stylesheets `v02/style.css` and `v02/v02.css` in favor of a minimal `ui.css` retaining only `.ui-root` and `.ui-portals`; dropped the `.v02` class from `.ui-portals`.
 
 ## 0.1.148 — 2026-11-24
 
-- 将 `src/fresh.js` + `src/fresh.d.ts` 转为严格 TypeScript（`src/fresh.ts`），并清理 `biome.json` 中指向已移除的 `packages/ui/src/views/*` 的旧豁免路径。
+- Converted `src/fresh.js` + `src/fresh.d.ts` to strict TypeScript (`src/fresh.ts`) and removed stale exemption paths in `biome.json` pointing to the deleted `packages/ui/src/views/*`.
 
 ## 0.1.147 — 2026-11-24
 
-- 测试与 README 跟着 `@pol/locale` 改用 `pol:l10n` 事件与 `pol.langs` 键（zumind 0170）；代码不变。
+- Updated tests and `README.md` to match `@pol/locale` on the `pol:l10n` event and `pol.langs` storage key (zumind 0170); no code changes.
 
 ## 0.1.146 — 2026-11-24
 
-- `.v02` 与门户浮层内的 `.btn` 重置掉 `kiln.css` 带入的灰框与字号缩小，保持弹纸主按钮与次按钮原有外观。
+- Reset the gray border and reduced font size inherited from `kiln.css` on `.btn` inside `.v02` and portal overlays, preserving the original appearance of primary and secondary sheet buttons.
 
 ## 0.1.145 — 2026-11-24
 
-- 移除 `package.json` 中已无引用的 `@pol/ui-kit` 与 `@pol/zu` 依赖并同步包说明。
+- Removed unused `@pol/ui-kit` and `@pol/zu` dependencies from `package.json` and updated the package description.
 
 ## 0.1.144 — 2026-11-24
 
-- 语言行（`locale`）、词典（`words`）、语言列表（`languages`）、错误译文（`said`）与权限说人话（`perm`）拆入新包 `@pol/locale`，去掉 `@date-fns/tz` 依赖；行为不变。
+- Extracted the locale service (`locale`), dictionary (`words`), language list (`languages`), error translations (`said`), and human-readable permissions (`perm`) into the new `@pol/locale` package, dropping the `@date-fns/tz` dependency; behavior unchanged.
 
 ## 0.1.143 — 2026-11-24
 
-- 二维码模块拆入 `@pol/qr`，数据树渲染器 `tree` 搬入 `@pol/ui-kit/tree`；行为不变。
+- Extracted the QR module into `@pol/qr` and moved the data-tree renderer `tree` into `@pol/ui-kit/tree`; behavior unchanged.
 
 ## 0.1.142 — 2026-11-24
 
-- `@pol/ui/helpers` 新增 `backTitle`、`v02AppTitle` 与 `clockOf`，供各界面插件统一使用，不再跨插件引用；行为不变。
+- Added `backTitle`, `v02AppTitle`, and `clockOf` to `@pol/ui/helpers` for shared use across UI plugins without cross-plugin imports; behavior unchanged.
 
 ## 0.1.141 — 2026-11-24
 
-- 从 `@pol/contract/names` 引入并转出 `shortName`，`service.ts` 与 `standard.ts` 改用窄结构接口，不再引用 `@pol/device`。行为不变。
+- Imported and re-exported `shortName` from `@pol/contract/names`, and switched `service.ts` and `standard.ts` to narrow structural interfaces without importing `@pol/device`; behavior unchanged.
 
 ## 0.1.140 — 2026-11-24
 
-- 健康连接页、局域网同步页的文案改了（负责人 2026-11-24 给的句子，和桌面端 health 388afeb 一致）：改过的句子换了原文和英文，删掉连接记录页底下那句说明；繁中语言包重新生成。
-- 健康局域网同步里设备名的三句（「{os} 版 Health」「网页版 · {browser}」「网页版」）的英文；繁中语言包重新生成。
-- 健康的「连接其他设备」：新句子的英文，改了的句子换了原文和英文，删掉不再用的「在旧手机上用」「在新手机上用」；繁中语言包重新生成。
-- 健康的局域网同步页的句子补上英文（`locale/l10n/added.json`），语言包重新生成。
+- Updated copy on the Health connection and LAN sync pages (matching the maintainer's 2026-11-24 strings and desktop Health `388afeb`): updated source and English strings for revised copy, removed the footer note on the connection history page, and regenerated the Traditional Chinese locale pack.
+- Added English translations for the three device-name templates in Health LAN sync ("Health for {os}", "Web · {browser}", "Web") and regenerated the Traditional Chinese locale pack.
+- Updated Health "Connect other devices" strings: added English translations for new strings, updated source and English for revised strings, removed obsolete "Use on old phone" and "Use on new phone" strings, and regenerated the Traditional Chinese locale pack.
+- Added English translations for the Health LAN sync page (`locale/l10n/added.json`) and regenerated locale packs.
 
 ## 0.1.139 — 2026-11-22
 
-- 顶栏这类工厂（`city.bar`、`city.line`、`city.button`）和标准钩子 `usePanelInfo` 的类型不再由这一层从 `ui-city`、`ui-layout` 引来：这一层留两张空表 `ShellFactories`、`ShellKit`，由它们自己往里加，这一层不认识它们（它和这两个包原来互相引用，这个环没有了）。界面插件的测试改用 `@pol/page-testing` 的 `framed`。行为不变。
+- Decoupled top-bar factory types (`city.bar`, `city.line`, `city.button`) and the `usePanelInfo` standard hook type from `ui-city` and `ui-layout`: this layer now declares empty `ShellFactories` and `ShellKit` interfaces augmented by those packages themselves, breaking the circular dependency. Switched UI plugin tests to `framed` from `@pol/page-testing`. Behavior unchanged.
 
 ## 0.1.138 — 2026-11-22
 
-- 数据树的检查和翻页的算法改从契约包 `@pol/contract/view` 取（原来在设备内核），行为不变。
+- Switched data-tree validation and pagination algorithms to import from `@pol/contract/view` instead of the device kernel; behavior unchanged.
 
 ## 0.1.137 — 2026-11-22
 
-- 语言包加健康「连接记录」一页的文字（简体原文和英文；繁体由 `scripts/hant-words.ts` 生成）。
+- Added strings for the Health "Connection history" page to locale packs (Simplified Chinese source and English; Traditional Chinese generated via `scripts/hant-words.ts`).
 
 ## 0.1.136 — 2026-11-22
 
-- 英文包加「正在打开」（pol-shell）。
+- Added "Opening" to the English locale pack (`pol-shell`).
 
 ## 0.1.135 — 2026-11-22
 
-- `package.json` 不再列它的代码已经不用的包：`@aztec/sqlite3mc-wasm`、`@huggingface/tokenizers`、`onnxruntime-web`、`fflate`（健康用的，健康搬回自己的包以后由健康写）、`pdfjs-dist`、`pptxtojson`（档案馆和健康）、`lucide-react`（应用的界面）、`@noble/curves`。`immer`、`zustand` 留着：dsh 的 `dsh-client-store` 用它们，自己没写。
+- Removed unused dependencies from `package.json`: `@aztec/sqlite3mc-wasm`, `@huggingface/tokenizers`, `onnxruntime-web`, and `fflate` (used by Health, now declared in Health's own package), `pdfjs-dist` and `pptxtojson` (Archive and Health), `lucide-react` (app UIs), and `@noble/curves`. Kept `immer` and `zustand`, which dsh's `dsh-client-store` requires without declaring directly.
 
 ## 0.1.134 — 2026-11-22
 
-- 英文包加新账户注册和登录页面的句子（pol-identity）；繁体包跟着生成。
+- Added English translations for the new account registration and sign-in pages (`pol-identity`) and regenerated the Traditional Chinese pack.
 
 ## 0.1.133 — 2026-11-22
 
-- `@pol/ui/qr` 多了 `readImage(file)`：在本机读一张图片里的二维码（V0.2 的 jsQR，长边缩到 1600 像素以内），恢复单用它；图片不离开设备。英文和繁体中文包加上保存恢复密钥新设计的话，去掉不再用的。
+- Added `readImage(file)` to `@pol/ui/qr` to decode a QR code from an image locally (using V0.2's jsQR with the long edge scaled down to at most 1600 px) for recovery sheets without the image leaving the device. Added English and Traditional Chinese translations for the redesigned recovery-key save flow and removed obsolete strings.
 
 ## 0.1.132 — 2026-11-21
 
-- 英文和繁体中文包加上保存恢复密钥那几屏新说的话。
+- Added English and Traditional Chinese translations for the new strings across the recovery-key save screens.
 
 ## 0.1.131 — 2026-11-21
 
-- 英文和繁体中文包加上「保存到密码管理器」以后的那句提示。
+- Added English and Traditional Chinese translations for the confirmation prompt shown after "Save to password manager".
 
 ## 0.1.130 — 2026-11-21
 
-- 英文和繁体中文包加上升级页的「正在交给本城 · 本城已收到 {a} / {b}」。
+- Added English and Traditional Chinese translations for "Sending to this city · {a} / {b} received" on the upgrade page.
 
 ## 0.1.129 — 2026-11-21
 
-- 英文和繁体中文包加上「验证你的恢复密钥」那一组新说的话（照 Signal 的英文：Verify your recovery key、Not now、Forgot key?、Recovery key correct. Keep your key safe. 等）。
+- Added English and Traditional Chinese translations for the "Verify your recovery key" string group (following Signal's English phrasing: "Verify your recovery key", "Not now", "Forgot key?", "Recovery key correct. Keep your key safe.", etc.).
 
 ## 0.1.128 — 2026-11-21
 
-- 英文和繁体中文包加上身份一行新说的几句（「请确认」「核对恢复密钥」「本机也留着一份，忘了可以在这里再看、再存。」，退出前先核对的那句等），去掉不再说的「存好并核对后，本机会删除这份副本。」「我已抄下，去核对」。
+- Added English and Traditional Chinese translations for new identity strings ("Please confirm", "Verify recovery key", "A copy is also kept on this device so you can view or save it again if you forget.", the pre-sign-out verification prompt, etc.), and removed obsolete strings ("Once saved and verified, this device will delete its local copy.", "I've written it down, verify").
 
 ## 0.1.127 — 2026-11-21
 
-- 健康照 dsh 式写法搬进它自己的包（`market/health/src/client/`，界面插件），这里删掉给它的旧办法：`src/legacy-health/`（登记、`os`、`standInOs`）、`src/views/`、`src/v02/` 里只给它用的库和部件转出口（`lib/`、`ui/`、`js.d.ts`）和放宽的 `tsconfig.json`；`src/v02/` 留下所有 `.v02` 盒子的两张底样式。层的测试里删掉旧视图的两条。
+- Moved Health into its own package as a dsh-style UI plugin (`market/health/src/client/`) and removed its legacy scaffolding here: `src/legacy-health/` (registration, `os`, `standInOs`), `src/views/`, Health-only library and widget re-exports under `src/v02/` (`lib/`, `ui/`, `js.d.ts`), and the relaxed `tsconfig.json`; `src/v02/` now retains only the two base stylesheets for `.v02` containers. Removed the two legacy-view tests from this layer's test suite.
 
 ## 0.1.126 — 2026-11-21
 
-- 健康照前端质量标准修了几处：二维码和返回桌面的箭头画成 React 元素，不再用 `dangerouslySetInnerHTML`（`QrBox`、`@pol/ui-kit/chevron`）；个人资料页的本地钩子改名，不再叫 `useFacts`；`v02/lib/ui.js` 删掉经 `os.sheet` 的 `scan`（健康用自己的扫码纸）；删掉没有使用方的 V0.2 收件钥匙实现 `createKeyStore` 和 `didOf`。豁免表随之删掉健康的 `dangerous-html`、`old-tick` 和 `ui.js` 的 `sheet-html` 三条。
+- Updated Health to comply with `docs/frontend-standards.md`: rendered QR codes and the back-to-home chevron as React elements instead of `dangerouslySetInnerHTML` (`QrBox`, `@pol/ui-kit/chevron`); renamed a local hook on the profile page away from `useFacts`; removed `scan` via `os.sheet` from `v02/lib/ui.js` (Health uses its own scan sheet); deleted unused V0.2 inbox-key helpers `createKeyStore` and `didOf`. Removed the corresponding `dangerous-html`, `old-tick`, and `ui.js` `sheet-html` entries from the exemption list.
 
 ## 0.1.125 — 2026-11-21
 
-- 健康：跟上健康后端协议的新版本。请求由健康账户签成 JWS（`lib/account.ts`，AMK 按 pol 身份分区存在健康的草稿区）；身份码的 UID 是账户号，收件钥匙从 AMK 派生；手工录入的结果只认后端的附签（内建公钥，`VITE_HEALTH_ATT_KEY` 可改）。新增「更多 → 其他设备」：连接新设备 / 连接已有设备（扫码交接账户，两边核对核对码）。去掉「去授权」；没有身份时说「请先登录你的身份」。扫码纸改用健康自己的 Sheet（`scan-sheet.tsx`，相机或粘贴）：原来靠外壳的 `os.sheet`，外壳已经没有它，「检测室 → 扫设备码」一点就报错。新句子配了英文，繁体包重新生成。
+- Health: updated to the new Health backend protocol. Requests are signed as JWS by the Health account (`lib/account.ts`, with the AMK partitioned by Pol identity in Health's draft store); the identity QR UID is the account ID and inbox keys derive from the AMK; manually entered results accept only backend co-signatures (built-in public key, configurable via `VITE_HEALTH_ATT_KEY`). Added "More → Other devices" to link a new or existing device (QR account handoff with mutual verification code check). Removed "Authorize", showing "Please sign in to your identity first" when signed out. Switched the QR scanner to Health's own `Sheet` (`scan-sheet.tsx`, camera or paste) instead of relying on the removed shell `os.sheet`, fixing a crash on "Lab → Scan device QR". Added English translations for new strings and regenerated the Traditional Chinese pack.
 
 ## 0.1.124 — 2026-11-21
 
-- 删掉 `src/pages/`：React 层不再登记任何页。装着的应用没有自己的页时画它数据树的那一页搬进新包 `@pol/ui-tree`；`UiService` 不再调 `registerPages`。`a.back` 的样式随居民的页搬进 `@pol/garden`。说明（`CLAUDE.md`、`README.md`）跟着改。
+- Removed `src/pages/`: the React layer no longer registers any pages. Moved the fallback data-tree page for installed apps without their own UI into the new `@pol/ui-tree` package; `UiService` no longer calls `registerPages`. Moved `a.back` styles with the resident profile page into `@pol/garden`. Updated `CLAUDE.md` and `README.md`.
 
 ## 0.1.123 — 2026-11-21
 
-- 居民的页 `/@名字` 不再由这里登记和画，位置 `shell.person` 的声明也搬走：都归 `@pol/garden` 的界面插件。
+- Moved registration and rendering of resident pages (`/@<name>`) along with the `shell.person` slot declaration to the `@pol/garden` UI plugin.
 
 ## 0.1.122 — 2026-11-21
 
-- `/passport…` 不再由这里登记，邀请也不再由这里交给护照：护照的界面插件自己做（`@pol/app-passport`）。护照的数据树后备页（门上的位置 `passport.page`）删掉：没有东西往里放过。
+- Moved `/passport…` route registration and invite handoff to the Passport UI plugin (`@pol/app-passport`). Removed the unused Passport data-tree fallback slot (`passport.page`).
 
 ## 0.1.121 — 2026-11-21
 
-- `/settings`、`/settings/…`、`/me` 不再由这里登记：设置、日志的界面插件各自登记（`@pol/app-hall`、`@pol/app-log`）。「`/settings/<名字>` 找键 `app-<名字>`」的约定去掉。
+- Moved `/settings`, `/settings/…`, and `/me` route registration to the Settings and Log UI plugins (`@pol/app-hall`, `@pol/app-log`), removing the convention that mapped `/settings/<name>` to slot key `app-<name>`.
 
 ## 0.1.120 — 2026-11-21
 
-- `/upgrade`、`/upgrade/key` 不再由这里登记，改由升级的界面插件自己登记（`@pol/upgrade`）。
+- Moved `/upgrade` and `/upgrade/key` route registration to the Upgrade UI plugin (`@pol/upgrade`).
 
 ## 0.1.119 — 2026-11-21
 
-- 「园地」改名为「花园」（负责人 2026-11-21：「园地应用，改名为：花园」）：界面上的字、说明和注释都改了。语言包里这些句子的编号随原文重算（`catalog.json`、`meta.json`、`added.json` 和各门语言包一起搬到新编号，译文不丢、不标过时），繁体和日文的「園地」改成「花園」，繁体包由 `scripts/hant-words.ts` 重新生成。
+- Renamed the "Plot" app to "Garden" (per maintainer decision on 2026-11-21: "Rename the Plot app to: Garden") across UI copy, docs, and comments. Recomputed string IDs from the updated source text across `catalog.json`, `meta.json`, `added.json`, and all locale packs without dropping translations or marking them stale, updated the Traditional Chinese and Japanese app name to "Garden", and regenerated the Traditional Chinese pack via `scripts/hant-words.ts`.
 
 ## 0.1.118 — 2026-11-21
 
-- 别人发布的应用的数据树的样子（`.kit`、`.k-*`）从 `apps/web/src/kit.css` 搬进 `src/tree/kit.css`，由 `tree-view.tsx` 引入，层叠层 `parts`。
-- 手写页的盒子铺满窗口、它的顶栏贴着页边（`#app:has(.dom-page > .v2page)`、`.dom-page > .v2bar`）从 `apps/web/src/desk.css` 搬进 `dom-page.css` 的 `parts` 层。
-- 随 pol 来的视图开的弹纸（`os.sheet`）升起来的样子搬进 `src/sheet-host.css`，由 `sheet-host.tsx` 引入；一个居民的页（`/@名字`）上返回的一行（`a.back`）搬进 `src/pages/pages.css`。都在层叠层 `parts`，原来在 `apps/web` 的 `style.css`。
-- 外壳登记的页（等新版本的一行、应用的数据树页）画设计的 `.tag`、`.acts`、`.btn`：`pages/index.tsx` 引入 `@pol/ui-kit/kiln.css`。
-- V0.2 底样式（`v02/style.css`）里给普通元素的五条（字体、按钮还原、焦点、`code`、`box-sizing`）和 `v02.css` 的还原放进 `v02` 层：在页面的底样式（`base`）之上、部件（`parts`）和各视图自己的规则之下，和它们原来在外壳样式之后、只有元素权重时一样。`v02.css` 里还原按钮的两条只留还需要的 `border-radius: 0`、`opacity: 1`（别的由 V0.2 自己的按钮规则在同一层里给）。
+- Moved third-party app data-tree styles (`.kit`, `.k-*`) from `apps/web/src/kit.css` into `src/tree/kit.css` under cascade layer `parts`, imported by `tree-view.tsx`.
+- Moved full-window container and flush top-bar rules for imperative DOM pages (`#app:has(.dom-page > .v2page)`, `.dom-page > .v2bar`) from `apps/web/src/desk.css` into `dom-page.css` under the `parts` layer.
+- Moved slide-up animations for `os.sheet` sheets opened by bundled Pol views into `src/sheet-host.css` (imported by `sheet-host.tsx`), and moved the `a.back` back-row rule on resident pages (`/@<name>`) into `src/pages/pages.css` — both in cascade layer `parts`, previously in `apps/web`'s `style.css`.
+- Imported `@pol/ui-kit/kiln.css` in `pages/index.tsx` so shell-registered pages (pending-update status row and app data-tree pages) style `.tag`, `.acts`, and `.btn` per the design system.
+- Placed the five bare-element rules in V0.2 base styles (`v02/style.css`: font, button reset, focus, `code`, `box-sizing`) and the resets in `v02.css` into the `v02` cascade layer — above page `base` styles and below `parts` and per-view rules, matching their previous element-specificity precedence after shell styles. Trimmed button resets in `v02.css` down to `border-radius: 0` and `opacity: 1` (with remaining button styles supplied by V0.2's own button rules in the same layer).
 
 ## 0.1.113 — 2026-11-21
 
-- 拆掉迁移的过渡代码（P6b 第二段）。旧视图的通用宿主删掉：`UiService` 不再盯着门替每个应用登记旧视图、不再给 `os`，`src/os.ts`、`src/views/index.ts`（V0.2 视图的收集）、园地的占位 `views/garden` 删掉；`/@名字` 改问位置 `shell.person` 有没有登记（`pages/index.tsx`）。健康是唯一剩下的旧视图，外壳给它的旧办法收进 `src/legacy-health/`（登记进 `main`、`.ui-root.v02` 的盒子、换语言重挂、`os` 的 `me`、`go`、`toast`、`api` 的话翻成本人的语言），文件头写明只给健康、负责人 2026-11-20 说先不动、健康重写时整块删；健康拿到的东西和以前逐项相同（本机替身测试前后比过）。`views/types.ts` 只转出健康要的类型。磁贴的 `AppSignal`、`signalled` 搬到 `src/tile.ts`；根上的 `shortName` 改转出 `@pol/device` 的同名函数。`has()` 只看 `main` 里有没有这个应用名的登记。
-- `v02/` 里不是健康的搬出来：语言（`i18n.js` 和语言包 `l10n/`）到 `src/locale/`，服务器的回话到 `src/said/server.js`，记录种类的说法到 `src/perm.js`，换版本的提示到 `src/fresh.js`，二维码和取景框到 `src/qr/`（出口 `@pol/ui/qr` 顶替 `@pol/ui/v02/ui`，类型声明在 `src/qr.d.ts`）。`v02/` 只剩健康的库（`lib/ui.js` 的扫码纸和剪贴板、`address.js`、`frame.js`、`ui/` 的四个转出口）、给健康原样 import 的两个转发文件（`lib/i18n.js`、`lib/fresh.js`），和两张底样式（归样式）。
-- 删掉身份旧页和旧一节才用的：`onWords`、`v02/lib/live.jsx`、`v02/lib/sigil.js` 和对照它的测试。`testing` 的 `standInOs` 搬进 `legacy-health/testing.ts`（健康本机的测试还用它，`@pol/ui/testing` 照旧转出），`testing.ts` 不再提 `ViewOs`，豁免表少一行。
-- 语言包再删 55 句没有代码说的 pol 英文（`pol-identity` 54、`pol-shell` 1）。
-- 数据树的测试：内核画 DOM 的 `renderView` 删了，`test/tree/` 的对照改成比它删之前录下的 HTML（`kernel-drew.json`），原来两种画法都跑的测试只跑 `TreeView`。
-- 放宽的类型检查只罩健康和它的本机测试；`RenderSlot` 的说明改成它现在的用处。
+- Removed migration bridge scaffolding (Phase P6b part 2). Deleted the generic legacy-view host: `UiService` no longer watches the portal to register legacy views per app or provide `os`, and `src/os.ts`, `src/views/index.ts` (V0.2 view collector), and the `views/garden` placeholder were removed; `/@<name>` now checks whether the `shell.person` slot is registered (`pages/index.tsx`). Isolated the remaining legacy support for Health — the sole remaining legacy view — into `src/legacy-health/` (registering into `main`, `.ui-root.v02` wrapper, remounting on locale change, `os` with `me`, `go`, `toast`, and localized `api` errors), documented at the file header as Health-only per the maintainer's 2026-11-20 decision to defer until Health is rewritten, verified item-for-item against stand-in tests. Trimmed `views/types.ts` to only the types needed by Health. Moved tile helpers `AppSignal` and `signalled` to `src/tile.ts`; re-exported `@pol/device`'s `shortName` from the package root; simplified `has()` to check only whether the app name is registered in `main`.
+- Extracted non-Health modules out of `v02/`: localization (`i18n.js` and `l10n/` packs) to `src/locale/`, server error messages to `src/said/server.js`, record-kind descriptions to `src/perm.js`, update reload handling to `src/fresh.js`, and QR rendering plus viewfinder to `src/qr/` (exported as `@pol/ui/qr` replacing `@pol/ui/v02/ui`, typed in `src/qr.d.ts`). Left only Health's helpers in `v02/` (`lib/ui.js` scan sheet and clipboard, `address.js`, `frame.js`, four `ui/` re-exports), two pass-through shims (`lib/i18n.js`, `lib/fresh.js`) for Health's untouched imports, and the two base stylesheets.
+- Deleted helpers used only by the legacy identity pages and settings section: `onWords`, `v02/lib/live.jsx`, `v02/lib/sigil.js`, and its parity tests. Moved `standInOs` into `legacy-health/testing.ts` (still re-exported from `@pol/ui/testing` for Health's local tests), dropped `ViewOs` from `testing.ts`, and removed one exemption-list entry.
+- Pruned 55 unused Pol English strings from locale packs (`pol-identity`: 54, `pol-shell`: 1).
+- Updated data-tree tests: with the kernel's DOM-rendering `renderView` removed, `test/tree/` parity checks now compare against the recorded HTML snapshot (`kernel-drew.json`), and dual-renderer tests now run `TreeView` alone.
+- Scoped relaxed TypeScript checking strictly to Health and its local tests; updated `RenderSlot` docs to reflect its current role.
 
 ## 0.1.112 — 2026-11-21
 
-- 删掉没人用的 V0.2 共用代码（P6b）：`v02/lib/` 的 `art.js`、`avatar.ts`、`card-core.ts`、`city-off.js`、`image.js`、`inapp.js`、`json.js`、`keygate.js`、`outside.js`、`sign.js`、`stamp.js`、`where.js`；`v02/file.tsx`（`useFile(os)`、`FileImage`）和 `v02/unsent.tsx`；`v02/ui/` 里只转部件库出口、没人引的 16 个（留下健康引的 `alert-dialog`、`button`、`input`、`sheet`）。`lib/ui.js` 去掉没人调的 `short`、`when`、`download`、`stylesheet`、`qrIn`、`openLink`、行内编辑（`bindEdits`、`bindEdit`、`bindSay` 和挂在文档上的 `pointerdown` 监听）、`MAP_ICON`、`openMap` 和 `sigil`、`cityMark` 的转出口，剩 `qr`、`lens`、`scan`、`writeClip`；`i18n.js` 去掉 `firstPacks`、`namedIn`；`perm.js` 去掉 `reach`、`reachHtml`、`sameDomain`、`ICON`；`address.js` 去掉 `learn`、`shownHost`、`ours`、`hereHostname`（剩 `publicUrl`，只有健康用）。`lib/live.jsx` 只剩设置里身份的旧一节用的 `Raw`：`useTick`、`useFacts`、`Editable`、`later` 没人用，连同只给它们用的 `select.js`、`reload.js`、`placed.ts` 删掉；`frame.js` 只剩健康用的 `CHEVRON`；`i18n.js` 再去掉 `named`、`about`、`groups`、`cachedRev`，`l10n/load.js` 去掉 `l10nReady` 和社区语言包的 `setCommunity`，`said.js` 去掉 `whyName`。根上不再转出 `AppSignal`、`OsCity`、`OsCityWindow`、`OsRole`、`SheetMount`、`ViewOs` 和 `signalled`；`testing` 去掉 `EMPTY_CITY`。依赖去掉 `zod`（只给删掉的 `card-core.ts`）和 `@pol/upgrade`（见下）。
-- 旧视图的 `os` 只剩 `me`、`go`、`toast`：还挂在这一层的旧视图（健康、设置里身份的旧一节、园地的占位）只问这三样。删掉城的窗口（`city`）、记录（`onBatch`、`versionOf`）、文件（`file`）、名字（`name`、`who`、`seat`）、应用名（`title`、`manifest`、`app`）、`circle`、磁贴的 `waiting`、`unread`，和拼 HTML 的弹纸宿主（`os.sheet`、`src/sheet-host.tsx`、`v02/lib/sheet-core.js`）：没有视图调它们。磁贴（`useTile`）只说模型的 `tile`。`testing` 的 `standInOs` 跟着只给这三样。豁免表少 `v02/file.tsx` 一行。
-- 升级的引导不再由这一层当旧视图登记：删掉 `views/upgrade/index.ts`，引导是 `@pol/upgrade` 自己的界面插件了（行 `upgrade-ui`）。根上不再转出 `ViewOs`，豁免表少 `src/index.ts` 一行。
-- `pages/`：删掉没人读的 `ShellPages`、`headOf`（工坊、出品的临时登记删掉以后留下的）。
-- 语言包：删掉 35 句已经没有代码说的 pol 自己的英文（`pol-hall` 3、`pol-push` 6、`pol-services` 5、`pol-shell` 16、`pol-workshop` 5：中文原句在仓库和身份重写的分支里都找不到了），和 `added.json` 里 5 句没有代码说的（布告栏 1、健康 3、播客 1）连同各语言包里的译文。`pol-identity` 里的等身份的重写合进来以后再算。
-- 放宽的那一套类型检查（`tsconfig.json`）只罩健康、设置里身份的旧一节和它的测试；V0.2 的旁注类型（`*.d.ts`）、健康经它引部件库的四个转出口、语言包的类型和园地的占位改按仓库根的严格设置查。
+- Pruned unused shared V0.2 code (P6b): deleted `art.js`, `avatar.ts`, `card-core.ts`, `city-off.js`, `image.js`, `inapp.js`, `json.js`, `keygate.js`, `outside.js`, `sign.js`, `stamp.js`, and `where.js` from `v02/lib/`; deleted `v02/file.tsx` (`useFile(os)`, `FileImage`), `v02/unsent.tsx`, and 16 unused widget re-exports under `v02/ui/` (retaining `alert-dialog`, `button`, `input`, and `sheet` for Health). Trimmed `lib/ui.js` down to `qr`, `lens`, `scan`, and `writeClip` (removing unused `short`, `when`, `download`, `stylesheet`, `qrIn`, `openLink`, inline-editing helpers `bindEdits`/`bindEdit`/`bindSay` and the document `pointerdown` listener, `MAP_ICON`, `openMap`, and `sigil`/`cityMark` re-exports); removed `firstPacks` and `namedIn` from `i18n.js`; removed `reach`, `reachHtml`, `sameDomain`, and `ICON` from `perm.js`; removed `learn`, `shownHost`, `ours`, and `hereHostname` from `address.js` (leaving `publicUrl` for Health). Trimmed `lib/live.jsx` to `Raw` for the legacy identity settings section, deleting unused `useTick`, `useFacts`, `Editable`, `later`, and their backing `select.js`, `reload.js`, and `placed.ts`; trimmed `frame.js` to `CHEVRON` for Health; removed `named`, `about`, `groups`, and `cachedRev` from `i18n.js`, `l10nReady` and community-pack `setCommunity` from `l10n/load.js`, and `whyName` from `said.js`. Stopped re-exporting `AppSignal`, `OsCity`, `OsCityWindow`, `OsRole`, `SheetMount`, `ViewOs`, and `signalled` from the root, and `EMPTY_CITY` from `testing`. Dropped dependencies `zod` (used only by the deleted `card-core.ts`) and `@pol/upgrade` (see below).
+- Reduced legacy `os` to `me`, `go`, and `toast` — the only properties still used by the remaining legacy views (Health, the legacy identity settings section, and the Garden placeholder). Removed the city window (`city`), record helpers (`onBatch`, `versionOf`), files (`file`), naming (`name`, `who`, `seat`), app metadata (`title`, `manifest`, `app`), `circle`, tile `waiting`/`unread`, and the HTML-string sheet host (`os.sheet`, `src/sheet-host.tsx`, `v02/lib/sheet-core.js`). `useTile` now reads exclusively from the model's `tile` source, and `standInOs` in `testing` provides only `me`, `go`, and `toast`. Removed `v02/file.tsx` from the exemption list.
+- Stopped registering the Upgrade wizard as a legacy view here: deleted `views/upgrade/index.ts` now that Upgrade ships its own UI plugin (`upgrade-ui` in `@pol/upgrade`). Stopped re-exporting `ViewOs` from the root and removed `src/index.ts` from the exemption list.
+- `pages/`: deleted unused `ShellPages` and `headOf` left over after removing the temporary Workshop and Publish registrations.
+- Locale packs: removed 35 unused Pol English strings (`pol-hall`: 3, `pol-push`: 6, `pol-services`: 5, `pol-shell`: 16, `pol-workshop`: 5, whose Chinese source strings no longer exist in the repo or the identity rewrite branch), plus 5 unused entries in `added.json` (Bulletin Board: 1, Health: 3, Podcast: 1) and their translations across all packs; `pol-identity` cleanup is deferred until the identity rewrite lands.
+- Scoped the relaxed `tsconfig.json` strictly to Health, the legacy identity settings section, and its tests; switched V0.2 `.d.ts` sidecars, Health's four widget re-exports, locale-pack types, and the Garden placeholder to the root repo's strict compiler settings.
 
 ## 0.1.111 — 2026-11-21
 
-- 设置里「身份」一节的旧视图（`src/views/identity/`）和它的测试删掉：这一节由 `@pol/ui-identity` 照新写法登记进 `hall.section`。`hall` 的注释改指那里。语言包：`pol-identity` 加「关闭」的英文；`pol-shell` 里两张纸原来用的「登录」「新建身份」「关闭」「恢复密钥」「这台设备上还没有身份。」和「我」那一行用不到的「名字：…」等句子删掉（现在照原来的域说），繁体包照 `scripts/hant-words.ts` 重写。README 改说身份各页已重写。`pol-identity` 加「PLC 注册」「未注册」的英文（设置里身份一节「身份未注册」时的那一行），繁体照 `scripts/hant-words.ts` 生成。
-- 删掉过渡组件 `DomPage`（`src/dom-page.tsx`、`dom-page.css`、出口 `./dom-page`）：外壳的页（桌面、身份各页）都已照 dsh 式重写，没有页再用它（ARCHITECTURE.md 说它随最后一个手写的页删）。
+- Deleted the legacy "Identity" settings view (`src/views/identity/`) and its tests, now registered into `hall.section` by `@pol/ui-identity`; updated comments in `hall` accordingly. Locale packs: added "Close" in `pol-identity`; removed obsolete `pol-shell` strings formerly used by those sheets ("Sign in", "Create identity", "Close", "Recovery key", "No identity on this device yet.") and unused "Name: …" strings on the `/me` row (now sourced from their native domains), regenerating the Traditional Chinese pack via `scripts/hant-words.ts`. Updated `README.md` to note the rewritten identity pages. Added English and generated Traditional Chinese translations in `pol-identity` for "PLC registration" and "Unregistered" (shown in the Identity settings section when an identity is unregistered).
+- Deleted the transitional `DomPage` component (`src/dom-page.tsx`, `dom-page.css`, `./dom-page` export) now that all shell pages (home screen and identity pages) have been rewritten in dsh style (per `ARCHITECTURE.md`, to be removed alongside the last imperative DOM page).
 
 ## 0.1.110 — 2026-11-21
 
-- 删掉黑客松的旧视图 `views/hack/`（页面、活动页里的两块、文稿阅读）和它的测试：负责人 2026-11-21 定黑客松不做了（zumind 0167）。语言包去掉域 `hack`（`catalog.json`、`meta.json`、`added.json` 和 15 门语言包，繁体由 `scripts/hant-words.ts` 重新生成）。`test/said.test.ts` 改拿策展的句子试。记录种类的说法（`perm.js` 的「黑客松」）留着：`hack/*` 记录还在。
-- 删掉助手的旧视图 `views/aide/`（对话、活动和应用的读法）和它的测试：负责人 2026-11-21 定助手不做了（zumind 0167）。语言包去掉域 `aide`；`v02/lib/said.js` 去掉助手服务器（`server/aide.py`）的五句回话，`没有这件活`、`请求不对` 是 AI 和转写也说的，留着。
-- 删掉播客的旧视图 `views/podcast/`（节目、单集、订阅地址）和它的测试，和只有它用的 `v02/lib/strip.js`（园地有自己的一份）：负责人 2026-11-21 定播客不做了（zumind 0167）。语言包的域 `podcast` 留着：出品（`@pol/app-push`）借它的「分类」「编辑」两句，换掉以后再删。记录种类的说法（`perm.js` 的「播客」）留着：`pod/*` 记录还在。
+- Deleted the legacy Hackathon view `views/hack/` (main page, two event-page slots, deck reader) and its tests per the maintainer's 2026-11-21 decision to discontinue Hackathon (zumind 0167). Removed the `hack` domain from `catalog.json`, `meta.json`, `added.json`, and all 15 locale packs (regenerating Traditional Chinese via `scripts/hant-words.ts`), and switched `test/said.test.ts` to sample Curate strings. Kept the "Hackathon" record-kind label in `perm.js` since `hack/*` records still exist.
+- Deleted the legacy Aide view `views/aide/` (chat and event/app readers) and its tests per the maintainer's 2026-11-21 decision to discontinue Aide (zumind 0167). Removed the `aide` locale domain and five Aide server (`server/aide.py`) error strings from `v02/lib/said.js`, keeping "No such task" and "Invalid request" which are shared with AI and transcription services.
+- Deleted the legacy Podcast view `views/podcast/` (shows, episodes, RSS feed URL), its tests, and its exclusive helper `v02/lib/strip.js` (Garden keeps its own copy) per the maintainer's 2026-11-21 decision to discontinue Podcast (zumind 0167). Retained the `podcast` locale domain temporarily while Publish (`@pol/app-push`) still borrows its "Category" and "Edit" strings, and kept the "Podcast" record-kind label in `perm.js` for existing `pod/*` records.
 
 ## 0.1.109 — 2026-11-21
 
-- 删掉设置（市政厅）的旧视图 `views/hall/` 和它的测试：设置的界面现在是 `@pol/app-hall/client`。
-- 新出口 `@pol/ui/languages`：这个网页的语言（能选的、选了的、回退顺序、选一门、各门的覆盖度、待译文本），给设置的界面插件在 `apply` 里用；`v02/l10n` 补 `coverage.d.ts`，`load.d.ts` 补 `catalog`、`builtinPack`。
-- `added.json` 删掉设置一句没人说的「其他」（最近签过的一条记录，本机没有哪个应用签这一类）：zumind 0166 以后这一类按类别的词说，不说「其他」。
+- Deleted the legacy Settings (City Hall) view `views/hall/` and its tests, superseded by `@pol/app-hall/client`.
+- Added `@pol/ui/languages`: exposes available, selected, and fallback page languages, language switching, per-language coverage, and untranslated strings for the Settings UI plugin's `apply` flow; added `coverage.d.ts` under `v02/l10n` and `catalog`/`builtinPack` types in `load.d.ts`.
+- Removed the unused Settings string "Other" from `added.json` (formerly used for recently signed records of unmapped kinds; per zumind 0166, every record kind now uses a specific category label rather than "Other").
 
 ## 0.1.108 — 2026-11-21
 
-- 删掉 P1b 给工坊留的过渡页 `src/pages/workshop.ts`（`shell.workshop`）和它的测试：工坊的界面插件自己登记 `/workshop`。
-- 大使馆「本城的应用」的视图（`views/city-apps`）搬进工坊自己的包（`@pol/app-workshop/client`），这里删掉，测试跟着搬。
+- Deleted the P1b transitional Workshop page `src/pages/workshop.ts` (`shell.workshop`) and its tests now that the Workshop UI plugin registers `/workshop` directly.
+- Moved the Embassy "City Apps" view (`views/city-apps`) and its tests into Workshop's own package (`@pol/app-workshop/client`).
 
 ## 0.1.106 — 2026-11-21
 
-- 删掉日志的旧视图 `views/log`（`view.jsx`、`flows.js` 的三张拼 HTML 的纸、`page.js`、样式）和它的测试：日志由 `@pol/app-log/client` 照 dsh 式画（P3），样式搬到那里。`@pol/ui/perm` 的类型加上 `kindOf`（一类记录说成一个词），日志的界面插件用它。`added.json` 去掉日志里没人再说的「旧版」（0165 以后不画旧版标记）；`hant-words.ts` 不删没有来源的条目，英文和繁体包里的那一条留着。
+- Deleted the legacy Log view `views/log` (`view.jsx`, three HTML-string sheets in `flows.js`, `page.js`, styles) and its tests, superseded by the dsh-style `@pol/app-log/client` (P3) where its styles now live. Added `kindOf` (mapping a record type to a human-readable category noun) to `@pol/ui/perm` types for the Log UI plugin. Removed the unused "Legacy" label from `added.json` (no longer rendered after zumind 0165; `hant-words.ts` retains existing orphan entries in generated English and Traditional Chinese packs).
 
 ## 0.1.105 — 2026-11-20
 
-- 删掉录制的旧视图 `views/tape`（它的页、`flows.js`、`lib/ev.js`、`lib/tape.js`）和它的测试：录制由 `@pol-market/tape/client` 照 dsh 式画（P4），样式 `tape.css` 搬进它自己的包。
+- Deleted the legacy Tape view `views/tape` (page, `flows.js`, `lib/ev.js`, `lib/tape.js`) and its tests, superseded by the dsh-style `@pol-market/tape/client` (P4) with `tape.css` moved into its own package.
 
 ## 0.1.104 — 2026-11-20
 
-- 应用的页在它的界面插件还在等模型时（设备上跑的是旧包），不再说「这个应用没有页面。」：名册会自己跟到新包的，说「正在打开…」，新包交出模型后界面插件的页自己换上来，不用刷新；新版本多要了授权、等本人同意的，说工坊里同一句话（「新版本」「{version} 多要了授权，等你同意」）并给「前往工坊」，去这个应用在工坊里的卡片，那里有「同意并更新」。应用装卸、出错、等同意时这一页重画。
+- When an app's UI plugin is still waiting on its model (while an older bundle is running on the device), its page no longer says "This app has no page.": if the registry will catch up automatically, it displays "Opening…" and swaps in the plugin page seamlessly once the new model arrives without a reload; if the update requests extra permissions awaiting user consent, it shows the same prompt as Workshop ("New version", "{version} requests additional permissions and awaits your approval") with a "Go to Workshop" button linking to the app's Workshop card to approve and update. Re-renders automatically on app install/uninstall, error, or pending-consent changes.
 
 ## 0.1.103 — 2026-11-20
 
-- 标准钩子加按键的 `useTile(应用名)`：一个应用在桌面磁贴上说的话（`TileNow`：`waiting`、`label`、`unread`），来自它的模型的 `tile` 源，或还没迁的视图经 `os.waiting`、`os.unread` 说的；每个应用一个源，别的应用说了新的，它的快照不变。`UiService` 去掉只有桌面用的 `signals()`、`onSignals()`，换成 `tile(name)`（就是这个源）。`@pol/ui/testing` 的 `standardKit` 给 `useTile` 默认值（什么都没说）。
-- 一个应用既有模型的 `tile` 又有旧视图经 `os.waiting`、`os.unread` 说的话时，磁贴以模型的为准，旧视图说的不进；应用卸了，它的 `useTile` 回到 `undefined`（`test/signals.test.tsx`）。等助手、策展迁成模型，`UiService` 里从 `os.waiting`、`os.unread` 进来的那一半由 P6 删。
+- Added keyed standard hook `useTile(appName)`: exposes an app's home-screen tile state (`TileNow`: `waiting`, `label`, `unread`) backed by either its model's `tile` source or legacy `os.waiting`/`os.unread` calls, isolated per app so updates to one app do not invalidate snapshots of others. Replaced home-only `signals()` and `onSignals()` on `UiService` with `tile(name)`. Provided a default no-op `useTile` in `@pol/ui/testing`'s `standardKit`.
+- When an app provides both a model `tile` source and legacy `os.waiting`/`os.unread` calls, the model's `tile` takes precedence; uninstalling an app resets its `useTile` to `undefined` (`test/signals.test.tsx`). The `os.waiting`/`os.unread` path in `UiService` will be removed in P6 once Aide and Curate migrate to models.
 
 ## 0.1.102 — 2026-11-20
 
-- 删掉现场的旧视图 `views/live`（它的页、`flows.js` 里拼 HTML 的「收入档案馆」纸和放进活动页的两格、拼 SVG 的席位）和它的两个测试：现场由 `@pol-market/live/client` 照 dsh 式画（P4）。`added.json` 删掉现场一句没人说的（「暂不支持匿名发表」）。
+- Deleted the legacy Live view `views/live` (its page, the HTML-string "Save to Archive" sheet and two event-page widgets in `flows.js`, and SVG seat rendering) along with its two tests, superseded by the dsh-style `@pol-market/live/client` (P4). Removed the unused Live string "Anonymous posting is not supported yet" from `added.json`.
 
 ## 0.1.101 — 2026-11-21
 
-- 语言包去掉睡眠的域 `sleep`（V0.2 的原文目录 `catalog.json`、`meta.json`、`added.json` 和 15 门语言包）：负责人 2026-11-21 定睡眠不做了（zumind 0167），没有别的代码说这个域的句子。记录种类的说法（`perm.js`、`os` 域的「睡眠」）留着：`sleep/*` 记录还在。
-- 删掉友人的旧视图 `views/friends/`（`friends.tsx`、`view.jsx`、`flows.js`、`lib/pass.js`、样式）和它的测试：负责人 2026-11-21 定友人不做了（zumind 0167）。它声明的位置 `friends.person` 随它一起没了，没有别的应用往里放东西。语言包去掉域 `friends`，护照里「这是友人的码」那一句的英文和繁体也去掉。
-- 护照封皮上的徽 `views/passport/zuzalu-emblem.png` 搬进护照自己的包（`@pol/app-passport` 的 `src/client/`）：新的护照界面还在用它，`views/passport/` 这个目录就此没了。图本身不动，许可还等负责人定。
+- Removed the `sleep` locale domain (`catalog.json`, `meta.json`, `added.json`, and all 15 locale packs) per the maintainer's 2026-11-21 decision to discontinue Sleep (zumind 0167), as no remaining code references it; kept the "Sleep" record-kind label in `perm.js` and the `os` domain for existing `sleep/*` records.
+- Deleted the legacy Friends view `views/friends/` (`friends.tsx`, `view.jsx`, `flows.js`, `lib/pass.js`, styles), its tests, and its `friends.person` slot declaration per the maintainer's 2026-11-21 decision to discontinue Friends (zumind 0167). Removed the `friends` locale domain along with the English and Traditional Chinese translations for Passport's "This is a Friends code" message.
+- Moved the Passport cover emblem `views/passport/zuzalu-emblem.png` into Passport's own package (`@pol/app-passport` under `src/client/`), removing the `views/passport/` directory; the image file itself is unchanged pending license confirmation from the maintainer.
 
 ## 0.1.100 — 2026-11-21
 
-- 删掉广场的旧视图 `views/plaza`（墙、`lib/` 里的版面、时间和录音时长）和它的两个测试：广场由 `@pol-market/plaza/client` 照 dsh 式画（P4）。数据树的对照测试不再拿广场比（广场不交数据树了）。
-- React 层的测试（`ui.test.tsx`）用测试里写的一个旧视图代表「还没迁的视图」，不再借哪一个真的旧视图：它们一个个迁走，测的是这一层怎么挂旧视图。
+- Deleted the legacy Plaza view `views/plaza` (wall, layout/time/audio-duration helpers in `lib/`) and its two tests, superseded by the dsh-style `@pol-market/plaza/client` (P4). Dropped Plaza from data-tree parity tests since Plaza no longer emits a data tree.
+- Updated React-layer tests (`ui.test.tsx`) to use an inline synthetic legacy view rather than borrowing a real app view as individual apps migrate out.
 
 ## 0.1.99 — 2026-11-21
 
-- `dsh.ts` 声明 `ui-city` 的三个 Component Factory（`SlotFactoryMap`：`city.bar`、`city.line`、`city.button`），导出 `FactoryProps<名>`。
-- `pages/`：数据树的页（装上的应用、工坊）上面的顶栏和城的那条线改由 `renderFactorySlot("city.bar" | "city.line")` 画，不再经 `DomPage`；`TreePageOptions.head` 和 `headOf` 交的是顶栏的 props。
-- 英文包 `pol-shell` 多一句「要联网」，繁体包照 `scripts/hant-words.ts` 重写。
+- Declared `ui-city`'s three Component Factories (`SlotFactoryMap`: `city.bar`, `city.line`, `city.button`) in `dsh.ts` and exported `FactoryProps<Name>`.
+- `pages/`: rendered the top bar and city line on data-tree pages (installed apps and Workshop) via `renderFactorySlot("city.bar" | "city.line")` instead of `DomPage`; `TreePageOptions.head` and `headOf` now pass top-bar props.
+- Added "Internet connection required" to `pol-shell` in the English pack and regenerated the Traditional Chinese pack via `scripts/hant-words.ts`.
 
 ## 0.1.98 — 2026-11-21
 
-- 删掉园地的旧视图 `views/garden`（编辑器、访客页、`flows.js` 的十二张拼 HTML 的纸、引导、名字那一行、导入导出、样式）和它的两份测试：园地由 `@pol-market/garden/client` 照 dsh 式画（P4）。`views/garden/index.ts` 只留一项 `garden.read`，什么都不画，是告诉外壳园地画 `/@名字`（外壳的 `readers` 只数旧视图），外壳自己看位置 `shell.person` 有没有人填以后删。没人再用的 `v02/lib/brands.js` 一起删（认平台搬进园地）。语言包里只去掉园地没人再说的「请先解锁身份」（`added.json` 和英文、繁体包；园地不再自己先挡「没有身份」），别的句子新的界面照旧说。
+- Deleted the legacy Garden view `views/garden` (editor, visitor page, twelve HTML-string sheets in `flows.js`, onboarding, name bar, import/export, styles) and its two test files, superseded by the dsh-style `@pol-market/garden/client` (P4). Retained a minimal no-op `garden.read` stub in `views/garden/index.ts` so the shell's legacy `readers` count still routes `/@<name>` until the shell checks `shell.person` directly. Deleted the now-unused `v02/lib/brands.js` (platform detection moved into Garden). Removed only the obsolete "Please unlock your identity first" string from `added.json` and the English/Traditional Chinese packs (Garden no longer pre-blocks signed-out users), keeping all other strings still used by the new UI.
 
 ## 0.1.97 — 2026-11-21
 
-- 删掉策展的旧视图 `views/curate`（它的页、`flows.js` 的三张拼 HTML 的纸、主办那张、`fills.jsx` 放进活动和大使馆的两行、只为磁贴计数的 `curate.tile`）和它的测试：策展由 `@pol-market/curate/client` 照 dsh 式画（P4），磁贴上的数由它的模型给。`added.json` 删掉策展两句没人说的（「旧版」小标记和它的说明，zumind 0165 以后不画）。
+- Deleted the legacy Curate view `views/curate` (main page, three HTML-string sheets in `flows.js`, organizer sheet, two Events/Embassy slot fills in `fills.jsx`, and the count-only `curate.tile`) and its tests, superseded by the dsh-style `@pol-market/curate/client` (P4) whose model now supplies tile counts. Removed two unused Curate strings from `added.json` (the "Legacy" badge and its tooltip, dropped after zumind 0165).
 
 ## 0.1.96 — 2026-11-21
 
-- `@pol/ui/helpers` 多出 `defineStore`（dsh 的存储声明）：界面插件登记时的 `store` 用它声明，几个组件共用或要记住的界面状态（写了一半的字）放在里面。README 写到；外壳的页的说明改成 `ui-notes` 已重写、顶栏用 `@pol/ui-kit/page-bar`。
+- Exported `defineStore` (dsh store declaration) from `@pol/ui/helpers` for UI plugins to declare shared or persisted UI state (such as in-progress drafts) on `store` at registration time. Documented in `README.md`, and updated shell page notes to reflect the rewritten `ui-notes` and `@pol/ui-kit/page-bar`.
 
 ## 0.1.95 — 2026-11-21
 
-- `@pol/ui/helpers` 多出 `defineStore`（dsh 的存储声明）：界面插件登记时的 `store` 用它声明，几个组件共用或要记住的界面状态（写了一半的字）放在里面。README 写到。
-- 删掉给出品留的过渡页 `src/pages/push.ts`（`shell.push`）和 `registerPages` 里那一行：出品的界面插件自己登记 `/push`。
+- Exported `defineStore` (dsh store declaration) from `@pol/ui/helpers` for UI plugins to declare shared or persisted UI state (such as in-progress drafts) on `store` at registration time, documented in `README.md`.
+- Deleted the transitional Publish page `src/pages/push.ts` (`shell.push`) and its `registerPages` entry now that the Publish UI plugin registers `/push` directly.
 
 ## 0.1.94 — 2026-11-21
 
-- 删掉大使馆的旧视图 `views/embassy/` 和它的测试：大使馆的界面现在是应用自己的界面插件（`@pol-market/embassy/client`）。「本城的应用」的测试不再读旧视图声明的位置。
+- Deleted the legacy Embassy view `views/embassy/` and its tests, superseded by `@pol-market/embassy/client`. Updated "City Apps" tests to stop reading legacy view slot declarations.
 
 ## 0.1.93 — 2026-11-21
 
-- 删掉 Social Layer 的旧视图 `views/sola`（它自己的页、放进活动、策展、大使馆的七格、`flows.js` 的八张拼 HTML 的纸）和它的测试：Social Layer 由 `@pol-market/sola/client` 照 dsh 式画（P4）。语言包不动：它说的句子新的界面照旧说。
+- Deleted the legacy Social Layer view `views/sola` (main page, seven slot widgets across Events, Curate, and Embassy, and eight HTML-string sheets in `flows.js`) and its tests, superseded by the dsh-style `@pol-market/sola/client` (P4). Locale packs remain unchanged as the new UI reuses the same strings.
 
 ## 0.1.92 — 2026-11-21
 
-- 删掉睡眠的旧视图 `views/sleep`（连同它的 worker、读 zip 和 SQLite 的 `.js`、样式和两份测试）：睡眠由 `@pol-market/sleep/client` 照 dsh 式画（P4）。
+- Deleted the legacy Sleep view `views/sleep` (including its worker, zip/SQLite `.js` readers, styles, and two test files), superseded by the dsh-style `@pol-market/sleep/client` (P4).
 
 ## 0.1.91 — 2026-11-21
 
-- 「身份未注册」那张纸的五句进了英文包和繁体包：「PLC 里没有这个身份，你写的内容暂时发不出去。」「恢复密钥」「重新注册」「以后」「正在 PLC 注册…」。
+- Added English and Traditional Chinese translations for the five strings on the "Identity unregistered" sheet: "This identity is not in PLC yet, so anything you write cannot be published for now.", "Recovery key", "Re-register", "Later", and "Registering with PLC…".
 
 ## 0.1.90 — 2026-11-21
 
-- 删掉护照的旧视图 `views/passport`（`view.tsx`、`book.ts`、`passport.css`）和它的测试：本子由 `@pol/app-passport/client` 照 dsh 式画（P3）。封皮上的徽 `views/passport/zuzalu-emblem.png` 留在原处，许可等负责人定。
-- 英文语言包 `pol-passport` 域删掉 11 句没人说的话（纪念章的导出、查验的一行话、粘贴别人的码、验证、领取签证的提示、驻留凭证），繁体包照 `scripts/hant-words.ts` 重写。
+- Deleted the legacy Passport view `views/passport` (`view.tsx`, `book.ts`, `passport.css`) and its tests, superseded by the dsh-style `@pol/app-passport/client` (P3). Left the cover emblem `views/passport/zuzalu-emblem.png` in place pending license confirmation from the maintainer.
+- Pruned 11 unused strings from the `pol-passport` English locale pack (badge export, verification line, pasting another person's code, verify button, visa claim prompt, residency credential) and regenerated the Traditional Chinese pack via `scripts/hant-words.ts`.
 
 ## 0.1.89 — 2026-11-21
 
-- 内核新说的四句有了英文和繁体：「身份未注册。这一步要先重新注册。」「正在 PLC 注册，请稍后再试。」「无法连接到 PLC。这一步需要联网。」「恢复密钥不匹配」（`said` 的 `POL_SAID`）；外壳的「身份未注册」「正在 PLC 注册」进了英文包和繁体包。
+- Added English and Traditional Chinese translations for four new kernel error messages ("Identity is unregistered. Re-register first to continue.", "Registering with PLC, please try again shortly.", "Cannot reach PLC. An internet connection is required for this step.", "Recovery key does not match" in `said`'s `POL_SAID`) plus two shell strings ("Identity unregistered", "Registering with PLC").
 
 ## 0.1.88 — 2026-11-21
 
-- 删掉回声的旧视图 `views/echo/` 和它的三份测试：回声的界面在它自己的包里（`@pol-market/echo/client`）。
-- `v02/lib/keygate.js` 删掉 `keyStop`（`city-off.js` 也不再转出它）：它只给回声的旧视图用。
+- Deleted the legacy Echo view `views/echo/` and its three test files, superseded by `@pol-market/echo/client`.
+- Removed `keyStop` from `v02/lib/keygate.js` (and its re-export in `city-off.js`), which was used only by the legacy Echo view.
 
 ## 0.1.87 — 2026-11-21
 
-- 删掉健康服务台的旧视图 `views/health-desk`：健康服务台由 `@pol-market/health-desk/client` 照 dsh 式画（P4）。
-- `v02/l10n/added.json` 的 `health-desk` 域删掉一句没人用的「两种角色权限相同，仅管理员可管理名单」（页面说的是后面带「；名单只存于后端」的那一句）。生成的语言包不动（`scripts/hant-words.ts` 不删没有来源的条目）。
+- Deleted the legacy Health Desk view `views/health-desk`, superseded by the dsh-style `@pol-market/health-desk/client` (P4).
+- Removed an unused `health-desk` string from `v02/l10n/added.json` ("Both roles have the same permissions; only admins can manage the roster", superseded by the variant ending with "; the roster is stored only on the backend"). Generated locale packs remain untouched (`scripts/hant-words.ts` preserves entries without a current source).
 
 ## 0.1.86 — 2026-11-21
 
-- 英文语言包的 `pol-shell` 加「新建身份」「登录」「关闭」三句（没有身份时那张弹纸用的字，译法和 `kernel`、`os` 里的相同），繁体包照 `scripts/hant-words.ts` 重写。
+- Added "Create identity", "Sign in", and "Close" to `pol-shell` in the English locale pack (used on the signed-out prompt sheet, matching existing `kernel` and `os` translations) and regenerated the Traditional Chinese pack via `scripts/hant-words.ts`.
 
 ## 0.1.85 — 2026-11-21
 
-- `UiService` 不再占 `root`（P1b）：`root` 是 `ui-layout` 的框架。没迁的旧视图登记进 `main`，键是交出它的插件名，外面包一层 `.ui-root.v02`、换语言整个重挂；`os.sheet(html)` 的弹纸放进 `shell.overlay`（`sheet-host.tsx`）。去掉 `surface()`、`leave()`、`person()`、`Place`、`Shown`、`root.tsx`、`overlay.tsx`（提示条搬进 `ui-layout`），`city.app`、`city.overlay` 两个位置不再有。`os.go`、`os.toast` 走 `ctx.layout`。
-- 新出口 `@pol/ui/dom-page`：过渡组件 `DomPage` 和登记帮手 `domPage(ctx, …)`，把外壳手写 DOM 的页挂进 `main` 或 `shell.overlay`：每次换页从头画，它自己的事件来了原地重画、停在原来的滚动位置，画好以后告诉布局（`ctx.layout.later`、`landed`）。P2 重写完这些页就删。
-- 新目录 `src/pages/`：外壳里由旧视图和数据树画的页向 `ctx.layout` 登记地址并登记进 `main`：设置、「我」、设置的各节、升级两页、护照（地址里带邀请时先交给护照）、`/@名字`（声明 `shell.person`）、工坊（为某个应用而来、装好了就回去）、出品、应用的数据树页 `shell.app`；数据树用 `TreeView` 画，顶栏还是 `ui-city` 手写的。`workshop.ts` 从 `apps/web/src/shell/` 搬来。
-- 标准钩子去掉 `city`（`useCity` 是 `ui-city` 的）和 `toast`（`ui-layout` 的）；导出 `sourceOf`、`EntryProps`、`SlotScopeAdapter`、`StandardSourceBinding`；`GlobalStandardProps` 加 `usePanelInfo`；会话作用域的类型（`SlotScopeTargetMap`、`SessionStandardProps`）。`ui-renderer` 不再装那个永远不绑定的会话作用域（`ui-city` 装真的）。`@pol/ui/testing` 的 `standardKit` 带 `usePanelInfo`。
-- 活动、策展的 `events.tile`、`curate.tile`（磁贴上的数和点）登记进 `shell.overlay`：原来的 `city.overlay` 删了，它们挂不上，桌面就没有待审核数。
-- 工坊、出品这两页的临时登记各在自己的文件里（`src/pages/workshop.ts`、`src/pages/push.ts`），`registerPages` 里各一行，那两个插件自己登记以后整块删。
-- `v02/lib/live.jsx`、`ui.js` 的注释改说 `main`、`shell.overlay`；`failedLine` 不再导出。
+- `UiService` no longer owns `root` (P1b), which now belongs to `ui-layout`. Unmigrated legacy views register into `main` keyed by plugin name inside a `.ui-root.v02` wrapper that remounts on language change; `os.sheet(html)` bottom sheets mount into `shell.overlay` (`sheet-host.tsx`). Removed `surface()`, `leave()`, `person()`, `Place`, `Shown`, `root.tsx`, `overlay.tsx` (toast bar moved to `ui-layout`), and the `city.app` and `city.overlay` slots. Routed `os.go` and `os.toast` through `ctx.layout`.
+- Added `@pol/ui/dom-page`: transitional `DomPage` component and `domPage(ctx, …)` registration helper to mount imperative shell DOM pages into `main` or `shell.overlay`, re-rendering from scratch on route change, updating in place while preserving scroll position on local events, and notifying layout upon render completion (`ctx.layout.later`, `landed`). Slated for removal once P2 rewrites those pages.
+- Added `src/pages/`: registers shell routes with `ctx.layout` and `main` for legacy-view and data-tree pages — Settings, `/me`, Settings sections, the two Upgrade pages, Passport (forwarding invite URLs to Passport first), `/@<name>` (declaring `shell.person`), Workshop (returning automatically once a requested app finishes installing, moved from `apps/web/src/shell/`), Publish, and the app data-tree fallback `shell.app` (rendered with `TreeView` under `ui-city`'s imperative top bar).
+- Removed `city` (`useCity` belongs to `ui-city`) and `toast` (`ui-layout`) from standard hooks; exported `sourceOf`, `EntryProps`, `SlotScopeAdapter`, `StandardSourceBinding`, `usePanelInfo` on `GlobalStandardProps`, and session-scope types (`SlotScopeTargetMap`, `SessionStandardProps`). Stopped installing the unbound placeholder session scope in `ui-renderer` (`ui-city` installs the real one). Added `usePanelInfo` to `standardKit` in `@pol/ui/testing`.
+- Registered `events.tile` and `curate.tile` (badge counts and dots) into `shell.overlay` after removing `city.overlay`, restoring pending-review counts on the home screen.
+- Isolated temporary Workshop and Publish page registrations in `src/pages/workshop.ts` and `src/pages/push.ts` (one line each in `registerPages`) for clean removal once both plugins self-register.
+- Updated comments in `v02/lib/live.jsx` and `ui.js` to reference `main` and `shell.overlay`; stopped exporting `failedLine`.
 
 ## 0.1.84 — 2026-11-21
 
-- 删掉活动的旧视图 `views/events`（和它的两份测试）：活动由 `@pol-market/events/client` 照 dsh 式画（P4），叠层里的 `events.tile` 也一起删掉（磁贴的数和点由活动模型的 `tile` 给）。`test/tree/same-html.test.tsx` 不再画活动的数据树页（那一页删了）。
-- `v02/l10n/added.json` 的 `events` 域删掉三句没人用的：「旧版」小标记、它的说明和「去来源页面」（zumind 0165 以后界面不画）。生成的语言包不动（`scripts/hant-words.ts` 不删没有来源的条目）。
+- Deleted the legacy Events view `views/events` (and its two test files), superseded by the dsh-style `@pol-market/events/client` (P4), along with `events.tile` in the overlay (tile counts and dots now come from the Events model's `tile`). Dropped the deleted Events data-tree page from `test/tree/same-html.test.tsx`.
+- Removed three unused `events` strings from `v02/l10n/added.json`: the "Legacy" badge, its tooltip, and "Go to source page" (no longer rendered after zumind 0165); generated locale packs remain untouched.
 
 ## 0.1.83 — 2026-11-21
 
-- 签名记录给 pol 签的每一类都配了词，不再有「其他」；没有词的类显示类名本身（zumind 0166）。
+- Assigned a dedicated label to every Pol-signed record category in Signed Records, eliminating "Other" and falling back to the raw type name when unmapped (zumind 0166).
 
 ## 0.1.82 — 2026-11-21
 
-- 删掉在地传输的旧视图 `views/local`（V0.2 的 `flows.js`、`view.jsx`、样式、`lib/geohash.js`）和它的测试：在地传输由 `@pol-market/local/client` 照 dsh 式画（P4）。`test/ui.test.tsx` 里「还没迁的旧视图」的例子换成广场。
+- Deleted the legacy Local Transfer view `views/local` (V0.2 `flows.js`, `view.jsx`, styles, `lib/geohash.js`) and its tests, superseded by the dsh-style `@pol-market/local/client` (P4). Switched the unmigrated-view fixture in `test/ui.test.tsx` to Plaza.
 
 ## 0.1.81 — 2026-11-20
 
-- 删掉档案馆的旧视图 `views/archive`（和它的测试）：档案馆由 `@pol-market/archive/client` 照 dsh 式画（P4）。`test/tree/same-html.test.tsx` 不再画档案馆的数据树页（那一页删了）。
-- `v02/l10n/added.json` 的 `archive` 域删掉三句没人用的：「旧版」小标记和两句旧版说明（zumind 0165 以后界面不画）。生成的语言包不动（`scripts/hant-words.ts` 不删没有来源的条目）。
+- Deleted the legacy Archive view `views/archive` (and its tests), superseded by the dsh-style `@pol-market/archive/client` (P4). Dropped the deleted Archive data-tree page from `test/tree/same-html.test.tsx`.
+- Removed three unused `archive` strings from `v02/l10n/added.json`: the "Legacy" badge and two legacy-item explanations (no longer rendered after zumind 0165); generated locale packs remain untouched.
 
 ## 0.1.80 — 2026-11-20
 
-- 删掉设置里「服务」一节的旧视图 `views/services`（和它的测试）：这一节由 `@pol/app-services/client` 照 dsh 式画（P3）。
+- Deleted the legacy "Services" settings view `views/services` (and its tests), superseded by the dsh-style `@pol/app-services/client` (P3).
 
 ## 0.1.79 — 2026-11-20
 
-- 去掉「旧版」小标记和说明（活动、策展、档案馆、日志）；V0.2 保留下来的活动可以照常报名（zumind 0165）。
+- Removed the "Legacy" badge and explanatory notes across Events, Curate, Archive, and Log; events carried over from V0.2 now accept registrations normally (zumind 0165).
 
 ## 0.1.78 — 2026-11-20
 
-- 英文包和繁体包加上「正在 PLC 注册」两句（`pol-upgrade`）。
+- Added two "Registering with PLC" strings (`pol-upgrade`) to the English and Traditional Chinese locale packs.
 
 ## 0.1.77 — 2026-11-20
 
-- 设置 › 数据：容量按 1000 进位算（`v02/lib/i18n.js` 的 `fmt.bytes`）。原来按 1024 算却写 MB、kB，城给的 200,000,000 字节显示成「190.7 MB」，现在是「200 MB」。
-- 同一张卡片的那句改成整句交给翻译：「已用 {used}，共 {quota}」（英文「{used} used of {quota}」），用了多少仍然加粗。原来数字排在句子外面，中文读成「88 kB 已用，共 …」。旧的那句从英文、繁体语言包里删了。
+- Settings › Data: switched byte formatting (`fmt.bytes` in `v02/lib/i18n.js`) to base-1000 units. Previously it divided by 1024 while labeling units as MB/kB, rendering a 200,000,000-byte city quota as "190.7 MB" instead of "200 MB".
+- Passed the full quota sentence to localization as "{used} used of {quota}" while keeping the used amount bold, fixing awkward word order in Chinese where the number previously sat outside the translated phrase. Removed the obsolete fragment from the English and Traditional Chinese packs.
 
 ## 0.1.76 — 2026-11-20
 
-- 健康、健康服务台：后端按页面所在的网站选（`@pol/app-kit/views/health-backend`），zuchiangmai.com 连正式后端，别的网站连开发后端；`VITE_HEALTH_BACKEND` 照旧能改。
+- Health and Health Desk: select the backend URL based on page origin (`@pol/app-kit/views/health-backend`) — `zuchiangmai.com` connects to production while other hosts use the dev backend, with `VITE_HEALTH_BACKEND` still overriding.
 
 ## 0.1.75 — 2026-11-20
 
-- `@pol/ui/kit` 改名 `@pol/ui/helpers`（`fmt`、`withSaid`、`PAGE_VERSION`）；`Chevron` 搬到 `@pol/ui-kit/chevron`。README 和质量标准改成：界面照 dsh 式 React 和质量标准设计，V0.2 不当依据（负责人 2026-11-20）。
+- Renamed `@pol/ui/kit` to `@pol/ui/helpers` (`fmt`, `withSaid`, `PAGE_VERSION`) and moved `Chevron` to `@pol/ui-kit/chevron`. Updated `README.md` and `docs/frontend-standards.md` so UIs are designed directly against dsh-style React and `docs/frontend-standards.md` rather than treating V0.2 as a reference (maintainer decision 2026-11-20).
 
 ## 0.1.74 — 2026-11-20
 
-- 根上声明 dsh 的 `main` 和 `shell.overlay`，先画 `main` 里应用自己的页面，没有再画旧视图；`provideRoot` 给每个组件标准钩子（`useMe`、`useCity`、`useApps`、`useLink`、`useName`、`useFile`、`toast`；`go` 是 ui-layout 的）；模型的 `tile` 放上磁贴；名字改用 `ctx.names`；`locale` 的 `t` 找不到时查共用的 `os` 域；新出口 `@pol/ui/kit`、`@pol/ui/testing`；`MainProps`；布告栏、水钟的旧视图和 `perf.js` 删掉；写法说明改写成「写一个 dsh 式的应用」（P0b）。
+- Declared dsh `main` and `shell.overlay` slots at the root, preferring an app's own `main` page over legacy views; added `provideRoot` supplying standard hooks (`useMe`, `useCity`, `useApps`, `useLink`, `useName`, `useFile`, `toast`, with `go` on `ui-layout`); wired model `tile` state onto home tiles; switched name resolution to `ctx.names`; made `locale`'s `t` fall back to the shared `os` domain; added `@pol/ui/kit`, `@pol/ui/testing`, and `MainProps`; deleted the legacy Bulletin Board and Water Clock views along with `perf.js`; rewrote authoring docs around building dsh-style apps (P0b).
 
 ## 0.1.73 — 2026-11-20
 
-- 部件库搬到 `@pol/ui-kit`（`packages/client/ui-kit`）：`src/v02/ui/` 的 18 个部件、`host.ts`、`zone-country.ts`，`src/v02/unsent.tsx`，`src/tree/figures.tsx`，和头像部件要的 `src/v02/lib/avatar.ts`、`src/v02/garden/avatars/notionists.json`；旧路径各留一个只转出口的文件，没迁的视图不用改。`radix-ui`、`cmdk`、`react-day-picker`、`@dicebear/core` 随部件挪到 `@pol/ui-kit`。`UiService` 的地址换算（V0.2 的地址、`os.go` 去不了的地方去工坊）挪到 `ctx.layout`，`UiService` 改成问它，`oldPath()` 去掉。活动的管理页两行样式引入改指 `@pol/ui-kit`（CSS 没有只转出口的写法）。黑客松视图的测试里加上 `ui-layout` 一行。
+- Extracted the widget library into `@pol/ui-kit` (`packages/client/ui-kit`): 18 components under `src/v02/ui/`, `host.ts`, `zone-country.ts`, `src/v02/unsent.tsx`, `src/tree/figures.tsx`, plus avatar dependencies `src/v02/lib/avatar.ts` and `src/v02/garden/avatars/notionists.json`, leaving re-export shims at the old paths so unmigrated views require no edits. Moved `radix-ui`, `cmdk`, `react-day-picker`, and `@dicebear/core` to `@pol/ui-kit`. Delegated legacy route resolution (V0.2 paths and routing unknown `os.go` targets to Workshop) from `UiService` to `ctx.layout` and removed `oldPath()`. Pointed two CSS imports in the Events manage view directly at `@pol/ui-kit` and added `ui-layout` to the Hackathon view test setup.
 
 ## 0.1.72 — 2026-11-20
 
-- 登记升级的视图：`src/views/upgrade/index.ts` 只有一句，按需加载 `@pol/upgrade/client`（视图在升级插件自己的包里）。这个文件按仓库根的严格设置检查：根 `tsconfig.json` 的 `files` 点了它，本包的 `tsconfig.json` 排除它。
-- `os.go` 认 `upgrade` 和 `recover` 是外壳自己的地址（`POL_PAGES`）：以前 `os.go("recover")` 会被当成没装的应用送去工坊。
-- 词：`pol-upgrade` 域（升级界面的新句子，英文在 `en.json`）、`pol-identity` 加登录页第三项的两句；`added.json` 加 `upgrade` 域，是升级的步骤表抛出来的六句（三句新的，三句和新建身份页同文）。繁体由 `scripts/hant-words.ts` 重新生成；`scripts/shell-words.ts` 的来源多了 `packages/upgrade/src/client`。
+- Registered the Upgrade view via a one-line lazy loader in `src/views/upgrade/index.ts` importing `@pol/upgrade/client`, type-checked under the root repo's strict `tsconfig.json` (`files` list) and excluded from this package's relaxed `tsconfig.json`.
+- Taught `os.go` to recognize `upgrade` and `recover` as built-in shell routes (`POL_PAGES`) instead of treating `os.go("recover")` as an uninstalled app and redirecting to Workshop.
+- Strings: added the `pol-upgrade` domain (`en.json`), two strings for the third sign-in option in `pol-identity`, and the `upgrade` domain in `added.json` for six step-table strings (three new, three shared with new-identity onboarding). Regenerated Traditional Chinese via `scripts/hant-words.ts` and added `packages/upgrade/src/client` to `scripts/shell-words.ts` sources.
 
 ## 0.1.71 — 2026-11-20
 
-- dsh 三包升到 0.2.2-rc.5（`next` 标签）。照 dsh 的名字和分工新加两行。`@pol/ui/renderer`（行 `ui-renderer`）：在根上挂 dsh 的渲染器，`ctx.slots` 是 dsh 的插槽注册表、`ctx.uiRenderer` 是挂载面；装没有会话的作用域；条目崩了记一行日志。`@pol/ui/locale`（行 `locale`）：服务 `ctx.locale`，`bind(域)` 是 V0.2 的 `domain(域)`，语言包由它载入，到了或换语言时 `revision` 加一、发 `locale/change`；装成 dsh 的语言面，登记时写 `locale: "<域>"` 的组件拿到 `t`。`UiService` 不再 `ctx.isolate("slots")`，改为 inject `slots`、`uiRenderer`、`views`，对外的方法不变。类型改用 dsh 自己的（两份 tsconfig 把 `@deepseek-ai/cordis` 指到 pol 的 Cordis），去掉窄接口和根、提示条、弹纸登记处的 `as never`。新出口 `@pol/ui/modules`（`uiModules`）。
+- Upgraded the three dsh packages to `0.2.2-rc.5` (`next` tag) and added two modules matching dsh conventions. `@pol/ui/renderer` (`ui-renderer`): mounts the dsh renderer at the root with `ctx.slots` as the dsh slot registry and `ctx.uiRenderer` as the mount surface, installs a sessionless scope, and logs crashed slot entries. `@pol/ui/locale` (`locale`): exposes `ctx.locale` where `bind(domain)` wraps V0.2's `domain(name)`, loads locale packs, increments `revision` and emits `locale/change` on load or language switch, and installs the dsh locale facet so components registered with `locale: "<domain>"` receive `t`. `UiService` now injects `slots`, `uiRenderer`, and `views` instead of calling `ctx.isolate("slots")`, keeping its public API intact. Switched to dsh's native types (mapping `@deepseek-ai/cordis` to Pol's Cordis in both `tsconfig` files), eliminating narrow wrapper interfaces and `as never` casts at root, toast, and sheet registrations. Added `@pol/ui/modules` (`uiModules`).
 
 ## 0.1.70 — 2026-11-20
 
-- 健康、健康服务台：应用更新后新要的签名许可默认没给，请求被拒（denied）时不再说「写入许可已撤回，请在应用卡上恢复」，而是说明要重新允许签名，并给「去授权」按钮，直接到工坊里这个应用的页面（`/workshop/health`、`/workshop/health-desk`）。
+- Health and Health Desk: when an updated app requests new signing permissions that have not yet been granted, denied write requests now explain that signing permission must be re-approved and show an "Authorize" button linking directly to the app's Workshop page (`/workshop/health`, `/workshop/health-desk`) instead of saying "Write permission was revoked; restore it on the app card".
 
 ## 0.1.69 — 2026-11-20
 
-- 健康：「更多 → 数据来源」第一行是「管理数据」。先按来源列出（手动、化验单拍照、Apple 健康、WHOOP、检测室……，每种几次），点进去是每一次添加，新的在前；打开一次看到它现在有几条、最新的数值，可以删除这一次，页底可以删除这种来源的全部。删除前问两次，没有撤销。WHOOP 只能全部删除，同时断开（每次同步会重拉最近几天，单删一次会回来）。删除走原有的擦除：行、全文、日聚合都删，导入留作墓碑，删掉的检测室结果不会再收。「数据来源」里列出所有支持的设备和各自的同步情况：WHOOP 一直列出（本城没开通中转时写「暂未开通」，纸上不给连接；连着时写上次同步的时间），Apple 健康写上次导入的时间或「未导入」。新句子有英文和繁体。
-- 健康：WHOOP 和化验单拍照接回 V0.2 的后端（`lib/health/config.ts` 的 PROD，`https://api-dev-mirobody.4seas.xyz`），开发构建也用它，`VITE_HEALTH_BACKEND` 可改。之前 `lib/net.ts` 把这两样都当作「主机没有」拒掉，界面也藏了，搬过来以后两样都用不了。后端只回应 `HEALTH_ORIGINS` 里的来源，pol 的来源要在后端加上才连得通。
-- 健康：「更多」在库打开以前就去读数据来源，读不到不再读，Apple 健康那一行一直是空的；现在等库开了再读。
-- 健康、健康服务台接回健康后端（照 V0.2 的接口，`lib/net.ts`、`health-desk/lib/health/desk/`）：请求由应用以本人身份签名（签名信封），公钥登记后才显示身份码，结果从后端收件箱收，城里的 health/result、desk/* 记录不再用。服务台加授权使用者交对方出示的身份码，由后端验。收件箱里一份工作人员结果一天内验不了就丢弃，不挡后面的。
-- 健康不再读 V0.2 在同一网址留下的数据库、密封盒和草稿区（`lib/former.ts` 删去），库一律按本人的 DID 开。后端总是配好的，所以「本城暂未开通」的分支和 `offers` 去掉，WHOOP、化验单拍照、检测室一律列出。服务台去掉没用到的按 DID 加人。
-- 健康「已在另一个标签页打开」时可以点「在这里使用」：经 BroadcastChannel 请占着库的标签页让出（`db/handoff.ts`），它跑完手上的导入、导出再让，让出的那一页写「已在另一个标签页继续使用」，也能再要回来；对方 5 秒没回音（后台被冻住）就请人手动关掉它。
+- Health: added "Manage data" as the first item under "More → Data sources". Lists sources first (manual entry, lab photo scan, Apple Health, WHOOP, lab, etc., with import counts); tapping a source lists individual imports newest-first with current row count and latest values, allowing deletion of a single batch or all data from that source at the bottom (double confirmation, irreversible). WHOOP supports delete-all plus disconnect only (since sync re-fetches recent days). Deletion runs the existing wipe path across rows, full-text index, and daily aggregates while leaving import tombstones so deleted lab results are not re-ingested. Listed all supported devices and sync status under "Data sources": WHOOP always appears (showing "Not enabled" without a connect action if the city lacks a relay, or last sync time when connected), and Apple Health shows last import time or "Not imported". Added English and Traditional Chinese translations.
+- Health: reconnected WHOOP and lab photo scanning to the V0.2 backend (`PROD` in `lib/health/config.ts`, `https://api-dev-mirobody.4seas.xyz`, overridable via `VITE_HEALTH_BACKEND` in dev builds as well). Previously `lib/net.ts` rejected both as unsupported by the host and hid their UI. Note: the backend must include Pol's origin in `HEALTH_ORIGINS` to accept requests.
+- Health: deferred reading data sources on the "More" tab until the database finishes opening, fixing an empty Apple Health status row when queried too early.
+- Reconnected Health and Health Desk to the Health backend (following V0.2 APIs in `lib/net.ts` and `health-desk/lib/health/desk/`): requests use identity-signed envelopes, identity QR codes appear only after public-key registration, and results are fetched from the backend inbox rather than city `health/result` or `desk/*` records. Added backend verification of presented identity QR codes for authorized Desk operators, and dropped unverifiable staff results from the inbox after 24 hours so they do not block newer items.
+- Health no longer reads legacy V0.2 databases, sealed boxes, or draft stores left on the same origin (`lib/former.ts` removed); databases always open keyed by the user's DID. Removed the "Not enabled in this city" branch and `offers` check now that the backend is always configured, unconditionally listing WHOOP, lab photo scanning, and lab results. Removed unused add-by-DID from Health Desk.
+- Health: added a "Use here" action on the "Already open in another tab" screen (`db/handoff.ts`), asking the active tab over `BroadcastChannel` to finish any in-flight import/export and yield the database (switching the yielding tab to "Continued in another tab" with an option to reclaim it, or prompting the user to close a frozen background tab after 5 seconds without a reply).
 
 ## 0.1.68 — 2026-11-20
 
-- 新出口 `@pol/ui/tree`（zumind 0160，P5a）：`TreeView` 用 React 画别人发布的应用交的数据树，对同一棵树和内核的 `renderView` 画出一样的 HTML、一样的事件行为，重画时保住焦点、光标、滚动和翻页器的页（对照测试在 `test/tree/`）；`Icon`、`Qr`、`Sigil` 画内核的三种图。外壳还没有用它们。
+- Added `@pol/ui/tree` (zumind 0160, P5a): `TreeView` renders third-party app data trees in React with HTML output and event behavior identical to the kernel's `renderView` while preserving focus, selection, scroll position, and pagination state across re-renders (parity tests in `test/tree/`); `Icon`, `Qr`, and `Sigil` render the kernel's three graphic primitives. Not yet wired into the shell.
 
 ## 0.1.67 — 2026-11-20
 
-- 名字只取名片的读法 `v02-site/card`（zumind 0159），不再把城的全部读法取回来；日志页把读法（`v02-ev/event` 这类）照它代表的种类列出、标「旧版」。
+- Restricted name resolution to query only the card projection `v02-site/card` (zumind 0159) rather than fetching every projection in the city; listed legacy projections (such as `v02-ev/event`) on the Log page under the record kind they represent with a "Legacy" badge.
 
 ## 0.1.66 — 2026-11-20
 
-- 加登录、新建身份、保存恢复密钥的新句子：英文，和由 OpenCC 转的繁体。
+- Added English and OpenCC-generated Traditional Chinese translations for new sign-in, create-identity, and save-recovery-key strings.
 
 ## 0.1.65 — 2026-11-20
 
-- 护照在宽屏上重新摆（`views/passport`）：本子摊开、跟着窗口放大，页高随窗口的高走，最高 660，纸上的字和章一起放大（本子和页上的长度都乘页宽的一份 `--pf-u`）。持有人印在封皮内侧，摊开就是「持有人 · 城」，不再补空页；末页落在左边时，右边是封底的内侧。两边各一个翻页的箭头，鼠标移上去纸边先抬起一点；键盘的 ← → 不用先点本子也能翻。圆点换成页名：一个跨页一组，摊开的这组托起来，空白页不列名字，只有一组时这一行不出现；只占一行，放不下就横着滚、两头淡出，摊开的这组留在中间；丝带的记号隔开离开了的城和现在。隔得远时纸连着翻，整趟一秒多一点。出示的卡在画面正中，大一号。
-- 手机上的样子不变，只补上页上几行原本该有的间距（短名、签证数、底下的两行字）：归零的规则权重太高，把它们压掉了。
+- Redesigned the wide-screen Passport layout (`views/passport`): the booklet opens flat as a two-page spread scaling with the viewport up to 660 px tall, scaling typography and stamps proportionally via `--pf-u`. Printed holder details on the inside front cover so the opening spread pairs "Holder · City" without blank filler pages, and paired a left-hand final page with the inside back cover. Added left/right page-turn arrows with subtle page-edge lift on hover and direct `←` / `→` keyboard navigation without focusing the booklet first. Replaced pagination dots with spread labels: raised active spread, omitted blank pages, hidden when only one spread exists, single-line horizontal scroll with faded edges keeping the active spread centered, and a ribbon marker separating departed cities from current ones. Multi-page jumps riffle smoothly in just over a second, and the presented credential card renders larger and centered.
+- Preserved the mobile layout while restoring vertical spacing between short name, visa count, and the two footer lines that an overly specific reset rule had collapsed.
 
 ## 0.1.64 — 2026-11-20
 
-- 园地访客页：上传网页照 V0.2 的 PlotFrame 套在带 sandbox 的框里。
+- Garden visitor page: wrapped uploaded custom sites in a sandboxed iframe matching V0.2's `PlotFrame`.
 
 ## 0.1.63 — 2026-11-20
 
-- 设置 › 城一座城的「本机数据」在记录数完之前写「…」，不写 0 条，和「数据」一节一样。
+- Settings › Cities: displayed `…` instead of `0 records` under a city's "Local data" until record counting finishes, matching the "Data" section.
 
 ## 0.1.62 — 2026-11-20
 
-- 园地的上传网页套在框里时，地址改成主机的 `/.well-known/pol-garden/site/<名字>/`。
+- Pointed sandboxed Garden custom-site iframes at the host's `/.well-known/pol-garden/site/<name>/` path.
 
 ## 0.1.61 — 2026-11-20
 
-- 设置 › 城的新句子放进 V0.2 市政厅自己的词域（hall，登记在 added.json），繁体和英文由 scripts/hant-words.ts 一起生成：上一版写在 pol-hall 里，繁体界面显示的是简体。
+- Moved new Settings › Cities strings into V0.2 City Hall's `hall` domain (`added.json`) so `scripts/hant-words.ts` generates both Traditional Chinese and English packs — fixing Simplified Chinese fallback on Traditional Chinese UIs when those strings lived in `pol-hall`.
 
 ## 0.1.60 — 2026-11-20
 
-- 设置的「城」一节和一座城的页（zumind 0157），新的词在 pol-hall。
+- Added the "Cities" section and per-city detail page in Settings (zumind 0157), with new strings under `pol-hall`.
 
 ## 0.1.59 — 2026-11-20
 
-- 护照的新视图（`views/passport`）：一本横着翻的小册子，一次一页，纸会弯，页跟着手指走；宽屏摊开左右两页。封皮是 Zuzalu 的深绿和徽。一条丝带夹在「现在」，打开时从那里翻开；它左边是离开了的城，纸和印变旧，留着起止的日子；住着的城一条不封口的线，写哪天起。每页一个按钮：住着的城「出示」，邀请「入城」。
+- New Passport view (`views/passport`): a horizontally flipping booklet turning one bending page at a time under finger drag and opening as a two-page spread on wide screens, bound in Zuzalu dark green with its emblem. A ribbon bookmark opens directly to "Now": departed cities sit to its left on aged paper and faded ink with start and end dates, while current cities show an open-ended date line. Each page carries a single action: "Present" for current cities and "Enter city" for invitations.
 
 ## 0.1.58 — 2026-11-20
 
-- 设置「身份」的核对页：输入框的提示改成「粘贴或输入完整的恢复密钥」，不再提最后 6 位；英文、繁体词包跟着换。
+- Settings › Identity verification page: changed the input placeholder to "Paste or enter your full recovery key", dropping mention of the last 6 characters, and updated English and Traditional Chinese locale packs.
 
 ## 0.1.57 — 2026-11-20
 
-- 繁体界面改用大陆译名，只转字形（负责人 2026-11-20，zumind 0155）：所有句子从简体原文用 OpenCC 转成繁体字（字形照台湾），不再换成台湾用词，例如「查看」不再是「檢視」、「文件」不再是「檔案」、「设备」不再是「裝置」。香港繁体只留字形和台湾不同的句子。
+- Switched Traditional Chinese UIs to Mainland terminology with glyph-only conversion (maintainer decision 2026-11-20, zumind 0155): convert all Simplified Chinese source strings via OpenCC using Taiwan character forms without substituting Taiwan regional vocabulary (for example, keeping Mainland terms for "View", "File", and "Device" rather than Taiwan variants). Retained only strings with Hong Kong-specific glyph differences in `zh-Hant-HK`.
 
 ## 0.1.56 — 2026-11-20
 
-- 回声「开始统计」里很长的网址在手机上会伸出卡片、连删除的 × 一起被切掉；现在网址在标签里换行，× 一直看得到。
+- Fixed long URLs under Echo's "Start tracking" overflowing the card and clipping the remove `×` button on mobile; URLs now wrap inside their chip while keeping `×` visible.
 
 ## 0.1.55 — 2026-11-20
 
-- 广场日期旁的「进行中」标签字是灰色叠在蓝底上、几乎看不见，改回标签自己的字色；活动首页选中的筛选标签上，数字不再是灰字叠在深底（浅色）或浅底（深色）上。
+- Restored readable badge text color on Plaza's "Ongoing" tag next to dates (previously low-contrast gray text on blue), and fixed unreadable gray count text on active filter pills on the Events home page in both light and dark themes.
 
 ## 0.1.54 — 2026-11-20
 
-- 手机宽度下不再截字：大使馆各页标题旁的说明换到标题下一行，档案馆顶栏写全城名，「本城的应用」写全每个应用的简介。
+- Eliminated text truncation at mobile widths: moved Embassy page subtitles onto their own line below headings, displayed the full city name in the Archive top bar, and showed complete app descriptions in "City Apps".
 
 ## 0.1.53 — 2026-11-20
 
-- 健康：主机没有的服务（化验单拍照识别、WHOOP、检测室）不再出现；手动记的数值能打开修改或删除；「代码」改「编号」。睡眠：「苹果健康」统一为「Apple 健康」，时长统一写法，没有数据的睡眠阶段不列。内置页面只给 pol 自己发布的应用用，别的应用同名也拿不到。健康服务台搜索框同样改「编号」。
+- Health: hid services unavailable on the host (lab photo OCR, WHOOP, lab results), enabled editing and deleting manually logged values, and renamed "Code" to "ID". Sleep: standardized "Apple Health" naming, unified duration formatting, and hid sleep stages with no data. Restricted built-in views strictly to official Pol apps even if a third-party app shares the same name. Renamed "Code" to "ID" in the Health Desk search box as well.
 
 ## 0.1.52 — 2026-11-20
 
-- 大使馆：邀请链接如实说「供一人入城，用过或撤回前有效」，去掉只有一个选项的人数、有效期，弹窗只给二维码和「复制链接」；自动保存同一内容只签一次；待审核、逐个审核、服务与密钥各只用一个说法；去掉「驻留」和零计数；入城页只留一个主按钮；城名换行。活动：被驳回的活动给主办看驳回原因，管理里只留复制、删除或取消；表单错误改正后消失；开始、结束不再挤成竖排；审核通过统一叫「已发布」，策展也一样；列表不再重复「你办的」。友人：加「复制我的码」，只留一个扫码入口，只有一座城时不显示筛选。签名记录页改名「签名记录」，用人话写类别。
+- Embassy: updated invite links to state accurately "Valid for one person until used or revoked", removed single-option headcount and expiry selectors, simplified the invite modal to just the QR code and "Copy link", deduplicated autosave signatures when content is unchanged, unified terminology across pending review, per-applicant review, and services & keys, dropped "Residency" and zero counts, kept a single primary button on the city-entry page, and allowed city names to wrap. Events: showed rejection reasons to organizers on rejected events with management actions trimmed to duplicate, delete, or cancel; cleared form validation errors upon correction; prevented start/end times from stacking vertically; unified approved status wording as "Published" across Events and Curate; removed duplicate "Hosted by you" badges in lists. Friends: added "Copy my code", consolidated QR scanning into a single entry point, and hid the city filter when only one city exists. Renamed the signed-records page to "Signed records" with plain-language category names.
 
 ## 0.1.51 — 2026-11-20
 
-- 应用接口抛出的错误在显示前翻成看的人的语言（`said/withSaid`），找不到译文的开发者句子换成「暂不支持此操作」等。中文里填进句子的英文、数字前后自动加空格（Zuzalu ChiangMai 尚未启用…、676 毫秒）。时刻统一写法，小时不补零。睡眠导出说明里 iPhone、安卓 后加空格。
+- Localized app API errors into the viewer's language before display (`said/withSaid`), replacing untranslated developer messages with user-friendly fallbacks such as "This action is not supported yet". Automatically inserted spacing around Latin words and numbers interpolated into Chinese sentences (e.g. "Zuzalu ChiangMai has not enabled…", "676 ms"), standardized time-of-day formatting without leading-zero hours, and added spacing after "iPhone" and "Android" in Sleep export instructions.
 
 ## 0.1.50 — 2026-11-20
 
-- 水钟：主页面只说这次打开用了多久、从网络还是本机加载、各类的通常用时和网络测速，开发者用的时间线、预算标记和请求路径收进「详细」；「版本」显示页面版本，不再显示语言标记。健康：不再预告「暂未开放」的功能，身份码一句说清换手机时怎么做。策展：详情底部去掉「发送至本城」。睡眠：城里没有分享时宽屏改成一栏，不留大片空白。回声：名字换行不截断。健康服务台：没有权限时标题也写全名。
+- Water Clock: simplified the main view to load duration, network vs. local source, typical timings by category, and speed test, tucking developer timelines, budget markers, and request paths under "Details"; showed the page version instead of locale tag under "Version". Health: removed "Coming soon" teasers and explained phone migration concisely on the identity QR card. Curate: removed "Send to this city" from detail footers. Sleep: switched wide screens to a single column when nobody in the city has shared data, avoiding large blank areas. Echo: wrapped long names instead of truncating. Health Desk: displayed the full app title even on the unauthorized state.
 
 ## 0.1.49 — 2026-11-20
 
-- 园地发布确认框里的「地址」一行可以就地取名字，名字合法且没人用才能发布。播客：没有订阅服务时只说一句。
+- Garden: allowed choosing a handle inline on the "Address" row of the publish confirmation dialog, enabling publish only when the handle is valid and available. Podcast: condensed the missing-subscription-service notice to a single line.
 
 ## 0.1.48 — 2026-11-20
 
-- 布告栏今日活动按活动的时区和活动应用的格式写时间，时区不同才标出，零个今日入城不显示。现场：写想法的框只给能发表的人，没有匿名选项。「前往配置」只在本城主机运行该服务时出现，否则只说本城尚未启用。助手的对话按天分组：今天、昨天、日期。Social Layer 页面换成新的 React 页面。
+- Bulletin Board: formatted today's events in each event's own time zone matching Events' style (annotating the time zone only when it differs) and hid zero-count today's arrivals. Live: showed the thought composer only to users permitted to post, without an anonymous option. Displayed "Configure" only when the city host actually runs the service, otherwise stating simply that the city has not enabled it. Grouped Aide conversations by day ("Today", "Yesterday", date). Replaced the Social Layer page with the new React implementation.
 
 ## 0.1.47 — 2026-11-20
 
-- 策展：日历每行不再挂「已通过」；列表头不重复场数；记录只有一类时不列分类；副标题和城名换行不截断；侧栏只在离线时说「离线」。回声：没统计过的活动只写「未统计」，不再一排 0 和破折号；顶部「开始统计」只留一个主按钮；只列配好密钥的平台；活动名、城名换行。黑客松：0 个项目时只说「暂无项目」。睡眠：没有指数时不画表盘。健康：选中的指标不再显示 loinc 编码；体重单位只给 kg、lb。健康服务台：标题写全名，名单说明不提「后端」。设置 › 服务：城提供的来源写城名，不写主机地址。
+- Curate: removed per-row "Approved" badges on the calendar, stopped repeating event counts in list headers, hid category filters when only one record type exists, wrapped subtitles and city names without truncation, and showed "Offline" in the sidebar only when offline. Echo: displayed a single "Not tracked" label for untracked events instead of rows of zeros and dashes, kept one primary "Start tracking" button in the header, listed only platforms with configured keys, and wrapped event and city names. Hackathon: showed simply "No projects yet" when count is zero. Sleep: hid the gauge dial when no score is present. Health: hid LOINC codes on selected metrics and limited weight units to `kg` and `lb`. Health Desk: wrote out the full title and avoided mentioning "backend" in roster notes. Settings › Services: labeled city-provided sources with the city name rather than host URL.
 
 ## 0.1.46 — 2026-11-20
 
-- 大使馆「城的资料」照 V0.2 放回「地址与公开」卡片，只留「公开本城」一行（V0.2 的原句，没有短名和主域名）。英文、繁体语言包：城的面板那一栏改说「城的名字或网址」，删掉「另一座城的网址」（zumind 0153）。
+- Embassy "City profile": restored the V0.2 "Address & visibility" card containing only the "Make this city public" toggle (with V0.2's original wording, omitting short name and primary domain). English and Traditional Chinese packs: changed the city switcher prompt to "City name or URL" and removed "URL of another city" (zumind 0153).
 
 ## 0.1.45 — 2026-11-20
 
-- 「服务与密钥」只列本城主机真有的服务，一项都没有时说「本城的主机没有运行需要密钥的服务。」，不再列出按了才说没有的项目；pol 的繁体里「金鑰」写成「密鑰」。
+- "Services & keys" now lists only services actually running on the city host — showing "This city's host is not running any services that require keys." when none exist rather than listing items that fail on click — and standardized Pol's Traditional Chinese term for "key" to Mainland usage.
 
 ## 0.1.44 — 2026-11-20
 
-- 大使馆声明「本城的应用」用的位置（`embassy.apps`），列表才画得出来；概览里的卡片「办事」改叫「待处理」；左下角不再常驻「已连接中继」，只在离线时说「离线」。pol 自己的繁体用词：审核写「審核」（不写「稽核」），默认写「默認」（不写「預設」）。
+- Embassy: declared the `embassy.apps` slot required to render "City Apps", renamed the overview "Tasks" card to "Pending", and replaced the persistent bottom-left "Connected to relay" indicator with an offline-only "Offline" status. Standardized Pol's own Traditional Chinese vocabulary to Mainland terms for "review" and "default".
 
 ## 0.1.43 — 2026-11-20
 
-- 大使馆「城」一组加「本城的应用」：每个应用一行，两个开关「默认安装」「下架」；只有协调者能拨，已下架的不能设为默认安装。
+- Added "City Apps" under Embassy's "City" group: one row per app with "Install by default" and "Delist" toggles restricted to coordinators, preventing delisted apps from being set as default-installed.
 
 ## 0.1.42 — 2026-11-20
 
-- 大使馆「入城」顶上加入城方式：逐个审核 / 直接入城，下面一句说明；去掉还做不了的「驻留计划」「申请链接」两个按钮。城志：「改为申请后直接入城」「改为逐个审核入城申请」。
+- Added an entry-mode selector ("Review individually" / "Direct entry") with a one-line explanation at the top of Embassy › Entry, removing the unimplemented "Residency program" and "Application link" buttons. Added city-log descriptions: "Switched to direct city entry upon application" and "Switched to individual review of city entry applications".
 
 ## 0.1.41 — 2026-11-20
 
-- 大使馆改成分组的工作台（负责人 2026-11-20：「类似于一个后台配置的工作台，分门别类的处理逐个事务」）：去掉 V0.2 的「办事 / 议事」两半，左栏按组列出 概览；人（入城、居民、授权、协调者、议案）；城（城的资料、城规）；主机（服务与密钥）；记录（城志）。手机底栏是 概览、入城、居民、全部，「全部」按组列出每一区。「今天」改叫「概览」。「服务与密钥」只放本城主机真有的服务和密钥，还做不了的公开名录、自有服务器、友城不再显示。
+- Reorganized Embassy into a categorized admin workbench (per maintainer direction on 2026-11-20: "like a back-office configuration workbench handling tasks category by category"): replaced V0.2's "Operations / Governance" split with grouped left-sidebar navigation — Overview; People (Entry, Residents, Permissions, Coordinators, Proposals); City (City profile, City rules); Host (Services & keys); Records (City log) — and a mobile bottom bar of Overview, Entry, Residents, and All (grouped by section). Renamed "Today" to "Overview", and restricted "Services & keys" to services actually present on the host, hiding unimplemented public directory, custom server, and sister-city sections.
 
 ## 0.1.40 — 2026-11-20
 
-- 档案馆「新增素材」：打字后马上出现「添加 N 件」按钮；「不公开」改成开关，样子和「AI 整理」一样。档案馆的活动头部和广场的「接下来」按活动的时区显示，和本机不同时才标出 (GMT+07:00)。广场不再截断文字，卡片换行、一样高；没有图的链接显示成一行（标题、网址），不再是一大块空白；活动页的素材链接也一样。档案馆活动页去掉和分区标题重复的「链接 1 / 文字 1」。
+- Archive "Add media": showed the "Add N items" button immediately upon typing and converted "Private" into a toggle matching "AI organize". Formatted event headers in Archive and "Up next" in Plaza in the event's time zone, showing `(GMT+07:00)` only when it differs from local time. Eliminated text truncation on Plaza with uniform-height wrapping cards, rendered imageless links on both Plaza and Event media sections as compact single-line rows (title + URL) instead of tall blank blocks, and removed redundant "Link 1 / Note 1" labels duplicating section headers on Archive event pages.
 
 ## 0.1.39 — 2026-11-20
 
-- 大使馆的「API 密钥」卡片只列本城主机真有的两项（DeepSeek、Soniox），显示主机说的状态，「检测」时按钮显示检测中，配置成功后关掉输入框；「今天」里密钥用不了的提醒改读主机的状态。城志：改回主机的密钥时写「{what} 改用主机的密钥」。
+- Embassy "API keys" card now lists only the two services present on the city host (DeepSeek, Soniox) with host-reported status, shows a checking state on the "Test" button, closes the input upon successful configuration, and reads broken-key warnings on "Today" from host status. City log now records "{what} switched back to host key" when reverting to the host key.
 
 ## 0.1.38 — 2026-11-19
 
-- 活动：取消、恢复时按钮显示「正在取消…」「正在恢复…」；取消确认框不再重复行里那句说明；「更多」卡片去掉与内容不符的「取消与删除」标题；首位主办那一行说明「本城策展人或协调者可在策展中移除你」；报名按钮下不再写「发送至本场活动」；概览没人报名时不写「0 人已报名」；新建、编辑页封面上的日期不再被按钮盖住；编辑页的城、公开范围、主办直接写出，不再三处写「不能改」。布告栏没有告示的一天不再写「今日告示 0」。名单的六格筛选照旧一直列出（负责人 2026-11-09）。
+- Events: showed "Canceling…" and "Restoring…" button states during status changes, removed duplicate explanation text inside the cancel confirmation dialog, dropped the misleading "Cancel & delete" heading on the "More" card, noted "A city curator or coordinator can remove you in Curate" on the primary organizer row, removed "Send to this event" beneath the RSVP button, hid "0 registered" on the overview when empty, stopped action buttons from overlapping cover dates on create/edit pages, and displayed city, visibility, and organizer directly on the edit page instead of repeating "Cannot be changed" three times. Bulletin Board no longer shows "Today's notices 0" on days without notices. Kept all six attendee filter tabs always visible (per maintainer decision 2026-11-09).
 
 ## 0.1.37 — 2026-11-20
 
-- 繁体语言包删掉工坊分类标签的四个词（活动、记录、空间、工具）：工坊 0.2.20 不再分类，所有应用列成一张表。
+- Removed the four Workshop category tab labels ("Events", "Records", "Spaces", "Tools") from the Traditional Chinese locale pack now that Workshop 0.2.20 lists all apps in a single flat list.
 
 ## 0.1.36 — 2026-11-19
 
-- 繁体语言包删掉工坊安装卡的两句（「安装{title}」「不用服务，也不以你的身份签名。」）：工坊 0.2.19 点「安装」就装上，不再有这张卡（zumind 0150）。
+- Removed two Workshop install-card strings ("Install {title}", "Uses no services and does not sign as you.") from the Traditional Chinese locale pack now that clicking "Install" in Workshop 0.2.19 installs immediately without a confirmation card (zumind 0150).
 
 ## 0.1.35 — 2026-11-19
 
-- 页面底部的确认提示 2.4 秒后收起，换页时也收起；出错的提示留 6 秒，换页也留着；后台标签页的计时器晚到时，换页会把过时的提示收掉。
+- Auto-dismissed bottom confirmation toasts after 2.4 s or on navigation, kept error toasts for 6 s across navigations, and cleared stale toasts on navigation when background-tab timers fire late.
 
 ## 0.1.34 — 2026-11-19
 
-- 大使馆「城的资料」去掉还存不了的「申请」卡片；安装确认里把城的治理记录说成人话：「以你的身份申请入城、准入居民和任免职务」「以你的身份签发入城邀请」「以你的身份修改城的名称、简介和标志」。
+- Removed the non-persistent "Applications" card from Embassy › City profile, and added plain-language install-prompt descriptions for city governance records: "Apply to enter cities, admit residents, and appoint or remove roles as you", "Issue city entry invitations as you", and "Edit city name, bio, and emblem as you".
 
 ## 0.1.33 — 2026-11-19
 
-- 设置 › 数据的同步一行改用标准说法：「1 条未发送 · 1 个文件未发送 · 2 条被拒绝」，全部送到时说「已是最新」；记录上的「未送出 / 送出中」改为「未发送 / 正在发送」。
+- Standardized sync status copy in Settings › Data ("1 unsent record · 1 unsent file · 2 rejected", or "Up to date" when fully synced) and unified per-record badges from "Unsent / Delivering" to "Unsent / Sending".
 
 ## 0.1.32 — 2026-11-19
 
-- 活动公开页下面挂的现场、素材、回声各带自己的 key，React 不再每次报「Each child in a list should have a unique key」。
+- Assigned distinct React keys to Live, Archive media, and Echo slot children on public event pages, silencing the "Each child in a list should have a unique key" warning.
 
 ## 0.1.31 — 2026-11-19
 
-- 语言包：城的切换里新加的三句（另一座城的网址、前往、这个网址不是一座城）的繁体和英文。
+- Locale packs: added English and Traditional Chinese translations for the three new city-switcher strings ("URL of another city", "Go", "This URL is not a city").
 
 ## 0.1.30 — 2026-11-19
 
-- 繁体：「社区日历」写成「社區日曆」，不用台湾用词「社群」（`scripts/hant-words.ts` 的修正表）。
+- Traditional Chinese: preserved Mainland terminology for "Community Calendar" via the override table in `scripts/hant-words.ts` instead of substituting the Taiwan regional term for "community".
 
 ## 0.1.29 — 2026-11-19
 
-- 活动首页：「社区日历」排在「你的活动」前面，打开先看社区日历（负责人：「社区日历，显示在你的活动前面」）；选了你的活动，这台设备记着。标签原来叫「日历」。
-- 社区日历顶上「时间按 GMT… 显示」只在这台设备的时区和城的不一样时才写。
-- 日志：城替还没升级的作者保留的旧版内容不再一千多行都写 `v02/as`，按它代表的类型列出并标「旧版」（ev/event 旧版、tape/part 旧版……），左边的类型也这样分，能单看某一类。
-- 城自己签的（开放入城时的准入、任命、它收进来的活动）写城的名字，不再是城的身份号尾巴（大使馆的「城志」里原来写着「…rub7kl 准入」）。
+- Events home: placed "Community Calendar" (renamed from "Calendar") ahead of "Your Events" as the default tab (per maintainer direction: "Show Community Calendar before Your Events"), while remembering "Your Events" on the device when selected.
+- Showed the "Times shown in GMT…" banner above Community Calendar only when the device's time zone differs from the city's.
+- Log: categorized legacy records preserved by the city on behalf of un-upgraded authors under their underlying record types with a "Legacy" suffix (`ev/event` Legacy, `tape/part` Legacy, etc.) — both in rows and in the left type filter — instead of listing over a thousand rows as raw `v02/as`.
+- Displayed the city's name instead of its truncated DID suffix on city-signed records (open-entry admissions, role appointments, imported events), replacing entries like "…rub7kl admitted" in Embassy's City log.
 
 ## 0.1.28 — 2026-11-19
 
-- 健康：开库前先跑 SQLite 的 `PRAGMA quick_check`。文件没过检查（或读不出来）就不打开、不写入，页面说「本机数据库可能已损坏」，只有英文译文（这种情况极少见，不译别的语言）；原来这种情况会往一个坏库里接着写。
+- Health: ran SQLite `PRAGMA quick_check` before opening the database; if the check fails or the file is unreadable, refused to open or write to it and displayed "Local database may be corrupted" (with an English translation only, given the rarity), preventing further writes into a corrupted database.
 
 ## 0.1.27 — 2026-11-19
 
-- 印纹（`v02/lib/sigil.js`）先取身份号的 SHA-256 再画，和内核的 `<sigil>`（外壳的头像、应用里的印纹）同一个算法。pol 的身份号是 DID，原来被当成 V0.2 的十六进制公钥读，读出来的字节不对：桌面上的头像和设置里的名片、朋友、园地等处的印纹不是同一枚。新依赖 `@pol/zu`（本仓库的包），用它的 `sha256`。新测试卡住两边画出的 SVG 一模一样。
+- Hashed identity IDs with SHA-256 before drawing sigils (`v02/lib/sigil.js`), matching the kernel's `<sigil>` algorithm used for shell avatars and in-app sigils. Previously Pol DIDs were parsed as V0.2 hex public keys, producing mismatched bytes between home-screen avatars and sigils in Settings cards, Friends, and Garden. Added workspace dependency `@pol/zu` for `sha256` and a parity test asserting identical SVG output.
 
 ## 0.1.26 — 2026-11-19
 
-- `kindOf`（设置的「最近签过的」）：pol 的 `city/*`（角色、邀请）是 V0.2 的 `polis/*`，说成「城」，不再原样写「city」。
+- `kindOf` ("Recently signed" in Settings): mapped Pol's `city/*` records (roles, invitations — formerly `polis/*` in V0.2) to the localized "City" label instead of raw `"city"`.
 
 ## 0.1.25 — 2026-11-19
 
-- `hall`：设置的框架照 V0.2 市政厅：左栏名片（去「身份」）、语言、数据、应用，中间是位置 `hall.section`，别的插件的分区画在这里（身份排 0，服务排 10）。数据：本城给的空间和用量、同步（未送出的记录和文件、没收下的）、从城的服务器找回、防止浏览器清除（开关）、最近签过的三条和「全部签名记录…」。应用：装了几个，打开工坊。分区里的一页（身份的恢复密钥）页头有返回这个分区的箭头，宽的时候也有。服务那一行从位置里放进来，左栏的分隔线照样连着。
-- 新视图 `identity.section`：名片、找回方式（恢复密钥的状态）、连接新设备、高级里的身份号与公钥（可复制）、从本机退出（点两次；恢复密钥只在本机时说原因不退）。恢复密钥页只有一个主按钮「存到密码管理器」：一张表单，用户名是身份号、密码是恢复密钥，浏览器会问要不要存；再从密码管理器填回核对，对上了本机删副本。
-- 新视图 `services.section`：每种服务一行选来源（「自动（…）」写出现在用的是谁），每个来源一张卡片，卡片里是它能用的密钥；密钥只说设没设、只发往哪些网址；没有来源用的密钥另成一张「其他密钥」；导入 .env 收在「⋯」里。
-- 语言包：身份、服务的新句子（`pol-identity`、`pol-services`）和设置里新加的 V0.2 域句子（`added.json` 的 `hall`）有英文和繁体。
+- `hall`: structured the Settings shell after V0.2 City Hall with a left sidebar of Profile card (linking to "Identity"), Language, Data, Apps, and dynamic `hall.section` entries (Identity at order 0, Services at 10) with continuous sidebar dividers. Data displays city quota and usage, sync status (unsent records/files and rejected items), recovery from the city server, persistent-storage toggle, the three most recently signed records, and "All signed records…". Apps shows the installed count and opens Workshop. Subpages within a section (such as Identity's recovery key) keep a back arrow to the parent section even on wide screens.
+- Added `identity.section` view: profile card, recovery status, link new device, collapsible advanced DID and public key with copy actions, and two-tap local sign-out (blocked with an explanation when the recovery key exists only on this device). Simplified the recovery-key page to a single primary action, "Save to password manager", using a username/password form (DID + recovery key) to trigger browser credential saving, followed by autofill verification before deleting the local copy.
+- Added `services.section` view: per-service source selector ("Auto (…)" showing the active provider), per-provider cards listing applicable keys (showing only configured state and target hosts), a separate "Other keys" card for unattached keys, and `.env` import tucked under `⋯`.
+- Locale packs: added English and Traditional Chinese translations for new Identity and Services strings (`pol-identity`, `pol-services`) and new V0.2 `hall` strings in `added.json`.
 
 ## 0.1.24 — 2026-11-19
 
-- `os.name(who, fallback)`：给的名字是空串时也写成身份号的短写，不再是空白（在地传输里没有名片名字的人，原来显示成「向  发送文字」）。
-- 在地传输的简介回到 V0.2 的原句「向附近的设备发送文件和文字，端到端加密」（传输现在端到端加密了），`added.json` 和语言包里旧的那句删掉。
-- 在地传输的视图照旧是 V0.2 的；说明里写清楚传输是设备的同网。新测试：有传输时列出附近的人、输口令换地方、收到的记下来、把文件递给一个人。
+- `os.name(who, fallback)`: fell back to the shortened DID when the provided name is an empty string rather than rendering blank space (fixing prompts like "Send text to  " for nameless peers in Local Transfer).
+- Restored Local Transfer's V0.2 description "Send files and text to nearby devices, end-to-end encrypted" now that transfers are end-to-end encrypted, removing the interim string from `added.json` and locale packs.
+- Kept the V0.2 Local Transfer view, clarified LAN peer discovery in docs, and added tests covering nearby peer listing, room-code switching, received-item history, and sending files to a peer.
 
 ## 0.1.23 — 2026-11-19
 
-- 语言包加了健康的新简介（`manifest.about`）的各语言译文。
+- Added translations across locale packs for Health's updated description (`manifest.about`).
 
 ## 0.1.22 — 2026-11-19
 
-- 导出 `@pol/ui/perm`：V0.2 把记录类型说成人话的 `describe`，工坊用它说权限。
+- Exported `@pol/ui/perm` exposing V0.2's human-readable record-type `describe` helper for Workshop permission prompts.
 
 ## 0.1.21 — 2026-11-19
 
-- 繁体：水钟写成「水鐘」（V0.2 的语言包写成「水鍾」，鍾是酒器、姓）。
-- 大使馆、活动、在地传输在工坊里的简介加了繁体和英文（这三句没有用回 V0.2 的原句：V0.2 那几句说的事 V0.3 还没有）。
-- 语言包加了工坊的新句子：「系统组件」「可存 {n} 类文件」，和随 pol 发布的组件的名字（主机连接、变量、同步、城、应用名册、投影、插槽、数据、文件、时钟、服务表、界面、确认框、签名、记录、连接、随机数），带英文，繁体由脚本生成。
+- Traditional Chinese: fixed the Traditional Chinese character for "clock" in "Water Clock" (V0.2's locale pack had used a homograph meaning a wine vessel or surname).
+- Added English and Traditional Chinese translations for Embassy, Events, and Local Transfer descriptions in Workshop (keeping V0.3-specific copy where V0.2 descriptions referenced features not yet in V0.3).
+- Added English and script-generated Traditional Chinese translations for new Workshop strings: "System components", "Can store {n} file types", and names of bundled Pol capabilities (Host link, Variables, Sync, City, App registry, Projections, Slots, Data, Files, Clock, Service registry, UI, Confirm dialog, Signing, Records, Link, Random).
 
 ## 0.1.20 — 2026-11-19
 
-- 活动页：旧地址（V0.2 的活动号，或城留着这一场时的地址）指的那一场已经由别的记录接替时，转到现在的那一场。
+- Events page: redirected legacy event URLs (V0.2 event IDs or city-retained legacy paths) to the superseding record when the event has been replaced.
 
 ## 0.1.19 — 2026-11-19
 
-- 英文和繁体语言包跟着升级页的三句更新。
+- Updated three Upgrade page strings in the English and Traditional Chinese locale packs.
 
 ## 0.1.18 — 2026-11-19
 
-- 健康、健康服务台的视图跟上 V0.2（sibian-os）到 2026-11-19 的改动：样式表 `health.css` 在页面里引入（原来漏了，整个健康没有样式）；「记录」「更多」是底部导航的页，顶上不放返回；在「记录」选了指标再按返回，回到「记录」，别的详情页回到来的那一页；弹出的纸和确认框挂在应用根上，盖过底部导航；库打不开、被占着时「更多」照常可用，要库的操作灰着，重试慢时提示刷新；「更多」的「关于」里加「隐私说明」；身体成分报告的变化写成「较上次 ↓ 0.2」，测满 3 次才画走势（带点和起止日期）；化验单日期框不再撑出卡片。
-- 共用部件：`Sheet` 加 `closable`（导入进行中不能关），`AlertDialog` 加 `container`（不给时照旧挂在 pol 的浮层盒子里）；日期、时间输入框不再撑出容器（`field.css`）。
-- 语言包：健康的句子补齐西班牙语、法语、印地语、葡萄牙语、俄语、韩语、泰语（各 552 句，机翻），连同新句子的英文和繁体。
+- Synced Health and Health Desk views with V0.2 (`sibian-os`) changes through 2026-11-19: imported the missing `health.css` stylesheet (previously leaving Health unstyled); treated "Records" and "More" as bottom-nav root tabs without a top back button; returned to "Records" when backing out of a metric detail selected from "Records" and to the referring page elsewhere; mounted bottom sheets and alert dialogs on the app root above the bottom navigation bar; kept "More" usable when the database is unavailable or locked while disabling DB-dependent actions and prompting a reload on slow retries; added "Privacy notice" under "More → About"; formatted body-composition deltas as "vs. last ↓ 0.2" and drew trend lines (with points and date range) only once at least 3 measurements exist; prevented lab-report date inputs from overflowing cards.
+- Shared widgets: added `closable` to `Sheet` (preventing dismissal mid-import), added `container` to `AlertDialog` (defaulting to Pol's portal container), and prevented date/time inputs from overflowing containers (`field.css`).
+- Locale packs: backfilled Spanish, French, Hindi, Portuguese, Russian, Korean, and Thai translations for Health (552 machine-translated strings per language), plus English and Traditional Chinese for new strings.
 
 ## 0.1.17 — 2026-11-19
 
-- 档案馆的录音播放器按 CID 取每段文件（`os.file`）；文件没有保留下来（V0.2 没存）时写一行「这段录音的文件没有保留下来，转写稿照常可读。」，波形、标记、转写稿照常。新加 `useFileState`：取文件的同时说清楚是不是谁都没有。
+- Archive audio player now fetches segment files by CID (`os.file`); when an audio file was not preserved from V0.2, displays "The audio file for this recording was not preserved; the transcript remains available." while keeping waveforms, markers, and transcripts intact. Added `useFileState` to distinguish missing files across all peers while fetching.
 
 ## 0.1.16 — 2026-11-19
 
-- 活动：以前分享出去的 V0.2 链接（`/events/<旧活动号>`，后面带 `/manage` 之类的也算）打开的是那一场现在的样子；原来只打开日历首页。
+- Events: routed previously shared V0.2 links (`/events/<legacyId>`, including subpaths like `/manage`) to the event's current page instead of falling back to the calendar home.
 
 ## 0.1.15 — 2026-11-19
 
-- 人名照这个次序取：本人的名片（`site/card`）→ 城从他的旧版身份留下的名片 → 园地的名字 → 短的写法；名片、旧版记录、`v02/from`、园地名字一有变化就重新取（以前没取到的永远不再问）。
-- 旧版留下的活动、素材、告示、策展里的活动标「旧版」（沿用各自的小标记样式，悬停说明是本城从旧版保留下来的）；活动页报名那一块换成一句「这场活动来自旧版，主办还没有升级，暂时不能在这里报名或管理。」，从别处收进来的给「去来源页面」；素材页写明不能修改、隐藏或删除；策展里没有审核、删除、改主办；布告栏的旧告示没有撤回。
+- Resolved display names in priority order: user's own profile card (`site/card`) → city-retained legacy card → Garden name → shortened ID, re-querying whenever cards, legacy records, `v02/from`, or Garden names change (fixing names previously stuck unresolved after an initial miss).
+- Badged V0.2-retained events, archive items, notices, and curated events as "Legacy" (with hover tooltips explaining city retention from V0.2): replaced the event registration box with "This event comes from an earlier version and its organizer has not upgraded yet, so registration and management are unavailable here." (plus "Go to source page" for imported events), noted read-only status on legacy archive items, hid review/delete/organizer-change controls in Curate, and hid retraction on legacy Bulletin Board notices.
 
 ## 0.1.14 — 2026-11-19
 
-- 内置的英文语言包加了工坊（`pol-workshop`）的 45 句；繁体包跟着重新生成。
+- Added 45 Workshop (`pol-workshop`) strings to the built-in English locale pack and regenerated the Traditional Chinese pack.
 
 ## 0.1.13 — 2026-11-19
 
-- 繁体中文（`zh-Hant`、`zh-Hant-HK`）语言包里补上 pol 自己的句子（`pol-…` 各域，212 句）：原来只有英文，读繁体的人看到的是繁简混排。照 V0.2 的办法用 OpenCC 从原文转，由 `scripts/hant-words.ts` 生成；V0.2 自己的各域一字未动。
+- Added Pol's own strings (`pol-…` domains, 212 strings) to the Traditional Chinese (`zh-Hant`, `zh-Hant-HK`) locale packs via `scripts/hant-words.ts` using OpenCC from Simplified Chinese source (matching V0.2's pipeline without touching V0.2 domains), eliminating mixed Simplified/Traditional text for Traditional Chinese readers.
 
 ## 0.1.12 — 2026-11-19
 
-- 内置的英文语言包加了升级页的四句。
+- Added four Upgrade page strings to the built-in English locale pack.
 
 ## 0.1.11 — 2026-11-19
 
-- `@pol/ui/words` 的 `appTitle(应用, 名字)`：装着的应用的名字按这个人的语言说（V0.2 的语言包里有各应用的名字）；视图里的 `os.title()` 也用它。
+- Added `appTitle(app, fallback)` to `@pol/ui/words` to localize installed app names from V0.2 locale packs, wiring `os.title()` in views through it as well.
 
 ## 0.1.9 — 2026-11-19
 
-- 新出口 `./words`（`src/words.ts`）：外壳和随 pol 来的插件按域取 `t`、`fmt`，`onWords` 在字变了（语言包到了、换了语言）时通知，`applyLanguages` 换语言不刷新页面。和视图用的是同一份 `v02/lib/i18n.js`，整页一个语言状态。
-- `v02/lib/i18n.js` 加 `applyPrefs`（标了 `pol：`）：记下选择，重算回退链，再载语言包、挑译文；`v02/l10n/pick.js` 的 `chooseLang` 改用它，「设置 → 语言」换语言不再刷新页面，载不上语言包才刷新。加 `i18n.d.ts` 给严格的代码用。
-- 英文语言包（`packs/en.json`）加上外壳和插件新写的句子（域 `pol-shell`、`pol-identity`、`pol-passport`、`pol-push`、`pol-services`、`pol-hall`），作者自己翻的。
-
-- 居民的公开页（`/@名字`）：根多了一个位置 `shell.person`，哪个应用交了读者视图（园地的 `garden.read`）就由它画；`ctx.ui.person(sub, place)` 给外壳那一个盒子，`hasPerson()` 说有没有应用画。
+- Added `./words` (`src/words.ts`): lets the shell and bundled Pol plugins obtain domain-scoped `t` and `fmt`, subscribe to locale/pack changes via `onWords`, and switch languages without reloading via `applyLanguages`, sharing a single page-wide locale state with `v02/lib/i18n.js`.
+- Added `applyPrefs` (prefixed `pol:`) to `v02/lib/i18n.js` to persist preferences, recompute the fallback chain, and reload locale packs in place; wired `chooseLang` in `v02/l10n/pick.js` to use it so "Settings → Language" switches without a page reload unless pack loading fails. Added `i18n.d.ts` for strict callers.
+- Added author-translated English strings (`packs/en.json`) for new shell and plugin copy across `pol-shell`, `pol-identity`, `pol-passport`, `pol-push`, `pol-services`, and `pol-hall`.
+- Resident public pages (`/@<name>`): added a root `shell.person` slot rendered by whichever app supplies a reader view (Garden's `garden.read`), exposing `ctx.ui.person(sub, place)` and `hasPerson()` to the shell.
 
 ## 0.1.8 — 2026-11-19
 
-- 导出 `./v02/ui`（`src/v02/lib/ui.js`）：外壳的「连接新设备」用它的二维码（`qr`）和取景框（`lens`）。
+- Exported `./v02/ui` (`src/v02/lib/ui.js`) providing QR generation (`qr`) and camera viewfinder (`lens`) for the shell's "Link new device" flow.
 
 ## 0.1.7 — 2026-11-19
 
-- 视图 `log`（V0.2 的日志）和 `hall`（V0.2 市政厅的语言、数据两块），给随 pol 来的插件 `app-log`、`app-hall` 用。
+- Added legacy `log` (V0.2 Log) and `hall` (V0.2 City Hall language and data sections) views for the bundled `app-log` and `app-hall` plugins.
 
 ## 0.1.6 — 2026-11-19
 
-- `os.waiting(n, label?)` 和 `os.unread(on)`（V0.2 的）：视图说这个应用有几件等着本人处理、有没有没看过的；按应用名记在 `ui.signals()`，`ui.onSignals` 通知外壳，桌面画成图标上的红色数字和小点。应用卸下就清掉。`standInOs` 也有这两样。
-- `@pol/ui/fresh`：V0.2 的 `fresh.js`（有新版时挑不打断人的时候重新载入），外壳从这里取，和视图的 `hold` 是同一份。
+- Added V0.2 `os.waiting(n, label?)` and `os.unread(on)` so views can report pending-action counts and unread indicators per app via `ui.signals()` and `ui.onSignals` (rendered as red badges and dots on home-screen icons and cleared on uninstall); mirrored on `standInOs`.
+- Exported `@pol/ui/fresh` wrapping V0.2's `fresh.js` (reloading on new versions only during idle moments) so the shell shares the same `hold` lock as views.
 
 ## 0.1.5 — 2026-11-19
 
-- `README.md`：「城的服务」一节，逻辑怎样调城的服务、怎样先看本城有没有、失败怎样交给视图。「现在还没有的」只剩还没搬的几样。
+- `README.md`: added a "City Services" section documenting how app logic checks availability, calls city host services, and surfaces failures to views, and trimmed the "Not Yet Implemented" list to the remaining unmigrated items.
 
 ## 0.1.4 — 2026-11-19
 
-- 健康：V0.2 的整个应用和它的库（`src/views/health/`）。数据库还在 V0.2 放的地方（OPFS 里加密的 SQLite），不搬、不重新加密；在这个地址用过 V0.2 的人，数据还在。用到的包和 V0.2 同版本：@aztec/sqlite3mc-wasm 5.3.0、onnxruntime-web 1.31.1、@huggingface/tokenizers 0.2.0、fflate 0.8.3。
+- Health: ported the full V0.2 app and supporting libraries (`src/views/health/`), keeping the encrypted SQLite database in its existing V0.2 OPFS location without migration or re-encryption so existing V0.2 users on the same origin retain their data. Matched V0.2 dependency versions: `@aztec/sqlite3mc-wasm` 5.3.0, `onnxruntime-web` 1.31.1, `@huggingface/tokenizers` 0.2.0, `fflate` 0.8.3.
 
 ## 0.1.3 — 2026-11-19
 
-- 随 pol 来的视图现在有：布告栏、水钟、播客、广场、友人、睡眠、录制、回声、策展、现场、Social Layer、黑客松、活动、大使馆、档案馆、园地、助手、在地传输、健康服务台。都是 V0.2 的界面，逻辑在各应用的隔间里。
-- 黑客松读演示文稿用的 pdfjs-dist 6.4.299、pptxtojson 2.2.0，健康服务台加密用的 @noble/curves 2.4.0，和 V0.2 同版本。
+- Bundled V0.2 views for Bulletin Board, Water Clock, Podcast, Plaza, Friends, Sleep, Tape, Echo, Curate, Live, Social Layer, Hackathon, Events, Embassy, Archive, Garden, Aide, Local Transfer, and Health Desk, backed by isolated per-app logic compartments.
+- Added `pdfjs-dist` 6.4.299 and `pptxtojson` 2.2.0 for Hackathon slide reading and `@noble/curves` 2.4.0 for Health Desk encryption, matching V0.2 versions.
 
 ## 0.1.2 — 2026-11-19
 
-- `os.file(cid, type)`：视图按 CID 显示一个文件（`ctx.files` 的 `show`）；`src/v02/file.tsx` 有 `<FileImage>` 和 `useFile`。
-- 视图里同站的链接由壳接住：V0.2 的地址（`/events/…`、`/friends/…`）到装着的同名应用，`oldPath` 也按这条规则。
-- `src/testing.ts`：给视图测试用的替身 `os`（`standInOs`）。
-- 水钟算接口流量时把主机的 `/.well-known/` 算进去。
+- Added `os.file(cid, type)` for views to resolve and display files by CID (`ctx.files` `show`), along with `<FileImage>` and `useFile` in `src/v02/file.tsx`.
+- Intercepted same-origin V0.2 links inside views (`/events/…`, `/friends/…`) in the shell to route to installed apps of the same name, sharing the same rule in `oldPath`.
+- Added `src/testing.ts` providing a stand-in `os` (`standInOs`) for view tests.
+- Included host `/.well-known/` requests in Water Clock API traffic totals.
 
 ## 0.1.1 — 2026-11-19
 
-- V0.2 的部件库（`src/v02/ui/`：按钮、弹纸、确认框、选择器、组合框、日期、钟点、时区、标签输入、菜单、开关、头像）和共用库（`src/v02/lib/`）整批搬来，V0.2 的视图改两处引入路径就能接上。用到的包和 V0.2 同版本：radix-ui 1.6.7、lucide-react 1.50.0、react-day-picker 9.14.0、cmdk 1.1.1、@dicebear/core 10.7.0、zod 4.6.7。
-- V0.2 的底样式（`src/style.css`）全部搬来，按规则收进 `.v02` 里（`src/v02/style.css`）：每条规则前面加 `:where(.v02)`，不加分量，视图自己的规则照样赢。浮层（Radix 的 Portal）挂进 body 上带 `.v02` 的盒子，底样式在浮层里也管用。
-- 多语言：V0.2 的 `i18n.js` 和 15 门语言包。按这个人的语言只载用得到的那几门，载到了当前的视图重画一遍。语言包的版本跟着这个包的版本走。
-- `os`（`src/os.ts`）补全成 V0.2 视图用到的那一部分：`me`、`name`（这个人在本城的空间名）、`who`、`seat`、`title`、`toast`、`go`（V0.2 的地址）、`sheet`（V0.2 的底部弹纸）、`onBatch`、`versionOf`、`city`（V0.2 的 `CityView` 形状，由 `ctx.city` 填）、`circle.on`。
-- 视图按文件夹自己收集（`src/views/<应用>/index.ts`），代码在应用交出视图时才取。一个应用可以交几个视图：自己的整页，和放进别的视图留的位置里的。
-- 继承来的代码有自己的类型检查设置（`tsconfig.json`）；`README.md` 写了怎么把 V0.2 的一个应用搬过来。
+- Imported V0.2's widget library (`src/v02/ui/`: button, sheet, alert dialog, select, combobox, date, time, time zone, tag input, menu, switch, avatar) and shared utilities (`src/v02/lib/`) wholesale so V0.2 views connect with two import-path adjustments. Matched V0.2 dependency versions: `radix-ui` 1.6.7, `lucide-react` 1.50.0, `react-day-picker` 9.14.0, `cmdk` 1.1.1, `@dicebear/core` 10.7.0, `zod` 4.6.7.
+- Scoped V0.2 base styles (`src/style.css` → `src/v02/style.css`) under `:where(.v02)` with zero added specificity so view-level rules still win, and attached `.v02` to Radix Portal containers on `document.body` so overlays inherit base styles.
+- Localization: imported V0.2's `i18n.js` and 15 locale packs, loading only packs needed for the user's preferred languages, re-rendering the active view on arrival, and versioning packs alongside this package.
+- Completed `os` (`src/os.ts`) for V0.2 views: `me`, `name` (space handle in the current city), `who`, `seat`, `title`, `toast`, `go` (V0.2 routes), `sheet` (V0.2 bottom sheet), `onBatch`, `versionOf`, `city` (V0.2 `CityView` shape populated from `ctx.city`), and `circle.on`.
+- Auto-discovered per-folder views (`src/views/<app>/index.ts`) loaded lazily when an app provides a view, supporting both full-page views and slot contributions into other views.
+- Added dedicated TypeScript config (`tsconfig.json`) for inherited V0.2 code and documented migrating a V0.2 app in `README.md`.
 
 ## 0.1.0 — 2026-11-19
 
-- 新建：设备的 React 层，`ctx.ui`。照 DeepSeek Harness 的做法（zumind 0144）：用它的插槽注册表（`@deepseek-ai/dsh-client-ui-slots`）、React 渲染器（`dsh-client-ui-renderer`）和状态存储（`dsh-client-store`），版本钉在 0.1.7-rc.1，和 V0.2 线上的一样。它们要的 Cordis 给的是 pol 自己收的那一份。
-- dsh 的插槽注册表也叫 `slots`，和 pol 现有的重名，所以它活在自己的上下文里（`ctx.isolate("slots")`）；pol 原来的插槽不动。
-- 根登记两个子插槽：`city.app`（按应用分派）和 `city.overlay`（叠在上面的一列，现在只有提示条）。
-- 第一个视图：布告栏，V0.2 的 `view.jsx` 原样搬来（改成了 TSX），连同它的样式。V0.2 的视图要的几样（`useTick`、`fmt`、返回键、底样式）在 `src/v02/`。
-- pol 加的只有一处：还没送到本城的告示，在那张纸上写「未送出」或「送出中」。
+- Initial release: the device React layer, `ctx.ui`. Follows the DeepSeek Harness architecture (zumind 0144) with `@deepseek-ai/dsh-client-ui-slots`, `dsh-client-ui-renderer`, and `dsh-client-store` pinned to `0.1.7-rc.1` (matching V0.2 in production) and wired to Pol's vendored Cordis.
+- Isolated dsh's `slots` registry inside `ctx.isolate("slots")` to avoid colliding with Pol's existing `slots` service.
+- Registered two root child slots: `city.app` (dispatched by app) and `city.overlay` (stacked overlay column, initially hosting the toast bar).
+- Ported the first view: Bulletin Board (`view.jsx` converted to TSX plus styles), backed by V0.2 runtime helpers (`useTick`, `fmt`, back button, base styles) under `src/v02/`.
+- Added one Pol-specific enhancement: notices not yet delivered to the city display "Unsent" or "Sending" on the card.

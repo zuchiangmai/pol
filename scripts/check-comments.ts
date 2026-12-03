@@ -204,6 +204,44 @@ export function findDisallowedComments(text: string, path?: string): DisallowedC
   return violations;
 }
 
+/** Find all disallowed `/* ... *\/` block comments in CSS `text` (allowing `biome-ignore` directives only). */
+export function findDisallowedCssComments(text: string): DisallowedComment[] {
+  const violations: DisallowedComment[] = [];
+  let i = 0;
+  while (i < text.length) {
+    const ch = text.charCodeAt(i);
+    if (ch === 34 || ch === 39) {
+      const quote = ch;
+      i += 1;
+      while (i < text.length) {
+        const cur = text.charCodeAt(i);
+        if (cur === 92) {
+          i += 2;
+          continue;
+        }
+        i += 1;
+        if (cur === quote) break;
+      }
+      continue;
+    }
+    if (ch === 47 && text.charCodeAt(i + 1) === 42) {
+      const start = i;
+      i += 2;
+      while (i < text.length && !(text.charCodeAt(i) === 42 && text.charCodeAt(i + 1) === 47)) i += 1;
+      const end = Math.min(text.length, i + 2);
+      const body = text.slice(start + 2, i);
+      if (!body.trim().startsWith("biome-ignore")) {
+        const { line, col } = lineColOf(text, start);
+        violations.push({ line, col, preview: summarizeComment(text.slice(start, end)) });
+      }
+      i = end;
+      continue;
+    }
+    i += 1;
+  }
+  return violations;
+}
+
 const SKIP = new Set(["node_modules", "dist", "l10n", "vendor", "fixtures", "vectors"]);
 
 function collectDirFiles(root: string, relDir: string, out: string[]): void {
@@ -216,6 +254,44 @@ function collectDirFiles(root: string, relDir: string, out: string[]): void {
     if (st.isDirectory()) collectDirFiles(root, rel, out);
     else if (/\.(ts|tsx|js|jsx|mjs)$/.test(name) && !name.endsWith(".d.ts")) out.push(rel);
   }
+}
+
+function collectCssDirFiles(root: string, relDir: string, out: string[]): void {
+  const full = join(root, relDir);
+  if (!statSync(full, { throwIfNoEntry: false })?.isDirectory()) return;
+  for (const name of readdirSync(full)) {
+    if (SKIP.has(name)) continue;
+    const rel = `${relDir}/${name}`;
+    const st = statSync(join(root, rel));
+    if (st.isDirectory()) collectCssDirFiles(root, rel, out);
+    else if (name.endsWith(".css")) out.push(rel);
+  }
+}
+
+function allCheckedCssFiles(root: string): string[] {
+  if (statSync(join(root, ".git"), { throwIfNoEntry: false }) !== undefined) {
+    try {
+      const listed = execFileSync("git", ["-C", root, "ls-files", "--", "*.css"], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      }).split("\n");
+      return listed
+        .filter((rel) => /^(?:apps|packages|market)\//.test(rel) && statSync(join(root, rel), { throwIfNoEntry: false })?.isFile() === true)
+        .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    } catch {
+      return [];
+    }
+  }
+  const out: string[] = [];
+  for (const group of ["apps", "packages", "packages/client", "market"]) {
+    const gPath = join(root, group);
+    if (!statSync(gPath, { throwIfNoEntry: false })?.isDirectory()) continue;
+    for (const pkg of readdirSync(gPath)) {
+      if (pkg === "client" && group === "packages") continue;
+      collectCssDirFiles(root, `${group}/${pkg}`, out);
+    }
+  }
+  return out.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
 function allCheckedFiles(root: string): string[] {
@@ -283,6 +359,16 @@ export function check(root: string, before: readonly CommentExempt[] | undefined
       const extra = hits[max] ?? hits[0];
       problems.push(
         `${file}:${extra?.line ?? 1}:${extra?.col ?? 1}: no-comments: ${count} disallowed comments exceed ratcheted max ${max} (e.g. ${extra?.preview ?? ""}) — Fix: remove added '//' or '/* */' comment(s) instead of rationalizing in prose`,
+      );
+    }
+  }
+
+  for (const cssFile of allCheckedCssFiles(root)) {
+    const hits = findDisallowedCssComments(readFileSync(join(root, cssFile), "utf8"));
+    if (hits.length > 0) {
+      const first = hits[0];
+      problems.push(
+        `${cssFile}:${first?.line ?? 1}:${first?.col ?? 1}: no-comments: ${hits.length} disallowed CSS comment(s) (first: ${first?.preview ?? ""}) — Fix: delete '/* ... */' block comments from stylesheets (only '/* biome-ignore ... */' directives are permitted)`,
       );
     }
   }

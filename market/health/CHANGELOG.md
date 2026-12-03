@@ -1,221 +1,221 @@
-# 健康
+# Health
 
 ## 0.1.45 — 2026-11-26
 
-- 只改测试：`sync-lan.test.ts` 里「卡住后通道关闭、两台设备重新连上」的两条偶发超时。测试的假网络在通道关闭后还静默着，要等测试下一次查看（每秒一次）才恢复；两台设备一关就重连，新会话的握手落在这段静默里就被丢掉，再没有东西唤醒它，20 秒后超时。假网络加了 `backOnClose`：通道一关就恢复。实测：改之前 8 次里失败 2 次，失败的正是握手被丢的那 2 次；改之后连跑 20 次全过，把测试故意拖慢 3 秒也照样过。同步的代码没有动。
+- Test-only fix for two intermittent 20s timeouts in `sync-lan.test.ts` ("channel closes after stall and two devices reconnect"): the simulated network previously stayed blackholed after channel close until the next 1s poll tick, dropping the immediate reconnect handshake with nothing left to wake it. Added `backOnClose` to restore connectivity as soon as the channel closes (previously failed 2/8 runs on dropped handshakes; now passes 20/20 consecutive runs including with an artificial 3s stall). Production sync code is unchanged.
 
 ## 0.1.44 — 2026-11-26
 
-- 收紧 `src/index.ts` 插件入口导出白名单，不再对外暴露隔间内部 `Secrets` 与 `Scratch` 存储句柄。
+- Tightened the `src/index.ts` plugin entry export allowlist so internal compartment `Secrets` and `Scratch` storage handles are no longer exposed publicly.
 
 ## 0.1.43 — 2026-11-26
 
-- 看板换成负责人 2026-11-26 选定的「晨光草地」：整页铺一张虚化的晨光草地背景（深色是傍晚那张），卡片、身份码按钮半透明透出背景，标题加大到 34（在 pol 里城的应用切换已经写着应用名，标题照旧只给读屏，下面那行字放大到 15）。背景是事先画好、虚化好的小图（`backdrop/`，240×520 无损 WebP，各约 24 KB），挂在应用根上：根不滚，内容滚动时背景不动；页面上不做模糊，卡片也不用 backdrop-filter（背景本来就是虚的）。系统要求少用透明或高对比时卡片不透明。只改看板，其他页照旧。
-- 还没有数据时，看板不再只写「暂无数据」，换成「开始记录你的健康」卡：化验单拍照、出示身份码、Apple 健康（就地打开导入，和「更多」里同一行）三种添加方式，下面「连接其他设备」；标题下写「数据加密保存在这台设备上」。旧的那句提示删了。
-- 看板上的小字用深一档的灰（`--h-muted2`），在背景图上也看得清。
-- 屏幕快照加上看板的两屏（没有数据、有一个值）。
-- 从入门卡打开的 Apple 健康导入纸开着时，导入完成、数据进来后卡也留着，关了纸才收起（`AppleRow` 的 `onOpen`），导入纸和「导入完成」那句不会一起消失。
-- 手机宽度下看板的身份码按钮是 44×44 的圆。
-- 背景图拉伸铺满（`100% 100%`），不用 cover：宽屏上 cover 只露出图中间一条（地平线），看不到天空和草地；图本来是虚的，拉伸看不出变形，手机比例下和 cover 一样。
-- 看板上库还没开好、被别的标签页占着、打不开时的说明直接落在背景图上（没有卡片），小字用正文色，深色傍晚图上浅灰对比不够。
-- 测试：从入门卡导入 Apple 健康到完成（等待用 waitFor，不靠固定时长），断网时入门卡照样在、入口照样能点。
-- 桌面（应用宽 ≥720px）换成负责人 2026-11-26 选的方案 1「浮动侧栏 + 类别卡片」（参考 Apple Home 桌面版）：左侧栏改成离窗口边 12px、圆角 22 的浮动面板，宽 288（「VALD ForceDecks 测试记录」放得下一行）；看板上半透明透出晨光草地（系统要求少用透明时不透明），其他页是实底。当前页用实心强调色。
-- 侧栏内容：顶上是城的应用切换（单独打开时是回桌面键和「健康」），看板、记录、更多；「报告」组（身体成分报告、VALD ForceDecks 测试记录，库开着且有了才列）；「其他设备」组（局域网同步、连接其他设备，「更多」里照旧也有）；最下面身份码。在报告、局域网同步、连接其他设备、身份码页时那一项标为当前。窗口矮时侧栏自己滚动（高度随内容区，不用 100dvh）；每项至少 44 高。
-- 桌面上看板的顶栏不再放应用切换（在侧栏里），标题显示「看板」（28），读屏读到的也是「看板」；手机照旧。入门卡限宽 640，桌面上不再单放「连接其他设备」（侧栏有）。
-- 类别卡片和 seca 报告的分段：侧栏变宽后，应用宽 880 以上才排两列（原来 720），1100 以上三列。
-- 屏幕快照随侧栏更新；测试：侧栏各项去向、报告有了才列（收到一次 seca 测量后出现并在报告页标为当前）、当前项、断网时侧栏照样在。
+- Adopted the `"Morning Meadow"` dashboard theme (per 2026-11-26 design selection): full-bleed pre-blurred meadow backdrop (dusk variant in dark mode; pre-rendered 240×520 lossless WebP assets ~24 KB each under `backdrop/` pinned to the non-scrolling app root, avoiding runtime blur or `backdrop-filter`), translucent cards and Health ID button (falling back to opaque surfaces under reduced-transparency or high-contrast preferences), and 34px screen-reader-kept heading with 15px subtitle when Pol's app switcher already displays the app name. Other pages keep solid surfaces.
+- Replaced the empty `"No data yet"` state on the dashboard with a `"Start tracking your health"` onboarding card offering lab report photo scan, Health ID QR, and in-place Apple Health import (matching the row in More), plus `"Link another device"` below and `"Encrypted and stored on this device"` under the title.
+- Darkened secondary muted copy on the dashboard (`--h-muted2`) for legibility over the backdrop.
+- Added two dashboard screen snapshots (empty state and single metric).
+- Kept the onboarding card mounted while an Apple Health import sheet opened from it remains open (`onOpen` on `AppleRow`) so incoming imported records do not abruptly unmount the sheet and its `"Import complete"` confirmation.
+- Sized the mobile dashboard Health ID button as a 44×44 circle.
+- Stretched the pre-blurred backdrop (`100% 100%`) instead of `cover` so wide viewports show both sky and meadow rather than cropping to a narrow horizon strip.
+- Rendered loading, locked-in-another-tab, and database-error states directly over the backdrop without a card wrapper, using primary body text color for contrast against the dark dusk backdrop.
+- Added tests covering end-to-end Apple Health import from the onboarding card (`waitFor`-driven without fixed sleeps) and offline onboarding card availability.
+- Redesigned desktop layout (`≥720px` app width) to `"Floating sidebar + category cards"` (modeled on desktop Apple Home): 288px floating left rail inset 12px from the window edge with 22px radius (wide enough to fit `"VALD ForceDecks Test Records"` on a single line), translucent on the dashboard (opaque when reduced transparency is requested) and solid elsewhere, with solid accent fill on the active route.
+- Sidebar navigation: city app switcher at top (or desk back button + `"Health"` when standalone), `"Dashboard"`, `"Records"`, and `"More"`, a `"Reports"` group (`"Body Composition Report"` and `"VALD ForceDecks Test Records"`, shown once the database is open and matching records exist), an `"Other Devices"` group (`"LAN Sync"` and `"Link Another Device"`, also retained under `"More"`), and `"Health ID"` pinned at bottom; scrolls independently on short viewports (`min-height: 44px` per item, without `100dvh` overflow).
+- On desktop, moved the app switcher out of the dashboard top bar into the sidebar, visibly rendering `"Dashboard"` (28px), and capped the onboarding card at 640px without duplicating `"Link another device"`.
+- Adjusted multi-column breakpoints for the wider sidebar: category cards and seca report sections switch to 2 columns at `≥880px` (previously `720px`) and 3 columns at `≥1100px`.
+- Updated screen snapshots and added sidebar routing, conditional report visibility (appearing upon receiving a seca scan), active-item highlighting, and offline rendering tests.
 
 ## 0.1.42 — 2026-11-26
 
-- 清理扫码弹纸输入框对 `.field.grow` 遗留类名的依赖，补齐 `.h-scan-in` 自包含样式并接入 `@pol/qr` 内建取景器样式。
+- Removed legacy `.field.grow` class dependencies from the QR scanner sheet input, adding self-contained `.h-scan-in` styles and adopting `@pol/qr`'s built-in viewfinder styles.
 
 ## 0.1.41 — 2026-11-26
 
-- 「备份与换设备」里加「清空数据」（负责人 2026-11-26）：照打 `DELETE`（不分大小写，各语言一样）后，删除本机健康的全部数据，和新装一样：数据库文件（所有记录），以及健康自己的存储（数据库密钥、健康账户与身份码、与其他设备的连接、局域网同步记录、个人资料、WHOOP 连接）。其他设备上的数据不动；浏览器下载的识别模型不是个人数据，保留。删完页面重新载入（`wipe.ts`）。
-- 先通知其他开着健康的标签页关库、停同步，删完再让它们重新载入；有标签页一直不放（手机上冻住的后台页）就什么都不再删，照实说请关掉它，这一页重新开库。先删数据库再删存储：没有存储的空目录下次开成新库，反过来库就永远打不开了。
-- 库打不开时也能用清空（正好重新开始）；新生成的存储密钥会先清掉旧密钥封的残留值。
+- Added `"Erase all data"` under `"Backup & Switch Device"` (per 2026-11-26 spec): typing `DELETE` (case-insensitive across all locales) wipes all local Health data back to a fresh install—both SQLite database files and Health's own storage (database key, Health account & ID code, linked-device log, LAN sync state, profile, and WHOOP connection)—while leaving other devices untouched, preserving downloaded OCR/ML models, and reloading the page (`wipe.ts`).
+- Coordinates across open Health tabs to close databases and halt sync before wiping and reloading peers; if a frozen background mobile tab fails to release its lock, aborts deletion cleanly, prompts the user to close that tab, and reopens the database locally. Deletes the database before clearing secret storage so interrupted runs never leave an unopenable key-less database.
+- Works even when the database fails to open (providing a clean recovery path), and newly generated storage keys purge stale ciphertext sealed under prior keys.
 
 ## 0.1.40 — 2026-11-25
 
-1. 换上新应用图标。
-2. 健康应用自己保管自己的存储，防止在 pol 中切换登录状态后导致存储故障。
+1. Updated the app icon.
+2. Isolated Health's storage management under its own compartment so switching signed-in accounts in Pol no longer disrupts Health storage.
 
 ## 0.1.39 — 2026-11-25
 
-- 「更多」最下面「关于」里加一行「版本」，写健康应用的版本号（照 package.json），报问题时能说清是哪一版。
+- Added a `"Version"` row under `"More › About"` displaying Health's `package.json` version for bug reports.
 
 ## 0.1.38 — 2026-11-25
 
-- 修数据库的锁（「已在另一个标签页打开」不该出现、点「在这里使用」没反应）：
-  - 关库不再直接终止 worker：先把排着的请求做完，关库、放开 OPFS 文件句柄，最后才放锁，回 closed 再终止（最多等 1 秒）；再开库先等上一次关完。以前这一页关了马上再开（重新挂载、重新接线）时，新 worker 抢锁时旧的还占着，会对着自己说「已在另一个标签页打开」；直接终止也可能把写到一半的请求切断。开库失败（打不开、可能损坏）时 worker 自己先放锁。
-  - 页面离开、进了浏览器的暂存或在后台被冻住（pagehide、freeze）时马上放开库，回来（pageshow）再开；导入、导出、合并在跑时不放；让给了别的标签页的不自动要回。以前冻住的旧页占着锁又回答不了「在这里使用」。
-  - 被占着时，页面回到前台立刻再试一次，不等 3 秒那一下。另一个标签页没有回应时，醒目地说「另一个标签页没有回应」，并说这里会自动再试。
-  - 打不开、可能损坏时，下面用小字写出错误信息，以后报问题能看到原因。
-  - 库密钥在一把跨标签页的锁里读和生成：第一次用时两个标签页一起打开，不会各生成一把、后写的盖掉先写的（那样用先写那把建的库就再也打不开了）。
-- 设备名写全称「VALD ForceDecks」（负责人）：自助检测页标题和步骤、测试记录页和首页那一行、指标「VALD ForceDecks 测得体重」；隐私说明和建档表单写「VALD 的云端会收到……」。`copy-words.test.ts` 查界面文字里的 ForceDecks 都带 VALD。
+- Fixed database lock contention (spurious `"Already open in another tab"` banners and unresponsive `"Use here"` clicks):
+  - Closing the database drains queued worker requests, closes SQLite, releases OPFS handles, unlocks, and replies `closed` before terminating the worker (up to 1s), and reopening awaits any in-flight close—preventing rapid remounts from racing their own prior worker lock or truncating in-flight writes, while releasing locks cleanly if open fails.
+  - Releases the database immediately on `pagehide` and `freeze` and reopens on `pageshow` (unless an import, export, or merge is actively running, or ownership was explicitly yielded to another tab) so frozen background tabs no longer hold locks while ignoring `"Use here"` handoffs.
+  - Retries lock acquisition immediately when returning to the foreground without waiting for the 3s poll, and clearly displays `"Another tab is not responding"` with automatic retry feedback when a peer tab fails to answer.
+  - Displays underlying error details in small text when the database cannot be opened or appears corrupted.
+  - Reads and generates the database encryption key inside a cross-tab lock so two tabs opening simultaneously on first launch cannot race and overwrite the first tab's newly created database key.
+- Standardized device naming to the full `"VALD ForceDecks"` across self-service check titles and steps, test record pages, dashboard rows, `"Weight (VALD ForceDecks)"`, privacy notices, and profile setup copy (`"VALD's cloud receives…"`), enforced by `copy-words.test.ts`.
 
 ## 0.1.37 — 2026-11-25
 
-- 首页顶栏放得下城的应用切换器了：有切换器时，大标题「健康」只留给读屏（切换器上已经写着），「上次更新」挪到顶栏下面一行；手机宽度下「身份码」按钮只显示图标（读屏仍读「身份码」）。以前标题被挤成一字一行。
+- Adapted the dashboard top bar to fit the city app switcher without wrapping the title one character per line: when the switcher is present, keeps the `"Health"` `<h1>` visually hidden for screen readers, moves `"Last updated"` to a line below the top bar, and collapses the mobile `"Health ID"` button to icon-only (preserving its accessible label).
 
 ## 0.1.36 — 2026-11-25
 
-- 医疗设备名照英文写，不译（负责人）：ForceDecks 页的步骤改成「先不要站上 ForceDecks，点 Zero Platforms」「站到 ForceDecks 上，保持不动」，隐私说明「用 ForceDecks 检测时」。`copy-words.test.ts` 查健康和服务台的界面文字里没有「力板」。
-- ForceDecks 和 seca 的自助检测页在设备名下面放设备的图，不加说明文字，扫错了二维码一眼看得出来（负责人给的图，压成 WebP，`devices/`，`device-photo.tsx`）。
-- seca 自助检测页和 ForceDecks 页一样（负责人）：打开先看到设备的图和「开始检测」，按了才显示操作步骤；去掉开始前的「怎么测」卡。
+- Kept medical hardware brand names untranslated in English: updated ForceDecks step copy (`"Step off ForceDecks first and tap Zero Platforms"`, `"Step onto ForceDecks and hold still"`) and privacy copy (`"When testing on ForceDecks"`), verified by `copy-words.test.ts`.
+- Added captionless WebP device photos (`devices/`, `device-photo.tsx`) directly beneath the device title on ForceDecks and seca self-service pages so scanning the wrong station QR is immediately obvious.
+- Aligned the seca self-service flow with ForceDecks: shows the device photo and `"Start check"` up front, revealing step-by-step instructions only after starting and removing the pre-start how-to card.
 
 ## 0.1.35 — 2026-11-25
 
-- 首页顶栏（`back === "desk"`）接入紧凑型 `city.switcher` 左上角应用切换器（无外壳工厂时回退原返回桌面按钮）。
+- Wired the compact top-left `city.switcher` app switcher into the home top bar (`back === "desk"`, falling back to the desk back button when running outside the shell).
 
 ## 0.1.34 — 2026-11-25
 
-- ForceDecks 自助检测页：建档中、检测打开中，页面可见时每 3 秒问一次设备状态（出错照退避），设备离线时说一句「设备暂时离线，请找工作人员帮忙」，回来就收起（负责人要求，后端改为 5 秒没收到采集程序上报就报离线）。
-- 界面上统一叫「工作人员」，不再写「服务人员」（负责人）：身份码页「已就绪，可出示给工作人员」、隐私说明「供工作人员查看」。
+- ForceDecks self-service page: polls device status every 3s (with error backoff) while visible during profile setup and active sessions, displaying `"Device temporarily offline — please ask staff for help"` if the backend has heard nothing from the collector within 5s and clearing automatically once back online.
+- Unified UI terminology on `"staff"` across the Health ID screen (`"Ready to show to staff"`) and privacy notice (`"visible to staff"`).
 
 ## 0.1.33 — 2026-11-25
 
-- ForceDecks 自助检测页：这次开始的检测结束、收到过结果时，自动打开测试记录（`/health/fd`），不再停在「检测已结束」和「开始检测」；收到结果的提示按钮改成「查看测试结果」，也去测试记录。
+- ForceDecks self-service page: automatically navigates to ForceDecks test records (`/health/fd`) when an active session ends after receiving results instead of staying on `"Check ended"` / `"Start check"`, and updated the result banner button to `"View test results"` linking to `/health/fd`.
 
 ## 0.1.32 — 2026-11-25
 
-- ForceDecks 测试记录（`/health/fd`，负责人 2026-11-25：按同一次上力板归组，组内展示最好的一跳）：同一台设备、同一种测试，前后两跳相隔不超过 15 分钟算同一次（`fd-model.ts`）；最好的一跳按冲量-动量法的跳跃高度。记录页默认看最近一次：跳了几下、每一跳可点开，最好的一跳和上一次最好的一跳比（箭头和差值），同种测试满 3 次画走势；右上角「历史」列出每一次。首页「力量与跳跃」卡加一行「ForceDecks 测试记录」，卡上的数换成最近一次最好的一跳。设备名 ForceDecks 不译（负责人）：「ForceDecks 测得体重」。数据库加 `fdTrials()`。
+- Added ForceDecks test records (`/health/fd`, `fd-model.ts`): groups trials on the same device and test type within 15 minutes into a single session and highlights the best trial by impulse-momentum jump height. Defaults to the latest session (showing trial count, expandable per-trial details, delta arrow against the previous session's best jump, and a trend chart once 3+ sessions exist, with `"History"` in the top right). Added `"ForceDecks Test Records"` and latest best jump to the dashboard `"Strength & Jump"` card, kept `"ForceDecks"` untranslated in `"Weight (ForceDecks)"`, and added `fdTrials()` to the database layer.
 
 ## 0.1.31 — 2026-11-25
 
-- 修 ForceDecks 页再次打开时说「已收到这次检测的结果」：数据库里已有的结果（句柄重建后从头读到的）只把游标往前移，不再算新结果；这次访问按「开始检测」之前收到的结果（上一次检测的）写「已收到之前检测的结果」，不说是这次的。
+- Fixed reopening the ForceDecks page falsely announcing `"Results received for this check"`: pre-existing database rows read when reconstructing the handle advance the cursor without counting as new arrivals, and results arriving before tapping `"Start check"` report `"Previous check results received"`.
 
 ## 0.1.30 — 2026-11-25
 
-- seca 自助检测：第 2 步改成「约十几秒后，设备屏幕中会出现 BIA 字样，这时点击屏幕右下角的对勾」；步骤上方加一句「测量前必须脱掉袜子，光脚站上设备」（负责人 2026-11-25）。
+- Updated seca self-service instructions: revised step 2 to `"After about a dozen seconds, BIA will appear on the device screen — tap the checkmark in the bottom right"` and added a pre-check reminder `"Remove your socks and step onto the device barefoot before measuring"`.
 
 ## 0.1.29 — 2026-11-25
 
-- seca 自助检测页的步骤照设备上真实的画面重写（负责人 2026-11-25 给的流程）：点「开始检测」再站上设备 → 约十几秒后点屏幕下方带绿色对勾的「BIA」→「Authorized personnel only」时点右下角的对勾 →「Date of birth」页输入出生日期、点对勾，设备提交数据 → 约 30 秒内报告出现在这里，没有就刷新页面。开始前和等待时都显示这五步。
+- Rewrote the five seca self-service steps to match exact on-device screens (displayed both before starting and while waiting): tap `"Start check"` before stepping on → tap `"BIA"` with the green checkmark after ~10–15s → tap the bottom-right checkmark on `"Authorized personnel only"` → enter `"Date of birth"` and confirm so the device submits → report appears within ~30s (or refresh if needed).
 
 ## 0.1.28 — 2026-11-25
 
-- ForceDecks 力板自助检测（ForceDecks 系统实现文档 v1.0）：`/health/s/<设备>` 先问后端这台是什么设备，交给 seca 或新的 ForceDecks 页；找不到、连不上、不是自助设备都直接说。ForceDecks 页用出生年月和性别在设备上建档（屏幕上的名字是建档时间加 4 位随机字符），开始前确认设备空闲，测试类型由顾客在设备屏幕上自己选（默认 Auto Detect），页面可见且有动静时取回加密结果、解开入库（不进「待审」）。句柄存在草稿区一个键 `fd` 下，换档案或换账户就忘掉；打开应用和换账户前各补取一次。指标目录按测试类型分组（`x:fd/<类型>/<指标>`，现在是 CMJ 的 15 项，和后端白名单、共用向量逐项核对单位）；首页有自己的卡「力量与跳跃」，15 项都有中文名，力板测得的体重不进体重历史；导出归「活动与运动」。隐私说明加了 ForceDecks 一句（措辞待负责人确认）。
+- Added ForceDecks force-plate self-service testing (`/health/s/<device>`): queries the backend to dispatch to seca or the new ForceDecks flow (reporting unknown, offline, or non-self-service stations directly). Registers a temporary profile on the device using birth year/month and sex (labeled on screen with timestamp + 4 random chars), verifies station availability before starting, lets the user pick the test type on-device (defaulting to Auto Detect), and fetches, decrypts, and imports results automatically while visible (bypassing pending review). Stores the active session handle under scratch key `fd` (cleared on profile or account change, with catch-up polls on app open and before switching). Added test-typed metric definitions (`x:fd/<type>/<metric>`, initially 15 CMJ metrics unit-verified against backend allowlists and shared test vectors), a `"Strength & Jump"` dashboard card (keeping force-plate weight separate from body-weight history and exporting under `"Activity & Fitness"`), and ForceDecks privacy copy.
 
 ## 0.1.27 — 2026-11-25
 
-- 默认设置 `desk: false`（默认不显示在本城首页，可在大使馆「本城的应用」中开启「首页显示」）。
+- Defaulted `desk: false` in the app manifest (hidden from the city home desk by default; coordinators can enable home-desk visibility in Embassy › City Apps).
 
 ## 0.1.26 — 2026-11-25
 
-- 彻底脱离 `did:zu` 身份：移除对象层对 `store`、`city` 的注入与模型中的 `me`、`city` 源，OPFS 数据库目录、草稿分区与多标签页通道统一固定为设备级槽位 `device`，未登录 `did:zu` 时身份码、Seca 自助检测与收件箱均正常持久化运行；清理 `deps.ts` 的 `as unknown` 豁免。
+- Fully decoupled Health from `did:zu` identities: removed `store` and `city` injections and `me`/`city` model sources, pinned OPFS database directories, scratch partitions, and multi-tab channels to the device-scoped slot `device` so Health ID, seca self-service, and inbox sync persist normally even when signed out of `did:zu`, and removed `as unknown` exemptions in `deps.ts`.
 
 ## 0.1.25 — 2026-11-24
 
-- `space.ts` 改订阅 `ctx.city.source`，移除通配 `ctx.store.watch({})`。
+- Switched `space.ts` to subscribe to `ctx.city.source` instead of wildcard `ctx.store.watch({})`.
 
 ## 0.1.24 — 2026-11-24
 
-- 改从 `@pol/names` 引入 `NameService` 类型或从 `@pol/bundle-device/modules` 引入设备模块表；行为不变。
+- Imported `NameService` types from `@pol/names` and the device module map from `@pol/bundle-device/modules`; no behavior change.
 
 ## 0.1.23 — 2026-11-24
 
-- 语言、词典与权限文案改从 `@pol/locale` 引入；行为不变。
+- Imported language, dictionary, and permission copy from `@pol/locale`; no behavior change.
 
 ## 0.1.22 — 2026-11-24
 
-- 改从 `@pol/qr` 引入二维码与取景框；行为不变。
+- Imported QR codes and viewfinder components from `@pol/qr`; no behavior change.
 
 ## 0.1.21 — 2026-11-24
 
-- 改从 `@pol/health-kit/account` 与 `@pol/health-kit/backend` 引入健康协议工具；行为不变。
+- Imported Health protocol helpers from `@pol/health-kit/account` and `@pol/health-kit/backend`; no behavior change.
 
 ## 0.1.20 — 2026-11-24
 
-- 和桌面端约好的合并规则（第二、三轮）、设备之间的局域网同步，和一个「连接其他设备」入口：合并别处的库以前先查库的结构（trusted_schema 关、quick_check、对象和 schema 一模一样），合并带来的行在对方给的时段外也重建每日数据；从桌面端移植局域网同步（清单和每次导入的指纹、导出包、设备号、同步状态和带时间戳的设置、会问第一次同步和大量删除的会话、用账户密钥派生每日密钥加密的信令、经后端中转和只用局域网候选的 WebRTC，同一浏览器只一个标签页、页面在前台时跑），并按五轮真机测试改稳（包在传时 60 秒、等对方的包或 done 时 120 秒没进展才算卡住，worker 时间和通道在读走都算进展，卡住就关通道重新连接，同一台的第二个 hello 安静地重新开始，只有完整的 hello 开会话，开会话和收帧排在同一条队上）；「更多 → 其他设备 → 局域网同步」页，设备名和桌面端约好（网页发浏览器名）；「连接其他设备」进去先选「这台是新设备 → 出示连接码」或「这台已在使用 → 扫描连接码」，连接码也给可复制的文字，前缀改成 `ZUHL1:`、不再认 `SBHL1:`；连接页和同步页的文案照负责人给的改，并加测试守住界面里不出现「读数」。
+- Added desktop-aligned merge rules (rounds 2 & 3), peer-to-peer LAN sync, and unified `"Link Another Device"`: validates foreign SQLite databases prior to merge (`trusted_schema = OFF`, `PRAGMA quick_check`, exact schema/object parity) and rebuilds daily aggregates outside peer-reported ranges; ported LAN sync from desktop (import manifests and digests, export bundles, device IDs, HLC-timestamped sync settings, interactive confirmation for first sync and bulk deletions, signaling encrypted with daily keys derived from the account master key, backend relay + LAN-only ICE candidate WebRTC restricted to one foreground tab per browser), hardened across five rounds of physical-device testing (60s stall timeout during active transfer and 120s awaiting bundle/`done` counting worker progress and buffered-amount drain, reconnect on stall, clean restart on duplicate peer `hello`, full-`hello` gating, and serialized session-open/frame queue); added `"More → Other Devices → LAN Sync"` (sending browser name as peer label) and `"Link Another Device"` (`"This is a new device → Show link code"` vs. `"Already using Health here → Scan link code"` with copyable `ZUHL1:` codes, retiring `SBHL1:`), updated copy, and added tests banning raw technical `"readings"` terminology.
 
 ## 0.1.19 — 2026-11-22
 
-- 界面插件的测试改用新包 `@pol/page-testing` 的 `framed`（原来是 `@pol/ui-layout/testing`），写进 `devDependencies`；只改测试。
+- Switched UI plugin tests to `framed` from `@pol/page-testing` (replacing `@pol/ui-layout/testing`) in `devDependencies`; test-only change.
 
 ## 0.1.18 — 2026-11-23
 
-- 合并时本地还没有的来源，带来的 set_at 在未来超过一天的，去掉 set_at 和 set_by 再存（和桌面端 `714c46b` 一样）：不然一份来路不明的备份能把这台以后的时钟推到很远。共用的合并用例跟着更新到 `714c46b`，多了第 12 条。
+- Stripped `set_at` and `set_by` when merging previously unseen sources whose `set_at` lies more than one day in the future (matching desktop `714c46b`, preventing untrusted backups from poisoning future HLC timestamps); updated shared merge fixtures to `714c46b` (case 12).
 
 ## 0.1.17 — 2026-11-23
 
-- 合并照和桌面端议定的规则改（health 仓库 `docs/merge-fixes.md` v3，R1–R8、G1–G4，加上桌面已有的 P1–P4），为局域网同步做准备：两台设备不论按什么次序、合并多少次，结果都一样。
-  - R1：同一个导入两边的行不同时按值定（先类型，再值、结束时刻、时区、detail，NULL 算最小），不再互相换；基因型、全文同样按值定，全文本地没有的补上。
-  - R2：本地还在待确认、对方已确认的，这边也确认，行和全文跟着进来；对方没有文件时不清掉本地的。
-  - R3：两边都有的来源，名字和优先级按 (set_at, set_by, 优先级, 名字) 大的一边；set_at 是十进制字符串的 HLC，未来超过一天的不算。开库时一次性给改过优先级、还没有 set_at 的来源盖上时间（`PRAGMA user_version` 1）。
-  - R4：对不上的指标按字节序报出。R5：合并进来的更正重建它那一天的日聚合。
-  - R6：同一个文件只归 uid 最小的那个导入，不管谁先到；两边都是 done 而本地没有文件时接过来。
-  - R7：手动记录被新的一条顶掉、不剩行的导入当场擦除，留下墓碑，删掉的值不会从别的设备回来。
-  - R8：两边都是 done 时，本地的 span 不再按对方的指标 id 翻译。
-  - G1：未来超过一天的更正不收。G3：同一个印刷名在两台对应不同指标时，代码小的胜。
-  - P1：uid 不可信的导入（未来的 UUIDv7、大写或别的写法，或不在检测室、人工录入、房间来源上的非 UUID）不收；P2：擦除判出的孤儿文件到最后再查一次引用；P3：需要的文件去重排序，波形指针只认 sha；P4：报告加不收的导入和更正的条数。
-- 和桌面端共用的合并用例（`test/fixtures/merge/`，从 health 仓库 `ef08e0d` 复制，含单位对照 `units.json`）在这里也跑，两边旁边放着时还比对副本有没有走样；另加每条规则的两台设备测试，含断网一条。
+- Implemented deterministic commutative/idempotent database merge rules aligned with the desktop app (`docs/merge-fixes.md` v3: R1–R8, G1–G4, and P1–P4) in preparation for LAN sync:
+  - R1: resolves differing rows within the same import deterministically by value (kind, value, end timestamp, timezone, detail, with `NULL` ordered first) rather than swapping back and forth; applies the same deterministic tie-breaking to genotypes and full-text entries while filling missing local full-text.
+  - R2: promotes locally pending imports to confirmed when already confirmed on the peer, pulling rows and full-text without wiping local files if the peer lacks them.
+  - R3: resolves source name and priority conflicts by highest `(set_at, set_by, priority, name)` where `set_at` is a decimal HLC string no more than 1 day in the future; stamps existing priority-customized sources lacking `set_at` once on open (`PRAGMA user_version = 1`).
+  - R4: reports mismatched metrics in bytewise lexicographic order. R5: rebuilds daily aggregates for dates touched by merged corrections.
+  - R6: assigns shared files deterministically to the lowest-`uid` import regardless of arrival order and adopts peer files when both sides are `done` and local storage lacks the blob.
+  - R7: immediately purges and tombstones manual-entry imports superseded down to zero remaining rows so deleted values never resurrect from peers.
+  - R8: stops remapping local spans through peer metric IDs when both sides are already `done`.
+  - G1: rejects corrections dated more than 1 day in the future. G3: breaks printed-label-to-metric collisions in favor of the smaller metric code.
+  - P1: rejects imports with untrusted `uid`s (future UUIDv7 timestamps, non-lowercase formatting, or non-UUIDs outside lab/manual/room sources); P2: re-verifies blob references at completion before pruning orphan files; P3: deduplicates and sorts requested blobs while restricting waveform pointers to `sha`; P4: includes rejected import and correction counts in merge reports.
+- Added the shared desktop merge fixture suite (`test/fixtures/merge/` from `health` `ef08e0d` including `units.json`, verifying fixture parity when sibling repos are present) plus two-device tests for every rule including offline scenarios.
 
 ## 0.1.16 — 2026-11-23
 
-- seca 自助检测取到结果、跳到身体成分报告前，先让应用重读数据库：原来报告用的还是打开应用时读的那份，刚测的这一次要刷新页面才看得到（检测室来源页每次都直接查，所以那里看得见）。加了一条经应用走的测试：在检测页开始、取到结果、到报告页，显示的是这一次。
+- Reloaded the app's in-memory database snapshot before navigating from a completed seca self-service scan to the Body Composition Report so newly captured scans appear immediately without a manual page refresh; added an end-to-end app navigation test covering scan start, result ingest, and report rendering.
 
 ## 0.1.15 — 2026-11-22
 
-- 连接记录（「更多 → 其他设备 → 连接记录」）：这台设备把自己参与过的每一次连接设备（后端协议 3.5）记下来，交出的、接收的、日期、核对码，只列出，不改名、不移除（负责人 2026-11-22 定）。记录用 box 封成一个值，放在本人分区的草稿区，账户号不出现在键名里，按账户分开，不进备份、不联网（`link-log.ts`）。在做决定的地方记：交出在中转收下以后，记在所封 AMK 的账户下（另一标签页换过账户时，核对码也按它算）；接收在用户确认存下以后；没确认、被抢先、网络失败都不记，记不下来不影响连接。页上照实说：交出的那条对方是否确认这台不知道，从这个版本才开始记，还不能停用某台设备。
+- Added `"More → Other Devices → Link History"` (`link-log.ts`): records every device-linking ceremony participated in by this device (backend protocol 3.5)—direction (sent vs. received), date, and verification code—as a read-only list without rename or revoke actions (per 2026-11-22 spec). Stored encrypted with `box` as a single scratch value partitioned per Health account (never embedding account IDs in storage keys, excluded from backups, zero network calls): logged on the giver once the relay accepts the payload under the sealed AMK's account and on the receiver once the user confirms storage (ignoring unconfirmed, preempted, or failed attempts without blocking linking). Note copy clarifies that giver entries cannot know whether the peer finished confirming, logging starts with this version, and per-device revocation is not yet supported.
 
 ## 0.1.14 — 2026-11-22
 
-- `package.json` 列出代码里用到、原来没写的包：`@aztec/sqlite3mc-wasm`、`@huggingface/tokenizers`、`@noble/curves`、`@pol/device`、`@pol/ui`、`@pol/ui-kit`、`cordis`、`fflate`、`lucide-react`、`onnxruntime-web`、`pdfjs-dist`、`react`。只是补写，装的东西不变（都由别的包带着装上）。
+- Declared previously implicit direct dependencies in `package.json`: `@aztec/sqlite3mc-wasm`, `@huggingface/tokenizers`, `@noble/curves`, `@pol/device`, `@pol/ui`, `@pol/ui-kit`, `cordis`, `fflate`, `lucide-react`, `onnxruntime-web`, `pdfjs-dist`, and `react` (no lockfile resolution changes).
 
 ## 0.1.13 — 2026-11-21
 
-- 搬家后 worker 和 PDF 读取引入 node_modules 的相对路径多了一层，浏览器里打不开本机数据库；改正，加一条测试查这些路径都指到存在的文件。
+- Fixed broken relative `node_modules` asset paths for the SQLite worker and PDF reader introduced during package relocation that prevented opening local databases in the browser; added a test asserting all resolved asset paths exist on disk.
 
 ## 0.1.12 — 2026-11-21
 
-- 照 dsh 式重写：对象层交出模型（`src/model.ts`：本人和城的源、健康空间的密钥和草稿区；`space.ts` 改成源），删掉 `definePage` 数据页和 `health/reading`；界面插件在 `src/client/`（`./client` 导出），从 `packages/ui/src/views/health/` 搬过来。碰浏览器的东西（加密库和 worker、后端、收件、扫码纸、标签页之间让库、Apple 导入的进度）在插件的 `apply` 里接（`wire.ts`，第一次画页时才载入），交给组件的是源和动作；组件不再自己订阅，不再拿 `os`，监听浏览器事件的地方搬进 `deps.ts`；`.js` 的 V0.2 小库换成有类型的 `lib/sig.ts`、`lib/clip.ts`、`lib/site.ts`；按仓库根的严格设置过类型检查。测试进 git（`test/`），加了界面插件的组合测试（含卸载）和七屏的 HTML 快照。
+- Rewrote Health in dsh style: headless model (`src/model.ts` exposing `me`/`city` sources plus Health compartment secrets and scratch; `space.ts` refactored into a reactive source), removing `definePage` data pages and `health/reading`; migrated the UI into `src/client/` (`./client` export) from `packages/ui/src/views/health/`. Wired browser side effects (encrypted SQLite worker, backend client, inbox polling, QR scanner sheet, cross-tab database handoff, and Apple Health import progress) lazily inside `apply` (`wire.ts` on first page render), passing pure sources and actions to components, moving browser event listeners into `deps.ts`, converting legacy `.js` helpers to typed `lib/sig.ts`, `lib/clip.ts`, and `lib/site.ts` passing strict root typechecking, and adding composition tests (including plugin unload) plus seven HTML screen snapshots under `test/`.
 
 ## 0.1.11 — 2026-11-21
 
-- 跟上健康后端协议的新版本：请求由健康视图里的健康账户签（协议 0.1、0.2），去掉 `keys` 授权和 `health/key`、`health/self`、`health/seca` 三个类型，`HealthApi` 去掉 `detach`、`openResult`；身份码由健康视图出示，去掉这里那一页。
+- Updated to Health backend protocol v0.1/v0.2: requests are now signed directly by the standalone Health account inside the Health view rather than the city `did:zu` key, removing `keys` permissions, `health/key`/`health/self`/`health/seca` envelope types, `detach`/`openResult` on `HealthApi`, and the duplicate outer Health ID page.
 
 ## 0.1.10 — 2026-11-21
 
-- 声明自己的记录类型（`src/types.ts`，zumind 0168）。
+- Declared package record schemas in `src/types.ts` (zumind 0168).
 
 ## 0.1.9 — 2026-11-20
 
-- 改用 `ctx.views`：pol 原来的插槽服务改名 `views`。按旧版 pol 打的包新版 pol 不再运行，要用这一版。
+- Migrated to `ctx.views` following Pol's slot service rename (packages built against older Pol versions require this update).
 
 ## 0.1.8 — 2026-11-20
 
-- 接回健康后端（照 V0.2 的接口）：身份码先把公钥登记到后端再显示；检测结果从后端收件箱收（不再经城里的 health/result 记录）；自助短码、seca 自助检测、WHOOP、化验单识别的模型都连后端。发给后端的请求由应用以本人身份签名（签名信封，`@pol/app-kit/envelope`，类型 health/key、health/self、health/seca，不弹框、不写进城里）；服务人员签的结果由应用对着签名人的 DID 文件验。
+- Reconnected the Health backend (matching V0.2 endpoints): registers the public key with the backend before displaying the Health ID QR, fetches lab results from the backend inbox instead of city `health/result` records, and wires self-service short codes, seca self-checks, WHOOP, and lab-sheet OCR models to the backend using silent user-signed envelopes (`@pol/app-kit/envelope` with `health/key`, `health/self`, `health/seca`) while verifying staff-signed results against signer DID documents.
 
 ## 0.1.7 — 2026-11-20
 
-- 工坊简介改为一句「记录健康数据，导入 Apple 健康，加密存于本机」，不再宣传主机没有的拍照识别。
+- Updated the Workshop summary to `"Track health metrics, import Apple Health, and store encrypted on your device"`, dropping mention of host-side photo OCR when unavailable.
 
 ## 0.1.6 — 2026-11-20
 
-- 应用报出的错误改由看的人的语言说：开发者的句子（英文、提到记录类型的）换成产品用语，同一句在各语言里都有译文。
+- Localized user-facing error messages into product language across all supported locales instead of exposing English developer strings or raw record type names.
 
 ## 0.1.5 — 2026-11-19
 
-- 工坊里的简介写完整：记什么、怎么录入、数据放在哪、能备份和导出；英、繁、日、韩、西、法、德、葡、俄、印地、泰、印尼、越、缅都有译文。
+- Expanded the Workshop description covering tracked metrics, entry methods, local encrypted storage, backup, and export across 14 locales (English, Traditional Chinese, Japanese, Korean, Spanish, French, German, Portuguese, Russian, Hindi, Thai, Indonesian, Vietnamese, and Burmese).
 
 ## 0.1.4 — 2026-11-19
 
-- 工坊里的简介用回 V0.2 的原句（「记录并加密保存个人健康数据」），各语言都有译文；原来那句只有简体，繁体、英文页面上也显示简体。
+- Restored the V0.2 Workshop tagline (`"Track and store personal health data encrypted on your device"`) with translations across all supported locales instead of showing Simplified Chinese everywhere.
 
 ## 0.1.3 — 2026-11-19
 
-- 从 V0.2 接着用的人：健康读本人签的 `v02/from`（升级写的那条，键是 V0.2 的身份号），告诉视图本人在 V0.2 是谁，视图就打开那个身份在本站留下的健康数据库。没有这条记录、或者连着好几个 V0.2 身份时不说，视图照旧自己找（本站只有一个数据库，或 V0.2 当时在用的那个身份）。健康只读这条记录，不签。
+- Preserved continuity for upgraded V0.2 users: reads the user's self-signed `v02/from` record (keyed by legacy V0.2 identity ID) so the Health view opens the existing local V0.2 Health database for that identity (falling back to automatic single-DB or last-active V0.2 identity discovery when absent or ambiguous; read-only, signs nothing).
 
 ## 0.1.2 — 2026-11-19
 
-- 有视图层（packages/ui）的页面上，健康是 V0.2 的健康应用：数据在本机加密的数据库里，手动录入、导入 Apple 健康、化验单识别、身体成分、WHOOP、导出都照 V0.2。应用交给视图：本人的 DID 和所在的城；健康空间里的密钥（`health/secret`，第一次用时生成，代替 V0.2 的 box 钥匙）和草稿（`health/scratch`）；服务台发给本人的 `health/result` 记录，取到以后只在本机记下（`health/received`）。健康不签任何记录，公钥只出现在本人出示的码里。
-- 本机上 V0.2 留下的健康数据库，用 V0.2 留在本站的身份钥匙打开，原样不动。
+- Mounted the V0.2 Health app on view-capable clients (`packages/ui`): local encrypted SQLite database supporting manual entry, Apple Health import, lab report OCR, body composition, WHOOP, and export, supplied with the user's DID and city, Health compartment secrets (`health/secret` generated on first use to replace V0.2's `box` key) and scratch storage (`health/scratch`), and clinic-delivered `health/result` records tracked locally under `health/received` without signing any public records (exposing the public key only inside the user-presented Health ID QR).
+- Existing local V0.2 Health databases open seamlessly in place using legacy site identity keys.
 
 ## 0.1.1 — 2026-11-19
 
-- 磁贴换成这个应用在 V0.2 的图和底色（清单的 `icon` 写图的名字）。
+- Restored the V0.2 app tile icon and background color (`icon` in manifest).
 
 ## 0.1.0
 
-- 新建：记录体重、血压、血糖、心率、体温，只留在本机；出示身份码给检测室服务台扫。接收检测结果要等本城的检测室服务。
+- Initial release: local-only tracking for weight, blood pressure, blood glucose, heart rate, and body temperature, plus a Health ID QR code for clinic desk scanning (pending city clinic result delivery).

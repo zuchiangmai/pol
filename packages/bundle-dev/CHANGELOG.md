@@ -1,27 +1,27 @@
 # @pol/bundle-dev
 
-这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
+This package manages its own semver independently of other packages. Changes prior to 0.1.0 are treated as 0.0.x and are not backfilled individually.
 
 ## 0.1.5 — 2026-11-24
 
-- 删去重复插入的 `garden` 行（已由 `bundle-host` 默认带上）。
+- Remove the duplicate `garden` row (now included by default in `bundle-host`).
 
 ## 0.1.4 — 2026-11-20
 
-- 加城的索引一行（`city-index`，`:4103`，读开发目录，zumind 0153），默认关：起 dev profile 的测试都会抢它的端口。预览和要用的开发者在 patch 里打开。
+- Add the `city-index` row (`:4103`, reading from the dev directory, zumind 0153), disabled by default so tests booting the dev profile do not contend for its port; preview environments and developers enable it via patch when needed.
 
 ## 0.1.3 — 2026-11-19
 
-- 开发时打开 `near` 一行（在地传输）。
+- Enable the `near` row (local-network peer transfer) in the dev profile.
 
 ## 0.1.2 — 2026-11-18
 
-- 登录页地址改成 http://localhost:4102/login。
+- Update the login page URL to http://localhost:4102/login.
 
 ## 0.1.1 — 2026-11-18
 
-- 主机的开发 profile 新增 `garden` 一行（`@pol/garden/host`）。
+- Add the `garden` row (`@pol/garden/host`) to the host dev profile.
 
 ## 0.1.0 — 2026-11-18
 
-- 第一个独立版本。开发用目录，以及开发用的宿主设置（含开放准入的城）。
+- Initial standalone release: development DID directory and development host profile (including an open-admission city).

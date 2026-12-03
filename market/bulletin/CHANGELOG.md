@@ -1,88 +1,88 @@
-# 布告栏
+# Bulletin
 
 ## 0.1.20 — 2026-11-26
 
-- 移除对 `defineApp` 与 `defineClient` 的依赖，对象层直接使用 `projections.register(bulletinUnit)`、`derive`、`keepFields`、`localReady` 与 `refusal`，界面层使用 dsh 原生 `ctx.slots.register`。
+- Remove dependency on `defineApp` and `defineClient`: use `projections.register(bulletinUnit)`, `derive`, `keepFields`, `localReady`, and `refusal` directly in the model layer, and native dsh `ctx.slots.register` in the UI layer.
 
 ## 0.1.19 — 2026-11-26
 
-- 迁移对象层与界面插件至标准模具 `defineApp` 与 `defineClient` 作为全仓参考样板；记录 schema 抽离至 `src/records.ts`（`./records`），收紧 `src/index.ts` 入口导出白名单。
+- Migrate the model layer and UI plugin to the standard `defineApp` and `defineClient` helpers as the repository-wide reference template; extract record schemas into `src/records.ts` (`./records`) and tighten the `src/index.ts` export allowlist.
 
 ## 0.1.18 — 2026-11-24
 
-- 顶栏统一接入外壳工厂插槽 `city.bar` 与 `city.line`（带 `PageBar` 回退），移除自绘返回桌面键与城名标记，并同步更新屏幕快照。
+- Wire the top bar into the shell factory slots `city.bar` and `city.line` (with a `PageBar` fallback), remove the custom back-to-home button and city name badge, and update screen snapshots accordingly.
 
 ## 0.1.17 — 2026-11-24
 
-- 作为统一投影路径样板，将 `board.ts` 迁到 `ctx.projections.register(bulletinUnit)` + `derive([slice, slice.status, ctx.city.source, day])`；去掉手动 `store.watch`、防重入锁和动作后的手动 `load()`，并补充 `checkUnit` 顺序无关性测试。
+- Migrate `board.ts` to `ctx.projections.register(bulletinUnit)` + `derive([slice, slice.status, ctx.city.source, day])` as the unified projection-path reference; remove manual `store.watch`, re-entrancy locks, and manual post-action `load()` calls, and add `checkUnit` order-independence tests.
 
 ## 0.1.16 — 2026-11-24
 
-- 语言、词典与权限文案改从 `@pol/locale` 引入；行为不变。
+- Import locale, dictionary, and permission strings from `@pol/locale`; no behavior change.
 
 ## 0.1.15 — 2026-11-22
 
-- 界面插件的测试改用新包 `@pol/page-testing` 的 `framed`（原来是 `@pol/ui-layout/testing`），写进 `devDependencies`；只改测试。
+- Switch UI plugin tests to `framed` from the new `@pol/page-testing` package (replacing `@pol/ui-layout/testing`) and add it to `devDependencies`; test-only change.
 
 ## 0.1.14 — 2026-11-22
 
-- `package.json` 列出代码里用到、原来没写的包：`cordis`、`react`。只是补写，装的东西不变（都由别的包带着装上）。
+- Declare direct dependencies `cordis` and `react` in `package.json` that were already used in code (previously pulled in transitively; installed packages unchanged).
 
 ## 0.1.13 — 2026-11-22
 
-- 本城的记录一批批进来、读的时候又有变化时，两次重读之间隔 200 毫秒（时钟的 `pause`），页面先回应点击。
+- Throttle consecutive reloads by 200 ms (via clock `pause`) when city records arrive in batches and change again mid-read, keeping the page responsive to clicks.
 
 ## 0.1.12 — 2026-11-21
 
-- 屏幕对照跟上城的新样子：记录上的「未发送」「正在发送」前面多了城的小路标（`@pol/ui-kit` 的 `Unsent`）。
+- Update screen snapshots to match the new city indicator style: "Unsent" and "Sending" labels on records are now prefixed with the city signpost icon (`Unsent` from `@pol/ui-kit`).
 
 ## 0.1.11 — 2026-11-21
 
-- 声明自己的记录类型（`src/types.ts`，zumind 0168）。
+- Declare package-owned record types (`src/types.ts`, zumind 0168).
 
 ## 0.1.10 — 2026-11-20
 
-- 布告栏不再给 V0.2 保留下来的告示标「旧版」（zumind 0165）。
+- Stop labeling notices carried over from V0.2 as "Legacy" (zumind 0165).
 
 ## 0.1.9 — 2026-11-20
 
-- `Chevron` 从 `@pol/ui-kit/chevron` 引，`fmt`、`withSaid` 从 `@pol/ui/helpers` 引；注释只写布告栏自己做什么，不再对照 V0.2。
+- Import `Chevron` from `@pol/ui-kit/chevron` and `fmt`, `withSaid` from `@pol/ui/helpers`; keep comments focused solely on Bulletin's own behavior without V0.2 comparisons.
 
 ## 0.1.8 — 2026-11-20
 
-- 照 dsh 式重写成两面的包：模型（`src/board.ts`，源加动作，重读只读本机）和界面插件（`src/client/`，登记进 `main`）；画出来的每一屏和 V0.2 的视图逐字一样；删掉 `definePage` 数据页（P0b，zumind 0160）。
+- Rewrite as a dual-sided dsh package: model (`src/board.ts`, source plus actions, reading exclusively from local storage on reload) and client UI plugin (`src/client/`, registered into `main`) rendering screens verbatim to the V0.2 view; remove the `definePage` data page (P0b, zumind 0160).
 
 ## 0.1.7 — 2026-11-20
 
-- 改用 `ctx.views`：pol 原来的插槽服务改名 `views`。按旧版 pol 打的包新版 pol 不再运行，要用这一版。
+- Switch to `ctx.views` after Pol renamed its slot service to `views`. Bundles built against older Pol versions no longer run on newer Pol and require this release.
 
 ## 0.1.6 — 2026-11-20
 
-- 城从 V0.2 带过来的内容只取告示和活动一类的读法（`v02-notice/post`、`v02-ev/*`，zumind 0159），不再连档案和录制的文字稿一起取回。
+- Narrow V0.2 carryover queries to notice and event record types (`v02-notice/post`, `v02-ev/*`, zumind 0159) instead of fetching profiles and recording transcripts as well.
 
 ## 0.1.5 — 2026-11-20
 
-- 布告栏的今日活动带上每场的时区。
+- Include each event's time zone in today's events on Bulletin.
 
 ## 0.1.4 — 2026-11-19
 
-- 工坊里的简介用回 V0.2 的原句（「本城告示、居民人数和今日动态」），各语言都有译文；原来那句只有简体，繁体、英文页面上也显示简体。
+- Restore the V0.2 Workshop description ("City notices, resident count, and today's activity") with translations across all locales, fixing the Simplified-Chinese-only string shown on Traditional Chinese and English pages.
 
 ## 0.1.3 — 2026-11-19
 
-- V0.2 显示过的告示（城替还没升级的协调者留下的 `v02/as`）照旧贴着，标「旧版」，没有撤回；协调者升级重签以后由本人的那一条接替。
+- Keep notices previously displayed in V0.2 (`v02/as` records signed by the city on behalf of coordinators who have not upgraded yet), labeled "Legacy" without a retract action, until superseded once the coordinator upgrades and re-signs them.
 
 ## 0.1.2 — 2026-11-19
 
-- 界面换回 V0.2 的布告栏：顶上三个数（居民、今日入城、今日告示）和今日活动，下面一张张纸；协调者多一个写告示的框，撤回先问一句。画的是随 pol 来的视图（`packages/ui`），应用只管记录：`board.ts` 把城、告示、今天读好放在内存里交给它（`ctx.slots.show`）。
-- 告示的标题可以不写：V0.2 的板只写正文。有标题的旧告示，标题显示在正文上面一行。
-- 页面不画视图的地方（测试设备、别的外壳），原来那一页照旧。
+- Restore the V0.2 Bulletin UI: three top counters (residents, joined today, notices today) and today's events above notice cards; coordinators get a compose box and a confirmation prompt before retracting. Rendering uses the view shipped with Pol (`packages/ui`), while the app handles records: `board.ts` loads the city, notices, and today's summary into memory and passes them via `ctx.slots.show`.
+- Make notice titles optional (the V0.2 board only had body text); existing notices with a title render it on a line above the body.
+- Preserve the fallback data page in environments that do not render views (test harnesses, alternative shells).
 
 ## 0.1.1 — 2026-11-19
 
-- 磁贴换成 V0.2 的图：英雄像前的告示板，深绿底。
-- 自己写的告示还没送到本城时，时间旁边写「未送出」或「送出中」。
+- Update the tile artwork to the V0.2 illustration: notice board in front of the hero statue on a dark green background.
+- Show "Unsent" or "Sending" next to the timestamp on self-authored notices not yet delivered to the city.
 
 ## 0.1.0
 
-- 新建：协调者写告示、置顶、撤下；所有人读。只显示在任协调者签的告示。
+- Initial release: coordinators compose, pin, and retract notices; everyone can read. Only notices signed by active coordinators are shown.

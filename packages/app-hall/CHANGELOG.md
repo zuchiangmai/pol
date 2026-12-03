@@ -1,147 +1,147 @@
 # @pol/app-hall
 
-这个包自己管版本（semver），和别的包无关。
+This package manages its own semver independently of other packages.
 
 ## 0.1.34 — 2026-11-27
 
-- 注释跟上 `@pol/locale` 0.1.70：界面语言默认英文，「跟随浏览器」要选了才是；代码不变。
+- Align comments with `@pol/locale` 0.1.70: UI language defaults to English, and "Follow browser" only applies when explicitly selected; no code changes.
 
 ## 0.1.33 — 2026-11-26
 
-- 注释与测试跟上城的顶栏：顶栏右端是状态词，不再是城徽（ui-city 0.1.32）。
+- Align comments and tests with the city top bar: the right end of the bar now shows status words rather than the city emblem (`ui-city` 0.1.32).
 
 ## 0.1.32 — 2026-11-26
 
-- 清理「从城的服务器找回」与语言包导出门户弹纸对 `.v02` 及 `.hl-frame` 内联辅助类名的依赖，补齐 `.hl-sheet-*` 与 `.hl-dump` 门户样式。
+- Remove dependencies on `.v02` and `.hl-frame` inline helper classes in the "Recover from city server" and language pack export portal sheets, adding self-contained `.hl-sheet-*` and `.hl-dump` portal styles.
 
 ## 0.1.31 — 2026-11-25
 
-- 「设置 › 数据」入口由 `Pod` 更名为「数据舱 · 打开数据舱」（`/settings/vault`）。
+- Rename the "Settings › Data" entry from `Pod` to "Vault · Open data vault" (`/settings/vault`).
 
 ## 0.1.30 — 2026-11-25
 
-- 「设置 › 数据」顶部新增「Pod · 打开个人数据舱」入口，跳转至 `/settings/pod`。
+- Add a "Pod · Open personal data pod" entry at the top of "Settings › Data", linking to `/settings/pod`.
 
 ## 0.1.29 — 2026-11-25
 
-- 窄屏（`< 720px`）进入「设置」子分区时在分区标题左侧显示页内返回箭头，配合顶栏灵动应用切换器实现“页内返回目录 / 顶栏直达桌面或切换应用”的分层导航。
+- On narrow viewports (`< 720px`), show an in-page back arrow to the left of the section title when entering a Settings subsection, pairing with the top-bar dynamic app switcher for layered navigation ("back to index in-page / jump to desk or switch apps in the top bar").
 
 ## 0.1.28 — 2026-11-25
 
-- 重做「设置 › 语言」交互与展示：界面语言选择器改用 `@pol/ui-kit` 的 `Select`（消除原生 `<select>` 双箭头与系统未样式化弹层，浏览器检测语言作为「跟随浏览器」副标题）；「全部语言」与各模块明细去除「机翻」「原文」标签及人翻/机翻/过时多色分段条，统一只显示单色覆盖比例条与百分比（`简体中文` 同样显示 `100%`）；点击语言进入 `/settings/hall/lang/<locale>` 独立子页替代行内折叠展开。
+- Rework "Settings › Language" interaction and display: replace the UI language picker with `Select` from `@pol/ui-kit` (eliminating native `<select>` double arrows and unstyled OS popups, showing the browser-detected language as a subtitle under "Follow browser"); remove "Machine-translated" and "Source" badges as well as multi-color human/machine/outdated segmented bars from "All languages" and per-module breakdowns, showing only a single-color coverage bar and percentage (`Simplified Chinese` also displays `100%`); navigate to a dedicated `/settings/hall/lang/<locale>` subpage on click instead of inline accordion expansion.
 
 ## 0.1.27 — 2026-11-25
 
-- 移除「设置 › 应用」顶部的数量概览卡，进入即直接展示已装应用列表。
+- Remove the summary count cards at the top of "Settings › Apps" so opening the section shows the installed app list directly.
 
 ## 0.1.26 — 2026-11-25
 
-- 重做「设置 › 应用」：不再跳转工坊，直接读取本机已装应用（`ctx.apps`）与当前可用服务状态，提供概览卡与分组列表（需要处理 / 已安装 / 已停用），点击进入应用详情页原地启用/停用、查看已授权限与服务依赖、同意待确认的新版权限更新或二次确认卸载；`HallModel` 新增 `setAppEnabled`、`updateApp`、`uninstallApp`。
+- Rework "Settings › Apps": instead of jumping to Workshop, read locally installed apps (`ctx.apps`) and live service availability directly, showing summary cards and grouped lists (Needs attention / Installed / Disabled) with an app detail page to enable/disable in place, inspect granted permissions and service dependencies, approve pending permission updates for new versions, or uninstall with confirmation; add `setAppEnabled`, `updateApp`, and `uninstallApp` to `HallModel`.
 
 ## 0.1.25 — 2026-11-25
 
-- 修复 `hall.css` 迁移 `.v02` 后 `.hl-frame ul.plain` 权重覆盖 `ul.hl-rows` 导致「设置」各分组白卡左右内边距归零与行垂直对齐失效的问题，改用 `:where(...)` 零权重、统一卡片 `16px` 左右内边距并补回 `ul.plain.set li` 居中样式；为 `.lang-pick` 补齐 `-webkit-appearance: none` 消除双箭头。
+- Fix `.hl-frame ul.plain` specificity overriding `ul.hl-rows` after migrating `.v02` out of `hall.css`—which zeroed horizontal padding on white Settings group cards and broke vertical row alignment—by switching to zero-specificity `:where(...)`, unifying `16px` horizontal card padding, and restoring `ul.plain.set li` centering; add `-webkit-appearance: none` to `.lang-pick` to eliminate double arrows.
 
 ## 0.1.24 — 2026-11-24
 
-- 将 `app-hall` 的本地记录计数从 `allUnit` + 全表重查替换为纯增量折叠单元 `hallRecordsUnit`（`src/unit.ts`），并补充 `checkUnit` 顺序无关单测。
+- Replace `allUnit` + full-table re-queries for local record counts in `app-hall` with the pure incremental fold unit `hallRecordsUnit` (`src/unit.ts`), and add order-independence unit tests via `checkUnit`.
 
 ## 0.1.23 — 2026-11-24
 
-- 将设置页所需的局部辅助样式收进 `hall.css`，移除页面根节点的 `.v02` 类名并同步更新屏幕快照。
+- Consolidate local helper styles needed by Settings into `hall.css`, remove the `.v02` class from the page root element, and update screen snapshots.
 
 ## 0.1.22 — 2026-11-24
 
-- 清除 Biome React 规则豁免（补齐 hook 依赖、移除数组下标 key、避免组件内定义嵌套组件/钩子），画面与行为不变。
+- Clear Biome React rule exemptions (complete hook dependencies, remove array-index keys, and avoid defining nested components/hooks inside components) with no visual or behavioral changes.
 
 ## 0.1.21 — 2026-11-24
 
-- 经 `@pol/app-passport` 类型导入获取 `ctx.passport`，移除 `as never` 强转。
+- Obtain `ctx.passport` via type import from `@pol/app-passport`, removing `as never` casts.
 
 ## 0.1.20 — 2026-11-24
 
-- 离线测试补齐 `ProjectionService` 挂载，匹配真实设备运行时环境。
+- Mount `ProjectionService` in offline tests to match the real device runtime environment.
 
 ## 0.1.19 — 2026-11-24
 
-- 数据统计刷新改走 `ctx.projections.register`，移除直接 `store.watch`。
+- Drive data statistics refreshes through `ctx.projections.register`, removing direct `store.watch` calls.
 
 ## 0.1.18 — 2026-11-24
 
-- 改从 `@pol/names` 引入 `NameService` 类型或从 `@pol/bundle-device/modules` 引入设备模块表；行为不变。
+- Import the `NameService` type from `@pol/names` or device module tables from `@pol/bundle-device/modules`; no behavioral changes.
 
 ## 0.1.17 — 2026-11-24
 
-- 语言、词典与权限文案改从 `@pol/locale` 引入；行为不变。
+- Import locale helpers, dictionaries, and permission copy from `@pol/locale`; no behavioral changes.
 
 ## 0.1.16 — 2026-11-24
 
-- 从 `@pol/contract/routes` 引入 `decodedRest`，不再引用 `@pol/ui-layout` 代码；行为不变。
+- Import `decodedRest` from `@pol/contract/routes` instead of referencing `@pol/ui-layout` code; no behavioral changes.
 
 ## 0.1.15 — 2026-11-22
 
-- 界面插件的测试改用新包 `@pol/page-testing` 的 `framed`（原来是 `@pol/ui-layout/testing`），写进 `devDependencies`；只改测试。
+- Switch client plugin tests to `framed` from the new `@pol/page-testing` package (previously `@pol/ui-layout/testing`) and add it to `devDependencies`; test-only change.
 
 ## 0.1.14 — 2026-11-22
 
-- `package.json` 列出代码里用到、原来没写的包：`@pol/ui-kit`、`@pol/ui-layout`、`react`。只是补写，装的东西不变（都由别的包带着装上）。
-- 列出 `react` 以后，Biome 照它对这个包打开 React 的规则，现有 2 处不合（effect 的依赖写得不全或多写、用下标当 key 这一类）。改完之前，`biome.json` 先对这个包不开这组规则（和列出之前一样）；改完一个，从那一条里删一个。
+- Declare previously implicit direct dependencies in `package.json`: `@pol/ui-kit`, `@pol/ui-layout`, and `react`. Manifest-only change; installed packages remain identical (previously pulled in transitively).
+- Declaring `react` enables Biome's React rules for this package, surfacing 2 existing violations (incomplete/extra effect dependencies or array-index keys). Keep those rules disabled for this package in `biome.json` temporarily (matching prior behavior) and remove overrides one by one as each is fixed.
 
 ## 0.1.13 — 2026-11-21
 
-- 设置的顶栏换成城的顶栏（`ui-city` 的 `city.bar`、`city.line`），横跨左右两栏：返回、设置的标记（齿轮）和名字，右端是城的标记，说断网、同步、发送；下面是城的那条线。左栏顶上原来的「返回桌面」和「设置」去掉；右栏分区标题旁的返回只在分区里的一页（身份的恢复密钥）出现，分区本身由顶栏的返回回到列表。
+- Replace the Settings top bar with the city top bar (`city.bar` and `city.line` from `ui-city`) spanning both columns: back button, Settings icon (gear), and title on the left, and the city indicator on the right reporting offline, syncing, and sending states, with the city status line underneath. Remove the old "Back to desk" link and "Settings" heading at the top of the left column; show an inline back arrow beside the right-pane section heading only on subpages within a section (such as the Identity recovery key view), while the top-bar back button returns from sections to the index.
 
 ## 0.1.12 — 2026-11-21
 
-- 标签页的「身份」用 `domain("hall")` 说，界面文字的检查（`scripts/shell-words.ts`）读得到它。
+- Localize the "Identity" tab title via `domain("hall")` so the UI copy check (`scripts/shell-words.ts`) can inspect it.
 
 ## 0.1.11 — 2026-11-21
 
-- 界面插件自己登记设置的地址（`ctx.layout.page`，键 `app-hall`）：`/settings`、`/settings/hall/<分区>/…`、身份 `/me`；`/settings/` 底下别的页不答的地址，照旧是设置本身。标签页的名字照旧（设置、身份）。原来这些地址由 React 层（`@pol/ui` 的 `pages/index.tsx`）替它登记，还按「`/settings/<名字>` 找键 `app-<名字>`」的约定去找别的插件的页；这条约定去掉了，别的插件在 `/settings/` 底下的页自己登记（日志）。设置这一行卸了，地址跟着没有。
+- Register Settings routes directly in the client plugin (`ctx.layout.page`, key `app-hall`): `/settings`, `/settings/hall/<section>/…`, and Identity `/me`, while unmatched paths under `/settings/` continue to fall back to Settings itself. Tab titles remain unchanged (Settings, Identity). Previously these routes were registered on its behalf by the React layer (`pages/index.tsx` in `@pol/ui`), which also resolved other plugins' pages by mapping `/settings/<name>` to key `app-<name>`; remove that convention so other plugins under `/settings/` register their own routes (such as Log). Unloading the Settings row removes its routes with it.
 
 ## 0.1.10 — 2026-11-21
 
-- 设置画设计的 `.chip`、`.btn`：页面引入 `@pol/ui-kit/kiln.css`。
+- Import `@pol/ui-kit/kiln.css` in the Settings page for `.chip` and `.btn` design styles.
 
 ## 0.1.9 — 2026-11-21
 
-- 照 dsh 式重写（P3）：对象层交出模型 `model.hall`（`src/model.ts`）：一个源 `hall`（本机存了多少、自己的、未发送、被拒绝、文件，最近签过的三条，城给的空间，这个网页记着的城），和动作 `recover`、`readSpace`、`quiet`、`forgetCity`、`leave`；记录变了只重读本机，空间等「数据」显示时才问主机；做不了时抛中文原文，由界面插件说成本人的语言。
-- 界面插件 `src/client/`（`@pol/app-hall/client`）：只拿 props 的 `.tsx`，在 `main` 登记 `app-hall`，声明位置 `hall.section`（类型在 `src/model.ts`，并进 dsh 的 `SlotMap`）；「从城的服务器找回」改用部件库的 `Sheet`；界面语言、覆盖度、下载待译文本、浏览器的存储、剪贴板放在 `apply` 里。每一屏的 HTML 和迁之前逐字相同（`test/screens/`）。样式 `hall.css` 从 `@pol/ui` 搬来，去掉没人用的几条（`.hl-bad`、`.hl-gens`、`.hl-ok`、`.hl-table`、`.set-me`、`.hl-packs`、`.hl-more > .meta`）。
-- 清单去掉 `views`；加出口 `./client`。
+- Rewrite in `dsh` style (P3): the model layer exposes `model.hall` (`src/model.ts`) with a single `hall` source (local record count, own records, unsent, rejected, files, the three most recently signed records, city storage quota, and cities remembered by this browser) and actions `recover`, `readSpace`, `quiet`, `forgetCity`, and `leave`; record changes only re-read local storage, storage quota queries the host only when "Data" is viewed, and failures throw canonical messages translated into the viewer's language by the client plugin.
+- Client plugin `src/client/` (`@pol/app-hall/client`): pure props-driven `.tsx` components registered on `main` under `app-hall`, declaring the `hall.section` slot (typed in `src/model.ts` and merged into `dsh`'s `SlotMap`); switch "Recover from city server" to `Sheet` from the UI kit; keep UI language selection, translation coverage, untranslated string export, browser storage APIs, and clipboard access inside `apply`. Every screen's rendered HTML matches the pre-migration output character for character (`test/screens/`). Move `hall.css` from `@pol/ui` and prune unused selectors (`.hl-bad`, `.hl-gens`, `.hl-ok`, `.hl-table`, `.set-me`, `.hl-packs`, `.hl-more > .meta`).
+- Remove `views` from the manifest and add the `./client` export.
 
 ## 0.1.8 — 2026-11-21
 
-- 清单里去掉 `slots: ["settings.pages"]`：这个位置删了，这个插件也早就不往里放东西。
+- Remove `slots: ["settings.pages"]` from the manifest: that slot was deleted and this plugin had already stopped registering into it.
 
 ## 0.1.7 — 2026-11-20
 
-- pol 原来的插槽服务改名 `views`：`inject` 和调用改成 `ctx.views`（根上的 `slots` 让给 dsh 的插槽注册表）。
+- Rename Pol's legacy slot service to `views`: update `inject` and call sites to `ctx.views` (freeing `slots` on the root context for `dsh`'s slot registry).
 
 ## 0.1.6 — 2026-11-20
 
-- 设置 › 城（zumind 0157）：这个网页记着的城，和城的面板同一个顺序；一座城的页可以关掉新动静的点、看本机存了它多少条、离开（按两下，护照签；最后一位协调者会被提醒）或把只参观过的从列表移除。
+- Settings › Cities (zumind 0157): list cities remembered by this browser in the same order as the city panel; each city's page lets you mute its activity dot, check how many of its records are stored locally, leave the city (double-press confirmation signed with Passport, warning if you are the last coordinator), or remove a visited-only city from the list.
 
 ## 0.1.5 — 2026-11-20
 
-- 「最近签过的」用看的人的语言写应用名。
+- Display app names in the viewer's language under "Recently signed".
 
 ## 0.1.4 — 2026-11-20
 
-- 设置 › 数据读到第一次计数前不显示「0 条」；「最近签过的」写签这类记录的应用名，不写记录类型。
+- Do not show "0 records" in Settings › Data before the initial count resolves; show the signing app's name rather than raw record types under "Recently signed".
 
 ## 0.1.3 — 2026-11-19
 
-- 联网才能做的一步，离线时说「无法连接到本城，请联网后再试。」
+- For actions that require connectivity, show "Unable to connect to this city. Reconnect and try again." when offline.
 
 ## 0.1.2 — 2026-11-19
 
-- 设置整页由这个插件的视图画：`/settings` 和 `/settings/hall/<分区>`。不再往设置页（settings.pages）里加行。
-- api 多了 `city()`（本城的名字）、`space()`（本人在本城主机上的空间，读 garden；读不到给 undefined）、`signed(n)`（本人最新签的 n 条，从同一次查询里算）、`apps()`（装了几个应用）。
+- Render the entire Settings page from this plugin's view at `/settings` and `/settings/hall/<section>`, instead of contributing rows into `settings.pages`.
+- Expand the API with `city()` (current city name), `space()` (the user's storage quota on the city host via `garden`, or `undefined` if unavailable), `signed(n)` (the user's `n` most recently signed records computed from the same query), and `apps()` (count of installed apps).
 
 ## 0.1.1 — 2026-11-19
 
-- 「设置」页上「语言与数据」三行的字跟着这个人的语言（`@pol/ui/words`）。在「语言」里换语言不再刷新页面：语言包载好，视图、外壳和这几行按新的字重画（`@pol/ui` 的 `applyPrefs`）。
+- Localize the three "Language & Data" rows on Settings to the viewer's language (`@pol/ui/words`). Switching languages under "Language" no longer reloads the page: once the language pack loads, views, shell, and rows re-render in place (`applyPrefs` in `@pol/ui`).
 
 ## 0.1.0 — 2026-11-19
 
-- 第一个版本。V0.2 市政厅的「语言」和「数据」两块，由 React 层画在 /settings/hall/lang、/settings/hall/data；设置页（settings.pages）里一行一块，点进去。语言：界面语言的下拉、语言顺序、全部语言的覆盖度、下载待译文本；上传语言包要签成记录，pol 还没有这种记录，按了说明原因。数据：记录、本人签名、未送出、没收下、文件、浏览器给的存储用量、是否持久保存（可以申请），从城的服务器找回（再和本城的主机对一遍，不删本机的东西）。
+- Initial release. Port the V0.2 Town Hall "Language" and "Data" sections, rendered by the React layer at `/settings/hall/lang` and `/settings/hall/data` with one entry row each in `settings.pages`. Language: UI language dropdown, preferred language order, coverage across all languages, and untranslated string download; uploading a language pack requires signing a record type Pol does not yet define, so pressing it explains why. Data: total records, records signed by you, unsent, rejected, files, browser storage usage, persistent storage status (with request button), and recovery from the city server (re-syncing against the city host without deleting local data).
