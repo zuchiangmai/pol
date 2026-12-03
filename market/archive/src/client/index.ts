@@ -7,8 +7,9 @@ import { withSaid } from "@pol/ui/helpers";
 import type {} from "@pol/ui-layout";
 import type { Context } from "cordis";
 import type { ArcNewItem, ArcSharer, ArcTapePart } from "../model.ts";
-import type { ArchiveFace, DropHeard, Names } from "./face.ts";
+import type { ArchiveFace, DeckBuildInput, DropHeard, Names } from "./face.ts";
 import { openDeck } from "./lib/deck.ts";
+import { draftFlips } from "./lib/flip.ts";
 import { bytesOf, shrink } from "./lib/image.ts";
 import { ATTACH_MAX, type Card, type IntakeItem, videoType } from "./lib/intake.ts";
 import { linkParts } from "./lib/link.ts";
@@ -255,6 +256,71 @@ export function apply(ctx: Context): void {
     );
   };
 
+  const addDeck: NonNullable<ArchiveFace["addDeck"]> = async (chanId, input: DeckBuildInput, priv, sharer) => {
+    if (!model.addDeck) throw new Error("当前版本暂不支持合成图文稿");
+    const { bytes, type } = await readDeckFile(input.doc);
+    const d = await openDeck(bytes, type).catch(() => {
+      throw new Error("无法读取此文件");
+    });
+    let pages = 1;
+    let cover: ArcNewItem["picture"];
+    const texts: string[] = [];
+    try {
+      pages = Math.max(1, d.count);
+      const blob = await d.cover(640);
+      if (blob)
+        cover = await picture(new File([blob], "cover.webp", { type: "image/webp" }), { max: 640, bytes: 90000, type: "image/webp" });
+      if (input.take) {
+        for (let i = 0; i < Math.min(pages, 120); i++) {
+          texts.push((await d.text(i).catch(() => "")) || "");
+        }
+      }
+    } catch {
+      cover = undefined;
+    } finally {
+      d.close();
+    }
+    let audioPayload: { readonly bytes: Uint8Array; readonly mime: string; readonly dur: number; readonly name?: string } | undefined;
+    if (!input.take && input.audio) {
+      const aBytes = new Uint8Array(await input.audio.arrayBuffer());
+      let dur = 60_000;
+      if (typeof Audio !== "undefined" && typeof URL.createObjectURL === "function") {
+        const u = URL.createObjectURL(input.audio);
+        try {
+          dur = await new Promise<number>((resolve) => {
+            const el = new Audio();
+            el.preload = "metadata";
+            el.onloadedmetadata = () => resolve(Number.isFinite(el.duration) && el.duration > 0 ? Math.round(el.duration * 1000) : 60_000);
+            el.onerror = () => resolve(60_000);
+            el.src = u;
+          });
+        } finally {
+          URL.revokeObjectURL(u);
+        }
+      }
+      audioPayload = { bytes: aBytes, mime: input.audio.type || "audio/mpeg", dur, name: input.audio.name };
+    }
+    const existingTake = input.take ? archive.getSnapshot().tapes.get(input.take) : undefined;
+    const auto = existingTake && existingTake.segs.length > 0 && texts.length > 0 ? draftFlips(texts, existingTake.segs) : null;
+    const title = (input.title || input.doc.name.replace(/\.[^.]+$/, "")).trim().slice(0, 120) || "图文稿";
+    return model.addDeck(
+      chanId,
+      {
+        title,
+        bytes,
+        type,
+        name: input.doc.name.slice(0, 120),
+        pages,
+        ...(cover ? { picture: cover } : {}),
+        ...(input.take ? { take: input.take } : {}),
+        ...(audioPayload ? { audio: audioPayload } : {}),
+        ...(auto ? { flips: auto.flips, end: auto.end } : {}),
+      },
+      priv,
+      sharer,
+    );
+  };
+
   let turn: Promise<unknown> = Promise.resolve();
   const tidy: ArchiveFace["tidy"] = (polis, items, texts, ok) => {
     const l = lang();
@@ -276,6 +342,9 @@ export function apply(ctx: Context): void {
       mark: model.mark,
       design: model.design,
       add,
+      addDeck,
+      ...(model.saveFlips ? { saveFlips: model.saveFlips } : {}),
+      ...(model.translateTake ? { translateTake: model.translateTake } : {}),
       addText: (chanId: string, title: string, body: string, from: readonly string[], priv: boolean) =>
         model.addItem(chanId, { kind: "text", title, body, from }, priv),
       addCanvas: async (chanId: string, canvas: HTMLCanvasElement, title: string, from: readonly string[], priv: boolean) => {

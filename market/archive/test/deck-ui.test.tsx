@@ -1,0 +1,285 @@
+// @vitest-environment happy-dom
+
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, expect, test, vi } from "vitest";
+import { type AddApi, AddSheet } from "../src/client/add.tsx";
+import { DeckRead, TranslateBar } from "../src/client/deck.tsx";
+import { SpacePage } from "../src/client/space.tsx";
+import type { ArchiveStoreProps } from "../src/client/store.ts";
+import type { Archive, ArcTape, Block, Chan } from "../src/model.ts";
+
+let root: Root | null = null;
+const t = (s: string, v?: Record<string, unknown>): string => s.replace(/\{(\w+)\}/g, (_, k: string) => String(v?.[k] ?? ""));
+
+afterEach(async () => {
+  if (root) {
+    await act(async () => root?.unmount());
+    root = null;
+  }
+  document.body.replaceChildren();
+});
+
+function mount(node: React.ReactNode): HTMLElement {
+  const box = document.createElement("div");
+  document.body.append(box);
+  root = createRoot(box);
+  act(() => root?.render(node));
+  return box;
+}
+
+const TAPE: ArcTape = {
+  id: "did:zu:alice~t1",
+  by: "did:zu:alice",
+  event: "did:zu:host~ev1",
+  at: 1_780_000_000_000,
+  dur: 120_000,
+  parts: [{ n: 0, file: "bafy-a1", size: 1000, t0: 0, dur: 120_000, mime: "audio/mpeg", lv: "445566" }],
+  marks: [],
+  segs: [
+    { t: 0, d: 4000, sp: "1", text: "Prediction markets are epistemic engines." },
+    { t: 45_000, d: 4000, sp: "1", text: "Every slide stays synced with the full transcript." },
+  ],
+  names: new Map([["1", "Anon"]]),
+  langs: new Map([
+    [
+      "zh-Hans",
+      new Map([
+        [0, { text: "预测市场是认知引擎。", of: "Prediction markets are epistemic engines." }],
+        [45_000, { text: "每页幻灯片与完整逐字稿同步。", of: "Every slide stays synced with the full transcript." }],
+      ]),
+    ],
+  ]),
+  tr: "",
+  trText: [],
+};
+
+const DECK_BLOCK: Block = {
+  id: "deck1",
+  ref: "did:zu:alice~d1",
+  by: "did:zu:alice",
+  at: 1_780_000_000_000,
+  kind: "deck",
+  title: "From Event Markets to Information Finance",
+  body: "",
+  url: "",
+  pic: "",
+  picType: "",
+  desc: "",
+  site: "",
+  w: 0,
+  h: 0,
+  ups: 0,
+  done: false,
+  take: TAPE.id,
+  dur: 120_000,
+  files: [{ file: "bafy-pdf", size: 2048, type: "application/pdf", name: "infofi.pdf" }],
+  pages: 2,
+  flip: {
+    flips: [
+      { t: 0, page: 1 },
+      { t: 45_000, page: 2 },
+    ],
+    end: 120_000,
+    src: "hand",
+  },
+  from: [],
+  in: [{ chan: "ev1", block: "deck1", by: "did:zu:alice", at: 1_780_000_000_000, own: true }],
+  event: "ev1",
+  state: "open",
+  private: false,
+  sharer: { by: "did:zu:alice" },
+  pending: false,
+  inCity: true,
+  may: { see: true, talk: true, share: true, flip: true, open: true, hide: true, drop: true, mine: true },
+};
+
+const EV_CHAN: Chan = {
+  id: "ev1",
+  ref: "did:zu:host~ev1",
+  kind: "event",
+  by: "did:zu:host",
+  at: 1_780_000_000_000,
+  updated: 1_780_000_000_000,
+  title: "The Future Is Tradable",
+  about: "",
+  status: "event",
+  city: "did:zu:city",
+  list: [{ chan: "ev1", block: "deck1", by: "did:zu:alice", at: 1_780_000_000_000, own: true }],
+  in: [],
+  ev: {
+    id: "ev1",
+    ref: "did:zu:host~ev1",
+    host: "did:zu:host",
+    at: 1_780_000_000_000,
+    title: "The Future Is Tradable",
+    about: "",
+    start: Date.UTC(2026, 9, 15, 6, 0),
+    end: Date.UTC(2026, 9, 15, 8, 0),
+    tz: "Asia/Bangkok",
+    place: "4Seas",
+    review: "ok",
+    state: "",
+    polis: "did:zu:city",
+    going: new Set(),
+    here: new Set(),
+  },
+  pending: false,
+  may: { add: true, file: true },
+};
+
+const WORLD: Archive = {
+  read: true,
+  me: "did:zu:alice",
+  here: { id: "did:zu:city", name: "ZuChiangMai", member: true, steward: true },
+  residents: ["did:zu:alice", "did:zu:host"],
+  chans: new Map([["ev1", EV_CHAN]]),
+  blocks: new Map([["deck1", DECK_BLOCK]]),
+  conns: new Map(),
+  comments: new Map(),
+  cities: new Map(),
+  tapes: new Map([[TAPE.id, TAPE]]),
+  dests: [{ id: "ev1", kind: "event", title: "The Future Is Tradable", files: true, open: true }],
+  ai: "did:zu:city",
+  cards: false,
+};
+
+test("DeckRead renders synchronized slide sections, switches AI translation language, and saves edited flips", async () => {
+  const saveFlips = vi.fn(async () => undefined);
+  const translateTake = vi.fn(async () => ({ done: 2, total: 2 }));
+  const box = mount(
+    <DeckRead
+      b={DECK_BLOCK}
+      w={WORLD}
+      face={{
+        openDeck: async () => ({
+          kind: "pdf",
+          count: 2,
+          ratio: () => 9 / 16,
+          draw: () => undefined,
+          text: async () => "",
+          cover: async () => null,
+          close: () => undefined,
+        }),
+        saveFlips,
+        translateTake,
+        at: () => 0,
+      }}
+      toast={vi.fn()}
+      useFile={() => "blob:mock"}
+      Slide={({ label }) => <div className="mock-slide">{label}</div>}
+      t={t}
+    />,
+  );
+  await act(async () => {});
+  expect(box.querySelectorAll(".ar-dk-sec")).toHaveLength(2);
+  expect(box.textContent).toContain("Prediction markets are epistemic engines.");
+
+  const zhBtn = [...box.querySelectorAll(".ar-lang-seg button")].find((b) => b.getAttribute("lang") === "zh-Hans");
+  expect(zhBtn).toBeTruthy();
+  await act(async () => {
+    (zhBtn as HTMLButtonElement).click();
+  });
+  expect(box.textContent).toContain("预测市场是认知引擎。");
+
+  const editBtn = [...box.querySelectorAll("button")].find((b) => b.textContent === "调整翻页");
+  await act(async () => {
+    (editBtn as HTMLButtonElement).click();
+  });
+  const saveBtn = [...box.querySelectorAll("button")].find((b) => b.textContent === "保存翻页");
+  await act(async () => {
+    (saveBtn as HTMLButtonElement).click();
+  });
+  expect(saveFlips).toHaveBeenCalledTimes(1);
+});
+
+test("TranslateBar exposes AI translation button when AI is enabled", () => {
+  const box = mount(
+    <TranslateBar
+      w={WORLD}
+      tp={TAPE}
+      lang=""
+      onLang={vi.fn()}
+      translateTake={vi.fn(async () => ({ done: 2, total: 2 }))}
+      toast={vi.fn()}
+      t={t}
+    />,
+  );
+  expect(box.textContent).toContain("原文");
+  expect(box.textContent).toContain("AI 翻译");
+});
+
+const UI_BLOCKS_STATE = {
+  look: { view: "blocks" as const, kind: "all" as const },
+  query: "",
+  chanViews: {},
+  unsaid: {},
+};
+const useBlocksStore: ArchiveStoreProps["useStore"] = (sel) => sel(UI_BLOCKS_STATE);
+
+test("SpacePage items view shows deck kind filter and dual-pane calendar event picker", async () => {
+  const actions: ArchiveStoreProps["actions"] = {
+    setLook: vi.fn(),
+    setQuery: vi.fn(),
+    setChanView: vi.fn(),
+    setUnsaid: vi.fn(),
+  };
+  const pickEvent = vi.fn();
+  const box = mount(
+    <SpacePage
+      w={WORLD}
+      who={null}
+      tabs={null}
+      canNew={false}
+      onNew={vi.fn()}
+      pickEvent={pickEvent}
+      useStore={useBlocksStore}
+      actions={actions}
+      ask={vi.fn()}
+      setPicking={vi.fn()}
+      wide
+      names={{ of: () => "Alice" }}
+      useFile={() => undefined}
+      t={t}
+    />,
+  );
+  expect(box.textContent).toContain("按日历或名称选活动");
+  expect(box.textContent).toContain("图文稿");
+
+  const trigger = box.querySelector(".ar-date-btn") as HTMLButtonElement;
+  await act(async () => {
+    trigger.click();
+  });
+  expect(document.body.textContent).toContain("The Future Is Tradable");
+  const evRow = [...document.body.querySelectorAll(".ar-cal-ev-row")].find((el) => el.textContent?.includes("The Future Is Tradable"));
+  expect(evRow).toBeTruthy();
+  await act(async () => {
+    (evRow as HTMLButtonElement).click();
+  });
+  expect(pickEvent).toHaveBeenCalledWith("ev1");
+});
+
+test("AddSheet offers standalone Slide Transcript synthesis tab when addDeck is provided", async () => {
+  const addDeck = vi.fn(async () => "deck-new");
+  const api: AddApi = {
+    dests: () => WORLD.dests,
+    have: () => [],
+    card: async () => null,
+    addItem: async () => "id1",
+    addDeck,
+    takes: () => [{ id: TAPE.id, title: "InfoFi Talk", dur: 120_000, event: "The Future Is Tradable" }],
+    me: WORLD.me,
+    people: () => [{ id: WORLD.me, name: "Alice" }],
+    sharerName: () => "Alice",
+    preview: () => "",
+    unpreview: () => undefined,
+  };
+  mount(<AddSheet api={api} dest="ev1" onClose={vi.fn()} onSee={vi.fn()} t={t} />);
+  const deckTab = [...document.body.querySelectorAll("button")].find((b) => b.textContent?.includes("合成图文稿"));
+  expect(deckTab).toBeTruthy();
+  await act(async () => {
+    (deckTab as HTMLButtonElement).click();
+  });
+  expect(document.body.textContent).toContain("InfoFi Talk");
+  expect(document.body.textContent).toContain("生成图文稿");
+});

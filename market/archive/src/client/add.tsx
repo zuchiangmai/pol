@@ -18,7 +18,7 @@ import {
   useState,
 } from "react";
 import type { ArcDest } from "../model.ts";
-import type { T } from "./face.ts";
+import type { DeckBuildInput, T } from "./face.ts";
 import {
   addable,
   addFiles,
@@ -36,14 +36,23 @@ import {
   verdict,
   withCard,
 } from "./lib/intake.ts";
+import { clock } from "./lib/tape.ts";
 import { type Person, type Sharer, SharerPick } from "./sharer.tsx";
 
 type Dest = ArcDest;
+interface DeckTakeOption {
+  readonly id: string;
+  readonly title: string;
+  readonly dur: number;
+  readonly event?: string;
+}
 export type AddApi = {
   readonly dests: (keep: string) => readonly Dest[];
   readonly have: (chanId: string) => readonly string[];
   readonly card: (url: string) => Promise<Card | null>;
   readonly addItem: (chanId: string, item: IntakeItem, priv: boolean, sharer: Sharer) => Promise<unknown>;
+  readonly addDeck?: (chanId: string, input: DeckBuildInput, priv: boolean, sharer: Sharer) => Promise<string>;
+  readonly takes?: (chanId: string) => readonly DeckTakeOption[];
   readonly me: string;
   readonly people: (chanId: string) => readonly Person[];
   readonly sharerName: (s: Sharer) => string;
@@ -133,6 +142,16 @@ export function AddSheet({
   const [over, setOver] = useState(false);
   const [run, setRun] = useState<Run | null>(null);
   const [quit, setQuit] = useState(false);
+  const [mode, setMode] = useState<"items" | "deck">("items");
+  const [deckDoc, setDeckDoc] = useState<File | null>(null);
+  const [deckTake, setDeckTake] = useState("");
+  const [deckAudio, setDeckAudio] = useState<File | null>(null);
+  const [deckTitle, setDeckTitle] = useState("");
+  const [deckBusy, setDeckBusy] = useState(false);
+  const [deckErr, setDeckErr] = useState("");
+  const [deckDone, setDeckDone] = useState(false);
+  const deckDocPicker = useRef<HTMLInputElement>(null);
+  const deckAudioPicker = useRef<HTMLInputElement>(null);
   const seq = useRef(0);
   const newId = useCallback(() => `t${seq.current++}`, []);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -141,6 +160,7 @@ export function AddSheet({
 
   const options = useMemo(() => api.dests(preset), [api, preset]);
   const people = useMemo(() => api.people(dest), [api, dest]);
+  const takeOptions = useMemo(() => api.takes?.(dest) ?? [], [api, dest]);
   const target = options.find((o) => o.id === dest) || null;
   const ctx = { files: target ? target.files : null, have: dest ? api.have(dest) : [] };
   const ctxRef = useRef(ctx);
@@ -277,6 +297,50 @@ export function AddSheet({
     asked.current.clear();
     setRaw([]);
     setRun(null);
+    setDeckDoc(null);
+    setDeckAudio(null);
+    setDeckTitle("");
+    setDeckErr("");
+    setDeckDone(false);
+  };
+
+  const buildDeck = async (): Promise<void> => {
+    if (!api.addDeck || deckBusy) return;
+    if (!dest) {
+      setWarn(true);
+      destBox.current?.focus();
+      return;
+    }
+    if (!deckDoc) {
+      setDeckErr(t("请先选择 PDF 或 PPTX 讲稿"));
+      return;
+    }
+    if (!deckTake && !deckAudio) {
+      setDeckErr(t("请选择已有录音或上传本地音频"));
+      return;
+    }
+    setDeckErr("");
+    setDeckBusy(true);
+    try {
+      await api.addDeck(
+        dest,
+        {
+          title: deckTitle.trim() || deckDoc.name.replace(/\.[^.]+$/, ""),
+          doc: deckDoc,
+          ...(deckTake ? { take: deckTake } : {}),
+          ...(!deckTake && deckAudio ? { audio: deckAudio } : {}),
+        },
+        priv,
+        sharer,
+      );
+      if (!alive.current) return;
+      setDeckDone(true);
+      if (locked) onAdded?.(1);
+    } catch (e) {
+      if (alive.current) setDeckErr(errText(e));
+    } finally {
+      if (alive.current) setDeckBusy(false);
+    }
   };
 
   const c = tally(items);
@@ -301,7 +365,7 @@ export function AddSheet({
       )
     : null;
   const count = typed ? addable(typed).length : c.add;
-  const done = !!run && !run.busy;
+  const done = (!!run && !run.busy) || deckDone;
 
   const thumbOf = (it: IntakeItem, Fallback: typeof FileText): ReactNode =>
     it.src ? (
@@ -402,7 +466,16 @@ export function AddSheet({
       </span>
       {footer?.({ items, priv, dest, update })}
       <span className="aa-grow" />
-      {empty && !count ? null : (
+      {mode === "deck" ? (
+        <Button
+          variant="primary"
+          className="aa-go"
+          disabled={deckBusy || !deckDoc || (!deckTake && !deckAudio)}
+          onClick={() => void buildDeck()}
+        >
+          {deckBusy ? t("合成中…") : t("生成图文稿")}
+        </Button>
+      ) : empty && !count ? null : (
         <Button variant="primary" className="aa-go" disabled={!count} onClick={() => start()}>
           {t("添加 {n} 件", { n: count })}
         </Button>
@@ -476,7 +549,20 @@ export function AddSheet({
           />
         </div>
 
-        {done && run ? (
+        {done && deckDone ? (
+          <div className="aa-done">
+            <div className="aa-done-n" role="status">
+              {t("已生成图文稿")}
+            </div>
+            {target ? <p className="aa-done-to">{target.title}</p> : null}
+            <div className="aa-done-a">
+              <Button variant="primary" onClick={() => onSee(dest)}>
+                {t("查看", { $ctx: "按钮：去看刚添加到的那一场活动或专题" })}
+              </Button>
+              <Button onClick={again}>{t("继续添加")}</Button>
+            </div>
+          </div>
+        ) : done && run ? (
           <div className="aa-done">
             {run.added ? (
               <div className="aa-done-n" role="status">
@@ -516,45 +602,154 @@ export function AddSheet({
             </div>
           </div>
         ) : (
-          <div className="aa-edit" inert={run ? true : undefined}>
-            <div className={`aa-zone${empty ? " big" : ""}`}>
-              {empty ? <div className="aa-zone-t">{t("拖入文件，或粘贴网址和文字")}</div> : null}
-              <textarea
-                ref={input}
-                className="aa-in"
-                rows={empty ? 3 : 1}
-                placeholder={empty ? t("可一次粘贴多个网址") : t("继续粘贴网址或文字")}
-                aria-label={t("粘贴网址或文字")}
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                onKeyDown={onKey}
-                onPaste={onPaste}
-              />
-              <div className="aa-zone-a">
-                <Button onClick={() => picker.current?.click()}>
-                  <Paperclip aria-hidden />
-                  {t("选择文件")}
-                </Button>
+          <div className="aa-edit" inert={run || deckBusy ? true : undefined}>
+            {api.addDeck ? (
+              <div className="ar-seg aa-mode" role="tablist" aria-label={t("添加方式")}>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === "items"}
+                  className={mode === "items" ? "on" : ""}
+                  onClick={() => setMode("items")}
+                >
+                  {t("文件、链接与文字")}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === "deck"}
+                  className={mode === "deck" ? "on" : ""}
+                  onClick={() => setMode("deck")}
+                >
+                  {t("合成图文稿（录音 + PPT）")}
+                </button>
               </div>
-              <input
-                ref={picker}
-                type="file"
-                multiple
-                hidden
-                accept={ACCEPT}
-                onChange={(e) => {
-                  takeFiles(e.currentTarget.files);
-                  e.currentTarget.value = "";
-                }}
-              />
-            </div>
-            {empty ? null : (
-              <div className="aa-dg">
-                <b>{kinds.join(" · ")}</b>
-                {notes.length ? <span>{notes.join(" · ")}</span> : null}
+            ) : null}
+            {mode === "deck" && api.addDeck ? (
+              <div className="aa-deck">
+                <div className="aa-deck-f">
+                  <label className="aa-dest-l" htmlFor="aa-deck-take">
+                    {t("1. 选择录音（已有 ZuTalk 录音或本地音频）")}
+                  </label>
+                  <select
+                    id="aa-deck-take"
+                    className="ar-sheet-in"
+                    value={deckTake}
+                    onChange={(e) => {
+                      setDeckTake(e.target.value);
+                      if (e.target.value) setDeckAudio(null);
+                    }}
+                  >
+                    <option value="">{t("上传本地音频文件…")}</option>
+                    {takeOptions.map((tk) => (
+                      <option key={tk.id} value={tk.id}>
+                        {`${tk.title}${tk.dur ? ` (${clock(tk.dur)})` : ""}${tk.event ? ` · ${tk.event}` : ""}`}
+                      </option>
+                    ))}
+                  </select>
+                  {!deckTake ? (
+                    <div className="aa-deck-pick">
+                      <Button onClick={() => deckAudioPicker.current?.click()}>
+                        <Paperclip aria-hidden />
+                        {deckAudio ? deckAudio.name : t("选择音频文件（MP3 / M4A / WAV）")}
+                      </Button>
+                      <input
+                        ref={deckAudioPicker}
+                        type="file"
+                        hidden
+                        accept="audio/*,.mp3,.m4a,.wav,.ogg,.webm,.aac"
+                        onChange={(e) => {
+                          const f = e.currentTarget.files?.[0] ?? null;
+                          setDeckAudio(f);
+                          e.currentTarget.value = "";
+                        }}
+                      />
+                    </div>
+                  ) : null}
+                </div>
+                <div className="aa-deck-f">
+                  <span className="aa-dest-l">{t("2. 选择演示讲稿（PDF / PPTX）")}</span>
+                  <div className="aa-deck-pick">
+                    <Button onClick={() => deckDocPicker.current?.click()}>
+                      <FileText aria-hidden />
+                      {deckDoc ? `${deckDoc.name} (${fileLine(deckDoc)})` : t("选择 PDF 或 PPTX 文件")}
+                    </Button>
+                    <input
+                      ref={deckDocPicker}
+                      type="file"
+                      hidden
+                      accept=".pdf,.pptx,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation"
+                      onChange={(e) => {
+                        const f = e.currentTarget.files?.[0] ?? null;
+                        setDeckDoc(f);
+                        if (f && !deckTitle.trim()) setDeckTitle(f.name.replace(/\.[^.]+$/, ""));
+                        e.currentTarget.value = "";
+                      }}
+                    />
+                  </div>
+                </div>
+                <div className="aa-deck-f">
+                  <label className="aa-dest-l" htmlFor="aa-deck-title">
+                    {t("3. 图文稿标题")}
+                  </label>
+                  <input
+                    id="aa-deck-title"
+                    type="text"
+                    className="ar-sheet-in"
+                    maxLength={120}
+                    value={deckTitle}
+                    placeholder={t("留空则沿用讲稿文件名")}
+                    onChange={(e) => setDeckTitle(e.target.value)}
+                  />
+                </div>
+                {deckErr ? (
+                  <p className="aa-warn" role="alert">
+                    {deckErr}
+                  </p>
+                ) : null}
               </div>
+            ) : (
+              <>
+                <div className={`aa-zone${empty ? " big" : ""}`}>
+                  {empty ? <div className="aa-zone-t">{t("拖入文件，或粘贴网址和文字")}</div> : null}
+                  <textarea
+                    ref={input}
+                    className="aa-in"
+                    rows={empty ? 3 : 1}
+                    placeholder={empty ? t("可一次粘贴多个网址") : t("继续粘贴网址或文字")}
+                    aria-label={t("粘贴网址或文字")}
+                    value={draft}
+                    onChange={(e) => setDraft(e.target.value)}
+                    onKeyDown={onKey}
+                    onPaste={onPaste}
+                  />
+                  <div className="aa-zone-a">
+                    <Button onClick={() => picker.current?.click()}>
+                      <Paperclip aria-hidden />
+                      {t("选择文件")}
+                    </Button>
+                  </div>
+                  <input
+                    ref={picker}
+                    type="file"
+                    multiple
+                    hidden
+                    accept={ACCEPT}
+                    onChange={(e) => {
+                      takeFiles(e.currentTarget.files);
+                      e.currentTarget.value = "";
+                    }}
+                  />
+                </div>
+                {empty ? null : (
+                  <div className="aa-dg">
+                    <b>{kinds.join(" · ")}</b>
+                    {notes.length ? <span>{notes.join(" · ")}</span> : null}
+                  </div>
+                )}
+                {tray}
+              </>
             )}
-            {tray}
           </div>
         )}
       </div>

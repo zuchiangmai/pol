@@ -338,6 +338,18 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
       },
       card: props.card,
       addItem: props.add,
+      ...(props.addDeck ? { addDeck: props.addDeck } : {}),
+      takes: (chanId) => {
+        const list = [...w.blocks.values()]
+          .filter((b) => b.kind === "audio" && b.take !== "" && b.may.see)
+          .sort((a, b) => Number(b.event === chanId) - Number(a.event === chanId) || b.at - a.at);
+        return list.map((b) => ({
+          id: b.take,
+          title: b.title || t("录音"),
+          dur: b.dur,
+          ...(b.event ? { event: w.chans.get(b.event)?.title || "" } : {}),
+        }));
+      },
       me: w.me,
       people: (chanId) => {
         const x = w.chans.get(chanId);
@@ -347,7 +359,7 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
       preview: props.preview,
       unpreview: props.unpreview,
     }),
-    [w, names, props.card, props.add, props.preview, props.unpreview],
+    [w, names, props.card, props.add, props.addDeck, props.preview, props.unpreview, t],
   );
   const tidyApi: TidyApi = {
     on: pref.tidy !== false,

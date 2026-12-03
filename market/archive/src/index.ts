@@ -6,9 +6,34 @@ export { types } from "./types.ts";
 export const name = "archive";
 export const inject = { required: [...PAGE_SERVICES, "data", "files"], optional: ["svc.ai", "svc.link", "svc.stt"] } as const;
 export const grants: Grants = {
-  keys: { types: ["arc/item", "arc/file", "arc/hide", "arc/mark", "arc/comment", "arc/channel", "arc/connect", "arc/edit", "arc/sharer"] },
+  keys: {
+    types: [
+      "arc/item",
+      "arc/file",
+      "arc/deck",
+      "arc/flip",
+      "arc/tr",
+      "arc/hide",
+      "arc/mark",
+      "arc/comment",
+      "arc/channel",
+      "arc/connect",
+      "arc/edit",
+      "arc/sharer",
+      "tape/take",
+    ],
+  },
   data: { read: ["arc/pref"], write: ["arc/pref"] },
-  files: { write: ["image/*", "video/*", "application/pdf", "application/vnd.openxmlformats-officedocument.presentationml.presentation"] },
+  files: {
+    write: [
+      "image/*",
+      "video/*",
+      "audio/*",
+      "application/json",
+      "application/pdf",
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ],
+  },
 };
 
 export function apply(ctx: Ctx): void {

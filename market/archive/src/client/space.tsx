@@ -1,9 +1,10 @@
+import { lang } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
 import { Calendar } from "@pol/ui-kit/calendar";
 import { dayText } from "@pol/ui-kit/date-picker";
 import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
-import { Calendar as CalendarIcon, X } from "lucide-react";
+import { Calendar as CalendarIcon, Search, X } from "lucide-react";
 import { type ReactNode, useDeferredValue, useMemo, useState } from "react";
 import { TZDate } from "react-day-picker";
 import type { Archive, Block, Chan } from "../model.ts";
@@ -247,24 +248,54 @@ export function SpacePage({
   };
   const [tagFilter, setTagFilter] = useState("");
   const [dayFilter, setDayFilter] = useState("");
+  const [localEvent, setLocalEvent] = useState("");
+  const [evSearch, setEvSearch] = useState("");
   const [calOpen, setCalOpen] = useState(false);
+  const activeEventId = event || localEvent;
+  const activeEventChan = activeEventId ? w.chans.get(activeEventId) : undefined;
+  const effectiveOnEvent = activeEventChan?.kind === "event" ? activeEventChan : onEvent;
+  const chooseEvent = (id: string): void => {
+    select.stop();
+    if (pickEvent) pickEvent(id);
+    else setLocalEvent(id);
+    setCalOpen(false);
+  };
 
   const blockEventMeta = useMemo(() => {
     const tagsByBlock = new Map<string, readonly string[]>();
     const daysByBlock = new Map<string, readonly string[]>();
+    const eventsByBlock = new Map<string, readonly string[]>();
     const tagCounts = new Map<string, { label: string; count: number }>();
+    const eventCounts = new Map<string, { id: string; title: string; dateKey: string; shortDate: string; start: number; count: number }>();
     const allDays = new Set<string>();
     let firstTz = "";
 
-    for (const b of onEvent ? eventItems : blocks) {
+    for (const b of blocks) {
       const bTags: string[] = [];
       const bDays: string[] = [];
+      const bEvs: string[] = [];
       for (const conn of b.in) {
         const ch = w.chans.get(conn.chan);
         const ev = ch?.kind === "event" ? ch.ev : undefined;
-        if (!ev) continue;
+        if (!ch || !ev) continue;
         if (!firstTz && ev.tz) firstTz = ev.tz;
-        const dk = wall(ev.start, ev.tz).key;
+        const wDate = wall(ev.start, ev.tz);
+        const dk = wDate.key;
+        if (!bEvs.includes(ch.id)) {
+          bEvs.push(ch.id);
+          const prevEv = eventCounts.get(ch.id);
+          if (prevEv) prevEv.count += 1;
+          else {
+            eventCounts.set(ch.id, {
+              id: ch.id,
+              title: ch.title || ev.title,
+              dateKey: dk,
+              shortDate: dk ? dk.slice(5) : "",
+              start: ev.start,
+              count: 1,
+            });
+          }
+        }
         if (dk && !bDays.includes(dk)) {
           bDays.push(dk);
           allDays.add(dk);
@@ -284,20 +315,27 @@ export function SpacePage({
         }
       }
       if (bDays.length > 0) daysByBlock.set(b.id, bDays);
+      if (bEvs.length > 0) eventsByBlock.set(b.id, bEvs);
     }
 
     const tags = [...tagCounts.values()]
       .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
       .slice(0, 12)
       .map((x) => x.label);
+    const events = [...eventCounts.values()].sort((a, b) => b.start - a.start || b.count - a.count);
 
-    return { tagsByBlock, daysByBlock, tags, allDays, tz: firstTz || "UTC" };
-  }, [blocks, eventItems, onEvent, w.chans]);
+    return { tagsByBlock, daysByBlock, eventsByBlock, tags, events, allDays, tz: firstTz || "UTC" };
+  }, [blocks, w.chans]);
 
   const filteredBlocks = useMemo(() => {
     const from = onEvent ? eventItems : blocks;
-    if (onEvent || (!tagFilter && !dayFilter)) return from;
+    if (onEvent) return from;
+    if (!tagFilter && !dayFilter && !localEvent) return from;
     return from.filter((b: Block) => {
+      if (localEvent) {
+        const bEvs = blockEventMeta.eventsByBlock.get(b.id) ?? [];
+        if (!bEvs.includes(localEvent)) return false;
+      }
       if (tagFilter) {
         const bTags = blockEventMeta.tagsByBlock.get(b.id) ?? [];
         if (!bTags.some((x) => x.toLowerCase() === tagFilter.toLowerCase())) return false;
@@ -308,7 +346,7 @@ export function SpacePage({
       }
       return true;
     });
-  }, [blocks, eventItems, onEvent, tagFilter, dayFilter, blockEventMeta]);
+  }, [blocks, eventItems, onEvent, localEvent, tagFilter, dayFilter, blockEventMeta]);
 
   const cells = useMemo(() => filteredBlocks.map((b): WallCell => ({ b, role: "plain", kind: kindOf(b), wide: false })), [filteredBlocks]);
   const counts = countsOf(cells);
@@ -394,8 +432,17 @@ export function SpacePage({
   );
   const selectedDayDate = dayFilter ? noonInZone(dayFilter, blockEventMeta.tz) : undefined;
 
+  const matchingEvents = useMemo(() => {
+    const kw = evSearch.trim().toLowerCase();
+    return blockEventMeta.events.filter((ev) => {
+      if (dayFilter && ev.dateKey !== dayFilter) return false;
+      if (kw && !ev.title.toLowerCase().includes(kw) && !ev.dateKey.includes(kw)) return false;
+      return true;
+    });
+  }, [blockEventMeta.events, dayFilter, evSearch]);
+
   const blocksFilterBar =
-    blockEventMeta.tags.length > 0 || blockEventMeta.allDays.size > 0 ? (
+    blockEventMeta.tags.length > 0 || blockEventMeta.allDays.size > 0 || blockEventMeta.events.length > 0 ? (
       <div className="ar-wall-filters">
         {blockEventMeta.tags.length > 0 ? (
           <fieldset className="ar-tag-chips" aria-label={t("按活动标签筛选")}>
@@ -423,33 +470,98 @@ export function SpacePage({
             })}
           </fieldset>
         ) : null}
-        {blockEventMeta.allDays.size > 0 ? (
+        {blockEventMeta.allDays.size > 0 || blockEventMeta.events.length > 0 ? (
           <div className="ar-date-filter">
             <Popover open={calOpen} onOpenChange={setCalOpen}>
               <PopoverTrigger asChild>
-                <button type="button" className={`ar-date-btn${dayFilter ? " on" : ""}`}>
+                <button type="button" className={`ar-date-btn${dayFilter || effectiveOnEvent ? " on" : ""}`}>
                   <CalendarIcon size={14} aria-hidden="true" />
-                  <span>{dayFilter ? dayText(dayFilter, "zh-Hans", blockEventMeta.tz) : t("按活动日期")}</span>
+                  <span>
+                    {effectiveOnEvent
+                      ? effectiveOnEvent.title || t("未命名")
+                      : dayFilter
+                        ? dayText(dayFilter, lang(), blockEventMeta.tz)
+                        : t("按日历或名称选活动")}
+                  </span>
                 </button>
               </PopoverTrigger>
-              <PopoverContent className="ar-cal-pop" align="start">
-                <Calendar
-                  mode="single"
-                  timeZone={blockEventMeta.tz}
-                  {...((selectedDayDate ?? eventDayDates[0]) ? { defaultMonth: selectedDayDate ?? eventDayDates[0] } : {})}
-                  selected={selectedDayDate}
-                  modifiers={{ hasItems: eventDayDates }}
-                  modifiersClassNames={{ hasItems: "ar-cal-has" }}
-                  onSelect={(dt) => {
-                    const nextKey = dt ? wall(dt.getTime(), blockEventMeta.tz).key : "";
-                    setDayFilter((prev) => (prev === nextKey ? "" : nextKey));
-                    setCalOpen(false);
-                  }}
-                />
+              <PopoverContent className="ar-cal-pop ar-cal-dual" align="start">
+                <div className="ar-cal-pane">
+                  <Calendar
+                    mode="single"
+                    timeZone={blockEventMeta.tz}
+                    {...((selectedDayDate ?? eventDayDates[0]) ? { defaultMonth: selectedDayDate ?? eventDayDates[0] } : {})}
+                    selected={selectedDayDate}
+                    modifiers={{ hasItems: eventDayDates }}
+                    modifiersClassNames={{ hasItems: "ar-cal-has" }}
+                    onSelect={(dt) => {
+                      const nextKey = dt ? wall(dt.getTime(), blockEventMeta.tz).key : "";
+                      setDayFilter((prev) => (prev === nextKey ? "" : nextKey));
+                      if (localEvent) setLocalEvent("");
+                    }}
+                  />
+                  {dayFilter ? (
+                    <button type="button" className="ar-cal-reset" onClick={() => setDayFilter("")}>
+                      {t("清除日期筛选")}
+                    </button>
+                  ) : null}
+                </div>
+                <div className="ar-cal-evs">
+                  <label className="ar-cal-ev-find">
+                    <Search size={14} aria-hidden="true" />
+                    <input
+                      type="search"
+                      value={evSearch}
+                      placeholder={t("按活动名称或日期检索")}
+                      aria-label={t("按活动名称或日期检索")}
+                      onChange={(e) => setEvSearch(e.target.value)}
+                    />
+                  </label>
+                  <div className="ar-cal-ev-list">
+                    <button
+                      type="button"
+                      className={`ar-cal-ev-row${!effectiveOnEvent && !dayFilter ? " on" : ""}`}
+                      onClick={() => {
+                        setDayFilter("");
+                        chooseEvent("");
+                      }}
+                    >
+                      <span className="ar-cal-ev-dt">{t("全部")}</span>
+                      <span className="ar-cal-ev-nm">{t("全部活动")}</span>
+                      <span className="ar-cal-ev-n">{fmt.number(blocks.length)}</span>
+                    </button>
+                    {matchingEvents.length > 0 ? (
+                      matchingEvents.map((ev) => (
+                        <button
+                          key={ev.id}
+                          type="button"
+                          className={`ar-cal-ev-row${effectiveOnEvent?.id === ev.id ? " on" : ""}`}
+                          onClick={() => chooseEvent(ev.id)}
+                        >
+                          <span className="ar-cal-ev-dt">{ev.shortDate}</span>
+                          <span className="ar-cal-ev-nm" dir="auto">
+                            {ev.title || t("未命名")}
+                          </span>
+                          <span className="ar-cal-ev-n">{fmt.number(ev.count)}</span>
+                        </button>
+                      ))
+                    ) : (
+                      <p className="ar-cal-ev-empty">{t("当前日期或关键词下暂无活动资料")}</p>
+                    )}
+                  </div>
+                </div>
               </PopoverContent>
             </Popover>
-            {dayFilter ? (
-              <button type="button" className="ar-date-clear" aria-label={t("清除日期筛选")} onClick={() => setDayFilter("")}>
+            {dayFilter || localEvent ? (
+              <button
+                type="button"
+                className="ar-date-clear"
+                aria-label={t("清除日期筛选")}
+                onClick={() => {
+                  setDayFilter("");
+                  setLocalEvent("");
+                }}
+              >
                 <X size={13} aria-hidden="true" />
               </button>
             ) : null}

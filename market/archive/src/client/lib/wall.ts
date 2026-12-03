@@ -2,8 +2,8 @@ import type { Block, Chan } from "../../model.ts";
 import { itemsOf, niceTitle, type Shelf } from "./shelf.ts";
 import { type WallRole, wallRank } from "./wall-rank.ts";
 
-type WallKind = "minutes" | "audio" | "video" | "image" | "file" | "link" | "text";
-const WALL_KINDS: readonly WallKind[] = ["minutes", "audio", "video", "image", "file", "link", "text"];
+type WallKind = "deck" | "minutes" | "audio" | "video" | "image" | "file" | "link" | "text";
+const WALL_KINDS: readonly WallKind[] = ["deck", "minutes", "audio", "video", "image", "file", "link", "text"];
 /** What 查看 shows: everything, or one kind. */
 export type WallView = "all" | WallKind;
 

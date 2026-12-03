@@ -1,6 +1,183 @@
 {
   "archive": [
     {
+      "s": "图文稿",
+      "ctx": "查看：按种类筛选，这一种的全部素材",
+      "en": "Slide Transcripts"
+    },
+    {
+      "s": "按日历或名称选活动",
+      "en": "Filter by calendar or event"
+    },
+    {
+      "s": "按活动名称或日期检索",
+      "en": "Search event name or date"
+    },
+    {
+      "s": "当前日期或关键词下暂无活动资料",
+      "en": "No events with items match this date or query."
+    },
+    {
+      "s": "{n} 语",
+      "en": "{n, plural, one {# lang} other {# langs}}"
+    },
+    {
+      "s": "同步图文稿 · {title}",
+      "en": "Slide transcript · {title}"
+    },
+    {
+      "s": "已完成 {lang} 译文（{n} 句）",
+      "en": "Translated into {lang} ({n, plural, one {# line} other {# lines}})."
+    },
+    {
+      "s": "转写稿语言",
+      "en": "Transcript language"
+    },
+    {
+      "s": "AI 翻译",
+      "en": "AI Translate"
+    },
+    {
+      "s": "幻灯片文字无法与转写匹配，请手动点选每页起点",
+      "en": "Could not match slide text to the transcript. Click a sentence to set each page start."
+    },
+    {
+      "s": "已按幻灯片文字自动对齐 {n} 个翻页点",
+      "en": "Auto-aligned {n, plural, one {# page turn} other {# page turns}} from slide text."
+    },
+    {
+      "s": "请至少设置一个翻页点",
+      "en": "Set at least one page turn first."
+    },
+    {
+      "s": "翻页时间点已保存",
+      "en": "Page turns saved."
+    },
+    {
+      "s": "按页播放进度",
+      "en": "Playback progress by slide"
+    },
+    {
+      "s": "调整翻页",
+      "en": "Edit page turns"
+    },
+    {
+      "s": "下载讲稿",
+      "en": "Download slides"
+    },
+    {
+      "s": "点击右侧任意一句，设为当前页起点",
+      "en": "Click any sentence on the right to set the start of the selected slide"
+    },
+    {
+      "s": "当前标定页",
+      "en": "Active slide"
+    },
+    {
+      "s": "对齐中…",
+      "en": "Aligning…"
+    },
+    {
+      "s": "自动对齐",
+      "en": "Auto-align"
+    },
+    {
+      "s": "保存中…",
+      "en": "Saving…"
+    },
+    {
+      "s": "保存翻页",
+      "en": "Save turns"
+    },
+    {
+      "s": "从{page}开始播放",
+      "en": "Play from {page}"
+    },
+    {
+      "s": "本页无转写文字",
+      "en": "No transcript lines for this slide."
+    },
+    {
+      "s": "暂无关联录音转写",
+      "en": "No linked recording transcript yet."
+    },
+    {
+      "s": "其余 {n} 页（未在讲演中翻到）",
+      "en": "{n, plural, one {# remaining slide} other {# remaining slides}} (not shown during talk)"
+    },
+    {
+      "s": "请先选择 PDF 或 PPTX 讲稿",
+      "en": "Choose a PDF or PPTX slide deck first."
+    },
+    {
+      "s": "请选择已有录音或上传本地音频",
+      "en": "Choose an existing recording or upload a local audio file."
+    },
+    {
+      "s": "合成中…",
+      "en": "Creating…"
+    },
+    {
+      "s": "生成图文稿",
+      "en": "Create slide transcript"
+    },
+    {
+      "s": "已生成图文稿",
+      "en": "Slide transcript created"
+    },
+    {
+      "s": "添加方式",
+      "en": "Add mode"
+    },
+    {
+      "s": "文件、链接与文字",
+      "en": "Files, links & text"
+    },
+    {
+      "s": "合成图文稿（录音 + PPT）",
+      "en": "Slide transcript (Audio + Slides)"
+    },
+    {
+      "s": "1. 选择录音（已有 ZuTalk 录音或本地音频）",
+      "en": "1. Choose recording (existing ZuTalk take or local audio)"
+    },
+    {
+      "s": "上传本地音频文件…",
+      "en": "Upload local audio file…"
+    },
+    {
+      "s": "选择音频文件（MP3 / M4A / WAV）",
+      "en": "Choose audio file (MP3 / M4A / WAV)"
+    },
+    {
+      "s": "2. 选择演示讲稿（PDF / PPTX）",
+      "en": "2. Choose slide deck (PDF / PPTX)"
+    },
+    {
+      "s": "选择 PDF 或 PPTX 文件",
+      "en": "Choose PDF or PPTX file"
+    },
+    {
+      "s": "3. 图文稿标题",
+      "en": "3. Slide transcript title"
+    },
+    {
+      "s": "留空则沿用讲稿文件名",
+      "en": "Leave blank to use the slide filename"
+    },
+    {
+      "s": "录音文件无效或超出 50 MB 上限",
+      "en": "Audio file is invalid or exceeds the 50 MB limit."
+    },
+    {
+      "s": "翻页时间点无效",
+      "en": "Invalid slide turn timestamps."
+    },
+    {
+      "s": "当前版本暂不支持合成图文稿",
+      "en": "Slide transcript synthesis is not supported in this version."
+    },
+    {
       "s": "匿名",
       "en": "Anonymous"
     },

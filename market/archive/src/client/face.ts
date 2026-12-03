@@ -1,9 +1,17 @@
 import type { MainProps, Source } from "@pol/ui";
-import type { Archive, ArchiveModel, ArchivePref, ArcSharer, ArcTapePart, Block } from "../model.ts";
+import type { ArcFlip, Archive, ArchiveModel, ArchivePref, ArcSharer, ArcTapePart, Block } from "../model.ts";
 import type { Deck } from "./lib/deck.ts";
 import type { Card, IntakeItem } from "./lib/intake.ts";
 import type { TidyItem, TidyResult } from "./lib/tidy.ts";
 import type { ArchiveStoreProps } from "./store.ts";
+
+/** Input from the Add Sheet's standalone slide-transcript builder. */
+export interface DeckBuildInput {
+  readonly title: string;
+  readonly doc: File;
+  readonly take?: string;
+  readonly audio?: File;
+}
 
 /** What people are called, as this device knows it now: a new snapshot when a name becomes known. */
 export interface Names {
@@ -54,6 +62,16 @@ export interface ArchiveFace {
 
   /** Adds one item of the add sheet's tray: a file read and checked, a picture made small, a link with its card. Its id. */
   add(chanId: string, item: IntakeItem, priv: boolean, sharer: ArcSharer | null): Promise<string>;
+  /** Creates a standalone slide transcript (`arc/deck`) from a PDF/PPTX file and either an existing take or a local audio file. */
+  addDeck?: (chanId: string, input: DeckBuildInput, priv: boolean, sharer: ArcSharer | null) => Promise<string>;
+  /** Saves synchronized page-turn timestamps for a deck block. */
+  saveFlips?: (blockId: string, flips: readonly ArcFlip[], end: number) => Promise<void>;
+  /** Translates missing or stale transcript segments of a recording into `lang` via the city's AI service. */
+  translateTake?: (
+    takeId: string,
+    lang: string,
+    onProgress?: (done: number, total: number) => void,
+  ) => Promise<{ readonly done: number; readonly total: number }>;
   /** Adds a text made on the page (minutes), from the blocks it was made of. */
   addText(chanId: string, title: string, body: string, from: readonly string[], priv: boolean): Promise<string>;
   /** Adds what a canvas shows (a poster) as a picture, from the blocks it was made of. */

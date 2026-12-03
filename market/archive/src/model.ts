@@ -6,8 +6,21 @@ declare module "cordis" {
   }
 }
 
-/** What a block is: a text, a link, a picture, a short video, a document (PDF or PPTX), a recording, or a sealed Live discussion report. */
-export type ArcKind = "text" | "link" | "image" | "video" | "file" | "audio" | "report";
+/** What a block is: a text, a link, a picture, a short video, a document (PDF or PPTX), a recording, a slide transcript (deck), or a sealed Live discussion report. */
+export type ArcKind = "text" | "link" | "image" | "video" | "file" | "audio" | "deck" | "report";
+
+/** One slide turn in a deck: timestamp in ms from the recording's start, and 1-based page number (0 for no slide). */
+export interface ArcFlip {
+  readonly t: number;
+  readonly page: number;
+}
+
+/** A deck's full page-turn timeline and ending timestamp. */
+export interface ArcFlipSet {
+  readonly flips: readonly ArcFlip[];
+  readonly end: number;
+  readonly src: "auto" | "hand" | "live";
+}
 
 /** Who shared a block: a person of the city, or a name written in (with a link, maybe). */
 export type ArcSharer = { readonly by: string } | { readonly who: string; readonly url?: string };
@@ -62,6 +75,8 @@ export interface ArcBlock {
   readonly dur: number;
   readonly files?: readonly ArcFile[];
   readonly pages?: number;
+  /** Synchronized slide turns for a deck block. */
+  readonly flip?: ArcFlipSet;
   /** The blocks it was made from (a poster's, minutes'). */
   readonly from: readonly string[];
   /**
@@ -288,6 +303,24 @@ export interface ArcLiveReport {
   readonly hiddenIds: ReadonlySet<string>;
 }
 
+interface ArcNewDeck {
+  readonly title: string;
+  readonly bytes: Uint8Array;
+  readonly type: string;
+  readonly name: string;
+  readonly pages: number;
+  readonly picture?: ArcPicture;
+  readonly take?: string;
+  readonly audio?: {
+    readonly bytes: Uint8Array;
+    readonly mime: string;
+    readonly dur: number;
+    readonly name?: string;
+  };
+  readonly flips?: readonly ArcFlip[];
+  readonly end?: number;
+}
+
 /** What the person may do with a block, as the city's offices say now. */
 export interface BlockMay {
   /** It is shown to them: not deleted; private ones to its author and coordinators; hidden ones to those who may open them. */
@@ -296,6 +329,8 @@ export interface BlockMay {
   readonly talk: boolean;
   /** Set who shared it. */
   readonly share: boolean;
+  /** Edit synchronized slide page turns on a deck block. */
+  readonly flip?: boolean;
   /** Set it open, hidden, deleted (drop) or private (mine). */
   readonly open: boolean;
   readonly hide: boolean;
@@ -360,6 +395,16 @@ export interface ArchiveModel {
   newChannel(title: string, set?: boolean): Promise<string>;
   /** Adds one item into a channel. Its id. */
   addItem(chanId: string, item: ArcNewItem, priv?: boolean, sharer?: ArcSharer | null): Promise<string>;
+  /** Adds a standalone slide transcript combining a PDF/PPTX deck with an existing recording or uploaded audio. Its id. */
+  addDeck?(chanId: string, deck: ArcNewDeck, priv?: boolean, sharer?: ArcSharer | null): Promise<string>;
+  /** Saves synchronized page-turn timestamps for a deck block. */
+  saveFlips?(blockId: string, flips: readonly ArcFlip[], end: number): Promise<void>;
+  /** Translates missing or stale transcript segments of a recording into `lang` using the city's AI service. */
+  translateTake?(
+    takeId: string,
+    lang: string,
+    onProgress?: (done: number, total: number) => void,
+  ): Promise<{ readonly done: number; readonly total: number }>;
   /** Places a block or a channel into a channel (`on`), or takes it out. */
   connect(chanId: string, targetId: string, on: boolean): Promise<void>;
   /** Changes one field: of a channel ("c": title, about, status) or of a block ("b": title, about, sharer). */
