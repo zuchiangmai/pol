@@ -1244,10 +1244,6 @@
       "en": "Pending"
     },
     {
-      "s": "申请链接",
-      "en": "Apply Link"
-    },
-    {
       "s": "发起人信息",
       "en": "Host Info"
     },
@@ -1293,10 +1289,6 @@
       "en": "No matching hosts"
     },
     {
-      "s": "暂无外部发起人，可复制申请链接分享给意向发起人",
-      "en": "No external hosts yet. Copy the apply link to invite prospective hosts."
-    },
-    {
       "s": "上一位",
       "en": "Previous host"
     },
@@ -1309,56 +1301,8 @@
       "en": "This city has closed. Host statuses can no longer be changed."
     },
     {
-      "s": "已有 {n} 场收到反馈",
-      "en": "{n} events with feedback"
-    },
-    {
-      "s": "搜索活动或发起人",
-      "en": "Search events or hosts"
-    },
-    {
-      "s": "整体 {overall} · 沟通 {comm} · 支持 {support}",
-      "en": "Overall {overall} · Comms {comm} · Support {support}"
-    },
-    {
-      "s": "{n} 份反馈",
-      "en": "{n} responses"
-    },
-    {
-      "s": "未找到匹配的活动反馈",
-      "en": "No matching event feedback"
-    },
-    {
-      "s": "暂无活动后反馈，可在活动详情或管理页复制反馈表链接收集",
-      "en": "No post-event feedback yet. Copy the feedback link from an event page or management view to collect responses."
-    },
-    {
-      "s": "复制反馈链接",
-      "en": "Copy Feedback Link"
-    },
-    {
-      "s": "整体体验",
-      "en": "Overall Experience"
-    },
-    {
-      "s": "团队沟通",
-      "en": "Team Communication"
-    },
-    {
-      "s": "现场支持",
-      "en": "On-Site Support"
-    },
-    {
-      "s": "整体 {o} · 沟通 {c} · 支持 {s}",
-      "en": "Overall {o} · Comms {c} · Support {s}"
-    },
-    {
       "s": "亮点",
       "en": "Highlights"
-    },
-    {
-      "s": "待解决问题",
-      "en": "Open Issues"
     },
     {
       "s": "暂不支持审理申请",
@@ -1371,6 +1315,134 @@
     {
       "s": "通过",
       "en": "Approve"
+    },
+    {
+      "s": "二维码",
+      "en": "QR Code"
+    },
+    {
+      "s": "报名",
+      "en": "Sign-ups"
+    },
+    {
+      "s": "{n} 人报名",
+      "en": "{n, plural, one {# going} other {# going}}"
+    },
+    {
+      "s": "{n} 条反馈",
+      "en": "{n, plural, one {# response} other {# responses}}"
+    },
+    {
+      "s": "暂无",
+      "en": "None yet"
+    },
+    {
+      "s": "查看明细",
+      "en": "View Details"
+    },
+    {
+      "s": "打开表单",
+      "en": "Open Form"
+    },
+    {
+      "s": "已开启申请",
+      "en": "Applications opened"
+    },
+    {
+      "s": "已关闭申请",
+      "en": "Applications closed"
+    },
+    {
+      "s": "申请表",
+      "en": "Form"
+    },
+    {
+      "s": "开放申请",
+      "en": "Accept applications"
+    },
+    {
+      "s": "暂无外部发起人",
+      "en": "No external hosts yet"
+    },
+    {
+      "s": "有反馈",
+      "en": "With Feedback"
+    },
+    {
+      "s": "无反馈",
+      "en": "No Feedback"
+    },
+    {
+      "s": "暂无活动",
+      "en": "No events yet"
+    },
+    {
+      "s": "已开启反馈",
+      "en": "Feedback opened"
+    },
+    {
+      "s": "已关闭反馈",
+      "en": "Feedback closed"
+    },
+    {
+      "s": "活动详情",
+      "en": "Event Details"
+    },
+    {
+      "s": "接收反馈",
+      "en": "Accept feedback"
+    },
+    {
+      "s": "整体",
+      "en": "Overall"
+    },
+    {
+      "s": "沟通",
+      "en": "Comms"
+    },
+    {
+      "s": "支持",
+      "en": "Support"
+    },
+    {
+      "s": "暂无反馈",
+      "en": "No feedback yet"
+    },
+    {
+      "s": "建议",
+      "en": "Suggestions"
+    },
+    {
+      "s": "已评分",
+      "en": "Rated"
+    },
+    {
+      "s": "反馈码",
+      "en": "Feedback QR"
+    },
+    {
+      "s": "活动码",
+      "en": "Event QR"
+    },
+    {
+      "s": "保存图片",
+      "en": "Save Image"
+    },
+    {
+      "s": "已保存图片",
+      "en": "Image saved"
+    },
+    {
+      "s": "申请发起活动",
+      "en": "Apply to Host"
+    },
+    {
+      "s": "上一条",
+      "en": "Previous"
+    },
+    {
+      "s": "下一条",
+      "en": "Next"
     }
   ],
   "events": [

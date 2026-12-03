@@ -32,6 +32,8 @@ export interface CurateDevice {
   publicUrl(path: string): string;
   /** Copies `text`; false when the browser would not. */
   copyText(text: string): Promise<boolean>;
+  /** Renders a scannable QR poster PNG for `url` and triggers a browser download. */
+  saveQrImage(title: string, label: string, url: string): Promise<boolean>;
 }
 
 /** The model's actions, each saying what it throws in the person's words. */

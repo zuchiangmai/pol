@@ -1,7 +1,11 @@
+import type { FoldedFormEntry } from "@pol/app-kit";
+import { isSafeInternalRoute, withFrom } from "@pol/contract/routes";
+import { fmt } from "@pol/ui/helpers";
+import { Qr } from "@pol/ui-kit/figures";
 import { Sheet } from "@pol/ui-kit/sheet";
-import { type ReactNode, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useState } from "react";
 import { type CurateEvent, WHY_MAX } from "../model.ts";
-import { COPY, OUT } from "./icons.tsx";
+import { COPY, Ico, OUT } from "./icons.tsx";
 import type { Kit } from "./kit.ts";
 import { mapLinks } from "./lib/ev.ts";
 
@@ -9,7 +13,17 @@ import { mapLinks } from "./lib/ev.ts";
 export type SheetSpec =
   | { readonly kind: "back"; readonly list: readonly CurateEvent[]; readonly note?: string; readonly done: (signed: boolean) => void }
   | { readonly kind: "trash"; readonly list: readonly CurateEvent[]; readonly done: (signed: boolean) => void }
-  | { readonly kind: "map"; readonly place: string };
+  | { readonly kind: "map"; readonly place: string }
+  | {
+      readonly kind: "qr";
+      readonly title: string;
+      readonly slug: string;
+      readonly mode: "feedback" | "event";
+      readonly from: string;
+      readonly allowEventMode?: boolean;
+    }
+  | { readonly kind: "host-qr"; readonly from: string }
+  | { readonly kind: "comment"; readonly title: string; readonly entries: readonly FoldedFormEntry[]; readonly index: number };
 
 /** The sheet open now, if one is. */
 export function Sheets({ k, spec, close }: { readonly k: Kit; readonly spec: SheetSpec | null; readonly close: () => void }): ReactNode {
@@ -22,6 +36,12 @@ export function Sheets({ k, spec, close }: { readonly k: Kit; readonly spec: She
       return <TrashSheet {...p} list={spec.list} done={spec.done} />;
     case "map":
       return <MapSheet {...p} place={spec.place} />;
+    case "qr":
+      return <QrSheet {...p} spec={spec} />;
+    case "host-qr":
+      return <HostQrSheet {...p} spec={spec} />;
+    case "comment":
+      return <CommentSheet {...p} spec={spec} />;
   }
 }
 
@@ -31,22 +51,226 @@ function Paper({
   k,
   close,
   title,
+  description,
+  extraClass = "",
   busy = false,
   err = "",
   children,
-}: Props & { readonly title: string; readonly busy?: boolean; readonly err?: string; readonly children: ReactNode }): ReactNode {
+}: Props & {
+  readonly title: string;
+  readonly description?: string;
+  readonly extraClass?: string;
+  readonly busy?: boolean;
+  readonly err?: string;
+  readonly children: ReactNode;
+}): ReactNode {
   return (
     <Sheet
       open
       onOpenChange={(on) => (on || busy ? undefined : close())}
       title={title}
+      {...(description ? { description } : {})}
       closeLabel={k.t("关闭")}
       closable={!busy}
       {...(err ? { error: err } : {})}
-      className="cu-sheet"
+      className={extraClass ? `cu-sheet ${extraClass}` : "cu-sheet"}
     >
       {children}
     </Sheet>
+  );
+}
+
+const routeWithFrom = (path: string, from: string): string =>
+  isSafeInternalRoute(path) && isSafeInternalRoute(from) ? withFrom(path, from) : path;
+
+function QrSheet({ k, close, spec }: Props & { readonly spec: Extract<SheetSpec, { kind: "qr" }> }): ReactNode {
+  const { t } = k;
+  const allowEvent = spec.allowEventMode !== false;
+  const isFb = !allowEvent || spec.mode === "feedback";
+  const title = spec.title || t("本场活动");
+  const path = isFb ? `/events/${spec.slug}/feedback` : `/events/${spec.slug}`;
+  const url = k.a.publicUrl(path);
+  const shortUrl = url.replace(/^https?:\/\//, "");
+  const href = routeWithFrom(path, spec.from);
+
+  const copy = async (): Promise<void> => {
+    if (await k.a.copyText(url)) k.toast(t("已复制"));
+    else k.toast(t("复制失败"), true);
+  };
+
+  const save = async (): Promise<void> => {
+    const label = isFb ? t("反馈码") : t("活动码");
+    if (await k.a.saveQrImage(title, label, url)) k.toast(t("已保存图片"));
+    else k.toast(t("保存失败"), true);
+  };
+
+  return (
+    <Paper k={k} close={close} title={title} extraClass="cu-qr-sheet">
+      {allowEvent ? (
+        <div className="cu-seg cu-qr-seg" role="tablist" aria-label={title}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={isFb}
+            className={isFb ? "on" : ""}
+            onClick={() => k.open({ ...spec, mode: "feedback" })}
+          >
+            {t("反馈码")}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={!isFb}
+            className={isFb ? "" : "on"}
+            onClick={() => k.open({ ...spec, mode: "event" })}
+          >
+            {t("活动码")}
+          </button>
+        </div>
+      ) : null}
+      <div className="cu-qr-box">
+        <Qr value={url} className="cu-qr-big" />
+      </div>
+      <a className="cu-fb-url center" href={href} onClick={close}>
+        <span>{shortUrl}</span>
+        <Ico name="open" size={14} />
+      </a>
+      <div className="cu-sheet-acts cu-qr-acts">
+        <button type="button" className="cu-b primary" onClick={() => void copy()}>
+          {t("复制链接")}
+        </button>
+        <button type="button" className="cu-b ghost" onClick={() => void save()}>
+          {t("保存图片")}
+        </button>
+      </div>
+    </Paper>
+  );
+}
+
+function HostQrSheet({ k, close, spec }: Props & { readonly spec: Extract<SheetSpec, { kind: "host-qr" }> }): ReactNode {
+  const { t, c } = k;
+  const path = "/events/host-apply";
+  const url = k.a.publicUrl(path);
+  const shortUrl = url.replace(/^https?:\/\//, "");
+  const href = routeWithFrom(path, spec.from);
+  const title = t("申请发起活动");
+
+  const copy = async (): Promise<void> => {
+    if (await k.a.copyText(url)) k.toast(t("已复制"));
+    else k.toast(t("复制失败"), true);
+  };
+
+  const save = async (): Promise<void> => {
+    if (await k.a.saveQrImage(c.name, title, url)) k.toast(t("已保存图片"));
+    else k.toast(t("保存失败"), true);
+  };
+
+  return (
+    <Paper k={k} close={close} title={title} extraClass="cu-qr-sheet">
+      <div className="cu-qr-box">
+        <Qr value={url} className="cu-qr-big" />
+      </div>
+      <a className="cu-fb-url center" href={href} onClick={close}>
+        <span>{shortUrl}</span>
+        <Ico name="open" size={14} />
+      </a>
+      <div className="cu-sheet-acts cu-qr-acts">
+        <button type="button" className="cu-b primary" onClick={() => void copy()}>
+          {t("复制链接")}
+        </button>
+        <button type="button" className="cu-b ghost" onClick={() => void save()}>
+          {t("保存图片")}
+        </button>
+      </div>
+    </Paper>
+  );
+}
+
+function CommentSheet({ k, close, spec }: Props & { readonly spec: Extract<SheetSpec, { kind: "comment" }> }): ReactNode {
+  const { t } = k;
+  const total = spec.entries.length;
+  const idx = Math.max(0, Math.min(total - 1, spec.index));
+  const entry = spec.entries[idx];
+  if (!entry) return null;
+
+  const highlights = typeof entry.answers.highlights === "string" ? entry.answers.highlights : "";
+  const issues = typeof entry.answers.issues === "string" ? entry.answers.issues : "";
+  const goTo = (nextIdx: number): void => k.open({ ...spec, index: nextIdx });
+  const onKey = (ev: KeyboardEvent<HTMLElement>): void => {
+    if (ev.key === "ArrowLeft" && idx > 0) {
+      ev.preventDefault();
+      goTo(idx - 1);
+    } else if (ev.key === "ArrowRight" && idx + 1 < total) {
+      ev.preventDefault();
+      goTo(idx + 1);
+    }
+  };
+
+  return (
+    <Paper
+      k={k}
+      close={close}
+      title={k.nameOf(entry.by)}
+      description={`${spec.title} · ${fmt.dateTime(entry.at)}`}
+      extraClass="cu-comment-sheet"
+    >
+      <section className="cu-cm-body" aria-label={t("反馈")} onKeyDown={onKey}>
+        {entry.pending ? (
+          <div className="cu-form-tags">
+            <i className="cu-tag">{t("未发送")}</i>
+          </div>
+        ) : null}
+
+        <dl className="cu-cm-scores">
+          <div>
+            <dt>{t("整体")}</dt>
+            <dd>★ {String(entry.answers.overall ?? "—")}</dd>
+          </div>
+          <div>
+            <dt>{t("沟通")}</dt>
+            <dd>★ {String(entry.answers.communication ?? "—")}</dd>
+          </div>
+          <div>
+            <dt>{t("支持")}</dt>
+            <dd>★ {String(entry.answers.support ?? "—")}</dd>
+          </div>
+        </dl>
+
+        {highlights ? (
+          <div className="cu-cm-sec">
+            <span>{t("亮点")}</span>
+            <p className="cu-fb-txt" dir="auto">
+              {highlights}
+            </p>
+          </div>
+        ) : null}
+
+        {issues ? (
+          <div className="cu-cm-sec">
+            <span>{t("建议")}</span>
+            <p className="cu-fb-txt" dir="auto">
+              {issues}
+            </p>
+          </div>
+        ) : null}
+
+        {!highlights && !issues ? <p className="cu-sheet-meta">{t("已评分")}</p> : null}
+
+        {total > 1 ? (
+          <div className="cu-cm-nav">
+            <button type="button" className="cu-b sm ghost" disabled={idx <= 0} onClick={() => goTo(idx - 1)}>
+              {t("上一条")}
+            </button>
+            <span className="cu-cm-pos">
+              {idx + 1} / {total}
+            </span>
+            <button type="button" className="cu-b sm ghost" disabled={idx + 1 >= total} onClick={() => goTo(idx + 1)}>
+              {t("下一条")}
+            </button>
+          </div>
+        ) : null}
+      </section>
+    </Paper>
   );
 }
 

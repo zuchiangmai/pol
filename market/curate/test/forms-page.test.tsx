@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 
 import { type EventFeedbackSummary, type FoldedFormEntry, formDefKey, recordCodeMap, recordSlug } from "@pol/app-kit";
+import { readSafeFrom } from "@pol/contract/routes";
 import type { CityNow } from "@pol/ui";
 import { hookOf } from "@pol/ui/testing";
 import { act } from "react";
@@ -110,7 +111,7 @@ const FEEDBACK_SUMMARY: EventFeedbackSummary = {
         overall: 5,
         communication: 5,
         support: 4,
-        highlights: "摊位布置很有温度",
+        highlights: "1. 摊位布置很有温度\n2. 现场交流氛围极佳",
         issues: "音响线可以再长一点",
       },
       pending: true,
@@ -139,24 +140,64 @@ const FEEDBACK_SUMMARY: EventFeedbackSummary = {
   ],
 };
 
-test("curate drawer offers 复制反馈链接 for active events and hides it on archived or trashed events", async () => {
+test("curate drawer shows signup count, inline feedback actions, and dual-mode QR sheet while hiding feedback on archived, rejected, or trashed events", async () => {
   const copied: string[] = [];
+  const savedQr: [string, string, string][] = [];
+  const marketSlug = recordSlug(data.MARKET.id, data.MARKET.title, recordCodeMap(data.EVENTS.map((e) => e.id)));
+
   const { box, said } = await open(at("calendar", data.MARKET.id), {
+    forms: { loaded: true, online: true, defs: new Map(), feedback: [FEEDBACK_SUMMARY], applications: [] },
     device: {
       copyText: async (text) => {
         copied.push(text);
         return true;
       },
+      saveQrImage: async (title, label, url) => {
+        savedQr.push([title, label, url]);
+        return true;
+      },
       publicUrl: (path) => `https://city.example${path}`,
     },
   });
-  const btn = [...box.querySelectorAll(".cu-dbar button")].find((b) => b.textContent?.includes("复制反馈链接"));
-  expect(btn).toBeDefined();
-  await act(async () => (btn as HTMLButtonElement).click());
+
+  const drawerText = box.querySelector(".cu-drawer")?.textContent ?? "";
+  expect(drawerText).toContain("2 人报名");
+  expect(drawerText).toContain("★ 4.5（2 条反馈）");
+
+  const detailLink = box.querySelector<HTMLAnchorElement>(".cu-ev-fb-more");
+  expect(detailLink?.getAttribute("href")).toBe(`/curate/feedback/${marketSlug}`);
+
+  const formLink = [...box.querySelectorAll<HTMLAnchorElement>(".cu-ev-fb a")].find((a) => a.textContent?.trim() === "打开表单");
+  expect(formLink).toBeDefined();
+  const formHref = formLink?.getAttribute("href") ?? "";
+  expect(formHref.slice(0, formHref.indexOf("?"))).toBe(`/events/${marketSlug}/feedback`);
+  expect(readSafeFrom(formHref.slice(formHref.indexOf("?")), "/events")).toBe(`/curate/calendar/${marketSlug}`);
+
+  const copyFbBtn = [...box.querySelectorAll<HTMLButtonElement>(".cu-ev-fb button")].find((b) => b.textContent?.trim() === "复制链接");
+  await act(async () => copyFbBtn?.click());
   await settle();
-  const marketSlug = recordSlug(data.MARKET.id, data.MARKET.title, recordCodeMap(data.EVENTS.map((e) => e.id)));
   expect(copied).toEqual([`https://city.example/events/${marketSlug}/feedback`]);
-  expect(said).toEqual(["已复制"]);
+  expect(said).toContain("已复制");
+
+  const qrBtn = [...box.querySelectorAll<HTMLButtonElement>(".cu-ev-fb button")].find((b) => b.textContent?.trim() === "二维码");
+  await act(async () => qrBtn?.click());
+  await settle();
+  const qrSheet = document.querySelector<HTMLElement>(".ui-sheet.cu-qr-sheet");
+  expect(qrSheet).not.toBeNull();
+  expect(qrSheet?.querySelector('svg[aria-label="QR"]')).not.toBeNull();
+  expect(qrSheet?.textContent).toContain(`city.example/events/${marketSlug}/feedback`);
+
+  const saveBtn = [...(qrSheet?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent?.trim() === "保存图片");
+  await act(async () => saveBtn?.click());
+  await settle();
+  expect(savedQr).toEqual([["市集", "反馈码", `https://city.example/events/${marketSlug}/feedback`]]);
+
+  const evModeTab = [...(qrSheet?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? [])].find(
+    (b) => b.textContent?.trim() === "活动码",
+  );
+  await act(async () => evModeTab?.click());
+  await settle();
+  expect(document.querySelector(".ui-sheet.cu-qr-sheet")?.textContent).toContain(`city.example/events/${marketSlug}`);
 
   const pendingWithVetting = data.ev("did:zu:ext_host", "新来茶席", data.AT + 86_400_000, {
     review: "wait",
@@ -185,15 +226,12 @@ test("curate drawer offers 复制反馈链接 for active events and hides it on 
     },
   });
   expect(drawnWithVetting.box.querySelector(".cu-inbox")?.textContent).toContain("新发起人");
-  expect([...drawnWithVetting.box.querySelectorAll(".cu-head button")].find((b) => b.textContent?.includes("申请链接"))).toBeUndefined();
-  const drawerText = drawnWithVetting.box.querySelector(".cu-drawer")?.textContent ?? "";
-  expect(drawerText).toContain("发起人信息");
-  expect(drawerText).toContain("林小远");
-  expect(drawerText).toContain("WhatsApp · +66819998888");
-  expect(drawerText).toContain("带过 6 场社区漫步");
+  const vettingText = drawnWithVetting.box.querySelector(".cu-drawer")?.textContent ?? "";
+  expect(vettingText).toContain("发起人信息");
+  expect(vettingText).toContain("林小远");
+  expect(vettingText).toContain("WhatsApp · +66819998888");
 
   const copyContactBtn = [...drawnWithVetting.box.querySelectorAll(".cu-vetting button")].find((b) => b.textContent?.includes("复制"));
-  expect(copyContactBtn).toBeDefined();
   await act(async () => (copyContactBtn as HTMLButtonElement).click());
   expect(copied).toContain("+66819998888");
 
@@ -207,10 +245,14 @@ test("curate drawer offers 复制反馈链接 for active events and hides it on 
   expect(drawnWithVetting.asked).toContainEqual(["pass", ["新来茶席"], "已加 WhatsApp 确认场地"]);
 
   const archived = await open(at("calendar", data.ARCHIVED.id));
-  expect([...archived.box.querySelectorAll(".cu-dbar button")].find((b) => b.textContent?.includes("复制反馈链接"))).toBeUndefined();
+  expect(archived.box.querySelector(".cu-ev-fb")).toBeNull();
+  expect([...archived.box.querySelectorAll(".cu-dbar button")].find((b) => b.textContent?.includes("二维码"))).toBeUndefined();
+
+  const rejected = await open(at("returned", data.JOG.id));
+  expect(rejected.box.querySelector(".cu-ev-fb")).toBeNull();
 });
 
-test("发起人 view displays external hosts, copies apply link, preserves status on note save, and supports legacy applications route", async () => {
+test("发起人 view exposes form link, QR sheet, open/close switch, and application review actions", async () => {
   const copied: string[] = [];
   const forms: CurateFormsSnap = {
     loaded: true,
@@ -222,7 +264,7 @@ test("发起人 view displays external hosts, copies apply link, preserves statu
   };
   const { box, asked, said } = await open(at("hosts", APP_1.id), {
     forms,
-    actions: { reviewApplication: async () => true },
+    actions: { reviewApplication: async () => true, setFormOpen: async () => true },
     device: {
       copyText: async (text) => {
         copied.push(text);
@@ -235,21 +277,34 @@ test("发起人 view displays external hosts, copies apply link, preserves statu
   const text = box.textContent ?? "";
   expect(text).toContain("发起人");
   expect(text).toContain("林小远");
-  expect(text).toContain("WhatsApp · +66819998888");
-  expect(text).toContain("带过 6 场社区漫步");
-  expect(text).toContain("清迈自然声音共学");
+  expect(text).toContain("开放申请");
 
-  const copyBtn = [...box.querySelectorAll(".cu-head button")].find((b) => b.textContent?.includes("申请链接"));
-  await act(async () => (copyBtn as HTMLButtonElement).click());
+  const applyFormLink = [...box.querySelectorAll<HTMLAnchorElement>(".cu-head a")].find((a) => a.textContent?.trim() === "申请表");
+  expect(applyFormLink?.getAttribute("href")).toContain("/events/host-apply?from=");
+
+  const copyBtn = [...box.querySelectorAll<HTMLButtonElement>(".cu-head button")].find((b) => b.textContent?.includes("复制链接"));
+  await act(async () => copyBtn?.click());
   expect(copied).toEqual(["https://city.example/events/host-apply"]);
   expect(said).toContain("已复制");
+
+  const qrBtn = [...box.querySelectorAll<HTMLButtonElement>(".cu-head button")].find((b) => b.textContent?.includes("二维码"));
+  await act(async () => qrBtn?.click());
+  await settle();
+  expect(document.querySelector(".ui-sheet.cu-qr-sheet")?.textContent).toContain("city.example/events/host-apply");
+  await act(async () => document.querySelector<HTMLButtonElement>(".ui-sheet-close")?.click());
+  await settle();
+
+  const openSwitch = box.querySelector<HTMLButtonElement>('.cu-policy [role="switch"]');
+  expect(openSwitch?.getAttribute("aria-checked")).toBe("true");
+  await act(async () => openSwitch?.click());
+  await settle();
+  expect(asked).toContainEqual(["setFormOpen", "申请发起活动", false]);
 
   const noteArea = box.querySelector('textarea[data-note="1"]') as HTMLTextAreaElement;
   await act(async () => setText(noteArea, "WhatsApp 已语音沟通，确认时间"));
   const okBtn = [...box.querySelectorAll(".cu-actions button")].find((b) => b.textContent?.trim() === "通过");
   await act(async () => (okBtn as HTMLButtonElement).click());
   await settle();
-
   expect(asked).toContainEqual(["reviewApplication", APP_1.id, "ok", "WhatsApp 已语音沟通，确认时间"]);
 
   const approvedDrawer = await open(at("applications", APP_2.id), {
@@ -276,7 +331,7 @@ test("发起人 view displays external hosts, copies apply link, preserves statu
   expect(closedView.box.textContent).toContain("这座城已关闭");
 });
 
-test("反馈 view displays per-event rating averages, response counts, and detailed entries", async () => {
+test("反馈 view lists all active events concisely, filters by 有反馈 / 无反馈, toggles form open, and opens floating comment sheet with paging", async () => {
   const copied: string[] = [];
   const forms: CurateFormsSnap = {
     loaded: true,
@@ -285,8 +340,9 @@ test("反馈 view displays per-event rating averages, response counts, and detai
     feedback: [FEEDBACK_SUMMARY],
     applications: [],
   };
-  const { box } = await open(at("feedback", data.MARKET.id), {
+  const { box, asked } = await open(at("feedback", data.MARKET.id), {
     forms,
+    actions: { setFormOpen: async () => true },
     device: {
       copyText: async (text) => {
         copied.push(text);
@@ -296,19 +352,78 @@ test("反馈 view displays per-event rating averages, response counts, and detai
     },
   });
 
-  const text = box.textContent ?? "";
-  expect(text).toContain(data.MARKET.title);
-  expect(text).toContain("2 份反馈");
-  expect(text).toContain("4.5");
-  expect(text).toContain("5.0");
-  expect(text).toContain("4.0");
-  expect(text).toContain("摊位布置很有温度");
-  expect(text).toContain("音响线可以再长一点");
-  expect(text).toContain("未发送");
+  const chipTexts = [...box.querySelectorAll(".cu-chip")].map((c) => c.textContent ?? "");
+  expect(chipTexts).toEqual(["全部10", "有反馈1", "无反馈9"]);
 
-  const copyBtn = [...box.querySelectorAll(".cu-dbar button")].find((b) => b.textContent?.includes("复制反馈链接"));
-  await act(async () => (copyBtn as HTMLButtonElement).click());
+  const rowTitles = [...box.querySelectorAll(".cu-listcol .cu-rows b")].map((b) => b.textContent ?? "");
+  expect(rowTitles).toContain("市集");
+  expect(rowTitles).toContain("讲座");
+  expect(rowTitles).not.toContain("旧版活动");
+  expect(rowTitles).not.toContain("晨跑");
+
+  const noneChip = [...box.querySelectorAll<HTMLButtonElement>(".cu-chip")].find((c) => c.textContent?.startsWith("无反馈"));
+  await act(async () => noneChip?.click());
   await settle();
+  expect([...box.querySelectorAll(".cu-listcol .cu-rows b")].map((b) => b.textContent)).not.toContain("市集");
+
+  const allChip = [...box.querySelectorAll<HTMLButtonElement>(".cu-chip")].find((c) => c.textContent?.startsWith("全部"));
+  await act(async () => allChip?.click());
+  await settle();
+
+  const drawer = box.querySelector(".cu-drawer");
+  expect(drawer?.textContent).toContain("市集");
+  expect(drawer?.textContent).toContain("广场 · 本 · 2 人报名");
+  expect(drawer?.textContent).toContain("4.5");
+  expect(drawer?.textContent).toContain("5.0");
+  expect(drawer?.textContent).toContain("4.0");
+  expect(drawer?.textContent).toContain("2 条反馈");
+  expect(drawer?.querySelector(".cu-qr-thumb svg")).not.toBeNull();
+
   const marketSlug = recordSlug(data.MARKET.id, data.MARKET.title, recordCodeMap(data.EVENTS.map((e) => e.id)));
+  const openFormLink = [...(drawer?.querySelectorAll<HTMLAnchorElement>(".cu-fb-share a") ?? [])].find(
+    (a) => a.textContent?.trim() === "打开表单",
+  );
+  expect(openFormLink?.getAttribute("href")).toContain(`/events/${marketSlug}/feedback?from=`);
+
+  const copyBtn = [...(drawer?.querySelectorAll<HTMLButtonElement>(".cu-fb-share button") ?? [])].find(
+    (b) => b.textContent?.trim() === "复制链接",
+  );
+  await act(async () => copyBtn?.click());
+  await settle();
   expect(copied).toEqual([`https://city.example/events/${marketSlug}/feedback`]);
+
+  const fbSwitch = drawer?.querySelector<HTMLButtonElement>('.cu-fb-toggle [role="switch"]');
+  expect(fbSwitch?.getAttribute("aria-checked")).toBe("true");
+  await act(async () => fbSwitch?.click());
+  await settle();
+  expect(asked).toContainEqual(["setFormOpen", "市集", false]);
+
+  const commentCards = [...(drawer?.querySelectorAll<HTMLButtonElement>(".cu-fb-card") ?? [])];
+  expect(commentCards).toHaveLength(2);
+  await act(async () => commentCards[0]?.click());
+  await settle();
+
+  const modal = document.querySelector<HTMLElement>(".ui-sheet.cu-comment-sheet");
+  expect(modal).not.toBeNull();
+  expect(modal?.textContent).toContain("顾客");
+  expect(modal?.textContent).toContain("1. 摊位布置很有温度");
+  expect(modal?.textContent).toContain("音响线可以再长一点");
+  expect(modal?.textContent).toContain("未发送");
+  expect(modal?.textContent).toContain("1 / 2");
+
+  const nextCommentBtn = [...(modal?.querySelectorAll<HTMLButtonElement>(".cu-cm-nav button") ?? [])].find(
+    (b) => b.textContent?.trim() === "下一条",
+  );
+  await act(async () => nextCommentBtn?.click());
+  await settle();
+  const modalAfterNext = document.querySelector<HTMLElement>(".ui-sheet.cu-comment-sheet");
+  expect(modalAfterNext?.textContent).toContain("本");
+  expect(modalAfterNext?.textContent).toContain("认识了很多朋友");
+  expect(modalAfterNext?.textContent).toContain("2 / 2");
+
+  await act(async () => {
+    modalAfterNext?.querySelector(".cu-cm-body")?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+  });
+  await settle();
+  expect(document.querySelector(".ui-sheet.cu-comment-sheet")?.textContent).toContain("顾客");
 });

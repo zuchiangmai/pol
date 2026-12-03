@@ -128,4 +128,16 @@ test("curate reviews host applications with status and note, offline/hangHost sa
   await model.setFormOpen?.(def, false);
   await device.settle();
   expect(model.sources.forms?.getSnapshot().defs.get(def.id)?.open).toBe(false);
+
+  device.online(false);
+  const evDef = {
+    scope: "event-feedback" as const,
+    target: `${HOST}~evOffline`,
+    title: "Offline Salon",
+    fields: [],
+  };
+  await model.setFormOpen?.(evDef, false);
+  await device.settle();
+  expect(model.sources.forms?.getSnapshot().online).toBe(false);
+  expect(model.sources.forms?.getSnapshot().defs.get(formDefKey("event-feedback", evDef.target))?.open).toBe(false);
 });

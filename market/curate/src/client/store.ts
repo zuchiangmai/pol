@@ -6,6 +6,7 @@ import type { CurateLog } from "../model.ts";
 type CurateCalendarTab = "auto" | "upcoming" | "past";
 type CurateLogFilter = CurateLog["kind"] | "all";
 type CurateAppFilter = "all" | FormReviewStatus;
+type CurateFeedbackFilter = "all" | "has" | "none";
 
 interface CurateUiState {
   inboxQuery: string;
@@ -16,6 +17,7 @@ interface CurateUiState {
   logQuery: string;
   appFilter: CurateAppFilter;
   appQuery: string;
+  feedbackFilter: CurateFeedbackFilter;
   feedbackQuery: string;
 }
 
@@ -31,6 +33,7 @@ export const curateStore = () =>
       logQuery: "",
       appFilter: "all",
       appQuery: "",
+      feedbackFilter: "all",
       feedbackQuery: "",
     }),
     actions: {
@@ -58,6 +61,9 @@ export const curateStore = () =>
       setAppQuery(state, query: string) {
         state.appQuery = query;
       },
+      setFeedbackFilter(state, filter: CurateFeedbackFilter) {
+        state.feedbackFilter = filter;
+      },
       setFeedbackQuery(state, query: string) {
         state.feedbackQuery = query;
       },
@@ -76,6 +82,7 @@ export interface CurateStoreProps {
     readonly setLogQuery: (query: string) => void;
     readonly setAppFilter: (filter: CurateAppFilter) => void;
     readonly setAppQuery: (query: string) => void;
+    readonly setFeedbackFilter: (filter: CurateFeedbackFilter) => void;
     readonly setFeedbackQuery: (query: string) => void;
   };
 }
