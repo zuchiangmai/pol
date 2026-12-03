@@ -9917,9 +9917,25 @@
     {
       "s": "在本城的昵称（选填）",
       "en": "Nickname in this city (optional)"
+    },
+    {
+      "s": "重试",
+      "en": "Try again"
+    },
+    {
+      "s": "登录中继繁忙（429），请稍候点「重试」。",
+      "en": "The sign-in relay is busy (429). Wait a moment and tap Try again."
+    },
+    {
+      "s": "登录中继暂时繁忙，请稍候点「重试」。",
+      "en": "The sign-in relay is temporarily busy. Wait a moment and tap Try again."
     }
   ],
   "pol-services": [
+    {
+      "s": "字幕额度",
+      "en": "Caption Quota"
+    },
     {
       "s": "此平台服务尚未启用",
       "en": "This platform service isn’t turned on yet."
@@ -14678,6 +14694,430 @@
     {
       "s": "实时字幕",
       "en": "Live captions"
+    },
+    {
+      "s": "返回",
+      "en": "Back"
+    },
+    {
+      "s": "我的补充额度记录",
+      "en": "My extra quota grants"
+    },
+    {
+      "s": "未登录",
+      "en": "Signed out"
+    },
+    {
+      "s": "协调者",
+      "en": "Coordinator"
+    },
+    {
+      "s": "专项受助",
+      "en": "Grant holder"
+    },
+    {
+      "s": "访客",
+      "en": "Guest"
+    },
+    {
+      "s": "我的字幕额度",
+      "en": "My caption quota"
+    },
+    {
+      "s": "字幕路数折算",
+      "en": "Caption stream rate"
+    },
+    {
+      "s": "1 路 · 1–2 语",
+      "en": "1 lane · 1–2 langs"
+    },
+    {
+      "s": "3 路 · 3–4 语",
+      "en": "3 lanes · 3–4 langs"
+    },
+    {
+      "s": "单路实时转写或双语互译 · 约 $0.18/小时",
+      "en": "Single-lane transcription or bilingual translation · ~$0.18/hr"
+    },
+    {
+      "s": "三路并发多语同传 · 约 $0.54/小时",
+      "en": "Three-lane simultaneous multilingual captions · ~$0.54/hr"
+    },
+    {
+      "s": "登录本城身份后，每位居民每月享有 {hours} 小时实时字幕额度。",
+      "en": "Sign in with your city identity; every resident receives {hours} hr of live captions each month."
+    },
+    {
+      "s": "当前身份非本城居民且暂无有效补充额度，可联系本城协调者分配。",
+      "en": "You are not a city resident and have no active extra quota. Ask a coordinator for an allocation."
+    },
+    {
+      "s": "{hours} 小时",
+      "en": "{hours} hr"
+    },
+    {
+      "s": "按 {lanes} 路折算剩余 · 折合 {usd}",
+      "en": "Remaining at {lanes}-lane rate · worth {usd}"
+    },
+    {
+      "s": "实时账本",
+      "en": "Live ledger"
+    },
+    {
+      "s": "本地估算",
+      "en": "Local estimate"
+    },
+    {
+      "s": "刷新",
+      "en": "Refresh"
+    },
+    {
+      "s": "本城尚未配置语音转写密钥，桌面端暂无法发起实时字幕。",
+      "en": "Speech transcription key is not configured for this city yet; live captions are unavailable."
+    },
+    {
+      "s": "本月居民基础额度",
+      "en": "Monthly resident base"
+    },
+    {
+      "s": "{left} / {limit} 小时",
+      "en": "{left} / {limit} hr"
+    },
+    {
+      "s": "下次重置：{date} · 优先扣减",
+      "en": "Resets {date} · used first"
+    },
+    {
+      "s": "每月 1 日 UTC 自动重置 · 优先扣减",
+      "en": "Resets monthly on the 1st UTC · used first"
+    },
+    {
+      "s": "协调者补充额度",
+      "en": "Coordinator extra grants"
+    },
+    {
+      "s": "{left} 小时（{usd}）",
+      "en": "{left} hr ({usd})"
+    },
+    {
+      "s": "暂无补充",
+      "en": "None"
+    },
+    {
+      "s": "有效期至 {date} · 按最早到期优先扣减",
+      "en": "Valid until {date} · soonest-expiring used first"
+    },
+    {
+      "s": "基础额度用尽后自动启用",
+      "en": "Used automatically after monthly base quota"
+    },
+    {
+      "s": "超出月度基础额度时，可由协调者追加专项额度",
+      "en": "Coordinators can add extra grants beyond the monthly base"
+    },
+    {
+      "s": "今日调用保护：语音会话 {sUsed}/{sLimit} · AI 精修 {aUsed}/{aLimit}",
+      "en": "Daily rate guard: voice sessions {sUsed}/{sLimit} · AI polish {aUsed}/{aLimit}"
+    },
+    {
+      "s": "安装并打开 macOS 版 ZuTalk",
+      "en": "Install and open ZuTalk for macOS"
+    },
+    {
+      "s": "在设置中选择本城并扫码登录",
+      "en": "Pick this city in Settings and scan the QR code to sign in"
+    },
+    {
+      "s": "选 1–2 语走 1 路，选 3–4 语自动开 3 路同传",
+      "en": "1–2 languages use 1 lane; 3–4 languages open 3 lanes"
+    },
+    {
+      "s": "本城额度与消耗",
+      "en": "City quota & usage"
+    },
+    {
+      "s": "语音转写已就绪",
+      "en": "Speech STT ready"
+    },
+    {
+      "s": "语音转写未配密钥",
+      "en": "Speech STT key missing"
+    },
+    {
+      "s": "AI 精修已就绪",
+      "en": "AI polish ready"
+    },
+    {
+      "s": "AI 精修未配密钥",
+      "en": "AI polish key missing"
+    },
+    {
+      "s": "每位居民月度额度",
+      "en": "Monthly per resident"
+    },
+    {
+      "s": "{n} 位本城居民",
+      "en": "{n} residents"
+    },
+    {
+      "s": "{n} 位受助人 · 约 {hours} 小时",
+      "en": "{n} recipients · ~{hours} hr"
+    },
+    {
+      "s": "本月全城已耗",
+      "en": "City spend this month"
+    },
+    {
+      "s": "实时 {live}h · 录音 {async}m · AI {ai} 次",
+      "en": "Live {live}h · audio {async}m · AI {ai}"
+    },
+    {
+      "s": "本月活跃人数",
+      "en": "Active users this month"
+    },
+    {
+      "s": "当前并发 {open}/{max} 路",
+      "en": "Open lanes {open}/{max}"
+    },
+    {
+      "s": "生效分配笔数",
+      "en": "Active grants"
+    },
+    {
+      "s": "连接本城服务后显示实时消耗",
+      "en": "Connect to city service for live usage"
+    },
+    {
+      "s": "专项额度按到期时间依次扣减",
+      "en": "Extra grants draw soonest-expiring first"
+    },
+    {
+      "s": "居民每月自带基础额度；可向活动主办方、高频同传者或外部讲者发放专项补充额度。",
+      "en": "Residents already get a monthly base; allocate extra quota for event hosts, heavy interpreters, or guest speakers."
+    },
+    {
+      "s": "本城居民 · 基础额度用尽后扣减此项",
+      "en": "City resident · drawn after monthly base quota"
+    },
+    {
+      "s": "外部访客 DID · 直接使用此专项额度",
+      "en": "External guest DID · draws directly from this grant"
+    },
+    {
+      "s": "折合 1 路约 {h1} 小时 · 3 路约 {h3} 小时",
+      "en": "Covers ~{h1} hr at 1 lane · ~{h3} hr at 3 lanes"
+    },
+    {
+      "s": "筛选记录",
+      "en": "Filter allocations"
+    },
+    {
+      "s": "全部 ({n})",
+      "en": "All ({n})"
+    },
+    {
+      "s": "生效中 ({n})",
+      "en": "Active ({n})"
+    },
+    {
+      "s": "已到期 ({n})",
+      "en": "Expired ({n})"
+    },
+    {
+      "s": "当前筛选下暂无记录",
+      "en": "No allocations match this filter"
+    },
+    {
+      "s": "居民",
+      "en": "Resident"
+    },
+    {
+      "s": "约 {hours} 小时",
+      "en": "~{hours} hr"
+    },
+    {
+      "s": "本笔剩余 {left} / 已用 {used}",
+      "en": "Remaining {left} / used {used}"
+    },
+    {
+      "s": "受助人专项剩余 {left} / 已用 {used}",
+      "en": "Recipient grant left {left} / used {used}"
+    },
+    {
+      "s": "0 分",
+      "en": "0m"
+    },
+    {
+      "s": "{s} 秒",
+      "en": "{s}s"
+    },
+    {
+      "s": "{m} 分",
+      "en": "{m}m"
+    },
+    {
+      "s": "{h} 小时",
+      "en": "{h}h"
+    },
+    {
+      "s": "{h} 小时 {m} 分",
+      "en": "{h}h {m}m"
+    },
+    {
+      "s": "本城三项服务总览",
+      "en": "City service usage"
+    },
+    {
+      "s": "实时字幕用时",
+      "en": "Live captions time"
+    },
+    {
+      "s": "本月 {usd} · 并发 {open}/{max} 路",
+      "en": "{usd} this month · {open}/{max} open lanes"
+    },
+    {
+      "s": "录音转写用时",
+      "en": "Audio transcription time"
+    },
+    {
+      "s": "本月 {usd} · 整场高精度转写",
+      "en": "{usd} this month · full-session STT"
+    },
+    {
+      "s": "{n} 次",
+      "en": "{n} calls"
+    },
+    {
+      "s": "AI 双语精修",
+      "en": "AI bilingual polish"
+    },
+    {
+      "s": "本月活跃 {n} 人",
+      "en": "{n} active users this month"
+    },
+    {
+      "s": "录音转写与 AI",
+      "en": "Audio STT & AI"
+    },
+    {
+      "s": "连接本城服务后显示分项用时",
+      "en": "Connect to city service for per-service times"
+    },
+    {
+      "s": "全部账号与配额",
+      "en": "All accounts & quotas"
+    },
+    {
+      "s": "查看每位居民与受助访客的三项服务用时，点开任意账号直接追加或撤回额度。",
+      "en": "Inspect per-account usage across all three services and expand any account to add or withdraw quota."
+    },
+    {
+      "s": "筛选账号",
+      "en": "Filter accounts"
+    },
+    {
+      "s": "有用量 ({n})",
+      "en": "Active usage ({n})"
+    },
+    {
+      "s": "含补充额度 ({n})",
+      "en": "With grants ({n})"
+    },
+    {
+      "s": "搜索居民昵称、DID，或直接粘贴外部访客 DID 分配额度…",
+      "en": "Search by name or DID, or paste an external guest DID to allocate quota…"
+    },
+    {
+      "s": "搜索居民昵称或 DID…",
+      "en": "Search by name or DID…"
+    },
+    {
+      "s": "搜索账号或输入 DID",
+      "en": "Search accounts or enter DID"
+    },
+    {
+      "s": "未找到匹配的账号；可直接输入完整 did:zu: 或 did:web: 分配专项额度",
+      "en": "No matching account; enter a full did:zu: or did:web: to allocate extra quota"
+    },
+    {
+      "s": "暂无账号；可在上方输入完整 DID 直接分配额度",
+      "en": "No accounts yet; enter a full DID above to allocate quota"
+    },
+    {
+      "s": "当前筛选下暂无账号",
+      "en": "No accounts match this filter"
+    },
+    {
+      "s": "新外部 DID",
+      "en": "External DID"
+    },
+    {
+      "s": "直播中 {n} 路",
+      "en": "Live {n} lanes"
+    },
+    {
+      "s": "补充 {usd}",
+      "en": "Extra {usd}"
+    },
+    {
+      "s": "本月各服务用时",
+      "en": "Monthly usage by service"
+    },
+    {
+      "s": "录音转写",
+      "en": "Audio STT"
+    },
+    {
+      "s": "AI 精修",
+      "en": "AI polish"
+    },
+    {
+      "s": "剩 {hours} 小时",
+      "en": "{hours} hr left"
+    },
+    {
+      "s": "基础 {b}h + 补充 {g}h",
+      "en": "Base {b}h + extra {g}h"
+    },
+    {
+      "s": "月度基础 {b}h",
+      "en": "Monthly base {b}h"
+    },
+    {
+      "s": "专项补充 {g}h",
+      "en": "Extra grant {g}h"
+    },
+    {
+      "s": "无有效额度",
+      "en": "No active quota"
+    },
+    {
+      "s": "收起",
+      "en": "Close"
+    },
+    {
+      "s": "管理 ({n})",
+      "en": "Manage ({n})"
+    },
+    {
+      "s": "记录 ({n})",
+      "en": "History ({n})"
+    },
+    {
+      "s": "该账号的补充额度记录",
+      "en": "Extra quota grants for this account"
+    },
+    {
+      "s": "追加专项额度",
+      "en": "Add extra quota"
+    },
+    {
+      "s": "本城居民每月基础额度用尽后，自动按最早到期顺序扣减此专项额度。",
+      "en": "Drawn automatically soonest-expiring first once this resident uses up their monthly base."
+    },
+    {
+      "s": "外部访客无月度基础额度，将直接使用此专项额度。",
+      "en": "External guests have no monthly base and draw directly from this allocation."
     }
   ],
   "pol-said": [

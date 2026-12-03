@@ -1,29 +1,45 @@
 import type { SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
+import type { AccountFilter, CaptionLanes } from "../model.ts";
 
-interface ZutalkUiState {
-  picked: string;
-  customDid: string;
+export interface ZutalkUiState {
+  query: string;
+  accountFilter: AccountFilter;
+  expandedDid: string;
   dollars: string;
   days: number;
+  lanes: CaptionLanes;
 }
 
 /** Creates a per-registration dsh store for ZutalkPage. */
 export const zutalkStore = () =>
   defineStore({
-    init: (): ZutalkUiState => ({ picked: "", customDid: "", dollars: "10", days: 90 }),
+    init: (): ZutalkUiState => ({
+      query: "",
+      accountFilter: "all",
+      expandedDid: "",
+      dollars: "10",
+      days: 90,
+      lanes: 1,
+    }),
     actions: {
-      setPicked(state, picked: string) {
-        state.picked = picked;
+      setQuery(state, query: string) {
+        state.query = query;
       },
-      setCustomDid(state, customDid: string) {
-        state.customDid = customDid;
+      setAccountFilter(state, accountFilter: AccountFilter) {
+        state.accountFilter = accountFilter;
+      },
+      setExpandedDid(state, expandedDid: string) {
+        state.expandedDid = expandedDid;
       },
       setDollars(state, dollars: string) {
         state.dollars = dollars;
       },
       setDays(state, days: number) {
         state.days = days;
+      },
+      setLanes(state, lanes: CaptionLanes) {
+        state.lanes = lanes;
       },
     },
   });
@@ -32,9 +48,11 @@ export const zutalkStore = () =>
 export interface ZutalkStoreProps {
   readonly useStore: SourceHook<ZutalkUiState>;
   readonly actions: {
-    readonly setPicked: (picked: string) => void;
-    readonly setCustomDid: (customDid: string) => void;
+    readonly setQuery: (query: string) => void;
+    readonly setAccountFilter: (accountFilter: AccountFilter) => void;
+    readonly setExpandedDid: (expandedDid: string) => void;
     readonly setDollars: (dollars: string) => void;
     readonly setDays: (days: number) => void;
+    readonly setLanes: (lanes: CaptionLanes) => void;
   };
 }

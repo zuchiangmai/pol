@@ -73,6 +73,8 @@ export function serviceTitle(say: Say, name: string): string {
       return "Social Layer";
     case "echo":
       return say("echo")("回声", { $ctx: "manifest.name" });
+    case "zutalk":
+      return t("字幕额度");
     default:
       return name;
   }

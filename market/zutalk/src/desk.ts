@@ -12,6 +12,9 @@ import {
   refusal,
 } from "@pol/app-kit";
 import {
+  DEFAULT_ASYNC_MICROS_PER_SECOND,
+  DEFAULT_MICROS_PER_SECOND,
+  DEFAULT_RESIDENT_MONTHLY_MICROS,
   MAX_GRANT_CENTS,
   MAX_GRANT_DAYS,
   MIN_GRANT_CENTS,
@@ -19,13 +22,17 @@ import {
   type ZutalkDesk,
   type ZutalkEvent,
   type ZutalkGrant,
+  type ZutalkGrantPurse,
+  type ZutalkLiveQuota,
   type ZutalkMine,
   type ZutalkModel,
+  type ZutalkOverview,
+  type ZutalkRecipientUsage,
 } from "./model.ts";
 import type { GrantBody } from "./records.ts";
 import { isGrantDid, zutalkEvents, zutalkEventsUnit, zutalkUnit } from "./units.ts";
 
-type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
+type Ctx = AppContext<(typeof PAGE_SERVICES)[number], "svc.zutalk">;
 
 const DAY_MS = 86_400_000;
 
@@ -39,16 +46,122 @@ const EMPTY_DESK: ZutalkDesk = {
   loaded: false,
   city: null,
   me: "",
+  resident: false,
   can: false,
+  served: false,
   residents: [],
+  coordinators: [],
   activeCents: 0,
   activeRecipients: 0,
   mine: EMPTY_MINE,
+  liveQuota: null,
+  overview: null,
   grants: [],
   events: new Map(),
 };
 
 const keepDesk = keepFields<ZutalkDesk>;
+const keepMine = keepFields<ZutalkMine>;
+
+function isPlainRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function intOr(value: unknown, fallback = 0): number {
+  return typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.floor(value)) : fallback;
+}
+
+function parseGrantPurses(raw: unknown): readonly ZutalkGrantPurse[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ZutalkGrantPurse[] = [];
+  for (const entry of raw) {
+    if (!isPlainRecord(entry) || typeof entry.by !== "string") continue;
+    const cid = typeof entry.id === "string" ? entry.id : typeof entry.cid === "string" ? entry.cid : "";
+    if (cid === "") continue;
+    const cents = typeof entry.cents === "number" ? intOr(entry.cents) : Math.round(intOr(entry.micros) / 10_000);
+    out.push({
+      cid,
+      by: entry.by,
+      cents,
+      until: intOr(entry.until),
+      usedMicros: intOr(entry.usedMicros),
+      leftMicros: intOr(entry.leftMicros),
+    });
+  }
+  return out;
+}
+
+function parseLiveQuota(raw: unknown, fallbackResident: boolean): ZutalkLiveQuota | null {
+  if (!isPlainRecord(raw) || typeof raw.left !== "number") return null;
+  const isResident = typeof raw.isResident === "boolean" ? raw.isResident : fallbackResident;
+  const monthlyLimitMicros = intOr(raw.monthlyLimit, isResident ? DEFAULT_RESIDENT_MONTHLY_MICROS : 0);
+  const monthlyLeftMicros = intOr(raw.monthlyLeft, Math.min(monthlyLimitMicros, intOr(raw.left)));
+  const monthlyUsedMicros = intOr(raw.monthlyUsed, Math.max(0, monthlyLimitMicros - monthlyLeftMicros));
+  const grantTotalMicros = intOr(raw.grantTotal);
+  const grantLeftMicros = intOr(raw.grantLeft);
+  const grantUsedMicros = intOr(raw.grantUsed, Math.max(0, grantTotalMicros - grantLeftMicros));
+  return {
+    isResident,
+    microsPerSecond: intOr(raw.microsPerSecond, DEFAULT_MICROS_PER_SECOND) || DEFAULT_MICROS_PER_SECOND,
+    asyncMicrosPerSecond: intOr(raw.asyncMicrosPerSecond, DEFAULT_ASYNC_MICROS_PER_SECOND) || DEFAULT_ASYNC_MICROS_PER_SECOND,
+    leftMicros: intOr(raw.left),
+    totalLimitMicros: intOr(raw.quota, monthlyLimitMicros + grantTotalMicros),
+    monthlyLimitMicros,
+    monthlyUsedMicros,
+    monthlyLeftMicros,
+    monthResetsAt: intOr(raw.monthResetsAt),
+    grantTotalMicros,
+    grantUsedMicros,
+    grantLeftMicros,
+    grants: parseGrantPurses(raw.grants),
+    sonioxUsed: intOr(raw.sonioxUsed),
+    sonioxLimit: intOr(raw.sonioxLimit, 40),
+    aiUsed: intOr(raw.aiUsed),
+    aiLimit: intOr(raw.aiLimit, 60),
+    sttReady: raw.sttReady !== false,
+    aiReady: raw.aiReady !== false,
+  };
+}
+
+function parseOverview(raw: unknown): ZutalkOverview | null {
+  if (!isPlainRecord(raw) || typeof raw.residentMonthlyMicros !== "number") return null;
+  const usageMap: Record<string, ZutalkRecipientUsage> = {};
+  const list = Array.isArray(raw.recipientUsage) ? raw.recipientUsage : Array.isArray(raw.recipients) ? raw.recipients : [];
+  for (const entry of list) {
+    if (!isPlainRecord(entry) || typeof entry.did !== "string" || entry.did === "") continue;
+    usageMap[entry.did] = {
+      did: entry.did,
+      grantTotalMicros: intOr(entry.grantTotalMicros),
+      grantUsedMicros: intOr(entry.grantUsedMicros),
+      grantLeftMicros: intOr(entry.grantLeftMicros),
+      monthResidentUsedMicros: intOr(entry.monthlyUsedMicros ?? entry.monthResidentUsedMicros),
+      liveSeconds: intOr(entry.liveSeconds),
+      liveMicros: intOr(entry.liveMicros),
+      asyncSeconds: intOr(entry.asyncSeconds),
+      asyncMicros: intOr(entry.asyncMicros),
+      aiCalls: intOr(entry.aiCalls),
+      openLanes: intOr(entry.openLanes),
+      lastUsedAt: intOr(entry.lastUsedAt),
+    };
+  }
+  return {
+    sttReady: raw.sttReady === true,
+    aiReady: raw.aiReady === true,
+    microsPerSecond: intOr(raw.microsPerSecond, DEFAULT_MICROS_PER_SECOND) || DEFAULT_MICROS_PER_SECOND,
+    asyncMicrosPerSecond: intOr(raw.asyncMicrosPerSecond, DEFAULT_ASYNC_MICROS_PER_SECOND) || DEFAULT_ASYNC_MICROS_PER_SECOND,
+    residentMonthlyMicros: intOr(raw.residentMonthlyMicros, DEFAULT_RESIDENT_MONTHLY_MICROS),
+    monthResetsAt: intOr(raw.monthResetsAt),
+    monthLiveSeconds: intOr(raw.monthLiveSeconds),
+    monthLiveMicros: intOr(raw.monthLiveMicros),
+    monthAsyncSeconds: intOr(raw.monthAsyncSeconds),
+    monthAsyncMicros: intOr(raw.monthAsyncMicros),
+    monthAiCalls: intOr(raw.monthAiCalls),
+    monthActiveUsers: intOr(raw.monthActiveUsers),
+    openLanes: intOr(raw.openLanes),
+    maxOpenLanes: intOr(raw.maxOpenLanes, 24),
+    recipientUsage: usageMap,
+  };
+}
 
 function sameEvents(was: ReadonlyMap<string, ZutalkEvent>, next: ReadonlyMap<string, ZutalkEvent>): ReadonlyMap<string, ZutalkEvent> {
   if (was.size !== next.size) return next;
@@ -58,26 +171,113 @@ function sameEvents(was: ReadonlyMap<string, ZutalkEvent>, next: ReadonlyMap<str
   }
   return was;
 }
-const keepMine = keepFields<ZutalkMine>;
 
 export function deskOf(ctx: Ctx, Grants: RecordType<GrantBody>): ZutalkModel {
   const cityDid = ctx.city.now().did;
   const slice = ctx.projections.register(zutalkUnit(cityDid, Grants));
   const held = ctx.projections.register(zutalkEventsUnit(cityDid));
   const day = ctx.clock.day ?? cell(dayBounds(ctx.clock.now(), ctx.clock.zone()));
+  const quotaCell = cell<ZutalkLiveQuota | null>(null);
+  const overviewCell = cell<ZutalkOverview | null>(null);
   void ctx.city.refresh().catch(() => undefined);
+
+  let disposed = false;
+  let quotaSeq = 0;
+  let overviewSeq = 0;
+  let trackedWho = "";
+  let trackedCan = false;
+  let trackedGrantsSig = "";
+
+  const refreshRemote = async (): Promise<void> => {
+    const svc = ctx["svc.zutalk"];
+    const view = ctx.city.source.getSnapshot();
+    const me = view.me ?? "";
+    const isResident = me !== "" && (view.resident || view.residents.includes(me));
+    const can = me !== "" && view.holders.coordinator.includes(me);
+    if (!svc || me === "") {
+      quotaSeq += 1;
+      overviewSeq += 1;
+      if (quotaCell.getSnapshot() !== null) quotaCell.set(null);
+      if (overviewCell.getSnapshot() !== null) overviewCell.set(null);
+      return;
+    }
+    const qToken = ++quotaSeq;
+    const quotaTask = svc.call("quota", {}).then(
+      (raw) => {
+        if (disposed || qToken !== quotaSeq) return;
+        const parsed = parseLiveQuota(raw, isResident);
+        if (parsed !== null) quotaCell.set(parsed);
+      },
+      () => undefined,
+    );
+    if (!can) {
+      overviewSeq += 1;
+      if (overviewCell.getSnapshot() !== null) overviewCell.set(null);
+      await quotaTask;
+      return;
+    }
+    const oToken = ++overviewSeq;
+    const overviewTask = svc.call("overview", {}).then(
+      (raw) => {
+        if (disposed || oToken !== overviewSeq) return;
+        const parsed = parseOverview(raw);
+        if (parsed !== null) overviewCell.set(parsed);
+      },
+      () => undefined,
+    );
+    await Promise.all([quotaTask, overviewTask]);
+  };
+
+  ctx.effect(() => {
+    const checkSync = (): void => {
+      const view = ctx.city.source.getSnapshot();
+      const me = view.me ?? "";
+      const can = me !== "" && view.holders.coordinator.includes(me);
+      const sig = slice
+        .getSnapshot()
+        .map((g) => g.cid)
+        .join(",");
+      if (me !== trackedWho) {
+        if (quotaCell.getSnapshot() !== null) quotaCell.set(null);
+        if (overviewCell.getSnapshot() !== null) overviewCell.set(null);
+      } else if (!can && trackedCan && overviewCell.getSnapshot() !== null) {
+        overviewCell.set(null);
+      }
+      if (me === trackedWho && can === trackedCan && sig === trackedGrantsSig) return;
+      trackedWho = me;
+      trackedCan = can;
+      trackedGrantsSig = sig;
+      void refreshRemote();
+    };
+    checkSync();
+    const offCity = ctx.city.source.subscribe(checkSync);
+    const offSlice = slice.subscribe(checkSync);
+    const offSvc = ctx.on?.("services/changed", (svcName) => {
+      if (svcName === "zutalk") void refreshRemote();
+    });
+    return () => {
+      disposed = true;
+      quotaSeq += 1;
+      overviewSeq += 1;
+      offCity();
+      offSlice();
+      offSvc?.();
+    };
+  }, "zutalk.remote");
 
   let entries: ReadonlyMap<string, { readonly by: string; readonly key: string }> = new Map();
   let lastMine: ZutalkMine = EMPTY_MINE;
   let last: ZutalkDesk = EMPTY_DESK;
-
   let lastEvents: ReadonlyMap<string, ZutalkEvent> = EMPTY_DESK.events;
+
   const desk = derive(
-    [slice, slice.status, held, held.status, ctx.city.source, day],
-    (data, status, eventsHeld, heldStatus, view): ZutalkDesk => {
+    [slice, slice.status, held, held.status, ctx.city.source, day, quotaCell, overviewCell],
+    (data, status, eventsHeld, heldStatus, view, _day, liveQuota, overview): ZutalkDesk => {
       if (!status.ready || !heldStatus.ready) return last;
       const now = ctx.clock.now();
       const me = view.me ?? "";
+      const residentSet = new Set(view.residents);
+      const resident = me !== "" && (view.resident || residentSet.has(me));
       const coordinators = new Set(view.holders.coordinator);
       const can = me !== "" && coordinators.has(me);
 
@@ -107,8 +307,10 @@ export function deskOf(ctx: Ctx, Grants: RecordType<GrantBody>): ZutalkModel {
         }
         return {
           id,
+          cid: item.cid,
           by: item.by,
           to: item.body.to,
+          toResident: residentSet.has(item.body.to),
           at: item.at,
           cents: item.body.cents,
           until: item.body.until,
@@ -121,16 +323,22 @@ export function deskOf(ctx: Ctx, Grants: RecordType<GrantBody>): ZutalkModel {
 
       lastMine = keepMine(lastMine, { cents: mineCents, count: mineCount, until: mineUntil });
       const residents = [...view.residents].sort();
+      const coordList = [...coordinators].sort();
       lastEvents = sameEvents(lastEvents, zutalkEvents(eventsHeld, view));
       const next: ZutalkDesk = {
         loaded: true,
         city: view.did !== "" ? { id: view.did, name: view.label } : null,
         me,
+        resident,
         can,
+        served: ctx["svc.zutalk"] !== undefined,
         residents,
+        coordinators: coordList,
         activeCents,
         activeRecipients: recipients.size,
         mine: lastMine,
+        liveQuota,
+        overview: can ? overview : null,
         grants,
         events: lastEvents,
       };
@@ -173,6 +381,9 @@ export function deskOf(ctx: Ctx, Grants: RecordType<GrantBody>): ZutalkModel {
       }
       await Grants.remove(ctx.store, { key: found.key, to: city });
       return true;
+    },
+    async refresh() {
+      await refreshRemote();
     },
   };
 }

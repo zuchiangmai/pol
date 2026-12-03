@@ -2,6 +2,20 @@
 <div class="zt">
 <main class="zt-main">
 <section class="zt-top">
+<div class="zt-card zt-mine">
+<div class="zt-mine-head">
+<div class="zt-mine-title">
+<h2>我的字幕额度</h2>
+<span class="zt-role-pill">协调者</span>
+</div>
+<fieldset class="zt-lanes" aria-label="字幕路数折算">
+<button type="button" class="zt-lane-btn is-on" aria-pressed="true" data-lanes="1">1 路 · 1–2 语</button>
+<button type="button" class="zt-lane-btn" aria-pressed="false" data-lanes="3">3 路 · 3–4 语</button>
+</fieldset>
+</div>
+<p class="zt-rate-note">单路实时转写或双语互译 · 约 $0.18/小时</p>
+<p class="zt-muted">当前身份非本城居民且暂无有效补充额度，可联系本城协调者分配。</p>
+</div>
 <div class="zt-card zt-download">
 <div class="zt-card-body">
 <h2>桌面客户端</h2>
@@ -9,59 +23,50 @@
 </div>
 <a class="zt-dl" href="https://github.com/zuchiangmai/ZuTalk/releases/latest" target="_blank" rel="noreferrer">下载 macOS 版</a>
 </div>
-<div class="zt-card zt-mine">
-<h2>我的社区额度</h2>
-<p class="zt-muted">当前暂无有效额度，可联系本城协调者分配</p>
-</div>
 </section>
-<section class="zt-stats" aria-label="额度概览">
+<section class="zt-overview" aria-label="额度概览">
+<div class="zt-section-head">
+<h2>本城三项服务总览</h2>
+</div>
+<div class="zt-stats">
 <div class="zt-stat">
-<b>0</b>
-<span>本城居民</span>
+<b>20 小时</b>
+<span>每位居民月度额度</span>
+<small>0 位本城居民</small>
 </div>
 <div class="zt-stat">
-<b>0</b>
-<span>有效受助人</span>
+<b>—</b>
+<span>实时字幕用时</span>
+<small>连接本城服务后显示实时消耗</small>
+</div>
+<div class="zt-stat">
+<b>—</b>
+<span>录音转写与 AI</span>
+<small>连接本城服务后显示分项用时</small>
 </div>
 <div class="zt-stat">
 <b>$0</b>
 <span>有效总额</span>
+<small>0 位受助人 · 约 0 小时</small>
+</div>
 </div>
 </section>
-<form class="zt-compose">
-<h2>分配额度</h2>
-<div class="zt-fields">
-<div class="zt-field">
-<span>接收居民</span>
-<input placeholder="did:zu:…" aria-label="接收人 DID" dir="ltr" type="text" value="">
+<section class="zt-accounts" aria-label="全部账号与配额">
+<div class="zt-section-head">
+<div class="zt-accounts-title">
+<h2>全部账号与配额</h2>
+<p>查看每位居民与受助访客的三项服务用时，点开任意账号直接追加或撤回额度。</p>
 </div>
-<div class="zt-field">
-<span>额度（美元）</span>
-<div class="zt-chips">
-<button type="button" class="zt-chip">$5</button>
-<button type="button" class="zt-chip is-on">$10</button>
-<button type="button" class="zt-chip">$25</button>
-<button type="button" class="zt-chip">$50</button>
-<input min="1" max="1000" step="1" aria-label="额度（美元）" class="zt-amount-input" type="number" value="10">
+<fieldset class="zt-filters" aria-label="筛选账号">
+<button type="button" class="zt-filter-btn is-on" aria-pressed="true">全部 (0)</button>
+<button type="button" class="zt-filter-btn" aria-pressed="false">有用量 (0)</button>
+<button type="button" class="zt-filter-btn" aria-pressed="false">含补充额度 (0)</button>
+</fieldset>
 </div>
+<div class="zt-toolbar">
+<input class="zt-search" placeholder="搜索居民昵称、DID，或直接粘贴外部访客 DID 分配额度…" aria-label="搜索账号或输入 DID" dir="auto" type="search" value="">
 </div>
-<div class="zt-field">
-<span>有效期</span>
-<div class="zt-chips">
-<button type="button" class="zt-chip">30 天</button>
-<button type="button" class="zt-chip is-on">90 天</button>
-<button type="button" class="zt-chip">180 天</button>
-</div>
-</div>
-</div>
-<div class="zt-send">
-<span>约可使用 56 小时实时字幕</span>
-<button type="submit" class="zt-submit" disabled="">分配</button>
-</div>
-</form>
-<section class="zt-ledger" aria-label="分配记录">
-<h2>分配记录</h2>
-<p class="zt-empty">暂无分配记录</p>
+<p class="zt-empty">暂无账号；可在上方输入完整 DID 直接分配额度</p>
 </section>
 </main>
 </div>

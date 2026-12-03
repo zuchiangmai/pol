@@ -15,6 +15,7 @@ export function apply(ctx: Context): void {
     hooks: model.sources,
     grant: actions.grant,
     revoke: actions.revoke,
+    refresh: () => model.refresh?.() ?? Promise.resolve(),
     backTo,
   });
   const toolFace = (): ZutalkToolFace => ({ hooks: model.sources, onMac: () => /Mac/i.test(navigator.platform || navigator.userAgent) });

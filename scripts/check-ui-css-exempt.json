@@ -193,10 +193,5 @@
     "file": "market/sola/src/client/sola.css",
     "rule": "raw-css-color",
     "max": 42
-  },
-  {
-    "file": "market/zutalk/src/client/zutalk.css",
-    "rule": "raw-css-color",
-    "max": 10
   }
 ]
