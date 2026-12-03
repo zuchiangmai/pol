@@ -137,7 +137,6 @@ function CheckRow({ s }: { s: StepRow }) {
 
 const STUCK_PX = 4;
 
-/** Every check so far in the order it first came, under the name of its stage, kept at the newest line. */
 function StepLog({ steps }: { steps: readonly StepRow[] }) {
   const box = useRef<HTMLOListElement>(null);
   const stuck = useRef(true);

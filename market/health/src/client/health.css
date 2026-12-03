@@ -320,7 +320,8 @@
   .h-skel span { display: block; block-size: 132px; border-radius: 20px; background: linear-gradient(90deg, var(--h-card) 0%, var(--h-inset) 50%, var(--h-card) 100%); background-size: 200% 100%; animation: h-shimmer 1.6s linear infinite; box-shadow: var(--h-card-shadow); }
   .h-skel span:nth-child(2) { block-size: 96px; }
   .h-skel span:nth-child(3) { block-size: 160px; opacity: .7; }
-  @keyframes h-pulse { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--h-accent) 28%, transparent); } 50% { box-shadow: 0 0 0 12px color-mix(in srgb, var(--h-accent) 0%, transparent); } }
+  @keyframes h-fade { from { opacity: 0; } }
+@keyframes h-pulse { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--h-accent) 28%, transparent); } 50% { box-shadow: 0 0 0 12px color-mix(in srgb, var(--h-accent) 0%, transparent); } }
   @keyframes h-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
   @media (prefers-reduced-motion: reduce) { .h-hold-ico[data-pulse], .h-skel span { animation: none; } }
 
@@ -721,9 +722,12 @@
   .h-seal-all code { margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--h-muted); overflow-wrap: anywhere; }
   .h-seal ol.h-seal-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
   .h-seal-list li { display: grid; grid-template-columns: 16px 1fr; gap: 8px; align-items: start; animation: h-rise .18s ease-out; }
-  .h-seal ol.h-seal-log { --line: 20px; gap: 0; min-block-size: var(--line); max-block-size: calc(8 * var(--line)); overflow-y: auto; overscroll-behavior: contain; line-height: var(--line); }
-  .h-seal-log li { min-block-size: var(--line); align-items: center; }
+  .h-seal ol.h-seal-log { --line: 20px; gap: 0; min-block-size: var(--line); max-block-size: calc(8 * var(--line)); overflow-y: auto; overscroll-behavior: contain; line-height: var(--line); scrollbar-width: none; }
+  .h-seal-log::-webkit-scrollbar { display: none; }
+  .h-seal-log li { flex: none; block-size: var(--line); overflow: hidden; align-items: center; animation: h-fade .2s ease-out; }
+  .h-seal-log li > span small, .h-seal-log li > span code, .h-seal-log .h-seal-stage code { line-height: 1; vertical-align: baseline; }
   .h-seal-log li > span { min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .h-seal-log li[data-s="fail"] { block-size: auto; min-block-size: var(--line); }
   .h-seal-log li[data-s="fail"] > span { white-space: normal; overflow-wrap: anywhere; }
   .h-seal-log .h-seal-stage { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; font-weight: 600; color: var(--h-muted2); }
   .h-seal-log .h-seal-stage code { margin-inline-start: 6px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 400; }
@@ -837,7 +841,7 @@
   @keyframes h-ink { from { color: var(--h-muted2); } }
   @keyframes h-blink { to { visibility: hidden; } }
   @media (prefers-reduced-motion: reduce) {
-    .h-msg, .h-seal, .h-seal-all, .h-seal-list li, .h-rep, .h-rep-rows li, .h-decide, .h-settled, .h-hello, .h-jump, .h-msg[data-fresh] .h-md { animation: none; }
+    .h-msg, .h-seal, .h-seal-all, .h-seal-list li, .h-seal-log li, .h-rep, .h-rep-rows li, .h-decide, .h-settled, .h-hello, .h-jump, .h-msg[data-fresh] .h-md { animation: none; }
     .h-seal-mark[data-s="run"], .h-tool[aria-pressed="true"], .h-seal-bar li[data-s="run"] i, .h-turn, .h-seal-list li[data-s="run"] > svg { animation: none; }
     .h-stream::after { animation: none; }
   }
