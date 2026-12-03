@@ -357,9 +357,14 @@ cmd_install() {
     discard "$shipped"
     echo "installed already, kept as it is: $release"
   else
-    echo "== the runtime dependencies of $commit"
-    (cd "$shipped" && npm ci --omit=dev --no-audit --no-fund --cache "$shipped/.npm-cache")
-    rm -rf "$shipped/.npm-cache"
+    if node "$checkout/scripts/preview-deps.ts" restore "$releases" "$shipped"; then
+      echo "== reused runtime dependencies of $commit"
+    else
+      echo "== the runtime dependencies of $commit"
+      (cd "$shipped" && npm ci --omit=dev --no-audit --no-fund --cache "$shipped/.npm-cache")
+      rm -rf "$shipped/.npm-cache"
+      node "$checkout/scripts/preview-deps.ts" store "$releases" "$shipped"
+    fi
     # One rename, in one directory tree: from here on it is a release.
     mv "$shipped" "$release"
     echo "installed: $release"
@@ -483,6 +488,7 @@ remove_outdated() {
     as_root release-remove || die "$failed"
     echo "removed: $releases/$name"
   done 3<<<"$names"
+  node "$checkout/scripts/preview-deps.ts" prune "$releases" || die "$failed"
 }
 
 # ---- the command line -------------------------------------------------------
