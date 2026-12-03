@@ -88,7 +88,18 @@ Confirm `version.json` names `HEAD`, `handle route` answers `200` or `404` (neve
 
 ## 6. Tag `v0.3.x` and publish GitHub Release
 
-Increment only the patch number (`v0.3.x` → `v0.3.<x+1>`; never edit `package.json`):
+Increment only the patch number (`v0.3.x` → `v0.3.<x+1>`; never edit `package.json`).
+
+Write structured release notes in the `v0.3.19` house style instead of raw `--generate-notes` PR dumps:
+
+1. Inspect the commits and PRs included since `$PREV_TAG` (`git log --first-parent --stat "${PREV_TAG}..HEAD"` and `gh pr view <num>`).
+2. Write `/tmp/pol-release-notes.md` (outside the repository) with these sections:
+   - `## Pol $NEXT_TAG` followed by one executive-summary paragraph naming `$NEXT_TAG`, `$SHA12`, PR count since `$PREV_TAG`, and the headline user-facing and platform changes.
+   - `### Highlights` — bullet groups by feature/subsystem (`- **Topic** (\`<sha9>\` #<pr>, ...):`), each with concrete sub-bullets covering what changed, key packages/routes, and user or operational impact.
+   - `### Checked on this release` — concrete observed verification facts from this deploy (test/precache counts, side-port & live-port smoke checks, `version.json`, `pol-city`, handle route, `NRestarts=0`, V0.2 upgrade summary, and preview verification). Never fabricate numbers.
+   - `### Rolling back` — note `deploy/zuchiangmai.com/rollback.sh` returns `/srv/pol` to `$PREV_TAG` (`<prev-sha12>`), plus any storage/data migration caveats (or state that no storage layout migration occurred).
+   - `Full Changelog: https://github.com/zuchiangmai/pol/compare/${PREV_TAG}...${NEXT_TAG}`.
+3. Tag and publish with `--notes-file`:
 
 ```sh
 PREV_TAG=$(git tag --list 'v0.3.*' --sort=-v:refname | head -n 1)
@@ -104,9 +115,8 @@ gh release create "$NEXT_TAG" \
   --repo zuchiangmai/pol \
   --verify-tag \
   --title "$NEXT_TAG" \
-  --notes "Deployed commit \`$SHA12\` to https://zuchiangmai.com on $DEPLOY_DATE." \
-  --notes-start-tag "$PREV_TAG" \
-  --generate-notes
+  --notes-file /tmp/pol-release-notes.md
+rm -f /tmp/pol-release-notes.md
 ```
 
 Report the live `version.json` SHA, smoke results, and GitHub Release URL to the owner.
