@@ -45,7 +45,7 @@ const STEPS: Step[] = [
   { id: "receipt", status: "run" },
 ];
 
-it("fills four stages as their checks pass and lists the checks of the stage under way", () => {
+it("fills four stages as their checks pass and keeps every check in a log under the name of its stage", () => {
   const { box, feed } = draw();
   feed(STEPS);
   const bar = [...box.querySelectorAll(".h-seal-bar li")].map((li) => [li.getAttribute("data-s"), li.textContent]);
@@ -56,10 +56,17 @@ it("fills four stages as their checks pass and lists the checks of the stage und
     ["run", "回执0"],
   ]);
   expect(box.querySelector(".h-seal-t")?.textContent).toBe("正在核对签名回执");
-  expect(box.querySelector(".h-seal-tech")?.textContent).toBe("Ed25519 · JCS · SHA-256");
-  expect([...box.querySelectorAll(".h-seal-list li")].map((li) => li.getAttribute("data-s"))).toEqual(["run"]);
+  const log = () => [...box.querySelectorAll(".h-seal-log li")].map((li) => li.getAttribute("data-s"));
+  expect(log()).toEqual(["info", "pass", "pass", "info", "skip", "info", "pass", "info", "run"]);
+  expect([...box.querySelectorAll(".h-seal-stage")].map((li) => li.textContent)).toEqual([
+    "网关 Intel TDX · dstack KMS · Base",
+    "节点 Intel TDX · NVIDIA GPU CC",
+    "加密 X25519 · AES-256-GCM · HKDF-SHA256",
+    "回执 Ed25519 · JCS · SHA-256",
+  ]);
   feed([{ id: "receipt", status: "pass" }]);
   expect(box.querySelector(".h-seal-t")?.textContent).toBe("已通过 4 项验证");
+  expect(log()).toEqual(["info", "pass", "pass", "info", "skip", "info", "pass", "info", "pass"]);
 });
 
 it("folded, it is one line that opens to every check, a model node check counted once per node", () => {
@@ -72,12 +79,12 @@ it("folded, it is one line that opens to every check, a model node check counted
   expect(text).toContain("1/2 个节点");
 });
 
-it("a failed check stops the seal and shows every check", () => {
+it("a failed check stops the seal and stays in the log with what came before it", () => {
   const { box, feed } = draw();
   feed([...STEPS.slice(0, 3), { id: "id-2", status: "fail" }]);
   expect(box.querySelector(".h-seal-t")?.textContent).toBe("验证未通过，已停止");
   expect(box.querySelector(".h-seal-mark")?.getAttribute("data-s")).toBe("fail");
-  expect(box.querySelector(".h-seal-all")).not.toBeNull();
+  expect([...box.querySelectorAll(".h-seal-log li")].map((li) => li.getAttribute("data-s"))).toEqual(["info", "pass", "pass", "fail"]);
 });
 
 it("passes the worker's steps to the caller before the verified answer", async () => {

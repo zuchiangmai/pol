@@ -1,6 +1,6 @@
 import { domain } from "@pol/locale/words";
 import { Check, LoaderCircle, Minus, ShieldCheck, ShieldX, X } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { checkLabel } from "./ai-trust.tsx";
 import { addStep, type StepRow } from "./chat-run.ts";
 import type { Step } from "./lib/ai/protocol.ts";
@@ -135,9 +135,46 @@ function CheckRow({ s }: { s: StepRow }) {
   );
 }
 
+const STUCK_PX = 4;
+
+/** Every check so far in the order it first came, under the name of its stage, kept at the newest line. */
+function StepLog({ steps }: { steps: readonly StepRow[] }) {
+  const box = useRef<HTMLOListElement>(null);
+  const stuck = useRef(true);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (el && stuck.current) el.scrollTop = el.scrollHeight;
+  });
+  return (
+    <ol
+      ref={box}
+      className="h-seal-list h-seal-log"
+      onScroll={(e) => {
+        const el = e.currentTarget;
+        stuck.current = el.scrollHeight - el.scrollTop - el.clientHeight < STUCK_PX;
+      }}
+    >
+      {steps.map((s, i) => {
+        const g = groupOf(s.id);
+        const prev = steps[i - 1];
+        return (
+          <Fragment key={s.id}>
+            {!prev || groupOf(prev.id) !== g ? (
+              <li className="h-seal-stage" data-s="info">
+                {groupName(g)} <code>{groupTech(g)}</code>
+              </li>
+            ) : null}
+            <CheckRow s={s} />
+          </Fragment>
+        );
+      })}
+    </ol>
+  );
+}
+
 /**
  * The verification seal shown while the AI works: four stages (the gateway's hardware, the model nodes, the encrypted
- * exchange, the signed receipt) as a bar that fills, and the checks of the stage under way as they happen. `folded`
+ * exchange, the signed receipt) as a bar that fills, and a log of the checks that only grows. `folded`
  * shows only its summary line, which opens to every check; the answer uses it once text arrives.
  */
 export function AiSteps({ steps, started, folded = false }: { steps: readonly StepRow[]; started: number; folded?: boolean }) {
@@ -203,18 +240,7 @@ export function AiSteps({ steps, started, folded = false }: { steps: readonly St
           );
         })}
       </ol>
-      {failed ? (
-        all
-      ) : (
-        <>
-          <p className="h-seal-tech">{groupTech(current)}</p>
-          <ol className="h-seal-list">
-            {rows(current).map((s) => (
-              <CheckRow key={s.id} s={s} />
-            ))}
-          </ol>
-        </>
-      )}
+      <StepLog steps={steps} />
     </section>
   );
 }

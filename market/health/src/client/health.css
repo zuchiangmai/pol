@@ -718,10 +718,16 @@
   .h-seal-bar span { display: flex; gap: 4px; align-items: baseline; font-size: 12px; color: var(--h-muted); }
   .h-seal-bar li[data-s="wait"] span { opacity: .6; }
   .h-seal-bar b { font-weight: 600; color: var(--h-muted2); font-variant-numeric: tabular-nums; }
-  .h-seal-tech, .h-seal-all code { margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--h-muted); overflow-wrap: anywhere; }
+  .h-seal-all code { margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--h-muted); overflow-wrap: anywhere; }
   .h-seal ol.h-seal-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
   .h-seal-list li { display: grid; grid-template-columns: 16px 1fr; gap: 8px; align-items: start; animation: h-rise .18s ease-out; }
-  .h-seal > .h-seal-list li:nth-last-child(n + 6) { display: none; }
+  .h-seal ol.h-seal-log { --line: 20px; gap: 0; min-block-size: var(--line); max-block-size: calc(8 * var(--line)); overflow-y: auto; overscroll-behavior: contain; line-height: var(--line); }
+  .h-seal-log li { min-block-size: var(--line); align-items: center; }
+  .h-seal-log li > span { min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .h-seal-log li[data-s="fail"] > span { white-space: normal; overflow-wrap: anywhere; }
+  .h-seal-log .h-seal-stage { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; font-weight: 600; color: var(--h-muted2); }
+  .h-seal-log .h-seal-stage code { margin-inline-start: 6px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 400; }
+  .h-seal-log li > svg { margin-block-start: 0; }
   .h-seal-list li > svg { inline-size: 16px; block-size: 16px; margin-block-start: 1px; color: var(--h-muted); }
   .h-seal-list li[data-s="pass"] > svg { color: var(--h-accent); }
   .h-seal-list li[data-s="run"] > svg { color: var(--h-accent); animation: h-spin 1s linear infinite; }
