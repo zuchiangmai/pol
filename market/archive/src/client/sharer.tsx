@@ -2,7 +2,7 @@ import { personSlug } from "@pol/app-kit";
 import { Button } from "@pol/ui-kit/button";
 import { Combobox, type ComboboxGroup } from "@pol/ui-kit/combobox";
 import { Input } from "@pol/ui-kit/input";
-import { ChevronDown, Pencil, PenLine, UserRound } from "lucide-react";
+import { ChevronDown, Pencil, PenLine, UserRound, X } from "lucide-react";
 import { type FormEvent, type ReactNode, useState } from "react";
 import type { ArcSharer } from "../model.ts";
 import type { T } from "./face.ts";
@@ -36,8 +36,12 @@ function sharerGroups(text: string, people: readonly Person[]): { people: Person
   return { people: (q ? people.filter((p) => fold(p.name).includes(q)) : people).slice(0, SHOW), free: text.trim().slice(0, MAX) };
 }
 
-const same = (a: Sharer, b: Sharer): boolean =>
-  "by" in a ? "by" in b && a.by === b.by : "who" in b && a.who === b.who && (a.url || "") === (b.url || "");
+const same = (a: Sharer | null, b: Sharer | null): boolean =>
+  a === null || b === null
+    ? a === b
+    : "by" in a
+      ? "by" in b && a.by === b.by
+      : "who" in b && a.who === b.who && (a.url || "") === (b.url || "");
 
 export function SharerName({
   s,
@@ -66,10 +70,10 @@ export function SharerName({
 }
 
 type SharerPickProps = {
-  readonly value: Sharer;
+  readonly value: Sharer | null;
   readonly name: string;
   readonly people: readonly Person[];
-  readonly onPick: (s: Sharer) => void;
+  readonly onPick: (s: Sharer | null) => void;
   readonly disabled?: boolean;
   readonly edit?: boolean;
   readonly className?: string;
@@ -82,15 +86,15 @@ export function SharerPick({ value, name, people, onPick, disabled, edit, classN
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [draft, setDraft] = useState<Draft | null>(null);
-  const toDraft = (who: string) => setDraft({ who, url: "who" in value && value.who === who ? value.url || "" : "", bad: false });
+  const toDraft = (who: string) => setDraft({ who, url: value && "who" in value && value.who === who ? value.url || "" : "", bad: false });
   const show = (on: boolean) => {
     if (on) {
       setText("");
-      setDraft("who" in value ? { who: value.who, url: value.url || "", bad: false } : null);
+      setDraft(value && "who" in value ? { who: value.who, url: value.url || "", bad: false } : null);
     }
     setOpen(on);
   };
-  const pick = (s: Sharer) => {
+  const pick = (s: Sharer | null) => {
     setOpen(false);
     if (!same(s, value)) onPick(s);
   };
@@ -106,6 +110,7 @@ export function SharerPick({ value, name, people, onPick, disabled, edit, classN
   };
   const { people: list, free } = sharerGroups(text, people);
   const groups: ComboboxGroup[] = [
+    ...(value && !free ? [{ items: [{ value: "none", label: t("未指定"), hint: t("清除创作者"), icon: <X aria-hidden /> }] }] : []),
     { items: list.map((p) => ({ value: `by:${p.id}`, label: p.name, icon: <UserRound aria-hidden /> })) },
     ...(free ? [{ items: [{ value: `who:${free}`, label: free, hint: t("使用此名字"), icon: <PenLine aria-hidden /> }] }] : []),
   ];
@@ -139,18 +144,19 @@ export function SharerPick({ value, name, people, onPick, disabled, edit, classN
       </div>
     </form>
   ) : undefined;
+  const shown = name || t("未指定");
   return (
     <Combobox
       open={open}
       onOpenChange={show}
-      label={t("分享者")}
-      placeholder={t("搜索居民或输入名字")}
+      label={t("创作者")}
+      placeholder={t("搜索居民或输入创作者名字")}
       maxLength={MAX}
       text={text}
       onTextChange={setText}
       groups={groups}
       panel={panel}
-      onPick={(v) => (v.startsWith("by:") ? pick({ by: v.slice(3) }) : toDraft(v.slice(4)))}
+      onPick={(v) => (v === "none" ? pick(null) : v.startsWith("by:") ? pick({ by: v.slice(3) }) : toDraft(v.slice(4)))}
       onEnter={(s) => {
         const got = typedSharer(s, people);
         if (got && "by" in got) pick(got);
@@ -162,7 +168,7 @@ export function SharerPick({ value, name, people, onPick, disabled, edit, classN
             type="button"
             className={className ? `ar-sharer-e ${className}` : "ar-sharer-e"}
             disabled={disabled}
-            aria-label={t("编辑分享者")}
+            aria-label={t("编辑创作者")}
           >
             <Pencil aria-hidden />
             {t("编辑")}
@@ -172,9 +178,9 @@ export function SharerPick({ value, name, people, onPick, disabled, edit, classN
             type="button"
             className={className ? `ar-sharer ${className}` : "ar-sharer"}
             disabled={disabled}
-            aria-label={t("分享者：{name}", { name })}
+            aria-label={t("创作者：{name}", { name: shown })}
           >
-            <span className="ar-sharer-n">{name}</span>
+            <span className={name ? "ar-sharer-n" : "ar-sharer-n ar-sharer-none"}>{shown}</span>
             <ChevronDown aria-hidden />
           </button>
         )

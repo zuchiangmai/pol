@@ -90,7 +90,8 @@ export interface ArcBlock {
   readonly private: boolean;
   /** Put into an event by someone who is no resident, coordinator or host of it, and not yet taken in by one who is. */
   readonly waiting?: boolean;
-  readonly sharer: ArcSharer;
+  /** Who created or produced the material: a person of the city, an external name (with optional link), or null when unspecified. Separate from uploader `by`. */
+  readonly sharer: ArcSharer | null;
   /** Written on this device and not yet kept by the city's host: the record, or a file it refers to. */
   readonly pending: boolean;
   /**

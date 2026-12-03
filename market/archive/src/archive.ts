@@ -458,7 +458,7 @@ export function archiveOf(
   };
   const sharerOf = (sharer: ArcSharer | null | undefined): Material["sharer"] => {
     const s = cleanSharer(sharer);
-    if (!s || ("by" in s && s.by === me())) return undefined;
+    if (!s) return undefined;
     return "by" in s ? { by: s.by } : clean({ who: s.who, url: s.url });
   };
   const keepPicture = async (p: ArcNewItem["picture"]): Promise<(KeptFile & { w: number; h: number }) | undefined> => {
@@ -749,11 +749,11 @@ export function archiveOf(
       const b = blockOf(id);
       if (key === "sharer") {
         if (!canShare(world, b, me())) throw new Error(NO.mark);
-        const s = cleanSharer(value) ?? { by: b.by };
+        const s = cleanSharer(value);
         await Sharers.put(ctx.store, {
           key: b.ref,
           to: to(),
-          body: { sharer: "by" in s ? { by: s.by } : clean({ who: s.who, url: s.url }) },
+          body: { sharer: s ? ("by" in s ? { by: s.by } : clean({ who: s.who, url: s.url })) : {} },
         });
         await load();
         return;

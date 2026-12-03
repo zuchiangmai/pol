@@ -408,7 +408,7 @@ test("活动 names the event a block came from first, then the events it was pla
   const box = await drawWith(`b/${data.TEXT}`, data.TEXT, {
     in: [placed(data.QUIET, data.TEXT), placed(data.EVENT, data.TEXT), placed(data.TOPIC, data.TEXT)],
   });
-  expect([...box.querySelectorAll(".ar-kv dt")].map((x) => x.textContent)).toEqual(["分享者", "活动", "添加于"]);
+  expect([...box.querySelectorAll(".ar-kv dt")].map((x) => x.textContent)).toEqual(["创作者", "活动", "添加于", "上传者"]);
   const row = rowOf(box, "活动");
   expect(row?.querySelector("dd")?.textContent).toBe("城邦夜谈：身份怎么带走 · 11月16日、读书会 · 11月13日");
   expect([...(row?.querySelectorAll("a") ?? [])].map((x) => x.getAttribute("href"))).toEqual([
@@ -1085,4 +1085,28 @@ test("channels, blocks, and contributor pages use readable slugs and @handles wh
   const adaBox = await page("u/@ada", {}, undefined, [], { useArchive: hookOf(cell(world)), useNames });
   expect(headOf(adaBox)[0]).toBe("阿达");
   expect(adaBox.querySelector(".ar-sp-head .btn")?.getAttribute("href")).toBe("/@ada");
+});
+
+test("wall cards hide uploaders when creator is unspecified and show explicit creators, while detail separates 创作者 from 上传者", async () => {
+  const base = archiveOf({});
+  const unattributed = withBlock(base, data.LINK, { sharer: null });
+  const attributed = withBlock(unattributed, data.TEXT, { sharer: { who: "Vitalik" } });
+
+  const wall = await page(`c/${data.EVENT}`, {}, undefined, [], { useArchive: hookOf(cell(attributed)) });
+  expect(wall.querySelector(".ar-wall-wrap > .ar-wall")).not.toBeNull();
+  const linkMeta = wall.querySelector(`[data-block="${data.LINK}"] .ar-wc-by`)?.textContent ?? "";
+  expect(linkMeta).not.toContain("阿达");
+  expect(linkMeta).toBe("昨天");
+  const textMeta = wall.querySelector(`[data-block="${data.TEXT}"] .ar-wc-by`)?.textContent ?? "";
+  expect(textMeta).toContain("Vitalik");
+  await unmount();
+
+  const detailNoEdit = await drawWith(`c/${data.EVENT}/b/${data.LINK}`, data.LINK, { sharer: null });
+  expect(rowOf(detailNoEdit, "创作者")).toBeUndefined();
+  expect(rowOf(detailNoEdit, "上传者")?.querySelector("dd")?.textContent).toBe("阿达");
+  await unmount();
+
+  const detailCanEdit = await drawWith(`c/${data.EVENT}/b/${data.TEXT}`, data.TEXT, { sharer: null });
+  expect(rowOf(detailCanEdit, "创作者")?.querySelector(".ar-sharer-none")?.textContent).toBe("未指定");
+  expect(rowOf(detailCanEdit, "上传者")?.querySelector("dd")?.textContent).toBe("小明");
 });

@@ -83,7 +83,7 @@ function archivePeopleOf(w: Archive): string[] {
   for (const c of w.chans.values()) add(c.by);
   for (const b of w.blocks.values()) {
     add(b.by);
-    if ("by" in b.sharer) add(b.sharer.by);
+    if (b.sharer && "by" in b.sharer) add(b.sharer.by);
   }
   for (const list of w.comments.values()) {
     for (const r of list) add(r.by);

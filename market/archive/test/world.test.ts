@@ -334,9 +334,13 @@ test("an author deletes her own item: the record goes; she makes another private
   expect((await read()).blocks.get(mine)?.may.see).toBe(true);
 });
 
-test("the sharer: set when adding, changed by the author or a coordinator, not by anyone else", async () => {
+test("the sharer: optional creator separate from uploader, set when adding, changed or cleared by author or coordinator", async () => {
   const { device, model, world, read } = open(ADA);
   await read();
+  const unnamed = await model.addItem(EVENT, { kind: "text", body: "无创作者的搬运" });
+  expect(world().blocks.get(unnamed)?.by).toBe(ADA);
+  expect(world().blocks.get(unnamed)?.sharer).toBeNull();
+
   const id = await model.addItem(EVENT, { kind: "text", body: "讲座笔记" }, false, { who: "一位讲者", url: "https://example.org/speaker" });
   expect(world().blocks.get(id)?.sharer).toEqual({ who: "一位讲者", url: "https://example.org/speaker" });
   const own = await model.addItem(EVENT, { kind: "text", body: "自己的" }, false, { by: ADA });
@@ -355,6 +359,8 @@ test("the sharer: set when adding, changed by the author or a coordinator, not b
   expect(w.blocks.get(id)?.may.share).toBe(true);
   await model.edit("b", id, "sharer", { by: BOB });
   expect(world().blocks.get(id)?.sharer).toEqual({ by: BOB });
+  await model.edit("b", id, "sharer", null);
+  expect(world().blocks.get(id)?.sharer).toBeNull();
 });
 
 test("comments and edits: from those who may, and an author's own title and text", async () => {

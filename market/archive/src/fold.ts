@@ -434,7 +434,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       in: [],
       state: "open",
       private: item.body.private === true,
-      sharer: cleanSharer(item.body.sharer) ?? { by: item.by },
+      sharer: cleanSharer(item.body.sharer),
       pending: item.pending,
       ...(item.archived === true ? { archived: true } : {}),
     };
@@ -511,7 +511,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       in: [],
       state: "open",
       private: false,
-      sharer: { by: take.by },
+      sharer: null,
       pending: take.pending,
       ...(take.archived === true ? { archived: true } : {}),
     });
@@ -548,7 +548,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       in: [],
       state: "open",
       private: false,
-      sharer: { by: entry.item.by },
+      sharer: null,
       pending: entry.item.pending || how.waiting(entry.report.packCid),
       ...(entry.item.archived === true ? { archived: true } : {}),
     });
@@ -771,8 +771,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
   for (const s of [...r.sharers].sort(byTime)) {
     const id = byRef.get(s.key);
     const b = id === undefined ? undefined : blocks.get(id);
-    const sharer = cleanSharer(s.body.sharer);
-    if (b && !b.archived && sharer && (s.by === b.by || steers(w, b, s.by))) b.sharer = sharer;
+    if (b && !b.archived && (s.by === b.by || steers(w, b, s.by))) b.sharer = cleanSharer(s.body.sharer);
   }
 
   for (const f of [...(r.flips ?? [])].sort(byTime)) {
