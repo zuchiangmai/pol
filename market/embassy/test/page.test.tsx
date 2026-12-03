@@ -344,6 +344,12 @@ test("第三方服务 supports multi-field OAuth apps and custom OpenAI-compatib
   await click(open.querySelector("[data-yes]"));
   expect(asked).toEqual(['setProviderCredentials ins {"appId":"1234","appSecret":"s3cret"}']);
 
+  await click(box.querySelector('[data-config-provider="ins"]'));
+  open = await sheet();
+  await fill("configId", "cfg-unified-88");
+  await click(open.querySelector("[data-yes]"));
+  expect(asked.at(-1)).toBe('setProviderCredentials ins {"configId":"cfg-unified-88"}');
+
   await click(box.querySelector('[data-config-provider="x"]'));
   open = await sheet();
   await click(open.querySelector("[data-clear]"));

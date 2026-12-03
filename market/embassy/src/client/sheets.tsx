@@ -463,6 +463,23 @@ function AppKeySheet(s: SheetProps & { readonly platform: string; readonly state
   const { busy, err, say, yes } = useYes(close);
   const go = async (): Promise<void> => {
     const got = parts.map(([key]) => [key, (values[key] ?? "").trim()] as const);
+    if (s.platform === "ins") {
+      const nonEmpty = got.filter(([, v]) => v !== "");
+      if (nonEmpty.length === 0) return say(t("请先粘贴密钥"));
+      const map = new Map(got);
+      const existing = s.state.apps?.ins ?? [];
+      const hadId = existing.some((k) => k.name === "appId" && k.set);
+      const hadSecret = existing.some((k) => k.name === "appSecret" && k.set);
+      if (
+        ((map.get("appId") ?? "") !== "" && (map.get("appSecret") ?? "") === "" && !hadSecret) ||
+        ((map.get("appSecret") ?? "") !== "" && (map.get("appId") ?? "") === "" && !hadId)
+      ) {
+        return say(t("请先粘贴密钥"));
+      }
+      if (nonEmpty.some(([, v]) => /^https?:/i.test(v))) return say(t("密钥格式与 {name} 不符", { name }));
+      await yes(() => props.setAppKeys(s.platform, Object.fromEntries(nonEmpty)))();
+      return;
+    }
     if (got.some(([, v]) => !v)) return say(t("请先粘贴密钥"));
     if (got.some(([, v]) => /^https?:/i.test(v))) return say(t("密钥格式与 {name} 不符", { name }));
     await yes(() => props.setAppKeys(s.platform, Object.fromEntries(got)))();

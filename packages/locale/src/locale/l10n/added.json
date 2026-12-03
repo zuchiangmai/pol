@@ -2788,6 +2788,21 @@
       "en": "App secret"
     },
     {
+      "s": "统一登录配置编号 (Config ID)",
+      "ctx": "Instagram 统一登录在 Meta 开发者后台生成的配置编号（Config ID）",
+      "en": "Unified Login Config ID"
+    },
+    {
+      "s": "应用编号（留空复用 Facebook）",
+      "ctx": "Instagram 应用的编号（App ID），留空时复用 Facebook 的应用编号",
+      "en": "App ID (leave empty to reuse Facebook)"
+    },
+    {
+      "s": "应用密钥（留空复用 Facebook）",
+      "ctx": "Instagram 应用的密钥（App Secret），留空时复用 Facebook 的应用密钥",
+      "en": "App secret (leave empty to reuse Facebook)"
+    },
+    {
       "s": "关闭本城",
       "en": "Close This City"
     },

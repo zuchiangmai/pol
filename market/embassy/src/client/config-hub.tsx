@@ -72,7 +72,23 @@ function buildFallbackConfig(
       };
     }
     if (legacyApp) {
-      const allSet = legacyApp.length > 0 && legacyApp.every((a) => a.set);
+      const hasField = (list: readonly EmbassyAppKey[] | undefined, fieldName: string): boolean =>
+        list?.some((a) => a.name === fieldName && a.set) === true;
+      const allSet =
+        meta.id === "ins"
+          ? (() => {
+              const hasCfg = hasField(legacyApp, "configId");
+              const hasOwnId = hasField(legacyApp, "appId");
+              const hasOwnSecret = hasField(legacyApp, "appSecret");
+              const hasOwnPair = hasOwnId && hasOwnSecret;
+              if (hasCfg) {
+                if (hasOwnPair) return true;
+                if (hasOwnId || hasOwnSecret) return false;
+                return hasField(apps.fb, "appId") && hasField(apps.fb, "appSecret");
+              }
+              return hasOwnPair;
+            })()
+          : legacyApp.length > 0 && legacyApp.every((a) => a.set);
       const from: "city" | "host" | "" = legacyApp.some((a) => a.from === "city")
         ? "city"
         : legacyApp.some((a) => a.from === "host")
@@ -725,6 +741,28 @@ export function ProviderKeySheet({
 
   const onSave = async (): Promise<void> => {
     const entries = provider.fields.map((f) => [f.name, (values[f.name] ?? "").trim()] as const);
+    const byName = new Map(entries);
+    if (provider.id === "ins") {
+      const nonEmpty = entries.filter(([, v]) => v !== "");
+      if (nonEmpty.length === 0) {
+        setErr(t("请先粘贴密钥"));
+        return;
+      }
+      const typedAppId = byName.get("appId") ?? "";
+      const typedAppSecret = byName.get("appSecret") ?? "";
+      const hadAppId = provider.fields.some((f) => f.name === "appId" && f.set);
+      const hadAppSecret = provider.fields.some((f) => f.name === "appSecret" && f.set);
+      if ((typedAppId !== "" && typedAppSecret === "" && !hadAppSecret) || (typedAppSecret !== "" && typedAppId === "" && !hadAppId)) {
+        setErr(t("请先粘贴密钥"));
+        return;
+      }
+      if (nonEmpty.some(([, v]) => /^https?:/i.test(v))) {
+        setErr(t("密钥格式与 {name} 不符", { name: provider.label }));
+        return;
+      }
+      await persist(Object.fromEntries(nonEmpty));
+      return;
+    }
     if (entries.some(([, v]) => !v)) {
       setErr(t("请先粘贴密钥"));
       return;

@@ -150,8 +150,43 @@ test("Instagram takes OAuth only once both of its credentials are set", async ()
   await s.ins.call("key", { name: "appSecret", key: "ins-secret" }, s.as(ADA));
   expect(await s.ins.call("state", {}, s.as(BOB))).toMatchObject({ authKind: "oauth" });
   const auth = await s.ins.call("auth", {}, s.as(BOB));
-  expect(new URL(String(auth.url)).searchParams.get("client_id")).toBe("ins-app");
+  const url = new URL(String(auth.url));
+  expect(url.origin + url.pathname).toBe("https://www.instagram.com/oauth/authorize");
+  expect(url.searchParams.get("client_id")).toBe("ins-app");
   expect(JSON.stringify(auth)).not.toContain("ins-secret");
+  noSecret(await s.ins.call("keys", {}, s.as(ADA)));
+});
+
+test("Instagram Unified login reuses Facebook Meta app credentials when configId is set alone, or uses its own app pair", async () => {
+  const s = setup();
+  await s.ins.call("key", { name: "configId", key: "cfg-unified-1" }, s.as(ADA));
+  expect(await s.ins.call("state", {}, s.as(BOB))).toMatchObject({ authKind: "password" });
+
+  await s.fb.call("key", { name: "appId", key: "fb-app" }, s.as(ADA));
+  await s.fb.call("key", { name: "appSecret", key: "fb-secret" }, s.as(ADA));
+  expect(await s.ins.call("state", {}, s.as(BOB))).toMatchObject({ authKind: "oauth" });
+
+  const shared = await s.ins.call("auth", {}, s.as(BOB));
+  const sharedUrl = new URL(String(shared.url));
+  expect(sharedUrl.origin + sharedUrl.pathname).toBe("https://www.facebook.com/v21.0/dialog/oauth");
+  expect(sharedUrl.searchParams.get("client_id")).toBe("fb-app");
+  expect(sharedUrl.searchParams.get("config_id")).toBe("cfg-unified-1");
+  expect(sharedUrl.searchParams.get("response_type")).toBe("code");
+  expect(sharedUrl.searchParams.get("override_default_response_type")).toBe("true");
+  expect(sharedUrl.searchParams.get("scope")).toBeNull();
+  expect(JSON.stringify(shared)).not.toContain("fb-secret");
+
+  await s.ins.call("key", { name: "appId", key: "ins-app" }, s.as(ADA));
+  expect(await s.ins.call("state", {}, s.as(BOB))).toMatchObject({ authKind: "password" });
+
+  await s.ins.call("key", { name: "appSecret", key: "ins-secret" }, s.as(ADA));
+  expect(await s.ins.call("state", {}, s.as(BOB))).toMatchObject({ authKind: "oauth" });
+  const own = await s.ins.call("auth", {}, s.as(BOB));
+  const ownUrl = new URL(String(own.url));
+  expect(ownUrl.origin + ownUrl.pathname).toBe("https://www.facebook.com/v21.0/dialog/oauth");
+  expect(ownUrl.searchParams.get("client_id")).toBe("ins-app");
+  expect(ownUrl.searchParams.get("config_id")).toBe("cfg-unified-1");
+  expect(JSON.stringify(own)).not.toContain("ins-secret");
   noSecret(await s.ins.call("keys", {}, s.as(ADA)));
 });
 

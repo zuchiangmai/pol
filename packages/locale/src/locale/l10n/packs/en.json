@@ -2709,7 +2709,10 @@
   "1m14az8i6fd": "Only coordinators can edit model routing",
   "27vdvaemk11": "This host does not provide the unified configuration service",
   "1toib9eydy4": "Only coordinators can configure custom endpoints",
-  "0uaox7wjmvk": "Only coordinators can remove custom endpoints"
+  "0uaox7wjmvk": "Only coordinators can remove custom endpoints",
+  "1ulyibmq8c9": "Unified Login Config ID",
+  "0juxkw3s6s2": "App ID (leave empty to reuse Facebook)",
+  "163ygv7772x": "App secret (leave empty to reuse Facebook)"
  },
  "events": {
   "07gw0opedvi": "Thoughts, likes and the room’s views",
