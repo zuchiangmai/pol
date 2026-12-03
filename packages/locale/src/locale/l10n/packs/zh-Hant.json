@@ -5337,7 +5337,14 @@
   "1hmcoh7yz1f": "請你幫我解讀下這份化驗單。",
   "0ntncbk4x26": "回答來自你的記錄，不能代替醫生。",
   "0ycdr03l1qb": "幫你理解你的身體數據",
-  "23qzmhyln1b": "key 已通過驗證，但沒能存進這臺設備：{why}"
+  "23qzmhyln1b": "key 已通過驗證，但沒能存進這臺設備：{why}",
+  "0iaj3tip8f7": "拍照識別",
+  "1xb9k3aa32o": "{date}的報告",
+  "0jce5ogwdze": "正在讀取原文…",
+  "19nl6x5c7d7": "這份報告已不在你的記錄裡。",
+  "0x8f9emtmjj": "還有 {n} 行",
+  "0pstw9yk9hr": "來源 {n}",
+  "176u61kjg85": "查看原因"
  },
  "health-desk": {
   "04d632azv6i": "{device} · {time}",

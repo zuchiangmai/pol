@@ -5685,7 +5685,14 @@
   "1hmcoh7yz1f": "Please help me read this lab report.",
   "0ntncbk4x26": "Answers come from your records and can't replace a doctor.",
   "0ycdr03l1qb": "Helps you understand your body's data",
-  "23qzmhyln1b": "The key passed verification but couldn't be stored on this device: {why}"
+  "23qzmhyln1b": "The key passed verification but couldn't be stored on this device: {why}",
+  "0iaj3tip8f7": "Photo scan",
+  "1xb9k3aa32o": "Report of {date}",
+  "0jce5ogwdze": "Reading the report…",
+  "19nl6x5c7d7": "This report is no longer in your records.",
+  "0x8f9emtmjj": "{n} more lines",
+  "0pstw9yk9hr": "Source {n}",
+  "176u61kjg85": "See why"
  },
  "health-desk": {
   "1mcwbwn38tr": "Health desk",
