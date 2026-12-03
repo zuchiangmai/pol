@@ -8,11 +8,36 @@ import { CityServiceHub, cityKeys, followKey, isWho, KeyState, operatedCity, rea
 import { Cid, decode, hasRole, heldAt, type Json, resolvePath, toJson, type Value, type ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
 import { description } from "./contract.ts";
-import { LedgerBook, nextUtcMidnightMs } from "./ledger.ts";
-import { activeGrantMicrosFor, type ZutalkProviderOptions, type ZutalkServiceConfig, zutalkProvider } from "./provider.ts";
+import {
+  type ActiveGrantPurse,
+  type AsyncChargeReceipt,
+  type BalanceReport,
+  type CityOverviewReport,
+  type GrantBalanceView,
+  LedgerBook,
+  nextUtcMidnightMs,
+  nextUtcMonthMs,
+  type RecipientUsageView,
+} from "./ledger.ts";
+import {
+  activeGrantMicrosFor,
+  collectActiveGrants,
+  type ZutalkProviderOptions,
+  type ZutalkServiceConfig,
+  zutalkProvider,
+} from "./provider.ts";
 
-export type { ZutalkProviderOptions, ZutalkServiceConfig };
-export { activeGrantMicrosFor, description, LedgerBook, nextUtcMidnightMs, zutalkProvider };
+export type {
+  ActiveGrantPurse,
+  AsyncChargeReceipt,
+  BalanceReport,
+  CityOverviewReport,
+  GrantBalanceView,
+  RecipientUsageView,
+  ZutalkProviderOptions,
+  ZutalkServiceConfig,
+};
+export { activeGrantMicrosFor, collectActiveGrants, description, LedgerBook, nextUtcMidnightMs, nextUtcMonthMs, zutalkProvider };
 
 export const name = "zutalk";
 export const inject = ["svc", "cities", "records"];
@@ -52,8 +77,8 @@ export const Config = fields<Config>({
   aiModel: field.string("deepseek-flash"),
   aiKeyEnv: field.string("DEEPSEEK_API_KEY"),
   microsPerSecond: field.integer(1, 10_000, 50),
-  residentDailyMicros: field.integer(0, 100_000_000, 720_000),
-  asyncSliceMicros: field.integer(0, 10_000_000, 15_000),
+  residentMonthlyMicros: field.integer(0, 500_000_000, 3_600_000),
+  asyncMicrosPerSecond: field.integer(1, 10_000, 28),
   sonioxPerDay: field.integer(0, 100_000, 40),
   citySonioxPerDay: field.integer(0, 1_000_000, 400),
   aiPerDay: field.integer(0, 100_000, 60),
