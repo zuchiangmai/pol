@@ -15,6 +15,7 @@ vi.hoisted(() => {
 
 const { answered, draw, faceOf, settle, unmount } = await import("./screens/draw.tsx");
 type Shape = import("./screens/draw.tsx").Shape;
+const { EmbassyChannels } = await import("../src/client/embassy.tsx");
 const { SolaPage } = await import("../src/client/page.tsx");
 const { NewLine, PlaceVenue, ReviewRows, RowTag, TodayRows } = await import("../src/client/parts.tsx");
 const { EventOut, EventPromote } = await import("../src/client/promote.tsx");
@@ -40,6 +41,7 @@ const C = <P,>(c: FunctionComponent<P>): FunctionComponent<never> => c as unknow
 const part = (c: FunctionComponent<never>, props: Record<string, unknown>, shape: Shape = {}) => draw(c, faceOf(shape), props);
 const section = (place: string, item = "", shape: Shape = {}) =>
   part(C(Section), { sub: "sola", place, city: data.CITY.id, base: `/curate/${data.CITY.id}`, item }, shape);
+const embassy = (shape: Shape = {}) => part(C(EmbassyChannels), { sub: data.CITY.id, city: data.CITY.id, base: "/embassy" }, shape);
 const page = (board: SolaBoard) => draw(C(SolaPage), faceOf({}, board), { sub: "" });
 
 const BOARD: SolaBoardRead = {
@@ -57,6 +59,10 @@ const failed: SolaStatus = {
 const sent: SolaStatus = {
   ...data.STATUS,
   events: { [data.TALK]: { state: "sent", id: "6", url: "https://sola.day/event/detail/6", at: data.NOW - 60_000 } },
+};
+const walletStatus: SolaStatus = {
+  ...data.STATUS,
+  account: { id: "9", name: "pol-7e5f4552", address: "0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf" },
 };
 
 const html = (box: HTMLElement): string => lines(box.innerHTML);
@@ -96,14 +102,13 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   "today-broken": async () => html(await part(C(TodayRows), { sub: data.CITY.id }, { status: { ...data.STATUS, broken: true } })),
   nav: async () => html(await section("nav")),
   tab: async () => html(await section("tab")),
-  "pane-unbound": async () => html(await section("pane", "", { bound: false, status: null })),
-  "pane-held": async () => html(await section("pane", "", { bound: false })),
-  "pane-curator": async () => html(await section("pane", "", { me: data.ADA, bound: false, status: null })),
+  "pane-unbound": async () => html(await section("pane", "", { bound: false, follows: [], status: null })),
+  "pane-curator": async () => html(await section("pane", "", { me: data.ADA, bound: false, follows: [], status: null })),
   "pane-sent": async () => html(await section("pane")),
   "pane-broken": async () => html(await section("pane", "", { status: { ...data.STATUS, broken: true } })),
   "pane-in": async () => html(await section("pane", "in")),
-  "pane-who": async () => html(await section("pane", "who")),
-  "pane-who-curator": async () => html(await section("pane", "who", { me: data.ADA })),
+  "embassy-channels": async () => html(await embassy({ status: walletStatus, spaces: [{ id: "sp-1", name: "Hall A" }] })),
+  "embassy-unbound": async () => html(await embassy({ bound: false, status: null })),
 };
 
 for (const [name, drawn] of Object.entries(SCREENS)) {
@@ -140,40 +145,32 @@ const type = async (input: HTMLInputElement, text: string): Promise<void> => {
 };
 
 const SHEETS: Readonly<Record<string, () => Promise<void>>> = {
-  "connect-sheet": async () => {
-    await click(await section("pane", "", { bound: false, status: null }), ".sl-coord button", "连接");
-  },
-  "code-sheet": async () => {
-    await click(await section("pane", "", { bound: false, status: null }), ".sl-coord button", "连接");
-    await type(document.querySelector(".ui-sheet input[type=email]") as HTMLInputElement, "city@example.org");
-    await click(document, ".ui-sheet button", "发送验证码");
-  },
   "group-sheet": async () => {
-    await click(await section("pane"), ".sl-coord button", "更换组");
+    await click(await embassy(), "[data-sola-regroup]", "更换组");
   },
   "group-sheet-search": async () => {
-    await click(await section("pane"), ".sl-coord button", "更换组");
+    await click(await embassy(), "[data-sola-regroup]", "更换组");
     await type(document.querySelector(".ui-sheet input[type=search]") as HTMLInputElement, "our");
     await act(async () => new Promise((resolve) => setTimeout(resolve, 350)));
     await settle();
   },
   "unbind-sheet": async () => {
-    await click(await section("pane"), ".sl-coord button", "断开");
+    await click(await embassy(), "[data-sola-unbind]", "断开");
   },
   "follow-sheet": async () => {
-    await click(await section("pane", "in"), ".sl-pull h3 button", "订阅");
+    await click(await embassy(), '[data-sola-embassy="follows"] h3 button', "订阅");
   },
   "resident-sheet": async () => {
-    await click(await section("pane", "who"), ".sl-accts button", "对应居民");
+    await click(await embassy(), ".sl-accts button", "对应居民");
   },
   "auto-sheet": async () => {
-    await click(await section("pane", "in"), ".sl-follow:nth-of-type(2) .sl-switch");
+    await click(await embassy(), ".sl-follow:nth-of-type(2) .sl-switch");
   },
   "auto-sheet-on": async () => {
-    await click(await section("pane", "in"), ".sl-follow:nth-of-type(1) button", "设置");
+    await click(await embassy(), ".sl-follow:nth-of-type(1) button", "设置");
   },
   "stop-sheet": async () => {
-    await click(await section("pane", "in"), ".sl-follow:nth-of-type(1) .sl-switch");
+    await click(await embassy(), ".sl-follow:nth-of-type(1) .sl-switch");
   },
 };
 

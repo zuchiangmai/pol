@@ -477,7 +477,10 @@
   "1ryeavciivm": "暫無訂閲的組",
   "1iar3jmvi6i": "訂閲",
   "2aotpm2j9cp": "Social Layer 羣組鏈接不正確",
-  "1efj3ulhth2": "本場未開啓 Social Layer"
+  "1efj3ulhth2": "本場未開啓 Social Layer",
+  "20rs0cv7jyd": "請在 sola.day 將 @{name} 加入目標羣組的管理員名單；主機持有專用密鑰並在後台自動續簽憑證。",
+  "20y7o90dq11": "主機生成一把專用以太坊密鑰並在 Social Layer 自動建號，加入羣組管理員後永久自動續簽。",
+  "2dec3lz4efh": "尚未綁定發送羣組"
  },
  "stt": {
   "0b5iuyssh92": "轉寫未啓用（{status}）"

@@ -64,6 +64,7 @@ function modelOf() {
     autoOff: note("autoOff"),
     linkAccount: note("linkAccount"),
     unlinkAccount: note("unlinkAccount"),
+    connectWallet: note("connectWallet", { account: null }),
     requestCode: note("requestCode"),
     login: note("login", { account: null }),
     logout: note("logout"),
@@ -123,9 +124,9 @@ const PLACES = [
   "events.new",
   "curate.review",
   "curate.row",
-  "curate.place",
   "curate.section",
   "embassy.today",
+  "embassy.channels",
 ];
 
 function TestSolaOwner({ renderSlot }: { readonly renderSlot: (name: string, owner: object) => ReactNode }): ReactNode {
@@ -134,6 +135,7 @@ function TestSolaOwner({ renderSlot }: { readonly renderSlot: (name: string, own
     { className: "owner" },
     renderSlot("events.promote", { sub: data.TALK, surface: "prepare" }),
     renderSlot("embassy.today", { sub: data.CITY.id }),
+    renderSlot("embassy.channels", { sub: data.CITY.id, city: data.CITY.id, base: "/embassy" }),
   );
 }
 

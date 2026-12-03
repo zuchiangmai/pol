@@ -9749,6 +9749,74 @@
   ],
   "sola": [
     {
+      "s": "机器账号 @{name} 已就绪",
+      "en": "Machine account @{name} is ready"
+    },
+    {
+      "s": "自动续签中",
+      "en": "Auto-renewing"
+    },
+    {
+      "s": "已复制账号名",
+      "en": "Copied handle"
+    },
+    {
+      "s": "复制账号名",
+      "en": "Copy Handle"
+    },
+    {
+      "s": "已复制钱包地址",
+      "en": "Copied wallet address"
+    },
+    {
+      "s": "复制钱包地址",
+      "en": "Copy Wallet"
+    },
+    {
+      "s": "请在 sola.day 将 @{name} 加入目标群组的管理员名单；主机持有专用密钥并在后台自动续签凭证。",
+      "en": "Add @{name} as a manager of your target group on sola.day. This server holds its dedicated key and renews sign-in automatically."
+    },
+    {
+      "s": "切换为机器账号",
+      "en": "Switch to Machine Account"
+    },
+    {
+      "s": "本城专用机器账号",
+      "en": "Dedicated Machine Account"
+    },
+    {
+      "s": "当前为旧版 30 天邮箱凭证（{name}），生成专用密钥账号后可自动续签。",
+      "en": "Currently using a legacy 30-day email login ({name}). Generate a dedicated wallet account to renew automatically."
+    },
+    {
+      "s": "主机生成一把专用以太坊密钥并在 Social Layer 自动建号，加入群组管理员后永久自动续签。",
+      "en": "Generates a dedicated Ethereum key on this server and creates a Social Layer account that renews automatically once added as a group manager."
+    },
+    {
+      "s": "生成机器账号",
+      "en": "Generate Machine Account"
+    },
+    {
+      "s": "尚未绑定发送群组",
+      "en": "No target group selected yet"
+    },
+    {
+      "s": "发送规则与场地映射",
+      "en": "Posting Rules & Venue Mapping"
+    },
+    {
+      "s": "默认类型",
+      "en": "Default Kind"
+    },
+    {
+      "s": "前往配置",
+      "en": "Configure"
+    },
+    {
+      "s": "前往大使馆配置",
+      "en": "Configure in Embassy"
+    },
+    {
       "s": "仅协调者和策展人可设置发送",
       "en": "Only coordinators and curators can choose what’s posted."
     },

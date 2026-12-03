@@ -173,8 +173,16 @@ test("the overview draws what another app puts into embassy.today, given the cit
   places.inject("embassy.apps", () =>
     places.register({ name: "embassy.apps", id: "list" }, ({ sub }: { sub: string }) => createElement("p", { className: "apps-row" }, sub)),
   );
+  places.inject("embassy.channels", () =>
+    places.register({ name: "embassy.channels", id: "sola" }, ({ city }: { city: string }) =>
+      createElement("p", { className: "channels-row" }, city),
+    ),
+  );
   frame.open("embassy", `${data.CITY}/apps`);
   await vi.waitFor(() => expect(box.querySelector(".em-set .apps-row")?.textContent).toBe("apps"), { timeout: 5000 });
+  frame.open("embassy", `${data.CITY}/channels`);
+  await vi.waitFor(() => expect(box.querySelector(".channels-row")?.textContent).toBe(data.CITY), { timeout: 5000 });
   await app.dispose();
   await vi.waitFor(() => expect(box.querySelector(".slot-row")).toBeNull());
+  expect(box.querySelector(".channels-row")).toBeNull();
 });

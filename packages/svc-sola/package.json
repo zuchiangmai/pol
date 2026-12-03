@@ -8,6 +8,8 @@
     ".": "./src/sola.ts"
   },
   "dependencies": {
+    "@noble/curves": "2.4.0",
+    "@noble/hashes": "2.4.0",
     "@pol/boot": "*",
     "@pol/contract": "*",
     "@pol/host": "*",

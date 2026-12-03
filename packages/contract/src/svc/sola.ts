@@ -3,7 +3,11 @@ import { type FieldShape, service } from "@pol/zu";
 const ACCOUNT = {
   type: "map",
   req: ["id", "name"],
-  fields: { id: { type: "string" }, name: { type: "string" } },
+  fields: {
+    id: { type: "string" },
+    name: { type: "string" },
+    address: { type: "string", doc: "The city's dedicated Ethereum address on Social Layer, when wallet-managed." },
+  },
 } as const satisfies FieldShape;
 
 const EVENT_OUT = {
@@ -35,6 +39,12 @@ export const description = service({
     state: {
       doc: "Whether the city is signed in to Social Layer, and as whom.",
       ret: { type: "map", req: ["on", "broken"], fields: { on: { type: "boolean" }, broken: { type: "boolean" }, account: ACCOUNT } },
+    },
+    connect: {
+      doc: "Creates or renews the city's dedicated Ethereum wallet account on Social Layer via SIWE. For coordinators.",
+      args: { type: "map", fields: {} },
+      ret: { type: "map", req: ["account"], fields: { account: ACCOUNT } },
+      errs: REFUSED,
     },
     code: {
       doc: "Asks Social Layer to send a sign-in code to an email. For coordinators.",

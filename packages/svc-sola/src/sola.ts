@@ -5,9 +5,10 @@ import type {} from "@pol/host";
 import { type Provider, provider, SvcFailure, ward } from "@pol/svc-kit";
 import { heldAt, type ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
+import { buildSiweMessage, defaultWalletHandle, generateWalletKey, jwtExpMs, signSiweMessage, walletAddress } from "./siwe.ts";
 import { currentRecords, fileIntakeStore, intake, type SolaReader } from "./sola-intake.ts";
 
-export { currentRecords };
+export { buildSiweMessage, currentRecords, defaultWalletHandle, generateWalletKey, jwtExpMs, signSiweMessage, walletAddress };
 
 import {
   type Account,
@@ -94,6 +95,9 @@ export interface SolaEvent {
 export interface SolaApi {
   requestCode(email: string): Promise<void>;
   verifyCode(email: string, code: string): Promise<{ token: string; account: Account }>;
+  nonce?(): Promise<string>;
+  verifyWallet?(message: string, signature: string): Promise<{ token: string; account: Account }>;
+  ensureHandle?(token: string, handle: string, nickname: string): Promise<Account | undefined>;
   create(
     token: string,
     event: Record<string, unknown>,
@@ -190,6 +194,31 @@ export function solaApi(base: string, web: string, timeoutMs: number, fetcher: t
       const user = asObject(j?.user);
       return { token, account: { id: str(user?.id), name: str(user?.name) || str(user?.email) } };
     },
+    async nonce() {
+      const j = asObject(data(await call("GET", "/auth/nonce")));
+      const nonce = str(j?.nonce);
+      if (!nonce) throw new ProviderError(P, 502, "no nonce");
+      return nonce;
+    },
+    async verifyWallet(message, signature) {
+      const j = asObject(data(await call("POST", "/auth/verify_wallet", { message, signature })));
+      const token = str(j?.token);
+      if (!token) throw new ProviderError(P, 502, "no token");
+      const user = asObject(j?.user);
+      return { token, account: { id: str(user?.id), name: str(user?.name) } };
+    },
+    async ensureHandle(token, handle, nickname) {
+      try {
+        const j = asObject(data(await call("PATCH", "/users/me", { user: { name: handle, nickname } }, token)));
+        const user = asObject(j?.user) ?? j;
+        const id = str(user?.id);
+        const name = str(user?.name);
+        return id && name ? { id, name } : undefined;
+      } catch (err) {
+        if (err instanceof ProviderError) return undefined;
+        throw err;
+      }
+    },
     async create(token, event, roles) {
       return written(await call("POST", "/events", { event, ...(roles && roles.length > 0 ? { event_roles: roles } : {}) }, token));
     },
@@ -233,6 +262,7 @@ const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
 const CODE = /^\w{4,12}$/;
 const GROUP = /^[\w.:-]{1,80}$/;
 const IMAGE = /^https:\/\/datastore\.sola\.day\/[^\s\\"'<>]{1,470}$/;
+const RENEW_BEFORE_MS = 5 * 86_400_000;
 
 export interface SolaOptions {
   config: Config;
@@ -240,6 +270,19 @@ export interface SolaOptions {
   credentials: CredentialStore;
   is(asker: string | undefined, who: Who): boolean;
   now?: () => number;
+  generateKey?: () => string;
+  cityLabel?: () => string;
+}
+
+function isTokenExpired(c: Credentials, tNow: number): boolean {
+  const exp = c.exp ?? jwtExpMs(c.token);
+  return exp !== undefined && exp <= tNow;
+}
+
+function needsWalletRenewal(c: Credentials, tNow: number): boolean {
+  if (c.broken || !c.token) return true;
+  const exp = c.exp ?? jwtExpMs(c.token);
+  return exp !== undefined && exp - tNow <= RENEW_BEFORE_MS;
 }
 
 function failure(err: unknown, onRefusedToken?: () => void): SvcFailure {
@@ -285,16 +328,86 @@ export function solaEvent(input: ValueMap, group: string | undefined, placeId?: 
 }
 
 /** The sola service as a provider for zu-svc. */
-export function solaProvider(opts: SolaOptions): Provider {
+export function solaProvider(opts: SolaOptions): Provider & { readonly renewIfDue: () => Promise<void> } {
   const { config, api, credentials, is } = opts;
   const now = opts.now ?? Date.now;
+  const makeKey = opts.generateKey ?? generateWalletKey;
   const placeIds = new Map<string, string>();
-  const token = (): string => {
+  let renewing: Promise<Credentials> | undefined;
+
+  const signInWallet = (walletKey: string): Promise<Credentials> => {
+    if (renewing) return renewing;
+    const run = (async (): Promise<Credentials> => {
+      if (!api.nonce || !api.verifyWallet) throw new SvcFailure("busy", "Social Layer wallet sign-in is unavailable");
+      const address = walletAddress(walletKey);
+      const webUrl = new URL(config.web);
+      const nonce = await api.nonce();
+      const at = now();
+      const message = buildSiweMessage({
+        domain: webUrl.host,
+        origin: webUrl.origin,
+        address,
+        nonce,
+        issuedAt: iso(at),
+      });
+      const signature = signSiweMessage(message, walletKey);
+      const verified = await api.verifyWallet(message, signature);
+      let name = verified.account.name.trim();
+      if (!name) {
+        const handle = defaultWalletHandle(address);
+        const label = opts.cityLabel?.().trim() || "";
+        const nickname = label ? `${label} · Pol` : `Pol ${address.slice(2, 8)}`;
+        const named = api.ensureHandle ? await api.ensureHandle(verified.token, handle, nickname) : undefined;
+        name = named?.name || handle;
+      }
+      const exp = jwtExpMs(verified.token);
+      const next: Credentials = {
+        token: verified.token,
+        account: { id: verified.account.id, name, address },
+        at,
+        broken: false,
+        walletKey,
+        ...(exp !== undefined ? { exp } : {}),
+      };
+      credentials.write(next);
+      return next;
+    })().finally(() => {
+      if (renewing === run) renewing = undefined;
+    });
+    renewing = run;
+    return run;
+  };
+
+  const activeToken = async (forceRenew = false): Promise<string> => {
     const c = credentials.read();
     if (!c) throw new SvcFailure("busy", "the city is not signed in to Social Layer; a coordinator signs in");
-    if (c.broken) throw new SvcFailure("busy", "Social Layer refused the city's sign-in; a coordinator signs in again");
+    if (c.walletKey) {
+      if (forceRenew || needsWalletRenewal(c, now())) {
+        const fresh = await signInWallet(c.walletKey);
+        return fresh.token;
+      }
+      return c.token;
+    }
+    if (c.broken || isTokenExpired(c, now())) {
+      if (!c.broken) credentials.write({ ...c, broken: true });
+      throw new SvcFailure("busy", "Social Layer refused the city's sign-in; a coordinator signs in again");
+    }
     return c.token;
   };
+
+  const withToken = async <T>(work: (token: string) => Promise<T>): Promise<T> => {
+    const first = await activeToken(false);
+    try {
+      return await work(first);
+    } catch (err) {
+      if (err instanceof ProviderError && err.status === 401 && credentials.read()?.walletKey) {
+        const second = await activeToken(true);
+        return await work(second);
+      }
+      throw err;
+    }
+  };
+
   const broken = () => {
     const c = credentials.read();
     if (c) credentials.write({ ...c, broken: true });
@@ -304,7 +417,19 @@ export function solaProvider(opts: SolaOptions): Provider {
     {
       async state() {
         const c = credentials.read();
-        return c ? { on: true, broken: c.broken, account: { ...c.account } } : { on: false, broken: false };
+        if (!c) return { on: false, broken: false };
+        if (c.walletKey) {
+          if (!c.broken && needsWalletRenewal(c, now())) void signInWallet(c.walletKey).catch(() => undefined);
+          return { on: true, broken: c.broken, account: { ...c.account } };
+        }
+        const dead = c.broken || isTokenExpired(c, now());
+        return { on: true, broken: dead, account: { ...c.account } };
+      },
+      async connect() {
+        const cur = credentials.read();
+        const walletKey = cur?.walletKey || makeKey();
+        const next = await signInWallet(walletKey);
+        return { account: { ...next.account } };
       },
       async code(input) {
         if (!EMAIL.test(input.email)) throw new SvcFailure("bad", "not an email");
@@ -315,7 +440,8 @@ export function solaProvider(opts: SolaOptions): Provider {
         if (!EMAIL.test(input.email)) throw new SvcFailure("bad", "not an email");
         if (!CODE.test(input.code)) throw new SvcFailure("bad", "not a code");
         const { token: t, account } = await api.verifyCode(input.email, input.code);
-        credentials.write({ token: t, account, at: now(), broken: false });
+        const exp = jwtExpMs(t);
+        credentials.write({ token: t, account, at: now(), broken: false, ...(exp !== undefined ? { exp } : {}) });
         return { account: { ...account } };
       },
       async logout() {
@@ -326,26 +452,27 @@ export function solaProvider(opts: SolaOptions): Provider {
         const group = input.group;
         if (!GROUP.test(group)) throw new SvcFailure("bad", "not a group id");
         const id = typeof input.id === "string" && input.id !== "" ? input.id : undefined;
-        const t = token();
         const venue = typeof input.event.venue === "string" && input.event.venue ? input.event.venue : "";
         const place = typeof input.event.place === "string" ? input.event.place.trim().slice(0, 120) : "";
-        let placeId = "";
-        if (!venue && place && api.place) {
-          const key = placeKey(place);
-          placeId = placeIds.get(key) ?? "";
-          if (!placeId) {
-            placeId = await api.place(t, place);
-            if (placeId) placeIds.set(key, placeId);
+        const done = await withToken(async (t) => {
+          let placeId = "";
+          if (!venue && place && api.place) {
+            const key = placeKey(place);
+            placeId = placeIds.get(key) ?? "";
+            if (!placeId) {
+              placeId = await api.place(t, place);
+              if (placeId) placeIds.set(key, placeId);
+            }
           }
-        }
-        const event = solaEvent(input.event, id === undefined ? group : undefined, placeId || undefined);
-        const host = typeof input.event.host === "string" ? input.event.host.trim().slice(0, 120) : "";
-        const roles = id === undefined && host ? [{ role: "custom_host", item_type: "User", display_name: host }] : undefined;
-        const done = id === undefined ? await api.create(t, event, roles) : await api.update(t, id, event);
+          const event = solaEvent(input.event, id === undefined ? group : undefined, placeId || undefined);
+          const host = typeof input.event.host === "string" ? input.event.host.trim().slice(0, 120) : "";
+          const roles = id === undefined && host ? [{ role: "custom_host", item_type: "User", display_name: host }] : undefined;
+          return id === undefined ? await api.create(t, event, roles) : await api.update(t, id, event);
+        });
         return { id: done.id, url: `${config.web.replace(/\/$/, "")}/event/detail/${done.id}`, status: done.status };
       },
       async cancel(input) {
-        await api.cancel(token(), input.id);
+        await withToken((t) => api.cancel(t, input.id));
         return {};
       },
       async pull(input) {
@@ -361,6 +488,7 @@ export function solaProvider(opts: SolaOptions): Provider {
     },
     (asker) => is(asker, config.who) || is(asker, "coordinator"),
     {
+      connect: ward(is, ["coordinator"]),
       code: ward(is, ["coordinator"]),
       login: ward(is, ["coordinator"]),
       logout: ward(is, ["coordinator"]),
@@ -371,6 +499,10 @@ export function solaProvider(opts: SolaOptions): Provider {
   );
   return {
     ...calls,
+    renewIfDue: async () => {
+      const c = credentials.read();
+      if (c?.walletKey && !c.broken && needsWalletRenewal(c, now())) await signInWallet(c.walletKey);
+    },
     call: (call, input, ctx) =>
       calls.call(call, input, ctx).catch((err: unknown) => {
         throw failure(err, call === "push" || call === "cancel" ? broken : undefined);
@@ -383,7 +515,14 @@ export function apply(ctx: Context, config: Config): void {
   const api = solaApi(config.base, config.web, config.timeoutMs);
   const folder = join(ctx.records.storage.root, "sola");
   const credentials = solaCredentials(ctx.records.storage.root, city);
-  ctx.svc.provide(city, solaProvider({ config, api, credentials, is: (asker, who) => isWho(ctx, city, asker, who) }));
+  const prov = solaProvider({
+    config,
+    api,
+    credentials,
+    is: (asker, who) => isWho(ctx, city, asker, who),
+    cityLabel: () => ctx.cities.card()?.name ?? "",
+  });
+  ctx.svc.provide(city, prov);
   if (!config.auto) return;
   const logger = ctx.logger("sola");
   const job = intake({
@@ -401,7 +540,15 @@ export function apply(ctx: Context, config: Config): void {
     records: (type) => currentRecords(ctx.records.storage, city, type),
     sign: (type, key, body) => ctx.cities.put(type, key, body),
     store: fileIntakeStore(folder, city),
-    broken: () => credentials.read()?.broken ?? false,
+    broken: () => {
+      const c = credentials.read();
+      if (!c) return false;
+      if (c.walletKey) {
+        if (!c.broken) void prov.renewIfDue().catch(() => undefined);
+        return c.broken;
+      }
+      return c.broken || isTokenExpired(c, Date.now());
+    },
     kept: (id) => (ctx.records.storage.existing(city)?.atPath("v02/record", id).length ?? 0) > 0,
     maxNew: config.maxNew,
     pullMs: config.pullMs,
