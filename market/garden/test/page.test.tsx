@@ -220,14 +220,25 @@ test("creator studio unifies Home, Write, and Style without dual-track header sw
   expect(box.querySelector(".gs-composer")).toBeNull();
   expect(box.textContent).toContain("清迈声音漫步");
 
+  expect(box.querySelector(".gs-grid")?.classList.contains("zen")).toBe(false);
+  await press(box, "收起侧边栏");
+  expect(box.querySelector(".gs-grid")?.classList.contains("zen")).toBe(true);
+  await press(box, "展开侧边栏");
+  expect(box.querySelector(".gs-grid")?.classList.contains("zen")).toBe(false);
+
   await press(box, "写新文章");
   expect(box.querySelector(".gs-writer-desk")).not.toBeNull();
   expect(box.querySelector(".gs-tiptap-surface .tiptap")).not.toBeNull();
+  await press(box, "收起侧边栏");
+  expect(box.querySelector(".gs-grid")?.classList.contains("zen")).toBe(true);
   await press(box, "预览读者视角");
   expect(box.querySelector(".gs-writer-desk .gs-site-iframe")).not.toBeNull();
   await press(box, "继续写字");
   await press(box, "返回主页预览");
   expect(box.querySelector(".gs-writer-desk")).toBeNull();
+  expect(box.querySelector(".gs-grid")?.classList.contains("zen")).toBe(true);
+  await press(box, "展开侧边栏");
+  expect(box.querySelector(".gs-grid")?.classList.contains("zen")).toBe(false);
 
   await press(box, "风格");
   expect(box.querySelector(".gs-composer")).not.toBeNull();

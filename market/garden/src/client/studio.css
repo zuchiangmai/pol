@@ -79,14 +79,42 @@
   display: none;
 }
 
-.gs-mod-tabs {
+.gs-mod-head {
   flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 10px 10px 12px;
+  border-bottom: 1px solid var(--ui-line);
+}
+
+.gs-mod-tabs {
+  flex: 1;
+  min-width: 0;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--ui-line);
   overflow: hidden;
+}
+
+.gs-collapse-btn {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: var(--ui-radius-full);
+  border: 1px solid var(--ui-line);
+  background: var(--ui-raised);
+  color: var(--ui-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.gs-collapse-btn:hover {
+  color: var(--ui-ink);
+  border-color: color-mix(in srgb, var(--ui-ink) 28%, transparent);
 }
 
 .gs-mod-tab {
@@ -810,6 +838,10 @@
   gap: 8px;
 }
 
+.gs-grid.zen .gs-canvas-stage {
+  max-width: 1080px;
+}
+
 .gs-canvas-bar {
   width: 100%;
   display: flex;
@@ -819,9 +851,20 @@
   padding: 0 2px;
 }
 
+.gs-canvas-left,
+.gs-writer-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
 .gs-canvas-hint {
   font-size: 12px;
   color: var(--ui-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .gs-canvas-tools {
@@ -1221,6 +1264,8 @@
 
   .gs-grid.drawer-open .gs-left-col {
     display: flex;
+    visibility: visible;
+    overflow: hidden;
     position: fixed;
     inset: 0;
     z-index: 70;

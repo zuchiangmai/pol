@@ -11490,6 +11490,14 @@
     {
       "s": "大尺度建筑感留白与纤细分割线，干净松弛",
       "en": "Generous architectural whitespace and fine hairline dividers"
+    },
+    {
+      "s": "收起侧边栏",
+      "en": "Hide Sidebar"
+    },
+    {
+      "s": "展开侧边栏",
+      "en": "Show Sidebar"
     }
   ],
   "clock": [

@@ -18,6 +18,8 @@ import {
   Home,
   Link2,
   MoreHorizontal,
+  PanelLeftClose,
+  PanelLeftOpen,
   PenLine,
   Plus,
   RotateCcw,
@@ -108,7 +110,6 @@ export function Studio({
     uiActions.setStudioTab(next);
     if (next !== "write") {
       uiActions.setActiveArticleId(null);
-      uiActions.setZenWriting(false);
     }
   };
 
@@ -721,7 +722,7 @@ export function Studio({
         }}
       />
 
-      <main className={`gs-grid${activeArticle && zen ? " zen" : ""}${drawerOpen ? " drawer-open" : ""}`}>
+      <main className={`gs-grid${zen ? " zen" : ""}${drawerOpen ? " drawer-open" : ""}`}>
         <section className="gs-left-col" aria-label={t("花园工作台")}>
           <div className="gs-drawer-head">
             <span>{t("编辑我的花园")}</span>
@@ -730,19 +731,30 @@ export function Studio({
             </button>
           </div>
 
-          <div className="gs-mod-tabs" role="tablist" aria-label={t("花园栏目")}>
-            <button type="button" role="tab" className="gs-mod-tab" aria-selected={tab === "home"} onClick={() => selectTab("home")}>
-              <Home size={13} aria-hidden="true" />
-              <span>{t("主页")}</span>
-            </button>
-            <button type="button" role="tab" className="gs-mod-tab" aria-selected={tab === "write"} onClick={() => selectTab("write")}>
-              <PenLine size={13} aria-hidden="true" />
-              <span>{t("写文章")}</span>
-              {studio.articles.length > 0 ? <span className="gs-tab-cnt">{studio.articles.length}</span> : null}
-            </button>
-            <button type="button" role="tab" className="gs-mod-tab" aria-selected={tab === "style"} onClick={() => selectTab("style")}>
-              <Sparkles size={13} aria-hidden="true" />
-              <span>{t("风格")}</span>
+          <div className="gs-mod-head">
+            <div className="gs-mod-tabs" role="tablist" aria-label={t("花园栏目")}>
+              <button type="button" role="tab" className="gs-mod-tab" aria-selected={tab === "home"} onClick={() => selectTab("home")}>
+                <Home size={13} aria-hidden="true" />
+                <span>{t("主页")}</span>
+              </button>
+              <button type="button" role="tab" className="gs-mod-tab" aria-selected={tab === "write"} onClick={() => selectTab("write")}>
+                <PenLine size={13} aria-hidden="true" />
+                <span>{t("写文章")}</span>
+                {studio.articles.length > 0 ? <span className="gs-tab-cnt">{studio.articles.length}</span> : null}
+              </button>
+              <button type="button" role="tab" className="gs-mod-tab" aria-selected={tab === "style"} onClick={() => selectTab("style")}>
+                <Sparkles size={13} aria-hidden="true" />
+                <span>{t("风格")}</span>
+              </button>
+            </div>
+            <button
+              type="button"
+              className="gs-collapse-btn gs-hide-mobile"
+              aria-label={t("收起侧边栏")}
+              title={t("收起侧边栏")}
+              onClick={() => setZen(true)}
+            >
+              <PanelLeftClose size={15} aria-hidden="true" />
             </button>
           </div>
 
@@ -1459,7 +1471,13 @@ export function Studio({
           <div className="gs-canvas-stage">
             {!activeArticle ? (
               <div className="gs-canvas-bar gs-hide-mobile">
-                <span className="gs-canvas-hint">{closed ? t("当前为只读预览") : t("点击页面上的文字可直接修改")}</span>
+                <div className="gs-canvas-left">
+                  <button type="button" className="gs-mini-btn" aria-expanded={!zen} onClick={() => setZen(!zen)}>
+                    {zen ? <PanelLeftOpen size={13} aria-hidden="true" /> : <PanelLeftClose size={13} aria-hidden="true" />}
+                    <span>{zen ? t("展开侧边栏") : t("收起侧边栏")}</span>
+                  </button>
+                  <span className="gs-canvas-hint">{closed ? t("当前为只读预览") : t("点击页面上的文字可直接修改")}</span>
+                </div>
                 <div className="gs-canvas-tools">
                   <fieldset className="gs-bar-seg" aria-label={t("预览尺寸")}>
                     <button type="button" aria-pressed={!phonePreview} onClick={() => setPhonePreview(false)}>
@@ -1507,7 +1525,6 @@ export function Studio({
                   onChange={(patch) => updateArticle(activeArticle.id, patch)}
                   onBack={() => {
                     setActiveArticleId(null);
-                    setZen(false);
                   }}
                   onToggleZen={() => setZen(!zen)}
                   onUploadImage={handleUploadInlineArticleImage}
