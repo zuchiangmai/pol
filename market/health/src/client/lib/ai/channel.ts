@@ -51,6 +51,7 @@ export interface Channel {
 const MAX_NODES = 3;
 const MIN_LEFT_MS = 5 * 60_000;
 const LAST_LEFT_MS = 30_000;
+const UNREACHED = /failed to fetch|fetch failed|timed out|networkerror|load failed|network request failed/i;
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 function nonceHex(): string {
@@ -79,6 +80,18 @@ function custodyInput(report: AttestationReport): Parameters<typeof custody>[0] 
     evidence: { event_log, key_custody: key_custody as Parameters<typeof custody>[0]["evidence"]["key_custody"] },
     workload_keyset: report.attestation.workload_keyset,
   };
+}
+
+/**
+ * Why a gateway stage did not pass: the network when its only shortfalls are checks that could not run or services
+ * that could not be reached (Intel's certificate service for id-1, Base RPC for id-5d), the stage itself otherwise.
+ */
+export function stageError(stage: "gateway" | "custody", checks: readonly Check[], line: string): ChannelError {
+  const bad = checks.filter((c) => c.status === "fail" || c.status === "skip");
+  const unreached = (c: Check) => c.status === "skip" || (c.id === "id-1" && UNREACHED.test(c.detail ?? ""));
+  if (bad.length && bad.every(unreached))
+    return new ChannelError("network", `could not be reached: ${bad.map((c) => c.detail ?? c.id).join("; ")}`, [...checks]);
+  return new ChannelError(stage, line, [...checks]);
 }
 
 /** The phala model nodes of one model that pass verification, and, when none do, what was found and why each was left out. */
@@ -176,8 +189,9 @@ export async function establish(
   const base = gw(["id-1", "id-2", "id-3", "id-4"]);
   tell(base);
   const composeHash = first.composeHash;
-  if (!composeHash || base.length !== 4 || base.some((c) => c.status !== "pass"))
-    throw new ChannelError("gateway", first.verdict.line, base);
+  if (!composeHash || base.length !== 4 || base.some((c) => c.status !== "pass")) {
+    throw stageError("gateway", base, first.verdict.line);
+  }
   step({ id: "attest", status: "pass", detail: `compose ${composeHash.slice(0, 16)}…` });
 
   step({ id: "custody", status: "run", detail: "Base mainnet" });
@@ -185,7 +199,7 @@ export async function establish(
   tell(held);
   step({ id: "custody", status: held.every((c) => c.status === "pass") ? "pass" : "fail" });
   if (held.some((c) => c.status !== "pass"))
-    throw new ChannelError("custody", "the gateway's key custody or authorization did not verify", [...base, ...held]);
+    throw stageError("custody", [...base, ...held], "the gateway's key custody or authorization did not verify");
 
   const bound = await reportTranscript(report, nonce, {
     online: true,
