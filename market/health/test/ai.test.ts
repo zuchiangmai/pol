@@ -490,6 +490,24 @@ describe("consultation tools and the turn loop (§7)", () => {
     expect(blocks.at(-1)).toEqual({ type: "end", reason: "done" });
   });
 
+  it("stopped while a tool runs, the turn calls the model no more", async () => {
+    const ctl = new AbortController();
+    const calls: CallRequest[] = [];
+    const db: ToolDb = { ...toolDb(), aiFindMetrics: async () => (ctl.abort(), []) };
+    const ai = {
+      call: async (req: CallRequest) => (
+        calls.push(req),
+        {
+          turn: turn({ toolCalls: [{ id: "c1", name: "query_health_indicators", args: JSON.stringify({ keywords: ["glucose"] }) }] }),
+          receipt: OK,
+        }
+      ),
+    };
+    const blocks = await runTurn({ ai, db, now: () => NOW }, [], "q", () => {}, ctl.signal);
+    expect(calls).toHaveLength(1);
+    expect(blocks.at(-1)).toEqual({ type: "end", reason: "cancelled" });
+  });
+
   it("a reply that fails verification ends the turn and keeps none of its text", async () => {
     const ai = { call: vi.fn(async () => Promise.reject(new AiError("e2ee", "receipt-3 failed"))) };
     const seen: string[] = [];

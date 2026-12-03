@@ -108,3 +108,18 @@ it("passes the worker's steps to the caller before the verified answer", async (
   expect(r.turn.content).toBe("ok");
   expect(seen.map((s) => s.id)).toEqual(["id-1", "receipt"]);
 });
+
+it("a call on a signal that was already stopped is cancelled without reaching the worker", async () => {
+  const posted: unknown[] = [];
+  const client = createAiClient(() => ({
+    postMessage(m) {
+      posted.push(m);
+    },
+    terminate() {},
+    listen() {},
+  }));
+  const ctl = new AbortController();
+  ctl.abort();
+  await expect(client.complete("k", { messages: [] }, { signal: ctl.signal })).rejects.toMatchObject({ code: "cancelled" });
+  expect(posted).toEqual([]);
+});

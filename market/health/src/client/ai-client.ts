@@ -75,6 +75,7 @@ export function createAiClient(spawn: () => AiWorkerLike = realWorker): AiClient
   };
   function call<T>(req: AiCall, pick: (e: AiEvent) => T | undefined, signal?: AbortSignal): Promise<T> {
     return new Promise<T>((ok, no) => {
+      if (signal?.aborted) return no(new AiError("cancelled"));
       const id = next++;
       const stop = () => worker?.postMessage({ op: "cancel", target: id, id: next++ });
       waiting.set(id, {
