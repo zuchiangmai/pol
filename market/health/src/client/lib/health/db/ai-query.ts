@@ -167,10 +167,9 @@ export function searchReports(db: Db, phrase: string, limit = 8): ReportHit[] {
     )[0];
     if (!imp) continue;
     const lines = r.text.split("\n");
-    const at = Math.max(
-      0,
-      lines.findIndex((l) => l.includes(q)),
-    );
+    const low = q.toLowerCase();
+    const at = lines.findIndex((l) => l.toLowerCase().includes(low));
+    if (at < 0) continue;
     out.push({
       import: imp.uid,
       name: imp.name,

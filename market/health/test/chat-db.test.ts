@@ -336,6 +336,7 @@ describe("patch 001: conversations and model keys", () => {
     expect(hit).toHaveLength(1);
     expect(hit[0]).toMatchObject({ line: 3, at: T });
     expect(searchReports(db, "葡萄糖")).toHaveLength(1);
+    expect(searchReports(db, "MMOL")).toMatchObject([{ line: 2 }]);
     expect(readReport(db, hit[0]?.import as string, 2, 1)).toMatchObject({ total: 3, from: 2, lines: ["葡萄糖 6.4 mmol/L"] });
     expect(readReport(db, "nope")).toBeNull();
     expect(findMetrics(db, []).map((m) => m.code)).toEqual([glu.code]);
