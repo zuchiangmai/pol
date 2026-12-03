@@ -23,7 +23,17 @@ import {
   verifySpaceCheckinProof,
   withCooldownUsers,
 } from "./cohorts.ts";
-import { calendarOf, eventRecordsOf, type FileRef, FileRefSchema, fileCid, type Happening, heldByType, type SyncState } from "./events.ts";
+import {
+  calendarOf,
+  type DomainCalendarSnap,
+  eventRecordsOf,
+  type FileRef,
+  FileRefSchema,
+  fileCid,
+  type Happening,
+  heldByType,
+  type SyncState,
+} from "./events.ts";
 import { type ResolvedFormDef, submitFormEntry, validateFormAnswers } from "./forms.ts";
 import { parseHeld, v02FromHeld } from "./v02.ts";
 
@@ -1244,37 +1254,38 @@ export function buildDaySchedule(
 
 /** View object returned by `citySpacesUnit` once resolved against a `CityView` and optional clock `evalNow`. */
 export interface SpaceSlice {
-  readonly fold: (city: CityView, evalNow?: number) => FoldedSpaces;
+  readonly fold: (city: CityView, evalNow?: number, sharedCalendar?: DomainCalendarSnap) => FoldedSpaces;
 }
 
-function isSpaceRelevant(type: string): boolean {
-  return (
-    type.startsWith("space/") ||
-    type.startsWith("ev/") ||
-    type.startsWith("id/") ||
-    type.startsWith("poap/") ||
-    type === "sola/auto" ||
-    type === "v02/link"
-  );
+function isSpaceRelevant(type: string, includeEvents: boolean): boolean {
+  if (type.startsWith("space/") || type.startsWith("id/") || type.startsWith("poap/") || type === "v02/link") {
+    return true;
+  }
+  if (!includeEvents) return false;
+  return type.startsWith("ev/") || type === "sola/auto";
 }
 
 /** Pure order-invariant fold unit for a city's spaces, policies, holds, reviews, check-ins, cohorts, POAP facts, and events. */
-export function citySpacesUnit(city: string, key = "spaces.records"): Unit<Paths<HeldRecord>, SpaceSlice> {
+export function citySpacesUnit(city: string, key = "spaces.records", includeEvents = true): Unit<Paths<HeldRecord>, SpaceSlice> {
   return {
     key,
     reads: [
       { to: city, type: "space/*" },
       { to: city, type: "id/*" },
       { to: city, type: "poap/*" },
-      { to: city, type: "ev/*" },
-      { to: city, type: "sola/auto" },
+      ...(includeEvents
+        ? [
+            { to: city, type: "ev/*" },
+            { to: city, type: "sola/auto" },
+            { to: city, by: city, type: "ev/*" },
+          ]
+        : []),
       { to: city, by: city, type: "v02/link" },
-      { to: city, by: city, type: "ev/*" },
     ],
     version: 2,
     init: () => EMPTY_PATHS,
     apply(state, rec, draft) {
-      if (rec.header.to !== city || !isSpaceRelevant(rec.header.type)) return state;
+      if (rec.header.to !== city || !isSpaceRelevant(rec.header.type, includeEvents)) return state;
       return latest(state, rec, (r) => r, draft);
     },
     retract: retractPath,
@@ -1298,8 +1309,9 @@ export function citySpacesUnit(city: string, key = "spaces.records"): Unit<Paths
       const eventRecs = eventRecordsOf(all, city, v02, byType);
 
       return {
-        fold: (view: CityView, evalNow?: number) => {
-          const happenings = calendarOf(view, eventRecs);
+        fold: (view: CityView, evalNow?: number, sharedCalendar?: DomainCalendarSnap) => {
+          const happenings = sharedCalendar ? sharedCalendar.happenings : calendarOf(view, eventRecs);
+          const resolvedPlaces = sharedCalendar ? (sharedCalendar.places ?? placesList) : placesList;
           const cohorts0 = foldCohorts(view, {
             badges,
             grants,
@@ -1318,7 +1330,7 @@ export function citySpacesUnit(city: string, key = "spaces.records"): Unit<Paths
             checkins,
             cohorts: cohorts0,
             events: happenings,
-            places: placesList,
+            places: resolvedPlaces,
           });
           if (evalNow === undefined) return pass1;
 
@@ -1346,7 +1358,7 @@ export function citySpacesUnit(city: string, key = "spaces.records"): Unit<Paths
             cohorts: cohortsFinal,
             cooldownAfterMs: evalNow,
             events: happenings,
-            places: placesList,
+            places: resolvedPlaces,
           });
         },
       };

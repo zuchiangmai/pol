@@ -2,10 +2,15 @@ import {
   type AppContext,
   calendarFromHeld,
   cell,
+  type DomainCalendarSnap,
   derive,
+  domainCalendarOf,
+  domainCalendarReady,
   eventDraftTag,
   extractTapeQuotes,
   type FoldedFormEntry,
+  type FoldedSpaces,
+  type HeldRecord,
   isPodcastSpace,
   keepSame,
   local,
@@ -18,6 +23,7 @@ import {
   refusal,
   resolveSpaceScreenDef,
   SpaceHolds,
+  type SpaceSlice,
   s,
   submitScreenedSpaceHold,
   type Take,
@@ -69,8 +75,10 @@ import {
 } from "./units.ts";
 
 type PodcastRequired = (typeof PAGE_SERVICES)[number] | "data" | "files";
-type PodcastOptional = "svc.stt";
+type PodcastOptional = "svc.stt" | "domain.events";
 export type PodcastCtx = AppContext<PodcastRequired, PodcastOptional>;
+
+const EMPTY_FOLDED_SPACES: FoldedSpaces = { spaces: [], holds: [] };
 
 const HISTORY = 100;
 const MAX_STT_WAIT_MS = 40 * 60_000;
@@ -279,12 +287,16 @@ function tidy(draft: EpisodeDraft): EpisodeDraft {
 
 export function podcastStudio(ctx: PodcastCtx): PodcastModel {
   const initialCity = ctx.city.now().did;
+  const sharedCalendar = domainCalendarOf(ctx["domain.events"]);
+  const calendarSource = sharedCalendar ?? cell<DomainCalendarSnap>({ ready: true, happenings: [] });
   const showsSlice = ctx.projections.register(podShowsUnit(initialCity));
   const episodesSlice = ctx.projections.register(podEpisodesUnit(initialCity));
   const tapesSlice = ctx.projections.register(podTapeUnit(initialCity));
-  const materialsSlice = ctx.projections.register(podMaterialsUnit(initialCity));
-  const eventsSlice = ctx.projections.register(podEventsUnit(initialCity));
-  const spacesSlice = ctx.projections.register(podSpacesUnit(initialCity));
+  const materialsSlice = ctx.projections.register(podMaterialsUnit(initialCity, sharedCalendar === undefined));
+  const eventsSlice = sharedCalendar ? undefined : ctx.projections.register(podEventsUnit(initialCity));
+  const fallbackEventsHeld = eventsSlice ?? cell<readonly HeldRecord[]>([]);
+  const fallbackEventsStatus = eventsSlice?.status ?? cell({ ready: true });
+  const spacesSlice = ctx.projections.register(podSpacesUnit(initialCity, sharedCalendar === undefined));
   const formsSlice = ctx.projections.register(podFormsUnit(initialCity));
 
   const draftsCell = cell<readonly EpisodeDraft[]>([]);
@@ -665,6 +677,7 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
       localLoaded,
       historyCell,
       sttCell,
+      calendarSource,
     ],
     (
       shows,
@@ -681,11 +694,12 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
       loaded,
       history,
       sttAvailable,
+      cal,
     ): PodcastSnapshot => {
       const me = city.me ?? "";
       const now = ctx.clock.now();
       const zone = ctx.clock.zone(now);
-      const resolved = matFold.resolve(city);
+      const resolved = matFold.resolve(city, sharedCalendar ? cal : undefined);
       const chanById = new Map(resolved.channels.map((c) => [c.id, c]));
       const visibleTapes = me
         ? tapes
@@ -702,7 +716,8 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
               };
             })
         : [];
-      const foldedSpaces = spStatus.ready ? spFold.fold(city) : undefined;
+      const foldedSpaces =
+        spStatus.ready && (!sharedCalendar || cal.ready) ? spFold.fold(city, now, sharedCalendar ? cal : undefined) : undefined;
       const foldedForms = fmStatus.ready ? fmFold.fold(city) : undefined;
       const allSpaces = foldedSpaces?.spaces ?? [];
       const podSpaces = podcastSpacesOf(allSpaces);
@@ -778,12 +793,13 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
 
   let lastEvents: PodcastEvents = { loaded: false, rows: new Map() };
   const events = derive(
-    [eventsSlice, eventsSlice.status, tapesSlice, materialsSlice, ctx.city.source],
-    (held, status, tapes, matFold, city): PodcastEvents => {
-      if (!status.ready) return lastEvents;
-      const readable = readableTakes(tapes, matFold.resolve(city).takesByItemId, city.me ?? "");
+    [fallbackEventsHeld, fallbackEventsStatus, tapesSlice, materialsSlice, ctx.city.source, calendarSource],
+    (held, status, tapes, matFold, city, cal): PodcastEvents => {
+      if (sharedCalendar ? !cal.ready : !status.ready) return lastEvents;
+      const readable = readableTakes(tapes, matFold.resolve(city, sharedCalendar ? cal : undefined).takesByItemId, city.me ?? "");
       const rows = new Map<string, PodcastEventRow>();
-      for (const h of calendarFromHeld(held, city, v02FromHeld(held, city.did))) {
+      const happenings = sharedCalendar ? cal.happenings : calendarFromHeld(held, city, v02FromHeld(held, city.did));
+      for (const h of happenings) {
         const takes = readable.get(h.ref);
         if (!takes) continue;
         const row: PodcastEventRow = {
@@ -1033,14 +1049,19 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
 
     async createEventDraft(event: string): Promise<string> {
       await loaded;
-      await localReady(eventsSlice).catch(() => undefined);
+      if (eventsSlice) await localReady(eventsSlice).catch(() => undefined);
+      else if (sharedCalendar) await domainCalendarReady(sharedCalendar).catch(() => undefined);
       const row = events.getSnapshot().rows.get(event);
       if (!row) throw refusal("这场活动没有你能用的录音");
       const id = eventDraftId(event);
       if (draftsCell.getSnapshot().some((d) => d.id === id)) return id;
       const city = ctx.city.now();
       const takes =
-        readableTakes(tapesSlice.getSnapshot(), materialsSlice.getSnapshot().resolve(city).takesByItemId, city.me ?? "").get(event) ?? [];
+        readableTakes(
+          tapesSlice.getSnapshot(),
+          materialsSlice.getSnapshot().resolve(city, sharedCalendar?.getSnapshot()).takesByItemId,
+          city.me ?? "",
+        ).get(event) ?? [];
       const ordered = [...takes].sort((a, b) => a.start - b.start || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
       const texts = await Promise.all(ordered.map(takeText));
       if (draftsCell.getSnapshot().some((d) => d.id === id)) return id;
@@ -1116,7 +1137,7 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
     },
 
     async loadTapeQuotes(itemId: string): Promise<readonly TapeQuote[]> {
-      const resolved = materialsSlice.getSnapshot().resolve(ctx.city.now());
+      const resolved = materialsSlice.getSnapshot().resolve(ctx.city.now(), sharedCalendar?.getSnapshot());
       const take = resolved.takesByItemId.get(itemId);
       if (!take) return [];
       let transcript: ReturnType<typeof readTranscript>;
@@ -1188,14 +1209,18 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
     },
 
     async bookRoom(input: PodcastRoomBookingInput): Promise<{ readonly holdId: string; readonly entryId: string }> {
-      await Promise.all([localReady(spacesSlice), localReady(formsSlice)]);
+      await Promise.all([
+        localReady(spacesSlice),
+        localReady(formsSlice),
+        sharedCalendar ? domainCalendarReady(sharedCalendar) : Promise.resolve(),
+      ]);
       const view = ctx.city.now();
-      const foldedSpaces = spacesSlice.getSnapshot().fold(view);
+      const now = ctx.clock.now();
+      const foldedSpaces = spacesSlice.getSnapshot().fold(view, now, sharedCalendar?.getSnapshot());
       const foldedForms = formsSlice.getSnapshot().fold(view);
       const space = foldedSpaces.spaces.find((sp) => sp.id === input.spaceId);
       if (!space || !isPodcastSpace(space)) throw refusal("请选择播客室");
       const def = resolveSpaceScreenDef(space, foldedForms.defs);
-      const now = ctx.clock.now();
       const res = await submitScreenedSpaceHold(ctx.store, {
         city: view.did,
         space,
@@ -1213,11 +1238,11 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
     },
 
     async cancelRoomBooking(holdId: string): Promise<void> {
-      await localReady(spacesSlice);
+      await Promise.all([localReady(spacesSlice), sharedCalendar ? domainCalendarReady(sharedCalendar) : Promise.resolve()]);
       const view = ctx.city.now();
       const hold = spacesSlice
         .getSnapshot()
-        .fold(view)
+        .fold(view, ctx.clock.now(), sharedCalendar?.getSnapshot())
         .holds.find((h) => h.id === holdId);
       if (!hold) throw refusal("找不到这条预约记录");
       if (!view.me || hold.by !== view.me || hold.eventHold) throw refusal("只能取消自己的预订");

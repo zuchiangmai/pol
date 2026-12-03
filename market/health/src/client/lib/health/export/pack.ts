@@ -18,7 +18,7 @@ export class PackError extends Error {
 }
 
 type Bytes = Uint8Array;
-const bs = (u: Uint8Array): BufferSource => u as unknown as BufferSource;
+const bs = (u: Uint8Array): Uint8Array<ArrayBuffer> => new Uint8Array(u);
 type Source<T> = Iterable<T> | AsyncIterable<T>;
 
 interface PackEntry {

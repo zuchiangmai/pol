@@ -281,7 +281,7 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
           at.set(key, scan);
           out.push(scan);
         }
-        const v = r.value as unknown;
+        const v: unknown = r.value;
         scan.values[r.code] = typeof v === "bigint" ? Number(v) : (v as number | string | null);
       }
       return out;

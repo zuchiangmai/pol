@@ -105,7 +105,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 
 function readSignal(bytes: Uint8Array): Signal | null {
   try {
-    const v = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as unknown;
+    const v: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
     if (!isObj(v) || !Number.isSafeInteger(v.v) || !Number.isSafeInteger(v.t) || typeof v.id !== "string" || typeof v.from !== "string")
       return null;
     const head = { v: v.v as number, t: v.t as number, id: v.id, from: v.from };

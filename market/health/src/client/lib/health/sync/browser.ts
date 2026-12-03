@@ -1,5 +1,5 @@
 import type { Net } from "../proto/request.ts";
-import type { Lan, Rtc } from "./lan.ts";
+import type { Channel, Lan, Rtc } from "./lan.ts";
 
 const LOCK = "health-lan-sync";
 
@@ -25,8 +25,72 @@ export function relayOf(net: Pick<Net, "fetch" | "base">) {
   };
 }
 
+function wrapChannel(dc: RTCDataChannel): Channel {
+  return {
+    get readyState() {
+      return dc.readyState;
+    },
+    get bufferedAmount() {
+      return dc.bufferedAmount;
+    },
+    get bufferedAmountLowThreshold() {
+      return dc.bufferedAmountLowThreshold;
+    },
+    set bufferedAmountLowThreshold(v: number) {
+      dc.bufferedAmountLowThreshold = v;
+    },
+    get binaryType() {
+      return dc.binaryType;
+    },
+    set binaryType(v: string) {
+      if (v === "arraybuffer" || v === "blob") dc.binaryType = v;
+    },
+    send: (data) => dc.send(data),
+    close: () => dc.close(),
+    addEventListener(type, fn) {
+      if (type === "message") {
+        dc.addEventListener("message", (ev) => fn({ data: ev.data }));
+      } else {
+        dc.addEventListener(type, () => fn({}));
+      }
+    },
+  };
+}
+
 /** Host candidates only: no STUN or TURN (§5.4) */
-export const browserRtc = (): Rtc => new RTCPeerConnection({ iceServers: [] }) as unknown as Rtc;
+export const browserRtc = (): Rtc => {
+  const pc = new RTCPeerConnection({ iceServers: [] });
+  return {
+    get iceGatheringState() {
+      return pc.iceGatheringState;
+    },
+    get localDescription() {
+      return pc.localDescription ? { sdp: pc.localDescription.sdp } : null;
+    },
+    createDataChannel: (label, init) => wrapChannel(pc.createDataChannel(label, init)),
+    async createOffer() {
+      const o = await pc.createOffer();
+      return o.sdp !== undefined ? { type: o.type, sdp: o.sdp } : { type: o.type };
+    },
+    async createAnswer() {
+      const a = await pc.createAnswer();
+      return a.sdp !== undefined ? { type: a.type, sdp: a.sdp } : { type: a.type };
+    },
+    async setLocalDescription(d) {
+      const kind: RTCSdpType = d.type === "answer" ? "answer" : "offer";
+      await pc.setLocalDescription(d.sdp !== undefined ? { type: kind, sdp: d.sdp } : { type: kind });
+    },
+    setRemoteDescription: (d) => pc.setRemoteDescription(d),
+    addEventListener(type, fn) {
+      if (type === "datachannel") {
+        pc.addEventListener("datachannel", (ev) => fn({ channel: wrapChannel(ev.channel) }));
+      } else {
+        pc.addEventListener("icegatheringstatechange", () => fn({}));
+      }
+    },
+    close: () => pc.close(),
+  };
+};
 
 /**
  * Runs `lan` while the database is open, the page is visible and this tab holds the `health-lan-sync` Web Lock (a

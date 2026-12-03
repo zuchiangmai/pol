@@ -5,10 +5,10 @@ import type { HeldRecord } from "@pol/contract/records";
 import { type Item, record } from "../record.ts";
 import { type Infer, s } from "../schema.ts";
 import { archiveFilesFromHeld, archiveFromHeld, FileMaterials, Hidden, Marks, Materials } from "./archive.ts";
-import { calendarFromHeld, ref } from "./events.ts";
+import { calendarFromHeld, type DomainCalendarSnap, ref } from "./events.ts";
 import { formatLiveReportSummary, LIVE_PACK_TYPE, type LiveReport, LiveReports, liveReportArchiveKey } from "./live.ts";
 import { type Take, Takes, type TranscriptFile } from "./tape.ts";
-import { parseHeld, v02FromHeld } from "./v02.ts";
+import { parseHeld, type V02Archive, v02FromHeld } from "./v02.ts";
 
 /** Supported Archive material kinds exposed to studio pickers. */
 export type MaterialKind = "image" | "video" | "audio" | "text" | "link" | "file";
@@ -81,7 +81,7 @@ export interface ArchiveMaterialsResolved {
 
 /** Pure projection view returned by `archiveMaterialsUnit`. */
 export interface ArchiveMaterialsFolded {
-  readonly resolve: (city: CityView) => ArchiveMaterialsResolved;
+  readonly resolve: (city: CityView, sharedCalendar?: DomainCalendarSnap) => ArchiveMaterialsResolved;
 }
 
 const ArcChannelBody = s.object({
@@ -117,18 +117,19 @@ const ArcSharerBody = s.object({
 });
 const ArcSharers = record("arc/sharer", ArcSharerBody);
 
-function isRelevantType(type: string): boolean {
-  return (
-    type.startsWith("ev/") ||
+function isRelevantType(type: string, includeEvents: boolean): boolean {
+  if (
     type.startsWith("arc/") ||
     type === "tape/take" ||
     type === "live/report" ||
-    type === "sola/auto" ||
     type === "v02/link" ||
-    type.startsWith("v02-ev/") ||
     type.startsWith("v02-arc/") ||
     type.startsWith("v02-tape/")
-  );
+  ) {
+    return true;
+  }
+  if (!includeEvents) return false;
+  return type.startsWith("ev/") || type === "sola/auto" || type.startsWith("v02-ev/");
 }
 
 function cleanTagList(lists: readonly (readonly string[] | undefined)[]): readonly string[] {
@@ -263,17 +264,25 @@ interface EventMeta {
 }
 
 /** Pure order-invariant fold unit over visible City Archive materials and the resident's own private Archive items. */
-export function archiveMaterialsUnit(city: string, key = "archive.materials"): Unit<Paths<HeldRecord>, ArchiveMaterialsFolded> {
+export function archiveMaterialsUnit(
+  city: string,
+  key = "archive.materials",
+  includeEvents = true,
+): Unit<Paths<HeldRecord>, ArchiveMaterialsFolded> {
   return {
     key,
     reads: [
-      { to: city, type: "ev/*" },
+      ...(includeEvents
+        ? [
+            { to: city, type: "ev/*" },
+            { to: city, type: "sola/auto" },
+            { to: city, by: city, type: "ev/*" },
+          ]
+        : []),
       { to: city, type: "arc/*" },
       { to: city, type: "tape/take" },
       { to: city, type: "live/report" },
-      { to: city, type: "sola/auto" },
       { to: city, by: city, type: "v02/link" },
-      { to: city, by: city, type: "ev/*" },
       { to: city, by: city, type: "arc/item" },
       { to: city, by: city, type: "arc/file" },
       { to: city, by: city, type: "tape/take" },
@@ -282,7 +291,7 @@ export function archiveMaterialsUnit(city: string, key = "archive.materials"): U
     version: 1,
     init: () => EMPTY_PATHS,
     apply(state, rec, draft) {
-      if (rec.header.to !== city || !isRelevantType(rec.header.type)) return state;
+      if (rec.header.to !== city || !isRelevantType(rec.header.type, includeEvents)) return state;
       return latest(state, rec, (r) => r, draft);
     },
     retract: retractPath,
@@ -331,8 +340,14 @@ export function archiveMaterialsUnit(city: string, key = "archive.materials"): U
       }
 
       return {
-        resolve(cityView: CityView): ArchiveMaterialsResolved {
-          const cal = calendarFromHeld(all, cityView, v02).filter((e) => e.standing === "on");
+        resolve(cityView: CityView, sharedCalendar?: DomainCalendarSnap): ArchiveMaterialsResolved {
+          const mapEvent = sharedCalendar?.hereEvent
+            ? (raw: string): string => sharedCalendar.hereEvent?.(v02.here(raw)) ?? v02.here(raw)
+            : (raw: string): string => v02.here(raw);
+          const mergedV02: V02Archive = sharedCalendar?.hereEvent ? { ...v02, here: mapEvent } : v02;
+          const cal = (sharedCalendar ? sharedCalendar.happenings : calendarFromHeld(all, cityView, v02)).filter(
+            (e) => e.standing === "on",
+          );
           const eventByRef = new Map<string, EventMeta>();
           const channels: MaterialChannel[] = [];
 
@@ -391,7 +406,7 @@ export function archiveMaterialsUnit(city: string, key = "archive.materials"): U
             eventTz?: string;
             tags: readonly string[];
           } => {
-            const directEvRef = rawEvent ? v02.here(rawEvent) : undefined;
+            const directEvRef = rawEvent ? mergedV02.here(rawEvent) : undefined;
             const connected = placedChansByTo.get(itemRef) ?? [];
             const connectedEventRefs = connected.filter((c) => eventByRef.has(c));
             const primaryEvRef = directEvRef && eventByRef.has(directEvRef) ? directEvRef : (connectedEventRefs[0] ?? directEvRef);
@@ -441,7 +456,7 @@ export function archiveMaterialsUnit(city: string, key = "archive.materials"): U
             if (byAuthor || byCoord) hiddenRefs.add(m.key);
           }
 
-          const visibleFiles = archiveFilesFromHeld(all, cityView, v02);
+          const visibleFiles = archiveFilesFromHeld(all, cityView, mergedV02);
           for (const f of visibleFiles) {
             const itemRef = ref(f.by, f.key);
             const ed = editByRef.get(itemRef);
@@ -521,7 +536,7 @@ export function archiveMaterialsUnit(city: string, key = "archive.materials"): U
             (a, b) => b.body.archivedAt - a.body.archivedAt || b.at - a.at || compareCid(b.cid, a.cid),
           );
           for (const rep of sortedReports) {
-            const evRef = v02.here(rep.body.event);
+            const evRef = mergedV02.here(rep.body.event);
             if (!evRef || latestReportByEvent.has(evRef)) continue;
             const ev = calByRef.get(evRef);
             if (!ev) continue;
@@ -561,7 +576,7 @@ export function archiveMaterialsUnit(city: string, key = "archive.materials"): U
             });
           }
 
-          const visibleItems = archiveFromHeld(all, cityView, v02);
+          const visibleItems = archiveFromHeld(all, cityView, mergedV02);
           for (const item of visibleItems) {
             if (item.key.startsWith("tape-") && publicTakeKeys.has(item.key)) continue;
             if (item.key.startsWith("live-") && publicReportKeys.has(item.key)) continue;

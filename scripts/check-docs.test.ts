@@ -59,6 +59,7 @@ test("checkDocs catches diverged CLAUDE.md, broken links/anchors, dead inline pa
         "Broken [link](./missing.md) and bad [anchor](../ARCHITECTURE.md#nonexistent).",
         "Stale inline path `packages/ghost/src/index.ts`.",
         "Retired API `ctx.views.show` and `lockdown()` in SES compartment.",
+        "Retired UI shims `UiService` and `ctx.ui.register` must not return.",
         "```ts",
         "const ignoredInsideCodeFence = 'packages/does-not-exist/foo.ts';",
         "```",
@@ -76,6 +77,8 @@ test("checkDocs catches diverged CLAUDE.md, broken links/anchors, dead inline pa
     expect(rules).toContain("doc-set-sync");
     expect(hits.some((h) => h.message.includes("does-not-exist"))).toBe(false);
     expect(hits.filter((h) => h.rule === "doc-link")).toHaveLength(2);
+    expect(hits.some((h) => h.rule === "tombstone-term" && h.message.includes("UiService"))).toBe(true);
+    expect(hits.some((h) => h.rule === "tombstone-term" && h.message.includes("ctx.ui."))).toBe(true);
     expect(hits.some((h) => h.message.includes("check-ui-exempt.json") && h.file === "AGENTS.md")).toBe(true);
     expect(hits.some((h) => h.message.includes("check-ui-exempt.json") && h.file === "CONTRIBUTING.md")).toBe(true);
     expect(hits.some((h) => h.message.includes("unlisted-skill"))).toBe(true);

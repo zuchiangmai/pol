@@ -16,8 +16,10 @@ import {
   compileSimpleAccessPolicy,
   DAY_MS,
   DEFAULT_BADGE_ISSUER,
+  type DomainCalendarSnap,
   derive,
   deriveVenueCheckinPub,
+  domainCalendarOf,
   evaluateSpaceForPerson,
   type FoldedFormEntry,
   FormReviews,
@@ -70,7 +72,7 @@ import {
 } from "./model.ts";
 import { spaceFormsUnit, spacesUnit } from "./units.ts";
 
-export type SpacesCtx = AppContext<(typeof PAGE_SERVICES)[number], "files" | "data" | "random">;
+export type SpacesCtx = AppContext<(typeof PAGE_SERVICES)[number], "files" | "data" | "random" | "domain.events">;
 
 const ERR_OFFICE_MANAGE = "仅协调者或策展人可管理空间";
 const ERR_OFFICE_REVIEW = "仅协调者或策展人可审核";
@@ -172,7 +174,9 @@ function keptBoard(was: SpacesBoard, next: SpacesBoard): SpacesBoard {
 
 export function spacesOf(ctx: SpacesCtx): SpacesModel {
   const cityDid = ctx.city.now().did;
-  const slice = ctx.projections.register(spacesUnit(cityDid));
+  const sharedCalendar = domainCalendarOf(ctx["domain.events"]);
+  const calendarSource = sharedCalendar ?? cell<DomainCalendarSnap>({ ready: true, happenings: [] });
+  const slice = ctx.projections.register(spacesUnit(cityDid, sharedCalendar === undefined));
   const formsSlice = ctx.projections.register(spaceFormsUnit(cityDid));
   const day = ctx.clock.day ?? cell(dayBounds(ctx.clock.now(), ctx.clock.zone()));
   void ctx.city.refresh().catch(() => undefined);
@@ -196,12 +200,12 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
 
   let lastBoard: SpacesBoard = EMPTY_BOARD;
   const board = derive(
-    [slice, slice.status, formsSlice, formsSlice.status, ctx.city.source, day],
-    (data, status, formsData, formsStatus, view, [from, to]): SpacesBoard => {
-      if (!status.ready) return lastBoard;
+    [slice, slice.status, formsSlice, formsSlice.status, ctx.city.source, day, calendarSource],
+    (data, status, formsData, formsStatus, view, [from, to], cal): SpacesBoard => {
+      if (!status.ready || (sharedCalendar !== undefined && !cal.ready)) return lastBoard;
       const now = ctx.clock.now();
       const zone = ctx.clock.zone(now);
-      const folded = data.fold(view, now);
+      const folded = data.fold(view, now, sharedCalendar ? cal : undefined);
       const screenDefs = new Map<string, ResolvedFormDef>();
       const screenEntries = new Map<string, FoldedFormEntry>();
       if (formsStatus.ready) {
