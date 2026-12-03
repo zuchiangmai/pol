@@ -55,7 +55,6 @@ function layer(nowhere: string): Layer {
       { op: "config", id: "garden", config: { origin: nowhere } },
       { op: "config", id: "store", config: { directory: nowhere, dev: true } },
       { op: "config", id: "places", config: { directory: nowhere, dev: true } },
-      { op: "config", id: "app-workshop", config: { catalog: `${nowhere}/market/index.json`, followAfterMs: 0 } },
     ],
   };
 }

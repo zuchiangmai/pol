@@ -15,17 +15,11 @@ export interface Config {
   readonly city: string;
   /** Its name, as people say it. */
   readonly label: string;
-  /** Where the page serves the apps that came with pol (market/dist): the address of its index.json; empty when it serves none. */
-  readonly catalog: string;
-  /** How long after the device is up the market is first read, so that installed apps follow their publishers; 0 reads it only when the page is opened. */
-  readonly followAfterMs: number;
 }
 
 export const Config = fields<Config>({
   city: field.string(""),
   label: field.string("本城"),
-  catalog: field.string(""),
-  followAfterMs: field.integer(0, 600_000, 0),
 });
 
 export function apply(ctx: Context, config: Config): void {

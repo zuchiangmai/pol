@@ -47,8 +47,6 @@ export interface Market {
   readonly loading: boolean;
   /** What went wrong last, reading or doing something here; undefined when nothing did. */
   readonly error: string | undefined;
-  /** The catalogue of the apps that came with pol could not be fetched (no network): they are not among the listings. */
-  readonly unreachable: boolean;
   /** The apps offered, newest first; in the home city those that came with pol among them. One app may have several versions. */
   readonly listings: readonly Listing[];
   /** The apps the city installs for everyone, by ID. */
@@ -82,7 +80,6 @@ export type LinkOpen =
   | { readonly status: "installed" }
   | { readonly status: "confirm"; readonly listing: Listing }
   | { readonly status: "blocked"; readonly listing: Listing; readonly missingServices: readonly string[] }
-  | { readonly status: "unreachable" }
   | { readonly status: "missing" };
 
 export interface WorkshopModel {

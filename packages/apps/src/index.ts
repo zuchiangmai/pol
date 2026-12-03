@@ -1,10 +1,20 @@
 import { declareTypes, POL_TYPES, type TypeDecl } from "@pol/app-kit";
 import type { PolLoader } from "@pol/boot";
-import { field, fields } from "@pol/boot/config";
+import { ConfigIssue, type Field, field, fields } from "@pol/boot/config";
 import { guarded, prepareWorkerPlugin } from "@pol/boot/sandbox";
-import { type Audience, codeCid, forPerson, type Listing, outdated, SHORT_NAME, type Standing } from "@pol/contract/market";
+import {
+  type Audience,
+  audienceOf,
+  forPerson,
+  type Listing,
+  outdated,
+  SHORT_NAME,
+  type ShippedCatalog,
+  type ShippedEntry,
+  type Standing,
+  shippedCatalogOf,
+} from "@pol/contract/market";
 import type {} from "@pol/device";
-import { Cid } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { VERSION } from "./version.ts";
 
@@ -42,8 +52,6 @@ export interface Installed {
   readonly for?: readonly Audience[];
   /** False when it has no tile, as its listing says; absent on what was installed before listings said it: a tile. */
   readonly desk?: boolean;
-  /** Bundle URL when `code` was omitted from a precompiled catalogue. */
-  readonly codeUrl?: string;
   /** Precompiled declared types from the catalogue when `code` was omitted. */
   readonly types?: readonly TypeDecl[];
   /** Non-`main` slot owners filled by this app's client interface plugin. */
@@ -230,7 +238,66 @@ interface Roster {
 export interface AppsConfig {
   /** Where the roster is kept in localStorage. */
   readonly key: string;
+  /** Precompiled built-in app manifests shipped with this pol build. */
+  readonly shipped: readonly ShippedEntry[];
 }
+
+function parseShippedEntry(raw: unknown, index: number): ShippedEntry {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new ConfigIssue(`shipped[${index}] must be an object`);
+  }
+  const x = raw as Record<string, unknown>;
+  const reqStr = (k: string): string => {
+    const v = x[k];
+    if (typeof v !== "string") throw new ConfigIssue(`shipped[${index}].${k} must be a string`);
+    return v;
+  };
+  const name = reqStr("name");
+  if (!SHORT_NAME.test(name)) throw new ConfigIssue(`shipped[${index}].name is invalid`);
+  const cid = reqStr("cid");
+  if (cid === "") throw new ConfigIssue(`shipped[${index}].cid must be non-empty`);
+  const grants = x.grants;
+  if (grants === null || typeof grants !== "object" || Array.isArray(grants)) {
+    throw new ConfigIssue(`shipped[${index}].grants must be an object`);
+  }
+  const strList = (k: string, required: boolean): string[] => {
+    const v = x[k];
+    if (v === undefined && !required) return [];
+    if (!Array.isArray(v) || !v.every((item) => typeof item === "string")) {
+      throw new ConfigIssue(`shipped[${index}].${k} must be a list of strings`);
+    }
+    return [...(v as string[])];
+  };
+  const services = strList("services", true);
+  const optional = strList("optional", false);
+  const fills = strList("fills", false);
+  const types = readDeclaredTypes({ types: x.types });
+  return {
+    name,
+    title: reqStr("title"),
+    summary: reqStr("summary"),
+    version: reqStr("version"),
+    category: reqStr("category"),
+    icon: reqStr("icon"),
+    color: reqStr("color"),
+    default: x.default === true,
+    for: audienceOf(x.for),
+    desk: x.desk !== false,
+    cid,
+    grants: grants as ShippedEntry["grants"],
+    services,
+    ...(optional.length > 0 ? { optional } : {}),
+    ...(types.length > 0 ? { types } : {}),
+    ...(fills.length > 0 ? { fills } : {}),
+    ...(x.hasTile === true ? { hasTile: true } : {}),
+  };
+}
+
+const shippedField: Field<readonly ShippedEntry[]> = (value) => {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw new ConfigIssue("must be a list of shipped app entries");
+  return value.map((item, i) => parseShippedEntry(item, i));
+};
 
 export class AppsError extends Error {
   override name = "AppsError";
@@ -290,16 +357,15 @@ interface CityMirror {
 export class AppsService extends Service {
   static readonly about = { title: "应用名册", summary: "本机装了哪些应用", version: VERSION };
 
-  static readonly Config = fields<AppsConfig>({ key: field.string("pol.apps") });
+  static readonly Config = fields<AppsConfig>({ key: field.string("pol.apps"), shipped: shippedField });
 
   private readonly key: string;
+  private readonly shippedEntries: ShippedCatalog;
   private roster: Roster = { apps: [], removed: [], wanted: [], chosen: {} };
   private readonly errors = new Map<string, string>();
   private readonly declaredTypes = new Map<string, readonly TypeDecl[]>();
   private readonly preparedWorkers = new Map<string, () => Promise<void>>();
-  private readonly codeCache = new Map<string, string>();
   private readonly warmedClients = new Set<string>();
-  private readonly fetchingCode = new Map<string, Promise<string>>();
   private readonly mounting = new Map<string, Promise<void>>();
   private tileTimer: ReturnType<typeof setTimeout> | undefined;
   private bundleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -319,6 +385,63 @@ export class AppsService extends Service {
     super(ctx, "apps");
     this.home = ctx;
     this.key = config.key;
+    this.shippedEntries = shippedCatalogOf(config.shipped);
+  }
+
+  /** Precompiled built-in app catalogue carried by this build. */
+  catalog(): ShippedCatalog {
+    return this.shippedEntries;
+  }
+
+  private reconcileShipped(): void {
+    const { listings, catalogued } = this.shippedEntries;
+    if (listings.length === 0) return;
+    const byId = new Map(listings.map((l) => [l.id, l]));
+    let changed = false;
+    const nextApps: Installed[] = [];
+    for (const app of this.roster.apps) {
+      if (app.publisher !== POL) {
+        nextApps.push(app);
+        continue;
+      }
+      if (!catalogued.has(app.id)) {
+        changed = true;
+        continue;
+      }
+      const listing = byId.get(app.id);
+      if (!listing) {
+        nextApps.push(app);
+        continue;
+      }
+      const types = listing.types ? readDeclaredTypes({ types: listing.types }) : undefined;
+      const fills = fillsField(listing.fills);
+      const updated: Installed = {
+        id: app.id,
+        city: app.city,
+        publisher: POL,
+        name: listing.name,
+        title: listing.title,
+        version: listing.version,
+        listing: listing.cid,
+        code: "",
+        grants: listing.grants,
+        services: [...listing.services],
+        byDefault: app.byDefault,
+        icon: listing.icon,
+        color: listing.color,
+        for: listing.for,
+        desk: listing.desk,
+        ...(types && types.length > 0 ? { types } : {}),
+        ...fills,
+        ...(listing.hasTile ? { hasTile: true } : {}),
+        enabled: app.enabled,
+      };
+      if (JSON.stringify(updated) !== JSON.stringify(app)) changed = true;
+      nextApps.push(updated);
+    }
+    if (!changed) return;
+    this.roster = { ...this.roster, apps: nextApps };
+    this.write();
   }
 
   async *[Service.init](): AsyncGenerator<() => void, void, unknown> {
@@ -341,6 +464,7 @@ export class AppsService extends Service {
       this.idleCancel = undefined;
     };
     this.roster = this.read();
+    this.reconcileShipped();
     this.ctx.on("city/changed", () => this.scheduleBundleWarm());
     this.ctx.inject(["layout"], (sub) => {
       sub.effect(() => {
@@ -447,9 +571,7 @@ export class AppsService extends Service {
       if (this.loader?.has(obj)) void this.loader.import(obj).catch(() => undefined);
       const client = clientOf(app.name);
       if (this.loader?.has(client)) void this.loader.import(client).catch(() => undefined);
-      return;
     }
-    if (app.code === "" && app.codeUrl) void this.loadCode(app).catch(() => undefined);
   }
 
   /** Pre-fetches bundle code and client UI module by short name. */
@@ -521,7 +643,6 @@ export class AppsService extends Service {
       color: listing.color,
       for: listing.for,
       desk: listing.desk,
-      ...(listing.codeUrl ? { codeUrl: listing.codeUrl } : {}),
       ...(types && types.length > 0 ? { types } : {}),
       ...fillsField(listing.fills),
       ...(listing.hasTile ? { hasTile: true } : {}),
@@ -720,14 +841,7 @@ export class AppsService extends Service {
         continue;
       }
       if (this.waiting.delete(app.id)) this.changed();
-      const slimmed = listing.code === "" && Boolean(listing.codeUrl) && (app.code !== "" || app.codeUrl !== listing.codeUrl);
-      if (
-        slimmed ||
-        app.title !== listing.title ||
-        app.version !== listing.version ||
-        app.icon !== listing.icon ||
-        app.color !== listing.color
-      ) {
+      if (app.title !== listing.title || app.version !== listing.version || app.icon !== listing.icon || app.color !== listing.color) {
         const { title, version, icon, color } = listing;
         const types = listing.types ? readDeclaredTypes({ types: listing.types }) : app.types;
         this.roster.apps = this.roster.apps.map((a) =>
@@ -738,7 +852,6 @@ export class AppsService extends Service {
                 version,
                 icon,
                 color,
-                ...(listing.codeUrl ? { code: "", codeUrl: listing.codeUrl } : {}),
                 ...(types && types.length > 0 ? { types } : {}),
                 ...fillsField(listing.fills),
                 ...(listing.hasTile ? { hasTile: true } : {}),
@@ -746,7 +859,6 @@ export class AppsService extends Service {
             : a,
         );
         this.write();
-        if (slimmed) this.scheduleBundleWarm();
       }
     }
   }
@@ -877,7 +989,7 @@ export class AppsService extends Service {
   }
 
   private isLazyCatalogApp(app: Installed): boolean {
-    return app.publisher === POL && (Boolean(app.codeUrl) || Boolean(this.loader?.has(objectOf(app.name)))) && this.hasPageLayout();
+    return app.publisher === POL && Boolean(this.loader?.has(objectOf(app.name))) && this.hasPageLayout();
   }
 
   private defersClientOnBoot(app: Installed): boolean {
@@ -959,9 +1071,7 @@ export class AppsService extends Service {
   private needsWarm(app: Installed): boolean {
     if (app.enabled === false) return false;
     if (app.byDefault && !forPerson(app.for ?? [], this.standingHere())) return false;
-    if (app.publisher !== POL) {
-      return app.code === "" && Boolean(app.codeUrl) && !this.codeCache.has(app.listing);
-    }
+    if (app.publisher !== POL) return false;
     if (!this.shouldWarmClients() || !this.hasPageLayout()) return false;
     const obj = objectOf(app.name);
     if (this.loader?.has(obj) && !this.warmedClients.has(obj) && !this.loader.store[rowId(app.id)]) return true;
@@ -976,7 +1086,7 @@ export class AppsService extends Service {
   }
 
   private scheduleBundleWarm(delay = BUNDLE_WARM_MS): void {
-    if (this.disposed || !bundleCaches()) return;
+    if (this.disposed) return;
     const link = this.ctx.get("link", false) as LinkMirror | undefined;
     if (link?.state === "down") return;
     if (this.warmingBundles) {
@@ -1000,7 +1110,7 @@ export class AppsService extends Service {
   }
 
   private async runBundleWarm(): Promise<void> {
-    if (this.disposed || this.warmingBundles || !bundleCaches()) return;
+    if (this.disposed || this.warmingBundles) return;
     const queue = this.roster.apps.filter((app) => this.needsWarm(app));
     if (queue.length === 0) return;
     this.warmingBundles = true;
@@ -1014,9 +1124,6 @@ export class AppsService extends Service {
           if (!app) continue;
           const current = this.roster.apps.find((a) => a.id === app.id);
           if (!current || !this.needsWarm(current)) continue;
-          if (current.publisher !== POL && current.code === "" && current.codeUrl && !this.codeCache.has(current.listing)) {
-            await this.loadCode(current).catch(() => undefined);
-          }
           if (this.disposed) return;
           if (this.shouldWarmClients() && this.hasPageLayout() && current.publisher === POL) {
             const obj = objectOf(current.name);
@@ -1050,62 +1157,16 @@ export class AppsService extends Service {
     }
   }
 
-  private async fetchBundleText(appName: string, url: string, init?: RequestInit): Promise<string> {
-    const key = init?.cache ? `${init.cache}:${url}` : url;
-    let inflight = this.fetchingCode.get(key);
-    if (!inflight) {
-      inflight = (init ? fetch(url, init) : fetch(url))
-        .then(async (res) => {
-          if (!res.ok) throw new AppsError(`failed to load ${appName} (${res.status})`);
-          return res.text();
-        })
-        .finally(() => {
-          this.fetchingCode.delete(key);
-        });
-      this.fetchingCode.set(key, inflight);
-    }
-    return inflight;
-  }
-
-  private async loadCode(app: Installed): Promise<string> {
-    if (app.code !== "") return app.code;
-    const expectedCid = isRealCid(app.listing) ? app.listing : undefined;
-    const cached = this.codeCache.get(app.listing);
-    if (cached !== undefined) {
-      if (!expectedCid || codeCid(cached) === expectedCid) return cached;
-      this.codeCache.delete(app.listing);
-    }
-    const stored = await readCachedBundle(app.listing);
-    if (stored !== undefined && (!expectedCid || codeCid(stored) === expectedCid)) {
-      this.codeCache.set(app.listing, stored);
-      return stored;
-    }
-    const url = app.codeUrl ?? (app.publisher === POL ? `/market/${app.name}.js` : undefined);
-    if (!url) throw new AppsError(`${app.name} has no bundle code`);
-    let code = await this.fetchBundleText(app.name, url);
-    if (expectedCid && codeCid(code) !== expectedCid) {
-      const sep = url.includes("?") ? "&" : "?";
-      const freshUrl = `${url}${sep}cid=${encodeURIComponent(expectedCid)}`;
-      code = await this.fetchBundleText(app.name, freshUrl, { cache: "no-store" });
-      if (codeCid(code) !== expectedCid) {
-        throw new AppsError(`${app.name} bundle checksum mismatch`);
-      }
-    }
-    this.codeCache.set(app.listing, code);
-    void writeCachedBundle(app.listing, code);
-    return code;
-  }
-
   private async component(id: string): Promise<unknown> {
     const app = this.roster.apps.find((a) => a.id === id);
     if (!app) throw new AppsError(`no app ${id} is installed`);
     try {
       const print = (line: string): void => this.ctx.logger("apps").info(line);
       if (app.publisher !== POL) {
-        const code = await this.loadCode(app);
+        if (app.code === "") throw new AppsError(`${app.name} has no bundle code`);
         await this.preparedWorkers.get(id)?.();
         this.preparedWorkers.delete(id);
-        const prepared = await prepareWorkerPlugin(app.name, code, {
+        const prepared = await prepareWorkerPlugin(app.name, app.code, {
           publisher: app.publisher,
           print,
           validateInject: (inject) => {
@@ -1294,22 +1355,7 @@ export class AppsService extends Service {
       if (store) {
         try {
           store.setItem(this.key, JSON.stringify(this.roster));
-        } catch {
-          for (const a of this.roster.apps) {
-            if (a.code !== "" && a.codeUrl) {
-              this.codeCache.set(a.listing, a.code);
-              void writeCachedBundle(a.listing, a.code);
-            }
-          }
-          const slimmed: Roster = {
-            ...this.roster,
-            apps: this.roster.apps.map((a) => (a.code !== "" && a.codeUrl ? { ...a, code: "" } : a)),
-          };
-          this.roster = slimmed;
-          try {
-            store.setItem(this.key, JSON.stringify(slimmed));
-          } catch {}
-        }
+        } catch {}
       }
     }
     this.changed();
@@ -1347,7 +1393,6 @@ const HOLD = 800;
 const BUNDLE_WARM_MS = 1800;
 const BUNDLE_WARM_POLL_MS = 500;
 const BUNDLE_WARM_CONCURRENCY = 1;
-const BUNDLE_CACHE = "pol-app-code-v1";
 
 interface IdleHost {
   readonly requestIdleCallback?: (cb: () => void, options?: { timeout: number }) => number;
@@ -1368,42 +1413,6 @@ function waitIdle(): Promise<void> {
   return new Promise((resolve) => {
     onIdle(resolve);
   });
-}
-
-function bundleCaches(): CacheStorage | undefined {
-  return typeof caches === "object" && caches !== null ? caches : undefined;
-}
-
-function bundleCacheUrl(cid: string): string {
-  return `https://pol.bundle/${encodeURIComponent(cid)}`;
-}
-
-function isRealCid(cid: string): boolean {
-  try {
-    Cid.parse(cid);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function readCachedBundle(cid: string): Promise<string | undefined> {
-  if (!cid) return undefined;
-  try {
-    const store = await bundleCaches()?.open(BUNDLE_CACHE);
-    const res = await store?.match(bundleCacheUrl(cid));
-    return res?.ok ? await res.text() : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-async function writeCachedBundle(cid: string, code: string): Promise<void> {
-  if (!cid || !code) return;
-  try {
-    const store = await bundleCaches()?.open(BUNDLE_CACHE);
-    await store?.put(bundleCacheUrl(cid), new Response(code, { headers: { "content-type": "text/javascript; charset=utf-8" } }));
-  } catch {}
 }
 
 /** An arrangement as the roster kept it, or as a sealed version says it; undefined when it is not one. */

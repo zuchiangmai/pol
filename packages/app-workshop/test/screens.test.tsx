@@ -185,14 +185,6 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   "browse-reading": () => screen({ loading: true }, ""),
   "browse-error": () => screen({ error: "读不到本城的应用" }, ""),
   "browse-coordinator": () => screen({ coordinator: true }, ""),
-  "browse-unreachable": async () => {
-    vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
-    try {
-      return await screen({ unreachable: true }, "");
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  },
   "no-city": () => screen({ city: "" }, ""),
   switcher: () => screen({}, "", (p) => p.click(".bar .acts .btn", data.LABEL)),
   visiting: () =>

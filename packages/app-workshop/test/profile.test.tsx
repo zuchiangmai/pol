@@ -92,7 +92,30 @@ function layer(nowhere: string): Layer {
       { op: "config", id: "places", config: { directory: nowhere, dev: true } },
       { op: "config", id: "city", config: { city: CITY, label: "测试城" } },
       { op: "config", id: "sync", config: { city: CITY, firstReadMs: 0 } },
-      { op: "config", id: "app-workshop", config: { city: CITY, label: "测试城", catalog: "http://page.invalid/market/index.json" } },
+      {
+        op: "config",
+        id: "apps",
+        config: {
+          shipped: [
+            {
+              name: "clock",
+              title: "水钟",
+              summary: "只存在本机",
+              version: "1.0.0",
+              category: "工具",
+              icon: "a-sheet",
+              color: "blue",
+              default: false,
+              for: [],
+              desk: true,
+              cid: "cid-clock-offline",
+              grants: {},
+              services: [],
+            },
+          ],
+        },
+      },
+      { op: "config", id: "app-workshop", config: { city: CITY, label: "测试城" } },
     ],
   };
 }
@@ -120,13 +143,13 @@ function mounted(ctx: Context): HTMLElement {
   return box;
 }
 
-test("with no network the workshop opens from what this device keeps, and says the apps that came with pol could not be had", async () => {
+test("with no network the workshop opens from local records and in-memory shipped apps with no error banner", async () => {
   const { ctx, loader } = await start();
   await loader.await();
   const box = mounted(ctx);
   ctx.layout.go("/workshop");
-  await vi.waitFor(() => expect(box.querySelector(".ws-list .empty")?.textContent).toBe("暂无应用"), { timeout: 5000 });
-  expect(box.querySelector(".ws-list .err")?.textContent).toBe("无法连接到本城。这一步需要联网。");
+  await vi.waitFor(() => expect(box.querySelector(".ws-list")?.textContent).toContain("水钟"), { timeout: 5000 });
+  expect(box.querySelector(".ws-list .err")).toBeNull();
   expect(box.querySelector(".apptitle")?.textContent).toBe("工坊");
   ctx.layout.go("/workshop/installed");
   await vi.waitFor(() => expect(box.querySelector(".ws-list .empty")?.textContent).toBe("还没有。"));
