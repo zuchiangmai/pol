@@ -1,69 +1,149 @@
 <div class="frame zt-frame">
 <div class="zt">
 <main class="zt-main">
-<section class="zt-top">
-<div class="zt-card zt-mine">
-<div class="zt-mine-head">
-<div class="zt-mine-title">
+<header class="zt-dock-wrap">
+<div class="zt-dock">
+<nav class="zt-view-nav" aria-label="功能界面" style="--zt-nav-count: 2; --zt-nav-idx: 0;">
+<span class="zt-glider zt-view-glider" aria-hidden="true">
+</span>
+<button type="button" class="zt-view-btn is-on" data-view="quota" aria-current="page">
+<span class="zt-idx">01</span>
+<span class="zt-view-lbl">我的额度</span>
+</button>
+<button type="button" class="zt-view-btn" data-view="client">
+<span class="zt-idx">02</span>
+<span class="zt-view-lbl">客户端</span>
+</button>
+</nav>
+<fieldset class="zt-lanes" aria-label="字幕路数折算" style="--zt-lane-idx: 0;">
+<span class="zt-glider zt-lane-glider" aria-hidden="true">
+</span>
+<button type="button" class="zt-lane-btn is-on" aria-pressed="true" data-lanes="1">
+<span class="zt-idx">1L</span>
+<span>1–2 语</span>
+</button>
+<button type="button" class="zt-lane-btn" aria-pressed="false" data-lanes="3">
+<span class="zt-idx">3L</span>
+<span>3–4 语</span>
+</button>
+</fieldset>
+</div>
+</header>
+<div class="zt-surface" data-surface="quota">
+<div class="zt-stack">
+<section class="zt-glass-card zt-hero-card">
+<div class="zt-swiss-head">
+<div class="zt-swiss-title">
+<span class="zt-kicker">01 / QUOTA HORIZON</span>
+<div class="zt-title-row">
 <h2>我的字幕额度</h2>
 <span class="zt-role-pill">本城居民</span>
 </div>
-<fieldset class="zt-lanes" aria-label="字幕路数折算">
-<button type="button" class="zt-lane-btn is-on" aria-pressed="true" data-lanes="1">1 路 · 1–2 语</button>
-<button type="button" class="zt-lane-btn" aria-pressed="false" data-lanes="3">3 路 · 3–4 语</button>
-</fieldset>
 </div>
-<p class="zt-rate-note">单路实时转写或双语互译 · 约 $0.18/小时</p>
-<div class="zt-mine-stats">
+<div class="zt-hero-meta">
+<span class="zt-rate-tag">单路 $0.18/h</span>
+</div>
+</div>
+<div class="zt-balance-hero">
 <div class="zt-balance-main">
-<b>75.6 小时</b>
-<span>按 1 路折算剩余 · 折合 $13.60</span>
+<b>69.7 小时</b>
+<span>按 1 路实时折算 · 折合 $12.55</span>
 </div>
-<div class="zt-sync-box">
-<span class="zt-sync">本地估算</span>
-</div>
-</div>
-<div class="zt-pools">
-<div class="zt-pool">
-<div class="zt-pool-row">
-<span>本月居民基础额度</span>
-<b>20 / 20 小时</b>
-</div>
-<div class="zt-meter" aria-hidden="true">
-<div class="zt-meter-fill" style="width: 100%;">
+<div class="zt-reset-stat">
+<span class="zt-kicker">结算周期</span>
+<strong>2026年12月1日</strong>
 </div>
 </div>
-<span class="zt-pool-note">每月 1 日 UTC 自动重置 · 优先扣减</span>
+<div class="zt-horizon-block">
+<div class="zt-horizon-track" aria-hidden="true">
+<span class="zt-seg zt-seg-base" style="width: 18.75%;">
+</span>
+<span class="zt-seg zt-seg-grant" style="width: 73.53%;">
+</span>
+<span class="zt-seg zt-seg-used" style="width: 7.719999999999999%;">
+</span>
 </div>
-<div class="zt-pool">
-<div class="zt-pool-row">
-<span>协调者补充额度</span>
-<b>55.6 小时（$10）</b>
+<div class="zt-ruler" aria-hidden="true">
+<span class="zt-tick">
+<i>
+</i>
+<em>0h</em>
+</span>
+<span class="zt-tick">
+<i>
+</i>
+<em>18.9h</em>
+</span>
+<span class="zt-tick">
+<i>
+</i>
+<em>37.8h</em>
+</span>
+<span class="zt-tick">
+<i>
+</i>
+<em>56.7h</em>
+</span>
+<span class="zt-tick">
+<i>
+</i>
+<em>75.6h</em>
+</span>
 </div>
-<div class="zt-meter" aria-hidden="true">
-<div class="zt-meter-fill is-grant" style="width: 100%;">
+<div class="zt-legend">
+<span>
+<i class="zt-dot is-base" aria-hidden="true">
+</i>月度基础池</span>
+<span>
+<i class="zt-dot is-grant" aria-hidden="true">
+</i>协调者补充券</span>
+<span>
+<i class="zt-dot is-used" aria-hidden="true">
+</i>已核销</span>
 </div>
 </div>
-<span class="zt-pool-note">有效期至 2027年2月16日 · 按最早到期优先扣减</span>
+<div class="zt-spec-grid">
+<div class="zt-spec-cell">
+<span class="zt-kicker">A / MONTHLY BASE</span>
+<div class="zt-spec-val">
+<strong>14.2 / 20 小时</strong>
+<span>每月自动重置 · 优先扣减</span>
+</div>
+<div class="zt-hair-bar" aria-hidden="true">
+<i class="is-base" style="width: 71%;">
+</i>
 </div>
 </div>
+<div class="zt-spec-cell">
+<span class="zt-kicker">B / EXTRA GRANTS</span>
+<div class="zt-spec-val">
+<strong>55.6 小时 ($10)</strong>
+<span>有效至 2027年2月16日 · 最早到期先扣</span>
 </div>
-<div class="zt-card zt-download">
-<div class="zt-card-body">
-<h2>桌面客户端</h2>
-<p>macOS 实时多语字幕、会议录音与双语精修。用本城身份扫码登录后可使用社区额度。</p>
-<ol class="zt-steps">
-<li>安装并打开 macOS 版 ZuTalk</li>
-<li>在设置中选择本城并扫码登录</li>
-<li>选 1–2 语走 1 路，选 3–4 语自动开 3 路同传</li>
-</ol>
+<div class="zt-hair-bar" aria-hidden="true">
+<i class="is-grant" style="width: 100%;">
+</i>
 </div>
-<a class="zt-dl" href="https://github.com/zuchiangmai/ZuTalk/releases/latest" target="_blank" rel="noreferrer">下载 macOS 版</a>
+</div>
+<div class="zt-spec-cell">
+<span class="zt-kicker">C / DAILY GUARD</span>
+<div class="zt-spec-val">
+<strong>出字 6/40 · AI 14/120</strong>
+<span>UTC 每日频次保护正常</span>
+</div>
+<div class="zt-hair-bar" aria-hidden="true">
+<i class="is-guard" style="width: 85%;">
+</i>
+</div>
+</div>
 </div>
 </section>
-<section class="zt-ledger" aria-label="我的补充额度记录">
-<div class="zt-section-head">
+<section class="zt-glass-card zt-voucher-section" aria-label="我的补充额度记录">
+<div class="zt-swiss-head">
+<div class="zt-swiss-title">
+<span class="zt-kicker">VOUCHERS / MY GRANTS</span>
 <h2>我的补充额度记录</h2>
+</div>
 </div>
 <div class="zt-list">
 <article class="zt-row">
@@ -79,6 +159,10 @@
 </article>
 </div>
 </section>
+</div>
+</div>
 </main>
+</div>
+<div class="zt-sheet-host">
 </div>
 </div>

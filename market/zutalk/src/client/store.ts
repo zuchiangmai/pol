@@ -1,11 +1,12 @@
 import type { SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
-import type { AccountFilter, CaptionLanes } from "../model.ts";
+import type { AccountFilter, CaptionLanes, ZutalkView } from "../model.ts";
 
 export interface ZutalkUiState {
+  view: ZutalkView | null;
   query: string;
   accountFilter: AccountFilter;
-  expandedDid: string;
+  inspectorDid: string;
   dollars: string;
   days: number;
   lanes: CaptionLanes;
@@ -15,22 +16,26 @@ export interface ZutalkUiState {
 export const zutalkStore = () =>
   defineStore({
     init: (): ZutalkUiState => ({
+      view: null,
       query: "",
       accountFilter: "all",
-      expandedDid: "",
+      inspectorDid: "",
       dollars: "10",
       days: 90,
       lanes: 1,
     }),
     actions: {
+      setView(state, view: ZutalkView | null) {
+        state.view = view;
+      },
       setQuery(state, query: string) {
         state.query = query;
       },
       setAccountFilter(state, accountFilter: AccountFilter) {
         state.accountFilter = accountFilter;
       },
-      setExpandedDid(state, expandedDid: string) {
-        state.expandedDid = expandedDid;
+      setInspectorDid(state, inspectorDid: string) {
+        state.inspectorDid = inspectorDid;
       },
       setDollars(state, dollars: string) {
         state.dollars = dollars;
@@ -48,9 +53,10 @@ export const zutalkStore = () =>
 export interface ZutalkStoreProps {
   readonly useStore: SourceHook<ZutalkUiState>;
   readonly actions: {
+    readonly setView: (view: ZutalkView | null) => void;
     readonly setQuery: (query: string) => void;
     readonly setAccountFilter: (accountFilter: AccountFilter) => void;
-    readonly setExpandedDid: (expandedDid: string) => void;
+    readonly setInspectorDid: (inspectorDid: string) => void;
     readonly setDollars: (dollars: string) => void;
     readonly setDays: (days: number) => void;
     readonly setLanes: (lanes: CaptionLanes) => void;

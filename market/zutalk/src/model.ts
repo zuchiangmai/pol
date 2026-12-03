@@ -28,8 +28,29 @@ export const ZUTALK_RELEASE_URL = "https://github.com/zuchiangmai/ZuTalk/release
 /** Parallel Soniox WebSocket stream lanes opened by ZuTalk (`1` for 1-2 languages, `3` for 3-4 languages). */
 export type CaptionLanes = 1 | 3;
 
+/** Dedicated sub-interfaces inside ZuTalk (`/zutalk`, `/zutalk/client`, `/zutalk/pulse`, `/zutalk/accounts`). */
+export type ZutalkView = "quota" | "client" | "pulse" | "accounts";
+
 /** Filter mode for the unified coordinator account and quota table. */
-export type AccountFilter = "all" | "used" | "granted";
+export type AccountFilter = "all" | "used" | "granted" | "live";
+
+/** Maps a URL sub-path and optional store override into a valid role-checked `ZutalkView`. */
+export function resolveZutalkView(sub: string | undefined, override: ZutalkView | null, can: boolean): ZutalkView {
+  if (override !== null) {
+    if ((override === "pulse" || override === "accounts") && !can) return "quota";
+    return override;
+  }
+  const seg = (sub ?? "").split("/")[0]?.trim() ?? "";
+  if (seg === "client") return "client";
+  if (seg === "pulse") return can ? "pulse" : "quota";
+  if (seg === "accounts") return can ? "accounts" : "quota";
+  return "quota";
+}
+
+/** Canonical internal route path for a `ZutalkView`. */
+export function zutalkViewPath(view: ZutalkView): `/zutalk` | `/zutalk/${Exclude<ZutalkView, "quota">}` {
+  return view === "quota" ? "/zutalk" : `/zutalk/${view}`;
+}
 
 /** Converts micro-dollar balance into remaining live-caption hours for the selected stream lane count. */
 export function microsToHours(micros: number, lanes: CaptionLanes = 1, microsPerSecond: number = DEFAULT_MICROS_PER_SECOND): number {
@@ -249,6 +270,62 @@ export function buildAccountRows(input: {
   });
 
   return rows;
+}
+
+interface ZutalkHorizonScale {
+  readonly capacityMicros: number;
+  readonly basePct: number;
+  readonly grantPct: number;
+  readonly usedPct: number;
+  readonly ticks: readonly { readonly pct: number; readonly hours: number }[];
+}
+
+/** Computes stacked Swiss horizon bar percentages and calibrated 5-tick hour ruler for `lanes`. */
+export function buildHorizonScale(input: {
+  readonly monthlyLeftMicros: number;
+  readonly grantLeftMicros: number;
+  readonly monthlyUsedMicros: number;
+  readonly grantUsedMicros: number;
+  readonly lanes: CaptionLanes;
+  readonly rateMicros: number;
+}): ZutalkHorizonScale {
+  const baseLeft = Math.max(0, input.monthlyLeftMicros);
+  const grantLeft = Math.max(0, input.grantLeftMicros);
+  const used = Math.max(0, input.monthlyUsedMicros) + Math.max(0, input.grantUsedMicros);
+  const rawTotal = baseLeft + grantLeft + used;
+  const capacityMicros = Math.max(DEFAULT_RESIDENT_MONTHLY_MICROS, rawTotal);
+  const pct = (v: number): number => Math.max(0, Math.min(100, Number(((v / capacityMicros) * 100).toFixed(2))));
+  const basePct = pct(baseLeft);
+  const grantPct = Math.min(100 - basePct, pct(grantLeft));
+  const usedPct = Math.min(100 - basePct - grantPct, pct(used));
+  const stops = [0, 25, 50, 75, 100] as const;
+  const ticks = stops.map((stop) => ({
+    pct: stop,
+    hours: microsToHours((capacityMicros * stop) / 100, input.lanes, input.rateMicros),
+  }));
+  return { capacityMicros, basePct, grantPct, usedPct, ticks };
+}
+
+interface ZutalkAccountPeaks {
+  readonly maxLiveSeconds: number;
+  readonly maxAsyncSeconds: number;
+  readonly maxAiCalls: number;
+  readonly maxLeftMicros: number;
+}
+
+/** Computes non-zero normalization ceilings across `rows` for Swiss comparative micro-bars. */
+export function computeAccountPeaks(rows: readonly ZutalkAccountRow[]): ZutalkAccountPeaks {
+  let maxLiveSeconds = 3600;
+  let maxAsyncSeconds = 1800;
+  let maxAiCalls = 10;
+  let maxLeftMicros = DEFAULT_RESIDENT_MONTHLY_MICROS;
+  for (const row of rows) {
+    if (row.liveSeconds > maxLiveSeconds) maxLiveSeconds = row.liveSeconds;
+    if (row.asyncSeconds > maxAsyncSeconds) maxAsyncSeconds = row.asyncSeconds;
+    if (row.aiCalls > maxAiCalls) maxAiCalls = row.aiCalls;
+    if (row.totalLeftMicros > maxLeftMicros) maxLeftMicros = row.totalLeftMicros;
+  }
+  return { maxLiveSeconds, maxAsyncSeconds, maxAiCalls, maxLeftMicros };
 }
 
 /** What the desk knows of one of the city's events, by its ref. */

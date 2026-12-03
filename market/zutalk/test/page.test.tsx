@@ -9,7 +9,7 @@ import type { EventPhase, EventRole, EventSlotOwner, EventSurface } from "@pol-m
 import { act, createElement, type FunctionComponent } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
-import type { ZutalkDesk, ZutalkGrant } from "../src/model.ts";
+import { buildHorizonScale, resolveZutalkView, type ZutalkDesk, type ZutalkGrant, zutalkViewPath } from "../src/model.ts";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
@@ -58,12 +58,16 @@ function draw(source: ReturnType<typeof cell<ZutalkDesk>>, over: Partial<Paramet
     grant: [] as [string, number, number][],
     revoke: [] as string[],
     toast: [] as [string, boolean | undefined][],
+    go: [] as string[],
   };
   const box = document.createElement("div");
   document.body.append(box);
   const root = createRoot(box);
   const props = {
-    ...standardKit({ toast: (text: string, bad?: boolean) => void calls.toast.push([text, bad]) }),
+    ...standardKit({
+      toast: (text: string, bad?: boolean) => void calls.toast.push([text, bad]),
+      go: (to: string) => void calls.go.push(to),
+    }),
     sub: "",
     useDesk: hookOf(source),
     useStore: hookOf(store),
@@ -84,7 +88,53 @@ function draw(source: ReturnType<typeof cell<ZutalkDesk>>, over: Partial<Paramet
   return { box, calls, root, props, store };
 }
 
-test("dynamic 1-lane vs 3-lane switcher converts remaining hours across resident base, grants, and visitor prompt", () => {
+test("multi-interface routing resolves sub-routes by role and navigates via floating glass dock", () => {
+  expect(resolveZutalkView("", null, false)).toBe("quota");
+  expect(resolveZutalkView("client", null, false)).toBe("client");
+  expect(resolveZutalkView("pulse", null, false)).toBe("quota");
+  expect(resolveZutalkView("accounts", null, false)).toBe("quota");
+  expect(resolveZutalkView("pulse", null, true)).toBe("pulse");
+  expect(resolveZutalkView("accounts", null, true)).toBe("accounts");
+  expect(zutalkViewPath("quota")).toBe("/zutalk");
+  expect(zutalkViewPath("pulse")).toBe("/zutalk/pulse");
+
+  const { box, calls } = draw(cell(makeDesk([makeGrant(1)])));
+  expect(box.querySelector('[data-surface="quota"]')).not.toBeNull();
+  expect(box.querySelectorAll(".zt-view-btn")).toHaveLength(4);
+
+  act(() => (box.querySelector('[data-view="client"]') as HTMLButtonElement).click());
+  expect(box.querySelector('[data-surface="client"]')).not.toBeNull();
+  expect(calls.go).toContain("/zutalk/client");
+
+  act(() => (box.querySelector('[data-view="pulse"]') as HTMLButtonElement).click());
+  expect(box.querySelector('[data-surface="pulse"]')).not.toBeNull();
+  expect(calls.go).toContain("/zutalk/pulse");
+
+  act(() => (box.querySelector('[data-view="accounts"]') as HTMLButtonElement).click());
+  expect(box.querySelector('[data-surface="accounts"]')).not.toBeNull();
+  expect(calls.go).toContain("/zutalk/accounts");
+});
+
+test("dynamic 1-lane vs 3-lane switcher converts remaining hours and Swiss horizon ruler across resident base and grants", () => {
+  const scale1 = buildHorizonScale({
+    monthlyLeftMicros: 3_600_000,
+    grantLeftMicros: 0,
+    monthlyUsedMicros: 0,
+    grantUsedMicros: 0,
+    lanes: 1,
+    rateMicros: 50,
+  });
+  const scale3 = buildHorizonScale({
+    monthlyLeftMicros: 3_600_000,
+    grantLeftMicros: 0,
+    monthlyUsedMicros: 0,
+    grantUsedMicros: 0,
+    lanes: 3,
+    rateMicros: 50,
+  });
+  expect(scale1.ticks.at(-1)?.hours).toBeCloseTo(20, 4);
+  expect(scale3.ticks.at(-1)?.hours).toBeCloseTo(20 / 3, 4);
+
   const residentDesk = makeDesk([makeGrant(2), { ...makeGrant(1, false, false), to: "did:zu:carol" }], {
     me: "did:zu:bob",
     resident: true,
@@ -93,6 +143,7 @@ test("dynamic 1-lane vs 3-lane switcher converts remaining hours across resident
   });
   const { box } = draw(cell(residentDesk));
 
+  expect(box.querySelectorAll(".zt-view-btn")).toHaveLength(2);
   expect(box.querySelector(".zt-balance-main b")?.textContent).toBe("75.6 小时");
   expect(box.querySelector(".zt-accounts")).toBeNull();
   expect(box.querySelectorAll(".zt-row")).toHaveLength(1);
@@ -104,7 +155,7 @@ test("dynamic 1-lane vs 3-lane switcher converts remaining hours across resident
   expect(box.querySelector(".zt-hours")?.textContent).toBe("约 18.5 小时");
 });
 
-test("coordinator table lists all accounts with 3-service usage, filters rows, and marks pending grants inside drawer", () => {
+test("coordinator pulse and accounts views render 3-service Swiss bars, filter rows, and inspect vouchers in floating glass sheet", () => {
   const source = cell(
     makeDesk([makeGrant(1)], {
       overview: {
@@ -141,7 +192,11 @@ test("coordinator table lists all accounts with 3-service usage, filters rows, a
       },
     }),
   );
-  const { box } = draw(source);
+  const { box } = draw(source, { sub: "pulse" });
+  expect(box.querySelector('[data-surface="pulse"]')?.textContent).toContain("1 小时 15 分");
+  expect(box.querySelectorAll(".zt-rank-row")).toHaveLength(1);
+
+  act(() => (box.querySelector('[data-view="accounts"]') as HTMLButtonElement).click());
   expect([...box.querySelectorAll(".zt-acct")].map((el) => el.getAttribute("data-did"))).toEqual(["did:zu:bob", "did:zu:ada"]);
   expect(box.querySelector('[data-did="did:zu:bob"]')?.textContent).toContain("1 小时 15 分");
   expect(box.querySelector('[data-did="did:zu:bob"]')?.textContent).toContain("15 分");
@@ -149,6 +204,9 @@ test("coordinator table lists all accounts with 3-service usage, filters rows, a
 
   const filterButtons = [...box.querySelectorAll<HTMLButtonElement>(".zt-filter-btn")];
   act(() => filterButtons[1]?.click());
+  expect([...box.querySelectorAll(".zt-acct")].map((el) => el.getAttribute("data-did"))).toEqual(["did:zu:bob"]);
+
+  act(() => filterButtons[3]?.click());
   expect([...box.querySelectorAll(".zt-acct")].map((el) => el.getAttribute("data-did"))).toEqual(["did:zu:bob"]);
 
   act(() => filterButtons[0]?.click());
@@ -160,8 +218,8 @@ test("coordinator table lists all accounts with 3-service usage, filters rows, a
   expect([...box.querySelectorAll(".zt-row")].map((row) => row.querySelector(".unsent") !== null)).toEqual([true, false]);
 });
 
-test("inline drawer allocates to resident or pasted external DID and reports rejections via toast", async () => {
-  const { box, calls } = draw(cell(makeDesk([])));
+test("floating glass sheet allocates to resident or pasted external DID and reports rejections via toast", async () => {
+  const { box, calls } = draw(cell(makeDesk([])), { sub: "accounts" });
   act(() => (box.querySelector('[data-did="did:zu:bob"] .zt-manage-btn') as HTMLButtonElement).click());
   expect(box.querySelector(".zt-send span")?.textContent).toBe("折合 1 路约 55.6 小时 · 3 路约 18.5 小时");
   const chip25 = [...box.querySelectorAll(".zt-chip")].find((b) => b.textContent === "$25") as HTMLButtonElement;
@@ -179,11 +237,14 @@ test("inline drawer allocates to resident or pasted external DID and reports rej
     setVal?.call(search, "did:zu:externalguest");
     search.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  expect(box.querySelector('.is-external-slot [data-did="did:zu:externalguest"]')).not.toBeNull();
-  await act(async () => (box.querySelector(".is-external-slot .zt-submit") as HTMLButtonElement).click());
+  const extBtn = box.querySelector('.is-external-slot[data-did="did:zu:externalguest"] .zt-manage-btn') as HTMLButtonElement;
+  expect(extBtn).not.toBeNull();
+  act(() => extBtn.click());
+  await act(async () => (box.querySelector(".zt-submit") as HTMLButtonElement).click());
   expect(calls.grant[1]).toEqual(["did:zu:externalguest", 2500, 30]);
 
   const refused = draw(cell(makeDesk([])), {
+    sub: "accounts",
     grant: async () => {
       throw new Error("仅协调者可分配字幕额度");
     },
@@ -193,8 +254,8 @@ test("inline drawer allocates to resident or pasted external DID and reports rej
   expect(refused.calls.toast).toEqual([["仅协调者可分配字幕额度", true]]);
 });
 
-test("withdrawal asks for confirmation inline inside account drawer before calling revoke", async () => {
-  const { box, calls } = draw(cell(makeDesk([makeGrant(2)])));
+test("withdrawal asks for confirmation inline inside floating glass sheet before calling revoke", async () => {
+  const { box, calls } = draw(cell(makeDesk([makeGrant(2)])), { sub: "accounts" });
   act(() => (box.querySelector('[data-did="did:zu:bob"] .zt-manage-btn') as HTMLElement).click());
   act(() => (box.querySelector(".zt-row .zt-off") as HTMLElement).click());
   expect(box.querySelector(".zt-ask")?.textContent).toContain("撤回这笔额度？");
@@ -204,9 +265,9 @@ test("withdrawal asks for confirmation inline inside account drawer before calli
   expect(box.querySelector(".zt-ask")).toBeNull();
 });
 
-test("closed city hides write controls while keeping history drawer visible, and restores controls when reopened", () => {
+test("closed city hides write controls while keeping voucher history sheet visible, and restores controls when reopened", () => {
   const city = cell<CityNow>({ did: "did:zu:city", name: "测试城", loaded: true, resident: true, roles: ["coordinator"], closed: DAY });
-  const { box } = draw(cell(makeDesk([makeGrant(1)])), { useCity: hookOf(city) });
+  const { box } = draw(cell(makeDesk([makeGrant(1)])), { sub: "accounts", useCity: hookOf(city) });
   act(() => (box.querySelector('[data-did="did:zu:bob"] .zt-manage-btn') as HTMLElement).click());
   expect(box.querySelector(".zt-compose")).toBeNull();
   expect(box.querySelector(".zt-row .zt-off")).toBeNull();
@@ -217,18 +278,19 @@ test("closed city hides write controls while keeping history drawer visible, and
   expect(box.querySelector(".zt-row .zt-off")).not.toBeNull();
 });
 
-test("switching language updates words without remounting search input or losing open drawer", async () => {
-  const { box, root, props } = draw(cell(makeDesk([])));
+test("switching language updates words without remounting search input or closing open sheet", async () => {
+  const { box, root, props } = draw(cell(makeDesk([])), { sub: "accounts" });
   const search = box.querySelector(".zt-search") as HTMLInputElement;
   const setInput = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
   act(() => {
     setInput?.call(search, "did:zu:custom");
     search.dispatchEvent(new Event("input", { bubbles: true }));
   });
+  act(() => (box.querySelector(".is-external-slot .zt-manage-btn") as HTMLButtonElement).click());
 
   await applyLanguages(["en"]);
   const t = domain("zutalk");
-  act(() => root.render(<ZutalkPage {...props} t={(s, v) => t(s, v)} />));
+  act(() => root.render(<ZutalkPage {...props} sub="accounts" t={(s, v) => t(s, v)} />));
   expect(box.querySelector(".zt-submit")?.textContent).toBe("Allocate");
   expect(box.querySelector(".zt-search")).toBe(search);
   expect(search.value).toBe("did:zu:custom");

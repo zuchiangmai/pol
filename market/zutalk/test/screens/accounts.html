@@ -1,0 +1,213 @@
+<div class="frame zt-frame">
+<div class="zt">
+<main class="zt-main">
+<header class="zt-dock-wrap">
+<div class="zt-dock">
+<nav class="zt-view-nav" aria-label="功能界面" style="--zt-nav-count: 4; --zt-nav-idx: 3;">
+<span class="zt-glider zt-view-glider" aria-hidden="true">
+</span>
+<button type="button" class="zt-view-btn" data-view="quota">
+<span class="zt-idx">01</span>
+<span class="zt-view-lbl">我的额度</span>
+</button>
+<button type="button" class="zt-view-btn" data-view="client">
+<span class="zt-idx">02</span>
+<span class="zt-view-lbl">客户端</span>
+</button>
+<button type="button" class="zt-view-btn" data-view="pulse">
+<span class="zt-idx">03</span>
+<span class="zt-view-lbl">全城脉搏</span>
+<span class="zt-view-badge">3</span>
+</button>
+<button type="button" class="zt-view-btn is-on" data-view="accounts" aria-current="page">
+<span class="zt-idx">04</span>
+<span class="zt-view-lbl">账号配额</span>
+<span class="zt-view-badge">3</span>
+</button>
+</nav>
+<fieldset class="zt-lanes" aria-label="字幕路数折算" style="--zt-lane-idx: 0;">
+<span class="zt-glider zt-lane-glider" aria-hidden="true">
+</span>
+<button type="button" class="zt-lane-btn is-on" aria-pressed="true" data-lanes="1">
+<span class="zt-idx">1L</span>
+<span>1–2 语</span>
+</button>
+<button type="button" class="zt-lane-btn" aria-pressed="false" data-lanes="3">
+<span class="zt-idx">3L</span>
+<span>3–4 语</span>
+</button>
+</fieldset>
+</div>
+</header>
+<div class="zt-surface" data-surface="accounts">
+<section class="zt-accounts" aria-label="全部账号与配额">
+<div class="zt-glass-card zt-omnibox-card">
+<div class="zt-swiss-head">
+<div class="zt-swiss-title">
+<span class="zt-kicker">04 / ACCOUNT MATRIX &amp; GRANTS</span>
+<h2>全部账号与配额</h2>
+</div>
+<fieldset class="zt-filters" aria-label="筛选账号">
+<button type="button" class="zt-filter-btn is-on" aria-pressed="true">全部 (3)</button>
+<button type="button" class="zt-filter-btn" aria-pressed="false">有用量 (2)</button>
+<button type="button" class="zt-filter-btn" aria-pressed="false">含补充额度 (2)</button>
+<button type="button" class="zt-filter-btn" aria-pressed="false">在线中 (1)</button>
+</fieldset>
+</div>
+<input class="zt-search" placeholder="搜索居民昵称、DID，或直接粘贴外部访客 DID 分配额度…" aria-label="搜索账号或粘贴 DID" dir="auto" type="search" value="">
+</div>
+<div class="zt-acct-list">
+<article class="zt-glass-card zt-acct" data-did="did:zu:bob">
+<div class="zt-acct-who">
+<div class="zt-acct-title">
+<b dir="auto">小博</b>
+<span class="zt-acct-tag is-res">居民</span>
+<span class="zt-acct-tag is-grant">补充 $10</span>
+<span class="zt-acct-tag is-live">3 路实时中</span>
+</div>
+<span class="zt-acct-did" dir="ltr">did:zu:bob</span>
+</div>
+<div class="zt-acct-services">
+<div class="zt-svc-cell">
+<div class="zt-svc-top">
+<span>实时字幕</span>
+<b>5 小时 7 分</b>
+</div>
+<div class="zt-hair-bar" aria-hidden="true">
+<i class="is-base" style="width: 100%;">
+</i>
+</div>
+</div>
+<div class="zt-svc-cell">
+<div class="zt-svc-top">
+<span>录音转写</span>
+<b>1 小时 17 分</b>
+</div>
+<div class="zt-hair-bar" aria-hidden="true">
+<i class="is-grant" style="width: 72%;">
+</i>
+</div>
+</div>
+<div class="zt-svc-cell">
+<div class="zt-svc-top">
+<span>AI 精修</span>
+<b>19 次</b>
+</div>
+<div class="zt-hair-bar" aria-hidden="true">
+<i class="is-guard" style="width: 100%;">
+</i>
+</div>
+</div>
+</div>
+<div class="zt-acct-right">
+<div class="zt-acct-rem">
+<b>剩 69 小时</b>
+<span>基础 13.4h + 补充 55.6h</span>
+</div>
+<button type="button" class="zt-manage-btn">配额 (1)</button>
+</div>
+</article>
+<article class="zt-glass-card zt-acct" data-did="did:zu:ada">
+<div class="zt-acct-who">
+<div class="zt-acct-title">
+<b dir="auto">阿达</b>
+<span class="zt-acct-tag is-coord">协调者</span>
+</div>
+<span class="zt-acct-did" dir="ltr">did:zu:ada</span>
+</div>
+<div class="zt-acct-services">
+<div class="zt-svc-cell">
+<div class="zt-svc-top">
+<span>实时字幕</span>
+<b>4 小时</b>
+</div>
+<div class="zt-hair-bar" aria-hidden="true">
+<i class="is-base" style="width: 78%;">
+</i>
+</div>
+</div>
+<div class="zt-svc-cell">
+<div class="zt-svc-top">
+<span>录音转写</span>
+<b>1 小时 47 分</b>
+</div>
+<div class="zt-hair-bar" aria-hidden="true">
+<i class="is-grant" style="width: 100%;">
+</i>
+</div>
+</div>
+<div class="zt-svc-cell">
+<div class="zt-svc-top">
+<span>AI 精修</span>
+<b>11 次</b>
+</div>
+<div class="zt-hair-bar" aria-hidden="true">
+<i class="is-guard" style="width: 58%;">
+</i>
+</div>
+</div>
+</div>
+<div class="zt-acct-right">
+<div class="zt-acct-rem">
+<b>剩 15 小时</b>
+<span>月度基础 15h</span>
+</div>
+<button type="button" class="zt-manage-btn">配额</button>
+</div>
+</article>
+<article class="zt-glass-card zt-acct" data-did="did:zu:carol">
+<div class="zt-acct-who">
+<div class="zt-acct-title">
+<b dir="auto">卡萝</b>
+<span class="zt-acct-tag is-res">居民</span>
+</div>
+<span class="zt-acct-did" dir="ltr">did:zu:carol</span>
+</div>
+<div class="zt-acct-services">
+<div class="zt-svc-cell">
+<div class="zt-svc-top">
+<span>实时字幕</span>
+<b>0 分</b>
+</div>
+<div class="zt-hair-bar" aria-hidden="true">
+<i class="is-base" style="width: 0%;">
+</i>
+</div>
+</div>
+<div class="zt-svc-cell">
+<div class="zt-svc-top">
+<span>录音转写</span>
+<b>0 分</b>
+</div>
+<div class="zt-hair-bar" aria-hidden="true">
+<i class="is-grant" style="width: 0%;">
+</i>
+</div>
+</div>
+<div class="zt-svc-cell">
+<div class="zt-svc-top">
+<span>AI 精修</span>
+<b>0 次</b>
+</div>
+<div class="zt-hair-bar" aria-hidden="true">
+<i class="is-guard" style="width: 0%;">
+</i>
+</div>
+</div>
+</div>
+<div class="zt-acct-right">
+<div class="zt-acct-rem">
+<b>剩 20 小时</b>
+<span>月度基础 20h</span>
+</div>
+<button type="button" class="zt-manage-btn">配额 (1)</button>
+</div>
+</article>
+</div>
+</section>
+</div>
+</main>
+</div>
+<div class="zt-sheet-host">
+</div>
+</div>

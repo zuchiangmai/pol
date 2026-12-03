@@ -102,6 +102,8 @@ test("client plugin mounts with model.zutalk, translates refusals in English, an
   expect(box.querySelector("a.zt-tool .zt-tool-t")?.textContent).toBe("Live captions");
 
   frame.open("zutalk");
+  await vi.waitFor(() => expect(box.querySelector('[data-view="accounts"]')).not.toBeNull(), { timeout: 5000 });
+  (box.querySelector('[data-view="accounts"]') as HTMLElement).click();
   await vi.waitFor(() => expect(box.querySelector('[data-did="did:zu:bob"] .zt-manage-btn')).not.toBeNull(), { timeout: 5000 });
   (box.querySelector('[data-did="did:zu:bob"] .zt-manage-btn') as HTMLElement).click();
   await vi.waitFor(() => expect(box.querySelector(".zt-off")).not.toBeNull(), { timeout: 5000 });

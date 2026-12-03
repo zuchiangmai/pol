@@ -1,34 +1,91 @@
 <div class="frame zt-frame">
 <div class="zt">
 <main class="zt-main">
-<section class="zt-top">
-<div class="zt-card zt-mine">
-<div class="zt-mine-head">
-<div class="zt-mine-title">
+<header class="zt-dock-wrap">
+<div class="zt-dock">
+<nav class="zt-view-nav" aria-label="功能界面" style="--zt-nav-count: 2; --zt-nav-idx: 0;">
+<span class="zt-glider zt-view-glider" aria-hidden="true">
+</span>
+<button type="button" class="zt-view-btn is-on" data-view="quota" aria-current="page">
+<span class="zt-idx">01</span>
+<span class="zt-view-lbl">我的额度</span>
+</button>
+<button type="button" class="zt-view-btn" data-view="client">
+<span class="zt-idx">02</span>
+<span class="zt-view-lbl">客户端</span>
+</button>
+</nav>
+<fieldset class="zt-lanes" aria-label="字幕路数折算" style="--zt-lane-idx: 0;">
+<span class="zt-glider zt-lane-glider" aria-hidden="true">
+</span>
+<button type="button" class="zt-lane-btn is-on" aria-pressed="true" data-lanes="1">
+<span class="zt-idx">1L</span>
+<span>1–2 语</span>
+</button>
+<button type="button" class="zt-lane-btn" aria-pressed="false" data-lanes="3">
+<span class="zt-idx">3L</span>
+<span>3–4 语</span>
+</button>
+</fieldset>
+</div>
+</header>
+<div class="zt-surface" data-surface="quota">
+<div class="zt-stack">
+<section class="zt-glass-card zt-hero-card">
+<div class="zt-swiss-head">
+<div class="zt-swiss-title">
+<span class="zt-kicker">01 / QUOTA HORIZON</span>
+<div class="zt-title-row">
 <h2>我的字幕额度</h2>
 <span class="zt-role-pill">未登录</span>
 </div>
-<fieldset class="zt-lanes" aria-label="字幕路数折算">
-<button type="button" class="zt-lane-btn is-on" aria-pressed="true" data-lanes="1">1 路 · 1–2 语</button>
-<button type="button" class="zt-lane-btn" aria-pressed="false" data-lanes="3">3 路 · 3–4 语</button>
-</fieldset>
 </div>
-<p class="zt-rate-note">单路实时转写或双语互译 · 约 $0.18/小时</p>
-<p class="zt-muted">登录本城身份后，每位居民每月享有 20 小时实时字幕额度。</p>
+<div class="zt-hero-meta">
+<span class="zt-rate-tag">单路 $0.18/h</span>
 </div>
-<div class="zt-card zt-download">
-<div class="zt-card-body">
-<h2>桌面客户端</h2>
-<p>macOS 实时多语字幕、会议录音与双语精修。用本城身份扫码登录后可使用社区额度。</p>
-<ol class="zt-steps">
-<li>安装并打开 macOS 版 ZuTalk</li>
-<li>在设置中选择本城并扫码登录</li>
-<li>选 1–2 语走 1 路，选 3–4 语自动开 3 路同传</li>
-</ol>
 </div>
-<a class="zt-dl" href="https://github.com/zuchiangmai/ZuTalk/releases/latest" target="_blank" rel="noreferrer">下载 macOS 版</a>
+<div class="zt-visitor-hero">
+<div class="zt-balance-main">
+<b>20 小时</b>
+<span>每位本城居民每月默认享有的实时字幕时长（当前按 1 路折算）</span>
+</div>
+<div class="zt-ruler" aria-hidden="true">
+<span class="zt-tick">
+<i>
+</i>
+<em>0h</em>
+</span>
+<span class="zt-tick">
+<i>
+</i>
+<em>5h</em>
+</span>
+<span class="zt-tick">
+<i>
+</i>
+<em>10h</em>
+</span>
+<span class="zt-tick">
+<i>
+</i>
+<em>15h</em>
+</span>
+<span class="zt-tick">
+<i>
+</i>
+<em>20h</em>
+</span>
+</div>
+<div class="zt-visitor-actions">
+<p class="zt-muted">登录本城身份后自动启用社区额度；外部访客可由协调者发放专项补充券。</p>
+<button type="button" class="zt-action-link">查看客户端与计费规则</button>
+</div>
 </div>
 </section>
+</div>
+</div>
 </main>
+</div>
+<div class="zt-sheet-host">
 </div>
 </div>
