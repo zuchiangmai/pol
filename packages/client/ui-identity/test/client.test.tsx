@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 import { encodeHeld, type KeyringKv } from "@pol/contract/identity";
-import { broadcastPodAccountChange } from "@pol/contract/pod";
+import { broadcastPodAccountChange, POD_ACCOUNT_CHANNEL } from "@pol/contract/pod";
 import { type AuxWorkerResponse, openKeyringKv } from "@pol/device";
 import * as locale from "@pol/locale";
 import { framed } from "@pol/page-testing";
@@ -34,6 +34,7 @@ import { opfsWorld, Page } from "../../../device/test/opfs-world.ts";
 import * as client from "../src/client/index.ts";
 import type { UiIdentityService } from "../src/index.ts";
 import { keysHere } from "../src/keys.ts";
+import { recoveryText } from "../src/recovery.ts";
 import { activeAccount, readExplicitKeyringHint, readKeyringHint, type WebStorage } from "../src/start.ts";
 
 const olds = vi.hoisted(() => {
@@ -1105,5 +1106,151 @@ test("cached active pol.keyring.did lets UiIdentityService boot synchronously wi
     globalThis.localStorage.removeItem("pol.keyring.hint");
     globalThis.localStorage.removeItem("pol.keyring.did");
     globalThis.sessionStorage.removeItem("pol:quiet-boot");
+  }
+});
+
+test("create, /receive/city (acceptKeyBytes), and recover all persist pod anchor, update keyring hint, and broadcast activeDid without reloading current tab", async () => {
+  const reloads = vi.spyOn(window.location, "reload").mockImplementation(() => {});
+  vi.stubGlobal("indexedDB", {});
+  const channel = new BroadcastChannel(POD_ACCOUNT_CHANNEL);
+  const broadcasts: unknown[] = [];
+  channel.addEventListener("message", (event) => broadcasts.push(event.data));
+
+  const prevStorage = Object.entries(globalThis.localStorage);
+  globalThis.localStorage.clear();
+  globalThis.localStorage.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"]));
+
+  try {
+    const kvMap = new Map<string, Uint8Array>();
+    const kv: KeyringKv = {
+      get: async (k) => kvMap.get(k),
+      entries: async () => [...kvMap.entries()],
+      put: async (k, v) => void kvMap.set(k, new Uint8Array(v)),
+      delete: async (k) => void kvMap.delete(k),
+      close: () => {},
+    };
+
+    const otherSecret = randomSecretKey();
+    const otherPerson = await createGenesis({
+      rotation: rotationKey("p256", randomRotationSecret("p256")),
+      zuKeys: [toMultikey(publicKeyOf(otherSecret))],
+    });
+    const recoverRotationSecret = randomRotationSecret("p256");
+    const recoveredSecret = randomSecretKey();
+    const recoveredGenesis = await createGenesis({
+      rotation: rotationKey("p256", recoverRotationSecret),
+      zuKeys: [toMultikey(publicKeyOf(recoveredSecret))],
+    });
+    const otherCityGenesis = await createGenesis({
+      rotation: rotationKey("p256", randomRotationSecret("p256")),
+      zuKeys: [toMultikey(publicKeyOf(randomSecretKey()))],
+      services: { pol: { type: "city", endpoint: "https://other.test" } },
+    });
+
+    const auditLogs = new Map<string, unknown[]>([
+      [
+        otherPerson.did,
+        [
+          {
+            did: otherPerson.did,
+            operation: otherPerson.op,
+            cid: operationCid(otherPerson.op),
+            nullified: false,
+            createdAt: "2026-11-29T00:00:00.000Z",
+          },
+        ],
+      ],
+      [
+        recoveredGenesis.did,
+        [
+          {
+            did: recoveredGenesis.did,
+            operation: recoveredGenesis.op,
+            cid: operationCid(recoveredGenesis.op),
+            nullified: false,
+            createdAt: "2026-11-29T00:00:00.000Z",
+          },
+        ],
+      ],
+      [
+        otherCityGenesis.did,
+        [
+          {
+            did: otherCityGenesis.did,
+            operation: otherCityGenesis.op,
+            cid: operationCid(otherCityGenesis.op),
+            nullified: false,
+            createdAt: "2026-11-29T00:00:00.000Z",
+          },
+        ],
+      ],
+    ]);
+
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "https://other.test/.well-known/zu-login") return new Response("https://other.test/login", { status: 200 });
+      if (url === "https://other.test/.well-known/pol-city") {
+        return new Response(JSON.stringify({ did: otherCityGenesis.did, name: "清迈城" }), { status: 200 });
+      }
+      if (init?.method === "POST" && url.startsWith("https://directory.test/")) {
+        return new Response("", { status: 200 });
+      }
+      for (const [did, log] of auditLogs) {
+        if (url === `https://directory.test/${did}/log/audit`) {
+          return new Response(JSON.stringify(log), { status: 200 });
+        }
+      }
+      return new Response("not found", { status: 404 });
+    });
+
+    const app = await page({ keyring: kv });
+    if (!root) throw new Error("missing root");
+    root.provide("store");
+    root.set("store", { write: async () => {} } as never);
+
+    expect(await app.identity().create.make("alice")).toBe("/new/key");
+    const createdDid = app.identity().person.person.getSnapshot()?.did;
+    expect(createdDid).toMatch(/^did:zu:/);
+    expect(globalThis.localStorage.getItem(`pol.pod.anchor:${createdDid}`)).toBe(CITY);
+    expect(globalThis.localStorage.getItem("pol.keyring.hint")).toBe("active");
+    await vi.waitFor(() => expect(broadcasts).toContainEqual({ activeDid: createdDid }));
+    expect(reloads).not.toHaveBeenCalled();
+
+    broadcasts.length = 0;
+    const popup = { closed: false, postMessage: () => {} };
+    vi.stubGlobal("open", () => popup);
+    app.go("/receive/city");
+    await vi.waitFor(() => expect(app.box.textContent).toContain("从其他城邦登录"));
+    const input = app.box.querySelector("input.id-field") as HTMLInputElement;
+    input.value = "other.test";
+    app.box.querySelector("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await vi.waitFor(() => expect(app.box.textContent).toContain("前往「清迈城」确认登录"));
+    [...app.box.querySelectorAll("button")].find((b) => b.textContent === "打开登录窗口")?.click();
+    window.dispatchEvent(new MessageEvent("message", { data: READY, origin: "https://other.test", source: popup as never }));
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        data: keyMessage(otherPerson.did, otherSecret, otherCityGenesis.did),
+        origin: "https://other.test",
+        source: popup as never,
+      }),
+    );
+    await vi.waitFor(() => expect(app.identity().person.person.getSnapshot()?.did).toBe(otherPerson.did));
+    expect(globalThis.localStorage.getItem(`pol.pod.anchor:${otherPerson.did}`)).toBe(otherCityGenesis.did);
+    expect(globalThis.localStorage.getItem("pol.keyring.hint")).toBe("active");
+    await vi.waitFor(() => expect(broadcasts).toContainEqual({ activeDid: otherPerson.did }));
+    expect(reloads).not.toHaveBeenCalled();
+
+    broadcasts.length = 0;
+    globalThis.localStorage.removeItem("pol.keyring.hint");
+    await app.identity().recover.recover(recoveredGenesis.did, recoveryText({ curve: "p256", secret: recoverRotationSecret }));
+    expect(app.identity().person.person.getSnapshot()?.did).toBe(recoveredGenesis.did);
+    expect(globalThis.localStorage.getItem(`pol.pod.anchor:${recoveredGenesis.did}`)).toBe(CITY);
+    expect(globalThis.localStorage.getItem("pol.keyring.hint")).toBe("active");
+    await vi.waitFor(() => expect(broadcasts).toContainEqual({ activeDid: recoveredGenesis.did }));
+    expect(reloads).not.toHaveBeenCalled();
+  } finally {
+    channel.close();
+    globalThis.localStorage.clear();
+    for (const [k, v] of prevStorage) globalThis.localStorage.setItem(k, v);
   }
 });
