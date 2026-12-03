@@ -19,6 +19,8 @@ import type {
   ArcConn,
   ArcEvent,
   ArcFile,
+  ArcFlip,
+  ArcFlipSet,
   ArcKind,
   ArcLiveReport,
   ArcMarkTo,
@@ -29,7 +31,7 @@ import type {
   ArcTapeSeg,
   ArcWorld,
 } from "./model.ts";
-import type { Edit } from "./records.ts";
+import type { DeckRecord, Edit, FlipRecord, TrRecord } from "./records.ts";
 import { sha256 } from "./sha.ts";
 
 /** A block's or a channel's id: the SHA-256 of its record's ref. */
@@ -53,6 +55,9 @@ export interface Records {
   }>[];
   readonly items: readonly Item<Material>[];
   readonly files: readonly Item<FileMaterial>[];
+  readonly decks?: readonly Item<DeckRecord>[];
+  readonly flips?: readonly Item<FlipRecord>[];
+  readonly trs?: readonly Item<TrRecord>[];
   readonly connects: readonly Item<{ chan: string; to: string; off?: boolean | undefined }>[];
   readonly edits: readonly Item<Edit>[];
   readonly sharers: readonly Item<{ sharer: { by?: string | undefined; who?: string | undefined; url?: string | undefined } }>[];
@@ -147,22 +152,57 @@ export function zoneName(minutes: number): string {
 
 const byTime = <T extends { readonly at: number; readonly cid: string }>(a: T, b: T): number => a.at - b.at || compareCid(a.cid, b.cid);
 
+/** Cleans a raw list of slide turns: strictly increasing timestamps, valid pages in 0..pages, merged adjacent duplicates. */
+export function cleanFlipSet(
+  raw: readonly { readonly t: number; readonly page: number }[],
+  pages: number,
+  end: number,
+  src: "auto" | "hand" | "live" = "hand",
+): ArcFlipSet | undefined {
+  const maxPages = Math.max(0, Math.min(pages, 2000));
+  const out: ArcFlip[] = [];
+  for (const f of raw.slice(0, 2000)) {
+    if (!Number.isInteger(f.t) || f.t < 0 || !Number.isInteger(f.page) || f.page < 0 || f.page > maxPages) continue;
+    const prev = out[out.length - 1];
+    if (prev && (f.t <= prev.t || f.page === prev.page)) continue;
+    out.push({ t: f.t, page: f.page });
+  }
+  const last = out[out.length - 1];
+  if (!last || !Number.isInteger(end) || end <= last.t) return undefined;
+  return { flips: out, end, src };
+}
+
 /**
  * The recordings, by their take's ref: each take's files, marks, speakers and sentences from its record, and its
  * transcript and translations from their files as far as they have been read (none yet: no sentences yet).
  */
-export function tapesOf(r: Records["tapes"], here: (ref: string) => string, memo?: TapeMemo): Map<string, ArcTape> {
+export function tapesOf(
+  r: Records["tapes"],
+  here: (ref: string) => string,
+  memo?: TapeMemo,
+  extraTrs?: readonly Item<TrRecord>[],
+): Map<string, ArcTape> {
   const out = new Map<string, ArcTape>();
   if (!r) return out;
+  const trByTake = new Map<string, Item<TrRecord>[]>();
+  for (const tr of [...(extraTrs ?? [])].sort(byTime)) {
+    const takeRef = here(tr.body.take);
+    if (!takeRef) continue;
+    const list = trByTake.get(takeRef) ?? [];
+    list.push(tr);
+    trByTake.set(takeRef, list);
+  }
   for (const take of r.takes) {
     const ref = refOf(take);
     const b = take.body;
+    const addedTrs = trByTake.get(ref) ?? [];
     const from = [
       take.cid,
       here(b.event),
       take.archived === true ? "a" : "",
       b.text !== undefined && r.transcripts.has(b.text.file) ? "t" : "",
       ...(b.translations ?? []).map((x) => (r.translations.has(x.file) ? x.file : "")),
+      ...addedTrs.map((x) => `${x.cid}:${r.translations.has(x.body.file) ? x.body.file : ""}`),
     ].join("\u0000");
     const had = memo?.get(ref);
     if (had !== undefined && had.from === from) {
@@ -182,6 +222,13 @@ export function tapesOf(r: Records["tapes"], here: (ref: string) => string, memo
       const lang = langs.get(x.lang) ?? new Map<number, { text: string; of: string }>();
       for (const s of file.segs) lang.set(s.t, { text: s.text, of: s.of ?? "" });
       langs.set(x.lang, lang);
+    }
+    for (const tr of addedTrs) {
+      const file = r.translations.get(tr.body.file);
+      if (!file) continue;
+      const lang = langs.get(tr.body.lang) ?? new Map<number, { text: string; of: string }>();
+      for (const s of file.segs) lang.set(s.t, { text: s.text, of: s.of ?? "" });
+      langs.set(tr.body.lang, lang);
     }
     const list = [...files.values()].sort((a, c) => a.n - c.n);
     const dur = list.reduce((m, p) => Math.max(m, p.t0 + p.dur), 0);
@@ -288,7 +335,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
   const events = new Map<string, ArcEvent>();
   const byRef = new Map<string, string>();
   const hereFn = how.here ?? ((ref: string) => ref);
-  const tapes = tapesOf(r.tapes, hereFn, how.tapes);
+  const tapes = tapesOf(r.tapes, hereFn, how.tapes, r.trs);
   const { byRef: reports, valid: validReports } = reportsOf(r.reports, r.calendar, city, hereFn);
 
   for (const c of r.channels) {
@@ -360,7 +407,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     byRef.set(e.ref, id);
   }
 
-  const common = (item: Item<Material> | Item<FileMaterial>, kind: ArcKind): Block => {
+  const common = (item: Item<Material> | Item<FileMaterial> | Item<DeckRecord>, kind: ArcKind): Block => {
     const ref = refOf(item);
     const id = idOf(ref);
     byRef.set(ref, id);
@@ -550,6 +597,49 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     blocks.set(b.id, b);
     fromOf.push([b, item.body.from ?? []]);
   }
+  const rawTakesByRef = new Map<string, Take>();
+  for (const take of r.tapes?.takes ?? []) rawTakesByRef.set(refOf(take), take);
+  const deckPlacings: { readonly deck: Item<DeckRecord>; readonly eventRef: string }[] = [];
+  for (const item of r.decks ?? []) {
+    const b = common(item, "deck");
+    b.body = item.body.about ?? "";
+    const files: ArcFile[] = item.body.files.map((f) => ({
+      file: f.cid,
+      size: f.size,
+      type: f.type,
+      name: f.name ?? "",
+    }));
+    b.files = files;
+    b.pages = Math.min(Math.max(item.body.pages ?? 0, 0), 2000);
+    for (const f of files) b.pending ||= how.waiting(f.file);
+    if (item.body.cover) {
+      b.pic = item.body.cover.cid;
+      b.picType = item.body.cover.type;
+      b.w = item.body.cover.w;
+      b.h = item.body.cover.h;
+      b.pending ||= how.waiting(item.body.cover.cid);
+    }
+    const takeRef = item.body.take !== undefined ? here(item.body.take) : "";
+    const tape = takeRef !== "" ? tapes.get(takeRef) : undefined;
+    b.take = tape?.id ?? takeRef;
+    b.dur = tape?.dur ?? 0;
+    const rawTake = takeRef !== "" ? rawTakesByRef.get(takeRef) : undefined;
+    const turns = rawTake?.body.turns ?? [];
+    const matchedTurn =
+      turns.find((tr) => tr.deck !== undefined && here(tr.deck) === b.ref) ??
+      (files[0] ? turns.find((tr) => tr.src !== undefined && tr.src === files[0]?.file) : undefined) ??
+      (turns.length === 1 ? turns[0] : undefined);
+    if (matchedTurn) {
+      const end = matchedTurn.end ?? (tape && tape.dur > 0 ? tape.dur : (matchedTurn.flips.at(-1)?.t ?? 0) + 1000);
+      const src = matchedTurn.src === "hand" || matchedTurn.src === "live" ? matchedTurn.src : "auto";
+      const cleaned = cleanFlipSet(matchedTurn.flips, b.pages, end, src);
+      if (cleaned) b.flip = cleaned;
+    }
+    const eventRef = item.body.event !== undefined ? here(item.body.event) : (tape?.event ?? "");
+    if (eventRef !== "") deckPlacings.push({ deck: item, eventRef });
+    blocks.set(b.id, b);
+    fromOf.push([b, item.body.from ?? []]);
+  }
   for (const [b, from] of fromOf)
     b.from = from.map((ref) => byRef.get(how.here?.(ref) ?? ref)).filter((id): id is string => id !== undefined && blocks.has(id));
 
@@ -619,6 +709,18 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
         ...(take.archived === true ? { kept: true } : {}),
       });
   }
+  for (const { deck, eventRef } of deckPlacings) {
+    placings.push({
+      chan: eventRef,
+      to: refOf(deck),
+      by: deck.by,
+      at: deck.at,
+      cid: deck.cid,
+      off: false,
+      named: true,
+      ...(deck.archived === true ? { kept: true } : {}),
+    });
+  }
   for (const { entry, ref: synthRef } of standaloneReports) {
     placings.push({
       chan: entry.eventRef,
@@ -671,6 +773,14 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     const b = id === undefined ? undefined : blocks.get(id);
     const sharer = cleanSharer(s.body.sharer);
     if (b && !b.archived && sharer && (s.by === b.by || steers(w, b, s.by))) b.sharer = sharer;
+  }
+
+  for (const f of [...(r.flips ?? [])].sort(byTime)) {
+    const id = byRef.get(here(f.key));
+    const b = id === undefined ? undefined : blocks.get(id);
+    if (b?.kind !== "deck" || b.archived || !canFlip(w, b, f.by)) continue;
+    const cleaned = cleanFlipSet(f.body.flips, b.pages ?? 0, f.body.end, f.body.src ?? "hand");
+    if (cleaned) b.flip = cleaned;
   }
 
   type Marking = { readonly key: string; readonly by: string; readonly at: number; readonly cid: string; readonly to: ArcMarkTo };
@@ -773,6 +883,15 @@ export function markable(w: World, b: ArcBlock, who: string, what: ArcMarkTo): b
 
 export const canShare = (w: World, b: ArcBlock, who: string): boolean =>
   who !== "" && b.archived !== true && (b.by === who || steers(w, b, who));
+
+/** Whether `who` may save synchronized slide turns for a deck block (author, recorder, event host, or coordinator). */
+export function canFlip(w: World, b: ArcBlock, who: string): boolean {
+  if (who === "" || b.kind !== "deck" || b.archived === true) return false;
+  if (b.by === who) return true;
+  if (b.take !== "" && w.tapes.get(b.take)?.by === who) return true;
+  if (steers(w, b, who)) return true;
+  return homes(w, b).some((c) => c.kind === "event" && hostsChan(c, who));
+}
 
 /**
  * What the person is shown: nothing deleted; private ones to the author and coordinators; hidden ones, and those waiting to

@@ -45,10 +45,22 @@ import {
   type V02Held,
   VisitorPolicy,
   v02ArchiveOf,
-  v02IdOf,
 } from "@pol/app-kit";
 import type { ArcMarkTo } from "./model.ts";
-import { Channels, Comments, Connects, type Edit, Edits, Sharers } from "./records.ts";
+import {
+  Channels,
+  Comments,
+  Connects,
+  type DeckRecord,
+  Decks,
+  type Edit,
+  Edits,
+  type FlipRecord,
+  Flips,
+  Sharers,
+  Translations,
+  type TrRecord,
+} from "./records.ts";
 
 export interface ArchiveSlice {
   readonly channels: readonly Item<{
@@ -59,6 +71,9 @@ export interface ArchiveSlice {
   }>[];
   readonly items: readonly Item<Material>[];
   readonly files: readonly Item<FileMaterial>[];
+  readonly decks: readonly Item<DeckRecord>[];
+  readonly flips: readonly Item<FlipRecord>[];
+  readonly trs: readonly Item<TrRecord>[];
   readonly connects: readonly Item<{ readonly chan: string; readonly to: string; readonly off?: boolean | undefined }>[];
   readonly edits: readonly Item<Edit>[];
   readonly sharers: readonly Item<{
@@ -88,7 +103,9 @@ type ArchiveEntry =
   | { readonly tag: "take"; readonly item: Take }
   | { readonly tag: "report"; readonly item: LiveReport }
   | { readonly tag: "liveHide"; readonly item: Item<object> }
-  | { readonly tag: "deck"; readonly real: RealRecord }
+  | { readonly tag: "deck"; readonly item: Item<DeckRecord> }
+  | { readonly tag: "flip"; readonly item: Item<FlipRecord> }
+  | { readonly tag: "tr"; readonly item: Item<TrRecord> }
   | { readonly tag: "event"; readonly item: Item<EventBody> }
   | { readonly tag: "join"; readonly item: Item<object> }
   | { readonly tag: "seen"; readonly item: Item<SeenBody> }
@@ -182,8 +199,18 @@ function decodeArchiveRecord(record: HeldRecord, city: string): ArchiveEntry | u
       const item = LiveHides.parse(record);
       return item ? { tag: "liveHide", item } : undefined;
     }
-    case "arc/deck":
-      return v02IdOf(record.body) !== undefined ? { tag: "deck", real: { by, key, body: record.body } } : undefined;
+    case Decks.type: {
+      const item = Decks.parse(record);
+      return item ? { tag: "deck", item } : undefined;
+    }
+    case Flips.type: {
+      const item = Flips.parse(record);
+      return item ? { tag: "flip", item } : undefined;
+    }
+    case Translations.type: {
+      const item = Translations.parse(record);
+      return item ? { tag: "tr", item } : undefined;
+    }
     case Events.type: {
       const item = Events.parse(record);
       return item ? { tag: "event", item } : undefined;
@@ -251,7 +278,7 @@ export function archiveUnit(city: string): Unit<Paths<ArchiveEntry>, ArchiveSlic
       { to: city, by: city, type: "tape/*" },
     ],
     settleMs: 32,
-    version: 2,
+    version: 3,
     init: () => EMPTY_PATHS,
     apply(state, record, draft) {
       if (record.header.to !== city || !isRelevant(record.header.type)) return state;
@@ -266,6 +293,9 @@ export function archiveUnit(city: string): Unit<Paths<ArchiveEntry>, ArchiveSlic
       const channels: ArchiveSlice["channels"][number][] = [];
       const rawItems: Item<Material>[] = [];
       const rawFiles: Item<FileMaterial>[] = [];
+      const rawDecks: Item<DeckRecord>[] = [];
+      const flips: Item<FlipRecord>[] = [];
+      const trs: Item<TrRecord>[] = [];
       const connects: ArchiveSlice["connects"][number][] = [];
       const edits: Item<Edit>[] = [];
       const sharers: ArchiveSlice["sharers"][number][] = [];
@@ -275,7 +305,6 @@ export function archiveUnit(city: string): Unit<Paths<ArchiveEntry>, ArchiveSlic
       const rawTakes: Take[] = [];
       const reports: LiveReport[] = [];
       const liveHides: Item<object>[] = [];
-      const decks: RealRecord[] = [];
       const rawEvents: Item<EventBody>[] = [];
       const rawJoins: Item<object>[] = [];
       const seen: Item<SeenBody>[] = [];
@@ -301,6 +330,15 @@ export function archiveUnit(city: string): Unit<Paths<ArchiveEntry>, ArchiveSlic
             break;
           case "file":
             rawFiles.push(value.item);
+            break;
+          case "deck":
+            rawDecks.push(value.item);
+            break;
+          case "flip":
+            flips.push(value.item);
+            break;
+          case "tr":
+            trs.push(value.item);
             break;
           case "connect":
             connects.push(value.item);
@@ -328,9 +366,6 @@ export function archiveUnit(city: string): Unit<Paths<ArchiveEntry>, ArchiveSlic
             break;
           case "liveHide":
             liveHides.push(value.item);
-            break;
-          case "deck":
-            decks.push(value.real);
             break;
           case "event":
             rawEvents.push(value.item);
@@ -372,7 +407,7 @@ export function archiveUnit(city: string): Unit<Paths<ArchiveEntry>, ArchiveSlic
         [Events.type, rawEvents],
         [Materials.type, rawItems],
         [Takes.type, rawTakes],
-        ["arc/deck", decks],
+        [Decks.type, rawDecks],
       ]);
       const v02 = v02ArchiveOf(v02Held, realByType, city);
       const eventRecords: EventRecords = {
@@ -393,6 +428,9 @@ export function archiveUnit(city: string): Unit<Paths<ArchiveEntry>, ArchiveSlic
         channels,
         items: v02.with(Materials, rawItems),
         files: v02.with(FileMaterials, rawFiles),
+        decks: v02.with(Decks, rawDecks),
+        flips,
+        trs,
         connects,
         edits,
         sharers,

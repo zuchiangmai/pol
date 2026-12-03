@@ -46,18 +46,53 @@ export function Face({
 }): ReactNode {
   const { b } = cell;
   switch (cell.kind) {
-    case "audio":
+    case "deck": {
+      const tp = b.take ? tapes.get(b.take) : undefined;
+      const preview = (tp?.segs ?? []).slice(0, 2);
+      const badge = [t("图文稿"), b.pages ? t("{n} 页", { n: b.pages }) : ""].filter(Boolean).join(" · ");
       return (
-        <span className="ar-wc-box au">
-          <span className="ar-wc-play">
-            <PlayIcon />
+        <span className={`ar-wc-box sl${b.pic ? " pic" : ""}`}>
+          <span className="ar-wc-sltop">
+            <Pic useFile={useFile} b={b} alt="" loading="lazy" draggable={false} fallback={<b>{nameOf(b, c, t)}</b>} />
           </span>
-          <span className="ar-wc-wave">
-            <Wave tapes={tapes} b={b} n={cell.wide ? 72 : 18} />
+          {preview.length > 0 ? (
+            <span className="ar-wc-slbot">
+              {preview.map((seg) => (
+                <span key={seg.t} className="ar-wc-slline">
+                  <em>{lengthOf(seg.t)}</em>
+                  <span>{seg.text}</span>
+                </span>
+              ))}
+            </span>
+          ) : null}
+          <span className="ar-wc-bd">{badge}</span>
+        </span>
+      );
+    }
+    case "audio": {
+      const tp = b.take ? tapes.get(b.take) : undefined;
+      const snip = tp?.segs
+        .slice(0, 2)
+        .map((s) => s.text)
+        .join(" ")
+        .trim();
+      const langCount = tp?.langs.size ?? 0;
+      return (
+        <span className={`ar-wc-box au${snip ? " has-snip" : ""}`}>
+          <span className="ar-wc-aut">
+            <span className="ar-wc-play">
+              <PlayIcon />
+            </span>
+            <span className="ar-wc-wave">
+              <Wave tapes={tapes} b={b} n={cell.wide ? 72 : 18} />
+            </span>
           </span>
+          {snip ? <span className="ar-wc-aus">{snip}</span> : null}
+          {langCount > 0 ? <span className="ar-wc-aul">{t("{n} 语", { n: fmt.number(langCount) })}</span> : null}
           <span className="ar-wc-bd">{lengthOf(b.dur || 0)}</span>
         </span>
       );
+    }
     case "minutes": {
       if (b.kind === "report") {
         return <ReportWallFace b={b} c={c} wide={cell.wide} rep={b.report ? reports?.get(b.report) : undefined} t={t} />;

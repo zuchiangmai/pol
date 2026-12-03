@@ -205,7 +205,7 @@ export function searchLines(pool: readonly Doc[], segs: (b: Block) => readonly S
   if (!k) return [];
   const out: LineHit[] = [];
   for (const d of pool) {
-    if (d.block.kind !== "audio") continue;
+    if (d.block.kind !== "audio" && d.block.kind !== "deck") continue;
     for (const s of segs(d.block) || []) {
       const hits = find(s.text, k);
       if (hits.length) out.push({ block: d.block, chan: d.chan, t: s.t, text: s.text, hits });

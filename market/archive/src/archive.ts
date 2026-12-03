@@ -15,15 +15,20 @@ import {
   readTranscript,
   readTranslation,
   reviewersOf,
+  TAPE_FILE_TYPE,
   type Take,
+  Takes,
   type TranscriptFile,
   type TranslationFile,
+  translationBytes,
 } from "@pol/app-kit";
 import { type ArchiveFiles, filesOf, type KeptFile } from "./files.ts";
 import {
   type CityNow,
   canAdd,
+  canFlip,
   canShare,
+  cleanFlipSet,
   cleanSharer,
   fold,
   homes,
@@ -51,7 +56,7 @@ import type {
   Block,
   Chan,
 } from "./model.ts";
-import { Channels, Comments, Connects, type Edit, Edits, Prefs, Sharers } from "./records.ts";
+import { Channels, Comments, Connects, Decks, type Edit, Edits, Flips, Prefs, Sharers, Translations } from "./records.ts";
 import { type ArchiveServices, servicesOf } from "./services.ts";
 import { type ArchiveSlice, archiveUnit } from "./units.ts";
 
@@ -186,6 +191,7 @@ function archiveFrom(w: World, me: string, here: Archive["here"], services: { re
       see: visible(w, b, me),
       talk: mayTalk(w, b, me),
       share: canShare(w, b, me),
+      ...(b.kind === "deck" ? { flip: canFlip(w, b, me) } : {}),
       open: markable(w, b, me, "open"),
       hide: markable(w, b, me, "hide"),
       drop: markable(w, b, me, "drop"),
@@ -263,11 +269,23 @@ export function archiveOf(
     );
     return loaded;
   };
-  const readTapeFiles = async (takes: readonly Take[], remote: boolean): Promise<boolean> => {
+  const readTapeFiles = async (takes: readonly Take[], trs: ArchiveSlice["trs"], remote: boolean): Promise<boolean> => {
     const wanted: { cid: string; kind: "text" | "translation" }[] = [];
+    const seen = new Set<string>();
+    const want = (cid: string, kind: "text" | "translation"): void => {
+      if (cid === "" || seen.has(cid)) return;
+      if (kind === "text" && transcripts.has(cid)) return;
+      if (kind === "translation" && translations.has(cid)) return;
+      seen.add(cid);
+      wanted.push({ cid, kind });
+    };
     for (const t of takes) {
-      if (t.body.text && !transcripts.has(t.body.text.file)) wanted.push({ cid: t.body.text.file, kind: "text" });
-      for (const x of t.body.translations ?? []) if (!translations.has(x.file)) wanted.push({ cid: x.file, kind: "translation" });
+      if (t.body.text) want(t.body.text.file, "text");
+      for (const x of t.body.translations ?? []) want(x.file, "translation");
+    }
+    const takeIds = new Set(takes.map((t) => `${t.by}~${t.key}`));
+    for (const tr of trs) {
+      if (takeIds.has(tr.body.take)) want(tr.body.file, "translation");
     }
     let loaded = false;
     await Promise.all(
@@ -301,7 +319,10 @@ export function archiveOf(
   const syncFiles = async (): Promise<void> => {
     const run = ++generation;
     const data: ArchiveSlice = slice.getSnapshot();
-    const [loadedTape, loadedReport] = await Promise.all([readTapeFiles(data.takes, false), readReportFiles(data.reports, false)]);
+    const [loadedTape, loadedReport] = await Promise.all([
+      readTapeFiles(data.takes, data.trs, false),
+      readReportFiles(data.reports, false),
+    ]);
     const who = ctx.city.source.getSnapshot().me ?? "";
     const prevWaiting = fileExtras.getSnapshot().waiting;
     const cids = new Set<string>(prevWaiting);
@@ -312,6 +333,12 @@ export function archiveOf(
         cids.add(f.body.file.cid);
         if (f.body.cover) cids.add(f.body.cover.cid);
       }
+      for (const d of data.decks) {
+        if (d.by !== who) continue;
+        for (const f of d.body.files) cids.add(f.cid);
+        if (d.body.cover) cids.add(d.body.cover.cid);
+      }
+      for (const tr of data.trs) if (tr.by === who) cids.add(tr.body.file);
       for (const e of data.edits) if (e.by === who && e.body.pic) cids.add(e.body.pic.cid);
       for (const r of data.reports) if (r.by === who && r.body.pack.file) cids.add(r.body.pack.file);
     }
@@ -344,6 +371,9 @@ export function archiveOf(
       channels: data.channels,
       items: data.items,
       files: data.files,
+      decks: data.decks,
+      flips: data.flips,
+      trs: data.trs,
       connects: data.connects,
       edits: data.edits,
       sharers: data.sharers,
@@ -556,6 +586,133 @@ export function archiveOf(
       return idOf(ref);
     },
 
+    async addDeck(chanId, deck, priv = false, sharer = null) {
+      const c = chanOf(chanId);
+      if (!canAdd(world, c, me())) throw new Error(NO.add);
+      if (!fileOk(chanId)) throw new Error("仅支持图片");
+      if (!deck.bytes || deck.bytes.byteLength === 0) throw new Error("无法读取此文件");
+      if (deck.bytes.byteLength > MAX_FILE_BYTES) throw new Error("文件过大，上限为 50 MB");
+      const now = ctx.clock.now();
+      const event = c.kind === "event" ? c.ref : undefined;
+      const title = (deck.title || deck.name.replace(/\.[^.]+$/, "")).trim().slice(0, 120) || "图文稿";
+      const keptDoc = await files.keep(deck.bytes, deck.type);
+      const cover = await keepPicture(deck.picture).catch(() => undefined);
+      let takeRef = deck.take?.trim() ?? "";
+      if (!takeRef && deck.audio) {
+        if (deck.audio.bytes.byteLength === 0 || deck.audio.bytes.byteLength > MAX_FILE_BYTES)
+          throw new Error("录音文件无效或超出 50 MB 上限");
+        const audioMime = (deck.audio.mime.split(";")[0] ?? "audio/mpeg").trim().toLowerCase() || "audio/mpeg";
+        const keptAudio = await files.keep(deck.audio.bytes, audioMime);
+        const takeKey = newKey(now, title);
+        const durMs = Math.max(1000, Math.round(deck.audio.dur || 0));
+        await Takes.put(ctx.store, {
+          key: takeKey,
+          to: to(),
+          body: clean({
+            event: event ?? "",
+            title: title.slice(0, 80),
+            start: now,
+            end: now + durMs,
+            mime: audioMime.slice(0, 60),
+            parts: [
+              {
+                n: 0,
+                file: keptAudio.cid,
+                size: keptAudio.size,
+                t0: 0,
+                dur: durMs,
+                mime: audioMime.slice(0, 60),
+                lv: "5".repeat(Math.min(3600, Math.max(1, Math.round(durMs / 1000)))),
+                blob: keptAudio.blob,
+              },
+            ],
+          }),
+        });
+        takeRef = `${me()}~${takeKey}`;
+      }
+      const key = newKey(now, title);
+      await Decks.put(ctx.store, {
+        key,
+        to: to(),
+        body: clean({
+          title,
+          pages: Math.max(1, Math.min(Math.round(deck.pages || 1), 2000)),
+          files: [clean({ cid: keptDoc.cid, type: keptDoc.type, size: keptDoc.size, name: deck.name.slice(0, 120), blob: keptDoc.blob })],
+          take: takeRef || undefined,
+          cover,
+          event,
+          private: priv ? true : undefined,
+          sharer: sharerOf(sharer),
+        }),
+      });
+      const deckRef = `${me()}~${key}`;
+      if (deck.flips && deck.flips.length > 0 && deck.end !== undefined) {
+        const cleaned = cleanFlipSet(deck.flips, deck.pages, deck.end, "hand");
+        if (cleaned) {
+          await Flips.put(ctx.store, { key: deckRef, to: to(), body: { flips: [...cleaned.flips], end: cleaned.end, src: cleaned.src } });
+        }
+      }
+      if (!event) await place(c, deckRef);
+      await load();
+      return idOf(deckRef);
+    },
+
+    async saveFlips(blockId, flips, end) {
+      const b = blockOf(blockId);
+      if (!canFlip(world, b, me())) throw new Error(NO.mark);
+      const cleaned = cleanFlipSet(flips, b.pages ?? 0, end, "hand");
+      if (!cleaned) throw new Error("翻页时间点无效");
+      await Flips.put(ctx.store, {
+        key: b.ref,
+        to: to(),
+        body: { flips: [...cleaned.flips], end: cleaned.end, src: "hand" },
+      });
+      await load();
+    },
+
+    async translateTake(takeId, lang, onProgress) {
+      const w = currentWorld();
+      const tape = w.tapes.get(takeId);
+      if (!tape) throw new Error(NO.gone);
+      if (!services.policy(w.city.did).on) throw new Error("本城尚未启用设计助手");
+      const existing = tape.langs.get(lang);
+      const pending = tape.segs.filter((s) => {
+        const had = existing?.get(s.t);
+        return !had || (had.of !== "" && had.of !== s.text);
+      });
+      if (pending.length === 0) return { done: 0, total: 0 };
+      const merged = new Map<number, { t: number; text: string; of: string }>();
+      if (existing) {
+        for (const [t, val] of existing) merged.set(t, { t, text: val.text, of: val.of });
+      }
+      const CHUNK = 24;
+      let done = 0;
+      onProgress?.(0, pending.length);
+      for (let i = 0; i < pending.length; i += CHUNK) {
+        const part = pending.slice(i, i + CHUNK);
+        const origByT = new Map(part.map((s) => [s.t, s.text]));
+        const ans = await services.translate({ lang, segs: part.map((s) => ({ t: s.t, text: s.text })) });
+        for (const row of ans.segs) {
+          const orig = origByT.get(row.t);
+          if (orig !== undefined) merged.set(row.t, { t: row.t, text: row.text, of: orig });
+        }
+        done = Math.min(pending.length, i + part.length);
+        onProgress?.(done, pending.length);
+      }
+      const segs = [...merged.values()].sort((a, b) => a.t - b.t);
+      const bytes = translationBytes({ lang, segs });
+      const kept = await files.keep(bytes, TAPE_FILE_TYPE);
+      translations.set(kept.cid, { lang, segs });
+      const key = `${idOf(takeId).slice(0, 32)}-${lang}`;
+      await Translations.put(ctx.store, {
+        key,
+        to: to(),
+        body: clean({ take: takeId, lang, file: kept.cid, size: kept.size, blob: kept.blob }),
+      });
+      await load();
+      return { done, total: pending.length };
+    },
+
     async connect(chanId, targetId, on) {
       const c = chanOf(chanId);
       const target = world.blocks.get(targetId) ?? world.chans.get(targetId);
@@ -629,6 +786,10 @@ export function archiveOf(
         else {
           const [file] = (await FileMaterials.list(ctx.store, { to: to(), by: me() })).filter((x) => `${x.by}~${x.key}` === b.ref);
           if (file) await FileMaterials.remove(ctx.store, { key: file.key, to: to() });
+          else {
+            const [deck] = (await Decks.list(ctx.store, { to: to(), by: me() })).filter((x) => `${x.by}~${x.key}` === b.ref);
+            if (deck) await Decks.remove(ctx.store, { key: deck.key, to: to() });
+          }
         }
       }
       await Marks.put(ctx.store, { key: b.ref, to: to(), body: { to: what } });
@@ -660,10 +821,11 @@ export function archiveOf(
     },
     readFile: (cid) => files.read(cid),
     async loadTapes(takeIds) {
-      const all = slice.getSnapshot().takes;
+      const data = slice.getSnapshot();
+      const all = data.takes;
       const wanted = takeIds === undefined ? all : all.filter((t) => takeIds.includes(`${t.by}~${t.key}`));
       if (wanted.length === 0) return;
-      if (await readTapeFiles(wanted, true)) {
+      if (await readTapeFiles(wanted, data.trs, true)) {
         const prev = fileExtras.getSnapshot();
         fileExtras.set({ waiting: prev.waiting, revision: prev.revision + 1 });
       }

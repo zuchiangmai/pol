@@ -215,7 +215,7 @@ test("speech to text: started with the recording's blob reference, then asked af
   expect(await services.transcribe(recording)).toBe("j1");
   expect(device.calls[0]?.input).toEqual({ ref: recording.ref, mime: "audio/webm" });
   expect(await services.transcript("j1")).toEqual({ done: true, text: "大家好", tokens: [] });
-  await expect(services.translate({})).rejects.toThrow("recordings are not carried yet");
+  await expect(services.translate({ lang: "", segs: [] })).rejects.toThrow("看不懂这个请求");
 });
 
 test("remote absent transcripts are not fetched on initial archive fold and load on demand via loadTapes", async () => {

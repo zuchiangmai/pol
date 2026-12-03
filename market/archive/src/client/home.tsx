@@ -15,6 +15,7 @@ type Tapes = Archive["tapes"];
 
 const kindName = (k: string, t: T): string =>
   ({
+    deck: t("图文稿"),
     audio: t("录音"),
     report: t("现场"),
     video: t("视频"),
@@ -26,6 +27,7 @@ const kindName = (k: string, t: T): string =>
 /** What all the items of a kind are called, as 查看 lists the kinds to show (plural in English). */
 export const kindsName = (k: string, t: T): string =>
   ({
+    deck: t("图文稿", { $ctx: "查看：按种类筛选，这一种的全部素材" }),
     audio: t("录音", { $ctx: "查看：按种类筛选，这一种的全部素材" }),
     video: t("视频", { $ctx: "查看：按种类筛选，这一种的全部素材" }),
     image: t("图片", { $ctx: "查看：按种类筛选，这一种的全部素材" }),
@@ -35,6 +37,7 @@ export const kindsName = (k: string, t: T): string =>
     minutes: t("纪要", { $ctx: "查看：按种类筛选，这一种的全部素材" }),
   })[k] || t("文字", { $ctx: "查看：按种类筛选，这一种的全部素材" });
 const PATHS: Readonly<Record<string, string>> = {
+  deck: "M3 4h18v11H3zM7 19h10M12 15v4",
   audio: "M9 2h6v12H9zM5 11a7 7 0 0 0 14 0M12 18v4",
   report: "M4 6h16M4 12h12M4 18h8",
   video: "M3 5h13a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm14 5l5-3v10l-5-3",
@@ -136,15 +139,17 @@ export function Results({
   const meta = (b: Block): string =>
     b.kind === "audio"
       ? lengthOf(b.dur || 0)
-      : b.kind === "video"
-        ? b.dur
-          ? lengthOf(b.dur)
-          : ""
-        : b.kind === "file"
-          ? pagesOf(b.pages, t)
-          : b.kind === "link"
-            ? b.site || linkParts(b).host
-            : "";
+      : b.kind === "deck"
+        ? [pagesOf(b.pages, t), b.dur ? lengthOf(b.dur) : ""].filter(Boolean).join(" · ")
+        : b.kind === "video"
+          ? b.dur
+            ? lengthOf(b.dur)
+            : ""
+          : b.kind === "file"
+            ? pagesOf(b.pages, t)
+            : b.kind === "link"
+              ? b.site || linkParts(b).host
+              : "";
   return (
     <div className="ar-results">
       {lines.length ? (

@@ -11,6 +11,8 @@ export const types = declareTypes([
   { type: "arc/edit", word: "档案馆", reach: "public", growth: "state", key: "the item's ref" },
   { type: "arc/sharer", word: "档案馆", reach: "public", growth: "state", key: "the item's ref" },
   { type: "arc/deck", word: "档案馆", reach: "public", growth: "state" },
+  { type: "arc/flip", word: "档案馆", reach: "public", growth: "state", key: "the item's ref" },
+  { type: "arc/tr", word: "档案馆", reach: "public", growth: "state", key: "take ref and language" },
   { type: "arc/question", word: "档案馆", reach: "public", growth: "state" },
   { type: "arc/pref", word: "档案馆", reach: "device", growth: "state" },
 ]);

@@ -6,10 +6,12 @@ import { Unsent } from "@pol/ui-kit/unsent";
 import { Check, Ellipsis } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { Archive, ArcMarkTo, ArcTape, Block, Chan } from "../model.ts";
+import { DeckRead, TranslateBar } from "./deck.tsx";
 import type { ArchiveFace, ArchiveProps, Names, T } from "./face.ts";
 import { KindIcon, nameOf } from "./home.tsx";
 import type { Deck } from "./lib/deck.ts";
 import { mdLabel, wall } from "./lib/ev.ts";
+import { trLines } from "./lib/flip.ts";
 import { hostOf, linkParts } from "./lib/link.ts";
 import { blockCodesOf, blockHrefOf, chanCodesOf, chanHref, eventMatsHref, personHrefOf } from "./lib/routes.ts";
 import { audioFormatLabel, audioPartFileName, bars, clock, formatTranscriptText, locate, speaker, transcriptFileName } from "./lib/tape.ts";
@@ -109,6 +111,8 @@ interface BlockProps {
     | "keys"
     | "missing"
     | "openDeck"
+    | "saveFlips"
+    | "translateTake"
     | "saveText"
     | "saveRecording"
     | "online"
@@ -163,7 +167,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
     [face],
   );
   const fillId = b && b.kind === "link" && b.by === w.me && b.state !== "drop" && b.may.see && !closed ? b.id : "";
-  const takeId = b && b.kind === "audio" && b.take !== "" && b.state !== "drop" && b.may.see ? b.take : "";
+  const takeId = b && (b.kind === "audio" || b.kind === "deck") && b.take !== "" && b.state !== "drop" && b.may.see ? b.take : "";
   const reportId = b && b.kind === "report" && b.report && b.state !== "drop" && b.may.see ? b.report : "";
   useEffect(() => {
     if (fillId) void face.fillCard(fillId);
@@ -238,6 +242,8 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
       </div>
     ) : b.kind === "audio" ? (
       <Player b={b} w={w} title={blockTitle} face={face} toast={toast} useFile={useFile} t={t} />
+    ) : b.kind === "deck" ? (
+      <DeckRead b={b} w={w} face={face} toast={toast} useFile={useFile} Slide={Slide} t={t} />
     ) : b.kind === "report" ? (
       <LiveReportView b={b} w={w} inChan={inChan ?? ""} names={names} t={t} />
     ) : b.kind === "video" ? (
@@ -272,7 +278,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
   if (b.may.open) {
     if (!b.private || mine) marks.push(markItem("open", t("公开")));
     if (!b.private && b.may.hide) marks.push(markItem("hide", t("隐藏")));
-    if (b.may.mine && ["text", "link", "image", "video", "file"].includes(b.kind)) marks.push(markItem("mine", t("不公开")));
+    if (b.may.mine && ["text", "link", "image", "video", "file", "deck"].includes(b.kind)) marks.push(markItem("mine", t("不公开")));
     if (b.may.drop)
       marks.push({
         label: t("删除…"),
@@ -545,7 +551,14 @@ function Player({
       el.scrollIntoView({ block: "center" });
     }
   }, [cur]);
-  const lines = useMemo(() => tp?.segs ?? [], [tp]);
+  const [trLang, setTrLang] = useState("");
+  const lines = useMemo(() => (tp ? trLines(tp, trLang) : []), [tp, trLang]);
+  const chanCodes = useMemo(() => chanCodesOf(w), [w]);
+  const blockCodes = useMemo(() => blockCodesOf(w), [w]);
+  const linkedDecks = useMemo(
+    () => (tp ? [...w.blocks.values()].filter((x) => x.kind === "deck" && x.take === tp.id && x.may.see) : []),
+    [w.blocks, tp],
+  );
   if (!tp) return <p className="ar-none">{t("录音尚未同步")}</p>;
   const part = shown;
   const firstPart = tp.parts[0];
@@ -738,9 +751,19 @@ function Player({
           {offline ? t("录音文件尚未同步，转写稿照常可读和下载。") : t("这段录音的文件没有保留下来，转写稿照常可读。")}
         </p>
       ) : null}
+      {linkedDecks.length > 0 ? (
+        <div className="ar-dbands">
+          {linkedDecks.map((dk) => (
+            <a key={dk.id} className="ar-dband" href={blockHrefOf(w, dk.id, undefined, chanCodes, blockCodes)}>
+              {t("同步图文稿 · {title}", { title: dk.title })}
+            </a>
+          ))}
+        </div>
+      ) : null}
       {tp.segs.length ? (
         <div className="ar-script-h">
           <h3 className="ar-side-h">{t("转写稿")}</h3>
+          <TranslateBar w={w} tp={tp} lang={trLang} onLang={setTrLang} translateTake={face.translateTake} toast={toast} t={t} />
         </div>
       ) : null}
       {tp.segs.length ? (
@@ -761,7 +784,13 @@ function Player({
               ) : (
                 <span />
               )}
-              {mine ? (
+              {trLang ? (
+                <span className={`ar-line${s.state === "none" ? " dim" : ""}`} lang={s.state === "none" ? undefined : trLang}>
+                  {s.state === "none" ? s.text : s.tr}
+                  {s.state === "stale" ? <small className="ar-tag warn">{t("原文已改")}</small> : null}
+                  {s.state === "none" ? <small className="ar-tag">{t("未译")}</small> : null}
+                </span>
+              ) : mine ? (
                 <Editable as="span" className="ar-line" value={s.text} onSave={async () => true} ph="" max={2000} multi t={t} />
               ) : (
                 <span className="ar-line">{s.text}</span>
