@@ -63,7 +63,7 @@ npm run build -w @cordisjs/loader       # Rebuild after editing vendor/cordis-lo
 ### Full Pre-PR / Pre-Merge Gate
 
 ```sh
-npm run verify   # Runs check, typecheck, check:entrypoints, check:ui, check:deps, check:explicit, check:comments, check:garden, check:features, check:commits, check:market, npm test
+npm run verify   # Runs check, typecheck, check:entrypoints, check:ui, check:deps, check:explicit, check:comments, check:garden, check:features, check:docs, check:commits, check:market, npm test
 ```
 
 ## Engineering Conventions

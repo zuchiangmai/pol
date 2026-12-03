@@ -39,11 +39,11 @@ Interface plugin (src/client/ → ctx.slots.register)
 React components (props only, no subscriptions)
 ```
 
-- **Framework drives; domain computes.** Domain plugins supply record schemas, pure fold units (`Unit<S, V>`), write-only actions, and React components; never `store.watch`.
-- **Order-invariant, path-retractable folding.** Units fold per `(by, type, key)` path with `latest()` and retract edited/removed paths via `retractPath` (`keyedUnit`), verified with `checkUnit(...)`. Folds run once per batch under a `FoldDraft` and coalesce bursts per `settleMs`.
+- **Framework drives; domain computes.** Domain plugins supply schemas, pure fold units (`Unit<S, V>`), write-only actions, and React components; never `store.watch`.
+- **Order-invariant, path-retractable folding.** Units fold per `(by, type, key)` via `latest()` and retract paths via `retractPath` (`keyedUnit`), verified with `checkUnit(...)`. Folds run once per batch under `FoldDraft` and coalesce bursts per `settleMs`.
 - **Write-only actions.** Actions check authority, call `store.write` or `store.remove`, and stop; `store/batch` drives units.
 - **Per-unit error bounds.** A throwing unit sets only its own `source.status.error`.
-- **Glitch-free topological turns.** `batch()` coalesces synchronous cell writes; `derive()` runs at most once per turn in topological order, skips equal inputs (`Object.is`), and preserves equal output refs.
+- **Glitch-free topological turns.** `batch()` coalesces synchronous writes; `derive()` runs at most once per turn topologically, skipping equal inputs (`Object.is`) and preserving equal output refs.
 
 ## Package kinds and import rules
 
@@ -119,45 +119,44 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 
 ### Page layer (`@pol/bundle-page`)
 
-- `@pol/ui/renderer` mounts the dsh slot registry (`ctx.slots`), React renderer (`ctx.uiRenderer`), `.ui-portals` container, and root standard hooks (`me`, `apps`, `link`, `name`, `file`, `tile`).
-- `@pol/locale` provides `ctx.locale` translation packs and domain lookup (zero React/dsh dependency).
-- `@pol/ui-theme` owns design tokens (`tokens.css`), light/dark state, and SVG icon sprites.
-- `@pol/ui-layout` owns the `root` slot (`main`, `shell.overlay`), route table (`ctx.layout.page`), History API navigation, and toasts.
-- `@pol/ui-city` installs the dsh session scope for the active city and renders the city bar, sync line, and city picker.
-- `@pol/ui-desk`, `@pol/ui-identity`, `@pol/ui-notes`, `@pol/ui-tree` (including third-party companion slot bridges), and core `app-*/client` plugins (`hall`, `log`, `passport`, `push`, `services`, `vault`, `workshop`) register pages into `main`.
+- `@pol/ui/renderer` mounts `ctx.slots`, React (`ctx.uiRenderer`), `.ui-portals`, and root hooks (`me`, `apps`, `link`, `name`, `file`, `tile`).
+- `@pol/locale` provides `ctx.locale` translation packs and lookup (zero React/dsh dependency).
+- `@pol/ui-theme` owns tokens (`tokens.css`), light/dark state, and SVG sprites; `@pol/ui-layout` owns `root` (`main`, `shell.overlay`), routes (`ctx.layout.page`), History navigation, and toasts.
+- `@pol/ui-city` owns the active city scope, city bar, sync line, and picker; `@pol/ui-desk`, `@pol/ui-identity`, `@pol/ui-notes`, `@pol/ui-tree`, and `app-*/client` plugins (`hall`, `log`, `passport`, `push`, `services`, `vault`, `workshop`) register into `main`.
 
 ## Device and host sync
 
 - **Reads.** `ctx.store.query` answers locally; first reads fetch page 1 (up to `firstReadMs`) and page the rest behind, returning local data offline.
 - **Writes.** `ctx.store.write` signs locally, saves with `pending: true`, emits `store/batch`, and queues delivery (`deliverLimit` 100 / `deliverBytes` 512 KiB per `POST zu-recs`). `city/role` and `confirmed: true` writes await host acceptance and fail offline.
-- **Sync.** `ctx.sync` diffs ranges via `zu-diff` (deferred by `bootKickMs` on boot), pulls missing CIDs via `rasl` or `zu-recs`, verifies signatures locally, and commits per batch. `zu-live` carries records or wakes CID fetches.
+- **Sync.** `ctx.sync` diffs ranges via `zu-diff` (`bootKickMs` delay on boot), pulls missing CIDs via `rasl` or `zu-recs`, verifies sigs locally, and commits per batch; `zu-live` carries records or wakes fetches.
 - **Errors.** Host/link errors carry `word` (`busy`, `offline`, `timeout`, `stale`, `full`, `big`, `auth`, `deny`, `bad`, `none`, `broken`, `closed`) and `step` (`wait`, `again`, `you`, `no`, `bug`).
 - **Private sync.** `me/box` slots seal under `VaultKeyring` (`kv` + naming secret) wrapped via `age` (`keychain`) to `#zu-*` and recovery keys; hosts gate `me/*` reads to the owner.
+- **Aux storage failover & hints.** `OpfsAuxClient` (`keys`, `data`, `files`, `did`) elects one Web Locks leader per store and fails over to IndexedDB on frozen-tab lock timeout; mutable stores reconcile dirty IndexedDB writes (`idb_dirty`) atomically before Worker `ready`, and `localStorage` negative-cache hints (`pol.keyring.hint`) are never written on thrown or `degraded()` reads.
 
 ## Sandboxes and grants
 
-- **Two-tier isolation (no SES).** Kernel/boot rows get real `ctx`. `pol`-shipped apps load as native dynamic ES modules via `bundle-page/src/modules.ts` with `[no-market-ambient]` AST gates; third-party apps run in Worker sandboxes over `MessagePort` with preemptive `terminate()`.
-- **Explicit facade.** `boot/src/sandbox/facade.ts` exposes `effect`, `on`/`once` (`APP_EVENTS`), `provide("model.<ownName>", …)` (guarded `pol` apps), `provide("domain.<name>", …)`, and `inject` services via `[appSurface]`, blocking `Context`/`Fiber`/`Service`/`CryptoKey` leaks.
+- **Two-tier isolation (no SES).** Kernel rows get real `ctx`. `pol`-shipped apps load as dynamic ES modules via `bundle-page/src/modules.ts` under `[no-market-ambient]` AST gates; third-party apps run in Worker sandboxes over `MessagePort` with preemptive `terminate()`.
+- **Explicit facade.** `boot/src/sandbox/facade.ts` exposes `effect`, `on`/`once` (`APP_EVENTS`), `provide("model.<ownName>", …)` (`pol` apps), `provide("domain.<name>", …)`, and `inject` services via `[appSurface]`, blocking `Context`/`Fiber`/`Service`/`CryptoKey` leaks.
 - **Row-level grants.** Permissions live on `intercept` (`keys.types`, `data.read/write`, `files.write`, `near.topics`, `slots`), checked via `grantOf(this.ctx, service)`.
-- **Auto-update gate.** `@pol/apps` updates silently only when agreed grants cover the new listing (`covers.ts`), else keeps the running version (`waiting`).
-- **Single-circle plugins.** Only `pol`-published apps provide `model.<name>` and bind bundled `src/client/` UI; third-party apps render checked data trees into `app.page` and granted companion slots (`@pol/ui-kit/tree`, bridged into `ctx.slots` by `@pol/ui-tree`).
+- **Auto-update gate.** `@pol/apps` updates silently only when agreed grants cover the new listing (`covers.ts`), else stays on `waiting`.
+- **Single-circle plugins.** Only `pol` apps provide `model.<name>` and `src/client/` UI; third-party apps emit data trees into `app.page` and granted companion slots (`@pol/ui-kit/tree`, bridged by `@pol/ui-tree`).
 
 ## UI slots and styles
 
-- **Dsh bridge.** Only `@pol/ui` imports `@deepseek-ai/dsh-client-*`. Slot types merge into dsh's `SlotMap`, so the compiler checks slot names, child slots, injected hooks, and component props.
-- **Lazy app UI.** `@pol/apps` inserts row `app-<id>-ui` (`@pol-market/<name>/client`, `inject: ["model.<name>"]`) only when the app is installed and present in `pageModules`. Dropping the app removes `model.<name>` and its UI row.
-- **CSS layers.** Each package imports its own CSS; `apps/web` holds no page stylesheets. Shared rules live in explicit cascade layers: `@layer tokens, base, v02, parts;`. Package CSS stays unlayered so it wins regardless of chunk load order.
+- **Dsh bridge.** Only `@pol/ui` imports `@deepseek-ai/dsh-client-*`. Slot types merge into dsh's `SlotMap` so the compiler checks slot names, child slots, hooks, and props.
+- **Lazy app UI.** `@pol/apps` mounts `app-<id>-ui` (`@pol-market/<name>/client`, `inject: ["model.<name>"]`) only when installed and in `pageModules`; uninstalling removes both.
+- **CSS layers.** Packages import their own CSS (`apps/web` holds no page stylesheets). Shared layers declare `@layer tokens, base, v02, parts;`; package CSS stays unlayered to win regardless of chunk order.
 
 ## Extension seams
 
 | Goal | Hook |
 |---|---|
-| Add a `pol`-shipped workshop app | Create `market/<name>/` with `pol` manifest, `src/index.ts` (`ctx.provide("model.<name>", …)`), `src/client/` (`slots.register`), and `bundle-page/src/modules.ts` entries (`@pol-market/<name>` and `./client`) |
-| Add a third-party workshop app | Create `market/<name>/` with `pol` manifest and `src/index.ts` (`views.register("app.page", …)` via `@pol/app-kit/tree`; see `market/README.md`) |
-| Add durable state | Define a record schema in `src/` (or `app-kit/src/kinds/` if shared) and a pure projection `Unit` |
-| Add a host service | Define its typed contract in `packages/contract/src/svc/<name>.ts`, implement `ctx.svc.provide` on host, inject `svc.<name>` in apps |
-| Add a hardware/device capability | Add a device plugin exposing `[appSurface]` and checking `grantOf(this.ctx, name)` |
-| Add a page or overlay | Register into `main` or `shell.overlay` via `ctx.slots.register` and claim routes via `ctx.layout.page` |
+| `pol`-shipped workshop app | `market/<name>/` manifest, `src/index.ts` (`ctx.provide("model.<name>", …)`), `src/client/` (`slots.register`), `bundle-page/src/modules.ts` entries |
+| Third-party workshop app | `market/<name>/` manifest, `src/index.ts` (`views.register("app.page", …)` via `@pol/app-kit/tree`; see `market/README.md`) |
+| Durable state | Record schema in `src/` (or `app-kit/src/kinds/` if shared) + pure projection `Unit` |
+| Host service | Contract in `packages/contract/src/svc/<name>.ts`, `ctx.svc.provide` on host, `svc.<name>` on device |
+| Device capability | Device plugin exposing `[appSurface]` and checking `grantOf(this.ctx, name)` |
+| Page or overlay | Register in `main` or `shell.overlay` (`ctx.slots.register`) and claim route via `ctx.layout.page` |
 
 ## Automated gates
 
@@ -173,9 +172,10 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 | `npm run check:explicit` | No domain `store.watch`, plugin export whitelist, `checkUnit` coverage, zero `as unknown`/`as any`/`as never`, no `globalThis` writes, doc budgets |
 | `npm run check:comments` | Zero `//` or `/* */` implementation comments (exported contract `/** */` and tool directives only; legacy ratcheted) |
 | `npm run check:garden` | No broken `package.json` exports, orphaned `src/` modules, or dead internal exports |
-| `npm run check:features` | `docs/feature-map.json` matches all `layout.page` shell routes, `market/*` apps, and `pageModules` |
+| `npm run check:features` | `docs/feature-map.json` matches shell `layout.page` routes, `market/*` apps, and `pageModules` |
+| `npm run check:docs` | Relative links, repo paths, tombstone terms, `CLAUDE.md` pointer, skill frontmatter, and gate/skill doc sync |
 | `npm run check:commits` | English-only commit messages |
-| `npm run check:market` | Every workshop app bundles, loads in sandbox, passes dead-host readiness, and disposes cleanly |
+| `npm run check:market` | Workshop apps bundle, load in sandbox, pass dead-host readiness, and dispose cleanly |
 | `npm test` | All unit and integration tests |
 
 ## Where detail lives

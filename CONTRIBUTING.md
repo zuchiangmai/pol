@@ -19,11 +19,11 @@ All feature requests, bugs, architecture proposals, optimizations, and research 
 ## Pull Request Requirements
 
 1. **English-only commit messages and PR titles**: use Conventional Commits (e.g. `feat(market-events): add offline checkin indicator`, `fix(host): reject expired nonce`). `npm run check:commits` rejects non-English characters.
-2. **All verification gates green**: pass `npm run verify` locally before opening a PR (formatting, types, entrypoints, UI rules, 5-kind dependencies, explicitness, zero comments, garden pruning, feature map, commits, workshop sandbox, and full test suite), and pass CI.
+2. **All verification gates green**: pass `npm run verify` locally before opening a PR (formatting, types, entrypoints, UI rules, 5-kind dependencies, explicitness, zero comments, garden pruning, feature map, doc hygiene, commits, workshop sandbox, and full test suite), and pass CI.
 3. **Regression and offline test coverage**:
    - Bug fixes include a regression test that fails before the fix and passes after;
    - New user-facing flows or record writes include **offline / dead-host** test coverage (local-first invariant);
-   - Legacy ratchet files (`scripts/check-*-exempt.json`) **may only shrink, never grow**.
+   - Legacy ratchet files (`scripts/check-deps-exempt.json`, `scripts/check-ui-exempt.json`, `scripts/check-ui-css-exempt.json`, `scripts/check-explicit-exempt.json`, `scripts/check-comments-exempt.json`, `scripts/check-garden-exempt.json`) **may only shrink, never grow**.
 4. **Concrete verification evidence (not bare "tests pass")**:
    - List exact commands run, test scenarios, and observed behavior in `Verification`;
    - **UI changes attach before/after screenshots** (and short screen recordings for interactive motion) uploaded directly to the GitHub PR—**never committed into git**. When an agent cannot upload media, it records exact browser observations (viewports, light/dark themes, routes, measured timings) in `Verification` and notes that screenshots were omitted; this does not block merging.
@@ -59,8 +59,9 @@ Agents execute steps 1–9 end-to-end without pausing unless hitting a **STOP** 
 
 ## Agent Workflow Skills
 
-Four shared skills in `.agents/skills/` (symlinked at `.claude/skills`) automate the workflow above:
+Five shared skills in `.agents/skills/` (symlinked at `.claude/skills`) automate the workflow above:
 - **`pol-issue`** ([`.agents/skills/pol-issue/SKILL.md`](.agents/skills/pol-issue/SKILL.md)): triage, create, claim, and prioritize Issues on the `pol` board.
 - **`pol-plugin`** ([`.agents/skills/pol-plugin/SKILL.md`](.agents/skills/pol-plugin/SKILL.md)): author local-first pure-projection plugins (`projections.register` + `deriveKept` + `ctx.provide("model.<name>", …)` or `definePage`), `checkUnit`, and dead-host offline tests per [`docs/plugin-guide.md`](docs/plugin-guide.md).
 - **`pol-pr`** ([`.agents/skills/pol-pr/SKILL.md`](.agents/skills/pol-pr/SKILL.md)): run preflight checks, draft PRs, push, and hand off to `pol-merge`.
 - **`pol-merge`** ([`.agents/skills/pol-merge/SKILL.md`](.agents/skills/pol-merge/SKILL.md)): wait for CI, assess merge risk, merge with a merge commit, and verify preview deployment.
+- **`pol-release`** ([`.agents/skills/pol-release/SKILL.md`](.agents/skills/pol-release/SKILL.md)): execute production `zuchiangmai.com` deploys, smoke checks, and `v0.3.x` GitHub Releases upon explicit owner order.
