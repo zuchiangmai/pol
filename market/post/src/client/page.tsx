@@ -74,7 +74,18 @@ import {
   splitIntoXThread,
 } from "../x-text.ts";
 import "./post.css";
+import {
+  entityViews,
+  liveScope,
+  mineWaiting as mineWaitingOf,
+  type PostScope,
+  scopeDrafts,
+  scopeNotes,
+  scopeReplies,
+  scopeTargets,
+} from "../entities.ts";
 import { type CropApplyScope, type CropRequest, type CropResult, CropSheet } from "./crop-sheet.tsx";
+import { EntityRail } from "./entities.tsx";
 import { buildUpcomingSlots, outcomeText, PostRail, type PostTranslate, type RailTab, TARGET_BADGE, type WorkMode } from "./rail.tsx";
 import { SendResults } from "./results.tsx";
 import { type EventDraftMode, postRouteOf } from "./route.ts";
@@ -94,7 +105,11 @@ export interface PostFace {
     readonly signIn: Source<SignInReturn | null>;
   };
   readonly clearSignIn: () => void;
-  readonly createDraft: (initialText?: string | readonly string[], scheduledAt?: number) => Promise<string>;
+  readonly createDraft: (
+    initialText?: string | readonly string[],
+    scheduledAt?: number,
+    targets?: readonly DraftTarget[],
+  ) => Promise<string>;
   readonly saveDraft: (draft: PostDraft) => Promise<void>;
   readonly duplicateDraft: (draftId: string) => Promise<string>;
   readonly deleteDraft: (draftId: string) => Promise<void>;
@@ -191,6 +206,7 @@ interface PostUiState {
   query: string;
   pinnedOnly: boolean;
   replyFilter: "all" | SocialPlatform;
+  scope: string;
 }
 
 interface PostUiActions {
@@ -206,6 +222,7 @@ interface PostUiActions {
   readonly setQuery: (query: string) => void;
   readonly setPinnedOnly: (pinnedOnly: boolean) => void;
   readonly setReplyFilter: (replyFilter: "all" | SocialPlatform) => void;
+  readonly setScope: (scope: string) => void;
 }
 
 const DEFAULT_POST_UI: PostUiState = {
@@ -221,6 +238,7 @@ const DEFAULT_POST_UI: PostUiState = {
   query: "",
   pinnedOnly: false,
   replyFilter: "all",
+  scope: "",
 };
 
 const fallbackPostStore: SourceHook<PostUiState> = (pick) => pick(DEFAULT_POST_UI);
@@ -265,6 +283,9 @@ export const postUiStore = () =>
       setReplyFilter(state, replyFilter: "all" | SocialPlatform) {
         state.replyFilter = replyFilter;
       },
+      setScope(state, scope: string) {
+        state.scope = scope;
+      },
     },
   });
 
@@ -292,6 +313,7 @@ function usePostUi(
       setQuery: (query) => setLocal((s) => ({ ...s, query })),
       setPinnedOnly: (pinnedOnly) => setLocal((s) => ({ ...s, pinnedOnly })),
       setReplyFilter: (replyFilter) => setLocal((s) => ({ ...s, replyFilter })),
+      setScope: (scope) => setLocal((s) => ({ ...s, scope })),
     }),
     [],
   );
@@ -464,11 +486,35 @@ export function PostPage(props: PostPageProps): ReactNode {
     }, fail);
   }, [props.sub, backFrom, createDraftFromRefs, createEventDraft, go, toast, t, setMode, setSelectedId, setViewingNoteKey]);
 
-  const activeDraft: PostDraft | undefined = snap.drafts.find((d) => d.id === selectedId) ?? snap.drafts[0];
+  const views = useMemo(
+    () => entityViews(snap.entities, snap.platforms, snap.drafts, snap.replies),
+    [snap.entities, snap.platforms, snap.drafts, snap.replies],
+  );
+  const scope: PostScope = liveScope(ui.scope, views);
+  const scoped = useMemo(
+    () => ({
+      drafts: scopeDrafts(scope, views, snap.platforms, snap.drafts),
+      posted: scopeNotes(scope, views, snap.platforms, snap.posted),
+      replies: scopeReplies(scope, views, snap.platforms, snap.replies),
+    }),
+    [scope, views, snap.platforms, snap.drafts, snap.posted, snap.replies],
+  );
+  const scopeView = views.find((v) => v.scope === scope);
+  const newTargets = scopeTargets(scope, views);
+  const newDraft = (at?: number): Promise<string> => createDraft("", at, newTargets);
+  const pickScope = (next: PostScope): void => {
+    uiActions.setScope(next);
+    const first = scopeDrafts(next, views, snap.platforms, snap.drafts)[0];
+    setViewingNoteKey("");
+    if (first) setSelectedId(first.id);
+    else void createDraft("", undefined, scopeTargets(next, views)).then(setSelectedId);
+  };
+
+  const activeDraft: PostDraft | undefined = snap.drafts.find((d) => d.id === selectedId) ?? scoped.drafts[0] ?? snap.drafts[0];
   const latestDraftRef = useRef<PostDraft | undefined>(activeDraft);
   latestDraftRef.current = activeDraft;
   const viewingNote: PublishedNote | undefined = viewingNoteKey ? snap.posted.find((n) => n.key === viewingNoteKey) : undefined;
-  const activeReply: ReplyEntry | undefined = snap.replies.find((r) => r.uid === activeReplyUid) ?? snap.replies[0];
+  const activeReply: ReplyEntry | undefined = snap.replies.find((r) => r.uid === activeReplyUid) ?? scoped.replies[0];
 
   const usableAccounts: SocialAccount[] = snap.platforms.flatMap((p) => p.accounts.filter((a) => !a.broken));
   const connectedSet = new Set(usableAccounts.map((a) => a.platform));
@@ -1188,7 +1234,7 @@ export function PostPage(props: PostPageProps): ReactNode {
   const handleScheduleAt = async (epochMs: number): Promise<void> => {
     if (!activeDraft || busy) return;
     if (!draftHasContent || closed) {
-      void createDraft("", epochMs).then((id) => {
+      void newDraft(epochMs).then((id) => {
         setViewingNoteKey("");
         setSelectedId(id);
         setMode("write");
@@ -1270,9 +1316,20 @@ export function PostPage(props: PostPageProps): ReactNode {
       {cityBar}
       {cityLine}
       {sent ? <SendResults results={sent} t={t} onClose={() => setSent(undefined)} /> : null}
-      <div className="ps-body">
+      <div className={`ps-body${views.length > 0 ? " has-entities" : ""}`}>
         {mobileOpen ? (
           <button type="button" className="ps-mobile-mask" aria-label={t("关闭")} onClick={() => setMobileOpen(false)} />
+        ) : null}
+
+        {views.length > 0 ? (
+          <EntityRail
+            views={views}
+            scope={scope}
+            onScope={pickScope}
+            allWaiting={mineWaitingOf(snap.platforms, snap.drafts, snap.replies) + views.reduce((n, v) => n + v.waiting, 0)}
+            mineWaiting={mineWaitingOf(snap.platforms, snap.drafts, snap.replies)}
+            t={t}
+          />
         ) : null}
 
         <PostRail
@@ -1312,7 +1369,7 @@ export function PostPage(props: PostPageProps): ReactNode {
             setConfirmTakeDown(false);
           }}
           onNewDraft={(at) => {
-            void createDraft("", at).then((id) => {
+            void newDraft(at).then((id) => {
               setViewingNoteKey("");
               setSelectedId(id);
               setMode("write");
@@ -1348,9 +1405,9 @@ export function PostPage(props: PostPageProps): ReactNode {
           now={snap.now}
           platforms={snap.platforms}
           slotTimes={snap.slotTimes}
-          drafts={snap.drafts}
-          posted={snap.posted}
-          replies={snap.replies}
+          drafts={scoped.drafts}
+          posted={scoped.posted}
+          replies={scoped.replies}
           go={go}
           t={t}
           tSocial={tSocial}
@@ -1469,7 +1526,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                   type="button"
                   className="ps-btn-pub"
                   onClick={() => {
-                    void createDraft("").then((id) => {
+                    void newDraft().then((id) => {
                       setSelectedId(id);
                       setMode("write");
                     });
@@ -1586,8 +1643,10 @@ export function PostPage(props: PostPageProps): ReactNode {
                   ) : null}
 
                   {(() => {
+                    const inViews = (a: SocialAccount): boolean =>
+                      views.some((v) => v.accounts.some((x) => x.platform === a.platform && x.id === a.id && x.owner === a.owner));
                     const delegatedAccounts = ALL_PLATFORMS.flatMap((pl) =>
-                      (snap.platforms.find((x) => x.platform === pl)?.accounts ?? []).filter((a) => a.owner !== "me"),
+                      (snap.platforms.find((x) => x.platform === pl)?.accounts ?? []).filter((a) => a.owner !== "me" && !inViews(a)),
                     );
                     const accountPill = (pl: SocialPlatform, a: SocialAccount) => {
                       const isPrimary = pl === "x" || pl === "ins" || pl === "fb";
@@ -1634,10 +1693,57 @@ export function PostPage(props: PostPageProps): ReactNode {
                         </button>
                       );
                     };
+                    const fcChannel = activePlatforms.has("farcaster") ? (
+                      <button type="button" className="ps-chan-pill on" onClick={() => setFcPickerOpen((v) => !v)}>
+                        /{activeDraft.channel}
+                      </button>
+                    ) : null;
+                    if (scopeView) {
+                      const elsewhere = activeTargets
+                        .map((tg) => accountOf(snap.platforms, tg))
+                        .filter(
+                          (a): a is SocialAccount =>
+                            a !== undefined &&
+                            !scopeView.accounts.some((x) => x.platform === a.platform && x.id === a.id && x.owner === a.owner),
+                        );
+                      return (
+                        <section className="ps-dest-bar" aria-label={t("同步目标")}>
+                          <div className="ps-dest-group" data-entity-dest={scopeView.entity.key}>
+                            <span className="ps-dest-label">
+                              {t("以 {name} 发布", { name: scopeView.entity.name, $ctx: "发布页的同步目标：只列这个主体的账号" })}
+                            </span>
+                            <div className="ps-dest-pills">
+                              {scopeView.accounts.map((a) => accountPill(a.platform, a))}
+                              {fcChannel}
+                            </div>
+                          </div>
+                          {elsewhere.length > 0 ? (
+                            <div className="ps-dest-group" data-dest-elsewhere="">
+                              <span className="ps-dest-label">
+                                {t("也发到", { $ctx: "发布页的同步目标：这条草稿还选了别的主体或自己的账号" })}
+                              </span>
+                              <div className="ps-dest-pills">{elsewhere.map((a) => accountPill(a.platform, a))}</div>
+                            </div>
+                          ) : null}
+                        </section>
+                      );
+                    }
+                    const entityGroups =
+                      scope === "me"
+                        ? []
+                        : views.map((v) => (
+                            <div key={v.entity.key} className="ps-dest-group" data-entity-dest={v.entity.key}>
+                              <span className="ps-dest-label">{v.entity.name}</span>
+                              <div className="ps-dest-pills">{v.accounts.map((a) => accountPill(a.platform, a))}</div>
+                            </div>
+                          ));
+                    const others = scope === "me" ? [] : delegatedAccounts;
                     return (
                       <section className="ps-dest-bar" aria-label={t("同步目标")}>
                         <div className="ps-dest-group">
-                          <span className="ps-dest-label">{delegatedAccounts.length > 0 ? t("我的账号") : t("自动同步")}</span>
+                          <span className="ps-dest-label">
+                            {others.length > 0 || entityGroups.length > 0 || scope === "me" ? t("我的账号") : t("自动同步")}
+                          </span>
                           <div className="ps-dest-pills">
                             {ALL_PLATFORMS.flatMap((pl) => {
                               const st = snap.platforms.find((x) => x.platform === pl);
@@ -1656,18 +1762,16 @@ export function PostPage(props: PostPageProps): ReactNode {
                               return own.map((a) => accountPill(pl, a));
                             })}
 
-                            {activePlatforms.has("farcaster") ? (
-                              <button type="button" className="ps-chan-pill on" onClick={() => setFcPickerOpen((v) => !v)}>
-                                /{activeDraft.channel}
-                              </button>
-                            ) : null}
+                            {fcChannel}
                           </div>
                         </div>
 
-                        {delegatedAccounts.length > 0 ? (
+                        {entityGroups}
+
+                        {others.length > 0 ? (
                           <div className="ps-dest-group">
                             <span className="ps-dest-label">{t("授权代管账号")}</span>
-                            <div className="ps-dest-pills">{delegatedAccounts.map((a) => accountPill(a.platform, a))}</div>
+                            <div className="ps-dest-pills">{others.map((a) => accountPill(a.platform, a))}</div>
                           </div>
                         ) : null}
                       </section>
