@@ -176,6 +176,7 @@ test("while the AI works the seal shows each stage; once words arrive it folds i
   expect(box.querySelector(".h-seal")).toBeNull();
   expect(box.querySelector(".h-md")?.textContent).toBe("你的血糖平稳。");
   expect(box.querySelector(".h-seal-done")?.textContent).toContain("已验证，1 次加密调用");
+  expect(box.querySelector(".h-seal-done button")).toBeNull();
 });
 
 test("offline: a failed answer says why and offers 重试, which asks the same question again without repeating it", async () => {
@@ -242,12 +243,12 @@ test("a report's results come before the explanation and the choice to save afte
   expect(box.querySelectorAll(".h-msg")).toHaveLength(2);
   expect(box.querySelector(".h-rep-rows")).toBeNull();
   expect(box.querySelector(".h-rep-h small")?.textContent).toContain("2 项结果");
-  await draw("chat");
+  await draw("");
   await tick();
   await draw(`chat/${SID}`);
   await tick();
   expect(box.querySelector(".h-decide")).toBeNull();
-  expect(box.querySelector(".h-settled")?.textContent).toBe("没有保存这份报告。");
+  expect(box.querySelector(".h-settled")).toBeNull();
 });
 
 test("values the assistant prepared are saved only when the person presses save", async () => {
@@ -274,7 +275,7 @@ test("values the assistant prepared are saved only when the person presses save"
       ]),
     });
   };
-  const { box, deps } = await open(`chat/${SID}`, seed);
+  const { box, deps, draw } = await open(`chat/${SID}`, seed);
   const weights = () => deps.db.rpc.aiObservations({ codes: ["loinc:29463-7"], from: 0, to: Date.UTC(2030, 0, 1) });
   expect(box.querySelector(".h-rep-v")?.textContent).toBe("70.5kg");
   expect(await weights()).toEqual([]);
@@ -282,6 +283,12 @@ test("values the assistant prepared are saved only when the person presses save"
   await tick();
   expect((await weights()).map((r) => r.value)).toEqual([70.5]);
   expect(box.querySelector(".h-settled")?.textContent).toBe("已保存 1 条记录。");
+  await draw("");
+  await tick();
+  await draw(`chat/${SID}`);
+  await tick();
+  expect(box.querySelector(".h-settled")).toBeNull();
+  expect(box.querySelector(".h-decide")).toBeNull();
 });
 
 test("opened straight on a conversation before the database is up, it waits for it instead of saying the AI is off", async () => {
@@ -371,7 +378,7 @@ test("a conversation last changed more than 12 hours ago is not reopened", async
   expect(box.querySelector(".h-hello")).not.toBeNull();
 });
 
-test("the same file uploaded again after a decline gets its own choice", async () => {
+test("the same file uploaded again after a decline gets its own choice, and the old decision is not told again", async () => {
   const seed = async (deps: Deps) => {
     const add = (n: number, role: "user" | "assistant", blocks: unknown[]) =>
       deps.db.rpc.chatAdd({ session_uid: SID, uid: uid(n), role, blocks: JSON.stringify(blocks) });
@@ -383,7 +390,8 @@ test("the same file uploaded again after a decline gets its own choice", async (
   };
   const { box } = await open(`chat/${SID}`, seed);
   const [first, second] = [...box.querySelectorAll('.h-msg[data-role="assistant"]')];
-  expect(first?.querySelector(".h-settled")?.textContent).toBe("没有保存这份报告。");
+  expect(first?.querySelector(".h-settled")).toBeNull();
+  expect(first?.querySelector(".h-decide")).toBeNull();
   expect(second?.querySelector(".h-decide")).not.toBeNull();
   expect(second?.querySelector(".h-rep-rows")).not.toBeNull();
 });
@@ -669,4 +677,66 @@ test("a key that passed verification but couldn't be stored says so and the form
   await tick();
   expect(box.querySelector('[role="alert"] .h-warn')?.textContent).toBe("key 已通过验证，但没能存进这台设备：disk full");
   expect(box.querySelector('[role="status"]')).toBeNull();
+});
+
+test("a cite is numbered in the answer and opens a card beside it with the value or the quoted report lines", async () => {
+  const at = Date.UTC(2026, 2, 23, 4);
+  const seed = async (deps: Deps) => {
+    await deps.db.rpc.chatAdd({ session_uid: SID, uid: uid(1), role: "user", blocks: JSON.stringify([{ type: "text", text: "q" }]) });
+    await deps.db.rpc.chatAdd({
+      session_uid: SID,
+      uid: uid(2),
+      role: "assistant",
+      blocks: JSON.stringify([
+        { type: "text", text: "血钾偏低 [r40]，诊断写的是乏力 [r255]。" },
+        {
+          type: "cites",
+          map: {
+            r40: { kind: "obs", import: "i1", code: "loinc:2823-3", name: "血钾", at, value: "3.48", unit: "mmol/L", source: "OCR" },
+            r255: { kind: "report", import: "i2", name: "OCR", at, lines: [1, 3] },
+          },
+        },
+        { type: "end", reason: "done" },
+      ]),
+    });
+  };
+  const { box, deps } = await open(`chat/${SID}`, seed);
+  const rpc = deps.db.rpc;
+  const lines = ["临床诊断：乏力", "科室：内科"];
+  Object.defineProperty(deps.db, "rpc", {
+    value: new Proxy(rpc, {
+      get: (o, k, r) =>
+        k === "aiReadReport"
+          ? async (a: { import: string }) => ({ import: a.import, name: "OCR", at, total: 3, from: 1, lines })
+          : Reflect.get(o, k, r),
+    }),
+  });
+  const marks = [...box.querySelectorAll<HTMLButtonElement>(".h-cite")];
+  expect(marks.map((m) => m.textContent)).toEqual(["1", "2"]);
+  await act(async () => marks[0]?.click());
+  await tick();
+  expect(document.querySelector(".h-cite-value")?.textContent).toBe("3.48 mmol/L");
+  expect(document.querySelector(".h-cite-meta")?.textContent).toContain("拍照识别");
+  await act(async () => marks[1]?.click());
+  await tick();
+  expect(document.querySelector(".h-cite-quote")?.textContent).toContain("临床诊断：乏力");
+  expect(document.body.textContent).not.toContain("第 1–3 行");
+});
+
+test("an answer whose verification failed links to why, on the verification page", async () => {
+  const seed = async (deps: Deps) => {
+    await deps.db.rpc.chatAdd({ session_uid: SID, uid: uid(1), role: "user", blocks: JSON.stringify([{ type: "text", text: "q" }]) });
+    await deps.db.rpc.chatAdd({
+      session_uid: SID,
+      uid: uid(2),
+      role: "assistant",
+      blocks: JSON.stringify([
+        { type: "verify", status: "fail", receipts: [] },
+        { type: "end", reason: "done" },
+      ]),
+    });
+  };
+  const { box, went } = await open(`chat/${SID}`, seed);
+  await act(async () => button(box, "查看原因")?.click());
+  expect(went.at(-1)).toBe("health/ai/trust");
 });

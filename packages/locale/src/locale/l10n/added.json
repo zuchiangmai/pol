@@ -4961,6 +4961,34 @@
       "en": "Receipt check"
     },
     {
+      "s": "拍照识别",
+      "en": "Photo scan"
+    },
+    {
+      "s": "{date}的报告",
+      "en": "Report of {date}"
+    },
+    {
+      "s": "正在读取原文…",
+      "en": "Reading the report…"
+    },
+    {
+      "s": "这份报告已不在你的记录里。",
+      "en": "This report is no longer in your records."
+    },
+    {
+      "s": "还有 {n} 行",
+      "en": "{n} more lines"
+    },
+    {
+      "s": "来源 {n}",
+      "en": "Source {n}"
+    },
+    {
+      "s": "查看原因",
+      "en": "See why"
+    },
+    {
       "s": "key 已验证并保存",
       "en": "Key verified and saved"
     },

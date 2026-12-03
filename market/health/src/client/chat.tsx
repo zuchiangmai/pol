@@ -1,5 +1,6 @@
 import { domain, fmt, lang } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
 import {
   ArrowDown,
   ArrowUp,
@@ -31,13 +32,14 @@ import type { Deps } from "./deps.ts";
 import type { AiFailCode } from "./lib/ai/protocol.ts";
 import { type Inline, type Node, render } from "./lib/ai/render.ts";
 import type { Cite } from "./lib/ai/tools.ts";
+import type { ReportLines } from "./lib/health/db/ai-query.ts";
 import { type ChatSession, keptOnly } from "./lib/health/db/chat.ts";
 import type { OcrCandidates } from "./lib/health/db/ocr.ts";
 import { uuidv7 } from "./lib/health/uuidv7.ts";
 import { readReport, saveReport } from "./ocr-flow.ts";
 import { failText, unnamedText } from "./ocr-import.tsx";
 import { autoConfirm } from "./ocr-review-form.ts";
-import { Confirm, TopBar, useLive } from "./parts.tsx";
+import { Confirm, TopBar, useLive, useSheetHost } from "./parts.tsx";
 
 const t = domain("health");
 
@@ -71,24 +73,84 @@ const toolName = (n: string) =>
 
 const keyed = <T,>(list: readonly T[]): [string, T][] => list.map((v, i) => [String(i), v]);
 
-const day = (ms: number) => (ms ? new Date(ms).toLocaleDateString() : "");
+const sourceName = (name: string) => (name === "OCR" ? t("拍照识别") : name);
 
-function citeText(c: Cite): string {
-  if (c.kind === "obs") return `${c.name} ${c.value}${c.unit && c.unit !== "{ratio}" ? ` ${c.unit}` : ""} · ${day(c.at)} · ${c.source}`;
-  return t("{name} 第 {a}–{b} 行 · {at}", { name: c.name, a: c.lines[0], b: c.lines[1], at: day(c.at) });
+type ReadLines = (a: { import: string; from: number; count: number }) => Promise<ReportLines | null>;
+
+const QUOTED_LINES = 12;
+
+function CiteCard({ c, read }: { c: Cite; read: ReadLines }) {
+  const [lines, setLines] = useState<string[] | null | undefined>(undefined);
+  useEffect(() => {
+    if (c.kind !== "report") return;
+    let on = true;
+    const count = Math.min(QUOTED_LINES, c.lines[1] - c.lines[0] + 1);
+    read({ import: c.import, from: c.lines[0], count })
+      .then((r) => on && setLines(r ? r.lines : null))
+      .catch(() => on && setLines(null));
+    return () => {
+      on = false;
+    };
+  }, [c, read]);
+  if (c.kind === "obs")
+    return (
+      <>
+        <p className="h-cite-name">{c.name}</p>
+        <p className="h-cite-value">
+          {c.value}
+          {c.unit && c.unit !== "{ratio}" ? <small> {c.unit}</small> : null}
+        </p>
+        <p className="h-cite-meta">
+          {fmt.date(c.at, "long")} · {sourceName(c.source)}
+        </p>
+      </>
+    );
+  const more = c.lines[1] - c.lines[0] + 1 - QUOTED_LINES;
+  return (
+    <>
+      <p className="h-cite-name">{t("{date}的报告", { date: fmt.date(c.at, "long") })}</p>
+      <p className="h-cite-meta">{sourceName(c.name)}</p>
+      {lines === undefined ? (
+        <p className="h-cite-meta">{t("正在读取原文…")}</p>
+      ) : lines === null ? (
+        <p className="h-cite-meta">{t("这份报告已不在你的记录里。")}</p>
+      ) : (
+        <blockquote className="h-cite-quote">
+          {lines.join("\n")}
+          {more > 0 ? <small>{t("还有 {n} 行", { n: more })}</small> : null}
+        </blockquote>
+      )}
+    </>
+  );
 }
 
-function Inlines({
-  list,
-  cites,
-  open,
-  link,
-}: {
-  list: Inline[];
+interface CiteCtx {
   cites: Record<string, Cite>;
-  open: (id: string) => void;
+  numbers: Map<string, number>;
+  read: ReadLines;
   link: (url: string) => void;
-}) {
+}
+
+function CiteMark({ id, ctx }: { id: string; ctx: CiteCtx }) {
+  const c = ctx.cites[id];
+  const n = ctx.numbers.get(id) ?? 0;
+  const host = useSheetHost();
+  if (!c) return null;
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button type="button" className="h-cite" aria-label={t("来源 {n}", { n })}>
+          {n}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent className="h-cite-pop" side="top" align="center" collisionPadding={12} container={host}>
+        <CiteCard c={c} read={ctx.read} />
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function Inlines({ list, ctx }: { list: Inline[]; ctx: CiteCtx }) {
   return (
     <>
       {list.map((x, i) => {
@@ -97,24 +159,13 @@ function Inlines({
         if (x.k === "b")
           return (
             <strong key={k}>
-              <Inlines list={x.inl} cites={cites} open={open} link={link} />
+              <Inlines list={x.inl} ctx={ctx} />
             </strong>
           );
         if (x.k === "code") return <code key={k}>{x.text}</code>;
-        if (x.k === "cite")
-          return (
-            <button
-              key={k}
-              type="button"
-              className="h-cite"
-              onClick={() => open(x.id)}
-              title={cites[x.id] ? citeText(cites[x.id] as Cite) : x.id}
-            >
-              {x.id.slice(1)}
-            </button>
-          );
+        if (x.k === "cite") return <CiteMark key={k} id={x.id} ctx={ctx} />;
         return (
-          <button key={k} type="button" className="h-ai-link" onClick={() => link(x.url)}>
+          <button key={k} type="button" className="h-ai-link" onClick={() => ctx.link(x.url)}>
             {x.text === x.url ? x.url : `${x.text} (${x.url})`}
           </button>
         );
@@ -123,11 +174,34 @@ function Inlines({
   );
 }
 
-function Answer({ nodes, cites, link }: { nodes: Node[]; cites: Record<string, Cite>; link: (url: string) => void }) {
-  const [shown, setShown] = useState<string | null>(null);
-  const open = (id: string) => setShown((s) => (s === id ? null : id));
-  const il = (list: Inline[]) => <Inlines list={list} cites={cites} open={open} link={link} />;
-  const c = shown ? cites[shown] : undefined;
+const inlinesOf = (n: Node): Inline[][] => {
+  if (n.k === "code") return [];
+  if ("items" in n) return n.items;
+  if (n.k === "table") return [...n.head, ...n.rows.flat()];
+  return [n.inl];
+};
+
+const citesIn = (list: Inline[], into: Map<string, number>): void => {
+  for (const x of list)
+    if (x.k === "cite" && !into.has(x.id)) into.set(x.id, into.size + 1);
+    else if (x.k === "b") citesIn(x.inl, into);
+};
+
+function Answer({
+  nodes,
+  cites,
+  link,
+  read,
+}: {
+  nodes: Node[];
+  cites: Record<string, Cite>;
+  link: (url: string) => void;
+  read: ReadLines;
+}) {
+  const numbers = new Map<string, number>();
+  for (const n of nodes) for (const list of inlinesOf(n)) citesIn(list, numbers);
+  const ctx: CiteCtx = { cites, numbers, read, link };
+  const il = (list: Inline[]) => <Inlines list={list} ctx={ctx} />;
   return (
     <div className="h-md">
       {nodes.map((n, i) => {
@@ -170,11 +244,6 @@ function Answer({ nodes, cites, link }: { nodes: Node[]; cites: Record<string, C
           }
         }
       })}
-      {c ? (
-        <p className="h-cite-at" role="status">
-          [{shown?.slice(1)}] {citeText(c)}
-        </p>
-      ) : null}
     </div>
   );
 }
@@ -209,17 +278,22 @@ function activity(blocks: readonly Block[]): string {
     .join(t("、"));
 }
 
-function DoneSeal({ blocks, trust }: { blocks: readonly Block[]; trust: () => void }) {
+function DoneSeal({ blocks, why }: { blocks: readonly Block[]; why: () => void }) {
   const verify = find(blocks, "verify");
   if (!verify) return null;
   const ok = verify.status === "ok";
   const did = activity(blocks);
   return (
-    <button type="button" className="h-seal-done" data-ok={ok ? "" : undefined} onClick={trust}>
+    <p className="h-seal-done" data-ok={ok ? "" : undefined}>
       {ok ? <ShieldCheck aria-hidden="true" /> : <ShieldX aria-hidden="true" />}
       <span>{ok ? t("已验证，{n} 次加密调用", { n: verify.receipts.length }) : t("验证未通过，回答已丢弃")}</span>
+      {ok ? null : (
+        <button type="button" className="h-seal-why" onClick={why}>
+          {t("查看原因")}
+        </button>
+      )}
       {did ? <small>{did}</small> : null}
-    </button>
+    </p>
   );
 }
 
@@ -355,7 +429,8 @@ function AssistantMsg({
   live,
   fresh,
   link,
-  trust,
+  read,
+  why,
   checks,
   lead,
   tail,
@@ -365,7 +440,8 @@ function AssistantMsg({
   live?: Live;
   fresh?: boolean;
   link: (url: string) => void;
-  trust: () => void;
+  read: ReadLines;
+  why: () => void;
   checks?: (folded: boolean) => ReactNode;
   lead?: ReactNode;
   tail?: ReactNode;
@@ -403,7 +479,7 @@ function AssistantMsg({
           {n.text}
         </p>
       ))}
-      {text ? <Answer nodes={render(text, new Set(Object.keys(cites)))} cites={cites} link={link} /> : null}
+      {text ? <Answer nodes={render(text, new Set(Object.keys(cites)))} cites={cites} link={link} read={read} /> : null}
       {live?.streaming ? <p className="h-stream">{live.streaming}</p> : null}
       {err ? (
         <div className="h-oops" role="alert">
@@ -425,7 +501,7 @@ function AssistantMsg({
       {end?.reason === "budget" ? <p className="h-said">{t("这一轮调用次数已到上限，请把问题问得更具体一些")}</p> : null}
       {end?.reason === "cancelled" ? <p className="h-said">{t("已停止")}</p> : null}
       {tail}
-      {live ? null : <DoneSeal blocks={blocks} trust={trust} />}
+      {live ? null : <DoneSeal blocks={blocks} why={why} />}
     </article>
   );
 }
@@ -570,6 +646,9 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
   const box = useRef<HTMLTextAreaElement>(null);
   const fileIn = useRef<HTMLInputElement>(null);
   const [link, setLink] = useState<string | null>(null);
+  const readLines = useCallback<ReadLines>((a) => deps.db.rpc.aiReadReport(a), [deps]);
+  const [decidedHere, setDecidedHere] = useState<ReadonlySet<string>>(() => new Set());
+  const markDecided = (key: string) => setDecidedHere((s) => new Set(s).add(key));
   const alive = useRef(true);
   const page = useRef<HTMLElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -890,6 +969,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
   };
   const decide = async (b: Of<"report">, of: string, save: boolean) => {
     if (!sid || live) return;
+    markDecided(of);
     let done: Block = { type: "report_done", sha: b.sha, of, saved: false };
     if (save) {
       const from = latest.current;
@@ -911,6 +991,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
   };
   const keep = async (b: Of<"records">, save: boolean): Promise<void> => {
     if (!sid || live) return;
+    markDecided(b.id);
     if (!save) {
       await reply(sid, [{ type: "records_done", id: b.id, saved: false }]);
       return;
@@ -944,7 +1025,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     if (rec) {
       const s = settled.get(rec.id);
       out.push(<RecordsCard key="rec" block={rec} />);
-      if (s)
+      if (s && decidedHere.has(rec.id))
         out.push(
           <Settled
             key="rec-s"
@@ -956,7 +1037,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
             }
           />,
         );
-      else if (uid !== undefined)
+      else if (!s && uid !== undefined)
         out.push(
           <Decide
             key="rec-d"
@@ -971,7 +1052,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     }
     if (rep) {
       const s = decisionOf(rep, uid);
-      if (s)
+      if (s && uid !== undefined && decidedHere.has(uid))
         out.push(
           <Settled
             key="rep-s"
@@ -994,7 +1075,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
             }
           />,
         );
-      else if (uid !== undefined)
+      else if (!s && uid !== undefined)
         out.push(
           <Decide
             key="rep-d"
@@ -1013,6 +1094,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
   };
 
   const trust = () => deps.shell.go("health/ai");
+  const why = () => deps.shell.go("health/ai/trust");
   const right = (
     <>
       <Button variant="ghost" aria-label={t("历史对话")} onClick={() => deps.shell.go("health/chat/list")}>
@@ -1100,7 +1182,8 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
               blocks={m.blocks}
               fresh={m.uid === fresh}
               link={setLink}
-              trust={trust}
+              read={readLines}
+              why={why}
               lead={leadOf(m.blocks)}
               tail={tailOf(m.blocks, m.uid)}
               {...(m === last && retry ? { retry } : {})}
@@ -1112,7 +1195,8 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
             blocks={live.blocks}
             live={live}
             link={setLink}
-            trust={trust}
+            read={readLines}
+            why={why}
             lead={leadOf(live.blocks)}
             tail={tailOf(live.blocks)}
             checks={(folded) => (steps.length ? <AiSteps steps={steps} started={started} folded={folded} /> : null)}

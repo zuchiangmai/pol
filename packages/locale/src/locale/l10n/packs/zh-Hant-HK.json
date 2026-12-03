@@ -345,7 +345,8 @@
   "0a64pwso6yu": "識別化驗單會把報告加密發送到已驗證的 Phala 可信硬件。先在「隱私 AI」裏填好 Phala API key。",
   "28x4m00lhcf": "免費額度暫時用完了，或同時使用的人太多；請稍後再試，或在「隱私 AI」裏填自己的 Phala API key",
   "1ien4vm25zv": "免費額度暫不可用，請稍後再試，或在「隱私 AI」裏填自己的 Phala API key",
-  "23qzmhyln1b": "key 已通過驗證，但沒能存進這台設備：{why}"
+  "23qzmhyln1b": "key 已通過驗證，但沒能存進這台設備：{why}",
+  "19nl6x5c7d7": "這份報告已不在你的記錄裏。"
  },
  "health-desk": {
   "077d7yi2gmv": "對準顧客應用裏的身份碼",
