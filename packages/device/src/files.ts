@@ -48,6 +48,7 @@ export interface FilesConfig {
 const CACHE_BYTES = 256 * 1024 * 1024;
 const PUBLIC_CACHE_DAYS = 30;
 const TOUCH_MS = 3_600_000;
+const MAX_RECHECK_MS = 6 * 3_600_000;
 
 /** Kernel only: an address an <img> or <audio> can show, until `release`. */
 export interface FileSource {
@@ -77,6 +78,24 @@ function allows(entry: string, type: string): boolean {
   const want = entry.trim().toLowerCase();
   if (want === "*/*") return true;
   return want.endsWith("/*") ? essence.startsWith(want.slice(0, -1)) : essence === want;
+}
+
+function blobCidsIn(value: Value | undefined): Set<string> {
+  const cids = new Set<string>();
+  const walk = (v: Value | undefined): void => {
+    if (v === undefined || v === null || typeof v !== "object" || v instanceof Uint8Array || v instanceof Cid) return;
+    if (Array.isArray(v)) {
+      for (const child of v) walk(child);
+      return;
+    }
+    if (isValueMap(v) && v.$type === "blob" && v.ref instanceof Cid && v.ref.codec === RAW) {
+      cids.add(v.ref.toString());
+      return;
+    }
+    for (const child of Object.values(v)) walk(child);
+  };
+  walk(value);
+  return cids;
 }
 
 function rawCid(text: string): Cid | undefined {
@@ -133,6 +152,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
   private readonly m = {
     files: new Map<string, StoredFile>(),
     later: new Map<string, number>(),
+    laterTries: new Map<string, number>(),
     fetching: new Map<string, Promise<Uint8Array | undefined>>(),
     shown: new Map<string, Shown>(),
     watchers: new Set<(cid: string) => void>(),
@@ -520,15 +540,25 @@ export class FileService extends Service implements AppFacing, AppFiles {
   }
 
   private async recordMoved(header: Header): Promise<void> {
-    if (this.m.later.size === 0 && !this.m.draining) return;
+    if ((this.m.later.size === 0 && !this.m.draining) || header.body === null) return;
     const me = this.home.get("keys")?.did();
     if (me === undefined || header.by !== me) return;
     const store = this.home.get("store");
     const entry = store ? await store.entryOf(recordCid(header).toString()) : undefined;
-    if (!entry || entry.delivery !== undefined || this.m.stopped) return;
-    this.m.movedSeq += 1;
-    this.m.later.clear();
-    this.drain();
+    if (!store || !entry || entry.delivery !== undefined || this.m.stopped) return;
+    const body = await store.bodyOf(entry);
+    const cids = blobCidsIn(body);
+    if (cids.size === 0) return;
+    let woke = false;
+    for (const cid of cids) {
+      const cleared = this.m.later.delete(cid);
+      const reset = this.m.laterTries.delete(cid);
+      if (cleared || reset || this.m.files.get(cid)?.delivery === "pending") {
+        this.m.movedSeq += 1;
+        woke = true;
+      }
+    }
+    if (woke) this.drain();
   }
 
   private needsUploadForOrigin(file: StoredFile, origin: string): boolean {
@@ -544,21 +574,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
     const entry = store ? await store.entryOf(recordCid(header).toString()) : undefined;
     if (!store || !entry || this.m.stopped) return;
     const body = await store.bodyOf(entry);
-    if (!body) return;
-    const cids = new Set<string>();
-    const walk = (v: Value | undefined): void => {
-      if (v === undefined || v === null || typeof v !== "object" || v instanceof Uint8Array || v instanceof Cid) return;
-      if (Array.isArray(v)) {
-        for (const child of v) walk(child);
-        return;
-      }
-      if (isValueMap(v) && v.$type === "blob" && v.ref instanceof Cid && v.ref.codec === RAW) {
-        cids.add(v.ref.toString());
-        return;
-      }
-      for (const child of Object.values(v)) walk(child);
-    };
-    walk(body);
+    const cids = blobCidsIn(body);
     if (cids.size === 0) return;
     await this.ensureOpen();
     if (this.m.stopped) return;
@@ -577,7 +593,10 @@ export class FileService extends Service implements AppFacing, AppFiles {
           !nextTargets.every((o, i) => existing.targetOrigins?.[i] === o);
         if (changedTargets) {
           this.m.later.delete(cid);
+          this.m.laterTries.delete(cid);
           await this.settle(existing, "pending", undefined, nextTargets, true);
+          queuedAny = true;
+        } else if (this.m.later.delete(cid) || this.m.laterTries.delete(cid)) {
           queuedAny = true;
         }
       }
@@ -615,6 +634,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
       const unsent = rawTargets.filter((origin) => origin === "" || !(file.sentOrigins?.includes(origin) ?? false));
       if (unsent.length === 0) {
         this.m.later.delete(file.cid);
+        this.m.laterTries.delete(file.cid);
         await this.settle(file, undefined, undefined, [], true);
         continue;
       }
@@ -649,15 +669,20 @@ export class FileService extends Service implements AppFacing, AppFiles {
       }
       if (refusedWord !== undefined) {
         this.m.later.delete(file.cid);
+        this.m.laterTries.delete(file.cid);
         await this.settle(file, `refused:${refusedWord}`, undefined, [], true);
         continue;
       }
       if (sawLater) {
-        this.m.later.set(file.cid, Date.now() + this.config.recheckMs);
+        const tries = (this.m.laterTries.get(file.cid) ?? 0) + 1;
+        this.m.laterTries.set(file.cid, tries);
+        const delay = Math.min(this.config.recheckMs * 2 ** (tries - 1), MAX_RECHECK_MS);
+        this.m.later.set(file.cid, Date.now() + delay);
         continue;
       }
       if (!sawWait) {
         this.m.later.delete(file.cid);
+        this.m.laterTries.delete(file.cid);
       }
     }
   }
