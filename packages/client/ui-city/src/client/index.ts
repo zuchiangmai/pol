@@ -109,6 +109,11 @@ export function apply(ctx: Context): void {
     const client = `@pol-market/${appName}/client`;
     if (loader?.has(client)) void loader.import(client).catch(() => undefined);
   };
+  const activate = (appName: string): void => {
+    const apps = ctx.get("apps", false) as { activateByName?: (name: string) => Promise<void> } | undefined;
+    if (apps?.activateByName) void apps.activateByName(appName);
+    else preload(appName);
+  };
   const switchApps = switchAppsOf(ctx, ctx.layout);
   const commandOpen = cell(false);
   const viewportWidth = cell(typeof window === "undefined" ? 1280 : window.innerWidth || 1280);
@@ -141,6 +146,7 @@ export function apply(ctx: Context): void {
     need: model.need,
     back: () => ctx.layout.back(),
     preload,
+    activate,
     openCommand: () => commandOpen.set(true),
     shortcut,
   };

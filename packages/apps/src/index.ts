@@ -14,9 +14,13 @@ import {
   type Standing,
   shippedCatalogOf,
 } from "@pol/contract/market";
+import { cityInPath } from "@pol/contract/places";
 import type {} from "@pol/device";
 import { type Context, Service } from "cordis";
+import { type Arranged, arrangedOf, type Choice, inOrder, keepOrder, later, laterArranged, mergeChoices } from "./choices.ts";
 import { VERSION } from "./version.ts";
+
+export { type Arranged, arrangedOf, type Choice, inOrder, keepOrder, later, laterArranged, mergeChoices };
 
 declare module "cordis" {
   interface Context {
@@ -60,92 +64,6 @@ export interface Installed {
   readonly hasTile?: boolean;
   /** Off: installed, not running. */
   readonly enabled: boolean;
-}
-
-/**
- * What the person chose for one app, as it follows them to their other devices (roster.ts, zumind 0163). An app
- * that is here because the city sets it as a default, and that the person never touched, has none.
- */
-export interface Choice {
-  /** When the person chose, by the clock of the device they chose on. */
-  readonly at: number;
-  /** Installed, or taken off. */
-  readonly on: boolean;
-  /** False: installed and turned off. */
-  readonly enabled?: boolean;
-  /** The city whose workshop it came from. */
-  readonly city?: string;
-  /** The listing agreed to; absent: the listing as it is next seen, with what it asks for (carry). */
-  readonly listing?: string;
-  /** What the person agreed to, with `listing`. */
-  readonly grants?: Readonly<Record<string, unknown>>;
-  readonly services?: readonly string[];
-}
-
-/** Whether choice `a` stands over `b` for the same app: the later one; of two made in the same millisecond, always the same one. */
-export function later(a: Choice, b: Choice): boolean {
-  return a.at !== b.at ? a.at > b.at : JSON.stringify(a) > JSON.stringify(b);
-}
-
-/** For each app the later of the two choices: the same whichever side is given first, and however often. */
-export function mergeChoices(a: Readonly<Record<string, Choice>>, b: Readonly<Record<string, Choice>>): Record<string, Choice> {
-  const out: Record<string, Choice> = { ...a };
-  for (const [id, choice] of Object.entries(b)) {
-    const held = out[id];
-    if (!held || later(choice, held)) out[id] = choice;
-  }
-  return out;
-}
-
-/**
- * How the person arranged the desktop of one city's page: the apps' IDs in the order their tiles stand, with when it
- * was last chosen (zumind 0172). It follows them to their other devices beside their choices (roster.ts); the later
- * arrangement stands as a whole. It may name apps this device does not have yet: they take their place when they come.
- */
-export interface Arranged {
-  readonly at: number;
-  readonly order: readonly string[];
-}
-
-/** Whether arrangement `a` stands over `b`: the later one; of two made in the same millisecond, always the same one. */
-export function laterArranged(a: Arranged, b: Arranged): boolean {
-  return a.at !== b.at ? a.at > b.at : JSON.stringify(a.order) > JSON.stringify(b.order);
-}
-
-/**
- * The apps in the order `order` names, the ones it does not name after them in the order they stood: a stable sort,
- * so an arrangement that names every app, or none of them, moves nothing it need not.
- */
-export function inOrder<T extends { readonly id: string }>(apps: readonly T[], order: readonly string[]): T[] {
-  const place = new Map(order.map((id, i) => [id, i]));
-  const at = (app: T): number => place.get(app.id) ?? order.length;
-  return apps
-    .map((app, i) => ({ app, i }))
-    .sort((a, b) => at(a.app) - at(b.app) || a.i - b.i)
-    .map(({ app }) => app);
-}
-
-/**
- * The order to keep after a choice made here: the apps as they stand on this device, and, where they stood before, the
- * apps the last arrangement named that are not here yet (chosen on another device, waiting for their listing), so
- * that this device does not take their places from them. One the person took off (`gone`) is left out.
- */
-export function keepOrder(here: readonly string[], before: readonly string[], gone: (id: string) => boolean): string[] {
-  const out = [...here];
-  const has = new Set(here);
-  let after = -1;
-  for (const id of before) {
-    const i = out.indexOf(id);
-    if (i >= 0) {
-      after = i;
-      continue;
-    }
-    if (has.has(id) || gone(id)) continue;
-    out.splice(after + 1, 0, id);
-    has.add(id);
-    after += 1;
-  }
-  return out;
 }
 
 export interface AppStatus extends Installed {
@@ -491,12 +409,26 @@ export class AppsService extends Service {
       });
     });
     this.scheduleBundleWarm();
-    const starting = this.roster.apps.filter((app) => app.enabled !== false && !this.isLazyCatalogApp(app));
+    const routePrimaries = this.roster.apps.filter((app) => app.enabled !== false && this.isRoutePrimary(app));
+    const primaryIds = new Set(routePrimaries.map((app) => app.id));
+    if (routePrimaries.length > 0) {
+      await Promise.all(routePrimaries.map((app) => this.add(app, true)));
+      this.ctx.inject(["apps"], () => {
+        void Promise.all(routePrimaries.map((app) => this.awaitAppEntries(app, true))).then(async () => {
+          if (this.disposed) return;
+          await Promise.all(routePrimaries.map((app) => this.collect(app, true)));
+          if (!this.disposed && routePrimaries.some((app) => this.errors.has(app.id))) {
+            this.changed();
+          }
+        });
+      });
+    }
+    const starting = this.roster.apps.filter((app) => app.enabled !== false && !primaryIds.has(app.id) && !this.isLazyCatalogApp(app));
     if (starting.length > 0) {
       this.ctx.inject(["apps"], () => {
         const bootEntries = starting.map((app) => ({ app, withClient: !this.defersClientOnBoot(app) }));
         void Promise.all(bootEntries.map(({ app, withClient }) => this.add(app, withClient))).then(() =>
-          loader.await().then(async () => {
+          Promise.all(bootEntries.map(({ app, withClient }) => this.awaitAppEntries(app, withClient))).then(async () => {
             if (this.disposed) return;
             await Promise.all(bootEntries.map(({ app, withClient }) => this.collect(app, withClient)));
             if (!this.disposed && bootEntries.some(({ app }) => this.errors.has(app.id))) {
@@ -587,6 +519,12 @@ export class AppsService extends Service {
     await this.ensureMounted(app, true);
     const companions = this.roster.apps.filter((a) => a.enabled !== false && a.id !== app.id && (a.fills?.includes(app.name) ?? false));
     this.scheduleCompanions(companions);
+  }
+
+  /** Ensures an installed enabled app (and any enabled slot companions) is mounted in the loader by short name. */
+  async activateByName(name: string): Promise<void> {
+    const app = this.roster.apps.find((a) => a.name === name && a.enabled !== false);
+    if (app) await this.activate(app.id);
   }
 
   private scheduleCompanions(companions: readonly Installed[]): void {
@@ -996,10 +934,19 @@ export class AppsService extends Service {
     return app.publisher === POL && this.hasPageLayout() && !this.routeNeeds(app);
   }
 
-  private routeNeeds(app: { readonly id: string; readonly name: string; readonly fills?: readonly string[] | undefined }): boolean {
+  private routeSnapshot(): LayoutSnapshot | undefined {
     const layout = this.ctx.get("layout", false) as LayoutMirror | undefined;
-    if (!layout) return false;
-    const info = layout.panelInfo.getSnapshot();
+    if (layout) return layout.panelInfo.getSnapshot();
+    if (!this.hasPageLayout()) return undefined;
+    const raw = globalThis.location?.pathname;
+    if (typeof raw !== "string" || raw === "") return undefined;
+    const named = cityInPath(raw);
+    return { activePanelId: null, app: null, path: named ? named.rest : raw };
+  }
+
+  private routeNeeds(app: { readonly id: string; readonly name: string; readonly fills?: readonly string[] | undefined }): boolean {
+    const info = this.routeSnapshot();
+    if (!info) return false;
     if (info.app === app.id) return true;
     const owner = (info.activePanelId ?? "").split(".")[0] ?? "";
     if (owner !== "" && (app.name === owner || (app.fills?.includes(owner) ?? false))) return true;
@@ -1010,14 +957,15 @@ export class AppsService extends Service {
   }
 
   private isRoutePrimary(app: Installed): boolean {
-    const layout = this.ctx.get("layout", false) as LayoutMirror | undefined;
-    if (!layout) return false;
-    const info = layout.panelInfo.getSnapshot();
+    const info = this.routeSnapshot();
+    if (!info) return false;
     if (info.app === app.id) return true;
     const owner = (info.activePanelId ?? "").split(".")[0] ?? "";
     if (owner !== "" && app.name === owner) return true;
     const first = info.path.replace(/^\/+/, "").split(/[/?#]/)[0] ?? "";
-    return first === app.name || (first === "app" && info.path.startsWith(`/app/${app.id}`));
+    if (first === app.name || (first === "app" && info.path.startsWith(`/app/${app.id}`))) return true;
+    if (first.startsWith("@") && (app.fills?.includes("garden") ?? false)) return true;
+    return false;
   }
 
   private async syncRoute(): Promise<void> {
@@ -1062,10 +1010,12 @@ export class AppsService extends Service {
   }
 
   private shouldWarmClients(): boolean {
-    const swControlling = Boolean(globalThis.navigator?.serviceWorker?.controller);
     const layout = this.ctx.get("layout", false) as LayoutMirror | undefined;
-    const onDesk = (layout?.panelInfo.getSnapshot().app ?? null) === null;
-    return !swControlling && onDesk;
+    return (layout?.panelInfo.getSnapshot().app ?? null) === null;
+  }
+
+  private shouldPreMount(app: Installed): boolean {
+    return app.publisher === POL && app.enabled !== false && app.desk !== false && app.name !== "health";
   }
 
   private needsWarm(app: Installed): boolean {
@@ -1074,9 +1024,17 @@ export class AppsService extends Service {
     if (app.publisher !== POL) return false;
     if (!this.shouldWarmClients() || !this.hasPageLayout()) return false;
     const obj = objectOf(app.name);
-    if (this.loader?.has(obj) && !this.warmedClients.has(obj) && !this.loader.store[rowId(app.id)]) return true;
+    const hasObj = this.loader?.has(obj) ?? false;
+    const rowMounted = Boolean(this.loader?.store[rowId(app.id)]);
     const client = clientOf(app.name);
-    return Boolean(this.loader?.has(client)) && !this.warmedClients.has(client) && !this.loader?.store[clientRowId(app.id)];
+    const hasClient = this.loader?.has(client) ?? false;
+    const clientMounted = !hasClient || Boolean(this.loader?.store[clientRowId(app.id)]);
+    if (hasObj && !this.warmedClients.has(obj) && !rowMounted) return true;
+    if (hasClient && !this.warmedClients.has(client) && !clientMounted) return true;
+    if (this.shouldPreMount(app) && !this.errors.has(app.id)) {
+      if ((hasObj && !rowMounted) || (hasClient && !clientMounted)) return true;
+    }
+    return false;
   }
 
   private isPagePending(): boolean {
@@ -1126,10 +1084,12 @@ export class AppsService extends Service {
           if (!current || !this.needsWarm(current)) continue;
           if (this.disposed) return;
           if (this.shouldWarmClients() && this.hasPageLayout() && current.publisher === POL) {
+            let imported = true;
             const obj = objectOf(current.name);
             if (this.loader?.has(obj) && !this.warmedClients.has(obj) && !this.loader.store[rowId(current.id)]) {
               this.warmedClients.add(obj);
               await this.loader.import(obj).catch(() => {
+                imported = false;
                 this.warmedClients.delete(obj);
               });
             }
@@ -1137,8 +1097,12 @@ export class AppsService extends Service {
             if (this.loader?.has(client) && !this.warmedClients.has(client) && !this.loader.store[clientRowId(current.id)]) {
               this.warmedClients.add(client);
               await this.loader.import(client).catch(() => {
+                imported = false;
                 this.warmedClients.delete(client);
               });
+            }
+            if (imported && !this.disposed && this.shouldWarmClients() && this.shouldPreMount(current)) {
+              await this.ensureMounted(current, true).catch(() => undefined);
             }
           }
           await waitIdle();
@@ -1198,20 +1162,49 @@ export class AppsService extends Service {
     }
   }
 
+  private isEntrySettling(entry: PolLoader["store"][string] | undefined): boolean {
+    if (!entry) return false;
+    return Boolean(entry._initTask || entry.outerFiber?.inertia || entry.innerFiber?.inertia);
+  }
+
+  private async awaitAppEntries(app: Installed, withClient: boolean): Promise<void> {
+    const ids = withClient ? [rowId(app.id), clientRowId(app.id)] : [rowId(app.id)];
+    while (true) {
+      const tasks: Promise<unknown>[] = [];
+      for (const id of ids) {
+        const entry = this.loader?.store[id];
+        if (!entry) continue;
+        if (entry._initTask) {
+          tasks.push(entry._initTask);
+        } else {
+          if (entry.outerFiber?.inertia) tasks.push(entry.outerFiber.inertia);
+          if (entry.innerFiber?.inertia) tasks.push(entry.innerFiber.inertia);
+        }
+      }
+      if (tasks.length === 0) return;
+      await Promise.allSettled(tasks);
+    }
+  }
+
   private async ensureMounted(app: Installed, withClient: boolean): Promise<void> {
     const existing = this.mounting.get(app.id);
     if (existing) await existing;
     const current = this.roster.apps.find((a) => a.id === app.id);
     if (!current || current.enabled === false) return;
     const rowEntry = this.loader?.store[rowId(current.id)];
-    const hasRow = Boolean(rowEntry);
-    const rowBroken = hasRow && (!rowEntry?.innerFiber || this.errors.has(current.id));
-    const client = clientOf(current.name);
     const clientEntry = this.loader?.store[clientRowId(current.id)];
-    const hasClient = Boolean(clientEntry);
+    if (this.isEntrySettling(rowEntry) || (withClient && this.isEntrySettling(clientEntry))) {
+      await this.awaitAppEntries(current, withClient);
+    }
+    const freshRow = this.loader?.store[rowId(current.id)];
+    const hasRow = Boolean(freshRow);
+    const rowBroken = hasRow && (!freshRow?.innerFiber || this.errors.has(current.id));
+    const client = clientOf(current.name);
+    const freshClient = this.loader?.store[clientRowId(current.id)];
+    const hasClient = Boolean(freshClient);
     const modelReady = Boolean(this.ctx.get(`model.${current.name}`, false));
     const clientBroken =
-      withClient && hasClient && (!clientEntry?.outerFiber || (modelReady && !clientEntry?.innerFiber) || this.errors.has(current.id));
+      withClient && hasClient && (!freshClient?.outerFiber || (modelReady && !freshClient?.innerFiber) || this.errors.has(current.id));
     const needsClient = withClient && current.publisher === POL && (this.loader?.has(client) ?? false) && (!hasClient || clientBroken);
     if (hasRow && !rowBroken && !needsClient) return;
     const run = (async () => {
@@ -1222,7 +1215,7 @@ export class AppsService extends Service {
         if (added.cleared || this.errors.get(current.id) !== prevError) this.changed();
         return;
       }
-      await this.loader?.await();
+      await this.awaitAppEntries(current, withClient);
       await this.collect(current, withClient);
       if (added.cleared || this.errors.get(current.id) !== prevError) this.changed();
     })();
@@ -1413,16 +1406,6 @@ function waitIdle(): Promise<void> {
   return new Promise((resolve) => {
     onIdle(resolve);
   });
-}
-
-/** An arrangement as the roster kept it, or as a sealed version says it; undefined when it is not one. */
-export function arrangedOf(v: unknown): Arranged | undefined {
-  if (v === null || typeof v !== "object" || Array.isArray(v)) return undefined;
-  const { at: raw, order } = v as { at?: unknown; order?: unknown };
-  const at = typeof raw === "bigint" ? Number(raw) : raw;
-  if (typeof at !== "number" || !Number.isSafeInteger(at) || at < 0) return undefined;
-  if (!Array.isArray(order) || !order.every((id) => typeof id === "string")) return undefined;
-  return { at, order: [...(order as string[])] };
 }
 
 function rowId(id: string): string {

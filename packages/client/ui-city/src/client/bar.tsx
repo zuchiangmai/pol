@@ -17,6 +17,7 @@ function CitySwitcher({
   usePanelInfo,
   go,
   preload,
+  activate,
   openCommand,
   shortcut,
   words,
@@ -83,6 +84,7 @@ function CitySwitcher({
           {items.map((item) => {
             const current = isSwitchItemCurrent(path, item.path);
             const warm = item.appName ? () => preload?.(item.appName as string) : undefined;
+            const press = item.appName && !current ? () => (activate ?? preload)?.(item.appName as string) : undefined;
             return (
               <button
                 key={item.key}
@@ -90,6 +92,7 @@ function CitySwitcher({
                 aria-current={current ? "page" : undefined}
                 className={current ? "city-switch-app on" : "city-switch-app"}
                 onPointerEnter={warm}
+                onPointerDown={press}
                 onFocus={warm}
                 onClick={() => (current ? setMenuOpen(false) : jump(item.path))}
               >

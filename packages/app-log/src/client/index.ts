@@ -1,33 +1,18 @@
 import { decodedRest } from "@pol/contract/routes";
 import { domain } from "@pol/locale/words";
 import { withSaid } from "@pol/ui/helpers";
-import { PageSkeleton } from "@pol/ui-kit/page-state";
 import type {} from "@pol/ui-layout";
 import type { Context } from "cordis";
-import { createElement, lazy, type ReactNode, Suspense } from "react";
 import type {} from "../model.ts";
 import { copy, save } from "./browser.ts";
 import { type LogFace, logStore } from "./face.ts";
 import { kindOf } from "./kinds.ts";
 
-const LOG_TITLE_CTX = { $ctx: "页面标题：这台设备上全部已签名的记录" } as const;
-
-const LazyLogPage = lazy(async () => ({ default: (await import("./page.tsx")).LogPage }));
-function LogPage(props: Parameters<typeof import("./page.tsx").LogPage>[0]): ReactNode {
-  const title = props.t("签名记录", LOG_TITLE_CTX);
-  const bar = props.renderFactorySlot("city.bar", { title, picture: { art: "stele" }, goBack: true });
-  const line = props.renderFactorySlot("city.line", {});
-  const fallback = createElement(
-    "div",
-    { className: "frame" },
-    createElement("div", { className: "lg" }, bar, line, createElement(PageSkeleton, { label: title })),
-  );
-  return createElement(Suspense, { fallback }, createElement(LazyLogPage, props));
-}
-
 export const inject = ["slots", "layout", "model.log"];
 
-export function apply(ctx: Context): void {
+export async function apply(ctx: Context): Promise<void> {
+  const { LogPage } = await import("./page.tsx");
+  if (!ctx.fiber.uid) return;
   const model = ctx["model.log"];
   const actions = withSaid(
     {

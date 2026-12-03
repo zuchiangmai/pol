@@ -427,3 +427,39 @@ test("cross-platform Cmd+K / Ctrl+K shortcut opens the command palette, filters 
   await vi.waitFor(() => expect(root.layout.panelInfo.getSnapshot().path).toBe("/events"));
   expect(document.querySelector(".city-cmd-sheet")).toBeNull();
 });
+
+test("pointerdown on a city switcher item calls apps.activateByName before click navigation", async () => {
+  const { box } = await start();
+  const warmed: string[] = [];
+  const activated: string[] = [];
+  root.provide("apps");
+  root.set("apps", {
+    list: () => [
+      {
+        id: "pol:events",
+        name: "events",
+        publisher: "pol",
+        byDefault: true,
+        title: "活动",
+        icon: "p-theatre",
+        color: "rose",
+        enabled: true,
+      },
+    ],
+    warmByName: (name: string) => void warmed.push(name),
+    activateByName: async (name: string) => void activated.push(name),
+  });
+  root.emit("apps/changed");
+
+  (box.querySelector(".v2bar .city-switch") as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(document.querySelector(".city-switch-pop")).not.toBeNull());
+  const eventsBtn = [...document.querySelectorAll<HTMLButtonElement>(".city-switch-app")].find(
+    (el) => el.textContent === "活动",
+  ) as HTMLButtonElement;
+  expect(eventsBtn).toBeDefined();
+  eventsBtn.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+  expect(warmed).toEqual(["events"]);
+  expect(activated).toEqual([]);
+  eventsBtn.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+  expect(activated).toEqual(["events"]);
+});

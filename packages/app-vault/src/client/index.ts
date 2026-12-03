@@ -1,23 +1,12 @@
 import { domain } from "@pol/locale/words";
 import type { PodMirrorTarget, PodMirrorTargetSnapshot } from "@pol/pod";
 import { withSaid } from "@pol/ui/helpers";
-import { PageSkeleton } from "@pol/ui-kit/page-state";
 import type {} from "@pol/ui-layout";
 import type { Context } from "cordis";
-import { createElement, lazy, type ReactNode, Suspense } from "react";
 import { VAULT_HOME, type VaultModel, type VaultSnapshot } from "../model.ts";
 import { copyToClipboard, downloadBinary, downloadText } from "./browser.ts";
-import { type VaultFace, type VaultProps, vaultUiStore } from "./face.ts";
+import { type VaultFace, vaultUiStore } from "./face.ts";
 import { type VaultNavFace, VaultSettingsNav } from "./nav.tsx";
-
-const LazyVaultPage = lazy(async () => ({ default: (await import("./page.tsx")).VaultPage }));
-function VaultPage(props: VaultProps): ReactNode {
-  const title = props.t("数据舱");
-  const bar = props.renderFactorySlot("city.bar", { title, picture: { art: "seal" }, goBack: () => props.go("/settings") });
-  const line = props.renderFactorySlot("city.line", {});
-  const fallback = createElement("div", { className: "vault-frame" }, bar, line, createElement(PageSkeleton, { label: title }));
-  return createElement(Suspense, { fallback }, createElement(LazyVaultPage, props));
-}
 
 export const inject = ["slots", "layout", "model.vault", "pod"];
 
@@ -49,7 +38,9 @@ function mirrorOf(model: VaultModel): PodMirrorTarget {
   };
 }
 
-export function apply(ctx: Context): void {
+export async function apply(ctx: Context): Promise<void> {
+  const { VaultPage } = await import("./page.tsx");
+  if (!ctx.fiber.uid) return;
   const model = ctx["model.vault"];
   const folder = ctx.pod.createFolderController(mirrorOf(model));
   ctx.effect(() => () => folder.dispose(), "app-vault.folder");

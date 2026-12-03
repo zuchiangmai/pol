@@ -187,6 +187,8 @@ export interface CityMarkFace {
   readonly back: () => void;
   /** Prewarms an app's client chunk on hover or focus inside the switcher before the click lands. */
   readonly preload?: (appName: string) => void;
+  /** Activates an app on pointer press inside the switcher before click navigation fires. */
+  readonly activate?: (appName: string) => void;
   /** Opens the cross-platform keyboard command palette (`⌘K` / `Ctrl+K`). */
   readonly openCommand?: () => void;
   /** Platform-specific keyboard shortcut label (`⌘K` on Apple devices, `Ctrl+K` elsewhere). */
