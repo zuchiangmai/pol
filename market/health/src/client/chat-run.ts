@@ -2,21 +2,25 @@ import type { Cell } from "@pol/app-kit";
 import type { Block, Live } from "./chat-flow.ts";
 import type { Step } from "./lib/ai/protocol.ts";
 
-/** A step of a verified call as shown: a check run per model node keeps each node's latest status. */
+/** A step of a verified call as shown: a check run per model node keeps each node's worst status. */
 export interface StepRow extends Step {
   byNode?: Record<string, Step["status"]>;
 }
 
+const RANK: readonly Step["status"][] = ["info", "pass", "skip", "run", "fail"];
 const worst = (list: readonly Step["status"][]): Step["status"] =>
-  list.includes("fail") ? "fail" : list.includes("run") ? "run" : list.includes("skip") ? "skip" : "pass";
+  list.reduce<Step["status"]>((a, b) => (RANK.indexOf(b) > RANK.indexOf(a) ? b : a), "info");
 
-/** Adds a reported step: a later report of the same step replaces the earlier one. */
+const merge = (old: Step["status"] | undefined, next: Step["status"]): Step["status"] =>
+  old === undefined || old === "run" || next === "run" ? next : worst([old, next]);
+
+/** Adds a reported step: a check reported again keeps its worst result, and a step that runs again starts over. */
 export function addStep(list: readonly StepRow[], s: Step): StepRow[] {
   const i = list.findIndex((r) => r.id === s.id);
   const old = i >= 0 ? list[i] : undefined;
-  let row: StepRow = { ...s };
+  let row: StepRow = { ...s, status: merge(old?.status, s.status) };
   if (s.node) {
-    const byNode = { ...old?.byNode, [s.node]: s.status };
+    const byNode = { ...old?.byNode, [s.node]: merge(old?.byNode?.[s.node], s.status) };
     row = { id: s.id, status: worst(Object.values(byNode)), byNode, ...(s.detail ? { detail: s.detail } : {}) };
   }
   if (i < 0) return [...list, row];
