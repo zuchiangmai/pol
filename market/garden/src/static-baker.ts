@@ -1,0 +1,1059 @@
+import Mustache from "mustache";
+import { ELEMENT_NODE, parse, renderSync, TEXT_NODE, walkSync } from "ultrahtml";
+import type {
+  CardLink,
+  CoverSnap,
+  HostedEventItem,
+  SiteFile,
+  StudioArticle,
+  StudioCuration,
+  StudioDraft,
+  StudioEventOverride,
+  StudioProfile,
+  StudioTurn,
+} from "./model.ts";
+
+interface FoundationStyle {
+  readonly id: string;
+  readonly label: string;
+  readonly dna: string;
+  readonly bg: string;
+  readonly ink: string;
+  readonly accent: string;
+  readonly homeTemplate: string;
+  readonly postTemplate: string;
+}
+
+const COMMON_POST_TEMPLATE = (bg: string, ink: string, accent: string, dark: boolean): string => `<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{{article.title}} · {{profile.name}}</title>
+  <style>
+    :root { color-scheme: ${dark ? "dark" : "light"}; }
+    *, *::before, *::after { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: ${bg};
+      color: ${ink};
+      font: 16.5px/1.85 Georgia, "Noto Serif SC", "Songti SC", serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .post-wrap { max-width: 680px; margin: 0 auto; padding: 48px 26px 88px; }
+    .post-back {
+      display: inline-block;
+      margin-bottom: 26px;
+      color: inherit;
+      opacity: 0.72;
+      font: 12.5px/1.4 ui-monospace, "SF Mono", Menlo, monospace;
+      text-decoration: none;
+    }
+    .post-back:hover { opacity: 1; color: ${accent}; }
+    .post-date { font: 12px/1.4 ui-monospace, "SF Mono", Menlo, monospace; opacity: 0.65; }
+    h1 { font-size: clamp(26px, 4.2vw, 38px); line-height: 1.24; margin: 8px 0 14px; }
+    .post-sum {
+      opacity: 0.78;
+      font-size: 15.5px;
+      padding-bottom: 18px;
+      margin-bottom: 26px;
+      border-bottom: 1px solid ${dark ? "rgba(255,255,255,0.16)" : "rgba(0,0,0,0.14)"};
+    }
+    .post-body h2 { font-size: 22px; margin: 28px 0 12px; }
+    .post-body h3 { font-size: 18px; margin: 22px 0 10px; }
+    .post-body p { margin: 0 0 18px; }
+    .post-body blockquote {
+      margin: 18px 0;
+      padding: 6px 0 6px 16px;
+      border-left: 3px solid ${accent};
+      opacity: 0.88;
+    }
+    .post-body pre {
+      padding: 14px 16px;
+      border-radius: 8px;
+      overflow-x: auto;
+      background: ${dark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.05)"};
+      font: 13.5px/1.6 ui-monospace, "SF Mono", Menlo, monospace;
+    }
+    .post-body code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 0.9em; }
+    .post-body a { color: ${accent}; }
+  </style>
+</head>
+<body>
+  <article class="post-wrap">
+    <a class="post-back" href="../index.html">← {{profile.name}}</a>
+    <div class="post-date">{{article.date}}</div>
+    <h1>{{article.title}}</h1>
+    {{#article.summary}}<div class="post-sum">{{article.summary}}</div>{{/article.summary}}
+    <div class="post-body">{{{article.bodyHtml}}}</div>
+  </article>
+</body>
+</html>`;
+
+/** Four foundational pure-static bespoke design directions used for instant local creation and inspiration fallbacks. */
+export const FOUNDATION_STYLES: readonly FoundationStyle[] = [
+  {
+    id: "folio",
+    label: "宣纸水系舆图与朱印手卷",
+    dna: "Warm handmade xuan-paper background, subtle river-basin linework SVG, cinnabar seal stamp, editorial serif typography, generous margins, zero running loops.",
+    bg: "#f5f1e6",
+    ink: "#231f1a",
+    accent: "#a6402c",
+    homeTemplate: `<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{{profile.name}}</title>
+  <style>
+    :root { color-scheme: light; }
+    *, *::before, *::after { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #f5f1e6;
+      color: #231f1a;
+      font: 16px/1.72 Georgia, "Noto Serif SC", "Songti SC", serif;
+      overflow-x: hidden;
+    }
+    .page { max-width: 820px; margin: 0 auto; padding: 36px 28px 80px; }
+    .hero { position: relative; padding: 24px 0 30px; border-bottom: 3px double rgba(35,31,26,0.18); }
+    .river { position: absolute; right: 0; top: 0; width: 300px; height: 170px; opacity: 0.22; pointer-events: none; }
+    .kicker { font: 12px/1.4 ui-monospace, "SF Mono", Menlo, monospace; color: #6d655a; margin-bottom: 10px; }
+    .title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+    h1 { margin: 0; font-size: clamp(34px, 6vw, 52px); line-height: 1.08; }
+    .seal {
+      display: inline-block;
+      padding: 2px 8px;
+      border: 1.5px solid #a6402c;
+      color: #a6402c;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      transform: rotate(-2deg);
+    }
+    .tagline { margin: 14px 0 0; font-size: 17.5px; color: #463f36; max-width: 48ch; }
+    .links { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+    .links a { color: #a6402c; font: 13px/1.4 ui-monospace, monospace; text-decoration: none; border-bottom: 1px solid rgba(166,64,44,0.35); }
+    .sec { margin-top: 34px; }
+    .sec-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 14px; padding-bottom: 6px; border-bottom: 1px solid rgba(35,31,26,0.14); }
+    .sec-head h2 { margin: 0; font-size: 18px; letter-spacing: 0.04em; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(235px, 1fr)); gap: 14px; }
+    .card { display: block; text-decoration: none; color: inherit; padding: 16px; border-radius: 8px; border: 1px solid rgba(35,31,26,0.13); background: rgba(255,255,255,0.56); }
+    .meta { font: 11.5px/1.4 ui-monospace, monospace; color: #6d655a; margin-bottom: 5px; }
+    .card h3 { margin: 0 0 6px; font-size: 16.5px; }
+    .card p { margin: 0; font-size: 13.5px; color: #5c5449; }
+    .ev-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; padding: 12px 0; border-bottom: 1px dashed rgba(35,31,26,0.15); }
+    .ev-sub { font-size: 13px; color: #6d655a; }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <header class="hero">
+      <svg class="river" viewBox="0 0 320 180" fill="none" stroke="#4a667a" stroke-width="1.5" aria-hidden="true">
+        <path d="M310 10 C230 45 200 95 130 110 C75 122 45 155 10 172 M240 5 C195 50 160 55 110 85" />
+      </svg>
+      <div class="kicker" data-bind="profile.kicker">{{profile.kicker}}</div>
+      <div class="title-row">
+        <h1 data-bind="profile.name">{{profile.name}}</h1>
+        <span class="seal">手卷志</span>
+      </div>
+      <p class="tagline" data-bind="profile.tagline">{{profile.tagline}}</p>
+      {{#hasLinks}}
+      <nav class="links">
+        {{#links}}<a href="{{url}}" target="_blank" rel="noopener noreferrer">{{label}}</a>{{/links}}
+      </nav>
+      {{/hasLinks}}
+    </header>
+
+    {{#hasArticles}}
+    <section class="sec" data-section="articles">
+      <div class="sec-head"><h2 data-bind="profile.secArticlesTitle">{{profile.secArticlesTitle}}</h2></div>
+      <div class="grid">
+        {{#articles}}
+        <article class="card" data-article-card="{{id}}">
+          <div class="meta">{{date}}</div>
+          <h3 data-bind="article:{{id}}:title">{{title}}</h3>
+          <p data-bind="article:{{id}}:summary">{{summary}}</p>
+          <div style="margin-top:10px;"><a href="{{href}}" data-open-article="{{id}}" style="color:#a6402c;font-size:12.5px;text-decoration:none;">阅读全文 →</a></div>
+        </article>
+        {{/articles}}
+      </div>
+    </section>
+    {{/hasArticles}}
+
+    {{#hasCurations}}
+    <section class="sec" data-section="curations">
+      <div class="sec-head"><h2 data-bind="profile.secCurationsTitle">{{profile.secCurationsTitle}}</h2></div>
+      <div class="grid">
+        {{#curations}}
+        <div class="card">
+          <h3 data-bind="curation:{{id}}:title">{{title}}</h3>
+          <p data-bind="curation:{{id}}:note">{{note}}</p>
+        </div>
+        {{/curations}}
+      </div>
+    </section>
+    {{/hasCurations}}
+
+    {{#hasEvents}}
+    <section class="sec" data-section="events">
+      <div class="sec-head"><h2 data-bind="profile.secEventsTitle">{{profile.secEventsTitle}}</h2></div>
+      <div>
+        {{#events}}
+        <div class="ev-row">
+          <div>
+            <strong data-bind="event:{{id}}:title">{{title}}</strong>
+            <div class="ev-sub"><span data-bind="event:{{id}}:place">{{place}}</span> · <span data-bind="event:{{id}}:note">{{note}}</span></div>
+          </div>
+          <span class="meta" data-bind="event:{{id}}:date">{{date}}</span>
+        </div>
+        {{/events}}
+      </div>
+    </section>
+    {{/hasEvents}}
+  </main>
+</body>
+</html>`,
+    postTemplate: COMMON_POST_TEMPLATE("#f5f1e6", "#231f1a", "#a6402c", false),
+  },
+  {
+    id: "horizon",
+    label: "海平线日照倒影与深海夜读",
+    dna: "Deep maritime dusk palette, interactive solar horizon reflection header, crisp luminous typography, calm sea-line dividers.",
+    bg: "#182734",
+    ink: "#eef4f8",
+    accent: "#ffd482",
+    homeTemplate: `<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{{profile.name}}</title>
+  <style>
+    :root { color-scheme: dark; }
+    *, *::before, *::after { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #182734;
+      color: #eef4f8;
+      font: 15.5px/1.7 system-ui, -apple-system, "PingFang SC", sans-serif;
+      overflow-x: hidden;
+    }
+    .sky {
+      padding: 44px 28px 34px;
+      background: linear-gradient(180deg, #314b61 0%, #e7d5b4 62%, #354e60 62.5%, #182734 100%);
+      text-align: center;
+    }
+    .sun {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      background: radial-gradient(circle, #fffef7 35%, #ffd482 75%, transparent 100%);
+      margin: 0 auto 8px;
+      box-shadow: 0 0 36px #ffe09e;
+    }
+    .kicker { font: 11.5px/1.4 ui-monospace, monospace; color: #182734; margin-bottom: 10px; }
+    h1 { margin: 0; font: 400 clamp(38px, 7vw, 66px)/1.04 Georgia, "Noto Serif SC", serif; color: #121e28; }
+    .tagline { margin: 28px auto 0; max-width: 48ch; font-size: 16px; color: #dce7f0; }
+    .page { max-width: 820px; margin: 0 auto; padding: 12px 28px 80px; }
+    .sec { margin-top: 32px; }
+    .sec-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 14px; padding-bottom: 6px; border-bottom: 1px solid rgba(255,255,255,0.15); }
+    .sec-head h2 { margin: 0; font-size: 17.5px; color: #ffd482; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(235px, 1fr)); gap: 14px; }
+    .card { padding: 16px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.14); background: rgba(255,255,255,0.05); }
+    .meta { font: 11.5px/1.4 ui-monospace, monospace; color: #9fb3c6; margin-bottom: 5px; }
+    .card h3 { margin: 0 0 6px; font-size: 16px; }
+    .card p { margin: 0; font-size: 13.5px; color: #b7c8d8; }
+    .ev-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; padding: 12px 0; border-bottom: 1px dashed rgba(255,255,255,0.15); }
+  </style>
+</head>
+<body>
+  <header class="sky">
+    <div class="kicker" data-bind="profile.kicker">{{profile.kicker}}</div>
+    <div class="sun" aria-hidden="true"></div>
+    <h1 data-bind="profile.name">{{profile.name}}</h1>
+    <p class="tagline" data-bind="profile.tagline">{{profile.tagline}}</p>
+  </header>
+  <main class="page">
+    {{#hasArticles}}
+    <section class="sec" data-section="articles">
+      <div class="sec-head"><h2 data-bind="profile.secArticlesTitle">{{profile.secArticlesTitle}}</h2></div>
+      <div class="grid">
+        {{#articles}}
+        <article class="card" data-article-card="{{id}}">
+          <div class="meta">{{date}}</div>
+          <h3 data-bind="article:{{id}}:title">{{title}}</h3>
+          <p data-bind="article:{{id}}:summary">{{summary}}</p>
+          <div style="margin-top:10px;"><a href="{{href}}" data-open-article="{{id}}" style="color:#ffd482;font-size:12.5px;text-decoration:none;">阅读全文 →</a></div>
+        </article>
+        {{/articles}}
+      </div>
+    </section>
+    {{/hasArticles}}
+
+    {{#hasCurations}}
+    <section class="sec" data-section="curations">
+      <div class="sec-head"><h2 data-bind="profile.secCurationsTitle">{{profile.secCurationsTitle}}</h2></div>
+      <div class="grid">
+        {{#curations}}
+        <div class="card">
+          <h3 data-bind="curation:{{id}}:title">{{title}}</h3>
+          <p data-bind="curation:{{id}}:note">{{note}}</p>
+        </div>
+        {{/curations}}
+      </div>
+    </section>
+    {{/hasCurations}}
+
+    {{#hasEvents}}
+    <section class="sec" data-section="events">
+      <div class="sec-head"><h2 data-bind="profile.secEventsTitle">{{profile.secEventsTitle}}</h2></div>
+      <div>
+        {{#events}}
+        <div class="ev-row">
+          <div>
+            <strong data-bind="event:{{id}}:title">{{title}}</strong>
+            <div class="meta"><span data-bind="event:{{id}}:place">{{place}}</span> · <span data-bind="event:{{id}}:note">{{note}}</span></div>
+          </div>
+          <span class="meta" data-bind="event:{{id}}:date">{{date}}</span>
+        </div>
+        {{/events}}
+      </div>
+    </section>
+    {{/hasEvents}}
+  </main>
+</body>
+</html>`,
+    postTemplate: COMMON_POST_TEMPLATE("#182734", "#eef4f8", "#ffd482", true),
+  },
+  {
+    id: "chrono",
+    label: "生命刻度仪与几何细胞切片",
+    dna: "Warm stone technical paper, monospaced instrument typography, geometric orbital cell diagram SVG, crisp grid cards.",
+    bg: "#ECEAE3",
+    ink: "#11110F",
+    accent: "#2f6f55",
+    homeTemplate: `<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{{profile.name}}</title>
+  <style>
+    :root { color-scheme: light; }
+    *, *::before, *::after { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #ECEAE3;
+      color: #11110F;
+      font: 14.5px/1.68 ui-monospace, "SF Mono", Menlo, "PingFang SC", monospace;
+      overflow-x: hidden;
+    }
+    .page { max-width: 820px; margin: 0 auto; padding: 34px 28px 80px; }
+    .top { display: grid; grid-template-columns: 1.2fr 0.8fr; gap: 20px; align-items: center; padding-bottom: 26px; border-bottom: 1px solid rgba(0,0,0,0.15); }
+    @media (max-width: 580px) { .top { grid-template-columns: 1fr; } }
+    .kicker { font-size: 11.5px; color: #6F6C64; margin-bottom: 6px; }
+    h1 { margin: 0; font-size: clamp(32px, 5vw, 48px); line-height: 1.04; }
+    .pulse { font-size: 20px; color: #2f6f55; margin: 10px 0 8px; font-weight: 600; }
+    .tagline { margin: 0; color: #535049; }
+    .sec { margin-top: 32px; }
+    .sec-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 14px; padding-bottom: 6px; border-bottom: 1px solid rgba(0,0,0,0.14); }
+    .sec-head h2 { margin: 0; font-size: 16px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(235px, 1fr)); gap: 12px; }
+    .card { padding: 15px; border-radius: 6px; border: 1px solid rgba(0,0,0,0.16); background: #f7f5ef; }
+    .card h3 { margin: 0 0 6px; font-size: 15px; }
+    .card p { margin: 0; font-size: 13px; color: #5a5750; }
+    .ev-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; padding: 11px 0; border-bottom: 1px dashed rgba(0,0,0,0.16); }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <header class="top">
+      <div>
+        <div class="kicker" data-bind="profile.kicker">{{profile.kicker}}</div>
+        <h1 data-bind="profile.name">{{profile.name}}</h1>
+        <div class="pulse">FIELD LOG · ACTIVE</div>
+        <p class="tagline" data-bind="profile.tagline">{{profile.tagline}}</p>
+      </div>
+      <svg viewBox="0 0 200 200" width="160" height="160" style="justify-self:center" aria-hidden="true">
+        <circle cx="100" cy="100" r="86" fill="#f7f5ef" stroke="#11110F" stroke-width="2" />
+        <circle cx="100" cy="100" r="66" fill="none" stroke="#E23B24" stroke-dasharray="5 5" />
+        <circle cx="76" cy="84" r="21" fill="none" stroke="#11110F" />
+        <circle cx="126" cy="92" r="23" fill="none" stroke="#2148E0" />
+        <circle cx="98" cy="134" r="21" fill="none" stroke="#F4B90B" />
+      </svg>
+    </header>
+
+    {{#hasArticles}}
+    <section class="sec" data-section="articles">
+      <div class="sec-head"><h2 data-bind="profile.secArticlesTitle">{{profile.secArticlesTitle}}</h2></div>
+      <div class="grid">
+        {{#articles}}
+        <article class="card" data-article-card="{{id}}">
+          <div class="kicker">{{date}}</div>
+          <h3 data-bind="article:{{id}}:title">{{title}}</h3>
+          <p data-bind="article:{{id}}:summary">{{summary}}</p>
+          <div style="margin-top:10px;"><a href="{{href}}" data-open-article="{{id}}" style="color:#2f6f55;font-size:12px;text-decoration:none;">阅读全文 →</a></div>
+        </article>
+        {{/articles}}
+      </div>
+    </section>
+    {{/hasArticles}}
+
+    {{#hasCurations}}
+    <section class="sec" data-section="curations">
+      <div class="sec-head"><h2 data-bind="profile.secCurationsTitle">{{profile.secCurationsTitle}}</h2></div>
+      <div class="grid">
+        {{#curations}}
+        <div class="card">
+          <h3 data-bind="curation:{{id}}:title">{{title}}</h3>
+          <p data-bind="curation:{{id}}:note">{{note}}</p>
+        </div>
+        {{/curations}}
+      </div>
+    </section>
+    {{/hasCurations}}
+
+    {{#hasEvents}}
+    <section class="sec" data-section="events">
+      <div class="sec-head"><h2 data-bind="profile.secEventsTitle">{{profile.secEventsTitle}}</h2></div>
+      <div>
+        {{#events}}
+        <div class="ev-row">
+          <div>
+            <strong data-bind="event:{{id}}:title">{{title}}</strong>
+            <div class="kicker"><span data-bind="event:{{id}}:place">{{place}}</span> · <span data-bind="event:{{id}}:note">{{note}}</span></div>
+          </div>
+          <span class="kicker" data-bind="event:{{id}}:date">{{date}}</span>
+        </div>
+        {{/events}}
+      </div>
+    </section>
+    {{/hasEvents}}
+  </main>
+</body>
+</html>`,
+    postTemplate: COMMON_POST_TEMPLATE("#ECEAE3", "#11110F", "#2f6f55", false),
+  },
+  {
+    id: "void",
+    label: "七成建筑留白与极简铭牌",
+    dna: "Seventy percent architectural negative space, pure white gallery surface, razor-thin hairline dividers, quiet Swiss proportion.",
+    bg: "#ffffff",
+    ink: "#141618",
+    accent: "#1f5f8b",
+    homeTemplate: `<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{{profile.name}}</title>
+  <style>
+    :root { color-scheme: light; }
+    *, *::before, *::after { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #ffffff;
+      color: #141618;
+      font: 15.5px/1.7 system-ui, -apple-system, "PingFang SC", sans-serif;
+      overflow-x: hidden;
+    }
+    .page { max-width: 780px; margin: 0 auto; padding: 36px 28px 88px; }
+    .hero { min-height: 40vh; display: flex; flex-direction: column; justify-content: flex-end; padding-bottom: 24px; border-bottom: 1px solid rgba(0,0,0,0.1); }
+    .kicker { font: 11.5px/1.4 ui-monospace, monospace; color: #788088; margin-bottom: 8px; }
+    h1 { margin: 0 0 8px; font-size: clamp(32px, 5vw, 46px); font-weight: 500; letter-spacing: -0.02em; }
+    .tagline { margin: 0; color: #626a72; max-width: 46ch; }
+    .sec { margin-top: 36px; }
+    .sec-head { margin-bottom: 14px; padding-bottom: 6px; border-bottom: 1px solid rgba(0,0,0,0.08); }
+    .sec-head h2 { margin: 0; font-size: 15px; font-weight: 600; color: #525a62; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
+    .card { padding: 16px; border-radius: 8px; border: 1px solid rgba(0,0,0,0.09); }
+    .card h3 { margin: 0 0 6px; font-size: 15.5px; font-weight: 600; }
+    .card p { margin: 0; font-size: 13.5px; color: #626a72; }
+    .ev-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; padding: 12px 0; border-bottom: 1px solid rgba(0,0,0,0.07); }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <header class="hero">
+      <div class="kicker" data-bind="profile.kicker">{{profile.kicker}}</div>
+      <h1 data-bind="profile.name">{{profile.name}}</h1>
+      <p class="tagline" data-bind="profile.tagline">{{profile.tagline}}</p>
+    </header>
+
+    {{#hasArticles}}
+    <section class="sec" data-section="articles">
+      <div class="sec-head"><h2 data-bind="profile.secArticlesTitle">{{profile.secArticlesTitle}}</h2></div>
+      <div class="grid">
+        {{#articles}}
+        <article class="card" data-article-card="{{id}}">
+          <div class="kicker">{{date}}</div>
+          <h3 data-bind="article:{{id}}:title">{{title}}</h3>
+          <p data-bind="article:{{id}}:summary">{{summary}}</p>
+          <div style="margin-top:10px;"><a href="{{href}}" data-open-article="{{id}}" style="color:#1f5f8b;font-size:12.5px;text-decoration:none;">阅读全文 →</a></div>
+        </article>
+        {{/articles}}
+      </div>
+    </section>
+    {{/hasArticles}}
+
+    {{#hasCurations}}
+    <section class="sec" data-section="curations">
+      <div class="sec-head"><h2 data-bind="profile.secCurationsTitle">{{profile.secCurationsTitle}}</h2></div>
+      <div class="grid">
+        {{#curations}}
+        <div class="card">
+          <h3 data-bind="curation:{{id}}:title">{{title}}</h3>
+          <p data-bind="curation:{{id}}:note">{{note}}</p>
+        </div>
+        {{/curations}}
+      </div>
+    </section>
+    {{/hasCurations}}
+
+    {{#hasEvents}}
+    <section class="sec" data-section="events">
+      <div class="sec-head"><h2 data-bind="profile.secEventsTitle">{{profile.secEventsTitle}}</h2></div>
+      <div>
+        {{#events}}
+        <div class="ev-row">
+          <div>
+            <strong data-bind="event:{{id}}:title">{{title}}</strong>
+            <div class="kicker"><span data-bind="event:{{id}}:place">{{place}}</span> · <span data-bind="event:{{id}}:note">{{note}}</span></div>
+          </div>
+          <span class="kicker" data-bind="event:{{id}}:date">{{date}}</span>
+        </div>
+        {{/events}}
+      </div>
+    </section>
+    {{/hasEvents}}
+  </main>
+</body>
+</html>`,
+    postTemplate: COMMON_POST_TEMPLATE("#ffffff", "#141618", "#1f5f8b", false),
+  },
+];
+
+/** Resolves a foundational style by id, defaulting to `folio`. */
+export function styleById(id: string): FoundationStyle {
+  return FOUNDATION_STYLES.find((s) => s.id === id) ?? (FOUNDATION_STYLES[0] as FoundationStyle);
+}
+
+/** Normalizes an article URL slug into lowercase ASCII kebab-case. */
+export function normalizeSlug(raw: string, fallback: string): string {
+  const cleaned = raw
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48);
+  return cleaned || fallback;
+}
+
+/** Creates an initial `StudioDraft` seeded with the resident's profile name and bio. */
+export function defaultStudioDraft(seed: { readonly name?: string; readonly bio?: string; readonly now?: number } = {}): StudioDraft {
+  const st = styleById("folio");
+  const name = seed.name?.trim() || "我的花园";
+  const tagline = seed.bio?.trim() || "在这里记录真实思考、文章、策展与主持的活动。";
+  const today = new Date(seed.now ?? Date.now()).toISOString().slice(0, 10);
+  return {
+    v: 1,
+    styleId: st.id,
+    styleLabel: st.label,
+    styleDna: st.dna,
+    bg: st.bg,
+    ink: st.ink,
+    accent: st.accent,
+    homeTemplate: st.homeTemplate,
+    postTemplate: st.postTemplate,
+    profile: {
+      name,
+      kicker: "Personal Garden · Pure Static",
+      tagline,
+      secArticlesTitle: "文章与随笔",
+      secCurationsTitle: "我的策展",
+      secEventsTitle: "我主持的活动",
+    },
+    textOverrides: {},
+    articles: [
+      {
+        id: "art-1",
+        slug: "first-note",
+        date: today,
+        title: "第一篇随笔",
+        summary: "点击右侧任意文字可直接原地修改，点击此卡片可进入长文写作台。",
+        html: "<p>在这里写下你的长文内容。保存与发布时会自动烘焙为纯静态子页面。</p>",
+        enabled: true,
+      },
+    ],
+    curations: [],
+    eventOverrides: {},
+    turns: [],
+    mediaFiles: {},
+    coverFocal: { x: 50, y: 38 },
+    rev: 0,
+    pubRev: null,
+  };
+}
+
+const isObj = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === "object" && !Array.isArray(x);
+
+/** Hydrates and validates a persisted `garden/studio` map from `ctx.data`, returning `null` if absent or malformed. */
+export function studioFrom(raw: unknown): StudioDraft | null {
+  if (!isObj(raw) || raw.v !== 1 || typeof raw.homeTemplate !== "string" || typeof raw.postTemplate !== "string") return null;
+  const st = styleById(typeof raw.styleId === "string" ? raw.styleId : "folio");
+  const prof = isObj(raw.profile) ? raw.profile : {};
+  const profile: StudioProfile = {
+    name: typeof prof.name === "string" ? prof.name.slice(0, 80) : "我的花园",
+    kicker: typeof prof.kicker === "string" ? prof.kicker.slice(0, 120) : "",
+    tagline: typeof prof.tagline === "string" ? prof.tagline.slice(0, 400) : "",
+    secArticlesTitle: typeof prof.secArticlesTitle === "string" ? prof.secArticlesTitle.slice(0, 80) : "文章与随笔",
+    secCurationsTitle: typeof prof.secCurationsTitle === "string" ? prof.secCurationsTitle.slice(0, 80) : "我的策展",
+    secEventsTitle: typeof prof.secEventsTitle === "string" ? prof.secEventsTitle.slice(0, 80) : "我主持的活动",
+  };
+  const textOverrides: Record<string, string> = {};
+  if (isObj(raw.textOverrides)) {
+    for (const [k, v] of Object.entries(raw.textOverrides)) {
+      if (typeof v === "string") textOverrides[k] = v.slice(0, 2000);
+    }
+  }
+  const articles: StudioArticle[] = Array.isArray(raw.articles)
+    ? raw.articles.filter(isObj).map((a, idx) => ({
+        id: typeof a.id === "string" && a.id ? a.id : `art-${idx + 1}`,
+        slug: normalizeSlug(typeof a.slug === "string" ? a.slug : "", `post-${idx + 1}`),
+        date: typeof a.date === "string" ? a.date.slice(0, 32) : "",
+        title: typeof a.title === "string" ? a.title.slice(0, 160) : "未命名文章",
+        summary: typeof a.summary === "string" ? a.summary.slice(0, 400) : "",
+        html: typeof a.html === "string" ? a.html.slice(0, 80_000) : "<p></p>",
+        enabled: a.enabled !== false,
+      }))
+    : [];
+  const curations: StudioCuration[] = Array.isArray(raw.curations)
+    ? raw.curations.filter(isObj).map((c, idx) => ({
+        id: typeof c.id === "string" && c.id ? c.id : `cur-${idx + 1}`,
+        title: typeof c.title === "string" ? c.title.slice(0, 120) : "精选策展",
+        note: typeof c.note === "string" ? c.note.slice(0, 600) : "",
+        enabled: c.enabled !== false,
+        ...(typeof c.channelRef === "string" ? { channelRef: c.channelRef } : {}),
+        items: Array.isArray(c.items)
+          ? c.items.filter(isObj).map((it) => ({
+              ref: typeof it.ref === "string" ? it.ref : "",
+              title: typeof it.title === "string" ? it.title.slice(0, 160) : "",
+              ...(typeof it.url === "string" ? { url: it.url } : {}),
+              ...(typeof it.excerpt === "string" ? { excerpt: it.excerpt } : {}),
+              ...(typeof it.cid === "string" ? { cid: it.cid } : {}),
+              ...(typeof it.mime === "string" ? { mime: it.mime } : {}),
+            }))
+          : [],
+      }))
+    : [];
+  const eventOverrides: Record<string, StudioEventOverride> = {};
+  if (isObj(raw.eventOverrides)) {
+    for (const [k, v] of Object.entries(raw.eventOverrides)) {
+      if (!isObj(v)) continue;
+      eventOverrides[k] = {
+        enabled: v.enabled === true,
+        ...(typeof v.title === "string" ? { title: v.title } : {}),
+        ...(typeof v.place === "string" ? { place: v.place } : {}),
+        ...(typeof v.date === "string" ? { date: v.date } : {}),
+        ...(typeof v.note === "string" ? { note: v.note } : {}),
+      };
+    }
+  }
+  const turns: StudioTurn[] = Array.isArray(raw.turns)
+    ? raw.turns.filter(isObj).map((t, idx) => ({
+        id: typeof t.id === "string" ? t.id : `turn-${idx + 1}`,
+        role: t.role === "user" ? "user" : "ai",
+        text: typeof t.text === "string" ? t.text : "",
+        at: typeof t.at === "number" ? t.at : 0,
+        ...(t.canUndo === true ? { canUndo: true } : {}),
+      }))
+    : [];
+  const focalRaw = isObj(raw.coverFocal) ? raw.coverFocal : {};
+  const fx = typeof focalRaw.x === "number" ? Math.max(0, Math.min(100, Math.round(focalRaw.x))) : 50;
+  const fy = typeof focalRaw.y === "number" ? Math.max(0, Math.min(100, Math.round(focalRaw.y))) : 38;
+  return {
+    v: 1,
+    styleId: typeof raw.styleId === "string" ? raw.styleId : st.id,
+    styleLabel: typeof raw.styleLabel === "string" ? raw.styleLabel : st.label,
+    styleDna: typeof raw.styleDna === "string" ? raw.styleDna : st.dna,
+    bg: typeof raw.bg === "string" ? raw.bg : st.bg,
+    ink: typeof raw.ink === "string" ? raw.ink : st.ink,
+    accent: typeof raw.accent === "string" ? raw.accent : st.accent,
+    homeTemplate: raw.homeTemplate,
+    postTemplate: raw.postTemplate,
+    ...(typeof raw.externalHtml === "string" ? { externalHtml: raw.externalHtml } : {}),
+    profile,
+    textOverrides,
+    articles,
+    curations,
+    eventOverrides,
+    turns,
+    mediaFiles: {},
+    coverFocal: { x: fx, y: fy },
+    ...(typeof raw.coverCid === "string" ? { coverCid: raw.coverCid } : {}),
+    rev: typeof raw.rev === "number" ? raw.rev : 0,
+    pubRev: typeof raw.pubRev === "number" ? raw.pubRev : null,
+  };
+}
+
+const EDITABLE_TEXT_TAGS = new Set(["h1", "h2", "h3", "h4", "h5", "h6", "p", "li", "blockquote", "figcaption", "span", "strong", "em"]);
+const EXTERNAL_URL = /^(?:https?:)?\/\//i;
+const DANGEROUS_SCHEME = /^\s*(?:javascript|vbscript|data:text\/html):/i;
+
+interface StaticValidation {
+  readonly ok: boolean;
+  readonly cleanHtml: string;
+  readonly issues: readonly string[];
+}
+
+/** Validates and cleans static HTML via `ultrahtml`, stripping external scripts/stylesheets, unsafe schemes, and inline event attributes. */
+export function validateStaticHtml(html: string): StaticValidation {
+  const issues: string[] = [];
+  const ast = parse(html);
+
+  const scrubChildren = (parent: { children?: unknown[] }): void => {
+    if (!Array.isArray(parent.children)) return;
+    parent.children = parent.children.filter((raw) => {
+      const child = raw as { type?: number; name?: string; attributes?: Record<string, string>; children?: unknown[] };
+      if (child.type !== ELEMENT_NODE) return true;
+      const tag = (child.name ?? "").toLowerCase();
+      const attrs = child.attributes ?? {};
+      if (tag === "script" && typeof attrs.src === "string" && EXTERNAL_URL.test(attrs.src.trim())) {
+        issues.push(`external-script:${attrs.src}`);
+        return false;
+      }
+      if (tag === "link" && typeof attrs.href === "string" && EXTERNAL_URL.test(attrs.href.trim())) {
+        issues.push(`external-link:${attrs.href}`);
+        return false;
+      }
+      if (
+        (tag === "iframe" || tag === "object" || tag === "embed") &&
+        typeof attrs.src === "string" &&
+        EXTERNAL_URL.test(attrs.src.trim())
+      ) {
+        issues.push(`external-frame:${attrs.src}`);
+        return false;
+      }
+      for (const key of Object.keys(attrs)) {
+        if (/^on[a-z]/i.test(key)) {
+          delete attrs[key];
+          issues.push(`inline-handler:${key}`);
+          continue;
+        }
+        const val = attrs[key];
+        if (
+          (key === "href" || key === "src" || key === "xlink:href" || key === "action") &&
+          typeof val === "string" &&
+          DANGEROUS_SCHEME.test(val)
+        ) {
+          delete attrs[key];
+          issues.push(`dangerous-url:${key}`);
+        }
+      }
+      scrubChildren(child);
+      return true;
+    });
+  };
+
+  scrubChildren(ast as { children?: unknown[] });
+  return { ok: issues.length === 0, cleanHtml: renderSync(ast), issues };
+}
+
+const PREVIEW_BRIDGE = `<style data-garden-studio="1">
+[contenteditable="plaintext-only"]{border-radius:3px;cursor:text;white-space:pre-wrap}
+[contenteditable="plaintext-only"]:hover{outline:1.5px dashed rgba(47,111,85,.75);outline-offset:3px}
+[contenteditable="plaintext-only"]:focus{outline:2px solid #2f6f55;outline-offset:3px}
+</style>
+<script data-garden-studio="1">
+(function(){
+  var composing=false;
+  function emit(el,done){
+    if(!el||!el.getAttribute)return;
+    var bind=el.getAttribute("data-bind")||"";
+    var editId=el.getAttribute("data-edit-id")||"";
+    if(!bind&&!editId)return;
+    parent.postMessage({type:"garden:text",bind:bind,editId:editId,value:(el.textContent||"").trim(),done:!!done},"*");
+  }
+  document.addEventListener("compositionstart",function(){composing=true;},true);
+  document.addEventListener("compositionend",function(e){composing=false;emit(e.target,false);},true);
+  document.addEventListener("input",function(e){if(!composing)emit(e.target,false);},true);
+  document.addEventListener("blur",function(e){composing=false;emit(e.target,true);},true);
+  document.addEventListener("click",function(e){
+    var art=e.target&&e.target.closest&&e.target.closest("[data-open-article]");
+    if(art){e.preventDefault();parent.postMessage({type:"garden:open-article",id:art.getAttribute("data-open-article")},"*");}
+  },true);
+})();
+</script>`;
+
+function hasDirectNonEmptyText(node: { children?: unknown[] }): boolean {
+  if (!Array.isArray(node.children) || node.children.length === 0) return false;
+  let hasText = false;
+  for (const raw of node.children) {
+    const c = raw as { type?: number; value?: string };
+    if (c.type === ELEMENT_NODE) return false;
+    if (c.type === TEXT_NODE && typeof c.value === "string" && c.value.trim() !== "") hasText = true;
+  }
+  return hasText;
+}
+
+function setNodePlainText(node: { children?: unknown[] }, value: string): void {
+  node.children = [{ type: TEXT_NODE, value }];
+}
+
+function transformStaticPageHtml(rawHtml: string, textOverrides: Readonly<Record<string, string>>, preview: boolean): string {
+  const { cleanHtml } = validateStaticHtml(rawHtml);
+  const ast = parse(cleanHtml);
+  let seq = 0;
+
+  walkSync(ast, (node) => {
+    if (node.type !== ELEMENT_NODE) return;
+    const tag = (node.name ?? "").toLowerCase();
+    const attrs = node.attributes ?? {};
+    delete attrs.contenteditable;
+    delete attrs.spellcheck;
+    delete attrs["data-edit-id"];
+
+    const bind = attrs["data-bind"];
+    if (typeof bind === "string" && bind !== "") {
+      if (preview) {
+        attrs.contenteditable = "plaintext-only";
+        attrs.spellcheck = "false";
+      } else {
+        delete attrs["data-bind"];
+        delete attrs["data-open-article"];
+        delete attrs["data-article-card"];
+        delete attrs["data-section"];
+      }
+      return;
+    }
+
+    if (EDITABLE_TEXT_TAGS.has(tag) && hasDirectNonEmptyText(node)) {
+      seq += 1;
+      const editId = `txt-${tag}-${seq}`;
+      const override = textOverrides[editId];
+      if (override !== undefined) {
+        setNodePlainText(node, override);
+      }
+      if (preview) {
+        attrs["data-edit-id"] = editId;
+        attrs.contenteditable = "plaintext-only";
+        attrs.spellcheck = "false";
+      }
+    }
+  });
+
+  let out = renderSync(ast);
+  if (preview) {
+    out = out.includes("</body>") ? out.replace("</body>", `${PREVIEW_BRIDGE}</body>`) : `${out}${PREVIEW_BRIDGE}`;
+  }
+  return out;
+}
+
+interface BakedStaticSite {
+  readonly homeHtml: string;
+  readonly articleHtmlBySlug: Readonly<Record<string, string>>;
+  readonly files: readonly SiteFile[];
+  readonly coverSnap: CoverSnap;
+}
+
+/** Bakes a `StudioDraft` + folded hosted events + links into pure static `/index.html` and `/<slug>/index.html` files. */
+export function bakeStaticSite(
+  studio: StudioDraft,
+  hostedEvents: readonly HostedEventItem[],
+  links: readonly CardLink[] = [],
+  opts: { readonly preview?: boolean } = {},
+): BakedStaticSite {
+  const preview = opts.preview === true;
+  const enabledArticles = studio.articles
+    .filter((a) => a.enabled)
+    .map((a, idx) => {
+      const slug = normalizeSlug(a.slug, `post-${idx + 1}`);
+      return {
+        ...a,
+        slug,
+        href: `./${slug}/index.html`,
+        bodyHtml: a.html,
+      };
+    });
+  const enabledCurations = studio.curations.filter((c) => c.enabled);
+  const enabledEvents = hostedEvents.filter((e) => e.enabled);
+  const validLinks = links.filter((l) => l.url.trim() !== "");
+
+  const viewModel = {
+    profile: studio.profile,
+    hasLinks: validLinks.length > 0,
+    links: validLinks,
+    hasArticles: enabledArticles.length > 0,
+    articles: enabledArticles,
+    hasCurations: enabledCurations.length > 0,
+    curations: enabledCurations,
+    hasEvents: enabledEvents.length > 0,
+    events: enabledEvents,
+  };
+
+  const baseHome = studio.externalHtml ? studio.externalHtml : Mustache.render(studio.homeTemplate, viewModel);
+  const homeHtml = transformStaticPageHtml(baseHome, studio.textOverrides, preview);
+
+  const articleHtmlBySlug: Record<string, string> = {};
+  const enc = new TextEncoder();
+  const files: SiteFile[] = [
+    {
+      path: "/index.html",
+      bytes: enc.encode(homeHtml),
+      type: "text/html; charset=utf-8",
+    },
+  ];
+
+  for (const art of enabledArticles) {
+    const renderedPost = Mustache.render(studio.postTemplate, {
+      profile: studio.profile,
+      article: art,
+    });
+    const cleanPost = transformStaticPageHtml(renderedPost, {}, false);
+    articleHtmlBySlug[art.slug] = cleanPost;
+    files.push({
+      path: `/${art.slug}/index.html`,
+      bytes: enc.encode(cleanPost),
+      type: "text/html; charset=utf-8",
+    });
+  }
+
+  const coverSnap: CoverSnap = {
+    bg: studio.bg,
+    ink: studio.ink,
+    accent: studio.accent,
+    ...(studio.profile.kicker ? { kicker: studio.profile.kicker.slice(0, 120) } : {}),
+    headline: (studio.profile.name || "我的花园").slice(0, 120),
+    ...(studio.profile.tagline ? { subline: studio.profile.tagline.slice(0, 240) } : {}),
+    ...(studio.coverCid ? { coverCid: studio.coverCid } : {}),
+  };
+
+  return { homeHtml, articleHtmlBySlug, files, coverSnap };
+}
+
+/** Applies an inline preview text edit (`bind` or `editId`) immutably onto `StudioDraft`. */
+export function applyStudioTextEdit(
+  studio: StudioDraft,
+  edit: { readonly bind?: string; readonly editId?: string; readonly value: string },
+): StudioDraft {
+  const val = edit.value.trim();
+  const bind = edit.bind?.trim() ?? "";
+  if (bind.startsWith("profile.")) {
+    const field = bind.slice("profile.".length) as keyof StudioProfile;
+    if (Object.hasOwn(studio.profile, field)) {
+      return { ...studio, profile: { ...studio.profile, [field]: val } };
+    }
+  }
+  if (bind.startsWith("article:")) {
+    const [, id = "", field = ""] = bind.split(":");
+    if (field === "title" || field === "summary") {
+      return {
+        ...studio,
+        articles: studio.articles.map((a) => (a.id === id ? { ...a, [field]: val } : a)),
+      };
+    }
+  }
+  if (bind.startsWith("curation:")) {
+    const [, id = "", field = ""] = bind.split(":");
+    if (field === "title" || field === "note") {
+      return {
+        ...studio,
+        curations: studio.curations.map((c) => (c.id === id ? { ...c, [field]: val } : c)),
+      };
+    }
+  }
+  if (bind.startsWith("event:")) {
+    const [, id = "", field = ""] = bind.split(":");
+    if (field === "title" || field === "place" || field === "date" || field === "note") {
+      const prev = studio.eventOverrides[id] ?? { enabled: true };
+      return {
+        ...studio,
+        eventOverrides: { ...studio.eventOverrides, [id]: { ...prev, [field]: val } },
+      };
+    }
+  }
+  if (edit.editId) {
+    return {
+      ...studio,
+      textOverrides: { ...studio.textOverrides, [edit.editId]: val },
+    };
+  }
+  return studio;
+}
+
+/** Builds the system prompt instructing `svc.ai` to craft bespoke static Mustache templates for the author. */
+export function buildStudioAiMessages(
+  studio: StudioDraft,
+  input: { readonly prompt: string; readonly inspireDna?: string; readonly materialsText?: string },
+): readonly { readonly role: "system" | "user"; readonly content: string }[] {
+  const system = [
+    "You are a master bespoke personal website designer creating a 100% pure static HTML personal garden.",
+    "Design visual atmosphere, SVG/Canvas generative craft, and typography tailored uniquely to the author.",
+    "Strict sandbox rules: zero external CDN/font/script/stylesheet URLs, zero fetch/WebSocket/cookies/localStorage.",
+    "Motion restraint: subtle entrance or interactive SVG/Canvas effects that settle to 0 continuous CPU loops and respect prefers-reduced-motion.",
+    "Use Mustache placeholders with data-bind attributes so the author can click any text to edit in-place without calling AI:",
+    '- Profile: <span data-bind="profile.kicker">{{profile.kicker}}</span>, <h1 data-bind="profile.name">{{profile.name}}</h1>, <p data-bind="profile.tagline">{{profile.tagline}}</p>',
+    '- Articles section: {{#hasArticles}} ... <h2 data-bind="profile.secArticlesTitle">{{profile.secArticlesTitle}}</h2> {{#articles}} <h3 data-bind="article:{{id}}:title">{{title}}</h3> <p data-bind="article:{{id}}:summary">{{summary}}</p> <a href="{{href}}" data-open-article="{{id}}">阅读全文 →</a> {{/articles}} {{/hasArticles}}',
+    '- Curations section: {{#hasCurations}} ... <h2 data-bind="profile.secCurationsTitle">{{profile.secCurationsTitle}}</h2> {{#curations}} <h3 data-bind="curation:{{id}}:title">{{title}}</h3> <p data-bind="curation:{{id}}:note">{{note}}</p> {{/curations}} {{/hasCurations}}',
+    '- Hosted Events section: {{#hasEvents}} ... <h2 data-bind="profile.secEventsTitle">{{profile.secEventsTitle}}</h2> {{#events}} <strong data-bind="event:{{id}}:title">{{title}}</strong> <span data-bind="event:{{id}}:place">{{place}}</span> <span data-bind="event:{{id}}:note">{{note}}</span> <span data-bind="event:{{id}}:date">{{date}}</span> {{/events}} {{/hasEvents}}',
+    "Return ONLY a JSON object with keys: styleLabel (short Chinese phrase), styleDna (English summary of visual craft, no personal facts), bg (hex), ink (hex), accent (hex), summaryReply (1-2 warm Chinese sentences), homeTemplate (full <!doctype html>...), postTemplate (full <!doctype html>... with {{{article.bodyHtml}}} and ../index.html link).",
+  ].join("\n");
+
+  const userParts = [
+    `当前作者姓名：${studio.profile.name}`,
+    `当前标语：${studio.profile.kicker}`,
+    `当前简介：${studio.profile.tagline}`,
+    ...(input.inspireDna ? [`参考排版与视觉气质 DNA（仅借鉴抽象美感与结构，严禁复制他人文字）：${input.inspireDna}`] : []),
+    ...(input.materialsText ? [`补充素材文本：\n${input.materialsText.slice(0, 12_000)}`] : []),
+    `本轮设计要求：${input.prompt}`,
+  ];
+  return [
+    { role: "system", content: system },
+    { role: "user", content: userParts.join("\n\n") },
+  ];
+}
+
+/** Parses the JSON response from `svc.ai` (supporting fenced markdown JSON blocks) into validated static templates. */
+export function parseStudioAiResponse(rawText: string): {
+  readonly styleLabel: string;
+  readonly styleDna: string;
+  readonly bg: string;
+  readonly ink: string;
+  readonly accent: string;
+  readonly summaryReply: string;
+  readonly homeTemplate: string;
+  readonly postTemplate?: string;
+} | null {
+  const trimmed = rawText.trim();
+  const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(trimmed)?.[1]?.trim();
+  const candidate = fenced ?? trimmed;
+  const start = candidate.indexOf("{");
+  const end = candidate.lastIndexOf("}");
+  if (start < 0 || end <= start) return null;
+  try {
+    const parsed = JSON.parse(candidate.slice(start, end + 1)) as Record<string, unknown>;
+    if (typeof parsed.homeTemplate !== "string" || !parsed.homeTemplate.includes("<html")) return null;
+    const homeCheck = validateStaticHtml(parsed.homeTemplate);
+    const postRaw = typeof parsed.postTemplate === "string" && parsed.postTemplate.includes("<html") ? parsed.postTemplate : undefined;
+    const postCheck = postRaw ? validateStaticHtml(postRaw) : undefined;
+    return {
+      styleLabel:
+        typeof parsed.styleLabel === "string" && parsed.styleLabel.trim() ? parsed.styleLabel.trim().slice(0, 60) : "AI 定制静态页",
+      styleDna:
+        typeof parsed.styleDna === "string" && parsed.styleDna.trim()
+          ? parsed.styleDna.trim().slice(0, 280)
+          : "Bespoke AI-crafted static personal garden.",
+      bg: typeof parsed.bg === "string" && /^#[0-9a-fA-F]{3,8}$/.test(parsed.bg.trim()) ? parsed.bg.trim() : "#f5f1e6",
+      ink: typeof parsed.ink === "string" && /^#[0-9a-fA-F]{3,8}$/.test(parsed.ink.trim()) ? parsed.ink.trim() : "#231f1a",
+      accent: typeof parsed.accent === "string" && /^#[0-9a-fA-F]{3,8}$/.test(parsed.accent.trim()) ? parsed.accent.trim() : "#2f6f55",
+      summaryReply:
+        typeof parsed.summaryReply === "string" && parsed.summaryReply.trim()
+          ? parsed.summaryReply.trim().slice(0, 300)
+          : "已按你的气质生成专属纯静态网页，右侧所有文字可直接点击微调。",
+      homeTemplate: homeCheck.cleanHtml,
+      ...(postCheck ? { postTemplate: postCheck.cleanHtml } : {}),
+    };
+  } catch {
+    return null;
+  }
+}

@@ -1,17 +1,22 @@
 import {
   CONTACT_KINDS,
   type ContactKind,
+  calendarFromHeld,
   cell,
   derive,
+  extractTapeQuotes,
   type Item,
   notYet as kitNotYet,
   localReady,
   Names,
+  readTranscript,
   refusal,
   SITE_NAME,
   type Space,
+  type TapeQuote,
 } from "@pol/app-kit";
 import { type BlobRef, isValueMap, type ValueMap } from "@pol/zu";
+import { applyPatches, enablePatches, type Patch, produceWithPatches } from "immer";
 import { dataUrlBytes } from "./bytes.ts";
 import {
   bare,
@@ -39,6 +44,7 @@ import type {
   GardenModel,
   GardenView,
   GuideMode,
+  HostedEventItem,
   Named,
   Opened,
   Page,
@@ -48,19 +54,24 @@ import type {
   SiteFile,
   SiteStyle,
   SpaceInfo,
+  StudioArticle,
+  StudioCuration,
+  StudioDraft,
+  StudioGenerateInput,
   TemplateWords,
   Tree,
   Unpublished,
   Version,
   Where,
 } from "./model.ts";
-import { type CardRecord, Cards, fileRef, Indexes, type IndexRecord, type PageRecord, Pages } from "./records.ts";
+import { type CardRecord, Cards, Curations, Featured, fileRef, Indexes, type IndexRecord, type PageRecord, Pages } from "./records.ts";
 import {
   ALPHA,
   bytesOf,
   type Ctx,
   DRAFT,
   type FromRead,
+  formatEventDateLabel,
   GUIDE_KEYS,
   keptAs,
   keptGarden,
@@ -73,12 +84,28 @@ import {
   NO_PROOFS,
   plainValue,
   type Read,
+  resolveFeaturedHandles,
+  STUDIO,
+  STUDIO_UNDO_MAX,
   said,
   same,
   TEXT_MAX,
   UNDO_MAX,
 } from "./site-helpers.ts";
-import { gardenUnit, type Person } from "./units.ts";
+import {
+  bakeStaticSite,
+  buildStudioAiMessages,
+  defaultStudioDraft,
+  type FOUNDATION_STYLES,
+  normalizeSlug,
+  parseStudioAiResponse,
+  studioFrom,
+  styleById,
+  validateStaticHtml,
+} from "./static-baker.ts";
+import { gardenEventsUnit, gardenMaterialsUnit, gardenUnit, type Person } from "./units.ts";
+
+enablePatches();
 
 export { type Ctx, NO_NAME };
 
@@ -156,6 +183,21 @@ function cleanCardLinks(raw: readonly CardLink[] | undefined): CardLink[] {
   return out;
 }
 
+function stripTagsToPlain(html: string): string {
+  return html
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function pickLocalFallbackStyle(prompt: string, inspireDna?: string): (typeof FOUNDATION_STYLES)[number] {
+  const combined = `${prompt} ${inspireDna ?? ""}`;
+  if (/海|太阳|日照|昼夜|dark|sea|horizon|ray/i.test(combined)) return styleById("horizon");
+  if (/倒计时|细胞|几何|刻度|mono|chrono|ivan/i.test(combined)) return styleById("chrono");
+  if (/留白|极简|白|void|minimal|tank/i.test(combined)) return styleById("void");
+  return styleById("folio");
+}
+
 export function gardenOf(ctx: Ctx, files: Files): GardenModel {
   const newId = (n = 8): string => [...ctx.random.bytes(n)].map((b) => ALPHA[b % 36]).join("");
   const me = (): string => ctx.city.now().me ?? "";
@@ -169,7 +211,8 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     if (types.get(cid) !== type) types = new Map(types).set(cid, type);
   };
 
-  const personOf = (did: string): Person => read?.people.get(did) ?? { card: undefined, indexes: [], pages: new Map() };
+  const personOf = (did: string): Person =>
+    read?.people.get(did) ?? { card: undefined, indexes: [], pages: new Map(), curations: new Map() };
   const headOf = (p: Person): Item<IndexRecord> | undefined => p.indexes.at(-1);
   const cardName = (p: Person): string => p.card?.body.name ?? "";
 
@@ -297,11 +340,19 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
   let kept = false;
   let opened = false;
   let publishing = false;
+  let aiBusy = false;
   let past: { d: Draft; where: Where }[] = [];
   let future: { d: Draft; where: Where }[] = [];
   let lastKey = "";
   let lastAt = 0;
   let here: () => Where = () => null;
+
+  let studio: StudioDraft = defaultStudioDraft({ now: ctx.clock.now() });
+  let studioKept = false;
+  const studioPast: { readonly patches: Patch[]; readonly inversePatches: Patch[] }[] = [];
+  let studioFuture: { readonly patches: Patch[]; readonly inversePatches: Patch[] }[] = [];
+  let lastStudioKey = "";
+  let lastStudioAt = 0;
 
   let writing: Promise<void> = Promise.resolve();
   const persist = (): Promise<void> => {
@@ -309,6 +360,14 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     if (!isValueMap(value)) return writing;
     writing = writing.then(() => ctx.data.write(DRAFT, "draft", value)).catch(() => undefined);
     return writing;
+  };
+
+  let studioWriting: Promise<void> = Promise.resolve();
+  const persistStudio = (): Promise<void> => {
+    const value = plainValue(studio);
+    if (!isValueMap(value)) return studioWriting;
+    studioWriting = studioWriting.then(() => ctx.data.write(STUDIO, "studio", value)).catch(() => undefined);
+    return studioWriting;
   };
 
   const publishedDraft = (pub: Published, owner: Person): Draft => ({
@@ -327,9 +386,61 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     meta: { base: { tree: pub.id, ...(owner.card ? { card: owner.card.cid } : {}) } },
   });
 
+  const hydrateStudioFromRecords = (owner: Person): void => {
+    if (studioKept) return;
+    const card = owner.card?.body;
+    const name = card?.name?.trim() || handle() || studio.profile.name;
+    const bio = card?.bio?.trim() || studio.profile.tagline;
+    const storedArticles: StudioArticle[] = [];
+    for (const [pageKey, versions] of owner.pages) {
+      const latestPage = versions.at(-1);
+      if (!latestPage || latestPage.body.home) continue;
+      const body = latestPage.body;
+      storedArticles.push({
+        id: pageKey,
+        slug: normalizeSlug(body.slug ?? pageKey, pageKey),
+        date: body.date ?? new Date(latestPage.at).toISOString().slice(0, 10),
+        title: body.pageTitle || body.title || "未命名文章",
+        summary: body.summary ?? body.text.slice(0, 140),
+        html:
+          body.html ??
+          body.text
+            .split(/\n{2,}/)
+            .filter(Boolean)
+            .map((p) => `<p>${p.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</p>`)
+            .join(""),
+        enabled: true,
+      });
+    }
+    const storedCurations: StudioCuration[] = [...owner.curations.entries()].map(([cidKey, item]) => ({
+      id: cidKey,
+      title: item.body.title,
+      note: item.body.note,
+      enabled: item.body.enabled,
+      ...(item.body.channelRef ? { channelRef: item.body.channelRef } : {}),
+      items: item.body.items,
+    }));
+    const nextArticles = storedArticles.length > 0 ? storedArticles : studio.articles;
+    const nextCurations = storedCurations.length > 0 ? storedCurations : studio.curations;
+    if (
+      name !== studio.profile.name ||
+      bio !== studio.profile.tagline ||
+      nextArticles !== studio.articles ||
+      nextCurations !== studio.curations
+    ) {
+      studio = {
+        ...studio,
+        profile: { ...studio.profile, name, tagline: bio },
+        articles: nextArticles,
+        curations: nextCurations,
+      };
+    }
+  };
+
   const settleDraft = (): void => {
     if (!opened || publishing) return;
     const mine = personOf(me());
+    hydrateStudioFromRecords(mine);
     const pub = gardenPub();
     if (!kept && pub) {
       draft = publishedDraft(pub, mine);
@@ -392,6 +503,59 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     kept = true;
     void persist();
     say();
+  };
+
+  const applyStudioUpdate = (fn: (cur: StudioDraft) => StudioDraft, key = ""): void => {
+    const [produced, patches, inversePatches] = produceWithPatches(studio, (draftState) => {
+      const updated = fn(draftState as StudioDraft);
+      if (updated !== (draftState as StudioDraft)) {
+        Object.assign(draftState, { ...updated, rev: studio.rev + 1 });
+      }
+    });
+    if (patches.length === 0) return;
+    const now = ctx.clock.now();
+    const mergeWithLast = key !== "" && key === lastStudioKey && now - lastStudioAt <= 1000 && studioPast.length > 0;
+    if (mergeWithLast) {
+      const prev = studioPast[studioPast.length - 1];
+      if (prev) {
+        studioPast[studioPast.length - 1] = {
+          patches: [...prev.patches, ...patches],
+          inversePatches: [...inversePatches, ...prev.inversePatches],
+        };
+      }
+    } else {
+      studioPast.push({ patches, inversePatches });
+      if (studioPast.length > STUDIO_UNDO_MAX) studioPast.shift();
+    }
+    lastStudioKey = key;
+    lastStudioAt = now;
+    studioFuture = [];
+    studio = produced;
+    studioKept = true;
+    void persistStudio();
+    say();
+  };
+
+  const studioUndo = async (): Promise<boolean> => {
+    const step = studioPast.pop();
+    if (!step) return false;
+    studioFuture.push(step);
+    studio = applyPatches(studio, step.inversePatches);
+    lastStudioKey = "";
+    void persistStudio();
+    say();
+    return true;
+  };
+
+  const studioRedo = async (): Promise<boolean> => {
+    const step = studioFuture.pop();
+    if (!step) return false;
+    studioPast.push(step);
+    studio = applyPatches(studio, step.patches);
+    lastStudioKey = "";
+    void persistStudio();
+    say();
+    return true;
   };
 
   let pref: Readonly<Record<string, unknown>> = { open: {} };
@@ -465,19 +629,55 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     return read?.names.get(owner) ?? "";
   };
 
-  const exhibitsNow = (): Exhibit[] => {
+  const hostedEventsNow = (): HostedEventItem[] => {
+    const myDid = me();
+    if (!read || !myDid) return [];
+    const out: HostedEventItem[] = [];
+    for (const h of read.happenings) {
+      if (h.body.cancelled) continue;
+      const isMine = h.host === myDid || (h.hosts?.includes(myDid) ?? false);
+      if (!isMine) continue;
+      const ov = studio.eventOverrides[h.ref];
+      const enabled = ov ? ov.enabled : true;
+      const dateStr = ov?.date ?? formatEventDateLabel(h.body.start, h.body.tz);
+      const placeStr = ov?.place ?? (h.body.place.trim() || "线上 / 城邦");
+      const count = h.joined.length;
+      const defaultNote = count > 0 ? `主理人 · ${count} 人报名` : "主理人";
+      out.push({
+        id: h.ref,
+        title: ov?.title ?? h.body.title,
+        date: dateStr,
+        startMs: h.body.start,
+        place: placeStr,
+        note: ov?.note ?? defaultNote,
+        enabled,
+      });
+    }
+    return out.sort((a, b) => b.startMs - a.startMs);
+  };
+
+  const exhibitsNow = (featuredHandles: readonly string[]): Exhibit[] => {
     if (!read) return [];
+    const featRank = new Map<string, number>();
+    for (const [idx, h] of featuredHandles.entries()) {
+      featRank.set(h.toLowerCase(), idx);
+    }
     const out: Exhibit[] = [];
     for (const [owner, p] of read.people) {
       const head = headOf(p);
       if (!head || head.body.off) continue;
       const authorHandle = handleOfOwner(owner);
       if (!authorHandle) continue;
+      const lower = authorHandle.toLowerCase();
+      const featured = featRank.has(lower);
       const kind: "garden" | "static" = head.body.kind === "static" ? "static" : "garden";
       const resident = read.city.residents.includes(owner);
       const name = p.card?.body.name || authorHandle;
       const bio = p.card?.body.bio || "";
       const avatar = p.card?.body.avatar;
+      const coverFocal = head.body.coverFocal;
+      const coverSnap = head.body.coverSnap;
+      const styleDna = head.body.styleDna;
       if (kind === "static") {
         out.push({
           owner,
@@ -490,6 +690,10 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
           site: null,
           uploadSrc: `/.well-known/pol-garden/site/${encodeURIComponent(authorHandle)}/`,
           resident,
+          ...(featured ? { featured: true } : {}),
+          ...(coverFocal ? { coverFocal } : {}),
+          ...(coverSnap ? { coverSnap } : {}),
+          ...(styleDna ? { styleDna } : {}),
         });
         continue;
       }
@@ -505,17 +709,31 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
         at: head.at,
         site,
         resident,
+        ...(featured ? { featured: true } : {}),
+        ...(coverFocal ? { coverFocal } : {}),
+        ...(coverSnap ? { coverSnap } : {}),
+        ...(styleDna ? { styleDna } : {}),
       });
     }
-    return out.sort((a, b) => b.at - a.at || a.handle.localeCompare(b.handle));
+    return out.sort((a, b) => {
+      const ra = featRank.get(a.handle.toLowerCase());
+      const rb = featRank.get(b.handle.toLowerCase());
+      if (ra !== undefined && rb !== undefined) return ra - rb;
+      if (ra !== undefined) return -1;
+      if (rb !== undefined) return 1;
+      return b.at - a.at || a.handle.localeCompare(b.handle);
+    });
   };
 
+  let lastStudioForRead: StudioDraft | undefined;
   const fromRead = (): FromRead => {
-    if (derived && derived.read === read) return derived;
+    if (derived && derived.read === read && lastStudioForRead === studio) return derived;
+    lastStudioForRead = studio;
     const shown = shownNow();
     const owners = new Set([me(), ...(read?.people.keys() ?? [])]);
     const p = personOf(me());
     const last = lastOf(p, "static");
+    const featuredHandles = read ? resolveFeaturedHandles(read.featuredRecords, read.city) : [];
     const was = derived;
     derived = {
       read,
@@ -534,7 +752,9 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
       sent: keptAs(was?.sent, new Set(p.indexes.map((i) => i.cid))),
       proofs: keptAs(was?.proofs, read ? proofsOf(me()) : NO_PROOFS),
       people: keptPeople(was?.people, new Map([...owners].filter((did) => did !== "").map((did) => [did, viewOf(did, shown)]))),
-      exhibits: keptAs(was?.exhibits, exhibitsNow()),
+      featuredHandles: keptAs(was?.featuredHandles, featuredHandles),
+      hostedEvents: keptAs(was?.hostedEvents, hostedEventsNow()),
+      exhibits: keptAs(was?.exhibits, exhibitsNow(featuredHandles)),
     };
     return derived;
   };
@@ -546,14 +766,24 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
   };
   const handle = (): string => (space() ? (space()?.name ?? "") : (read?.named ?? ""));
   const hosted = (): boolean => true;
+  const canFeature = (): boolean => {
+    const roles = ctx.city.now().roles;
+    return roles.includes("coordinator") || roles.includes("curator");
+  };
+  const aiAvailable = (): boolean => ctx["svc.ai"] !== undefined;
 
-  const cardToSign = (): CardRecord => {
+  const cardToSign = (overrideName?: string, overrideBio?: string): CardRecord => {
     const p = personOf(me());
     const had = p.card?.body;
     const home = draft.pages[draft.root];
     const heading = home?.blocks.find((b) => b.type === "heading" && b.props?.level === 1 && plain(b.content).trim() !== "");
-    const name = (draft.profile.name.trim() || plain(heading?.content).trim() || had?.name || handle()).slice(0, 40);
-    const bio = (kept ? draft.profile.bio.trim() : draft.profile.bio.trim() || had?.bio || "").slice(0, 400);
+    const name = (overrideName?.trim() || draft.profile.name.trim() || plain(heading?.content).trim() || had?.name || handle()).slice(
+      0,
+      40,
+    );
+    const bio = (
+      overrideBio !== undefined ? overrideBio.trim() : kept ? draft.profile.bio.trim() : draft.profile.bio.trim() || had?.bio || ""
+    ).slice(0, 400);
     const avatar = (draft.card.avatar ?? had?.avatar) as CardRecord["avatar"];
     const links = draft.card.links !== undefined ? cleanCardLinks(draft.card.links) : (had?.links ?? []);
     const keptCard = {
@@ -562,9 +792,9 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     };
     return { name, bio, links, ...(avatar ? { avatar } : {}), ...keptCard };
   };
-  const cardChanged = (): boolean => {
+  const cardChanged = (overrideName?: string, overrideBio?: string): boolean => {
     const had = personOf(me()).card?.body;
-    const next = cardToSign();
+    const next = cardToSign(overrideName, overrideBio);
     if (next.name.trim() === "") return false;
     return (
       had === undefined ||
@@ -594,6 +824,16 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
       hosted: hosted(),
       space: lastSpace,
       busy: publishing,
+      aiBusy,
+      aiAvailable: aiAvailable(),
+      canFeature: canFeature(),
+      featuredHandles: r.featuredHandles,
+      hostedEvents: r.hostedEvents,
+      archiveMaterials: read?.archiveMaterials ?? [],
+      privateMaterials: read?.privateMaterials ?? [],
+      materialChannels: read?.materialChannels ?? [],
+      studioCanUndo: studioPast.length > 0,
+      studioCanRedo: studioFuture.length > 0,
       shown: r.shown,
       pub: r.pub,
       mine: r.mine,
@@ -614,18 +854,66 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
 
   const cityDid = ctx.city.now().did;
   const slice = ctx.projections.register(gardenUnit(cityDid));
+  interface StudioWorld {
+    readonly eventRecords: readonly import("@pol/app-kit").HeldRecord[];
+    readonly matFolded: import("@pol/app-kit").ArchiveMaterialsFolded | undefined;
+  }
+  const studioWorldCell = cell<StudioWorld>({ eventRecords: [], matFolded: undefined });
+  let studioSlicesOpened = false;
+  let studioSlicesReady: Promise<void> | undefined;
+
+  const ensureStudioSlices = (): Promise<void> => {
+    if (studioSlicesOpened && studioSlicesReady) return studioSlicesReady;
+    studioSlicesOpened = true;
+    const eventsSlice = ctx.projections.register(gardenEventsUnit(cityDid));
+    const materialsSlice = ctx.projections.register(gardenMaterialsUnit(cityDid));
+    const syncStudioWorld = (): void => {
+      if (!eventsSlice.status.getSnapshot().ready || !materialsSlice.status.getSnapshot().ready) return;
+      studioWorldCell.set({
+        eventRecords: eventsSlice.getSnapshot(),
+        matFolded: materialsSlice.getSnapshot(),
+      });
+    };
+    const offEv = eventsSlice.subscribe(syncStudioWorld);
+    const offEvSt = eventsSlice.status.subscribe(syncStudioWorld);
+    const offMat = materialsSlice.subscribe(syncStudioWorld);
+    const offMatSt = materialsSlice.status.subscribe(syncStudioWorld);
+    ctx.effect(
+      () => () => {
+        offEv();
+        offEvSt();
+        offMat();
+        offMatSt();
+      },
+      "garden.studio.slices",
+    );
+    syncStudioWorld();
+    studioSlicesReady = Promise.all([localReady(eventsSlice), localReady(materialsSlice)]).then(() => {
+      syncStudioWorld();
+    });
+    return studioSlicesReady;
+  };
+
   void ctx.city.refresh().catch(() => undefined);
 
   const reads = derive(
-    [slice, slice.status, ctx.city.source, spaceCell, waitingCell],
-    (data, status, view, sp, waiting): Read | undefined => {
+    [slice, slice.status, studioWorldCell, ctx.city.source, spaceCell, waitingCell],
+    (data, status, studioWorld, view, sp, waiting): Read | undefined => {
       if (!status.ready) return read;
       for (const [cid, type] of data.types) typed(cid, type);
       for (const [cid, blob] of data.blobs) blobs.set(cid, blob);
+      const happenings = studioWorld.matFolded && view.did ? calendarFromHeld(studioWorld.eventRecords, view) : [];
+      const resolvedMat = studioWorld.matFolded ? studioWorld.matFolded.resolve(view) : undefined;
       return {
-        city: { did: view.did, label: view.label, resident: view.resident, residents: view.residents },
+        city: view,
         people: data.people,
         names: data.names,
+        featuredRecords: data.featuredRecords,
+        happenings,
+        archiveMaterials: resolvedMat?.archiveMaterials ?? [],
+        privateMaterials: resolvedMat?.ownPrivateMaterials ?? [],
+        materialChannels: resolvedMat?.channels ?? [],
+        takesByItemId: resolvedMat?.takesByItemId ?? new Map(),
         space: sp.space,
         named: view.me === undefined ? "" : (data.names.get(view.me) ?? ""),
         waiting,
@@ -644,6 +932,10 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     follow(next);
     return draft;
   });
+  const studios = derive([reads, local], (next): StudioDraft => {
+    follow(next);
+    return studio;
+  });
   let lastGarden: Garden | undefined;
   const garden = derive([reads, local], (next): Garden => {
     follow(next);
@@ -656,13 +948,18 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
 
   const opening = (async () => {
     try {
-      const [drafted, local] = await Promise.all([ctx.data.read(DRAFT), ctx.data.read(LOCAL)]);
+      const [drafted, studioSaved, localSaved] = await Promise.all([ctx.data.read(DRAFT), ctx.data.read(STUDIO), ctx.data.read(LOCAL)]);
       const stored = draftFrom(drafted.find((d) => d.key === "draft")?.value);
       if (stored && !kept) {
         draft = stored;
         kept = !untouched(stored);
       }
-      for (const { key, value } of local) {
+      const storedStudio = studioFrom(studioSaved.find((d) => d.key === "studio")?.value);
+      if (storedStudio && !studioKept) {
+        studio = storedStudio;
+        studioKept = storedStudio.rev > 0;
+      }
+      for (const { key, value } of localSaved) {
         if (key === "pref") pref = { ...pref, ...value };
         if (key === GUIDE_KEYS.editor) unguided.delete("editor");
         if (key === GUIDE_KEYS.upload) unguided.delete("upload");
@@ -688,15 +985,15 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
   const keepPicture = async (src: string, out: Record<string, FileRef>): Promise<string> => {
     const got = dataUrlBytes(src);
     if (!got) throw new Error("无法读取图片");
-    const kept = remember(await files.keep(got.bytes, got.type));
-    out[`/media/${kept.hash}`] = kept;
-    return kept.hash;
+    const keptPic = remember(await files.keep(got.bytes, got.type));
+    out[`/media/${keptPic.hash}`] = keptPic;
+    return keptPic.hash;
   };
-  function remember(kept: { readonly cid: string; readonly size: number; readonly type: string; readonly blob: BlobRef }): FileRef {
-    const ref = { hash: kept.cid, mime: kept.type, size: kept.size };
-    known.set(kept.cid, ref);
-    blobs.set(kept.cid, kept.blob);
-    typed(kept.cid, kept.type);
+  function remember(keptFile: { readonly cid: string; readonly size: number; readonly type: string; readonly blob: BlobRef }): FileRef {
+    const ref = { hash: keptFile.cid, mime: keptFile.type, size: keptFile.size };
+    known.set(keptFile.cid, ref);
+    blobs.set(keptFile.cid, keptFile.blob);
+    typed(keptFile.cid, keptFile.type);
     return ref;
   }
   const filesBody = (listed: Readonly<Record<string, FileRef>>): Record<string, unknown> =>
@@ -706,8 +1003,8 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
         return [path, { hash: f.hash, mime: f.mime, size: f.size, ...(blob ? { blob } : {}) }];
       }),
     );
-  const cardBody = (): CardRecord => {
-    const card = plainValue(cardToSign());
+  const cardBody = (overrideName?: string, overrideBio?: string): CardRecord => {
+    const card = plainValue(cardToSign(overrideName, overrideBio));
     const avatar = card.avatar;
     if (!avatar || !("file" in avatar)) return card;
     const blob = blobs.get(avatar.file.hash);
@@ -811,11 +1108,11 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     try {
       const rev = draft.rev;
       const snap = snapshot(draft, () => newId(6));
-      const words = bytesOf({
+      const wordsCount = bytesOf({
         root: snap.root,
         pages: snap.pages.map((page) => ({ ...page, blocks: page.blocks.filter((b) => b.type !== "image") })),
       });
-      if (words > TEXT_MAX) throw refusal("文字过多（{kb} KB），请分页后重新发布", { kb: Math.round(words / 1000) });
+      if (wordsCount > TEXT_MAX) throw refusal("文字过多（{kb} KB），请分页后重新发布", { kb: Math.round(wordsCount / 1000) });
       const room = space();
       if (room && room.used + bytesOf(snap) > room.quota)
         throw refusal("空间不足，此服务器为你提供 {mb} MB", { mb: Math.floor(room.quota / MB) });
@@ -868,6 +1165,274 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     }
   };
 
+  const generateStudioSite = async (input: StudioGenerateInput): Promise<void> => {
+    const prompt = input.prompt.trim();
+    if (!prompt && !input.inspireDna) return;
+    const now = ctx.clock.now();
+    const userText = prompt || (input.inspireAuthor ? `照 ${input.inspireAuthor} 的排版气质生成我的静态网站` : "生成专属纯静态个人网站");
+    const ai = ctx["svc.ai"];
+    if (!ai) {
+      const picked = pickLocalFallbackStyle(userText, input.inspireDna);
+      const dnaToKeep = input.inspireDna?.trim() || picked.dna;
+      applyStudioUpdate((cur) => {
+        const { externalHtml: _ext, ...rest } = cur;
+        return {
+          ...rest,
+          styleId: picked.id,
+          styleLabel: picked.label,
+          styleDna: dnaToKeep,
+          bg: picked.bg,
+          ink: picked.ink,
+          accent: picked.accent,
+          homeTemplate: picked.homeTemplate,
+          postTemplate: picked.postTemplate,
+          turns: [
+            ...cur.turns,
+            { id: newId(6), role: "user", text: userText, at: now },
+            {
+              id: newId(6),
+              role: "ai",
+              text: `已按「${picked.label}」为你生成纯静态个人网站。若需更深度的外部大模型定制，也可点下方复制提示词到 Claude Code / Codex 生成后拖回。`,
+              at: now + 1,
+              canUndo: true,
+            },
+          ],
+        };
+      }, `ai:${now}`);
+      return;
+    }
+
+    aiBusy = true;
+    say();
+    try {
+      const messages = buildStudioAiMessages(studio, {
+        prompt: userText,
+        ...(input.inspireDna ? { inspireDna: input.inspireDna } : {}),
+        ...(input.materialsText ? { materialsText: input.materialsText } : {}),
+      });
+      const res = await ai.call("chat", {
+        messages: [...messages],
+        json: true,
+        max: 12_000,
+      });
+      const parsed = parseStudioAiResponse(res.text);
+      if (!parsed) {
+        const picked = pickLocalFallbackStyle(userText, input.inspireDna);
+        applyStudioUpdate((cur) => {
+          const { externalHtml: _ext, ...rest } = cur;
+          return {
+            ...rest,
+            styleId: picked.id,
+            styleLabel: picked.label,
+            styleDna: input.inspireDna?.trim() || picked.dna,
+            bg: picked.bg,
+            ink: picked.ink,
+            accent: picked.accent,
+            homeTemplate: picked.homeTemplate,
+            postTemplate: picked.postTemplate,
+            turns: [
+              ...cur.turns,
+              { id: newId(6), role: "user", text: userText, at: now },
+              { id: newId(6), role: "ai", text: `已为你切换至「${picked.label}」纯静态母版。`, at: now + 1, canUndo: true },
+            ],
+          };
+        }, `ai:${now}`);
+        return;
+      }
+      applyStudioUpdate((cur) => {
+        const { externalHtml: _ext, ...rest } = cur;
+        return {
+          ...rest,
+          styleId: "custom",
+          styleLabel: parsed.styleLabel,
+          styleDna: parsed.styleDna,
+          bg: parsed.bg,
+          ink: parsed.ink,
+          accent: parsed.accent,
+          homeTemplate: parsed.homeTemplate,
+          postTemplate: parsed.postTemplate ?? cur.postTemplate,
+          turns: [
+            ...cur.turns,
+            { id: newId(6), role: "user", text: userText, at: now },
+            { id: newId(6), role: "ai", text: parsed.summaryReply, at: now + 1, canUndo: true },
+          ],
+        };
+      }, `ai:${now}`);
+    } finally {
+      aiBusy = false;
+      say();
+    }
+  };
+
+  const publishStudioSite = async (): Promise<PublishResult> => {
+    if (publishing) return { status: "refused", reason: "busy" };
+    if (handle() === "") throw new Error(NO_NAME);
+    await ensureStudioSlices();
+    follow(reads.getSnapshot());
+    publishing = true;
+    say();
+    try {
+      const p = personOf(me());
+      const links = draft.card.links ?? p.card?.body.links ?? [];
+      const baked = bakeStaticSite(studio, hostedEventsNow(), links, { preview: false });
+      const allFiles: { readonly path: string; readonly bytes: Uint8Array; readonly mime: string }[] = [];
+      let totalBytes = 0;
+      for (const f of baked.files) {
+        const path = normalizeSitePath(f.path);
+        if (!path) continue;
+        totalBytes += f.bytes.byteLength;
+        allFiles.push({ path, bytes: f.bytes, mime: mimeForFile(path, f.type) });
+      }
+      const room = space();
+      if (room && room.used + totalBytes > room.quota) {
+        throw refusal("空间不足，此服务器为你提供 {mb} MB", { mb: Math.floor(room.quota / MB) });
+      }
+      const listed: Record<string, FileRef> = { ...studio.mediaFiles };
+      for (const f of allFiles) {
+        const keptRef = remember(await files.keep(f.bytes, f.mime));
+        listed[f.path] = keptRef;
+      }
+      const city = ctx.city.now().did;
+      try {
+        for (const [idx, art] of studio.articles.entries()) {
+          if (!art.enabled) continue;
+          const pageKey = /^[A-Za-z0-9._:~-]{1,64}$/.test(art.id) ? art.id : `art-${idx + 1}`;
+          await Pages.put(ctx.store, {
+            key: pageKey,
+            to: city,
+            body: {
+              title: art.title.slice(0, 120) || "未命名文章",
+              pageTitle: art.title.slice(0, 200),
+              text: stripTagsToPlain(art.html).slice(0, 20_000),
+              order: idx + 1,
+              slug: normalizeSlug(art.slug, `post-${idx + 1}`),
+              summary: art.summary.slice(0, 400),
+              html: art.html.slice(0, 80_000),
+              date: art.date.slice(0, 32),
+            },
+          });
+        }
+        for (const [idx, cur] of studio.curations.entries()) {
+          const curKey = /^[A-Za-z0-9._:~-]{1,64}$/.test(cur.id) ? cur.id : `cur-${idx + 1}`;
+          await Curations.put(ctx.store, {
+            key: curKey,
+            to: city,
+            body: {
+              title: cur.title.slice(0, 120) || "精选策展",
+              note: cur.note.slice(0, 600),
+              enabled: cur.enabled,
+              order: idx,
+              ...(cur.channelRef ? { channelRef: cur.channelRef } : {}),
+              items: cur.items.slice(0, 50),
+            },
+          });
+        }
+        await Indexes.put(ctx.store, {
+          key: "site",
+          to: city,
+          body: {
+            kind: "static",
+            files: filesBody(listed),
+            coverFocal: studio.coverFocal,
+            coverSnap: baked.coverSnap,
+            styleDna: studio.styleDna.slice(0, 300),
+          },
+        });
+        if (cardChanged(studio.profile.name, studio.profile.tagline)) {
+          await Cards.put(ctx.store, {
+            key: "card",
+            to: city,
+            body: cardBody(studio.profile.name, studio.profile.tagline),
+          });
+        }
+      } catch (err) {
+        throw passOn(err);
+      }
+      studio = { ...studio, pubRev: studio.rev };
+      studioKept = true;
+      await persistStudio();
+      fresh = true;
+      await load();
+      return { status: "done" };
+    } finally {
+      publishing = false;
+      say();
+    }
+  };
+
+  const importStudioFiles = async (list: readonly SiteFile[]): Promise<void> => {
+    const clean: { readonly path: string; readonly bytes: Uint8Array; readonly mime: string }[] = [];
+    for (const f of list) {
+      const path = normalizeSitePath(f.path);
+      if (!path) continue;
+      clean.push({ path, bytes: f.bytes, mime: mimeForFile(path, f.type) });
+    }
+    const indexEntry = clean.find((f) => f.path === "/index.html");
+    if (!indexEntry) throw refusal("根目录需要 index.html");
+    const extraMedia: Record<string, FileRef> = {};
+    for (const f of clean) {
+      if (f.path === "/index.html") continue;
+      const keptRef = remember(await files.keep(f.bytes, f.mime));
+      extraMedia[f.path] = keptRef;
+    }
+    const rawHtml = new TextDecoder().decode(indexEntry.bytes);
+    const checked = validateStaticHtml(rawHtml);
+    const now = ctx.clock.now();
+    applyStudioUpdate(
+      (cur) => ({
+        ...cur,
+        styleId: "imported",
+        styleLabel: "外部导入静态站",
+        externalHtml: checked.cleanHtml,
+        textOverrides: {},
+        mediaFiles: { ...cur.mediaFiles, ...extraMedia },
+        turns: [
+          ...cur.turns,
+          {
+            id: newId(6),
+            role: "ai",
+            text: `已导入静态网页（共 ${clean.length} 个文件）。右侧画布上的纯文本段落现可直接点击改字，确认无误即可一键发布。`,
+            at: now,
+            canUndo: true,
+          },
+        ],
+      }),
+      `import:${now}`,
+    );
+  };
+
+  const setFeatured = async (handles: readonly string[]): Promise<void> => {
+    if (!canFeature()) throw refusal("仅协调员或策展人可设置精选花园");
+    const seen = new Set<string>();
+    const clean: string[] = [];
+    for (const h of handles) {
+      const lower = h.trim().replace(/^@/, "").toLowerCase();
+      if (!SITE_NAME.test(lower) || seen.has(lower)) continue;
+      seen.add(lower);
+      clean.push(lower);
+      if (clean.length >= 100) break;
+    }
+    await Featured.put(ctx.store, {
+      key: "_config",
+      to: ctx.city.now().did,
+      body: { handles: clean },
+    });
+    await load();
+  };
+
+  const loadTapeQuotes = async (itemId: string): Promise<readonly TapeQuote[]> => {
+    await ensureStudioSlices();
+    follow(reads.getSnapshot());
+    const take = read?.takesByItemId.get(itemId);
+    if (!take) return [];
+    let transcript: ReturnType<typeof readTranscript>;
+    if (take.body.text?.file) {
+      const bytes = await ctx.files.read(take.body.text.file).catch(() => undefined);
+      if (bytes) transcript = readTranscript(bytes);
+    }
+    return extractTapeQuotes(take, transcript);
+  };
+
   const unpublish = async (plot = ""): Promise<boolean> => {
     if (plot !== "") throw kitNotYet(NO_PLOTS);
     const p = personOf(me());
@@ -890,7 +1455,13 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
       await Indexes.put(ctx.store, {
         key: "site",
         to: city,
-        body: { kind: "static", files: filesBody(listed) },
+        body: {
+          kind: "static",
+          files: filesBody(listed),
+          ...(index.body.coverFocal ? { coverFocal: index.body.coverFocal } : {}),
+          ...(index.body.coverSnap ? { coverSnap: index.body.coverSnap } : {}),
+          ...(index.body.styleDna ? { styleDna: index.body.styleDna } : {}),
+        },
       });
       await load();
       return;
@@ -991,7 +1562,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
   };
 
   return {
-    sources: { draft: drafts, garden, guide },
+    sources: { draft: drafts, studio: studios, garden, guide },
     async change(fn, key) {
       change(fn, key);
     },
@@ -1052,6 +1623,22 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
       unguided.delete(mode);
       guided();
     },
+
+    async openStudio() {
+      await ensureStudioSlices();
+      follow(reads.getSnapshot());
+      say();
+    },
+    async changeStudio(fn, key) {
+      applyStudioUpdate(fn, key);
+    },
+    studioUndo,
+    studioRedo,
+    generateStudioSite,
+    publishStudioSite,
+    importStudioFiles,
+    setFeatured,
+    loadTapeQuotes,
 
     load,
     publish,
@@ -1132,8 +1719,8 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
       try {
         const listed: Record<string, FileRef> = {};
         for (const f of clean) {
-          const kept = remember(await files.keep(f.bytes, f.mime));
-          listed[f.path] = kept;
+          const keptRef = remember(await files.keep(f.bytes, f.mime));
+          listed[f.path] = keptRef;
         }
         const city = ctx.city.now().did;
         try {

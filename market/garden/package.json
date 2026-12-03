@@ -20,6 +20,7 @@
   },
   "devDependencies": {
     "@pol/app-kit": "*",
+    "@pol/contract": "*",
     "@pol/device": "*",
     "@pol/garden": "*",
     "@pol/locale": "*",
@@ -29,9 +30,21 @@
     "@pol/ui-kit": "*",
     "@pol/ui-layout": "*",
     "@pol/zu": "*",
+    "@tiptap/extension-placeholder": "3.35.1",
+    "@tiptap/react": "3.35.1",
+    "@tiptap/starter-kit": "3.35.1",
+    "@types/mustache": "4.2.6",
     "cordis": "*",
+    "dompurify": "3.5.1",
+    "fflate": "0.8.3",
+    "idiomorph": "0.8.0",
+    "immer": "10.1.1",
     "lucide-react": "1.50.0",
+    "mustache": "4.2.0",
+    "pdfjs-dist": "6.4.299",
     "react": "19.3.0",
-    "react-dom": "19.3.0"
+    "react-dom": "19.3.0",
+    "smartcrop": "2.0.5",
+    "ultrahtml": "1.7.0"
   }
 }

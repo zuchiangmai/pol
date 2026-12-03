@@ -7,8 +7,8 @@ import { type Ctx, gardenOf } from "./site.ts";
 export { types } from "./types.ts";
 
 export const name = "garden";
-/** Files are needed (pictures, a cover, an avatar, videos); the link service only for a bookmark's card. */
-export const inject = { required: [...PAGE_SERVICES, "garden", "data", "random", "files"], optional: ["svc.link"] } as const;
+/** Files are needed for static pages and media; `svc.link` enriches bookmark cards and `svc.ai` generates bespoke static gardens. */
+export const inject = { required: [...PAGE_SERVICES, "garden", "data", "random", "files"], optional: ["svc.link", "svc.ai"] } as const;
 export const grants: Grants = {
   keys: { types: [...TYPES] },
   data: { read: [...LOCAL], write: [...LOCAL] },

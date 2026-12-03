@@ -438,3 +438,95 @@
     gap: 28px;
   }
 }
+
+.gh-static-snap {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 18px 20px;
+  background: var(--gh-snap-bg, var(--ui-soft));
+  color: var(--gh-snap-ink, var(--ui-ink));
+  overflow: hidden;
+}
+
+.gh-static-portrait {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.34;
+}
+
+.gh-static-copy {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.gh-static-kicker {
+  font-family: var(--ui-font-mono);
+  font-size: 11px;
+  opacity: 0.68;
+}
+
+.gh-static-head {
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gh-static-sub {
+  font-size: 12.5px;
+  opacity: 0.8;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.gh-feat-badge {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 3;
+  padding: 2px 8px;
+  border-radius: var(--ui-radius-full);
+  background: var(--ui-ink);
+  color: var(--ui-bg);
+  font-size: 11px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.gh-inspire-btn,
+.gh-curate-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--ui-radius-full);
+  border: 1px solid var(--ui-line);
+  background: var(--ui-raised);
+  color: var(--ui-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.gh-inspire-btn:hover,
+.gh-curate-btn:hover {
+  color: var(--ui-ink);
+  border-color: color-mix(in srgb, var(--ui-ink) 32%, transparent);
+}

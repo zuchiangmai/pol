@@ -1,7 +1,7 @@
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { SectionSkeleton } from "@pol/ui-kit/page-state";
-import { ArrowUpRight, Plus, Search, X } from "lucide-react";
-import { type MouseEvent, type ReactNode, useMemo, useRef, useState } from "react";
+import { ArrowUpRight, Plus, Search, Sparkles, Star, X } from "lucide-react";
+import { type CSSProperties, type MouseEvent, type ReactNode, useMemo, useRef, useState } from "react";
 import type { Exhibit } from "../model.ts";
 import type { Env } from "./face.ts";
 import { useNear, useResize } from "./lib/dom.ts";
@@ -38,6 +38,33 @@ function DraftAvatar({ env }: { readonly env: Env }): ReactNode {
   return <Sigil id={g.me || "draft"} size={20} />;
 }
 
+function StaticVitrineSnap({ ex, useFile }: { readonly ex: Exhibit; readonly useFile: Env["useFile"] }): ReactNode {
+  const snap = ex.coverSnap;
+  const focal = ex.coverFocal ?? { x: 50, y: 38 };
+  const avatarFile = ex.avatar && "file" in ex.avatar ? ex.avatar.file : null;
+  const picCid = snap?.coverCid || avatarFile?.hash || "";
+  const picMime = snap?.coverCid ? "image/jpeg" : (avatarFile?.mime ?? "image/png");
+  const picSrc = useFile(picCid, picMime);
+  const style = snap ? ({ "--gh-snap-bg": snap.bg, "--gh-snap-ink": snap.ink } as CSSProperties) : undefined;
+
+  return (
+    <div className="gh-static-snap" style={style}>
+      {picSrc ? <img className="gh-static-portrait" src={picSrc} alt="" style={{ objectPosition: `${focal.x}% ${focal.y}%` }} /> : null}
+      <div className="gh-static-copy">
+        <span className="gh-static-kicker">{snap?.kicker || `@${ex.handle}`}</span>
+        <strong className="gh-static-head" dir="auto">
+          {snap?.headline || ex.name}
+        </strong>
+        {snap?.subline || ex.bio ? (
+          <span className="gh-static-sub" dir="auto">
+            {snap?.subline || ex.bio}
+          </span>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 function VitrineStage({ ex, env }: { readonly ex: Exhibit; readonly env: Env }): ReactNode {
   const { g, t, useFile } = env;
   const frameRef = useRef<HTMLDivElement>(null);
@@ -65,6 +92,7 @@ function VitrineStage({ ex, env }: { readonly ex: Exhibit; readonly env: Env }):
 
   return (
     <div className="gh-vitrine-inner" ref={frameRef}>
+      {ex.kind === "static" ? <StaticVitrineSnap ex={ex} useFile={useFile} /> : null}
       <div className="gh-stage-wrap" style={{ transform: `scale(${scale})` }} aria-hidden="true">
         {ex.kind === "garden" && ex.site && liteCtx ? (
           <div className="gh-stage-paper dr-read-frame" {...styleProps(ex.site.style)}>
@@ -74,32 +102,27 @@ function VitrineStage({ ex, env }: { readonly ex: Exhibit; readonly env: Env }):
               </div>
             </div>
           </div>
-        ) : ex.kind === "static" && ex.uploadSrc ? (
-          near ? (
-            <iframe
-              className="gh-stage-iframe"
-              src={ex.uploadSrc}
-              title={`/@${ex.handle}`}
-              sandbox="allow-scripts"
-              referrerPolicy="no-referrer"
-              tabIndex={-1}
-              loading="lazy"
-            />
-          ) : (
-            <div className="gh-stage-blank" />
-          )
-        ) : (
-          <div className="gh-stage-blank" />
-        )}
+        ) : ex.kind === "static" && ex.uploadSrc && near ? (
+          <iframe
+            className="gh-stage-iframe"
+            src={ex.uploadSrc}
+            title={`/@${ex.handle}`}
+            sandbox="allow-scripts"
+            referrerPolicy="no-referrer"
+            tabIndex={-1}
+            loading="lazy"
+          />
+        ) : null}
       </div>
     </div>
   );
 }
 
 function MyGardenCard({ ex, env }: { readonly ex: Exhibit | undefined; readonly env: Env }): ReactNode {
-  const { face, g, draft, t, go, useFile } = env;
-  const myRoute = g.shown.kind === "static" && !g.shown.off ? "/garden/upload" : "/garden/edit";
-  const hasDraft = !ex && (draft.rev > 0 || (g.uploads.length > 0 && g.shown.off));
+  const { face, g, draft, studio, t, go, useFile } = env;
+  const myRoute = g.shown.kind === "garden" && !g.shown.off ? "/garden/edit" : "/garden/studio";
+  const hasStudioDraft = studio.rev > 0;
+  const hasDraft = !ex && (hasStudioDraft || draft.rev > 0 || (g.uploads.length > 0 && g.shown.off));
 
   if (env.closed) return ex ? <ExhibitCard ex={ex} env={env} /> : null;
 
@@ -156,8 +179,16 @@ function MyGardenCard({ ex, env }: { readonly ex: Exhibit | undefined; readonly 
   }
 
   if (hasDraft) {
-    const title = draft.profile.name.trim() || t("我的花园");
-    const bio = draft.profile.bio.trim() || t("点击继续编辑并发布");
+    const draftRoute = hasStudioDraft ? "/garden/studio" : draft.rev > 0 ? "/garden/edit" : "/garden/studio";
+    const openDraft = (e: MouseEvent<HTMLAnchorElement>): void => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+      if (!e.defaultPrevented) {
+        e.preventDefault();
+        go(draftRoute);
+      }
+    };
+    const title = (hasStudioDraft ? studio.profile.name : draft.profile.name).trim() || t("我的花园");
+    const bio = (hasStudioDraft ? studio.profile.tagline : draft.profile.bio).trim() || t("点击继续编辑并发布");
     return (
       <article className="gh-card gh-card-mine">
         <div className="gh-vitrine gh-vitrine-draft">
@@ -170,11 +201,11 @@ function MyGardenCard({ ex, env }: { readonly ex: Exhibit | undefined; readonly 
               {bio}
             </span>
           </div>
-          <a className="gh-hit" href={myRoute} onClick={openStudio}>
+          <a className="gh-hit" href={draftRoute} onClick={openDraft}>
             <span className="gh-sr">{t("继续编辑我的花园")}</span>
           </a>
         </div>
-        <a className="gh-plaque" href={myRoute} onClick={openStudio}>
+        <a className="gh-plaque" href={draftRoute} onClick={openDraft}>
           <DraftAvatar env={env} />
           <span className="gh-name">{t("我的花园")}</span>
           <span className="gh-handle">{t("继续编辑")}</span>
@@ -190,11 +221,11 @@ function MyGardenCard({ ex, env }: { readonly ex: Exhibit | undefined; readonly 
           <Plus size={20} strokeWidth={1.8} />
         </span>
         <span className="gh-add-label">{t("创建我的花园")}</span>
-        <a className="gh-hit" href={myRoute} onClick={openStudio}>
+        <a className="gh-hit" href="/garden/studio" onClick={openStudio}>
           <span className="gh-sr">{t("创建我的花园")}</span>
         </a>
       </div>
-      <a className="gh-plaque" href={myRoute} onClick={openStudio}>
+      <a className="gh-plaque" href="/garden/studio" onClick={openStudio}>
         <span className="gh-name">{t("我的花园")}</span>
         <span className="gh-handle">{t("添加")}</span>
       </a>
@@ -203,7 +234,7 @@ function MyGardenCard({ ex, env }: { readonly ex: Exhibit | undefined; readonly 
 }
 
 function ExhibitCard({ ex, env }: { readonly ex: Exhibit; readonly env: Env }): ReactNode {
-  const { face, go, useFile } = env;
+  const { face, go, t, uiActions, useFile, closed } = env;
   const href = `/@${ex.handle}`;
 
   const enter = (): void => {
@@ -217,11 +248,20 @@ function ExhibitCard({ ex, env }: { readonly ex: Exhibit; readonly env: Env }): 
       go(href);
     }
   };
+  const inspire = (): void => {
+    uiActions.setInspiration(
+      ex.handle,
+      ex.styleDna || "Expressive bespoke static personal site with custom layout rhythm and clean typography.",
+    );
+    uiActions.setStudioTab("ai");
+    go("/garden/studio");
+  };
 
   return (
     <article className="gh-card">
       <div className="gh-vitrine">
         <VitrineStage ex={ex} env={env} />
+        {ex.featured ? <span className="gh-feat-badge">{t("精选")}</span> : null}
         <a className="gh-hit" href={href} onPointerDown={enter} onClick={open}>
           <span className="gh-sr">
             {ex.name} (@{ex.handle})
@@ -229,21 +269,29 @@ function ExhibitCard({ ex, env }: { readonly ex: Exhibit; readonly env: Env }): 
         </a>
       </div>
 
-      <a className="gh-plaque" href={href} onPointerDown={enter} onClick={open}>
-        <ExhibitAvatar ex={ex} useFile={useFile} />
-        <span className="gh-name" dir="auto">
-          {ex.name}
-        </span>
-        <span className="gh-handle">@{ex.handle}</span>
-        {ex.kind === "static" ? <span className="gh-kind">HTML</span> : null}
-        <ArrowUpRight className="gh-arrow" size={14} aria-hidden="true" />
-      </a>
+      <div className="gh-plaque-row">
+        <a className="gh-plaque" href={href} onPointerDown={enter} onClick={open}>
+          <ExhibitAvatar ex={ex} useFile={useFile} />
+          <span className="gh-name" dir="auto">
+            {ex.name}
+          </span>
+          <span className="gh-handle">@{ex.handle}</span>
+          {ex.kind === "static" ? <span className="gh-kind">HTML</span> : null}
+          <ArrowUpRight className="gh-arrow" size={14} aria-hidden="true" />
+        </a>
+        {!closed && ex.kind === "static" ? (
+          <button type="button" className="gh-inspire-btn" onClick={inspire}>
+            <Sparkles size={11} aria-hidden="true" />
+            <span>{t("照这种感觉做")}</span>
+          </button>
+        ) : null}
+      </div>
     </article>
   );
 }
 
 export function Hall({ env }: { readonly env: Env }): ReactNode {
-  const { g, t, go, appTitle: gardenTitle, ui, uiActions } = env;
+  const { g, t, go, ask, appTitle: gardenTitle, ui, uiActions, closed } = env;
   const query = ui.hallQuery;
   const setQuery = uiActions.setHallQuery;
   const needle = query.trim().toLowerCase();
@@ -263,6 +311,12 @@ export function Hall({ env }: { readonly env: Env }): ReactNode {
   const barActions = (
     <>
       {g.read ? <span className="gh-count">{exhibits.length}</span> : null}
+      {g.canFeature && !closed ? (
+        <button type="button" className="gh-curate-btn" onClick={() => void ask({ kind: "featured" })}>
+          <Star size={13} aria-hidden="true" />
+          <span>{t("精选排位")}</span>
+        </button>
+      ) : null}
       <label className="gh-search">
         <Search size={14} className="gh-search-ico" aria-hidden="true" />
         <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("搜索…")} aria-label={t("搜索花园")} />

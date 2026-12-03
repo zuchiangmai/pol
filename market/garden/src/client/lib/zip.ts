@@ -1,17 +1,6 @@
+import { unzipSync, zipSync } from "fflate";
+import { ELEMENT_NODE, parse, renderSync, walkSync } from "ultrahtml";
 import type { SiteFile } from "../../model.ts";
-
-const EOCD_SIG = 0x06054b50;
-const CD_SIG = 0x02014b50;
-const LFH_SIG = 0x04034b50;
-
-async function inflateRaw(compressed: Uint8Array): Promise<Uint8Array> {
-  if (typeof DecompressionStream === "undefined") {
-    throw new Error("当前浏览器不支持解压 ZIP 文件，请先解压后选择文件夹上传");
-  }
-  const stream = new Blob([compressed as BlobPart]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
-  const buf = await new Response(stream).arrayBuffer();
-  return new Uint8Array(buf);
-}
 
 const MIME_MAP: Readonly<Record<string, string>> = {
   html: "text/html; charset=utf-8",
@@ -26,6 +15,7 @@ const MIME_MAP: Readonly<Record<string, string>> = {
   jpeg: "image/jpeg",
   webp: "image/webp",
   gif: "image/gif",
+  avif: "image/avif",
   ico: "image/x-icon",
   woff2: "font/woff2",
   woff: "font/woff",
@@ -43,51 +33,28 @@ const MIME_MAP: Readonly<Record<string, string>> = {
   webmanifest: "application/manifest+json",
 };
 
+/** Infers the content MIME type from a file path extension or falls back to `fallback`. */
 export function guessMime(path: string, fallback = ""): string {
   const ext = path.split(".").pop()?.toLowerCase() ?? "";
   if (ext && Object.hasOwn(MIME_MAP, ext)) return MIME_MAP[ext] as string;
   return fallback || "application/octet-stream";
 }
 
-/** Unpacks a ZIP archive's files into normalized SiteFile entries, skipping hidden/macOS metadata and stripping a single common root folder. */
+/** Unpacks a ZIP archive into normalized `SiteFile` entries via `fflate`, stripping `__MACOSX`, hidden files, and a single common root folder. */
 export async function readZip(bytes: Uint8Array): Promise<SiteFile[]> {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  let eocd = -1;
-  const minPos = Math.max(0, bytes.byteLength - 65557);
-  for (let i = bytes.byteLength - 22; i >= minPos; i--) {
-    if (view.getUint32(i, true) === EOCD_SIG) {
-      eocd = i;
-      break;
-    }
+  if (bytes.byteLength < 22) throw new Error("无法读取 ZIP 文件");
+  let unpacked: Record<string, Uint8Array>;
+  try {
+    unpacked = unzipSync(bytes);
+  } catch {
+    throw new Error("无法读取 ZIP 文件");
   }
-  if (eocd < 0) throw new Error("无法读取 ZIP 文件");
-  const count = view.getUint16(eocd + 10, true);
-  const cdOffset = view.getUint32(eocd + 16, true);
-  const dec = new TextDecoder();
   const raw: { name: string; bytes: Uint8Array }[] = [];
-  let pos = cdOffset;
-  for (let i = 0; i < count; i++) {
-    if (pos + 46 > bytes.byteLength || view.getUint32(pos, true) !== CD_SIG) throw new Error("ZIP 文件已损坏");
-    const method = view.getUint16(pos + 10, true);
-    const compSize = view.getUint32(pos + 20, true);
-    const nameLen = view.getUint16(pos + 28, true);
-    const extraLen = view.getUint16(pos + 30, true);
-    const commentLen = view.getUint16(pos + 32, true);
-    const lfhOffset = view.getUint32(pos + 42, true);
-    const name = dec.decode(bytes.subarray(pos + 46, pos + 46 + nameLen)).replace(/\\/g, "/");
-    pos += 46 + nameLen + extraLen + commentLen;
-    if (name.endsWith("/")) continue;
-    const parts = name.split("/").filter(Boolean);
+  for (const [rawName, data] of Object.entries(unpacked)) {
+    const normalized = rawName.replace(/\\/g, "/");
+    if (normalized.endsWith("/")) continue;
+    const parts = normalized.split("/").filter(Boolean);
     if (parts.length === 0 || parts[0] === "__MACOSX" || parts.some((p) => p.startsWith(".") || p === "..")) continue;
-    if (lfhOffset + 30 > bytes.byteLength || view.getUint32(lfhOffset, true) !== LFH_SIG) throw new Error("ZIP 文件已损坏");
-    const lfhNameLen = view.getUint16(lfhOffset + 26, true);
-    const lfhExtraLen = view.getUint16(lfhOffset + 28, true);
-    const dataStart = lfhOffset + 30 + lfhNameLen + lfhExtraLen;
-    const slice = bytes.subarray(dataStart, dataStart + compSize);
-    let data: Uint8Array;
-    if (method === 0) data = slice.slice();
-    else if (method === 8) data = await inflateRaw(slice);
-    else throw new Error("不支持此 ZIP 压缩格式，请使用标准 ZIP 压缩或直接选择文件夹");
     raw.push({ name: parts.join("/"), bytes: data });
   }
   const roots = new Set(raw.map((r) => (r.name.includes("/") ? r.name.split("/")[0] : "")));
@@ -97,6 +64,16 @@ export async function readZip(bytes: Uint8Array): Promise<SiteFile[]> {
     const path = `/${rel}`;
     return { path, bytes: r.bytes, type: guessMime(path) };
   });
+}
+
+/** Packs normalized `SiteFile` entries into a standard downloadable `.zip` archive via `fflate`. */
+export function writeZip(files: readonly SiteFile[]): Uint8Array {
+  const input: Record<string, Uint8Array> = {};
+  for (const f of files) {
+    const key = f.path.replace(/^\/+/, "");
+    if (key) input[key] = f.bytes;
+  }
+  return zipSync(input, { level: 6 });
 }
 
 function resolveRel(baseDir: string, rawRef: string): string | null {
@@ -114,50 +91,84 @@ function resolveRel(baseDir: string, rawRef: string): string | null {
   return `/${out.join("/")}`;
 }
 
-/** Assembles a self-contained HTML preview document from a list of SiteFiles, using temporary Blob URLs for sibling assets. */
-export function buildStaticPreview(list: readonly SiteFile[]): { readonly document: string; close(): void } {
+function rewriteCssUrls(css: string, baseDir: string, resolveBlob: (resolved: string) => string | undefined): string {
+  return css.replace(/url\(\s*(['"]?)([^)'"]+)\1\s*\)/gi, (full, q: string, target: string) => {
+    const resolved = resolveRel(baseDir, target);
+    const mapped = resolved ? resolveBlob(resolved) : undefined;
+    return mapped ? `url(${q}${mapped}${q})` : full;
+  });
+}
+
+/** Assembles a self-contained HTML preview document from `SiteFile` entries using `ultrahtml` AST rewriting and temporary Blob URLs. */
+export function buildStaticPreview(list: readonly SiteFile[], entryPath = "/index.html"): { readonly document: string; close(): void } {
   const byPath = new Map<string, SiteFile>();
   for (const f of list) byPath.set(f.path, f);
-  const index = byPath.get("/index.html");
-  if (!index) throw new Error("根目录需要 index.html");
+  const entry = byPath.get(entryPath) ?? byPath.get("/index.html");
+  if (!entry) throw new Error("根目录需要 index.html");
 
+  const entryDir = entry.path.slice(0, entry.path.lastIndexOf("/") + 1) || "/";
   const urls = new Map<string, string>();
   const allocated: string[] = [];
-  const blobUrl = (path: string, file: SiteFile): string => {
-    const existing = urls.get(path);
+
+  const blobForPath = (resolved: string): string | undefined => {
+    const file = byPath.get(resolved);
+    if (!file) return undefined;
+    const existing = urls.get(resolved);
     if (existing) return existing;
     let body: BlobPart = file.bytes as BlobPart;
-    if (/^text\/css/i.test(file.type) || /\.css$/i.test(path)) {
-      const dir = path.slice(0, path.lastIndexOf("/") + 1) || "/";
-      const css = new TextDecoder().decode(file.bytes).replace(/url\(\s*(['"]?)([^)'"]+)\1\s*\)/gi, (full, q: string, target: string) => {
-        const resolved = resolveRel(dir, target);
-        const found = resolved ? byPath.get(resolved) : undefined;
-        return found ? `url(${q}${blobUrl(resolved as string, found)}${q})` : full;
-      });
-      body = css;
+    if (/^text\/css/i.test(file.type) || /\.css$/i.test(resolved)) {
+      const dir = resolved.slice(0, resolved.lastIndexOf("/") + 1) || "/";
+      body = rewriteCssUrls(new TextDecoder().decode(file.bytes), dir, blobForPath);
     }
-    const url = URL.createObjectURL(new Blob([body], { type: guessMime(path, file.type) }));
-    urls.set(path, url);
+    const url = URL.createObjectURL(new Blob([body], { type: guessMime(resolved, file.type) }));
+    urls.set(resolved, url);
     allocated.push(url);
     return url;
   };
 
-  let html = new TextDecoder().decode(index.bytes);
-  html = html.replace(/\b(src|href|poster)=(['"])([^'"]+)\2/gi, (full, attr: string, q: string, target: string) => {
-    const resolved = resolveRel("/", target);
-    const found = resolved ? byPath.get(resolved) : undefined;
-    if (!found) return full;
-    if (/\.html?$/i.test(found.path) && attr.toLowerCase() === "href") return full;
-    return `${attr}=${q}${blobUrl(resolved as string, found)}${q}`;
-  });
-  html = html.replace(/url\(\s*(['"]?)([^)'"]+)\1\s*\)/gi, (full, q: string, target: string) => {
-    const resolved = resolveRel("/", target);
-    const found = resolved ? byPath.get(resolved) : undefined;
-    return found ? `url(${q}${blobUrl(resolved as string, found)}${q})` : full;
+  const rawHtml = new TextDecoder().decode(entry.bytes);
+  const ast = parse(rawHtml);
+  walkSync(ast, (node) => {
+    if (node.type !== ELEMENT_NODE) return;
+    const attrs = node.attributes;
+    for (const attr of ["src", "href", "poster"]) {
+      const val = attrs[attr];
+      if (typeof val !== "string") continue;
+      const resolved = resolveRel(entryDir, val);
+      if (!resolved) continue;
+      const found = byPath.get(resolved);
+      if (!found) continue;
+      if (/\.html?$/i.test(found.path) && attr === "href") continue;
+      const mapped = blobForPath(resolved);
+      if (mapped) attrs[attr] = mapped;
+    }
+    if (typeof attrs.srcset === "string") {
+      attrs.srcset = attrs.srcset
+        .split(",")
+        .map((part) => {
+          const tokens = part.trim().split(/\s+/);
+          const urlPart = tokens[0] ?? "";
+          const resolved = resolveRel(entryDir, urlPart);
+          const mapped = resolved ? blobForPath(resolved) : undefined;
+          if (!mapped) return part;
+          return [mapped, ...tokens.slice(1)].join(" ");
+        })
+        .join(", ");
+    }
+    if (typeof attrs.style === "string") {
+      attrs.style = rewriteCssUrls(attrs.style, entryDir, blobForPath);
+    }
+    if (node.name === "style" && Array.isArray(node.children)) {
+      for (const child of node.children) {
+        if (typeof child.value === "string") {
+          child.value = rewriteCssUrls(child.value, entryDir, blobForPath);
+        }
+      }
+    }
   });
 
   return {
-    document: html,
+    document: renderSync(ast),
     close() {
       for (const u of allocated) URL.revokeObjectURL(u);
       allocated.length = 0;

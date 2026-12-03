@@ -42,10 +42,15 @@ const EXHIBIT = {
 
 function modelOf(exhibits: readonly (typeof EXHIBIT)[] = [EXHIBIT]): { model: GardenModel; asked: unknown[][] } {
   const asked: unknown[][] = [];
-  const { face, drafts, garden: snapshot } = faceOf({ exhibits }, asked);
+  const { face, drafts, studios, garden: snapshot } = faceOf({ exhibits }, asked);
   const model = {
     ...face,
-    sources: { draft: drafts, garden: snapshot, guide: { getSnapshot: () => "", subscribe: () => () => {} } },
+    sources: {
+      draft: drafts,
+      studio: studios,
+      garden: snapshot,
+      guide: { getSnapshot: () => "", subscribe: () => () => {} },
+    },
     load: async () => {},
     keep: async () => data.PHOTO,
     startGuide: async () => {},

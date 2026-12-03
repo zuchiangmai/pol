@@ -8,7 +8,7 @@ import type { T } from "./face.ts";
 import { pageOf } from "./lib/blocks.ts";
 import { useDocument } from "./lib/dom.ts";
 import { Crumbs, Sign, type SiteCtx, SitePage, styleProps } from "./site.tsx";
-import { PLOT_SANDBOX } from "./upload.tsx";
+import { PLOT_SANDBOX } from "./studio.tsx";
 import "./read.css";
 import "./themes.css";
 

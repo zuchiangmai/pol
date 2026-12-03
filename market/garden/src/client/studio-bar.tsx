@@ -47,9 +47,9 @@ export function StudioBar({
         </a>
         <a
           className={`dr-mode-tab${mode === "web" ? " active" : ""}`}
-          href="/garden/upload"
+          href="/garden/studio"
           aria-current={mode === "web" ? "page" : undefined}
-          onClick={navTo("/garden/upload", "web")}
+          onClick={navTo("/garden/studio", "web")}
         >
           <span>{t("网页")}</span>
           {staticLive ? <span className="dr-live-dot" title={t("当前公开版本")} aria-hidden="true" /> : null}

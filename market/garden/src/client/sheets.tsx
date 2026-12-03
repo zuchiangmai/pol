@@ -2,7 +2,7 @@ import { clockOpts } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
 import { AlertDialog } from "@pol/ui-kit/alert-dialog";
 import { Sheet } from "@pol/ui-kit/sheet";
-import { Check, Copy, ExternalLink, Share2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Copy, ExternalLink, Share2, Star } from "lucide-react";
 import { createElement, type ReactNode, useEffect, useRef, useState } from "react";
 import type { Garden, Version } from "../model.ts";
 import type { Answer, Env, GardenFace, SheetAsk, SvgNode, T } from "./face.ts";
@@ -18,8 +18,7 @@ const stamp = (): string => {
 };
 const day = (ts: number): string => fmt.dateTime(ts, { year: "numeric", month: "numeric", day: "numeric", ...clockOpts() });
 
-/** The site's address: /@<name>; with no name yet, the person's DID. */
-export const addressOf = (g: Garden, plot = ""): string => `/@${g.handle || g.short}${plot ? `/${plot}` : ""}`;
+const addressOf = (g: Garden, plot = ""): string => `/@${g.handle || g.short}${plot ? `/${plot}` : ""}`;
 
 const MB = 1_048_576;
 export function formatSpace(used: number, quota: number): string {
@@ -90,6 +89,8 @@ export function Sheets({ open, env }: { readonly open: Open | null; readonly env
       );
     case "card":
       return <CardSheet env={env} mode={ask.mode ?? "publish"} done={done} />;
+    case "featured":
+      return <FeaturedSheet env={env} done={done} />;
     case "history":
       return <History env={env} done={done} />;
     case "export":
@@ -561,6 +562,115 @@ function AskVideo({ env, done }: Common): ReactNode {
           </button>
         </div>
       </form>
+    </Paper>
+  );
+}
+
+function FeaturedSheet({ env, done }: Common): ReactNode {
+  const { face, g, t, toast } = env;
+  const [picked, setPicked] = useState<string[]>(() => [...g.featuredHandles]);
+  const [saving, setSaving] = useState(false);
+
+  const toggle = (handle: string): void => {
+    const lower = handle.toLowerCase();
+    setPicked((cur) => (cur.includes(lower) ? cur.filter((x) => x !== lower) : [...cur, lower]));
+  };
+
+  const move = (idx: number, dir: -1 | 1): void => {
+    setPicked((cur) => {
+      const target = idx + dir;
+      if (target < 0 || target >= cur.length) return cur;
+      const copy = [...cur];
+      const item = copy[idx];
+      const other = copy[target];
+      if (item === undefined || other === undefined) return cur;
+      copy[idx] = other;
+      copy[target] = item;
+      return copy;
+    });
+  };
+
+  const save = async (): Promise<void> => {
+    setSaving(true);
+    try {
+      await face.setFeatured(picked);
+      toast(t("已更新精选花园排位"));
+      done(true);
+    } catch (err) {
+      toast(said(err), true);
+      setSaving(false);
+    }
+  };
+
+  const orderedExhibits = [...g.exhibits].sort((a, b) => {
+    const ia = picked.indexOf(a.handle.toLowerCase());
+    const ib = picked.indexOf(b.handle.toLowerCase());
+    if (ia >= 0 && ib >= 0) return ia - ib;
+    if (ia >= 0) return -1;
+    if (ib >= 0) return 1;
+    return b.at - a.at;
+  });
+
+  return (
+    <Paper title={t("精选花园排位")} done={done}>
+      <div className="dr-form-sheet">
+        <p className="gs-sec-hint">{t("勾选的个人花园将排在展厅前列，并展示「精选」标识。")}</p>
+        <div style={{ display: "flex", flexDirection: "column", gap: "8px", maxHeight: "340px", overflowY: "auto" }}>
+          {orderedExhibits.map((ex) => {
+            const lower = ex.handle.toLowerCase();
+            const idx = picked.indexOf(lower);
+            const isFeat = idx >= 0;
+            return (
+              <div key={ex.owner} className="gs-mod-card">
+                <div className="gs-mod-top">
+                  <div>
+                    <strong className="gs-mod-title">{ex.name}</strong>
+                    <span className="gs-mod-sub" style={{ marginLeft: "6px" }}>
+                      @{ex.handle}
+                    </span>
+                  </div>
+                  <div className="gs-chip-row">
+                    {isFeat ? (
+                      <>
+                        <button
+                          type="button"
+                          className="gs-mini-btn"
+                          aria-label={t("上移")}
+                          disabled={idx === 0}
+                          onClick={() => move(idx, -1)}
+                        >
+                          <ArrowUp size={12} aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          className="gs-mini-btn"
+                          aria-label={t("下移")}
+                          disabled={idx === picked.length - 1}
+                          onClick={() => move(idx, 1)}
+                        >
+                          <ArrowDown size={12} aria-hidden="true" />
+                        </button>
+                      </>
+                    ) : null}
+                    <button type="button" className={`gs-mini-btn${isFeat ? " on" : ""}`} onClick={() => toggle(ex.handle)}>
+                      <Star size={11} aria-hidden="true" />
+                      <span>{isFeat ? t("精选") : t("设为精选")}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        <div className="dr-form-actions">
+          <button type="button" className="dr-btn" onClick={() => done(null)}>
+            {t("取消")}
+          </button>
+          <button type="button" className="dr-pub-btn" disabled={saving} onClick={() => void save()}>
+            {saving ? t("保存中…") : t("保存精选")}
+          </button>
+        </div>
+      </div>
     </Paper>
   );
 }
