@@ -53,82 +53,11 @@ async function pool<T, U>(list: readonly T[], fn: (x: T) => Promise<U>, n = 6): 
   return out;
 }
 
-export function FollowGroupsCard(props: SolaProps & Here): ReactNode {
-  const { c, useLayer, useCity, upcoming, toast, t } = props;
-  const [run, busy] = useRun(toast);
-  const closed = useCity((x) => x.closed !== undefined);
-  const [following, setFollowing] = useState(false);
-  const follows = useLayer((l) => (here(l, c.id) ? l.follows : []));
-  const events = useLayer((l) => l.events);
-  const [got, setGot] = useState<Got>({});
-  const key = follows.map((f) => `${f.group.id}:${f.tags.join(",")}`).join(" ");
-  const followsRef = useRef(follows);
-  followsRef.current = follows;
-  useEffect(() => {
-    void key;
-    let live = true;
-    for (const f of followsRef.current)
-      upcoming(f.group.id, f.tags).then(
-        (list) => {
-          if (live) setGot((g) => ({ ...g, [f.group.id]: list }));
-        },
-        () => {
-          if (live) setGot((g) => ({ ...g, [f.group.id]: null }));
-        },
-      );
-    return () => {
-      live = false;
-    };
-  }, [key, upcoming]);
-  const mine = useMemo(() => [...events.values()].filter((e) => e.polis === c.id), [events, c.id]);
-  return (
-    <>
-      <section className="cu-card sl-em-card" data-sola-embassy="follows">
-        <h3>
-          {t("已订阅的组")}
-          <span className="grow" />
-          {closed ? null : (
-            <button type="button" className="cu-b sm" onClick={() => setFollowing(true)}>
-              {t("订阅")}
-            </button>
-          )}
-        </h3>
-        {follows.length ? (
-          <ul className="cu-rows">
-            {follows.map((f) => (
-              <FollowRow
-                key={f.group.id}
-                {...props}
-                f={f}
-                busy={busy}
-                run={run}
-                got={got[f.group.id]}
-                n={mine.filter((e) => e.src?.gid === f.group.id).length}
-              />
-            ))}
-          </ul>
-        ) : (
-          <p className="cu-quiet">{t("尚未订阅组")}</p>
-        )}
-      </section>
-      {following ? (
-        <FollowSheet
-          c={c}
-          searchGroups={props.searchGroups}
-          follow={props.follow}
-          toast={toast}
-          onClose={() => setFollowing(false)}
-          t={t}
-        />
-      ) : null}
-    </>
-  );
-}
-
 export function Pull(props: SolaPageProps & Here): ReactNode {
   const { c, useLayer, useNow, useCity, upcoming, peek, follow2, ours, toast, t } = props;
   const [run, busy] = useRun(toast);
   const closed = useCity((x) => x.closed !== undefined);
+  const [following, setFollowing] = useState(false);
   const follows = useLayer((l) => (here(l, c.id) ? l.follows : []));
   const skips = useLayer((l) => (here(l, c.id) ? l.skips : new Set<string>()));
   const events = useLayer((l) => l.events);
@@ -210,7 +139,47 @@ export function Pull(props: SolaPageProps & Here): ReactNode {
           </button>
         </div>
       ) : null}
-      <Cal {...props} follows={follows} got={got} ctx={ctx} run={run} busy={busy} />
+      <div className="sl-pull">
+        <section className="cu-card">
+          <h3>
+            {t("已订阅的组")}
+            <span className="grow" />
+            {closed ? null : (
+              <button type="button" className="cu-b sm" onClick={() => setFollowing(true)}>
+                {t("订阅")}
+              </button>
+            )}
+          </h3>
+          {follows.length ? (
+            <ul className="cu-rows">
+              {follows.map((f) => (
+                <FollowRow
+                  key={f.group.id}
+                  {...props}
+                  f={f}
+                  busy={busy}
+                  run={run}
+                  got={got[f.group.id]}
+                  n={mine.filter((e) => e.src?.gid === f.group.id).length}
+                />
+              ))}
+            </ul>
+          ) : (
+            <p className="cu-quiet">{t("尚未订阅组")}</p>
+          )}
+        </section>
+        <Cal {...props} follows={follows} got={got} ctx={ctx} run={run} busy={busy} />
+      </div>
+      {following ? (
+        <FollowSheet
+          c={c}
+          searchGroups={props.searchGroups}
+          follow={props.follow}
+          toast={toast}
+          onClose={() => setFollowing(false)}
+          t={t}
+        />
+      ) : null}
     </>
   );
 }

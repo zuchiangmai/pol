@@ -8,7 +8,7 @@ import { EmbassyChannels } from "./embassy.tsx";
 import type { Names, SolaFace } from "./face.ts";
 import { event, reader } from "./lib/remote.ts";
 import { SolaPage } from "./page.tsx";
-import { NewLine, ReviewRows, RowTag, TodayRows } from "./parts.tsx";
+import { NewLine, PlaceVenue, ReviewRows, RowTag, TodayRows } from "./parts.tsx";
 import { EventOut, EventPromote } from "./promote.tsx";
 import { Section } from "./section.tsx";
 import { solaStore } from "./store.ts";
@@ -112,6 +112,9 @@ export function apply(ctx: Context): void {
   );
   ctx.slots.inject("curate.row", () =>
     ctx.slots.register({ name: "curate.row", id: "sola", order: 0, locale: "sola", inject: () => face }, RowTag),
+  );
+  ctx.slots.inject("curate.place", () =>
+    ctx.slots.register({ name: "curate.place", id: "sola", order: 0, locale: "sola", inject: () => face }, PlaceVenue),
   );
   ctx.slots.inject("curate.section", () =>
     ctx.slots.register({ name: "curate.section", id: "sola", order: 0, locale: "sola", store: sectionStore, inject: () => face }, Section),

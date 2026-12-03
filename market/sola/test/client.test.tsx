@@ -124,6 +124,7 @@ const PLACES = [
   "events.new",
   "curate.review",
   "curate.row",
+  "curate.place",
   "curate.section",
   "embassy.today",
   "embassy.channels",
