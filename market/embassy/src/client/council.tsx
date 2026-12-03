@@ -1,11 +1,10 @@
 import { fmt } from "@pol/ui/helpers";
-import { Switch } from "@pol/ui-kit/switch";
 import { Unsent } from "@pol/ui-kit/unsent";
-import { type ReactNode, useEffect, useMemo, useRef } from "react";
+import { type ReactNode, useMemo } from "react";
 import type { Embassy, EmbassyCity } from "../model.ts";
 import { type Desk, personSegment, type T } from "./face.ts";
 import { APPROVE_DAYS, motionsOf, need, stewardsOf } from "./lib/polis.ts";
-import { APP_KEYS, Card, CITY_SVC, daysLeft, Face, Head, Ico, KEYS, keyMark, logText, motionTitle, SOCIAL_NAMES, when } from "./parts.tsx";
+import { Card, daysLeft, Face, Head, Ico, logText, motionTitle, SOCIAL_NAMES, when } from "./parts.tsx";
 import { Facts } from "./sheets.tsx";
 import { undecided } from "./work.tsx";
 
@@ -191,107 +190,10 @@ export function Coords({ desk }: { readonly desk: Desk }): ReactNode {
   );
 }
 
-const TONE: Readonly<Record<string, string>> = { ok: " on", low: " warn", empty: " seal", invalid: " seal" };
-const NO_APPS: NonNullable<Embassy["apps"]> = {};
-
-function KeysCard({ desk, keyed }: { readonly desk: Desk; readonly keyed: boolean }): ReactNode {
-  const { t, run, open, props, closed } = desk;
-  const held = props.useEmbassy((s) => s.keys);
-  const apps = props.useEmbassy((s) => s.apps ?? NO_APPS);
-  const probing = props.useProbing((p) => p);
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (keyed) box.current?.scrollIntoView({ block: "start" });
-  }, [keyed]);
-  return (
-    <div ref={box}>
-      <Card title={t("API 密钥")}>
-        <ul className="em-rows em-keys">
-          {Object.entries(KEYS(t))
-            .filter(([k]) => k in held)
-            .map(([k, [name, use]]) => {
-              const x = held[k];
-              const on = !!x && x.state !== "missing";
-              const st = on && x ? x.state : "";
-              const busy = probing.has(k);
-              const from = on && x ? (x.from === "city" ? t("本城密钥") : x.from === "host" ? t("主机密钥") : "") : "";
-              const bal =
-                on && x?.balance
-                  ? t("余额 {amount}", {
-                      amount: x.currency ? `${x.currency} ${x.balance}` : x.balance,
-                      $note: "API 密钥所在账户的余额，带币种",
-                    })
-                  : "";
-              const checked = on && x?.at ? t("检测于 {time}", { time: fmt.stamp(x.at), $note: "time 是月、日、时、分" }) : "";
-              const facts = [from, x?.model ?? "", bal, checked].filter(Boolean).join(SEP);
-              return (
-                <li key={k} data-key={k}>
-                  <span className="grow">
-                    <b>{name}</b>
-                    <span className="m">{use}</span>
-                    {facts ? (
-                      <span className="m em-key-facts" data-facts>
-                        {facts}
-                      </span>
-                    ) : null}
-                  </span>
-                  <span className={`em-tag${on ? TONE[st] || (st ? "" : " on") : ""}`} data-state={on ? st || "on" : "off"}>
-                    {!on ? t("未配置", { $ctx: "钥匙的状态" }) : st ? keyMark(t, st) : t("已配置", { $ctx: "钥匙的状态" })}
-                  </span>
-                  {on ? (
-                    <button type="button" className="em-b sm ghost" disabled={busy} data-probe onClick={run(() => props.probeKey(k))}>
-                      {busy
-                        ? t("检测中", { $ctx: "按钮：服务器正在检测这把 API 密钥" })
-                        : t("检测", { $ctx: "按钮：让服务器当场检测这把 API 密钥能不能用、余额多少" })}
-                    </button>
-                  ) : null}
-                  {closed ? null : (
-                    <button type="button" className="em-b sm" onClick={() => open({ kind: "key", key: k })}>
-                      {on ? t("更换", { $ctx: "按钮：换一把钥匙" }) : t("配置", { $ctx: "按钮：配上钥匙" })}
-                    </button>
-                  )}
-                </li>
-              );
-            })}
-          {Object.entries(APP_KEYS(t))
-            .filter(([p]) => p in apps)
-            .map(([p, [name, use]]) => {
-              const parts = apps[p] ?? [];
-              const on = parts.length > 0 && parts.every((k) => k.set);
-              const from = parts.some((k) => k.from === "city") ? t("本城密钥") : parts.some((k) => k.from === "host") ? t("主机密钥") : "";
-              return (
-                <li key={p} data-app={p}>
-                  <span className="grow">
-                    <b>{name}</b>
-                    <span className="m">{use}</span>
-                    {on && from ? (
-                      <span className="m em-key-facts" data-facts>
-                        {from}
-                      </span>
-                    ) : null}
-                  </span>
-                  <span className={`em-tag${on ? " on" : ""}`} data-state={on ? "on" : "off"}>
-                    {on ? t("已配置", { $ctx: "钥匙的状态" }) : t("未配置", { $ctx: "钥匙的状态" })}
-                  </span>
-                  {closed ? null : (
-                    <button type="button" className="em-b sm" onClick={() => open({ kind: "app", key: p })}>
-                      {on ? t("更换", { $ctx: "按钮：换一把钥匙" }) : t("配置", { $ctx: "按钮：配上钥匙" })}
-                    </button>
-                  )}
-                </li>
-              );
-            })}
-        </ul>
-      </Card>
-    </div>
-  );
-}
-
-const NO_SWITCHES: NonNullable<Embassy["switches"]> = [];
 const NO_SOCIAL_ACCOUNTS: NonNullable<Embassy["socialAccounts"]> = [];
 const NO_SOCIAL_GRANTS: NonNullable<Embassy["socialGrants"]> = [];
 
-function SocialAccountsCard({ desk }: { readonly desk: Desk }): ReactNode {
+export function SocialAccountsCard({ desk }: { readonly desk: Desk }): ReactNode {
   const { t, names, open, props, closed } = desk;
   const accounts = props.useEmbassy((s) => s.socialAccounts ?? NO_SOCIAL_ACCOUNTS);
   const grants = props.useEmbassy((s) => s.socialGrants ?? NO_SOCIAL_GRANTS);
@@ -370,87 +272,6 @@ function SocialAccountsCard({ desk }: { readonly desk: Desk }): ReactNode {
         )}
       </Card>
     </div>
-  );
-}
-
-function ServicesCard({ desk }: { readonly desk: Desk }): ReactNode {
-  const { t, run, open, props, closed } = desk;
-  const active = props.useEmbassy((s) => s.services ?? []);
-  const switches = props.useEmbassy((s) => s.switches ?? NO_SWITCHES);
-  const busy = props.useSwitching((p) => p);
-  const known = CITY_SVC(t);
-  const rows: readonly (readonly [string, string, string, string])[] = [
-    ...known,
-    ...switches.filter((w) => !known.some(([id]) => id === w.id)).map((w) => [w.id, w.id, "", ""] as const),
-  ];
-  const offered = new Map(switches.map((w) => [w.id, w]));
-  const isOn = (id: string): boolean => offered.get(id)?.on ?? active.includes(id);
-  return (
-    <Card title={t("主机服务")} right={<span className="em-cnt">{`${rows.filter(([id]) => isOn(id)).length} / ${rows.length}`}</span>}>
-      <ul className="em-rows em-svcs">
-        {rows.map(([id, name, use]) => {
-          const on = isOn(id);
-          const own = offered.get(id);
-          return (
-            <li key={id} data-svc={id} className={on || own ? "" : "done"}>
-              <span className="grow">
-                <b>{name}</b>
-                {use ? <span className="m">{use}</span> : null}
-                {own ? null : (
-                  <span className="m em-key-facts" data-fixed="">
-                    {t("由服务器运营者决定", { $ctx: "主机服务的一行：这项服务开不开由运营服务器的人在配置里定，协调者不能开关" })}
-                  </span>
-                )}
-              </span>
-              {own && !closed ? (
-                <Switch
-                  checked={on}
-                  disabled={busy.has(id)}
-                  aria-label={name}
-                  data-switch={id}
-                  onCheckedChange={(next) => (next ? void run(() => props.setService(id, true))() : open({ kind: "service", id }))}
-                />
-              ) : (
-                <span className={`em-tag${on ? " on" : ""}`}>{on ? t("已启用") : t("未启用")}</span>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-    </Card>
-  );
-}
-
-export function Foundations({ desk, keyed }: { readonly desk: Desk; readonly keyed: boolean }): ReactNode {
-  const { t, props } = desk;
-  const some = props.useEmbassy((s) => Object.keys(s.keys).length > 0 || Object.keys(s.apps ?? {}).length > 0);
-  const showSocial = props.useEmbassy((s) => {
-    const sw = (s.switches ?? NO_SWITCHES).find((w) => w.id === "social");
-    const on = sw ? sw.on : (s.services ?? []).includes("social");
-    return on || (s.socialAccounts?.length ?? 0) > 0 || (s.socialGrants?.length ?? 0) > 0;
-  });
-  return (
-    <>
-      <Head
-        title={t("服务与密钥", { $ctx: "大使馆的一区：本城主机上的 AI、转写服务和它们的密钥" })}
-        sub={<span className="em-tag light">{t("一位协调者即可")}</span>}
-      />
-      <div className="em-set">
-        <div className="em-stack">
-          {some ? (
-            <KeysCard desk={desk} keyed={keyed} />
-          ) : (
-            <Card title={t("API 密钥")}>
-              <p className="em-quiet">{t("本城的主机没有运行需要密钥的服务。")}</p>
-            </Card>
-          )}
-        </div>
-        <div className="em-stack">
-          <ServicesCard desk={desk} />
-          {showSocial ? <SocialAccountsCard desk={desk} /> : null}
-        </div>
-      </div>
-    </>
   );
 }
 

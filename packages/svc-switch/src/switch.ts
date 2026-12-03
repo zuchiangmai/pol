@@ -65,6 +65,7 @@ export function offerProblem(loader: PolLoader, id: string): string | undefined 
   }
   if ((REQUIRED.host as readonly string[]).includes(id)) return `offer names ${id}, a row the host stands on`;
   if (entry.options.name === "@pol/svc-switch") return `offer names ${id}, the switch itself`;
+  if (entry.options.name === "@pol/svc-config") return `offer names ${id}, the city config control plane`;
   return undefined;
 }
 

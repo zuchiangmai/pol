@@ -23,7 +23,7 @@ const offline: Layer = {
   ],
 };
 
-const fetched = vi.fn(() => Promise.reject(new TypeError("Failed to fetch")));
+const fetched = vi.fn<typeof fetch>(() => Promise.reject(new TypeError("Failed to fetch")));
 
 beforeEach(async () => {
   vi.stubGlobal("fetch", fetched);
@@ -152,4 +152,67 @@ test("unloading the plugin takes its model away", async () => {
   await vi.waitFor(() => expect(app.ctx.get("model.services")).toBeUndefined());
   await app.loader.update("app-services", { disabled: false });
   await vi.waitFor(() => expect(app.ctx.get("model.services")).toBeDefined());
+});
+
+test("personal BYOK / Ollama AI source offers svc.ai offline with host-scoped key and overrides city default (Own > City)", async () => {
+  const seen: { url: string; auth: string | null; body: string }[] = [];
+  fetched.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const headers = new Headers(init?.headers);
+    seen.push({
+      url: String(input),
+      auth: headers.get("authorization"),
+      body: String(init?.body ?? ""),
+    });
+    return new Response(
+      JSON.stringify({
+        model: "qwen3:8b",
+        choices: [{ message: { content: "local answer" }, finish_reason: "stop" }],
+        usage: { total_tokens: 18 },
+      }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+  });
+
+  await app.ctx.plugin({
+    name: "city-ai-stub",
+    inject: ["services"],
+    apply(ctx: Context) {
+      ctx.services.offer("ai", {
+        id: "city",
+        kind: "city",
+        label: "city-host",
+        bridge: { name: "ai", spec: undefined as never, description: undefined, call: async () => ({ text: "city" }) },
+      });
+    },
+  });
+  await app.ctx.get("services")?.settled();
+  expect(table().rows.find((r) => r.name === "ai")?.active).toBe("city");
+
+  await model().configurePersonalAi?.({
+    label: "本机 Ollama",
+    baseUrl: "http://127.0.0.1:11434/v1",
+    model: "qwen3:8b",
+    key: "sk-local-only",
+    activate: true,
+  });
+
+  expect(table().personalAi).toEqual({
+    label: "本机 Ollama",
+    baseUrl: "http://127.0.0.1:11434/v1",
+    model: "qwen3:8b",
+    hasKey: true,
+  });
+  expect(table().rows.find((r) => r.name === "ai")?.active).toBe("personal-ai");
+  expect(JSON.stringify(table())).not.toContain("sk-local-only");
+
+  const ai = app.ctx.get("svc.ai") as { call(name: string, input: Record<string, unknown>): Promise<Record<string, unknown>> };
+  const out = await ai.call("chat", { messages: [{ role: "user", content: "hello" }] });
+  expect(out).toMatchObject({ text: "local answer", model: "qwen3:8b", tokens: 18, cut: false });
+  expect(seen).toHaveLength(1);
+  expect(seen[0]?.url).toBe("http://127.0.0.1:11434/v1/chat/completions");
+  expect(seen[0]?.auth).toBe("Bearer sk-local-only");
+
+  await model().clearPersonalAi?.();
+  expect(table().personalAi).toBeUndefined();
+  expect(table().rows.find((r) => r.name === "ai")?.active).toBe("city");
 });

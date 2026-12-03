@@ -176,3 +176,39 @@ test("importing text with zero valid variables keeps the Sheet open with an inli
   expect(calls).toEqual(["import # comment only"]);
   expect(document.querySelector(".ui-sheet .ui-sheet-error")?.textContent).toBe("没有识别到有效的环境变量，请按 KEY=VALUE 格式填写");
 });
+
+test("personal AI BYOK sheet saves device-local endpoint and shows domain badges", async () => {
+  const calls: string[] = [];
+  const box = document.createElement("div");
+  document.body.append(box);
+  const root = createRoot(box);
+  roots.push(root);
+  const kit = standardKit({
+    useCity: hookOf({ did: "did:zu:zutest", name: "zutest", loaded: true, resident: true, roles: [] }),
+    toast: () => {},
+  });
+  act(() =>
+    root.render(
+      <ServicesSection
+        {...kit}
+        {...PANE}
+        useServices={hookOf(cell(TABLE))}
+        choose={async () => {}}
+        setKey={async () => {}}
+        deleteKey={async () => {}}
+        importEnv={async () => 0}
+        configurePersonalAi={async (input) => void calls.push(JSON.stringify(input))}
+        clearPersonalAi={async () => void calls.push("clear")}
+        t={domain("pol-services")}
+      />,
+    ),
+  );
+  expect([...box.querySelectorAll(".sv-cat-pill")].map((n) => n.textContent)).toEqual(["语音与音频", "AI 与推理", "搜索与网页"]);
+  act(() => (box.querySelector("[data-personal-ai]") as HTMLButtonElement).click());
+  const sheet = document.querySelector(".ui-sheet") as HTMLElement;
+  expect(sheet.querySelector(".ui-sheet-title")?.textContent).toBe("个人或本机 AI 来源");
+  const form = sheet.querySelector("form") as HTMLFormElement;
+  await act(async () => form.requestSubmit());
+  expect(calls).toHaveLength(1);
+  expect(calls[0]).toContain("http://127.0.0.1:11434/v1");
+});

@@ -1,5 +1,6 @@
 import type { Source } from "@pol/app-kit/source";
 import type { SocialGrantRole, SocialPlatform } from "@pol/contract/svc/social";
+import type { CityRoutes, ModelTarget } from "@pol/svc-kit/catalog";
 
 export type { SocialPlatform };
 
@@ -229,6 +230,66 @@ interface EmbassySocialGrantIn {
   readonly roles: readonly SocialGrantRole[];
 }
 
+interface EmbassyProviderField {
+  readonly name: string;
+  readonly label: string;
+  readonly envName: string;
+  readonly set: boolean;
+  readonly from: "city" | "host" | "";
+}
+
+/** Unified provider entry in Embassy's categorized third-party service hub. */
+export interface EmbassyProvider {
+  readonly id: string;
+  readonly label: string;
+  readonly category: string;
+  readonly summary: string;
+  readonly custom: boolean;
+  readonly baseUrl?: string;
+  readonly status: "ok" | "missing" | "invalid" | "empty" | "unknown" | "unreachable";
+  readonly from: "city" | "host" | "";
+  readonly at: number;
+  readonly balance?: string;
+  readonly currency?: string;
+  readonly fields: readonly EmbassyProviderField[];
+  readonly powers: readonly string[];
+}
+
+interface EmbassyResolvedRoutes {
+  readonly aiMain: readonly ModelTarget[];
+  readonly aiFast: readonly ModelTarget[];
+  readonly aiVision: readonly ModelTarget[];
+  readonly art: readonly ModelTarget[];
+  readonly stt: readonly ModelTarget[];
+}
+
+/** Full coordinator control-plane state returned by `svc.config`. */
+export interface EmbassyConfigState {
+  readonly providers: readonly EmbassyProvider[];
+  readonly routes: CityRoutes;
+  readonly resolved: EmbassyResolvedRoutes;
+}
+
+/** Partial routing update submitted by a coordinator from Embassy's Capabilities & Routing page. */
+export interface EmbassyRoutesUpdate {
+  readonly aiMain?: ModelTarget;
+  readonly aiFallbacks?: readonly ModelTarget[];
+  readonly aiFast?: ModelTarget;
+  readonly clearAiFast?: boolean;
+  readonly aiVision?: ModelTarget;
+  readonly clearAiVision?: boolean;
+  readonly art?: ModelTarget;
+  readonly stt?: ModelTarget;
+}
+
+interface EmbassyCustomProviderInput {
+  readonly id: string;
+  readonly label: string;
+  readonly baseUrl: string;
+  readonly models: readonly string[];
+  readonly key?: string;
+}
+
 /** 大使馆 as the app last read it from the records on this device. A part that did not change keeps its reference. */
 export interface Embassy {
   /** The person on this device; empty while no identity is unlocked. */
@@ -265,6 +326,8 @@ export interface Embassy {
   readonly socialAccounts?: readonly EmbassySocialAccount[];
   /** Active organization social account grants signed by coordinators (`social/grant`); optional on older bundles. */
   readonly socialGrants?: readonly EmbassySocialGrant[];
+  /** Unified categorized provider standings and multi-model routing state (`svc.config`); optional on older hosts. */
+  readonly config?: EmbassyConfigState;
 }
 
 interface Opened {
@@ -321,6 +384,16 @@ export interface EmbassyModel {
   disconnectSocialAccount(platform: SocialPlatform, account: string): Promise<void>;
   /** Signs or clears a `social/grant` record authorizing roles and members to post from a city social account. */
   setSocialGrant(input: EmbassySocialGrantIn): Promise<void>;
+  /** Sets or clears credentials for any built-in or custom third-party provider via `svc.config`. */
+  setProviderCredentials?(provider: string, values: Readonly<Record<string, string>>): Promise<void>;
+  /** Probes one provider's key health and balance via `svc.config`. */
+  probeProvider?(provider: string): Promise<void>;
+  /** Updates the city's multi-model capability routing slots and fallback chain. */
+  setRoutes?(input: EmbassyRoutesUpdate): Promise<void>;
+  /** Adds or updates a custom OpenAI-compatible provider endpoint and optional key. */
+  saveCustomProvider?(input: EmbassyCustomProviderInput): Promise<void>;
+  /** Removes a custom provider endpoint and clears its key. */
+  removeCustomProvider?(id: string): Promise<void>;
 
   /** Declines a join, with a reason. */
   decline(join: EmbassyRecord, why: string): Promise<never>;

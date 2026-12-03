@@ -13,6 +13,7 @@
     "@pol/host": "*",
     "@pol/svc-ai": "*",
     "@pol/svc-art": "*",
+    "@pol/svc-config": "*",
     "@pol/svc-echo": "*",
     "@pol/svc-geo": "*",
     "@pol/svc-link": "*",

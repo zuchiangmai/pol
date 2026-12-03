@@ -8,6 +8,7 @@ import {
   asFailure,
   asObject,
   bearerProber,
+  CityServiceHub,
   int,
   isWho,
   type KeyState,
@@ -180,6 +181,8 @@ export interface AiOptions {
   city: string;
   keys: KeyState;
   completer: Completer;
+  /** Optional multi-provider router backing `chat` when configured via `@pol/svc-config`. */
+  hub?: CityServiceHub;
   /** Where the uses are counted on disk, so a quota holds across a restart (usage.ts); in memory only without one. */
   usage?: UsageBook;
   /** Whether the asker is `who` in the city. */
@@ -219,10 +222,11 @@ export function messagesOf(input: ValueMap, config: Config): ChatMessage[] {
 
 /** The ai service as a provider for zu-svc. */
 export function aiProvider(opts: AiOptions): Provider {
-  const { config, city, keys, completer, is } = opts;
+  const { config, city, keys, completer, hub, is } = opts;
   const now = opts.now ?? Date.now;
   const day = new Allowance(86_400_000, now, opts.usage && { book: opts.usage, name: "day" });
   const running = new Running(config.running);
+  const useHub = (): boolean => hub !== undefined && hub.aiChain("main").length > 0;
   return provider(
     description,
     {
@@ -237,7 +241,8 @@ export function aiProvider(opts: AiOptions): Provider {
         ...(opts.noted ? { noted: opts.noted } : {}),
       }),
       async chat(input, ctx) {
-        const key = keys.need(completer.provider);
+        const routed = useHub();
+        const key = routed ? "" : keys.need(completer.provider);
         const asker = ctx.asker ?? "";
         const messages = messagesOf(input, config);
         const max = input.max === undefined ? config.defaultTokens : Number(input.max);
@@ -245,19 +250,31 @@ export function aiProvider(opts: AiOptions): Provider {
         const tools = Array.isArray(input.tools) ? asArray(plain(input.tools)) : undefined;
         return running.run(asker, async () => {
           day.take([`p:${asker}`, config.perDay], ["city", config.cityPerDay]);
+          const user = createHash("sha256").update(`${city}${asker}`).digest("hex").slice(0, 16);
           try {
-            const answer = await completer.chat(
-              {
-                messages,
-                json: input.json === true,
-                maxTokens: max,
-                think: input.think === true,
-                ...(tools ? { tools } : {}),
-                user: createHash("sha256").update(`${city}${asker}`).digest("hex").slice(0, 16),
-              },
-              key,
-            );
-            keys.worked();
+            const answer =
+              routed && hub
+                ? await hub.chat({
+                    messages,
+                    slot: "main",
+                    json: input.json === true,
+                    maxTokens: max,
+                    think: input.think === true,
+                    ...(tools ? { tools } : {}),
+                    user,
+                  })
+                : await completer.chat(
+                    {
+                      messages,
+                      json: input.json === true,
+                      maxTokens: max,
+                      think: input.think === true,
+                      ...(tools ? { tools } : {}),
+                      user,
+                    },
+                    key,
+                  );
+            if (!routed) keys.worked();
             return {
               text: answer.text,
               model: answer.model,
@@ -266,26 +283,29 @@ export function aiProvider(opts: AiOptions): Provider {
               ...(answer.calls ? { calls: answer.calls as ValueMap[] } : {}),
             };
           } catch (err) {
-            throw asFailure(err, keys);
+            throw asFailure(err, routed ? undefined : keys);
           }
         });
       },
     },
-    (asker) => (keys.key === undefined ? is(asker, "coordinator") : is(asker, config.who)),
+    (asker) => (keys.key === undefined && !useHub() ? is(asker, "coordinator") : is(asker, config.who)),
     keyWards(is),
   );
 }
 
 export function apply(ctx: Context, config: Config): void {
   const city = operatedCity(ctx, name);
+  const root = ctx.records.storage.root;
   const { keys, store, probe } = watchKey(ctx, name, {
     keyEnv: config.keyEnv,
     probeMs: config.probeMs,
     prober: deepseekProber(config.base),
-    root: ctx.records.storage.root,
+    root,
     city,
   });
-  const usage = usageBook(ctx.records.storage.root, city, name);
+  const hub = new CityServiceHub({ root, city, timeoutMs: config.timeoutMs });
+  hub.bindContext(ctx);
+  const usage = usageBook(root, city, name);
   ctx.effect(() => () => usage.close(), "ai usage");
   ctx.svc.provide(
     city,
@@ -293,6 +313,7 @@ export function apply(ctx: Context, config: Config): void {
       config,
       city,
       keys,
+      hub,
       usage,
       completer: deepseek(config.base, config.model, config.timeoutMs),
       is: (asker, who) => isWho(ctx, city, asker, who),

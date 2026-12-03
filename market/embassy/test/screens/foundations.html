@@ -145,8 +145,23 @@
 </a>
 </div>
 <div class="em-group">
-<p class="em-group-t">主机</p>
-<a aria-current="page" class="on" data-replace="" href="/embassy/foundations">
+<p class="em-group-t">配置</p>
+<a aria-current="page" class="on" data-replace="" href="/embassy/capabilities">
+<span style="display: contents;">
+<svg aria-hidden="true" fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;" viewBox="0 0 24 24" width="20">
+<path d="M4 7h10M18 7h2M4 12h4M12 12h8M4 17h8M16 17h4">
+</path>
+<circle cx="16" cy="7" r="2">
+</circle>
+<circle cx="10" cy="12" r="2">
+</circle>
+<circle cx="14" cy="17" r="2">
+</circle>
+</svg>
+</span>
+<span class="grow">能力与路由</span>
+</a>
+<a class="" data-replace="" href="/embassy/providers">
 <span style="display: contents;">
 <svg aria-hidden="true" fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;" viewBox="0 0 24 24" width="20">
 <circle cx="8" cy="15" r="4">
@@ -155,7 +170,18 @@
 </path>
 </svg>
 </span>
-<span class="grow">服务与密钥</span>
+<span class="grow">第三方服务</span>
+</a>
+<a class="" data-replace="" href="/embassy/channels">
+<span style="display: contents;">
+<svg aria-hidden="true" fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;" viewBox="0 0 24 24" width="20">
+<circle cx="12" cy="12" r="8.5">
+</circle>
+<path d="M3.5 12h17M12 3.5c2.5 2.4 3.6 5.2 3.6 8.5s-1.1 6.1-3.6 8.5c-2.5-2.4-3.6-5.2-3.6-8.5s1.1-6.1 3.6-8.5Z">
+</path>
+</svg>
+</span>
+<span class="grow">账号与通道</span>
 </a>
 </div>
 <div class="em-group">
@@ -179,128 +205,227 @@
 <main class="em-scroll">
 <div class="em-body">
 <header class="em-head">
-<h2>服务与密钥</h2>
-<span class="em-sub">
-<span class="em-tag light">一位协调者即可</span>
-</span>
+<h2>能力与路由</h2>
+<span class="em-sub">已启用 5 / 11 项能力</span>
 <span class="grow">
 </span>
+<button class="em-b primary" data-edit-routes="" type="button">
+<span style="display: contents;">
+<svg aria-hidden="true" fill="none" height="17" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;" viewBox="0 0 24 24" width="17">
+<path d="M4 7h10M18 7h2M4 12h4M12 12h8M4 17h8M16 17h4">
+</path>
+<circle cx="16" cy="7" r="2">
+</circle>
+<circle cx="10" cy="12" r="2">
+</circle>
+<circle cx="14" cy="17" r="2">
+</circle>
+</svg>
+</span>调整路由</button>
 </header>
-<div class="em-set">
 <div class="em-stack">
-<div>
 <section class="em-card ">
-<h3>API 密钥<span class="grow">
+<h3>模型路由策略<span class="grow">
 </span>
+<a class="em-more" href="/embassy/providers">管理第三方服务<span style="display: contents;">
+<svg aria-hidden="true" fill="none" height="15" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;" viewBox="0 0 24 24" width="15">
+<path d="m9 6 6 6-6 6">
+</path>
+</svg>
+</span>
+</a>
 </h3>
-<ul class="em-rows em-keys">
-<li data-key="deepseek">
-<span class="grow">
-<b>DeepSeek</b>
-<span class="m">观点归纳、机翻补全、回声的判定</span>
-<span class="m em-key-facts" data-facts="true">本城密钥 · 检测于 11/20 5:00</span>
-</span>
-<span class="em-tag seal" data-state="invalid">密钥无效</span>
-<button class="em-b sm ghost" data-probe="true" type="button">检测</button>
-<button class="em-b sm" type="button">更换</button>
-</li>
-<li data-key="soniox">
-<span class="grow">
-<b>Soniox</b>
-<span class="m">转写</span>
-</span>
-<span class="em-tag" data-state="off">未配置</span>
-<button class="em-b sm" type="button">配置</button>
-</li>
-<li data-key="openrouter">
-<span class="grow">
-<b>OpenRouter</b>
-<span class="m">纪念章绘制、回声的网页搜索</span>
-<span class="m em-key-facts" data-facts="true">本城密钥 · gemini-image · 余额 USD 12.50 · 检测于 11/20 8:00</span>
-</span>
-<span class="em-tag on" data-state="ok">可用</span>
-<button class="em-b sm ghost" data-probe="true" type="button">检测</button>
-<button class="em-b sm" type="button">更换</button>
-</li>
-<li data-app="x">
-<span class="grow">
-<b>X</b>
-<span class="m">居民绑定 X 账号、发帖与排期</span>
-<span class="m em-key-facts" data-facts="true">本城密钥</span>
-</span>
-<span class="em-tag on" data-state="on">已配置</span>
-<button class="em-b sm" type="button">更换</button>
-</li>
-<li data-app="ins">
-<span class="grow">
-<b>Instagram</b>
-<span class="m">居民绑定 Instagram 账号、发布图文</span>
-</span>
-<span class="em-tag" data-state="off">未配置</span>
-<button class="em-b sm" type="button">配置</button>
-</li>
-<li data-app="fb">
-<span class="grow">
-<b>Facebook</b>
-<span class="m">居民绑定 Facebook 公共主页、发布图文</span>
-</span>
-<span class="em-tag" data-state="off">未配置</span>
-<button class="em-b sm" type="button">配置</button>
-</li>
-<li data-app="farcaster">
-<span class="grow">
-<b>Farcaster</b>
-<span class="m">居民绑定 Farcaster 账号、发帖</span>
-<span class="m em-key-facts" data-facts="true">主机密钥</span>
-</span>
-<span class="em-tag on" data-state="on">已配置</span>
-<button class="em-b sm" type="button">更换</button>
-</li>
-</ul>
+<p class="em-quiet em-route-lead">只需配置任意一家服务商密钥即可工作；快速批处理与视觉理解默认跟随主模型顺延，调用遇到限流或故障时自动切换备用模型。</p>
+<div class="em-route-grid" data-routes-summary="">
+<div class="em-route-slot">
+<div class="em-route-top">
+<b>主对话模型</b>
+<span class="em-tag on">指定</span>
+</div>
+<p class="em-route-val">DeepSeek · deepseek-flash</p>
+<p class="em-route-meta">备用：OpenRouter · anthropic/claude-sonnet-4.6 → DeepSeek · deepseek-chat</p>
+</div>
+<div class="em-route-slot">
+<div class="em-route-top">
+<b>快速与批处理</b>
+<span class="em-tag on">自动顺延</span>
+</div>
+<p class="em-route-val">DeepSeek · deepseek-flash</p>
+<p class="em-route-meta">备用：OpenRouter · anthropic/claude-sonnet-4.6 → OpenRouter · google/gemini-2.5-flash</p>
+</div>
+<div class="em-route-slot">
+<div class="em-route-top">
+<b>视觉理解</b>
+<span class="em-tag on">自动顺延</span>
+</div>
+<p class="em-route-val">OpenRouter · anthropic/claude-sonnet-4.6</p>
+<p class="em-route-meta">备用：OpenRouter · google/gemini-2.5-flash</p>
+</div>
+<div class="em-route-slot">
+<div class="em-route-top">
+<b>图像创作</b>
+<span class="em-tag on">指定</span>
+</div>
+<p class="em-route-val">OpenRouter · google/gemini-2.5-flash-image</p>
+<p class="em-route-meta">活动纪念章与视觉配图生成</p>
+</div>
+<div class="em-route-slot">
+<div class="em-route-top">
+<b>语音转写</b>
+<span class="em-tag warn">指定</span>
+</div>
+<p class="em-route-val miss">未就绪 · <a href="/embassy/providers">配置服务商密钥</a>
+</p>
+<p class="em-route-meta">活动录音异步转写与说话人分离</p>
+</div>
+</div>
 </section>
+<div class="em-tools">
+<div aria-label="按能力域筛选" class="em-chips" role="tablist">
+<button class="em-chip on" type="button">全部<i>11</i>
+</button>
+<button class="em-chip" type="button">AI 与推理<i>1</i>
+</button>
+<button class="em-chip" type="button">语音与音频<i>2</i>
+</button>
+<button class="em-chip" type="button">图像创作<i>1</i>
+</button>
+<button class="em-chip" type="button">搜索与网页<i>4</i>
+</button>
+<button class="em-chip" type="button">社交与外部通道<i>2</i>
+</button>
+<button class="em-chip" type="button">城邦实时设施<i>1</i>
+</button>
 </div>
 </div>
-<div class="em-stack">
+<div class="em-cap-grid">
 <section class="em-card ">
-<h3>主机服务<span class="grow">
+<h3>AI 与推理<span class="grow">
 </span>
-<span class="em-cnt">5 / 8</span>
+<span class="em-cnt">1 / 1</span>
 </h3>
+<p class="em-quiet em-cat-desc">多模型对话、结构化提取、翻译与视觉理解</p>
 <ul class="em-rows em-svcs">
 <li class="" data-svc="ai">
 <span class="grow">
+<span class="em-cap-head">
 <b>AI</b>
-<span class="m">观点归纳、机翻补全、回声的判定</span>
+<span class="em-caps">
+<i>回声</i>
+<i>ZuTalk</i>
+<i>档案馆</i>
+</span>
+</span>
+<span class="m">多模型语言推理、结构化提取、机翻补全与相关性核验</span>
+<span class="m em-key-facts">已接入：OpenRouter</span>
 </span>
 <button aria-checked="true" aria-label="AI" class="ui-switch" data-state="checked" data-switch="ai" role="switch" type="button" value="on">
 <span class="ui-switch-thumb" data-state="checked">
 </span>
 </button>
 </li>
+</ul>
+</section>
+<section class="em-card ">
+<h3>语音与音频<span class="grow">
+</span>
+<span class="em-cnt">1 / 2</span>
+</h3>
+<p class="em-quiet em-cat-desc">异步录音转写、实时多语字幕与语音合成</p>
+<ul class="em-rows em-svcs">
 <li class="" data-svc="stt">
 <span class="grow">
+<span class="em-cap-head">
 <b>语音转写</b>
-<span class="m">转写</span>
+<span class="em-caps">
+<i>档案馆</i>
+<i>播客</i>
+</span>
+</span>
+<span class="m">将活动录音与音频笔记异步转写为带时间戳与说话人的文字</span>
+<span class="m em-key-facts">尚未配置对应服务商密钥 · <a class="em-inline-link" href="/embassy/providers">前往配置</a>
+</span>
 </span>
 <button aria-checked="true" aria-label="语音转写" class="ui-switch" data-state="checked" data-switch="stt" role="switch" type="button" value="on">
 <span class="ui-switch-thumb" data-state="checked">
 </span>
 </button>
 </li>
+<li class="done" data-svc="zutalk">
+<span class="grow">
+<span class="em-cap-head">
+<b>ZuTalk 实时字幕与额度</b>
+<span class="em-caps">
+<i>ZuTalk</i>
+</span>
+</span>
+<span class="m">签发单次实时字幕流密钥，并执行社区录音转写、多语翻译与标题提炼</span>
+<span class="m em-key-facts">已接入：OpenRouter</span>
+<span class="m em-key-facts" data-fixed="">由服务器运营者决定</span>
+</span>
+<span class="em-tag">未启用</span>
+</li>
+</ul>
+</section>
+<section class="em-card ">
+<h3>图像创作<span class="grow">
+</span>
+<span class="em-cnt">1 / 1</span>
+</h3>
+<p class="em-quiet em-cat-desc">活动纪念章与视觉配图生成</p>
+<ul class="em-rows em-svcs">
 <li class="" data-svc="art">
 <span class="grow">
+<span class="em-cap-head">
 <b>纪念章绘制</b>
-<span class="m">纪念章绘制、回声的网页搜索</span>
+<span class="em-caps">
+<i>纪念章</i>
+<i>活动</i>
+</span>
+</span>
+<span class="m">按提示词为城邦活动绘制纪念章与配图</span>
+<span class="m em-key-facts">已接入：OpenRouter</span>
 </span>
 <button aria-checked="true" aria-label="纪念章绘制" class="ui-switch" data-state="checked" data-switch="art" role="switch" type="button" value="on">
 <span class="ui-switch-thumb" data-state="checked">
 </span>
 </button>
 </li>
+</ul>
+</section>
+<section class="em-card ">
+<h3>搜索与网页<span class="grow">
+</span>
+<span class="em-cnt">2 / 4</span>
+</h3>
+<p class="em-quiet em-cat-desc">联网搜索、多渠道社媒检索、链接卡片与网页截图</p>
+<ul class="em-rows em-svcs">
+<li class="done" data-svc="echo">
+<span class="grow">
+<span class="em-cap-head">
+<b>回声多渠道检索</b>
+<span class="em-caps">
+<i>回声</i>
+</span>
+</span>
+<span class="m">跨公开社区、搜索引擎与海内外社交平台检索活动外部提及与互动快照</span>
+<span class="m em-key-facts">已接入：OpenRouter、Farcaster (Neynar)</span>
+<span class="m em-key-facts" data-fixed="">由服务器运营者决定</span>
+</span>
+<span class="em-tag">未启用</span>
+</li>
 <li class="" data-svc="link">
 <span class="grow">
+<span class="em-cap-head">
 <b>链接预览</b>
-<span class="m">读取外部网页标题、摘要和题图</span>
+<span class="em-caps">
+<i>布告栏</i>
+<i>档案馆</i>
+<i>发布</i>
+</span>
+</span>
+<span class="m">读取外部网页标题、摘要和题图（免密钥）</span>
+<span class="m em-key-facts">主机内建能力 · 免外部密钥</span>
 </span>
 <button aria-checked="true" aria-label="链接预览" class="ui-switch" data-state="checked" data-switch="link" role="switch" type="button" value="on">
 <span class="ui-switch-thumb" data-state="checked">
@@ -309,8 +434,14 @@
 </li>
 <li class="" data-svc="shot">
 <span class="grow">
+<span class="em-cap-head">
 <b>网页截图</b>
-<span class="m">为个人网站和链接生成预览截图</span>
+<span class="em-caps">
+<i>花园</i>
+</span>
+</span>
+<span class="m">由主机浏览器为个人花园网站和外链生成预览截图（免密钥）</span>
+<span class="m em-key-facts">主机内建能力 · 免外部密钥</span>
 </span>
 <button aria-checked="false" aria-label="网页截图" class="ui-switch" data-state="unchecked" data-switch="shot" role="switch" type="button" value="on">
 <span class="ui-switch-thumb" data-state="unchecked">
@@ -319,31 +450,83 @@
 </li>
 <li class="" data-svc="geo">
 <span class="grow">
+<span class="em-cap-head">
 <b>地点提示</b>
-<span class="m">搜索活动地点与坐标</span>
+<span class="em-caps">
+<i>活动</i>
+<i>策展</i>
+</span>
+</span>
+<span class="m">搜索活动地点与地理坐标（免密钥）</span>
+<span class="m em-key-facts">主机内建能力 · 免外部密钥</span>
 </span>
 <button aria-checked="true" aria-label="地点提示" class="ui-switch" data-state="checked" data-switch="geo" role="switch" type="button" value="on">
 <span class="ui-switch-thumb" data-state="checked">
 </span>
 </button>
 </li>
-<li class="done" data-svc="sola">
-<span class="grow">
-<b>Social Layer</b>
-<span class="m">从 Social Layer 同步活动</span>
-<span class="m em-key-facts" data-fixed="">由服务器运营者决定</span>
+</ul>
+</section>
+<section class="em-card ">
+<h3>社交与外部通道<span class="grow">
 </span>
-<span class="em-tag">未启用</span>
-</li>
+<span class="em-cnt">0 / 2</span>
+</h3>
+<p class="em-quiet em-cat-desc">社交平台发布凭据、组织账号与外部活动同步</p>
+<ul class="em-rows em-svcs">
 <li class="" data-svc="social">
 <span class="grow">
+<span class="em-cap-head">
 <b>社交发布</b>
-<span class="m">居民绑定 X、Instagram、Bluesky、Farcaster 账号，发帖与排期</span>
+<span class="em-caps">
+<i>发布</i>
+</span>
+</span>
+<span class="m">居民与城邦绑定 X、Instagram、Facebook、Bluesky、Farcaster 账号发帖与排期</span>
+<span class="m em-key-facts">已接入：X、Farcaster (Neynar)</span>
 </span>
 <button aria-checked="false" aria-label="社交发布" class="ui-switch" data-state="unchecked" data-switch="social" role="switch" type="button" value="on">
 <span class="ui-switch-thumb" data-state="unchecked">
 </span>
 </button>
+</li>
+<li class="done" data-svc="sola">
+<span class="grow">
+<span class="em-cap-head">
+<b>Social Layer</b>
+<span class="em-caps">
+<i>Social Layer</i>
+<i>活动</i>
+</span>
+</span>
+<span class="m">与 Social Layer 双向同步公开活动（免密钥）</span>
+<span class="m em-key-facts">主机内建能力 · 免外部密钥</span>
+<span class="m em-key-facts" data-fixed="">由服务器运营者决定</span>
+</span>
+<span class="em-tag">未启用</span>
+</li>
+</ul>
+</section>
+<section class="em-card ">
+<h3>城邦实时设施<span class="grow">
+</span>
+<span class="em-cnt">0 / 1</span>
+</h3>
+<p class="em-quiet em-cat-desc">现场匿名盲签互动与本机内建实时服务</p>
+<ul class="em-rows em-svcs">
+<li class="done" data-svc="live">
+<span class="grow">
+<span class="em-cap-head">
+<b>现场匿名通行</b>
+<span class="em-caps">
+<i>现场</i>
+</span>
+</span>
+<span class="m">盲签签发本场活动通行证并匿名代转现场观点与点赞（免密钥）</span>
+<span class="m em-key-facts">主机内建能力 · 免外部密钥</span>
+<span class="m em-key-facts" data-fixed="">由服务器运营者决定</span>
+</span>
+<span class="em-tag">未启用</span>
 </li>
 </ul>
 </section>

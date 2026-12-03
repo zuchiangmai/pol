@@ -52,6 +52,11 @@ export function apply(ctx: Context): void {
       probeKey: model.probeKey,
       setAppKeys: model.setAppKeys,
       setService: model.setService,
+      ...(model.setProviderCredentials ? { setProviderCredentials: model.setProviderCredentials } : {}),
+      ...(model.probeProvider ? { probeProvider: model.probeProvider } : {}),
+      ...(model.setRoutes ? { setRoutes: model.setRoutes } : {}),
+      ...(model.saveCustomProvider ? { saveCustomProvider: model.saveCustomProvider } : {}),
+      ...(model.removeCustomProvider ? { removeCustomProvider: model.removeCustomProvider } : {}),
       refreshSocialAccounts: model.refreshSocialAccounts,
       startSocialAuth: model.startSocialAuth,
       createSocialConnectLink: model.createSocialConnectLink,
@@ -142,6 +147,18 @@ export function apply(ctx: Context): void {
         probing.set(new Set([...probing.getSnapshot()].filter((k) => k !== kind)));
       }
     },
+    ...(actions.probeProvider
+      ? {
+          async probeProvider(provider: string) {
+            probing.set(new Set([...probing.getSnapshot(), provider]));
+            try {
+              await actions.probeProvider?.(provider);
+            } finally {
+              probing.set(new Set([...probing.getSnapshot()].filter((k) => k !== provider)));
+            }
+          },
+        }
+      : {}),
     origin: publicOrigin,
     host: shownHost,
     canShare: typeof globalThis.navigator?.share === "function",

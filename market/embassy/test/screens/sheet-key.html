@@ -1,9 +1,20 @@
-<h2>Soniox 密钥</h2>
-<input aria-label="Soniox 密钥" autocomplete="off" class="field" id="emKey" placeholder="粘贴密钥" spellcheck="false" type="password">
-<div class="links" style="margin-top: 12px;">
-<button class="btn primary" data-yes="">保存</button>
-<button class="link" data-close="">取消</button>
+<h2 class="ui-sheet-title" id="radix-_r_j_">Soniox 凭据配置</h2>
+<p class="em-sheet-say">高精度多语种混合录音转写、说话人分离与 ZuTalk 实时字幕临时令牌签发</p>
+<p class="em-sheet-meta">影响能力：语音转写、ZuTalk 实时字幕与额度</p>
+<div data-part="key">
+<p class="em-sheet-meta">API Key · SONIOX_API_KEY</p>
+<input aria-label="API Key" autocomplete="off" class="em-sheet-in em-app-in" placeholder="粘贴密钥" spellcheck="false" type="password" value="">
 </div>
-<p class="meta">密钥将提交至 localhost:3000，仅供本城居民使用</p>
-<p class="say bad" data-err="">
-</p>
+<div class="em-sheet-acts">
+<button class="em-sbtn primary" data-yes="" type="button">保存</button>
+<button class="em-slink" data-close="" type="button">取消</button>
+</div>
+<p class="em-sheet-meta">密钥将提交至 localhost:3000，仅供本城居民使用，不会下发给浏览器</p>
+<button aria-label="关闭" class="ui-sheet-close" type="button">
+<svg aria-hidden="true" class="lucide lucide-x" fill="none" height="24" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="24" xmlns="http://www.w3.org/2000/svg">
+<path d="M18 6 6 18">
+</path>
+<path d="m6 6 12 12">
+</path>
+</svg>
+</button>

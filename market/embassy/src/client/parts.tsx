@@ -170,6 +170,14 @@ const PATHS = {
       <path d="M9 12h6" />
     </>
   ),
+  sliders: (
+    <>
+      <path d="M4 7h10M18 7h2M4 12h4M12 12h8M4 17h8M16 17h4" />
+      <circle cx="16" cy="7" r="2" />
+      <circle cx="10" cy="12" r="2" />
+      <circle cx="14" cy="17" r="2" />
+    </>
+  ),
 } satisfies Readonly<Record<string, ReactElement>>;
 
 export type IconName = keyof typeof PATHS;
@@ -332,6 +340,23 @@ export function logText(t: T, names: Names, e: LogEntry): string {
           deepseek: "DeepSeek",
           soniox: "Soniox",
           openrouter: "OpenRouter",
+          openai: "OpenAI",
+          anthropic: "Anthropic",
+          gemini: "Google Gemini",
+          groq: "Groq",
+          zhipu: "智谱 BigModel",
+          elevenlabs: "ElevenLabs",
+          brave: "Brave Search",
+          tavily: "Tavily",
+          exa: "Exa",
+          bocha: "博查 Bocha",
+          twitterapi: "TwitterAPI.io",
+          socialdata: "SocialData",
+          justoneapi: "JustOneAPI",
+          tikhub: "TikHub",
+          youtube: "YouTube Data",
+          github: "GitHub Token",
+          neynar: "Farcaster (Neynar)",
           x: "X",
           ins: "Instagram",
           fb: "Facebook",
@@ -481,6 +506,12 @@ export const CITY_SVC = (t: T): readonly (readonly [string, string, string, stri
     t("录音将不再转写为文字", { $ctx: "停用语音转写服务前的提示" }),
   ],
   [
+    "zutalk",
+    t("ZuTalk 实时字幕与额度"),
+    t("签发实时字幕流密钥，执行社区转写、翻译与标题提炼"),
+    t("居民在 ZuTalk 中将无法使用本城实时字幕与翻译额度"),
+  ],
+  [
     "art",
     t("纪念章绘制"),
     t("纪念章绘制、回声的网页搜索", {
@@ -488,6 +519,7 @@ export const CITY_SVC = (t: T): readonly (readonly [string, string, string, stri
     }),
     t("活动将无法绘制纪念章，回声将不再搜索网页", { $ctx: "停用纪念章绘制服务前的提示" }),
   ],
+  ["echo", t("回声多渠道检索"), t("跨公开社区、搜索引擎与社交平台检索活动提及"), t("回声将无法发起城外多渠道检索与链接快照抓取")],
   ["link", t("链接预览"), t("读取外部网页标题、摘要和题图"), t("外部链接将不再显示标题、摘要和题图", { $ctx: "停用链接预览服务前的提示" })],
   ["shot", t("网页截图"), t("为个人网站和链接生成预览截图"), t("个人网站和链接将不再生成预览截图", { $ctx: "停用网页截图服务前的提示" })],
   ["geo", t("地点提示"), t("搜索活动地点与坐标"), t("填写活动地点时将不再提示地点与坐标", { $ctx: "停用地点提示服务前的提示" })],
@@ -500,6 +532,7 @@ export const CITY_SVC = (t: T): readonly (readonly [string, string, string, stri
       $ctx: "停用社交发布服务前的提示：停用期间到时间的排期不发，再启用时标为失败",
     }),
   ],
+  ["live", t("现场匿名通行"), t("盲签签发本场活动通行证并匿名代转现场观点"), t("现场互动将无法签发匿名通行证")],
 ];
 export const keyMark = (t: T, state: string): string =>
   ({

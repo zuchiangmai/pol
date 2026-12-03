@@ -9,6 +9,9 @@ interface EmbassyUiState {
   logKind: string;
   logQuery: string;
   logLimit: number;
+  capabilityCategory: string;
+  providerCategory: string;
+  providerQuery: string;
 }
 
 /** Creates a per-registration dsh store for EmbassyPage. */
@@ -22,6 +25,9 @@ export const embassyStore = () =>
       logKind: "",
       logQuery: "",
       logLimit: 200,
+      capabilityCategory: "",
+      providerCategory: "",
+      providerQuery: "",
     }),
     actions: {
       setIntakeSource(state, source: string) {
@@ -45,6 +51,15 @@ export const embassyStore = () =>
       moreLog(state) {
         state.logLimit += 200;
       },
+      setCapabilityCategory(state, category: string) {
+        state.capabilityCategory = category;
+      },
+      setProviderCategory(state, category: string) {
+        state.providerCategory = category;
+      },
+      setProviderQuery(state, query: string) {
+        state.providerQuery = query;
+      },
     },
   });
 
@@ -59,5 +74,8 @@ export interface EmbassyStoreProps {
     readonly setLogKind: (kind: string) => void;
     readonly setLogQuery: (query: string) => void;
     readonly moreLog: () => void;
+    readonly setCapabilityCategory: (category: string) => void;
+    readonly setProviderCategory: (category: string) => void;
+    readonly setProviderQuery: (query: string) => void;
   };
 }

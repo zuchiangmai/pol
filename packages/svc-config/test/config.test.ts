@@ -1,0 +1,124 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { CityServiceHub, SvcFailure } from "@pol/svc-kit";
+import { afterEach, describe, expect, test } from "vitest";
+import { configProvider } from "../src/index.ts";
+
+const tempDirs: string[] = [];
+
+function makeTempDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), "pol-svc-config-"));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const d = tempDirs.pop();
+    if (d) rmSync(d, { recursive: true, force: true });
+  }
+});
+
+describe("@pol/svc-config control plane", () => {
+  test("denies non-coordinators on every call", async () => {
+    const hub = new CityServiceHub({ root: makeTempDir(), city: "did:zu:city1", env: {} });
+    const svc = configProvider({
+      hub,
+      is: (asker, who) => who === "coordinator" && asker === "did:zu:coord",
+    });
+
+    await expect(svc.call("state", {}, { asker: "did:zu:resident", to: "did:zu:city1" })).rejects.toMatchObject({
+      word: "deny",
+    });
+    await expect(
+      svc.call("set-key", { provider: "openrouter", values: { key: "sk-1" } }, { asker: "did:zu:resident", to: "did:zu:city1" }),
+    ).rejects.toMatchObject({ word: "deny" });
+    await expect(svc.call("set-routes", {}, { to: "did:zu:city1" })).rejects.toMatchObject({
+      word: "deny",
+    });
+  });
+
+  test("sets keys, records key-free audit notes, updates routes, and manages custom endpoints", async () => {
+    const root = makeTempDir();
+    const noted: Array<{ provider: string; by: string; on: boolean }> = [];
+    const fakeFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.includes("openrouter.ai/api/v1/key")) {
+        return new Response(JSON.stringify({ data: { limit_remaining: 15.5 } }), { status: 200 });
+      }
+      if (url.includes("ollama.local/v1/models")) {
+        return new Response(JSON.stringify({ data: [{ id: "qwen3:32b" }] }), { status: 200 });
+      }
+      return new Response("{}", { status: 200 });
+    };
+
+    const hub = new CityServiceHub({ root, city: "did:zu:city1", env: {}, fetcher: fakeFetch });
+    const svc = configProvider({
+      hub,
+      is: (asker, who) => who === "coordinator" && asker === "did:zu:coord",
+      noted: (provider, by, on) => noted.push({ provider, by, on }),
+    });
+
+    const afterKey = await svc.call(
+      "set-key",
+      { provider: "openrouter", values: { key: "or-secret-999" } },
+      { asker: "did:zu:coord", to: "did:zu:city1" },
+    );
+    expect(JSON.stringify(afterKey)).not.toContain("or-secret-999");
+    expect(noted).toEqual([{ provider: "openrouter", by: "did:zu:coord", on: true }]);
+    const orProv = (afterKey.providers as Array<Record<string, unknown>>).find((p) => p.id === "openrouter");
+    expect(orProv?.status).toBe("ok");
+    expect(orProv?.balance).toBe("15.5");
+    expect(orProv?.currency).toBe("USD");
+    const resolved = afterKey.resolved as Record<string, Array<{ provider: string; model: string }>>;
+    expect(resolved.aiMain?.[0]?.provider).toBe("openrouter");
+    expect(resolved.art?.[0]?.provider).toBe("openrouter");
+
+    const afterCustom = await svc.call(
+      "save-custom",
+      {
+        id: "local-gw",
+        label: "Local Ollama",
+        baseUrl: "http://ollama.local/v1",
+        models: ["qwen3:32b"],
+        key: "ollama-tok",
+      },
+      { asker: "did:zu:coord", to: "did:zu:city1" },
+    );
+    const customList = (afterCustom.routes as { customProviders: Array<{ id: string }> }).customProviders;
+    expect(customList).toHaveLength(1);
+    expect(customList[0]?.id).toBe("local-gw");
+
+    const afterRoute = await svc.call(
+      "set-routes",
+      {
+        aiMain: { provider: "custom:local-gw", model: "qwen3:32b" },
+        aiFast: { provider: "openrouter", model: "google/gemini-2.5-flash", zdr: true },
+        art: { provider: "openrouter", model: "black-forest-labs/flux.2-pro" },
+      },
+      { asker: "did:zu:coord", to: "did:zu:city1" },
+    );
+    const r2 = afterRoute.resolved as Record<string, Array<{ provider: string; model: string }>>;
+    expect(r2.aiMain?.[0]).toEqual({ provider: "custom:local-gw", model: "qwen3:32b" });
+    expect(r2.aiFast?.[0]).toEqual({ provider: "openrouter", model: "google/gemini-2.5-flash", zdr: true });
+    expect(r2.art?.[0]).toEqual({ provider: "openrouter", model: "black-forest-labs/flux.2-pro" });
+
+    const afterRemove = await svc.call("remove-custom", { id: "local-gw" }, { asker: "did:zu:coord", to: "did:zu:city1" });
+    const r3 = afterRemove.routes as { customProviders: unknown[]; ai: { main: { provider: string } } };
+    expect(r3.customProviders).toHaveLength(0);
+    expect(r3.ai.main.provider).toBe("deepseek");
+  });
+
+  test("rejects invalid custom provider inputs with bad error", async () => {
+    const hub = new CityServiceHub({ root: makeTempDir(), city: "did:zu:city1", env: {} });
+    const svc = configProvider({ hub, is: () => true });
+    await expect(
+      svc.call(
+        "save-custom",
+        { id: "x", label: "Bad", baseUrl: "ftp://invalid", models: ["m"] },
+        { asker: "did:zu:c", to: "did:zu:city1" },
+      ),
+    ).rejects.toBeInstanceOf(SvcFailure);
+  });
+});

@@ -6,6 +6,7 @@ import type {} from "@pol/host/records";
 import type {} from "@pol/host/registry";
 import {
   Allowance,
+  CityServiceHub,
   cityKeys,
   isWho,
   type KeyStore,
@@ -257,6 +258,10 @@ export interface EchoProviderOptions {
   readonly now?: () => number;
   /** Where the uses are counted on disk, so a quota holds across a restart (svc-kit usage.ts); in memory only without one. */
   readonly usage?: UsageBook;
+  /** Optional multi-provider hub for routed AI verification and unified credential events. */
+  readonly hub?: CityServiceHub;
+  /** Optional hook notified when a coordinator updates a provider key. */
+  readonly onKeyChanged?: (keyName: string) => void;
 }
 
 export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll(): void } {
@@ -268,12 +273,32 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
   const activeStops = new Map<string, { cancelled: boolean }>();
 
   const resolveProviderKey = (p: EchoProviderId): { key: string | undefined; from: "city" | "host" | "" } => {
-    const cityKey = keyStore.read(`echo.${p}`)?.trim() || (p === "ai" ? keyStore.read("ai")?.trim() : undefined);
+    const cityKey =
+      keyStore.read(`echo.${p}`)?.trim() ||
+      (p === "ai" ? keyStore.read("ai")?.trim() || keyStore.read("openrouter")?.trim() : undefined) ||
+      (p === "neynar" ? keyStore.read("farcaster.apiKey")?.trim() || keyStore.read("neynar")?.trim() : undefined) ||
+      keyStore.read(p)?.trim();
     if (cityKey) return { key: cityKey, from: "city" };
     const hostKey = readKey(envNameOf(config, p), procEnv) ?? (p === "ai" ? readKey("OPENROUTER_API_KEY", procEnv) : undefined);
     if (hostKey) return { key: hostKey, from: "host" };
     return { key: undefined, from: "" };
   };
+
+  const chatJson = opts.hub
+    ? async (system: string, user: string, maxTokens: number): Promise<string> => {
+        const res = await opts.hub?.chat({
+          slot: "fast",
+          json: true,
+          temperature: 0,
+          maxTokens,
+          messages: [
+            { role: "system", content: system },
+            { role: "user", content: user },
+          ],
+        });
+        return res?.text ?? "";
+      }
+    : undefined;
 
   const adapterEnv: EchoAdapterEnv = {
     fetcher,
@@ -282,6 +307,7 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
     aiModel: config.aiModel,
     keyOf: (p) => resolveProviderKey(p).key,
     ...(opts.checkHostPublic ? { checkHostPublic: opts.checkHostPublic } : {}),
+    ...(chatJson ? { chatJson } : {}),
   };
 
   const listProviders = () =>
@@ -359,7 +385,10 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
         const clean = String(input.key).trim();
         if (clean.length > 400) throw new SvcFailure("big", "key is too long");
         keyStore.write(`echo.${p}`, clean || undefined);
+        if (p === "neynar") keyStore.write("farcaster.apiKey", clean || undefined);
         stateStore.markProviderInvalid(p, false);
+        opts.onKeyChanged?.(`echo.${p}`);
+        if (p === "neynar") opts.onKeyChanged?.("farcaster.apiKey");
         return {
           channels: listChannels(),
           providers: listProviders(),
@@ -685,12 +714,16 @@ export function apply(ctx: Context, config: Config): void {
   const stateStore = fileEchoStateStore(root, city, { perEvent: config.perEvent, perMonth: config.perMonth }, (m) => logger.warn(m));
   const usage = usageBook(root, city, name);
   ctx.effect(() => () => usage.close(), "echo usage");
+  const hub = new CityServiceHub({ root, city, timeoutMs: config.timeoutMs, warn: (m) => logger.warn(m) });
+  hub.bindContext(ctx);
   const svc = echoProvider({
     city,
     config,
     keyStore,
     stateStore,
     usage,
+    hub,
+    onKeyChanged: (keyName) => ctx.emit("svc/key", keyName),
     is: (asker, who) => isWho(ctx, city, asker, who),
     signCityMention: async (key, body) => {
       await ctx.cities.put("echo/mention", key, body);

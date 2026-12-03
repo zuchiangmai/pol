@@ -67,6 +67,7 @@ export interface EchoAdapterEnv {
   readonly aiModel: string;
   readonly keyOf: (provider: EchoProviderId) => string | undefined;
   readonly checkHostPublic?: (hostname: string) => Promise<boolean>;
+  readonly chatJson?: (system: string, user: string, maxTokens: number) => Promise<string>;
 }
 
 const str = (v: unknown): string => (typeof v === "string" ? v.trim() : typeof v === "number" ? String(v) : "");
@@ -837,7 +838,7 @@ export async function refineUncertainWithAi(
   env: EchoAdapterEnv,
 ): Promise<NormalizedCandidate[]> {
   const aiKey = env.keyOf("ai");
-  if (!aiKey || uncertain.length === 0) return [...uncertain];
+  if ((!aiKey && !env.chatJson) || uncertain.length === 0) return [...uncertain];
 
   const batch = uncertain.slice(0, 20);
   const payload = batch.map((c) => ({
@@ -849,29 +850,35 @@ export async function refineUncertainWithAi(
   }));
 
   try {
-    const res = await timedFetch(
-      "AI",
-      env.fetcher,
-      `${env.aiBase.replace(/\/+$/, "")}/chat/completions`,
-      {
-        method: "POST",
-        headers: { "content-type": "application/json", authorization: `Bearer ${aiKey}` },
-        body: JSON.stringify({
-          model: env.aiModel,
-          temperature: 0,
-          max_tokens: 1500,
-          response_format: { type: "json_object" },
-          messages: [
-            { role: "system", content: JUDGE_SYSTEM },
-            { role: "user", content: `活动信息：\n${eventSummary}\n\n候选列表 JSON：\n${JSON.stringify(payload)}` },
-          ],
-        }),
-      },
-      env.timeoutMs,
-    );
-    const data = asObject(await providerJson("AI", res));
-    const choice = asObject(asArray(data?.choices)?.[0]);
-    const content = str(asObject(choice?.message)?.content);
+    const userPrompt = `活动信息：\n${eventSummary}\n\n候选列表 JSON：\n${JSON.stringify(payload)}`;
+    let content = "";
+    if (env.chatJson) {
+      content = await env.chatJson(JUDGE_SYSTEM, userPrompt, 1500);
+    } else if (aiKey) {
+      const res = await timedFetch(
+        "AI",
+        env.fetcher,
+        `${env.aiBase.replace(/\/+$/, "")}/chat/completions`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization: `Bearer ${aiKey}` },
+          body: JSON.stringify({
+            model: env.aiModel,
+            temperature: 0,
+            max_tokens: 1500,
+            response_format: { type: "json_object" },
+            messages: [
+              { role: "system", content: JUDGE_SYSTEM },
+              { role: "user", content: userPrompt },
+            ],
+          }),
+        },
+        env.timeoutMs,
+      );
+      const data = asObject(await providerJson("AI", res));
+      const choice = asObject(asArray(data?.choices)?.[0]);
+      content = str(asObject(choice?.message)?.content);
+    }
     const parsed = JSON.parse(content) as { items?: unknown };
     const byKey = new Map<string, { ai: "y" | "u" | "n"; role?: "own" | "org" | "person"; quote?: string }>();
     for (const raw of asArray(parsed.items) ?? []) {
@@ -926,7 +933,7 @@ export async function synthesizeEventDraft(
 }> {
   const base = buildDeterministicEventDraft(confirmed, fallbackStartMs);
   const aiKey = env.keyOf("ai");
-  if (!aiKey || confirmed.length < 2) return base;
+  if ((!aiKey && !env.chatJson) || confirmed.length < 2) return base;
 
   const payload = confirmed.slice(0, 30).map((c) => ({
     key: c.key,
@@ -938,29 +945,36 @@ export async function synthesizeEventDraft(
   }));
 
   try {
-    const res = await timedFetch(
-      "AI",
-      env.fetcher,
-      `${env.aiBase.replace(/\/+$/, "")}/chat/completions`,
-      {
-        method: "POST",
-        headers: { "content-type": "application/json", authorization: `Bearer ${aiKey}` },
-        body: JSON.stringify({
-          model: env.aiModel,
-          temperature: 0,
-          max_tokens: 1600,
-          response_format: { type: "json_object" },
-          messages: [
-            { role: "system", content: DRAFT_SYSTEM },
-            { role: "user", content: `事件信息：\n${eventSummary}\n\n已收录帖子：\n${JSON.stringify(payload)}` },
-          ],
-        }),
-      },
-      env.timeoutMs,
-    );
-    const data = asObject(await providerJson("AI", res));
-    const choice = asObject(asArray(data?.choices)?.[0]);
-    const parsed = JSON.parse(str(asObject(choice?.message)?.content)) as {
+    const userPrompt = `事件信息：\n${eventSummary}\n\n已收录帖子：\n${JSON.stringify(payload)}`;
+    let content = "";
+    if (env.chatJson) {
+      content = await env.chatJson(DRAFT_SYSTEM, userPrompt, 1600);
+    } else if (aiKey) {
+      const res = await timedFetch(
+        "AI",
+        env.fetcher,
+        `${env.aiBase.replace(/\/+$/, "")}/chat/completions`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization: `Bearer ${aiKey}` },
+          body: JSON.stringify({
+            model: env.aiModel,
+            temperature: 0,
+            max_tokens: 1600,
+            response_format: { type: "json_object" },
+            messages: [
+              { role: "system", content: DRAFT_SYSTEM },
+              { role: "user", content: userPrompt },
+            ],
+          }),
+        },
+        env.timeoutMs,
+      );
+      const data = asObject(await providerJson("AI", res));
+      const choice = asObject(asArray(data?.choices)?.[0]);
+      content = str(asObject(choice?.message)?.content);
+    }
+    const parsed = JSON.parse(content) as {
       steps?: unknown;
       viewpoints?: unknown;
       map?: unknown;

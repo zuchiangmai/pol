@@ -28,6 +28,7 @@
     "@pol/names": "*",
     "@pol/page-testing": "*",
     "@pol/qr": "*",
+    "@pol/svc-kit": "*",
     "@pol/ui": "*",
     "@pol/ui-city": "*",
     "@pol/ui-kit": "*",

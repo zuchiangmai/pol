@@ -33,7 +33,7 @@ const keep = (name: string, html: string): void => {
 
 const SOCIAL_ON = data.SWITCHES.map((w) => (w.id === "social" ? { id: "social", on: true, by: data.ADA, at: data.NOW } : w));
 const SOCIAL_SHAPE: Shape = {
-  sub: `${data.CITY}/foundations`,
+  sub: `${data.CITY}/channels`,
   services: [...data.SERVICES, "social"],
   switches: SOCIAL_ON,
   socialAccounts: [{ platform: "x", id: "x-org-1", handle: "zuchiangmai", name: "ZuChiangMai Official", broken: false }],
@@ -78,10 +78,10 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   council: () => page({ sub: `${data.CITY}/council` }),
   "council-quiet": () => page({ city: data.quiet, sub: `${data.CITY}/council` }),
   coords: () => page({ sub: `${data.CITY}/coords` }),
-  foundations: () => page({ sub: `${data.CITY}/foundations` }),
+  foundations: () => page({ sub: `${data.CITY}/capabilities` }),
   "foundations-social": () => page(SOCIAL_SHAPE),
-  "foundations-none": () => page({ sub: `${data.CITY}/foundations`, keys: {} }),
-  "foundations-fixed": () => page({ sub: `${data.CITY}/foundations`, switches: [] }),
+  "foundations-none": () => page({ sub: `${data.CITY}/providers`, keys: {} }),
+  "foundations-fixed": () => page({ sub: `${data.CITY}/capabilities`, switches: [] }),
   log: () => page({ sub: `${data.CITY}/log` }),
   inviter: () => page({ me: data.CAL }),
   "inviter-charter": () => page({ me: data.CAL, sub: `${data.CITY}/charter` }),
@@ -122,10 +122,10 @@ const SHEETS: Readonly<Record<string, () => Promise<void>>> = {
     await click((await sheet()).querySelector('[data-k="visa"]'));
   },
   "sheet-scan": async () => click((await open()).querySelector(".em-head .em-b.ghost")),
-  "sheet-key": async () => click((await open({ sub: `${data.CITY}/foundations` })).querySelector('[data-key="soniox"] .em-b:not(.ghost)')),
-  "sheet-app": async () => click((await open({ sub: `${data.CITY}/foundations` })).querySelector('[data-app="x"] .em-b')),
+  "sheet-key": async () => click((await open({ sub: `${data.CITY}/providers` })).querySelector('[data-config-provider="soniox"]')),
+  "sheet-app": async () => click((await open({ sub: `${data.CITY}/providers` })).querySelector('[data-config-provider="x"]')),
   "sheet-service-off": async () =>
-    click((await open({ sub: `${data.CITY}/foundations` })).querySelector('[data-svc="ai"] [role="switch"]')),
+    click((await open({ sub: `${data.CITY}/capabilities` })).querySelector('[data-svc="ai"] [role="switch"]')),
   "sheet-social-connect": async () => click((await open(SOCIAL_SHAPE)).querySelector("[data-social-add]")),
   "sheet-social-grant": async () => click((await open(SOCIAL_SHAPE)).querySelector('[data-social-grant="x:x-org-1"]')),
   "sheet-social-disconnect": async () => click((await open(SOCIAL_SHAPE)).querySelector('[data-social-out="x:x-org-1"]')),
