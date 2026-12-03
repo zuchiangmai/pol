@@ -26,7 +26,7 @@ export function ZutalkTool({ sub, surface, role, from, useDesk, useCity, onMac, 
   const quota = leftMicros > 0 ? t("约 {h} 小时额度", { h: hours }) : t("暂无字幕额度");
   const where = onMac() ? "macOS" : t("需在 macOS 上使用");
   return (
-    <a className="zt-tool" href={withFrom("/zutalk", from)} data-quota={leftMicros > 0 ? "" : undefined}>
+    <a className="zt-tool" href={withFrom("/zutalk/client", from)} data-quota={leftMicros > 0 ? "" : undefined}>
       <svg
         viewBox="0 0 24 24"
         fill="none"

@@ -7,7 +7,7 @@ export interface ZutalkUiState {
   query: string;
   accountFilter: AccountFilter;
   inspectorDid: string;
-  dollars: string;
+  grantHours: string;
   days: number;
   lanes: CaptionLanes;
 }
@@ -20,7 +20,7 @@ export const zutalkStore = () =>
       query: "",
       accountFilter: "all",
       inspectorDid: "",
-      dollars: "10",
+      grantHours: "20",
       days: 90,
       lanes: 1,
     }),
@@ -37,8 +37,8 @@ export const zutalkStore = () =>
       setInspectorDid(state, inspectorDid: string) {
         state.inspectorDid = inspectorDid;
       },
-      setDollars(state, dollars: string) {
-        state.dollars = dollars;
+      setGrantHours(state, grantHours: string) {
+        state.grantHours = grantHours;
       },
       setDays(state, days: number) {
         state.days = days;
@@ -57,7 +57,7 @@ export interface ZutalkStoreProps {
     readonly setQuery: (query: string) => void;
     readonly setAccountFilter: (accountFilter: AccountFilter) => void;
     readonly setInspectorDid: (inspectorDid: string) => void;
-    readonly setDollars: (dollars: string) => void;
+    readonly setGrantHours: (grantHours: string) => void;
     readonly setDays: (days: number) => void;
     readonly setLanes: (lanes: CaptionLanes) => void;
   };

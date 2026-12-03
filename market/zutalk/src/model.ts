@@ -14,6 +14,10 @@ export const MAX_GRANT_CENTS = 100_000;
 export const MIN_GRANT_DAYS = 1;
 /** Maximum validity window in days. */
 export const MAX_GRANT_DAYS = 365;
+/** Minimum single grant in 1-lane live-caption hours (`6h = 108 cents >= MIN_GRANT_CENTS`). */
+export const MIN_GRANT_HOURS = 6;
+/** Maximum single grant in 1-lane live-caption hours (`500h = 9000 cents <= MAX_GRANT_CENTS`). */
+export const MAX_GRANT_HOURS = 500;
 /** Micro-dollars per US cent (`$0.01 = 10,000 u$`). */
 export const MICROS_PER_CENT = 10_000;
 /** Default live caption cost per stream lane per second (`50 u$/s = $0.18/h`). */
@@ -63,6 +67,13 @@ export function microsToHours(micros: number, lanes: CaptionLanes = 1, microsPer
 export function estimateHours(cents: number, lanes: CaptionLanes = 1, microsPerSecond: number = DEFAULT_MICROS_PER_SECOND): number {
   if (!Number.isFinite(cents) || cents <= 0) return 0;
   return Math.max(1, Math.round(microsToHours(cents * MICROS_PER_CENT, lanes, microsPerSecond)));
+}
+
+/** Converts 1-lane live-caption hours into integer protocol cents for `talk/grant` records. */
+export function hoursToGrantCents(hours: number, microsPerSecond: number = DEFAULT_MICROS_PER_SECOND): number {
+  if (!Number.isFinite(hours) || hours <= 0) return 0;
+  const rate = Math.max(1, microsPerSecond);
+  return Math.round((hours * 3600 * rate) / MICROS_PER_CENT);
 }
 
 /** Computes effective remaining micro-dollars from live ledger state or local resident + grant fallback. */

@@ -17215,8 +17215,8 @@
       "en": "Client"
     },
     {
-      "s": "全城脉搏",
-      "en": "City pulse"
+      "s": "全城用时",
+      "en": "City usage"
     },
     {
       "s": "账号配额",
@@ -17235,64 +17235,60 @@
       "en": "3–4 langs"
     },
     {
-      "s": "单路 $0.18/h",
-      "en": "1-lane $0.18/h"
-    },
-    {
-      "s": "三路 $0.54/h",
-      "en": "3-lane $0.54/h"
-    },
-    {
       "s": "同步中…",
       "en": "Syncing…"
     },
     {
-      "s": "刷新账本",
-      "en": "Refresh ledger"
+      "s": "每位本城居民每月默认享有的 1–2 语实时字幕时长",
+      "en": "Default monthly 1–2 language live-caption allowance per resident"
     },
     {
-      "s": "每位本城居民每月默认享有的实时字幕时长（当前按 {lanes} 路折算）",
-      "en": "Default monthly live-caption allowance per resident (shown at {lanes}-lane rate)"
+      "s": "每位本城居民每月默认享有的 3–4 语同传时长",
+      "en": "Default monthly 3–4 language interpretation allowance per resident"
     },
     {
-      "s": "登录本城身份后自动启用社区额度；外部访客可由协调者发放专项补充券。",
-      "en": "Sign in with your city identity to activate community quota; external guests can receive extra vouchers from coordinators."
+      "s": "登录本城身份后自动启用月度额度；外部访客可由协调者分配补充额度。",
+      "en": "Sign in with your city identity to activate monthly quota; external guests can receive extra allocations from coordinators."
     },
     {
-      "s": "查看客户端与计费规则",
-      "en": "View client & rate table"
+      "s": "下载与连接客户端",
+      "en": "Download & pair client"
     },
     {
-      "s": "前往下载与连接指南",
-      "en": "Open download & setup guide"
+      "s": "当前按 1–2 语单路折算",
+      "en": "Shown at 1–2 language single-stream rate"
     },
     {
-      "s": "按 {lanes} 路实时折算 · 折合 {usd}",
-      "en": "Converted at {lanes}-lane rate · worth {usd}"
+      "s": "当前按 3–4 语三路同传折算",
+      "en": "Shown at 3–4 language 3-stream rate"
     },
     {
-      "s": "结算周期",
-      "en": "Cycle reset"
+      "s": "月度重置",
+      "en": "Monthly reset"
     },
     {
       "s": "每月 1 日 UTC",
       "en": "1st of month UTC"
     },
     {
-      "s": "月度基础池",
+      "s": "月度额度",
       "en": "Monthly base"
     },
     {
-      "s": "协调者补充券",
-      "en": "Extra vouchers"
+      "s": "补充额度",
+      "en": "Extra quota"
     },
     {
-      "s": "已核销",
-      "en": "Consumed"
+      "s": "已用",
+      "en": "Used"
     },
     {
-      "s": "非居民无基础池",
-      "en": "No resident base"
+      "s": "月度基础额度",
+      "en": "Monthly base quota"
+    },
+    {
+      "s": "非居民无月度额度",
+      "en": "No resident monthly base"
     },
     {
       "s": "每月自动重置 · 优先扣减",
@@ -17300,67 +17296,31 @@
     },
     {
       "s": "仅使用补充额度",
-      "en": "Draws from extra vouchers only"
+      "en": "Draws from extra quota only"
     },
     {
       "s": "有效至 {date} · 最早到期先扣",
       "en": "Until {date} · soonest-expiring first"
     },
     {
-      "s": "超出月度池后由协调者追加",
-      "en": "Added by coordinators beyond monthly base"
+      "s": "超出月度额度后由协调者分配",
+      "en": "Allocated by coordinators beyond monthly base"
     },
     {
-      "s": "出字 {sUsed}/{sLim} · AI {aUsed}/{aLim}",
-      "en": "STT {sUsed}/{sLim} · AI {aUsed}/{aLim}"
-    },
-    {
-      "s": "本城尚未配齐语音或 AI 密钥",
-      "en": "Speech or AI service key not configured yet"
-    },
-    {
-      "s": "UTC 每日频次保护正常",
-      "en": "Daily UTC call guard active"
-    },
-    {
-      "s": "离线本地折算",
-      "en": "Offline local estimate"
-    },
-    {
-      "s": "连接本城服务后同步实时日频次",
-      "en": "Daily counters sync when connected to city service"
-    },
-    {
-      "s": "协调员工作台入口",
-      "en": "Coordinator workspaces"
-    },
-    {
-      "s": "全城脉搏与成本图谱",
-      "en": "City pulse & cost atlas"
-    },
-    {
-      "s": "实时字幕 {live} · 录音转写 {async} · AI {ai} 次",
-      "en": "Live {live} · audio {async} · AI {ai} calls"
-    },
-    {
-      "s": "查看三项服务总消耗、资金池水位与用时排行",
-      "en": "Inspect 3-service spend, pool utilization, and active ranking"
-    },
-    {
-      "s": "账号配额与补充券发放",
-      "en": "Account quotas & vouchers"
-    },
-    {
-      "s": "共 {n} 个账号 · 有效补充总额 {usd}",
-      "en": "{n} accounts · active grants {usd}"
+      "s": "本城尚未配齐语音或 AI 密钥，请联系协调者配置。",
+      "en": "Speech or AI service keys are not configured for this city yet."
     },
     {
       "s": "{h}h",
       "en": "{h}h"
     },
     {
-      "s": "macOS 实时多语字幕、会议录音与双语精修。用本城身份扫码登录后自动接入社区月度额度。",
-      "en": "Live multilingual captions, meeting recording, and bilingual polish for macOS. Scan with your city identity to use monthly community quota."
+      "s": "ZuTalk 桌面客户端",
+      "en": "ZuTalk for macOS"
+    },
+    {
+      "s": "实时多语字幕、会议录音与双语精修。用本城身份扫码登录后自动使用社区额度。",
+      "en": "Live multilingual captions, meeting recordings, and bilingual polish. Pair with your city identity QR code to use community quota."
     },
     {
       "s": "手机扫码连接新设备",
@@ -17375,88 +17335,52 @@
       "en": "Install & launch client"
     },
     {
-      "s": "下载最新 macOS 安装包拖入 Applications，未登录时也可作为纯本地高隐私录音机使用。",
-      "en": "Drag the macOS installer into Applications; works offline as a private local recorder even before signing in."
+      "s": "下载最新 macOS 安装包拖入 Applications，未登录时也可直接作为本地录音机使用。",
+      "en": "Drag the macOS installer into Applications; works offline as a local recorder even before signing in."
     },
     {
-      "s": "扫码绑定本城身份",
+      "s": "手机扫码绑定身份",
       "en": "Pair your city identity"
     },
     {
-      "s": "在客户端点击扫码登录，用已登录手机点开「连接新设备」对准二维码，即可签发临时服务凭证。",
-      "en": "Choose QR sign-in in the app and scan with Connect new device on your signed-in phone to mint short-lived service keys."
+      "s": "在客户端点击扫码登录，用已登录手机点开「连接新设备」对准二维码即可完成绑定。",
+      "en": "Choose QR sign-in in the app and scan with Connect new device on your signed-in phone."
     },
     {
-      "s": "按语言数自动开路",
-      "en": "Auto stream lanes by language count"
+      "s": "选择活动字幕语言",
+      "en": "Choose caption languages"
     },
     {
-      "s": "字幕窗选 1–2 种语言开 1 路双语互译；选 3–4 种语言自动并发 3 路同传流。",
-      "en": "Selecting 1–2 caption languages opens 1 bilingual stream; 3–4 languages open 3 concurrent interpretation lanes."
-    },
-    {
-      "s": "费率折算矩阵",
-      "en": "Rate specification matrix"
-    },
-    {
-      "s": "三项服务计费规格",
-      "en": "Service billing specification"
-    },
-    {
-      "s": "当前高亮：1 路",
-      "en": "Highlighted: 1 lane"
-    },
-    {
-      "s": "当前高亮：3 路",
-      "en": "Highlighted: 3 lanes"
-    },
-    {
-      "s": "实时字幕 · 单路（1–2 语）",
-      "en": "Live captions · 1 lane (1–2 langs)"
-    },
-    {
-      "s": "按实际发往语音服务的音频秒数结算，断网只录音不扣费",
-      "en": "Billed by audio seconds actually transmitted; offline local recording costs nothing"
-    },
-    {
-      "s": "月度池可用 {h} 小时",
-      "en": "{h} hr from monthly base"
-    },
-    {
-      "s": "实时字幕 · 三路（3–4 语）",
-      "en": "Live captions · 3 lanes (3–4 langs)"
-    },
-    {
-      "s": "三路独立同传流并发，任意语种发言同步译入其余语种",
-      "en": "Three concurrent streams translating speech from any language into all others"
-    },
-    {
-      "s": "录音文件转写 + AI 标题与精修",
-      "en": "Audio file STT + AI titles & polish"
-    },
-    {
-      "s": "整段 WAV 导入或手动精修时按真实音频时长扣减",
-      "en": "Billed by parsed WAV audio duration on file import or manual refine"
-    },
-    {
-      "s": "月度池约合 {h} 小时",
-      "en": "~{h} hr from monthly base"
+      "s": "字幕窗选 1–2 种语言开启单路互译；选 3–4 种语言自动开启三路同传。",
+      "en": "Selecting 1–2 languages opens a single bilingual stream; 3–4 languages open 3 concurrent interpretation lanes."
     },
     {
       "s": "{n} 位本城居民 · 本月 {active} 人活跃",
       "en": "{n} residents · {active} active this month"
     },
     {
-      "s": "本月 {usd} · {lanes} 路进行中",
-      "en": "{usd} this month · {lanes} live lanes"
+      "s": "当前 {lanes} 路实时进行中",
+      "en": "{lanes} live lanes active now"
     },
     {
-      "s": "本月折合 {usd}",
-      "en": "Worth {usd} this month"
+      "s": "本月全城累计实时时长",
+      "en": "Cumulative live caption time this month"
     },
     {
-      "s": "转写 {usd} · AI 精修 {calls} 次",
-      "en": "STT {usd} · AI {calls} calls"
+      "s": "连接本城服务后显示实时用时",
+      "en": "Connect to city service for live usage"
+    },
+    {
+      "s": "AI 标题与精修 {calls} 次",
+      "en": "{calls} AI title & polish calls"
+    },
+    {
+      "s": "有效补充额度",
+      "en": "Active extra quota"
+    },
+    {
+      "s": "当前 {n} 位受助人",
+      "en": "{n} active recipients"
     },
     {
       "s": "本城服务密钥尚未配齐（语音转写：{stt}，AI 精修：{ai}），请前往本城服务设置配置。",
@@ -17471,24 +17395,28 @@
       "en": "missing"
     },
     {
-      "s": "成本与水位结构",
-      "en": "Cost & pool structure"
+      "s": "用时与水位结构",
+      "en": "Usage & pool utilization"
     },
     {
-      "s": "服务消耗构成",
-      "en": "Service spend breakdown"
+      "s": "服务用时构成",
+      "en": "Service time breakdown"
     },
     {
-      "s": "额度池核销水位",
-      "en": "Pool utilization"
+      "s": "额度池已用水位",
+      "en": "Quota pool utilization"
     },
     {
-      "s": "全城居民月度池",
+      "s": "全城居民月度额度",
       "en": "City resident monthly pool"
     },
     {
-      "s": "协调者补充券池",
-      "en": "Coordinator voucher pool"
+      "s": "{used}h / {cap}h",
+      "en": "{used}h / {cap}h"
+    },
+    {
+      "s": "补充额度池",
+      "en": "Extra quota pool"
     },
     {
       "s": "活跃账号用时排行",
@@ -17499,8 +17427,8 @@
       "en": "Top active accounts this month"
     },
     {
-      "s": "打开完整账号表",
-      "en": "Open full account matrix"
+      "s": "查看全部账号",
+      "en": "View all accounts"
     },
     {
       "s": "本月暂无已结算的实时字幕或转写记录。",
@@ -17539,6 +17467,10 @@
       "en": "External guest"
     },
     {
+      "s": "补充 +{h}h",
+      "en": "Extra +{h}h"
+    },
+    {
       "s": "{n} 路实时中",
       "en": "{n} live"
     },
@@ -17568,19 +17500,31 @@
     },
     {
       "s": "追加补充额度",
-      "en": "Add extra voucher"
+      "en": "Add extra quota"
+    },
+    {
+      "s": "补充时长（小时）",
+      "en": "Extra hours"
+    },
+    {
+      "s": "1–2 语约 {h1} 小时 · 3–4 语同传约 {h3} 小时",
+      "en": "~{h1} hr for 1–2 langs · ~{h3} hr for 3–4 langs"
+    },
+    {
+      "s": "请输入 {min} 至 {max} 之间的整数小时",
+      "en": "Enter whole hours between {min} and {max}"
     },
     {
       "s": "补充额度记录",
-      "en": "Extra voucher history"
+      "en": "Extra quota history"
     },
     {
-      "s": "该账号当前暂无补充额度券记录。",
-      "en": "No extra quota vouchers recorded for this account yet."
+      "s": "该账号当前暂无补充额度记录。",
+      "en": "No extra quota allocations recorded for this account yet."
     },
     {
-      "s": "剩 {left} / {total} 小时",
-      "en": "{left} / {total} hr left"
+      "s": "+{h} 小时",
+      "en": "+{h} hr"
     }
   ],
   "pol-said": [
