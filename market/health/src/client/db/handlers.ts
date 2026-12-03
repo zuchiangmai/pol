@@ -1,6 +1,26 @@
 import { type BikeRide, type BikeSeries, normalizedPower } from "../bike-model.ts";
 import type { ExportRow } from "../export-csv.ts";
+import {
+  findMetrics,
+  listReports,
+  type ObsHit,
+  observations,
+  type ReportHit,
+  type ReportLines,
+  readReport,
+  searchReports,
+} from "../lib/health/db/ai-query.ts";
 import { batchesOf, eraseBatch, eraseConnector, previewBatch, sourceSummaries } from "../lib/health/db/batches.ts";
+import {
+  addMessage,
+  type ChatRow,
+  type ChatSession,
+  eraseSession,
+  listSessions,
+  readKey,
+  readSession,
+  writeKey,
+} from "../lib/health/db/chat.ts";
 import type { Db } from "../lib/health/db/engine.ts";
 import { erase, recoverCrashed } from "../lib/health/db/erase.ts";
 import { type IngestOutcome, ingestResult, type ResultCandidates } from "../lib/health/db/ingest.ts";
@@ -16,7 +36,7 @@ import {
   userMetrics,
 } from "../lib/health/db/ocr.ts";
 import { initDb, pragmas } from "../lib/health/db/open.ts";
-import { confirmReview } from "../lib/health/db/review.ts";
+import { confirmReview, lookupAlias } from "../lib/health/db/review.ts";
 import type { Cursor } from "../lib/health/db/subset.ts";
 import { type Inventory, inventory, nextAt } from "../lib/health/db/sync.ts";
 import { exportJob, type Job, type PackCheck, packCheck } from "../lib/health/db/sync-pack.ts";
@@ -521,6 +541,14 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       return db.all("SELECT 1 FROM import WHERE blob = ?", [a.sha]).length > 0;
     },
 
+    aliasCodes(a: { items: { name: string; unit: string; panel?: string }[] }): (string | null)[] {
+      return a.items.map((it) => lookupAlias(db, it.name, it.unit, it.panel));
+    },
+
+    blobKept(a: { sha: string }): boolean {
+      return db.all("SELECT 1 FROM import WHERE blob = ? AND status = 'done'", [a.sha]).length > 0;
+    },
+
     ingestOcr(a: OcrInput) {
       return ingestOcr(db, a);
     },
@@ -613,6 +641,50 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       } finally {
         await files.remove(path);
       }
+    },
+
+    chatSessions(): ChatSession[] {
+      return listSessions(db);
+    },
+
+    chatRead(a: { session: string }): ChatRow[] {
+      return readSession(db, a.session);
+    },
+
+    chatAdd(a: ChatRow) {
+      addMessage(db, a);
+    },
+
+    chatErase(a: { session: string }) {
+      eraseSession(db, a.session);
+    },
+
+    aiKey(a: { vendor: string }): { key: string; model: string } | null {
+      return readKey(db, a.vendor);
+    },
+
+    aiSetKey(a: { vendor: string; key: string | null; model: string }) {
+      db.tx(() => writeKey(db, a.vendor, a.key, a.model, nextAt(db, now())));
+    },
+
+    aiFindMetrics(a: { words: string[]; limit?: number; codes?: string[] }) {
+      return findMetrics(db, a.words, a.limit, a.codes);
+    },
+
+    aiObservations(a: { codes: string[]; from: number; to: number; perCode?: number }): ObsHit[] {
+      return observations(db, a.codes, a.from, a.to, a.perCode);
+    },
+
+    aiSearchReports(a: { q: string }): ReportHit[] {
+      return searchReports(db, a.q);
+    },
+
+    aiReadReport(a: { import: string; from?: number; count?: number }): ReportLines | null {
+      return readReport(db, a.import, a.from, a.count);
+    },
+
+    aiListReports() {
+      return listReports(db);
     },
 
     syncInventory(a: { settings: string[] }): Inventory {

@@ -4880,8 +4880,852 @@
       "en": "Results received, not saved on this device yet. Trying again…"
     },
     {
-      "s": "请先不要关掉这个页面",
-      "en": "Please keep this page open for now"
+      "s": "不要关掉这个页面",
+      "en": "Keep this page open"
+    },
+    {
+      "s": "已开启",
+      "en": "On"
+    },
+    {
+      "s": "报告识别与健康问答",
+      "en": "Report reading and health questions"
+    },
+    {
+      "s": "正在验证 Phala 的硬件和程序…",
+      "en": "Verifying Phala's hardware and code…"
+    },
+    {
+      "s": "正在用该 key 加密发送探针请求…",
+      "en": "Sending an encrypted probe request with this key…"
+    },
+    {
+      "s": "正在核对回执…",
+      "en": "Checking the receipt…"
+    },
+    {
+      "s": "验证 AI 服务",
+      "en": "Verify the AI service"
+    },
+    {
+      "s": "探针请求",
+      "en": "Probe request"
+    },
+    {
+      "s": "回执验证",
+      "en": "Receipt check"
+    },
+    {
+      "s": "key 已验证并保存",
+      "en": "Key verified and saved"
+    },
+    {
+      "s": "key 已删除",
+      "en": "Key removed"
+    },
+    {
+      "s": "隐私 AI",
+      "en": "Private AI"
+    },
+    {
+      "s": "已设置 ✓ · Phala",
+      "en": "Set ✓ · Phala"
+    },
+    {
+      "s": "你的数据由密码学证明保护隐私，确保除你自己之外的任何一方都无法获取。",
+      "en": "Cryptographic proofs keep your data private: no one but you can get it."
+    },
+    {
+      "s": "关于数据隐私",
+      "en": "About data privacy"
+    },
+    {
+      "s": "你与 AI 之间的连接是端到端加密的，除了你之外，没有人能获取你与 AI 的交流内容。",
+      "en": "Your connection to the AI is end-to-end encrypted: no one but you can read what you and the AI exchange."
+    },
+    {
+      "s": "这套隐私架构有一个信任前提：需要信任 Intel 与 NVIDIA 的证书安全。",
+      "en": "This privacy design rests on one assumption: that Intel's and NVIDIA's certificates are secure."
+    },
+    {
+      "s": "另外，端到端加密认证时需要不定期访问 Intel 证书服务和 Base 链节点，它们也可以看到你的 IP。",
+      "en": "Verifying the end-to-end encryption also contacts Intel's certificate service and Base chain nodes from time to time, and they can see your IP too."
+    },
+    {
+      "s": "你正在使用 PhysiMind 提供的免费额度。为了稳定的体验，请填写你自己的 Phala API key。",
+      "en": "You are on the free quota PhysiMind provides. For a steady experience, add your own Phala API key."
+    },
+    {
+      "s": "免费额度暂不可用，请稍后再试，或在「隐私 AI」里填自己的 Phala API key",
+      "en": "The free quota is unavailable for now; try again later, or add your own Phala API key under Private AI"
+    },
+    {
+      "s": "免费额度",
+      "en": "Free quota"
+    },
+    {
+      "s": "收到新的检测结果，已存入本机",
+      "en": "New test result received and saved on this device"
+    },
+    {
+      "s": "我的体重降低了 1kg，帮我记录下来。",
+      "en": "I lost 1 kg, please record it."
+    },
+    {
+      "s": "我最近的血糖情况如何？",
+      "en": "How has my blood sugar been lately?"
+    },
+    {
+      "s": "请你帮我解读下这份化验单。",
+      "en": "Please help me read this lab report."
+    },
+    {
+      "s": "扫码检测",
+      "en": "Scan to test"
+    },
+    {
+      "s": "已配置",
+      "en": "Set up"
+    },
+    {
+      "s": "未配置",
+      "en": "Not set up"
+    },
+    {
+      "s": "AI 健康助理需要先在设置里填好 Phala API key。",
+      "en": "The AI health assistant needs a Phala API key in Settings first."
+    },
+    {
+      "s": "先设置隐私 AI",
+      "en": "Set up private AI first"
+    },
+    {
+      "s": "识别化验单需要先设置隐私 AI",
+      "en": "Reading reports needs private AI set up first"
+    },
+    {
+      "s": "识别化验单会把报告加密发送到已验证的 Phala 可信硬件。先在「隐私 AI」里填好 Phala API key。",
+      "en": "Reading a report sends it encrypted to verified Phala trusted hardware. Add a Phala API key under Private AI first."
+    },
+    {
+      "s": "怎么获得 Phala API key",
+      "en": "How to get a Phala API key"
+    },
+    {
+      "s": "在 Phala Cloud 注册账号：",
+      "en": "Sign up for Phala Cloud: "
+    },
+    {
+      "s": "打开 Billing 页面，点「Top up」充值：",
+      "en": "Open the Billing page and add credit with Top up: "
+    },
+    {
+      "s": "打开 AI Keys 页面创建 API key，复制后粘贴到下面：",
+      "en": "Open the AI Keys page, create an API key and paste it below: "
+    },
+    {
+      "s": "删除 Phala API key？",
+      "en": "Delete the Phala API key?"
+    },
+    {
+      "s": "删除后要重新填写 key 才能使用隐私 AI。Phala 账户里的这个 key 不会被删除，不再使用的话请到 Phala 控制台停用。",
+      "en": "Private AI needs a key again after this. The key itself stays in your Phala account; disable it in the Phala console if you no longer use it."
+    },
+    {
+      "s": "验证并保存",
+      "en": "Verify and save"
+    },
+    {
+      "s": "更换 key",
+      "en": "Change key"
+    },
+    {
+      "s": "删除 key",
+      "en": "Remove key"
+    },
+    {
+      "s": "「{step}」未通过，key 未保存：{why}",
+      "en": "\"{step}\" did not pass, the key was not saved: {why}"
+    },
+    {
+      "s": "AI 安全验证",
+      "en": "AI security verification"
+    },
+    {
+      "s": "查看",
+      "en": "View"
+    },
+    {
+      "s": "本月在这台设备上：{calls} 次调用，{tokens} token，约 ${cost}",
+      "en": "This month on this device: {calls} calls, {tokens} tokens, about ${cost}"
+    },
+    {
+      "s": "因为 Web 版本的限制，目前 GPU 证据经 PhysiMind 后端转给 NVIDIA 核验，PhysiMind 可以看到你的 IP（但无法与任何其他数据关联）。",
+      "en": "Because of a limit of the web version, GPU evidence is currently passed to NVIDIA for checking through the PhysiMind backend, so PhysiMind can see your IP address (but cannot link it to any other data)."
+    },
+    {
+      "s": "PhysiMind 的服务器看不到报告、提问和回答。",
+      "en": "PhysiMind's servers cannot see reports, questions or answers."
+    },
+    {
+      "s": "已确认网关运行在 Intel TDX 可信硬件里",
+      "en": "The gateway is confirmed to run on Intel TDX trusted hardware"
+    },
+    {
+      "s": "网关密钥已绑定在硬件证明里",
+      "en": "The gateway's keys are bound into this hardware attestation"
+    },
+    {
+      "s": "证明未过期",
+      "en": "The proof has not expired"
+    },
+    {
+      "s": "已记录网关运行的程序版本",
+      "en": "The gateway's program version is recorded"
+    },
+    {
+      "s": "网关密钥来自指定的 dstack KMS",
+      "en": "The gateway's keys come from the pinned dstack KMS"
+    },
+    {
+      "s": "密钥签名链可追溯到 KMS 根",
+      "en": "The keys' signature chain leads to the KMS root"
+    },
+    {
+      "s": "证明里的密钥与网关公布的一致",
+      "en": "The keys in the attestation match those the gateway publishes"
+    },
+    {
+      "s": "该程序版本在链上授权列表中",
+      "en": "This code version is on the on-chain allow list"
+    },
+    {
+      "s": "授权合约由 Phala 多签持有",
+      "en": "The allow-list contract is owned by Phala's multisig"
+    },
+    {
+      "s": "加密通道直达该网关的可信硬件",
+      "en": "The encrypted channel ends inside this gateway's trusted hardware"
+    },
+    {
+      "s": "模型节点的证据完整且未过期",
+      "en": "The model node's evidence is complete and not expired"
+    },
+    {
+      "s": "已确认模型节点运行在 TDX 硬件里，且已关闭调试模式",
+      "en": "The model node is confirmed to run on TDX hardware with debug mode off"
+    },
+    {
+      "s": "模型节点的签名地址和 TLS 密钥已绑定在证明里",
+      "en": "The model node's signing address and TLS key are bound into its attestation"
+    },
+    {
+      "s": "网关连接的正是这台已验证的模型节点",
+      "en": "The gateway connects to exactly this verified model node"
+    },
+    {
+      "s": "模型节点运行的程序在允许列表中",
+      "en": "The model node's code is on the allow list"
+    },
+    {
+      "s": "模型节点的密钥来自允许的 KMS",
+      "en": "The model node's keys come from an allowed KMS"
+    },
+    {
+      "s": "模型节点的证书链已绑定到其应用",
+      "en": "The model node's certificate chain is bound to its app"
+    },
+    {
+      "s": "Phala KMS 由 Phala 集中运营，哪些程序能取得密钥由 Phala 决定，没有链上记录",
+      "en": "Phala's KMS is run centrally by Phala: which code may get keys is decided by Phala, with no on-chain record"
+    },
+    {
+      "s": "模型节点的 GPU 已通过 NVIDIA 证明",
+      "en": "The model node's GPUs pass NVIDIA attestation"
+    },
+    {
+      "s": "回执由已验证的网关密钥签名",
+      "en": "The receipt is signed by the verified gateway key"
+    },
+    {
+      "s": "回执中的请求与发出的一致",
+      "en": "The request in the receipt is exactly the one sent"
+    },
+    {
+      "s": "回执中的回答与收到的一致",
+      "en": "The answer in the receipt is exactly the one received"
+    },
+    {
+      "s": "回执已记录模型节点的验证",
+      "en": "The receipt records the model node's verification"
+    },
+    {
+      "s": "回答来自已固定的验证节点",
+      "en": "The answer came from the pinned, verified node"
+    },
+    {
+      "s": "连不上 AI 服务，请检查网络",
+      "en": "Can't reach the AI service, check the network"
+    },
+    {
+      "s": "Phala 网关的硬件或程序未通过验证",
+      "en": "Phala's gateway hardware or code did not pass verification"
+    },
+    {
+      "s": "目前没有通过验证的模型节点，请稍后再试",
+      "en": "No model node passes verification right now. Try again later"
+    },
+    {
+      "s": "key 无效或已被停用，请到 Phala 控制台检查这个 key，或换一个",
+      "en": "The key is invalid or was disabled. Check it in the Phala console, or use another key"
+    },
+    {
+      "s": "这个 key 的预算已用完，或 Phala 账户余额不足；请到 Phala 控制台提高预算或充值",
+      "en": "This key's budget is used up, or the Phala account has no balance left. Raise the budget or add credits in the Phala console"
+    },
+    {
+      "s": "请求超过了这个 key 的速率限制，请过一分钟再试；常出现的话，请到 Phala 控制台调高限制",
+      "en": "Requests went over this key's rate limit. Try again in a minute; if it keeps happening, raise the limit in the Phala console"
+    },
+    {
+      "s": "AI 识别没有完成，报告没有保存：{why}",
+      "en": "AI reading didn't finish; the report was not saved: {why}"
+    },
+    {
+      "s": "AI 没能对应指标，请在核对页手动确认：{why}",
+      "en": "AI couldn't match the results to indicators; confirm them on the review page: {why}"
+    },
+    {
+      "s": "已固定的模型节点失效了，请重试",
+      "en": "The pinned model node expired, please retry"
+    },
+    {
+      "s": "回答的加密或回执未通过验证，已丢弃",
+      "en": "The answer's encryption or receipt did not verify; it was discarded"
+    },
+    {
+      "s": "已取消",
+      "en": "Cancelled"
+    },
+    {
+      "s": "AI 服务出错，请稍后重试",
+      "en": "The AI service failed, please try again later"
+    },
+    {
+      "s": "通过",
+      "en": "Passed"
+    },
+    {
+      "s": "未通过",
+      "en": "Failed"
+    },
+    {
+      "s": "未检查",
+      "en": "Not checked"
+    },
+    {
+      "s": "说明",
+      "en": "Note"
+    },
+    {
+      "s": "正在验证 AI 服务…",
+      "en": "Verifying the AI service…"
+    },
+    {
+      "s": "重新验证",
+      "en": "Verify again"
+    },
+    {
+      "s": "Phala 网关",
+      "en": "Phala gateway"
+    },
+    {
+      "s": "验证时间：{at}；有效至 {until}",
+      "en": "Verified: {at}; valid until {until}"
+    },
+    {
+      "s": "程序版本（compose-hash）：{hash}",
+      "en": "Code version (compose-hash): {hash}"
+    },
+    {
+      "s": "已审核",
+      "en": "Reviewed"
+    },
+    {
+      "s": "未审核（链上已授权）",
+      "en": "Not reviewed (allowed on chain)"
+    },
+    {
+      "s": "源码：{src}",
+      "en": "Source: {src}"
+    },
+    {
+      "s": "模型节点",
+      "en": "Model node"
+    },
+    {
+      "s": "有效至 {until}",
+      "en": "Valid until {until}"
+    },
+    {
+      "s": "前置信任条件：",
+      "en": "Trust assumptions:"
+    },
+    {
+      "s": "Intel 和 NVIDIA 的根证书。",
+      "en": "Intel's and NVIDIA's root certificates."
+    },
+    {
+      "s": "Phala 的 2-of-3 多签：可以批准新的网关版本。",
+      "en": "Phala's 2-of-3 multisig, which can approve new gateway versions."
+    },
+    {
+      "s": "模型节点使用的 Phala 中心化 KMS。",
+      "en": "Phala's central KMS used by the model nodes."
+    },
+    {
+      "s": "环境变量的值、模型权重的来源不在证明范围内。",
+      "en": "Environment variable values and the origin of the model weights are outside the attestation."
+    },
+    {
+      "s": "GPU 是否挂载在该可信虚拟机上，无法用密码学证明。",
+      "en": "Whether the GPUs are really attached to that trusted VM can't be proven cryptographically."
+    },
+    {
+      "s": "AI 健康助理",
+      "en": "AI health assistant"
+    },
+    {
+      "s": "模型：{model}",
+      "en": "Model: {model}"
+    },
+    {
+      "s": "技术细节",
+      "en": "Technical details"
+    },
+    {
+      "s": "这份报告之前上传过，这次照样读一遍；保存时不会重复记录。",
+      "en": "You uploaded this report before. It is read again; saving it will not record anything twice."
+    },
+    {
+      "s": "等这次回答完，再上传下一份",
+      "en": "Wait for this answer to finish, then upload the next one"
+    },
+    {
+      "s": "一次读一份报告，先读「{name}」",
+      "en": "One report at a time: reading \"{name}\" first"
+    },
+    {
+      "s": "松开，读这份报告",
+      "en": "Drop to read this report"
+    },
+    {
+      "s": "图片或 PDF",
+      "en": "Image or PDF"
+    },
+    {
+      "s": "正在载入对话…",
+      "en": "Loading the conversation…"
+    },
+    {
+      "s": "正在解锁你的加密数据…",
+      "en": "Unlocking your encrypted data…"
+    },
+    {
+      "s": "数据越多，打开得越久",
+      "en": "The more data, the longer it takes to open"
+    },
+    {
+      "s": "查询指标",
+      "en": "Look up indicators"
+    },
+    {
+      "s": "搜索报告",
+      "en": "Search reports"
+    },
+    {
+      "s": "阅读报告",
+      "en": "Read report"
+    },
+    {
+      "s": "列出报告",
+      "en": "List reports"
+    },
+    {
+      "s": "{name} 第 {a}–{b} 行 · {at}",
+      "en": "{name} lines {a}–{b} · {at}"
+    },
+    {
+      "s": "{n} 条",
+      "en": "{n} rows"
+    },
+    {
+      "s": "思考过程",
+      "en": "Reasoning"
+    },
+    {
+      "s": "这一轮调用次数已到上限，请把问题问得更具体一些",
+      "en": "This turn reached its call limit; try a more specific question"
+    },
+    {
+      "s": "已停止",
+      "en": "Stopped"
+    },
+    {
+      "s": "验证未通过",
+      "en": "Verification failed"
+    },
+    {
+      "s": "（无标题）",
+      "en": "(Untitled)"
+    },
+    {
+      "s": "{n} 条消息",
+      "en": "{n} messages"
+    },
+    {
+      "s": "还没有对话",
+      "en": "No conversations yet"
+    },
+    {
+      "s": "删除这个对话？",
+      "en": "Delete this conversation?"
+    },
+    {
+      "s": "对话会从这台设备和同步的其他设备上删除，不能恢复。",
+      "en": "The conversation is deleted from this device and the other devices it syncs with. It can't be undone."
+    },
+    {
+      "s": "历史对话",
+      "en": "Past conversations"
+    },
+    {
+      "s": "新对话",
+      "en": "New conversation"
+    },
+    {
+      "s": "先开启隐私 AI",
+      "en": "Turn on private AI first"
+    },
+    {
+      "s": "去设置",
+      "en": "Go to settings"
+    },
+    {
+      "s": "输入问题",
+      "en": "Type a question"
+    },
+    {
+      "s": "停止",
+      "en": "Stop"
+    },
+    {
+      "s": "发送",
+      "en": "Send"
+    },
+    {
+      "s": "打开这个链接？",
+      "en": "Open this link?"
+    },
+    {
+      "s": "打开",
+      "en": "Open"
+    },
+    {
+      "s": "AI 识别没有完成，报告没有保存",
+      "en": "AI reading didn't finish; the report was not saved"
+    },
+    {
+      "s": "正在加密发送给已验证的 AI 识别…",
+      "en": "Sending encrypted to the verified AI for reading…"
+    },
+    {
+      "s": "拍照或选择化验单（图片、PDF），加密发送到已验证的 Phala 可信硬件识别",
+      "en": "Take or choose a lab report (image or PDF); it is sent encrypted to verified Phala trusted hardware for reading"
+    },
+    {
+      "s": "改在本机识别",
+      "en": "Read on this device instead"
+    },
+    {
+      "s": "化验单识别要先在「隐私 AI」里开启：报告加密发送到已验证的 Phala 可信硬件识别，PhysiMind 的服务器看不到内容。",
+      "en": "Reading lab reports needs Private AI turned on first: reports are sent encrypted to verified Phala trusted hardware for reading, and PhysiMind's servers can't see them."
+    },
+    {
+      "s": "原文里没找到这个结果，请对照原件核对",
+      "en": "This result wasn't found in the report's text. Check it against the original."
+    },
+    {
+      "s": "网关可信硬件",
+      "en": "Gateway trusted hardware"
+    },
+    {
+      "s": "用一次性随机数取回网关的硬件证明",
+      "en": "Fetch the gateway's hardware attestation with a one-time nonce"
+    },
+    {
+      "s": "核对网关密钥的托管和链上授权",
+      "en": "Check the gateway key's custody and on-chain authorization"
+    },
+    {
+      "s": "沿用本设备 {time} 完成的验证",
+      "en": "Reuse the verification this device completed at {time}"
+    },
+    {
+      "s": "核对候选模型节点，只固定全部通过验证的",
+      "en": "Verify the candidate model nodes and pin only those that pass every check"
+    },
+    {
+      "s": "用网关已验证的公钥在本机加密请求",
+      "en": "Encrypt the request on this device with the gateway's verified public key"
+    },
+    {
+      "s": "只发给已固定的节点",
+      "en": "Send only to the pinned nodes"
+    },
+    {
+      "s": "接收回答并逐段解密",
+      "en": "Receive the answer and decrypt it piece by piece"
+    },
+    {
+      "s": "取回网关签名的回执并逐项核对",
+      "en": "Fetch the gateway-signed receipt and check it item by item"
+    },
+    {
+      "s": "验证过程",
+      "en": "Verification"
+    },
+    {
+      "s": "已通过 {n} 项验证",
+      "en": "{n} checks passed"
+    },
+    {
+      "s": "{secs} 秒",
+      "en": "{secs} s"
+    },
+    {
+      "s": "{pass}/{all} 个节点",
+      "en": "{pass}/{all} nodes"
+    },
+    {
+      "s": "{n} 项结果",
+      "en": "{n} results"
+    },
+    {
+      "s": "上传了「{name}」",
+      "en": "Uploaded “{name}”"
+    },
+    {
+      "s": "不保存",
+      "en": "Don't save"
+    },
+    {
+      "s": "保存到我的记录",
+      "en": "Save to my records"
+    },
+    {
+      "s": "去确认",
+      "en": "Review and confirm"
+    },
+    {
+      "s": "手动记录",
+      "en": "Manual entry"
+    },
+    {
+      "s": "检测报告",
+      "en": "Test report"
+    },
+    {
+      "s": "没有保存这份报告。",
+      "en": "This report was not saved."
+    },
+    {
+      "s": "没有识别到日期",
+      "en": "No date found"
+    },
+    {
+      "s": "自己填一项数据",
+      "en": "Enter a value yourself"
+    },
+    {
+      "s": "这份文件里没有找到检测结果。",
+      "en": "No test results were found in this file."
+    },
+    {
+      "s": "{n} 条没有通过检查，没有保存。",
+      "en": "{n} did not pass the checks and were not saved."
+    },
+    {
+      "s": "已保存 {n} 条记录。",
+      "en": "Saved {n} records."
+    },
+    {
+      "s": "没有保存这些数据。",
+      "en": "These values were not saved."
+    },
+    {
+      "s": "要记录的数据",
+      "en": "Values to record"
+    },
+    {
+      "s": "{n} 项超出范围",
+      "en": "{n} out of range"
+    },
+    {
+      "s": "{n} 项需要对照原件",
+      "en": "{n} to check against the original"
+    },
+    {
+      "s": "{tool} {n} 条",
+      "en": "{tool}: {n} rows"
+    },
+    {
+      "s": "{tool} {k} 次，共 {n} 条",
+      "en": "{tool}: {k} times, {n} rows"
+    },
+    {
+      "s": "{tool} {k} 次未成功",
+      "en": "{tool} failed {k} times"
+    },
+    {
+      "s": "上传报告、图片或拍照",
+      "en": "Upload a report or image, or take a photo"
+    },
+    {
+      "s": "保存 {n} 条",
+      "en": "Save {n}"
+    },
+    {
+      "s": "准备记录",
+      "en": "Prepare records"
+    },
+    {
+      "s": "加密",
+      "en": "Encryption"
+    },
+    {
+      "s": "参考 {ref}",
+      "en": "Range {ref}"
+    },
+    {
+      "s": "回执",
+      "en": "Receipt"
+    },
+    {
+      "s": "回答来自你的记录，不能代替医生。",
+      "en": "Answers come from your records and can't replace a doctor."
+    },
+    {
+      "s": "已放进待确认，逐项确认后才进入你的记录。",
+      "en": "Saved for review. Results join your records once you confirm each one."
+    },
+    {
+      "s": "已验证，{n} 次加密调用",
+      "en": "Verified, {n} encrypted calls"
+    },
+    {
+      "s": "我最近的血糖怎么样？",
+      "en": "How has my blood glucose been lately?"
+    },
+    {
+      "s": "显示全部 {n} 项",
+      "en": "Show all {n}"
+    },
+    {
+      "s": "正在{tool}…",
+      "en": "{tool}…"
+    },
+    {
+      "s": "正在加密传输",
+      "en": "Sending and receiving, encrypted"
+    },
+    {
+      "s": "正在核对签名回执",
+      "en": "Checking the signed receipt"
+    },
+    {
+      "s": "正在核验模型节点",
+      "en": "Verifying the model nodes"
+    },
+    {
+      "s": "正在核验网关的可信硬件",
+      "en": "Verifying the gateway's trusted hardware"
+    },
+    {
+      "s": "确认无误就保存，保存后会出现在你的记录里。",
+      "en": "Save these if they look right. They will then appear in your records."
+    },
+    {
+      "s": "端到端加密，你的数据不会被任何第三方收集（参见数据隐私）。",
+      "en": "End-to-end encrypted; no third party collects your data (see Data privacy)."
+    },
+    {
+      "s": "网关",
+      "en": "Gateway"
+    },
+    {
+      "s": "节点",
+      "en": "Nodes"
+    },
+    {
+      "s": "解读一份化验单或体检报告",
+      "en": "Explain a lab or checkup report"
+    },
+    {
+      "s": "记一下今天的体重 ",
+      "en": "Record today's weight: "
+    },
+    {
+      "s": "记一下今天的体重",
+      "en": "Record today's weight"
+    },
+    {
+      "s": "问问你的记录",
+      "en": "Ask about your records"
+    },
+    {
+      "s": "帮你理解你的身体数据",
+      "en": "Helps you understand your body's data"
+    },
+    {
+      "s": "验证未通过，回答已丢弃",
+      "en": "Verification failed, the answer was discarded"
+    },
+    {
+      "s": "验证未通过，已停止",
+      "en": "Verification failed, stopped"
+    },
+    {
+      "s": "从照片或扫描件读出，请对照原件核对",
+      "en": "Read from a photo or scan; check it against the original"
+    },
+    {
+      "s": "这份文件共 {total} 页，只读了前 {n} 页；后面的页请分开上传。",
+      "en": "This file has {total} pages; only the first {n} were read. Upload the rest separately."
+    },
+    {
+      "s": "没能存到这台设备上，刷新后会消失",
+      "en": "Couldn't save this on this device; it will be gone after a refresh"
+    },
+    {
+      "s": "另一个对话还在回答，答完才能问新问题",
+      "en": "Another conversation is still being answered; ask a new question when it's done"
+    },
+    {
+      "s": "去看看",
+      "en": "Go there"
+    },
+    {
+      "s": "这份报告之前已经存进你的记录了。",
+      "en": "This report is already in your records from an earlier save."
+    },
+    {
+      "s": "每项都对上了指标，已保存 {n} 项到你的记录。",
+      "en": "Every result matched an indicator; saved {n} to your records."
+    },
+    {
+      "s": "要把这份报告的 {n} 项结果存进你的记录吗？每项都对得上指标就直接保存；有对不上的，先放进待确认由你确认。",
+      "en": "Save this report's {n} results to your records? If every result matches an indicator it's saved right away; otherwise it goes to review for you to confirm."
     }
   ],
   "hall": [

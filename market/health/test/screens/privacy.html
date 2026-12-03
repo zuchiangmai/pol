@@ -26,15 +26,17 @@
 <span>看板</span>
 </button>
 <button type="button" data-variant="ghost" class="ui-button h-side-i">
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-circle-plus lucide-plus-circle" aria-hidden="true">
-<circle cx="12" cy="12" r="10">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-sparkles lucide-stars" aria-hidden="true">
+<path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z">
+</path>
+<path d="M20 2v4">
+</path>
+<path d="M22 4h-4">
+</path>
+<circle cx="4" cy="20" r="2">
 </circle>
-<path d="M8 12h8">
-</path>
-<path d="M12 8v8">
-</path>
 </svg>
-<span>记录</span>
+<span>AI</span>
 </button>
 <button type="button" data-variant="ghost" class="ui-button h-side-i">
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-ellipsis lucide-more-horizontal" aria-hidden="true">
@@ -76,6 +78,21 @@
 </button>
 <span class="h-side-sp">
 </span>
+<button type="button" data-variant="ghost" class="ui-button h-side-i">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-scan-line" aria-hidden="true">
+<path d="M3 7V5a2 2 0 0 1 2-2h2">
+</path>
+<path d="M17 3h2a2 2 0 0 1 2 2v2">
+</path>
+<path d="M21 17v2a2 2 0 0 1-2 2h-2">
+</path>
+<path d="M7 21H5a2 2 0 0 1-2-2v-2">
+</path>
+<path d="M7 12h10">
+</path>
+</svg>
+<span>扫码检测</span>
+</button>
 <button type="button" data-variant="ghost" class="ui-button h-side-i">
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-qr-code" aria-hidden="true">
 <rect width="5" height="5" x="3" y="3" rx="1">
@@ -145,10 +162,30 @@
 <p>PhysiMind 非常重视你的隐私。</p>
 </li>
 <li>
-<p>化验单识别完全在本机完成，照片不会上传。首次使用需从 Hugging Face 和 GitHub 下载识别模型。</p>
+<p>化验单识别要先在「隐私 AI」里开启：报告加密发送到已验证的 Phala 可信硬件识别，PhysiMind 的服务器看不到内容。</p>
 </li>
 <li>
 <p>扫码时相机只用来读码，不保存画面。</p>
+</li>
+</ul>
+</section>
+<section aria-label="关于数据隐私">
+<h3 class="h-sect">关于数据隐私</h3>
+<ul class="h-rows">
+<li>
+<p>你与 AI 之间的连接是端到端加密的，除了你之外，没有人能获取你与 AI 的交流内容。</p>
+</li>
+<li>
+<p>这套隐私架构有一个信任前提：需要信任 Intel 与 NVIDIA 的证书安全。</p>
+</li>
+<li>
+<p>因为 Web 版本的限制，目前 GPU 证据经 PhysiMind 后端转给 NVIDIA 核验，PhysiMind 可以看到你的 IP（但无法与任何其他数据关联）。</p>
+</li>
+<li>
+<p>另外，端到端加密认证时需要不定期访问 Intel 证书服务和 Base 链节点，它们也可以看到你的 IP。</p>
+</li>
+<li>
+<p>PhysiMind 的服务器看不到报告、提问和回答。</p>
 </li>
 </ul>
 </section>

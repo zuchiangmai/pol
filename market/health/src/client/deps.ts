@@ -2,16 +2,19 @@ import type { Cell } from "@pol/app-kit";
 import { qr } from "@pol/qr";
 import type { HealthModel } from "../model.ts";
 import { accountKeyStore } from "./account-keys.ts";
+import { createAiClient } from "./ai-client.ts";
+import { type AiService, createAiService } from "./ai-flow.ts";
 import type { AppleState } from "./apple-state.ts";
 import { type BikeSelf, createBikeSelf, type LiveHandlers, openLive } from "./bike-flow.ts";
+import { type ChatRun, type ChatRuns, createChatRuns } from "./chat-run.ts";
 import { createDbClient, type DbClient } from "./db/client.ts";
 import type { Channel } from "./db/handoff.ts";
 import { createFdSelf, type FdSelf } from "./fd-self-flow.ts";
 import { createAccount, type HealthAccount, partitioned } from "./lib/account.ts";
+import { sharedLimit } from "./lib/ai/shared-limit.ts";
 import { boxOf } from "./lib/box.ts";
 import { writeClip } from "./lib/clip.ts";
 import { createInbox, type Inbox } from "./lib/health/inbox.ts";
-import { cacheStore, modelsCached } from "./lib/health/ocr/models.ts";
 import type { HealthOs } from "./lib/health/os.ts";
 import type { Net } from "./lib/health/proto/request.ts";
 import type { KeyStore } from "./lib/health/store/keys.ts";
@@ -20,11 +23,10 @@ import { createSessionHost } from "./lib/health/sync/host.ts";
 import { createLan, type Lan } from "./lib/health/sync/lan.ts";
 import { webName } from "./lib/health/sync/names.ts";
 import { createWhoop, type Whoop } from "./lib/health/whoop/sync.ts";
-import { backendNet, modelBase, v02Config } from "./lib/net.ts";
+import { backendNet, v02Config } from "./lib/net.ts";
 import { publicUrl } from "./lib/site.ts";
 import { type LinkFlow, linkFlow } from "./link-flow.ts";
 import { createLinkLog, type Listed } from "./link-log.ts";
-import { createOcrClient, type OcrClient } from "./ocr-client.ts";
 import { createProfile, type ProfileStore } from "./profile.ts";
 import type { ScanAsk } from "./scan-sheet.tsx";
 import { spaceScratch } from "./scratch.ts";
@@ -53,6 +55,8 @@ export interface Deps {
   /** Forgets what was bound to the account this device had (its registration, seca's profile and ticket), after a link replaced it */
   forgetAccount(): Promise<void>;
   inbox: Pick<Inbox, "pollOnce" | "state" | "subscribe">;
+  /** The assistant's turn that runs (chat-run.ts), kept here so it goes on while the person is on another page */
+  chat: ChatRuns;
   /** seca mBCA Pro 自助检测（/health/s/<设备>） */
   seca: SecaSelf;
   /** pol: ForceDecks self-service (/health/s/<device> when the backend says it's a forcedecks one) */
@@ -87,11 +91,8 @@ export interface Deps {
   devicePrefix: string;
   /** 把一个文件交给浏览器保存 */
   save(name: string, blob: Blob): void;
-  /** 化验单拍照：识别在 worker 里；模型从后端取（ocrBase 空就是没配置） */
-  ocr: OcrClient;
-  ocrBase: string;
-  /** 识别模型已经下载过了吗（没下载过要先问用户） */
-  ocrCached(): Promise<boolean>;
+  /** Private AI (Phala): this device's switches, the synced key, verified and end-to-end encrypted calls */
+  ai: AiService;
   /** WHOOP（用户自备开发者应用，经后端的 Whoop 中转） */
   whoop: Whoop;
   /** Whoop 授权完跳回来的地址（publicUrl("/health/whoop")），用户要把它登记进自己的 Whoop 应用 */
@@ -133,7 +134,11 @@ const DEVICE_SLOT = "device";
 export function createDeps(
   shell: Pick<HealthShell, "go" | "toast">,
   model: Pick<HealthModel, "secret" | "scratch"> & { clear?(): Promise<void> },
-  sinks: { scan: Pick<Cell<ScanAsk | null>, "set">; apple: Pick<Cell<AppleState>, "getSnapshot" | "set"> },
+  sinks: {
+    scan: Pick<Cell<ScanAsk | null>, "set">;
+    apple: Pick<Cell<AppleState>, "getSnapshot" | "set">;
+    chat: Pick<Cell<ChatRun | null>, "getSnapshot" | "set">;
+  },
   backend: Net = backendNet(),
 ): Deps {
   const box = boxOf(() => model.secret());
@@ -249,6 +254,7 @@ export function createDeps(
   return {
     shell: os,
     db,
+    chat: createChatRuns(sinks.chat, () => Date.now()),
     channel: () => (typeof BroadcastChannel === "undefined" ? null : (new BroadcastChannel(`health:${DEVICE_SLOT}`) as Channel)),
     keys,
     account,
@@ -300,9 +306,7 @@ export function createDeps(
       };
     },
     devicePrefix: publicUrl("/health/d/"),
-    ocr: createOcrClient(),
-    ocrBase: modelBase(),
-    ocrCached: () => (typeof caches === "undefined" ? Promise.resolve(false) : modelsCached(cacheStore())),
+    ai: createAiService({ client: createAiClient(), scratch: own, db: db.rpc, now: () => Date.now(), shared: sharedLimit }),
     whoop: { ...whoop, disconnect: () => sync.stopWhoop() },
     whoopRedirect,
     profile,

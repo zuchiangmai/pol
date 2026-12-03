@@ -20,15 +20,23 @@ export function roomDeviceOf(sub: string): string | null {
   return m && DEVICE.test(m[1] as string) ? (m[1] as string) : null;
 }
 
-/** 扫到的文字 → 设备 id：必须是本站的 `<prefix><设备>`（prefix 是 publicUrl("/health/d/")）。查询串和锚点不算 */
-export function deviceFromScan(text: string, prefix: string): string | null {
-  const t = text.trim();
-  if (!t.startsWith(prefix)) return null;
-  const rest = t
-    .slice(prefix.length)
-    .replace(/[?#].*$/, "")
-    .replace(/\/$/, "");
-  return DEVICE.test(rest) ? rest : null;
+const PRINTED = "https://zuchiangmai.com";
+
+/**
+ * A scanned code → the page it opens: a device's self-test page (`…/health/s/<device>`) or its short-code page
+ * (`…/health/d/<device>`), on this site (the origin of `here`) or the site the testing room's codes are printed for.
+ * Anything else is null; the query and fragment don't count.
+ */
+export function scanTarget(text: string, here: string): string | null {
+  let u: URL;
+  try {
+    u = new URL(text.trim());
+  } catch {
+    return null;
+  }
+  if (u.origin !== new URL(here).origin && u.origin !== PRINTED) return null;
+  const m = /^\/health\/([sd])\/([^/]+)\/?$/.exec(u.pathname);
+  return m && DEVICE.test(m[2] as string) ? `health/${m[1]}/${m[2]}` : null;
 }
 
 type SelfCode = { ok: true; code: string; until: number } | { ok: false; code: string };

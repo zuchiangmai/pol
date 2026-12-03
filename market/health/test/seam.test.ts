@@ -119,6 +119,71 @@ describe("a database made under V0.3", () => {
     expect(await db2.open()).toEqual({ state: "ready", first: false });
     expect(inits[1]).toEqual(first);
   });
+
+  it("checks the database's integrity after the first open of a day only, once a check has passed", async () => {
+    const { api } = standInApi();
+    const scratch = spaceScratch(api.scratch);
+    const os = { me: () => ({ id: ME, name: "" }), scratch, box: boxOf(api.secret) };
+    const sent: { check?: boolean }[] = [];
+    const worker = (): WorkerLike => {
+      const w: WorkerLike = {
+        onmessage: null,
+        onerror: null,
+        terminate() {},
+        postMessage(m) {
+          const init = (m as { init?: { check?: boolean } }).init;
+          if (!init) return;
+          sent.push(init);
+          queueMicrotask(() => {
+            w.onmessage?.({ data: { evt: "ready" } });
+            if (init.check !== false) w.onmessage?.({ data: { evt: "checked", ms: 1 } });
+          });
+        },
+      };
+      return w;
+    };
+    for (let i = 0; i < 2; i++) {
+      const db = createDbClient({ os, spawn: worker, storage: {}, hold: () => () => {} });
+      expect((await db.open()).state).toBe("ready");
+      await new Promise((r) => setTimeout(r, 0));
+      db.close();
+    }
+    expect(sent.map((x) => x.check)).toEqual([undefined, false]);
+    await scratch.set("checked", Date.now() - 86_400_001);
+    const db = createDbClient({ os, spawn: worker, storage: {}, hold: () => () => {} });
+    await db.open();
+    expect(sent[2]?.check).toBeUndefined();
+  });
+
+  it("closes the database and says it is damaged when the background check finds damage", async () => {
+    const { api } = standInApi();
+    const os = { me: () => ({ id: ME, name: "" }), scratch: spaceScratch(api.scratch), box: boxOf(api.secret) };
+    let w: WorkerLike | null = null;
+    let ended = false;
+    const db = createDbClient({
+      os,
+      spawn: () => {
+        const me: WorkerLike = {
+          onmessage: null,
+          onerror: null,
+          terminate() {
+            ended = true;
+          },
+          postMessage(m) {
+            if ((m as { init?: unknown }).init) queueMicrotask(() => me.onmessage?.({ data: { evt: "ready" } }));
+          },
+        };
+        w = me;
+        return me;
+      },
+      storage: {},
+      hold: () => () => {},
+    });
+    expect((await db.open()).state).toBe("ready");
+    await (w as WorkerLike | null)?.onmessage?.({ data: { evt: "fail", code: "damaged", detail: "page 3 bad" } });
+    expect(db.status()).toEqual({ state: "fail", code: "damaged", detail: "page 3 bad" });
+    expect(ended).toBe(true);
+  });
 });
 
 function backend(

@@ -1,0 +1,623 @@
+// @vitest-environment happy-dom
+
+import { cell } from "@pol/app-kit";
+import { hookOf } from "@pol/ui/testing";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, expect, test, vi } from "vitest";
+import { AiError } from "../src/client/ai-client.ts";
+import type { AiService } from "../src/client/ai-flow.ts";
+import { HealthApp } from "../src/client/app.tsx";
+import type { AppleState } from "../src/client/apple-state.ts";
+import type { ChatRun } from "../src/client/chat-run.ts";
+import { createDbClient, type DbStatus } from "../src/client/db/client.ts";
+import { createDeps, type Deps } from "../src/client/deps.ts";
+import type { Live } from "../src/client/face.ts";
+import type { Step } from "../src/client/lib/ai/protocol.ts";
+import { LiveCtx } from "../src/client/parts.tsx";
+import type { ScanAsk } from "../src/client/scan-sheet.tsx";
+import type { HealthModel } from "../src/model.ts";
+import { loopback } from "./loopback.ts";
+
+vi.mock("../src/client/version.ts", () => ({ VERSION: "0.0.0" }));
+vi.hoisted(() => {
+  process.env.TZ = "UTC";
+  globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"]));
+});
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+afterEach(() => {
+  document.body.replaceChildren();
+});
+
+const SID = "0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
+const hoursAgo = (h: number, n = 0) => {
+  const ms = (Date.now() - h * 3600_000).toString(16).padStart(12, "0");
+  return `${ms.slice(0, 8)}-${ms.slice(8)}-7000-8000-${String(n).padStart(12, "0")}`;
+};
+const uid = (n: number) => `0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b${String(n).padStart(2, "0")}`;
+
+const tick = async (n = 5) => {
+  await act(async () => {
+    for (let i = 0; i < n; i++) await new Promise<void>((r) => setTimeout(r, 20));
+  });
+};
+
+type Call = AiService["call"];
+const answer = (content: string): Awaited<ReturnType<Call>> => ({
+  turn: { content, reasoning: "", toolCalls: [], finish: "stop" },
+  receipt: { id: "rc", ok: true, checks: [] },
+});
+
+async function open(sub: string, seed?: (d: Deps) => Promise<void>, shut = false) {
+  const kept = new Map<string, string>();
+  const model: HealthModel = {
+    sources: {},
+    secret: async () => new Uint8Array(32).fill(5),
+    scratch: { get: async (k) => kept.get(k), set: async (k, json) => void (json === undefined ? kept.delete(k) : kept.set(k, json)) },
+  };
+  const went: string[] = [];
+  const runs = cell<ChatRun | null>(null);
+  const deps = createDeps(
+    { go: (p) => void went.push(p), toast: () => {} },
+    model,
+    { scan: cell<ScanAsk | null>(null), apple: cell<AppleState>({ s: "idle" }), chat: runs },
+    { base: "https://b.test", aud: "b.test", fetch: async () => new Response("{}") },
+  );
+  deps.db = createDbClient({ os: deps.shell, spawn: () => loopback().w, storage: {}, hold: () => () => {} });
+  await deps.db.open();
+  deps.ai.usable = async () => ({ key: "k", model: "m" });
+  deps.ai.map = async (asks) => asks.map((x) => x.choices[0]?.code ?? null);
+  deps.ai.check = async (asks) => asks.map(() => false);
+  await seed?.(deps);
+  if (shut) await deps.db.close();
+  const db = cell<DbStatus>(deps.db.status());
+  const box = document.createElement("div");
+  document.body.append(box);
+  const root = createRoot(box);
+  const live = {
+    useDb: hookOf(db),
+    useInbox: hookOf(deps.inbox.state()),
+    useScan: hookOf<ScanAsk | null>(null),
+    useTake: hookOf("idle" as const),
+    useApple: hookOf(deps.apple.getSnapshot()),
+    useLan: hookOf(deps.lan.live()),
+    useChat: hookOf(runs),
+  } as unknown as Live;
+  const draw = (at: string) =>
+    act(async () =>
+      root.render(
+        <LiveCtx.Provider value={live}>
+          <HealthApp sub={at} deps={deps} live={live} take={() => {}} />
+        </LiveCtx.Provider>,
+      ),
+    );
+  await draw(sub);
+  await tick();
+  return { box, deps, went, draw, db };
+}
+
+const type = async (box: HTMLElement, text: string) => {
+  const ta = box.querySelector("textarea") as HTMLTextAreaElement;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(ta, text);
+    ta.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+};
+const submit = async (box: HTMLElement) => {
+  await act(async () => (box.querySelector("form.h-compose") as HTMLFormElement).requestSubmit());
+  await tick();
+};
+const button = (box: HTMLElement, text: string) => [...box.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
+
+test("an empty conversation offers what it can do; a suggestion fills the box and sends nothing", async () => {
+  const { box, deps } = await open("chat");
+  expect(box.querySelector(".h-hello h2")?.textContent).toBe("帮你理解你的身体数据");
+  expect((box.querySelector(".h-send") as HTMLButtonElement).disabled).toBe(true);
+  await act(async () => button(box, "记一下今天的体重")?.click());
+  expect((box.querySelector("textarea") as HTMLTextAreaElement).value).toBe("记一下今天的体重 ");
+  expect((box.querySelector(".h-send") as HTMLButtonElement).disabled).toBe(false);
+  expect(await deps.db.rpc.chatSessions()).toEqual([]);
+});
+
+test("while the AI works the seal shows each stage; once words arrive it folds into one line; the answer ends with the verified line", async () => {
+  const { box, deps } = await open("chat");
+  let step: ((s: Step) => void) | undefined;
+  let say: ((t: string) => void) | undefined;
+  let finish: (() => void) | undefined;
+  deps.ai.call = (_req, o) =>
+    new Promise((resolve) => {
+      step = o?.onStep;
+      say = (text) => o?.onDelta?.({ kind: "text", text });
+      finish = () => resolve(answer("你的血糖平稳。"));
+    });
+  await type(box, "我最近的血糖怎么样？");
+  await submit(box);
+  await act(async () => {
+    step?.({ id: "attest", status: "pass" });
+    step?.({ id: "up-0", status: "run", node: "a" });
+  });
+  expect(box.querySelector(".h-seal-t")?.textContent).toBe("正在核验模型节点");
+  expect(box.querySelector(".h-send")?.getAttribute("aria-label")).toBe("停止");
+  await act(async () => say?.("你的血"));
+  expect(box.querySelector("details.h-seal")).not.toBeNull();
+  expect(box.querySelector(".h-stream")?.textContent).toBe("你的血");
+  await act(async () => finish?.());
+  await tick();
+  expect(box.querySelector(".h-seal")).toBeNull();
+  expect(box.querySelector(".h-md")?.textContent).toBe("你的血糖平稳。");
+  expect(box.querySelector(".h-seal-done")?.textContent).toContain("已验证，1 次加密调用");
+});
+
+test("offline: a failed answer says why and offers 重试, which asks the same question again without repeating it", async () => {
+  const { box, deps } = await open("chat");
+  const asked: string[] = [];
+  let up = false;
+  deps.ai.call = async (req) => {
+    asked.push(String(req.messages.at(-1)?.content));
+    if (!up) throw new AiError("network", "Failed to fetch");
+    return answer("好了。");
+  };
+  await type(box, "上次体检有哪些异常？");
+  await submit(box);
+  expect(box.querySelector(".h-oops")).not.toBeNull();
+  up = true;
+  await act(async () => button(box, "重试")?.click());
+  await tick();
+  expect(asked).toEqual(["上次体检有哪些异常？", "上次体检有哪些异常？"]);
+  expect(box.querySelectorAll('.h-msg[data-role="user"]')).toHaveLength(1);
+  expect(button(box, "重试")).toBeUndefined();
+  expect([...box.querySelectorAll(".h-md")].at(-1)?.textContent).toBe("好了。");
+});
+
+test("a report's results come before the explanation and the choice to save after it; the choice stays after a reload", async () => {
+  const seed = async (deps: Deps) => {
+    const add = (n: number, role: "user" | "assistant", blocks: unknown[]) =>
+      deps.db.rpc.chatAdd({ session_uid: SID, uid: uid(n), role, blocks: JSON.stringify(blocks) });
+    await add(1, "user", [
+      { type: "file", name: "血常规.jpg", size: 2_000_000 },
+      { type: "text", text: "上传了「血常规.jpg」" },
+    ]);
+    await add(2, "assistant", [
+      {
+        type: "report",
+        name: "血常规.jpg",
+        sha: "abc",
+        scan: true,
+        got: {
+          day: null,
+          text: "",
+          turns: [],
+          items: [
+            { name: "葡萄糖", v: 5.4, unit: "mmol/L", text: "" },
+            { name: "尿酸", v: 512, unit: "umol/L", ref: "208–428", flag: "H", text: "" },
+          ],
+        },
+      },
+      { type: "text", text: "尿酸偏高。" },
+      { type: "verify", status: "ok", receipts: ["a"] },
+      { type: "end", reason: "done" },
+    ]);
+  };
+  const { box, draw } = await open(`chat/${SID}`, seed);
+  expect(box.querySelector(".h-file")?.textContent).toContain("血常规.jpg");
+  const order = [...(box.querySelector('.h-msg[data-role="assistant"]')?.children ?? [])].map((e) => e.className);
+  expect(order.indexOf("h-rep")).toBeLessThan(order.indexOf("h-md"));
+  expect(order.indexOf("h-md")).toBeLessThan(order.indexOf("h-decide"));
+  expect([...box.querySelectorAll(".h-rep-n")].map((e) => e.textContent)).toEqual(["尿酸", "葡萄糖"]);
+  expect(box.querySelector(".h-rep-f")?.textContent).toBe("偏高");
+  await act(async () => button(box, "不保存")?.click());
+  await tick();
+  expect(box.querySelector(".h-decide")).toBeNull();
+  expect(box.querySelector(".h-settled")?.textContent).toBe("没有保存这份报告。");
+  expect(box.querySelectorAll(".h-msg")).toHaveLength(2);
+  expect(box.querySelector(".h-rep-rows")).toBeNull();
+  expect(box.querySelector(".h-rep-h small")?.textContent).toContain("2 项结果");
+  await draw("chat");
+  await tick();
+  await draw(`chat/${SID}`);
+  await tick();
+  expect(box.querySelector(".h-decide")).toBeNull();
+  expect(box.querySelector(".h-settled")?.textContent).toBe("没有保存这份报告。");
+});
+
+test("values the assistant prepared are saved only when the person presses save", async () => {
+  const seed = async (deps: Deps) => {
+    await deps.db.rpc.chatAdd({
+      session_uid: SID,
+      uid: uid(1),
+      role: "user",
+      blocks: JSON.stringify([{ type: "text", text: "记体重 70.5" }]),
+    });
+    await deps.db.rpc.chatAdd({
+      session_uid: SID,
+      uid: uid(2),
+      role: "assistant",
+      blocks: JSON.stringify([
+        { type: "text", text: "请确认。" },
+        {
+          type: "records",
+          id: "r1",
+          items: [{ metric: "loinc:29463-7", name: "体重", value: 70.5, unit: "kg", at: { ms: Date.UTC(2026, 10, 1, 8), tz_min: 0 } }],
+        },
+        { type: "verify", status: "ok", receipts: ["a"] },
+        { type: "end", reason: "done" },
+      ]),
+    });
+  };
+  const { box, deps } = await open(`chat/${SID}`, seed);
+  const weights = () => deps.db.rpc.aiObservations({ codes: ["loinc:29463-7"], from: 0, to: Date.UTC(2030, 0, 1) });
+  expect(box.querySelector(".h-rep-v")?.textContent).toBe("70.5kg");
+  expect(await weights()).toEqual([]);
+  await act(async () => button(box, "保存 1 条")?.click());
+  await tick();
+  expect((await weights()).map((r) => r.value)).toEqual([70.5]);
+  expect(box.querySelector(".h-settled")?.textContent).toBe("已保存 1 条记录。");
+});
+
+test("opened straight on a conversation before the database is up, it waits for it instead of saying the AI is off", async () => {
+  const { box, deps, db } = await open(`chat/${SID}`, undefined, true);
+  db.set({ state: "opening" });
+  await tick();
+  expect(box.textContent).not.toContain("先设置隐私 AI");
+  await act(async () => {
+    await deps.db.open();
+    await deps.db.rpc.chatAdd({ session_uid: SID, uid: uid(1), role: "user", blocks: JSON.stringify([{ type: "text", text: "早上好" }]) });
+    db.set(deps.db.status());
+  });
+  await tick();
+  expect(box.textContent).not.toContain("先设置隐私 AI");
+  expect(box.querySelector('.h-msg[data-role="user"]')?.textContent).toBe("早上好");
+});
+
+const reportMsg = (name: string) => [
+  {
+    type: "report",
+    name,
+    sha: "abc",
+    scan: false,
+    got: { day: null, text: "", turns: [], items: [{ name: "尿酸", v: 512, unit: "umol/L", text: "" }] },
+  },
+  { type: "text", text: "解读。" },
+  { type: "verify", status: "ok", receipts: ["a"] },
+  { type: "end", reason: "done" },
+];
+
+test("the assistant tab goes on with the last conversation of the past 12 hours; a new conversation starts empty", async () => {
+  const recent = hoursAgo(3, 1);
+  const seed = async (deps: Deps) => {
+    const at = hoursAgo;
+    await deps.db.rpc.chatAdd({
+      session_uid: at(30),
+      uid: at(30),
+      role: "user",
+      blocks: JSON.stringify([{ type: "text", text: "很久以前" }]),
+    });
+    await deps.db.rpc.chatAdd({
+      session_uid: recent,
+      uid: at(2),
+      role: "user",
+      blocks: JSON.stringify([{ type: "text", text: "刚才的问题" }]),
+    });
+  };
+  const { box, went, draw } = await open("chat", seed);
+  expect(box.querySelector('.h-msg[data-role="user"]')?.textContent).toBe("刚才的问题");
+  expect(box.querySelector(".h-hello")).toBeNull();
+  await act(async () => (box.querySelector('button[aria-label="新对话"]') as HTMLButtonElement).click());
+  expect(went.at(-1)).toBe("health/chat/new");
+  await draw("chat/new");
+  await tick();
+  expect(box.querySelector(".h-msg")).toBeNull();
+  expect(box.querySelector(".h-chat[data-empty] .h-hello")).not.toBeNull();
+  await draw("more");
+  await draw("chat");
+  await tick();
+  expect(box.querySelector('.h-msg[data-role="user"]')?.textContent).toBe("刚才的问题");
+});
+
+test("an old conversation opened from history comes back the same after the list, without the welcome in between", async () => {
+  const old = hoursAgo(40, 7);
+  const seed = async (deps: Deps) => {
+    await deps.db.rpc.chatAdd({ session_uid: old, uid: old, role: "user", blocks: JSON.stringify([{ type: "text", text: "旧对话" }]) });
+  };
+  const { box, went, draw } = await open(`chat/${old}`, seed);
+  expect(box.querySelector('.h-msg[data-role="user"]')?.textContent).toBe("旧对话");
+  await draw("chat/list");
+  await tick();
+  await act(async () => (box.querySelector(".h-top button") as HTMLButtonElement).click());
+  expect(went.at(-1)).toBe(`health/chat/${old}`);
+  await draw(`chat/${old}`);
+  expect(box.querySelector(".h-hello")).toBeNull();
+  expect(box.querySelector('.h-msg[data-role="user"]')?.textContent).toBe("旧对话");
+});
+
+test("a conversation last changed more than 12 hours ago is not reopened", async () => {
+  const seed = async (deps: Deps) => {
+    const old = hoursAgo(13);
+    await deps.db.rpc.chatAdd({ session_uid: old, uid: old, role: "user", blocks: JSON.stringify([{ type: "text", text: "昨天" }]) });
+  };
+  const { box } = await open("chat", seed);
+  expect(box.querySelector(".h-msg")).toBeNull();
+  expect(box.querySelector(".h-hello")).not.toBeNull();
+});
+
+test("the same file uploaded again after a decline gets its own choice", async () => {
+  const seed = async (deps: Deps) => {
+    const add = (n: number, role: "user" | "assistant", blocks: unknown[]) =>
+      deps.db.rpc.chatAdd({ session_uid: SID, uid: uid(n), role, blocks: JSON.stringify(blocks) });
+    await add(1, "user", [{ type: "text", text: "上传了「a.pdf」" }]);
+    await add(2, "assistant", reportMsg("a.pdf"));
+    await add(3, "assistant", [{ type: "report_done", sha: "abc", of: uid(2), saved: false }]);
+    await add(4, "user", [{ type: "text", text: "上传了「a.pdf」" }]);
+    await add(5, "assistant", reportMsg("a.pdf"));
+  };
+  const { box } = await open(`chat/${SID}`, seed);
+  const [first, second] = [...box.querySelectorAll('.h-msg[data-role="assistant"]')];
+  expect(first?.querySelector(".h-settled")?.textContent).toBe("没有保存这份报告。");
+  expect(second?.querySelector(".h-decide")).not.toBeNull();
+  expect(second?.querySelector(".h-rep-rows")).not.toBeNull();
+});
+
+test("a dated report whose every result matches an indicator is saved straight into the records, without the review page", async () => {
+  const seed = async (deps: Deps) => {
+    const blocks = [
+      {
+        type: "report",
+        name: "b.pdf",
+        sha: "cd".repeat(32),
+        scan: false,
+        got: {
+          day: { y: 2026, m: 11, d: 20 },
+          text: "",
+          turns: [],
+          items: [
+            { name: "肌酐/CREA", v: 88, unit: "umol/L", text: "肌酐/CREA 88 umol/L" },
+            { name: "SGPT/ALT", v: 30, unit: "U/L", text: "SGPT/ALT 30 U/L" },
+          ],
+        },
+      },
+      { type: "text", text: "解读。" },
+      { type: "end", reason: "done" },
+    ];
+    await deps.db.rpc.chatAdd({
+      session_uid: SID,
+      uid: uid(1),
+      role: "user",
+      blocks: JSON.stringify([{ type: "text", text: "上传了「b.pdf」" }]),
+    });
+    await deps.db.rpc.chatAdd({ session_uid: SID, uid: uid(2), role: "assistant", blocks: JSON.stringify(blocks) });
+  };
+  const { box, went, deps, draw } = await open(`chat/${SID}`, seed);
+  await act(async () => button(box, "保存到我的记录")?.click());
+  await tick(10);
+  expect(went).not.toContain("health/review");
+  expect(box.querySelector(".h-settled")?.textContent).toContain("已保存 2 项到你的记录");
+  expect(box.querySelector(".h-settled button")).toBeNull();
+  expect(await deps.db.rpc.reviews()).toEqual([]);
+  await draw("");
+  await tick();
+  expect(box.textContent).not.toContain("项待确认");
+});
+
+test("offline at save, a report no confirmed name covers waits in review instead of being saved on a lexicon guess", async () => {
+  const seed = async (deps: Deps) => {
+    const report = {
+      type: "report",
+      name: "c.pdf",
+      sha: "9a".repeat(32),
+      scan: false,
+      got: {
+        day: { y: 2026, m: 11, d: 20 },
+        text: "",
+        turns: [],
+        items: [{ name: "SGPT/ALT", v: 30, unit: "U/L", text: "SGPT/ALT 30 U/L" }],
+      },
+    };
+    await deps.db.rpc.chatAdd({
+      session_uid: SID,
+      uid: uid(1),
+      role: "user",
+      blocks: JSON.stringify([{ type: "text", text: "上传了「c.pdf」" }]),
+    });
+    await deps.db.rpc.chatAdd({
+      session_uid: SID,
+      uid: uid(2),
+      role: "assistant",
+      blocks: JSON.stringify([report, { type: "text", text: "解读。" }, { type: "end", reason: "done" }]),
+    });
+  };
+  const { box, went, deps } = await open(`chat/${SID}`, seed);
+  deps.ai.map = () => Promise.reject(new TypeError("Failed to fetch"));
+  await act(async () => button(box, "保存到我的记录")?.click());
+  await tick(10);
+  expect(went.at(-1)).toBe("health/review");
+  const [item] = await deps.db.rpc.reviews();
+  expect(item?.candidates).toMatchObject({ items: [{ code: "loinc:1742-6", guess: true }] });
+});
+
+test("saving a file already kept from another card says so, without opening an empty review page", async () => {
+  const report = {
+    type: "report",
+    name: "b.pdf",
+    sha: "ef".repeat(32),
+    scan: false,
+    got: {
+      day: { y: 2026, m: 11, d: 20 },
+      text: "",
+      turns: [],
+      items: [{ name: "SGPT/ALT", v: 30, unit: "U/L", text: "SGPT/ALT 30 U/L" }],
+    },
+  };
+  const seed = async (deps: Deps) => {
+    for (const n of [1, 3]) {
+      await deps.db.rpc.chatAdd({
+        session_uid: SID,
+        uid: uid(n),
+        role: "user",
+        blocks: JSON.stringify([{ type: "text", text: "上传了「b.pdf」" }]),
+      });
+      await deps.db.rpc.chatAdd({
+        session_uid: SID,
+        uid: uid(n + 1),
+        role: "assistant",
+        blocks: JSON.stringify([report, { type: "text", text: "解读。" }, { type: "end", reason: "done" }]),
+      });
+    }
+  };
+  const { box, went } = await open(`chat/${SID}`, seed);
+  await act(async () => button(box, "保存到我的记录")?.click());
+  await tick(10);
+  await act(async () => button(box, "保存到我的记录")?.click());
+  await tick(10);
+  expect(went).not.toContain("health/review");
+  expect([...box.querySelectorAll(".h-settled")].map((x) => x.textContent)).toEqual([
+    expect.stringContaining("已保存 1 项到你的记录"),
+    expect.stringContaining("之前已经存进你的记录了"),
+  ]);
+});
+
+test("saving a report opens the review page, and home shows it waiting without a reload", async () => {
+  const seed = async (deps: Deps) => {
+    await deps.db.rpc.chatAdd({
+      session_uid: SID,
+      uid: uid(1),
+      role: "user",
+      blocks: JSON.stringify([{ type: "text", text: "上传了「a.pdf」" }]),
+    });
+    const blocks = reportMsg("a.pdf").map((x) => (x.type === "report" ? { ...x, sha: "ab".repeat(32) } : x));
+    await deps.db.rpc.chatAdd({ session_uid: SID, uid: uid(2), role: "assistant", blocks: JSON.stringify(blocks) });
+  };
+  const { box, went, draw } = await open(`chat/${SID}`, seed);
+  await draw("");
+  await tick();
+  expect(box.textContent).not.toContain("项待确认");
+  await draw(`chat/${SID}`);
+  await tick();
+  await act(async () => button(box, "保存到我的记录")?.click());
+  await tick(10);
+  expect(went.at(-1)).toBe("health/review");
+  expect(box.querySelector(".h-settled")?.textContent).toContain("已放进待确认");
+  await draw("");
+  await tick();
+  expect(box.textContent).toContain("1 项待确认");
+});
+
+test("while an answer runs, another conversation offers no retry, and erasing the running conversation stops its answer", async () => {
+  const OTHER = "0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4c00";
+  const seed = async (deps: Deps) => {
+    await deps.db.rpc.chatAdd({
+      session_uid: OTHER,
+      uid: uid(1),
+      role: "user",
+      blocks: JSON.stringify([{ type: "text", text: "旧问题" }]),
+    });
+    await deps.db.rpc.chatAdd({
+      session_uid: OTHER,
+      uid: uid(2),
+      role: "assistant",
+      blocks: JSON.stringify([
+        { type: "error", code: "network" },
+        { type: "end", reason: "error" },
+      ]),
+    });
+  };
+  const { box, deps, draw } = await open("chat/new", seed);
+  let stopped = false;
+  deps.ai.call = (_req, o) =>
+    new Promise((_resolve, reject) => {
+      o?.signal?.addEventListener("abort", () => {
+        stopped = true;
+        reject(new AiError("cancelled", "stopped"));
+      });
+    });
+  await type(box, "新问题");
+  await submit(box);
+  const session = (await deps.db.rpc.chatSessions()).find((x) => x.session_uid !== OTHER)?.session_uid ?? "";
+  await draw(`chat/${OTHER}`);
+  await tick();
+  expect(button(box, "重试")).toBeUndefined();
+  expect(stopped).toBe(false);
+  await draw("chat/list");
+  await tick();
+  const row = [...box.querySelectorAll(".h-chat-list li")].find((li) => li.textContent?.includes("新问题"));
+  await act(async () => row?.querySelector<HTMLButtonElement>("button.ui-button")?.click());
+  await act(async () =>
+    [...document.body.querySelectorAll("button")]
+      .filter((b) => b.textContent === "删除")
+      .at(-1)
+      ?.click(),
+  );
+  await tick();
+  expect(stopped).toBe(true);
+  expect(await deps.db.rpc.chatRead({ session })).toEqual([]);
+  await draw(`chat/${OTHER}`);
+  await tick();
+  expect(box.querySelector(".h-compose-note")).toBeNull();
+  expect(button(box, "重试")).toBeDefined();
+});
+
+test("an answer goes on while the person is on another page or conversation, and is there when they come back", async () => {
+  const OTHER = "0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4c00";
+  const seed = async (deps: Deps) => {
+    await deps.db.rpc.chatAdd({
+      session_uid: OTHER,
+      uid: uid(1),
+      role: "user",
+      blocks: JSON.stringify([{ type: "text", text: "旧问题" }]),
+    });
+  };
+  const { box, deps, draw, went } = await open("chat/new", seed);
+  let say: ((t: string) => void) | undefined;
+  let finish: (() => void) | undefined;
+  let stopped = false;
+  deps.ai.call = (_req, o) =>
+    new Promise((resolve) => {
+      say = (text) => o?.onDelta?.({ kind: "text", text });
+      finish = () => resolve(answer("答到一半，还在说，说完了。"));
+      o?.signal?.addEventListener("abort", () => {
+        stopped = true;
+      });
+    });
+  await type(box, "新问题");
+  await submit(box);
+  await act(async () => say?.("答到一半"));
+  const session = (await deps.db.rpc.chatSessions()).find((x) => x.session_uid !== OTHER)?.session_uid ?? "";
+  expect(went.at(-1)).toBe(`health/chat/${session}`);
+  await draw("more");
+  await tick();
+  await act(async () => say?.("，还在说"));
+  await draw(`chat/${OTHER}`);
+  await tick();
+  expect(box.textContent).not.toContain("答到一半");
+  expect([...box.querySelectorAll(".h-msg")].map((m) => m.textContent)).toEqual(["旧问题"]);
+  expect(box.querySelector(".h-compose-note")?.textContent).toContain("另一个对话还在回答");
+  expect((box.querySelector(".h-send") as HTMLButtonElement).disabled).toBe(true);
+  await draw(`chat/${session}`);
+  await tick();
+  expect(box.querySelector('.h-msg[data-role="assistant"]')?.textContent).toContain("答到一半，还在说");
+  expect(box.querySelector(".h-send[data-stop]")).not.toBeNull();
+  await draw("more");
+  await act(async () => finish?.());
+  await tick();
+  expect(stopped).toBe(false);
+  await draw("chat");
+  await tick();
+  expect(box.querySelector('.h-msg[data-role="assistant"]')?.textContent).toContain("说完了。");
+  expect(box.querySelector(".h-send[data-stop]")).toBeNull();
+  const kept = await deps.db.rpc.chatRead({ session });
+  expect(kept.map((r) => r.role)).toEqual(["user", "assistant"]);
+  expect(JSON.parse(kept[1]?.blocks ?? "[]").at(-1)).toEqual({ type: "end", reason: "done" });
+});
+
+test("an empty conversation types example questions into the box's hint, and stops once the person starts typing, leaving what they typed", async () => {
+  const { box } = await open("chat/new");
+  const ta = box.querySelector("textarea") as HTMLTextAreaElement;
+  await tick(10);
+  const typed = ta.placeholder;
+  expect(typed.length).toBeGreaterThan(0);
+  expect("我的体重降低了 1kg，帮我记录下来。".startsWith(typed)).toBe(true);
+  await type(box, "血压");
+  await tick(10);
+  expect(ta.value).toBe("血压");
+  expect(ta.placeholder).toBe("问问你的记录");
+});

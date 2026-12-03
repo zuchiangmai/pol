@@ -1,0 +1,220 @@
+import { domain } from "@pol/locale/words";
+import { Check, LoaderCircle, Minus, ShieldCheck, ShieldX, X } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { checkLabel } from "./ai-trust.tsx";
+import { addStep, type StepRow } from "./chat-run.ts";
+import type { Step } from "./lib/ai/protocol.ts";
+
+const t = domain("health");
+
+type Group = "gateway" | "nodes" | "wire" | "receipt";
+
+const GROUPS: readonly Group[] = ["gateway", "nodes", "wire", "receipt"];
+
+const groupOf = (id: string): Group =>
+  id.startsWith("up-") || id === "nodes"
+    ? "nodes"
+    : id === "seal" || id === "send" || id === "stream"
+      ? "wire"
+      : id.startsWith("receipt") || id === "upstream-1" || id === "pin"
+        ? "receipt"
+        : "gateway";
+
+function groupName(g: Group): string {
+  switch (g) {
+    case "gateway":
+      return t("网关");
+    case "nodes":
+      return t("节点");
+    case "wire":
+      return t("加密");
+    default:
+      return t("回执");
+  }
+}
+
+function groupDoing(g: Group): string {
+  switch (g) {
+    case "gateway":
+      return t("正在核验网关的可信硬件");
+    case "nodes":
+      return t("正在核验模型节点");
+    case "wire":
+      return t("正在加密传输");
+    default:
+      return t("正在核对签名回执");
+  }
+}
+
+function groupTech(g: Group): string {
+  switch (g) {
+    case "gateway":
+      return "Intel TDX · dstack KMS · Base";
+    case "nodes":
+      return "Intel TDX · NVIDIA GPU CC";
+    case "wire":
+      return "X25519 · AES-256-GCM · HKDF-SHA256";
+    default:
+      return "Ed25519 · JCS · SHA-256";
+  }
+}
+
+function stageLabel(s: StepRow): string {
+  switch (s.id) {
+    case "attest":
+      return t("用一次性随机数取回网关的硬件证明");
+    case "custody":
+      return t("核对网关密钥的托管和链上授权");
+    case "cached":
+      return t("沿用本设备 {time} 完成的验证", { time: s.detail ? new Date(s.detail).toLocaleTimeString() : "" });
+    case "nodes":
+      return t("核对候选模型节点，只固定全部通过验证的");
+    case "seal":
+      return t("用网关已验证的公钥在本机加密请求");
+    case "send":
+      return t("只发给已固定的节点");
+    case "stream":
+      return t("接收回答并逐段解密");
+    case "receipt":
+      return t("取回网关签名的回执并逐项核对");
+    default:
+      return checkLabel(s.id);
+  }
+}
+
+const worst = (list: readonly Step["status"][]): Step["status"] =>
+  list.includes("fail") ? "fail" : list.includes("run") ? "run" : list.includes("skip") ? "skip" : "pass";
+
+/** Collects a call's steps (chat-run.ts addStep). */
+export function useSteps(): { steps: StepRow[]; push: (s: Step) => void; reset: () => void; started: number } {
+  const [steps, setSteps] = useState<StepRow[]>([]);
+  const [started, setStarted] = useState(() => Date.now());
+  const push = useCallback((s: Step) => setSteps((list) => addStep(list, s)), []);
+  const reset = useCallback(() => {
+    setSteps([]);
+    setStarted(Date.now());
+  }, []);
+  return { steps, push, reset, started };
+}
+
+function Icon({ status }: { status: Step["status"] }) {
+  if (status === "run") return <LoaderCircle aria-hidden="true" />;
+  if (status === "pass") return <Check aria-hidden="true" />;
+  if (status === "fail") return <X aria-hidden="true" />;
+  return <Minus aria-hidden="true" />;
+}
+
+const nodeCount = (r: StepRow): { pass: number; all: number } | null => {
+  if (!r.byNode) return null;
+  const all = Object.values(r.byNode);
+  return { pass: all.filter((s) => s === "pass").length, all: all.length };
+};
+
+function useClock(running: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    setNow(Date.now());
+    if (!running) return;
+    const timer = setInterval(() => setNow(Date.now()), 100);
+    return () => clearInterval(timer);
+  }, [running]);
+  return now;
+}
+
+function CheckRow({ s }: { s: StepRow }) {
+  const n = nodeCount(s);
+  return (
+    <li data-s={s.status}>
+      <Icon status={s.status} />
+      <span>
+        {stageLabel(s)}
+        {n ? <small>{t("{pass}/{all} 个节点", n)}</small> : null}
+        {s.detail && s.id !== "cached" && !n ? <code>{s.detail}</code> : null}
+      </span>
+    </li>
+  );
+}
+
+/**
+ * The verification seal shown while the AI works: four stages (the gateway's hardware, the model nodes, the encrypted
+ * exchange, the signed receipt) as a bar that fills, and the checks of the stage under way as they happen. `folded`
+ * shows only its summary line, which opens to every check; the answer uses it once text arrives.
+ */
+export function AiSteps({ steps, started, folded = false }: { steps: readonly StepRow[]; started: number; folded?: boolean }) {
+  const running = steps.some((s) => s.status === "run");
+  const failed = steps.some((s) => s.status === "fail");
+  const now = useClock(running && !failed);
+  const [ended, setEnded] = useState<number | null>(null);
+  useEffect(() => setEnded(running && !failed ? null : (e) => e ?? Date.now()), [running, failed]);
+  const passed = steps.filter((s) => s.status === "pass").length;
+  const secs = (Math.max(0, (ended ?? now) - started) / 1000).toFixed(1);
+  const rows = (g: Group) => steps.filter((s) => groupOf(s.id) === g);
+  const current = [...GROUPS].reverse().find((g) => rows(g).length) ?? "gateway";
+  const title = failed ? t("验证未通过，已停止") : running ? groupDoing(current) : t("已通过 {n} 项验证", { n: passed });
+  const head = (
+    <>
+      <span className="h-seal-mark" data-s={failed ? "fail" : running ? "run" : "pass"}>
+        {failed ? <ShieldX aria-hidden="true" /> : <ShieldCheck aria-hidden="true" />}
+      </span>
+      <span className="h-seal-t">{title}</span>
+      <span className="h-seal-time">{t("{secs} 秒", { secs })}</span>
+    </>
+  );
+  const all = (
+    <div className="h-seal-all">
+      {GROUPS.map((g) =>
+        rows(g).length ? (
+          <section key={g} aria-label={groupName(g)}>
+            <p>
+              {groupName(g)} <code>{groupTech(g)}</code>
+            </p>
+            <ol className="h-seal-list">
+              {rows(g).map((s) => (
+                <CheckRow key={s.id} s={s} />
+              ))}
+            </ol>
+          </section>
+        ) : null,
+      )}
+    </div>
+  );
+  if (folded)
+    return (
+      <details className="h-seal" data-folded="">
+        <summary className="h-seal-h">{head}</summary>
+        {all}
+      </details>
+    );
+  return (
+    <section className="h-seal" aria-label={t("验证过程")} aria-live="polite" aria-busy={running}>
+      <p className="h-seal-h">{head}</p>
+      <ol className="h-seal-bar">
+        {GROUPS.map((g) => {
+          const list = rows(g);
+          const s = list.length ? worst(list.map((r) => r.status)) : "wait";
+          return (
+            <li key={g} data-s={s} aria-current={g === current && running ? "step" : undefined}>
+              <i />
+              <span>
+                {groupName(g)}
+                {list.length ? <b>{list.filter((r) => r.status === "pass").length}</b> : null}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+      {failed ? (
+        all
+      ) : (
+        <>
+          <p className="h-seal-tech">{groupTech(current)}</p>
+          <ol className="h-seal-list">
+            {rows(current).map((s) => (
+              <CheckRow key={s.id} s={s} />
+            ))}
+          </ol>
+        </>
+      )}
+    </section>
+  );
+}

@@ -28,6 +28,5 @@ test("every relative path into node_modules names a file that is there", () => {
     }
   }
   expect(seen.some((p) => p.endsWith("sqlite3.wasm"))).toBe(true);
-  expect(seen.some((p) => p.endsWith("ort-wasm-simd-threaded.wasm"))).toBe(true);
   expect(seen.some((p) => p.endsWith("cmaps"))).toBe(true);
 });

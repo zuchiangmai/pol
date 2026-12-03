@@ -37,3 +37,14 @@ describe("readInput failures", () => {
     expect(warn).toHaveBeenCalledWith(expect.any(String), e);
   });
 });
+
+describe("readInput pages", () => {
+  it("says how many pages a PDF has when it reads only the first ones", async () => {
+    const page = { lines: [] };
+    const input = await readInput(pdf(), {
+      image: async () => ({ data: new Uint8ClampedArray(4), width: 1, height: 1 }),
+      pdf: async () => ({ pages: [page, page], total: 20 }),
+    });
+    expect([input.pages.length, input.total]).toEqual([2, 20]);
+  });
+});

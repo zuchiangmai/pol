@@ -299,3 +299,53 @@ SELECT metric_id, day, source_id, n, sum, min, max, seconds
                                        ORDER BY s.priority, d.source_id) AS rk
           FROM daily d JOIN source s ON s.id = d.source_id)
  WHERE rk = 1;
+
+-- ===================================================================
+-- 補丁 001（user_version 3）：AI 問診的對話記錄與模型 API key。只新增表，不改既有的表、索引、視圖。
+-- 老庫由 merge.ts upgradeForMerge 的 user_version < 3 步驟建這三張表（從本文件取同一段 DDL），新庫在這裡建。
+-- ===================================================================
+
+-- chat_message：對話中的一則訊息（用戶的提問，或 agent 的一個完整回合）。寫入後只有一種修改：對報告做了決定（存或不存）後，拿掉該報告塊的結果行與原文，只留名稱、文件與項數。
+-- 會話沒有自己的表：會話 = 同一 session_uid 的訊息；列表標題取第一個提問（派生，不存）。不加外鍵：同步時訊息與墓碑的到達順序不定。
+-- 同步合併：按主鍵取聯集；之後刪除 chat_erased 中會話的訊息，並刪除 cites 引用了已擦除導入的回答（本地擦除導入時同一事務內執行同一條），再拿掉已決定報告的結果行（本地寫入訊息時同一事務內執行同一條）。
+CREATE TABLE chat_message (
+  -- 意圖：所屬會話的 UUIDv7（跨設備身份）；主鍵首位，一個會話的訊息是連續頁
+  -- 引用：無    被引用：← chat_erased.session_uid [邏輯]
+  session_uid TEXT NOT NULL,
+  -- 意圖：本訊息的 UUIDv7，按時間有序、同一毫秒內單調遞增，會話內按它排序，不另存時間
+  -- 引用：無    被引用：無
+  uid         TEXT NOT NULL,
+  -- 意圖：誰說的
+  -- 引用：無    被引用：無
+  role        TEXT NOT NULL CHECK (role IN ('user','assistant')),
+  -- 意圖：訊息內容，JSON 數組，沿用串流塊的詞彙（text、attachment、reasoning、tool_call、tool_result 只有狀態與行數、
+  --       notice、error、usage、end、verify，以及 {type: "cites", map: {<rid>: 全局身份}}；上傳的 file、讀出的 report 與其決定
+--       report_done（of = 報告所在訊息的 uid）、準備記錄的 records 與其決定 records_done）；不保存工具結果的內容
+  -- 引用：→ metric.code、source (connector, external_id)、import.uid [JSON]    被引用：無
+  blocks      TEXT NOT NULL,
+  PRIMARY KEY (session_uid, uid)
+) STRICT, WITHOUT ROWID;
+
+-- chat_erased：被刪除會話的墓碑，永久保留，否則尚未同步的設備會把訊息送回來。同步合併：聯集。
+CREATE TABLE chat_erased (
+  -- 意圖：被刪除的會話
+  -- 引用：→ chat_message.session_uid [邏輯]    被引用：無
+  session_uid TEXT PRIMARY KEY
+) STRICT, WITHOUT ROWID;
+
+-- api_key：雲端模型的 API key，每個廠商一行，隨局域網同步到本人的其他設備；用戶下載的備份不帶本表的行。
+-- 同步合併：at 大者勝；at 相同時有 key 勝過刪除，再比 key、model。
+CREATE TABLE api_key (
+  -- 意圖：廠商標識（如 'phala'），跨設備相同
+  -- 引用：無    被引用：無
+  vendor TEXT    NOT NULL PRIMARY KEY,
+  -- 意圖：HLC 時間戳（nextAt 產生，與 correction.at 同一時鐘），換 key、換模型、刪除都更新它
+  -- 引用：無    被引用：無（nextAt 讀取）
+  at     INTEGER NOT NULL,
+  -- 意圖：key 原文；NULL = 已刪除（保留這一行作墓碑）
+  -- 引用：無    被引用：無
+  key    TEXT,
+  -- 意圖：與這個 key 一起驗證過的模型名
+  -- 引用：無    被引用：無
+  model  TEXT    NOT NULL
+) STRICT, WITHOUT ROWID;

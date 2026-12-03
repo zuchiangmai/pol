@@ -27,6 +27,8 @@ const FAMILIES: Record<string, Record<string, number>> = {
     "pg/L": 1e-12,
   },
   molconc: { "mol/L": 1, "mmol/L": 1e-3, "umol/L": 1e-6, "nmol/L": 1e-9, "pmol/L": 1e-12 },
+  massratio: { "g/g": 1, "mg/mg": 1, "mg/g": 1e-3, "ug/mg": 1e-3, "ug/g": 1e-6 },
+  arbconc: { "[arb'U]/mL": 1, "[arb'U]/L": 1e-3, "k[arb'U]/L": 1 },
   iuconc: { "[IU]/L": 1, "k[IU]/L": 1e3, "m[IU]/L": 1e-3, "[IU]/mL": 1e3, "k[IU]/mL": 1e6, "m[IU]/mL": 1, "u[IU]/mL": 1e-3 },
   cellconc: {
     "10*3/uL": 1,
@@ -68,6 +70,8 @@ export const SPECIAL: Record<string, Record<string, Linear>> = {
   "loinc:17856-6": { "mmol/mol": [0.09148, 2.152] },
   "loinc:4548-4": { "mmol/mol": [0.09148, 2.152] },
   "loinc:6768-6": { "U/L": [1, 0] },
+  "loinc:2324-2": { "U/L": [1, 0] },
+  "loinc:14804-9": { "U/L": [1, 0] },
   "loinc:2951-2": { "meq/L": [1, 0] },
   "loinc:2823-3": { "meq/L": [1, 0] },
   "loinc:2075-0": { "meq/L": [1, 0] },
@@ -88,6 +92,7 @@ export const MOLAR_MASS: Record<string, number> = {
   "loinc:13457-7": 386.654,
   "loinc:2571-8": 885.7,
   "loinc:2160-0": 113.118,
+  "loinc:2161-8": 113.118,
   "loinc:3094-0": 28.014,
   "loinc:3084-1": 168.11,
   "loinc:1975-2": 584.66,
@@ -102,6 +107,7 @@ export const MOLAR_MASS: Record<string, number> = {
   "loinc:3026-2": 776.87,
   "loinc:3024-7": 776.87,
   "loinc:3053-6": 650.98,
+  "loinc:3051-0": 650.98,
   "loinc:2132-9": 1355.37,
   "loinc:2284-8": 441.4,
 };

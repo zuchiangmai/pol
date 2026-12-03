@@ -1,5 +1,6 @@
 import { sameUnit } from "../ocr/unit.ts";
 import { uuidTimeStrict } from "./batches.ts";
+import { mergeChat } from "./chat.ts";
 import { CORRECTION_WINS } from "./correction.ts";
 import { rebuildDaily, type Scope } from "./daily.ts";
 import type { Db } from "./engine.ts";
@@ -83,6 +84,7 @@ export const metaObj = (s: string | null): Record<string, unknown> => {
  *    made before sync is not reverted by another device's default.
  * 2. R6b: an import holding a file and no meta.file gets meta.file = its blob. R10: every import's span covers the rows
  *    it holds (rows outside it, left by an older merge, made erase fail).
+ * 3. Patch 001: the chat_message, chat_erased and api_key tables, from the same DDL schema.sql gives a new database.
  */
 export function upgradeForMerge(db: Db, now: number): void {
   db.tx(() => {
@@ -121,9 +123,17 @@ export function upgradeForMerge(db: Db, now: number): void {
         if (span) db.exec("UPDATE import SET meta = ? WHERE id = ?", [JSON.stringify({ ...m, span }), id]);
       }
     }
-    if (v < 2) db.exec("PRAGMA user_version = 2");
+    if (v < 3) {
+      for (const [name, ddl] of PATCH_001)
+        if (!db.all("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?", [name]).length) db.exec(ddl);
+      db.exec("PRAGMA user_version = 3");
+    }
   });
 }
+
+const PATCH_001: Array<[string, string]> = [
+  ...SCHEMA_SQL.matchAll(/^CREATE TABLE (chat_message|chat_erased|api_key) [\s\S]*?\) STRICT, WITHOUT ROWID;/gm),
+].map((m) => [m[1] as string, m[0]]);
 
 function widen(span: Span, rows: Span): Span | null {
   const out: Span = { ...span };
@@ -140,7 +150,19 @@ function widen(span: Span, rows: Span): Span | null {
 }
 
 function checkUtf8(db: Db, P: string): void {
-  for (const t of ["metric", "metric_alias", "source", "import", "observation", "correction", "genotype", "report_text"]) {
+  for (const t of [
+    "metric",
+    "metric_alias",
+    "source",
+    "import",
+    "observation",
+    "correction",
+    "genotype",
+    "report_text",
+    "chat_message",
+    "chat_erased",
+    "api_key",
+  ]) {
     const cols = db.all<{ name: string }>(`PRAGMA ${P}.table_info("${t}")`).map((c) => String(c.name));
     if (!cols.length) continue;
     const bad = cols.map((c) => `(typeof("${c}") = 'text' AND NOT utf8_ok(CAST("${c}" AS BLOB)))`).join(" OR ");
@@ -174,13 +196,23 @@ export interface MergeReport {
   refusedRows: number;
 }
 
-const TABLES = ["metric", "metric_alias", "source", "import", "observation", "correction", "genotype"] as const;
+const TABLES = [
+  "metric",
+  "metric_alias",
+  "source",
+  "import",
+  "observation",
+  "correction",
+  "genotype",
+  "chat_message",
+  "chat_erased",
+] as const;
 
 /** The schema's statements with every object created in schema `plain` */
 export const plainSchema = (): string =>
   SCHEMA_SQL.replace(/^PRAGMA .*$/gm, "").replace(/^CREATE (UNIQUE INDEX|INDEX|TABLE|VIEW|VIRTUAL TABLE) (\w+)/gm, "CREATE $1 plain.$2");
 
-/** 把本库导出成一份明文库文件（走 ATTACH … KEY ''，加密库上也一样）。不能在事务里调用。 */
+/** 把本库导出成一份明文库文件（走 ATTACH … KEY ''，加密库上也一样）。不能在事务里调用。api_key 的行不导出：备份不带 key。 */
 export function exportPlain(db: Db, path: string): void {
   db.exec("ATTACH DATABASE ? AS plain KEY ''", [path]);
   try {
@@ -197,13 +229,23 @@ export function exportPlain(db: Db, path: string): void {
 /** 把一个明文库文件合并进来：ATTACH、合并、DETACH。不能在事务里调用。
     pol: the file is untrusted (a backup, a sync pack), so it is checked first, as the desktop's merge_from_checked:
     attached with trusted_schema off, quick_check passes, and its objects are exactly the schema's (by type, name
-    and definition, comments and whitespace aside), else backup_db */
+    and definition, comments and whitespace aside), or the schema before patch 001 (a backup or pack from an older
+    version: its missing chat tables merge as empty), else backup_db */
 export function mergeFrom(db: Db, path: string, opts: MergeOptions = {}): MergeReport {
   db.exec("PRAGMA trusted_schema = OFF");
   db.exec("ATTACH DATABASE ? AS plain KEY ''", [path]);
   try {
     const ok = db.all<{ quick_check: string }>("PRAGMA plain.quick_check");
-    if (ok.length !== 1 || ok[0]?.quick_check !== "ok" || objectsOf(db, "plain") !== expectedObjects(db))
+    if (ok.length !== 1 || ok[0]?.quick_check !== "ok") throw new HealthDbError("backup_db", "not a health database");
+    const have = objectsOf(db, "plain");
+    if (
+      have !== expectedObjects(db) &&
+      have !==
+        expectedObjects(
+          db,
+          PATCH_001.map(([name]) => name),
+        )
+    )
       throw new HealthDbError("backup_db", "not a health database");
     return mergeAttached(db, "plain", opts);
   } finally {
@@ -230,10 +272,11 @@ function objectsOf(db: Db, schema: string): string {
   );
 }
 
-function expectedObjects(db: Db): string {
+function expectedObjects(db: Db, without: readonly string[] = []): string {
   db.exec("ATTACH DATABASE ':memory:' AS expect KEY ''");
   try {
     db.exec(plainSchema().replace(/^CREATE (UNIQUE INDEX|INDEX|TABLE|VIEW|VIRTUAL TABLE) plain\./gm, "CREATE $1 expect."));
+    for (const t of without) db.exec(`DROP TABLE expect."${t}"`);
     return objectsOf(db, "expect");
   } finally {
     db.exec("DETACH DATABASE expect");
@@ -640,6 +683,8 @@ export function mergeAttached(db: Db, schema = "plain", opts: MergeOptions = {})
           if (typeof r.value === "string" && SHA.test(r.value)) rep.neededBlobs.push(r.value);
       }
     }
+
+    mergeChat(db, P, maxAt);
 
     for (const t of touched)
       for (const [k, [from, to]] of Object.entries(t.span)) scopes.push({ metricId: Number(k), sourceId: t.sourceId, from, to });

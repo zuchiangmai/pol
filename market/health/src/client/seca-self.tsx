@@ -59,7 +59,10 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
     alive.current = true;
     let live = true;
     void (async () => {
-      if (await deps.seca.idp()) return live && setSt({ s: "ready" });
+      if (await deps.seca.idp()) {
+        const since = await deps.seca.pending().catch(() => null);
+        return live && setSt(since === null ? { s: "ready" } : { s: "waiting", since });
+      }
       const p = await deps.profile.get();
       if (!live) return;
       if (p.birth) {
@@ -84,8 +87,12 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
     let stop = false;
     let got = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let running = false;
     const once = async () => {
+      if (running) return;
+      running = true;
       const r = await deps.seca.poll().catch((): { state: "error" } => ({ state: "error" }));
+      running = false;
       if (stop) return;
       setNow(deps.now());
       if (r.state === "ready") {
@@ -106,9 +113,14 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
       setSt(r.state === "cancelled" ? { s: "ready" } : { s: "ready", note: r.state === "none" ? "failed" : r.state });
     };
     void once();
+    const off = deps.onVisible(() => {
+      clearTimeout(timer);
+      void once();
+    });
     return () => {
       stop = true;
       clearTimeout(timer);
+      off();
     };
   }, [waiting, deps, changed]);
 
@@ -264,7 +276,7 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
         <div className="h-notice h-wait" role="status">
           <span className="h-spin" aria-hidden="true" />
           <p className="h-notice-t">{t("数据已收到，还没存入本机，正在重试…")}</p>
-          <p className="h-note">{t("请先不要关掉这个页面")}</p>
+          <p className="h-note">{t("不要关掉这个页面")}</p>
         </div>
       ) : null}
       {st.s === "waiting" && !st.unsaved ? (

@@ -306,13 +306,13 @@ describe("LAN sync sessions between devices that keep no files", () => {
     for (const m of [
       { t: "pack", bytes: 10, password: "x", imports: 0 },
       { t: "served" },
-      { t: "want", imports: [], after: {}, corrections: false, settings: false, aliases: false, blobs: [] },
+      { t: "want", imports: [], after: {}, corrections: false, settings: false, aliases: false, chat: false, blobs: [] },
     ]) {
       s = await session(p, T0);
       await expect(s.onFrame(T0, f("c", 1, json(m)))).rejects.toMatchObject({ code: "sync_order" });
     }
     s = await session(p, T0);
-    const hello = { t: "hello", proto: 1, device: p.id, name: "", digest: "", lacks: 0, max_pack: 1 << 30, files: true };
+    const hello = { t: "hello", proto: 2, device: p.id, name: "", digest: "", lacks: 0, max_pack: 1 << 30, files: true };
     await expect(s.onFrame(T0, f("c", 1, json(hello)))).rejects.toMatchObject({ code: "sync_peer" });
     const out: Uint8Array[] = [];
     for (let fr = await s.poll(T0); fr; fr = await s.poll(T0)) out.push(fr);
@@ -410,7 +410,7 @@ describe("LAN sync sessions between devices that keep no files", () => {
   it("a pack too large for the peer is split in half, or left out, never ending the session", async () => {
     const [a, b] = [device(), device()];
     const r = new Rng(12);
-    for (let i = 0; i < 2; i++) importRows(a.db, T0 - (40 + 20 * i) * DAY, 25_000, T0, (k) => 1000 + k);
+    for (let i = 0; i < 2; i++) importRows(a.db, T0 - (40 + 20 * i) * DAY, 20_000, T0, (k) => 1000 + k);
     const wide: Limits = { ...WEB_LIMITS, batchRows: 50_000 };
     const [sa, sb] = [await session(a, T0, wide), await session(b, T0, { ...wide, pack: 1024 * 1024 })];
     await pump(sa, sb, T0, r);

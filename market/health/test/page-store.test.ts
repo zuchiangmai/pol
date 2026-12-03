@@ -3,6 +3,7 @@
 import { cell } from "@pol/app-kit";
 import { describe, expect, it } from "vitest";
 import type { AppleState } from "../src/client/apple-state.ts";
+import type { ChatRun } from "../src/client/chat-run.ts";
 import type { DbStatus } from "../src/client/db/client.ts";
 import type { TakeState } from "../src/client/db/handoff.ts";
 import { getDbKey } from "../src/client/db/key.ts";
@@ -102,6 +103,7 @@ describe("wiring Health to its own store", () => {
     take: cell<TakeState>("idle"),
     apple: cell<AppleState>({ s: "idle" }),
     lan: cell<LanLive>({ clock_off: false, peers: [] }),
+    chat: cell<ChatRun | null>(null),
   });
 
   it("clears what the old storage left only when the store is new, once", async () => {

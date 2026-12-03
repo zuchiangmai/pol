@@ -205,8 +205,8 @@ export interface BikeSelf {
   following(s: BikeSession): boolean;
   /** Asks every POLL_MS while the page is visible and following(), backing off after errors and while a result couldn't be stored; returns the stop */
   follow(device: string, o: BikeFollow): () => void;
-  /** Asks once for each bike with a test in the last KEEP_MS: on opening the app */
-  catchUp(): Promise<number>;
+  /** Asks once for each bike with a test in the last KEEP_MS: the results taken, and whether any is still worth asking about */
+  catchUp(): Promise<{ taken: number; following: boolean }>;
   /** The account went: its tests aren't asked about again */
   forget(): Promise<void>;
 }
@@ -399,12 +399,15 @@ export function createBikeSelf(d: BikeDeps): BikeSelf {
       const k = await read();
       const now = d.now();
       let taken = 0;
+      let following = false;
       for (const [device, e] of Object.entries(k.devices)) {
         if (e.gen !== k.gen || now - e.last > KEEP_MS) continue;
         const r = await self.check(device);
-        if (r.ok) taken += r.taken;
+        if (!r.ok) continue;
+        taken += r.taken;
+        following ||= r.unsaved || self.following(r.session);
       }
-      return taken;
+      return { taken, following };
     },
 
     async forget() {

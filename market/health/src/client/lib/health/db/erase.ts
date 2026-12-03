@@ -1,3 +1,4 @@
+import { dropCitingAnswers } from "./chat.ts";
 import { rebuildDaily, type Scope } from "./daily.ts";
 import type { Db } from "./engine.ts";
 import { HealthDbError, parseMeta } from "./write.ts";
@@ -58,6 +59,7 @@ export function erase(db: Db, importId: number, opts: { now?: number } = {}): Er
       )[0];
       if (heir) db.exec("UPDATE import SET blob = ? WHERE id = ?", [imp.blob, heir.id]);
     }
+    dropCitingAnswers(db);
     rebuildDaily(db, scopes, opts);
     const orphanBlobs = [...candidates].filter((sha) => !referenced(db, sha));
     return { orphanBlobs, deleted };

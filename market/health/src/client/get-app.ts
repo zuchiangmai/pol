@@ -7,12 +7,13 @@ export const ANDROID_PAGE = "https://github.com/zuchiangmai/PhysiMind/releases/l
 
 const RELEASE_API = "https://api.github.com/repos/zuchiangmai/PhysiMind/releases/latest";
 const DOWNLOAD = "https://github.com/zuchiangmai/PhysiMind/releases/download/";
-const SENT_TO_APP = new Set(["seca-mbca-01", "forcedecks-01", "kickr-01"]);
+const SENT_TO_APP: ReadonlySet<string> = new Set();
 const STAY_KEY = "health:stay-on-web";
 
 /**
- * The self-service page (`s/<device>`) that opening sends to the app's download page, or null. Only phones and tablets
- * (iOS, Android) are sent; `?web` or having chosen to stay on the web keeps the web page.
+ * The self-service page (`s/<device>`) that opening sends to the app's download page, or null. No page is sent while the
+ * app is not offered; when one is, only phones and tablets (iOS, Android) are sent, and `?web` or having chosen to stay
+ * on the web keeps the web page.
  */
 export function sentToApp(sub: string, search: string, ua: string, stay: boolean): string | null {
   const m = /^s\/([^/]+)\/?$/.exec(sub);

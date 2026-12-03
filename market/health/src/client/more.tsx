@@ -2,15 +2,27 @@ import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { Sheet } from "@pol/ui-kit/sheet";
-import { DatabaseBackup, FileSpreadsheet, History, Info, QrCode, Scale, ScanText, ShieldCheck, SmartphoneNfc } from "lucide-react";
+import {
+  DatabaseBackup,
+  FileSpreadsheet,
+  History,
+  Info,
+  PencilLine,
+  QrCode,
+  Scale,
+  ScanText,
+  ShieldCheck,
+  SmartphoneNfc,
+} from "lucide-react";
 import { type ChangeEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { AiRow } from "./ai-row.tsx";
 import { AppleRow } from "./apple-import.tsx";
 import type { Deps } from "./deps.ts";
 import { backupName, makeBackup, passwordProblem, restoreBackup } from "./export-flow.ts";
 import { LinkRecordsRow } from "./link-records.tsx";
 import { RowButton, TopBar, useSheetHost } from "./parts.tsx";
 import { AboutRow } from "./personal.tsx";
-import { deviceFromScan } from "./self-flow.ts";
+import { scanDevice } from "./self-device.tsx";
 import { SyncRow } from "./sync-page.tsx";
 import { VERSION } from "./version.ts";
 import { WhoopRow } from "./whoop.tsx";
@@ -256,14 +268,6 @@ export function More({
     };
   }, [deps]);
 
-  const scan = () =>
-    deps.scan(t("扫描设备码"), t("对准设备旁的二维码"), (code) => {
-      const device = deviceFromScan(code, deps.devicePrefix);
-      if (!device) return t("此码无效");
-      deps.shell.go(`health/d/${device}`);
-      return true;
-    });
-
   return (
     <div className="h-page h-more">
       <TopBar title={t("更多")} />
@@ -272,6 +276,15 @@ export function More({
       <ul className="h-rows" aria-label={t("个人资料")}>
         <li>
           <AboutRow deps={deps} />
+        </li>
+      </ul>
+
+      <h3 className="h-sect" id="h-more-ai">
+        {t("隐私 AI")}
+      </h3>
+      <ul className="h-rows" aria-labelledby="h-more-ai">
+        <li>
+          <AiRow deps={deps} dbReady={dbReady} />
         </li>
       </ul>
 
@@ -292,7 +305,10 @@ export function More({
           <RowButton icon={<ScanText />} label={t("化验单拍照")} value={t("拍照或选择文件")} onClick={() => deps.shell.go("health/add")} />
         </li>
         <li>
-          <RowButton icon={<QrCode />} label={t("检测室")} value={t("扫设备码")} onClick={scan} />
+          <RowButton icon={<PencilLine />} label={t("手动记录")} value={t("自己填一项数据")} onClick={() => deps.shell.go("health/add")} />
+        </li>
+        <li>
+          <RowButton icon={<QrCode />} label={t("检测室")} value={t("扫设备码")} onClick={() => scanDevice(deps)} />
         </li>
       </ul>
 

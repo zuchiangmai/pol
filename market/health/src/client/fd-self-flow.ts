@@ -104,8 +104,8 @@ export interface FdSelf {
   follow(device: string, o: FollowOptions): () => void;
   /** Asks the device's state every DEVICE_POLL_MS while the page is visible, backing off after errors; returns the stop */
   followDevice(device: string, o: DeviceFollowOptions): () => void;
-  /** Asks once for each device with a lease in the last KEEP_MS: on opening the app, and before the account goes */
-  catchUp(): Promise<number>;
+  /** Asks once for each device with a lease in the last KEEP_MS: the results taken, and whether any is still worth asking about */
+  catchUp(): Promise<{ taken: number; following: boolean }>;
   /** The profile changed or the account went: what was made from it isn't used again */
   forget(): Promise<void>;
 }
@@ -440,12 +440,15 @@ export function createFdSelf(d: FdSelfDeps): FdSelf {
       const k = await read();
       const now = d.now();
       let taken = 0;
+      let following = false;
       for (const [device, e] of Object.entries(k.devices)) {
         if (e.gen !== k.gen || e.lastLease === null || now - e.lastLease > KEEP_MS) continue;
         const r = await self.check(device);
-        if (r.ok) taken += r.taken;
+        if (!r.ok) continue;
+        taken += r.taken;
+        following ||= r.unsaved || self.following(device, r.view);
       }
-      return taken;
+      return { taken, following };
     },
 
     async forget() {

@@ -1,0 +1,15 @@
+{
+  "name": "aci-verifier",
+  "version": "0.11.1-main.1060d8e",
+  "private": true,
+  "description": "Upstream @phala/aci-verifier at Dstack-TEE/private-ai-gateway 1060d8e (main, unreleased: E2EE v2.1 client), browser files only. See README.md.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@phala/dcap-qvl": "0.7.3"
+  }
+}

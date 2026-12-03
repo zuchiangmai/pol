@@ -1,19 +1,11 @@
-import type { OcrLine } from "./types.ts";
-
 interface Ymd {
   y: number;
   m: number;
   d: number;
 }
 
-const LABELS: RegExp[] = [
-  /(采样|采集|送检|检验日期|检测日期|检查日期|collected|collection|sample\s*date|sampled|specimen\s*date|test\s*date)/i,
-  /(报告日期|报告时间|reported|report\s*date)/i,
-];
-const BIRTH = /(birth|dob|出生|生日)/i;
-
 const valid = (y: number, m: number, d: number): Ymd | null =>
-  y >= 1990 && y <= 2100 && m >= 1 && m <= 12 && d >= 1 && d <= 31 ? { y, m, d } : null;
+  y >= 1990 && y <= 2100 && m >= 1 && m <= 12 && d >= 1 && d <= new Date(Date.UTC(y, m, 0)).getUTCDate() ? { y, m, d } : null;
 
 export function parseYmd(raw: string, thisYear = new Date().getFullYear()): Ymd | null {
   const s = raw.normalize("NFKC");
@@ -35,22 +27,6 @@ export function parseYmd(raw: string, thisYear = new Date().getFullYear()): Ymd 
     if (y > thisYear + 1) return null;
     if (a === b || (a > 12 && b <= 12)) return valid(y, b, a);
     if (b > 12 && a <= 12) return valid(y, a, b);
-  }
-  return null;
-}
-
-/** 带日期标签的行里第一个能确定的日期（采样日期优先）；没有就 null。标签和日期可能在两个相邻的格子里，所以同一行（竖向重叠）的格子拼起来看。 */
-export function reportDate(lines: readonly OcrLine[]): Ymd | null {
-  const cy = (l: OcrLine) => l.box.y + l.box.h / 2;
-  for (const label of LABELS) {
-    for (const l of lines) {
-      if (!label.test(l.text)) continue;
-      const row = lines.filter((x) => Math.abs(cy(x) - cy(l)) < l.box.h * 0.6).sort((a, b) => a.box.x - b.box.x);
-      const text = row.map((x) => x.text).join(" ");
-      if (BIRTH.test(text)) continue;
-      const found = parseYmd(text);
-      if (found) return found;
-    }
   }
   return null;
 }

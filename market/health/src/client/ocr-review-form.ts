@@ -1,6 +1,7 @@
 import type { MetricHit } from "./db/handlers.ts";
 import { type NewMetric, newMetricOf, type OcrCandidates, type OcrItem } from "./lib/health/db/ocr.ts";
 import type { ObsRow } from "./lib/health/db/write.ts";
+import { dimensionless, unitless } from "./lib/health/ocr/loinc.ts";
 import { pickUnit } from "./lib/health/ocr/unit.ts";
 
 export interface OcrLineState {
@@ -129,3 +130,19 @@ export function ocrNewMetrics(states: readonly OcrLineState[]): NewMetric[] {
 
 /** 这一项「新建」会建的指标 */
 export const freshFor = (it: OcrItem): NewMetric => newMetricOf(it);
+
+/**
+ * What confirming an import would save when it needs nobody's look: every row has its metric and unit, from a learned alias
+ * or the verified model's checked pick rather than a lexicon guess; none was read apart from its name; the report printed
+ * its day; no two rows name one metric; and no number printed without a unit lands on a metric that has one. Nothing is learned from it: only the person's own confirmations become aliases.
+ * Null when the person should review it.
+ */
+export function autoConfirm(c: OcrCandidates, known: ReadonlyMap<string, MetricHit>): { rows: ObsRow[] } | null {
+  if (c.dated === false || !c.items.length) return null;
+  const states = initOcr(c, known);
+  if (c.items.some((it, i) => it.unverified || it.guess || !lineReady(it, states[i] as OcrLineState))) return null;
+  if (duplicateTargets(c, states).length) return null;
+  const blank = (it: OcrItem, i: number) => typeof it.v === "number" && unitless(it.unit) && !dimensionless(states[i]?.metric?.unit ?? "");
+  if (c.items.some(blank)) return null;
+  return { rows: ocrRows(c, states, c.at) };
+}

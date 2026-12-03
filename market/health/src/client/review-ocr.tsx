@@ -1,7 +1,7 @@
 import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
-import { Check, ChevronDown, ChevronRight } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, LoaderCircle } from "lucide-react";
 import { useState } from "react";
 import type { MetricHit, ReviewItem } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
@@ -41,7 +41,9 @@ export function OcrCard({ deps, item, known, done }: { deps: Deps; item: ReviewI
   const c = item.candidates as OcrCandidates;
   const [day, setDay] = useState(() => (c.dated === false ? "" : msToDay(c.at)));
   const [lines, setLines] = useState<OcrLineState[]>(() => initOcr(c, known));
-  const [todo] = useState<number[]>(() => c.items.flatMap((it, i) => (lineReady(it, lines[i] as OcrLineState) ? [] : [i])));
+  const [todo] = useState<number[]>(() =>
+    c.items.flatMap((it, i) => (lineReady(it, lines[i] as OcrLineState) && !it.unverified ? [] : [i])),
+  );
   const auto = c.items.map((_, i) => i).filter((i) => !todo.includes(i));
   const [open, setOpen] = useState<number | null>(null);
   const [showAuto, setShowAuto] = useState(false);
@@ -81,11 +83,13 @@ export function OcrCard({ deps, item, known, done }: { deps: Deps; item: ReviewI
     }
   };
   const discard = async () => {
+    setBusy(true);
     try {
       await deps.db.rpc.discardReview({ importId: item.importId });
       done();
     } catch {
       deps.shell.toast(t("操作失败"), true);
+      setBusy(false);
     }
   };
 
@@ -146,12 +150,22 @@ export function OcrCard({ deps, item, known, done }: { deps: Deps; item: ReviewI
       ) : null}
 
       <div className="h-ocr-go">
-        <Button variant="primary" disabled={at === null || !save.ok || busy || clashNames.length > 0} onClick={() => void confirm()}>
-          {t("保存 {n, number} 项", { n: save.count })}
+        <Button
+          variant="primary"
+          disabled={at === null || !save.ok || busy || clashNames.length > 0}
+          aria-busy={busy}
+          onClick={() => void confirm()}
+        >
+          {busy ? <LoaderCircle className="h-turn" aria-hidden="true" /> : null}
+          {busy ? t("正在保存…") : t("保存 {n, number} 项", { n: save.count })}
         </Button>
         {save.left ? <p className="h-m">{t("{n, number} 项未处理，不会保存", { n: save.left })}</p> : null}
         <Confirm
-          trigger={<Button variant="ghost">{t("丢弃此化验单")}</Button>}
+          trigger={
+            <Button variant="ghost" disabled={busy}>
+              {t("丢弃此化验单")}
+            </Button>
+          }
           title={t("丢弃此结果？")}
           description={t("丢弃后无法恢复", { $key: true })}
           cancelLabel={t("取消")}
@@ -204,6 +218,7 @@ function OcrLine(p: {
             {printed(it)}
             {it.panel ? ` · ${it.panel}` : ""}
           </small>
+          {it.unverified ? <small className="h-warn">{t("原文里没找到这个结果，请对照原件核对")}</small> : null}
         </span>
         <span className="h-ocr-s">
           {ready && !s.skip ? <Check aria-hidden="true" /> : null}

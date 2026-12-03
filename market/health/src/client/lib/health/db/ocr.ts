@@ -1,6 +1,5 @@
 import { allowedUnits } from "../metrics/units.ts";
 import { codeFor } from "../ocr/codes.ts";
-import type { Suggestion } from "../ocr/match.ts";
 import { unitFits } from "../ocr/unit.ts";
 import type { Db } from "./engine.ts";
 import { addAlias, lookupAlias } from "./review.ts";
@@ -19,10 +18,19 @@ export interface OcrItem {
   flag?: "H" | "L";
   /** 这一行印的原文，给用户核对 */
   text: string;
-  /** 预选的指标（别名表对上的，或向量匹配里分数够高的）：只是预选，用户确认时仍可改 */
+  /** 预选的指标（别名表对上的、名称直接对上的，或 AI 从目录里挑的）：只是预选，用户确认时仍可改 */
   code?: string;
-  /** 向量匹配排出的候选（已按单位过滤，最多 3 个），界面直接列出来给用户点 */
+  /** Set when the row's page was PDF text and its value was not found there: shown first, for the person to check */
+  unverified?: true;
+  /** Set when the code is only the LOINC lexicon's guess, not a learned alias or a listed name: the person confirms it first */
+  guess?: true;
+  /** 旧版本地匹配排出的候选；新的识别不再给 */
   suggest?: Suggestion[];
+}
+
+interface Suggestion {
+  code: string;
+  score: number;
 }
 
 export interface OcrCandidates {
@@ -37,13 +45,23 @@ export interface OcrCandidates {
   text: string;
 }
 
-const OCR_PARSER = "ocr-ppv5@2";
+export type OcrSource = "ocr" | "text" | "mixed" | "ai" | "ai-text";
+const PARSER: Record<OcrSource, string> = {
+  ocr: "ocr-ppv5@2",
+  text: "pdf-text@1",
+  mixed: "pdf-text+ocr-ppv5@1",
+  ai: "phala-ai-vision@1",
+  "ai-text": "pdf-text+phala-ai@1",
+};
 
 export interface OcrInput {
   /** 原始文件（图片或 PDF）的 SHA-256 十六进制 */
   sha: string;
+  /** Where the lines came from: recognized images, a PDF text layer, or both. Missing means images. */
+  source?: OcrSource;
   /** pre：向量匹配里够格预选的代码；别名表对上的优先 */
-  items: (Omit<OcrItem, "code"> & { pre?: string })[];
+  /** pre: the lexicon's guess, for the review to start from; named: the verified model's pick after it passed the checks */
+  items: (Omit<OcrItem, "code"> & { pre?: string; named?: string })[];
   dated?: boolean;
   text: string;
   at: number;
@@ -52,11 +70,12 @@ export interface OcrInput {
 
 export function ingestOcr(db: Db, a: OcrInput): { importId: number; matched: number } {
   if (!/^[0-9a-f]{64}$/.test(a.sha)) throw new HealthDbError("bad_blob", "sha");
+  const source = a.source ?? "ocr";
+  if (!Object.hasOwn(PARSER, source)) throw new HealthDbError("bad_source", String(source));
+  const parser = PARSER[source];
   return db.tx(() => {
     let matched = 0;
-    const exists = (code: string) => db.all("SELECT 1 FROM metric WHERE code = ?", [code]).length > 0;
-    const known = (it: Omit<OcrItem, "code">): string | undefined => {
-      const code = codeFor(it);
+    const fits = (code: string | null | undefined, it: Omit<OcrItem, "code">): string | undefined => {
       const m = code
         ? db.all<{ code: string; unit: string; agg: string }>("SELECT code, unit, agg FROM metric WHERE code = ?", [code])[0]
         : undefined;
@@ -66,11 +85,12 @@ export function ingestOcr(db: Db, a: OcrInput): { importId: number; matched: num
       if (!text && m.unit !== "{ratio}" && !unitFits(it.unit, allowedUnits(m))) return undefined;
       return m.code;
     };
-    const items: OcrItem[] = a.items.map(({ pre, ...it }) => {
+    const items: OcrItem[] = a.items.map(({ pre, named, ...it }) => {
       const alias = lookupAlias(db, it.name, it.unit, it.panel);
       if (alias) matched++;
-      const code = alias ?? (pre && exists(pre) ? pre : undefined) ?? known(it);
-      return code ? { ...it, code } : { ...it };
+      const sure = alias ?? fits(named, it);
+      const code = sure ?? fits(codeFor(it), it) ?? fits(pre, it);
+      return code ? { ...it, code, ...(sure ? {} : { guess: true as const }) } : { ...it };
     });
     const cand: OcrCandidates = {
       kind: "ocr",
@@ -80,7 +100,7 @@ export function ingestOcr(db: Db, a: OcrInput): { importId: number; matched: num
       items,
       text: a.text,
     };
-    const { importId } = begin(db, { connector: "ocr", externalId: "photo", name: "OCR" }, OCR_PARSER, a.sha, {
+    const { importId } = begin(db, { connector: "ocr", externalId: "photo", name: "OCR" }, parser, a.sha, {
       review: { candidates: cand },
     });
     return { importId, matched };

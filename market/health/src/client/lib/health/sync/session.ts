@@ -18,7 +18,7 @@ import {
 import type { Job, PackCheck } from "../db/sync-pack.ts";
 import { MAX_TIME_MS } from "../db/write.ts";
 
-const PROTO = 1;
+const PROTO = 2;
 const MAX_FRAME = 16 * 1024;
 const MAX_PEERS = 64;
 const WEB_MAX_PACK = 256 * 1024 * 1024;
@@ -54,6 +54,7 @@ type Msg =
       corrections: boolean;
       settings: boolean;
       aliases: boolean;
+      chat: boolean;
       blobs: string[];
     }
   | { t: "pack"; bytes: number; password: string; imports: number; part?: Part }
@@ -168,7 +169,15 @@ class Keys {
     }
     if (what.startsWith("b ")) return ["", this.theirDigest];
     const pick = (i: Inventory) =>
-      what === "c" ? hashLines(i.corrections) : what === "s" ? hashLines(i.settings) : what === "a" ? hashLines(i.aliases) : null;
+      what === "c"
+        ? hashLines(i.corrections)
+        : what === "s"
+          ? hashLines(i.settings)
+          : what === "a"
+            ? hashLines(i.aliases)
+            : what === "h"
+              ? hashLines(i.chat)
+              : null;
     const l = pick(mine);
     const r = pick(theirs);
     return l === null || r === null ? null : [l, r];
@@ -212,7 +221,7 @@ function readMsg(bytes: Uint8Array): Msg {
         };
       }
       case "want": {
-        if (!only(v, ["t", "imports", "after", "corrections", "settings", "aliases", "blobs"])) throw new Error();
+        if (!only(v, ["t", "imports", "after", "corrections", "settings", "aliases", "chat", "blobs"])) throw new Error();
         const imports = v.imports ?? [];
         const blobs = v.blobs ?? [];
         const after = v.after ?? {};
@@ -226,6 +235,7 @@ function readMsg(bytes: Uint8Array): Msg {
           corrections: bool(v.corrections, false),
           settings: bool(v.settings, false),
           aliases: bool(v.aliases, false),
+          chat: bool(v.chat, false),
           blobs,
         };
       }
@@ -503,20 +513,21 @@ export class Session {
     if (bytes > Math.min(this.peerMaxPack, this.limits.pack)) {
       if (job.kind === "subset") {
         const { uids, corrections, blobs } = job;
+        const chat = job.chat === true;
         if (uids.length > 1) {
           const h = Math.floor(uids.length / 2);
           const b = Math.floor(blobs.length / 2);
           this.jobs.unshift(
-            { kind: "subset", uids: uids.slice(0, h), corrections, blobs: blobs.slice(0, b) },
+            { kind: "subset", uids: uids.slice(0, h), corrections, chat, blobs: blobs.slice(0, b) },
             { kind: "subset", uids: uids.slice(h), corrections: false, blobs: blobs.slice(b) },
           );
         } else if (blobs.length > 1) {
           const b = Math.floor(blobs.length / 2);
           this.jobs.unshift(
-            { kind: "subset", uids, corrections, blobs: blobs.slice(0, b) },
+            { kind: "subset", uids, corrections, chat, blobs: blobs.slice(0, b) },
             { kind: "subset", uids: [], corrections: false, blobs: blobs.slice(b) },
           );
-        } else if (blobs.length && uids.length) this.jobs.unshift({ kind: "subset", uids, corrections, blobs: [] });
+        } else if (blobs.length && uids.length) this.jobs.unshift({ kind: "subset", uids, corrections, chat, blobs: [] });
       } else {
         this.jobs = this.jobs.filter((j) => j.kind !== "part");
       }
@@ -710,6 +721,7 @@ export class Session {
     w.corrections &&= !skipped.has("c");
     w.settings &&= !skipped.has("s");
     w.aliases &&= !skipped.has("a");
+    w.chat &&= !skipped.has("h");
     w.blobs = w.blobs.filter((b) => !skipped.has(`b ${b}`));
     if (!(this.limits.files && this.peerFiles)) w.blobs = [];
     await this.host.saveState(st);
@@ -751,6 +763,7 @@ export class Session {
       corrections: w.corrections,
       settings: w.settings,
       aliases: w.aliases,
+      chat: w.chat,
       blobs: w.blobs,
     });
     this.myWant = w;
@@ -769,8 +782,8 @@ export class Session {
       else if (now === "done") live.push([uid, rowsOf(mine.imports.get(uid)?.fp)]);
       else if (now === "review") live.push([uid, 0]);
     }
-    if (tombs.length || m.corrections || m.settings || m.aliases)
-      this.jobs.push({ kind: "subset", uids: tombs, corrections: m.corrections, blobs: [] });
+    if (tombs.length || m.corrections || m.settings || m.aliases || m.chat)
+      this.jobs.push({ kind: "subset", uids: tombs, corrections: m.corrections, chat: m.chat, blobs: [] });
     const filesOk = this.limits.files && this.peerFiles;
     const file = (uid: string): string[] => {
       const b = mine.imports.get(uid)?.blob;
@@ -823,6 +836,7 @@ export class Session {
       want: (this.myWant as Want).imports,
       shownErased: [...theirs.imports].filter(([, l]) => l.status === "erased").map(([u]) => u),
       part: inc.part?.uid ?? null,
+      chat: (this.myWant as Want).chat,
     };
     const got = await this.host.takePack(bytes, inc.password, check, now);
     this.report.packs++;
@@ -878,6 +892,7 @@ export class Session {
       [w.corrections, still.corrections, "c", this.refusedCorrections > 0],
       [w.settings, still.settings, "s", this.settingsRefused],
       [w.aliases, still.aliases, "a", false],
+      [w.chat, still.chat, "h", false],
     ] as const) {
       if (!flag || !again) continue;
       const [local, remote] = kn.current(cur, theirs, what) as [string, string];

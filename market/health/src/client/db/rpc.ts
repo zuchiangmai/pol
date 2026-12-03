@@ -9,12 +9,13 @@ export type Reply = { id: number; ok: true; value: unknown } | { id: number; ok:
 /** fail 的 code：busy 另一个标签页已打开；nostore 没有 OPFS；open 开库失败（钥匙不对、文件坏了） */
 export type FailCode = "busy" | "nostore" | "open" | "damaged";
 export type WorkerEvent =
-  | { evt: "ready" }
+  | { evt: "ready"; ms?: Record<string, number> }
+  | { evt: "checked"; ms: number }
   | { evt: "closed" }
   | { evt: "fail"; code: FailCode; detail?: string }
   | { evt: "progress"; op: string; done: number; total: number };
 
-export type InitMsg = { init: { uid: string; hexkey: string } };
+export type InitMsg = { init: { uid: string; hexkey: string; check?: boolean } };
 
 export const isReply = (m: unknown): m is Reply => !!m && typeof m === "object" && "id" in m && "ok" in m;
 export const isEvent = (m: unknown): m is WorkerEvent => !!m && typeof m === "object" && "evt" in m;

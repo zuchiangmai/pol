@@ -1,6 +1,6 @@
 import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
-import { CircleCheck } from "lucide-react";
+import { CircleCheck, LoaderCircle } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MetricHit, ReviewItem } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
@@ -38,11 +38,13 @@ function Card({ deps, item, known, done }: { deps: Deps; item: ReviewItem; known
     }
   };
   const discard = async () => {
+    setBusy(true);
     try {
       await deps.db.rpc.discardReview({ importId: item.importId });
       done();
     } catch {
       deps.shell.toast(t("操作失败"), true);
+      setBusy(false);
     }
   };
 
@@ -112,11 +114,16 @@ function Card({ deps, item, known, done }: { deps: Deps; item: ReviewItem; known
       ) : null}
       {!ready && !dup.length ? <p className="h-warn">{t("请先为每一项选择指标和单位，或略过")}</p> : null}
       <div className="h-actions">
-        <Button variant="primary" disabled={!ready || busy} onClick={() => void confirm()}>
-          {t("确认")}
+        <Button variant="primary" disabled={!ready || busy} aria-busy={busy} onClick={() => void confirm()}>
+          {busy ? <LoaderCircle className="h-turn" aria-hidden="true" /> : null}
+          {busy ? t("正在保存…") : t("确认")}
         </Button>
         <Confirm
-          trigger={<Button variant="danger">{t("丢弃")}</Button>}
+          trigger={
+            <Button variant="danger" disabled={busy}>
+              {t("丢弃")}
+            </Button>
+          }
           title={t("丢弃此结果？")}
           description={t("丢弃后无法恢复", { $key: true })}
           cancelLabel={t("取消")}

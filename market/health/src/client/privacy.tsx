@@ -1,4 +1,5 @@
 import { domain } from "@pol/locale/words";
+import { aiPrivacy } from "./ai-settings.tsx";
 import type { Deps } from "./deps.ts";
 import { TopBar } from "./parts.tsx";
 
@@ -21,10 +22,11 @@ export function Privacy({ back }: { back: () => void }) {
       t("隐私保护"),
       [
         t("PhysiMind 非常重视你的隐私。"),
-        t("化验单识别完全在本机完成，照片不会上传。首次使用需从 Hugging Face 和 GitHub 下载识别模型。"),
+        t("化验单识别要先在「隐私 AI」里开启：报告加密发送到已验证的 Phala 可信硬件识别，PhysiMind 的服务器看不到内容。"),
         t("扫码时相机只用来读码，不保存画面。"),
       ],
     ],
+    [t("关于数据隐私"), aiPrivacy()],
     [
       t("Apple 健康与 Health Connect"),
       [

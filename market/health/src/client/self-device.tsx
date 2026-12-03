@@ -7,8 +7,19 @@ import { FdSelf } from "./fd-self.tsx";
 import type { DeviceKind } from "./fd-self-flow.ts";
 import { TopBar } from "./parts.tsx";
 import { SecaSelf } from "./seca-self.tsx";
+import { scanTarget } from "./self-flow.ts";
 
 const t = domain("health");
+
+/** Opens the scanner for a device's code and goes to the page it names. */
+export function scanDevice(deps: Pick<Deps, "scan" | "devicePrefix" | "shell">): void {
+  deps.scan(t("扫描设备码"), t("对准设备旁的二维码"), (code) => {
+    const to = scanTarget(code, deps.devicePrefix);
+    if (!to) return t("此码无效");
+    deps.shell.go(to);
+    return true;
+  });
+}
 
 export function SelfDevice({ deps, device, back, changed }: { deps: Deps; device: string; back: () => void; changed: () => void }) {
   const [kind, setKind] = useState<DeviceKind | null>(null);

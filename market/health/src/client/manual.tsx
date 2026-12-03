@@ -27,7 +27,7 @@ export const why = (w: string): string => {
   }
 };
 
-export function Manual({ deps, saved, changed }: { deps: Deps; saved: () => void; changed: () => void }) {
+export function Manual({ deps, saved, changed, back }: { deps: Deps; saved: () => void; changed: () => void; back: () => void }) {
   const [metric, setMetric] = useState<MetricHit | null>(null);
   const [value, setValue] = useState("");
   const [unit, setUnit] = useState<string | null>(null);
@@ -66,7 +66,7 @@ export function Manual({ deps, saved, changed }: { deps: Deps; saved: () => void
 
   return (
     <div className="h-page h-form">
-      {metric ? <TopBar title={t("记录")} back="page" onBack={unpick} /> : <TopBar title={t("记录")} />}
+      <TopBar title={t("手动记录")} back="page" onBack={metric ? unpick : back} />
       {metric ? null : (
         <>
           <ReportImport deps={deps} changed={changed} onBusy={setReading} />

@@ -1,6 +1,7 @@
 import type { Cell } from "@pol/app-kit";
 import type { HealthModel } from "../model.ts";
 import type { AppleState } from "./apple-state.ts";
+import type { ChatRun } from "./chat-run.ts";
 import type { DbStatus } from "./db/client.ts";
 import { createHandoff, type TakeState } from "./db/handoff.ts";
 import { createDeps, type Deps, type HealthShell } from "./deps.ts";
@@ -18,6 +19,8 @@ export interface Sinks {
   readonly apple: Cell<AppleState>;
   /** pol: LAN sync's live rows (lib/health/sync/lan.ts) */
   readonly lan: Cell<LanLive>;
+  /** The assistant's turn that runs (chat-run.ts) */
+  readonly chat: Cell<ChatRun | null>;
 }
 
 export interface Wired {
@@ -43,7 +46,7 @@ export async function wire(o: {
   const { sinks } = o;
   const store = o.store ?? createPageStore({ kv: typeof indexedDB === "undefined" ? mapKv() : idbKv(), locks: pageLocks() });
   if (await store.fresh()) await (o.clearOld ?? clearOldDatabases)();
-  const deps = createDeps(o.shell, store, { scan: sinks.scan, apple: sinks.apple });
+  const deps = createDeps(o.shell, store, { scan: sinks.scan, apple: sinks.apple, chat: sinks.chat });
   if (o.reload) deps.reload = o.reload;
   const offs: (() => void)[] = [];
   const mirror = <T>(read: () => T, subscribe: (fn: () => void) => () => void, into: Cell<T>): void => {
@@ -57,11 +60,13 @@ export async function wire(o: {
   mirror(deps.lan.live, deps.lan.subscribe, sinks.lan);
   offs.push(deps.runLan());
   const stop = () => {
+    deps.chat.close();
     for (const off of offs.splice(0)) off();
     handoff.stop();
     deps.db.close();
     sinks.scan.set(null);
     sinks.apple.set({ s: "idle" });
+    sinks.chat.set(null);
   };
   let wiping: ReturnType<typeof setTimeout> | undefined;
   const offWipe = deps.onWipe((m) => {

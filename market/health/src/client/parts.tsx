@@ -8,12 +8,13 @@ import {
   Bike,
   ChevronLeft,
   ChevronRight,
-  CirclePlus,
   Ellipsis,
   LayoutDashboard,
   PersonStanding,
   QrCode,
+  ScanLine,
   SmartphoneNfc,
+  Sparkles,
   Wifi,
 } from "lucide-react";
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
@@ -154,13 +155,13 @@ export function Banner({
   );
 }
 
-type At = "home" | "add" | "more";
+type At = "home" | "chat" | "more";
 const NAV: { id: At; path: string; icon: ReactNode }[] = [
   { id: "home", path: "health", icon: <LayoutDashboard /> },
-  { id: "add", path: "health/add", icon: <CirclePlus /> },
+  { id: "chat", path: "health/chat", icon: <Sparkles /> },
   { id: "more", path: "health/more", icon: <Ellipsis /> },
 ];
-const navLabel = (id: At) => (id === "home" ? t("看板") : id === "add" ? t("记录") : t("更多"));
+const navLabel = (id: At) => (id === "home" ? t("看板") : id === "chat" ? t("AI") : t("更多"));
 
 /** 手机：浮在内容下方的圆角胶囊（宽屏由 CSS 隐藏，改用侧栏） */
 export function Tabs({ at, go }: { at: At | null; go: (path: string) => void }) {
@@ -181,14 +182,16 @@ export function Tabs({ at, go }: { at: At | null; go: (path: string) => void }) 
 type Here = At | "seca" | "fd" | "bike" | "sync" | "link" | "id" | null;
 
 /** 宽屏（≥720px）：浮动的左侧栏（负责人 2026-11-26 选的桌面方案 1），手机由 CSS 隐藏。顶上是城的应用切换（没有时是回桌面键和
-    「健康」），然后三个页、「报告」（有了才列）、「其他设备」，最下面身份码 */
+    「健康」），然后三个页、「报告」（有了才列）、「其他设备」，最下面扫码检测和身份码 */
 export function SideNav({
   here,
   go,
+  scan,
   reports = { seca: false, fd: false, bike: false },
 }: {
   here: Here;
   go: (path: string) => void;
+  scan?: (() => void) | undefined;
   reports?: { seca: boolean; fd: boolean; bike: boolean };
 }) {
   const live = useContext(LiveCtx);
@@ -223,6 +226,12 @@ export function SideNav({
       {item("sync", "health/sync", <Wifi />, t("局域网同步"))}
       {item("link", "health/link", <SmartphoneNfc />, t("连接其他设备"))}
       <span className="h-side-sp" />
+      {scan ? (
+        <Button variant="ghost" className="h-side-i" onClick={scan}>
+          <ScanLine />
+          <span>{t("扫码检测")}</span>
+        </Button>
+      ) : null}
       {item("id", "health/id", <QrCode />, t("身份码"))}
     </nav>
   );
