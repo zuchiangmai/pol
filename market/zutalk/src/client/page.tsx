@@ -2,7 +2,7 @@ import type { InternalRoute } from "@pol/contract/routes";
 import type { MainProps, Source } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
 import { PageBar } from "@pol/ui-kit/page-bar";
-import { PageSkeleton } from "@pol/ui-kit/page-state";
+import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { type FormEvent, type ReactNode, useState } from "react";
 import {
@@ -74,8 +74,12 @@ export function ZutalkPage({
       {bar}
       {line}
       <div className="zt">
-        {city ? (
+        {!city && ready && deskLoaded ? (
+          <p className="zt-empty">{t("暂无所在的城")}</p>
+        ) : (
           <DeskPart
+            loading={!city}
+            title={title}
             useDesk={useDesk}
             useStore={useStore}
             actions={actions}
@@ -86,10 +90,6 @@ export function ZutalkPage({
             toast={toast}
             t={t}
           />
-        ) : ready && deskLoaded ? (
-          <p className="zt-empty">{t("暂无所在的城")}</p>
-        ) : (
-          <PageSkeleton label={title} />
         )}
       </div>
     </div>
@@ -98,7 +98,19 @@ export function ZutalkPage({
 
 type Parts = Pick<ZutalkProps, "useDesk" | "useStore" | "actions" | "useCity" | "useName" | "grant" | "revoke" | "toast" | "t">;
 
-function DeskPart({ useDesk, useStore, actions, useCity, useName, grant, revoke, toast, t }: Parts): ReactNode {
+function DeskPart({
+  loading,
+  title,
+  useDesk,
+  useStore,
+  actions,
+  useCity,
+  useName,
+  grant,
+  revoke,
+  toast,
+  t,
+}: Parts & { readonly loading: boolean; readonly title: string }): ReactNode {
   const me = useDesk((d) => d.me);
   const mine = useDesk((d) => d.mine);
   const residents = useDesk((d) => d.residents);
@@ -106,7 +118,8 @@ function DeskPart({ useDesk, useStore, actions, useCity, useName, grant, revoke,
   const activeRecipients = useDesk((d) => d.activeRecipients);
   const grants = useDesk((d) => d.grants);
   const closed = useCity((c) => c.closed !== undefined);
-  const can = useDesk((d) => d.can) && !closed;
+  const canGrant = useDesk((d) => d.can);
+  const can = !loading && canGrant && !closed;
 
   return (
     <main className="zt-main">
@@ -120,43 +133,63 @@ function DeskPart({ useDesk, useStore, actions, useCity, useName, grant, revoke,
             {t("下载 macOS 版")}
           </a>
         </div>
-        <MineCard me={me} mine={mine} t={t} />
+        <MineCard loading={loading} title={title} me={me} mine={mine} t={t} />
       </section>
 
-      {can ? (
+      {loading ? (
+        <SectionSkeleton variant="rows" rows={3} label={title} />
+      ) : (
         <>
-          <section className="zt-stats" aria-label={t("额度概览")}>
-            <Stat value={fmt.number(residents.length)} label={t("本城居民")} />
-            <Stat value={fmt.number(activeRecipients)} label={t("有效受助人")} />
-            <Stat value={formatUsd(activeCents)} label={t("有效总额")} />
-          </section>
-          <Compose residents={residents} useStore={useStore} actions={actions} useName={useName} grant={grant} toast={toast} t={t} />
-        </>
-      ) : null}
+          {can ? (
+            <>
+              <section className="zt-stats" aria-label={t("额度概览")}>
+                <Stat value={fmt.number(residents.length)} label={t("本城居民")} />
+                <Stat value={fmt.number(activeRecipients)} label={t("有效受助人")} />
+                <Stat value={formatUsd(activeCents)} label={t("有效总额")} />
+              </section>
+              <Compose residents={residents} useStore={useStore} actions={actions} useName={useName} grant={grant} toast={toast} t={t} />
+            </>
+          ) : null}
 
-      {can || grants.length > 0 ? (
-        <section className="zt-ledger" aria-label={t("分配记录")}>
-          <h2>{t("分配记录")}</h2>
-          {grants.length > 0 ? (
-            <div className="zt-list">
-              {grants.map((item) => (
-                <GrantRow key={item.id} item={item} can={can} useName={useName} revoke={revoke} toast={toast} t={t} />
-              ))}
-            </div>
-          ) : (
-            <p className="zt-empty">{t("暂无分配记录")}</p>
-          )}
-        </section>
-      ) : null}
+          {can || grants.length > 0 ? (
+            <section className="zt-ledger" aria-label={t("分配记录")}>
+              <h2>{t("分配记录")}</h2>
+              {grants.length > 0 ? (
+                <div className="zt-list">
+                  {grants.map((item) => (
+                    <GrantRow key={item.id} item={item} can={can} useName={useName} revoke={revoke} toast={toast} t={t} />
+                  ))}
+                </div>
+              ) : (
+                <p className="zt-empty">{t("暂无分配记录")}</p>
+              )}
+            </section>
+          ) : null}
+        </>
+      )}
     </main>
   );
 }
 
-function MineCard({ me, mine, t }: { readonly me: string; readonly mine: ZutalkMine; readonly t: T }): ReactNode {
+function MineCard({
+  loading,
+  title,
+  me,
+  mine,
+  t,
+}: {
+  readonly loading: boolean;
+  readonly title: string;
+  readonly me: string;
+  readonly mine: ZutalkMine;
+  readonly t: T;
+}): ReactNode {
   return (
     <div className="zt-card zt-mine">
       <h2>{t("我的社区额度")}</h2>
-      {me === "" ? (
+      {loading ? (
+        <SectionSkeleton variant="rows" rows={1} label={title} />
+      ) : me === "" ? (
         <p className="zt-muted">{t("登录后查看本城分配给你的字幕额度")}</p>
       ) : mine.cents > 0 ? (
         <div className="zt-mine-stats">

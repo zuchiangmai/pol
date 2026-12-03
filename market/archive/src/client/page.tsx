@@ -1,7 +1,7 @@
 import { fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
 import { PageBar } from "@pol/ui-kit/page-bar";
-import { PageSkeleton } from "@pol/ui-kit/page-state";
+import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { zoneSuffix } from "@pol/ui-kit/zone-picker";
 import { Fragment, type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Archive, Block, Chan } from "../model.ts";
@@ -187,66 +187,76 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
     else if (byEvent) go("/archive");
   };
   const coldSyncing = !w.read;
-  const page = coldSyncing ? (
-    <PageSkeleton />
-  ) : under === "c" ? (
-    <Channel
-      key={`c/${underId}`}
-      w={w}
-      id={underId}
-      names={names}
-      ask={ask}
-      setPicking={setPicking}
-      minutesOk={minutesOk}
-      closed={closed}
-      face={props}
-      useStore={useStore}
-      actions={actions}
-      wide={wide}
-      useFile={useFile}
-      t={t}
-    />
-  ) : under === "b" ? (
-    blockNow ? (
-      <BlockPage
-        key={`b/${id}`}
+  const page =
+    under === "c" ? (
+      coldSyncing ? (
+        <div className="ar-space">
+          <SectionSkeleton variant="cards" rows={4} label={title} />
+        </div>
+      ) : (
+        <Channel
+          key={`c/${underId}`}
+          w={w}
+          id={underId}
+          names={names}
+          ask={ask}
+          setPicking={setPicking}
+          minutesOk={minutesOk}
+          closed={closed}
+          face={props}
+          useStore={useStore}
+          actions={actions}
+          wide={wide}
+          useFile={useFile}
+          t={t}
+        />
+      )
+    ) : under === "b" ? (
+      coldSyncing || !blockNow ? (
+        <div className="ar-space">
+          <SectionSkeleton variant="reader" label={title} />
+        </div>
+      ) : (
+        <BlockPage
+          key={`b/${id}`}
+          w={w}
+          id={id}
+          inChan={inChan}
+          layered={false}
+          names={names}
+          back={back}
+          ask={ask}
+          minutesOk={minutesOk}
+          closed={closed}
+          face={props}
+          toast={toast}
+          useFile={useFile}
+          t={t}
+        />
+      )
+    ) : (
+      <SpacePage
+        key={under === "u" ? `u/${id}` : "home"}
         w={w}
-        id={id}
-        inChan={inChan}
-        layered={false}
-        names={names}
-        back={back}
+        loading={coldSyncing}
+        who={who}
+        tabs={wide ? null : tabs}
+        event={byEvent}
+        pickEvent={pickEvent}
+        canNew={!coldSyncing && !closed && (who !== null ? who === w.me : !c || !!c.member)}
+        onNew={onNew}
+        loadTapes={props.loadTapes}
+        loadReports={props.loadReports}
+        useStore={useStore}
+        actions={actions}
         ask={ask}
-        minutesOk={minutesOk}
-        closed={closed}
-        face={props}
-        toast={toast}
+        setPicking={setPicking}
+        wide={wide}
+        names={names}
         useFile={useFile}
         t={t}
       />
-    ) : null
-  ) : (
-    <SpacePage
-      key={under === "u" ? `u/${id}` : "home"}
-      w={w}
-      who={who}
-      tabs={wide ? null : tabs}
-      event={byEvent}
-      pickEvent={pickEvent}
-      canNew={!closed && (who !== null ? who === w.me : !c || !!c.member)}
-      onNew={onNew}
-      loadTapes={props.loadTapes}
-      loadReports={props.loadReports}
-      useStore={useStore}
-      actions={actions}
-      ask={ask}
-      setPicking={setPicking}
-      wide={wide}
-      names={names}
-      useFile={useFile}
-      t={t}
-    />
-  );
+    );
   const chan = under === "c" || byEvent ? w.chans.get(underId) : undefined;
   const addHere = chan?.may.add ? chan.id : undefined;
   const canAddSome = w.dests.some((d) => d.open);

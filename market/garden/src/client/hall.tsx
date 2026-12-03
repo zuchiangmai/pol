@@ -1,5 +1,5 @@
 import { PageBar } from "@pol/ui-kit/page-bar";
-import { PageSkeleton } from "@pol/ui-kit/page-state";
+import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { ArrowUpRight, Plus, Search, X } from "lucide-react";
 import { type MouseEvent, type ReactNode, useMemo, useRef, useState } from "react";
 import type { Exhibit } from "../model.ts";
@@ -288,7 +288,7 @@ export function Hall({ env }: { readonly env: Env }): ReactNode {
 
       <main className="gh-body">
         {!g.read ? (
-          <PageSkeleton variant="gallery" label={gardenTitle} />
+          <SectionSkeleton variant="gallery" rows={3} label={gardenTitle} />
         ) : needle && items.length === 0 ? (
           <div className="gh-empty">
             <p>{t("没有找到匹配的花园")}</p>

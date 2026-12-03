@@ -382,3 +382,14 @@ test("AI 整理 goes to the design assistant one batch after another, and nothin
   expect(await face.tidy(data.CITY.id, items, new Map(), () => false)).toBeNull();
   expect(designed).toHaveLength(2);
 });
+
+test("renders real archive space shell and SectionSkeleton while cold syncing", async () => {
+  const { model } = modelOf({ ...archiveOf({}), read: false, chans: new Map(), blocks: new Map(), dests: [] });
+  await up(model);
+  const box = frame?.box as HTMLElement;
+  frame?.open("archive");
+  await vi.waitFor(() => expect(box.querySelector(".ar-sp-head")).not.toBeNull());
+  expect(box.querySelector(".ar-sp-tools .ar-seg")).not.toBeNull();
+  expect(box.querySelector(".ar-space .ui-sec-skel")).not.toBeNull();
+  expect(box.querySelector(".ui-skel")).toBeNull();
+});

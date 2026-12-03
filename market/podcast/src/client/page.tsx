@@ -4,7 +4,7 @@ import { AlertDialog } from "@pol/ui-kit/alert-dialog";
 import { Button } from "@pol/ui-kit/button";
 import { Menu } from "@pol/ui-kit/menu";
 import { PageBar } from "@pol/ui-kit/page-bar";
-import { EmptyState, PageSkeleton } from "@pol/ui-kit/page-state";
+import { EmptyState, SectionSkeleton } from "@pol/ui-kit/page-state";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { episodeLength } from "../edit.ts";
 import type { EpisodeDraft, PodcastSnapshot } from "../model.ts";
@@ -42,7 +42,9 @@ export function PodcastPage(props: PodcastProps): ReactNode {
         )}
         {renderFactorySlot("city.line", {})}
         {!snap.loaded ? (
-          <PageSkeleton variant="workbench" label={t("正在打开")} />
+          <main className="pc-bin">
+            <SectionSkeleton variant="reader" label={t("正在打开")} />
+          </main>
         ) : (
           <EmptyState
             title={t("还没有单集")}
@@ -83,13 +85,14 @@ export function PodcastPage(props: PodcastProps): ReactNode {
     <div className="frame pc-page">
       {bar}
       {line}
-      {!snap.loaded ? <PageSkeleton label={t("正在打开")} /> : inBin ? <Bin {...props} snap={snap} /> : <Home {...props} snap={snap} />}
+      {inBin ? <Bin {...props} snap={snap} /> : <Home {...props} snap={snap} />}
     </div>
   );
 }
 
 function FromEvent(props: PodcastProps & { readonly event: string; readonly from: InternalRoute }): ReactNode {
-  const { event, from, createEventDraft, go, toast, t } = props;
+  const { event, from, createEventDraft, useApps, renderFactorySlot, go, toast, t } = props;
+  const title = useApps((apps) => apps.find((a) => a.name === "podcast")?.title ?? t("播客"));
   const started = useRef("");
   useEffect(() => {
     if (started.current === event) return;
@@ -103,7 +106,28 @@ function FromEvent(props: PodcastProps & { readonly event: string; readonly from
       },
     );
   }, [event, from, createEventDraft, go, toast]);
-  return <PageSkeleton variant="workbench" label={t("正在打开")} />;
+  const plain = (
+    <PageBar
+      title={title}
+      picture={null}
+      back={{ label: from === "/" ? t("返回桌面") : t("返回"), go: () => (props.up ? props.up(from) : go(from)) }}
+    />
+  );
+  const bar = renderFactorySlot(
+    "city.bar",
+    { title, picture: PODCAST_PICTURE, ...(from === "/" ? {} : { goBack: from }) },
+    { fallback: plain },
+  );
+  const line = renderFactorySlot("city.line", {});
+  return (
+    <div className="frame pc-page">
+      {bar}
+      {line}
+      <main className="pc-bin">
+        <SectionSkeleton variant="rows" rows={3} label={t("正在打开")} />
+      </main>
+    </div>
+  );
 }
 
 function statusOf(d: EpisodeDraft, t: T): { text: string; tone: "" | "ok" } {
@@ -167,7 +191,9 @@ function Home(props: PodcastProps & { readonly snap: PodcastSnapshot }): ReactNo
             </Button>
           </div>
         </div>
-        {snap.drafts.length === 0 ? (
+        {!snap.loaded ? (
+          <SectionSkeleton variant="rows" rows={4} label={t("正在打开")} />
+        ) : snap.drafts.length === 0 ? (
           <EmptyState
             title={t("还没有单集")}
             description={t("新建一期，录音或导入音频，剪好后导出。")}
@@ -216,7 +242,9 @@ function Bin(props: PodcastProps & { readonly snap: PodcastSnapshot }): ReactNod
   return (
     <main className="pc-bin">
       <p className="pc-muted">{t("回收站里的单集只在这台设备上。永久删除后不能恢复。")}</p>
-      {snap.binned.length === 0 ? (
+      {!snap.loaded ? (
+        <SectionSkeleton variant="rows" rows={3} label={t("正在打开")} />
+      ) : snap.binned.length === 0 ? (
         <EmptyState title={t("回收站是空的")} />
       ) : (
         <ul className="pc-list">

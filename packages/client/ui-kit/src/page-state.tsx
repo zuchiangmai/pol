@@ -99,6 +99,79 @@ export function PageSkeleton({ variant = "page", label }: PageSkeletonProps): Re
   );
 }
 
+export type SectionSkeletonVariant = "rows" | "cards" | "gallery" | "reader";
+
+export interface SectionSkeletonProps {
+  /** Compact placeholder geometry matching the inner content pane. */
+  readonly variant?: SectionSkeletonVariant;
+  /** Number of placeholder rows, cards, or tiles to render. */
+  readonly rows?: number;
+  /** Accessible label announced politely to screen readers; never drawn as visible text. */
+  readonly label?: string;
+}
+
+export function SectionSkeleton({ variant = "rows", rows, label }: SectionSkeletonProps): ReactNode {
+  const count = Math.max(1, Math.min(12, Math.floor(rows ?? (variant === "reader" ? 4 : 3))));
+  const keys = Array.from({ length: count }, (_, i) => i);
+  let inner: ReactNode;
+  if (variant === "cards") {
+    inner = (
+      <div className="ui-sec-skel-card-grid" aria-hidden="true">
+        {keys.map((k) => (
+          <div key={k} className="ui-skel-card">
+            <i className="ui-skel-line lg w-50" />
+            <i className="ui-skel-line w-85" />
+            <i className="ui-skel-line w-60" />
+          </div>
+        ))}
+      </div>
+    );
+  } else if (variant === "gallery") {
+    inner = (
+      <div className="ui-skel-grid" aria-hidden="true">
+        {keys.map((k) => (
+          <div key={k} className="ui-skel-vitrine">
+            <i className="ui-skel-stage" />
+            <div className="ui-skel-plaque">
+              <i className="ui-skel-dot" />
+              <i className="ui-skel-line w-50" />
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+  } else if (variant === "reader") {
+    const widths = ["w-85", "w-75", "w-60", "w-85", "w-50"];
+    inner = (
+      <div className="ui-sec-skel-prose" aria-hidden="true">
+        <i className="ui-skel-line xl w-50" />
+        {keys.map((k) => (
+          <i key={k} className={`ui-skel-line ${widths[k % widths.length]}`} />
+        ))}
+      </div>
+    );
+  } else {
+    inner = (
+      <div className="ui-sec-skel-list" aria-hidden="true">
+        {keys.map((k) => (
+          <i key={k} className="ui-skel-row" />
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={`ui-sec-skel ui-sec-skel-${variant}`}
+      role="status"
+      aria-busy="true"
+      {...(label === undefined ? {} : { "aria-label": label })}
+    >
+      {inner}
+    </div>
+  );
+}
+
 export interface EmptyStateProps {
   /** Optional emblem or icon shown above the title. */
   readonly icon?: ReactNode;

@@ -2,6 +2,7 @@ import { recordCodeMap, recordSlug } from "@pol/app-kit";
 import type { MainProps, Source } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
 import { PageBar } from "@pol/ui-kit/page-bar";
+import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { type FormEvent, type ReactNode, useMemo, useState } from "react";
 import { type Board, type BoardCity, type BoardNotice, type BoardProgram, type BulletinModel, NOTICE_MAX } from "../model.ts";
@@ -60,7 +61,11 @@ export function BulletinPage({
           />
         ) : ready && boardLoaded ? (
           <p className="bb-empty">{t("暂无所在的城")}</p>
-        ) : null}
+        ) : (
+          <main className="bb-main">
+            <SectionSkeleton variant="cards" rows={2} label={title} />
+          </main>
+        )}
       </div>
     </div>
   );

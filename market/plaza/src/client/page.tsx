@@ -2,6 +2,7 @@ import type { MainProps, Source } from "@pol/ui";
 import { Avatar } from "@pol/ui-kit/avatar";
 import { Button } from "@pol/ui-kit/button";
 import { PageBar } from "@pol/ui-kit/page-bar";
+import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   DEFAULT_RULES,
@@ -163,7 +164,9 @@ export function PlazaPage({
   const mine = curator && !closed;
   const now = useNow((n) => n);
   const ready = useCity((c) => c.loaded);
+  const shellCityName = useCity((c) => c.name);
   const coordinator = useCity((c) => c.roles.includes("coordinator"));
+  const loading = !city && !(ready && plazaLoaded);
   const title = useApps((apps) => apps.find((a) => a.name === "plaza")?.title ?? "plaza");
 
   const picking = mine && sub === "pick";
@@ -229,11 +232,11 @@ export function PlazaPage({
       {line}
       <div className="pz">
         <div className="pz-shell">
-          {city ? (
+          {city || (loading && shellCityName) ? (
             <header className="pz-masthead">
               <div className="pz-brand-wrap">
                 <h2 className="pz-brand" dir="auto">
-                  {city.name}
+                  {city ? city.name : shellCityName}
                 </h2>
               </div>
               <div className="pz-head-right">
@@ -241,15 +244,15 @@ export function PlazaPage({
                   <dl className="pz-metrics">
                     <div className="pz-metric">
                       <dt>{t("居民")}</dt>
-                      <dd>{city.count}</dd>
+                      <dd>{city ? city.count : "—"}</dd>
                     </div>
                     <div className="pz-metric">
                       <dt>{t("公开活动")}</dt>
-                      <dd>{city.eventsTotal}</dd>
+                      <dd>{city ? city.eventsTotal : "—"}</dd>
                     </div>
                     <div className="pz-metric">
                       <dt>{t("公共档案")}</dt>
-                      <dd>{city.worksTotal}</dd>
+                      <dd>{city ? city.worksTotal : "—"}</dd>
                     </div>
                   </dl>
                 ) : null}
@@ -431,24 +434,30 @@ export function PlazaPage({
             </section>
           ) : null}
 
-          {!hasContent ? <p className="pz-empty">{city ? t("暂无呈现的活动") : ready && plazaLoaded ? t("暂无所在的城") : ""}</p> : null}
+          {loading ? (
+            <SectionSkeleton variant="gallery" rows={3} label={title} />
+          ) : (
+            <>
+              {!hasContent ? <p className="pz-empty">{city ? t("暂无呈现的活动") : t("暂无所在的城")}</p> : null}
 
-          <nav className="pz-also">
-            <a className="pz-btn" href="/events">
-              <span>{t("全部活动")}</span>
-              {NEXT_ICON}
-            </a>
-            <a className="pz-btn" href="/archive">
-              <span>{t("档案馆")}</span>
-              {NEXT_ICON}
-            </a>
-            {city && coordinator ? (
-              <a className="pz-btn" href="/embassy/people">
-                <span>{t("居民")}</span>
-                {NEXT_ICON}
-              </a>
-            ) : null}
-          </nav>
+              <nav className="pz-also">
+                <a className="pz-btn" href="/events">
+                  <span>{t("全部活动")}</span>
+                  {NEXT_ICON}
+                </a>
+                <a className="pz-btn" href="/archive">
+                  <span>{t("档案馆")}</span>
+                  {NEXT_ICON}
+                </a>
+                {city && coordinator ? (
+                  <a className="pz-btn" href="/embassy/people">
+                    <span>{t("居民")}</span>
+                    {NEXT_ICON}
+                  </a>
+                ) : null}
+              </nav>
+            </>
+          )}
         </div>
       </div>
 

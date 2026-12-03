@@ -1,7 +1,7 @@
 import { fmt } from "@pol/ui/helpers";
 import { Chevron } from "@pol/ui-kit/chevron";
 import { PageBar, Picture } from "@pol/ui-kit/page-bar";
-import { EmptyState, PageSkeleton } from "@pol/ui-kit/page-state";
+import { EmptyState, SectionSkeleton } from "@pol/ui-kit/page-state";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { EmbassyCity } from "../model.ts";
 import { CapabilitiesPage, ChannelsPage, ProvidersPage } from "./config-hub.tsx";
@@ -79,6 +79,8 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
   const state = useEmbassy((s) => s);
   const names = useNames((n) => n);
   const here = useCity((x) => x.did);
+  const cityName = useCity((x) => x.name);
+  const inviterOnly = useCity((x) => x.roles.includes("inviter") && !x.roles.includes("coordinator"));
   const cityHandle = useCity((x) => x.handle);
   const closed = useCity((x) => x.closed !== undefined);
   const theirs = useCity((x) => (x.roles.includes("coordinator") || (x.roles.includes("inviter") && x.resident) ? x.did : ""));
@@ -145,7 +147,20 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
     const rootPlain = <PageBar title={title} picture={<Picture art="acropolis" />} back={{ label: t("返回桌面"), go: () => go("/") }} />;
     const rootBar = renderFactorySlot("city.bar", { title, picture: { art: "acropolis" } }, { fallback: rootPlain });
     const rootLine = renderFactorySlot("city.line", {});
-    return <NoCity t={t} wait={wait} title={title} bar={rootBar} line={rootLine} go={go} />;
+    return (
+      <NoCity
+        t={t}
+        wait={wait}
+        title={title}
+        cityId={here}
+        cityName={cityName}
+        inviterOnly={inviterOnly}
+        section={section}
+        bar={rootBar}
+        line={rootLine}
+        go={go}
+      />
+    );
   }
   const steward = isSteward(c, me);
   const base = "/embassy";
@@ -360,6 +375,10 @@ function NoCity({
   t,
   wait,
   title,
+  cityId,
+  cityName,
+  inviterOnly,
+  section,
   bar,
   line,
   go,
@@ -367,16 +386,71 @@ function NoCity({
   readonly t: T;
   readonly wait: boolean;
   readonly title: string;
+  readonly cityId: string;
+  readonly cityName: string;
+  readonly inviterOnly: boolean;
+  readonly section: string;
   readonly bar: ReactNode;
   readonly line: ReactNode;
   readonly go: EmbassyProps["go"];
 }): ReactNode {
+  const groups: readonly Group[] = inviterOnly ? [{ items: INVITER(t) }] : GROUPS(t);
+  const allItems = groups.flatMap((g) => g.items);
+  const tabs = allItems.filter((s) => s.tab);
+  const href = (k: string): string => (k ? `/embassy/${k}` : "/embassy");
+  const nav = allItems.some((s) => s.key === section) ? section : "";
   return (
     <div className="frame em-frame">
       {bar}
       {line}
       {wait ? (
-        <PageSkeleton variant="workbench" label={title} />
+        <div className="em">
+          <aside className="em-rail">
+            <div className="em-standing">
+              <CityMark c={{ id: cityId || "embassy", logo: "" }} size={34} />
+              <span className="grow">
+                <b>{cityName || title}</b>
+                <span>{title}</span>
+              </span>
+            </div>
+            <nav className="em-nav" aria-label={title}>
+              {groups.map((g) => (
+                <div key={g.title || g.items[0]?.key || ""} className="em-group">
+                  {g.title ? <p className="em-group-t">{g.title}</p> : null}
+                  {g.items.map((s) => (
+                    <a key={s.key} href={href(s.key)} className={nav === s.key ? "on" : ""}>
+                      <Ico name={s.icon} />
+                      <span className="grow">{s.label}</span>
+                    </a>
+                  ))}
+                </div>
+              ))}
+            </nav>
+          </aside>
+          <main className="em-scroll">
+            <div className="em-body">
+              <SectionSkeleton variant="rows" rows={5} label={title} />
+            </div>
+          </main>
+          <nav className="em-tabs" aria-label={title}>
+            {tabs.map((s) => (
+              <a key={s.key} href={href(s.key)} className={nav === s.key ? "on" : ""}>
+                <span className="em-ti">
+                  <Ico name={s.icon} size={24} />
+                </span>
+                <span className="em-tl">{s.label}</span>
+              </a>
+            ))}
+            {!inviterOnly ? (
+              <a href={href(ALL)} className={section === ALL ? "on" : ""}>
+                <span className="em-ti">
+                  <Ico name="grid" size={24} />
+                </span>
+                <span className="em-tl">{t("全部", { $ctx: "大使馆手机底栏：列出全部分区" })}</span>
+              </a>
+            ) : null}
+          </nav>
+        </div>
       ) : (
         <div className="em-nocity">
           <EmptyState

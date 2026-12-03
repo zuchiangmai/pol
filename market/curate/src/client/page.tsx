@@ -1,6 +1,6 @@
 import { fmt } from "@pol/ui/helpers";
 import { PageBar, Picture } from "@pol/ui-kit/page-bar";
-import { EmptyState, PageSkeleton } from "@pol/ui-kit/page-state";
+import { EmptyState, SectionSkeleton } from "@pol/ui-kit/page-state";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { ApplicationsView, FeedbackView } from "./forms.tsx";
 import { Ico, type IconName, Mark } from "./icons.tsx";
@@ -42,6 +42,8 @@ export function CuratePage(props: CurateProps): ReactNode {
   const nameOf = useNames((n) => n);
   const now = useClock((n) => n);
   const ready = useCity((x) => x.loaded);
+  const cityDid = useCity((x) => x.did);
+  const cityName = useCity((x) => x.name);
   const closed = useCity((x) => x.closed !== undefined);
   const theirs = useCity((x) => (x.roles.includes("coordinator") || x.roles.includes("curator") ? x.did : ""));
   const title = useApps((apps) => apps.find((a) => a.name === "curate")?.title ?? t("策展"));
@@ -78,12 +80,65 @@ export function CuratePage(props: CurateProps): ReactNode {
   if (!c) {
     const rootPlain = <PageBar title={title} picture={<Picture art="pinakotheke" />} back={{ label: t("返回桌面"), go: () => go("/") }} />;
     const rootBar = renderFactorySlot("city.bar", { title, picture: { art: "pinakotheke" } }, { fallback: rootPlain });
+    const shellSections = SECTIONS(t).filter((s) => s.key !== "trash");
+    const shellTabs = shellSections.filter((s) => s.tab);
+    const shellRest = shellSections.filter((s) => !s.tab);
+    const shellNav = section0 === "applications" ? "hosts" : section0 || "inbox";
     return (
       <div className="frame cu-frame">
         {rootBar}
         {line}
         {opening ? (
-          <PageSkeleton variant="workbench" label={title} />
+          <div className="cu">
+            <aside className="cu-rail">
+              <div className="cu-standing">
+                <Mark id={cityDid || "curate"} size={34} />
+                <span className="grow">
+                  <b>{cityName || title}</b>
+                  <span>{title}</span>
+                </span>
+              </div>
+              <nav className="cu-nav" aria-label={title}>
+                <div className="cu-group">
+                  {shellTabs.map((s) => (
+                    <a key={s.key} href={`/curate/${s.key}`} className={shellNav === s.key ? "on" : ""}>
+                      <Ico name={s.icon} />
+                      <span className="grow">{s.label}</span>
+                    </a>
+                  ))}
+                </div>
+                <div className="cu-group">
+                  {shellRest.map((s) => (
+                    <a key={s.key} href={`/curate/${s.key}`} className={shellNav === s.key ? "on" : ""}>
+                      <Ico name={s.icon} />
+                      <span className="grow">{s.label}</span>
+                    </a>
+                  ))}
+                </div>
+              </nav>
+            </aside>
+            <main className="cu-scroll">
+              <div className="cu-body">
+                <SectionSkeleton variant="rows" rows={5} label={title} />
+              </div>
+            </main>
+            <nav className="cu-tabs" aria-label={title}>
+              {shellTabs.map((s) => (
+                <a key={s.key} href={`/curate/${s.key}`} className={shellNav === s.key ? "on" : ""}>
+                  <span className="cu-ti">
+                    <Ico name={s.icon} size={24} />
+                  </span>
+                  <span className="cu-tl">{s.label}</span>
+                </a>
+              ))}
+              <a href={`/curate/${MORE}`} className={shellNav === MORE ? "on" : ""}>
+                <span className="cu-ti">
+                  <Ico name="grid" size={24} />
+                </span>
+                <span className="cu-tl">{t("更多", { $ctx: "策展手机底栏：列出更多分区" })}</span>
+              </a>
+            </nav>
+          </div>
         ) : (
           <div className="cu-nocity">
             <EmptyState

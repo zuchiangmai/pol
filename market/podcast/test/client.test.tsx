@@ -101,3 +101,44 @@ test("registers in main, opens an episode in the editor, translates a refusal, a
   await vi.waitFor(() => expect(box.querySelector(".pc-home")).toBeNull());
   expect(hasMainEntry(root, "podcast")).toBe(false);
 });
+
+test("renders real podcast shell and SectionSkeleton while studio is unhydrated", async () => {
+  await applyLanguages(["en"]);
+  root = new Context();
+  await root.plugin(ViewService);
+  await root.plugin(renderer);
+  await root.plugin(locale);
+  const frame = await framed(root);
+  await root.plugin(client);
+
+  const model: PodcastModel = {
+    sources: {
+      studio: cell({ ...SNAPSHOT, loaded: false, drafts: [], binned: [] }),
+      tile: cell({ waiting: 0, label: "", unread: false }),
+      events: cell({ loaded: true, rows: new Map() }),
+    },
+    saveShow: async () => {},
+    saveSoundKit: async () => {},
+    createDraft: async () => "ep-43",
+    setFields: async () => {},
+    edit: async () => {},
+    undo: async () => {},
+    redo: async () => {},
+    addSounds: async () => {},
+    importTapeTake: async () => {},
+    createEventDraft: async () => "ev-1",
+    bin: async () => {},
+    unbin: async () => {},
+    deleteDraft: async () => {},
+    recordExport: async () => {},
+    storeAsset: async () => ({ cid: "bafkrei", hash: "00", mime: "image/png", size: 10, path: "a.png" }),
+    readAsset: async () => undefined,
+  };
+  await root.plugin(guarded({ apply: (c: Context) => void c.provide("model.podcast", model) }, "podcast"));
+  await vi.waitFor(() => expect(hasMainEntry(root, "podcast")).toBe(true));
+
+  frame.open("podcast", "");
+  await vi.waitFor(() => expect(frame.box.querySelector(".pc-home .pc-show")).not.toBeNull());
+  expect(frame.box.querySelector(".pc-list-wrap .ui-sec-skel")).not.toBeNull();
+  expect(frame.box.querySelector(".ui-skel-page")).toBeNull();
+});
