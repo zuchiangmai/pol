@@ -131,6 +131,11 @@ function lanName(): string {
 
 const DEVICE_SLOT = "device";
 
+/** Deletes the cache where earlier versions kept the on-device reading models (about 157 MB); nothing reads it now. */
+export const dropOldModels = (
+  store: Pick<CacheStorage, "delete"> | undefined = typeof caches === "undefined" ? undefined : caches,
+): Promise<boolean> => (store ? store.delete("health-models-v1").catch(() => false) : Promise.resolve(false));
+
 export function createDeps(
   shell: Pick<HealthShell, "go" | "toast">,
   model: Pick<HealthModel, "secret" | "scratch"> & { clear?(): Promise<void> },
@@ -141,6 +146,7 @@ export function createDeps(
   },
   backend: Net = backendNet(),
 ): Deps {
+  void dropOldModels();
   const box = boxOf(() => model.secret());
   const scratch: HealthOs["scratch"] = spaceScratch(model.scratch);
   const own = partitioned(scratch, `p:${DEVICE_SLOT}`);
