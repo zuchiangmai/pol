@@ -36,6 +36,19 @@ describe("a service that can't be reached is a network failure, not a failed che
     expect(stageError("custody", held, "x").code).toBe("network");
   });
 
+  it("the browser failing to reach Intel at all, or Intel timing out, is the network", () => {
+    for (const detail of [
+      "quote did not verify: Failed to fetch",
+      "quote did not verify: Collateral fetch timed out: https://pccs.example/x",
+    ])
+      expect(stageError("gateway", [{ id: "id-1", status: "fail", detail }], "x").code).toBe("network");
+  });
+
+  it("Intel answering that it does not know the platform is a verification failure", () => {
+    const base = [{ id: "id-1", status: "fail" as const, detail: "quote did not verify: Failed to fetch TCB info: 404" }];
+    expect(stageError("gateway", base, "x").code).toBe("gateway");
+  });
+
   it("a check that really failed stays a verification failure", () => {
     const base = [
       { id: "id-1", status: "fail" as const, detail: "quote report_data does not bind the report" },

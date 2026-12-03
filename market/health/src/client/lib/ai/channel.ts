@@ -51,7 +51,7 @@ export interface Channel {
 const MAX_NODES = 3;
 const MIN_LEFT_MS = 5 * 60_000;
 const LAST_LEFT_MS = 30_000;
-const UNREACHED = /failed to fetch|fetch failed|timed out|networkerror|load failed|network request failed/i;
+const UNREACHED = /failed to fetch\b.*: 5\d\d\b|failed to fetch$|fetch failed|timed out|networkerror|load failed|network request failed/i;
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 function nonceHex(): string {
