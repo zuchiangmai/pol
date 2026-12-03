@@ -283,7 +283,7 @@ const reportMsg = (name: string) => [
   { type: "end", reason: "done" },
 ];
 
-test("the assistant tab goes on with the last conversation of the past 12 hours; a new conversation starts empty", async () => {
+test("the assistant tab goes on with the last conversation of the past 12 hours; after a new conversation it starts empty", async () => {
   const recent = hoursAgo(3, 1);
   const seed = async (deps: Deps) => {
     const at = hoursAgo;
@@ -312,7 +312,8 @@ test("the assistant tab goes on with the last conversation of the past 12 hours;
   await draw("more");
   await draw("chat");
   await tick();
-  expect(box.querySelector('.h-msg[data-role="user"]')?.textContent).toBe("刚才的问题");
+  expect(box.querySelector(".h-msg")).toBeNull();
+  expect(box.querySelector(".h-chat[data-empty] .h-hello")).not.toBeNull();
 });
 
 test("an old conversation opened from history comes back the same after the list, without the welcome in between", async () => {

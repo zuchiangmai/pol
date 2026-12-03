@@ -609,8 +609,15 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     const target = async (): Promise<string | null> => {
       if (route === "new") return null;
       if (route) return route;
-      const last = (await deps.db.rpc.chatSessions().catch(() => []))[0];
-      return last && deps.now() - msOf(last.last) < RESUME_MS ? last.session_uid : null;
+      const [last, fresh] = await Promise.all([
+        deps.db.rpc.chatSessions().then(
+          (l) => l[0],
+          () => undefined,
+        ),
+        deps.chatNew.at().catch(() => 0),
+      ]);
+      const used = last ? msOf(last.last) : 0;
+      return last && deps.now() - used < RESUME_MS && used > fresh ? last.session_uid : null;
     };
     void target().then((want) => {
       if (n !== asked.current) return;
@@ -1006,7 +1013,15 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
       <Button variant="ghost" aria-label={t("历史对话")} onClick={() => deps.shell.go("health/chat/list")}>
         <History />
       </Button>
-      <Button variant="ghost" aria-label={t("新对话")} disabled={!msgs.length} onClick={() => deps.shell.go("health/chat/new")}>
+      <Button
+        variant="ghost"
+        aria-label={t("新对话")}
+        disabled={!msgs.length}
+        onClick={() => {
+          void deps.chatNew.mark().catch(() => {});
+          deps.shell.go("health/chat/new");
+        }}
+      >
         <SquarePen />
       </Button>
     </>

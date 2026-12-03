@@ -57,6 +57,8 @@ export interface Deps {
   inbox: Pick<Inbox, "pollOnce" | "state" | "subscribe">;
   /** The assistant's turn that runs (chat-run.ts), kept here so it goes on while the person is on another page */
   chat: ChatRuns;
+  /** pol: when the person last asked for a new conversation on this device; the assistant tab resumes only a conversation used since */
+  chatNew: { at(): Promise<number>; mark(): Promise<void> };
   /** seca mBCA Pro 自助检测（/health/s/<设备>） */
   seca: SecaSelf;
   /** pol: ForceDecks self-service (/health/s/<device> when the backend says it's a forcedecks one) */
@@ -130,6 +132,7 @@ function lanName(): string {
 }
 
 const DEVICE_SLOT = "device";
+const K_CHAT_NEW = "chat-new";
 
 /** Deletes the cache where earlier versions kept the on-device reading models (about 157 MB); nothing reads it now. */
 export const dropOldModels = (
@@ -312,6 +315,10 @@ export function createDeps(
       };
     },
     devicePrefix: publicUrl("/health/d/"),
+    chatNew: {
+      at: async () => Number(await own.get(K_CHAT_NEW).catch(() => 0)) || 0,
+      mark: async () => void (await own.set(K_CHAT_NEW, Date.now())),
+    },
     ai: createAiService({ client: createAiClient(), scratch: own, db: db.rpc, now: () => Date.now(), shared: sharedLimit }),
     whoop: { ...whoop, disconnect: () => sync.stopWhoop() },
     whoopRedirect,
