@@ -111,23 +111,23 @@ export function reportBodyFromPack(
 /** Builds a prompt asking `svc.ai` for a concise one-sentence Archive description grounded in the room's pack. */
 export function aboutPrompt(eventTitle: string, pack: LivePackFile): { readonly role: string; readonly content: string }[] {
   const quotesById = new Map(pack.quotes.map((q) => [q.id, q]));
-  const lines = [`活动：${eventTitle || "未命名"}`, `参与：${pack.people} 人，${pack.says} 条想法`];
+  const lines = [`Event: ${eventTitle || "Untitled"}`, `Participation: ${pack.people} people, ${pack.says} thoughts`];
   if (pack.agreeId) {
     const q = quotesById.get(pack.agreeId);
-    if (q) lines.push(`共识：${q.text}`);
+    if (q) lines.push(`Consensus: ${q.text}`);
   }
   for (const v of pack.views) {
-    lines.push(`观点（${v.n}人）${v.name}：${v.say}`);
+    lines.push(`Viewpoint (${v.n} people) ${v.name}: ${v.say}`);
   }
   for (const id of pack.looseIds.slice(0, 8)) {
     const q = quotesById.get(id);
-    if (q) lines.push(`想法：${q.text}`);
+    if (q) lines.push(`Thought: ${q.text}`);
   }
   return [
     {
       role: "system",
       content:
-        "你为活动档案馆写一句简短平实的说明（不超过 80 字，一段话，不换行，不加引号，不喊口号），交代本场围绕什么展开讨论、主要共识或观点分歧是什么。语言跟随输入内容。",
+        "Write a single plain, factual sentence (up to 80 CJK characters or 160 Latin characters, one paragraph, no line breaks, no quotation marks, no slogans) summarizing what this session discussed and its main consensus or differing viewpoints. Write in the same language as the input thoughts.",
     },
     { role: "user", content: lines.join("\n") },
   ];

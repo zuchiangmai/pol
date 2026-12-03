@@ -255,3 +255,50 @@ export function eventHeadlineText(
 export function creatorRoleText(roleLabel: string, t: EchoSay = tEcho): string {
   return roleLabel === "创作者" ? t("创作者") : roleLabel;
 }
+
+const SPIKE_LABELS: ReadonlySet<string> = new Set(["现场录音", "档案收录", "档案文件", "档案讨论", "花园长文", "发布台分发"]);
+
+/** Localized timeline spike driver label when falling back to a default city ripple kind. */
+export function spikeLabelText(label: string, t: EchoSay = tEcho): string {
+  return SPIKE_LABELS.has(label) ? t(label) : label;
+}
+
+/** Localized process step date badge when falling back to the generic stage label. */
+export function stepDateText(date: string, t: EchoSay = tEcho): string {
+  return date === "阶段" ? t("阶段") : date;
+}
+
+/** Localized process step title for deterministic fallback nodes. */
+export function stepTitleText(title: string, t: EchoSay = tEcho): string {
+  const m = /^(\d{2}\.\d{2}) 讨论节点$/.exec(title);
+  return m ? t("{date} 讨论节点", { date: m[1] }) : title;
+}
+
+/** Localized process step description for deterministic fallback counts. */
+export function stepDescText(desc: string, t: EchoSay = tEcho): string {
+  const m1 = /^(\d{2}\.\d{2}) 共收录 (\d+) 篇讨论$/.exec(desc);
+  if (m1) return t("{date} 共收录 {n} 篇讨论", { date: m1[1], n: Number(m1[2]) });
+  const m2 = /^(\d{2}\.\d{2}) 收录 (\d+) 篇讨论$/.exec(desc);
+  if (m2) return t("{date} 收录 {n} 篇讨论", { date: m2[1], n: Number(m2[2]) });
+  return desc;
+}
+
+const DEFAULT_VIEWPOINT_STRINGS: ReadonlySet<string> = new Set([
+  "现场共鸣与正向支持",
+  "现场共鸣与支持观点",
+  "跨圈层延伸与深度阐释",
+  "延伸阐释与跨圈层复盘",
+  "不同立场质疑与批评",
+  "具体细节求证与实操追问",
+  "认同核心议题与现场表达，分享一手体悟与收获。",
+  "结合其他案例或自身经历做进一步拆解与长文复盘。",
+  "结合其他社区实践或长文播客做进一步拆解。",
+  "提出反面追问、边界反思或对现实落差的批评。",
+  "围绕具体做法、材料经验或后续落地提出问题。",
+  "围绕具体做法、材料经验或后续协作机制提出追问。",
+]);
+
+/** Localized viewpoint title or description when matching deterministic stance defaults. */
+export function viewpointText(text: string, t: EchoSay = tEcho): string {
+  return DEFAULT_VIEWPOINT_STRINGS.has(text) ? t(text) : text;
+}

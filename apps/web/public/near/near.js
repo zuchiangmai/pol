@@ -127,7 +127,7 @@ export class Near {
         wasm.__wbg_near_free(ptr, 0);
     }
     /**
-     * 关掉：中继断开，直连不再收
+     * Closes the endpoint, disconnecting from the relay and stopping direct datagrams.
      * @returns {Promise<void>}
      */
     close() {
@@ -135,7 +135,7 @@ export class Near {
         return takeObject(ret);
     }
     /**
-     * 页面从数据通道收到一个包，交进来
+     * Feeds an incoming WebRTC data-channel packet into the endpoint.
      * @param {string} from
      * @param {Uint8Array} data
      */
@@ -157,7 +157,7 @@ export class Near {
         }
     }
     /**
-     * 自己的端点号（公钥，64 位十六进制）
+     * Returns this endpoint's public key ID (64-character hex string).
      * @returns {string}
      */
     id() {
@@ -177,7 +177,7 @@ export class Near {
         }
     }
     /**
-     * 等下一份递来的：{ from, data, via }
+     * Waits for the next incoming payload `{ from, data, via }`.
      * @returns {Promise<any>}
      */
     next() {
@@ -185,8 +185,7 @@ export class Near {
         return takeObject(ret);
     }
     /**
-     * 递一份给对方。direct 为真表示和对方的数据通道已经开了，顺带把直连这条路告诉 iroh。
-     * 送到、对方回了「收到」才算完，返回最后走的是哪条路："direct" 或 "relay"。
+     * Sends a payload to `to` (`direct` signals an open direct data channel) and resolves to `"direct"` or `"relay"` once acknowledged.
      * @param {string} to
      * @param {boolean} direct
      * @param {Uint8Array} data
@@ -201,7 +200,7 @@ export class Near {
         return takeObject(ret);
     }
     /**
-     * 用 new_key() 给的钥匙起一个端点。relay 是 iroh 中继的地址（我们自己的服务器），send(对方端点号, 字节) 由页面往数据通道里塞。
+     * Starts an iroh endpoint with a secret key from `new_key()`, connecting to `relay` and sending direct packets via `send(peerId, bytes)`.
      * @param {string} relay
      * @param {Function} send
      * @param {Uint8Array} secret
@@ -219,7 +218,7 @@ export class Near {
 if (Symbol.dispose) Near.prototype[Symbol.dispose] = Near.prototype.free;
 
 /**
- * 这把钥匙的端点号（公钥，64 位十六进制）
+ * Derives the 64-character hex public endpoint ID for `secret`.
  * @param {Uint8Array} secret
  * @returns {string}
  */
@@ -251,7 +250,7 @@ export function id_of(secret) {
 }
 
 /**
- * 新开一把端点钥匙（32 字节）。页面先拿它算出端点号、挂好名片，再起端点：中继放不放行，要看名片挂没挂上。
+ * Generates a fresh 32-byte endpoint secret key so the caller can register its endpoint ID before starting `Near`.
  * @returns {Uint8Array}
  */
 export function new_key() {
@@ -794,42 +793,34 @@ function __wbg_get_imports() {
             return ret;
         },
         __wbindgen_cast_0000000000000001: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 166, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_1968);
             return addHeapObject(ret);
         },
         __wbindgen_cast_0000000000000002: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 457, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_3756);
             return addHeapObject(ret);
         },
         __wbindgen_cast_0000000000000003: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("CloseEvent")], shim_idx: 166, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_1968_2);
             return addHeapObject(ret);
         },
         __wbindgen_cast_0000000000000004: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("MessageEvent")], shim_idx: 166, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_1968_3);
             return addHeapObject(ret);
         },
         __wbindgen_cast_0000000000000005: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [], shim_idx: 127, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_1460);
             return addHeapObject(ret);
         },
         __wbindgen_cast_0000000000000006: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [], shim_idx: 59, ret: Unit, inner_ret: Some(Unit) }, mutable: false }) -> Externref`.
             const ret = makeClosure(arg0, arg1, __wasm_bindgen_func_elem_4895);
             return addHeapObject(ret);
         },
         __wbindgen_cast_0000000000000007: function(arg0, arg1) {
-            // Cast intrinsic for `Ref(Slice(U8)) -> NamedExternref("Uint8Array")`.
             const ret = getArrayU8FromWasm0(arg0, arg1);
             return addHeapObject(ret);
         },
         __wbindgen_cast_0000000000000008: function(arg0, arg1) {
-            // Cast intrinsic for `Ref(String) -> Externref`.
             const ret = getStringFromWasm0(arg0, arg1);
             return addHeapObject(ret);
         },
@@ -885,21 +876,15 @@ function __wasm_bindgen_func_elem_3819(arg0, arg1, arg2, arg3) {
     wasm.__wasm_bindgen_func_elem_3819(arg0, arg1, addHeapObject(arg2), addHeapObject(arg3));
 }
 
-
 const __wbindgen_enum_BinaryType = ["blob", "arraybuffer"];
-
 
 const __wbindgen_enum_ReadableStreamType = ["bytes"];
 
-
 const __wbindgen_enum_ReferrerPolicy = ["", "no-referrer", "no-referrer-when-downgrade", "origin", "origin-when-cross-origin", "unsafe-url", "same-origin", "strict-origin", "strict-origin-when-cross-origin"];
-
 
 const __wbindgen_enum_RequestCache = ["default", "no-store", "reload", "no-cache", "force-cache", "only-if-cached"];
 
-
 const __wbindgen_enum_RequestCredentials = ["omit", "same-origin", "include"];
-
 
 const __wbindgen_enum_RequestMode = ["same-origin", "no-cors", "cors", "navigate"];
 const IntoUnderlyingByteSourceFinalization = (typeof FinalizationRegistry === 'undefined')
@@ -929,7 +914,6 @@ const CLOSURE_DTORS = (typeof FinalizationRegistry === 'undefined')
     : new FinalizationRegistry(state => wasm.__wbindgen_export5(state.a, state.b));
 
 function debugString(val) {
-    // primitive types
     const type = typeof val;
     if (type == 'number' || type == 'boolean' || val == null) {
         return  `${val}`;
@@ -953,7 +937,6 @@ function debugString(val) {
             return 'Function';
         }
     }
-    // objects
     if (Array.isArray(val)) {
         const length = val.length;
         let debug = '[';
@@ -966,30 +949,23 @@ function debugString(val) {
         debug += ']';
         return debug;
     }
-    // Test for built-in
     const builtInMatches = /\[object ([^\]]+)\]/.exec(toString.call(val));
     let className;
     if (builtInMatches && builtInMatches.length > 1) {
         className = builtInMatches[1];
     } else {
-        // Failed to match the standard '[object ClassName]'
         return toString.call(val);
     }
     if (className == 'Object') {
-        // we're a user defined class or Object
-        // JSON.stringify avoids problems with cycles, and is generally much
-        // easier than looping through ownProperties of `val`.
         try {
             return 'Object(' + JSON.stringify(val) + ')';
         } catch (_) {
             return 'Object';
         }
     }
-    // errors
     if (val instanceof Error) {
         return `${val.name}: ${val.message}\n${val.stack}`;
     }
-    // TODO we could test for more things here, like `Set`s and `Map`s.
     return className;
 }
 
@@ -1047,9 +1023,6 @@ function makeClosure(arg0, arg1, f) {
     const state = { a: arg0, b: arg1, cnt: 1 };
     const real = (...args) => {
 
-        // First up with a closure we increment the internal reference
-        // count. This ensures that the Rust closure environment won't
-        // be deallocated while we're invoking it.
         state.cnt++;
         try {
             return f(state.a, state.b, ...args);
@@ -1072,9 +1045,6 @@ function makeMutClosure(arg0, arg1, f) {
     const state = { a: arg0, b: arg1, cnt: 1 };
     const real = (...args) => {
 
-        // First up with a closure we increment the internal reference
-        // count. This ensures that the Rust closure environment won't
-        // be deallocated while we're invoking it.
         state.cnt++;
         const a = state.a;
         state.a = 0;
@@ -1223,7 +1193,6 @@ async function __wbg_load(module, imports) {
 function initSync(module) {
     if (wasm !== undefined) return wasm;
 
-
     if (module !== undefined) {
         if (Object.getPrototypeOf(module) === Object.prototype) {
             ({module} = module)
@@ -1242,7 +1211,6 @@ function initSync(module) {
 
 async function __wbg_init(module_or_path) {
     if (wasm !== undefined) return wasm;
-
 
     if (module_or_path !== undefined) {
         if (Object.getPrototypeOf(module_or_path) === Object.prototype) {

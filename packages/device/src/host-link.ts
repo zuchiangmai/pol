@@ -21,7 +21,7 @@ export interface HostLinkConfig {
   origin: string;
   /** The city's DID, for a host that runs several cities. */
   city?: string;
-  /** The city's name for people, such as 清迈城; defaults to the host name. */
+  /** The city's display label, such as "Chiang Mai City"; defaults to the host name. */
   label?: string;
   /** For tests and for hosts reached another way; defaults to the global fetch. */
   fetch?: typeof fetch;

@@ -2,6 +2,7 @@
 
 import type { AppStatus } from "@pol/apps";
 import { type Audience, forPerson, isPicture, type Listing } from "@pol/contract/market";
+import { sentence } from "@pol/locale/said";
 import type { MainProps, Source } from "@pol/ui";
 import { Icon } from "@pol/ui-kit/figures";
 import type { PanelInfo } from "@pol/ui-layout";
@@ -79,7 +80,7 @@ export function Err({ text }: { readonly text: string | undefined }): ReactNode 
   return text ? (
     <div className="err">
       <Icon name="i-alert" />
-      {text}
+      {sentence("pol-workshop", text)}
     </div>
   ) : null;
 }

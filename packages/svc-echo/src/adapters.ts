@@ -826,11 +826,11 @@ function youtubeVideoToCandidate(item: Record<string, unknown>, id: string, q?: 
   };
 }
 
-const JUDGE_SYSTEM = `你是社区活动回声核验器。判断每条候选内容是否在讨论指定的这场具体活动（而非同名泛话题）。
-必须输出 JSON：{"items": [{"key": "原样key", "ai": "y"|"u"|"n", "role": "own"|"org"|"person", "quote": "候选原文中逐字出现的短句证据"}]}。
-规则：
-1. quote 必须是该候选文本里一字不差能找到的原句片段（不超过80字），绝对禁止改写或编造。
-2. 明确提到本场活动（名称+地点/时间/讲者/主办任一）判 "y"；可能相关但缺少时间地点佐证判 "u"；泛泛行业新闻或无关重名判 "n"。`;
+const JUDGE_SYSTEM = `You verify external mentions of a specific community event (distinguishing it from generic topics or unrelated namesakes).
+Output valid JSON only: {"items": [{"key": "<exact key>", "ai": "y"|"u"|"n", "role": "own"|"org"|"person", "quote": "<verbatim excerpt from the candidate text>"}]}.
+Rules:
+1. quote MUST be an exact, verbatim substring copied from the candidate text (up to 80 characters); never paraphrase or fabricate.
+2. Mark "y" when the post clearly refers to this specific event (name plus location, date, speaker, or organizer); "u" when plausibly related without clear time/place corroboration; "n" for generic news or unrelated namesakes.`;
 
 export async function refineUncertainWithAi(
   uncertain: readonly NormalizedCandidate[],
@@ -850,7 +850,7 @@ export async function refineUncertainWithAi(
   }));
 
   try {
-    const userPrompt = `活动信息：\n${eventSummary}\n\n候选列表 JSON：\n${JSON.stringify(payload)}`;
+    const userPrompt = `Event details:\n${eventSummary}\n\nCandidates JSON:\n${JSON.stringify(payload)}`;
     let content = "";
     if (env.chatJson) {
       content = await env.chatJson(JUDGE_SYSTEM, userPrompt, 1500);
@@ -912,11 +912,11 @@ export async function refineUncertainWithAi(
   }
 }
 
-const DRAFT_SYSTEM = `你是社区事件回声分析器。根据已核验相关的帖子列表，归纳：
-1. steps（这个事的过程，2-6个按时间推进的阶段）：[{"id":"s1","date":"MM.DD","title":"不超过24字阶段名","desc":"不超过60字事实经过"}]
-2. viewpoints（不同的观点，2-4个立场分明的观点派别）：[{"id":"vp1","stance":"support"|"extend"|"critique"|"question","title":"不超过32字核心观点","desc":"不超过80字论据说明"}]
-3. map（每条帖子的阶段与观点归属）：[{"key":"原样key","step":"s1","topic":"vp1","stance":"support"|"extend"|"critique"|"question"}]
-只输出合法 JSON 对象。`;
+const DRAFT_SYSTEM = `You synthesize verified external posts about a community event into structured phases and viewpoints, writing titles and descriptions in the primary language of the event and posts:
+1. steps (2 to 6 chronological phases): [{"id":"s1","date":"MM.DD","title":"<=24 chars phase title","desc":"<=60 chars factual summary"}]
+2. viewpoints (2 to 4 distinct stances): [{"id":"vp1","stance":"support"|"extend"|"critique"|"question","title":"<=32 chars core thesis","desc":"<=80 chars supporting summary"}]
+3. map (assignment for each post): [{"key":"<exact key>","step":"s1","topic":"vp1","stance":"support"|"extend"|"critique"|"question"}]
+Output valid JSON only.`;
 
 const isStance = (x: string): x is CandidateStance => x === "support" || x === "extend" || x === "critique" || x === "question";
 
@@ -945,7 +945,7 @@ export async function synthesizeEventDraft(
   }));
 
   try {
-    const userPrompt = `事件信息：\n${eventSummary}\n\n已收录帖子：\n${JSON.stringify(payload)}`;
+    const userPrompt = `Event details:\n${eventSummary}\n\nVerified posts:\n${JSON.stringify(payload)}`;
     let content = "";
     if (env.chatJson) {
       content = await env.chatJson(DRAFT_SYSTEM, userPrompt, 1600);

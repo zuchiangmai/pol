@@ -2,7 +2,7 @@ import { cameFrom, SHIPPED_APPS } from "@pol/contract/routes";
 import { clockOpts, domain, fmt } from "@pol/locale/words";
 
 export { defineStore } from "@deepseek-ai/dsh-client-store";
-export { withSaid } from "@pol/locale/said";
+export { sayError, sentence, withSaid } from "@pol/locale/said";
 export { fmt } from "@pol/locale/words";
 export { VERSION as PAGE_VERSION } from "./version.ts";
 
@@ -18,7 +18,7 @@ export const v02AppTitle = (name: string): string => {
   return title === undefined ? name : domain(name)(title, { $ctx: "manifest.name" });
 };
 
-/** A time as a person says it on the day `now`, in the person's language: 今天 21:24, 昨天 21:24, 11月16日 21:24. */
+/** A time formatted relative to `now` in the user's language (for example, "Today 21:24", "Yesterday 21:24", or "Nov 16, 21:24"). */
 export function clockOf(at: number, now: number): string {
   const clock = fmt.time(at);
   const day = (ms: number): number => {

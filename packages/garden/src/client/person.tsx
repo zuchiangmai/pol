@@ -19,7 +19,7 @@ export interface PersonFace {
     readonly words: Source<number>;
     readonly readers: Source<boolean>;
   };
-  /** The line for a name no app here draws: said as V0.2's reader said it (os: 未找到花园), so its translations apply. */
+  /** Fallback view when no app renders the requested handle, using the V0.2 reader message from the `os` domain. */
   readonly none: (name: string) => View;
   readonly report: (err: unknown) => void;
 }

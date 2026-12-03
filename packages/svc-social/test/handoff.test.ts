@@ -262,3 +262,165 @@ test("Bluesky one-time Connect Link accepts form POST once and binds under city 
     },
   ]);
 });
+
+const HAN = /[\u3400-\u9fff\uf900-\ufaff]/;
+
+test("handoff HTML negotiates Accept-Language and ?lang=, defaulting to English with zero Chinese characters", async () => {
+  const root = tempDir();
+  const clock = 1_000;
+  const pending = new PendingAuthTable(() => clock, join(root, "pending.json"));
+  pending.put("st-x", {
+    platform: "x",
+    by: CITY,
+    verifier: "v",
+    redirectUri: `${ORIGIN}/.well-known/pol-social/callback/x`,
+    returnTo: SOCIAL_HANDOFF_RETURN,
+    authUrl: "https://x.com/i/oauth2/authorize?state=st-x",
+  });
+  pending.put("st-bsky", {
+    platform: "bsky",
+    by: CITY,
+    verifier: "",
+    redirectUri: `${ORIGIN}/.well-known/pol-social/connect/bsky/st-bsky`,
+    returnTo: SOCIAL_HANDOFF_RETURN,
+  });
+  pending.put("st-fc", {
+    platform: "farcaster",
+    by: CITY,
+    verifier: "",
+    redirectUri: `${ORIGIN}/.well-known/pol-social/connect/farcaster/st-fc`,
+    returnTo: SOCIAL_HANDOFF_RETURN,
+  });
+
+  const deps = {
+    city: CITY,
+    pending,
+    completeForm: async () => {},
+    log: () => {},
+  };
+
+  const enHeaders = { "accept-language": "en-US,en;q=0.9" };
+  const zhHeaders = { "accept-language": "zh-CN,zh;q=0.9,en;q=0.5" };
+
+  const connectedDefault = await (await handleSocialHandoff(
+    new Request(`${ORIGIN}${SOCIAL_HANDOFF_RETURN}?connected=x`),
+    "handoff",
+    deps,
+  ))!.text();
+  expect(connectedDefault).toContain('<html lang="en">');
+  expect(connectedDefault).toContain("Connected X");
+  expect(HAN.test(connectedDefault)).toBe(false);
+
+  const deniedEn = await (await handleSocialHandoff(
+    new Request(`${ORIGIN}${SOCIAL_HANDOFF_RETURN}?social_err=denied&platform=x`, { headers: enHeaders }),
+    "handoff",
+    deps,
+  ))!.text();
+  expect(deniedEn).toContain('<html lang="en">');
+  expect(deniedEn).toContain("Authorization Canceled");
+  expect(HAN.test(deniedEn)).toBe(false);
+
+  const expiredEn = await (await handleSocialHandoff(
+    new Request(`${ORIGIN}${SOCIAL_HANDOFF_RETURN}?social_err=expired&platform=x`, { headers: enHeaders }),
+    "handoff",
+    deps,
+  ))!.text();
+  expect(expiredEn).toContain('<html lang="en">');
+  expect(expiredEn).toContain("Link Expired");
+  expect(HAN.test(expiredEn)).toBe(false);
+
+  const failedEn = await (await handleSocialHandoff(
+    new Request(`${ORIGIN}${SOCIAL_HANDOFF_RETURN}?social_err=failed`, { headers: enHeaders }),
+    "handoff",
+    deps,
+  ))!.text();
+  expect(failedEn).toContain('<html lang="en">');
+  expect(failedEn).toContain("Connection Incomplete");
+  expect(HAN.test(failedEn)).toBe(false);
+
+  const invalidEn = await (await handleSocialHandoff(
+    new Request(`${ORIGIN}/.well-known/pol-social/connect/unknown/st`, { headers: enHeaders }),
+    "connect/unknown/st",
+    deps,
+  ))!.text();
+  expect(invalidEn).toContain('<html lang="en">');
+  expect(invalidEn).toContain("Invalid Link");
+  expect(HAN.test(invalidEn)).toBe(false);
+
+  const goneEn = await (await handleSocialHandoff(
+    new Request(`${ORIGIN}/.well-known/pol-social/connect/x/missing`, { headers: enHeaders }),
+    "connect/x/missing",
+    deps,
+  ))!.text();
+  expect(goneEn).toContain("Link Expired");
+  expect(HAN.test(goneEn)).toBe(false);
+
+  const oauthEn = await (await handleSocialHandoff(
+    new Request(`${ORIGIN}/.well-known/pol-social/connect/x/st-x`, { headers: enHeaders }),
+    "connect/x/st-x",
+    deps,
+  ))!.text();
+  expect(oauthEn).toContain('<html lang="en">');
+  expect(oauthEn).toContain("Connect X Account");
+  expect(HAN.test(oauthEn)).toBe(false);
+
+  const bskyFormEn = await (await handleSocialHandoff(
+    new Request(`${ORIGIN}/.well-known/pol-social/connect/bsky/st-bsky`),
+    "connect/bsky/st-bsky",
+    deps,
+  ))!.text();
+  expect(bskyFormEn).toContain('<html lang="en">');
+  expect(bskyFormEn).toContain("Bluesky Handle");
+  expect(bskyFormEn).toContain("App Password");
+  expect(bskyFormEn).toContain("PDS URL (Optional)");
+  expect(bskyFormEn).toContain("Connect Account");
+  expect(HAN.test(bskyFormEn)).toBe(false);
+
+  const fcFormEn = await (await handleSocialHandoff(
+    new Request(`${ORIGIN}/.well-known/pol-social/connect/farcaster/st-fc`, { headers: enHeaders }),
+    "connect/farcaster/st-fc",
+    deps,
+  ))!.text();
+  expect(fcFormEn).toContain('<html lang="en">');
+  expect(fcFormEn).toContain("Farcaster Handle");
+  expect(fcFormEn).toContain("Approved Signer UUID or Secret");
+  expect(fcFormEn).toContain("FID (Optional)");
+  expect(fcFormEn).toContain("Neynar API Key (Optional)");
+  expect(HAN.test(fcFormEn)).toBe(false);
+
+  const emptyPostEn = await (await handleSocialHandoff(
+    new Request(`${ORIGIN}/.well-known/pol-social/connect/bsky/st-bsky`, {
+      method: "POST",
+      headers: { ...enHeaders, "content-type": "application/x-www-form-urlencoded" },
+      body: "",
+    }),
+    "connect/bsky/st-bsky",
+    deps,
+  ))!.text();
+  expect(emptyPostEn).toContain('<html lang="en">');
+  expect(HAN.test(emptyPostEn)).toBe(false);
+
+  const connectedZh = await (await handleSocialHandoff(
+    new Request(`${ORIGIN}${SOCIAL_HANDOFF_RETURN}?connected=x`, { headers: zhHeaders }),
+    "handoff",
+    deps,
+  ))!.text();
+  expect(connectedZh).toContain('<html lang="zh-CN">');
+  expect(connectedZh).toContain("已完成 X 账号绑定");
+
+  const bskyFormZh = await (await handleSocialHandoff(
+    new Request(`${ORIGIN}/.well-known/pol-social/connect/bsky/st-bsky`, { headers: zhHeaders }),
+    "connect/bsky/st-bsky",
+    deps,
+  ))!.text();
+  expect(bskyFormZh).toContain('<html lang="zh-CN">');
+  expect(bskyFormZh).toContain("应用专用密码");
+
+  const langParamOverride = await (await handleSocialHandoff(
+    new Request(`${ORIGIN}${SOCIAL_HANDOFF_RETURN}?connected=bsky&lang=en`, { headers: zhHeaders }),
+    "handoff",
+    deps,
+  ))!.text();
+  expect(langParamOverride).toContain('<html lang="en">');
+  expect(HAN.test(langParamOverride)).toBe(false);
+});

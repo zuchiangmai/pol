@@ -1,49 +1,8 @@
-// The page's service worker: with it, the page opens when there is no
-// network. It keeps the page and its files; it never touches what the page
-// asks of the city's host (/.well-known/) or of the directory. Those are the
-// kernel's to send, and the kernel knows what to do when they fail
-// (packages/device link.ts, sync.ts).
-//
-// On taking over it drops V0.2's release caches (V02_CACHE, below), so that
-// they do not crowd this origin's storage, which a browser clears whole; and
-// when it found them, the pages open at that moment are V0.2's, whose every
-// request the host now answers 410 and which never reload by themselves while
-// someone uses them: each is loaded again at once, as this release (owner
-// 2026-11-21: 「切换后…让旧页面立刻刷新」). Only that once: a later release of
-// this page finds no V0.2 cache, and the page's own keepFresh reloads it at a
-// quiet moment instead.
-//
-// Three rules:
-//   the page itself   from the network when it answers within three seconds, so a
-//                     new release is seen at once; otherwise the page that was kept
-//   a file            the kept copy at once; names with a hash in them never
-//                     change, the others are fetched again behind the answer
-//   everything else   left to the browser
-//
-// /version.json, which says what commit the page is built from, is never
-// kept and never answered here: the build leaves it out of the list.
-//
-// The build writes /precache.json, the list of every file of the release.
-// They are all kept when the worker is installed and again when a new page is
-// seen, so that a part of the page nobody has opened yet is there too; files
-// no release lists any more are dropped. The language packs (/assets/l10n/)
-// and the heavy parts of apps (ON_DEMAND below) are the exception: a device
-// keeps only the ones it has asked for. Which file is which is the build's to
-// say, by the folder it puts the file in (apps/web/vite.config.ts).
-
 const KEPT = "pol-page-v1";
-// A file is looked up by its address alone. A server may mark its answers "Vary: Origin"; the page's own
-// scripts are asked for with an Origin and the worker's copies without, and they are the same files.
 const ANY = { ignoreVary: true };
 const NOT_OURS = ["/.well-known/", "/directory/", "/health/whoop/app"];
 const HASHED = /-[A-Za-z0-9_-]{8}\.[a-z0-9]+$/;
-// Kept only once a device has asked for them: the language packs (/assets/l10n/), 同网's iroh endpoint (/near/),
-// and the heavy parts of apps under /assets/ondemand/: every worker but the record store's, every WebAssembly file
-// but the record store's SQLite (健康's ONNX Runtime and 播客's noise model are 15 and 34 MB), QR scanning, and the
-// PDF and slide readers with their fonts and character maps.
 const ON_DEMAND = /^\/assets\/(?:l10n|ondemand)\/|^\/near\//;
-// Non-initial route chunks (/assets/routes/): excluded from initial install and navigation checks so they never
-// compete with first-screen boot or sync, then progressively cached in the background once the page signals idle.
 const DEFERRED_ROUTE = /^\/assets\/routes\//;
 const PRECACHE_CONCURRENCY = 4;
 const IDLE_ROUTE_CONCURRENCY = 2;
@@ -121,7 +80,7 @@ async function runKeepRelease(pageFresh) {
       } catch {}
     }
   }
-  if (files.length === 0) return; // the list could not be read: nothing is dropped on that account
+  if (files.length === 0) return;
   const wanted = new Set(["/", ...files].map(here));
   for (const request of await cache.keys()) {
     if (wanted.has(request.url)) continue;
@@ -207,9 +166,6 @@ self.addEventListener("message", (event) => {
   }
 });
 
-// What V0.2 (sibian-os) kept at this origin: its release caches and its list of them. V0.2's pictures
-// (media-v1) stay until the upgrade has said whether it reads them; IndexedDB is never touched here: the
-// upgrade reads V0.2's keys and records there (deploy/zuchiangmai.com/README.md, "V0.2 设备上的 service worker").
 const V02_CACHE = (name) => name.startsWith("sibian-") || name === "versions-v1";
 
 self.addEventListener("activate", (event) => {
@@ -324,7 +280,6 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
   if (NOT_OURS.some((prefix) => url.pathname.startsWith(prefix))) return;
-  // /version.json says which release answers now (scripts/version.ts): a kept copy would say which one answered once.
   if (url.pathname === "/sw.js" || url.pathname === "/precache.json" || url.pathname === "/version.json") return;
   if (request.mode === "navigate") event.respondWith(page(event));
   else event.respondWith(file(event));

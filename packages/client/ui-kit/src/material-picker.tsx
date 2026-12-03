@@ -1,4 +1,5 @@
 import { formatMaterialClock } from "@pol/app-kit";
+import { domain } from "@pol/locale/words";
 import { Calendar as CalendarIcon, X } from "lucide-react";
 import { type ReactNode, useLayoutEffect, useMemo, useState } from "react";
 import { TZDate } from "react-day-picker";
@@ -152,6 +153,25 @@ function dateToKey(dt: Date, tz?: string): string {
 function itemDayInZone(item: PickerMaterialItem, timeZone?: string): string {
   return dayKeyInZone(item.eventStart ?? item.at, item.eventTz ?? timeZone);
 }
+
+const tOs = domain("os");
+const MATERIAL_FALLBACK_STRINGS: ReadonlySet<string> = new Set([
+  "讲者",
+  "重点标记",
+  "活动配图",
+  "视频",
+  "文档",
+  "现场讨论",
+  "外部链接",
+  "现场手记",
+  "不公开图片素材",
+  "不公开视频",
+  "不公开文档",
+  "仅自己可见的档案素材",
+  "不公开链接",
+  "不公开手记",
+]);
+const localizeMaterialText = (text: string): string => (MATERIAL_FALLBACK_STRINGS.has(text) ? tOs(text) : text);
 
 /** Shared low-cognitive-load Archive material picker with event tag chips and event calendar date filter. */
 export function MaterialPicker<M extends PickerMaterialItem>(props: MaterialPickerProps<M>): ReactNode {
@@ -499,7 +519,9 @@ export function MaterialPicker<M extends PickerMaterialItem>(props: MaterialPick
                 const author = authorOf ? authorOf(item) : (item.authorNameOverride ?? "");
                 const quotes = tapeQuotes?.[item.id] ?? localQuotes[item.id] ?? item.inlineQuotes ?? [];
                 const isExpanded = expandedAudioId === item.id;
-                const displayTitle = item.title || (item.kind === "audio" ? (labels.audioFallbackTitle ?? "") : "");
+                const rawTitle = localizeMaterialText(item.title);
+                const rawExcerpt = localizeMaterialText(item.excerpt);
+                const displayTitle = rawTitle || (item.kind === "audio" ? (labels.audioFallbackTitle ?? "") : "");
                 const fallbackAudioExcerpt =
                   item.kind === "audio"
                     ? item.tapeDurationMs !== undefined && item.tapeDurationMs > 0
@@ -507,7 +529,7 @@ export function MaterialPicker<M extends PickerMaterialItem>(props: MaterialPick
                         formatMaterialClock(item.tapeDurationMs))
                       : labels.audioExpandSubtitle
                     : undefined;
-                const displayExcerpt = item.excerpt && item.excerpt !== displayTitle ? item.excerpt : (fallbackAudioExcerpt ?? "");
+                const displayExcerpt = rawExcerpt && rawExcerpt !== displayTitle ? rawExcerpt : (fallbackAudioExcerpt ?? "");
                 return (
                   <article key={item.id} className={`ui-mp-card${checked ? " selected" : ""}`}>
                     <div className="ui-mp-head">
@@ -568,7 +590,7 @@ export function MaterialPicker<M extends PickerMaterialItem>(props: MaterialPick
                           <div key={`${item.id}-${q.timeMs}-${q.text.slice(0, 8)}`} className="ui-mp-quote">
                             <div className="ui-mp-quote-meta">
                               <span className="ui-mp-quote-ts">[{q.timeLabel}]</span>
-                              {q.speaker ? <b>{q.speaker}</b> : null}
+                              {q.speaker ? <b>{localizeMaterialText(q.speaker)}</b> : null}
                               {q.marked ? <span>★</span> : null}
                             </div>
                             <p className="ui-mp-quote-text">「{q.text}」</p>

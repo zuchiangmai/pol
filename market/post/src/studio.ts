@@ -1823,8 +1823,8 @@ export function postStudio(ctx: PostCtx): PostModel {
       if (!trimmed) throw new Error("请先输入正文内容");
       const prompt =
         mode === "polish"
-          ? `请润色下面这段社交媒体帖子，保持原意、语气克制有分寸、控制在 130 个中文字（或 260 英文字符）以内，只输出改写后的正文：\n\n${trimmed}`
-          : `请紧接着下面这段话续写下一段连帖（Thread），语气自然克制、控制在 130 个中文字以内，只输出续写正文：\n\n${trimmed}`;
+          ? `Polish the following social media post in its original language. Preserve its meaning and keep a restrained, measured tone within 260 Latin characters (or 130 CJK characters). Output only the rewritten post text:\n\n${trimmed}`
+          : `Write the next segment of a social media thread continuing directly from the text below, in the same language as the input. Keep a natural, restrained tone within 260 Latin characters (or 130 CJK characters). Output only the continuation text:\n\n${trimmed}`;
       const res = await ai.call("chat", { messages: [{ role: "user", content: prompt }] });
       return res.text.trim();
     },
@@ -1915,7 +1915,7 @@ export function postStudio(ctx: PostCtx): PostModel {
       const ai = ctx["svc.ai"];
       if (ai) {
         try {
-          const prompt = `请把下面这篇笔记或纪要拆分为 3 到 5 段适合发布在 X / Bluesky 的连帖（Thread），每段控制在 125 个中文字（或 250 英文字符）以内，语气克制清晰，段与段之间用一行 "---" 分隔，不要加序号前缀：\n\n标题：${title}\n\n${trimmed.slice(0, 4000)}`;
+          const prompt = `Split the following note or minutes into a 3 to 5 post thread suitable for X / Bluesky, preserving the original language of the text. Keep each post clear, restrained, and within 250 Latin characters (or 125 CJK characters). Separate posts with a line containing only "---", without numbering prefixes:\n\nTitle: ${title}\n\n${trimmed.slice(0, 4000)}`;
           const res = await ai.call("chat", { messages: [{ role: "user", content: prompt }] });
           const aiParts = res.text
             .split(/\n\s*---\s*\n/)

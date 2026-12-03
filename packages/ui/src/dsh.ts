@@ -151,7 +151,7 @@ export type StandardKit = GlobalStandardProps & PropsRenderFactories;
 export type RenderSlotOf<S extends keyof SlotMap & string> = PropsRenderSlots<S>["renderSlot"];
 
 /**
- * Draws a place by a name the compiler does not see: not narrowed to the places a registration declared (大使馆's
+ * Draws a place by a name the compiler does not see: not narrowed to the places a registration declared (Embassy's
  * page hands its own one, market/embassy client/face.ts).
  */
 export type RenderSlot = (name: string, owner?: object, options?: { entryKey?: string; fallback?: ReactNode }) => ReactNode;

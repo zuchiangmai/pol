@@ -1,6 +1,7 @@
 import { domain } from "../locale/i18n.ts";
 
 const t = domain("os");
+const tS = domain("pol-said");
 
 const SAID: Record<string, () => string> = {
   太大: () => t("内容过大", { $note: "服务器的回话：发的东西太大，没收" }),
@@ -159,5 +160,23 @@ export function said(text: unknown): string {
   if (m && mHit) {
     return t("{why}（{code}）", { why: mHit(), code: m[2], $note: "服务器说的一句话，后面是 HTTP 状态码" });
   }
+  const logVer = /^这个文件是第 (.+) 版的格式，这里只认第 (.+) 版。$/.exec(s);
+  if (logVer) return tS("这个文件是第 {v} 版的格式，这里只认第 {supported} 版。", { v: logVer[1], supported: logVer[2] });
+  const carErr = /^CAR 归档校验失败：(.*)$/.exec(s);
+  if (carErr) {
+    const inner = carErr[1] ?? "";
+    const why = said(inner);
+    return tS("CAR 归档校验失败：{why}", { why: why !== inner ? why : t(inner) });
+  }
+  const podVer = /^不支持第 (.+) 版数据舱归档清单。$/.exec(s);
+  if (podVer) return tS("不支持第 {v} 版数据舱归档清单。", { v: podVer[1] });
+  const spaceKey = /^无法用当前身份密钥解开本机空间「(.+)」（可能由其他身份钥匙封装）。$/.exec(s);
+  if (spaceKey) return tS("无法用当前身份密钥解开本机空间「{space}」（可能由其他身份钥匙封装）。", { space: spaceKey[1] });
+  const spaceOff = /^当前设备未启用本机空间「(.+)」。$/.exec(s);
+  if (spaceOff) return tS("当前设备未启用本机空间「{space}」。", { space: spaceOff[1] });
+  const fileBig = /^文件太大：最多 (.+) MB。$/.exec(s);
+  if (fileBig) return tS("文件太大：最多 {mb} MB。", { mb: fileBig[1] });
+  const needSvc = /^需要本城提供「(.+)」服务。$/.exec(s);
+  if (needSvc) return tS("需要本城提供「{service}」服务。", { service: t(needSvc[1] ?? "") });
   return s;
 }

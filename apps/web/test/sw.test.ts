@@ -838,17 +838,36 @@ test("reload navigation fetches fresh HTML on first reload while background refr
   expect((await offlineReload).body).toContain("New Shell");
 });
 
-test("standalone web manifests declare stable app ids and navigate-existing launch_handler so captured links reuse the PWA window", () => {
+test("standalone web manifests declare stable app ids, English metadata, and navigate-existing launch_handler so captured links reuse the PWA window", () => {
+  const han = /[\u3400-\u9fff\uf900-\ufaff]/;
   const mainManifest = JSON.parse(readFileSync(new URL("../public/manifest.webmanifest", import.meta.url), "utf8")) as {
+    name?: string;
+    short_name?: string;
+    description?: string;
+    lang?: string;
     id?: string;
     launch_handler?: { client_mode?: string | string[] };
   };
   const healthManifest = JSON.parse(readFileSync(new URL("../public/health.webmanifest", import.meta.url), "utf8")) as {
+    name?: string;
+    short_name?: string;
+    description?: string;
+    lang?: string;
     id?: string;
     launch_handler?: { client_mode?: string | string[] };
   };
   expect(mainManifest.id).toBe("/");
+  expect(mainManifest.lang).toBe("en");
+  expect(mainManifest.name).toBe("Polis");
+  expect(mainManifest.short_name).toBe("Polis");
+  expect(mainManifest.description).toBeTruthy();
+  expect(han.test(`${mainManifest.name} ${mainManifest.short_name} ${mainManifest.description}`)).toBe(false);
   expect(mainManifest.launch_handler).toEqual({ client_mode: ["navigate-existing", "auto"] });
   expect(healthManifest.id).toBe("/health");
+  expect(healthManifest.lang).toBe("en");
+  expect(healthManifest.name).toBe("Polis Health");
+  expect(healthManifest.short_name).toBe("Polis Health");
+  expect(healthManifest.description).toBeTruthy();
+  expect(han.test(`${healthManifest.name} ${healthManifest.short_name} ${healthManifest.description}`)).toBe(false);
   expect(healthManifest.launch_handler).toEqual({ client_mode: ["navigate-existing", "auto"] });
 });

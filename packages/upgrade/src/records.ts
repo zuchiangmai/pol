@@ -124,7 +124,7 @@ export interface ItemVerdict {
   readonly private: boolean;
 }
 
-/** The roster V0.2's own code exports on the day of the cut-over (README.md "名册快照"). */
+/** The roster snapshot exported by V0.2's own code on cut-over day (see README.md). */
 export interface Roster {
   readonly city: string;
   readonly at: number;
@@ -427,8 +427,8 @@ export function keyCheckOf(logs: ReadonlyMap<string, readonly Candidate[]>, now?
 }
 
 /**
- * Why a two-way link does not hold, as a code a page can show (README.md
- * 「升级的回答」), besides the did:webvh ones (DidRefusal):
+ * Why a two-way link does not hold, as a code a page can show (see upgrade
+ * response codes in README.md), besides the did:webvh ones (DidRefusal):
  *   not-a-link            the record is not a v02/from, or its key is not the old identity number
  *   statement-unverified  the old key's statement is missing or does not verify by V0.2's rules
  *   statement-not-theirs  the statement is not the old identity's id/successor

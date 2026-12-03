@@ -375,7 +375,7 @@ interface Canonical {
 
 /**
  * Why a person's did:webvh does not give their key, as a code a page can show
- * (README.md「升级的回答」):
+ * (see upgrade response codes in README.md):
  *   no-did-log        V0.2's data holds no did:webvh log for this identity
  *   did-log-invalid   it holds logs, but none verifies, is the identity's and armed pre-rotation
  *   did-log-forked    two different armed logs: V0.2 kept the first that came, which is not known here

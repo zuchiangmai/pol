@@ -2,6 +2,7 @@ import { fmt } from "@pol/ui/helpers";
 import type { ReactNode } from "react";
 import type { EchoCityRipples, EchoCreatorDailyBin, EchoSpike, EchoTimelineBin, EchoTurnout } from "../model.ts";
 import type { T } from "./face.ts";
+import { spikeLabelText } from "./lib/ev.ts";
 import { pctText } from "./parts.tsx";
 
 export function TurnoutAndCitySection({
@@ -209,7 +210,7 @@ export function UnifiedTimelineChart({
               onClick={() => onSelectDay(selectedDay === sp.day ? null : sp.day)}
             >
               <b>{sp.day === 0 ? "D0" : sp.day > 0 ? `+${sp.day}d` : `${sp.day}d`}</b>
-              <span>{sp.label}</span>
+              <span>{spikeLabelText(sp.label, t)}</span>
               <em>({sp.count})</em>
             </button>
           ))}

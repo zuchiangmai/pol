@@ -575,3 +575,55 @@ test("no-suspense-null and no-data-home reject blank Suspense fallbacks and lega
     expect.stringMatching(/^market\/board\/src\/client\/bar\.tsx: no-data-home \(standard 20\)/),
   ]);
 });
+
+test("auditEnglishPack enforces English webmanifests and Service.about coverage in packages", () => {
+  const enPack = {
+    os: {
+      [localeHashId("时钟")]: "Clock",
+    },
+  };
+  expect(
+    check(
+      repo(
+        {
+          "packages/locale/src/locale/l10n/packs/en.json": JSON.stringify(enPack),
+          "apps/web/public/manifest.webmanifest": JSON.stringify({ name: "城邦", lang: "zh-CN" }),
+          "packages/device/src/clock.ts": `export class Clock { static readonly about = { title: "时钟", summary: "告诉应用现在几点", version: "0.1.0" }; }`,
+          "packages/boot/src/log.ts": `export const about = { title: "日志", summary: "打印这棵树的日志", version: "0.1.0" };`,
+        },
+        [],
+      ),
+      [],
+    ),
+  ).toEqual([
+    expect.stringMatching(/^apps\/web\/public\/manifest\.webmanifest: untranslated-en \(standard 10\): "lang" must be "en"/),
+    expect.stringMatching(/^apps\/web\/public\/manifest\.webmanifest: untranslated-en \(standard 10\): webmanifest contains Han/),
+    expect.stringMatching(/^packages\/boot\/src\/log\.ts:1: untranslated-en \(standard 10\): about\.title "日志"/),
+    expect.stringMatching(/^packages\/boot\/src\/log\.ts:1: untranslated-en \(standard 10\): about\.summary "打印这棵树的日志"/),
+    expect.stringMatching(/^packages\/device\/src\/clock\.ts:1: untranslated-en \(standard 10\): about\.summary "告诉应用现在几点"/),
+  ]);
+  rmSync(root, { recursive: true, force: true });
+
+  const completePack = {
+    os: {
+      [localeHashId("时钟")]: "Clock",
+      [localeHashId("告诉应用现在几点")]: "Provide the current time to apps",
+      [localeHashId("日志")]: "Log",
+      [localeHashId("打印这棵树的日志")]: "Print logs for this component tree",
+    },
+  };
+  expect(
+    check(
+      repo(
+        {
+          "packages/locale/src/locale/l10n/packs/en.json": JSON.stringify(completePack),
+          "apps/web/public/manifest.webmanifest": JSON.stringify({ name: "Polis", lang: "en" }),
+          "packages/device/src/clock.ts": `export class Clock { static readonly about = { title: "时钟", summary: "告诉应用现在几点", version: "0.1.0" }; }`,
+          "packages/boot/src/log.ts": `export const about = { title: "日志", summary: "打印这棵树的日志", version: "0.1.0" };`,
+        },
+        [],
+      ),
+      [],
+    ),
+  ).toEqual([]);
+});

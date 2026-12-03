@@ -40,7 +40,7 @@ export interface Standing {
   readonly resident: boolean;
   /** The offices the person holds now. */
   readonly roles: readonly Role[];
-  /** Of the roster's roles, those the city has given back (once each, README.md "准入"). */
+  /** Of the roster's roles, those the city has given back (once each; see admission rules in README.md). */
   readonly given: readonly Role[];
   /** The person's own last word on living here, while they do not: none, a join that waits for the city, or that they left. */
   readonly asked: "no" | "waiting" | "left";
@@ -113,7 +113,7 @@ export interface StandingDetail {
   readonly asked?: boolean;
   /** They left the city themselves: nothing is asked for them. */
   readonly left?: boolean;
-  /** The city refused their link, so it admits no one from the roster by it: they ask in 护照 like anyone. */
+  /** The city refused their link, so it admits no one from the roster by it: they request admission in Passport like anyone. */
   readonly refused?: LinkRefusal;
   readonly error?: string;
 }

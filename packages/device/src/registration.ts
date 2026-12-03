@@ -124,8 +124,9 @@ export class RegistrationService extends Service {
   }
 
   /**
-   * Something the person did needs the identity registered (a press on 身份未注册, a button that needs the city's
-   * answer): whoever can ask them for the recovery key is told. Nothing when the identity is not theirs to put back.
+   * Something the person did needs the identity registered (for example, pressing the unregistered notice or a button
+   * that needs the city's answer): whoever can ask them for the recovery key is told. Nothing when the identity is not
+   * theirs to put back.
    */
   need(): void {
     if (this.w.status.state === "unregistered") this.home.emit("registration/needed");

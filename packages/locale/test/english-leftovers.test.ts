@@ -1,4 +1,5 @@
 import { beforeAll, expect, test } from "vitest";
+import { sentence } from "../src/said/index.ts";
 import { applyLanguages, domain } from "../src/words.ts";
 
 beforeAll(async () => {
@@ -138,4 +139,67 @@ test("Delegated social account sharing and X account-switch hint resolve English
     "One-Time Connect Link",
     "Permissions",
   ]);
+});
+
+test("Kernel Service.about titles/summaries, object-layer errors, and Echo fallback labels resolve in English", () => {
+  const HAN = /[\u3400-\u9fff\uf900-\ufaff]/;
+  const tOs = domain("os");
+  const tEcho = domain("echo");
+
+  const aboutStrings = [
+    tOs("日志"),
+    tOs("打印这棵树的日志"),
+    tOs("数据树插槽"),
+    tOs("第三方插件把受检声明式视图树放进页面的位置"),
+    tOs("渲染器"),
+    tOs("插槽注册表与 React 渲染器，照 DeepSeek Harness"),
+    tOs("同网"),
+    tOs("发现同一网络或附近的设备，端到端加密传输"),
+    tOs("应用跟着人走"),
+    tOs("本人装了、卸了、停了哪些应用，带到本人的每台设备"),
+    tOs("主机连接"),
+    tOs("身份注册"),
+    tOs("返回"),
+  ];
+  for (const s of aboutStrings) {
+    expect(HAN.test(s)).toBe(false);
+  }
+
+  const errorSentences = [
+    sentence("pol-vault", "本机数据包格式损坏。"),
+    sentence("pol-vault", "CAR 归档校验失败：记录头格式不合法。"),
+    sentence("pol-vault", "不支持第 9 版数据舱归档清单。"),
+    sentence("pol-vault", "无法用当前身份密钥解开本机空间「post/draft」（可能由其他身份钥匙封装）。"),
+    sentence("pol-vault", "当前设备未启用本机空间「health/body」。"),
+    sentence("pol-vault", "这台设备上还没有打开身份。"),
+    sentence("log", "这个文件是第 9 版的格式，这里只认第 1 版。"),
+    sentence("log", "写着的指纹和内容对不上。"),
+    sentence("log", "签名对不上。"),
+    sentence("local", "这个网络上打开同网的设备太多了，请稍后再试。"),
+    sentence("local", "一次最多递 64 MB。"),
+    sentence("os", "文件太大：最多 25 MB。"),
+    sentence("os", "应用只能写给它所在的城。"),
+    sentence("archive", "设计助手这回没排好，再来一次"),
+    sentence("archive", "看不懂这个请求"),
+    sentence("os", "需要本城提供「文件」服务。"),
+  ];
+  for (const s of errorSentences) {
+    expect(HAN.test(s)).toBe(false);
+  }
+
+  const echoStrings = [
+    tEcho("阶段"),
+    tEcho("现场录音"),
+    tEcho("档案收录"),
+    tEcho("档案文件"),
+    tEcho("档案讨论"),
+    tEcho("花园长文"),
+    tEcho("{date} 讨论节点", { date: "11.20" }),
+    tEcho("{date} 共收录 {n} 篇讨论", { date: "11.20", n: 4 }),
+    tEcho("现场共鸣与正向支持"),
+    tEcho("不同立场质疑与批评"),
+  ];
+  for (const s of echoStrings) {
+    expect(HAN.test(s)).toBe(false);
+  }
 });

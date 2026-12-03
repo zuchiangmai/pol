@@ -64,6 +64,10 @@ export function apply(ctx: Context): void {
       exportCar: model.exportCar,
       exportReadable: model.exportReadable,
       importArchive: model.importArchive,
+      connectFolder: () => folder.connect(),
+      reconnectFolder: () => folder.reconnect(),
+      syncFolderNow: () => folder.syncNow(),
+      disconnectFolder: () => folder.disconnect(),
     },
     "pol-vault",
   );
@@ -100,10 +104,10 @@ export function apply(ctx: Context): void {
       const bytes = new Uint8Array(await file.arrayBuffer());
       return wrapped.importArchive(bytes, options);
     },
-    connectFolder: () => folder.connect(),
-    reconnectFolder: () => folder.reconnect(),
-    syncFolderNow: () => folder.syncNow(),
-    disconnectFolder: () => folder.disconnect(),
+    connectFolder: wrapped.connectFolder,
+    reconnectFolder: wrapped.reconnectFolder,
+    syncFolderNow: wrapped.syncFolderNow,
+    disconnectFolder: wrapped.disconnectFolder,
     copyText: copyToClipboard,
   });
 

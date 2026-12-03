@@ -20,7 +20,7 @@ import type {
   EchoWatchView,
 } from "../model.ts";
 import type { T } from "./face.ts";
-import { platformName, ymdLabel } from "./lib/ev.ts";
+import { platformName, stepDateText, stepDescText, stepTitleText, viewpointText, ymdLabel } from "./lib/ev.ts";
 import { dayBadgeText, InlineLinkAdder, MetricChips, PlatformPill, pctText, QuoteHighlight, RolePill, StancePill } from "./parts.tsx";
 import type { EchoLedgerRoleFilter, EchoLedgerSort } from "./store.ts";
 
@@ -316,12 +316,12 @@ export function EventProcessSection({
               >
                 <div className="ec-step-top">
                   <span className="ec-step-idx">
-                    {String(idx + 1).padStart(2, "0")} · {st.date}
+                    {String(idx + 1).padStart(2, "0")} · {stepDateText(st.date, t)}
                   </span>
                   <span className="ec-prec">{t("{n} 篇", { n: count })}</span>
                 </div>
-                <strong className="ec-step-title">{st.title}</strong>
-                {st.desc ? <span className="ec-muted">{st.desc}</span> : null}
+                <strong className="ec-step-title">{stepTitleText(st.title, t)}</strong>
+                {st.desc ? <span className="ec-muted">{stepDescText(st.desc, t)}</span> : null}
               </button>
             );
           })}
@@ -475,8 +475,8 @@ export function EventViewpointsSection({
                   <StancePill stance={vp.stance} t={t} />
                   <span className="ec-vp-share">{t("{pct}% · {n} 篇", { pct: share, n: vpPosts.length })}</span>
                 </div>
-                <strong className="ec-step-title">{vp.title}</strong>
-                {vp.desc ? <span className="ec-muted">{vp.desc}</span> : null}
+                <strong className="ec-step-title">{viewpointText(vp.title, t)}</strong>
+                {vp.desc ? <span className="ec-muted">{viewpointText(vp.desc, t)}</span> : null}
                 {pfs ? <span className="ec-vp-pfs">{pfs}</span> : null}
               </button>
             );
@@ -796,7 +796,7 @@ export function WatchPostLedgerSection({
                   <RolePill role={m.role} creatorMode={isCreator} t={t} />
                   {m.author ? <span className="ec-ev-author">@{m.author}</span> : null}
                   <span className="ec-muted">{isCreator ? (m.at ? ymdLabel(m.at) : t("长期收录")) : dayBadgeText(m.day, t)}</span>
-                  {stepObj ? <span className="ec-prec">{stepObj.title}</span> : null}
+                  {stepObj ? <span className="ec-prec">{stepTitleText(stepObj.title, t)}</span> : null}
                   {vpObj ? <StancePill stance={vpObj.stance} t={t} /> : m.stance ? <StancePill stance={m.stance} t={t} /> : null}
                   {m.via === "post" ? <span className="ec-prec">{t("发布台回执")}</span> : null}
                   <span className="grow" />
@@ -831,7 +831,7 @@ export function WatchPostLedgerSection({
                         >
                           {watch.steps.map((s) => (
                             <option key={s.id} value={s.id}>
-                              {s.date} · {s.title.slice(0, 14)}
+                              {stepDateText(s.date, t)} · {stepTitleText(s.title, t).slice(0, 14)}
                             </option>
                           ))}
                         </select>
@@ -851,7 +851,7 @@ export function WatchPostLedgerSection({
                         >
                           {watch.viewpoints.map((v) => (
                             <option key={v.id} value={v.id}>
-                              {v.title.slice(0, 16)}
+                              {viewpointText(v.title, t).slice(0, 16)}
                             </option>
                           ))}
                         </select>

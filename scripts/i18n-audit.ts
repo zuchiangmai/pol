@@ -113,12 +113,32 @@ function extractDeclaredLocaleDomain(text: string): string | undefined {
   return legacyMatch?.[1];
 }
 
-/** Audit `en.json` coverage for all `market/*` manifests and client/shell `t(...)` translation calls under `root`. */
+/** Audit `en.json` coverage for webmanifests, `market` manifests, `packages` `Service.about` metadata, and client/shell `t(...)` calls under `root`. */
 export function auditEnglishPack(root: string): string[] {
   const enPath = join(root, "packages/locale/src/locale/l10n/packs/en.json");
   if (!statSync(enPath, { throwIfNoEntry: false })?.isFile()) return [];
   const enPack = JSON.parse(readFileSync(enPath, "utf8")) as Pack;
   const problems: string[] = [];
+
+  const publicDir = join(root, "apps/web/public");
+  if (statSync(publicDir, { throwIfNoEntry: false })?.isDirectory()) {
+    for (const name of readdirSync(publicDir).sort()) {
+      if (!name.endsWith(".webmanifest")) continue;
+      const rel = `apps/web/public/${name}`;
+      const raw = readFileSync(join(publicDir, name), "utf8");
+      const manifest = JSON.parse(raw) as { lang?: unknown };
+      if (manifest.lang !== "en") {
+        problems.push(
+          `${rel}: untranslated-en (standard 10): "lang" must be "en" (found ${JSON.stringify(manifest.lang)}) — Fix: set "lang": "en" in ${rel}`,
+        );
+      }
+      if (HAN.test(raw)) {
+        problems.push(
+          `${rel}: untranslated-en (standard 10): webmanifest contains Han characters — Fix: replace Chinese strings in ${rel} with English text`,
+        );
+      }
+    }
+  }
 
   const marketDir = join(root, "market");
   if (statSync(marketDir, { throwIfNoEntry: false })?.isDirectory()) {
@@ -144,6 +164,59 @@ export function auditEnglishPack(root: string): string[] {
   }
 
   const allFiles = [...walkTsFiles(join(root, "apps")), ...walkTsFiles(join(root, "packages")), ...walkTsFiles(join(root, "market"))];
+
+  for (const file of allFiles) {
+    const rel = relative(root, file).replace(/\\/g, "/");
+    if (!/^packages\/.+\/src\/[^/]+\.ts$/.test(rel)) continue;
+    const text = readFileSync(file, "utf8");
+    if (!HAN.test(text)) continue;
+    let ast: AstNode;
+    try {
+      ast = parseModule(text, rel);
+    } catch {
+      continue;
+    }
+    const pkgSlug =
+      /^packages\/app-([^/]+)\//.exec(rel)?.[1] ??
+      /^packages\/client\/ui-([^/]+)\//.exec(rel)?.[1] ??
+      /^packages\/([^/]+)\//.exec(rel)?.[1] ??
+      "os";
+    const pkgDomain = enPack[`pol-${pkgSlug}`] ? `pol-${pkgSlug}` : pkgSlug;
+
+    walkAst(ast, (node, ancestors) => {
+      let obj: AstNode | undefined;
+      if (
+        node.type === "VariableDeclarator" &&
+        (node.id as AstNode | undefined)?.type === "Identifier" &&
+        (node.id as AstNode | undefined)?.name === "about" &&
+        ancestors.some((a) => a.type === "ExportNamedDeclaration")
+      ) {
+        const init = unwrapExpr(node.init);
+        if (init?.type === "ObjectExpression") obj = init;
+      } else if (
+        node.type === "PropertyDefinition" &&
+        !node.computed &&
+        (node.key as AstNode | undefined)?.type === "Identifier" &&
+        (node.key as AstNode | undefined)?.name === "about"
+      ) {
+        const val = unwrapExpr(node.value);
+        if (val?.type === "ObjectExpression") obj = val;
+      }
+      if (!obj) return;
+      for (const prop of (obj.properties as AstNode[] | undefined) ?? []) {
+        const k = propKey(prop);
+        if (k !== "title" && k !== "summary") continue;
+        const val = staticStringValue(prop.value);
+        if (!val || !HAN.test(val)) continue;
+        if (!hasEntry(enPack, pkgDomain, val, "", true)) {
+          const { line } = lineColOf(text, prop.start);
+          problems.push(
+            `${rel}:${line}: untranslated-en (standard 10): about.${k} ${JSON.stringify(val)} has no English entry in "os" (or ${JSON.stringify(pkgDomain)}) — Fix: add { "s": ${JSON.stringify(val)}, "en": "..." } under "os" in packages/locale/src/locale/l10n/added.json and run node scripts/hant-words.ts`,
+          );
+        }
+      }
+    });
+  }
 
   const folderPrimaryLocale = new Map<string, string>();
   const componentLocale = new Map<string, string>();

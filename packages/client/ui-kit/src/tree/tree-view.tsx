@@ -132,6 +132,10 @@ function TreeElement({ element, report, after }: { readonly element: CheckedElem
     if (child === "未发送") return createElement(tag, attributes, tShell("未发送"));
     if (child === "正在发送") return createElement(tag, attributes, tShell("正在发送"));
   }
+  if (tag === "p" && props.class === "k-note warn" && element.children.length === 1 && typeof element.children[0] === "string") {
+    const m = /^需要本城提供「(.+)」服务。$/.exec(element.children[0]);
+    if (m) return createElement(tag, attributes, tShell("需要本城提供「{service}」服务。", { service: tOs(m[1] ?? "") }));
+  }
   return createElement(tag, attributes, ...drawAll(element.children, { report, after }));
 }
 
