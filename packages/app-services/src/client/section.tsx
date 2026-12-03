@@ -1,41 +1,73 @@
+import { CAPABILITY_BY_ID, SERVICE_CATEGORIES } from "@pol/svc-kit/catalog";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@pol/ui-kit/select";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { Textarea } from "@pol/ui-kit/textarea";
-import { type ChangeEvent, type FormEvent, type ReactNode, useId, useRef, useState } from "react";
-import type { ServiceRow, ServiceSource, SocialAccountState, SocialPlatform, SourceCard, SourceKey, SourceKind } from "../model.ts";
+import { type ChangeEvent, type FormEvent, type ReactNode, useId, useMemo, useRef, useState } from "react";
+import type {
+  PersonalAiConfig,
+  PersonalAiInput,
+  ServiceRow,
+  ServiceSource,
+  SocialAccountState,
+  SocialPlatform,
+  SourceCard,
+  SourceKey,
+  SourceKind,
+} from "../model.ts";
 import { type HallSectionOwner, type ServicesFace, ServicesNav, type ServicesProps } from "./nav.tsx";
 import "./services.css";
 
 export type { HallSectionOwner, ServicesFace, ServicesProps };
 
 type T = ServicesProps["t"];
-type Actions = Pick<ServicesProps, "choose" | "setKey" | "deleteKey" | "importEnv">;
+type Actions = Pick<ServicesProps, "choose" | "setKey" | "deleteKey" | "importEnv" | "configurePersonalAi" | "clearPersonalAi">;
 
 const AUTO = "__pol_auto__";
+const CONTROL_PLANE_SERVICES = new Set(["switch", "config"]);
 
 const ORDER: Readonly<Record<string, number>> = {
   ai: 1,
   stt: 2,
-  art: 3,
-  link: 4,
-  shot: 5,
-  geo: 6,
-  feed: 7,
-  sola: 8,
-  x: 9,
-  ins: 10,
-  fb: 11,
-  bsky: 12,
-  farcaster: 13,
+  zutalk: 3,
+  art: 4,
+  echo: 5,
+  link: 6,
+  shot: 7,
+  geo: 8,
+  feed: 9,
+  sola: 10,
+  x: 11,
+  ins: 12,
+  fb: 13,
+  bsky: 14,
+  farcaster: 15,
+  live: 16,
+};
+
+const EXTRA_CATEGORY: Readonly<Record<string, string>> = {
+  feed: "web",
+  x: "channels",
+  ins: "channels",
+  fb: "channels",
+  bsky: "channels",
+  farcaster: "channels",
+};
+
+const categoryIdOf = (name: string): string => CAPABILITY_BY_ID.get(name)?.category ?? EXTRA_CATEGORY[name] ?? "infra";
+const categoryTitleOf = (catId: string, t: T): string => {
+  const title = SERVICE_CATEGORIES.find((c) => c.id === catId)?.title;
+  return title ? t(title) : t("其他");
 };
 
 const named = (name: string, t: T): string =>
   ({
     ai: "AI",
     stt: t("语音转写"),
+    zutalk: t("ZuTalk 实时字幕与额度"),
     art: t("纪念章绘制"),
+    echo: t("回声多渠道检索"),
     link: t("链接预览"),
     shot: t("网页截图"),
     geo: t("地点"),
@@ -45,13 +77,18 @@ const named = (name: string, t: T): string =>
     x: "X",
     ins: "Instagram",
     fb: "Facebook",
-  })[name] ?? name;
+    live: t("现场匿名通行"),
+  })[name] ??
+  CAPABILITY_BY_ID.get(name)?.title ??
+  name;
 
 const describe = (name: string, t: T): string =>
   ({
     ai: t("观点归纳、翻译与内容整理"),
     stt: t("活动录音转文字"),
+    zutalk: t("签发实时字幕流密钥，执行社区转写与翻译"),
     art: t("绘制活动纪念章与相关搜索"),
+    echo: t("跨公开社区、搜索引擎与社交平台检索活动提及"),
     link: t("读取外部网页标题、摘要和题图"),
     shot: t("为个人网站和链接生成预览截图"),
     geo: t("搜索活动地点与坐标"),
@@ -62,7 +99,10 @@ const describe = (name: string, t: T): string =>
     x: t("连接 X 账号发连帖、排期与回复"),
     ins: t("连接 Instagram 专业号发轮播图与管理评论"),
     fb: t("连接 Facebook 公共主页发图文、排期与管理评论"),
-  })[name] ?? "";
+    live: t("盲签签发本场活动通行证并匿名代转现场观点"),
+  })[name] ??
+  CAPABILITY_BY_ID.get(name)?.summary ??
+  "";
 
 const kindLabel = (kind: SourceKind, t: T): string => (kind === "city" ? t("城提供") : kind === "local" ? t("本机") : t("应用"));
 
@@ -88,8 +128,23 @@ const sortedRows = (rows: readonly ServiceRow[]): readonly ServiceRow[] =>
   });
 
 export function ServicesSection(props: ServicesProps): ReactNode {
-  const { useServices, useCity, toast, choose, setKey, deleteKey, importEnv, t, section, place, home = "/settings/hall" } = props;
-  const list = useServices((s) => s.rows);
+  const {
+    useServices,
+    useCity,
+    toast,
+    choose,
+    setKey,
+    deleteKey,
+    importEnv,
+    configurePersonalAi,
+    clearPersonalAi,
+    t,
+    section,
+    place,
+    home = "/settings/hall",
+  } = props;
+  const rawList = useServices((s) => s.rows);
+  const list = useMemo(() => rawList.filter((r) => !CONTROL_PLANE_SERVICES.has(r.name)), [rawList]);
   if (place === "nav") return <ServicesNav {...props} />;
   if (place !== "pane" || section !== "services") return null;
   const postPath = home.endsWith("/settings/hall") ? `${home.slice(0, -"/settings/hall".length)}/post` : "/post";
@@ -104,6 +159,8 @@ export function ServicesSection(props: ServicesProps): ReactNode {
       setKey={setKey}
       deleteKey={deleteKey}
       importEnv={importEnv}
+      {...(configurePersonalAi ? { configurePersonalAi } : {})}
+      {...(clearPersonalAi ? { clearPersonalAi } : {})}
       t={t}
     />
   );
@@ -119,6 +176,8 @@ function Pane({
   setKey,
   deleteKey,
   importEnv,
+  configurePersonalAi,
+  clearPersonalAi,
   t,
 }: Actions &
   Pick<ServicesProps, "useServices" | "useCity" | "toast" | "t"> & {
@@ -130,10 +189,18 @@ function Pane({
   const cards = useServices((s) => s.cards);
   const loose = useServices((s) => s.loose);
   const social = useServices((s) => s.social);
+  const personalAi = useServices((s) => s.personalAi);
   const [importOpen, setImportOpen] = useState(false);
+  const [personalAiOpen, setPersonalAiOpen] = useState(false);
+  const [catFilter, setCatFilter] = useState("");
   const [editing, setEditing] = useState<SourceKey | undefined>(undefined);
 
   const ordered = sortedRows(list);
+  const categoriesPresent = useMemo(() => {
+    const seen = new Set(ordered.map((r) => categoryIdOf(r.name)));
+    return SERVICE_CATEGORIES.filter((c) => seen.has(c.id));
+  }, [ordered]);
+  const visibleRows = catFilter ? ordered.filter((r) => categoryIdOf(r.name) === catFilter) : ordered;
   const managedCards = cards.filter((c) => c.source.kind !== "city" || c.keys.length > 0);
   const totalKeys = managedCards.reduce((n, c) => n + c.keys.length, 0) + loose.length;
 
@@ -143,8 +210,25 @@ function Pane({
         <>
           <Summary rows={ordered} city={city} resident={resident} t={t} />
           <h3 className="hl-sub">{t("应用服务")}</h3>
+          {ordered.length >= 4 && categoriesPresent.length >= 2 ? (
+            <div className="sv-cats" role="tablist" aria-label={t("按能力域筛选")}>
+              <button type="button" className={`sv-cat-chip${catFilter === "" ? " on" : ""}`} onClick={() => setCatFilter("")}>
+                {t("全部")}
+              </button>
+              {categoriesPresent.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  className={`sv-cat-chip${catFilter === c.id ? " on" : ""}`}
+                  onClick={() => setCatFilter(c.id)}
+                >
+                  {t(c.title)}
+                </button>
+              ))}
+            </div>
+          ) : null}
           <ul className="plain set hl-rows sv-list">
-            {ordered.map((row) => (
+            {visibleRows.map((row) => (
               <Service key={row.name} row={row} choose={choose} city={city} t={t} />
             ))}
           </ul>
@@ -178,6 +262,27 @@ function Pane({
             </i>
           </button>
         </li>
+        {configurePersonalAi ? (
+          <li className="sv-action-li">
+            <button type="button" className="sv-action" data-personal-ai="" onClick={() => setPersonalAiOpen(true)}>
+              <span className="sv-row-main">
+                <b>{t("个人或本机 AI 来源 (BYOK / Ollama)")}</b>
+                <span className="sv-desc">
+                  {personalAi
+                    ? t("已配置 {label} · {model}（仅保存在本机，可离线独立工作）", {
+                        label: personalAi.label,
+                        model: personalAi.model,
+                      })
+                    : t("自带 OpenRouter / OpenAI / DeepSeek 密钥或连接本机 Ollama，优先于城邦默认")}
+                </span>
+              </span>
+              <span className={`sv-key-val${personalAi ? "" : " unset"}`}>{personalAi ? t("已配置") : t("未配置")}</span>
+              <i className="hl-go" aria-hidden="true">
+                ›
+              </i>
+            </button>
+          </li>
+        ) : null}
       </ul>
 
       {managedCards.length || loose.length ? (
@@ -192,6 +297,17 @@ function Pane({
       <p className="hl-foot">{t("本机导入的密钥与变量仅保存在当前设备，不会同步到服务器。")}</p>
 
       <ImportSheet open={importOpen} onOpenChange={setImportOpen} importEnv={importEnv} toast={toast} t={t} />
+      {configurePersonalAi ? (
+        <PersonalAiSheet
+          open={personalAiOpen}
+          onOpenChange={setPersonalAiOpen}
+          current={personalAi}
+          configurePersonalAi={configurePersonalAi}
+          {...(clearPersonalAi ? { clearPersonalAi } : {})}
+          toast={toast}
+          t={t}
+        />
+      ) : null}
       <KeySheet
         key={editing?.name ?? ""}
         target={editing}
@@ -284,9 +400,12 @@ function Service({ row, choose, city, t }: Pick<Actions, "choose"> & { readonly 
   }
 
   return (
-    <li className="sv-row">
+    <li className="sv-row" data-cat={categoryIdOf(row.name)}>
       <span className="sv-row-main">
-        <b>{title}</b>
+        <span className="sv-row-head">
+          <b>{title}</b>
+          <span className="sv-cat-pill">{categoryTitleOf(categoryIdOf(row.name), t)}</span>
+        </span>
         {!active ? (
           <span className="sv-bad">
             {row.sources.length > 0 && row.chosen !== undefined ? t("已选来源不可用，请切换其他来源") : t("没有来源，用到它的应用用不了")}
@@ -586,6 +705,146 @@ function KeySheet({
 
 function platformTitle(platform: SocialPlatform): string {
   return { bsky: "Bluesky", farcaster: "Farcaster", x: "X", ins: "Instagram", fb: "Facebook" }[platform];
+}
+
+const PERSONAL_AI_PRESETS: readonly { readonly id: string; readonly label: string; readonly baseUrl: string; readonly model: string }[] = [
+  { id: "ollama", label: "本机 Ollama", baseUrl: "http://127.0.0.1:11434/v1", model: "qwen3:8b" },
+  { id: "openrouter", label: "个人 OpenRouter", baseUrl: "https://openrouter.ai/api/v1", model: "anthropic/claude-sonnet-4.6" },
+  { id: "deepseek", label: "个人 DeepSeek", baseUrl: "https://api.deepseek.com/v1", model: "deepseek-chat" },
+  { id: "openai", label: "个人 OpenAI", baseUrl: "https://api.openai.com/v1", model: "gpt-4.1-mini" },
+];
+
+function PersonalAiSheet({
+  open,
+  onOpenChange,
+  current,
+  configurePersonalAi,
+  clearPersonalAi,
+  toast,
+  t,
+}: {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly current: PersonalAiConfig | undefined;
+  readonly configurePersonalAi: (input: PersonalAiInput) => Promise<void>;
+  readonly clearPersonalAi?: () => Promise<void>;
+  readonly toast: ServicesProps["toast"];
+  readonly t: T;
+}): ReactNode {
+  const [label, setLabel] = useState(current?.label ?? "本机 Ollama");
+  const [baseUrl, setBaseUrl] = useState(current?.baseUrl ?? "http://127.0.0.1:11434/v1");
+  const [model, setModel] = useState(current?.model ?? "qwen3:8b");
+  const [key, setKey] = useState("");
+  const [activate, setActivate] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const formId = useId();
+
+  const applyPreset = (p: (typeof PERSONAL_AI_PRESETS)[number]): void => {
+    setLabel(p.label);
+    setBaseUrl(p.baseUrl);
+    setModel(p.model);
+    setErr("");
+  };
+
+  const submit = async (e: FormEvent): Promise<void> => {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setErr("");
+    try {
+      await configurePersonalAi({
+        label,
+        baseUrl,
+        model,
+        ...(key.trim() ? { key: key.trim() } : {}),
+        activate,
+      });
+      setKey("");
+      onOpenChange(false);
+      toast(t("已保存个人 AI 来源"));
+    } catch (ex) {
+      setErr(ex instanceof Error ? ex.message : String(ex));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const clear = async (): Promise<void> => {
+    if (!clearPersonalAi || busy) return;
+    setBusy(true);
+    setErr("");
+    try {
+      await clearPersonalAi();
+      onOpenChange(false);
+      toast(t("已移除个人 AI 来源"));
+    } catch (ex) {
+      setErr(ex instanceof Error ? ex.message : String(ex));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Sheet
+      open={open}
+      onOpenChange={(next) => {
+        if (!next && !busy) onOpenChange(false);
+      }}
+      title={t("个人或本机 AI 来源")}
+      description={t("密钥与地址仅保存在当前设备并按目标域名隔离发送；不依赖城邦主机，离线亦可对接本机 Ollama。")}
+      closeLabel={t("关闭")}
+      {...(err ? { error: err } : {})}
+      actions={
+        <div className="sv-sheet-foot">
+          {current && clearPersonalAi ? (
+            <Button variant="danger" disabled={busy} onClick={() => void clear()}>
+              {t("移除来源")}
+            </Button>
+          ) : null}
+          <div className="sv-sheet-end">
+            <Button variant="ghost" disabled={busy} onClick={() => onOpenChange(false)}>
+              {t("取消")}
+            </Button>
+            <Button variant="primary" type="submit" form={formId} disabled={busy}>
+              {t("保存来源")}
+            </Button>
+          </div>
+        </div>
+      }
+    >
+      <div className="sv-presets">
+        {PERSONAL_AI_PRESETS.map((p) => (
+          <button key={p.id} type="button" className="sv-cat-chip" onClick={() => applyPreset(p)}>
+            {p.label}
+          </button>
+        ))}
+      </div>
+      <form id={formId} className="sv-byok-form" onSubmit={(e) => void submit(e)}>
+        <Input label={t("来源名称")} value={label} onChange={(e) => setLabel(e.target.value)} />
+        <Input
+          label={t("OpenAI 兼容接口地址")}
+          className="sv-mono"
+          placeholder="http://127.0.0.1:11434/v1"
+          value={baseUrl}
+          onChange={(e) => setBaseUrl(e.target.value)}
+        />
+        <Input label={t("模型名称")} className="sv-mono" placeholder="qwen3:8b" value={model} onChange={(e) => setModel(e.target.value)} />
+        <Input
+          label={current?.hasKey ? t("API 密钥（留空保留现有密钥）") : t("API 密钥（本机 Ollama 可留空）")}
+          className="sv-mono"
+          type="password"
+          autoComplete="off"
+          value={key}
+          onChange={(e) => setKey(e.target.value)}
+        />
+        <label className="sv-check">
+          <input type="checkbox" checked={activate} onChange={(e) => setActivate(e.target.checked)} />
+          <span>{t("保存后立即切换 AI 服务使用此来源")}</span>
+        </label>
+      </form>
+    </Sheet>
+  );
 }
 
 function SocialRow({ item, href, t }: { readonly item: SocialAccountState; readonly href: string; readonly t: T }) {

@@ -9,6 +9,8 @@ export interface ServicesFace {
   readonly setKey: ServicesModel["setKey"];
   readonly deleteKey: ServicesModel["deleteKey"];
   readonly importEnv: ServicesModel["importEnv"];
+  readonly configurePersonalAi?: ServicesModel["configurePersonalAi"];
+  readonly clearPersonalAi?: ServicesModel["clearPersonalAi"];
 }
 
 /** What 设置 gives each section it draws in hall.section (packages/app-hall/src/client/page.tsx). */
@@ -22,9 +24,12 @@ export interface HallSectionOwner {
 /** What the section is given: the standard kit, its face's hooks and actions, `t`, and 设置's owner props. */
 export type ServicesProps = Omit<MainProps<ServicesFace, "pol-services">, "sub"> & HallSectionOwner;
 
+const CONTROL_PLANE_SERVICES = new Set(["switch", "config"]);
+
 export function ServicesNav({ useServices, t, section, place, home = "/settings/hall" }: ServicesProps): ReactNode {
-  const list = useServices((s) => s.rows);
+  const rawList = useServices((s) => s.rows);
   if (place !== "nav") return null;
+  const list = rawList.filter((r) => !CONTROL_PLANE_SERVICES.has(r.name));
   const missing = list.filter((s) => s.active === undefined).length;
   const on = section === "services";
   return (

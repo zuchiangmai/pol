@@ -2948,6 +2948,465 @@
     {
       "s": "主机将删除该 {name} 账号的访问凭据，等待发出的排期帖将取消，已分配的成员代管权限一并收回。",
       "en": "The host will delete stored credentials for this {name} account, cancel queued posts, and revoke shared member permissions."
+    },
+    {
+      "s": "AI 与推理",
+      "en": "AI & Reasoning"
+    },
+    {
+      "s": "语音与音频",
+      "en": "Voice & Audio"
+    },
+    {
+      "s": "图像创作",
+      "en": "Image Generation"
+    },
+    {
+      "s": "搜索与网页",
+      "en": "Search & Web"
+    },
+    {
+      "s": "社交与外部通道",
+      "en": "Social & Channels"
+    },
+    {
+      "s": "城邦实时设施",
+      "en": "City Real-Time"
+    },
+    {
+      "s": "多模型对话、结构化提取、翻译与视觉理解",
+      "en": "Multi-model chat, structured extraction, translation, and vision"
+    },
+    {
+      "s": "异步录音转写、实时多语字幕与语音合成",
+      "en": "Async audio transcription, live multilingual captions, and speech synthesis"
+    },
+    {
+      "s": "活动纪念章与视觉配图生成",
+      "en": "Event badge and illustration generation"
+    },
+    {
+      "s": "联网搜索、多渠道社媒检索、链接卡片与网页截图",
+      "en": "Web search, social discovery, link previews, and screenshots"
+    },
+    {
+      "s": "社交平台发布凭据、组织账号与外部活动同步",
+      "en": "Social publishing credentials, organization accounts, and external event sync"
+    },
+    {
+      "s": "现场匿名盲签互动与本机内建实时服务",
+      "en": "Blind-signed live interaction and built-in real-time facilities"
+    },
+    {
+      "s": "指定",
+      "en": "Pinned"
+    },
+    {
+      "s": "自动顺延",
+      "en": "Auto-Chain"
+    },
+    {
+      "s": "未就绪 · ",
+      "en": "Not ready · "
+    },
+    {
+      "s": "配置服务商密钥",
+      "en": "Configure provider key"
+    },
+    {
+      "s": "备用：{list}",
+      "en": "Fallback: {list}"
+    },
+    {
+      "s": "能力与路由",
+      "ctx": "大使馆配置区第一页：本城各项服务能力的开关与多模型路由策略",
+      "en": "Capabilities & Routing"
+    },
+    {
+      "s": "已启用 {on} / {total} 项能力",
+      "en": "{on} / {total} capabilities enabled"
+    },
+    {
+      "s": "调整路由",
+      "en": "Edit Routing"
+    },
+    {
+      "s": "模型路由策略",
+      "en": "Model Routing Policy"
+    },
+    {
+      "s": "管理第三方服务",
+      "en": "Manage Providers"
+    },
+    {
+      "s": "只需配置任意一家服务商密钥即可工作；快速批处理与视觉理解默认跟随主模型顺延，调用遇到限流或故障时自动切换备用模型。",
+      "en": "Works with any single configured provider key. Fast batch and vision slots auto-chain from the main model and fail over automatically on rate limits or errors."
+    },
+    {
+      "s": "主对话模型",
+      "en": "Main Model"
+    },
+    {
+      "s": "观点归纳、议题分析与主推理",
+      "en": "Opinion summaries, topic synthesis, and primary reasoning"
+    },
+    {
+      "s": "快速与批处理",
+      "en": "Fast & Batch"
+    },
+    {
+      "s": "ZuTalk 翻译、标题提炼与回声相关性判定",
+      "en": "ZuTalk translation, title extraction, and Echo verification"
+    },
+    {
+      "s": "视觉理解",
+      "en": "Vision"
+    },
+    {
+      "s": "海报识别与图文多模态分析",
+      "en": "Poster recognition and multimodal understanding"
+    },
+    {
+      "s": "活动录音异步转写与说话人分离",
+      "en": "Async recording transcription and speaker diarization"
+    },
+    {
+      "s": "按能力域筛选",
+      "en": "Filter by capability domain"
+    },
+    {
+      "s": "已接入：{list}",
+      "en": "Powered by: {list}"
+    },
+    {
+      "s": "开放源免密钥可用；配置第三方服务商可解锁更多渠道",
+      "en": "Open sources work without a key; add providers to unlock more channels"
+    },
+    {
+      "s": "尚未配置对应服务商密钥 · ",
+      "en": "No provider key configured · "
+    },
+    {
+      "s": "前往配置",
+      "en": "Configure"
+    },
+    {
+      "s": "主机内建能力 · 免外部密钥",
+      "en": "Built into host · No external key needed"
+    },
+    {
+      "s": "第三方服务",
+      "ctx": "大使馆配置区第二页：按类别管理的全部第三方服务商密钥与自定义端点",
+      "en": "Third-Party Providers"
+    },
+    {
+      "s": "已配置 {ready} / {total} 家服务商",
+      "en": "{ready} / {total} providers configured"
+    },
+    {
+      "s": "添加自定义端点",
+      "en": "Add Custom Endpoint"
+    },
+    {
+      "s": "搜索服务商、能力或环境变量…",
+      "en": "Search providers, capabilities, or env vars…"
+    },
+    {
+      "s": "搜索第三方服务商",
+      "en": "Search third-party providers"
+    },
+    {
+      "s": "按服务商类别筛选",
+      "en": "Filter by provider category"
+    },
+    {
+      "s": "已配置",
+      "en": "Configured"
+    },
+    {
+      "s": "未配置",
+      "en": "Not configured"
+    },
+    {
+      "s": "没有匹配的第三方服务商。你可以清空筛选条件，或添加自定义的 OpenAI 兼容端点。",
+      "en": "No matching third-party providers. Clear your filters or add a custom OpenAI-compatible endpoint."
+    },
+    {
+      "s": "自定义",
+      "en": "Custom"
+    },
+    {
+      "s": "供能",
+      "en": "Powers"
+    },
+    {
+      "s": "删除",
+      "en": "Delete"
+    },
+    {
+      "s": "账号与通道",
+      "ctx": "大使馆配置区第三页：城邦绑定的社交账号与外部平台通道状态",
+      "en": "Accounts & Channels"
+    },
+    {
+      "s": "社交平台应用凭据",
+      "en": "Social Platform App Credentials"
+    },
+    {
+      "s": "去配置",
+      "en": "Configure"
+    },
+    {
+      "s": "绑定组织账号或允许居民发帖前，需先在「第三方服务」配置对应平台的开发者凭据。Bluesky 无需额外应用凭据。",
+      "en": "Configure platform developer credentials in Third-Party Providers before connecting org accounts or enabling resident posting. Bluesky needs no app credentials."
+    },
+    {
+      "s": "外部活动同步",
+      "en": "External Event Sync"
+    },
+    {
+      "s": "能力开关",
+      "en": "Capabilities"
+    },
+    {
+      "s": "与 Social Layer 双向同步公开活动（免密钥）",
+      "en": "Sync public events with Social Layer (no key required)"
+    },
+    {
+      "s": "{name} 凭据配置",
+      "en": "{name} Credentials"
+    },
+    {
+      "s": "影响能力：{list}",
+      "en": "Powers: {list}"
+    },
+    {
+      "s": "粘贴新密钥以替换",
+      "en": "Paste new key to replace"
+    },
+    {
+      "s": "密钥将提交至 {host}，仅供本城居民使用，不会下发给浏览器",
+      "en": "Credentials are sent to {host} for residents of this city and are never returned to browsers"
+    },
+    {
+      "s": "请填写主模型名称",
+      "en": "Enter a main model name"
+    },
+    {
+      "s": "未配密钥",
+      "en": "No key"
+    },
+    {
+      "s": "调整模型路由策略",
+      "en": "Edit Model Routing"
+    },
+    {
+      "s": "主对话模型 (Main)",
+      "en": "Main Model"
+    },
+    {
+      "s": "主对话服务商",
+      "en": "Main Provider"
+    },
+    {
+      "s": "主对话模型名称",
+      "en": "Main Model Name"
+    },
+    {
+      "s": "首选备用故障转移 (Fallback)",
+      "en": "Primary Fallback"
+    },
+    {
+      "s": "备用服务商",
+      "en": "Fallback Provider"
+    },
+    {
+      "s": "自动顺延已配服务商",
+      "en": "Auto-chain remaining configured providers"
+    },
+    {
+      "s": "备用模型名称",
+      "en": "Fallback Model Name"
+    },
+    {
+      "s": "为快速批处理与翻译单独指定模型（默认跟随主模型）",
+      "en": "Pin a dedicated fast/batch model (auto-chains from main by default)"
+    },
+    {
+      "s": "快速槽位服务商",
+      "en": "Fast Slot Provider"
+    },
+    {
+      "s": "快速槽位模型名称",
+      "en": "Fast Slot Model Name"
+    },
+    {
+      "s": "为视觉理解单独指定模型（默认自动跳过纯文本模型）",
+      "en": "Pin a dedicated vision model (skips text-only models by default)"
+    },
+    {
+      "s": "视觉槽位服务商",
+      "en": "Vision Slot Provider"
+    },
+    {
+      "s": "视觉槽位模型名称",
+      "en": "Vision Slot Model Name"
+    },
+    {
+      "s": "图像创作 (Art)",
+      "en": "Image Generation (Art)"
+    },
+    {
+      "s": "图像创作服务商",
+      "en": "Image Provider"
+    },
+    {
+      "s": "图像创作模型",
+      "en": "Image Model"
+    },
+    {
+      "s": "语音转写 (STT)",
+      "en": "Speech-to-Text (STT)"
+    },
+    {
+      "s": "语音转写服务商",
+      "en": "STT Provider"
+    },
+    {
+      "s": "语音转写模型",
+      "en": "STT Model"
+    },
+    {
+      "s": "保存路由",
+      "en": "Save Routing"
+    },
+    {
+      "s": "端点标识需为小写字母、数字或连字符（如 ollama-lan）",
+      "en": "Endpoint ID must use lowercase letters, digits, or hyphens (e.g. ollama-lan)"
+    },
+    {
+      "s": "接口地址需以 http:// 或 https:// 开头",
+      "en": "Base URL must start with http:// or https://"
+    },
+    {
+      "s": "请至少填写一个模型名称",
+      "en": "Enter at least one model name"
+    },
+    {
+      "s": "添加自定义 OpenAI 兼容端点",
+      "en": "Add Custom OpenAI-Compatible Endpoint"
+    },
+    {
+      "s": "支持自建 Ollama、vLLM、LiteLLM 或私有 API 网关，保存后可在「能力与路由」中选为主模型或备用模型。",
+      "en": "Supports self-hosted Ollama, vLLM, LiteLLM, or private API gateways. Selectable in Capabilities & Routing once saved."
+    },
+    {
+      "s": "端点标识",
+      "en": "Endpoint ID"
+    },
+    {
+      "s": "显示名称",
+      "en": "Display Name"
+    },
+    {
+      "s": "城邦内网 Ollama",
+      "en": "City LAN Ollama"
+    },
+    {
+      "s": "OpenAI 兼容接口地址 (Base URL)",
+      "en": "OpenAI-Compatible Base URL"
+    },
+    {
+      "s": "可用模型列表（逗号分隔）",
+      "en": "Models (comma-separated)"
+    },
+    {
+      "s": "API 密钥（选填；免鉴权本地端点可留空）",
+      "en": "API Key (optional for unauthenticated local endpoints)"
+    },
+    {
+      "s": "选填",
+      "en": "Optional"
+    },
+    {
+      "s": "添加端点",
+      "en": "Add Endpoint"
+    },
+    {
+      "s": "配置",
+      "ctx": "大使馆导航的分组：本城的能力开关、多模型路由、第三方服务商凭据与外部通道",
+      "en": "Configuration"
+    },
+    {
+      "s": "能力与路由",
+      "ctx": "大使馆配置区：能力域开关与多模型路由策略",
+      "en": "Capabilities & Routing"
+    },
+    {
+      "s": "第三方服务",
+      "ctx": "大使馆配置区：分类管理的第三方服务商凭据与自定义端点",
+      "en": "Third-Party Providers"
+    },
+    {
+      "s": "账号与通道",
+      "ctx": "大使馆配置区：城邦社交账号绑定与外部活动同步通道",
+      "en": "Accounts & Channels"
+    },
+    {
+      "s": "ZuTalk 实时字幕与额度",
+      "en": "ZuTalk Live Captions & Quota"
+    },
+    {
+      "s": "签发实时字幕流密钥，执行社区转写、翻译与标题提炼",
+      "en": "Issues live caption tokens and runs community transcription, translation, and title extraction"
+    },
+    {
+      "s": "居民在 ZuTalk 中将无法使用本城实时字幕与翻译额度",
+      "en": "Residents will not be able to use this city's live captions and translation quota in ZuTalk"
+    },
+    {
+      "s": "回声多渠道检索",
+      "en": "Echo Multi-Channel Discovery"
+    },
+    {
+      "s": "跨公开社区、搜索引擎与社交平台检索活动提及",
+      "en": "Searches event mentions across public communities, search engines, and social platforms"
+    },
+    {
+      "s": "回声将无法发起城外多渠道检索与链接快照抓取",
+      "en": "Echo will not be able to run external multi-channel discovery or link snapshots"
+    },
+    {
+      "s": "现场匿名通行",
+      "en": "Live Anonymous Pass"
+    },
+    {
+      "s": "盲签签发本场活动通行证并匿名代转现场观点",
+      "en": "Issues blind-signed live session passes and relays anonymous opinions"
+    },
+    {
+      "s": "现场互动将无法签发匿名通行证",
+      "en": "Live sessions will not be able to issue anonymous passes"
+    },
+    {
+      "s": "此主机暂未升级统一配置服务",
+      "en": "This host does not run the unified configuration service yet"
+    },
+    {
+      "s": "仅协调者可调整模型路由",
+      "en": "Only coordinators can edit model routing"
+    },
+    {
+      "s": "此主机未提供统一配置服务",
+      "en": "This host does not provide the unified configuration service"
+    },
+    {
+      "s": "仅协调者可配置自定义端点",
+      "en": "Only coordinators can configure custom endpoints"
+    },
+    {
+      "s": "仅协调者可移除自定义端点",
+      "en": "Only coordinators can remove custom endpoints"
     }
   ],
   "health": [
@@ -6830,6 +7289,14 @@
     {
       "s": "事件中发起人与讲者账号发布的动态归为「官方发布」，不虚增城外独立提及数。创作者单子中匹配绑定账号或独立域名的动态归为「创作者原发」，外部引用或 14 天内命中标题词的讨论自动归因至对应作品。",
       "en": "In event watches, posts from host or speaker accounts are labeled Official so outside mention counts stay independent. In creator watches, posts from linked accounts or domains count as original posts, and outside replies or discussions within 14 days link back to that work."
+    },
+    {
+      "s": "城邦的所有第三方服务商钥匙（含 AI 模型、搜索源与 Farcaster Neynar）现已统一归口至大使馆配置中心；你也可以在此直接快捷更新。",
+      "en": "All city third-party provider keys (AI models, web search, and Farcaster Neynar) are now unified in Embassy Configuration; you can also quick-update them here."
+    },
+    {
+      "s": "前往大使馆 · 第三方服务 →",
+      "en": "Open Embassy · Third-Party Providers →"
     }
   ],
   "health-desk": [
@@ -8695,6 +9162,134 @@
     {
       "s": "FID（可选）",
       "en": "FID (optional)"
+    },
+    {
+      "s": "其他",
+      "en": "Other"
+    },
+    {
+      "s": "AI 与推理",
+      "en": "AI & Reasoning"
+    },
+    {
+      "s": "语音与音频",
+      "en": "Voice & Audio"
+    },
+    {
+      "s": "图像创作",
+      "en": "Image Generation"
+    },
+    {
+      "s": "搜索与网页",
+      "en": "Search & Web"
+    },
+    {
+      "s": "社交与外部通道",
+      "en": "Social & Channels"
+    },
+    {
+      "s": "城邦实时设施",
+      "en": "City Real-Time"
+    },
+    {
+      "s": "ZuTalk 实时字幕与额度",
+      "en": "ZuTalk Live Captions & Quota"
+    },
+    {
+      "s": "回声多渠道检索",
+      "en": "Echo Multi-Channel Discovery"
+    },
+    {
+      "s": "现场匿名通行",
+      "en": "Live Anonymous Pass"
+    },
+    {
+      "s": "签发实时字幕流密钥，执行社区转写与翻译",
+      "en": "Issues live caption tokens and runs community transcription and translation"
+    },
+    {
+      "s": "跨公开社区、搜索引擎与社交平台检索活动提及",
+      "en": "Searches event mentions across public communities, web search, and social platforms"
+    },
+    {
+      "s": "盲签签发本场活动通行证并匿名代转现场观点",
+      "en": "Issues blind-signed live session passes and relays anonymous opinions"
+    },
+    {
+      "s": "按能力域筛选",
+      "en": "Filter by capability domain"
+    },
+    {
+      "s": "全部",
+      "en": "All"
+    },
+    {
+      "s": "个人或本机 AI 来源 (BYOK / Ollama)",
+      "en": "Personal or Local AI Source (BYOK / Ollama)"
+    },
+    {
+      "s": "已配置 {label} · {model}（仅保存在本机，可离线独立工作）",
+      "en": "Configured {label} · {model} (stored locally, works offline)"
+    },
+    {
+      "s": "自带 OpenRouter / OpenAI / DeepSeek 密钥或连接本机 Ollama，优先于城邦默认",
+      "en": "Bring your own OpenRouter / OpenAI / DeepSeek key or connect local Ollama, overriding city default"
+    },
+    {
+      "s": "已配置",
+      "en": "Configured"
+    },
+    {
+      "s": "未配置",
+      "en": "Not configured"
+    },
+    {
+      "s": "已保存个人 AI 来源",
+      "en": "Saved personal AI source"
+    },
+    {
+      "s": "已移除个人 AI 来源",
+      "en": "Removed personal AI source"
+    },
+    {
+      "s": "个人或本机 AI 来源",
+      "en": "Personal or Local AI Source"
+    },
+    {
+      "s": "密钥与地址仅保存在当前设备并按目标域名隔离发送；不依赖城邦主机，离线亦可对接本机 Ollama。",
+      "en": "Keys and URLs stay on this device and are scoped strictly to the target hostname. Works offline with local Ollama without a city host."
+    },
+    {
+      "s": "移除来源",
+      "en": "Remove Source"
+    },
+    {
+      "s": "保存来源",
+      "en": "Save Source"
+    },
+    {
+      "s": "来源名称",
+      "en": "Source Name"
+    },
+    {
+      "s": "OpenAI 兼容接口地址",
+      "en": "OpenAI-Compatible Base URL"
+    },
+    {
+      "s": "模型名称",
+      "en": "Model Name"
+    },
+    {
+      "s": "API 密钥（留空保留现有密钥）",
+      "en": "API Key (leave blank to keep existing)"
+    },
+    {
+      "s": "API 密钥（本机 Ollama 可留空）",
+      "en": "API Key (optional for local Ollama)"
+    },
+    {
+      "s": "保存后立即切换 AI 服务使用此来源",
+      "en": "Switch AI service to this source immediately after saving"
     }
   ],
   "post": [

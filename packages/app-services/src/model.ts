@@ -62,6 +62,23 @@ export interface SocialAccountState {
   };
 }
 
+/** Device-local BYOK or local-model (Ollama/vLLM) AI endpoint configuration stored only on this device. */
+export interface PersonalAiConfig {
+  readonly label: string;
+  readonly baseUrl: string;
+  readonly model: string;
+  readonly hasKey: boolean;
+}
+
+/** Input for saving a device-local BYOK or Ollama AI source (`Own > City`). */
+export interface PersonalAiInput {
+  readonly label: string;
+  readonly baseUrl: string;
+  readonly model: string;
+  readonly key?: string;
+  readonly activate?: boolean;
+}
+
 /** The table as the device holds it now. A part that did not change keeps its reference. */
 export interface Services {
   /** Each service that has a source or a choice, by name. */
@@ -72,6 +89,8 @@ export interface Services {
   readonly loose: readonly SourceKey[];
   /** Connected state of active social publishing services, when offered. */
   readonly social?: readonly SocialAccountState[];
+  /** Device-local BYOK / Ollama AI source currently configured on this device, if any. */
+  readonly personalAi?: PersonalAiConfig;
 }
 
 export interface ServicesModel {
@@ -84,4 +103,8 @@ export interface ServicesModel {
   deleteKey(name: string): Promise<void>;
   /** Takes the variables of a .env file; how many it took. */
   importEnv(text: string): Promise<number>;
+  /** Configures a device-local BYOK or Ollama OpenAI-compatible AI source offering `svc.ai` offline/independently. */
+  configurePersonalAi?(input: PersonalAiInput): Promise<void>;
+  /** Clears the device-local BYOK / Ollama AI source and returns `svc.ai` to default if it was selected. */
+  clearPersonalAi?(): Promise<void>;
 }

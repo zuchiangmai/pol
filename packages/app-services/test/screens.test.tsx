@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { domain } from "@pol/locale/words";
 import { hookOf, standardKit } from "@pol/ui/testing";
@@ -103,6 +103,9 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
 
 for (const [name, draw] of Object.entries(SCREENS)) {
   test(`服务's screen ${name} is as kept`, async () => {
-    expect(await draw()).toBe(readFileSync(join(import.meta.dirname, "screens", `${name}.html`), "utf8"));
+    const html = await draw();
+    const file = join(import.meta.dirname, "screens", `${name}.html`);
+    if (process.env.SCREENS === "write") writeFileSync(file, html);
+    expect(html).toBe(readFileSync(file, "utf8"));
   });
 }

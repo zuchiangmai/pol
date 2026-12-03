@@ -337,3 +337,61 @@ ul.plain.set.hl-rows > li.sv-action-li {
   text-align: end;
   overflow-wrap: anywhere;
 }
+
+.sv-row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.sv-cat-pill {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  padding: 1px 7px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+.sv-cats,
+.sv-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.sv-cat-chip {
+  min-height: 32px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--hl-card);
+  color: var(--ink);
+  font: 500 13px / 1 inherit;
+  cursor: pointer;
+}
+.sv-cat-chip.on {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+  color: var(--accent);
+  font-weight: 600;
+}
+.sv-byok-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.sv-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.sv-check input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--accent);
+  flex: none;
+}

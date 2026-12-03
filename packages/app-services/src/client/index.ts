@@ -23,6 +23,8 @@ export function apply(ctx: Context): void {
       setKey: model.setKey,
       deleteKey: model.deleteKey,
       importEnv: model.importEnv,
+      ...(model.configurePersonalAi ? { configurePersonalAi: model.configurePersonalAi } : {}),
+      ...(model.clearPersonalAi ? { clearPersonalAi: model.clearPersonalAi } : {}),
     },
     "pol-services",
   );
@@ -32,6 +34,8 @@ export function apply(ctx: Context): void {
     setKey: actions.setKey,
     deleteKey: actions.deleteKey,
     importEnv: actions.importEnv,
+    ...(actions.configurePersonalAi ? { configurePersonalAi: actions.configurePersonalAi } : {}),
+    ...(actions.clearPersonalAi ? { clearPersonalAi: actions.clearPersonalAi } : {}),
   });
   ctx.slots.inject("hall.section", () =>
     ctx.slots.register({ name: "hall.section", id: "services", order: 10, locale: "pol-services", inject: face }, ServicesEntry),

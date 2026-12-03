@@ -16,8 +16,10 @@
     "@pol/app-kit": "*",
     "@pol/contract": "*",
     "@pol/device": "*",
+    "@pol/svc-kit": "*",
     "@pol/ui": "*",
     "@pol/ui-kit": "*",
+    "@pol/zu": "*",
     "cordis": "*",
     "react": "19.3.0"
   }

@@ -1,12 +1,28 @@
 import { cell } from "@pol/app-kit";
+import { description as AI_SERVICE } from "@pol/contract/svc/ai";
 import { SOCIAL_PLATFORMS, type SocialPlatform } from "@pol/contract/svc/social";
 import type { SvcBridge, Variable } from "@pol/device";
+import { descriptionCid, type ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
-import type { ServiceRow, Services, ServicesModel, SocialAccountState, SourceCard, SourceKey } from "./model.ts";
+import type {
+  PersonalAiConfig,
+  PersonalAiInput,
+  ServiceRow,
+  Services,
+  ServicesModel,
+  SocialAccountState,
+  SourceCard,
+  SourceKey,
+} from "./model.ts";
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 const SVC = "svc.";
+const PERSONAL_AI_ID = "personal-ai";
+const ENV_AI_URL = "POL_PERSONAL_AI_BASE_URL";
+const ENV_AI_MODEL = "POL_PERSONAL_AI_MODEL";
+const ENV_AI_LABEL = "POL_PERSONAL_AI_LABEL";
+const ENV_AI_KEY = "POL_PERSONAL_AI_KEY";
 
 interface KeysLike {
   did(): string | undefined;
@@ -16,8 +32,97 @@ function bridgeOf(ctx: Context, platform: SocialPlatform): SvcBridge | undefined
   return ctx.get(`svc.${platform}`) as SvcBridge | undefined;
 }
 
+function readPersonalAi(ctx: Context): PersonalAiConfig | undefined {
+  const baseUrl = ctx.env.read(ENV_AI_URL)?.trim();
+  const model = ctx.env.read(ENV_AI_MODEL)?.trim();
+  if (!baseUrl || !model) return undefined;
+  const label = ctx.env.read(ENV_AI_LABEL)?.trim() || "本机 / 个人 AI";
+  const hasKey = ctx.env.list().some((v) => v.name === ENV_AI_KEY);
+  return { label, baseUrl, model, hasKey };
+}
+
+function personalAiError(call: string, word: string, status: number, detail: string): Error {
+  return Object.assign(new Error(detail), { name: "ServiceError", service: "ai", call, word, err: word, status, detail });
+}
+
+function createPersonalAiBridge(ctx: Context, cfg: PersonalAiConfig): SvcBridge {
+  const base = cfg.baseUrl.replace(/\/+$/, "");
+  const endpoint = base.endsWith("/chat/completions") ? base : `${base}/chat/completions`;
+  return {
+    name: "ai",
+    spec: descriptionCid(AI_SERVICE),
+    description: AI_SERVICE,
+    async call(name: string, input: ValueMap): Promise<ValueMap> {
+      if (name === "state") {
+        return { key: "ok", from: "host", at: 0, model: cfg.model };
+      }
+      if (name !== "chat") {
+        throw personalAiError(name, "unsupported", 400, `personal-ai does not support call ${name}`);
+      }
+      const headers: Record<string, string> = { "content-type": "application/json" };
+      if (ctx.env.list().some((v) => v.name === ENV_AI_KEY)) {
+        headers.authorization = `Bearer {{${ENV_AI_KEY}}}`;
+      }
+      const body: Record<string, unknown> = {
+        model: cfg.model,
+        messages: input.messages,
+      };
+      if (input.json === true) body.response_format = { type: "json_object" };
+      if (typeof input.max === "number" && input.max > 0) body.max_tokens = input.max;
+      if (Array.isArray(input.tools) && input.tools.length > 0) body.tools = input.tools;
+      const res = await ctx.env.fetch(endpoint, { method: "POST", headers, body: JSON.stringify(body) });
+      if (!res.ok) {
+        const text = await res.text().catch(() => "");
+        throw personalAiError(
+          "chat",
+          res.status === 401 || res.status === 403 ? "invalid" : "failed",
+          res.status,
+          text || `HTTP ${res.status}`,
+        );
+      }
+      const data = (await res.json()) as {
+        choices?: { message?: { content?: string | null; tool_calls?: unknown[] }; finish_reason?: string }[];
+        model?: string;
+        usage?: { total_tokens?: number };
+      };
+      const choice = data.choices?.[0];
+      const text = typeof choice?.message?.content === "string" ? choice.message.content : "";
+      const calls = Array.isArray(choice?.message?.tool_calls) ? choice.message.tool_calls : undefined;
+      return {
+        text,
+        model: typeof data.model === "string" && data.model !== "" ? data.model : cfg.model,
+        tokens: typeof data.usage?.total_tokens === "number" ? data.usage.total_tokens : 0,
+        cut: choice?.finish_reason === "length",
+        ...(calls && calls.length > 0 ? { calls: calls as ValueMap["calls"] } : {}),
+      };
+    },
+  };
+}
+
 export function servicesModel(ctx: Context): ServicesModel {
   let socialState: readonly SocialAccountState[] = [];
+  let stopPersonalAi: (() => void) | undefined;
+  let offeredKey = "";
+
+  const syncPersonalAiOffer = (): void => {
+    const cfg = readPersonalAi(ctx);
+    const nextKey = cfg ? JSON.stringify(cfg) : "";
+    if (nextKey === offeredKey) return;
+    if (stopPersonalAi) {
+      stopPersonalAi();
+      stopPersonalAi = undefined;
+    }
+    offeredKey = nextKey;
+    if (!cfg) return;
+    stopPersonalAi = ctx.services.offer("ai", {
+      id: PERSONAL_AI_ID,
+      kind: "local",
+      label: cfg.label,
+      bridge: createPersonalAiBridge(ctx, cfg),
+    });
+  };
+
+  syncPersonalAiOffer();
 
   const keyOf = (variable: Variable): SourceKey => {
     const value = variable.secret ? undefined : ctx.env.read(variable.name);
@@ -48,7 +153,14 @@ export function servicesModel(ctx: Context): ServicesModel {
     }));
     const loose = variables.filter((v) => !v.plugins.some((p) => bySource.has(p))).map(keyOf);
     const hasSocial = rows.some((r) => (SOCIAL_PLATFORMS as readonly string[]).includes(r.name) && r.active !== undefined);
-    return hasSocial ? { rows, cards, loose, social: socialState } : { rows, cards, loose };
+    const personalAi = readPersonalAi(ctx);
+    return {
+      rows,
+      cards,
+      loose,
+      ...(hasSocial ? { social: socialState } : {}),
+      ...(personalAi ? { personalAi } : {}),
+    };
   };
 
   const table = cell(read());
@@ -56,6 +168,10 @@ export function servicesModel(ctx: Context): ServicesModel {
   ctx.effect(
     () => () => {
       live = false;
+      if (stopPersonalAi) {
+        stopPersonalAi();
+        stopPersonalAi = undefined;
+      }
     },
     "services.table",
   );
@@ -68,8 +184,15 @@ export function servicesModel(ctx: Context): ServicesModel {
     const cards = same(now.cards, was.cards) ? was.cards : now.cards;
     const loose = same(now.loose, was.loose) ? was.loose : now.loose;
     const social = same(now.social, was.social) ? was.social : now.social;
-    if (rows !== was.rows || cards !== was.cards || loose !== was.loose || social !== was.social) {
-      table.set(social !== undefined ? { rows, cards, loose, social } : { rows, cards, loose });
+    const personalAi = same(now.personalAi, was.personalAi) ? was.personalAi : now.personalAi;
+    if (rows !== was.rows || cards !== was.cards || loose !== was.loose || social !== was.social || personalAi !== was.personalAi) {
+      table.set({
+        rows,
+        cards,
+        loose,
+        ...(social !== undefined ? { social } : {}),
+        ...(personalAi !== undefined ? { personalAi } : {}),
+      });
     }
   };
 
@@ -151,16 +274,66 @@ export function servicesModel(ctx: Context): ServicesModel {
     setKey: async (name, value) => {
       const held = ctx.env.list().find((v) => v.name === name);
       ctx.env.set(name, value, held ? { secret: held.secret, hosts: held.hosts } : {});
-      again();
+      syncPersonalAiOffer();
+      await settled();
     },
     deleteKey: async (name) => {
       ctx.env.delete(name);
-      again();
+      syncPersonalAiOffer();
+      await settled();
     },
     importEnv: async (text) => {
       const taken = ctx.env.import(text).length;
+      syncPersonalAiOffer();
       await settled();
       return taken;
+    },
+    configurePersonalAi: async (input: PersonalAiInput) => {
+      const baseUrl = input.baseUrl.trim();
+      const model = input.model.trim();
+      const label = input.label.trim() || "本机 / 个人 AI";
+      let host: string;
+      try {
+        host = new URL(baseUrl).hostname;
+      } catch {
+        throw new Error("请输入有效的 http:// 或 https:// 接口地址");
+      }
+      if (!model) throw new Error("请填写模型名称");
+      ctx.env.set(ENV_AI_URL, baseUrl, { secret: false });
+      ctx.env.set(ENV_AI_MODEL, model, { secret: false });
+      ctx.env.set(ENV_AI_LABEL, label, { secret: false });
+      const granted = [ENV_AI_URL, ENV_AI_MODEL, ENV_AI_LABEL];
+      if (input.key !== undefined) {
+        const cleanKey = input.key.trim();
+        if (cleanKey) {
+          ctx.env.set(ENV_AI_KEY, cleanKey, { secret: true, hosts: [host] });
+          granted.push(ENV_AI_KEY);
+        } else {
+          ctx.env.delete(ENV_AI_KEY);
+        }
+      } else if (ctx.env.list().some((v) => v.name === ENV_AI_KEY)) {
+        ctx.env.allow(ENV_AI_KEY, [host]);
+        granted.push(ENV_AI_KEY);
+      }
+      ctx.env.grant(PERSONAL_AI_ID, granted);
+      ctx.env.grant(ctx.fiber.name, granted);
+      syncPersonalAiOffer();
+      if (input.activate !== false) {
+        ctx.services.choose("ai", PERSONAL_AI_ID);
+      }
+      await settled();
+    },
+    clearPersonalAi: async () => {
+      ctx.env.delete(ENV_AI_URL);
+      ctx.env.delete(ENV_AI_MODEL);
+      ctx.env.delete(ENV_AI_LABEL);
+      ctx.env.delete(ENV_AI_KEY);
+      const current = ctx.services.list().find((r) => r.name === "ai");
+      if (current?.chosen === PERSONAL_AI_ID) {
+        ctx.services.choose("ai", undefined);
+      }
+      syncPersonalAiOffer();
+      await settled();
     },
   };
 }
