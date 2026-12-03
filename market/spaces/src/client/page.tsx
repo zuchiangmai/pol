@@ -1,7 +1,5 @@
 import {
   type CohortAtomId,
-  canIssueBadge,
-  type FoldedBadge,
   type FoldedFormEntry,
   findSpaceConflict,
   firstFreeSlotStart,
@@ -31,9 +29,6 @@ import { Unsent } from "@pol/ui-kit/unsent";
 import type { ActionOutcome } from "@pol-market/events";
 import { type ChangeEvent, type FormEvent, type ReactNode, useEffect, useId, useMemo, useState } from "react";
 import {
-  BADGE_ABOUT_MAX,
-  BADGE_NOTE_MAX,
-  BADGE_TITLE_MAX,
   type CityHold,
   type CitySpace,
   HOLD_NOTE_MAX,
@@ -86,14 +81,13 @@ export interface SpacesFace extends SpacesDevice {
 export type SpacesProps = MainProps<SpacesFace, "spaces"> & SpacesStoreProps;
 type T = SpacesProps["t"];
 
-type TabKey = "schedule" | "list" | "mine" | "review" | "roles";
+type TabKey = "schedule" | "list" | "mine" | "review";
 
 type ModalState =
   | { readonly kind: "book"; readonly spaceId: string; readonly dayYmd: string; readonly preferredHour?: number }
   | { readonly kind: "hold"; readonly holdId: string }
   | { readonly kind: "space"; readonly edit?: CitySpace }
   | { readonly kind: "checkin"; readonly holdId: string }
-  | { readonly kind: "badge" }
   | null;
 
 const RIBBON_START = 8;
@@ -108,12 +102,11 @@ async function decided(t: T, out: Promise<ActionOutcome>): Promise<void> {
   if (!said.ok) throw new Error(t(said.error.messageKey));
 }
 
-function tabFromSub(sub: string | undefined, canManage: boolean, hasBadges: boolean): TabKey {
+function tabFromSub(sub: string | undefined, canManage: boolean): TabKey {
   const seg = (sub ?? "").split("/")[0] ?? "";
   if (seg === "list") return "list";
   if (seg === "mine") return "mine";
   if (seg === "review" && canManage) return "review";
-  if (seg === "roles" && (canManage || hasBadges)) return "roles";
   return "schedule";
 }
 
@@ -223,9 +216,6 @@ export function SpacesPage(props: SpacesProps): ReactNode {
     uploadPhoto,
     venueQrToken,
     checkInHold,
-    saveBadge,
-    grantBadge,
-    revokeBadge,
     readImage,
     copyText,
   } = props;
@@ -245,15 +235,19 @@ export function SpacesPage(props: SpacesProps): ReactNode {
   const [modal, setModal] = useState<ModalState>(null);
 
   const canCreateSpace = board.canManageCity ?? board.canManage;
-  const hasBadges = (board.cohorts?.badges.length ?? 0) > 0;
-  const showRolesTab = board.canManage || hasBadges;
-  const tab = tabFromSub(sub, board.canManage, hasBadges);
+  const rawSeg = (sub ?? "").split("/")[0] ?? "";
+  const tab = tabFromSub(sub, board.canManage);
   const expectedSub = tab === "schedule" ? "" : tab;
   useEffect(() => {
-    if (cityReady && board.loaded && board.city && (sub || "") !== expectedSub) {
+    if (!cityReady || !board.loaded || !board.city) return;
+    if (rawSeg === "roles") {
+      go(canCreateSpace ? "/embassy/roles" : "/role", { replace: true });
+      return;
+    }
+    if ((sub || "") !== expectedSub) {
       go(expectedSub ? `/spaces/${expectedSub}` : "/spaces", { replace: true });
     }
-  }, [cityReady, board.loaded, board.city, sub, expectedSub, go]);
+  }, [cityReady, board.loaded, board.city, rawSeg, canCreateSpace, sub, expectedSub, go]);
 
   const loading = !cityReady || !board.loaded;
 
@@ -319,11 +313,6 @@ export function SpacesPage(props: SpacesProps): ReactNode {
                 {waitCount > 0 ? <b className="sp-badge">{fmt.number(waitCount)}</b> : null}
               </button>
             ) : null}
-            {!loading && showRolesTab ? (
-              <button type="button" className={tab === "roles" ? "sp-tab on" : "sp-tab"} onClick={() => switchTab("roles")}>
-                {t("身份")}
-              </button>
-            ) : null}
           </nav>
 
           <div className="acts sp-top-acts">
@@ -342,7 +331,7 @@ export function SpacesPage(props: SpacesProps): ReactNode {
 
         {loading ? (
           <SectionSkeleton variant={tab === "schedule" || tab === "list" ? "cards" : "rows"} rows={4} label={title} />
-        ) : board.spaces.length === 0 && tab !== "mine" && tab !== "roles" ? (
+        ) : board.spaces.length === 0 && tab !== "mine" ? (
           <EmptyState
             title={t("暂无空间")}
             description={canCreateSpace && !closed ? t("添加录音室、展厅或房间后即可开放预订") : undefined}
@@ -389,18 +378,6 @@ export function SpacesPage(props: SpacesProps): ReactNode {
             cut={cut}
             cancelHold={cancelHold}
             onOpenCheckin={(holdId) => setModal({ kind: "checkin", holdId })}
-            toast={toast}
-            t={t}
-          />
-        ) : tab === "roles" ? (
-          <RolesSection
-            board={board}
-            closed={closed}
-            canCreateBadge={canCreateSpace}
-            useName={useName}
-            onOpenNewBadge={() => setModal({ kind: "badge" })}
-            grantBadge={grantBadge}
-            revokeBadge={revokeBadge}
             toast={toast}
             t={t}
           />
@@ -451,6 +428,7 @@ export function SpacesPage(props: SpacesProps): ReactNode {
           venueQrToken={venueQrToken}
           readImage={readImage}
           copyText={copyText}
+          go={go}
           toast={toast}
           t={t}
         />
@@ -458,10 +436,6 @@ export function SpacesPage(props: SpacesProps): ReactNode {
 
       {modal?.kind === "checkin" && !closed ? (
         <CheckinSheet board={board} holdId={modal.holdId} onClose={() => setModal(null)} checkInHold={checkInHold} toast={toast} t={t} />
-      ) : null}
-
-      {modal?.kind === "badge" && !closed && saveBadge ? (
-        <BadgeCreateSheet board={board} onClose={() => setModal(null)} saveBadge={saveBadge} toast={toast} t={t} />
       ) : null}
     </div>
   );
@@ -1058,207 +1032,6 @@ function ReviewSection({
   );
 }
 
-function HolderChip({
-  did,
-  useName,
-  canRevoke,
-  onRevoke,
-  removeLabel,
-}: {
-  readonly did: string;
-  readonly useName: SpacesProps["useName"];
-  readonly canRevoke: boolean;
-  readonly onRevoke: () => void;
-  readonly removeLabel: string;
-}): ReactNode {
-  const name = useName(did);
-  return (
-    <span className="sp-holder-chip">
-      <span>{name}</span>
-      {canRevoke ? (
-        <button type="button" className="sp-holder-del" aria-label={removeLabel} onClick={onRevoke}>
-          ×
-        </button>
-      ) : null}
-    </span>
-  );
-}
-
-function ResidentOption({ did, useName }: { readonly did: string; readonly useName: SpacesProps["useName"] }): ReactNode {
-  const name = useName(did);
-  return <option value={did}>{name}</option>;
-}
-
-function BadgeCard({
-  badge,
-  board,
-  closed,
-  useName,
-  grantBadge,
-  revokeBadge,
-  toast,
-  t,
-}: {
-  readonly badge: FoldedBadge;
-  readonly board: SpacesBoard;
-  readonly closed: boolean;
-  readonly useName: SpacesProps["useName"];
-  readonly grantBadge: SpacesProps["grantBadge"];
-  readonly revokeBadge: SpacesProps["revokeBadge"];
-  readonly toast: SpacesProps["toast"];
-  readonly t: T;
-}): ReactNode {
-  const mayIssue = Boolean(!closed && board.cohorts && canIssueBadge(badge, board.cohorts, board.me) && grantBadge);
-  const heldSet = new Set(badge.holders.map((h) => h.subject));
-  const candidates = (board.residents ?? []).filter((did) => !heldSet.has(did));
-  const [selectedDid, setSelectedDid] = useState("");
-  const [note, setNote] = useState("");
-  const [busy, setBusy] = useState(false);
-  const effectiveDid = selectedDid && candidates.includes(selectedDid) ? selectedDid : (candidates[0] ?? "");
-
-  const doGrant = async (): Promise<void> => {
-    if (!grantBadge || !effectiveDid || busy) return;
-    setBusy(true);
-    try {
-      await grantBadge({ badge: badge.slug, subject: effectiveDid, ...(note.trim() ? { note: note.trim() } : {}) });
-      setNote("");
-      toast(t("已发放"));
-    } catch (err) {
-      toast(errMsg(err), true);
-    }
-    setBusy(false);
-  };
-
-  const doRevoke = async (subject: string): Promise<void> => {
-    if (!revokeBadge || busy) return;
-    setBusy(true);
-    try {
-      await revokeBadge(badge.slug, subject);
-      toast(t("已移除"));
-    } catch (err) {
-      toast(errMsg(err), true);
-    }
-    setBusy(false);
-  };
-
-  return (
-    <article className="sp-item">
-      <div className="sp-item-main">
-        <div className="sp-item-head">
-          <h3 dir="auto">{badge.title}</h3>
-          <span className="sp-pill ok">{t("{n} 人持有", { n: badge.holders.length })}</span>
-          <Unsent pending={badge.pending} />
-        </div>
-        {badge.about ? <p dir="auto">{badge.about}</p> : null}
-
-        {badge.holders.length > 0 ? (
-          <div className="sp-holders">
-            {badge.holders.map((h) => (
-              <HolderChip
-                key={h.subject}
-                did={h.subject}
-                useName={useName}
-                canRevoke={Boolean(mayIssue && revokeBadge)}
-                onRevoke={() => void doRevoke(h.subject)}
-                removeLabel={t("移除")}
-              />
-            ))}
-          </div>
-        ) : (
-          <p>{t("暂未发放给任何成员")}</p>
-        )}
-
-        {mayIssue && candidates.length > 0 ? (
-          <div className="sp-grant-bar">
-            <select aria-label={t("选择居民")} value={effectiveDid} onChange={(e) => setSelectedDid(e.target.value)}>
-              {candidates.map((did) => (
-                <ResidentOption key={did} did={did} useName={useName} />
-              ))}
-            </select>
-            <input
-              type="text"
-              value={note}
-              maxLength={BADGE_NOTE_MAX}
-              dir="auto"
-              placeholder={t("备注（选填）")}
-              onChange={(e) => setNote(e.target.value)}
-            />
-            <button type="button" className="btn sm sp-cta" disabled={busy || !effectiveDid} onClick={() => void doGrant()}>
-              {t("发放给居民")}
-            </button>
-          </div>
-        ) : null}
-      </div>
-    </article>
-  );
-}
-
-function RolesSection({
-  board,
-  closed,
-  canCreateBadge,
-  useName,
-  onOpenNewBadge,
-  grantBadge,
-  revokeBadge,
-  toast,
-  t,
-}: {
-  readonly board: SpacesBoard;
-  readonly closed: boolean;
-  readonly canCreateBadge: boolean;
-  readonly useName: SpacesProps["useName"];
-  readonly onOpenNewBadge: () => void;
-  readonly grantBadge: SpacesProps["grantBadge"];
-  readonly revokeBadge: SpacesProps["revokeBadge"];
-  readonly toast: SpacesProps["toast"];
-  readonly t: T;
-}): ReactNode {
-  const badges = board.cohorts?.badges ?? [];
-  return (
-    <section className="sp-sec" aria-label={t("身份管理")}>
-      <div className="sp-subbar">
-        <span className="sp-access-hint">{t("用于录音室、工坊等空间的直接预订凭证与空间主理分工")}</span>
-        {!closed && canCreateBadge ? (
-          <button type="button" className="btn" onClick={onOpenNewBadge}>
-            {t("新建身份")}
-          </button>
-        ) : null}
-      </div>
-
-      {badges.length === 0 ? (
-        <EmptyState
-          title={t("暂无身份凭证")}
-          description={canCreateBadge && !closed ? t("例如创建「音频证」或「播客主理」，发放给完成培训的成员") : undefined}
-          action={
-            canCreateBadge && !closed ? (
-              <button type="button" className="btn sp-cta" onClick={onOpenNewBadge}>
-                {t("新建身份")}
-              </button>
-            ) : undefined
-          }
-        />
-      ) : (
-        <div className="sp-list">
-          {badges.map((b) => (
-            <BadgeCard
-              key={b.slug}
-              badge={b}
-              board={board}
-              closed={closed}
-              useName={useName}
-              grantBadge={grantBadge}
-              revokeBadge={revokeBadge}
-              toast={toast}
-              t={t}
-            />
-          ))}
-        </div>
-      )}
-    </section>
-  );
-}
-
 function BookSheet({
   board,
   initial,
@@ -1787,6 +1560,7 @@ function SpaceEditSheet({
   venueQrToken,
   readImage,
   copyText,
+  go,
   toast,
   t,
 }: {
@@ -1800,6 +1574,7 @@ function SpaceEditSheet({
   readonly venueQrToken: SpacesProps["venueQrToken"];
   readonly readImage: SpacesProps["readImage"];
   readonly copyText: SpacesProps["copyText"];
+  readonly go: SpacesProps["go"];
   readonly toast: SpacesProps["toast"];
   readonly t: T;
 }): ReactNode {
@@ -1841,6 +1616,7 @@ function SpaceEditSheet({
   const [screenForm, setScreenForm] = useState(edit?.screenForm ?? "");
 
   const [baseGroup, setBaseGroup] = useState<SimpleAccessGroup>(parsedSpec.baseGroup);
+  const [cohortRef, setCohortRef] = useState(parsedSpec.cohortRef ?? "");
   const [needAny, setNeedAny] = useState<readonly CohortAtomId[]>(parsedSpec.needAny);
   const [requireCheckin, setRequireCheckin] = useState(Boolean(edit?.graceMin && edit.graceMin > 0) || parsedSpec.pauseCooldown);
   const [stewardBadge, setStewardBadge] = useState(initialStewardBadge);
@@ -1953,6 +1729,7 @@ function SpaceEditSheet({
           baseGroup: isOpenWalkin ? "none" : baseGroup,
           needAny,
           pauseCooldown: requireCheckin,
+          ...(baseGroup === "cohort" && cohortRef ? { cohortRef } : {}),
         },
         ...(canManageCity ? { stewardBadge } : {}),
         screenForm: cleanScreen,
@@ -2210,17 +1987,40 @@ function SpaceEditSheet({
                     value={baseGroup}
                     onChange={(e) => {
                       const v = e.target.value;
-                      setBaseGroup(v === "member" || v === "resident" || v === "officer" ? v : "none");
+                      if (v === "cohort") {
+                        setBaseGroup("cohort");
+                        if (!cohortRef && board.cohorts?.cohortList?.[0]) {
+                          setCohortRef(board.cohorts.cohortList[0].slug);
+                        }
+                      } else {
+                        setBaseGroup(v === "member" || v === "resident" || v === "officer" ? v : "none");
+                      }
                     }}
                   >
                     <option value="member">{t("所有成员")}</option>
                     <option value="resident">{t("常驻居民")}</option>
                     <option value="officer">{t("协调与策展人")}</option>
+                    {(board.cohorts?.cohortList?.length ?? 0) > 0 || baseGroup === "cohort" ? (
+                      <option value="cohort">{t("按大使馆组合人群")}</option>
+                    ) : null}
                     <option value="none">{t("均需主理人确认")}</option>
                   </select>
                 </label>
 
-                {baseGroup !== "none" && credentialChoices.length > 0 ? (
+                {baseGroup === "cohort" && (board.cohorts?.cohortList?.length ?? 0) > 0 ? (
+                  <label className="sp-field" htmlFor={`${idPrefix}-cohort`}>
+                    <span>{t("选择组合人群")}</span>
+                    <select id={`${idPrefix}-cohort`} value={cohortRef} onChange={(e) => setCohortRef(e.target.value)}>
+                      {(board.cohorts?.cohortList ?? []).map((c) => (
+                        <option key={c.slug} value={c.slug}>
+                          {c.title}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : null}
+
+                {baseGroup !== "none" && baseGroup !== "cohort" && credentialChoices.length > 0 ? (
                   <div className="sp-field">
                     <span>{t("还需持有任一身份或纪念章（不选则不限）")}</span>
                     <div className="sp-slot-pills">
@@ -2289,6 +2089,19 @@ function SpaceEditSheet({
                 </select>
               </label>
             ) : null}
+
+            <div>
+              <button
+                type="button"
+                className="sp-link-btn"
+                onClick={() => {
+                  onClose();
+                  go(canManageCity ? "/embassy/roles" : "/role");
+                }}
+              >
+                {canManageCity ? t("前往大使馆管理身份组 →") : t("打开身份组管理 →")}
+              </button>
+            </div>
           </>
         )}
       </form>
@@ -2365,128 +2178,6 @@ function CheckinSheet({
             onChange={(e) => setToken(e.target.value)}
           />
         </label>
-      </form>
-    </Sheet>
-  );
-}
-
-function BadgeCreateSheet({
-  board,
-  onClose,
-  saveBadge,
-  toast,
-  t,
-}: {
-  readonly board: SpacesBoard;
-  readonly onClose: () => void;
-  readonly saveBadge: NonNullable<SpacesModel["saveBadge"]>;
-  readonly toast: SpacesProps["toast"];
-  readonly t: T;
-}): ReactNode {
-  const idPrefix = useId();
-  const [title, setTitle] = useState("");
-  const [slug, setSlug] = useState("");
-  const [about, setAbout] = useState("");
-  const [issuerBadge, setIssuerBadge] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  const submit = async (e: FormEvent): Promise<void> => {
-    e.preventDefault();
-    if (busy) return;
-    if (!title.trim()) {
-      setError(t("请填写身份名称"));
-      return;
-    }
-    setBusy(true);
-    setError("");
-    try {
-      await saveBadge({
-        ...(slug.trim() ? { slug: slug.trim() } : {}),
-        title,
-        about,
-        ...(issuerBadge ? { issuerBadge } : {}),
-      });
-      onClose();
-      toast(t("已创建身份"));
-    } catch (err) {
-      setError(errMsg(err));
-    }
-    setBusy(false);
-  };
-
-  return (
-    <Sheet
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-      title={t("新建身份")}
-      closeLabel={t("关闭")}
-      {...(error ? { error } : {})}
-      actions={
-        <>
-          <button type="button" className="btn" onClick={onClose}>
-            {t("取消")}
-          </button>
-          <button type="submit" form={`${idPrefix}-bdgform`} className="btn sp-cta" disabled={busy}>
-            {t("创建")}
-          </button>
-        </>
-      }
-    >
-      <form id={`${idPrefix}-bdgform`} className="sp-form" onSubmit={submit}>
-        <label className="sp-field" htmlFor={`${idPrefix}-btitle`}>
-          <span>{t("身份名称")}</span>
-          <input
-            id={`${idPrefix}-btitle`}
-            type="text"
-            value={title}
-            maxLength={BADGE_TITLE_MAX}
-            dir="auto"
-            placeholder={t("例如：音频证、播客主理")}
-            onChange={(e) => setTitle(e.target.value)}
-          />
-        </label>
-
-        <label className="sp-field" htmlFor={`${idPrefix}-bslug`}>
-          <span>{t("英文标识（选填）")}</span>
-          <input
-            id={`${idPrefix}-bslug`}
-            type="text"
-            value={slug}
-            maxLength={40}
-            placeholder="audio-cert"
-            onChange={(e) => setSlug(e.target.value)}
-          />
-        </label>
-
-        <label className="sp-field" htmlFor={`${idPrefix}-babout`}>
-          <span>{t("用途说明（选填）")}</span>
-          <input
-            id={`${idPrefix}-babout`}
-            type="text"
-            value={about}
-            maxLength={BADGE_ABOUT_MAX}
-            dir="auto"
-            placeholder={t("例如：完成调音台与话筒培训后可直接预订录音室")}
-            onChange={(e) => setAbout(e.target.value)}
-          />
-        </label>
-
-        {(board.cohorts?.badges.length ?? 0) > 0 ? (
-          <label className="sp-field" htmlFor={`${idPrefix}-bissuer`}>
-            <span>{t("谁可以发放")}</span>
-            <select id={`${idPrefix}-bissuer`} value={issuerBadge} onChange={(e) => setIssuerBadge(e.target.value)}>
-              <option value="">{t("协调与策展人")}</option>
-              {(board.cohorts?.badges ?? []).map((b) => (
-                <option key={b.slug} value={b.slug}>
-                  {t("协调与策展人，以及「{role}」持有者", { role: b.title })}
-                </option>
-              ))}
-            </select>
-          </label>
-        ) : null}
       </form>
     </Sheet>
   );

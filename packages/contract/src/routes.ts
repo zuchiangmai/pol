@@ -256,6 +256,7 @@ export const SHIPPED_APPS: ReadonlyMap<string, string> = new Map([
   ["podcast", "播客"],
   ["podcast-r2", "播客 R2 托管"],
   ["post", "发布"],
+  ["role", "身份组"],
   ["spaces", "空间"],
   ["zutalk", "ZuTalk"],
 ]);
@@ -280,6 +281,7 @@ export const V02_DEFAULTS: ReadonlySet<string> = new Set([
   "garden",
   "live",
   "plaza",
+  "role",
   "spaces",
 ]);
 

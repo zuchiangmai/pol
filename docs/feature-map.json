@@ -305,6 +305,18 @@
       "offlineReady": true
     },
     {
+      "id": "role",
+      "package": "@pol-market/role",
+      "route": "/role",
+      "title": "Role Groups",
+      "summary": "Issue city badges and compose reusable cohorts",
+      "category": "Tools",
+      "audience": ["resident"],
+      "defaultInstalled": true,
+      "bundledClient": true,
+      "offlineReady": true
+    },
+    {
       "id": "sola",
       "package": "@pol-market/sola",
       "route": "/sola",

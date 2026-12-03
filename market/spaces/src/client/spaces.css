@@ -334,7 +334,7 @@
   position: absolute;
   left: 10px;
   bottom: 10px;
-  max-width: calc(100% - 20px);
+  max-width: calc(100% - 62px);
   padding: 5px 11px;
   border-radius: var(--ui-radius-full);
   background: color-mix(in srgb, var(--ui-raised) 88%, transparent);

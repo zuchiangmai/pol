@@ -33,6 +33,7 @@ const GROUPS = (t: T): readonly Group[] => [
     items: [
       { key: "gate", icon: "gate", label: t("入城", { $ctx: "控制台的一区：申请、待领签证、邀请链接" }), tab: true },
       { key: "people", icon: "people", label: t("居民"), tab: true },
+      { key: "roles", icon: "badge", label: t("身份组", { $ctx: "大使馆的一区：专项身份与可组合人群" }) },
       { key: "grants", icon: "badge", label: t("授权", { $ctx: "控制台的一区：任命、卸任邀请人和策展人" }) },
       { key: "coords", icon: "seal", label: t("协调者") },
       { key: "council", icon: "motion", label: t("议案", { $ctx: "议事的一区：还在等票的任免、下架" }) },
@@ -237,6 +238,8 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
         <Invites desk={desk} />
       ) : nav === "apps" ? (
         <CityAppsPage t={t} renderSlot={renderSlot} />
+      ) : nav === "roles" ? (
+        <CityRolesPage t={t} renderSlot={renderSlot} />
       ) : nav === "people" ? (
         <People desk={desk} item={item} />
       ) : nav === "grants" ? (
@@ -475,6 +478,20 @@ function CityAppsPage({ t, renderSlot }: { readonly t: T; readonly renderSlot: E
       <div className="em-set">
         <div className="em-stack">
           <Card>{renderSlot("embassy.apps", APPS_OWNER)}</Card>
+        </div>
+      </div>
+    </>
+  );
+}
+
+const ROLES_OWNER = { sub: "roles" } as const;
+function CityRolesPage({ t, renderSlot }: { readonly t: T; readonly renderSlot: EmbassyProps["renderSlot"] }): ReactNode {
+  return (
+    <>
+      <Head title={t("身份组", { $ctx: "大使馆的一区：专项身份与可组合人群" })} />
+      <div className="em-set">
+        <div className="em-stack">
+          <Card>{renderSlot("embassy.roles", ROLES_OWNER)}</Card>
         </div>
       </div>
     </>

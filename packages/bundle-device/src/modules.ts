@@ -20,6 +20,7 @@ export const marketObjectModules = {
   "@pol-market/podcast": () => import("@pol-market/podcast"),
   "@pol-market/podcast-r2": () => import("@pol-market/podcast-r2"),
   "@pol-market/post": () => import("@pol-market/post"),
+  "@pol-market/role": () => import("@pol-market/role"),
   "@pol-market/sola": () => import("@pol-market/sola"),
   "@pol-market/spaces": () => import("@pol-market/spaces"),
   "@pol-market/zutalk": () => import("@pol-market/zutalk"),

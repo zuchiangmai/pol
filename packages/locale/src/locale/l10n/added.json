@@ -3751,6 +3751,11 @@
     {
       "s": "仅协调者可移除自定义端点",
       "en": "Only coordinators can remove custom endpoints"
+    },
+    {
+      "s": "身份组",
+      "ctx": "大使馆的一区：专项身份与可组合人群",
+      "en": "Role Groups"
     }
   ],
   "health": [
@@ -14966,6 +14971,22 @@
     {
       "s": "图片过大，请控制在 4 MB 以内",
       "en": "Choose an image under 4 MB."
+    },
+    {
+      "s": "按大使馆组合人群",
+      "en": "By Embassy cohort"
+    },
+    {
+      "s": "选择组合人群",
+      "en": "Choose cohort"
+    },
+    {
+      "s": "前往大使馆管理身份组 →",
+      "en": "Manage role groups in Embassy →"
+    },
+    {
+      "s": "打开身份组管理 →",
+      "en": "Open role groups →"
     }
   ],
   "plaza": [
@@ -19012,6 +19033,322 @@
       "s": "数据舱",
       "ctx": "manifest.name",
       "en": "Vault"
+    }
+  ],
+  "role": [
+    {
+      "s": "身份组",
+      "ctx": "manifest.name",
+      "en": "Role Groups"
+    },
+    {
+      "s": "发放城邦专项身份并自由组合可复用人群",
+      "ctx": "manifest.about",
+      "en": "Issue city badges and compose reusable cohorts"
+    },
+    {
+      "s": "身份组",
+      "en": "Role Groups"
+    },
+    {
+      "s": "全部成员",
+      "en": "All members"
+    },
+    {
+      "s": "常驻居民",
+      "en": "Residents"
+    },
+    {
+      "s": "建设者",
+      "en": "Builders"
+    },
+    {
+      "s": "近期未按时签到",
+      "en": "Recent no-show cooldown"
+    },
+    {
+      "s": "协调者与策展人",
+      "en": "Coordinators & Curators"
+    },
+    {
+      "s": "指定身份组",
+      "en": "Designated role group"
+    },
+    {
+      "s": "已发放",
+      "en": "Granted"
+    },
+    {
+      "s": "已移除",
+      "en": "Removed"
+    },
+    {
+      "s": "{n} 人持有",
+      "en": "{n, plural, one {# holder} other {# holders}}"
+    },
+    {
+      "s": "编辑",
+      "en": "Edit"
+    },
+    {
+      "s": "发证人",
+      "en": "Issuers"
+    },
+    {
+      "s": "移除",
+      "en": "Remove"
+    },
+    {
+      "s": "暂未发放给任何成员",
+      "en": "Not granted to anyone yet"
+    },
+    {
+      "s": "选择居民",
+      "en": "Select resident"
+    },
+    {
+      "s": "备注（选填）",
+      "en": "Note (optional)"
+    },
+    {
+      "s": "发放给居民",
+      "en": "Grant to resident"
+    },
+    {
+      "s": "命中 {n} 人",
+      "en": "{n, plural, one {# match} other {# matches}}"
+    },
+    {
+      "s": "且",
+      "en": "AND"
+    },
+    {
+      "s": "任一",
+      "en": "ANY"
+    },
+    {
+      "s": "排除",
+      "en": "EXCLUDE"
+    },
+    {
+      "s": "收起",
+      "en": "Collapse"
+    },
+    {
+      "s": "还有 {n} 人",
+      "en": "+{n} more"
+    },
+    {
+      "s": "当前没有符合条件的居民",
+      "en": "No residents match yet"
+    },
+    {
+      "s": "请填写身份名称",
+      "en": "Please enter a badge title"
+    },
+    {
+      "s": "已更新",
+      "en": "Updated"
+    },
+    {
+      "s": "已创建身份",
+      "en": "Badge created"
+    },
+    {
+      "s": "已删除",
+      "en": "Deleted"
+    },
+    {
+      "s": "编辑专项身份",
+      "en": "Edit badge"
+    },
+    {
+      "s": "新建专项身份",
+      "en": "New badge"
+    },
+    {
+      "s": "确认删除",
+      "en": "Confirm delete"
+    },
+    {
+      "s": "删除",
+      "en": "Delete"
+    },
+    {
+      "s": "取消",
+      "en": "Cancel"
+    },
+    {
+      "s": "创建",
+      "en": "Create"
+    },
+    {
+      "s": "身份名称",
+      "en": "Badge name"
+    },
+    {
+      "s": "例如：音频证、播客主理、驻地艺术家",
+      "en": "e.g., Audio Pass, Podcast Steward, Artist"
+    },
+    {
+      "s": "用途说明（选填）",
+      "en": "Description (optional)"
+    },
+    {
+      "s": "例如：完成录音室设备培训后发放",
+      "en": "e.g., Granted after studio equipment orientation"
+    },
+    {
+      "s": "谁可以发放此身份",
+      "en": "Who can issue this badge"
+    },
+    {
+      "s": "默认：协调者与策展人",
+      "en": "Default: Coordinators & Curators"
+    },
+    {
+      "s": "委托给「{title}」持有人",
+      "en": "Delegate to \"{title}\" holders"
+    },
+    {
+      "s": "人群",
+      "en": "Cohort"
+    },
+    {
+      "s": "请填写组合人群名称",
+      "en": "Please enter a cohort name"
+    },
+    {
+      "s": "请至少选择一个身份条件",
+      "en": "Please select at least one condition"
+    },
+    {
+      "s": "已创建组合人群",
+      "en": "Cohort created"
+    },
+    {
+      "s": "编辑组合人群",
+      "en": "Edit cohort"
+    },
+    {
+      "s": "新建组合人群",
+      "en": "New cohort"
+    },
+    {
+      "s": "人群名称",
+      "en": "Cohort name"
+    },
+    {
+      "s": "例如：认证播客创作者、活跃居民",
+      "en": "e.g., Verified Podcasters, Active Residents"
+    },
+    {
+      "s": "说明（选填）",
+      "en": "Description (optional)"
+    },
+    {
+      "s": "供空间、播客与活动直接选用",
+      "en": "Reusable across Spaces, Podcast, and Events"
+    },
+    {
+      "s": "基础范围",
+      "en": "Base audience"
+    },
+    {
+      "s": "不限（按下方条件自由组合）",
+      "en": "Any (compose from conditions below)"
+    },
+    {
+      "s": "必须同时满足（且）",
+      "en": "Must match all (AND)"
+    },
+    {
+      "s": "满足任一即可（或）",
+      "en": "Match any of (OR)"
+    },
+    {
+      "s": "排除以下人群（不包含）",
+      "en": "Exclude (NOT)"
+    },
+    {
+      "s": "实时预览",
+      "en": "Live preview"
+    },
+    {
+      "s": "当前条件未命中任何居民",
+      "en": "No residents match current rules"
+    },
+    {
+      "s": "专项身份",
+      "en": "Badges"
+    },
+    {
+      "s": "组合人群",
+      "en": "Cohorts"
+    },
+    {
+      "s": "新建身份",
+      "en": "New badge"
+    },
+    {
+      "s": "新建组合",
+      "en": "New cohort"
+    },
+    {
+      "s": "暂无专项身份",
+      "en": "No badges yet"
+    },
+    {
+      "s": "创建如「音频证」「播客主理」等身份，供空间、播客和活动共用",
+      "en": "Create badges like Audio Pass or Podcast Steward for Spaces, Podcast, and Events"
+    },
+    {
+      "s": "暂无组合人群",
+      "en": "No cohorts yet"
+    },
+    {
+      "s": "用「且 / 或 / 排除」自由组合居民职务、专项身份与纪念章，供各应用直接选用",
+      "en": "Compose resident roles, badges, and POAPs with AND / OR / EXCLUDE rules"
+    },
+    {
+      "s": "当前没有所在的城",
+      "en": "Not currently in a city."
+    },
+    {
+      "s": "这座城已关闭，不能更改身份组",
+      "en": "This city has closed; role groups can no longer be changed."
+    },
+    {
+      "s": "只有城邦协调者或策展人可以管理身份定义",
+      "en": "Only city coordinators or curators can manage badge definitions."
+    },
+    {
+      "s": "只有城邦协调者或策展人可以删除身份定义",
+      "en": "Only city coordinators or curators can delete badge definitions."
+    },
+    {
+      "s": "未找到该身份",
+      "en": "Badge not found."
+    },
+    {
+      "s": "你没有发放该身份的权限",
+      "en": "You don’t have permission to issue this badge."
+    },
+    {
+      "s": "请选择要发放的居民",
+      "en": "Please select a resident to grant this badge to."
+    },
+    {
+      "s": "你没有撤销该身份的权限",
+      "en": "You don’t have permission to revoke this badge."
+    },
+    {
+      "s": "只有城邦协调者或策展人可以管理组合人群",
+      "en": "Only city coordinators or curators can manage cohorts."
+    },
+    {
+      "s": "只有城邦协调者或策展人可以删除组合人群",
+      "en": "Only city coordinators or curators can delete cohorts."
     }
   ]
 }
