@@ -71,3 +71,8 @@ describe("judging NVIDIA's verdict", () => {
     expect(checks.some((c) => c.status === "fail")).toBe(true);
   });
 });
+
+it("asks NVIDIA through the backend this page uses", async () => {
+  const { HEALTH_BACKEND } = await import("@pol/health-kit/backend");
+  expect(PHALA.nrasProxy).toBe(`${HEALTH_BACKEND}/h/1/nras/gpu`);
+});
