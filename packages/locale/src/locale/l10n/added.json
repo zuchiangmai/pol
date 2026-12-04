@@ -249,9 +249,6 @@
       "s": "Page turns saved."
     },
     {
-      "s": "Playback progress by slide"
-    },
-    {
       "s": "Reading mode"
     },
     {
@@ -283,9 +280,6 @@
     },
     {
       "s": "Saving…"
-    },
-    {
-      "s": "{n, plural, one {# slide collapsed} other {# slides collapsed}}"
     },
     {
       "s": "Composing…"

@@ -78,6 +78,9 @@ const TrBody = s.object({
 export type TrRecord = Infer<typeof TrBody>;
 export const Translations = record("arc/tr", TrBody);
 
-export const Prefs = local("arc/pref", s.object({ space: s.optional(s.oneOf("me", "city")), tidy: s.optional(s.boolean()) }));
+export const Prefs = local(
+  "arc/pref",
+  s.object({ space: s.optional(s.oneOf("me", "city")), tidy: s.optional(s.boolean()), tr: s.optional(s.string(35)) }),
+);
 
 export const Comments = record("arc/comment", s.object({ item: s.string(600), text: s.text(2000) }));

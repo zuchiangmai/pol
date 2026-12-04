@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 
+import { cell } from "@pol/app-kit";
 import { applyLanguages, appWords } from "@pol/locale/words";
+import { hookOf } from "@pol/ui/testing";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
@@ -8,7 +10,9 @@ import { type AddApi, AddSheet } from "../src/client/add.tsx";
 import { DeckRead, TranslateBar } from "../src/client/deck.tsx";
 import { SpacePage } from "../src/client/space.tsx";
 import type { ArchiveStoreProps } from "../src/client/store.ts";
-import type { Archive, ArcTape, Block, Chan } from "../src/model.ts";
+import type { Archive, ArchivePref, ArcTape, Block, Chan } from "../src/model.ts";
+
+const prefOf = (pref: ArchivePref = {}) => ({ usePref: hookOf(cell(pref)), setPref: vi.fn(async () => undefined) });
 
 let root: Root | null = null;
 const t = appWords("archive");
@@ -148,9 +152,10 @@ const WORLD: Archive = {
   cards: false,
 };
 
-test("DeckRead renders synchronized slide sections, switches AI translation language, and saves edited flips", async () => {
+test("DeckRead opens on the translation in the reader's interface language, remembers a switch to the original, and saves edited flips", async () => {
   const saveFlips = vi.fn(async () => undefined);
   const translateTake = vi.fn(async () => ({ done: 2, total: 2 }));
+  const pref = prefOf();
   const box = mount(
     <DeckRead
       b={DECK_BLOCK}
@@ -168,6 +173,7 @@ test("DeckRead renders synchronized slide sections, switches AI translation lang
         saveFlips,
         translateTake,
         at: () => 0,
+        ...pref,
       }}
       toast={vi.fn()}
       useFile={() => "blob:mock"}
@@ -177,19 +183,20 @@ test("DeckRead renders synchronized slide sections, switches AI translation lang
   );
   await act(async () => {});
   expect(box.querySelectorAll(".ar-dk-sec")).toHaveLength(2);
-  expect(box.textContent).toContain("Prediction markets are epistemic engines.");
+  expect(box.textContent).toContain("预测市场是认知引擎。");
+  expect(box.textContent).not.toContain("Prediction markets are epistemic engines.");
 
   const langTrigger = box.querySelector(".ar-lang-btn") as HTMLButtonElement;
   expect(langTrigger).toBeTruthy();
   await act(async () => {
     langTrigger.click();
   });
-  const zhBtn = [...document.body.querySelectorAll(".ar-lang-opt")].find((b) => b.getAttribute("lang") === "zh-Hans");
-  expect(zhBtn).toBeTruthy();
+  const original = [...document.body.querySelectorAll(".ar-lang-opt")].find((b) => !b.hasAttribute("lang"));
   await act(async () => {
-    (zhBtn as HTMLButtonElement).click();
+    (original as HTMLButtonElement).click();
   });
-  expect(box.textContent).toContain("预测市场是认知引擎。");
+  expect(box.textContent).toContain("Prediction markets are epistemic engines.");
+  expect(pref.setPref).toHaveBeenCalledWith("tr", "");
 
   const editBtn = box.querySelector('button[aria-label="调整翻页"]') as HTMLButtonElement;
   expect(editBtn).toBeTruthy();
@@ -221,7 +228,7 @@ test("DeckRead with its file not yet on this device reads the transcript without
     return STAND_IN_DECK;
   });
   const missing = vi.fn(async () => !arrived);
-  const face = { openDeck, missing, at: () => 0 };
+  const face = { openDeck, missing, at: () => 0, ...prefOf({ tr: "" }) };
   const render = (): React.ReactNode => (
     <DeckRead
       b={DECK_BLOCK}
@@ -260,6 +267,7 @@ test("DeckRead with a file on this device that will not parse says so and shows 
         },
         missing: async () => false,
         at: () => 0,
+        ...prefOf({ tr: "" }),
       }}
       toast={vi.fn()}
       useFile={() => "blob:here"}
@@ -269,7 +277,10 @@ test("DeckRead with a file on this device that will not parse says so and shows 
   );
   await act(async () => {});
   expect(box.querySelector(".ar-fill-why")?.textContent).toBe(t("Can’t preview this file."));
+  expect(box.querySelectorAll(".ar-fill-why")).toHaveLength(1);
   expect(box.querySelectorAll(".mock-slide")).toHaveLength(0);
+  expect(box.querySelector(".ar-dk-pin")).toBeNull();
+  expect(box.querySelector(".ar-dk-stage")?.classList.contains("bare")).toBe(true);
   expect(box.textContent).toContain("Prediction markets are epistemic engines.");
 });
 
@@ -278,7 +289,7 @@ test("DeckRead keeps one slide beside the text, turns it with playback, lets a r
     <DeckRead
       b={DECK_BLOCK}
       w={WORLD}
-      face={{ openDeck: async () => STAND_IN_DECK, at: () => 0 }}
+      face={{ openDeck: async () => STAND_IN_DECK, at: () => 0, ...prefOf({ tr: "" }) }}
       toast={vi.fn()}
       useFile={() => "blob:mock"}
       Slide={({ label }) => <div className="mock-slide">{label}</div>}
@@ -321,6 +332,99 @@ test("DeckRead keeps one slide beside the text, turns it with playback, lets a r
   expect(reader.classList.contains("full")).toBe(false);
 });
 
+const readDeck = (deck = STAND_IN_DECK): HTMLElement =>
+  mount(
+    <DeckRead
+      b={DECK_BLOCK}
+      w={WORLD}
+      face={{ openDeck: async () => deck, at: () => 0, ...prefOf({ tr: "" }) }}
+      toast={vi.fn()}
+      useFile={() => "blob:mock"}
+      Slide={({ label }) => <div className="mock-slide">{label}</div>}
+      t={t}
+    />,
+  );
+
+test("each transcript sentence is a link to its moment in running text: a click seeks, a click that ends a selection or carries a modifier key does not", async () => {
+  const box = readDeck();
+  await act(async () => {});
+  const [first, second] = [...box.querySelectorAll<HTMLElement>(".ar-dk-sent")];
+  expect([first?.tagName, second?.tagName]).toEqual(["A", "A"]);
+  expect([first?.getAttribute("href"), second?.getAttribute("href")]).toEqual(["?t=0", "?t=45"]);
+
+  const leftToBrowser: boolean[] = [];
+  const watch = (e: Event): void => {
+    leftToBrowser.push(!e.defaultPrevented);
+    e.preventDefault();
+  };
+  document.addEventListener("click", watch);
+  try {
+    await act(async () => {
+      second?.click();
+    });
+    expect(second?.classList.contains("now")).toBe(true);
+
+    window.getSelection()?.selectAllChildren(first as HTMLElement);
+    await act(async () => {
+      first?.click();
+    });
+    expect(first?.classList.contains("now")).toBe(false);
+    window.getSelection()?.removeAllRanges();
+
+    await act(async () => {
+      first?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true }));
+    });
+    expect(first?.classList.contains("now")).toBe(false);
+    expect(leftToBrowser).toEqual([false, false, true]);
+  } finally {
+    document.removeEventListener("click", watch);
+  }
+});
+
+test("the progress bar is a slider that marks where each slide starts and seeks by dragging and by keys", async () => {
+  const box = readDeck();
+  await act(async () => {});
+  const range = box.querySelector("input.ar-dk-range") as HTMLInputElement;
+  expect(range.type).toBe("range");
+  expect(range.getAttribute("aria-label")).toBe(t("Playback position"));
+  expect(range.max).toBe("120000");
+  expect([...box.querySelectorAll<HTMLElement>(".ar-dk-track b")].map((b) => b.style.left)).toEqual(["37.5%"]);
+  const pinned = (): string[] => [...box.querySelectorAll(".ar-dk-pin .mock-slide")].map((el) => el.textContent ?? "");
+  const shown = (): string | null | undefined => box.querySelector(".ar-time b")?.textContent;
+
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(range, "50000");
+    range.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(shown()).toBe("0:50");
+  expect(pinned()).toEqual([t("Page {n}", { n: 2 })]);
+
+  const press = (key: string): Promise<void> =>
+    act(async () => {
+      range.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    });
+  await press("PageUp");
+  expect(shown()).toBe("0:45");
+  await press("PageUp");
+  expect(shown()).toBe("0:00");
+  expect(pinned()).toEqual([t("Page {n}", { n: 1 })]);
+  await press("ArrowRight");
+  expect(shown()).toBe("0:05");
+  await press("PageDown");
+  expect(shown()).toBe("0:45");
+  expect(range.value).toBe("45000");
+  expect(box.querySelector(".ar-dk-jump")).toBeNull();
+});
+
+test("slides not shown during the talk are listed flat under a plain heading, with nothing to unfold", async () => {
+  const box = readDeck({ ...STAND_IN_DECK, count: 3 });
+  await act(async () => {});
+  const rest = box.querySelector(".ar-dk-rest") as HTMLElement;
+  expect(rest.querySelector("h3")?.textContent).toBe(t("{n, plural, one {# slide} other {# slides}} not shown during the talk", { n: 1 }));
+  expect([...rest.querySelectorAll(".mock-slide")].map((el) => el.textContent)).toEqual([t("Page {n}", { n: 3 })]);
+  expect(box.querySelector("details, summary")).toBeNull();
+});
+
 const buttonNamed = (text: string): HTMLButtonElement | undefined =>
   [...document.body.querySelectorAll("button")].find((x) => x.textContent?.trim() === text);
 
@@ -343,6 +447,7 @@ test("the language menu lists the languages kept, and heads the ones the city's 
   });
   const list = document.body.querySelector(".ar-lang-list")?.textContent ?? "";
   expect(list).toContain("简体中文");
+  expect(document.body.querySelector('.ar-lang-opt[lang="zh-Hans"]')?.textContent).toBe("简体中文");
   expect(document.body.querySelector(".ar-lang-ai-h")?.textContent).toBe("翻译为");
   const chips = [...document.body.querySelectorAll(".ar-lang-chip")].map((x) => x.getAttribute("lang"));
   expect(chips).not.toContain("zh-Hans");
@@ -470,6 +575,7 @@ test("a translated line whose sentence changed shows the original dimmed, and no
           close: () => undefined,
         }),
         at: () => 0,
+        ...prefOf(),
       }}
       toast={vi.fn()}
       useFile={() => "blob:mock"}
@@ -686,6 +792,7 @@ test("DeckRead downloads slides, translated transcript, and recording, and toggl
         saveRecording,
         online: () => true,
         at: () => 0,
+        ...prefOf(),
       }}
       toast={vi.fn()}
       useFile={() => "blob:mock"}
@@ -709,7 +816,7 @@ test("DeckRead downloads slides, translated transcript, and recording, and toggl
     (textDl as HTMLButtonElement).click();
   });
   expect(saveText).toHaveBeenCalledTimes(1);
-  expect(saveText.mock.calls[0]?.[0]).toContain("Prediction markets are epistemic engines.");
+  expect(saveText.mock.calls[0]?.[0]).toContain("预测市场是认知引擎。");
 
   await act(async () => {
     dlBtn.click();
@@ -743,5 +850,6 @@ test("DeckRead downloads slides, translated transcript, and recording, and toggl
   });
   expect(box.textContent).toContain("预测市场是信息金融底座");
   expect(box.textContent).toContain("让观点在真实约束下收敛。");
-  expect(box.textContent).toContain("已折叠 1 页");
+  expect(box.querySelector("details")).toBeNull();
+  expect([...box.querySelectorAll(".ar-art-fold .mock-slide")].map((el) => el.textContent)).toEqual([t("Page {n}", { n: 1 })]);
 });

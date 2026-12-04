@@ -1,4 +1,4 @@
-import { stillTranslates } from "@pol/app-kit";
+import { stillTranslates, translationLang } from "@pol/app-kit";
 import type { ArcFlip, ArcFlipSet, ArcTape, ArcTapeSeg } from "../../model.ts";
 import { clock, speaker } from "./tape.ts";
 
@@ -125,6 +125,17 @@ export function paragraphs(segs: readonly ArcTapeSeg[], idx: readonly number[], 
     end = Math.max(end, s.t + (s.d || 0));
   }
   return out;
+}
+
+/**
+ * The transcript language a reader opens on: the one last chosen on this device ("" for the original) when this
+ * transcript has it, else the reader's own language when the transcript is kept in it, else the original ("").
+ */
+export function firstLang(kept: ReadonlyMap<string, unknown>, chosen: string | undefined, mine: string): string {
+  if (chosen === "") return "";
+  if (chosen !== undefined && kept.has(translationLang(chosen))) return translationLang(chosen);
+  const own = translationLang(mine);
+  return kept.has(own) ? own : "";
 }
 
 /**
