@@ -62,6 +62,7 @@ import {
   holderOf,
   isIsoVideoBytes,
   isQuickTimeBytes,
+  markBroken,
   memorySocialIdempotencyStore,
   PendingAuthTable,
   pendingFile,
@@ -367,13 +368,14 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
   };
 
   const using = async <T>(holder: string, cred: SocialCred, work: (save: SaveCredFn) => Promise<T>): Promise<T> => {
+    let tried = cred;
     try {
-      return await work((next) => creds.write(platform, holder, next));
+      return await work((next) => {
+        tried = next;
+        creds.write(platform, holder, next);
+      });
     } catch (err) {
-      if (signInGone(err)) {
-        const held = creds.read(platform, holder, cred.account.id) ?? cred;
-        creds.write(platform, holder, { ...held, broken: true });
-      }
+      if (signInGone(err)) markBroken(creds, platform, holder, tried);
       throw err;
     }
   };
@@ -887,7 +889,7 @@ export function startSocialScheduler(opts: {
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message.slice(0, 180) : "publish failed";
-      if (signInGone(err)) opts.creds.write(job.platform, holder, { ...cred, broken: true });
+      if (signInGone(err)) markBroken(opts.creds, job.platform, holder, cred);
       if (err instanceof PartialPublish) {
         if (reserved) gate.allowance.giveBack(job.posts.length - err.items.length, ...takers);
         const firstUrl = err.items[0]?.url;
