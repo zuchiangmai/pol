@@ -8,6 +8,7 @@ import {
   type PendingAuthTable,
   type SocialAccount,
   type SocialCred,
+  type SocialMediaIn,
   type SocialPostIn,
 } from "./store.ts";
 
@@ -90,6 +91,8 @@ export interface AdapterEnv {
   readonly insConfigId?: string | undefined;
   readonly fbAppId?: string | undefined;
   readonly fbAppSecret?: string | undefined;
+  readonly threadsAppId?: string | undefined;
+  readonly threadsAppSecret?: string | undefined;
   readonly neynarApiKey?: string | undefined;
   readonly bskyDefaultPds: string;
   readonly farcasterHub: string;
@@ -1804,6 +1807,261 @@ export function fbAdapter(env: AdapterEnv): SocialAdapter {
         if (str(info?.permalink_url)) url = str(info?.permalink_url);
       } catch {}
       return { id, url };
+    },
+  };
+}
+
+/** Longest Threads post text, in characters. */
+export const THREADS_TEXT_LIMIT = 500;
+const THREADS_CAROUSEL_MAX = 10;
+
+export function threadsAdapter(env: AdapterEnv): SocialAdapter {
+  const P = "Threads";
+  const host = "https://graph.threads.net";
+  const graph = `${host}/v1.0`;
+  const pollDelay = env.pollDelayMs ?? 1_500;
+  const keysOf = (): { readonly appId: string; readonly appSecret: string } | undefined => {
+    const appId = env.threadsAppId?.trim();
+    const appSecret = env.threadsAppSecret?.trim();
+    return appId && appSecret ? { appId, appSecret } : undefined;
+  };
+
+  const call = async (method: "GET" | "POST" | "DELETE", url: string, params: Record<string, string>): Promise<unknown> => {
+    const q = new URLSearchParams(params);
+    const res = await timedFetch(
+      P,
+      env.fetcher,
+      method === "POST" ? url : `${url}?${q}`,
+      {
+        method,
+        headers: { accept: "application/json", ...(method === "POST" ? { "content-type": "application/x-www-form-urlencoded" } : {}) },
+        ...(method === "POST" ? { body: q.toString() } : {}),
+      },
+      env.timeoutMs,
+    );
+    return socialJson(P, res, env.now());
+  };
+
+  const profileCred = async (token: string, expiresAt: number | undefined, fallbackHandle = ""): Promise<SocialCred> => {
+    const me = asObject(await call("GET", `${graph}/me`, { fields: "id,username,name,threads_profile_picture_url", access_token: token }));
+    const id = str(me?.id);
+    const handle = str(me?.username) || fallbackHandle;
+    if (!id || !handle) throw new ProviderError(P, 502, "missing Threads profile");
+    const avatar = str(me?.threads_profile_picture_url);
+    return {
+      token,
+      ...(expiresAt !== undefined ? { expiresAt } : {}),
+      account: { id, handle, name: str(me?.name) || handle, ...(avatar ? { avatar } : {}) },
+      at: env.now(),
+      broken: false,
+    };
+  };
+
+  const ensureFresh = async (cred: SocialCred, saveCred?: SaveCredFn): Promise<SocialCred> => {
+    if (cred.expiresAt === undefined || cred.expiresAt - env.now() > 7 * 86_400_000) return cred;
+    try {
+      const j = asObject(await call("GET", `${host}/refresh_access_token`, { grant_type: "th_refresh_token", access_token: cred.token }));
+      const token = str(j?.access_token);
+      if (!token) return cred;
+      const expiresSec = Number(j?.expires_in) || 5_184_000;
+      const next: SocialCred = { ...cred, token, expiresAt: env.now() + expiresSec * 1000, at: env.now(), broken: false };
+      saveCred?.(next);
+      return next;
+    } catch {
+      return cred;
+    }
+  };
+
+  const waitReady = async (containerId: string, token: string, maxAttempts = 12): Promise<void> => {
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      const info = asObject(
+        await call("GET", `${graph}/${encodeURIComponent(containerId)}`, { fields: "status,error_message", access_token: token }),
+      );
+      const status = str(info?.status).toUpperCase();
+      if (!status || status === "FINISHED" || status === "PUBLISHED") return;
+      if (status === "ERROR" || status === "EXPIRED") {
+        throw new SvcFailure("refused", `Threads media processing failed: ${str(info?.error_message) || status}`);
+      }
+      await pause(pollDelay);
+    }
+    throw new SvcFailure("busy", "Threads is still processing media; try again shortly");
+  };
+
+  const mediaUrlOf = (cid: string, ext: string): string =>
+    `${cleanUrl(env.publicOrigin)}/.well-known/pol-social/media/${encodeURIComponent(cid)}.${ext}`;
+
+  const imageOf = (m: SocialMediaIn): string => {
+    const bytes = env.readBlob(m.cid);
+    if (!bytes) throw new SvcFailure("bad", `missing media blob ${m.cid}`);
+    if (bytes.byteLength > MAX_SOCIAL_MEDIA_BYTES) throw new SvcFailure("big", "Threads image exceeds 5 MB limit");
+    return mediaUrlOf(m.cid, "jpg");
+  };
+
+  const itemOf = (m: SocialMediaIn): Record<string, string> => ({ media_type: "IMAGE", image_url: imageOf(m) });
+
+  const publishOne = async (cred: SocialCred, post: SocialPostIn, replyTo: string | undefined): Promise<PublishedOut> => {
+    const text = post.text.trim();
+    if ([...text].length > THREADS_TEXT_LIMIT) {
+      throw new SvcFailure("bad", `Threads posts are limited to ${THREADS_TEXT_LIMIT} characters`);
+    }
+    const media = post.media ?? [];
+    if (media.length > THREADS_CAROUSEL_MAX) {
+      throw new SvcFailure("bad", `Threads posts accept at most ${THREADS_CAROUSEL_MAX} images or videos`);
+    }
+    if (!text && media.length === 0) throw new SvcFailure("bad", "nothing to publish");
+    if (media.some((m) => isVideoMime(m.mime))) throw new SvcFailure("refused", "Threads video publishing is not supported yet");
+    const userPath = `${graph}/${encodeURIComponent(cred.account.id)}`;
+    const base: Record<string, string> = { access_token: cred.token, ...(replyTo ? { reply_to_id: replyTo } : {}) };
+    let params: Record<string, string>;
+    const first = media[0];
+    if (media.length > 1) {
+      const children: string[] = [];
+      for (const m of media) {
+        const child = asObject(
+          await call("POST", `${userPath}/threads`, { ...itemOf(m), is_carousel_item: "true", access_token: cred.token }),
+        );
+        const childId = str(child?.id);
+        if (!childId) throw new ProviderError(P, 502, "missing Threads carousel item id");
+        await waitReady(childId, cred.token);
+        children.push(childId);
+      }
+      params = { ...base, media_type: "CAROUSEL", children: children.join(","), ...(text ? { text } : {}) };
+    } else if (first) {
+      params = { ...base, ...itemOf(first), ...(text ? { text } : {}) };
+    } else {
+      params = { ...base, media_type: "TEXT", text };
+    }
+    const created = asObject(await call("POST", `${userPath}/threads`, params));
+    const containerId = str(created?.id);
+    if (!containerId) throw new ProviderError(P, 502, "missing Threads container id");
+    await waitReady(containerId, cred.token);
+    const published = asObject(await call("POST", `${userPath}/threads_publish`, { creation_id: containerId, access_token: cred.token }));
+    const id = str(published?.id);
+    if (!id) throw new ProviderError(P, 502, "missing Threads post id");
+    let url = `https://www.threads.net/@${cred.account.handle}`;
+    try {
+      const info = asObject(await call("GET", `${graph}/${encodeURIComponent(id)}`, { fields: "permalink", access_token: cred.token }));
+      if (str(info?.permalink)) url = str(info?.permalink);
+    } catch {}
+    return { id, url };
+  };
+
+  return {
+    platform: "threads",
+    get authKind() {
+      return keysOf() ? "oauth" : "password";
+    },
+    async startAuth(by, redirectUri, returnTo) {
+      const keys = keysOf();
+      if (!keys) return { kind: "password", url: "https://developers.facebook.com/apps/" };
+      const state = b64url(randomBytes(18));
+      const cb = callbackUri(env.publicOrigin, "threads", redirectUri);
+      const params = new URLSearchParams({
+        client_id: keys.appId,
+        redirect_uri: cb,
+        response_type: "code",
+        scope: "threads_basic,threads_content_publish,threads_read_replies,threads_manage_replies,threads_delete",
+        state,
+      });
+      const url = `https://threads.net/oauth/authorize?${params}`;
+      env.pending.put(state, { platform: "threads", by, verifier: "", redirectUri: cb, authUrl: url, ...(returnTo ? { returnTo } : {}) });
+      return { kind: "oauth", state, url };
+    },
+    async completeLogin(by, input) {
+      if (input.kind === "oauth") {
+        const keys = keysOf();
+        if (!keys || !input.code || !input.state) throw new SvcFailure("bad", "missing Threads OAuth code or state");
+        const held = env.pending.take(input.state, "threads", by);
+        if (!held) throw new SvcFailure("bad", "OAuth state expired; try signing in again");
+        const short = asObject(
+          await call("POST", `${host}/oauth/access_token`, {
+            client_id: keys.appId,
+            client_secret: keys.appSecret,
+            grant_type: "authorization_code",
+            redirect_uri: held.redirectUri,
+            code: input.code,
+          }),
+        );
+        const shortToken = str(short?.access_token);
+        if (!shortToken) throw new ProviderError(P, 502, "missing Threads short-lived token");
+        const long = asObject(
+          await call("GET", `${host}/access_token`, {
+            grant_type: "th_exchange_token",
+            client_secret: keys.appSecret,
+            access_token: shortToken,
+          }),
+        );
+        const token = str(long?.access_token) || shortToken;
+        const expiresSec = Number(long?.expires_in) || 5_184_000;
+        return profileCred(token, env.now() + expiresSec * 1000);
+      }
+      const token = (input.secret ?? "").trim();
+      if (!token) throw new SvcFailure("bad", "provide a Threads access token");
+      return profileCred(token, undefined, (input.handle ?? "").trim().replace(/^@/, ""));
+    },
+    async publish(cred, { posts, replyToId }, saveCred) {
+      if (posts.length === 0) throw new SvcFailure("bad", "nothing to publish");
+      const active = await ensureFresh(cred, saveCred);
+      const out: PublishedOut[] = [];
+      let parent = replyToId;
+      await inOrder(posts, out, async (post) => {
+        const sent = await publishOne(active, post, parent);
+        out.push(sent);
+        parent = sent.id;
+      });
+      return out;
+    },
+    async remove(cred, id, saveCred) {
+      const active = await ensureFresh(cred, saveCred);
+      await call("DELETE", `${graph}/${encodeURIComponent(id)}`, { access_token: active.token });
+    },
+    async replies(cred, { postId, limit = 20 }, saveCred) {
+      const active = await ensureFresh(cred, saveCred);
+      const fields = "id,text,username,timestamp,permalink";
+      let posts: { readonly id: string; readonly permalink: string }[];
+      if (postId) {
+        posts = [{ id: postId, permalink: "" }];
+      } else {
+        const own = asObject(
+          await call("GET", `${graph}/${encodeURIComponent(active.account.id)}/threads`, {
+            fields: "id,permalink",
+            limit: String(Math.min(10, Math.max(1, limit))),
+            access_token: active.token,
+          }),
+        );
+        posts = (asArray(own?.data) ?? []).flatMap((raw) => {
+          const p = asObject(raw);
+          const id = str(p?.id);
+          return id ? [{ id, permalink: str(p?.permalink) }] : [];
+        });
+      }
+      const out: ReplyItemOut[] = [];
+      for (const post of posts) {
+        const res = asObject(await call("GET", `${graph}/${encodeURIComponent(post.id)}/replies`, { fields, access_token: active.token }));
+        for (const raw of asArray(res?.data) ?? []) {
+          const r = asObject(raw);
+          const id = str(r?.id);
+          const username = str(r?.username);
+          if (!id || username === active.account.handle) continue;
+          const at = Date.parse(str(r?.timestamp));
+          const url = str(r?.permalink) || post.permalink;
+          out.push({
+            id,
+            postId: post.id,
+            authorName: username || "Threads",
+            authorHandle: username ? `@${username}` : "",
+            text: str(r?.text),
+            at: Number.isFinite(at) ? at : env.now(),
+            ...(url ? { url } : {}),
+          });
+        }
+      }
+      out.sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
+      return out.slice(0, limit);
+    },
+    async reply(cred, { replyToId, text }, saveCred) {
+      const active = await ensureFresh(cred, saveCred);
+      return publishOne(active, { text }, replyToId);
     },
   };
 }

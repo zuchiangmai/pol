@@ -344,13 +344,14 @@ test("role-based delegation tracks active role and revokes both RPC and schedule
     city: CITY,
     queue: s.queue,
     creds: s.creds,
-    adapters: { bsky: s.adapter, farcaster: s.adapter, x: s.adapter, ins: s.adapter, fb: s.adapter },
+    adapters: { bsky: s.adapter, farcaster: s.adapter, x: s.adapter, ins: s.adapter, fb: s.adapter, threads: s.adapter },
     allowances: {
       bsky: { allowance: s.allowance, perDay: 5, cityPerDay: 20 },
       farcaster: { allowance: s.allowance, perDay: 5, cityPerDay: 20 },
       x: { allowance: s.allowance, perDay: 5, cityPerDay: 20 },
       ins: { allowance: s.allowance, perDay: 5, cityPerDay: 20 },
       fb: { allowance: s.allowance, perDay: 5, cityPerDay: 20 },
+      threads: { allowance: s.allowance, perDay: 5, cityPerDay: 20 },
     },
     mayPost: (by, holder, platform, account) => {
       if (holder === by) return true;

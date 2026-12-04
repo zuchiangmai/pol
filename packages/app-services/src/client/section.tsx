@@ -41,9 +41,10 @@ const ORDER: Readonly<Record<string, number>> = {
   x: 11,
   ins: 12,
   fb: 13,
-  bsky: 14,
-  farcaster: 15,
-  live: 16,
+  threads: 14,
+  bsky: 15,
+  farcaster: 16,
+  live: 17,
 };
 
 const EXTRA_CATEGORY: Readonly<Record<string, string>> = {
@@ -51,6 +52,7 @@ const EXTRA_CATEGORY: Readonly<Record<string, string>> = {
   x: "channels",
   ins: "channels",
   fb: "channels",
+  threads: "channels",
   bsky: "channels",
   farcaster: "channels",
 };
@@ -77,6 +79,7 @@ const named = (name: string, t: T): string =>
     x: "X",
     ins: "Instagram",
     fb: "Facebook",
+    threads: "Threads",
     live: t("Live Anonymous Pass"),
   })[name] ??
   CAPABILITY_BY_ID.get(name)?.title ??
@@ -99,6 +102,7 @@ const describe = (name: string, t: T): string =>
     x: t("Connect X to post threads, schedule and reply"),
     ins: t("Connect an Instagram professional account to post carousels and manage comments"),
     fb: t("Connect a Facebook Page to post updates, schedule and manage comments"),
+    threads: t("Connect Threads to post threads, schedule and reply"),
     live: t("Issues blind-signed live session passes and relays anonymous opinions"),
   })[name] ??
   CAPABILITY_BY_ID.get(name)?.summary ??
@@ -710,7 +714,7 @@ function KeySheet({
 }
 
 function platformTitle(platform: SocialPlatform): string {
-  return { bsky: "Bluesky", farcaster: "Farcaster", x: "X", ins: "Instagram", fb: "Facebook" }[platform];
+  return { bsky: "Bluesky", farcaster: "Farcaster", x: "X", ins: "Instagram", fb: "Facebook", threads: "Threads" }[platform];
 }
 
 const PERSONAL_AI_PRESETS: readonly { readonly id: string; readonly label: string; readonly baseUrl: string; readonly model: string }[] = [

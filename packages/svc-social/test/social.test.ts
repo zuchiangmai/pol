@@ -20,6 +20,7 @@ import {
   PendingAuthTable,
   socialPlatformProvider,
   startSocialScheduler,
+  threadsAdapter,
   xAdapter,
 } from "../src/social.ts";
 
@@ -270,13 +271,21 @@ test("X OAuth PKCE exchange, daily resident quota cap, Instagram 4:5 carousel, a
     city: CITY,
     queue,
     creds,
-    adapters: { bsky: bskyAdapter(env), farcaster: fcAdapter, x: xAdapter(env), ins: insAdapter(env), fb: fbAdapter(env) },
+    adapters: {
+      bsky: bskyAdapter(env),
+      farcaster: fcAdapter,
+      x: xAdapter(env),
+      ins: insAdapter(env),
+      fb: fbAdapter(env),
+      threads: threadsAdapter(env),
+    },
     allowances: {
       bsky: { allowance: new Allowance(86_400_000), perDay: 20, cityPerDay: 200 },
       farcaster: { allowance: fcAllow, perDay: 20, cityPerDay: 200 },
       x: { allowance: xAllow, perDay: 20, cityPerDay: 200 },
       ins: { allowance: new Allowance(86_400_000), perDay: 20, cityPerDay: 200 },
       fb: { allowance: new Allowance(86_400_000), perDay: 20, cityPerDay: 200 },
+      threads: { allowance: new Allowance(86_400_000), perDay: 20, cityPerDay: 200 },
     },
     tickMs: 60_000,
     now: () => clock,
@@ -797,6 +806,181 @@ test("Facebook OAuth stores every authorized Page, stages multi-photo feed posts
   const auth2 = await fbProv.call("auth", { returnTo: "/post" }, { asker: ADA, to: CITY });
   await expect(
     fbProv.call("login", { kind: "oauth", code: "fb-code-empty", state: String(auth2.state) }, { asker: ADA, to: CITY }),
+  ).rejects.toMatchObject({ word: "refused" });
+});
+
+test("Threads OAuth swaps for a long-lived token, chains text and carousel posts as replies, filters own replies, and refuses video and long text", async () => {
+  const root = makeRoot();
+  const clock = 1_764_600_000_000;
+  const containers: Record<string, string>[] = [];
+  const published: string[] = [];
+  const deleted: string[] = [];
+  const exchanges: string[] = [];
+
+  const fakeFetch: typeof fetch = async (input, init) => {
+    const url = new URL(String(input));
+    const method = init?.method ?? "GET";
+    const form = method === "POST" ? new URLSearchParams(String(init?.body ?? "")) : url.searchParams;
+    if (url.pathname === "/oauth/access_token" && method === "POST") {
+      exchanges.push(`code:${form.get("code")}:${form.get("client_id")}:${form.get("redirect_uri")}`);
+      return jsonResponse({ access_token: "th-short", user_id: "th-1" });
+    }
+    if (url.pathname === "/access_token" && method === "GET") {
+      exchanges.push(`${form.get("grant_type")}:${form.get("access_token")}`);
+      return jsonResponse({ access_token: "th-long", token_type: "bearer", expires_in: 5_184_000 });
+    }
+    if (url.pathname === "/v1.0/me") {
+      expect(form.get("access_token")).toBe("th-long");
+      return jsonResponse({
+        id: "th-1",
+        username: "zuchiangmai",
+        name: "ZuChiangMai",
+        threads_profile_picture_url: "https://th.example/a.jpg",
+      });
+    }
+    if (url.pathname === "/v1.0/th-1/threads" && method === "POST") {
+      containers.push(Object.fromEntries(form.entries()));
+      return jsonResponse({ id: `ct-${containers.length}` });
+    }
+    if (url.pathname.startsWith("/v1.0/ct-") && method === "GET") {
+      return jsonResponse({ status: "FINISHED", id: url.pathname.slice(6) });
+    }
+    if (url.pathname === "/v1.0/th-1/threads_publish" && method === "POST") {
+      published.push(String(form.get("creation_id")));
+      return jsonResponse({ id: `tp-${published.length}` });
+    }
+    if (url.pathname.startsWith("/v1.0/tp-") && method === "GET" && form.get("fields") === "permalink") {
+      return jsonResponse({ permalink: `https://www.threads.net/@zuchiangmai/post/${url.pathname.slice(6)}` });
+    }
+    if (url.pathname === "/v1.0/th-1/threads" && method === "GET") {
+      return jsonResponse({ data: [{ id: "tp-1", permalink: "https://www.threads.net/@zuchiangmai/post/tp-1" }] });
+    }
+    if (url.pathname === "/v1.0/tp-1/replies" && method === "GET") {
+      return jsonResponse({
+        data: [
+          { id: "r-own", text: "Thanks all", username: "zuchiangmai", timestamp: "2026-11-25T10:00:00+0000" },
+          {
+            id: "r-visitor",
+            text: "See you at the meetup?",
+            username: "mina",
+            timestamp: "2026-11-25T10:05:00+0000",
+            permalink: "https://www.threads.net/@mina/post/r-visitor",
+          },
+        ],
+      });
+    }
+    if (url.pathname === "/v1.0/tp-1" && method === "DELETE") {
+      deleted.push("tp-1");
+      return jsonResponse({ success: true });
+    }
+    return jsonResponse({}, 404);
+  };
+
+  const media = fileSocialMedia(root, CITY);
+  const cid1 = media.put(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]), "image/jpeg", clock);
+  const cid2 = media.put(new Uint8Array([0xff, 0xd8, 0xff, 0xe1]), "image/jpeg", clock);
+  const env: AdapterEnv = {
+    fetcher: fakeFetch,
+    timeoutMs: 5_000,
+    publicOrigin: "https://polis.exe.xyz",
+    readBlob: (cid) => media.read(cid),
+    pending: new PendingAuthTable(() => clock),
+    now: () => clock,
+    pollDelayMs: 0,
+    threadsAppId: "th-app-1",
+    threadsAppSecret: "th-sec-1",
+    bskyDefaultPds: "https://bsky.social",
+    farcasterHub: "https://api.neynar.com",
+  };
+  const prov = socialPlatformProvider({
+    city: CITY,
+    description: descriptions.threads,
+    adapter: threadsAdapter(env),
+    creds: fileAccountCreds(root, CITY),
+    queue: fileQueueStore(root, CITY),
+    media,
+    allowance: new Allowance(86_400_000, () => clock),
+    perDay: 20,
+    cityPerDay: 200,
+    running: new Running(4),
+    is: (asker) => asker === ADA,
+    who: "resident",
+    now: () => clock,
+  });
+
+  const auth = await prov.call("auth", { returnTo: "/post" }, { asker: ADA, to: CITY });
+  expect(auth.kind).toBe("oauth");
+  const authUrl = new URL(String(auth.url));
+  expect(authUrl.origin).toBe("https://threads.net");
+  expect(authUrl.searchParams.get("client_id")).toBe("th-app-1");
+  expect(authUrl.searchParams.get("scope")).toContain("threads_content_publish");
+  await prov.call("login", { kind: "oauth", code: "th-code-1", state: String(auth.state) }, { asker: ADA, to: CITY });
+  expect(exchanges).toEqual([`code:th-code-1:th-app-1:${authUrl.searchParams.get("redirect_uri")}`, "th_exchange_token:th-short"]);
+
+  const state = await prov.call("state", {}, { asker: ADA, to: CITY });
+  expect(state.accounts).toEqual([
+    { id: "th-1", handle: "zuchiangmai", name: "ZuChiangMai", avatar: "https://th.example/a.jpg", owner: "me", broken: false },
+  ]);
+
+  const pub = await prov.call(
+    "publish",
+    {
+      account: "th-1",
+      posts: [
+        { text: "Opening note" },
+        {
+          text: "Two photos",
+          media: [
+            { cid: cid1, mime: "image/jpeg" },
+            { cid: cid2, mime: "image/jpeg" },
+          ],
+        },
+      ],
+    },
+    { asker: ADA, to: CITY },
+  );
+  expect(pub.items).toEqual([
+    { id: "tp-1", url: "https://www.threads.net/@zuchiangmai/post/tp-1" },
+    { id: "tp-2", url: "https://www.threads.net/@zuchiangmai/post/tp-2" },
+  ]);
+  const mediaUrl = (cid: string) => `https://polis.exe.xyz/.well-known/pol-social/media/${encodeURIComponent(cid)}.jpg`;
+  expect(containers).toEqual([
+    { access_token: "th-long", media_type: "TEXT", text: "Opening note" },
+    { media_type: "IMAGE", image_url: mediaUrl(cid1), is_carousel_item: "true", access_token: "th-long" },
+    { media_type: "IMAGE", image_url: mediaUrl(cid2), is_carousel_item: "true", access_token: "th-long" },
+    { access_token: "th-long", reply_to_id: "tp-1", media_type: "CAROUSEL", children: "ct-2,ct-3", text: "Two photos" },
+  ]);
+  expect(published).toEqual(["ct-1", "ct-4"]);
+
+  const repliesOut = await prov.call("replies", { account: "th-1", limit: 10 }, { asker: ADA, to: CITY });
+  expect(repliesOut.items).toEqual([
+    {
+      id: "r-visitor",
+      postId: "tp-1",
+      authorName: "mina",
+      authorHandle: "@mina",
+      text: "See you at the meetup?",
+      at: Date.parse("2026-11-25T10:05:00+0000"),
+      url: "https://www.threads.net/@mina/post/r-visitor",
+    },
+  ]);
+
+  const sent = await prov.call("reply", { account: "th-1", replyToId: "r-visitor", text: "Yes, 7pm." }, { asker: ADA, to: CITY });
+  expect(sent).toEqual({ id: "tp-3", url: "https://www.threads.net/@zuchiangmai/post/tp-3" });
+  expect(containers.at(-1)).toEqual({ access_token: "th-long", reply_to_id: "r-visitor", media_type: "TEXT", text: "Yes, 7pm." });
+
+  await prov.call("remove", { account: "th-1", id: "tp-1" }, { asker: ADA, to: CITY });
+  expect(deleted).toEqual(["tp-1"]);
+
+  await expect(
+    prov.call("publish", { account: "th-1", posts: [{ text: "x".repeat(501) }] }, { asker: ADA, to: CITY }),
+  ).rejects.toMatchObject({ word: "bad" });
+  await expect(
+    prov.call(
+      "publish",
+      { account: "th-1", posts: [{ text: "Clip", media: [{ cid: cid1, mime: "video/mp4" }] }] },
+      { asker: ADA, to: CITY },
+    ),
   ).rejects.toMatchObject({ word: "refused" });
 });
 

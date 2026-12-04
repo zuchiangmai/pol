@@ -47,7 +47,7 @@ export interface SourceCard {
   readonly keys: readonly SourceKey[];
 }
 
-/** Connection state of one of the five external social platforms (bsky, farcaster, x, ins, fb). */
+/** Connection state of one of the six external social platforms (bsky, farcaster, x, ins, fb, threads). */
 export interface SocialAccountState {
   readonly platform: SocialPlatform;
   readonly on: boolean;

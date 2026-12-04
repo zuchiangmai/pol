@@ -48,7 +48,7 @@ const SegmentLocal = s.object({
   media: s.array(MediaLocal, 10),
 });
 
-const PLATFORM = s.oneOf("bsky", "farcaster", "x", "ins", "fb");
+const PLATFORM = s.oneOf("bsky", "farcaster", "x", "ins", "fb", "threads");
 const OWNER = s.oneOf("me", "city", "delegated");
 
 const TargetLocal = s.object({
@@ -73,7 +73,7 @@ const OutcomeLocal = s.object({
 export const DraftSchema = s.object({
   id: s.string(64),
   segments: s.array(SegmentLocal, 25),
-  targets: s.array(s.oneOf("bsky", "farcaster", "x", "ins", "fb", "garden"), 6),
+  targets: s.array(s.oneOf("bsky", "farcaster", "x", "ins", "fb", "threads", "garden"), 7),
   to: s.optional(s.array(TargetLocal, 20)),
   outcomes: s.optional(s.array(OutcomeLocal, 20)),
   submitted: s.optional(s.boolean()),

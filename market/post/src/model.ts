@@ -7,8 +7,8 @@ export type { MaterialChannel, SocialGrantRole, SocialPlatform, TapeQuote };
 export type PostEntity = ResolvedSocialEntity;
 export type MaterialItem = ArchiveMaterialItem;
 
-/** Front-and-center platform priority: X, Instagram, and Facebook first, followed by Bluesky and Farcaster. */
-export const TARGETS = ["x", "ins", "fb", "bsky", "farcaster"] as const;
+/** Front-and-center platform priority: X, Instagram, Facebook and Threads first, followed by Bluesky and Farcaster. */
+export const TARGETS = ["x", "ins", "fb", "threads", "bsky", "farcaster"] as const;
 export type PostTarget = (typeof TARGETS)[number];
 
 export const INS_THEMES = ["paper", "noir", "sand", "emerald"] as const;

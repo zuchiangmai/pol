@@ -1,6 +1,6 @@
 import { type CallShape, type FieldShape, service } from "@pol/zu";
 
-export const SOCIAL_PLATFORMS = ["x", "ins", "fb", "bsky", "farcaster"] as const;
+export const SOCIAL_PLATFORMS = ["x", "ins", "fb", "threads", "bsky", "farcaster"] as const;
 export type SocialPlatform = (typeof SOCIAL_PLATFORMS)[number];
 
 /** Zu record type for sharing a bound social account with specific city members or office roles. */
@@ -316,7 +316,7 @@ const APP_KEY = {
   fields: {
     name: {
       type: "string",
-      doc: "clientId and clientSecret on x, appId and appSecret on ins and fb, apiKey (Neynar) on farcaster.",
+      doc: "clientId and clientSecret on x, appId and appSecret on ins, fb and threads, apiKey (Neynar) on farcaster.",
     },
     key: { type: "string", doc: "missing, or unknown: set, not tried by the host on its own." },
     from: { type: "string", doc: "city (set by a coordinator), host (the host's environment), or empty with none." },
@@ -545,5 +545,10 @@ export const x = socialService("x", "X (Twitter) thread publishing, scheduling, 
 export const ins = socialService("ins", "Instagram carousel and photo publishing, scheduling, and comment replies for a resident.");
 export const fb = socialService("fb", "Facebook Page post and photo publishing, scheduling, and comment replies for a resident.");
 
-export const descriptions = { bsky, farcaster, x, ins, fb } as const;
+export const threads = socialService(
+  "threads",
+  "Threads post, image and carousel publishing, scheduling, and reply management for a resident.",
+);
+
+export const descriptions = { bsky, farcaster, x, ins, fb, threads } as const;
 export type SocialDescription = (typeof descriptions)[SocialPlatform];

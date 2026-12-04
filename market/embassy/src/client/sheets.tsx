@@ -1034,7 +1034,7 @@ function SocialConnectSheet(s: SheetProps & { readonly initialPlatform?: SocialP
   const [err, setErr] = useState("");
 
   const title = SOCIAL_NAMES[platform];
-  const oauth = platform === "x" || platform === "ins" || platform === "fb";
+  const oauth = platform === "x" || platform === "ins" || platform === "fb" || platform === "threads";
   const appParts = s.state.apps?.[platform];
   const needsAppKey = oauth && appParts !== undefined && (appParts.length === 0 || !appParts.every((k) => k.set));
 

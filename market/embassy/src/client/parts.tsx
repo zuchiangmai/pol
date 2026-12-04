@@ -366,6 +366,7 @@ export function logText(t: T, names: Names, e: LogEntry): string {
           x: "X",
           ins: "Instagram",
           fb: "Facebook",
+          threads: "Threads",
           farcaster: "Farcaster",
         }[e.what ?? ""] ||
         (e.what ?? "");
@@ -449,17 +450,18 @@ export const KINDS = (t: T): readonly (readonly [string, string])[] => [
   ["server", t("Services and Keys", { $ctx: "Embassy section: AI, transcription services and their keys on this city's host" })],
 ];
 
-/** Display titles of the five social platforms supported by city social publishing. */
+/** Display titles of the six social platforms supported by city social publishing. */
 export const SOCIAL_NAMES: Readonly<Record<SocialPlatform, string>> = {
   x: "X",
   ins: "Instagram",
   fb: "Facebook",
+  threads: "Threads",
   bsky: "Bluesky",
   farcaster: "Farcaster",
 };
 
 /** Ordered list of social platforms shown in Embassy's account binding selector. */
-export const SOCIAL_ORDER: readonly SocialPlatform[] = ["x", "ins", "fb", "bsky", "farcaster"];
+export const SOCIAL_ORDER: readonly SocialPlatform[] = ["x", "ins", "fb", "threads", "bsky", "farcaster"];
 
 /** The city's keyed services, by key kind: the provider's name, and what the key does for the city. */
 export const KEYS = (t: T): Readonly<Record<string, readonly [string, string]>> => ({
@@ -521,6 +523,19 @@ export const APP_KEYS = (t: T): Readonly<Record<string, readonly [string, string
     [
       ["appId", t("App ID", { $ctx: "Instagram App ID, found in the Meta developer console" })],
       ["appSecret", t("App secret", { $ctx: "Instagram App Secret, found in the Meta developer console" })],
+    ],
+  ],
+  threads: [
+    "Threads",
+    t("Residents connect Threads accounts, post and schedule", {
+      $ctx: "City key: what the Threads app's ID and secret do for this city",
+    }),
+    [
+      ["appId", t("Threads App ID", { $ctx: "Threads App ID, found in the Meta developer console under App settings > Basic" })],
+      [
+        "appSecret",
+        t("Threads App secret", { $ctx: "Threads App Secret, found in the Meta developer console under App settings > Basic" }),
+      ],
     ],
   ],
   farcaster: [
