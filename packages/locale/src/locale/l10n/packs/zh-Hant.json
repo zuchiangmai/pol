@@ -5353,7 +5353,10 @@
   "06sibak1nlc": "檢驗日期不對",
   "25u5d1x92tp": "{why} {n} 項",
   "0kk21q374gy": "沒能保存：{why}",
-  "1h40beloitl": "{n, number} 份待確認"
+  "1h40beloitl": "{n, number} 份待確認",
+  "1nmmi4dnium": "這份報告已經存過其中一項的指標，請改選或略過",
+  "1hwecsqofou": "最近上傳的化驗單",
+  "0af7xymfqus": "檢驗 {date} · {n, number} 項"
  },
  "health-desk": {
   "04d632azv6i": "{device} · {time}",

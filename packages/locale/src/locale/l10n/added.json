@@ -5843,6 +5843,18 @@
     {
       "s": "{n, number} 份待确认",
       "en": "{n, number} to review"
+    },
+    {
+      "s": "这份报告已经存过其中一项的指标，请改选或略过",
+      "en": "This report already saved a result to one of these indicators; pick another or skip it"
+    },
+    {
+      "s": "最近上传的化验单",
+      "en": "Latest lab report uploaded"
+    },
+    {
+      "s": "检验 {date} · {n, number} 项",
+      "en": "Tested {date} · {n, number} results"
     }
   ],
   "hall": [

@@ -26,7 +26,10 @@ const rpcOf = (h: H) =>
     renameReview: async (a: Parameters<H["renameReview"]>[0]) => h.renameReview(a),
   }) as const;
 
-const flow = (h: H, ai: { map: (asks: readonly { name: string }[]) => Promise<(string | null)[]>; check: () => Promise<boolean[]> } | null) => ({
+const flow = (
+  h: H,
+  ai: { map: (asks: readonly { name: string }[]) => Promise<(string | null)[]>; check: () => Promise<boolean[]> } | null,
+) => ({
   db: { rpc: rpcOf(h), longOp: <T>(f: () => Promise<T>) => f() },
   now: () => NOON,
   ai: ai && { map: ai.map, check: async (asks: readonly unknown[]) => asks.map(() => true) },
@@ -44,7 +47,7 @@ function ingest(h: H, file: string, items: { name: string; v: number; unit: stri
   }).importId;
 }
 
-const valueOf = (h: H, code: string) => h.latest().find((r) => r.code === code)?.value;
+const shownValue = (h: H, code: string) => h.latest().find((r) => r.code === code)?.value;
 const candidates = (h: H, id: number) => h.reviews().find((r) => r.importId === id)?.candidates as OcrCandidates | undefined;
 
 const urine = [
@@ -75,13 +78,13 @@ describe("saving the settled rows of a report and leaving the rest for review", 
       keep: [0],
     });
     expect(res.written).toBe(1);
-    expect(valueOf(h, "loinc:2345-7")).toBe(97);
+    expect(shownValue(h, "loinc:2345-7")).toBe(97);
     expect(h.pendingOf({ sha: sha("a") })).toEqual([res.rest]);
     expect(candidates(h, res.rest as number)?.items.map((x) => x.name)).toEqual(["某项"]);
     expect(h.blobKept({ sha: sha("a") })).toBe(true);
     expect(h.blobSeen({ sha: sha("a") })).toBe(true);
     h.discardReview({ importId: res.rest as number });
-    expect(valueOf(h, "loinc:2345-7")).toBe(97);
+    expect(shownValue(h, "loinc:2345-7")).toBe(97);
     expect(h.pendingOf({ sha: sha("a") })).toEqual([]);
   });
 
@@ -96,7 +99,7 @@ describe("saving the settled rows of a report and leaving the rest for review", 
       });
     save(sha("a"), 97);
     save(sha("b"), 110);
-    expect(valueOf(h, "loinc:2345-7")).toBe(110);
+    expect(shownValue(h, "loinc:2345-7")).toBe(110);
     save(sha("c"), 110);
     const kept = db.all<{ value: number }>(
       "SELECT o.value FROM observation o JOIN metric m ON m.id = o.metric_id WHERE m.code = 'loinc:2345-7' ORDER BY o.start_ms",
@@ -142,5 +145,76 @@ describe("sending a report again while it waits for review", () => {
       ["loinc:2161-8", false],
       ["loinc:14959-1", false],
     ]);
+  });
+});
+
+describe("what the review found", () => {
+  const glucose = (v: number, extra: Record<string, unknown> = {}) => ({
+    metric: "loinc:2345-7",
+    start_ms: NOON,
+    tz_min: 480,
+    value: v,
+    unit: "mg/dL",
+    ...extra,
+  });
+
+  it("refuses a waiting part's row on the metric another part of the same file already saved", () => {
+    const { h } = device();
+    const id = ingest(h, sha("f"), [
+      { name: "葡萄糖", v: 97, unit: "mg/dL", named: "loinc:2345-7" },
+      { name: "餐后2小时血糖", v: 150, unit: "mg/dL" },
+    ]);
+    const { rest } = h.confirmReview({ importId: id, rows: [glucose(97)], strict: true, noOverwrite: true, keep: [0] });
+    expect(() => h.confirmReview({ importId: rest as number, rows: [glucose(150)], strict: true, noOverwrite: true })).toThrow(/conflict/);
+    expect(shownValue(h, "loinc:2345-7")).toBe(97);
+    expect(h.pendingOf({ sha: sha("f") })).toEqual([rest]);
+  });
+
+  it("keeps a value printed with a comparator beside the same number printed plain", () => {
+    const { h } = device();
+    const save = (file: string, row: ReturnType<typeof glucose>) =>
+      h.confirmReview({
+        importId: ingest(h, file, [{ name: "葡萄糖", v: 90, unit: "mg/dL" }]),
+        rows: [row],
+        strict: true,
+        noOverwrite: true,
+      });
+    save(sha("1"), glucose(90));
+    expect(save(sha("2"), glucose(90, { detail: { comparator: "<" } })).written).toBe(1);
+  });
+
+  it("drops the saved report again when a photo of it adds nothing, so sending it later is not called kept", () => {
+    const { h } = device();
+    const save = (file: string) =>
+      h.confirmReview({
+        importId: ingest(h, file, [{ name: "葡萄糖", v: 97, unit: "mg/dL" }]),
+        rows: [glucose(97)],
+        strict: true,
+        noOverwrite: true,
+      });
+    save(sha("3"));
+    expect(save(sha("4")).written).toBe(0);
+    expect(h.blobKept({ sha: sha("4") })).toBe(false);
+    expect(h.blobSeen({ sha: sha("4") })).toBe(false);
+  });
+
+  it("keeps the settled picks when the model fails on a resend, and leaves rows that share a name to the person", async () => {
+    const { h } = device();
+    const named = { map: async (asks: readonly { name: string }[]) => asks.map((a) => picks[a.name] ?? null), check: async () => [] };
+    const nodate = { ...got, day: null };
+    const first = await saveReport(flow(h, named), { sha: sha("5"), scan: true }, nodate);
+    const id = first.ok ? first.importId : -1;
+    const before = candidates(h, id)?.items.map((x) => x.code);
+    const offline = { map: async () => Promise.reject(new TypeError("Failed to fetch")), check: async () => [] };
+    expect((await renamePending(flow(h, offline), sha("5"), nodate)).failed).toBeTruthy();
+    expect(candidates(h, id)?.items.map((x) => x.code)).toEqual(before);
+
+    const one = got.items[1] as (typeof got.items)[number];
+    const twin = { ...got, items: [one, { ...one, v: 1.2 }] };
+    const second = await saveReport(flow(h, null), { sha: sha("6"), scan: true }, twin);
+    const twinId = second.ok ? second.importId : -1;
+    const was = candidates(h, twinId)?.items.map((x) => x.code);
+    await renamePending(flow(h, named), sha("6"), twin);
+    expect(candidates(h, twinId)?.items.map((x) => x.code)).toEqual(was);
   });
 });
