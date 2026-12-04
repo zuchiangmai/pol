@@ -1,5 +1,5 @@
 import { stillTranslates, translationLang } from "@pol/app-kit";
-import type { ArcFlip, ArcFlipSet, ArcTape, ArcTapeSeg } from "../../model.ts";
+import type { ArcArticle, ArcArticlePara, ArcArticleSec, ArcFlip, ArcFlipSet, ArcTape, ArcTapeSeg } from "../../model.ts";
 import { clock, speaker } from "./tape.ts";
 
 /** Supported target languages for AI transcript translation. */
@@ -292,61 +292,107 @@ export function evenFlips(pages: number, totalMs: number): ArcFlipSet | undefine
   return { flips, end: Math.max(end, (flips.at(-1)?.t ?? 0) + 1000), src: "auto" };
 }
 
-interface DeckArticleParagraph {
-  readonly t: number;
-  readonly text: string;
+function sectionParas(
+  tp: ArcTape | undefined,
+  sec: DeckSection,
+  lines: readonly TrLine[],
+  trLang: string,
+  seps: readonly string[],
+): ArcArticlePara[] {
+  const out: ArcArticlePara[] = [];
+  for (const p of tp ? paragraphs(tp.segs, sec.idx) : []) {
+    let text = "";
+    let prev = "";
+    for (let pos = 0; pos < p.list.length; pos++) {
+      const segIdx = p.list[pos] ?? -1;
+      const line = lines[segIdx];
+      if (!line) continue;
+      const piece = trLang && line.state !== "none" ? line.tr : line.text;
+      const sep = pos === 0 ? "" : trLang ? gapOf(prev, piece) : (seps[segIdx] ?? " ");
+      text += `${sep}${piece}`;
+      prev = piece;
+    }
+    const clean = text.trim();
+    if (clean) out.push({ t: p.t, text: clean });
+  }
+  return out;
 }
 
-interface DeckArticleSection {
-  readonly title: string;
-  readonly slide: number;
-  readonly t: number;
-  readonly paragraphs: readonly DeckArticleParagraph[];
-  readonly quote?: string;
-}
-
-export interface DeckArticle {
-  readonly ai: boolean;
-  readonly collapsed: readonly number[];
-  readonly sections: readonly DeckArticleSection[];
-}
-
-/** Builds a zero-latency deterministic magazine layout from aligned slide sections, folding empty/unspoken slides. */
-export function defaultArticle(
+/** The transcript as said, slide by slide in paragraphs: what the reader has before an edited transcript is kept. */
+export function plainArticle(
   tp: ArcTape | undefined,
   secs: readonly DeckSection[],
   lines: readonly TrLine[],
   trLang: string,
   seps: readonly string[],
-  missing: readonly number[],
-): DeckArticle {
-  const collapsed = new Set<number>(missing);
-  const out: DeckArticleSection[] = [];
+): ArcArticle {
+  const sections: ArcArticleSec[] = [];
   for (const sec of secs) {
-    const paras = tp ? paragraphs(tp.segs, sec.idx) : [];
-    const built: DeckArticleParagraph[] = [];
-    for (const p of paras) {
-      let text = "";
-      for (let pos = 0; pos < p.list.length; pos++) {
-        const segIdx = p.list[pos] ?? -1;
-        const line = lines[segIdx];
-        if (!line) continue;
-        const piece = trLang && line.state !== "none" ? line.tr : line.text;
-        const prevLine = pos > 0 ? lines[p.list[pos - 1] ?? 0] : undefined;
-        const prevText = prevLine ? (trLang && prevLine.state !== "none" ? prevLine.tr : prevLine.text) : "";
-        const sep = pos === 0 ? "" : trLang ? gapOf(prevText, piece) : (seps[segIdx] ?? " ");
-        text += `${sep}${piece}`;
-      }
-      const clean = text.trim();
-      if (clean) built.push({ t: p.t, text: clean });
-    }
-    if (built.length === 0) {
-      if (sec.n > 0) collapsed.add(sec.n);
-      continue;
-    }
-    out.push({ title: "", slide: sec.n, t: built[0]?.t ?? sec.t0, paragraphs: built });
+    const paras = sectionParas(tp, sec, lines, trLang, seps);
+    if (paras.length > 0) sections.push({ slide: sec.n, t: paras[0]?.t ?? sec.t0, paragraphs: paras });
   }
-  return { ai: false, collapsed: [...collapsed].sort((a, b) => a - b), sections: out };
+  return { sections };
+}
+
+/** A request to edit part of a talk's transcript. */
+export interface ArticleRequest {
+  readonly mode: "article";
+  readonly lang: string;
+  readonly sections: readonly { readonly page: number; readonly t0: number; readonly text: string }[];
+}
+
+/** Requests that edit a talk's transcript slide by slide, each at most about `max` characters so one answer can hold it. */
+export function articleRequests(secs: readonly DeckSection[], lines: readonly TrLine[], trLang: string, max = 3000): ArticleRequest[] {
+  const out: ArticleRequest[] = [];
+  let cur: { page: number; t0: number; text: string }[] = [];
+  let size = 0;
+  const flush = (): void => {
+    if (cur.length > 0) out.push({ mode: "article", lang: trLang, sections: cur });
+    cur = [];
+    size = 0;
+  };
+  for (const sec of secs) {
+    let piece: string[] = [];
+    let pieceT = sec.t0;
+    for (const i of sec.idx) {
+      const line = lines[i];
+      if (!line) continue;
+      const row = `[${line.t}] ${trLang && line.state !== "none" ? line.tr : line.text}`;
+      if (size + row.length > max && (piece.length > 0 || cur.length > 0)) {
+        if (piece.length > 0) cur.push({ page: sec.n, t0: pieceT, text: piece.join("\n") });
+        flush();
+        piece = [];
+      }
+      if (piece.length === 0) pieceT = line.t;
+      piece.push(row);
+      size += row.length + 1;
+    }
+    if (piece.length > 0) cur.push({ page: sec.n, t0: pieceT, text: piece.join("\n") });
+  }
+  flush();
+  return out;
+}
+
+/**
+ * One edited transcript from the answers to `articleRequests`: each slide's section takes the edited paragraphs that
+ * start within its time, and keeps its plain paragraphs where no answer covered it, so no slide's words are lost.
+ */
+export function joinArticle(
+  tp: ArcTape | undefined,
+  secs: readonly DeckSection[],
+  lines: readonly TrLine[],
+  trLang: string,
+  seps: readonly string[],
+  answers: readonly ArcArticle[],
+): ArcArticle {
+  const edited = answers.flatMap((a) => a.sections.flatMap((s) => s.paragraphs)).sort((a, b) => a.t - b.t);
+  const sections: ArcArticleSec[] = [];
+  for (const sec of secs) {
+    const mine = edited.filter((p) => p.t >= sec.t0 && p.t < sec.t1);
+    const paras = mine.length > 0 ? mine : sectionParas(tp, sec, lines, trLang, seps);
+    if (paras.length > 0) sections.push({ slide: sec.n, t: paras[0]?.t ?? sec.t0, paragraphs: paras });
+  }
+  return { sections };
 }
 
 /** Builds a compact AI alignment payload sampling long transcripts into at most 240 time-anchored windows. */
@@ -376,46 +422,6 @@ export function buildAlignPayload(
   return { mode: "align", slides, segs: sampled };
 }
 
-/** Builds a compact AI editorial composition payload from aligned slide sections and active-language transcript lines. */
-export function buildArticlePayload(
-  title: string,
-  trLang: string,
-  secs: readonly DeckSection[],
-  lines: readonly TrLine[],
-  slideTexts: readonly string[],
-): {
-  readonly mode: "article";
-  readonly title: string;
-  readonly lang: string;
-  readonly sections: readonly {
-    readonly page: number;
-    readonly t0: number;
-    readonly t1: number;
-    readonly slideText: string;
-    readonly text: string;
-  }[];
-} {
-  const sections = secs.slice(0, 120).map((sec) => {
-    const text = sec.idx
-      .map((i) => {
-        const line = lines[i];
-        if (!line) return "";
-        const body = trLang && line.state !== "none" ? line.tr : line.text;
-        return `[${line.t}] ${body}`;
-      })
-      .filter(Boolean)
-      .join("\n");
-    return {
-      page: sec.n,
-      t0: sec.t0,
-      t1: sec.t1,
-      slideText: sec.n > 0 ? (slideTexts[sec.n - 1] ?? "").slice(0, 240) : "",
-      text,
-    };
-  });
-  return { mode: "article", title, lang: trLang, sections };
-}
-
 /** Parses and validates the JSON response returned by `design({ mode: "align" })`. */
 export function parseAlignResult(raw: unknown): readonly ArcFlip[] | null {
   if (!raw || typeof raw !== "object" || !Array.isArray((raw as { flips?: unknown }).flips)) return null;
@@ -431,36 +437,6 @@ export function parseAlignResult(raw: unknown): readonly ArcFlip[] | null {
     out.push({ t, page });
   }
   return out.length > 0 ? out : null;
-}
-
-/** Parses and validates the JSON response returned by `design({ mode: "article" })`. */
-export function parseArticleResult(raw: unknown): DeckArticle | null {
-  if (!raw || typeof raw !== "object") return null;
-  const x = raw as { collapsed?: unknown; sections?: unknown };
-  if (!Array.isArray(x.sections)) return null;
-  const collapsed = Array.isArray(x.collapsed)
-    ? [...new Set(x.collapsed.map((n) => Math.trunc(Number(n))).filter((n) => Number.isInteger(n) && n > 0))].sort((a, b) => a - b)
-    : [];
-  const sections: DeckArticleSection[] = [];
-  for (const item of x.sections) {
-    if (!item || typeof item !== "object") continue;
-    const sec = item as { title?: unknown; slide?: unknown; t?: unknown; paragraphs?: unknown; quote?: unknown };
-    const title = typeof sec.title === "string" ? sec.title.trim() : "";
-    const slide = Math.max(0, Math.trunc(Number(sec.slide) || 0));
-    const fallbackT = Math.max(0, Math.round(Number(sec.t) || 0));
-    const paragraphs: DeckArticleParagraph[] = [];
-    for (const pr of Array.isArray(sec.paragraphs) ? sec.paragraphs : []) {
-      if (!pr || typeof pr !== "object") continue;
-      const p = pr as { t?: unknown; text?: unknown };
-      if (typeof p.text !== "string" || !p.text.trim()) continue;
-      const t = typeof p.t === "number" && Number.isFinite(p.t) ? Math.max(0, Math.round(p.t)) : fallbackT;
-      paragraphs.push({ t, text: p.text.trim() });
-    }
-    if (!title && paragraphs.length === 0) continue;
-    const quote = typeof sec.quote === "string" && sec.quote.trim() ? sec.quote.trim() : undefined;
-    sections.push({ title, slide, t: paragraphs[0]?.t ?? fallbackT, paragraphs, ...(quote ? { quote } : {}) });
-  }
-  return sections.length > 0 ? { ai: true, collapsed, sections } : null;
 }
 
 /** Plain-text export of a slide transcript organized by slide section in the currently active language. */

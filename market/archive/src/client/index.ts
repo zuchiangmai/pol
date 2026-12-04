@@ -349,6 +349,7 @@ export function apply(ctx: Context): void {
       add,
       addDeck,
       ...(model.saveFlips ? { saveFlips: model.saveFlips } : {}),
+      ...(model.saveArticle ? { saveArticle: model.saveArticle } : {}),
       ...(model.translateTake ? { translateTake: model.translateTake } : {}),
       addText: (chanId: string, title: string, body: string, from: readonly string[], priv: boolean) =>
         model.addItem(chanId, { kind: "text", title, body, from }, priv),
@@ -412,9 +413,9 @@ export function apply(ctx: Context): void {
       a.download = name;
       a.click();
     },
-    saveText(text, name) {
+    saveText(text, name, type = "text/plain;charset=utf-8") {
       if (typeof URL.createObjectURL !== "function") return;
-      const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+      const url = URL.createObjectURL(new Blob([text], { type }));
       const a = document.createElement("a");
       a.href = url;
       a.download = name;

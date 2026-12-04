@@ -13,6 +13,7 @@ import {
   type TranslationFile,
   translationLang,
 } from "@pol/app-kit";
+import type { ArticleFile } from "./article.ts";
 import type {
   ArcAuto,
   ArcBlock,
@@ -33,7 +34,7 @@ import type {
   ArcTapeSeg,
   ArcWorld,
 } from "./model.ts";
-import type { AutoRecord, DeckRecord, Edit, FlipRecord, TrRecord } from "./records.ts";
+import type { ArtRecord, AutoRecord, DeckRecord, Edit, FlipRecord, TrRecord } from "./records.ts";
 import { sha256 } from "./sha.ts";
 
 /** A block's or a channel's id: the SHA-256 of its record's ref. */
@@ -60,6 +61,10 @@ export interface Records {
   readonly decks?: readonly Item<DeckRecord>[];
   readonly flips?: readonly Item<FlipRecord>[];
   readonly trs?: readonly Item<TrRecord>[];
+  /** arc/article: a deck's edited transcript in a language; the first by a member counts, then the newest by one who may set its page turns. */
+  readonly arts?: readonly Item<ArtRecord>[];
+  /** The edited transcripts' files read so far, by CID. */
+  readonly articles?: ReadonlyMap<string, ArticleFile>;
   readonly connects: readonly Item<{ chan: string; to: string; off?: boolean | undefined }>[];
   /** arc/auto: what a topic collects by itself, keyed by the topic's ref; the newest by one who may set it counts. */
   readonly autos?: readonly Item<AutoRecord>[];
@@ -862,6 +867,16 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     if (b?.kind !== "deck" || b.archived || !canFlip(w, b, f.by)) continue;
     const cleaned = cleanFlipSet(f.body.flips, b.pages ?? 0, f.body.end, f.body.src ?? "hand");
     if (cleaned) b.flip = cleaned;
+  }
+
+  for (const a of [...(r.arts ?? [])].sort(byTime)) {
+    const id = byRef.get(here(a.body.deck));
+    const b = id === undefined ? undefined : blocks.get(id);
+    const file = r.articles?.get(a.body.file);
+    if (b?.kind !== "deck" || b.archived || !file) continue;
+    const lang = a.body.lang === "" ? "" : translationLang(a.body.lang);
+    const may = canFlip(w, b, a.by) || (!(b.articles?.has(lang) ?? false) && residents.has(a.by));
+    if (may) b.articles = new Map([...(b.articles ?? []), [lang, { sections: file.sections }]]);
   }
 
   type Marking = { readonly key: string; readonly by: string; readonly at: number; readonly cid: string; readonly to: ArcMarkTo };

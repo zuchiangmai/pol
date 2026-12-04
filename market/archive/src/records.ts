@@ -78,6 +78,16 @@ const TrBody = s.object({
 export type TrRecord = Infer<typeof TrBody>;
 export const Translations = record("arc/tr", TrBody);
 
+const ArtBody = s.object({
+  deck: s.string(600),
+  lang: s.string(40),
+  file: s.string(200),
+  size: s.int(),
+  blob: s.optional(blobSchema),
+});
+export type ArtRecord = Infer<typeof ArtBody>;
+export const Articles = record("arc/article", ArtBody);
+
 export const Prefs = local(
   "arc/pref",
   s.object({ space: s.optional(s.oneOf("me", "city")), tidy: s.optional(s.boolean()), tr: s.optional(s.string(35)) }),

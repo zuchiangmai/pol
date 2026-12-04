@@ -13,6 +13,7 @@ export const grants: Grants = {
       "arc/deck",
       "arc/flip",
       "arc/tr",
+      "arc/article",
       "arc/hide",
       "arc/mark",
       "arc/comment",

@@ -1,5 +1,5 @@
 import type { MainProps, Source } from "@pol/ui";
-import type { ArcFlip, Archive, ArchiveModel, ArchivePref, ArcSharer, ArcTapePart, Block } from "../model.ts";
+import type { ArcArticle, ArcFlip, Archive, ArchiveModel, ArchivePref, ArcSharer, ArcTapePart, Block } from "../model.ts";
 import type { Deck } from "./lib/deck.ts";
 import type { Card, IntakeItem } from "./lib/intake.ts";
 import type { TidyItem, TidyResult } from "./lib/tidy.ts";
@@ -67,6 +67,8 @@ export interface ArchiveFace {
   addDeck?: (chanId: string, input: DeckBuildInput, priv: boolean, sharer: ArcSharer | null) => Promise<string>;
   /** Saves synchronized page-turn timestamps for a deck block. */
   saveFlips?: (blockId: string, flips: readonly ArcFlip[], end: number) => Promise<void>;
+  /** Keeps a deck's edited transcript in `lang` ("" the original) for everyone. */
+  saveArticle?: (blockId: string, lang: string, article: ArcArticle) => Promise<void>;
   /** Translates the lines of a recording's transcript with no current translation into `lang` via the city's AI; `stop` ends it, keeping what is done. */
   translateTake?: (
     takeId: string,
@@ -95,8 +97,8 @@ export interface ArchiveFace {
   unpreview(url: string): void;
   /** Saves what a canvas shows as a PNG file named `name`. */
   savePng(canvas: HTMLCanvasElement, name: string): void;
-  /** Saves UTF-8 plain text as a local `.txt` download named `name`. */
-  saveText(text: string, name: string): void;
+  /** Saves UTF-8 text as a local download named `name`, plain text unless `type` says otherwise. */
+  saveText(text: string, name: string, type?: string): void;
   /** Saves one or all recording parts locally (merging into a single WAV file when `merged` is true); false when bytes are unavailable. */
   saveRecording(parts: readonly ArcTapePart[], title: string, merged: boolean, totalParts?: number, partIndex?: number): Promise<boolean>;
   /** Whether the browser currently reports network connectivity. */

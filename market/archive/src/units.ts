@@ -48,6 +48,8 @@ import {
 } from "@pol/app-kit";
 import type { ArcMarkTo } from "./model.ts";
 import {
+  Articles,
+  type ArtRecord,
   AutoCollects,
   type AutoRecord,
   Channels,
@@ -76,6 +78,7 @@ export interface ArchiveSlice {
   readonly decks: readonly Item<DeckRecord>[];
   readonly flips: readonly Item<FlipRecord>[];
   readonly trs: readonly Item<TrRecord>[];
+  readonly arts: readonly Item<ArtRecord>[];
   readonly connects: readonly Item<{ readonly chan: string; readonly to: string; readonly off?: boolean | undefined }>[];
   readonly autos: readonly Item<AutoRecord>[];
   readonly edits: readonly Item<Edit>[];
@@ -110,6 +113,7 @@ type ArchiveEntry =
   | { readonly tag: "deck"; readonly item: Item<DeckRecord> }
   | { readonly tag: "flip"; readonly item: Item<FlipRecord> }
   | { readonly tag: "tr"; readonly item: Item<TrRecord> }
+  | { readonly tag: "art"; readonly item: Item<ArtRecord> }
   | { readonly tag: "event"; readonly item: Item<EventBody> }
   | { readonly tag: "join"; readonly item: Item<object> }
   | { readonly tag: "seen"; readonly item: Item<SeenBody> }
@@ -219,6 +223,10 @@ function decodeArchiveRecord(record: HeldRecord, city: string): ArchiveEntry | u
       const item = Translations.parse(record);
       return item ? { tag: "tr", item } : undefined;
     }
+    case Articles.type: {
+      const item = Articles.parse(record);
+      return item ? { tag: "art", item } : undefined;
+    }
     case Events.type: {
       const item = Events.parse(record);
       return item ? { tag: "event", item } : undefined;
@@ -304,6 +312,7 @@ export function archiveUnit(city: string): Unit<Paths<ArchiveEntry>, ArchiveSlic
       const rawDecks: Item<DeckRecord>[] = [];
       const flips: Item<FlipRecord>[] = [];
       const trs: Item<TrRecord>[] = [];
+      const arts: Item<ArtRecord>[] = [];
       const connects: ArchiveSlice["connects"][number][] = [];
       const autos: Item<AutoRecord>[] = [];
       const edits: Item<Edit>[] = [];
@@ -348,6 +357,9 @@ export function archiveUnit(city: string): Unit<Paths<ArchiveEntry>, ArchiveSlic
             break;
           case "tr":
             trs.push(value.item);
+            break;
+          case "art":
+            arts.push(value.item);
             break;
           case "connect":
             connects.push(value.item);
@@ -443,6 +455,7 @@ export function archiveUnit(city: string): Unit<Paths<ArchiveEntry>, ArchiveSlic
         decks: v02.with(Decks, rawDecks),
         flips,
         trs,
+        arts,
         connects,
         autos,
         edits,

@@ -15,6 +15,24 @@ export interface ArcFlip {
   readonly page: number;
 }
 
+/** One paragraph of an edited transcript, at the moment its speech starts in the recording. */
+export interface ArcArticlePara {
+  readonly t: number;
+  readonly text: string;
+}
+
+/** The speech under one slide (0: none) in an edited transcript. */
+export interface ArcArticleSec {
+  readonly slide: number;
+  readonly t: number;
+  readonly paragraphs: readonly ArcArticlePara[];
+}
+
+/** An edited transcript: the talk as said, with verbal tics, repeats and false starts taken out, punctuated and in paragraphs. */
+export interface ArcArticle {
+  readonly sections: readonly ArcArticleSec[];
+}
+
 /** A deck's full page-turn timeline and ending timestamp. */
 export interface ArcFlipSet {
   readonly flips: readonly ArcFlip[];
@@ -82,6 +100,8 @@ export interface ArcBlock {
   readonly pages?: number;
   /** Synchronized slide turns for a deck block. */
   readonly flip?: ArcFlipSet;
+  /** A deck's edited transcripts by language ("" the original), as the city keeps them for everyone. */
+  readonly articles?: ReadonlyMap<string, ArcArticle>;
   /** The blocks it was made from (a poster's, minutes'). */
   readonly from: readonly string[];
   /**
@@ -427,6 +447,11 @@ export interface ArchiveModel {
   addDeck?(chanId: string, deck: ArcNewDeck, priv?: boolean, sharer?: ArcSharer | null): Promise<string>;
   /** Saves synchronized page-turn timestamps for a deck block. */
   saveFlips?(blockId: string, flips: readonly ArcFlip[], end: number): Promise<void>;
+  /**
+   * Keeps a deck's edited transcript in `lang` ("" the original) for everyone: a member of the city keeps the first one,
+   * and only those who may set the deck's page turns replace it.
+   */
+  saveArticle?(blockId: string, lang: string, article: ArcArticle): Promise<void>;
   /**
    * Translates the lines of a recording's transcript that have no current translation into `lang` with the city's AI,
    * saving as it goes: what is done stays when the page closes, when `stop` aborts, or when a request fails.

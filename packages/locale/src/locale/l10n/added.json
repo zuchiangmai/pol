@@ -240,9 +240,6 @@
       "s": "Transcript language"
     },
     {
-      "s": "Could not compose the article. Please try again."
-    },
-    {
       "s": "Set at least one page turn first."
     },
     {
@@ -250,12 +247,6 @@
     },
     {
       "s": "Reading mode"
-    },
-    {
-      "s": "Synced"
-    },
-    {
-      "s": "Article"
     },
     {
       "s": "Full screen"
@@ -280,15 +271,6 @@
     },
     {
       "s": "Saving…"
-    },
-    {
-      "s": "Composing…"
-    },
-    {
-      "s": "Re-compose"
-    },
-    {
-      "s": "AI Compose"
     },
     {
       "s": "Play from {page}"
@@ -625,6 +607,30 @@
     },
     {
       "s": "Page turn times are estimated and may be inaccurate."
+    },
+    {
+      "s": "Listen along"
+    },
+    {
+      "s": "Edited transcript"
+    },
+    {
+      "s": "Not edited yet. This is the transcript as said."
+    },
+    {
+      "s": "Generating…"
+    },
+    {
+      "s": "Generate again"
+    },
+    {
+      "s": "Generate edited transcript"
+    },
+    {
+      "s": "Edited transcript generated."
+    },
+    {
+      "s": "Download edited transcript"
     }
   ],
   "card": [
