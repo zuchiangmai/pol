@@ -299,5 +299,5 @@ export const MAY: Readonly<Record<string, May>> = {
 export const MAY_CHAN: Readonly<Record<string, Chan["may"]>> = {
   [EVENT]: { add: true, file: true },
   [QUIET]: { add: true, file: true },
-  [TOPIC]: { add: true, file: false, auto: true },
+  [TOPIC]: { add: true, file: false, auto: true, drop: true },
 };

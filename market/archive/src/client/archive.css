@@ -490,6 +490,7 @@ mark { padding: 0 1px; border-radius: 3px; background: color-mix(in srgb, var(--
 .ar-wh-sl { margin: 0 .3em; }
 .ar-wh-act { flex: none; max-width: 50%; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .ar-wh-act:empty { display: none; }
+.ar-wh-act .ar-bmore { padding: 0; aspect-ratio: 1; }
 .ar-wh-meta { display: none; }
 .ar-wh-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 14px; color: var(--ui-muted); }
 .ar-wh-line a { color: var(--ui-ink); font-weight: 600; text-decoration: none; }

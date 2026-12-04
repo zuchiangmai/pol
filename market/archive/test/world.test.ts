@@ -101,6 +101,31 @@ test("a resident adds a text and a link to the city's event; the event's channel
   await expect(model.newChannel("精选", true)).rejects.toThrow("Only coordinators can change this.");
 });
 
+test("a collection's creator deletes it: its items stay, and no one else may delete it or an event", async () => {
+  const { device, model, world, read } = open(ADA);
+  await read();
+  const topic = await model.newChannel("城史");
+  const kept = await model.addItem(topic, { kind: "text", body: "专题里的" });
+  const both = await model.addItem(EVENT, { kind: "text", body: "会议笔记" });
+  await model.connect(topic, both, true);
+  expect(world().chans.get(topic)?.may.drop).toBe(true);
+  expect(world().chans.get(EVENT)?.may.drop).toBeUndefined();
+  await expect(model.dropChannel(EVENT)).rejects.toThrow("You don’t have permission.");
+
+  device.as(BOB);
+  expect(world().chans.get(topic)?.may.drop).toBeUndefined();
+  await expect(model.dropChannel(topic)).rejects.toThrow("You don’t have permission.");
+
+  device.as(ADA);
+  await model.dropChannel(topic);
+  const w = world();
+  expect(w.chans.has(topic)).toBe(false);
+  expect(w.dests.map((d) => d.id)).toEqual([EVENT]);
+  expect(w.blocks.get(kept)).toMatchObject({ body: "专题里的", in: [] });
+  expect(w.blocks.get(both)?.in.map((x) => x.chan)).toEqual([EVENT]);
+  expect(device.records("arc/channel")).toHaveLength(0);
+});
+
 test("a block's event is the one its own record names; placed into another event or a topic later, it keeps it, and a block of no event has none", async () => {
   const { device, model, world, read } = open(ADA);
   device.seed(HOST, { type: "ev/event", key: "e2", to: CITY, at: now - 100_000_000, body: { ...event, title: "读书会" } });

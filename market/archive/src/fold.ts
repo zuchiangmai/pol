@@ -955,6 +955,9 @@ export const canAdd = (w: World, c: ArcChan, who: string): boolean => {
 /** Whether `who` may set what topic `c` collects by itself: its creator; for a set, a coordinator. */
 export const mayAuto = (w: World, c: ArcChan, who: string): boolean => setsAuto(c, who, cityOf(w).coordinators);
 
+/** Whether `who` may delete channel `c`: a topic or a set they created; never an event's. */
+export const mayDropChan = (c: ArcChan, who: string): boolean => c.kind !== "event" && c.by === who;
+
 /**
  * The channels a block belongs to: those its author placed it in, and those of the city its author lives in; never a
  * topic that only collected it by itself.

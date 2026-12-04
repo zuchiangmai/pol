@@ -309,6 +309,25 @@ test("on a block of her own: hide it, comment on it, delete it after asking, and
   expect(document.querySelector(".ui-sheet")).toBeNull();
 });
 
+test("on a topic of her own, 「…」 offers 删除…: after asking, it deletes the topic and goes to the archive; an event's page has no 「…」", async () => {
+  const asked: unknown[][] = [];
+  const went: string[] = [];
+  const box = await page(`c/${data.TOPIC}`, {}, undefined, asked, { go: (to: string) => void went.push(to) });
+  expect(box.querySelector(".ar-wh-act .ar-bmore")?.getAttribute("aria-label")).toBe("更多");
+  await choose(await openMenu(box), "删除…");
+  const sheet = document.querySelector(".ui-sheet") as HTMLElement;
+  expect(sheet.querySelector(".ui-sheet-title")?.textContent).toBe("删除此专题？");
+  expect(sheet.textContent).toContain("其中的素材会保留，只删除专题本身；无法恢复");
+  await act(async () => click(sheet, "[data-yes]"));
+  await settle();
+  expect(asked.at(-1)).toEqual(["dropChannel", data.TOPIC]);
+  expect(went).toEqual(["/archive"]);
+  expect(document.querySelector(".ui-sheet")).toBeNull();
+  await unmount();
+  const ev = await page(`c/${data.EVENT}`);
+  expect(ev.querySelector(".ar-wh-act .ar-bmore")).toBeNull();
+});
+
 test("a new topic is made from the person's page, and the page moves to it", async () => {
   const asked: unknown[][] = [];
   const went: string[] = [];
