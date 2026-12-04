@@ -5634,6 +5634,22 @@
       "en": "{n} messages"
     },
     {
+      "s": "上传化验单",
+      "en": "Upload a lab report"
+    },
+    {
+      "s": "AI 读出每一项",
+      "en": "AI reads every result"
+    },
+    {
+      "s": "记一项数据",
+      "en": "Record a reading"
+    },
+    {
+      "s": "跟 AI 说一句",
+      "en": "Just tell the AI"
+    },
+    {
       "s": "还没有对话",
       "en": "No conversations yet"
     },

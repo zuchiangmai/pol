@@ -11,12 +11,11 @@ import type { Deps } from "./deps.ts";
 import type { Live } from "./face.ts";
 import { type FdSession, sessionsOf } from "./fd-model.ts";
 import { FdReport } from "./fd-report.tsx";
-import { DbNotice, DbPage, Home, Notice, TakeCtx } from "./home.tsx";
+import { DbNotice, DbPage, Home, TakeCtx } from "./home.tsx";
 import { Identity } from "./identity.tsx";
 import { Licenses } from "./licenses.tsx";
 import { LinkGive, LinkHub, LinkJoin } from "./link.tsx";
 import { LinkRecords } from "./link-records.tsx";
-import { Manual } from "./manual.tsx";
 import { type DbShut, dbView } from "./model.ts";
 import { More } from "./more.tsx";
 import { SheetHost, SideNav, Tabs, TopBar } from "./parts.tsx";
@@ -225,7 +224,6 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   let page: React.ReactNode;
   let at: Tab | null = null;
   const needsDb =
-    sub === "add" ||
     sub === "review" ||
     sub === "more" ||
     sub === "seca" ||
@@ -285,7 +283,6 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
     page = <Chat deps={deps} sub={sub} db={ready} changed={refresh} />;
   } else if (device) page = <SelfService deps={deps} device={device} onGot={boost} back={up} />;
   else if (secaDevice) page = <SelfDevice deps={deps} device={secaDevice} back={up} changed={refresh} />;
-  else if (sub === "add") page = <Manual deps={deps} saved={() => (refresh(), home())} changed={refresh} back={up} />;
   else if (sub === "share") page = <Share deps={deps} ready={ready} back={toMore} />;
   else if (sub === "sources") page = <SourcesPage deps={deps} ready={ready} back={toMore} stamp={version} />;
   else if (sub.startsWith("sources/")) {
@@ -332,6 +329,10 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
           onReload={refresh}
           go={go}
           scan={() => scanDevice(deps)}
+          upload={(file) => {
+            deps.report.put(file);
+            go("health/chat/new");
+          }}
           nameOf={nameOf}
           open={setEditing}
           apple={<AppleRow deps={deps} changed={refresh} dbReady={ready} onOpen={setAppleSheet} />}
