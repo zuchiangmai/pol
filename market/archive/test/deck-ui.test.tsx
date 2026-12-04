@@ -344,6 +344,75 @@ test("SpacePage items view shows deck kind filter and dual-pane calendar event p
   expect(pickEvent).toHaveBeenCalledWith("ev1");
 });
 
+test("the event calendar opens on the month of the latest event with material, not of the material put in last", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(Date.UTC(2026, 11, 4, 12, 0));
+  try {
+    const DEC = Date.UTC(2026, 11, 2, 6, 0);
+    const late: Block = {
+      ...DECK_BLOCK,
+      id: "deck2",
+      ref: "did:zu:alice~d2",
+      at: 1_770_000_000_000,
+      in: [{ chan: "ev2", block: "deck2", by: "did:zu:alice", at: 1_770_000_000_000, own: true }],
+      event: "ev2",
+    };
+    const ev2: Chan = {
+      ...EV_CHAN,
+      id: "ev2",
+      ref: "did:zu:city~sola-ev2",
+      by: "did:zu:city",
+      title: "Longevity Masterclass",
+      list: late.in,
+      ev: {
+        ...(EV_CHAN.ev as NonNullable<Chan["ev"]>),
+        id: "ev2",
+        ref: "did:zu:city~sola-ev2",
+        host: "did:zu:city",
+        title: "Longevity Masterclass",
+        start: DEC,
+        end: DEC + 7_200_000,
+      },
+    };
+    const w: Archive = {
+      ...WORLD,
+      chans: new Map([
+        ["ev1", EV_CHAN],
+        ["ev2", ev2],
+      ]),
+      blocks: new Map([
+        ["deck1", DECK_BLOCK],
+        ["deck2", late],
+      ]),
+    };
+    const box = mount(
+      <SpacePage
+        w={w}
+        who={null}
+        tabs={null}
+        canNew={false}
+        onNew={vi.fn()}
+        useStore={useBlocksStore}
+        actions={{ setLook: vi.fn(), setQuery: vi.fn(), setChanView: vi.fn(), setUnsaid: vi.fn() }}
+        ask={vi.fn()}
+        setPicking={vi.fn()}
+        wide
+        names={{ of: () => "Alice" }}
+        useFile={() => undefined}
+        t={t}
+      />,
+    );
+    await act(async () => {
+      (box.querySelector(".ar-date-btn") as HTMLButtonElement).click();
+    });
+    const pane = document.body.querySelector(".ar-cal-pane");
+    expect(pane?.textContent).toContain("12月");
+    expect(pane?.textContent).not.toContain("10月");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test("AddSheet offers standalone Slide Transcript synthesis tab when addDeck is provided", async () => {
   const addDeck = vi.fn(async () => "deck-new");
   const api: AddApi = {
