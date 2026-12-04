@@ -127,8 +127,7 @@ export function fileAccountCreds(root: string, city: string): AccountCredStore {
     const file = pathOf(platform, holder, cred.account.id);
     const stamped: SocialCred = cred.holder === holder ? cred : { ...cred, holder };
     mkdirSync(dir, { recursive: true, mode: 0o700 });
-    writeFileSync(file, `${JSON.stringify(stamped)}\n`, { mode: 0o600 });
-    chmodSync(file, 0o600);
+    writeAtomic(file, `${JSON.stringify(stamped)}\n`, { mode: 0o600 });
   };
 
   const adopt = (platform: SocialPlatform, holder: string): void => {
@@ -203,6 +202,16 @@ export function fileAccountCreds(root: string, city: string): AccountCredStore {
       rmSync(pathOf(platform, holder, account), { force: true });
     },
   };
+}
+
+/**
+ * Marks an account as needing a new sign-in, on the credential stored now: only while it still holds the token that
+ * failed. A token refreshed or signed in again since is newer, and is never overwritten with the one that failed.
+ */
+export function markBroken(creds: AccountCredStore, platform: SocialPlatform, holder: string, failed: SocialCred): void {
+  const held = creds.read(platform, holder, failed.account.id);
+  if (!held || held.token !== failed.token || held.broken) return;
+  creds.write(platform, holder, { ...held, broken: true });
 }
 
 export interface QueueStore {

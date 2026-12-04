@@ -50,9 +50,12 @@ export function writeAtomic(file: string, text: string, options: { mode?: number
     writeSync(fd, text);
     fchmodSync(fd, mode);
     fsyncSync(fd);
-  } finally {
+  } catch (err) {
     closeSync(fd);
+    rmSync(tmp, { force: true });
+    throw err;
   }
+  closeSync(fd);
   if (options.backup && existsSync(file)) {
     const bak = `${file}.bak`;
     rmSync(bak, { force: true });
