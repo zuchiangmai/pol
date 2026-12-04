@@ -203,6 +203,67 @@ test("after a tool ran, the line saying what it looked at sits right above the v
   expect(kids.at(-2)?.matches(".h-did")).toBe(true);
 });
 
+test("回到最新 while the answer streams follows the newest text again, not just where the end was when tapped", async () => {
+  const seen: ((e: { isIntersecting: boolean }[]) => void)[] = [];
+  const grew: (() => void)[] = [];
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      constructor(cb: (e: { isIntersecting: boolean }[]) => void) {
+        seen.push(cb);
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(cb: () => void) {
+        grew.push(cb);
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  try {
+    const { box, deps } = await open("chat");
+    let say: ((t: string) => void) | undefined;
+    deps.ai.call = (_req, o) =>
+      new Promise(() => {
+        say = (text) => o?.onDelta?.({ kind: "text", text });
+      });
+    await type(box, "我最近的血糖怎么样？");
+    await submit(box);
+    await until(() => !!say);
+    await act(async () => seen.at(-1)?.([{ isIntersecting: false }]));
+    const jump = box.querySelector<HTMLButtonElement>(".h-jump");
+    expect(jump).not.toBeNull();
+    const shell = (box.querySelector(".h-page")?.closest(".h-shell") ?? document.scrollingElement) as Element;
+    const tops: number[] = [];
+    let height = 5000;
+    Object.defineProperty(shell, "scrollHeight", { configurable: true, get: () => height });
+    Object.defineProperty(shell, "clientHeight", { configurable: true, get: () => 800 });
+    Object.defineProperty(shell, "scrollTop", { configurable: true, get: () => 1000, set: (v: number) => tops.push(v) });
+    try {
+      await act(async () => jump?.click());
+      expect(box.querySelector(".h-jump")).toBeNull();
+      height = 6000;
+      await act(async () => say?.("更多的字"));
+      await act(async () => grew.at(-1)?.());
+      expect(tops.at(-1)).toBe(6000);
+      await act(async () =>
+        box.querySelector(".h-md-live, .h-msg")?.dispatchEvent(new WheelEvent("wheel", { deltaY: -40, bubbles: true })),
+      );
+      expect(box.querySelector(".h-jump")).not.toBeNull();
+    } finally {
+      for (const k of ["scrollHeight", "clientHeight", "scrollTop"]) Reflect.deleteProperty(shell, k);
+    }
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 test("while the AI works the seal shows each stage; once words arrive it folds into one line; the answer ends with the verified line", async () => {
   const { box, deps } = await open("chat");
   let step: ((s: Step) => void) | undefined;
