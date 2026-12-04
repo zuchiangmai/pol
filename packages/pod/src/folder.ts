@@ -641,7 +641,7 @@ export function createPodFolderController(target: PodMirrorTarget, didSource?: S
 
     async connect() {
       const picker = pickerOf();
-      if (!picker) throw new Error("当前浏览器不支持本机磁盘直连，请使用 .car 导入与导出。");
+      if (!picker) throw new Error("Local disk sync is not supported in this browser. Use .car import and export.");
       const picked = await picker({ id: "pol-vault", mode: "readwrite" });
       if (disposed) return;
       handle = picked;
@@ -660,7 +660,7 @@ export function createPodFolderController(target: PodMirrorTarget, didSource?: S
       }
       const perm = handle.requestPermission ? await handle.requestPermission({ mode: "readwrite" }) : "granted";
       if (perm !== "granted") {
-        setPatch({ status: "needs-permission", error: "未授予磁盘读写权限。" });
+        setPatch({ status: "needs-permission", error: "Disk read/write permission was not granted." });
         return;
       }
       setPatch({ status: "active", didDir: currentDidDir(), error: undefined });

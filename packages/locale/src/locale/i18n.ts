@@ -185,7 +185,7 @@ type Part =
 function parse(msg: string): Part[] {
   let i = 0;
   const fail = (why: string): never => {
-    throw new Error(`${why}（第 ${i} 个字）：${msg}`);
+    throw new Error(`${why} (at character ${i}): ${msg}`);
   };
   const ws = (): void => {
     while (i < msg.length && /\s/.test(msg[i] ?? "")) i++;
@@ -215,7 +215,7 @@ function parse(msg: string): Part[] {
         const n = msg[i + 1];
         if (n === "{" || n === "}" || (inPlural && n === "#")) {
           const end = msg.indexOf("'", i + 1);
-          if (end < 0) fail("引号没有收尾");
+          if (end < 0) fail("an unclosed quote");
           text += msg.slice(i + 1, end).replace(/''/g, "'");
           i = end + 1;
           continue;
@@ -225,7 +225,7 @@ function parse(msg: string): Part[] {
         continue;
       }
       if (c === "}") {
-        if (depth === 0) fail("多了一个 }");
+        if (depth === 0) fail("an extra }");
         break;
       }
       if (c === "#" && inPlural) {
@@ -249,13 +249,13 @@ function parse(msg: string): Part[] {
   function arg(): Part {
     ws();
     const n = word();
-    if (!/^[A-Za-z_][\w]*$/.test(n)) fail("占位符的名字不对");
+    if (!/^[A-Za-z_][\w]*$/.test(n)) fail("an invalid placeholder name");
     ws();
     if (msg[i] === "}") {
       i++;
       return { n, k: "arg" };
     }
-    if (msg[i] !== ",") fail("占位符后面要是 , 或 }");
+    if (msg[i] !== ",") fail("a placeholder must be followed by , or }");
     i++;
     ws();
     const k = word();
@@ -268,14 +268,14 @@ function parse(msg: string): Part[] {
         style = word();
         ws();
       }
-      if (msg[i] !== "}") fail("少了 }");
+      if (msg[i] !== "}") fail("a missing }");
       i++;
       return { n, k, style };
     }
     if (k !== "plural" && k !== "select" && k !== "selectordinal") {
-      throw new Error(`语法错（第 ${i + 1} 字）：不认得 ${k}`);
+      throw new Error(`Syntax error (at character ${i + 1}): unknown type ${k}`);
     }
-    if (msg[i] !== ",") fail(`${k} 后面要有选项`);
+    if (msg[i] !== ",") fail(`${k} must be followed by options`);
     i++;
     const opts: Record<string, Part[]> = {};
     for (;;) {
@@ -284,22 +284,22 @@ function parse(msg: string): Part[] {
         i++;
         break;
       }
-      if (i >= msg.length) fail("少了 }");
+      if (i >= msg.length) fail("a missing }");
       const key = word();
-      if (!key) fail("选项没有名字");
+      if (!key) fail("an option without a name");
       if (key.startsWith("offset:")) continue;
       ws();
-      if (msg[i] !== "{") fail(`选项 ${key} 后面要有 {`);
+      if (msg[i] !== "{") fail(`option ${key} must be followed by {`);
       i++;
       opts[key] = parts(k !== "select", 1);
-      if (msg[i] !== "}") fail(`选项 ${key} 没有收尾`);
+      if (msg[i] !== "}") fail(`option ${key} is not closed`);
       i++;
     }
-    if (!opts.other) fail(`${k} 要有 other`);
+    if (!opts.other) fail(`${k} needs an other option`);
     return { n, k, opts };
   }
   const out = parts(false, 0);
-  if (i < msg.length) fail("多了一个 }");
+  if (i < msg.length) fail("an extra }");
   return out;
 }
 

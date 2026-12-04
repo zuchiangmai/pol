@@ -218,7 +218,14 @@ export function ImportSheet({
       const res = await importFile(file, opts);
       if (res.needsPassphrase) {
         setAskPassphrase(true);
-        setErr(res.refused[0]?.why ? sentence("pol-vault", res.refused[0].why) : t("Enter a passphrase."));
+        const first = res.refused[0];
+        setErr(
+          first?.words
+            ? sentence("pol-vault", first.words.s, first.words.values)
+            : first?.why
+              ? sentence("pol-vault", first.why)
+              : t("Enter a passphrase."),
+        );
         return;
       }
       const totalAdded = res.recordsKept + res.blobsKept + res.localItemsRestored;

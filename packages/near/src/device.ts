@@ -150,26 +150,26 @@ export class NearService extends Service implements AppFacing, AppNear {
     const caller = this.ctx.fiber.name;
     const topic = how.topic ?? "";
     if (role !== "take" && role !== "give") {
-      throw new NearError("bad", `${caller} gave the role ${JSON.stringify(role)}`, "同网只有收和递两种。");
+      throw new NearError("bad", `${caller} gave the role ${JSON.stringify(role)}`, "Nearby transfer supports only sending and receiving.");
     }
     if (typeof topic !== "string" || !TOPIC.test(topic)) {
-      throw new NearError("bad", `${caller} gave the topic ${JSON.stringify(topic)}`, "这不是一个同网的话题。");
+      throw new NearError("bad", `${caller} gave the topic ${JSON.stringify(topic)}`, "Invalid Nearby topic.");
     }
     if (!grantedList(grantOf(this.ctx, "near"), "topics").includes(topic)) {
       throw new NearError(
         "deny",
         `${caller} may not open the nearby topic ${JSON.stringify(topic)}`,
-        "这个应用没有和附近的设备收发的授权。",
+        "This app does not have permission to communicate with nearby devices.",
       );
     }
-    if (this.s.stopped) throw new NearError("gone", "the near service has stopped", "同网已经停了。");
+    if (this.s.stopped) throw new NearError("gone", "the near service has stopped", "Nearby transfer has stopped.");
     const me = this.home.keys.did();
     if (me === undefined) {
       await this.home.bail("store/no-identity", `near/${role}`)?.catch(() => {});
-      throw new NearError("auth", "the keys are locked", "要先有身份。");
+      throw new NearError("auth", "the keys are locked", "Sign in with an identity first.");
     }
     const city = this.home.city.now().did;
-    if (city === "") throw new NearError("none", "this page is in no city", "这一页不在任何一座城里。");
+    if (city === "") throw new NearError("none", "this page is in no city", "This page is not inside any city.");
     const onPeers = typeof how.onPeers === "function" ? how.onPeers : () => {};
     const onGot = typeof how.onGot === "function" ? how.onGot : () => {};
 
@@ -193,7 +193,11 @@ export class NearService extends Service implements AppFacing, AppNear {
       await post();
     } catch (err) {
       if ((err as { status?: unknown }).status === 429) {
-        throw new NearError("crowded", err instanceof Error ? err.message : String(err), "这个网络上打开同网的设备太多了，请稍后再试。");
+        throw new NearError(
+          "crowded",
+          err instanceof Error ? err.message : String(err),
+          "Too many devices on this network are using Nearby right now. Try again shortly.",
+        );
       }
       throw err;
     }
@@ -425,19 +429,24 @@ export class NearService extends Service implements AppFacing, AppNear {
         const code = to.code ?? "";
         const cell = to.cell ?? "";
         if (typeof code !== "string" || !CODE.test(code) || typeof cell !== "string" || !CELL.test(cell)) {
-          throw new NearError("bad", `${caller} gave the place ${JSON.stringify(to)}`, "口令是四位数字，位置是一个格子。");
+          throw new NearError(
+            "bad",
+            `${caller} gave the place ${JSON.stringify(to)}`,
+            "Passcode must be four digits and location must be a grid cell.",
+          );
         }
         if (stopped || (code === where.code && cell === where.cell)) return;
         where = { code, cell };
         await post();
       },
       send: async (to, data, onState) => {
-        if (stopped) throw new NearError("gone", "the session is closed", "同网已经关了。");
-        if (!peers.has(to)) throw new NearError("gone", `${to} is not listed now`, "对方已经不在了。");
+        if (stopped) throw new NearError("gone", "the session is closed", "Nearby session is closed.");
+        if (!peers.has(to)) throw new NearError("gone", `${to} is not listed now`, "The other device is no longer available.");
         const bytes = typeof data === "string" ? new TextEncoder().encode(data) : data;
         if (!(bytes instanceof Uint8Array))
-          throw new NearError("bad", `${caller} gave something that is not bytes`, "这不是可以递的东西。");
-        if (bytes.length > MAX_BYTES) throw new NearError("big", `${bytes.length} bytes is more than ${MAX_BYTES}`, "一次最多递 64 MB。");
+          throw new NearError("bad", `${caller} gave something that is not bytes`, "Invalid payload for Nearby transfer.");
+        if (bytes.length > MAX_BYTES)
+          throw new NearError("big", `${bytes.length} bytes is more than ${MAX_BYTES}`, "Transfers are limited to 64 MB at a time.");
         const state = (s: NearSendState, share?: number, via?: string): void => {
           if (typeof onState === "function") tell(() => onState(s, share, via));
         };
@@ -488,7 +497,7 @@ export class NearService extends Service implements AppFacing, AppNear {
 
     if (this.s.stopped) {
       await session.close();
-      throw new NearError("gone", "the near service has stopped", "同网已经停了。");
+      throw new NearError("gone", "the near service has stopped", "Nearby transfer has stopped.");
     }
     try {
       unbind = this.ctx.effect(() => () => void session.close(), "near.open");
@@ -509,7 +518,7 @@ export class NearService extends Service implements AppFacing, AppNear {
     const url = new URL(this.config.module, base).href;
     const loading: Promise<NearModule> = (this.home.bail("near/module", url) ?? importModule(url)).catch((err: unknown) => {
       if (this.s.module === loading) this.s.module = undefined;
-      throw new NearError("none", `${url}: ${err instanceof Error ? err.message : String(err)}`, "同网的组件没有载入。");
+      throw new NearError("none", `${url}: ${err instanceof Error ? err.message : String(err)}`, "The Nearby component failed to load.");
     });
     this.s.module = loading;
     return loading;

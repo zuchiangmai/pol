@@ -1,5 +1,6 @@
 import type { Growth, Reach, Source } from "@pol/app-kit";
 import type { FileState } from "@pol/contract/files";
+import type { Words } from "@pol/contract/refusal";
 import type { PodTableInfo } from "@pol/contract/table";
 
 export type { PodTableInfo };
@@ -236,6 +237,8 @@ export interface VaultImportPreview {
 export interface VaultRefusal {
   readonly id: string;
   readonly why: string;
+  /** The sentence `why` fills in, when it has values: what the person reads, in their language. */
+  readonly words?: Words;
 }
 
 export interface VaultImportResult {

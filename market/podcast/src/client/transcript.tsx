@@ -1,6 +1,6 @@
 import { Button } from "@pol/ui-kit/button";
 import { type MouseEvent, type ReactNode, useMemo, useState } from "react";
-import type { EpisodeDraft, PodcastSnapshot } from "../model.ts";
+import { type EpisodeDraft, type PodcastSnapshot, TRANSCRIPT_FAILED_BEFORE } from "../model.ts";
 import { distinctSpeakersOf, type SegmentView, segmentStatesOf, speakerNameOf } from "../transcript.ts";
 import { type PodcastProps, stamp } from "./face.ts";
 
@@ -191,7 +191,7 @@ export function TranscriptPanel(props: TranscriptProps): ReactNode {
 
       {job?.status === "failed" && job.error ? (
         <p className="pc-tr-error" role="alert">
-          {t(job.error)}
+          {t(TRANSCRIPT_FAILED_BEFORE[job.error] ?? job.error)}
         </p>
       ) : null}
 

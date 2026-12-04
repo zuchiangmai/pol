@@ -2,6 +2,7 @@ import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import type { AppFiles } from "@pol/contract/app";
 import type { FileState, KeptFile } from "@pol/contract/files";
+import { fillWords, type Words } from "@pol/contract/refusal";
 import { blobRef, Cid, type Header, isValueMap, RAW, recordCid, type Value } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { type FileDb, isCopy, openFileDb, type StoredFile } from "./file-db.ts";
@@ -63,8 +64,11 @@ export class FileError extends Error {
   readonly step: NextStep;
   /** For whoever repairs it; `message` is for the person. */
   readonly detail: string;
-  constructor(word: string, detail: string, message = sentenceOf(word)) {
-    super(message);
+  /** What the person reads, when the sentence has values; `message` is the sentence filled in. */
+  readonly words?: Words;
+  constructor(word: string, detail: string, said: string | Words = sentenceOf(word)) {
+    super(typeof said === "string" ? said : fillWords(said.s, said.values));
+    if (typeof said !== "string") this.words = said;
     this.word = word;
     this.step = stepOf(word);
     this.detail = detail;
@@ -246,7 +250,10 @@ export class FileService extends Service implements AppFacing, AppFiles {
     if (!(bytes instanceof Uint8Array)) throw new FileError("bad", `${caller} gave something that is not bytes`, "Invalid file payload.");
     if (bytes.length > this.config.maxBytes) {
       const mb = Math.floor(this.config.maxBytes / (1024 * 1024));
-      throw new FileError("big", `${bytes.length} bytes is more than ${this.config.maxBytes}`, `文件太大：最多 ${mb} MB。`);
+      throw new FileError("big", `${bytes.length} bytes is more than ${this.config.maxBytes}`, {
+        s: "File is too large (up to {mb} MB).",
+        values: { mb },
+      });
     }
     const copy = bytes.slice();
     const ref = blobRef(copy, type);

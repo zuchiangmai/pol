@@ -1150,10 +1150,6 @@
       "en": "Create events, sign up and check in"
     },
     {
-      "s": "该时段已有安排",
-      "en": "This time slot is already booked."
-    },
-    {
       "s": "纪念章",
       "en": "Badges"
     },
@@ -3037,10 +3033,6 @@
     {
       "s": "PhysiMind",
       "en": "PhysiMind"
-    },
-    {
-      "s": "已停止",
-      "en": "Stopped"
     },
     {
       "s": "Set up"
@@ -4994,238 +4986,6 @@
       "en": "Workshop"
     },
     {
-      "s": "这不是有效的 .car 或 JSON 归档文件。",
-      "en": "This is not a valid .car or JSON archive file."
-    },
-    {
-      "s": "归档文件格式无法识别。",
-      "en": "Unrecognized archive file format."
-    },
-    {
-      "s": "这不是受支持的数据舱归档或 pol/records 文件。",
-      "en": "This is not a supported Vault archive or pol/records file."
-    },
-    {
-      "s": "不是一条记录。",
-      "en": "Not a valid record."
-    },
-    {
-      "s": "缺少签名记录头。",
-      "en": "Missing signed record header."
-    },
-    {
-      "s": "记录头不是有效的 base64。",
-      "en": "Record header is not valid base64."
-    },
-    {
-      "s": "记录头格式不合法。",
-      "en": "Invalid record header format."
-    },
-    {
-      "s": "记录指纹与内容不符。",
-      "en": "Record digest does not match its content."
-    },
-    {
-      "s": "删除记录不应携带正文。",
-      "en": "A tombstone record must not include a body."
-    },
-    {
-      "s": "正文不是有效的 base64。",
-      "en": "Record body is not valid base64."
-    },
-    {
-      "s": "正文与记录头指纹不匹配。",
-      "en": "Record body does not match the header digest."
-    },
-    {
-      "s": "正文不是有效的映射结构。",
-      "en": "Record body is not a valid map."
-    },
-    {
-      "s": "归档文件为空。",
-      "en": "The archive file is empty."
-    },
-    {
-      "s": "CAR 归档校验失败：{why}",
-      "en": "CAR archive verification failed: {why}"
-    },
-    {
-      "s": "不支持第 {v} 版数据舱归档清单。",
-      "en": "Vault archive manifest version {v} is not supported."
-    },
-    {
-      "s": "清单引用的记录块缺失。",
-      "en": "A record block referenced by the manifest is missing."
-    },
-    {
-      "s": "不是合法的 Zu 记录头。",
-      "en": "Invalid Zu record header."
-    },
-    {
-      "s": "记录头的规范编码与 CID 不一致。",
-      "en": "Record header canonical encoding does not match its CID."
-    },
-    {
-      "s": "正文与记录头 CID 不一致。",
-      "en": "Record body does not match the header CID."
-    },
-    {
-      "s": "正文结构无效。",
-      "en": "Invalid record body structure."
-    },
-    {
-      "s": "本机数据包格式损坏。",
-      "en": "Local data bundle is corrupted."
-    },
-    {
-      "s": "此归档包含口令加密的本机数据，请输入口令以恢复。",
-      "en": "This archive contains passphrase-encrypted local data. Enter the passphrase to restore."
-    },
-    {
-      "s": "本机数据包的口令盐值缺失。",
-      "en": "Missing passphrase salt in the local data bundle."
-    },
-    {
-      "s": "本机数据密文长度无效。",
-      "en": "Invalid ciphertext length in the local data bundle."
-    },
-    {
-      "s": "本机数据解密口令不正确。",
-      "en": "Incorrect passphrase for local data decryption."
-    },
-    {
-      "s": "当前设备未打开身份密钥，暂无法解开 self-key 封装的本机数据。",
-      "en": "No identity key is unlocked on this device to open self-key encrypted local data."
-    },
-    {
-      "s": "无法用当前身份密钥解开本机空间「{space}」（可能由其他身份钥匙封装）。",
-      "en": "Cannot decrypt local space “{space}” with the current identity key (it may have been sealed by another identity)."
-    },
-    {
-      "s": "当前浏览器不支持本机磁盘直连，请使用 .car 导入与导出。",
-      "en": "Direct disk access is not supported in this browser. Use .car import and export instead."
-    },
-    {
-      "s": "未授予磁盘读写权限。",
-      "en": "Disk read/write permission was not granted."
-    },
-    {
-      "s": "无法连接到本城，请联网后再试。",
-      "en": "Cannot reach this city. Connect to the internet and try again."
-    },
-    {
-      "s": "现在读不到签名者的钥匙，联网后再试一次。",
-      "en": "Cannot read the signer’s key right now. Connect to the internet and try again."
-    },
-    {
-      "s": "签名者或收件人不是认得的身份。",
-      "en": "Unrecognized signer or recipient identity."
-    },
-    {
-      "s": "类型或键写得不对。",
-      "en": "Invalid record type or key."
-    },
-    {
-      "s": "它跟着的记录写得不对。",
-      "en": "Invalid previous record reference."
-    },
-    {
-      "s": "签名对不上。",
-      "en": "Signature verification failed."
-    },
-    {
-      "s": "签名的钥匙不是签名者的钥匙。",
-      "en": "Signing key does not belong to the signer."
-    },
-    {
-      "s": "时间不晚于它跟着的记录。",
-      "en": "Timestamp is not newer than the record it follows."
-    },
-    {
-      "s": "正文和它的指纹对不上。",
-      "en": "Body does not match its digest."
-    },
-    {
-      "s": "签名者的身份查不到。",
-      "en": "Signer identity could not be resolved."
-    },
-    {
-      "s": "附件内容与 CID 哈希不一致。",
-      "en": "Attachment bytes do not match the CID hash."
-    },
-    {
-      "s": "当前设备未启用本机空间「{space}」。",
-      "en": "Local space “{space}” is not enabled on this device."
-    },
-    {
-      "s": "这台设备上还没有打开身份。",
-      "en": "No identity is unlocked on this device."
-    },
-    {
-      "s": "这个文件是第 {v} 版的格式，这里只认第 {supported} 版。",
-      "en": "This file uses format version {v}; only version {supported} is supported."
-    },
-    {
-      "s": "同网只有收和递两种。",
-      "en": "Nearby transfer supports only sending and receiving."
-    },
-    {
-      "s": "这不是一个同网的话题。",
-      "en": "Invalid Nearby topic."
-    },
-    {
-      "s": "这个应用没有和附近的设备收发的授权。",
-      "en": "This app does not have permission to communicate with nearby devices."
-    },
-    {
-      "s": "同网已经停了。",
-      "en": "Nearby transfer has stopped."
-    },
-    {
-      "s": "要先有身份。",
-      "en": "Sign in with an identity first."
-    },
-    {
-      "s": "这一页不在任何一座城里。",
-      "en": "This page is not inside any city."
-    },
-    {
-      "s": "这个网络上打开同网的设备太多了，请稍后再试。",
-      "en": "Too many devices on this network are using Nearby right now. Try again shortly."
-    },
-    {
-      "s": "口令是四位数字，位置是一个格子。",
-      "en": "Passcode must be four digits and location must be a grid cell."
-    },
-    {
-      "s": "同网已经关了。",
-      "en": "Nearby session is closed."
-    },
-    {
-      "s": "对方已经不在了。",
-      "en": "The other device is no longer available."
-    },
-    {
-      "s": "这不是可以递的东西。",
-      "en": "Invalid payload for Nearby transfer."
-    },
-    {
-      "s": "一次最多递 64 MB。",
-      "en": "Transfers are limited to 64 MB at a time."
-    },
-    {
-      "s": "同网的组件没有载入。",
-      "en": "The Nearby component failed to load."
-    },
-    {
-      "s": "文件太大：最多 {mb} MB。",
-      "en": "File is too large (up to {mb} MB)."
-    },
-    {
-      "s": "需要本城提供「{service}」服务。",
-      "en": "Requires the “{service}” service from this city."
-    },
-    {
       "s": "现场讨论",
       "en": "Live Discussion"
     },
@@ -5826,6 +5586,147 @@
     },
     {
       "s": "POAP Claim"
+    },
+    {
+      "s": "Nearby transfer supports only sending and receiving."
+    },
+    {
+      "s": "Invalid Nearby topic."
+    },
+    {
+      "s": "This app does not have permission to communicate with nearby devices."
+    },
+    {
+      "s": "Nearby transfer has stopped."
+    },
+    {
+      "s": "Sign in with an identity first."
+    },
+    {
+      "s": "This page is not inside any city."
+    },
+    {
+      "s": "Too many devices on this network are using Nearby right now. Try again shortly."
+    },
+    {
+      "s": "Passcode must be four digits and location must be a grid cell."
+    },
+    {
+      "s": "Nearby session is closed."
+    },
+    {
+      "s": "The other device is no longer available."
+    },
+    {
+      "s": "Invalid payload for Nearby transfer."
+    },
+    {
+      "s": "Transfers are limited to 64 MB at a time."
+    },
+    {
+      "s": "The Nearby component failed to load."
+    },
+    {
+      "s": "Not a valid .car or JSON archive."
+    },
+    {
+      "s": "Unrecognized archive format."
+    },
+    {
+      "s": "Unsupported Vault archive or pol/records file."
+    },
+    {
+      "s": "Archive file is empty."
+    },
+    {
+      "s": "Missing signed record header."
+    },
+    {
+      "s": "Record header is not valid base64."
+    },
+    {
+      "s": "Invalid record header format."
+    },
+    {
+      "s": "Record digest does not match its content."
+    },
+    {
+      "s": "A tombstone record must not include a body."
+    },
+    {
+      "s": "Record body is not valid base64."
+    },
+    {
+      "s": "Record body does not match the header digest."
+    },
+    {
+      "s": "Record body is not a valid map."
+    },
+    {
+      "s": "A record block referenced by the manifest is missing."
+    },
+    {
+      "s": "Invalid Zu record header."
+    },
+    {
+      "s": "Record header canonical encoding does not match its CID."
+    },
+    {
+      "s": "Record body does not match the header CID."
+    },
+    {
+      "s": "Invalid record body structure."
+    },
+    {
+      "s": "Local data bundle is corrupted."
+    },
+    {
+      "s": "This archive contains passphrase-encrypted local data. Enter the passphrase to restore."
+    },
+    {
+      "s": "Missing passphrase salt in the local data bundle."
+    },
+    {
+      "s": "Invalid ciphertext length in the local data bundle."
+    },
+    {
+      "s": "Incorrect passphrase."
+    },
+    {
+      "s": "No identity key is unlocked on this device to open self-key encrypted local data."
+    },
+    {
+      "s": "Local disk sync is not supported in this browser. Use .car import and export."
+    },
+    {
+      "s": "Disk read/write permission was not granted."
+    },
+    {
+      "s": "Attachment bytes do not match the CID hash."
+    },
+    {
+      "s": "CAR archive verification failed: {why}"
+    },
+    {
+      "s": "Vault archive manifest version {v} is not supported."
+    },
+    {
+      "s": "Cannot decrypt local space “{space}” with the current identity key (it may have been sealed by another identity)."
+    },
+    {
+      "s": "Local space “{space}” is not enabled on this device."
+    },
+    {
+      "s": "This file uses format version {v}; only version {supported} is supported."
+    },
+    {
+      "s": "File is too large (up to {mb} MB)."
+    },
+    {
+      "s": "Cannot reach the city host right now. Try again when online."
+    },
+    {
+      "s": "This time slot is already booked."
     }
   ],
   "echo": [
@@ -10423,6 +10324,12 @@
     },
     {
       "s": "Use this source for AI right after saving"
+    },
+    {
+      "s": "Enter a valid http:// or https:// address."
+    },
+    {
+      "s": "Enter a model name."
     }
   ],
   "post": [
@@ -11603,10 +11510,6 @@
       "en": "Manage schedules, bookings and requests for public spaces and rooms"
     },
     {
-      "s": "该时段已有安排",
-      "en": "This time slot is already booked."
-    },
-    {
       "s": "活动",
       "en": "Event"
     },
@@ -12435,10 +12338,6 @@
     {
       "s": "数据舱",
       "en": "Vault"
-    },
-    {
-      "s": "需要本城提供「{service}」服务。",
-      "en": "Requires the “{service}” service from this city."
     },
     {
       "s": "Today {time}"
@@ -13861,10 +13760,6 @@
       "en": "Audio chunk is missing on this device. Start transcription again."
     },
     {
-      "s": "缺少音频分片",
-      "en": "Missing audio chunk."
-    },
-    {
       "s": "转写等待超时，请点击重试",
       "en": "Transcription timed out. Choose Retry to continue."
     },
@@ -13879,6 +13774,18 @@
     {
       "s": "链接",
       "en": "Links"
+    },
+    {
+      "s": "Audio chunk is missing on this device. Start transcription again."
+    },
+    {
+      "s": "Missing audio chunk."
+    },
+    {
+      "s": "Transcription timed out. Choose Retry to continue."
+    },
+    {
+      "s": "The transcription job expired on the host. Choose Retry to start again."
     }
   ],
   "podcast-r2": [
@@ -14454,34 +14361,6 @@
   ],
   "pol-said": [
     {
-      "s": "这个文件是第 {v} 版的格式，这里只认第 {supported} 版。",
-      "en": "This file uses format version {v}; only version {supported} is supported."
-    },
-    {
-      "s": "CAR 归档校验失败：{why}",
-      "en": "CAR archive verification failed: {why}"
-    },
-    {
-      "s": "不支持第 {v} 版数据舱归档清单。",
-      "en": "Vault archive manifest version {v} is not supported."
-    },
-    {
-      "s": "无法用当前身份密钥解开本机空间「{space}」（可能由其他身份钥匙封装）。",
-      "en": "Cannot decrypt local space “{space}” with the current identity key (it may have been sealed by another identity)."
-    },
-    {
-      "s": "当前设备未启用本机空间「{space}」。",
-      "en": "Local space “{space}” is not enabled on this device."
-    },
-    {
-      "s": "文件太大：最多 {mb} MB。",
-      "en": "File is too large (up to {mb} MB)."
-    },
-    {
-      "s": "需要本城提供「{service}」服务。",
-      "en": "Requires the “{service}” service from this city."
-    },
-    {
       "s": "Sign in first."
     },
     {
@@ -14540,6 +14419,24 @@
     },
     {
       "s": "Transfer in person isn’t supported yet. Use export and import instead."
+    },
+    {
+      "s": "CAR archive verification failed: {why}"
+    },
+    {
+      "s": "Vault archive manifest version {v} is not supported."
+    },
+    {
+      "s": "Cannot decrypt local space “{space}” with the current identity key (it may have been sealed by another identity)."
+    },
+    {
+      "s": "Local space “{space}” is not enabled on this device."
+    },
+    {
+      "s": "This file uses format version {v}; only version {supported} is supported."
+    },
+    {
+      "s": "File is too large (up to {mb} MB)."
     }
   ],
   "pol-hall": [
@@ -15403,10 +15300,6 @@
     {
       "s": "纪念章",
       "en": "POAP"
-    },
-    {
-      "s": "本城尚未启用纪念章绘制",
-      "en": "Artwork drawing is not enabled in this city."
     },
     {
       "s": "纪念章",

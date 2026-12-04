@@ -518,6 +518,22 @@ export interface PodcastPlaces {
   "podcast.host": { kind: "list"; scope: "root"; owner: PodcastHostSlotOwner };
 }
 
+/** What a failed transcription says: the English sentence the page translates. */
+export const TRANSCRIPT_FAILED = {
+  chunkLost: "Audio chunk is missing on this device. Start transcription again.",
+  noChunk: "Missing audio chunk.",
+  timedOut: "Transcription timed out. Choose Retry to continue.",
+  expired: "The transcription job expired on the host. Choose Retry to start again.",
+} as const;
+
+/** The same sentences as a draft saved before they were said in English keeps them, each to its English. */
+export const TRANSCRIPT_FAILED_BEFORE: Readonly<Record<string, string>> = {
+  "转写音频分片已丢失，请重新转写": TRANSCRIPT_FAILED.chunkLost,
+  缺少音频分片: TRANSCRIPT_FAILED.noChunk,
+  "转写等待超时，请点击重试": TRANSCRIPT_FAILED.timedOut,
+  "转写任务已过期，请点击重试": TRANSCRIPT_FAILED.expired,
+};
+
 declare module "../../../packages/ui/node_modules/@deepseek-ai/dsh-client-ui-slots/lib/types/index.js" {
   interface SlotMap {
     "podcast.host": { kind: "list"; scope: "root"; owner: PodcastHostSlotOwner };

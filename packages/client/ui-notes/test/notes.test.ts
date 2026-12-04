@@ -94,5 +94,5 @@ test("with no one on this device there is no page, and nothing is written", asyn
   r = await rig({ city: true });
   const model = await modelOn(r, () => undefined);
   await vi.waitFor(() => expect(model.sources.notes.getSnapshot()).toEqual({ by: undefined, ready: true, list: [] }));
-  await expect(model.write("没有身份")).rejects.toThrow("要先登录。");
+  await expect(model.write("没有身份")).rejects.toThrow("Sign in first.");
 });

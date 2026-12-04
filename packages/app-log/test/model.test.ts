@@ -182,8 +182,8 @@ test("checking again finds a record whose key is no longer the signer's, and cou
 
 test("当面发送 and 当面接收 say they wait for a transport", async () => {
   const { model } = await device(KEYS());
-  await expect(model.give()).rejects.toThrow("当面传递");
-  await expect(model.take()).rejects.toThrow("当面传递");
+  await expect(model.give()).rejects.toThrow("Transfer in person isn’t supported yet.");
+  await expect(model.take()).rejects.toThrow("Transfer in person isn’t supported yet.");
 });
 
 test("an entry the city keeps from V0.2 is listed as its own type, as any record is", async () => {

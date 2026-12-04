@@ -917,7 +917,7 @@ export class PodTableEngine {
     const who = this.meOf();
     if (who === "") {
       await this.home.bail("store/no-identity", spec.type)?.catch(() => {});
-      throw Object.assign(new PodTableError("这台设备上还没有打开身份。"), { word: "auth" });
+      throw Object.assign(new PodTableError("No identity is unlocked on this device."), { word: "auth" });
     }
     const table = this.getSelfTable(spec, spec.indexes ?? {});
     await table.ensureReady(callerCtx);
@@ -971,7 +971,7 @@ export class PodTableEngine {
     const who = this.meOf();
     if (who === "") {
       await this.home.bail("store/no-identity", spec.type)?.catch(() => {});
-      throw Object.assign(new PodTableError("这台设备上还没有打开身份。"), { word: "auth" });
+      throw Object.assign(new PodTableError("No identity is unlocked on this device."), { word: "auth" });
     }
     const table = this.getSelfTable(spec, spec.indexes ?? {});
     await table.ensureReady(callerCtx);

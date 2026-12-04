@@ -191,7 +191,7 @@ export function notesModel(env: NotesEnv): NotesModel & { stop(): void } {
   return {
     sources: { notes: { getSnapshot: notes.getSnapshot, subscribe: notes.subscribe } },
     async write(text) {
-      if (!store || env.who() === undefined) throw new Error("要先登录。");
+      if (!store || env.who() === undefined) throw new Error("Sign in first.");
       const done = await writeNote(store, NOTE_TYPE, env.city, text);
       await load();
       return done;

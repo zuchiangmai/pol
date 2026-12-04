@@ -1,3 +1,4 @@
+import { fillWords, type Words, type WordValues } from "@pol/contract/refusal";
 import {
   base64Decode,
   base64Encode,
@@ -38,6 +39,12 @@ export interface Unreadable {
 
 export class ArchiveError extends Error {
   override name = "ArchiveError";
+  /** What the person reads: the sentence and the values for its placeholders. */
+  readonly words: Words;
+  constructor(s: string, values: WordValues = {}) {
+    super(fillWords(s, values));
+    this.words = { s, values };
+  }
 }
 
 /** Writes the file: oldest record first, so a record comes after the records its `prev` names. */
@@ -75,7 +82,11 @@ export function readArchive(text: string): { readonly records: Incoming[]; reado
     throw new ArchiveError("This is not valid JSON.");
   }
   if (!isObject(data) || data.format !== FORMAT) throw new ArchiveError("This is not a record file exported by pol.");
-  if (data.v !== VERSION) throw new ArchiveError(`这个文件是第 ${String(data.v)} 版的格式，这里只认第 ${VERSION} 版。`);
+  if (data.v !== VERSION)
+    throw new ArchiveError("This file uses format version {v}; only version {supported} is supported.", {
+      v: String(data.v),
+      supported: VERSION,
+    });
   if (!Array.isArray(data.records)) throw new ArchiveError("It contains no records.");
   const records: Incoming[] = [];
   const unreadable: Unreadable[] = [];

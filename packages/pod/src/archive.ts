@@ -1,3 +1,4 @@
+import { fillWords, type Words, type WordValues } from "@pol/contract/refusal";
 import {
   base64Decode,
   bodyMatches,
@@ -31,6 +32,8 @@ const SEALED_TYPE = "me/box";
 export interface PodRefusal {
   readonly id: string;
   readonly why: string;
+  /** The sentence `why` fills in, when it has values: what the person reads, in their language. */
+  readonly words?: Words;
 }
 
 export interface OutgoingRecord {
@@ -68,6 +71,12 @@ export interface ParsedPodArchive {
 
 export class PodArchiveError extends Error {
   override name = "PodArchiveError";
+  /** What the person reads: the sentence and the values for its placeholders. */
+  readonly words: Words;
+  constructor(s: string, values: WordValues = {}) {
+    super(fillWords(s, values));
+    this.words = { s, values };
+  }
 }
 
 /** Cross-platform directory name for a DID (`did:zu:abc` -> `did_zu_abc`, compatible with Windows/macOS/Linux/iCloud). */
@@ -160,50 +169,50 @@ function parseLegacyRecordsJson(bytes: Uint8Array): ParsedPodArchive {
   try {
     parsed = JSON.parse(fromUtf8(bytes));
   } catch {
-    throw new PodArchiveError("这不是有效的 .car 或 JSON 归档文件。");
+    throw new PodArchiveError("Not a valid .car or JSON archive.");
   }
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    throw new PodArchiveError("归档文件格式无法识别。");
+    throw new PodArchiveError("Unrecognized archive format.");
   }
   const doc = parsed as Record<string, unknown>;
   if (doc.format !== LEGACY_RECORDS_FORMAT || doc.v !== 1 || !Array.isArray(doc.records)) {
-    throw new PodArchiveError("这不是受支持的数据舱归档或 pol/records 文件。");
+    throw new PodArchiveError("Unsupported Vault archive or pol/records file.");
   }
   const records: IncomingRecord[] = [];
   const refused: PodRefusal[] = [];
   for (let idx = 0; idx < doc.records.length; idx++) {
     const raw = doc.records[idx];
     if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
-      refused.push({ id: `#${idx}`, why: "不是一条记录。" });
+      refused.push({ id: `#${idx}`, why: "Not a valid record." });
       continue;
     }
     const r = raw as Record<string, unknown>;
     const named = typeof r.cid === "string" ? r.cid : "";
     if (typeof r.header !== "string") {
-      refused.push({ id: named || `#${idx}`, why: "缺少签名记录头。" });
+      refused.push({ id: named || `#${idx}`, why: "Missing signed record header." });
       continue;
     }
     let headerBytes: Uint8Array;
     try {
       headerBytes = base64Decode(r.header);
     } catch {
-      refused.push({ id: named || `#${idx}`, why: "记录头不是有效的 base64。" });
+      refused.push({ id: named || `#${idx}`, why: "Record header is not valid base64." });
       continue;
     }
     const header = decodeHeader(headerBytes);
     if (typeof header === "string") {
-      refused.push({ id: named || `#${idx}`, why: "记录头格式不合法。" });
+      refused.push({ id: named || `#${idx}`, why: "Invalid record header format." });
       continue;
     }
     const cid = recordCid(header).toString();
     if (!encode(header).every((b, i) => b === headerBytes[i]) || (named !== "" && named !== cid)) {
-      refused.push({ id: named || cid, why: "记录指纹与内容不符。" });
+      refused.push({ id: named || cid, why: "Record digest does not match its content." });
       continue;
     }
     let body: ValueMap | undefined;
     if (r.body !== null && r.body !== undefined) {
       if (header.body === null) {
-        refused.push({ id: cid, why: "删除记录不应携带正文。" });
+        refused.push({ id: cid, why: "A tombstone record must not include a body." });
         continue;
       }
       let bodyBytes: Uint8Array;
@@ -211,16 +220,16 @@ function parseLegacyRecordsJson(bytes: Uint8Array): ParsedPodArchive {
         if (typeof r.body !== "string") throw new Error("not base64");
         bodyBytes = base64Decode(r.body);
       } catch {
-        refused.push({ id: cid, why: "正文不是有效的 base64。" });
+        refused.push({ id: cid, why: "Record body is not valid base64." });
         continue;
       }
       if (!bodyMatches(header, bodyBytes)) {
-        refused.push({ id: cid, why: "正文与记录头指纹不匹配。" });
+        refused.push({ id: cid, why: "Record body does not match the header digest." });
         continue;
       }
       const decoded = decode(bodyBytes);
       if (!isValueMap(decoded)) {
-        refused.push({ id: cid, why: "正文不是有效的映射结构。" });
+        refused.push({ id: cid, why: "Record body is not a valid map." });
         continue;
       }
       body = decoded;
@@ -240,14 +249,14 @@ function parseLegacyRecordsJson(bytes: Uint8Array): ParsedPodArchive {
 
 /** Parses either a DASL `.car` v1 archive or a legacy `pol/records` JSON export. */
 export function parsePodArchive(bytes: Uint8Array): ParsedPodArchive {
-  if (bytes.length === 0) throw new PodArchiveError("归档文件为空。");
+  if (bytes.length === 0) throw new PodArchiveError("Archive file is empty.");
   if (looksLikeJson(bytes)) return parseLegacyRecordsJson(bytes);
 
   let car: ReturnType<typeof readCar>;
   try {
     car = readCar(bytes);
   } catch (err) {
-    if (err instanceof CarError) throw new PodArchiveError(`CAR 归档校验失败：${err.message}`);
+    if (err instanceof CarError) throw new PodArchiveError("CAR archive verification failed: {why}", { why: err.message });
     throw err;
   }
 
@@ -270,7 +279,7 @@ export function parsePodArchive(bytes: Uint8Array): ParsedPodArchive {
     const rootVal = decode(rootBytes);
     if (isValueMap(rootVal) && (rootVal.$type === POD_MANIFEST_TYPE || rootVal.$type === LEGACY_POD_MANIFEST_TYPE)) {
       if (rootVal.v !== POD_MANIFEST_VERSION) {
-        throw new PodArchiveError(`不支持第 ${String(rootVal.v)} 版数据舱归档清单。`);
+        throw new PodArchiveError("Vault archive manifest version {v} is not supported.", { v: String(rootVal.v) });
       }
       if (typeof rootVal.by === "string") exporterDid = rootVal.by;
       if (Array.isArray(rootVal.records)) {
@@ -294,16 +303,16 @@ export function parsePodArchive(bytes: Uint8Array): ParsedPodArchive {
   for (const id of candidateIds) {
     const hBytes = drislBlocks.get(id);
     if (!hBytes) {
-      if (manifestRecordCids) refused.push({ id, why: "清单引用的记录块缺失。" });
+      if (manifestRecordCids) refused.push({ id, why: "A record block referenced by the manifest is missing." });
       continue;
     }
     const header = decodeHeader(hBytes);
     if (typeof header === "string") {
-      if (manifestRecordCids) refused.push({ id, why: "不是合法的 Zu 记录头。" });
+      if (manifestRecordCids) refused.push({ id, why: "Invalid Zu record header." });
       continue;
     }
     if (recordCid(header).toString() !== id) {
-      refused.push({ id, why: "记录头的规范编码与 CID 不一致。" });
+      refused.push({ id, why: "Record header canonical encoding does not match its CID." });
       continue;
     }
     let body: ValueMap | undefined;
@@ -311,12 +320,12 @@ export function parsePodArchive(bytes: Uint8Array): ParsedPodArchive {
       const bBytes = drislBlocks.get(header.body.toString());
       if (bBytes !== undefined) {
         if (!bodyMatches(header, bBytes)) {
-          refused.push({ id, why: "正文与记录头 CID 不一致。" });
+          refused.push({ id, why: "Record body does not match the header CID." });
           continue;
         }
         const decodedBody = decode(bBytes);
         if (!isValueMap(decodedBody)) {
-          refused.push({ id, why: "正文结构无效。" });
+          refused.push({ id, why: "Invalid record body structure." });
           continue;
         }
         body = decodedBody;
@@ -343,13 +352,13 @@ export function parseDiskBlocks(input: PodDiskBlocks): ParsedPodArchive {
   for (const hBytes of input.headers) {
     const header = decodeHeader(hBytes);
     if (typeof header === "string") {
-      refused.push({ id: "disk-header", why: "不是合法的 Zu 记录头。" });
+      refused.push({ id: "disk-header", why: "Invalid Zu record header." });
       continue;
     }
     const cid = recordCid(header).toString();
     const canonical = encode(header);
     if (canonical.length !== hBytes.length || !canonical.every((b, idx) => b === hBytes[idx])) {
-      refused.push({ id: cid, why: "记录头的规范编码与 CID 不一致。" });
+      refused.push({ id: cid, why: "Record header canonical encoding does not match its CID." });
       continue;
     }
     let body: ValueMap | undefined;
@@ -357,18 +366,18 @@ export function parseDiskBlocks(input: PodDiskBlocks): ParsedPodArchive {
       const bBytes = input.bodies.get(header.body.toString());
       if (bBytes !== undefined) {
         if (!bodyMatches(header, bBytes)) {
-          refused.push({ id: cid, why: "正文与记录头 CID 不一致。" });
+          refused.push({ id: cid, why: "Record body does not match the header CID." });
           continue;
         }
         try {
           const decodedBody = decode(bBytes);
           if (!isValueMap(decodedBody)) {
-            refused.push({ id: cid, why: "正文结构无效。" });
+            refused.push({ id: cid, why: "Invalid record body structure." });
             continue;
           }
           body = decodedBody;
         } catch {
-          refused.push({ id: cid, why: "正文结构无效。" });
+          refused.push({ id: cid, why: "Invalid record body structure." });
           continue;
         }
       }
@@ -384,7 +393,7 @@ export function parseDiskBlocks(input: PodDiskBlocks): ParsedPodArchive {
       const parsed = valueToSpaces(decode(raw));
       if (parsed && parsed.boxes.length > 0) extraSpaces.push(parsed);
     } catch {
-      refused.push({ id: ".zu/local", why: "本机数据包格式损坏。" });
+      refused.push({ id: ".zu/local", why: "Local data bundle is corrupted." });
     }
   }
 
