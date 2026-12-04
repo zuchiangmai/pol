@@ -170,7 +170,9 @@ export function renameOcrReview(
     const key = (x: { name: string; panel?: string }) => `${x.panel ?? ""}\u0000${x.name}`;
     const count = new Map<string, number>();
     for (const it of cand.items) count.set(key(it), (count.get(key(it)) ?? 0) + 1);
-    const by = new Map(picks.filter((p) => count.get(key(p)) === 1).map((p) => [key(p), p]));
+    for (const p of picks) count.set(`p${key(p)}`, (count.get(`p${key(p)}`) ?? 0) + 1);
+    const once = (p: { name: string; panel?: string }) => count.get(key(p)) === 1 && count.get(`p${key(p)}`) === 1;
+    const by = new Map(picks.filter((p) => once(p) && (p.named || p.pre)).map((p) => [key(p), p]));
     const items = cand.items.map((it) => {
       const p = by.get(key(it));
       if (!p) return it;
@@ -213,12 +215,12 @@ export function besideOthers(db: Db, importId: number, rows: readonly ObsRow[]):
       [m.id, imp.source_id, r.start_ms, r.start_ms + (SLOTS - 1) * MINUTE_MS, importId],
     );
     if (!held.length) return [r];
-    if (file && held.some((h) => h.file === file)) throw new HealthDbError("conflict", JSON.stringify([r.metric]));
     const mine = checkRow(m, r);
     const cmp = r.detail?.comparator ?? null;
     const same = (v: number | string | null, h: { value: unknown; cmp: unknown }) =>
       (h.cmp ?? null) === cmp && (h.value === v || (typeof v === "number" && Number(h.value) === v));
     if ("value" in mine && held.some((h) => same(mine.value, h))) return [];
+    if (file && held.some((h) => h.file === file)) throw new HealthDbError("conflict", JSON.stringify([r.metric]));
     const busy = new Set(held.map((h) => Number(h.start_ms)));
     for (let k = 1; k < SLOTS; k++) {
       const at = r.start_ms + k * MINUTE_MS;

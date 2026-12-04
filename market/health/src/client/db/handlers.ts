@@ -157,14 +157,24 @@ export interface Counts {
 }
 
 const lastLab = (db: Db): LastLab | null => {
-  const r = db.all<{ id: number; day: number | null; n: number }>(
-    `SELECT i.id, (SELECT min(o.start_ms) FROM observation o WHERE o.import_id = i.id) AS day,
-            (SELECT count(DISTINCT o.metric_id) FROM observation o WHERE o.import_id = i.id) AS n
-       FROM import i JOIN source s ON s.id = i.source_id
-      WHERE s.connector = 'ocr' AND i.status = 'done' AND EXISTS (SELECT 1 FROM observation o WHERE o.import_id = i.id)
-      ORDER BY i.uid DESC LIMIT 1`,
-  )[0];
-  return r && r.day !== null ? { importId: num(r.id), day: num(r.day), metrics: num(r.n) } : null;
+  const by = new Map<string, { uid: string; parts: { id: number; span: [number, number][] }[] }>();
+  for (const r of db.all<{ id: number; uid: string; blob: string | null; meta: string | null }>(
+    `SELECT i.id, i.uid, i.blob, i.meta FROM import i JOIN source s ON s.id = i.source_id WHERE s.connector = 'ocr' AND i.status = 'done'`,
+  )) {
+    const meta = parseMeta(r.meta);
+    const span = Object.values(meta.span ?? {});
+    if (!span.length) continue;
+    const key = r.blob ?? (typeof meta.file === "string" ? meta.file : `#${r.id}`);
+    const g = by.get(key) ?? { uid: r.uid, parts: [] };
+    if (r.uid < g.uid) g.uid = r.uid;
+    g.parts.push({ id: num(r.id), span });
+    by.set(key, g);
+  }
+  const newest = [...by.values()].sort((x, y) => (x.uid < y.uid ? 1 : x.uid > y.uid ? -1 : 0))[0];
+  if (!newest) return null;
+  const main = [...newest.parts].sort((x, y) => y.span.length - x.span.length)[0] as { id: number; span: [number, number][] };
+  const all = newest.parts.flatMap((p) => p.span);
+  return { importId: main.id, day: Math.min(...all.map(([from]) => from)), metrics: all.length };
 };
 
 /** 新库建表灌目录；已有的库补外键、补新指标，再清崩溃残留。返回要删的文件（现在没有原始文件，总是空） */
