@@ -4,8 +4,9 @@ import { createServer, type Server, type Socket } from "node:net";
 import { type App, boot, type Layer } from "@pol/boot";
 import { deviceModules } from "@pol/bundle-device/modules";
 import { pageModules } from "@pol/bundle-page/modules";
+import { viewport } from "@pol/page-testing";
 import type { Context } from "cordis";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { profiles } from "../src/profiles.ts";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
@@ -15,6 +16,8 @@ const CITY = "did:zu:q4cm5j2xk7hvn3oaz6t2wplb";
 let page: App | undefined;
 let silent: Server | undefined;
 const sockets = new Set<Socket>();
+
+beforeEach(() => viewport("phone"));
 
 afterEach(async () => {
   await page?.dispose();

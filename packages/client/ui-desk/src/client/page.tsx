@@ -2,11 +2,12 @@ import type { AppEntry, EntryProps, Source, SourceHook } from "@pol/ui";
 import { Button } from "@pol/ui-kit/button";
 import { Icon, PersonAvatar } from "@pol/ui-kit/figures";
 import { TreeView } from "@pol/ui-kit/tree";
-import { type CSSProperties, type ReactNode, useCallback, useMemo, useRef } from "react";
+import { type ComponentType, type CSSProperties, type ReactNode, type RefObject, useCallback, useMemo, useRef } from "react";
 import type { Look, Looks, Widget } from "../desk.ts";
 import { markClass, markColors, markIcon } from "../mark.ts";
 import type {} from "../model.ts";
 import {
+  type CardPlan,
   type CardSize,
   cardsOf,
   cellsOf,
@@ -34,6 +35,8 @@ export interface DeskFace {
     readonly widgets: Source<readonly Widget[]>;
     /** Whether ui-identity's row is up, whose 登录 the desktop's button leads to (index.ts). */
     readonly canLogin: Source<boolean>;
+    /** The last key that turns a page of the home on a computer, counted so the same key twice is two turns. */
+    readonly turns: Source<Turn>;
   };
   /**
    * The words of V0.2's shared domain (os), the passport's and 设置's (hall), which the desktop says as V0.2 said them,
@@ -58,10 +61,24 @@ export interface DeskFace {
   readonly after: () => void;
 }
 
+/** A key that turns the home's page: `by` -1 back, 1 on; `n` counts the keys pressed. */
+export interface Turn {
+  readonly n: number;
+  readonly by: -1 | 0 | 1;
+}
+
 export type DeskProps = EntryProps<"main", DeskFace, "desk.card", "pol-shell"> & DeskStoreProps;
 type T = DeskProps["t"];
 
-export function DeskPage({
+/** The desktop's home on a phone: apps and cards share pages of icons, the library last. */
+export function DeskPage(props: DeskProps): ReactNode {
+  return <DeskFrame {...props} Home={Pages} wide={false} />;
+}
+
+/** The desktop's frame (the city's button, the person's mark or 登录) around a home of pages, `Home`. */
+export function DeskFrame({
+  Home,
+  wide,
   renderSlot,
   renderFactorySlot,
   useMe,
@@ -73,6 +90,7 @@ export function DeskPage({
   useLooks,
   useWidgets,
   useCanLogin,
+  useTurns,
   useStore,
   actions,
   go,
@@ -86,12 +104,12 @@ export function DeskPage({
   after,
   words,
   t,
-}: DeskProps): ReactNode {
+}: DeskProps & { readonly Home: ComponentType<HomeProps>; readonly wide: boolean }): ReactNode {
   const me = useMe((value) => value.did);
   const avatar = useAvatar(me ?? "", (a) => a);
   const canLogin = useCanLogin((up) => up);
   return (
-    <div id="desk">
+    <div id="desk" data-wide={wide ? "" : undefined}>
       <header className="top">
         {renderFactorySlot("city.button", {})}
         <div className="me-slot">
@@ -111,13 +129,14 @@ export function DeskPage({
           ) : null}
         </div>
       </header>
-      <Pages
+      <Home
         renderSlot={renderSlot}
         signed={me !== undefined}
         useApps={useApps}
         useCity={useCity}
         useTile={useTile}
         useLooks={useLooks}
+        useTurns={useTurns}
         useStore={useStore}
         actions={actions}
         go={go}
@@ -132,13 +151,15 @@ export function DeskPage({
   );
 }
 
-type PagesProps = Pick<
+/** What a home of pages is handed by the desktop's frame. */
+export type HomeProps = Pick<
   DeskProps,
   | "renderSlot"
   | "useApps"
   | "useCity"
   | "useTile"
   | "useLooks"
+  | "useTurns"
   | "useStore"
   | "actions"
   | "go"
@@ -160,6 +181,61 @@ const ADD: Place = { key: "shell.add", size: "icon" };
 const PER_PAGE = PAGE_COLUMNS * PAGE_ROWS;
 const GRID = { "--cols": PAGE_COLUMNS, "--rows": PAGE_ROWS } as CSSProperties;
 
+/** The apps with a tile for this person and the cards that stand for them. */
+export interface Shown {
+  readonly shown: readonly AppEntry[];
+  readonly cards: readonly CardPlan<AppEntry>[];
+}
+
+/** The apps that have a tile for this person, and the cards of pol's own apps among them when someone is signed in. */
+export function useShown({ useApps, useCity, useLooks }: Pick<DeskProps, "useApps" | "useCity" | "useLooks">, signed: boolean): Shown {
+  const apps = useApps((list) => list);
+  const loaded = useCity((city) => city.loaded);
+  const resident = useCity((city) => city.resident);
+  const roles = useCity((city) => city.roles);
+  const here = useMemo(() => (loaded ? { resident, roles: new Set<string>(roles) } : undefined), [loaded, resident, roles]);
+  const tiled = useLooks((looks) => tiledIds(apps, looks, here).join(" "));
+  const shown = useMemo(() => tiled.split(" ").flatMap((id) => apps.find((app) => app.id === id) ?? []), [apps, tiled]);
+  const failed = useLooks((looks) =>
+    Object.keys(looks)
+      .filter((id) => looks[id]?.error !== undefined)
+      .join(" "),
+  );
+  const cards = useMemo(() => {
+    const down = new Set(failed.split(" "));
+    return (signed ? cardsOf(shown) : []).filter(({ app }) => !down.has(app.id));
+  }, [shown, signed, failed]);
+  return { shown, cards };
+}
+
+/** A row of pages that snap: the page shown, the box's ref and scroll handler, and a way to turn to a page. */
+export interface Pager {
+  readonly page: number;
+  readonly hold: (el: HTMLDivElement | null) => void;
+  readonly turned: () => void;
+  readonly turn: (at: number) => void;
+  readonly box: RefObject<HTMLDivElement | null>;
+}
+
+/** Keeps the page shown in the desktop's store as the row of pages scrolls, and turns to a page on request. */
+export function usePager({ useStore, actions }: Pick<DeskProps, "useStore" | "actions">): Pager {
+  const page = useStore((state) => state.page);
+  const box = useRef<HTMLDivElement | null>(null);
+  const left = useRef(page);
+  const hold = useCallback((el: HTMLDivElement | null) => {
+    box.current = el;
+    if (left.current > 0) el?.children[left.current]?.scrollIntoView?.({ behavior: "instant", inline: "start", block: "nearest" });
+  }, []);
+  const turned = (): void => {
+    const el = box.current;
+    if (!el || el.clientWidth === 0) return;
+    const at = Math.round(Math.abs(el.scrollLeft) / el.clientWidth);
+    if (at !== page) actions.setPage(at);
+  };
+  const turn = useCallback((at: number): void => box.current?.children[at]?.scrollIntoView?.({ inline: "start", block: "nearest" }), []);
+  return { page, hold, turned, turn, box };
+}
+
 function Pages({
   renderSlot,
   signed,
@@ -176,41 +252,14 @@ function Pages({
   words,
   t,
   tail,
-}: PagesProps): ReactNode {
-  const apps = useApps((list) => list);
-  const loaded = useCity((city) => city.loaded);
-  const resident = useCity((city) => city.resident);
-  const roles = useCity((city) => city.roles);
-  const here = useMemo(() => (loaded ? { resident, roles: new Set<string>(roles) } : undefined), [loaded, resident, roles]);
-  const tiled = useLooks((looks) => tiledIds(apps, looks, here).join(" "));
-  const shown = useMemo(() => tiled.split(" ").flatMap((id) => apps.find((app) => app.id === id) ?? []), [apps, tiled]);
-  const failed = useLooks((looks) =>
-    Object.keys(looks)
-      .filter((id) => looks[id]?.error !== undefined)
-      .join(" "),
-  );
+}: HomeProps): ReactNode {
+  const { shown, cards } = useShown({ useApps, useCity, useLooks }, signed);
   const pages = useMemo(() => {
-    const down = new Set(failed.split(" "));
-    const cards = (signed ? cardsOf(shown) : [])
-      .filter(({ app }) => !down.has(app.id))
-      .map(({ app, size }): Place => ({ key: `card:${app.id}`, size, app }));
+    const placed = cards.map(({ app, size }): Place => ({ key: `card:${app.id}`, size, app }));
     const icons = shown.map((app): Place => ({ key: app.id, size: "icon", app }));
-    return pagesOf([...cards, PASSPORT, ...icons, ADD], PER_PAGE, (place) => cellsOf(place.size));
-  }, [shown, signed, failed]);
-  const page = useStore((state) => state.page);
-  const box = useRef<HTMLDivElement | null>(null);
-  const left = useRef(page);
-  const hold = useCallback((el: HTMLDivElement | null) => {
-    box.current = el;
-    if (left.current > 0) el?.children[left.current]?.scrollIntoView?.({ behavior: "instant", inline: "start", block: "nearest" });
-  }, []);
-  const turned = (): void => {
-    const el = box.current;
-    if (!el || el.clientWidth === 0) return;
-    const at = Math.round(Math.abs(el.scrollLeft) / el.clientWidth);
-    if (at !== page) actions.setPage(at);
-  };
-  const turn = (at: number): void => box.current?.children[at]?.scrollIntoView?.({ inline: "start", block: "nearest" });
+    return pagesOf([...placed, PASSPORT, ...icons, ADD], PER_PAGE, (place) => cellsOf(place.size));
+  }, [shown, cards]);
+  const { page, hold, turned, turn } = usePager({ useStore, actions });
   const numbers = Array.from({ length: pages.length }, (_, at) => at + 1);
   return (
     <>
@@ -285,7 +334,8 @@ const groundOf = (look: Look): CSSProperties | undefined => {
   return colors ? ({ "--c": colors.c, "--l": colors.l } as CSSProperties) : undefined;
 };
 
-function AppTile({ app, useLooks, useTile, openApp, warmApp, activateApp }: AppTileProps): ReactNode {
+/** An app's tile: its mark, its name, and what its model says. */
+export function AppTile({ app, useLooks, useTile, openApp, warmApp, activateApp }: AppTileProps): ReactNode {
   const look = useLooks((looks): Look | undefined => looks[app.id]);
   const said = useTile(app.name, (tile) => tile);
   if (look === undefined) return null;
@@ -322,7 +372,8 @@ interface CardPlaceProps extends Pick<AppTileProps, "app" | "useLooks" | "openAp
   readonly children: ReactNode;
 }
 
-function CardPlace({ app, size, useLooks, openApp, children }: CardPlaceProps): ReactNode {
+/** A card's place: its app's ground, what the app draws, and the app's name under it. */
+export function CardPlace({ app, size, useLooks, openApp, children }: CardPlaceProps): ReactNode {
   const look = useLooks((looks): Look | undefined => looks[app.id]);
   return (
     <div className="card-place" data-size={size}>
@@ -336,7 +387,8 @@ function CardPlace({ app, size, useLooks, openApp, children }: CardPlaceProps): 
   );
 }
 
-function AddTile({ go, words, t }: Pick<DeskProps, "go" | "words"> & { readonly t: T }): ReactNode {
+/** The tile that leads to the workshop, to add apps. */
+export function AddTile({ go, words, t }: Pick<DeskProps, "go" | "words"> & { readonly t: T }): ReactNode {
   return (
     <button className="tile add" title={t("Install apps from Workshop")} type="button" onClick={() => go("/workshop")}>
       <span className="tile-mark">
@@ -347,13 +399,19 @@ function AddTile({ go, words, t }: Pick<DeskProps, "go" | "words"> & { readonly 
   );
 }
 
-type LibraryProps = Pick<DeskProps, "useLooks" | "useStore" | "actions" | "openApp" | "t"> & { readonly apps: readonly AppEntry[] };
+type LibraryProps = Pick<DeskProps, "useLooks" | "useStore" | "actions" | "openApp" | "t"> & {
+  readonly apps: readonly AppEntry[];
+  readonly kind?: "page" | "shelf";
+  readonly after?: ReactNode;
+  readonly label?: string;
+};
 
-function Library({ apps, useLooks, useStore, actions, openApp, t }: LibraryProps): ReactNode {
+/** 全部应用: every app with a tile, by name, with a search. */
+export function Library({ apps, useLooks, useStore, actions, openApp, t, kind = "page", after: trailing, label }: LibraryProps): ReactNode {
   const query = useStore((state) => state.query);
   const listed = useMemo(() => listedApps(apps, query), [apps, query]);
   return (
-    <section className="page library" aria-label={t("All Apps")}>
+    <section className={`${kind} library`} aria-label={label ?? t("All Apps")}>
       <h2>{t("All Apps")}</h2>
       <input
         type="search"
@@ -373,6 +431,7 @@ function Library({ apps, useLooks, useStore, actions, openApp, t }: LibraryProps
       ) : (
         <p>{query.trim() === "" ? t("No apps yet") : t("No apps match your search")}</p>
       )}
+      {trailing}
     </section>
   );
 }

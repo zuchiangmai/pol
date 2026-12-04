@@ -94,10 +94,34 @@ const SPANS: Readonly<Record<PlaceSize, readonly [columns: number, rows: number]
 /** How many cells of the grid a place of this size covers. */
 export const cellsOf = (size: PlaceSize): number => SPANS[size][0] * SPANS[size][1];
 
-const DEFAULT_CARDS: ReadonlyMap<string, CardSize> = new Map([
-  ["plaza", "medium"],
-  ["events", "small"],
-  ["bulletin", "small"],
+const SHELVES = ["events", "share", "city"] as const;
+/** One of the pages a computer's home puts cards on, in order: what is on, what people shared, what the city has. */
+export type Shelf = (typeof SHELVES)[number];
+
+/** How many columns of cards one page of the home holds on a computer. */
+export const SHELF_COLUMNS = 4;
+/** How many rows of cards one page of the home holds on a computer. */
+export const SHELF_ROWS = 3;
+
+const WIDE_SPANS: Readonly<Record<CardSize, readonly [columns: number, rows: number]>> = {
+  small: [1, 1],
+  medium: [2, 1],
+  large: [2, 2],
+};
+
+/** How many cells of a computer's card grid a card of this size covers. */
+export const wideCellsOf = (size: CardSize): number => WIDE_SPANS[size][0] * WIDE_SPANS[size][1];
+
+interface CardRule {
+  readonly size: CardSize;
+  readonly wide: CardSize;
+  readonly shelf: Shelf;
+}
+
+const DEFAULT_CARDS: ReadonlyMap<string, CardRule> = new Map([
+  ["plaza", { size: "medium", wide: "large", shelf: "share" }],
+  ["events", { size: "small", wide: "large", shelf: "events" }],
+  ["bulletin", { size: "small", wide: "medium", shelf: "city" }],
 ]);
 
 interface Carded {
@@ -105,15 +129,20 @@ interface Carded {
   readonly publisher: string;
 }
 
+/** A card that stands on the home: whose it is (`app`), how large among a phone's icons (`size`) and on a computer's page of cards (`wide`), and on which of those pages (`shelf`). */
+export interface CardPlan<T> extends CardRule {
+  readonly app: T;
+}
+
 /**
  * The cards that stand on the desktop beside the apps' tiles, in the order they stand: one for each of `apps` that
  * pol publishes and DEFAULT_CARDS names, until the person arranges the desktop. An app keeps its tile; its card is one
  * more place.
  */
-export function cardsOf<T extends Carded>(apps: readonly T[]): readonly { readonly app: T; readonly size: CardSize }[] {
-  return [...DEFAULT_CARDS].flatMap(([name, size]) => {
+export function cardsOf<T extends Carded>(apps: readonly T[]): readonly CardPlan<T>[] {
+  return [...DEFAULT_CARDS].flatMap(([name, rule]) => {
     const app = apps.find((one) => one.publisher === "pol" && one.name === name);
-    return app ? [{ app, size }] : [];
+    return app ? [{ app, ...rule }] : [];
   });
 }
 
@@ -138,6 +167,28 @@ export function pagesOf<T>(tiles: readonly T[], perPage: number, cells: (tile: T
   }
   return pages;
 }
+
+interface ShelfPage<T> {
+  readonly shelf: Shelf;
+  readonly cards: readonly CardPlan<T>[];
+}
+
+/**
+ * A computer's pages of cards, shelf by shelf in SHELVES' order: a shelf with no card has no page, and one whose
+ * cards do not fit on a page of SHELF_COLUMNS by SHELF_ROWS goes on over as many pages as it needs.
+ */
+export function shelvesOf<T>(cards: readonly CardPlan<T>[]): readonly ShelfPage<T>[] {
+  return SHELVES.flatMap((shelf) =>
+    pagesOf(
+      cards.filter((card) => card.shelf === shelf),
+      SHELF_COLUMNS * SHELF_ROWS,
+      (card) => wideCellsOf(card.wide),
+    ).map((on) => ({ shelf, cards: on })),
+  );
+}
+
+/** How many apps a computer's Dock holds after the passport; every app is also on the last page, 全部应用. */
+export const DOCK_APPS = 8;
 
 interface Listed {
   readonly title: string;

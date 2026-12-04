@@ -5,6 +5,7 @@ import { type App, BootError, boot, type Layer } from "@pol/boot";
 import { deviceModules } from "@pol/bundle-device/modules";
 import { pageModules } from "@pol/bundle-page/modules";
 import { applyLanguages, domain } from "@pol/locale/words";
+import { viewport } from "@pol/page-testing";
 import type { Context } from "cordis";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { profiles } from "../src/profiles.ts";
@@ -16,6 +17,7 @@ let silent: Server | undefined;
 const sockets = new Set<Socket>();
 
 beforeEach(() => {
+  viewport("phone");
   history.replaceState(null, "", "/");
   window.scrollTo(0, 0);
   document.title = "";

@@ -1,0 +1,206 @@
+#desk[data-wide] {
+  height: 100vh;
+  /* biome-ignore lint/suspicious/noDuplicateProperties: 100vh is the fallback where svh is not known */
+  height: 100svh;
+}
+#desk .shelves-home {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+#desk .shelves {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+  overflow-anchor: none;
+  scrollbar-width: none;
+}
+#desk .shelves::-webkit-scrollbar {
+  display: none;
+}
+#desk .shelf {
+  box-sizing: border-box;
+  display: flex;
+  flex: 0 0 100%;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  padding: clamp(16px, 3vh, 32px) 88px 16px;
+  overflow-y: auto;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+#desk .shelf > * {
+  box-sizing: border-box;
+  width: min(1056px, 100%);
+}
+#desk .shelf > h2 {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+#desk .shelf-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-rows: clamp(136px, 19vh, 184px);
+  grid-auto-flow: dense;
+  gap: 24px;
+}
+#desk .shelf-grid .card-place[data-size="small"] {
+  grid-column: span 1;
+  grid-row: span 1;
+}
+#desk .shelf-grid .card-place[data-size="medium"] {
+  grid-column: span 2;
+  grid-row: span 1;
+}
+#desk .shelf-grid .card-place[data-size="large"] {
+  grid-column: span 2;
+  grid-row: span 2;
+}
+#desk .shelf.library {
+  gap: 16px;
+}
+#desk .shelf.library input {
+  width: min(420px, 100%);
+  margin-inline: max(0px, calc((100% - 1056px) / 2)) auto;
+}
+#desk .shelf.library ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 24px 12px;
+}
+#desk .shelf.library li + li {
+  border-top: 0;
+}
+#desk .shelf.library .row {
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  text-align: center;
+}
+#desk .shelf.library .row-mark {
+  --mark: 68px;
+}
+#desk .shelf.library .row-name {
+  max-width: 100%;
+  font-size: 13px;
+}
+#desk .shelf.library .tile.add {
+  align-self: center;
+  justify-content: flex-start;
+  flex-direction: row;
+  gap: 12px;
+  --mark: 44px;
+}
+
+#desk .shelves-home .dots {
+  display: flex;
+  padding-bottom: 0;
+}
+#desk .turn {
+  position: absolute;
+  top: 45%;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-full);
+  background: color-mix(in srgb, var(--ui-raised) 88%, transparent);
+  color: var(--ui-ink);
+  opacity: 0;
+  transition: opacity 0.16s var(--ui-ease-out, ease-out);
+}
+#desk .turn-icon {
+  width: 20px;
+  height: 20px;
+}
+#desk .turn.back {
+  inset-inline-start: 24px;
+}
+#desk .turn.on {
+  inset-inline-end: 24px;
+}
+#desk .shelves-home:hover .turn,
+#desk .turn:focus-visible {
+  opacity: 1;
+}
+#desk .turn:hover {
+  background: var(--ui-raised);
+}
+#desk .turn:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
+}
+
+#desk .dock {
+  --mark: 52px;
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  align-self: center;
+  gap: 10px;
+  max-width: calc(100% - 48px);
+  margin: 4px auto calc(16px + env(safe-area-inset-bottom, 0px));
+  padding: 10px 14px 8px;
+  border: 1px solid var(--ui-line);
+  border-radius: 24px;
+  background: color-mix(in srgb, var(--ui-raised) 76%, transparent);
+  backdrop-filter: blur(18px);
+  box-shadow: var(--ui-shadow-2);
+}
+#desk .dock .tile {
+  width: 64px;
+  gap: 4px;
+}
+#desk .dock .tile-name {
+  max-width: 64px;
+  font-size: 11px;
+}
+#desk .dock .tile-count {
+  top: -5px;
+  inset-inline-end: -5px;
+  min-width: 20px;
+  height: 20px;
+  line-height: 20px;
+  font-size: 11px;
+}
+#desk .dock-gap {
+  flex: none;
+  align-self: center;
+  width: 1px;
+  height: 40px;
+  margin: 0 2px 18px;
+  background: var(--ui-line);
+}
+#desk .dock .tile.all .tile-mark {
+  background: var(--ui-soft);
+  color: var(--ui-soft-ink);
+}
+#desk .dock .tile.all .tile-mark svg {
+  width: 46%;
+  height: 46%;
+  fill: currentColor;
+}
+#desk .dock .tile.all[aria-current] .tile-mark {
+  background: var(--ui-ink);
+  color: var(--ui-bg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  #desk .shelves {
+    scroll-behavior: smooth;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #desk .turn {
+    transition: none;
+  }
+}

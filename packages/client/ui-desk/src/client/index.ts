@@ -1,4 +1,4 @@
-import { cell } from "@pol/app-kit/source";
+import { type Cell, cell } from "@pol/app-kit/source";
 import type { AppsService } from "@pol/apps";
 import type { KeyService } from "@pol/device";
 import { domain } from "@pol/locale/words";
@@ -6,7 +6,7 @@ import type {} from "@pol/ui-layout";
 import type {} from "@pol/ui-theme";
 import type { Context } from "cordis";
 import { HOME_APPS, looksOf, widgetsOf } from "../desk.ts";
-import { type DeskFace, DeskPage, type Say } from "./page.tsx";
+import { type DeskFace, DeskPage, type Say, type Turn } from "./page.tsx";
 import { deskStore } from "./store.ts";
 import { THEMES } from "./themes.ts";
 
@@ -45,8 +45,13 @@ export function apply(ctx: Context): void {
     }, "ui-desk.login");
   });
 
+  const wide = cell(false);
+  ctx.effect(() => watchWide(wide), "ui-desk.wide");
+  const turns = cell<Turn>({ n: 0, by: 0 });
+  ctx.effect(() => listTurns(() => onDesk() && wide.getSnapshot(), turns), "ui-desk.turns");
+
   const face: DeskFace = {
-    hooks: { looks: looksOf(ctx), widgets: widgets.source, canLogin },
+    hooks: { looks: looksOf(ctx), widgets: widgets.source, canLogin, turns },
     words: {
       os: ctx.locale.bind("os") as Say,
       passport: ctx.locale.bind("passport") as Say,
@@ -78,19 +83,31 @@ export function apply(ctx: Context): void {
     after: widgets.after,
   };
   const store = deskStore();
+  const paged = {
+    name: "main",
+    key: DESK,
+    locale: "pol-shell",
+    children: { "desk.card": { kind: "keyed", scope: "root" } },
+    store,
+    inject: () => face,
+  } as const;
   const homes: Readonly<Record<string, () => () => void>> = {
-    [THEMES.pages]: () =>
-      ctx.slots.register(
-        {
-          name: "main",
-          key: DESK,
-          locale: "pol-shell",
-          children: { "desk.card": { kind: "keyed", scope: "root" } },
-          store,
-          inject: () => face,
+    [THEMES.pages]: () => ctx.slots.register(paged, DeskPage),
+    [WIDE_HOME]: () => {
+      let gone = false;
+      let unregister = (): void => {};
+      void import("./wide.tsx").then(
+        ({ WideDeskPage }) => {
+          if (gone) return;
+          unregister = ctx.slots.register(paged, WideDeskPage);
         },
-        DeskPage,
-      ),
+        (err: unknown) => ctx.logger("ui-desk").warn(err),
+      );
+      return () => {
+        gone = true;
+        unregister();
+      };
+    },
     [THEMES.classic]: () => {
       let gone = false;
       let unregister = (): void => {};
@@ -114,7 +131,10 @@ export function apply(ctx: Context): void {
         id: THEMES.pages,
         order: 0,
         title: () => tShell("Pages and cards"),
-        about: () => tShell("Apps and cards on pages: swipe between them on a phone, see them all at once on a computer."),
+        about: () =>
+          tShell(
+            "Apps and cards on pages: on a phone they share each page; on a computer the cards have pages of their own and the apps wait in a Dock.",
+          ),
       }),
     "ui-desk.theme-pages",
   );
@@ -132,7 +152,7 @@ export function apply(ctx: Context): void {
   let drawn = "";
   let undraw = (): void => {};
   const draw = (): void => {
-    const chosen = ctx.theme.chosen();
+    const chosen = ctx.theme.chosen() === THEMES.pages && wide.getSnapshot() ? WIDE_HOME : ctx.theme.chosen();
     const home = homes[chosen];
     const next = home ? chosen : "";
     if (next === drawn) return;
@@ -158,4 +178,32 @@ export function apply(ctx: Context): void {
     };
   }, "ui-desk.home");
   ctx.on("theme/chosen", draw);
+  ctx.effect(() => wide.subscribe(draw), "ui-desk.wide-home");
+}
+
+const WIDE = "(min-width: 761px)";
+const WIDE_HOME = "pages:wide";
+
+function watchWide(wide: Cell<boolean>): () => void {
+  if (typeof matchMedia !== "function") return () => {};
+  const list = matchMedia(WIDE);
+  const read = (): void => wide.set(list.matches);
+  read();
+  list.addEventListener("change", read);
+  return () => list.removeEventListener("change", read);
+}
+
+function listTurns(here: () => boolean, turns: Cell<Turn>): () => void {
+  if (typeof document === "undefined") return () => {};
+  const on = (e: KeyboardEvent): void => {
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || !here()) return;
+    const target = e.target instanceof HTMLElement ? e.target : undefined;
+    if (target?.isContentEditable || target?.closest("input, textarea, select, [role=dialog]")) return;
+    const by = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
+    if (by === 0) return;
+    e.preventDefault();
+    turns.set({ n: turns.getSnapshot().n + 1, by });
+  };
+  document.addEventListener("keydown", on);
+  return () => document.removeEventListener("keydown", on);
 }
