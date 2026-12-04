@@ -260,6 +260,7 @@ describe("an event's space status", () => {
         holdId: string;
         standing: "ok" | "wait" | "no";
         why?: string;
+        lost?: true;
         sync: SyncState;
       }>
     >();

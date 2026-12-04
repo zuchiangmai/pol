@@ -1,4 +1,4 @@
-import { eventSpaceStatus, hostsEvent, type Source } from "@pol/app-kit";
+import { eventSpaceStatus, hostsEvent, SLOT_TAKEN, type Source } from "@pol/app-kit";
 import type { EntryProps } from "@pol/ui";
 import { ReasonSheet } from "@pol/ui-kit/reason-sheet";
 import { Unsent } from "@pol/ui-kit/unsent";
@@ -53,7 +53,9 @@ export function SpaceBanner({ useBoard, useCity, sub, role, surface, phase, revi
         {status.spaceName} · <b>{word}</b>
         <Unsent pending={status.sync === "pending"} />
       </span>
-      {status.standing === "no" && status.why ? <span className="sp-ban-why">{status.why}</span> : null}
+      {status.standing === "no" && (status.lost || status.why) ? (
+        <span className="sp-ban-why">{status.lost ? t(SLOT_TAKEN) : status.why}</span>
+      ) : null}
       {acts ? (
         <span className="sp-ban-acts">
           <button type="button" className="btn sm" disabled={busy} onClick={() => setDeclining(true)}>

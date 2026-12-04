@@ -179,6 +179,8 @@ export interface CityHold {
   readonly at: number;
   readonly standing: HoldStanding;
   readonly why: string;
+  /** Another hold won this time: the person reads SLOT_TAKEN, and `why` is empty. */
+  readonly lost?: true;
   readonly reviewBy: string;
   readonly reviewAt: number;
   readonly from: string;
@@ -829,7 +831,8 @@ export function foldSpaces(city: CityView, input: FoldSpacesInput): FoldedSpaces
         by: c.by,
         at: c.at,
         standing,
-        why: lost ? "该时段已有安排" : c.why,
+        why: lost ? "" : c.why,
+        ...(lost ? { lost: true as const } : {}),
         reviewBy: c.reviewBy,
         reviewAt: c.reviewAt,
         from: c.from,
@@ -862,6 +865,9 @@ export function matchCitySpace(spaces: readonly CitySpace[] | undefined, place: 
   return spaces.find((s) => normPlace(s.name) === key);
 }
 
+/** What the person reads for a hold another hold won the time of. */
+export const SLOT_TAKEN = "This time slot is already booked.";
+
 /** Where an event's managed space stands: the hold that counts for it and the newest office review of that hold. */
 export type EventSpaceStatus = Readonly<{
   spaceId: string;
@@ -870,6 +876,8 @@ export type EventSpaceStatus = Readonly<{
   holdId: string;
   standing: HoldStanding;
   why?: string;
+  /** Another hold won this time: the person reads SLOT_TAKEN. */
+  lost?: true;
   sync: SyncState;
 }>;
 
@@ -899,6 +907,7 @@ export function eventSpaceStatus(folded: Pick<FoldedSpaces, "spaces" | "holds">,
     holdId: chosen.id,
     standing: chosen.standing,
     ...(chosen.why === "" ? {} : { why: chosen.why }),
+    ...(chosen.lost ? { lost: true as const } : {}),
     sync: chosen.pending ? "pending" : "synced",
   };
 }

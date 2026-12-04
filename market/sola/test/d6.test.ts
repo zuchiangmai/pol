@@ -203,7 +203,7 @@ describe("D6: an event in a managed space goes out only once the space and the e
     device.seed(BOB, capability(true, NOW - 4500));
     device.seed(CY, eventReview(true, NOW - 2000));
     const api = await layerOn(device);
-    expect(now(api).events.get(REF)?.space).toMatchObject({ standing: "no", why: "该时段已有安排" });
+    expect(now(api).events.get(REF)?.space).toMatchObject({ standing: "no", why: "", lost: true });
     expect(pushes(device)).toEqual([]);
   });
 

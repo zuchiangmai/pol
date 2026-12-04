@@ -1,4 +1,4 @@
-import type { EventSpaceStatus } from "@pol/app-kit";
+import { type EventSpaceStatus, SLOT_TAKEN } from "@pol/app-kit";
 import { Button, ButtonLink } from "@pol/ui-kit/button";
 import {
   ChartColumn,
@@ -33,7 +33,11 @@ function SpacePill({ t, space }: { readonly t: T; readonly space: EventSpaceStat
         ? t("{space}: booking declined", { space: space.spaceName })
         : t("{space}: booking awaits approval", { space: space.spaceName });
   return (
-    <span className={`ev-status ev-space-pill ${SPACE_TONE[space.standing]}`} data-standing={space.standing} title={space.why || undefined}>
+    <span
+      className={`ev-status ev-space-pill ${SPACE_TONE[space.standing]}`}
+      data-standing={space.standing}
+      title={space.lost ? t(SLOT_TAKEN) : space.why || undefined}
+    >
       {label}
     </span>
   );

@@ -10,6 +10,7 @@ import {
   hmOf,
   isHttpUrl,
   resolveSpaceScreenDef,
+  SLOT_TAKEN,
   span,
   validateFormAnswers,
   ymdOf,
@@ -424,10 +425,10 @@ export function RoomBookingSheet(
                   </div>
                   <span className={`pc-room-status ${statusTone}`}>{statusText}</span>
                 </div>
-                {hold.standing === "no" && hold.why ? (
+                {hold.standing === "no" && (hold.lost || hold.why) ? (
                   <p className="pc-room-why">
                     {t("Rejection reason: ")}
-                    {hold.why}
+                    {hold.lost ? t(SLOT_TAKEN) : hold.why}
                   </p>
                 ) : null}
                 <div className="pc-room-item-acts">
