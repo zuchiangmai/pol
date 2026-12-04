@@ -1,5 +1,5 @@
 import { checkUnit } from "@pol/app-kit";
-import { start } from "@pol/app-kit/testing";
+import { failure, start } from "@pol/app-kit/testing";
 import type { ValueMap } from "@pol/zu";
 import { utf8 } from "@pol/zu";
 import { expect, test } from "vitest";
@@ -631,4 +631,91 @@ test("polishSegment and splitTextToSegments send language-preserving English pro
     expect(/[\u3400-\u9fff\uf900-\ufaff]/.test(prompt)).toBe(false);
     expect(prompt.toLowerCase()).toContain("language");
   }
+});
+
+function slowHost(answerOnAsk: number) {
+  const seen = { publishIds: [] as string[], replyIds: [] as string[], postsSent: 0, repliesSent: 0 };
+  const x = async (call: string, input: ValueMap): Promise<ValueMap> => {
+    if (call === "state") {
+      return {
+        on: true,
+        broken: false,
+        authKind: "oauth",
+        queued: 0,
+        account: { id: "x-1", handle: "ada_x", name: "Ada" },
+        accounts: [{ id: "x-1", handle: "ada_x", name: "Ada", owner: "me", broken: false }],
+      };
+    }
+    if (call === "queue") return { jobs: [] };
+    if (call === "replies") {
+      return { items: [{ id: "rep-1", postId: "tw-0", authorName: "Bob", authorHandle: "@bob", text: "Is it out?", at: NOW - 10_000 }] };
+    }
+    if (call === "publish") {
+      seen.publishIds.push(String(input.id));
+      if (new Set(seen.publishIds).size === seen.publishIds.length) seen.postsSent += 1;
+      if (seen.publishIds.length < answerOnAsk) throw failure("timeout", "x/publish: the operation was aborted", "x", "publish");
+      return { items: [{ id: "tw-1", url: "https://x.com/ada_x/status/1" }] };
+    }
+    if (call === "reply") {
+      seen.replyIds.push(String(input.id));
+      if (new Set(seen.replyIds).size === seen.replyIds.length) seen.repliesSent += 1;
+      if (seen.replyIds.length < answerOnAsk) throw failure("timeout", "x/reply: the operation was aborted", "x", "reply");
+      return { id: "r-1", url: "https://x.com/ada_x/status/r-1" };
+    }
+    return {};
+  };
+  return { seen, x };
+}
+
+test("a publish the host answers later than the device waits is asked for again under the same id and reported as sent once", async () => {
+  const host = slowHost(3);
+  const device = start(postApp, { me: ADA, now: NOW, services: { x: host.x } });
+  const model = device.model<PostModel>("post");
+  await device.settle();
+  await model.refreshConnections();
+
+  const draftId = await model.createDraft("主机要十几秒才发完的一条");
+  const res = await model.publishDraft({ draftId });
+
+  expect(res).toMatchObject({ sentCount: 1, errors: [] });
+  expect(res.results).toEqual([{ platform: "x", label: "X @ada_x", ok: true, url: "https://x.com/ada_x/status/1" }]);
+  expect(host.seen.publishIds).toHaveLength(3);
+  expect(new Set(host.seen.publishIds).size).toBe(1);
+  expect(host.seen.postsSent).toBe(1);
+  expect(model.sources.studio.getSnapshot().drafts.flatMap((d) => d.segments.map((s) => s.text))).not.toContain("主机要十几秒才发完的一条");
+});
+
+test("a publish that never answers stops asking, keeps the draft, and does not say the post was not sent", async () => {
+  const host = slowHost(Number.POSITIVE_INFINITY);
+  const device = start(postApp, { me: ADA, now: NOW, services: { x: host.x } });
+  const model = device.model<PostModel>("post");
+  await device.settle();
+  await model.refreshConnections();
+
+  const draftId = await model.createDraft("主机一直没有回答的一条");
+  const res = await model.publishDraft({ draftId });
+
+  expect(res.sentCount).toBe(0);
+  expect(res.results).toEqual([{ platform: "x", label: "X @ada_x", ok: false, error: "timeout" }]);
+  expect(host.seen.publishIds.length).toBeGreaterThan(1);
+  expect(host.seen.publishIds.length).toBeLessThanOrEqual(20);
+  expect(new Set(host.seen.publishIds).size).toBe(1);
+  expect(model.sources.studio.getSnapshot().drafts.flatMap((d) => d.segments.map((s) => s.text))).toContain("主机一直没有回答的一条");
+});
+
+test("a reply the host answers later than the device waits is asked for again under the same id", async () => {
+  const host = slowHost(2);
+  const device = start(postApp, { me: ADA, now: NOW, services: { x: host.x } });
+  const model = device.model<PostModel>("post");
+  await device.settle();
+  await model.refreshConnections();
+  await model.refreshReplies();
+  const entry = model.sources.studio.getSnapshot().replies[0];
+  if (!entry) throw new Error("missing reply entry");
+
+  await model.sendReply(entry, "已经发出了。");
+
+  expect(host.seen.replyIds).toHaveLength(2);
+  expect(new Set(host.seen.replyIds).size).toBe(1);
+  expect(host.seen.repliesSent).toBe(1);
 });
