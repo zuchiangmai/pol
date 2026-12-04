@@ -490,7 +490,7 @@ function Channel({
   readonly setPicking: (on: boolean) => void;
   readonly minutesOk: MinutesOk;
   readonly closed: boolean;
-  readonly face: Pick<ArchiveFace, "edit" | "setStatus" | "keys"> & Pick<ArchiveProps, "toast">;
+  readonly face: Pick<ArchiveFace, "edit" | "setStatus" | "keys" | "reorder"> & Pick<ArchiveProps, "toast">;
   readonly useStore: ArchiveProps["useStore"];
   readonly actions: ArchiveProps["actions"];
   readonly wide: boolean;
@@ -524,6 +524,13 @@ function Channel({
   const run = (fn: () => Promise<void>) => async (): Promise<void> => {
     try {
       await fn();
+    } catch (x) {
+      face.toast(said(x), true);
+    }
+  };
+  const sortIn = async (block: string, before: string | null): Promise<void> => {
+    try {
+      await face.reorder(c.id, block, before);
     } catch (x) {
       face.toast(said(x), true);
     }
@@ -696,6 +703,7 @@ function Channel({
         sel={sel}
         names={names}
         useFile={useFile}
+        sort={c.may.order && !closed && !sel && view === "all" && cells.length > 1 ? sortIn : undefined}
         t={t}
       />
       <SetPart w={w} c={c} wide={wide} useFile={useFile} t={t} />

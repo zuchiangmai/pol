@@ -34,7 +34,7 @@ import type {
   ArcTapeSeg,
   ArcWorld,
 } from "./model.ts";
-import type { ArtRecord, AutoRecord, DeckRecord, Edit, FlipRecord, TrRecord } from "./records.ts";
+import type { ArtRecord, AutoRecord, DeckRecord, Edit, FlipRecord, OrderRecord, TrRecord } from "./records.ts";
 import { sha256 } from "./sha.ts";
 
 /** A block's or a channel's id: the SHA-256 of its record's ref. */
@@ -68,6 +68,8 @@ export interface Records {
   readonly connects: readonly Item<{ chan: string; to: string; off?: boolean | undefined }>[];
   /** arc/auto: what a topic collects by itself, keyed by the topic's ref; the newest by one who may set it counts. */
   readonly autos?: readonly Item<AutoRecord>[];
+  /** arc/order: the order a collection's items stand in, keyed by its ref; the newest by one who leads it counts. */
+  readonly orders?: readonly Item<OrderRecord>[];
   readonly edits: readonly Item<Edit>[];
   readonly sharers: readonly Item<{ sharer: { by?: string | undefined; who?: string | undefined; url?: string | undefined } }>[];
   readonly marks: readonly Item<{ to: ArcMarkTo }>[];
@@ -342,7 +344,7 @@ const cityOwns = (e: Happening, city: string, residents: ReadonlySet<string>): b
 
 const onCalendar = (e: ArcEvent): boolean => (e.review === "ok" || e.review === "") && e.state !== "cancelled";
 
-const setsAuto = (c: ArcChan, who: string, coordinators: ReadonlySet<string>): boolean =>
+const leads = (c: ArcChan, who: string, coordinators: ReadonlySet<string>): boolean =>
   who !== "" && (c.kind === "channel" ? c.by === who : c.kind === "set" && coordinators.has(who));
 
 interface Rule extends ArcAuto {
@@ -360,7 +362,7 @@ function rulesOf(
   for (const a of [...autos].sort(byTime)) {
     const id = byRef.get(here(a.key));
     const c = id === undefined ? undefined : chans.get(id);
-    if (!c || !setsAuto(c, a.by, coordinators)) continue;
+    if (!c || !leads(c, a.by, coordinators)) continue;
     const events = new Set<string>();
     for (const ref of a.body.events) {
       const ev = byRef.get(here(ref));
@@ -374,6 +376,28 @@ function rulesOf(
     out.set(c.id, { by: a.by, events: [...events], tags: [...tags.values()] });
   }
   for (const [id, rule] of out) if (rule.events.length === 0 && rule.tags.length === 0) out.delete(id);
+  return out;
+}
+
+function ordersOf(
+  orders: readonly Item<OrderRecord>[],
+  chans: ReadonlyMap<string, ArcChan>,
+  byRef: ReadonlyMap<string, string>,
+  here: (ref: string) => string,
+  coordinators: ReadonlySet<string>,
+): Map<string, Map<string, number>> {
+  const out = new Map<string, Map<string, number>>();
+  for (const o of [...orders].sort(byTime)) {
+    const id = byRef.get(here(o.key));
+    const c = id === undefined ? undefined : chans.get(id);
+    if (!c || !leads(c, o.by, coordinators)) continue;
+    const place = new Map<string, number>();
+    for (const ref of o.body.items) {
+      const x = byRef.get(here(ref));
+      if (x !== undefined && !place.has(x)) place.set(x, place.size);
+    }
+    out.set(c.id, place);
+  }
   return out;
 }
 
@@ -800,7 +824,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     if (p.off) {
       const was = conns.get(k);
       if (was && (was.by === p.by || c.by === p.by || (c.kind === "set" && coordinators.has(p.by)))) conns.delete(k);
-      if (b && setsAuto(c, p.by, coordinators)) takenOut.set(c.id, (takenOut.get(c.id) ?? new Set()).add(toId));
+      if (b && leads(c, p.by, coordinators)) takenOut.set(c.id, (takenOut.get(c.id) ?? new Set()).add(toId));
       continue;
     }
     if (!p.kept && !mayPut(c, p.by, residents, coordinators)) continue;
@@ -853,7 +877,15 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     const target = x.block !== undefined ? blocks.get(x.block) : x.sub !== undefined ? chans.get(x.sub) : undefined;
     target?.in.push(x);
   }
-  for (const c of chans.values()) c.list.sort((a, b) => b.at - a.at);
+  const orders = ordersOf(r.orders ?? [], chans, byRef, here, coordinators);
+  for (const c of chans.values()) {
+    c.list.sort((a, b) => b.at - a.at);
+    const place = orders.get(c.id);
+    if (!place) continue;
+    c.ordered = true;
+    const at = (x: ArcConn): number => place.get(x.block ?? x.sub ?? "") ?? -1;
+    c.list.sort((a, b) => at(a) - at(b));
+  }
 
   const w = { chans, blocks, conns, comments: new Map<string, ArcComment[]>(), cities: new Map(), events, city, byRef, tapes, reports };
   w.cities.set(city.did, { id: city.did, name: city.label, members: residents, coordinators });
@@ -956,7 +988,10 @@ export const canAdd = (w: World, c: ArcChan, who: string): boolean => {
 };
 
 /** Whether `who` may set what topic `c` collects by itself: its creator; for a set, a coordinator. */
-export const mayAuto = (w: World, c: ArcChan, who: string): boolean => setsAuto(c, who, cityOf(w).coordinators);
+export const mayAuto = (w: World, c: ArcChan, who: string): boolean => leads(c, who, cityOf(w).coordinators);
+
+/** Whether `who` may set the order collection `c`'s items stand in: as for {@link mayAuto}. */
+export const mayOrder = mayAuto;
 
 /** Whether `who` may delete channel `c`: a topic or a set they created; never an event's. */
 export const mayDropChan = (c: ArcChan, who: string): boolean => c.kind !== "event" && c.by === who;

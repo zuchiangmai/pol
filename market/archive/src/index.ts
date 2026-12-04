@@ -20,6 +20,7 @@ export const grants: Grants = {
       "arc/channel",
       "arc/connect",
       "arc/auto",
+      "arc/order",
       "arc/edit",
       "arc/sharer",
       "tape/take",
