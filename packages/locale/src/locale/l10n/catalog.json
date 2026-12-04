@@ -1530,18 +1530,6 @@
     "src/apps/clock/view.jsx"
    ]
   },
-  "1njmyrzkp29": {
-   "s": "版本",
-   "f": [
-    "src/apps/clock/view.jsx"
-   ]
-  },
-  "0x86xaf7fny": {
-   "s": "设备",
-   "f": [
-    "src/apps/clock/view.jsx"
-   ]
-  },
   "27vhvq9swk3": {
    "s": "返回桌面",
    "f": [
@@ -2265,12 +2253,6 @@
     "src/apps/curate/view.jsx"
    ]
   },
-  "01tcse9gvc1": {
-   "s": "正在打开…",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
   "1gza3xwxkxe": {
    "s": "活动页面",
    "prev": [
@@ -2624,13 +2606,6 @@
     "src/apps/echo/view.jsx"
    ]
   },
-  "09c6tz79mhs": {
-   "s": "待确认",
-   "f": [
-    "src/apps/echo/index.js",
-    "src/apps/echo/view.jsx"
-   ]
-  },
   "0zrg6o4jlbl": {
    "s": "待确认 {n}",
    "prev": [
@@ -2778,12 +2753,6 @@
     "src/apps/echo/view.jsx"
    ]
   },
-  "21s4n9uw1yg": {
-   "s": "数据来源",
-   "f": [
-    "src/apps/echo/view.jsx"
-   ]
-  },
   "1b4dvvnfobh": {
    "s": "日期",
    "f": [
@@ -2866,12 +2835,6 @@
   },
   "2f1q0g9wihg": {
    "s": "签到率",
-   "f": [
-    "src/apps/echo/view.jsx"
-   ]
-  },
-  "2fe9zfyoqy3": {
-   "s": "类别",
    "f": [
     "src/apps/echo/view.jsx"
    ]
@@ -3585,12 +3548,6 @@
     "src/apps/embassy/index.js"
    ]
   },
-  "1ekqfuxftns": {
-   "s": "无法读取",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
   "1b29fdqwsy5": {
    "s": "无法连接",
    "f": [
@@ -3639,12 +3596,6 @@
    "f": [
     "src/apps/embassy/index.js",
     "src/apps/embassy/work.jsx"
-   ]
-  },
-  "0oqfz9zusdp": {
-   "s": "码中的记录未通过验证",
-   "f": [
-    "src/apps/embassy/index.js"
    ]
   },
   "0t0ch9fazg7": {
@@ -4024,12 +3975,6 @@
    "f": [
     "src/apps/embassy/view.jsx",
     "src/apps/embassy/work.jsx"
-   ]
-  },
-  "01tcse9gvc1": {
-   "s": "正在打开…",
-   "f": [
-    "src/apps/embassy/view.jsx"
    ]
   },
   "27vhvq9swk3": {
@@ -5853,12 +5798,6 @@
     "src/apps/events/view.jsx"
    ]
   },
-  "1ekqfuxftns": {
-   "s": "无法读取",
-   "f": [
-    "src/apps/events/index.js"
-   ]
-  },
   "1bsyw68rujf": {
    "s": "时间",
    "f": [
@@ -5922,12 +5861,6 @@
   },
   "097uk20nbtj": {
    "s": "琥珀",
-   "f": [
-    "src/apps/events/index.js"
-   ]
-  },
-  "0oqfz9zusdp": {
-   "s": "码中的记录未通过验证",
    "f": [
     "src/apps/events/index.js"
    ]
@@ -7191,12 +7124,6 @@
     "src/apps/garden/components/AvatarPicker.tsx"
    ]
   },
-  "1huqgf0cf80": {
-   "s": "下一步",
-   "f": [
-    "src/apps/garden/components/GardenGuide.tsx"
-   ]
-  },
   "05yu7r3xuxg": {
    "s": "完成",
    "f": [
@@ -8337,13 +8264,6 @@
     "src/apps/health/parts.tsx"
    ]
   },
-  "1x9rjoba43d": {
-   "s": "Apple 健康",
-   "f": [
-    "src/apps/health/apple-import.tsx",
-    "src/apps/health/share.tsx"
-   ]
-  },
   "2eeicfmxjla": {
    "s": "关闭",
    "f": [
@@ -8354,167 +8274,10 @@
     "src/apps/health/whoop.tsx"
    ]
   },
-  "0b3du6bysxj": {
-   "s": "在这里选择这个 zip 文件",
-   "f": [
-    "src/apps/health/apple-import.tsx"
-   ]
-  },
-  "174943aceyv": {
-   "s": "导入中 {pct, number}%",
-   "f": [
-    "src/apps/health/apple-import.tsx"
-   ]
-  },
-  "094rio1l8zp": {
-   "s": "导入失败",
-   "f": [
-    "src/apps/health/apple-import.tsx"
-   ]
-  },
-  "0bqrmr967fr": {
-   "s": "导入失败，请重试",
-   "f": [
-    "src/apps/health/apple-import.tsx"
-   ]
-  },
-  "0zjk5fpex81": {
-   "s": "导入完成：新增 {n, number} 条数据，来自 {k, number} 个设备",
-   "prev": [
-    "2gc64kothim"
-   ],
-   "f": [
-    "src/apps/health/apple-import.tsx"
-   ]
-  },
-  "16in0nx7t7z": {
-   "s": "导入进度",
-   "f": [
-    "src/apps/health/apple-import.tsx"
-   ]
-  },
-  "2d6e7mibd40": {
-   "s": "打开 iPhone 上的「健康」App，点右上角头像",
-   "f": [
-    "src/apps/health/apple-import.tsx"
-   ]
-  },
-  "1uqfd6yxb6k": {
-   "s": "新增 {n, number} 条",
-   "f": [
-    "src/apps/health/apple-import.tsx"
-   ]
-  },
-  "287vkzy6wfj": {
-   "s": "本机数据库打开后才能使用",
-   "f": [
-    "src/apps/health/apple-import.tsx",
-    "src/apps/health/more.tsx",
-    "src/apps/health/whoop.tsx"
-   ]
-  },
-  "24ycl0aemxl": {
-   "s": "正在导入 {pct, number}%，请保持页面打开",
-   "f": [
-    "src/apps/health/apple-import.tsx"
-   ]
-  },
-  "1qxsq3uhcww": {
-   "s": "正在整理数据，请保持页面打开",
-   "f": [
-    "src/apps/health/apple-import.tsx"
-   ]
-  },
-  "03pvggsnfbs": {
-   "s": "这不是 Apple 健康的导出文件",
-   "f": [
-    "src/apps/health/apple-import.tsx"
-   ]
-  },
-  "1g6a5prtdwe": {
-   "s": "选「导出所有健康数据」，等待生成 zip 文件",
-   "f": [
-    "src/apps/health/apple-import.tsx"
-   ]
-  },
-  "1f2s1pfzdcs": {
-   "s": "选择 Apple 健康导出文件",
-   "f": [
-    "src/apps/health/apple-import.tsx"
-   ]
-  },
-  "0h67hj4ye1q": {
-   "s": "选择 Apple 健康文件",
-   "f": [
-    "src/apps/health/apple-import.tsx"
-   ]
-  },
-  "1c2dao97mwi": {
-   "s": "仍在此打开",
-   "f": [
-    "src/apps/health/gate.tsx"
-   ]
-  },
-  "0qfgsuehaui": {
-   "s": "健康数据只保存在打开它的浏览器里，在这里打开会另存一份",
-   "f": [
-    "src/apps/health/gate.tsx"
-   ]
-  },
   "06uwyt1q1p2": {
    "s": "复制链接",
    "f": [
     "src/apps/health/gate.tsx"
-   ]
-  },
-  "0deqe1lr5qp": {
-   "s": "已复制，请粘贴到手机浏览器打开",
-   "f": [
-    "src/apps/health/gate.tsx"
-   ]
-  },
-  "1ig5cxrzy7g": {
-   "s": "点右上角 ···，选择「在 Safari 中打开」",
-   "f": [
-    "src/apps/health/gate.tsx"
-   ]
-  },
-  "022x18gf483": {
-   "s": "点右上角 ···，选择「在浏览器打开」",
-   "f": [
-    "src/apps/health/gate.tsx"
-   ]
-  },
-  "23qsxc05ujn": {
-   "s": "用 Chrome 打开",
-   "f": [
-    "src/apps/health/gate.tsx"
-   ]
-  },
-  "2d2dpz60f5u": {
-   "s": "用 Safari 打开",
-   "f": [
-    "src/apps/health/gate.tsx"
-   ]
-  },
-  "1737zid0w8u": {
-   "s": "请在浏览器中打开",
-   "f": [
-    "src/apps/health/gate.tsx"
-   ]
-  },
-  "1cfsq6xovyz": {
-   "s": "上次更新 {date}",
-   "f": [
-    "src/apps/health/home.tsx"
-   ]
-  },
-  "092i1n42b5v": {
-   "s": "人工录入",
-   "f": [
-    "src/apps/health/home.tsx",
-    "src/apps/health/review.tsx",
-    "src/apps/health/share.tsx"
    ]
   },
   "0e0bbsw1l8y": {
@@ -8524,62 +8287,11 @@
     "src/apps/health/parts.tsx"
    ]
   },
-  "1zq5rsb8mtt": {
-   "s": "健康数据加密保存在这台设备上，每次打开都要先在本机解密才能显示，请稍候",
-   "f": [
-    "src/apps/health/home.tsx"
-   ]
-  },
   "2gckwqvflti": {
    "s": "其他",
    "f": [
     "src/apps/health/home.tsx",
     "src/apps/health/personal.tsx"
-   ]
-  },
-  "2ae4xhzw3om": {
-   "s": "化验",
-   "f": [
-    "src/apps/health/home.tsx"
-   ]
-  },
-  "1veky3eb65d": {
-   "s": "化验单拍照",
-   "f": [
-    "src/apps/health/home.tsx",
-    "src/apps/health/more.tsx",
-    "src/apps/health/ocr-import.tsx",
-    "src/apps/health/share.tsx"
-   ]
-  },
-  "1ewlurunafl": {
-   "s": "展开其余 {n, number} 项",
-   "f": [
-    "src/apps/health/home.tsx"
-   ]
-  },
-  "2646138o2w9": {
-   "s": "已在另一个标签页打开",
-   "f": [
-    "src/apps/health/home.tsx"
-   ]
-  },
-  "0gcvfz8lf3i": {
-   "s": "已更正",
-   "f": [
-    "src/apps/health/home.tsx"
-   ]
-  },
-  "0f364ypon34": {
-   "s": "录入人 {name}",
-   "f": [
-    "src/apps/health/home.tsx"
-   ]
-  },
-  "03p61idqb34": {
-   "s": "心血管",
-   "f": [
-    "src/apps/health/home.tsx"
    ]
   },
   "0l90xxuz7uo": {
@@ -8589,56 +8301,10 @@
     "src/apps/health/share.tsx"
    ]
   },
-  "153thaxdid3": {
-   "s": "收到 {n, number} 份新结果，已存入本机",
-   "f": [
-    "src/apps/health/home.tsx"
-   ]
-  },
   "1fqn6qvnijh": {
    "s": "收起",
    "f": [
     "src/apps/health/home.tsx"
-   ]
-  },
-  "1hjmzvgga7q": {
-   "s": "数据未能刷新，显示的是上一次读取的结果",
-   "f": [
-    "src/apps/health/home.tsx"
-   ]
-  },
-  "14udy5lg7mc": {
-   "s": "无法打开本机数据库",
-   "f": [
-    "src/apps/health/home.tsx"
-   ]
-  },
-  "0mpw2lzli56": {
-   "s": "无法读取数据",
-   "f": [
-    "src/apps/health/home.tsx",
-    "src/apps/health/review.tsx"
-   ]
-  },
-  "18brgzkgyax": {
-   "s": "无痕模式或部分浏览器不支持，应用未启用",
-   "f": [
-    "src/apps/health/home.tsx"
-   ]
-  },
-  "2enkvqez7j2": {
-   "s": "暂无数据",
-   "f": [
-    "src/apps/health/home.tsx"
-   ]
-  },
-  "10cn4rhtplv": {
-   "s": "检测室",
-   "f": [
-    "src/apps/health/home.tsx",
-    "src/apps/health/more.tsx",
-    "src/apps/health/review.tsx",
-    "src/apps/health/share.tsx"
    ]
   },
   "0ve9z0oieai": {
@@ -8646,35 +8312,6 @@
    "f": [
     "src/apps/health/home.tsx",
     "src/apps/health/share.tsx"
-   ]
-  },
-  "01tcse9gvc1": {
-   "s": "正在打开…",
-   "f": [
-    "src/apps/health/home.tsx",
-    "src/apps/health/review.tsx",
-    "src/apps/health/seca-self.tsx",
-    "src/apps/health/seca.tsx",
-    "src/apps/health/share.tsx",
-    "src/apps/health/view.tsx"
-   ]
-  },
-  "1z1pkzfp308": {
-   "s": "正在解密数据",
-   "f": [
-    "src/apps/health/home.tsx"
-   ]
-  },
-  "2e0a2xoti19": {
-   "s": "此浏览器无法使用本机存储",
-   "f": [
-    "src/apps/health/home.tsx"
-   ]
-  },
-  "1c0i24v4fg0": {
-   "s": "比平时慢，可以刷新页面再试",
-   "f": [
-    "src/apps/health/home.tsx"
    ]
   },
   "2abi885le7h": {
@@ -8690,43 +8327,8 @@
     "src/apps/health/share.tsx"
    ]
   },
-  "11zjbcprua0": {
-   "s": "睡眠屋",
-   "f": [
-    "src/apps/health/home.tsx",
-    "src/apps/health/review.tsx",
-    "src/apps/health/share.tsx"
-   ]
-  },
   "29lyvkcjwfl": {
    "s": "确定",
-   "f": [
-    "src/apps/health/home.tsx"
-   ]
-  },
-  "2c5alwbz0tk": {
-   "s": "请添加至主屏幕并定期备份",
-   "f": [
-    "src/apps/health/home.tsx"
-   ]
-  },
-  "02nkgl5erac": {
-   "s": "请重试，仍失败时请刷新页面",
-   "f": [
-    "src/apps/health/home.tsx",
-    "src/apps/health/review.tsx"
-   ]
-  },
-  "0tf2a21daur": {
-   "s": "身份码",
-   "f": [
-    "src/apps/health/home.tsx",
-    "src/apps/health/identity.tsx",
-    "src/apps/health/parts.tsx"
-   ]
-  },
-  "1ruofoi5w4k": {
-   "s": "身体组成",
    "f": [
     "src/apps/health/home.tsx"
    ]
@@ -8739,75 +8341,6 @@
     "src/apps/health/review.tsx",
     "src/apps/health/self.tsx",
     "src/apps/health/view.tsx"
-   ]
-  },
-  "0zxjmlmyw7i": {
-   "s": "验证失败，已丢弃 {n, number} 份",
-   "f": [
-    "src/apps/health/home.tsx",
-    "src/apps/health/more.tsx"
-   ]
-  },
-  "01fk777dtm4": {
-   "s": "你的健康数据完全保存在这台设备上",
-   "f": [
-    "src/apps/health/identity.tsx"
-   ]
-  },
-  "1u0hzl3anes": {
-   "s": "操作过于频繁，请稍后重试",
-   "f": [
-    "src/apps/health/identity.tsx"
-   ]
-  },
-  "11b7hv9q1xl": {
-   "s": "数据存放",
-   "f": [
-    "src/apps/health/identity.tsx",
-    "src/apps/health/privacy.tsx"
-   ]
-  },
-  "05sshwdy9ty": {
-   "s": "无法连接服务台",
-   "f": [
-    "src/apps/health/identity.tsx"
-   ]
-  },
-  "07ug4xjtazi": {
-   "s": "正在登记…",
-   "f": [
-    "src/apps/health/identity.tsx"
-   ]
-  },
-  "1konimwy4tz": {
-   "s": "登记失败，请稍后重试",
-   "f": [
-    "src/apps/health/identity.tsx"
-   ]
-  },
-  "1ncjxfcigah": {
-   "s": "设备时间有偏差，请校正后重试",
-   "f": [
-    "src/apps/health/identity.tsx"
-   ]
-  },
-  "1i8sbkeg3xx": {
-   "s": "开源许可",
-   "f": [
-    "src/apps/health/licenses.tsx",
-    "src/apps/health/more.tsx"
-   ]
-  },
-  "19bl8nsu78g": {
-   "s": "组件",
-   "f": [
-    "src/apps/health/licenses.tsx"
-   ]
-  },
-  "25usjpvfib3": {
-   "s": "许可证全文",
-   "f": [
-    "src/apps/health/licenses.tsx"
    ]
   },
   "1rwuwb31lex": {
@@ -8841,41 +8374,10 @@
     "src/apps/health/review.tsx"
    ]
   },
-  "0j7rtfkwm74": {
-   "s": "单位",
-   "f": [
-    "src/apps/health/manual.tsx",
-    "src/apps/health/share.tsx"
-   ]
-  },
-  "1t6k29ahhoz": {
-   "s": "单位（必选）",
-   "f": [
-    "src/apps/health/manual.tsx",
-    "src/apps/health/review-ocr.tsx",
-    "src/apps/health/review.tsx"
-   ]
-  },
   "1o47med06xa": {
    "s": "已保存",
    "f": [
     "src/apps/health/manual.tsx"
-   ]
-  },
-  "00cxf5ps6p8": {
-   "s": "指标",
-   "f": [
-    "src/apps/health/manual.tsx",
-    "src/apps/health/review-ocr.tsx",
-    "src/apps/health/review.tsx",
-    "src/apps/health/share.tsx"
-   ]
-  },
-  "1txakb3m2jt": {
-   "s": "数值",
-   "f": [
-    "src/apps/health/manual.tsx",
-    "src/apps/health/share.tsx"
    ]
   },
   "1bsyw68rujf": {
@@ -8885,66 +8387,11 @@
     "src/apps/health/share.tsx"
    ]
   },
-  "0krb4k9b1fq": {
-   "s": "时间不能晚于现在",
-   "f": [
-    "src/apps/health/manual.tsx"
-   ]
-  },
   "1tp8nr3vywa": {
    "s": "更换",
    "f": [
     "src/apps/health/manual.tsx",
     "src/apps/health/review.tsx"
-   ]
-  },
-  "25vfopoeylj": {
-   "s": "此指标有多种单位，请先选择单位",
-   "f": [
-    "src/apps/health/manual.tsx"
-   ]
-  },
-  "0ootyszx8s8": {
-   "s": "请先填写数值",
-   "f": [
-    "src/apps/health/manual.tsx"
-   ]
-  },
-  "06eedwkiie5": {
-   "s": "请先填写时间",
-   "f": [
-    "src/apps/health/manual.tsx"
-   ]
-  },
-  "0rpgwqds3n0": {
-   "s": "请先选择指标",
-   "f": [
-    "src/apps/health/manual.tsx"
-   ]
-  },
-  "1r6g028fyep": {
-   "s": "请填写数字",
-   "f": [
-    "src/apps/health/manual.tsx"
-   ]
-  },
-  "02ui144m60c": {
-   "s": "这个数值无法保存，请检查后重填",
-   "f": [
-    "src/apps/health/manual.tsx"
-   ]
-  },
-  "24dc5d1w4lk": {
-   "s": "两次输入不一致",
-   "f": [
-    "src/apps/health/more.tsx"
-   ]
-  },
-  "2edc9e9xrsa": {
-   "s": "个人资料",
-   "f": [
-    "src/apps/health/more.tsx",
-    "src/apps/health/personal.tsx"
    ]
   },
   "1ienvyv7j2e": {
@@ -8963,56 +8410,8 @@
     "src/apps/health/share.tsx"
    ]
   },
-  "183d89j9bfh": {
-   "s": "合并失败，数据库未改动",
-   "f": [
-    "src/apps/health/more.tsx"
-   ]
-  },
-  "1rbd0f0tx1d": {
-   "s": "备份与导出",
-   "f": [
-    "src/apps/health/more.tsx"
-   ]
-  },
-  "17j67r834gt": {
-   "s": "备份与换设备",
-   "f": [
-    "src/apps/health/more.tsx"
-   ]
-  },
-  "0s8n1atsqfz": {
-   "s": "密码",
-   "f": [
-    "src/apps/health/more.tsx"
-   ]
-  },
-  "1p69cpbf988": {
-   "s": "密码至少 8 位",
-   "f": [
-    "src/apps/health/more.tsx"
-   ]
-  },
-  "0nq4qcjza33": {
-   "s": "密码错误或文件已损坏",
-   "f": [
-    "src/apps/health/more.tsx"
-   ]
-  },
-  "1edgvjxi8di": {
-   "s": "对准设备旁的二维码",
-   "f": [
-    "src/apps/health/more.tsx"
-   ]
-  },
   "12n10akrxyk": {
    "s": "导入",
-   "f": [
-    "src/apps/health/more.tsx"
-   ]
-  },
-  "0kz5zztipk6": {
-   "s": "导入备份",
    "f": [
     "src/apps/health/more.tsx"
    ]
@@ -9024,70 +8423,8 @@
     "src/apps/health/share.tsx"
    ]
   },
-  "0d79y93lhxw": {
-   "s": "导出备份",
-   "f": [
-    "src/apps/health/more.tsx"
-   ]
-  },
   "201p3fx77uj": {
    "s": "导出失败",
-   "f": [
-    "src/apps/health/more.tsx"
-   ]
-  },
-  "00t5cgj9dyc": {
-   "s": "导出表格",
-   "f": [
-    "src/apps/health/more.tsx",
-    "src/apps/health/share.tsx"
-   ]
-  },
-  "17sy2rxyc08": {
-   "s": "已导入，新增 {n, number} 批数据",
-   "f": [
-    "src/apps/health/more.tsx"
-   ]
-  },
-  "1d9nppt6pt9": {
-   "s": "已导出，请妥善保管文件和密码",
-   "f": [
-    "src/apps/health/more.tsx"
-   ]
-  },
-  "0pbg9y7qt9q": {
-   "s": "忘记密码将无法恢复备份",
-   "key": true,
-   "f": [
-    "src/apps/health/more.tsx"
-   ]
-  },
-  "28ag0dzyr5x": {
-   "s": "扫描设备码",
-   "f": [
-    "src/apps/health/more.tsx"
-   ]
-  },
-  "04h5m3pk119": {
-   "s": "扫设备码",
-   "f": [
-    "src/apps/health/more.tsx"
-   ]
-  },
-  "21s4n9uw1yg": {
-   "s": "数据来源",
-   "f": [
-    "src/apps/health/more.tsx"
-   ]
-  },
-  "0h335qk1uaj": {
-   "s": "无法识别此文件",
-   "f": [
-    "src/apps/health/more.tsx"
-   ]
-  },
-  "06s742xyqi7": {
-   "s": "有 {n, number} 个指标和本机的单位不同，这些数据未导入",
    "f": [
     "src/apps/health/more.tsx"
    ]
@@ -9098,91 +8435,8 @@
     "src/apps/health/more.tsx"
    ]
   },
-  "1yc9l94ertu": {
-   "s": "浏览器可能清除本机数据，请添加至主屏幕并定期备份",
-   "prev": [
-    "1vuhy53unik"
-   ],
-   "f": [
-    "src/apps/health/more.tsx"
-   ]
-  },
-  "05nhkui636l": {
-   "s": "用于设备间的数据转移（导入时会自动与已有数据合并）",
-   "key": true,
-   "f": [
-    "src/apps/health/more.tsx"
-   ]
-  },
-  "0nree94kv0u": {
-   "s": "确认密码",
-   "f": [
-    "src/apps/health/more.tsx"
-   ]
-  },
-  "0srtuyrx2ze": {
-   "s": "选择备份文件",
-   "f": [
-    "src/apps/health/more.tsx"
-   ]
-  },
-  "1hvn6dg92uy": {
-   "s": "隐私说明",
-   "f": [
-    "src/apps/health/more.tsx",
-    "src/apps/health/privacy.tsx"
-   ]
-  },
   "1upthh6sr1z": {
    "s": "25-羟基维生素 D",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "1m5v5k7de20": {
-   "s": "上楼速度",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "2bhju7s2m06": {
-   "s": "下楼速度",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "2d8vkaxdxzu": {
-   "s": "中性粒细胞百分比",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "140m7qfcq8t": {
-   "s": "中等量",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "1eaaev4ungx": {
-   "s": "乙肝表面抗体",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "1b1q4pp42e4": {
-   "s": "乙肝表面抗体（定性）",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "05ksh6pksp8": {
-   "s": "估算肾小球滤过率（eGFR，2021）",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "0vg91eb046j": {
-   "s": "估算肾小球滤过率（eGFR）",
    "f": [
     "src/apps/health/names.ts"
    ]
@@ -9193,23 +8447,10 @@
     "src/apps/health/names.ts"
    ]
   },
-  "11dteown4a1": {
-   "s": "低密度脂蛋白胆固醇（计算）",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
   "0ehptdese86": {
    "s": "体温",
    "f": [
     "src/apps/health/names.ts"
-   ]
-  },
-  "18chsgcdgtq": {
-   "s": "体脂率",
-   "f": [
-    "src/apps/health/names.ts",
-    "src/apps/health/seca.tsx"
    ]
   },
   "1svjj23cs37": {
@@ -9220,170 +8461,8 @@
     "src/apps/health/seca.tsx"
    ]
   },
-  "0bce4mmv2ep": {
-   "s": "体重指数（BMI）",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "0hvk44tkuxb": {
-   "s": "偶见",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "0rzwdhjhkfc": {
-   "s": "全天最高心率",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "03xqf6laevb": {
-   "s": "全天平均心率",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "17egacblqx8": {
-   "s": "全天消耗",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "0r986o4gnmz": {
-   "s": "全天负荷",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "0fznaqi3i9y": {
-   "s": "六分钟步行距离",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "2du8lsonhz1": {
-   "s": "最大心率（档案）",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "0n425ikp90g": {
-   "s": "最大摄氧量",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "2e0cer0qilj": {
-   "s": "单核细胞百分比",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
   "01er0cyeobk": {
    "s": "去脂体重",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "0xmifa5seuv": {
-   "s": "双脚支撑时间",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "0cv7cwf1hhn": {
-   "s": "可见",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "1asx8tzngsf": {
-   "s": "呼吸频率",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "2gk9o2z7kyp": {
-   "s": "嗜碱性粒细胞百分比",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "0yc0l3ayzh4": {
-   "s": "嗜酸性粒细胞百分比",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "2fqbb7h2zxq": {
-   "s": "在床时长",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "0gluyy018sc": {
-   "s": "夜间醒来次数",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "10wl76atggo": {
-   "s": "大量",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "096jtqtrb05": {
-   "s": "小睡",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "1f59c99tnqz": {
-   "s": "少量",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "0us6tpdey4j": {
-   "s": "尿外观",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "0gifeyayfj8": {
-   "s": "尿比重",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "1ahdw6lcjg3": {
-   "s": "尿白细胞（镜检）",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "1rrqb8o37l4": {
-   "s": "尿白细胞酯酶",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "0g0bpvj1k27": {
-   "s": "尿管型",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "2efxji7kauf": {
-   "s": "尿糖",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "0fdn9vk0k3q": {
-   "s": "尿红细胞（镜检）",
    "f": [
     "src/apps/health/names.ts"
    ]
@@ -9394,110 +8473,8 @@
     "src/apps/health/names.ts"
    ]
   },
-  "099umheivgg": {
-   "s": "尿细菌",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "0nh9e426fx1": {
-   "s": "尿结晶",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "0eqrw8dqhs0": {
-   "s": "尿蛋白",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "1esak7wcthw": {
-   "s": "尿酵母菌",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
   "203lh2jtwl5": {
    "s": "尿酸",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "0ii9zjvcay7": {
-   "s": "尿酸碱度（pH）",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "1ewg8701b4d": {
-   "s": "尿隐血",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "0o52uw05fxw": {
-   "s": "尿颜色",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "12qurt0c3tv": {
-   "s": "尿鳞状上皮细胞",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "09gme3ppccm": {
-   "s": "尿黏液",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "1gtwf3a258a": {
-   "s": "已爬楼层",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "0lhftts5rl1": {
-   "s": "平均红细胞体积",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "0jix5z1hn6b": {
-   "s": "平均红细胞血红蛋白含量",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "1rwc5tkc7vl": {
-   "s": "平均红细胞血红蛋白浓度",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "0sm9wunn4gi": {
-   "s": "异常",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "1i5t94eb6sd": {
-   "s": "弱阳性",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "04pvoj3c5wy": {
-   "s": "微浑",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "1rquzxytcz2": {
-   "s": "微量",
    "f": [
     "src/apps/health/names.ts"
    ]
@@ -9508,98 +8485,8 @@
     "src/apps/health/names.ts"
    ]
   },
-  "1yalrzw1m9u": {
-   "s": "心率变异性（RMSSD）",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "0sb7ifu5o3o": {
-   "s": "心率变异性（SDNN）",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "16upb2h6lu4": {
-   "s": "心率恢复（1 分钟）",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "0xqxmi15qm2": {
-   "s": "快速眼动片段",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "0hzcr9o5ydq": {
-   "s": "快速眼动睡眠",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
   "04q5wn1cz7f": {
    "s": "总胆固醇",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "0z7n268xc8t": {
-   "s": "总胆固醇 / 高密度脂蛋白",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "0svsa83e96p": {
-   "s": "恢复分数",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "11dd58n0jed": {
-   "s": "收缩压",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "03bn77ocyix": {
-   "s": "无色",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "05m2sb8um2q": {
-   "s": "未检出",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "18btb10m24y": {
-   "s": "未见",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "0md5knt202k": {
-   "s": "核心睡眠片段",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "0gl855ao5oc": {
-   "s": "检出",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "0op5m532j3u": {
-   "s": "棕色",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "08pnmgwlm4a": {
-   "s": "橙色",
    "f": [
     "src/apps/health/names.ts"
    ]
@@ -9617,104 +8504,8 @@
     "src/apps/health/names.ts"
    ]
   },
-  "05zsrkwqi5c": {
-   "s": "步行不对称性",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "1s4lfy1s86x": {
-   "s": "步行与跑步距离",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "0xfmnwgbemu": {
-   "s": "步行平均心率",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "01o3d4teec5": {
-   "s": "步行速度",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "26xreayk6si": {
-   "s": "活动消耗",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "22maoqeimld": {
-   "s": "浅睡",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "00x77ks9x0u": {
-   "s": "浑浊",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "1gize4jrleg": {
-   "s": "淋巴细胞百分比",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "1tbbjdp4jnb": {
-   "s": "淡黄色",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "0571x7e2k93": {
-   "s": "深睡",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "0n6ddupu1z3": {
-   "s": "深睡片段",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "29mj0uunumk": {
-   "s": "深黄色",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "2963m8ve2xd": {
-   "s": "清亮",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "0gpz0s6k82g": {
-   "s": "清醒时长",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "0dk51y6syl4": {
-   "s": "清醒片段",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
   "2164vy3yb30": {
    "s": "灌注指数",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "1vc8v69vmfv": {
-   "s": "琥珀色",
    "f": [
     "src/apps/health/names.ts"
    ]
@@ -9725,80 +8516,14 @@
     "src/apps/health/names.ts"
    ]
   },
-  "115tfgq918s": {
-   "s": "甲胎蛋白（AFP）",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "1wyxd7hfh7a": {
-   "s": "白细胞计数",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
   "1ukm6f0pv6c": {
    "s": "白蛋白",
    "f": [
     "src/apps/health/names.ts"
    ]
   },
-  "0odfoi6i1nm": {
-   "s": "皮肤温度",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "08bo8lsrmhh": {
-   "s": "睡眠周期数",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "21rabagfwvv": {
-   "s": "睡眠呼吸频率",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "04nadkpmme0": {
-   "s": "睡眠效率",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "0f0j51ed7m6": {
-   "s": "睡眠时手腕温度",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "193zfochytj": {
-   "s": "睡眠片段（未分期）",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "1o54xn5js6h": {
-   "s": "睡眠表现",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "18jxuuwhex6": {
-   "s": "睡眠规律性",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
   "163ylc3uyfs": {
    "s": "碱性磷酸酶",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "1dw83ipp5xv": {
-   "s": "空腹血糖",
    "f": [
     "src/apps/health/names.ts"
    ]
@@ -9815,24 +8540,6 @@
     "src/apps/health/names.ts"
    ]
   },
-  "10ugladkhe9": {
-   "s": "红细胞形态",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "21u0oq1unie": {
-   "s": "红细胞计数",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "2073hhod514": {
-   "s": "红色",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
   "0xd5nbcidzh": {
    "s": "维生素 B12",
    "f": [
@@ -9845,51 +8552,14 @@
     "src/apps/health/names.ts"
    ]
   },
-  "03iz9d8m3tf": {
-   "s": "腰围",
-   "f": [
-    "src/apps/health/names.ts",
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "28jz7hsnnz4": {
-   "s": "舒张压",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
   "0331z4267v2": {
    "s": "血小板计数",
    "f": [
     "src/apps/health/names.ts"
    ]
   },
-  "1ns6dlyna79": {
-   "s": "血氧饱和度",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "1ec8qts957s": {
-   "s": "血糖",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
   "0gdkhedbcr9": {
    "s": "血红蛋白",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "151hxsgbfxz": {
-   "s": "谷丙转氨酶（ALT）",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "0ie6b8uhwps": {
-   "s": "谷草转氨酶（AST）",
    "f": [
     "src/apps/health/names.ts"
    ]
@@ -9902,50 +8572,8 @@
     "src/apps/health/seca.tsx"
    ]
   },
-  "0eyf8kveh7t": {
-   "s": "运动最高心率",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "1vwzsyqo4ce": {
-   "s": "运动负荷",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
   "1iscv01k75u": {
    "s": "运动距离",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "2fs7wu9l65a": {
-   "s": "锻炼时间",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "0wmplh5iaqt": {
-   "s": "阳性",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "1eb7984u2uh": {
-   "s": "阴性",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "0rtw060ed3e": {
-   "s": "静息心率",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "27kunhx8qd6": {
-   "s": "静息消耗",
    "f": [
     "src/apps/health/names.ts"
    ]
@@ -9956,62 +8584,8 @@
     "src/apps/health/names.ts"
    ]
   },
-  "1rsjomuyfoz": {
-   "s": "黄色",
-   "f": [
-    "src/apps/health/names.ts"
-   ]
-  },
-  "1xs70q5onyd": {
-   "s": "只支持图片和 PDF",
-   "f": [
-    "src/apps/health/ocr-import.tsx"
-   ]
-  },
-  "27mgqx35p23": {
-   "s": "文件太大，上限 40 MB",
-   "f": [
-    "src/apps/health/ocr-import.tsx"
-   ]
-  },
-  "223le4tj6qu": {
-   "s": "无法读取这个文件",
-   "f": [
-    "src/apps/health/ocr-import.tsx"
-   ]
-  },
   "1057kaxnhdk": {
    "s": "正在保存…",
-   "f": [
-    "src/apps/health/ocr-import.tsx"
-   ]
-  },
-  "0ot0qz3apj1": {
-   "s": "此 PDF 设有密码，请移除密码后重新选择",
-   "f": [
-    "src/apps/health/ocr-import.tsx"
-   ]
-  },
-  "02o43k95o0j": {
-   "s": "没有识别到检验项目，请重拍，保持画面清晰、平整",
-   "f": [
-    "src/apps/health/ocr-import.tsx"
-   ]
-  },
-  "0u174iv45d3": {
-   "s": "识别失败，请重试",
-   "f": [
-    "src/apps/health/ocr-import.tsx"
-   ]
-  },
-  "21vol0zj2it": {
-   "s": "读取组件加载失败，请刷新页面后重试",
-   "f": [
-    "src/apps/health/ocr-import.tsx"
-   ]
-  },
-  "1ywe4mnxdzt": {
-   "s": "这份化验单已经导入过",
    "f": [
     "src/apps/health/ocr-import.tsx"
    ]
@@ -10020,30 +8594,6 @@
    "s": "选择文件",
    "f": [
     "src/apps/health/ocr-import.tsx"
-   ]
-  },
-  "2ayv0qtvrrp": {
-   "s": "导航",
-   "f": [
-    "src/apps/health/parts.tsx"
-   ]
-  },
-  "1yprzcofej2": {
-   "s": "无单位",
-   "f": [
-    "src/apps/health/parts.tsx"
-   ]
-  },
-  "1o8nuq8iwhs": {
-   "s": "未找到指标",
-   "f": [
-    "src/apps/health/parts.tsx"
-   ]
-  },
-  "0734e1gp993": {
-   "s": "看板",
-   "f": [
-    "src/apps/health/parts.tsx"
    ]
   },
   "177ocrgt1bb": {
@@ -10058,426 +8608,14 @@
     "src/apps/health/parts.tsx"
    ]
   },
-  "1kpvttp4egn": {
-   "s": "{n, number} 岁",
-   "f": [
-    "src/apps/health/personal.tsx"
-   ]
-  },
-  "05etlsbvzof": {
-   "s": "个人档案",
-   "f": [
-    "src/apps/health/personal.tsx"
-   ]
-  },
-  "21bgzolhbq5": {
-   "s": "亚洲人",
-   "f": [
-    "src/apps/health/personal.tsx"
-   ]
-  },
-  "2bk1ai6va9w": {
-   "s": "体重（kg）",
-   "f": [
-    "src/apps/health/personal.tsx"
-   ]
-  },
-  "1piozz6pmjh": {
-   "s": "保存失败，请检查填写的内容",
-   "f": [
-    "src/apps/health/personal.tsx"
-   ]
-  },
-  "24ilxd0rsyo": {
-   "s": "出生年份",
-   "f": [
-    "src/apps/health/personal.tsx",
-    "src/apps/health/seca-self.tsx"
-   ]
-  },
-  "1gtrq7dft0m": {
-   "s": "出生年月",
-   "f": [
-    "src/apps/health/personal.tsx",
-    "src/apps/health/share.tsx"
-   ]
-  },
-  "25gucivwjdu": {
-   "s": "出生年月不能晚于本月",
-   "f": [
-    "src/apps/health/personal.tsx"
-   ]
-  },
-  "0dmuz3jky02": {
-   "s": "出生月份",
-   "f": [
-    "src/apps/health/personal.tsx",
-    "src/apps/health/seca-self.tsx"
-   ]
-  },
-  "1v3xrt7oumn": {
-   "s": "只保存在这台设备上。身高、体重取最新的一次测量，在这里修改会记一条新的",
-   "f": [
-    "src/apps/health/personal.tsx"
-   ]
-  },
-  "2cr7zh7t4sb": {
-   "s": "基本信息",
-   "f": [
-    "src/apps/health/personal.tsx",
-    "src/apps/health/share.tsx"
-   ]
-  },
-  "1gweyagxas3": {
-   "s": "女",
-   "f": [
-    "src/apps/health/personal.tsx",
-    "src/apps/health/seca-self.tsx",
-    "src/apps/health/share.tsx"
-   ]
-  },
-  "2gbrsy5ex2h": {
-   "s": "性别",
-   "f": [
-    "src/apps/health/personal.tsx",
-    "src/apps/health/seca-self.tsx",
-    "src/apps/health/share.tsx"
-   ]
-  },
-  "0e0eqgqyzde": {
-   "s": "拉丁裔",
-   "f": [
-    "src/apps/health/personal.tsx"
-   ]
-  },
-  "16xcr6o20wj": {
-   "s": "日本人",
-   "f": [
-    "src/apps/health/personal.tsx"
-   ]
-  },
-  "1hawyihe55d": {
-   "s": "未填写",
-   "f": [
-    "src/apps/health/personal.tsx"
-   ]
-  },
-  "01jrb25565n": {
-   "s": "未设置",
-   "f": [
-    "src/apps/health/personal.tsx"
-   ]
-  },
-  "2bxgsn7mj2d": {
-   "s": "男",
-   "f": [
-    "src/apps/health/personal.tsx",
-    "src/apps/health/seca-self.tsx",
-    "src/apps/health/share.tsx"
-   ]
-  },
-  "0o2b2db7r35": {
-   "s": "白种人",
-   "f": [
-    "src/apps/health/personal.tsx"
-   ]
-  },
-  "0sxwk4qwnf3": {
-   "s": "请选择",
-   "f": [
-    "src/apps/health/personal.tsx",
-    "src/apps/health/seca-self.tsx"
-   ]
-  },
-  "0585wikcsyd": {
-   "s": "身高（cm）",
-   "f": [
-    "src/apps/health/personal.tsx"
-   ]
-  },
-  "2cm85ekqd62": {
-   "s": "非裔",
-   "f": [
-    "src/apps/health/personal.tsx"
-   ]
-  },
-  "02k951driic": {
-   "s": "你记录和导入的健康数据加密保存在这个浏览器里，只在这台设备上，不会上传到云端。",
-   "prev": [
-    "1v9p3a8ichy"
-   ],
-   "f": [
-    "src/apps/health/privacy.tsx"
-   ]
-  },
-  "1fpj8ma5no5": {
-   "s": "清除浏览器数据、换设备或换浏览器后，数据会丢失。请定期在「备份与换设备」里导出备份。",
-   "f": [
-    "src/apps/health/privacy.tsx"
-   ]
-  },
-  "0igig0magml": {
-   "s": "隐私保护",
-   "f": [
-    "src/apps/health/privacy.tsx"
-   ]
-  },
-  "0eu30nxv7zq": {
-   "s": "从服务台取回密文",
-   "f": [
-    "src/apps/health/progress.tsx"
-   ]
-  },
-  "2ghkovy9s35": {
-   "s": "写入本机加密库",
-   "f": [
-    "src/apps/health/progress.tsx"
-   ]
-  },
-  "2d7j3sfzwcu": {
-   "s": "在本机解密",
-   "f": [
-    "src/apps/health/progress.tsx"
-   ]
-  },
-  "1eep0kfkyji": {
-   "s": "完成后数值将显示在首页",
-   "prev": [
-    "1079qo7kata"
-   ],
-   "f": [
-    "src/apps/health/progress.tsx"
-   ]
-  },
-  "0yf4ds4fu7m": {
-   "s": "正在收取新结果（{index, number} / {total, number}）",
-   "f": [
-    "src/apps/health/progress.tsx"
-   ]
-  },
-  "0phhdy4wb3b": {
-   "s": "验证检测室签名",
-   "f": [
-    "src/apps/health/progress.tsx"
-   ]
-  },
-  "0anvar8oic9": {
-   "s": "{n, number} 项未处理，不会保存",
-   "f": [
-    "src/apps/health/review-ocr.tsx"
-   ]
-  },
-  "0du46cg36cn": {
-   "s": "{names}对应了同一个指标，请改选或略过其中一项",
-   "prev": [
-    "09wqt2r9ksu"
-   ],
-   "f": [
-    "src/apps/health/review-ocr.tsx",
-    "src/apps/health/review.tsx"
-   ]
-  },
-  "1hskblv8q2l": {
-   "s": "丢弃",
-   "f": [
-    "src/apps/health/review-ocr.tsx",
-    "src/apps/health/review.tsx"
-   ]
-  },
-  "1w58ov1lrlb": {
-   "s": "丢弃后无法恢复",
-   "key": true,
-   "f": [
-    "src/apps/health/review-ocr.tsx",
-    "src/apps/health/review.tsx"
-   ]
-  },
-  "21ricchvaol": {
-   "s": "丢弃此化验单",
-   "f": [
-    "src/apps/health/review-ocr.tsx"
-   ]
-  },
-  "24rent3a56t": {
-   "s": "丢弃此结果？",
-   "f": [
-    "src/apps/health/review-ocr.tsx",
-    "src/apps/health/review.tsx"
-   ]
-  },
-  "05gcs6yq8rd": {
-   "s": "保存 {n, number} 项",
-   "f": [
-    "src/apps/health/review-ocr.tsx"
-   ]
-  },
-  "00f55wb0tv6": {
-   "s": "候选",
-   "f": [
-    "src/apps/health/review-ocr.tsx"
-   ]
-  },
-  "0owtry997pe": {
-   "s": "共 {n, number} 项，已全部自动匹配，保存前请对照原件核对",
-   "prev": [
-    "1lraqusia1i"
-   ],
-   "f": [
-    "src/apps/health/review-ocr.tsx"
-   ]
-  },
-  "1jg0ugxby46": {
-   "s": "共 {n, number} 项，已自动匹配 {k, number} 项",
-   "prev": [
-    "1dpr08argql"
-   ],
-   "f": [
-    "src/apps/health/review-ocr.tsx"
-   ]
-  },
-  "20whe63rmhu": {
-   "s": "化验单",
-   "f": [
-    "src/apps/health/review-ocr.tsx"
-   ]
-  },
-  "1rh2sd4jtoq": {
-   "s": "印的单位是 {unit}，与该指标不同，请对照原件选择",
-   "prev": [
-    "1jserpg3dm0"
-   ],
-   "f": [
-    "src/apps/health/review-ocr.tsx",
-    "src/apps/health/review.tsx"
-   ]
-  },
-  "0co3zt0t6f2": {
-   "s": "参考 {range}",
-   "f": [
-    "src/apps/health/review-ocr.tsx"
-   ]
-  },
-  "28bvp91ixlh": {
-   "s": "已匹配",
-   "f": [
-    "src/apps/health/review-ocr.tsx"
-   ]
-  },
-  "0xx3vesc1wv": {
-   "s": "已匹配 {n, number} 项",
-   "prev": [
-    "0v201pxf7fe"
-   ],
-   "f": [
-    "src/apps/health/review-ocr.tsx"
-   ]
-  },
-  "0knnhu373oo": {
-   "s": "已略过",
-   "f": [
-    "src/apps/health/review-ocr.tsx"
-   ]
-  },
   "19rw1efd50d": {
    "s": "待处理",
    "f": [
     "src/apps/health/review-ocr.tsx"
    ]
   },
-  "1h2r3rsg00i": {
-   "s": "恢复这一项",
-   "f": [
-    "src/apps/health/review-ocr.tsx"
-   ]
-  },
-  "0dsvqn4f5jj": {
-   "s": "搜索其他指标",
-   "f": [
-    "src/apps/health/review-ocr.tsx"
-   ]
-  },
-  "26lsa3rnv3z": {
-   "s": "操作失败",
-   "f": [
-    "src/apps/health/review-ocr.tsx",
-    "src/apps/health/review.tsx",
-    "src/apps/health/whoop.tsx"
-   ]
-  },
-  "0r1ayviotax": {
-   "s": "文字结果只能对应文本型指标",
-   "f": [
-    "src/apps/health/review-ocr.tsx"
-   ]
-  },
-  "1bxid5l6evk": {
-   "s": "新建指标",
-   "f": [
-    "src/apps/health/review-ocr.tsx"
-   ]
-  },
-  "0fzvfpe8sby": {
-   "s": "新建指标：{name}",
-   "f": [
-    "src/apps/health/review-ocr.tsx"
-   ]
-  },
-  "1hubbyjlxlo": {
-   "s": "更改",
-   "f": [
-    "src/apps/health/review-ocr.tsx"
-   ]
-  },
-  "0ctbcmnvuj4": {
-   "s": "检验日期",
-   "f": [
-    "src/apps/health/review-ocr.tsx"
-   ]
-  },
-  "1xrjoexibs0": {
-   "s": "略过这一项",
-   "f": [
-    "src/apps/health/review-ocr.tsx"
-   ]
-  },
-  "06k3i5xh2yg": {
-   "s": "请先填写检验日期",
-   "f": [
-    "src/apps/health/review-ocr.tsx"
-   ]
-  },
-  "0cle1dp18pu": {
-   "s": "需要你处理",
-   "f": [
-    "src/apps/health/review-ocr.tsx"
-   ]
-  },
-  "038ln6vpp61": {
-   "s": "需要你处理（{n, number}）",
-   "f": [
-    "src/apps/health/review-ocr.tsx"
-   ]
-  },
-  "09c6tz79mhs": {
-   "s": "待确认",
-   "f": [
-    "src/apps/health/review.tsx"
-   ]
-  },
   "26bepak80m6": {
    "s": "恢复",
-   "f": [
-    "src/apps/health/review.tsx"
-   ]
-  },
-  "09u1tln6a1r": {
-   "s": "没有待确认的数据",
-   "f": [
-    "src/apps/health/review.tsx"
-   ]
-  },
-  "13qzwdgs70g": {
-   "s": "略过",
    "f": [
     "src/apps/health/review.tsx"
    ]
@@ -10488,130 +8626,8 @@
     "src/apps/health/review.tsx"
    ]
   },
-  "1e6l7zgvf3t": {
-   "s": "确认后才会显示在看板上",
-   "f": [
-    "src/apps/health/review.tsx"
-   ]
-  },
-  "1ah9urytga0": {
-   "s": "请先为每一项选择指标和单位，或略过",
-   "f": [
-    "src/apps/health/review.tsx"
-   ]
-  },
-  "2b19dk42s6i": {
-   "s": "选择指标",
-   "f": [
-    "src/apps/health/review.tsx"
-   ]
-  },
-  "1j0a8y2xxuq": {
-   "s": "上一位可能仍在测量，请确认设备上无人后再开始",
-   "f": [
-    "src/apps/health/seca-self.tsx"
-   ]
-  },
-  "012kp9qu10e": {
-   "s": "你在别处重新开始了检测，这次等待已结束",
-   "prev": [
-    "187m9e22c1s"
-   ],
-   "f": [
-    "src/apps/health/seca-self.tsx"
-   ]
-  },
-  "0ssyoi5gof3": {
-   "s": "前面还有 {n, number} 人在等结果，请按顺序测量",
-   "prev": [
-    "2an8r7vgxqe"
-   ],
-   "f": [
-    "src/apps/health/seca-self.tsx"
-   ]
-  },
-  "22txie4oso3": {
-   "s": "取消等待",
-   "f": [
-    "src/apps/health/seca-self.tsx"
-   ]
-  },
-  "07tfza1byqq": {
-   "s": "开始检测",
-   "f": [
-    "src/apps/health/seca-self.tsx"
-   ]
-  },
-  "1a2itxh9qe7": {
-   "s": "开始检测？",
-   "f": [
-    "src/apps/health/seca-self.tsx"
-   ]
-  },
-  "0tyadtb90se": {
-   "s": "接下来",
-   "f": [
-    "src/apps/health/seca-self.tsx",
-    "src/apps/health/self.tsx"
-   ]
-  },
-  "1hfphy7wj6b": {
-   "s": "未能取到这次的结果",
-   "prev": [
-    "1xo5oobo76h"
-   ],
-   "f": [
-    "src/apps/health/seca-self.tsx"
-   ]
-  },
   "1ov5yy17rng": {
    "s": "正在开始…",
-   "f": [
-    "src/apps/health/seca-self.tsx"
-   ]
-  },
-  "1yrh78rg4w7": {
-   "s": "正在登记，请稍候…",
-   "f": [
-    "src/apps/health/seca-self.tsx"
-   ]
-  },
-  "0evm9xce5uc": {
-   "s": "正在等待结果，已等 {n, number} 分钟（最多 10 分钟）",
-   "f": [
-    "src/apps/health/seca-self.tsx"
-   ]
-  },
-  "0r6rhd1rrbq": {
-   "s": "没有等到新的测量",
-   "prev": [
-    "2a07g3pjvs6",
-    "0p1njuvkuxd"
-   ],
-   "f": [
-    "src/apps/health/seca-self.tsx"
-   ]
-  },
-  "0lrm9p553cc": {
-   "s": "测量前请填写",
-   "f": [
-    "src/apps/health/seca-self.tsx"
-   ]
-  },
-  "2a9f71sjp5p": {
-   "s": "点「开始检测」，然后站上设备",
-   "f": [
-    "src/apps/health/seca-self.tsx"
-   ]
-  },
-  "217bebb23bh": {
-   "s": "用于计算身体成分，只需填写一次",
-   "f": [
-    "src/apps/health/seca-self.tsx"
-   ]
-  },
-  "0ps0s7dgu37": {
-   "s": "种族",
    "f": [
     "src/apps/health/seca-self.tsx"
    ]
@@ -10622,251 +8638,8 @@
     "src/apps/health/seca-self.tsx"
    ]
   },
-  "0n0gfdtpa6z": {
-   "s": "身体成分检测",
-   "f": [
-    "src/apps/health/seca-self.tsx"
-   ]
-  },
-  "1uvtbb9t4kz": {
-   "s": "首次使用需要在设备上登记资料，通常十几秒",
-   "f": [
-    "src/apps/health/seca-self.tsx"
-   ]
-  },
-  "0dhprannm5p": {
-   "s": "{n, number} 次测量",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "0kx9a1lqsgj": {
-   "s": "{n, number} 次测量的走势",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "2gkn8vukigp": {
-   "s": "PDF 报告",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "1j00ig660zn": {
-   "s": "TRU 身体评分",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "2a134k3tchu": {
-   "s": "一般",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "297rpjoy8kj": {
-   "s": "与上次相比 {d}",
-   "prev": [
-    "0jlne4u5b0n"
-   ],
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
   "05rk2xwnaho": {
    "s": "体重指数",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "1351q25s01d": {
-   "s": "偏低",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "05ckvv2bq63": {
-   "s": "偏瘦",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "0oqj0w8j30l": {
-   "s": "偏高",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "1wjijrmjusa": {
-   "s": "内脏脂肪",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "25zoavwj5bk": {
-   "s": "最新",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "1sm9p9cmjql": {
-   "s": "分",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "1m3cdu86rvn": {
-   "s": "分段骨骼肌",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "09qkwf8hnqt": {
-   "s": "分段骨骼肌（不依赖 BMI）",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "1x7by8xfmnf": {
-   "s": "历史",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "00cop00c1vs": {
-   "s": "去脂质量",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "094bcihrlxr": {
-   "s": "去脂质量指数",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "28ibjo9mlss": {
-   "s": "参考范围和评级请以检测室出具的报告为准",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "0n9yrxhbxaa": {
-   "s": "右腿",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "0cd0ucpkyad": {
-   "s": "右臂",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "23swhf9m5f1": {
-   "s": "四肢骨骼肌指数（DXA）",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "2b64sx69nbk": {
-   "s": "四肢骨骼肌量",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "16zmcxt1j1n": {
-   "s": "回到最新",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "1m5mgjpxjj7": {
-   "s": "在检测室做过 seca mBCA Pro 测量后，结果会显示在这里",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "16lbod1be78": {
-   "s": "左腿",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "0dohd09xkwx": {
-   "s": "左臂",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "16c4c7w53cz": {
-   "s": "很高",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "0ikltlsqscm": {
-   "s": "总体水",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "0bosk6rihb7": {
-   "s": "总能量消耗",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "20zvuk88rxh": {
-   "s": "无数据",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "0l71n38ktub": {
-   "s": "暂无身体成分数据",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "12ilft03cui": {
-   "s": "本次",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "1r2wg4b279l": {
-   "s": "正在看 {date} 的测量",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "0pefm3cqdvn": {
-   "s": "水分比例",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "182djizd7od": {
-   "s": "活跃型",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "0ri1ph1318o": {
-   "s": "测量记录",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "0bn9nmqov0t": {
-   "s": "生物电阻抗矢量分析",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "2dge2bbg1kh": {
-   "s": "电抗",
    "f": [
     "src/apps/health/seca.tsx"
    ]
@@ -10877,134 +8650,8 @@
     "src/apps/health/seca.tsx"
    ]
   },
-  "28se54tbww9": {
-   "s": "相位角",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "0xci88vxz2z": {
-   "s": "约 {mj} MJ/天",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "1eoywdvwbcq": {
-   "s": "细胞内水",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "1gbf7njpkq6": {
-   "s": "细胞外水",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "0it458es912": {
-   "s": "细胞外水占总体水 {p} %",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "19ut2st0p8a": {
-   "s": "缺少活动水平（PAL）数据，无法计算总能量消耗",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "1u27h9z0skd": {
-   "s": "缺少腰围数据，无法计算",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "2aorsswghl9": {
-   "s": "肌少型",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "1ssy3f9omlk": {
-   "s": "肌少型肥胖",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
   "1g6velsifiy": {
    "s": "肌肉",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "0uy0tvevmif": {
-   "s": "肌肉偏多",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "27ssko41tru": {
-   "s": "肌肉偏少",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "1tl8bhioyqr": {
-   "s": "肌肉分",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "038l1fzxas2": {
-   "s": "肌肉量的 z 分数 {z}",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "0vyhk8qz35m": {
-   "s": "肥胖",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "1zqhzhrg509": {
-   "s": "脂肪分",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "2bxebln8prj": {
-   "s": "脂肪质量",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "17clqsd3frq": {
-   "s": "脂肪质量指数",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "22yr4eo63ov": {
-   "s": "超重",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "13gxaltoknb": {
-   "s": "身体成分",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "0bqx18z4790": {
-   "s": "身体成分图",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "0bt8y7jzulv": {
-   "s": "身体成分报告",
    "f": [
     "src/apps/health/seca.tsx"
    ]
@@ -11015,136 +8662,10 @@
     "src/apps/health/seca.tsx"
    ]
   },
-  "0dpdp3nlvff": {
-   "s": "躯干",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "0o36gch9j2b": {
-   "s": "较上次",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "0sr9djq6sb1": {
-   "s": "运动型",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "1n149qxcdlw": {
-   "s": "静息能量消耗",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "156iq61t7bn": {
-   "s": "骨骼肌占体重",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "0xji1ou4yws": {
-   "s": "骨骼肌总量",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "2fn0wbfw09l": {
-   "s": "骨骼肌指数（MRI）",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "117ajx8e4d9": {
-   "s": "骨骼肌量",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "2f86aevtjf0": {
-   "s": "骨骼肌量随年龄",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "0z4pwpi0ih9": {
-   "s": "骨骼肌量随年龄（不依赖 BMI）",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "0kd0vubx2ub": {
-   "s": "同一台设备上，其他人可同时领取各自的短码",
-   "f": [
-    "src/apps/health/self.tsx"
-   ]
-  },
-  "0t0ial20gzv": {
-   "s": "将这 6 位数填入设备的患者编号",
-   "f": [
-    "src/apps/health/self.tsx"
-   ]
-  },
-  "1mzxh955uq2": {
-   "s": "开始测量",
-   "f": [
-    "src/apps/health/self.tsx"
-   ]
-  },
-  "0uufq5p1ca2": {
-   "s": "有效至 {time}，剩余 {n, number} 分钟",
-   "f": [
-    "src/apps/health/self.tsx"
-   ]
-  },
-  "1gzjk3iei36": {
-   "s": "正在获取短码…",
-   "f": [
-    "src/apps/health/self.tsx"
-   ]
-  },
-  "0eioty2x72y": {
-   "s": "此设备暂不开放自助",
-   "f": [
-    "src/apps/health/self.tsx"
-   ]
-  },
-  "1iktgl2fhaw": {
-   "s": "短码已过期",
-   "f": [
-    "src/apps/health/self.tsx"
-   ]
-  },
-  "0fektepsynd": {
-   "s": "结果收到后会出现在看板",
-   "f": [
-    "src/apps/health/self.tsx"
-   ]
-  },
-  "0gkufvbnxxp": {
-   "s": "自助检测",
-   "f": [
-    "src/apps/health/self.tsx"
-   ]
-  },
   "0czqn8my7v1": {
    "s": "重新获取",
    "f": [
     "src/apps/health/self.tsx"
-   ]
-  },
-  "0pc3ct9l552": {
-   "s": "{n, number} 天",
-   "f": [
-    "src/apps/health/share.tsx"
-   ]
-  },
-  "0i9556kecze": {
-   "s": "{n, number} 条",
-   "f": [
-    "src/apps/health/share.tsx"
    ]
   },
   "0expocowxb3": {
@@ -11153,116 +8674,8 @@
     "src/apps/health/share.tsx"
    ]
   },
-  "1dfzvujkipu": {
-   "s": "传染病检测",
-   "f": [
-    "src/apps/health/share.tsx"
-   ]
-  },
   "1r90cq4nb3q": {
    "s": "全部",
-   "f": [
-    "src/apps/health/share.tsx"
-   ]
-  },
-  "0mz102vomxk": {
-   "s": "其他化验",
-   "f": [
-    "src/apps/health/share.tsx"
-   ]
-  },
-  "0qnszzqn3ge": {
-   "s": "其他数据",
-   "f": [
-    "src/apps/health/share.tsx"
-   ]
-  },
-  "2fo7wifusfo": {
-   "s": "其他来源",
-   "f": [
-    "src/apps/health/share.tsx"
-   ]
-  },
-  "11m0e6j738z": {
-   "s": "包含敏感数据：{names}",
-   "f": [
-    "src/apps/health/share.tsx"
-   ]
-  },
-  "1cyiaicdt24": {
-   "s": "参考范围",
-   "f": [
-    "src/apps/health/share.tsx"
-   ]
-  },
-  "0a7pe7ikgr3": {
-   "s": "只保留日期，不带具体时刻",
-   "f": [
-    "src/apps/health/share.tsx"
-   ]
-  },
-  "1zoo4a16li0": {
-   "s": "只用于这一次导出，不保存",
-   "f": [
-    "src/apps/health/share.tsx"
-   ]
-  },
-  "04dunyhs577": {
-   "s": "基本信息（性别、出生年月）",
-   "f": [
-    "src/apps/health/share.tsx"
-   ]
-  },
-  "1jq6yvi4pl1": {
-   "s": "导出 {n, number} 条",
-   "f": [
-    "src/apps/health/share.tsx"
-   ]
-  },
-  "19r4dii1zpe": {
-   "s": "导出为表格（CSV），可以给其他人或 AI 分析",
-   "f": [
-    "src/apps/health/share.tsx"
-   ]
-  },
-  "0so48uwll2n": {
-   "s": "导出明文文件？",
-   "f": [
-    "src/apps/health/share.tsx"
-   ]
-  },
-  "0lru4vbewze": {
-   "s": "已下载",
-   "f": [
-    "src/apps/health/share.tsx"
-   ]
-  },
-  "11ukyi2c007": {
-   "s": "常规化验",
-   "f": [
-    "src/apps/health/share.tsx"
-   ]
-  },
-  "20ciz3cniug": {
-   "s": "常规数据",
-   "f": [
-    "src/apps/health/share.tsx"
-   ]
-  },
-  "1wh8m0lg1kg": {
-   "s": "心肺与恢复",
-   "f": [
-    "src/apps/health/share.tsx"
-   ]
-  },
-  "0fw2dcune2k": {
-   "s": "敏感数据",
-   "f": [
-    "src/apps/health/share.tsx"
-   ]
-  },
-  "18n9wihps9q": {
-   "s": "文件不加密，拿到文件的人都能看到里面的数据",
    "f": [
     "src/apps/health/share.tsx"
    ]
@@ -11279,32 +8692,8 @@
     "src/apps/health/share.tsx"
    ]
   },
-  "1ydeen63gxv": {
-   "s": "时间范围",
-   "f": [
-    "src/apps/health/share.tsx"
-   ]
-  },
   "1m204gg6ra4": {
    "s": "来源",
-   "f": [
-    "src/apps/health/share.tsx"
-   ]
-  },
-  "1qnlwukeok8": {
-   "s": "活动与运动",
-   "f": [
-    "src/apps/health/share.tsx"
-   ]
-  },
-  "1ldix9a3z1z": {
-   "s": "生殖与性健康",
-   "f": [
-    "src/apps/health/share.tsx"
-   ]
-  },
-  "2fe9zfyoqy3": {
-   "s": "类别",
    "f": [
     "src/apps/health/share.tsx"
    ]
@@ -11321,142 +8710,8 @@
     "src/apps/health/share.tsx"
    ]
   },
-  "2d0pbs2r2f8": {
-   "s": "自建指标",
-   "f": [
-    "src/apps/health/share.tsx"
-   ]
-  },
-  "0euvupkuo94": {
-   "s": "身体成分与体征",
-   "f": [
-    "src/apps/health/share.tsx"
-   ]
-  },
-  "0ao3gwcrrmx": {
-   "s": "这段时间内暂无数据",
-   "f": [
-    "src/apps/health/share.tsx"
-   ]
-  },
-  "0p83yxk5zij": {
-   "s": "选好性别和出生年月才能导出",
-   "f": [
-    "src/apps/health/share.tsx"
-   ]
-  },
-  "141le3e7fil": {
-   "s": "高低",
-   "f": [
-    "src/apps/health/share.tsx"
-   ]
-  },
-  "0z5ja9wmd5i": {
-   "s": "默认不导出，需要时再勾选",
-   "f": [
-    "src/apps/health/share.tsx"
-   ]
-  },
-  "0t2y4c4ltzk": {
-   "s": "打开失败，请检查网络后重试",
-   "f": [
-    "src/apps/health/view.tsx"
-   ]
-  },
-  "1an87jts8co": {
-   "s": "Client ID 或 Client Secret 有误",
-   "prev": [
-    "1bun1h9ja7t"
-   ],
-   "f": [
-    "src/apps/health/whoop.tsx"
-   ]
-  },
-  "0nzyiju67m9": {
-   "s": "Redirect URL 填写这个地址",
-   "f": [
-    "src/apps/health/whoop.tsx"
-   ]
-  },
-  "03e7c1zp5ad": {
-   "s": "WHOOP 已同步 {n, number} 条",
-   "f": [
-    "src/apps/health/whoop.tsx"
-   ]
-  },
-  "0m4o1mpv4cc": {
-   "s": "WHOOP 授权已失效，请重新连接",
-   "f": [
-    "src/apps/health/whoop.tsx"
-   ]
-  },
-  "1dj4jplbe09": {
-   "s": "WHOOP 请求过于频繁，请稍后再试",
-   "f": [
-    "src/apps/health/whoop.tsx"
-   ]
-  },
-  "2e8h1of23yd": {
-   "s": "WHOOP 返回异常，请稍后再试",
-   "f": [
-    "src/apps/health/whoop.tsx"
-   ]
-  },
-  "1ajuazfptdm": {
-   "s": "上次同步：{at}",
-   "f": [
-    "src/apps/health/whoop.tsx"
-   ]
-  },
-  "0d1w8l1u5ow": {
-   "s": "使用你自己的 WHOOP 开发者应用连接，只需设置一次",
-   "f": [
-    "src/apps/health/whoop.tsx"
-   ]
-  },
-  "0lownabpt6q": {
-   "s": "在 WHOOP 开发者后台新建应用",
-   "f": [
-    "src/apps/health/whoop.tsx"
-   ]
-  },
-  "26tczxxpy14": {
-   "s": "填入应用的 Client ID 和 Client Secret",
-   "prev": [
-    "0pf82bdc6q8",
-    "0d5nz098zi9",
-    "1xqfek4yq8g"
-   ],
-   "f": [
-    "src/apps/health/whoop.tsx"
-   ]
-  },
   "1eb6p02jf90": {
    "s": "复制",
-   "f": [
-    "src/apps/health/whoop.tsx"
-   ]
-  },
-  "0pyuyuf17tv": {
-   "s": "复制失败，请手动复制",
-   "f": [
-    "src/apps/health/whoop.tsx"
-   ]
-  },
-  "1d135wuq1tk": {
-   "s": "尚未同步",
-   "f": [
-    "src/apps/health/whoop.tsx"
-   ]
-  },
-  "24or16quflr": {
-   "s": "尚未连接 WHOOP",
-   "f": [
-    "src/apps/health/whoop.tsx"
-   ]
-  },
-  "26ezn8xyy83": {
-   "s": "已取消 WHOOP 授权",
    "f": [
     "src/apps/health/whoop.tsx"
    ]
@@ -11473,69 +8728,8 @@
     "src/apps/health/whoop.tsx"
    ]
   },
-  "02l3ax44duw": {
-   "s": "已连接 WHOOP",
-   "f": [
-    "src/apps/health/whoop.tsx"
-   ]
-  },
-  "1sb10jzsoj1": {
-   "s": "打开 WHOOP 开发者后台",
-   "f": [
-    "src/apps/health/whoop.tsx"
-   ]
-  },
-  "0x2lxniqsiw": {
-   "s": "授权未完成，请重新连接",
-   "f": [
-    "src/apps/health/whoop.tsx"
-   ]
-  },
-  "2bofh7vp0b2": {
-   "s": "数据经本应用的服务器中转，不会保存。换设备或还原备份后需重新连接",
-   "key": true,
-   "f": [
-    "src/apps/health/whoop.tsx"
-   ]
-  },
   "1sbc4nxpfcd": {
    "s": "断开",
-   "f": [
-    "src/apps/health/whoop.tsx"
-   ]
-  },
-  "1ptcpdm0s98": {
-   "s": "无法连接，请稍后再试",
-   "f": [
-    "src/apps/health/whoop.tsx"
-   ]
-  },
-  "2fvnxxich6m": {
-   "s": "未连接",
-   "f": [
-    "src/apps/health/whoop.tsx"
-   ]
-  },
-  "1kjzfkdtgwp": {
-   "s": "正在连接 WHOOP…",
-   "f": [
-    "src/apps/health/whoop.tsx"
-   ]
-  },
-  "09wvnkowe7y": {
-   "s": "立即同步",
-   "f": [
-    "src/apps/health/whoop.tsx"
-   ]
-  },
-  "1xngy45z8hf": {
-   "s": "连接 WHOOP",
-   "f": [
-    "src/apps/health/whoop.tsx"
-   ]
-  },
-  "2fyum5xtes3": {
-   "s": "需重新连接",
    "f": [
     "src/apps/health/whoop.tsx"
    ]
@@ -11553,6 +8747,3207 @@
     "src/apps/health/manual.tsx",
     "src/apps/health/review.tsx"
    ]
+  },
+  "1b6xnmkhxzc": {
+   "s": "、",
+   "ctx": "Separator between several names in a list",
+   "f": [
+    "market/health/src/client/chat.tsx"
+   ]
+  },
+  "1bm5zscauco": {
+   "s": "Cancel",
+   "f": [
+    "src/apps/health/more.tsx",
+    "src/apps/health/review-ocr.tsx",
+    "src/apps/health/review.tsx",
+    "src/apps/health/seca-self.tsx",
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "05ko7d20n8t": {
+   "s": "More",
+   "f": [
+    "src/apps/health/app.tsx",
+    "src/apps/health/more.tsx",
+    "src/apps/health/parts.tsx"
+   ]
+  },
+  "04dkt16nwyo": {
+   "s": "Opening…",
+   "f": [
+    "src/apps/health/home.tsx",
+    "src/apps/health/review.tsx",
+    "src/apps/health/seca-self.tsx",
+    "src/apps/health/seca.tsx",
+    "src/apps/health/share.tsx",
+    "src/apps/health/view.tsx"
+   ]
+  },
+  "1lwjzvkd6w3": {
+   "s": "This isn’t an Apple Health export.",
+   "f": [
+    "src/apps/health/apple-import.tsx"
+   ]
+  },
+  "1m0oeupiool": {
+   "s": "Couldn’t import. Try again.",
+   "f": [
+    "src/apps/health/apple-import.tsx"
+   ]
+  },
+  "28t00tdmhjh": {
+   "s": "Importing {pct, number}%",
+   "f": [
+    "src/apps/health/apple-import.tsx"
+   ]
+  },
+  "29d1lodiliq": {
+   "s": "{n, number} added",
+   "f": [
+    "src/apps/health/apple-import.tsx"
+   ]
+  },
+  "1eb1cajzn8z": {
+   "s": "Couldn’t import.",
+   "f": [
+    "src/apps/health/apple-import.tsx"
+   ]
+  },
+  "2ff2qy6gggz": {
+   "s": "Apple Health",
+   "f": [
+    "src/apps/health/apple-import.tsx",
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "1z57eyi5dfo": {
+   "s": "Close",
+   "f": [
+    "src/apps/health/apple-import.tsx",
+    "src/apps/health/home.tsx",
+    "src/apps/health/more.tsx",
+    "src/apps/health/personal.tsx",
+    "src/apps/health/whoop.tsx"
+   ]
+  },
+  "22amqe1wvcu": {
+   "s": "Choose Apple Health File",
+   "f": [
+    "src/apps/health/apple-import.tsx"
+   ]
+  },
+  "1yj0ugai3i6": {
+   "s": "Available once the database on this device is open.",
+   "f": [
+    "src/apps/health/apple-import.tsx",
+    "src/apps/health/more.tsx",
+    "src/apps/health/whoop.tsx"
+   ]
+  },
+  "09srhy6ujpp": {
+   "s": "Open the Health app on your iPhone and choose your picture in the top-right corner.",
+   "f": [
+    "src/apps/health/apple-import.tsx"
+   ]
+  },
+  "22nmxn6z0qa": {
+   "s": "Choose “Export All Health Data” and wait for the zip file.",
+   "f": [
+    "src/apps/health/apple-import.tsx"
+   ]
+  },
+  "01p8dsfmipz": {
+   "s": "Choose the zip file here.",
+   "f": [
+    "src/apps/health/apple-import.tsx"
+   ]
+  },
+  "1jvj9zeh8t6": {
+   "s": "Choose an Apple Health export file",
+   "f": [
+    "src/apps/health/apple-import.tsx"
+   ]
+  },
+  "0b1uw2vntlc": {
+   "s": "Import progress",
+   "f": [
+    "src/apps/health/apple-import.tsx"
+   ]
+  },
+  "0i30dyr6lyl": {
+   "s": "Organizing your data. Keep this page open.",
+   "f": [
+    "src/apps/health/apple-import.tsx"
+   ]
+  },
+  "0fs7wl3goe3": {
+   "s": "Importing {pct, number}%. Keep this page open.",
+   "f": [
+    "src/apps/health/apple-import.tsx"
+   ]
+  },
+  "0a92qa89o3a": {
+   "s": "Imported {n, plural, one {# new record} other {# new records}} from {k, plural, one {# device} other {# devices}}.",
+   "prev": [
+    "2gc64kothim"
+   ],
+   "f": [
+    "src/apps/health/apple-import.tsx"
+   ]
+  },
+  "0bttppk7fkx": {
+   "s": "/min",
+   "f": [
+    "src/apps/health/home.tsx",
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "22wi4adg3sl": {
+   "s": "History",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "01y8w9rsvby": {
+   "s": "Latest",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "0tlc1o6qcpz": {
+   "s": "Heart rate",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "26j5dfpd1ue": {
+   "s": "Too many requests. Try again later.",
+   "f": [
+    "src/apps/health/identity.tsx"
+   ]
+  },
+  "0gaodskafnb": {
+   "s": "This device’s clock is off. Correct it and try again.",
+   "f": [
+    "src/apps/health/identity.tsx"
+   ]
+  },
+  "1p4w40kw4d4": {
+   "s": "Starting…",
+   "f": [
+    "src/apps/health/seca-self.tsx"
+   ]
+  },
+  "149bitjuv60": {
+   "s": "Try Again",
+   "f": [
+    "src/apps/health/home.tsx",
+    "src/apps/health/identity.tsx",
+    "src/apps/health/review.tsx",
+    "src/apps/health/self.tsx",
+    "src/apps/health/view.tsx"
+   ]
+  },
+  "09t6md1pqkz": {
+   "s": ", ",
+   "ctx": "Separator between several names in a list",
+   "f": [
+    "market/health/src/client/chat.tsx"
+   ]
+  },
+  "0om1cpgg7ds": {
+   "s": "High",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "0w9hquv6zhr": {
+   "s": "Low",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "1k4il6ne4ya": {
+   "s": "Show Less",
+   "f": [
+    "src/apps/health/home.tsx"
+   ]
+  },
+  "0ph0qwwvcmv": {
+   "s": "Couldn’t save.",
+   "f": [
+    "src/apps/health/manual.tsx",
+    "src/apps/health/ocr-import.tsx",
+    "src/apps/health/review-ocr.tsx",
+    "src/apps/health/review.tsx"
+   ]
+  },
+  "25v2bo8xsfk": {
+   "s": "Only images and PDFs are supported.",
+   "f": [
+    "src/apps/health/ocr-import.tsx"
+   ]
+  },
+  "008jwzcxwhn": {
+   "s": "Back to Latest",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "17jf1vh3pbv": {
+   "s": "Compared with last time: {d}",
+   "prev": [
+    "0jlne4u5b0n"
+   ],
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "1kdczzh8s90": {
+   "s": "vs. last time",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "14wns8xpjgb": {
+   "s": "Trend over {n, number} measurements",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "1izuxz1xc8y": {
+   "s": "This time",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "1zg5diu4pdd": {
+   "s": "Year of birth",
+   "f": [
+    "src/apps/health/personal.tsx",
+    "src/apps/health/seca-self.tsx"
+   ]
+  },
+  "0t45wgt1e4q": {
+   "s": "Choose",
+   "f": [
+    "src/apps/health/personal.tsx",
+    "src/apps/health/seca-self.tsx"
+   ]
+  },
+  "23weklww130": {
+   "s": "Month of birth",
+   "f": [
+    "src/apps/health/personal.tsx",
+    "src/apps/health/seca-self.tsx"
+   ]
+  },
+  "24twhinjszq": {
+   "s": "Sex",
+   "f": [
+    "src/apps/health/personal.tsx",
+    "src/apps/health/seca-self.tsx",
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "1jm3frsj76t": {
+   "s": "Male",
+   "f": [
+    "src/apps/health/personal.tsx",
+    "src/apps/health/seca-self.tsx",
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "1320sbrt6z3": {
+   "s": "Female",
+   "f": [
+    "src/apps/health/personal.tsx",
+    "src/apps/health/seca-self.tsx",
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "1dfj2nexr4m": {
+   "s": "Start Test",
+   "f": [
+    "src/apps/health/seca-self.tsx"
+   ]
+  },
+  "087g45co6hz": {
+   "s": "Open this page in a browser.",
+   "f": [
+    "src/apps/health/gate.tsx"
+   ]
+  },
+  "1cdfja2d1uc": {
+   "s": "Health data is stored only in the browser that opens it. Opening it here keeps a separate copy.",
+   "f": [
+    "src/apps/health/gate.tsx"
+   ]
+  },
+  "2e37cpue6gi": {
+   "s": "Select ··· in the top-right corner and choose “Open in Safari”.",
+   "f": [
+    "src/apps/health/gate.tsx"
+   ]
+  },
+  "1fliyt84nln": {
+   "s": "Select ··· in the top-right corner and choose “Open in Browser”.",
+   "f": [
+    "src/apps/health/gate.tsx"
+   ]
+  },
+  "16dag783536": {
+   "s": "Open in Chrome",
+   "f": [
+    "src/apps/health/gate.tsx"
+   ]
+  },
+  "1q53h3u6leb": {
+   "s": "Open in Safari",
+   "f": [
+    "src/apps/health/gate.tsx"
+   ]
+  },
+  "16kxio3yih3": {
+   "s": "Copy Link",
+   "f": [
+    "src/apps/health/gate.tsx"
+   ]
+  },
+  "012i02oc80z": {
+   "s": "Open Here Anyway",
+   "f": [
+    "src/apps/health/gate.tsx"
+   ]
+  },
+  "1x000b1ssjz": {
+   "s": "Copied. Paste it into your phone’s browser.",
+   "f": [
+    "src/apps/health/gate.tsx"
+   ]
+  },
+  "05b2bojdqqj": {
+   "s": "Body Composition",
+   "ctx": "health category",
+   "f": [
+    "src/apps/health/home.tsx"
+   ]
+  },
+  "1wzwd6y0w67": {
+   "s": "Cardiovascular",
+   "f": [
+    "src/apps/health/home.tsx"
+   ]
+  },
+  "0cbjzz3k75d": {
+   "s": "Sleep",
+   "f": [
+    "src/apps/health/home.tsx",
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "1lf0xf1ufz2": {
+   "s": "Activity",
+   "f": [
+    "src/apps/health/home.tsx"
+   ]
+  },
+  "201haebjiii": {
+   "s": "Lab Tests",
+   "f": [
+    "src/apps/health/home.tsx"
+   ]
+  },
+  "28wwq8sbxyp": {
+   "s": "Other",
+   "f": [
+    "src/apps/health/home.tsx",
+    "src/apps/health/personal.tsx"
+   ]
+  },
+  "0971fwf5uo0": {
+   "s": "Testing room",
+   "f": [
+    "src/apps/health/home.tsx",
+    "src/apps/health/more.tsx",
+    "src/apps/health/review.tsx",
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "0l3kkp7wv07": {
+   "s": "Manual entry",
+   "f": [
+    "src/apps/health/home.tsx",
+    "src/apps/health/review.tsx",
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "1dpe5bu1aul": {
+   "s": "Entered by {name}",
+   "f": [
+    "src/apps/health/home.tsx"
+   ]
+  },
+  "1h0qg9y2b98": {
+   "s": "Manual",
+   "f": [
+    "src/apps/health/home.tsx",
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "04mms3hcmtb": {
+   "s": "Sleep Room",
+   "f": [
+    "src/apps/health/home.tsx",
+    "src/apps/health/review.tsx",
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "2dhpp3wuma0": {
+   "s": "Lab report photo",
+   "f": [
+    "src/apps/health/home.tsx",
+    "src/apps/health/more.tsx",
+    "src/apps/health/ocr-import.tsx",
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "0uypjl7c1o4": {
+   "s": "Corrected",
+   "f": [
+    "src/apps/health/home.tsx"
+   ]
+  },
+  "0pqbk79k7rs": {
+   "s": "Dashboard",
+   "f": [
+    "src/apps/health/parts.tsx"
+   ]
+  },
+  "1c2ckhmn93g": {
+   "s": "Last updated {date}",
+   "f": [
+    "src/apps/health/home.tsx"
+   ]
+  },
+  "22d1ujda27b": {
+   "s": "Identity code",
+   "f": [
+    "src/apps/health/home.tsx",
+    "src/apps/health/identity.tsx",
+    "src/apps/health/parts.tsx"
+   ]
+  },
+  "0knxual5uhc": {
+   "s": "OK",
+   "f": [
+    "src/apps/health/home.tsx"
+   ]
+  },
+  "0ymrdsq1xw2": {
+   "s": "Add Health to your Home Screen and back up regularly.",
+   "f": [
+    "src/apps/health/home.tsx"
+   ]
+  },
+  "0x970r0qb1k": {
+   "s": "Received {n, number} new results and saved them on this device.",
+   "f": [
+    "src/apps/health/home.tsx"
+   ]
+  },
+  "1ru7x93boom": {
+   "s": "Couldn’t verify {n, number} results, so they were discarded.",
+   "f": [
+    "src/apps/health/home.tsx",
+    "src/apps/health/more.tsx"
+   ]
+  },
+  "1xqjvjf68tw": {
+   "s": "Couldn’t refresh. Showing the data from the last update.",
+   "f": [
+    "src/apps/health/home.tsx"
+   ]
+  },
+  "0cl0b189e6t": {
+   "s": "Can’t read the data.",
+   "f": [
+    "src/apps/health/home.tsx",
+    "src/apps/health/review.tsx"
+   ]
+  },
+  "2f8gsf26pew": {
+   "s": "Try again. If it still doesn’t work, refresh the page.",
+   "f": [
+    "src/apps/health/home.tsx",
+    "src/apps/health/review.tsx"
+   ]
+  },
+  "0toh086tpyk": {
+   "s": "Show {n, number} More",
+   "f": [
+    "src/apps/health/home.tsx"
+   ]
+  },
+  "1dgpockf7tk": {
+   "s": "Decrypting your data…",
+   "f": [
+    "src/apps/health/home.tsx"
+   ]
+  },
+  "13qb7n35rdj": {
+   "s": "Your health data is stored encrypted on this device. Each time Health opens, the data is decrypted on this device before it appears. This takes a moment.",
+   "f": [
+    "src/apps/health/home.tsx"
+   ]
+  },
+  "20geki7y1ok": {
+   "s": "Already open in another tab",
+   "f": [
+    "src/apps/health/home.tsx"
+   ]
+  },
+  "15itq69zgku": {
+   "s": "This is taking longer than usual. Try refreshing the page.",
+   "f": [
+    "src/apps/health/home.tsx"
+   ]
+  },
+  "250zqyqllej": {
+   "s": "This browser can’t store data on this device.",
+   "f": [
+    "src/apps/health/home.tsx"
+   ]
+  },
+  "0e1kw3qltx7": {
+   "s": "Private browsing and some browsers aren’t supported, so Health is turned off.",
+   "f": [
+    "src/apps/health/home.tsx"
+   ]
+  },
+  "0rjkxysroci": {
+   "s": "Can’t open the database on this device.",
+   "f": [
+    "src/apps/health/home.tsx"
+   ]
+  },
+  "0ksmn2h1lqa": {
+   "s": "Can’t reach the service desk.",
+   "f": [
+    "src/apps/health/identity.tsx"
+   ]
+  },
+  "28k0hjc9cwq": {
+   "s": "Couldn’t register. Try again later.",
+   "f": [
+    "src/apps/health/identity.tsx"
+   ]
+  },
+  "0hc4pumq63e": {
+   "s": "Registering…",
+   "f": [
+    "src/apps/health/identity.tsx"
+   ]
+  },
+  "1dvx45h9983": {
+   "s": "Data Storage",
+   "f": [
+    "src/apps/health/identity.tsx",
+    "src/apps/health/privacy.tsx"
+   ]
+  },
+  "1ag67clanzu": {
+   "s": "Your health data is stored only on this device.",
+   "f": [
+    "src/apps/health/identity.tsx"
+   ]
+  },
+  "1eby6j6lqh4": {
+   "s": "White blood cells",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "0usjyftahcc": {
+   "s": "Red blood cells",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "00hj9cjoe6o": {
+   "s": "Hemoglobin",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "0jmkue6zb4h": {
+   "s": "Hematocrit",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "056tocmgbkw": {
+   "s": "MCV",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "00pb3f5zmpz": {
+   "s": "MCH",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "0eua7si8g6d": {
+   "s": "MCHC",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "0lxny63jywf": {
+   "s": "Platelets",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "1477ca9d9nq": {
+   "s": "Neutrophils %",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "0vgyn0460ch": {
+   "s": "Lymphocytes %",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "04yhd5rvclb": {
+   "s": "Monocytes %",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "1n09j0da5id": {
+   "s": "Eosinophils %",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "0fq84k5rj0c": {
+   "s": "Basophils %",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "26m9nhclci7": {
+   "s": "Red blood cell morphology",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "085lolxicj4": {
+   "s": "Fasting glucose",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "1tkmiguh0nb": {
+   "s": "Glucose",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "0x531fyjafw": {
+   "s": "HbA1c",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "1qofuspnpf5": {
+   "s": "Total cholesterol",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "2ctnonjvmnl": {
+   "s": "Triglycerides",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "154xvivhgbu": {
+   "s": "HDL cholesterol",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "0sy1l9l2c25": {
+   "s": "LDL cholesterol",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "0yl7lus4vk0": {
+   "s": "Urea nitrogen",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "158ae714hh3": {
+   "s": "Creatinine",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "0ixoeaagxtu": {
+   "s": "Uric acid",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "1m7th4g8vli": {
+   "s": "Albumin",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "0dxd3tbgv0g": {
+   "s": "Alkaline phosphatase",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "1wnz8fkq5en": {
+   "s": "Hepatitis B surface antibody",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "0mz0o19t1j9": {
+   "s": "Urine protein",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "10sc4c8mzas": {
+   "s": "Urine glucose",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "0w2tkcsp63j": {
+   "s": "Open Source Licenses",
+   "f": [
+    "src/apps/health/licenses.tsx",
+    "src/apps/health/more.tsx"
+   ]
+  },
+  "1rmlvqtdtzu": {
+   "s": "Components",
+   "f": [
+    "src/apps/health/licenses.tsx"
+   ]
+  },
+  "0d29tnq0z8i": {
+   "s": "Full License Texts",
+   "f": [
+    "src/apps/health/licenses.tsx"
+   ]
+  },
+  "0vh88ypv7zp": {
+   "s": "Copied",
+   "f": [
+    "src/apps/health/whoop.tsx"
+   ]
+  },
+  "1u8fb2niukv": {
+   "s": "Copy",
+   "f": [
+    "src/apps/health/whoop.tsx"
+   ]
+  },
+  "167vf3bxief": {
+   "s": "Continue",
+   "f": [
+    "src/apps/health/seca-self.tsx"
+   ]
+  },
+  "1kgm5m5j5an": {
+   "s": "The password is incorrect, or the file is damaged.",
+   "f": [
+    "src/apps/health/more.tsx"
+   ]
+  },
+  "0tpoo1jclwq": {
+   "s": "Couldn’t merge. Your data wasn’t changed.",
+   "f": [
+    "src/apps/health/more.tsx"
+   ]
+  },
+  "0x8ivdzrkrk": {
+   "s": "This file isn’t recognized.",
+   "f": [
+    "src/apps/health/more.tsx"
+   ]
+  },
+  "1nkzjv6r891": {
+   "s": "Exported. Keep the file and password safe.",
+   "f": [
+    "src/apps/health/more.tsx"
+   ]
+  },
+  "0hi994jcqcj": {
+   "s": "Couldn’t export.",
+   "f": [
+    "src/apps/health/more.tsx"
+   ]
+  },
+  "2bv018i1ugi": {
+   "s": "Imported. Added {n, number} new batches.",
+   "f": [
+    "src/apps/health/more.tsx"
+   ]
+  },
+  "22l4o39meq2": {
+   "s": "{n, number} metrics use a different unit on this device. Their data wasn’t imported.",
+   "f": [
+    "src/apps/health/more.tsx"
+   ]
+  },
+  "0s4siistf29": {
+   "s": "Backup and Switching Devices",
+   "f": [
+    "src/apps/health/more.tsx"
+   ]
+  },
+  "05cgfix21ld": {
+   "s": "Export",
+   "f": [
+    "src/apps/health/more.tsx",
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "12pkt0z0xgr": {
+   "s": "Import",
+   "f": [
+    "src/apps/health/more.tsx"
+   ]
+  },
+  "1nc51ejnyco": {
+   "s": "Export Backup",
+   "f": [
+    "src/apps/health/more.tsx"
+   ]
+  },
+  "0uf4paqyidf": {
+   "s": "Import Backup",
+   "f": [
+    "src/apps/health/more.tsx"
+   ]
+  },
+  "22r5lumlumw": {
+   "s": "Moves data between devices. Importing merges it with existing data automatically.",
+   "key": true,
+   "f": [
+    "src/apps/health/more.tsx"
+   ]
+  },
+  "1ubetw534mg": {
+   "s": "Choose Backup File",
+   "f": [
+    "src/apps/health/more.tsx"
+   ]
+  },
+  "1n7j2pocv27": {
+   "s": "Password",
+   "f": [
+    "src/apps/health/more.tsx"
+   ]
+  },
+  "0e75q93a3f9": {
+   "s": "Confirm password",
+   "f": [
+    "src/apps/health/more.tsx"
+   ]
+  },
+  "06gpqmbeq7e": {
+   "s": "Use at least 8 characters.",
+   "f": [
+    "src/apps/health/more.tsx"
+   ]
+  },
+  "1j434bq5gx9": {
+   "s": "The passwords don’t match.",
+   "f": [
+    "src/apps/health/more.tsx"
+   ]
+  },
+  "0c7xuy594w1": {
+   "s": "If you forget the password, the backup can’t be restored.",
+   "key": true,
+   "f": [
+    "src/apps/health/more.tsx"
+   ]
+  },
+  "156wdu0xn8c": {
+   "s": "Personal Details",
+   "f": [
+    "src/apps/health/more.tsx",
+    "src/apps/health/personal.tsx"
+   ]
+  },
+  "23rtncjpk7i": {
+   "s": "Data Sources",
+   "f": [
+    "src/apps/health/more.tsx"
+   ]
+  },
+  "2g14jahggee": {
+   "s": "Scan Device Code",
+   "ctx": "row action",
+   "f": [
+    "src/apps/health/more.tsx"
+   ]
+  },
+  "1zqbuhk7yjf": {
+   "s": "Backup and Export",
+   "f": [
+    "src/apps/health/more.tsx"
+   ]
+  },
+  "1rqt0xelfm0": {
+   "s": "Export Spreadsheet",
+   "f": [
+    "src/apps/health/more.tsx",
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "0a5oty8g015": {
+   "s": "About",
+   "f": [
+    "src/apps/health/more.tsx"
+   ]
+  },
+  "0jeziifdar1": {
+   "s": "Privacy",
+   "f": [
+    "src/apps/health/more.tsx",
+    "src/apps/health/privacy.tsx"
+   ]
+  },
+  "04llm73c7ei": {
+   "s": "The browser may clear data on this device. Add Health to your Home Screen and back up regularly.",
+   "prev": [
+    "1vuhy53unik"
+   ],
+   "f": [
+    "src/apps/health/more.tsx"
+   ]
+  },
+  "1ua5m9ughgx": {
+   "s": "HRV (RMSSD)",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "1z9xoqy7wzh": {
+   "s": "Resting heart rate",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "1eqce48q5y3": {
+   "s": "Blood oxygen",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "17mo2yb098y": {
+   "s": "Skin temperature",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "0w5td8hqlk0": {
+   "s": "Recovery",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "12ssh0d836g": {
+   "s": "Day strain",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "0qyupl5bg8f": {
+   "s": "Calories burned",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "1gy6q6ik1yu": {
+   "s": "Daily average heart rate",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "0ywvpr9l1ur": {
+   "s": "Daily max heart rate",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "0m392sjjpqi": {
+   "s": "Respiratory rate in sleep",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "01wu3i6gu1c": {
+   "s": "Time in bed",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "157y207hn8h": {
+   "s": "Awake time",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "04o98jkkzk3": {
+   "s": "Light sleep",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "09nclscbicy": {
+   "s": "Deep sleep",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "0wwconrqnc2": {
+   "s": "REM sleep",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "0l8e0l9d1ik": {
+   "s": "Sleep cycles",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "20a9u5wm3lw": {
+   "s": "Awakenings",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "182yzgwsti5": {
+   "s": "Sleep efficiency",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "0jyleq7fsuo": {
+   "s": "Sleep performance",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "06ojk4og2ql": {
+   "s": "Sleep consistency",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "0vho3wscled": {
+   "s": "Nap",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "0mleqntuekq": {
+   "s": "Workout strain",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "08wtggnwhma": {
+   "s": "Workout max heart rate",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "24sljhjleo6": {
+   "s": "Exercise distance",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "22p4spqzf8x": {
+   "s": "Max heart rate (profile)",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "0z9quifb7fz": {
+   "s": "HRV (SDNN)",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "03jajnwb026": {
+   "s": "Walking heart rate average",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "1hw5id2cwqw": {
+   "s": "Heart rate recovery (1 min)",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "0h9s6gl3adr": {
+   "s": "Respiratory rate",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "0ft23bed1r5": {
+   "s": "VO2 max",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "22jfr1kznhj": {
+   "s": "Walking speed",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "0qd9ikbhw6i": {
+   "s": "Walking asymmetry",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "0ixpdc7xbl7": {
+   "s": "Double support time",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "1at5lshdl1p": {
+   "s": "Stair ascent speed",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "1dmmrywc8u4": {
+   "s": "Stair descent speed",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "1qau866p0hy": {
+   "s": "Six-minute walk distance",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "1ttvmxdizk4": {
+   "s": "Body fat percentage",
+   "f": [
+    "src/apps/health/names.ts",
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "27u02dhtgxl": {
+   "s": "Lean body mass",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "212juv6sayv": {
+   "s": "Waist circumference",
+   "f": [
+    "src/apps/health/names.ts",
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "1o85ru3ew0d": {
+   "s": "Sleeping wrist temperature",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "1kyio6lhdnc": {
+   "s": "Perfusion index",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "1mwmqq4103h": {
+   "s": "Walking and running distance",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "0e3sdt2zmzr": {
+   "s": "Flights climbed",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "08m19f4vgd1": {
+   "s": "Active energy",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "0kiyop5iy4f": {
+   "s": "Resting energy",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "1wxe7qq7itf": {
+   "s": "Exercise time",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "1nt24f98dk8": {
+   "s": "REM sleep segment",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "1juzdynbnw1": {
+   "s": "Deep sleep segment",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "1x94ehlo8z1": {
+   "s": "Core sleep segment",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "0d9hrjlweoy": {
+   "s": "Awake segment",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "05gc879c4b0": {
+   "s": "Sleep segment (unstaged)",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "14eayc0fdlc": {
+   "s": "Height",
+   "f": [
+    "src/apps/health/names.ts",
+    "src/apps/health/personal.tsx",
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "0hq12sk0vvc": {
+   "s": "Weight",
+   "f": [
+    "src/apps/health/names.ts",
+    "src/apps/health/personal.tsx",
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "1y8y9vn39wy": {
+   "s": "BMI",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "0la1nuoy53h": {
+   "s": "Systolic blood pressure",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "13l9ha1onht": {
+   "s": "Diastolic blood pressure",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "0h4723cbqaz": {
+   "s": "Body temperature",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "19bbyonkajl": {
+   "s": "Steps",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "17jby00hlsh": {
+   "s": "LDL cholesterol (calculated)",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "034uyvgmmmm": {
+   "s": "Total cholesterol / HDL",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "298kf1ndw0x": {
+   "s": "ALT",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "0hdzugi9h0w": {
+   "s": "AST",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "0ov4e6zv83b": {
+   "s": "eGFR",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "1dwuxal3t2a": {
+   "s": "eGFR (2021)",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "0tt7h56xd0v": {
+   "s": "Vitamin B12",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "1pzud3jzxg9": {
+   "s": "25-hydroxyvitamin D",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "0v7ttnme3a5": {
+   "s": "AFP",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "0if6ivzssnh": {
+   "s": "Hepatitis B surface antibody (qualitative)",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "0y1qslewcu9": {
+   "s": "Urine color",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "1v6pwnx9cay": {
+   "s": "Urine appearance",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "24f413dw1qk": {
+   "s": "Urine specific gravity",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "24me0yc81in": {
+   "s": "Urine pH",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "0i6u4ovqzfm": {
+   "s": "Urine blood",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "22rhc7bdq5h": {
+   "s": "Urine leukocyte esterase",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "0vlq4mybbo0": {
+   "s": "Urine white blood cells (microscopy)",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "1e82mctqc7i": {
+   "s": "Urine red blood cells (microscopy)",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "083tvgtqkrq": {
+   "s": "Urine squamous epithelial cells",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "02678k27zl3": {
+   "s": "Urine casts",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "2di0z3zl1ma": {
+   "s": "Urine crystals",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "04uub7o1gky": {
+   "s": "Urine bacteria",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "2fga2px94e2": {
+   "s": "Urine yeast",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "0b8wj97vvhi": {
+   "s": "Urine mucus",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "0zatf0nufkg": {
+   "s": "Positive",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "1o7ukrret8s": {
+   "s": "Negative",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "075jz0ryvyf": {
+   "s": "Weakly positive",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "1yqnq4foavx": {
+   "s": "Normal",
+   "f": [
+    "src/apps/health/names.ts",
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "116ivfta3t3": {
+   "s": "Abnormal",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "015q48jfy80": {
+   "s": "Trace",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "1gtl5qzda2o": {
+   "s": "Detected",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "17x33vyarn3": {
+   "s": "Not detected",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "121wydrpguu": {
+   "s": "None seen",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "271ntfy8fg4": {
+   "s": "Present",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "1oo98a2d1oq": {
+   "s": "Few",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "03e4qnpxwac": {
+   "s": "Occasional",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "15ldcdg4k12": {
+   "s": "Moderate",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "132jb6z1hrd": {
+   "s": "Many",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "2bzcj52sg9z": {
+   "s": "Clear",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "14lt78m4ni2": {
+   "s": "Slightly cloudy",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "24ck36s0yuv": {
+   "s": "Cloudy",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "1kp4pl7s4js": {
+   "s": "Yellow",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "1glu7kswh4w": {
+   "s": "Pale yellow",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "0d4hdwnzmfn": {
+   "s": "Dark yellow",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "1lq2vmq0vlw": {
+   "s": "Amber",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "19cyhn23va8": {
+   "s": "Colorless",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "18j2qgxu44o": {
+   "s": "Orange",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "0b9pq9lvwmk": {
+   "s": "Red",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "24ad3cg4f9w": {
+   "s": "Brown",
+   "f": [
+    "src/apps/health/names.ts"
+   ]
+  },
+  "0k96zpp3y2h": {
+   "s": "This lab report has already been imported.",
+   "f": [
+    "src/apps/health/ocr-import.tsx"
+   ]
+  },
+  "1kyptmnriyj": {
+   "s": "This file is too large. Files can be up to 40 MB.",
+   "f": [
+    "src/apps/health/ocr-import.tsx"
+   ]
+  },
+  "0iw8eq1gxdc": {
+   "s": "This file can’t be read.",
+   "f": [
+    "src/apps/health/ocr-import.tsx"
+   ]
+  },
+  "1j8c0v4dsxt": {
+   "s": "This PDF has a password. Remove the password and choose the file again.",
+   "f": [
+    "src/apps/health/ocr-import.tsx"
+   ]
+  },
+  "1smf05eru5k": {
+   "s": "The file reader couldn’t load. Refresh the page and try again.",
+   "f": [
+    "src/apps/health/ocr-import.tsx"
+   ]
+  },
+  "0s42vsuaxn4": {
+   "s": "No test items found. Retake the photo with the page flat and in focus.",
+   "f": [
+    "src/apps/health/ocr-import.tsx"
+   ]
+  },
+  "1qmcqg8bqri": {
+   "s": "Couldn’t read the file. Try again.",
+   "f": [
+    "src/apps/health/ocr-import.tsx"
+   ]
+  },
+  "02ya9mwuy6n": {
+   "s": "Home",
+   "f": [
+    "src/apps/health/parts.tsx"
+   ]
+  },
+  "25o27f4sgua": {
+   "s": "Couldn’t open. Check your connection and try again.",
+   "f": [
+    "src/apps/health/view.tsx"
+   ]
+  },
+  "21ety3yqhji": {
+   "s": "Back",
+   "f": [
+    "src/apps/health/parts.tsx"
+   ]
+  },
+  "0ejo59ebd7w": {
+   "s": "Navigation",
+   "f": [
+    "src/apps/health/parts.tsx"
+   ]
+  },
+  "1l1yqc2e2lh": {
+   "s": "Body Composition Report",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "09tj04zo6xr": {
+   "s": "No metrics found",
+   "f": [
+    "src/apps/health/parts.tsx"
+   ]
+  },
+  "0c33on3mfp1": {
+   "s": "No unit",
+   "f": [
+    "src/apps/health/parts.tsx"
+   ]
+  },
+  "2ckpvpt9r8m": {
+   "s": "Asian",
+   "f": [
+    "src/apps/health/personal.tsx"
+   ]
+  },
+  "17vzxcx4bz7": {
+   "s": "Caucasian",
+   "f": [
+    "src/apps/health/personal.tsx"
+   ]
+  },
+  "014h3n0cbt8": {
+   "s": "African American",
+   "f": [
+    "src/apps/health/personal.tsx"
+   ]
+  },
+  "0loq8zhl1h9": {
+   "s": "Hispanic",
+   "f": [
+    "src/apps/health/personal.tsx"
+   ]
+  },
+  "2a79nmnesmr": {
+   "s": "Japanese",
+   "f": [
+    "src/apps/health/personal.tsx"
+   ]
+  },
+  "1095zau287z": {
+   "s": "{n, plural, one {# year} other {# years}} old",
+   "f": [
+    "src/apps/health/personal.tsx"
+   ]
+  },
+  "1lc7qghz5ol": {
+   "s": "Not entered",
+   "f": [
+    "src/apps/health/personal.tsx"
+   ]
+  },
+  "23syonwcb2p": {
+   "s": "Couldn’t save. Check what you entered.",
+   "f": [
+    "src/apps/health/personal.tsx"
+   ]
+  },
+  "13s9mjl6sid": {
+   "s": "Not set",
+   "f": [
+    "src/apps/health/personal.tsx"
+   ]
+  },
+  "0tv9nj4azov": {
+   "s": "Birth month",
+   "f": [
+    "src/apps/health/personal.tsx",
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "0nij1kqyxc0": {
+   "s": "Profile",
+   "f": [
+    "src/apps/health/personal.tsx"
+   ]
+  },
+  "26bu93cn3pr": {
+   "s": "Basic Info",
+   "f": [
+    "src/apps/health/personal.tsx",
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "15erdxfpmed": {
+   "s": "Stored only on this device. Height and weight come from the latest measurement. Changing them here records a new measurement.",
+   "f": [
+    "src/apps/health/personal.tsx"
+   ]
+  },
+  "0wdm9n0ynxp": {
+   "s": "Choose a birth month no later than this month.",
+   "f": [
+    "src/apps/health/personal.tsx"
+   ]
+  },
+  "1zsap8x3yrr": {
+   "s": "Save",
+   "f": [
+    "src/apps/health/manual.tsx",
+    "src/apps/health/personal.tsx",
+    "src/apps/health/seca-self.tsx"
+   ]
+  },
+  "1b2a4oe34jf": {
+   "s": "Height (cm)",
+   "f": [
+    "src/apps/health/personal.tsx"
+   ]
+  },
+  "0mqcmzwcyen": {
+   "s": "Weight (kg)",
+   "f": [
+    "src/apps/health/personal.tsx"
+   ]
+  },
+  "15fwyps325c": {
+   "s": "The health data you record and import is stored encrypted in this browser, on this device only. It isn’t uploaded to the cloud.",
+   "prev": [
+    "1v9p3a8ichy"
+   ],
+   "f": [
+    "src/apps/health/privacy.tsx"
+   ]
+  },
+  "11yni94kjwf": {
+   "s": "Your data is lost if you clear browser data or switch devices or browsers. Export a backup regularly in Backup and Switching Devices.",
+   "f": [
+    "src/apps/health/privacy.tsx"
+   ]
+  },
+  "12v9ahov1cw": {
+   "s": "Privacy Protection",
+   "f": [
+    "src/apps/health/privacy.tsx"
+   ]
+  },
+  "2d4smuz0koz": {
+   "s": "Get encrypted results from the service desk",
+   "f": [
+    "src/apps/health/progress.tsx"
+   ]
+  },
+  "25sleuzfe8y": {
+   "s": "Decrypt on this device",
+   "f": [
+    "src/apps/health/progress.tsx"
+   ]
+  },
+  "1yaymxru2ns": {
+   "s": "Verify the testing room’s signature",
+   "f": [
+    "src/apps/health/progress.tsx"
+   ]
+  },
+  "0oup6eiyks6": {
+   "s": "Save to the encrypted store on this device",
+   "f": [
+    "src/apps/health/progress.tsx"
+   ]
+  },
+  "0o46jwq2aaf": {
+   "s": "Receiving new results ({index, number} of {total, number})…",
+   "f": [
+    "src/apps/health/progress.tsx"
+   ]
+  },
+  "2afwoiik3ky": {
+   "s": "When finished, the values appear on the home page.",
+   "prev": [
+    "1079qo7kata"
+   ],
+   "f": [
+    "src/apps/health/progress.tsx"
+   ]
+  },
+  "0rrusbj3fvp": {
+   "s": "Saved",
+   "f": [
+    "src/apps/health/manual.tsx"
+   ]
+  },
+  "17em9t9tc6t": {
+   "s": "Couldn’t save this value. Check it and enter it again.",
+   "f": [
+    "src/apps/health/manual.tsx"
+   ]
+  },
+  "27ov9f85mbm": {
+   "s": "Value",
+   "f": [
+    "src/apps/health/manual.tsx",
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "1ju98b8qbdq": {
+   "s": "Unit (required)",
+   "f": [
+    "src/apps/health/manual.tsx",
+    "src/apps/health/review-ocr.tsx",
+    "src/apps/health/review.tsx"
+   ]
+  },
+  "232n0low5z0": {
+   "s": "Unit",
+   "f": [
+    "src/apps/health/manual.tsx",
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "1ellrod4539": {
+   "s": "Time",
+   "f": [
+    "src/apps/health/manual.tsx",
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "0huwmvbbsed": {
+   "s": "Enter a number.",
+   "f": [
+    "src/apps/health/manual.tsx"
+   ]
+  },
+  "01hm5n2kh6j": {
+   "s": "Choose a metric first.",
+   "f": [
+    "src/apps/health/manual.tsx"
+   ]
+  },
+  "2e0a1x435qx": {
+   "s": "Enter a value first.",
+   "f": [
+    "src/apps/health/manual.tsx"
+   ]
+  },
+  "0olsx32fr2h": {
+   "s": "This metric has more than one unit. Choose a unit first.",
+   "f": [
+    "src/apps/health/manual.tsx"
+   ]
+  },
+  "12snxbzg769": {
+   "s": "Enter a time that isn’t in the future.",
+   "f": [
+    "src/apps/health/manual.tsx"
+   ]
+  },
+  "1btsenb1z8s": {
+   "s": "Enter a time first.",
+   "f": [
+    "src/apps/health/manual.tsx"
+   ]
+  },
+  "2cknufxpuuk": {
+   "s": "Couldn’t finish. Try again.",
+   "f": [
+    "src/apps/health/review-ocr.tsx",
+    "src/apps/health/review.tsx",
+    "src/apps/health/whoop.tsx"
+   ]
+  },
+  "1vbggamxf5i": {
+   "s": "Lab Report",
+   "f": [
+    "src/apps/health/review-ocr.tsx"
+   ]
+  },
+  "0y1o16bn1md": {
+   "s": "Test date",
+   "f": [
+    "src/apps/health/review-ocr.tsx"
+   ]
+  },
+  "0388dhhbk2n": {
+   "s": "{n, plural, one {# item} other {# items}}, {k, number} matched automatically",
+   "prev": [
+    "1dpr08argql"
+   ],
+   "f": [
+    "src/apps/health/review-ocr.tsx"
+   ]
+  },
+  "1mvs3gd6yit": {
+   "s": "{n, plural, one {# item} other {# items}}, all matched automatically. Check them against the report before saving.",
+   "prev": [
+    "1lraqusia1i"
+   ],
+   "f": [
+    "src/apps/health/review-ocr.tsx"
+   ]
+  },
+  "12vwn437yj3": {
+   "s": "Needs Your Attention",
+   "f": [
+    "src/apps/health/review-ocr.tsx"
+   ]
+  },
+  "21s1670cpwo": {
+   "s": "Needs Your Attention ({n, number})",
+   "f": [
+    "src/apps/health/review-ocr.tsx"
+   ]
+  },
+  "0ldz59f9f6i": {
+   "s": "Matched",
+   "f": [
+    "src/apps/health/review-ocr.tsx"
+   ]
+  },
+  "1mk7or1nkro": {
+   "s": "Matched {n, plural, one {# item} other {# items}}",
+   "prev": [
+    "0v201pxf7fe"
+   ],
+   "f": [
+    "src/apps/health/review-ocr.tsx"
+   ]
+  },
+  "0tjfvea5poj": {
+   "s": "Enter the test date first.",
+   "f": [
+    "src/apps/health/review-ocr.tsx"
+   ]
+  },
+  "1g286djcpbw": {
+   "s": "{names} match the same metric. Choose a different metric or skip one of them.",
+   "prev": [
+    "09wqt2r9ksu"
+   ],
+   "f": [
+    "src/apps/health/review-ocr.tsx",
+    "src/apps/health/review.tsx"
+   ]
+  },
+  "19gybtkafs4": {
+   "s": "Saving…",
+   "f": [
+    "src/apps/health/ocr-import.tsx"
+   ]
+  },
+  "1lq93ygln1l": {
+   "s": "Save {n, plural, one {# Item} other {# Items}}",
+   "f": [
+    "src/apps/health/review-ocr.tsx"
+   ]
+  },
+  "0m9kcdx7kpk": {
+   "s": "{n, plural, one {# item was} other {# items were}} not handled and won’t be saved.",
+   "f": [
+    "src/apps/health/review-ocr.tsx"
+   ]
+  },
+  "0m15m4pdnmo": {
+   "s": "Discard This Report",
+   "f": [
+    "src/apps/health/review-ocr.tsx"
+   ]
+  },
+  "1kd3aq72kfa": {
+   "s": "Discard this result?",
+   "f": [
+    "src/apps/health/review-ocr.tsx",
+    "src/apps/health/review.tsx"
+   ]
+  },
+  "0hbasl4g4qh": {
+   "s": "Discarded results can’t be restored.",
+   "key": true,
+   "f": [
+    "src/apps/health/review-ocr.tsx",
+    "src/apps/health/review.tsx"
+   ]
+  },
+  "0f16f8ceiio": {
+   "s": "Discard",
+   "f": [
+    "src/apps/health/review-ocr.tsx",
+    "src/apps/health/review.tsx"
+   ]
+  },
+  "1ayyaimcl3f": {
+   "s": "Skipped",
+   "f": [
+    "src/apps/health/review-ocr.tsx"
+   ]
+  },
+  "1su8b09vhtv": {
+   "s": "To Do",
+   "f": [
+    "src/apps/health/review-ocr.tsx"
+   ]
+  },
+  "0lr0k45gr4j": {
+   "s": "Reference {range}",
+   "f": [
+    "src/apps/health/review-ocr.tsx"
+   ]
+  },
+  "0c4fb0lqnrg": {
+   "s": "New metric: {name}",
+   "f": [
+    "src/apps/health/review-ocr.tsx"
+   ]
+  },
+  "1da366023pp": {
+   "s": "Change",
+   "f": [
+    "src/apps/health/review-ocr.tsx"
+   ]
+  },
+  "0v4ksh4ctff": {
+   "s": "The report shows the unit {unit}, which differs from this metric’s unit. Check the report and choose a unit.",
+   "prev": [
+    "1jserpg3dm0"
+   ],
+   "f": [
+    "src/apps/health/review-ocr.tsx",
+    "src/apps/health/review.tsx"
+   ]
+  },
+  "10kqlas0jbf": {
+   "s": "A text result can only match a text metric.",
+   "f": [
+    "src/apps/health/review-ocr.tsx"
+   ]
+  },
+  "1g7d3syw6h0": {
+   "s": "Restore This Item",
+   "f": [
+    "src/apps/health/review-ocr.tsx"
+   ]
+  },
+  "1c5at5bzkt3": {
+   "s": "Skip This Item",
+   "f": [
+    "src/apps/health/review-ocr.tsx"
+   ]
+  },
+  "25v79vz0ppu": {
+   "s": "Suggestions",
+   "f": [
+    "src/apps/health/review-ocr.tsx"
+   ]
+  },
+  "0huoskqv338": {
+   "s": "Metric",
+   "f": [
+    "src/apps/health/manual.tsx",
+    "src/apps/health/review-ocr.tsx",
+    "src/apps/health/review.tsx",
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "0b0k1ofwsly": {
+   "s": "Search Other Metrics",
+   "f": [
+    "src/apps/health/review-ocr.tsx"
+   ]
+  },
+  "2fb1ejgsfg5": {
+   "s": "New Metric",
+   "f": [
+    "src/apps/health/review-ocr.tsx"
+   ]
+  },
+  "1y5kcaue9ax": {
+   "s": "Restore",
+   "f": [
+    "src/apps/health/review.tsx"
+   ]
+  },
+  "25zuw1es8rz": {
+   "s": "Skip",
+   "f": [
+    "src/apps/health/review.tsx"
+   ]
+  },
+  "1kcdn1wy9bc": {
+   "s": "Choose Metric",
+   "f": [
+    "src/apps/health/review.tsx"
+   ]
+  },
+  "22q8fdc1h9t": {
+   "s": "Choose a metric and unit for each item, or skip it.",
+   "f": [
+    "src/apps/health/review.tsx"
+   ]
+  },
+  "07e1s9qn4gb": {
+   "s": "Confirm",
+   "f": [
+    "src/apps/health/review.tsx"
+   ]
+  },
+  "0r1yas53vga": {
+   "s": "To Confirm",
+   "f": [
+    "src/apps/health/review.tsx"
+   ]
+  },
+  "24hv37tu4yu": {
+   "s": "Data appears on the dashboard after you confirm it.",
+   "f": [
+    "src/apps/health/review.tsx"
+   ]
+  },
+  "0oiogazv6v0": {
+   "s": "Nothing to confirm",
+   "f": [
+    "src/apps/health/review.tsx"
+   ]
+  },
+  "16elbk3td14": {
+   "s": "This code isn’t valid.",
+   "f": [
+    "src/apps/health/more.tsx"
+   ]
+  },
+  "1wntlzq3h4v": {
+   "s": "Choose Start Test, then step onto the device.",
+   "f": [
+    "src/apps/health/seca-self.tsx"
+   ]
+  },
+  "1y9we6crumo": {
+   "s": "Body Composition Test",
+   "f": [
+    "src/apps/health/seca-self.tsx"
+   ]
+  },
+  "1ypzslwk7w3": {
+   "s": "Registering, please wait…",
+   "f": [
+    "src/apps/health/seca-self.tsx"
+   ]
+  },
+  "0ad988uckv0": {
+   "s": "The first time, your details are registered on the device. This usually takes 10 to 20 seconds.",
+   "f": [
+    "src/apps/health/seca-self.tsx"
+   ]
+  },
+  "1hyyerrvygl": {
+   "s": "Before You Measure",
+   "f": [
+    "src/apps/health/seca-self.tsx"
+   ]
+  },
+  "24h8ynihb7g": {
+   "s": "Used to calculate body composition. You only need to fill this in once.",
+   "f": [
+    "src/apps/health/seca-self.tsx"
+   ]
+  },
+  "1jdw4gyd608": {
+   "s": "Ethnicity",
+   "f": [
+    "src/apps/health/seca-self.tsx"
+   ]
+  },
+  "0sh8zpdeihh": {
+   "s": "No new measurement came in.",
+   "prev": [
+    "2a07g3pjvs6",
+    "0p1njuvkuxd"
+   ],
+   "f": [
+    "src/apps/health/seca-self.tsx"
+   ]
+  },
+  "07z6h3b84pj": {
+   "s": "You started a new test elsewhere, so this wait has ended.",
+   "prev": [
+    "187m9e22c1s"
+   ],
+   "f": [
+    "src/apps/health/seca-self.tsx"
+   ]
+  },
+  "23bohymdj4y": {
+   "s": "Couldn’t get the result of this measurement.",
+   "prev": [
+    "1xo5oobo76h"
+   ],
+   "f": [
+    "src/apps/health/seca-self.tsx"
+   ]
+  },
+  "00dt0hhr89k": {
+   "s": "Start the test?",
+   "f": [
+    "src/apps/health/seca-self.tsx"
+   ]
+  },
+  "0uw7yqhr01k": {
+   "s": "The previous person may still be measuring. Make sure no one is on the device before you start.",
+   "f": [
+    "src/apps/health/seca-self.tsx"
+   ]
+  },
+  "0onofwrttd1": {
+   "s": "{n, plural, one {# person is} other {# people are}} still waiting ahead of you. Wait your turn to measure.",
+   "prev": [
+    "2an8r7vgxqe"
+   ],
+   "f": [
+    "src/apps/health/seca-self.tsx"
+   ]
+  },
+  "193upk74uk7": {
+   "s": "Waiting for the result… {n, number} min so far (up to 10 min)",
+   "f": [
+    "src/apps/health/seca-self.tsx"
+   ]
+  },
+  "0i8x0g9wqqa": {
+   "s": "Stop Waiting",
+   "f": [
+    "src/apps/health/seca-self.tsx"
+   ]
+  },
+  "23ztcwip57l": {
+   "s": "Torso",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "2dbp24n71qr": {
+   "s": "Right arm",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "21qa3220a4z": {
+   "s": "Left arm",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "04hm1jr0ctq": {
+   "s": "Right leg",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "096hmmyg3s3": {
+   "s": "Left leg",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "21av7w60aiy": {
+   "s": "Average",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "15qpuw7uyb0": {
+   "s": "Overweight",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "05cmas550qi": {
+   "s": "Underweight",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "2bft3d7ezri": {
+   "s": "Active",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "1ejh9yqorah": {
+   "s": "Athletic",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "0jys3z1y55k": {
+   "s": "Obese",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "25bdib20g8d": {
+   "s": "Sarcopenic",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "1obdterab2c": {
+   "s": "Sarcopenic obesity",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "1awrvq9cygf": {
+   "s": "Very high",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "2co2u0lpqbm": {
+   "s": "No data",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "0kt7t62br2e": {
+   "s": "Muscle mass z-score {z}",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "0h8ap6bvv37": {
+   "s": "Less muscle",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "09lgjt9r3pi": {
+   "s": "More muscle",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "0dzdfp3b6qw": {
+   "s": "Extracellular water is {p}% of total body water",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "005g7d8kqsq": {
+   "s": "Extracellular water",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "04zwybv53q9": {
+   "s": "Intracellular water",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "1mrpc1vs9ca": {
+   "s": "Muscle",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "1i4mqyjb2c1": {
+   "s": "Fat mass index",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "1jr4df1wdhl": {
+   "s": "Fat mass",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "1tq9tluru69": {
+   "s": "Fat-free mass index",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "0x70bxo86df": {
+   "s": "Fat-free mass",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "121plaf8ux3": {
+   "s": "Skeletal muscle mass",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "1pohuw3ccp5": {
+   "s": "Skeletal muscle share of weight",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "1fkib3sx3bb": {
+   "s": "Body mass index",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "12ij4fktzq7": {
+   "s": "Skeletal muscle index (MRI)",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "1u6pu2f1xr5": {
+   "s": "Skeletal muscle mass over age",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "1hqplfnzwu6": {
+   "s": "Phase angle",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "1jp6wdlerxo": {
+   "s": "Water ratio",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "07lnszjgj13": {
+   "s": "Total body water",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "1s8bc7ug453": {
+   "s": "Visceral adipose tissue",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "1bug464apx8": {
+   "s": "Can’t be calculated without waist circumference.",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "2c3dw4oiyse": {
+   "s": "Appendicular skeletal muscle index (DXA)",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "1dx4ata3n1h": {
+   "s": "Appendicular skeletal muscle mass",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "172efao2as9": {
+   "s": "Body composition chart",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "1d30zzz4o24": {
+   "s": "Segmental skeletal muscle mass",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "0nzkgvymi1s": {
+   "s": "Total skeletal muscle mass",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "1hdpxsf2mdf": {
+   "s": "Body water",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "1u32c017hcm": {
+   "s": "Skeletal muscle mass over age (BMI-independent)",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "0v0c6l84bzl": {
+   "s": "Segmental skeletal muscle mass (BMI-independent)",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "06yyhd8gjay": {
+   "s": "Bioelectrical impedance vector analysis",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "06rmylrnh3e": {
+   "s": "Resistance",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "16fjx7rs8hq": {
+   "s": "Reactance",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "1ey1f7qj9et": {
+   "s": "TRU Body Score",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "1nkcelqp89t": {
+   "s": "points",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "0wsywq8h74q": {
+   "s": "Muscle score",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "1ozyadn6s3g": {
+   "s": "Fat score",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "1n6idnsioyo": {
+   "s": "Resting energy expenditure",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "1wpcp139f2i": {
+   "s": "Total energy expenditure",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "1hchwch8nf6": {
+   "s": "About {mj} MJ/day",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "0674d6ubfa9": {
+   "s": "Total energy expenditure can’t be calculated without the physical activity level (PAL).",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "1l3yu2zwfpb": {
+   "s": "Body Composition",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "1g10a6gt37g": {
+   "s": "No body composition data yet",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "1wlkijaielv": {
+   "s": "Results appear here after a seca mBCA Pro measurement in the testing room.",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "15m6395e5tb": {
+   "s": "Measurements",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "16ax2oj6jb6": {
+   "s": "{n, plural, one {# measurement} other {# measurements}}",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "2g74bissnld": {
+   "s": "Viewing the measurement from {date}",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "28h1vyr56mh": {
+   "s": "PDF report",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "1opfjd0m9mm": {
+   "s": "For reference ranges and ratings, see the report from the testing room.",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "22dkq5xix66": {
+   "s": "Scan Device Code",
+   "f": [
+    "src/apps/health/more.tsx"
+   ]
+  },
+  "0ispdfwusqj": {
+   "s": "Point the camera at the QR code next to the device.",
+   "f": [
+    "src/apps/health/more.tsx"
+   ]
+  },
+  "1ibufr5916n": {
+   "s": "Self-Service Test",
+   "f": [
+    "src/apps/health/self.tsx"
+   ]
+  },
+  "17gvn0vrpo8": {
+   "s": "Getting a short code…",
+   "f": [
+    "src/apps/health/self.tsx"
+   ]
+  },
+  "1y6bvgh85he": {
+   "s": "Self-service isn’t available on this device yet.",
+   "f": [
+    "src/apps/health/self.tsx"
+   ]
+  },
+  "177i9ytq7n3": {
+   "s": "This short code has expired.",
+   "f": [
+    "src/apps/health/self.tsx"
+   ]
+  },
+  "2e6kqmgb6nj": {
+   "s": "Get New Code",
+   "f": [
+    "src/apps/health/self.tsx"
+   ]
+  },
+  "1i44014b20l": {
+   "s": "Valid until {time}, {n, number} min left",
+   "f": [
+    "src/apps/health/self.tsx"
+   ]
+  },
+  "2d35ff5a0a2": {
+   "s": "What’s Next",
+   "f": [
+    "src/apps/health/seca-self.tsx",
+    "src/apps/health/self.tsx"
+   ]
+  },
+  "0jdxqfwgf66": {
+   "s": "Enter this 6-digit number as the device’s patient ID.",
+   "f": [
+    "src/apps/health/self.tsx"
+   ]
+  },
+  "1nc07p1rh1k": {
+   "s": "Start Measuring",
+   "f": [
+    "src/apps/health/self.tsx"
+   ]
+  },
+  "13w7le85bi4": {
+   "s": "Results appear on the dashboard once received.",
+   "f": [
+    "src/apps/health/self.tsx"
+   ]
+  },
+  "0u3i2w8z6l1": {
+   "s": "Other people can get their own short codes on the same device at the same time.",
+   "f": [
+    "src/apps/health/self.tsx"
+   ]
+  },
+  "0uuoetnukbg": {
+   "s": "Body Composition and Vitals",
+   "f": [
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "1bmlqvklvm4": {
+   "s": "Heart, Lungs and Recovery",
+   "f": [
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "0meqeid4jf3": {
+   "s": "Activity and Exercise",
+   "f": [
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "0w0cra545dz": {
+   "s": "Routine Lab Tests",
+   "f": [
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "0idal56ea5c": {
+   "s": "Infectious Disease Tests",
+   "f": [
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "0w91f4y8o94": {
+   "s": "Tumor Markers",
+   "f": [
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "0e30qne2359": {
+   "s": "Reproductive and Sexual Health",
+   "f": [
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "1jz65h11ax0": {
+   "s": "Custom Metrics",
+   "f": [
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "05gohnjod6b": {
+   "s": "Other Lab Tests",
+   "f": [
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "19rtxcrdcy3": {
+   "s": "Other Data",
+   "f": [
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "1usask1br7z": {
+   "s": "Other source",
+   "f": [
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "06zokvvlav4": {
+   "s": "Date",
+   "f": [
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "1wwvaz2fvcz": {
+   "s": "Time zone",
+   "f": [
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "1nb2e229qou": {
+   "s": "End time",
+   "f": [
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "19uo088tkr3": {
+   "s": "Category",
+   "f": [
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "27dooeoh8ip": {
+   "s": "Reference range",
+   "f": [
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "11fccpoea4z": {
+   "s": "High and low",
+   "f": [
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "28fsiidlg9n": {
+   "s": "Source",
+   "f": [
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "1s3bgxbwlkh": {
+   "s": "All",
+   "f": [
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "24iincdycc0": {
+   "s": "1 year",
+   "f": [
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "1bxqxj816g6": {
+   "s": "{n, plural, one {# day} other {# days}}",
+   "f": [
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "1xrhosatujv": {
+   "s": "Downloaded",
+   "f": [
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "23tib612scc": {
+   "s": "{n, plural, one {# record} other {# records}}",
+   "f": [
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "0he3yax4zuf": {
+   "s": "The file isn’t encrypted. Anyone who gets it can read the data.",
+   "f": [
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "1z6prgqawlz": {
+   "s": "Includes sensitive data: {names}",
+   "f": [
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "1tj45gn3vnk": {
+   "s": "Export as a spreadsheet (CSV) for other people or AI to analyze.",
+   "f": [
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "263tj1nqm5u": {
+   "s": "Time range",
+   "f": [
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "1nkqwiqffdd": {
+   "s": "No data in this period",
+   "f": [
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "03lwybd8u2y": {
+   "s": "Routine Data",
+   "f": [
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "0qkj8oc3xf2": {
+   "s": "Sensitive Data",
+   "f": [
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "0easrc9wzny": {
+   "s": "Not exported unless you select them.",
+   "f": [
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "1udiemeb04g": {
+   "s": "Basic info (sex and birth month)",
+   "f": [
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "0jwn1psvw5b": {
+   "s": "Used only for this export and not saved.",
+   "f": [
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "1jbu5cytjlm": {
+   "s": "Keep dates only, without times",
+   "f": [
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "1tcmapmayz4": {
+   "s": "Choose sex and birth month to export.",
+   "f": [
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "11fmgkvwg2j": {
+   "s": "Export {n, plural, one {# Record} other {# Records}}",
+   "f": [
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "1ogdmwirq2k": {
+   "s": "Export an unencrypted file?",
+   "f": [
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "0gyy9c5nmo5": {
+   "s": "No data yet",
+   "f": [
+    "src/apps/health/home.tsx"
+   ]
+  },
+  "17s4ra0yw4j": {
+   "s": "Couldn’t connect. Try again later.",
+   "f": [
+    "src/apps/health/whoop.tsx"
+   ]
+  },
+  "0ydfeob4trd": {
+   "s": "Too many requests to WHOOP. Try again later.",
+   "f": [
+    "src/apps/health/whoop.tsx"
+   ]
+  },
+  "0kwyfvwzwz9": {
+   "s": "WHOOP authorization has expired. Connect again.",
+   "f": [
+    "src/apps/health/whoop.tsx"
+   ]
+  },
+  "03jqrsvk19b": {
+   "s": "WHOOP authorization was canceled",
+   "f": [
+    "src/apps/health/whoop.tsx"
+   ]
+  },
+  "1456iswxuos": {
+   "s": "Authorization didn’t finish. Connect again.",
+   "f": [
+    "src/apps/health/whoop.tsx"
+   ]
+  },
+  "08q4iqj1l3t": {
+   "s": "The Client ID or Client Secret isn’t correct.",
+   "prev": [
+    "1bun1h9ja7t"
+   ],
+   "f": [
+    "src/apps/health/whoop.tsx"
+   ]
+  },
+  "21exerwtedi": {
+   "s": "WHOOP isn’t connected",
+   "f": [
+    "src/apps/health/whoop.tsx"
+   ]
+  },
+  "1z4fxt5zf09": {
+   "s": "WHOOP returned an unexpected response. Try again later.",
+   "f": [
+    "src/apps/health/whoop.tsx"
+   ]
+  },
+  "1btl1g9hl0h": {
+   "s": "Synced {n, number} {n, plural, one {record} other {records}} from WHOOP",
+   "f": [
+    "src/apps/health/whoop.tsx"
+   ]
+  },
+  "0gyzu2pazrx": {
+   "s": "Connected",
+   "f": [
+    "src/apps/health/whoop.tsx"
+   ]
+  },
+  "22mwt4939mt": {
+   "s": "Reconnect needed",
+   "f": [
+    "src/apps/health/whoop.tsx"
+   ]
+  },
+  "1du7716ac64": {
+   "s": "Not connected",
+   "f": [
+    "src/apps/health/whoop.tsx"
+   ]
+  },
+  "18b4y1b6ohq": {
+   "s": "Sync Now",
+   "f": [
+    "src/apps/health/whoop.tsx"
+   ]
+  },
+  "0qt1rgthlj3": {
+   "s": "Disconnect",
+   "f": [
+    "src/apps/health/whoop.tsx"
+   ]
+  },
+  "08gve6978cf": {
+   "s": "Connect WHOOP",
+   "f": [
+    "src/apps/health/whoop.tsx"
+   ]
+  },
+  "0ph55lmabd6": {
+   "s": "Last synced {at}",
+   "f": [
+    "src/apps/health/whoop.tsx"
+   ]
+  },
+  "1qmq85k61nf": {
+   "s": "Not synced yet",
+   "f": [
+    "src/apps/health/whoop.tsx"
+   ]
+  },
+  "283euw9vp0c": {
+   "s": "Connect with your own WHOOP developer app. You only need to set this up once.",
+   "f": [
+    "src/apps/health/whoop.tsx"
+   ]
+  },
+  "2atr5cqgn6d": {
+   "s": "Create an app in the WHOOP developer dashboard.",
+   "f": [
+    "src/apps/health/whoop.tsx"
+   ]
+  },
+  "1z4h6egk0d6": {
+   "s": "Open WHOOP Developer Dashboard",
+   "f": [
+    "src/apps/health/whoop.tsx"
+   ]
+  },
+  "0uplkzlhw4c": {
+   "s": "Set the Redirect URL to this address.",
+   "f": [
+    "src/apps/health/whoop.tsx"
+   ]
+  },
+  "1lze096bqjv": {
+   "s": "Enter the app’s Client ID and Client Secret.",
+   "prev": [
+    "0pf82bdc6q8",
+    "0d5nz098zi9",
+    "1xqfek4yq8g"
+   ],
+   "f": [
+    "src/apps/health/whoop.tsx"
+   ]
+  },
+  "12fd9cpp8td": {
+   "s": "Data passes through this app’s server and isn’t stored. After you switch devices or restore a backup, connect again.",
+   "key": true,
+   "f": [
+    "src/apps/health/whoop.tsx"
+   ]
+  },
+  "1gdjgxta0g8": {
+   "s": "WHOOP connected",
+   "f": [
+    "src/apps/health/whoop.tsx"
+   ]
+  },
+  "0l9nxg05a8q": {
+   "s": "Connecting to WHOOP…",
+   "f": [
+    "src/apps/health/whoop.tsx"
+   ]
+  },
+  "2c2usupv3kb": {
+   "s": "Health",
+   "f": [
+    "src/apps/health/home.tsx",
+    "src/apps/health/parts.tsx"
+   ]
+  },
+  "0u8eechei5g": {
+   "s": "Health",
+   "ctx": "manifest.name",
+   "f": [
+    "src/apps/health/manifest.js"
+   ]
   }
  },
  "health-desk": {
@@ -11562,51 +11957,8 @@
     "src/apps/health-desk/board.tsx"
    ]
   },
-  "1a1cs2yebe0": {
-   "s": "{device} · {time}，线索：{hint}",
-   "key": true,
-   "f": [
-    "src/apps/health-desk/board.tsx"
-   ]
-  },
-  "1ctabqikxcr": {
-   "s": "{n} 份结果待认领",
-   "f": [
-    "src/apps/health-desk/board.tsx"
-   ]
-  },
-  "1m8t1ovyi5k": {
-   "s": "{name} · 自助",
-   "f": [
-    "src/apps/health-desk/board.tsx"
-   ]
-  },
   "1gs6ndmfj81": {
    "s": "{place} · {name}",
-   "f": [
-    "src/apps/health-desk/board.tsx"
-   ]
-  },
-  "04sekcf64xk": {
-   "s": "{time} 扫码",
-   "f": [
-    "src/apps/health-desk/board.tsx"
-   ]
-  },
-  "1p39z4q6400": {
-   "s": "入住中 · {name}",
-   "f": [
-    "src/apps/health-desk/board.tsx"
-   ]
-  },
-  "08rja0c0bwa": {
-   "s": "最近扫码",
-   "f": [
-    "src/apps/health-desk/board.tsx"
-   ]
-  },
-  "1iftkf3c4la": {
-   "s": "到 {time}",
    "f": [
     "src/apps/health-desk/board.tsx"
    ]
@@ -11619,45 +11971,8 @@
     "src/apps/health-desk/stop.tsx"
    ]
   },
-  "077d7yi2gmv": {
-   "s": "对准顾客应用里的身份码",
-   "f": [
-    "src/apps/health-desk/board.tsx"
-   ]
-  },
   "080kk1oy66a": {
    "s": "已结束",
-   "f": [
-    "src/apps/health-desk/board.tsx"
-   ]
-  },
-  "07tfza1byqq": {
-   "s": "开始检测",
-   "f": [
-    "src/apps/health-desk/board.tsx"
-   ]
-  },
-  "0usdm7aoqik": {
-   "s": "开放自助",
-   "f": [
-    "src/apps/health-desk/board.tsx"
-   ]
-  },
-  "1nwm1c5ae4v": {
-   "s": "待认领",
-   "f": [
-    "src/apps/health-desk/board.tsx",
-    "src/apps/health-desk/parts.tsx"
-   ]
-  },
-  "1v315sl06kq": {
-   "s": "待认领的结果保留 3 天，只显示设备、时刻和线索，不显示检测值",
-   "f": [
-    "src/apps/health-desk/board.tsx"
-   ]
-  },
-  "00xufummrmm": {
-   "s": "打印",
    "f": [
     "src/apps/health-desk/board.tsx"
    ]
@@ -11674,53 +11989,8 @@
     "src/apps/health-desk/board.tsx"
    ]
   },
-  "123ti2v4un3": {
-   "s": "指定给{name}？",
-   "key": true,
-   "f": [
-    "src/apps/health-desk/board.tsx"
-   ]
-  },
   "01na4rxizwi": {
    "s": "授权",
-   "f": [
-    "src/apps/health-desk/board.tsx"
-   ]
-  },
-  "14kqftdiqvy": {
-   "s": "授权使用者",
-   "f": [
-    "src/apps/health-desk/board.tsx",
-    "src/apps/health-desk/staff.tsx"
-   ]
-  },
-  "0jbgexddl6a": {
-   "s": "暂无开放自助的设备",
-   "f": [
-    "src/apps/health-desk/board.tsx"
-   ]
-  },
-  "08i8wmpwj76": {
-   "s": "暂无待认领的结果",
-   "f": [
-    "src/apps/health-desk/board.tsx"
-   ]
-  },
-  "1ra0rwrnh0k": {
-   "s": "暂无设备",
-   "f": [
-    "src/apps/health-desk/board.tsx",
-    "src/apps/health-desk/submit-form.tsx"
-   ]
-  },
-  "00du6v9363j": {
-   "s": "检测中 · {name}",
-   "f": [
-    "src/apps/health-desk/board.tsx"
-   ]
-  },
-  "00opsijsymo": {
-   "s": "检测设备",
    "f": [
     "src/apps/health-desk/board.tsx"
    ]
@@ -11734,37 +12004,6 @@
     "src/apps/health-desk/view.tsx"
    ]
   },
-  "11zjbcprua0": {
-   "s": "睡眠屋",
-   "f": [
-    "src/apps/health-desk/board.tsx"
-   ]
-  },
-  "03mh0ajytsd": {
-   "s": "睡眠屋入住",
-   "f": [
-    "src/apps/health-desk/board.tsx",
-    "src/apps/health-desk/customer.tsx"
-   ]
-  },
-  "271s3aa3l7e": {
-   "s": "短码",
-   "f": [
-    "src/apps/health-desk/board.tsx"
-   ]
-  },
-  "1xbwkb9e1kn": {
-   "s": "空闲",
-   "f": [
-    "src/apps/health-desk/board.tsx"
-   ]
-  },
-  "0pjq7k76op9": {
-   "s": "线索：{hint}",
-   "f": [
-    "src/apps/health-desk/board.tsx"
-   ]
-  },
   "27bpwcfbsyk": {
    "s": "结束",
    "f": [
@@ -11772,88 +12011,8 @@
     "src/apps/health-desk/stop.tsx"
    ]
   },
-  "1erbexwacu3": {
-   "s": "结束检测",
-   "f": [
-    "src/apps/health-desk/board.tsx"
-   ]
-  },
   "2bbelp3zdye": {
    "s": "继续",
-   "f": [
-    "src/apps/health-desk/board.tsx"
-   ]
-  },
-  "2ejliap3jbu": {
-   "s": "自动结束时刻 {time}",
-   "f": [
-    "src/apps/health-desk/board.tsx"
-   ]
-  },
-  "1gmgpxigfkh": {
-   "s": "认领",
-   "f": [
-    "src/apps/health-desk/board.tsx"
-   ]
-  },
-  "28gg7mej24s": {
-   "s": "认领结果",
-   "f": [
-    "src/apps/health-desk/board.tsx"
-   ]
-  },
-  "0amw0n8zx9o": {
-   "s": "设备码",
-   "f": [
-    "src/apps/health-desk/board.tsx",
-    "src/apps/health-desk/parts.tsx"
-   ]
-  },
-  "12lvz1sz464": {
-   "s": "设备软件没有患者编号栏的，不用填；系统按检测时刻对应，请保持设备时钟准确",
-   "f": [
-    "src/apps/health-desk/board.tsx"
-   ]
-  },
-  "08pxy8w1z4w": {
-   "s": "请将这 6 位数填入设备软件的患者编号",
-   "f": [
-    "src/apps/health-desk/board.tsx"
-   ]
-  },
-  "02krglvpumh": {
-   "s": "请扫描要指定的顾客的身份码",
-   "f": [
-    "src/apps/health-desk/board.tsx"
-   ]
-  },
-  "22fhobjaowq": {
-   "s": "贴在设备旁，顾客用系统相机扫描后打开自助页",
-   "f": [
-    "src/apps/health-desk/board.tsx"
-   ]
-  },
-  "1th8qmlyhd8": {
-   "s": "身份码已失效，请顾客重新出示并扫码",
-   "f": [
-    "src/apps/health-desk/board.tsx"
-   ]
-  },
-  "1877d04s5g0": {
-   "s": "退房",
-   "f": [
-    "src/apps/health-desk/board.tsx",
-    "src/apps/health-desk/stop.tsx"
-   ]
-  },
-  "2cy5gb77c64": {
-   "s": "退房 {time}",
-   "f": [
-    "src/apps/health-desk/board.tsx"
-   ]
-  },
-  "06bgk3ctd8g": {
-   "s": "退房时刻 {time}",
    "f": [
     "src/apps/health-desk/board.tsx"
    ]
@@ -11864,51 +12023,8 @@
     "src/apps/health-desk/customer.tsx"
    ]
   },
-  "1egu5ubwcfx": {
-   "s": "入住",
-   "f": [
-    "src/apps/health-desk/customer.tsx"
-   ]
-  },
-  "1ilkow2eii6": {
-   "s": "入住至退房期间的房间数据将加密发送至此顾客",
-   "key": true,
-   "f": [
-    "src/apps/health-desk/customer.tsx"
-   ]
-  },
-  "1wb79fbycws": {
-   "s": "办理入住",
-   "f": [
-    "src/apps/health-desk/customer.tsx"
-   ]
-  },
-  "0s19t6625vj": {
-   "s": "备注（仅存于本机，不联网）",
-   "f": [
-    "src/apps/health-desk/customer.tsx"
-   ]
-  },
-  "2bvnzmh7zi2": {
-   "s": "已有人入住",
-   "f": [
-    "src/apps/health-desk/customer.tsx"
-   ]
-  },
   "19s500g8ter": {
    "s": "开始",
-   "f": [
-    "src/apps/health-desk/customer.tsx"
-   ]
-  },
-  "2ehruxbirln": {
-   "s": "房间",
-   "f": [
-    "src/apps/health-desk/customer.tsx"
-   ]
-  },
-  "152r4vl17jk": {
-   "s": "手动提交结果",
    "f": [
     "src/apps/health-desk/customer.tsx"
    ]
@@ -11919,86 +12035,8 @@
     "src/apps/health-desk/customer.tsx"
    ]
   },
-  "1smcgc6dt4d": {
-   "s": "未点退房的，到退房时刻自动结束",
-   "f": [
-    "src/apps/health-desk/customer.tsx"
-   ]
-  },
-  "1zrjff5218x": {
-   "s": "本人入住中",
-   "f": [
-    "src/apps/health-desk/customer.tsx"
-   ]
-  },
-  "21c7x81f2bs": {
-   "s": "本人检测中",
-   "f": [
-    "src/apps/health-desk/customer.tsx"
-   ]
-  },
   "24ud4ot9utf": {
    "s": "查看",
-   "f": [
-    "src/apps/health-desk/customer.tsx"
-   ]
-  },
-  "146p2ehil37": {
-   "s": "检测中，不能选",
-   "f": [
-    "src/apps/health-desk/customer.tsx"
-   ]
-  },
-  "0sgd0pak7b5": {
-   "s": "用过的设备",
-   "f": [
-    "src/apps/health-desk/customer.tsx"
-   ]
-  },
-  "2eg37r3fxvb": {
-   "s": "请先填写退房日期和时间",
-   "f": [
-    "src/apps/health-desk/customer.tsx"
-   ]
-  },
-  "0flb1mrmnvt": {
-   "s": "这个房间已经入住，退房时刻仍是 {when}。要改请先退房再入住",
-   "f": [
-    "src/apps/health-desk/customer.tsx"
-   ]
-  },
-  "27sgp7wqwn1": {
-   "s": "退房日期",
-   "f": [
-    "src/apps/health-desk/customer.tsx"
-   ]
-  },
-  "1h7grfdt974": {
-   "s": "退房时刻须晚于当前时刻",
-   "f": [
-    "src/apps/health-desk/customer.tsx"
-   ]
-  },
-  "103569dgwtj": {
-   "s": "退房时间",
-   "f": [
-    "src/apps/health-desk/customer.tsx"
-   ]
-  },
-  "29sq4ar6f1i": {
-   "s": "选择设备开始检测",
-   "f": [
-    "src/apps/health-desk/customer.tsx"
-   ]
-  },
-  "0fy0upy4dd8": {
-   "s": "顾客",
-   "f": [
-    "src/apps/health-desk/customer.tsx"
-   ]
-  },
-  "1ym7bnj9l6a": {
-   "s": "预定退房时刻（必填）",
    "f": [
     "src/apps/health-desk/customer.tsx"
    ]
@@ -12017,52 +12055,10 @@
     "src/apps/health-desk/manifest.js"
    ]
   },
-  "0734e1gp993": {
-   "s": "看板",
-   "f": [
-    "src/apps/health-desk/parts.tsx"
-   ]
-  },
   "177ocrgt1bb": {
    "s": "返回",
    "f": [
     "src/apps/health-desk/parts.tsx"
-   ]
-  },
-  "0stjg9k09jm": {
-   "s": "两种角色权限相同，仅管理员可管理名单；名单只存于后端",
-   "f": [
-    "src/apps/health-desk/staff.tsx"
-   ]
-  },
-  "1ekqfuxftns": {
-   "s": "无法读取",
-   "f": [
-    "src/apps/health-desk/staff.tsx"
-   ]
-  },
-  "0qr653m5zhd": {
-   "s": "暂无授权使用者",
-   "f": [
-    "src/apps/health-desk/staff.tsx"
-   ]
-  },
-  "16n6n7075xy": {
-   "s": "此码已过期，请对方刷新后再扫",
-   "f": [
-    "src/apps/health-desk/staff.tsx"
-   ]
-  },
-  "1c0gf1jz74h": {
-   "s": "添加授权使用者",
-   "f": [
-    "src/apps/health-desk/staff.tsx"
-   ]
-  },
-  "0oqfz9zusdp": {
-   "s": "码中的记录未通过验证",
-   "f": [
-    "src/apps/health-desk/staff.tsx"
    ]
   },
   "25qnx9rluvb": {
@@ -12072,208 +12068,10 @@
     "src/apps/health-desk/submit-form.tsx"
    ]
   },
-  "0p7a4xbpjco": {
-   "s": "移除{name}？",
-   "key": true,
-   "f": [
-    "src/apps/health-desk/staff.tsx"
-   ]
-  },
-  "00g66a52qdu": {
-   "s": "移除后其无法再使用服务台",
-   "key": true,
-   "f": [
-    "src/apps/health-desk/staff.tsx"
-   ]
-  },
   "1dyc0js3qm9": {
    "s": "管理员",
    "f": [
     "src/apps/health-desk/staff.tsx"
-   ]
-  },
-  "1pbo9egyiu6": {
-   "s": "为{name}退房？",
-   "f": [
-    "src/apps/health-desk/stop.tsx"
-   ]
-  },
-  "27ljze6junl": {
-   "s": "结束{name}的检测？",
-   "key": true,
-   "f": [
-    "src/apps/health-desk/stop.tsx"
-   ]
-  },
-  "1yqkx7y8l4h": {
-   "s": "结束后设备回到空闲，后面的结果不会再记到其名下",
-   "key": true,
-   "f": [
-    "src/apps/health-desk/stop.tsx"
-   ]
-  },
-  "09648tqrsy4": {
-   "s": "退房后不再向其发送这间房的数据",
-   "f": [
-    "src/apps/health-desk/stop.tsx"
-   ]
-  },
-  "0gfhpu92iy7": {
-   "s": "加密并提交",
-   "f": [
-    "src/apps/health-desk/submit-form.tsx"
-   ]
-  },
-  "0j7rtfkwm74": {
-   "s": "单位",
-   "f": [
-    "src/apps/health-desk/submit-form.tsx"
-   ]
-  },
-  "0zhqrm8mm74": {
-   "s": "将以你的名义签名，顾客的应用会标为人工录入并显示录入人",
-   "f": [
-    "src/apps/health-desk/submit-form.tsx"
-   ]
-  },
-  "170mhnz2k43": {
-   "s": "已提交",
-   "f": [
-    "src/apps/health-desk/submit-form.tsx"
-   ]
-  },
-  "0rwvv5yacd2": {
-   "s": "手动提交",
-   "f": [
-    "src/apps/health-desk/submit-form.tsx"
-   ]
-  },
-  "00cxf5ps6p8": {
-   "s": "指标",
-   "f": [
-    "src/apps/health-desk/submit-form.tsx"
-   ]
-  },
-  "04d9gpz5g0w": {
-   "s": "指标不可重复",
-   "f": [
-    "src/apps/health-desk/submit-form.tsx"
-   ]
-  },
-  "0qraiged0kh": {
-   "s": "指标过多",
-   "f": [
-    "src/apps/health-desk/submit-form.tsx"
-   ]
-  },
-  "1txakb3m2jt": {
-   "s": "数值",
-   "f": [
-    "src/apps/health-desk/submit-form.tsx"
-   ]
-  },
-  "1yprzcofej2": {
-   "s": "无单位",
-   "f": [
-    "src/apps/health-desk/submit-form.tsx"
-   ]
-  },
-  "0hze169rkma": {
-   "s": "添加指标",
-   "f": [
-    "src/apps/health-desk/submit-form.tsx"
-   ]
-  },
-  "2d5nk6rshw9": {
-   "s": "结果将加密发送至此用户，服务器无法读取",
-   "key": true,
-   "f": [
-    "src/apps/health-desk/submit-form.tsx"
-   ]
-  },
-  "0x86xaf7fny": {
-   "s": "设备",
-   "f": [
-    "src/apps/health-desk/submit-form.tsx"
-   ]
-  },
-  "1hcdga55kbi": {
-   "s": "请先添加指标",
-   "f": [
-    "src/apps/health-desk/submit-form.tsx"
-   ]
-  },
-  "18en16wntmh": {
-   "s": "请先选择单位",
-   "f": [
-    "src/apps/health-desk/submit-form.tsx"
-   ]
-  },
-  "0rpgwqds3n0": {
-   "s": "请先选择指标",
-   "f": [
-    "src/apps/health-desk/submit-form.tsx"
-   ]
-  },
-  "0x5gb9hv3v1": {
-   "s": "请先选择设备",
-   "f": [
-    "src/apps/health-desk/submit-form.tsx"
-   ]
-  },
-  "12fvjka6b29": {
-   "s": "请填写正确的数值",
-   "f": [
-    "src/apps/health-desk/submit-form.tsx"
-   ]
-  },
-  "10i74f2iuj5": {
-   "s": "选择单位",
-   "f": [
-    "src/apps/health-desk/submit-form.tsx"
-   ]
-  },
-  "2b19dk42s6i": {
-   "s": "选择指标",
-   "f": [
-    "src/apps/health-desk/submit-form.tsx"
-   ]
-  },
-  "2ede8hq9b76": {
-   "s": "已结束或不存在",
-   "f": [
-    "src/apps/health-desk/text.ts"
-   ]
-  },
-  "1soncoswija": {
-   "s": "已被占用或短码已用完",
-   "f": [
-    "src/apps/health-desk/text.ts"
-   ]
-  },
-  "1kspr131hre": {
-   "s": "已被认领或已过期",
-   "f": [
-    "src/apps/health-desk/text.ts"
-   ]
-  },
-  "1u0hzl3anes": {
-   "s": "操作过于频繁，请稍后重试",
-   "f": [
-    "src/apps/health-desk/text.ts"
-   ]
-  },
-  "0dl44nfx17n": {
-   "s": "无权限",
-   "f": [
-    "src/apps/health-desk/text.ts",
-    "src/apps/health-desk/view.tsx"
-   ]
-  },
-  "1e5bnm5ebej": {
-   "s": "服务器回应异常",
-   "f": [
-    "src/apps/health-desk/text.ts"
    ]
   },
   "0xpyqeoka31": {
@@ -12289,44 +12087,8 @@
     "src/apps/health-desk/text.ts"
    ]
   },
-  "1ysqafji8nm": {
-   "s": "结果过大，无法提交",
-   "f": [
-    "src/apps/health-desk/text.ts"
-   ]
-  },
-  "0uexgm2czk3": {
-   "s": "网络异常，请重试",
-   "f": [
-    "src/apps/health-desk/text.ts"
-   ]
-  },
-  "0dx4tmxbumr": {
-   "s": "设备或房间已被占用",
-   "f": [
-    "src/apps/health-desk/text.ts"
-   ]
-  },
-  "1u7rsnsx0zs": {
-   "s": "设备时间有误，请校正时间",
-   "f": [
-    "src/apps/health-desk/text.ts"
-   ]
-  },
-  "0gv4axdwsz8": {
-   "s": "该房间已有人入住",
-   "f": [
-    "src/apps/health-desk/text.ts"
-   ]
-  },
   "23zzb4i6017": {
    "s": "请求无效",
-   "f": [
-    "src/apps/health-desk/text.ts"
-   ]
-  },
-  "1vqrhwhbbn7": {
-   "s": "请顾客先在应用中打开身份码",
    "f": [
     "src/apps/health-desk/text.ts"
    ]
@@ -12337,16 +12099,773 @@
     "src/apps/health-desk/view.tsx"
    ]
   },
-  "1f0sm7n8mfl": {
-   "s": "重新检查",
+  "1xrq19e4u96": {
+   "s": "Testing · {name}",
+   "f": [
+    "src/apps/health-desk/board.tsx"
+   ]
+  },
+  "05oh4lfelwg": {
+   "s": "Available",
+   "f": [
+    "src/apps/health-desk/board.tsx"
+   ]
+  },
+  "2e6qqrkubt9": {
+   "s": "Checked in · {name}",
+   "f": [
+    "src/apps/health-desk/board.tsx"
+   ]
+  },
+  "1gpmxx47y4l": {
+   "s": "Check-out: {time}",
+   "f": [
+    "src/apps/health-desk/board.tsx"
+   ]
+  },
+  "0m824h5fi4i": {
+   "s": "Until {time}",
+   "f": [
+    "src/apps/health-desk/board.tsx"
+   ]
+  },
+  "0x60rxts1sb": {
+   "s": "Open Self-Service",
+   "f": [
+    "src/apps/health-desk/board.tsx"
+   ]
+  },
+  "17fo2q9dsqm": {
+   "s": "Check Out",
+   "f": [
+    "src/apps/health-desk/board.tsx",
+    "src/apps/health-desk/stop.tsx"
+   ]
+  },
+  "0c214cub0o3": {
+   "s": "End",
+   "f": [
+    "src/apps/health-desk/board.tsx",
+    "src/apps/health-desk/stop.tsx"
+   ]
+  },
+  "1ysr583yboc": {
+   "s": "Scan",
+   "f": [
+    "src/apps/health-desk/board.tsx"
+   ]
+  },
+  "221ojefy2dj": {
+   "s": "Point the camera at the identity code in the customer’s app.",
+   "f": [
+    "src/apps/health-desk/board.tsx"
+   ]
+  },
+  "1ucjuk5133y": {
+   "s": "This identity code is no longer valid. Ask the customer to show it again, then scan it.",
+   "f": [
+    "src/apps/health-desk/board.tsx"
+   ]
+  },
+  "1uj7pit7j2z": {
+   "s": "Authorized Staff",
+   "f": [
+    "src/apps/health-desk/board.tsx",
+    "src/apps/health-desk/staff.tsx"
+   ]
+  },
+  "2a9zig8ujrj": {
+   "s": "Authorize",
+   "f": [
+    "src/apps/health-desk/board.tsx"
+   ]
+  },
+  "26xkik11lmk": {
+   "s": "Recent Scans",
+   "f": [
+    "src/apps/health-desk/board.tsx"
+   ]
+  },
+  "0hc4x9yaz7b": {
+   "s": "Scanned {time}",
+   "f": [
+    "src/apps/health-desk/board.tsx"
+   ]
+  },
+  "167vf3bxief": {
+   "s": "Continue",
+   "f": [
+    "src/apps/health-desk/board.tsx"
+   ]
+  },
+  "17uck9sfcjr": {
+   "s": "{n} unclaimed results",
+   "f": [
+    "src/apps/health-desk/board.tsx"
+   ]
+  },
+  "13wd9lemm83": {
+   "s": "Loading…",
+   "f": [
+    "src/apps/health-desk/board.tsx",
+    "src/apps/health-desk/customer.tsx",
+    "src/apps/health-desk/staff.tsx",
+    "src/apps/health-desk/view.tsx"
+   ]
+  },
+  "1lg65dy6x0h": {
+   "s": "Test Devices",
+   "f": [
+    "src/apps/health-desk/board.tsx"
+   ]
+  },
+  "1yty1ofvn46": {
+   "s": "No devices yet",
+   "f": [
+    "src/apps/health-desk/board.tsx",
+    "src/apps/health-desk/submit-form.tsx"
+   ]
+  },
+  "04mms3hcmtb": {
+   "s": "Sleep Room",
+   "f": [
+    "src/apps/health-desk/board.tsx"
+   ]
+  },
+  "2dzgdupes7m": {
+   "s": "Sleep Room Check-In",
+   "f": [
+    "src/apps/health-desk/board.tsx",
+    "src/apps/health-desk/customer.tsx"
+   ]
+  },
+  "1dfj2nexr4m": {
+   "s": "Start Test",
+   "f": [
+    "src/apps/health-desk/board.tsx"
+   ]
+  },
+  "2cvdx8x3a87": {
+   "s": "Check-out time {time}",
+   "f": [
+    "src/apps/health-desk/board.tsx"
+   ]
+  },
+  "0otfdwosuwb": {
+   "s": "Short code",
+   "f": [
+    "src/apps/health-desk/board.tsx"
+   ]
+  },
+  "26y8ile4vxu": {
+   "s": "Enter this 6-digit number as the patient ID in the device software.",
+   "f": [
+    "src/apps/health-desk/board.tsx"
+   ]
+  },
+  "17iwzol41mv": {
+   "s": "Ends automatically at {time}",
+   "f": [
+    "src/apps/health-desk/board.tsx"
+   ]
+  },
+  "2bn2nx03psv": {
+   "s": "If the device software has no patient ID field, skip this. Results are matched by test time, so keep the device clock accurate.",
+   "f": [
+    "src/apps/health-desk/board.tsx"
+   ]
+  },
+  "24ee3dr5bpu": {
+   "s": "End Test",
+   "f": [
+    "src/apps/health-desk/board.tsx"
+   ]
+  },
+  "0vv7t3btwn8": {
+   "s": "Ended",
+   "f": [
+    "src/apps/health-desk/board.tsx"
+   ]
+  },
+  "0cajpm1a2cz": {
+   "s": "Claim Result",
+   "f": [
+    "src/apps/health-desk/board.tsx"
+   ]
+  },
+  "0552ihyl8s2": {
+   "s": "Scan the identity code of the customer you’re assigning.",
+   "f": [
+    "src/apps/health-desk/board.tsx"
+   ]
+  },
+  "18kdw7g3ctk": {
+   "s": "Assign to {name}?",
+   "key": true,
+   "f": [
+    "src/apps/health-desk/board.tsx"
+   ]
+  },
+  "2fsrzva695v": {
+   "s": "{device} · {time}. Hint: {hint}",
+   "key": true,
+   "f": [
+    "src/apps/health-desk/board.tsx"
+   ]
+  },
+  "1bm5zscauco": {
+   "s": "Cancel",
+   "f": [
+    "src/apps/health-desk/board.tsx",
+    "src/apps/health-desk/staff.tsx",
+    "src/apps/health-desk/stop.tsx"
+   ]
+  },
+  "0btxgk6xq94": {
+   "s": "Assign",
+   "f": [
+    "src/apps/health-desk/board.tsx"
+   ]
+  },
+  "0n8lkgmbmex": {
+   "s": "Unclaimed",
+   "f": [
+    "src/apps/health-desk/board.tsx",
+    "src/apps/health-desk/parts.tsx"
+   ]
+  },
+  "26md2pn7yqb": {
+   "s": "Hint: {hint}",
+   "f": [
+    "src/apps/health-desk/board.tsx"
+   ]
+  },
+  "2136qj03zyz": {
+   "s": "Claim",
+   "f": [
+    "src/apps/health-desk/board.tsx"
+   ]
+  },
+  "1x05x57aiec": {
+   "s": "No unclaimed results",
+   "f": [
+    "src/apps/health-desk/board.tsx"
+   ]
+  },
+  "2eyo44mgi8l": {
+   "s": "Unclaimed results are kept for 3 days. Only the device, time and hint are shown, not the test values.",
+   "f": [
+    "src/apps/health-desk/board.tsx"
+   ]
+  },
+  "1165qpmpqpe": {
+   "s": "Device code",
+   "f": [
+    "src/apps/health-desk/board.tsx",
+    "src/apps/health-desk/parts.tsx"
+   ]
+  },
+  "2cochrbh56u": {
+   "s": "{name} · Self-service",
+   "f": [
+    "src/apps/health-desk/board.tsx"
+   ]
+  },
+  "1iwekic4xiw": {
+   "s": "Put it next to the device. Customers scan it with their camera app to open the self-service page.",
+   "f": [
+    "src/apps/health-desk/board.tsx"
+   ]
+  },
+  "1emymuoqehx": {
+   "s": "Print",
+   "f": [
+    "src/apps/health-desk/board.tsx"
+   ]
+  },
+  "0rp0ly31b99": {
+   "s": "No devices open for self-service",
+   "f": [
+    "src/apps/health-desk/board.tsx"
+   ]
+  },
+  "12j6x45bj53": {
+   "s": "Customer",
+   "f": [
+    "src/apps/health-desk/customer.tsx"
+   ]
+  },
+  "1mfapzekb9e": {
+   "s": "Note (kept only on this device and never sent)",
+   "f": [
+    "src/apps/health-desk/customer.tsx"
+   ]
+  },
+  "0hyzvs45b92": {
+   "s": "Devices Used",
+   "f": [
+    "src/apps/health-desk/customer.tsx"
+   ]
+  },
+  "1w6gibrf6de": {
+   "s": "No records yet",
+   "f": [
+    "src/apps/health-desk/customer.tsx"
+   ]
+  },
+  "1p5hoqu87ax": {
+   "s": "Choose a device to start testing.",
+   "f": [
+    "src/apps/health-desk/customer.tsx"
+   ]
+  },
+  "18xuelgpkwj": {
+   "s": "You’re testing",
+   "f": [
+    "src/apps/health-desk/customer.tsx"
+   ]
+  },
+  "1arq8yi899r": {
+   "s": "Testing. Can’t select.",
+   "f": [
+    "src/apps/health-desk/customer.tsx"
+   ]
+  },
+  "26k5j93b7e5": {
+   "s": "View",
+   "f": [
+    "src/apps/health-desk/customer.tsx"
+   ]
+  },
+  "1k9urgr2bx8": {
+   "s": "Start",
+   "f": [
+    "src/apps/health-desk/customer.tsx"
+   ]
+  },
+  "1manpts1vhe": {
+   "s": "You’re checked in",
+   "f": [
+    "src/apps/health-desk/customer.tsx"
+   ]
+  },
+  "09j1sqyredq": {
+   "s": "Already occupied",
+   "f": [
+    "src/apps/health-desk/customer.tsx"
+   ]
+  },
+  "0ysn271q4a0": {
+   "s": "Check In",
+   "f": [
+    "src/apps/health-desk/customer.tsx"
+   ]
+  },
+  "2c3xantox71": {
+   "s": "Submit Results Manually",
+   "f": [
+    "src/apps/health-desk/customer.tsx"
+   ]
+  },
+  "296sfjxnk4y": {
+   "s": "This room is already checked in, with check-out at {when}. To change it, check out first and then check in again.",
+   "f": [
+    "src/apps/health-desk/customer.tsx"
+   ]
+  },
+  "074gdaiur7e": {
+   "s": "Room",
+   "f": [
+    "src/apps/health-desk/customer.tsx"
+   ]
+  },
+  "1c0o5v0l4jl": {
+   "s": "Scheduled check-out time (required)",
+   "f": [
+    "src/apps/health-desk/customer.tsx"
+   ]
+  },
+  "26qhfihdimi": {
+   "s": "Check-out date",
+   "f": [
+    "src/apps/health-desk/customer.tsx"
+   ]
+  },
+  "1ziqs1nlgzv": {
+   "s": "Check-out time",
+   "f": [
+    "src/apps/health-desk/customer.tsx"
+   ]
+  },
+  "0x1cd05y176": {
+   "s": "Choose a check-out time later than now.",
+   "f": [
+    "src/apps/health-desk/customer.tsx"
+   ]
+  },
+  "2fhwe4198i5": {
+   "s": "Enter the check-out date and time first.",
+   "f": [
+    "src/apps/health-desk/customer.tsx"
+   ]
+  },
+  "22pvxwalmm2": {
+   "s": "Room data from check-in to check-out will be encrypted and sent to this customer",
+   "key": true,
+   "f": [
+    "src/apps/health-desk/customer.tsx"
+   ]
+  },
+  "1vbgofod6pq": {
+   "s": "If no one checks out, the stay ends automatically at check-out time.",
+   "f": [
+    "src/apps/health-desk/customer.tsx"
+   ]
+  },
+  "1fovykgf5lx": {
+   "s": "Check In",
+   "ctx": "submit check-in form",
+   "f": [
+    "src/apps/health-desk/customer.tsx"
+   ]
+  },
+  "1nr5ir0aly1": {
+   "s": "Identity ID",
    "f": [
     "src/apps/health-desk/view.tsx"
    ]
   },
-  "0wdt4ojbwrk": {
-   "s": "顾客 ·· {tail}",
+  "1mw6hrnvoz2": {
+   "s": "Check Again",
    "f": [
     "src/apps/health-desk/view.tsx"
+   ]
+  },
+  "21ety3yqhji": {
+   "s": "Back",
+   "f": [
+    "src/apps/health-desk/parts.tsx"
+   ]
+  },
+  "0pqbk79k7rs": {
+   "s": "Dashboard",
+   "f": [
+    "src/apps/health-desk/parts.tsx"
+   ]
+  },
+  "16elbk3td14": {
+   "s": "This code isn’t valid.",
+   "f": [
+    "src/apps/health-desk/text.ts"
+   ]
+  },
+  "27og1si9w5i": {
+   "s": "This code has expired. Ask them to refresh it, then scan again.",
+   "f": [
+    "src/apps/health-desk/staff.tsx"
+   ]
+  },
+  "02oy57xude0": {
+   "s": "The record in this code couldn’t be verified.",
+   "f": [
+    "src/apps/health-desk/staff.tsx"
+   ]
+  },
+  "0n2yhc1gl04": {
+   "s": "Add Authorized Staff",
+   "f": [
+    "src/apps/health-desk/staff.tsx"
+   ]
+  },
+  "14tg3d2mcnd": {
+   "s": "Couldn’t read.",
+   "f": [
+    "src/apps/health-desk/staff.tsx"
+   ]
+  },
+  "1ajy2490000": {
+   "s": "Admin",
+   "f": [
+    "src/apps/health-desk/staff.tsx"
+   ]
+  },
+  "21rjkq8k9uj": {
+   "s": "Remove",
+   "f": [
+    "src/apps/health-desk/staff.tsx",
+    "src/apps/health-desk/submit-form.tsx"
+   ]
+  },
+  "0tsnctpw2by": {
+   "s": "No authorized staff yet",
+   "f": [
+    "src/apps/health-desk/staff.tsx"
+   ]
+  },
+  "04hjtnkhs18": {
+   "s": "Both roles have the same permissions. Only admins can manage the list, which is stored only on the server.",
+   "f": [
+    "src/apps/health-desk/staff.tsx"
+   ]
+  },
+  "1gia0gw3j30": {
+   "s": "Remove {name}?",
+   "key": true,
+   "f": [
+    "src/apps/health-desk/staff.tsx"
+   ]
+  },
+  "1mf2pt93hvb": {
+   "s": "After they’re removed, they can no longer use the service desk.",
+   "key": true,
+   "f": [
+    "src/apps/health-desk/staff.tsx"
+   ]
+  },
+  "1r2sp8irtf8": {
+   "s": "Check out {name}?",
+   "f": [
+    "src/apps/health-desk/stop.tsx"
+   ]
+  },
+  "1x3qswoo81g": {
+   "s": "End {name}’s test?",
+   "key": true,
+   "f": [
+    "src/apps/health-desk/stop.tsx"
+   ]
+  },
+  "1usdq19eqb4": {
+   "s": "After check-out, this room’s data is no longer sent to them.",
+   "f": [
+    "src/apps/health-desk/stop.tsx"
+   ]
+  },
+  "0jjuwylj53m": {
+   "s": "After the test ends, the device becomes available, and later results won’t be recorded under their name.",
+   "key": true,
+   "f": [
+    "src/apps/health-desk/stop.tsx"
+   ]
+  },
+  "01hm5n2kh6j": {
+   "s": "Choose a metric first.",
+   "f": [
+    "src/apps/health-desk/submit-form.tsx"
+   ]
+  },
+  "1hcn7ok474x": {
+   "s": "Enter a valid number.",
+   "f": [
+    "src/apps/health-desk/submit-form.tsx"
+   ]
+  },
+  "2bzu9qkuole": {
+   "s": "Choose a unit first.",
+   "f": [
+    "src/apps/health-desk/submit-form.tsx"
+   ]
+  },
+  "1cd90gisuor": {
+   "s": "Choose a device first.",
+   "f": [
+    "src/apps/health-desk/submit-form.tsx"
+   ]
+  },
+  "0xxawqgd0sp": {
+   "s": "Each metric can be used only once.",
+   "f": [
+    "src/apps/health-desk/submit-form.tsx"
+   ]
+  },
+  "09l70bkzj8a": {
+   "s": "Too many metrics.",
+   "f": [
+    "src/apps/health-desk/submit-form.tsx"
+   ]
+  },
+  "1mi2h93eyn6": {
+   "s": "Add a metric first.",
+   "f": [
+    "src/apps/health-desk/submit-form.tsx"
+   ]
+  },
+  "0yo1ws7hbkm": {
+   "s": "Submitted",
+   "f": [
+    "src/apps/health-desk/submit-form.tsx"
+   ]
+  },
+  "1z0oc7fnkfq": {
+   "s": "Manual Submission",
+   "f": [
+    "src/apps/health-desk/submit-form.tsx"
+   ]
+  },
+  "184quqze8iq": {
+   "s": "Device",
+   "f": [
+    "src/apps/health-desk/submit-form.tsx"
+   ]
+  },
+  "1kcdn1wy9bc": {
+   "s": "Choose Metric",
+   "f": [
+    "src/apps/health-desk/submit-form.tsx"
+   ]
+  },
+  "0huoskqv338": {
+   "s": "Metric",
+   "f": [
+    "src/apps/health-desk/submit-form.tsx"
+   ]
+  },
+  "27ov9f85mbm": {
+   "s": "Value",
+   "f": [
+    "src/apps/health-desk/submit-form.tsx"
+   ]
+  },
+  "232n0low5z0": {
+   "s": "Unit",
+   "f": [
+    "src/apps/health-desk/submit-form.tsx"
+   ]
+  },
+  "1h3bv0qivr4": {
+   "s": "Choose Unit",
+   "f": [
+    "src/apps/health-desk/submit-form.tsx"
+   ]
+  },
+  "0c33on3mfp1": {
+   "s": "No unit",
+   "f": [
+    "src/apps/health-desk/submit-form.tsx"
+   ]
+  },
+  "1rmlpq5uf4s": {
+   "s": "Add Metric",
+   "f": [
+    "src/apps/health-desk/submit-form.tsx"
+   ]
+  },
+  "0mi77z6hlt4": {
+   "s": "Results will be encrypted and sent to this user. The server can’t read them.",
+   "key": true,
+   "f": [
+    "src/apps/health-desk/submit-form.tsx"
+   ]
+  },
+  "0jk25frnqvu": {
+   "s": "This is signed in your name. The customer’s app marks it as a manual entry and shows who entered it.",
+   "f": [
+    "src/apps/health-desk/submit-form.tsx"
+   ]
+  },
+  "18virbx8d5q": {
+   "s": "Encrypt and Submit",
+   "f": [
+    "src/apps/health-desk/submit-form.tsx"
+   ]
+  },
+  "14khckxv2p1": {
+   "s": "Couldn’t connect. Check your connection and try again.",
+   "f": [
+    "src/apps/health-desk/text.ts"
+   ]
+  },
+  "0l235l8ibob": {
+   "s": "The server returned an unexpected response.",
+   "f": [
+    "src/apps/health-desk/text.ts"
+   ]
+  },
+  "1m6b75zcqgk": {
+   "s": "This device’s clock is wrong. Set the correct time.",
+   "f": [
+    "src/apps/health-desk/text.ts"
+   ]
+  },
+  "1d1qewtqg2o": {
+   "s": "You don’t have permission.",
+   "f": [
+    "src/apps/health-desk/text.ts",
+    "src/apps/health-desk/view.tsx"
+   ]
+  },
+  "1k4j01r71ep": {
+   "s": "Ask the customer to open their identity code in the app first.",
+   "f": [
+    "src/apps/health-desk/text.ts"
+   ]
+  },
+  "26j5dfpd1ue": {
+   "s": "Too many requests. Try again later.",
+   "f": [
+    "src/apps/health-desk/text.ts"
+   ]
+  },
+  "0p8ehshv3ky": {
+   "s": "Already in use, or no short codes are left.",
+   "f": [
+    "src/apps/health-desk/text.ts"
+   ]
+  },
+  "1vipc3imnzl": {
+   "s": "This room is already occupied.",
+   "f": [
+    "src/apps/health-desk/text.ts"
+   ]
+  },
+  "1kzecuar7cy": {
+   "s": "The device or room is already in use.",
+   "f": [
+    "src/apps/health-desk/text.ts"
+   ]
+  },
+  "23u1lkxixpa": {
+   "s": "Already claimed or expired.",
+   "f": [
+    "src/apps/health-desk/text.ts"
+   ]
+  },
+  "1058anauejh": {
+   "s": "This has ended or doesn’t exist.",
+   "f": [
+    "src/apps/health-desk/text.ts"
+   ]
+  },
+  "1t88mlswua3": {
+   "s": "This result is too large to submit.",
+   "f": [
+    "src/apps/health-desk/text.ts"
+   ]
+  },
+  "29gofptmwhx": {
+   "s": "Not set up",
+   "f": [
+    "src/apps/health-desk/text.ts",
+    "src/apps/health-desk/view.tsx"
+   ]
+  },
+  "15aks4fzpg9": {
+   "s": "Couldn’t process this request.",
+   "f": [
+    "src/apps/health-desk/text.ts"
+   ]
+  },
+  "10sf58doyhv": {
+   "s": "Customer ·· {tail}",
+   "f": [
+    "src/apps/health-desk/view.tsx"
+   ]
+  },
+  "1l31udvckkq": {
+   "s": "Health desk",
+   "ctx": "manifest.name",
+   "f": [
+    "src/apps/health-desk/manifest.js"
    ]
   }
  },
@@ -12367,18 +12886,6 @@
   }
  },
  "identity": {
-  "2d8szowzs80": {
-   "s": "不可用",
-   "f": [
-    "src/apps/identity/index.js"
-   ]
-  },
-  "0rlbffaqxo8": {
-   "s": "使用中",
-   "f": [
-    "src/apps/identity/index.js"
-   ]
-  },
   "0t5tkpeuq53": {
    "s": "停用",
    "f": [
@@ -12493,12 +13000,6 @@
     "src/apps/identity/index.js"
    ]
   },
-  "0x86xaf7fny": {
-   "s": "设备",
-   "f": [
-    "src/apps/identity/index.js"
-   ]
-  },
   "1kno315v7q3": {
    "s": "语言",
    "f": [
@@ -12574,12 +13075,6 @@
    "s": "已停止",
    "f": [
     "src/kernel/trace.js"
-   ]
-  },
-  "1huqgf0cf80": {
-   "s": "下一步",
-   "f": [
-    "src/kernel/trusted.js"
    ]
   },
   "0zwo52lk5ss": {
@@ -12697,12 +13192,6 @@
   },
   "177ocrgt1bb": {
    "s": "返回",
-   "f": [
-    "src/kernel/trusted.js"
-   ]
-  },
-  "2079phlrija": {
-   "s": "重新开始",
    "f": [
     "src/kernel/trusted.js"
    ]
@@ -12918,13 +13407,6 @@
     "src/apps/kiln/index.js"
    ]
   },
-  "1njmyrzkp29": {
-   "s": "版本",
-   "f": [
-    "src/apps/kiln/index.js",
-    "src/apps/kiln/view.jsx"
-   ]
-  },
   "1ciqs27j9eg": {
    "s": "简介",
    "f": [
@@ -13002,13 +13484,6 @@
   },
   "27vhvq9swk3": {
    "s": "返回桌面",
-   "f": [
-    "src/apps/kiln/view.jsx"
-   ]
-  },
-  "09aiwexebya": {
-   "s": "打开",
-   "ctx": "Button: open this app",
    "f": [
     "src/apps/kiln/view.jsx"
    ]
@@ -14429,21 +14904,8 @@
     "src/lib/keygate.js"
    ]
   },
-  "01tcse9gvc1": {
-   "s": "正在打开…",
-   "f": [
-    "src/lib/live.jsx",
-    "src/system/desktop.tsx"
-   ]
-  },
   "06uwyt1q1p2": {
    "s": "复制链接",
-   "f": [
-    "src/lib/outside.js"
-   ]
-  },
-  "1m9q8r2i4ar": {
-   "s": "用浏览器打开",
    "f": [
     "src/lib/outside.js"
    ]
@@ -15789,12 +16251,6 @@
     "src/proof/read.js"
    ]
   },
-  "1ekqfuxftns": {
-   "s": "无法读取",
-   "f": [
-    "src/proof/read.js"
-   ]
-  },
   "0brwmr1xl3a": {
    "s": "未命名",
    "f": [
@@ -16532,6 +16988,12 @@
    "f": [
     "src/system/prepared-site.tsx"
    ]
+  },
+  "0l8bdh4za6p": {
+   "s": "Open in Browser",
+   "f": [
+    "src/lib/outside.js"
+   ]
   }
  },
  "passport": {
@@ -16589,12 +17051,6 @@
     "src/apps/passport/view.jsx"
    ]
   },
-  "1ekqfuxftns": {
-   "s": "无法读取",
-   "f": [
-    "src/apps/passport/index.js"
-   ]
-  },
   "1b29fdqwsy5": {
    "s": "无法连接",
    "f": [
@@ -16603,12 +17059,6 @@
   },
   "0pphej4py49": {
    "s": "此码无效",
-   "f": [
-    "src/apps/passport/index.js"
-   ]
-  },
-  "0oqfz9zusdp": {
-   "s": "码中的记录未通过验证",
    "f": [
     "src/apps/passport/index.js"
    ]
@@ -16625,13 +17075,6 @@
   },
   "1nl7s5dnhhx": {
    "s": "纪念章",
-   "f": [
-    "src/apps/passport/index.js",
-    "src/apps/passport/view.jsx"
-   ]
-  },
-  "0tf2a21daur": {
-   "s": "身份码",
    "f": [
     "src/apps/passport/index.js",
     "src/apps/passport/view.jsx"
@@ -16991,12 +17434,6 @@
   },
   "0t66xsdbmnr": {
    "s": "录音",
-   "f": [
-    "src/apps/plaza/view.tsx"
-   ]
-  },
-  "0tyadtb90se": {
-   "s": "接下来",
    "f": [
     "src/apps/plaza/view.tsx"
    ]

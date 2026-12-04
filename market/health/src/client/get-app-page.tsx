@@ -39,8 +39,8 @@ export function GetApp({
     <a key="ios" className="h-get-btn" data-mine={os === "ios"} href={IOS_URL} target="_blank" rel="noopener">
       <Download aria-hidden="true" />
       <span>
-        <b>{t("iPhone 下载")}</b>
-        <small>{t("先装 TestFlight，再点这里安装")}</small>
+        <b>{t("Download for iPhone")}</b>
+        <small>{t("Install TestFlight first, then tap here")}</small>
       </span>
     </a>
   );
@@ -58,8 +58,8 @@ export function GetApp({
     >
       <Download aria-hidden="true" />
       <span>
-        <b>{t("Android 下载")}</b>
-        <small>{finding ? t("正在找安装包…") : t("下载安装包（APK）")}</small>
+        <b>{t("Download for Android")}</b>
+        <small>{finding ? t("Finding the installer…") : t("Download the installer (APK)")}</small>
       </span>
     </a>
   );
@@ -69,11 +69,11 @@ export function GetApp({
         <div className="h-get-in">
           <div className="h-get-text">
             <p className="h-get-brand">PhysiMind</p>
-            <h1>{t("用 App 扫码检测")}</h1>
+            <h1>{t("Scan with the app to start a test")}</h1>
             <p className="h-get-sub">
-              {t("装好 App 后，点首页右上角的")}
-              <ScanLine aria-label={t("扫码")} className="h-get-inline" />
-              {t("，扫设备上的二维码。")}
+              {t("Once the app is installed, tap")}
+              <ScanLine aria-label={t("Scan")} className="h-get-inline" />
+              {t(" at the top right of its home screen and scan the QR code on the device.")}
             </p>
             <div className="h-get-btns">{os === "android" ? [droid, ios] : [ios, droid]}</div>
             {web ? (
@@ -85,11 +85,11 @@ export function GetApp({
                     if (quiet) stay();
                   }}
                 >
-                  {t("继续用网页版")}
+                  {t("Continue on the web")}
                 </a>
                 <label className="h-get-quiet">
                   <input type="checkbox" checked={quiet} onChange={(e) => setQuiet(e.currentTarget.checked)} />
-                  {t("不再提示")}
+                  {t("Don't show this again")}
                 </label>
               </div>
             ) : null}

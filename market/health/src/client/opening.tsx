@@ -26,7 +26,7 @@ export function HealthOpeningFallback({ switcher }: { readonly switcher?: ReactN
             <header className="h-top" data-switch={switched ? "" : undefined}>
               <span className="h-top-sw">
                 {switcher ?? (
-                  <button type="button" className="home" data-home aria-label={t("返回桌面")}>
+                  <button type="button" className="home" data-home aria-label={t("Home")}>
                     <Chevron />
                   </button>
                 )}
@@ -35,8 +35,8 @@ export function HealthOpeningFallback({ switcher }: { readonly switcher?: ReactN
                 <h1 className={switched ? "visually-hidden" : undefined}>{t("PhysiMind")}</h1>
               </div>
             </header>
-            <div className="h-hold" role="status" aria-label={t("正在打开…")}>
-              <p className="h-hold-t">{t("正在打开…")}</p>
+            <div className="h-hold" role="status" aria-label={t("Opening…")}>
+              <p className="h-hold-t">{t("Opening…")}</p>
               <div className="h-skel" aria-hidden="true">
                 <span />
                 <span />
@@ -55,8 +55,8 @@ export function HealthLoadFailed({ onRetry }: { readonly onRetry: () => void }):
     <div className="ui-root v02">
       <div className="frame health">
         <div className="h-gate">
-          <p className="h-note">{t("打开失败，请检查网络后重试")}</p>
-          <Button onClick={onRetry}>{t("重试")}</Button>
+          <p className="h-note">{t("Couldn’t open. Check your connection and try again.")}</p>
+          <Button onClick={onRetry}>{t("Try Again")}</Button>
         </div>
       </div>
     </div>

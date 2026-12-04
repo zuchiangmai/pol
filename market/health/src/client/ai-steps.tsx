@@ -23,26 +23,26 @@ const groupOf = (id: string): Group =>
 function groupName(g: Group): string {
   switch (g) {
     case "gateway":
-      return t("网关");
+      return t("Gateway");
     case "nodes":
-      return t("节点");
+      return t("Nodes");
     case "wire":
-      return t("加密");
+      return t("Encryption");
     default:
-      return t("回执");
+      return t("Receipt");
   }
 }
 
 function groupDoing(g: Group): string {
   switch (g) {
     case "gateway":
-      return t("正在核验网关的可信硬件");
+      return t("Verifying the gateway's trusted hardware");
     case "nodes":
-      return t("正在核验模型节点");
+      return t("Verifying the model nodes");
     case "wire":
-      return t("正在加密传输");
+      return t("Sending and receiving, encrypted");
     default:
-      return t("正在核对签名回执");
+      return t("Checking the signed receipt");
   }
 }
 
@@ -62,21 +62,21 @@ function groupTech(g: Group): string {
 function stageLabel(s: StepRow): string {
   switch (s.id) {
     case "attest":
-      return t("获取网关的硬件证明");
+      return t("Fetch the gateway's hardware attestation");
     case "custody":
-      return t("核对网关密钥的托管和链上授权");
+      return t("Check the gateway key's custody and on-chain authorization");
     case "cached":
-      return t("沿用本设备 {time} 完成的验证", { time: s.detail ? new Date(s.detail).toLocaleTimeString() : "" });
+      return t("Reuse the verification this device completed at {time}", { time: s.detail ? new Date(s.detail).toLocaleTimeString() : "" });
     case "nodes":
-      return t("固定全部通过验证的模型节点");
+      return t("Pin the model nodes that pass every check");
     case "seal":
-      return t("用网关已验证的公钥在本机加密请求");
+      return t("Encrypt the request on this device with the gateway's verified public key");
     case "send":
-      return t("只发给已固定的节点");
+      return t("Send only to the pinned nodes");
     case "stream":
-      return t("接收回答并逐段解密");
+      return t("Receive the answer and decrypt it piece by piece");
     case "receipt":
-      return t("取回网关签名的回执并逐项核对");
+      return t("Fetch the gateway-signed receipt and check it item by item");
     default:
       return checkLabel(s.id);
   }
@@ -127,12 +127,12 @@ function CheckRow({ s }: { s: StepRow }) {
     <li data-s={s.status}>
       <Icon status={s.status} />
       <span
-        title={[stageLabel(s), n ? t("{pass}/{all} 个节点", n) : "", s.detail && s.id !== "cached" && !n ? s.detail : ""]
+        title={[stageLabel(s), n ? t("{pass}/{all} nodes", n) : "", s.detail && s.id !== "cached" && !n ? s.detail : ""]
           .filter(Boolean)
           .join(" ")}
       >
         {stageLabel(s)}
-        {n ? <small>{t("{pass}/{all} 个节点", n)}</small> : null}
+        {n ? <small>{t("{pass}/{all} nodes", n)}</small> : null}
         {s.detail && s.id !== "cached" && !n ? <code>{s.detail}</code> : null}
       </span>
     </li>
@@ -154,7 +154,7 @@ function StepLog({ steps, stopped }: { steps: readonly StepRow[]; stopped: boole
       ref={box}
       className="h-seal-list h-seal-log"
       data-stopped={stopped ? "" : undefined}
-      aria-label={t("验证日志")}
+      aria-label={t("Verification log")}
       onScroll={(e) => {
         const el = e.currentTarget;
         stuck.current = el.scrollHeight - el.scrollTop - el.clientHeight < STUCK_PX;
@@ -193,14 +193,14 @@ export function AiSteps({ steps, started, folded = false }: { steps: readonly St
   const secs = (Math.max(0, (ended ?? now) - started) / 1000).toFixed(1);
   const rows = (g: Group) => steps.filter((s) => groupOf(s.id) === g);
   const current = [...GROUPS].reverse().find((g) => rows(g).length) ?? "gateway";
-  const title = failed ? t("验证未通过，已停止") : running ? groupDoing(current) : t("已通过 {n} 项验证", { n: passed });
+  const title = failed ? t("Verification failed, stopped") : running ? groupDoing(current) : t("{n} checks passed", { n: passed });
   const head = (
     <>
       <span className="h-seal-mark" data-s={failed ? "fail" : running ? "run" : "pass"}>
         {failed ? <ShieldX aria-hidden="true" /> : <ShieldCheck aria-hidden="true" />}
       </span>
       <span className="h-seal-t">{title}</span>
-      <span className="h-seal-time">{t("{secs} 秒", { secs })}</span>
+      <span className="h-seal-time">{t("{secs} s", { secs })}</span>
     </>
   );
   const all = (
@@ -229,7 +229,7 @@ export function AiSteps({ steps, started, folded = false }: { steps: readonly St
       </details>
     );
   return (
-    <section className="h-seal" aria-label={t("验证过程")} aria-live="polite" aria-busy={running}>
+    <section className="h-seal" aria-label={t("Verification")} aria-live="polite" aria-busy={running}>
       <p className="h-seal-h">{head}</p>
       <ol className="h-seal-bar">
         {GROUPS.map((g) => {

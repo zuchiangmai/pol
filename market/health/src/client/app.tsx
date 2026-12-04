@@ -193,7 +193,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
     return watchTests(deps, (n) => {
       setFresh((m) => m + n);
       refresh();
-      shell.toast(t("收到新的检测结果，已存入本机"));
+      shell.toast(t("New test result received and saved on this device"));
     });
   }, [ready, onSecaPage, deps, refresh, shell]);
   const onWhoopPage = sub === "whoop";
@@ -257,14 +257,14 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
           onRetry={retryNow}
           trying={trying}
           detail={dbDetail}
-          {...(at ? { title: at === "chat" ? t("AI 健康助理") : t("更多") } : { back: onWhoopPage ? leaveWhoop : up })}
+          {...(at ? { title: at === "chat" ? t("AI health assistant") : t("More") } : { back: onWhoopPage ? leaveWhoop : up })}
         />
       );
   } else if ((device || secaDevice) && !ready)
     page = (
       <div className="h-page">
         <TopBar title={t("PhysiMind")} back="page" onBack={up} />
-        <p className="h-note">{t("正在打开…")}</p>
+        <p className="h-note">{t("Opening…")}</p>
       </div>
     );
   else if (onWhoopPage) page = <WhoopReturn deps={deps} ready={ready} done={whoopDone} back={toMore} />;

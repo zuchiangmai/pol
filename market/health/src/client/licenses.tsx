@@ -122,10 +122,10 @@ const TEXTS: [License, string][] = [
 export function Licenses({ back }: { back: () => void }) {
   return (
     <div className="h-page h-lic">
-      <TopBar title={t("开源许可")} back="page" onBack={back} />
-      <p className="h-help">{t("PhysiMind 使用了以下开源组件和数据，感谢它们的作者")}</p>
+      <TopBar title={t("Open Source Licenses")} back="page" onBack={back} />
+      <p className="h-help">{t("PhysiMind uses the following open source components and data. Thanks to their authors.")}</p>
 
-      <ul className="h-rows h-lic-list" aria-label={t("组件")}>
+      <ul className="h-rows h-lic-list" aria-label={t("Components")}>
         {ITEMS.map((it) => (
           <li key={it.name}>
             <div className="h-lic-row">
@@ -146,7 +146,7 @@ export function Licenses({ back }: { back: () => void }) {
       <h3 className="h-sect">LOINC</h3>
       <p className="h-lic-notice">{LOINC_NOTICE}</p>
 
-      <h3 className="h-sect">{t("许可证全文")}</h3>
+      <h3 className="h-sect">{t("Full License Texts")}</h3>
       <div className="h-lic-texts">
         {TEXTS.map(([name, text]) => (
           <details key={name}>

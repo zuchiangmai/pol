@@ -17,15 +17,15 @@ function figures(r: BikeRide): [string, string, string][] {
   const v = r.values;
   const km = v["x:bike/distance"];
   return [
-    [t("时长"), clockOf(r.end_ms - r.start_ms), ""],
-    [t("平均功率"), num(v["x:bike/power_avg"], 1), "W"],
-    [t("最大功率"), num(v["x:bike/power_max"]), "W"],
-    [t("标准化功率（NP）"), num(r.np), "W"],
-    [t("平均踏频"), num(v["x:bike/cadence_avg"], 1), t("转/分")],
-    [t("平均心率"), num(v["x:bike/hr_avg"], 1), t("次/分")],
-    [t("最高心率"), num(v["x:bike/hr_max"]), t("次/分")],
-    [t("距离"), km === null || km === undefined ? "–" : fmt.number(km / 1000, { maximumFractionDigits: 2 }), "km"],
-    [t("做功"), num(v["x:bike/work"], 2), "kJ"],
+    [t("Duration"), clockOf(r.end_ms - r.start_ms), ""],
+    [t("Average power"), num(v["x:bike/power_avg"], 1), "W"],
+    [t("Max power"), num(v["x:bike/power_max"]), "W"],
+    [t("Normalized power (NP)"), num(r.np), "W"],
+    [t("Average cadence"), num(v["x:bike/cadence_avg"], 1), t("rpm")],
+    [t("Average heart rate"), num(v["x:bike/hr_avg"], 1), t("/min")],
+    [t("Max heart rate"), num(v["x:bike/hr_max"]), t("/min")],
+    [t("Distance"), km === null || km === undefined ? "–" : fmt.number(km / 1000, { maximumFractionDigits: 2 }), "km"],
+    [t("Work"), num(v["x:bike/work"], 2), "kJ"],
   ];
 }
 
@@ -49,7 +49,7 @@ function Curve({ label, unit, points, ride }: { label: string; unit: string; poi
   if (!lines.length) return null;
   const vs = points.map(([, v]) => v);
   return (
-    <figure className="h-bike-curve" aria-label={t("{name}曲线", { name: label })}>
+    <figure className="h-bike-curve" aria-label={t("{name} curve", { name: label })}>
       <figcaption>
         <span>{label}</span>
         <span>
@@ -99,28 +99,28 @@ export function BikeReport({
   return (
     <div className="h-page h-seca h-bike">
       <TopBar
-        title={t("功率自行车")}
+        title={t("Power Bike")}
         sub={cur ? when(cur.start_ms) : undefined}
         back="page"
         onBack={back}
         right={
           list.length ? (
             <Button variant={open ? "secondary" : "ghost"} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-              <History /> {t("历史")}
+              <History /> {t("History")}
             </Button>
           ) : null
         }
       />
-      {rides === null ? <p className="h-note">{t("正在打开…")}</p> : null}
+      {rides === null ? <p className="h-note">{t("Opening…")}</p> : null}
       {rides && !list.length ? (
         <div className="h-notice">
-          <p className="h-notice-t">{t("暂无骑行记录")}</p>
-          <p className="h-note">{t("在检测室骑过功率自行车以后，记录会显示在这里")}</p>
+          <p className="h-notice-t">{t("No rides yet")}</p>
+          <p className="h-note">{t("Rides on the testing room’s power bike show up here.")}</p>
         </div>
       ) : null}
       {open && list.length ? (
-        <section className="h-sec-hist" aria-label={t("骑行记录")}>
-          <p className="h-note">{t("{n, number} 次骑行", { n: list.length })}</p>
+        <section className="h-sec-hist" aria-label={t("Rides")}>
+          <p className="h-note">{t("{n, plural, one {# ride} other {# rides}}", { n: list.length })}</p>
           <ul>
             {list.map((r, n) => (
               <li key={`${r.source_id}|${r.start_ms}`}>
@@ -129,7 +129,7 @@ export function BikeReport({
                   <span className="h-note">
                     {clockOf(r.end_ms - r.start_ms)} · {num(r.values["x:bike/power_avg"], 1)} W
                   </span>
-                  {n === 0 ? <span className="h-tag">{t("最新")}</span> : null}
+                  {n === 0 ? <span className="h-tag">{t("Latest")}</span> : null}
                   {n === at ? <Check /> : null}
                 </Button>
               </li>
@@ -151,8 +151,8 @@ export function BikeReport({
           </dl>
           {curves ? (
             <>
-              <Curve label={t("功率")} unit="W" points={curves.power} ride={cur} />
-              <Curve label={t("心率")} unit={t("次/分")} points={curves.hr} ride={cur} />
+              <Curve label={t("Power")} unit="W" points={curves.power} ride={cur} />
+              <Curve label={t("Heart rate")} unit={t("/min")} points={curves.hr} ride={cur} />
             </>
           ) : null}
         </section>
@@ -165,14 +165,14 @@ export function BikeReportRow({ ride, go }: { ride: BikeRide; go: (path: string)
   return (
     <button type="button" className="h-report" onClick={() => go("health/bike")}>
       <span className="h-report-t">
-        <b>{t("骑行记录")}</b>
+        <b>{t("Rides")}</b>
         <small>
           {fmt.date(ride.start_ms, "short")} · {clockOf(ride.end_ms - ride.start_ms)}
         </small>
       </span>
       <span className="h-report-v">
         <span>
-          <small>{t("平均功率")}</small>
+          <small>{t("Average power")}</small>
           <b>{num(ride.values["x:bike/power_avg"], 1)} W</b>
         </span>
         <span>

@@ -40,33 +40,35 @@ export function InAppGate({
             </svg>
           </div>
         ) : null}
-        <h1>{t("请在浏览器中打开")}</h1>
-        <p className="h-help">{t("健康数据只保存在打开它的浏览器里，在这里打开会另存一份")}</p>
+        <h1>{t("Open this page in a browser.")}</h1>
+        <p className="h-help">{t("Health data is stored only in the browser that opens it. Opening it here keeps a separate copy.")}</p>
         {!framed && env.menu ? (
           <p className="h-gate-step">
-            {env.os === "ios" ? t("点右上角 ···，选择「在 Safari 中打开」") : t("点右上角 ···，选择「在浏览器打开」")}
+            {env.os === "ios"
+              ? t("Select ··· in the top-right corner and choose “Open in Safari”.")
+              : t("Select ··· in the top-right corner and choose “Open in Browser”.")}
           </p>
         ) : null}
         <div className="h-gate-act">
           {framed ? (
             <a className="h-gate-open" href={urls.copy} target="_blank" rel="noopener noreferrer">
-              {tOs("用浏览器打开")}
+              {tOs("Open in Browser")}
             </a>
           ) : jump ? (
             <Button variant="primary" onClick={() => leave(env.os === "android" ? urls.android : urls.ios)}>
-              {env.os === "android" ? t("用 Chrome 打开") : t("用 Safari 打开")}
+              {env.os === "android" ? t("Open in Chrome") : t("Open in Safari")}
             </Button>
           ) : null}
           <Button variant={framed || jump || env.menu ? "secondary" : "primary"} onClick={() => void copy(urls.copy).then(setCopied)}>
-            {t("复制链接")}
+            {t("Copy Link")}
           </Button>
         </div>
         {!framed && env.app === null ? (
           <Button variant="ghost" onClick={() => leave(urls.page)}>
-            {t("仍在此打开")}
+            {t("Open Here Anyway")}
           </Button>
         ) : null}
-        {copied === true ? <p className="h-ok">{t("已复制，请粘贴到手机浏览器打开")}</p> : null}
+        {copied === true ? <p className="h-ok">{t("Copied. Paste it into your phone’s browser.")}</p> : null}
         {copied === false ? <p className="h-m h-gate-url">{urls.copy}</p> : null}
       </div>
     </div>

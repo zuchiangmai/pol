@@ -15,15 +15,15 @@ const WEIGHT = "loinc:29463-7";
 
 export const ethnicityLabel = (e: Ethnicity): string =>
   ({
-    Asian: t("亚洲人"),
-    Caucasian: t("白种人"),
-    AfroAmerican: t("非裔"),
-    Hispanic: t("拉丁裔"),
-    Japanese: t("日本人"),
-    Other: t("其他"),
+    Asian: t("Asian"),
+    Caucasian: t("Caucasian"),
+    AfroAmerican: t("African American"),
+    Hispanic: t("Hispanic"),
+    Japanese: t("Japanese"),
+    Other: t("Other"),
   })[e];
 
-const sexLabel = (g: Profile["gender"]) => (g === "Male" ? t("男") : g === "Female" ? t("女") : null);
+const sexLabel = (g: Profile["gender"]) => (g === "Male" ? t("Male") : g === "Female" ? t("Female") : null);
 const birthLabel = (b: string) =>
   new Intl.DateTimeFormat(locale(), { year: "numeric", month: "long", timeZone: "UTC" }).format(
     Date.UTC(Number(b.slice(0, 4)), Number(b.slice(5, 7)) - 1, 1),
@@ -70,7 +70,7 @@ export function AboutRow({ deps }: { deps: Deps }) {
   const [f] = useProfileFacts(deps);
   const parts = f
     ? [
-        f.p.birth ? t("{n, number} 岁", { n: ageOf(f.p.birth, deps.now()) }) : null,
+        f.p.birth ? t("{n, plural, one {# year} other {# years}} old", { n: ageOf(f.p.birth, deps.now()) }) : null,
         sexLabel(f.p.gender),
         f.height !== null ? cm(f.height) : null,
       ].filter((x): x is string => !!x)
@@ -78,8 +78,8 @@ export function AboutRow({ deps }: { deps: Deps }) {
   return (
     <RowButton
       icon={<UserRound />}
-      label={t("个人资料")}
-      value={f ? (parts.length ? parts.join(" · ") : t("未填写")) : null}
+      label={t("Personal Details")}
+      value={f ? (parts.length ? parts.join(" · ") : t("Not entered")) : null}
       onClick={() => deps.shell.go("health/profile")}
     />
   );
@@ -114,49 +114,51 @@ export function ProfilePage({ deps, back, changed }: { deps: Deps; back: () => v
       await deps.profile.set(patch);
       await done();
     } catch {
-      setErr(t("保存失败，请检查填写的内容"));
+      setErr(t("Couldn’t save. Check what you entered."));
     }
   };
   const saveMeasure = async (metric: string, unit: string, min: number, max: number) => {
     const v = Number(num);
-    if (!num.trim() || !Number.isFinite(v) || v < min || v > max) return setErr(t("保存失败，请检查填写的内容"));
+    if (!num.trim() || !Number.isFinite(v) || v < min || v > max) return setErr(t("Couldn’t save. Check what you entered."));
     const now = deps.now();
     try {
       const r = await deps.db.rpc.enterManual({
         entries: [{ metric, value: v, unit, at: { ms: now, tz_min: -new Date(now).getTimezoneOffset() } }],
       });
-      if (Object.keys(r.rejected).length) return setErr(t("保存失败，请检查填写的内容"));
+      if (Object.keys(r.rejected).length) return setErr(t("Couldn’t save. Check what you entered."));
       changed();
       await done();
     } catch {
-      setErr(t("保存失败，请检查填写的内容"));
+      setErr(t("Couldn’t save. Check what you entered."));
     }
   };
 
-  const unset = <span className="h-unset">{t("未设置")}</span>;
+  const unset = <span className="h-unset">{t("Not set")}</span>;
   const future = (y: string, m: string) => {
     const d = new Date(deps.now());
     return Number(y) > d.getFullYear() || (Number(y) === d.getFullYear() && Number(m) > d.getMonth() + 1);
   };
   const rows: { k: Field; label: string; value: ReactNode }[] = f
     ? [
-        { k: "sex", label: t("性别"), value: sexLabel(f.p.gender) ?? unset },
+        { k: "sex", label: t("Sex"), value: sexLabel(f.p.gender) ?? unset },
         {
           k: "birth",
-          label: t("出生年月"),
-          value: f.p.birth ? `${birthLabel(f.p.birth)} · ${t("{n, number} 岁", { n: ageOf(f.p.birth, deps.now()) })}` : unset,
+          label: t("Birth month"),
+          value: f.p.birth
+            ? `${birthLabel(f.p.birth)} · ${t("{n, plural, one {# year} other {# years}} old", { n: ageOf(f.p.birth, deps.now()) })}`
+            : unset,
         },
-        { k: "height", label: t("身高"), value: f.height !== null ? cm(f.height) : unset },
-        { k: "weight", label: t("体重"), value: f.weight !== null ? `${fmt.number(f.weight, { maximumFractionDigits: 1 })} kg` : unset },
+        { k: "height", label: t("Height"), value: f.height !== null ? cm(f.height) : unset },
+        { k: "weight", label: t("Weight"), value: f.weight !== null ? `${fmt.number(f.weight, { maximumFractionDigits: 1 })} kg` : unset },
       ]
     : [];
-  const title = open === "sex" ? t("性别") : open === "birth" ? t("出生年月") : open === "height" ? t("身高") : t("体重");
+  const title = open === "sex" ? t("Sex") : open === "birth" ? t("Birth month") : open === "height" ? t("Height") : t("Weight");
 
   return (
     <div className="h-page">
-      <TopBar title={t("个人档案")} back="page" onBack={back} />
+      <TopBar title={t("Profile")} back="page" onBack={back} />
       <h3 className="h-group-t" id="h-profile-basic">
-        {t("基本信息")}
+        {t("Basic Info")}
       </h3>
       <ul className="h-rows" aria-labelledby="h-profile-basic">
         {rows.map((r) => (
@@ -169,13 +171,15 @@ export function ProfilePage({ deps, back, changed }: { deps: Deps; back: () => v
           </li>
         ))}
       </ul>
-      <p className="h-note">{t("只保存在这台设备上。身高、体重取最新的一次测量，在这里修改会记一条新的")}</p>
+      <p className="h-note">
+        {t("Stored only on this device. Height and weight come from the latest measurement. Changing them here records a new measurement.")}
+      </p>
 
       <Sheet
         open={open !== null}
         onOpenChange={(o) => !o && setOpen(null)}
         title={title}
-        closeLabel={t("关闭")}
+        closeLabel={t("Close")}
         container={host}
         {...(err === undefined ? {} : { error: err })}
         actions={
@@ -186,14 +190,14 @@ export function ProfilePage({ deps, back, changed }: { deps: Deps; back: () => v
               onClick={() =>
                 void (open === "birth"
                   ? future(year, month)
-                    ? setErr(t("出生年月不能晚于本月"))
+                    ? setErr(t("Choose a birth month no later than this month."))
                     : saveProfile({ birth: `${year}-${month.padStart(2, "0")}` })
                   : open === "height"
                     ? saveMeasure(HEIGHT, "cm", 50, 260)
                     : saveMeasure(WEIGHT, "kg", 2, 400))
               }
             >
-              {t("保存")}
+              {t("Save")}
             </Button>
           )
         }
@@ -215,9 +219,9 @@ export function ProfilePage({ deps, back, changed }: { deps: Deps; back: () => v
         {open === "birth" ? (
           <div className="h-birth">
             <label className="h-field">
-              <span>{t("出生年份")}</span>
+              <span>{t("Year of birth")}</span>
               <select value={year} onChange={(e) => setYear(e.target.value)}>
-                <option value="">{t("请选择")}</option>
+                <option value="">{t("Choose")}</option>
                 {Array.from({ length: thisYear - 1900 + 1 }, (_, k) => thisYear - k).map((y) => (
                   <option key={y} value={String(y)}>
                     {y}
@@ -226,9 +230,9 @@ export function ProfilePage({ deps, back, changed }: { deps: Deps; back: () => v
               </select>
             </label>
             <label className="h-field">
-              <span>{t("出生月份")}</span>
+              <span>{t("Month of birth")}</span>
               <select value={month} onChange={(e) => setMonth(e.target.value)}>
-                <option value="">{t("请选择")}</option>
+                <option value="">{t("Choose")}</option>
                 {Array.from({ length: 12 }, (_, k) => k + 1).map((m) => (
                   <option key={m} value={String(m)}>
                     {m}
@@ -239,10 +243,10 @@ export function ProfilePage({ deps, back, changed }: { deps: Deps; back: () => v
           </div>
         ) : null}
         {open === "height" ? (
-          <Input label={t("身高（cm）")} inputMode="decimal" value={num} onChange={(e) => setNum(e.target.value)} />
+          <Input label={t("Height (cm)")} inputMode="decimal" value={num} onChange={(e) => setNum(e.target.value)} />
         ) : null}
         {open === "weight" ? (
-          <Input label={t("体重（kg）")} inputMode="decimal" value={num} onChange={(e) => setNum(e.target.value)} />
+          <Input label={t("Weight (kg)")} inputMode="decimal" value={num} onChange={(e) => setNum(e.target.value)} />
         ) : null}
       </Sheet>
     </div>

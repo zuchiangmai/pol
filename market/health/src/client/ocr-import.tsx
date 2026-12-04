@@ -8,34 +8,36 @@ const t = domain("health");
 const SAID: ReadonlySet<AiFailCode> = new Set(["auth", "quota", "rate", "shared", "network"]);
 
 export const failText = (code: Failure, ai?: AiFailCode): string => {
-  if (code === "ai_failed" && ai && SAID.has(ai)) return t("AI 识别没有完成，报告没有保存：{why}", { why: failLabel(ai) });
+  if (code === "ai_failed" && ai && SAID.has(ai))
+    return t("AI reading didn't finish; the report was not saved: {why}", { why: failLabel(ai) });
   switch (code) {
     case "cancelled":
       return "";
     case "dup":
-      return t("这份化验单已经导入过");
+      return t("This lab report has already been imported.");
     case "too_big":
-      return t("文件太大，上限 40 MB");
+      return t("This file is too large. Files can be up to 40 MB.");
     case "unsupported":
-      return t("只支持图片和 PDF");
+      return t("Only images and PDFs are supported.");
     case "unreadable":
-      return t("无法读取这个文件");
+      return t("This file can’t be read.");
     case "password":
-      return t("此 PDF 设有密码，请移除密码后重新选择");
+      return t("This PDF has a password. Remove the password and choose the file again.");
     case "load":
-      return t("读取组件加载失败，请刷新页面后重试");
+      return t("The file reader couldn’t load. Refresh the page and try again.");
     case "empty":
-      return t("没有识别到检验项目，请重拍，保持画面清晰、平整");
+      return t("No test items found. Retake the photo with the page flat and in focus.");
     case "unconfigured":
-      return t("识别化验单需要先设置隐私 AI");
+      return t("Reading reports needs private AI set up first");
     case "save":
-      return t("保存失败");
+      return t("Couldn’t save.");
     case "ai_failed":
-      return t("AI 识别没有完成，报告没有保存");
+      return t("AI reading didn't finish; the report was not saved");
     default:
-      return t("识别失败，请重试");
+      return t("Couldn’t read the file. Try again.");
   }
 };
 
 /** Why the model could not name a saved report's rows, which then wait for the person on the review page. */
-export const unnamedText = (ai: AiFailCode): string => t("AI 没能对应指标，请在核对页手动确认：{why}", { why: failLabel(ai) });
+export const unnamedText = (ai: AiFailCode): string =>
+  t("AI couldn't match the results to indicators; confirm them on the review page: {why}", { why: failLabel(ai) });

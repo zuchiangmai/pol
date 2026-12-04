@@ -675,16 +675,8 @@
       "en": "Remove"
     },
     {
-      "s": "打开",
-      "en": "Open"
-    },
-    {
       "s": "复制",
       "en": "Copy"
-    },
-    {
-      "s": "复制失败，请手动复制",
-      "en": "Couldn’t copy automatically. Please copy manually."
     },
     {
       "s": "协调者",
@@ -3514,20 +3506,8 @@
   ],
   "health": [
     {
-      "s": "搜索指标名称或编号",
-      "en": "Search by metric name or code"
-    },
-    {
-      "s": "指标编号",
-      "en": "Metric code"
-    },
-    {
       "s": "删除",
       "en": "Delete"
-    },
-    {
-      "s": "删除这条记录？",
-      "en": "Delete this record?"
     },
     {
       "s": "删除后无法恢复",
@@ -3538,1261 +3518,49 @@
       "en": "Deleted"
     },
     {
-      "s": "删除失败",
-      "en": "Couldn’t delete."
-    },
-    {
       "s": "记录健康数据，导入 Apple 健康，加密存于本机",
       "ctx": "manifest.about",
       "en": "Record health data and import Apple Health, encrypted on this device"
-    },
-    {
-      "s": "确定删除？",
-      "en": "Delete this data?"
-    },
-    {
-      "s": "删除后无法恢复。之前导出的备份里仍有这些数据",
-      "en": "This can’t be undone. Backups exported earlier still contain this data."
-    },
-    {
-      "s": "确定删除",
-      "en": "Delete"
-    },
-    {
-      "s": "{n, number} 次",
-      "en": "{n, plural, one {# time} other {# times}}"
-    },
-    {
-      "s": "{n, number} 项",
-      "en": "{n, plural, one {# metric} other {# metrics}}"
-    },
-    {
-      "s": "WHOOP 每次同步会重新获取最近几天的数据，只能全部删除",
-      "en": "Each WHOOP sync fetches the last few days again, so WHOOP data can only be deleted all at once."
-    },
-    {
-      "s": "删除全部并断开",
-      "en": "Delete All and Disconnect"
-    },
-    {
-      "s": "删除全部",
-      "en": "Delete All"
-    },
-    {
-      "s": "删除这一次",
-      "en": "Delete This Batch"
-    },
-    {
-      "s": "共 {n, number} 条",
-      "en": "{n, plural, one {# record} other {# records}}"
-    },
-    {
-      "s": "只显示最新的 {n, number} 条",
-      "en": "Showing the newest {n, number}"
-    },
-    {
-      "s": "删除这一次的数据？",
-      "en": "Delete this batch of data?"
-    },
-    {
-      "s": "将删除 {n, number} 条数据",
-      "en": "{n, plural, one {# record} other {# records}} will be deleted."
-    },
-    {
-      "s": "删除「{name}」的全部数据？",
-      "en": "Delete all data from {name}?"
-    },
-    {
-      "s": "将删除 {n, number} 次同步的数据，并断开 WHOOP",
-      "en": "Data from {n, plural, one {# sync} other {# syncs}} will be deleted, and WHOOP disconnected."
-    },
-    {
-      "s": "将删除 {n, number} 次添加的数据",
-      "en": "Data from {n, plural, one {# batch} other {# batches}} will be deleted."
-    },
-    {
-      "s": "查看与删除",
-      "en": "View and Delete"
-    },
-    {
-      "s": "管理数据",
-      "en": "Manage Data"
-    },
-    {
-      "s": "在此管理您已添加的数据",
-      "en": "Manage the data you’ve added."
-    },
-    {
-      "s": "已同步 {at}",
-      "en": "Synced {at}"
-    },
-    {
-      "s": "已导入 {at}",
-      "en": "Imported {at}"
-    },
-    {
-      "s": "未导入",
-      "en": "Not imported"
-    },
-    {
-      "s": "正在请求…",
-      "en": "Requesting…"
-    },
-    {
-      "s": "在这里使用",
-      "en": "Use Here"
-    },
-    {
-      "s": "同一时间只能在一个标签页中使用 PhysiMind。点「在这里使用」，另一个标签页会让出",
-      "en": "PhysiMind can be used in only one tab at a time. Choose Use Here, and the other tab will release it."
-    },
-    {
-      "s": "另一个标签页正在处理数据，处理完会让出，这里随后自动继续",
-      "en": "Another tab is working on your data. When it finishes, it releases Health, and this tab continues automatically."
-    },
-    {
-      "s": "已在另一个标签页继续使用",
-      "en": "Now in use in another tab"
-    },
-    {
-      "s": "要在这里继续，点「在这里使用」",
-      "en": "To continue here, choose Use Here."
-    },
-    {
-      "s": "一致，连接",
-      "en": "They match, connect"
-    },
-    {
-      "s": "其他设备",
-      "en": "Other Devices"
-    },
-    {
-      "s": "在新设备上打开 PhysiMind → 更多 → 连接其他设备 → 出示连接码；也可以粘贴连接码",
-      "en": "On the new device, open PhysiMind → More → Connect Another Device → Show Connection Code. You can also paste the code."
-    },
-    {
-      "s": "在之前的设备上打开 PhysiMind → 更多 → 连接其他设备 → 扫描连接码，扫这个码。扫不了时，复制下面的连接码，到那台设备上粘贴",
-      "en": "On your earlier device, open PhysiMind → More → Connect Another Device → Scan Connection Code, then scan this code. If it can’t scan, copy the connection code below and paste it on that device."
     },
     {
       "s": "完成",
       "en": "Done"
     },
     {
-      "s": "已连接，两台设备现在用同一个身份码",
-      "en": "Connected. Both devices now use the same identity code."
-    },
-    {
-      "s": "扫描新设备的连接码",
-      "en": "Scan the new device’s connection code"
-    },
-    {
-      "s": "连接一台新设备。连接完成后，数据可以在同一个网络里用「局域网同步」互传，或用「备份与换设备」同步。",
-      "en": "Connect a new device. After it’s connected, data can move between the devices with Local Network Sync on the same network, or with Backup and Switching Devices."
-    },
-    {
-      "s": "换手机时，在新手机上打开 PhysiMind → 更多 → 连接其他设备 → 出示连接码，再用旧手机扫，新手机就会用同一个身份码",
-      "en": "When you switch phones, open PhysiMind → More → Connect Another Device → Show Connection Code on the new phone, then scan it with the old phone. The new phone then uses the same identity code."
-    },
-    {
-      "s": "收到的内容无效，请重新开始",
-      "en": "What was received isn’t valid. Start again."
-    },
-    {
-      "s": "核对码",
-      "en": "Verification code"
-    },
-    {
-      "s": "正在准备…",
-      "en": "Preparing…"
-    },
-    {
-      "s": "正在发送…",
-      "en": "Sending…"
-    },
-    {
-      "s": "正在等待另一台设备…",
-      "en": "Waiting for the other device…"
-    },
-    {
-      "s": "等待超时，请重新开始",
-      "en": "Timed out. Start again."
-    },
-    {
-      "s": "请先登录你的身份",
-      "en": "Sign in first."
-    },
-    {
-      "s": "在新设备上核对这组数字，一致就在新设备上确认",
-      "en": "Check these digits on the new device. If they match, confirm on the new device."
-    },
-    {
-      "s": "请确认和另一台设备上显示的一致。不一致就取消，可能有人抢先扫了你的码",
-      "en": "Make sure this matches what the other device shows. If it doesn’t, cancel. Someone may have scanned your code first."
-    },
-    {
-      "s": "这不是 PhysiMind 的连接码",
-      "en": "This isn’t a PhysiMind connection code."
-    },
-    {
-      "s": "显示这个码的设备会用上你的 PhysiMind 身份。只在那是你自己的设备时继续",
-      "en": "The device showing this code will use your PhysiMind identity. Continue only if it’s your own device"
-    },
-    {
-      "s": "这台设备的身份码会换成另一台的，还没收到的结果会收不到",
-      "en": "This device’s identity code will change to the other device’s. Results this device hasn’t received yet won’t arrive."
-    },
-    {
-      "s": "用你之前的设备扫码连接这台新设备。连接完成后，数据可以在同一个网络里用「局域网同步」互传，或用「备份与换设备」同步。",
-      "en": "Scan this code with your earlier device to connect this new device. After it’s connected, data can move between the devices with Local Network Sync on the same network, or with Backup and Switching Devices."
-    },
-    {
-      "s": "连接失败，请重新开始",
-      "en": "Couldn’t connect. Start again."
-    },
-    {
-      "s": "出示连接码",
-      "en": "Show Connection Code"
-    },
-    {
-      "s": "连接其他设备",
-      "en": "Connect Another Device"
-    },
-    {
-      "s": "连接码",
-      "en": "Connection code"
-    },
-    {
-      "s": "重新开始",
-      "en": "Start Again"
-    },
-    {
-      "s": "连接记录",
-      "en": "Connection Records"
-    },
-    {
-      "s": "由这台交出",
-      "en": "Handed over from this device"
-    },
-    {
-      "s": "从另一台接收",
-      "en": "Received from another device"
-    },
-    {
-      "s": "核对码 {code}",
-      "en": "Verification code {code}"
-    },
-    {
-      "s": "对方是否确认，这台无法知道",
-      "en": "This device can’t tell whether the other device confirmed."
-    },
-    {
-      "s": "这台设备",
-      "en": "This device"
-    },
-    {
       "s": "本机",
       "en": "This device"
-    },
-    {
-      "s": "这台设备上没有连接记录",
-      "en": "No connection records on this device"
-    },
-    {
-      "s": "读不出连接记录",
-      "en": "Couldn’t read the connection records."
     },
     {
       "s": "已关闭",
       "en": "Off"
     },
     {
-      "s": "已暂停",
-      "en": "Paused"
-    },
-    {
-      "s": "局域网同步",
-      "en": "Local Network Sync"
-    },
-    {
-      "s": "正在连接",
-      "en": "Connecting…"
-    },
-    {
-      "s": "正在同步 {done}/{all}",
-      "en": "Syncing {done} of {all}…"
-    },
-    {
-      "s": "正在同步",
-      "en": "Syncing…"
-    },
-    {
-      "s": "已是最新",
-      "en": "Up to date"
-    },
-    {
-      "s": "部分同步：{n} 项暂时没能合并",
-      "en": "Partly synced: {n} items couldn’t be merged yet"
-    },
-    {
-      "s": "部分同步",
-      "en": "Partly synced"
-    },
-    {
-      "s": "等你确认",
-      "en": "Waiting for your confirmation"
-    },
-    {
-      "s": "连不上",
-      "en": "Can’t connect"
-    },
-    {
-      "s": "没有同步",
-      "en": "Not synced"
-    },
-    {
-      "s": "中断了（{code}）",
-      "en": "Stopped ({code})"
-    },
-    {
-      "s": "另一台设备",
-      "en": "Another device"
-    },
-    {
-      "s": "上次同步 {when}",
-      "en": "Last synced {when}"
-    },
-    {
-      "s": "第一次和这台设备同步：两台的数据会合在一起，以后每次在同一个网络里都会自动同步。",
-      "en": "First sync with this device: the data on both devices will be combined. After that, they sync automatically whenever they’re on the same network."
-    },
-    {
       "s": "同步",
       "en": "Sync"
-    },
-    {
-      "s": "这次不要",
-      "en": "Not This Time"
-    },
-    {
-      "s": "对方删除了 {imports} 次导入，共 {rows} 条数据。同步后这台也会删除。",
-      "en": "The other device deleted {imports} imports, {rows} records in all. Syncing deletes them on this device too."
-    },
-    {
-      "s": "一起删除",
-      "en": "Delete Here Too"
-    },
-    {
-      "s": "暂不同步",
-      "en": "Don’t Sync for Now"
-    },
-    {
-      "s": "这台设备还没有 PhysiMind 身份。在「更多 → 连接其他设备」里连接你之前的设备后就能同步",
-      "en": "This device doesn’t have a PhysiMind identity yet. To sync, connect your earlier device in More → Connect Another Device."
-    },
-    {
-      "s": "另一个标签页在同步",
-      "en": "Another tab is syncing"
-    },
-    {
-      "s": "在这个网络上同步",
-      "en": "Sync on this network"
-    },
-    {
-      "s": "同步已暂停：上次另一台设备删除了很多数据，你选了暂不同步。",
-      "en": "Sync is paused. Last time, another device deleted a lot of data, and you chose not to sync for now."
-    },
-    {
-      "s": "继续同步",
-      "en": "Resume Syncing"
-    },
-    {
-      "s": "这台设备的时钟和其他设备差了两分钟以上，同步连不上。请校准时间。",
-      "en": "This device’s clock is more than 2 minutes off from your other devices, so sync can’t connect. Set the correct time."
-    },
-    {
-      "s": "同一个网络里还没有找到你的其他设备",
-      "en": "No other devices found on this network yet"
-    },
-    {
-      "s": "已经连接过的设备在同一个局域网内打开 PhysiMind 后会自动同步数据。",
-      "en": "Connected devices sync automatically when PhysiMind is open on the same local network."
-    },
-    {
-      "s": "扫描连接码",
-      "en": "Scan Connection Code"
-    },
-    {
-      "s": "这台是新设备",
-      "en": "This Is a New Device"
-    },
-    {
-      "s": "这台已在使用",
-      "en": "This Device Is Already in Use"
-    },
-    {
-      "s": "不同设备之间可以在局域网内同步数据",
-      "en": "Your devices can sync data with each other on the same local network."
-    },
-    {
-      "s": "从其他设备中拉取数据",
-      "en": "Get data from another device."
-    },
-    {
-      "s": "向其他设备发送数据",
-      "en": "Send data to another device."
-    },
-    {
-      "s": "这台设备还没有可以发送的 PhysiMind 身份。请选「出示连接码」，用之前的设备来扫",
-      "en": "This device doesn’t have a PhysiMind identity to send yet. Choose Show Connection Code and scan it with your earlier device."
-    },
-    {
-      "s": "{os} 版 Health",
-      "en": "Health for {os}"
-    },
-    {
-      "s": "网页版 · {browser}",
-      "en": "Health for Web · {browser}"
-    },
-    {
-      "s": "网页版",
-      "en": "Health for Web"
-    },
-    {
-      "s": "设备正在使用中，请稍后再试",
-      "en": "The device is in use. Try again later."
-    },
-    {
-      "s": "设备暂时不能用，请找工作人员",
-      "en": "The device isn’t available right now. Ask a staff member."
-    },
-    {
-      "s": "连不上服务器，请检查网络",
-      "en": "Can’t reach the server. Check your connection."
-    },
-    {
-      "s": "出了点问题，请重试",
-      "en": "Something went wrong. Try again."
-    },
-    {
-      "s": "VALD ForceDecks 自助检测",
-      "en": "VALD ForceDecks Self-Service Test"
-    },
-    {
-      "s": "检测需要你的出生年月和性别",
-      "en": "The test needs your birth month and sex."
-    },
-    {
-      "s": "VALD 的云端会收到你的出生年月（记为当月 1 日）、性别和一个随机编号，不含姓名。检测时屏幕上显示的名字是建档时间加 4 位随机字符，例如 20261124200002 K7Q2。",
-      "en": "VALD’s cloud receives your birth month (as the 1st of that month), your sex and a random number, but not your name. During the test, the screen shows a name made of the time the profile was created and 4 random characters, like 20261124200002 K7Q2."
-    },
-    {
-      "s": "下一步",
-      "en": "Next"
-    },
-    {
-      "s": "正在设备上建档，大约半分钟…",
-      "en": "Creating your profile on the device… This takes about 30 seconds."
-    },
-    {
-      "s": "建档没有完成，请重试",
-      "en": "The profile wasn’t created. Try again."
-    },
-    {
-      "s": "检测已结束",
-      "en": "The test has ended."
-    },
-    {
-      "s": "可以开始检测了",
-      "en": "You can start the test now."
-    },
-    {
-      "s": "正在打开检测页面…",
-      "en": "Opening the test screen…"
-    },
-    {
-      "s": "请在设备屏幕上操作",
-      "en": "Use the device’s screen."
-    },
-    {
-      "s": "先不要站上 VALD ForceDecks，点 Zero Platforms",
-      "en": "Stay off VALD ForceDecks and select Zero Platforms."
-    },
-    {
-      "s": "站到 VALD ForceDecks 上，保持不动",
-      "en": "Step onto VALD ForceDecks and stand still."
-    },
-    {
-      "s": "点 Start Recording，做你要做的测试动作，做完后站稳",
-      "en": "Select Start Recording, do your test movement, then stand still."
-    },
-    {
-      "s": "做哪种测试由你决定：可以在设备屏幕上选，也可以保持 Auto Detect，让设备自己识别。",
-      "en": "You choose which test to do. Choose it on the device’s screen, or leave Auto Detect on and the device detects it."
-    },
-    {
-      "s": "点 Stop Recording，再点 Analyse & Save",
-      "en": "Select Stop Recording, then Analyse & Save."
-    },
-    {
-      "s": "请确认屏幕上方的名字是 {name}",
-      "en": "Check that the name at the top of the screen is {name}."
-    },
-    {
-      "s": "保存后，结果会自动出现在这里",
-      "en": "After you save, the result appears here automatically."
-    },
-    {
-      "s": "已收到这次检测的结果",
-      "en": "The result of this test has arrived."
-    },
-    {
-      "s": "已收到 {n, number} 次检测的结果",
-      "en": "Results of {n, number} tests have arrived."
-    },
-    {
-      "s": "这台设备不支持自助检测",
-      "en": "This device doesn’t support self-service tests."
-    },
-    {
-      "s": "找不到这台设备",
-      "en": "Can’t find this device."
-    },
-    {
-      "s": "用 VALD ForceDecks 检测时，VALD 的云端会收到你的出生年月（记为当月 1 日）、性别和一个随机编号，不含姓名。检测时屏幕上显示的名字是建档时间加 4 位随机字符，例如 20261124200002 K7Q2。",
-      "en": "When you test on VALD ForceDecks, VALD’s cloud receives your birth month (as the 1st of that month), your sex and a random number, but not your name. During the test, the screen shows a name made of the time the profile was created and 4 random characters, like 20261124200002 K7Q2."
-    },
-    {
-      "s": "跳跃高度（冲量-动量法）",
-      "en": "Jump height (impulse-momentum)"
-    },
-    {
-      "s": "跳跃高度（腾空时间法）",
-      "en": "Jump height (flight time)"
-    },
-    {
-      "s": "改良反应力量指数（RSI-mod）",
-      "en": "Modified reactive strength index (RSI-mod)"
-    },
-    {
-      "s": "腾空时间",
-      "en": "Flight time"
-    },
-    {
-      "s": "收缩时间",
-      "en": "Contraction time"
-    },
-    {
-      "s": "离心阶段时长",
-      "en": "Eccentric duration"
-    },
-    {
-      "s": "向心阶段时长",
-      "en": "Concentric duration"
-    },
-    {
-      "s": "峰值功率",
-      "en": "Peak power"
-    },
-    {
-      "s": "相对峰值功率（每公斤体重）",
-      "en": "Peak power per kg body mass"
-    },
-    {
-      "s": "向心平均力（每公斤体重）",
-      "en": "Concentric mean force per kg body mass"
-    },
-    {
-      "s": "向心冲量",
-      "en": "Concentric impulse"
-    },
-    {
-      "s": "下蹲深度",
-      "en": "Countermovement depth"
-    },
-    {
-      "s": "向心峰值速度",
-      "en": "Concentric peak velocity"
-    },
-    {
-      "s": "离心制动发力率",
-      "en": "Eccentric braking rate of force development"
-    },
-    {
-      "s": "VALD ForceDecks 测得体重",
-      "en": "Body weight on VALD ForceDecks"
-    },
-    {
-      "s": "请戴好心率带（电极沾湿、方向正确）",
-      "en": "Put on the heart rate strap (wet the electrodes, the right way up)."
-    },
-    {
-      "s": "请踩几下唤醒车",
-      "en": "Pedal a few times to wake the bike."
-    },
-    {
-      "s": "设备暂时离线，请找工作人员",
-      "en": "The bike is offline for now. Please ask the staff."
-    },
-    {
-      "s": "车或心率带还没准备好，请稍后再试",
-      "en": "The bike or the heart rate strap isn’t ready yet. Try again in a moment."
-    },
-    {
-      "s": "正在连接设备…",
-      "en": "Connecting to the bike…"
-    },
-    {
-      "s": "60 秒没有踩踏，测试已自动结束",
-      "en": "No pedalling for 60 seconds, so the test ended."
-    },
-    {
-      "s": "设备断开了连接，测试已自动结束",
-      "en": "The bike lost its connection, so the test ended."
-    },
-    {
-      "s": "已满 2 小时，测试已自动结束",
-      "en": "The test reached 2 hours and ended."
-    },
-    {
-      "s": "60 秒没有心率，测试已自动结束",
-      "en": "No heart rate for 60 seconds, so the test ended."
-    },
-    {
-      "s": "测试已结束",
-      "en": "The test has ended."
-    },
-    {
-      "s": "功率",
-      "en": "Power"
-    },
-    {
-      "s": "踏频",
-      "en": "Cadence"
-    },
-    {
-      "s": "转/分",
-      "en": "rpm"
     },
     {
       "s": "速度",
       "en": "Speed"
     },
     {
-      "s": "没有收到心率，请检查心率带（电极沾湿、方向正确）",
-      "en": "No heart rate. Check the strap: wet the electrodes and wear it the right way up."
-    },
-    {
-      "s": "骑完点「结束测试」",
-      "en": "Tap End test when you’re done."
-    },
-    {
       "s": "正在结束…",
       "en": "Ending…"
-    },
-    {
-      "s": "结束测试",
-      "en": "End test"
-    },
-    {
-      "s": "正在整理数据…",
-      "en": "Putting your data together…"
-    },
-    {
-      "s": "这次骑行 {time} 已存入本机",
-      "en": "This {time} ride is saved on this device."
-    },
-    {
-      "s": "查看骑行记录",
-      "en": "See your rides"
-    },
-    {
-      "s": "这次没有记录到骑行数据",
-      "en": "No ride data was recorded this time."
-    },
-    {
-      "s": "车和心率带都准备好了，可以开始",
-      "en": "The bike and the strap are ready. You can start."
-    },
-    {
-      "s": "开始测试",
-      "en": "Start test"
     },
     {
       "s": "时长",
       "en": "Duration"
     },
     {
-      "s": "平均功率",
-      "en": "Average power"
-    },
-    {
-      "s": "最大功率",
-      "en": "Max power"
-    },
-    {
-      "s": "标准化功率（NP）",
-      "en": "Normalized power (NP)"
-    },
-    {
-      "s": "平均踏频",
-      "en": "Average cadence"
-    },
-    {
-      "s": "平均心率",
-      "en": "Average heart rate"
-    },
-    {
-      "s": "最高心率",
-      "en": "Max heart rate"
-    },
-    {
-      "s": "距离",
-      "en": "Distance"
-    },
-    {
-      "s": "做功",
-      "en": "Work"
-    },
-    {
-      "s": "{name}曲线",
-      "en": "{name} curve"
-    },
-    {
-      "s": "暂无骑行记录",
-      "en": "No rides yet"
-    },
-    {
-      "s": "在检测室骑过功率自行车以后，记录会显示在这里",
-      "en": "Rides on the testing room’s power bike show up here."
-    },
-    {
-      "s": "骑行记录",
-      "en": "Rides"
-    },
-    {
-      "s": "{n, number} 次骑行",
-      "en": "{n, plural, one {# ride} other {# rides}}"
-    },
-    {
-      "s": "功率自行车",
-      "en": "Power Bike"
-    },
-    {
-      "s": "骑行",
-      "en": "Ride"
-    },
-    {
       "s": "骑行距离",
       "en": "Ride distance"
-    },
-    {
-      "s": "骑行做功",
-      "en": "Ride work"
-    },
-    {
-      "s": "骑行平均功率",
-      "en": "Ride average power"
-    },
-    {
-      "s": "骑行最大功率",
-      "en": "Ride max power"
-    },
-    {
-      "s": "骑行平均踏频",
-      "en": "Ride average cadence"
-    },
-    {
-      "s": "骑行平均心率",
-      "en": "Ride average heart rate"
-    },
-    {
-      "s": "骑行最高心率",
-      "en": "Ride max heart rate"
-    },
-    {
-      "s": "骑行逐秒功率",
-      "en": "Ride power, per second"
-    },
-    {
-      "s": "骑行逐秒踏频",
-      "en": "Ride cadence, per second"
-    },
-    {
-      "s": "骑行逐秒心率",
-      "en": "Ride heart rate, per second"
-    },
-    {
-      "s": "力量与跳跃",
-      "en": "Strength and Jumps"
-    },
-    {
-      "s": "约十几秒后，设备屏幕中会出现 BIA 字样，这时点击屏幕右下角的对勾",
-      "en": "After about 10 to 20 seconds, “BIA” appears on the device’s screen. Then select the check mark at the bottom right."
-    },
-    {
-      "s": "屏幕提示「Authorized personnel only」时，点右下角的对勾",
-      "en": "When the screen says “Authorized personnel only,” select the check mark at the bottom right."
-    },
-    {
-      "s": "在「Date of birth」页面输入你的出生日期，点下方的对勾确认，设备开始提交数据（Submitting data）",
-      "en": "On the “Date of birth” screen, enter your date of birth and select the check mark below. The device then submits the data (Submitting data)."
-    },
-    {
-      "s": "提交完成后约 30 秒内，报告会出现在这里；没有出现的话，请刷新页面",
-      "en": "The report appears here within about 30 seconds after the data is submitted. If it doesn’t, refresh the page."
-    },
-    {
-      "s": "请站上设备，按下面的步骤操作",
-      "en": "Step onto the device and follow these steps."
-    },
-    {
-      "s": "测量前必须脱掉袜子，光脚站上设备",
-      "en": "Take off your socks before measuring. Stand on the device barefoot."
-    },
-    {
-      "s": "已收到之前检测的结果",
-      "en": "Results from an earlier test have arrived."
-    },
-    {
-      "s": "反向纵跳（CMJ）",
-      "en": "Countermovement jump (CMJ)"
-    },
-    {
-      "s": "VALD ForceDecks 测试",
-      "en": "VALD ForceDecks Tests"
-    },
-    {
-      "s": "暂无 VALD ForceDecks 测试",
-      "en": "No VALD ForceDecks tests yet"
-    },
-    {
-      "s": "在检测室用 VALD ForceDecks 测过以后，结果会显示在这里",
-      "en": "After a VALD ForceDecks test in the testing room, the results appear here."
-    },
-    {
-      "s": "测试记录",
-      "en": "Test Records"
-    },
-    {
-      "s": "{n, number} 次测试",
-      "en": "{n, number} tests"
-    },
-    {
-      "s": "{n, number} 跳",
-      "en": "{n, number} jumps"
-    },
-    {
-      "s": "正在看 {date} 的测试",
-      "en": "Viewing the test from {date}"
-    },
-    {
-      "s": "下面是这次最好的一跳（第 {k, number} 跳）",
-      "en": "Below is the best jump from this test (jump {k, number})."
-    },
-    {
-      "s": "这次跳了一下",
-      "en": "One jump in this test"
-    },
-    {
-      "s": "下面是第 {k, number} 跳，{time}",
-      "en": "Below is jump {k, number}, {time}"
-    },
-    {
-      "s": "每一跳",
-      "en": "Each Jump"
-    },
-    {
-      "s": "第 {k, number} 跳",
-      "en": "Jump {k, number}"
-    },
-    {
-      "s": "最好",
-      "en": "Best"
-    },
-    {
-      "s": "各项指标",
-      "en": "All Metrics"
-    },
-    {
-      "s": "和上一次比较的是两次各自最好的一跳",
-      "en": "Comparisons use the best jump from each test."
-    },
-    {
-      "s": "VALD ForceDecks 测试记录",
-      "en": "VALD ForceDecks Test Records"
-    },
-    {
-      "s": "最好的一跳",
-      "en": "Best Jump"
-    },
-    {
-      "s": "查看测试结果",
-      "en": "View Results"
-    },
-    {
-      "s": "设备暂时离线，请找工作人员帮忙",
-      "en": "The device is offline. Ask a staff member for help."
-    },
-    {
-      "s": "已就绪，可出示给工作人员",
-      "en": "Ready to show to staff"
-    },
-    {
-      "s": "检测室的结果加密传送（部分 PDF 文件虽然未加密，但也通过随机的文件名让外部用户无法获取），只有你的设备能打开。检测室会记录你使用过的设备和日期，供工作人员查看。",
-      "en": "Testing room results are sent encrypted, and only your device can open them. Some PDF files aren’t encrypted, but random file names keep others from getting them. The testing room records the devices you used and the dates, for staff to see."
-    },
-    {
-      "s": "错误信息：{detail}",
-      "en": "Details: {detail}"
-    },
-    {
-      "s": "另一个标签页没有回应",
-      "en": "Another tab isn’t responding"
-    },
-    {
-      "s": "请找到并关掉它（关掉后等几秒）。这里每隔几秒会自动再试，不用一直点",
-      "en": "Find it and close it, then wait a few seconds. This page tries again every few seconds, so there’s no need to keep trying."
-    },
-    {
-      "s": "版本",
-      "en": "Version"
-    },
-    {
-      "s": "清空数据",
-      "en": "Clear Data"
-    },
-    {
-      "s": "已清空，正在重新载入",
-      "en": "Cleared. Reloading…"
-    },
-    {
-      "s": "PhysiMind 在其他标签页中仍在使用，请关闭其他标签页后再试",
-      "en": "PhysiMind is still in use in another tab. Close the other tabs and try again."
-    },
-    {
-      "s": "清空失败",
-      "en": "Couldn’t clear the data."
-    },
-    {
-      "s": "将删除本机的全部健康数据：所有记录、PhysiMind 账户与身份码、与其他设备的连接和设置。此操作无法撤销。",
-      "en": "This deletes all health data on this device: every record, your PhysiMind account and identity code, connections to other devices, and settings. This can’t be undone."
-    },
-    {
-      "s": "如需保留，请先导出备份。其他设备上的数据不受影响；要再次同步，需要重新连接。",
-      "en": "To keep your data, export a backup first. Data on your other devices isn’t affected. To sync again, connect them again."
-    },
-    {
-      "s": "请输入「{words}」以确认",
-      "en": "Type “{words}” to confirm."
-    },
-    {
-      "s": "开始记录你的健康",
-      "en": "Start Recording Your Health"
-    },
-    {
-      "s": "选一种方式添加第一份数据",
-      "en": "Choose a way to add your first data."
-    },
-    {
-      "s": "出示身份码",
-      "en": "Show identity code"
-    },
-    {
-      "s": "领取检测结果",
-      "en": "Collect test results"
-    },
-    {
-      "s": "数据加密保存在这台设备上",
-      "en": "Your data is encrypted and stored on this device."
-    },
-    {
-      "s": "报告",
-      "en": "Reports"
-    },
-    {
-      "s": "PhysiMind 使用了以下开源组件和数据，感谢它们的作者",
-      "en": "PhysiMind uses the following open source components and data. Thanks to their authors."
-    },
-    {
-      "s": "PhysiMind 非常重视你的隐私。",
-      "en": "PhysiMind takes your privacy seriously."
-    },
-    {
-      "s": "结果加密后在服务器暂存 7 天，只有你能解密。打开 PhysiMind 时自动收取",
-      "en": "Results are encrypted and kept on the server for 7 days. Only you can decrypt them. They arrive automatically when you open PhysiMind."
     },
     {
       "s": "PhysiMind",
       "en": "PhysiMind"
     },
     {
-      "s": "电脑和手机版（macOS、Windows、Linux、Android、iOS）把数据加密保存在本机的一个文件里，不上传云端。钥匙放在系统的钥匙串里（电脑上也可以改用你设的口令），只留在这台设备上。",
-      "en": "The computer and phone apps (macOS, Windows, Linux, Android, iOS) keep your data encrypted in a single file on the device, with nothing uploaded to the cloud. Its key is kept in the system’s keychain (or, on a computer, a passphrase you set) and stays on the device."
-    },
-    {
-      "s": "手机版的数据不进 iCloud 或 Google 备份，换机迁移时也不会被带走。备份是你自己导出的文件，用你设的口令加密。",
-      "en": "On phones, your data is kept out of iCloud and Google backups and isn’t moved when you transfer to a new phone. Backups are files you export yourself, encrypted with a passphrase you set."
-    },
-    {
-      "s": "扫码时相机只用来读码，不保存画面。",
-      "en": "When you scan a code, the camera is used only to read it. No picture is kept."
-    },
-    {
-      "s": "Apple 健康与 Health Connect",
-      "en": "Apple Health and Health Connect"
-    },
-    {
-      "s": "只在手机版上，并且要你自己开启。",
-      "en": "On the phone apps only, and only if you turn it on."
-    },
-    {
-      "s": "只有你在自己的一台设备上连接以后才会读取。读到的数据和你的其他数据放在一起，同样加密保存。",
-      "en": "Data is read only after you connect it on one of your devices. What’s read is kept with your other data, encrypted the same way."
-    },
-    {
-      "s": "检测室测出的身体成分会写回：体重、身高、BMI、体脂率、去脂体重和腰围（Health Connect 没有 BMI 和腰围两项）。",
-      "en": "Body composition measured in the testing room is written back: weight, height, BMI, body fat percentage, lean body mass and waist circumference (Health Connect has no BMI or waist circumference)."
-    },
-    {
-      "s": "断开连接后不会再读写数据；已经读入和写出的数据会保留。要撤销权限，请到系统的「设置」里操作。",
-      "en": "After you disconnect, no more data is read or written. Data already read in or written out stays. To revoke access, go to the system’s Settings."
-    },
-    {
-      "s": "这些数据不会用于广告或出售，只按本页写的方式共享。",
-      "en": "This data is never used for advertising or sold, and is shared only as described on this page."
-    },
-    {
-      "s": "AI 助手",
-      "en": "AI Assistants"
-    },
-    {
-      "s": "电脑版提供 MCP 服务：AI 助手只能在你允许的范围内读取健康数据，每次读取都有记录。",
-      "en": "The computer apps offer an MCP service: AI assistants can read health data only within what you allow, and every read is recorded."
-    },
-    {
-      "s": "来自 Apple 健康或 Health Connect 的数据，以及由它算出来的结果，除非你在授权时单独勾选，AI 助手都看不到。",
-      "en": "Data from Apple Health or Health Connect, and results worked out from it, stay hidden from AI assistants unless you choose to include them when you grant access."
-    },
-    {
-      "s": "设备之间",
-      "en": "Between Devices"
-    },
-    {
-      "s": "连接新设备时，用扫码把账户交给新设备。",
-      "en": "To connect a new device, you hand your account over to it by scanning a code."
-    },
-    {
-      "s": "同一个局域网里的设备之间直接加密同步；服务器只转发加密过、它自己打不开的连接信号。",
-      "en": "Devices on the same local network sync directly and encrypted. The server only passes along encrypted connection signals it can’t open."
-    },
-    {
-      "s": "经过服务器的内容",
-      "en": "What Passes Through the Server"
-    },
-    {
-      "s": "第一次显示身份码时，服务器会登记你账户的收件公钥，检测结果就是用它加密的。",
-      "en": "The first time your identity code is shown, the server registers your account’s receiving public key, the key your test results are encrypted with."
-    },
-    {
-      "s": "连接 WHOOP 后，同步的数据经服务器转发，不会保存。在手机上连接时，登录完会经本站的一个页面回到 App。",
-      "en": "After you connect WHOOP, synced data passes through the server and isn’t kept. On a phone, after you sign in, a page on this site takes you back to the app."
-    },
-    {
-      "s": "Android 版只在你点「检查更新」时向 GitHub 查询最新版本，不发送任何关于你的信息。",
-      "en": "The Android app asks GitHub for the latest version only when you tap Check for Updates, and sends nothing about you."
-    },
-    {
-      "s": "除此之外，不会发送任何数据。",
-      "en": "Nothing else is sent."
-    },
-    {
-      "s": "iPhone 下载",
-      "en": "Download for iPhone"
-    },
-    {
-      "s": "先装 TestFlight，再点这里安装",
-      "en": "Install TestFlight first, then tap here"
-    },
-    {
-      "s": "Android 下载",
-      "en": "Download for Android"
-    },
-    {
-      "s": "正在找安装包…",
-      "en": "Finding the installer…"
-    },
-    {
-      "s": "下载安装包（APK）",
-      "en": "Download the installer (APK)"
-    },
-    {
-      "s": "用 App 扫码检测",
-      "en": "Scan with the app to start a test"
-    },
-    {
-      "s": "装好 App 后，点首页右上角的",
-      "en": "Once the app is installed, tap"
-    },
-    {
-      "s": "，扫设备上的二维码。",
-      "en": " at the top right of its home screen and scan the QR code on the device."
-    },
-    {
       "s": "扫码",
       "en": "Scan"
-    },
-    {
-      "s": "继续用网页版",
-      "en": "Continue on the web"
-    },
-    {
-      "s": "不再提示",
-      "en": "Don't show this again"
-    },
-    {
-      "s": "数据已收到，还没存入本机，正在重试…",
-      "en": "Results received, not saved on this device yet. Trying again…"
-    },
-    {
-      "s": "不要关掉这个页面",
-      "en": "Keep this page open"
-    },
-    {
-      "s": "报告识别与健康问答",
-      "en": "Report reading and health questions"
-    },
-    {
-      "s": "正在验证 Phala 的硬件和程序…",
-      "en": "Verifying Phala's hardware and code…"
-    },
-    {
-      "s": "正在用该 key 加密发送探针请求…",
-      "en": "Sending an encrypted probe request with this key…"
-    },
-    {
-      "s": "正在核对回执…",
-      "en": "Checking the receipt…"
-    },
-    {
-      "s": "验证 AI 服务",
-      "en": "Verify the AI service"
-    },
-    {
-      "s": "探针请求",
-      "en": "Probe request"
-    },
-    {
-      "s": "回执验证",
-      "en": "Receipt check"
-    },
-    {
-      "s": "拍照识别",
-      "en": "Photo scan"
-    },
-    {
-      "s": "{date}的报告",
-      "en": "Report of {date}"
-    },
-    {
-      "s": "正在读取原文…",
-      "en": "Reading the report…"
-    },
-    {
-      "s": "这份报告已不在你的记录里。",
-      "en": "This report is no longer in your records."
-    },
-    {
-      "s": "还有 {n} 行",
-      "en": "{n, plural, one {# more line} other {# more lines}}"
-    },
-    {
-      "s": "来源 {n}",
-      "en": "Source {n}"
-    },
-    {
-      "s": "暂时读不到原文。",
-      "en": "Can't read the report text right now."
-    },
-    {
-      "s": "没有识别到日期的报告",
-      "en": "Report with no date found"
-    },
-    {
-      "s": "验证日志",
-      "en": "Verification log"
-    },
-    {
-      "s": "key 已验证并保存",
-      "en": "Key verified and saved"
-    },
-    {
-      "s": "key 已通过验证，但没能存进这台设备：{why}",
-      "en": "The key passed verification but couldn't be stored on this device: {why}"
-    },
-    {
-      "s": "key 已删除",
-      "en": "Key removed"
-    },
-    {
-      "s": "隐私 AI",
-      "en": "Private AI"
-    },
-    {
-      "s": "已设置 ✓ · Phala",
-      "en": "Set ✓ · Phala"
-    },
-    {
-      "s": "你的数据由密码学证明保护隐私，确保除你自己之外的任何一方都无法获取。",
-      "en": "Cryptographic proofs keep your data private: no one but you can get it."
-    },
-    {
-      "s": "关于数据隐私",
-      "en": "About data privacy"
-    },
-    {
-      "s": "你与 AI 之间的连接是端到端加密的，除了你之外，没有人能获取你与 AI 的交流内容。",
-      "en": "Your connection to the AI is end-to-end encrypted: no one but you can read what you and the AI exchange."
-    },
-    {
-      "s": "这套隐私架构有一个信任前提：需要信任 Intel 与 NVIDIA 的证书安全。",
-      "en": "This privacy design rests on one assumption: that Intel's and NVIDIA's certificates are secure."
-    },
-    {
-      "s": "另外，端到端加密认证时需要不定期访问 Intel 证书服务和 Base 链节点，它们也可以看到你的 IP。",
-      "en": "Verifying the end-to-end encryption also contacts Intel's certificate service and Base chain nodes from time to time, and they can see your IP too."
-    },
-    {
-      "s": "你正在使用 PhysiMind 提供的免费额度。为了稳定的体验，请填写你自己的 Phala API key。",
-      "en": "You are on the free quota PhysiMind provides. For a steady experience, add your own Phala API key."
-    },
-    {
-      "s": "免费额度暂不可用，请稍后再试，或在「隐私 AI」里填自己的 Phala API key",
-      "en": "The free quota is unavailable for now; try again later, or add your own Phala API key under Private AI"
-    },
-    {
-      "s": "免费额度",
-      "en": "Free quota"
-    },
-    {
-      "s": "收到新的检测结果，已存入本机",
-      "en": "New test result received and saved on this device"
-    },
-    {
-      "s": "我的体重降低了 1kg，帮我记录下来。",
-      "en": "I lost 1 kg, please record it."
-    },
-    {
-      "s": "我最近的血糖情况如何？",
-      "en": "How has my blood sugar been lately?"
-    },
-    {
-      "s": "请你帮我解读下这份化验单。",
-      "en": "Please help me read this lab report."
-    },
-    {
-      "s": "扫码检测",
-      "en": "Scan to test"
     },
     {
       "s": "已配置",
@@ -4803,220 +3571,12 @@
       "en": "Not set up"
     },
     {
-      "s": "AI 健康助理需要先在设置里填好 Phala API key。",
-      "en": "The AI health assistant needs a Phala API key in Settings first."
-    },
-    {
-      "s": "先设置隐私 AI",
-      "en": "Set up private AI first"
-    },
-    {
-      "s": "识别化验单需要先设置隐私 AI",
-      "en": "Reading reports needs private AI set up first"
-    },
-    {
-      "s": "怎么获得 Phala API key",
-      "en": "How to get a Phala API key"
-    },
-    {
-      "s": "在 Phala Cloud 注册账号：",
-      "en": "Sign up for Phala Cloud: "
-    },
-    {
-      "s": "打开 Billing 页面，点「Top up」充值：",
-      "en": "Open the Billing page and add credit with Top up: "
-    },
-    {
-      "s": "打开 AI Keys 页面创建 API key，复制后粘贴到下面：",
-      "en": "Open the AI Keys page, create an API key and paste it below: "
-    },
-    {
-      "s": "删除 Phala API key？",
-      "en": "Delete the Phala API key?"
-    },
-    {
-      "s": "删除后要重新填写 key 才能使用隐私 AI。Phala 账户里的这个 key 不会被删除，不再使用的话请到 Phala 控制台停用。",
-      "en": "Private AI needs a key again after this. The key itself stays in your Phala account; disable it in the Phala console if you no longer use it."
-    },
-    {
-      "s": "验证并保存",
-      "en": "Verify and save"
-    },
-    {
-      "s": "更换 key",
-      "en": "Change key"
-    },
-    {
-      "s": "删除 key",
-      "en": "Remove key"
-    },
-    {
-      "s": "「{step}」未通过，key 未保存：{why}",
-      "en": "\"{step}\" did not pass, the key was not saved: {why}"
-    },
-    {
-      "s": "AI 安全验证",
-      "en": "AI security verification"
-    },
-    {
       "s": "查看",
       "en": "View"
     },
     {
-      "s": "本月在这台设备上：{calls} 次调用，{tokens} token，约 ${cost}",
-      "en": "This month on this device: {calls} calls, {tokens} tokens, about ${cost}"
-    },
-    {
-      "s": "因为 Web 版本的限制，目前 GPU 证据经 PhysiMind 后端转给 NVIDIA 核验，PhysiMind 可以看到你的 IP（但无法与任何其他数据关联）。",
-      "en": "Because of a limit of the web version, GPU evidence is currently passed to NVIDIA for checking through the PhysiMind backend, so PhysiMind can see your IP address (but cannot link it to any other data)."
-    },
-    {
-      "s": "PhysiMind 的服务器看不到报告、提问和回答。",
-      "en": "PhysiMind's servers cannot see reports, questions or answers."
-    },
-    {
-      "s": "已确认网关运行在 Intel TDX 可信硬件里",
-      "en": "The gateway is confirmed to run on Intel TDX trusted hardware"
-    },
-    {
-      "s": "已确认网关密钥的证明位置",
-      "en": "Confirmed where the gateway's keys sit in the attestation"
-    },
-    {
-      "s": "证明未过期",
-      "en": "The proof has not expired"
-    },
-    {
-      "s": "已记录网关运行的程序版本",
-      "en": "The gateway's program version is recorded"
-    },
-    {
-      "s": "网关密钥来自指定的 dstack KMS",
-      "en": "The gateway's keys come from the pinned dstack KMS"
-    },
-    {
-      "s": "密钥签名链可追溯到 KMS 根",
-      "en": "The keys' signature chain leads to the KMS root"
-    },
-    {
-      "s": "证明里的密钥与网关公布的一致",
-      "en": "The keys in the attestation match those the gateway publishes"
-    },
-    {
-      "s": "该程序版本在链上授权列表中",
-      "en": "This code version is on the on-chain allow list"
-    },
-    {
-      "s": "授权合约由 Phala 多签持有",
-      "en": "The allow-list contract is owned by Phala's multisig"
-    },
-    {
-      "s": "加密通道直达该网关的可信硬件",
-      "en": "The encrypted channel ends inside this gateway's trusted hardware"
-    },
-    {
-      "s": "模型节点的证据完整且未过期",
-      "en": "The model node's evidence is complete and not expired"
-    },
-    {
-      "s": "已确认模型节点运行在 TDX 硬件里，且已关闭调试模式",
-      "en": "The model node is confirmed to run on TDX hardware with debug mode off"
-    },
-    {
-      "s": "模型节点的签名地址和 TLS 密钥已绑定在证明里",
-      "en": "The model node's signing address and TLS key are bound into its attestation"
-    },
-    {
-      "s": "网关连接的正是这台已验证的模型节点",
-      "en": "The gateway connects to exactly this verified model node"
-    },
-    {
-      "s": "模型节点运行的程序在允许列表中",
-      "en": "The model node's code is on the allow list"
-    },
-    {
-      "s": "模型节点的密钥来自允许的 KMS",
-      "en": "The model node's keys come from an allowed KMS"
-    },
-    {
-      "s": "模型节点的证书链已绑定到其应用",
-      "en": "The model node's certificate chain is bound to its app"
-    },
-    {
-      "s": "Phala KMS 由 Phala 集中运营，哪些程序能取得密钥由 Phala 决定，没有链上记录",
-      "en": "Phala's KMS is run centrally by Phala: which code may get keys is decided by Phala, with no on-chain record"
-    },
-    {
-      "s": "模型节点的 GPU 已通过 NVIDIA 证明",
-      "en": "The model node's GPUs pass NVIDIA attestation"
-    },
-    {
-      "s": "回执由已验证的网关密钥签名",
-      "en": "The receipt is signed by the verified gateway key"
-    },
-    {
-      "s": "回执中的请求与发出的一致",
-      "en": "The request in the receipt is exactly the one sent"
-    },
-    {
-      "s": "回执中的回答与收到的一致",
-      "en": "The answer in the receipt is exactly the one received"
-    },
-    {
-      "s": "回执已记录模型节点的验证",
-      "en": "The receipt records the model node's verification"
-    },
-    {
-      "s": "回答来自已固定的验证节点",
-      "en": "The answer came from the pinned, verified node"
-    },
-    {
-      "s": "连不上 AI 服务，请检查网络",
-      "en": "Can't reach the AI service, check the network"
-    },
-    {
-      "s": "Phala 网关的硬件或程序未通过验证",
-      "en": "Phala's gateway hardware or code did not pass verification"
-    },
-    {
-      "s": "目前没有通过验证的模型节点，请稍后再试",
-      "en": "No model node passes verification right now. Try again later"
-    },
-    {
-      "s": "key 无效或已被停用，请到 Phala 控制台检查这个 key，或换一个",
-      "en": "The key is invalid or was disabled. Check it in the Phala console, or use another key"
-    },
-    {
-      "s": "这个 key 的预算已用完，或 Phala 账户余额不足；请到 Phala 控制台提高预算或充值",
-      "en": "This key's budget is used up, or the Phala account has no balance left. Raise the budget or add credits in the Phala console"
-    },
-    {
-      "s": "请求超过了这个 key 的速率限制，请过一分钟再试；常出现的话，请到 Phala 控制台调高限制",
-      "en": "Requests went over this key's rate limit. Try again in a minute; if it keeps happening, raise the limit in the Phala console"
-    },
-    {
-      "s": "AI 识别没有完成，报告没有保存：{why}",
-      "en": "AI reading didn't finish; the report was not saved: {why}"
-    },
-    {
-      "s": "AI 没能对应指标，请在核对页手动确认：{why}",
-      "en": "AI couldn't match the results to indicators; confirm them on the review page: {why}"
-    },
-    {
-      "s": "已固定的模型节点失效了，请重试",
-      "en": "The pinned model node expired, please retry"
-    },
-    {
-      "s": "回答的加密或回执未通过验证，已丢弃",
-      "en": "The answer's encryption or receipt did not verify; it was discarded"
-    },
-    {
       "s": "已取消",
       "en": "Cancelled"
-    },
-    {
-      "s": "AI 服务出错，请稍后重试",
-      "en": "The AI service failed, please try again later"
     },
     {
       "s": "通过",
@@ -5027,216 +3587,16 @@
       "en": "Failed"
     },
     {
-      "s": "未检查",
-      "en": "Not checked"
-    },
-    {
       "s": "说明",
       "en": "Note"
-    },
-    {
-      "s": "正在验证 AI 服务…",
-      "en": "Verifying the AI service…"
-    },
-    {
-      "s": "重新验证",
-      "en": "Verify again"
-    },
-    {
-      "s": "Phala 网关",
-      "en": "Phala gateway"
-    },
-    {
-      "s": "验证时间：{at}；有效至 {until}",
-      "en": "Verified: {at}; valid until {until}"
-    },
-    {
-      "s": "程序版本（compose-hash）：{hash}",
-      "en": "Code version (compose-hash): {hash}"
-    },
-    {
-      "s": "已审核",
-      "en": "Reviewed"
-    },
-    {
-      "s": "未审核（链上已授权）",
-      "en": "Not reviewed (allowed on chain)"
-    },
-    {
-      "s": "源码：{src}",
-      "en": "Source: {src}"
-    },
-    {
-      "s": "模型节点",
-      "en": "Model node"
-    },
-    {
-      "s": "有效至 {until}",
-      "en": "Valid until {until}"
-    },
-    {
-      "s": "前置信任条件：",
-      "en": "Trust assumptions:"
-    },
-    {
-      "s": "Intel 和 NVIDIA 的根证书。",
-      "en": "Intel's and NVIDIA's root certificates."
-    },
-    {
-      "s": "Phala 的 2-of-3 多签：可以批准新的网关版本。",
-      "en": "Phala's 2-of-3 multisig, which can approve new gateway versions."
-    },
-    {
-      "s": "模型节点使用的 Phala 中心化 KMS。",
-      "en": "Phala's central KMS used by the model nodes."
-    },
-    {
-      "s": "环境变量的值、模型权重的来源不在证明范围内。",
-      "en": "Environment variable values and the origin of the model weights are outside the attestation."
-    },
-    {
-      "s": "AI 健康助理",
-      "en": "AI health assistant"
-    },
-    {
-      "s": "模型：{model}",
-      "en": "Model: {model}"
-    },
-    {
-      "s": "技术细节",
-      "en": "Technical details"
-    },
-    {
-      "s": "这份报告之前上传过，这次照样读一遍；保存时不会重复记录。",
-      "en": "You uploaded this report before. It is read again; saving it will not record anything twice."
-    },
-    {
-      "s": "等这次回答完，再上传下一份",
-      "en": "Wait for this answer to finish, then upload the next one"
-    },
-    {
-      "s": "一次读一份报告，先读「{name}」",
-      "en": "One report at a time: reading \"{name}\" first"
-    },
-    {
-      "s": "松开，读这份报告",
-      "en": "Drop to read this report"
-    },
-    {
-      "s": "图片或 PDF",
-      "en": "Image or PDF"
-    },
-    {
-      "s": "正在载入对话…",
-      "en": "Loading the conversation…"
-    },
-    {
-      "s": "正在解锁你的加密数据…",
-      "en": "Unlocking your encrypted data…"
-    },
-    {
-      "s": "数据越多，打开得越久",
-      "en": "The more data, the longer it takes to open"
-    },
-    {
-      "s": "查询指标",
-      "en": "Look up indicators"
-    },
-    {
-      "s": "搜索报告",
-      "en": "Search reports"
-    },
-    {
-      "s": "阅读报告",
-      "en": "Read report"
-    },
-    {
-      "s": "列出报告",
-      "en": "List reports"
     },
     {
       "s": "{n} 条",
       "en": "{n} rows"
     },
     {
-      "s": "思考过程",
-      "en": "Reasoning"
-    },
-    {
-      "s": "这一轮调用次数已到上限，请把问题问得更具体一些",
-      "en": "This turn reached its call limit; try a more specific question"
-    },
-    {
       "s": "已停止",
       "en": "Stopped"
-    },
-    {
-      "s": "（无标题）",
-      "en": "(Untitled)"
-    },
-    {
-      "s": "{n} 条消息",
-      "en": "{n} messages"
-    },
-    {
-      "s": "上传化验单",
-      "en": "Upload a lab report"
-    },
-    {
-      "s": "自动识别每一项内容",
-      "en": "Recognizes every item automatically"
-    },
-    {
-      "s": "记一项数据",
-      "en": "Record a reading"
-    },
-    {
-      "s": "手动记录您的数据",
-      "en": "Record your data by hand"
-    },
-    {
-      "s": "还没有对话",
-      "en": "No conversations yet"
-    },
-    {
-      "s": "删除这个对话？",
-      "en": "Delete this conversation?"
-    },
-    {
-      "s": "对话会从这台设备和同步的其他设备上删除，不能恢复。",
-      "en": "The conversation is deleted from this device and the other devices it syncs with. It can't be undone."
-    },
-    {
-      "s": "删除全部对话",
-      "en": "Delete all conversations"
-    },
-    {
-      "s": "删除全部 {n} 个对话？",
-      "en": "{n, plural, one {Delete the only conversation?} other {Delete all # conversations?}}"
-    },
-    {
-      "s": "这台设备上的所有对话都会删除，同步后其他设备上的也会删除，不能恢复。",
-      "en": "Every conversation on this device is deleted, and on the other devices once they sync. It can't be undone."
-    },
-    {
-      "s": "全部删除",
-      "en": "Delete all"
-    },
-    {
-      "s": "历史对话",
-      "en": "Past conversations"
-    },
-    {
-      "s": "新对话",
-      "en": "New conversation"
-    },
-    {
-      "s": "去设置",
-      "en": "Go to settings"
-    },
-    {
-      "s": "输入问题",
-      "en": "Type a question"
     },
     {
       "s": "停止",
@@ -5247,339 +3607,1552 @@
       "en": "Send"
     },
     {
-      "s": "打开这个链接？",
-      "en": "Open this link?"
+      "s": "Set up"
     },
     {
-      "s": "打开",
-      "en": "Open"
+      "s": "Free quota"
     },
     {
-      "s": "AI 识别没有完成，报告没有保存",
-      "en": "AI reading didn't finish; the report was not saved"
+      "s": "Not set up"
     },
     {
-      "s": "化验单识别要先在「隐私 AI」里开启：报告加密发送到已验证的 Phala 可信硬件识别，PhysiMind 的服务器看不到内容。",
-      "en": "Reading lab reports needs Private AI turned on first: reports are sent encrypted to verified Phala trusted hardware for reading, and PhysiMind's servers can't see them."
+      "s": "Report reading and health questions"
     },
     {
-      "s": "原文里没找到这个结果，请对照原件核对",
-      "en": "This result wasn't found in the report's text. Check it against the original."
+      "s": "Verifying Phala's hardware and code…"
     },
     {
-      "s": "获取网关的硬件证明",
-      "en": "Fetch the gateway's hardware attestation"
+      "s": "Sending an encrypted probe request with this key…"
     },
     {
-      "s": "核对网关密钥的托管和链上授权",
-      "en": "Check the gateway key's custody and on-chain authorization"
+      "s": "Checking the receipt…"
     },
     {
-      "s": "沿用本设备 {time} 完成的验证",
-      "en": "Reuse the verification this device completed at {time}"
+      "s": "Verify the AI service"
     },
     {
-      "s": "固定全部通过验证的模型节点",
-      "en": "Pin the model nodes that pass every check"
+      "s": "Probe request"
     },
     {
-      "s": "用网关已验证的公钥在本机加密请求",
-      "en": "Encrypt the request on this device with the gateway's verified public key"
+      "s": "Receipt check"
     },
     {
-      "s": "只发给已固定的节点",
-      "en": "Send only to the pinned nodes"
+      "s": "Your connection to the AI is end-to-end encrypted: no one but you can read what you and the AI exchange."
     },
     {
-      "s": "接收回答并逐段解密",
-      "en": "Receive the answer and decrypt it piece by piece"
+      "s": "This privacy design rests on one assumption: that Intel's and NVIDIA's certificates are secure."
     },
     {
-      "s": "取回网关签名的回执并逐项核对",
-      "en": "Fetch the gateway-signed receipt and check it item by item"
+      "s": "Because of a limit of the web version, GPU evidence is currently passed to NVIDIA for checking through the PhysiMind backend, so PhysiMind can see your IP address (but cannot link it to any other data)."
     },
     {
-      "s": "验证过程",
-      "en": "Verification"
+      "s": "Verifying the end-to-end encryption also contacts Intel's certificate service and Base chain nodes from time to time, and they can see your IP too."
     },
     {
-      "s": "已通过 {n} 项验证",
-      "en": "{n} checks passed"
+      "s": "PhysiMind's servers cannot see reports, questions or answers."
     },
     {
-      "s": "{secs} 秒",
-      "en": "{secs} s"
+      "s": "Key verified and saved"
     },
     {
-      "s": "{pass}/{all} 个节点",
-      "en": "{pass}/{all} nodes"
+      "s": "Key removed"
     },
     {
-      "s": "{n} 项结果",
-      "en": "{n} results"
+      "s": "Private AI"
     },
     {
-      "s": "上传了「{name}」",
-      "en": "Uploaded “{name}”"
+      "s": "Cryptographic proofs keep your data private: no one but you can get it."
     },
     {
-      "s": "不保存",
-      "en": "Don't save"
+      "s": "Delete the Phala API key?"
     },
     {
-      "s": "保存到我的记录",
-      "en": "Save to my records"
+      "s": "Private AI needs a key again after this. The key itself stays in your Phala account; disable it in the Phala console if you no longer use it."
     },
     {
-      "s": "去确认",
-      "en": "Review and confirm"
+      "s": "Delete"
     },
     {
-      "s": "检测报告",
-      "en": "Test report"
+      "s": "You are on the free quota PhysiMind provides. For a steady experience, add your own Phala API key."
     },
     {
-      "s": "没有保存这份报告。",
-      "en": "This report was not saved."
+      "s": "Set ✓ · Phala"
     },
     {
-      "s": "没有识别到日期",
-      "en": "No date found"
+      "s": "How to get a Phala API key"
     },
     {
-      "s": "这份文件里没有找到检测结果。",
-      "en": "No test results were found in this file."
+      "s": "Sign up for Phala Cloud: "
     },
     {
-      "s": "{n} 条没有通过检查，没有保存。",
-      "en": "{n} did not pass the checks and were not saved."
+      "s": "Open the Billing page and add credit with Top up: "
     },
     {
-      "s": "已保存 {n} 条记录。",
-      "en": "Saved {n} records."
+      "s": "Open the AI Keys page, create an API key and paste it below: "
     },
     {
-      "s": "没有保存这些数据。",
-      "en": "These values were not saved."
+      "s": "Verify and save"
     },
     {
-      "s": "要记录的数据",
-      "en": "Values to record"
+      "s": "Change key"
     },
     {
-      "s": "{n} 项超出范围",
-      "en": "{n} out of range"
+      "s": "Remove key"
     },
     {
-      "s": "{n} 项需要对照原件",
-      "en": "{n} to check against the original"
+      "s": "The key passed verification but couldn't be stored on this device: {why}"
     },
     {
-      "s": "{tool} {n} 条",
-      "en": "{tool}: {n} rows"
+      "s": "\"{step}\" did not pass, the key was not saved: {why}"
     },
     {
-      "s": "{tool} {k} 次，共 {n} 条",
-      "en": "{tool}: {k} times, {n} rows"
+      "s": "AI security verification"
     },
     {
-      "s": "{tool} {k} 次未成功",
-      "en": "{tool} failed {k} times"
+      "s": "View"
     },
     {
-      "s": "上传报告、图片或拍照",
-      "en": "Upload a report or image, or take a photo"
+      "s": "This month on this device: {calls} calls, {tokens} tokens, about ${cost}"
     },
     {
-      "s": "保存 {n} 条",
-      "en": "Save {n}"
+      "s": "About data privacy"
     },
     {
-      "s": "准备记录",
-      "en": "Prepare records"
+      "s": "Gateway"
     },
     {
-      "s": "加密",
-      "en": "Encryption"
+      "s": "Nodes"
     },
     {
-      "s": "参考 {ref}",
-      "en": "Range {ref}"
+      "s": "Encryption"
     },
     {
-      "s": "回执",
-      "en": "Receipt"
+      "s": "Receipt"
     },
     {
-      "s": "回答来自你的记录，不能代替医生。",
-      "en": "Answers come from your records and can't replace a doctor."
+      "s": "Verifying the gateway's trusted hardware"
     },
     {
-      "s": "已放进待确认，逐项确认后才进入你的记录。",
-      "en": "Saved for review. Results join your records once you confirm each one."
+      "s": "Verifying the model nodes"
     },
     {
-      "s": "已验证，{n} 次加密调用",
-      "en": "Verified, {n} encrypted calls"
+      "s": "Sending and receiving, encrypted"
     },
     {
-      "s": "我最近的血糖怎么样？",
-      "en": "How has my blood glucose been lately?"
+      "s": "Checking the signed receipt"
     },
     {
-      "s": "显示全部 {n} 项",
-      "en": "Show all {n}"
+      "s": "Fetch the gateway's hardware attestation"
     },
     {
-      "s": "正在{tool}…",
-      "en": "{tool}…"
+      "s": "Check the gateway key's custody and on-chain authorization"
     },
     {
-      "s": "正在加密传输",
-      "en": "Sending and receiving, encrypted"
+      "s": "Reuse the verification this device completed at {time}"
     },
     {
-      "s": "正在核对签名回执",
-      "en": "Checking the signed receipt"
+      "s": "Pin the model nodes that pass every check"
     },
     {
-      "s": "正在核验模型节点",
-      "en": "Verifying the model nodes"
+      "s": "Encrypt the request on this device with the gateway's verified public key"
     },
     {
-      "s": "正在核验网关的可信硬件",
-      "en": "Verifying the gateway's trusted hardware"
+      "s": "Send only to the pinned nodes"
     },
     {
-      "s": "确认无误就保存，保存后会出现在你的记录里。",
-      "en": "Save these if they look right. They will then appear in your records."
+      "s": "Receive the answer and decrypt it piece by piece"
     },
     {
-      "s": "端到端加密，你的数据不会被任何第三方收集（参见数据隐私）。",
-      "en": "End-to-end encrypted; no third party collects your data (see Data privacy)."
+      "s": "Fetch the gateway-signed receipt and check it item by item"
     },
     {
-      "s": "网关",
-      "en": "Gateway"
+      "s": "{pass}/{all} nodes"
     },
     {
-      "s": "节点",
-      "en": "Nodes"
+      "s": "Verification log"
     },
     {
-      "s": "解读一份化验单或体检报告",
-      "en": "Explain a lab or checkup report"
+      "s": "Verification failed, stopped"
     },
     {
-      "s": "记一下今天的体重 ",
-      "en": "Record today's weight: "
+      "s": "{n} checks passed"
     },
     {
-      "s": "记一下今天的体重",
-      "en": "Record today's weight"
+      "s": "{secs} s"
     },
     {
-      "s": "问问你的记录",
-      "en": "Ask about your records"
+      "s": "Verification"
     },
     {
-      "s": "帮你理解你的身体数据",
-      "en": "Helps you understand your body's data"
+      "s": "The gateway is confirmed to run on Intel TDX trusted hardware"
     },
     {
-      "s": "验证未通过，已停止",
-      "en": "Verification failed, stopped"
+      "s": "Confirmed where the gateway's keys sit in the attestation"
     },
     {
-      "s": "从照片或扫描件读出，请对照原件核对",
-      "en": "Read from a photo or scan; check it against the original"
+      "s": "The proof has not expired"
     },
     {
-      "s": "这份文件共 {total} 页，只读了前 {n} 页；后面的页请分开上传。",
-      "en": "This file has {total} pages; only the first {n} were read. Upload the rest separately."
+      "s": "The gateway's program version is recorded"
     },
     {
-      "s": "没能存到这台设备上，刷新后会消失",
-      "en": "Couldn't save this on this device; it will be gone after a refresh"
+      "s": "The gateway's keys come from the pinned dstack KMS"
     },
     {
-      "s": "另一个对话还在回答，答完才能问新问题",
-      "en": "Another conversation is still being answered; ask a new question when it's done"
+      "s": "The keys' signature chain leads to the KMS root"
     },
     {
-      "s": "去看看",
-      "en": "Go there"
+      "s": "The keys in the attestation match those the gateway publishes"
     },
     {
-      "s": "这份报告之前已经存进你的记录了。",
-      "en": "This report is already in your records from an earlier save."
+      "s": "This code version is on the on-chain allow list"
     },
     {
-      "s": "每项都对上了指标，已保存 {n} 项到你的记录。",
-      "en": "Every result matched an indicator; saved {n} to your records."
+      "s": "The allow-list contract is owned by Phala's multisig"
     },
     {
-      "s": "要把这份报告的 {n} 项结果存进你的记录吗？对上指标的直接保存；对不上的放进待确认，由你确认。",
-      "en": "Save this report's {n} results to your records? Results that match an indicator are saved right away; the rest go to review for you to confirm."
+      "s": "The encrypted channel ends inside this gateway's trusted hardware"
     },
     {
-      "s": "已保存对上指标的 {n} 项到你的记录；另外 {m} 项放进待确认，由你确认。",
-      "en": "Saved the {n} results that matched an indicator to your records; the other {m} are in review for you to confirm."
+      "s": "The model node's evidence is complete and not expired"
     },
     {
-      "s": "没能直接保存对上的几项，整份报告留在待确认",
-      "en": "Couldn't save the matched results right away; the whole report is waiting in review"
+      "s": "The model node is confirmed to run on TDX hardware with debug mode off"
     },
     {
-      "s": "有几项没能保存，请检查单位和数值",
-      "en": "Some results couldn't be saved; check their units and values"
+      "s": "The model node's signing address and TLS key are bound into its attestation"
     },
     {
-      "s": "指标不存在",
-      "en": "indicator not found"
+      "s": "The gateway connects to exactly this verified model node"
     },
     {
-      "s": "单位换算不了",
-      "en": "unit can't be converted"
+      "s": "The model node's code is on the allow list"
     },
     {
-      "s": "数值超出范围",
-      "en": "value out of range"
+      "s": "The model node's keys come from an allowed KMS"
     },
     {
-      "s": "检验日期不对",
-      "en": "test date is invalid"
+      "s": "The model node's certificate chain is bound to its app"
     },
     {
-      "s": "{why} {n} 项",
-      "en": "{why}: {n}"
+      "s": "Phala's KMS is run centrally by Phala: which code may get keys is decided by Phala, with no on-chain record"
     },
     {
-      "s": "没能保存：{why}",
-      "en": "Couldn't save: {why}"
+      "s": "The model node's GPUs pass NVIDIA attestation"
     },
     {
-      "s": "{n, number} 份待确认",
-      "en": "{n, number} to review"
+      "s": "The receipt is signed by the verified gateway key"
     },
     {
-      "s": "这份报告已经存过其中一项的指标，请改选或略过",
-      "en": "This report already saved a result to one of these indicators; pick another or skip it"
+      "s": "The request in the receipt is exactly the one sent"
     },
     {
-      "s": "最近上传的化验单",
-      "en": "Latest lab report uploaded"
+      "s": "The answer in the receipt is exactly the one received"
     },
     {
-      "s": "检验 {date} · {n, number} 项",
-      "en": "Tested {date} · {n, number} results"
+      "s": "The receipt records the model node's verification"
+    },
+    {
+      "s": "The answer came from the pinned, verified node"
+    },
+    {
+      "s": "Can't reach the AI service, check the network"
+    },
+    {
+      "s": "Phala's gateway hardware or code did not pass verification"
+    },
+    {
+      "s": "No model node passes verification right now. Try again later"
+    },
+    {
+      "s": "The key is invalid or was disabled. Check it in the Phala console, or use another key"
+    },
+    {
+      "s": "This key's budget is used up, or the Phala account has no balance left. Raise the budget or add credits in the Phala console"
+    },
+    {
+      "s": "Requests went over this key's rate limit. Try again in a minute; if it keeps happening, raise the limit in the Phala console"
+    },
+    {
+      "s": "The free quota is unavailable for now; try again later, or add your own Phala API key under Private AI"
+    },
+    {
+      "s": "The pinned model node expired, please retry"
+    },
+    {
+      "s": "The answer's encryption or receipt did not verify; it was discarded"
+    },
+    {
+      "s": "Cancelled"
+    },
+    {
+      "s": "The AI service failed, please try again later"
+    },
+    {
+      "s": "Passed"
+    },
+    {
+      "s": "Failed"
+    },
+    {
+      "s": "Not checked"
+    },
+    {
+      "s": "Note"
+    },
+    {
+      "s": "Verifying the AI service…"
+    },
+    {
+      "s": "Verify again"
+    },
+    {
+      "s": "Phala gateway"
+    },
+    {
+      "s": "Verified: {at}; valid until {until}"
+    },
+    {
+      "s": "Code version (compose-hash): {hash}"
+    },
+    {
+      "s": "Reviewed"
+    },
+    {
+      "s": "Not reviewed (allowed on chain)"
+    },
+    {
+      "s": "Source: {src}"
+    },
+    {
+      "s": "Model node"
+    },
+    {
+      "s": "Model: {model}"
+    },
+    {
+      "s": "Valid until {until}"
+    },
+    {
+      "s": "Trust assumptions:"
+    },
+    {
+      "s": "Intel's and NVIDIA's root certificates."
+    },
+    {
+      "s": "Phala's 2-of-3 multisig, which can approve new gateway versions."
+    },
+    {
+      "s": "Phala's central KMS used by the model nodes."
+    },
+    {
+      "s": "Environment variable values and the origin of the model weights are outside the attestation."
+    },
+    {
+      "s": "New test result received and saved on this device"
+    },
+    {
+      "s": "AI health assistant"
+    },
+    {
+      "s": "Imported {at}"
+    },
+    {
+      "s": "Not imported"
+    },
+    {
+      "s": "Duration"
+    },
+    {
+      "s": "Average power"
+    },
+    {
+      "s": "Max power"
+    },
+    {
+      "s": "Normalized power (NP)"
+    },
+    {
+      "s": "Average cadence"
+    },
+    {
+      "s": "rpm"
+    },
+    {
+      "s": "Average heart rate"
+    },
+    {
+      "s": "Max heart rate"
+    },
+    {
+      "s": "Distance"
+    },
+    {
+      "s": "Work"
+    },
+    {
+      "s": "{name} curve"
+    },
+    {
+      "s": "Power Bike"
+    },
+    {
+      "s": "No rides yet"
+    },
+    {
+      "s": "Rides on the testing room’s power bike show up here."
+    },
+    {
+      "s": "Rides"
+    },
+    {
+      "s": "{n, plural, one {# ride} other {# rides}}"
+    },
+    {
+      "s": "Power"
+    },
+    {
+      "s": "Put on the heart rate strap (wet the electrodes, the right way up)."
+    },
+    {
+      "s": "Pedal a few times to wake the bike."
+    },
+    {
+      "s": "The bike is offline for now. Please ask the staff."
+    },
+    {
+      "s": "The bike or the heart rate strap isn’t ready yet. Try again in a moment."
+    },
+    {
+      "s": "Connecting to the bike…"
+    },
+    {
+      "s": "No pedalling for 60 seconds, so the test ended."
+    },
+    {
+      "s": "The bike lost its connection, so the test ended."
+    },
+    {
+      "s": "The test reached 2 hours and ended."
+    },
+    {
+      "s": "No heart rate for 60 seconds, so the test ended."
+    },
+    {
+      "s": "The test has ended."
+    },
+    {
+      "s": "Can’t reach the server. Check your connection."
+    },
+    {
+      "s": "Can’t find this device."
+    },
+    {
+      "s": "Sign in first."
+    },
+    {
+      "s": "Something went wrong. Try again."
+    },
+    {
+      "s": "Cadence"
+    },
+    {
+      "s": "Speed"
+    },
+    {
+      "s": "No heart rate. Check the strap: wet the electrodes and wear it the right way up."
+    },
+    {
+      "s": "Tap End test when you’re done."
+    },
+    {
+      "s": "Ending…"
+    },
+    {
+      "s": "End test"
+    },
+    {
+      "s": "Putting your data together…"
+    },
+    {
+      "s": "Results received, not saved on this device yet. Trying again…"
+    },
+    {
+      "s": "Keep this page open"
+    },
+    {
+      "s": "This {time} ride is saved on this device."
+    },
+    {
+      "s": "See your rides"
+    },
+    {
+      "s": "No ride data was recorded this time."
+    },
+    {
+      "s": "The bike and the strap are ready. You can start."
+    },
+    {
+      "s": "Start test"
+    },
+    {
+      "s": "Look up indicators"
+    },
+    {
+      "s": "Search reports"
+    },
+    {
+      "s": "Read report"
+    },
+    {
+      "s": "List reports"
+    },
+    {
+      "s": "Prepare records"
+    },
+    {
+      "s": "Photo scan"
+    },
+    {
+      "s": "Report of {date}"
+    },
+    {
+      "s": "Report with no date found"
+    },
+    {
+      "s": "Reading the report…"
+    },
+    {
+      "s": "This report is no longer in your records."
+    },
+    {
+      "s": "Can't read the report text right now."
+    },
+    {
+      "s": "{n, plural, one {# more line} other {# more lines}}"
+    },
+    {
+      "s": "Source {n}"
+    },
+    {
+      "s": "{tool}: {n} rows"
+    },
+    {
+      "s": "{tool}: {k} times, {n} rows"
+    },
+    {
+      "s": "{tool} failed {k} times"
+    },
+    {
+      "s": "Verified, {n} encrypted calls"
+    },
+    {
+      "s": "Test report"
+    },
+    {
+      "s": "No date found"
+    },
+    {
+      "s": "{n} results"
+    },
+    {
+      "s": "{n} out of range"
+    },
+    {
+      "s": "{n} to check against the original"
+    },
+    {
+      "s": "Read from a photo or scan; check it against the original"
+    },
+    {
+      "s": "Range {ref}"
+    },
+    {
+      "s": "This result wasn't found in the report's text. Check it against the original."
+    },
+    {
+      "s": "Show all {n}"
+    },
+    {
+      "s": "Values to record"
+    },
+    {
+      "s": "Reasoning"
+    },
+    {
+      "s": "{tool}…"
+    },
+    {
+      "s": "Technical details"
+    },
+    {
+      "s": "This turn reached its call limit; try a more specific question"
+    },
+    {
+      "s": "Stopped"
+    },
+    {
+      "s": "Helps you understand your body's data"
+    },
+    {
+      "s": "Answers come from your records and can't replace a doctor."
+    },
+    {
+      "s": "How has my blood glucose been lately?"
+    },
+    {
+      "s": "Record today's weight: "
+    },
+    {
+      "s": "Record today's weight"
+    },
+    {
+      "s": "Explain a lab or checkup report"
+    },
+    {
+      "s": "End-to-end encrypted; no third party collects your data (see Data privacy)."
+    },
+    {
+      "s": "I lost 1 kg, please record it."
+    },
+    {
+      "s": "How has my blood sugar been lately?"
+    },
+    {
+      "s": "Please help me read this lab report."
+    },
+    {
+      "s": "Ask about your records"
+    },
+    {
+      "s": "(Untitled)"
+    },
+    {
+      "s": "{n} messages"
+    },
+    {
+      "s": "No conversations yet"
+    },
+    {
+      "s": "Delete all conversations"
+    },
+    {
+      "s": "{n, plural, one {Delete the only conversation?} other {Delete all # conversations?}}"
+    },
+    {
+      "s": "Every conversation on this device is deleted, and on the other devices once they sync. It can't be undone."
+    },
+    {
+      "s": "Delete all"
+    },
+    {
+      "s": "Couldn’t delete."
+    },
+    {
+      "s": "Delete this conversation?"
+    },
+    {
+      "s": "The conversation is deleted from this device and the other devices it syncs with. It can't be undone."
+    },
+    {
+      "s": "Couldn't save this on this device; it will be gone after a refresh"
+    },
+    {
+      "s": "Uploaded “{name}”"
+    },
+    {
+      "s": "No test results were found in this file."
+    },
+    {
+      "s": "You uploaded this report before. It is read again; saving it will not record anything twice."
+    },
+    {
+      "s": "This file has {total} pages; only the first {n} were read. Upload the rest separately."
+    },
+    {
+      "s": "Wait for this answer to finish, then upload the next one"
+    },
+    {
+      "s": "One report at a time: reading \"{name}\" first"
+    },
+    {
+      "s": "Couldn't save the matched results right away; the whole report is waiting in review"
+    },
+    {
+      "s": "Saved {n} records."
+    },
+    {
+      "s": "{n} did not pass the checks and were not saved."
+    },
+    {
+      "s": "These values were not saved."
+    },
+    {
+      "s": "Save these if they look right. They will then appear in your records."
+    },
+    {
+      "s": "Save {n}"
+    },
+    {
+      "s": "Don't save"
+    },
+    {
+      "s": "This report was not saved."
+    },
+    {
+      "s": "Saved the {n} results that matched an indicator to your records; the other {m} are in review for you to confirm."
+    },
+    {
+      "s": "Every result matched an indicator; saved {n} to your records."
+    },
+    {
+      "s": "This report is already in your records from an earlier save."
+    },
+    {
+      "s": "Saved for review. Results join your records once you confirm each one."
+    },
+    {
+      "s": "Review and confirm"
+    },
+    {
+      "s": "Save this report's {n} results to your records? Results that match an indicator are saved right away; the rest go to review for you to confirm."
+    },
+    {
+      "s": "Save to my records"
+    },
+    {
+      "s": "Past conversations"
+    },
+    {
+      "s": "New conversation"
+    },
+    {
+      "s": "Drop to read this report"
+    },
+    {
+      "s": "Image or PDF"
+    },
+    {
+      "s": "Set up private AI first"
+    },
+    {
+      "s": "The AI health assistant needs a Phala API key in Settings first."
+    },
+    {
+      "s": "Go to settings"
+    },
+    {
+      "s": "Loading the conversation…"
+    },
+    {
+      "s": "Unlocking your encrypted data…"
+    },
+    {
+      "s": "The more data, the longer it takes to open"
+    },
+    {
+      "s": "Another conversation is still being answered; ask a new question when it's done"
+    },
+    {
+      "s": "Go there"
+    },
+    {
+      "s": "Type a question"
+    },
+    {
+      "s": "Upload a report or image, or take a photo"
+    },
+    {
+      "s": "Stop"
+    },
+    {
+      "s": "Send"
+    },
+    {
+      "s": "Open this link?"
+    },
+    {
+      "s": "Open"
+    },
+    {
+      "s": "Countermovement jump (CMJ)"
+    },
+    {
+      "s": "VALD ForceDecks Tests"
+    },
+    {
+      "s": "No VALD ForceDecks tests yet"
+    },
+    {
+      "s": "After a VALD ForceDecks test in the testing room, the results appear here."
+    },
+    {
+      "s": "Test Records"
+    },
+    {
+      "s": "{n, number} tests"
+    },
+    {
+      "s": "{n, number} jumps"
+    },
+    {
+      "s": "Viewing the test from {date}"
+    },
+    {
+      "s": "Below is the best jump from this test (jump {k, number})."
+    },
+    {
+      "s": "One jump in this test"
+    },
+    {
+      "s": "Below is jump {k, number}, {time}"
+    },
+    {
+      "s": "Each Jump"
+    },
+    {
+      "s": "Jump {k, number}"
+    },
+    {
+      "s": "Best"
+    },
+    {
+      "s": "All Metrics"
+    },
+    {
+      "s": "Comparisons use the best jump from each test."
+    },
+    {
+      "s": "VALD ForceDecks Test Records"
+    },
+    {
+      "s": "Best Jump"
+    },
+    {
+      "s": "The device is in use. Try again later."
+    },
+    {
+      "s": "The device isn’t available right now. Ask a staff member."
+    },
+    {
+      "s": "VALD ForceDecks Self-Service Test"
+    },
+    {
+      "s": "The device is offline. Ask a staff member for help."
+    },
+    {
+      "s": "The test needs your birth month and sex."
+    },
+    {
+      "s": "VALD’s cloud receives your birth month (as the 1st of that month), your sex and a random number, but not your name. During the test, the screen shows a name made of the time the profile was created and 4 random characters, like 20261124200002 K7Q2."
+    },
+    {
+      "s": "Next"
+    },
+    {
+      "s": "Creating your profile on the device… This takes about 30 seconds."
+    },
+    {
+      "s": "The profile wasn’t created. Try again."
+    },
+    {
+      "s": "The test has ended.",
+      "ctx": "device check closed"
+    },
+    {
+      "s": "You can start the test now."
+    },
+    {
+      "s": "Opening the test screen…"
+    },
+    {
+      "s": "Use the device’s screen."
+    },
+    {
+      "s": "Stay off VALD ForceDecks and select Zero Platforms."
+    },
+    {
+      "s": "Step onto VALD ForceDecks and stand still."
+    },
+    {
+      "s": "Select Start Recording, do your test movement, then stand still."
+    },
+    {
+      "s": "Select Stop Recording, then Analyse & Save."
+    },
+    {
+      "s": "Check that the name at the top of the screen is {name}."
+    },
+    {
+      "s": "You choose which test to do. Choose it on the device’s screen, or leave Auto Detect on and the device detects it."
+    },
+    {
+      "s": "After you save, the result appears here automatically."
+    },
+    {
+      "s": "Results from an earlier test have arrived."
+    },
+    {
+      "s": "View Results"
+    },
+    {
+      "s": "The result of this test has arrived."
+    },
+    {
+      "s": "Results of {n, number} tests have arrived."
+    },
+    {
+      "s": "Download for iPhone"
+    },
+    {
+      "s": "Install TestFlight first, then tap here"
+    },
+    {
+      "s": "Download for Android"
+    },
+    {
+      "s": "Finding the installer…"
+    },
+    {
+      "s": "Download the installer (APK)"
+    },
+    {
+      "s": "Scan with the app to start a test"
+    },
+    {
+      "s": "Once the app is installed, tap"
+    },
+    {
+      "s": "Scan"
+    },
+    {
+      "s": " at the top right of its home screen and scan the QR code on the device."
+    },
+    {
+      "s": "Continue on the web"
+    },
+    {
+      "s": "Don't show this again"
+    },
+    {
+      "s": "Strength and Jumps"
+    },
+    {
+      "s": "Start Recording Your Health"
+    },
+    {
+      "s": "Choose a way to add your first data."
+    },
+    {
+      "s": "Upload a lab report"
+    },
+    {
+      "s": "Recognizes every item automatically"
+    },
+    {
+      "s": "Record a reading"
+    },
+    {
+      "s": "Record your data by hand"
+    },
+    {
+      "s": "Show identity code"
+    },
+    {
+      "s": "Collect test results"
+    },
+    {
+      "s": "Connect Another Device"
+    },
+    {
+      "s": "Your data is encrypted and stored on this device."
+    },
+    {
+      "s": "Scan to test"
+    },
+    {
+      "s": "{n, number} to review"
+    },
+    {
+      "s": "Latest lab report uploaded"
+    },
+    {
+      "s": "Tested {date} · {n, number} results"
+    },
+    {
+      "s": "Requesting…"
+    },
+    {
+      "s": "Use Here"
+    },
+    {
+      "s": "Another tab is working on your data. When it finishes, it releases Health, and this tab continues automatically."
+    },
+    {
+      "s": "Find it and close it, then wait a few seconds. This page tries again every few seconds, so there’s no need to keep trying."
+    },
+    {
+      "s": "PhysiMind can be used in only one tab at a time. Choose Use Here, and the other tab will release it."
+    },
+    {
+      "s": "Another tab isn’t responding"
+    },
+    {
+      "s": "Now in use in another tab"
+    },
+    {
+      "s": "To continue here, choose Use Here."
+    },
+    {
+      "s": "The database on this device may be damaged"
+    },
+    {
+      "s": "It was not opened, so that it is not written to further, and nothing in it has been changed. You can import your latest backup in another browser or on another device."
+    },
+    {
+      "s": "Details: {detail}"
+    },
+    {
+      "s": "Ready to show to staff"
+    },
+    {
+      "s": "Results are encrypted and kept on the server for 7 days. Only you can decrypt them. They arrive automatically when you open PhysiMind."
+    },
+    {
+      "s": "When you switch phones, open PhysiMind → More → Connect Another Device → Show Connection Code on the new phone, then scan it with the old phone. The new phone then uses the same identity code."
+    },
+    {
+      "s": "PhysiMind uses the following open source components and data. Thanks to their authors."
+    },
+    {
+      "s": "Connection Records"
+    },
+    {
+      "s": "Handed over from this device"
+    },
+    {
+      "s": "Received from another device"
+    },
+    {
+      "s": "Verification code {code}"
+    },
+    {
+      "s": "This device can’t tell whether the other device confirmed."
+    },
+    {
+      "s": "This device"
+    },
+    {
+      "s": "Current"
+    },
+    {
+      "s": "No connection records on this device"
+    },
+    {
+      "s": "Couldn’t read the connection records."
+    },
+    {
+      "s": "Timed out. Start again."
+    },
+    {
+      "s": "Couldn’t connect. Start again."
+    },
+    {
+      "s": "What was received isn’t valid. Start again."
+    },
+    {
+      "s": "Your devices can sync data with each other on the same local network."
+    },
+    {
+      "s": "This Is a New Device"
+    },
+    {
+      "s": "Get data from another device."
+    },
+    {
+      "s": "Show Connection Code"
+    },
+    {
+      "s": "This Device Is Already in Use"
+    },
+    {
+      "s": "Send data to another device."
+    },
+    {
+      "s": "This device doesn’t have a PhysiMind identity to send yet. Choose Show Connection Code and scan it with your earlier device."
+    },
+    {
+      "s": "Scan Connection Code"
+    },
+    {
+      "s": "Preparing…"
+    },
+    {
+      "s": "Connection code"
+    },
+    {
+      "s": "On your earlier device, open PhysiMind → More → Connect Another Device → Scan Connection Code, then scan this code. If it can’t scan, copy the connection code below and paste it on that device."
+    },
+    {
+      "s": "Waiting for the other device…"
+    },
+    {
+      "s": "Verification code"
+    },
+    {
+      "s": "Make sure this matches what the other device shows. If it doesn’t, cancel. Someone may have scanned your code first."
+    },
+    {
+      "s": "This device’s identity code will change to the other device’s. Results this device hasn’t received yet won’t arrive."
+    },
+    {
+      "s": "They match, connect"
+    },
+    {
+      "s": "Connected. Both devices now use the same identity code."
+    },
+    {
+      "s": "Done"
+    },
+    {
+      "s": "Start Again"
+    },
+    {
+      "s": "Scan this code with your earlier device to connect this new device. After it’s connected, data can move between the devices with Local Network Sync on the same network, or with Backup and Switching Devices."
+    },
+    {
+      "s": "Scan the new device’s connection code"
+    },
+    {
+      "s": "On the new device, open PhysiMind → More → Connect Another Device → Show Connection Code. You can also paste the code."
+    },
+    {
+      "s": "This isn’t a PhysiMind connection code."
+    },
+    {
+      "s": "Connect a new device. After it’s connected, data can move between the devices with Local Network Sync on the same network, or with Backup and Switching Devices."
+    },
+    {
+      "s": "The device showing this code will use your PhysiMind identity. Continue only if it’s your own device"
+    },
+    {
+      "s": "Sending…"
+    },
+    {
+      "s": "Check these digits on the new device. If they match, confirm on the new device."
+    },
+    {
+      "s": "Cleared. Reloading…"
+    },
+    {
+      "s": "PhysiMind is still in use in another tab. Close the other tabs and try again."
+    },
+    {
+      "s": "Couldn’t clear the data."
+    },
+    {
+      "s": "Clear Data"
+    },
+    {
+      "s": "This deletes all health data on this device: every record, your PhysiMind account and identity code, connections to other devices, and settings. This can’t be undone."
+    },
+    {
+      "s": "To keep your data, export a backup first. Data on your other devices isn’t affected. To sync again, connect them again."
+    },
+    {
+      "s": "Type “{words}” to confirm."
+    },
+    {
+      "s": "Manage Data"
+    },
+    {
+      "s": "View and Delete"
+    },
+    {
+      "s": "Other Devices"
+    },
+    {
+      "s": "Version"
+    },
+    {
+      "s": "Jump height (impulse-momentum)"
+    },
+    {
+      "s": "Jump height (flight time)"
+    },
+    {
+      "s": "Modified reactive strength index (RSI-mod)"
+    },
+    {
+      "s": "Flight time"
+    },
+    {
+      "s": "Contraction time"
+    },
+    {
+      "s": "Eccentric duration"
+    },
+    {
+      "s": "Concentric duration"
+    },
+    {
+      "s": "Peak power"
+    },
+    {
+      "s": "Peak power per kg body mass"
+    },
+    {
+      "s": "Concentric mean force per kg body mass"
+    },
+    {
+      "s": "Concentric impulse"
+    },
+    {
+      "s": "Countermovement depth"
+    },
+    {
+      "s": "Concentric peak velocity"
+    },
+    {
+      "s": "Eccentric braking rate of force development"
+    },
+    {
+      "s": "Body weight on VALD ForceDecks"
+    },
+    {
+      "s": "Ride"
+    },
+    {
+      "s": "Ride distance"
+    },
+    {
+      "s": "Ride work"
+    },
+    {
+      "s": "Ride average power"
+    },
+    {
+      "s": "Ride max power"
+    },
+    {
+      "s": "Ride average cadence"
+    },
+    {
+      "s": "Ride average heart rate"
+    },
+    {
+      "s": "Ride max heart rate"
+    },
+    {
+      "s": "Ride power, per second"
+    },
+    {
+      "s": "Ride cadence, per second"
+    },
+    {
+      "s": "Ride heart rate, per second"
+    },
+    {
+      "s": "AI reading didn't finish; the report was not saved: {why}"
+    },
+    {
+      "s": "Reading reports needs private AI set up first"
+    },
+    {
+      "s": "AI reading didn't finish; the report was not saved"
+    },
+    {
+      "s": "AI couldn't match the results to indicators; confirm them on the review page: {why}"
+    },
+    {
+      "s": "Reports"
+    },
+    {
+      "s": "Local Network Sync"
+    },
+    {
+      "s": "Search by metric name or code"
+    },
+    {
+      "s": "The computer and phone apps (macOS, Windows, Linux, Android, iOS) keep your data encrypted in a single file on the device, with nothing uploaded to the cloud. Its key is kept in the system’s keychain (or, on a computer, a passphrase you set) and stays on the device."
+    },
+    {
+      "s": "On phones, your data is kept out of iCloud and Google backups and isn’t moved when you transfer to a new phone. Backups are files you export yourself, encrypted with a passphrase you set."
+    },
+    {
+      "s": "PhysiMind takes your privacy seriously."
+    },
+    {
+      "s": "Reading lab reports needs Private AI turned on first: reports are sent encrypted to verified Phala trusted hardware for reading, and PhysiMind's servers can't see them."
+    },
+    {
+      "s": "When you scan a code, the camera is used only to read it. No picture is kept."
+    },
+    {
+      "s": "Apple Health and Health Connect"
+    },
+    {
+      "s": "On the phone apps only, and only if you turn it on."
+    },
+    {
+      "s": "Data is read only after you connect it on one of your devices. What’s read is kept with your other data, encrypted the same way."
+    },
+    {
+      "s": "Body composition measured in the testing room is written back: weight, height, BMI, body fat percentage, lean body mass and waist circumference (Health Connect has no BMI or waist circumference)."
+    },
+    {
+      "s": "After you disconnect, no more data is read or written. Data already read in or written out stays. To revoke access, go to the system’s Settings."
+    },
+    {
+      "s": "This data is never used for advertising or sold, and is shared only as described on this page."
+    },
+    {
+      "s": "AI Assistants"
+    },
+    {
+      "s": "The computer apps offer an MCP service: AI assistants can read health data only within what you allow, and every read is recorded."
+    },
+    {
+      "s": "Data from Apple Health or Health Connect, and results worked out from it, stay hidden from AI assistants unless you choose to include them when you grant access."
+    },
+    {
+      "s": "Between Devices"
+    },
+    {
+      "s": "To connect a new device, you hand your account over to it by scanning a code."
+    },
+    {
+      "s": "Devices on the same local network sync directly and encrypted. The server only passes along encrypted connection signals it can’t open."
+    },
+    {
+      "s": "What Passes Through the Server"
+    },
+    {
+      "s": "The first time your identity code is shown, the server registers your account’s receiving public key, the key your test results are encrypted with."
+    },
+    {
+      "s": "Testing room results are sent encrypted, and only your device can open them. Some PDF files aren’t encrypted, but random file names keep others from getting them. The testing room records the devices you used and the dates, for staff to see."
+    },
+    {
+      "s": "When you test on VALD ForceDecks, VALD’s cloud receives your birth month (as the 1st of that month), your sex and a random number, but not your name. During the test, the screen shows a name made of the time the profile was created and 4 random characters, like 20261124200002 K7Q2."
+    },
+    {
+      "s": "After you connect WHOOP, synced data passes through the server and isn’t kept. On a phone, after you sign in, a page on this site takes you back to the app."
+    },
+    {
+      "s": "The Android app asks GitHub for the latest version only when you tap Check for Updates, and sends nothing about you."
+    },
+    {
+      "s": "Nothing else is sent."
+    },
+    {
+      "s": "Deleted"
+    },
+    {
+      "s": "Delete this record?"
+    },
+    {
+      "s": "Deleted records can’t be restored."
+    },
+    {
+      "s": "This report already saved a result to one of these indicators; pick another or skip it"
+    },
+    {
+      "s": "Some results couldn't be saved; check their units and values"
+    },
+    {
+      "s": "indicator not found"
+    },
+    {
+      "s": "unit can't be converted"
+    },
+    {
+      "s": "value out of range"
+    },
+    {
+      "s": "test date is invalid"
+    },
+    {
+      "s": "{why}: {n}"
+    },
+    {
+      "s": "Couldn't save: {why}"
+    },
+    {
+      "s": "Take off your socks before measuring. Stand on the device barefoot."
+    },
+    {
+      "s": "After about 10 to 20 seconds, “BIA” appears on the device’s screen. Then select the check mark at the bottom right."
+    },
+    {
+      "s": "When the screen says “Authorized personnel only,” select the check mark at the bottom right."
+    },
+    {
+      "s": "On the “Date of birth” screen, enter your date of birth and select the check mark below. The device then submits the data (Submitting data)."
+    },
+    {
+      "s": "The report appears here within about 30 seconds after the data is submitted. If it doesn’t, refresh the page."
+    },
+    {
+      "s": "Step onto the device and follow these steps."
+    },
+    {
+      "s": "This device doesn’t support self-service tests."
+    },
+    {
+      "s": "Metric code"
+    },
+    {
+      "s": "Delete this data?"
+    },
+    {
+      "s": "This can’t be undone. Backups exported earlier still contain this data."
+    },
+    {
+      "s": "Delete",
+      "ctx": "confirm dialog action"
+    },
+    {
+      "s": "{n, plural, one {# time} other {# times}}"
+    },
+    {
+      "s": "Manage the data you’ve added."
+    },
+    {
+      "s": "{n, plural, one {# metric} other {# metrics}}"
+    },
+    {
+      "s": "Each WHOOP sync fetches the last few days again, so WHOOP data can only be deleted all at once."
+    },
+    {
+      "s": "Delete All and Disconnect"
+    },
+    {
+      "s": "Delete All"
+    },
+    {
+      "s": "Delete This Batch"
+    },
+    {
+      "s": "{n, plural, one {# record} other {# records}}",
+      "ctx": "import preview total"
+    },
+    {
+      "s": "Showing the newest {n, number}"
+    },
+    {
+      "s": "Delete this batch of data?"
+    },
+    {
+      "s": "{n, plural, one {# record} other {# records}} will be deleted."
+    },
+    {
+      "s": "Delete all data from {name}?"
+    },
+    {
+      "s": "Data from {n, plural, one {# sync} other {# syncs}} will be deleted, and WHOOP disconnected."
+    },
+    {
+      "s": "Data from {n, plural, one {# batch} other {# batches}} will be deleted."
+    },
+    {
+      "s": "Off"
+    },
+    {
+      "s": "Paused"
+    },
+    {
+      "s": "Health for {os}"
+    },
+    {
+      "s": "Health for Web · {browser}"
+    },
+    {
+      "s": "Health for Web"
+    },
+    {
+      "s": "Another device"
+    },
+    {
+      "s": "Connecting…"
+    },
+    {
+      "s": "Syncing {done} of {all}…"
+    },
+    {
+      "s": "Syncing…"
+    },
+    {
+      "s": "Up to date"
+    },
+    {
+      "s": "Partly synced: {n} items couldn’t be merged yet"
+    },
+    {
+      "s": "Partly synced"
+    },
+    {
+      "s": "Waiting for your confirmation"
+    },
+    {
+      "s": "Can’t connect"
+    },
+    {
+      "s": "Not synced"
+    },
+    {
+      "s": "Stopped ({code})"
+    },
+    {
+      "s": "Last synced {when}"
+    },
+    {
+      "s": "First sync with this device: the data on both devices will be combined. After that, they sync automatically whenever they’re on the same network."
+    },
+    {
+      "s": "Sync"
+    },
+    {
+      "s": "Not This Time"
+    },
+    {
+      "s": "The other device deleted {imports} imports, {rows} records in all. Syncing deletes them on this device too."
+    },
+    {
+      "s": "Delete Here Too"
+    },
+    {
+      "s": "Don’t Sync for Now"
+    },
+    {
+      "s": "This device doesn’t have a PhysiMind identity yet. To sync, connect your earlier device in More → Connect Another Device."
+    },
+    {
+      "s": "Another tab is syncing"
+    },
+    {
+      "s": "Sync on this network"
+    },
+    {
+      "s": "Sync is paused. Last time, another device deleted a lot of data, and you chose not to sync for now."
+    },
+    {
+      "s": "Resume Syncing"
+    },
+    {
+      "s": "This device’s clock is more than 2 minutes off from your other devices, so sync can’t connect. Set the correct time."
+    },
+    {
+      "s": "No other devices found on this network yet"
+    },
+    {
+      "s": "Connected devices sync automatically when PhysiMind is open on the same local network."
+    },
+    {
+      "s": "Synced {at}"
     }
   ],
   "hall": [
-    {
-      "s": "已是最新",
-      "en": "Up to date"
-    },
     {
       "s": "同步",
       "en": "Sync"
@@ -5877,10 +5450,6 @@
     {
       "s": "表单已关闭",
       "en": "This form is closed."
-    },
-    {
-      "s": "请选择",
-      "en": "Select…"
     },
     {
       "s": "正在提交…",
@@ -6763,6 +6332,13 @@
     },
     {
       "s": "Browse and install apps in the city"
+    },
+    {
+      "s": "Health"
+    },
+    {
+      "s": "Health desk",
+      "en": "Health Desk"
     }
   ],
   "echo": [
@@ -8818,68 +8394,70 @@
   ],
   "health-desk": [
     {
-      "s": "搜索指标名称或编号",
-      "en": "Search by metric name or code"
-    },
-    {
-      "s": "你还不是工作人员。请把这个码给管理员扫，加入后点「重新检查」",
-      "en": "You’re not staff yet. Have an admin scan this code, then choose Check Again."
-    },
-    {
       "s": "名字",
       "en": "Name"
-    },
-    {
-      "s": "扫服务台码添加",
-      "en": "Scan Desk Code to Add"
-    },
-    {
-      "s": "服务台码",
-      "en": "Desk code"
-    },
-    {
-      "s": "服务台账户号",
-      "en": "Desk account ID"
     },
     {
       "s": "正在生成…",
       "en": "Generating…"
     },
     {
-      "s": "此码不是服务台码",
-      "en": "This isn’t a desk code."
-    },
-    {
       "s": "添加",
       "en": "Add"
     },
     {
-      "s": "请填写名字",
-      "en": "Enter a name."
+      "s": "VALD ForceDecks isn’t connected or is turned off."
     },
     {
-      "s": "请对方打开健康服务台，出示服务台码",
-      "en": "Ask them to open Health Desk and show their desk code."
+      "s": "Unavailable"
     },
     {
-      "s": "已用 {n} 分钟",
-      "en": "{n} min so far"
+      "s": "{n} min so far"
     },
     {
-      "s": "超过 1 小时，请到设备上回到 Profiles 列表",
-      "en": "Over 1 hour. On the device, go back to the Profiles list."
+      "s": "Over 1 hour. On the device, go back to the Profiles list."
     },
     {
-      "s": "使用中",
-      "en": "In use"
+      "s": "In use"
     },
     {
-      "s": "不可用",
-      "en": "Unavailable"
+      "s": "You’re not staff yet. Have an admin scan this code, then choose Check Again."
     },
     {
-      "s": "VALD ForceDecks 未连接或未开机",
-      "en": "VALD ForceDecks isn’t connected or is turned off."
+      "s": "Desk code"
+    },
+    {
+      "s": "Generating…"
+    },
+    {
+      "s": "Desk account ID"
+    },
+    {
+      "s": "This isn’t a desk code."
+    },
+    {
+      "s": "Ask them to open Health Desk and show their desk code."
+    },
+    {
+      "s": "Enter a name."
+    },
+    {
+      "s": "Name"
+    },
+    {
+      "s": "Add"
+    },
+    {
+      "s": "Scan Desk Code to Add"
+    },
+    {
+      "s": "Search by metric name or code"
+    },
+    {
+      "s": "The health desk needs your permission to sign again after its update. Grant it on the health desk’s page in the workshop."
+    },
+    {
+      "s": "Health desk"
     }
   ],
   "live": [
@@ -10738,10 +10316,6 @@
     {
       "s": "保存",
       "en": "Save"
-    },
-    {
-      "s": "未设置",
-      "en": "Not set"
     },
     {
       "s": "修改",
@@ -13767,10 +13341,6 @@
       "en": "Recording"
     },
     {
-      "s": "空闲",
-      "en": "Available"
-    },
-    {
       "s": "空间",
       "en": "Spaces"
     },
@@ -13797,10 +13367,6 @@
     {
       "s": "全部",
       "en": "All"
-    },
-    {
-      "s": "房间",
-      "en": "Rooms"
     },
     {
       "s": "已排期",
@@ -13937,10 +13503,6 @@
     {
       "s": "纪念章",
       "en": "Keepsake"
-    },
-    {
-      "s": "待确认",
-      "en": "To Confirm"
     },
     {
       "s": "身份",

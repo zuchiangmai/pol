@@ -14,78 +14,78 @@ const DAY = 86_400_000;
 const groupLabel = (g: GroupKey): string => {
   switch (g) {
     case "body":
-      return t("身体成分与体征");
+      return t("Body Composition and Vitals");
     case "sleep":
-      return t("睡眠");
+      return t("Sleep");
     case "cardio":
-      return t("心肺与恢复");
+      return t("Heart, Lungs and Recovery");
     case "activity":
-      return t("活动与运动");
+      return t("Activity and Exercise");
     case "lab":
-      return t("常规化验");
+      return t("Routine Lab Tests");
     case "infectious":
-      return t("传染病检测");
+      return t("Infectious Disease Tests");
     case "tumor":
-      return t("肿瘤标志物");
+      return t("Tumor Markers");
     case "repro":
-      return t("生殖与性健康");
+      return t("Reproductive and Sexual Health");
     case "custom":
-      return t("自建指标");
+      return t("Custom Metrics");
     case "lab_other":
-      return t("其他化验");
+      return t("Other Lab Tests");
     default:
-      return t("其他数据");
+      return t("Other Data");
   }
 };
 
 const sourceLabel = (s: string): string => {
   switch (s) {
     case "lab":
-      return t("检测室");
+      return t("Testing room");
     case "staff":
-      return t("人工录入");
+      return t("Manual entry");
     case "manual":
-      return t("手动");
+      return t("Manual");
     case "ocr":
-      return t("化验单拍照");
+      return t("Lab report photo");
     case "whoop":
       return "WHOOP";
     case "apple_health":
-      return t("Apple 健康");
+      return t("Apple Health");
     case "room":
-      return t("睡眠屋");
+      return t("Sleep Room");
     default:
-      return t("其他来源");
+      return t("Other source");
   }
 };
 
 const labels = (): CsvLabels => ({
   head: [
-    t("日期"),
-    t("时间"),
-    t("时区"),
-    t("结束时间"),
-    t("类别"),
-    t("指标"),
-    t("数值"),
-    t("单位"),
-    t("参考范围"),
-    t("高低"),
-    t("来源"),
-    t("指标编号"),
+    t("Date"),
+    t("Time"),
+    t("Time zone"),
+    t("End time"),
+    t("Category"),
+    t("Metric"),
+    t("Value"),
+    t("Unit"),
+    t("Reference range"),
+    t("High and low"),
+    t("Source"),
+    t("Metric code"),
   ],
   group: groupLabel,
   name: metricName,
-  unit: (u) => (u === "/min" ? t("次/分") : u),
+  unit: (u) => (u === "/min" ? t("/min") : u),
   text: resultText,
   source: sourceLabel,
-  sex: t("性别"),
-  birth: t("出生年月"),
+  sex: t("Sex"),
+  birth: t("Birth month"),
 });
 
 type Range = 30 | 90 | 365 | 0;
 const RANGES: readonly Range[] = [30, 90, 365, 0];
-const rangeLabel = (r: Range) => (r === 0 ? t("全部") : r === 365 ? t("1 年") : t("{n, number} 天", { n: r }));
+const rangeLabel = (r: Range) => (r === 0 ? t("All") : r === 365 ? t("1 year") : t("{n, plural, one {# day} other {# days}}", { n: r }));
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const csvName = (now: number): string => {
@@ -106,7 +106,7 @@ export function Share({ deps, ready: dbReady, back }: { deps: Deps; ready: boole
     let live = true;
     void deps.profile.get().then((p) => {
       if (!live) return;
-      if (p.gender) setSex(p.gender === "Male" ? t("男") : t("女"));
+      if (p.gender) setSex(p.gender === "Male" ? t("Male") : t("Female"));
       if (p.birth) setBirth(p.birth);
     });
     return () => {
@@ -154,7 +154,7 @@ export function Share({ deps, ready: dbReady, back }: { deps: Deps; ready: boole
     void deps.shareFile(new File([csv], name, { type: "text/csv" })).then((r) => {
       if (r === "unsupported" || r === "failed") {
         deps.save(name, new Blob([csv], { type: "text/csv;charset=utf-8" }));
-        deps.shell.toast(t("已下载"));
+        deps.shell.toast(t("Downloaded"));
       }
     });
   };
@@ -166,22 +166,24 @@ export function Share({ deps, ready: dbReady, back }: { deps: Deps; ready: boole
       <label key={g} className="h-share-g">
         <input type="checkbox" checked={picked.has(g)} onChange={() => toggle(g)} />
         <span>{groupLabel(g)}</span>
-        <small>{t("{n, number} 条", { n })}</small>
+        <small>{t("{n, plural, one {# record} other {# records}}", { n })}</small>
       </label>
     );
   };
 
-  const warn = [t("文件不加密，拿到文件的人都能看到里面的数据")];
+  const warn = [t("The file isn’t encrypted. Anyone who gets it can read the data.")];
   if (sensitiveOn.length || basic)
-    warn.push(t("包含敏感数据：{names}", { names: [...sensitiveOn.map(groupLabel), ...(basic ? [t("基本信息")] : [])].join("、") }));
+    warn.push(
+      t("Includes sensitive data: {names}", { names: [...sensitiveOn.map(groupLabel), ...(basic ? [t("Basic Info")] : [])].join("、") }),
+    );
 
   return (
     <div className="h-page h-share">
-      <TopBar title={t("导出表格")} back="page" onBack={back} />
-      <p className="h-help">{t("导出为表格（CSV），可以给其他人或 AI 分析")}</p>
+      <TopBar title={t("Export Spreadsheet")} back="page" onBack={back} />
+      <p className="h-help">{t("Export as a spreadsheet (CSV) for other people or AI to analyze.")}</p>
 
       <fieldset className="h-share-range">
-        <legend>{t("时间范围")}</legend>
+        <legend>{t("Time range")}</legend>
         <div className="h-segctl">
           {RANGES.map((r) => (
             <button key={r} type="button" aria-pressed={range === r} onClick={() => setRange(r)}>
@@ -191,53 +193,53 @@ export function Share({ deps, ready: dbReady, back }: { deps: Deps; ready: boole
         </div>
       </fieldset>
 
-      {all === null ? <p className="h-note">{t("正在打开…")}</p> : null}
-      {all !== null && !inRange.length ? <p className="h-note">{t("这段时间内暂无数据")}</p> : null}
+      {all === null ? <p className="h-note">{t("Opening…")}</p> : null}
+      {all !== null && !inRange.length ? <p className="h-note">{t("No data in this period")}</p> : null}
 
       {inRange.length ? (
         <>
-          <section className="h-card" aria-label={t("常规数据")}>
-            <h2>{t("常规数据")}</h2>
+          <section className="h-card" aria-label={t("Routine Data")}>
+            <h2>{t("Routine Data")}</h2>
             {GROUPS.filter((g) => !g.sensitive).map((g) => group(g.key))}
           </section>
-          <section className="h-card" aria-label={t("敏感数据")}>
-            <h2>{t("敏感数据")}</h2>
-            <p className="h-help">{t("默认不导出，需要时再勾选")}</p>
+          <section className="h-card" aria-label={t("Sensitive Data")}>
+            <h2>{t("Sensitive Data")}</h2>
+            <p className="h-help">{t("Not exported unless you select them.")}</p>
             {GROUPS.filter((g) => g.sensitive).map((g) => group(g.key))}
             <label className="h-share-g">
               <input type="checkbox" checked={basic} onChange={() => setBasic(!basic)} />
-              <span>{t("基本信息（性别、出生年月）")}</span>
+              <span>{t("Basic info (sex and birth month)")}</span>
             </label>
             {basic ? (
               <div className="h-form-in">
                 <fieldset className="h-seg">
-                  <legend>{t("性别")}</legend>
-                  {[t("男"), t("女")].map((s) => (
+                  <legend>{t("Sex")}</legend>
+                  {[t("Male"), t("Female")].map((s) => (
                     <Button key={s} variant={sex === s ? "primary" : "secondary"} aria-pressed={sex === s} onClick={() => setSex(s)}>
                       {s}
                     </Button>
                   ))}
                 </fieldset>
-                <Input label={t("出生年月")} type="month" value={birth} onChange={(e) => setBirth(e.target.value)} />
-                <p className="h-m">{t("只用于这一次导出，不保存")}</p>
+                <Input label={t("Birth month")} type="month" value={birth} onChange={(e) => setBirth(e.target.value)} />
+                <p className="h-m">{t("Used only for this export and not saved.")}</p>
               </div>
             ) : null}
           </section>
           <label className="h-share-g">
             <input type="checkbox" checked={dateOnly} onChange={() => setDateOnly(!dateOnly)} />
-            <span>{t("只保留日期，不带具体时刻")}</span>
+            <span>{t("Keep dates only, without times")}</span>
           </label>
-          {rows.length > 0 && !basicReady ? <p className="h-m">{t("选好性别和出生年月才能导出")}</p> : null}
+          {rows.length > 0 && !basicReady ? <p className="h-m">{t("Choose sex and birth month to export.")}</p> : null}
           <Confirm
             trigger={
               <Button variant="primary" disabled={!ready}>
-                {t("导出 {n, number} 条", { n: rows.length })}
+                {t("Export {n, plural, one {# Record} other {# Records}}", { n: rows.length })}
               </Button>
             }
-            title={t("导出明文文件？")}
+            title={t("Export an unencrypted file?")}
             description={warn.join("；")}
-            cancelLabel={t("取消")}
-            actionLabel={t("导出")}
+            cancelLabel={t("Cancel")}
+            actionLabel={t("Export")}
             onAction={doExport}
           />
         </>

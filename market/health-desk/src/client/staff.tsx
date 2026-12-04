@@ -11,11 +11,11 @@ import { failText } from "./text.ts";
 function passText(t: T, code: string): string {
   switch (code) {
     case "bad":
-      return t("此码不是服务台码");
+      return t("This isn’t a desk code.");
     case "clock":
-      return t("此码已过期，请对方刷新后再扫");
+      return t("This code has expired. Ask them to refresh it, then scan again.");
     case "auth":
-      return t("码中的记录未通过验证");
+      return t("The record in this code couldn’t be verified.");
     default:
       return failText(t, code);
   }
@@ -43,10 +43,10 @@ export function StaffScreen({ k }: { readonly k: Kit }): ReactNode {
   }, [p]);
   const add = (): void =>
     setScan({
-      title: t("添加授权使用者"),
-      hint: t("请对方打开健康服务台，出示服务台码"),
+      title: t("Add Authorized Staff"),
+      hint: t("Ask them to open Health Desk and show their desk code."),
       async take(code) {
-        if (!code.trim()) return t("无法读取");
+        if (!code.trim()) return t("Couldn’t read.");
         setNaming({ code: code.trim(), name: "", err: null });
         return true;
       },
@@ -54,7 +54,7 @@ export function StaffScreen({ k }: { readonly k: Kit }): ReactNode {
   const confirmAdd = async (): Promise<void> => {
     if (!naming) return;
     const name = naming.name.trim();
-    if (!name) return setNaming({ ...naming, err: t("请填写名字") });
+    if (!name) return setNaming({ ...naming, err: t("Enter a name.") });
     const r = await p.staffAdd(naming.code, name);
     if (!r.ok) return setNaming({ ...naming, err: passText(t, r.code) });
     setList(r.body);
@@ -67,63 +67,63 @@ export function StaffScreen({ k }: { readonly k: Kit }): ReactNode {
   };
   return (
     <>
-      <Header title={t("授权使用者")} p={p} back={k.home} t={t} />
+      <Header title={t("Authorized Staff")} p={p} back={k.home} t={t} />
       {!list ? (
-        <Note>{t("正在读取…")}</Note>
+        <Note>{t("Loading…")}</Note>
       ) : (
         <>
-          <Group title={t("管理员")}>
+          <Group title={t("Admin")}>
             {list.admins.map((u) => (
-              <Row key={u.id} name={u.name || t("管理员")} />
+              <Row key={u.id} name={u.name || t("Admin")} />
             ))}
           </Group>
-          <Group title={t("授权使用者")}>
+          <Group title={t("Authorized Staff")}>
             {list.staff.length ? (
               list.staff.map((u) => (
                 <Row key={u.id} name={nameOf(u)}>
                   <Button variant="ghost" onClick={() => setDrop(u)}>
-                    {t("移除")}
+                    {t("Remove")}
                   </Button>
                 </Row>
               ))
             ) : (
-              <Note>{t("暂无授权使用者")}</Note>
+              <Note>{t("No authorized staff yet")}</Note>
             )}
           </Group>
           {naming ? (
             <div className="dk-pad">
               <Input
-                label={t("名字")}
+                label={t("Name")}
                 maxLength={40}
                 value={naming.name}
                 onChange={(e) => setNaming({ ...naming, name: e.target.value, err: null })}
               />
               {naming.err ? <Note>{naming.err}</Note> : null}
               <Button variant="primary" className="dk-block" onClick={() => void confirmAdd()}>
-                {t("添加")}
+                {t("Add")}
               </Button>
               <Button variant="ghost" className="dk-block" onClick={() => setNaming(null)}>
-                {t("取消")}
+                {t("Cancel")}
               </Button>
             </div>
           ) : (
             <div className="dk-pad">
               <Button variant="primary" className="dk-block" onClick={add}>
-                {t("扫服务台码添加")}
+                {t("Scan Desk Code to Add")}
               </Button>
             </div>
           )}
-          <Note>{t("两种角色权限相同，仅管理员可管理名单；名单只存于后端")}</Note>
+          <Note>{t("Both roles have the same permissions. Only admins can manage the list, which is stored only on the server.")}</Note>
         </>
       )}
       {drop ? (
         <AlertDialog
           open
           onOpenChange={(o) => !o && setDrop(null)}
-          title={t("移除{name}？", { name: nameOf(drop), $key: true })}
-          description={t("移除后其无法再使用服务台", { $key: true })}
-          cancelLabel={t("取消")}
-          actionLabel={t("移除")}
+          title={t("Remove {name}?", { name: nameOf(drop), $key: true })}
+          description={t("After they’re removed, they can no longer use the service desk.", { $key: true })}
+          cancelLabel={t("Cancel")}
+          actionLabel={t("Remove")}
           danger
           onAction={() => void remove(drop.id)}
         />

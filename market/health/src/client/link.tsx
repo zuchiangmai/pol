@@ -10,17 +10,17 @@ const t = domain("health");
 const failText = (code: Fail["code"]): string => {
   switch (code) {
     case "network":
-      return t("无法连接服务台");
+      return t("Can’t reach the service desk.");
     case "expired":
-      return t("等待超时，请重新开始");
+      return t("Timed out. Start again.");
     case "busy":
-      return t("连接失败，请重新开始");
+      return t("Couldn’t connect. Start again.");
     case "invalid":
-      return t("收到的内容无效，请重新开始");
+      return t("What was received isn’t valid. Start again.");
     case "slow":
-      return t("操作过于频繁，请稍后重试");
+      return t("Too many requests. Try again later.");
     default:
-      return t("连接失败，请重新开始");
+      return t("Couldn’t connect. Start again.");
   }
 };
 
@@ -39,23 +39,27 @@ export function LinkHub({ deps, back }: { deps: Deps; back: () => void }) {
   }, [deps]);
   return (
     <div className="h-page h-id">
-      <TopBar title={t("连接其他设备")} back="page" onBack={back} />
-      <p className="h-help">{t("不同设备之间可以在局域网内同步数据")}</p>
+      <TopBar title={t("Connect Another Device")} back="page" onBack={back} />
+      <p className="h-help">{t("Your devices can sync data with each other on the same local network.")}</p>
       <section className="h-card">
-        <h2>{t("这台是新设备")}</h2>
-        <p className="h-help">{t("从其他设备中拉取数据")}</p>
+        <h2>{t("This Is a New Device")}</h2>
+        <p className="h-help">{t("Get data from another device.")}</p>
         <Button variant="primary" onClick={() => deps.shell.go("health/link/join")}>
-          {t("出示连接码")}
+          {t("Show Connection Code")}
         </Button>
       </section>
       <section className="h-card">
-        <h2>{t("这台已在使用")}</h2>
-        <p className="h-help">{t("向其他设备发送数据")}</p>
+        <h2>{t("This Device Is Already in Use")}</h2>
+        <p className="h-help">{t("Send data to another device.")}</p>
         {has === false ? (
-          <p className="h-warn">{t("这台设备还没有可以发送的 PhysiMind 身份。请选「出示连接码」，用之前的设备来扫")}</p>
+          <p className="h-warn">
+            {t(
+              "This device doesn’t have a PhysiMind identity to send yet. Choose Show Connection Code and scan it with your earlier device.",
+            )}
+          </p>
         ) : null}
         <Button disabled={!has} onClick={() => deps.shell.go("health/link/give")}>
-          {t("扫描连接码")}
+          {t("Scan Connection Code")}
         </Button>
       </section>
     </div>
@@ -105,55 +109,65 @@ export function LinkJoin({ deps, back }: { deps: Deps; back: () => void }) {
   };
 
   const copy = async (text: string) =>
-    deps.shell.toast((await deps.copy(text).catch(() => false)) ? t("已复制") : t("复制失败，请手动复制"));
+    deps.shell.toast((await deps.copy(text).catch(() => false)) ? t("Copied") : t("Couldn’t copy. Copy it manually."));
 
   return (
     <div className="h-page h-id">
-      <TopBar title={t("出示连接码")} back="page" onBack={back} />
-      {st.s === "starting" ? <p className="h-note">{t("正在准备…")}</p> : null}
+      <TopBar title={t("Show Connection Code")} back="page" onBack={back} />
+      {st.s === "starting" ? <p className="h-note">{t("Preparing…")}</p> : null}
       {st.s === "showing" ? (
         <>
-          <QrBox svg={st.svg} label={t("连接码")} />
+          <QrBox svg={st.svg} label={t("Connection code")} />
           <Banner>
-            {t("在之前的设备上打开 PhysiMind → 更多 → 连接其他设备 → 扫描连接码，扫这个码。扫不了时，复制下面的连接码，到那台设备上粘贴")}
+            {t(
+              "On your earlier device, open PhysiMind → More → Connect Another Device → Scan Connection Code, then scan this code. If it can’t scan, copy the connection code below and paste it on that device.",
+            )}
           </Banner>
           <div className="h-copy">
             <code>{st.text}</code>
             <Button variant="ghost" onClick={() => void copy(st.text)}>
-              {t("复制")}
+              {t("Copy")}
             </Button>
           </div>
-          <p className="h-note">{t("正在等待另一台设备…")}</p>
+          <p className="h-note">{t("Waiting for the other device…")}</p>
         </>
       ) : null}
       {st.s === "check" ? (
         <section className="h-card">
-          <h2>{t("核对码")}</h2>
+          <h2>{t("Verification code")}</h2>
           <p className="h-check">{st.got.check}</p>
-          <p className="h-help">{t("请确认和另一台设备上显示的一致。不一致就取消，可能有人抢先扫了你的码")}</p>
-          {st.replaces ? <p className="h-help">{t("这台设备的身份码会换成另一台的，还没收到的结果会收不到")}</p> : null}
+          <p className="h-help">
+            {t("Make sure this matches what the other device shows. If it doesn’t, cancel. Someone may have scanned your code first.")}
+          </p>
+          {st.replaces ? (
+            <p className="h-help">
+              {t("This device’s identity code will change to the other device’s. Results this device hasn’t received yet won’t arrive.")}
+            </p>
+          ) : null}
           <Button variant="primary" onClick={() => void confirm(st.got, st.replaces)}>
-            {t("一致，连接")}
+            {t("They match, connect")}
           </Button>
           <Button variant="ghost" onClick={back}>
-            {t("取消")}
+            {t("Cancel")}
           </Button>
         </section>
       ) : null}
       {st.s === "done" ? (
         <>
-          <Banner tone="ok">{t("已连接，两台设备现在用同一个身份码")}</Banner>
-          <Button onClick={back}>{t("完成")}</Button>
+          <Banner tone="ok">{t("Connected. Both devices now use the same identity code.")}</Banner>
+          <Button onClick={back}>{t("Done")}</Button>
         </>
       ) : null}
       {st.s === "fail" ? (
         <div className="h-notice">
           <p className="h-notice-t">{failText(st.code)}</p>
-          <Button onClick={() => setRound((n) => n + 1)}>{t("重新开始")}</Button>
+          <Button onClick={() => setRound((n) => n + 1)}>{t("Start Again")}</Button>
         </div>
       ) : null}
       <p className="h-note">
-        {t("用你之前的设备扫码连接这台新设备。连接完成后，数据可以在同一个网络里用「局域网同步」互传，或用「备份与换设备」同步。")}
+        {t(
+          "Scan this code with your earlier device to connect this new device. After it’s connected, data can move between the devices with Local Network Sync on the same network, or with Backup and Switching Devices.",
+        )}
       </p>
     </div>
   );
@@ -170,12 +184,16 @@ type GiveState =
 export function LinkGive({ deps, back }: { deps: Deps; back: () => void }) {
   const [st, setSt] = useState<GiveState>({ s: "idle" });
   const scan = () =>
-    deps.scan(t("扫描新设备的连接码"), t("在新设备上打开 PhysiMind → 更多 → 连接其他设备 → 出示连接码；也可以粘贴连接码"), (code) => {
-      const link = deps.link.read(code);
-      if (!link) return t("这不是 PhysiMind 的连接码");
-      setSt({ s: "confirm", link });
-      return true;
-    });
+    deps.scan(
+      t("Scan the new device’s connection code"),
+      t("On the new device, open PhysiMind → More → Connect Another Device → Show Connection Code. You can also paste the code."),
+      (code) => {
+        const link = deps.link.read(code);
+        if (!link) return t("This isn’t a PhysiMind connection code.");
+        setSt({ s: "confirm", link });
+        return true;
+      },
+    );
   const give = async (link: { channel: string; pk: Uint8Array }) => {
     setSt({ s: "sending" });
     const r = await deps.link.give(link);
@@ -184,41 +202,45 @@ export function LinkGive({ deps, back }: { deps: Deps; back: () => void }) {
 
   return (
     <div className="h-page h-id">
-      <TopBar title={t("扫描连接码")} back="page" onBack={back} />
+      <TopBar title={t("Scan Connection Code")} back="page" onBack={back} />
       {st.s === "idle" ? (
         <section className="h-card">
           <p className="h-help">
-            {t("连接一台新设备。连接完成后，数据可以在同一个网络里用「局域网同步」互传，或用「备份与换设备」同步。")}
+            {t(
+              "Connect a new device. After it’s connected, data can move between the devices with Local Network Sync on the same network, or with Backup and Switching Devices.",
+            )}
           </p>
           <Button variant="primary" onClick={scan}>
-            {t("扫描新设备的连接码")}
+            {t("Scan the new device’s connection code")}
           </Button>
         </section>
       ) : null}
       {st.s === "confirm" ? (
         <section className="h-card">
-          <p className="h-help">{t("显示这个码的设备会用上你的 PhysiMind 身份。只在那是你自己的设备时继续")}</p>
+          <p className="h-help">
+            {t("The device showing this code will use your PhysiMind identity. Continue only if it’s your own device")}
+          </p>
           <Button variant="primary" onClick={() => void give(st.link)}>
-            {t("继续")}
+            {t("Continue")}
           </Button>
           <Button variant="ghost" onClick={() => setSt({ s: "idle" })}>
-            {t("取消")}
+            {t("Cancel")}
           </Button>
         </section>
       ) : null}
-      {st.s === "sending" ? <p className="h-note">{t("正在发送…")}</p> : null}
+      {st.s === "sending" ? <p className="h-note">{t("Sending…")}</p> : null}
       {st.s === "sent" ? (
         <section className="h-card">
-          <h2>{t("核对码")}</h2>
+          <h2>{t("Verification code")}</h2>
           <p className="h-check">{st.check}</p>
-          <p className="h-help">{t("在新设备上核对这组数字，一致就在新设备上确认")}</p>
-          <Button onClick={back}>{t("完成")}</Button>
+          <p className="h-help">{t("Check these digits on the new device. If they match, confirm on the new device.")}</p>
+          <Button onClick={back}>{t("Done")}</Button>
         </section>
       ) : null}
       {st.s === "fail" ? (
         <div className="h-notice">
           <p className="h-notice-t">{failText(st.code)}</p>
-          <Button onClick={() => setSt({ s: "idle" })}>{t("重新开始")}</Button>
+          <Button onClick={() => setSt({ s: "idle" })}>{t("Start Again")}</Button>
         </div>
       ) : null}
     </div>

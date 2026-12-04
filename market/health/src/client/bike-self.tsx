@@ -13,47 +13,47 @@ const t = domain("health");
 const hintText = (h: string): string => {
   switch (h) {
     case "no_hr":
-      return t("请戴好心率带（电极沾湿、方向正确）");
+      return t("Put on the heart rate strap (wet the electrodes, the right way up).");
     case "no_bike":
-      return t("请踩几下唤醒车");
+      return t("Pedal a few times to wake the bike.");
     case "down":
-      return t("设备暂时离线，请找工作人员");
+      return t("The bike is offline for now. Please ask the staff.");
     case "not_ready":
-      return t("车或心率带还没准备好，请稍后再试");
+      return t("The bike or the heart rate strap isn’t ready yet. Try again in a moment.");
     default:
-      return t("正在连接设备…");
+      return t("Connecting to the bike…");
   }
 };
 
 const reasonText = (r: string | null): string => {
   switch (r) {
     case "idle":
-      return t("60 秒没有踩踏，测试已自动结束");
+      return t("No pedalling for 60 seconds, so the test ended.");
     case "offline":
-      return t("设备断开了连接，测试已自动结束");
+      return t("The bike lost its connection, so the test ended.");
     case "max":
-      return t("已满 2 小时，测试已自动结束");
+      return t("The test reached 2 hours and ended.");
     case "no_hr":
-      return t("60 秒没有心率，测试已自动结束");
+      return t("No heart rate for 60 seconds, so the test ended.");
     default:
-      return t("测试已结束");
+      return t("The test has ended.");
   }
 };
 
 const failText = (code: string): string => {
   switch (code) {
     case "network":
-      return t("连不上服务器，请检查网络");
+      return t("Can’t reach the server. Check your connection.");
     case "slow":
-      return t("操作过于频繁，请稍后重试");
+      return t("Too many requests. Try again later.");
     case "clock":
-      return t("设备时间有偏差，请校正后重试");
+      return t("This device’s clock is off. Correct it and try again.");
     case "gone":
-      return t("找不到这台设备");
+      return t("Can’t find this device.");
     case "denied":
-      return t("请先登录你的身份");
+      return t("Sign in first.");
     default:
-      return t("出了点问题，请重试");
+      return t("Something went wrong. Try again.");
   }
 };
 
@@ -74,25 +74,25 @@ function LiveFigures({ sample }: { sample: BikeSample | null }) {
   return (
     <dl className="h-bike-live">
       <div>
-        <dt>{t("功率")}</dt>
+        <dt>{t("Power")}</dt>
         <dd>
           <b>{shown(s?.power)}</b> W
         </dd>
       </div>
       <div>
-        <dt>{t("踏频")}</dt>
+        <dt>{t("Cadence")}</dt>
         <dd>
-          <b>{shown(s?.cadence)}</b> {t("转/分")}
+          <b>{shown(s?.cadence)}</b> {t("rpm")}
         </dd>
       </div>
       <div>
-        <dt>{t("心率")}</dt>
+        <dt>{t("Heart rate")}</dt>
         <dd>
-          <b>{shown(s?.hr)}</b> {t("次/分")}
+          <b>{shown(s?.hr)}</b> {t("/min")}
         </dd>
       </div>
       <div>
-        <dt>{t("速度")}</dt>
+        <dt>{t("Speed")}</dt>
         <dd>
           <b>{shown(s?.speed === null || s?.speed === undefined ? null : speedIn(s.speed, u), 1)}</b> {speedLabel(u)}
         </dd>
@@ -220,7 +220,7 @@ export function BikeSelf({
 
   return (
     <div className="h-page h-self h-bike">
-      <TopBar title={t("功率自行车")} back="page" onBack={back} />
+      <TopBar title={t("Power Bike")} back="page" onBack={back} />
       <p className="h-dev">{name}</p>
       <DevicePhoto kind="bike" />
       <LiveFigures sample={connected ? sample : null} />
@@ -231,13 +231,13 @@ export function BikeSelf({
           </p>
           {page.hrWarn ? (
             <p className="h-notice-t" role="alert">
-              {t("没有收到心率，请检查心率带（电极沾湿、方向正确）")}
+              {t("No heart rate. Check the strap: wet the electrodes and wear it the right way up.")}
             </p>
           ) : (
-            <p className="h-note">{t("骑完点「结束测试」")}</p>
+            <p className="h-note">{t("Tap End test when you’re done.")}</p>
           )}
           <Button variant="primary" disabled={pending} onClick={() => void end()}>
-            {pending ? t("正在结束…") : t("结束测试")}
+            {pending ? t("Ending…") : t("End test")}
           </Button>
         </section>
       ) : (
@@ -245,37 +245,39 @@ export function BikeSelf({
           {page.phase === "sorting" ? (
             <div className="h-notice h-wait" role="status">
               <span className="h-spin" aria-hidden="true" />
-              <p className="h-notice-t">{t("正在整理数据…")}</p>
+              <p className="h-notice-t">{t("Putting your data together…")}</p>
               <p className="h-note">{reasonText(page.reason)}</p>
             </div>
           ) : null}
           {page.phase === "unsaved" ? (
             <div className="h-notice h-wait" role="status">
               <span className="h-spin" aria-hidden="true" />
-              <p className="h-notice-t">{t("数据已收到，还没存入本机，正在重试…")}</p>
-              <p className="h-note">{t("不要关掉这个页面")}</p>
+              <p className="h-notice-t">{t("Results received, not saved on this device yet. Trying again…")}</p>
+              <p className="h-note">{t("Keep this page open")}</p>
             </div>
           ) : null}
           {page.phase === "saved" ? (
             <div className="h-notice" role="status">
-              <p className="h-notice-t">{t("这次骑行 {time} 已存入本机", { time: clockOf(page.elapsed) })}</p>
+              <p className="h-notice-t">{t("This {time} ride is saved on this device.", { time: clockOf(page.elapsed) })}</p>
               {page.reason && page.reason !== "user" ? <p className="h-note">{reasonText(page.reason)}</p> : null}
               <Button variant="secondary" onClick={() => deps.shell.go("health/bike")}>
-                {t("查看骑行记录")}
+                {t("See your rides")}
               </Button>
             </div>
           ) : null}
           {page.phase === "empty" ? (
             <div className="h-notice" role="status">
-              <p className="h-notice-t">{t("这次没有记录到骑行数据")}</p>
+              <p className="h-notice-t">{t("No ride data was recorded this time.")}</p>
               <p className="h-note">{reasonText(page.reason)}</p>
             </div>
           ) : null}
           {page.hint ? <p className="h-notice-t">{hintText(page.hint)}</p> : null}
           {err ? <p className="h-notice-t">{failText(err)}</p> : null}
-          {!page.hint && !err && page.phase === "idle" ? <p className="h-note">{t("车和心率带都准备好了，可以开始")}</p> : null}
+          {!page.hint && !err && page.phase === "idle" ? (
+            <p className="h-note">{t("The bike and the strap are ready. You can start.")}</p>
+          ) : null}
           <Button variant="primary" disabled={pending || !page.canStart || page.phase === "sorting"} onClick={() => void begin()}>
-            {pending ? t("正在开始…") : t("开始测试")}
+            {pending ? t("Starting…") : t("Start test")}
           </Button>
         </>
       )}

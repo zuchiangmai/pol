@@ -13,7 +13,7 @@ const t = domain("health");
 
 const when = (ms: number) => fmt.dateTime(ms, { dateStyle: "medium", timeStyle: "short" });
 const clock = (ms: number) => fmt.dateTime(ms, { timeStyle: "short" });
-const testLabel = (test: string) => (test === "cmj" ? t("反向纵跳（CMJ）") : test.toUpperCase());
+const testLabel = (test: string) => (test === "cmj" ? t("Countermovement jump (CMJ)") : test.toUpperCase());
 const show = (v: number) => fmt.number(v, digits(v));
 
 function keyText(s: FdSession, k: number): string {
@@ -34,9 +34,9 @@ function Delta({ d, unit }: { d: number | null; unit: string }) {
       className="h-sec-d"
       data-dir={d > 0 ? "up" : "down"}
       role="img"
-      aria-label={t("与上次相比 {d}", { d: `${signed} ${unit}`.trim() })}
+      aria-label={t("Compared with last time: {d}", { d: `${signed} ${unit}`.trim() })}
     >
-      <span className="h-sec-dl">{t("较上次")}</span>
+      <span className="h-sec-dl">{t("vs. last time")}</span>
       {d > 0 ? <ArrowUp /> : <ArrowDown />}
       {show(Math.abs(d))}
     </span>
@@ -50,7 +50,7 @@ function Trend({ sessions, i, code }: { sessions: readonly FdSession[]; i: numbe
   const line = xy.map((p) => `${p.x},${p.y}`).join(" ");
   const last = xy.length - 1;
   return (
-    <figure className="h-sec-trend" aria-label={t("{n, number} 次测量的走势", { n: pts.length })}>
+    <figure className="h-sec-trend" aria-label={t("Trend over {n, number} measurements", { n: pts.length })}>
       <div className="h-sec-plot">
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
           <polygon points={`${(xy[0] as { x: number }).x},100 ${line} ${(xy[last] as { x: number }).x},100`} className="h-sec-area" />
@@ -74,7 +74,7 @@ function Trend({ sessions, i, code }: { sessions: readonly FdSession[]; i: numbe
       </div>
       <figcaption>
         <small>{fmt.date((pts[0] as { at: number }).at, "short")}</small>
-        <small>{t("本次")}</small>
+        <small>{t("This time")}</small>
       </figcaption>
     </figure>
   );
@@ -99,37 +99,37 @@ export function FdReport({ sessions, back }: { sessions: readonly FdSession[] | 
   return (
     <div className="h-page h-seca h-fd">
       <TopBar
-        title={t("VALD ForceDecks 测试")}
+        title={t("VALD ForceDecks Tests")}
         sub={cur ? `VALD ForceDecks · ${when(startOf(cur))}` : undefined}
         back="page"
         onBack={back}
         right={
           list.length ? (
             <Button variant={open ? "secondary" : "ghost"} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-              <History /> {t("历史")}
+              <History /> {t("History")}
             </Button>
           ) : null
         }
       />
-      {sessions === null ? <p className="h-note">{t("正在打开…")}</p> : null}
+      {sessions === null ? <p className="h-note">{t("Opening…")}</p> : null}
       {sessions && !list.length ? (
         <div className="h-notice">
-          <p className="h-notice-t">{t("暂无 VALD ForceDecks 测试")}</p>
-          <p className="h-note">{t("在检测室用 VALD ForceDecks 测过以后，结果会显示在这里")}</p>
+          <p className="h-notice-t">{t("No VALD ForceDecks tests yet")}</p>
+          <p className="h-note">{t("After a VALD ForceDecks test in the testing room, the results appear here.")}</p>
         </div>
       ) : null}
       {open && list.length ? (
-        <section className="h-sec-hist" aria-label={t("测试记录")}>
-          <p className="h-note">{t("{n, number} 次测试", { n: list.length })}</p>
+        <section className="h-sec-hist" aria-label={t("Test Records")}>
+          <p className="h-note">{t("{n, number} tests", { n: list.length })}</p>
           <ul>
             {list.map((s, n) => (
               <li key={`${s.device}|${s.test}|${startOf(s)}`}>
                 <Button variant="ghost" className="h-sec-hi" aria-current={n === at ? "true" : undefined} onClick={() => pick(n)}>
                   <span>{when(startOf(s))}</span>
                   <span className="h-note">
-                    {testLabel(s.test)} · {t("{n, number} 跳", { n: s.trials.length })} · {keyText(s, s.best)}
+                    {testLabel(s.test)} · {t("{n, number} jumps", { n: s.trials.length })} · {keyText(s, s.best)}
                   </span>
-                  {n === 0 ? <span className="h-tag">{t("最新")}</span> : null}
+                  {n === 0 ? <span className="h-tag">{t("Latest")}</span> : null}
                   {n === at ? <Check /> : null}
                 </Button>
               </li>
@@ -139,9 +139,9 @@ export function FdReport({ sessions, back }: { sessions: readonly FdSession[] | 
       ) : null}
       {cur && at > 0 ? (
         <div className="h-banner" data-tone="info" role="status">
-          <span className="h-banner-t">{t("正在看 {date} 的测试", { date: when(startOf(cur)) })}</span>
+          <span className="h-banner-t">{t("Viewing the test from {date}", { date: when(startOf(cur)) })}</span>
           <Button variant="ghost" onClick={() => pick(0)}>
-            {t("回到最新")}
+            {t("Back to Latest")}
           </Button>
         </div>
       ) : null}
@@ -150,17 +150,17 @@ export function FdReport({ sessions, back }: { sessions: readonly FdSession[] | 
           <section className="h-sec" aria-label={testLabel(cur.test)}>
             <header className="h-sec-h">
               <h2>{testLabel(cur.test)}</h2>
-              <span className="h-sec-ab">{t("{n, number} 跳", { n: cur.trials.length })}</span>
+              <span className="h-sec-ab">{t("{n, number} jumps", { n: cur.trials.length })}</span>
             </header>
             <p className="h-note">
               {onBest
                 ? cur.trials.length > 1
-                  ? t("下面是这次最好的一跳（第 {k, number} 跳）", { k: k + 1 })
-                  : t("这次跳了一下")
-                : t("下面是第 {k, number} 跳，{time}", { k: k + 1, time: clock(tr.start_ms) })}
+                  ? t("Below is the best jump from this test (jump {k, number}).", { k: k + 1 })
+                  : t("One jump in this test")
+                : t("Below is jump {k, number}, {time}", { k: k + 1, time: clock(tr.start_ms) })}
             </p>
             {cur.trials.length > 1 ? (
-              <ul className="h-fd-jumps" aria-label={t("每一跳")}>
+              <ul className="h-fd-jumps" aria-label={t("Each Jump")}>
                 {cur.trials.map((x, n) => (
                   <li key={x.start_ms}>
                     <Button
@@ -168,15 +168,15 @@ export function FdReport({ sessions, back }: { sessions: readonly FdSession[] | 
                       aria-pressed={n === k}
                       onClick={() => setJump(n === cur.best ? null : n)}
                     >
-                      {t("第 {k, number} 跳", { k: n + 1 })} · {keyText(cur, n)}
-                      {n === cur.best ? <span className="h-tag">{t("最好")}</span> : null}
+                      {t("Jump {k, number}", { k: n + 1 })} · {keyText(cur, n)}
+                      {n === cur.best ? <span className="h-tag">{t("Best")}</span> : null}
                     </Button>
                   </li>
                 ))}
               </ul>
             ) : null}
           </section>
-          <section className="h-sec" aria-label={t("各项指标")}>
+          <section className="h-sec" aria-label={t("All Metrics")}>
             <dl className="h-fd-vals">
               {rows.map(([code, name, unit]) => {
                 const v = figureOf(tr, code);
@@ -195,7 +195,7 @@ export function FdReport({ sessions, back }: { sessions: readonly FdSession[] | 
               })}
             </dl>
           </section>
-          <p className="h-note">{t("和上一次比较的是两次各自最好的一跳")}</p>
+          <p className="h-note">{t("Comparisons use the best jump from each test.")}</p>
         </>
       ) : null}
     </div>
@@ -207,14 +207,14 @@ export function FdReportRow({ session, go }: { session: FdSession; go: (path: st
   return (
     <button type="button" className="h-report" onClick={() => go("health/fd")}>
       <span className="h-report-t">
-        <b>{t("VALD ForceDecks 测试记录")}</b>
+        <b>{t("VALD ForceDecks Test Records")}</b>
         <small>
-          VALD ForceDecks · {fmt.date(startOf(session), "short")} · {t("{n, number} 跳", { n: session.trials.length })}
+          VALD ForceDecks · {fmt.date(startOf(session), "short")} · {t("{n, number} jumps", { n: session.trials.length })}
         </small>
       </span>
       <span className="h-report-v">
         <span>
-          <small>{t("最好的一跳")}</small>
+          <small>{t("Best Jump")}</small>
           <b>{keyText(session, session.best)}</b>
         </span>
       </span>

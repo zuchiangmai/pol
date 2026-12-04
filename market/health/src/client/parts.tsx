@@ -64,13 +64,13 @@ export function TopBar({
       {back === "desk" ? (
         <span className="h-top-sw">
           {live?.switcher ?? (
-            <button type="button" className="home" data-home aria-label={t("返回桌面")}>
+            <button type="button" className="home" data-home aria-label={t("Home")}>
               <Chevron />
             </button>
           )}
         </span>
       ) : back === "page" ? (
-        <Button variant="ghost" className="h-back" aria-label={t("返回")} onClick={onBack}>
+        <Button variant="ghost" className="h-back" aria-label={t("Back")} onClick={onBack}>
           <ChevronLeft />
         </Button>
       ) : null}
@@ -161,13 +161,13 @@ const NAV: { id: At; path: string; icon: ReactNode }[] = [
   { id: "chat", path: "health/chat", icon: <Sparkles /> },
   { id: "more", path: "health/more", icon: <Ellipsis /> },
 ];
-const navLabel = (id: At) => (id === "home" ? t("看板") : id === "chat" ? t("AI") : t("更多"));
+const navLabel = (id: At) => (id === "home" ? t("Dashboard") : id === "chat" ? t("AI") : t("More"));
 
 /** 手机：浮在内容下方的圆角胶囊（宽屏由 CSS 隐藏，改用侧栏） */
 export function Tabs({ at, go }: { at: At | null; go: (path: string) => void }) {
   return (
     <div className="h-tabs">
-      <nav aria-label={t("导航")}>
+      <nav aria-label={t("Navigation")}>
         {NAV.map((n) => (
           <Button key={n.id} variant="ghost" className="h-tab" aria-current={at === n.id ? "page" : undefined} onClick={() => go(n.path)}>
             {n.icon}
@@ -202,11 +202,11 @@ export function SideNav({
     </Button>
   );
   return (
-    <nav className="h-side" aria-label={t("导航")}>
+    <nav className="h-side" aria-label={t("Navigation")}>
       <div className="h-side-top">
         {live?.switcher ?? (
           <>
-            <button type="button" className="home" data-home aria-label={t("返回桌面")}>
+            <button type="button" className="home" data-home aria-label={t("Home")}>
               <Chevron />
             </button>
             <p className="h-side-t">{t("PhysiMind")}</p>
@@ -216,23 +216,23 @@ export function SideNav({
       {NAV.map((n) => item(n.id, n.path, n.icon, navLabel(n.id)))}
       {reports.seca || reports.fd || reports.bike ? (
         <>
-          <p className="h-side-g">{t("报告")}</p>
-          {reports.seca ? item("seca", "health/seca", <PersonStanding />, t("身体成分报告")) : null}
-          {reports.fd ? item("fd", "health/fd", <ArrowUpFromLine />, t("VALD ForceDecks 测试记录")) : null}
-          {reports.bike ? item("bike", "health/bike", <Bike />, t("骑行记录")) : null}
+          <p className="h-side-g">{t("Reports")}</p>
+          {reports.seca ? item("seca", "health/seca", <PersonStanding />, t("Body Composition Report")) : null}
+          {reports.fd ? item("fd", "health/fd", <ArrowUpFromLine />, t("VALD ForceDecks Test Records")) : null}
+          {reports.bike ? item("bike", "health/bike", <Bike />, t("Rides")) : null}
         </>
       ) : null}
-      <p className="h-side-g">{t("其他设备")}</p>
-      {item("sync", "health/sync", <Wifi />, t("局域网同步"))}
-      {item("link", "health/link", <SmartphoneNfc />, t("连接其他设备"))}
+      <p className="h-side-g">{t("Other Devices")}</p>
+      {item("sync", "health/sync", <Wifi />, t("Local Network Sync"))}
+      {item("link", "health/link", <SmartphoneNfc />, t("Connect Another Device"))}
       <span className="h-side-sp" />
       {scan ? (
         <Button variant="ghost" className="h-side-i" onClick={scan}>
           <ScanLine />
-          <span>{t("扫码检测")}</span>
+          <span>{t("Scan to test")}</span>
         </Button>
       ) : null}
-      {item("id", "health/id", <QrCode />, t("身份码"))}
+      {item("id", "health/id", <QrCode />, t("Identity code"))}
     </nav>
   );
 }
@@ -259,9 +259,15 @@ export function MetricPicker({ db, onPick, label }: { db: Deps["db"]; onPick: (m
   return (
     <div className="h-pick">
       <div className="h-find">
-        <Input label={label} placeholder={t("搜索指标名称或编号")} value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" />
+        <Input
+          label={label}
+          placeholder={t("Search by metric name or code")}
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          autoComplete="off"
+        />
       </div>
-      {hits && !hits.length ? <p className="h-note">{t("未找到指标")}</p> : null}
+      {hits && !hits.length ? <p className="h-note">{t("No metrics found")}</p> : null}
       {hits?.length ? (
         <ul className="h-hits">
           {hits.map((m) => (
@@ -298,7 +304,7 @@ export function UnitChoice({
       <legend>{label}</legend>
       {units.map((u) => (
         <Button key={u} variant={value === u ? "primary" : "secondary"} aria-pressed={value === u} onClick={() => onChange(u)}>
-          {unitLabel(u) || u || t("无单位")}
+          {unitLabel(u) || u || t("No unit")}
         </Button>
       ))}
     </fieldset>

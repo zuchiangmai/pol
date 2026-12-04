@@ -33,10 +33,10 @@ export function CustomerScreen({ k, qr, who }: { readonly k: Kit; readonly qr: s
   const seen = (kind: "device" | "room", id: string) => openFor(who, kind, id);
   return (
     <>
-      <Header title={t("顾客")} p={p} back={k.home} t={t} />
+      <Header title={t("Customer")} p={p} back={k.home} t={t} />
       <div className="dk-pad">
         <Input
-          label={t("备注（仅存于本机，不联网）")}
+          label={t("Note (kept only on this device and never sent)")}
           placeholder={labelOf(t, { [uid]: typed }, uid)}
           maxLength={NOTE_MAX}
           value={typed}
@@ -45,7 +45,7 @@ export function CustomerScreen({ k, qr, who }: { readonly k: Kit; readonly qr: s
             void p.setNote(uid, e.target.value);
           }}
         />
-        <Group title={t("用过的设备")}>
+        <Group title={t("Devices Used")}>
           {used.length ? (
             <div className="dk-tags">
               {used.map((u) => (
@@ -55,26 +55,31 @@ export function CustomerScreen({ k, qr, who }: { readonly k: Kit; readonly qr: s
               ))}
             </div>
           ) : (
-            <Note>{t("暂无记录")}</Note>
+            <Note>{t("No records yet")}</Note>
           )}
         </Group>
-        <Group title={t("选择设备开始检测")}>
+        <Group title={t("Choose a device to start testing.")}>
           {!b ? (
-            <Note>{t("正在读取…")}</Note>
+            <Note>{t("Loading…")}</Note>
           ) : (
             b.devices.map((d) => {
               const mine = seen("device", d.id);
               return (
-                <Row key={d.id} name={d.name} meta={d.open ? (mine ? t("本人检测中") : t("检测中，不能选")) : undefined} tone="busy">
+                <Row
+                  key={d.id}
+                  name={d.name}
+                  meta={d.open ? (mine ? t("You’re testing") : t("Testing. Can’t select.")) : undefined}
+                  tone="busy"
+                >
                   {d.open ? (
                     mine ? (
                       <Button variant="ghost" onClick={() => k.go({ k: "running", qr, session: mine })}>
-                        {t("查看")}
+                        {t("View")}
                       </Button>
                     ) : null
                   ) : (
                     <Button variant="primary" disabled={!!busy} onClick={() => void start(d.id)}>
-                      {t("开始")}
+                      {t("Start")}
                     </Button>
                   )}
                 </Row>
@@ -84,16 +89,16 @@ export function CustomerScreen({ k, qr, who }: { readonly k: Kit; readonly qr: s
           {b?.rooms.map((r) => {
             const mine = seen("room", r.id);
             return (
-              <Row key={r.id} name={r.name} meta={r.open ? (mine ? t("本人入住中") : t("已有人入住")) : undefined} tone="busy">
+              <Row key={r.id} name={r.name} meta={r.open ? (mine ? t("You’re checked in") : t("Already occupied")) : undefined} tone="busy">
                 {r.open ? (
                   mine ? (
                     <Button variant="ghost" onClick={() => k.go({ k: "running", qr, session: mine })}>
-                      {t("查看")}
+                      {t("View")}
                     </Button>
                   ) : null
                 ) : (
                   <Button variant="ghost" onClick={() => k.go({ k: "checkin", qr, uid, room: r.id })}>
-                    {t("入住")}
+                    {t("Check In")}
                   </Button>
                 )}
               </Row>
@@ -102,7 +107,7 @@ export function CustomerScreen({ k, qr, who }: { readonly k: Kit; readonly qr: s
         </Group>
         <div className="dk-actions">
           <Button variant="ghost" onClick={() => k.go({ k: "submit", qr, uid })}>
-            {t("手动提交结果")}
+            {t("Submit Results Manually")}
           </Button>
         </div>
       </div>
@@ -147,18 +152,23 @@ export function CheckInScreen({
     p.refresh();
     if (!r.ok) return k.fail(r.code, "room");
     if (r.body.until !== until) {
-      p.toast(t("这个房间已经入住，退房时刻仍是 {when}。要改请先退房再入住", { when: fmt.stamp(r.body.until) }), true);
+      p.toast(
+        t("This room is already checked in, with check-out at {when}. To change it, check out first and then check in again.", {
+          when: fmt.stamp(r.body.until),
+        }),
+        true,
+      );
       return k.go({ k: "running", qr, session: r.body });
     }
     k.home();
   };
   return (
     <>
-      <Header title={t("睡眠屋入住")} p={p} back={() => void k.customer(qr)} t={t} />
+      <Header title={t("Sleep Room Check-In")} p={p} back={() => void k.customer(qr)} t={t} />
       <div className="dk-pad">
         <p className="dk-who">{name}</p>
         <div className="dk-field">
-          <span className="dk-label">{t("房间")}</span>
+          <span className="dk-label">{t("Room")}</span>
           <div className="dk-seg">
             {rooms.map((r) => (
               <Button
@@ -175,26 +185,28 @@ export function CheckInScreen({
           </div>
         </div>
         <div className="dk-field">
-          <span className="dk-label">{t("预定退房时刻（必填）")}</span>
+          <span className="dk-label">{t("Scheduled check-out time (required)")}</span>
           <div className="dk-when">
             <DatePicker
-              aria-label={t("退房日期")}
+              aria-label={t("Check-out date")}
               lang={lang()}
               from={dayKey(p.now())}
               value={day}
               onChange={setDay}
               invalid={!!day && !when.ok && when.code === "past"}
             />
-            <TimePicker aria-label={t("退房时间")} lang={lang()} value={hm} onChange={setHm} />
+            <TimePicker aria-label={t("Check-out time")} lang={lang()} value={hm} onChange={setHm} />
           </div>
           {when.ok || (!day && !hm) ? null : (
-            <p className="dk-err">{when.code === "past" ? t("退房时刻须晚于当前时刻") : t("请先填写退房日期和时间")}</p>
+            <p className="dk-err">
+              {when.code === "past" ? t("Choose a check-out time later than now.") : t("Enter the check-out date and time first.")}
+            </p>
           )}
         </div>
-        <Note>{t("入住至退房期间的房间数据将加密发送至此顾客", { $key: true })}</Note>
-        <Note>{t("未点退房的，到退房时刻自动结束")}</Note>
+        <Note>{t("Room data from check-in to check-out will be encrypted and sent to this customer", { $key: true })}</Note>
+        <Note>{t("If no one checks out, the stay ends automatically at check-out time.")}</Note>
         <Button variant="primary" className="dk-block" disabled={!ok || busy} onClick={() => void submit()}>
-          {t("办理入住")}
+          {t("Check In", { $ctx: "submit check-in form" })}
         </Button>
       </div>
     </>

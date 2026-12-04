@@ -23,10 +23,14 @@ export function useStop(k: Kit, after?: () => void): { readonly ask: (a: Asking)
     <AlertDialog
       open
       onOpenChange={(open) => !open && setAsking(null)}
-      title={asking.room ? t("为{name}退房？", { name }) : t("结束{name}的检测？", { name, $key: true })}
-      description={asking.room ? t("退房后不再向其发送这间房的数据") : t("结束后设备回到空闲，后面的结果不会再记到其名下", { $key: true })}
-      cancelLabel={t("取消")}
-      actionLabel={asking.room ? t("退房") : t("结束")}
+      title={asking.room ? t("Check out {name}?", { name }) : t("End {name}’s test?", { name, $key: true })}
+      description={
+        asking.room
+          ? t("After check-out, this room’s data is no longer sent to them.")
+          : t("After the test ends, the device becomes available, and later results won’t be recorded under their name.", { $key: true })
+      }
+      cancelLabel={t("Cancel")}
+      actionLabel={asking.room ? t("Check Out") : t("End")}
       danger
       onAction={() => void stop(asking)}
     />

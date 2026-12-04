@@ -33,7 +33,7 @@ function Card({ deps, item, known, done }: { deps: Deps; item: ReviewItem; known
       await deps.db.rpc.confirmReview({ importId: item.importId, rows: reviewRows(c, lines), strict: true });
       done();
     } catch {
-      deps.shell.toast(t("保存失败"), true);
+      deps.shell.toast(t("Couldn’t save."), true);
       setBusy(false);
     }
   };
@@ -43,7 +43,7 @@ function Card({ deps, item, known, done }: { deps: Deps; item: ReviewItem; known
       await deps.db.rpc.discardReview({ importId: item.importId });
       done();
     } catch {
-      deps.shell.toast(t("操作失败"), true);
+      deps.shell.toast(t("Couldn’t finish. Try again."), true);
       setBusy(false);
     }
   };
@@ -51,8 +51,8 @@ function Card({ deps, item, known, done }: { deps: Deps; item: ReviewItem; known
   return (
     <article className="h-card">
       <h2>
-        {item.connector === "lab" ? t("检测室") : item.connector === "staff" ? t("人工录入") : t("睡眠屋")} {item.externalId} ·{" "}
-        {fmt.date(c.at)}
+        {item.connector === "lab" ? t("Testing room") : item.connector === "staff" ? t("Manual entry") : t("Sleep Room")} {item.externalId}{" "}
+        · {fmt.date(c.at)}
       </h2>
       <ul className="h-lines">
         {c.lines.map((l, i) => {
@@ -70,26 +70,26 @@ function Card({ deps, item, known, done }: { deps: Deps; item: ReviewItem; known
                   </div>
                 </div>
                 <Button variant="ghost" aria-pressed={s.skip} onClick={() => set(i, { skip: !s.skip })}>
-                  {s.skip ? t("恢复") : t("略过")}
+                  {s.skip ? t("Restore") : t("Skip")}
                 </Button>
               </div>
               {!s.skip && s.metric && known.get(l.code) !== s.metric ? (
                 <Button variant="ghost" onClick={() => set(i, { metric: null, unit: null })}>
-                  {t("更换")}
+                  {t("Change", { $ctx: "import review row" })}
                 </Button>
               ) : null}
               {!s.skip && !s.metric ? (
                 open === i ? (
                   <MetricPicker
                     db={deps.db}
-                    label={t("指标")}
+                    label={t("Metric")}
                     onPick={(m) => {
                       set(i, { metric: m, unit: unitOf(m, l.u) });
                       setOpen(null);
                     }}
                   />
                 ) : (
-                  <Button onClick={() => setOpen(i)}>{t("选择指标")}</Button>
+                  <Button onClick={() => setOpen(i)}>{t("Choose Metric")}</Button>
                 )
               ) : null}
               {!s.skip &&
@@ -97,10 +97,14 @@ function Card({ deps, item, known, done }: { deps: Deps; item: ReviewItem; known
               s.metric.agg !== "none" &&
               s.metric.agg !== "interval" &&
               (unitsOf.length > 1 || (unitsOf.length === 1 && s.unit === null)) ? (
-                <UnitChoice units={unitsOf} value={s.unit} onChange={(u) => set(i, { unit: u })} label={t("单位（必选）")} />
+                <UnitChoice units={unitsOf} value={s.unit} onChange={(u) => set(i, { unit: u })} label={t("Unit (required)")} />
               ) : null}
               {!s.skip && s.metric && unitsOf.length === 1 && s.unit === null && l.u ? (
-                <p className="h-warn">{t("印的单位是 {unit}，与该指标不同，请对照原件选择", { unit: l.u })}</p>
+                <p className="h-warn">
+                  {t("The report shows the unit {unit}, which differs from this metric’s unit. Check the report and choose a unit.", {
+                    unit: l.u,
+                  })}
+                </p>
               ) : null}
               {!s.skip && s.metric && unitsOf.length === 1 && s.unit !== null && s.metric.unit ? (
                 <p className="h-m">{unitLabel(s.metric.unit)}</p>
@@ -110,24 +114,26 @@ function Card({ deps, item, known, done }: { deps: Deps; item: ReviewItem; known
         })}
       </ul>
       {dup.length ? (
-        <p className="h-warn">{t("{names}对应了同一个指标，请改选或略过其中一项", { names: [...new Set(dup)].join("、") })}</p>
+        <p className="h-warn">
+          {t("{names} match the same metric. Choose a different metric or skip one of them.", { names: [...new Set(dup)].join("、") })}
+        </p>
       ) : null}
-      {!ready && !dup.length ? <p className="h-warn">{t("请先为每一项选择指标和单位，或略过")}</p> : null}
+      {!ready && !dup.length ? <p className="h-warn">{t("Choose a metric and unit for each item, or skip it.")}</p> : null}
       <div className="h-actions">
         <Button variant="primary" disabled={!ready || busy} aria-busy={busy} onClick={() => void confirm()}>
           {busy ? <LoaderCircle className="h-turn" aria-hidden="true" /> : null}
-          {busy ? t("正在保存…") : t("确认")}
+          {busy ? t("Saving…") : t("Confirm")}
         </Button>
         <Confirm
           trigger={
             <Button variant="danger" disabled={busy}>
-              {t("丢弃")}
+              {t("Discard")}
             </Button>
           }
-          title={t("丢弃此结果？")}
-          description={t("丢弃后无法恢复", { $key: true })}
-          cancelLabel={t("取消")}
-          actionLabel={t("丢弃")}
+          title={t("Discard this result?")}
+          description={t("Discarded results can’t be restored.", { $key: true })}
+          cancelLabel={t("Cancel")}
+          actionLabel={t("Discard")}
           danger
           onAction={() => void discard()}
         />
@@ -180,19 +186,23 @@ export function Review({ deps, back, changed }: { deps: Deps; back: () => void; 
 
   return (
     <div className="h-page h-review">
-      <TopBar title={t("待确认")} back="page" onBack={back} />
+      <TopBar title={t("To Confirm")} back="page" onBack={back} />
       {failed ? (
-        <Notice title={t("无法读取数据")} body={t("请重试，仍失败时请刷新页面")} action={<Button onClick={reload}>{t("重试")}</Button>} />
+        <Notice
+          title={t("Can’t read the data.")}
+          body={t("Try again. If it still doesn’t work, refresh the page.")}
+          action={<Button onClick={reload}>{t("Try Again")}</Button>}
+        />
       ) : items === null ? (
-        <p className="h-note">{t("正在打开…")}</p>
+        <p className="h-note">{t("Opening…")}</p>
       ) : null}
-      {items?.length ? <p className="h-help">{t("确认后才会显示在看板上")}</p> : null}
+      {items?.length ? <p className="h-help">{t("Data appears on the dashboard after you confirm it.")}</p> : null}
       {items && !items.length ? (
         <div className="h-hold">
           <span className="h-hold-ico" aria-hidden="true">
             <CircleCheck />
           </span>
-          <p className="h-hold-t">{t("没有待确认的数据")}</p>
+          <p className="h-hold-t">{t("Nothing to confirm")}</p>
         </div>
       ) : null}
       {items?.map((it) =>
