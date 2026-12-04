@@ -52,7 +52,6 @@ function clientGroupOf(rel: string): string | undefined {
 
 /** Whether `rel` is a client, shell or said file whose `t(...)` calls the English audit checks. */
 export function isCheckedClientOrShellFile(rel: string): boolean {
-  if (rel.startsWith("packages/locale/src/said/server.ts")) return false;
   if (rel.startsWith("packages/locale/src/locale/")) return false;
   return (
     rel.includes("/client/") ||
