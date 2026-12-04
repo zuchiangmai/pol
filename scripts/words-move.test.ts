@@ -208,6 +208,45 @@ test("Chinese that is no translation source stays, a call with no English is rep
   expect(out.texts.has("market/board/src/client/keep.ts")).toBe(false);
 });
 
+test("a sentence held apart from its calls moves in every domain its file reads it in, and in no other", () => {
+  const page = [`const tK = domain("kernel");`, `export const NO = "不匹配";`, `export const A = (t) => [t(NO), tK(NO)];`].join("\n");
+  const old = h("不匹配");
+  const r = repo(
+    { [INDEX]: REG, [PAGE]: page },
+    {
+      packs: {
+        en: { board: { [old]: "No match" }, kernel: { [old]: "No match." }, relay: { [old]: "Mismatch" } },
+        ja: { board: { [old]: "一致しない" }, kernel: { [old]: "一致しません。" }, relay: { [old]: "不一致" } },
+      },
+    },
+  );
+  const out = moveSentences(r, readBook(r), data(), [PAGE]);
+  expect(out.problems).toEqual([]);
+  expect(out.texts.get(PAGE)).toContain(`export const NO = "No match";`);
+  const now = h("No match");
+  expect(out.book.packs.ja?.board?.[now]).toBe("一致しない");
+  expect(out.book.packs.ja?.kernel?.[now]).toBe("一致しません。");
+  expect(out.book.packs.en?.kernel?.[now]).toBe("No match.");
+  expect(out.book.packs["zh-Hans"]?.kernel?.[now]).toBe("不匹配");
+  expect(out.book.packs.ja?.relay?.[now]).toBeUndefined();
+});
+
+test("Chinese the code compares against stays as it is: it is what another app sends, not what pol says", () => {
+  const page = [
+    `export const A = (t, child) => (child === "未发送" ? t("未发送") : null);`,
+    `export const B = (k) => { switch (k) { case "未发送": return 1; } return "未发送" !== k; };`,
+  ].join("\n");
+  const r = repo({ [INDEX]: REG, [PAGE]: page }, { packs: { en: { board: { [h("未发送")]: "Not sent" } } } });
+  const out = moveSentences(r, readBook(r), data(), [PAGE]);
+  expect(out.problems).toEqual([]);
+  expect(out.texts.get(PAGE)).toBe(
+    [
+      `export const A = (t, child) => (child === "未发送" ? t("Not sent") : null);`,
+      `export const B = (k) => { switch (k) { case "未发送": return 1; } return "未发送" !== k; };`,
+    ].join("\n"),
+  );
+});
+
 test("a sentence whose English has other placeholders than its Chinese is reported", () => {
   const r = repo(
     { [INDEX]: REG, [PAGE]: `export const A = (t) => t("共{n}项", { n: 1 });` },

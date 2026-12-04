@@ -50,6 +50,8 @@ interface Edit {
 
 type Hash = (s: string, ctx?: string) => string;
 
+const COMPARE = new Set(["===", "!==", "==", "!="]);
+
 const placeholders = (s: string): string[] => [...new Set([...s.matchAll(/\{\s*(\w+)\s*[,}]/g)].map((m) => m[1] as string))].sort();
 
 const quoted = (parent: AstNode | undefined, text: string): string => {
@@ -316,9 +318,12 @@ export function moveSentences(root: string, book: Book, data: MoveData, only: re
   const fixes = new Map(data.fix.map((f) => [`${f.domain}\u0004${data.ctx[f.ctxZh] ?? f.ctxZh}\u0004${f.zh}`, f]));
   for (const src of sources(root, book, inside, data.keep)) {
     const calls = new Map<AstNode, Said>();
+    const read = new Set<string>([src.loc]);
     for (const said of saidIn(src.ast, src.text, src.loc)) {
       if (said.arg.type === "Literal" || said.arg.type === "TemplateLiteral") calls.set(said.arg, said);
+      read.add(said.domain);
     }
+    read.add("os");
     const found: Occurrence[] = [];
     walkAst(src.ast, (node, ancestors) => {
       if (node.type !== "Literal" && !(node.type === "TemplateLiteral" && ((node.expressions as unknown[]) ?? []).length === 0)) return;
@@ -329,11 +334,13 @@ export function moveSentences(root: string, book: Book, data: MoveData, only: re
       if (parent?.type === "Property" && (propKey(parent) === "$ctx" || propKey(parent) === "$note")) return;
       if (parent && /^(Import|Export)/.test(parent.type)) return;
       if (parent?.type?.startsWith("TS")) return;
+      if (parent?.type === "BinaryExpression" && COMPARE.has(String(parent.operator))) return;
+      if (parent?.type === "SwitchCase" && parent.test === node) return;
       found.push({ node, parent, zh, said: calls.get(node) });
     });
     const edits: Edit[] = [];
     for (const o of found) {
-      const reach = [...new Set(o.said ? [o.said.domain, ...(o.said.allowOs ? ["os"] : [])] : [src.loc, "os"])];
+      const reach = o.said ? [...new Set([o.said.domain, ...(o.said.allowOs ? ["os"] : [])])] : [...read];
       const homeOf = (id: string): string | undefined => reach.find((d) => en[d]?.[id] !== undefined);
       const ctxs = o.said ? [o.said.ctx] : [...contexts].filter((c) => homeOf(hash(o.zh, c)) !== undefined);
       const first = ctxs[0];
@@ -380,15 +387,17 @@ export function moveSentences(root: string, book: Book, data: MoveData, only: re
       edits.push({ start: o.node.start, end: o.node.end, text: quoted(o.parent, enSource) });
       for (const c of ctxs) {
         const oldId = hash(o.zh, c);
-        const d = homeOf(oldId);
-        if (d === undefined) continue;
         const ctx = c === first ? newFirst : c;
         const label = `${JSON.stringify(enSource)}${ctx ? ` (${ctx})` : ""}`;
-        ledger.carry(d, oldId, hash(enSource, ctx), enSource, ctx, label, {
-          zh: o.zh,
-          enSource,
-          enHere: c === first ? enSource : undefined,
-        });
+        const into = o.said ? [homeOf(oldId)] : reach.filter((d) => en[d]?.[oldId] !== undefined);
+        for (const d of into) {
+          if (d === undefined) continue;
+          ledger.carry(d, oldId, hash(enSource, ctx), enSource, ctx, label, {
+            zh: o.zh,
+            enSource,
+            enHere: c === first && d === home ? enSource : undefined,
+          });
+        }
       }
     }
     if (edits.length > 0) texts.set(src.rel, edited(src.text, edits));
