@@ -1,7 +1,14 @@
 import type { SocialPlatform } from "@pol/contract/svc/social";
 import { ProviderError, SvcFailure } from "@pol/svc-kit";
 import { PartialPublish, type SocialAdapter, SocialRateLimitError } from "./adapters.ts";
-import type { AccountCredStore, CachedReply, ReplyInboxEntry, ReplyInboxStore, SocialCred } from "./store.ts";
+import {
+  type AccountCredStore,
+  type CachedReply,
+  markBroken,
+  type ReplyInboxEntry,
+  type ReplyInboxStore,
+  type SocialCred,
+} from "./store.ts";
 
 /** Per-platform polling intervals in milliseconds for idle and post-publish hot windows. */
 export const REPLY_POLL_INTERVALS_MS: Readonly<Record<SocialPlatform, { readonly idle: number; readonly hot: number }>> = {
@@ -185,7 +192,7 @@ export function createReplySyncer(opts: ReplySyncOptions): ReplySyncer {
         );
       } catch (err) {
         if (isAuthGone(err)) {
-          opts.creds.write(platform, holder, { ...cred, broken: true });
+          markBroken(opts.creds, platform, holder, cred);
         }
         const failAt = now();
         let backoffUntil: number | undefined;
