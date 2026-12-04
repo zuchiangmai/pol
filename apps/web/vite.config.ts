@@ -33,7 +33,7 @@ function precacheList(): Plugin {
       };
       walk(out);
       const skipped = new Set(["/sw.js", "/precache.json", "/index.html", "/version.json"]);
-      const listed = files.filter((file) => !skipped.has(file)).sort();
+      const listed = files.filter((file) => !skipped.has(file) && !file.startsWith("/legal/")).sort();
       const listedJson = JSON.stringify(listed);
       writeFileSync(join(out, "precache.json"), listedJson);
       const swPath = join(out, "sw.js");
