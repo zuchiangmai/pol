@@ -70,6 +70,15 @@ function scrollerOf(el: HTMLElement): HTMLElement {
   return (document.scrollingElement as HTMLElement | null) ?? document.documentElement;
 }
 
+/** Keeps the pointer's moves coming to `el` even outside it; a pointer that has already ended is left alone. */
+function capture(el: HTMLElement | null, pointer: number): void {
+  try {
+    el?.setPointerCapture(pointer);
+  } catch {
+    return;
+  }
+}
+
 const moved = (ids: readonly string[], id: string, to: number): string[] => {
   const rest = ids.filter((x) => x !== id);
   rest.splice(to, 0, id);
@@ -256,7 +265,7 @@ export function useSort(ids: readonly string[], move: ((id: string, before: stri
         ? setTimeout(() => {
             if (wait.current?.pointer !== pointer) return;
             wait.current = null;
-            wall.current?.setPointerCapture?.(pointer);
+            capture(wall.current, pointer);
             start(id, false, x, y);
           }, HOLD_MS)
         : undefined;
@@ -271,7 +280,7 @@ export function useSort(ids: readonly string[], move: ((id: string, before: stri
           wait.current = null;
         } else if (!w.touch && far > NUDGE) {
           wait.current = null;
-          wall.current?.setPointerCapture?.(e.pointerId);
+          capture(wall.current, e.pointerId);
           start(w.id, false, w.x, w.y);
         }
       }
