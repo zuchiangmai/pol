@@ -175,6 +175,16 @@ export function eraseSession(db: Db, sessionUid: string): void {
   });
 }
 
+/** Deletes every conversation for good, each with a tombstone as {@link eraseSession} leaves; returns how many there were. */
+export function eraseAllSessions(db: Db): number {
+  return db.tx(() => {
+    const n = db.all<{ n: number }>("SELECT COUNT(DISTINCT session_uid) AS n FROM chat_message")[0]?.n ?? 0;
+    db.exec("INSERT OR IGNORE INTO chat_erased SELECT DISTINCT session_uid FROM chat_message");
+    db.exec("DELETE FROM chat_message");
+    return Number(n);
+  });
+}
+
 /** A vendor's key and model, or null when none is set (or it was removed). */
 export function readKey(db: Db, vendor: string): { key: string; model: string } | null {
   const r = db.all<{ key: string | null; model: string }>("SELECT key, model FROM api_key WHERE vendor = ?", [vendor])[0];
