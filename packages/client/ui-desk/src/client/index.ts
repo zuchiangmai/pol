@@ -48,7 +48,6 @@ export function apply(ctx: Context): void {
   const wide = cell(false);
   ctx.effect(() => watchWide(wide), "ui-desk.wide");
   const turns = cell<Turn>({ n: 0, by: 0 });
-  ctx.effect(() => listTurns(() => onDesk() && wide.getSnapshot(), turns), "ui-desk.turns");
 
   const face: DeskFace = {
     hooks: { looks: looksOf(ctx), widgets: widgets.source, canLogin, turns },
@@ -96,10 +95,15 @@ export function apply(ctx: Context): void {
     [WIDE_HOME]: () => {
       let gone = false;
       let unregister = (): void => {};
-      void import("./wide.tsx").then(
-        ({ WideDeskPage }) => {
+      void Promise.all([import("./wide.tsx"), import("./wide-keys.ts")]).then(
+        ([{ WideDeskPage }, { listTurns }]) => {
           if (gone) return;
-          unregister = ctx.slots.register(paged, WideDeskPage);
+          const page = ctx.slots.register(paged, WideDeskPage);
+          const keys = listTurns(onDesk, turns);
+          unregister = () => {
+            keys();
+            page();
+          };
         },
         (err: unknown) => ctx.logger("ui-desk").warn(err),
       );
@@ -191,19 +195,4 @@ function watchWide(wide: Cell<boolean>): () => void {
   read();
   list.addEventListener("change", read);
   return () => list.removeEventListener("change", read);
-}
-
-function listTurns(here: () => boolean, turns: Cell<Turn>): () => void {
-  if (typeof document === "undefined") return () => {};
-  const on = (e: KeyboardEvent): void => {
-    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || !here()) return;
-    const target = e.target instanceof HTMLElement ? e.target : undefined;
-    if (target?.isContentEditable || target?.closest("input, textarea, select, [role=dialog]")) return;
-    const by = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
-    if (by === 0) return;
-    e.preventDefault();
-    turns.set({ n: turns.getSnapshot().n + 1, by });
-  };
-  document.addEventListener("keydown", on);
-  return () => document.removeEventListener("keydown", on);
 }
