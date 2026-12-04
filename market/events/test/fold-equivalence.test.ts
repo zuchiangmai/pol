@@ -184,7 +184,7 @@ test("each event's check-ins, read from its own group, are those read from every
     for (const event of r.events) {
       const turns = hostsOf(event, r.hosts, reviewersOf(view));
       const own = groups.get(ref(event.by, event.key)) ?? [];
-      expect(json(checkedIn(event, own, turns))).toBe(json(checkedIn(event, r.seen, turns)));
+      expect(json(checkedIn(event, own, turns, view))).toBe(json(checkedIn(event, r.seen, turns, view)));
     }
   }
 });

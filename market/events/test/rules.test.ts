@@ -163,11 +163,18 @@ describe("saveRules", () => {
     expect(one(api, ID)).toMatchObject({ approve: true, plan: 8 });
   });
 
+  test("a coordinator, though not a host, saves rules through their own edit record", async () => {
+    const { device, api } = await setup();
+    device.as(COORD);
+    expect(await rules(api, { approve: true, plan: 8 })).toEqual(OK);
+    expect(device.records("ev/edit").filter((r) => r.header.by === COORD)).toHaveLength(1);
+    expect(one(api, ID)).toMatchObject({ approve: true, plan: 8, hosts: [HOST, COHOST] });
+  });
+
   test.each([
     ["an attendee", GUEST],
     ["crew", CREW],
     ["a curator", CURATOR],
-    ["a coordinator", COORD],
     ["a non-resident", STRANGER],
     ["nobody signed in", ""],
   ])("%s is refused and nothing is written", async (_, who) => {

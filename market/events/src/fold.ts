@@ -14,7 +14,6 @@ import {
   groupBy,
   type HostsBody,
   type HostTurn,
-  hostAt,
   hostsOf,
   type Item,
   linkedSourceAccounts,
@@ -22,6 +21,7 @@ import {
   osRecord,
   ref,
   reviewersOf,
+  runsAt,
   type SeenBody,
   type SelfCheckinBody,
   type SourceAccountBody,
@@ -183,7 +183,7 @@ export function fold(city: CityView, r: Records): Folded {
     turnsOf.set(id, turns);
     records.set(id, event);
     const edits = editsBy.get(id) ?? NONE;
-    const { body, at: bodyAt } = archived ? { body: event.body, at: event.at } : bodyOf(event, edits, turns);
+    const { body, at: bodyAt } = archived ? { body: event.body, at: event.at } : bodyOf(event, edits, turns, city);
     bodies.set(id, body);
     if (body.state === "removed" || binned.has(id)) {
       gone.add(id);
@@ -194,7 +194,7 @@ export function fold(city: CityView, r: Records): Folded {
     const also = (r.was?.(id) ?? []).filter((x) => x !== was);
     const edited = edits.find((x) => x.at === bodyAt && x.by !== event.by);
     const hostList = turns.at(-1)?.hosts ?? [event.by];
-    const isHost = (who: string, at?: number): boolean => hostAt(turns, who, at);
+    const ran = (who: string, at: number): boolean => runsAt(turns, city, who, at);
     const evRec = osRecord("ev/event", event);
     const scope = body.scope ?? "public";
     const state: EvState = body.state === "cancelled" || body.cancelled === true ? "cancelled" : (body.state ?? "");
@@ -235,7 +235,7 @@ export function fold(city: CityView, r: Records): Folded {
     const listRec = edited ? osRecord("ev/edit", edited, [id]) : evRec;
     for (const g of body.guests ?? []) acts.push({ kind: "add", who: who(g.who), at: g.at, id: listRec.id, by: listRec.by, rec: listRec });
     for (const d of decisionsBy.get(id) ?? NONE) {
-      if (!isHost(d.by, d.at)) continue;
+      if (!ran(d.by, d.at)) continue;
       const rec = osRecord("ev/ok", d, [id, d.body.who]);
       acts.push({
         kind: d.body.ok ? "ok" : "no",
@@ -327,7 +327,7 @@ export function fold(city: CityView, r: Records): Folded {
     const checkActs: CheckAct[] = [];
     for (const x of (seenBy.get(id) ?? NONE)
       .filter((x) => (x.body.event === undefined ? x.by === event.by && x.key.startsWith(`${event.key}~`) : x.body.event === id))
-      .filter((x) => isHost(x.by, x.at))) {
+      .filter((x) => ran(x.by, x.at))) {
       checkActs.push({
         who: x.body.who,
         by: x.by,
@@ -419,6 +419,7 @@ export function fold(city: CityView, r: Records): Folded {
       event: id,
       creator: event.by,
       turns,
+      city,
       records: capabilitiesBy.get(id) ?? NONE,
       proofs: r.proofs?.get(id) ?? NONE,
       live: body.live === true,

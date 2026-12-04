@@ -18,6 +18,7 @@ import {
   osRecord,
   ref,
   reviewersOf,
+  runsAt,
   type SeenBody,
   type Standing,
   type TrashBody,
@@ -126,7 +127,7 @@ export function foldBefore(city: CityView, r: Records): Folded {
     const turns = hostsOf(event, r.hosts, reviewers);
     turnsOf.set(id, turns);
     records.set(id, event);
-    const { body, at: bodyAt } = archived ? { body: event.body, at: event.at } : bodyOf(event, r.edits, turns);
+    const { body, at: bodyAt } = archived ? { body: event.body, at: event.at } : bodyOf(event, r.edits, turns, city);
     bodies.set(id, body);
     if (body.state === "removed" || binned.has(id)) {
       gone.add(id);
@@ -137,7 +138,7 @@ export function foldBefore(city: CityView, r: Records): Folded {
     const also = (r.was?.(id) ?? []).filter((x) => x !== was);
     const edited = r.edits.find((x) => x.key === id && x.at === bodyAt && x.by !== event.by);
     const hostList = turns.at(-1)?.hosts ?? [event.by];
-    const isHost = (who: string, at?: number): boolean => hostAt(turns, who, at);
+    const isHost = (who: string, at?: number): boolean => runsAt(turns, city, who, at);
     const evRec = osRecord("ev/event", event);
     const scope = body.scope ?? "public";
     const state: EvState = body.state === "cancelled" || body.cancelled === true ? "cancelled" : (body.state ?? "");
@@ -414,7 +415,7 @@ export function calendarBefore(
       const archived = event.archived === true;
       if (archived && event.listed !== true) return undefined;
       const turns = hostsOf(event, more.hosts ?? [], mayReview);
-      const { body } = archived ? { body: event.body } : bodyOf(event, more.edits ?? [], turns);
+      const { body } = archived ? { body: event.body } : bodyOf(event, more.edits ?? [], turns, city);
       if (body.state === "removed") return undefined;
       const binned = bin.get(id);
       if (binned && !more.keepBinned) return undefined;
@@ -443,7 +444,7 @@ export function calendarBefore(
               .map((j) => links.did(j.by)),
           ),
         ],
-        seen: [...checkedIn(event, seen, turns).keys()],
+        seen: [...checkedIn(event, seen, turns, city).keys()],
         hosts: turns.at(-1)?.hosts ?? [event.by],
         ...(binned ? { binned } : {}),
         ...(archived ? { archived: true as const } : {}),

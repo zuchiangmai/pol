@@ -249,8 +249,9 @@ export function proofOf(type: string, body: unknown): ({ readonly event: string 
 }
 
 /**
- * The capabilities of the event at ref `event`, created by `creator`. A record counts when its signer is the event's creator, or a co-host both when they
- * signed it and now, and its key is capabilityKey of its own body; of those, the newest (time, then CID) of each
+ * The capabilities of the event at ref `event`, created by `creator`. A record counts when its signer is the event's
+ * creator, or ran the event (runsAt: a co-host or a coordinator) both when they signed it and now, and its key is
+ * capabilityKey of its own body; of those, the newest (time, then CID) of each
  * capability decides. A capability with no such record is on when the event's history proves it was used (`proofs`,
  * `live` for the event's own live switch), off otherwise; so an explicit off always wins. Unknown ids are ignored.
  */
@@ -258,23 +259,24 @@ export function capabilitiesOf(input: {
   readonly event: string;
   readonly creator: string;
   readonly turns: readonly HostTurn[];
+  readonly city: Offices;
   readonly records: readonly Item<EventCapabilityBody>[];
   readonly proofs: readonly CapabilityProof[];
   readonly live?: boolean;
 }): EventCapabilityMap {
-  const { creator, turns } = input;
+  const { creator, turns, city } = input;
   const newest = new Map<CapabilityId, Item<EventCapabilityBody>>();
   for (const r of input.records) {
     const id = r.body.capability;
     if (!isCapabilityId(id) || r.body.event !== input.event || r.key !== capabilityKey(input.event, id)) continue;
-    if (r.by !== creator && !(hostAt(turns, r.by, r.at) && hostAt(turns, r.by))) continue;
+    if (r.by !== creator && !(runsAt(turns, city, r.by, r.at) && runsAt(turns, city, r.by))) continue;
     const had = newest.get(id);
     if (!had || r.at > had.at || (r.at === had.at && compareCid(r.cid, had.cid) > 0)) newest.set(id, r);
   }
   const proven = new Set<CapabilityId>(input.live === true ? ["live"] : []);
   for (const p of input.proofs) {
     if (p.event !== input.event || proven.has(p.capability)) continue;
-    if (p.anyone || p.by === creator || hostAt(turns, p.by, p.at)) proven.add(p.capability);
+    if (p.anyone || p.by === creator || runsAt(turns, city, p.by, p.at)) proven.add(p.capability);
   }
   if (newest.size === 0 && proven.size === 0) return CAPABILITIES_OFF;
   const out: Partial<Record<CapabilityId, EventCapabilityState>> = {};
@@ -296,18 +298,27 @@ export interface LiveRoomRecords {
 
 /**
  * Whether the live room of one event is open, folded from that event's own records as the calendar and
- * capabilitiesFromHeld fold them: its hosts' newest `ev/capability`, else its own live switch; shut once a reviewer
- * binned it or its hosts removed or cancelled it. It reads only the event's own paths, so the host relaying anonymous
+ * capabilitiesFromHeld fold them: the newest `ev/capability` of those who run it, else its own live switch; shut once
+ * a reviewer binned it or those who run it removed or cancelled it. `city` gives the offices now and over time. It reads only the event's own paths, so the host relaying anonymous
  * thoughts can answer it; the room's history (CapabilityProof) is left out, as it only opens rooms of events from
  * before `ev/capability`, which held their thoughts while they ran.
  */
-export function liveRoomOpen(r: LiveRoomRecords, reviewers: ReadonlySet<string>): boolean {
+export function liveRoomOpen(r: LiveRoomRecords, city: Offices): boolean {
   const id = ref(r.event.by, r.event.key);
+  const reviewers = reviewersOf(city);
   const turns = hostsOf(r.event, r.hosts, reviewers);
-  const { body } = bodyOf(r.event, r.edits, turns);
+  const { body } = bodyOf(r.event, r.edits, turns, city);
   if (body.state === "removed" || body.state === "cancelled" || body.cancelled === true) return false;
   if (binnedOf(r.trash, reviewers).has(id)) return false;
-  const caps = capabilitiesOf({ event: id, creator: r.event.by, turns, records: r.capabilities, proofs: [], live: body.live === true });
+  const caps = capabilitiesOf({
+    event: id,
+    creator: r.event.by,
+    turns,
+    city,
+    records: r.capabilities,
+    proofs: [],
+    live: body.live === true,
+  });
   return caps.live.enabled;
 }
 
@@ -426,8 +437,11 @@ export interface Happening {
   readonly archived?: true;
 }
 
+/** The offices a record about an event is judged by: who holds them now, and who held them when. A CityView gives both. */
+export type Offices = Pick<CityView, "holders" | "terms">;
+
 /** Who may review a city's events now: its curators and coordinators. */
-export const reviewersOf = (city: CityView): Set<string> => new Set([...city.holders.curator, ...city.holders.coordinator]);
+export const reviewersOf = (city: Offices): Set<string> => new Set([...city.holders.curator, ...city.holders.coordinator]);
 
 /**
  * Whether `did` could review the city's events at `at`: a curator or coordinator once the governance records signed
@@ -437,6 +451,16 @@ export function reviewerAt(city: CityView, did: string, at: number): boolean {
   const terms = city.terms;
   if (terms === undefined) return city.holders.curator.includes(did) || city.holders.coordinator.includes(did);
   return heldAt(terms, did, "curator", at) || heldAt(terms, did, "coordinator", at);
+}
+
+/**
+ * Whether `did` was a coordinator of the city at `at` (now, when no time is given): once the governance records signed
+ * by then were applied (CityView.terms). A view made without the chain knows only the offices now, and answers by them.
+ */
+export function coordinatorAt(city: Offices, did: string, at = Number.POSITIVE_INFINITY): boolean {
+  const terms = city.terms;
+  if (terms === undefined) return city.holders.coordinator.includes(did);
+  return heldAt(terms, did, "coordinator", at);
 }
 
 /**
@@ -559,16 +583,27 @@ export function hostAt(turns: readonly HostTurn[], who: string, at = Number.POSI
   return cur.includes(who);
 }
 
-/** The event as its hosts last left it: the newest of its own record and the hosts' edits signed while they hosted it. */
+/**
+ * Whether `who` ran the event at `at` (now, when no time is given): on its host list then, or a coordinator of the
+ * city then (coordinatorAt). Every record that changes an event, its guests, its check-ins or its capabilities counts
+ * by this at the time it was signed, so what a co-host or a coordinator did stays done after they leave. A coordinator
+ * runs every event of the city without being on its list; a curator reviews events and does not run them.
+ */
+export function runsAt(turns: readonly HostTurn[], city: Offices, who: string, at = Number.POSITIVE_INFINITY): boolean {
+  return hostAt(turns, who, at) || coordinatorAt(city, who, at);
+}
+
+/** The event as those who run it last left it: the newest of its own record and the edits signed by someone who ran it then (runsAt). */
 export function bodyOf(
   event: Item<EventBody>,
   edits: readonly Item<EventBody>[],
   turns: readonly HostTurn[],
+  city: Offices,
 ): { body: EventBody; at: number } {
   const id = ref(event.by, event.key);
   let best = { body: event.body, at: event.at };
   for (const edit of edits) {
-    if (edit.key !== id || !hostAt(turns, edit.by, edit.at)) continue;
+    if (edit.key !== id || !runsAt(turns, city, edit.by, edit.at)) continue;
     if (edit.at > best.at) best = { body: edit.body, at: edit.at };
   }
   return best;
@@ -611,16 +646,17 @@ export function seenByEvent(seen: readonly Item<SeenBody>[]): Map<string, Item<S
 
 const NONE: readonly never[] = [];
 
-/** Who is checked in: each host's newest word on each person, in time order; an undo takes the person off. */
+/** Who is checked in: the word of those who ran the event then (runsAt) on each person, in time order; an undo takes the person off. */
 export function checkedIn(
   event: Item<EventBody>,
   seen: readonly Item<SeenBody>[],
   turns: readonly HostTurn[],
+  city: Offices,
 ): Map<string, Item<SeenBody>> {
   const id = ref(event.by, event.key);
   const mine = seen
     .filter((x) => (x.body.event === undefined ? x.by === event.by && x.key.startsWith(`${event.key}~`) : x.body.event === id))
-    .filter((x) => hostAt(turns, x.by, x.at))
+    .filter((x) => runsAt(turns, city, x.by, x.at))
     .sort((a, b) => a.at - b.at || compareCid(a.cid, b.cid));
   const out = new Map<string, Item<SeenBody>>();
   for (const x of mine) {
@@ -710,7 +746,7 @@ export function calendar(
       const archived = event.archived === true;
       if (archived && event.listed !== true) return undefined;
       const turns = hostsOf(event, hostsBy.get(id) ?? NONE, mayReview, linked);
-      const { body } = archived ? { body: event.body } : bodyOf(event, editsBy.get(id) ?? NONE, turns);
+      const { body } = archived ? { body: event.body } : bodyOf(event, editsBy.get(id) ?? NONE, turns, city);
       if (body.state === "removed") return undefined;
       const binned = bin.get(id);
       if (binned && !more.keepBinned) return undefined;
@@ -736,7 +772,7 @@ export function calendar(
       if (decisionsBy) {
         const approveSince = body.approve === true ? (body.approveSince ?? 0) : Number.POSITIVE_INFINITY;
         const hostDecisions = (decisionsBy.get(id) ?? NONE)
-          .filter((d) => hostAt(turns, d.by, d.at))
+          .filter((d) => runsAt(turns, city, d.by, d.at))
           .sort((a, b) => a.at - b.at || compareCid(a.cid, b.cid));
         const verdict = new Map<string, boolean>();
         for (const d of hostDecisions) verdict.set(links.did(d.body.who), d.body.ok);
@@ -750,7 +786,7 @@ export function calendar(
         approvedList = [...approved];
         if (body.approve === true) pendingList = joinedList.filter((person) => !approved.has(person) && !verdict.has(person));
       }
-      const seenSet = new Set<string>(checkedIn(event, seenBy.get(id) ?? NONE, turns).keys());
+      const seenSet = new Set<string>(checkedIn(event, seenBy.get(id) ?? NONE, turns, city).keys());
       if (body.checkin === "self" && body.checkinCode) {
         const allowedSet = new Set(approvedList ?? joinedList);
         for (const sc of selfBy.get(id) ?? NONE) {
@@ -874,7 +910,7 @@ export function uncheckedOf(city: CityView, r: EventRecords): ReadonlyMap<string
     const turns = hostsOf(event, hostsBy.get(id) ?? NONE, reviewers, linked);
     for (const x of undos) {
       const own = x.body.event === undefined ? x.by === event.by && x.key.startsWith(`${event.key}~`) : x.body.event === id;
-      if (!own || !hostAt(turns, x.by, x.at)) continue;
+      if (!own || !runsAt(turns, city, x.by, x.at)) continue;
       const set = out.get(id) ?? new Set<string>();
       set.add(x.body.who);
       out.set(id, set);
@@ -926,7 +962,7 @@ export function calendarFromHeld(
 
 /**
  * The capabilities of every event in a held record slice, by the event's ref, folded as 活动 folds them
- * (capabilitiesOf): the creator's and current co-hosts' `ev/capability` records, then the history the slice holds
+ * (capabilitiesOf): the `ev/capability` records of its creator and of those who run it now, then the history the slice holds
  * (PROOF_TYPES records and the event's own live switch). An app that shows an event's capability reads it here and
  * never recomputes it; one whose slice lacks a proof type only misses that proof.
  */
@@ -959,13 +995,14 @@ export function capabilitiesFromHeld(
     const archived = event.archived === true;
     if (archived && event.listed !== true) continue;
     const turns = hostsOf(event, hostsBy.get(id) ?? NONE, reviewers, linked);
-    const { body } = archived ? { body: event.body } : bodyOf(event, editsBy.get(id) ?? NONE, turns);
+    const { body } = archived ? { body: event.body } : bodyOf(event, editsBy.get(id) ?? NONE, turns, city);
     out.set(
       id,
       capabilitiesOf({
         event: id,
         creator: event.by,
         turns,
+        city,
         records: recordsBy.get(id) ?? NONE,
         proofs: proofsBy.get(id) ?? NONE,
         live: body.live === true,

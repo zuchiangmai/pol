@@ -9,8 +9,10 @@ import {
   type HostsBody,
   isAccountHost,
   liveRoomOpen,
+  type Offices,
   parseHeld,
   parseRef,
+  reviewersOf,
   Trash,
 } from "@pol/app-kit/kinds";
 import { field, fields } from "@pol/boot/config";
@@ -156,9 +158,11 @@ function heldOf(storage: Storage, by: string, type: string, key: string, to: str
 
 /**
  * Whether the live room of `eventRef` is open in `city`, from the records at the event's own paths in `storage`, folded
- * by liveRoomOpen as every device folds them. `reviewers` are the city's curators and coordinators.
+ * by liveRoomOpen as every device folds them. `offices` gives the city's offices now and over time: the records read
+ * are those of the event's creator, its named hosts, the reviewers now and everyone who was ever a coordinator, whose
+ * word on an event counts when signed in office.
  */
-export function eventLiveInStorage(storage: Storage, city: string, eventRef: string, reviewers: ReadonlySet<string>): boolean {
+export function eventLiveInStorage(storage: Storage, city: string, eventRef: string, offices: Offices): boolean {
   const at = parseRef(eventRef);
   if (!at) return false;
   const read = <T>(kind: RecordType<T>, by: string, key: string): Item<T>[] => {
@@ -167,7 +171,8 @@ export function eventLiveInStorage(storage: Storage, city: string, eventRef: str
   };
   const event = read(Events, at.by, at.key)[0];
   if (!event) return false;
-  const signers = new Set<string>([at.by, ...reviewers]);
+  const signers = new Set<string>([at.by, ...reviewersOf(offices)]);
+  for (const term of offices.terms ?? []) if (term.role === "coordinator") signers.add(term.who);
   const hosts: Item<HostsBody>[] = [];
   for (const who of signers) {
     for (const list of read(HostLists, who, eventRef)) {
@@ -184,7 +189,7 @@ export function eventLiveInStorage(storage: Storage, city: string, eventRef: str
       trash: all(Trash, eventRef),
       capabilities: all(EventCapabilities, capabilityKey(eventRef, "live")),
     },
-    reviewers,
+    offices,
   );
 }
 
@@ -358,12 +363,13 @@ export function apply(ctx: Context, config: Config): void {
       isResident: (asker) => isWho(ctx, city, asker, "resident"),
       isClosed: () => ctx.cities.closedAt() !== undefined,
       isEventLive: (eventRef) => {
-        const state = ctx.cities.state(city);
-        const reviewers = new Set<string>();
-        for (const [did, roles] of state.roles) {
-          if (roles.has("coordinator") || roles.has("curator")) reviewers.add(did);
-        }
-        return eventLiveInStorage(ctx.records.storage, city, eventRef, reviewers);
+        const held = [...ctx.cities.state(city).roles];
+        const holding = (role: "coordinator" | "curator" | "inviter"): string[] =>
+          held.filter(([, roles]) => roles.has(role)).map(([did]) => did);
+        return eventLiveInStorage(ctx.records.storage, city, eventRef, {
+          holders: { coordinator: holding("coordinator"), curator: holding("curator"), inviter: holding("inviter") },
+          terms: ctx.cities.terms(city),
+        });
       },
       readCityRecord: (type, key) => heldOf(ctx.records.storage, city, type, key, city)?.body,
       putCityRecord: (type, key, body) => ctx.cities.put(type, key, body),

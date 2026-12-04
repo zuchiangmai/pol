@@ -39,6 +39,7 @@ import {
   refusal,
   refused,
   reviewersOf,
+  runsAt,
   Seen,
   SelfCheckins,
   type Source,
@@ -524,6 +525,7 @@ export function eventsBundleOf(ctx: Ctx): {
   const reviewer = (who = me()): boolean => who !== "" && reviewersOf(ctx.city.source.getSnapshot()).has(who);
   const isHost = (e: Ev, who = me()): boolean => who !== "" && hostAt(read?.turns.get(e.id) ?? [], who);
   const namedHost = (e: Ev, who: string): boolean => who !== "" && (e.src ? e.hosts.includes(who) : isHost(e, who));
+  const runs = (e: Ev, who = me()): boolean => who !== "" && runsAt(read?.turns.get(e.id) ?? [], ctx.city.source.getSnapshot(), who);
 
   const decisionMark = (e: Ev, who: string): { at: number; mark: string } | null => {
     if (namedHost(e, who)) return null;
@@ -706,12 +708,12 @@ export function eventsBundleOf(ctx: Ctx): {
   };
   const mustHost = (e: Ev): Ev => {
     const x = open(e);
-    if (!isHost(x)) throw new Error("Only hosts can do this.");
+    if (!runs(x)) throw new Error("Only hosts can do this.");
     return x;
   };
   const mayHost = (x: Ev): boolean => {
     const who = me();
-    return who !== "" && x.archived !== true && (who === x.host || isHost(x, who));
+    return who !== "" && x.archived !== true && (who === x.host || runs(x, who));
   };
   const hostOf = async (key: unknown): Promise<Ev | ActionOutcome> => {
     await load();

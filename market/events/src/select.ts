@@ -64,13 +64,17 @@ export function slotOwnerOf(e: Ev, surface: EventSurface, role: EventRole, phase
 const enabledCapabilities = (e: Ev): readonly CapabilityId[] =>
   CAPABILITY_IDS.filter((id) => e.capabilities[id].enabled || (id === "live" && e.capabilities.live.source === "default" && !!e.live));
 
-function accessOf(e: Ev, role: EventRole): EventAccess {
-  const hosts = role === "host" || role === "steward";
+const runsNow = (role: EventRole, who: string, city: EvCity | null): boolean =>
+  role === "host" || role === "steward" || (who !== "" && city?.coordinators?.has(who) === true);
+
+function accessOf(e: Ev, role: EventRole, who: string, city: EvCity | null): EventAccess {
+  const hosts = runsNow(role, who, city);
+  const reviews = who !== "" && (city?.curators?.has(who) === true || city?.coordinators?.has(who) === true);
   return {
     canView: e.scope !== "polis" || role !== "visitor",
     canEdit: hosts,
     canManageGuests: hosts,
-    canReview: role === "curator" || role === "space-admin",
+    canReview: reviews,
     canCheckIn: hosts || role === "crew",
     canUpload: hosts || role === "crew",
   };
@@ -154,7 +158,7 @@ export function publicEventOf(snap: Pick<EventsSnap, "world" | "me" | "city">, k
   return {
     role,
     phase: eventPhase(e, now),
-    access: accessOf(e, role),
+    access: accessOf(e, role, snap.me, snap.city),
     event: summaryOf(e),
     capabilities: enabledCapabilities(e),
     ...(kept ? { mySignup: signup } : {}),
@@ -181,12 +185,11 @@ const badQuery = (field: string): ActionOutcome<never> => ({
   error: { code: "invalid", field, retryable: false, messageKey: "This search isn’t valid." },
 });
 
-/** The event at `key` when the person on this device hosts or co-hosts it: the list, the venue code and the export are theirs alone. */
+/** The event at `key` when the person on this device runs it (host, co-host or coordinator): the list, the venue code and the export are theirs alone. */
 export function manageOf(snap: EventsSnap, key: EventKey): ActionOutcome<Ev> {
   const e = snap.world.get(key.event);
   if (!e || e.polis !== key.city) return NO_EVENT;
-  const role = eventRole(e, snap.me, snap.city);
-  return role === "host" || role === "steward" ? { ok: true, data: e } : HOSTS_ONLY;
+  return runsNow(eventRole(e, snap.me, snap.city), snap.me, snap.city) ? { ok: true, data: e } : HOSTS_ONLY;
 }
 
 /** The address of the venue's self check-in code, for its hosts; unavailable while self check-in is off. */

@@ -230,6 +230,15 @@ describe("the manage page follows the event's phase", () => {
     expect(box.querySelector(".ev-manage")).toBeNull();
     expect(box.querySelector(".ev-pub")).not.toBeNull();
   });
+
+  test("a coordinator of the city gets the manage page of an event they do not host; a curator does not", async () => {
+    const office = { ...city, coordinators: new Set([ANN]), curators: new Set(["did:zu:curator"]) };
+    const coordinator = await open(`${READING}/manage`, [before()], { me: ANN, city: office });
+    expect(coordinator.box.querySelector(".ev-manage")).not.toBeNull();
+    coordinator.unmount();
+    const curator = await open(`${READING}/manage`, [before()], { me: "did:zu:curator", city: office });
+    expect(curator.box.querySelector(".ev-manage")).toBeNull();
+  });
 });
 
 describe("the preparation header shows where the event's space stands", () => {

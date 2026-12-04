@@ -56,7 +56,13 @@ export function PublicPage(props: PageProps): ReactNode {
       ) : null}
       <RoleBanner
         view={view}
-        own={view.access.canEdit || view.role === "crew" ? <BannerMe k={k} e={e} m={m} view={view} /> : undefined}
+        own={
+          hostsEvent(view.role) || view.role === "crew" ? (
+            <BannerMe k={k} e={e} m={m} view={view} />
+          ) : view.access.canEdit ? (
+            <Steward k={k} e={e} m={m} />
+          ) : undefined
+        }
         slot={() => k.renderSlot("events.banner", slotOwner)}
       />
       <div className="ev-cover">

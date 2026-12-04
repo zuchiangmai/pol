@@ -431,18 +431,24 @@ describe("the role banner", () => {
       }
   });
 
-  test("curators and space officers get only the place their apps fill", async () => {
-    for (const [who, role] of [
-      [CURATOR, "curator"],
-      [COORD, "space-admin"],
-    ] as const) {
-      const { box, slots } = await open(ev("before", { review: "wait" }), who);
-      const banner = pub(box).querySelector(".ev-banner");
-      expect(banner?.getAttribute("data-role")).toBe(role);
-      expect(placed(banner as Element, "events.banner")).toBe(true);
-      expect(banner?.querySelector(".ev-banner-me")).toBeNull();
-      expect(slots.find(([x]) => x === "events.banner")?.[1]).toMatchObject({ role, surface: "public" });
-    }
+  test("curators get only the place their apps fill", async () => {
+    const { box, slots } = await open(ev("before", { review: "wait" }), CURATOR);
+    const banner = pub(box).querySelector(".ev-banner");
+    expect(banner?.getAttribute("data-role")).toBe("curator");
+    expect(placed(banner as Element, "events.banner")).toBe(true);
+    expect(banner?.querySelector(".ev-banner-me")).toBeNull();
+    expect(slots.find(([x]) => x === "events.banner")?.[1]).toMatchObject({ role: "curator", surface: "public" });
+  });
+
+  test("a coordinator is told the city manages the event and is led to its management page, and may still sign up", async () => {
+    const { box, slots } = await open(ev("before", { review: "wait" }), COORD);
+    const banner = pub(box).querySelector(".ev-banner");
+    expect(banner?.getAttribute("data-role")).toBe("space-admin");
+    expect(placed(banner as Element, "events.banner")).toBe(true);
+    expect(banner?.querySelector(".ev-banner-me")?.textContent).toContain("本场由本城代管");
+    expect(banner?.querySelector('a[href$="/manage"]')).not.toBeNull();
+    expect(banner?.textContent).not.toMatch(/你是共同发起人|你是发起人/);
+    expect(slots.find(([x]) => x === "events.banner")?.[1]).toMatchObject({ role: "space-admin", surface: "public" });
   });
 
   test("attendees and visitors have no banner at all", async () => {

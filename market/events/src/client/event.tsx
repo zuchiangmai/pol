@@ -31,7 +31,7 @@ export function EventPage({ k, sub, run }: { readonly k: Kit; readonly sub: stri
   const e = id !== "new" && id !== "host-apply" ? resolveEv(k, id) : undefined;
   const canonicalId = e?.id ?? id;
   const owner = useMemo(() => ({ sub: canonicalId }), [canonicalId]);
-  const mine = e ? partOf(e, k.me) : "";
+  const mine = e ? partOf(e, k.me, k.city) : "";
   const host = hostsEvent(mine);
   const shown = page === "self-checkin" ? k.a.query("k") : "";
   const own = useMemo(() => (e && !host ? publicEvOf(e, k.me, shown) : undefined), [e, host, k.me, shown]);
