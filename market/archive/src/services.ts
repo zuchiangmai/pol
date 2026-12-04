@@ -1,4 +1,5 @@
 import type { AppServices } from "@pol/app-kit";
+import { MALFORMED } from "@pol/contract/refusal";
 import type { BlobRef } from "@pol/zu";
 
 interface LinkCard {
@@ -46,11 +47,11 @@ export interface ArchiveServices {
   transcript(job: string): Promise<Transcript>;
 }
 
-const NO_AI = "本城尚未启用设计助手";
-const NO_STT = "本城尚未启用转写";
+const NO_AI = "This city hasn’t turned on the design assistant.";
+const NO_STT = "Transcription isn’t turned on in this city.";
 
-const AI_MISS = "设计助手这回没排好，再来一次";
-const AI_CUT = "设计助手写到字数上限还没写完";
+const AI_MISS = "Couldn’t generate. Try again.";
+const AI_CUT = "Too long to generate.";
 const AI_TEXT_MAX = 80000;
 
 const TRANSLATE_PROMPT = `你是活动口译与同声字幕编辑。把下面一组带时间码的演讲/讨论转写句，准确、自然地译为目标语言（BCP 47 代码在第一行）。
@@ -417,22 +418,22 @@ export function servicesOf(
     async design(payload) {
       const p = isMap(payload) ? payload : {};
       if (p.mode === "tidy") {
-        if (!tidyOk(p)) throw new Error("看不懂这个请求");
+        if (!tidyOk(p)) throw new Error(MALFORMED);
         return tidyClean(await ask(tidyPrompt(p), TIDY_OUT, false), p);
       }
       if (p.mode === "align") {
-        if (!alignOk(p)) throw new Error("看不懂这个请求");
+        if (!alignOk(p)) throw new Error(MALFORMED);
         return alignClean(await ask(alignPrompt(p), TOKENS.align, false), p);
       }
       if (p.mode === "article") {
-        if (!articleOk(p)) throw new Error("看不懂这个请求");
+        if (!articleOk(p)) throw new Error(MALFORMED);
         return articleClean(await ask(articlePrompt(p), TOKENS.article, false), p);
       }
-      if (p.mode !== "poster" && p.mode !== "minutes") throw new Error("看不懂这个请求");
+      if (p.mode !== "poster" && p.mode !== "minutes") throw new Error(MALFORMED);
       return ask(designPrompt(p), TOKENS[p.mode], true);
     },
     async translate(payload) {
-      if (!LOCALE.test(payload.lang) || payload.segs.length === 0) throw new Error("看不懂这个请求");
+      if (!LOCALE.test(payload.lang) || payload.segs.length === 0) throw new Error(MALFORMED);
       const batch = payload.segs.slice(0, 40).map((s) => ({ t: Math.max(0, Math.round(s.t)), text: cut(s.text, 2000) }));
       const validTs = new Set(batch.map((s) => s.t));
       const user = [`目标语言：${payload.lang}`, ...batch.map((s) => `[${s.t}] ${s.text}`)].join("\n");

@@ -423,11 +423,11 @@ export function DeckRead({
         aligned = local?.flips ?? null;
       }
       if (!aligned || aligned.length === 0) {
-        toast(t("Could not match slide text to the transcript. Click a sentence to set each page start."), true);
+        toast(t("Slide text can’t be matched to the transcript. Click the sentence where each page starts."), true);
         return;
       }
       setDraft(aligned);
-      toast(t("Auto-aligned {n, plural, one {# page turn} other {# page turns}} from slide text.", { n: fmt.number(aligned.length) }));
+      toast(t("Page turns aligned automatically."));
     } finally {
       setAligning(false);
     }
@@ -847,7 +847,7 @@ export function DeckRead({
               >
                 <ChevronLeft size={14} aria-hidden="true" />
               </button>
-              <select aria-label={t("Active slide")} value={pickPage} onChange={(e) => setPickPage(Number(e.target.value))}>
+              <select aria-label={t("Current page")} value={pickPage} onChange={(e) => setPickPage(Number(e.target.value))}>
                 <option value={0}>{t("No slide")}</option>
                 {Array.from({ length: pages }, (_, i) => i + 1).map((p) => (
                   <option key={p} value={p}>
@@ -870,7 +870,7 @@ export function DeckRead({
             {d && tp && tp.segs.length > 0 ? (
               <button type="button" className="ar-dk-pill" disabled={aligning} onClick={() => void autoAlign()}>
                 <Sparkles size={13} aria-hidden="true" />
-                <span>{aligning ? t("Aligning…") : canAi ? t("AI Align") : t("Auto-align")}</span>
+                <span>{aligning ? t("Aligning…") : t("Auto-align")}</span>
               </button>
             ) : null}
             <button type="button" className="ar-dk-ic" aria-label={t("Cancel")} title={t("Cancel")} onClick={() => setEditing(false)}>
@@ -879,12 +879,12 @@ export function DeckRead({
             <button
               type="button"
               className="ar-dk-pill primary"
-              aria-label={t("Save turns")}
+              aria-label={t("Save")}
               disabled={saving}
               onClick={() => void commitFlips()}
             >
               <Check size={14} aria-hidden="true" />
-              <span>{saving ? t("Saving…") : t("Save turns")}</span>
+              <span>{saving ? t("Saving…") : t("Save")}</span>
             </button>
           </div>
         </div>
@@ -892,9 +892,7 @@ export function DeckRead({
 
       {fail ? (
         <p className="ar-fill-why" role="status">
-          {fail === "absent"
-            ? t("This file hasn’t reached this device yet. It opens here once it arrives.")
-            : t("Can’t preview this file.")}
+          {fail === "absent" ? t("This file hasn’t synced to this device yet. It opens once synced.") : t("Can’t preview this file.")}
         </p>
       ) : null}
 
@@ -1061,7 +1059,7 @@ export function DeckRead({
                       ))
                     ) : (
                       <p className="ar-none-s">
-                        {tp ? t("No transcript lines for this slide.") : t("No linked recording transcript yet.")}
+                        {tp ? t("No transcript lines for this slide.") : t("No transcript of a linked recording yet.")}
                       </p>
                     )}
                   </section>
@@ -1081,7 +1079,7 @@ export function DeckRead({
       {mode === "sync" && !fail && missing.length > 0 && secs.length > 0 ? (
         <details className="ar-dk-rest">
           <summary>
-            {t("{n, plural, one {# remaining slide} other {# remaining slides}} (not shown during talk)", {
+            {t("{n, plural, one {# slide} other {# slides}} not shown during the talk", {
               n: fmt.number(missing.length),
             })}
           </summary>

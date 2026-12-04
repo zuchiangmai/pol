@@ -665,7 +665,7 @@ export function archiveOf(
       const b = blockOf(blockId);
       if (!canFlip(world, b, me())) throw new Error(NO.mark);
       const cleaned = cleanFlipSet(flips, b.pages ?? 0, end, "hand");
-      if (!cleaned) throw new Error("Invalid slide turn timestamps.");
+      if (!cleaned) throw new Error("Invalid page turns.");
       await Flips.put(ctx.store, {
         key: b.ref,
         to: to(),

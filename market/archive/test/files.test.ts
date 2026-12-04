@@ -162,7 +162,7 @@ test("the design assistant is on only while the city runs it, for a resident; mi
 
   device.serve("ai", undefined);
   expect((await read()).ai).toBe("");
-  await expect(api.design({ v: 1, mode: "minutes" })).rejects.toThrow("本城尚未启用设计助手");
+  await expect(api.design({ v: 1, mode: "minutes" })).rejects.toThrow("This city hasn’t turned on the design assistant.");
 });
 
 test("AI tidy keeps only what was asked for, as V0.2's server checked it", async () => {
@@ -204,7 +204,9 @@ test("AI tidy keeps only what was asked for, as V0.2's server checked it", async
     "看的人的语言：zh\n材料（共 3 项）：\n【a · link】标题：Opening night；域名：example.org\n【b · file】标题：q3.pdf；第一页：Quarterly report\n【c · link】标题：x",
   );
   expect(device.calls.at(-1)?.input).toMatchObject({ max: 3000, think: false });
-  await expect(api.design({ v: 1, mode: "tidy", polis: CITY, lang: "zh", items: [] })).rejects.toThrow("看不懂这个请求");
+  await expect(api.design({ v: 1, mode: "tidy", polis: CITY, lang: "zh", items: [] })).rejects.toThrow(
+    "The content isn’t in the right format.",
+  );
 });
 
 test("speech to text: started with the recording's blob reference, then asked after, once each time", async () => {
@@ -217,7 +219,7 @@ test("speech to text: started with the recording's blob reference, then asked af
   expect(await services.transcribe(recording)).toBe("j1");
   expect(device.calls[0]?.input).toEqual({ ref: recording.ref, mime: "audio/webm" });
   expect(await services.transcript("j1")).toEqual({ done: true, text: "大家好", tokens: [] });
-  await expect(services.translate({ lang: "", segs: [] })).rejects.toThrow("看不懂这个请求");
+  await expect(services.translate({ lang: "", segs: [] })).rejects.toThrow("The content isn’t in the right format.");
 });
 
 test("remote absent transcripts are not fetched on initial archive fold and load on demand via loadTapes", async () => {
