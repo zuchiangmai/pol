@@ -283,7 +283,7 @@ function itemsWithConnectsAndEdits(
       ...(rep.archived === true ? { archived: true } : {}),
       body: {
         kind: "note",
-        title: title.trim() || "Live Discussion",
+        title: title.trim() || "现场讨论",
         text: formatLiveReportSummary({ ...rep.body, ...(about !== undefined ? { about } : {}) }),
         event: evRef,
       },
