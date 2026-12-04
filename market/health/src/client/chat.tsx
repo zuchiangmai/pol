@@ -473,13 +473,6 @@ function AssistantMsg({
   const said = !!(text || live?.streaming);
   return (
     <article className="h-msg" data-role="assistant" data-fresh={fresh ? "" : undefined} aria-busy={!!live}>
-      {live && checks ? checks(said) : null}
-      {live && (pending || activity(blocks)) ? (
-        <p className="h-did">
-          {pending ? <LoaderCircle className="h-turn" aria-hidden="true" /> : <Search aria-hidden="true" />}
-          {pending ? t("正在{tool}…", { tool: toolName(pending) }) : activity(blocks)}
-        </p>
-      ) : null}
       {lead}
       {reasoning || live?.thinking ? (
         <details className="h-think">
@@ -494,6 +487,13 @@ function AssistantMsg({
       ))}
       {text ? <Answer nodes={render(text, new Set(Object.keys(cites)))} cites={cites} link={link} read={read} /> : null}
       {live?.streaming ? <p className="h-stream">{live.streaming}</p> : null}
+      {live && (pending || activity(blocks)) ? (
+        <p className="h-did">
+          {pending ? <LoaderCircle className="h-turn" aria-hidden="true" /> : <Search aria-hidden="true" />}
+          {pending ? t("正在{tool}…", { tool: toolName(pending) }) : activity(blocks)}
+        </p>
+      ) : null}
+      {live && checks ? checks(said) : null}
       {err ? (
         <div className="h-oops" role="alert">
           <p>{failLabel(err.code as AiFailCode)}</p>

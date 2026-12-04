@@ -172,9 +172,12 @@ test("while the AI works the seal shows each stage; once words arrive it folds i
   });
   expect(box.querySelector(".h-seal-t")?.textContent).toBe("正在核验模型节点");
   expect(box.querySelector(".h-send")?.getAttribute("aria-label")).toBe("停止");
+  expect(box.querySelector('.h-msg[aria-busy="true"]')?.lastElementChild?.matches("section.h-seal")).toBe(true);
   await act(async () => say?.("你的血"));
   expect(box.querySelector("details.h-seal")).not.toBeNull();
   expect(box.querySelector(".h-stream")?.textContent).toBe("你的血");
+  const live = box.querySelector('.h-msg[aria-busy="true"]');
+  expect(live?.lastElementChild?.matches("details.h-seal")).toBe(true);
   await act(async () => finish?.());
   await tick();
   expect(box.querySelector(".h-seal")).toBeNull();
