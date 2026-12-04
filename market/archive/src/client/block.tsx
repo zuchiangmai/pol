@@ -453,7 +453,6 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
             {topics.map((c) => (
               <a key={c.id} className={`ar-in vis-${visOf(c)}`} href={chanHref(w, c, chanCodes)}>
                 <b>{c.title || t("No name")}</b>
-                <span>{c.byName || names.of(c.by)}</span>
               </a>
             ))}
           </div>

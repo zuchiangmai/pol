@@ -71,9 +71,7 @@ function SpaceRow({
   w,
   chanCodes,
   row,
-  owner,
   slots,
-  names,
   tapes,
   reports,
   useFile,
@@ -82,9 +80,7 @@ function SpaceRow({
   readonly w: Archive;
   readonly chanCodes?: ReadonlyMap<string, string>;
   readonly row: Row;
-  readonly owner: boolean;
   readonly slots: number;
-  readonly names: Names;
   readonly tapes: Archive["tapes"];
   readonly reports?: Archive["reports"];
   readonly useFile: UseFile;
@@ -103,11 +99,6 @@ function SpaceRow({
           <span className="ar-row-day">
             <b>{at.d}</b>
             {`${monLabel(at)} ${weekday(at.wd)}`}
-          </span>
-        ) : owner ? (
-          <span className="ar-row-by">
-            <PersonMark did={c.by} size={22} />
-            {c.byName || names.of(c.by)}
           </span>
         ) : null}
         <span className="ar-row-head">
@@ -146,14 +137,12 @@ export function SetPart({
   w,
   c,
   wide,
-  names,
   useFile,
   t,
 }: {
   readonly w: Archive;
   readonly c: Chan;
   readonly wide: boolean;
-  readonly names: Names;
   readonly useFile: UseFile;
   readonly t: T;
 }): ReactNode {
@@ -173,9 +162,7 @@ export function SetPart({
             w={w}
             chanCodes={chanCodes}
             row={rowOf(w, x)}
-            owner
             slots={slotsOf(wide)}
-            names={names}
             tapes={w.tapes}
             reports={w.reports}
             useFile={useFile}
@@ -448,7 +435,7 @@ export function SpacePage({
       {topicRows.length ? (
         <div className="ar-rows">
           {topicRows.map((r) => (
-            <SpaceRow key={r.chan.id} row={r} owner={who === null} slots={slots} {...shared} />
+            <SpaceRow key={r.chan.id} row={r} slots={slots} {...shared} />
           ))}
         </div>
       ) : who !== w.me ? (
