@@ -498,6 +498,21 @@ test("a block of no event has no 活动, one placed into an event later lists th
   expect(text.querySelector(".ar-bside .ar-none-s")?.textContent).toBe("未添加到专题");
 });
 
+test("someone else's material has its title to edit when she may rename it, as a coordinator does, and not otherwise", async () => {
+  const titleOf = async (more: Partial<Block>): Promise<[string | null | undefined, string | null | undefined]> => {
+    const box = await drawWith(`c/${data.EVENT}/b/${data.LINK}`, data.LINK, more);
+    const h = box.querySelector(".ar-btitle");
+    const out: [string | null | undefined, string | null | undefined] = [h?.getAttribute("data-edit"), h?.textContent];
+    await unmount();
+    return out;
+  };
+  const base = data.MAY[data.LINK] ?? { see: true, talk: true, share: false, open: false, hide: false, drop: false, mine: false };
+  expect((await titleOf({ by: data.ADA, may: base }))[0]).toBeNull();
+  const [edit, text] = await titleOf({ by: data.ADA, may: { ...base, name: true } });
+  expect(edit).toBe("title");
+  expect(text).not.toBe("");
+});
+
 test("the 「…」 menu offers what the person may do with the block, as the visibility control did, and is not there when she may do none", async () => {
   const may = (more: Partial<BlockMay>): BlockMay => ({
     see: true,
