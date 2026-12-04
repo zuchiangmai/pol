@@ -11,6 +11,7 @@ import { InviterHome } from "./inviter.tsx";
 import { isSteward } from "./lib/polis.ts";
 import { Card, CityMark, Head, Ico, type IconName, SOCIAL_NAMES } from "./parts.tsx";
 import { type Open, roleOf, Sheets } from "./sheets.tsx";
+import { SocialPage } from "./social.tsx";
 import { Grants, Invites, Log, myMotions, People, Pipeline, Profile, Review, Today } from "./work.tsx";
 import "@pol/ui-kit/kiln.css";
 import "./embassy.css";
@@ -48,11 +49,15 @@ const GROUPS = (t: T): readonly Group[] => [
     ],
   },
   {
+    title: t("对外", { $ctx: "大使馆导航的分组：城在外部平台上的社交账号" }),
+    items: [{ key: "social", icon: "globe", label: t("社交账号", { $ctx: "大使馆的一区：城的社交账号归在哪个主体，谁能以主体发布" }) }],
+  },
+  {
     title: t("配置", { $ctx: "大使馆导航的分组：本城的能力开关、多模型路由、第三方服务商凭据与外部通道" }),
     items: [
       { key: "capabilities", icon: "sliders", label: t("能力与路由", { $ctx: "大使馆配置区：能力域开关与多模型路由策略" }) },
       { key: "providers", icon: "key", label: t("第三方服务", { $ctx: "大使馆配置区：分类管理的第三方服务商凭据与自定义端点" }) },
-      { key: "channels", icon: "globe", label: t("账号与通道", { $ctx: "大使馆配置区：城邦社交账号绑定与外部活动同步通道" }) },
+      { key: "channels", icon: "link", label: t("外部通道", { $ctx: "大使馆配置区：同步外部活动的通道" }) },
     ],
   },
   {
@@ -64,7 +69,18 @@ const INVITER = (t: T): readonly Section[] => [
   { key: "", icon: "link", label: t("邀请"), tab: true },
   { key: "charter", icon: "charter", label: t("城规"), tab: true },
 ];
-const SIDE = new Set(["council", "coords", "capabilities", "providers", "channels", "foundations", "charter", "settings", "allies"]);
+const SIDE = new Set([
+  "council",
+  "coords",
+  "social",
+  "capabilities",
+  "providers",
+  "channels",
+  "foundations",
+  "charter",
+  "settings",
+  "allies",
+]);
 const ALL = "all";
 const GATE = new Set(["gate", "review", "invites", "visas", "links"]);
 const EVT: Readonly<Record<string, string>> = { events: "inbox", listed: "calendar", returned: "returned", places: "places" };
@@ -197,7 +213,8 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
   };
   const side = steward && SIDE.has(section);
   const mine = steward ? myMotions(c, me).length : 0;
-  const badgeOf = (k: string): number => (k === "gate" ? c.pending.length : k === "council" ? mine : 0);
+  const brokenSocial = (state.socialAccounts ?? []).filter((a) => a.broken).length;
+  const badgeOf = (k: string): number => (k === "gate" ? c.pending.length : k === "council" ? mine : k === "social" ? brokenSocial : 0);
   let groups: readonly Group[];
   let nav: string;
   let body: ReactNode;
@@ -228,6 +245,8 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
         <Charter c={c} t={t} />
       ) : nav === "providers" ? (
         <ProvidersPage desk={desk} />
+      ) : nav === "social" ? (
+        <SocialPage desk={desk} />
       ) : nav === "channels" ? (
         <ChannelsPage desk={desk} />
       ) : (

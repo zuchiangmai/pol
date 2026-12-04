@@ -1,5 +1,5 @@
 import { type FakeService, start, type TestDevice } from "@pol/app-kit/testing";
-import { base32Encode, fromHex, INVITE_TYPE, ROLE_TYPE, sha256, utf8 } from "@pol/zu";
+import { base32Encode, fromHex, INVITE_TYPE, ROLE_TYPE, sha256, utf8, type ValueMap } from "@pol/zu";
 import { expect, test, vi } from "vitest";
 import * as embassy from "../src/index.ts";
 import type { Embassy, EmbassyCity, EmbassyModel } from "../src/model.ts";
@@ -896,4 +896,86 @@ test("a coordinator manages city social accounts in Embassy: one-time Connect Li
   expect(other.now().socialAccounts).toEqual([]);
   expect(other.now().socialGrants).toEqual([]);
   await expect(other.createSocialConnectLink("x", "https://zuchiangmai.com")).rejects.toThrow("仅协调者可管理城邦社交账号");
+});
+
+test("a coordinator groups the city's accounts into peer entities and sets who may post as each, one grant per account, offline too", async () => {
+  const accounts = [
+    { id: "x-4seas", handle: "4seas", name: "4seas", owner: "city", broken: false },
+    { id: "x-long", handle: "4seas_longevity", name: "Longevity", owner: "city", broken: false },
+  ];
+  const insAccounts = [{ id: "ins-4seas", handle: "4seas.city", name: "4seas", owner: "city", broken: true }];
+  const svc =
+    (list: readonly ValueMap[]): FakeService =>
+    async (call) =>
+      call === "state" ? { on: false, broken: false, authKind: "oauth", queued: 0, accounts: list.map((a) => ({ ...a })) } : {};
+  const device = start(embassy, { me: ADA, services: { x: svc(accounts), ins: svc(insAccounts) } });
+  const chain = chained(device);
+  chain.resident(ADA, "coordinator");
+  chain.resident(BOB);
+  chain.resident(CY);
+  const api = await apiOf(device);
+  await settle();
+
+  const seas = await api.saveSocialEntity({
+    name: " 4seas ",
+    accounts: [
+      { platform: "x", account: "x-4seas" },
+      { platform: "ins", account: "ins-4seas" },
+    ],
+  });
+  const long = await api.saveSocialEntity({ name: "Longevity", accounts: [{ platform: "x", account: "x-long" }] });
+  expect(api.now().socialEntities?.map((e) => [e.key, e.name, e.accounts.length])).toEqual([
+    [seas, "4seas", 2],
+    [long, "Longevity", 1],
+  ]);
+  await expect(api.saveSocialEntity({ name: "Dup", accounts: [{ platform: "x", account: "x-4seas" }] })).rejects.toThrow(
+    "这个账号已属于另一个主体",
+  );
+  await expect(
+    api.saveSocialEntity({
+      name: "Two",
+      accounts: [
+        { platform: "x", account: "x-a" },
+        { platform: "x", account: "x-b" },
+      ],
+    }),
+  ).rejects.toThrow("一个主体在每个平台只绑一个账号");
+
+  device.online(false);
+  await api.setEntityGrant({ key: seas, members: [BOB], roles: ["curator"] });
+  const grants = api.now().socialGrants ?? [];
+  expect(grants.map((g) => [g.platform, g.account, g.members, g.roles, g.pending])).toEqual([
+    ["x", "x-4seas", [BOB], ["curator"], true],
+    ["ins", "ins-4seas", [BOB], ["curator"], true],
+  ]);
+  expect(grants.find((g) => g.account === "x-4seas")?.handle).toBe("4seas");
+  device.online(true);
+  await settle();
+
+  await api.saveSocialEntity({ key: seas, name: "4seas", accounts: [{ platform: "x", account: "x-4seas" }] });
+  expect(api.now().socialEntities?.[0]?.accounts).toEqual([{ platform: "x", account: "x-4seas" }]);
+  await api.saveSocialEntity({ key: long, name: "Longevity", accounts: [{ platform: "x", account: "x-long" }] });
+  await api.setEntityGrant({ key: long, members: [CY], roles: [] });
+  await api.saveSocialEntity({
+    key: long,
+    name: "Longevity Lab",
+    accounts: [
+      { platform: "x", account: "x-long" },
+      { platform: "ins", account: "ins-4seas" },
+    ],
+  });
+  const insGrant = (api.now().socialGrants ?? []).find((g) => g.account === "ins-4seas");
+  expect(insGrant?.members).toEqual([CY]);
+  expect(api.now().socialEntities?.map((e) => e.name)).toEqual(["4seas", "Longevity Lab"]);
+
+  await api.removeSocialEntity(long);
+  expect(api.now().socialEntities?.map((e) => e.key)).toEqual([seas]);
+  expect((api.now().socialGrants ?? []).some((g) => g.account === "x-long")).toBe(true);
+
+  device.as(BOB, []);
+  const other = await apiOf(device);
+  await settle();
+  expect(other.now().socialEntities).toEqual([]);
+  await expect(other.saveSocialEntity({ name: "Mine", accounts: [] })).rejects.toThrow("仅协调者可管理城邦社交账号");
+  await expect(other.setEntityGrant({ key: seas, members: [BOB], roles: [] })).rejects.toThrow("仅协调者可管理城邦社交账号");
 });

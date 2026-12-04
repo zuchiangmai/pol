@@ -1,7 +1,10 @@
 import type { ArchiveMaterialItem, MaterialChannel, Source, TapeQuote } from "@pol/app-kit";
-import type { SocialGrantRole, SocialPlatform } from "@pol/contract/svc/social";
+import type { ResolvedSocialEntity, SocialGrantRole, SocialPlatform } from "@pol/contract/svc/social";
 
 export type { MaterialChannel, SocialGrantRole, SocialPlatform, TapeQuote };
+
+/** One of the city's posting entities: a name and the city accounts it posts from. Entities are peers. */
+export type PostEntity = ResolvedSocialEntity;
 export type MaterialItem = ArchiveMaterialItem;
 
 /** Front-and-center platform priority: X, Instagram, and Facebook first, followed by Bluesky and Farcaster. */
@@ -268,6 +271,8 @@ export interface PostSnapshot {
     readonly curator: readonly string[];
   }>;
   readonly grants?: readonly SocialGrantEntry[];
+  /** The city's posting entities, oldest first; the page shows those with an account the person may use. */
+  readonly entities?: readonly PostEntity[];
 }
 
 interface PublishInput {
@@ -344,7 +349,8 @@ export interface PostModel {
     readonly tile: Source<{ readonly waiting: number; readonly label: string; readonly unread: boolean }>;
     readonly events: Source<PostEvents>;
   };
-  createDraft(initialText?: string | readonly string[], scheduledAt?: number): Promise<string>;
+  /** Makes a draft; `targets` replaces the default accounts (the person's own), as when writing as an entity. */
+  createDraft(initialText?: string | readonly string[], scheduledAt?: number, targets?: readonly DraftTarget[]): Promise<string>;
   saveDraft(draft: PostDraft): Promise<void>;
   duplicateDraft(draftId: string): Promise<string>;
   deleteDraft(draftId: string): Promise<void>;

@@ -1075,3 +1075,108 @@ test("a send that reached only some accounts lists each one, sent or not and why
   expect(box.querySelector(".ps-sent")).toBeNull();
   act(() => root.unmount());
 });
+
+const cityAccount = (platform: "x" | "ins", id: string, handle: string, broken = false) =>
+  ({ platform, id, handle, name: handle, owner: "city", broken }) as const;
+
+const WITH_ENTITIES: PostSnapshot = {
+  ...SAMPLE,
+  platforms: SAMPLE.platforms.map((p) =>
+    p.platform === "x"
+      ? { ...p, accounts: [...p.accounts, cityAccount("x", "x-4seas", "4seas"), cityAccount("x", "x-long", "4seas_longevity")] }
+      : p.platform === "ins"
+        ? { ...p, accounts: [...p.accounts, cityAccount("ins", "ins-4seas", "4seas.city", true)] }
+        : p,
+  ),
+  drafts: [
+    ...SAMPLE.drafts,
+    {
+      ...(SAMPLE.drafts[0] as PostDraft),
+      id: "draft-long",
+      segments: [{ id: "l1", text: "本周六下午 3 点，长寿小组第二次读书会。", media: [] }],
+      targets: [{ platform: "x", owner: "city", account: "x-long" }],
+      tag: "",
+      pinned: false,
+    },
+  ],
+  replies: [
+    ...SAMPLE.replies,
+    {
+      uid: "x:r9",
+      platform: "x",
+      owner: "city",
+      account: "x-long",
+      id: "r9",
+      postId: "p9",
+      authorName: "Mo",
+      authorHandle: "@mo",
+      text: "读书会还能报名吗？",
+      at: NOW - 300_000,
+    },
+  ],
+  entities: [
+    {
+      key: "e-4seas",
+      name: "4seas",
+      since: NOW - 10_000,
+      accounts: [
+        { platform: "x", account: "x-4seas" },
+        { platform: "ins", account: "ins-4seas" },
+      ],
+      by: "did:zu:ada",
+      at: NOW,
+      pending: false,
+    },
+    {
+      key: "e-long",
+      name: "Longevity",
+      since: NOW,
+      accounts: [{ platform: "x", account: "x-long" }],
+      by: "did:zu:ada",
+      at: NOW,
+      pending: false,
+    },
+  ],
+};
+
+test("post with entities shows the peer entity column, and choosing one narrows drafts, replies, and accounts to it", async () => {
+  const { box, root } = await draw([], WITH_ENTITIES);
+  checkOrWriteScreen("entities", lines(box.innerHTML));
+  const scopes = [...box.querySelectorAll(".ps-entities .ps-scope")];
+  expect(scopes.map((b) => b.querySelector(".ps-scope-name")?.textContent)).toEqual(["全部", "我的账号", "4seas", "Longevity"]);
+  expect(scopes[2]?.querySelector(".ps-scope-broken")).not.toBeNull();
+  expect(scopes[3]?.querySelector(".ps-scope-count")?.textContent).toBe("1");
+  expect(scopes[0]?.getAttribute("aria-pressed")).toBe("true");
+  expect(box.querySelector('[data-entity-dest="e-4seas"]')?.textContent).toContain("4seas");
+
+  await act(async () => (scopes[3] as HTMLButtonElement).click());
+  expect(box.querySelector(".ps-entities .ps-scope.on .ps-scope-name")?.textContent).toBe("Longevity");
+  const dest = box.querySelector(".ps-dest-bar") as HTMLElement;
+  expect(dest.querySelector(".ps-dest-label")?.textContent).toBe("以 Longevity 发布");
+  expect([...dest.querySelectorAll(".ps-dest-pill")].map((el) => el.textContent)).toEqual(["✓X · @4seas_longevity城"]);
+  expect(box.querySelector(".ps-rail")?.textContent).toContain("长寿小组");
+  expect(box.querySelector(".ps-rail")?.textContent).not.toContain("签名钥匙");
+  act(() => root.unmount());
+});
+
+test("post without entities keeps the column away", async () => {
+  const { box, root } = await draw();
+  expect(box.querySelector(".ps-entities")).toBeNull();
+  act(() => root.unmount());
+});
+
+test("an entity's draft that also goes to another account says so instead of hiding it", async () => {
+  const mixed: PostSnapshot = {
+    ...WITH_ENTITIES,
+    drafts: WITH_ENTITIES.drafts.map((d) =>
+      d.id === "draft-long" ? { ...d, targets: [...d.targets, { platform: "x", owner: "me", account: "x-kant_zu" }] } : d,
+    ),
+  };
+  const { box, root } = await draw([], mixed);
+  const longevity = [...box.querySelectorAll(".ps-entities .ps-scope")].find((b) => b.textContent?.includes("Longevity"));
+  await act(async () => (longevity as HTMLButtonElement).click());
+  const extra = box.querySelector("[data-dest-elsewhere]") as HTMLElement;
+  expect(extra.querySelector(".ps-dest-label")?.textContent).toBe("也发到");
+  expect(extra.textContent).toContain("@kant_zu");
+  act(() => root.unmount());
+});

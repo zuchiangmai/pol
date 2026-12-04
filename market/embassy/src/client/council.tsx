@@ -1,10 +1,9 @@
 import { fmt } from "@pol/ui/helpers";
-import { Unsent } from "@pol/ui-kit/unsent";
 import { type ReactNode, useMemo } from "react";
-import type { Embassy, EmbassyCity } from "../model.ts";
+import type { EmbassyCity } from "../model.ts";
 import { type Desk, personSegment, type T } from "./face.ts";
 import { APPROVE_DAYS, motionsOf, need, stewardsOf } from "./lib/polis.ts";
-import { Card, daysLeft, Face, Head, Ico, logText, motionTitle, SOCIAL_NAMES, when } from "./parts.tsx";
+import { Card, daysLeft, Face, Head, Ico, logText, motionTitle, when } from "./parts.tsx";
 import { Facts } from "./sheets.tsx";
 import { undecided } from "./work.tsx";
 
@@ -187,91 +186,6 @@ export function Coords({ desk }: { readonly desk: Desk }): ReactNode {
         </a>
       </p>
     </>
-  );
-}
-
-const NO_SOCIAL_ACCOUNTS: NonNullable<Embassy["socialAccounts"]> = [];
-const NO_SOCIAL_GRANTS: NonNullable<Embassy["socialGrants"]> = [];
-
-export function SocialAccountsCard({ desk }: { readonly desk: Desk }): ReactNode {
-  const { t, names, open, props, closed } = desk;
-  const accounts = props.useEmbassy((s) => s.socialAccounts ?? NO_SOCIAL_ACCOUNTS);
-  const grants = props.useEmbassy((s) => s.socialGrants ?? NO_SOCIAL_GRANTS);
-  const grantOf = (platform: string, id: string) => grants.find((g) => g.platform === platform && g.account === id);
-  return (
-    <div data-social-card="">
-      <Card
-        title={t("城邦社交账号")}
-        right={
-          closed ? null : (
-            <button type="button" className="em-b sm primary" data-social-add="" onClick={() => open({ kind: "socialConnect" })}>
-              <Ico name="plus" size={16} />
-              {t("绑定账号")}
-            </button>
-          )
-        }
-      >
-        {accounts.length ? (
-          <ul className="em-rows em-keys">
-            {accounts.map((a) => {
-              const grant = grantOf(a.platform, a.id);
-              const sharedTo = grant
-                ? [...(grant.roles.includes("curator") ? [t("策展人")] : []), ...grant.members.map((d) => names.of(d))]
-                : [];
-              return (
-                <li key={`${a.platform}:${a.id}`} data-social-account={`${a.platform}:${a.id}`}>
-                  <span className="grow">
-                    <b>{`${SOCIAL_NAMES[a.platform]} · @${a.handle || a.name}`}</b>
-                    <span className="m em-key-facts">
-                      {sharedTo.length ? t("协调者及 {who} 可发帖", { who: fmt.list(sharedTo) }) : t("仅协调者可发帖")}
-                      {grant ? (
-                        <>
-                          {" "}
-                          <Unsent pending={grant.pending} />
-                        </>
-                      ) : null}
-                    </span>
-                  </span>
-                  {a.broken ? <span className="em-tag seal">{t("需重连")}</span> : null}
-                  {closed ? null : (
-                    <>
-                      {a.broken ? (
-                        <button
-                          type="button"
-                          className="em-b sm"
-                          data-social-reconnect={`${a.platform}:${a.id}`}
-                          onClick={() => open({ kind: "socialConnect", platform: a.platform })}
-                        >
-                          {t("重连")}
-                        </button>
-                      ) : null}
-                      <button
-                        type="button"
-                        className="em-b sm"
-                        data-social-grant={`${a.platform}:${a.id}`}
-                        onClick={() => open({ kind: "socialGrant", account: a })}
-                      >
-                        {t("分配权限")}
-                      </button>
-                      <button
-                        type="button"
-                        className="em-b sm ghost"
-                        data-social-out={`${a.platform}:${a.id}`}
-                        onClick={() => open({ kind: "socialDisconnect", account: a })}
-                      >
-                        {t("解绑")}
-                      </button>
-                    </>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        ) : (
-          <p className="em-quiet">{t("将组织的社交账号绑入本城，协调者可分配给指定成员在「发布」中共同管理。")}</p>
-        )}
-      </Card>
-    </div>
   );
 }
 

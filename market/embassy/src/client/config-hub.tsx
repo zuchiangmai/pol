@@ -26,7 +26,6 @@ import type {
   EmbassyRoutesUpdate,
   EmbassySwitch,
 } from "../model.ts";
-import { SocialAccountsCard } from "./council.tsx";
 import type { Desk, EmbassyProps, T } from "./face.ts";
 import { Card, Head, Ico, keyMark } from "./parts.tsx";
 
@@ -623,7 +622,7 @@ export function ProvidersPage({ desk }: { readonly desk: Desk }): ReactNode {
   );
 }
 
-/** Embassy Configuration page 3: Connected Organization Accounts & External Channels (`/embassy/channels`). */
+/** Embassy Configuration page 3: External Channels (`/embassy/channels`); the city's social accounts live on `/embassy/social`. */
 export function ChannelsPage({ desk }: { readonly desk: Desk }): ReactNode {
   const { t, base, props } = desk;
   const config = useConfigState(props);
@@ -636,13 +635,10 @@ export function ChannelsPage({ desk }: { readonly desk: Desk }): ReactNode {
   return (
     <>
       <Head
-        title={t("账号与通道", { $ctx: "大使馆配置区第三页：城邦绑定的社交账号与外部平台通道状态" })}
+        title={t("外部通道", { $ctx: "大使馆配置区：同步外部活动的通道" })}
         sub={<span className="em-tag light">{t("一位协调者即可")}</span>}
       />
       <div className="em-set">
-        <div className="em-stack">
-          <SocialAccountsCard desk={desk} />
-        </div>
         <div className="em-stack">
           <Card
             title={t("社交平台应用凭据")}
