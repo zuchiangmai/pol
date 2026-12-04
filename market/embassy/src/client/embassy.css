@@ -475,7 +475,7 @@ a.em-k:hover { border-color: color-mix(in srgb, var(--em) 40%, var(--line)); }
 .em-matrix-acct { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; max-width: 100%; padding: 0 8px; margin: -6px -8px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
 span.em-matrix-acct { cursor: default; }
 button.em-matrix-acct:hover { background: var(--em-soft); }
-.em-matrix-handle { min-width: 0; overflow-wrap: anywhere; }
+.em-matrix-handle { white-space: nowrap; }
 .em-matrix-none { color: var(--muted); }
 .em-vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .em-entity-grants { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 14px; }

@@ -592,7 +592,7 @@ test("embassy routes omit redundant city DID and address residents by @handle or
   expect(byHandle.box.querySelector(".em-detail .em-who-big")?.textContent).toContain("林安");
 });
 
-test("社交账号 binds the city's accounts to peer entities and sets who may post as each, with no activity shown", async () => {
+test("社交账号 binds the city's accounts to peer entities and sets who may post from each account, with no activity shown", async () => {
   const copied: string[] = [];
   const switches = data.SWITCHES.map((w) => (w.id === "social" ? { id: "social", on: true, by: data.ADA, at: data.NOW } : w));
   const grant = (platform: "x" | "ins", account: string, handle: string) => ({
@@ -664,8 +664,9 @@ test("社交账号 binds the city's accounts to peer entities and sets who may p
   expect(box.textContent).not.toContain("最近");
   const cityGrant = box.querySelector('[data-entity-grant="e-city"]') as HTMLElement;
   expect(cityGrant.textContent).toContain("叶伊");
-  expect(cityGrant.textContent).toContain("策展人能发布");
-  expect(box.querySelector('[data-entity-grant="e-long"]')?.textContent).toContain("策展人不能发布");
+  expect(cityGrant.querySelectorAll("[data-account-grant]")).toHaveLength(2);
+  expect(cityGrant.querySelector('[data-account-grant="x:x-org-1"]')?.textContent).toContain("协调者及 策展人和叶伊 可发帖");
+  expect(box.querySelector('[data-entity-grant="e-long"] [data-account-grant="x:x-long-1"]')?.textContent).toContain("仅协调者可发帖");
 
   await click(box.querySelector("[data-social-add]"));
   let openSheet = await sheet();
@@ -693,12 +694,15 @@ test("社交账号 binds the city's accounts to peer entities and sets who may p
   await click(openSheet.querySelector("[data-yes]"));
   expect(asked).toContain(`saveSocialEntity ${JSON.stringify({ name: "Garden", accounts: [{ platform: "fb", account: "fb-org-1" }] })}`);
 
-  await click(box.querySelector('[data-entity-grant-edit="e-city"]'));
+  await click(box.querySelector('[data-entity-grant="e-city"] [data-social-grant="x:x-org-1"]'));
   openSheet = await sheet();
-  expect(openSheet.querySelector(".ui-sheet-title")?.textContent).toContain("ZuChiangMai");
+  expect(openSheet.querySelector(".ui-sheet-title")?.textContent).toContain("@zuchiangmai");
   await click(openSheet.querySelector(`[data-member="${data.CAL}"] input`));
   await click(openSheet.querySelector("[data-yes]"));
-  expect(asked).toContain(`setEntityGrant ${JSON.stringify({ key: "e-city", members: [data.EVE, data.CAL], roles: ["curator"] })}`);
+  expect(asked).toContain(
+    `setSocialGrant ${JSON.stringify({ platform: "x", account: "x-org-1", handle: "zuchiangmai", name: "ZuChiangMai Official", members: [data.EVE, data.CAL], roles: ["curator"] })}`,
+  );
+  expect(asked.filter((a) => a.startsWith("setSocialGrant"))).toHaveLength(1);
 
   await click(box.querySelector('[data-entity-edit="e-long"]'));
   openSheet = await sheet();
@@ -718,7 +722,7 @@ test("社交账号 binds the city's accounts to peer entities and sets who may p
 
   await click(box.querySelector('[data-social-account="x:x-org-1"]'));
   openSheet = await sheet();
-  expect(openSheet.querySelector('[data-social-grant="x:x-org-1"]')).toBeNull();
+  expect(openSheet.querySelector('[data-social-grant="x:x-org-1"]')?.textContent).toBe("分配权限");
   await click(openSheet.querySelector('[data-social-out="x:x-org-1"]'));
   openSheet = await sheet();
   await click(openSheet.querySelector("[data-yes]"));

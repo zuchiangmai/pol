@@ -3789,22 +3789,6 @@
       "en": "This entity no longer exists"
     },
     {
-      "s": "谁能以 {name} 发布",
-      "en": "Who can post as {name}"
-    },
-    {
-      "s": "协调者总能以这个主体发布。勾选下方的角色或居民，他们就能在「发布」里以这个主体写帖、排期和回复。",
-      "en": "Coordinators can always post as this entity. Tick the roles or residents below so they can write, schedule, and reply as this entity in Post."
-    },
-    {
-      "s": "这个账号属于主体 {name}。谁能以它发布，在主体的权限里改。",
-      "en": "This account belongs to the entity {name}. Change who can post from it in the entity's permissions."
-    },
-    {
-      "s": "这个账号还没归入主体。可以单独决定谁能用它发布，也可以在主体里绑定它。",
-      "en": "This account is not in an entity yet. You can decide on its own who can post from it, or add it to an entity."
-    },
-    {
       "s": "这个账号的授权已失效，要重连后才能发布。",
       "en": "This account's sign-in has expired. Reconnect it before posting."
     },
@@ -3898,25 +3882,8 @@
       "en": "Edit permissions"
     },
     {
-      "s": "总能发布",
-      "ctx": "协调者总能以城的每个主体发帖，不用另外授权",
-      "en": "Always"
-    },
-    {
-      "s": "能发布",
-      "en": "Can post"
-    },
-    {
-      "s": "不能发布",
-      "en": "Cannot post"
-    },
-    {
       "s": "先给这个主体绑定账号，再决定谁能以它发布。",
       "en": "Bind accounts to this entity first, then decide who can post as it."
-    },
-    {
-      "s": "这个主体各个账号的权限还不一样；改一次权限，就会统一。",
-      "en": "The accounts of this entity have different permissions; editing the permissions once makes them the same."
     },
     {
       "s": "请填写主体的名称",
@@ -3935,8 +3902,12 @@
       "en": "This account already belongs to another entity"
     },
     {
-      "s": "这个主体还没有绑定账号",
-      "en": "This entity has no accounts yet"
+      "s": "这个账号属于主体 {name}。",
+      "en": "This account belongs to the entity {name}."
+    },
+    {
+      "s": "这个账号还没归入主体，可以在主体里绑定它。",
+      "en": "This account is not in an entity yet; you can add it to one."
     }
   ],
   "health": [

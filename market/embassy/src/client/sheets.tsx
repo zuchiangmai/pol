@@ -2,7 +2,6 @@ import { fmt } from "@pol/ui/helpers";
 import { Qr } from "@pol/ui-kit/figures";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type ChangeEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { entityGrantOf } from "../grants.ts";
 import type {
   Embassy,
   EmbassyCity,
@@ -39,7 +38,6 @@ export type Open =
   | { readonly kind: "socialDisconnect"; readonly account: EmbassySocialAccount }
   | { readonly kind: "socialAccount"; readonly account: EmbassySocialAccount }
   | { readonly kind: "socialEntity"; readonly key?: string }
-  | { readonly kind: "entityGrant"; readonly key: string }
   | { readonly kind: "logo" }
   | { readonly kind: "pick"; readonly for: "nominate" | "curator" | "inviter" | "rekey"; readonly join?: EmbassyRecord }
   | { readonly kind: "nominate"; readonly who: string }
@@ -1230,32 +1228,6 @@ function SocialGrantSheet(s: SheetProps & { readonly account: EmbassySocialAccou
   );
 }
 
-function EntityGrantSheet(s: SheetProps & { readonly entityKey: string; readonly state: Embassy }): ReactNode {
-  const { t, props, entityKey, close } = s;
-  const entity = (s.state.socialEntities ?? []).find((e) => e.key === entityKey);
-  if (!entity) {
-    return (
-      <Frame t={t} title={t("这个主体已不存在")} close={close}>
-        <div className="em-sheet-acts">
-          <Cancel t={t} close={close} />
-        </div>
-      </Frame>
-    );
-  }
-  const grant = entityGrantOf(entity.accounts, s.state.socialGrants ?? []);
-  return (
-    <GrantForm
-      {...s}
-      title={t("谁能以 {name} 发布", { name: entity.name })}
-      say={t("协调者总能以这个主体发布。勾选下方的角色或居民，他们就能在「发布」里以这个主体写帖、排期和回复。")}
-      curator={grant.roles.includes("curator")}
-      members={grant.members}
-      clearable={grant.members.length > 0 || grant.roles.length > 0}
-      save={(members, roles) => props.setEntityGrant({ key: entity.key, members, roles })}
-    />
-  );
-}
-
 function GrantForm(
   s: SheetProps & {
     readonly title: string;
@@ -1416,9 +1388,7 @@ function SocialAccountSheet(s: SheetProps & { readonly account: EmbassySocialAcc
   return (
     <Frame t={t} title={`${SOCIAL_NAMES[account.platform]} · @${account.handle || account.name}`} close={close}>
       <p className="em-sheet-say">
-        {entity
-          ? t("这个账号属于主体 {name}。谁能以它发布，在主体的权限里改。", { name: entity.name })
-          : t("这个账号还没归入主体。可以单独决定谁能用它发布，也可以在主体里绑定它。")}
+        {entity ? t("这个账号属于主体 {name}。", { name: entity.name }) : t("这个账号还没归入主体，可以在主体里绑定它。")}
       </p>
       {account.broken ? <p className="em-sheet-say">{t("这个账号的授权已失效，要重连后才能发布。")}</p> : null}
       <div className="em-sheet-acts">
@@ -1432,16 +1402,14 @@ function SocialAccountSheet(s: SheetProps & { readonly account: EmbassySocialAcc
             {t("重连")}
           </button>
         ) : null}
-        {entity ? null : (
-          <button
-            type="button"
-            className="em-sbtn"
-            data-social-grant={`${account.platform}:${account.id}`}
-            onClick={() => open({ kind: "socialGrant", account })}
-          >
-            {t("分配权限")}
-          </button>
-        )}
+        <button
+          type="button"
+          className="em-sbtn"
+          data-social-grant={`${account.platform}:${account.id}`}
+          onClick={() => open({ kind: "socialGrant", account })}
+        >
+          {t("分配权限")}
+        </button>
         <button
           type="button"
           className="em-slink danger"
@@ -1624,8 +1592,6 @@ export function Sheets({ sheet, state, ...s }: SheetProps & { readonly sheet: Op
       return <SocialAccountSheet key={`${sheet.account.platform}:${sheet.account.id}`} {...s} account={sheet.account} state={state} />;
     case "socialEntity":
       return <SocialEntitySheet key={sheet.key ?? "new"} {...s} {...(sheet.key ? { entityKey: sheet.key } : {})} state={state} />;
-    case "entityGrant":
-      return <EntityGrantSheet key={sheet.key} {...s} entityKey={sheet.key} state={state} />;
     case "logo":
       return <LogoSheet {...s} />;
     case "pick":

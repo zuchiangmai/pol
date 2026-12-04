@@ -67,7 +67,6 @@ export function apply(ctx: Context): void {
       setSocialGrant: model.setSocialGrant,
       saveSocialEntity: model.saveSocialEntity,
       removeSocialEntity: model.removeSocialEntity,
-      setEntityGrant: model.setEntityGrant,
       decline: model.decline,
       seat: model.seat,
       object: model.object,

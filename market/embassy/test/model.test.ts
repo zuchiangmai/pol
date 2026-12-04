@@ -898,7 +898,7 @@ test("a coordinator manages city social accounts in Embassy: one-time Connect Li
   await expect(other.createSocialConnectLink("x", "https://zuchiangmai.com")).rejects.toThrow("仅协调者可管理城邦社交账号");
 });
 
-test("a coordinator groups the city's accounts into peer entities and sets who may post as each, one grant per account, offline too", async () => {
+test("a coordinator groups the city's accounts into peer entities, and who may post is set account by account, offline too", async () => {
   const accounts = [
     { id: "x-4seas", handle: "4seas", name: "4seas", owner: "city", broken: false },
     { id: "x-long", handle: "4seas_longevity", name: "Longevity", owner: "city", broken: false },
@@ -942,20 +942,18 @@ test("a coordinator groups the city's accounts into peer entities and sets who m
   ).rejects.toThrow("一个主体在每个平台只绑一个账号");
 
   device.online(false);
-  await api.setEntityGrant({ key: seas, members: [BOB], roles: ["curator"] });
+  await api.setSocialGrant({ platform: "x", account: "x-4seas", handle: "4seas", members: [BOB], roles: [] });
+  await api.setSocialGrant({ platform: "ins", account: "ins-4seas", handle: "4seas.city", members: [CY], roles: ["curator"] });
   const grants = api.now().socialGrants ?? [];
   expect(grants.map((g) => [g.platform, g.account, g.members, g.roles, g.pending])).toEqual([
-    ["x", "x-4seas", [BOB], ["curator"], true],
-    ["ins", "ins-4seas", [BOB], ["curator"], true],
+    ["x", "x-4seas", [BOB], [], true],
+    ["ins", "ins-4seas", [CY], ["curator"], true],
   ]);
-  expect(grants.find((g) => g.account === "x-4seas")?.handle).toBe("4seas");
   device.online(true);
   await settle();
 
   await api.saveSocialEntity({ key: seas, name: "4seas", accounts: [{ platform: "x", account: "x-4seas" }] });
   expect(api.now().socialEntities?.[0]?.accounts).toEqual([{ platform: "x", account: "x-4seas" }]);
-  await api.saveSocialEntity({ key: long, name: "Longevity", accounts: [{ platform: "x", account: "x-long" }] });
-  await api.setEntityGrant({ key: long, members: [CY], roles: [] });
   await api.saveSocialEntity({
     key: long,
     name: "Longevity Lab",
@@ -965,17 +963,20 @@ test("a coordinator groups the city's accounts into peer entities and sets who m
     ],
   });
   const insGrant = (api.now().socialGrants ?? []).find((g) => g.account === "ins-4seas");
-  expect(insGrant?.members).toEqual([CY]);
+  expect(insGrant).toMatchObject({ members: [CY], roles: ["curator"] });
+  expect((api.now().socialGrants ?? []).some((g) => g.account === "x-long")).toBe(false);
   expect(api.now().socialEntities?.map((e) => e.name)).toEqual(["4seas", "Longevity Lab"]);
 
   await api.removeSocialEntity(long);
   expect(api.now().socialEntities?.map((e) => e.key)).toEqual([seas]);
-  expect((api.now().socialGrants ?? []).some((g) => g.account === "x-long")).toBe(true);
+  expect((api.now().socialGrants ?? []).find((g) => g.account === "ins-4seas")?.members).toEqual([CY]);
 
   device.as(BOB, []);
   const other = await apiOf(device);
   await settle();
   expect(other.now().socialEntities).toEqual([]);
   await expect(other.saveSocialEntity({ name: "Mine", accounts: [] })).rejects.toThrow("仅协调者可管理城邦社交账号");
-  await expect(other.setEntityGrant({ key: seas, members: [BOB], roles: [] })).rejects.toThrow("仅协调者可管理城邦社交账号");
+  await expect(other.setSocialGrant({ platform: "x", account: "x-4seas", members: [BOB], roles: [] })).rejects.toThrow(
+    "仅协调者可管理城邦社交账号",
+  );
 });
