@@ -4616,6 +4616,9 @@
     },
     {
       "s": "The answer is ready."
+    },
+    {
+      "s": "Didn’t pass"
     }
   ],
   "hall": [

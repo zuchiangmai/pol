@@ -227,7 +227,7 @@ function BackupRow({ deps, changed, dbReady = true }: { deps: Deps; changed: () 
         ) : null}
         {form === "wipe" ? (
           <div className="h-form-in">
-            <p className="h-warn">
+            <p className="h-warn" data-tone="bad">
               {t(
                 "This deletes all health data on this device: every record, your PhysiMind account and identity code, connections to other devices, and settings. This can’t be undone.",
               )}
