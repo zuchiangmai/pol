@@ -23,8 +23,8 @@ export function designOf(w: Archive, chanId: string, t: T): Design {
     !on && c && c.members.has(w.me)
       ? t("{city} hasn’t turned on {what}.", {
           city: c.name,
-          what: t("the design assistant", { $ctx: "Feature name: let a large model lay out gardens, posters, and minutes" }),
-          $note: "city is the city's name; what is the feature's name (design assistant, transcription, badge drawing, …)",
+          what: t("AI", { $ctx: "Feature name: let a large model lay out gardens, posters, and minutes" }),
+          $note: "city is the city's name; what is the feature's name (AI, transcription, badge drawing, …)",
         })
       : null;
   return { city, on, off };

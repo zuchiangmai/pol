@@ -117,9 +117,6 @@
       "s": "Audio file is invalid or exceeds the 50 MB limit."
     },
     {
-      "s": "Invalid slide turn timestamps."
-    },
-    {
       "s": "My Collections"
     },
     {
@@ -135,9 +132,6 @@
     {
       "s": "Videos",
       "ctx": "Add items: group title in the tray"
-    },
-    {
-      "s": "Choose a PDF or PPTX slide deck first."
     },
     {
       "s": "Choose an existing recording or upload a local audio file."
@@ -168,28 +162,13 @@
       "s": "Files, links & text"
     },
     {
-      "s": "Slide transcript (Audio + Slides)"
-    },
-    {
-      "s": "1. Choose recording (existing ZuTalk take or local audio)"
-    },
-    {
       "s": "Upload local audio file…"
     },
     {
       "s": "Choose audio file (MP3 / M4A / WAV)"
     },
     {
-      "s": "2. Choose slide deck (PDF / PPTX)"
-    },
-    {
       "s": "Choose PDF or PPTX file"
-    },
-    {
-      "s": "3. Slide transcript title"
-    },
-    {
-      "s": "Leave blank to use the slide filename"
     },
     {
       "s": "Unspecified"
@@ -255,19 +234,10 @@
       "s": "This video hasn’t synced yet."
     },
     {
-      "s": "This file hasn’t reached this device yet. It opens here once it arrives."
-    },
-    {
       "s": "Can’t play this video. Download the file to watch it."
     },
     {
       "s": "Transcript language"
-    },
-    {
-      "s": "Could not match slide text to the transcript. Click a sentence to set each page start."
-    },
-    {
-      "s": "Auto-aligned {n, plural, one {# page turn} other {# page turns}} from slide text."
     },
     {
       "s": "Could not compose the article. Please try again."
@@ -306,19 +276,10 @@
       "s": "Download slides"
     },
     {
-      "s": "Active slide"
-    },
-    {
       "s": "Aligning…"
     },
     {
-      "s": "AI Align"
-    },
-    {
       "s": "Auto-align"
-    },
-    {
-      "s": "Save turns"
     },
     {
       "s": "Saving…"
@@ -343,12 +304,6 @@
     },
     {
       "s": "No transcript lines for this slide."
-    },
-    {
-      "s": "No linked recording transcript yet."
-    },
-    {
-      "s": "{n, plural, one {# remaining slide} other {# remaining slides}} (not shown during talk)"
     },
     {
       "s": "Live"
@@ -384,9 +339,6 @@
     {
       "s": "Summaries",
       "ctx": "View: filter by kind, all items of this kind"
-    },
-    {
-      "s": "Slide transcript synthesis is not supported in this version."
     },
     {
       "s": "This city",
@@ -585,6 +537,63 @@
     },
     {
       "s": "Translate"
+    },
+    {
+      "s": "Page turns aligned automatically."
+    },
+    {
+      "s": "Choose a slides file (PDF or PPTX) first."
+    },
+    {
+      "s": "Choose slides (PDF / PPTX)"
+    },
+    {
+      "s": "Choose a recording (one already here or a local audio file)"
+    },
+    {
+      "s": "Slide transcript title"
+    },
+    {
+      "s": "Leave blank to use the slides file name"
+    },
+    {
+      "s": "Slide transcript (recording + slides)"
+    },
+    {
+      "s": "No transcript of a linked recording yet."
+    },
+    {
+      "s": "Slide text can’t be matched to the transcript. Click the sentence where each page starts."
+    },
+    {
+      "s": "Current page"
+    },
+    {
+      "s": "Save"
+    },
+    {
+      "s": "{n, plural, one {# slide} other {# slides}} not shown during the talk"
+    },
+    {
+      "s": "This file hasn’t synced to this device yet. It opens once synced."
+    },
+    {
+      "s": "Invalid page turns."
+    },
+    {
+      "s": "Creating slide transcripts isn’t supported in this version."
+    },
+    {
+      "s": "Transcription isn’t turned on in this city."
+    },
+    {
+      "s": "Couldn’t generate. Try again."
+    },
+    {
+      "s": "Too long to generate."
+    },
+    {
+      "s": "AI isn’t turned on in this city."
     }
   ],
   "card": [
@@ -10362,9 +10371,6 @@
       "s": "API Key (optional for local Ollama)"
     },
     {
-      "s": "Switch AI service to this source immediately after saving"
-    },
-    {
       "s": "Authorization expired. Select to reconnect."
     },
     {
@@ -10414,6 +10420,9 @@
     },
     {
       "s": "FID (optional)"
+    },
+    {
+      "s": "Use this source for AI right after saving"
     }
   ],
   "post": [
@@ -14182,9 +14191,6 @@
       "s": "Allocated by coordinators beyond monthly base"
     },
     {
-      "s": "Speech or AI service keys are not configured for this city yet."
-    },
-    {
       "s": "My extra quota grants"
     },
     {
@@ -14441,6 +14447,9 @@
     },
     {
       "s": "Caption quota"
+    },
+    {
+      "s": "Speech or AI keys aren’t set up for this city yet."
     }
   ],
   "pol-said": [

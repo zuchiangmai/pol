@@ -103,7 +103,7 @@ test("single-part recording page offers direct audio download and transcript dow
   expect(audioLink?.getAttribute("href")).toBe("blob:bafy-audio");
   expect(audioLink?.textContent).toContain("下载录音");
 
-  const txtBtn = [...box.querySelectorAll<HTMLButtonElement>(".ar-ftop button")].find((b) => b.textContent?.includes("下载文字稿"));
+  const txtBtn = [...box.querySelectorAll<HTMLButtonElement>(".ar-ftop button")].find((b) => b.textContent?.includes("下载转写稿"));
   expect(txtBtn).toBeDefined();
   await act(async () => txtBtn?.click());
   expect(savedTexts).toHaveLength(1);
@@ -126,7 +126,7 @@ test("single-part recording page offers direct audio download and transcript dow
   expect(missingBox.textContent).toContain("录音文件尚未同步");
 
   const offlineTxtBtn = [...missingBox.querySelectorAll<HTMLButtonElement>(".ar-ftop button")].find((b) =>
-    b.textContent?.includes("下载文字稿"),
+    b.textContent?.includes("下载转写稿"),
   );
   expect(offlineTxtBtn?.disabled).toBe(false);
   await act(async () => offlineTxtBtn?.click());
@@ -162,7 +162,7 @@ test("multi-part recording offers full merged download and per-part downloads, a
   await settle();
   const menuItems = [...document.querySelectorAll<HTMLElement>(".ui-menu-item")];
   expect(menuItems.length).toBe(3);
-  await choose(menuItems, "完整下载（WAV）");
+  await choose(menuItems, "全程录音（WAV）");
   expect(downloads[0]).toEqual({
     mode: "full",
     cids: ["bafy-part-0", "bafy-part-1"],
@@ -191,7 +191,7 @@ test("multi-part recording offers full merged download and per-part downloads, a
     useArchive: hookOf(cell(textOnlyArchive)),
   });
   expect([...noAudioBox.querySelectorAll("button, a")].some((el) => el.textContent?.includes("下载录音"))).toBe(false);
-  expect([...noAudioBox.querySelectorAll("button")].some((el) => el.textContent?.includes("下载文字稿"))).toBe(true);
+  expect([...noAudioBox.querySelectorAll("button")].some((el) => el.textContent?.includes("下载转写稿"))).toBe(true);
 });
 
 test("offline device reads synced transcript and locally cached recording bytes while reporting uncached recording parts as unsynced", async () => {

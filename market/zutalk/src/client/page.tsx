@@ -675,7 +675,7 @@ function PersonalQuotaSurface({
               </div>
             </div>
 
-            {keysMissing ? <p className="zt-warn-banner">{t("Speech or AI service keys are not configured for this city yet.")}</p> : null}
+            {keysMissing ? <p className="zt-warn-banner">{t("Speech or AI keys aren’t set up for this city yet.")}</p> : null}
           </>
         )}
       </section>

@@ -270,7 +270,7 @@ function Minutes({ w, names, face, close, t, chan, ids }: Common & { readonly ch
   const [ready, setReady] = useState(!on);
   const go = async (): Promise<void> => {
     if (!on) {
-      setErr(t("The design assistant isn’t turned on."));
+      setErr(t("AI isn’t turned on in this city."));
       return;
     }
     setBusy(true);

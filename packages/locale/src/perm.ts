@@ -27,7 +27,7 @@ const DOMAINS = (): Record<string, DomainRule> => ({
   ev: { read: t("See events and which ones you attended", K), write: t("Host events, sign up and check in as you", K), hot: true },
   arc: { read: t("Read Archive", K), write: t("Add content to Archive as you", K), hotWrite: true },
   site: { read: t("Read personal websites", K), write: t("Publish websites as you, visible to everyone", K), hotWrite: true },
-  garden: { read: t("Read the websites you gave the design assistant", K), write: t("Lay out pages with the design assistant as you", K) },
+  garden: { read: t("Read the websites you gave AI", K), write: t("Lay out pages with AI as you", K) },
   os: { read: t("See which apps you’ve installed", K), write: t("Install or uninstall apps", K), hot: true },
   app: { read: t("Read Workshop releases", K), write: t("Publish apps as you", K), hotWrite: true },
   sleep: {

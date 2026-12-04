@@ -854,7 +854,7 @@ function PersonalAiSheet({
         />
         <label className="sv-check">
           <input type="checkbox" checked={activate} onChange={(e) => setActivate(e.target.checked)} />
-          <span>{t("Switch AI service to this source immediately after saving")}</span>
+          <span>{t("Use this source for AI right after saving")}</span>
         </label>
       </form>
     </Sheet>

@@ -1295,7 +1295,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
               role: "ai",
               text: updatedIntro
                 ? `已帮你填入个人介绍，并换上「${picked.label}」设计风格。右侧任何文字点一下就能直接修改。`
-                : `已换上「${picked.label}」设计风格。当前未连接城邦 AI 服务，你也可以直接在右侧点击文字修改内容。`,
+                : `已换上「${picked.label}」设计风格。当前未连接城邦 AI，你也可以直接在右侧点击文字修改内容。`,
               at: now + 1,
               canUndo: true,
             },

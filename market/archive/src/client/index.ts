@@ -261,7 +261,7 @@ export function apply(ctx: Context): void {
   };
 
   const addDeck: NonNullable<ArchiveFace["addDeck"]> = async (chanId, input: DeckBuildInput, priv, sharer) => {
-    if (!model.addDeck) throw new Error("Slide transcript synthesis is not supported in this version.");
+    if (!model.addDeck) throw new Error("Creating slide transcripts isn’t supported in this version.");
     const { bytes, type } = await readDeckFile(input.doc);
     const d = await openDeck(bytes, type).catch(() => {
       throw new Error("Can’t read this file.");

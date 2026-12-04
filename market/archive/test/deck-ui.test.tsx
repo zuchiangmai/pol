@@ -196,7 +196,7 @@ test("DeckRead renders synchronized slide sections, switches AI translation lang
   await act(async () => {
     editBtn.click();
   });
-  const saveBtn = box.querySelector('button[aria-label="保存翻页"]') as HTMLButtonElement;
+  const saveBtn = box.querySelector('button[aria-label="保存"]') as HTMLButtonElement;
   expect(saveBtn).toBeTruthy();
   await act(async () => {
     saveBtn.click();
@@ -235,9 +235,7 @@ test("DeckRead with its file not yet on this device reads the transcript without
   );
   const box = mount(render());
   await act(async () => {});
-  expect(box.querySelector(".ar-fill-why")?.textContent).toBe(
-    t("This file hasn’t reached this device yet. It opens here once it arrives."),
-  );
+  expect(box.querySelector(".ar-fill-why")?.textContent).toBe(t("This file hasn’t synced to this device yet. It opens once synced."));
   expect(box.querySelectorAll(".mock-slide")).toHaveLength(0);
   expect(box.textContent).toContain("Prediction markets are epistemic engines.");
 
@@ -629,7 +627,7 @@ test("AddSheet offers standalone Slide Transcript synthesis tab when addDeck is 
     unpreview: () => undefined,
   };
   mount(<AddSheet api={api} dest="ev1" onClose={vi.fn()} onSee={vi.fn()} t={t} />);
-  const deckTab = [...document.body.querySelectorAll("button")].find((b) => b.textContent?.includes("合成图文稿"));
+  const deckTab = [...document.body.querySelectorAll("button")].find((b) => b.textContent?.includes("图文稿（录音 + 幻灯片）"));
   expect(deckTab).toBeTruthy();
   await act(async () => {
     (deckTab as HTMLButtonElement).click();
@@ -700,11 +698,11 @@ test("DeckRead downloads slides, translated transcript, and recording, and toggl
   await act(async () => {
     dlBtn.click();
   });
-  expect(document.body.textContent).toContain("下载讲稿");
-  expect(document.body.textContent).toContain("下载文字稿");
+  expect(document.body.textContent).toContain("下载幻灯片");
+  expect(document.body.textContent).toContain("下载转写稿");
   expect(document.body.textContent).toContain("下载录音");
 
-  const textDl = [...document.body.querySelectorAll(".ar-dl-item")].find((el) => el.textContent?.includes("下载文字稿"));
+  const textDl = [...document.body.querySelectorAll(".ar-dl-item")].find((el) => el.textContent?.includes("下载转写稿"));
   await act(async () => {
     (textDl as HTMLButtonElement).click();
   });
@@ -724,7 +722,7 @@ test("DeckRead downloads slides, translated transcript, and recording, and toggl
   await act(async () => {
     editBtn.click();
   });
-  const aiAlignBtn = [...box.querySelectorAll("button")].find((b) => b.textContent?.includes("AI 对齐"));
+  const aiAlignBtn = [...box.querySelectorAll("button")].find((b) => b.textContent?.includes("自动对齐"));
   expect(aiAlignBtn).toBeTruthy();
   await act(async () => {
     (aiAlignBtn as HTMLButtonElement).click();

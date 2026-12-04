@@ -312,7 +312,7 @@ export function AddSheet({
       return;
     }
     if (!deckDoc) {
-      setDeckErr(t("Choose a PDF or PPTX slide deck first."));
+      setDeckErr(t("Choose a slides file (PDF or PPTX) first."));
       return;
     }
     if (!deckTake && !deckAudio) {
@@ -627,7 +627,7 @@ export function AddSheet({
                   className={mode === "deck" ? "on" : ""}
                   onClick={() => setMode("deck")}
                 >
-                  {t("Slide transcript (Audio + Slides)")}
+                  {t("Slide transcript (recording + slides)")}
                 </button>
               </div>
             ) : null}
@@ -635,7 +635,7 @@ export function AddSheet({
               <div className="aa-deck">
                 <div className="aa-deck-f">
                   <label className="aa-dest-l" htmlFor="aa-deck-take">
-                    {t("1. Choose recording (existing ZuTalk take or local audio)")}
+                    {t("Choose a recording (one already here or a local audio file)")}
                   </label>
                   <select
                     id="aa-deck-take"
@@ -674,7 +674,7 @@ export function AddSheet({
                   ) : null}
                 </div>
                 <div className="aa-deck-f">
-                  <span className="aa-dest-l">{t("2. Choose slide deck (PDF / PPTX)")}</span>
+                  <span className="aa-dest-l">{t("Choose slides (PDF / PPTX)")}</span>
                   <div className="aa-deck-pick">
                     <Button onClick={() => deckDocPicker.current?.click()}>
                       <FileText aria-hidden />
@@ -696,7 +696,7 @@ export function AddSheet({
                 </div>
                 <div className="aa-deck-f">
                   <label className="aa-dest-l" htmlFor="aa-deck-title">
-                    {t("3. Slide transcript title")}
+                    {t("Slide transcript title")}
                   </label>
                   <input
                     id="aa-deck-title"
@@ -704,7 +704,7 @@ export function AddSheet({
                     className="ar-sheet-in"
                     maxLength={120}
                     value={deckTitle}
-                    placeholder={t("Leave blank to use the slide filename")}
+                    placeholder={t("Leave blank to use the slides file name")}
                     onChange={(e) => setDeckTitle(e.target.value)}
                   />
                 </div>

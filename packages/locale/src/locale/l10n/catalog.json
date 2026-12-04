@@ -1108,15 +1108,6 @@
     "src/apps/archive/index.js"
    ]
   },
-  "1fr57fxwspf": {
-   "s": "The design assistant isn’t turned on.",
-   "prev": [
-    "0z9jxpryecj"
-   ],
-   "f": [
-    "src/apps/archive/index.js"
-   ]
-  },
   "0hxngxrwbfa": {
    "s": "Working on it…",
    "f": [
@@ -13696,18 +13687,6 @@
     "src/lib/said.js"
    ]
   },
-  "0owqswgeblb": {
-   "s": "AI 服务出错",
-   "f": [
-    "src/lib/said.js"
-   ]
-  },
-  "27xxvl9zqvl": {
-   "s": "AI 服务繁忙，请稍后重试",
-   "f": [
-    "src/lib/said.js"
-   ]
-  },
   "1i0frf5egsm": {
    "s": "DeepSeek 账户余额不足",
    "prev": [
@@ -13907,15 +13886,6 @@
     "src/lib/said.js"
    ]
   },
-  "1psu07n28dq": {
-   "s": "你无权使用此服务器的设计助手",
-   "prev": [
-    "1r6jipk9grg"
-   ],
-   "f": [
-    "src/lib/said.js"
-   ]
-  },
   "29hbtqwv562": {
    "s": "你无权使用此服务器的转写服务",
    "f": [
@@ -14005,12 +13975,6 @@
   },
   "0cziocowu61": {
    "s": "无法解析请求",
-   "f": [
-    "src/lib/said.js"
-   ]
-  },
-  "14qoxgqgbc7": {
-   "s": "无法连接 AI 服务",
    "f": [
     "src/lib/said.js"
    ]
@@ -14151,12 +14115,6 @@
   },
   "0nzwz4krdf2": {
    "s": "本城尚未启用纪念章绘制",
-   "f": [
-    "src/lib/said.js"
-   ]
-  },
-  "00qcr6ueh7v": {
-   "s": "本城尚未启用设计助手",
    "f": [
     "src/lib/said.js"
    ]
@@ -14307,12 +14265,6 @@
     "src/lib/said.js"
    ]
   },
-  "0jxdhzhojaa": {
-   "s": "此服务器未配置设计助手",
-   "f": [
-    "src/lib/said.js"
-   ]
-  },
   "13iygv2kqmt": {
    "s": "此服务器未配置转写服务",
    "f": [
@@ -14417,21 +14369,6 @@
   },
   "1dch4pdpwii": {
    "s": "补转写正在进行，请稍候",
-   "f": [
-    "src/lib/said.js"
-   ]
-  },
-  "06evdkkjwjq": {
-   "s": "设计助手出错",
-   "prev": [
-    "1dxtjwy4hmd"
-   ],
-   "f": [
-    "src/lib/said.js"
-   ]
-  },
-  "0sex79n0h5y": {
-   "s": "设计助手正在处理上一项，请稍候",
    "f": [
     "src/lib/said.js"
    ]
@@ -15015,19 +14952,6 @@
   "16qc8ydtcon": {
    "s": "Set Up",
    "ctx": "Link: go to the Embassy to set up the key for this city",
-   "f": [
-    "src/lib/city-off.js"
-   ]
-  },
-  "149fra9e69k": {
-   "s": "This city hasn’t turned on the design assistant.",
-   "f": [
-    "src/lib/said.js"
-   ]
-  },
-  "0c325j8d7lq": {
-   "s": "the design assistant",
-   "ctx": "Feature name: let a large model lay out gardens, posters, and minutes",
    "f": [
     "src/lib/city-off.js"
    ]
@@ -15831,21 +15755,6 @@
     "src/lib/perm.js"
    ]
   },
-  "1um115t8vch": {
-   "s": "Read the websites you gave the design assistant",
-   "prev": [
-    "1d4o538t0kt"
-   ],
-   "f": [
-    "src/lib/perm.js"
-   ]
-  },
-  "06mtnvzjqxc": {
-   "s": "Lay out pages with the design assistant as you",
-   "f": [
-    "src/lib/perm.js"
-   ]
-  },
   "1v1nn3tkzvx": {
    "s": "See which apps you’ve installed",
    "f": [
@@ -15968,6 +15877,67 @@
    "ctx": "App name: web page title and the name when added to a phone home screen; other languages use Polis",
    "f": [
     "src/landing/landing.ts"
+   ]
+  },
+  "1t13c6ib970": {
+   "s": "AI",
+   "ctx": "Feature name: let a large model lay out gardens, posters, and minutes",
+   "f": [
+    "src/lib/city-off.js"
+   ]
+  },
+  "0lqbk5au7fx": {
+   "s": "Read the websites you gave AI",
+   "f": [
+    "src/lib/perm.js"
+   ]
+  },
+  "16lovs4djef": {
+   "s": "Lay out pages with AI as you",
+   "f": [
+    "src/lib/perm.js"
+   ]
+  },
+  "1c3yygklky3": {
+   "s": "本城尚未启用 AI",
+   "f": [
+    "src/lib/said.js"
+   ]
+  },
+  "2a2272dvf59": {
+   "s": "此服务器未配置 AI",
+   "f": [
+    "src/lib/said.js"
+   ]
+  },
+  "24crfkgqcod": {
+   "s": "你无权使用此服务器的 AI",
+   "f": [
+    "src/lib/said.js"
+   ]
+  },
+  "0raunc7fo52": {
+   "s": "AI 正在处理上一项，请稍候",
+   "f": [
+    "src/lib/said.js"
+   ]
+  },
+  "1c4dxqg9to6": {
+   "s": "AI 出错",
+   "f": [
+    "src/lib/said.js"
+   ]
+  },
+  "230x2oqk6lj": {
+   "s": "AI 繁忙，请稍后重试",
+   "f": [
+    "src/lib/said.js"
+   ]
+  },
+  "28of6j6akbb": {
+   "s": "无法连接 AI",
+   "f": [
+    "src/lib/said.js"
    ]
   }
  },

@@ -442,7 +442,7 @@ export function Off({
   const text = t("{city} hasn’t turned on {what}.", {
     city: city.name,
     what: t("opinion summaries", { $ctx: "Feature name: at the event, a large model sums up everyone's thoughts into a few opinions" }),
-    $note: "city is the city's name; what is the feature's name (design assistant, transcription, badge drawing, …)",
+    $note: "city is the city's name; what is the feature's name (AI, transcription, badge drawing, …)",
   });
   const href = ai && city.manage ? "/embassy/foundations/keys" : "";
   return (
