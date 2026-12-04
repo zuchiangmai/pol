@@ -47,6 +47,7 @@ export function faceOf(shape: Shape & { readonly pref?: ArchivePref }, asked: un
     connect: note("connect", undefined),
     edit: note("edit", undefined),
     setStatus: note("setStatus", undefined),
+    dropChannel: note("dropChannel", undefined),
     autoCollect: note("autoCollect", undefined),
     comment: note("comment", undefined),
     mark: note("mark", undefined),

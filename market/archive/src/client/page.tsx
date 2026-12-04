@@ -1,8 +1,10 @@
 import { fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
+import { Menu } from "@pol/ui-kit/menu";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { zoneSuffix } from "@pol/ui-kit/zone-picker";
+import { Ellipsis } from "lucide-react";
 import { Fragment, type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Archive, Block, Chan } from "../model.ts";
 import { type AddApi, AddSheet } from "./add.tsx";
@@ -628,6 +630,16 @@ function Channel({
               </button>
             ) : null}
             {can ? <SelectButton s={select} t={t} /> : null}
+            {c.may.drop && !closed ? (
+              <Menu
+                trigger={
+                  <button type="button" className="btn ar-bmore" aria-label={t("More")}>
+                    <Ellipsis />
+                  </button>
+                }
+                items={[{ label: t("Delete…"), danger: true, onSelect: () => ask({ kind: "dropChan", chan: c.id }) }]}
+              />
+            ) : null}
             {closed && (own || w.here?.member) ? (
               <p className="ar-none-s ar-shut">{t("This city has closed. You can no longer add or change anything here.")}</p>
             ) : null}

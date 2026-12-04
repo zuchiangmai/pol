@@ -93,7 +93,7 @@ test("a resident's topic of the city takes documents too, also with no network; 
   await read();
   const topic = await api.newChannel("读书");
   const chan = world().chans.get(topic);
-  expect(chan?.may).toEqual({ add: true, file: true, auto: true });
+  expect(chan?.may).toEqual({ add: true, file: true, auto: true, drop: true });
   expect(world().dests.find((d) => d.id === topic)).toMatchObject({ kind: "topic", files: true });
   device.online(false);
   const id = await api.addItem(topic, { kind: "file", bytes: PDF, type: "application/pdf", name: "notes.pdf", pages: 3 });
@@ -111,7 +111,7 @@ test("a resident's topic of the city takes documents too, also with no network; 
   const guest = open({ me: "did:zu:guest" });
   await guest.read();
   const theirs = await guest.api.newChannel("旅途");
-  expect(guest.world().chans.get(theirs)?.may).toEqual({ add: true, file: false, auto: true });
+  expect(guest.world().chans.get(theirs)?.may).toEqual({ add: true, file: false, auto: true, drop: true });
   await expect(guest.api.addItem(theirs, { kind: "file", bytes: PDF, type: "application/pdf" })).rejects.toThrow(
     "Only images can be added here.",
   );
