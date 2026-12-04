@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { audienceOf } from "@pol/device";
 import { expect, test } from "vitest";
+import { SHELF_COLUMNS, SHELF_ROWS, shelvesOf, wideCellsOf } from "../src/client/wide-shelves.ts";
 import {
   type CardPlan,
   cardsOf,
@@ -10,13 +11,9 @@ import {
   listedApps,
   type OnDesk,
   pagesOf,
-  SHELF_COLUMNS,
-  SHELF_ROWS,
-  shelvesOf,
   tiledIds,
   tileFor,
   tileMarks,
-  wideCellsOf,
 } from "../src/tiles.ts";
 
 test("an app that did not come up is marked 出错, with no count or dot", () => {

@@ -1,7 +1,8 @@
 import { Icon } from "@pol/ui-kit/figures";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef } from "react";
-import { DOCK_APPS, type Shelf, shelvesOf } from "../tiles.ts";
+import type { Shelf } from "../tiles.ts";
 import { AddTile, AppTile, CardPlace, DeskFrame, type DeskProps, type HomeProps, Library, type Say, usePager, useShown } from "./page.tsx";
+import { DOCK_APPS, shelvesOf } from "./wide-shelves.ts";
 import "./wide.css";
 
 /** The desktop's home on a computer: pages of cards shelf by shelf, the library last, and the apps in a Dock. */

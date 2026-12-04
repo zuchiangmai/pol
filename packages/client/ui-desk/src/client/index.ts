@@ -90,43 +90,28 @@ export function apply(ctx: Context): void {
     store,
     inject: () => face,
   } as const;
+  const warn = (err: unknown): void => ctx.logger("ui-desk").warn(err);
   const homes: Readonly<Record<string, () => () => void>> = {
     [THEMES.pages]: () => ctx.slots.register(paged, DeskPage),
-    [WIDE_HOME]: () => {
-      let gone = false;
-      let unregister = (): void => {};
-      void Promise.all([import("./wide.tsx"), import("./wide-keys.ts")]).then(
+    [WIDE_HOME]: () =>
+      later(
+        Promise.all([import("./wide.tsx"), import("./wide-keys.ts")]),
         ([{ WideDeskPage }, { listTurns }]) => {
-          if (gone) return;
           const page = ctx.slots.register(paged, WideDeskPage);
           const keys = listTurns(onDesk, turns);
-          unregister = () => {
+          return () => {
             keys();
             page();
           };
         },
-        (err: unknown) => ctx.logger("ui-desk").warn(err),
-      );
-      return () => {
-        gone = true;
-        unregister();
-      };
-    },
-    [THEMES.classic]: () => {
-      let gone = false;
-      let unregister = (): void => {};
-      void import("./classic.tsx").then(
-        ({ ClassicPage }) => {
-          if (gone) return;
-          unregister = ctx.slots.register({ name: "main", key: DESK, locale: "pol-shell", inject: () => face }, ClassicPage);
-        },
-        (err: unknown) => ctx.logger("ui-desk").warn(err),
-      );
-      return () => {
-        gone = true;
-        unregister();
-      };
-    },
+        warn,
+      ),
+    [THEMES.classic]: () =>
+      later(
+        import("./classic.tsx"),
+        ({ ClassicPage }) => ctx.slots.register({ name: "main", key: DESK, locale: "pol-shell", inject: () => face }, ClassicPage),
+        warn,
+      ),
   };
 
   ctx.effect(
@@ -195,4 +180,16 @@ function watchWide(wide: Cell<boolean>): () => void {
   read();
   list.addEventListener("change", read);
   return () => list.removeEventListener("change", read);
+}
+
+function later<T>(loading: Promise<T>, start: (loaded: T) => () => void, warn: (err: unknown) => void): () => void {
+  let gone = false;
+  let stop = (): void => {};
+  void loading.then((loaded) => {
+    if (!gone) stop = start(loaded);
+  }, warn);
+  return () => {
+    gone = true;
+    stop();
+  };
 }
