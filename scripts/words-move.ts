@@ -99,7 +99,6 @@ interface Carried {
   readonly enHere: string | undefined;
 }
 
-/** The book under change: every write goes through `put`, which records two different texts meeting at one id. */
 class Ledger {
   readonly work: Work;
   readonly hash: Hash;
@@ -139,10 +138,6 @@ class Ledger {
     lines[id] = value;
   }
 
-  /**
-   * Copies everything `oldId` carries in domain `d` to `newId`: pack texts, its catalogue or added line, its meta. A
-   * moved sentence with no line gets one in added.json, so the prune keeps it wherever its context comes from.
-   */
   carry(d: string, oldId: string, newId: string, s: string, ctx: string, label: string, sentence?: Carried): void {
     if (oldId === newId) return;
     for (const loc of Object.keys(this.work.packs)) {
