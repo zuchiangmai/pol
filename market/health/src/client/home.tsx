@@ -80,7 +80,10 @@ function Duration({ ms }: { ms: number }) {
       p.type === "unit" ? (
         // biome-ignore lint/suspicious/noArrayIndexKey: 同一个数的各段，顺序固定
         <small key={i}>{p.value}</small>
-      ) : p.type === "literal" ? null : (
+      ) : p.type === "literal" ? (
+        // biome-ignore lint/suspicious/noArrayIndexKey: 同上
+        <small key={i}>{p.value}</small>
+      ) : (
         // biome-ignore lint/suspicious/noArrayIndexKey: 同上
         <span key={i}>{p.value}</span>
       ),
