@@ -209,7 +209,7 @@ export function ReadPage({
             go("/garden");
           }}
         >
-          <span>{t("花园", { $ctx: "应用名：花园，一个人的网站" })}</span>
+          <span>{t("花园", { $ctx: "App name: Garden, a person's own website" })}</span>
           <span className="dr-stroll-pos">
             {idx + 1}/{exhibits.length}
           </span>
@@ -280,7 +280,7 @@ export function ReadPage({
             go("/garden");
           }}
         >
-          <span>{t("花园", { $ctx: "应用名：花园，一个人的网站" })}</span>
+          <span>{t("花园", { $ctx: "App name: Garden, a person's own website" })}</span>
         </a>
       </nav>
     ) : null;

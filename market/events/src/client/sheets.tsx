@@ -429,7 +429,7 @@ function StylePicker({
           {t("确定")}
         </button>
         <button type="button" className="ev-sbtn" onClick={dice}>
-          {t("随机", { $ctx: "按钮：随机换一套海报的底色和花纹" })}
+          {t("随机", { $ctx: "Button: randomly change the poster's colors and pattern" })}
         </button>
         <button type="button" className="ev-slink" onClick={close}>
           {t("关闭")}
@@ -572,7 +572,7 @@ function People({ k, close, id, which }: Props & { readonly id: string; readonly
                     <span className="ev-tag ok">{t("已报名")}</span>
                   ) : (
                     <button type="button" className={on ? "ev-slink" : "ev-sbtn primary"} disabled={full} onClick={() => void flip(who)}>
-                      {on ? t("移除", { $ctx: "按钮：不再让这个人当记录员" }) : crew ? t("设为记录员") : t("代为报名")}
+                      {on ? t("移除", { $ctx: "Button: stop this person from being a recorder" }) : crew ? t("设为记录员") : t("代为报名")}
                     </button>
                   )}
                 </li>
@@ -637,7 +637,7 @@ function SpeakerSheet({ k, close, e: e0, i }: Props & { readonly e: Ev; readonly
           }}
         />
         <button type="button" className="ev-sbtn primary" onClick={() => void put({ who: who.trim() })}>
-          {t("使用", { $ctx: "按钮：用写下的名字当讲者" })}
+          {t("使用", { $ctx: "Button: use the typed name as the speaker" })}
         </button>
       </div>
       <ul className="ev-picks">
@@ -653,7 +653,7 @@ function SpeakerSheet({ k, close, e: e0, i }: Props & { readonly e: Ev; readonly
       <div className="ev-sheet-acts">
         {x0.by || x0.who ? (
           <button type="button" className="ev-slink" onClick={() => void put({ who: "" })}>
-            {t("不填写", { $ctx: "按钮：这一段不写讲者" })}
+            {t("不填写", { $ctx: "Button: leave the speaker blank for this segment" })}
           </button>
         ) : null}
         <button type="button" className="ev-slink" onClick={close}>

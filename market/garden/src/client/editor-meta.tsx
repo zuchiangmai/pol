@@ -37,26 +37,26 @@ const EDITOR = "/garden/edit";
 export const pageAddress = (d: { readonly root: string }, id: string): string => (id === d.root ? EDITOR : `/garden/p/${id}`);
 
 export const KIND = (t: T): Record<string, string> => ({
-  paragraph: t("文本", { $ctx: "块的种类：普通的一段字" }),
-  h1: t("标题 1", { $ctx: "块的种类：一级标题（H1）" }),
-  h2: t("标题 2", { $ctx: "块的种类：二级标题（H2）" }),
-  h3: t("标题 3", { $ctx: "块的种类：三级标题（H3）" }),
-  bulletListItem: t("项目符号列表", { $ctx: "块的种类：前面是圆点的列表" }),
-  numberedListItem: t("编号列表", { $ctx: "块的种类：前面是 1. 2. 3. 的列表" }),
-  checkListItem: t("待办清单", { $ctx: "块的种类：前面有勾选框" }),
-  toggle: t("折叠列表", { $ctx: "块的种类：点一下展开下面的内容" }),
-  quote: t("引用", { $ctx: "块的种类" }),
-  codeBlock: t("代码", { $ctx: "块的种类" }),
-  divider: t("分隔线", { $ctx: "块的种类" }),
-  image: t("图片", { $ctx: "块的种类" }),
-  video: t("视频", { $ctx: "块的种类" }),
-  bookmark: t("链接卡片", { $ctx: "块的种类" }),
-  table: t("表格", { $ctx: "块的种类" }),
-  page: t("页面", { $ctx: "块的种类" }),
-  stamps: t("到场活动", { $ctx: "块的种类" }),
-  cities: t("所在的城", { $ctx: "块的种类" }),
-  channels: t("创建的专题", { $ctx: "块的种类" }),
-  programs: t("参加的驻留", { $ctx: "块的种类：驻留计划发的凭证，往期的也在" }),
+  paragraph: t("文本", { $ctx: "Block type: plain paragraph of text" }),
+  h1: t("标题 1", { $ctx: "Block type: level 1 heading (H1)" }),
+  h2: t("标题 2", { $ctx: "Block type: level 2 heading (H2)" }),
+  h3: t("标题 3", { $ctx: "Block type: level 3 heading (H3)" }),
+  bulletListItem: t("项目符号列表", { $ctx: "Block type: list with bullet points" }),
+  numberedListItem: t("编号列表", { $ctx: "Block type: list numbered 1. 2. 3." }),
+  checkListItem: t("待办清单", { $ctx: "Block type: list with checkboxes" }),
+  toggle: t("折叠列表", { $ctx: "Block type: tap to expand the content below" }),
+  quote: t("引用", { $ctx: "Block type" }),
+  codeBlock: t("代码", { $ctx: "Block type" }),
+  divider: t("分隔线", { $ctx: "Block type" }),
+  image: t("图片", { $ctx: "Block type" }),
+  video: t("视频", { $ctx: "Block type" }),
+  bookmark: t("链接卡片", { $ctx: "Block type" }),
+  table: t("表格", { $ctx: "Block type" }),
+  page: t("页面", { $ctx: "Block type" }),
+  stamps: t("到场活动", { $ctx: "Block type" }),
+  cities: t("所在的城", { $ctx: "Block type" }),
+  channels: t("创建的专题", { $ctx: "Block type" }),
+  programs: t("参加的驻留", { $ctx: "Block type: credentials issued by residency programs, including past ones" }),
 });
 const KIND_ICON: Readonly<Record<string, LucideIcon>> = {
   paragraph: TypeIcon,
@@ -107,9 +107,9 @@ export const keysOf = (mac: boolean): Record<string, string> =>
     ? { dup: "⌘D", up: "⌥⇧↑", down: "⌥⇧↓", indent: "Tab", out: "⇧Tab", del: "Del" }
     : { dup: "Ctrl+D", up: "Alt+Shift+↑", down: "Alt+Shift+↓", indent: "Tab", out: "Shift+Tab", del: "Del" };
 export const GROUP = (t: T): Record<string, string> => ({
-  basic: t("基础", { $ctx: "斜杠菜单的分组：文本、标题、列表这些字块" }),
-  media: t("媒体", { $ctx: "斜杠菜单的分组：图片、视频、链接卡片、表格、页面" }),
-  proof: t("证明", { $ctx: "斜杠菜单的分组：到场活动、所在的城这些证明块" }),
+  basic: t("基础", { $ctx: "Slash menu group: text, headings, lists and other text blocks" }),
+  media: t("媒体", { $ctx: "Slash menu group: image, video, link card, table and page" }),
+  proof: t("证明", { $ctx: "Slash menu group: proof blocks such as events attended and the city lived in" }),
 });
 export const TURN = ["paragraph", "h1", "h2", "h3", "bulletListItem", "numberedListItem", "checkListItem", "toggle", "quote", "codeBlock"];
 export const groupOf = (k: string): string =>
@@ -144,7 +144,7 @@ export const filtered = (q: string, t: T): typeof ITEMS => {
   return ITEMS.filter((x) => !q || (names[x.k] ?? "").toLowerCase().includes(q) || x.keys.split(" ").some((w) => w.startsWith(q)));
 };
 export const PH = (kind: string, t: T): string =>
-  kind === "paragraph" ? t("输入内容", { $ctx: "空的正文块里的提示" }) : TURN.includes(kind) ? (KIND(t)[kind] ?? "") : "";
+  kind === "paragraph" ? t("输入内容", { $ctx: "Hint in an empty text block" }) : TURN.includes(kind) ? (KIND(t)[kind] ?? "") : "";
 export const PROOF_NONE = (t: T): Record<string, string> => ({
   stamps: t("暂无到场记录"),
   cities: t("尚未加入任何城"),

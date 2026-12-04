@@ -114,7 +114,7 @@ export function EditPage({ k, e, run }: PageProps): ReactNode {
         <Fields t={t} d={d} set={(p) => setD((x) => ({ ...x, ...p }))} hints={hints} was={was} eventId={e.id} />
         <Agenda k={k} e={e} host run={run} />
         <Button variant="primary" className="ev-go" disabled={busy || !!whenWhy(t, d, was) || !!spaceIssue} onClick={save}>
-          {t("保存", { $ctx: "按钮：保存改过的活动信息" })}
+          {t("保存", { $ctx: "Button: save the edited event information" })}
         </Button>
         {said ? <p className="say bad">{said}</p> : null}
         <a className="ev-check-r ev-to-settings" href={`/events/${evSlug(k, e)}/manage/settings`}>

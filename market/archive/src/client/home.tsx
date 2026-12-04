@@ -27,15 +27,15 @@ const kindName = (k: string, t: T): string =>
 /** What all the items of a kind are called, as 查看 lists the kinds to show (plural in English). */
 export const kindsName = (k: string, t: T): string =>
   ({
-    deck: t("图文稿", { $ctx: "查看：按种类筛选，这一种的全部素材" }),
-    audio: t("录音", { $ctx: "查看：按种类筛选，这一种的全部素材" }),
-    video: t("视频", { $ctx: "查看：按种类筛选，这一种的全部素材" }),
-    image: t("图片", { $ctx: "查看：按种类筛选，这一种的全部素材" }),
-    file: t("文件", { $ctx: "查看：按种类筛选，这一种的全部素材" }),
-    link: t("链接", { $ctx: "查看：按种类筛选，这一种的全部素材" }),
-    text: t("文字", { $ctx: "查看：按种类筛选，这一种的全部素材" }),
-    minutes: t("纪要", { $ctx: "查看：按种类筛选，这一种的全部素材" }),
-  })[k] || t("文字", { $ctx: "查看：按种类筛选，这一种的全部素材" });
+    deck: t("图文稿", { $ctx: "View: filter by kind, all items of this kind" }),
+    audio: t("录音", { $ctx: "View: filter by kind, all items of this kind" }),
+    video: t("视频", { $ctx: "View: filter by kind, all items of this kind" }),
+    image: t("图片", { $ctx: "View: filter by kind, all items of this kind" }),
+    file: t("文件", { $ctx: "View: filter by kind, all items of this kind" }),
+    link: t("链接", { $ctx: "View: filter by kind, all items of this kind" }),
+    text: t("文字", { $ctx: "View: filter by kind, all items of this kind" }),
+    minutes: t("纪要", { $ctx: "View: filter by kind, all items of this kind" }),
+  })[k] || t("文字", { $ctx: "View: filter by kind, all items of this kind" });
 const PATHS: Readonly<Record<string, string>> = {
   deck: "M3 4h18v11H3zM7 19h10M12 15v4",
   audio: "M9 2h6v12H9zM5 11a7 7 0 0 0 14 0M12 18v4",
@@ -111,7 +111,8 @@ export function Square({ b, useFile }: { readonly b: Block; readonly useFile: Us
     </span>
   );
 }
-const whenOf = (c: Chan, t: T): string => (c.ev ? mdLabel(wall(c.ev.start, c.ev.tz)) : t("专题", { $ctx: "种类：这一个是专题" }));
+const whenOf = (c: Chan, t: T): string =>
+  c.ev ? mdLabel(wall(c.ev.start, c.ev.tz)) : t("专题", { $ctx: "Kind: this one is a collection" });
 const LIMIT = 100;
 
 export function Results({

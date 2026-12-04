@@ -15,11 +15,11 @@ export function TicketSheet({ k, e, m, view }: PageProps): ReactNode {
   let title: string;
   let body: ReactNode;
   if (view?.myCheckedIn) {
-    title = t("已签到", { $ctx: "门票页：主办已经给我签了到" });
+    title = t("已签到", { $ctx: "Ticket page: the host has checked me in" });
     body = (
       <>
         <div className="ev-line">
-          <span className="ev-tag ok">{t("已签到", { $ctx: "门票页：主办已经给我签了到" })}</span>
+          <span className="ev-tag ok">{t("已签到", { $ctx: "Ticket page: the host has checked me in" })}</span>
         </div>
         <a className="ev-sbtn primary wide" href={`/events/${slug}`}>
           {t("返回活动页")}
@@ -38,10 +38,10 @@ export function TicketSheet({ k, e, m, view }: PageProps): ReactNode {
       why = t("未通过审批，暂无门票。可在活动页重新报名");
     } else if (view?.mySignup !== "going") why = t("尚未报名：报名后才有门票");
     title = no
-      ? t("未通过", { $ctx: "门票页标题：主办没通过我的报名" })
+      ? t("未通过", { $ctx: "Ticket page title: the host didn't approve my sign-up" })
       : why
         ? t("暂无门票")
-        : t("门票", { $ctx: "标题：本人出示给主办扫的门票" });
+        : t("门票", { $ctx: "Title: the ticket the person shows to the host to scan" });
     body = why ? (
       <>
         {no && view?.myDecline ? (

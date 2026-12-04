@@ -160,7 +160,7 @@ export function EmbassyChannels(props: SolaPageProps & EmbassyChannelsOwner): Re
             <div className="sl-row">
               <span className="grow cu-quiet">{t("尚未绑定发送群组")}</span>
               <button type="button" className="cu-b sm primary" data-sola-pick-group="" onClick={() => openGroupSheet()}>
-                {t("选择组", { $ctx: "按钮：用这座城已经登录的 Social Layer 账号挑一个组" })}
+                {t("选择组", { $ctx: "Button: pick a group using the Social Layer account already signed in for this city" })}
               </button>
             </div>
           </>

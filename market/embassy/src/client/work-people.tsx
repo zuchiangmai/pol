@@ -81,7 +81,7 @@ export function People({ desk, item }: { readonly desk: Desk; readonly item: str
   };
   const chips: readonly (readonly [string, string, number])[] = [
     ["all", t("全部"), all.length],
-    ["settle", t("落脚", { $ctx: "居民的筛选：入城 30 天以内的" }), n.settle],
+    ["settle", t("落脚", { $ctx: "Resident filter: joined within the last 30 days" }), n.settle],
     ["inviter", t("邀请人"), n.inviter],
     ["curator", t("策展人"), n.curator],
     ["coord", t("协调者"), n.coord],
@@ -234,7 +234,7 @@ function Person({ desk, p, tree }: { readonly desk: Desk; readonly p: Shown; rea
               <Editable
                 value={names.of(p.id)}
                 onSave={async (v) => (v ? props.rename(p.id, v) : false)}
-                ph={t("名字", { $ctx: "居民的名字：协调者在这里替 TA 改" })}
+                ph={t("名字", { $ctx: "Resident's name: coordinators edit it for them here" })}
                 max={40}
                 t={t}
               />
@@ -284,7 +284,7 @@ function Person({ desk, p, tree }: { readonly desk: Desk; readonly p: Shown; rea
       </dl>
       <section className="em-tree">
         <h4 className="em-h4">
-          {t("谱系", { $ctx: "居民详情：谁带此人入城、此人又带进来谁" })}
+          {t("谱系", { $ctx: "Resident details: who brought this person in and whom they brought in" })}
           {total ? `${SEP}${t("经其入城 {n} 位", { n: total })}` : ""}
         </h4>
         {up.length ? (
@@ -305,7 +305,7 @@ function Person({ desk, p, tree }: { readonly desk: Desk; readonly p: Shown; rea
               names={names}
               id={p.id}
               on
-              sub={p.via.kind === "found" ? t("建城", { $ctx: "谱系：这个人建了这座城" }) : ""}
+              sub={p.via.kind === "found" ? t("建城", { $ctx: "Lineage: this person founded the city" }) : ""}
             />
           </div>
         )}
@@ -340,7 +340,7 @@ function Person({ desk, p, tree }: { readonly desk: Desk; readonly p: Shown; rea
           ) : null}
           {steward ? (
             <button type="button" className="em-b ghost" onClick={() => open({ kind: "rekeyFor", from: p.id })}>
-              {t("更换身份", { $ctx: "按钮：此人的身份丢了，换成新建的身份" })}
+              {t("更换身份", { $ctx: "Button: this person lost their identity; replace it with a newly created one" })}
             </button>
           ) : null}
         </div>

@@ -47,7 +47,7 @@ export function SelectButton({ s, t }: { readonly s: Selecting; readonly t: T })
     </button>
   ) : (
     <button type="button" className="btn ar-sel-b" onClick={s.start}>
-      {t("选择", { $ctx: "按钮：挑几件素材做成海报、纪要" })}
+      {t("选择", { $ctx: "Button: pick items to make into a poster or minutes" })}
     </button>
   );
 }
@@ -70,7 +70,7 @@ export function SelectBar({
     <BulkBar label={t("已选 {n}", { n })} onClear={stop} clearLabel={t("取消")}>
       {addTo ? (
         <Button variant="primary" disabled={!n} onClick={addTo}>
-          {t("添加到…", { $ctx: "按钮：把这件素材添加到别的活动或专题" })}
+          {t("添加到…", { $ctx: "Button: add this item to other events or collections" })}
         </Button>
       ) : null}
       {children}

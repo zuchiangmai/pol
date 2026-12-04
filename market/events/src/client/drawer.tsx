@@ -62,7 +62,7 @@ export function Drawer({ k, e, id, ids, run }: DrawerProps): ReactNode {
     if (await k.a.copyText(k.a.publicUrl(`/events/${slug}`))) k.toast(t("已复制"));
     else k.toast(t("复制失败"), true);
   };
-  const head = t("活动详情", { $ctx: "首页右边抽屉的无障碍名：点开的一场活动" });
+  const head = t("活动详情", { $ctx: "Accessible name of the right-hand drawer on the home page: an opened event" });
   return (
     <aside className="ev-drawer" aria-label={head}>
       <div className="ev-drawer-bar">
@@ -71,14 +71,14 @@ export function Drawer({ k, e, id, ids, run }: DrawerProps): ReactNode {
           {t("复制链接")}
         </button>
         <a className="ev-dbtn" href={`/events/${slug}`}>
-          {t("活动页面", { $ctx: "按钮：从首页的抽屉去这一场完整的活动页" })}
+          {t("活动页面", { $ctx: "Button: from the home drawer, go to this event's full page" })}
           <ExternalLink aria-hidden />
         </a>
         <span className="grow" />
         <button
           type="button"
           className="ev-dbtn ico"
-          aria-label={t("上一场", { $ctx: "按钮：抽屉里换成列表上的上一场活动" })}
+          aria-label={t("上一场", { $ctx: "Button: in the drawer, switch to the previous event in the list" })}
           disabled={!prev}
           onClick={to(prev)}
         >
@@ -87,7 +87,7 @@ export function Drawer({ k, e, id, ids, run }: DrawerProps): ReactNode {
         <button
           type="button"
           className="ev-dbtn ico"
-          aria-label={t("下一场", { $ctx: "按钮：抽屉里换成列表上的下一场活动" })}
+          aria-label={t("下一场", { $ctx: "Button: in the drawer, switch to the next event in the list" })}
           disabled={!next}
           onClick={to(next)}
         >
@@ -167,11 +167,11 @@ function Body({ k, e, run }: { readonly k: Kit; readonly e: Ev; readonly run: Ru
         <Box head={t("你是发起人")}>
           <div className="ev-drawer-acts">
             <a className="btn primary" href={`${go}/manage`}>
-              {t("管理", { $ctx: "链接：去这一场的管理页" })}
+              {t("管理", { $ctx: "Link: go to this event's management page" })}
             </a>
             {m === "cancelled" || rejected(e) ? null : e.checkin === "host" ? (
               <a className="btn" href={`${go}/checkin`}>
-                {t("签到", { $ctx: "链接：去这一场的签到页（主办扫门票）" })}
+                {t("签到", { $ctx: "Link: go to this event's check-in page (host scans tickets)" })}
               </a>
             ) : e.checkin === "self" ? (
               <button type="button" className="btn" onClick={() => k.open({ kind: "checkin-qr", e })}>
@@ -188,7 +188,9 @@ function Body({ k, e, run }: { readonly k: Kit; readonly e: Ev; readonly run: Ru
       )}
       {e.about ? (
         <>
-          <h4 className="ev-sec">{t("活动详情", { $ctx: "小标题：活动介绍那一段，抽屉和公开页上都用" })}</h4>
+          <h4 className="ev-sec">
+            {t("活动详情", { $ctx: "Heading: event description section, used in the drawer and on the public page" })}
+          </h4>
           <div className="ev-about" dir="auto">
             {e.about}
           </div>

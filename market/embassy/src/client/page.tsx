@@ -28,41 +28,72 @@ interface Group {
 }
 
 const GROUPS = (t: T): readonly Group[] => [
-  { items: [{ key: "", icon: "today", label: t("概览", { $ctx: "大使馆的一区：要处理的事，一件一行" }), tab: true }] },
+  { items: [{ key: "", icon: "today", label: t("概览", { $ctx: "Embassy section: matters to handle, one per row" }), tab: true }] },
   {
-    title: t("人", { $ctx: "大使馆导航的分组：入城、居民、职务" }),
+    title: t("人", { $ctx: "Embassy navigation group: joining, residents, roles" }),
     items: [
-      { key: "gate", icon: "gate", label: t("入城", { $ctx: "控制台的一区：申请、待领签证、邀请链接" }), tab: true },
+      {
+        key: "gate",
+        icon: "gate",
+        label: t("入城", { $ctx: "Console section: applications, pending visas, invitation links" }),
+        tab: true,
+      },
       { key: "people", icon: "people", label: t("居民"), tab: true },
-      { key: "roles", icon: "badge", label: t("身份组", { $ctx: "大使馆的一区：专项身份与可组合人群" }) },
-      { key: "grants", icon: "badge", label: t("授权", { $ctx: "控制台的一区：任命、卸任邀请人和策展人" }) },
+      { key: "roles", icon: "badge", label: t("身份组", { $ctx: "Embassy section: special roles and composable groups of people" }) },
+      { key: "grants", icon: "badge", label: t("授权", { $ctx: "Console section: appointing and stepping down inviters and curators" }) },
       { key: "coords", icon: "seal", label: t("协调者") },
-      { key: "council", icon: "motion", label: t("议案", { $ctx: "议事的一区：还在等票的任免、下架" }) },
+      {
+        key: "council",
+        icon: "motion",
+        label: t("议案", { $ctx: "Deliberation section: appointments and removals still waiting for votes" }),
+      },
     ],
   },
   {
-    title: t("城", { $ctx: "大使馆导航的分组：城的资料、城规" }),
+    title: t("城", { $ctx: "Embassy navigation group: city profile and city rules" }),
     items: [
       { key: "profile", icon: "flag", label: t("城的资料") },
-      { key: "apps", icon: "app", label: t("本城的应用", { $ctx: "大使馆的一区：本城给每个人装上哪些应用、下架了哪些" }) },
+      {
+        key: "apps",
+        icon: "app",
+        label: t("本城的应用", { $ctx: "Embassy section: which apps this city installs for everyone and which are taken down" }),
+      },
       { key: "charter", icon: "charter", label: t("城规") },
     ],
   },
   {
-    title: t("对外", { $ctx: "大使馆导航的分组：城在外部平台上的社交账号" }),
-    items: [{ key: "social", icon: "globe", label: t("社交账号", { $ctx: "大使馆的一区：城的社交账号归在哪个主体，谁能以主体发布" }) }],
-  },
-  {
-    title: t("配置", { $ctx: "大使馆导航的分组：本城的能力开关、多模型路由、第三方服务商凭据与外部通道" }),
+    title: t("对外", { $ctx: "Embassy navigation group: the city's social accounts on outside platforms" }),
     items: [
-      { key: "capabilities", icon: "sliders", label: t("能力与路由", { $ctx: "大使馆配置区：能力域开关与多模型路由策略" }) },
-      { key: "providers", icon: "key", label: t("第三方服务", { $ctx: "大使馆配置区：分类管理的第三方服务商凭据与自定义端点" }) },
-      { key: "channels", icon: "link", label: t("外部通道", { $ctx: "大使馆配置区：同步外部活动的通道" }) },
+      {
+        key: "social",
+        icon: "globe",
+        label: t("社交账号", {
+          $ctx: "Embassy section: which entity the city's social accounts belong to and who may post as that entity",
+        }),
+      },
     ],
   },
   {
-    title: t("记录", { $ctx: "大使馆导航的分组：城志" }),
-    items: [{ key: "log", icon: "log", label: t("城志", { $ctx: "控制台的一区：这座城里签过名的操作，按时间排" }) }],
+    title: t("配置", {
+      $ctx: "Embassy navigation group: this city's capability switches, multi-model routing, third-party provider credentials, and external channels",
+    }),
+    items: [
+      {
+        key: "capabilities",
+        icon: "sliders",
+        label: t("能力与路由", { $ctx: "Embassy settings: capability switches and multi-model routing policy" }),
+      },
+      {
+        key: "providers",
+        icon: "key",
+        label: t("第三方服务", { $ctx: "Embassy settings: third-party provider credentials and custom endpoints, managed by category" }),
+      },
+      { key: "channels", icon: "link", label: t("外部通道", { $ctx: "Embassy settings: channels for syncing outside events" }) },
+    ],
+  },
+  {
+    title: t("记录", { $ctx: "Embassy navigation group: the city log" }),
+    items: [{ key: "log", icon: "log", label: t("城志", { $ctx: "Console section: signed actions in this city, ordered by time" }) }],
   },
 ];
 const INVITER = (t: T): readonly Section[] => [
@@ -287,7 +318,7 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
   const isPersonSub = steward && !side && nav === "people" && item !== "";
   const subBack = isReviewSub || isInvitesSub ? `${base}/gate` : isPersonSub ? `${base}/people` : fromAll ? href(ALL) : undefined;
   const subTitle = isReviewSub
-    ? t("逐个审核", { $ctx: "标题：一次看一份入城申请" })
+    ? t("逐个审核", { $ctx: "Title: review one join application at a time" })
     : isInvitesSub
       ? t("全部邀请")
       : isPersonSub
@@ -379,7 +410,7 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
                 <Ico name="grid" size={24} />
                 {tabs.some((s) => s.key === "council") || !mine ? null : <i className="em-badge">{mine}</i>}
               </span>
-              <span className="em-tl">{t("全部", { $ctx: "大使馆手机底栏：列出全部分区" })}</span>
+              <span className="em-tl">{t("全部", { $ctx: "Embassy mobile bottom bar: list all sections" })}</span>
             </a>
           ) : null}
         </nav>
@@ -475,7 +506,7 @@ function NoCity({
                 <span className="em-ti">
                   <Ico name="grid" size={24} />
                 </span>
-                <span className="em-tl">{t("全部", { $ctx: "大使馆手机底栏：列出全部分区" })}</span>
+                <span className="em-tl">{t("全部", { $ctx: "Embassy mobile bottom bar: list all sections" })}</span>
               </a>
             ) : null}
           </nav>
@@ -500,7 +531,7 @@ const APPS_OWNER = { sub: "apps" } as const;
 function CityAppsPage({ t, renderSlot }: { readonly t: T; readonly renderSlot: EmbassyProps["renderSlot"] }): ReactNode {
   return (
     <>
-      <Head title={t("本城的应用", { $ctx: "大使馆的一区：本城给每个人装上哪些应用、下架了哪些" })} />
+      <Head title={t("本城的应用", { $ctx: "Embassy section: which apps this city installs for everyone and which are taken down" })} />
       <div className="em-set">
         <div className="em-stack">
           <Card>{renderSlot("embassy.apps", APPS_OWNER)}</Card>
@@ -514,7 +545,7 @@ const ROLES_OWNER = { sub: "roles" } as const;
 function CityRolesPage({ t, renderSlot }: { readonly t: T; readonly renderSlot: EmbassyProps["renderSlot"] }): ReactNode {
   return (
     <>
-      <Head title={t("身份组", { $ctx: "大使馆的一区：专项身份与可组合人群" })} />
+      <Head title={t("身份组", { $ctx: "Embassy section: special roles and composable groups of people" })} />
       <div className="em-set">
         <div className="em-stack">
           <Card>{renderSlot("embassy.roles", ROLES_OWNER)}</Card>

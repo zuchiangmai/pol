@@ -323,7 +323,7 @@ function SendBack({ k, close, list, note, done }: Props & Pick<Extract<SheetSpec
       />
       <div className="cu-sheet-acts">
         <button type="button" className="cu-b primary" disabled={busy} onClick={() => void yes()}>
-          {off ? t("关闭活动") : t("驳回", { $ctx: "按钮：不让这一场进城的日历" })}
+          {off ? t("关闭活动") : t("驳回", { $ctx: "Button: keep this event out of the city calendar" })}
         </button>
         <button type="button" className="cu-b ghost" onClick={shut}>
           {t("取消")}
@@ -363,7 +363,7 @@ function TrashSheet({ k, close, list, done }: Props & Pick<Extract<SheetSpec, { 
       {list.some((e) => e.src) ? <p className="cu-sheet-meta">{t("不再自动收入，可在「已删除」中恢复")}</p> : null}
       <div className="cu-sheet-acts">
         <button type="button" className="cu-b danger" disabled={busy} onClick={() => void yes()}>
-          {t("删除", { $ctx: "按钮：删除这一场活动，各个应用都不再显示，可以在「已删除」里恢复" })}
+          {t("删除", { $ctx: 'Button: delete this event so no app shows it any more; can be restored under "Deleted"' })}
         </button>
         <button type="button" className="cu-b ghost" onClick={shut}>
           {t("取消")}

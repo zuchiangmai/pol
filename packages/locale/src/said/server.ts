@@ -4,34 +4,42 @@ const t = domain("os");
 const tS = domain("pol-said");
 
 const SAID: Record<string, () => string> = {
-  太大: () => t("内容过大", { $note: "服务器的回话：发的东西太大，没收" }),
-  太忙: () => t("服务器繁忙", { $note: "服务器的回话：服务器太忙，没收" }),
+  太大: () => t("内容过大", { $note: "server reply: what was sent is too large and was not accepted" }),
+  太忙: () => t("服务器繁忙", { $note: "server reply: the server is too busy and did not accept it" }),
   "不是 JSON": () => t("请求格式不正确"),
   要一组记录: () => t("请求应为一组记录"),
   这片花园被关了: () => t("此花园已被关闭"),
   "这片花园太大了，删掉几张图再发": () => t("花园内容过大，请删除部分图片后重新发布"),
   只有这里的居民能发网站: () =>
     t("仅此服务器所属城的居民可发布网站", {
-      $note: "服务器的回话：这台服务器归一座城，只有住在那座城里的人能在这里发花园、网站",
+      $note: "server reply: this server belongs to one city; only its residents can publish gardens and sites here",
     }),
   这个短名有人用了: () => t("此短名已被占用"),
   "这个短名刚放掉，过些天才能用": () => t("此短名刚被释放，暂不可用"),
   这个短名不能用: () => t("此短名不可用"),
   只有这里的居民能要短名: () =>
     t("仅此服务器所属城的居民可设置短名", {
-      $note: "服务器的回话：这台服务器归一座城，只有住在那座城里的人能在这里要短名",
+      $note: "server reply: this server belongs to one city; only its residents can claim short names here",
     }),
   文件太大: () => t("文件过大"),
   内容和指纹对不上: () => t("内容与指纹不匹配"),
   没有人认领这个文件: () => t("没有记录引用此文件"),
   存不下了: () => t("存储空间不足"),
   "今天传得太多了，明天再传": () =>
-    t("今日上传量已达上限，请明日再试", { $note: "服务器的回话：一个人一天往活动录音、档案馆图片里放的有个上限" }),
-  这台服务器放不下了: () => t("此服务器存储空间已满", { $note: "服务器的回话：整台服务器托管的文件合起来到了上限" }),
+    t("今日上传量已达上限，请明日再试", {
+      $note: "server reply: one person can add only so much to event recordings and archive pictures per day",
+    }),
+  这台服务器放不下了: () => t("此服务器存储空间已满", { $note: "server reply: the files this server hosts have reached its total limit" }),
   文件没传完: () => t("文件上传未完成"),
-  别处有新草稿: () => t("其他设备上有更新的草稿", { $note: "服务器的回话：同一个人在另一台设备上存过更新的草稿，这边的没盖过去" }),
+  别处有新草稿: () =>
+    t("其他设备上有更新的草稿", {
+      $note: "server reply: the same person saved a newer draft on another device, so this one did not replace it",
+    }),
   草稿的形状不对: () => t("草稿格式不正确"),
-  不是主人刚签的: () => t("请求未经所有者签名或已过期", { $note: "服务器的回话：存、取草稿的那一条不是这个花园的主人刚签的" }),
+  不是主人刚签的: () =>
+    t("请求未经所有者签名或已过期", {
+      $note: "server reply: the record that saves or reads the draft was not just signed by this garden's owner",
+    }),
   要主人的开户记录和一份草稿: () => t("需要所有者的身份创建记录和草稿"),
   没有这个文件: () => t("文件不存在"),
   看不懂这个请求: () => t("无法解析请求"),
@@ -43,18 +51,23 @@ const SAID: Record<string, () => string> = {
   这座城还没开加速翻译: () => t("本城尚未启用机翻补全"),
   这座城还没开画纪念章: () => t("本城尚未启用纪念章绘制"),
   这座城还没开转写: () => t("本城尚未启用转写"),
-  只有这座城的居民能用: () => t("仅本城居民可用", { $note: "服务器的回话：这座城配了钥匙，但来用的人不是这座城的居民" }),
+  只有这座城的居民能用: () =>
+    t("仅本城居民可用", { $note: "server reply: this city has a key set up, but the person using it is not a resident of this city" }),
   素材太多了: () => t("素材过多"),
   这台服务器没有配设计助手: () => t("此服务器未配置设计助手"),
   这台服务器的设计助手不对你开放: () => t("你无权使用此服务器的设计助手"),
   "今天排得太多了，明天再来": () => t("今日排版次数已达上限，请明日再试"),
   "这座城今天排得太多了，明天再来": () =>
-    t("本城今日排版次数已达上限，请明日再试", { $note: "服务器的回话：用城的钥匙，整座城一天的设计助手次数用完了" }),
+    t("本城今日排版次数已达上限，请明日再试", {
+      $note: "server reply: on the city's key, the whole city has used up today's design assistant requests",
+    }),
   只有这座城的协调者能加速: () => t("仅本城协调者可使用机翻补全"),
   "设计助手正忙，等这一件排完": () => t("设计助手正在处理上一项，请稍候"),
   "设计助手这回没排好，再来一次": () => t("排版未成功，请重试"),
   设计助手写到字数上限还没写完: () =>
-    t("回复超出长度上限，请重试", { $note: "服务器的回话：AI 写到这一件的输出上限还没写完，回的内容不完整" }),
+    t("回复超出长度上限，请重试", {
+      $note: "server reply: the AI reached its output limit for this item before finishing, so the reply is incomplete",
+    }),
   设计助手出错了: () => t("设计助手出错"),
   没有这件活: () => t("任务不存在"),
   请求不对: () => t("请求无效"),
@@ -72,7 +85,9 @@ const SAID: Record<string, () => string> = {
   只有这座城的居民能画纪念章: () => t("仅本城居民可绘制纪念章"),
   "今天画得太多了，明天再来": () => t("今日绘制次数已达上限，请明日再试"),
   "这座城今天画得太多了，明天再来": () =>
-    t("本城今日绘制次数已达上限，请明日再试", { $note: "服务器的回话：用城的钥匙，整座城一天画纪念章的轮数用完了" }),
+    t("本城今日绘制次数已达上限，请明日再试", {
+      $note: "server reply: on the city's key, the whole city has used up today's badge drawing rounds",
+    }),
   "正忙，等这一轮画完": () => t("正在绘制上一轮，请稍候"),
   "这座城的 OpenRouter 钥匙不对": () => t("本城的 OpenRouter 密钥无效"),
   "这座城的 OpenRouter 账户没钱了": () => t("本城的 OpenRouter 账户余额不足"),
@@ -93,7 +108,9 @@ const SAID: Record<string, () => string> = {
   这台服务器的转写不对你开放: () => t("你无权使用此服务器的转写服务"),
   "今天转得太多了，明天再来": () => t("今日转写用量已达上限，请明日再试"),
   "这座城今天转得太多了，明天再来": () =>
-    t("本城今日转写用量已达上限，请明日再试", { $note: "服务器的回话：用城的钥匙，整座城一天要的转写钥匙用完了" }),
+    t("本城今日转写用量已达上限，请明日再试", {
+      $note: "server reply: on the city's key, the whole city has used up today's transcription keys",
+    }),
   "这座城的 Soniox 钥匙不对": () => t("本城的 Soniox 密钥无效"),
   "这座城的 Soniox 账户没钱了": () => t("本城的 Soniox 账户余额不足"),
   "服务器上的 Soniox 钥匙不对": () => t("服务器的 Soniox 密钥无效"),
@@ -149,16 +166,16 @@ export function said(text: unknown): string {
   const kw = /^这座城的 (.+) (余额用完了|钥匙不对)$/.exec(s);
   if (kw) {
     const raw = kw[1] ?? "";
-    const name = raw === "博查" ? t("博查", { $ctx: "厂商的名字：博查搜索 API" }) : raw;
+    const name = raw === "博查" ? t("博查", { $ctx: "Vendor name: Bocha Search API" }) : raw;
     return kw[2] === "钥匙不对"
       ? t("本城的 {name} API 密钥无效", { name: name.replace(/ API$/, "") })
-      : t("本城的 {name} 余额已用完", { name, $note: "name 是服务商（DeepSeek、Just One API……）" });
+      : t("本城的 {name} 余额已用完", { name, $note: "name is the provider (DeepSeek, Just One API, …)" });
   }
   const m = /^(.+)（(\d{3})）$/.exec(s);
   const head = m?.[1];
   const mHit = head && Object.hasOwn(SAID, head) ? SAID[head] : undefined;
   if (m && mHit) {
-    return t("{why}（{code}）", { why: mHit(), code: m[2], $note: "服务器说的一句话，后面是 HTTP 状态码" });
+    return t("{why}（{code}）", { why: mHit(), code: m[2], $note: "a sentence from the server, followed by the HTTP status code" });
   }
   const logVer = /^这个文件是第 (.+) 版的格式，这里只认第 (.+) 版。$/.exec(s);
   if (logVer) return tS("这个文件是第 {v} 版的格式，这里只认第 {supported} 版。", { v: logVer[1], supported: logVer[2] });

@@ -60,7 +60,7 @@ export function Plain({
       suppressContentEditableWarning
       spellCheck={false}
       role="textbox"
-      aria-label={ph || t("一格", { $ctx: "表格里的一格" })}
+      aria-label={ph || t("一格", { $ctx: "One cell in a table" })}
       onInput={input}
       onCompositionStart={() => {
         composing.current = true;
@@ -121,7 +121,7 @@ function ImageView({ b, src, env, ops }: { readonly b: Block; readonly src: stri
       <Plain
         className="dr-cap"
         value={p.caption || ""}
-        ph={t("说明", { $ctx: "图片下面的说明" })}
+        ph={t("说明", { $ctx: "Caption under an image" })}
         max={D.LIMIT.caption}
         t={t}
         onChange={(v) => ops.set(b.id, { props: { ...p, caption: v } }, `c:${b.id}`)}
@@ -146,7 +146,7 @@ export function Video({ url, t }: { readonly url: string; readonly t: T }): Reac
     <div className="dr-video">
       <iframe
         src={v.src}
-        title={t("视频", { $ctx: "块的种类" })}
+        title={t("视频", { $ctx: "Block type" })}
         loading="lazy"
         allow="fullscreen; picture-in-picture; encrypted-media"
         allowFullScreen
@@ -163,7 +163,7 @@ export function OwnVideo({ env, media }: { readonly env: Env; readonly media: st
     // biome-ignore lint/a11y/useMediaCaption: a video a person put in their site has no captions to give; kept as the page drew it before the rewrite (test/screens/)
     <video className="dr-video" src={src} controls preload="metadata" playsInline />
   ) : (
-    <div className="dr-miss">{env.t("视频", { $ctx: "块的种类" })}</div>
+    <div className="dr-miss">{env.t("视频", { $ctx: "Block type" })}</div>
   );
 }
 

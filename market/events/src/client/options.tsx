@@ -71,7 +71,7 @@ function Plan({
         </label>
       )}
       {value == null ? (
-        <span className="ev-opt-v">{t("不限", { $ctx: "计划人数：不写人数" })}</span>
+        <span className="ev-opt-v">{t("不限", { $ctx: "Planned capacity: no number set" })}</span>
       ) : (
         <span className="ev-stepper">
           <Button variant="ghost" aria-label={t("减少")} disabled={value <= 1} onClick={() => onChange(value - 1)}>

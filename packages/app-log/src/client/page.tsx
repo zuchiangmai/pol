@@ -19,7 +19,8 @@ type UseName = LogProps["useName"];
 const HOME = "/settings/log";
 const ID = /^b[a-z2-7]{20,}$/;
 
-const when = (at: number, t: T): string => (at ? fmt.stamp(at) : t("身份创建", { $ctx: "日志的时间一栏：开户记录没有时间，写这个" }));
+const when = (at: number, t: T): string =>
+  at ? fmt.stamp(at) : t("身份创建", { $ctx: "Log time column: identity records have no time, so show this" });
 const said = (err: unknown): string => sentence("log", err instanceof Error ? err.message : String(err));
 
 type Open =
@@ -105,7 +106,7 @@ export function LogPage(props: LogProps): ReactNode {
     if (list.current) list.current.scrollTop = 0;
   };
 
-  const logTitle = t("签名记录", { $ctx: "页面标题：这台设备上全部已签名的记录" });
+  const logTitle = t("签名记录", { $ctx: "Page title: all signed records on this device" });
   const parentAddress = at ? HOME : "/settings";
   const barActions = (
     <>
@@ -143,7 +144,7 @@ export function LogPage(props: LogProps): ReactNode {
         <div className="lg-cols">
           <nav className="lg-types">
             <button type="button" className={`lg-type${type ? "" : " on"}`} onClick={() => pick("")}>
-              <span>{t("全部", { $ctx: "日志：按类型筛，全部类型" })}</span>
+              <span>{t("全部", { $ctx: "Log: filter by type, all types" })}</span>
               <i>{all.length}</i>
             </button>
             {kinds.map(([ty, n]) => (
@@ -270,9 +271,9 @@ function Opened({ r, useBook, useName, json, t }: LogProps & { readonly r: LogRe
       <dl className="lg-kv">
         <dt>{t("指纹")}</dt>
         <dd>{r.id}</dd>
-        <dt>{t("依赖记录", { $note: "这一条依赖的同一作者此前的记录（deps）" })}</dt>
+        <dt>{t("依赖记录", { $note: "earlier records by the same author that this one depends on (deps)" })}</dt>
         <dd>{refs(r.prev, (d) => byId.has(d))}</dd>
-        <dt>{t("指向", { $note: "这一条指向的身份或记录（links）" })}</dt>
+        <dt>{t("指向", { $note: "identities or records this one points to (links)" })}</dt>
         <dd>{refs(r.to ? [r.to] : [], () => false)}</dd>
         {r.refused !== undefined ? (
           <>
@@ -291,23 +292,42 @@ function Stats({ total, stats, t }: { readonly total: number; readonly stats: Lo
     <div className="lg-stats">
       <div>
         <b>{total}</b>
-        <span>{t("{n, plural, other {条记录}}", { n: total, $note: "数字在前面单独显示，这里只写单位" })}</span>
+        <span>
+          {t("{n, plural, other {条记录}}", { n: total, $note: "the number is shown separately before this; write only the unit" })}
+        </span>
       </div>
       <div>
         <b>{stats.authors}</b>
-        <span>{t("{n, plural, other {个作者}}", { n: stats.authors, $note: "数字在前面单独显示，这里只写单位" })}</span>
+        <span>
+          {t("{n, plural, other {个作者}}", { n: stats.authors, $note: "the number is shown separately before this; write only the unit" })}
+        </span>
       </div>
       <div>
         <b>{stats.mine}</b>
-        <span>{t("{n, plural, other {条为本人签名}}", { n: stats.mine, $note: "数字在前面单独显示，这里只写后半句" })}</span>
+        <span>
+          {t("{n, plural, other {条为本人签名}}", {
+            n: stats.mine,
+            $note: "the number is shown separately before this; write only the rest of the sentence",
+          })}
+        </span>
       </div>
       <div>
         <b>{stats.pending}</b>
-        <span>{t("{n, plural, other {条未送出}}", { n: stats.pending, $note: "数字在前面单独显示，这里只写后半句" })}</span>
+        <span>
+          {t("{n, plural, other {条未送出}}", {
+            n: stats.pending,
+            $note: "the number is shown separately before this; write only the rest of the sentence",
+          })}
+        </span>
       </div>
       <div>
         <b>{stats.refused}</b>
-        <span>{t("{n, plural, other {条没收下}}", { n: stats.refused, $note: "数字在前面单独显示，这里只写后半句" })}</span>
+        <span>
+          {t("{n, plural, other {条没收下}}", {
+            n: stats.refused,
+            $note: "the number is shown separately before this; write only the rest of the sentence",
+          })}
+        </span>
       </div>
     </div>
   );
@@ -343,8 +363,8 @@ function Actions({ check, importFile, importText, exportFile, give, take, copy, 
       if (choice === "take") return await take();
       const name =
         choice === "mine"
-          ? t("本人签名的记录", { $note: "导出的文件名，后面会接 .json" })
-          : t("全部记录", { $note: "导出的文件名，后面会接 .json" });
+          ? t("本人签名的记录", { $note: "file name of the export; .json is added after it" })
+          : t("全部记录", { $note: "file name of the export; .json is added after it" });
       const dump = await exportFile(choice, `${name}.json`);
       if (dump) setOpen({ kind: "dump", dump });
     } catch (e) {

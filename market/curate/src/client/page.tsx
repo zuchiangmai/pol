@@ -20,13 +20,22 @@ interface SectionItem {
 }
 
 const SECTIONS = (t: T): readonly SectionItem[] => [
-  { key: "inbox", icon: "inbox", label: t("待审核", { $ctx: "策展的一区：交给城里审、还没通过的活动" }), tab: true },
-  { key: "calendar", icon: "calendar", label: t("日历", { $ctx: "策展的一区：进了城的日历的活动" }), tab: true },
-  { key: "places", icon: "pin", label: t("地点", { $ctx: "策展的一区：这座城的常用地点" }), tab: true },
+  {
+    key: "inbox",
+    icon: "inbox",
+    label: t("待审核", { $ctx: "Curation section: events submitted to the city for review, not yet approved" }),
+    tab: true,
+  },
+  { key: "calendar", icon: "calendar", label: t("日历", { $ctx: "Curation section: events in the city calendar" }), tab: true },
+  { key: "places", icon: "pin", label: t("地点", { $ctx: "Curation section: this city's frequent places" }), tab: true },
   { key: "hosts", icon: "users", label: t("发起人") },
   { key: "feedback", icon: "star", label: t("反馈") },
-  { key: "log", icon: "log", label: t("记录", { $ctx: "策展的一区：凭策展的权限签过的记录" }) },
-  { key: "trash", icon: "trash", label: t("已删除", { $ctx: "策展的一区：删除了的活动，各个应用都不再显示，可以恢复" }) },
+  { key: "log", icon: "log", label: t("记录", { $ctx: "Curation section: records signed with curation authority" }) },
+  {
+    key: "trash",
+    icon: "trash",
+    label: t("已删除", { $ctx: "Curation section: deleted events, no longer shown in any app, can be restored" }),
+  },
 ];
 const MORE = "more";
 
@@ -88,7 +97,7 @@ export function CuratePage(props: CurateProps): ReactNode {
       shellNav === "sola"
         ? "Social Layer"
         : shellNav === MORE
-          ? t("更多", { $ctx: "策展手机底栏：列出更多分区" })
+          ? t("更多", { $ctx: "Curation mobile bottom bar: list more sections" })
           : (shellSections.find((s) => s.key === shellNav)?.label ?? title);
     return (
       <div className="frame cu-frame">
@@ -142,7 +151,7 @@ export function CuratePage(props: CurateProps): ReactNode {
                 <span className="cu-ti">
                   <Ico name="grid" size={24} />
                 </span>
-                <span className="cu-tl">{t("更多", { $ctx: "策展手机底栏：列出更多分区" })}</span>
+                <span className="cu-tl">{t("更多", { $ctx: "Curation mobile bottom bar: list more sections" })}</span>
               </a>
             </nav>
           </div>
@@ -323,7 +332,7 @@ export function CuratePage(props: CurateProps): ReactNode {
             <span className="cu-ti">
               <Ico name="grid" size={24} />
             </span>
-            <span className="cu-tl">{t("更多", { $ctx: "策展手机底栏：列出更多分区" })}</span>
+            <span className="cu-tl">{t("更多", { $ctx: "Curation mobile bottom bar: list more sections" })}</span>
           </a>
         </nav>
       </div>
@@ -351,7 +360,7 @@ function MoreSections({
 }): ReactNode {
   return (
     <>
-      <Head title={t("更多", { $ctx: "策展手机底栏：列出更多分区" })} />
+      <Head title={t("更多", { $ctx: "Curation mobile bottom bar: list more sections" })} />
       <div className="cu-card cu-flush cu-more">
         <div className="cu-more-list">
           {sections.map((s) => (

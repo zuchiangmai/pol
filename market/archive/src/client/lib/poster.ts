@@ -16,8 +16,8 @@ interface Theme {
   readonly accent: string;
   readonly font: "hei" | "song" | "kai" | "mono";
 }
-const THEME_CTX = { $ctx: "花园的主题" };
-const ABOUT = { $note: "主题的一句话：主题卡片的提示，也发给设计助手按它挑主题" };
+const THEME_CTX = { $ctx: "Garden theme" };
+const ABOUT = { $note: "one line about the theme: the hint on its theme card, also sent to the design assistant to pick a theme by" };
 const ALL: readonly Theme[] = [
   {
     id: "paper",
@@ -111,7 +111,7 @@ const ALL: readonly Theme[] = [
   },
   {
     id: "polis",
-    name: (t) => t("城", { $ctx: "花园的主题：照城的样子（大理石、陶土、爱琴海蓝）" }),
+    name: (t) => t("城", { $ctx: "Garden theme: follows the city's look (marble, terracotta, Aegean blue)" }),
     about: (t) => t("大理石底、陶土色与爱琴海蓝。适合社区与公共生活", ABOUT),
     bg: "#f2efe8",
     ink: "#14202b",
@@ -172,7 +172,7 @@ export function draftPoster(
   const c = w.chans.get(chanId);
   const picked = ids.map((id) => w.blocks.get(id)).filter((b): b is Block => !!b);
   const photo = picked.find((b) => b.kind === "image" && b.pic)?.id || "";
-  const untitled = t("未命名", { $ctx: "标题没写时" });
+  const untitled = t("未命名", { $ctx: "When no title is set" });
   if (c?.kind === "event" && c.ev) {
     const e = c.ev;
     const w0 = wall(e.start, e.tz);

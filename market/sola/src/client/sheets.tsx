@@ -124,14 +124,14 @@ export function GroupSheet({
   const found = useSearch(searchGroups, q, now);
   const typed = useRef(false);
   const PUBLISH: Readonly<Record<string, string>> = {
-    everyone: t("所有人可发布", { $ctx: "Social Layer 的组：所有人可发布活动" }),
-    member: t("成员可发布", { $ctx: "Social Layer 的组：成员可发布活动" }),
-    manager: t("仅管理员可发布", { $ctx: "Social Layer 的组：仅管理员可发布活动" }),
+    everyone: t("所有人可发布", { $ctx: "Social Layer group: anyone can post events" }),
+    member: t("成员可发布", { $ctx: "Social Layer group: members can post events" }),
+    manager: t("仅管理员可发布", { $ctx: "Social Layer group: only managers can post events" }),
   };
   const ROLE: Readonly<Record<string, string>> = {
-    owner: t("所有者", { $ctx: "Social Layer 组里的身份：所有者" }),
-    manager: t("管理员", { $ctx: "Social Layer 组里的身份：管理员" }),
-    member: t("成员", { $ctx: "Social Layer 组里的身份：成员" }),
+    owner: t("所有者", { $ctx: "Role in a Social Layer group: owner" }),
+    manager: t("管理员", { $ctx: "Role in a Social Layer group: manager" }),
+    member: t("成员", { $ctx: "Role in a Social Layer group: member" }),
   };
   useEffect(() => {
     let live = true;
@@ -468,7 +468,7 @@ export function AutoSheet({
             className={scope === "all" ? "on" : ""}
             onClick={() => setScope("all")}
           >
-            {t("全部", { $ctx: "范围：组里的全部活动" })}
+            {t("全部", { $ctx: "Scope: all events in the group" })}
           </button>
           {/* biome-ignore lint/a11y/useSemanticElements: a segmented control, as 策展's; a fieldset would bring its own frame */}
           <button
@@ -503,7 +503,7 @@ export function AutoSheet({
       <p className="sl-sheet-meta">{t("此服务器代你签名，你卸任后自动停止", { $key: true })}</p>
       <div className="sl-sheet-acts">
         <button type="button" className="sl-sheet-btn primary" disabled={busy} onClick={yes}>
-          {t("开启", { $ctx: "按钮：开启自动收入" })}
+          {t("开启", { $ctx: "Button: turn on automatic import" })}
         </button>
         <button type="button" className="sl-sheet-btn" onClick={onClose}>
           {t("取消")}
@@ -553,7 +553,7 @@ export function StopSheet({
       <p className="sl-sheet-meta">{t("已收入的 {n} 场保留在日历中", { n })}</p>
       <div className="sl-sheet-acts">
         <button type="button" className="sl-sheet-btn danger" disabled={busy} onClick={yes}>
-          {t("停止", { $ctx: "按钮：停止自动收入" })}
+          {t("停止", { $ctx: "Button: stop automatic import" })}
         </button>
         <button type="button" className="sl-sheet-btn" onClick={onClose}>
           {t("取消")}

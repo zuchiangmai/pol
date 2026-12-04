@@ -44,12 +44,14 @@ type TabDef = readonly [string, string, LucideIcon, ComponentType<PageProps & { 
 const TABS = (t: T, canRun: boolean, over: boolean): TabDef[] => [
   [
     "overview",
-    over ? t("复盘", { $ctx: "会后管理页的标签：这一场的数字和下一步" }) : t("概览", { $ctx: "管理页的标签：这一场的要紧事和数字" }),
+    over
+      ? t("复盘", { $ctx: "Post-event manage page tab: this event's numbers and next steps" })
+      : t("概览", { $ctx: "Manage page tab: this event's key tasks and numbers" }),
     over ? ChartColumn : LayoutDashboard,
     Overview,
   ],
   ...(canRun ? ([["live", t("活动中"), Radio, Live]] as const) : []),
-  ["guests", t("名单", { $ctx: "管理页的标签：报名的人" }), Users, Guests],
+  ["guests", t("名单", { $ctx: "Manage page tab: the people who signed up" }), Users, Guests],
   ["settings", t("设置"), SettingsIcon, Settings],
 ];
 

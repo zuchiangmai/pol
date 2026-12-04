@@ -163,7 +163,7 @@ export function HandMenu({
   const cols = tbl ? (tbl.rows[0] as string[]).length : 0;
   const names = KIND(t);
   const KEYS = keysOf(face.mac);
-  const turnName = t("转换为", { $ctx: "块的菜单：把这一块换成别的种类" });
+  const turnName = t("转换为", { $ctx: "Block menu: turn this block into another type" });
   return (
     <div className="dr-pop dr-hand" ref={ref} role="menu" aria-label={t("块操作")}>
       {D.isText(b) ? (
@@ -282,7 +282,7 @@ export function HandMenu({
       {b.type === "bookmark" && g.canLook
         ? row(
             RefreshCw,
-            t("重新获取", { $ctx: "链接卡片的菜单：再去那个网站取一次标题、摘要、预览图" }),
+            t("重新获取", { $ctx: "Link card menu: fetch the title, summary and preview image from the site again" }),
             act(
               () =>
                 void face
@@ -332,8 +332,8 @@ const MovePicker = forwardRef<
         // biome-ignore lint/a11y/noAutofocus: the picker is opened to type in it
         autoFocus
         value={q}
-        placeholder={t("搜索页面", { $ctx: "移动到…：在页面里搜" })}
-        aria-label={t("搜索页面", { $ctx: "移动到…：在页面里搜" })}
+        placeholder={t("搜索页面", { $ctx: "Move to…: search pages" })}
+        aria-label={t("搜索页面", { $ctx: "Move to…: search pages" })}
         onChange={(e) => setQ(e.target.value)}
         onKeyDown={(e) => {
           const first = list[0];
@@ -360,7 +360,7 @@ const MovePicker = forwardRef<
             </button>
           ))
         ) : (
-          <p className="dr-pick-none">{t("没有找到页面", { $ctx: "移动到…：搜不到" })}</p>
+          <p className="dr-pick-none">{t("没有找到页面", { $ctx: "Move to…: nothing found" })}</p>
         )}
       </div>
     </div>
@@ -398,12 +398,12 @@ export function Toolbar({
       style={{ left: tool.x, top: tool.y }}
       onMouseDown={(e) => e.preventDefault()}
       role="toolbar"
-      aria-label={t("样式", { $ctx: "选中字以后浮出来的工具条" })}
+      aria-label={t("样式", { $ctx: "Toolbar that appears over selected text" })}
     >
       {btn("bold", "B", "b")}
       {btn("italic", "I", "i")}
       {btn("strike", "S", "s")}
-      {btn("code", t("代码", { $ctx: "工具条：行内代码" }), "c")}
+      {btn("code", t("代码", { $ctx: "Toolbar: inline code" }), "c")}
       <button
         type="button"
         className={on("href") ? "on" : ""}
@@ -412,7 +412,7 @@ export function Toolbar({
           void link(env, ops, b.id, runs, s, end);
         }}
       >
-        {t("链接", { $ctx: "工具条：给选中的字加链接" })}
+        {t("链接", { $ctx: "Toolbar: add a link to the selected text" })}
       </button>
     </div>
   );
@@ -453,7 +453,7 @@ export function PhoneBar({
         {t("缩进")}
       </button>
       <button type="button" {...tap(() => ops.indent(id, -1))}>
-        {t("取消缩进", { $ctx: "手机工具条：取消缩进" })}
+        {t("取消缩进", { $ctx: "Phone toolbar: remove one level of indent" })}
       </button>
       <button type="button" aria-label={t("上移")} {...tap(() => ops.move(id, -1))}>
         ↑
@@ -462,7 +462,7 @@ export function PhoneBar({
         ↓
       </button>
       <button type="button" className="dr-done" {...tap(() => blur())}>
-        {t("完成", { $ctx: "手机工具条：收起键盘" })}
+        {t("完成", { $ctx: "Phone toolbar: dismiss the keyboard" })}
       </button>
     </div>
   );
@@ -543,7 +543,7 @@ export function StylePanel({ env, close }: { readonly env: Env; readonly close: 
             data-font={k}
             onClick={() => set({ font: k })}
           >
-            {t(name, { $ctx: "标题字体" })}
+            {t(name, { $ctx: "Title font" })}
           </button>
         ))}
       </div>
@@ -552,7 +552,7 @@ export function StylePanel({ env, close }: { readonly env: Env; readonly close: 
           [
             ["bg", t("底色")],
             ["ink", t("字色")],
-            ["accent", t("强调", { $ctx: "强调色" })],
+            ["accent", t("强调", { $ctx: "Accent color" })],
           ] as const
         ).map(([k, name]) => (
           <label key={k} className="dr-color">

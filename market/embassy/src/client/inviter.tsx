@@ -35,11 +35,11 @@ export function InviterHome({ desk }: { readonly desk: Desk }): ReactNode {
         {on ? (
           <>
             <button type="button" className="em-b sm" onClick={run(() => showInvite(desk, inv))}>
-              {t("链接", { $ctx: "按钮：再看这张邀请的链接" })}
+              {t("链接", { $ctx: "Button: view this invitation's link again" })}
             </button>
             {closed ? null : (
               <button type="button" className="em-b sm ghost" onClick={run(() => props.revoke(inv))}>
-                {t("撤回", { $ctx: "按钮：撤回这张邀请" })}
+                {t("撤回", { $ctx: "Button: withdraw this invitation" })}
               </button>
             )}
           </>

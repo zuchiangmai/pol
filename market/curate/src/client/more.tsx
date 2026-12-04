@@ -28,7 +28,7 @@ export function Places({ k }: { readonly k: Kit }): ReactNode {
     ) : null;
   return (
     <>
-      <Head title={t("地点", { $ctx: "策展的一区：这座城的常用地点" })} sub={t("新建活动时可从中选择")} />
+      <Head title={t("地点", { $ctx: "Curation section: this city's frequent places" })} sub={t("新建活动时可从中选择")} />
       <div className="cu-card cu-flush">
         {c.places.length ? (
           <ul className="cu-rows cu-pad">
@@ -80,7 +80,7 @@ export function Places({ k }: { readonly k: Kit }): ReactNode {
             />
             <button type="submit" className="cu-b sm primary" disabled={!text.trim()}>
               <Ico name="plus" size={16} />
-              {t("添加", { $ctx: "按钮：加一个常用地点" })}
+              {t("添加", { $ctx: "Button: add a frequent place" })}
             </button>
           </form>
         )}
@@ -120,8 +120,8 @@ export function Log({ k, log }: { readonly k: Kit; readonly log: readonly Curate
   const q = k.useStore((s) => s.logQuery);
   const setQ = k.ui.setLogQuery;
   const KINDS: Readonly<Record<Kind, string>> = {
-    review: t("审核", { $ctx: "记录的类别：通过、驳回、撤回活动" }),
-    place: t("地点", { $ctx: "记录的类别：常用地点" }),
+    review: t("审核", { $ctx: "Record category: approving, declining, and withdrawing events" }),
+    place: t("地点", { $ctx: "Record category: frequent places" }),
     trash: t("删除与恢复"),
   };
   const text = (x: CurateLog): string =>
@@ -183,7 +183,7 @@ export function Log({ k, log }: { readonly k: Kit; readonly log: readonly Curate
   return (
     <>
       <Head
-        title={t("记录", { $ctx: "策展的一区：凭策展的权限签过的记录" })}
+        title={t("记录", { $ctx: "Curation section: records signed with curation authority" })}
         sub={many || !found.length ? null : t("{n} 条", { n: found.length })}
       >
         {log.length ? <Find t={t} q={q} setQ={setQ} label={t("搜索记录")} /> : null}

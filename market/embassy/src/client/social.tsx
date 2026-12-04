@@ -25,7 +25,9 @@ export function SocialPage({ desk }: { readonly desk: Desk }): ReactNode {
   return (
     <>
       <Head
-        title={t("社交账号", { $ctx: "大使馆的一区：城的社交账号归在哪个主体，谁能以主体发布" })}
+        title={t("社交账号", {
+          $ctx: "Embassy section: which entity the city's social accounts belong to and who may post as that entity",
+        })}
         sub={t("这里管两件事：给主体绑定账号，决定谁能以它发布。")}
       >
         {closed ? null : (
@@ -36,7 +38,7 @@ export function SocialPage({ desk }: { readonly desk: Desk }): ReactNode {
             </button>
             <button type="button" className="em-b primary" data-entity-new="" onClick={() => open({ kind: "socialEntity" })}>
               <Ico name="plus" size={18} />
-              {t("新主体", { $ctx: "按钮：新建一个发布主体，例如一个项目或品牌" })}
+              {t("新主体", { $ctx: "Button: create a new publishing entity, such as a project or brand" })}
             </button>
           </>
         )}
@@ -48,7 +50,7 @@ export function SocialPage({ desk }: { readonly desk: Desk }): ReactNode {
               <table className="em-matrix" data-social-matrix="">
                 <thead>
                   <tr>
-                    <th scope="col">{t("主体", { $ctx: "表头：发布主体，例如一个项目或品牌" })}</th>
+                    <th scope="col">{t("主体", { $ctx: "Table header: publishing entity, such as a project or brand" })}</th>
                     {SOCIAL_ORDER.map((p) => (
                       <th key={p} scope="col">
                         {SOCIAL_NAMES[p]}
@@ -79,7 +81,9 @@ export function SocialPage({ desk }: { readonly desk: Desk }): ReactNode {
                             {account ? (
                               <AccountCell t={t} account={account} closed={closed} open={() => open({ kind: "socialAccount", account })} />
                             ) : ref ? (
-                              <span className="em-matrix-none">{t("已不在本城", { $ctx: "主体记着的账号，本城已解绑" })}</span>
+                              <span className="em-matrix-none">
+                                {t("已不在本城", { $ctx: "The entity remembers an account that this city has unbound" })}
+                              </span>
                             ) : (
                               <span className="em-matrix-none" role="img" aria-label={t("未绑定")}>
                                 —
@@ -135,7 +139,7 @@ export function SocialPage({ desk }: { readonly desk: Desk }): ReactNode {
         {entities.length > 0 ? (
           <section aria-labelledby="em-who-posts">
             <h3 id="em-who-posts" className="em-sec-h">
-              {t("谁能发布", { $ctx: "大使馆社交账号页的一段：每个主体谁能以它发帖" })}
+              {t("谁能发布", { $ctx: "Embassy social accounts section: who can post as each entity" })}
             </h3>
             <div className="em-entity-grants">
               {entities.map((e) => (
@@ -207,7 +211,9 @@ function EntityAccessCard({ desk, entity }: { readonly desk: Desk; readonly enti
                   <span className="grow">
                     <b>
                       {`${SOCIAL_NAMES[ref.platform]} · `}
-                      {account ? `@${account.handle || account.name}` : t("已不在本城", { $ctx: "主体记着的账号，本城已解绑" })}
+                      {account
+                        ? `@${account.handle || account.name}`
+                        : t("已不在本城", { $ctx: "The entity remembers an account that this city has unbound" })}
                     </b>
                     <span className="m em-key-facts">
                       {sharedTo.length ? t("协调者及 {who} 可发帖", { who: fmt.list(sharedTo) }) : t("仅协调者可发帖")}

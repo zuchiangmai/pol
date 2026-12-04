@@ -150,9 +150,9 @@ export function ApplicationsView({ k, item }: { readonly k: Kit; readonly item: 
           {(
             [
               ["all", t("全部"), counts.all],
-              ["wait", t("待审核", { $ctx: "状态：等待审核" }), counts.wait],
+              ["wait", t("待审核", { $ctx: "Status: awaiting review" }), counts.wait],
               ["ok", t("已通过"), counts.ok],
-              ["no", t("已驳回", { $ctx: "活动的审核状态：没让进城的日历" }), counts.no],
+              ["no", t("已驳回", { $ctx: "Event review status: kept out of the city calendar" }), counts.no],
             ] as const
           ).map(([key, label, n]) => (
             <button
@@ -265,7 +265,13 @@ function ApplicationDrawer({
       setBusy(true);
       try {
         await k.a.reviewApplication(entry.id, status, note);
-        k.toast(noteOnly ? t("已保存") : status === "ok" ? t("已通过") : t("已驳回", { $ctx: "活动的审核状态：没让进城的日历" }));
+        k.toast(
+          noteOnly
+            ? t("已保存")
+            : status === "ok"
+              ? t("已通过")
+              : t("已驳回", { $ctx: "Event review status: kept out of the city calendar" }),
+        );
       } finally {
         setBusy(false);
       }
@@ -336,7 +342,7 @@ function ApplicationDrawer({
           </div>
           {linkedEv ? (
             <div>
-              <dt>{t("活动", { $ctx: "标题：关联的那一场活动" })}</dt>
+              <dt>{t("活动", { $ctx: "Title: the linked event" })}</dt>
               <dd dir="auto">
                 <a
                   className="link"
@@ -394,13 +400,13 @@ function ApplicationDrawer({
             </label>
             <div className="cu-actions">
               <button type="button" className="cu-b primary" disabled={busy} onClick={decide("ok")}>
-                {t("通过", { $ctx: "按钮：让这一场进城的日历" })}
+                {t("通过", { $ctx: "Button: let this event into the city calendar" })}
               </button>
               <button type="button" className="cu-b ghost" disabled={busy} onClick={decide(entry.status, true)}>
                 {t("保存")}
               </button>
               <button type="button" className="cu-b danger" disabled={busy} onClick={decide("no")}>
-                {t("驳回", { $ctx: "按钮：不让这一场进城的日历" })}
+                {t("驳回", { $ctx: "Button: keep this event out of the city calendar" })}
               </button>
             </div>
           </div>

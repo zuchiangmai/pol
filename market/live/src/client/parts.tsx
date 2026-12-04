@@ -124,13 +124,13 @@ export function Quote({
 export function Tags({ a, mine, t }: { readonly a: Thought; readonly mine: boolean; readonly t: T }): ReactNode {
   return (
     <>
-      {a.own ? null : <span className="lv-chip">{t("发起人", { $ctx: "小标记：这条想法是活动发起人写的" })}</span>}
-      {mine ? <span className="lv-tag">{t("你", { $ctx: "小标记：这是我写的想法" })}</span> : null}
+      {a.own ? null : <span className="lv-chip">{t("发起人", { $ctx: "Tag: this thought was written by the event host" })}</span>}
+      {mine ? <span className="lv-tag">{t("你", { $ctx: "Tag: this is a thought I wrote" })}</span> : null}
       {a.mark ? (
         <span className="lv-chip lv-mark">
           {a.mark === "off"
-            ? t("无关", { $ctx: "小标记：发起人把这条想法标成和讨论无关" })
-            : t("重复", { $ctx: "小标记：发起人把这条想法标成和另一条重复" })}
+            ? t("无关", { $ctx: "Tag: the host marked this thought as off-topic" })
+            : t("重复", { $ctx: "Tag: the host marked this thought as a duplicate of another" })}
         </span>
       ) : null}
     </>
@@ -388,7 +388,7 @@ export function Arc({ placed, view, t }: { readonly placed: Placed; readonly vie
       </svg>
       <span className="lv-arc-n" aria-hidden="true">
         <b>{total}</b>
-        <span>{t("人", { $ctx: "半圆图正中：有几个人表了态" })}</span>
+        <span>{t("人", { $ctx: "Center of the semicircle chart: how many people took a stance" })}</span>
       </span>
     </div>
   );
@@ -406,9 +406,11 @@ export function Legend({ placed, view, t }: { readonly placed: Placed; readonly 
       {blocks.map((b) => (
         <li key={String(b.key)} className={b.key === UNDECIDED ? "u" : slotClass(b.slot)}>
           <i aria-hidden="true" />
-          <span dir="auto">{b.key === UNDECIDED ? t("未定", { $ctx: "图例：还没有归到哪种观点的人" }) : name.get(b.key) || ""}</span>
+          <span dir="auto">
+            {b.key === UNDECIDED ? t("未定", { $ctx: "Legend: people not yet placed in any opinion" }) : name.get(b.key) || ""}
+          </span>
           {placed.mine !== null && b.key === placed.mine ? (
-            <span className="lv-tag">{t("你", { $ctx: "小标记：我算在这一种观点" })}</span>
+            <span className="lv-tag">{t("你", { $ctx: "Tag: I belong to this opinion" })}</span>
           ) : null}
           <b>{b.n}</b>
         </li>
@@ -435,8 +437,8 @@ export function Off({
   if (city.id === "" || city.id !== e.polis || !city.resident) return null;
   const text = t("{city}尚未启用{what}", {
     city: city.name,
-    what: t("观点归纳", { $ctx: "功能的名字：现场让大模型把大家写的想法归纳成几种观点" }),
-    $note: "city 是城的名字，what 是功能的名字（设计助手、转写、画纪念章……）",
+    what: t("观点归纳", { $ctx: "Feature name: at the event, a large model sums up everyone's thoughts into a few opinions" }),
+    $note: "city is the city's name; what is the feature's name (design assistant, transcription, badge drawing, …)",
   });
   const href = ai && city.manage ? "/embassy/foundations/keys" : "";
   return (
@@ -446,7 +448,7 @@ export function Off({
         <>
           {" "}
           <a className="link" href={href}>
-            {`${t("前往配置", { $ctx: "链接：去大使馆给这座城配钥匙" })} ›`}
+            {`${t("前往配置", { $ctx: "Link: go to the Embassy to set up the key for this city" })} ›`}
           </a>
         </>
       ) : null}

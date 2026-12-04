@@ -30,7 +30,7 @@ export interface SiteCtx {
   readonly t: T;
 }
 
-const untitled = (t: T): string => t("未命名", { $ctx: "标题没写时" });
+const untitled = (t: T): string => t("未命名", { $ctx: "When no title is set" });
 const nameOf = (site: Drawn, id: string, t: T): string =>
   site.pages[id]?.title || (id === site.root ? site.name || site.profile?.name : "") || untitled(t);
 
@@ -242,7 +242,7 @@ export function Proof({
         {proofs.cities.map((c) => (
           <li key={c.id}>
             <b>{c.name}</b>
-            <span>{t("居民", { $ctx: "证明：我住在这座城" })}</span>
+            <span>{t("居民", { $ctx: "Proof: I live in this city" })}</span>
           </li>
         ))}
       </ul>
@@ -520,7 +520,9 @@ function Kids({ nodes, ctx }: { readonly nodes: readonly Nested[]; readonly ctx:
             disabled
             checked={checked}
             onChange={still}
-            aria-label={checked ? ctx.t("已完成", { $ctx: "待办的勾选框" }) : ctx.t("未完成", { $ctx: "待办的勾选框" })}
+            aria-label={
+              checked ? ctx.t("已完成", { $ctx: "Checkbox on a to-do item" }) : ctx.t("未完成", { $ctx: "Checkbox on a to-do item" })
+            }
           />
           <div>{inner}</div>
         </li>
@@ -677,16 +679,23 @@ export function Sign({
   const day = dayOf(site.at, Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
   const rows = [
     [
-      t("签名", { $ctx: "查验：签名这一行" }),
-      verified ? t("已验证", { $ctx: "查验：签名验过了" }) : t("未验证", { $ctx: "查验：签名没验" }),
+      t("签名", { $ctx: "Verification: the signature row" }),
+      verified
+        ? t("已验证", { $ctx: "Verification: the signature checked out" })
+        : t("未验证", { $ctx: "Verification: the signature was not checked" }),
     ],
-    [t("所有者", { $ctx: "查验：网站的主人" }), site.by],
+    [t("所有者", { $ctx: "Verification: the owner of the website" }), site.by],
     [t("当前版本"), site.id],
     site.prev ? [t("上一版本"), site.prev] : null,
     site.proofs && site.cites?.length
-      ? [t("证明", { $ctx: "查验：网站引用的证明" }), t("{n} 条，已逐条验证", { n: site.cites.length })]
+      ? [t("证明", { $ctx: "Verification: the proofs the website cites" }), t("{n} 条，已逐条验证", { n: site.cites.length })]
       : null,
-    (site.forks ?? 1) > 1 ? [t("分叉", { $ctx: "查验：同时有几版" }), t("{n} 个版本并存，当前显示最新版本", { n: site.forks })] : null,
+    (site.forks ?? 1) > 1
+      ? [
+          t("分叉", { $ctx: "Verification: several versions exist at the same time" }),
+          t("{n} 个版本并存，当前显示最新版本", { n: site.forks }),
+        ]
+      : null,
   ].filter((r): r is [string, string] => r !== null);
   return (
     <footer className="dr-sign">

@@ -44,7 +44,7 @@ export function MenuSheet({
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title={t("记录", { $ctx: "标题：导出、导入记录的菜单" })}
+      title={t("记录", { $ctx: "Title: menu for exporting and importing records" })}
       closeLabel={t("关闭")}
       closable={false}
     >
@@ -113,7 +113,7 @@ export function PasteSheet({
       <Textarea
         rows={8}
         spellCheck={false}
-        aria-label={t("记录", { $ctx: "输入框：粘贴进来的记录" })}
+        aria-label={t("记录", { $ctx: "Input field: pasted records" })}
         value={text}
         onChange={(e) => setText(e.currentTarget.value)}
       />

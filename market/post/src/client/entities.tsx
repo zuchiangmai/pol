@@ -88,9 +88,9 @@ export function EntityRail({
   readonly t: PostTranslate;
 }): ReactNode {
   return (
-    <nav className="ps-entities" aria-label={t("主体", { $ctx: "发布左侧一栏：切换以哪个主体写帖" })}>
+    <nav className="ps-entities" aria-label={t("主体", { $ctx: "Left column of Publish: switch which entity posts" })}>
       <ScopeButton
-        label={t("全部", { $ctx: "发布左侧一栏：所有账号" })}
+        label={t("全部", { $ctx: "Left column of Publish: all accounts" })}
         hint=""
         on={scope === ""}
         waiting={allWaiting}
@@ -110,7 +110,7 @@ export function EntityRail({
         on={scope === "me"}
         waiting={mineWaiting}
         broken={false}
-        mark={<span className="ps-scope-av me">{t("我", { $ctx: "发布左侧一栏：我自己的账号的头像字" })}</span>}
+        mark={<span className="ps-scope-av me">{t("我", { $ctx: "Left column of Publish: avatar letter for my own account" })}</span>}
         onPick={() => onScope("me")}
         t={t}
       />

@@ -14,8 +14,8 @@ export function contactLine(val: unknown): { readonly label: string; readonly co
 
 export function reviewStatusBadge(t: T, status: FormReviewStatus): { text: string; cls: string } {
   if (status === "ok") return { text: t("已通过"), cls: "ok" };
-  if (status === "no") return { text: t("已驳回", { $ctx: "活动的审核状态：没让进城的日历" }), cls: "no" };
-  return { text: t("待审核", { $ctx: "状态：等待审核" }), cls: "wait" };
+  if (status === "no") return { text: t("已驳回", { $ctx: "Event review status: kept out of the city calendar" }), cls: "no" };
+  return { text: t("待审核", { $ctx: "Status: awaiting review" }), cls: "wait" };
 }
 
 export const titleOf = (t: T, e: CurateEvent): string => e.title || t("未命名");
@@ -95,7 +95,7 @@ export function trashStep(k: Kit): Step {
   return {
     key: "trash",
     danger: true,
-    label: t("删除", { $ctx: "按钮：删除这一场活动，各个应用都不再显示，可以在「已删除」里恢复" }),
+    label: t("删除", { $ctx: 'Button: delete this event so no app shows it any more; can be restored under "Deleted"' }),
     run: (list) => new Promise<boolean>((done) => k.open({ kind: "trash", list, done })),
   };
 }
@@ -107,7 +107,7 @@ export function stepsOf(k: Kit, e: CurateEvent, note = ""): Step[] {
       {
         key: "restore",
         main: true,
-        label: t("恢复", { $ctx: "按钮：把删除了的活动放回原来的地方" }),
+        label: t("恢复", { $ctx: "Button: put a deleted event back where it was" }),
         run: async (l) => {
           for (const x of l) await k.a.bin(x, false);
         },
@@ -120,29 +120,41 @@ export function stepsOf(k: Kit, e: CurateEvent, note = ""): Step[] {
     new Promise((done) => k.open({ kind: "back", list: l, ...(cleanNote === "" ? {} : { note: cleanNote }), done }));
   if (e.review === "wait")
     return [
-      { key: "pass", main: true, icon: true, label: t("通过", { $ctx: "按钮：让这一场进城的日历" }), run: pass },
-      { key: "back", label: t("驳回", { $ctx: "按钮：不让这一场进城的日历" }), run: back },
+      { key: "pass", main: true, icon: true, label: t("通过", { $ctx: "Button: let this event into the city calendar" }), run: pass },
+      { key: "back", label: t("驳回", { $ctx: "Button: keep this event out of the city calendar" }), run: back },
     ];
   if (e.review === "ok") return [{ key: "off", label: t("关闭活动"), run: back }];
   if (e.review === "no")
     return [
       e.everListed
-        ? { key: "relist", main: true, icon: true, label: t("恢复发布", { $ctx: "按钮：把撤回了的活动放回城的日历" }), run: pass }
-        : { key: "repass", main: true, icon: true, label: t("改为通过", { $ctx: "按钮：驳回了的活动改为通过，进城的日历" }), run: pass },
+        ? {
+            key: "relist",
+            main: true,
+            icon: true,
+            label: t("恢复发布", { $ctx: "Button: put a withdrawn event back in the city calendar" }),
+            run: pass,
+          }
+        : {
+            key: "repass",
+            main: true,
+            icon: true,
+            label: t("改为通过", { $ctx: "Button: change a declined event to approved and put it in the city calendar" }),
+            run: pass,
+          },
     ];
   return [];
 }
 
 export function stateOf(t: T, e: CurateEvent): readonly [string, string] {
-  if (e.trash) return ["dim", t("已删除", { $ctx: "活动的状态：策展删除了，各个应用都不再显示" })];
+  if (e.trash) return ["dim", t("已删除", { $ctx: "Event status: deleted by curation, no longer shown in any app" })];
   return e.review === "wait"
-    ? ["wait", t("待审核", { $ctx: "活动的审核状态：交给城里审、还没审" })]
+    ? ["wait", t("待审核", { $ctx: "Event review status: submitted to the city, not yet reviewed" })]
     : e.review === "ok"
-      ? ["pass", t("已发布", { $ctx: "活动的审核状态：进了城的日历" })]
+      ? ["pass", t("已发布", { $ctx: "Event review status: in the city calendar" })]
       : e.review === "no"
         ? e.everListed
           ? ["off", t("已关闭")]
-          : ["no", t("已驳回", { $ctx: "活动的审核状态：没让进城的日历" })]
+          : ["no", t("已驳回", { $ctx: "Event review status: kept out of the city calendar" })]
         : ["dim", ""];
 }
 export function Tags({
@@ -167,10 +179,10 @@ export function Tags({
       {newHost ? <i className="cu-tag on">{t("新发起人")}</i> : null}
       {review && st ? <i className={`cu-tag cu-st ${st[0]}`}>{st[1]}</i> : null}
       {p === "cancelled" ? (
-        <i className="cu-tag">{t("已取消", { $ctx: "活动的状态" })}</i>
+        <i className="cu-tag">{t("已取消", { $ctx: "Event status" })}</i>
       ) : over(e, k.now) ? (
         ended ? (
-          <i className="cu-tag">{t("已结束", { $ctx: "活动的状态：结束了" })}</i>
+          <i className="cu-tag">{t("已结束", { $ctx: "Event status: finished" })}</i>
         ) : null
       ) : null}
     </>

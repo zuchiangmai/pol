@@ -29,11 +29,6 @@
       "en": "Uploaded by"
     },
     {
-      "s": "图文稿",
-      "ctx": "查看：按种类筛选，这一种的全部素材",
-      "en": "Slide Transcripts"
-    },
-    {
       "s": "按日历或名称选活动",
       "en": "Filter by calendar or event"
     },
@@ -250,11 +245,6 @@
       "en": "More"
     },
     {
-      "s": "我的",
-      "ctx": "页签：本人的专题和分享的素材",
-      "en": "Mine"
-    },
-    {
       "s": "{when}更新",
       "en": "Updated {when}"
     },
@@ -343,53 +333,8 @@
       "en": "{n, plural, one {# item} other {# items}}"
     },
     {
-      "s": "专题",
-      "ctx": "种类：这一个是专题",
-      "en": "Collection"
-    },
-    {
-      "s": "录音",
-      "ctx": "查看：按种类筛选，这一种的全部素材",
-      "en": "Recordings"
-    },
-    {
-      "s": "图片",
-      "ctx": "查看：按种类筛选，这一种的全部素材",
-      "en": "Images"
-    },
-    {
-      "s": "文件",
-      "ctx": "查看：按种类筛选，这一种的全部素材",
-      "en": "Files"
-    },
-    {
-      "s": "链接",
-      "ctx": "查看：按种类筛选，这一种的全部素材",
-      "en": "Links"
-    },
-    {
-      "s": "文字",
-      "ctx": "查看：按种类筛选，这一种的全部素材",
-      "en": "Text"
-    },
-    {
-      "s": "纪要",
-      "ctx": "查看：按种类筛选，这一种的全部素材",
-      "en": "Summaries"
-    },
-    {
-      "s": "专题",
-      "ctx": "空间页的看法：本城的活动和专题，一行一个",
-      "en": "Events and Collections"
-    },
-    {
       "s": "这座城已关闭，不能再添加或更改内容。",
       "en": "This city has closed. You can no longer add or change anything here."
-    },
-    {
-      "s": "本城",
-      "ctx": "城的名字还没读到时，代替城名",
-      "en": "This city"
     },
     {
       "s": "按活动标签筛选",
@@ -460,16 +405,6 @@
       "en": "Video"
     },
     {
-      "s": "视频",
-      "ctx": "添加素材：托盘里一组的标题",
-      "en": "Videos"
-    },
-    {
-      "s": "视频",
-      "ctx": "查看：按种类筛选，这一种的全部素材",
-      "en": "Videos"
-    },
-    {
       "s": "{n} 段视频",
       "en": "{n, plural, one {# video} other {# videos}}"
     },
@@ -488,11 +423,6 @@
     {
       "s": "传资料",
       "en": "Upload"
-    },
-    {
-      "s": "录音",
-      "ctx": "添加素材：托盘里一组的标题",
-      "en": "Recordings"
     },
     {
       "s": "{n} 段录音",
@@ -641,6 +571,76 @@
     {
       "s": "无法读取此文件",
       "en": "Can’t read this file."
+    },
+    {
+      "s": "本城",
+      "ctx": "Stand-in for the city name before it has loaded",
+      "en": "This city"
+    },
+    {
+      "s": "链接",
+      "ctx": "View: filter by kind, all items of this kind",
+      "en": "Links"
+    },
+    {
+      "s": "视频",
+      "ctx": "Add items: group title in the tray",
+      "en": "Videos"
+    },
+    {
+      "s": "视频",
+      "ctx": "View: filter by kind, all items of this kind",
+      "en": "Videos"
+    },
+    {
+      "s": "文件",
+      "ctx": "View: filter by kind, all items of this kind",
+      "en": "Files"
+    },
+    {
+      "s": "图片",
+      "ctx": "View: filter by kind, all items of this kind",
+      "en": "Images"
+    },
+    {
+      "s": "图文稿",
+      "ctx": "View: filter by kind, all items of this kind",
+      "en": "Slide Transcripts"
+    },
+    {
+      "s": "专题",
+      "ctx": "Kind: this one is a collection",
+      "en": "Collection"
+    },
+    {
+      "s": "专题",
+      "ctx": "Space page view: this city's events and collections, one per row",
+      "en": "Events and Collections"
+    },
+    {
+      "s": "文字",
+      "ctx": "View: filter by kind, all items of this kind",
+      "en": "Text"
+    },
+    {
+      "s": "录音",
+      "ctx": "Add items: group title in the tray",
+      "en": "Recordings"
+    },
+    {
+      "s": "录音",
+      "ctx": "View: filter by kind, all items of this kind",
+      "en": "Recordings"
+    },
+    {
+      "s": "纪要",
+      "ctx": "View: filter by kind, all items of this kind",
+      "en": "Summaries"
+    },
+    {
+      "s": "我的",
+      "ctx": "Tab: the person's own collections and shared items",
+      "en": "Mine"
     }
   ],
   "card": [
@@ -893,16 +893,6 @@
   ],
   "curate": [
     {
-      "s": "已发布",
-      "ctx": "标题：通过了、进了城的日历的活动",
-      "en": "Published"
-    },
-    {
-      "s": "已发布",
-      "ctx": "活动的审核状态：进了城的日历",
-      "en": "Published"
-    },
-    {
       "s": "暂无已发布的活动",
       "en": "No published events yet"
     },
@@ -921,11 +911,6 @@
     {
       "s": "返回",
       "en": "Back"
-    },
-    {
-      "s": "更多",
-      "ctx": "策展手机底栏：列出更多分区",
-      "en": "More"
     },
     {
       "s": "今天",
@@ -1085,11 +1070,6 @@
       "en": "New Host"
     },
     {
-      "s": "待审核",
-      "ctx": "状态：等待审核",
-      "en": "Pending"
-    },
-    {
       "s": "发起人信息",
       "en": "Host Info"
     },
@@ -1100,11 +1080,6 @@
     {
       "s": "简介",
       "en": "About"
-    },
-    {
-      "s": "活动",
-      "ctx": "标题：关联的那一场活动",
-      "en": "Event"
     },
     {
       "s": "活动设想",
@@ -1289,6 +1264,31 @@
     {
       "s": "下一条",
       "en": "Next"
+    },
+    {
+      "s": "活动",
+      "ctx": "Title: the linked event",
+      "en": "Event"
+    },
+    {
+      "s": "更多",
+      "ctx": "Curation mobile bottom bar: list more sections",
+      "en": "More"
+    },
+    {
+      "s": "已发布",
+      "ctx": "Title: events approved and in the city calendar",
+      "en": "Published"
+    },
+    {
+      "s": "已发布",
+      "ctx": "Event review status: in the city calendar",
+      "en": "Published"
+    },
+    {
+      "s": "待审核",
+      "ctx": "Status: awaiting review",
+      "en": "Pending"
     }
   ],
   "events": [
@@ -1357,16 +1357,6 @@
       "en": "Venue QR self check-in is on"
     },
     {
-      "s": "自助",
-      "ctx": "签到方式：来宾扫现场二维码自助签到",
-      "en": "Self"
-    },
-    {
-      "s": "扫码签到",
-      "ctx": "按钮：来宾扫现场二维码自助签到",
-      "en": "Scan to Check In"
-    },
-    {
       "s": "活动中",
       "en": "In progress"
     },
@@ -1378,16 +1368,6 @@
       "s": "新建活动、报名、签到",
       "ctx": "manifest.about",
       "en": "Create events, sign up and check in"
-    },
-    {
-      "s": "社区日历",
-      "ctx": "标签：现在这座城的活动日历，排在你的活动前面",
-      "en": "Community Calendar"
-    },
-    {
-      "s": "正在恢复…",
-      "ctx": "按钮：正在恢复这一场，按不了",
-      "en": "Restoring…"
     },
     {
       "s": "请先登录",
@@ -1718,11 +1698,6 @@
       "en": "On the day, guests can share ideas and ask questions live."
     },
     {
-      "s": "现场",
-      "ctx": "应用名：活动当天的现场互动",
-      "en": "Live"
-    },
-    {
       "s": "实时字幕",
       "en": "Live captions"
     },
@@ -1883,11 +1858,6 @@
       "en": "{name} (recorder)"
     },
     {
-      "s": "延续",
-      "en": "Follow-up",
-      "ctx": "会后管理页的一张卡：导出名单、复制办下一期"
-    },
-    {
       "s": "CSV，在本机生成",
       "en": "CSV, made on this device"
     },
@@ -1898,11 +1868,6 @@
     {
       "s": "沿用主题与地点，不带名单",
       "en": "Keeps the topic and place, not the guest list"
-    },
-    {
-      "s": "复盘",
-      "en": "Recap",
-      "ctx": "会后管理页的标签：这一场的数字和下一步"
     },
     {
       "s": "临时到场 {n} 人",
@@ -1985,11 +1950,6 @@
       "en": "Scheduled for {time}. Once started, check-in and live tools are available right away."
     },
     {
-      "s": "正在开始…",
-      "ctx": "按钮：正在把这一场提前开始，按不了",
-      "en": "Starting…"
-    },
-    {
       "s": "现在开始「{title}」？",
       "en": "Start “{title}” now?"
     },
@@ -2010,11 +1970,6 @@
       "en": "Sign-up and check-in close, and the manage page turns to the recap."
     },
     {
-      "s": "正在结束…",
-      "ctx": "按钮：正在结束这一场，按不了",
-      "en": "Ending…"
-    },
-    {
       "s": "结束「{title}」？",
       "en": "End “{title}”?"
     },
@@ -2025,11 +1980,6 @@
     {
       "s": "结束活动，查看复盘",
       "en": "End event and view recap"
-    },
-    {
-      "s": "活动详情",
-      "ctx": "小标题：活动介绍那一段，抽屉和公开页上都用",
-      "en": "About the event"
     },
     {
       "s": "活动介绍",
@@ -2050,11 +2000,6 @@
     {
       "s": "{h} 小时 {m} 分",
       "en": "{h} hr {m} min"
-    },
-    {
-      "s": "改动即时保存",
-      "ctx": "议程小标题旁的灰字：议程的改动不用按保存，当场就记下",
-      "en": "Changes save right away"
     },
     {
       "s": "发起人核验",
@@ -2243,6 +2188,61 @@
     {
       "s": "在本城发起过 {n} 场活动",
       "en": "{n, plural, one {Hosted # event in this city} other {Hosted # events in this city}}"
+    },
+    {
+      "s": "现场",
+      "ctx": "App name: interaction during the event itself",
+      "en": "Live"
+    },
+    {
+      "s": "活动详情",
+      "ctx": "Heading: event description section, used in the drawer and on the public page",
+      "en": "About the event"
+    },
+    {
+      "s": "社区日历",
+      "ctx": "Label: the city's current event calendar, listed before your events",
+      "en": "Community Calendar"
+    },
+    {
+      "s": "自助",
+      "ctx": "Check-in method: guests scan the on-site QR code to check in themselves",
+      "en": "Self"
+    },
+    {
+      "s": "复盘",
+      "ctx": "Post-event manage page tab: this event's numbers and next steps",
+      "en": "Recap"
+    },
+    {
+      "s": "扫码签到",
+      "ctx": "Button: guests scan the on-site QR code to check themselves in",
+      "en": "Scan to Check In"
+    },
+    {
+      "s": "延续",
+      "ctx": "Post-event manage page card: export the list, copy to run the next one",
+      "en": "Follow-up"
+    },
+    {
+      "s": "正在恢复…",
+      "ctx": "Button: unavailable while this event is being restored",
+      "en": "Restoring…"
+    },
+    {
+      "s": "正在开始…",
+      "ctx": "Button: unavailable while this event is being started early",
+      "en": "Starting…"
+    },
+    {
+      "s": "正在结束…",
+      "ctx": "Button: unavailable while this event is being ended",
+      "en": "Ending…"
+    },
+    {
+      "s": "改动即时保存",
+      "ctx": "Gray text by the agenda subheading: agenda changes are saved immediately, no need to tap Save",
+      "en": "Changes save right away"
     }
   ],
   "embassy": [
@@ -2252,82 +2252,12 @@
       "en": "Residents, invitations and roles in the city"
     },
     {
-      "s": "{what} 改用主机的密钥",
-      "ctx": "城志：协调者清掉了本城自己的密钥，改用主机运营者配置的那把",
-      "en": "{what} uses the server’s key again"
-    },
-    {
-      "s": "概览",
-      "ctx": "大使馆的一区：要处理的事，一件一行",
-      "en": "Overview"
-    },
-    {
-      "s": "人",
-      "ctx": "大使馆导航的分组：入城、居民、职务",
-      "en": "People"
-    },
-    {
-      "s": "城",
-      "ctx": "大使馆导航的分组：城的资料、城规",
-      "en": "City"
-    },
-    {
-      "s": "记录",
-      "ctx": "大使馆导航的分组：城志",
-      "en": "Records"
-    },
-    {
-      "s": "服务与密钥",
-      "ctx": "大使馆的一区：本城主机上的 AI、转写服务和它们的密钥",
-      "en": "Services and Keys"
-    },
-    {
-      "s": "全部",
-      "ctx": "大使馆手机底栏：列出全部分区",
-      "en": "All"
-    },
-    {
-      "s": "入城方式",
-      "ctx": "入城的设置：申请的人直接成为居民，还是等协调者逐个审核",
-      "en": "How people join"
-    },
-    {
-      "s": "逐个审核",
-      "ctx": "入城方式：申请由协调者一份一份审",
-      "en": "Review Each Request"
-    },
-    {
-      "s": "直接入城",
-      "ctx": "入城方式：申请的人马上成为居民",
-      "en": "Join Right Away"
-    },
-    {
       "s": "申请加入的人马上成为居民。",
       "en": "People who apply become residents right away."
     },
     {
       "s": "申请由协调者逐个审核。",
       "en": "A coordinator reviews each application."
-    },
-    {
-      "s": "改为申请后直接入城",
-      "ctx": "城志：协调者把入城方式改成申请的人马上成为居民",
-      "en": "Switched to letting people join right away"
-    },
-    {
-      "s": "改为逐个审核入城申请",
-      "ctx": "城志：协调者把入城方式改成由协调者逐个审核",
-      "en": "Switched to reviewing each application to join"
-    },
-    {
-      "s": "本城的应用",
-      "ctx": "大使馆的一区：本城给每个人装上哪些应用、下架了哪些",
-      "en": "City Apps"
-    },
-    {
-      "s": "待处理",
-      "ctx": "大使馆概览：等协调者处理的事",
-      "en": "To Do"
     },
     {
       "s": "城的记录已变更，无法完成此操作",
@@ -2358,16 +2288,6 @@
       "en": "Admits one person. Valid until used or revoked."
     },
     {
-      "s": "已使用",
-      "ctx": "邀请链接的状态：有人凭它入城了",
-      "en": "Used"
-    },
-    {
-      "s": "尚未使用",
-      "ctx": "邀请链接的状态：还没有人凭它入城",
-      "en": "Not used yet"
-    },
-    {
       "s": "已使用或撤回 {n} 个",
       "en": "{n} used or revoked"
     },
@@ -2382,21 +2302,6 @@
     {
       "s": "今天入城",
       "en": "Joined today"
-    },
-    {
-      "s": "待审核",
-      "ctx": "入城申请：等协调者审核的",
-      "en": "To review"
-    },
-    {
-      "s": "逐个审核",
-      "ctx": "按钮：去逐个审核入城申请",
-      "en": "Review One by One"
-    },
-    {
-      "s": "逐个审核",
-      "ctx": "标题：一次看一份入城申请",
-      "en": "Review One by One"
     },
     {
       "s": "修改城的名称",
@@ -2429,11 +2334,6 @@
     {
       "s": "取消一个应用的默认安装",
       "en": "Stopped installing an app by default"
-    },
-    {
-      "s": "应用",
-      "ctx": "城志的类别：本城的默认安装、下架",
-      "en": "Apps"
     },
     {
       "s": "身份",
@@ -2540,51 +2440,6 @@
       "en": "This city isn’t public, so search engines won’t index it."
     },
     {
-      "s": "居民绑定 X 账号、发帖与排期",
-      "ctx": "城的钥匙：X 开发者应用的 Client ID 和 Client Secret 替这座城做的事",
-      "en": "Residents connect X accounts, post and schedule"
-    },
-    {
-      "s": "居民绑定 Instagram 账号、发布图文",
-      "ctx": "城的钥匙：Instagram 应用的编号和密钥替这座城做的事",
-      "en": "Residents connect Instagram accounts and publish photo posts"
-    },
-    {
-      "s": "居民绑定 Facebook 公共主页、发布图文",
-      "ctx": "城的钥匙：Facebook 应用的编号和密钥替这座城做的事",
-      "en": "Residents connect Facebook Pages and publish posts"
-    },
-    {
-      "s": "居民绑定 Farcaster 账号、发帖",
-      "ctx": "城的钥匙：Neynar 的 API 密钥替这座城做的事",
-      "en": "Residents connect Farcaster accounts and post"
-    },
-    {
-      "s": "应用编号",
-      "ctx": "Instagram 应用的编号（App ID），在 Meta 开发者后台里",
-      "en": "App ID"
-    },
-    {
-      "s": "应用密钥",
-      "ctx": "Instagram 应用的密钥（App Secret），在 Meta 开发者后台里",
-      "en": "App secret"
-    },
-    {
-      "s": "统一登录配置编号 (Config ID)",
-      "ctx": "Instagram 统一登录在 Meta 开发者后台生成的配置编号（Config ID）",
-      "en": "Unified Login Config ID"
-    },
-    {
-      "s": "应用编号（留空复用 Facebook）",
-      "ctx": "Instagram 应用的编号（App ID），留空时复用 Facebook 的应用编号",
-      "en": "App ID (leave empty to reuse Facebook)"
-    },
-    {
-      "s": "应用密钥（留空复用 Facebook）",
-      "ctx": "Instagram 应用的密钥（App Secret），留空时复用 Facebook 的应用密钥",
-      "en": "App secret (leave empty to reuse Facebook)"
-    },
-    {
       "s": "关闭本城",
       "en": "Close This City"
     },
@@ -2613,76 +2468,6 @@
       "en": "This city is closed and can only be viewed."
     },
     {
-      "s": "观点归纳、机翻补全和回声的判定将停止",
-      "ctx": "停用 AI 服务前的提示：停用后哪些功能不再可用",
-      "en": "Opinion summaries, machine-translated fill-ins and Echo’s judgments will stop."
-    },
-    {
-      "s": "录音将不再转写为文字",
-      "ctx": "停用语音转写服务前的提示",
-      "en": "Recordings will no longer be transcribed."
-    },
-    {
-      "s": "活动将无法绘制纪念章，回声将不再搜索网页",
-      "ctx": "停用纪念章绘制服务前的提示",
-      "en": "Events will no longer get badges, and Echo will no longer search the web."
-    },
-    {
-      "s": "外部链接将不再显示标题、摘要和题图",
-      "ctx": "停用链接预览服务前的提示",
-      "en": "Outside links will no longer show a title, summary and image."
-    },
-    {
-      "s": "个人网站和链接将不再生成预览截图",
-      "ctx": "停用网页截图服务前的提示",
-      "en": "Personal sites and links will no longer get preview screenshots."
-    },
-    {
-      "s": "填写活动地点时将不再提示地点与坐标",
-      "ctx": "停用地点提示服务前的提示",
-      "en": "Places and coordinates will no longer be suggested when you enter an event’s place."
-    },
-    {
-      "s": "将不再从 Social Layer 同步活动",
-      "ctx": "停用 Social Layer 服务前的提示",
-      "en": "Events will no longer sync from Social Layer."
-    },
-    {
-      "s": "社交发布",
-      "ctx": "主机服务的名字：居民从本城发帖到 X、Instagram、Bluesky、Farcaster",
-      "en": "Social posting"
-    },
-    {
-      "s": "居民绑定 X、Instagram、Bluesky、Farcaster 账号，发帖与排期",
-      "ctx": "主机服务「社交发布」替这座城做的事",
-      "en": "Residents connect X, Instagram, Bluesky and Farcaster accounts, post and schedule"
-    },
-    {
-      "s": "居民将无法发帖或排期，已排期的帖子到时不会发出",
-      "ctx": "停用社交发布服务前的提示：停用期间到时间的排期不发，再启用时标为失败",
-      "en": "Residents won’t be able to post or schedule, and scheduled posts won’t go out."
-    },
-    {
-      "s": "由服务器运营者决定",
-      "ctx": "主机服务的一行：这项服务开不开由运营服务器的人在配置里定，协调者不能开关",
-      "en": "Set by the server’s operator"
-    },
-    {
-      "s": "停用{name}？",
-      "ctx": "确认停用一项主机服务的标题；name 是服务的名字",
-      "en": "Turn off {name}?"
-    },
-    {
-      "s": "{name}将停止，直到再次启用",
-      "ctx": "停用一项主机服务前的提示",
-      "en": "{name} will stop until it’s turned on again."
-    },
-    {
-      "s": "停用",
-      "ctx": "按钮：停用这项主机服务",
-      "en": "Turn Off"
-    },
-    {
       "s": "仅协调者可开关本城的服务",
       "en": "Only coordinators can turn this city’s services on or off."
     },
@@ -2709,11 +2494,6 @@
     {
       "s": "一份邀请准入一个人，没有期限；只有开邀请的人能撤回",
       "en": "Each invitation admits one person and never expires. Only the person who issued it can revoke it."
-    },
-    {
-      "s": "城",
-      "ctx": "城规的一条：城的运营者",
-      "en": "City"
     },
     {
       "s": "持有城的密钥的运营者可随时准入、任命、卸任任何人；这些记录以城的身份签名，人人看得到",
@@ -3004,11 +2784,6 @@
       "en": "Fallback: {list}"
     },
     {
-      "s": "能力与路由",
-      "ctx": "大使馆配置区第一页：本城各项服务能力的开关与多模型路由策略",
-      "en": "Capabilities & Routing"
-    },
-    {
       "s": "已启用 {on} / {total} 项能力",
       "en": "{on} / {total} capabilities enabled"
     },
@@ -3079,11 +2854,6 @@
     {
       "s": "主机内建能力 · 免外部密钥",
       "en": "Built into host · No external key needed"
-    },
-    {
-      "s": "第三方服务",
-      "ctx": "大使馆配置区第二页：按类别管理的全部第三方服务商密钥与自定义端点",
-      "en": "Third-Party Providers"
     },
     {
       "s": "已配置 {ready} / {total} 家服务商",
@@ -3314,21 +3084,6 @@
       "en": "Add Endpoint"
     },
     {
-      "s": "配置",
-      "ctx": "大使馆导航的分组：本城的能力开关、多模型路由、第三方服务商凭据与外部通道",
-      "en": "Configuration"
-    },
-    {
-      "s": "能力与路由",
-      "ctx": "大使馆配置区：能力域开关与多模型路由策略",
-      "en": "Capabilities & Routing"
-    },
-    {
-      "s": "第三方服务",
-      "ctx": "大使馆配置区：分类管理的第三方服务商凭据与自定义端点",
-      "en": "Third-Party Providers"
-    },
-    {
       "s": "ZuTalk 实时字幕与额度",
       "en": "ZuTalk Live Captions & Quota"
     },
@@ -3385,26 +3140,6 @@
       "en": "Only coordinators can remove custom endpoints"
     },
     {
-      "s": "身份组",
-      "ctx": "大使馆的一区：专项身份与可组合人群",
-      "en": "Role Groups"
-    },
-    {
-      "s": "外部通道",
-      "ctx": "大使馆配置区：同步外部活动的通道",
-      "en": "External Channels"
-    },
-    {
-      "s": "对外",
-      "ctx": "大使馆导航的分组：城在外部平台上的社交账号",
-      "en": "Outward"
-    },
-    {
-      "s": "社交账号",
-      "ctx": "大使馆的一区：城的社交账号归在哪个主体，谁能以主体发布",
-      "en": "Social Accounts"
-    },
-    {
       "s": "这个主体已不存在",
       "en": "This entity no longer exists"
     },
@@ -3417,22 +3152,12 @@
       "en": "Edit entity {name}"
     },
     {
-      "s": "新主体",
-      "ctx": "按钮：新建一个发布主体，例如一个项目或品牌",
-      "en": "New entity"
-    },
-    {
       "s": "主体是以谁的名义发布，例如城本身，或城里的一个项目。各主体平级，每个主体在每个平台绑一个账号。",
       "en": "An entity is the name you post under, such as the city itself or a project in it. Entities are peers, and each has one account per platform."
     },
     {
       "s": "本城还没绑定 {name} 账号",
       "en": "The city has no {name} account yet"
-    },
-    {
-      "s": "不绑定",
-      "ctx": "这个主体在这个平台不用账号",
-      "en": "None"
     },
     {
       "s": "已属于 {name}",
@@ -3463,18 +3188,8 @@
       "en": "Bound accounts"
     },
     {
-      "s": "主体",
-      "ctx": "表头：发布主体，例如一个项目或品牌",
-      "en": "Entity"
-    },
-    {
       "s": "操作",
       "en": "Actions"
-    },
-    {
-      "s": "已不在本城",
-      "ctx": "主体记着的账号，本城已解绑",
-      "en": "No longer bound"
     },
     {
       "s": "未绑定",
@@ -3491,11 +3206,6 @@
     {
       "s": "还没有绑定账号。先绑定城的账号，再新建主体，把账号归到主体下。",
       "en": "No accounts bound yet. Bind the city's accounts first, then create an entity and put the accounts in it."
-    },
-    {
-      "s": "谁能发布",
-      "ctx": "大使馆社交账号页的一段：每个主体谁能以它发帖",
-      "en": "Who can post"
     },
     {
       "s": "改权限",
@@ -3528,6 +3238,296 @@
     {
       "s": "这个账号还没归入主体，可以在主体里绑定它。",
       "en": "This account is not in an entity yet; you can add it to one."
+    },
+    {
+      "s": "记录",
+      "ctx": "Embassy navigation group: the city log",
+      "en": "Records"
+    },
+    {
+      "s": "城",
+      "ctx": "City rule: the city's operator",
+      "en": "City"
+    },
+    {
+      "s": "城",
+      "ctx": "Embassy navigation group: city profile and city rules",
+      "en": "City"
+    },
+    {
+      "s": "应用",
+      "ctx": "City log category: this city's default installs and removals",
+      "en": "Apps"
+    },
+    {
+      "s": "全部",
+      "ctx": "Embassy mobile bottom bar: list all sections",
+      "en": "All"
+    },
+    {
+      "s": "停用",
+      "ctx": "Button: turn off this host service",
+      "en": "Turn Off"
+    },
+    {
+      "s": "待审核",
+      "ctx": "Join application: waiting for coordinator review",
+      "en": "To review"
+    },
+    {
+      "s": "身份组",
+      "ctx": "Embassy section: special roles and composable groups of people",
+      "en": "Role Groups"
+    },
+    {
+      "s": "统一登录配置编号 (Config ID)",
+      "ctx": "Instagram Unified Login configuration ID (Config ID), generated in the Meta developer console",
+      "en": "Unified Login Config ID"
+    },
+    {
+      "s": "应用编号（留空复用 Facebook）",
+      "ctx": "Instagram App ID; if left empty, the Facebook App ID is reused",
+      "en": "App ID (leave empty to reuse Facebook)"
+    },
+    {
+      "s": "应用密钥（留空复用 Facebook）",
+      "ctx": "Instagram App Secret; if left empty, the Facebook App Secret is reused",
+      "en": "App secret (leave empty to reuse Facebook)"
+    },
+    {
+      "s": "应用编号",
+      "ctx": "Instagram App ID, found in the Meta developer console",
+      "en": "App ID"
+    },
+    {
+      "s": "应用密钥",
+      "ctx": "Instagram App Secret, found in the Meta developer console",
+      "en": "App secret"
+    },
+    {
+      "s": "录音将不再转写为文字",
+      "ctx": "Notice before turning off the speech transcription service",
+      "en": "Recordings will no longer be transcribed."
+    },
+    {
+      "s": "外部链接将不再显示标题、摘要和题图",
+      "ctx": "Notice before turning off the link preview service",
+      "en": "Outside links will no longer show a title, summary and image."
+    },
+    {
+      "s": "个人网站和链接将不再生成预览截图",
+      "ctx": "Notice before turning off the web screenshot service",
+      "en": "Personal sites and links will no longer get preview screenshots."
+    },
+    {
+      "s": "填写活动地点时将不再提示地点与坐标",
+      "ctx": "Notice before turning off the place suggestion service",
+      "en": "Places and coordinates will no longer be suggested when you enter an event’s place."
+    },
+    {
+      "s": "社交发布",
+      "ctx": "Host service name: residents post from this city to X, Instagram, Bluesky and Farcaster",
+      "en": "Social posting"
+    },
+    {
+      "s": "居民将无法发帖或排期，已排期的帖子到时不会发出",
+      "ctx": "Notice before turning off social posting: scheduled posts that fall due while off are not sent and are marked failed when it is turned on again",
+      "en": "Residents won’t be able to post or schedule, and scheduled posts won’t go out."
+    },
+    {
+      "s": "将不再从 Social Layer 同步活动",
+      "ctx": "Notice before turning off the Social Layer service",
+      "en": "Events will no longer sync from Social Layer."
+    },
+    {
+      "s": "尚未使用",
+      "ctx": "Invite link status: nobody has joined with it yet",
+      "en": "Not used yet"
+    },
+    {
+      "s": "能力与路由",
+      "ctx": "Embassy settings page one: switches for this city's services and multi-model routing policy",
+      "en": "Capabilities & Routing"
+    },
+    {
+      "s": "能力与路由",
+      "ctx": "Embassy settings: capability switches and multi-model routing policy",
+      "en": "Capabilities & Routing"
+    },
+    {
+      "s": "由服务器运营者决定",
+      "ctx": "Host service row: whether this service is on is set by the server operator in configuration; coordinators cannot switch it",
+      "en": "Set by the server’s operator"
+    },
+    {
+      "s": "第三方服务",
+      "ctx": "Embassy settings page two: all third-party provider keys and custom endpoints, managed by category",
+      "en": "Third-Party Providers"
+    },
+    {
+      "s": "第三方服务",
+      "ctx": "Embassy settings: third-party provider credentials and custom endpoints, managed by category",
+      "en": "Third-Party Providers"
+    },
+    {
+      "s": "配置",
+      "ctx": "Embassy navigation group: this city's capability switches, multi-model routing, third-party provider credentials, and external channels",
+      "en": "Configuration"
+    },
+    {
+      "s": "外部通道",
+      "ctx": "Embassy settings: channels for syncing outside events",
+      "en": "External Channels"
+    },
+    {
+      "s": "概览",
+      "ctx": "Embassy section: matters to handle, one per row",
+      "en": "Overview"
+    },
+    {
+      "s": "人",
+      "ctx": "Embassy navigation group: joining, residents, roles",
+      "en": "People"
+    },
+    {
+      "s": "本城的应用",
+      "ctx": "Embassy section: which apps this city installs for everyone and which are taken down",
+      "en": "City Apps"
+    },
+    {
+      "s": "对外",
+      "ctx": "Embassy navigation group: the city's social accounts on outside platforms",
+      "en": "Outward"
+    },
+    {
+      "s": "社交账号",
+      "ctx": "Embassy section: which entity the city's social accounts belong to and who may post as that entity",
+      "en": "Social Accounts"
+    },
+    {
+      "s": "逐个审核",
+      "ctx": "Title: review one join application at a time",
+      "en": "Review One by One"
+    },
+    {
+      "s": "逐个审核",
+      "ctx": "Joining method: coordinators review applications one by one",
+      "en": "Review Each Request"
+    },
+    {
+      "s": "逐个审核",
+      "ctx": "Button: go review join applications one by one",
+      "en": "Review One by One"
+    },
+    {
+      "s": "{what} 改用主机的密钥",
+      "ctx": "City log: the coordinator cleared the city's own key and now uses the one the host operator configured",
+      "en": "{what} uses the server’s key again"
+    },
+    {
+      "s": "改为申请后直接入城",
+      "ctx": "City log: the coordinator changed the join method to applying, where applicants become residents immediately",
+      "en": "Switched to letting people join right away"
+    },
+    {
+      "s": "改为逐个审核入城申请",
+      "ctx": "City log: a coordinator switched joining to case-by-case review by coordinators",
+      "en": "Switched to reviewing each application to join"
+    },
+    {
+      "s": "服务与密钥",
+      "ctx": "Embassy section: AI, transcription services and their keys on this city's host",
+      "en": "Services and Keys"
+    },
+    {
+      "s": "居民绑定 X 账号、发帖与排期",
+      "ctx": "City key: what the X developer app's Client ID and Client Secret do for this city",
+      "en": "Residents connect X accounts, post and schedule"
+    },
+    {
+      "s": "居民绑定 Instagram 账号、发布图文",
+      "ctx": "City key: what the Instagram app's ID and secret do for this city",
+      "en": "Residents connect Instagram accounts and publish photo posts"
+    },
+    {
+      "s": "居民绑定 Facebook 公共主页、发布图文",
+      "ctx": "City key: what the Facebook app's ID and secret do for this city",
+      "en": "Residents connect Facebook Pages and publish posts"
+    },
+    {
+      "s": "居民绑定 Farcaster 账号、发帖",
+      "ctx": "City key: what the Neynar API key does for this city",
+      "en": "Residents connect Farcaster accounts and post"
+    },
+    {
+      "s": "观点归纳、机翻补全和回声的判定将停止",
+      "ctx": "Notice before turning off the AI service: which features stop working",
+      "en": "Opinion summaries, machine-translated fill-ins and Echo’s judgments will stop."
+    },
+    {
+      "s": "活动将无法绘制纪念章，回声将不再搜索网页",
+      "ctx": "Notice before turning off the badge drawing service",
+      "en": "Events will no longer get badges, and Echo will no longer search the web."
+    },
+    {
+      "s": "居民绑定 X、Instagram、Bluesky、Farcaster 账号，发帖与排期",
+      "ctx": "What the host service \"Social posting\" does for this city",
+      "en": "Residents connect X, Instagram, Bluesky and Farcaster accounts, post and schedule"
+    },
+    {
+      "s": "已使用",
+      "ctx": "Invite link status: someone has joined the city with it",
+      "en": "Used"
+    },
+    {
+      "s": "入城方式",
+      "ctx": "Joining setting: applicants become residents directly, or wait for coordinators to review each one",
+      "en": "How people join"
+    },
+    {
+      "s": "停用{name}？",
+      "ctx": "Title of the confirmation to turn off a host service; name is the service name",
+      "en": "Turn off {name}?"
+    },
+    {
+      "s": "{name}将停止，直到再次启用",
+      "ctx": "Notice before turning off a host service",
+      "en": "{name} will stop until it’s turned on again."
+    },
+    {
+      "s": "新主体",
+      "ctx": "Button: create a new publishing entity, such as a project or brand",
+      "en": "New entity"
+    },
+    {
+      "s": "不绑定",
+      "ctx": "This entity uses no account on this platform",
+      "en": "None"
+    },
+    {
+      "s": "主体",
+      "ctx": "Table header: publishing entity, such as a project or brand",
+      "en": "Entity"
+    },
+    {
+      "s": "已不在本城",
+      "ctx": "The entity remembers an account that this city has unbound",
+      "en": "No longer bound"
+    },
+    {
+      "s": "谁能发布",
+      "ctx": "Embassy social accounts section: who can post as each entity",
+      "en": "Who can post"
+    },
+    {
+      "s": "直接入城",
+      "ctx": "Joining method: applicants become residents immediately",
+      "en": "Join Right Away"
+    },
+    {
+      "s": "待处理",
+      "ctx": "Embassy overview: items waiting for coordinators to handle",
+      "en": "To Do"
     }
   ],
   "health": [
@@ -5782,11 +5782,6 @@
   ],
   "log": [
     {
-      "s": "签名记录",
-      "ctx": "页面标题：这台设备上全部已签名的记录",
-      "en": "Signed Records"
-    },
-    {
       "s": "没收下",
       "en": "Rejected"
     },
@@ -5801,6 +5796,11 @@
     {
       "s": "{n} 条现在读不到钥匙，没有验完",
       "en": "{n, plural, one {# record couldn’t be verified because its key is unavailable.} other {# records couldn’t be verified because their keys are unavailable.}}"
+    },
+    {
+      "s": "签名记录",
+      "ctx": "Page title: all signed records on this device",
+      "en": "Signed Records"
     }
   ],
   "os": [
@@ -8836,11 +8836,6 @@
       "en": "Which thoughts to show"
     },
     {
-      "s": "全部",
-      "ctx": "筛选：全场所有人的想法",
-      "en": "All"
-    },
-    {
       "s": "我发的",
       "en": "Mine"
     },
@@ -9001,18 +8996,8 @@
       "en": "Reading…"
     },
     {
-      "s": "想法",
-      "ctx": "现场页签：全场的想法时间线",
-      "en": "Thoughts"
-    },
-    {
       "s": "目前大家看法一致",
       "en": "So far everyone sees it the same way."
-    },
-    {
-      "s": "未归类",
-      "ctx": "现场观点页：有立场但归不进任何一种观点的想法",
-      "en": "Unsorted"
     },
     {
       "s": "提问与闲聊",
@@ -9059,43 +9044,8 @@
       "en": "Write a thought"
     },
     {
-      "s": "想法",
-      "ctx": "统计：现场一共写了几条想法",
-      "en": "Thoughts"
-    },
-    {
-      "s": "参与",
-      "ctx": "统计：现场有几个人写过或赞过",
-      "en": "Taking part"
-    },
-    {
-      "s": "签到",
-      "ctx": "统计：活动有几个人签到",
-      "en": "Checked in"
-    },
-    {
       "s": "查看观点",
       "en": "See Views"
-    },
-    {
-      "s": "最多赞",
-      "ctx": "现场侧栏：赞最多的一条想法",
-      "en": "Most liked"
-    },
-    {
-      "s": "发起人",
-      "ctx": "小标记：这条想法是活动发起人写的",
-      "en": "Host"
-    },
-    {
-      "s": "人",
-      "ctx": "半圆图正中：有几个人表了态",
-      "en": "people"
-    },
-    {
-      "s": "未定",
-      "ctx": "图例：还没有归到哪种观点的人",
-      "en": "Undecided"
     },
     {
       "s": "先看看大家在说什么",
@@ -9154,16 +9104,6 @@
       "en": "Pick as the original"
     },
     {
-      "s": "无关",
-      "ctx": "小标记：发起人把这条想法标成和讨论无关",
-      "en": "Off-topic"
-    },
-    {
-      "s": "重复",
-      "ctx": "小标记：发起人把这条想法标成和另一条重复",
-      "en": "Repeat"
-    },
-    {
       "s": "与这条重复：",
       "en": "Repeats:"
     },
@@ -9212,16 +9152,6 @@
       "en": "Note wall"
     },
     {
-      "s": "人",
-      "ctx": "气泡里的大字：跟在人数后面",
-      "en": "people"
-    },
-    {
-      "s": "我",
-      "ctx": "气泡角上的小标记：我算在这一种观点",
-      "en": "Me"
-    },
-    {
       "s": "还在想",
       "en": "Still thinking"
     },
@@ -9248,16 +9178,6 @@
     {
       "s": "再看 {n} 条",
       "en": "Show {n} more"
-    },
-    {
-      "s": "全部",
-      "ctx": "观点页：回到所有观点",
-      "en": "All"
-    },
-    {
-      "s": "回应",
-      "ctx": "便签上别人回应的一条：跟在回应者名字后面",
-      "en": "replied"
     },
     {
       "s": "{a}、{b} 等 {n} 人",
@@ -9306,6 +9226,86 @@
     {
       "s": "另有 {n} 人还在想",
       "en": "{n, plural, one {# more person is} other {# more people are}} still thinking"
+    },
+    {
+      "s": "全部",
+      "ctx": "Filter: everyone's thoughts at the event",
+      "en": "All"
+    },
+    {
+      "s": "全部",
+      "ctx": "Opinions page: back to all opinions",
+      "en": "All"
+    },
+    {
+      "s": "发起人",
+      "ctx": "Tag: this thought was written by the event host",
+      "en": "Host"
+    },
+    {
+      "s": "人",
+      "ctx": "Center of the semicircle chart: how many people took a stance",
+      "en": "people"
+    },
+    {
+      "s": "人",
+      "ctx": "Large text in a bubble: follows the number of people",
+      "en": "people"
+    },
+    {
+      "s": "签到",
+      "ctx": "Statistic: how many people checked in to the event",
+      "en": "Checked in"
+    },
+    {
+      "s": "重复",
+      "ctx": "Tag: the host marked this thought as a duplicate of another",
+      "en": "Repeat"
+    },
+    {
+      "s": "回应",
+      "ctx": "Reply on a note: follows the replier's name",
+      "en": "replied"
+    },
+    {
+      "s": "想法",
+      "ctx": "Live tab: timeline of everyone's thoughts at the event",
+      "en": "Thoughts"
+    },
+    {
+      "s": "想法",
+      "ctx": "Statistic: how many thoughts were written at the event",
+      "en": "Thoughts"
+    },
+    {
+      "s": "参与",
+      "ctx": "Statistic: how many people wrote or liked at the event",
+      "en": "Taking part"
+    },
+    {
+      "s": "最多赞",
+      "ctx": "Live sidebar: the most liked thought",
+      "en": "Most liked"
+    },
+    {
+      "s": "无关",
+      "ctx": "Tag: the host marked this thought as off-topic",
+      "en": "Off-topic"
+    },
+    {
+      "s": "未定",
+      "ctx": "Legend: people not yet placed in any opinion",
+      "en": "Undecided"
+    },
+    {
+      "s": "我",
+      "ctx": "Small tag on a bubble corner: I belong to this opinion",
+      "en": "Me"
+    },
+    {
+      "s": "未归类",
+      "ctx": "Live opinions page: thoughts with a stance that fit no opinion",
+      "en": "Unsorted"
     }
   ],
   "sola": [
@@ -9376,11 +9376,6 @@
     {
       "s": "仅协调者和策展人可设置发送",
       "en": "Only coordinators and curators can choose what’s posted."
-    },
-    {
-      "s": "发送",
-      "ctx": "开关：本城把这一场发到 Social Layer",
-      "en": "Post"
     },
     {
       "s": "仅协调者和策展人可执行此操作",
@@ -9461,29 +9456,14 @@
     {
       "s": "找不到这场活动",
       "en": "Can’t find this event."
+    },
+    {
+      "s": "发送",
+      "ctx": "Switch: this city posts this event to Social Layer",
+      "en": "Post"
     }
   ],
   "garden": [
-    {
-      "s": "2 到 32 位：小写字母、数字和 -",
-      "ctx": "花园的名字（网址 /@名字）的写法",
-      "en": "2–32 characters: a–z, 0–9 and -"
-    },
-    {
-      "s": "这个名字已有人用",
-      "ctx": "花园的名字（网址 /@名字）已被别人取走",
-      "en": "This name is taken."
-    },
-    {
-      "s": "取一个名字",
-      "ctx": "花园的名字（网址 /@名字）：还没有名字时，输入框里的提示",
-      "en": "Choose a name"
-    },
-    {
-      "s": "名字",
-      "ctx": "花园的名字（网址 /@名字）",
-      "en": "Name"
-    },
     {
       "s": "请先设置名字",
       "en": "Set your name first."
@@ -10607,6 +10587,26 @@
     {
       "s": "展开侧边栏",
       "en": "Show Sidebar"
+    },
+    {
+      "s": "名字",
+      "ctx": "Garden name (URL /@name)",
+      "en": "Name"
+    },
+    {
+      "s": "取一个名字",
+      "ctx": "Garden name (URL /@name): placeholder while no name is set",
+      "en": "Choose a name"
+    },
+    {
+      "s": "这个名字已有人用",
+      "ctx": "Garden name (URL /@name): already taken by someone else",
+      "en": "This name is taken."
+    },
+    {
+      "s": "2 到 32 位：小写字母、数字和 -",
+      "ctx": "Garden name (URL /@name): format rules",
+      "en": "2–32 characters: a–z, 0–9 and -"
     }
   ],
   "clock": [
@@ -12793,28 +12793,28 @@
       "en": "An account needs reconnecting"
     },
     {
-      "s": "主体",
-      "ctx": "发布左侧一栏：切换以哪个主体写帖",
-      "en": "Entities"
-    },
-    {
       "s": "全部",
-      "ctx": "发布左侧一栏：所有账号",
+      "ctx": "Left column of Publish: all accounts",
       "en": "All"
     },
     {
+      "s": "主体",
+      "ctx": "Left column of Publish: switch which entity posts",
+      "en": "Entities"
+    },
+    {
       "s": "我",
-      "ctx": "发布左侧一栏：我自己的账号的头像字",
+      "ctx": "Left column of Publish: avatar letter for my own account",
       "en": "Me"
     },
     {
       "s": "以 {name} 发布",
-      "ctx": "发布页的同步目标：只列这个主体的账号",
+      "ctx": "Publish page sync target: lists only this entity's accounts",
       "en": "Post as {name}"
     },
     {
       "s": "也发到",
-      "ctx": "发布页的同步目标：这条草稿还选了别的主体或自己的账号",
+      "ctx": "Publish page sync target: this draft also has other entities or my own accounts selected",
       "en": "Also to"
     }
   ],
@@ -16355,108 +16355,108 @@
       "en": "This city has closed. Its apps can’t be changed anymore."
     },
     {
+      "s": "语言",
+      "ctx": "Name: a system component shipped with pol",
+      "en": "Language"
+    },
+    {
+      "s": "个人数据导入、导出与本机磁盘镜像",
+      "ctx": "Description: what a system component shipped with pol does",
+      "en": "Import, export, and mirror your personal data to local disk."
+    },
+    {
       "s": "应用跟着人走",
-      "ctx": "名字：随 pol 发布的一个系统组件",
+      "ctx": "Name: a system component shipped with pol",
       "en": "App Roster"
     },
     {
       "s": "布局",
-      "ctx": "名字：随 pol 发布的一个系统组件",
+      "ctx": "Name: a system component shipped with pol",
       "en": "Layout"
     },
     {
       "s": "外观",
-      "ctx": "名字：随 pol 发布的一个系统组件",
+      "ctx": "Name: a system component shipped with pol",
       "en": "Appearance"
     },
     {
       "s": "身份注册",
-      "ctx": "名字：随 pol 发布的一个系统组件",
+      "ctx": "Name: a system component shipped with pol",
       "en": "Identity Registration"
     },
     {
-      "s": "语言",
-      "ctx": "名字：随 pol 发布的一个系统组件",
-      "en": "Language"
-    },
-    {
       "s": "名字",
-      "ctx": "名字：随 pol 发布的一个系统组件",
+      "ctx": "Name: a system component shipped with pol",
       "en": "Names"
     },
     {
       "s": "城的列表",
-      "ctx": "名字：随 pol 发布的一个系统组件",
+      "ctx": "Name: a system component shipped with pol",
       "en": "Places"
     },
     {
       "s": "个人 Pod",
-      "ctx": "名字：随 pol 发布的一个系统组件",
+      "ctx": "Name: a system component shipped with pol",
       "en": "Personal Pod"
     },
     {
       "s": "渲染器",
-      "ctx": "名字：随 pol 发布的一个系统组件",
+      "ctx": "Name: a system component shipped with pol",
       "en": "Renderer"
     },
     {
-      "s": "个人数据导入、导出与本机磁盘镜像",
-      "ctx": "简介：随 pol 发布的一个系统组件做什么",
-      "en": "Import, export, and mirror your personal data to local disk."
-    },
-    {
       "s": "本人装了、卸了、停了哪些应用，带到本人的每台设备",
-      "ctx": "简介：随 pol 发布的一个系统组件做什么",
+      "ctx": "Description: what a system component shipped with pol does",
       "en": "Syncs which apps you installed, removed, or disabled across your devices."
     },
     {
       "s": "这一页的城：dsh 的会话作用域、城的面板和状态词",
-      "ctx": "简介：随 pol 发布的一个系统组件做什么",
+      "ctx": "Description: what a system component shipped with pol does",
       "en": "The current city’s session scope, city panel, and status labels."
     },
     {
       "s": "本机的身份：新建、多账户切换、退出、连接、找回",
-      "ctx": "简介：随 pol 发布的一个系统组件做什么",
+      "ctx": "Description: what a system component shipped with pol does",
       "en": "Identities on this device: create, switch accounts, sign out, connect, and recover."
     },
     {
       "s": "页面的地址、换页和后退",
-      "ctx": "简介：随 pol 发布的一个系统组件做什么",
+      "ctx": "Description: what a system component shipped with pol does",
       "en": "Page addresses, navigation, and back history."
     },
     {
       "s": "明暗，以及页面上的图标和图",
-      "ctx": "简介：随 pol 发布的一个系统组件做什么",
+      "ctx": "Description: what a system component shipped with pol does",
       "en": "Light and dark appearance, plus icons and graphics on screen."
     },
     {
       "s": "问 PLC 这台设备的身份还在不在；不在时重新注册，注册好之前不往城里发",
-      "ctx": "简介：随 pol 发布的一个系统组件做什么",
+      "ctx": "Description: what a system component shipped with pol does",
       "en": "Checks with the PLC directory that this device’s identity is registered, and re-registers before sending to any city."
     },
     {
       "s": "界面的文字，按人选的语言",
-      "ctx": "简介：随 pol 发布的一个系统组件做什么",
+      "ctx": "Description: what a system component shipped with pol does",
       "en": "Interface text in your chosen language."
     },
     {
       "s": "本机知道的每个人叫什么",
-      "ctx": "简介：随 pol 发布的一个系统组件做什么",
+      "ctx": "Description: what a system component shipped with pol does",
       "en": "Display names this device knows for people."
     },
     {
       "s": "这台设备记着哪几座城、各在哪里，后台同步住的城",
-      "ctx": "简介：随 pol 发布的一个系统组件做什么",
+      "ctx": "Description: what a system component shipped with pol does",
       "en": "Cities saved on this device, their addresses, and background sync for cities you belong to."
     },
     {
       "s": "一账户一 Pod：应用与公共域的受控中间层、统一表驱动、首城同步锚点与本机归档内核",
-      "ctx": "简介：随 pol 发布的一个系统组件做什么",
+      "ctx": "Description: what a system component shipped with pol does",
       "en": "One Pod per account: mediated access between apps and shared data, unified tables, home-city sync, and local archiving."
     },
     {
       "s": "插槽注册表与 React 渲染器，照 DeepSeek Harness",
-      "ctx": "简介：随 pol 发布的一个系统组件做什么",
+      "ctx": "Description: what a system component shipped with pol does",
       "en": "Slot registry and React renderer."
     }
   ],
@@ -17563,5 +17563,8 @@
       "s": "只有城邦协调者或策展人可以删除组合人群",
       "en": "Only city coordinators or curators can delete cohorts."
     }
-  ]
+  ],
+  "pol-upgrade": [],
+  "passport": [],
+  "kiln": []
 }

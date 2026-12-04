@@ -224,10 +224,10 @@ function Events({
                   )}
                   {closed ? null : (
                     <span className="sl-ev-go">
-                      <span>{t("发送", { $ctx: "开关：本城把这一场发到 Social Layer" })}</span>
+                      <span>{t("发送", { $ctx: "Switch: this city posts this event to Social Layer" })}</span>
                       <Switch
                         id={`sl-ev-${e.id}`}
-                        aria-label={t("发送", { $ctx: "开关：本城把这一场发到 Social Layer" })}
+                        aria-label={t("发送", { $ctx: "Switch: this city posts this event to Social Layer" })}
                         checked={e.send}
                         disabled={busy !== ""}
                         onCheckedChange={(v) => void flip(e, v)()}

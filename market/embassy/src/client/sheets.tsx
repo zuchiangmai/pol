@@ -69,10 +69,10 @@ const inviteLink = (origin: string, cityId: string, code: string, handle?: strin
 
 export const terms = (t: T, inv: EmbassyInvite): string =>
   inv.used.length
-    ? t("已使用", { $ctx: "邀请链接的状态：有人凭它入城了" })
+    ? t("已使用", { $ctx: "Invite link status: someone has joined the city with it" })
     : inv.revoked
       ? t("已撤回")
-      : t("尚未使用", { $ctx: "邀请链接的状态：还没有人凭它入城" });
+      : t("尚未使用", { $ctx: "Invite link status: nobody has joined with it yet" });
 
 /** An invitation opened now, its link shown at once; one at a time. */
 export async function openInvite(
@@ -109,7 +109,7 @@ export const roleOf = (t: T, c: EmbassyCity, me: string): string =>
     ...(isSteward(c, me) ? [t("协调者")] : []),
     ...(c.curators.has(me) ? [t("策展人")] : []),
     ...(c.inviters.has(me) && !isSteward(c, me) ? [t("邀请人")] : []),
-  ]) || t("居民", { $ctx: "我在这座城里的角色：不管事的居民" });
+  ]) || t("居民", { $ctx: "My role in this city: a resident with no management duties" });
 
 function Frame({
   t,
@@ -218,10 +218,10 @@ export function Facts({
   if (!p) return null;
   return (
     <dl className="em-facts">
-      <dt>{t("入城", { $ctx: "事实的一项：什么时候入城、到现在几天" })}</dt>
+      <dt>{t("入城", { $ctx: "Fact item: when the person joined the city and how many days ago" })}</dt>
       <dd>
         {p.via.kind === "found"
-          ? t("建城", { $ctx: "谱系：这个人建了这座城" })
+          ? t("建城", { $ctx: "Lineage: this person founded the city" })
           : p.days
             ? t("{date} · {n} 天", { date: fmt.date(p.at), n: p.days })
             : t("今天")}
@@ -232,8 +232,8 @@ export function Facts({
           <dd>{viaLine(t, names, p)}</dd>
         </>
       )}
-      <dt>{t("现任", { $ctx: "事实的一项：这个人现在担任的角色" })}</dt>
-      <dd>{roles(t, p).length ? fmt.list(roles(t, p)) : t("无", { $ctx: "事实的一项：没有担任任何角色" })}</dd>
+      <dt>{t("现任", { $ctx: "Fact item: the roles this person currently holds" })}</dt>
+      <dd>{roles(t, p).length ? fmt.list(roles(t, p)) : t("无", { $ctx: "One fact entry: holds no role" })}</dd>
       <dt>{t("经其入城")}</dt>
       <dd>{t("{n} 位", { n: p.brought })}</dd>
     </dl>
@@ -310,7 +310,7 @@ function LinkSheet(
         </button>
       </div>
       <p className="em-sheet-meta center" data-line="">
-        {inv ? terms(t, inv) : (s.note ?? t("尚未使用", { $ctx: "邀请链接的状态：还没有人凭它入城" }))}
+        {inv ? terms(t, inv) : (s.note ?? t("尚未使用", { $ctx: "Invite link status: nobody has joined with it yet" }))}
       </p>
     </Frame>
   );
@@ -322,7 +322,7 @@ function SeatSheet(s: SheetProps): ReactNode {
     [30, t("{n} 天", { n: 30 })],
     [90, t("{n} 天", { n: 90 })],
     [365, t("1 年")],
-    [0, t("长期", { $ctx: "待领签证多久有效：一直有效，直到有人领走或者撤回" })],
+    [0, t("长期", { $ctx: "How long a pending visa lasts: valid until someone claims it or it is withdrawn" })],
   ];
   const [name, setName] = useState("");
   const [days, setDays] = useState(0);
@@ -362,7 +362,7 @@ function SeatSheet(s: SheetProps): ReactNode {
       </div>
       <div className="em-sheet-acts">
         <button type="button" className="em-sbtn primary" data-yes="" disabled={busy} onClick={go}>
-          {t("签发", { $ctx: "按钮：办好这张待领签证" })}
+          {t("签发", { $ctx: "Button: complete this pending visa" })}
         </button>
         <Cancel t={t} close={close} />
       </div>
@@ -445,11 +445,11 @@ function KeySheet(s: SheetProps & { readonly kind: string; readonly state: Embas
       />
       <div className="em-sheet-acts">
         <button type="button" className="em-sbtn primary" data-yes="" disabled={busy} onClick={go}>
-          {t("保存", { $ctx: "按钮：把钥匙存到服务器" })}
+          {t("保存", { $ctx: "Button: store the key on the server" })}
         </button>
         {cityKey ? (
           <button type="button" className="em-slink danger" data-clear="" disabled={busy} onClick={yes(() => props.setKey(s.kind, ""))}>
-            {t("移除", { $ctx: "按钮：从服务器拿掉钥匙" })}
+            {t("移除", { $ctx: "Button: remove the key from the server" })}
           </button>
         ) : null}
         <Cancel t={t} close={close} />
@@ -507,7 +507,7 @@ function AppKeySheet(s: SheetProps & { readonly platform: string; readonly state
       ))}
       <div className="em-sheet-acts">
         <button type="button" className="em-sbtn primary" data-yes="" disabled={busy} onClick={go}>
-          {t("保存", { $ctx: "按钮：把钥匙存到服务器" })}
+          {t("保存", { $ctx: "Button: store the key on the server" })}
         </button>
         {cityKey ? (
           <button
@@ -517,7 +517,7 @@ function AppKeySheet(s: SheetProps & { readonly platform: string; readonly state
             disabled={busy}
             onClick={yes(() => props.setAppKeys(s.platform, Object.fromEntries(parts.map(([key]) => [key, ""]))))}
           >
-            {t("移除", { $ctx: "按钮：从服务器拿掉钥匙" })}
+            {t("移除", { $ctx: "Button: remove the key from the server" })}
           </button>
         ) : null}
         <Cancel t={t} close={close} />
@@ -546,7 +546,7 @@ function ListingSheet(s: SheetProps & { readonly on: boolean }): ReactNode {
       </p>
       <div className="em-sheet-acts">
         <button type="button" className="em-sbtn primary" data-yes="" onClick={yes}>
-          {on ? t("公开", { $ctx: "按钮：公开这座城" }) : t("取消公开", { $ctx: "按钮：不再公开这座城" })}
+          {on ? t("公开", { $ctx: "Button: list this city publicly" }) : t("取消公开", { $ctx: "Button: stop listing this city publicly" })}
         </button>
         <Cancel t={t} close={close} />
       </div>
@@ -567,11 +567,17 @@ function ServiceOffSheet(s: SheetProps & { readonly id: string }): ReactNode {
     }
   };
   return (
-    <Frame t={t} title={t("停用{name}？", { name, $ctx: "确认停用一项主机服务的标题；name 是服务的名字" })} close={close}>
-      <p className="em-sheet-say">{row?.[3] || t("{name}将停止，直到再次启用", { name, $ctx: "停用一项主机服务前的提示" })}</p>
+    <Frame
+      t={t}
+      title={t("停用{name}？", { name, $ctx: "Title of the confirmation to turn off a host service; name is the service name" })}
+      close={close}
+    >
+      <p className="em-sheet-say">
+        {row?.[3] || t("{name}将停止，直到再次启用", { name, $ctx: "Notice before turning off a host service" })}
+      </p>
       <div className="em-sheet-acts">
         <button type="button" className="em-sbtn primary" data-yes="" onClick={yes}>
-          {t("停用", { $ctx: "按钮：停用这项主机服务" })}
+          {t("停用", { $ctx: "Button: turn off this host service" })}
         </button>
         <Cancel t={t} close={close} />
       </div>
@@ -612,7 +618,7 @@ function LogoSheet(s: SheetProps): ReactNode {
         </button>
         {s.c.logo ? (
           <button type="button" className="em-slink danger" data-none="" onClick={none}>
-            {t("移除标志", { $ctx: "按钮：拿掉城的标志，换回印纹" })}
+            {t("移除标志", { $ctx: "Button: remove the city's logo and go back to the default seal" })}
           </button>
         ) : null}
         <Cancel t={t} close={close} />
@@ -632,7 +638,7 @@ function PickSheet(
         ? t("任命策展人")
         : s.for === "inviter"
           ? t("任命邀请人")
-          : t("选择原身份", { $ctx: "更换身份：从居民里挑出这份申请的人原来的身份" });
+          : t("选择原身份", { $ctx: "Change identity: pick the applicant's previous identity from the residents" });
   const then = (who: string): Open =>
     s.for === "nominate"
       ? { kind: "nominate", who }
@@ -658,7 +664,11 @@ function PickSheet(
   const meta = (p: (typeof people)[number]["p"]): string =>
     p
       ? [
-          p.via.kind === "found" ? t("建城", { $ctx: "谱系：这个人建了这座城" }) : p.days ? t("入城 {n} 天", { n: p.days }) : t("今天入城"),
+          p.via.kind === "found"
+            ? t("建城", { $ctx: "Lineage: this person founded the city" })
+            : p.days
+              ? t("入城 {n} 天", { n: p.days })
+              : t("今天入城"),
           ...roles(t, p),
         ].join(" · ")
       : "";
@@ -723,7 +733,9 @@ function NominateSheet(s: SheetProps & { readonly who: string }): ReactNode {
       ) : null}
       <div className="em-sheet-acts">
         <button type="button" className="em-sbtn primary" data-yes="" disabled={busy} onClick={yes(() => props.vote(who, true, why))}>
-          {alone ? t("任命", { $ctx: "按钮：确认任命这位协调者" }) : t("提名", { $ctx: "按钮：提议任命这位协调者，等别的协调者同意" })}
+          {alone
+            ? t("任命", { $ctx: "Button: confirm appointing this coordinator" })
+            : t("提名", { $ctx: "Button: propose appointing this coordinator, pending other coordinators' agreement" })}
         </button>
         <Cancel t={t} close={close} />
       </div>
@@ -767,9 +779,9 @@ function RemoveSheet(s: SheetProps & { readonly who: string }): ReactNode {
       <div className="em-sheet-acts">
         <button type="button" className="em-sbtn primary" data-yes="" disabled={busy} onClick={yes(sign)}>
           {immediate
-            ? t("卸任", { $ctx: "按钮：确认卸任协调者" })
+            ? t("卸任", { $ctx: "Button: confirm stepping down as coordinator" })
             : open
-              ? t("同意", { $ctx: "按钮：给这条任免提议投一票" })
+              ? t("同意", { $ctx: "Button: cast a vote for this appointment or removal proposal" })
               : t("提议卸任")}
         </button>
         <Cancel t={t} close={close} />
@@ -782,7 +794,7 @@ function RemoveSheet(s: SheetProps & { readonly who: string }): ReactNode {
 const motionText = (t: T, names: Names, m: EmbassyMotion): string =>
   m.on
     ? t("任命 {who} 为协调者", { who: names.of(m.who) })
-    : t("{who} 卸任协调者", { who: names.of(m.who), $ctx: "议案的标题：让这位协调者卸任" });
+    : t("{who} 卸任协调者", { who: names.of(m.who), $ctx: "Motion title: have this coordinator step down" });
 
 function ApproveSheet(s: SheetProps & { readonly motion: EmbassyMotion }): ReactNode {
   const { t, close, c, names, me, props, motion: m } = s;
@@ -800,7 +812,7 @@ function ApproveSheet(s: SheetProps & { readonly motion: EmbassyMotion }): React
       <p className="em-sheet-meta">{t("已有 {have} / {need} 票", { have: m.votes.size, need: m.need })}</p>
       <div className="em-sheet-acts">
         <button type="button" className="em-sbtn primary" data-yes="" disabled={busy} onClick={yes(() => approve(props, c, me, m.id))}>
-          {t("同意", { $ctx: "按钮：给这条任免提议投一票" })}
+          {t("同意", { $ctx: "Button: cast a vote for this appointment or removal proposal" })}
         </button>
         <Cancel t={t} close={close} />
       </div>
@@ -856,7 +868,7 @@ function GrantSheet(s: SheetProps & { readonly role: "curator" | "inviter"; read
       </p>
       <div className="em-sheet-acts">
         <button type="button" className="em-sbtn primary" data-yes="" disabled={busy} onClick={yes(() => props.appoint(who, role, true))}>
-          {t("任命", { $ctx: "按钮：确认任命邀请人或策展人" })}
+          {t("任命", { $ctx: "Button: confirm appointing an inviter or curator" })}
         </button>
         <Cancel t={t} close={close} />
       </div>
@@ -871,7 +883,9 @@ function RekeyForSheet(s: SheetProps & { readonly from: string }): ReactNode {
   return (
     <Frame
       t={t}
-      title={t("选择新身份", { $ctx: "更换身份的第一步：从还在等的入城申请里挑一份，它的申请人就是此人的新身份" })}
+      title={t("选择新身份", {
+        $ctx: "Change identity, step one: pick a waiting join application whose applicant becomes this person's new identity",
+      })}
       close={close}
     >
       <ul className="em-cities" data-list="">
@@ -910,7 +924,7 @@ function RekeySheet(s: SheetProps & { readonly from: string; readonly join: Emba
       <Who who={j.by} />
       <Facts t={t} names={names} c={c} who={from} />
       <dl className="em-facts">
-        <dt>{t("新身份", { $ctx: "更换身份的确认页：换过去的那个身份" })}</dt>
+        <dt>{t("新身份", { $ctx: "Change identity confirmation page: the identity being switched to" })}</dt>
         <dd>{`${names.of(j.by)} · ${j.by.slice(0, 16)}`}</dd>
         <dt>{t("申请时间")}</dt>
         <dd>{fmt.date(j.at)}</dd>
@@ -919,7 +933,7 @@ function RekeySheet(s: SheetProps & { readonly from: string; readonly join: Emba
       <p className="em-sheet-say em-warn">{t("原身份将移出本城，此后签署的内容不再计入", { $key: true })}</p>
       <div className="em-sheet-acts">
         <button type="button" className="em-sbtn primary" data-yes="" disabled={busy} onClick={yes(() => props.rekey(from, j, why))}>
-          {t("更换", { $ctx: "按钮：确认把旧身份换成新身份" })}
+          {t("更换", { $ctx: "Button: confirm replacing the old identity with the new one" })}
         </button>
         <Cancel t={t} close={close} />
       </div>
@@ -979,7 +993,7 @@ function DeclineSheet(s: SheetProps & { readonly join: EmbassyRecord; readonly r
       />
       <div className="em-sheet-acts">
         <button type="button" className="em-sbtn primary" data-yes="" onClick={go}>
-          {t("拒绝", { $ctx: "按钮：不让这个人住进来" })}
+          {t("拒绝", { $ctx: "Button: do not let this person in" })}
         </button>
         <Cancel t={t} close={close} />
       </div>
@@ -1451,7 +1465,11 @@ function SocialEntitySheet(s: SheetProps & { readonly entityKey?: string; readon
   return (
     <Frame
       t={t}
-      title={was ? t("改主体 {name}", { name: was.name }) : t("新主体", { $ctx: "按钮：新建一个发布主体，例如一个项目或品牌" })}
+      title={
+        was
+          ? t("改主体 {name}", { name: was.name })
+          : t("新主体", { $ctx: "Button: create a new publishing entity, such as a project or brand" })
+      }
       close={close}
       busy={busy}
       err={err}
@@ -1481,7 +1499,7 @@ function SocialEntitySheet(s: SheetProps & { readonly entityKey?: string; readon
               <>
                 <label className="em-grant-check">
                   <input type="radio" name={group} checked={!picked[platform]} onChange={() => pick(platform, undefined)} />
-                  <b>{t("不绑定", { $ctx: "这个主体在这个平台不用账号" })}</b>
+                  <b>{t("不绑定", { $ctx: "This entity uses no account on this platform" })}</b>
                 </label>
                 {options.map(({ account, heldBy }) => (
                   <label key={account.id} className="em-grant-check" data-entity-option={`${platform}:${account.id}`}>

@@ -156,7 +156,7 @@ export function Flow(props: RoomProps): ReactNode {
       )}
       <fieldset className="lv-shows" aria-label={t("显示哪些想法")}>
         <button type="button" aria-pressed={show === "all"} onClick={() => actions.setShow(e.id, "all")}>
-          {t("全部", { $ctx: "筛选：全场所有人的想法" })}
+          {t("全部", { $ctx: "Filter: everyone's thoughts at the event" })}
           <span>{flow.length}</span>
         </button>
         {me && (!why || mine.length) ? (

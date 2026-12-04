@@ -109,7 +109,7 @@ function ServiceRows({
         <Icon name="i-spark" />
       </span>
       <span className="what">
-        {optional.includes(svc) ? t("可选服务") : t("服务", { $ctx: "一行：应用要用的城的服务" })} {serviceTitle(say, svc)}
+        {optional.includes(svc) ? t("可选服务") : t("服务", { $ctx: "Row: city services the app uses" })} {serviceTitle(say, svc)}
       </span>
       <span className={active.has(svc) ? "who ok" : "who"}>{active.has(svc) ? tIdentity("可用") : tIdentity("不可用")}</span>
     </div>

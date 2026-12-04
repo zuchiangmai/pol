@@ -115,7 +115,7 @@ function SummaryField({
   );
 }
 
-const CATEGORY = { $ctx: "应用的分类" } as const;
+const CATEGORY = { $ctx: "App category" } as const;
 function categoryWord(c: string, t: Say): string {
   switch (c) {
     case "活动":

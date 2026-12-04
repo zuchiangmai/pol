@@ -1716,7 +1716,10 @@ export function PostPage(props: PostPageProps): ReactNode {
                         <section className="ps-dest-bar" aria-label={t("同步目标")}>
                           <div className="ps-dest-group" data-entity-dest={scopeView.entity.key}>
                             <span className="ps-dest-label">
-                              {t("以 {name} 发布", { name: scopeView.entity.name, $ctx: "发布页的同步目标：只列这个主体的账号" })}
+                              {t("以 {name} 发布", {
+                                name: scopeView.entity.name,
+                                $ctx: "Publish page sync target: lists only this entity's accounts",
+                              })}
                             </span>
                             <div className="ps-dest-pills">
                               {scopeView.accounts.map((a) => accountPill(a.platform, a))}
@@ -1726,7 +1729,9 @@ export function PostPage(props: PostPageProps): ReactNode {
                           {elsewhere.length > 0 ? (
                             <div className="ps-dest-group" data-dest-elsewhere="">
                               <span className="ps-dest-label">
-                                {t("也发到", { $ctx: "发布页的同步目标：这条草稿还选了别的主体或自己的账号" })}
+                                {t("也发到", {
+                                  $ctx: "Publish page sync target: this draft also has other entities or my own accounts selected",
+                                })}
                               </span>
                               <div className="ps-dest-pills">{elsewhere.map((a) => accountPill(a.platform, a))}</div>
                             </div>

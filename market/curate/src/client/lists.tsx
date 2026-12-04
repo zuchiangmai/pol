@@ -190,7 +190,11 @@ function Bulk({ k, pick }: { readonly k: Kit; readonly pick: Pick }): ReactNode 
         >
           {s.list.length === n
             ? s.label
-            : t("{action}（{n}）", { $ctx: "底下那一条的按钮：这一步，和勾了的里面能办的有几场", action: s.label, n: s.list.length })}
+            : t("{action}（{n}）", {
+                $ctx: "Button at the bottom bar: this action, and how many checked events it applies to",
+                action: s.label,
+                n: s.list.length,
+              })}
         </Button>
       ))}
     </BulkBar>
@@ -222,9 +226,9 @@ export function Inbox({ k, item, section }: { readonly k: Kit; readonly item: st
         )
       : undefined) || null;
   const label: Readonly<Record<string, string>> = {
-    inbox: t("待审核", { $ctx: "标题：交给城里审、还没通过的活动" }),
-    returned: t("已驳回", { $ctx: "标题：审过、没让进城的日历的活动，和从日历上撤回的" }),
-    passed: t("已发布", { $ctx: "标题：通过了、进了城的日历的活动" }),
+    inbox: t("待审核", { $ctx: "Title: events submitted to the city for review, not yet approved" }),
+    returned: t("已驳回", { $ctx: "Title: events reviewed and kept out of the city calendar, and ones withdrawn from the calendar" }),
+    passed: t("已发布", { $ctx: "Title: events approved and in the city calendar" }),
   };
   const tabs = (
     [
@@ -236,10 +240,13 @@ export function Inbox({ k, item, section }: { readonly k: Kit; readonly item: st
   const empty = finding ? t("未找到相关的活动") : returned ? t("暂无已驳回的活动") : passed ? t("暂无已发布的活动") : t("暂无待审核的活动");
   return (
     <>
-      <Head title={t("待审核", { $ctx: "策展的一区：交给城里审、还没通过的活动" })}>
+      <Head title={t("待审核", { $ctx: "Curation section: events submitted to the city for review, not yet approved" })}>
         <Find t={t} q={q} setQ={setQ} />
       </Head>
-      <nav className="cu-seg" aria-label={t("待审核", { $ctx: "策展的一区：交给城里审、还没通过的活动" })}>
+      <nav
+        className="cu-seg"
+        aria-label={t("待审核", { $ctx: "Curation section: events submitted to the city for review, not yet approved" })}
+      >
         {tabs.map(([key, n]) => (
           <a key={key} href={`${base}/${key}`} className={section === key ? "on" : ""} aria-current={section === key ? "page" : undefined}>
             {label[key]}
@@ -316,7 +323,7 @@ export function Calendar({ k, item }: { readonly k: Kit; readonly item: string }
   }
   return (
     <>
-      <Head title={t("日历", { $ctx: "策展的一区：进了城的日历的活动" })} sub={t("{city} 的日历", { city: c.name })}>
+      <Head title={t("日历", { $ctx: "Curation section: events in the city calendar" })} sub={t("{city} 的日历", { city: c.name })}>
         <Find t={t} q={q} setQ={setQ} />
       </Head>
       <div className="cu-card cu-policy">
@@ -331,7 +338,7 @@ export function Calendar({ k, item }: { readonly k: Kit; readonly item: string }
           onCheckedChange={(on) => void k.run(() => k.a.setAllowVisitors(on))()}
         />
       </div>
-      <div className="cu-seg" role="tablist" aria-label={t("日历", { $ctx: "策展的一区：进了城的日历的活动" })}>
+      <div className="cu-seg" role="tablist" aria-label={t("日历", { $ctx: "Curation section: events in the city calendar" })}>
         <button type="button" role="tab" aria-selected={!past} className={past ? "" : "on"} onClick={() => setPast(false)}>
           {t("即将举行")}
           <i>{up.length}</i>
@@ -394,7 +401,7 @@ export function Trash({ k, item, bin }: { readonly k: Kit; readonly item: string
         )
       : undefined) || null;
   const pick = usePick(bin, "trash");
-  const title = t("已删除", { $ctx: "策展的一区：删除了的活动，各个应用都不再显示，可以恢复" });
+  const title = t("已删除", { $ctx: "Curation section: deleted events, no longer shown in any app, can be restored" });
   return (
     <>
       <Head title={title} />

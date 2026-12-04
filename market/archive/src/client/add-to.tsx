@@ -88,7 +88,7 @@ export function AddTo({
   const places = placesOf(w, q);
   const groups: readonly (readonly [string, string, readonly Chan[]])[] = [
     ["mine", t("我的专题"), places.mine],
-    ["events", t("活动", { $ctx: "频道的种类标记" }), places.events],
+    ["events", t("活动", { $ctx: "Channel type tag" }), places.events],
     ["others", w.here ? t("{city}的专题", { city: w.here.name }) : t("专题"), places.others],
   ];
   const listed = [...places.mine, ...places.events, ...places.others];
@@ -129,14 +129,14 @@ export function AddTo({
     return c.by === w.me ? n : `${c.byName || names.of(c.by)} · ${n}`;
   };
   const one = blocks.length === 1 ? blocks[0] : undefined;
-  const search = t("搜索", { $ctx: "搜索框" });
+  const search = t("搜索", { $ctx: "Search field" });
   return (
     <Sheet
       open
       onOpenChange={(on) => {
         if (!on) close();
       }}
-      title={t("添加到…", { $ctx: "按钮：把这件素材添加到别的活动或专题" })}
+      title={t("添加到…", { $ctx: "Button: add this item to other events or collections" })}
       closeLabel={t("完成")}
       closable={false}
       className="ar-sheet ar-to"

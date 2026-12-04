@@ -13,7 +13,7 @@ import type { LogPage as LogPageComponent } from "./page.tsx";
 export const inject = ["slots", "layout", "model.log"];
 
 const KEY = "app-log";
-const LOG_TITLE_CTX = { $ctx: "页面标题：这台设备上全部已签名的记录" } as const;
+const LOG_TITLE_CTX = { $ctx: "Page title: all signed records on this device" } as const;
 
 interface IdleHost {
   readonly requestIdleCallback?: (cb: () => void, options?: { timeout: number }) => number;

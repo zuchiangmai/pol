@@ -126,7 +126,7 @@ export interface LandingLocaleOptions {
   readonly languages?: readonly string[] | undefined;
 }
 
-const APP_TITLE_CTX = "这个应用的名字：网页标题、加到手机主屏时的名字；别的语言用 Polis";
+const APP_TITLE_CTX = "App name: web page title and the name when added to a phone home screen; other languages use Polis";
 
 const ENGLISH: readonly (readonly [src: string, ctx: string, text: string])[] = [
   ["城", APP_TITLE_CTX, "Polis"],

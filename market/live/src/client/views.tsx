@@ -186,7 +186,7 @@ function Cloud({ room, onOpen, t }: { readonly room: Room; readonly onOpen: (ope
   const wide = cloud(items, WIDE);
   if (!narrow.spots.length) return null;
   const top = Math.max(0, ...views.map((v) => v.n));
-  const person = t("人", { $ctx: "气泡里的大字：跟在人数后面" });
+  const person = t("人", { $ctx: "Large text in a bubble: follows the number of people" });
   return (
     <div className="lv-cloud" style={{ "--nr": round(narrow.ratio), "--wr": round(wide.ratio) } as CSSProperties}>
       {narrow.spots.map((s) => {
@@ -223,7 +223,7 @@ function Cloud({ room, onOpen, t }: { readonly room: Room; readonly onOpen: (ope
             style={at as CSSProperties}
             onClick={() => onOpen(v.id)}
           >
-            {mine ? <span className="lv-bub-me">{t("我", { $ctx: "气泡角上的小标记：我算在这一种观点" })}</span> : null}
+            {mine ? <span className="lv-bub-me">{t("我", { $ctx: "Small tag on a bubble corner: I belong to this opinion" })}</span> : null}
             <span className="lv-bub-in">
               <span className="lv-bub-n">
                 {v.n}
@@ -257,7 +257,7 @@ function Rests({ room, onOpen, t }: { readonly room: Room; readonly onOpen: (ope
       ))}
       {room.loose.length ? (
         <button type="button" className="lv-rchip" onClick={() => onOpen("loose")}>
-          {t("未归类", { $ctx: "现场观点页：有立场但归不进任何一种观点的想法" })}
+          {t("未归类", { $ctx: "Live opinions page: thoughts with a stance that fit no opinion" })}
           <b>{room.loose.length}</b>
         </button>
       ) : null}
@@ -290,7 +290,7 @@ function Wall({
           <button type="button" className="lv-col-hd" onClick={() => onOpen(v.id)}>
             <i aria-hidden="true" />
             <b dir="auto">{v.name}</b>
-            {room.placed.mine === v.id ? <span className="lv-tag">{t("你", { $ctx: "小标记：我算在这一种观点" })}</span> : null}
+            {room.placed.mine === v.id ? <span className="lv-tag">{t("你", { $ctx: "Tag: I belong to this opinion" })}</span> : null}
             <span>{t("{n} 人", { n: v.n })}</span>
           </button>
           <div className="lv-col-b">
@@ -326,14 +326,18 @@ function Strip({
   readonly t: T;
 }): ReactNode {
   const rests = [
-    { key: "loose" as const, label: t("未归类", { $ctx: "现场观点页：有立场但归不进任何一种观点的想法" }), n: room.loose.length },
+    {
+      key: "loose" as const,
+      label: t("未归类", { $ctx: "Live opinions page: thoughts with a stance that fit no opinion" }),
+      n: room.loose.length,
+    },
     { key: "off" as const, label: t("提问与闲聊"), n: room.off.length },
   ];
   return (
     <nav className="lv-strip" aria-label={t("观点")}>
       <button type="button" className="lv-vchip back" onClick={() => onOpen(null)}>
         <ChevronLeft size={16} aria-hidden="true" />
-        {t("全部", { $ctx: "观点页：回到所有观点" })}
+        {t("全部", { $ctx: "Opinions page: back to all opinions" })}
       </button>
       {room.views.length > 1
         ? ranked(room.views).map((v) => (
@@ -425,7 +429,9 @@ function Aside({
           <i aria-hidden="true" />
           {t("{n} 条想法", { n: says.length })}
         </p>
-        <h2>{open === "loose" ? t("未归类", { $ctx: "现场观点页：有立场但归不进任何一种观点的想法" }) : t("提问与闲聊")}</h2>
+        <h2>
+          {open === "loose" ? t("未归类", { $ctx: "Live opinions page: thoughts with a stance that fit no opinion" }) : t("提问与闲聊")}
+        </h2>
         <p className="lv-hero-say">
           {open === "loose" ? t("有立场、但还归不进哪一种观点的想法") : t("提问、闲聊，和被标为无关的想法：不算立场")}
         </p>

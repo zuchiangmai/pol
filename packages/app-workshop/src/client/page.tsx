@@ -261,7 +261,7 @@ function Bar({ useCity, useCities, useMarket, t, say, visit }: Parts): ReactNode
         {publishes ? (
           <a className="btn" href="/push">
             <Icon name="i-plus" />
-            {tKiln("发布应用", { $note: "把自己做的应用发到本城的工坊" })}
+            {tKiln("发布应用", { $note: "publish an app you made to this city's workshop" })}
           </a>
         ) : null}
         <Popover open={open} onOpenChange={setOpen}>

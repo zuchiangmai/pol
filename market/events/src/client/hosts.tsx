@@ -54,7 +54,7 @@ export function HostList({ k, e, run }: Props): ReactNode {
                   aria-label={t("移除 {name}", { name: k.nameOf(who) })}
                   onClick={set(hosts.filter((x) => x !== who))}
                 >
-                  {t("移除", { $ctx: "按钮：不再让这个人当这一场的主办" })}
+                  {t("移除", { $ctx: "Button: stop this person from hosting this event" })}
                 </Button>
               ) : null}
             </li>
@@ -128,7 +128,7 @@ function AddHosts({
                 ) : null}
               </span>
               <Button variant="primary" aria-label={t("添加 {name}", { name: k.nameOf(who) })} onClick={add(who)}>
-                {t("添加", { $ctx: "按钮：把这个人加成这一场的主办" })}
+                {t("添加", { $ctx: "Button: add this person as a host of this event" })}
               </Button>
             </li>
           );
@@ -140,7 +140,7 @@ function AddHosts({
               {t("添加「{name}」", { name: customCandidate })}
             </span>
             <Button variant="secondary" onClick={addCustom}>
-              {t("添加", { $ctx: "按钮：把这个人加成这一场的主办" })}
+              {t("添加", { $ctx: "Button: add this person as a host of this event" })}
             </Button>
           </li>
         ) : null}

@@ -97,13 +97,13 @@ const whyNot = (v: Verdict, d: Dest | null, t: T): string =>
           : "";
 const groupName = (k: GroupKey, t: T): string =>
   ({
-    ask: t("需要处理", { $ctx: "添加素材：托盘里一组的标题" }),
-    image: t("图片", { $ctx: "添加素材：托盘里一组的标题" }),
-    video: t("视频", { $ctx: "添加素材：托盘里一组的标题" }),
-    file: t("文件", { $ctx: "添加素材：托盘里一组的标题" }),
-    link: t("链接", { $ctx: "添加素材：托盘里一组的标题" }),
-    text: t("文字", { $ctx: "添加素材：托盘里一组的标题" }),
-    dup: t("档案馆已有", { $ctx: "添加素材：托盘里一组的标题" }),
+    ask: t("需要处理", { $ctx: "Add items: group title in the tray" }),
+    image: t("图片", { $ctx: "Add items: group title in the tray" }),
+    video: t("视频", { $ctx: "Add items: group title in the tray" }),
+    file: t("文件", { $ctx: "Add items: group title in the tray" }),
+    link: t("链接", { $ctx: "Add items: group title in the tray" }),
+    text: t("文字", { $ctx: "Add items: group title in the tray" }),
+    dup: t("档案馆已有", { $ctx: "Add items: group title in the tray" }),
   })[k];
 const dayOf = (at: number, tz?: string): string => {
   try {
@@ -521,7 +521,7 @@ export function AddSheet({
                     {i && o.kind === "topic" && options[i - 1]?.kind === "event" ? <SelectSeparator /> : null}
                     <SelectItem
                       value={o.id}
-                      hint={o.kind === "event" && o.start ? dayOf(o.start, o.tz) : t("专题", { $ctx: "种类：这一个是专题" })}
+                      hint={o.kind === "event" && o.start ? dayOf(o.start, o.tz) : t("专题", { $ctx: "Kind: this one is a collection" })}
                     >
                       {o.title || t("未命名")}
                     </SelectItem>
@@ -557,7 +557,7 @@ export function AddSheet({
             {target ? <p className="aa-done-to">{target.title}</p> : null}
             <div className="aa-done-a">
               <Button variant="primary" onClick={() => onSee(dest)}>
-                {t("查看", { $ctx: "按钮：去看刚添加到的那一场活动或专题" })}
+                {t("查看", { $ctx: "Button: go to the event or collection just added to" })}
               </Button>
               <Button onClick={again}>{t("继续添加")}</Button>
             </div>
@@ -595,7 +595,7 @@ export function AddSheet({
               ) : null}
               {run.added ? (
                 <Button variant={run.failed.length ? "secondary" : "primary"} onClick={() => onSee(dest)}>
-                  {t("查看", { $ctx: "按钮：去看刚添加到的那一场活动或专题" })}
+                  {t("查看", { $ctx: "Button: go to the event or collection just added to" })}
                 </Button>
               ) : null}
               <Button onClick={again}>{t("继续添加")}</Button>

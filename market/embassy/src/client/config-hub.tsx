@@ -271,7 +271,7 @@ export function CapabilitiesPage({ desk }: { readonly desk: Desk }): ReactNode {
   return (
     <>
       <Head
-        title={t("能力与路由", { $ctx: "大使馆配置区第一页：本城各项服务能力的开关与多模型路由策略" })}
+        title={t("能力与路由", { $ctx: "Embassy settings page one: switches for this city's services and multi-model routing policy" })}
         sub={t("已启用 {on} / {total} 项能力", { on: enabledCount, total: allCapabilities.length })}
       >
         {closed ? null : (
@@ -415,7 +415,7 @@ export function CapabilitiesPage({ desk }: { readonly desk: Desk }): ReactNode {
                           {own ? null : (
                             <span className="m em-key-facts" data-fixed="">
                               {t("由服务器运营者决定", {
-                                $ctx: "主机服务的一行：这项服务开不开由运营服务器的人在配置里定，协调者不能开关",
+                                $ctx: "Host service row: whether this service is on is set by the server operator in configuration; coordinators cannot switch it",
                               })}
                             </span>
                           )}
@@ -488,7 +488,9 @@ export function ProvidersPage({ desk }: { readonly desk: Desk }): ReactNode {
   return (
     <>
       <Head
-        title={t("第三方服务", { $ctx: "大使馆配置区第二页：按类别管理的全部第三方服务商密钥与自定义端点" })}
+        title={t("第三方服务", {
+          $ctx: "Embassy settings page two: all third-party provider keys and custom endpoints, managed by category",
+        })}
         sub={t("已配置 {ready} / {total} 家服务商", { ready: configuredCount, total: config.providers.length })}
       >
         {closed ? null : (
@@ -582,13 +584,15 @@ export function ProvidersPage({ desk }: { readonly desk: Desk }): ReactNode {
                   </span>
                   <span className="em-prov-acts">
                     <span className={`em-tag${on ? TONE[st] || (st ? "" : " on") : ""}`} data-state={on ? st || "on" : "off"}>
-                      {!on ? t("未配置", { $ctx: "钥匙的状态" }) : st ? keyMark(t, st) : t("已配置", { $ctx: "钥匙的状态" })}
+                      {!on ? t("未配置", { $ctx: "Key status" }) : st ? keyMark(t, st) : t("已配置", { $ctx: "Key status" })}
                     </span>
                     {canProbe ? (
                       <button type="button" className="em-b sm ghost" disabled={busy} data-probe="" onClick={run(() => probe(p.id))}>
                         {busy
-                          ? t("检测中", { $ctx: "按钮：服务器正在检测这把 API 密钥" })
-                          : t("检测", { $ctx: "按钮：让服务器当场检测这把 API 密钥能不能用、余额多少" })}
+                          ? t("检测中", { $ctx: "Button: the server is checking this API key" })
+                          : t("检测", {
+                              $ctx: "Button: have the server check right now whether this API key works and what balance remains",
+                            })}
                       </button>
                     ) : null}
                     {closed ? null : (
@@ -598,7 +602,7 @@ export function ProvidersPage({ desk }: { readonly desk: Desk }): ReactNode {
                         data-config-provider={p.id}
                         onClick={() => open({ kind: "providerKey", provider: p })}
                       >
-                        {on ? t("更换", { $ctx: "按钮：换一把钥匙" }) : t("配置", { $ctx: "按钮：配上钥匙" })}
+                        {on ? t("更换", { $ctx: "Button: swap in a different key" }) : t("配置", { $ctx: "Button: set up a key" })}
                       </button>
                     )}
                     {!closed && p.custom ? (
@@ -635,7 +639,7 @@ export function ChannelsPage({ desk }: { readonly desk: Desk }): ReactNode {
   return (
     <>
       <Head
-        title={t("外部通道", { $ctx: "大使馆配置区：同步外部活动的通道" })}
+        title={t("外部通道", { $ctx: "Embassy settings: channels for syncing outside events" })}
         sub={<span className="em-tag light">{t("一位协调者即可")}</span>}
       />
       <div className="em-set">
@@ -808,11 +812,11 @@ export function ProviderKeySheet({
       ))}
       <div className="em-sheet-acts">
         <button type="button" className="em-sbtn primary" data-yes="" disabled={busy} onClick={() => void onSave()}>
-          {t("保存", { $ctx: "按钮：把钥匙存到服务器" })}
+          {t("保存", { $ctx: "Button: store the key on the server" })}
         </button>
         {cityKey ? (
           <button type="button" className="em-slink danger" data-clear="" disabled={busy} onClick={() => void onClear()}>
-            {t("移除", { $ctx: "按钮：从服务器拿掉钥匙" })}
+            {t("移除", { $ctx: "Button: remove the key from the server" })}
           </button>
         ) : null}
         <button type="button" className="em-slink" data-close="" onClick={close}>

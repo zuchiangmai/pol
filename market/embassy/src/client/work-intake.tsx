@@ -12,8 +12,8 @@ const SEP = " · ";
 
 const SOURCES = (t: T): readonly (readonly [string, string])[] => [
   ["", t("全部")],
-  ["join", t("申请", { $ctx: "入城的来源：自己申请的" })],
-  ["link", t("邀请链接", { $ctx: "标题：发出去的邀请链接列表" })],
+  ["join", t("申请", { $ctx: "Source of joining: applied on their own" })],
+  ["link", t("邀请链接", { $ctx: "Title: list of invite links sent out" })],
 ];
 
 function Admission({ desk }: { readonly desk: Desk }): ReactNode {
@@ -28,7 +28,9 @@ function Admission({ desk }: { readonly desk: Desk }): ReactNode {
       <div
         className="em-chips"
         role="radiogroup"
-        aria-label={t("入城方式", { $ctx: "入城的设置：申请的人直接成为居民，还是等协调者逐个审核" })}
+        aria-label={t("入城方式", {
+          $ctx: "Joining setting: applicants become residents directly, or wait for coordinators to review each one",
+        })}
       >
         {/* biome-ignore lint/a11y/useSemanticElements: one of two chips, as 入城's other filters are drawn */}
         <button
@@ -38,7 +40,7 @@ function Admission({ desk }: { readonly desk: Desk }): ReactNode {
           aria-checked={!open}
           onClick={open ? pick("manual") : undefined}
         >
-          {t("逐个审核", { $ctx: "入城方式：申请由协调者一份一份审" })}
+          {t("逐个审核", { $ctx: "Joining method: coordinators review applications one by one" })}
         </button>
         {/* biome-ignore lint/a11y/useSemanticElements: one of two chips, as 入城's other filters are drawn */}
         <button
@@ -48,7 +50,7 @@ function Admission({ desk }: { readonly desk: Desk }): ReactNode {
           aria-checked={open}
           onClick={open ? undefined : pick("open")}
         >
-          {t("直接入城", { $ctx: "入城方式：申请的人马上成为居民" })}
+          {t("直接入城", { $ctx: "Joining method: applicants become residents immediately" })}
         </button>
       </div>
       {said}
@@ -56,7 +58,7 @@ function Admission({ desk }: { readonly desk: Desk }): ReactNode {
   );
 }
 
-const gateWord = (t: T): string => t("入城", { $ctx: "控制台的一区：申请、待领签证、邀请链接" });
+const gateWord = (t: T): string => t("入城", { $ctx: "Console section: applications, pending visas, invitation links" });
 
 export function Pipeline({ desk }: { readonly desk: Desk }): ReactNode {
   const { c, t, names, base, run, open, props, closed } = desk;
@@ -104,7 +106,7 @@ export function Pipeline({ desk }: { readonly desk: Desk }): ReactNode {
             <span className="grow" />
             {flow.review.length && !closed ? (
               <a className="em-b sm" href={`${base}/review`}>
-                {t("逐个审核", { $ctx: "按钮：去逐个审核入城申请" })}
+                {t("逐个审核", { $ctx: "Button: go review join applications one by one" })}
               </a>
             ) : null}
           </h2>
@@ -137,7 +139,7 @@ export function Pipeline({ desk }: { readonly desk: Desk }): ReactNode {
         </section>
         <section className="em-lane">
           <h2>
-            {t("待领取", { $ctx: "入城管线的一段：发出去还没被领走的待领签证、还能用的邀请链接" })}
+            {t("待领取", { $ctx: "Joining pipeline stage: pending visas and usable invite links that have not been claimed" })}
             {claim.length ? <i>{claim.length}</i> : null}
           </h2>
           {claim.length ? (
@@ -148,7 +150,7 @@ export function Pipeline({ desk }: { readonly desk: Desk }): ReactNode {
                     <Ico name="link" size={18} />
                   </span>
                   <span className="grow">
-                    <b>{t("邀请链接", { $ctx: "标题：发出去的邀请链接列表" })}</b>
+                    <b>{t("邀请链接", { $ctx: "Title: list of invite links sent out" })}</b>
                     <span className="m">
                       {t("{who} 开设", { who: names.of(x.inv.by) })}
                       {SEP}
@@ -163,11 +165,11 @@ export function Pipeline({ desk }: { readonly desk: Desk }): ReactNode {
                 ) : null}
                 <span className="em-k-acts">
                   <button type="button" className="em-b sm" onClick={run(() => showInvite({ ...desk, props }, x.inv))}>
-                    {t("链接", { $ctx: "按钮：再看这张邀请的链接" })}
+                    {t("链接", { $ctx: "Button: view this invitation's link again" })}
                   </button>
                   {closed ? null : (
                     <button type="button" className="em-b sm ghost" onClick={run(() => props.revoke(x.inv))}>
-                      {t("撤回", { $ctx: "按钮：撤回这张邀请" })}
+                      {t("撤回", { $ctx: "Button: withdraw this invitation" })}
                     </button>
                   )}
                 </span>
@@ -185,7 +187,7 @@ export function Pipeline({ desk }: { readonly desk: Desk }): ReactNode {
         </section>
         <section className="em-lane">
           <h2>
-            {t("落脚", { $ctx: "入城管线的一段：入城 30 天以内的新居民" })}
+            {t("落脚", { $ctx: "Joining pipeline stage: new residents within 30 days of joining" })}
             {flow.settle.length ? <i>{flow.settle.length}</i> : null}
           </h2>
           {flow.settle.length ? (
@@ -268,8 +270,10 @@ export function Review({ desk, item }: { readonly desk: Desk; readonly item: str
   return (
     <div className="em-review">
       <header className="em-rhead">
-        <b>{t("逐个审核", { $ctx: "标题：一次看一份入城申请" })}</b>
-        <span className="em-sub">{t("{i} / {n}", { i: idx + 1, n: list.length, $ctx: "逐个审：第几份 / 一共几份" })}</span>
+        <b>{t("逐个审核", { $ctx: "Title: review one join application at a time" })}</b>
+        <span className="em-sub">
+          {t("{i} / {n}", { i: idx + 1, n: list.length, $ctx: "Case-by-case review: which request of how many" })}
+        </span>
         <span className="em-pips" aria-hidden="true">
           {list.slice(0, 12).map((x, i) => (
             <i key={x.id} className={i <= idx ? "on" : ""} />
@@ -295,7 +299,7 @@ export function Review({ desk, item }: { readonly desk: Desk; readonly item: str
           ) : null}
         </section>
         <aside className="em-card em-rside">
-          <h3>{t("依据", { $ctx: "逐个审的右栏：判断准不准入时看的几样" })}</h3>
+          <h3>{t("依据", { $ctx: "Case-by-case review, right column: the items to look at when deciding on admission" })}</h3>
           <p className="em-quiet">{t("暂无认识此人的居民")}</p>
         </aside>
       </div>
@@ -306,22 +310,24 @@ export function Review({ desk, item }: { readonly desk: Desk; readonly item: str
           <>
             <button type="button" className="em-b primary big" onClick={admit}>
               <Ico name="check" size={18} />
-              {t("准入", { $ctx: "按钮：准入这个人" })}
+              {t("准入", { $ctx: "Button: admit this person" })}
               <kbd>A</kbd>
             </button>
             <button type="button" className="em-b ghost big" onClick={decline}>
-              {t("拒绝", { $ctx: "按钮：不让这个人住进来" })}
+              {t("拒绝", { $ctx: "Button: do not let this person in" })}
               <kbd>R</kbd>
             </button>
             <button type="button" className="em-b ghost big" onClick={() => open({ kind: "pick", for: "rekey", join: j })}>
-              {t("更换身份", { $ctx: "按钮：这份申请的人是本城居民，原来的身份丢了，换到这个新身份上" })}
+              {t("更换身份", {
+                $ctx: "Button: the applicant is a resident of this city who lost their old identity; move them to this new identity",
+              })}
             </button>
           </>
         )}
         <span className="grow" />
         {list.length > 1 ? (
           <button type="button" className="em-b ghost big" onClick={() => go(next)}>
-            {t("跳过", { $ctx: "按钮：先不处理这一份，看下一份" })}
+            {t("跳过", { $ctx: "Button: set this request aside and look at the next one" })}
             <kbd>J</kbd>
           </button>
         ) : null}
@@ -367,12 +373,12 @@ function Links({ desk, links }: { readonly desk: Desk; readonly links: readonly 
         </span>
         {inv.revoked ? null : (
           <button type="button" className="em-b sm" onClick={run(() => showInvite(desk, inv))}>
-            {t("链接", { $ctx: "按钮：再看这张邀请的链接" })}
+            {t("链接", { $ctx: "Button: view this invitation's link again" })}
           </button>
         )}
         {on && !closed ? (
           <button type="button" className="em-b sm ghost" onClick={run(() => props.revoke(inv))}>
-            {t("撤回", { $ctx: "按钮：撤回这张邀请" })}
+            {t("撤回", { $ctx: "Button: withdraw this invitation" })}
           </button>
         ) : null}
       </li>

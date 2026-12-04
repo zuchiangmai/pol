@@ -523,7 +523,7 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
         ? t("提交审核（{n} 场）", { n: activeDates.length })
         : t("发布 {n} 场", { n: activeDates.length })
       : review
-        ? t("提交审核", { $ctx: "按钮：把这一场交给城里审，通过了才进城的日历" })
+        ? t("提交审核", { $ctx: "Button: submit this event to the city for review; it joins the city calendar once approved" })
         : t("发布");
 
   return (
