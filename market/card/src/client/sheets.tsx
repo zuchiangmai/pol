@@ -98,9 +98,9 @@ export function PersonCardBody({
     const ok = await copyText(value);
     if (ok) {
       setCopiedKey(key);
-      toast(t("已复制{label}：{value}", { label, value }));
+      toast(t("Copied {label}: {value}", { label, value }));
     } else {
-      toast(t("复制失败，请手动复制"), true);
+      toast(t("Couldn’t copy automatically. Please copy manually."), true);
     }
   };
 
@@ -119,7 +119,7 @@ export function PersonCardBody({
               <span className="cd-contact-val">{contact.display}</span>
             </span>
             <span className="cd-afford open">
-              {t("打开")} <span aria-hidden="true">↗</span>
+              {t("Open")} <span aria-hidden="true">↗</span>
             </span>
           </a>
         </li>
@@ -135,9 +135,9 @@ export function PersonCardBody({
               <span className="cd-contact-label">{label}</span>
               <span className="cd-contact-val">{contact.email}</span>
             </span>
-            <span className={copied ? "cd-afford ok" : "cd-afford"}>{copied ? t("✓ 已复制") : t("复制")}</span>
+            <span className={copied ? "cd-afford ok" : "cd-afford"}>{copied ? t("✓ Copied") : t("Copy")}</span>
           </button>
-          <a className="cd-mail-open" href={contact.href} aria-label={t("发送邮件")} title={t("发送邮件")}>
+          <a className="cd-mail-open" href={contact.href} aria-label={t("Send email")} title={t("Send email")}>
             ↗
           </a>
         </li>
@@ -156,7 +156,7 @@ export function PersonCardBody({
             <span className="cd-contact-label">{label}</span>
             <span className="cd-contact-val">{contact.value}</span>
           </span>
-          <span className={copied ? "cd-afford ok" : "cd-afford"}>{copied ? t("✓ 已复制") : t("复制")}</span>
+          <span className={copied ? "cd-afford ok" : "cd-afford"}>{copied ? t("✓ Copied") : t("Copy")}</span>
         </button>
       </li>
     );
@@ -184,7 +184,7 @@ export function PersonCardBody({
         </div>
         {isMe && !snap.closed && onEdit ? (
           <button type="button" className="btn cd-edit-trigger" onClick={onEdit}>
-            {t("编辑")}
+            {t("Edit")}
           </button>
         ) : null}
       </div>
@@ -197,15 +197,15 @@ export function PersonCardBody({
 
       {contacts.length > 0 ? (
         <div className="cd-contacts-wrap">
-          <div className="cd-sec-label">{t("联系方式")}</div>
+          <div className="cd-sec-label">{t("Contact Channels")}</div>
           <ul className="cd-contacts">{contacts.map((c, idx) => renderContactRow(c, idx))}</ul>
         </div>
       ) : bio === "" ? (
         <div className="cd-empty-box">
-          <p className="cd-empty">{isMe ? t("还没有填写简介与联系方式") : t("暂未公开简介或联系方式")}</p>
+          <p className="cd-empty">{isMe ? t("No bio or contact channels added yet.") : t("No bio or contact channels shared yet.")}</p>
           {isMe && !snap.closed && onEdit ? (
             <button type="button" className="btn primary cd-empty-btn" onClick={onEdit}>
-              {t("完善我的名片")}
+              {t("Complete my card")}
             </button>
           ) : null}
         </div>
@@ -224,7 +224,7 @@ export function PersonCardBody({
                 go(`/@${handle}`);
               }}
             >
-              <span>{t("个人花园")}</span>
+              <span>{t("Personal Garden")}</span>
               <span className="cd-garden-path">{`/@${handle} ↗`}</span>
             </a>
           ) : null}
@@ -263,7 +263,7 @@ export function PersonCardSheet({
   readonly t: T;
 }): ReactNode {
   return (
-    <Sheet open={open} onOpenChange={onOpenChange} title={t("个人名片")} closeLabel={t("关闭")} className="cd-sheet">
+    <Sheet open={open} onOpenChange={onOpenChange} title={t("Profile Card")} closeLabel={t("Close")} className="cd-sheet">
       {open ? (
         <PersonCardBody
           did={did}
@@ -348,7 +348,7 @@ export function PersonCardEditSheet({
       const read = await readAvatar(file);
       setAvatarChoice(read);
     } catch {
-      toast(t("无法读取这张图片"), true);
+      toast(t("Couldn’t read this image."), true);
     }
   };
 
@@ -382,7 +382,7 @@ export function PersonCardEditSheet({
         avatar: avatarChoice,
       });
       if (ok) {
-        toast(t("名片已保存"));
+        toast(t("Profile card saved."));
         onOpenChange(false);
       }
     } finally {
@@ -393,7 +393,7 @@ export function PersonCardEditSheet({
   const hasExistingAvatar = Boolean(profile?.avatar && avatarChoice !== "clear") || typeof avatarChoice === "object";
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange} title={t("编辑名片")} closeLabel={t("关闭")} className="cd-edit-sheet">
+    <Sheet open={open} onOpenChange={onOpenChange} title={t("Edit Card")} closeLabel={t("Close")} className="cd-edit-sheet">
       <form className="cd-form" onSubmit={(e) => void onSubmit(e)}>
         <div className="cd-avatar-edit">
           <CardAvatarView
@@ -404,32 +404,32 @@ export function PersonCardEditSheet({
           />
           <div className="cd-avatar-acts">
             <label className="btn cd-file-label">
-              {typeof avatarChoice === "object" ? t("已选新头像") : t("更换头像")}
+              {typeof avatarChoice === "object" ? t("New avatar selected") : t("Change Avatar")}
               <input type="file" accept="image/*" hidden onChange={(e) => void onPickAvatar(e)} />
             </label>
             {hasExistingAvatar ? (
               <button type="button" className="link" onClick={() => setAvatarChoice("clear")}>
-                {t("移除头像")}
+                {t("Remove avatar")}
               </button>
             ) : null}
           </div>
         </div>
 
         <label className="cd-field">
-          <span className="cd-label">{t("昵称")}</span>
+          <span className="cd-label">{t("Display Name")}</span>
           <input
             type="text"
             className="cd-input"
             maxLength={40}
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder={profile?.handle ? `@${profile.handle}` : t("大家看到的称呼")}
+            placeholder={profile?.handle ? `@${profile.handle}` : t("How people see you")}
           />
         </label>
 
         <label className="cd-field">
           <span className="cd-label-row">
-            <span className="cd-label">{t("一句话简介")}</span>
+            <span className="cd-label">{t("One-line Bio")}</span>
             <span className="cd-count">{`${bio.length}/160`}</span>
           </span>
           <textarea
@@ -438,21 +438,21 @@ export function PersonCardEditSheet({
             maxLength={160}
             value={bio}
             onChange={(e) => setBio(e.target.value)}
-            placeholder={t("你在做什么、关注什么话题，方便活动伙伴认识你")}
+            placeholder={t("What you’re working on or interested in, so event attendees can get to know you")}
           />
         </label>
 
         <div className="cd-field">
           <span className="cd-label-row">
-            <span className="cd-label">{t("联系方式")}</span>
-            <span className="cd-hint">{t("链接直接打开，微信号等一键复制")}</span>
+            <span className="cd-label">{t("Contact Channels")}</span>
+            <span className="cd-hint">{t("Links open directly; IDs like WeChat copy in one tap")}</span>
           </span>
           <div className="cd-edit-rows">
             {rows.map((row) => (
               <div key={row.id} className="cd-edit-row">
                 <select
                   className="cd-select"
-                  aria-label={t("渠道")}
+                  aria-label={t("Channel")}
                   value={row.kind}
                   onChange={(e) => updateRow(row.id, { kind: e.target.value as ContactKind })}
                 >
@@ -472,9 +472,9 @@ export function PersonCardEditSheet({
                     placeholder={channelPlaceholder(row.kind, t)}
                     aria-label={channelLabel(row.kind, t)}
                   />
-                  <span className="cd-mode-tag">{isCopyFirstChannel(row.kind) ? t("复制") : t("打开")}</span>
+                  <span className="cd-mode-tag">{isCopyFirstChannel(row.kind) ? t("Copy") : t("Open")}</span>
                 </div>
-                <button type="button" className="cd-row-del" aria-label={t("删除")} onClick={() => removeRow(row.id)}>
+                <button type="button" className="cd-row-del" aria-label={t("Remove")} onClick={() => removeRow(row.id)}>
                   ×
                 </button>
               </div>
@@ -482,17 +482,17 @@ export function PersonCardEditSheet({
           </div>
           {rows.length < 6 ? (
             <button type="button" className="link cd-add-row" onClick={addRow}>
-              {t("+ 添加联系方式")}
+              {t("+ Add contact channel")}
             </button>
           ) : null}
         </div>
 
         <div className="cd-form-acts">
           <button type="button" className="btn" onClick={() => onOpenChange(false)}>
-            {t("取消")}
+            {t("Cancel")}
           </button>
           <button type="submit" className="btn primary" disabled={saving}>
-            {saving ? t("正在保存…") : t("保存名片")}
+            {saving ? t("Saving…") : t("Save Card")}
           </button>
         </div>
       </form>

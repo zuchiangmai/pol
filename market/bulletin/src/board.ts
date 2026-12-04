@@ -103,7 +103,7 @@ export function boardOf(ctx: Ctx, Notices: RecordType<NoticeBody>): BulletinMode
     const view = ctx.city.source.getSnapshot();
     const who = view.me ?? "";
     if (who !== "" && !view.holders.coordinator.includes(who)) {
-      throw refusal("仅协调者可张贴告示");
+      throw refusal("Only coordinators can post notices.");
     }
     return view.did;
   };

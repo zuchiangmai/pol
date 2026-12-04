@@ -28,7 +28,7 @@ function buildChunkAad(fileId: Uint8Array, chunkIndex: number, isFinal: boolean)
 
 async function importAesKey(keyHex: string): Promise<CryptoKey> {
   const raw = hexToBytes(keyHex);
-  if (raw.byteLength !== 32) throw new Error("加密主密钥长度须为 256 位");
+  if (raw.byteLength !== 32) throw new Error("The master encryption key must be 256 bits.");
   const copy = new Uint8Array(32);
   copy.set(raw);
   return globalThis.crypto.subtle.importKey("raw", copy.buffer, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
@@ -89,15 +89,15 @@ export async function decryptVaultSingleChunk(
   chunkIndex: number,
   plainChunkSize = VAULT_CHUNK_BYTES,
 ): Promise<Uint8Array> {
-  if (encrypted.byteLength < 24 + IV_BYTES + TAG_BYTES) throw new Error("密文头已损坏");
+  if (encrypted.byteLength < 24 + IV_BYTES + TAG_BYTES) throw new Error("The encrypted backup is damaged.");
   const magic = new TextDecoder("ascii").decode(encrypted.subarray(0, 8));
-  if (magic !== HEADER_MAGIC) throw new Error("未知的加密备份格式");
+  if (magic !== HEADER_MAGIC) throw new Error("Couldn’t recognize this encrypted backup format.");
   const fileId = encrypted.subarray(8, 24);
   const key = await importAesKey(keyHex);
 
   const encryptedChunkStride = IV_BYTES + plainChunkSize + TAG_BYTES;
   const start = 24 + chunkIndex * encryptedChunkStride;
-  if (start >= encrypted.byteLength) throw new Error("分块索引超出范围");
+  if (start >= encrypted.byteLength) throw new Error("Couldn’t read part of the encrypted backup.");
   const end = Math.min(encrypted.byteLength, start + encryptedChunkStride);
   const isFinal = end === encrypted.byteLength;
 
@@ -117,7 +117,7 @@ export async function decryptVaultSingleChunk(
 
 /** Decrypts a full chunked vault payload, verifying final-chunk truncation integrity. */
 export async function decryptVaultBytes(encrypted: Uint8Array, keyHex: string, plainChunkSize = VAULT_CHUNK_BYTES): Promise<Uint8Array> {
-  if (encrypted.byteLength < 24 + IV_BYTES + TAG_BYTES) throw new Error("密文长度不足");
+  if (encrypted.byteLength < 24 + IV_BYTES + TAG_BYTES) throw new Error("The encrypted backup is incomplete.");
   const stride = IV_BYTES + plainChunkSize + TAG_BYTES;
   const count = Math.max(1, Math.ceil((encrypted.byteLength - 24) / stride));
   const parts: Uint8Array[] = [];
@@ -226,7 +226,7 @@ export async function putR2Object(options: {
     body: copy.buffer,
   });
   if (!res.ok) {
-    throw refusal("R2 上传失败 ({status})", { status: res.status });
+    throw refusal("R2 upload failed ({status}).", { status: res.status });
   }
 }
 

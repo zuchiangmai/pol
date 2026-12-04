@@ -55,9 +55,9 @@ export function EventShowcase({ sub, surface, usePlaza, useCity, show, pin, toas
   const run = async (fn: () => Promise<boolean>): Promise<void> => {
     setBusy(true);
     try {
-      if (!(await fn())) toast(t("没有保存，请再试一次"), true);
+      if (!(await fn())) toast(t("Not saved. Please try again."), true);
     } catch {
-      toast(t("没有保存，请再试一次"), true);
+      toast(t("Not saved. Please try again."), true);
     } finally {
       setBusy(false);
     }
@@ -67,44 +67,52 @@ export function EventShowcase({ sub, surface, usePlaza, useCity, show, pin, toas
       {label}
     </button>
   );
-  const shown = [act(t("置顶"), () => pin(sub, true)), act(t("从广场隐藏"), () => show(sub, false))];
+  const shown = [act(t("Pin"), () => pin(sub, true)), act(t("Hide from plaza"), () => show(sub, false))];
   const line: { readonly tag: string; readonly cls: string; readonly why: string; readonly acts: readonly ReactNode[] } =
     x.key === "pinned"
-      ? { tag: t("已置顶"), cls: "ok", why: t("策展人置顶在广场头条"), acts: [act(t("取消置顶"), () => pin(sub, false))] }
+      ? {
+          tag: t("Pinned"),
+          cls: "ok",
+          why: t("A curator pinned it to the top of the plaza."),
+          acts: [act(t("Unpin"), () => pin(sub, false))],
+        }
       : x.key === "shown"
         ? {
-            tag: t("广场展示中"),
+            tag: t("On the plaza"),
             cls: "ok",
             why:
               x.by === "curator"
-                ? t("策展人选中")
+                ? t("A curator picked it.")
                 : x.by === "rule"
-                  ? t("自动挑选：符合「{rule}」", { rule: x.rule })
-                  : t("自动挑选：本场有现场照片或资料"),
+                  ? t("Picked automatically: matches “{rule}”", { rule: x.rule })
+                  : t("Picked automatically: it has photos or materials."),
             acts: shown,
           }
         : x.key === "hidden"
           ? {
-              tag: t("已隐藏"),
+              tag: t("Hidden"),
               cls: "",
-              why: x.series ? t("策展人隐藏了这个系列") : t("策展人从广场隐藏了这一场"),
-              acts: [act(t("恢复展示"), () => show(sub, true))],
+              why: x.series ? t("A curator hid this series.") : t("A curator hid this event from the plaza."),
+              acts: [act(t("Show again"), () => show(sub, true))],
             }
           : x.key === "passed"
             ? {
-                tag: t("未展示"),
+                tag: t("Not shown"),
                 cls: "",
-                why: config.mode === "manual" ? t("广场为手动挑选，等策展人选中") : t("这次自动挑选没有选中"),
-                acts: [act(t("在广场展示"), () => show(sub, true))],
+                why:
+                  config.mode === "manual"
+                    ? t("The plaza is curated by hand. It shows once a curator picks it.")
+                    : t("Not picked this time."),
+                acts: [act(t("Show on plaza"), () => show(sub, true))],
               }
             : x.key === "coming"
-              ? { tag: t("近期日程"), cls: "soft", why: t("出现在广场的近期日程"), acts: [] }
-              : { tag: t("未展示"), cls: "", why: t("公开且通过审核的活动会出现在广场的近期日程"), acts: [] };
+              ? { tag: t("Upcoming"), cls: "soft", why: t("Listed in the plaza’s upcoming events."), acts: [] }
+              : { tag: t("Not shown"), cls: "", why: t("Public, approved events are listed in the plaza’s upcoming events."), acts: [] };
   const acts = mine && !closed ? line.acts : [];
   return (
     <div className="pz-promote">
       <p className="pz-promote-head">
-        <b>{t("广场")}</b>
+        <b>{t("Plaza")}</b>
         <span className={`pz-tag ${line.cls}`}>{line.tag}</span>
       </p>
       <p className="pz-small">{line.why}</p>

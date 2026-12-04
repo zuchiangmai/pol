@@ -3,7 +3,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cell } from "@pol/app-kit";
-import { domain } from "@pol/locale/words";
+import { appWords } from "@pol/locale/words";
 import { hookOf, standardKit } from "@pol/ui/testing";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -99,7 +99,7 @@ async function screen(shape: Shape, then?: (page: { box: HTMLElement; how: Local
         sendText={hold.sendText}
         save={hold.save}
         copy={hold.copy}
-        t={domain("local")}
+        t={appWords("local")}
       />,
     ),
   );

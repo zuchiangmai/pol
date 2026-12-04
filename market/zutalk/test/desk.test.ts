@@ -330,7 +330,7 @@ test("coordinators allocate and revoke their own grants; residents and other coo
   expect(mine.mineToRevoke).toBe(true);
   expect(carols.mineToRevoke).toBe(false);
 
-  await expect(model.revoke(carols.id)).rejects.toThrow("仅签发该额度的协调者可撤回");
+  await expect(model.revoke(carols.id)).rejects.toThrow("Only the coordinator who issued this grant can withdraw it");
   expect(await model.revoke("did:zu:nobody~missing")).toBe(false);
   expect(await model.revoke(mine.id)).toBe(true);
   expect(device.records("talk/grant").filter((r) => r.header.by === "did:zu:ada")).toHaveLength(0);
@@ -338,7 +338,7 @@ test("coordinators allocate and revoke their own grants; residents and other coo
   const resident = start(zutalk, { me: "did:zu:bob", now: NOW });
   const residentModel = resident.model<ZutalkModel>("zutalk");
   await resident.settle();
-  await expect(residentModel.grant("did:zu:bob", 500, 30)).rejects.toThrow("仅协调者可分配字幕额度");
+  await expect(residentModel.grant("did:zu:bob", 500, 30)).rejects.toThrow("Only coordinators can allocate caption quota");
 });
 
 test("offline and dead-host writes stay pending locally without hanging, clear pending when online, and dispose cleanly", async () => {

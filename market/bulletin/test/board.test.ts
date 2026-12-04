@@ -85,7 +85,7 @@ test("a coordinator posts the text alone and takes it down; a resident does neit
   const theirs = resident.model<BulletinModel>("bulletin");
   await resident.settle();
   expect(theirs.sources.board.getSnapshot().can).toBe(false);
-  await expect(theirs.post("我也想贴")).rejects.toThrow("仅协调者可张贴告示");
+  await expect(theirs.post("我也想贴")).rejects.toThrow("Only coordinators can post notices.");
 });
 
 test("with no way to the city a notice is on the board at once and waits; once the city has it, it waits no more", async () => {

@@ -71,16 +71,18 @@ export function formatHours(hours: number): string {
 /** Formats elapsed service seconds into localized human duration (`0 分`, `45 秒`, `18 分`, `2 小时 15 分`). */
 export function formatDuration(seconds: number, t: T): string {
   const safe = Number.isFinite(seconds) ? Math.max(0, Math.round(seconds)) : 0;
-  if (safe === 0) return t("0 分");
-  if (safe < 60) return t("{s} 秒", { s: fmt.number(safe) });
-  if (safe < 3600) return t("{m} 分", { m: fmt.number(Math.max(1, Math.round(safe / 60))) });
+  if (safe === 0) return t("0m");
+  if (safe < 60) return t("{s}s", { s: fmt.number(safe) });
+  if (safe < 3600) return t("{m}m", { m: fmt.number(Math.max(1, Math.round(safe / 60))) });
   let hours = Math.floor(safe / 3600);
   let mins = Math.round((safe % 3600) / 60);
   if (mins === 60) {
     hours += 1;
     mins = 0;
   }
-  return mins === 0 ? t("{h} 小时", { h: fmt.number(hours) }) : t("{h} 小时 {m} 分", { h: fmt.number(hours), m: fmt.number(mins) });
+  return mins === 0
+    ? t("{h}h", { $ctx: "hours, spelled out", h: fmt.number(hours) })
+    : t("{h}h {m}m", { h: fmt.number(hours), m: fmt.number(mins) });
 }
 
 function shortDid(did: string): string {
@@ -135,7 +137,7 @@ export function ZutalkPage({
   const ready = useCity((c) => c.loaded);
   const title = useApps((apps) => apps.find((a) => a.name === "zutalk")?.title ?? "ZuTalk");
   const back = backTo("/");
-  const plain = <PageBar title={title} picture={null} back={{ label: back === "/" ? t("返回桌面") : t("返回"), go: () => go(back) }} />;
+  const plain = <PageBar title={title} picture={null} back={{ label: back === "/" ? t("Back to home") : t("Back"), go: () => go(back) }} />;
   const bar = renderFactorySlot("city.bar", { title, picture: { app: { icon: "a-caption", color: "green" } } }, { fallback: plain });
   const line = renderFactorySlot("city.line", {});
 
@@ -153,7 +155,7 @@ export function ZutalkPage({
       {line}
       <div className="zt">
         {!city && ready && deskLoaded ? (
-          <p className="zt-empty">{t("暂无所在的城")}</p>
+          <p className="zt-empty">{t("No city here yet")}</p>
         ) : (
           <DeskStage
             loading={!city}
@@ -399,14 +401,14 @@ function FloatingGlassDock({
 }): ReactNode {
   const items: readonly { readonly id: ZutalkView; readonly label: string; readonly badge?: string }[] = isCoordinator
     ? [
-        { id: "quota", label: t("我的额度") },
-        { id: "client", label: t("客户端") },
-        { id: "pulse", label: t("全城用时"), ...(liveOpenLanes > 0 ? { badge: `${liveOpenLanes}` } : {}) },
-        { id: "accounts", label: t("账号配额"), ...(accountsCount > 0 ? { badge: `${accountsCount}` } : {}) },
+        { id: "quota", label: t("My quota") },
+        { id: "client", label: t("Client") },
+        { id: "pulse", label: t("City usage"), ...(liveOpenLanes > 0 ? { badge: `${liveOpenLanes}` } : {}) },
+        { id: "accounts", label: t("Accounts"), ...(accountsCount > 0 ? { badge: `${accountsCount}` } : {}) },
       ]
     : [
-        { id: "quota", label: t("我的额度") },
-        { id: "client", label: t("客户端") },
+        { id: "quota", label: t("My quota") },
+        { id: "client", label: t("Client") },
       ];
 
   const activeIdx = Math.max(
@@ -419,11 +421,7 @@ function FloatingGlassDock({
   return (
     <header className="zt-dock-wrap">
       <div className="zt-dock">
-        <nav
-          className="zt-view-nav"
-          aria-label={t("功能界面")}
-          style={cssVars({ "--zt-nav-count": items.length, "--zt-nav-idx": activeIdx })}
-        >
+        <nav className="zt-view-nav" aria-label={t("Views")} style={cssVars({ "--zt-nav-count": items.length, "--zt-nav-idx": activeIdx })}>
           <span className="zt-glider zt-view-glider" aria-hidden />
           {items.map((item) => {
             const on = item.id === activeView;
@@ -444,7 +442,7 @@ function FloatingGlassDock({
         </nav>
 
         {showLanes ? (
-          <fieldset className="zt-lanes" aria-label={t("字幕路数折算")} style={cssVars({ "--zt-lane-idx": laneIdx })}>
+          <fieldset className="zt-lanes" aria-label={t("Caption stream rate")} style={cssVars({ "--zt-lane-idx": laneIdx })}>
             <span className="zt-glider zt-lane-glider" aria-hidden />
             {LANE_OPTIONS.map((option) => (
               <button
@@ -455,7 +453,7 @@ function FloatingGlassDock({
                 data-lanes={option}
                 onClick={() => onSetLanes(option)}
               >
-                <span>{option === 1 ? t("1–2 语") : t("3–4 语")}</span>
+                <span>{option === 1 ? t("1–2 langs") : t("3–4 langs")}</span>
               </button>
             ))}
           </fieldset>
@@ -532,14 +530,14 @@ function PersonalQuotaSurface({
 
   const roleText =
     me === ""
-      ? t("未登录")
+      ? t("Signed out")
       : isCoordinator
-        ? t("协调者")
+        ? t("Coordinator")
         : effectiveResident
-          ? t("本城居民")
+          ? t("Residents")
           : grantTotalMicros > 0
-            ? t("专项受助")
-            : t("访客");
+            ? t("Grant holder")
+            : t("Guest");
 
   const handleRefresh = async (): Promise<void> => {
     if (!onRefresh || refreshing) return;
@@ -558,7 +556,7 @@ function PersonalQuotaSurface({
       <section className="zt-glass-card zt-hero-card">
         <div className="zt-swiss-head">
           <div className="zt-title-row">
-            <h2>{t("我的字幕额度")}</h2>
+            <h2>{t("My caption quota")}</h2>
             {!loading ? <span className="zt-role-pill">{roleText}</span> : null}
           </div>
           {!loading ? (
@@ -566,11 +564,11 @@ function PersonalQuotaSurface({
               {liveQuota ? (
                 served && onRefresh ? (
                   <button type="button" className="zt-ghost-btn" disabled={refreshing} onClick={() => void handleRefresh()}>
-                    {refreshing ? t("同步中…") : t("刷新")}
+                    {refreshing ? t("Syncing…") : t("Refresh")}
                   </button>
                 ) : null
               ) : me !== "" ? (
-                <span className="zt-offline-pill">{t("本地估算")}</span>
+                <span className="zt-offline-pill">{t("Local estimate")}</span>
               ) : null}
             </div>
           ) : null}
@@ -581,36 +579,44 @@ function PersonalQuotaSurface({
         ) : me === "" ? (
           <div className="zt-visitor-hero">
             <div className="zt-balance-main">
-              <b>{t("{hours} 小时", { hours: formatHours(defaultResidentHours) })}</b>
+              <b>{t("{hours} hr", { hours: formatHours(defaultResidentHours) })}</b>
               <span>
-                {lanes === 1 ? t("每位本城居民每月默认享有的 1–2 语实时字幕时长") : t("每位本城居民每月默认享有的 3–4 语同传时长")}
+                {lanes === 1
+                  ? t("Default monthly 1–2 language live-caption allowance per resident")
+                  : t("Default monthly 3–4 language interpretation allowance per resident")}
               </span>
             </div>
             <SwissRuler ticks={horizon.ticks} t={t} />
             <div className="zt-visitor-actions">
-              <p className="zt-muted">{t("登录本城身份后自动启用月度额度；外部访客可由协调者分配补充额度。")}</p>
+              <p className="zt-muted">
+                {t(
+                  "Sign in with your city identity to activate monthly quota; external guests can receive extra allocations from coordinators.",
+                )}
+              </p>
               <button type="button" className="zt-action-link" onClick={() => onSelectView("client")}>
-                {t("下载与连接客户端")}
+                {t("Download & pair client")}
               </button>
             </div>
           </div>
         ) : !effectiveResident && totalLimitMicros === 0 ? (
           <div className="zt-visitor-hero">
-            <p className="zt-muted">{t("当前身份非本城居民且暂无有效补充额度，可联系本城协调者分配。")}</p>
+            <p className="zt-muted">
+              {t("You are not a city resident and have no active extra quota. Ask a coordinator for an allocation.")}
+            </p>
             <button type="button" className="zt-action-link" onClick={() => onSelectView("client")}>
-              {t("下载与连接客户端")}
+              {t("Download & pair client")}
             </button>
           </div>
         ) : (
           <>
             <div className="zt-balance-hero">
               <div className="zt-balance-main">
-                <b>{t("{hours} 小时", { hours: formatHours(leftHours) })}</b>
-                <span>{lanes === 1 ? t("当前按 1–2 语单路折算") : t("当前按 3–4 语三路同传折算")}</span>
+                <b>{t("{hours} hr", { hours: formatHours(leftHours) })}</b>
+                <span>{lanes === 1 ? t("Shown at 1–2 language single-stream rate") : t("Shown at 3–4 language 3-stream rate")}</span>
               </div>
               <div className="zt-reset-stat">
-                <span>{t("月度重置")}</span>
-                <strong>{liveQuota ? fmt.date(liveQuota.monthResetsAt) : t("每月 1 日 UTC")}</strong>
+                <span>{t("Monthly reset")}</span>
+                <strong>{liveQuota ? fmt.date(liveQuota.monthResetsAt) : t("1st of month UTC")}</strong>
               </div>
             </div>
 
@@ -624,29 +630,29 @@ function PersonalQuotaSurface({
               <div className="zt-legend">
                 <span>
                   <i className="zt-dot is-base" aria-hidden />
-                  {t("月度额度")}
+                  {t("Monthly base")}
                 </span>
                 <span>
                   <i className="zt-dot is-grant" aria-hidden />
-                  {t("补充额度")}
+                  {t("Extra quota")}
                 </span>
                 <span>
                   <i className="zt-dot is-used" aria-hidden />
-                  {t("已用")}
+                  {t("Used")}
                 </span>
               </div>
             </div>
 
             <div className="zt-spec-grid">
               <div className="zt-spec-cell">
-                <span className="zt-cell-label">{t("月度基础额度")}</span>
+                <span className="zt-cell-label">{t("Monthly base quota")}</span>
                 <div className="zt-spec-val">
                   <strong>
                     {effectiveResident
-                      ? t("{left} / {limit} 小时", { left: formatHours(monthlyLeftHours), limit: formatHours(monthlyLimitHours) })
-                      : t("非居民无月度额度")}
+                      ? t("{left} / {limit} hr", { left: formatHours(monthlyLeftHours), limit: formatHours(monthlyLimitHours) })
+                      : t("No resident monthly base")}
                   </strong>
-                  <span>{effectiveResident ? t("每月自动重置 · 优先扣减") : t("仅使用补充额度")}</span>
+                  <span>{effectiveResident ? t("Resets monthly · used first") : t("Draws from extra quota only")}</span>
                 </div>
                 <div className="zt-hair-bar" aria-hidden>
                   <i className="is-base" style={cssVars({ width: `${meterPercent(monthlyLeftMicros, monthlyLimitMicros)}%` })} />
@@ -654,11 +660,13 @@ function PersonalQuotaSurface({
               </div>
 
               <div className="zt-spec-cell">
-                <span className="zt-cell-label">{t("补充额度")}</span>
+                <span className="zt-cell-label">{t("Extra quota")}</span>
                 <div className="zt-spec-val">
-                  <strong>{grantTotalMicros > 0 ? t("{hours} 小时", { hours: formatHours(grantLeftHours) }) : t("暂无补充")}</strong>
+                  <strong>{grantTotalMicros > 0 ? t("{hours} hr", { hours: formatHours(grantLeftHours) }) : t("None")}</strong>
                   <span>
-                    {mine.until > 0 ? t("有效至 {date} · 最早到期先扣", { date: fmt.date(mine.until) }) : t("超出月度额度后由协调者分配")}
+                    {mine.until > 0
+                      ? t("Until {date} · soonest-expiring first", { date: fmt.date(mine.until) })
+                      : t("Allocated by coordinators beyond monthly base")}
                   </span>
                 </div>
                 <div className="zt-hair-bar" aria-hidden>
@@ -667,15 +675,15 @@ function PersonalQuotaSurface({
               </div>
             </div>
 
-            {keysMissing ? <p className="zt-warn-banner">{t("本城尚未配齐语音或 AI 密钥，请联系协调者配置。")}</p> : null}
+            {keysMissing ? <p className="zt-warn-banner">{t("Speech or AI service keys are not configured for this city yet.")}</p> : null}
           </>
         )}
       </section>
 
       {myGrants.length > 0 ? (
-        <section className="zt-glass-card zt-voucher-section" aria-label={t("我的补充额度记录")}>
+        <section className="zt-glass-card zt-voucher-section" aria-label={t("My extra quota grants")}>
           <div className="zt-swiss-head">
-            <h2>{t("我的补充额度记录")}</h2>
+            <h2>{t("My extra quota grants")}</h2>
           </div>
           <div className="zt-list">
             {myGrants.map((item) => (
@@ -723,37 +731,41 @@ function ClientBlueprintSurface({ me, go, t }: { readonly me: string; readonly g
     <div className="zt-stack">
       <section className="zt-glass-card zt-client-hero">
         <div className="zt-swiss-head">
-          <h2>{t("ZuTalk 桌面客户端")}</h2>
+          <h2>{t("ZuTalk for macOS")}</h2>
           <span className="zt-offline-pill">macOS</span>
         </div>
-        <p className="zt-client-lead">{t("实时多语字幕、会议录音与双语精修。用本城身份扫码登录后自动使用社区额度。")}</p>
+        <p className="zt-client-lead">
+          {t(
+            "Live multilingual captions, meeting recordings, and bilingual polish. Pair with your city identity QR code to use community quota.",
+          )}
+        </p>
         <div className="zt-client-cta-row">
           <a className="zt-dl" href={ZUTALK_RELEASE_URL} target="_blank" rel="noreferrer">
-            {t("下载 macOS 版")}
+            {t("Download for macOS")}
           </a>
           {me !== "" ? (
             <button type="button" className="zt-ghost-btn" onClick={() => go("/give")}>
-              {t("手机扫码连接新设备")}
+              {t("Pair a new device via QR")}
             </button>
           ) : null}
         </div>
       </section>
 
-      <section className="zt-step-grid" aria-label={t("三步接入流程")}>
+      <section className="zt-step-grid" aria-label={t("Three-step setup")}>
         <article className="zt-glass-card zt-step-card">
           <span className="zt-idx">01</span>
-          <h3>{t("安装并启动客户端")}</h3>
-          <p>{t("下载最新 macOS 安装包拖入 Applications，未登录时也可直接作为本地录音机使用。")}</p>
+          <h3>{t("Install & launch client")}</h3>
+          <p>{t("Drag the macOS installer into Applications; works offline as a local recorder even before signing in.")}</p>
         </article>
         <article className="zt-glass-card zt-step-card">
           <span className="zt-idx">02</span>
-          <h3>{t("手机扫码绑定身份")}</h3>
-          <p>{t("在客户端点击扫码登录，用已登录手机点开「连接新设备」对准二维码即可完成绑定。")}</p>
+          <h3>{t("Pair your city identity")}</h3>
+          <p>{t("Choose QR sign-in in the app and scan with Connect new device on your signed-in phone.")}</p>
         </article>
         <article className="zt-glass-card zt-step-card">
           <span className="zt-idx">03</span>
-          <h3>{t("选择活动字幕语言")}</h3>
-          <p>{t("字幕窗选 1–2 种语言开启单路互译；选 3–4 种语言自动开启三路同传。")}</p>
+          <h3>{t("Choose caption languages")}</h3>
+          <p>{t("Selecting 1–2 languages opens a single bilingual stream; 3–4 languages open 3 concurrent interpretation lanes.")}</p>
         </article>
       </section>
     </div>
@@ -813,60 +825,62 @@ function CoordinatorPulseSurface({
 
   return (
     <div className="zt-stack">
-      <section className="zt-pulse-kpis" aria-label={t("本城三项服务总览")}>
+      <section className="zt-pulse-kpis" aria-label={t("City service usage")}>
         <div className="zt-glass-card zt-kpi-cell">
-          <strong>{t("每位居民月度额度")}</strong>
-          <b>{t("{hours} 小时", { hours: formatHours(baseHoursPerResident) })}</b>
+          <strong>{t("Monthly per resident")}</strong>
+          <b>{t("{hours} hr", { hours: formatHours(baseHoursPerResident) })}</b>
           <span>
             {overview
-              ? t("{n} 位本城居民 · 本月 {active} 人活跃", {
+              ? t("{n} residents · {active} active this month", {
                   n: fmt.number(residentsCount),
                   active: fmt.number(overview.monthActiveUsers),
                 })
-              : t("{n} 位本城居民", { n: fmt.number(residentsCount) })}
+              : t("{n} residents", { n: fmt.number(residentsCount) })}
           </span>
         </div>
 
         <div className="zt-glass-card zt-kpi-cell">
-          <strong>{t("实时字幕用时")}</strong>
+          <strong>{t("Live captions time")}</strong>
           <b>{overview ? formatDuration(overview.monthLiveSeconds, t) : "—"}</b>
           <span>
             {overview
               ? overview.openLanes > 0
-                ? t("当前 {lanes} 路实时进行中", { lanes: fmt.number(overview.openLanes) })
-                : t("本月全城累计实时时长")
-              : t("连接本城服务后显示实时用时")}
+                ? t("{lanes} live lanes active now", { lanes: fmt.number(overview.openLanes) })
+                : t("Cumulative live caption time this month")
+              : t("Connect to city service for live usage")}
           </span>
         </div>
 
         <div className="zt-glass-card zt-kpi-cell">
-          <strong>{t("录音转写与 AI")}</strong>
+          <strong>{t("Audio STT & AI")}</strong>
           <b>{overview ? formatDuration(overview.monthAsyncSeconds, t) : "—"}</b>
           <span>
-            {overview ? t("AI 标题与精修 {calls} 次", { calls: fmt.number(overview.monthAiCalls) }) : t("连接本城服务后显示分项用时")}
+            {overview
+              ? t("{calls} AI title & polish calls", { calls: fmt.number(overview.monthAiCalls) })
+              : t("Connect to city service for per-service times")}
           </span>
         </div>
 
         <div className="zt-glass-card zt-kpi-cell">
-          <strong>{t("有效补充额度")}</strong>
-          <b>{t("{hours} 小时", { hours: formatHours(activeGrantHours) })}</b>
-          <span>{t("当前 {n} 位受助人", { n: fmt.number(activeRecipients) })}</span>
+          <strong>{t("Active extra quota")}</strong>
+          <b>{t("{hours} hr", { hours: formatHours(activeGrantHours) })}</b>
+          <span>{t("{n} active recipients", { n: fmt.number(activeRecipients) })}</span>
         </div>
       </section>
 
       {overview && (!overview.sttReady || !overview.aiReady) ? (
         <p className="zt-warn-banner" role="status">
-          {t("本城服务密钥尚未配齐（语音转写：{stt}，AI 精修：{ai}），请前往本城服务设置配置。", {
-            stt: overview.sttReady ? t("已就绪") : t("未配置"),
-            ai: overview.aiReady ? t("已就绪") : t("未配置"),
+          {t("City service keys are incomplete (Speech STT: {stt}, AI polish: {ai}); configure them in city service settings.", {
+            stt: overview.sttReady ? t("ready") : t("missing"),
+            ai: overview.aiReady ? t("ready") : t("missing"),
           })}
         </p>
       ) : null}
 
-      <section className="zt-chart-pair" aria-label={t("用时与水位结构")}>
+      <section className="zt-chart-pair" aria-label={t("Usage & pool utilization")}>
         <div className="zt-glass-card zt-chart-card">
           <div className="zt-swiss-head">
-            <h2>{t("服务用时构成")}</h2>
+            <h2>{t("Service time breakdown")}</h2>
             <span className="zt-offline-pill">{formatDuration(totalSeconds, t)}</span>
           </div>
           <div className="zt-horizon-track" aria-hidden>
@@ -877,14 +891,14 @@ function CoordinatorPulseSurface({
             <div>
               <span>
                 <i className="zt-dot is-base" aria-hidden />
-                {t("实时字幕")} ({liveSharePct}%)
+                {t("Live captions")} ({liveSharePct}%)
               </span>
               <strong>{formatDuration(liveSeconds, t)}</strong>
             </div>
             <div>
               <span>
                 <i className="zt-dot is-grant" aria-hidden />
-                {t("录音转写")} ({asyncSharePct}%)
+                {t("Audio STT")} ({asyncSharePct}%)
               </span>
               <strong>{formatDuration(asyncSeconds, t)}</strong>
             </div>
@@ -893,12 +907,12 @@ function CoordinatorPulseSurface({
 
         <div className="zt-glass-card zt-chart-card">
           <div className="zt-swiss-head">
-            <h2>{t("额度池已用水位")}</h2>
+            <h2>{t("Quota pool utilization")}</h2>
           </div>
           <div className="zt-pool-bars">
             <div className="zt-pool-row">
               <div className="zt-pool-meta">
-                <span>{t("全城居民月度额度")}</span>
+                <span>{t("City resident monthly pool")}</span>
                 <code>{t("{used}h / {cap}h", { used: formatHours(cityUsedHours), cap: formatHours(cityCapHours) })}</code>
               </div>
               <div className="zt-hair-bar" aria-hidden>
@@ -908,7 +922,7 @@ function CoordinatorPulseSurface({
 
             <div className="zt-pool-row">
               <div className="zt-pool-meta">
-                <span>{t("补充额度池")}</span>
+                <span>{t("Extra quota pool")}</span>
                 <code>{t("{used}h / {cap}h", { used: formatHours(grantUsedHours), cap: formatHours(grantCapHours) })}</code>
               </div>
               <div className="zt-hair-bar" aria-hidden>
@@ -919,11 +933,11 @@ function CoordinatorPulseSurface({
         </div>
       </section>
 
-      <section className="zt-glass-card zt-rank-card" aria-label={t("活跃账号用时排行")}>
+      <section className="zt-glass-card zt-rank-card" aria-label={t("Active account ranking")}>
         <div className="zt-swiss-head">
-          <h2>{t("本月活跃账号排行")}</h2>
+          <h2>{t("Top active accounts this month")}</h2>
           <button type="button" className="zt-ghost-btn" onClick={onJumpAccounts}>
-            {t("查看全部账号")}
+            {t("View all accounts")}
           </button>
         </div>
 
@@ -942,7 +956,7 @@ function CoordinatorPulseSurface({
             ))}
           </div>
         ) : (
-          <p className="zt-empty-inline">{t("本月暂无已结算的实时字幕或转写记录。")}</p>
+          <p className="zt-empty-inline">{t("No settled live-caption or audio transcription sessions this month yet.")}</p>
         )}
       </section>
     </div>
@@ -981,11 +995,11 @@ function RankedAccountBar({
           <span className="zt-seg zt-seg-grant" style={cssVars({ width: `${Math.min(100 - livePct, asyncPct)}%` })} />
         </div>
         <span className="zt-rank-nums">
-          {formatDuration(row.liveSeconds, t)} · {formatDuration(row.asyncSeconds, t)} · {t("{n} 次", { n: fmt.number(row.aiCalls) })}
+          {formatDuration(row.liveSeconds, t)} · {formatDuration(row.asyncSeconds, t)} · {t("{n} calls", { n: fmt.number(row.aiCalls) })}
         </span>
       </div>
       <button type="button" className="zt-manage-btn" onClick={onOpen}>
-        {t("配额")}
+        {t("Quota")}
       </button>
     </div>
   );
@@ -1035,18 +1049,18 @@ function CoordinatorAccountsSurface({
   });
 
   const filters: readonly { readonly id: AccountFilter; readonly label: string }[] = [
-    { id: "all", label: t("全部 ({n})", { n: fmt.number(accounts.length) }) },
-    { id: "used", label: t("有用量 ({n})", { n: fmt.number(usedCount) }) },
-    { id: "granted", label: t("含补充额度 ({n})", { n: fmt.number(grantedCount) }) },
-    ...(liveCount > 0 ? [{ id: "live" as const, label: t("在线中 ({n})", { n: fmt.number(liveCount) }) }] : []),
+    { id: "all", label: t("All ({n})", { n: fmt.number(accounts.length) }) },
+    { id: "used", label: t("Active usage ({n})", { n: fmt.number(usedCount) }) },
+    { id: "granted", label: t("With grants ({n})", { n: fmt.number(grantedCount) }) },
+    ...(liveCount > 0 ? [{ id: "live" as const, label: t("Live now ({n})", { n: fmt.number(liveCount) }) }] : []),
   ];
 
   return (
-    <section className="zt-accounts" aria-label={t("全部账号与配额")}>
+    <section className="zt-accounts" aria-label={t("All accounts & quotas")}>
       <div className="zt-glass-card zt-omnibox-card">
         <div className="zt-swiss-head">
-          <h2>{t("全部账号与配额")}</h2>
-          <fieldset className="zt-filters" aria-label={t("筛选账号")}>
+          <h2>{t("All accounts & quotas")}</h2>
+          <fieldset className="zt-filters" aria-label={t("Filter accounts")}>
             {filters.map((f) => (
               <button
                 key={f.id}
@@ -1066,19 +1080,21 @@ function CoordinatorAccountsSurface({
           className="zt-search"
           value={query}
           onChange={(e) => actions.setQuery(e.target.value)}
-          placeholder={canWrite ? t("搜索居民昵称、DID，或直接粘贴外部访客 DID 分配额度…") : t("搜索账号昵称或 DID…")}
-          aria-label={t("搜索账号或粘贴 DID")}
+          placeholder={
+            canWrite ? t("Search by name or DID, or paste an external guest DID to allocate quota…") : t("Search account name or DID…")
+          }
+          aria-label={t("Search accounts or paste DID")}
           dir="auto"
         />
 
         {externalCandidateDid ? (
           <div className="zt-external-card is-external-slot" data-did={externalCandidateDid}>
             <div className="zt-external-info">
-              <span className="zt-acct-tag is-guest">{t("新外部访客")}</span>
+              <span className="zt-acct-tag is-guest">{t("New external guest")}</span>
               <code dir="ltr">{externalCandidateDid}</code>
             </div>
             <button type="button" className="zt-manage-btn is-primary" onClick={() => onOpenAccount(externalCandidateDid)}>
-              {t("分配补充额度")}
+              {t("Allocate extra quota")}
             </button>
           </div>
         ) : null}
@@ -1103,7 +1119,7 @@ function CoordinatorAccountsSurface({
           ))}
         </div>
       ) : !externalCandidateDid ? (
-        <p className="zt-empty">{t("暂无匹配的账号")}</p>
+        <p className="zt-empty">{t("No matching accounts")}</p>
       ) : null}
     </section>
   );
@@ -1153,16 +1169,16 @@ function AccountLedgerRow({
         <div className="zt-acct-title">
           <b dir="auto">{name}</b>
           {row.coordinator ? (
-            <span className="zt-acct-tag is-coord">{t("协调者")}</span>
+            <span className="zt-acct-tag is-coord">{t("Coordinator")}</span>
           ) : row.resident ? (
-            <span className="zt-acct-tag is-res">{t("居民")}</span>
+            <span className="zt-acct-tag is-res">{t("Resident")}</span>
           ) : (
-            <span className="zt-acct-tag is-guest">{t("外部访客")}</span>
+            <span className="zt-acct-tag is-guest">{t("External guest")}</span>
           )}
           {activeGrantsCount > 0 ? (
-            <span className="zt-acct-tag is-grant">{t("补充 +{h}h", { h: formatHours(extraTotalHours) })}</span>
+            <span className="zt-acct-tag is-grant">{t("Extra +{h}h", { h: formatHours(extraTotalHours) })}</span>
           ) : null}
-          {row.openLanes > 0 ? <span className="zt-acct-tag is-live">{t("{n} 路实时中", { n: fmt.number(row.openLanes) })}</span> : null}
+          {row.openLanes > 0 ? <span className="zt-acct-tag is-live">{t("{n} live", { n: fmt.number(row.openLanes) })}</span> : null}
         </div>
         <span className="zt-acct-did" dir="ltr">
           {shortDid(row.did)}
@@ -1172,7 +1188,7 @@ function AccountLedgerRow({
       <div className="zt-acct-services">
         <div className="zt-svc-cell">
           <div className="zt-svc-top">
-            <span>{t("实时字幕")}</span>
+            <span>{t("Live captions")}</span>
             <b>{overviewLoaded ? formatDuration(row.liveSeconds, t) : "—"}</b>
           </div>
           <div className="zt-hair-bar" aria-hidden>
@@ -1182,7 +1198,7 @@ function AccountLedgerRow({
 
         <div className="zt-svc-cell">
           <div className="zt-svc-top">
-            <span>{t("录音转写")}</span>
+            <span>{t("Audio STT")}</span>
             <b>{overviewLoaded ? formatDuration(row.asyncSeconds, t) : "—"}</b>
           </div>
           <div className="zt-hair-bar" aria-hidden>
@@ -1192,8 +1208,8 @@ function AccountLedgerRow({
 
         <div className="zt-svc-cell">
           <div className="zt-svc-top">
-            <span>{t("AI 精修")}</span>
-            <b>{overviewLoaded ? t("{n} 次", { n: fmt.number(row.aiCalls) }) : "—"}</b>
+            <span>{t("AI polish")}</span>
+            <b>{overviewLoaded ? t("{n} calls", { n: fmt.number(row.aiCalls) }) : "—"}</b>
           </div>
           <div className="zt-hair-bar" aria-hidden>
             <i className="is-guard" style={cssVars({ width: `${aiPct}%` })} />
@@ -1203,18 +1219,18 @@ function AccountLedgerRow({
 
       <div className="zt-acct-right">
         <div className="zt-acct-rem">
-          <b>{t("剩 {hours} 小时", { hours: formatHours(totalHours) })}</b>
+          <b>{t("{hours} hr left", { hours: formatHours(totalHours) })}</b>
           <span>
             {row.resident && row.grantLeftMicros > 0
-              ? t("基础 {base}h + 补充 {extra}h", { base: formatHours(baseHours), extra: formatHours(extraHours) })
+              ? t("Base {base}h + extra {extra}h", { base: formatHours(baseHours), extra: formatHours(extraHours) })
               : row.resident
-                ? t("月度基础 {base}h", { base: formatHours(baseHours) })
-                : t("补充额度 {extra}h", { extra: formatHours(extraHours) })}
+                ? t("Monthly base {base}h", { base: formatHours(baseHours) })
+                : t("Extra {extra}h", { extra: formatHours(extraHours) })}
           </span>
         </div>
         {canWrite || row.grants.length > 0 ? (
           <button type="button" className="zt-manage-btn" onClick={onOpen}>
-            {row.grants.length > 0 ? t("配额 ({n})", { n: fmt.number(row.grants.length) }) : t("配额")}
+            {row.grants.length > 0 ? t("Quota ({n})", { n: fmt.number(row.grants.length) }) : t("Quota")}
           </button>
         ) : null}
       </div>
@@ -1312,9 +1328,9 @@ function AccountInspectorSheet({
       onOpenChange={(next) => {
         if (!next) actions.setInspectorDid("");
       }}
-      title={open ? resolvedName : t("账号配额")}
+      title={open ? resolvedName : t("Accounts")}
       {...(open ? { description: did } : {})}
-      closeLabel={t("关闭")}
+      closeLabel={t("Close")}
       container={sheetHost}
       className="zt-glass-sheet"
     >
@@ -1322,32 +1338,32 @@ function AccountInspectorSheet({
         <div className="zt-sheet-body" data-inspector-did={did}>
           <div className="zt-sheet-metrics">
             <div>
-              <span>{t("实时字幕")}</span>
+              <span>{t("Live captions")}</span>
               <strong>{overviewLoaded ? formatDuration(row.liveSeconds, t) : "—"}</strong>
             </div>
             <div>
-              <span>{t("录音转写")}</span>
+              <span>{t("Audio STT")}</span>
               <strong>{overviewLoaded ? formatDuration(row.asyncSeconds, t) : "—"}</strong>
             </div>
             <div>
-              <span>{t("AI 精修")}</span>
-              <strong>{overviewLoaded ? t("{n} 次", { n: fmt.number(row.aiCalls) }) : "—"}</strong>
+              <span>{t("AI polish")}</span>
+              <strong>{overviewLoaded ? t("{n} calls", { n: fmt.number(row.aiCalls) }) : "—"}</strong>
             </div>
             <div>
-              <span>{t("当前可用")}</span>
-              <strong>{t("{h} 小时", { h: formatHours(totalLeftHours) })}</strong>
+              <span>{t("Available now")}</span>
+              <strong>{t("{h}h", { $ctx: "hours, spelled out", h: formatHours(totalLeftHours) })}</strong>
             </div>
           </div>
 
           {canWrite ? (
             <form className="zt-compose" onSubmit={submit}>
               <div className="zt-compose-head">
-                <strong>{t("追加补充额度")}</strong>
+                <strong>{t("Add extra quota")}</strong>
               </div>
 
               <div className="zt-fields">
                 <div className="zt-field">
-                  <span>{t("补充时长（小时）")}</span>
+                  <span>{t("Extra hours")}</span>
                   <div className="zt-chips">
                     {HOUR_PRESETS.map((preset) => {
                       const val = String(preset);
@@ -1358,7 +1374,7 @@ function AccountInspectorSheet({
                           className={grantHours === val ? "zt-chip is-on" : "zt-chip"}
                           onClick={() => actions.setGrantHours(val)}
                         >
-                          {t("{h} 小时", { h: preset })}
+                          {t("{h}h", { $ctx: "hours, spelled out", h: preset })}
                         </button>
                       );
                     })}
@@ -1369,18 +1385,18 @@ function AccountInspectorSheet({
                       step={1}
                       value={grantHours}
                       onChange={(e) => actions.setGrantHours(e.target.value)}
-                      aria-label={t("补充时长（小时）")}
+                      aria-label={t("Extra hours")}
                       className="zt-amount-input"
                     />
                   </div>
                 </div>
 
                 <div className="zt-field">
-                  <span>{t("有效期")}</span>
+                  <span>{t("Valid for")}</span>
                   <div className="zt-chips">
                     {DAY_PRESETS.map((d) => (
                       <button key={d} type="button" className={days === d ? "zt-chip is-on" : "zt-chip"} onClick={() => actions.setDays(d)}>
-                        {t("{n} 天", { n: d })}
+                        {t("{n} days", { n: d })}
                       </button>
                     ))}
                   </div>
@@ -1390,14 +1406,14 @@ function AccountInspectorSheet({
               <div className="zt-send">
                 <span>
                   {validCents
-                    ? t("1–2 语约 {h1} 小时 · 3–4 语同传约 {h3} 小时", {
+                    ? t("~{h1} hr for 1–2 langs · ~{h3} hr for 3–4 langs", {
                         h1: formatHours(oneLaneHours),
                         h3: formatHours(threeLaneHours),
                       })
-                    : t("请输入 {min} 至 {max} 之间的整数小时", { min: MIN_GRANT_HOURS, max: MAX_GRANT_HOURS })}
+                    : t("Enter whole hours between {min} and {max}", { min: MIN_GRANT_HOURS, max: MAX_GRANT_HOURS })}
                 </span>
                 <button type="submit" className="zt-submit" disabled={!readyToSubmit}>
-                  {t("分配")}
+                  {t("Allocate")}
                 </button>
               </div>
             </form>
@@ -1405,7 +1421,7 @@ function AccountInspectorSheet({
 
           {row.grants.length > 0 ? (
             <div className="zt-drawer-grants">
-              <span className="zt-drawer-label">{t("补充额度记录")}</span>
+              <span className="zt-drawer-label">{t("Extra quota history")}</span>
               <div className="zt-list">
                 {row.grants.map((item) => (
                   <GrantRow
@@ -1424,7 +1440,7 @@ function AccountInspectorSheet({
               </div>
             </div>
           ) : (
-            <p className="zt-empty-inline">{t("该账号当前暂无补充额度记录。")}</p>
+            <p className="zt-empty-inline">{t("No extra quota allocations recorded for this account yet.")}</p>
           )}
         </div>
       ) : null}
@@ -1472,32 +1488,32 @@ function GrantRow({
     <article className={item.active ? "zt-row" : "zt-row is-expired"}>
       <div className="zt-row-main">
         <div className="zt-row-who">
-          <span className="zt-badge">{t("+{h} 小时", { h: formatHours(totalHours) })}</span>
+          <span className="zt-badge">{t("+{h} hr", { h: formatHours(totalHours) })}</span>
           {purse && purse.usedMicros > 0 ? (
-            <span className="zt-hours">{t("剩 {hours} 小时", { hours: formatHours(leftHours) })}</span>
+            <span className="zt-hours">{t("{hours} hr left", { hours: formatHours(leftHours) })}</span>
           ) : null}
-          {!item.active ? <span className="zt-expired">{t("已到期")}</span> : null}
+          {!item.active ? <span className="zt-expired">{t("Expired")}</span> : null}
         </div>
         <div className="zt-row-meta">
           <span>
-            {t("有效至 {date}", { date: fmt.date(item.until) })} · {byName} · {fmt.stamp(item.at)}
+            {t("Until {date}", { date: fmt.date(item.until) })} · {byName} · {fmt.stamp(item.at)}
           </span>
           <Unsent pending={item.pending} />
           {canWrite && item.mineToRevoke && !asking ? (
             <button type="button" className="zt-off" onClick={() => setAsking(true)}>
-              {t("撤回")}
+              {t("Withdraw")}
             </button>
           ) : null}
         </div>
       </div>
       {asking ? (
-        <div className="zt-ask" role="alertdialog" aria-label={t("撤回这笔额度？")}>
-          <span>{t("撤回这笔额度？")}</span>
+        <div className="zt-ask" role="alertdialog" aria-label={t("Withdraw this allocation?")}>
+          <span>{t("Withdraw this allocation?")}</span>
           <button type="button" className="zt-off" data-yes onClick={() => void confirmRevoke()}>
-            {t("撤回")}
+            {t("Withdraw")}
           </button>
           <button type="button" onClick={() => setAsking(false)}>
-            {t("取消")}
+            {t("Cancel")}
           </button>
         </div>
       ) : null}

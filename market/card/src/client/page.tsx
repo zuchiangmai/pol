@@ -25,13 +25,13 @@ export function CardPage({
   const snap = useCards((s) => s);
   const names = useNames((n) => n);
   const editing = useStore((s) => s.editing);
-  const title = useApps((apps) => apps.find((a) => a.name === "card")?.title ?? t("名片"));
+  const title = useApps((apps) => apps.find((a) => a.name === "card")?.title ?? t("Card"));
 
   const fallbackBar = (
     <PageBar
       title={title}
       picture={<Picture art="symbolon" title={title} />}
-      back={{ label: t("返回"), go: () => (up ? up("/") : go("/")) }}
+      back={{ label: t("Back"), go: () => (up ? up("/") : go("/")) }}
     />
   );
   const bar = renderFactorySlot("city.bar", { title, picture: { art: "symbolon" }, goBack: true }, { fallback: fallbackBar });
@@ -44,15 +44,17 @@ export function CardPage({
       <div className="cd-page">
         <header className="cd-page-head">
           <p className="cd-page-lead">
-            {t("你在本城的公开名片。别人点击活动发起人、嘉宾等位置的名字时，无需跳转即可看到你的简介与联系方式。")}
+            {t(
+              "Your public card in this city. When people tap your name on events or speaker lists, they see your bio and contact channels right there.",
+            )}
           </p>
         </header>
 
         {snap.me === "" ? (
           <div className="cd-surface cd-signin-box">
-            <p className="cd-empty">{t("登录后即可设置你在本城的昵称、简介与联系方式。")}</p>
+            <p className="cd-empty">{t("Sign in to set up your display name, bio, and contact channels in this city.")}</p>
             <button type="button" className="btn primary" onClick={() => go("/receive")}>
-              {t("去登录")}
+              {t("Sign In")}
             </button>
           </div>
         ) : (

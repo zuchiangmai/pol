@@ -3,7 +3,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cell } from "@pol/app-kit";
-import { domain } from "@pol/locale/words";
+import { appWords } from "@pol/locale/words";
 import { hookOf, standardKit } from "@pol/ui/testing";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -34,7 +34,7 @@ async function draw(list: readonly ClockEntry[], { probing = false, framed = fal
   document.body.append(box);
   const root = createRoot(box);
   const asked: string[] = [];
-  const t = domain("clock");
+  const t = appWords("clock");
   const said: [string, boolean | undefined][] = [];
   await act(async () =>
     root.render(

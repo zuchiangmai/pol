@@ -30,7 +30,7 @@ export const DEFAULT_RULES: readonly PlazaRule[] = [
   { id: "ethchiangmai", label: "ETHChiangmai", kind: "topic", value: "ETHChiangmai", on: true },
   { id: "longevity", label: "Longevity", kind: "topic", value: "Longevity,Sleep,Supplement", on: true },
   { id: "qtm", label: "Questions That Matter", kind: "organizer", value: "Questions That Matter", on: true },
-  { id: "resident", label: "个人发起", kind: "resident", value: "", on: false },
+  { id: "resident", label: "Hosted by individuals", kind: "resident", value: "", on: false },
 ];
 
 /** City-wide showcase configuration signed by a coordinator or curator at `plaza/show` key `_config`. */

@@ -38,7 +38,7 @@ export function BulletinPage({
   const boardLoaded = useBoard((b) => b.loaded !== false);
   const ready = useCity((c) => c.loaded);
   const title = useApps((apps) => apps.find((a) => a.name === "bulletin")?.title ?? "bulletin");
-  const plain = <PageBar title={title} picture={null} back={{ label: t("返回桌面"), go: () => go("/") }} />;
+  const plain = <PageBar title={title} picture={null} back={{ label: t("Home"), go: () => go("/") }} />;
   const bar = renderFactorySlot("city.bar", { title, picture: { app: { icon: "p-heroes", color: "green" } } }, { fallback: plain });
   const line = renderFactorySlot("city.line", {});
   return (
@@ -60,7 +60,7 @@ export function BulletinPage({
             t={t}
           />
         ) : ready && boardLoaded ? (
-          <p className="bb-empty">{t("暂无所在的城")}</p>
+          <p className="bb-empty">{t("No cities yet")}</p>
         ) : (
           <main className="bb-main">
             <SectionSkeleton variant="cards" rows={2} label={title} />
@@ -96,13 +96,13 @@ function BoardPart({
     <main className="bb-main">
       <section className="bb-head">
         <div className="bb-stats">
-          <Stat n={residents} label={t("居民")} />
-          {day.joined ? <Stat n={day.joined} label={t("今日入城")} /> : null}
-          {day.posted ? <Stat n={day.posted} label={t("今日告示")} /> : null}
+          <Stat n={residents} label={t("Residents")} />
+          {day.joined ? <Stat n={day.joined} label={t("Joined Today")} /> : null}
+          {day.posted ? <Stat n={day.posted} label={t("Today’s Notices")} /> : null}
         </div>
         <div className="bb-today">
           <h2>
-            {t("今日活动")}
+            {t("Today’s Events")}
             <span>{fmt.dateTime(day.from, { month: "long", day: "numeric", weekday: "short" })}</span>
           </h2>
           {day.events.length ? (
@@ -110,24 +110,24 @@ function BoardPart({
               {day.events.map((e) => (
                 <li key={e.id}>
                   <a href={`/events/${recordSlug(e.id, e.title, evCodes)}`}>
-                    <time>{e.start < day.from ? t("进行中") : startsAt(e.start, e.tz)}</time>
-                    <span dir="auto">{e.title || t("未命名活动")}</span>
+                    <time>{e.start < day.from ? t("Happening now") : startsAt(e.start, e.tz)}</time>
+                    <span dir="auto">{e.title || t("Untitled event")}</span>
                   </a>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="bb-quiet">{t("今日暂无活动")}</p>
+            <p className="bb-quiet">{t("No events today")}</p>
           )}
         </div>
       </section>
       {progs.length ? <Programs city={city} progs={progs} closed={closed} t={t} /> : null}
       {can ? <Compose useStore={useStore} actions={actions} post={post} toast={toast} t={t} /> : null}
-      <section className="bb-notes" aria-label={t("告示")}>
+      <section className="bb-notes" aria-label={t("Notices")}>
         {list.length ? (
           list.map((r) => <Note key={r.id} r={r} can={can} useName={useName} takeDown={takeDown} toast={toast} t={t} />)
         ) : (
-          <p className="bb-empty">{t("暂无告示")}</p>
+          <p className="bb-empty">{t("No notices yet")}</p>
         )}
       </section>
     </main>
@@ -147,7 +147,7 @@ function Programs({
 }): ReactNode {
   return (
     <section className="bb-public">
-      <h2>{t("驻留计划")}</h2>
+      <h2>{t("Residency Programs")}</h2>
       {progs.map((p) =>
         closed ? (
           <div key={p.id} className="bb-prog">
@@ -168,8 +168,8 @@ function Programs({
 const factsOf = (p: BoardProgram, t: T): string =>
   [
     p.from && p.to ? fmt.dateRange(p.from, p.to) : p.from ? fmt.date(p.from) : "",
-    p.until ? t("{date} 截止", { date: fmt.date(p.until) }) : "",
-    p.seats ? t("剩余 {n} 个名额", { n: p.seats }) : "",
+    p.until ? t("Apply by {date}", { date: fmt.date(p.until) }) : "",
+    p.seats ? t("{n} places left", { n: p.seats }) : "",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -207,13 +207,13 @@ function Compose({ useStore, actions, post, toast, t }: Pick<Parts, "useStore" |
         maxLength={NOTICE_MAX}
         rows={3}
         dir="auto"
-        placeholder={t("告示内容")}
-        aria-label={t("告示")}
+        placeholder={t("Notice text")}
+        aria-label={t("Notices")}
       />
       <div className="bb-send">
-        <span>{t("所有人可见")}</span>
+        <span>{t("Visible to everyone")}</span>
         <button type="submit" className="bb-post" disabled={!text.trim() || busy}>
-          {t("张贴")}
+          {t("Post")}
         </button>
       </div>
     </form>
@@ -248,18 +248,18 @@ function Note({
         <Unsent pending={r.pending} />
         {can && !r.archived && !asking ? (
           <button type="button" className="bb-off" onClick={() => setAsking(true)}>
-            {t("撤回")}
+            {t("Withdraw")}
           </button>
         ) : null}
       </footer>
       {asking ? (
-        <div className="bb-ask" role="alertdialog" aria-label={t("撤回这条告示？")}>
-          <span>{t("撤回这条告示？")}</span>
+        <div className="bb-ask" role="alertdialog" aria-label={t("Withdraw this notice?")}>
+          <span>{t("Withdraw this notice?")}</span>
           <button type="button" className="bb-off" data-yes onClick={off}>
-            {t("撤回")}
+            {t("Withdraw")}
           </button>
           <button type="button" onClick={() => setAsking(false)}>
-            {t("取消")}
+            {t("Cancel")}
           </button>
         </div>
       ) : null}

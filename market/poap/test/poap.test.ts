@@ -49,7 +49,7 @@ test("supports event check-in claims from both ev/seen and ev/checkin, plus offl
   expect(snap.loaded).toBe(true);
   expect(snap.drops).toHaveLength(1);
   expect(snap.drops[0]?.eligible).toBe(false);
-  await expect(model.claim(`${HOST}~d1`)).rejects.toThrow("请先完成本场活动签到后再领取");
+  await expect(model.claim(`${HOST}~d1`)).rejects.toThrow("Check in to the event before claiming.");
 
   device.seed(GUEST, {
     type: "ev/checkin",
@@ -150,5 +150,5 @@ test("uploads artwork as blob file reference and reports clear refusal when svc.
 
   const drop = model.sources.poap.getSnapshot().drops.find((d) => d.id === dropId);
   expect(drop?.image?.cid).toBe(img.cid);
-  await expect(model.drawArt("lighthouse")).rejects.toThrow("本城尚未启用纪念章绘制");
+  await expect(model.drawArt("lighthouse")).rejects.toThrow("Artwork drawing is not enabled in this city.");
 });

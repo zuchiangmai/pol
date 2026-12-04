@@ -358,7 +358,7 @@ export function deskOf(ctx: Ctx, Grants: RecordType<GrantBody>): ZutalkModel {
     const view = ctx.city.source.getSnapshot();
     const me = view.me ?? "";
     if (me !== "" && !view.holders.coordinator.includes(me)) {
-      throw refusal("仅协调者可分配字幕额度");
+      throw refusal("Only coordinators can allocate caption quota");
     }
     return { city: view.did, me };
   };
@@ -384,7 +384,7 @@ export function deskOf(ctx: Ctx, Grants: RecordType<GrantBody>): ZutalkModel {
       if (found === undefined) return false;
       const { city, me } = guardCoordinator();
       if (me !== "" && found.by !== me) {
-        throw refusal("仅签发该额度的协调者可撤回");
+        throw refusal("Only the coordinator who issued this grant can withdraw it");
       }
       await Grants.remove(ctx.store, { key: found.key, to: city });
       return true;

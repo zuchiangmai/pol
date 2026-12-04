@@ -37,11 +37,11 @@ export function createR2Face(model: PodcastR2Model, deps: R2ClientDeps = {}): R2
   const pushRaw = async (owner: PodcastHostSlotOwner): Promise<{ readonly feedUrl: string; readonly encryptedTracks: number }> => {
     const cfg = model.sources.config.getSnapshot();
     if (!cfg.endpoint || !cfg.bucket || !cfg.accessKeyId || !cfg.secretAccessKey || !cfg.publicBaseUrl) {
-      throw new Error("请先填写完整的 R2 / S3 配置");
+      throw new Error("Fill in all R2 or S3 settings first.");
     }
     const draft = owner.activeDraft;
     if (!draft) {
-      throw new Error("请先选择或新建单集");
+      throw new Error("Choose or create an episode first.");
     }
 
     const base = cfg.publicBaseUrl.replace(/\/+$/, "");
@@ -52,13 +52,13 @@ export function createR2Face(model: PodcastR2Model, deps: R2ClientDeps = {}): R2
     const audioUrl = `${base}/${audioKey}`;
     const feedUrl = `${base}/feed.xml`;
 
-    statusCell.set({ busy: true, step: "合成母带…" });
+    statusCell.set({ busy: true, step: "Mixing master…" });
     try {
       const master = await owner.renderMasterAudio();
       const artifacts = owner.compileForBaseUrl(base) ?? owner.compiled;
-      if (!artifacts) throw new Error("未能生成订阅源内容");
+      if (!artifacts) throw new Error("Couldn’t create the feed.");
 
-      statusCell.set({ busy: true, step: "上传单集音频…" });
+      statusCell.set({ busy: true, step: "Uploading episode audio…" });
       await putR2Object({
         config: cfg,
         objectKey: audioKey,
@@ -67,7 +67,7 @@ export function createR2Face(model: PodcastR2Model, deps: R2ClientDeps = {}): R2
         ...(deps.fetcher ? { fetcher: deps.fetcher } : {}),
       });
 
-      statusCell.set({ busy: true, step: "上传章节与字幕…" });
+      statusCell.set({ busy: true, step: "Uploading chapters and captions…" });
       await putR2Object({
         config: cfg,
         objectKey: chaptersKey,
@@ -85,7 +85,7 @@ export function createR2Face(model: PodcastR2Model, deps: R2ClientDeps = {}): R2
 
       let encryptedTracks = 0;
       if (cfg.encryptVault && draft.tracks.length > 0) {
-        statusCell.set({ busy: true, step: "加密分轨母带…" });
+        statusCell.set({ busy: true, step: "Encrypting multitrack master…" });
         for (const track of draft.tracks) {
           const rawBytes = await owner.readStemBytes(track.cid);
           if (!rawBytes || rawBytes.byteLength === 0) continue;
@@ -101,7 +101,7 @@ export function createR2Face(model: PodcastR2Model, deps: R2ClientDeps = {}): R2
         }
       }
 
-      statusCell.set({ busy: true, step: "更新 feed.xml…" });
+      statusCell.set({ busy: true, step: "Updating feed.xml…" });
       await putR2Object({
         config: cfg,
         objectKey: "feed.xml",

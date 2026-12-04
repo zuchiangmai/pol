@@ -62,7 +62,7 @@ const size = (n: number): string =>
     ? fmt.number(Math.max(1, Math.round(n / 1e3)), { style: "unit", unit: "kilobyte" })
     : fmt.number(n / 1e6, { style: "unit", unit: "megabyte", maximumFractionDigits: 1 });
 
-const way = (via: string, t: T): string => (via === "direct" ? t("直连") : via === "relay" ? t("中转") : via);
+const way = (via: string, t: T): string => (via === "direct" ? t("Direct") : via === "relay" ? t("Via server") : via);
 
 const short = (did: string): string => (did.length > 10 ? `…${did.slice(-6)}` : did);
 const called = (known: string | undefined, who: string, card: string): string =>
@@ -76,11 +76,11 @@ function Plain(props: PlainProps): ReactNode {
 
 function To({ code, spot, t }: { readonly code: string; readonly spot: Spot; readonly t: T }): ReactNode {
   const says = !code
-    ? t("同一网络中打开本应用的人可以看到你")
+    ? t("People on the same network who open Nearby can see you.")
     : spot === "on"
-      ? t("输入相同口令且在同一网络或附近的人可以看到你；服务器仅获知你所在的街区")
-      : t("输入相同口令且在同一网络的人可以看到你");
-  const tag = code && spot === "wait" ? t("正在定位") : code && spot === "none" ? t("无法获取位置") : "";
+      ? t("People who enter the same code on the same network or nearby can see you. The server only knows which block you’re in.")
+      : t("People who enter the same code on the same network can see you.");
+  const tag = code && spot === "wait" ? t("Locating…") : code && spot === "none" ? t("Couldn’t get your location.") : "";
   return (
     <>
       {says}
@@ -114,13 +114,13 @@ function Person({
     <div className="ld-row">
       <Sigil value={peer.who} size={40} />
       <strong className="grow">{name}</strong>
-      {peer.how === "geo" ? <span className="ld-tag">{t("附近")}</span> : null}
-      {busy !== undefined ? <span className="ld-tag">{busy === "sending" ? t("正在发送") : way(busy, t)}</span> : null}
+      {peer.how === "geo" ? <span className="ld-tag">{t("Nearby")}</span> : null}
+      {busy !== undefined ? <span className="ld-tag">{busy === "sending" ? t("Sending…") : way(busy, t)}</span> : null}
       <Plain className="btn" data-file={peer.endpoint} onClick={onFile}>
-        {t("文件")}
+        {t("File")}
       </Plain>
       <Plain className="btn" data-text={peer.endpoint} onClick={onText}>
-        {t("文字")}
+        {t("Text")}
       </Plain>
     </div>
   );
@@ -159,11 +159,11 @@ function Received({
       <span className="ld-tag">{way(entry.via, t)}</span>
       {text ? (
         <Plain className="btn" data-copy={entry.id} onClick={onCopy}>
-          {t("复制")}
+          {t("Copy")}
         </Plain>
       ) : (
         <Plain className="btn" data-save={entry.id} onClick={onSave}>
-          {t("保存")}
+          {t("Save")}
         </Plain>
       )}
     </div>
@@ -200,21 +200,21 @@ function Writing({
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title={t("向 {name} 发送文字", { name })}
-      closeLabel={t("取消")}
+      title={t("Send text to {name}", { name })}
+      closeLabel={t("Cancel")}
       closable={false}
       actions={
         <div className="ld-sheet-acts">
           <Button variant="primary" data-yes onClick={yes}>
-            {t("发送")}
+            {t("Send")}
           </Button>
           <Button variant="ghost" data-close onClick={onClose}>
-            {t("取消")}
+            {t("Cancel")}
           </Button>
         </div>
       }
     >
-      <Textarea rows={6} spellCheck={false} aria-label={t("文字")} value={text} onChange={(e) => onTextChange(e.currentTarget.value)} />
+      <Textarea rows={6} spellCheck={false} aria-label={t("Text")} value={text} onChange={(e) => onTextChange(e.currentTarget.value)} />
     </Sheet>
   );
 }
@@ -265,8 +265,8 @@ export function LocalPage({
   const setDraft = actions ? actions.setDraft : setLocalDraft;
 
   const say = (sent: Sent, name: string): void => {
-    if (sent === "big") toast(t("「{name}」过大，单次最多 {n} MB", { name, n: MAX_MB }), true);
-    else if (sent === "failed") toast(t("发送失败"), true);
+    if (sent === "big") toast(t("“{name}” is too large. You can send up to {n} MB at a time.", { name, n: MAX_MB }), true);
+    else if (sent === "failed") toast(t("Couldn’t send."), true);
   };
   const files = async (endpoint: string, chosen: readonly File[]): Promise<void> => {
     for (const file of chosen) say(await sendFile(endpoint, file), file.name);
@@ -284,30 +284,32 @@ export function LocalPage({
     setCode(input.value.length === 4 ? input.value : "");
   };
   const saved = (id: string): void => {
-    if (!save(id)) toast(t("文件只在收到它的那一页里，已经不在了"), true);
+    if (!save(id)) toast(t("This file only lived in the tab that received it and is no longer available."), true);
   };
   const copied = (text: string): void => {
-    void copy(text).then((ok) => (ok ? toast(t("已复制")) : toast(t("复制失败"), true)));
+    void copy(text).then((ok) => (ok ? toast(t("Copied")) : toast(t("Couldn’t copy."), true)));
   };
 
   const people = (): ReactNode => {
     if (guest) {
       return (
         <div className="ld-fork">
-          <p className="ld-none">{t("欢迎")}</p>
+          <p className="ld-none">{t("Welcome")}</p>
           <Plain className="btn" data-join="" onClick={() => go("/new")}>
-            {t("注册")}
+            {t("Sign Up")}
           </Plain>
           <Plain className="btn" data-login="" onClick={() => go("/receive")}>
-            {t("登录")}
+            {t("Sign In")}
           </Plain>
         </div>
       );
     }
-    if (near.state === "none") return <p className="ld-none">{t("同网服务未开启")}</p>;
-    if (near.state === "crowded") return <p className="ld-none">{t("这个网络上打开在地传输的人太多了，请稍后再试")}</p>;
+    if (near.state === "none") return <p className="ld-none">{t("The same-network service is off.")}</p>;
+    if (near.state === "crowded")
+      return <p className="ld-none">{t("Too many people on this network have Nearby open. Try again later.")}</p>;
     if (near.state === "opening") return <p className="ld-none">…</p>;
-    if (near.peers.length === 0) return <p className="ld-none">{near.code ? t("暂无人输入此口令") : t("同一网络中暂无他人")}</p>;
+    if (near.peers.length === 0)
+      return <p className="ld-none">{near.code ? t("No one has entered this code yet") : t("No one else on this network yet")}</p>;
     return near.peers.map((peer) => (
       <Person
         key={peer.endpoint}
@@ -327,8 +329,8 @@ export function LocalPage({
       inputMode="numeric"
       maxLength={4}
       autoComplete="off"
-      placeholder={t("口令")}
-      aria-label={t("口令")}
+      placeholder={t("Code")}
+      aria-label={t("Code")}
       data-code=""
       onInput={typed}
     />
@@ -338,7 +340,7 @@ export function LocalPage({
     <PageBar
       title={title}
       picture={null}
-      back={{ label: t("返回桌面"), go: () => go("/") }}
+      back={{ label: t("Back to Home"), go: () => go("/") }}
       {...(barActions ? { actions: barActions } : {})}
     />
   );
@@ -362,7 +364,7 @@ export function LocalPage({
         <div data-got="">
           {!guest && got.length > 0 ? (
             <>
-              <h3 className="ld-h">{t("已接收")}</h3>
+              <h3 className="ld-h">{t("Received")}</h3>
               {got.map((entry) => (
                 <Received
                   key={entry.id}

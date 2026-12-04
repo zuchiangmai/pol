@@ -177,16 +177,16 @@ export function PlazaPage({
 
   const plain = (
     <PageBar
-      title={picking ? t("配置广场") : title}
+      title={picking ? t("Set Up Plaza") : title}
       picture={null}
-      back={picking ? { label: t("返回"), go: closePick } : { label: t("返回桌面"), go: () => go("/") }}
+      back={picking ? { label: t("Back"), go: closePick } : { label: t("Home"), go: () => go("/") }}
     />
   );
   const bar = renderFactorySlot(
     "city.bar",
     {
       title,
-      ...(picking ? { subTitle: t("配置广场"), goBack: "/plaza" } : {}),
+      ...(picking ? { subTitle: t("Set Up Plaza"), goBack: "/plaza" } : {}),
       picture: { app: { icon: "p-orchestra", color: "blue" } },
     },
     { fallback: plain },
@@ -243,15 +243,15 @@ export function PlazaPage({
                 {config.showStats ? (
                   <dl className="pz-metrics">
                     <div className="pz-metric">
-                      <dt>{t("居民")}</dt>
+                      <dt>{t("Residents")}</dt>
                       <dd>{city ? city.count : "—"}</dd>
                     </div>
                     <div className="pz-metric">
-                      <dt>{t("公开活动")}</dt>
+                      <dt>{t("Public events")}</dt>
                       <dd>{city ? city.eventsTotal : "—"}</dd>
                     </div>
                     <div className="pz-metric">
-                      <dt>{t("公共档案")}</dt>
+                      <dt>{t("Public archive")}</dt>
                       <dd>{city ? city.worksTotal : "—"}</dd>
                     </div>
                   </dl>
@@ -259,9 +259,11 @@ export function PlazaPage({
                 {mine ? (
                   <div className="pz-curate">
                     <Button variant="secondary" onClick={() => go("/plaza/pick")}>
-                      {t("配置广场")}
+                      {t("Set Up Plaza")}
                     </Button>
-                    <span className="pz-curate-count">{t("已呈现 {n} 场", { n: shownCount })}</span>
+                    <span className="pz-curate-count">
+                      {t("{n, plural, one {# event showing} other {# events showing}}", { n: shownCount })}
+                    </span>
                   </div>
                 ) : null}
               </div>
@@ -269,7 +271,7 @@ export function PlazaPage({
           ) : null}
 
           {heroes.length > 0 ? (
-            <section className="pz-bento" data-count={heroes.length} aria-label={t("活动")}>
+            <section className="pz-bento" data-count={heroes.length} aria-label={t("Events")}>
               {heroes.map((ev, idx) => (
                 <HeroCard
                   key={ev.id}
@@ -297,7 +299,7 @@ export function PlazaPage({
             <section className="pz-section">
               <div className="pz-sec-head">
                 <div className="pz-sec-title-row">
-                  <h2>{t("活动")}</h2>
+                  <h2>{t("Events")}</h2>
                   {activeTopicRules.length > 0 ? (
                     <div className="pz-topic-pills">
                       <button
@@ -305,7 +307,7 @@ export function PlazaPage({
                         className={topicFilter === "all" ? "pz-ftab on" : "pz-ftab"}
                         onClick={() => actions.setTopicFilter("all")}
                       >
-                        {t("全部")}
+                        {t("All")}
                       </button>
                       {activeTopicRules.map((r) => (
                         <button
@@ -321,7 +323,7 @@ export function PlazaPage({
                   ) : null}
                 </div>
                 <a className="pz-sec-link" href="/events">
-                  <span>{t("全部活动")}</span>
+                  <span>{t("All events")}</span>
                   {NEXT_ICON}
                 </a>
               </div>
@@ -353,7 +355,7 @@ export function PlazaPage({
                     className="pz-btn"
                     onClick={() => setScenesShown({ for: topicFilter, n: scenesLimit + SCENES_PAGE })}
                   >
-                    {t("再显示 {n} 场", { n: Math.min(SCENES_PAGE, visibleScenes.length - scenesLimit) })}
+                    {t("Show {n} More", { n: Math.min(SCENES_PAGE, visibleScenes.length - scenesLimit) })}
                   </button>
                 </div>
               ) : null}
@@ -363,18 +365,20 @@ export function PlazaPage({
           {heroes.length === 0 && chronicles.length > 0 ? (
             <section className="pz-section">
               <div className="pz-sec-head">
-                <h2>{t("活动")}</h2>
+                <h2>{t("Events")}</h2>
               </div>
               <div className="pz-chronicles">
                 {chronicles.slice(0, chroniclesShown).map((ev) => {
                   const live = under(ev, now);
-                  const meta = [mdOf(ev), ev.place, ev.count > 0 ? t("{n} 件素材", { n: ev.count }) : ""].filter(Boolean).join(" · ");
+                  const meta = [mdOf(ev), ev.place, ev.count > 0 ? t("{n, plural, one {# item} other {# items}}", { n: ev.count }) : ""]
+                    .filter(Boolean)
+                    .join(" · ");
                   return (
                     <a key={ev.id} className="pz-chronicle-row" href={ev.href}>
                       <div className="pz-chronicle-main">
                         <h3 dir="auto">
-                          {ev.title || t("未命名活动")}
-                          {live ? <span className="pz-chip">{t("进行中")}</span> : null}
+                          {ev.title || t("Untitled event")}
+                          {live ? <span className="pz-chip">{t("Happening now")}</span> : null}
                         </h3>
                         {meta ? <p dir="auto">{meta}</p> : null}
                       </div>
@@ -386,7 +390,7 @@ export function PlazaPage({
               {chronicles.length > chroniclesShown ? (
                 <div className="pz-shown">
                   <button type="button" className="pz-btn" onClick={() => setChroniclesShown(chroniclesShown + CHRONICLES_PAGE)}>
-                    {t("再显示 {n} 场", { n: Math.min(CHRONICLES_PAGE, chronicles.length - chroniclesShown) })}
+                    {t("Show {n} More", { n: Math.min(CHRONICLES_PAGE, chronicles.length - chroniclesShown) })}
                   </button>
                 </div>
               ) : null}
@@ -396,9 +400,9 @@ export function PlazaPage({
           {visibleResidents.length > 0 ? (
             <section className="pz-section">
               <div className="pz-sec-head">
-                <h2>{t("驻地学者与创作者")}</h2>
+                <h2>{t("Resident Scholars and Creators")}</h2>
                 <a className="pz-sec-link" href="/garden">
-                  <span>{t("个人花园")}</span>
+                  <span>{t("Personal gardens")}</span>
                   {NEXT_ICON}
                 </a>
               </div>
@@ -413,9 +417,9 @@ export function PlazaPage({
           {soon.length > 0 ? (
             <section className="pz-section pz-soon">
               <div className="pz-sec-head">
-                <h2>{t("接下来")}</h2>
+                <h2>{t("Up Next")}</h2>
                 <a className="pz-sec-link" href="/events">
-                  <span>{t("全部活动")}</span>
+                  <span>{t("All events")}</span>
                   {NEXT_ICON}
                 </a>
               </div>
@@ -423,10 +427,10 @@ export function PlazaPage({
                 {soon.slice(0, 8).map((s) => (
                   <a key={s.id} className="pz-soon-card" href={s.href}>
                     <time>
-                      {whenOf(s, now, t("今天"), t("明天"))}
-                      {under(s, now) ? <span className="pz-chip">{t("进行中")}</span> : null}
+                      {whenOf(s, now, t("Today"), t("Tomorrow"))}
+                      {under(s, now) ? <span className="pz-chip">{t("Happening now")}</span> : null}
                     </time>
-                    <b dir="auto">{s.title || t("未命名活动")}</b>
+                    <b dir="auto">{s.title || t("Untitled event")}</b>
                     {s.place ? <small dir="auto">{s.place}</small> : null}
                   </a>
                 ))}
@@ -438,20 +442,20 @@ export function PlazaPage({
             <SectionSkeleton variant="gallery" rows={3} label={title} />
           ) : (
             <>
-              {!hasContent ? <p className="pz-empty">{city ? t("暂无呈现的活动") : t("暂无所在的城")}</p> : null}
+              {!hasContent ? <p className="pz-empty">{city ? t("No events showing") : t("No cities yet")}</p> : null}
 
               <nav className="pz-also">
                 <a className="pz-btn" href="/events">
-                  <span>{t("全部活动")}</span>
+                  <span>{t("All events")}</span>
                   {NEXT_ICON}
                 </a>
                 <a className="pz-btn" href="/archive">
-                  <span>{t("档案馆")}</span>
+                  <span>{t("Archive")}</span>
                   {NEXT_ICON}
                 </a>
                 {city && coordinator ? (
                   <a className="pz-btn" href="/embassy/people">
-                    <span>{t("居民")}</span>
+                    <span>{t("Residents")}</span>
                     {NEXT_ICON}
                   </a>
                 ) : null}
@@ -534,7 +538,7 @@ function InlineCoverStrip({
             type="button"
             className={active ? "pz-cover-opt on" : "pz-cover-opt"}
             onClick={() => onPick(key)}
-            aria-label={`${t("设为封面")} ${i + 1}`}
+            aria-label={`${t("Set as Cover")} ${i + 1}`}
           >
             <PhotoImg photo={p} useFile={useFile} />
           </button>
@@ -545,10 +549,10 @@ function InlineCoverStrip({
 }
 
 function matKindLabel(kind: ShowcaseMaterialKind, t: T): string {
-  if (kind === "audio") return t("录音");
-  if (kind === "deck") return t("文件");
-  if (kind === "link") return t("链接");
-  return t("文字");
+  if (kind === "audio") return t("Recording");
+  if (kind === "deck") return t("File");
+  if (kind === "link") return t("Link");
+  return t("Text");
 }
 
 function StageFallback({ mats, t }: { readonly mats: readonly ShowcaseMaterial[]; readonly t: T }): ReactNode {
@@ -602,19 +606,19 @@ function HeroCard({
   const badgeCount = ev.photos.length > 1 ? ev.photos.length : ev.photos.length === 0 && mats.length > 0 ? mats.length : 0;
   return (
     <div className={lead ? "pz-hero-wrap pz-hero-lead" : "pz-hero-wrap"}>
-      <button type="button" className="pz-hero-card" onClick={onOpen} aria-label={ev.title || t("未命名活动")}>
+      <button type="button" className="pz-hero-card" onClick={onOpen} aria-label={ev.title || t("Untitled event")}>
         {coverSrc ? (
           <img alt="" loading="lazy" draggable={false} src={coverSrc} />
         ) : mats.length > 0 ? (
           <StageFallback mats={mats} t={t} />
         ) : null}
         <span className="pz-hero-top">
-          {live ? <span className="pz-live-pill">{t("进行中")}</span> : <span />}
+          {live ? <span className="pz-live-pill">{t("Happening now")}</span> : <span />}
           {badgeCount > 0 ? <span className="pz-count-pill">{badgeCount}</span> : null}
         </span>
         <span className="pz-hero-scrim">
           <span className="pz-hero-title" dir="auto">
-            {ev.title || t("未命名活动")}
+            {ev.title || t("Untitled event")}
           </span>
           {sub ? (
             <span className="pz-hero-sub" dir="auto">
@@ -627,14 +631,14 @@ function HeroCard({
         <div className={pickingCover ? "pz-card-ops open" : "pz-card-ops"}>
           {ev.photos.length > 1 ? (
             <button type="button" className={pickingCover ? "pz-op on" : "pz-op"} onClick={onToggleCover}>
-              {t("换封面")}
+              {t("Change Cover")}
             </button>
           ) : null}
           <button type="button" className={ev.pinned ? "pz-op on" : "pz-op"} onClick={onPin}>
-            {ev.pinned ? t("已置顶") : t("置顶")}
+            {ev.pinned ? t("Pinned") : t("Pin")}
           </button>
           <button type="button" className="pz-op" onClick={onHide}>
-            {t("撤下")}
+            {t("Hide")}
           </button>
         </div>
       ) : null}
@@ -685,27 +689,27 @@ function SceneCard({
   return (
     <article className="pz-scene-card">
       <div className="pz-scene-media">
-        <button type="button" className="pz-scene-pic" onClick={onOpen} aria-label={ev.title || t("未命名活动")}>
+        <button type="button" className="pz-scene-pic" onClick={onOpen} aria-label={ev.title || t("Untitled event")}>
           {coverSrc ? (
             <img alt="" loading="lazy" draggable={false} src={coverSrc} />
           ) : mats.length > 0 ? (
             <StageFallback mats={mats} t={t} />
           ) : null}
-          {live ? <span className="pz-scene-badge">{t("进行中")}</span> : null}
+          {live ? <span className="pz-scene-badge">{t("Happening now")}</span> : null}
           {badgeCount > 0 ? <span className="pz-scene-count">{badgeCount}</span> : null}
         </button>
         {mine ? (
           <div className={pickingCover ? "pz-card-ops open" : "pz-card-ops"}>
             {ev.photos.length > 1 ? (
               <button type="button" className={pickingCover ? "pz-op on" : "pz-op"} onClick={onToggleCover}>
-                {t("换封面")}
+                {t("Change Cover")}
               </button>
             ) : null}
             <button type="button" className={ev.pinned ? "pz-op on" : "pz-op"} onClick={onPin}>
-              {ev.pinned ? t("已置顶") : t("置顶")}
+              {ev.pinned ? t("Pinned") : t("Pin")}
             </button>
             <button type="button" className="pz-op" onClick={onHide}>
-              {t("撤下")}
+              {t("Hide")}
             </button>
           </div>
         ) : null}
@@ -720,7 +724,7 @@ function SceneCard({
         ) : null}
       </div>
       <a className="pz-scene-caption" href={ev.href}>
-        <h3 dir="auto">{ev.title || t("未命名活动")}</h3>
+        <h3 dir="auto">{ev.title || t("Untitled event")}</h3>
         {sub ? <p dir="auto">{sub}</p> : null}
       </a>
     </article>
@@ -796,16 +800,16 @@ function Lightbox({
   const sub = [mdOf(ev), ev.place].filter(Boolean).join(" · ");
 
   return (
-    <div className="pz-lightbox" role="dialog" aria-modal="true" aria-label={ev.title || t("未命名活动")}>
+    <div className="pz-lightbox" role="dialog" aria-modal="true" aria-label={ev.title || t("Untitled event")}>
       <header className="pz-lb-top">
-        <span className="pz-lb-idx">{total > 0 ? `${safeIdx + 1} / ${total}` : t("关联素材")}</span>
-        <button type="button" className="pz-lb-close" onClick={onClose} aria-label={t("关闭")}>
+        <span className="pz-lb-idx">{total > 0 ? `${safeIdx + 1} / ${total}` : t("Linked items")}</span>
+        <button type="button" className="pz-lb-close" onClick={onClose} aria-label={t("Close")}>
           {CLOSE_ICON}
         </button>
       </header>
       <div className="pz-lb-stage">
         {total > 1 ? (
-          <button type="button" className="pz-lb-nav" onClick={() => onStep((safeIdx - 1 + total) % total)} aria-label={t("上一张")}>
+          <button type="button" className="pz-lb-nav" onClick={() => onStep((safeIdx - 1 + total) % total)} aria-label={t("Previous")}>
             {PREV_ICON}
           </button>
         ) : null}
@@ -813,7 +817,7 @@ function Lightbox({
           {current ? <PhotoImg photo={current} useFile={useFile} /> : mats.length > 0 ? <StageFallback mats={mats} t={t} /> : null}
         </div>
         {total > 1 ? (
-          <button type="button" className="pz-lb-nav" onClick={() => onStep((safeIdx + 1) % total)} aria-label={t("下一张")}>
+          <button type="button" className="pz-lb-nav" onClick={() => onStep((safeIdx + 1) % total)} aria-label={t("Next")}>
             {NEXT_ICON}
           </button>
         ) : null}
@@ -821,13 +825,13 @@ function Lightbox({
       <footer className="pz-lb-foot-wrap">
         <div className="pz-lb-foot">
           <div className="pz-lb-meta">
-            <b dir="auto">{ev.title || t("未命名活动")}</b>
+            <b dir="auto">{ev.title || t("Untitled event")}</b>
             {sub ? <span dir="auto">{sub}</span> : null}
           </div>
           <div className="pz-lb-acts">
             {mine && total > 1 && current ? (
               safeIdx === 0 ? (
-                <span className="pz-lb-cover on">{t("当前封面")}</span>
+                <span className="pz-lb-cover on">{t("Current cover")}</span>
               ) : (
                 <button
                   type="button"
@@ -837,14 +841,14 @@ function Lightbox({
                     onStep(0);
                   }}
                 >
-                  {t("设为封面")}
+                  {t("Set as Cover")}
                 </button>
               )
             ) : closed && total > 1 && current ? (
-              <span className="pz-lb-say">{t("这座城已关闭，不能再更改封面。")}</span>
+              <span className="pz-lb-say">{t("This city has closed. You can no longer change the cover.")}</span>
             ) : null}
             <a className="pz-lb-link" href={ev.href}>
-              <span>{t("打开活动")}</span>
+              <span>{t("Open Event")}</span>
               {NEXT_ICON}
             </a>
           </div>

@@ -62,7 +62,9 @@ test("coordinators and curators manage spaces; unauthorized space/item records a
   const resident = start(spacesApp, { me: "did:zu:bob", residents: ["did:zu:bob"], now: NOW });
   const residentModel = resident.model<SpacesModel>("spaces");
   await resident.settle();
-  await expect(residentModel.saveSpace({ name: "私建房间", kind: "room", rule: "direct" })).rejects.toThrow("仅协调者或策展人可管理空间");
+  await expect(residentModel.saveSpace({ name: "私建房间", kind: "room", rule: "direct" })).rejects.toThrow(
+    "Only coordinators or curators can manage spaces.",
+  );
 });
 
 test("direct booking, review request, conflict rejection, and deterministic concurrent tie-breaking", async () => {
@@ -103,7 +105,7 @@ test("direct booking, review request, conflict rejection, and deterministic conc
       end: NOW + 2 * H + 1_800_000,
       title: "重叠电话",
     }),
-  ).rejects.toThrow("该时段已有安排");
+  ).rejects.toThrow("This time slot is already booked.");
 
   resDevice.seed("did:zu:cal", {
     type: "space/hold",
@@ -499,7 +501,7 @@ test("spaceFormsUnit is order-invariant and spaces reviewHold inspects screening
       title: "冲突预订",
       answers: { topic: "X", background: "Y" },
     }),
-  ).rejects.toThrow("该时段已有安排");
+  ).rejects.toThrow("This time slot is already booked.");
 
   expect(await model.reviewHold({ city, holdId: bobHoldId, decision: "decline", reason: "补充嘉宾授权说明后再试" })).toEqual({
     ok: true,
@@ -773,7 +775,7 @@ test("badge credential unlocks instant booking, door QR verifies check-in proof,
   expect(calModel.sources.board.getSnapshot().holds.find((h) => h.id === holdId1)?.standing).toBe("ok");
 
   calDev.tick(H + 5 * 60_000);
-  await expect(calModel.checkInHold?.(holdId1, "zsp1:wrong:00")).rejects.toThrow("签到码不匹配");
+  await expect(calModel.checkInHold?.(holdId1, "zsp1:wrong:00")).rejects.toThrow("Invalid check-in code.");
   await calModel.checkInHold?.(holdId1, qrToken);
   await calDev.settle();
   expect(calModel.sources.board.getSnapshot().holds.find((h) => h.id === holdId1)?.checkedIn).toBe(true);

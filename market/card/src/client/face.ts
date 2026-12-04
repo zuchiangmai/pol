@@ -67,11 +67,11 @@ export function channelLabel(kind: ContactKind, t: T): string {
     case "telegram":
       return "Telegram";
     case "wechat":
-      return t("微信");
+      return t("WeChat");
     case "x":
       return "X";
     case "email":
-      return t("邮箱");
+      return t("Email");
     case "whatsapp":
       return "WhatsApp";
     case "discord":
@@ -81,9 +81,9 @@ export function channelLabel(kind: ContactKind, t: T): string {
     case "github":
       return "GitHub";
     case "website":
-      return t("个人网站");
+      return t("Website");
     case "other":
-      return t("其他");
+      return t("Other");
   }
 }
 
@@ -93,11 +93,11 @@ export function channelShortLabel(kind: ContactKind, t: T): string {
     case "telegram":
       return "TG";
     case "wechat":
-      return t("微信");
+      return t("WeChat");
     case "x":
       return "X";
     case "email":
-      return t("邮箱");
+      return t("Email");
     case "whatsapp":
       return "WA";
     case "discord":
@@ -107,9 +107,9 @@ export function channelShortLabel(kind: ContactKind, t: T): string {
     case "github":
       return "GitHub";
     case "website":
-      return t("网站");
+      return t("Web");
     case "other":
-      return t("链接");
+      return t("Link");
   }
 }
 
@@ -117,25 +117,25 @@ export function channelShortLabel(kind: ContactKind, t: T): string {
 export function channelPlaceholder(kind: ContactKind, t: T): string {
   switch (kind) {
     case "telegram":
-      return t("@username 或 t.me/…");
+      return t("@username or t.me/…");
     case "wechat":
-      return t("微信号（点击即复制）");
+      return t("WeChat ID (tap to copy)");
     case "x":
-      return t("@handle 或 x.com/…");
+      return t("@handle or x.com/…");
     case "email":
       return "name@example.com";
     case "whatsapp":
-      return t("+66… 或 wa.me/…");
+      return t("+66… or wa.me/…");
     case "discord":
-      return t("用户名或邀请链接");
+      return t("Username or invite link");
     case "signal":
-      return t("用户名或 signal.me/…");
+      return t("Username or signal.me/…");
     case "github":
-      return t("用户名或 github.com/…");
+      return t("Username or github.com/…");
     case "website":
       return "https://example.com";
     case "other":
-      return t("链接或账号");
+      return t("Link or handle");
   }
 }
 
@@ -148,11 +148,11 @@ export function isCopyFirstChannel(kind: ContactKind): boolean {
 export function roleBadgeText(role: PersonCardProfile["role"], t: T): string {
   switch (role) {
     case "coordinator":
-      return t("协调者");
+      return t("Coordinator");
     case "curator":
-      return t("策展人");
+      return t("Curator");
     case "resident":
-      return t("居民");
+      return t("Resident");
     case "visitor":
       return "";
   }

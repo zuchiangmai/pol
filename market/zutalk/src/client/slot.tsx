@@ -23,8 +23,8 @@ export function ZutalkTool({ sub, surface, role, from, useDesk, useCity, onMac, 
   const closed = useCity((c) => c.closed !== undefined);
   if (surface !== "live" || !hostsEvent(role) || closed || !ev || me === "" || !ev.hosts.includes(me)) return null;
   const hours = Math.max(1, Math.round(microsToHours(leftMicros, 1, rateMicros)));
-  const quota = leftMicros > 0 ? t("约 {h} 小时额度", { h: hours }) : t("暂无字幕额度");
-  const where = onMac() ? "macOS" : t("需在 macOS 上使用");
+  const quota = leftMicros > 0 ? t("About {h} hours of quota", { h: hours }) : t("No caption quota yet");
+  const where = onMac() ? "macOS" : t("Needs macOS");
   return (
     <a className="zt-tool" href={withFrom("/zutalk/client", from)} data-quota={leftMicros > 0 ? "" : undefined}>
       <svg
@@ -41,7 +41,7 @@ export function ZutalkTool({ sub, surface, role, from, useDesk, useCity, onMac, 
         <path d="M12 18v3" />
         <path d="M8 21h8" />
       </svg>
-      <span className="zt-tool-t">{t("实时字幕")}</span>
+      <span className="zt-tool-t">{t("Live captions")}</span>
       <span className="zt-tool-m">{`${quota} · ${where}`}</span>
     </a>
   );

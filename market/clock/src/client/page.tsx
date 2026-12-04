@@ -71,30 +71,30 @@ const speed = (kbps: number | null | undefined): string =>
   kbps == null ? "—" : kbps >= 1024 ? unit(kbps / 1024, "megabyte-per-second", 1) : unit(kbps, "kilobyte-per-second");
 
 const SEGMENTS: readonly (readonly [string, (t: T) => string, (r: Boot) => number | null])[] = [
-  ["conn", (t) => t("连接"), (r) => r.nav.connEnd],
-  ["wait", (t) => t("首字节等待"), (r) => r.nav.ttfb],
-  ["page", (t) => t("页面获取"), (r) => r.nav.html],
-  ["wave", (t) => t("首批请求"), (r) => r.t.boot],
-  ["boot", (t) => t("启动"), (r) => r.t.desk],
-  ["land", (t) => t("加载页"), (r) => r.t.landed],
+  ["conn", (t) => t("Connections"), (r) => r.nav.connEnd],
+  ["wait", (t) => t("Time to first byte"), (r) => r.nav.ttfb],
+  ["page", (t) => t("Page download"), (r) => r.nav.html],
+  ["wave", (t) => t("First requests"), (r) => r.t.boot],
+  ["boot", (t) => t("Startup"), (r) => r.t.desk],
+  ["land", (t) => t("Loading screen"), (r) => r.t.landed],
 ];
 const BUDGET: Readonly<Record<string, (t: T) => string>> = {
-  paint: (t) => t("首帧"),
-  desk: (t) => t("桌面"),
-  deskWarm: (t) => t("桌面"),
-  bytes: (t) => t("关键路径"),
-  requests: (t) => t("启动请求"),
-  relay: (t) => t("中继"),
-  tasks: (t) => t("长任务"),
+  paint: (t) => t("First frame"),
+  desk: (t) => t("Home"),
+  deskWarm: (t) => t("Home"),
+  bytes: (t) => t("Critical path"),
+  requests: (t) => t("Startup requests"),
+  relay: (t) => t("Server"),
+  tasks: (t) => t("Long tasks"),
 };
 const GROUP: Readonly<Record<Group, (t: T) => string>> = {
-  script: (t) => t("脚本"),
-  style: (t) => t("样式"),
-  lang: (t) => t("语言包"),
-  image: (t) => t("图片"),
-  api: (t) => t("接口"),
-  doc: (t) => t("页面", { $ctx: "Request kind: the web page itself" }),
-  other: (t) => t("其他"),
+  script: (t) => t("Scripts"),
+  style: (t) => t("Styles"),
+  lang: (t) => t("Language packs"),
+  image: (t) => t("Images"),
+  api: (t) => t("API"),
+  doc: (t) => t("Pages", { $ctx: "Request kind: the web page itself" }),
+  other: (t) => t("Other"),
 };
 const budgetValue = (b: { readonly value: number | null; readonly unit: string }): string =>
   b.value == null ? "—" : b.unit === "ms" ? ms(b.value) : b.unit === "KB" ? unit(b.value, "kilobyte") : fmt.number(b.value);
@@ -110,7 +110,7 @@ function Big({ text }: { readonly text: string }): ReactNode {
   );
 }
 const short = (path: string): string => path.replace(/^https?:\/\//, "").split("?")[0] ?? "";
-const kindOf = (cold: boolean, t: T): string => (cold ? t("从网络加载") : t("从本机加载"));
+const kindOf = (cold: boolean, t: T): string => (cold ? t("Loaded from the network") : t("Loaded from this device"));
 
 function Timeline({ r, t }: { readonly r: Boot; readonly t: T }): ReactNode {
   let prev = 0;
@@ -130,7 +130,7 @@ function Timeline({ r, t }: { readonly r: Boot; readonly t: T }): ReactNode {
           <span key={k} className={`ck-seg ck-${k}`} style={{ width: `${((z - a) / total) * 100}%` }} />
         ))}
         {paint != null && paint < total ? (
-          <i className="ck-paint" style={{ left: `${(paint / total) * 100}%` }} title={`${t("首帧")} ${ms(paint)}`} />
+          <i className="ck-paint" style={{ left: `${(paint / total) * 100}%` }} title={`${t("First frame")} ${ms(paint)}`} />
         ) : null}
       </div>
       <ol className="ck-legend">
@@ -165,15 +165,15 @@ function Requests({ r, t }: { readonly r: Boot; readonly t: T }): ReactNode {
   return (
     <section className="ck-part">
       <h3>
-        {t("请求")}
+        {t("Requests")}
         <span>{r.crit.n + r.after.n}</span>
       </h3>
       <table className="ck-table">
         <thead>
           <tr>
             <th />
-            <th>{t("桌面显示前")}</th>
-            <th>{t("桌面显示后")}</th>
+            <th>{t("Before Home appears")}</th>
+            <th>{t("After Home appears")}</th>
           </tr>
         </thead>
         <tbody>
@@ -211,16 +211,16 @@ function Device({ r, t }: { readonly r: Boot; readonly t: T }): ReactNode {
   const n = e.net;
   const rows: [string, string][] = [
     [
-      t("网络"),
+      t("Network"),
       n
         ? [n.type, n.rtt != null ? ms(n.rtt) : "", n.down != null ? unit(n.down, "megabit-per-second", 1) : "", n.save ? "save-data" : ""]
             .filter(Boolean)
             .join(" · ")
         : "—",
     ],
-    [t("协议"), [r.nav.proto, r.nav.worker ? t("离线缓存") : ""].filter(Boolean).join(" · ") || "—"],
+    [t("Protocol"), [r.nav.proto, r.nav.worker ? t("Offline cache") : ""].filter(Boolean).join(" · ") || "—"],
     [
-      t("设备"),
+      t("Device"),
       [
         e.cores ? `${e.cores} × CPU` : "",
         e.memory ? unit(e.memory, "gigabyte") : "",
@@ -229,12 +229,12 @@ function Device({ r, t }: { readonly r: Boot; readonly t: T }): ReactNode {
         .filter(Boolean)
         .join(" · ") || "—",
     ],
-    [t("存储"), e.usage != null ? kb(e.usage) + (e.quota ? ` / ${kb(e.quota)}` : "") : "—"],
-    [t("版本"), e.build || "—"],
+    [t("Storage"), e.usage != null ? kb(e.usage) + (e.quota ? ` / ${kb(e.quota)}` : "") : "—"],
+    [t("Version"), e.build || "—"],
   ];
   return (
     <section className="ck-part">
-      <h3>{t("设备与网络")}</h3>
+      <h3>{t("Device and Network")}</h3>
       <dl className="ck-kv">
         {rows.map(([k, v]) => (
           <div key={k}>
@@ -251,7 +251,7 @@ function Device({ r, t }: { readonly r: Boot; readonly t: T }): ReactNode {
 function More({ r, t }: { readonly r: Boot; readonly t: T }): ReactNode {
   return (
     <section className="ck-past ck-more">
-      <h2>{t("详细")}</h2>
+      <h2>{t("Details")}</h2>
       <Timeline r={r} t={t} />
       <Checks budget={r.budget} t={t} />
       <Requests r={r} t={t} />
@@ -269,7 +269,7 @@ function Spark({ boots, t }: { readonly boots: readonly Boot[]; readonly t: T })
   const x = (i: number): number => 4 + (i * (W - 8)) / (pts.length - 1);
   const y = (v: number | null): number => H - 4 - ((v || 0) / top) * (H - 8);
   return (
-    <svg className="ck-spark" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={t("历次")}>
+    <svg className="ck-spark" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={t("History")}>
       <line x1="0" x2={W} y1={y(800)} y2={y(800)} className="ck-limit" />
       <polyline points={pts.map((r, i) => `${x(i)},${y(r.t.desk)}`).join(" ")} className="ck-trace" />
       {pts.map((r, i) => (
@@ -316,7 +316,7 @@ export function ClockPage({
   const warm = spread(boots.filter((r) => !r.cold).map((r) => r.t.desk));
   const cold = spread(boots.filter((r) => r.cold).map((r) => r.t.desk));
   const test = (): void => {
-    probe().catch((e: unknown) => toast(t("测试失败：{why}", { why: said(e) }), true));
+    probe().catch((e: unknown) => toast(t("Couldn’t run the test: {why}", { why: said(e) }), true));
   };
   const barActions = (
     <>
@@ -329,16 +329,16 @@ export function ClockPage({
             CSV
           </button>
           <button type="button" className="link danger" onClick={() => setAsking(true)}>
-            {t("清空")}
+            {t("Clear")}
           </button>
         </div>
       ) : null}
       <button type="button" className="ck-probe" disabled={busy} onClick={test}>
-        {busy ? t("正在测试…") : t("测试网络")}
+        {busy ? t("Testing…") : t("Test Network")}
       </button>
     </>
   );
-  const plain = <PageBar title={title} picture={null} back={{ label: t("返回桌面"), go: () => go("/") }} actions={barActions} />;
+  const plain = <PageBar title={title} picture={null} back={{ label: t("Back to Home"), go: () => go("/") }} actions={barActions} />;
   const bar =
     renderFactorySlot(
       "city.bar",
@@ -352,13 +352,13 @@ export function ClockPage({
       {bar}
       {line}
       <div className="ck">
-        {!now && !probes.length ? <p className="empty">{t("暂无记录")}</p> : null}
+        {!now && !probes.length ? <p className="empty">{t("No records yet")}</p> : null}
 
         {now ? (
           <section className="ck-now">
             <div className="ck-big">
               <Big text={ms(now.t.desk)} />
-              <span>{t("打开用时")}</span>
+              <span>{t("Time to open")}</span>
               <i className={`ck-tag ${now.cold ? "cold" : "warm"}`}>{kindOf(now.cold, t)}</i>
               <time className="grow">{fmt.stamp(now.at)}</time>
             </div>
@@ -369,8 +369,8 @@ export function ClockPage({
         {boots.length > 1 ? (
           <section className="ck-past">
             <h2>
-              {t("历次")}
-              <span>{t("{n} 次", { n: boots.length })}</span>
+              {t("History")}
+              <span>{t("{n} times", { n: boots.length })}</span>
             </h2>
             <Spark boots={boots} t={t} />
             <dl className="ck-stats">
@@ -380,7 +380,7 @@ export function ClockPage({
                     <i className="ck-dot warm" />
                     {kindOf(false, t)}
                   </dt>
-                  <dd>{t("通常 {time}", { time: ms(warm.p50) })}</dd>
+                  <dd>{t("Usually {time}", { time: ms(warm.p50) })}</dd>
                 </div>
               ) : null}
               {cold ? (
@@ -389,7 +389,7 @@ export function ClockPage({
                     <i className="ck-dot cold" />
                     {kindOf(true, t)}
                   </dt>
-                  <dd>{t("通常 {time}", { time: ms(cold.p50) })}</dd>
+                  <dd>{t("Usually {time}", { time: ms(cold.p50) })}</dd>
                 </div>
               ) : null}
             </dl>
@@ -410,16 +410,16 @@ export function ClockPage({
 
         {probes.length ? (
           <section className="ck-past">
-            <h2>{t("网络")}</h2>
+            <h2>{t("Network")}</h2>
             <ol className="ck-rows ck-probes">
               {probes.slice(0, 20).map((p) => (
                 <li key={`${p.at}:${p.rtt}:${p.rate}`}>
                   <time>{fmt.stamp(p.at)}</time>
                   <span>
-                    {t("延迟")} <b>{ms(p.rtt)}</b>
+                    {t("Delay")} <b>{ms(p.rtt)}</b>
                   </span>
                   <span>
-                    {t("下载速度")} <b>{speed(p.rate)}</b>
+                    {t("Download speed")} <b>{speed(p.rate)}</b>
                   </span>
                 </li>
               ))}
@@ -452,17 +452,17 @@ function Clear({
     <Sheet
       open={open}
       onOpenChange={onOpenChange}
-      title={t("清空本机记录？")}
-      description={t("删除后无法恢复", { $key: true })}
-      closeLabel={t("取消")}
+      title={t("Clear the records on this device?")}
+      description={t("This can’t be undone.", { $key: true })}
+      closeLabel={t("Cancel")}
       closable={false}
       actions={
         <div className="ck-sheet-acts">
           <Button variant="danger" data-yes onClick={() => void yes()}>
-            {t("清空")}
+            {t("Clear")}
           </Button>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
-            {t("取消")}
+            {t("Cancel")}
           </Button>
         </div>
       }
@@ -486,7 +486,7 @@ function Copy({
   const pre = useRef<HTMLPreElement>(null);
   const take = async (): Promise<void> => {
     if (!dump) return;
-    if (await copy(dump.text)) return toast(t("已复制"));
+    if (await copy(dump.text)) return toast(t("Copied"));
     const node = pre.current;
     const selection = globalThis.getSelection?.();
     if (node && selection) {
@@ -495,7 +495,7 @@ function Copy({
       selection.removeAllRanges();
       selection.addRange(range);
     }
-    toast(t("已选中，请手动复制"));
+    toast(t("Selected. Copy it manually."));
   };
   return (
     <Sheet
@@ -504,15 +504,15 @@ function Copy({
         if (!open) onClose();
       }}
       title={dump?.name ?? ""}
-      closeLabel={t("关闭")}
+      closeLabel={t("Close")}
       closable={false}
       actions={
         <div className="ck-sheet-acts">
           <Button variant="primary" onClick={() => void take()}>
-            {t("复制")}
+            {t("Copy")}
           </Button>
           <Button variant="ghost" onClick={onClose}>
-            {t("关闭")}
+            {t("Close")}
           </Button>
         </div>
       }

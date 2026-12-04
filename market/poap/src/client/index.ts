@@ -36,8 +36,8 @@ function deviceHelpers(): PoapDevice {
       }
     },
     async readImage(file: File): Promise<PoapPictureInput> {
-      if (!/^image\//.test(file.type)) throw new Error("仅支持图片文件");
-      if (file.size > MAX_IMAGE_BYTES) throw new Error("图片过大，请控制在 1.5 MB 以内");
+      if (!/^image\//.test(file.type)) throw new Error("Only image files are supported.");
+      if (file.size > MAX_IMAGE_BYTES) throw new Error("Image is too large (max 1.5 MB).");
       const bytes = new Uint8Array(await file.arrayBuffer());
       return { bytes, type: file.type || "image/png" };
     },

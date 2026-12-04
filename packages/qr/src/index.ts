@@ -267,7 +267,7 @@ function camera(
   let activeTrack: ZoomableVideoTrack | undefined;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let stopped = false;
-  say(t("正在打开相机…"));
+  say(t("Opening camera…"));
 
   void (async () => {
     try {
@@ -408,10 +408,10 @@ const X =
 export function lens(box: HTMLElement, onHit: (code: string) => void, { auto = true }: { auto?: boolean } = {}): () => void {
   box.classList.add("cam");
   box.innerHTML = `<video playsinline muted></video>
-    <div class="cam-idle"><button type="button" class="cam-go">${CAM}${t("打开相机")}</button><p class="cam-note">${t("画面仅在本机识别，不会上传")}</p></div>
+    <div class="cam-idle"><button type="button" class="cam-go">${CAM}${t("Turn On Camera")}</button><p class="cam-note">${t("The image is read on this device only and is never uploaded.")}</p></div>
     <p class="cam-say" hidden></p>
-    <button type="button" class="cam-flip" aria-label="${t("切换摄像头")}" hidden>${FLIP}</button>
-    <button type="button" class="cam-off" aria-label="${t("关闭相机")}">${X}</button>`;
+    <button type="button" class="cam-flip" aria-label="${t("Switch Camera")}" hidden>${FLIP}</button>
+    <button type="button" class="cam-off" aria-label="${t("Turn Off Camera")}">${X}</button>`;
   const video = box.querySelector<HTMLVideoElement>("video");
   const say = box.querySelector<HTMLParagraphElement>(".cam-say");
   const note = box.querySelector<HTMLParagraphElement>(".cam-note");
@@ -477,7 +477,7 @@ export function lens(box: HTMLElement, onHit: (code: string) => void, { auto = t
       },
       () => {
         close();
-        note.textContent = t("无法打开相机：浏览器未授权，或相机正被其他应用占用");
+        note.textContent = t("Can’t open the camera. The browser blocked it, or another app is using it.");
       },
       device,
       opened,

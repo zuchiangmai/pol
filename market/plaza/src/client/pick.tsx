@@ -27,11 +27,11 @@ function ThumbImg({ photo, useFile }: { readonly photo: ShowcasePhoto; readonly 
 }
 
 function ruleKindLabel(kind: RuleKind, t: T): string {
-  if (kind === "organizer") return t("栏目");
-  if (kind === "resident" || kind === "person") return t("个人");
-  if (kind === "group") return t("群组");
-  if (kind === "tag") return t("标签");
-  return t("主题");
+  if (kind === "organizer") return t("Series");
+  if (kind === "resident" || kind === "person") return t("Person");
+  if (kind === "group") return t("Group");
+  if (kind === "tag") return t("Tag");
+  return t("Theme");
 }
 
 function CandPhotoStrip({
@@ -61,7 +61,7 @@ function CandPhotoStrip({
             className={active ? "pz-strip-pic on" : "pz-strip-pic"}
             disabled={busy}
             onClick={() => onChoose(p)}
-            aria-label={`${ev.title || t("未命名活动")} · ${t("设为封面")} ${idx + 1}`}
+            aria-label={`${ev.title || t("Untitled event")} · ${t("Set as Cover")} ${idx + 1}`}
           >
             <ThumbImg photo={p} useFile={useFile} />
           </button>
@@ -139,7 +139,7 @@ export function Pick({
   );
 
   const presets = useMemo(
-    () => (addingRule ? discoverPresets(events, coming, rules, t("个人发起")) : []),
+    () => (addingRule ? discoverPresets(events, coming, rules, t("Hosted by individuals")) : []),
     [addingRule, events, coming, rules, t],
   );
 
@@ -219,23 +219,23 @@ export function Pick({
   };
 
   return (
-    <aside className="pz-pick" aria-label={t("配置广场")}>
+    <aside className="pz-pick" aria-label={t("Set Up Plaza")}>
       <header className="pz-pick-head">
-        <h2>{t("配置广场")}</h2>
-        <button type="button" className="pz-x" onClick={close} aria-label={t("关闭")}>
+        <h2>{t("Set Up Plaza")}</h2>
+        <button type="button" className="pz-x" onClick={close} aria-label={t("Close")}>
           {CLOSE_ICON}
         </button>
       </header>
 
-      <nav className="pz-pick-tabs" aria-label={t("配置广场")}>
+      <nav className="pz-pick-tabs" aria-label={t("Set Up Plaza")}>
         <button type="button" className={section === "library" ? "on" : ""} onClick={() => actions.setPickSection("library")}>
-          <span>{t("活动库")}</span>
+          <span>{t("Event Library")}</span>
         </button>
         <button type="button" className={section === "hero" ? "on" : ""} onClick={() => actions.setPickSection("hero")}>
-          <span>{`${t("首屏 3 格")} (${heroes.length}/3)`}</span>
+          <span>{`${t("Top 3")} (${heroes.length}/3)`}</span>
         </button>
         <button type="button" className={section === "rules" ? "on" : ""} onClick={() => actions.setPickSection("rules")}>
-          <span>{`${t("主题排序")} (${activeRulesCount})`}</span>
+          <span>{`${t("Theme order")} (${activeRulesCount})`}</span>
         </button>
       </nav>
 
@@ -253,7 +253,7 @@ export function Pick({
                   <article key={ev.id} className="pz-slot-card">
                     <div className="pz-slot-head">
                       <span className="pz-pin-rank">{slotIdx + 1}</span>
-                      <span className="pz-slot-tag">{ev.pinned ? t("已置顶") : t("自动补位")}</span>
+                      <span className="pz-slot-tag">{ev.pinned ? t("Pinned") : t("Filled automatically")}</span>
                       <span className="pz-pin-acts">
                         {ev.pinned ? (
                           <>
@@ -262,7 +262,7 @@ export function Pick({
                               className="pz-icon-btn"
                               disabled={busy || pinIdx <= 0}
                               onClick={() => void run(() => movePin(ev.id, -1))}
-                              aria-label={t("上移")}
+                              aria-label={t("Move Up")}
                             >
                               {UP_ICON}
                             </button>
@@ -271,17 +271,17 @@ export function Pick({
                               className="pz-icon-btn"
                               disabled={busy || pinIdx < 0 || pinIdx >= pinnedList.length - 1}
                               onClick={() => void run(() => movePin(ev.id, 1))}
-                              aria-label={t("下移")}
+                              aria-label={t("Move Down")}
                             >
                               {DOWN_ICON}
                             </button>
                             <button type="button" className="pz-mini-btn" disabled={busy} onClick={() => void run(() => pin(ev.id, false))}>
-                              {t("移出")}
+                              {t("Remove")}
                             </button>
                           </>
                         ) : (
                           <button type="button" className="pz-mini-btn" disabled={busy} onClick={() => void run(() => pin(ev.id, true))}>
-                            {t("固定首屏")}
+                            {t("Pin to Top")}
                           </button>
                         )}
                       </span>
@@ -289,7 +289,7 @@ export function Pick({
                     <div className="pz-slot-body">
                       <span className="pz-slot-th">{cover ? <ThumbImg photo={cover} useFile={useFile} /> : null}</span>
                       <div className="pz-slot-info">
-                        <b dir="auto">{ev.title || t("未命名活动")}</b>
+                        <b dir="auto">{ev.title || t("Untitled event")}</b>
                         <small>{[mdOf(ev), ev.place].filter(Boolean).join(" · ")}</small>
                       </div>
                     </div>
@@ -313,9 +313,9 @@ export function Pick({
         {section === "rules" ? (
           <section className="pz-rules-box">
             <div className="pz-rules-head">
-              <p className="pz-rules-note">{t("开启的主题会排在活动区前排，并生成筛选标签")}</p>
+              <p className="pz-rules-note">{t("Themes that are on appear first in Events and add filters.")}</p>
               <button type="button" className="pz-mini-btn" disabled={busy} onClick={() => setAddingRule((v) => !v)}>
-                {addingRule ? t("收起") : t("添加规则")}
+                {addingRule ? t("Done") : t("Add Rule")}
               </button>
             </div>
 
@@ -327,11 +327,15 @@ export function Pick({
                     className="pz-search"
                     value={ruleDraft}
                     onChange={(ev) => actions.setRuleDraft(ev.target.value)}
-                    placeholder={t("输入主题词或发起人…")}
-                    aria-label={t("输入主题词或发起人…")}
+                    placeholder={t("Theme or host name")}
+                    aria-label={t("Theme or host name")}
                   />
                   <Button variant="primary" disabled={busy || !draftRule} onClick={() => draftRule && addRule(draftRule)}>
-                    <span>{draftRule ? `${t("添加")} (${t("可展示 {n} 场", { n: draftHits })})` : t("添加")}</span>
+                    <span>
+                      {draftRule
+                        ? `${t("Add")} (${t("{n, plural, one {# event can show} other {# events can show}}", { n: draftHits })})`
+                        : t("Add")}
+                    </span>
                   </Button>
                 </div>
                 {presets.length > 0 ? (
@@ -355,7 +359,7 @@ export function Pick({
                       <span className="pz-rule-kind">{ruleKindLabel(r.kind, t)}</span>
                       <span className="pz-rule-main">
                         <b dir="auto">{r.label}</b>
-                        <small>{t("可展示 {n} 场", { n: hits })}</small>
+                        <small>{t("{n, plural, one {# event can show} other {# events can show}}", { n: hits })}</small>
                       </span>
                       <span className="pz-pin-acts">
                         <button
@@ -363,7 +367,7 @@ export function Pick({
                           className="pz-icon-btn"
                           disabled={busy || i === 0}
                           onClick={() => moveRule(i, -1)}
-                          aria-label={t("上移")}
+                          aria-label={t("Move Up")}
                         >
                           {UP_ICON}
                         </button>
@@ -372,7 +376,7 @@ export function Pick({
                           className="pz-icon-btn"
                           disabled={busy || i === rules.length - 1}
                           onClick={() => moveRule(i, 1)}
-                          aria-label={t("下移")}
+                          aria-label={t("Move Down")}
                         >
                           {DOWN_ICON}
                         </button>
@@ -385,14 +389,14 @@ export function Pick({
                           onClick={() => toggleRule(r.id)}
                         >
                           <span className="pz-switch-dot" />
-                          <span>{r.on ? t("已开启") : t("已关闭")}</span>
+                          <span>{r.on ? t("On") : t("Off")}</span>
                         </button>
                         <button
                           type="button"
                           className="pz-icon-btn"
                           disabled={busy}
                           onClick={() => removeRule(r.id)}
-                          aria-label={t("删除")}
+                          aria-label={t("Delete")}
                         >
                           {CLOSE_ICON}
                         </button>
@@ -414,16 +418,16 @@ export function Pick({
                   className="pz-search"
                   value={query}
                   onChange={(ev) => actions.setPickQuery(ev.target.value)}
-                  placeholder={t("搜索素材、讲者或活动…")}
-                  aria-label={t("搜索活动")}
+                  placeholder={t("Search items, speakers or events")}
+                  aria-label={t("Search events")}
                 />
                 <div className="pz-filter-row">
                   {(
                     [
-                      ["library", t("素材库")],
-                      ["shown", t("已呈现")],
-                      ["all", t("全部活动")],
-                      ["hidden", t("已隐藏")],
+                      ["library", t("Items")],
+                      ["shown", t("Showing")],
+                      ["all", t("All events")],
+                      ["hidden", t("Hidden")],
                     ] as const
                   ).map(([id, label]) => (
                     <button key={id} type="button" className={tab === id ? "pz-ftab on" : "pz-ftab"} onClick={() => actions.setPickTab(id)}>
@@ -435,7 +439,7 @@ export function Pick({
 
               {hasQuery && searchResult.matchedPhotos.length > 0 ? (
                 <div className="pz-mat-wrap">
-                  <span className="pz-mat-hint">{t("点击设为封面并呈现")}</span>
+                  <span className="pz-mat-hint">{t("Select to set as cover and show")}</span>
                   <div className="pz-mat-grid">
                     {searchResult.matchedPhotos.map(({ event, photo }) => {
                       const isLead = event.photos[0]?.cid === photo.cid && event.shown && startedAt(event, now);
@@ -446,11 +450,11 @@ export function Pick({
                           className={isLead ? "pz-mat-card on" : "pz-mat-card"}
                           disabled={busy}
                           onClick={() => choosePhotoCover(event, photo)}
-                          aria-label={`${event.title || t("未命名活动")} · ${t("设为封面")}`}
+                          aria-label={`${event.title || t("Untitled event")} · ${t("Set as Cover")}`}
                         >
                           <ThumbImg photo={photo} useFile={useFile} />
                           <span className="pz-mat-scrim" dir="auto">
-                            {event.title || t("未命名活动")}
+                            {event.title || t("Untitled event")}
                           </span>
                         </button>
                       );
@@ -468,21 +472,21 @@ export function Pick({
                     const scenePhotos = scenePhotosOf(e);
                     const countLabel =
                       (e.realPhotos ?? 0) > 0
-                        ? t("{n} 张实拍", { n: e.realPhotos ?? 0 })
+                        ? t("{n, plural, one {# photo} other {# photos}}", { n: e.realPhotos ?? 0 })
                         : e.count > 0
-                          ? t("{n} 件素材", { n: e.count })
-                          : t("仅日历海报");
+                          ? t("{n, plural, one {# item} other {# items}}", { n: e.count })
+                          : t("Calendar posters only");
                     const metaParts = [mdOf(e), e.organizer ?? "", countLabel].filter(Boolean);
                     return (
                       <li key={e.id}>
                         <div className="pz-cand-main">
                           <span className="pz-th">{cover ? <ThumbImg photo={cover} useFile={useFile} /> : null}</span>
                           <span className="pz-ct">
-                            <b dir="auto">{e.title || t("未命名活动")}</b>
+                            <b dir="auto">{e.title || t("Untitled event")}</b>
                             <small>{metaParts.join(" · ")}</small>
                             {hit ? (
                               <small className="pz-hit" dir="auto">
-                                {t("命中：{hit}", { hit })}
+                                {t("Match: {hit}", { hit })}
                               </small>
                             ) : null}
                           </span>
@@ -494,7 +498,7 @@ export function Pick({
                                 disabled={busy}
                                 onClick={() => void run(() => pin(e.id, !e.pinned))}
                               >
-                                <span>{e.pinned ? t("已置顶") : t("置顶")}</span>
+                                <span>{e.pinned ? t("Pinned") : t("Pin")}</span>
                               </Button>
                             ) : null}
                             <Button
@@ -504,7 +508,7 @@ export function Pick({
                               onClick={() => void run(() => show(e.id, !isShown, isShown))}
                             >
                               {isShown ? CHECK_ICON : null}
-                              <span>{isShown ? t("已呈现") : t("呈现")}</span>
+                              <span>{isShown ? t("Showing") : t("Show")}</span>
                             </Button>
                           </span>
                         </div>
@@ -523,15 +527,15 @@ export function Pick({
                   })}
                 </ul>
               ) : (
-                <p className="pz-empty">{events.length > 0 ? t("没有匹配的活动") : t("本城的活动暂无素材")}</p>
+                <p className="pz-empty">{events.length > 0 ? t("No matching events") : t("No items from this city’s events yet")}</p>
               )}
             </section>
 
             <details className="pz-more-cfg">
-              <summary>{t("版面与收录设置")}</summary>
+              <summary>{t("Layout and Inclusion Settings")}</summary>
               <div className="pz-cfg-box">
                 <div className="pz-cfg-row">
-                  <span className="pz-cfg-label">{t("呈现方式")}</span>
+                  <span className="pz-cfg-label">{t("Display")}</span>
                   <div className="pz-seg">
                     <button
                       type="button"
@@ -539,7 +543,7 @@ export function Pick({
                       disabled={busy}
                       onClick={() => void run(() => configure({ mode: "smart" }))}
                     >
-                      {t("智能自动")}
+                      {t("Automatic")}
                     </button>
                     <button
                       type="button"
@@ -547,14 +551,14 @@ export function Pick({
                       disabled={busy}
                       onClick={() => void run(() => configure({ mode: "manual" }))}
                     >
-                      {t("纯手动")}
+                      {t("Manual")}
                     </button>
                   </div>
                 </div>
 
                 {config.mode === "smart" ? (
                   <div className="pz-cfg-row">
-                    <span className="pz-cfg-label">{t("自动收录")}</span>
+                    <span className="pz-cfg-label">{t("Include automatically")}</span>
                     <div className="pz-seg">
                       <button
                         type="button"
@@ -562,7 +566,7 @@ export function Pick({
                         disabled={busy}
                         onClick={() => void run(() => configure({ media: "photos" }))}
                       >
-                        {t("仅素材库")}
+                        {t("Items only")}
                       </button>
                       <button
                         type="button"
@@ -570,7 +574,7 @@ export function Pick({
                         disabled={busy}
                         onClick={() => void run(() => configure({ media: "covers" }))}
                       >
-                        {t("含日历海报")}
+                        {t("Include calendar posters")}
                       </button>
                     </div>
                   </div>
@@ -585,7 +589,7 @@ export function Pick({
                     onClick={() => void run(() => configure({ dedup: !config.dedup }))}
                   >
                     {config.dedup ? CHECK_ICON : null}
-                    <span>{t("折叠重复例会")}</span>
+                    <span>{t("Group recurring events")}</span>
                   </button>
                   <button
                     type="button"
@@ -595,7 +599,7 @@ export function Pick({
                     onClick={() => void run(() => configure({ showStats: !config.showStats }))}
                   >
                     {config.showStats ? CHECK_ICON : null}
-                    <span>{t("规模数字")}</span>
+                    <span>{t("Numbers")}</span>
                   </button>
                   <button
                     type="button"
@@ -605,7 +609,7 @@ export function Pick({
                     onClick={() => void run(() => configure({ showResidents: !config.showResidents }))}
                   >
                     {config.showResidents ? CHECK_ICON : null}
-                    <span>{t("驻地学者")}</span>
+                    <span>{t("Resident scholars")}</span>
                   </button>
                   <button
                     type="button"
@@ -615,7 +619,7 @@ export function Pick({
                     onClick={() => void run(() => configure({ showSoon: !config.showSoon }))}
                   >
                     {config.showSoon ? CHECK_ICON : null}
-                    <span>{t("近期日程")}</span>
+                    <span>{t("Upcoming")}</span>
                   </button>
                 </div>
               </div>

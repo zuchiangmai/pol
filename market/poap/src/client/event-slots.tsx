@@ -49,25 +49,25 @@ function HostCode({ badge, t }: { readonly badge: EventBadge; readonly t: T }): 
     <>
       <button ref={opener} type="button" className="poap-chip poap-code-open" onClick={() => setOpen(true)}>
         <Medal aria-hidden />
-        {badge.code ? t("纪念章口令") : t("纪念章")}
+        {badge.code ? t("Keepsake code") : t("POAP")}
         <span className="m">{badge.count}</span>
       </button>
       <Sheet
         open={open}
         onOpenChange={setOpen}
         title={badge.title}
-        closeLabel={t("关闭")}
+        closeLabel={t("Close")}
         className="poap-sheet poap-code-sheet"
         tone="warm"
       >
         {badge.code ? (
           <>
-            <p className="poap-meta">{t("领取口令")}</p>
+            <p className="poap-meta">{t("Claim code")}</p>
             <p className="poap-code">{badge.code}</p>
           </>
         ) : null}
         <p className="poap-meta">
-          {badge.active ? t("已领 {n} 枚", { n: badge.count }) : `${t("已领 {n} 枚", { n: badge.count })} · ${t("已暂停领取")}`}
+          {badge.active ? t("{n} claimed", { n: badge.count }) : `${t("{n} claimed", { n: badge.count })} · ${t("Claiming paused")}`}
         </p>
       </Sheet>
     </>
@@ -81,7 +81,7 @@ function CodeClaim({ badge, claim, toast, t }: { readonly badge: EventBadge } & 
   const opener = useBack(open);
   const send = async (): Promise<void> => {
     setBusy(true);
-    const ok = await said(() => claim(badge.dropId, code), toast, t("已领取纪念章"));
+    const ok = await said(() => claim(badge.dropId, code), toast, t("POAP claimed"));
     setBusy(false);
     if (ok) {
       setCode("");
@@ -91,23 +91,23 @@ function CodeClaim({ badge, claim, toast, t }: { readonly badge: EventBadge } & 
   return (
     <>
       <Button ref={opener} variant="primary" onClick={() => setOpen(true)}>
-        {t("领取纪念章")}
+        {t("Claim POAP")}
       </Button>
       <Sheet
         open={open}
         onOpenChange={setOpen}
         title={badge.title}
-        description={t("输入现场公布的口令")}
-        closeLabel={t("关闭")}
+        description={t("Enter the code announced at the event")}
+        closeLabel={t("Close")}
         className="poap-sheet poap-claim-sheet"
         tone="warm"
         actions={
           <Button variant="primary" disabled={busy || code.trim() === ""} onClick={() => void send()}>
-            {t("领取")}
+            {t("Claim")}
           </Button>
         }
       >
-        <Input aria-label={t("输入现场口令")} autoComplete="off" value={code} onChange={(e) => setCode(e.target.value)} />
+        <Input aria-label={t("Enter venue secret")} autoComplete="off" value={code} onChange={(e) => setCode(e.target.value)} />
       </Sheet>
     </>
   );
@@ -119,7 +119,7 @@ function AttendeeClaim({ badge, claim, toast, t }: { readonly badge: EventBadge 
     return (
       <span className="poap-chip poap-held">
         <Medal aria-hidden />
-        {t("已领纪念章")}
+        {t("Keepsake claimed")}
         <Unsent pending={badge.pending} />
       </span>
     );
@@ -129,12 +129,12 @@ function AttendeeClaim({ badge, claim, toast, t }: { readonly badge: EventBadge 
   if (badge.mode !== "checkin") return null;
   const send = async (): Promise<void> => {
     setBusy(true);
-    await said(() => claim(badge.dropId, ""), toast, t("已领取纪念章"));
+    await said(() => claim(badge.dropId, ""), toast, t("POAP claimed"));
     setBusy(false);
   };
   return (
     <Button variant="primary" disabled={busy} onClick={() => void send()}>
-      {t("领取纪念章")}
+      {t("Claim POAP")}
     </Button>
   );
 }
@@ -160,7 +160,7 @@ function GuestMark({ sub, who, usePoap, t }: Pick<GuestProps, "sub" | "who" | "u
   return (
     <span className="poap-pill ok poap-mark">
       <Medal aria-hidden />
-      {t("已领章")}
+      {t("Has badge")}
       <Unsent pending={mark === "pending"} />
     </span>
   );
@@ -188,16 +188,16 @@ function GuestDetail({ sub, who, usePoap, grant, revoke, toast, t }: GuestProps)
     <div className="poap-guest">
       <span className={held.holds ? "poap-pill ok" : "poap-pill"}>
         <Medal aria-hidden />
-        {held.holds ? t("已领纪念章") : t("未领纪念章")}
+        {held.holds ? t("Keepsake claimed") : t("No keepsake yet")}
       </span>
       <Unsent pending={held.pending} />
       {held.holds ? (
-        <Button variant="ghost" disabled={busy} onClick={() => void run(() => revoke(held.badge.dropId, who), t("已撤销纪念章"))}>
-          {t("撤销纪念章")}
+        <Button variant="ghost" disabled={busy} onClick={() => void run(() => revoke(held.badge.dropId, who), t("Keepsake revoked"))}>
+          {t("Revoke keepsake")}
         </Button>
       ) : who.startsWith("did:") && held.badge.active ? (
-        <Button variant="ghost" disabled={busy} onClick={() => void run(() => grant(held.badge.dropId, who), t("已发放纪念章"))}>
-          {t("发放纪念章")}
+        <Button variant="ghost" disabled={busy} onClick={() => void run(() => grant(held.badge.dropId, who), t("Keepsake granted"))}>
+          {t("Grant keepsake")}
         </Button>
       ) : null}
     </div>

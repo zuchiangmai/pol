@@ -80,7 +80,7 @@ export function poapOf(ctx: PoapCtx): PoapModel {
   const requireSignedIn = (): { readonly me: string; readonly city: string } => {
     const view = ctx.city.source.getSnapshot();
     const me = view.me ?? "";
-    if (me === "") throw refusal("请先登录身份后再操作");
+    if (me === "") throw refusal("Sign in first.");
     return { me, city: view.did };
   };
 
@@ -89,7 +89,7 @@ export function poapOf(ctx: PoapCtx): PoapModel {
     const cached = knownFiles.get(image.cid);
     if (cached) return cached;
     const bytes = await ctx.files.read(image.cid);
-    if (!bytes) throw refusal("未能读取纪念章图像，请重新上传");
+    if (!bytes) throw refusal("Could not read artwork image. Please upload again.");
     const put = await ctx.files.put(bytes, image.type || "image/png");
     knownFiles.set(put.cid, put.ref);
     return put.ref;
@@ -97,15 +97,15 @@ export function poapOf(ctx: PoapCtx): PoapModel {
 
   const buildBody = async (draft: PoapDropDraft, eventRef: string): Promise<DropBody> => {
     const title = clip(draft.title, POAP_TITLE_MAX);
-    if (title === "") throw refusal("请先填写纪念章名称");
+    if (title === "") throw refusal("Enter a POAP title first.");
     const about = clip(draft.about ?? "", POAP_ABOUT_MAX);
     const mode: PoapMode = draft.mode;
     if (mode === "checkin" && eventRef === "") {
-      throw refusal("仅关联活动的纪念章可使用签到领取模式");
+      throw refusal("Check-in mode requires a linked event.");
     }
     const secret = clip(draft.secret ?? "", POAP_SECRET_MAX);
     if (mode === "secret" && secret === "") {
-      throw refusal("口令 / 扫码模式请先设置领取口令");
+      throw refusal("Set a claim secret for secret/QR mode.");
     }
     const imageRef = await resolveFileRef(draft.image);
     return {
@@ -123,13 +123,13 @@ export function poapOf(ctx: PoapCtx): PoapModel {
   const guardManageEvent = (eventRef: string): void => {
     const snapNow = poap.getSnapshot();
     if (eventRef === "") {
-      if (!snapNow.city?.canIssueCity) throw refusal("仅本城居民或协调者可发行城邦纪念章");
+      if (!snapNow.city?.canIssueCity) throw refusal("Only residents or coordinators can issue city POAPs.");
       return;
     }
     const ev = snapNow.events.find((e) => e.id === eventRef);
     const view = ctx.city.source.getSnapshot();
     const isCoord = view.me !== undefined && view.holders.coordinator.includes(view.me);
-    if (!isCoord && !ev?.canManage) throw refusal("仅活动发起人或协调者可发行此活动纪念章");
+    if (!isCoord && !ev?.canManage) throw refusal("Only event hosts or coordinators can issue this event POAP.");
   };
 
   const waitPause = async (ms: number): Promise<void> => {
@@ -155,9 +155,9 @@ export function poapOf(ctx: PoapCtx): PoapModel {
       const { me, city } = requireSignedIn();
       const existing = snapNow.drops.find((d) => d.id === dropId);
       const meta = dropRecords.get(dropId);
-      if (!existing || !meta) throw refusal("找不到这枚纪念章");
-      if (!existing.canManage) throw refusal("无权修改这枚纪念章");
-      if (meta.by !== me) throw refusal("仅发行者本人可修改原配置，你仍可空投或新建一枚");
+      if (!existing || !meta) throw refusal("POAP not found");
+      if (!existing.canManage) throw refusal("You do not have permission to edit this POAP.");
+      if (meta.by !== me) throw refusal("Only the original issuer can edit this drop; you can still airdrop or create a new one.");
       const eventRef = (draft.event ?? existing.event).trim();
       guardManageEvent(eventRef);
       const body = await buildBody(draft, eventRef);
@@ -171,7 +171,7 @@ export function poapOf(ctx: PoapCtx): PoapModel {
       const existing = snapNow.drops.find((d) => d.id === dropId);
       const meta = dropRecords.get(dropId);
       if (!existing || !meta) return false;
-      if (!existing.canManage || meta.by !== me) throw refusal("仅发行者本人可删除纪念章配置");
+      if (!existing.canManage || meta.by !== me) throw refusal("Only the original issuer can delete this POAP drop.");
       await Drops.remove(ctx.store, { key: meta.key, to: city });
       return true;
     },
@@ -180,14 +180,14 @@ export function poapOf(ctx: PoapCtx): PoapModel {
       const snapNow = poap.getSnapshot();
       const { me, city } = requireSignedIn();
       const drop = snapNow.drops.find((d) => d.id === dropId);
-      if (!drop) throw refusal("找不到这枚纪念章");
-      if (!drop.active) throw refusal("这枚纪念章已暂停领取");
+      if (!drop) throw refusal("POAP not found");
+      if (!drop.active) throw refusal("Claiming is currently paused for this POAP.");
       if (drop.owned) return false;
-      if (drop.revoked) throw refusal("这枚纪念章已被发起人撤销");
-      if (drop.mode === "manual") throw refusal("这枚纪念章由发行人手动空投");
+      if (drop.revoked) throw refusal("The host has revoked this keepsake");
+      if (drop.mode === "manual") throw refusal("This POAP is distributed manually by its issuer.");
       if (drop.mode === "checkin") {
         const ev = snapNow.events.find((e) => e.id === drop.event);
-        if (!ev?.checkedIn) throw refusal("请先完成本场活动签到后再领取");
+        if (!ev?.checkedIn) throw refusal("Check in to the event before claiming.");
         await Claims.put(ctx.store, { key: drop.id, to: city, body: {} });
         return true;
       }
@@ -195,9 +195,9 @@ export function poapOf(ctx: PoapCtx): PoapModel {
       const expected = rawDrop?.body.secret ?? "";
       const entered = clip(secret, POAP_SECRET_MAX);
       if (entered === "" || normCode(entered) !== normCode(expected)) {
-        throw refusal("领取口令不正确");
+        throw refusal("Incorrect claim secret.");
       }
-      if (me === "") throw refusal("请先登录身份后再操作");
+      if (me === "") throw refusal("Sign in first.");
       await Claims.put(ctx.store, { key: drop.id, to: city, body: { code: entered } });
       return true;
     },
@@ -206,10 +206,10 @@ export function poapOf(ctx: PoapCtx): PoapModel {
       const snapNow = poap.getSnapshot();
       const { city } = requireSignedIn();
       const drop = snapNow.drops.find((d) => d.id === dropId);
-      if (!drop) throw refusal("找不到这枚纪念章");
-      if (!drop.canManage) throw refusal("仅发行人或协调者可空投纪念章");
+      if (!drop) throw refusal("POAP not found");
+      if (!drop.canManage) throw refusal("Only the issuer or a coordinator can airdrop this POAP.");
       const target = who.trim();
-      if (!target.startsWith("did:")) throw refusal("请输入有效的身份 DID");
+      if (!target.startsWith("did:")) throw refusal("Enter a valid identity DID.");
       const trimmedNote = clip(note, 200);
       await Grants.put(ctx.store, {
         key: `${drop.id}~${target}`,
@@ -223,10 +223,10 @@ export function poapOf(ctx: PoapCtx): PoapModel {
       const snapNow = poap.getSnapshot();
       const { city } = requireSignedIn();
       const drop = snapNow.drops.find((d) => d.id === dropId);
-      if (!drop) throw refusal("找不到这枚纪念章");
-      if (!drop.canManage) throw refusal("仅发行人或协调者可撤销纪念章");
+      if (!drop) throw refusal("POAP not found");
+      if (!drop.canManage) throw refusal("Only the issuer or a coordinator can revoke this POAP.");
       const target = who.trim();
-      if (!target.startsWith("did:")) throw refusal("请输入有效的身份 DID");
+      if (!target.startsWith("did:")) throw refusal("Enter a valid identity DID.");
       await Grants.put(ctx.store, {
         key: `${drop.id}~${target}`,
         to: city,
@@ -235,16 +235,16 @@ export function poapOf(ctx: PoapCtx): PoapModel {
       return true;
     },
     async uploadImage(picture) {
-      if (!/^image\//.test(picture.type)) throw refusal("仅支持图片文件");
+      if (!/^image\//.test(picture.type)) throw refusal("Only image files are supported.");
       const keptFile = await ctx.files.put(picture.bytes, picture.type);
       knownFiles.set(keptFile.cid, keptFile.ref);
       return { cid: keptFile.cid, type: keptFile.ref.mime, size: Number(keptFile.ref.size) };
     },
     async drawArt(prompt) {
       const art = ctx["svc.art"];
-      if (!art) throw refusal("本城尚未启用纪念章绘制");
+      if (!art) throw refusal("Artwork drawing is not enabled in this city.");
       const clean = clip(prompt, POAP_PROMPT_MAX);
-      if (clean === "") throw refusal("请先填写画面描述");
+      if (clean === "") throw refusal("Enter an artwork prompt first.");
       const { job } = await art.call("start", { prompt: clean, n: 4, aspect: "1:1" });
       for (let i = 0; i < ART_POLL_MAX; i++) {
         const res = await art.call("get", { job });
@@ -261,7 +261,7 @@ export function poapOf(ctx: PoapCtx): PoapModel {
         }
         await waitPause(ART_POLL_MS);
       }
-      throw refusal("绘制超时，请稍后再试");
+      throw refusal("Artwork generation timed out. Please try again.");
     },
   };
 }

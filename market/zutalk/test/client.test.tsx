@@ -68,7 +68,7 @@ const OWNER: EventSlotOwner = {
 const ToolHost = ({ renderSlot }: { readonly renderSlot: (name: "events.toolbox", owner: EventSlotOwner) => ReactNode }): ReactNode =>
   createElement("div", { className: "ev-more-slot" }, renderSlot("events.toolbox", OWNER));
 
-test("client plugin mounts with model.zutalk, translates refusals in English, and unmounts cleanly on dispose", async () => {
+test("client plugin mounts with model.zutalk, says refusals in the person's words, and unmounts cleanly on dispose", async () => {
   await applyLanguages(["en"]);
   root = new Context();
   await root.plugin(ViewService);
@@ -82,7 +82,7 @@ test("client plugin mounts with model.zutalk, translates refusals in English, an
     sources: { desk: cell(DESK) },
     grant: async () => true,
     revoke: async () => {
-      throw new Error("仅协调者可分配字幕额度");
+      throw new Error("Only coordinators can allocate caption quota");
     },
   };
   const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.zutalk", model) }, "zutalk"));
@@ -116,10 +116,11 @@ test("client plugin mounts with model.zutalk, translates refusals in English, an
   await vi.waitFor(() =>
     expect([...box.querySelectorAll(".zt-chip")].find((b) => b.textContent === "50h")?.classList.contains("is-on")).toBe(true),
   );
+  await applyLanguages(["zh-Hans"]);
   (box.querySelector(".zt-off") as HTMLElement).click();
   await vi.waitFor(() => expect(box.querySelector("[data-yes]")).not.toBeNull());
   (box.querySelector("[data-yes]") as HTMLElement).click();
-  await vi.waitFor(() => expect(box.querySelector("#toast")?.textContent).toBe("Only coordinators can allocate caption quota"));
+  await vi.waitFor(() => expect(box.querySelector("#toast")?.textContent).toBe("仅协调者可分配字幕额度"));
 
   await app.dispose();
   await vi.waitFor(() => expect(box.querySelector(".zt")).toBeNull());
