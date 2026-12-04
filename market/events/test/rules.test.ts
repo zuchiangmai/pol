@@ -177,7 +177,7 @@ describe("saveRules", () => {
     device.as(who);
     expect(await rules(api, { approve: true })).toEqual({
       ok: false,
-      error: { code: "forbidden", retryable: false, messageKey: "仅发起人可执行此操作" },
+      error: { code: "forbidden", retryable: false, messageKey: "Only hosts can do this." },
     });
     expect(await rules(api, { live: true })).toMatchObject({ ok: false, error: { code: "forbidden" } });
     expect(eventWrites(device)).toBe(before);
@@ -214,7 +214,7 @@ describe("saveRules", () => {
     expect(await raw(null)).toEqual(invalid("key"));
     expect(await rules(api, { approve: true }, { city: CITY, event: `${HOST}~nope` })).toEqual({
       ok: false,
-      error: { code: "not_found", retryable: false, messageKey: "未找到活动" },
+      error: { code: "not_found", retryable: false, messageKey: "Event not found" },
     });
     expect(await rules(api, { approve: true }, { city: "did:zu:else", event: ID })).toMatchObject({
       ok: false,
@@ -312,7 +312,7 @@ describe("creating with capabilities, and closing one (D5)", () => {
     const api = await modelOn(device);
     const create = api.create as (fields: object, capabilities: readonly string[]) => ReturnType<EventsModel["create"]>;
     await expect(create({ title: "茶会", place: "天台", start: NOW + 24 * HOUR }, ["live", "poap"])).rejects.toThrow(
-      "这个能力不在本场可选范围内",
+      "This feature isn’t available for this event.",
     );
     expect(device.records("ev/event")).toEqual([]);
     expect(device.records("ev/capability")).toEqual([]);

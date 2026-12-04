@@ -115,7 +115,10 @@ describe("batches answer person by person", () => {
     const bad = out.items.find((x) => x.who === "");
     expect(bad?.status === "failed" ? bad.error : undefined).toMatchObject({ field: "whos", retryable: false });
     const missing = out.items.find((x) => x.who === NOBODY);
-    expect(missing?.status === "failed" ? missing.error : undefined).toMatchObject({ messageKey: "这个人不在名单上", retryable: false });
+    expect(missing?.status === "failed" ? missing.error : undefined).toMatchObject({
+      messageKey: "This person isn’t on the list.",
+      retryable: false,
+    });
     const written = device
       .records("ev/ok")
       .filter((r) => Number(r.header.at) >= NOW)
@@ -135,7 +138,7 @@ describe("batches answer person by person", () => {
     ]);
     const conflict = out.items[1];
     expect(conflict?.status === "failed" ? conflict.error : undefined).toMatchObject({
-      messageKey: "已签到的人需先撤销签到",
+      messageKey: "Undo this person’s check-in first.",
       retryable: false,
     });
     const late = one(api, ID).people.get(LATE);
@@ -250,7 +253,7 @@ describe("batches answer person by person", () => {
       ];
       for (const out of outs) {
         expect(out.items).toHaveLength(1);
-        expect(out.items[0]).toMatchObject({ status: "failed", error: { code: "forbidden", messageKey: "仅发起人可执行此操作" } });
+        expect(out.items[0]).toMatchObject({ status: "failed", error: { code: "forbidden", messageKey: "Only hosts can do this." } });
       }
       expect(device.records("ev/seen")).toHaveLength(seen);
       expect(device.records("ev/ok")).toHaveLength(ok);
@@ -443,7 +446,7 @@ describe("the attendance list, the venue code and the export are the hosts' alon
       await device.settle();
       const snap = snapOf(api);
       for (const out of [attendanceOf(snap, { key: KEY }, (x) => x), venueQrOf(snap, KEY), manageOf(snap, KEY)]) {
-        expect(out).toEqual({ ok: false, error: { code: "forbidden", retryable: false, messageKey: "仅发起人可执行此操作" } });
+        expect(out).toEqual({ ok: false, error: { code: "forbidden", retryable: false, messageKey: "Only hosts can do this." } });
       }
     }
     const { device, api } = await setup();
@@ -458,7 +461,10 @@ describe("the attendance list, the venue code and the export are the hosts' alon
 
   test("the venue code is unavailable while self check-in is off", async () => {
     const { api } = await setup({ extra: { checkin: "host", checkinCode: "" } });
-    expect(venueQrOf(snapOf(api), KEY)).toMatchObject({ ok: false, error: { code: "unavailable", messageKey: "本场未开启自助签到" } });
+    expect(venueQrOf(snapOf(api), KEY)).toMatchObject({
+      ok: false,
+      error: { code: "unavailable", messageKey: "Self check-in isn’t enabled for this event." },
+    });
   });
 
   test("the list reads in linear time over thousands of people", () => {
@@ -541,7 +547,11 @@ describe("batch guards", () => {
     const before = device.records("ev/ok").length;
     const out = await raw({ key: KEY, whos: [WAITS], decision: "approve", reason: "欢迎" });
     expect(out.items).toEqual([
-      { who: WAITS, status: "failed", error: { code: "invalid", field: "reason", retryable: false, messageKey: "通过时不附原因" } },
+      {
+        who: WAITS,
+        status: "failed",
+        error: { code: "invalid", field: "reason", retryable: false, messageKey: "An approval doesn’t take a reason." },
+      },
     ]);
     expect(device.records("ev/ok").length).toBe(before);
   });

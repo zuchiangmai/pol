@@ -449,10 +449,6 @@
       "en": "Sort"
     },
     {
-      "s": "网格",
-      "en": "Grid"
-    },
-    {
       "s": "已复制",
       "en": "Copied"
     },
@@ -467,10 +463,6 @@
     {
       "s": "已取消",
       "en": "Cancelled"
-    },
-    {
-      "s": "进行中",
-      "en": "Happening now"
     },
     {
       "s": "已结束",
@@ -651,10 +643,6 @@
       "en": "Profile Card"
     },
     {
-      "s": "正在保存…",
-      "en": "Saving…"
-    },
-    {
       "s": "返回桌面",
       "en": "Back to Home"
     },
@@ -673,10 +661,6 @@
     {
       "s": "删除",
       "en": "Remove"
-    },
-    {
-      "s": "复制",
-      "en": "Copy"
     },
     {
       "s": "协调者",
@@ -899,16 +883,8 @@
   ],
   "curate": [
     {
-      "s": "暂无已发布的活动",
-      "en": "No published events yet"
-    },
-    {
       "s": "策展",
       "en": "Curate"
-    },
-    {
-      "s": "删除 {n} 场活动？",
-      "en": "Delete {n, plural, one {# event} other {# events}}?"
     },
     {
       "s": "更多操作",
@@ -927,109 +903,13 @@
       "en": "Yesterday"
     },
     {
-      "s": "搜索记录",
-      "en": "Search records"
-    },
-    {
-      "s": "未找到相关的记录",
-      "en": "No matching records"
-    },
-    {
-      "s": "这座城已关闭，不能再审核活动。",
-      "en": "This city has closed. You can no longer review events."
-    },
-    {
-      "s": "已通过的访客免审发布",
-      "en": "Auto-publish approved visitors"
-    },
-    {
-      "s": "首次发起仍需审核，通过后新活动直接进日历",
-      "en": "First events need review. Later events go straight onto the calendar."
-    },
-    {
-      "s": "关闭活动",
-      "en": "Close Event"
-    },
-    {
-      "s": "关闭「{title}」",
-      "en": "Close “{title}”"
-    },
-    {
-      "s": "关闭 {n} 场活动",
-      "en": "Close {n, plural, one {# Event} other {# Events}}"
-    },
-    {
-      "s": "已关闭",
-      "en": "Closed"
-    },
-    {
-      "s": "添加“{name}”",
-      "en": "Add “{name}”"
-    },
-    {
       "s": "审核活动、管理发起人和常用地点",
       "ctx": "manifest.about",
       "en": "Review events and manage hosts and usual places."
     },
     {
-      "s": "这场活动来自旧版，发起人还没有升级，保持旧版的审核结果。",
-      "en": "This event is from the old version. Its host hasn’t upgraded yet, so the old version’s review stands."
-    },
-    {
-      "s": "发起人",
-      "en": "Hosts"
-    },
-    {
-      "s": "添加发起人",
-      "en": "Add Host"
-    },
-    {
-      "s": "把自己加为发起人",
-      "en": "Add Myself as Host"
-    },
-    {
-      "s": "发起人填写过的地点",
-      "en": "Places hosts have entered"
-    },
-    {
-      "s": "发送至本城和发起人",
-      "en": "Sent to this city and the hosts"
-    },
-    {
-      "s": "在策展中打开",
-      "en": "Open in Curate"
-    },
-    {
       "s": "已通过",
       "en": "Approved"
-    },
-    {
-      "s": "已驳回",
-      "en": "Declined"
-    },
-    {
-      "s": "活动审核",
-      "en": "Event review"
-    },
-    {
-      "s": "待策展审核",
-      "en": "Awaiting review"
-    },
-    {
-      "s": "确认驳回",
-      "en": "Decline"
-    },
-    {
-      "s": "简短说明原因",
-      "en": "Briefly say why"
-    },
-    {
-      "s": "驳回理由",
-      "en": "Reason for declining"
-    },
-    {
-      "s": "驳回这场活动",
-      "en": "Decline this event"
     },
     {
       "s": "找不到这场活动",
@@ -1052,10 +932,6 @@
       "en": "The reason is too long."
     },
     {
-      "s": "没有保存，请再试一次",
-      "en": "Not saved. Please try again."
-    },
-    {
       "s": "未通过",
       "en": "Declined"
     },
@@ -1066,18 +942,6 @@
     {
       "s": "联系方式",
       "en": "Contact"
-    },
-    {
-      "s": "反馈",
-      "en": "Feedback"
-    },
-    {
-      "s": "新发起人",
-      "en": "New Host"
-    },
-    {
-      "s": "发起人信息",
-      "en": "Host Info"
     },
     {
       "s": "称呼",
@@ -1092,184 +956,16 @@
       "en": "Event Idea"
     },
     {
-      "s": "最近审核",
-      "en": "Last Reviewed"
-    },
-    {
-      "s": "备注",
-      "en": "Note"
-    },
-    {
-      "s": "沟通情况或备注",
-      "en": "Notes from chat"
-    },
-    {
-      "s": "{n} 人待审核",
-      "en": "{n} pending"
-    },
-    {
-      "s": "搜索发起人或联系方式",
-      "en": "Search hosts or contacts"
-    },
-    {
-      "s": "未找到匹配的发起人",
-      "en": "No matching hosts"
-    },
-    {
-      "s": "上一位",
-      "en": "Previous host"
-    },
-    {
-      "s": "下一位",
-      "en": "Next host"
-    },
-    {
-      "s": "这座城已关闭，不能再修改发起人状态。",
-      "en": "This city has closed. Host statuses can no longer be changed."
-    },
-    {
       "s": "亮点",
       "en": "Highlights"
-    },
-    {
-      "s": "暂不支持审理申请",
-      "en": "Application review is unavailable."
-    },
-    {
-      "s": "暂不支持调整表单状态",
-      "en": "Updating form status is unavailable."
-    },
-    {
-      "s": "通过",
-      "en": "Approve"
-    },
-    {
-      "s": "二维码",
-      "en": "QR Code"
-    },
-    {
-      "s": "报名",
-      "en": "Sign-ups"
-    },
-    {
-      "s": "{n} 人报名",
-      "en": "{n, plural, one {# going} other {# going}}"
-    },
-    {
-      "s": "{n} 条反馈",
-      "en": "{n, plural, one {# response} other {# responses}}"
-    },
-    {
-      "s": "暂无",
-      "en": "None yet"
-    },
-    {
-      "s": "查看明细",
-      "en": "View Details"
-    },
-    {
-      "s": "打开表单",
-      "en": "Open Form"
-    },
-    {
-      "s": "已开启申请",
-      "en": "Applications opened"
-    },
-    {
-      "s": "已关闭申请",
-      "en": "Applications closed"
-    },
-    {
-      "s": "申请表",
-      "en": "Form"
-    },
-    {
-      "s": "开放申请",
-      "en": "Accept applications"
-    },
-    {
-      "s": "暂无外部发起人",
-      "en": "No external hosts yet"
-    },
-    {
-      "s": "有反馈",
-      "en": "With Feedback"
-    },
-    {
-      "s": "无反馈",
-      "en": "No Feedback"
-    },
-    {
-      "s": "暂无活动",
-      "en": "No events yet"
-    },
-    {
-      "s": "已开启反馈",
-      "en": "Feedback opened"
-    },
-    {
-      "s": "已关闭反馈",
-      "en": "Feedback closed"
-    },
-    {
-      "s": "活动详情",
-      "en": "Event Details"
-    },
-    {
-      "s": "接收反馈",
-      "en": "Accept feedback"
-    },
-    {
-      "s": "整体",
-      "en": "Overall"
-    },
-    {
-      "s": "沟通",
-      "en": "Comms"
-    },
-    {
-      "s": "支持",
-      "en": "Support"
-    },
-    {
-      "s": "暂无反馈",
-      "en": "No feedback yet"
     },
     {
       "s": "建议",
       "en": "Suggestions"
     },
     {
-      "s": "已评分",
-      "en": "Rated"
-    },
-    {
-      "s": "反馈码",
-      "en": "Feedback QR"
-    },
-    {
-      "s": "活动码",
-      "en": "Event QR"
-    },
-    {
-      "s": "保存图片",
-      "en": "Save Image"
-    },
-    {
-      "s": "已保存图片",
-      "en": "Image saved"
-    },
-    {
       "s": "申请发起活动",
       "en": "Apply to Host"
-    },
-    {
-      "s": "上一条",
-      "en": "Previous"
-    },
-    {
-      "s": "下一条",
-      "en": "Next"
     },
     {
       "s": "活动",
@@ -1295,141 +991,291 @@
       "s": "待审核",
       "ctx": "Status: awaiting review",
       "en": "Pending"
+    },
+    {
+      "s": "QR Code"
+    },
+    {
+      "s": "Hosts"
+    },
+    {
+      "s": "Host Info"
+    },
+    {
+      "s": "Name"
+    },
+    {
+      "s": "Contact"
+    },
+    {
+      "s": "Background"
+    },
+    {
+      "s": "Note"
+    },
+    {
+      "s": "Notes from chat"
+    },
+    {
+      "s": "Sign-ups"
+    },
+    {
+      "s": "{n, plural, one {# going} other {# going}}"
+    },
+    {
+      "s": "Closed"
+    },
+    {
+      "s": "Feedback"
+    },
+    {
+      "s": "{n, plural, one {# response} other {# responses}}"
+    },
+    {
+      "s": "None yet"
+    },
+    {
+      "s": "View Details"
+    },
+    {
+      "s": "Open Form"
+    },
+    {
+      "s": "This city has closed. You can no longer review events."
+    },
+    {
+      "s": "Approved"
+    },
+    {
+      "s": "Not saved. Please try again."
+    },
+    {
+      "s": "Event review"
+    },
+    {
+      "s": "Awaiting review"
+    },
+    {
+      "s": "Declined"
+    },
+    {
+      "s": "Open in Curate"
+    },
+    {
+      "s": "Decline this event"
+    },
+    {
+      "s": "Reason for declining"
+    },
+    {
+      "s": "Briefly say why"
+    },
+    {
+      "s": "Decline"
+    },
+    {
+      "s": "Applications opened"
+    },
+    {
+      "s": "Applications closed"
+    },
+    {
+      "s": "{n} pending"
+    },
+    {
+      "s": "Form"
+    },
+    {
+      "s": "Search hosts or contacts"
+    },
+    {
+      "s": "Accept applications"
+    },
+    {
+      "s": "Pending",
+      "ctx": "Status: awaiting review"
+    },
+    {
+      "s": "Not sent yet"
+    },
+    {
+      "s": "No matching hosts"
+    },
+    {
+      "s": "No external hosts yet"
+    },
+    {
+      "s": "Previous host"
+    },
+    {
+      "s": "Next host"
+    },
+    {
+      "s": "Event",
+      "ctx": "Title: the linked event"
+    },
+    {
+      "s": "Event Idea"
+    },
+    {
+      "s": "Last Reviewed"
+    },
+    {
+      "s": "This city has closed. Host statuses can no longer be changed."
+    },
+    {
+      "s": "With Feedback"
+    },
+    {
+      "s": "No Feedback"
+    },
+    {
+      "s": "No events yet"
+    },
+    {
+      "s": "Feedback opened"
+    },
+    {
+      "s": "Feedback closed"
+    },
+    {
+      "s": "Event Details"
+    },
+    {
+      "s": "Accept feedback"
+    },
+    {
+      "s": "Overall"
+    },
+    {
+      "s": "Comms"
+    },
+    {
+      "s": "Support"
+    },
+    {
+      "s": "No feedback yet"
+    },
+    {
+      "s": "Suggestions"
+    },
+    {
+      "s": "Rated"
+    },
+    {
+      "s": "Add Host"
+    },
+    {
+      "s": "Add Myself as Host"
+    },
+    {
+      "s": "Add “{name}”"
+    },
+    {
+      "s": "Application review is unavailable."
+    },
+    {
+      "s": "Updating form status is unavailable."
+    },
+    {
+      "s": "More Actions"
+    },
+    {
+      "s": "Published",
+      "ctx": "Title: events approved and in the city calendar"
+    },
+    {
+      "s": "No published events yet"
+    },
+    {
+      "s": "Auto-publish approved visitors"
+    },
+    {
+      "s": "First events need review. Later events go straight onto the calendar."
+    },
+    {
+      "s": "Places hosts have entered"
+    },
+    {
+      "s": "Today"
+    },
+    {
+      "s": "Yesterday"
+    },
+    {
+      "s": "Search records"
+    },
+    {
+      "s": "No matching records"
+    },
+    {
+      "s": "Curate"
+    },
+    {
+      "s": "More",
+      "ctx": "Curation mobile bottom bar: list more sections"
+    },
+    {
+      "s": "Back"
+    },
+    {
+      "s": "Close Event"
+    },
+    {
+      "s": "Published",
+      "ctx": "Event review status: in the city calendar"
+    },
+    {
+      "s": "New Host"
+    },
+    {
+      "s": "Feedback QR"
+    },
+    {
+      "s": "Event QR"
+    },
+    {
+      "s": "Image saved"
+    },
+    {
+      "s": "Save Image"
+    },
+    {
+      "s": "Apply to Host"
+    },
+    {
+      "s": "Highlights"
+    },
+    {
+      "s": "Previous"
+    },
+    {
+      "s": "Next"
+    },
+    {
+      "s": "Close “{title}”"
+    },
+    {
+      "s": "Close {n, plural, one {# Event} other {# Events}}"
+    },
+    {
+      "s": "Sent to this city and the hosts"
+    },
+    {
+      "s": "Delete {n, plural, one {# event} other {# events}}?"
+    },
+    {
+      "s": "This event is from the old version. Its host hasn’t upgraded yet, so the old version’s review stands."
+    },
+    {
+      "s": "This event can’t be found."
     }
   ],
   "events": [
     {
-      "s": "开启签到",
-      "en": "Enable check-in"
-    },
-    {
-      "s": "来宾扫现场二维码自助签到，无需发起人确认",
-      "en": "Guests scan the venue QR code to check in themselves, with no host confirmation needed."
-    },
-    {
-      "s": "来宾出示动态门票码，由发起人扫码核验",
-      "en": "Guests show a rotating ticket QR code for hosts to scan at the door."
-    },
-    {
-      "s": "默认关闭；需要统计到场或现场核验时按需开启",
-      "en": "Off by default. Turn on when you need attendance tracking or door verification."
-    },
-    {
-      "s": "自助扫码",
-      "en": "Self scan"
-    },
-    {
-      "s": "现场签到码",
-      "en": "Venue Check-in QR"
-    },
-    {
-      "s": "在现场投屏或打印展示，来宾扫码即可自助签到",
-      "en": "Display on screen or print at the venue so guests can scan to check in."
-    },
-    {
-      "s": "现场自助签到",
-      "en": "Self Check-in"
-    },
-    {
-      "s": "返回活动页",
-      "en": "Back to Event"
-    },
-    {
-      "s": "本场未开启自助签到",
-      "en": "Self check-in isn’t enabled for this event."
-    },
-    {
-      "s": "签到二维码无效",
-      "en": "Invalid check-in QR code."
-    },
-    {
-      "s": "需要主办审批通过后才能签到",
-      "en": "Host approval is required before checking in."
-    },
-    {
-      "s": "确认后即完成本场签到，无需发起人确认。",
-      "en": "Confirm to check in now. No host approval is needed."
-    },
-    {
-      "s": "正在签到…",
-      "en": "Checking in…"
-    },
-    {
-      "s": "确认签到",
-      "en": "Confirm Check-in"
-    },
-    {
-      "s": "现场自助扫码签到已开启",
-      "en": "Venue QR self check-in is on"
-    },
-    {
-      "s": "活动中",
-      "en": "In progress"
-    },
-    {
-      "s": "返回管理",
-      "en": "Back to Manage"
-    },
-    {
       "s": "新建活动、报名、签到",
       "ctx": "manifest.about",
       "en": "Create events, sign up and check in"
-    },
-    {
-      "s": "暂时无法读取这张图片，请稍后重试",
-      "en": "Can’t read this image right now. Try again later."
-    },
-    {
-      "s": "搜索姓名、@handle，或输入名字回车",
-      "en": "Search by name or @handle, or enter a name"
-    },
-    {
-      "s": "添加“{name}”",
-      "en": "Add “{name}”"
-    },
-    {
-      "s": "关闭活动",
-      "en": "Close Event"
-    },
-    {
-      "s": "正在关闭…",
-      "en": "Closing…"
-    },
-    {
-      "s": "活动已关闭",
-      "en": "Event Closed"
-    },
-    {
-      "s": "停止报名并从日历撤下；结束以前可以重新开启",
-      "en": "Stops sign-ups and removes the event from the calendar. You can reopen it before it ends."
-    },
-    {
-      "s": "关闭「{title}」？",
-      "en": "Close “{title}”?"
-    },
-    {
-      "s": "已关闭",
-      "en": "Closed"
-    },
-    {
-      "s": "关闭原因",
-      "en": "Reason Closed"
-    },
-    {
-      "s": "本城尚未启用链接卡片",
-      "en": "Link cards aren’t turned on in this city."
-    },
-    {
-      "s": "本城尚未启用地点提示",
-      "en": "Place suggestions aren’t turned on in this city."
-    },
-    {
-      "s": "本城尚未启用 Social Layer",
-      "en": "Social Layer isn’t turned on in this city."
-    },
-    {
-      "s": "请先填写 Social Layer 群组链接",
-      "en": "Enter the Social Layer group link first."
     },
     {
       "s": "该时段已有安排",
@@ -1440,232 +1286,16 @@
       "en": "Pending review"
     },
     {
-      "s": "直接预订",
-      "en": "Direct booking"
-    },
-    {
-      "s": "开放",
-      "en": "Open"
-    },
-    {
-      "s": "需审核",
-      "en": "Review required"
-    },
-    {
-      "s": "{n}人",
-      "en": "{n, plural, one {# person} other {# people}}"
-    },
-    {
-      "s": "全天",
-      "en": "All day"
-    },
-    {
       "s": "{n} 天",
       "en": "{n} days"
-    },
-    {
-      "s": "重复",
-      "en": "Repeat"
-    },
-    {
-      "s": "不重复",
-      "en": "Never"
-    },
-    {
-      "s": "每天",
-      "en": "Daily"
-    },
-    {
-      "s": "每周",
-      "en": "Weekly"
-    },
-    {
-      "s": "共 {n} 场",
-      "en": "{n} sessions"
-    },
-    {
-      "s": "已跳过 {n} 场",
-      "en": "{n} skipped"
-    },
-    {
-      "s": "点击日期可单场跳过",
-      "en": "Select a date to skip that session."
     },
     {
       "s": "{n} 场",
       "en": "{n} sessions"
     },
     {
-      "s": "每天 · 共 {n} 场",
-      "en": "Daily · {n} sessions"
-    },
-    {
-      "s": "每周 · 共 {n} 场",
-      "en": "Weekly · {n} sessions"
-    },
-    {
       "s": "清除",
       "en": "Clear"
-    },
-    {
-      "s": "会议链接",
-      "en": "Meeting link"
-    },
-    {
-      "s": "会议链接（选填），可粘贴腾讯会议 / Zoom 邀请",
-      "en": "Meeting link (optional). You can paste a Tencent Meeting or Zoom invite."
-    },
-    {
-      "s": "已提取链接",
-      "en": "Link extracted"
-    },
-    {
-      "s": "添加活动介绍（选填）",
-      "en": "Add a description (optional)"
-    },
-    {
-      "s": "常用标签",
-      "en": "Frequent tags"
-    },
-    {
-      "s": "环节主题",
-      "en": "Agenda item title"
-    },
-    {
-      "s": "讲者（选填）",
-      "en": "Speaker (optional)"
-    },
-    {
-      "s": "仅作参考，不限制报名",
-      "en": "For reference only. Doesn’t limit sign-ups."
-    },
-    {
-      "s": "发布去向",
-      "en": "Where to publish"
-    },
-    {
-      "s": "谁能看到",
-      "en": "Visibility"
-    },
-    {
-      "s": "发布后直接进入 {city} 社区日历，所有人可见",
-      "en": "Goes straight to {city}’s community calendar when published. Everyone can see it."
-    },
-    {
-      "s": "发布后进入 {city} 社区日历，仅本城居民可见",
-      "en": "Goes to {city}’s community calendar when published. Only residents of this city can see it."
-    },
-    {
-      "s": "不进入任何日历、无需审核，收到链接的人可打开和报名",
-      "en": "Not on any calendar and no review needed. Anyone with the link can open it and sign up."
-    },
-    {
-      "s": "正在读取你在 {city} 的居民身份…",
-      "en": "Checking your residency in {city}…"
-    },
-    {
-      "s": "提交审核（{n} 场）",
-      "en": "Submit for Review ({n} Sessions)"
-    },
-    {
-      "s": "发布 {n} 场",
-      "en": "Publish {n} Sessions"
-    },
-    {
-      "s": "已创建 {n} 场系列活动",
-      "en": "Created {n} recurring events"
-    },
-    {
-      "s": "海报样式",
-      "en": "Poster style"
-    },
-    {
-      "s": "更换图片",
-      "en": "Change Image"
-    },
-    {
-      "s": "城已关闭，未举行",
-      "en": "Not held: the city closed"
-    },
-    {
-      "s": "你报名了这场活动。",
-      "en": "You signed up for this event."
-    },
-    {
-      "s": "这座城已关闭，不能再报名或取消。",
-      "en": "This city has closed. You can no longer sign up or cancel."
-    },
-    {
-      "s": "这座城已关闭，不能再管理这场活动。",
-      "en": "This city has closed. You can no longer manage this event."
-    },
-    {
-      "s": "再显示 {n} 场",
-      "en": "Show {n} More"
-    },
-    {
-      "s": "这场活动来自旧版，发起人还没有升级，暂时不能在这里报名或管理。",
-      "en": "This event is from the old version and its host hasn’t upgraded it yet, so you can’t sign up or manage it here for now."
-    },
-    {
-      "s": "仅发起人可执行此操作",
-      "en": "Only hosts can do this."
-    },
-    {
-      "s": "仅发起人、本城策展人和协调者可修改发起人名单",
-      "en": "Only hosts and this city’s curators and coordinators can change the hosts."
-    },
-    {
-      "s": "发起人",
-      "en": "Hosts"
-    },
-    {
-      "s": "添加发起人",
-      "en": "Add Host"
-    },
-    {
-      "s": "{name} 发起",
-      "en": "Hosted by {name}"
-    },
-    {
-      "s": "你是发起人",
-      "en": "You’re hosting"
-    },
-    {
-      "s": "发起的",
-      "en": "Hosting"
-    },
-    {
-      "s": "发起人与讲者",
-      "en": "Hosts and Speakers"
-    },
-    {
-      "s": "发起人说明",
-      "en": "Note from the host"
-    },
-    {
-      "s": "发起人添加",
-      "en": "Added by host"
-    },
-    {
-      "s": "带上议程、其他发起人、封面、计划人数、审批设置和标签；不带名单",
-      "en": "Copies the agenda, other hosts, cover, planned size, approval setting and tags, but not the guest list."
-    },
-    {
-      "s": "此码应由发起人扫描",
-      "en": "This code is for a host to scan."
-    },
-    {
-      "s": "你是发起人，不需要门票",
-      "en": "You’re hosting, so you don’t need a ticket."
-    },
-    {
-      "s": "等待审批：发起人通过后才有门票",
-      "en": "Waiting for approval. You get a ticket when a host approves you."
-    },
-    {
-      "s": "给发起人扫码签到，截图无效",
-      "en": "Show this to a host to check in. Screenshots won’t work."
     },
     {
       "s": "设置",
@@ -1674,10 +1304,6 @@
     {
       "s": "现场互动",
       "en": "Live interaction"
-    },
-    {
-      "s": "活动当天开放现场，来宾可以发想法和提问",
-      "en": "On the day, guests can share ideas and ask questions live."
     },
     {
       "s": "纪念章",
@@ -1696,162 +1322,6 @@
       "en": "Podcast"
     },
     {
-      "s": "去启用",
-      "en": "Set up"
-    },
-    {
-      "s": "启用「{title}」",
-      "en": "Turn on “{title}”"
-    },
-    {
-      "s": "需要先在工坊安装「{app}」。装好后会回到这里，已填的内容都在，开不开由你决定。",
-      "en": "First install “{app}” from the Workshop. You’ll come back here with everything you filled in, and it’s still up to you whether to turn it on."
-    },
-    {
-      "s": "暂不",
-      "en": "Not now"
-    },
-    {
-      "s": "前往工坊启用",
-      "en": "Go to the Workshop"
-    },
-    {
-      "s": "报名规则、本场启用与协作者",
-      "en": "Sign-up rules, features and collaborators"
-    },
-    {
-      "s": "在设置中修改",
-      "en": "Change in Settings"
-    },
-    {
-      "s": "报名规则",
-      "en": "Sign-up rules"
-    },
-    {
-      "s": "本场启用",
-      "en": "Features for this event"
-    },
-    {
-      "s": "协作者",
-      "en": "Collaborators"
-    },
-    {
-      "s": "这项不能在规则里修改",
-      "en": "This can’t be changed in the rules."
-    },
-    {
-      "s": "请选择开启或关闭",
-      "en": "Choose on or off."
-    },
-    {
-      "s": "计划人数须为 1 到 999999 之间的整数",
-      "en": "The planned number must be a whole number from 1 to 999999."
-    },
-    {
-      "s": "请选择签到方式",
-      "en": "Choose a check-in method."
-    },
-    {
-      "s": "这个能力不在本场可选范围内",
-      "en": "This feature isn’t available for this event."
-    },
-    {
-      "s": "草稿无法保存",
-      "en": "The draft couldn’t be saved."
-    },
-    {
-      "s": "草稿太长，无法保存",
-      "en": "The draft is too long to save."
-    },
-    {
-      "s": "你是本场记录员",
-      "en": "You’re keeping the record for this event"
-    },
-    {
-      "s": "登录后报名",
-      "en": "Sign in to register"
-    },
-    {
-      "s": "仅本城居民可报名",
-      "en": "Only residents of this city can register."
-    },
-    {
-      "s": "申请加入本城",
-      "en": "Apply to join this city"
-    },
-    {
-      "s": "这个人不在名单上",
-      "en": "This person isn’t on the list."
-    },
-    {
-      "s": "这个身份号无效",
-      "en": "This ID isn’t valid."
-    },
-    {
-      "s": "请选择通过或不通过",
-      "en": "Choose approve or decline."
-    },
-    {
-      "s": "已签到的人需先撤销签到",
-      "en": "Undo this person’s check-in first."
-    },
-    {
-      "s": "这个人还没有签到",
-      "en": "This person hasn’t checked in."
-    },
-    {
-      "s": "查询无效",
-      "en": "This search isn’t valid."
-    },
-    {
-      "s": "宣发与分享",
-      "en": "Promote & share"
-    },
-    {
-      "s": "海报二维码：居民用应用内的「扫码」即可打开",
-      "en": "Poster QR code: residents open it with Scan in the app."
-    },
-    {
-      "s": "更多工具",
-      "en": "More tools"
-    },
-    {
-      "s": "编辑活动内容",
-      "en": "Edit event details"
-    },
-    {
-      "s": "发起人与协作者",
-      "en": "Hosts and collaborators"
-    },
-    {
-      "s": "封面、时间地点、介绍与议程",
-      "en": "Cover, time and place, description and agenda"
-    },
-    {
-      "s": "{name}（发起人）",
-      "en": "{name} (host)"
-    },
-    {
-      "s": "{name}（记录员）",
-      "en": "{name} (recorder)"
-    },
-    {
-      "s": "CSV，在本机生成",
-      "en": "CSV, made on this device"
-    },
-    {
-      "s": "复制办下一期",
-      "en": "Copy for the next one"
-    },
-    {
-      "s": "沿用主题与地点，不带名单",
-      "en": "Keeps the topic and place, not the guest list"
-    },
-    {
-      "s": "临时到场 {n} 人",
-      "en": "{n} walk-ins"
-    },
-    {
       "s": "{date} 该时段已被占用（{time}）",
       "en": "{date}: this time is already taken ({time})."
     },
@@ -1860,220 +1330,16 @@
       "en": "This time is already taken ({time})."
     },
     {
-      "s": "该空间需空间管理员审批，审批前活动仍可保存并在城内分享",
-      "en": "This space needs a space officer’s approval. Until then you can still save the event and share it in the city."
-    },
-    {
-      "s": "安装「发布」，用本场资料写复盘连帖",
-      "en": "Install Post to write a recap thread from this event's materials"
-    },
-    {
-      "s": "安装「发布」，发预热帖",
-      "en": "Install Post to write a warm-up post"
-    },
-    {
-      "s": "在工坊装好后回到这里",
-      "en": "Install it in the Workshop, then come back here"
-    },
-    {
-      "s": "通过时不附原因",
-      "en": "An approval doesn’t take a reason."
-    },
-    {
-      "s": "{space}：空间已确认",
-      "en": "{space}: booking confirmed"
-    },
-    {
-      "s": "{space}：空间待审批",
-      "en": "{space}: booking awaits approval"
-    },
-    {
-      "s": "{space}：空间未通过",
-      "en": "{space}: booking declined"
-    },
-    {
-      "s": "{n} 人未完成，仍为选中，可再试一次",
-      "en": "{n} not done. They are still picked so you can try again."
-    },
-    {
-      "s": "没能读回刚才的草稿，它还留在这台设备上，可刷新再试",
-      "en": "Couldn’t read back your draft. It is still on this device; refresh to try again."
-    },
-    {
-      "s": "只有不通过时可一并撤销签到",
-      "en": "Only a decline can take back a check-in"
-    },
-    {
-      "s": "活动已建好，有 {n} 项没设成，请在设置里再开一次",
-      "en": "The event is made, but {n} setting(s) did not save. Turn them on again in settings."
-    },
-    {
-      "s": "已建好 {n} 场，后面的没建成：{why}",
-      "en": "{n} made; the rest were not: {why}"
-    },
-    {
-      "s": "{n} 人未完成",
-      "en": "{n} not done"
-    },
-    {
-      "s": "{n} 人未完成，其中 {m} 人仍为选中，可再试一次",
-      "en": "{n} not done; {m} of them are still selected to try again"
-    },
-    {
-      "s": "提前开始",
-      "en": "Start early"
-    },
-    {
-      "s": "原定 {time} 开始；开始后签到和现场工具马上可用",
-      "en": "Scheduled for {time}. Once started, check-in and live tools are available right away."
-    },
-    {
-      "s": "现在开始「{title}」？",
-      "en": "Start “{title}” now?"
-    },
-    {
-      "s": "活动马上进入「活动中」，结束时间不变。",
-      "en": "The event goes live right away. Its end time stays the same."
-    },
-    {
-      "s": "开始活动",
-      "en": "Start event"
-    },
-    {
-      "s": "结束活动",
-      "en": "End event"
-    },
-    {
-      "s": "报名和签到随之关闭，管理页转入复盘",
-      "en": "Sign-up and check-in close, and the manage page turns to the recap."
-    },
-    {
-      "s": "结束「{title}」？",
-      "en": "End “{title}”?"
-    },
-    {
-      "s": "结束后不能再报名和签到。",
-      "en": "After it ends, no one can sign up or check in."
-    },
-    {
-      "s": "结束活动，查看复盘",
-      "en": "End event and view recap"
-    },
-    {
-      "s": "活动介绍",
-      "en": "Description"
-    },
-    {
-      "s": "添加「{name}」",
-      "en": "Add “{name}”"
-    },
-    {
-      "s": "{m} 分钟",
-      "en": "{m} min"
-    },
-    {
-      "s": "{h} 小时",
-      "en": "{h} hr"
-    },
-    {
-      "s": "{h} 小时 {m} 分",
-      "en": "{h} hr {m} min"
-    },
-    {
-      "s": "发起人核验",
-      "en": "Host scans"
-    },
-    {
-      "s": "你是共同发起人",
-      "en": "You’re a co-host"
-    },
-    {
-      "s": "这座城已关闭，不能再提交活动反馈。",
-      "en": "This city has closed; event feedback can no longer be submitted."
-    },
-    {
-      "s": "这场活动来自旧版记录，暂不支持提交反馈。",
-      "en": "This event came from V0.2 and does not accept feedback here."
-    },
-    {
-      "s": "活动后反馈",
-      "en": "Post-Event Feedback"
-    },
-    {
       "s": "活动反馈",
       "en": "Event Feedback"
-    },
-    {
-      "s": "已提交反馈",
-      "en": "Feedback submitted"
     },
     {
       "s": "未发送",
       "en": "Not sent yet"
     },
     {
-      "s": "更新反馈",
-      "en": "Update Feedback"
-    },
-    {
-      "s": "提交反馈",
-      "en": "Submit Feedback"
-    },
-    {
-      "s": "已更新你的反馈",
-      "en": "Your feedback was updated."
-    },
-    {
-      "s": "已收到你的反馈",
-      "en": "Thank you! Your feedback was submitted."
-    },
-    {
-      "s": "社区活动",
-      "en": "Community Events"
-    },
-    {
       "s": "申请发起活动",
       "en": "Host an Event"
-    },
-    {
-      "s": "留下联系方式与活动设想，策展人审核后会与你联系。",
-      "en": "Share your contact details and event idea. A curator will get in touch after reviewing it."
-    },
-    {
-      "s": "这座城已关闭，不再接受新申请。",
-      "en": "This city has closed and is no longer accepting applications."
-    },
-    {
-      "s": "提交申请",
-      "en": "Submit Application"
-    },
-    {
-      "s": "申请已提交，策展团队将尽快联系你",
-      "en": "Application submitted. The curation team will contact you soon."
-    },
-    {
-      "s": "我的申请",
-      "en": "My Applications"
-    },
-    {
-      "s": "备注",
-      "en": "Note"
-    },
-    {
-      "s": "复制反馈链接",
-      "en": "Copy Feedback Link"
-    },
-    {
-      "s": "复制活动后反馈表地址",
-      "en": "Copy the post-event feedback form URL"
-    },
-    {
-      "s": "反馈链接",
-      "en": "Feedback Link"
-    },
-    {
-      "s": "暂不支持提交表单",
-      "en": "Form submission is unavailable."
     },
     {
       "s": "整体体验",
@@ -2136,91 +1402,630 @@
       "en": "What you’d like to host and who it’s for"
     },
     {
-      "s": "已驳回",
-      "en": "Declined"
-    },
-    {
-      "s": "发起人信息",
-      "en": "Host Info"
-    },
-    {
-      "s": "首次发起请留联系方式，通过后无需再填。",
-      "en": "Add your contact details for your first event. You won’t need to enter this again."
-    },
-    {
-      "s": "首次在 {city} 发起活动，提交后经策展审核进入日历",
-      "en": "First event in {city}. Goes on the calendar once approved."
-    },
-    {
-      "s": "{city} 当前逐场审核访客活动，通过后进入日历",
-      "en": "{city} reviews each visitor event before adding it to the calendar."
-    },
-    {
-      "s": "见关联活动",
-      "en": "See linked event"
-    },
-    {
-      "s": "活动已结束",
-      "en": "Event ended"
-    },
-    {
-      "s": "在本城发起过 {n} 场活动",
-      "en": "{n, plural, one {Hosted # event in this city} other {Hosted # events in this city}}"
-    },
-    {
       "s": "现场",
       "ctx": "App name: interaction during the event itself",
       "en": "Live"
     },
     {
-      "s": "活动详情",
-      "ctx": "Heading: event description section, used in the drawer and on the public page",
-      "en": "About the event"
+      "s": "This feature isn’t available for this event."
     },
     {
-      "s": "社区日历",
-      "ctx": "Label: the city's current event calendar, listed before your events",
-      "en": "Community Calendar"
+      "s": "This event is from the old version and its host hasn’t upgraded it yet, so you can’t sign up or manage it here for now."
     },
     {
-      "s": "自助",
-      "ctx": "Check-in method: guests scan the on-site QR code to check in themselves",
-      "en": "Self"
+      "s": "Link cards aren’t turned on in this city."
     },
     {
-      "s": "复盘",
-      "ctx": "Post-event manage page tab: this event's numbers and next steps",
-      "en": "Recap"
+      "s": "Place suggestions aren’t turned on in this city."
     },
     {
-      "s": "扫码签到",
-      "ctx": "Button: guests scan the on-site QR code to check themselves in",
-      "en": "Scan to Check In"
+      "s": "Social Layer isn’t turned on in this city."
     },
     {
-      "s": "延续",
-      "ctx": "Post-event manage page card: export the list, copy to run the next one",
-      "en": "Follow-up"
+      "s": "Only hosts can do this."
     },
     {
-      "s": "正在恢复…",
-      "ctx": "Button: unavailable while this event is being restored",
-      "en": "Restoring…"
+      "s": "This person isn’t on the list."
     },
     {
-      "s": "正在开始…",
-      "ctx": "Button: unavailable while this event is being started early",
-      "en": "Starting…"
+      "s": "This can’t be changed in the rules."
     },
     {
-      "s": "正在结束…",
-      "ctx": "Button: unavailable while this event is being ended",
-      "en": "Ending…"
+      "s": "Choose on or off."
     },
     {
-      "s": "改动即时保存",
-      "ctx": "Gray text by the agenda subheading: agenda changes are saved immediately, no need to tap Save",
-      "en": "Changes save right away"
+      "s": "The planned number must be a whole number from 1 to 999999."
+    },
+    {
+      "s": "Choose a check-in method."
+    },
+    {
+      "s": "This ID isn’t valid."
+    },
+    {
+      "s": "Can’t read this image right now. Try again later."
+    },
+    {
+      "s": "This time is already taken ({time})."
+    },
+    {
+      "s": "Only hosts and this city’s curators and coordinators can change the hosts."
+    },
+    {
+      "s": "Event ended"
+    },
+    {
+      "s": "Choose approve or decline."
+    },
+    {
+      "s": "An approval doesn’t take a reason."
+    },
+    {
+      "s": "Only a decline can take back a check-in"
+    },
+    {
+      "s": "Undo this person’s check-in first."
+    },
+    {
+      "s": "Self check-in isn’t enabled for this event."
+    },
+    {
+      "s": "Invalid check-in QR code."
+    },
+    {
+      "s": "Host approval is required before checking in."
+    },
+    {
+      "s": "This person hasn’t checked in."
+    },
+    {
+      "s": "Enter the Social Layer group link first."
+    },
+    {
+      "s": "The draft couldn’t be saved."
+    },
+    {
+      "s": "The draft is too long to save."
+    },
+    {
+      "s": "Live interaction"
+    },
+    {
+      "s": "On the day, guests can share ideas and ask questions live."
+    },
+    {
+      "s": "Live",
+      "ctx": "App name: interaction during the event itself"
+    },
+    {
+      "s": "Set up"
+    },
+    {
+      "s": "Turn on “{title}”"
+    },
+    {
+      "s": "First install “{app}” from the Workshop. You’ll come back here with everything you filled in, and it’s still up to you whether to turn it on."
+    },
+    {
+      "s": "Not now"
+    },
+    {
+      "s": "Go to the Workshop"
+    },
+    {
+      "s": "Enable check-in"
+    },
+    {
+      "s": "Guests scan the venue QR code to check in themselves, with no host confirmation needed."
+    },
+    {
+      "s": "Guests show a rotating ticket QR code for hosts to scan at the door."
+    },
+    {
+      "s": "Off by default. Turn on when you need attendance tracking or door verification."
+    },
+    {
+      "s": "Self scan"
+    },
+    {
+      "s": "Host scans"
+    },
+    {
+      "s": "{n, plural, one {Hosted # event in this city} other {Hosted # events in this city}}"
+    },
+    {
+      "s": "Self Check-in"
+    },
+    {
+      "s": "Back to Event"
+    },
+    {
+      "s": "Confirm to check in now. No host approval is needed."
+    },
+    {
+      "s": "Checking in…"
+    },
+    {
+      "s": "Confirm Check-in"
+    },
+    {
+      "s": "All day"
+    },
+    {
+      "s": "Repeat"
+    },
+    {
+      "s": "Never"
+    },
+    {
+      "s": "Daily"
+    },
+    {
+      "s": "Weekly"
+    },
+    {
+      "s": "{n} sessions",
+      "ctx": "series total"
+    },
+    {
+      "s": "{n} skipped"
+    },
+    {
+      "s": "Select a date to skip that session."
+    },
+    {
+      "s": "{n} sessions"
+    },
+    {
+      "s": "Direct booking"
+    },
+    {
+      "s": "Open"
+    },
+    {
+      "s": "Review required"
+    },
+    {
+      "s": "{n, plural, one {# person} other {# people}}"
+    },
+    {
+      "s": "Clear"
+    },
+    {
+      "s": "Meeting link"
+    },
+    {
+      "s": "Meeting link (optional). You can paste a Tencent Meeting or Zoom invite."
+    },
+    {
+      "s": "Link extracted"
+    },
+    {
+      "s": "Agenda item title"
+    },
+    {
+      "s": "Speaker (optional)"
+    },
+    {
+      "s": "Hosts"
+    },
+    {
+      "s": "Add Host"
+    },
+    {
+      "s": "Search by name or @handle, or enter a name"
+    },
+    {
+      "s": "Add “{name}”"
+    },
+    {
+      "s": "Poster style"
+    },
+    {
+      "s": "Change Image"
+    },
+    {
+      "s": "Hosted by {name}"
+    },
+    {
+      "s": "You’re hosting"
+    },
+    {
+      "s": "Venue Check-in QR"
+    },
+    {
+      "s": "About the event",
+      "ctx": "Heading: event description section, used in the drawer and on the public page"
+    },
+    {
+      "s": "Sign-up rules, features and collaborators"
+    },
+    {
+      "s": "Change in Settings"
+    },
+    {
+      "s": "Visibility"
+    },
+    {
+      "s": "Event Description"
+    },
+    {
+      "s": "Declined"
+    },
+    {
+      "s": "Pending review"
+    },
+    {
+      "s": "This city has closed; event feedback can no longer be submitted."
+    },
+    {
+      "s": "This event came from V0.2 and does not accept feedback here."
+    },
+    {
+      "s": "Post-Event Feedback"
+    },
+    {
+      "s": "Feedback submitted"
+    },
+    {
+      "s": "Not sent yet"
+    },
+    {
+      "s": "Update Feedback"
+    },
+    {
+      "s": "Submit Feedback"
+    },
+    {
+      "s": "Your feedback was updated."
+    },
+    {
+      "s": "Thank you! Your feedback was submitted."
+    },
+    {
+      "s": "Community Events"
+    },
+    {
+      "s": "Host an Event"
+    },
+    {
+      "s": "Share your contact details and event idea. A curator will get in touch after reviewing it."
+    },
+    {
+      "s": "This city has closed and is no longer accepting applications."
+    },
+    {
+      "s": "Submit Application"
+    },
+    {
+      "s": "Application submitted. The curation team will contact you soon."
+    },
+    {
+      "s": "My Applications"
+    },
+    {
+      "s": "Note"
+    },
+    {
+      "s": "Community Calendar",
+      "ctx": "Label: the city's current event calendar, listed before your events"
+    },
+    {
+      "s": "Show {n} More"
+    },
+    {
+      "s": "Hosting"
+    },
+    {
+      "s": "Form submission is unavailable."
+    },
+    {
+      "s": "{n} days"
+    },
+    {
+      "s": "{m} min"
+    },
+    {
+      "s": "{h} hr"
+    },
+    {
+      "s": "{h} hr {m} min"
+    },
+    {
+      "s": "This space needs a space officer’s approval. Until then you can still save the event and share it in the city."
+    },
+    {
+      "s": "Self",
+      "ctx": "Check-in method: guests scan the on-site QR code to check in themselves"
+    },
+    {
+      "s": "{n} not done. They are still picked so you can try again."
+    },
+    {
+      "s": "{n} not done"
+    },
+    {
+      "s": "{n} not done; {m} of them are still selected to try again"
+    },
+    {
+      "s": "Added by host"
+    },
+    {
+      "s": "{space}: booking confirmed"
+    },
+    {
+      "s": "{space}: booking declined"
+    },
+    {
+      "s": "{space}: booking awaits approval"
+    },
+    {
+      "s": "Recap",
+      "ctx": "Post-event manage page tab: this event's numbers and next steps"
+    },
+    {
+      "s": "In progress"
+    },
+    {
+      "s": "Settings"
+    },
+    {
+      "s": "Promote & share"
+    },
+    {
+      "s": "Venue QR self check-in is on"
+    },
+    {
+      "s": "{n} walk-ins"
+    },
+    {
+      "s": "Hosts and collaborators"
+    },
+    {
+      "s": "Edit event details"
+    },
+    {
+      "s": "Cover, time and place, description and agenda"
+    },
+    {
+      "s": "Copy Feedback Link"
+    },
+    {
+      "s": "Copy the post-event feedback form URL"
+    },
+    {
+      "s": "Follow-up",
+      "ctx": "Post-event manage page card: export the list, copy to run the next one"
+    },
+    {
+      "s": "CSV, made on this device"
+    },
+    {
+      "s": "Copy for the next one"
+    },
+    {
+      "s": "Keeps the topic and place, not the guest list"
+    },
+    {
+      "s": "{name} (host)"
+    },
+    {
+      "s": "{name} (recorder)"
+    },
+    {
+      "s": "Reason Closed"
+    },
+    {
+      "s": "Feedback Link"
+    },
+    {
+      "s": "Poster QR code: residents open it with Scan in the app."
+    },
+    {
+      "s": "Install Post to write a recap thread from this event's materials"
+    },
+    {
+      "s": "Install Post to write a warm-up post"
+    },
+    {
+      "s": "Install it in the Workshop, then come back here"
+    },
+    {
+      "s": "Sign-up rules"
+    },
+    {
+      "s": "Features for this event"
+    },
+    {
+      "s": "Collaborators"
+    },
+    {
+      "s": "Copies the agenda, other hosts, cover, planned size, approval setting and tags, but not the guest list."
+    },
+    {
+      "s": "Event Closed"
+    },
+    {
+      "s": "Restoring…",
+      "ctx": "Button: unavailable while this event is being restored"
+    },
+    {
+      "s": "Start early"
+    },
+    {
+      "s": "Scheduled for {time}. Once started, check-in and live tools are available right away."
+    },
+    {
+      "s": "Starting…",
+      "ctx": "Button: unavailable while this event is being started early"
+    },
+    {
+      "s": "Start “{title}” now?"
+    },
+    {
+      "s": "The event goes live right away. Its end time stays the same."
+    },
+    {
+      "s": "Start event"
+    },
+    {
+      "s": "End event"
+    },
+    {
+      "s": "Sign-up and check-in close, and the manage page turns to the recap."
+    },
+    {
+      "s": "Ending…",
+      "ctx": "Button: unavailable while this event is being ended"
+    },
+    {
+      "s": "End “{title}”?"
+    },
+    {
+      "s": "After it ends, no one can sign up or check in."
+    },
+    {
+      "s": "End event and view recap"
+    },
+    {
+      "s": "Close Event"
+    },
+    {
+      "s": "Stops sign-ups and removes the event from the calendar. You can reopen it before it ends."
+    },
+    {
+      "s": "Closing…"
+    },
+    {
+      "s": "Close “{title}”?"
+    },
+    {
+      "s": "More tools"
+    },
+    {
+      "s": "Couldn’t read back your draft. It is still on this device; refresh to try again."
+    },
+    {
+      "s": "The event is made, but {n} setting(s) did not save. Turn them on again in settings."
+    },
+    {
+      "s": "Created {n} recurring events"
+    },
+    {
+      "s": "See linked event"
+    },
+    {
+      "s": "{n} made; the rest were not: {why}"
+    },
+    {
+      "s": "Checking your residency in {city}…"
+    },
+    {
+      "s": "Not on any calendar and no review needed. Anyone with the link can open it and sign up."
+    },
+    {
+      "s": "First event in {city}. Goes on the calendar once approved."
+    },
+    {
+      "s": "{city} reviews each visitor event before adding it to the calendar."
+    },
+    {
+      "s": "Goes to {city}’s community calendar when published. Only residents of this city can see it."
+    },
+    {
+      "s": "Goes straight to {city}’s community calendar when published. Everyone can see it."
+    },
+    {
+      "s": "Daily · {n} sessions"
+    },
+    {
+      "s": "Weekly · {n} sessions"
+    },
+    {
+      "s": "Submit for Review ({n} Sessions)"
+    },
+    {
+      "s": "Publish {n} Sessions"
+    },
+    {
+      "s": "Add a description (optional)"
+    },
+    {
+      "s": "Frequent tags"
+    },
+    {
+      "s": "For reference only. Doesn’t limit sign-ups."
+    },
+    {
+      "s": "Where to publish"
+    },
+    {
+      "s": "Host Info"
+    },
+    {
+      "s": "Add your contact details for your first event. You won’t need to enter this again."
+    },
+    {
+      "s": "Back to Manage"
+    },
+    {
+      "s": "Changes save right away",
+      "ctx": "Gray text by the agenda subheading: agenda changes are saved immediately, no need to tap Save"
+    },
+    {
+      "s": "Not held: the city closed"
+    },
+    {
+      "s": "Hosts and Speakers"
+    },
+    {
+      "s": "You signed up for this event."
+    },
+    {
+      "s": "This city has closed. You can no longer sign up or cancel."
+    },
+    {
+      "s": "Scan to Check In",
+      "ctx": "Button: guests scan the on-site QR code to check themselves in"
+    },
+    {
+      "s": "Note from the host"
+    },
+    {
+      "s": "Only residents of this city can register."
+    },
+    {
+      "s": "Apply to join this city"
+    },
+    {
+      "s": "Sign in to register"
+    },
+    {
+      "s": "You’re keeping the record for this event"
+    },
+    {
+      "s": "You’re a co-host"
+    },
+    {
+      "s": "This city has closed. You can no longer manage this event."
+    },
+    {
+      "s": "Display on screen or print at the venue so guests can scan to check in."
+    },
+    {
+      "s": "This code is for a host to scan."
+    },
+    {
+      "s": "You’re hosting, so you don’t need a ticket."
+    },
+    {
+      "s": "Waiting for approval. You get a ticket when a host approves you."
+    },
+    {
+      "s": "Show this to a host to check in. Screenshots won’t work."
+    },
+    {
+      "s": "This search isn’t valid."
     }
   ],
   "embassy": [
@@ -3510,14 +3315,6 @@
       "en": "Delete"
     },
     {
-      "s": "删除后无法恢复",
-      "en": "Deleted records can’t be restored."
-    },
-    {
-      "s": "已删除",
-      "en": "Deleted"
-    },
-    {
       "s": "记录健康数据，导入 Apple 健康，加密存于本机",
       "ctx": "manifest.about",
       "en": "Record health data and import Apple Health, encrypted on this device"
@@ -3531,20 +3328,12 @@
       "en": "This device"
     },
     {
-      "s": "已关闭",
-      "en": "Off"
-    },
-    {
       "s": "同步",
       "en": "Sync"
     },
     {
       "s": "速度",
       "en": "Speed"
-    },
-    {
-      "s": "正在结束…",
-      "en": "Ending…"
     },
     {
       "s": "时长",
@@ -3557,10 +3346,6 @@
     {
       "s": "PhysiMind",
       "en": "PhysiMind"
-    },
-    {
-      "s": "扫码",
-      "en": "Scan"
     },
     {
       "s": "已配置",
@@ -3577,10 +3362,6 @@
     {
       "s": "已取消",
       "en": "Cancelled"
-    },
-    {
-      "s": "通过",
-      "en": "Passed"
     },
     {
       "s": "未通过",
@@ -5158,10 +4939,6 @@
       "en": "Sync"
     },
     {
-      "s": "你在这里",
-      "en": "You were here"
-    },
-    {
       "s": "导出",
       "en": "Export"
     },
@@ -6339,6 +6116,9 @@
     {
       "s": "Health desk",
       "en": "Health Desk"
+    },
+    {
+      "s": "Live"
     }
   ],
   "echo": [
@@ -6614,10 +6394,6 @@
     {
       "s": "分享卡",
       "en": "Share Card"
-    },
-    {
-      "s": "到场",
-      "en": "checked in"
     },
     {
       "s": "到场签到",
@@ -8398,10 +8174,6 @@
       "en": "Name"
     },
     {
-      "s": "正在生成…",
-      "en": "Generating…"
-    },
-    {
       "s": "添加",
       "en": "Add"
     },
@@ -8462,412 +8234,24 @@
   ],
   "live": [
     {
-      "s": "不能给自己的想法点赞",
-      "en": "You cannot like your own thought."
-    },
-    {
-      "s": "不能给已隐藏的想法点赞",
-      "en": "You cannot like a hidden thought."
-    },
-    {
-      "s": "等发起人或审核人打开现场后开始归纳",
-      "en": "Summarising starts when a host or reviewer opens the room."
-    },
-    {
-      "s": "显示哪些想法",
-      "en": "Which thoughts to show"
-    },
-    {
-      "s": "我发的",
-      "en": "Mine"
-    },
-    {
       "s": "已隐藏",
       "en": "Hidden"
-    },
-    {
-      "s": "没有隐藏的想法",
-      "en": "No hidden thoughts"
-    },
-    {
-      "s": "你还没有发过想法",
-      "en": "You have not shared a thought yet"
-    },
-    {
-      "s": "本城尚未启用匿名现场，可切换署名发表",
-      "en": "Anonymous posting isn’t enabled in this city yet. Switch to Named to post."
-    },
-    {
-      "s": "已在另一台设备领取本场匿名通行证，可切换署名发表",
-      "en": "Your anonymous pass for this event is on another device. Switch to Named to post here."
-    },
-    {
-      "s": "仅本城居民可发表想法",
-      "en": "Only residents of this city can write thoughts."
     },
     {
       "s": "正在载入…",
       "en": "Loading…"
     },
     {
-      "s": "本场活动未开启现场",
-      "en": "Live isn’t turned on for this event."
-    },
-    {
-      "s": "这座城已关闭，不能再写想法。",
-      "en": "This city has closed. You can no longer write thoughts."
-    },
-    {
-      "s": "这座城已关闭，不能再收入档案馆。",
-      "en": "This city has closed. You can no longer save to Archive."
-    },
-    {
-      "s": "发起人",
-      "en": "Hosting"
-    },
-    {
-      "s": "仅发起人可执行此操作",
-      "en": "Only hosts can do this."
-    },
-    {
-      "s": "此条由其他管理者隐藏，仅隐藏者可恢复",
-      "en": "Another moderator hid this. Only they can restore it."
-    },
-    {
       "s": "现场讨论",
       "en": "Live Discussion"
-    },
-    {
-      "s": "已收入档案馆",
-      "en": "Saved to Archive"
-    },
-    {
-      "s": "将本场 {people} 人、{says} 条公开想法整理为一份现场档案，归入本场活动。",
-      "en": "Save {says} public thoughts from {people} people as a Live report under this event."
     },
     {
       "s": "标题",
       "en": "Title"
     },
     {
-      "s": "说明（选填）",
-      "en": "Summary (Optional)"
-    },
-    {
-      "s": "自动拟一句",
-      "en": "Draft Summary"
-    },
-    {
-      "s": "正在生成…",
-      "en": "Generating…"
-    },
-    {
-      "s": "请填写标题",
-      "en": "Enter a title."
-    },
-    {
-      "s": "正在保存…",
-      "en": "Saving…"
-    },
-    {
-      "s": "暂无可封存的想法",
-      "en": "No public thoughts to save."
-    },
-    {
-      "s": "尚未启用观点归纳",
-      "en": "View summarization isn’t turned on."
-    },
-    {
-      "s": "进入现场",
-      "en": "Enter the room"
-    },
-    {
-      "s": "现场讨论已封存：{title}",
-      "en": "Room discussion sealed: {title}"
-    },
-    {
-      "s": "现场 {n} 条想法尚未封存",
-      "en": "{n} thoughts from the room aren’t sealed yet"
-    },
-    {
-      "s": "查看报告",
-      "en": "View report"
-    },
-    {
-      "s": "一键封存进档案馆",
-      "en": "Seal into the archive"
-    },
-    {
-      "s": "现场共识",
-      "en": "Room consensus"
-    },
-    {
-      "s": "签到后才能写想法",
-      "en": "Check in to write thoughts."
-    },
-    {
-      "s": "签到后才能点赞",
-      "en": "Check in to like thoughts."
-    },
-    {
-      "s": "活动开始后才能写想法",
-      "en": "You can write thoughts once the event starts."
-    },
-    {
-      "s": "活动已结束，不能再写想法",
-      "en": "This event has ended. You can no longer write thoughts."
-    },
-    {
-      "s": "活动开始后才能点赞",
-      "en": "You can like thoughts once the event starts."
-    },
-    {
-      "s": "活动已结束，不能再点赞",
-      "en": "This event has ended. You can no longer like thoughts."
-    },
-    {
-      "s": "签到后可以写想法",
-      "en": "Check in to write a thought."
-    },
-    {
-      "s": "活动开始后可以写想法",
-      "en": "You can write a thought once the event starts."
-    },
-    {
-      "s": "正在读取…",
-      "en": "Reading…"
-    },
-    {
-      "s": "目前大家看法一致",
-      "en": "So far everyone sees it the same way."
-    },
-    {
-      "s": "提问与闲聊",
-      "en": "Questions and chat"
-    },
-    {
-      "s": "AI 读全场的想法，把主张相同的归成一种观点：至少 {n} 人写下有立场的想法才开始归纳，每种观点至少有 {k} 人写过",
-      "en": "AI reads every thought and groups those that argue the same thing into a view. It starts once {n} people have written something with a stance, and each view needs at least {k} writers."
-    },
-    {
-      "s": "每人只算进一种观点：看你写的想法大多在哪一种，写得一样多再看你赞的；只赞没写的，按赞的算",
-      "en": "Each person counts toward one view: where most of what they wrote falls, their likes breaking a tie. Those who only liked count by their likes."
-    },
-    {
-      "s": "提问、闲聊和发起人的话题不算立场；有立场但还归不进的放在「未归类」，攒够了会归纳出新的观点",
-      "en": "Questions, chat and the host's topic are not stances. Thoughts with a stance that fit no view yet wait under Unsorted until there are enough to form a new view."
-    },
-    {
-      "s": "「大家都认同」的那条，要有至少两种观点的人写过或赞过",
-      "en": "What all agree on must be written or liked by people from at least two views."
-    },
-    {
-      "s": "观点",
-      "en": "Views"
-    },
-    {
-      "s": "{n} 条新想法",
-      "en": "{n} new"
-    },
-    {
-      "s": "显示更早的 {n} 条",
-      "en": "Show {n} Earlier"
-    },
-    {
-      "s": "{m} 人签到 · {n} 人发言或点赞",
-      "en": "{m} checked in · {n} wrote or liked"
-    },
-    {
-      "s": "说说你此刻的想法",
-      "en": "What are you thinking right now?"
-    },
-    {
-      "s": "写想法",
-      "en": "Write a thought"
-    },
-    {
-      "s": "查看观点",
-      "en": "See Views"
-    },
-    {
-      "s": "先看看大家在说什么",
-      "en": "See what others are saying first"
-    },
-    {
-      "s": "开始写",
-      "en": "Start writing"
-    },
-    {
-      "s": "我有不同看法",
-      "en": "I see it differently"
-    },
-    {
-      "s": "说说你的不同看法",
-      "en": "Share how you see it differently"
-    },
-    {
-      "s": "回应 {name}",
-      "en": "Replying to {name}"
-    },
-    {
-      "s": "回应的想法已不可见",
-      "en": "The thought this replies to is no longer shown"
-    },
-    {
-      "s": "要回应的想法已不可见",
-      "en": "The thought you are replying to is no longer shown."
-    },
-    {
       "s": "取消",
       "en": "Cancel"
-    },
-    {
-      "s": "标记这条想法",
-      "en": "Mark this thought"
-    },
-    {
-      "s": "标为无关",
-      "en": "Mark as off-topic"
-    },
-    {
-      "s": "标为重复…",
-      "en": "Mark as a repeat…"
-    },
-    {
-      "s": "取消标记",
-      "en": "Remove mark"
-    },
-    {
-      "s": "选出它重复的那条想法",
-      "en": "Pick the thought it repeats"
-    },
-    {
-      "s": "选为原想法",
-      "en": "Pick as the original"
-    },
-    {
-      "s": "与这条重复：",
-      "en": "Repeats:"
-    },
-    {
-      "s": "此条由其他管理者标记，仅标记者可撤回",
-      "en": "Another moderator marked this; only they can remove the mark"
-    },
-    {
-      "s": "重复要指向本场的另一条想法",
-      "en": "A repeat must point to another thought in this room"
-    },
-    {
-      "s": "这条想法不在本场活动里",
-      "en": "This thought is not in this event's room"
-    },
-    {
-      "s": "只能标为无关或重复",
-      "en": "A thought can only be marked off-topic or a repeat"
-    },
-    {
-      "s": "这样标记会让重复绕成一圈",
-      "en": "This mark would make repeats point back to each other"
-    },
-    {
-      "s": "依据 {n} 条想法归纳",
-      "en": "Summarized from {n} thoughts"
-    },
-    {
-      "s": "{n} 人，{k} 种观点",
-      "en": "{n, plural, one {# person} other {# people}}, {k, plural, one {# view} other {# views}}"
-    },
-    {
-      "s": "怎么算的",
-      "en": "How this is counted"
-    },
-    {
-      "s": "观点的排法",
-      "en": "View layout"
-    },
-    {
-      "s": "气泡",
-      "en": "Bubbles"
-    },
-    {
-      "s": "便签墙",
-      "en": "Note wall"
-    },
-    {
-      "s": "还在想",
-      "en": "Still thinking"
-    },
-    {
-      "s": "还在想 {n} 人",
-      "en": "{n, plural, one {# person is} other {# people are}} still thinking"
-    },
-    {
-      "s": "{name} {n} 人，你在这里",
-      "en": "{name}: {n, plural, one {# person} other {# people}}, you are here"
-    },
-    {
-      "s": "你在这里",
-      "en": "You are here"
-    },
-    {
-      "s": "大家都认同",
-      "en": "Everyone agrees"
-    },
-    {
-      "s": "未归类 · 闲聊",
-      "en": "Unsorted · Chat"
-    },
-    {
-      "s": "再看 {n} 条",
-      "en": "Show {n} more"
-    },
-    {
-      "s": "{a}、{b} 等 {n} 人",
-      "en": "{a}, {b} and others · {n} people"
-    },
-    {
-      "s": "{n} 人 · {m} 条想法 · 获赞 {k}",
-      "en": "{n, plural, one {# person} other {# people}} · {m, plural, one {# thought} other {# thoughts}} · {k, plural, one {# like} other {# likes}}"
-    },
-    {
-      "s": "有立场、但还归不进哪一种观点的想法",
-      "en": "Thoughts that take a stance but fit none of the views yet"
-    },
-    {
-      "s": "提问、闲聊，和被标为无关的想法：不算立场",
-      "en": "Questions, chat, and thoughts marked off-topic: not counted as a stance"
-    },
-    {
-      "s": "收集中",
-      "en": "Collecting"
-    },
-    {
-      "s": "再有 {m} 人表态，就开始归纳观点",
-      "en": "Views are summarised once {m, plural, one {# more person takes} other {# more people take}} a stance"
-    },
-    {
-      "s": "写下一条自己的想法，就算表态",
-      "en": "Writing a thought of your own counts as taking a stance"
-    },
-    {
-      "s": "已经写下的想法",
-      "en": "Thoughts so far"
-    },
-    {
-      "s": "还没有人写想法",
-      "en": "No one has written a thought yet"
-    },
-    {
-      "s": "去写第一条",
-      "en": "Write the first one"
-    },
-    {
-      "s": "目前大家看法一致 · {n} 人",
-      "en": "So far everyone sees it the same way · {n, plural, one {# person} other {# people}}"
-    },
-    {
-      "s": "另有 {n} 人还在想",
-      "en": "{n, plural, one {# more person is} other {# more people are}} still thinking"
     },
     {
       "s": "全部",
@@ -8880,11 +8264,6 @@
       "en": "All"
     },
     {
-      "s": "发起人",
-      "ctx": "Tag: this thought was written by the event host",
-      "en": "Host"
-    },
-    {
       "s": "人",
       "ctx": "Center of the semicircle chart: how many people took a stance",
       "en": "people"
@@ -8895,59 +8274,384 @@
       "en": "people"
     },
     {
-      "s": "签到",
-      "ctx": "Statistic: how many people checked in to the event",
-      "en": "Checked in"
-    },
-    {
-      "s": "重复",
-      "ctx": "Tag: the host marked this thought as a duplicate of another",
-      "en": "Repeat"
-    },
-    {
-      "s": "回应",
-      "ctx": "Reply on a note: follows the replier's name",
-      "en": "replied"
-    },
-    {
-      "s": "想法",
-      "ctx": "Live tab: timeline of everyone's thoughts at the event",
-      "en": "Thoughts"
-    },
-    {
-      "s": "想法",
-      "ctx": "Statistic: how many thoughts were written at the event",
-      "en": "Thoughts"
-    },
-    {
-      "s": "参与",
-      "ctx": "Statistic: how many people wrote or liked at the event",
-      "en": "Taking part"
-    },
-    {
-      "s": "最多赞",
-      "ctx": "Live sidebar: the most liked thought",
-      "en": "Most liked"
-    },
-    {
-      "s": "无关",
-      "ctx": "Tag: the host marked this thought as off-topic",
-      "en": "Off-topic"
-    },
-    {
-      "s": "未定",
-      "ctx": "Legend: people not yet placed in any opinion",
-      "en": "Undecided"
-    },
-    {
       "s": "我",
       "ctx": "Small tag on a bubble corner: I belong to this opinion",
       "en": "Me"
     },
     {
-      "s": "未归类",
-      "ctx": "Live opinions page: thoughts with a stance that fit no opinion",
-      "en": "Unsorted"
+      "s": "Enter the room"
+    },
+    {
+      "s": "Room discussion sealed: {title}"
+    },
+    {
+      "s": "{n} thoughts from the room aren’t sealed yet"
+    },
+    {
+      "s": "View report"
+    },
+    {
+      "s": "Seal into the archive"
+    },
+    {
+      "s": "Room consensus"
+    },
+    {
+      "s": "Live Discussion"
+    },
+    {
+      "s": "Enter a title."
+    },
+    {
+      "s": "Saved to Archive"
+    },
+    {
+      "s": "Save {says} public thoughts from {people} people as a Live report under this event."
+    },
+    {
+      "s": "Title"
+    },
+    {
+      "s": "Summary (Optional)"
+    },
+    {
+      "s": "Generating…"
+    },
+    {
+      "s": "Draft Summary"
+    },
+    {
+      "s": "Saving…"
+    },
+    {
+      "s": "Cancel"
+    },
+    {
+      "s": "This city has closed. You can no longer write thoughts."
+    },
+    {
+      "s": "This event has ended. You can no longer write thoughts."
+    },
+    {
+      "s": "You can write a thought once the event starts."
+    },
+    {
+      "s": "Check in to write a thought."
+    },
+    {
+      "s": "See what others are saying first"
+    },
+    {
+      "s": "Start writing"
+    },
+    {
+      "s": "What are you thinking right now?"
+    },
+    {
+      "s": "Share how you see it differently"
+    },
+    {
+      "s": "Which thoughts to show"
+    },
+    {
+      "s": "All",
+      "ctx": "Filter: everyone's thoughts at the event"
+    },
+    {
+      "s": "Mine"
+    },
+    {
+      "s": "Hidden"
+    },
+    {
+      "s": "{n} new"
+    },
+    {
+      "s": "No hidden thoughts"
+    },
+    {
+      "s": "Reading…"
+    },
+    {
+      "s": "You have not shared a thought yet"
+    },
+    {
+      "s": "Show {n} Earlier"
+    },
+    {
+      "s": "Write a thought"
+    },
+    {
+      "s": "I see it differently"
+    },
+    {
+      "s": "Pick as the original"
+    },
+    {
+      "s": "replied",
+      "ctx": "Reply on a note: follows the replier's name"
+    },
+    {
+      "s": "Live isn’t turned on for this event."
+    },
+    {
+      "s": "Hosting"
+    },
+    {
+      "s": "Loading…"
+    },
+    {
+      "s": "{m} checked in · {n} wrote or liked"
+    },
+    {
+      "s": "Thoughts",
+      "ctx": "Live tab: timeline of everyone's thoughts at the event"
+    },
+    {
+      "s": "Views"
+    },
+    {
+      "s": "Thoughts",
+      "ctx": "Statistic: how many thoughts were written at the event"
+    },
+    {
+      "s": "Taking part",
+      "ctx": "Statistic: how many people wrote or liked at the event"
+    },
+    {
+      "s": "Checked in",
+      "ctx": "Statistic: how many people checked in to the event"
+    },
+    {
+      "s": "See Views"
+    },
+    {
+      "s": "Most liked",
+      "ctx": "Live sidebar: the most liked thought"
+    },
+    {
+      "s": "The thought this replies to is no longer shown"
+    },
+    {
+      "s": "Replying to {name}"
+    },
+    {
+      "s": "Host",
+      "ctx": "Tag: this thought was written by the event host"
+    },
+    {
+      "s": "Off-topic",
+      "ctx": "Tag: the host marked this thought as off-topic"
+    },
+    {
+      "s": "Repeat",
+      "ctx": "Tag: the host marked this thought as a duplicate of another"
+    },
+    {
+      "s": "Mark this thought"
+    },
+    {
+      "s": "Remove mark"
+    },
+    {
+      "s": "Mark as off-topic"
+    },
+    {
+      "s": "Mark as a repeat…"
+    },
+    {
+      "s": "Pick the thought it repeats"
+    },
+    {
+      "s": "Repeats:"
+    },
+    {
+      "s": "people",
+      "ctx": "Center of the semicircle chart: how many people took a stance"
+    },
+    {
+      "s": "Undecided",
+      "ctx": "Legend: people not yet placed in any opinion"
+    },
+    {
+      "s": "Summarized from {n} thoughts"
+    },
+    {
+      "s": "How this is counted"
+    },
+    {
+      "s": "AI reads every thought and groups those that argue the same thing into a view. It starts once {n} people have written something with a stance, and each view needs at least {k} writers."
+    },
+    {
+      "s": "Each person counts toward one view: where most of what they wrote falls, their likes breaking a tie. Those who only liked count by their likes."
+    },
+    {
+      "s": "Questions, chat and the host's topic are not stances. Thoughts with a stance that fit no view yet wait under Unsorted until there are enough to form a new view."
+    },
+    {
+      "s": "What all agree on must be written or liked by people from at least two views."
+    },
+    {
+      "s": "Show {n} more"
+    },
+    {
+      "s": "Everyone agrees"
+    },
+    {
+      "s": "people",
+      "ctx": "Large text in a bubble: follows the number of people"
+    },
+    {
+      "s": "{n, plural, one {# person is} other {# people are}} still thinking"
+    },
+    {
+      "s": "Still thinking"
+    },
+    {
+      "s": "{name}: {n, plural, one {# person} other {# people}}, you are here"
+    },
+    {
+      "s": "Me",
+      "ctx": "Small tag on a bubble corner: I belong to this opinion"
+    },
+    {
+      "s": "Unsorted",
+      "ctx": "Live opinions page: thoughts with a stance that fit no opinion"
+    },
+    {
+      "s": "Questions and chat"
+    },
+    {
+      "s": "Unsorted · Chat"
+    },
+    {
+      "s": "All",
+      "ctx": "Opinions page: back to all opinions"
+    },
+    {
+      "s": "{a}, {b} and others · {n} people"
+    },
+    {
+      "s": "{n, plural, one {# person} other {# people}} · {m, plural, one {# thought} other {# thoughts}} · {k, plural, one {# like} other {# likes}}"
+    },
+    {
+      "s": "You are here"
+    },
+    {
+      "s": "Thoughts that take a stance but fit none of the views yet"
+    },
+    {
+      "s": "Questions, chat, and thoughts marked off-topic: not counted as a stance"
+    },
+    {
+      "s": "Collecting"
+    },
+    {
+      "s": "Views are summarised once {m, plural, one {# more person takes} other {# more people take}} a stance"
+    },
+    {
+      "s": "Writing a thought of your own counts as taking a stance"
+    },
+    {
+      "s": "Thoughts so far"
+    },
+    {
+      "s": "No one has written a thought yet"
+    },
+    {
+      "s": "Write the first one"
+    },
+    {
+      "s": "Summarising starts when a host or reviewer opens the room."
+    },
+    {
+      "s": "So far everyone sees it the same way · {n, plural, one {# person} other {# people}}"
+    },
+    {
+      "s": "So far everyone sees it the same way."
+    },
+    {
+      "s": "{n, plural, one {# more person is} other {# more people are}} still thinking"
+    },
+    {
+      "s": "{n, plural, one {# person} other {# people}}, {k, plural, one {# view} other {# views}}"
+    },
+    {
+      "s": "View layout"
+    },
+    {
+      "s": "Bubbles"
+    },
+    {
+      "s": "Note wall"
+    },
+    {
+      "s": "Check in to write thoughts."
+    },
+    {
+      "s": "Check in to like thoughts."
+    },
+    {
+      "s": "You can write thoughts once the event starts."
+    },
+    {
+      "s": "You can like thoughts once the event starts."
+    },
+    {
+      "s": "This event has ended. You can no longer like thoughts."
+    },
+    {
+      "s": "Only hosts can do this."
+    },
+    {
+      "s": "Another moderator hid this. Only they can restore it."
+    },
+    {
+      "s": "You cannot like your own thought."
+    },
+    {
+      "s": "You cannot like a hidden thought."
+    },
+    {
+      "s": "Another moderator marked this; only they can remove the mark"
+    },
+    {
+      "s": "A repeat must point to another thought in this room"
+    },
+    {
+      "s": "This city has closed. You can no longer save to Archive."
+    },
+    {
+      "s": "No public thoughts to save."
+    },
+    {
+      "s": "View summarization isn’t turned on."
+    },
+    {
+      "s": "Only residents of this city can write thoughts."
+    },
+    {
+      "s": "The thought you are replying to is no longer shown."
+    },
+    {
+      "s": "This thought is not in this event's room"
+    },
+    {
+      "s": "A thought can only be marked off-topic or a repeat"
+    },
+    {
+      "s": "This mark would make repeats point back to each other"
+    },
+    {
+      "s": "Anonymous posting isn’t enabled in this city yet. Switch to Named to post."
+    },
+    {
+      "s": "Your anonymous pass for this event is on another device. Switch to Named to post here."
+    },
+    {
+      "s": "Hosting",
+      "ctx": "Tag: this thought was written by the event host",
+      "en": "Host"
     }
   ],
   "sola": [
@@ -10324,10 +10028,6 @@
     {
       "s": "设置",
       "en": "Set"
-    },
-    {
-      "s": "正在读取…",
-      "en": "Reading…"
     },
     {
       "s": "重试",
@@ -13317,18 +13017,6 @@
       "en": "You can only cancel your own bookings."
     },
     {
-      "s": "直接预订",
-      "en": "Direct booking"
-    },
-    {
-      "s": "开放",
-      "en": "Open"
-    },
-    {
-      "s": "需审核",
-      "en": "Review required"
-    },
-    {
       "s": "活动",
       "en": "Event"
     },
@@ -13373,10 +13061,6 @@
       "en": "Scheduled"
     },
     {
-      "s": "{n}人",
-      "en": "{n, plural, one {# person} other {# people}}"
-    },
-    {
       "s": "编辑",
       "en": "Edit"
     },
@@ -13389,40 +13073,16 @@
       "en": "No bookings yet"
     },
     {
-      "s": "已驳回",
-      "en": "Declined"
-    },
-    {
       "s": "取消",
       "en": "Cancel"
-    },
-    {
-      "s": "通过",
-      "en": "Approve"
-    },
-    {
-      "s": "驳回",
-      "en": "Decline"
     },
     {
       "s": "关闭",
       "en": "Close"
     },
     {
-      "s": "提交申请",
-      "en": "Submit Request"
-    },
-    {
       "s": "日期",
       "en": "Date"
-    },
-    {
-      "s": "开始",
-      "en": "Start"
-    },
-    {
-      "s": "结束",
-      "en": "End"
     },
     {
       "s": "已取消",
@@ -13435,14 +13095,6 @@
     {
       "s": "时间",
       "en": "Time"
-    },
-    {
-      "s": "状态",
-      "en": "Status"
-    },
-    {
-      "s": "简短说明原因",
-      "en": "Briefly explain why"
     },
     {
       "s": "已保存",
@@ -13465,20 +13117,8 @@
       "en": "Details"
     },
     {
-      "s": "城已关闭，未举行",
-      "en": "Not held: the city closed"
-    },
-    {
       "s": "未通过",
       "en": "Declined"
-    },
-    {
-      "s": "待审批",
-      "en": "Awaiting approval"
-    },
-    {
-      "s": "确认驳回",
-      "en": "Confirm Decline"
     },
     {
       "s": "请选择通过或驳回",
@@ -13497,10 +13137,6 @@
       "en": "The reason is too long."
     },
     {
-      "s": "没有保存，请再试一次",
-      "en": "Not saved. Please try again."
-    },
-    {
       "s": "纪念章",
       "en": "Keepsake"
     },
@@ -13515,14 +13151,6 @@
     {
       "s": "查看",
       "en": "View"
-    },
-    {
-      "s": "已签到",
-      "en": "Checked in"
-    },
-    {
-      "s": "扫码签到",
-      "en": "Check In"
     },
     {
       "s": "同意",
@@ -13555,10 +13183,6 @@
     {
       "s": "到场签到",
       "en": "Check In"
-    },
-    {
-      "s": "确认签到",
-      "en": "Confirm Check-In"
     },
     {
       "s": "Confirmed"
@@ -14114,10 +13738,6 @@
       "en": "Move Down"
     },
     {
-      "s": "搜索活动",
-      "en": "Search events"
-    },
-    {
       "s": "全部",
       "en": "All"
     },
@@ -14146,10 +13766,6 @@
       "en": "Done"
     },
     {
-      "s": "标签",
-      "en": "Tag"
-    },
-    {
       "s": "暂停",
       "en": "Paused"
     },
@@ -14174,20 +13790,8 @@
       "en": "Items"
     },
     {
-      "s": "已关闭",
-      "en": "Off"
-    },
-    {
-      "s": "再显示 {n} 场",
-      "en": "Show {n} More"
-    },
-    {
       "s": "取消置顶",
       "en": "Unpin"
-    },
-    {
-      "s": "没有保存，请再试一次",
-      "en": "Not saved. Please try again."
     },
     {
       "s": "Set Up Plaza"
@@ -14433,10 +14037,6 @@
       "en": "Closed on {date}"
     },
     {
-      "s": "已关闭",
-      "en": "Closed"
-    },
-    {
       "s": "签",
       "en": "Sign"
     },
@@ -14669,10 +14269,6 @@
     {
       "s": "登录",
       "en": "Sign In"
-    },
-    {
-      "s": "此码应由发起人扫描",
-      "en": "This code is for a host to scan."
     },
     {
       "s": "Application sent. Waiting for a coordinator to admit you."
@@ -16230,10 +15826,6 @@
       "en": "Settings"
     },
     {
-      "s": "复制",
-      "en": "Copy"
-    },
-    {
       "s": "关闭",
       "en": "Close"
     },
@@ -16447,14 +16039,6 @@
     {
       "s": "{m} 分",
       "en": "{m}m"
-    },
-    {
-      "s": "{h} 小时",
-      "en": "{h}h"
-    },
-    {
-      "s": "{h} 小时 {m} 分",
-      "en": "{h}h {m}m"
     },
     {
       "s": "录音转写",
@@ -17798,14 +17382,6 @@
       "en": "Pending"
     },
     {
-      "s": "说明（选填）",
-      "en": "Description (optional)"
-    },
-    {
-      "s": "签到",
-      "en": "Check-in"
-    },
-    {
       "s": "撤销",
       "en": "Revoke"
     },
@@ -18227,10 +17803,6 @@
     {
       "s": "{n} 张图片",
       "en": "{n, plural, one {# image} other {# images}}"
-    },
-    {
-      "s": "状态",
-      "en": "Status"
     },
     {
       "s": "出品",
@@ -18678,10 +18250,6 @@
       "en": "Collapse"
     },
     {
-      "s": "已删除",
-      "en": "Deleted"
-    },
-    {
       "s": "删除",
       "en": "Delete"
     },
@@ -18692,10 +18260,6 @@
     {
       "s": "人群",
       "en": "Cohort"
-    },
-    {
-      "s": "说明（选填）",
-      "en": "Description (optional)"
     },
     {
       "s": "All members"

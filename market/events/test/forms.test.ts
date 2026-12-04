@@ -107,7 +107,7 @@ test("closed form/def authored by host blocks feedback while unauthorized def is
   });
   device.as(MEMBER);
   await device.settle();
-  await expect(submit(api, { def, answers: { overall: 5, communication: 5, support: 5 } })).rejects.toThrow("已关闭");
+  await expect(submit(api, { def, answers: { overall: 5, communication: 5, support: 5 } })).rejects.toThrow("表单已关闭");
 });
 
 test("host application submits cleanly under dead-host hangHost and reflects only valid office review", async () => {

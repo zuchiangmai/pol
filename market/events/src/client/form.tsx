@@ -92,9 +92,9 @@ export function pastOf(d: Draft, was?: Draft): { start: boolean; end: boolean } 
 
 export function whenWhy(t: T, d: Draft, was?: Draft): string {
   const past = pastOf(d, was);
-  if (past.start) return t("开始时间不能早于现在");
-  if (endBad(d)) return t("结束时间须晚于开始时间");
-  if (past.end) return t("结束时间不能早于现在");
+  if (past.start) return t("The start time can’t be in the past.");
+  if (endBad(d)) return t("Choose an end time after the start time.");
+  if (past.end) return t("The end time can’t be in the past.");
   return "";
 }
 
@@ -105,12 +105,12 @@ export function checkDraft(
 ): string | { title: string; place: string; start: number; end: number | null; tz: string } {
   const title = d.title.trim(),
     place = d.place.trim();
-  if (!title) return t("请先填写活动名称");
+  if (!title) return t("Enter an event name first.");
   const { start, end } = draftRange(d);
-  if (!Number.isFinite(start)) return t("开始时间无效");
+  if (!Number.isFinite(start)) return t("Enter a start time.");
   const why = whenWhy(t, d, was);
   if (why) return why;
-  if (!place) return t("请先填写地点");
+  if (!place) return t("Enter a location first.");
   return { title, place, start, end, tz: d.tz };
 }
 
@@ -137,7 +137,7 @@ export function Pills({
       ) : null}
       {setScope ? (
         <Select value={scope} onValueChange={setScope}>
-          <SelectTrigger className="ev-pill" aria-label={t("谁能看到")}>
+          <SelectTrigger className="ev-pill" aria-label={t("Visibility")}>
             <CalendarRange aria-hidden />
             <SelectValue />
           </SelectTrigger>
@@ -240,8 +240,8 @@ export function Fields({
         value={d.title}
         maxLength={TITLE_MAX}
         autoComplete="off"
-        placeholder={t("活动名称")}
-        aria-label={t("活动名称")}
+        placeholder={t("Event name")}
+        aria-label={t("Event name")}
         onChange={(x) => set({ title: x.target.value.replace(/\n/g, " ") })}
         onKeyDown={(x) => {
           if (x.key === "Enter") x.preventDefault();
@@ -251,10 +251,10 @@ export function Fields({
         <div className="ev-fbox ev-when-rows">
           <div className="ev-when-row" data-bad={past.start ? "" : undefined}>
             <span className="ev-dot" aria-hidden />
-            <span className="grow">{t("开始", { $ctx: "Form: start time" })}</span>
+            <span className="grow">{t("Starts", { $ctx: "Form: start time" })}</span>
             <DatePicker
               tone="warm"
-              aria-label={t("开始日期")}
+              aria-label={t("Start date")}
               lang={lang}
               timeZone={d.tz}
               from={today}
@@ -264,7 +264,7 @@ export function Fields({
             />
             <TimePicker
               tone="warm"
-              aria-label={t("开始时间")}
+              aria-label={t("Start time")}
               lang={lang}
               {...(sDay === today ? { min: nowHm } : {})}
               value={sTime}
@@ -274,10 +274,10 @@ export function Fields({
           </div>
           <div className="ev-when-row" data-bad={bad ? "" : undefined}>
             <span className="ev-dot end" aria-hidden />
-            <span className="grow">{t("结束", { $ctx: "Form: end time" })}</span>
+            <span className="grow">{t("Ends", { $ctx: "Form: end time" })}</span>
             <DatePicker
               tone="warm"
-              aria-label={t("结束日期")}
+              aria-label={t("End date")}
               lang={lang}
               timeZone={d.tz}
               from={endFrom}
@@ -287,7 +287,7 @@ export function Fields({
             />
             <TimePicker
               tone="warm"
-              aria-label={t("结束时间")}
+              aria-label={t("End time")}
               lang={lang}
               {...(endMin === undefined ? {} : { min: endMin })}
               value={eTime}
@@ -299,8 +299,8 @@ export function Fields({
         <ZonePicker
           tone="warm"
           className="ev-tz"
-          label={t("时区")}
-          placeholder={t("搜城市、时区或 GMT+7")}
+          label={t("Time zone")}
+          placeholder={t("Search for a city, time zone or GMT+7")}
           lang={lang}
           value={d.tz}
           onChange={(tz) => set({ tz })}
@@ -365,8 +365,8 @@ function Place({
   const spaceHint = (sp: CitySpace): string => {
     const hit = findSpaceConflict(t, hints.spaceHolds ?? [], sp, [{ start: startMs, end: endMs }], tz, eventId);
     if (hit) return hit.message;
-    const rule = sp.rule === "direct" ? t("直接预订") : sp.rule === "open" ? t("开放") : t("需审核");
-    return [sp.cap > 0 ? t("{n}人", { n: sp.cap }) : "", rule].filter(Boolean).join(" · ");
+    const rule = sp.rule === "direct" ? t("Direct booking") : sp.rule === "open" ? t("Open") : t("Review required");
+    return [sp.cap > 0 ? t("{n, plural, one {# person} other {# people}}", { n: sp.cap }) : "", rule].filter(Boolean).join(" · ");
   };
   useEffect(() => {
     setRemote([]);
@@ -392,11 +392,11 @@ function Place({
     return { value: p, label: p, ...(hint ? { hint } : {}), icon: pin };
   };
   let groups: { heading?: string; items: ComboboxItem[] }[];
-  if (online) groups = [{ items: [{ value: q, label: q, hint: t("线上链接"), icon: <Link2 aria-hidden /> }] }];
+  if (online) groups = [{ items: [{ value: q, label: q, hint: t("Online link"), icon: <Link2 aria-hidden /> }] }];
   else if (!q)
     groups = [
-      { heading: t("最近使用", { $ctx: "Place popover group: places used by events I created or hosted" }), items: hints.recent.map(item) },
-      { heading: t("本城常用地点"), items: uniq(hints.common, hints.recent).map(item) },
+      { heading: t("Recent", { $ctx: "Place popover group: places used by events I created or hosted" }), items: hints.recent.map(item) },
+      { heading: t("Common Places in This City"), items: uniq(hints.common, hints.recent).map(item) },
     ];
   else {
     const want = placeKey(q);
@@ -448,18 +448,18 @@ function Place({
             className="ev-fbox ev-srow"
             data-online={online ? "" : undefined}
             data-bad={takenNow ? "" : undefined}
-            aria-label={t("地点")}
+            aria-label={t("Location")}
             aria-describedby={id}
             aria-invalid={takenNow ? true : undefined}
           >
             {online ? <Link2 className="ev-opt-i" aria-hidden /> : <MapPin className="ev-opt-i" aria-hidden />}
             <span id={id} className={q ? "grow ev-srow-v" : "grow ev-srow-ph"}>
-              {q || t("添加地点")}
+              {q || t("Add Location")}
             </span>
           </button>
         }
-        label={t("地点")}
-        placeholder={t("输入地点或线上链接")}
+        label={t("Location")}
+        placeholder={t("Place or online link")}
         maxLength={200}
         text={value}
         onTextChange={updatePlace}
@@ -496,29 +496,35 @@ function About({ t, value, set }: { readonly t: T; readonly value: string; reado
       <button
         type="button"
         className="ev-fbox ev-srow ev-srow-about"
-        aria-label={t("活动介绍")}
+        aria-label={t("Event Description")}
         aria-describedby={id}
         onClick={() => setOpen(true)}
       >
         <AlignLeft className="ev-opt-i" aria-hidden />
         <span id={id} className={shown ? "grow ev-srow-clamp" : "grow ev-srow-ph"}>
-          {shown || t("添加介绍")}
+          {shown || t("Add Description")}
         </span>
       </button>
       <Sheet
         tone="warm"
         open={open}
         onOpenChange={setOpen}
-        title={t("活动介绍")}
-        closeLabel={t("关闭")}
+        title={t("Event Description")}
+        closeLabel={t("Close")}
         className="ev-sheet"
         actions={
           <Button variant="primary" onClick={() => setOpen(false)}>
-            {t("完成")}
+            {t("Done")}
           </Button>
         }
       >
-        <Textarea className="ev-about-in" aria-label={t("活动介绍")} maxLength={4000} value={value} onChange={(x) => set(x.target.value)} />
+        <Textarea
+          className="ev-about-in"
+          aria-label={t("Event Description")}
+          maxLength={4000}
+          value={value}
+          onChange={(x) => set(x.target.value)}
+        />
         <p className="ev-about-n">{value.length}/4000</p>
       </Sheet>
     </>
@@ -540,9 +546,9 @@ function Tags({
     <TagInput
       className="ev-fbox ev-tagrow"
       icon={<Hash className="ev-opt-i" aria-hidden />}
-      label={t("标签")}
-      removeLabel={(tag) => t("移除标签 {tag}", { tag })}
-      placeholder={t("添加标签")}
+      label={t("Tags")}
+      removeLabel={(tag) => t("Remove tag {tag}", { tag })}
+      placeholder={t("Add Tag")}
       value={[...tags]}
       onChange={set}
       suggestions={[...hints]}

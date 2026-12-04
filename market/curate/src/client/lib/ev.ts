@@ -6,9 +6,9 @@ type Say = (src: string, values?: Readonly<Record<string, unknown>>) => string;
 
 /** Who sees an event: the keys are what records hold, the names in the person's words (V0.2's os words). */
 export const SCOPES = (t: Say): Readonly<Record<string, string>> => ({
-  public: t("公开", { $key: true, $ctx: "Event calendar scope: the city calendar and bulletin board" }),
-  polis: t("仅本城居民", { $key: true, $ctx: "Event calendar scope" }),
-  link: t("不公开 · 凭链接", { $key: true, $ctx: "Event calendar scope: not in any list, opens only with the link" }),
+  public: t("Public", { $key: true, $ctx: "Event calendar scope: the city calendar and bulletin board" }),
+  polis: t("Residents only", { $key: true, $ctx: "Event calendar scope" }),
+  link: t("Unlisted", { $key: true, $ctx: "Event calendar scope: not in any list, opens only with the link" }),
 });
 
 const localTz = (): string => {

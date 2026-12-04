@@ -42,7 +42,7 @@ export function findSpaceConflict(
 /** What choosing this space means before the event is saved: one an officer approves says so; one booked directly says nothing. */
 export function spaceRuleHint(t: SpaceTranslate, space: CitySpace | undefined): string | undefined {
   if (!space || space.rule === "direct") return undefined;
-  return t("该空间需空间管理员审批，审批前活动仍可保存并在城内分享");
+  return t("This space needs a space officer’s approval. Until then you can still save the event and share it in the city.");
 }
 
 const DAY_MS = 86_400_000;

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 import { cell } from "@pol/app-kit";
-import { domain } from "@pol/locale/words";
+import { appWords } from "@pol/locale/words";
 import type { CityNow } from "@pol/ui";
 import { hookOf } from "@pol/ui/testing";
 import { act, createElement, type FunctionComponent } from "react";
@@ -59,7 +59,7 @@ async function draw(C: unknown, sub: string, over: Record<string, unknown> = {},
     ...faceOf(liveOf(shape), asked),
     toast: (text: string, bad?: boolean) => void toasts.push([text, bad]),
     sub,
-    t: domain("live"),
+    t: appWords("live"),
     ...over,
   };
   await act(async () => mounted?.render(createElement(C as FunctionComponent<Record<string, unknown>>, props)));
@@ -200,7 +200,7 @@ test("the seal sheet validates empty title and surfaces errors thrown by the mod
 });
 
 test("in a closed city a room is read as one that is over: no slip to write on, likes counted not pressed, no 隐藏 or 恢复; a host's seal step leaves while the recap stays readable; reopened, it is back", async () => {
-  const t = domain("live");
+  const t = appWords("live");
   const open: CityNow = { did: data.CITY.id, name: data.CITY.name, loaded: true, resident: true, roles: [] };
   const city = cell<CityNow>({ ...open, closed: data.NOW - 3_600_000 });
   const useCity = hookOf(city);
@@ -243,7 +243,7 @@ const SURFACES: readonly Surface[] = ["public", "prepare", "live", "recap", "set
 async function drawn(C: unknown, o: ReturnType<typeof owner>, shape: data.Shape = {}): Promise<string> {
   const box = document.createElement("div");
   const root = createRoot(box);
-  const props: Record<string, unknown> = { ...kit(), ...faceOf(liveOf(shape)), t: domain("live"), ...o };
+  const props: Record<string, unknown> = { ...kit(), ...faceOf(liveOf(shape)), t: appWords("live"), ...o };
   act(() => root.render(createElement(C as FunctionComponent<Record<string, unknown>>, props)));
   const html = box.innerHTML;
   act(() => root.unmount());

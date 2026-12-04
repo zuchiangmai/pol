@@ -50,10 +50,10 @@ import { curateFormsUnit, curateLogUnit, curateUnit } from "./units.ts";
 
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
 
-const ARCHIVED = "这场活动来自旧版，发起人还没有升级，保持旧版的审核结果。";
-const ERR_NO_EVENT = "找不到这场活动";
-const ERR_OFFICE = "仅协调者和策展人可访问";
-const ERR_CLOSED = "这座城已关闭，不能再审核活动。";
+const ARCHIVED = "This event is from the old version. Its host hasn’t upgraded yet, so the old version’s review stands.";
+const ERR_NO_EVENT = "This event can’t be found.";
+const ERR_OFFICE = "Only coordinators and curators can open this.";
+const ERR_CLOSED = "This city has closed. You can no longer review events.";
 
 type Refusal = Readonly<{ ok: false; error: ActionError }>;
 
@@ -129,7 +129,7 @@ function tileOf(s: CurateSnap): Tile {
   if (s.office === "" || s.city === null) return {};
   let waiting = 0;
   for (const e of s.world.values()) if (e.review === "wait" && e.trash === null && e.scope !== "link") waiting += 1;
-  return waiting > 0 ? { waiting, label: "{n} 场待审核" } : {};
+  return waiting > 0 ? { waiting, label: "{n} to review" } : {};
 }
 
 export function deskOf(ctx: Ctx): CurateModel {
@@ -493,7 +493,7 @@ export function deskOf(ctx: Ctx): CurateModel {
       await localReady(slice);
       const v = name.trim().slice(0, PLACE_MAX);
       if (v === "" || places().includes(v)) return false;
-      if (places().length >= PLACES_MAX) throw refusal("常用地点最多 {n} 个", { n: PLACES_MAX });
+      if (places().length >= PLACES_MAX) throw refusal("You can add up to {n} usual places.", { n: PLACES_MAX });
       return setPlaces([...places(), v]);
     },
     removePlace: async (name) => {

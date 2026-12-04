@@ -13,12 +13,12 @@ export function contactLine(val: unknown): { readonly label: string; readonly co
 }
 
 export function reviewStatusBadge(t: T, status: FormReviewStatus): { text: string; cls: string } {
-  if (status === "ok") return { text: t("已通过"), cls: "ok" };
-  if (status === "no") return { text: t("已驳回", { $ctx: "Event review status: kept out of the city calendar" }), cls: "no" };
-  return { text: t("待审核", { $ctx: "Status: awaiting review" }), cls: "wait" };
+  if (status === "ok") return { text: t("Approved"), cls: "ok" };
+  if (status === "no") return { text: t("Declined", { $ctx: "Event review status: kept out of the city calendar" }), cls: "no" };
+  return { text: t("Pending", { $ctx: "Status: awaiting review" }), cls: "wait" };
 }
 
-export const titleOf = (t: T, e: CurateEvent): string => e.title || t("未命名");
+export const titleOf = (t: T, e: CurateEvent): string => e.title || t("Untitled");
 export const hostName = (k: Kit, e: CurateEvent): string => {
   if (e.src) return e.src.host || e.src.group || e.src.from;
   const handle = handleOf(k, e.host);
@@ -69,7 +69,7 @@ export function Find({
   readonly setQ: (q: string) => void;
   readonly label?: string;
 }): ReactNode {
-  const ph = label ?? t("搜索活动");
+  const ph = label ?? t("Search events");
   return (
     <label className="cu-find">
       <Ico name="search" size={17} />
@@ -95,7 +95,7 @@ export function trashStep(k: Kit): Step {
   return {
     key: "trash",
     danger: true,
-    label: t("删除", { $ctx: 'Button: delete this event so no app shows it any more; can be restored under "Deleted"' }),
+    label: t("Delete", { $ctx: 'Button: delete this event so no app shows it any more; can be restored under "Deleted"' }),
     run: (list) => new Promise<boolean>((done) => k.open({ kind: "trash", list, done })),
   };
 }
@@ -107,7 +107,7 @@ export function stepsOf(k: Kit, e: CurateEvent, note = ""): Step[] {
       {
         key: "restore",
         main: true,
-        label: t("恢复", { $ctx: "Button: put a deleted event back where it was" }),
+        label: t("Restore", { $ctx: "Button: put a deleted event back where it was" }),
         run: async (l) => {
           for (const x of l) await k.a.bin(x, false);
         },
@@ -120,10 +120,10 @@ export function stepsOf(k: Kit, e: CurateEvent, note = ""): Step[] {
     new Promise((done) => k.open({ kind: "back", list: l, ...(cleanNote === "" ? {} : { note: cleanNote }), done }));
   if (e.review === "wait")
     return [
-      { key: "pass", main: true, icon: true, label: t("通过", { $ctx: "Button: let this event into the city calendar" }), run: pass },
-      { key: "back", label: t("驳回", { $ctx: "Button: keep this event out of the city calendar" }), run: back },
+      { key: "pass", main: true, icon: true, label: t("Approve", { $ctx: "Button: let this event into the city calendar" }), run: pass },
+      { key: "back", label: t("Decline", { $ctx: "Button: keep this event out of the city calendar" }), run: back },
     ];
-  if (e.review === "ok") return [{ key: "off", label: t("关闭活动"), run: back }];
+  if (e.review === "ok") return [{ key: "off", label: t("Close Event"), run: back }];
   if (e.review === "no")
     return [
       e.everListed
@@ -131,14 +131,14 @@ export function stepsOf(k: Kit, e: CurateEvent, note = ""): Step[] {
             key: "relist",
             main: true,
             icon: true,
-            label: t("恢复发布", { $ctx: "Button: put a withdrawn event back in the city calendar" }),
+            label: t("Republish", { $ctx: "Button: put a withdrawn event back in the city calendar" }),
             run: pass,
           }
         : {
             key: "repass",
             main: true,
             icon: true,
-            label: t("改为通过", { $ctx: "Button: change a declined event to approved and put it in the city calendar" }),
+            label: t("Approve", { $ctx: "Button: change a declined event to approved and put it in the city calendar" }),
             run: pass,
           },
     ];
@@ -146,15 +146,15 @@ export function stepsOf(k: Kit, e: CurateEvent, note = ""): Step[] {
 }
 
 export function stateOf(t: T, e: CurateEvent): readonly [string, string] {
-  if (e.trash) return ["dim", t("已删除", { $ctx: "Event status: deleted by curation, no longer shown in any app" })];
+  if (e.trash) return ["dim", t("Deleted", { $ctx: "Event status: deleted by curation, no longer shown in any app" })];
   return e.review === "wait"
-    ? ["wait", t("待审核", { $ctx: "Event review status: submitted to the city, not yet reviewed" })]
+    ? ["wait", t("Pending review", { $ctx: "Event review status: submitted to the city, not yet reviewed" })]
     : e.review === "ok"
-      ? ["pass", t("已发布", { $ctx: "Event review status: in the city calendar" })]
+      ? ["pass", t("Published", { $ctx: "Event review status: in the city calendar" })]
       : e.review === "no"
         ? e.everListed
-          ? ["off", t("已关闭")]
-          : ["no", t("已驳回", { $ctx: "Event review status: kept out of the city calendar" })]
+          ? ["off", t("Closed")]
+          : ["no", t("Declined", { $ctx: "Event review status: kept out of the city calendar" })]
         : ["dim", ""];
 }
 export function Tags({
@@ -176,13 +176,13 @@ export function Tags({
     e.review === "wait" && !e.src && !e.archived && !k.c.members.has(e.host) && latestHostApplyOf(vetting, e.host, e.id)?.status !== "ok";
   return (
     <>
-      {newHost ? <i className="cu-tag on">{t("新发起人")}</i> : null}
+      {newHost ? <i className="cu-tag on">{t("New Host")}</i> : null}
       {review && st ? <i className={`cu-tag cu-st ${st[0]}`}>{st[1]}</i> : null}
       {p === "cancelled" ? (
-        <i className="cu-tag">{t("已取消", { $ctx: "Event status" })}</i>
+        <i className="cu-tag">{t("Canceled", { $ctx: "Event status" })}</i>
       ) : over(e, k.now) ? (
         ended ? (
-          <i className="cu-tag">{t("已结束", { $ctx: "Event status: finished" })}</i>
+          <i className="cu-tag">{t("Ended", { $ctx: "Event status: finished" })}</i>
         ) : null
       ) : null}
     </>

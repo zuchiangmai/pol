@@ -23,12 +23,15 @@ export function Places({ k }: { readonly k: Kit }): ReactNode {
     mapLinks(p).length ? (
       <button type="button" className="cu-b sm ghost" onClick={() => k.open({ kind: "map", place: p })}>
         {MAP}
-        {t("地图")}
+        {t("Map")}
       </button>
     ) : null;
   return (
     <>
-      <Head title={t("地点", { $ctx: "Curation section: this city's frequent places" })} sub={t("新建活动时可从中选择")} />
+      <Head
+        title={t("Places", { $ctx: "Curation section: this city's frequent places" })}
+        sub={t("Hosts can choose from these when they create an event.")}
+      />
       <div className="cu-card cu-flush">
         {c.places.length ? (
           <ul className="cu-rows cu-pad">
@@ -39,7 +42,9 @@ export function Places({ k }: { readonly k: Kit }): ReactNode {
                 </span>
                 <span className="grow" dir="auto">
                   <b>{p}</b>
-                  <span className="m">{used(p) ? t("已使用 {n} 次", { n: used(p) }) : t("尚未使用")}</span>
+                  <span className="m">
+                    {used(p) ? t("Used {n, plural, one {# time} other {# times}}", { n: used(p) }) : t("Not used yet")}
+                  </span>
                 </span>
                 {k.renderSlot(
                   "curate.place",
@@ -50,7 +55,7 @@ export function Places({ k }: { readonly k: Kit }): ReactNode {
                   <button
                     type="button"
                     className="cu-b sm ghost"
-                    aria-label={t("移除「{place}」", { place: p })}
+                    aria-label={t("Remove “{place}”", { place: p })}
                     onClick={k.run(() => k.a.removePlace(p))}
                   >
                     <Ico name="x" size={16} />
@@ -60,7 +65,7 @@ export function Places({ k }: { readonly k: Kit }): ReactNode {
             ))}
           </ul>
         ) : (
-          <p className="cu-empty">{t("暂无常用地点")}</p>
+          <p className="cu-empty">{t("No usual places yet")}</p>
         )}
         {k.closed ? null : (
           <form
@@ -74,32 +79,32 @@ export function Places({ k }: { readonly k: Kit }): ReactNode {
               className="field grow"
               value={text}
               maxLength={PLACE_MAX}
-              placeholder={t("添加地点")}
-              aria-label={t("添加地点")}
+              placeholder={t("Add Place")}
+              aria-label={t("Add Place")}
               onChange={(ev) => setText(ev.target.value)}
             />
             <button type="submit" className="cu-b sm primary" disabled={!text.trim()}>
               <Ico name="plus" size={16} />
-              {t("添加", { $ctx: "Button: add a frequent place" })}
+              {t("Add", { $ctx: "Button: add a frequent place" })}
             </button>
           </form>
         )}
       </div>
       {more.length ? (
         <div className="cu-card">
-          <h3>{t("发起人填写过的地点")}</h3>
+          <h3>{t("Places hosts have entered")}</h3>
           <ul className="cu-rows">
             {more.map((x) => (
               <li key={x.key}>
                 <span className="grow" dir="auto">
                   <b>{x.name}</b>
-                  <span className="m">{t("已填写 {n} 次", { n: x.n })}</span>
+                  <span className="m">{t("Entered {n, plural, one {# time} other {# times}}", { n: x.n })}</span>
                 </span>
                 {map(x.name)}
                 {k.closed ? null : (
                   <button type="button" className="cu-b sm" onClick={k.run(() => k.a.addPlace(x.name))}>
                     <Ico name="plus" size={15} />
-                    {t("添加")}
+                    {t("Add")}
                   </button>
                 )}
               </li>
@@ -120,26 +125,26 @@ export function Log({ k, log }: { readonly k: Kit; readonly log: readonly Curate
   const q = k.useStore((s) => s.logQuery);
   const setQ = k.ui.setLogQuery;
   const KINDS: Readonly<Record<Kind, string>> = {
-    review: t("审核", { $ctx: "Record category: approving, declining, and withdrawing events" }),
-    place: t("地点", { $ctx: "Record category: frequent places" }),
-    trash: t("删除与恢复"),
+    review: t("Reviews", { $ctx: "Record category: approving, declining, and withdrawing events" }),
+    place: t("Places", { $ctx: "Record category: frequent places" }),
+    trash: t("Deletions and Restorations"),
   };
   const text = (x: CurateLog): string =>
     x.kind === "review"
       ? x.ok
-        ? t("通过「{title}」", { title: x.title })
+        ? t("approved “{title}”", { title: x.title })
         : x.off
           ? x.why
-            ? t("撤回「{title}」：{why}", { title: x.title, why: x.why })
-            : t("撤回「{title}」", { title: x.title })
+            ? t("Withdrawn “{title}”: {why}", { title: x.title, why: x.why })
+            : t("Withdraw “{title}”", { title: x.title })
           : x.why
-            ? t("驳回「{title}」：{why}", { title: x.title, why: x.why })
-            : t("驳回「{title}」", { title: x.title })
+            ? t("Declined “{title}”: {why}", { title: x.title, why: x.why })
+            : t("Decline “{title}”", { title: x.title })
       : x.kind === "place"
-        ? t("修改常用地点，现有 {n} 个", { n: x.n })
+        ? t("Changed the usual places ({n} now)", { n: x.n })
         : x.on
-          ? t("删除「{title}」", { title: x.title })
-          : t("恢复「{title}」", { title: x.title });
+          ? t("deleted “{title}”", { title: x.title })
+          : t("restored “{title}”", { title: x.title });
   const needle = q.trim().toLowerCase();
   const found = needle ? log.filter((x) => k.nameOf(x.by).toLowerCase().includes(needle) || text(x).toLowerCase().includes(needle)) : log;
   const kinds = (Object.entries(KINDS) as [Kind, string][])
@@ -147,14 +152,14 @@ export function Log({ k, log }: { readonly k: Kit; readonly log: readonly Curate
     .filter(([, , n]) => n);
   const many = kinds.length > 1;
   const shown = found.filter((x) => !many || f === "all" || x.kind === f);
-  const chips = [["all", t("全部"), found.length] as const, ...kinds];
+  const chips = [["all", t("All"), found.length] as const, ...kinds];
   const today = wall(now, "").key;
   const yesterday = wall(now - DAY, "").key;
   const rows: ReactNode[] = [];
   let lastDay = "";
   for (const x of shown) {
     const w = wall(x.at, "");
-    const d = w.key === today ? t("今天") : w.key === yesterday ? t("昨天") : fmt.date(x.at);
+    const d = w.key === today ? t("Today") : w.key === yesterday ? t("Yesterday") : fmt.date(x.at);
     if (d !== lastDay) {
       rows.push(
         <li key={`d:${w.key}`} className="cu-logday">
@@ -174,7 +179,7 @@ export function Log({ k, log }: { readonly k: Kit; readonly log: readonly Curate
           </span>
         </span>
         {many && f === "all" ? <i className="cu-tag">{KINDS[x.kind]}</i> : null}
-        <span className="cu-ok" role="img" title={t("签名已验证")} aria-label={t("签名已验证")}>
+        <span className="cu-ok" role="img" title={t("Signature verified")} aria-label={t("Signature verified")}>
           <Ico name="check" size={16} />
         </span>
       </li>,
@@ -183,10 +188,10 @@ export function Log({ k, log }: { readonly k: Kit; readonly log: readonly Curate
   return (
     <>
       <Head
-        title={t("记录", { $ctx: "Curation section: records signed with curation authority" })}
-        sub={many || !found.length ? null : t("{n} 条", { n: found.length })}
+        title={t("Records", { $ctx: "Curation section: records signed with curation authority" })}
+        sub={many || !found.length ? null : t("{n, plural, one {# record} other {# records}}", { n: found.length })}
       >
-        {log.length ? <Find t={t} q={q} setQ={setQ} label={t("搜索记录")} /> : null}
+        {log.length ? <Find t={t} q={q} setQ={setQ} label={t("Search records")} /> : null}
       </Head>
       {many ? (
         <div className="cu-chips">
@@ -209,7 +214,7 @@ export function Log({ k, log }: { readonly k: Kit; readonly log: readonly Curate
           <ul className="cu-rows cu-pad cu-log">{rows}</ul>
         </div>
       ) : (
-        <p className="cu-empty">{needle ? t("未找到相关的记录") : t("暂无记录")}</p>
+        <p className="cu-empty">{needle ? t("No matching records") : t("No records yet")}</p>
       )}
     </>
   );

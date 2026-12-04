@@ -38,9 +38,7 @@ function LiveBar({
       named={named}
       picture={null}
       back={
-        backHref
-          ? { label: t("返回"), go: () => (props.up ? props.up(backHref) : go(backHref)) }
-          : { label: t("返回桌面"), go: () => go("/") }
+        backHref ? { label: t("Back"), go: () => (props.up ? props.up(backHref) : go(backHref)) } : { label: t("Home"), go: () => go("/") }
       }
       {...(actions ? { actions } : {})}
     />
@@ -84,14 +82,14 @@ export function LivePage(props: LivePageProps): ReactNode {
     body = (
       <div className={LV}>
         <LiveBar props={props} title={title} backHref={props.backTo("/live")} />
-        <p className="lv-empty">{read ? t("未找到活动") : t("正在查找活动…")}</p>
+        <p className="lv-empty">{read ? t("Couldn’t find the event.") : t("Looking for the event…")}</p>
       </div>
     );
   else if (!e.live)
     body = (
       <div className={LV}>
         <LiveBar props={props} title={title} backHref={props.backTo(`/events/${slug}`)} />
-        <p className="lv-empty">{t("本场活动未开启现场")}</p>
+        <p className="lv-empty">{t("Live isn’t turned on for this event.")}</p>
       </div>
     );
   else body = <All {...props} e={e} room={room} title={title} slug={slug} />;
@@ -138,18 +136,18 @@ function Picker(props: LiveProps & { readonly title: string }): ReactNode {
           list.map((e) => (
             <a key={e.id} className="lv-card" href={`/live/${recordSlug(e.id, e.title, codes)}`}>
               <span className="lv-card-t">
-                <b>{e.title || t("未命名")}</b>
+                <b>{e.title || t("Untitled")}</b>
                 <span>
                   {clockOf(e, e.start)}
                   {e.place ? ` · ${e.place}` : ""}
                 </span>
               </span>
-              {isHost(e, me) ? <span className="lv-tag">{t("发起人")}</span> : null}
+              {isHost(e, me) ? <span className="lv-tag">{t("Hosting")}</span> : null}
               <ChevronRight size={18} aria-hidden="true" />
             </a>
           ))
         ) : (
-          <p className="lv-empty">{settled ? t("当前没有进行中的活动") : t("正在载入…")}</p>
+          <p className="lv-empty">{settled ? t("No events happening now") : t("Loading…")}</p>
         )}
       </div>
     </div>
@@ -164,17 +162,17 @@ function All(props: RoomProps & { readonly title: string; readonly slug: string 
       <LiveBar props={props} title={title} named={false} backHref={props.backTo(`/events/${slug}`)} />
       <header className="lv-bar">
         <span className="lv-tt">
-          <h1 dir="auto">{e.title || t("未命名")}</h1>
-          <span>{t("{m} 人签到 · {n} 人发言或点赞", { n: room.placed.people, m: e.here })}</span>
+          <h1 dir="auto">{e.title || t("Untitled")}</h1>
+          <span>{t("{m} checked in · {n} wrote or liked", { n: room.placed.people, m: e.here })}</span>
         </span>
-        <fieldset className="lv-tabs" aria-label={t("现场")}>
+        <fieldset className="lv-tabs" aria-label={t("Live")}>
           <button type="button" aria-pressed={tab === "flow"} onClick={() => actions.setTab(e.id, "flow")}>
             <MessagesSquare size={16} aria-hidden="true" />
-            {t("想法", { $ctx: "Live tab: timeline of everyone's thoughts at the event" })}
+            {t("Thoughts", { $ctx: "Live tab: timeline of everyone's thoughts at the event" })}
           </button>
           <button type="button" aria-pressed={tab === "views"} onClick={() => actions.setTab(e.id, "views")}>
             <ChartPie size={16} aria-hidden="true" />
-            {t("观点")}
+            {t("Views")}
           </button>
         </fieldset>
       </header>
@@ -200,31 +198,31 @@ function Side(props: RoomProps): ReactNode {
   const { placed, view, flow } = room;
   const top = liked(flow);
   return (
-    <aside className="lv-side" aria-label={t("现场")}>
+    <aside className="lv-side" aria-label={t("Live")}>
       <section className="lv-card2">
-        <h2 className="lv-h">{t("现场")}</h2>
+        <h2 className="lv-h">{t("Live")}</h2>
         <dl className="lv-stats">
           <div>
-            <dt>{t("想法", { $ctx: "Statistic: how many thoughts were written at the event" })}</dt>
+            <dt>{t("Thoughts", { $ctx: "Statistic: how many thoughts were written at the event" })}</dt>
             <dd>{flow.length}</dd>
           </div>
           <div>
-            <dt>{t("参与", { $ctx: "Statistic: how many people wrote or liked at the event" })}</dt>
+            <dt>{t("Taking part", { $ctx: "Statistic: how many people wrote or liked at the event" })}</dt>
             <dd>{placed.people}</dd>
           </div>
           <div>
-            <dt>{t("签到", { $ctx: "Statistic: how many people checked in to the event" })}</dt>
+            <dt>{t("Checked in", { $ctx: "Statistic: how many people checked in to the event" })}</dt>
             <dd>{e.here}</dd>
           </div>
         </dl>
       </section>
       {view && placed.total ? (
         <section className="lv-card2">
-          <h2 className="lv-h">{t("观点")}</h2>
+          <h2 className="lv-h">{t("Views")}</h2>
           <Arc placed={placed} view={view} t={t} />
           <Legend placed={placed} view={view} t={t} />
           <button type="button" className="lv-more" onClick={() => actions.setTab(e.id, "views")}>
-            {t("查看观点")}
+            {t("See Views")}
             <ChevronRight size={16} aria-hidden="true" />
           </button>
         </section>
@@ -238,7 +236,7 @@ function Top({ a, useName, t }: { readonly a: Thought; readonly useName: LivePro
   const name = useWho(a, useName, t);
   return (
     <section className="lv-card2 lv-best">
-      <h2 className="lv-h">{t("最多赞", { $ctx: "Live sidebar: the most liked thought" })}</h2>
+      <h2 className="lv-h">{t("Most liked", { $ctx: "Live sidebar: the most liked thought" })}</h2>
       <blockquote dir="auto">{a.text}</blockquote>
       <p className="lv-best-by">
         <span dir="auto">{name}</span>

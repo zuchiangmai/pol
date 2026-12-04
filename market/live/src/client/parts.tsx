@@ -80,7 +80,7 @@ export const mineOf = (a: Thought, me: string): boolean => a.mine === true || (m
 /** The name `a` is shown under: 匿名 when it came through a blind pass. */
 export function useWho(a: Thought | null, useName: LiveProps["useName"], t: T): string {
   const name = useName(a && !a.anon ? a.by : "");
-  return a?.anon ? t("匿名") : (name ?? "");
+  return a?.anon ? t("Anonymous") : (name ?? "");
 }
 
 export const quoteOf = (shown: ReadonlyMap<string, Thought>, a: Thought): Thought | null | undefined =>
@@ -99,12 +99,12 @@ export function Quote({
   readonly t: T;
 }): ReactNode {
   const name = useWho(of, useName, t);
-  if (!of) return <div className="lv-re gone">{t("回应的想法已不可见")}</div>;
+  if (!of) return <div className="lv-re gone">{t("The thought this replies to is no longer shown")}</div>;
   const body = (
     <>
       <Reply size={14} aria-hidden="true" />
       <span className="lv-re-who" dir="auto">
-        {t("回应 {name}", { name })}
+        {t("Replying to {name}", { name })}
       </span>
       <span className="lv-re-tx" dir="auto">
         {of.text}
@@ -124,13 +124,13 @@ export function Quote({
 export function Tags({ a, mine, t }: { readonly a: Thought; readonly mine: boolean; readonly t: T }): ReactNode {
   return (
     <>
-      {a.own ? null : <span className="lv-chip">{t("发起人", { $ctx: "Tag: this thought was written by the event host" })}</span>}
-      {mine ? <span className="lv-tag">{t("你", { $ctx: "Tag: this is a thought I wrote" })}</span> : null}
+      {a.own ? null : <span className="lv-chip">{t("Host", { $ctx: "Tag: this thought was written by the event host" })}</span>}
+      {mine ? <span className="lv-tag">{t("You", { $ctx: "Tag: this is a thought I wrote" })}</span> : null}
       {a.mark ? (
         <span className="lv-chip lv-mark">
           {a.mark === "off"
-            ? t("无关", { $ctx: "Tag: the host marked this thought as off-topic" })
-            : t("重复", { $ctx: "Tag: the host marked this thought as a duplicate of another" })}
+            ? t("Off-topic", { $ctx: "Tag: the host marked this thought as off-topic" })
+            : t("Repeat", { $ctx: "Tag: the host marked this thought as a duplicate of another" })}
         </span>
       ) : null}
     </>
@@ -153,7 +153,7 @@ export function Like({
 }): ReactNode {
   const liked = a.liked === true || (me !== "" && a.likes.has(me));
   return mineOf(a, me) || still ? (
-    <span className="lv-like st" role="img" aria-label={t("{n} 个赞", { n: a.ups })}>
+    <span className="lv-like st" role="img" aria-label={t("{n, plural, one {# like} other {# likes}}", { n: a.ups })}>
       <ThumbsUp size={17} aria-hidden="true" />
       {a.ups}
     </span>
@@ -162,7 +162,7 @@ export function Like({
       type="button"
       className={`lv-like${liked ? " on" : ""}`}
       aria-pressed={liked}
-      aria-label={t("{n} 个赞", { n: a.ups })}
+      aria-label={t("{n, plural, one {# like} other {# likes}}", { n: a.ups })}
       onClick={onLike(!liked)}
     >
       <ThumbsUp size={17} aria-hidden="true" />
@@ -178,7 +178,7 @@ export function More({ items, t }: { readonly items: readonly MenuItem[]; readon
       tone="warm"
       items={[...items]}
       trigger={
-        <button type="button" className="lv-act lv-more-acts" aria-label={t("标记这条想法")}>
+        <button type="button" className="lv-act lv-more-acts" aria-label={t("Mark this thought")}>
           <Ellipsis size={16} aria-hidden="true" />
         </button>
       }
@@ -207,10 +207,10 @@ export function markingOf(
       !marking || pick
         ? []
         : a.mark
-          ? [{ label: t("取消标记"), onSelect: run(() => unmark(e.id, a.id)) }]
+          ? [{ label: t("Remove mark"), onSelect: run(() => unmark(e.id, a.id)) }]
           : [
-              { label: t("标为无关"), onSelect: run(() => mark(e.id, a.id, "off")) },
-              { label: t("标为重复…"), onSelect: () => actions.setPick(e.id, a.id) },
+              { label: t("Mark as off-topic"), onSelect: run(() => mark(e.id, a.id, "off")) },
+              { label: t("Mark as a repeat…"), onSelect: () => actions.setPick(e.id, a.id) },
             ],
     pickOf: (a) =>
       pick && a.id !== pick
@@ -226,9 +226,9 @@ export function markingOf(
 export function Picking({ onCancel, t }: { readonly onCancel: () => void; readonly t: T }): ReactNode {
   return (
     <div className="lv-picking" role="status">
-      <span>{t("选出它重复的那条想法")}</span>
+      <span>{t("Pick the thought it repeats")}</span>
       <button type="button" className="lv-btn quiet sm" onClick={onCancel}>
-        {t("取消")}
+        {t("Cancel")}
       </button>
     </div>
   );
@@ -313,7 +313,7 @@ export function Slip({
         {same ? (
           <blockquote className="lv-dup" dir="auto">
             <CornerDownRight size={14} aria-hidden="true" />
-            <span className="visually-hidden">{t("与这条重复：")}</span>
+            <span className="visually-hidden">{t("Repeats:")}</span>
             {same.text}
           </blockquote>
         ) : null}
@@ -322,19 +322,19 @@ export function Slip({
           {onDiffer && !mine && !still ? (
             <button type="button" className="lv-act lv-differ" onClick={onDiffer}>
               <MessageSquareReply size={16} aria-hidden="true" />
-              {t("我有不同看法")}
+              {t("I see it differently")}
             </button>
           ) : null}
           {mod ? (
             <button type="button" className="lv-act" onClick={onHide}>
               <EyeOff size={16} aria-hidden="true" />
-              {t("隐藏")}
+              {t("Hide")}
             </button>
           ) : null}
           {onPick ? (
             <button type="button" className="lv-act lv-pick" onClick={onPick}>
               <Link2 size={16} aria-hidden="true" />
-              {t("选为原想法")}
+              {t("Pick as the original")}
             </button>
           ) : null}
           {marks.length ? <More items={marks} t={t} /> : null}
@@ -365,7 +365,11 @@ export function Arc({ placed, view, t }: { readonly placed: Placed; readonly vie
   const gap = blocks.length > 1 ? 0.05 : 0;
   const name = nameOf(view);
   const label = fmt.list(
-    blocks.map((b) => (b.key === UNDECIDED ? t("未定 {n} 人", { n: b.n }) : t("{name} {n} 人", { name: name.get(b.key) || "", n: b.n }))),
+    blocks.map((b) =>
+      b.key === UNDECIDED
+        ? t("Undecided {n, plural, one {# person} other {# people}}", { n: b.n })
+        : t("{name} {n, plural, one {# person} other {# people}}", { name: name.get(b.key) || "", n: b.n }),
+    ),
   );
   let from = Math.PI;
   const bands = blocks.map((b, i) => {
@@ -388,7 +392,7 @@ export function Arc({ placed, view, t }: { readonly placed: Placed; readonly vie
       </svg>
       <span className="lv-arc-n" aria-hidden="true">
         <b>{total}</b>
-        <span>{t("人", { $ctx: "Center of the semicircle chart: how many people took a stance" })}</span>
+        <span>{t("people", { $ctx: "Center of the semicircle chart: how many people took a stance" })}</span>
       </span>
     </div>
   );
@@ -407,10 +411,10 @@ export function Legend({ placed, view, t }: { readonly placed: Placed; readonly 
         <li key={String(b.key)} className={b.key === UNDECIDED ? "u" : slotClass(b.slot)}>
           <i aria-hidden="true" />
           <span dir="auto">
-            {b.key === UNDECIDED ? t("未定", { $ctx: "Legend: people not yet placed in any opinion" }) : name.get(b.key) || ""}
+            {b.key === UNDECIDED ? t("Undecided", { $ctx: "Legend: people not yet placed in any opinion" }) : name.get(b.key) || ""}
           </span>
           {placed.mine !== null && b.key === placed.mine ? (
-            <span className="lv-tag">{t("你", { $ctx: "Tag: I belong to this opinion" })}</span>
+            <span className="lv-tag">{t("You", { $ctx: "Tag: I belong to this opinion" })}</span>
           ) : null}
           <b>{b.n}</b>
         </li>
@@ -435,9 +439,9 @@ export function Off({
   readonly t: T;
 }): ReactNode {
   if (city.id === "" || city.id !== e.polis || !city.resident) return null;
-  const text = t("{city}尚未启用{what}", {
+  const text = t("{city} hasn’t turned on {what}.", {
     city: city.name,
-    what: t("观点归纳", { $ctx: "Feature name: at the event, a large model sums up everyone's thoughts into a few opinions" }),
+    what: t("opinion summaries", { $ctx: "Feature name: at the event, a large model sums up everyone's thoughts into a few opinions" }),
     $note: "city is the city's name; what is the feature's name (design assistant, transcription, badge drawing, …)",
   });
   const href = ai && city.manage ? "/embassy/foundations/keys" : "";
@@ -448,7 +452,7 @@ export function Off({
         <>
           {" "}
           <a className="link" href={href}>
-            {`${t("前往配置", { $ctx: "Link: go to the Embassy to set up the key for this city" })} ›`}
+            {`${t("Set Up", { $ctx: "Link: go to the Embassy to set up the key for this city" })} ›`}
           </a>
         </>
       ) : null}

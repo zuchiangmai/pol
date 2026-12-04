@@ -81,14 +81,20 @@ export function Foot({
       <span className="lv-note-acts">
         <Like a={a} me={me} still={still} onLike={onLike} t={t} />
         {onDiffer && !mine && !still ? (
-          <button type="button" className="lv-act lv-differ" aria-label={t("我有不同看法")} title={t("我有不同看法")} onClick={onDiffer}>
+          <button
+            type="button"
+            className="lv-act lv-differ"
+            aria-label={t("I see it differently")}
+            title={t("I see it differently")}
+            onClick={onDiffer}
+          >
             <MessageSquareReply size={16} aria-hidden="true" />
           </button>
         ) : null}
         {onPick ? (
           <button type="button" className="lv-act lv-pick" onClick={onPick}>
             <Link2 size={16} aria-hidden="true" />
-            {t("选为原想法")}
+            {t("Pick as the original")}
           </button>
         ) : null}
         {items.length ? <More items={items} t={t} /> : null}
@@ -117,7 +123,7 @@ function Answer({
       <div className="lv-answer">
         <span className="lv-answer-by">
           <b dir="auto">{name}</b>
-          <span>{t("回应", { $ctx: "Reply on a note: follows the replier's name" })}</span>
+          <span>{t("replied", { $ctx: "Reply on a note: follows the replier's name" })}</span>
           {lean ? (
             <span className={`lv-vpill ${slotClass(lean.slot)}`} dir="auto">
               <i aria-hidden="true" />

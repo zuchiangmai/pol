@@ -85,8 +85,8 @@ export function Home(props: HomeProps): ReactNode {
         <div className="ev-tabs" role="tablist">
           {(
             [
-              ["cal", t("社区日历", { $ctx: "Label: the city's current event calendar, listed before your events" })],
-              ["mine", t("你的活动", { $ctx: "Label: events you host and events you signed up for" })],
+              ["cal", t("Community Calendar", { $ctx: "Label: the city's current event calendar, listed before your events" })],
+              ["mine", t("Mine", { $ctx: "Label: events you host and events you signed up for" })],
             ] as const
           ).map(([key, n]) => (
             <button
@@ -110,14 +110,14 @@ export function Home(props: HomeProps): ReactNode {
 const hosting = (e: Ev, me: string): boolean => namedHost(e, me);
 const TAGS_SHOWN = 10;
 const joined = (e: Ev, me: string): boolean => e.people.has(me);
-const MINE = (t: T): Readonly<Record<string, string>> => ({ ...STATUS(t), going: t("已通过") });
+const MINE = (t: T): Readonly<Record<string, string>> => ({ ...STATUS(t), going: t("Approved") });
 const HOSTED = (t: T): [string, string][] => [
   ["wait", REVIEW(t).wait ?? ""],
   ["on", LISTED(t)],
   ["no", REVIEW(t).no ?? ""],
   ["off", REVIEW(t).off ?? ""],
-  ["cancelled", t("已取消")],
-  ["ended", t("已结束")],
+  ["cancelled", t("Canceled")],
+  ["ended", t("Ended")],
 ];
 const GOING = (t: T): [string, string][] => ["pending", "going", "rejected", "checked"].map((key) => [key, MINE(t)[key] ?? ""]);
 const stateOf = (t: T, e: Ev, me: string, now: number): string =>
@@ -144,7 +144,10 @@ function Due({ k, list }: { readonly k: Kit; readonly list: readonly SignupDuty[
   const m = list.reduce((s, x) => s + x.n, 0);
   const to = (e: Ev): string => `/events/${evSlug(k, e)}/manage/guests/pending`;
   if (list.length === 1) {
-    const text = t("「{title}」有 {m} 人等你审批", { title: first.e.title || t("未命名"), m });
+    const text = t("{m, plural, one {# person is} other {# people are}} waiting for your approval in “{title}”", {
+      title: first.e.title || t("Untitled"),
+      m,
+    });
     return (
       <a className="ev-due" href={to(first.e)}>
         <b>{text}</b>
@@ -152,7 +155,7 @@ function Due({ k, list }: { readonly k: Kit; readonly list: readonly SignupDuty[
       </a>
     );
   }
-  const text = t("{n} 场活动有 {m} 人等你审批", { n: list.length, m });
+  const text = t("{m, plural, one {# person is} other {# people are}} waiting for your approval in {n} events", { n: list.length, m });
   return (
     <section className="ev-due" aria-label={text}>
       <b>{text}</b>
@@ -160,7 +163,7 @@ function Due({ k, list }: { readonly k: Kit; readonly list: readonly SignupDuty[
         {list.map(({ e, n }) => (
           <li key={e.id}>
             <a href={to(e)}>
-              <span>{e.title || t("未命名")}</span>
+              <span>{e.title || t("Untitled")}</span>
               <Count n={n} due />
             </a>
           </li>
@@ -175,8 +178,8 @@ function When({ t, past, set }: { readonly t: T; readonly past: boolean; readonl
     <div className="ev-seg">
       {(
         [
-          ["up", t("即将")],
-          ["past", t("往期", { $ctx: "Toggle: events that have ended" })],
+          ["up", t("Upcoming")],
+          ["past", t("Past", { $ctx: "Toggle: events that have ended" })],
         ] as const
       ).map(([key, n]) => (
         <button
@@ -197,7 +200,13 @@ function Find({ t, q, setQ }: { readonly t: T; readonly q: string; readonly setQ
   return (
     <div className="ev-find">
       <Search aria-hidden />
-      <Input type="search" value={q} placeholder={t("搜索活动")} aria-label={t("搜索活动")} onChange={(x) => setQ(x.target.value)} />
+      <Input
+        type="search"
+        value={q}
+        placeholder={t("Search events")}
+        aria-label={t("Search events")}
+        onChange={(x) => setQ(x.target.value)}
+      />
     </div>
   );
 }
@@ -217,7 +226,7 @@ function More({ t, left, more }: { readonly t: T; readonly left: number; readonl
   if (left <= 0) return null;
   return (
     <div className="ev-shown">
-      <Button onClick={more}>{t("再显示 {n} 场", { n: Math.min(PAGE, left) })}</Button>
+      <Button onClick={more}>{t("Show {n} More", { n: Math.min(PAGE, left) })}</Button>
     </div>
   );
 }
@@ -227,9 +236,9 @@ function Mine(props: ListProps): ReactNode {
   const { t, me, pref, world } = k;
   const past = pref.when === "past";
   const chips = [
-    ["all", t("全部")],
-    ["mine", t("发起的")],
-    ["going", t("报名的", { $ctx: "Filter: events you signed up for" })],
+    ["all", t("All")],
+    ["mine", t("Hosting")],
+    ["going", t("Signed Up", { $ctx: "Filter: events you signed up for" })],
   ] as const;
   const f = chips.some(([key]) => key === pref.f) ? (pref.f ?? "all") : "all";
   const q = k.ui.mineQuery;
@@ -268,7 +277,7 @@ function Mine(props: ListProps): ReactNode {
         <select
           className={`ev-f${f === "all" ? "" : " on"}`}
           value={f}
-          aria-label={t("筛选活动")}
+          aria-label={t("Filter Events")}
           onChange={(x) => setPref("f", x.target.value)}
         >
           {chips.map(([key, name]) => (
@@ -279,8 +288,8 @@ function Mine(props: ListProps): ReactNode {
         </select>
       </div>
       {all.length ? (
-        <fieldset className="ev-bar ev-chips ev-st" aria-label={t("按状态筛选")}>
-          {[["", t("全部")] as [string, string], ...states].map(([key, name]) => (
+        <fieldset className="ev-bar ev-chips ev-st" aria-label={t("Filter by status")}>
+          {[["", t("All")] as [string, string], ...states].map(([key, name]) => (
             <button
               key={key}
               type="button"
@@ -298,7 +307,7 @@ function Mine(props: ListProps): ReactNode {
       {old.length ? <Timeline k={k} items={old.slice(0, shown.old)} tz={tz} now={now} card={card} months /> : null}
       <More t={t} left={old.length - shown.old} more={() => setShown({ ...shown, old: shown.old + PAGE })} />
       {up.length || old.length ? null : (
-        <p className="empty">{finding || sk ? t("未找到相关的活动") : past ? t("暂无往期活动") : t("暂无即将举行的活动")}</p>
+        <p className="empty">{finding || sk ? t("No matching events") : past ? t("No past events") : t("No upcoming events")}</p>
       )}
       {peekOf(
         props,
@@ -309,11 +318,11 @@ function Mine(props: ListProps): ReactNode {
 }
 
 const decisionText = (t: T, d: { readonly ok: boolean; readonly why: string }): string =>
-  d.ok ? t("已通过") : d.why ? t("未通过：{why}", { why: d.why }) : (STATUS(t).rejected ?? "");
+  d.ok ? t("Approved") : d.why ? t("Not approved: {why}", { why: d.why }) : (STATUS(t).rejected ?? "");
 
 function Reviews({ k, items }: { readonly k: Kit; readonly items: readonly { readonly e: Ev; readonly join: boolean }[] }): ReactNode {
   const { t } = k;
-  const head = t("审核结果", { $ctx: "Home top bar: the city has reviewed an event you host and you have not seen the result" });
+  const head = t("Review Results", { $ctx: "Home top bar: the city has reviewed an event you host and you have not seen the result" });
   return (
     <section className="ev-notes" aria-label={head}>
       <h2>{head}</h2>
@@ -327,8 +336,8 @@ function Reviews({ k, items }: { readonly k: Kit; readonly items: readonly { rea
             ? LISTED(t)
             : e.why
               ? r === "off"
-                ? t("已撤回：{why}", { why: e.why })
-                : t("已驳回：{why}", { why: e.why })
+                ? t("Removed: {why}", { why: e.why })
+                : t("Declined: {why}", { why: e.why })
               : REVIEW(t)[r];
         return (
           <a
@@ -339,7 +348,7 @@ function Reviews({ k, items }: { readonly k: Kit; readonly items: readonly { rea
           >
             <Poster k={k} e={e} kind="thumb" cover={coverOf(e)} />
             <span className="ev-note-b">
-              <strong>{e.title || t("未命名")}</strong>
+              <strong>{e.title || t("Untitled")}</strong>
               <span className={`ev-note-r${ok ? " ok" : " bad"}`}>{said}</span>
             </span>
           </a>
@@ -383,8 +392,8 @@ function Calendar(props: ListProps): ReactNode {
   const upShown = up.slice(0, shown.up);
   const card = (e: Ev, date = false): ReactNode => <Card key={e.id} {...props} e={e} cal zone={zone} compact={compact} date={date} />;
   const GROUPS: [string, string][] = [
-    ["today", t("今天")],
-    ["week", t("这周", { $ctx: "Calendar group: events from today within this week" })],
+    ["today", t("Today")],
+    ["week", t("This Week", { $ctx: "Calendar group: events from today within this week" })],
   ];
   const out: ReactNode[] = [];
   for (const [key, n] of GROUPS) {
@@ -411,15 +420,15 @@ function Calendar(props: ListProps): ReactNode {
     out.push(card(e, true));
   }
   const VIEWS: [string, string][] = [
-    ["list", t("列表", { $ctx: "Toggle: one card per event in the calendar, with a cover" })],
-    ["compact", t("紧凑", { $ctx: "Toggle: one row per event in the calendar, no cover" })],
+    ["list", t("List", { $ctx: "Toggle: one card per event in the calendar, with a cover" })],
+    ["compact", t("Compact", { $ctx: "Toggle: one row per event in the calendar, no cover" })],
   ];
   return (
     <>
       <header className="ev-calh">
         <div className="ev-calh-top">{c ? <h2>{c.name}</h2> : null}</div>
         {offsetText(ianaOf(zone), now) === offsetText(ianaOf(tz), now) ? null : (
-          <p className="ev-calh-z">{t("时间按 {zone} 显示", { zone: offsetText(ianaOf(zone), now) })}</p>
+          <p className="ev-calh-z">{t("Times shown in {zone}", { zone: offsetText(ianaOf(zone), now) })}</p>
         )}
       </header>
       <Find t={t} q={q} setQ={setQ} />
@@ -440,15 +449,15 @@ function Calendar(props: ListProps): ReactNode {
         </div>
       </div>
       {opts.length ? (
-        <fieldset className="ev-bar ev-chips" aria-label={t("按标签筛选")}>
+        <fieldset className="ev-bar ev-chips" aria-label={t("Filter by tag")}>
           {["", ...chips].map((x) => (
             <button key={x} type="button" className={`chip${on === x ? " on" : ""}`} aria-pressed={on === x} onClick={() => setTag(x)}>
-              {x || t("全部")}
+              {x || t("All")}
             </button>
           ))}
           {more || opts.length <= TAGS_SHOWN ? null : (
             <button type="button" className="chip" aria-expanded={false} onClick={() => setMore(true)}>
-              {t("更多", { $ctx: "Button: show the remaining tabs" })}
+              {t("More", { $ctx: "Button: show the remaining tabs" })}
             </button>
           )}
         </fieldset>
@@ -458,7 +467,7 @@ function Calendar(props: ListProps): ReactNode {
       {old.length ? <Timeline k={k} items={old.slice(0, shown.old)} tz={zone} now={now} card={card} months compact={compact} /> : null}
       <More t={t} left={old.length - shown.old} more={() => setShown({ ...shown, old: shown.old + PAGE })} />
       {out.length || old.length ? null : (
-        <p className="empty">{finding ? t("未找到相关的活动") : past ? t("暂无往期活动") : t("暂无即将举行的活动")}</p>
+        <p className="empty">{finding ? t("No matching events") : past ? t("No past events") : t("No upcoming events")}</p>
       )}
       {peekOf(
         props,
@@ -507,20 +516,20 @@ function Card({
       ? ""
       : [
           e.approve
-            ? t("需审批", { $ctx: "Calendar card: signing up needs the host's approval" })
-            : t("直接报名", { $ctx: "Calendar card: signing up counts right away, no approval needed" }),
-          ...(e.plan != null ? [t("计划 {n} 人", { n: e.plan })] : []),
+            ? t("Approval needed", { $ctx: "Calendar card: signing up needs the host's approval" })
+            : t("Open sign-up", { $ctx: "Calendar card: signing up counts right away, no approval needed" }),
+          ...(e.plan != null ? [t("{n} planned", { n: e.plan })] : []),
         ].join(" · ");
   const tags = [
     e.pending && <Unsent key="u" pending />,
     fresh && (
       <span key="n" className="ev-tag new">
-        {t("新", { $ctx: "Small badge: the city reviewed this event and you have not seen the result" })}
+        {t("New", { $ctx: "Small badge: the city reviewed this event and you have not seen the result" })}
       </span>
     ),
     p === "live" && (
       <span key="l" className="ev-tag live">
-        {t("进行中")}
+        {t("Happening now")}
       </span>
     ),
     sk && (
@@ -530,7 +539,7 @@ function Card({
     ),
     !host && p === "cancelled" && (
       <span key="c" className="ev-tag dim">
-        {t("已取消")}
+        {t("Canceled")}
       </span>
     ),
     !cal && !host && status && r === "off" && (
@@ -545,7 +554,7 @@ function Card({
     ),
     pending > 0 && (
       <span key="p" className="ev-tag wait">
-        {t("待审批")} <Count n={pending} due />
+        {t("Pending approval")} <Count n={pending} due />
       </span>
     ),
   ].filter(Boolean);
@@ -555,21 +564,24 @@ function Card({
       ? null
       : host
         ? [
-            [`${go}/manage`, t("管理", { $ctx: "Link: go to this event's management page" })],
+            [`${go}/manage`, t("Manage", { $ctx: "Link: go to this event's management page" })],
             ...(p === "cancelled" || rejected(e) || e.checkin !== "host"
               ? []
               : [
-                  [`${go}/checkin`, t("签到", { $ctx: "Link: go to this event's check-in page (host scans tickets)" })] as [string, string],
+                  [`${go}/checkin`, t("Check-In", { $ctx: "Link: go to this event's check-in page (host scans tickets)" })] as [
+                    string,
+                    string,
+                  ],
                 ]),
-            [`/events/new/copy/${slug}`, t("复制活动")],
+            [`/events/new/copy/${slug}`, t("Copy Event")],
           ]
         : ticket
-          ? [[`${go}/ticket`, t("门票", { $ctx: "Link: view your own ticket (QR code) for this event" })]]
+          ? [[`${go}/ticket`, t("Ticket", { $ctx: "Link: view your own ticket (QR code) for this event" })]]
           : null;
   const time = (date ? `${dayLabel(w)} ${clock(w)}` : clock(w)) + suffix;
   const hosts = e.hosts.length ? e.hosts : [e.host];
   const faces = e.src ? facesOf(e) : [];
-  const by = t("{name} 发起", { name: fmt.list(e.src ? faces.map((f) => faceName(k, f)) : hosts.map((h) => k.nameOf(h))) });
+  const by = t("Hosted by {name}", { name: fmt.list(e.src ? faces.map((f) => faceName(k, f)) : hosts.map((h) => k.nameOf(h))) });
   const nh = unheld(e, k.closed);
   const cls = `ev-card${compact ? " compact" : ""}${p === "cancelled" ? " off" : ""}${nh ? " unheld" : ""}${e.id === looking ? " on" : ""}`;
   if (compact)
@@ -577,7 +589,7 @@ function Card({
       <div className="ev-item">
         <a className={cls} href={go} onClick={open(slug)}>
           <span className="ev-card-t">{time}</span>
-          <strong>{e.title || t("未命名")}</strong>
+          <strong>{e.title || t("Untitled")}</strong>
           <span className="ev-card-m">{by}</span>
           {e.place ? (
             <span className="ev-card-m">
@@ -595,7 +607,7 @@ function Card({
       <a className={cls} href={go} onClick={open(slug)}>
         <span className="ev-card-b">
           <span className="ev-card-t">{time}</span>
-          <strong>{e.title || t("未命名")}</strong>
+          <strong>{e.title || t("Untitled")}</strong>
           <span className="ev-card-m ev-card-hosts">
             {e.src ? faces.map((f) => <FaceIcon key={faceKey(f)} f={f} size={18} />) : hosts.map((h) => <Mark key={h} who={h} size={18} />)}
             {by}
@@ -611,7 +623,7 @@ function Card({
           {tags.length ? <span className="ev-tags">{tags}</span> : null}
           {why ? (
             <span className="ev-card-m ev-why" title={e.why}>
-              {why === "off" ? t("撤回原因：{why}", { why: e.why }) : t("驳回原因：{why}", { why: e.why })}
+              {why === "off" ? t("Reason for removal: {why}", { why: e.why }) : t("Reason for declining: {why}", { why: e.why })}
             </span>
           ) : null}
           {said ? (
@@ -666,7 +678,7 @@ function Timeline({
         </h3>,
       );
     if (w.key !== last) {
-      const rel = w.key === today ? t("今天") : w.key === tomorrow ? t("明天") : "";
+      const rel = w.key === today ? t("Today") : w.key === tomorrow ? t("Tomorrow") : "";
       out.push(
         <div key={`d${w.key}`} className={`ev-day${w.key === today ? " now" : ""}`}>
           <b>{rel || mdLabel(w)}</b>

@@ -21,11 +21,11 @@ export function HostList({ k, e, run }: Props): ReactNode {
   return (
     <section className="ev-hosts">
       <div className="ev-hosts-head">
-        <h3 className="ev-panel-h">{t("发起人")}</h3>
+        <h3 className="ev-panel-h">{t("Hosts")}</h3>
         {canEdit ? (
           <Button variant="ghost" onClick={() => setAdding(true)}>
             <UserPlus aria-hidden />
-            {t("添加发起人")}
+            {t("Add Host")}
           </Button>
         ) : null}
       </div>
@@ -51,10 +51,10 @@ export function HostList({ k, e, run }: Props): ReactNode {
               {removable ? (
                 <Button
                   variant="ghost"
-                  aria-label={t("移除 {name}", { name: k.nameOf(who) })}
+                  aria-label={t("Remove {name}", { name: k.nameOf(who) })}
                   onClick={set(hosts.filter((x) => x !== who))}
                 >
-                  {t("移除", { $ctx: "Button: stop this person from hosting this event" })}
+                  {t("Remove", { $ctx: "Button: stop this person from hosting this event" })}
                 </Button>
               ) : null}
             </li>
@@ -62,7 +62,7 @@ export function HostList({ k, e, run }: Props): ReactNode {
         })}
       </ul>
       {canEdit ? (
-        <Sheet tone="warm" open={adding} onOpenChange={setAdding} title={t("添加发起人")} closeLabel={t("关闭")} className="ev-sheet">
+        <Sheet tone="warm" open={adding} onOpenChange={setAdding} title={t("Add Host")} closeLabel={t("Close")} className="ev-sheet">
           <AddHosts k={k} e={e} add={(who) => set([...hosts, who])} done={() => setAdding(false)} />
         </Sheet>
       ) : null}
@@ -102,8 +102,8 @@ function AddHosts({
         className="ev-sheet-in"
         type="search"
         value={q}
-        placeholder={t("搜索姓名、@handle，或输入名字回车")}
-        aria-label={t("搜索名字或账号")}
+        placeholder={t("Search by name or @handle, or enter a name")}
+        aria-label={t("Search by name or account")}
         autoComplete="off"
         onChange={(x) => setQ(x.target.value)}
         onKeyDown={(ev) => {
@@ -127,8 +127,8 @@ function AddHosts({
                   <span className="ev-id">{who.slice(0, SHORT_ID)}</span>
                 ) : null}
               </span>
-              <Button variant="primary" aria-label={t("添加 {name}", { name: k.nameOf(who) })} onClick={add(who)}>
-                {t("添加", { $ctx: "Button: add this person as a host of this event" })}
+              <Button variant="primary" aria-label={t("Add {name}", { name: k.nameOf(who) })} onClick={add(who)}>
+                {t("Add", { $ctx: "Button: add this person as a host of this event" })}
               </Button>
             </li>
           );
@@ -137,27 +137,27 @@ function AddHosts({
           <li>
             <span className="ev-crew-who">
               <Mark who={customCandidate} size={24} />
-              {t("添加「{name}」", { name: customCandidate })}
+              {t("Add “{name}”", { name: customCandidate })}
             </span>
             <Button variant="secondary" onClick={addCustom}>
-              {t("添加", { $ctx: "Button: add this person as a host of this event" })}
+              {t("Add", { $ctx: "Button: add this person as a host of this event" })}
             </Button>
           </li>
         ) : null}
         {!people.length && !canAddCustom ? (
           <li>
-            <span className="ev-sheet-meta">{want ? t("未找到") : t("暂无可选的人")}</span>
+            <span className="ev-sheet-meta">{want ? t("No results") : t("No one to choose")}</span>
           </li>
         ) : null}
         {more ? (
           <li className="ev-more">
-            <span className="ev-sheet-meta">{t("继续输入名字查找更多")}</span>
+            <span className="ev-sheet-meta">{t("Keep typing a name to find more.")}</span>
           </li>
         ) : null}
       </ul>
       <div className="ev-sheet-acts">
         <Button variant="ghost" onClick={done}>
-          {t("完成")}
+          {t("Done")}
         </Button>
       </div>
     </>

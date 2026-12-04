@@ -32,44 +32,44 @@ export function CurateBanner({ useCurate, useCity, sub, surface, phase, from, re
     setBusy(true);
     try {
       const out = await reviewEvent({ key, decision: "approve" });
-      if (out.ok) toast(t("已通过"));
+      if (out.ok) toast(t("Approved"));
       else toast(t(out.error.messageKey), true);
     } catch {
-      toast(t("没有保存，请再试一次"), true);
+      toast(t("Not saved. Please try again."), true);
     } finally {
       setBusy(false);
     }
   };
   return (
     <div className="cu-ban" data-review={e.review} data-compact={surface === "drawer" ? "" : undefined}>
-      <span className="cu-ban-k">{t("活动审核")}</span>
-      <b className="cu-ban-v">{e.review === "wait" ? t("待策展审核") : e.review === "no" ? t("已驳回") : t("已通过")}</b>
+      <span className="cu-ban-k">{t("Event review")}</span>
+      <b className="cu-ban-v">{e.review === "wait" ? t("Awaiting review") : e.review === "no" ? t("Declined") : t("Approved")}</b>
       <Unsent pending={sending && e.reviewBy === me} />
       {e.review === "no" && e.why ? <span className="cu-ban-why">{e.why}</span> : null}
       <span className="cu-ban-acts">
         {acts ? (
           <>
             <button type="button" className="btn sm" disabled={busy} onClick={() => setDeclining(true)}>
-              {t("驳回", { $ctx: "Button: keep this event out of the city calendar" })}
+              {t("Decline", { $ctx: "Button: keep this event out of the city calendar" })}
             </button>
             <button type="button" className="btn sm primary" disabled={busy} onClick={() => void approve()}>
-              {t("通过", { $ctx: "Button: let this event into the city calendar" })}
+              {t("Approve", { $ctx: "Button: let this event into the city calendar" })}
             </button>
           </>
         ) : null}
         {href ? (
           <a className="btn sm cu-ban-open" href={href}>
-            {t("在策展中打开")}
+            {t("Open in Curate")}
           </a>
         ) : null}
       </span>
       {declining ? (
         <ReasonSheet
-          title={t("驳回这场活动")}
-          label={t("驳回理由")}
-          placeholder={t("简短说明原因")}
-          submitLabel={t("确认驳回")}
-          closeLabel={t("关闭")}
+          title={t("Decline this event")}
+          label={t("Reason for declining")}
+          placeholder={t("Briefly say why")}
+          submitLabel={t("Decline")}
+          closeLabel={t("Close")}
           maxLength={WHY_MAX}
           className="cu-sheet"
           onClose={() => setDeclining(false)}
@@ -78,9 +78,9 @@ export function CurateBanner({ useCurate, useCity, sub, surface, phase, from, re
               const out = await reviewEvent({ key, decision: "decline", reason });
               if (!out.ok) return t(out.error.messageKey);
             } catch {
-              return t("没有保存，请再试一次");
+              return t("Not saved. Please try again.");
             }
-            toast(t("已驳回"));
+            toast(t("Declined"));
             return "";
           }}
         />
@@ -96,7 +96,7 @@ export function CurateDuty({ useCurate, t }: DutyProps): ReactNode {
   if (count === 0 || target === "") return null;
   return (
     <a className="cu-duty" href={target}>
-      <b>{t("{n} 场活动待审核", { n: count })}</b>
+      <b>{t("{n, plural, one {# event} other {# events}} to review", { n: count })}</b>
     </a>
   );
 }
@@ -116,11 +116,11 @@ export function TodayRow({ useCurate, useClock, sub, t }: FillProps): ReactNode 
         {FRAME}
       </span>
       <span className="grow">
-        <b>{t("{n} 场活动待审核", { n: list.length })}</b>
-        {next ? <span className="m">{t("最近一场 {date}", { date: fmt.date(next) })}</span> : null}
+        <b>{t("{n, plural, one {# event} other {# events}} to review", { n: list.length })}</b>
+        {next ? <span className="m">{t("Next event: {date}", { date: fmt.date(next) })}</span> : null}
       </span>
       <a className="cu-b sm primary" href="/curate/inbox">
-        {t("前往策展", { $ctx: "Button: go to the curation app to review waiting events" })}
+        {t("Open Curation", { $ctx: "Button: go to the curation app to review waiting events" })}
       </a>
     </div>
   );

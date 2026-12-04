@@ -115,10 +115,10 @@ const withLive = (on: readonly CapabilityId[], live: boolean | undefined): reado
   live === undefined ? on : live ? (on.includes("live") ? on : [...on, "live"]) : on.filter((id) => id !== "live");
 
 function capabilityIds(given: unknown): readonly CapabilityId[] {
-  if (!Array.isArray(given)) throw new Error("这个能力不在本场可选范围内");
+  if (!Array.isArray(given)) throw new Error("This feature isn’t available for this event.");
   const on: CapabilityId[] = [];
   for (const id of given) {
-    if (typeof id !== "string" || !isCapabilityId(id)) throw new Error("这个能力不在本场可选范围内");
+    if (typeof id !== "string" || !isCapabilityId(id)) throw new Error("This feature isn’t available for this event.");
     if (!on.includes(id)) on.push(id);
   }
   return on;
@@ -134,8 +134,12 @@ const DRAFT_KEY = /^[\w:~.-]{1,200}$/;
 const DEFAULT_PREF: Readonly<Record<string, string>> = { when: "up", view: "list", f: "all" };
 const SOLA = "Social Layer";
 const GEO_LANGS = new Set(["en", "de", "fr"]);
-const ARCHIVED = "这场活动来自旧版，发起人还没有升级，暂时不能在这里报名或管理。";
-const NOT_RUN = { link: "本城尚未启用链接卡片", geo: "本城尚未启用地点提示", sola: "本城尚未启用 Social Layer" } as const;
+const ARCHIVED = "This event is from the old version and its host hasn’t upgraded it yet, so you can’t sign up or manage it here for now.";
+const NOT_RUN = {
+  link: "Link cards aren’t turned on in this city.",
+  geo: "Place suggestions aren’t turned on in this city.",
+  sola: "Social Layer isn’t turned on in this city.",
+} as const;
 
 function phase(e: Ev, now: number): "cancelled" | "ended" | "past" | "live" | "due" | "upcoming" {
   if (e.state === "cancelled" || e.state === "ended") return e.state;
@@ -225,14 +229,14 @@ function resolveSpace(body: EventBody, fields: EvFields, base: EventBody | undef
 export function bodyFor(fields: EvFields, base: EventBody | undefined, now: number, file?: FileRef): EventBody {
   const start = fields.start ?? base?.start ?? now;
   const title = clip((fields.title ?? base?.title ?? "").trim(), TITLE_MAX);
-  if (title === "") throw new Error("请先填写活动名称");
+  if (title === "") throw new Error("Enter an event name first.");
   const end =
     fields.end === undefined
       ? base?.end !== undefined && base.end > start
         ? base.end
         : start + DEFAULT_SPACE_HOLD_MS
       : (fields.end ?? start + DEFAULT_SPACE_HOLD_MS);
-  if (!(end > start)) throw new Error("结束时间须晚于开始时间");
+  if (!(end > start)) throw new Error("Choose an end time after the start time.");
   const out: { -readonly [K in keyof EventBody]: EventBody[K] } = {
     ...(base ?? {}),
     title,
@@ -355,12 +359,12 @@ function takenBody(x: Record<string, unknown>, group: string, now: number): Even
 }
 
 const TICKET_WHY: Readonly<Record<Exclude<TicketWhy, "">, string>> = {
-  bad: "这不是门票，或者门票被改过",
-  city: "这是别场活动的门票",
-  event: "这是别场活动的门票",
-  who: "门票与出示的人不符",
-  old: "门票已过期，可能是截图。请对方打开门票现场出示；仍然无效时请对方校准手机时间",
-  early: "对方手机的时间比本机快，请对方校准手机时间后再出示",
+  bad: "This isn’t a ticket, or the ticket has been altered.",
+  city: "This ticket is for a different event.",
+  event: "This ticket is for a different event.",
+  who: "The ticket doesn’t match the person showing it.",
+  old: "The ticket has expired. It may be a screenshot. Ask them to open their ticket and show it live. If it still doesn’t work, ask them to set the correct time on their phone.",
+  early: "Their phone’s clock is ahead of this device. Ask them to set the correct time, then show the ticket again.",
 };
 
 const ticketRefused = (why: Exclude<TicketWhy, "">): Error =>
@@ -436,15 +440,16 @@ function keptWorld(was: ReadonlyMap<string, Ev>, next: ReadonlyMap<string, Ev>):
 
 const NOTHING_SEEN: SeenMarks = { since: 0, ids: {} };
 
-const FORBIDDEN = refused("forbidden", "仅发起人可执行此操作");
-const NOT_FOUND = refused("not_found", "未找到活动");
+const FORBIDDEN = refused("forbidden", "Only hosts can do this.");
+const NOT_FOUND = refused("not_found", "Event not found");
 
 const WHO_MAX = 512;
 const whoOk = (who: unknown): who is string =>
   typeof who === "string" && who !== "" && who.length <= WHO_MAX && who.trim() === who && !hasControls(who);
 const failed = (who: string, error: ActionError): BatchPersonResult => ({ who, status: "failed", error });
 const done = (who: string): BatchPersonResult => ({ who, status: "ok" });
-const notOnList = (who: string): BatchPersonResult => failed(who, { code: "not_found", retryable: false, messageKey: "这个人不在名单上" });
+const notOnList = (who: string): BatchPersonResult =>
+  failed(who, { code: "not_found", retryable: false, messageKey: "This person isn’t on the list." });
 const conflict = (who: string, messageKey: string): BatchPersonResult => failed(who, { code: "conflict", retryable: false, messageKey });
 const distinct = (whos: readonly unknown[]): unknown[] => [...new Set(whos)];
 const named = (who: unknown): string => (typeof who === "string" ? who : typeof who);
@@ -461,21 +466,21 @@ const isCheckinMode = (v: unknown): v is CheckinMode => v === "off" || v === "se
 const badRule = (field: string, messageKey: string): ActionError<"invalid"> => ({ code: "invalid", field, retryable: false, messageKey });
 
 function readRules(patch: unknown): Rules | ActionError<"invalid"> {
-  if (typeof patch !== "object" || patch === null || Array.isArray(patch)) return badRule("patch", "这项不能在规则里修改");
+  if (typeof patch !== "object" || patch === null || Array.isArray(patch)) return badRule("patch", "This can’t be changed in the rules.");
   const out: Rules = {};
   for (const [field, value] of Object.entries(patch)) {
     if (value === undefined) continue;
     if (field === "approve" || field === "live") {
-      if (typeof value !== "boolean") return badRule(field, "请选择开启或关闭");
+      if (typeof value !== "boolean") return badRule(field, "Choose on or off.");
       out[field] = value;
     } else if (field === "plan") {
       if (value !== null && !(typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= PLAN_MAX))
-        return badRule(field, "计划人数须为 1 到 999999 之间的整数");
+        return badRule(field, "The planned number must be a whole number from 1 to 999999.");
       out.plan = value;
     } else if (field === "checkin") {
-      if (!isCheckinMode(value)) return badRule(field, "请选择签到方式");
+      if (!isCheckinMode(value)) return badRule(field, "Choose a check-in method.");
       out.checkin = value;
-    } else return badRule(field, "这项不能在规则里修改");
+    } else return badRule(field, "This can’t be changed in the rules.");
   }
   return out;
 }
@@ -542,7 +547,7 @@ export function eventsBundleOf(ctx: Ctx): {
       const d = decisionMark(e, who);
       if (d && d.at >= s.joinSeen.since && s.joinSeen.ids[e.id] !== d.mark) unread = true;
     }
-    return { waiting, ...(waiting > 0 ? { label: "{n} 人待审批" } : {}), unread };
+    return { waiting, ...(waiting > 0 ? { label: "{n, plural, one {# sign-up pending} other {# sign-ups pending}}" } : {}), unread };
   };
 
   const localReady = Promise.resolve()
@@ -691,7 +696,7 @@ export function eventsBundleOf(ctx: Ctx): {
 
   const fresh = (e: Ev): Ev => {
     const x = read?.world.get(e.id);
-    if (!x) throw new Error("未找到活动");
+    if (!x) throw new Error("Event not found");
     return x;
   };
   const open = (e: Ev): Ev => {
@@ -701,7 +706,7 @@ export function eventsBundleOf(ctx: Ctx): {
   };
   const mustHost = (e: Ev): Ev => {
     const x = open(e);
-    if (!isHost(x)) throw new Error("仅发起人可执行此操作");
+    if (!isHost(x)) throw new Error("Only hosts can do this.");
     return x;
   };
   const mayHost = (x: Ev): boolean => {
@@ -723,13 +728,13 @@ export function eventsBundleOf(ctx: Ctx): {
     one: (x: Ev, who: string) => Promise<BatchPersonResult>,
   ): Promise<BatchGuestsOutcome> => {
     if (!Array.isArray(whos)) return { items: [] };
-    if (!eventKeyOk(key)) return everyone(whos, { code: "invalid", field: "key", retryable: false, messageKey: "未找到活动" });
+    if (!eventKeyOk(key)) return everyone(whos, { code: "invalid", field: "key", retryable: false, messageKey: "Event not found" });
     const x = await hostOf(key);
     if ("ok" in x) return x.ok ? { items: [] } : everyone(whos, x.error);
     const items: BatchPersonResult[] = [];
     for (const who of distinct(whos)) {
       if (!whoOk(who)) {
-        items.push(failed(named(who), { code: "invalid", field: "whos", retryable: false, messageKey: "这个身份号无效" }));
+        items.push(failed(named(who), { code: "invalid", field: "whos", retryable: false, messageKey: "This ID isn’t valid." }));
         continue;
       }
       try {
@@ -744,7 +749,7 @@ export function eventsBundleOf(ctx: Ctx): {
   const writeRules = async (x: Ev, fields: EvFields): Promise<void> => {
     if (Object.keys(fields).length === 0) return;
     const base = read?.bodies.get(x.id);
-    if (!base) throw new Error("未找到活动");
+    if (!base) throw new Error("Event not found");
     await write(x, bodyFor(fields, base, now()));
   };
   const writeCapability = (x: Pick<Ev, "id" | "polis">, capability: CapabilityId, enabled: boolean): Promise<void> =>
@@ -765,7 +770,7 @@ export function eventsBundleOf(ctx: Ctx): {
     const type = offered.get(id);
     if (type === undefined) return undefined;
     const bytes = await ctx.files.read(id);
-    if (!bytes) throw new Error("暂时无法读取这张图片，请稍后重试");
+    if (!bytes) throw new Error("Can’t read this image right now. Try again later.");
     const kept = await ctx.files.put(bytes, type);
     const refFile: FileRef = kept.ref;
     files.set(kept.cid, refFile);
@@ -789,7 +794,7 @@ export function eventsBundleOf(ctx: Ctx): {
       tz: rawZone,
       ...(hit.ref === "" ? {} : { ref: hit.ref }),
     };
-    throw Object.assign(refusal("该时段已被占用（{time}）", { time }), { conflict });
+    throw Object.assign(refusal("This time is already taken ({time}).", { time }), { conflict });
   };
   const spaceState = async (): Promise<{ readonly spaces: readonly CitySpace[]; readonly holds: readonly CityHold[] }> => {
     await unitReady(slice);
@@ -947,7 +952,7 @@ export function eventsBundleOf(ctx: Ctx): {
     async state(e, target) {
       const x = mustHost(e);
       const base = read?.bodies.get(x.id);
-      if (!base) throw new Error("未找到活动");
+      if (!base) throw new Error("Event not found");
       const rest: { -readonly [K in keyof EventBody]: EventBody[K] } = { ...base };
       delete rest.state;
       delete rest.cancelled;
@@ -966,7 +971,7 @@ export function eventsBundleOf(ctx: Ctx): {
     async setHosts(e, hosts) {
       const x = open(e);
       const byReviewer = reviewer();
-      if (!isHost(x) && !byReviewer) throw new Error("仅发起人、本城策展人和协调者可修改发起人名单");
+      if (!isHost(x) && !byReviewer) throw new Error("Only hosts and this city’s curators and coordinators can change the hosts.");
       const clean = cleanHostEntries(hosts);
       const desired = byReviewer ? clean : clean.some(isAccountHost) ? clean : [me(), ...clean];
       await HostLists.put(ctx.store, { key: x.id, to: x.polis, body: { hosts: desired } });
@@ -981,11 +986,11 @@ export function eventsBundleOf(ctx: Ctx): {
     async join(e) {
       const x = fresh(e);
       const at = now();
-      if (x.state === "cancelled") throw new Error("活动已取消");
-      if (over(x, at)) throw new Error("活动已结束");
+      if (x.state === "cancelled") throw new Error("This event was canceled.");
+      if (over(x, at)) throw new Error("Event ended");
       const p = x.people.get(me());
       if (p && (p.status === "going" || p.status === "pending" || p.status === "checked")) return;
-      if (x.cap !== null && x.going.size >= x.cap && !x.approve) throw new Error("名单已满");
+      if (x.cap !== null && x.going.size >= x.cap && !x.approve) throw new Error("List full");
       await Joins.put(ctx.store, { key: x.id, to: x.polis, body: {} });
       await load();
     },
@@ -999,11 +1004,21 @@ export function eventsBundleOf(ctx: Ctx): {
         typeof input === "object" && input !== null ? input : {};
       const decision = given.decision;
       if (decision !== "approve" && decision !== "decline")
-        return everyone(given.whos, { code: "invalid", field: "decision", retryable: false, messageKey: "请选择通过或不通过" });
+        return everyone(given.whos, { code: "invalid", field: "decision", retryable: false, messageKey: "Choose approve or decline." });
       if (decision === "approve" && given.reason !== undefined)
-        return everyone(given.whos, { code: "invalid", field: "reason", retryable: false, messageKey: "通过时不附原因" });
+        return everyone(given.whos, {
+          code: "invalid",
+          field: "reason",
+          retryable: false,
+          messageKey: "An approval doesn’t take a reason.",
+        });
       if (given.uncheck !== undefined && (decision === "approve" || typeof given.uncheck !== "boolean"))
-        return everyone(given.whos, { code: "invalid", field: "uncheck", retryable: false, messageKey: "只有不通过时可一并撤销签到" });
+        return everyone(given.whos, {
+          code: "invalid",
+          field: "uncheck",
+          retryable: false,
+          messageKey: "Only a decline can take back a check-in",
+        });
       const uncheck = given.uncheck === true;
       const why = decision === "decline" && typeof given.reason === "string" ? clip(cleanLine(given.reason), WHY_MAX) : "";
       return batch(given.key, given.whos, async (x, who) => {
@@ -1011,7 +1026,7 @@ export function eventsBundleOf(ctx: Ctx): {
         if (!p) return notOnList(who);
         if (decision === "approve" && (p.status === "going" || p.status === "checked")) return done(who);
         if (decision === "decline" && p.status === "checked") {
-          if (!uncheck) return conflict(who, "已签到的人需先撤销签到");
+          if (!uncheck) return conflict(who, "Undo this person’s check-in first.");
           await check(x, who, true);
         }
         const ok = decision === "approve";
@@ -1027,7 +1042,10 @@ export function eventsBundleOf(ctx: Ctx): {
       let x = mustHost(e);
       if (how.ticket !== undefined) await admit(x, who, how.ticket);
       if (how.add && !x.going.has(who)) {
-        if (x.guests.length >= GUESTS_MAX) throw refusal("没有报名。直接加的人已满 {n} 个，不能再加入并签到", { n: GUESTS_MAX });
+        if (x.guests.length >= GUESTS_MAX)
+          throw refusal("Not signed up. All {n} spots for directly added people are taken, so you can’t add and check in anyone else.", {
+            n: GUESTS_MAX,
+          });
         await change(x, { guests: [...x.guests, who] });
         await load();
         x = fresh(x);
@@ -1042,17 +1060,17 @@ export function eventsBundleOf(ctx: Ctx): {
     async selfCheckIn(e, code) {
       const x = fresh(e);
       const at = now();
-      if (x.state === "cancelled") throw new Error("活动已取消");
-      if (over(x, at)) throw new Error("活动已结束");
-      if (x.checkin !== "self" || x.checkinCode === "") throw new Error("本场未开启自助签到");
-      if (code.trim() !== x.checkinCode) throw new Error("签到二维码无效");
+      if (x.state === "cancelled") throw new Error("This event was canceled.");
+      if (over(x, at)) throw new Error("Event ended");
+      if (x.checkin !== "self" || x.checkinCode === "") throw new Error("Self check-in isn’t enabled for this event.");
+      if (code.trim() !== x.checkinCode) throw new Error("Invalid check-in QR code.");
       const who = me();
       const p = who ? x.people.get(who) : undefined;
       if (p?.status === "checked") return true;
-      if (p?.status === "rejected") throw new Error("未通过审批，不能签到");
-      if (x.approve && p?.status !== "going") throw new Error("需要主办审批通过后才能签到");
+      if (p?.status === "rejected") throw new Error("Not approved, so they can’t check in.");
+      if (x.approve && p?.status !== "going") throw new Error("Host approval is required before checking in.");
       if (!p && !x.approve) {
-        if (x.cap !== null && x.going.size >= x.cap) throw new Error("名单已满");
+        if (x.cap !== null && x.going.size >= x.cap) throw new Error("List full");
         await Joins.put(ctx.store, { key: x.id, to: x.polis, body: {} });
       }
       await SelfCheckins.put(ctx.store, { key: x.id, to: x.polis, body: { code: x.checkinCode } });
@@ -1064,7 +1082,7 @@ export function eventsBundleOf(ctx: Ctx): {
         const p = x.people.get(who);
         if (!p) return notOnList(who);
         if (p.status === "checked") return done(who);
-        if (p.status !== "going") return conflict(who, "需要主办审批通过后才能签到");
+        if (p.status !== "going") return conflict(who, "Host approval is required before checking in.");
         await check(x, who, false);
         return done(who);
       });
@@ -1082,7 +1100,7 @@ export function eventsBundleOf(ctx: Ctx): {
       return batch(input?.key, input?.whos, async (x, who) => {
         const p = x.people.get(who);
         if (!p) return notOnList(who);
-        if (p.status !== "checked") return conflict(who, "这个人还没有签到");
+        if (p.status !== "checked") return conflict(who, "This person hasn’t checked in.");
         await check(x, who, true);
         return done(who);
       });
@@ -1095,7 +1113,7 @@ export function eventsBundleOf(ctx: Ctx): {
       return verifyTicket(code, { city: e.polis, event: e.id, now: now() }, (header) => ctx.store.verify(header));
     },
     async uploadCover(e, picture) {
-      if (!/^image\//.test(picture.type)) throw new Error("仅支持图片");
+      if (!/^image\//.test(picture.type)) throw new Error("Images only");
       if (e !== null) mustHost(e);
       const kept = await ctx.files.put(picture.bytes, picture.type);
       files.set(kept.cid, kept.ref);
@@ -1159,7 +1177,7 @@ export function eventsBundleOf(ctx: Ctx): {
       const sola = ctx["svc.sola"];
       if (!sola) throw new Error(NOT_RUN.sola);
       const group = groupOfUrl(url);
-      if (group === undefined) throw new Error("请先填写 Social Layer 群组链接");
+      if (group === undefined) throw new Error("Enter the Social Layer group link first.");
       let got: Record<string, unknown>;
       try {
         got = await sola.call("pull", { group });
@@ -1186,10 +1204,10 @@ export function eventsBundleOf(ctx: Ctx): {
     async setCapability(input) {
       const { key, capability, enabled }: { key?: unknown; capability?: unknown; enabled?: unknown } =
         typeof input === "object" && input !== null ? input : {};
-      if (!eventKeyOk(key)) return refused("invalid", "未找到活动", "key");
+      if (!eventKeyOk(key)) return refused("invalid", "Event not found", "key");
       if (typeof capability !== "string" || !isCapabilityId(capability))
-        return refused("invalid", "这个能力不在本场可选范围内", "capability");
-      if (typeof enabled !== "boolean") return refused("invalid", "请选择开启或关闭", "enabled");
+        return refused("invalid", "This feature isn’t available for this event.", "capability");
+      if (typeof enabled !== "boolean") return refused("invalid", "Choose on or off.", "enabled");
       const x = await hostOf(key);
       if ("ok" in x) return x;
       try {
@@ -1203,7 +1221,7 @@ export function eventsBundleOf(ctx: Ctx): {
 
     async saveRules(input) {
       const given: { key?: unknown; patch?: unknown } = typeof input === "object" && input !== null ? input : {};
-      if (!eventKeyOk(given.key)) return refused("invalid", "未找到活动", "key");
+      if (!eventKeyOk(given.key)) return refused("invalid", "Event not found", "key");
       const rules = readRules(given.patch);
       if ("code" in rules) return { ok: false, error: rules };
       const x = await hostOf(given.key);
@@ -1219,8 +1237,8 @@ export function eventsBundleOf(ctx: Ctx): {
     },
 
     async keepDraft(key, text) {
-      if (typeof key !== "string" || !DRAFT_KEY.test(key)) throw new Error("草稿无法保存");
-      if (typeof text !== "string" || text.length > DRAFT_MAX) throw new Error("草稿太长，无法保存");
+      if (typeof key !== "string" || !DRAFT_KEY.test(key)) throw new Error("The draft couldn’t be saved.");
+      if (typeof text !== "string" || text.length > DRAFT_MAX) throw new Error("The draft is too long to save.");
       if (text === "") await DraftTable.remove(ctx.pod, { key });
       else await DraftTable.put(ctx.pod, { key, body: { text } });
     },

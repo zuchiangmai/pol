@@ -32,10 +32,10 @@ export function Hosts({ k, e }: { readonly k: Kit; readonly e: CurateEvent }): R
                 <button
                   type="button"
                   className="cu-b sm ghost"
-                  aria-label={t("移除 {name}", { name: k.nameOf(who) })}
+                  aria-label={t("Remove {name}", { name: k.nameOf(who) })}
                   onClick={set(hosts.filter((x) => x !== who))}
                 >
-                  {t("移除", { $ctx: "Button: stop this person from hosting this event" })}
+                  {t("Remove", { $ctx: "Button: stop this person from hosting this event" })}
                 </button>
               ) : null}
             </li>
@@ -46,15 +46,15 @@ export function Hosts({ k, e }: { readonly k: Kit; readonly e: CurateEvent }): R
         <>
           <div className="cu-inline">
             <button type="button" className="cu-b sm" onClick={() => setAdding(true)}>
-              {t("添加发起人")}
+              {t("Add Host")}
             </button>
             {hosts.includes(k.me) ? null : (
               <button type="button" className="cu-b sm" onClick={set([...hosts, k.me])}>
-                {t("把自己加为发起人")}
+                {t("Add Myself as Host")}
               </button>
             )}
           </div>
-          <Sheet open={adding} onOpenChange={setAdding} title={t("添加发起人")} closeLabel={t("关闭")} className="cu-sheet">
+          <Sheet open={adding} onOpenChange={setAdding} title={t("Add Host")} closeLabel={t("Close")} className="cu-sheet">
             <Picker k={k} e={e} add={(who) => void set([...hosts, who])()} done={() => setAdding(false)} />
           </Sheet>
         </>
@@ -102,8 +102,8 @@ function Picker({
         className="cu-sheet-in"
         type="search"
         value={q}
-        placeholder={t("搜索名字或账号")}
-        aria-label={t("搜索名字或账号")}
+        placeholder={t("Search by name or account")}
+        aria-label={t("Search by name or account")}
         autoComplete="off"
         onChange={(x) => setQ(x.target.value)}
         onKeyDown={(ev) => {
@@ -120,7 +120,7 @@ function Picker({
             <button
               type="button"
               className="cu-person"
-              aria-label={t("添加 {name}", { name: p.name })}
+              aria-label={t("Add {name}", { name: p.name })}
               onClick={() => {
                 add(p.who);
                 done();
@@ -139,7 +139,7 @@ function Picker({
             <button
               type="button"
               className="cu-person"
-              aria-label={t("添加 {name}", { name: customCandidate })}
+              aria-label={t("Add {name}", { name: customCandidate })}
               onClick={() => {
                 add(customCandidate);
                 done();
@@ -147,14 +147,14 @@ function Picker({
             >
               <Mark id={customCandidate} size={32} />
               <span className="cu-person-body">
-                <b>＋ {t("添加“{name}”", { name: customCandidate })}</b>
+                <b>＋ {t("Add “{name}”", { name: customCandidate })}</b>
               </span>
             </button>
           </li>
         ) : null}
-        {!people.length && !canAddCustom ? <li className="cu-sheet-meta">{t("未找到")}</li> : null}
+        {!people.length && !canAddCustom ? <li className="cu-sheet-meta">{t("No results")}</li> : null}
       </ul>
-      <p className="cu-sheet-meta">{t("发送至本城和本场活动", { $key: true })}</p>
+      <p className="cu-sheet-meta">{t("Sent to this city and this event", { $key: true })}</p>
     </>
   );
 }

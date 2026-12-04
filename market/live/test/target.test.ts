@@ -56,7 +56,7 @@ test("a host likes, hides, restores, marks and unmarks a thought of the room the
   await model.like(A, MINE, true);
   await model.hide(A, MINE);
   expect(roomOf(A).hidden.map((x) => [x.text, x.ups])).toEqual([["甲场的想法", 1]]);
-  await expect(model.like(A, MINE, true)).rejects.toThrow("不能给已隐藏的想法点赞");
+  await expect(model.like(A, MINE, true)).rejects.toThrow("You cannot like a hidden thought.");
   await model.restore(A, MINE);
   await model.mark(A, MINE, "dup", ref(GUEST, "a2"));
   expect(roomOf(A).flow.find((x) => x.id === MINE)).toMatchObject({ state: "open", mark: "dup", dupOf: ref(GUEST, "a2") });
@@ -75,7 +75,7 @@ test("a guest who may like in one room cannot like a thought of another room by 
   await expect(model.like(A, THEIRS, true)).rejects.toThrow(REFUSED.elsewhere);
   await expect(model.like(B, THEIRS, true)).rejects.toThrow(REFUSED.liker);
   expect(written(device)).toEqual([0, 0, 0]);
-  await expect(model.like(A, ref(GUEST, "a2"), true)).rejects.toThrow("不能给自己的想法点赞");
+  await expect(model.like(A, ref(GUEST, "a2"), true)).rejects.toThrow("You cannot like your own thought.");
   expect(written(device)).toEqual([0, 0, 0]);
   expect(roomOf(B).open[0]?.ups).toBe(0);
 });

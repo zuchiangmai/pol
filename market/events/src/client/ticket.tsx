@@ -15,33 +15,33 @@ export function TicketSheet({ k, e, m, view }: PageProps): ReactNode {
   let title: string;
   let body: ReactNode;
   if (view?.myCheckedIn) {
-    title = t("已签到", { $ctx: "Ticket page: the host has checked me in" });
+    title = t("Checked in", { $ctx: "Ticket page: the host has checked me in" });
     body = (
       <>
         <div className="ev-line">
-          <span className="ev-tag ok">{t("已签到", { $ctx: "Ticket page: the host has checked me in" })}</span>
+          <span className="ev-tag ok">{t("Checked in", { $ctx: "Ticket page: the host has checked me in" })}</span>
         </div>
         <a className="ev-sbtn primary wide" href={`/events/${slug}`}>
-          {t("返回活动页")}
+          {t("Back to Event")}
         </a>
       </>
     );
   } else {
     let why = "";
     let no = false;
-    if (hosting) why = t("你是发起人，不需要门票");
-    else if (m === "cancelled") why = t("活动已取消");
-    else if (m === "after") why = t("活动已结束");
-    else if (view?.mySignup === "pending") why = t("等待审批：发起人通过后才有门票");
+    if (hosting) why = t("You’re hosting, so you don’t need a ticket.");
+    else if (m === "cancelled") why = t("This event was canceled.");
+    else if (m === "after") why = t("Event ended");
+    else if (view?.mySignup === "pending") why = t("Waiting for approval. You get a ticket when a host approves you.");
     else if (view?.mySignup === "rejected") {
       no = true;
-      why = t("未通过审批，暂无门票。可在活动页重新报名");
-    } else if (view?.mySignup !== "going") why = t("尚未报名：报名后才有门票");
+      why = t("Your sign-up wasn’t approved, so there’s no ticket. You can sign up again on the event page.");
+    } else if (view?.mySignup !== "going") why = t("Not signed up yet. You get a ticket when you sign up.");
     title = no
-      ? t("未通过", { $ctx: "Ticket page title: the host didn't approve my sign-up" })
+      ? t("Not approved", { $ctx: "Ticket page title: the host didn't approve my sign-up" })
       : why
-        ? t("暂无门票")
-        : t("门票", { $ctx: "Title: the ticket the person shows to the host to scan" });
+        ? t("No ticket yet")
+        : t("Ticket", { $ctx: "Title: the ticket the person shows to the host to scan" });
     body = why ? (
       <>
         {no && view?.myDecline ? (
@@ -52,7 +52,7 @@ export function TicketSheet({ k, e, m, view }: PageProps): ReactNode {
         <p className={no ? "ev-sheet-meta" : "ev-door-why"}>{why}</p>
         {hosting ? (
           <a className="ev-sbtn wide" href={`/events/${slug}/checkin`}>
-            {t("去签到页")}
+            {t("Go to Check-In")}
           </a>
         ) : null}
       </>
@@ -66,7 +66,7 @@ export function TicketSheet({ k, e, m, view }: PageProps): ReactNode {
       open
       onOpenChange={(on) => (on ? null : k.go(`/events/${slug}`))}
       title={title}
-      closeLabel={t("关闭")}
+      closeLabel={t("Close")}
       className="ev-sheet"
     >
       <div className="ev-ticket">{body}</div>
@@ -114,7 +114,7 @@ function Code({ k, e }: Pick<PageProps, "k" | "e">): ReactNode {
   return (
     <>
       {code ? (
-        <span className="ev-qr-box ev-ticket-qr" role="img" aria-label={t("门票二维码")}>
+        <span className="ev-qr-box ev-ticket-qr" role="img" aria-label={t("Ticket QR code")}>
           <Raw>
             <Qr value={code} className="ev-qr" />
           </Raw>
@@ -126,9 +126,9 @@ function Code({ k, e }: Pick<PageProps, "k" | "e">): ReactNode {
           <circle cx="18" cy="18" r="15" pathLength="100" />
           <circle className="ev-ring-on" cx="18" cy="18" r="15" pathLength="100" style={{ animationDuration: `${EVERY}s` }} />
         </svg>
-        {t("{n} 秒后换码", { n: left })}
+        {t("New code in {n} s", { n: left })}
       </p>
-      <p className="ev-sheet-meta">{t("给发起人扫码签到，截图无效")}</p>
+      <p className="ev-sheet-meta">{t("Show this to a host to check in. Screenshots won’t work.")}</p>
     </>
   );
 }

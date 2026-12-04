@@ -96,8 +96,8 @@ export function ApplicationsView({ k, item }: { readonly k: Kit; readonly item: 
 
   const copyApplyLink = k.run(async () => {
     const url = k.a.publicUrl("/events/host-apply");
-    if (await k.a.copyText(url)) k.toast(t("已复制"));
-    else k.toast(t("复制失败"), true);
+    if (await k.a.copyText(url)) k.toast(t("Copied"));
+    else k.toast(t("Couldn’t copy."), true);
   });
 
   const toggleApplyOpen = (nextOpen: boolean): void => {
@@ -105,7 +105,7 @@ export function ApplicationsView({ k, item }: { readonly k: Kit; readonly item: 
       setTogglingApply(true);
       try {
         await k.a.setFormOpen(resolvedApplyDef, nextOpen);
-        k.toast(nextOpen ? t("已开启申请") : t("已关闭申请"));
+        k.toast(nextOpen ? t("Applications opened") : t("Applications closed"));
       } finally {
         setTogglingApply(false);
       }
@@ -114,14 +114,14 @@ export function ApplicationsView({ k, item }: { readonly k: Kit; readonly item: 
 
   return (
     <>
-      <Head title={t("发起人")} sub={pendingCount ? t("{n} 人待审核", { n: pendingCount }) : null}>
+      <Head title={t("Hosts")} sub={pendingCount ? t("{n} pending", { n: pendingCount }) : null}>
         <div className="cu-form-headacts">
           <a className="cu-b sm ghost" href={applyHref}>
-            {t("申请表")}
+            {t("Form")}
           </a>
           <button type="button" className="cu-b sm ghost" onClick={copyApplyLink}>
             <Ico name="link" size={16} />
-            {t("复制链接")}
+            {t("Copy Link")}
           </button>
           <button
             type="button"
@@ -129,17 +129,17 @@ export function ApplicationsView({ k, item }: { readonly k: Kit; readonly item: 
             onClick={() => k.open({ kind: "host-qr", from: picked ? `${basePath}/${appSlug(picked)}` : basePath })}
           >
             <Ico name="qr" size={16} />
-            {t("二维码")}
+            {t("QR Code")}
           </button>
         </div>
-        {all.length > 0 ? <Find t={t} q={query} setQ={setQuery} label={t("搜索发起人或联系方式")} /> : null}
+        {all.length > 0 ? <Find t={t} q={query} setQ={setQuery} label={t("Search hosts or contacts")} /> : null}
       </Head>
 
       <div className="cu-card cu-policy">
         <div className="cu-policy-t">
           <label htmlFor={applyOpenId}>
-            {t("开放申请")}
-            {!resolvedApplyDef.open ? <span className="cu-fb-shut"> · {t("已关闭")}</span> : null}
+            {t("Accept applications")}
+            {!resolvedApplyDef.open ? <span className="cu-fb-shut"> · {t("Closed")}</span> : null}
           </label>
         </div>
         <Switch id={applyOpenId} disabled={k.closed || togglingApply} checked={resolvedApplyDef.open} onCheckedChange={toggleApplyOpen} />
@@ -149,10 +149,10 @@ export function ApplicationsView({ k, item }: { readonly k: Kit; readonly item: 
         <div className="cu-chips">
           {(
             [
-              ["all", t("全部"), counts.all],
-              ["wait", t("待审核", { $ctx: "Status: awaiting review" }), counts.wait],
-              ["ok", t("已通过"), counts.ok],
-              ["no", t("已驳回", { $ctx: "Event review status: kept out of the city calendar" }), counts.no],
+              ["all", t("All"), counts.all],
+              ["wait", t("Pending", { $ctx: "Status: awaiting review" }), counts.wait],
+              ["ok", t("Approved"), counts.ok],
+              ["no", t("Declined", { $ctx: "Event review status: kept out of the city calendar" }), counts.no],
             ] as const
           ).map(([key, label, n]) => (
             <button
@@ -197,7 +197,7 @@ export function ApplicationsView({ k, item }: { readonly k: Kit; readonly item: 
                         </span>
                         <span className="cu-form-tags">
                           <i className={`cu-tag cu-st-${badge.cls}`}>{badge.text}</i>
-                          {entry.pending ? <i className="cu-tag">{t("未发送")}</i> : null}
+                          {entry.pending ? <i className="cu-tag">{t("Not sent yet")}</i> : null}
                         </span>
                         <Ico name="go" size={16} />
                       </a>
@@ -207,7 +207,7 @@ export function ApplicationsView({ k, item }: { readonly k: Kit; readonly item: 
               </ul>
             </div>
           ) : (
-            <p className="cu-empty">{needle ? t("未找到匹配的发起人") : t("暂无外部发起人")}</p>
+            <p className="cu-empty">{needle ? t("No matching hosts") : t("No external hosts yet")}</p>
           )}
         </div>
         {picked ? (
@@ -256,8 +256,8 @@ function ApplicationDrawer({
 
   const copyContact = async (): Promise<void> => {
     if (!contactInfo.copyValue) return;
-    if (await k.a.copyText(contactInfo.copyValue)) k.toast(t("已复制"));
-    else k.toast(t("复制失败"), true);
+    if (await k.a.copyText(contactInfo.copyValue)) k.toast(t("Copied"));
+    else k.toast(t("Couldn’t copy."), true);
   };
 
   const decide = (status: FormReviewStatus, noteOnly = false) =>
@@ -267,10 +267,10 @@ function ApplicationDrawer({
         await k.a.reviewApplication(entry.id, status, note);
         k.toast(
           noteOnly
-            ? t("已保存")
+            ? t("Saved")
             : status === "ok"
-              ? t("已通过")
-              : t("已驳回", { $ctx: "Event review status: kept out of the city calendar" }),
+              ? t("Approved")
+              : t("Declined", { $ctx: "Event review status: kept out of the city calendar" }),
         );
       } finally {
         setBusy(false);
@@ -295,8 +295,8 @@ function ApplicationDrawer({
           className="cu-ib cu-dclose"
           href={close}
           data-up=""
-          aria-label={t("关闭")}
-          title={t("关闭")}
+          aria-label={t("Close")}
+          title={t("Close")}
           onClick={(ev) => {
             if (ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
             ev.preventDefault();
@@ -307,8 +307,8 @@ function ApplicationDrawer({
           <Ico name="x" size={18} />
         </a>
         <span className="grow" />
-        {step(prev, t("上一位"), "up")}
-        {step(next, t("下一位"), "down")}
+        {step(prev, t("Previous host"), "up")}
+        {step(next, t("Next host"), "down")}
       </div>
       <div className="cu-dbody">
         <div className="cu-form-applicant">
@@ -323,26 +323,26 @@ function ApplicationDrawer({
           </div>
           <span className="cu-form-tags">
             <i className={`cu-tag cu-st-${badge.cls}`}>{badge.text}</i>
-            {entry.pending ? <i className="cu-tag">{t("未发送")}</i> : null}
+            {entry.pending ? <i className="cu-tag">{t("Not sent yet")}</i> : null}
           </span>
         </div>
 
         <dl className="cu-form-dl">
           <div>
-            <dt>{t("联系方式")}</dt>
+            <dt>{t("Contact")}</dt>
             <dd className="cu-vetting-contact" dir="auto">
               <span>{contactInfo.label || "—"}</span>
               {contactInfo.copyValue ? (
                 <button type="button" className="cu-b ghost cu-vetting-copy" onClick={() => void copyContact()}>
                   <Ico name="link" size={14} />
-                  {t("复制")}
+                  {t("Copy")}
                 </button>
               ) : null}
             </dd>
           </div>
           {linkedEv ? (
             <div>
-              <dt>{t("活动", { $ctx: "Title: the linked event" })}</dt>
+              <dt>{t("Event", { $ctx: "Title: the linked event" })}</dt>
               <dd dir="auto">
                 <a
                   className="link"
@@ -354,17 +354,17 @@ function ApplicationDrawer({
             </div>
           ) : topic ? (
             <div>
-              <dt>{t("活动设想")}</dt>
+              <dt>{t("Event Idea")}</dt>
               <dd dir="auto">{topic}</dd>
             </div>
           ) : null}
           <div>
-            <dt>{t("简介")}</dt>
+            <dt>{t("Background")}</dt>
             <dd dir="auto">{background || "—"}</dd>
           </div>
           {link ? (
             <div>
-              <dt>{t("链接")}</dt>
+              <dt>{t("Link")}</dt>
               <dd>
                 <a className="link" href={link} target="_blank" rel="noopener noreferrer">
                   {link}
@@ -374,7 +374,7 @@ function ApplicationDrawer({
           ) : null}
           {entry.reviewBy ? (
             <div>
-              <dt>{t("最近审核")}</dt>
+              <dt>{t("Last Reviewed")}</dt>
               <dd>
                 {k.nameOf(entry.reviewBy)} · {fmt.dateTime(entry.reviewAt)}
               </dd>
@@ -383,30 +383,30 @@ function ApplicationDrawer({
         </dl>
 
         {k.closed ? (
-          <p className="cu-closed">{t("这座城已关闭，不能再修改发起人状态。")}</p>
+          <p className="cu-closed">{t("This city has closed. Host statuses can no longer be changed.")}</p>
         ) : (
           <div className="cu-form-vet">
             <label className="cu-form-lbl">
-              <span>{t("备注")}</span>
+              <span>{t("Note")}</span>
               <textarea
                 data-note="1"
                 className="cu-sheet-in"
                 rows={3}
                 disabled={busy}
-                placeholder={t("沟通情况或备注")}
+                placeholder={t("Notes from chat")}
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
               />
             </label>
             <div className="cu-actions">
               <button type="button" className="cu-b primary" disabled={busy} onClick={decide("ok")}>
-                {t("通过", { $ctx: "Button: let this event into the city calendar" })}
+                {t("Approve", { $ctx: "Button: let this event into the city calendar" })}
               </button>
               <button type="button" className="cu-b ghost" disabled={busy} onClick={decide(entry.status, true)}>
-                {t("保存")}
+                {t("Save")}
               </button>
               <button type="button" className="cu-b danger" disabled={busy} onClick={decide("no")}>
-                {t("驳回", { $ctx: "Button: keep this event out of the city calendar" })}
+                {t("Decline", { $ctx: "Button: keep this event out of the city calendar" })}
               </button>
             </div>
           </div>
@@ -490,15 +490,15 @@ export function FeedbackView({ k, item }: { readonly k: Kit; readonly item: stri
 
   return (
     <>
-      <Head title={t("反馈")}>{allRows.length > 0 ? <Find t={t} q={query} setQ={setQuery} label={t("搜索活动")} /> : null}</Head>
+      <Head title={t("Feedback")}>{allRows.length > 0 ? <Find t={t} q={query} setQ={setQuery} label={t("Search events")} /> : null}</Head>
 
       {allRows.length > 0 ? (
         <div className="cu-chips">
           {(
             [
-              ["all", t("全部"), counts.all],
-              ["has", t("有反馈"), counts.has],
-              ["none", t("无反馈"), counts.none],
+              ["all", t("All"), counts.all],
+              ["has", t("With Feedback"), counts.has],
+              ["none", t("No Feedback"), counts.none],
             ] as const
           ).map(([key, label, n]) => (
             <button
@@ -546,7 +546,7 @@ export function FeedbackView({ k, item }: { readonly k: Kit; readonly item: stri
               </ul>
             </div>
           ) : (
-            <p className="cu-empty">{needle ? t("未找到相关的活动") : t("暂无活动")}</p>
+            <p className="cu-empty">{needle ? t("No matching events") : t("No events yet")}</p>
           )}
         </div>
         {picked ? <FeedbackDrawer k={k} row={picked} close={basePath} codes={fbCodes} slugOf={fbSlug} prev={prev} next={next} /> : null}
@@ -601,13 +601,13 @@ function FeedbackDrawer({
   const metaLine = useMemo(() => {
     if (!ev) return "";
     const hosts = ev.src ? hostName(k, ev) : (ev.hosts.length ? ev.hosts : [ev.host]).map((h) => k.nameOf(h)).join("、");
-    const going = ev.going.size ? t("{n} 人报名", { n: ev.going.size }) : "";
+    const going = ev.going.size ? t("{n, plural, one {# going} other {# going}}", { n: ev.going.size }) : "";
     return [ev.place, hosts, going].filter(Boolean).join(" · ");
   }, [ev, k, t]);
 
   const copyFeedback = k.run(async () => {
-    if (await k.a.copyText(fbUrl)) k.toast(t("已复制"));
-    else k.toast(t("复制失败"), true);
+    if (await k.a.copyText(fbUrl)) k.toast(t("Copied"));
+    else k.toast(t("Couldn’t copy."), true);
   });
 
   const openQr = (): void =>
@@ -625,7 +625,7 @@ function FeedbackDrawer({
       setToggling(true);
       try {
         await k.a.setFormOpen(resolvedDef, nextOpen);
-        k.toast(nextOpen ? t("已开启反馈") : t("已关闭反馈"));
+        k.toast(nextOpen ? t("Feedback opened") : t("Feedback closed"));
       } finally {
         setToggling(false);
       }
@@ -650,8 +650,8 @@ function FeedbackDrawer({
           className="cu-ib cu-dclose"
           href={close}
           data-up=""
-          aria-label={t("关闭")}
-          title={t("关闭")}
+          aria-label={t("Close")}
+          title={t("Close")}
           onClick={(evClick) => {
             if (
               evClick.defaultPrevented ||
@@ -671,12 +671,12 @@ function FeedbackDrawer({
         </a>
         {eventDetailHref ? (
           <a className="cu-b sm ghost" href={eventDetailHref}>
-            {t("活动详情")}
+            {t("Event Details")}
           </a>
         ) : null}
         <span className="grow" />
-        {step(prev, t("上一场"), "up")}
-        {step(next, t("下一场"), "down")}
+        {step(prev, t("Previous Event"), "up")}
+        {step(next, t("Next Event"), "down")}
       </div>
       <div className="cu-dbody">
         <div>
@@ -693,7 +693,7 @@ function FeedbackDrawer({
 
         <div className="cu-fb-share">
           <div className="cu-fb-share-main">
-            <button type="button" className="cu-qr-thumb" aria-label={t("二维码")} title={t("二维码")} onClick={openQr}>
+            <button type="button" className="cu-qr-thumb" aria-label={t("QR Code")} title={t("QR Code")} onClick={openQr}>
               <Qr value={fbUrl} className="cu-qr-svg" />
             </button>
             <div className="cu-fb-share-acts">
@@ -703,13 +703,13 @@ function FeedbackDrawer({
               </a>
               <div className="cu-inline">
                 <a className="cu-b sm primary" href={fbHref}>
-                  {t("打开表单")}
+                  {t("Open Form")}
                 </a>
                 <button type="button" className="cu-b sm ghost" onClick={copyFeedback}>
-                  {t("复制链接")}
+                  {t("Copy Link")}
                 </button>
                 <button type="button" className="cu-b sm ghost" onClick={openQr}>
-                  {t("二维码")}
+                  {t("QR Code")}
                 </button>
               </div>
             </div>
@@ -717,8 +717,8 @@ function FeedbackDrawer({
           {k.closed ? null : (
             <div className="cu-fb-toggle">
               <label htmlFor={fbOpenId}>
-                {t("接收反馈")}
-                {!resolvedDef.open ? <span className="cu-fb-shut"> · {t("已关闭")}</span> : null}
+                {t("Accept feedback")}
+                {!resolvedDef.open ? <span className="cu-fb-shut"> · {t("Closed")}</span> : null}
               </label>
               <Switch id={fbOpenId} disabled={toggling} checked={resolvedDef.open} onCheckedChange={toggleOpen} />
             </div>
@@ -727,29 +727,29 @@ function FeedbackDrawer({
 
         <dl className="cu-fb-stats">
           <div>
-            <dt>{t("整体")}</dt>
+            <dt>{t("Overall")}</dt>
             <dd>{fmtScore(summary.averages.overall)}</dd>
           </div>
           <div>
-            <dt>{t("沟通")}</dt>
+            <dt>{t("Comms")}</dt>
             <dd>{fmtScore(summary.averages.communication)}</dd>
           </div>
           <div>
-            <dt>{t("支持")}</dt>
+            <dt>{t("Support")}</dt>
             <dd>{fmtScore(summary.averages.support)}</dd>
           </div>
         </dl>
 
         {summary.entries.length === 0 ? (
-          <p className="cu-fb-none">{t("暂无反馈")}</p>
+          <p className="cu-fb-none">{t("No feedback yet")}</p>
         ) : (
           <div className="cu-fb-sec">
-            <div className="cu-fb-cnt">{t("{n} 条反馈", { n: summary.count })}</div>
+            <div className="cu-fb-cnt">{t("{n, plural, one {# response} other {# responses}}", { n: summary.count })}</div>
             <ul className="cu-fb-list">
               {summary.entries.map((entry, entryIdx) => {
                 const highlights = typeof entry.answers.highlights === "string" ? entry.answers.highlights : "";
                 const issues = typeof entry.answers.issues === "string" ? entry.answers.issues : "";
-                const preview = [highlights, issues ? `${t("建议")}：${issues}` : ""].filter(Boolean).join(" · ") || t("已评分");
+                const preview = [highlights, issues ? `${t("Suggestions")}：${issues}` : ""].filter(Boolean).join(" · ") || t("Rated");
                 return (
                   <li key={entry.id}>
                     <button
@@ -760,7 +760,7 @@ function FeedbackDrawer({
                       <span className="cu-fb-top">
                         <Mark id={entry.by} size={24} />
                         <b className="grow">{k.nameOf(entry.by)}</b>
-                        {entry.pending ? <i className="cu-tag">{t("未发送")}</i> : null}
+                        {entry.pending ? <i className="cu-tag">{t("Not sent yet")}</i> : null}
                         <span className="cu-fb-entry-score">★ {entryAverage(entry)}</span>
                         <Ico name="go" size={14} />
                       </span>

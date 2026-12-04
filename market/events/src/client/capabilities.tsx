@@ -16,9 +16,9 @@ interface Words {
 
 const WORDS = (t: T): Readonly<Record<CapabilityId, Words>> => ({
   live: {
-    title: t("现场互动"),
-    sub: t("活动当天开放现场，来宾可以发想法和提问"),
-    app: t("现场", { $ctx: "App name: interaction during the event itself" }),
+    title: t("Live interaction"),
+    sub: t("On the day, guests can share ideas and ask questions live."),
+    app: t("Live", { $ctx: "App name: interaction during the event itself" }),
   },
 });
 
@@ -87,7 +87,7 @@ export function CapabilityList({
           <Switch ref={keep(r.id)} aria-label={words[r.id].title} checked={r.enabled} onCheckedChange={(on) => onSwitch(r.id, on)} />
         ) : (
           <Button ref={keep(r.id)} className="ev-cap-get" onClick={() => setAsking(r.id)}>
-            {t("去启用")}
+            {t("Set up")}
           </Button>
         )
       }
@@ -105,14 +105,21 @@ export function CapabilityList({
         onOpenChange={(open) => {
           if (!open) dismiss();
         }}
-        title={asked ? t("启用「{title}」", { title: asked.title }) : ""}
-        description={asked ? t("需要先在工坊安装「{app}」。装好后会回到这里，已填的内容都在，开不开由你决定。", { app: asked.app }) : ""}
-        closeLabel={t("关闭")}
+        title={asked ? t("Turn on “{title}”", { title: asked.title }) : ""}
+        description={
+          asked
+            ? t(
+                "First install “{app}” from the Workshop. You’ll come back here with everything you filled in, and it’s still up to you whether to turn it on.",
+                { app: asked.app },
+              )
+            : ""
+        }
+        closeLabel={t("Close")}
         className="ev-sheet ev-jit"
         actions={
           <>
             <Button variant="ghost" onClick={dismiss}>
-              {t("暂不")}
+              {t("Not now")}
             </Button>
             <Button
               variant="primary"
@@ -122,7 +129,7 @@ export function CapabilityList({
                 if (id) onInstall(id);
               }}
             >
-              {t("前往工坊启用")}
+              {t("Go to the Workshop")}
             </Button>
           </>
         }
@@ -183,20 +190,20 @@ function Checkin({
     <CapabilityRow
       id="checkin"
       icon={<QrCode aria-hidden />}
-      title={t("开启签到")}
+      title={t("Enable check-in")}
       sub={
         mode === "self"
-          ? t("来宾扫现场二维码自助签到，无需发起人确认")
+          ? t("Guests scan the venue QR code to check in themselves, with no host confirmation needed.")
           : mode === "host"
-            ? t("来宾出示动态门票码，由发起人扫码核验")
-            : t("默认关闭；需要统计到场或现场核验时按需开启")
+            ? t("Guests show a rotating ticket QR code for hosts to scan at the door.")
+            : t("Off by default. Turn on when you need attendance tracking or door verification.")
       }
-      control={<Switch aria-label={t("开启签到")} checked={on} onCheckedChange={(next) => onChange(next ? "self" : "off")} />}
+      control={<Switch aria-label={t("Enable check-in")} checked={on} onCheckedChange={(next) => onChange(next ? "self" : "off")} />}
       more={
         on ? (
-          <fieldset className="ev-scope-seg" aria-label={t("签到方式")}>
-            {pick("self", t("自助扫码"))}
-            {pick("host", t("发起人核验"))}
+          <fieldset className="ev-scope-seg" aria-label={t("Check-in method")}>
+            {pick("self", t("Self scan"))}
+            {pick("host", t("Host scans"))}
           </fieldset>
         ) : null
       }

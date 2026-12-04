@@ -98,8 +98,12 @@ test("the day's schedule shows the times taken and how they stand", () => {
 });
 
 test("a space that needs approval says so before the event is saved; one booked directly says nothing", () => {
-  expect(spaceRuleHint(t, space("review"))).toBe("该空间需空间管理员审批，审批前活动仍可保存并在城内分享");
-  expect(spaceRuleHint(t, space("open"))).toBe("该空间需空间管理员审批，审批前活动仍可保存并在城内分享");
+  expect(spaceRuleHint(t, space("review"))).toBe(
+    "This space needs a space officer’s approval. Until then you can still save the event and share it in the city.",
+  );
+  expect(spaceRuleHint(t, space("open"))).toBe(
+    "This space needs a space officer’s approval. Until then you can still save the event and share it in the city.",
+  );
   expect(spaceRuleHint(t, space("direct"))).toBeUndefined();
   expect(spaceRuleHint(t, undefined)).toBeUndefined();
 });

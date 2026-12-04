@@ -25,7 +25,7 @@ export function CardEventFootprint({ did, useEvents, t }: CardFootprintProps): R
   if (count <= 0) return null;
   return (
     <div className="cd-footprint">
-      <span>{t("在本城发起过 {n} 场活动", { n: count })}</span>
+      <span>{t("{n, plural, one {Hosted # event in this city} other {Hosted # events in this city}}", { n: count })}</span>
     </div>
   );
 }

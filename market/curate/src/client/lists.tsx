@@ -113,7 +113,7 @@ function Row({
         items.length ? (
           <Menu
             trigger={
-              <button type="button" className="cu-ib cu-row-more" onFocus={go} aria-label={t("更多操作")}>
+              <button type="button" className="cu-ib cu-row-more" onFocus={go} aria-label={t("More Actions")}>
                 <Ico name="more" size={16} />
               </button>
             }
@@ -127,7 +127,7 @@ function Row({
               type="button"
               className={`cu-tag cu-st cu-pill ${st[0]}`}
               onFocus={go}
-              aria-label={t("状态：{state}，点开修改", { state: st[1] })}
+              aria-label={t("Status: {state}. Select to change.", { state: st[1] })}
             >
               {st[1]}
               <Ico name="down" size={14} />
@@ -149,14 +149,14 @@ function ListHead({ k, pick, children }: { readonly k: Kit; readonly pick: Pick;
     <label className="cu-lhead">
       <input
         type="checkbox"
-        aria-label={t("全选")}
+        aria-label={t("Select All")}
         checked={pick.all}
         ref={(el) => {
           if (el) el.indeterminate = !pick.all && pick.keep.length > 0;
         }}
         onChange={pick.toggleAll}
       />
-      <span>{children || t("全选")}</span>
+      <span>{children || t("Select All")}</span>
     </label>
   );
 }
@@ -179,7 +179,7 @@ function Bulk({ k, pick }: { readonly k: Kit; readonly pick: Pick }): ReactNode 
   if (trashable.length) by.set("trash", { ...trashStep(k), list: trashable });
   const steps = [...by.values()].sort((a, b) => ORDER.indexOf(a.key) - ORDER.indexOf(b.key));
   return (
-    <BulkBar label={t("已选 {n} 场", { n })} onClear={pick.clear} clearLabel={t("取消选择")}>
+    <BulkBar label={t("{n} selected", { n })} onClear={pick.clear} clearLabel={t("Clear Selection")}>
       {steps.map((s) => (
         <Button
           key={s.key}
@@ -190,7 +190,7 @@ function Bulk({ k, pick }: { readonly k: Kit; readonly pick: Pick }): ReactNode 
         >
           {s.list.length === n
             ? s.label
-            : t("{action}（{n}）", {
+            : t("{action} ({n})", {
                 $ctx: "Button at the bottom bar: this action, and how many checked events it applies to",
                 action: s.label,
                 n: s.list.length,
@@ -226,9 +226,9 @@ export function Inbox({ k, item, section }: { readonly k: Kit; readonly item: st
         )
       : undefined) || null;
   const label: Readonly<Record<string, string>> = {
-    inbox: t("待审核", { $ctx: "Title: events submitted to the city for review, not yet approved" }),
-    returned: t("已驳回", { $ctx: "Title: events reviewed and kept out of the city calendar, and ones withdrawn from the calendar" }),
-    passed: t("已发布", { $ctx: "Title: events approved and in the city calendar" }),
+    inbox: t("To Review", { $ctx: "Title: events submitted to the city for review, not yet approved" }),
+    returned: t("Declined", { $ctx: "Title: events reviewed and kept out of the city calendar, and ones withdrawn from the calendar" }),
+    passed: t("Published", { $ctx: "Title: events approved and in the city calendar" }),
   };
   const tabs = (
     [
@@ -237,15 +237,21 @@ export function Inbox({ k, item, section }: { readonly k: Kit; readonly item: st
       ["passed", ok.length],
     ] as const
   ).filter(([key, n]) => key === "inbox" || n || section === key);
-  const empty = finding ? t("未找到相关的活动") : returned ? t("暂无已驳回的活动") : passed ? t("暂无已发布的活动") : t("暂无待审核的活动");
+  const empty = finding
+    ? t("No matching events")
+    : returned
+      ? t("No declined events")
+      : passed
+        ? t("No published events yet")
+        : t("No events to review");
   return (
     <>
-      <Head title={t("待审核", { $ctx: "Curation section: events submitted to the city for review, not yet approved" })}>
+      <Head title={t("To Review", { $ctx: "Curation section: events submitted to the city for review, not yet approved" })}>
         <Find t={t} q={q} setQ={setQ} />
       </Head>
       <nav
         className="cu-seg"
-        aria-label={t("待审核", { $ctx: "Curation section: events submitted to the city for review, not yet approved" })}
+        aria-label={t("To Review", { $ctx: "Curation section: events submitted to the city for review, not yet approved" })}
       >
         {tabs.map(([key, n]) => (
           <a key={key} href={`${base}/${key}`} className={section === key ? "on" : ""} aria-current={section === key ? "page" : undefined}>
@@ -323,13 +329,13 @@ export function Calendar({ k, item }: { readonly k: Kit; readonly item: string }
   }
   return (
     <>
-      <Head title={t("日历", { $ctx: "Curation section: events in the city calendar" })} sub={t("{city} 的日历", { city: c.name })}>
+      <Head title={t("Calendar", { $ctx: "Curation section: events in the city calendar" })} sub={t("{city}’s Calendar", { city: c.name })}>
         <Find t={t} q={q} setQ={setQ} />
       </Head>
       <div className="cu-card cu-policy">
         <div className="cu-policy-t">
-          <label htmlFor={allowId}>{t("已通过的访客免审发布")}</label>
-          <span className="m">{t("首次发起仍需审核，通过后新活动直接进日历")}</span>
+          <label htmlFor={allowId}>{t("Auto-publish approved visitors")}</label>
+          <span className="m">{t("First events need review. Later events go straight onto the calendar.")}</span>
         </div>
         <Switch
           id={allowId}
@@ -338,13 +344,13 @@ export function Calendar({ k, item }: { readonly k: Kit; readonly item: string }
           onCheckedChange={(on) => void k.run(() => k.a.setAllowVisitors(on))()}
         />
       </div>
-      <div className="cu-seg" role="tablist" aria-label={t("日历", { $ctx: "Curation section: events in the city calendar" })}>
+      <div className="cu-seg" role="tablist" aria-label={t("Calendar", { $ctx: "Curation section: events in the city calendar" })}>
         <button type="button" role="tab" aria-selected={!past} className={past ? "" : "on"} onClick={() => setPast(false)}>
-          {t("即将举行")}
+          {t("Upcoming")}
           <i>{up.length}</i>
         </button>
         <button type="button" role="tab" aria-selected={past} className={past ? "on" : ""} onClick={() => setPast(true)}>
-          {t("往期")}
+          {t("Past")}
           <i>{old.length}</i>
         </button>
       </div>
@@ -378,7 +384,7 @@ export function Calendar({ k, item }: { readonly k: Kit; readonly item: string }
               <Bulk k={k} pick={pick} />
             </>
           ) : (
-            <p className="cu-empty">{q.trim() ? t("未找到相关的活动") : past ? t("暂无往期活动") : t("暂无即将举行的活动")}</p>
+            <p className="cu-empty">{q.trim() ? t("No matching events") : past ? t("No past events yet") : t("No upcoming events")}</p>
           )}
         </div>
         {sel ? <Drawer k={k} e={sel} list={list} section="calendar" slots /> : null}
@@ -401,7 +407,7 @@ export function Trash({ k, item, bin }: { readonly k: Kit; readonly item: string
         )
       : undefined) || null;
   const pick = usePick(bin, "trash");
-  const title = t("已删除", { $ctx: "Curation section: deleted events, no longer shown in any app, can be restored" });
+  const title = t("Deleted", { $ctx: "Curation section: deleted events, no longer shown in any app, can be restored" });
   return (
     <>
       <Head title={title} />
@@ -411,7 +417,7 @@ export function Trash({ k, item, bin }: { readonly k: Kit; readonly item: string
             <>
               <div className="cu-card cu-flush">
                 <ListHead k={k} pick={pick}>
-                  {t("{n} 场已删除", { n: bin.length })}
+                  {t("{n, plural, one {# deleted event} other {# deleted events}}", { n: bin.length })}
                 </ListHead>
                 <ul className="cu-rows cu-inbox">
                   {bin.map((e) => (
@@ -430,7 +436,7 @@ export function Trash({ k, item, bin }: { readonly k: Kit; readonly item: string
               <Bulk k={k} pick={pick} />
             </>
           ) : (
-            <p className="cu-empty">{t("暂无已删除的活动")}</p>
+            <p className="cu-empty">{t("No deleted events")}</p>
           )}
         </div>
         {sel ? <Drawer k={k} e={sel} list={bin} section="trash" slots={false} /> : null}

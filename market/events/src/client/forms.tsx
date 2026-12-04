@@ -15,9 +15,9 @@ import type { Kit, T } from "./kit.ts";
 import { faceName, facesOf, type Run } from "./parts.tsx";
 
 const REVIEW_LABEL = (t: T, status: FoldedFormEntry["status"]): { text: string; tone: string } => {
-  if (status === "ok") return { text: t("已通过"), tone: "ok" };
-  if (status === "no") return { text: t("已驳回"), tone: "bad" };
-  return { text: t("待审核"), tone: "wait" };
+  if (status === "ok") return { text: t("Approved"), tone: "ok" };
+  if (status === "no") return { text: t("Declined"), tone: "bad" };
+  return { text: t("Pending review"), tone: "wait" };
 };
 
 const formatContact = (val: unknown): string => {
@@ -30,7 +30,7 @@ const formatContact = (val: unknown): string => {
 /** Standalone feedback route (`/events/<id>/feedback`) accessible to both members and visitors (#4). */
 export function FeedbackPage({ k, e }: PageProps): ReactNode {
   const { t } = k;
-  const baseDef = defaultEventFeedbackDef(e.id, e.title || t("未命名"));
+  const baseDef = defaultEventFeedbackDef(e.id, e.title || t("Untitled"));
   const storedDef = k.forms.defs.get(baseDef.id);
   const resolvedDef = storedDef ? { ...storedDef, title: e.title || storedDef.title } : baseDef;
   const effectiveDef = k.closed !== undefined || e.archived ? { ...resolvedDef, open: false } : resolvedDef;
@@ -44,26 +44,26 @@ export function FeedbackPage({ k, e }: PageProps): ReactNode {
 
   const closedNotice =
     k.closed !== undefined
-      ? t("这座城已关闭，不能再提交活动反馈。")
+      ? t("This city has closed; event feedback can no longer be submitted.")
       : e.archived
-        ? t("这场活动来自旧版记录，暂不支持提交反馈。")
+        ? t("This event came from V0.2 and does not accept feedback here.")
         : undefined;
 
   return (
     <section className="ev-form-page">
       <div className="ev-form-card">
         <header className="ev-form-head">
-          <p className="ev-form-kicker">{t("活动后反馈")}</p>
-          <h2 className="ev-form-title">{e.title || t("未命名")}</h2>
+          <p className="ev-form-kicker">{t("Post-Event Feedback")}</p>
+          <h2 className="ev-form-title">{e.title || t("Untitled")}</h2>
           <div className="ev-form-meta">
-            <span>{t("发起人")}</span>
+            <span>{t("Hosts")}</span>
             <span className="ev-form-hosts">{hostNames.map((h) => h.name).join(" · ")}</span>
             {e.place ? <span> · {e.place}</span> : null}
           </div>
           {existing ? (
             <div className="ev-form-status">
-              <span className="ev-tag ok">{t("已提交反馈")}</span>
-              {existing.pending ? <span className="unsent">{t("未发送")}</span> : null}
+              <span className="ev-tag ok">{t("Feedback submitted")}</span>
+              {existing.pending ? <span className="unsent">{t("Not sent yet")}</span> : null}
             </div>
           ) : null}
         </header>
@@ -74,10 +74,10 @@ export function FeedbackPage({ k, e }: PageProps): ReactNode {
           hideHeader
           t={t}
           closedText={closedNotice}
-          submitLabel={existing ? t("更新反馈") : t("提交反馈")}
+          submitLabel={existing ? t("Update Feedback") : t("Submit Feedback")}
           onSubmit={async (answers) => {
             await k.a.submitForm({ def: resolvedDef, answers });
-            k.toast(existing ? t("已更新你的反馈") : t("已收到你的反馈"));
+            k.toast(existing ? t("Your feedback was updated.") : t("Thank you! Your feedback was submitted."));
           }}
         />
       </div>
@@ -98,27 +98,27 @@ export function HostApplyPage({ k }: { readonly k: Kit; readonly run: Run }): Re
     <section className="ev-form-page">
       <div className="ev-form-card">
         <header className="ev-form-head">
-          <p className="ev-form-kicker">{k.city?.name ?? t("社区活动")}</p>
-          <h2 className="ev-form-title">{t("申请发起活动")}</h2>
-          <p className="ev-form-desc">{t("留下联系方式与活动设想，策展人审核后会与你联系。")}</p>
+          <p className="ev-form-kicker">{k.city?.name ?? t("Community Events")}</p>
+          <h2 className="ev-form-title">{t("Host an Event")}</h2>
+          <p className="ev-form-desc">{t("Share your contact details and event idea. A curator will get in touch after reviewing it.")}</p>
         </header>
 
         <FormRenderer
           def={effectiveDef}
           hideHeader
           t={t}
-          closedText={k.closed !== undefined ? t("这座城已关闭，不再接受新申请。") : undefined}
-          submitLabel={t("提交申请")}
+          closedText={k.closed !== undefined ? t("This city has closed and is no longer accepting applications.") : undefined}
+          submitLabel={t("Submit Application")}
           onSubmit={async (answers) => {
             await k.a.submitForm({ def: resolvedDef, answers });
-            k.toast(t("申请已提交，策展团队将尽快联系你"));
+            k.toast(t("Application submitted. The curation team will contact you soon."));
           }}
         />
       </div>
 
       {mine.length > 0 ? (
         <section className="ev-form-card">
-          <h2 className="ev-form-sub">{t("我的申请")}</h2>
+          <h2 className="ev-form-sub">{t("My Applications")}</h2>
           <ul className="ev-form-list">
             {mine.map((item) => {
               const badge = REVIEW_LABEL(t, item.status);
@@ -128,16 +128,16 @@ export function HostApplyPage({ k }: { readonly k: Kit; readonly run: Run }): Re
               return (
                 <li key={item.id} className="ev-form-entry">
                   <div className="ev-form-entry-top">
-                    <b>{topic || name || t("申请发起活动")}</b>
+                    <b>{topic || name || t("Host an Event")}</b>
                     <div className="ev-form-status">
                       <span className={`ev-tag ${badge.tone}`}>{badge.text}</span>
-                      {item.pending ? <span className="unsent">{t("未发送")}</span> : null}
+                      {item.pending ? <span className="unsent">{t("Not sent yet")}</span> : null}
                     </div>
                   </div>
                   <p className="ev-form-entry-meta">{[name, contactText, fmt.dateTime(item.at)].filter(Boolean).join(" · ")}</p>
                   {item.note ? (
                     <p className="ev-form-entry-note">
-                      <span>{t("备注")}</span>
+                      <span>{t("Note")}</span>
                       <span dir="auto">{item.note}</span>
                     </p>
                   ) : null}

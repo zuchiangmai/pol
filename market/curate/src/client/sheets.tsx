@@ -70,7 +70,7 @@ function Paper({
       onOpenChange={(on) => (on || busy ? undefined : close())}
       title={title}
       {...(description ? { description } : {})}
-      closeLabel={k.t("关闭")}
+      closeLabel={k.t("Close")}
       closable={!busy}
       {...(err ? { error: err } : {})}
       className={extraClass ? `cu-sheet ${extraClass}` : "cu-sheet"}
@@ -87,21 +87,21 @@ function QrSheet({ k, close, spec }: Props & { readonly spec: Extract<SheetSpec,
   const { t } = k;
   const allowEvent = spec.allowEventMode !== false;
   const isFb = !allowEvent || spec.mode === "feedback";
-  const title = spec.title || t("本场活动");
+  const title = spec.title || t("This event");
   const path = isFb ? `/events/${spec.slug}/feedback` : `/events/${spec.slug}`;
   const url = k.a.publicUrl(path);
   const shortUrl = url.replace(/^https?:\/\//, "");
   const href = routeWithFrom(path, spec.from);
 
   const copy = async (): Promise<void> => {
-    if (await k.a.copyText(url)) k.toast(t("已复制"));
-    else k.toast(t("复制失败"), true);
+    if (await k.a.copyText(url)) k.toast(t("Copied"));
+    else k.toast(t("Couldn’t copy."), true);
   };
 
   const save = async (): Promise<void> => {
-    const label = isFb ? t("反馈码") : t("活动码");
-    if (await k.a.saveQrImage(title, label, url)) k.toast(t("已保存图片"));
-    else k.toast(t("保存失败"), true);
+    const label = isFb ? t("Feedback QR") : t("Event QR");
+    if (await k.a.saveQrImage(title, label, url)) k.toast(t("Image saved"));
+    else k.toast(t("Couldn’t save."), true);
   };
 
   return (
@@ -115,7 +115,7 @@ function QrSheet({ k, close, spec }: Props & { readonly spec: Extract<SheetSpec,
             className={isFb ? "on" : ""}
             onClick={() => k.open({ ...spec, mode: "feedback" })}
           >
-            {t("反馈码")}
+            {t("Feedback QR")}
           </button>
           <button
             type="button"
@@ -124,7 +124,7 @@ function QrSheet({ k, close, spec }: Props & { readonly spec: Extract<SheetSpec,
             className={isFb ? "" : "on"}
             onClick={() => k.open({ ...spec, mode: "event" })}
           >
-            {t("活动码")}
+            {t("Event QR")}
           </button>
         </div>
       ) : null}
@@ -137,10 +137,10 @@ function QrSheet({ k, close, spec }: Props & { readonly spec: Extract<SheetSpec,
       </a>
       <div className="cu-sheet-acts cu-qr-acts">
         <button type="button" className="cu-b primary" onClick={() => void copy()}>
-          {t("复制链接")}
+          {t("Copy Link")}
         </button>
         <button type="button" className="cu-b ghost" onClick={() => void save()}>
-          {t("保存图片")}
+          {t("Save Image")}
         </button>
       </div>
     </Paper>
@@ -153,16 +153,16 @@ function HostQrSheet({ k, close, spec }: Props & { readonly spec: Extract<SheetS
   const url = k.a.publicUrl(path);
   const shortUrl = url.replace(/^https?:\/\//, "");
   const href = routeWithFrom(path, spec.from);
-  const title = t("申请发起活动");
+  const title = t("Apply to Host");
 
   const copy = async (): Promise<void> => {
-    if (await k.a.copyText(url)) k.toast(t("已复制"));
-    else k.toast(t("复制失败"), true);
+    if (await k.a.copyText(url)) k.toast(t("Copied"));
+    else k.toast(t("Couldn’t copy."), true);
   };
 
   const save = async (): Promise<void> => {
-    if (await k.a.saveQrImage(c.name, title, url)) k.toast(t("已保存图片"));
-    else k.toast(t("保存失败"), true);
+    if (await k.a.saveQrImage(c.name, title, url)) k.toast(t("Image saved"));
+    else k.toast(t("Couldn’t save."), true);
   };
 
   return (
@@ -176,10 +176,10 @@ function HostQrSheet({ k, close, spec }: Props & { readonly spec: Extract<SheetS
       </a>
       <div className="cu-sheet-acts cu-qr-acts">
         <button type="button" className="cu-b primary" onClick={() => void copy()}>
-          {t("复制链接")}
+          {t("Copy Link")}
         </button>
         <button type="button" className="cu-b ghost" onClick={() => void save()}>
-          {t("保存图片")}
+          {t("Save Image")}
         </button>
       </div>
     </Paper>
@@ -214,31 +214,31 @@ function CommentSheet({ k, close, spec }: Props & { readonly spec: Extract<Sheet
       description={`${spec.title} · ${fmt.dateTime(entry.at)}`}
       extraClass="cu-comment-sheet"
     >
-      <section className="cu-cm-body" aria-label={t("反馈")} onKeyDown={onKey}>
+      <section className="cu-cm-body" aria-label={t("Feedback")} onKeyDown={onKey}>
         {entry.pending ? (
           <div className="cu-form-tags">
-            <i className="cu-tag">{t("未发送")}</i>
+            <i className="cu-tag">{t("Not sent yet")}</i>
           </div>
         ) : null}
 
         <dl className="cu-cm-scores">
           <div>
-            <dt>{t("整体")}</dt>
+            <dt>{t("Overall")}</dt>
             <dd>★ {String(entry.answers.overall ?? "—")}</dd>
           </div>
           <div>
-            <dt>{t("沟通")}</dt>
+            <dt>{t("Comms")}</dt>
             <dd>★ {String(entry.answers.communication ?? "—")}</dd>
           </div>
           <div>
-            <dt>{t("支持")}</dt>
+            <dt>{t("Support")}</dt>
             <dd>★ {String(entry.answers.support ?? "—")}</dd>
           </div>
         </dl>
 
         {highlights ? (
           <div className="cu-cm-sec">
-            <span>{t("亮点")}</span>
+            <span>{t("Highlights")}</span>
             <p className="cu-fb-txt" dir="auto">
               {highlights}
             </p>
@@ -247,25 +247,25 @@ function CommentSheet({ k, close, spec }: Props & { readonly spec: Extract<Sheet
 
         {issues ? (
           <div className="cu-cm-sec">
-            <span>{t("建议")}</span>
+            <span>{t("Suggestions")}</span>
             <p className="cu-fb-txt" dir="auto">
               {issues}
             </p>
           </div>
         ) : null}
 
-        {!highlights && !issues ? <p className="cu-sheet-meta">{t("已评分")}</p> : null}
+        {!highlights && !issues ? <p className="cu-sheet-meta">{t("Rated")}</p> : null}
 
         {total > 1 ? (
           <div className="cu-cm-nav">
             <button type="button" className="cu-b sm ghost" disabled={idx <= 0} onClick={() => goTo(idx - 1)}>
-              {t("上一条")}
+              {t("Previous")}
             </button>
             <span className="cu-cm-pos">
               {idx + 1} / {total}
             </span>
             <button type="button" className="cu-b sm ghost" disabled={idx + 1 >= total} onClick={() => goTo(idx + 1)}>
-              {t("下一条")}
+              {t("Next")}
             </button>
           </div>
         ) : null}
@@ -283,14 +283,14 @@ function SendBack({ k, close, list, note, done }: Props & Pick<Extract<SheetSpec
   if (!e) return null;
   const off = e.review === "ok";
   const one = list.length === 1;
-  const title = e.title || t("本场活动");
+  const title = e.title || t("This event");
   const head = off
     ? one
-      ? t("关闭「{title}」", { title })
-      : t("关闭 {n} 场活动", { n: list.length })
+      ? t("Close “{title}”", { title })
+      : t("Close {n, plural, one {# Event} other {# Events}}", { n: list.length })
     : one
-      ? t("驳回「{title}」", { title })
-      : t("驳回 {n} 场活动", { n: list.length });
+      ? t("Decline “{title}”", { title })
+      : t("Decline {n, plural, one {# event} other {# events}}", { n: list.length });
   const shut = (): void => {
     done(false);
     close();
@@ -314,8 +314,8 @@ function SendBack({ k, close, list, note, done }: Props & Pick<Extract<SheetSpec
         className="cu-sheet-in"
         rows={3}
         maxLength={WHY_MAX}
-        placeholder={t("理由（选填）")}
-        aria-label={t("理由")}
+        placeholder={t("Reason (optional)")}
+        aria-label={t("Reason")}
         value={why}
         onChange={(x) => setWhy(x.target.value)}
         // biome-ignore lint/a11y/noAutofocus: the sheet opens to be written in, as V0.2's put the cursor there
@@ -323,13 +323,13 @@ function SendBack({ k, close, list, note, done }: Props & Pick<Extract<SheetSpec
       />
       <div className="cu-sheet-acts">
         <button type="button" className="cu-b primary" disabled={busy} onClick={() => void yes()}>
-          {off ? t("关闭活动") : t("驳回", { $ctx: "Button: keep this event out of the city calendar" })}
+          {off ? t("Close Event") : t("Decline", { $ctx: "Button: keep this event out of the city calendar" })}
         </button>
         <button type="button" className="cu-b ghost" onClick={shut}>
-          {t("取消")}
+          {t("Cancel")}
         </button>
       </div>
-      <p className="cu-sheet-meta">{t("发送至本城和发起人")}</p>
+      <p className="cu-sheet-meta">{t("Sent to this city and the hosts")}</p>
     </Paper>
   );
 }
@@ -341,7 +341,9 @@ function TrashSheet({ k, close, list, done }: Props & Pick<Extract<SheetSpec, { 
   const first = list[0];
   if (!first) return null;
   const one = list.length === 1;
-  const head = one ? t("删除「{title}」？", { title: first.title || t("本场活动") }) : t("删除 {n} 场活动？", { n: list.length });
+  const head = one
+    ? t("Delete “{title}”?", { title: first.title || t("This event") })
+    : t("Delete {n, plural, one {# event} other {# events}}?", { n: list.length });
   const shut = (): void => {
     done(false);
     close();
@@ -360,16 +362,18 @@ function TrashSheet({ k, close, list, done }: Props & Pick<Extract<SheetSpec, { 
   };
   return (
     <Paper k={k} close={shut} title={head} busy={busy} err={err}>
-      {list.some((e) => e.src) ? <p className="cu-sheet-meta">{t("不再自动收入，可在「已删除」中恢复")}</p> : null}
+      {list.some((e) => e.src) ? (
+        <p className="cu-sheet-meta">{t("It won’t be brought in automatically again. You can restore it from Deleted.")}</p>
+      ) : null}
       <div className="cu-sheet-acts">
         <button type="button" className="cu-b danger" disabled={busy} onClick={() => void yes()}>
-          {t("删除", { $ctx: 'Button: delete this event so no app shows it any more; can be restored under "Deleted"' })}
+          {t("Delete", { $ctx: 'Button: delete this event so no app shows it any more; can be restored under "Deleted"' })}
         </button>
         <button type="button" className="cu-b ghost" onClick={shut}>
-          {t("取消")}
+          {t("Cancel")}
         </button>
       </div>
-      <p className="cu-sheet-meta">{t("发送至本城和发起人")}</p>
+      <p className="cu-sheet-meta">{t("Sent to this city and the hosts")}</p>
     </Paper>
   );
 }
@@ -380,9 +384,9 @@ function MapSheet({ k, close, place }: Props & { readonly place: string }): Reac
   const [osm, g] = mapLinks(place);
   const copy = async (): Promise<void> => {
     if (await k.a.copyText(name)) {
-      k.toast(t("已复制"));
+      k.toast(t("Copied"));
       close();
-    } else k.toast(t("复制失败"), true);
+    } else k.toast(t("Couldn’t copy."), true);
   };
   const row = (href: string, mark: ReactNode, cls: string, title: string, sub: string): ReactNode => (
     <li>
@@ -399,13 +403,13 @@ function MapSheet({ k, close, place }: Props & { readonly place: string }): Reac
   return (
     <Paper k={k} close={close} title={name}>
       <ul className="cu-map-pick">
-        {osm ? row(osm.href, "OSM", "osm", "OpenStreetMap", t("开源地图")) : null}
-        {g ? row(g.href, "G", "g", t("Google 地图"), "") : null}
+        {osm ? row(osm.href, "OSM", "osm", "OpenStreetMap", t("Open-source map")) : null}
+        {g ? row(g.href, "G", "g", t("Google Maps"), "") : null}
         <li>
           <button type="button" className="cu-map-go" onClick={() => void copy()}>
             <span className="cu-map-mark">{COPY}</span>
             <span className="cu-map-t">
-              <b>{t("复制地点")}</b>
+              <b>{t("Copy Location")}</b>
             </span>
           </button>
         </li>

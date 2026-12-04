@@ -107,7 +107,7 @@ test("curate reviews host applications with status and note, offline/hangHost sa
   });
 
   device.as(HOST);
-  await expect(model.reviewApplication?.(entryId, "ok", "Unauthorized")).rejects.toThrow("仅协调者和策展人可访问");
+  await expect(model.reviewApplication?.(entryId, "ok", "Unauthorized")).rejects.toThrow("Only coordinators and curators can open this.");
 
   device.as(CURATOR, ["curator"]);
   const ok = await model.reviewApplication?.(entryId, "ok", "Verified on WhatsApp call");

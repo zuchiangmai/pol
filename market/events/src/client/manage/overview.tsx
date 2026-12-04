@@ -47,41 +47,41 @@ function Before(props: PageProps): ReactNode {
       )}
       <Review k={k} e={e} />
       {live ? k.renderSlot("events.next", owner) : null}
-      <Panel title={t("报名", { $ctx: "Heading: sign-up section, shown while nobody has signed up" })}>
+      <Panel title={t("Sign-Up", { $ctx: "Heading: sign-up section, shown while nobody has signed up" })}>
         <div className="ev-ov-sum">
           <p>
             {e.going.size ? (
-              <b className="ev-going">{t("{n} 人已报名", { n: e.going.size })}</b>
+              <b className="ev-going">{t("{n} signed up", { n: e.going.size })}</b>
             ) : n.pending ? null : (
-              <span className="meta">{t("暂无报名")}</span>
+              <span className="meta">{t("No sign-ups yet")}</span>
             )}
-            {e.plan ? <span className="meta">{t("计划 {n} 人", { n: e.plan })}</span> : null}
+            {e.plan ? <span className="meta">{t("{n} planned", { n: e.plan })}</span> : null}
           </p>
           {n.pending ? (
             <ButtonLink href={`${home}/guests/pending`}>
-              {t("待审批")} <Count n={n.pending} due />
+              {t("Pending approval")} <Count n={n.pending} due />
             </ButtonLink>
           ) : (
             <ButtonLink href={`${home}/guests`}>
               <Users aria-hidden />
-              {t("名单", { $ctx: "Manage page tab: the people who signed up" })}
+              {t("Guests", { $ctx: "Manage page tab: the people who signed up" })}
             </ButtonLink>
           )}
         </div>
       </Panel>
       {live ? <div className="ev-strip">{k.renderSlot("events.strip", owner)}</div> : null}
       <Panel>
-        <Row icon={<Users aria-hidden />} title={t("发起人与协作者")} sub={hostsLine(k, e)} href={`${home}/settings`} />
+        <Row icon={<Users aria-hidden />} title={t("Hosts and collaborators")} sub={hostsLine(k, e)} href={`${home}/settings`} />
         <Row
           icon={<Pencil aria-hidden />}
-          title={t("编辑活动内容")}
-          sub={t("封面、时间地点、介绍与议程")}
+          title={t("Edit event details")}
+          sub={t("Cover, time and place, description and agenda")}
           href={withFrom(`/events/${evSlug(k, e)}/edit`, home)}
         />
         <Row
           icon={<Link2 aria-hidden />}
-          title={t("复制反馈链接")}
-          sub={t("复制活动后反馈表地址")}
+          title={t("Copy Feedback Link")}
+          sub={t("Copy the post-event feedback form URL")}
           onClick={run(() => copyFeedbackLink(k, e))}
         />
       </Panel>
@@ -103,11 +103,11 @@ function After(props: PageProps): ReactNode {
   const n = attendanceCounts(e);
   const came = n.checked + n.walkIn;
   const showCheckin = e.checkin !== "off" || came > 0;
-  const stats: (readonly [string, string])[] = [[t("已报名"), fmt.number(n.approved)]];
+  const stats: (readonly [string, string])[] = [[t("Signed up"), fmt.number(n.approved)]];
   if (showCheckin) {
-    stats.push([t("签到人数"), fmt.number(came)]);
-    if (n.rate !== null) stats.push([t("签到率"), fmt.number(n.rate, { style: "percent", maximumFractionDigits: 0 })]);
-    stats.push([t("临时到场", { $ctx: "Post-event number: people who checked in without signing up" }), fmt.number(n.walkIn)]);
+    stats.push([t("Checked in", { $ctx: "check-in count stat" }), fmt.number(came)]);
+    if (n.rate !== null) stats.push([t("Check-in rate"), fmt.number(n.rate, { style: "percent", maximumFractionDigits: 0 })]);
+    stats.push([t("Walk-ins", { $ctx: "Post-event number: people who checked in without signing up" }), fmt.number(n.walkIn)]);
   }
   const dump = (): void => {
     const out = exportGuests(t, snapOfKit(k), eventKeyOf(e), k.nameOf);
@@ -132,18 +132,18 @@ function After(props: PageProps): ReactNode {
       </dl>
       {k.renderSlot("events.recap", owner)}
       <PostHint k={k} e={e} owner={owner} />
-      <Panel title={t("延续", { $ctx: "Post-event manage page card: export the list, copy to run the next one" })}>
-        <Row icon={<Download aria-hidden />} title={t("导出名单")} sub={t("CSV，在本机生成")} onClick={run(dump)} />
+      <Panel title={t("Follow-up", { $ctx: "Post-event manage page card: export the list, copy to run the next one" })}>
+        <Row icon={<Download aria-hidden />} title={t("Export Guest List")} sub={t("CSV, made on this device")} onClick={run(dump)} />
         <Row
           icon={<CopyPlus aria-hidden />}
-          title={t("复制办下一期")}
-          sub={t("沿用主题与地点，不带名单")}
+          title={t("Copy for the next one")}
+          sub={t("Keeps the topic and place, not the guest list")}
           href={`/events/new/copy/${e.id}`}
         />
         <Row
           icon={<Link2 aria-hidden />}
-          title={t("复制反馈链接")}
-          sub={t("复制活动后反馈表地址")}
+          title={t("Copy Feedback Link")}
+          sub={t("Copy the post-event feedback form URL")}
           onClick={run(() => copyFeedbackLink(k, e))}
         />
       </Panel>
@@ -153,8 +153,8 @@ function After(props: PageProps): ReactNode {
 
 function hostsLine(k: Kit, e: Ev): string {
   const { t } = k;
-  const hosts = e.hosts.map((who) => (who === e.host ? t("{name}（发起人）", { name: k.nameOf(who) }) : k.nameOf(who)));
-  const crew = e.crew.map((who) => t("{name}（记录员）", { name: k.nameOf(who) }));
+  const hosts = e.hosts.map((who) => (who === e.host ? t("{name} (host)", { name: k.nameOf(who) }) : k.nameOf(who)));
+  const crew = e.crew.map((who) => t("{name} (recorder)", { name: k.nameOf(who) }));
   return [...hosts, ...crew].join(" · ");
 }
 
@@ -164,7 +164,7 @@ function Review({ k, e }: Pick<PageProps, "k" | "e">): ReactNode {
   if (r === "off" && e.why)
     return (
       <Panel className="ev-review-why">
-        <Row icon={<ClipboardList aria-hidden />} tone="danger" title={t("关闭原因")} sub={<span dir="auto">{e.why}</span>} />
+        <Row icon={<ClipboardList aria-hidden />} tone="danger" title={t("Reason Closed")} sub={<span dir="auto">{e.why}</span>} />
       </Panel>
     );
   if (r !== "no") return null;
@@ -173,12 +173,12 @@ function Review({ k, e }: Pick<PageProps, "k" | "e">): ReactNode {
       <Row
         icon={<ClipboardList aria-hidden />}
         tone="danger"
-        title={e.why ? t("驳回原因") : REVIEW(t).no}
+        title={e.why ? t("Reason for declining") : REVIEW(t).no}
         sub={e.why ? <span dir="auto">{e.why}</span> : undefined}
         action={
           <ButtonLink href={`/events/new/copy/${evSlug(k, e)}`}>
             <CopyPlus aria-hidden />
-            {t("复制活动", { $ctx: "Button: create a new event based on this one" })}
+            {t("Copy Event", { $ctx: "Button: create a new event based on this one" })}
           </ButtonLink>
         }
       />

@@ -19,8 +19,8 @@ export function PostHint({ k, e, owner }: { readonly k: Kit; readonly e: Ev; rea
     <Panel className="ev-post-hint">
       <Row
         icon={<Send aria-hidden />}
-        title={recap ? t("安装「发布」，用本场资料写复盘连帖") : t("安装「发布」，发预热帖")}
-        sub={t("在工坊装好后回到这里")}
+        title={recap ? t("Install Post to write a recap thread from this event's materials") : t("Install Post to write a warm-up post")}
+        sub={t("Install it in the Workshop, then come back here")}
         href={installAddress("post", manageHome(k, e))}
       />
     </Panel>

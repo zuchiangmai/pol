@@ -13,10 +13,10 @@ const said = (x: unknown): string => (x instanceof Error ? x.message : String(x)
 export function useWhy({ e, useNow, useCity, t }: RoomProps): string {
   const at = useNow((n) => stage(e, n));
   const closed = useCity((c) => c.closed !== undefined);
-  if (closed) return t("这座城已关闭，不能再写想法。");
-  if (at === "over") return t("活动已结束，不能再写想法");
-  if (at === "early") return t("活动开始后可以写想法");
-  return e.canWrite ? "" : t("签到后可以写想法");
+  if (closed) return t("This city has closed. You can no longer write thoughts.");
+  if (at === "over") return t("This event has ended. You can no longer write thoughts.");
+  if (at === "early") return t("You can write a thought once the event starts.");
+  return e.canWrite ? "" : t("Check in to write a thought.");
 }
 
 /**
@@ -37,8 +37,8 @@ export function Primer({
   const me = useLive((l) => l.me);
   const run = runner(toast);
   return (
-    <section className="lv-primer" aria-label={t("先看看大家在说什么")}>
-      <h2 className="lv-h">{t("先看看大家在说什么")}</h2>
+    <section className="lv-primer" aria-label={t("See what others are saying first")}>
+      <h2 className="lv-h">{t("See what others are saying first")}</h2>
       <ul className="lv-feed lv-stack">
         {room.primer.map((a) => (
           <Slip
@@ -58,7 +58,7 @@ export function Primer({
       <div className="lv-primer-go">
         <button type="button" className="lv-btn solid" onClick={onStart}>
           <PenLine size={16} aria-hidden="true" />
-          {t("开始写")}
+          {t("Start writing")}
         </button>
       </div>
     </section>
@@ -108,7 +108,7 @@ export function Compose({
     }
     setBusy(false);
   };
-  const hint = to === undefined ? t("说说你此刻的想法") : t("说说你的不同看法");
+  const hint = to === undefined ? t("What are you thinking right now?") : t("Share how you see it differently");
   return (
     <form className={to === undefined ? "lv-compose" : "lv-compose lv-reply"} onSubmit={send}>
       {to === undefined ? (
@@ -130,12 +130,12 @@ export function Compose({
         />
         <div className="lv-line">
           {anonOn ? (
-            <fieldset className="lv-seg" aria-label={t("署名方式")}>
+            <fieldset className="lv-seg" aria-label={t("Name to show")}>
               <button type="button" aria-pressed={!named} onClick={() => setNamed(false)}>
-                {t("匿名")}
+                {t("Anonymous")}
               </button>
               <button type="button" aria-pressed={named} onClick={() => setNamed(true)}>
-                {t("署名")}
+                {t("Name")}
               </button>
             </fieldset>
           ) : null}
@@ -144,11 +144,11 @@ export function Compose({
           </span>
           {to === undefined ? null : (
             <button type="button" className="lv-btn quiet lv-quit" onClick={() => actions.setReply(e.id, "")}>
-              {t("取消")}
+              {t("Cancel")}
             </button>
           )}
           <button type="submit" className="lv-btn solid lv-go" disabled={busy || !text.trim()}>
-            {t("发布")}
+            {t("Publish")}
           </button>
         </div>
       </div>

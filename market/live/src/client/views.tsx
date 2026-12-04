@@ -35,14 +35,14 @@ function Status({ e, room, t }: { readonly e: LiveEvent; readonly room: Room; re
   const time = view ? clockOf(e, view.t) : "";
   const text =
     room.heard === "busy"
-      ? t("正在归纳")
+      ? t("Summarizing…")
       : !view
         ? ""
         : k > 0
-          ? t("{k} 条新想法待归纳", { k })
+          ? t("{k, plural, one {# new thought to summarize} other {# new thoughts to summarize}}", { k })
           : time
-            ? t("依据 {n} 条想法归纳，{time} 更新", { n: view.n, time })
-            : t("依据 {n} 条想法归纳", { n: view.n });
+            ? t("From {n, plural, one {# thought} other {# thoughts}}, updated {time}", { n: view.n, time })
+            : t("Summarized from {n} thoughts", { n: view.n });
   return text ? (
     <p className="lv-ainote" aria-live="polite">
       <span className="lv-ai" aria-hidden="true">
@@ -59,19 +59,30 @@ function How({ t }: { readonly t: T }): ReactNode {
       <PopoverTrigger asChild>
         <button type="button" className="lv-how">
           <CircleHelp size={14} aria-hidden="true" />
-          {t("怎么算的")}
+          {t("How this is counted")}
         </button>
       </PopoverTrigger>
       <PopoverContent tone="warm" className="lv-how-pop">
         <p>
-          {t("AI 读全场的想法，把主张相同的归成一种观点：至少 {n} 人写下有立场的想法才开始归纳，每种观点至少有 {k} 人写过", {
-            n: MIN_VOICES,
-            k: AUTHORS_MIN,
-          })}
+          {t(
+            "AI reads every thought and groups those that argue the same thing into a view. It starts once {n} people have written something with a stance, and each view needs at least {k} writers.",
+            {
+              n: MIN_VOICES,
+              k: AUTHORS_MIN,
+            },
+          )}
         </p>
-        <p>{t("每人只算进一种观点：看你写的想法大多在哪一种，写得一样多再看你赞的；只赞没写的，按赞的算")}</p>
-        <p>{t("提问、闲聊和发起人的话题不算立场；有立场但还归不进的放在「未归类」，攒够了会归纳出新的观点")}</p>
-        <p>{t("「大家都认同」的那条，要有至少两种观点的人写过或赞过")}</p>
+        <p>
+          {t(
+            "Each person counts toward one view: where most of what they wrote falls, their likes breaking a tie. Those who only liked count by their likes.",
+          )}
+        </p>
+        <p>
+          {t(
+            "Questions, chat and the host's topic are not stances. Thoughts with a stance that fit no view yet wait under Unsorted until there are enough to form a new view.",
+          )}
+        </p>
+        <p>{t("What all agree on must be written or liked by people from at least two views.")}</p>
       </PopoverContent>
     </Popover>
   );
@@ -150,7 +161,7 @@ function Notes({
       {more > 0 ? (
         <div className="lv-earlier">
           <button type="button" className="lv-btn quiet sm" onClick={() => setShown(shown + PAGE)}>
-            {t("再看 {n} 条", { n: Math.min(PAGE, more) })}
+            {t("Show {n} more", { n: Math.min(PAGE, more) })}
           </button>
         </div>
       ) : null}
@@ -162,12 +173,12 @@ function Agree({ a, deck }: { readonly a: Thought; readonly deck: Deck }): React
   const { props, me, why, replying, actsOf } = deck;
   const { useName, t } = props;
   return (
-    <section className="lv-agree" aria-label={t("大家都认同")}>
+    <section className="lv-agree" aria-label={t("Everyone agrees")}>
       <span className="lv-agree-k" aria-hidden="true">
         <Heart size={16} />
       </span>
       <div className="lv-agree-b">
-        <h3>{t("大家都认同")}</h3>
+        <h3>{t("Everyone agrees")}</h3>
         <p dir="auto">{a.text}</p>
         <Foot a={a} me={me} still={why !== ""} {...actsOf(a)} useName={useName} t={t} />
         {replying === a.id && !why ? <Compose {...props} re={a} /> : null}
@@ -186,7 +197,7 @@ function Cloud({ room, onOpen, t }: { readonly room: Room; readonly onOpen: (ope
   const wide = cloud(items, WIDE);
   if (!narrow.spots.length) return null;
   const top = Math.max(0, ...views.map((v) => v.n));
-  const person = t("人", { $ctx: "Large text in a bubble: follows the number of people" });
+  const person = t("people", { $ctx: "Large text in a bubble: follows the number of people" });
   return (
     <div className="lv-cloud" style={{ "--nr": round(narrow.ratio), "--wr": round(wide.ratio) } as CSSProperties}>
       {narrow.spots.map((s) => {
@@ -202,13 +213,19 @@ function Cloud({ room, onOpen, t }: { readonly room: Room; readonly onOpen: (ope
         const v = views.find((x) => x.id === s.key);
         if (!v)
           return (
-            <div key={UNDECIDED} className="lv-bub u" role="img" aria-label={t("还在想 {n} 人", { n: s.n })} style={at as CSSProperties}>
+            <div
+              key={UNDECIDED}
+              className="lv-bub u"
+              role="img"
+              aria-label={t("{n, plural, one {# person is} other {# people are}} still thinking", { n: s.n })}
+              style={at as CSSProperties}
+            >
               <span className="lv-bub-in">
                 <span className="lv-bub-n">
                   {s.n}
                   <small>{person}</small>
                 </span>
-                <b>{t("还在想")}</b>
+                <b>{t("Still thinking")}</b>
               </span>
             </div>
           );
@@ -219,11 +236,15 @@ function Cloud({ room, onOpen, t }: { readonly room: Room; readonly onOpen: (ope
             key={v.id}
             type="button"
             className={`lv-bub ${slotClass(v.slot)}`}
-            aria-label={mine ? t("{name} {n} 人，你在这里", { name: v.name, n: v.n }) : t("{name} {n} 人", { name: v.name, n: v.n })}
+            aria-label={
+              mine
+                ? t("{name}: {n, plural, one {# person} other {# people}}, you are here", { name: v.name, n: v.n })
+                : t("{name} {n, plural, one {# person} other {# people}}", { name: v.name, n: v.n })
+            }
             style={at as CSSProperties}
             onClick={() => onOpen(v.id)}
           >
-            {mine ? <span className="lv-bub-me">{t("我", { $ctx: "Small tag on a bubble corner: I belong to this opinion" })}</span> : null}
+            {mine ? <span className="lv-bub-me">{t("Me", { $ctx: "Small tag on a bubble corner: I belong to this opinion" })}</span> : null}
             <span className="lv-bub-in">
               <span className="lv-bub-n">
                 {v.n}
@@ -252,18 +273,18 @@ function Rests({ room, onOpen, t }: { readonly room: Room; readonly onOpen: (ope
         <button key={v.id} type="button" className={`lv-rchip ${slotClass(v.slot)}`} onClick={() => onOpen(v.id)}>
           <i aria-hidden="true" />
           <span dir="auto">{v.name}</span>
-          <b>{t("{n} 人", { n: v.n })}</b>
+          <b>{t("{n, plural, one {# person} other {# people}}", { n: v.n })}</b>
         </button>
       ))}
       {room.loose.length ? (
         <button type="button" className="lv-rchip" onClick={() => onOpen("loose")}>
-          {t("未归类", { $ctx: "Live opinions page: thoughts with a stance that fit no opinion" })}
+          {t("Unsorted", { $ctx: "Live opinions page: thoughts with a stance that fit no opinion" })}
           <b>{room.loose.length}</b>
         </button>
       ) : null}
       {room.off.length ? (
         <button type="button" className="lv-rchip" onClick={() => onOpen("off")}>
-          {t("提问与闲聊")}
+          {t("Questions and chat")}
           <b>{room.off.length}</b>
         </button>
       ) : null}
@@ -290,8 +311,8 @@ function Wall({
           <button type="button" className="lv-col-hd" onClick={() => onOpen(v.id)}>
             <i aria-hidden="true" />
             <b dir="auto">{v.name}</b>
-            {room.placed.mine === v.id ? <span className="lv-tag">{t("你", { $ctx: "Tag: I belong to this opinion" })}</span> : null}
-            <span>{t("{n} 人", { n: v.n })}</span>
+            {room.placed.mine === v.id ? <span className="lv-tag">{t("You", { $ctx: "Tag: I belong to this opinion" })}</span> : null}
+            <span>{t("{n, plural, one {# person} other {# people}}", { n: v.n })}</span>
           </button>
           <div className="lv-col-b">
             <Notes says={tops(stance(v.says))} deck={deck} own={v.id} shape="column" />
@@ -299,11 +320,11 @@ function Wall({
         </section>
       ))}
       {rest.length ? (
-        <section className="lv-col u" aria-label={t("未归类 · 闲聊")}>
+        <section className="lv-col u" aria-label={t("Unsorted · Chat")}>
           <div className="lv-col-hd">
             <i aria-hidden="true" />
-            <b>{t("未归类 · 闲聊")}</b>
-            <span>{t("{n} 条", { n: rest.length })}</span>
+            <b>{t("Unsorted · Chat")}</b>
+            <span>{t("{n, plural, one {# statement} other {# statements}}", { n: rest.length })}</span>
           </div>
           <div className="lv-col-b">
             <Notes says={tops(rest)} deck={deck} shape="column" />
@@ -328,16 +349,16 @@ function Strip({
   const rests = [
     {
       key: "loose" as const,
-      label: t("未归类", { $ctx: "Live opinions page: thoughts with a stance that fit no opinion" }),
+      label: t("Unsorted", { $ctx: "Live opinions page: thoughts with a stance that fit no opinion" }),
       n: room.loose.length,
     },
-    { key: "off" as const, label: t("提问与闲聊"), n: room.off.length },
+    { key: "off" as const, label: t("Questions and chat"), n: room.off.length },
   ];
   return (
-    <nav className="lv-strip" aria-label={t("观点")}>
+    <nav className="lv-strip" aria-label={t("Views")}>
       <button type="button" className="lv-vchip back" onClick={() => onOpen(null)}>
         <ChevronLeft size={16} aria-hidden="true" />
-        {t("全部", { $ctx: "Opinions page: back to all opinions" })}
+        {t("All", { $ctx: "Opinions page: back to all opinions" })}
       </button>
       {room.views.length > 1
         ? ranked(room.views).map((v) => (
@@ -346,7 +367,7 @@ function Strip({
               type="button"
               className={`lv-vchip ${slotClass(v.slot)}`}
               aria-pressed={open === v.id}
-              aria-label={t("{name} {n} 人", { name: v.name, n: v.n })}
+              aria-label={t("{name} {n, plural, one {# person} other {# people}}", { name: v.name, n: v.n })}
               onClick={() => onOpen(v.id)}
             >
               <i>{v.n}</i>
@@ -370,7 +391,9 @@ function Names({ who, useName, t }: { readonly who: readonly string[]; readonly 
   const a = useName(who[0] ?? "");
   const b = useName(who[1] ?? "");
   return (
-    <span dir="auto">{who.length > 2 ? t("{a}、{b} 等 {n} 人", { a, b, n: who.length }) : fmt.list([a, b].slice(0, who.length))}</span>
+    <span dir="auto">
+      {who.length > 2 ? t("{a}, {b} and others · {n} people", { a, b, n: who.length }) : fmt.list([a, b].slice(0, who.length))}
+    </span>
   );
 }
 
@@ -391,8 +414,11 @@ function Hero({
     <section className={`lv-hero ${slotClass(v.slot)}`}>
       <p className="lv-hero-k">
         <i aria-hidden="true" />
-        {t("{n} 人 · {m} 条想法 · 获赞 {k}", { n: v.n, m: says.length, k: says.reduce((sum, x) => sum + x.ups, 0) })}
-        {room.placed.mine === v.id ? <span className="lv-tag">{t("你在这里")}</span> : null}
+        {t(
+          "{n, plural, one {# person} other {# people}} · {m, plural, one {# thought} other {# thoughts}} · {k, plural, one {# like} other {# likes}}",
+          { n: v.n, m: says.length, k: says.reduce((sum, x) => sum + x.ups, 0) },
+        )}
+        {room.placed.mine === v.id ? <span className="lv-tag">{t("You are here")}</span> : null}
       </p>
       <h2 dir="auto">{v.name}</h2>
       {v.say ? (
@@ -427,13 +453,17 @@ function Aside({
       <section className="lv-hero u">
         <p className="lv-hero-k">
           <i aria-hidden="true" />
-          {t("{n} 条想法", { n: says.length })}
+          {t("{n, plural, one {# thought} other {# thoughts}}", { n: says.length })}
         </p>
         <h2>
-          {open === "loose" ? t("未归类", { $ctx: "Live opinions page: thoughts with a stance that fit no opinion" }) : t("提问与闲聊")}
+          {open === "loose"
+            ? t("Unsorted", { $ctx: "Live opinions page: thoughts with a stance that fit no opinion" })
+            : t("Questions and chat")}
         </h2>
         <p className="lv-hero-say">
-          {open === "loose" ? t("有立场、但还归不进哪一种观点的想法") : t("提问、闲聊，和被标为无关的想法：不算立场")}
+          {open === "loose"
+            ? t("Thoughts that take a stance but fit none of the views yet")
+            : t("Questions, chat, and thoughts marked off-topic: not counted as a stance")}
         </p>
       </section>
       <Notes key={open} says={tops(says)} deck={deck} shape="masonry" />
@@ -449,22 +479,22 @@ function Gather({ room, deck, t }: { readonly room: Room; readonly deck: Deck; r
       <section className="lv-gather">
         <p className="lv-kick">
           <Hourglass size={14} aria-hidden="true" />
-          {t("收集中")}
+          {t("Collecting")}
         </p>
-        <h2>{t("再有 {m} 人表态，就开始归纳观点", { m })}</h2>
+        <h2>{t("Views are summarised once {m, plural, one {# more person takes} other {# more people take}} a stance", { m })}</h2>
         <div className="lv-slots">
           <Faces who={voiced(room)} most={8} size={36} />
           <span className="lv-slot" aria-hidden="true">
             +{m}
           </span>
         </div>
-        <p className="lv-ainote">{t("写下一条自己的想法，就算表态")}</p>
+        <p className="lv-ainote">{t("Writing a thought of your own counts as taking a stance")}</p>
       </section>
       {says.length ? (
         <>
           <h3 className="lv-sub">
-            {t("已经写下的想法")}
-            <span>{t("{n} 条", { n: says.length })}</span>
+            {t("Thoughts so far")}
+            <span>{t("{n, plural, one {# statement} other {# statements}}", { n: says.length })}</span>
           </h3>
           <Notes says={tops(says)} deck={deck} shape="masonry" />
         </>
@@ -511,7 +541,7 @@ export function Views(props: RoomProps): ReactNode {
       onLike: (on) => run(() => like(e.id, a.id, on)),
       onDiffer: () => actions.setReply(e.id, replying === a.id ? "" : a.id),
       onPick: marks.pickOf(a),
-      items: marking && !marks.pick ? [{ label: t("隐藏"), onSelect: run(() => hide(e.id, a.id)) }, ...marks.marksOf(a)] : [],
+      items: marking && !marks.pick ? [{ label: t("Hide"), onSelect: run(() => hide(e.id, a.id)) }, ...marks.marksOf(a)] : [],
     }),
     toFlow: (id) => () => {
       actions.setAim(e.id, id);
@@ -530,13 +560,13 @@ export function Views(props: RoomProps): ReactNode {
         <span className="lv-blank-i" aria-hidden="true">
           <MessageCircle size={26} />
         </span>
-        <p className="lv-blank-t">{syncing ? t("正在读取…") : t("还没有人写想法")}</p>
+        <p className="lv-blank-t">{syncing ? t("Reading…") : t("No one has written a thought yet")}</p>
         {syncing ? null : why ? (
           <p className="lv-blank-s">{why}</p>
         ) : (
           <button type="button" className="lv-btn solid" onClick={() => actions.setTab(e.id, "flow")}>
             <PenLine size={16} aria-hidden="true" />
-            {t("去写第一条")}
+            {t("Write the first one")}
           </button>
         )}
       </div>
@@ -558,7 +588,9 @@ export function Views(props: RoomProps): ReactNode {
             <ChartPie size={26} />
           </span>
           <p className="lv-empty">
-            {!view && ai && room.heard === "idle" && !moderates(e, me) ? t("等发起人或审核人打开现场后开始归纳") : t("暂无观点")}
+            {!view && ai && room.heard === "idle" && !moderates(e, me)
+              ? t("Summarising starts when a host or reviewer opens the room.")
+              : t("No views yet")}
           </p>
           <Status e={e} room={room} t={t} />
           {view || (ai && room.heard !== "off") ? null : <Off e={e} city={city} ai={ai} t={t} />}
@@ -567,9 +599,22 @@ export function Views(props: RoomProps): ReactNode {
   else if (one)
     body = (
       <>
-        <Head title={one.n > 0 ? t("目前大家看法一致 · {n} 人", { n: one.n }) : t("目前大家看法一致")} e={e} room={room} t={t} />
+        <Head
+          title={
+            one.n > 0
+              ? t("So far everyone sees it the same way · {n, plural, one {# person} other {# people}}", { n: one.n })
+              : t("So far everyone sees it the same way.")
+          }
+          e={e}
+          room={room}
+          t={t}
+        />
         <Hero v={one} room={room} useName={useName} t={t} />
-        {still > 0 ? <p className="lv-ainote lv-also">{t("另有 {n} 人还在想", { n: still })}</p> : null}
+        {still > 0 ? (
+          <p className="lv-ainote lv-also">
+            {t("{n, plural, one {# more person is} other {# more people are}} still thinking", { n: still })}
+          </p>
+        ) : null}
         {agree ? <Agree a={agree} deck={deck} /> : null}
         <Notes says={tops(stance(one.says))} deck={deck} own={one.id} shape="masonry" tint={slotClass(one.slot)} />
         <Rests room={room} onOpen={onOpen} t={t} />
@@ -586,15 +631,23 @@ export function Views(props: RoomProps): ReactNode {
   else
     body = (
       <>
-        <Head title={t("{n} 人，{k} 种观点", { n: room.placed.people, k: views.length })} e={e} room={room} t={t}>
-          <fieldset className="lv-seg" aria-label={t("观点的排法")}>
+        <Head
+          title={t("{n, plural, one {# person} other {# people}}, {k, plural, one {# view} other {# views}}", {
+            n: room.placed.people,
+            k: views.length,
+          })}
+          e={e}
+          room={room}
+          t={t}
+        >
+          <fieldset className="lv-seg" aria-label={t("View layout")}>
             <button type="button" aria-pressed={mode === "bubbles"} onClick={() => actions.setViewMode(e.id, "bubbles")}>
               <Bubbles size={16} aria-hidden="true" />
-              {t("气泡")}
+              {t("Bubbles")}
             </button>
             <button type="button" aria-pressed={mode === "wall"} onClick={() => actions.setViewMode(e.id, "wall")}>
               <LayoutDashboard size={16} aria-hidden="true" />
-              {t("便签墙")}
+              {t("Note wall")}
             </button>
           </fieldset>
         </Head>

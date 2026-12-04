@@ -48,7 +48,7 @@ test("another event's ticket does not count, read or handed to checkIn", async (
   device.as(HOST, ["coordinator"]);
   const read = await api.readTicket(one("k2"), code);
   expect(read).toMatchObject({ who: GUEST, why: "event" });
-  await expect(api.checkIn(one("k2"), GUEST, { ticket: read.ticket })).rejects.toThrow("这是别场活动的门票");
+  await expect(api.checkIn(one("k2"), GUEST, { ticket: read.ticket })).rejects.toThrow("This ticket is for a different event.");
   expect(device.records("ev/seen")).toHaveLength(0);
 });
 
@@ -74,10 +74,10 @@ test("someone else's ticket does not check this person in", async () => {
   device.as(HOST, ["coordinator"]);
   const read = await api.readTicket(one("k1"), code);
   const err = await api.checkIn(one("k1"), OTHER, { ticket: read.ticket }).catch((x: unknown) => x);
-  expect((err as Error).message).toBe("门票与出示的人不符");
+  expect((err as Error).message).toBe("The ticket doesn’t match the person showing it.");
   expect((err as { stale?: boolean }).stale).toBeUndefined();
   const posed = { ...(read.ticket as object), who: OTHER };
-  await expect(api.checkIn(one("k1"), OTHER, { ticket: posed })).rejects.toThrow("门票与出示的人不符");
+  await expect(api.checkIn(one("k1"), OTHER, { ticket: posed })).rejects.toThrow("The ticket doesn’t match the person showing it.");
   expect(device.records("ev/seen")).toHaveLength(0);
 });
 

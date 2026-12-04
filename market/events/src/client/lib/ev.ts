@@ -15,15 +15,15 @@ export const localeNow = (): string => {
 
 /** Who sees an event: the keys are what records hold, the names in the person's words (V0.2's os words). */
 export const SCOPES = (t: Say): Readonly<Record<string, string>> => ({
-  public: t("公开", { $key: true, $ctx: "Event calendar scope: the city calendar and bulletin board" }),
-  polis: t("仅本城居民", { $key: true, $ctx: "Event calendar scope" }),
-  link: t("不公开 · 凭链接", { $key: true, $ctx: "Event calendar scope: not in any list, opens only with the link" }),
+  public: t("Public", { $key: true, $ctx: "Event calendar scope: the city calendar and bulletin board" }),
+  polis: t("Residents only", { $key: true, $ctx: "Event calendar scope" }),
+  link: t("Unlisted", { $key: true, $ctx: "Event calendar scope: not in any list, opens only with the link" }),
 });
 /** The grey line under each in the picker, saying who sees it. */
 export const SCOPE_HINTS = (t: Say): Readonly<Record<string, string>> => ({
-  public: t("进城的日历和公告栏，所有人都能看到", { $key: true }),
-  polis: t("只有本城居民看得到", { $key: true }),
-  link: t("不进任何列表，只有收到链接的人能打开和报名", { $key: true }),
+  public: t("On the city calendar and in Notices. Everyone can see it.", { $key: true }),
+  polis: t("Only residents of this city can see it.", { $key: true }),
+  link: t("Not in any list. Only people with the link can open it and sign up.", { $key: true }),
 });
 
 export const localTz = (): string => {
@@ -448,23 +448,23 @@ export const randomStyle = (pick = Math.random): { tint: string; motif: string }
 };
 /** Display names for poster ground tints. */
 export const TINT_NAMES = (t: Say): Readonly<Record<string, string>> => ({
-  wine: t("酒红"),
-  brick: t("砖红"),
-  amber: t("琥珀"),
-  olive: t("橄榄绿"),
-  pine: t("松绿"),
-  teal: t("青绿"),
-  ocean: t("海蓝"),
-  plum: t("紫", { $ctx: "Poster color name" }),
+  wine: t("Wine"),
+  brick: t("Brick"),
+  amber: t("Amber"),
+  olive: t("Olive"),
+  pine: t("Pine"),
+  teal: t("Teal"),
+  ocean: t("Ocean"),
+  plum: t("Plum", { $ctx: "Poster color name" }),
 });
 /** Display names for poster motif patterns. */
 export const MOTIF_NAMES = (t: Say): Readonly<Record<string, string>> => ({
-  rings: t("圆环"),
-  stripes: t("条纹"),
-  dots: t("点阵"),
-  grid: t("网格"),
-  waves: t("波浪"),
-  colonnade: t("柱廊"),
+  rings: t("Rings"),
+  stripes: t("Stripes"),
+  dots: t("Dots"),
+  grid: t("Grid"),
+  waves: t("Waves"),
+  colonnade: t("Colonnade"),
 });
 
 /** Extracts the first https/http URL when pasting a meeting invitation (e.g. Tencent Meeting / Zoom). */
@@ -482,15 +482,15 @@ export function formatDuration(t: Say, startMs: number, endMs: number, allDay = 
   if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return "";
   if (allDay) {
     const days = Math.max(1, Math.round((endMs - startMs) / (24 * HOUR)));
-    return days > 1 ? t("{n} 天", { n: days }) : t("全天");
+    return days > 1 ? t("{n} days", { n: days }) : t("All day");
   }
   const mins = Math.round((endMs - startMs) / 60_000);
   if (mins <= 0) return "";
   const h = Math.floor(mins / 60);
   const m = mins % 60;
-  if (h >= 24 && m === 0 && h % 24 === 0) return t("{n} 天", { n: h / 24 });
-  if (h === 0) return t("{m} 分钟", { m });
-  return m === 0 ? t("{h} 小时", { h }) : t("{h} 小时 {m} 分", { h, m });
+  if (h >= 24 && m === 0 && h % 24 === 0) return t("{n} days", { n: h / 24 });
+  if (h === 0) return t("{m} min", { m });
+  return m === 0 ? t("{h} hr", { h }) : t("{h} hr {m} min", { h, m });
 }
 
 /** Shifts a YYYY-MM-DD date string by `days` calendar days in UTC. */
