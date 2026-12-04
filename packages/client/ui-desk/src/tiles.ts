@@ -105,18 +105,12 @@ interface Carded {
   readonly publisher: string;
 }
 
-/** A card that stands on the home: whose it is, and how large among a phone's icons. */
-export interface CardPlan<T> {
-  readonly app: T;
-  readonly size: CardSize;
-}
-
 /**
  * The cards that stand on the desktop beside the apps' tiles, in the order they stand: one for each of `apps` that
  * pol publishes and DEFAULT_CARDS names, until the person arranges the desktop. An app keeps its tile; its card is one
  * more place.
  */
-export function cardsOf<T extends Carded>(apps: readonly T[]): readonly CardPlan<T>[] {
+export function cardsOf<T extends Carded>(apps: readonly T[]): readonly { readonly app: T; readonly size: CardSize }[] {
   return [...DEFAULT_CARDS].flatMap(([name, size]) => {
     const app = apps.find((one) => one.publisher === "pol" && one.name === name);
     return app ? [{ app, size }] : [];

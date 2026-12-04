@@ -36,7 +36,7 @@ export function EventsCard({ size, useEvents, useClock, t }: Props): ReactNode {
   if (lead === undefined) {
     return (
       <DeskCard tinted>
-        <DeskCardLead href="/events" title={loaded ? t("No upcoming events") : undefined} />
+        <DeskCardLead href="/events" meta={loaded ? t("No upcoming events") : undefined} />
       </DeskCard>
     );
   }

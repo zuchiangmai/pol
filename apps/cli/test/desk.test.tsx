@@ -8,10 +8,9 @@ import { deviceModules } from "@pol/bundle-device/modules";
 import { pageModules } from "@pol/bundle-page/modules";
 import { cell, type Source } from "@pol/contract/source";
 import { appId, type CityView, codeCid, type Listing, manifestOf } from "@pol/device";
-import { viewport } from "@pol/page-testing";
 import { randomSecretKey, secretKeySigner } from "@pol/zu";
 import { type Context, Service } from "cordis";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { buildApp } from "../../../scripts/build-market.ts";
 import { profiles } from "../src/profiles.ts";
 
@@ -24,8 +23,6 @@ const ME = "did:zu:ewvi7nxzyoun6zhxrhs64oiz";
 let page: App | undefined;
 let silent: Server | undefined;
 const sockets = new Set<Socket>();
-
-beforeEach(() => viewport("phone"));
 
 afterEach(async () => {
   await page?.dispose();

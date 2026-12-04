@@ -34,13 +34,3 @@ export async function framed(root: Context, city: Partial<UiCityConfig> = {}, pr
     },
   };
 }
-
-declare global {
-  interface Window {
-    readonly happyDOM: { setViewport(viewport: { readonly width: number; readonly height: number }): void };
-  }
-}
-
-/** In happy-dom, draws the page as wide as a phone (390 pixels) or as a computer (1440): the desktop's home differs between them. */
-export const viewport = (kind: "phone" | "computer"): void =>
-  window.happyDOM.setViewport(kind === "phone" ? { width: 390, height: 844 } : { width: 1440, height: 900 });

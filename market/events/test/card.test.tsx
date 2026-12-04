@@ -177,10 +177,10 @@ test("a wider card stands its parts side by side and lists the events after the 
 
 test("with no event coming the card says so and leads to the calendar; before the records are read it says nothing", () => {
   const none = draw(snapOf([]));
-  expect(text(none, ".dc-title")).toBe("暂无即将举行的活动");
+  expect(text(none, ".dc-meta")).toBe("暂无即将举行的活动");
   expect(none.querySelector(".dc-lead")?.getAttribute("href")).toBe("/events");
   act(() => root?.unmount());
   const unread = draw(snapOf([], { loaded: false }));
-  expect(unread.querySelector(".dc-title")).toBeNull();
+  expect(unread.querySelector(".dc-meta")).toBeNull();
   expect(unread.querySelector(".dc")).not.toBeNull();
 });

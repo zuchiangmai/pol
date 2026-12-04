@@ -1,4 +1,4 @@
-import { type Cell, cell } from "@pol/app-kit/source";
+import { cell } from "@pol/app-kit/source";
 import type { AppsService } from "@pol/apps";
 import type { KeyService } from "@pol/device";
 import { domain } from "@pol/locale/words";
@@ -6,7 +6,7 @@ import type {} from "@pol/ui-layout";
 import type {} from "@pol/ui-theme";
 import type { Context } from "cordis";
 import { HOME_APPS, looksOf, widgetsOf } from "../desk.ts";
-import { type DeskFace, DeskPage, type Say, type Turn } from "./page.tsx";
+import { type DeskFace, DeskPage, type Say } from "./page.tsx";
 import { deskStore } from "./store.ts";
 import { THEMES } from "./themes.ts";
 
@@ -45,12 +45,8 @@ export function apply(ctx: Context): void {
     }, "ui-desk.login");
   });
 
-  const wide = cell(false);
-  ctx.effect(() => watchWide(wide), "ui-desk.wide");
-  const turns = cell<Turn>({ n: 0, by: 0 });
-
   const face: DeskFace = {
-    hooks: { looks: looksOf(ctx), widgets: widgets.source, canLogin, turns },
+    hooks: { looks: looksOf(ctx), widgets: widgets.source, canLogin },
     words: {
       os: ctx.locale.bind("os") as Say,
       passport: ctx.locale.bind("passport") as Say,
@@ -82,36 +78,34 @@ export function apply(ctx: Context): void {
     after: widgets.after,
   };
   const store = deskStore();
-  const paged = {
-    name: "main",
-    key: DESK,
-    locale: "pol-shell",
-    children: { "desk.card": { kind: "keyed", scope: "root" } },
-    store,
-    inject: () => face,
-  } as const;
-  const warn = (err: unknown): void => ctx.logger("ui-desk").warn(err);
   const homes: Readonly<Record<string, () => () => void>> = {
-    [THEMES.pages]: () => ctx.slots.register(paged, DeskPage),
-    [WIDE_HOME]: () =>
-      later(
-        import("./wide.tsx"),
-        ({ WideDeskPage, listTurns }) => {
-          const page = ctx.slots.register(paged, WideDeskPage);
-          const keys = listTurns(onDesk, turns);
-          return () => {
-            keys();
-            page();
-          };
+    [THEMES.pages]: () =>
+      ctx.slots.register(
+        {
+          name: "main",
+          key: DESK,
+          locale: "pol-shell",
+          children: { "desk.card": { kind: "keyed", scope: "root" } },
+          store,
+          inject: () => face,
         },
-        warn,
+        DeskPage,
       ),
-    [THEMES.classic]: () =>
-      later(
-        import("./classic.tsx"),
-        ({ ClassicPage }) => ctx.slots.register({ name: "main", key: DESK, locale: "pol-shell", inject: () => face }, ClassicPage),
-        warn,
-      ),
+    [THEMES.classic]: () => {
+      let gone = false;
+      let unregister = (): void => {};
+      void import("./classic.tsx").then(
+        ({ ClassicPage }) => {
+          if (gone) return;
+          unregister = ctx.slots.register({ name: "main", key: DESK, locale: "pol-shell", inject: () => face }, ClassicPage);
+        },
+        (err: unknown) => ctx.logger("ui-desk").warn(err),
+      );
+      return () => {
+        gone = true;
+        unregister();
+      };
+    },
   };
 
   ctx.effect(
@@ -120,10 +114,7 @@ export function apply(ctx: Context): void {
         id: THEMES.pages,
         order: 0,
         title: () => tShell("Pages and cards"),
-        about: () =>
-          tShell(
-            "Apps and cards on pages: on a phone they share each page; on a computer the cards have pages of their own and the apps wait in a Dock.",
-          ),
+        about: () => tShell("Apps and cards on pages: swipe between them on a phone, see them all at once on a computer."),
       }),
     "ui-desk.theme-pages",
   );
@@ -141,7 +132,7 @@ export function apply(ctx: Context): void {
   let drawn = "";
   let undraw = (): void => {};
   const draw = (): void => {
-    const chosen = ctx.theme.chosen() === THEMES.pages && wide.getSnapshot() ? WIDE_HOME : ctx.theme.chosen();
+    const chosen = ctx.theme.chosen();
     const home = homes[chosen];
     const next = home ? chosen : "";
     if (next === drawn) return;
@@ -167,29 +158,4 @@ export function apply(ctx: Context): void {
     };
   }, "ui-desk.home");
   ctx.on("theme/chosen", draw);
-  ctx.effect(() => wide.subscribe(draw), "ui-desk.wide-home");
-}
-
-const WIDE = "(min-width: 761px)";
-const WIDE_HOME = "pages:wide";
-
-function watchWide(wide: Cell<boolean>): () => void {
-  if (typeof matchMedia !== "function") return () => {};
-  const list = matchMedia(WIDE);
-  const read = (): void => wide.set(list.matches);
-  read();
-  list.addEventListener("change", read);
-  return () => list.removeEventListener("change", read);
-}
-
-function later<T>(loading: Promise<T>, start: (loaded: T) => () => void, warn: (err: unknown) => void): () => void {
-  let gone = false;
-  let stop = (): void => {};
-  void loading.then((loaded) => {
-    if (!gone) stop = start(loaded);
-  }, warn);
-  return () => {
-    gone = true;
-    stop();
-  };
 }

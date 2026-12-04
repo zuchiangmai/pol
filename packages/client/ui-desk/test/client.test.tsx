@@ -5,7 +5,7 @@ import type { AppStatus } from "@pol/apps";
 import { guarded } from "@pol/boot/sandbox";
 import { v } from "@pol/contract/view";
 import * as locale from "@pol/locale";
-import { type Framed, framed, viewport } from "@pol/page-testing";
+import { type Framed, framed } from "@pol/page-testing";
 import * as renderer from "@pol/ui/renderer";
 import { MISSING_PAGE } from "@pol/ui-layout";
 import * as theme from "@pol/ui-theme";
@@ -28,7 +28,6 @@ let row: Fiber;
 let apps: AppStatus[];
 
 beforeEach(async () => {
-  viewport("phone");
   apps = [status("events", "活动", "p-theatre"), status("archive", "档案馆", "p-shelves")];
   root = new Context();
   await root.plugin(ViewService, { open: ["home.apps"] });
@@ -190,28 +189,4 @@ test("when the row goes its themes and its home go with it", async () => {
   await row.dispose();
   expect(root.get("theme")?.themes()).toEqual([]);
   expect(root.slots.entriesOfSlot("main").some((entry) => entry.options.key === "shell.home")).toBe(false);
-});
-
-test("on a computer the home is pages of cards, and the keys left and right turn them unless something is typed", async () => {
-  root.layout.go("/");
-  await vi.waitFor(() => expect(frame.box.querySelector("#desk .pages")).not.toBeNull(), { timeout: 5000 });
-  viewport("computer");
-  await vi.waitFor(() => expect(frame.box.querySelector("#desk .shelves")).not.toBeNull(), { timeout: 5000 });
-  expect(frame.box.querySelector("#desk .pages")).toBeNull();
-  const turned: Element[] = [];
-  const spy = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(function (this: HTMLElement) {
-    turned.push(this);
-  });
-  const pages = [...(frame.box.querySelector("#desk .shelves")?.children ?? [])];
-  const key = (on: EventTarget, init: KeyboardEventInit): void =>
-    void on.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, ...init }));
-  key(document, { key: "ArrowRight", metaKey: true });
-  key(frame.box.querySelector("#desk .library input") ?? document, { key: "ArrowRight" });
-  key(document, { key: "ArrowUp" });
-  expect(turned).toEqual([]);
-  key(document, { key: "ArrowRight" });
-  await vi.waitFor(() => expect(turned).toEqual([pages.at(-1)]));
-  spy.mockRestore();
-  viewport("phone");
-  await vi.waitFor(() => expect(frame.box.querySelector("#desk .pages")).not.toBeNull(), { timeout: 5000 });
 });

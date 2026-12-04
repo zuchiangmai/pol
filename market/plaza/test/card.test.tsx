@@ -126,10 +126,10 @@ test("an event with no title is called untitled; with nothing to say the card sa
   act(() => root?.unmount());
 
   const none = draw(plazaOf());
-  expect(text(none, ".dc-title")).toBe("暂无呈现的活动");
+  expect(text(none, ".dc-meta")).toBe("暂无呈现的活动");
   expect(none.querySelector(".dc-lead")?.getAttribute("href")).toBe("/plaza");
   act(() => root?.unmount());
 
   const unread = draw(plazaOf({ loaded: false }));
-  expect(unread.querySelector(".dc-title")).toBeNull();
+  expect(unread.querySelector(".dc-meta")).toBeNull();
 });
