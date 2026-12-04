@@ -616,6 +616,15 @@
     },
     {
       "s": "Auto-collects"
+    },
+    {
+      "s": "End of talk"
+    },
+    {
+      "s": "The end of the talk must come after the last page turn."
+    },
+    {
+      "s": "Page turn times are estimated and may be inaccurate."
     }
   ],
   "card": [

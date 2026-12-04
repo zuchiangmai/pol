@@ -47,7 +47,8 @@ import { clock, locate, speaker, transcriptFileName } from "./lib/tape.ts";
 const said = (x: unknown): string => (x instanceof Error ? x.message : String(x));
 const sizeOf = (n: number): string =>
   n >= 1024 * 1024 ? `${(n / (1024 * 1024)).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`;
-const pageName = (n: number, t: T): string => (n ? t("Page {n}", { n }) : t("No slide"));
+const TALK_END = -1;
+const pageName = (n: number, t: T): string => (n === TALK_END ? t("End of talk") : n ? t("Page {n}", { n }) : t("No slide"));
 const artKey = (blockId: string, trLang: string): string => `${blockId}:${trLang || "orig"}`;
 const ARTICLE_CACHE = new Map<string, DeckArticle>();
 const hush = (quiet: { current: number }): void => {
@@ -335,6 +336,7 @@ export function DeckRead({
   const [editing, setEditing] = useState(false);
   const [pickPage, setPickPage] = useState(1);
   const [draft, setDraft] = useState<readonly ArcFlip[]>([]);
+  const [draftEnd, setDraftEnd] = useState(0);
   const [saving, setSaving] = useState(false);
   const [aligning, setAligning] = useState(false);
   const [mode, setMode] = useState<"sync" | "article">("sync");
@@ -350,7 +352,12 @@ export function DeckRead({
   const part = tp ? (tp.parts.find((p) => p.n === n) ?? tp.parts[0]) : undefined;
   const audioUrl = useFile(part?.file ?? "", part?.mime || "audio/webm");
   const pages = d ? d.count : Math.max(1, b.pages ?? 1);
-  const total = Math.max(tp?.dur ?? 0, b.dur, b.flip?.end ?? 0, 1000);
+  const rec = Math.max(tp?.dur ?? 0, b.dur, 1000);
+  const total = Math.max(rec, b.flip?.end ?? 0);
+  const from = !editing && b.flip ? (b.flip.flips[0]?.t ?? 0) : 0;
+  const to = !editing && b.flip ? Math.max(from + 1000, b.flip.end) : total;
+  const span = Math.max(1000, to - from);
+  const along = (ms: number): number => Math.max(0, Math.min(100, ((ms - from) / span) * 100));
 
   const effectiveFlip: ArcFlipSet | undefined = useMemo(() => {
     if (editing) {
@@ -398,10 +405,16 @@ export function DeckRead({
   const toggle = (): void => {
     const a = audio.current;
     if (!a) return;
-    if (a.paused) {
-      rejoin();
-      a.play().catch(() => {});
-    } else a.pause();
+    if (!a.paused) {
+      a.pause();
+      return;
+    }
+    if (cur < from || cur >= to) {
+      seek(from);
+      return;
+    }
+    rejoin();
+    a.play().catch(() => {});
   };
 
   const cycleRate = (): void => {
@@ -413,17 +426,25 @@ export function DeckRead({
   const startEdit = (): void => {
     const base = b.flip?.flips ?? effectiveFlip?.flips ?? [{ t: 0, page: 1 }];
     setDraft(base);
+    setDraftEnd(b.flip && b.flip.end < rec ? b.flip.end : 0);
     setPickPage(1);
     setEditing(true);
   };
 
   const assignLine = (tMs: number): void => {
+    if (pickPage === TALK_END) {
+      const segs = tp?.segs ?? [];
+      const i = segs.findIndex((s) => s.t === tMs);
+      const s = segs[i];
+      if (s) setDraftEnd(Math.min(s.t + Math.max(1000, s.d || 0), segs[i + 1]?.t ?? Number.POSITIVE_INFINITY));
+      return;
+    }
     setDraft((prev) => {
       const next = prev.filter((x) => x.page !== pickPage && x.t !== tMs);
       next.push({ t: Math.max(0, Math.round(tMs)), page: pickPage });
       return next.sort((a, c) => a.t - c.t);
     });
-    if (pickPage < pages) setPickPage((p) => p + 1);
+    setPickPage((p) => (p < pages ? p + 1 : TALK_END));
   };
 
   const autoAlign = async (): Promise<void> => {
@@ -500,7 +521,12 @@ export function DeckRead({
       toast(t("Set at least one page turn first."), true);
       return;
     }
-    const end = Math.max(total, (sorted.at(-1)?.t ?? 0) + 1000);
+    const lastT = sorted.at(-1)?.t ?? 0;
+    if (draftEnd > 0 && draftEnd <= lastT) {
+      toast(t("The end of the talk must come after the last page turn."), true);
+      return;
+    }
+    const end = draftEnd > lastT ? draftEnd : Math.max(total, lastT + 1000);
     setSaving(true);
     try {
       await face.saveFlips(b.id, sorted, end);
@@ -661,7 +687,7 @@ export function DeckRead({
   };
 
   const stepKey = (e: KeyboardEvent<HTMLInputElement>): void => {
-    const to =
+    const at =
       e.key === "ArrowLeft" || e.key === "ArrowDown"
         ? cur - 5000
         : e.key === "ArrowRight" || e.key === "ArrowUp"
@@ -671,14 +697,14 @@ export function DeckRead({
             : e.key === "PageDown"
               ? secs[nowSec + 1]?.t0
               : undefined;
-    if (to === undefined) return;
+    if (at === undefined) return;
     e.preventDefault();
-    seek(Math.max(0, Math.min(total, to)), playing);
+    seek(Math.max(from, Math.min(to, at)), playing);
   };
 
   const turn = (step: number): void => {
-    const to = secs[shownSec + step];
-    if (to) seek(to.t0, playing);
+    const next = secs[shownSec + step];
+    if (next) seek(next.t0, playing);
   };
 
   return (
@@ -704,22 +730,22 @@ export function DeckRead({
                 {playing ? "❚❚" : "▶"}
               </button>
               <span className="ar-time">
-                <b>{clock(cur)}</b> / {clock(total)}
+                <b>{clock(cur)}</b> / {clock(to)}
               </span>
               <span className="ar-dk-prog">
                 <span className="ar-dk-track" aria-hidden="true">
-                  <i style={{ width: `${Math.min(100, (cur / total) * 100)}%` }} />
+                  <i style={{ width: `${along(cur)}%` }} />
                   {secs.slice(1).map((s) => (
-                    <b key={`${s.k}-${s.n}-${s.t0}`} style={{ left: `${(s.t0 / total) * 100}%` }} />
+                    <b key={`${s.k}-${s.n}-${s.t0}`} style={{ left: `${along(s.t0)}%` }} />
                   ))}
                 </span>
                 <input
                   type="range"
                   className="ar-dk-range"
-                  min={0}
-                  max={total}
+                  min={from}
+                  max={to}
                   step={1000}
-                  value={Math.min(cur, total)}
+                  value={Math.max(from, Math.min(cur, to))}
                   aria-label={t("Playback position")}
                   aria-valuetext={secs[nowSec] ? `${clock(cur)} · ${pageName(secs[nowSec].n, t)}` : clock(cur)}
                   onChange={(e) => seek(Number(e.currentTarget.value), playing)}
@@ -873,7 +899,11 @@ export function DeckRead({
           }}
           onPlay={() => setPlaying(true)}
           onPause={() => setPlaying(false)}
-          onTimeUpdate={(ev) => setCur(part.t0 + ev.currentTarget.currentTime * 1000)}
+          onTimeUpdate={(ev) => {
+            const at = part.t0 + ev.currentTarget.currentTime * 1000;
+            setCur(at);
+            if (at >= to && to < rec && !ev.currentTarget.paused) ev.currentTarget.pause();
+          }}
         />
       ) : null}
 
@@ -884,9 +914,9 @@ export function DeckRead({
               <button
                 type="button"
                 className="ar-dk-ic"
-                disabled={pickPage <= 0}
+                disabled={pickPage === 0}
                 aria-label={t("Previous Page")}
-                onClick={() => setPickPage((p) => Math.max(0, p - 1))}
+                onClick={() => setPickPage((p) => (p === TALK_END ? pages : Math.max(0, p - 1)))}
               >
                 <ChevronLeft size={14} aria-hidden="true" />
               </button>
@@ -897,13 +927,14 @@ export function DeckRead({
                     {t("Page {n}", { n: p })}
                   </option>
                 ))}
+                <option value={TALK_END}>{t("End of talk")}</option>
               </select>
               <button
                 type="button"
                 className="ar-dk-ic"
-                disabled={pickPage >= pages}
+                disabled={pickPage === TALK_END}
                 aria-label={t("Next Page")}
-                onClick={() => setPickPage((p) => Math.min(pages, p + 1))}
+                onClick={() => setPickPage((p) => (p >= pages ? TALK_END : p + 1))}
               >
                 <ChevronRight size={14} aria-hidden="true" />
               </button>
@@ -939,6 +970,12 @@ export function DeckRead({
         </p>
       ) : null}
 
+      {!editing && effectiveFlip?.src === "auto" && secs.length > 0 ? (
+        <p className="ar-dk-guess" role="note">
+          {t("Page turn times are estimated and may be inaccurate.")}
+        </p>
+      ) : null}
+
       {secs.length > 0 ? (
         <div className={`ar-dk-stage${fail ? " bare" : ""}`}>
           {fail ? null : (
@@ -958,7 +995,7 @@ export function DeckRead({
                   )}
                 </button>
               ) : (
-                <div className="ar-dk-noslide">{t("No slide")}</div>
+                <div className="ar-dk-noslide">{pageName(stagePage, t)}</div>
               )}
               <div className="ar-dk-meta">
                 <b>{pageName(stagePage, t)}</b>
@@ -1085,7 +1122,7 @@ export function DeckRead({
                                     ref={isNow ? holdNow : undefined}
                                     lang={trLang && line.state !== "none" ? trLang : undefined}
                                     data-pin={editing ? pageName(pickPage, t) : undefined}
-                                    className={`ar-dk-sent${isNow ? " now" : ""}${editing ? " edit" : ""}${trLang && line.state === "none" ? " dim" : ""}`}
+                                    className={`ar-dk-sent${isNow ? " now" : ""}${editing ? " edit" : ""}${(trLang && line.state === "none") || (editing && draftEnd > 0 && line.t >= draftEnd) ? " dim" : ""}`}
                                     onClick={(e) => pick(e, line.t)}
                                   >
                                     {showText}

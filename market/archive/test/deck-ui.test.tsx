@@ -10,7 +10,7 @@ import { type AddApi, AddSheet } from "../src/client/add.tsx";
 import { DeckRead, TranslateBar } from "../src/client/deck.tsx";
 import { SpacePage } from "../src/client/space.tsx";
 import type { ArchiveStoreProps } from "../src/client/store.ts";
-import type { Archive, ArchivePref, ArcTape, Block, Chan } from "../src/model.ts";
+import type { ArcFlipSet, Archive, ArchivePref, ArcTape, Block, Chan } from "../src/model.ts";
 
 const prefOf = (pref: ArchivePref = {}) => ({ usePref: hookOf(cell(pref)), setPref: vi.fn(async () => undefined) });
 
@@ -220,6 +220,84 @@ const STAND_IN_DECK = {
   cover: async () => null,
   close: () => undefined,
 };
+
+const TURNS: ArcFlipSet = {
+  flips: [
+    { t: 0, page: 1 },
+    { t: 45_000, page: 2 },
+  ],
+  end: 120_000,
+  src: "hand",
+};
+
+const LONG_TAPE: ArcTape = {
+  ...TAPE,
+  dur: 600_000,
+  parts: [{ n: 0, file: "bafy-a1", size: 1000, t0: 0, dur: 600_000, mime: "audio/mpeg", lv: "445566" }],
+  segs: [...TAPE.segs, { t: 300_000, d: 4000, sp: "2", text: "Chatter after the talk ended." }],
+  langs: new Map(),
+};
+
+const rangeOf = (b: Block, saveFlips = vi.fn(async () => undefined)): HTMLElement =>
+  mount(
+    <DeckRead
+      b={b}
+      w={{ ...WORLD, tapes: new Map([[LONG_TAPE.id, LONG_TAPE]]) }}
+      face={{ openDeck: async () => STAND_IN_DECK, saveFlips, at: () => 0, ...prefOf({ tr: "" }) }}
+      toast={vi.fn()}
+      useFile={() => "blob:mock"}
+      Slide={({ label }) => <div className="mock-slide">{label}</div>}
+      t={t}
+    />,
+  );
+
+test("DeckRead sets where the talk ends in the page-turn editor, and reads and plays only up to there", async () => {
+  const saveFlips = vi.fn(async () => undefined);
+  const box = rangeOf({ ...DECK_BLOCK, dur: 600_000, flip: { ...TURNS, end: 600_000 } }, saveFlips);
+  await act(async () => {});
+  expect(box.textContent).toContain("Chatter after the talk ended.");
+  await act(async () => {
+    (box.querySelector('button[aria-label="调整翻页"]') as HTMLButtonElement).click();
+  });
+  const pick = box.querySelector('select[aria-label="当前页"]') as HTMLSelectElement;
+  expect([...pick.options].map((o) => o.textContent)).toContain("本场结束");
+  await act(async () => {
+    pick.value = "-1";
+    pick.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  const second = [...box.querySelectorAll<HTMLAnchorElement>(".ar-dk-sent")].find((a) => a.textContent?.startsWith("Every slide"));
+  await act(async () => {
+    second?.click();
+  });
+  const after = [...box.querySelectorAll<HTMLAnchorElement>(".ar-dk-sent")].find((a) => a.textContent?.startsWith("Chatter"));
+  expect(after?.className).toContain("dim");
+  await act(async () => {
+    (box.querySelector('button[aria-label="保存"]') as HTMLButtonElement).click();
+  });
+  expect(saveFlips).toHaveBeenCalledWith("deck1", TURNS.flips, 49_000);
+
+  await act(async () => root?.unmount());
+  root = null;
+  const cut = rangeOf({ ...DECK_BLOCK, dur: 600_000, flip: { ...TURNS, end: 49_000 } });
+  await act(async () => {});
+  expect(cut.textContent).not.toContain("Chatter after the talk ended.");
+  const range = cut.querySelector(".ar-dk-range") as HTMLInputElement;
+  expect(range.max).toBe("49000");
+  expect(cut.querySelector(".ar-dk-guess")).toBeNull();
+});
+
+test("DeckRead says page turn times are estimated when they were not set by hand", async () => {
+  const box = rangeOf({ ...DECK_BLOCK, flip: { ...TURNS, src: "auto" } });
+  await act(async () => {});
+  expect(box.querySelector(".ar-dk-guess")?.textContent).toBe("翻页时间为自动估算，可能不准确");
+  await act(async () => root?.unmount());
+  root = null;
+  const { flip, ...bare } = DECK_BLOCK;
+  expect(flip).toBeTruthy();
+  const none = rangeOf(bare);
+  await act(async () => {});
+  expect(none.querySelector(".ar-dk-guess")).toBeTruthy();
+});
 
 test("DeckRead with its file not yet on this device reads the transcript without slide boxes, then opens the deck by itself once the file arrives", async () => {
   let arrived = false;
