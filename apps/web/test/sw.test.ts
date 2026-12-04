@@ -327,6 +327,33 @@ test("the PhysiMind WHOOP hand-off page is left to the network: it is never answ
   expect(answeredFor("/health/whoop/app?code=c&state=s")).toBe(false);
 });
 
+test("the legal pages are left to the network: an installed page never answers them with, or keeps them as, the app", async () => {
+  const origin = "https://zuchiangmai.com";
+  const listeners = new Map<string, (event: unknown) => void>();
+  const page = { ok: true, headers: { get: () => "text/html" }, clone: () => page, json: async () => ({ files: [] }) };
+  const cache = { match: async () => page, put: async () => {} };
+  const self = {
+    addEventListener: (type: string, listener: (event: unknown) => void) => listeners.set(type, listener),
+    location: { origin },
+  };
+  runInNewContext(SOURCE, { self, caches: { open: async () => cache }, fetch: async () => page, URL, Promise, setTimeout, clearTimeout });
+  const answeredFor = (path: string): boolean => {
+    let answered = false;
+    listeners.get("fetch")?.({
+      request: { url: `${origin}${path}`, method: "GET", mode: "navigate" },
+      respondWith: (answer: Promise<unknown>) => {
+        answered = true;
+        answer.catch(() => undefined);
+      },
+      waitUntil: (work: Promise<unknown>) => void work.catch(() => undefined),
+    });
+    return answered;
+  };
+  expect(answeredFor("/legal/privacy.html")).toBe(false);
+  expect(answeredFor("/legal/data-deletion.html")).toBe(false);
+  expect(answeredFor("/settings")).toBe(true);
+});
+
 test("navigating to /garden or /plaza falls back to the cached shell when the host or proxy returns 502", async () => {
   const origin = "https://zuchiangmai.com";
   const listeners = new Map<string, (event: unknown) => void>();
