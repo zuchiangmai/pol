@@ -1,6 +1,6 @@
 const KEPT = "pol-page-v1";
 const ANY = { ignoreVary: true };
-const NOT_OURS = ["/.well-known/", "/directory/", "/health/whoop/app"];
+const NOT_OURS = ["/.well-known/", "/directory/", "/health/whoop/app", "/legal/"];
 const HASHED = /-[A-Za-z0-9_-]{8}\.[a-z0-9]+$/;
 const ON_DEMAND = /^\/assets\/(?:l10n|ondemand)\/|^\/near\//;
 const DEFERRED_ROUTE = /^\/assets\/routes\//;
