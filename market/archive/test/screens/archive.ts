@@ -10,13 +10,10 @@ export interface Shape {
 
 /** The archive the model would hand over for the made-up world; who may do what is as data.ts says. */
 export function archiveOf({ me = data.ME, empty = false }: Shape): Archive {
-  const blocks = (empty ? [] : data.BLOCKS).map(
-    (b): Block => ({
-      ...b,
-      inCity: true,
-      may: data.MAY[b.id] ?? { see: false, talk: false, share: false, open: false, hide: false, drop: false, mine: false },
-    }),
-  );
+  const blocks = (empty ? [] : data.BLOCKS).map((b): Block => {
+    const may = data.MAY[b.id] ?? { see: false, talk: false, share: false, open: false, hide: false, drop: false, mine: false };
+    return { ...b, inCity: true, may: b.by === me ? { ...may, name: true } : may };
+  });
   const mayOf = (c: (typeof data.CHANS)[number]): Chan["may"] => {
     const { auto, drop, ...may } = data.MAY_CHAN[c.id] ?? { add: false, file: false };
     return c.by === me ? { ...may, ...(auto ? { auto } : {}), ...(drop ? { drop } : {}) } : may;

@@ -182,6 +182,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
   if (!b.may.see) return <p className="ar-none">{t("Item not found")}</p>;
   const author = b.by === w.me;
   const mine = author && !closed;
+  const named = b.may.name === true && !closed;
   const talk = w.comments.get(b.id) || [];
   const save =
     (key: string) =>
@@ -305,7 +306,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
             <Pager at={at} total={seq.length} step={step} t={t} />
           </nav>
         ) : null}
-        {mine ? (
+        {named ? (
           <Editable
             as="h2"
             className="ar-btitle"

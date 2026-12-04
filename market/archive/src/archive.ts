@@ -40,6 +40,7 @@ import {
   markable,
   mayAuto,
   mayDropChan,
+  mayRename,
   mayTalk,
   type Records,
   type TapeMemo,
@@ -248,6 +249,7 @@ function archiveFrom(w: World, me: string, here: Archive["here"], services: { re
       see: visible(w, b, me),
       talk: mayTalk(w, b, me),
       share: canShare(w, b, me),
+      ...(mayRename(w, b, me) ? { name: true } : {}),
       ...(b.kind === "deck" ? { flip: canFlip(w, b, me) } : {}),
       open: markable(w, b, me, "open"),
       hide: markable(w, b, me, "hide"),
@@ -892,7 +894,7 @@ export function archiveOf(
         await load();
         return;
       }
-      if (b.by !== me()) throw new Error(NO.edit);
+      if (b.by !== me() && !(key === "title" && mayRename(world, b, me()))) throw new Error(NO.edit);
       if (typeof value !== "string" || (key !== "title" && key !== "body")) return;
       const was = await myEdit(b.ref);
       const body: Edit = { ...was, [key]: key === "title" ? value.trim().slice(0, 120) : value.slice(0, 20_000) };

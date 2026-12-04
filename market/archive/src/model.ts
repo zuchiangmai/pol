@@ -372,6 +372,8 @@ export interface BlockMay {
   readonly talk: boolean;
   /** Set who shared it. */
   readonly share: boolean;
+  /** Rename it: its author, or a coordinator of the city. */
+  readonly name?: boolean;
   /** Edit synchronized slide page turns on a deck block. */
   readonly flip?: boolean;
   /** Set it open, hidden, deleted (drop) or private (mine). */

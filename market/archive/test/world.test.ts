@@ -76,7 +76,7 @@ test("a resident adds a text and a link to the city's event; the event's channel
     state: "open",
     inCity: true,
   });
-  expect(b?.may).toEqual({ see: true, talk: true, share: true, open: true, hide: true, drop: true, mine: true });
+  expect(b?.may).toEqual({ see: true, talk: true, share: true, name: true, open: true, hide: true, drop: true, mine: true });
   expect(w.blocks.get(note)).toMatchObject({ kind: "text", title: "会议笔记", body: "会议笔记\n第二段" });
   expect(b?.in.map((x) => x.chan)).toEqual([EVENT]);
 
@@ -99,6 +99,40 @@ test("a resident adds a text and a link to the city's event; the event's channel
   device.as(BOB);
   await expect(model.edit("c", topic, "title", "我的")).rejects.toThrow("Only the author can edit this.");
   await expect(model.newChannel("精选", true)).rejects.toThrow("Only coordinators can change this.");
+});
+
+test("a coordinator renames a resident's item, offline too; the latest name wins, and only its author edits its text", async () => {
+  const { device, model, world, read } = open(ADA);
+  await read();
+  const photo = await model.addItem(EVENT, { kind: "text", body: "IMG_0080" });
+  expect(world().blocks.get(photo)?.may.name).toBe(true);
+
+  device.as(BOB);
+  expect(world().blocks.get(photo)?.may.name).toBeUndefined();
+  await expect(model.edit("b", photo, "title", "我改的")).rejects.toThrow("Only the author can edit this.");
+
+  device.as(COORD, ["coordinator"]);
+  expect(world().blocks.get(photo)?.may.name).toBe(true);
+  device.online(false);
+  await model.edit("b", photo, "title", "睡眠实验海报");
+  expect(world().blocks.get(photo)).toMatchObject({ title: "睡眠实验海报", body: "IMG_0080" });
+  await expect(model.edit("b", photo, "body", "改正文")).rejects.toThrow("Only the author can edit this.");
+  expect((await read()).blocks.get(photo)?.title).toBe("睡眠实验海报");
+
+  device.as(ADA);
+  await model.edit("b", photo, "title", "作者再改");
+  expect(world().blocks.get(photo)?.title).toBe("作者再改");
+});
+
+test("a rename signed by someone who is not a coordinator is not taken; a coordinator's is, its title only", async () => {
+  const { device, model, world, read } = open(ADA);
+  await read();
+  const note = await model.addItem(EVENT, { kind: "text", body: "原名" });
+  const ref = world().blocks.get(note)?.ref ?? "";
+  device.seed(BOB, { type: "arc/edit", key: ref, to: CITY, at: now + 1, body: { title: "冒名" } });
+  expect((await read()).blocks.get(note)?.title).toBe("原名");
+  device.seed(COORD, { type: "arc/edit", key: ref, to: CITY, at: now + 2, body: { title: "协调者改的", body: "不算" } });
+  expect((await read()).blocks.get(note)).toMatchObject({ title: "协调者改的", body: "原名" });
 });
 
 test("a collection's creator deletes it, also with no network: its items stay, and no one else may delete it or an event", async () => {
