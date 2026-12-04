@@ -26,15 +26,26 @@ import { Confirm, MetricPicker, UnitChoice } from "./parts.tsx";
 
 const t = domain("health");
 
-function conflictCodes(e: unknown): string[] | null {
-  if ((e as { code?: unknown } | null)?.code !== "conflict") return null;
+function rejectedText(e: unknown): string | null {
+  const code = (e as { code?: unknown } | null)?.code;
+  if (code === "conflict") return t("这份报告已经存过其中一项的指标，请改选或略过");
+  if (code !== "rejected") return null;
   const msg = e instanceof Error ? e.message : "";
+  let by: Record<string, unknown> = {};
   try {
-    const v = JSON.parse(msg.slice(msg.indexOf(":") + 1));
-    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+    const v: unknown = JSON.parse(msg.slice(msg.indexOf(":") + 1));
+    if (v && typeof v === "object") by = { ...v };
   } catch {
-    return [];
+    return t("有几项没能保存，请检查单位和数值");
   }
+  const why: Record<string, string> = {
+    metric: t("指标不存在"),
+    unit: t("单位换算不了"),
+    value: t("数值超出范围"),
+    time: t("检验日期不对"),
+  };
+  const parts = Object.entries(by).flatMap(([k, n]) => (typeof n === "number" && why[k] ? [t("{why} {n} 项", { why: why[k], n })] : []));
+  return parts.length ? t("没能保存：{why}", { why: parts.join("、") }) : t("有几项没能保存，请检查单位和数值");
 }
 
 export function OcrCard({ deps, item, known, done }: { deps: Deps; item: ReviewItem; known: Map<string, MetricHit>; done: () => void }) {
@@ -42,7 +53,7 @@ export function OcrCard({ deps, item, known, done }: { deps: Deps; item: ReviewI
   const [day, setDay] = useState(() => (c.dated === false ? "" : msToDay(c.at)));
   const [lines, setLines] = useState<OcrLineState[]>(() => initOcr(c, known));
   const [todo] = useState<number[]>(() =>
-    c.items.flatMap((it, i) => (lineReady(it, lines[i] as OcrLineState) && !it.unverified ? [] : [i])),
+    c.items.flatMap((it, i) => (lineReady(it, lines[i] as OcrLineState) && !it.unverified && !it.guess ? [] : [i])),
   );
   const auto = c.items.map((_, i) => i).filter((i) => !todo.includes(i));
   const [open, setOpen] = useState<number | null>(null);
@@ -52,13 +63,6 @@ export function OcrCard({ deps, item, known, done }: { deps: Deps; item: ReviewI
   const at = dayToMs(day);
   const save = ocrSave(c, lines);
   const dup = duplicateTargets(c, save.states);
-  const [clash, setClash] = useState<string[]>([]);
-  const clashNames = c.items.filter((_, i) => {
-    const s = save.states[i];
-    const code = s && !s.skip ? (s.fresh?.code ?? s.metric?.code) : undefined;
-    return !!code && clash.includes(code);
-  });
-
   const confirm = async () => {
     if (at === null) return;
     setBusy(true);
@@ -74,11 +78,7 @@ export function OcrCard({ deps, item, known, done }: { deps: Deps; item: ReviewI
       });
       done();
     } catch (e) {
-      const codes = conflictCodes(e);
-      if (codes) {
-        setClash(codes);
-        deps.shell.toast(t("这一天已有其中几项的值"), true);
-      } else deps.shell.toast(t("保存失败"), true);
+      deps.shell.toast(rejectedText(e) ?? t("保存失败"), true);
       setBusy(false);
     }
   };
@@ -102,10 +102,7 @@ export function OcrCard({ deps, item, known, done }: { deps: Deps; item: ReviewI
       known={known}
       open={open === i}
       toggle={() => setOpen(open === i ? null : i)}
-      set={(patch) => {
-        set(i, patch);
-        setClash([]);
-      }}
+      set={(patch) => set(i, patch)}
       close={() => setOpen(null)}
     />
   );
@@ -113,7 +110,7 @@ export function OcrCard({ deps, item, known, done }: { deps: Deps; item: ReviewI
   return (
     <article className="h-card h-ocr">
       <h2>{t("化验单")}</h2>
-      <Input label={t("检验日期")} type="date" value={day} onChange={(e) => (setDay(e.target.value), setClash([]))} />
+      <Input label={t("检验日期")} type="date" value={day} onChange={(e) => setDay(e.target.value)} />
       <p className="h-help">
         {todo.length
           ? t("共 {n, number} 项，已自动匹配 {k, number} 项", { n: c.items.length, k: auto.length })
@@ -138,24 +135,12 @@ export function OcrCard({ deps, item, known, done }: { deps: Deps; item: ReviewI
       ) : null}
 
       {at === null ? <p className="h-warn">{t("请先填写检验日期")}</p> : null}
-      {clashNames.length ? (
-        <p className="h-warn">
-          {t("{names}在这一天已有记录，请略过或修改日期", {
-            names: clashNames.map((x) => (x.panel ? `${x.panel}/${x.name}` : x.name)).join("、"),
-          })}
-        </p>
-      ) : null}
       {dup.length ? (
         <p className="h-warn">{t("{names}对应了同一个指标，请改选或略过其中一项", { names: [...new Set(dup)].join("、") })}</p>
       ) : null}
 
       <div className="h-ocr-go">
-        <Button
-          variant="primary"
-          disabled={at === null || !save.ok || busy || clashNames.length > 0}
-          aria-busy={busy}
-          onClick={() => void confirm()}
-        >
+        <Button variant="primary" disabled={at === null || !save.ok || busy} aria-busy={busy} onClick={() => void confirm()}>
           {busy ? <LoaderCircle className="h-turn" aria-hidden="true" /> : null}
           {busy ? t("正在保存…") : t("保存 {n, number} 项", { n: save.count })}
         </Button>

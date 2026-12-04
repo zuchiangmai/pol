@@ -5730,7 +5730,21 @@
   "1f8ncxhpu39": "Pin the model nodes that pass every check",
   "0g6si5jvpxq": "Can't read the report text right now.",
   "0lzsp77oku1": "Report with no date found",
-  "216wzoglcc4": "Verification log"
+  "216wzoglcc4": "Verification log",
+  "0kq9m32o10t": "Save this report's {n} results to your records? Results that match an indicator are saved right away; the rest go to review for you to confirm.",
+  "223zk8qboq4": "Saved the {n} results that matched an indicator to your records; the other {m} are in review for you to confirm.",
+  "0gn6v6qe5af": "Couldn't save the matched results right away; the whole report is waiting in review",
+  "04ai5rxoqbc": "Some results couldn't be saved; check their units and values",
+  "0dk0ub57vu5": "indicator not found",
+  "1rx5h5vyzkv": "unit can't be converted",
+  "201lm17f2wk": "value out of range",
+  "06sibak1nlc": "test date is invalid",
+  "25u5d1x92tp": "{why}: {n}",
+  "0kk21q374gy": "Couldn't save: {why}",
+  "1h40beloitl": "{n, number} to review",
+  "1nmmi4dnium": "This report already saved a result to one of these indicators; pick another or skip it",
+  "1hwecsqofou": "Latest lab report uploaded",
+  "0af7xymfqus": "Tested {date} · {n, number} results"
  },
  "health-desk": {
   "1mcwbwn38tr": "Health desk",

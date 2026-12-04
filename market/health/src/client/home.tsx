@@ -5,6 +5,7 @@ import {
   ArrowUpFromLine,
   Bike,
   ChevronDown,
+  ChevronRight,
   FlaskConical,
   Footprints,
   HeartPulse,
@@ -20,7 +21,7 @@ import {
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 import { type BikeRide, cardRow } from "./bike-model.ts";
 import { BikeReportRow } from "./bike-report.tsx";
-import type { BodyScan, Counts, LatestRow } from "./db/handlers.ts";
+import type { BodyScan, Counts, LastLab, LatestRow } from "./db/handlers.ts";
 import type { TakeState } from "./db/handoff.ts";
 import { type FdSession, withBestJump } from "./fd-model.ts";
 import { FdReportRow } from "./fd-report.tsx";
@@ -232,10 +233,19 @@ export function Home(p: HomeProps) {
   const latestFd = p.fd?.[0];
   const latestRide = p.rides?.[0];
   const grouped = p.rows ? groupLatest(withBestJump(withoutScans(p.rows, scans), latestFd).filter((r) => cardRow(r.code))) : [];
-  const groups =
+  const lab = view === "ready" && p.rows ? (p.counts?.lab ?? null) : null;
+  const withBody =
     view === "ready" && p.rows && scans[0] && !grouped.some((g) => g.category === "body")
       ? [{ category: "body" as Category, rows: [] as LatestRow[] }, ...grouped]
       : grouped;
+  const groups =
+    lab && !withBody.some((g) => g.category === "lab")
+      ? [
+          ...withBody.filter((g) => g.category !== "other"),
+          { category: "lab" as Category, rows: [] as LatestRow[] },
+          ...withBody.filter((g) => g.category === "other"),
+        ]
+      : withBody;
   const latest = p.rows?.length ? Math.max(...p.rows.map(when)) : 0;
   const empty = view === "ready" && !!p.rows && !groups.length && !scans.length;
   const start = empty || (view === "ready" && !!p.rows && !!p.keepStart);
@@ -288,7 +298,7 @@ export function Home(p: HomeProps) {
       ) : null}
       {view === "ready" && p.rows && p.counts && p.counts.reviews > 0 ? (
         <Banner tone="warn" onClick={() => p.go("health/review")}>
-          {t("{n, number} 项待确认", { n: p.counts.reviews })} ›
+          {t("{n, number} 份待确认", { n: p.counts.reviews })} ›
         </Banner>
       ) : null}
 
@@ -326,6 +336,7 @@ export function Home(p: HomeProps) {
               report={g.category === "body" ? scans[0] : undefined}
               fd={g.category === "force" ? latestFd : undefined}
               ride={g.category === "bike" ? latestRide : undefined}
+              lab={g.category === "lab" ? (lab ?? undefined) : undefined}
               go={p.go}
               nameOf={p.nameOf}
               open={p.open}
@@ -345,6 +356,7 @@ function CategoryCard({
   report,
   fd,
   ride,
+  lab: upload,
   go,
   nameOf,
   open,
@@ -354,12 +366,13 @@ function CategoryCard({
   report: BodyScan | undefined;
   fd?: FdSession | undefined;
   ride?: BikeRide | undefined;
+  lab?: LastLab | undefined;
   go: (path: string) => void;
   nameOf: (id: string) => string;
   open?: ((r: LatestRow) => void) | undefined;
 }) {
   const [all, setAll] = useState(false);
-  const newest = rows.length ? day(Math.max(...rows.map(when))) : report ? day(report.start_ms) : "";
+  const newest = rows.length ? day(Math.max(...rows.map(when))) : report ? day(report.start_ms) : upload ? day(upload.day) : "";
   const top = rows.slice(0, 3);
   const rest = rows.slice(3);
   const folds = rest.length > SHOWN + 1;
@@ -406,6 +419,15 @@ function CategoryCard({
       {report ? <SecaReportRow scan={report} go={go} /> : null}
       {fd ? <FdReportRow session={fd} go={go} /> : null}
       {ride ? <BikeReportRow ride={ride} go={go} /> : null}
+      {upload ? (
+        <button type="button" className="h-report" onClick={() => go(`health/sources/ocr/${upload.importId}`)}>
+          <span className="h-report-t">
+            <b>{t("最近上传的化验单")}</b>
+            <small>{t("检验 {date} · {n, number} 项", { date: day(upload.day), n: upload.metrics })}</small>
+          </span>
+          <ChevronRight aria-hidden="true" className="h-report-go" />
+        </button>
+      ) : null}
       {listed.length ? (
         <ul className="h-rest">
           {listed.map((r) => (
