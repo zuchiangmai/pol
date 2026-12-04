@@ -441,10 +441,6 @@
       "en": "Nothing shared yet"
     },
     {
-      "s": "来自活动",
-      "en": "From event"
-    },
-    {
       "s": "类型",
       "en": "Type"
     },
@@ -453,16 +449,8 @@
       "en": "Sort"
     },
     {
-      "s": "视图",
-      "en": "View"
-    },
-    {
       "s": "网格",
       "en": "Grid"
-    },
-    {
-      "s": "位置",
-      "en": "Location"
     },
     {
       "s": "已复制",
@@ -663,32 +651,8 @@
       "en": "Profile Card"
     },
     {
-      "s": "编辑名片",
-      "en": "Edit Card"
-    },
-    {
-      "s": "预览名片",
-      "en": "Preview Card"
-    },
-    {
-      "s": "保存名片",
-      "en": "Save Card"
-    },
-    {
       "s": "正在保存…",
       "en": "Saving…"
-    },
-    {
-      "s": "名片已保存",
-      "en": "Profile card saved."
-    },
-    {
-      "s": "完善我的名片",
-      "en": "Complete my card"
-    },
-    {
-      "s": "名片与联系方式",
-      "en": "Card & Contacts"
     },
     {
       "s": "返回桌面",
@@ -719,48 +683,8 @@
       "en": "Copy"
     },
     {
-      "s": "✓ 已复制",
-      "en": "✓ Copied"
-    },
-    {
-      "s": "发送邮件",
-      "en": "Send email"
-    },
-    {
-      "s": "已复制{label}：{value}",
-      "en": "Copied {label}: {value}"
-    },
-    {
       "s": "复制失败，请手动复制",
       "en": "Couldn’t copy automatically. Please copy manually."
-    },
-    {
-      "s": "你在本城的公开名片。别人点击活动发起人、嘉宾等位置的名字时，无需跳转即可看到你的简介与联系方式。",
-      "en": "Your public card in this city. When people tap your name on events or speaker lists, they see your bio and contact channels right there."
-    },
-    {
-      "s": "登录后即可设置你在本城的昵称、简介与联系方式。",
-      "en": "Sign in to set up your display name, bio, and contact channels in this city."
-    },
-    {
-      "s": "去登录",
-      "en": "Sign In"
-    },
-    {
-      "s": "添加一句话简介与联系方式，在活动等处点击你的名字即可联系你。",
-      "en": "Add a one-line bio and contact channels so people can reach you from events."
-    },
-    {
-      "s": "还没有填写简介与联系方式",
-      "en": "No bio or contact channels added yet."
-    },
-    {
-      "s": "暂未公开简介或联系方式",
-      "en": "No bio or contact channels shared yet."
-    },
-    {
-      "s": "个人花园",
-      "en": "Personal Garden"
     },
     {
       "s": "协调者",
@@ -799,96 +723,190 @@
       "en": "Link"
     },
     {
-      "s": "@username 或 t.me/…",
-      "en": "@username or t.me/…"
-    },
-    {
-      "s": "微信号（点击即复制）",
-      "en": "WeChat ID (tap to copy)"
-    },
-    {
-      "s": "@handle 或 x.com/…",
-      "en": "@handle or x.com/…"
-    },
-    {
-      "s": "+66… 或 wa.me/…",
-      "en": "+66… or wa.me/…"
-    },
-    {
-      "s": "用户名或邀请链接",
-      "en": "Username or invite link"
-    },
-    {
-      "s": "用户名或 signal.me/…",
-      "en": "Username or signal.me/…"
-    },
-    {
-      "s": "用户名或 github.com/…",
-      "en": "Username or github.com/…"
-    },
-    {
-      "s": "链接或账号",
-      "en": "Link or handle"
-    },
-    {
-      "s": "无法读取这张图片",
-      "en": "Couldn’t read this image."
-    },
-    {
-      "s": "已选新头像",
-      "en": "New avatar selected"
-    },
-    {
       "s": "更换头像",
       "en": "Change Avatar"
-    },
-    {
-      "s": "移除头像",
-      "en": "Remove avatar"
     },
     {
       "s": "昵称",
       "en": "Display Name"
     },
     {
-      "s": "大家看到的称呼",
-      "en": "How people see you"
-    },
-    {
-      "s": "一句话简介",
-      "en": "One-line Bio"
-    },
-    {
-      "s": "你在做什么、关注什么话题，方便活动伙伴认识你",
-      "en": "What you’re working on or interested in, so event attendees can get to know you"
-    },
-    {
       "s": "联系方式",
       "en": "Contact Channels"
     },
     {
-      "s": "链接直接打开，微信号等一键复制",
-      "en": "Links open directly; IDs like WeChat copy in one tap"
+      "s": "Sign in first."
     },
     {
-      "s": "渠道",
-      "en": "Channel"
+      "s": "Not in a city right now."
     },
     {
-      "s": "+ 添加联系方式",
-      "en": "+ Add contact channel"
+      "s": "This city has been archived."
     },
     {
-      "s": "请先登录",
-      "en": "Sign in first."
+      "s": "WeChat"
     },
     {
-      "s": "当前未进入城邦",
-      "en": "Not in a city right now."
+      "s": "Email"
     },
     {
-      "s": "这座城邦已封存",
-      "en": "This city has been archived."
+      "s": "Website"
+    },
+    {
+      "s": "Other"
+    },
+    {
+      "s": "Web"
+    },
+    {
+      "s": "Link"
+    },
+    {
+      "s": "@username or t.me/…"
+    },
+    {
+      "s": "WeChat ID (tap to copy)"
+    },
+    {
+      "s": "@handle or x.com/…"
+    },
+    {
+      "s": "+66… or wa.me/…"
+    },
+    {
+      "s": "Username or invite link"
+    },
+    {
+      "s": "Username or signal.me/…"
+    },
+    {
+      "s": "Username or github.com/…"
+    },
+    {
+      "s": "Link or handle"
+    },
+    {
+      "s": "Coordinator"
+    },
+    {
+      "s": "Curator"
+    },
+    {
+      "s": "Resident"
+    },
+    {
+      "s": "Card"
+    },
+    {
+      "s": "Your public card in this city. When people tap your name on events or speaker lists, they see your bio and contact channels right there."
+    },
+    {
+      "s": "Sign in to set up your display name, bio, and contact channels in this city."
+    },
+    {
+      "s": "Sign In"
+    },
+    {
+      "s": "Copied {label}: {value}"
+    },
+    {
+      "s": "Couldn’t copy automatically. Please copy manually."
+    },
+    {
+      "s": "Open"
+    },
+    {
+      "s": "✓ Copied"
+    },
+    {
+      "s": "Copy"
+    },
+    {
+      "s": "Send email"
+    },
+    {
+      "s": "Edit"
+    },
+    {
+      "s": "Contact Channels"
+    },
+    {
+      "s": "No bio or contact channels added yet."
+    },
+    {
+      "s": "No bio or contact channels shared yet."
+    },
+    {
+      "s": "Complete my card"
+    },
+    {
+      "s": "Personal Garden"
+    },
+    {
+      "s": "Profile Card"
+    },
+    {
+      "s": "Close"
+    },
+    {
+      "s": "Couldn’t read this image."
+    },
+    {
+      "s": "Profile card saved."
+    },
+    {
+      "s": "Edit Card"
+    },
+    {
+      "s": "New avatar selected"
+    },
+    {
+      "s": "Change Avatar"
+    },
+    {
+      "s": "Remove avatar"
+    },
+    {
+      "s": "Display Name"
+    },
+    {
+      "s": "How people see you"
+    },
+    {
+      "s": "One-line Bio"
+    },
+    {
+      "s": "What you’re working on or interested in, so event attendees can get to know you"
+    },
+    {
+      "s": "Links open directly; IDs like WeChat copy in one tap"
+    },
+    {
+      "s": "Channel"
+    },
+    {
+      "s": "Remove"
+    },
+    {
+      "s": "+ Add contact channel"
+    },
+    {
+      "s": "Cancel"
+    },
+    {
+      "s": "Saving…"
+    },
+    {
+      "s": "Save Card"
+    },
+    {
+      "s": "Add a one-line bio and contact channels so people can reach you from events."
+    },
+    {
+      "s": "Preview Card"
+    },
+    {
+      "s": "Card & Contacts"
     }
   ],
   "curate": [
@@ -1370,10 +1388,6 @@
       "en": "Create events, sign up and check in"
     },
     {
-      "s": "请先登录",
-      "en": "Sign in first."
-    },
-    {
       "s": "暂时无法读取这张图片，请稍后重试",
       "en": "Can’t read this image right now. Try again later."
     },
@@ -1696,10 +1710,6 @@
     {
       "s": "活动当天开放现场，来宾可以发想法和提问",
       "en": "On the day, guests can share ideas and ask questions live."
-    },
-    {
-      "s": "实时字幕",
-      "en": "Live captions"
     },
     {
       "s": "纪念章",
@@ -4677,10 +4687,6 @@
       "en": "Keep this page open"
     },
     {
-      "s": "已开启",
-      "en": "On"
-    },
-    {
       "s": "报告识别与健康问答",
       "en": "Report reading and health questions"
     },
@@ -5913,14 +5919,6 @@
       "en": "Passport"
     },
     {
-      "s": "领取纪念章",
-      "en": "POAP Claim"
-    },
-    {
-      "s": "空投纪念章",
-      "en": "POAP Airdrop"
-    },
-    {
       "s": "健康服务台",
       "en": "Health Desk"
     },
@@ -6699,6 +6697,54 @@
     {
       "s": "其他想法与提问：",
       "en": "Other thoughts & questions:"
+    },
+    {
+      "s": "Renderer"
+    },
+    {
+      "s": "Slot registry and React renderer built on DeepSeek Harness"
+    },
+    {
+      "s": "Notices"
+    },
+    {
+      "s": "Water Clock"
+    },
+    {
+      "s": "Nearby"
+    },
+    {
+      "s": "Plaza"
+    },
+    {
+      "s": "Live Discussion"
+    },
+    {
+      "s": "POAP"
+    },
+    {
+      "s": "Claim POAP",
+      "en": "POAP Claim"
+    },
+    {
+      "s": "POAP Airdrop"
+    },
+    {
+      "s": "Podcasts"
+    },
+    {
+      "s": "Enter a purpose."
+    },
+    {
+      "s": "Choose an end time after the start time."
+    },
+    {
+      "s": "Spaces",
+      "en": "Space"
+    },
+    {
+      "s": "Caption quota",
+      "en": "Caption Quota"
     }
   ],
   "echo": [
@@ -10611,32 +10657,25 @@
   ],
   "clock": [
     {
-      "s": "打开用时",
-      "en": "Time to open"
+      "s": "Loaded from the network"
     },
     {
-      "s": "从网络加载",
-      "en": "Loaded from the network"
+      "s": "Loaded from this device"
     },
     {
-      "s": "从本机加载",
-      "en": "Loaded from this device"
+      "s": "Details"
     },
     {
-      "s": "通常 {time}",
-      "en": "Usually {time}"
+      "s": "Time to open"
     },
     {
-      "s": "延迟",
-      "en": "Delay"
+      "s": "Usually {time}"
     },
     {
-      "s": "下载速度",
-      "en": "Download speed"
+      "s": "Delay"
     },
     {
-      "s": "详细",
-      "en": "Details"
+      "s": "Download speed"
     }
   ],
   "upgrade": [
@@ -12830,26 +12869,6 @@
       "en": "Manage schedules, bookings and requests for public spaces and rooms"
     },
     {
-      "s": "仅协调者或策展人可管理空间",
-      "en": "Only coordinators or curators can manage spaces."
-    },
-    {
-      "s": "仅协调者或策展人可审核",
-      "en": "Only coordinators or curators can review."
-    },
-    {
-      "s": "请填写空间名称",
-      "en": "Enter a space name."
-    },
-    {
-      "s": "空间不存在",
-      "en": "Space not found"
-    },
-    {
-      "s": "请选择空间",
-      "en": "Choose a space."
-    },
-    {
       "s": "请填写用途",
       "en": "Enter a purpose."
     },
@@ -12894,14 +12913,6 @@
       "en": "Recording"
     },
     {
-      "s": "使用中 · {time} 空出",
-      "en": "In use · free at {time}"
-    },
-    {
-      "s": "空闲 · 至 {time}",
-      "en": "Available · until {time}"
-    },
-    {
       "s": "空闲",
       "en": "Available"
     },
@@ -12914,14 +12925,6 @@
       "en": "Home"
     },
     {
-      "s": "暂无所在的城",
-      "en": "Not in a city yet"
-    },
-    {
-      "s": "视图",
-      "en": "View"
-    },
-    {
       "s": "我的",
       "en": "Mine"
     },
@@ -12930,32 +12933,12 @@
       "en": "Pending"
     },
     {
-      "s": "添加空间",
-      "en": "Add Space"
-    },
-    {
-      "s": "预订时段",
-      "en": "Book a Slot"
-    },
-    {
-      "s": "暂无空间",
-      "en": "No spaces yet"
-    },
-    {
-      "s": "前一天",
-      "en": "Previous Day"
-    },
-    {
       "s": "今天",
       "en": "Today"
     },
     {
       "s": "明天",
       "en": "Tomorrow"
-    },
-    {
-      "s": "后一天",
-      "en": "Next Day"
     },
     {
       "s": "全部",
@@ -12978,10 +12961,6 @@
       "en": "Edit"
     },
     {
-      "s": "预订",
-      "en": "Book"
-    },
-    {
       "s": "申请",
       "en": "Request"
     },
@@ -12996,14 +12975,6 @@
     {
       "s": "取消",
       "en": "Cancel"
-    },
-    {
-      "s": "查看活动",
-      "en": "View Event"
-    },
-    {
-      "s": "申请人",
-      "en": "Requested by"
     },
     {
       "s": "通过",
@@ -13034,20 +13005,8 @@
       "en": "End"
     },
     {
-      "s": "已预订",
-      "en": "Booked"
-    },
-    {
-      "s": "已提交申请",
-      "en": "Request submitted"
-    },
-    {
       "s": "已取消",
       "en": "Canceled"
-    },
-    {
-      "s": "取消该时段",
-      "en": "Cancel Slot"
     },
     {
       "s": "已通过",
@@ -13062,32 +13021,12 @@
       "en": "Status"
     },
     {
-      "s": "驳回说明（选填）",
-      "en": "Reason for declining (optional)"
-    },
-    {
       "s": "简短说明原因",
       "en": "Briefly explain why"
     },
     {
       "s": "已保存",
       "en": "Saved"
-    },
-    {
-      "s": "已删除空间",
-      "en": "Space deleted"
-    },
-    {
-      "s": "编辑空间",
-      "en": "Edit Space"
-    },
-    {
-      "s": "确认删除",
-      "en": "Delete"
-    },
-    {
-      "s": "删除空间",
-      "en": "Delete Space"
     },
     {
       "s": "保存",
@@ -13102,20 +13041,8 @@
       "en": "Category"
     },
     {
-      "s": "位置",
-      "en": "Location"
-    },
-    {
-      "s": "开放时间",
-      "en": "Hours"
-    },
-    {
       "s": "说明",
       "en": "Details"
-    },
-    {
-      "s": "这座城已关闭，不能再更改预订。",
-      "en": "This city has closed. You can no longer change bookings."
     },
     {
       "s": "城已关闭，未举行",
@@ -13134,20 +13061,8 @@
       "en": "Awaiting approval"
     },
     {
-      "s": "空间审批",
-      "en": "Space approval"
-    },
-    {
-      "s": "驳回空间预订",
-      "en": "Decline the space booking"
-    },
-    {
       "s": "确认驳回",
       "en": "Confirm Decline"
-    },
-    {
-      "s": "{n} 条空间预订待审批",
-      "en": "{n, plural, one {# space booking awaits approval} other {# space bookings await approval}}"
     },
     {
       "s": "请选择通过或驳回",
@@ -13170,80 +13085,8 @@
       "en": "Not saved. Please try again."
     },
     {
-      "s": "不启用",
-      "en": "None"
-    },
-    {
-      "s": "录音与创作",
-      "en": "Studios"
-    },
-    {
-      "s": "展厅与活动",
-      "en": "Venues & Galleries"
-    },
-    {
-      "s": "电话亭",
-      "en": "Phone Booths"
-    },
-    {
-      "s": "研讨室",
-      "en": "Meeting Rooms"
-    },
-    {
-      "s": "开放工位",
-      "en": "Open Desks"
-    },
-    {
-      "s": "长住院落",
-      "en": "Co-living"
-    },
-    {
-      "s": "来自播客",
-      "en": "From Podcast"
-    },
-    {
-      "s": "来自活动",
-      "en": "From Events"
-    },
-    {
       "s": "纪念章",
       "en": "Keepsake"
-    },
-    {
-      "s": "常驻居民",
-      "en": "Residents"
-    },
-    {
-      "s": "身份凭证",
-      "en": "Role"
-    },
-    {
-      "s": "日常随时入座 · 办活动可申请时段",
-      "en": "Walk in anytime · request a slot for events"
-    },
-    {
-      "s": "可直接预订",
-      "en": "Instant booking"
-    },
-    {
-      "s": "近期未按时签到，本次由主理人确认",
-      "en": "Missed recent check-in · steward confirmation required"
-    },
-    {
-      "s": "持有「{badge}」可直接预订，也可申请",
-      "en": "Instant with {badge}, or send a request"
-    },
-    {
-      "s": "主理人确认后生效",
-      "en": "Confirmed by steward"
-    },
-    {
-      "s": "随时入座",
-      "en": "Walk in"
-    },
-    {
-      "s": "现在空闲",
-      "en": "Available now"
     },
     {
       "s": "待确认",
@@ -13254,56 +13097,12 @@
       "en": "Roles"
     },
     {
-      "s": "添加录音室、展厅或房间后即可开放预订",
-      "en": "Add a studio, gallery or room to open bookings."
-    },
-    {
-      "s": "空间列表",
-      "en": "Spaces"
-    },
-    {
-      "s": "该分类下暂无空间",
-      "en": "No spaces in this category"
-    },
-    {
       "s": "{n} 人",
       "en": "{n, plural, one {# person} other {# people}}"
     },
     {
       "s": "查看",
       "en": "View"
-    },
-    {
-      "s": "上一张",
-      "en": "Previous photo"
-    },
-    {
-      "s": "下一张",
-      "en": "Next photo"
-    },
-    {
-      "s": "展出中 · {title}",
-      "en": "On view · {title}"
-    },
-    {
-      "s": "选择 {space} {hour}:00",
-      "en": "Select {space} at {hour}:00"
-    },
-    {
-      "s": "办活动申请",
-      "en": "Request for Event"
-    },
-    {
-      "s": "空间目录",
-      "en": "Space directory"
-    },
-    {
-      "s": "还没有你的预订记录",
-      "en": "You have no bookings yet"
-    },
-    {
-      "s": "我的预订",
-      "en": "My bookings"
     },
     {
       "s": "已签到",
@@ -13314,84 +13113,16 @@
       "en": "Check In"
     },
     {
-      "s": "收起申请详情",
-      "en": "Hide Details"
-    },
-    {
-      "s": "查看申请详情",
-      "en": "View Details"
-    },
-    {
-      "s": "婉拒说明（选填）",
-      "en": "Note for applicant (optional)"
-    },
-    {
-      "s": "确认婉拒",
-      "en": "Confirm Decline"
-    },
-    {
       "s": "同意",
       "en": "Approve"
-    },
-    {
-      "s": "婉拒",
-      "en": "Decline"
-    },
-    {
-      "s": "暂无待确认申请",
-      "en": "No requests waiting for confirmation"
-    },
-    {
-      "s": "已发放",
-      "en": "Granted"
-    },
-    {
-      "s": "已移除",
-      "en": "Removed"
-    },
-    {
-      "s": "{n} 人持有",
-      "en": "{n, plural, one {# holder} other {# holders}}"
     },
     {
       "s": "移除",
       "en": "Remove"
     },
     {
-      "s": "暂未发放给任何成员",
-      "en": "Not granted to anyone yet"
-    },
-    {
       "s": "选择居民",
       "en": "Select resident"
-    },
-    {
-      "s": "备注（选填）",
-      "en": "Note (optional)"
-    },
-    {
-      "s": "发放给居民",
-      "en": "Grant to Resident"
-    },
-    {
-      "s": "新建身份",
-      "en": "New Role"
-    },
-    {
-      "s": "当天已满",
-      "en": "Day Full"
-    },
-    {
-      "s": "预订 {span}",
-      "en": "Book {span}"
-    },
-    {
-      "s": "申请 {span}",
-      "en": "Request {span}"
-    },
-    {
-      "s": "当天时段已排满，请切换其他日期",
-      "en": "All slots on this date are booked. Choose another date."
     },
     {
       "s": "开始时间",
@@ -13402,172 +13133,12 @@
       "en": "Duration"
     },
     {
-      "s": "{n} 小时",
-      "en": "{n, plural, one {# hr} other {# hrs}}"
-    },
-    {
-      "s": "主题备注",
-      "en": "Topic"
-    },
-    {
-      "s": "例如：播客对谈录制、项目研讨",
-      "en": "Like Episode 4 recording or design sync"
-    },
-    {
-      "s": "给主理人留言（选填）",
-      "en": "Note to steward (optional)"
-    },
-    {
-      "s": "人数、设备需求或补充说明",
-      "en": "Group size, gear needs or context"
-    },
-    {
-      "s": "申请资料",
-      "en": "Request details"
-    },
-    {
-      "s": "已登记到场",
-      "en": "Marked as arrived"
-    },
-    {
-      "s": "标记已到场",
-      "en": "Mark Arrived"
-    },
-    {
-      "s": "已婉拒",
-      "en": "Declined"
-    },
-    {
       "s": "已同意",
       "en": "Approved"
     },
     {
-      "s": "申请详情",
-      "en": "Request Details"
-    },
-    {
-      "s": "播客室申请表",
-      "en": "Podcast Studio Form"
-    },
-    {
-      "s": "空间配置",
-      "en": "Space settings"
-    },
-    {
-      "s": "实景与展览",
-      "en": "Photos & Exhibition"
-    },
-    {
-      "s": "预订权限",
-      "en": "Access"
-    },
-    {
-      "s": "例如：光影播客室、一楼展厅",
-      "en": "Like Content Studio or Main Gallery"
-    },
-    {
-      "s": "空间与展览图片",
-      "en": "Space & exhibition photos"
-    },
-    {
-      "s": "图片说明（选填）",
-      "en": "Caption (optional)"
-    },
-    {
-      "s": "上传实景或展览照片",
-      "en": "Upload Space or Exhibition Photo"
-    },
-    {
-      "s": "当期展览（选填）",
-      "en": "Current exhibition (optional)"
-    },
-    {
-      "s": "例如：清迈声音地景文献展（留空则不显示）",
-      "en": "Like Soundscapes of Chiang Mai (leave blank if none)"
-    },
-    {
       "s": "类型",
       "en": "Type"
-    },
-    {
-      "s": "容纳人数",
-      "en": "Capacity"
-    },
-    {
-      "s": "例如：主楼二层内侧",
-      "en": "Like Main Building, 2F"
-    },
-    {
-      "s": "空间亮点（选填，用逗号分隔）",
-      "en": "Highlights (optional, comma-separated)"
-    },
-    {
-      "s": "例如：四路话筒，声学隔音，自然采光",
-      "en": "Like 4x mics, acoustic isolation, daylight"
-    },
-    {
-      "s": "空间介绍",
-      "en": "About"
-    },
-    {
-      "s": "环境氛围、设备与使用礼仪",
-      "en": "Atmosphere, equipment and house etiquette"
-    },
-    {
-      "s": "申请表单（选填）",
-      "en": "Request form (optional)"
-    },
-    {
-      "s": "日常随时入座（仅办活动时申请时段）",
-      "en": "Open for daily walk-in (request slots only for events)"
-    },
-    {
-      "s": "谁可以直接预订",
-      "en": "Who can book instantly"
-    },
-    {
-      "s": "所有成员",
-      "en": "All members"
-    },
-    {
-      "s": "协调与策展人",
-      "en": "Coordinators & curators"
-    },
-    {
-      "s": "均需主理人确认",
-      "en": "Everyone requests confirmation"
-    },
-    {
-      "s": "还需持有任一身份或纪念章（不选则不限）",
-      "en": "Also require any of these roles or keepsakes (optional)"
-    },
-    {
-      "s": "开场 15 分钟内扫码签到，未到场暂停 7 天直接预订",
-      "en": "Require QR check-in within 15 min (7-day pause on no-show)"
-    },
-    {
-      "s": "已复制签到码",
-      "en": "Check-in code copied"
-    },
-    {
-      "s": "复制签到码",
-      "en": "Copy Code"
-    },
-    {
-      "s": "查看门口签到码",
-      "en": "Show Door Check-in QR"
-    },
-    {
-      "s": "委托空间主理身份（选填）",
-      "en": "Delegated steward role (optional)"
-    },
-    {
-      "s": "仅协调与策展人管理",
-      "en": "Coordinators & curators only"
-    },
-    {
-      "s": "签到成功",
-      "en": "Checked in"
     },
     {
       "s": "到场签到",
@@ -13578,80 +13149,538 @@
       "en": "Confirm Check-In"
     },
     {
-      "s": "门口签到码",
-      "en": "Door check-in code"
-    },
-    {
-      "s": "粘贴或扫描房间门口的签到码",
-      "en": "Paste or scan the code at the room entrance"
-    },
-    {
-      "s": "请填写身份名称",
-      "en": "Enter a role name."
-    },
-    {
-      "s": "已创建身份",
-      "en": "Role created"
-    },
-    {
       "s": "创建",
       "en": "Create"
     },
     {
-      "s": "身份名称",
-      "en": "Role name"
+      "s": "Confirmed"
     },
     {
-      "s": "用途说明（选填）",
-      "en": "Description (optional)"
+      "s": "Not approved"
     },
     {
-      "s": "无权发放该身份",
-      "en": "You don’t have permission to grant this role."
+      "s": "Awaiting approval"
     },
     {
-      "s": "身份不存在",
-      "en": "Role not found"
+      "s": "Approved",
+      "ctx": "event page booking approved"
     },
     {
-      "s": "请选择居民",
-      "en": "Select a resident."
+      "s": "Not saved. Please try again."
     },
     {
-      "s": "当前设备不支持图片存储",
-      "en": "Photo storage isn’t available on this device."
+      "s": "Space approval"
     },
     {
-      "s": "请先为该空间开启到场签到",
-      "en": "Turn on check-in for this space first."
+      "s": "Decline",
+      "ctx": "event page booking decline"
     },
     {
-      "s": "签到码不匹配，请扫描门口二维码",
-      "en": "Invalid check-in code. Scan the QR code at the room."
+      "s": "Approve",
+      "ctx": "event page booking approve"
     },
     {
-      "s": "仅支持图片文件",
-      "en": "Choose an image file."
+      "s": "Decline the space booking"
     },
     {
-      "s": "图片过大，请控制在 4 MB 以内",
-      "en": "Choose an image under 4 MB."
+      "s": "Reason for declining (optional)"
     },
     {
-      "s": "按大使馆组合人群",
-      "en": "By Embassy cohort"
+      "s": "Briefly explain why"
     },
     {
-      "s": "选择组合人群",
-      "en": "Choose cohort"
+      "s": "Confirm Decline",
+      "ctx": "event page booking decline confirm"
     },
     {
-      "s": "前往大使馆管理身份组 →",
-      "en": "Manage role groups in Embassy →"
+      "s": "Close"
     },
     {
-      "s": "打开身份组管理 →",
-      "en": "Open role groups →"
+      "s": "Declined",
+      "ctx": "event page booking declined"
+    },
+    {
+      "s": "{n, plural, one {# space booking awaits approval} other {# space bookings await approval}}"
+    },
+    {
+      "s": "Choose an image file."
+    },
+    {
+      "s": "Choose an image under 4 MB."
+    },
+    {
+      "s": "Photo storage isn’t available on this device."
+    },
+    {
+      "s": "Turn on check-in for this space first."
+    },
+    {
+      "s": "Only coordinators or curators can manage spaces."
+    },
+    {
+      "s": "Studios"
+    },
+    {
+      "s": "Venues & Galleries"
+    },
+    {
+      "s": "Phone Booths"
+    },
+    {
+      "s": "Meeting Rooms"
+    },
+    {
+      "s": "Open Desks"
+    },
+    {
+      "s": "Co-living"
+    },
+    {
+      "s": "All"
+    },
+    {
+      "s": "From Podcast"
+    },
+    {
+      "s": "From Events"
+    },
+    {
+      "s": "Keepsake"
+    },
+    {
+      "s": "Residents"
+    },
+    {
+      "s": "Role"
+    },
+    {
+      "s": "Walk in anytime · request a slot for events"
+    },
+    {
+      "s": "Instant booking"
+    },
+    {
+      "s": "Missed recent check-in · steward confirmation required"
+    },
+    {
+      "s": "Instant with {badge}, or send a request"
+    },
+    {
+      "s": "Confirmed by steward"
+    },
+    {
+      "s": "In use · free at {time}"
+    },
+    {
+      "s": "Walk in"
+    },
+    {
+      "s": "Available · until {time}"
+    },
+    {
+      "s": "Available now"
+    },
+    {
+      "s": "Spaces"
+    },
+    {
+      "s": "Home"
+    },
+    {
+      "s": "Not in a city yet"
+    },
+    {
+      "s": "View",
+      "ctx": "view switcher label"
+    },
+    {
+      "s": "Mine"
+    },
+    {
+      "s": "To Confirm"
+    },
+    {
+      "s": "Add Space"
+    },
+    {
+      "s": "Book a Slot"
+    },
+    {
+      "s": "No spaces yet"
+    },
+    {
+      "s": "Add a studio, gallery or room to open bookings."
+    },
+    {
+      "s": "Today"
+    },
+    {
+      "s": "Tomorrow"
+    },
+    {
+      "s": "Spaces",
+      "ctx": "spaces list section"
+    },
+    {
+      "s": "Previous Day"
+    },
+    {
+      "s": "Next Day"
+    },
+    {
+      "s": "No spaces in this category"
+    },
+    {
+      "s": "{n, plural, one {# person} other {# people}}"
+    },
+    {
+      "s": "View"
+    },
+    {
+      "s": "Previous photo"
+    },
+    {
+      "s": "Next photo"
+    },
+    {
+      "s": "On view · {title}"
+    },
+    {
+      "s": "Edit"
+    },
+    {
+      "s": "Select {space} at {hour}:00"
+    },
+    {
+      "s": "Not held: the city closed"
+    },
+    {
+      "s": "Request for Event"
+    },
+    {
+      "s": "Book"
+    },
+    {
+      "s": "Request"
+    },
+    {
+      "s": "Space directory"
+    },
+    {
+      "s": "You have no bookings yet"
+    },
+    {
+      "s": "Canceled"
+    },
+    {
+      "s": "My bookings"
+    },
+    {
+      "s": "Scheduled"
+    },
+    {
+      "s": "Checked in"
+    },
+    {
+      "s": "Scan to Check In"
+    },
+    {
+      "s": "Cancel"
+    },
+    {
+      "s": "View Event"
+    },
+    {
+      "s": "Requested by"
+    },
+    {
+      "s": "Hide Details"
+    },
+    {
+      "s": "View Details"
+    },
+    {
+      "s": "Note for applicant (optional)"
+    },
+    {
+      "s": "Confirm Decline"
+    },
+    {
+      "s": "Approve"
+    },
+    {
+      "s": "Decline"
+    },
+    {
+      "s": "No requests waiting for confirmation"
+    },
+    {
+      "s": "Enter a purpose."
+    },
+    {
+      "s": "Booked"
+    },
+    {
+      "s": "Request submitted"
+    },
+    {
+      "s": "Edit Space"
+    },
+    {
+      "s": "Day Full"
+    },
+    {
+      "s": "Book {span}"
+    },
+    {
+      "s": "Request {span}"
+    },
+    {
+      "s": "Date"
+    },
+    {
+      "s": "All slots on this date are booked. Choose another date."
+    },
+    {
+      "s": "Start time"
+    },
+    {
+      "s": "Duration"
+    },
+    {
+      "s": "{n, plural, one {# hr} other {# hrs}}"
+    },
+    {
+      "s": "Topic"
+    },
+    {
+      "s": "Like Episode 4 recording or design sync"
+    },
+    {
+      "s": "Note to steward (optional)"
+    },
+    {
+      "s": "Group size, gear needs or context"
+    },
+    {
+      "s": "Request details"
+    },
+    {
+      "s": "Marked as arrived"
+    },
+    {
+      "s": "Mark Arrived"
+    },
+    {
+      "s": "Cancel Slot"
+    },
+    {
+      "s": "Declined"
+    },
+    {
+      "s": "Approved"
+    },
+    {
+      "s": "Time"
+    },
+    {
+      "s": "Status"
+    },
+    {
+      "s": "Request Details"
+    },
+    {
+      "s": "This city has closed. You can no longer change bookings."
+    },
+    {
+      "s": "None"
+    },
+    {
+      "s": "Podcast Studio Form"
+    },
+    {
+      "s": "Enter a space name."
+    },
+    {
+      "s": "Saved"
+    },
+    {
+      "s": "Space deleted"
+    },
+    {
+      "s": "Delete"
+    },
+    {
+      "s": "Delete Space"
+    },
+    {
+      "s": "Save"
+    },
+    {
+      "s": "Space settings"
+    },
+    {
+      "s": "Photos & Exhibition"
+    },
+    {
+      "s": "Access"
+    },
+    {
+      "s": "Name"
+    },
+    {
+      "s": "Like Content Studio or Main Gallery"
+    },
+    {
+      "s": "Space & exhibition photos"
+    },
+    {
+      "s": "Caption (optional)"
+    },
+    {
+      "s": "Remove"
+    },
+    {
+      "s": "Upload Space or Exhibition Photo"
+    },
+    {
+      "s": "Current exhibition (optional)"
+    },
+    {
+      "s": "Like Soundscapes of Chiang Mai (leave blank if none)"
+    },
+    {
+      "s": "Type"
+    },
+    {
+      "s": "Capacity"
+    },
+    {
+      "s": "Location"
+    },
+    {
+      "s": "Like Main Building, 2F"
+    },
+    {
+      "s": "Hours"
+    },
+    {
+      "s": "Highlights (optional, comma-separated)"
+    },
+    {
+      "s": "Like 4x mics, acoustic isolation, daylight"
+    },
+    {
+      "s": "About"
+    },
+    {
+      "s": "Atmosphere, equipment and house etiquette"
+    },
+    {
+      "s": "Request form (optional)"
+    },
+    {
+      "s": "Open for daily walk-in (request slots only for events)"
+    },
+    {
+      "s": "Who can book instantly"
+    },
+    {
+      "s": "All members"
+    },
+    {
+      "s": "Coordinators & curators"
+    },
+    {
+      "s": "By Embassy cohort"
+    },
+    {
+      "s": "Everyone requests confirmation"
+    },
+    {
+      "s": "Choose cohort"
+    },
+    {
+      "s": "Also require any of these roles or keepsakes (optional)"
+    },
+    {
+      "s": "Require QR check-in within 15 min (7-day pause on no-show)"
+    },
+    {
+      "s": "Check-in code copied"
+    },
+    {
+      "s": "Copy Code"
+    },
+    {
+      "s": "Show Door Check-in QR"
+    },
+    {
+      "s": "Delegated steward role (optional)"
+    },
+    {
+      "s": "Coordinators & curators only"
+    },
+    {
+      "s": "Manage role groups in Embassy →"
+    },
+    {
+      "s": "Open role groups →"
+    },
+    {
+      "s": "Check-in complete"
+    },
+    {
+      "s": "Check In"
+    },
+    {
+      "s": "Confirm Check-In"
+    },
+    {
+      "s": "Door check-in code"
+    },
+    {
+      "s": "Paste or scan the code at the room entrance"
+    },
+    {
+      "s": "Only coordinators or curators can review."
+    },
+    {
+      "s": "You don’t have permission to grant this role."
+    },
+    {
+      "s": "Space not found"
+    },
+    {
+      "s": "Choose a space."
+    },
+    {
+      "s": "Choose an end time after the start time."
+    },
+    {
+      "s": "This time slot is already booked."
+    },
+    {
+      "s": "Booking not found"
+    },
+    {
+      "s": "You can only cancel your own bookings."
+    },
+    {
+      "s": "Enter a role name."
+    },
+    {
+      "s": "Role not found"
+    },
+    {
+      "s": "Select a resident."
+    },
+    {
+      "s": "Invalid check-in code. Scan the QR code at the room."
+    },
+    {
+      "s": "Spaces",
+      "ctx": "manifest.name"
     }
   ],
   "plaza": [
@@ -13661,68 +13690,12 @@
       "en": "Shows this city’s events as they happen, the upcoming schedule and its residents."
     },
     {
-      "s": "公开活动",
-      "en": "Public events"
-    },
-    {
-      "s": "公共档案",
-      "en": "Public archive"
-    },
-    {
-      "s": "驻地学者与创作者",
-      "en": "Resident Scholars and Creators"
-    },
-    {
-      "s": "上一张",
-      "en": "Previous"
-    },
-    {
-      "s": "下一张",
-      "en": "Next"
-    },
-    {
       "s": "精选",
       "en": "Feature"
     },
     {
-      "s": "配置广场",
-      "en": "Set Up Plaza"
-    },
-    {
       "s": "撤下",
       "en": "Hide"
-    },
-    {
-      "s": "呈现方式",
-      "en": "Display"
-    },
-    {
-      "s": "智能自动",
-      "en": "Automatic"
-    },
-    {
-      "s": "纯手动",
-      "en": "Manual"
-    },
-    {
-      "s": "自动收录",
-      "en": "Include automatically"
-    },
-    {
-      "s": "折叠重复例会",
-      "en": "Group recurring events"
-    },
-    {
-      "s": "规模数字",
-      "en": "Numbers"
-    },
-    {
-      "s": "驻地学者",
-      "en": "Resident scholars"
-    },
-    {
-      "s": "近期日程",
-      "en": "Upcoming"
     },
     {
       "s": "上移",
@@ -13731,10 +13704,6 @@
     {
       "s": "下移",
       "en": "Move Down"
-    },
-    {
-      "s": "移出",
-      "en": "Remove"
     },
     {
       "s": "搜索活动",
@@ -13749,24 +13718,8 @@
       "en": "Hidden"
     },
     {
-      "s": "{n} 张实拍",
-      "en": "{n, plural, one {# photo} other {# photos}}"
-    },
-    {
-      "s": "没有匹配的活动",
-      "en": "No matching events"
-    },
-    {
       "s": "设为封面",
       "en": "Set as Cover"
-    },
-    {
-      "s": "当前封面",
-      "en": "Current cover"
-    },
-    {
-      "s": "个人花园",
-      "en": "Personal gardens"
     },
     {
       "s": "活动",
@@ -13781,40 +13734,12 @@
       "en": "Pinned"
     },
     {
-      "s": "主题排序",
-      "en": "Theme order"
-    },
-    {
-      "s": "添加规则",
-      "en": "Add Rule"
-    },
-    {
       "s": "收起",
       "en": "Done"
     },
     {
-      "s": "主题",
-      "en": "Theme"
-    },
-    {
-      "s": "栏目",
-      "en": "Series"
-    },
-    {
-      "s": "个人",
-      "en": "Person"
-    },
-    {
-      "s": "群组",
-      "en": "Group"
-    },
-    {
       "s": "标签",
       "en": "Tag"
-    },
-    {
-      "s": "个人发起",
-      "en": "Hosted by individuals"
     },
     {
       "s": "启用",
@@ -13837,160 +13762,265 @@
       "en": "{n, plural, one {# event} other {# events}}"
     },
     {
-      "s": "关联素材",
-      "en": "Linked items"
-    },
-    {
       "s": "链接",
       "en": "Link"
-    },
-    {
-      "s": "仅素材库",
-      "en": "Items only"
-    },
-    {
-      "s": "含日历海报",
-      "en": "Include calendar posters"
     },
     {
       "s": "素材库",
       "en": "Items"
     },
     {
-      "s": "搜索素材、讲者或活动…",
-      "en": "Search items, speakers or events"
-    },
-    {
-      "s": "命中：{hit}",
-      "en": "Match: {hit}"
-    },
-    {
-      "s": "点击设为封面并呈现",
-      "en": "Select to set as cover and show"
-    },
-    {
-      "s": "换封面",
-      "en": "Change Cover"
-    },
-    {
-      "s": "活动库",
-      "en": "Event Library"
-    },
-    {
-      "s": "首屏 3 格",
-      "en": "Top 3"
-    },
-    {
-      "s": "自动补位",
-      "en": "Filled automatically"
-    },
-    {
-      "s": "固定首屏",
-      "en": "Pin to Top"
-    },
-    {
-      "s": "已开启",
-      "en": "On"
-    },
-    {
       "s": "已关闭",
       "en": "Off"
-    },
-    {
-      "s": "可展示 {n} 场",
-      "en": "{n, plural, one {# event can show} other {# events can show}}"
-    },
-    {
-      "s": "仅日历海报",
-      "en": "Calendar posters only"
-    },
-    {
-      "s": "版面与收录设置",
-      "en": "Layout and Inclusion Settings"
-    },
-    {
-      "s": "开启的主题会排在活动区前排，并生成筛选标签",
-      "en": "Themes that are on appear first in Events and add filters."
-    },
-    {
-      "s": "这座城已关闭，不能再更改封面。",
-      "en": "This city has closed. You can no longer change the cover."
     },
     {
       "s": "再显示 {n} 场",
       "en": "Show {n} More"
     },
     {
-      "s": "输入主题词或发起人…",
-      "en": "Theme or host name"
-    },
-    {
-      "s": "策展人置顶在广场头条",
-      "en": "A curator pinned it to the top of the plaza."
-    },
-    {
       "s": "取消置顶",
       "en": "Unpin"
     },
     {
-      "s": "广场展示中",
-      "en": "On the plaza"
-    },
-    {
-      "s": "策展人选中",
-      "en": "A curator picked it."
-    },
-    {
-      "s": "自动挑选：符合「{rule}」",
-      "en": "Picked automatically: matches “{rule}”"
-    },
-    {
-      "s": "自动挑选：本场有现场照片或资料",
-      "en": "Picked automatically: it has photos or materials."
-    },
-    {
-      "s": "从广场隐藏",
-      "en": "Hide from plaza"
-    },
-    {
-      "s": "策展人隐藏了这个系列",
-      "en": "A curator hid this series."
-    },
-    {
-      "s": "策展人从广场隐藏了这一场",
-      "en": "A curator hid this event from the plaza."
-    },
-    {
-      "s": "恢复展示",
-      "en": "Show again"
-    },
-    {
-      "s": "未展示",
-      "en": "Not shown"
-    },
-    {
-      "s": "广场为手动挑选，等策展人选中",
-      "en": "The plaza is curated by hand. It shows once a curator picks it."
-    },
-    {
-      "s": "这次自动挑选没有选中",
-      "en": "Not picked this time."
-    },
-    {
-      "s": "在广场展示",
-      "en": "Show on plaza"
-    },
-    {
-      "s": "出现在广场的近期日程",
-      "en": "Listed in the plaza’s upcoming events."
-    },
-    {
-      "s": "公开且通过审核的活动会出现在广场的近期日程",
-      "en": "Public, approved events are listed in the plaza’s upcoming events."
-    },
-    {
       "s": "没有保存，请再试一次",
       "en": "Not saved. Please try again."
+    },
+    {
+      "s": "Set Up Plaza"
+    },
+    {
+      "s": "Public events"
+    },
+    {
+      "s": "Public archive"
+    },
+    {
+      "s": "Events"
+    },
+    {
+      "s": "All"
+    },
+    {
+      "s": "Show {n} More"
+    },
+    {
+      "s": "Resident Scholars and Creators"
+    },
+    {
+      "s": "Personal gardens"
+    },
+    {
+      "s": "Set as Cover"
+    },
+    {
+      "s": "Link"
+    },
+    {
+      "s": "Change Cover"
+    },
+    {
+      "s": "Pinned"
+    },
+    {
+      "s": "Pin"
+    },
+    {
+      "s": "Hide"
+    },
+    {
+      "s": "Linked items"
+    },
+    {
+      "s": "Previous"
+    },
+    {
+      "s": "Next"
+    },
+    {
+      "s": "Current cover"
+    },
+    {
+      "s": "This city has closed. You can no longer change the cover."
+    },
+    {
+      "s": "Series"
+    },
+    {
+      "s": "Person"
+    },
+    {
+      "s": "Group"
+    },
+    {
+      "s": "Tag"
+    },
+    {
+      "s": "Theme"
+    },
+    {
+      "s": "Hosted by individuals"
+    },
+    {
+      "s": "Event Library"
+    },
+    {
+      "s": "Top 3"
+    },
+    {
+      "s": "Theme order"
+    },
+    {
+      "s": "Filled automatically"
+    },
+    {
+      "s": "Move Up"
+    },
+    {
+      "s": "Move Down"
+    },
+    {
+      "s": "Remove"
+    },
+    {
+      "s": "Pin to Top"
+    },
+    {
+      "s": "Themes that are on appear first in Events and add filters."
+    },
+    {
+      "s": "Done"
+    },
+    {
+      "s": "Add Rule"
+    },
+    {
+      "s": "Theme or host name"
+    },
+    {
+      "s": "Add"
+    },
+    {
+      "s": "{n, plural, one {# event can show} other {# events can show}}"
+    },
+    {
+      "s": "On"
+    },
+    {
+      "s": "Off"
+    },
+    {
+      "s": "Delete"
+    },
+    {
+      "s": "Search items, speakers or events"
+    },
+    {
+      "s": "Search events"
+    },
+    {
+      "s": "Items"
+    },
+    {
+      "s": "Hidden"
+    },
+    {
+      "s": "Select to set as cover and show"
+    },
+    {
+      "s": "{n, plural, one {# photo} other {# photos}}"
+    },
+    {
+      "s": "Calendar posters only"
+    },
+    {
+      "s": "Match: {hit}"
+    },
+    {
+      "s": "No matching events"
+    },
+    {
+      "s": "Layout and Inclusion Settings"
+    },
+    {
+      "s": "Display"
+    },
+    {
+      "s": "Automatic"
+    },
+    {
+      "s": "Manual"
+    },
+    {
+      "s": "Include automatically"
+    },
+    {
+      "s": "Items only"
+    },
+    {
+      "s": "Include calendar posters"
+    },
+    {
+      "s": "Group recurring events"
+    },
+    {
+      "s": "Numbers"
+    },
+    {
+      "s": "Resident scholars"
+    },
+    {
+      "s": "Upcoming"
+    },
+    {
+      "s": "Not saved. Please try again."
+    },
+    {
+      "s": "Hide from plaza"
+    },
+    {
+      "s": "A curator pinned it to the top of the plaza."
+    },
+    {
+      "s": "Unpin"
+    },
+    {
+      "s": "On the plaza"
+    },
+    {
+      "s": "A curator picked it."
+    },
+    {
+      "s": "Picked automatically: matches “{rule}”"
+    },
+    {
+      "s": "Picked automatically: it has photos or materials."
+    },
+    {
+      "s": "A curator hid this series."
+    },
+    {
+      "s": "A curator hid this event from the plaza."
+    },
+    {
+      "s": "Show again"
+    },
+    {
+      "s": "Not shown"
+    },
+    {
+      "s": "The plaza is curated by hand. It shows once a curator picks it."
+    },
+    {
+      "s": "Not picked this time."
+    },
+    {
+      "s": "Show on plaza"
+    },
+    {
+      "s": "Listed in the plaza’s upcoming events."
+    },
+    {
+      "s": "Public, approved events are listed in the plaza’s upcoming events."
     }
   ],
   "pol-shell": [
@@ -14097,6 +14127,12 @@
     {
       "s": "需要本城提供「{service}」服务。",
       "en": "Requires the “{service}” service from this city."
+    },
+    {
+      "s": "Today {time}"
+    },
+    {
+      "s": "Yesterday {time}"
     }
   ],
   "pol-passport": [
@@ -14135,12 +14171,16 @@
       "en": "Sign In"
     },
     {
-      "s": "这个网络上打开在地传输的人太多了，请稍后再试",
-      "en": "Too many people on this network have Nearby open. Try again later."
+      "s": "This file only lived in the tab that received it and is no longer available."
     },
     {
-      "s": "文件只在收到它的那一页里，已经不在了",
-      "en": "This file only lived in the tab that received it and is no longer available."
+      "s": "Sign Up"
+    },
+    {
+      "s": "Sign In"
+    },
+    {
+      "s": "Too many people on this network have Nearby open. Try again later."
     }
   ],
   "podcast": [
@@ -15561,100 +15601,12 @@
       "en": "Host your podcast feed on your own S3 or Cloudflare R2 storage, with encrypted backups of the original tracks."
     },
     {
-      "s": "接口地址须以 https:// 开头",
-      "en": "Enter an endpoint URL that starts with https://."
-    },
-    {
-      "s": "公开域名须以 https:// 开头",
-      "en": "Enter a public URL that starts with https://."
-    },
-    {
-      "s": "请先填写完整的 R2 / S3 配置",
-      "en": "Fill in all R2 or S3 settings first."
-    },
-    {
-      "s": "请先选择或新建单集",
-      "en": "Choose or create an episode first."
-    },
-    {
-      "s": "未能生成订阅源内容",
-      "en": "Couldn’t create the feed."
-    },
-    {
-      "s": "加密主密钥长度须为 256 位",
-      "en": "The master encryption key must be 256 bits."
-    },
-    {
-      "s": "密文头已损坏",
-      "en": "The encrypted backup is damaged."
-    },
-    {
-      "s": "未知的加密备份格式",
-      "en": "Couldn’t recognize this encrypted backup format."
-    },
-    {
-      "s": "分块索引超出范围",
-      "en": "Couldn’t read part of the encrypted backup."
-    },
-    {
-      "s": "密文长度不足",
-      "en": "The encrypted backup is incomplete."
-    },
-    {
-      "s": "已保存 R2 配置",
-      "en": "R2 settings saved"
-    },
-    {
-      "s": "已推送 RSS 与加密母带",
-      "en": "RSS feed and encrypted tracks uploaded"
-    },
-    {
-      "s": "已推送至 R2 订阅源",
-      "en": "Uploaded to the R2 feed"
-    },
-    {
-      "s": "R2 订阅源",
-      "en": "R2 Feed"
-    },
-    {
       "s": "设置",
       "en": "Settings"
     },
     {
-      "s": "已复制 RSS 地址",
-      "en": "RSS feed URL copied"
-    },
-    {
       "s": "复制",
       "en": "Copy"
-    },
-    {
-      "s": "自带 S3 / R2 托管公开 RSS，分轨母带端到端加密备份",
-      "en": "Host a public RSS feed on your own S3 or R2 storage, with end-to-end encrypted backups of the original tracks."
-    },
-    {
-      "s": "AES-256 母带加密已开",
-      "en": "AES-256 backup encryption is on"
-    },
-    {
-      "s": "仅推送公开 RSS",
-      "en": "Public RSS feed only"
-    },
-    {
-      "s": "推送中…",
-      "en": "Uploading…"
-    },
-    {
-      "s": "推送至 R2",
-      "en": "Upload to R2"
-    },
-    {
-      "s": "配置 R2",
-      "en": "Set Up R2"
-    },
-    {
-      "s": "S3 / Cloudflare R2 设置",
-      "en": "S3 or Cloudflare R2 Settings"
     },
     {
       "s": "关闭",
@@ -15669,76 +15621,147 @@
       "en": "Save"
     },
     {
-      "s": "S3 接口地址",
-      "en": "S3 endpoint"
-    },
-    {
-      "s": "存储桶",
-      "en": "Bucket"
-    },
-    {
-      "s": "区域",
-      "en": "Region"
-    },
-    {
-      "s": "访问密钥 ID",
-      "en": "Access key ID"
-    },
-    {
-      "s": "访问密钥 Secret",
-      "en": "Secret access key"
-    },
-    {
-      "s": "公开访问域名",
-      "en": "Public URL"
-    },
-    {
-      "s": "分轨母带端到端加密备份",
-      "en": "End-to-end encrypted backup of original tracks"
-    },
-    {
       "s": "开启",
       "en": "On"
-    },
-    {
-      "s": "已复制加密主密钥",
-      "en": "Master encryption key copied"
     },
     {
       "s": "复制密钥",
       "en": "Copy Key"
     },
     {
-      "s": "已轮换加密主密钥",
-      "en": "Master encryption key replaced"
+      "s": "Fill in all R2 or S3 settings first."
     },
     {
-      "s": "轮换",
-      "en": "Replace Key"
+      "s": "Choose or create an episode first."
     },
     {
-      "s": "合成母带…",
-      "en": "Mixing master…"
+      "s": "Mixing master…"
     },
     {
-      "s": "上传单集音频…",
-      "en": "Uploading episode audio…"
+      "s": "Couldn’t create the feed."
     },
     {
-      "s": "上传章节与字幕…",
-      "en": "Uploading chapters and captions…"
+      "s": "Uploading episode audio…"
     },
     {
-      "s": "加密分轨母带…",
-      "en": "Encrypting multitrack master…"
+      "s": "Uploading chapters and captions…"
     },
     {
-      "s": "更新 feed.xml…",
-      "en": "Updating feed.xml…"
+      "s": "Encrypting multitrack master…"
     },
     {
-      "s": "R2 上传失败 ({status})",
-      "en": "R2 upload failed ({status})."
+      "s": "Updating feed.xml…"
+    },
+    {
+      "s": "R2 settings saved"
+    },
+    {
+      "s": "RSS feed and encrypted tracks uploaded"
+    },
+    {
+      "s": "Uploaded to the R2 feed"
+    },
+    {
+      "s": "R2 Feed"
+    },
+    {
+      "s": "Settings"
+    },
+    {
+      "s": "RSS feed URL copied"
+    },
+    {
+      "s": "Copy"
+    },
+    {
+      "s": "Host a public RSS feed on your own S3 or R2 storage, with end-to-end encrypted backups of the original tracks."
+    },
+    {
+      "s": "AES-256 backup encryption is on"
+    },
+    {
+      "s": "Public RSS feed only"
+    },
+    {
+      "s": "Uploading…"
+    },
+    {
+      "s": "Upload to R2"
+    },
+    {
+      "s": "Set Up R2"
+    },
+    {
+      "s": "S3 or Cloudflare R2 Settings"
+    },
+    {
+      "s": "Close"
+    },
+    {
+      "s": "Cancel"
+    },
+    {
+      "s": "Save"
+    },
+    {
+      "s": "S3 endpoint"
+    },
+    {
+      "s": "Bucket"
+    },
+    {
+      "s": "Region"
+    },
+    {
+      "s": "Access key ID"
+    },
+    {
+      "s": "Secret access key"
+    },
+    {
+      "s": "Public URL"
+    },
+    {
+      "s": "End-to-end encrypted backup of original tracks"
+    },
+    {
+      "s": "On"
+    },
+    {
+      "s": "Master encryption key copied"
+    },
+    {
+      "s": "Copy Key"
+    },
+    {
+      "s": "Master encryption key replaced"
+    },
+    {
+      "s": "Replace Key"
+    },
+    {
+      "s": "The master encryption key must be 256 bits."
+    },
+    {
+      "s": "The encrypted backup is damaged."
+    },
+    {
+      "s": "Couldn’t recognize this encrypted backup format."
+    },
+    {
+      "s": "Couldn’t read part of the encrypted backup."
+    },
+    {
+      "s": "The encrypted backup is incomplete."
+    },
+    {
+      "s": "R2 upload failed ({status})."
+    },
+    {
+      "s": "Enter an endpoint URL that starts with https://."
+    },
+    {
+      "s": "Enter a public URL that starts with https://."
     }
   ],
   "zutalk": [
@@ -15757,28 +15780,8 @@
       "en": "Caption quota"
     },
     {
-      "s": "仅协调者可分配字幕额度",
-      "en": "Only coordinators can allocate caption quota"
-    },
-    {
-      "s": "仅签发该额度的协调者可撤回",
-      "en": "Only the coordinator who issued this grant can withdraw it"
-    },
-    {
       "s": "返回桌面",
       "en": "Back to home"
-    },
-    {
-      "s": "暂无所在的城",
-      "en": "No city here yet"
-    },
-    {
-      "s": "下载 macOS 版",
-      "en": "Download for macOS"
-    },
-    {
-      "s": "本城居民",
-      "en": "Residents"
     },
     {
       "s": "有效期",
@@ -15789,108 +15792,28 @@
       "en": "{n} days"
     },
     {
-      "s": "分配",
-      "en": "Allocate"
-    },
-    {
-      "s": "已到期",
-      "en": "Expired"
-    },
-    {
-      "s": "有效至 {date}",
-      "en": "Until {date}"
-    },
-    {
       "s": "撤回",
       "en": "Withdraw"
-    },
-    {
-      "s": "撤回这笔额度？",
-      "en": "Withdraw this allocation?"
     },
     {
       "s": "取消",
       "en": "Cancel"
     },
     {
-      "s": "约 {h} 小时额度",
-      "en": "About {h} hours of quota"
-    },
-    {
-      "s": "暂无字幕额度",
-      "en": "No caption quota yet"
-    },
-    {
-      "s": "需在 macOS 上使用",
-      "en": "Needs macOS"
-    },
-    {
-      "s": "实时字幕",
-      "en": "Live captions"
-    },
-    {
       "s": "返回",
       "en": "Back"
-    },
-    {
-      "s": "我的补充额度记录",
-      "en": "My extra quota grants"
-    },
-    {
-      "s": "未登录",
-      "en": "Signed out"
     },
     {
       "s": "协调者",
       "en": "Coordinator"
     },
     {
-      "s": "专项受助",
-      "en": "Grant holder"
-    },
-    {
       "s": "访客",
       "en": "Guest"
     },
     {
-      "s": "我的字幕额度",
-      "en": "My caption quota"
-    },
-    {
-      "s": "字幕路数折算",
-      "en": "Caption stream rate"
-    },
-    {
-      "s": "当前身份非本城居民且暂无有效补充额度，可联系本城协调者分配。",
-      "en": "You are not a city resident and have no active extra quota. Ask a coordinator for an allocation."
-    },
-    {
-      "s": "{hours} 小时",
-      "en": "{hours} hr"
-    },
-    {
-      "s": "本地估算",
-      "en": "Local estimate"
-    },
-    {
       "s": "刷新",
       "en": "Refresh"
-    },
-    {
-      "s": "{left} / {limit} 小时",
-      "en": "{left} / {limit} hr"
-    },
-    {
-      "s": "暂无补充",
-      "en": "None"
-    },
-    {
-      "s": "每位居民月度额度",
-      "en": "Monthly per resident"
-    },
-    {
-      "s": "{n} 位本城居民",
-      "en": "{n} residents"
     },
     {
       "s": "全部 ({n})",
@@ -15899,10 +15822,6 @@
     {
       "s": "居民",
       "en": "Resident"
-    },
-    {
-      "s": "0 分",
-      "en": "0m"
     },
     {
       "s": "{s} 秒",
@@ -15921,380 +15840,428 @@
       "en": "{h}h {m}m"
     },
     {
-      "s": "本城三项服务总览",
-      "en": "City service usage"
-    },
-    {
-      "s": "实时字幕用时",
-      "en": "Live captions time"
-    },
-    {
-      "s": "{n} 次",
-      "en": "{n} calls"
-    },
-    {
-      "s": "录音转写与 AI",
-      "en": "Audio STT & AI"
-    },
-    {
-      "s": "连接本城服务后显示分项用时",
-      "en": "Connect to city service for per-service times"
-    },
-    {
-      "s": "全部账号与配额",
-      "en": "All accounts & quotas"
-    },
-    {
-      "s": "筛选账号",
-      "en": "Filter accounts"
-    },
-    {
-      "s": "有用量 ({n})",
-      "en": "Active usage ({n})"
-    },
-    {
-      "s": "含补充额度 ({n})",
-      "en": "With grants ({n})"
-    },
-    {
-      "s": "搜索居民昵称、DID，或直接粘贴外部访客 DID 分配额度…",
-      "en": "Search by name or DID, or paste an external guest DID to allocate quota…"
-    },
-    {
       "s": "录音转写",
       "en": "Audio STT"
-    },
-    {
-      "s": "AI 精修",
-      "en": "AI polish"
-    },
-    {
-      "s": "剩 {hours} 小时",
-      "en": "{hours} hr left"
     },
     {
       "s": "收起",
       "en": "Close"
     },
     {
-      "s": "我的额度",
-      "en": "My quota"
-    },
-    {
-      "s": "客户端",
-      "en": "Client"
-    },
-    {
-      "s": "全城用时",
-      "en": "City usage"
-    },
-    {
-      "s": "账号配额",
-      "en": "Accounts"
-    },
-    {
-      "s": "功能界面",
-      "en": "Views"
-    },
-    {
-      "s": "1–2 语",
-      "en": "1–2 langs"
-    },
-    {
-      "s": "3–4 语",
-      "en": "3–4 langs"
-    },
-    {
-      "s": "同步中…",
-      "en": "Syncing…"
-    },
-    {
-      "s": "每位本城居民每月默认享有的 1–2 语实时字幕时长",
-      "en": "Default monthly 1–2 language live-caption allowance per resident"
-    },
-    {
-      "s": "每位本城居民每月默认享有的 3–4 语同传时长",
-      "en": "Default monthly 3–4 language interpretation allowance per resident"
-    },
-    {
-      "s": "登录本城身份后自动启用月度额度；外部访客可由协调者分配补充额度。",
-      "en": "Sign in with your city identity to activate monthly quota; external guests can receive extra allocations from coordinators."
-    },
-    {
-      "s": "下载与连接客户端",
-      "en": "Download & pair client"
-    },
-    {
-      "s": "当前按 1–2 语单路折算",
-      "en": "Shown at 1–2 language single-stream rate"
-    },
-    {
-      "s": "当前按 3–4 语三路同传折算",
-      "en": "Shown at 3–4 language 3-stream rate"
-    },
-    {
-      "s": "月度重置",
-      "en": "Monthly reset"
-    },
-    {
-      "s": "每月 1 日 UTC",
-      "en": "1st of month UTC"
-    },
-    {
-      "s": "月度额度",
-      "en": "Monthly base"
-    },
-    {
-      "s": "补充额度",
-      "en": "Extra quota"
-    },
-    {
-      "s": "已用",
-      "en": "Used"
-    },
-    {
-      "s": "月度基础额度",
-      "en": "Monthly base quota"
-    },
-    {
-      "s": "非居民无月度额度",
-      "en": "No resident monthly base"
-    },
-    {
-      "s": "每月自动重置 · 优先扣减",
-      "en": "Resets monthly · used first"
-    },
-    {
-      "s": "仅使用补充额度",
-      "en": "Draws from extra quota only"
-    },
-    {
-      "s": "有效至 {date} · 最早到期先扣",
-      "en": "Until {date} · soonest-expiring first"
-    },
-    {
-      "s": "超出月度额度后由协调者分配",
-      "en": "Allocated by coordinators beyond monthly base"
-    },
-    {
-      "s": "本城尚未配齐语音或 AI 密钥，请联系协调者配置。",
-      "en": "Speech or AI service keys are not configured for this city yet."
-    },
-    {
       "s": "{h}h",
       "en": "{h}h"
-    },
-    {
-      "s": "ZuTalk 桌面客户端",
-      "en": "ZuTalk for macOS"
-    },
-    {
-      "s": "实时多语字幕、会议录音与双语精修。用本城身份扫码登录后自动使用社区额度。",
-      "en": "Live multilingual captions, meeting recordings, and bilingual polish. Pair with your city identity QR code to use community quota."
-    },
-    {
-      "s": "手机扫码连接新设备",
-      "en": "Pair a new device via QR"
-    },
-    {
-      "s": "三步接入流程",
-      "en": "Three-step setup"
-    },
-    {
-      "s": "安装并启动客户端",
-      "en": "Install & launch client"
-    },
-    {
-      "s": "下载最新 macOS 安装包拖入 Applications，未登录时也可直接作为本地录音机使用。",
-      "en": "Drag the macOS installer into Applications; works offline as a local recorder even before signing in."
-    },
-    {
-      "s": "手机扫码绑定身份",
-      "en": "Pair your city identity"
-    },
-    {
-      "s": "在客户端点击扫码登录，用已登录手机点开「连接新设备」对准二维码即可完成绑定。",
-      "en": "Choose QR sign-in in the app and scan with Connect new device on your signed-in phone."
-    },
-    {
-      "s": "选择活动字幕语言",
-      "en": "Choose caption languages"
-    },
-    {
-      "s": "字幕窗选 1–2 种语言开启单路互译；选 3–4 种语言自动开启三路同传。",
-      "en": "Selecting 1–2 languages opens a single bilingual stream; 3–4 languages open 3 concurrent interpretation lanes."
-    },
-    {
-      "s": "{n} 位本城居民 · 本月 {active} 人活跃",
-      "en": "{n} residents · {active} active this month"
-    },
-    {
-      "s": "当前 {lanes} 路实时进行中",
-      "en": "{lanes} live lanes active now"
-    },
-    {
-      "s": "本月全城累计实时时长",
-      "en": "Cumulative live caption time this month"
-    },
-    {
-      "s": "连接本城服务后显示实时用时",
-      "en": "Connect to city service for live usage"
-    },
-    {
-      "s": "AI 标题与精修 {calls} 次",
-      "en": "{calls} AI title & polish calls"
-    },
-    {
-      "s": "有效补充额度",
-      "en": "Active extra quota"
-    },
-    {
-      "s": "当前 {n} 位受助人",
-      "en": "{n} active recipients"
-    },
-    {
-      "s": "本城服务密钥尚未配齐（语音转写：{stt}，AI 精修：{ai}），请前往本城服务设置配置。",
-      "en": "City service keys are incomplete (Speech STT: {stt}, AI polish: {ai}); configure them in city service settings."
-    },
-    {
-      "s": "已就绪",
-      "en": "ready"
     },
     {
       "s": "未配置",
       "en": "missing"
     },
     {
-      "s": "用时与水位结构",
-      "en": "Usage & pool utilization"
-    },
-    {
-      "s": "服务用时构成",
-      "en": "Service time breakdown"
-    },
-    {
-      "s": "额度池已用水位",
-      "en": "Quota pool utilization"
-    },
-    {
-      "s": "全城居民月度额度",
-      "en": "City resident monthly pool"
-    },
-    {
       "s": "{used}h / {cap}h",
       "en": "{used}h / {cap}h"
-    },
-    {
-      "s": "补充额度池",
-      "en": "Extra quota pool"
-    },
-    {
-      "s": "活跃账号用时排行",
-      "en": "Active account ranking"
-    },
-    {
-      "s": "本月活跃账号排行",
-      "en": "Top active accounts this month"
-    },
-    {
-      "s": "查看全部账号",
-      "en": "View all accounts"
-    },
-    {
-      "s": "本月暂无已结算的实时字幕或转写记录。",
-      "en": "No settled live-caption or audio transcription sessions this month yet."
-    },
-    {
-      "s": "配额",
-      "en": "Quota"
-    },
-    {
-      "s": "在线中 ({n})",
-      "en": "Live now ({n})"
-    },
-    {
-      "s": "搜索账号昵称或 DID…",
-      "en": "Search account name or DID…"
-    },
-    {
-      "s": "搜索账号或粘贴 DID",
-      "en": "Search accounts or paste DID"
-    },
-    {
-      "s": "新外部访客",
-      "en": "New external guest"
-    },
-    {
-      "s": "分配补充额度",
-      "en": "Allocate extra quota"
-    },
-    {
-      "s": "暂无匹配的账号",
-      "en": "No matching accounts"
-    },
-    {
-      "s": "外部访客",
-      "en": "External guest"
-    },
-    {
-      "s": "补充 +{h}h",
-      "en": "Extra +{h}h"
-    },
-    {
-      "s": "{n} 路实时中",
-      "en": "{n} live"
-    },
-    {
-      "s": "基础 {base}h + 补充 {extra}h",
-      "en": "Base {base}h + extra {extra}h"
-    },
-    {
-      "s": "月度基础 {base}h",
-      "en": "Monthly base {base}h"
-    },
-    {
-      "s": "补充额度 {extra}h",
-      "en": "Extra {extra}h"
-    },
-    {
-      "s": "配额 ({n})",
-      "en": "Quota ({n})"
     },
     {
       "s": "关闭",
       "en": "Close"
     },
     {
-      "s": "当前可用",
-      "en": "Available now"
+      "s": "0m"
     },
     {
-      "s": "追加补充额度",
-      "en": "Add extra quota"
+      "s": "{s}s"
     },
     {
-      "s": "补充时长（小时）",
-      "en": "Extra hours"
+      "s": "{m}m"
     },
     {
-      "s": "1–2 语约 {h1} 小时 · 3–4 语同传约 {h3} 小时",
-      "en": "~{h1} hr for 1–2 langs · ~{h3} hr for 3–4 langs"
+      "s": "{h}h",
+      "ctx": "hours, spelled out"
     },
     {
-      "s": "请输入 {min} 至 {max} 之间的整数小时",
-      "en": "Enter whole hours between {min} and {max}"
+      "s": "{h}h {m}m"
     },
     {
-      "s": "补充额度记录",
-      "en": "Extra quota history"
+      "s": "Back to home"
     },
     {
-      "s": "该账号当前暂无补充额度记录。",
-      "en": "No extra quota allocations recorded for this account yet."
+      "s": "Back"
     },
     {
-      "s": "+{h} 小时",
-      "en": "+{h} hr"
+      "s": "No city here yet"
+    },
+    {
+      "s": "My quota"
+    },
+    {
+      "s": "Client"
+    },
+    {
+      "s": "City usage"
+    },
+    {
+      "s": "Accounts"
+    },
+    {
+      "s": "Views"
+    },
+    {
+      "s": "Caption stream rate"
+    },
+    {
+      "s": "1–2 langs"
+    },
+    {
+      "s": "3–4 langs"
+    },
+    {
+      "s": "Signed out"
+    },
+    {
+      "s": "Coordinator"
+    },
+    {
+      "s": "Residents"
+    },
+    {
+      "s": "Grant holder"
+    },
+    {
+      "s": "Guest"
+    },
+    {
+      "s": "My caption quota"
+    },
+    {
+      "s": "Syncing…"
+    },
+    {
+      "s": "Refresh"
+    },
+    {
+      "s": "Local estimate"
+    },
+    {
+      "s": "{hours} hr"
+    },
+    {
+      "s": "Default monthly 1–2 language live-caption allowance per resident"
+    },
+    {
+      "s": "Default monthly 3–4 language interpretation allowance per resident"
+    },
+    {
+      "s": "Sign in with your city identity to activate monthly quota; external guests can receive extra allocations from coordinators."
+    },
+    {
+      "s": "Download & pair client"
+    },
+    {
+      "s": "You are not a city resident and have no active extra quota. Ask a coordinator for an allocation."
+    },
+    {
+      "s": "Shown at 1–2 language single-stream rate"
+    },
+    {
+      "s": "Shown at 3–4 language 3-stream rate"
+    },
+    {
+      "s": "Monthly reset"
+    },
+    {
+      "s": "1st of month UTC"
+    },
+    {
+      "s": "Monthly base"
+    },
+    {
+      "s": "Extra quota"
+    },
+    {
+      "s": "Used"
+    },
+    {
+      "s": "Monthly base quota"
+    },
+    {
+      "s": "{left} / {limit} hr"
+    },
+    {
+      "s": "No resident monthly base"
+    },
+    {
+      "s": "Resets monthly · used first"
+    },
+    {
+      "s": "Draws from extra quota only"
+    },
+    {
+      "s": "None"
+    },
+    {
+      "s": "Until {date} · soonest-expiring first"
+    },
+    {
+      "s": "Allocated by coordinators beyond monthly base"
+    },
+    {
+      "s": "Speech or AI service keys are not configured for this city yet."
+    },
+    {
+      "s": "My extra quota grants"
+    },
+    {
+      "s": "ZuTalk for macOS"
+    },
+    {
+      "s": "Live multilingual captions, meeting recordings, and bilingual polish. Pair with your city identity QR code to use community quota."
+    },
+    {
+      "s": "Download for macOS"
+    },
+    {
+      "s": "Pair a new device via QR"
+    },
+    {
+      "s": "Three-step setup"
+    },
+    {
+      "s": "Install & launch client"
+    },
+    {
+      "s": "Drag the macOS installer into Applications; works offline as a local recorder even before signing in."
+    },
+    {
+      "s": "Pair your city identity"
+    },
+    {
+      "s": "Choose QR sign-in in the app and scan with Connect new device on your signed-in phone."
+    },
+    {
+      "s": "Choose caption languages"
+    },
+    {
+      "s": "Selecting 1–2 languages opens a single bilingual stream; 3–4 languages open 3 concurrent interpretation lanes."
+    },
+    {
+      "s": "City service usage"
+    },
+    {
+      "s": "Monthly per resident"
+    },
+    {
+      "s": "{n} residents · {active} active this month"
+    },
+    {
+      "s": "{n} residents"
+    },
+    {
+      "s": "Live captions time"
+    },
+    {
+      "s": "{lanes} live lanes active now"
+    },
+    {
+      "s": "Cumulative live caption time this month"
+    },
+    {
+      "s": "Connect to city service for live usage"
+    },
+    {
+      "s": "Audio STT & AI"
+    },
+    {
+      "s": "{calls} AI title & polish calls"
+    },
+    {
+      "s": "Connect to city service for per-service times"
+    },
+    {
+      "s": "Active extra quota"
+    },
+    {
+      "s": "{n} active recipients"
+    },
+    {
+      "s": "City service keys are incomplete (Speech STT: {stt}, AI polish: {ai}); configure them in city service settings."
+    },
+    {
+      "s": "ready"
+    },
+    {
+      "s": "missing"
+    },
+    {
+      "s": "Usage & pool utilization"
+    },
+    {
+      "s": "Service time breakdown"
+    },
+    {
+      "s": "Live captions"
+    },
+    {
+      "s": "Audio STT"
+    },
+    {
+      "s": "Quota pool utilization"
+    },
+    {
+      "s": "City resident monthly pool"
+    },
+    {
+      "s": "Extra quota pool"
+    },
+    {
+      "s": "Active account ranking"
+    },
+    {
+      "s": "Top active accounts this month"
+    },
+    {
+      "s": "View all accounts"
+    },
+    {
+      "s": "No settled live-caption or audio transcription sessions this month yet."
+    },
+    {
+      "s": "{n} calls"
+    },
+    {
+      "s": "Quota"
+    },
+    {
+      "s": "All ({n})"
+    },
+    {
+      "s": "Active usage ({n})"
+    },
+    {
+      "s": "With grants ({n})"
+    },
+    {
+      "s": "Live now ({n})"
+    },
+    {
+      "s": "All accounts & quotas"
+    },
+    {
+      "s": "Filter accounts"
+    },
+    {
+      "s": "Search by name or DID, or paste an external guest DID to allocate quota…"
+    },
+    {
+      "s": "Search account name or DID…"
+    },
+    {
+      "s": "Search accounts or paste DID"
+    },
+    {
+      "s": "New external guest"
+    },
+    {
+      "s": "Allocate extra quota"
+    },
+    {
+      "s": "No matching accounts"
+    },
+    {
+      "s": "Resident"
+    },
+    {
+      "s": "External guest"
+    },
+    {
+      "s": "Extra +{h}h"
+    },
+    {
+      "s": "{n} live"
+    },
+    {
+      "s": "AI polish"
+    },
+    {
+      "s": "{hours} hr left"
+    },
+    {
+      "s": "Base {base}h + extra {extra}h"
+    },
+    {
+      "s": "Monthly base {base}h"
+    },
+    {
+      "s": "Extra {extra}h"
+    },
+    {
+      "s": "Quota ({n})"
+    },
+    {
+      "s": "Close"
+    },
+    {
+      "s": "Available now"
+    },
+    {
+      "s": "Add extra quota"
+    },
+    {
+      "s": "Extra hours"
+    },
+    {
+      "s": "Valid for"
+    },
+    {
+      "s": "{n} days"
+    },
+    {
+      "s": "~{h1} hr for 1–2 langs · ~{h3} hr for 3–4 langs"
+    },
+    {
+      "s": "Enter whole hours between {min} and {max}"
+    },
+    {
+      "s": "Allocate"
+    },
+    {
+      "s": "Extra quota history"
+    },
+    {
+      "s": "No extra quota allocations recorded for this account yet."
+    },
+    {
+      "s": "+{h} hr"
+    },
+    {
+      "s": "Expired"
+    },
+    {
+      "s": "Until {date}"
+    },
+    {
+      "s": "Withdraw"
+    },
+    {
+      "s": "Withdraw this allocation?"
+    },
+    {
+      "s": "Cancel"
+    },
+    {
+      "s": "About {h} hours of quota"
+    },
+    {
+      "s": "No caption quota yet"
+    },
+    {
+      "s": "Needs macOS"
+    },
+    {
+      "s": "Only coordinators can allocate caption quota"
+    },
+    {
+      "s": "Only the coordinator who issued this grant can withdraw it"
+    },
+    {
+      "s": "Caption quota"
     }
   ],
   "pol-said": [
@@ -16482,288 +16449,12 @@
       "en": "Back to Desk"
     },
     {
-      "s": "找不到这枚纪念章",
-      "en": "POAP not found"
-    },
-    {
-      "s": "已领取纪念章",
-      "en": "POAP claimed"
-    },
-    {
-      "s": "关联活动：{title}",
-      "en": "Linked event: {title}"
-    },
-    {
-      "s": "你已持有这枚纪念章",
-      "en": "You hold this POAP"
-    },
-    {
-      "s": "输入现场口令",
-      "en": "Enter venue secret"
-    },
-    {
-      "s": "立即领取",
-      "en": "Claim now"
-    },
-    {
-      "s": "签到验证通过，立即领取",
-      "en": "Check-in verified — Claim now"
-    },
-    {
-      "s": "请先完成活动签到",
-      "en": "Complete event check-in first"
-    },
-    {
-      "s": "前往活动页",
-      "en": "Open event"
-    },
-    {
-      "s": "这枚纪念章为手动空投模式，请联系发行人发放。",
-      "en": "This POAP is distributed by manual airdrop. Contact the issuer."
-    },
-    {
-      "s": "我的徽章（{n}）",
-      "en": "My POAPs ({n})"
-    },
-    {
-      "s": "城邦全部（{n}）",
-      "en": "All in City ({n})"
-    },
-    {
-      "s": "纪念章视图",
-      "en": "POAP views"
-    },
-    {
-      "s": "新建纪念章",
-      "en": "New POAP"
-    },
-    {
-      "s": "暂未领取任何纪念章",
-      "en": "No POAPs claimed yet"
-    },
-    {
-      "s": "本城尚未发行纪念章",
-      "en": "No POAPs issued in this city yet"
-    },
-    {
-      "s": "活动：{title}",
-      "en": "Event: {title}"
-    },
-    {
-      "s": "城邦独立纪念章",
-      "en": "City POAP"
-    },
-    {
-      "s": "已发放 {n} 枚",
-      "en": "{n} issued"
-    },
-    {
-      "s": "已持有",
-      "en": "Owned"
-    },
-    {
       "s": "待同步",
       "en": "Pending"
     },
     {
-      "s": "签到领取",
-      "en": "Check-in"
-    },
-    {
-      "s": "口令 / 扫码",
-      "en": "Secret / QR"
-    },
-    {
-      "s": "手动空投",
-      "en": "Manual airdrop"
-    },
-    {
-      "s": "领取纪念章",
-      "en": "Claim POAP"
-    },
-    {
-      "s": "完成活动签到后即可领取",
-      "en": "Check in to the event to claim"
-    },
-    {
-      "s": "输入口令领取",
-      "en": "Enter secret to claim"
-    },
-    {
-      "s": "领取",
-      "en": "Claim"
-    },
-    {
-      "s": "查看活动",
-      "en": "View event"
-    },
-    {
-      "s": "编辑 / 空投",
-      "en": "Edit / Airdrop"
-    },
-    {
-      "s": "编辑纪念章",
-      "en": "Edit POAP"
-    },
-    {
-      "s": "发行新纪念章",
-      "en": "Issue New POAP"
-    },
-    {
-      "s": "选择已有纪念章",
-      "en": "Select existing POAP"
-    },
-    {
-      "s": "+ 新建一枚",
-      "en": "+ Create new"
-    },
-    {
-      "s": "纪念章名称",
-      "en": "POAP title"
-    },
-    {
-      "s": "例如：清迈夜谈纪念章",
-      "en": "e.g. Chiang Mai Night Seal"
-    },
-    {
       "s": "说明（选填）",
       "en": "Description (optional)"
-    },
-    {
-      "s": "这枚纪念章的纪念意义或领取说明",
-      "en": "What this POAP commemorates or how to claim it"
-    },
-    {
-      "s": "绑定范围",
-      "en": "Scope"
-    },
-    {
-      "s": "城邦独立纪念章（不绑定活动）",
-      "en": "Standalone city POAP (no event)"
-    },
-    {
-      "s": "发放方式",
-      "en": "Distribution mode"
-    },
-    {
-      "s": "关联活动签到",
-      "en": "Linked event check-in"
-    },
-    {
-      "s": "口令 / 现场扫码",
-      "en": "Secret / Venue QR"
-    },
-    {
-      "s": "发起人手动空投",
-      "en": "Manual airdrop"
-    },
-    {
-      "s": "领取口令（扫码链接会自动携带）",
-      "en": "Claim secret (embedded in QR link)"
-    },
-    {
-      "s": "例如：CNX2026",
-      "en": "e.g. CNX2026"
-    },
-    {
-      "s": "样式框",
-      "en": "Frame style"
-    },
-    {
-      "s": "邮票",
-      "en": "Stamp"
-    },
-    {
-      "s": "徽章",
-      "en": "Badge"
-    },
-    {
-      "s": "文字日戳",
-      "en": "Date stamp"
-    },
-    {
-      "s": "章面图像",
-      "en": "Artwork"
-    },
-    {
-      "s": "上传本地图片",
-      "en": "Upload image"
-    },
-    {
-      "s": "清除图片（改用文字日戳）",
-      "en": "Clear image (use date stamp)"
-    },
-    {
-      "s": "AI 绘制候选（可选）",
-      "en": "AI artwork candidates (optional)"
-    },
-    {
-      "s": "画面描述，例如：海边灯塔，蓝色与橙色邮票风",
-      "en": "Prompt, e.g. seaside lighthouse, blue and orange stamp"
-    },
-    {
-      "s": "绘制中…",
-      "en": "Drawing…"
-    },
-    {
-      "s": "绘制四枚",
-      "en": "Draw 4 options"
-    },
-    {
-      "s": "当前城邦未启用 AI 绘图服务，可直接上传图片或使用文字日戳。",
-      "en": "AI art service is not enabled in this city. Upload an image or use the date stamp."
-    },
-    {
-      "s": "开放领取",
-      "en": "Open for claiming"
-    },
-    {
-      "s": "保存修改",
-      "en": "Save changes"
-    },
-    {
-      "s": "发行纪念章",
-      "en": "Issue POAP"
-    },
-    {
-      "s": "删除配置",
-      "en": "Delete drop"
-    },
-    {
-      "s": "未命名纪念章",
-      "en": "Untitled POAP"
-    },
-    {
-      "s": "已持有效果",
-      "en": "Owned state"
-    },
-    {
-      "s": "未领取灰态",
-      "en": "Unclaimed state"
-    },
-    {
-      "s": "复制领取链接",
-      "en": "Copy claim link"
-    },
-    {
-      "s": "手动空投（输入 DID 或选择本城居民）",
-      "en": "Manual airdrop (enter DID or pick resident)"
-    },
-    {
-      "s": "空投",
-      "en": "Airdrop"
-    },
-    {
-      "s": "已持有名单（{n}）",
-      "en": "Holders ({n})"
-    },
-    {
-      "s": "暂无持有者",
-      "en": "No holders yet"
-    },
-    {
-      "s": "发行后将自动生成领取二维码与手动空投名单。",
-      "en": "Claim QR code and manual airdrop controls appear after issuing."
     },
     {
       "s": "签到",
@@ -16778,124 +16469,12 @@
       "en": "Revoke"
     },
     {
-      "s": "纪念章配置已更新",
-      "en": "POAP drop updated"
-    },
-    {
-      "s": "纪念章已发行",
-      "en": "POAP issued"
-    },
-    {
-      "s": "已删除纪念章配置",
-      "en": "POAP drop deleted"
-    },
-    {
-      "s": "图像已上传",
-      "en": "Artwork uploaded"
-    },
-    {
-      "s": "已空投纪念章",
-      "en": "POAP airdropped"
-    },
-    {
-      "s": "已撤销该持有记录",
-      "en": "POAP revoked"
-    },
-    {
-      "s": "已复制领取链接",
-      "en": "Claim link copied"
-    },
-    {
       "s": "复制失败",
       "en": "Copy failed"
     },
     {
-      "s": "请先登录身份后再操作",
-      "en": "Sign in first."
-    },
-    {
-      "s": "未能读取纪念章图像，请重新上传",
-      "en": "Could not read artwork image. Please upload again."
-    },
-    {
-      "s": "请先填写纪念章名称",
-      "en": "Enter a POAP title first."
-    },
-    {
-      "s": "仅关联活动的纪念章可使用签到领取模式",
-      "en": "Check-in mode requires a linked event."
-    },
-    {
-      "s": "口令 / 扫码模式请先设置领取口令",
-      "en": "Set a claim secret for secret/QR mode."
-    },
-    {
-      "s": "仅本城居民或协调者可发行城邦纪念章",
-      "en": "Only residents or coordinators can issue city POAPs."
-    },
-    {
-      "s": "仅活动发起人或协调者可发行此活动纪念章",
-      "en": "Only event hosts or coordinators can issue this event POAP."
-    },
-    {
-      "s": "无权修改这枚纪念章",
-      "en": "You do not have permission to edit this POAP."
-    },
-    {
-      "s": "仅发行者本人可修改原配置，你仍可空投或新建一枚",
-      "en": "Only the original issuer can edit this drop; you can still airdrop or create a new one."
-    },
-    {
-      "s": "仅发行者本人可删除纪念章配置",
-      "en": "Only the original issuer can delete this POAP drop."
-    },
-    {
-      "s": "这枚纪念章已暂停领取",
-      "en": "Claiming is currently paused for this POAP."
-    },
-    {
-      "s": "这枚纪念章由发行人手动空投",
-      "en": "This POAP is distributed manually by its issuer."
-    },
-    {
-      "s": "请先完成本场活动签到后再领取",
-      "en": "Check in to the event before claiming."
-    },
-    {
-      "s": "领取口令不正确",
-      "en": "Incorrect claim secret."
-    },
-    {
-      "s": "仅发行人或协调者可空投纪念章",
-      "en": "Only the issuer or a coordinator can airdrop this POAP."
-    },
-    {
-      "s": "仅发行人或协调者可撤销纪念章",
-      "en": "Only the issuer or a coordinator can revoke this POAP."
-    },
-    {
-      "s": "请输入有效的身份 DID",
-      "en": "Enter a valid identity DID."
-    },
-    {
-      "s": "仅支持图片文件",
-      "en": "Only image files are supported."
-    },
-    {
-      "s": "图片过大，请控制在 1.5 MB 以内",
-      "en": "Image is too large (max 1.5 MB)."
-    },
-    {
       "s": "本城尚未启用纪念章绘制",
       "en": "Artwork drawing is not enabled in this city."
-    },
-    {
-      "s": "请先填写画面描述",
-      "en": "Enter an artwork prompt first."
-    },
-    {
-      "s": "绘制超时，请稍后再试",
-      "en": "Artwork generation timed out. Please try again."
     },
     {
       "s": "纪念章",
@@ -16907,58 +16486,6 @@
       "en": "Close"
     },
     {
-      "s": "这枚纪念章已被发起人撤销",
-      "en": "The host has revoked this keepsake"
-    },
-    {
-      "s": "发放纪念章",
-      "en": "Grant keepsake"
-    },
-    {
-      "s": "已发放纪念章",
-      "en": "Keepsake granted"
-    },
-    {
-      "s": "已撤销纪念章",
-      "en": "Keepsake revoked"
-    },
-    {
-      "s": "已暂停领取",
-      "en": "Claiming paused"
-    },
-    {
-      "s": "已领 {n} 枚",
-      "en": "{n} claimed"
-    },
-    {
-      "s": "已领纪念章",
-      "en": "Keepsake claimed"
-    },
-    {
-      "s": "撤销纪念章",
-      "en": "Revoke keepsake"
-    },
-    {
-      "s": "未领纪念章",
-      "en": "No keepsake yet"
-    },
-    {
-      "s": "纪念章口令",
-      "en": "Keepsake code"
-    },
-    {
-      "s": "输入现场公布的口令",
-      "en": "Enter the code announced at the event"
-    },
-    {
-      "s": "领取口令",
-      "en": "Claim code"
-    },
-    {
-      "s": "已领章",
-      "en": "Has badge"
-    },
-    {
       "s": "活动与城邦 POAP 徽章发行与领取",
       "ctx": "manifest.about",
       "en": "Issue and claim event and city POAP keepsakes"
@@ -16968,12 +16495,371 @@
       "en": "Issue and claim event and city POAP keepsakes"
     },
     {
-      "s": "发行",
-      "en": "Issue"
+      "s": "Keepsake code"
     },
     {
-      "s": "实时预览",
-      "en": "Live Preview"
+      "s": "POAP"
+    },
+    {
+      "s": "Close"
+    },
+    {
+      "s": "Claim code"
+    },
+    {
+      "s": "{n} claimed"
+    },
+    {
+      "s": "Claiming paused"
+    },
+    {
+      "s": "POAP claimed"
+    },
+    {
+      "s": "Claim POAP"
+    },
+    {
+      "s": "Enter the code announced at the event"
+    },
+    {
+      "s": "Claim"
+    },
+    {
+      "s": "Enter venue secret"
+    },
+    {
+      "s": "Keepsake claimed"
+    },
+    {
+      "s": "Has badge"
+    },
+    {
+      "s": "No keepsake yet"
+    },
+    {
+      "s": "Keepsake revoked"
+    },
+    {
+      "s": "Revoke keepsake"
+    },
+    {
+      "s": "Keepsake granted"
+    },
+    {
+      "s": "Grant keepsake"
+    },
+    {
+      "s": "Only image files are supported."
+    },
+    {
+      "s": "Image is too large (max 1.5 MB)."
+    },
+    {
+      "s": "New POAP"
+    },
+    {
+      "s": "Issue"
+    },
+    {
+      "s": "Back to Desk"
+    },
+    {
+      "s": "POAP not found"
+    },
+    {
+      "s": "Linked event: {title}"
+    },
+    {
+      "s": "You hold this POAP"
+    },
+    {
+      "s": "Claim now"
+    },
+    {
+      "s": "Check-in verified — Claim now"
+    },
+    {
+      "s": "Complete event check-in first"
+    },
+    {
+      "s": "Open event"
+    },
+    {
+      "s": "This POAP is distributed by manual airdrop. Contact the issuer."
+    },
+    {
+      "s": "My POAPs ({n})"
+    },
+    {
+      "s": "All in City ({n})"
+    },
+    {
+      "s": "POAP views"
+    },
+    {
+      "s": "No POAPs claimed yet"
+    },
+    {
+      "s": "No POAPs issued in this city yet"
+    },
+    {
+      "s": "Event: {title}"
+    },
+    {
+      "s": "City POAP"
+    },
+    {
+      "s": "{n} issued"
+    },
+    {
+      "s": "Owned"
+    },
+    {
+      "s": "Claim at check-in"
+    },
+    {
+      "s": "Secret / QR"
+    },
+    {
+      "s": "Manual airdrop"
+    },
+    {
+      "s": "Check in to the event to claim"
+    },
+    {
+      "s": "Enter secret to claim"
+    },
+    {
+      "s": "View event"
+    },
+    {
+      "s": "Edit / Airdrop"
+    },
+    {
+      "s": "POAP drop updated"
+    },
+    {
+      "s": "POAP issued"
+    },
+    {
+      "s": "POAP drop deleted"
+    },
+    {
+      "s": "Artwork uploaded"
+    },
+    {
+      "s": "POAP airdropped"
+    },
+    {
+      "s": "POAP revoked"
+    },
+    {
+      "s": "Claim link copied"
+    },
+    {
+      "s": "Copy failed"
+    },
+    {
+      "s": "Edit POAP"
+    },
+    {
+      "s": "Issue New POAP"
+    },
+    {
+      "s": "Select existing POAP"
+    },
+    {
+      "s": "+ Create new"
+    },
+    {
+      "s": "POAP title"
+    },
+    {
+      "s": "e.g. Chiang Mai Night Seal"
+    },
+    {
+      "s": "Description (optional)"
+    },
+    {
+      "s": "What this POAP commemorates or how to claim it"
+    },
+    {
+      "s": "Scope"
+    },
+    {
+      "s": "Standalone city POAP (no event)"
+    },
+    {
+      "s": "Distribution mode"
+    },
+    {
+      "s": "Linked event check-in"
+    },
+    {
+      "s": "Secret / Venue QR"
+    },
+    {
+      "s": "Manual airdrop by host"
+    },
+    {
+      "s": "Claim secret (embedded in QR link)"
+    },
+    {
+      "s": "e.g. CNX2026"
+    },
+    {
+      "s": "Frame style"
+    },
+    {
+      "s": "Stamp"
+    },
+    {
+      "s": "Badge"
+    },
+    {
+      "s": "Date stamp"
+    },
+    {
+      "s": "Artwork"
+    },
+    {
+      "s": "Upload image"
+    },
+    {
+      "s": "Clear image (use date stamp)"
+    },
+    {
+      "s": "AI artwork candidates (optional)"
+    },
+    {
+      "s": "Prompt, e.g. seaside lighthouse, blue and orange stamp"
+    },
+    {
+      "s": "Drawing…"
+    },
+    {
+      "s": "Draw 4 options"
+    },
+    {
+      "s": "AI art service is not enabled in this city. Upload an image or use the date stamp."
+    },
+    {
+      "s": "Open for claiming"
+    },
+    {
+      "s": "Save changes"
+    },
+    {
+      "s": "Issue POAP"
+    },
+    {
+      "s": "Delete drop"
+    },
+    {
+      "s": "Live Preview"
+    },
+    {
+      "s": "Untitled POAP"
+    },
+    {
+      "s": "Owned state"
+    },
+    {
+      "s": "Unclaimed state"
+    },
+    {
+      "s": "Copy claim link"
+    },
+    {
+      "s": "Manual airdrop (enter DID or pick resident)"
+    },
+    {
+      "s": "Airdrop"
+    },
+    {
+      "s": "Holders ({n})"
+    },
+    {
+      "s": "No holders yet"
+    },
+    {
+      "s": "Claim QR code and manual airdrop controls appear after issuing."
+    },
+    {
+      "s": "Check-in"
+    },
+    {
+      "s": "Secret"
+    },
+    {
+      "s": "Revoke"
+    },
+    {
+      "s": "Sign in first."
+    },
+    {
+      "s": "Could not read artwork image. Please upload again."
+    },
+    {
+      "s": "Enter a POAP title first."
+    },
+    {
+      "s": "Check-in mode requires a linked event."
+    },
+    {
+      "s": "Set a claim secret for secret/QR mode."
+    },
+    {
+      "s": "Only residents or coordinators can issue city POAPs."
+    },
+    {
+      "s": "Only event hosts or coordinators can issue this event POAP."
+    },
+    {
+      "s": "You do not have permission to edit this POAP."
+    },
+    {
+      "s": "Only the original issuer can edit this drop; you can still airdrop or create a new one."
+    },
+    {
+      "s": "Only the original issuer can delete this POAP drop."
+    },
+    {
+      "s": "Claiming is currently paused for this POAP."
+    },
+    {
+      "s": "The host has revoked this keepsake"
+    },
+    {
+      "s": "This POAP is distributed manually by its issuer."
+    },
+    {
+      "s": "Check in to the event before claiming."
+    },
+    {
+      "s": "Incorrect claim secret."
+    },
+    {
+      "s": "Only the issuer or a coordinator can airdrop this POAP."
+    },
+    {
+      "s": "Enter a valid identity DID."
+    },
+    {
+      "s": "Only the issuer or a coordinator can revoke this POAP."
+    },
+    {
+      "s": "Artwork drawing is not enabled in this city."
+    },
+    {
+      "s": "Enter an artwork prompt first."
+    },
+    {
+      "s": "Artwork generation timed out. Please try again."
+    },
+    {
+      "s": "POAP",
+      "ctx": "manifest.name"
     }
   ],
   "pol-vault": [
@@ -17264,80 +17150,16 @@
       "en": "Role Groups"
     },
     {
-      "s": "全部成员",
-      "en": "All members"
-    },
-    {
-      "s": "常驻居民",
-      "en": "Residents"
-    },
-    {
-      "s": "建设者",
-      "en": "Builders"
-    },
-    {
-      "s": "近期未按时签到",
-      "en": "Recent no-show cooldown"
-    },
-    {
-      "s": "协调者与策展人",
-      "en": "Coordinators & Curators"
-    },
-    {
-      "s": "指定身份组",
-      "en": "Designated role group"
-    },
-    {
-      "s": "已发放",
-      "en": "Granted"
-    },
-    {
-      "s": "已移除",
-      "en": "Removed"
-    },
-    {
-      "s": "{n} 人持有",
-      "en": "{n, plural, one {# holder} other {# holders}}"
-    },
-    {
       "s": "编辑",
       "en": "Edit"
-    },
-    {
-      "s": "发证人",
-      "en": "Issuers"
     },
     {
       "s": "移除",
       "en": "Remove"
     },
     {
-      "s": "暂未发放给任何成员",
-      "en": "Not granted to anyone yet"
-    },
-    {
       "s": "选择居民",
       "en": "Select resident"
-    },
-    {
-      "s": "备注（选填）",
-      "en": "Note (optional)"
-    },
-    {
-      "s": "发放给居民",
-      "en": "Grant to resident"
-    },
-    {
-      "s": "命中 {n} 人",
-      "en": "{n, plural, one {# match} other {# matches}}"
-    },
-    {
-      "s": "且",
-      "en": "AND"
-    },
-    {
-      "s": "任一",
-      "en": "ANY"
     },
     {
       "s": "排除",
@@ -17348,40 +17170,8 @@
       "en": "Collapse"
     },
     {
-      "s": "还有 {n} 人",
-      "en": "+{n} more"
-    },
-    {
-      "s": "当前没有符合条件的居民",
-      "en": "No residents match yet"
-    },
-    {
-      "s": "请填写身份名称",
-      "en": "Please enter a badge title"
-    },
-    {
-      "s": "已更新",
-      "en": "Updated"
-    },
-    {
-      "s": "已创建身份",
-      "en": "Badge created"
-    },
-    {
       "s": "已删除",
       "en": "Deleted"
-    },
-    {
-      "s": "编辑专项身份",
-      "en": "Edit badge"
-    },
-    {
-      "s": "新建专项身份",
-      "en": "New badge"
-    },
-    {
-      "s": "确认删除",
-      "en": "Confirm delete"
     },
     {
       "s": "删除",
@@ -17396,175 +17186,246 @@
       "en": "Create"
     },
     {
-      "s": "身份名称",
-      "en": "Badge name"
-    },
-    {
-      "s": "例如：音频证、播客主理、驻地艺术家",
-      "en": "e.g., Audio Pass, Podcast Steward, Artist"
-    },
-    {
-      "s": "用途说明（选填）",
-      "en": "Description (optional)"
-    },
-    {
-      "s": "例如：完成录音室设备培训后发放",
-      "en": "e.g., Granted after studio equipment orientation"
-    },
-    {
-      "s": "谁可以发放此身份",
-      "en": "Who can issue this badge"
-    },
-    {
-      "s": "默认：协调者与策展人",
-      "en": "Default: Coordinators & Curators"
-    },
-    {
-      "s": "委托给「{title}」持有人",
-      "en": "Delegate to \"{title}\" holders"
-    },
-    {
       "s": "人群",
       "en": "Cohort"
-    },
-    {
-      "s": "请填写组合人群名称",
-      "en": "Please enter a cohort name"
-    },
-    {
-      "s": "请至少选择一个身份条件",
-      "en": "Please select at least one condition"
-    },
-    {
-      "s": "已创建组合人群",
-      "en": "Cohort created"
-    },
-    {
-      "s": "编辑组合人群",
-      "en": "Edit cohort"
-    },
-    {
-      "s": "新建组合人群",
-      "en": "New cohort"
-    },
-    {
-      "s": "人群名称",
-      "en": "Cohort name"
-    },
-    {
-      "s": "例如：认证播客创作者、活跃居民",
-      "en": "e.g., Verified Podcasters, Active Residents"
     },
     {
       "s": "说明（选填）",
       "en": "Description (optional)"
     },
     {
-      "s": "供空间、播客与活动直接选用",
-      "en": "Reusable across Spaces, Podcast, and Events"
+      "s": "All members"
     },
     {
-      "s": "基础范围",
-      "en": "Base audience"
+      "s": "Residents"
     },
     {
-      "s": "不限（按下方条件自由组合）",
-      "en": "Any (compose from conditions below)"
+      "s": "Builders"
     },
     {
-      "s": "必须同时满足（且）",
-      "en": "Must match all (AND)"
+      "s": "Recent no-show cooldown"
     },
     {
-      "s": "满足任一即可（或）",
-      "en": "Match any of (OR)"
+      "s": "Coordinators & Curators"
     },
     {
-      "s": "排除以下人群（不包含）",
-      "en": "Exclude (NOT)"
+      "s": "Designated role group"
     },
     {
-      "s": "实时预览",
-      "en": "Live preview"
+      "s": "Granted"
     },
     {
-      "s": "当前条件未命中任何居民",
-      "en": "No residents match current rules"
+      "s": "Removed"
     },
     {
-      "s": "专项身份",
-      "en": "Badges"
+      "s": "{n, plural, one {# holder} other {# holders}}"
     },
     {
-      "s": "组合人群",
-      "en": "Cohorts"
+      "s": "Edit"
     },
     {
-      "s": "新建身份",
-      "en": "New badge"
+      "s": "Issuers"
     },
     {
-      "s": "新建组合",
-      "en": "New cohort"
+      "s": "Remove"
     },
     {
-      "s": "暂无专项身份",
-      "en": "No badges yet"
+      "s": "Not granted to anyone yet"
     },
     {
-      "s": "创建如「音频证」「播客主理」等身份，供空间、播客和活动共用",
-      "en": "Create badges like Audio Pass or Podcast Steward for Spaces, Podcast, and Events"
+      "s": "Select resident"
     },
     {
-      "s": "暂无组合人群",
-      "en": "No cohorts yet"
+      "s": "Note (optional)"
     },
     {
-      "s": "用「且 / 或 / 排除」自由组合居民职务、专项身份与纪念章，供各应用直接选用",
-      "en": "Compose resident roles, badges, and POAPs with AND / OR / EXCLUDE rules"
+      "s": "Grant to resident"
     },
     {
-      "s": "当前没有所在的城",
-      "en": "Not currently in a city."
+      "s": "{n, plural, one {# match} other {# matches}}"
     },
     {
-      "s": "这座城已关闭，不能更改身份组",
-      "en": "This city has closed; role groups can no longer be changed."
+      "s": "AND"
     },
     {
-      "s": "只有城邦协调者或策展人可以管理身份定义",
-      "en": "Only city coordinators or curators can manage badge definitions."
+      "s": "ANY"
     },
     {
-      "s": "只有城邦协调者或策展人可以删除身份定义",
-      "en": "Only city coordinators or curators can delete badge definitions."
+      "s": "EXCLUDE"
     },
     {
-      "s": "未找到该身份",
-      "en": "Badge not found."
+      "s": "Collapse"
     },
     {
-      "s": "你没有发放该身份的权限",
-      "en": "You don’t have permission to issue this badge."
+      "s": "+{n} more"
     },
     {
-      "s": "请选择要发放的居民",
-      "en": "Please select a resident to grant this badge to."
+      "s": "No residents match yet"
     },
     {
-      "s": "你没有撤销该身份的权限",
-      "en": "You don’t have permission to revoke this badge."
+      "s": "Please enter a badge title"
     },
     {
-      "s": "只有城邦协调者或策展人可以管理组合人群",
-      "en": "Only city coordinators or curators can manage cohorts."
+      "s": "Updated"
     },
     {
-      "s": "只有城邦协调者或策展人可以删除组合人群",
-      "en": "Only city coordinators or curators can delete cohorts."
+      "s": "Badge created"
+    },
+    {
+      "s": "Deleted"
+    },
+    {
+      "s": "Edit badge"
+    },
+    {
+      "s": "New badge"
+    },
+    {
+      "s": "Confirm delete"
+    },
+    {
+      "s": "Delete"
+    },
+    {
+      "s": "Cancel"
+    },
+    {
+      "s": "Create"
+    },
+    {
+      "s": "Badge name"
+    },
+    {
+      "s": "e.g., Audio Pass, Podcast Steward, Artist"
+    },
+    {
+      "s": "Purpose (optional)"
+    },
+    {
+      "s": "e.g., Granted after studio equipment orientation"
+    },
+    {
+      "s": "Who can issue this badge"
+    },
+    {
+      "s": "Default: Coordinators & Curators"
+    },
+    {
+      "s": "Delegate to \"{title}\" holders"
+    },
+    {
+      "s": "Cohort"
+    },
+    {
+      "s": "Please enter a cohort name"
+    },
+    {
+      "s": "Please select at least one condition"
+    },
+    {
+      "s": "Cohort created"
+    },
+    {
+      "s": "Edit cohort"
+    },
+    {
+      "s": "New cohort"
+    },
+    {
+      "s": "Cohort name"
+    },
+    {
+      "s": "e.g., Verified Podcasters, Active Residents"
+    },
+    {
+      "s": "Description (optional)"
+    },
+    {
+      "s": "Reusable across Spaces, Podcast, and Events"
+    },
+    {
+      "s": "Base audience"
+    },
+    {
+      "s": "Any (compose from conditions below)"
+    },
+    {
+      "s": "Must match all (AND)"
+    },
+    {
+      "s": "Match any of (OR)"
+    },
+    {
+      "s": "Exclude (NOT)"
+    },
+    {
+      "s": "Live preview"
+    },
+    {
+      "s": "No residents match current rules"
+    },
+    {
+      "s": "Role Groups"
+    },
+    {
+      "s": "Badges"
+    },
+    {
+      "s": "Cohorts"
+    },
+    {
+      "s": "New badge",
+      "ctx": "badges tab button"
+    },
+    {
+      "s": "New cohort",
+      "ctx": "cohorts tab button"
+    },
+    {
+      "s": "No badges yet"
+    },
+    {
+      "s": "Create badges like Audio Pass or Podcast Steward for Spaces, Podcast, and Events"
+    },
+    {
+      "s": "No cohorts yet"
+    },
+    {
+      "s": "Compose resident roles, badges, and POAPs with AND / OR / EXCLUDE rules"
+    },
+    {
+      "s": "Not currently in a city."
+    },
+    {
+      "s": "This city has closed; role groups can no longer be changed."
+    },
+    {
+      "s": "Only city coordinators or curators can manage badge definitions."
+    },
+    {
+      "s": "Only city coordinators or curators can delete badge definitions."
+    },
+    {
+      "s": "Badge not found."
+    },
+    {
+      "s": "You don’t have permission to issue this badge."
+    },
+    {
+      "s": "Please select a resident to grant this badge to."
+    },
+    {
+      "s": "You don’t have permission to revoke this badge."
+    },
+    {
+      "s": "Only city coordinators or curators can manage cohorts."
+    },
+    {
+      "s": "Only city coordinators or curators can delete cohorts."
     }
   ],
   "pol-upgrade": [],
   "passport": [],
-  "kiln": []
+  "kiln": [],
+  "bulletin": []
 }

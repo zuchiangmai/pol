@@ -1281,12 +1281,6 @@
   }
  },
  "bulletin": {
-  "0kqtfgdnu69": {
-   "s": "仅协调者可张贴告示",
-   "f": [
-    "src/apps/bulletin/index.js"
-   ]
-  },
   "06ecq2o4fwt": {
    "s": "布告栏",
    "ctx": "manifest.name",
@@ -1301,59 +1295,8 @@
     "src/apps/bulletin/manifest.js"
    ]
   },
-  "14mxweva8ye": {
-   "s": "{date} 截止",
-   "f": [
-    "src/apps/bulletin/view.jsx"
-   ]
-  },
-  "2fdzcvxw3q6": {
-   "s": "今日入城",
-   "f": [
-    "src/apps/bulletin/view.jsx"
-   ]
-  },
-  "1h3a66iwff7": {
-   "s": "今日告示",
-   "f": [
-    "src/apps/bulletin/view.jsx"
-   ]
-  },
-  "0vdtwsyzx3g": {
-   "s": "今日暂无活动",
-   "prev": [
-    "0mbqjnd0jdg"
-   ],
-   "f": [
-    "src/apps/bulletin/view.jsx"
-   ]
-  },
-  "0a4pnnc6k94": {
-   "s": "今日活动",
-   "f": [
-    "src/apps/bulletin/view.jsx"
-   ]
-  },
-  "1r7lvbann1v": {
-   "s": "剩余 {n} 个名额",
-   "f": [
-    "src/apps/bulletin/view.jsx"
-   ]
-  },
   "053cv2wa6a3": {
    "s": "取消",
-   "f": [
-    "src/apps/bulletin/view.jsx"
-   ]
-  },
-  "1tgw94ru6vi": {
-   "s": "告示",
-   "f": [
-    "src/apps/bulletin/view.jsx"
-   ]
-  },
-  "208as70ftrh": {
-   "s": "告示内容",
    "f": [
     "src/apps/bulletin/view.jsx"
    ]
@@ -1364,47 +1307,8 @@
     "src/apps/bulletin/view.jsx"
    ]
   },
-  "1f3whfm3sbh": {
-   "s": "张贴",
-   "f": [
-    "src/apps/bulletin/view.jsx"
-   ]
-  },
-  "010lose2o3t": {
-   "s": "所有人可见",
-   "f": [
-    "src/apps/bulletin/view.jsx"
-   ]
-  },
   "0f0v17ydvs8": {
    "s": "撤回",
-   "f": [
-    "src/apps/bulletin/view.jsx"
-   ]
-  },
-  "28p65g11sxk": {
-   "s": "撤回这条告示？",
-   "prev": [
-    "03hpovh8esd"
-   ],
-   "f": [
-    "src/apps/bulletin/view.jsx"
-   ]
-  },
-  "1t80ib7w5me": {
-   "s": "暂无告示",
-   "f": [
-    "src/apps/bulletin/view.jsx"
-   ]
-  },
-  "1fm89vpy9g9": {
-   "s": "暂无所在的城",
-   "f": [
-    "src/apps/bulletin/view.jsx"
-   ]
-  },
-  "1h2vzp8eq1o": {
-   "s": "未命名活动",
    "f": [
     "src/apps/bulletin/view.jsx"
    ]
@@ -1421,10 +1325,143 @@
     "src/apps/bulletin/view.jsx"
    ]
   },
-  "00w01ni98fx": {
-   "s": "驻留计划",
+  "08oko43n4uo": {
+   "s": "Only coordinators can post notices.",
+   "f": [
+    "src/apps/bulletin/index.js"
+   ]
+  },
+  "02ya9mwuy6n": {
+   "s": "Home",
    "f": [
     "src/apps/bulletin/view.jsx"
+   ]
+  },
+  "1uy6wkplx8p": {
+   "s": "No cities yet",
+   "f": [
+    "src/apps/bulletin/view.jsx"
+   ]
+  },
+  "1w48cdjuz8x": {
+   "s": "Residents",
+   "f": [
+    "src/apps/bulletin/view.jsx"
+   ]
+  },
+  "0olo85bvrq2": {
+   "s": "Joined Today",
+   "f": [
+    "src/apps/bulletin/view.jsx"
+   ]
+  },
+  "0dkicbngsxo": {
+   "s": "Today’s Notices",
+   "f": [
+    "src/apps/bulletin/view.jsx"
+   ]
+  },
+  "295nk42mk0g": {
+   "s": "Today’s Events",
+   "f": [
+    "src/apps/bulletin/view.jsx"
+   ]
+  },
+  "23iwuvda9o6": {
+   "s": "Happening now",
+   "f": [
+    "src/apps/bulletin/view.jsx"
+   ]
+  },
+  "0wnbb6ybb55": {
+   "s": "Untitled event",
+   "f": [
+    "src/apps/bulletin/view.jsx"
+   ]
+  },
+  "0gojhrjbgk5": {
+   "s": "No events today",
+   "prev": [
+    "0mbqjnd0jdg"
+   ],
+   "f": [
+    "src/apps/bulletin/view.jsx"
+   ]
+  },
+  "02o0vm3rjuq": {
+   "s": "Notices",
+   "f": [
+    "src/apps/bulletin/view.jsx"
+   ]
+  },
+  "27bt9qdas1z": {
+   "s": "No notices yet",
+   "f": [
+    "src/apps/bulletin/view.jsx"
+   ]
+  },
+  "1p4nr6e759z": {
+   "s": "Residency Programs",
+   "f": [
+    "src/apps/bulletin/view.jsx"
+   ]
+  },
+  "0o2c1speayd": {
+   "s": "Apply by {date}",
+   "f": [
+    "src/apps/bulletin/view.jsx"
+   ]
+  },
+  "2dokzglt5cp": {
+   "s": "{n} places left",
+   "f": [
+    "src/apps/bulletin/view.jsx"
+   ]
+  },
+  "1j6ln34nz86": {
+   "s": "Notice text",
+   "f": [
+    "src/apps/bulletin/view.jsx"
+   ]
+  },
+  "1kbthd2pq8a": {
+   "s": "Visible to everyone",
+   "f": [
+    "src/apps/bulletin/view.jsx"
+   ]
+  },
+  "29whjlb5lab": {
+   "s": "Post",
+   "f": [
+    "src/apps/bulletin/view.jsx"
+   ]
+  },
+  "0hfeplq59f6": {
+   "s": "Withdraw",
+   "f": [
+    "src/apps/bulletin/view.jsx"
+   ]
+  },
+  "27wtno890xf": {
+   "s": "Withdraw this notice?",
+   "prev": [
+    "03hpovh8esd"
+   ],
+   "f": [
+    "src/apps/bulletin/view.jsx"
+   ]
+  },
+  "1bm5zscauco": {
+   "s": "Cancel",
+   "f": [
+    "src/apps/bulletin/view.jsx"
+   ]
+  },
+  "0ss6zgciqos": {
+   "s": "Notices",
+   "ctx": "manifest.name",
+   "f": [
+    "src/apps/bulletin/manifest.js"
    ]
   }
  },
@@ -1442,26 +1479,11 @@
     "src/apps/clock/index.js"
    ]
   },
-  "13lz4ixoh8e": {
-   "s": "测试失败：{why}",
-   "prev": [
-    "2a3hlzjhpyc"
-   ],
-   "f": [
-    "src/apps/clock/index.js"
-   ]
-  },
   "2bjo6drv0x9": {
    "s": "清空",
    "f": [
     "src/apps/clock/index.js",
     "src/apps/clock/view.jsx"
-   ]
-  },
-  "2f1vjd99du7": {
-   "s": "清空本机记录？",
-   "f": [
-    "src/apps/clock/index.js"
    ]
   },
   "1ym0ln1008v": {
@@ -1478,74 +1500,14 @@
     "src/apps/clock/manifest.js"
    ]
   },
-  "1yjtqkzho5u": {
-   "s": "{n} 次",
-   "f": [
-    "src/apps/clock/view.jsx"
-   ]
-  },
-  "09vibicvz0l": {
-   "s": "中继",
-   "f": [
-    "src/apps/clock/view.jsx"
-   ]
-  },
-  "2brzth6kzbf": {
-   "s": "关键路径",
-   "f": [
-    "src/apps/clock/view.jsx"
-   ]
-  },
   "2gckwqvflti": {
    "s": "其他",
    "f": [
     "src/apps/clock/view.jsx"
    ]
   },
-  "1g25kq5a98x": {
-   "s": "加载页",
-   "f": [
-    "src/apps/clock/view.jsx"
-   ]
-  },
-  "1xdcz85p1hf": {
-   "s": "协议",
-   "f": [
-    "src/apps/clock/view.jsx"
-   ]
-  },
-  "25t2xircxfe": {
-   "s": "历次",
-   "f": [
-    "src/apps/clock/view.jsx"
-   ]
-  },
-  "10b6ryi2g1u": {
-   "s": "启动",
-   "f": [
-    "src/apps/clock/view.jsx"
-   ]
-  },
-  "17oiqfenor3": {
-   "s": "启动请求",
-   "f": [
-    "src/apps/clock/view.jsx"
-   ]
-  },
   "1bh9cd0278p": {
    "s": "图片",
-   "f": [
-    "src/apps/clock/view.jsx"
-   ]
-  },
-  "0q25youer5e": {
-   "s": "存储",
-   "f": [
-    "src/apps/clock/view.jsx"
-   ]
-  },
-  "0onrzygrea2": {
-   "s": "接口",
    "f": [
     "src/apps/clock/view.jsx"
    ]
@@ -1574,74 +1536,14 @@
     "src/apps/clock/view.jsx"
    ]
   },
-  "0zcrfgdq0zy": {
-   "s": "桌面显示前",
-   "f": [
-    "src/apps/clock/view.jsx"
-   ]
-  },
-  "0t32qccosec": {
-   "s": "桌面显示后",
-   "f": [
-    "src/apps/clock/view.jsx"
-   ]
-  },
-  "0olv1uri4np": {
-   "s": "正在测试…",
-   "f": [
-    "src/apps/clock/view.jsx"
-   ]
-  },
-  "0ag1sdf7vee": {
-   "s": "测试网络",
-   "f": [
-    "src/apps/clock/view.jsx"
-   ]
-  },
   "1njmyrzkp29": {
    "s": "版本",
    "f": [
     "src/apps/clock/view.jsx"
    ]
   },
-  "21gv49e7u36": {
-   "s": "离线缓存",
-   "f": [
-    "src/apps/clock/view.jsx"
-   ]
-  },
-  "0aspfoti0as": {
-   "s": "网络",
-   "f": [
-    "src/apps/clock/view.jsx"
-   ]
-  },
-  "1oqzx3ao6c3": {
-   "s": "脚本",
-   "f": [
-    "src/apps/clock/view.jsx"
-   ]
-  },
   "0x86xaf7fny": {
    "s": "设备",
-   "f": [
-    "src/apps/clock/view.jsx"
-   ]
-  },
-  "1t1spelwetm": {
-   "s": "设备与网络",
-   "f": [
-    "src/apps/clock/view.jsx"
-   ]
-  },
-  "1slp5sa8gra": {
-   "s": "语言包",
-   "f": [
-    "src/apps/clock/view.jsx"
-   ]
-  },
-  "15ytpmir69w": {
-   "s": "请求",
    "f": [
     "src/apps/clock/view.jsx"
    ]
@@ -1658,20 +1560,21 @@
     "src/apps/clock/view.jsx"
    ]
   },
-  "1oq3yjlzboz": {
-   "s": "长任务",
+  "1ai7su30exr": {
+   "s": "页面",
+   "ctx": "Request kind: the web page itself",
    "f": [
     "src/apps/clock/view.jsx"
    ]
   },
-  "1r1f255fstf": {
-   "s": "页面获取",
+  "1bveeqi7eri": {
+   "s": "Connections",
    "f": [
     "src/apps/clock/view.jsx"
    ]
   },
-  "0hzpy64ucvv": {
-   "s": "首字节等待",
+  "0gfpasoy0k6": {
+   "s": "Time to first byte",
    "prev": [
     "1bm3q4eoqme"
    ],
@@ -1679,23 +1582,245 @@
     "src/apps/clock/view.jsx"
    ]
   },
-  "1y4i86pa05g": {
-   "s": "首帧",
+  "1go02w29zrg": {
+   "s": "Page download",
    "f": [
     "src/apps/clock/view.jsx"
    ]
   },
-  "27k6ppkfclo": {
-   "s": "首批请求",
+  "21atndmci3e": {
+   "s": "First requests",
    "f": [
     "src/apps/clock/view.jsx"
    ]
   },
-  "1ai7su30exr": {
-   "s": "页面",
+  "13xsmmg9szn": {
+   "s": "Startup",
+   "f": [
+    "src/apps/clock/view.jsx"
+   ]
+  },
+  "0xm5sg22d3l": {
+   "s": "Loading screen",
+   "f": [
+    "src/apps/clock/view.jsx"
+   ]
+  },
+  "1bhakzlgwtp": {
+   "s": "First frame",
+   "f": [
+    "src/apps/clock/view.jsx"
+   ]
+  },
+  "02ya9mwuy6n": {
+   "s": "Home",
+   "f": [
+    "src/apps/clock/view.jsx"
+   ]
+  },
+  "18aleh5fy4s": {
+   "s": "Critical path",
+   "f": [
+    "src/apps/clock/view.jsx"
+   ]
+  },
+  "2889o68p39l": {
+   "s": "Startup requests",
+   "f": [
+    "src/apps/clock/view.jsx"
+   ]
+  },
+  "0vbic45ph09": {
+   "s": "Server",
+   "f": [
+    "src/apps/clock/view.jsx"
+   ]
+  },
+  "26jbw9j4pdr": {
+   "s": "Long tasks",
+   "f": [
+    "src/apps/clock/view.jsx"
+   ]
+  },
+  "1q6br3ue7b5": {
+   "s": "Scripts",
+   "f": [
+    "src/apps/clock/view.jsx"
+   ]
+  },
+  "0mdgla8jv6u": {
+   "s": "Styles",
+   "f": [
+    "src/apps/clock/view.jsx"
+   ]
+  },
+  "20n4fjw5pz2": {
+   "s": "Language packs",
+   "f": [
+    "src/apps/clock/view.jsx"
+   ]
+  },
+  "1ysc1dinep3": {
+   "s": "Images",
+   "f": [
+    "src/apps/clock/view.jsx"
+   ]
+  },
+  "0iivozj0gfw": {
+   "s": "API",
+   "f": [
+    "src/apps/clock/view.jsx"
+   ]
+  },
+  "24045k7mzdl": {
+   "s": "Pages",
    "ctx": "Request kind: the web page itself",
    "f": [
     "src/apps/clock/view.jsx"
+   ]
+  },
+  "28wwq8sbxyp": {
+   "s": "Other",
+   "f": [
+    "src/apps/clock/view.jsx"
+   ]
+  },
+  "0i98kqmhhn7": {
+   "s": "Requests",
+   "f": [
+    "src/apps/clock/view.jsx"
+   ]
+  },
+  "0oby8aqk4ki": {
+   "s": "Before Home appears",
+   "f": [
+    "src/apps/clock/view.jsx"
+   ]
+  },
+  "1stak20kdyf": {
+   "s": "After Home appears",
+   "f": [
+    "src/apps/clock/view.jsx"
+   ]
+  },
+  "2663n8cb8eb": {
+   "s": "Network",
+   "f": [
+    "src/apps/clock/view.jsx"
+   ]
+  },
+  "0dbv54iu18i": {
+   "s": "Protocol",
+   "f": [
+    "src/apps/clock/view.jsx"
+   ]
+  },
+  "1n2he3gw9d8": {
+   "s": "Offline cache",
+   "f": [
+    "src/apps/clock/view.jsx"
+   ]
+  },
+  "184quqze8iq": {
+   "s": "Device",
+   "f": [
+    "src/apps/clock/view.jsx"
+   ]
+  },
+  "1ydzdzmi2sf": {
+   "s": "Storage",
+   "f": [
+    "src/apps/clock/view.jsx"
+   ]
+  },
+  "13tkxglrvlq": {
+   "s": "Version",
+   "f": [
+    "src/apps/clock/view.jsx"
+   ]
+  },
+  "0ofnyexe6o0": {
+   "s": "Device and Network",
+   "f": [
+    "src/apps/clock/view.jsx"
+   ]
+  },
+  "22wi4adg3sl": {
+   "s": "History",
+   "f": [
+    "src/apps/clock/view.jsx"
+   ]
+  },
+  "0k8q5na82hp": {
+   "s": "Couldn’t run the test: {why}",
+   "prev": [
+    "2a3hlzjhpyc"
+   ],
+   "f": [
+    "src/apps/clock/index.js"
+   ]
+  },
+  "2bzcj52sg9z": {
+   "s": "Clear",
+   "f": [
+    "src/apps/clock/index.js",
+    "src/apps/clock/view.jsx"
+   ]
+  },
+  "18dkbtelp48": {
+   "s": "Testing…",
+   "f": [
+    "src/apps/clock/view.jsx"
+   ]
+  },
+  "1omiyhl6ktu": {
+   "s": "Test Network",
+   "f": [
+    "src/apps/clock/view.jsx"
+   ]
+  },
+  "03yscivsgmh": {
+   "s": "Back to Home",
+   "f": [
+    "src/apps/clock/view.jsx"
+   ]
+  },
+  "1w6gibrf6de": {
+   "s": "No records yet",
+   "f": [
+    "src/apps/clock/view.jsx"
+   ]
+  },
+  "1qienwjo3rv": {
+   "s": "{n} times",
+   "f": [
+    "src/apps/clock/view.jsx"
+   ]
+  },
+  "20uhv3xvguy": {
+   "s": "Clear the records on this device?",
+   "f": [
+    "src/apps/clock/index.js"
+   ]
+  },
+  "1u73h69gohp": {
+   "s": "This can’t be undone.",
+   "key": true,
+   "f": [
+    "src/apps/clock/index.js"
+   ]
+  },
+  "1bm5zscauco": {
+   "s": "Cancel",
+   "f": [
+    "src/apps/clock/index.js"
+   ]
+  },
+  "26p5vr1erql": {
+   "s": "Water Clock",
+   "ctx": "manifest.name",
+   "f": [
+    "src/apps/clock/manifest.js"
    ]
   }
  },
@@ -2566,18 +2691,6 @@
     "src/apps/echo/view.jsx"
    ]
   },
-  "1yjtqkzho5u": {
-   "s": "{n} 次",
-   "f": [
-    "src/apps/echo/view.jsx"
-   ]
-  },
-  "0ut82h6ihs0": {
-   "s": "个人",
-   "f": [
-    "src/apps/echo/view.jsx"
-   ]
-  },
   "1qkjcvji2i4": {
    "s": "中位数",
    "prev": [
@@ -2759,12 +2872,6 @@
   },
   "0kx5i1l4ivw": {
    "s": "社交平台",
-   "f": [
-    "src/apps/echo/view.jsx"
-   ]
-  },
-  "1ss8k3z2j19": {
-   "s": "视图",
    "f": [
     "src/apps/echo/view.jsx"
    ]
@@ -3970,12 +4077,6 @@
     "src/apps/embassy/work.jsx"
    ]
   },
-  "14mxweva8ye": {
-   "s": "{date} 截止",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
   "0b1owoau8zo": {
    "s": "{date}起",
    "f": [
@@ -4342,12 +4443,6 @@
   },
   "1hez4as0mux": {
    "s": "配置",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "00w01ni98fx": {
-   "s": "驻留计划",
    "f": [
     "src/apps/embassy/work.jsx"
    ]
@@ -5741,12 +5836,6 @@
     "src/apps/events/index.js"
    ]
   },
-  "0qqlfo9jwiy": {
-   "s": "打开活动",
-   "f": [
-    "src/apps/events/index.js"
-   ]
-  },
   "0k7r0xyoq2x": {
    "s": "扫码",
    "f": [
@@ -5787,13 +5876,6 @@
     "src/apps/events/parts.tsx"
    ]
   },
-  "1h2vzp8eq1o": {
-   "s": "未命名活动",
-   "f": [
-    "src/apps/events/index.js",
-    "src/apps/events/parts.tsx"
-   ]
-  },
   "1ms8xalbkls": {
    "s": "本场活动",
    "f": [
@@ -5808,12 +5890,6 @@
   },
   "1scr7ub7k1t": {
    "s": "松绿",
-   "f": [
-    "src/apps/events/index.js"
-   ]
-  },
-  "269b0libimf": {
-   "s": "查看活动",
    "f": [
     "src/apps/events/index.js"
    ]
@@ -5886,12 +5962,6 @@
   },
   "07atz7qjkoi": {
    "s": "结束「{title}」？",
-   "f": [
-    "src/apps/events/index.js"
-   ]
-  },
-  "1ryly9ohd0b": {
-   "s": "绘制四枚",
    "f": [
     "src/apps/events/index.js"
    ]
@@ -6296,12 +6366,6 @@
   },
   "0l587596l22": {
    "s": "{time} 开始",
-   "f": [
-    "src/apps/events/parts.tsx"
-   ]
-  },
-  "0ocf2n966rt": {
-   "s": "主题",
    "f": [
     "src/apps/events/parts.tsx"
    ]
@@ -7487,12 +7551,6 @@
     "src/apps/garden/view.jsx"
    ]
   },
-  "0ocf2n966rt": {
-   "s": "主题",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
   "0tuyc6w9dbu": {
    "s": "使用主题配色",
    "f": [
@@ -8162,12 +8220,6 @@
   },
   "167668bhvkv": {
    "s": "友人",
-   "f": [
-    "src/apps/hall/view.jsx"
-   ]
-  },
-  "0q25youer5e": {
-   "s": "存储",
    "f": [
     "src/apps/hall/view.jsx"
    ]
@@ -12386,12 +12438,6 @@
     "src/apps/identity/index.js"
    ]
   },
-  "0nt4rmx8oeb": {
-   "s": "已更新",
-   "f": [
-    "src/apps/identity/index.js"
-   ]
-  },
   "1v8at92mnc3": {
    "s": "恢复单",
    "f": [
@@ -12418,12 +12464,6 @@
   },
   "20fnczic0qm": {
    "s": "新建",
-   "f": [
-    "src/apps/identity/index.js"
-   ]
-  },
-  "1fhwvlfc8l1": {
-   "s": "新建身份",
    "f": [
     "src/apps/identity/index.js"
    ]
@@ -12699,12 +12739,6 @@
   },
   "0ea1hd4h8k3": {
    "s": "扫码登录",
-   "f": [
-    "src/kernel/trusted.js"
-   ]
-  },
-  "1fhwvlfc8l1": {
-   "s": "新建身份",
    "f": [
     "src/kernel/trusted.js"
    ]
@@ -13364,21 +13398,6 @@
   }
  },
  "local": {
-  "105y7gv0lqj": {
-   "s": "「{name}」过大，单次最多 {n} MB",
-   "prev": [
-    "03vywqodefk"
-   ],
-   "f": [
-    "src/apps/local/index.js"
-   ]
-  },
-  "0ujj8k9wtve": {
-   "s": "中转",
-   "f": [
-    "src/apps/local/index.js"
-   ]
-  },
   "19vves1ngc5": {
    "s": "保存",
    "f": [
@@ -13405,36 +13424,6 @@
   },
   "0kg4i64dlr1": {
    "s": "口令",
-   "f": [
-    "src/apps/local/index.js"
-   ]
-  },
-  "123s6jd0vg3": {
-   "s": "同一网络中打开本应用的人可以看到你",
-   "f": [
-    "src/apps/local/index.js"
-   ]
-  },
-  "1er3054v380": {
-   "s": "同一网络中暂无他人",
-   "f": [
-    "src/apps/local/index.js"
-   ]
-  },
-  "1kxebdwa8bv": {
-   "s": "同网服务未开启",
-   "prev": [
-    "0vs9oiqo66x"
-   ],
-   "f": [
-    "src/apps/local/index.js"
-   ]
-  },
-  "0mdmbn1eblp": {
-   "s": "向 {name} 发送文字",
-   "prev": [
-    "2d9ptggowy4"
-   ],
    "f": [
     "src/apps/local/index.js"
    ]
@@ -13475,24 +13464,6 @@
     "src/apps/local/index.js"
    ]
   },
-  "1fhwvlfc8l1": {
-   "s": "新建身份",
-   "f": [
-    "src/apps/local/index.js"
-   ]
-  },
-  "1yb4aw6c1i0": {
-   "s": "无法获取位置",
-   "f": [
-    "src/apps/local/index.js"
-   ]
-  },
-  "1y8jxgshudw": {
-   "s": "暂无人输入此口令",
-   "f": [
-    "src/apps/local/index.js"
-   ]
-  },
   "0godrfz1cuv": {
    "s": "欢迎",
    "f": [
@@ -13501,39 +13472,6 @@
   },
   "2fvrt1pmor3": {
    "s": "正在发送",
-   "f": [
-    "src/apps/local/index.js"
-   ]
-  },
-  "0zswr7posqu": {
-   "s": "正在定位",
-   "prev": [
-    "254vfr5pymg"
-   ],
-   "f": [
-    "src/apps/local/index.js"
-   ]
-  },
-  "0v1wr62lp7g": {
-   "s": "直连",
-   "f": [
-    "src/apps/local/index.js"
-   ]
-  },
-  "1bxp52p6dkj": {
-   "s": "输入相同口令且在同一网络或附近的人可以看到你；服务器仅获知你所在的街区",
-   "f": [
-    "src/apps/local/index.js"
-   ]
-  },
-  "1kbg5y3cgep": {
-   "s": "输入相同口令且在同一网络的人可以看到你",
-   "f": [
-    "src/apps/local/index.js"
-   ]
-  },
-  "0xr5p07plw6": {
-   "s": "附近",
    "f": [
     "src/apps/local/index.js"
    ]
@@ -13547,6 +13485,181 @@
   },
   "279nwhx3l0h": {
    "s": "在地传输",
+   "ctx": "manifest.name",
+   "f": [
+    "src/apps/local/manifest.js"
+   ]
+  },
+  "01r64ivwavv": {
+   "s": "Direct",
+   "f": [
+    "src/apps/local/index.js"
+   ]
+  },
+  "19fp8sopmwe": {
+   "s": "Via server",
+   "f": [
+    "src/apps/local/index.js"
+   ]
+  },
+  "2af8cwfa14g": {
+   "s": "People on the same network who open Nearby can see you.",
+   "f": [
+    "src/apps/local/index.js"
+   ]
+  },
+  "0ukkf9uhups": {
+   "s": "People who enter the same code on the same network or nearby can see you. The server only knows which block you’re in.",
+   "f": [
+    "src/apps/local/index.js"
+   ]
+  },
+  "01sp1it4gp3": {
+   "s": "People who enter the same code on the same network can see you.",
+   "f": [
+    "src/apps/local/index.js"
+   ]
+  },
+  "017apawgtpn": {
+   "s": "Locating…",
+   "prev": [
+    "254vfr5pymg"
+   ],
+   "f": [
+    "src/apps/local/index.js"
+   ]
+  },
+  "0f4zv3r88qa": {
+   "s": "Couldn’t get your location.",
+   "f": [
+    "src/apps/local/index.js"
+   ]
+  },
+  "0ccf49wqqvd": {
+   "s": "Nearby",
+   "f": [
+    "src/apps/local/index.js"
+   ]
+  },
+  "0vo7j00njab": {
+   "s": "Sending…",
+   "f": [
+    "src/apps/local/index.js"
+   ]
+  },
+  "18sv3i2qthu": {
+   "s": "File",
+   "f": [
+    "src/apps/local/index.js"
+   ]
+  },
+  "27fsqzn54nu": {
+   "s": "Text",
+   "f": [
+    "src/apps/local/index.js"
+   ]
+  },
+  "1u8fb2niukv": {
+   "s": "Copy",
+   "f": [
+    "src/apps/local/index.js"
+   ]
+  },
+  "1zsap8x3yrr": {
+   "s": "Save",
+   "f": [
+    "src/apps/local/index.js"
+   ]
+  },
+  "2ftpehnecuv": {
+   "s": "Send text to {name}",
+   "prev": [
+    "2d9ptggowy4"
+   ],
+   "f": [
+    "src/apps/local/index.js"
+   ]
+  },
+  "1bm5zscauco": {
+   "s": "Cancel",
+   "f": [
+    "src/apps/local/index.js"
+   ]
+  },
+  "1qxq545wt1c": {
+   "s": "Send",
+   "f": [
+    "src/apps/local/index.js"
+   ]
+  },
+  "0whjq5nba3a": {
+   "s": "“{name}” is too large. You can send up to {n} MB at a time.",
+   "prev": [
+    "03vywqodefk"
+   ],
+   "f": [
+    "src/apps/local/index.js"
+   ]
+  },
+  "12ul8i9jjkk": {
+   "s": "Couldn’t send.",
+   "f": [
+    "src/apps/local/index.js"
+   ]
+  },
+  "0vh88ypv7zp": {
+   "s": "Copied",
+   "f": [
+    "src/apps/local/index.js"
+   ]
+  },
+  "123xidhiow8": {
+   "s": "Couldn’t copy.",
+   "f": [
+    "src/apps/local/index.js"
+   ]
+  },
+  "2d4idfdtmny": {
+   "s": "Welcome",
+   "f": [
+    "src/apps/local/index.js"
+   ]
+  },
+  "2bl047sgtjo": {
+   "s": "The same-network service is off.",
+   "prev": [
+    "0vs9oiqo66x"
+   ],
+   "f": [
+    "src/apps/local/index.js"
+   ]
+  },
+  "0rbuk32do6b": {
+   "s": "No one has entered this code yet",
+   "f": [
+    "src/apps/local/index.js"
+   ]
+  },
+  "0ymp1mogzqb": {
+   "s": "No one else on this network yet",
+   "f": [
+    "src/apps/local/index.js"
+   ]
+  },
+  "0f2v9rtmf85": {
+   "s": "Code",
+   "f": [
+    "src/apps/local/index.js"
+   ]
+  },
+  "0mzci34r1hj": {
+   "s": "Received",
+   "f": [
+    "src/apps/local/index.js"
+   ]
+  },
+  "1clcw831oa4": {
+   "s": "Nearby",
    "ctx": "manifest.name",
    "f": [
     "src/apps/local/manifest.js"
@@ -14152,12 +14265,6 @@
    "prev": [
     "15oquk5zjwb"
    ],
-   "f": [
-    "src/lib/garden.js"
-   ]
-  },
-  "1h2vzp8eq1o": {
-   "s": "未命名活动",
    "f": [
     "src/lib/garden.js"
    ]
@@ -15421,12 +15528,6 @@
     "src/lib/ui.js"
    ]
   },
-  "0ujj8k9wtve": {
-   "s": "中转",
-   "f": [
-    "src/lib/ui.js"
-   ]
-  },
   "25te38c08c4": {
    "s": "保存失败",
    "f": [
@@ -15438,18 +15539,6 @@
    "f": [
     "src/lib/ui.js",
     "src/system/prepared-site.tsx"
-   ]
-  },
-  "1hd4y7jmdvj": {
-   "s": "关闭相机",
-   "f": [
-    "src/lib/ui.js"
-   ]
-  },
-  "14ps8zme6yi": {
-   "s": "切换摄像头",
-   "f": [
-    "src/lib/ui.js"
    ]
   },
   "0lcan9ahs4e": {
@@ -15517,44 +15606,14 @@
     "src/lib/ui.js"
    ]
   },
-  "0bhys20krsx": {
-   "s": "打开相机",
-   "f": [
-    "src/lib/ui.js"
-   ]
-  },
   "141vcyeybcr": {
    "s": "提交失败",
    "f": [
     "src/lib/ui.js"
    ]
   },
-  "01zlcb05aot": {
-   "s": "无法打开相机：浏览器未授权，或相机正被其他应用占用",
-   "f": [
-    "src/lib/ui.js"
-   ]
-  },
-  "1vgvpbuc6en": {
-   "s": "正在打开相机…",
-   "f": [
-    "src/lib/ui.js"
-   ]
-  },
   "0pphej4py49": {
    "s": "此码无效",
-   "f": [
-    "src/lib/ui.js"
-   ]
-  },
-  "1qr5cv3uhfu": {
-   "s": "画面仅在本机识别，不会上传",
-   "f": [
-    "src/lib/ui.js"
-   ]
-  },
-  "0v1wr62lp7g": {
-   "s": "直连",
    "f": [
     "src/lib/ui.js"
    ]
@@ -15629,12 +15688,6 @@
   },
   "1ekqfuxftns": {
    "s": "无法读取",
-   "f": [
-    "src/proof/read.js"
-   ]
-  },
-  "1fm89vpy9g9": {
-   "s": "暂无所在的城",
    "f": [
     "src/proof/read.js"
    ]
@@ -16189,6 +16242,118 @@
    "f": [
     "src/lib/city-off.js"
    ]
+  },
+  "1muth7z0a98": {
+   "s": "Opening camera…",
+   "f": [
+    "src/lib/ui.js"
+   ]
+  },
+  "018a8ga7ct6": {
+   "s": "Turn On Camera",
+   "f": [
+    "src/lib/ui.js"
+   ]
+  },
+  "1u4foujvmjl": {
+   "s": "The image is read on this device only and is never uploaded.",
+   "f": [
+    "src/lib/ui.js"
+   ]
+  },
+  "0ndp067u8er": {
+   "s": "Switch Camera",
+   "f": [
+    "src/lib/ui.js"
+   ]
+  },
+  "1miswmbp371": {
+   "s": "Turn Off Camera",
+   "f": [
+    "src/lib/ui.js"
+   ]
+  },
+  "0csqsozmam0": {
+   "s": "Can’t open the camera. The browser blocked it, or another app is using it.",
+   "f": [
+    "src/lib/ui.js"
+   ]
+  },
+  "03yscivsgmh": {
+   "s": "Back to Home",
+   "f": [
+    "src/lib/frame.js",
+    "src/lib/live.jsx",
+    "src/system/desktop.tsx"
+   ]
+  },
+  "21ety3yqhji": {
+   "s": "Back",
+   "f": [
+    "src/lib/frame.js"
+   ]
+  },
+  "0vh88ypv7zp": {
+   "s": "Copied",
+   "f": [
+    "src/garden/read.js",
+    "src/lib/ui.js"
+   ]
+  },
+  "1pymhy8r05r": {
+   "s": "Selected. Copy it manually.",
+   "prev": [
+    "0r2oryyyqhx",
+    "20hc3b0mr9f"
+   ],
+   "f": [
+    "src/lib/ui.js"
+   ]
+  },
+  "1z57eyi5dfo": {
+   "s": "Close",
+   "f": [
+    "src/lib/ui.js",
+    "src/system/prepared-site.tsx"
+   ]
+  },
+  "1u8fb2niukv": {
+   "s": "Copy",
+   "f": [
+    "src/garden/read.js",
+    "src/lib/ui.js"
+   ]
+  },
+  "0nro4kvcm3f": {
+   "s": "Artwork drawing is not enabled in this city.",
+   "f": [
+    "src/lib/said.js"
+   ]
+  },
+  "00fn2i447ai": {
+   "s": "Curator",
+   "f": [
+    "src/system/desktop.tsx"
+   ]
+  },
+  "00gds9hspei": {
+   "s": "Coordinator",
+   "f": [
+    "src/proof/read.js",
+    "src/system/desktop.tsx"
+   ]
+  },
+  "1zsap8x3yrr": {
+   "s": "Save",
+   "f": [
+    "src/system/save-remind.tsx"
+   ]
+  },
+  "1uy6wkplx8p": {
+   "s": "No cities yet",
+   "f": [
+    "src/proof/read.js"
+   ]
   }
  },
  "passport": {
@@ -16362,12 +16527,6 @@
     "src/apps/passport/manifest.js"
    ]
   },
-  "14mxweva8ye": {
-   "s": "{date} 截止",
-   "f": [
-    "src/apps/passport/view.jsx"
-   ]
-  },
   "0z01xbsd00a": {
    "s": "上一页",
    "f": [
@@ -16376,15 +16535,6 @@
   },
   "20gl0lzkbyw": {
    "s": "下一页",
-   "f": [
-    "src/apps/passport/view.jsx"
-   ]
-  },
-  "1r7lvbann1v": {
-   "s": "剩余 {n} 个名额",
-   "prev": [
-    "22784tgek7s"
-   ],
    "f": [
     "src/apps/passport/view.jsx"
    ]
@@ -16452,18 +16602,6 @@
     "src/apps/passport/view.jsx"
    ]
   },
-  "1fhwvlfc8l1": {
-   "s": "新建身份",
-   "f": [
-    "src/apps/passport/view.jsx"
-   ]
-  },
-  "1h2vzp8eq1o": {
-   "s": "未命名活动",
-   "f": [
-    "src/apps/passport/view.jsx"
-   ]
-  },
   "1mhkvmzd2wo": {
    "s": "本人",
    "f": [
@@ -16520,12 +16658,6 @@
   },
   "27vhvq9swk3": {
    "s": "返回桌面",
-   "f": [
-    "src/apps/passport/view.jsx"
-   ]
-  },
-  "00w01ni98fx": {
-   "s": "驻留计划",
    "f": [
     "src/apps/passport/view.jsx"
    ]
@@ -16615,12 +16747,6 @@
     "src/apps/plaza/view.tsx"
    ]
   },
-  "20rpx6gq4oj": {
-   "s": "呈现",
-   "f": [
-    "src/apps/plaza/view.tsx"
-   ]
-  },
   "18n74p7nvv1": {
    "s": "图文稿",
    "f": [
@@ -16633,26 +16759,8 @@
     "src/apps/plaza/view.tsx"
    ]
   },
-  "1sh1n1oeizo": {
-   "s": "已呈现",
-   "f": [
-    "src/apps/plaza/view.tsx"
-   ]
-  },
-  "16je804j9g9": {
-   "s": "已呈现 {n} 场",
-   "f": [
-    "src/apps/plaza/view.tsx"
-   ]
-  },
   "0t66xsdbmnr": {
    "s": "录音",
-   "f": [
-    "src/apps/plaza/view.tsx"
-   ]
-  },
-  "0qqlfo9jwiy": {
-   "s": "打开活动",
    "f": [
     "src/apps/plaza/view.tsx"
    ]
@@ -16681,33 +16789,6 @@
     "src/apps/plaza/view.tsx"
    ]
   },
-  "1zlcnhn2ldi": {
-   "s": "暂无呈现的活动",
-   "f": [
-    "src/apps/plaza/view.tsx"
-   ]
-  },
-  "1fm89vpy9g9": {
-   "s": "暂无所在的城",
-   "f": [
-    "src/apps/plaza/view.tsx"
-   ]
-  },
-  "1h2vzp8eq1o": {
-   "s": "未命名活动",
-   "f": [
-    "src/apps/plaza/view.tsx"
-   ]
-  },
-  "0fa7kfbje4l": {
-   "s": "本城的活动暂无素材",
-   "prev": [
-    "0hwlyjjo9bb"
-   ],
-   "f": [
-    "src/apps/plaza/view.tsx"
-   ]
-  },
   "02cmzea38uq": {
    "s": "档案馆",
    "f": [
@@ -16724,6 +16805,145 @@
    "s": "进行中",
    "f": [
     "src/apps/plaza/view.tsx"
+   ]
+  },
+  "02ya9mwuy6n": {
+   "s": "Home",
+   "f": [
+    "src/apps/plaza/view.tsx"
+   ]
+  },
+  "1w48cdjuz8x": {
+   "s": "Residents",
+   "f": [
+    "src/apps/plaza/view.tsx"
+   ]
+  },
+  "1o2vd0fdol4": {
+   "s": "{n, plural, one {# event showing} other {# events showing}}",
+   "f": [
+    "src/apps/plaza/view.tsx"
+   ]
+  },
+  "293v2nzk9ps": {
+   "s": "All events",
+   "f": [
+    "src/apps/plaza/view.tsx"
+   ]
+  },
+  "0jim935497j": {
+   "s": "{n, plural, one {# item} other {# items}}",
+   "prev": [
+    "0v2icrtf0lr"
+   ],
+   "f": [
+    "src/apps/plaza/view.tsx"
+   ]
+  },
+  "0wnbb6ybb55": {
+   "s": "Untitled event",
+   "f": [
+    "src/apps/plaza/view.tsx"
+   ]
+  },
+  "23iwuvda9o6": {
+   "s": "Happening now",
+   "f": [
+    "src/apps/plaza/view.tsx"
+   ]
+  },
+  "00oknyp35aw": {
+   "s": "Up Next",
+   "f": [
+    "src/apps/plaza/view.tsx"
+   ]
+  },
+  "2g3t8xud3ef": {
+   "s": "Today",
+   "f": [
+    "src/apps/plaza/view.tsx"
+   ]
+  },
+  "0jo8ohio6e4": {
+   "s": "Tomorrow",
+   "f": [
+    "src/apps/plaza/view.tsx"
+   ]
+  },
+  "2bago4bjt33": {
+   "s": "No events showing",
+   "f": [
+    "src/apps/plaza/view.tsx"
+   ]
+  },
+  "1uy6wkplx8p": {
+   "s": "No cities yet",
+   "f": [
+    "src/apps/plaza/view.tsx"
+   ]
+  },
+  "04gl99tzers": {
+   "s": "Archive",
+   "f": [
+    "src/apps/plaza/view.tsx"
+   ]
+  },
+  "1bsp33l94wj": {
+   "s": "Recording",
+   "f": [
+    "src/apps/plaza/view.tsx"
+   ]
+  },
+  "18sv3i2qthu": {
+   "s": "File",
+   "f": [
+    "src/apps/plaza/view.tsx"
+   ]
+  },
+  "27fsqzn54nu": {
+   "s": "Text",
+   "f": [
+    "src/apps/plaza/view.tsx"
+   ]
+  },
+  "1z57eyi5dfo": {
+   "s": "Close",
+   "f": [
+    "src/apps/plaza/view.tsx"
+   ]
+  },
+  "2f0ck0u90j1": {
+   "s": "Open Event",
+   "f": [
+    "src/apps/plaza/view.tsx"
+   ]
+  },
+  "053qs1272k1": {
+   "s": "Showing",
+   "f": [
+    "src/apps/plaza/view.tsx"
+   ]
+  },
+  "02q5vur1ohd": {
+   "s": "Show",
+   "f": [
+    "src/apps/plaza/view.tsx"
+   ]
+  },
+  "2cepptqvfm2": {
+   "s": "No items from this city’s events yet",
+   "prev": [
+    "0hwlyjjo9bb"
+   ],
+   "f": [
+    "src/apps/plaza/view.tsx"
+   ]
+  },
+  "0978072cm89": {
+   "s": "Plaza",
+   "ctx": "manifest.name",
+   "f": [
+    "src/apps/plaza/manifest.js"
    ]
   }
  },

@@ -1,8 +1,9 @@
 import { cell } from "@pol/contract/source";
 import type { Context } from "cordis";
-import { domain, format, onWordsChange, sourceLang, type Values, WORDS_EVENT } from "./locale/i18n.ts";
+import { onWordsChange, type Values, WORDS_EVENT } from "./locale/i18n.ts";
 import { bootL10n } from "./locale/l10n/load.ts";
 import { VERSION } from "./version.ts";
+import { appWords } from "./words.ts";
 
 /** A translate function handed to an entry by `ctx.locale.bind(ns)`. */
 export type Translate = (key: string, params?: Values) => string;
@@ -33,27 +34,9 @@ export const about = { title: "语言", summary: "界面的文字，按人选的
 
 const WORDS = WORDS_EVENT;
 
-const COMMON = "os";
-
-function bind(ns: string): Translate {
-  const own = domain(ns);
-  if (ns === COMMON) return own;
-  const common = domain(COMMON);
-  return (key, params) => {
-    const said = own(key, params);
-    let plain: string;
-    try {
-      plain = format(key, params, sourceLang(key));
-    } catch {
-      plain = key;
-    }
-    return said !== plain ? said : common(key, params);
-  };
-}
-
 export function apply(ctx: Context): void {
   const words = cell({ revision: 0 });
-  const face: LocaleFace = { getSnapshot: words.getSnapshot, subscribe: words.subscribe, bind };
+  const face: LocaleFace = { getSnapshot: words.getSnapshot, subscribe: words.subscribe, bind: appWords };
   const changed = (): void => {
     const revision = words.getSnapshot().revision + 1;
     words.set({ revision });
