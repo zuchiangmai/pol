@@ -167,3 +167,9 @@ test("the live room follows what a coordinator did to the event", () => {
   expect(liveRoomOpen({ ...records, edits: [], capabilities: [on] }, city)).toBe(true);
   expect(liveRoomOpen({ ...records, edits: [edit(COORD, 3_500, "Tea", { state: "cancelled" })], capabilities: [on] }, city)).toBe(false);
 });
+
+test("a Season is on no app's calendar, nor is an event a coordinator turned into one", () => {
+  const season = item(CURATOR, "s1", 2_000, body("Longevity", { kind: "season", place: "" }));
+  expect(calendar(city, [season, event], [], [], []).map((h) => h.ref)).toEqual([EVENT]);
+  expect(calendar(city, [event], [], [], [], { edits: [edit(COORD, 3_000, "Tea", { kind: "season" })] })).toEqual([]);
+});

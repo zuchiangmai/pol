@@ -22,6 +22,7 @@ import {
   ref,
   reviewersOf,
   runsAt,
+  type SeasonPickBody,
   type SeenBody,
   type SelfCheckinBody,
   type SourceAccountBody,
@@ -64,6 +65,8 @@ export interface Records {
   readonly capabilities?: readonly Item<EventCapabilityBody>[];
   /** What other apps' records prove was used, by event (D4: an event from before ev/capability). */
   readonly proofs?: ReadonlyMap<string, readonly CapabilityProof[]>;
+  /** Events put into a Season or taken out of one (ev/season), by its reviewers or the runners of either. */
+  readonly picks?: readonly Item<SeasonPickBody>[];
 }
 
 export interface Folded {
@@ -492,8 +495,23 @@ export function fold(city: CityView, r: Records): Folded {
       ...(capabilities.live.enabled ? { live: true } : {}),
       ...(body.series ? { series: body.series } : {}),
       ...(also.length > 0 ? { also } : {}),
+      ...(body.kind === "season" ? { kind: "season" as const } : {}),
       capabilities,
     });
+  }
+  const picksBy = byKey(r.picks ?? NONE);
+  for (const [id, e] of world) {
+    if (e.kind === "season") continue;
+    const turns = turnsOf.get(id) ?? NONE;
+    const may = (p: Item<SeasonPickBody>): boolean =>
+      reviewers.has(p.by) || runsAt(turns, city, p.by, p.at) || runsAt(turnsOf.get(p.body.season) ?? NONE, city, p.by, p.at);
+    let season = bodies.get(id)?.season ?? "";
+    const valid = (picksBy.get(id) ?? NONE).filter(may).sort((a, b) => a.at - b.at || compareCid(a.cid, b.cid));
+    for (const p of valid) {
+      if (p.body.on) season = p.body.season;
+      else if (season === p.body.season) season = "";
+    }
+    if (season !== "" && world.get(season)?.kind === "season") world.set(id, { ...e, season });
   }
   return { world, gone, turns: turnsOf, records, bodies };
 }

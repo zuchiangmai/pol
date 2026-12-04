@@ -9,6 +9,7 @@ import { EventsCard, type EventsCardFace, EventsFeatured } from "./card.tsx";
 import { CardEventFootprint, type CardFootprintFace } from "./card-footprint.tsx";
 import { type Dump, type EventsActions, type EventsDevice, type EventsFace, eventsUiStore, type NameOf } from "./kit.ts";
 import { EventsPage } from "./page.tsx";
+import { SeasonsSection } from "./seasons-section.tsx";
 
 const EMPTY_FORMS: Source<EventsFormsSnap> = cell<EventsFormsSnap>({ loaded: true, defs: new Map(), entries: [] });
 
@@ -196,6 +197,7 @@ export function apply(ctx: Context): void {
     edit: said.edit,
     state: said.state,
     setHosts: said.setHosts,
+    pickSeason: said.pickSeason,
     hostNow: said.hostNow,
     join: said.join,
     leave: said.leave,
@@ -258,6 +260,13 @@ export function apply(ctx: Context): void {
   const store = eventsUiStore();
   ctx.slots.inject("main", () =>
     ctx.slots.register({ name: "main", key: "events", locale: "events", store, children: PLACES, inject: () => face }, EventsPage),
+  );
+  const seasonsStore = eventsUiStore();
+  ctx.slots.inject("curate.section", () =>
+    ctx.slots.register(
+      { name: "curate.section", id: "seasons", order: 1, locale: "events", store: seasonsStore, inject: () => face },
+      SeasonsSection,
+    ),
   );
   const footprintFace: CardFootprintFace = { hooks: { events: model.sources.events } };
   ctx.slots.inject("card.sections", () =>

@@ -487,6 +487,10 @@ export interface Ev {
   readonly also?: readonly string[];
   /** Which capabilities are on for this event (ev/capability, else its history, else off). */
   readonly capabilities: EventCapabilityMap;
+  /** "season" for a Season: a stretch of the calendar that holds other events, with no place and no sign-up of its own. */
+  readonly kind?: "season";
+  /** The id of the Season this event is in. */
+  readonly season?: string;
 }
 
 /** What this device remembers the person has seen (V0.2's reviewSeen and joinSeen): since when, and by event. */
@@ -576,6 +580,10 @@ export interface EvFields {
   readonly checkin?: CheckinMode;
   readonly checkinCode?: string;
   readonly tags?: readonly string[];
+  /** "season" makes the event a Season; "" makes it an event again. */
+  readonly kind?: "season" | "";
+  /** The Season a new event is in; "" for none. */
+  readonly season?: string;
 }
 
 /**
@@ -651,6 +659,11 @@ export interface EventsModel {
   /** Starts, ends, cancels or takes away an event (to: live, ended, cancelled, upcoming, removed). */
   state(e: Ev, to: string): Promise<void>;
   setHosts(e: Ev, hosts: readonly string[]): Promise<void>;
+  /**
+   * Puts `e` into the Season `season`, or takes it out of the one it is in ("" for none). The city's curators and
+   * coordinators may, and so may whoever runs the event or the Season.
+   */
+  pickSeason(e: Ev, season: string): Promise<void>;
   /** Asks the city's host what it holds of who hosts what, reads again, then says whether the person hosts the event. */
   hostNow(e: Ev): Promise<boolean>;
   join(e: Ev): Promise<void>;

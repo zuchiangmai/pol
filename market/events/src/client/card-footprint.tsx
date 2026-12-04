@@ -16,7 +16,7 @@ export function CardEventFootprint({ did, useEvents, t }: CardFootprintProps): R
     let n = 0;
     for (const ev of snap.world.values()) {
       if (ev.state === "cancelled" || ev.review === "no") continue;
-      if (ev.scope === "link") continue;
+      if (ev.scope === "link" || ev.kind === "season") continue;
       const hosts = ev.hosts.length > 0 ? ev.hosts : [ev.host];
       if (hosts.includes(did)) n += 1;
     }

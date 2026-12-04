@@ -40,6 +40,7 @@ import {
   refused,
   reviewersOf,
   runsAt,
+  SeasonPicks,
   Seen,
   SelfCheckins,
   type Source,
@@ -209,7 +210,7 @@ function formatConflictSpan(start: number, end: number, zone: string): string {
 }
 
 function resolveSpace(body: EventBody, fields: EvFields, base: EventBody | undefined, spaces: readonly CitySpace[] | undefined): EventBody {
-  if (!spaces || spaces.length === 0) return body;
+  if (!spaces || spaces.length === 0 || body.kind === "season") return body;
   const placeChanged = fields.space === undefined && fields.place !== undefined && base !== undefined && body.place !== base.place;
   const requestedSpace = placeChanged ? undefined : body.space;
   const matched = matchCitySpace(spaces, body.place, requestedSpace);
@@ -318,6 +319,18 @@ export function bodyFor(fields: EvFields, base: EventBody | undefined, now: numb
     else out.checkinCode = v;
   }
   if (fields.tags !== undefined) out.tags = cleanTags(fields.tags);
+  if (fields.kind !== undefined) {
+    if (fields.kind === "season") out.kind = "season";
+    else delete out.kind;
+  }
+  if (fields.season !== undefined) {
+    if (fields.season === "") delete out.season;
+    else out.season = clip(fields.season, 600);
+  }
+  if (out.kind === "season") {
+    delete out.space;
+    delete out.season;
+  }
   return out;
 }
 
@@ -977,6 +990,22 @@ export function eventsBundleOf(ctx: Ctx): {
       const clean = cleanHostEntries(hosts);
       const desired = byReviewer ? clean : clean.some(isAccountHost) ? clean : [me(), ...clean];
       await HostLists.put(ctx.store, { key: x.id, to: x.polis, body: { hosts: desired } });
+      await load();
+    },
+    async pickSeason(e, season) {
+      const x = open(e);
+      if (x.kind === "season") throw new Error("A Season can’t be put into another Season.");
+      if (season !== "" && read?.world.get(season)?.kind !== "season") throw new Error("This Season can’t be found.");
+      const from = x.season ?? "";
+      if (from === season) return;
+      const by = read?.world.get(season === "" ? from : season);
+      if (!reviewer() && !runs(x) && !(by !== undefined && runs(by)))
+        throw new Error("Only this city’s curators and coordinators, and whoever runs the event or the Season, can do this.");
+      await SeasonPicks.put(ctx.store, {
+        key: x.id,
+        to: x.polis,
+        body: season === "" ? { season: from, on: false } : { season, on: true },
+      });
       await load();
     },
     async hostNow(e) {

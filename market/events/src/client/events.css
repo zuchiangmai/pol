@@ -916,3 +916,9 @@ span.ev-sheet-meta { margin: 0; }
 .ev-past-feedback-btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--ev-line)); border-radius: 999px; background: var(--bg); color: var(--accent); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .ev-past-feedback-btn:hover { background: var(--soft); }
 .ev-past-feedback-btn svg { width: 15px; height: 15px; flex: none; }
+.ev-season { margin: 10px 0 0; }
+.ev-season .chip, .ev-season-acts .chip { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
+.ev-season .chip > svg, .ev-season-acts .chip > svg { width: 16px; height: 16px; }
+.ev-season-acts { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0; }
+.ev-season-sel { max-width: 55%; }
+.ev-seasons { margin-bottom: 14px; }
