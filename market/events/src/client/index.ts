@@ -4,7 +4,6 @@ import type { NameService } from "@pol/names";
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import type { Ev, EventsFormsSnap, EventsModel, Picture } from "../model.ts";
-import { EventsCard, type EventsCardFace } from "./card.tsx";
 import { CardEventFootprint, type CardFootprintFace } from "./card-footprint.tsx";
 import { type Dump, type EventsActions, type EventsDevice, type EventsFace, eventsUiStore, type NameOf } from "./kit.ts";
 import { EventsPage } from "./page.tsx";
@@ -243,13 +242,12 @@ export function apply(ctx: Context): void {
     query: (name) => new URLSearchParams(location.search).get(name) ?? "",
     latest: (id): Ev | undefined => model.sources.events.getSnapshot().world.get(id),
   };
-  const clock = minute(ctx);
   const face: EventsFace = {
     hooks: {
       events: model.sources.events,
       forms: model.sources.forms ?? EMPTY_FORMS,
       names: namesOf(ctx),
-      clock,
+      clock: minute(ctx),
     },
     ...actions,
     ...device,
@@ -264,9 +262,5 @@ export function apply(ctx: Context): void {
       { name: "card.sections", id: "events", order: 0, locale: "events", inject: () => footprintFace },
       CardEventFootprint,
     ),
-  );
-  const cardFace: EventsCardFace = { hooks: { events: model.sources.events, clock } };
-  ctx.slots.inject("desk.card", () =>
-    ctx.slots.register({ name: "desk.card", key: "events", locale: "events", inject: () => cardFace }, EventsCard),
   );
 }

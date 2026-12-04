@@ -48,7 +48,6 @@ interface Setup {
   readonly city?: Cell<CityNow>;
   readonly tiles?: ReadonlyMap<string, Source<TileNow | undefined>>;
   readonly widgets?: readonly Widget[];
-  readonly looks?: Looks;
   readonly drawn?: Map<string, number>;
   readonly go?: (address: string) => void;
   readonly openApp?: (id: string) => void;
@@ -56,15 +55,7 @@ interface Setup {
   readonly login?: () => void;
   readonly canLogin?: boolean;
   readonly avatar?: { readonly file: { readonly hash: string; readonly mime: string; readonly size: number } };
-  readonly ui?: Cell<Ui>;
 }
-
-interface Ui {
-  readonly page: number;
-  readonly query: string;
-}
-
-const sizeIn = (owner: object): string | undefined => ("size" in owner && typeof owner.size === "string" ? owner.size : undefined);
 
 async function draw(setup: Setup = {}): Promise<HTMLElement> {
   const box = document.createElement("div");
@@ -80,26 +71,16 @@ async function draw(setup: Setup = {}): Promise<HTMLElement> {
     useTile: keyedOf(setup.tiles ?? new Map(), setup.drawn ?? new Map()),
     go: setup.go ?? (() => {}),
   });
-  const ui = setup.ui ?? cell<Ui>({ page: 0, query: "" });
   const renderFactorySlot = ((name: string): ReactNode => <i data-factory={name} />) as unknown as Props["renderFactorySlot"];
-  const renderSlot: Props["renderSlot"] = (name, owner, opts) => (
-    <i data-place={name} data-card={opts?.entryKey} data-size={sizeIn(owner)} />
-  );
   await act(async () =>
     root?.render(
       <DeskPage
         {...kit}
-        renderSlot={renderSlot}
         renderFactorySlot={renderFactorySlot}
         sub=""
-        useLooks={hookOf(setup.looks ?? LOOKS)}
+        useLooks={hookOf(LOOKS)}
         useWidgets={hookOf(setup.widgets ?? [])}
         useCanLogin={hookOf(setup.canLogin ?? true)}
-        useStore={hookOf(ui)}
-        actions={{
-          setPage: (page) => ui.set({ ...ui.getSnapshot(), page }),
-          setQuery: (query) => ui.set({ ...ui.getSnapshot(), query }),
-        }}
         words={{ os: domain("os"), passport: domain("passport"), hall: domain("hall"), kernel: domain("kernel") }}
         openApp={setup.openApp ?? (() => {})}
         openMe={setup.openMe ?? (() => {})}
@@ -113,8 +94,7 @@ async function draw(setup: Setup = {}): Promise<HTMLElement> {
   return box;
 }
 
-const names = (box: HTMLElement): string[] => [...box.querySelectorAll(".pages .tile-name")].map((span) => span.textContent ?? "");
-const listed = (box: HTMLElement): string[] => [...box.querySelectorAll(".library .row-name")].map((span) => span.textContent ?? "");
+const names = (box: HTMLElement): string[] => [...box.querySelectorAll(".grid .tile span")].map((span) => span.textContent ?? "");
 
 test("each tile reads what its own app says: one app's count changing draws that tile alone", async () => {
   const events = cell<TileNow | undefined>({ waiting: 2, label: "2 人待审批", unread: false });
@@ -158,59 +138,11 @@ test("the tiles open the passport, the app's page and the workshop", async () =>
   const go = vi.fn();
   const openApp = vi.fn();
   const box = await draw({ go, openApp });
-  const tiles = [...box.querySelectorAll<HTMLButtonElement>(".pages .tile")];
+  const tiles = [...box.querySelectorAll<HTMLButtonElement>(".grid .tile")];
   for (const tile of tiles) await act(async () => tile.click());
   expect(go.mock.calls).toEqual([["/passport"], ["/workshop"]]);
   expect(openApp.mock.calls).toEqual([["id-events"], ["id-archive"]]);
   expect(box.querySelector(".tile.add")?.getAttribute("title")).toBe("在工坊里装应用");
-});
-
-test("an app's mark carries its picture's ground, and what the app says in a line is the tile's title", async () => {
-  const events = cell<TileNow | undefined>({ waiting: 2, label: "2 人待审批", unread: false });
-  const box = await draw({ tiles: new Map([["events", events]]) });
-  const tile = box.querySelector<HTMLButtonElement>('[aria-label="活动：2 人待审批"]') as HTMLButtonElement;
-  expect(tile.title).toBe("2 人待审批");
-  expect(tile.querySelector(".tile-mark")?.className).toBe("tile-mark p-theatre");
-  expect(tile.querySelector(".tile-mark > .tile-count")?.textContent).toBe("2");
-  expect(box.querySelector(".tile-mark.p-passport + .tile-name")?.textContent).toBe("护照");
-});
-
-test("the tiles stand on pages, each with a dot; the last dot is the library's, and the dot of the page shown is marked", async () => {
-  const ui = cell<Ui>({ page: 0, query: "" });
-  const many = Array.from({ length: 24 }, (_, i) => entry(`app${i}`, `应用 ${i}`));
-  const looks = Object.fromEntries(many.map((app) => [app.id, { icon: "a-check", color: "blue", error: undefined, for: [], desk: true }]));
-  const box = await draw({ apps: many, looks, ui });
-  const pages = [...box.querySelectorAll(".pages > .page:not(.library)")];
-  expect(pages.map((page) => page.getAttribute("aria-label"))).toEqual(["第 1 页", "第 2 页"]);
-  expect(pages.reduce((sum, page) => sum + page.querySelectorAll(".tile").length, 0)).toBe(26);
-  expect(names(box).slice(0, 2)).toEqual(["护照", "应用 0"]);
-  expect(names(box).at(-1)).toBe("添加应用");
-  const dots = [...box.querySelectorAll<HTMLButtonElement>(".dots > .dot")];
-  expect(dots.map((dot) => dot.getAttribute("aria-label"))).toEqual(["第 1 页", "第 2 页", "全部应用"]);
-  expect(dots.map((dot) => dot.getAttribute("aria-current"))).toEqual(["page", null, null]);
-  await act(async () => ui.set({ page: 2, query: "" }));
-  expect(dots.map((dot) => dot.getAttribute("aria-current"))).toEqual([null, null, "page"]);
-});
-
-test("the library lists the apps that have a tile by what each is called, narrows to what is searched for, and opens one", async () => {
-  const ui = cell<Ui>({ page: 0, query: "" });
-  const openApp = vi.fn();
-  const apps = [entry("events", "活动"), entry("archive", "档案馆"), entry("live", "现场"), entry("plaza", "广场", false)];
-  const box = await draw({ apps, ui, openApp });
-  expect(box.querySelector(".library > h2")?.textContent).toBe("全部应用");
-  expect(listed(box)).toEqual(["档案馆", "活动"]);
-  const search = box.querySelector<HTMLInputElement>('.library input[type="search"]') as HTMLInputElement;
-  expect(search.getAttribute("aria-label")).toBe("搜索应用");
-
-  await act(async () => ui.set({ page: 0, query: "活" }));
-  expect(search.value).toBe("活");
-  expect(listed(box)).toEqual(["活动"]);
-  await act(async () => (box.querySelector(".library .row") as HTMLButtonElement).click());
-  expect(openApp.mock.calls).toEqual([["id-events"]]);
-
-  await act(async () => ui.set({ page: 0, query: "nothing" }));
-  expect(listed(box)).toEqual([]);
-  expect(box.querySelector(".library > p")?.textContent).toBe("没有找到应用");
 });
 
 test("the city's button stands in the top; someone signed in has their mark, which opens their sheet, and what apps draw; someone with no identity has 登录", async () => {
@@ -261,50 +193,4 @@ test("the desktop's top-right identity button renders the person's avatar when s
   const withSigil = await draw({});
   expect(withSigil.querySelector("#desk .me-btn img.ui-avatar")).toBeNull();
   expect(withSigil.querySelector("#desk .me-btn svg.sigil")).not.toBeNull();
-});
-
-const cards = (box: HTMLElement): string[] =>
-  [...box.querySelectorAll(".pages .card-place")].map(
-    (place) => `${place.querySelector("[data-card]")?.getAttribute("data-card")}:${place.getAttribute("data-size")}`,
-  );
-
-test("someone signed in has a place for each card before the tiles, at its size, drawn by its app; the app keeps its tile", async () => {
-  const opened: string[] = [];
-  const box = await draw({
-    apps: [entry("events", "活动"), entry("archive", "档案馆"), entry("plaza", "广场")],
-    openApp: (id) => void opened.push(id),
-  });
-  expect(cards(box)).toEqual(["plaza:medium", "events:small"]);
-  expect(box.querySelector(".card-place [data-card]")?.getAttribute("data-place")).toBe("desk.card");
-  expect(box.querySelector(".card-place [data-card]")?.getAttribute("data-size")).toBe("medium");
-  expect(box.querySelector(".card-place .card-face")?.className).toBe("card-face p-orchestra");
-  expect(names(box)).toEqual(["护照", "活动", "档案馆", "广场", "添加应用"]);
-  const first = box.querySelector(".pages .page")?.firstElementChild;
-  expect(first?.className).toBe("card-place");
-
-  (box.querySelector(".card-place .card-name") as HTMLButtonElement).click();
-  expect(opened).toEqual(["id-plaza"]);
-});
-
-test("someone with no identity has no cards; an app that failed, one another publisher made, and one turned off have none", async () => {
-  const apps = [entry("events", "活动"), entry("plaza", "广场")];
-  expect(cards(await draw({ me: undefined, apps }))).toEqual([]);
-  act(() => root?.unmount());
-
-  const failed: Looks = { ...LOOKS, "id-plaza": { icon: "p-orchestra", color: "blue", error: "boom", for: [], desk: true } };
-  expect(cards(await draw({ apps, looks: failed }))).toEqual(["events:small"]);
-  act(() => root?.unmount());
-
-  const theirs: AppEntry = { ...entry("plaza", "广场"), publisher: "did:zu:someone" };
-  expect(cards(await draw({ apps: [theirs, entry("events", "活动", false)] }))).toEqual([]);
-});
-
-test("cards take their cells of a page: with two cards and a full page of tiles, the tiles left over go to the next page", async () => {
-  const many = Array.from({ length: 12 }, (_, i) => entry(`app${i}`, `应用${i}`));
-  const shelf = { icon: "p-shelves", color: "clay", error: undefined, for: [], desk: true };
-  const looks: Looks = { ...LOOKS, ...Object.fromEntries(many.map((app) => [app.id, shelf])) };
-  const box = await draw({ apps: [entry("plaza", "广场"), entry("events", "活动"), ...many], looks });
-  const pages = [...box.querySelectorAll(".pages .page:not(.library)")];
-  expect(pages.map((page) => page.querySelectorAll(".card-place").length)).toEqual([2, 0]);
-  expect(pages.map((page) => page.querySelectorAll(".tile").length)).toEqual([12, 4]);
 });

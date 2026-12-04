@@ -81,181 +81,73 @@
 </button>
 </div>
 </header>
-<div class="pages" style="--cols: 4; --rows: 6;">
-<section class="page" aria-label="第 1 页">
-<div class="card-place" data-size="small">
-<div class="card-face p-theatre">
-<div data-slot="desk.card" style="display: contents;">
-</div>
-</div>
-<button class="card-name" type="button">活动</button>
-</div>
-<div class="card-place" data-size="small">
-<div class="card-face p-heroes">
-<div data-slot="desk.card" style="display: contents;">
-</div>
-</div>
-<button class="card-name" type="button">布告栏</button>
-</div>
-<button class="tile" type="button">
-<span class="tile-mark p-passport">
+<div class="grid">
+<button class="tile p-passport" type="button">
 <svg aria-hidden="true">
 <use href="#p-passport">
 </use>
 </svg>
-</span>
-<span class="tile-name">护照</span>
+<span>护照</span>
 </button>
-<button class="tile" aria-label="活动：3 人待审批：有新消息" type="button" title="3 人待审批">
-<span class="tile-mark p-theatre">
+<button class="tile p-theatre" aria-label="活动：3 人待审批：有新消息" type="button">
 <svg aria-hidden="true">
 <use href="#p-theatre">
 </use>
 </svg>
+<span>活动</span>
+<small>3 人待审批</small>
 <b class="tile-count" aria-hidden="true">3</b>
-</span>
-<span class="tile-name">活动</span>
 </button>
-<button class="tile" aria-label="档案馆：有新消息" type="button">
-<span class="tile-mark p-shelves">
+<button class="tile p-shelves" aria-label="档案馆：有新消息" type="button">
 <svg aria-hidden="true">
 <use href="#p-shelves">
 </use>
 </svg>
+<span>档案馆</span>
 <b class="tile-dot" aria-hidden="true">
 </b>
-</span>
-<span class="tile-name">档案馆</span>
 </button>
-<button class="tile" aria-label="布告栏：120 项待处理" type="button">
-<span class="tile-mark p-heroes">
+<button class="tile p-heroes" aria-label="布告栏：120 项待处理" type="button">
 <svg aria-hidden="true">
 <use href="#p-heroes">
 </use>
 </svg>
+<span>布告栏</span>
 <b class="tile-count" aria-hidden="true">99+</b>
-</span>
-<span class="tile-name">布告栏</span>
 </button>
-<button class="tile" aria-label="待办" type="button">
-<span class="tile-mark app" style="--c: #c8643c; --l: #fbe3d2;">
+<button class="tile app" style="--c: #c8643c; --l: #fbe3d2;" aria-label="待办" type="button">
 <svg aria-hidden="true">
 <use href="#a-check">
 </use>
 </svg>
-</span>
-<span class="tile-name">待办</span>
+<span>待办</span>
 </button>
-<button class="tile" aria-label="水钟：出错" title="出错" data-state="3" type="button">
-<span class="tile-mark p-clepsydra">
+<button class="tile p-clepsydra" aria-label="水钟：出错" data-state="3" type="button">
 <svg aria-hidden="true">
 <use href="#p-clepsydra">
 </use>
 </svg>
-</span>
-<span class="tile-name">水钟</span>
+<span>水钟</span>
+<small>出错</small>
 </button>
-<button class="tile" aria-label="策展：2 项待处理" type="button">
-<span class="tile-mark p-pinakotheke">
+<button class="tile p-pinakotheke" aria-label="策展：2 项待处理" type="button">
 <svg aria-hidden="true">
 <use href="#p-pinakotheke">
 </use>
 </svg>
+<span>策展</span>
 <b class="tile-count" aria-hidden="true">2</b>
-</span>
-<span class="tile-name">策展</span>
 </button>
 <button class="tile add" title="在工坊里装应用" type="button">
-<span class="tile-mark">
 <svg aria-hidden="true">
 <use href="#i-plus">
 </use>
 </svg>
-</span>
-<span class="tile-name">添加应用</span>
+<span>添加应用</span>
 </button>
+</div>
 <section class="widgets">
 <div>
 </div>
 </section>
-</section>
-<section class="page library" aria-label="全部应用">
-<h2>全部应用</h2>
-<input placeholder="搜索应用" aria-label="搜索应用" type="search" value="">
-<ul>
-<li>
-<button class="row" type="button">
-<span class="tile-mark row-mark p-heroes">
-<svg aria-hidden="true">
-<use href="#p-heroes">
-</use>
-</svg>
-</span>
-<span class="row-name">布告栏</span>
-</button>
-</li>
-<li>
-<button class="row" type="button">
-<span class="tile-mark row-mark p-pinakotheke">
-<svg aria-hidden="true">
-<use href="#p-pinakotheke">
-</use>
-</svg>
-</span>
-<span class="row-name">策展</span>
-</button>
-</li>
-<li>
-<button class="row" type="button">
-<span class="tile-mark row-mark app" style="--c: #c8643c; --l: #fbe3d2;">
-<svg aria-hidden="true">
-<use href="#a-check">
-</use>
-</svg>
-</span>
-<span class="row-name">待办</span>
-</button>
-</li>
-<li>
-<button class="row" type="button">
-<span class="tile-mark row-mark p-shelves">
-<svg aria-hidden="true">
-<use href="#p-shelves">
-</use>
-</svg>
-</span>
-<span class="row-name">档案馆</span>
-</button>
-</li>
-<li>
-<button class="row" type="button">
-<span class="tile-mark row-mark p-theatre">
-<svg aria-hidden="true">
-<use href="#p-theatre">
-</use>
-</svg>
-</span>
-<span class="row-name">活动</span>
-</button>
-</li>
-<li>
-<button class="row" type="button">
-<span class="tile-mark row-mark p-clepsydra">
-<svg aria-hidden="true">
-<use href="#p-clepsydra">
-</use>
-</svg>
-</span>
-<span class="row-name">水钟</span>
-</button>
-</li>
-</ul>
-</section>
-</div>
-<nav class="dots" aria-label="页面">
-<button class="dot" type="button" aria-label="第 1 页" aria-current="page">
-</button>
-<button class="dot" type="button" aria-label="全部应用">
-</button>
-</nav>
 </div>

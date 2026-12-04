@@ -184,7 +184,7 @@ test("a head with the city's tagline: the home page holds the name and tagline f
 
 test("a new language draws the page in new words and keeps the tree; the desktop keeps its nodes when the apps change", async () => {
   const { ctx, app } = await open("/");
-  const passport = (): string | null | undefined => app.querySelector("#desk .tile-mark.p-passport + .tile-name")?.textContent;
+  const passport = (): string | null | undefined => app.querySelector("#desk .tile.p-passport span")?.textContent;
   await vi.waitFor(() => expect(passport()).toBe("护照"), { timeout: 5000 });
   const frame = app.querySelector(".pol-page");
   const announcer = app.querySelector("#route-announcer");
@@ -202,11 +202,11 @@ test("a new language draws the page in new words and keeps the tree; the desktop
   }
   await vi.waitFor(() => expect(passport()).toBe("护照"));
 
-  const grid = app.querySelector("#desk .pages");
+  const grid = app.querySelector("#desk .grid");
   const toast = app.querySelector("#toast");
   ctx.emit("apps/changed");
   await new Promise((resolve) => setTimeout(resolve, 50));
-  expect(app.querySelector("#desk .pages")).toBe(grid);
+  expect(app.querySelector("#desk .grid")).toBe(grid);
   expect(app.querySelector(".pol-page")).toBe(frame);
   expect(app.querySelector("#toast")).toBe(toast);
   ctx.emit("store/batch", []);

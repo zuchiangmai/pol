@@ -88,5 +88,5 @@ test("with no network and no identity here: 登录 stands at the top's end and l
   await loader.update("ui-identity", { disabled: true });
   await vi.waitFor(() => expect(login()).toBeNull());
   expect(signup()).toBeNull();
-  expect(box.querySelector("#desk .pages .tile")).not.toBeNull();
+  expect(box.querySelector("#desk .grid .tile")).not.toBeNull();
 }, 30_000);

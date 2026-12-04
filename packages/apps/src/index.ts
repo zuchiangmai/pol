@@ -241,7 +241,6 @@ function sameList(a: readonly string[], b: readonly string[]): boolean {
 }
 
 const TILE_WARM_MS = 400;
-const DESK_PLACES = "desk";
 
 interface LayoutSnapshot {
   readonly activePanelId: string | null;
@@ -989,25 +988,19 @@ export class AppsService extends Service {
     const keys = this.ctx.get("keys", false) as KeysMirror | undefined;
     if (!layout || !keys?.did()) return;
     if (layout.panelInfo.getSnapshot().activePanelId !== "shell.home") return;
-    if (!this.roster.apps.some((app) => this.deskNeeds(app) !== undefined)) return;
+    const pending = this.roster.apps.some((app) => app.enabled !== false && app.hasTile === true && !this.loader?.store[rowId(app.id)]);
+    if (!pending) return;
     this.tileTimer = setTimeout(() => {
       this.tileTimer = undefined;
       const nowKeys = this.ctx.get("keys", false) as KeysMirror | undefined;
       const nowLayout = this.ctx.get("layout", false) as LayoutMirror | undefined;
       if (!nowKeys?.did() || nowLayout?.panelInfo.getSnapshot().activePanelId !== "shell.home") return;
       for (const app of this.roster.apps) {
-        const needs = this.deskNeeds(app);
-        if (needs !== undefined) void this.ensureMounted(app, needs === "client");
+        if (app.enabled !== false && app.hasTile === true && !this.loader?.store[rowId(app.id)]) {
+          void this.ensureMounted(app, false);
+        }
       }
     }, TILE_WARM_MS);
-  }
-
-  private deskNeeds(app: Installed): "model" | "client" | undefined {
-    if (app.enabled === false) return undefined;
-    const draws = app.publisher === POL && (app.fills?.includes(DESK_PLACES) ?? false) && (this.loader?.has(clientOf(app.name)) ?? false);
-    if (draws && !this.loader?.store[clientRowId(app.id)]) return "client";
-    if ((draws || app.hasTile === true) && !this.loader?.store[rowId(app.id)]) return "model";
-    return undefined;
   }
 
   private standingHere(): Standing | undefined {

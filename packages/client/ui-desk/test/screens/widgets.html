@@ -81,43 +81,31 @@
 </button>
 </div>
 </header>
-<div class="pages" style="--cols: 4; --rows: 6;">
-<section class="page" aria-label="第 1 页">
-<div class="card-place" data-size="small">
-<div class="card-face p-theatre">
-<div data-slot="desk.card" style="display: contents;">
-</div>
-</div>
-<button class="card-name" type="button">活动</button>
-</div>
-<button class="tile" type="button">
-<span class="tile-mark p-passport">
+<div class="grid">
+<button class="tile p-passport" type="button">
 <svg aria-hidden="true">
 <use href="#p-passport">
 </use>
 </svg>
-</span>
-<span class="tile-name">护照</span>
+<span>护照</span>
 </button>
-<button class="tile" aria-label="活动：3 人待审批：有新消息" type="button" title="3 人待审批">
-<span class="tile-mark p-theatre">
+<button class="tile p-theatre" aria-label="活动：3 人待审批：有新消息" type="button">
 <svg aria-hidden="true">
 <use href="#p-theatre">
 </use>
 </svg>
+<span>活动</span>
+<small>3 人待审批</small>
 <b class="tile-count" aria-hidden="true">3</b>
-</span>
-<span class="tile-name">活动</span>
 </button>
 <button class="tile add" title="在工坊里装应用" type="button">
-<span class="tile-mark">
 <svg aria-hidden="true">
 <use href="#i-plus">
 </use>
 </svg>
-</span>
-<span class="tile-name">添加应用</span>
+<span>添加应用</span>
 </button>
+</div>
 <section class="widgets">
 <div>
 <section class="card">
@@ -128,29 +116,4 @@
 <p>晴 · 21°</p>
 </div>
 </section>
-</section>
-<section class="page library" aria-label="全部应用">
-<h2>全部应用</h2>
-<input placeholder="搜索应用" aria-label="搜索应用" type="search" value="">
-<ul>
-<li>
-<button class="row" type="button">
-<span class="tile-mark row-mark p-theatre">
-<svg aria-hidden="true">
-<use href="#p-theatre">
-</use>
-</svg>
-</span>
-<span class="row-name">活动</span>
-</button>
-</li>
-</ul>
-</section>
-</div>
-<nav class="dots" aria-label="页面">
-<button class="dot" type="button" aria-label="第 1 页" aria-current="page">
-</button>
-<button class="dot" type="button" aria-label="全部应用">
-</button>
-</nav>
 </div>

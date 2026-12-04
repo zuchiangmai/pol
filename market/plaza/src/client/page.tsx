@@ -503,8 +503,7 @@ export function PlazaPage({
   );
 }
 
-/** The address a showcase photo is drawn from: its file on this device, else its link; "" with neither yet. */
-export function usePhotoSrc(photo: ShowcasePhoto | undefined, useFile: UseFile): string {
+function usePhotoSrc(photo: ShowcasePhoto | undefined, useFile: UseFile): string {
   const blobUrl = useFile(photo?.cid || "none", photo?.mime || "image/jpeg");
   if (!photo) return "";
   return photo.cid ? (blobUrl ?? "") : photo.url || "";

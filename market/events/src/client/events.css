@@ -625,7 +625,7 @@ ul.ev-picks li { padding: 0; }
 .ev-guest-st.ui-select[data-placeholder] { color: var(--ui-ink); }
 
 .ev-count-n { display: inline-block; min-width: 1.5em; padding: 0 5px; border-radius: 999px; color: var(--muted); font-size: 12px; font-weight: 600; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
-.ev-count-n.due { min-width: 22px; height: 22px; padding: 0 7px; box-sizing: border-box; border-radius: 11px; background: var(--ui-danger); color: var(--ui-on-danger); font-size: 13px; font-weight: 700; line-height: 22px; }
+.ev-count-n.due { min-width: 22px; height: 22px; padding: 0 7px; box-sizing: border-box; border-radius: 11px; background: var(--due); color: var(--due-on); font-size: 13px; font-weight: 700; line-height: 22px; }
 
 textarea.ui-field-box.ev-no-why { resize: none; height: 112px; min-height: 0; }
 .ev-no-hint { display: flex; justify-content: space-between; gap: 12px; margin: 6px 0 0; color: var(--muted); font-size: 13px; }

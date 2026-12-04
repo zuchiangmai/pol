@@ -1,26 +1,13 @@
-import type { AppEntry, EntryProps, Source, SourceHook } from "@pol/ui";
+import type { AppEntry, MainProps, Source, SourceHook } from "@pol/ui";
 import { Button } from "@pol/ui-kit/button";
 import { Icon, PersonAvatar } from "@pol/ui-kit/figures";
 import { TreeView } from "@pol/ui-kit/tree";
-import { type CSSProperties, type ReactNode, useCallback, useMemo, useRef } from "react";
+import { type CSSProperties, type ReactNode, useMemo } from "react";
 import type { Look, Looks, Widget } from "../desk.ts";
 import { markClass, markColors, markIcon } from "../mark.ts";
-import type {} from "../model.ts";
-import {
-  type CardSize,
-  cardsOf,
-  cellsOf,
-  listedApps,
-  PAGE_COLUMNS,
-  PAGE_ROWS,
-  type PlaceSize,
-  pagesOf,
-  tiledIds,
-  tileMarks,
-} from "../tiles.ts";
+import { forSome, hasTile, tileFor, tileMarks } from "../tiles.ts";
 import "@pol/ui-kit/kiln.css";
 import "./desk.css";
-import type { DeskStoreProps } from "./store.ts";
 
 /** One domain's words, as the locale binds it: a source sentence in, the person's words out. */
 export type Say = (key: string, params?: Readonly<Record<string, unknown>>) => string;
@@ -58,11 +45,10 @@ export interface DeskFace {
   readonly after: () => void;
 }
 
-export type DeskProps = EntryProps<"main", DeskFace, "desk.card", "pol-shell"> & DeskStoreProps;
+export type DeskProps = MainProps<DeskFace, "pol-shell">;
 type T = DeskProps["t"];
 
 export function DeskPage({
-  renderSlot,
   renderFactorySlot,
   useMe,
   useAvatar,
@@ -73,8 +59,6 @@ export function DeskPage({
   useLooks,
   useWidgets,
   useCanLogin,
-  useStore,
-  actions,
   go,
   openApp,
   warmApp,
@@ -111,168 +95,72 @@ export function DeskPage({
           ) : null}
         </div>
       </header>
-      <Pages
-        renderSlot={renderSlot}
-        signed={me !== undefined}
+      <Grid
         useApps={useApps}
         useCity={useCity}
         useTile={useTile}
         useLooks={useLooks}
-        useStore={useStore}
-        actions={actions}
         go={go}
         openApp={openApp}
         {...(warmApp ? { warmApp } : {})}
         {...(activateApp ? { activateApp } : {})}
         words={words}
         t={t}
-        tail={me !== undefined ? <Widgets useWidgets={useWidgets} report={report} after={after} /> : null}
       />
+      {me !== undefined ? <Widgets useWidgets={useWidgets} report={report} after={after} /> : null}
     </div>
   );
 }
 
-type PagesProps = Pick<
+type GridProps = Pick<
   DeskProps,
-  | "renderSlot"
-  | "useApps"
-  | "useCity"
-  | "useTile"
-  | "useLooks"
-  | "useStore"
-  | "actions"
-  | "go"
-  | "openApp"
-  | "warmApp"
-  | "activateApp"
-  | "words"
-  | "t"
-> & { readonly signed: boolean; readonly tail: ReactNode };
+  "useApps" | "useCity" | "useTile" | "useLooks" | "go" | "openApp" | "warmApp" | "activateApp" | "words" | "t"
+>;
 
-interface Place {
-  readonly key: string;
-  readonly size: PlaceSize;
-  readonly app?: AppEntry;
-}
-
-const PASSPORT: Place = { key: "shell.passport", size: "icon" };
-const ADD: Place = { key: "shell.add", size: "icon" };
-const PER_PAGE = PAGE_COLUMNS * PAGE_ROWS;
-const GRID = { "--cols": PAGE_COLUMNS, "--rows": PAGE_ROWS } as CSSProperties;
-
-function Pages({
-  renderSlot,
-  signed,
-  useApps,
-  useCity,
-  useTile,
-  useLooks,
-  useStore,
-  actions,
-  go,
-  openApp,
-  warmApp,
-  activateApp,
-  words,
-  t,
-  tail,
-}: PagesProps): ReactNode {
+function Grid({ useApps, useCity, useTile, useLooks, go, openApp, warmApp, activateApp, words, t }: GridProps): ReactNode {
   const apps = useApps((list) => list);
+  const forSomeIds = useLooks((looks) =>
+    Object.entries(looks)
+      .filter(([, look]) => forSome(look))
+      .map(([id]) => id)
+      .join(" "),
+  );
+  const tiles = useMemo(() => {
+    const later = new Set(forSomeIds.split(" "));
+    const on = apps.filter((app) => app.enabled);
+    return [...on.filter((app) => !later.has(app.id)), ...on.filter((app) => later.has(app.id))];
+  }, [apps, forSomeIds]);
   const loaded = useCity((city) => city.loaded);
   const resident = useCity((city) => city.resident);
   const roles = useCity((city) => city.roles);
   const here = useMemo(() => (loaded ? { resident, roles: new Set<string>(roles) } : undefined), [loaded, resident, roles]);
-  const tiled = useLooks((looks) => tiledIds(apps, looks, here).join(" "));
-  const shown = useMemo(() => tiled.split(" ").flatMap((id) => apps.find((app) => app.id === id) ?? []), [apps, tiled]);
-  const failed = useLooks((looks) =>
-    Object.keys(looks)
-      .filter((id) => looks[id]?.error !== undefined)
-      .join(" "),
-  );
-  const pages = useMemo(() => {
-    const down = new Set(failed.split(" "));
-    const cards = (signed ? cardsOf(shown) : [])
-      .filter(({ app }) => !down.has(app.id))
-      .map(({ app, size }): Place => ({ key: `card:${app.id}`, size, app }));
-    const icons = shown.map((app): Place => ({ key: app.id, size: "icon", app }));
-    return pagesOf([...cards, PASSPORT, ...icons, ADD], PER_PAGE, (place) => cellsOf(place.size));
-  }, [shown, signed, failed]);
-  const page = useStore((state) => state.page);
-  const box = useRef<HTMLDivElement | null>(null);
-  const left = useRef(page);
-  const hold = useCallback((el: HTMLDivElement | null) => {
-    box.current = el;
-    if (left.current > 0) el?.children[left.current]?.scrollIntoView?.({ behavior: "instant", inline: "start", block: "nearest" });
-  }, []);
-  const turned = (): void => {
-    const el = box.current;
-    if (!el || el.clientWidth === 0) return;
-    const at = Math.round(Math.abs(el.scrollLeft) / el.clientWidth);
-    if (at !== page) actions.setPage(at);
-  };
-  const turn = (at: number): void => box.current?.children[at]?.scrollIntoView?.({ inline: "start", block: "nearest" });
-  const numbers = Array.from({ length: pages.length }, (_, at) => at + 1);
   return (
-    <>
-      <div className="pages" style={GRID} ref={hold} onScroll={turned}>
-        {numbers.map((n) => (
-          <section key={n} className="page" aria-label={t("Page {n}", { n })}>
-            {(pages[n - 1] ?? []).map((place) =>
-              place === PASSPORT ? (
-                <button key={place.key} className="tile" type="button" onClick={() => go("/passport")}>
-                  <span className="tile-mark p-passport">
-                    <Icon name="p-passport" />
-                  </span>
-                  <span className="tile-name">{words.passport("Passport")}</span>
-                </button>
-              ) : place.app && place.size !== "icon" ? (
-                <CardPlace key={place.key} app={place.app} size={place.size} useLooks={useLooks} openApp={openApp}>
-                  {renderSlot("desk.card", { size: place.size }, { entryKey: place.app.name })}
-                </CardPlace>
-              ) : place.app ? (
-                <AppTile
-                  key={place.key}
-                  app={place.app}
-                  useLooks={useLooks}
-                  useTile={useTile}
-                  openApp={openApp}
-                  warmApp={warmApp}
-                  activateApp={activateApp}
-                />
-              ) : (
-                <AddTile key={place.key} go={go} words={words} t={t} />
-              ),
-            )}
-            {n === 1 ? tail : null}
-          </section>
-        ))}
-        <Library apps={shown} useLooks={useLooks} useStore={useStore} actions={actions} openApp={openApp} t={t} />
-      </div>
-      <nav className="dots" aria-label={t("Pages")}>
-        {numbers.map((n) => (
-          <button
-            key={n}
-            className="dot"
-            type="button"
-            aria-label={t("Page {n}", { n })}
-            aria-current={page === n - 1 ? "page" : undefined}
-            onClick={() => turn(n - 1)}
-          />
-        ))}
-        <button
-          className="dot"
-          type="button"
-          aria-label={t("All Apps")}
-          aria-current={page === pages.length ? "page" : undefined}
-          onClick={() => turn(pages.length)}
+    <div className="grid">
+      {}
+      <button className="tile p-passport" type="button" onClick={() => go("/passport")}>
+        <Icon name="p-passport" />
+        <span>{words.passport("Passport")}</span>
+      </button>
+      {tiles.map((app) => (
+        <AppTile
+          key={app.id}
+          app={app}
+          here={here}
+          useLooks={useLooks}
+          useTile={useTile}
+          openApp={openApp}
+          warmApp={warmApp}
+          activateApp={activateApp}
         />
-      </nav>
-    </>
+      ))}
+      <AddTile go={go} words={words} t={t} />
+    </div>
   );
 }
 
 interface AppTileProps {
   readonly app: AppEntry;
+  readonly here: Parameters<typeof tileFor>[1];
   readonly useLooks: SourceHook<Looks>;
   readonly useTile: DeskProps["useTile"];
   readonly openApp: DeskFace["openApp"];
@@ -280,21 +168,17 @@ interface AppTileProps {
   readonly activateApp?: DeskFace["activateApp"];
 }
 
-const groundOf = (look: Look): CSSProperties | undefined => {
-  const colors = markColors(look);
-  return colors ? ({ "--c": colors.c, "--l": colors.l } as CSSProperties) : undefined;
-};
-
-function AppTile({ app, useLooks, useTile, openApp, warmApp, activateApp }: AppTileProps): ReactNode {
+function AppTile({ app, here, useLooks, useTile, openApp, warmApp, activateApp }: AppTileProps): ReactNode {
   const look = useLooks((looks): Look | undefined => looks[app.id]);
   const said = useTile(app.name, (tile) => tile);
-  if (look === undefined) return null;
+  if (look === undefined || !hasTile(look) || !tileFor(look, here)) return null;
   const marks = tileMarks(app.title, look.error, said, app.name);
+  const colors = markColors(look);
   return (
     <button
-      className="tile"
+      className={`tile ${markClass(look)}`}
+      style={colors ? ({ "--c": colors.c, "--l": colors.l } as CSSProperties) : undefined}
       aria-label={marks.label}
-      title={marks.note !== "" ? marks.note : undefined}
       data-state={marks.state}
       type="button"
       onPointerEnter={warmApp ? () => warmApp(app.id) : undefined}
@@ -302,90 +186,25 @@ function AppTile({ app, useLooks, useTile, openApp, warmApp, activateApp }: AppT
       onFocus={warmApp ? () => warmApp(app.id) : undefined}
       onClick={() => openApp(app.id)}
     >
-      <span className={`tile-mark ${markClass(look)}`} style={groundOf(look)}>
-        <Icon name={markIcon(look)} />
-        {marks.count !== undefined ? (
-          <b className="tile-count" aria-hidden="true">
-            {marks.count}
-          </b>
-        ) : marks.dot ? (
-          <b className="tile-dot" aria-hidden="true" />
-        ) : null}
-      </span>
-      <span className="tile-name">{app.title}</span>
+      <Icon name={markIcon(look)} />
+      <span>{app.title}</span>
+      {marks.note !== "" ? <small>{marks.note}</small> : null}
+      {marks.count !== undefined ? (
+        <b className="tile-count" aria-hidden="true">
+          {marks.count}
+        </b>
+      ) : marks.dot ? (
+        <b className="tile-dot" aria-hidden="true" />
+      ) : null}
     </button>
-  );
-}
-
-interface CardPlaceProps extends Pick<AppTileProps, "app" | "useLooks" | "openApp"> {
-  readonly size: CardSize;
-  readonly children: ReactNode;
-}
-
-function CardPlace({ app, size, useLooks, openApp, children }: CardPlaceProps): ReactNode {
-  const look = useLooks((looks): Look | undefined => looks[app.id]);
-  return (
-    <div className="card-place" data-size={size}>
-      <div className={look ? `card-face ${markClass(look)}` : "card-face"} style={look ? groundOf(look) : undefined}>
-        {children}
-      </div>
-      <button className="card-name" type="button" onClick={() => openApp(app.id)}>
-        {app.title}
-      </button>
-    </div>
   );
 }
 
 function AddTile({ go, words, t }: Pick<DeskProps, "go" | "words"> & { readonly t: T }): ReactNode {
   return (
     <button className="tile add" title={t("Install apps from Workshop")} type="button" onClick={() => go("/workshop")}>
-      <span className="tile-mark">
-        <Icon name="i-plus" />
-      </span>
-      <span className="tile-name">{words.os("Add Apps")}</span>
-    </button>
-  );
-}
-
-type LibraryProps = Pick<DeskProps, "useLooks" | "useStore" | "actions" | "openApp" | "t"> & { readonly apps: readonly AppEntry[] };
-
-function Library({ apps, useLooks, useStore, actions, openApp, t }: LibraryProps): ReactNode {
-  const query = useStore((state) => state.query);
-  const listed = useMemo(() => listedApps(apps, query), [apps, query]);
-  return (
-    <section className="page library" aria-label={t("All Apps")}>
-      <h2>{t("All Apps")}</h2>
-      <input
-        type="search"
-        value={query}
-        placeholder={t("Search apps")}
-        aria-label={t("Search apps")}
-        onChange={(event) => actions.setQuery(event.target.value)}
-      />
-      {listed.length > 0 ? (
-        <ul>
-          {listed.map((app) => (
-            <li key={app.id}>
-              <LibraryRow app={app} useLooks={useLooks} openApp={openApp} />
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p>{query.trim() === "" ? t("No apps yet") : t("No apps match your search")}</p>
-      )}
-    </section>
-  );
-}
-
-function LibraryRow({ app, useLooks, openApp }: Pick<AppTileProps, "app" | "useLooks" | "openApp">): ReactNode {
-  const look = useLooks((looks): Look | undefined => looks[app.id]);
-  if (look === undefined) return null;
-  return (
-    <button className="row" type="button" onClick={() => openApp(app.id)}>
-      <span className={`tile-mark row-mark ${markClass(look)}`} style={groundOf(look)}>
-        <Icon name={markIcon(look)} />
-      </span>
-      <span className="row-name">{app.title}</span>
+      <Icon name="i-plus" />
+      <span>{words.os("Add Apps")}</span>
     </button>
   );
 }
