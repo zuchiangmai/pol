@@ -64,7 +64,7 @@ export function PublicPage(props: PageProps): ReactNode {
       </div>
       {kicker ? <p className={`ev-kicker ${p}`}>{kicker}</p> : null}
       <h2 className="ev-title" data-len={long}>
-        {e.title || t("Untitled")}
+        {e.title || t("No name")}
       </h2>
       <WhenWhere k={k} e={e} />
       {nh ? <Unheld t={t} /> : null}

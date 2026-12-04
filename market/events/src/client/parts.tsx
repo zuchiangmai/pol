@@ -156,7 +156,7 @@ function Drawn({ k, e, kind, shown }: { readonly k: Kit; readonly e: PosterOf; r
   const date = kind.includes("thumb") ? wallFmt(w, { month: "numeric", day: "numeric" }) : dayLabel(w);
   return (
     <span className={`ev-poster ${kind}`} data-motif={motifOf(e)} style={{ "--h": hueOf(e) } as CSSProperties} aria-hidden="true">
-      <b>{e.title || t("Untitled")}</b>
+      <b>{e.title || t("No name")}</b>
       <i>{date}</i>
     </span>
   );

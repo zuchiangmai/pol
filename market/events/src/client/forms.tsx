@@ -30,7 +30,7 @@ const formatContact = (val: unknown): string => {
 /** Standalone feedback route (`/events/<id>/feedback`) accessible to both members and visitors (#4). */
 export function FeedbackPage({ k, e }: PageProps): ReactNode {
   const { t } = k;
-  const baseDef = defaultEventFeedbackDef(e.id, e.title || t("Untitled"));
+  const baseDef = defaultEventFeedbackDef(e.id, e.title || t("No name"));
   const storedDef = k.forms.defs.get(baseDef.id);
   const resolvedDef = storedDef ? { ...storedDef, title: e.title || storedDef.title } : baseDef;
   const effectiveDef = k.closed !== undefined || e.archived ? { ...resolvedDef, open: false } : resolvedDef;
@@ -54,7 +54,7 @@ export function FeedbackPage({ k, e }: PageProps): ReactNode {
       <div className="ev-form-card">
         <header className="ev-form-head">
           <p className="ev-form-kicker">{t("Post-Event Feedback")}</p>
-          <h2 className="ev-form-title">{e.title || t("Untitled")}</h2>
+          <h2 className="ev-form-title">{e.title || t("No name")}</h2>
           <div className="ev-form-meta">
             <span>{t("Hosts")}</span>
             <span className="ev-form-hosts">{hostNames.map((h) => h.name).join(" · ")}</span>

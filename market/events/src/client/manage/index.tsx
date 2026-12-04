@@ -86,7 +86,7 @@ export function Manage({ part = "", tab, ...props }: PageProps & { readonly tab:
           {kicker ? <span className="ev-kicker">{kicker}</span> : null}
         </div>
         <div className="ev-manage-title">
-          <h2 className="ev-title">{e.title || t("Untitled")}</h2>
+          <h2 className="ev-title">{e.title || t("No name")}</h2>
           <div className="ev-mbar">
             {canRun ? (
               <Button className="ev-promote-open" onClick={() => setPromoting(true)}>

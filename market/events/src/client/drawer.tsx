@@ -137,7 +137,7 @@ function Body({ k, e, run }: { readonly k: Kit; readonly e: Ev; readonly run: Ru
       {k.renderSlot("events.banner", banner)}
       <Poster k={k} e={e} kind="big" cover={coverOf(e)} />
       {kicker ? <p className={`ev-kicker ${p}`}>{kicker}</p> : null}
-      <h2 className="ev-drawer-t">{e.title || t("Untitled")}</h2>
+      <h2 className="ev-drawer-t">{e.title || t("No name")}</h2>
       {e.src ? (
         <p className="ev-card-m ev-drawer-hosts">
           {faces.map((f) => (

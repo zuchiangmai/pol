@@ -18,7 +18,7 @@ export function reviewStatusBadge(t: T, status: FormReviewStatus): { text: strin
   return { text: t("Pending", { $ctx: "Status: awaiting review" }), cls: "wait" };
 }
 
-export const titleOf = (t: T, e: CurateEvent): string => e.title || t("Untitled");
+export const titleOf = (t: T, e: CurateEvent): string => e.title || t("No name");
 export const hostName = (k: Kit, e: CurateEvent): string => {
   if (e.src) return e.src.host || e.src.group || e.src.from;
   const handle = handleOf(k, e.host);

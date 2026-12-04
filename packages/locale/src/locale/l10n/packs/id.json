@@ -59,9 +59,6 @@
   "1nkaemx86em": "Gambar",
   "2chbl03zhes": "Gambar",
   "2fyqzkt9z1e": "Gambar",
-  "18sv3i2qthu": "Berkas",
-  "0kgu31za6tt": "Berkas",
-  "0cznl6tr6ws": "File",
   "09amv926oop": "Masukkan tautan yang valid, misalnya https://example.com.",
   "252zpd0ioa4": "Slide dan transkrip",
   "05ab7qrp4nm": "Tanpa nama",
@@ -257,7 +254,9 @@
   "235w1sir1b9": "Rapikan dengan AI",
   "0o4qyalqzzh": "Rekaman",
   "0g1lzh0lo7a": "Arsip",
-  "1j6l5yzzuvg": "Tautan"
+  "1j6l5yzzuvg": "Tautan",
+  "2go0ij3qt44": "Tanpa nama",
+  "1tiareauifx": "Berkas"
  },
  "beam": {
   "0g6lw8imbol": "Serah terima",
@@ -485,7 +484,8 @@
   "0yiotnm8qj2": "Hapus {n, plural, other {# acara}}?",
   "1n7brctieh6": "Acara ini tidak akan dimasukkan otomatis lagi. Anda dapat memulihkannya dari “Dihapus”.",
   "2ctb9gek2cc": "{n} untuk ditinjau",
-  "20rw1vit801": "Anda dapat menambahkan hingga {n} tempat biasa."
+  "20rw1vit801": "Anda dapat menambahkan hingga {n} tempat biasa.",
+  "2go0ij3qt44": "Tanpa nama"
  },
  "echo": {
   "1ehibwjsqvv": "Video",
@@ -725,7 +725,8 @@
   "0aagwo33e2k": "Acara privat yang hanya terbuka bagi pemilik tautan tidak dicari di web.",
   "1mano6xlxr7": "Pencarian Gema belum diaktifkan di kota ini.",
   "29eaw86e41u": "AI belum diaktifkan di kota ini.",
-  "28gn3wd3jq8": "Tidak dapat menemukan acara ini."
+  "28gn3wd3jq8": "Tidak dapat menemukan acara ini.",
+  "2go0ij3qt44": "Tanpa judul"
  },
  "embassy": {
   "0xloqerr5le": "Tentang",
@@ -1162,7 +1163,8 @@
   "090nns22ile": "Hanya koordinator dan pengundang yang dapat mengundang.",
   "1hp7x9zdh46": "Hanya orang yang membuat undangan ini yang dapat mencabutnya.",
   "28p9tkq8eay": "Hanya koordinator yang dapat mengaktifkan atau menonaktifkan layanan kota ini.",
-  "16t3glo01jl": "Kedutaan"
+  "16t3glo01jl": "Kedutaan",
+  "2go0ij3qt44": "Tanpa nama"
  },
  "events": {
   "0xloqerr5le": "Deskripsi",
@@ -1549,7 +1551,8 @@
   "0y9fkz78w8h": "Kode baru dalam {n} dtk",
   "00qtw65avhn": "Acara",
   "1uon0fo1aib": "Rekam",
-  "1r5gj174fjw": "Pembicara"
+  "1r5gj174fjw": "Pembicara",
+  "2go0ij3qt44": "Tanpa nama"
  },
  "files": {
   "15ujpl1z57y": "File",
@@ -1739,7 +1742,6 @@
   "1zh85txr3yu": "2–32 karakter: a–z, 0–9, dan -",
   "2fmfau6vryh": "Pilih nama",
   "07pkgbjawme": "Nama",
-  "2dy3d6u89cg": "Sedang dikerjakan",
   "1g2ucaun7kc": "Navigasi galeri",
   "21ety3yqhji": "Kembali",
   "0e9dguqf746": "Kembali ke taman",
@@ -1788,7 +1790,9 @@
   "2gbxqvhjbmr": "Teks terlalu banyak ({kb} KB). Bagi menjadi beberapa halaman, lalu terbitkan lagi.",
   "1wqotida9mp": "Nama situs hanya boleh berisi huruf kecil, angka, dan tanda hubung.",
   "1j6l5yzzuvg": "Tautan",
-  "1hjwnic4oc9": "Kontak"
+  "1hjwnic4oc9": "Kontak",
+  "2go0ij3qt44": "Tanpa judul",
+  "0gnkrmlc2lz": "Sedang dikerjakan"
  },
  "hall": {
   "15c06sn9dgf": "Balai Kota",
@@ -2789,7 +2793,6 @@
   "1w8r2y4qb67": "Masukkan akun.",
   "1s1cicxmcmq": "Simpan kunci pemulihan",
   "2dvgbufcajn": "Kunci pemulihan tidak disimpan di perangkat ini. Jangan keluar dari perangkat ini.",
-  "1ydnu8dxopr": "Kunci pemulihan tidak cocok.",
   "1z57eyi5dfo": "Tutup",
   "0oupwk6przu": "Sistem",
   "1byqz2gmpay": "Berjalan",
@@ -2890,7 +2893,8 @@
   "2ctqfp1bkgp": "Hanya warga kota ini yang dapat menulis pemikiran.",
   "0zaw6hin50t": "Pendapat",
   "1lh19z5camh": "Live",
-  "2c0tgupul8k": "Anonim"
+  "2c0tgupul8k": "Anonim",
+  "2go0ij3qt44": "Tanpa nama"
  },
  "local": {
   "2bro2gt3w2u": "Berkas",
@@ -2910,7 +2914,6 @@
   "0f4zv3r88qa": "Tidak dapat mengetahui lokasi Anda.",
   "0ccf49wqqvd": "Dekat",
   "0vo7j00njab": "Mengirim…",
-  "18sv3i2qthu": "Berkas",
   "27fsqzn54nu": "Teks",
   "1u8fb2niukv": "Salin",
   "1zsap8x3yrr": "Simpan",
@@ -2929,7 +2932,8 @@
   "0ymp1mogzqb": "Belum ada orang lain di jaringan ini",
   "0f2v9rtmf85": "Kode",
   "0mzci34r1hj": "Diterima",
-  "1clcw831oa4": "Sekitar"
+  "1clcw831oa4": "Sekitar",
+  "1tiareauifx": "Berkas"
  },
  "log": {
   "15faolw6ak5": "Log",
@@ -3229,7 +3233,6 @@
   "150a1mrpeei": "Tambah aplikasi",
   "2b4hh3takru": "Tidak dapat menjalankan",
   "1mn9hmx67y9": "{n} hal perlu ditangani",
-  "1ydnu8dxopr": "Kunci pemulihan tidak cocok.",
   "0mdoelpfzut": "Video",
   "2468vz45cru": "Buka Bengkel",
   "17bluba36qj": "Aplikasi ini tidak diinstal.",
@@ -3325,7 +3328,6 @@
   "09965vishh7": "Verifikasi",
   "0fzc58zxwt8": "Tanda tangan terverifikasi",
   "16ny57j90to": "Tanda tangan belum diverifikasi",
-  "2dy3d6u89cg": "Sedang mengerjakan",
   "1uov6t1yd9b": "Kebun",
   "05ab7qrp4nm": "Tanpa nama",
   "17jbwimfl39": "Diturunkan",
@@ -3408,7 +3410,9 @@
   "13mpofcffie": "WeChat",
   "1j6l5yzzuvg": "Tautan",
   "1uon0fo1aib": "Perekam",
-  "1tifzxsbom2": "Polis"
+  "1tifzxsbom2": "Polis",
+  "2go0ij3qt44": "Tanpa nama",
+  "0gnkrmlc2lz": "Sedang mengerjakan"
  },
  "passport": {
   "2ds4bmg4v46": "Visa untuk {city}",
@@ -3481,7 +3485,6 @@
   "04gl99tzers": "Arsip",
   "1xe7ipzhrbx": "Jadikan sampul",
   "1bsp33l94wj": "Rekaman",
-  "18sv3i2qthu": "Berkas",
   "1yo83x43a4t": "Tautan",
   "27fsqzn54nu": "Teks",
   "2aq9zn7sm9y": "Ganti sampul",
@@ -3541,7 +3544,8 @@
   "08pe2e3e11t": "Cendekiawan residen",
   "1na4ch2avlf": "Mendatang",
   "0978072cm89": "Alun-alun",
-  "1j6l5yzzuvg": "Tautan"
+  "1j6l5yzzuvg": "Tautan",
+  "1tiareauifx": "Berkas"
  },
  "podcast": {
   "2dn2vmx5ufj": "Masukkan alamat email, seperti name@example.com.",
@@ -3946,7 +3950,8 @@
   "0ceitdnc0x4": "Hentikan",
   "1yz3246fvts": "Hanya koordinator dan kurator yang dapat melakukan ini.",
   "016ivvumif8": "Hanya koordinator yang dapat menghubungkan Social Layer.",
-  "00ydhm4dzf9": "Periksa tautan grup Social Layer, lalu masukkan lagi."
+  "00ydhm4dzf9": "Periksa tautan grup Social Layer, lalu masukkan lagi.",
+  "2go0ij3qt44": "Tanpa nama"
  },
  "solaout": {
   "0mic1y574t7": "Kotak Keluar Social Layer",
@@ -4069,7 +4074,8 @@
   "2ga7rbqfesg": "Pemesanan tidak ditemukan",
   "0l4268bil6w": "Anda hanya dapat membatalkan pemesanan Anda sendiri.",
   "1z2w10nd5qd": "Ruang",
-  "1uon0fo1aib": "Rekaman"
+  "1uon0fo1aib": "Rekaman",
+  "0mgmsavyxys": "Ruang"
  },
  "pol-said": {
   "11b6121d6a6": "Masuk terlebih dahulu.",
@@ -5084,6 +5090,7 @@
   "1n906oaoop5": "Detail",
   "1mmakuy60hq": "Konten",
   "1u8fb2niukv": "Salin",
-  "29whjlb5lab": "Posting"
+  "29whjlb5lab": "Posting",
+  "197za315qq8": "Brankas"
  }
 }

@@ -912,7 +912,7 @@ export function PosterWorkbench({
               ) : cityName ? (
                 <span className="ev-poster-pill">{cityName}</span>
               ) : null}
-              <b>{d.title.trim() || t("Untitled")}</b>
+              <b>{d.title.trim() || t("No name")}</b>
             </span>
             <span className="ev-poster-meta">
               <i>{timeText}</i>

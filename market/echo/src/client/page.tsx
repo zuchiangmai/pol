@@ -218,7 +218,7 @@ function WatchWorkspace(props: EchoProps & { readonly closed: boolean; readonly 
                     <div className="ec-watch-head">
                       <span className={`ec-kind-tag ${w.kind}`}>{w.kind === "event" ? t("Event") : t("Creator")}</span>
                       {w.kind === "creator" ? <CreatorSigil seed={w.did ?? w.id} size={18} /> : null}
-                      <strong className="ec-watch-title">{w.title || t("Untitled")}</strong>
+                      <strong className="ec-watch-title">{w.title || t("No name")}</strong>
                     </div>
                     <div className="ec-watch-foot">
                       <span className="ec-muted">
@@ -306,7 +306,7 @@ function PulseOverview(props: EchoProps & { readonly closed: boolean }): ReactNo
           {pendingEvents.map((r) => (
             <a key={r.event.id} className="ec-todo-item" href={`/echo/e/${recordSlug(r.event.id, r.event.title, codes)}/check`}>
               <div>
-                <strong>{r.event.title || t("Untitled")}</strong>
+                <strong>{r.event.title || t("No name")}</strong>
                 <span className="ec-muted">{mdLabel(wall(r.event.start, r.event.tz))}</span>
               </div>
               <span className="ec-tag warn">{t("{n} to confirm", { n: r.outward.unsure })}</span>

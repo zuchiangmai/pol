@@ -19,9 +19,6 @@
   "0mdoelpfzut": "视频",
   "2fahuyk6p0i": "视频",
   "25sxisweph6": "视频",
-  "18sv3i2qthu": "文件",
-  "0kgu31za6tt": "文件",
-  "0cznl6tr6ws": "文件",
   "09amv926oop": "链接格式不正确",
   "252zpd0ioa4": "图文稿",
   "0wnm3x13vin": "图文稿",
@@ -322,7 +319,9 @@
   "0q5tfwhef0i": "待收录",
   "0b9h01v0lze": "录音",
   "0o4qyalqzzh": "录音",
-  "0g1lzh0lo7a": "档案馆"
+  "0g1lzh0lo7a": "档案馆",
+  "2go0ij3qt44": "未命名",
+  "1tiareauifx": "文件"
  },
  "curate": {
   "0vh88ypv7zp": "已复制",
@@ -515,7 +514,8 @@
   "10vqi21f4sa": "这场活动来自旧版，发起人还没有升级，保持旧版的审核结果。",
   "18y2mo44bt3": "找不到这场活动",
   "2ctb9gek2cc": "{n} 场待审核",
-  "20rw1vit801": "常用地点最多 {n} 个"
+  "20rw1vit801": "常用地点最多 {n} 个",
+  "2go0ij3qt44": "未命名"
  },
  "echo": {
   "1b6xnmkhxzc": "、",
@@ -1018,7 +1018,8 @@
   "0aagwo33e2k": "仅限持链接者的私密活动不发起全网检索",
   "1mano6xlxr7": "本城尚未启用回声检索服务",
   "29eaw86e41u": "本城尚未启用 AI 服务",
-  "28gn3wd3jq8": "未找到该活动"
+  "28gn3wd3jq8": "未找到该活动",
+  "2go0ij3qt44": "未命名"
  },
  "embassy": {
   "2c0xmgjqv9i": "{i} / {n}",
@@ -1591,7 +1592,8 @@
   "1wlwcwjbmor": "一个主体在每个平台只绑一个账号",
   "123xyo9irql": "这个主体已不存在",
   "15jq5edwh1g": "这个账号已属于另一个主体",
-  "16t3glo01jl": "大使馆"
+  "16t3glo01jl": "大使馆",
+  "2go0ij3qt44": "未命名"
  },
  "health": {
   "06chrc7njl4": "PhysiMind",
@@ -2819,7 +2821,6 @@
   "1mn9hmx67y9": "{n} 项待处理",
   "1g5mx71ihrr": "身份",
   "0ztyavhqd63": "本机的身份：新建、多账户切换、退出、连接、找回",
-  "1ydnu8dxopr": "恢复密钥不匹配",
   "093kqkrt7y7": "该表单已关闭填写",
   "1bkikbaylqy": "请选择",
   "0l0pxeqj8a0": "方式",
@@ -2916,7 +2917,6 @@
   "060nv74y817": "观点归纳",
   "16qc8ydtcon": "前往配置",
   "1u0h3z3z2f7": "现场",
-  "18sv3i2qthu": "文件",
   "149fra9e69k": "本城尚未启用设计助手",
   "0c325j8d7lq": "设计助手",
   "0fv5q9ubz35": "纸",
@@ -2979,7 +2979,6 @@
   "09965vishh7": "查验",
   "0fzc58zxwt8": "签名已验证",
   "16ny57j90to": "未验证签名",
-  "2dy3d6u89cg": "最近在做",
   "0vgtjmrbhm4": "花园",
   "1uov6t1yd9b": "花园",
   "05ab7qrp4nm": "未命名",
@@ -3124,7 +3123,11 @@
   "0w7spxeqhrv": "策展",
   "2440onw29f2": "等待中",
   "1nr5ir0aly1": "身份号",
-  "1tifzxsbom2": "城"
+  "1tifzxsbom2": "城",
+  "197za315qq8": "数据舱",
+  "2go0ij3qt44": "未命名",
+  "0gnkrmlc2lz": "最近在做",
+  "09p7c8y37ya": "领取纪念章"
  },
  "pol-push": {
   "01586hzte0x": "AI",
@@ -3718,7 +3721,8 @@
   "016ivvumif8": "仅协调者可连接 Social Layer",
   "00ydhm4dzf9": "Social Layer 群组链接不正确",
   "0uec9tjsurm": "空间审批通过后才能发送到 Social Layer",
-  "1as8qa4og5t": "找不到这场活动"
+  "1as8qa4og5t": "找不到这场活动",
+  "2go0ij3qt44": "未命名"
  },
  "zutalk": {
   "07mbtve0dyd": "{h}h",
@@ -3929,7 +3933,8 @@
   "23ohbgf4azg": "pol 没有启动起来：{why}",
   "1whs3kcdb6o": "签",
   "0kgmywedohf": "不签",
-  "2efd1oafhtn": "「{plugin}」要以你的身份签一条 {type} 记录。"
+  "2efd1oafhtn": "「{plugin}」要以你的身份签一条 {type} 记录。",
+  "197za315qq8": "数据舱"
  },
  "bulletin": {
   "08oko43n4uo": "仅协调者可张贴告示",
@@ -4075,7 +4080,6 @@
   "0f4zv3r88qa": "无法获取位置",
   "0ccf49wqqvd": "附近",
   "0vo7j00njab": "正在发送",
-  "18sv3i2qthu": "文件",
   "27fsqzn54nu": "文字",
   "1u8fb2niukv": "复制",
   "1zsap8x3yrr": "保存",
@@ -4096,7 +4100,8 @@
   "0ymp1mogzqb": "同一网络中暂无他人",
   "0f2v9rtmf85": "口令",
   "0mzci34r1hj": "已接收",
-  "1clcw831oa4": "在地传输"
+  "1clcw831oa4": "在地传输",
+  "1tiareauifx": "文件"
  },
  "plaza": {
   "1r5tacsti8w": "配置广场",
@@ -4122,7 +4127,6 @@
   "04gl99tzers": "档案馆",
   "1xe7ipzhrbx": "设为封面",
   "1bsp33l94wj": "录音",
-  "18sv3i2qthu": "文件",
   "1yo83x43a4t": "链接",
   "27fsqzn54nu": "文字",
   "2aq9zn7sm9y": "换封面",
@@ -4199,7 +4203,8 @@
   "1oqcgjt5mfb": "在广场展示",
   "22xps7f4hop": "出现在广场的近期日程",
   "1j82v7zj3qo": "公开且通过审核的活动会出现在广场的近期日程",
-  "0978072cm89": "广场"
+  "0978072cm89": "广场",
+  "1tiareauifx": "文件"
  },
  "poap": {
   "0g0117jrqgz": "纪念章口令",
@@ -4323,7 +4328,8 @@
   "0nro4kvcm3f": "本城尚未启用纪念章绘制",
   "268xplpdml8": "请先填写画面描述",
   "1vn5sf8pq2i": "绘制超时，请稍后再试",
-  "04a9d2ah71g": "纪念章"
+  "04a9d2ah71g": "纪念章",
+  "09p7c8y37ya": "领取纪念章"
  },
  "podcast-r2": {
   "1aofi0tm3a3": "请先填写完整的 R2 / S3 配置",
@@ -4624,7 +4630,8 @@
   "0dgnx22pzrw": "身份不存在",
   "1f55odec6wv": "请选择居民",
   "1pklgdi6i0o": "签到码不匹配，请扫描门口二维码",
-  "1z2w10nd5qd": "空间"
+  "1z2w10nd5qd": "空间",
+  "0mgmsavyxys": "空间"
  },
  "kiln": {
   "127dcfbw7kf": "工坊",
@@ -4690,7 +4697,6 @@
   "1w8r2y4qb67": "请填写账号",
   "1s1cicxmcmq": "保存恢复密钥",
   "2dvgbufcajn": "本机未保存恢复密钥，请勿从本机退出",
-  "1ydnu8dxopr": "恢复密钥不匹配",
   "1z57eyi5dfo": "关闭",
   "0oupwk6przu": "系统",
   "1byqz2gmpay": "运行中",
@@ -5117,7 +5123,6 @@
   "1ledh5cyf7y": "目录里没有这个身份",
   "0l0cblv8agh": "目录回答 {status}",
   "01jjb38d3ao": "无法保存头像",
-  "1ydnu8dxopr": "恢复密钥不匹配",
   "09wrpt7xz6t": "这个身份已经停用",
   "1tseoucsqwp": "目录里这个身份的记录核对不上（{why}）",
   "2cfvjzqgjk0": "请填写已登录城邦的网址或你的句柄",
@@ -5336,7 +5341,8 @@
   "16t34rjqd27": "音频",
   "2c58j5sawv0": "视频",
   "0hl67jjcm3i": "数据",
-  "04z6x8yho1d": "浏览和安装城里的应用"
+  "04z6x8yho1d": "浏览和安装城里的应用",
+  "0mgmsavyxys": "空间"
  },
  "pol-services": {
   "1xrnb29d71t": "语音转写",
@@ -5610,7 +5616,8 @@
   "25g634f09tk": "城",
   "1khxobrihrx": "句柄",
   "163kzsz86tx": "个人名片",
-  "0kxfii4s5is": "升级进度"
+  "0kxfii4s5is": "升级进度",
+  "197za315qq8": "数据舱"
  },
  "podcast": {
   "19uo088tkr3": "分类",
@@ -6132,7 +6139,6 @@
   "1zh85txr3yu": "2 到 32 位：小写字母、数字和 -",
   "2fmfau6vryh": "取一个名字",
   "07pkgbjawme": "名字",
-  "2dy3d6u89cg": "最近在做",
   "1g2ucaun7kc": "逛展导航",
   "21ety3yqhji": "返回",
   "0e9dguqf746": "返回花园",
@@ -6366,7 +6372,9 @@
   "1ycuw80uxtt": "时光刻度",
   "27ruceg7y32": "暖灰石纹纸、几何星轨图与等宽排版，清爽克制",
   "2fu1ukf7toe": "七成留白",
-  "0ya5pnwdyat": "大尺度建筑感留白与纤细分割线，干净松弛"
+  "0ya5pnwdyat": "大尺度建筑感留白与纤细分割线，干净松弛",
+  "2go0ij3qt44": "未命名",
+  "0gnkrmlc2lz": "最近在做"
  },
  "events": {
   "0w6ysoj0kj4": "状态",
@@ -6873,7 +6881,8 @@
   "0y9fkz78w8h": "{n} 秒后换码",
   "1wp55nhwb7v": "给发起人扫码签到，截图无效",
   "1xtm8tbmgd4": "查询无效",
-  "00qtw65avhn": "活动"
+  "00qtw65avhn": "活动",
+  "2go0ij3qt44": "未命名"
  },
  "pol-embassy": {
   "09zebugu6w5": "工坊里还没有应用。",
@@ -7036,7 +7045,8 @@
   "003pzi01h0f": "已在另一台设备领取本场匿名通行证，可切换署名发表",
   "20nnh0sy9gk": "发起人",
   "0zaw6hin50t": "想法",
-  "1lh19z5camh": "现场"
+  "1lh19z5camh": "现场",
+  "2go0ij3qt44": "未命名"
  },
  "pol-perm": {
   "1khxobrihrx": "句柄",

@@ -109,11 +109,6 @@
       "en": "Videos"
     },
     {
-      "s": "File",
-      "ctx": "View: filter by kind, all items of this kind",
-      "en": "Files"
-    },
-    {
       "s": "Slide transcripts",
       "ctx": "View: filter by kind, all items of this kind",
       "en": "Slide Transcripts"
@@ -551,6 +546,12 @@
     {
       "s": "匿名",
       "en": "Anonymous"
+    },
+    {
+      "s": "No name"
+    },
+    {
+      "s": "Files"
     }
   ],
   "card": [
@@ -1095,6 +1096,9 @@
     {
       "s": "联系方式",
       "en": "Contact"
+    },
+    {
+      "s": "No name"
     }
   ],
   "events": [
@@ -1820,6 +1824,9 @@
     {
       "s": "联系方式",
       "en": "Contact"
+    },
+    {
+      "s": "No name"
     }
   ],
   "embassy": [
@@ -2958,6 +2965,9 @@
     },
     {
       "s": "This account already belongs to another entity"
+    },
+    {
+      "s": "No name"
     }
   ],
   "health": [
@@ -5392,10 +5402,6 @@
       "s": "Live"
     },
     {
-      "s": "File",
-      "en": "Files"
-    },
-    {
       "s": "Garden"
     },
     {
@@ -5723,6 +5729,19 @@
     {
       "s": "其他想法与提问：",
       "en": "Other thoughts & questions:"
+    },
+    {
+      "s": "Data Vault"
+    },
+    {
+      "s": "No name"
+    },
+    {
+      "s": "Working on",
+      "ctx": "Profile card: what this person has been working on lately"
+    },
+    {
+      "s": "POAP Claim"
     }
   ],
   "echo": [
@@ -7327,6 +7346,9 @@
     },
     {
       "s": "Couldn’t find this event."
+    },
+    {
+      "s": "No name"
     }
   ],
   "health-desk": [
@@ -7778,6 +7800,9 @@
       "s": "Hosting",
       "ctx": "Tag: this thought was written by the event host",
       "en": "Host"
+    },
+    {
+      "s": "No name"
     }
   ],
   "sola": [
@@ -7895,6 +7920,9 @@
     },
     {
       "s": "Can’t find this event."
+    },
+    {
+      "s": "No name"
     }
   ],
   "garden": [
@@ -8802,6 +8830,13 @@
     {
       "s": "链接",
       "en": "Links"
+    },
+    {
+      "s": "No name"
+    },
+    {
+      "s": "Working on",
+      "ctx": "Profile card: what this person has been working on lately"
     }
   ],
   "clock": [
@@ -9809,9 +9844,6 @@
     },
     {
       "s": "Couldn’t save avatar"
-    },
-    {
-      "s": "The recovery key doesn’t match"
     },
     {
       "s": "This identity has been deactivated"
@@ -12051,6 +12083,9 @@
     {
       "s": "录制",
       "en": "Recording"
+    },
+    {
+      "s": "Space"
     }
   ],
   "plaza": [
@@ -12307,6 +12342,9 @@
     {
       "s": "链接",
       "en": "Link"
+    },
+    {
+      "s": "Files"
     }
   ],
   "pol-shell": [
@@ -12517,6 +12555,9 @@
     },
     {
       "s": "“{plugin}” wants to sign a {type} record as you."
+    },
+    {
+      "s": "Data Vault"
     }
   ],
   "pol-passport": [
@@ -12645,6 +12686,9 @@
     },
     {
       "s": "Too many people on this network have Nearby open. Try again later."
+    },
+    {
+      "s": "Files"
     }
   ],
   "podcast": [
@@ -15090,6 +15134,9 @@
       "s": "Browse and install apps in the city",
       "ctx": "Description: what a system component shipped with pol does",
       "en": "Browse and install the city’s apps"
+    },
+    {
+      "s": "Space"
     }
   ],
   "pol-embassy": [
@@ -15657,6 +15704,9 @@
     {
       "s": "POAP",
       "ctx": "manifest.name"
+    },
+    {
+      "s": "POAP Claim"
     }
   ],
   "pol-vault": [
@@ -16037,6 +16087,9 @@
     },
     {
       "s": "Upgrade Progress"
+    },
+    {
+      "s": "Data Vault"
     }
   ],
   "pol-perm": [
@@ -16402,7 +16455,11 @@
   "passport": [],
   "kiln": [],
   "bulletin": [],
-  "kernel": [],
+  "kernel": [
+    {
+      "s": "The recovery key doesn’t match."
+    }
+  ],
   "identity": [],
   "near": []
 }

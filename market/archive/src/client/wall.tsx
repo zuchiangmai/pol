@@ -155,7 +155,7 @@ export function Face({
       );
     }
     case "file": {
-      const badge = [docLabel(b) || t("File"), b.pages ? t("{n, plural, one {# page} other {# pages}}", { n: b.pages }) : ""]
+      const badge = [docLabel(b) || t("Files"), b.pages ? t("{n, plural, one {# page} other {# pages}}", { n: b.pages }) : ""]
         .filter(Boolean)
         .join(" · ");
       return (
@@ -214,7 +214,7 @@ function Cell({
           <span className="ar-wc-evs">
             {tags.map((x) => (
               <span key={x.id} className="ar-wc-ev" dir="auto">
-                {x.title || t("Untitled")}
+                {x.title || t("No name")}
               </span>
             ))}
           </span>

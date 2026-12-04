@@ -501,7 +501,7 @@ export function AddSheet({
         {locked && dest ? (
           <div className="aa-dest aa-locked" hidden={done}>
             <span className="aa-dest-l">{t("Add to")}</span>
-            <strong className="aa-dest-name">{target?.title || t("Untitled")}</strong>
+            <strong className="aa-dest-name">{target?.title || t("No name")}</strong>
           </div>
         ) : (
           <div className={`aa-dest${warn && !dest ? " need" : ""}`} hidden={done}>
@@ -529,7 +529,7 @@ export function AddSheet({
                         o.kind === "event" && o.start ? dayOf(o.start, o.tz) : t("Collection", { $ctx: "Kind: this one is a collection" })
                       }
                     >
-                      {o.title || t("Untitled")}
+                      {o.title || t("No name")}
                     </SelectItem>
                   </Fragment>
                 ))}

@@ -20,7 +20,7 @@ const kindName = (k: string, t: T): string =>
     report: t("Live"),
     video: t("Video"),
     image: t("Image"),
-    file: t("File"),
+    file: t("Files"),
     link: t("Link"),
     text: t("Text"),
   })[k] || t("Text");
@@ -66,7 +66,7 @@ export function nameOf(b: Block, c: Chan | null | undefined, t: T): string {
   if (n.whole) return t("Full recording");
   if (n.text) return b.kind === "link" ? linkParts({ ...b, title: n.text }).main : n.text;
   if (b.kind === "link") return linkParts(b).main;
-  if (b.kind === "text") return (b.body || "").replace(/\s+/g, " ").trim().slice(0, 64) || t("Untitled");
+  if (b.kind === "text") return (b.body || "").replace(/\s+/g, " ").trim().slice(0, 64) || t("No name");
   return b.kind === "image" ? t("Image") : kindName(b.kind, t);
 }
 const pagesOf = (n: number | undefined, t: T): string => t("{n, plural, one {# page} other {# pages}}", { n: n || 0 });
@@ -171,7 +171,7 @@ export function Results({
                   <Marked text={l.text} hits={l.hits} />
                 </b>
                 <span className="ar-src">
-                  {nameOf(l.block, l.chan, t)} · <span className="ar-src-c">{l.chan.title || t("Untitled")}</span>
+                  {nameOf(l.block, l.chan, t)} · <span className="ar-src-c">{l.chan.title || t("No name")}</span>
                 </span>
               </span>
             </a>
@@ -202,7 +202,7 @@ export function Results({
                   </span>
                 ) : null}
                 <span className="ar-src">
-                  {kindName(x.block.kind, t)} · <span className="ar-src-c">{x.chan.title || t("Untitled")}</span>
+                  {kindName(x.block.kind, t)} · <span className="ar-src-c">{x.chan.title || t("No name")}</span>
                 </span>
               </span>
               <span className="ar-mt">

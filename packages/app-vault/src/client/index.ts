@@ -69,7 +69,7 @@ function PendingVault(props: VaultProps & { readonly onNeed?: () => void }): Rea
   useEffect(() => {
     onNeed?.();
   }, [onNeed]);
-  const title = props.t("Vault");
+  const title = props.t("Data Vault");
   const bar = props.renderFactorySlot("city.bar", { title, picture: { art: "seal" }, goBack: () => props.go("/settings") });
   const line = props.renderFactorySlot("city.line", {});
   return createElement("div", { className: "vault-frame" }, bar, line);

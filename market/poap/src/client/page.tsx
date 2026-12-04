@@ -127,7 +127,7 @@ export function PoapPage(props: PoapProps): ReactNode {
   const isClaim = routeKind === "claim" && Boolean(routeArg);
   const isSubRoute = isClaim || routeKind === "new" || (routeKind === "studio" && Boolean(routeArg));
   const subTitle = isClaim
-    ? resolvedDrop?.title || t("Claim POAP")
+    ? resolvedDrop?.title || t("POAP Claim")
     : routeKind === "new"
       ? t("New POAP")
       : routeKind === "studio" && routeArg
@@ -414,7 +414,7 @@ function DropList({
             drop.mode === "checkin" ? (
               drop.eligible ? (
                 <Button variant="primary" disabled={busyId === drop.id} onClick={() => void doClaim(drop)}>
-                  {t("Claim POAP")}
+                  {t("POAP Claim")}
                 </Button>
               ) : (
                 <p className="poap-meta">{t("Check in to the event to claim")}</p>

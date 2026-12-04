@@ -145,7 +145,7 @@ function Due({ k, list }: { readonly k: Kit; readonly list: readonly SignupDuty[
   const to = (e: Ev): string => `/events/${evSlug(k, e)}/manage/guests/pending`;
   if (list.length === 1) {
     const text = t("{m, plural, one {# person is} other {# people are}} waiting for your approval in “{title}”", {
-      title: first.e.title || t("Untitled"),
+      title: first.e.title || t("No name"),
       m,
     });
     return (
@@ -163,7 +163,7 @@ function Due({ k, list }: { readonly k: Kit; readonly list: readonly SignupDuty[
         {list.map(({ e, n }) => (
           <li key={e.id}>
             <a href={to(e)}>
-              <span>{e.title || t("Untitled")}</span>
+              <span>{e.title || t("No name")}</span>
               <Count n={n} due />
             </a>
           </li>
@@ -348,7 +348,7 @@ function Reviews({ k, items }: { readonly k: Kit; readonly items: readonly { rea
           >
             <Poster k={k} e={e} kind="thumb" cover={coverOf(e)} />
             <span className="ev-note-b">
-              <strong>{e.title || t("Untitled")}</strong>
+              <strong>{e.title || t("No name")}</strong>
               <span className={`ev-note-r${ok ? " ok" : " bad"}`}>{said}</span>
             </span>
           </a>
@@ -589,7 +589,7 @@ function Card({
       <div className="ev-item">
         <a className={cls} href={go} onClick={open(slug)}>
           <span className="ev-card-t">{time}</span>
-          <strong>{e.title || t("Untitled")}</strong>
+          <strong>{e.title || t("No name")}</strong>
           <span className="ev-card-m">{by}</span>
           {e.place ? (
             <span className="ev-card-m">
@@ -607,7 +607,7 @@ function Card({
       <a className={cls} href={go} onClick={open(slug)}>
         <span className="ev-card-b">
           <span className="ev-card-t">{time}</span>
-          <strong>{e.title || t("Untitled")}</strong>
+          <strong>{e.title || t("No name")}</strong>
           <span className="ev-card-m ev-card-hosts">
             {e.src ? faces.map((f) => <FaceIcon key={faceKey(f)} f={f} size={18} />) : hosts.map((h) => <Mark key={h} who={h} size={18} />)}
             {by}

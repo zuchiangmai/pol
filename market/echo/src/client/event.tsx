@@ -206,7 +206,7 @@ export function WatchReportView(
                 {watch.roleLabel ? <span>{creatorRoleText(watch.roleLabel, t)}</span> : null}
                 {watch.did ? <span className="ec-cat-pill">{t("Linked to city ID")}</span> : null}
               </div>
-              <h2 className="ec-report-title">{watch.title || t("Untitled")}</h2>
+              <h2 className="ec-report-title">{watch.title || t("No name")}</h2>
               {watch.about ? <p className="ec-headline">{watch.about}</p> : null}
               {watch.handles.length > 0 ? (
                 <div className="ec-handle-row">
@@ -236,7 +236,7 @@ export function WatchReportView(
                 </a>
               ) : null}
             </div>
-            <h2 className="ec-report-title">{watch.title || t("Untitled")}</h2>
+            <h2 className="ec-report-title">{watch.title || t("No name")}</h2>
             <p className="ec-headline">
               {watch.turnout && watch.city
                 ? eventHeadlineText(

@@ -26,7 +26,7 @@ export type Rotation = NonNullable<Held["rotation"]>;
 /** V0.2's sentence (its source words; said in the person's words): the key exists only on this device, so leaving it would lose the identity. */
 export const NOT_SAVED = "The recovery key isn’t saved on this device. Don’t sign out of this device.";
 /** V0.2's sentence for a key that does not belong. */
-export const NO_MATCH = "The recovery key doesn’t match";
+export const NO_MATCH = "The recovery key doesn’t match.";
 
 /** The recovery key as the person saves it: the curve, a colon, the 32 secret bytes in base64url. */
 export function recoveryText(rotation: Rotation): string {

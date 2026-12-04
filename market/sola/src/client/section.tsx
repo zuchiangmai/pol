@@ -370,7 +370,7 @@ function Sent({ city, useLayer, useNow, useCity, retry, toast, t }: SolaProps & 
           <li key={e.id}>
             <DateTile ts={e.start} tz={e.tz} />
             <a className="grow cu-plain" href={`/curate/calendar/${recordSlug(e.id, e.title, evCodes)}`}>
-              <b>{e.title || t("Untitled")}</b>
+              <b>{e.title || t("No name")}</b>
               <span className="m" dir="auto">
                 {startOf(e.start, e.tz)}
                 {s.why ? ` · ${s.why}` : ""}

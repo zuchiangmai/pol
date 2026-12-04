@@ -59,9 +59,6 @@
   "1nkaemx86em": "이미지",
   "2chbl03zhes": "이미지",
   "2fyqzkt9z1e": "이미지",
-  "18sv3i2qthu": "파일",
-  "0kgu31za6tt": "파일",
-  "0cznl6tr6ws": "파일",
   "09amv926oop": "https://example.com과 같은 유효한 링크를 입력하세요.",
   "252zpd0ioa4": "슬라이드 원고",
   "05ab7qrp4nm": "제목 없음",
@@ -257,7 +254,9 @@
   "235w1sir1b9": "AI로 정리",
   "0o4qyalqzzh": "녹음",
   "0g1lzh0lo7a": "아카이브",
-  "1j6l5yzzuvg": "링크"
+  "1j6l5yzzuvg": "링크",
+  "2go0ij3qt44": "제목 없음",
+  "1tiareauifx": "파일"
  },
  "beam": {
   "0g6lw8imbol": "직접 전달",
@@ -485,7 +484,8 @@
   "0yiotnm8qj2": "{n, plural, other {행사 #개}}를 삭제하겠습니까?",
   "1n7brctieh6": "더 이상 자동으로 가져오지 않습니다. ‘삭제됨’에서 복원할 수 있습니다.",
   "2ctb9gek2cc": "검토 대기 {n}개",
-  "20rw1vit801": "자주 쓰는 장소는 최대 {n}개까지 추가할 수 있습니다."
+  "20rw1vit801": "자주 쓰는 장소는 최대 {n}개까지 추가할 수 있습니다.",
+  "2go0ij3qt44": "제목 없음"
  },
  "echo": {
   "1ehibwjsqvv": "동영상",
@@ -725,7 +725,8 @@
   "0aagwo33e2k": "링크가 있는 사람에게만 공개되는 비공개 행사는 웹에서 검색하지 않습니다.",
   "1mano6xlxr7": "이 도시에서 에코 검색이 켜져 있지 않습니다.",
   "29eaw86e41u": "이 도시에서 AI가 켜져 있지 않습니다.",
-  "28gn3wd3jq8": "이 행사를 찾을 수 없습니다."
+  "28gn3wd3jq8": "이 행사를 찾을 수 없습니다.",
+  "2go0ij3qt44": "제목 없음"
  },
  "embassy": {
   "0xloqerr5le": "소개",
@@ -1162,7 +1163,8 @@
   "090nns22ile": "코디네이터와 초대자만 초대할 수 있습니다.",
   "1hp7x9zdh46": "이 초대를 만든 사람만 회수할 수 있습니다.",
   "28p9tkq8eay": "코디네이터만 이 도시의 서비스를 켜거나 끌 수 있습니다.",
-  "16t3glo01jl": "대사관"
+  "16t3glo01jl": "대사관",
+  "2go0ij3qt44": "제목 없음"
  },
  "events": {
   "0xloqerr5le": "설명",
@@ -1549,7 +1551,8 @@
   "0y9fkz78w8h": "{n}초 후 코드가 바뀝니다",
   "00qtw65avhn": "행사",
   "1uon0fo1aib": "녹음",
-  "1r5gj174fjw": "발표자"
+  "1r5gj174fjw": "발표자",
+  "2go0ij3qt44": "제목 없음"
  },
  "files": {
   "15ujpl1z57y": "파일",
@@ -1739,7 +1742,6 @@
   "1zh85txr3yu": "2~32자: a~z, 0~9 및 -",
   "2fmfau6vryh": "이름 정하기",
   "07pkgbjawme": "이름",
-  "2dy3d6u89cg": "요즘 하는 일",
   "1g2ucaun7kc": "갤러리 탐색",
   "21ety3yqhji": "뒤로",
   "0e9dguqf746": "정원으로 돌아가기",
@@ -1788,7 +1790,9 @@
   "2gbxqvhjbmr": "텍스트가 너무 많습니다({kb}KB). 여러 페이지로 나눈 후 다시 게시하세요.",
   "1wqotida9mp": "사이트 이름에는 영문 소문자, 숫자, 하이픈만 사용할 수 있습니다.",
   "1j6l5yzzuvg": "링크",
-  "1hjwnic4oc9": "연락처"
+  "1hjwnic4oc9": "연락처",
+  "2go0ij3qt44": "제목 없음",
+  "0gnkrmlc2lz": "요즘 하는 일"
  },
  "hall": {
   "15c06sn9dgf": "시청",
@@ -2790,7 +2794,6 @@
   "1w8r2y4qb67": "계정을 입력하세요.",
   "1s1cicxmcmq": "복구 키 저장",
   "2dvgbufcajn": "복구 키가 이 기기에 저장되어 있지 않습니다. 이 기기에서 로그아웃하지 마세요.",
-  "1ydnu8dxopr": "복구 키가 일치하지 않습니다.",
   "1z57eyi5dfo": "닫기",
   "0oupwk6przu": "시스템",
   "1byqz2gmpay": "실행 중",
@@ -2891,7 +2894,8 @@
   "2ctqfp1bkgp": "이 도시의 주민만 의견을 쓸 수 있습니다.",
   "0zaw6hin50t": "생각",
   "1lh19z5camh": "라이브",
-  "2c0tgupul8k": "익명"
+  "2c0tgupul8k": "익명",
+  "2go0ij3qt44": "제목 없음"
  },
  "local": {
   "2bro2gt3w2u": "파일",
@@ -2911,7 +2915,6 @@
   "0f4zv3r88qa": "위치를 가져올 수 없습니다.",
   "0ccf49wqqvd": "근처",
   "0vo7j00njab": "보내는 중…",
-  "18sv3i2qthu": "파일",
   "27fsqzn54nu": "텍스트",
   "1u8fb2niukv": "복사",
   "1zsap8x3yrr": "저장",
@@ -2930,7 +2933,8 @@
   "0ymp1mogzqb": "이 네트워크에 다른 사람이 없습니다",
   "0f2v9rtmf85": "암호",
   "0mzci34r1hj": "받은 것",
-  "1clcw831oa4": "근처"
+  "1clcw831oa4": "근처",
+  "1tiareauifx": "파일"
  },
  "log": {
   "15faolw6ak5": "로그",
@@ -3230,7 +3234,6 @@
   "150a1mrpeei": "앱 추가",
   "2b4hh3takru": "실행할 수 없음",
   "1mn9hmx67y9": "확인 필요 {n}건",
-  "1ydnu8dxopr": "복구 키가 일치하지 않습니다.",
   "0mdoelpfzut": "동영상",
   "2468vz45cru": "공방으로 이동",
   "17bluba36qj": "이 앱은 설치되어 있지 않습니다.",
@@ -3326,7 +3329,6 @@
   "09965vishh7": "검증",
   "0fzc58zxwt8": "서명 검증됨",
   "16ny57j90to": "서명 미검증",
-  "2dy3d6u89cg": "요즘 하는 일",
   "1uov6t1yd9b": "정원",
   "05ab7qrp4nm": "이름 없음",
   "17jbwimfl39": "게시 취소됨",
@@ -3409,7 +3411,9 @@
   "13mpofcffie": "위챗",
   "1j6l5yzzuvg": "링크",
   "1uon0fo1aib": "레코더",
-  "1tifzxsbom2": "Polis"
+  "1tifzxsbom2": "Polis",
+  "2go0ij3qt44": "이름 없음",
+  "0gnkrmlc2lz": "요즘 하는 일"
  },
  "passport": {
   "2ds4bmg4v46": "{city} 비자",
@@ -3482,7 +3486,6 @@
   "04gl99tzers": "아카이브",
   "1xe7ipzhrbx": "표지로 설정",
   "1bsp33l94wj": "녹음",
-  "18sv3i2qthu": "파일",
   "1yo83x43a4t": "링크",
   "27fsqzn54nu": "글",
   "2aq9zn7sm9y": "표지 변경",
@@ -3542,7 +3545,8 @@
   "08pe2e3e11t": "상주 학자",
   "1na4ch2avlf": "다가오는 일정",
   "0978072cm89": "광장",
-  "1j6l5yzzuvg": "링크"
+  "1j6l5yzzuvg": "링크",
+  "1tiareauifx": "파일"
  },
  "podcast": {
   "2dn2vmx5ufj": "이메일 주소를 입력하세요(예: name@example.com).",
@@ -3947,7 +3951,8 @@
   "0ceitdnc0x4": "중지",
   "1yz3246fvts": "코디네이터와 큐레이터만 할 수 있습니다.",
   "016ivvumif8": "코디네이터만 Social Layer를 연결할 수 있습니다.",
-  "00ydhm4dzf9": "Social Layer 그룹 링크를 확인한 후 다시 입력하세요."
+  "00ydhm4dzf9": "Social Layer 그룹 링크를 확인한 후 다시 입력하세요.",
+  "2go0ij3qt44": "제목 없음"
  },
  "solaout": {
   "0mic1y574t7": "Social Layer 발신함",
@@ -4070,7 +4075,8 @@
   "2ga7rbqfesg": "예약을 찾을 수 없음",
   "0l4268bil6w": "본인의 예약만 취소할 수 있습니다.",
   "1z2w10nd5qd": "공간",
-  "1uon0fo1aib": "녹음"
+  "1uon0fo1aib": "녹음",
+  "0mgmsavyxys": "공간"
  },
  "pol-said": {
   "11b6121d6a6": "먼저 로그인하세요.",
@@ -5085,6 +5091,7 @@
   "1n906oaoop5": "세부 정보",
   "1mmakuy60hq": "내용",
   "1u8fb2niukv": "복사",
-  "29whjlb5lab": "포스트"
+  "29whjlb5lab": "포스트",
+  "197za315qq8": "보관함"
  }
 }

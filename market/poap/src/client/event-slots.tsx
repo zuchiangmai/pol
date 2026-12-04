@@ -91,7 +91,7 @@ function CodeClaim({ badge, claim, toast, t }: { readonly badge: EventBadge } & 
   return (
     <>
       <Button ref={opener} variant="primary" onClick={() => setOpen(true)}>
-        {t("Claim POAP")}
+        {t("POAP Claim")}
       </Button>
       <Sheet
         open={open}
@@ -134,7 +134,7 @@ function AttendeeClaim({ badge, claim, toast, t }: { readonly badge: EventBadge 
   };
   return (
     <Button variant="primary" disabled={busy} onClick={() => void send()}>
-      {t("Claim POAP")}
+      {t("POAP Claim")}
     </Button>
   );
 }

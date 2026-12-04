@@ -167,7 +167,7 @@ function Connect({ w, names, face, close, toast, t, target }: Common & { readonl
             return (
               <li key={c.id}>
                 <span>
-                  <b className={`vis-${c.kind}`}>{c.title || t("Untitled")}</b>{" "}
+                  <b className={`vis-${c.kind}`}>{c.title || t("No name")}</b>{" "}
                   <span className="ar-sheet-meta">{`${c.byName || names.of(c.by)} · ${t("{n, plural, one {# item} other {# items}}", { n: c.list.length })}`}</span>
                 </span>
                 <button type="button" className={on ? "ar-slink" : "ar-sbtn"} onClick={() => void put(c.id, !on)}>

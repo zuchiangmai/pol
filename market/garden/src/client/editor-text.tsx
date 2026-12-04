@@ -172,7 +172,7 @@ export function BlockView({
             <span style={{ display: "contents" }}>
               <PageIcon />
             </span>
-            <span>{D.pageOf(env.draft, p.pageId)?.title || t("Untitled")}</span>
+            <span>{D.pageOf(env.draft, p.pageId)?.title || t("No name")}</span>
           </a>
         )}
       </div>

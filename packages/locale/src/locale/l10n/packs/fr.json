@@ -59,9 +59,6 @@
   "1nkaemx86em": "Image",
   "2chbl03zhes": "Images",
   "2fyqzkt9z1e": "Images",
-  "18sv3i2qthu": "Fichier",
-  "0kgu31za6tt": "Fichiers",
-  "0cznl6tr6ws": "Fichiers",
   "09amv926oop": "Saisissez un lien valide, par exemple https://example.com.",
   "252zpd0ioa4": "Diapositives commentées",
   "05ab7qrp4nm": "Sans titre",
@@ -257,7 +254,9 @@
   "235w1sir1b9": "Ranger avec l’IA",
   "0o4qyalqzzh": "Enregistrements",
   "0g1lzh0lo7a": "Archives",
-  "1j6l5yzzuvg": "Liens"
+  "1j6l5yzzuvg": "Liens",
+  "2go0ij3qt44": "Sans titre",
+  "1tiareauifx": "Fichier"
  },
  "beam": {
   "0g6lw8imbol": "En main propre",
@@ -485,7 +484,8 @@
   "0yiotnm8qj2": "Supprimer {n, plural, one {# événement} other {# événements}} ?",
   "1n7brctieh6": "Il ne sera plus intégré automatiquement. Vous pouvez le restaurer depuis « Supprimés ».",
   "2ctb9gek2cc": "{n} à examiner",
-  "20rw1vit801": "Vous pouvez ajouter jusqu’à {n} lieux habituels."
+  "20rw1vit801": "Vous pouvez ajouter jusqu’à {n} lieux habituels.",
+  "2go0ij3qt44": "Sans titre"
  },
  "echo": {
   "1ehibwjsqvv": "Vidéo",
@@ -725,7 +725,8 @@
   "0aagwo33e2k": "Les événements privés, ouverts uniquement aux personnes disposant du lien, ne sont pas recherchés sur le web.",
   "1mano6xlxr7": "La recherche Écho n’est pas activée dans cette ville.",
   "29eaw86e41u": "L’IA n’est pas activée dans cette ville.",
-  "28gn3wd3jq8": "Impossible de trouver cet événement."
+  "28gn3wd3jq8": "Impossible de trouver cet événement.",
+  "2go0ij3qt44": "Sans titre"
  },
  "embassy": {
   "0xloqerr5le": "Description",
@@ -1162,7 +1163,8 @@
   "090nns22ile": "Seuls les coordinateurs et les invitants peuvent inviter.",
   "1hp7x9zdh46": "Seule la personne qui a créé cette invitation peut la révoquer.",
   "28p9tkq8eay": "Seuls les coordinateurs peuvent activer ou désactiver les services de cette ville.",
-  "16t3glo01jl": "Ambassade"
+  "16t3glo01jl": "Ambassade",
+  "2go0ij3qt44": "Sans titre"
  },
  "events": {
   "0xloqerr5le": "Description",
@@ -1549,7 +1551,8 @@
   "0y9fkz78w8h": "Nouveau code dans {n} s",
   "00qtw65avhn": "Événements",
   "1uon0fo1aib": "Enregistrer",
-  "1r5gj174fjw": "Intervenant"
+  "1r5gj174fjw": "Intervenant",
+  "2go0ij3qt44": "Sans titre"
  },
  "files": {
   "15ujpl1z57y": "Fichiers",
@@ -1739,7 +1742,6 @@
   "1zh85txr3yu": "2–32 caractères : a–z, 0–9 et -",
   "2fmfau6vryh": "Choisissez un nom",
   "07pkgbjawme": "Nom",
-  "2dy3d6u89cg": "Projets en cours",
   "1g2ucaun7kc": "Navigation de la galerie",
   "21ety3yqhji": "Retour",
   "0e9dguqf746": "Retour au jardin",
@@ -1788,7 +1790,9 @@
   "2gbxqvhjbmr": "Trop de texte ({kb} Ko). Répartissez-le sur plusieurs pages et publiez à nouveau.",
   "1wqotida9mp": "Les noms de site ne peuvent contenir que des lettres minuscules, des chiffres et des traits d’union.",
   "1j6l5yzzuvg": "Lien",
-  "1hjwnic4oc9": "Contact"
+  "1hjwnic4oc9": "Contact",
+  "2go0ij3qt44": "Sans titre",
+  "0gnkrmlc2lz": "Projets en cours"
  },
  "hall": {
   "15c06sn9dgf": "Mairie",
@@ -2790,7 +2794,6 @@
   "1w8r2y4qb67": "Saisissez le compte.",
   "1s1cicxmcmq": "Enregistrer la clé de secours",
   "2dvgbufcajn": "La clé de secours n’est pas enregistrée sur cet appareil. Ne vous déconnectez pas de cet appareil.",
-  "1ydnu8dxopr": "La clé de secours ne correspond pas.",
   "1z57eyi5dfo": "Fermer",
   "0oupwk6przu": "Système",
   "1byqz2gmpay": "En marche",
@@ -2891,7 +2894,8 @@
   "2ctqfp1bkgp": "Seuls les résidents de cette ville peuvent écrire des idées.",
   "0zaw6hin50t": "Idées",
   "1lh19z5camh": "Live",
-  "2c0tgupul8k": "Anonyme"
+  "2c0tgupul8k": "Anonyme",
+  "2go0ij3qt44": "Sans titre"
  },
  "local": {
   "2bro2gt3w2u": "Fichier",
@@ -2911,7 +2915,6 @@
   "0f4zv3r88qa": "Impossible d’obtenir votre position.",
   "0ccf49wqqvd": "À proximité",
   "0vo7j00njab": "Envoi…",
-  "18sv3i2qthu": "Fichier",
   "27fsqzn54nu": "Texte",
   "1u8fb2niukv": "Copier",
   "1zsap8x3yrr": "Enregistrer",
@@ -2930,7 +2933,8 @@
   "0ymp1mogzqb": "Personne d’autre sur ce réseau pour l’instant",
   "0f2v9rtmf85": "Code",
   "0mzci34r1hj": "Reçu",
-  "1clcw831oa4": "À proximité"
+  "1clcw831oa4": "À proximité",
+  "1tiareauifx": "Fichier"
  },
  "log": {
   "15faolw6ak5": "Journal",
@@ -3230,7 +3234,6 @@
   "150a1mrpeei": "Ajouter des apps",
   "2b4hh3takru": "Échec de l’exécution",
   "1mn9hmx67y9": "{n, plural, one {# élément à traiter} other {# éléments à traiter}}",
-  "1ydnu8dxopr": "La clé de secours ne correspond pas.",
   "0mdoelpfzut": "Vidéo",
   "2468vz45cru": "Aller à l’Atelier",
   "17bluba36qj": "Cette app n’est pas installée.",
@@ -3326,7 +3329,6 @@
   "09965vishh7": "Vérifier",
   "0fzc58zxwt8": "Signature vérifiée",
   "16ny57j90to": "Signature non vérifiée",
-  "2dy3d6u89cg": "En ce moment",
   "1uov6t1yd9b": "Jardin",
   "05ab7qrp4nm": "Sans nom",
   "17jbwimfl39": "Publication annulée",
@@ -3409,7 +3411,9 @@
   "13mpofcffie": "WeChat",
   "1j6l5yzzuvg": "Lien",
   "1uon0fo1aib": "Enregistreur",
-  "1tifzxsbom2": "Polis"
+  "1tifzxsbom2": "Polis",
+  "2go0ij3qt44": "Sans nom",
+  "0gnkrmlc2lz": "En ce moment"
  },
  "passport": {
   "2ds4bmg4v46": "Visa pour {city}",
@@ -3482,7 +3486,6 @@
   "04gl99tzers": "Archives",
   "1xe7ipzhrbx": "Définir comme couverture",
   "1bsp33l94wj": "Enregistrements",
-  "18sv3i2qthu": "Fichier",
   "1yo83x43a4t": "Lien",
   "27fsqzn54nu": "Textes",
   "2aq9zn7sm9y": "Changer la couverture",
@@ -3542,7 +3545,8 @@
   "08pe2e3e11t": "Chercheurs résidents",
   "1na4ch2avlf": "À venir",
   "0978072cm89": "Place",
-  "1j6l5yzzuvg": "Lien"
+  "1j6l5yzzuvg": "Lien",
+  "1tiareauifx": "Fichier"
  },
  "podcast": {
   "2dn2vmx5ufj": "Saisissez une adresse e-mail, comme name@example.com.",
@@ -3947,7 +3951,8 @@
   "0ceitdnc0x4": "Arrêter",
   "1yz3246fvts": "Seuls les coordinateurs et curateurs peuvent faire ceci.",
   "016ivvumif8": "Seuls les coordinateurs peuvent connecter Social Layer.",
-  "00ydhm4dzf9": "Vérifiez le lien du groupe Social Layer et saisissez-le à nouveau."
+  "00ydhm4dzf9": "Vérifiez le lien du groupe Social Layer et saisissez-le à nouveau.",
+  "2go0ij3qt44": "Sans titre"
  },
  "solaout": {
   "0mic1y574t7": "Boîte d’envoi Social Layer",
@@ -4070,7 +4075,8 @@
   "2ga7rbqfesg": "Réservation introuvable",
   "0l4268bil6w": "Vous ne pouvez annuler que vos propres réservations.",
   "1z2w10nd5qd": "Espaces",
-  "1uon0fo1aib": "Enregistrement"
+  "1uon0fo1aib": "Enregistrement",
+  "0mgmsavyxys": "Espaces"
  },
  "pol-said": {
   "11b6121d6a6": "Connectez-vous d’abord.",
@@ -5085,6 +5091,7 @@
   "1n906oaoop5": "Détails",
   "1mmakuy60hq": "Contenu",
   "1u8fb2niukv": "Copier",
-  "29whjlb5lab": "Publications"
+  "29whjlb5lab": "Publications",
+  "197za315qq8": "Coffre-fort"
  }
 }

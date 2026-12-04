@@ -49,7 +49,7 @@ export function GardenPage(props: GardenProps): ReactNode {
 
   useEffect(() => {
     void face.templateWords({
-      doing: t("Working On", { $ctx: "Profile card: what this person has been working on lately" }),
+      doing: t("Working on", { $ctx: "Profile card: what this person has been working on lately" }),
       about: t("About", { $note: "title of the second page in a new site" }),
     });
   }, [face.templateWords, t]);

@@ -432,8 +432,8 @@ export function logText(t: T, names: Names, e: LogEntry): string {
         : t("had {who} step down as inviter", { who, $ctx: "City log: the signing coordinator removed this person as inviter" });
     case "polis/review":
       return e.on
-        ? t("approved “{title}”", { title: e.title || t("Untitled") })
-        : t("Rejected “{title}”", { title: e.title || t("Untitled") });
+        ? t("approved “{title}”", { title: e.title || t("No name") })
+        : t("Rejected “{title}”", { title: e.title || t("No name") });
     default:
       return e.type;
   }

@@ -216,12 +216,12 @@ function Events({
                 <div className="sl-ev">
                   {closed ? (
                     <span className="sl-ev-t">
-                      <b dir="auto">{e.title || t("Untitled")}</b>
+                      <b dir="auto">{e.title || t("No name")}</b>
                       <span>{whenOf(e)}</span>
                     </span>
                   ) : (
                     <label className="sl-ev-t" htmlFor={`sl-ev-${e.id}`}>
-                      <b dir="auto">{e.title || t("Untitled")}</b>
+                      <b dir="auto">{e.title || t("No name")}</b>
                       <span>{whenOf(e)}</span>
                     </label>
                   )}
