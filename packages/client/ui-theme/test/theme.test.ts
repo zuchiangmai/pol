@@ -86,7 +86,7 @@ test("the icons and the pictures are in the page while the row is loaded, and th
   expect(document.body.children).toHaveLength(1);
 });
 
-const offered = (id: string, order: number) => ({ id, order, title: () => id });
+const offered = (id: string, order: number) => ({ id, order, title: () => id, about: () => `${id} about` });
 
 test("the first theme offered by order is in use until one is picked, and a pick is kept on this device", async () => {
   systemScheme(false);

@@ -1,7 +1,6 @@
 import type { Coverage, DomainCoverage } from "@pol/locale/languages";
 import { domain } from "@pol/locale/words";
 import type { MainProps, RenderSlotOf, Source } from "@pol/ui";
-import type { Sketch } from "@pol/ui-theme";
 import { type Hall, type HallModel, type HallSigned, NO_POD, NOT_CLOSED, NOT_RESIDENT_SYNC, OFFLINE, SWITCH_SYNC_FIRST } from "../model.ts";
 
 const tPol = domain("pol-hall");
@@ -62,7 +61,7 @@ export interface Dump {
 interface ThemeRow {
   readonly id: string;
   readonly title: string;
-  readonly sketch?: Sketch;
+  readonly about: string;
 }
 
 /** The themes this device's page is offered and the one in use; none where no row offers themes. */

@@ -26,19 +26,10 @@ export interface Theme {
   readonly id: string;
   /** Where it stands among the themes offered: lower first. The first offered is the one in use until one is picked. */
   readonly order: number;
-  /** What it is called, in the person's words now: a word or two, which `sketch` shows rather than explains. */
+  /** What it is called, in the person's words now. */
   readonly title: () => string;
-  /** What its home looks like, drawn as boxes: one sketch for a phone's screen, one for a computer's. */
-  readonly sketch?: Sketch;
-}
-
-/** A box of a sketch, in its screen's units: where it stands and how large; with `cols` and `rows`, that many app icons. */
-export type SketchBox = readonly [x: number, y: number, width: number, height: number, cols?: number, rows?: number];
-
-/** A home drawn as boxes on a phone's screen, 30 wide by 52 high, and on a computer's, 64 wide by 40 high. */
-export interface Sketch {
-  readonly phone: readonly SketchBox[];
-  readonly computer: readonly SketchBox[];
+  /** What it is like, in one sentence of the person's words now. */
+  readonly about: () => string;
 }
 
 export interface ThemeService {
@@ -68,7 +59,7 @@ declare module "cordis" {
 export const name = "ui-theme";
 export const inject: string[] = [];
 export const about = {
-  title: "Theme",
+  title: "Appearance",
   summary: "Light and dark, themes, icons, and illustrations",
   version: VERSION,
 };

@@ -49,7 +49,7 @@ type Section = readonly [key: string, name: string, colour: string];
 const before = (t: T, words: Words): readonly Section[] => [
   ["cities", words.os("Cities"), "#3E7B3B"],
   ["lang", t("Language"), "#7B4FA3"],
-  ["theme", t("Theme"), "#1F6F6B"],
+  ["theme", t("Appearance"), "#1F6F6B"],
   ["data", t("Data"), "#2E6FA6"],
 ];
 const after = (t: T): readonly Section[] => [["apps", t("Apps"), "#C8643C"]];

@@ -54,8 +54,8 @@ const LANGUAGES: Languages = {
 
 const THEMES: Themes = {
   list: [
-    { id: "pol.pages", title: "卡片", sketch: { phone: [[3, 6, 24, 11]], computer: [[14, 31, 36, 5, 8, 1]] } },
-    { id: "pol.classic", title: "经典" },
+    { id: "pol.pages", title: "分页", about: "应用和卡片放在几页上" },
+    { id: "pol.classic", title: "经典", about: "所有应用在一屏" },
   ],
   chosen: "pol.pages",
 };
@@ -163,7 +163,7 @@ const button = (box: Element, text: string): HTMLButtonElement => {
   return found;
 };
 
-test("the side has the name card, then 城, 语言, 主题, 数据 and 应用 with what is in each; 身份 and 服务 come in through hall.section", async () => {
+test("the side has the name card, then 城, 语言, 外观, 数据 and 应用 with what is in each; 身份 and 服务 come in through hall.section", async () => {
   const { box, places } = await draw("");
   expect(box.querySelector(".hl-me")?.getAttribute("href")).toBe("/settings/hall/me");
   expect(box.querySelector(".hl-me b")?.textContent).toBe(data.ME_NAME);
@@ -455,17 +455,12 @@ test("Sync picker in 数据 lists only open resident cities, switches Sync, and 
   expect(nomadCities.box.querySelector(".hl-cities-empty")?.textContent).toBe("当前不属于任何城邦。");
 });
 
-test("主题 shows each theme the page is offered as a sketch of its home and its name, and picking one asks for it", async () => {
+test("外观 lists the themes the page is offered with what each is like, and picking one asks for it", async () => {
   const { box, calls } = await draw("theme");
   const rows = [...box.querySelectorAll<HTMLButtonElement>(".hl-themes button")];
-  expect(rows.map((row) => row.querySelector("b")?.textContent)).toEqual(["卡片", "经典"]);
+  expect(rows.map((row) => row.querySelector("b")?.textContent)).toEqual(["分页", "经典"]);
   expect(rows.map((row) => row.getAttribute("aria-pressed"))).toEqual(["true", "false"]);
-  expect(rows.map((row) => row.querySelector(".hl-pick svg") !== null)).toEqual([true, false]);
-  expect(rows[0]?.querySelectorAll(".hl-sketch.phone rect:not(.screen)")).toHaveLength(1);
-  expect(rows[0]?.querySelectorAll(".hl-sketch.computer rect:not(.screen)")).toHaveLength(8);
-  expect(rows[1]?.querySelectorAll(".hl-sketch rect:not(.screen)")).toHaveLength(0);
-  expect(rows[1]?.querySelector(".meta")).toBeNull();
-  expect(box.querySelector(".hl-note")?.textContent).toBe("只在这台设备上生效。");
+  expect(rows[1]?.querySelector(".meta")?.textContent).toBe("所有应用在一屏");
   await act(async () => rows[1]?.click());
   expect(calls).toContain("theme pol.classic");
 });

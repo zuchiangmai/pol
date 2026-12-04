@@ -745,70 +745,37 @@ ul.hl-rows.hl-app-danger {
   margin: 12px 0;
 }
 
-ul.hl-rows.hl-themes {
-  display: flex;
-  justify-content: space-around;
-  padding: 20px 12px;
-}
-ul.hl-rows.hl-themes li {
-  border: 0;
-  padding: 0;
+ul.hl-rows.hl-themes li + li {
+  border-top: 1px solid var(--ui-line);
 }
 .hl-theme {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 8px;
-  padding: 4px;
+  gap: 12px;
+  width: 100%;
+  min-height: 64px;
+  padding: 12px 0;
   border: 0;
   background: transparent;
   color: var(--ui-ink);
   font: inherit;
+  text-align: start;
   cursor: pointer;
 }
-.hl-sketch {
-  height: 104px;
+.hl-theme .grow {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
-.hl-sketch rect {
-  fill: var(--ui-line);
+.hl-theme .meta {
+  font-size: 13px;
+  color: var(--ui-muted);
 }
-.hl-sketch .screen {
-  fill: var(--ui-soft);
-  stroke: var(--ui-muted);
-  stroke-opacity: 0.4;
-}
-.hl-theme[aria-pressed="true"] .screen {
-  stroke: var(--ui-accent);
-  stroke-opacity: 1;
-  stroke-width: 1.5;
-}
-.hl-sketch.computer {
-  display: none;
-}
-@media (min-width: 761px) {
-  .hl-sketch.phone {
-    display: none;
-  }
-  .hl-sketch.computer {
-    display: block;
-  }
-}
-.hl-pick {
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  border: 1.5px solid var(--ui-muted);
-  border-radius: 50%;
-}
-.hl-theme[aria-pressed="true"] .hl-pick {
-  border-color: var(--ui-accent);
-  background: var(--ui-accent);
-  color: var(--ui-on-accent);
-}
-.hl-pick svg {
-  width: 14px;
-  height: 14px;
+.hl-theme svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--ui-accent);
 }
 .hl-theme:focus-visible {
   outline: 2px solid var(--ui-focus);

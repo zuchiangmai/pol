@@ -119,23 +119,11 @@ export function apply(ctx: Context): void {
       ctx.theme.offer({
         id: THEMES.pages,
         order: 0,
-        title: () => tShell("Cards"),
-        sketch: {
-          phone: [
-            [3, 6, 24, 11],
-            [3, 19, 11, 11],
-            [16, 19, 11, 11],
-            [3, 32, 24, 12, 4, 2],
-            [13, 47, 4, 1.5],
-          ],
-          computer: [
-            [8, 5, 23, 15],
-            [33, 5, 23, 7],
-            [33, 13, 23, 7, 2, 1],
-            [29, 23, 6, 1.5],
-            [14, 31, 36, 5, 8, 1],
-          ],
-        },
+        title: () => tShell("Pages and cards"),
+        about: () =>
+          tShell(
+            "Apps and cards on pages: on a phone they share each page; on a computer the cards have pages of their own and the apps wait in a Dock.",
+          ),
       }),
     "ui-desk.theme-pages",
   );
@@ -145,7 +133,7 @@ export function apply(ctx: Context): void {
         id: THEMES.classic,
         order: 10,
         title: () => tShell("Classic"),
-        sketch: { phone: [[3, 6, 24, 36, 4, 6]], computer: [[6, 5, 52, 30, 9, 5]] },
+        about: () => tShell("Every app on one screen, as pol first drew it."),
       }),
     "ui-desk.theme-classic",
   );
