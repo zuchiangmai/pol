@@ -11,6 +11,7 @@ export const types = declareTypes([
   { type: "ev/review", word: "Events", reach: "public", growth: "state", sign: "office", key: "the event's ref" },
   { type: "ev/places", word: "Events", reach: "public", growth: "state", sign: "office" },
   { type: "ev/trash", word: "Events", reach: "public", growth: "state", sign: "office", key: "the event's ref" },
+  { type: "ev/season", word: "Events", reach: "public", growth: "state", sign: "host", key: "the event's ref" },
   { type: "ev/capability", word: "Events", reach: "public", growth: "state", sign: "host", key: "the event's ref, then the capability" },
   { type: "ev/ticket", word: "Events", reach: "device", growth: "event" },
   { type: "events/pref", word: "Events", reach: "device", growth: "state" },

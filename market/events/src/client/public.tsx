@@ -13,6 +13,7 @@ import { cityOf, coverOf, evSlug, handleOf, isAccountHost, type Kit, type T } fr
 import { ics, phase, SCOPES, unheld } from "./lib/ev.ts";
 import { StatusBadge } from "./manage/ui.tsx";
 import { Agenda, Box, FaceIcon, faceKey, faceName, facesOf, kickerOf, Mark, Poster, reviewOf, Unheld, WhenWhere } from "./parts.tsx";
+import { SeasonLink } from "./season.tsx";
 
 export function PublicPage(props: PageProps): ReactNode {
   const { k, e, m, now, run, owner, view } = props;
@@ -73,6 +74,7 @@ export function PublicPage(props: PageProps): ReactNode {
         {e.title || t("No name")}
       </h2>
       <WhenWhere k={k} e={e} />
+      <SeasonLink k={k} e={e} />
       {nh ? <Unheld t={t} /> : null}
       <ActionCard
         t={t}

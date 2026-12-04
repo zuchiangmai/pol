@@ -12,6 +12,7 @@ import { Manage } from "./manage/index.tsx";
 import { NewPage } from "./new.tsx";
 import { Missing, type Run } from "./parts.tsx";
 import { PublicPage } from "./public.tsx";
+import { SeasonPage } from "./season.tsx";
 import { TicketSheet } from "./ticket.tsx";
 
 export interface PageProps {
@@ -75,6 +76,8 @@ export function EventPage({ k, sub, run }: { readonly k: Kit; readonly sub: stri
     : seen;
   let body: ReactNode;
   if (page === "feedback") body = <FeedbackPage {...seen} />;
+  else if (e.kind === "season")
+    body = page === "edit" && host && k.closed === undefined ? <EditPage {...props} /> : <SeasonPage {...props} />;
   else if (k.closed !== undefined) body = <PublicPage {...seen} />;
   else if (page === "manage" && host) body = <Manage {...props} tab={tab} part={part} />;
   else if (page === "edit" && host) body = <EditPage {...props} />;

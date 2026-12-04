@@ -127,6 +127,7 @@ export async function draw(sub: string, s: Setting): Promise<Drawn> {
     edit: wrote("edit", never),
     state: wrote("state", never),
     setHosts: wrote("setHosts", never),
+    pickSeason: wrote("pickSeason", never),
     hostNow: wrote("hostNow", async () => false),
     join: wrote("join", never),
     leave: wrote("leave", never),

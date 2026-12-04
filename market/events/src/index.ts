@@ -54,6 +54,7 @@ export const grants: Grants = {
       "ev/checkin",
       "ev/review",
       "ev/capability",
+      "ev/season",
       "ev/ticket",
       "form/entry",
     ],

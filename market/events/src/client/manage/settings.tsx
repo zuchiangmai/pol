@@ -15,6 +15,7 @@ import { errorText, evSlug, type Kit } from "../kit.ts";
 import { clock, dayLabel, over, wall } from "../lib/ev.ts";
 import { Options, type Opts } from "../options.tsx";
 import type { Run } from "../parts.tsx";
+import { SeasonPick } from "../season.tsx";
 import { manageHome, Panel, Row } from "./ui.tsx";
 
 const WAIT = 800;
@@ -50,6 +51,7 @@ export function Settings(props: PageProps): ReactNode {
           onClick={() => k.open({ kind: "people", e, key: "crew" })}
         />
       </Panel>
+      <SeasonPick {...props} />
       <Panel>
         <CopyEvent {...props} />
       </Panel>

@@ -50,6 +50,7 @@ import {
   tone,
   Unheld,
 } from "./parts.tsx";
+import { SeasonStrip } from "./season.tsx";
 
 interface HomeProps {
   readonly k: Kit;
@@ -431,6 +432,7 @@ function Calendar(props: ListProps): ReactNode {
           <p className="ev-calh-z">{t("Times shown in {zone}", { zone: offsetText(ianaOf(zone), now) })}</p>
         )}
       </header>
+      {finding || past ? null : <SeasonStrip k={k} />}
       <Find t={t} q={q} setQ={setQ} />
       <div className="ev-bar">
         {finding ? <span /> : <When t={t} past={past} set={(key) => setPast(key === "past")} />}

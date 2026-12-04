@@ -113,6 +113,8 @@ const EventBody = s.object({
   srcHosts: s.optional(s.array(SourceHost, 8)),
   image: s.optional(s.string(2000)),
   stateFrom: s.optional(s.string(40)),
+  kind: s.optional(s.oneOf("season")),
+  season: s.optional(s.string(600)),
 });
 export type EventBody = Infer<typeof EventBody>;
 
@@ -161,6 +163,11 @@ const TrashBody = s.object({ on: s.boolean(), series: s.optional(s.boolean()) })
 export type TrashBody = Infer<typeof TrashBody>;
 export const Trash = record("ev/trash", TrashBody);
 export const VisitorPolicy = record("ev/places", s.object({ allowVisitors: s.boolean() }));
+
+const SeasonPickBody = s.object({ season: s.string(600), on: s.boolean() });
+/** An event put into a Season (`on`) or taken out of it, keyed by the event's ref. */
+export type SeasonPickBody = Infer<typeof SeasonPickBody>;
+export const SeasonPicks = record("ev/season", SeasonPickBody);
 
 /** How far a write has got: kept on this device only, waiting to reach the city, kept by the city, or refused. */
 export type SyncState = "local" | "pending" | "synced" | "failed";
@@ -747,7 +754,7 @@ export function calendar(
       if (archived && event.listed !== true) return undefined;
       const turns = hostsOf(event, hostsBy.get(id) ?? NONE, mayReview, linked, city.did);
       const { body } = archived ? { body: event.body } : bodyOf(event, editsBy.get(id) ?? NONE, turns, city);
-      if (body.state === "removed") return undefined;
+      if (body.state === "removed" || body.kind === "season") return undefined;
       const binned = bin.get(id);
       if (binned && !more.keepBinned) return undefined;
       const review = archived

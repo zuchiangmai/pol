@@ -32,6 +32,8 @@ import {
   type RealRecord,
   Reviews,
   retractPath,
+  type SeasonPickBody,
+  SeasonPicks,
   Seen,
   type SeenBody,
   type SelfCheckinBody,
@@ -90,7 +92,8 @@ type EventsEntry =
   | { readonly tag: "spaceItem"; readonly item: Item<SpaceItemBody> }
   | { readonly tag: "spaceHold"; readonly item: Item<SpaceHoldBody> }
   | { readonly tag: "spaceReview"; readonly item: Item<SpaceReviewBody> }
-  | { readonly tag: "capability"; readonly item: Item<EventCapabilityBody> };
+  | { readonly tag: "capability"; readonly item: Item<EventCapabilityBody> }
+  | { readonly tag: "season"; readonly item: Item<SeasonPickBody> };
 
 function isRelevant(type: string): boolean {
   return type.startsWith("ev/") || type.startsWith("space/") || type === "sola/auto" || type === SourceAccounts.type || type === LINK_TYPE;
@@ -188,6 +191,10 @@ function decodeEventsRecord(record: HeldRecord, city: string): EventsEntry | und
       const item = EventCapabilities.parse(record);
       return item ? { tag: "capability", item } : undefined;
     }
+    case SeasonPicks.type: {
+      const item = SeasonPicks.parse(record);
+      return item ? { tag: "season", item } : undefined;
+    }
     default:
       return undefined;
   }
@@ -234,6 +241,7 @@ export function eventsUnit(city: string): Unit<Paths<EventsEntry>, EventsSlice> 
       const spaceHolds: Item<SpaceHoldBody>[] = [];
       const spaceReviews: Item<SpaceReviewBody>[] = [];
       const capabilities: Item<EventCapabilityBody>[] = [];
+      const picks: Item<SeasonPickBody>[] = [];
 
       for (const { value } of sorted) {
         switch (value.tag) {
@@ -291,6 +299,9 @@ export function eventsUnit(city: string): Unit<Paths<EventsEntry>, EventsSlice> 
           case "capability":
             capabilities.push(value.item);
             break;
+          case "season":
+            picks.push(value.item);
+            break;
         }
       }
 
@@ -340,6 +351,7 @@ export function eventsUnit(city: string): Unit<Paths<EventsEntry>, EventsSlice> 
             ...(verifiedHostSince ? { verifiedHostSince } : {}),
             was: (at) => v02.was(at),
             capabilities,
+            picks,
             ...(proofs === undefined ? {} : { proofs }),
           }),
         spaces: (view, verifiedHostSince) =>
