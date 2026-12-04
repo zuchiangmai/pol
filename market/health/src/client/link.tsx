@@ -10,7 +10,7 @@ const t = domain("health");
 const failText = (code: Fail["code"]): string => {
   switch (code) {
     case "network":
-      return t("Can’t reach the service desk.");
+      return t("Can’t reach the service desk. Check your network and try again.");
     case "expired":
       return t("Timed out. Start again.");
     case "busy":

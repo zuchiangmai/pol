@@ -80,7 +80,7 @@ export function OcrCard({ deps, item, known, done }: { deps: Deps; item: ReviewI
       });
       done();
     } catch (e) {
-      deps.shell.toast(rejectedText(e) ?? t("Couldn’t save."), true);
+      deps.shell.toast(rejectedText(e) ?? t("Couldn’t save. Try again, and reload the page if it keeps failing."), true);
       setBusy(false);
     }
   };

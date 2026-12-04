@@ -383,9 +383,18 @@ test("the wide screen's side panel: the pages, 报告 only once there is one, �
   expect(none.querySelector(".h-side-t")?.textContent).toBe("PhysiMind");
   expect(none.querySelector("[data-home]")).not.toBeNull();
   expect(none.textContent).not.toContain("报告");
-  expect(labels(none)).toEqual(["看板", "AI", "更多", "局域网同步", "连接其他设备", "身份码"]);
+  expect(labels(none)).toEqual(["看板", "健康助理", "更多", "局域网同步", "连接其他设备", "身份码"]);
   const both = mount(<SideNav here="fd" go={(p) => went.push(p)} reports={{ seca: true, fd: true }} />);
-  expect(labels(both)).toEqual(["看板", "AI", "更多", "身体成分报告", "VALD ForceDecks 测试记录", "局域网同步", "连接其他设备", "身份码"]);
+  expect(labels(both)).toEqual([
+    "看板",
+    "健康助理",
+    "更多",
+    "身体成分报告",
+    "VALD ForceDecks 测试记录",
+    "局域网同步",
+    "连接其他设备",
+    "身份码",
+  ]);
   expect(both.querySelector('[aria-current="page"]')?.textContent).toBe("VALD ForceDecks 测试记录");
   for (const b of both.querySelectorAll<HTMLButtonElement>(".h-side-i")) act(() => b.click());
   expect(went).toEqual(["health", "health/chat", "health/more", "health/seca", "health/fd", "health/sync", "health/link", "health/id"]);

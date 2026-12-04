@@ -703,7 +703,7 @@ function SessionList({ deps, db, go }: { deps: Deps; db: boolean; go: (sid: stri
               load();
             })
             .catch(() => {
-              deps.shell.toast(t("Couldn’t delete."), true);
+              deps.shell.toast(t("Couldn’t delete. Try again, and reload the page if it keeps failing."), true);
               load();
             });
         }}
@@ -913,7 +913,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     try {
       await deps.db.rpc.chatAdd({ session_uid: session, uid: user.uid, role: "user", blocks: JSON.stringify(user.blocks) });
     } catch {
-      deps.shell.toast(t("Couldn’t save."), true);
+      deps.shell.toast(t("Couldn’t save. Try again, and reload the page if it keeps failing."), true);
       return null;
     }
     const before = msgs;
@@ -1188,7 +1188,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
         },
       ]);
     } catch {
-      deps.shell.toast(t("Couldn’t save."), true);
+      deps.shell.toast(t("Couldn’t save. Try again, and reload the page if it keeps failing."), true);
     }
   };
   const leadOf = (blocks: readonly Block[]): ReactNode => {

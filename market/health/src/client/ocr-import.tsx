@@ -30,7 +30,7 @@ export const failText = (code: Failure, ai?: AiFailCode): string => {
     case "unconfigured":
       return t("Reading reports needs private AI set up first");
     case "save":
-      return t("Couldn’t save.");
+      return t("Couldn’t save. Try again, and reload the page if it keeps failing.");
     case "ai_failed":
       return t("AI reading didn't finish; the report was not saved");
     default:

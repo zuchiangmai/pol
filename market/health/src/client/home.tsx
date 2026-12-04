@@ -315,7 +315,7 @@ export function Home(p: HomeProps) {
           tone="info"
           action={
             <Button variant="ghost" onClick={p.onDismissFirst}>
-              {t("OK")}
+              {t("Got it")}
             </Button>
           }
         >
@@ -638,8 +638,8 @@ export function DbNotice({
       {view === "away" ? <Away /> : null}
       {view === "nostore" ? (
         <Notice
-          title={t("This browser can’t store data on this device.")}
-          body={t("Private browsing and some browsers aren’t supported, so Health is turned off.")}
+          title={t("This window can’t keep health data.")}
+          body={t("Private windows can’t keep data on this device. Open PhysiMind in a regular window.")}
         />
       ) : null}
       {view === "broken" ? (

@@ -65,7 +65,7 @@ function BackupRow({ deps, changed, dbReady = true }: { deps: Deps; changed: () 
       close();
       setMsg({ bad: false, text: t("Exported. Keep the file and password safe.") });
     } catch {
-      setMsg({ bad: true, text: t("Couldn’t export.") });
+      setMsg({ bad: true, text: t("Couldn’t export the backup. Try again, and reload the page if it keeps failing.") });
     }
     setBusy(false);
   };
@@ -105,7 +105,7 @@ function BackupRow({ deps, changed, dbReady = true }: { deps: Deps; changed: () 
       text:
         r.code === "busy"
           ? t("PhysiMind is still in use in another tab. Close the other tabs and try again.")
-          : t("Couldn’t clear the data."),
+          : t("Couldn’t clear the data. Reload the page and try again."),
     });
     void deps.db.open();
   };

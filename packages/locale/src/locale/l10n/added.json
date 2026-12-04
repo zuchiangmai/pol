@@ -4619,6 +4619,36 @@
     },
     {
       "s": "Didn’t pass"
+    },
+    {
+      "s": "Couldn’t save. Try again, and reload the page if it keeps failing."
+    },
+    {
+      "s": "Couldn’t delete. Try again, and reload the page if it keeps failing."
+    },
+    {
+      "s": "Couldn’t export the backup. Try again, and reload the page if it keeps failing."
+    },
+    {
+      "s": "Couldn’t clear the data. Reload the page and try again."
+    },
+    {
+      "s": "Can’t reach the service desk. Check your network and try again."
+    },
+    {
+      "s": "This code isn’t valid. Scan it again or try another code."
+    },
+    {
+      "s": "This window can’t keep health data."
+    },
+    {
+      "s": "Private windows can’t keep data on this device. Open PhysiMind in a regular window."
+    },
+    {
+      "s": "Got it"
+    },
+    {
+      "s": "Use this code"
     }
   ],
   "hall": [

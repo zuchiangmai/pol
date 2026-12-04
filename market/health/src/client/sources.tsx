@@ -209,7 +209,7 @@ export function SourcePage({
       changed();
       load();
     } catch {
-      setErr(t("Couldn’t delete."));
+      setErr(t("Couldn’t delete. Try again, and reload the page if it keeps failing."));
     } finally {
       setBusy(false);
       setAsk(null);
@@ -225,7 +225,7 @@ export function SourcePage({
       changed();
       back();
     } catch {
-      deps.shell.toast(t("Couldn’t delete."), true);
+      deps.shell.toast(t("Couldn’t delete. Try again, and reload the page if it keeps failing."), true);
       load();
     } finally {
       setBusy(false);
