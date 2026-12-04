@@ -10,7 +10,7 @@ export interface BulletinCardFace {
   readonly hooks: { readonly board: Source<Board> };
 }
 
-type Props = EntryProps<"desk.card", BulletinCardFace, never, "bulletin">;
+type Props = EntryProps<"desk.widget", BulletinCardFace, never, "bulletin">;
 
 const CARD_NOTICES = 3;
 

@@ -17,10 +17,23 @@ import {
 import { cityInPath } from "@pol/contract/places";
 import type {} from "@pol/device";
 import { type Context, Service } from "cordis";
-import { type Arranged, arrangedOf, type Choice, inOrder, keepOrder, later, laterArranged, mergeChoices } from "./choices.ts";
+import {
+  type Arranged,
+  arrangedOf,
+  type Choice,
+  type HomeLayout,
+  type HomePage,
+  inOrder,
+  keepOrder,
+  later,
+  laterArranged,
+  mergeChoices,
+} from "./choices.ts";
 import { VERSION } from "./version.ts";
 
-export { type Arranged, arrangedOf, type Choice, inOrder, keepOrder, later, laterArranged, mergeChoices };
+export { type Arranged, arrangedOf, type Choice, type HomeLayout, type HomePage, inOrder, keepOrder, later, laterArranged, mergeChoices };
+
+const homeIn = (arranged: Arranged | undefined): { readonly home?: HomeLayout } => (arranged?.home ? { home: arranged.home } : {});
 
 declare module "cordis" {
   interface Context {
@@ -673,7 +686,7 @@ export class AppsService extends Service {
       was?.order ?? [],
       (id) => this.roster.chosen[id]?.on === false,
     );
-    this.roster.arranged = { at: Math.max(at, (was?.at ?? 0) + 1), order };
+    this.roster.arranged = { at: Math.max(at, (was?.at ?? 0) + 1), order, ...homeIn(was) };
   }
 
   private arranged(apps: readonly Installed[]): Installed[] {
@@ -701,6 +714,22 @@ export class AppsService extends Service {
         this.roster.arranged?.order ?? [],
         (id) => this.roster.chosen[id]?.on === false,
       ),
+      ...homeIn(this.roster.arranged),
+    };
+    this.write();
+    this.home.emit("apps/chosen");
+  }
+
+  /**
+   * The person arranged the home's pages and the widgets on them, on this device: it stands in place of the home's
+   * own, and goes to their other devices with the order of their tiles.
+   */
+  arrangeHome(home: HomeLayout): void {
+    const was = this.roster.arranged;
+    this.roster.arranged = {
+      at: Math.max(Date.now(), (was?.at ?? 0) + 1),
+      order: [...(was?.order ?? this.roster.apps.map((a) => a.id))],
+      home: { pages: home.pages.map((page) => ({ id: page.id, widgets: [...page.widgets] })) },
     };
     this.write();
     this.home.emit("apps/chosen");

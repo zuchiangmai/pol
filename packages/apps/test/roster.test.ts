@@ -210,6 +210,22 @@ test("how the person arranged the desktop goes to their other devices with their
   expect(phone.arranged).toEqual({ at: T + 2, order: [AIDE, NOTES] });
 });
 
+test("the home's pages as the person edited them go to their other devices with the arrangement", async () => {
+  const wire = sent();
+  r = await rig({ intercept: wire.intercept });
+  const phone = await withRoster(r.device);
+  const laptop = await withRoster(await r.another());
+  const home = {
+    pages: [
+      { id: "share", widgets: ["plaza/moments"] },
+      { id: "mine", widgets: ["events/next"] },
+    ],
+  };
+  phone.arrange({ at: T + 1, order: [NOTES], home });
+  await vi.waitFor(() => expect(laptop.arranged).toEqual({ at: T + 1, order: [NOTES], home }));
+  unreadable(wire.text(), ["plaza/moments", "events/next"]);
+});
+
 test("for one app the later choice stands, whichever is given first", () => {
   expect(later(off(T + 1), on(T))).toBe(true);
   expect(later(on(T), off(T + 1))).toBe(false);

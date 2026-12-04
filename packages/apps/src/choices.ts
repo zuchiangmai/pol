@@ -41,11 +41,26 @@ export function mergeChoices(a: Readonly<Record<string, Choice>>, b: Readonly<Re
 export interface Arranged {
   readonly at: number;
   readonly order: readonly string[];
+  /** The home's pages and the widgets on each; absent until the person edited the home: the home's own. */
+  readonly home?: HomeLayout;
+}
+
+/** The home's pages as the person arranged them, in order: each page's ID and its widgets' IDs, in the order they stand. */
+export interface HomeLayout {
+  readonly pages: readonly HomePage[];
+}
+
+/** One page of the home: which page it is (as the home names its pages) and its widgets' IDs, in order. */
+export interface HomePage {
+  readonly id: string;
+  readonly widgets: readonly string[];
 }
 
 /** Whether arrangement `a` stands over `b`: the later one; of two made in the same millisecond, always the same one. */
 export function laterArranged(a: Arranged, b: Arranged): boolean {
-  return a.at !== b.at ? a.at > b.at : JSON.stringify(a.order) > JSON.stringify(b.order);
+  if (a.at !== b.at) return a.at > b.at;
+  const [ao, bo] = [JSON.stringify(a.order), JSON.stringify(b.order)];
+  return ao !== bo ? ao > bo : JSON.stringify(a.home ?? null) > JSON.stringify(b.home ?? null);
 }
 
 /**
@@ -91,5 +106,21 @@ export function arrangedOf(v: unknown): Arranged | undefined {
   const at = typeof raw === "bigint" ? Number(raw) : raw;
   if (typeof at !== "number" || !Number.isSafeInteger(at) || at < 0) return undefined;
   if (!Array.isArray(order) || !order.every((id) => typeof id === "string")) return undefined;
-  return { at, order: [...(order as string[])] };
+  const home = homeOf((v as { home?: unknown }).home);
+  return { at, order: [...(order as string[])], ...(home ? { home } : {}) };
+}
+
+const isIds = (v: unknown): v is readonly string[] => Array.isArray(v) && v.every((id) => typeof id === "string");
+
+function homeOf(v: unknown): HomeLayout | undefined {
+  if (v === null || typeof v !== "object" || Array.isArray(v)) return undefined;
+  const { pages } = v as { pages?: unknown };
+  if (!Array.isArray(pages)) return undefined;
+  return {
+    pages: pages.flatMap((page: unknown): HomePage[] => {
+      if (page === null || typeof page !== "object") return [];
+      const { id, widgets } = page as { id?: unknown; widgets?: unknown };
+      return typeof id === "string" && isIds(widgets) ? [{ id, widgets: [...widgets] }] : [];
+    }),
+  };
 }

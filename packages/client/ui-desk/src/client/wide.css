@@ -40,7 +40,13 @@
   box-sizing: border-box;
   width: min(1056px, 100%);
 }
-#desk .shelf > h2 {
+#desk .shelf-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+#desk .shelf-head h2 {
   margin: 0;
   font-size: 26px;
   font-weight: 700;
@@ -53,17 +59,45 @@
   grid-auto-flow: dense;
   gap: 24px;
 }
-#desk .shelf-grid .card-place[data-size="small"] {
+#desk .shelf-grid .card-place[data-shape="small"] {
   grid-column: span 1;
   grid-row: span 1;
 }
-#desk .shelf-grid .card-place[data-size="medium"] {
+#desk .shelf-grid .card-place[data-shape="medium"] {
   grid-column: span 2;
   grid-row: span 1;
 }
-#desk .shelf-grid .card-place[data-size="large"] {
+#desk .shelf-grid .card-place[data-shape="large"] {
   grid-column: span 2;
   grid-row: span 2;
+}
+#desk .shelf-grid .card-place[data-shape="wide"] {
+  grid-column: span 3;
+  grid-row: span 1;
+}
+#desk .shelf-grid .card-place[data-shape="row"] {
+  grid-column: 1 / -1;
+  grid-row: span 1;
+}
+#desk .shelf-empty {
+  display: grid;
+  place-content: center;
+  gap: 6px;
+  min-height: clamp(136px, 19vh, 184px);
+  border: 1.5px dashed var(--ui-line);
+  border-radius: 24px;
+  color: var(--ui-muted);
+  text-align: center;
+}
+#desk .shelf-empty p {
+  margin: 0;
+}
+#desk .shelf-empty p:first-child {
+  color: var(--ui-ink);
+  font-weight: 600;
+}
+#desk .edit-home-btn {
+  height: 44px;
 }
 #desk .shelf.library {
   gap: 16px;

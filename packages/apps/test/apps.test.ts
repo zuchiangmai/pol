@@ -3,7 +3,7 @@ import { appId, type Listing } from "@pol/contract/market";
 import { deviceModules } from "@pol/device";
 import type { Context } from "cordis";
 import { afterEach, expect, test } from "vitest";
-import { type AppsService, type Choice, inOrder, keepOrder } from "../src/index.ts";
+import { type AppsService, arrangedOf, type Choice, inOrder, keepOrder } from "../src/index.ts";
 
 const MODULES = {
   ...deviceModules,
@@ -622,6 +622,42 @@ test("a choice made here keeps the desktop's order as the person's; one made els
 
   await apps.uninstall(c.id);
   expect(apps.arrangement()?.order).toEqual([b.id, a.id, e.id, d.id]);
+});
+
+test("the home's pages as the person edits them are kept with the desktop's order, and an order chosen later keeps them", async () => {
+  const { apps, chosen } = await device();
+  const [a, b] = [app("a"), app("b")];
+  await apps.applyDefaults(CITY, [a, b], new Set([a.id, b.id]));
+  const said = chosen();
+  const home = {
+    pages: [
+      { id: "events", widgets: ["events/next"] },
+      { id: "mine", widgets: [] },
+    ],
+  };
+  apps.arrangeHome(home);
+  const kept = apps.arrangement();
+  expect(kept).toMatchObject({ order: [a.id, b.id], home });
+  expect(kept?.home).not.toBe(home);
+  expect(chosen()).toBe(said + 1);
+
+  apps.arrange([b.id, a.id]);
+  expect(apps.arrangement()).toMatchObject({ order: [b.id, a.id], home });
+  expect(apps.arrangement()?.at).toBeGreaterThan(kept?.at ?? 0);
+  apps.arrangeHome({ pages: [] });
+  expect(apps.arrangement()).toMatchObject({ order: [b.id, a.id], home: { pages: [] } });
+});
+
+test("an arrangement read back keeps the home's pages that are pages, and has none when it was kept without", () => {
+  expect(arrangedOf({ at: 1, order: ["a"] })).toEqual({ at: 1, order: ["a"] });
+  expect(
+    arrangedOf({
+      at: 2,
+      order: [],
+      home: { pages: [{ id: "city", widgets: ["bulletin/latest"] }, { id: 3, widgets: [] }, { id: "mine", widgets: [1] }, null] },
+    }),
+  ).toEqual({ at: 2, order: [], home: { pages: [{ id: "city", widgets: ["bulletin/latest"] }] } });
+  expect(arrangedOf({ at: 3, order: [], home: { pages: "none" } })).toEqual({ at: 3, order: [] });
 });
 
 test("the order kept after a choice keeps the places of apps chosen elsewhere that are not here yet", () => {

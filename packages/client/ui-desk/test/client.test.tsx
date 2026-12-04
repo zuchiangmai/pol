@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 import { type Cell, cell, type Tile } from "@pol/app-kit";
-import type { AppStatus } from "@pol/apps";
+import type { AppStatus, HomeLayout } from "@pol/apps";
 import { guarded } from "@pol/boot/sandbox";
 import { v } from "@pol/contract/view";
 import * as locale from "@pol/locale";
@@ -26,6 +26,8 @@ let root: Context;
 let frame: Framed;
 let row: Fiber;
 let apps: AppStatus[];
+let arranged: HomeLayout | undefined;
+const kept: HomeLayout[] = [];
 
 beforeEach(async () => {
   viewport("phone");
@@ -36,7 +38,14 @@ beforeEach(async () => {
   await root.plugin(locale);
   await root.plugin(theme);
   root.provide("apps");
-  root.set("apps", { list: () => apps, installed: (id: string) => apps.find((a) => a.id === id) });
+  arranged = undefined;
+  kept.length = 0;
+  root.set("apps", {
+    list: () => apps,
+    installed: (id: string) => apps.find((a) => a.id === id),
+    arrangement: () => (arranged ? { at: 1, order: [], home: arranged } : undefined),
+    arrangeHome: (home: HomeLayout) => void kept.push(home),
+  });
   root.provide("keys");
   root.set("keys", { did: () => ME });
   frame = await framed(root, { city: "did:zu:city", label: "测试城" });
@@ -124,6 +133,7 @@ test("pointerdown on an app tile activates the app before click fires", async ()
   root.set("apps", {
     list: () => apps,
     installed: (id: string) => apps.find((a) => a.id === id),
+    arrangement: () => undefined,
     warm: (id: string) => void warmed.push(id),
     activate: async (id: string) => void activated.push(id),
   });
@@ -146,27 +156,75 @@ test("when the row unloads, the desktop, its entry in main and its address go", 
   expect(root.layout.entriesAt(root.layout.panelInfo.getSnapshot())).toEqual([{ key: MISSING_PAGE, sub: "" }]);
 });
 
-test("what an app registers into desk.card is drawn in its place on the desktop at the place's size, and goes with the app", async () => {
+const widgetOf = (c: Context, id: string, shape: "large" | "small", page?: "events" | "city") =>
+  c.slots.inject("desk.widget", () =>
+    c.slots.register(
+      {
+        name: "desk.widget",
+        id,
+        label: () => "接下来",
+        order: 0,
+        inject: () => ({ widget: { shape, what: () => "全城接下来的活动", ...(page ? { page } : {}) } }),
+      },
+      ({ size }) => <b className="said">{size}</b>,
+    ),
+  );
+
+test("a widget an app registers into desk.widget is drawn on its page at its shape's size, and goes with the app", async () => {
   const filling = root.plugin({
-    name: "events-card",
+    name: "events-widget",
     inject: ["slots"],
-    apply: (c: Context) =>
-      void c.slots.inject("desk.card", () =>
-        c.slots.register({ name: "desk.card", key: "events", locale: "events", inject: () => ({}) }, ({ size }) => (
-          <b className="said">{size}</b>
-        )),
-      ),
+    apply: (c: Context) => void widgetOf(c, "events/next", "large", "events"),
   });
   await filling;
   root.layout.go("/");
-  const said = (): Element | null => frame.box.querySelector('#desk .card-place[data-size="small"] .card-face .said');
-  await vi.waitFor(() => expect(said()?.textContent).toBe("small"), { timeout: 5000 });
+  const said = (): Element | null => frame.box.querySelector('#desk .card-place[data-shape="large"] .card-face .said');
+  await vi.waitFor(() => expect(said()?.textContent).toBe("large"), { timeout: 5000 });
+  expect(frame.box.querySelector('#desk .pages > .page[aria-label="第 1 页：活动"] .card-name')?.textContent).toBe("活动");
   expect(tile("活动")).not.toBeNull();
 
   await filling.dispose();
   await vi.waitFor(() => expect(said()).toBeNull());
-  expect(frame.box.querySelector('#desk .card-place[data-size="small"] .card-name')?.textContent).toBe("活动");
-  expect(root.slots.entriesOfSlot("desk.card")).toEqual([]);
+  expect(root.slots.entriesOfSlot("desk.widget")).toEqual([]);
+});
+
+test("a widget whose ID or face is not a widget's is left out", async () => {
+  await root.plugin({
+    name: "odd-widget",
+    inject: ["slots"],
+    apply: (c: Context) => {
+      widgetOf(c, "no-slash", "small", "city");
+      c.slots.inject("desk.widget", () =>
+        c.slots.register({ name: "desk.widget", id: "events/odd", inject: () => ({ widget: { shape: "huge" } }) }, () => (
+          <b className="said" />
+        )),
+      );
+    },
+  });
+  root.layout.go("/");
+  await vi.waitFor(() => expect(tile("活动")).not.toBeNull(), { timeout: 5000 });
+  expect(frame.box.querySelector("#desk .card-place")).toBeNull();
+  expect(root.slots.entriesOfSlot("desk.widget")).toHaveLength(2);
+});
+
+test("the home stands as the person left it on any of their devices, and the sheet of widgets to add goes with the home", async () => {
+  arranged = { pages: [{ id: "mine", widgets: ["events/next"] }] };
+  root.emit("apps/changed");
+  await root.plugin({
+    name: "events-widget",
+    inject: ["slots"],
+    apply: (c: Context) => void widgetOf(c, "events/next", "large", "events"),
+  });
+  root.layout.go("/");
+  await vi.waitFor(() => expect(frame.box.querySelector('#desk .pages > .page[aria-label="第 1 页：我的一页"] .said')).not.toBeNull(), {
+    timeout: 5000,
+  });
+  await vi.waitFor(() => expect(root.slots.entriesOfSlot("desk.edit").map((entry) => entry.options.id)).toEqual(["widgets"]), {
+    timeout: 5000,
+  });
+
+  await row.dispose();
+  expect(root.slots.entriesOfSlot("desk.edit")).toEqual([]);
 });
 
 test("the row offers the paged home, the classic one and 此刻, the pages first; picking one draws it at / and picking back draws the pages", async () => {
@@ -197,7 +255,12 @@ test("when the row goes its themes and its home go with it", async () => {
   expect(root.slots.entriesOfSlot("main").some((entry) => entry.options.key === "shell.home")).toBe(false);
 });
 
-test("on a computer the home is pages of cards, and the keys left and right turn them unless something is typed", async () => {
+test("on a computer the home is pages of widgets, and the keys left and right turn them unless something is typed", async () => {
+  await root.plugin({
+    name: "events-widget",
+    inject: ["slots"],
+    apply: (c: Context) => void widgetOf(c, "events/next", "large", "events"),
+  });
   root.layout.go("/");
   await vi.waitFor(() => expect(frame.box.querySelector("#desk .pages")).not.toBeNull(), { timeout: 5000 });
   viewport("computer");

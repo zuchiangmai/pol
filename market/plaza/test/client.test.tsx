@@ -217,25 +217,34 @@ test("offline device opens on local model and persists curator hides locally", a
 
 interface DeskPlace {
   register(options: object, component: unknown): () => void;
-  entriesOfSlot(name: string): readonly { readonly options: { readonly key?: string } }[];
+  entriesOfSlot(name: string): readonly {
+    readonly options: { readonly id?: string; readonly label?: string | (() => string) };
+    readonly inject?: () => unknown;
+  }[];
 }
 
-type DrawsCard = (name: "desk.card", owner: { readonly size: string }, opts: { readonly entryKey: string }) => ReactNode;
+type DrawsWidget = (name: "desk.widget", owner: { readonly size: string }, opts: { readonly only: string }) => ReactNode;
 
-function deskOf(slots: DeskPlace, app: string, size: string): () => (string | undefined)[] {
+function deskOf(slots: DeskPlace, id: string, size: string): () => string[] {
   slots.register(
-    { name: "main", key: "Desk", children: { "desk.card": { kind: "keyed", scope: "root" } }, inject: () => ({}) },
-    ({ renderSlot }: { readonly renderSlot: DrawsCard }) =>
-      createElement("div", { className: "desk-test" }, renderSlot("desk.card", { size }, { entryKey: app })),
+    { name: "main", key: "Desk", children: { "desk.widget": { kind: "list", scope: "root" } }, inject: () => ({}) },
+    ({ renderSlot }: { readonly renderSlot: DrawsWidget }) =>
+      createElement("div", { className: "desk-test" }, renderSlot("desk.widget", { size }, { only: id })),
   );
-  return () => slots.entriesOfSlot("desk.card").map((e) => e.options.key);
+  return () =>
+    slots.entriesOfSlot("desk.widget").map((e) => {
+      const { label } = e.options;
+      const face = e.inject?.() as { readonly widget?: { readonly shape: string; readonly page?: string; readonly what: () => string } };
+      const said = typeof label === "function" ? label() : label;
+      return `${e.options.id}:${said}:${face.widget?.shape}:${face.widget?.page}:${face.widget?.what()}`;
+    });
 }
 
-test("its card goes into the desktop's desk.card place under its name, is drawn there at the place's size, and leaves with the app", async () => {
+test("its widget 时刻 goes into the desktop's desk.widget place, is drawn there at the place's size, and leaves with the app", async () => {
   const { model } = modelOf();
   const { app, frame } = await up(model);
-  const keys = deskOf(root?.slots as unknown as DeskPlace, "plaza", "medium");
-  await vi.waitFor(() => expect(keys()).toEqual(["plaza"]));
+  const keys = deskOf(root?.slots as unknown as DeskPlace, "plaza/moments", "medium");
+  await vi.waitFor(() => expect(keys()).toEqual(["plaza/moments:时刻:large:share:广场置顶的活动和那天的照片"]));
   frame.open("Desk");
   await vi.waitFor(() => expect(frame.box.querySelector(".desk-test .dc[data-split]")).not.toBeNull(), { timeout: 5000 });
   await app.dispose();

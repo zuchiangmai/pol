@@ -1,15 +1,39 @@
+import type { HomeLayout } from "@pol/apps";
+import type { Standing } from "@pol/contract/market";
+import { forPerson } from "@pol/contract/market";
 import type { AppEntry, EntryProps, Source, SourceHook } from "@pol/ui";
 import { Button } from "@pol/ui-kit/button";
 import { Icon, PersonAvatar } from "@pol/ui-kit/figures";
 import { TreeView } from "@pol/ui-kit/tree";
-import { type ComponentType, type CSSProperties, type ReactNode, type RefObject, useCallback, useMemo, useRef } from "react";
-import type { Look, Looks, Widget } from "../desk.ts";
-import { markClass, markColors, markIcon } from "../mark.ts";
-import type {} from "../model.ts";
 import {
-  type CardPlan,
+  type ComponentType,
+  type CSSProperties,
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+} from "react";
+import type { Look, Looks, Widget } from "../desk.ts";
+import {
+  drawnSize,
+  homeOf,
+  MY_PAGE,
+  type PageScreen,
+  pageOf,
+  pagesFor,
+  type ShownPage,
+  screensOf,
+  withMyPage,
+  withoutMyPage,
+  withoutWidget,
+  withWidget,
+} from "../home.ts";
+import { markClass, markColors, markIcon } from "../mark.ts";
+import type { WidgetOffer, WidgetShape } from "../model.ts";
+import {
   type CardSize,
-  cardsOf,
   cellsOf,
   listedApps,
   PAGE_COLUMNS,
@@ -18,10 +42,12 @@ import {
   pagesOf,
   tiledIds,
   tileMarks,
+  widgetsFrom,
 } from "../tiles.ts";
 import type { NowFeed } from "./now-rules.ts";
 import "@pol/ui-kit/kiln.css";
 import "./desk.css";
+import { useHold } from "./press.ts";
 import type { DeskStoreProps } from "./store.ts";
 
 /** One domain's words, as the locale binds it: a source sentence in, the person's words out. */
@@ -40,7 +66,13 @@ export interface DeskFace {
     readonly turns: Source<Turn>;
     /** What 此刻 reads while it is the home: the city's calendar, the archive's newest items, the minute it is now. */
     readonly now: Source<NowFeed>;
+    /** The widgets apps register into desk.widget (desk.ts offersOf). */
+    readonly offers: Source<readonly WidgetOffer[]>;
+    /** The home's pages as the person left them; undefined until they edit it (AppsService arrangement). */
+    readonly home: Source<HomeLayout | undefined>;
   };
+  /** Keeps the home's pages as the person edited them: they go to their other devices (AppsService arrangeHome). */
+  readonly arrangeHome: (home: HomeLayout) => void;
   /**
    * The words of V0.2's shared domain (os), the passport's and 设置's (hall), which the desktop says as V0.2 said them,
    * and the kernel's (登录, as ui-identity's page is called).
@@ -70,17 +102,22 @@ export interface Turn {
   readonly by: -1 | 0 | 1;
 }
 
-export type DeskProps = EntryProps<"main", DeskFace, "desk.card", "pol-shell"> & DeskStoreProps;
+export type DeskProps = EntryProps<"main", DeskFace, "desk.widget" | "desk.edit", "pol-shell"> & DeskStoreProps;
 type T = DeskProps["t"];
 
-/** The desktop's home on a phone: apps and cards share pages of icons, the library last. */
+/** The desktop's home on a phone: the home's pages of widgets, then the apps' icons, the library last. */
 export function DeskPage(props: DeskProps): ReactNode {
   return <DeskFrame {...props} Home={Pages} />;
 }
 
-/** The desktop's frame (the city's button, the person's mark or 登录) around a home of pages, `Home`. */
+/**
+ * The desktop's frame (the city's button, the person's mark or 登录) around a home of pages, `Home`. On a phone, while
+ * the home is edited, 完成 stands in the city button's place and ＋ (添加小组件) in the person's; on a computer
+ * (`wide`), 编辑主页 stands before the person's mark, and `Home` draws what editing it needs.
+ */
 export function DeskFrame({
   Home,
+  wide = false,
   renderSlot,
   renderFactorySlot,
   useMe,
@@ -93,6 +130,8 @@ export function DeskFrame({
   useWidgets,
   useCanLogin,
   useTurns,
+  useOffers,
+  useHome,
   useStore,
   actions,
   go,
@@ -102,23 +141,49 @@ export function DeskFrame({
   openMe,
   login,
   signup,
+  arrangeHome,
   report,
   after,
   words,
   t,
-}: DeskProps & { readonly Home: ComponentType<HomeProps> }): ReactNode {
+}: DeskProps & { readonly Home: ComponentType<HomeProps>; readonly wide?: boolean }): ReactNode {
   const me = useMe((value) => value.did);
   const avatar = useAvatar(me ?? "", (a) => a);
   const canLogin = useCanLogin((up) => up);
+  const editing = useStore((state) => state.editing) && me !== undefined;
+  const phoneEditing = editing && !wide;
   return (
-    <div id="desk">
+    <div id="desk" data-editing={editing ? "" : undefined}>
       <header className="top">
-        {renderFactorySlot("city.button", {})}
+        {phoneEditing ? (
+          <Button className="done-btn" variant="primary" onClick={() => actions.setEditing(false)}>
+            {t("Done")}
+          </Button>
+        ) : (
+          renderFactorySlot("city.button", {})
+        )}
         <div className="me-slot">
-          {me !== undefined ? (
-            <button className="me-btn" title={words.hall("Identity")} aria-label={words.hall("Identity")} type="button" onClick={openMe}>
-              <PersonAvatar did={me} avatar={avatar} useFile={useFile} size={44} />
+          {phoneEditing ? (
+            <button
+              className="add-widget"
+              type="button"
+              title={t("Add Widget")}
+              aria-label={t("Add Widget")}
+              onClick={() => actions.setAdding(true)}
+            >
+              <Icon name="i-plus" className="add-widget-icon" />
             </button>
+          ) : me !== undefined ? (
+            <>
+              {wide && !editing ? (
+                <Button className="edit-home-btn" onClick={() => actions.setEditing(true)}>
+                  {t("Edit Home")}
+                </Button>
+              ) : null}
+              <button className="me-btn" title={words.hall("Identity")} aria-label={words.hall("Identity")} type="button" onClick={openMe}>
+                <PersonAvatar did={me} avatar={avatar} useFile={useFile} size={44} />
+              </button>
+            </>
           ) : canLogin ? (
             <>
               <Button className="login-btn" onClick={login}>
@@ -139,12 +204,15 @@ export function DeskFrame({
         useTile={useTile}
         useLooks={useLooks}
         useTurns={useTurns}
+        useOffers={useOffers}
+        useHome={useHome}
         useStore={useStore}
         actions={actions}
         go={go}
         openApp={openApp}
         {...(warmApp ? { warmApp } : {})}
         {...(activateApp ? { activateApp } : {})}
+        arrangeHome={arrangeHome}
         words={words}
         t={t}
         tail={me !== undefined ? <Widgets useWidgets={useWidgets} report={report} after={after} /> : null}
@@ -162,12 +230,15 @@ export type HomeProps = Pick<
   | "useTile"
   | "useLooks"
   | "useTurns"
+  | "useOffers"
+  | "useHome"
   | "useStore"
   | "actions"
   | "go"
   | "openApp"
   | "warmApp"
   | "activateApp"
+  | "arrangeHome"
   | "words"
   | "t"
 > & { readonly signed: boolean; readonly tail: ReactNode };
@@ -183,19 +254,35 @@ const ADD: Place = { key: "shell.add", size: "icon" };
 const PER_PAGE = PAGE_COLUMNS * PAGE_ROWS;
 const GRID = { "--cols": PAGE_COLUMNS, "--rows": PAGE_ROWS } as CSSProperties;
 
-/** The apps with a tile for this person and the cards that stand for them. */
+/** The apps with a tile for this person, and the home's pages of widgets as they see them. */
 export interface Shown {
   readonly shown: readonly AppEntry[];
-  readonly cards: readonly CardPlan<AppEntry>[];
+  /** The widgets this person may put on the home: those of pol's apps shown here that came up, and for them. */
+  readonly offers: readonly WidgetOffer[];
+  /** The home as the person left it, or the home's own until they edit it. */
+  readonly home: HomeLayout;
+  readonly pages: readonly ShownPage[];
+  /** The apps shown here, by name, which a widget names its app by. */
+  readonly byName: ReadonlyMap<string, AppEntry>;
 }
 
-/** The apps that have a tile for this person, and the cards of pol's own apps among them when someone is signed in. */
-export function useShown({ useApps, useCity, useLooks }: Pick<DeskProps, "useApps" | "useCity" | "useLooks">, signed: boolean): Shown {
+/**
+ * The apps that have a tile for this person, and while someone is signed in the home's pages of widgets: of pol's apps
+ * shown here that came up, those for this person, with every page of the home's own while it is `editing`.
+ */
+export function useShown(
+  { useApps, useCity, useLooks, useOffers, useHome }: Pick<DeskProps, "useApps" | "useCity" | "useLooks" | "useOffers" | "useHome">,
+  signed: boolean,
+  editing: boolean,
+): Shown {
   const apps = useApps((list) => list);
   const loaded = useCity((city) => city.loaded);
   const resident = useCity((city) => city.resident);
   const roles = useCity((city) => city.roles);
-  const here = useMemo(() => (loaded ? { resident, roles: new Set<string>(roles) } : undefined), [loaded, resident, roles]);
+  const here = useMemo(
+    (): Standing | undefined => (loaded ? { resident, roles: new Set<string>(roles) } : undefined),
+    [loaded, resident, roles],
+  );
   const tiled = useLooks((looks) => tiledIds(apps, looks, here).join(" "));
   const shown = useMemo(() => tiled.split(" ").flatMap((id) => apps.find((app) => app.id === id) ?? []), [apps, tiled]);
   const failed = useLooks((looks) =>
@@ -203,11 +290,91 @@ export function useShown({ useApps, useCity, useLooks }: Pick<DeskProps, "useApp
       .filter((id) => looks[id]?.error !== undefined)
       .join(" "),
   );
-  const cards = useMemo(() => {
+  const offered = useOffers((list) => list);
+  const stored = useHome((home) => home);
+  const usable = useMemo(() => {
+    if (!signed) return [];
     const down = new Set(failed.split(" "));
-    return (signed ? cardsOf(shown) : []).filter(({ app }) => !down.has(app.id));
-  }, [shown, signed, failed]);
-  return { shown, cards };
+    const names = new Set(shown.filter((app) => widgetsFrom(app) && !down.has(app.id)).map((app) => app.name));
+    return offered.filter((offer) => names.has(offer.app));
+  }, [offered, shown, signed, failed]);
+  const home = useMemo(() => homeOf(stored, usable), [stored, usable]);
+  const pages = useMemo(() => (signed ? pagesFor(home, usable, here, editing) : []), [signed, home, usable, here, editing]);
+  const offers = useMemo(() => usable.filter((offer) => forPerson(offer.for ?? [], here)), [usable, here]);
+  const byName = useMemo(() => new Map(shown.map((app) => [app.name, app])), [shown]);
+  return { shown, offers, home, pages, byName };
+}
+
+const PAGE_TITLES: Readonly<Record<string, (t: T) => string>> = {
+  events: (t) => t("Events"),
+  share: (t) => t("Shared"),
+  city: (t) => t("In the city"),
+  admin: (t) => t("Manage"),
+  [MY_PAGE]: (t) => t("My Page"),
+};
+
+/** What a page of the home is called. */
+export const pageTitle = (page: string, t: T): string => PAGE_TITLES[page]?.(t) ?? page;
+
+/** What editing the home gives a home of pages: whether it is edited, and its changes, each kept at once. */
+export interface HomeEdit {
+  readonly editing: boolean;
+  readonly hasMine: boolean;
+  readonly remove: (id: string) => void;
+  readonly addPage: () => void;
+  readonly removePage: () => void;
+  /** The sheet of widgets to add (desk.edit), adding to page `target`, while the home is edited. */
+  readonly sheet: (target: string) => ReactNode;
+}
+
+/** Editing the home: taking a widget off, adding or taking off 我的一页, and the sheet that adds widgets to a page. */
+export function useHomeEdit(
+  { renderSlot, useStore, actions, arrangeHome, t }: Pick<HomeProps, "renderSlot" | "useStore" | "actions" | "arrangeHome" | "t">,
+  { home, offers, shown }: Pick<Shown, "home" | "offers" | "shown">,
+  signed: boolean,
+): HomeEdit {
+  const editing = useStore((state) => state.editing) && signed;
+  const adding = useStore((state) => state.adding) && editing;
+  const withMark = useMemo(() => shown.filter((app) => offers.some((offer) => offer.app === app.name)), [shown, offers]);
+  const titleOf = (page: string | undefined): string | undefined => (page === undefined ? undefined : pageTitle(page, t));
+  return {
+    editing,
+    hasMine: home.pages.some((page) => page.id === MY_PAGE),
+    remove: (id) => arrangeHome(withoutWidget(home, id)),
+    addPage: () => arrangeHome(withMyPage(home)),
+    removePage: () => arrangeHome(withoutMyPage(home)),
+    sheet: (target) =>
+      editing
+        ? renderSlot("desk.edit", {
+            open: adding,
+            close: () => actions.setAdding(false),
+            target: pageTitle(target, t),
+            offers,
+            apps: withMark,
+            placedOn: (id) => titleOf(pageOf(home, id)),
+            add: (id) => {
+              arrangeHome(withWidget(home, target, id));
+              actions.setAdding(false);
+            },
+          })
+        : null,
+  };
+}
+
+/** Turns to the first screen of a page once it is drawn: for 我的一页, just added. */
+export function useTurnToPage(screens: readonly PageScreen[], turn: (at: number) => void): (page: string) => void {
+  const wanted = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    const page = wanted.current;
+    if (page === undefined) return;
+    const at = screens.findIndex((screen) => screen.page === page);
+    if (at < 0) return;
+    wanted.current = undefined;
+    turn(at);
+  }, [screens, turn]);
+  return useCallback((page: string) => {
+    wanted.current = page;
+  }, []);
 }
 
 /** A row of pages that snap: the page shown, the box's ref and scroll handler, and a way to turn to a page. */
@@ -245,41 +412,83 @@ function Pages({
   useCity,
   useTile,
   useLooks,
+  useOffers,
+  useHome,
   useStore,
   actions,
   go,
   openApp,
   warmApp,
   activateApp,
+  arrangeHome,
   words,
   t,
   tail,
 }: HomeProps): ReactNode {
-  const { shown, cards } = useShown({ useApps, useCity, useLooks }, signed);
-  const pages = useMemo(() => {
-    const placed = cards.map(({ app, size }): Place => ({ key: `card:${app.id}`, size, app }));
-    const icons = shown.map((app): Place => ({ key: app.id, size: "icon", app }));
-    return pagesOf([...placed, PASSPORT, ...icons, ADD], PER_PAGE, (place) => cellsOf(place.size));
-  }, [shown, cards]);
+  const editingNow = useStore((state) => state.editing) && signed;
+  const shownNow = useShown({ useApps, useCity, useLooks, useOffers, useHome }, signed, editingNow);
+  const { shown, pages, byName } = shownNow;
+  const edit = useHomeEdit({ renderSlot, useStore, actions, arrangeHome, t }, shownNow, signed);
+  const screens = useMemo(() => screensOf(pages, PER_PAGE, (widget) => cellsOf(drawnSize(widget.shape))), [pages]);
+  const icons = useMemo(
+    () => pagesOf([PASSPORT, ...shown.map((app): Place => ({ key: app.id, size: "icon", app })), ADD], PER_PAGE),
+    [shown],
+  );
   const { page, hold, turned, turn } = usePager({ useStore, actions });
-  const numbers = Array.from({ length: pages.length }, (_, at) => at + 1);
+  const turnTo = useTurnToPage(screens, turn);
+  const held = useHold(() => {
+    if (signed) actions.setEditing(true);
+  });
+  const count = screens.length + icons.length;
+  const numbers = Array.from({ length: count }, (_, at) => at + 1);
+  const target = screens[page]?.page ?? "city";
+  const still = edit.editing || undefined;
+  const label = (n: number): string => {
+    const on = screens[n - 1];
+    return on ? `${t("Page {n}", { n })}：${pageTitle(on.page, t)}` : t("Page {n}", { n });
+  };
   return (
     <>
       <div className="pages" style={GRID} ref={hold} onScroll={turned}>
-        {numbers.map((n) => (
-          <section key={n} className="page" aria-label={t("Page {n}", { n })}>
-            {(pages[n - 1] ?? []).map((place) =>
+        {screens.map((screen, at) => (
+          <section key={screen.key} className="page" aria-label={label(at + 1)} {...held}>
+            {screen.widgets.map((widget) => {
+              const app = byName.get(widget.app);
+              return app ? (
+                <CardPlace
+                  key={widget.id}
+                  app={app}
+                  size={drawnSize(widget.shape)}
+                  shape={widget.shape}
+                  useLooks={useLooks}
+                  openApp={openApp}
+                  {...(edit.editing
+                    ? { remove: { label: t("Remove {name}", { name: widget.name }), go: () => edit.remove(widget.id) } }
+                    : {})}
+                >
+                  {renderSlot("desk.widget", { size: drawnSize(widget.shape) }, { only: widget.id })}
+                </CardPlace>
+              ) : null;
+            })}
+            {screen.widgets.length === 0 ? <p className="page-empty">{t("This page is empty")}</p> : null}
+            {edit.editing && screen.page === MY_PAGE && screen.key.endsWith(":0") ? (
+              <Button className="remove-page" onClick={edit.removePage}>
+                {t("Remove Page")}
+              </Button>
+            ) : null}
+            {at === 0 ? tail : null}
+          </section>
+        ))}
+        {icons.map((places, n) => (
+          <section key={places[0]?.key ?? n} className="page" aria-label={label(screens.length + n + 1)} {...held}>
+            {places.map((place) =>
               place === PASSPORT ? (
-                <button key={place.key} className="tile" type="button" onClick={() => go("/passport")}>
+                <button key={place.key} className="tile" type="button" inert={still} onClick={() => go("/passport")}>
                   <span className="tile-mark p-passport">
                     <Icon name="p-passport" />
                   </span>
                   <span className="tile-name">{words.passport("Passport")}</span>
                 </button>
-              ) : place.app && place.size !== "icon" ? (
-                <CardPlace key={place.key} app={place.app} size={place.size} useLooks={useLooks} openApp={openApp}>
-                  {renderSlot("desk.card", { size: place.size }, { entryKey: place.app.name })}
-                </CardPlace>
               ) : place.app ? (
                 <AppTile
                   key={place.key}
@@ -289,12 +498,24 @@ function Pages({
                   openApp={openApp}
                   warmApp={warmApp}
                   activateApp={activateApp}
+                  still={edit.editing}
                 />
               ) : (
-                <AddTile key={place.key} go={go} words={words} t={t} />
+                <AddTile key={place.key} go={go} words={words} t={t} still={edit.editing} />
               ),
             )}
-            {n === 1 ? tail : null}
+            {screens.length === 0 && n === 0 ? tail : null}
+            {edit.editing && n === icons.length - 1 && !edit.hasMine ? (
+              <Button
+                className="add-page"
+                onClick={() => {
+                  turnTo(MY_PAGE);
+                  edit.addPage();
+                }}
+              >
+                {t("Add Page")}
+              </Button>
+            ) : null}
           </section>
         ))}
         <Library apps={shown} useLooks={useLooks} useStore={useStore} actions={actions} openApp={openApp} t={t} />
@@ -305,7 +526,7 @@ function Pages({
             key={n}
             className="dot"
             type="button"
-            aria-label={t("Page {n}", { n })}
+            aria-label={label(n)}
             aria-current={page === n - 1 ? "page" : undefined}
             onClick={() => turn(n - 1)}
           />
@@ -314,10 +535,11 @@ function Pages({
           className="dot"
           type="button"
           aria-label={t("All Apps")}
-          aria-current={page === pages.length ? "page" : undefined}
-          onClick={() => turn(pages.length)}
+          aria-current={page === count ? "page" : undefined}
+          onClick={() => turn(count)}
         />
       </nav>
+      {edit.sheet(target)}
     </>
   );
 }
@@ -329,6 +551,7 @@ interface AppTileProps {
   readonly openApp: DeskFace["openApp"];
   readonly warmApp?: DeskFace["warmApp"];
   readonly activateApp?: DeskFace["activateApp"];
+  readonly still?: boolean;
 }
 
 const groundOf = (look: Look): CSSProperties | undefined => {
@@ -336,8 +559,8 @@ const groundOf = (look: Look): CSSProperties | undefined => {
   return colors ? ({ "--c": colors.c, "--l": colors.l } as CSSProperties) : undefined;
 };
 
-/** An app's tile: its mark, its name, and what its model says. */
-export function AppTile({ app, useLooks, useTile, openApp, warmApp, activateApp }: AppTileProps): ReactNode {
+/** An app's tile: its mark, its name, and what its model says. While the home is edited (`still`) it opens nothing. */
+export function AppTile({ app, useLooks, useTile, openApp, warmApp, activateApp, still }: AppTileProps): ReactNode {
   const look = useLooks((looks): Look | undefined => looks[app.id]);
   const said = useTile(app.name, (tile) => tile);
   if (look === undefined) return null;
@@ -345,6 +568,7 @@ export function AppTile({ app, useLooks, useTile, openApp, warmApp, activateApp 
   return (
     <button
       className="tile"
+      inert={still || undefined}
       aria-label={marks.label}
       title={marks.note !== "" ? marks.note : undefined}
       data-state={marks.state}
@@ -371,28 +595,42 @@ export function AppTile({ app, useLooks, useTile, openApp, warmApp, activateApp 
 
 interface CardPlaceProps extends Pick<AppTileProps, "app" | "useLooks" | "openApp"> {
   readonly size: CardSize;
+  readonly shape: WidgetShape;
   readonly children: ReactNode;
+  readonly remove?: { readonly label: string; readonly go: () => void };
 }
 
-/** A card's place: its app's ground, what the app draws, and the app's name under it. */
-export function CardPlace({ app, size, useLooks, openApp, children }: CardPlaceProps): ReactNode {
+/** A widget's place: its app's ground, what the app draws, and the app's name under it. */
+export function CardPlace({ app, size, shape, useLooks, openApp, children, remove }: CardPlaceProps): ReactNode {
   const look = useLooks((looks): Look | undefined => looks[app.id]);
+  const still = remove ? true : undefined;
   return (
-    <div className="card-place" data-size={size}>
-      <div className={look ? `card-face ${markClass(look)}` : "card-face"} style={look ? groundOf(look) : undefined}>
+    <div className="card-place" data-size={size} data-shape={shape}>
+      <div className={look ? `card-face ${markClass(look)}` : "card-face"} style={look ? groundOf(look) : undefined} inert={still}>
         {children}
       </div>
-      <button className="card-name" type="button" onClick={() => openApp(app.id)}>
+      <button className="card-name" type="button" inert={still} onClick={() => openApp(app.id)}>
         {app.title}
       </button>
+      {remove ? (
+        <button className="card-remove" type="button" title={remove.label} aria-label={remove.label} onClick={remove.go}>
+          <span aria-hidden="true" />
+        </button>
+      ) : null}
     </div>
   );
 }
 
 /** The tile that leads to the workshop, to add apps. */
-export function AddTile({ go, words, t }: Pick<DeskProps, "go" | "words"> & { readonly t: T }): ReactNode {
+export function AddTile({ go, words, t, still }: Pick<DeskProps, "go" | "words"> & { readonly t: T; readonly still?: boolean }): ReactNode {
   return (
-    <button className="tile add" title={t("Install apps from Workshop")} type="button" onClick={() => go("/workshop")}>
+    <button
+      className="tile add"
+      title={t("Install apps from Workshop")}
+      type="button"
+      inert={still || undefined}
+      onClick={() => go("/workshop")}
+    >
       <span className="tile-mark">
         <Icon name="i-plus" />
       </span>

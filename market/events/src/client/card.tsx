@@ -11,7 +11,7 @@ export interface EventsCardFace {
   readonly hooks: { readonly events: Source<EventsSnap>; readonly clock: Source<number> };
 }
 
-type Props = EntryProps<"desk.card", EventsCardFace, never, "events">;
+type Props = EntryProps<"desk.widget", EventsCardFace, never, "events">;
 
 const CARD_EVENTS = 3;
 

@@ -239,24 +239,33 @@ test("events injects organizer event count into card.sections and cleans up on d
 
 interface DeskPlace {
   register(options: object, component: unknown): () => void;
-  entriesOfSlot(name: string): readonly { readonly options: { readonly key?: string } }[];
+  entriesOfSlot(name: string): readonly {
+    readonly options: { readonly id?: string; readonly label?: string | (() => string) };
+    readonly inject?: () => unknown;
+  }[];
 }
 
-type DrawsCard = (name: "desk.card", owner: { readonly size: string }, opts: { readonly entryKey: string }) => ReactNode;
+type DrawsWidget = (name: "desk.widget", owner: { readonly size: string }, opts: { readonly only: string }) => ReactNode;
 
-function deskOf(slots: DeskPlace, app: string, size: string): () => (string | undefined)[] {
+function deskOf(slots: DeskPlace, id: string, size: string): () => string[] {
   slots.register(
-    { name: "main", key: "Desk", children: { "desk.card": { kind: "keyed", scope: "root" } }, inject: () => ({}) },
-    ({ renderSlot }: { readonly renderSlot: DrawsCard }) =>
-      createElement("div", { className: "desk-test" }, renderSlot("desk.card", { size }, { entryKey: app })),
+    { name: "main", key: "Desk", children: { "desk.widget": { kind: "list", scope: "root" } }, inject: () => ({}) },
+    ({ renderSlot }: { readonly renderSlot: DrawsWidget }) =>
+      createElement("div", { className: "desk-test" }, renderSlot("desk.widget", { size }, { only: id })),
   );
-  return () => slots.entriesOfSlot("desk.card").map((e) => e.options.key);
+  return () =>
+    slots.entriesOfSlot("desk.widget").map((e) => {
+      const { label } = e.options;
+      const face = e.inject?.() as { readonly widget?: { readonly shape: string; readonly page?: string; readonly what: () => string } };
+      const said = typeof label === "function" ? label() : label;
+      return `${e.options.id}:${said}:${face.widget?.shape}:${face.widget?.page}:${face.widget?.what()}`;
+    });
 }
 
-test("its card goes into the desktop's desk.card place under its name, is drawn there, and leaves with the app", async () => {
+test("its widget 接下来 goes into the desktop's desk.widget place, is drawn there, and leaves with the app", async () => {
   const { app, frame } = await up(modelOf());
-  const keys = deskOf(root?.slots as unknown as DeskPlace, "events", "small");
-  await vi.waitFor(() => expect(keys()).toEqual(["events"]));
+  const keys = deskOf(root?.slots as unknown as DeskPlace, "events/next", "small");
+  await vi.waitFor(() => expect(keys()).toEqual(["events/next:Up Next:large:events:What is on next across the city"]));
   frame.open("Desk");
   await vi.waitFor(() => expect(frame.box.querySelector(".desk-test .dc[data-tinted]")).not.toBeNull(), { timeout: 5000 });
   await app.dispose();

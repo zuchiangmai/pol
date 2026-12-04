@@ -9,7 +9,7 @@ export interface DeskCardProps {
   readonly children: ReactNode;
 }
 
-/** What an app draws into its place on the desktop (`desk.card`): one lead, and after it a few rows. */
+/** What an app's widget draws on the home (`desk.widget`): one lead, and after it a few rows. */
 export function DeskCard({ tinted = false, split = false, children }: DeskCardProps): ReactNode {
   return (
     <div className="dc" data-tinted={tinted ? "" : undefined} data-split={split ? "" : undefined}>
