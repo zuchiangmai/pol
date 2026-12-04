@@ -2,6 +2,7 @@ import { fmt } from "@pol/ui/helpers";
 import { Qr } from "@pol/ui-kit/figures";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type ChangeEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { appKeyMissing } from "../app-keys.ts";
 import type {
   Embassy,
   EmbassyCity,
@@ -1035,8 +1036,7 @@ function SocialConnectSheet(s: SheetProps & { readonly initialPlatform?: SocialP
 
   const title = SOCIAL_NAMES[platform];
   const oauth = platform === "x" || platform === "ins" || platform === "fb" || platform === "threads";
-  const appParts = s.state.apps?.[platform];
-  const needsAppKey = oauth && appParts !== undefined && (appParts.length === 0 || !appParts.every((k) => k.set));
+  const needsAppKey = oauth && appKeyMissing(platform, s.state.apps);
 
   const startDirect = async (): Promise<void> => {
     if (busy) return;
