@@ -325,6 +325,17 @@ interface Occurrence {
   readonly parent: AstNode | undefined;
   readonly zh: string;
   readonly said: Said | undefined;
+  readonly also: readonly string[];
+}
+
+const TYPE_WORD_DOMAINS = ["pol-vault", "pol-perm"];
+
+function isTypeWord(parent: AstNode | undefined, ancestors: readonly AstNode[]): boolean {
+  if (parent?.type !== "Property" || propKey(parent) !== "word") return false;
+  return ancestors.some((a) => {
+    const callee = a.type === "CallExpression" ? (a.callee as AstNode | undefined) : undefined;
+    return callee?.type === "Identifier" && callee.name === "declareTypes";
+  });
 }
 
 function callArgs(said: Said): AstNode[] {
@@ -360,6 +371,7 @@ export function moveSentences(root: string, book: Book, data: MoveData, only: re
   const inside = (rel: string): boolean => only.some((p) => rel === p || rel.startsWith(p.endsWith("/") ? p : `${p}/`));
   const left: string[] = [];
   const fixes = new Map(data.fix.map((f) => [`${f.domain}\u0004${data.ctx[f.ctxZh] ?? f.ctxZh}\u0004${f.zh}`, f]));
+  const fallbacks: { at: string; zh: string; en: string; domain: string; home: string; id: string }[] = [];
   for (const src of sources(root, book, inside, data.keep)) {
     const calls = new Map<AstNode, Said>();
     const read = new Set<string>([src.loc]);
@@ -371,7 +383,20 @@ export function moveSentences(root: string, book: Book, data: MoveData, only: re
     const found: Occurrence[] = [];
     const tokens = new Set<string>();
     const lists: string[][] = [];
+    const compared = new Set<string>();
+    const consts = new Map<string, string>();
     walkAst(src.ast, (node, ancestors) => {
+      const up = ancestors[ancestors.length - 1];
+      if (
+        node.type === "Identifier" &&
+        ((up?.type === "BinaryExpression" && COMPARE.has(String(up.operator))) || (up?.type === "SwitchCase" && up.test === node))
+      ) {
+        compared.add(String(node.name));
+      }
+      if (node.type === "VariableDeclarator" && (node.id as AstNode | undefined)?.type === "Identifier") {
+        const value = staticStringValue(node.init);
+        if (value !== undefined) consts.set(String((node.id as AstNode).name), value);
+      }
       if (node.type === "ArrayExpression") {
         lists.push(((node.elements as unknown[] | undefined) ?? []).map((e) => staticStringValue(e)).filter((v) => v !== undefined));
       }
@@ -392,12 +417,16 @@ export function moveSentences(root: string, book: Book, data: MoveData, only: re
       }
       const said = calls.get(node);
       if (!said && !/\p{L}/u.test(zh)) return;
-      found.push({ node, parent, zh, said });
+      found.push({ node, parent, zh, said, also: !said && isTypeWord(parent, ancestors) ? TYPE_WORD_DOMAINS : [] });
     });
     const edits: Edit[] = [];
+    for (const name of compared) {
+      const value = consts.get(name);
+      if (value !== undefined) tokens.add(value);
+    }
     for (const list of lists) if (list.some((v) => tokens.has(v))) for (const v of list) tokens.add(v);
     for (const o of found.filter((f) => f.said !== undefined || !tokens.has(f.zh))) {
-      const reach = o.said ? [...new Set([o.said.domain, ...(o.said.allowOs ? ["os"] : [])])] : [...read];
+      const reach = o.said ? [...new Set([o.said.domain, ...(o.said.allowOs ? ["os"] : [])])] : [...new Set([...read, ...o.also])];
       const homeOf = (id: string): string | undefined => reach.find((d) => en[d]?.[id] !== undefined);
       const ctxs = o.said ? [o.said.ctx] : [...contexts].filter((c) => homeOf(hash(o.zh, c)) !== undefined);
       const first = ctxs[0];
@@ -442,6 +471,9 @@ export function moveSentences(root: string, book: Book, data: MoveData, only: re
         newFirst = fix.value;
       }
       edits.push({ start: o.node.start, end: o.node.end, text: quoted(o.parent, enSource) });
+      if (o.said && home !== o.said.domain) {
+        fallbacks.push({ at: at(src, o.node), zh: o.zh, en: enSource, domain: o.said.domain, home, id: hash(enSource, newFirst) });
+      }
       for (const c of ctxs) {
         const oldId = hash(o.zh, c);
         const ctx = c === first ? newFirst : c;
@@ -458,6 +490,14 @@ export function moveSentences(root: string, book: Book, data: MoveData, only: re
       }
     }
     if (edits.length > 0) texts.set(src.rel, edited(src.text, edits));
+  }
+  for (const f of fallbacks) {
+    const own = ledger.text("zh-Hans", f.domain, f.id);
+    if (own !== undefined && own !== f.zh) {
+      problems.push(
+        `${f.at}: shadow: ${JSON.stringify(f.zh)} is ${f.home}'s ${JSON.stringify(f.en)}, which ${f.domain} says as ${JSON.stringify(own)}; give the call a $ctx in words-move.json so it keeps ${f.home}'s words`,
+      );
+    }
   }
   problems.push(...ledger.problems());
   return { book: ledger.book(), texts: problems.length > 0 ? new Map() : texts, problems, left };
