@@ -286,6 +286,81 @@ test("DeckRead sets where the talk ends in the page-turn editor, and reads and p
   expect(cut.querySelector(".ar-dk-guess")).toBeNull();
 });
 
+const modeButton = (box: HTMLElement, label: string): HTMLButtonElement | undefined =>
+  [...box.querySelectorAll<HTMLButtonElement>(".ar-dk-mode button")].find((x) => x.textContent === label);
+
+test("DeckRead opens a kept edited transcript as it is and downloads it as one HTML page", async () => {
+  const saveText = vi.fn();
+  const kept = { sections: [{ slide: 2, t: 45_000, paragraphs: [{ t: 45_000, text: "Every slide stays in step with the transcript." }] }] };
+  const box = mount(
+    <DeckRead
+      b={{ ...DECK_BLOCK, articles: new Map([["", kept]]) }}
+      w={WORLD}
+      face={{ openDeck: async () => STAND_IN_DECK, saveFlips: vi.fn(), saveText, at: () => 0, ...prefOf({ tr: "" }) }}
+      toast={vi.fn()}
+      useFile={() => "blob:mock"}
+      Slide={({ label }) => <div className="mock-slide">{label}</div>}
+      t={t}
+    />,
+  );
+  await act(async () => {});
+  expect(modeButton(box, "同步听读")).toBeTruthy();
+  await act(async () => {
+    modeButton(box, "整理稿")?.click();
+  });
+  expect(box.textContent).toContain("Every slide stays in step with the transcript.");
+  expect(box.textContent).not.toContain("Prediction markets are epistemic engines.");
+  expect(box.querySelector(".ar-art-top")).toBeNull();
+  await act(async () => {
+    (box.querySelector('button[aria-label="下载"]') as HTMLButtonElement).click();
+  });
+  const item = [...document.body.querySelectorAll<HTMLButtonElement>(".ar-dl-item")].find((x) => x.textContent?.includes("下载整理稿"));
+  await act(async () => {
+    item?.click();
+  });
+  expect(saveText).toHaveBeenCalledTimes(1);
+  const [html, name, type] = saveText.mock.calls[0] ?? [];
+  expect(html).toContain("<p>Every slide stays in step with the transcript.</p>");
+  expect(html).toContain("<figcaption>第 2 页</figcaption>");
+  expect(name).toMatch(/\.html$/);
+  expect(type).toBe("text/html;charset=utf-8");
+});
+
+test("DeckRead shows the transcript as said until an edited one is kept, and a member generates it for everyone", async () => {
+  const design = vi.fn(async () => ({
+    sections: [{ slide: 1, t: 0, paragraphs: [{ t: 0, text: "Prediction markets are engines of knowing." }] }],
+  }));
+  const saveArticle = vi.fn(async () => undefined);
+  const box = mount(
+    <DeckRead
+      b={{ ...DECK_BLOCK, may: { ...DECK_BLOCK.may, flip: false } }}
+      w={WORLD}
+      face={{ openDeck: async () => STAND_IN_DECK, saveFlips: vi.fn(), design, saveArticle, at: () => 0, ...prefOf({ tr: "" }) }}
+      toast={vi.fn()}
+      useFile={() => "blob:mock"}
+      Slide={({ label }) => <div className="mock-slide">{label}</div>}
+      t={t}
+    />,
+  );
+  await act(async () => {});
+  await act(async () => {
+    modeButton(box, "整理稿")?.click();
+  });
+  expect(box.textContent).toContain("尚未整理，以下为转写稿原文");
+  expect(box.textContent).toContain("Prediction markets are epistemic engines.");
+  const go = [...box.querySelectorAll<HTMLButtonElement>(".ar-art-ai")].find((x) => x.textContent?.includes("生成整理稿"));
+  await act(async () => {
+    go?.click();
+  });
+  expect(design).toHaveBeenCalledTimes(1);
+  expect(saveArticle).toHaveBeenCalledWith("deck1", "", {
+    sections: [
+      { slide: 1, t: 0, paragraphs: [{ t: 0, text: "Prediction markets are engines of knowing." }] },
+      { slide: 2, t: 45_000, paragraphs: [{ t: 45_000, text: "Every slide stays synced with the full transcript." }] },
+    ],
+  });
+});
+
 test("DeckRead says page turn times are estimated when they were not set by hand", async () => {
   const box = rangeOf({ ...DECK_BLOCK, flip: { ...TURNS, src: "auto" } });
   await act(async () => {});
@@ -822,7 +897,7 @@ test("AddSheet offers standalone Slide Transcript synthesis tab when addDeck is 
   expect(document.body.textContent).toContain("生成图文稿");
 });
 
-test("DeckRead downloads slides, translated transcript, and recording, and toggles 精排图文 with AI compose and AI align", async () => {
+test("DeckRead downloads slides, translated transcript, and recording, aligns page turns with AI, and switches to the edited transcript", async () => {
   const saveText = vi.fn();
   const saveRecording = vi.fn(async () => true);
   const design = vi.fn(async (payload: unknown) => {
@@ -916,18 +991,12 @@ test("DeckRead downloads slides, translated transcript, and recording, and toggl
   });
   expect(design).toHaveBeenCalledWith(expect.objectContaining({ mode: "align" }));
 
-  const artTab = [...box.querySelectorAll(".ar-dk-mode button")].find((b) => b.textContent === "精排图文");
+  const artTab = modeButton(box, "整理稿");
   expect(artTab).toBeTruthy();
   await act(async () => {
-    (artTab as HTMLButtonElement).click();
+    artTab?.click();
   });
-  const aiArtBtn = [...box.querySelectorAll("button")].find((b) => b.textContent?.includes("AI 精排"));
-  expect(aiArtBtn).toBeTruthy();
-  await act(async () => {
-    (aiArtBtn as HTMLButtonElement).click();
-  });
-  expect(box.textContent).toContain("预测市场是信息金融底座");
-  expect(box.textContent).toContain("让观点在真实约束下收敛。");
+  expect(box.textContent).toContain("尚未整理，以下为转写稿原文");
+  expect(box.textContent).toContain("预测市场是认知引擎。");
   expect(box.querySelector("details")).toBeNull();
-  expect([...box.querySelectorAll(".ar-art-fold .mock-slide")].map((el) => el.textContent)).toEqual([t("Page {n}", { n: 1 })]);
 });

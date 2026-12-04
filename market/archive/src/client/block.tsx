@@ -112,6 +112,7 @@ interface BlockProps {
     | "missing"
     | "openDeck"
     | "saveFlips"
+    | "saveArticle"
     | "translateTake"
     | "design"
     | "saveText"

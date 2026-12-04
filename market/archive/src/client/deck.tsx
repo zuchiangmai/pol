@@ -20,24 +20,25 @@ import {
   X,
 } from "lucide-react";
 import { type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import type { ArcFlip, ArcFlipSet, Archive, ArcTape, Block } from "../model.ts";
+import { cleanArticle } from "../article.ts";
+import type { ArcArticle, ArcFlip, ArcFlipSet, Archive, ArcTape, Block } from "../model.ts";
 import type { ArchiveFace, ArchiveProps, T } from "./face.ts";
 import type { Deck } from "./lib/deck.ts";
+import { articleFileName, articleHtml } from "./lib/edited.ts";
 import {
+  articleRequests,
   buildAlignPayload,
-  buildArticlePayload,
-  type DeckArticle,
-  defaultArticle,
   draftFlips,
   endonym,
   evenFlips,
   firstLang,
   formatDeckTranscriptText,
   gapOf,
+  joinArticle,
   joins,
   paragraphs,
   parseAlignResult,
-  parseArticleResult,
+  plainArticle,
   sections,
   TR_LANGS,
   trLines,
@@ -49,8 +50,6 @@ const sizeOf = (n: number): string =>
   n >= 1024 * 1024 ? `${(n / (1024 * 1024)).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`;
 const TALK_END = -1;
 const pageName = (n: number, t: T): string => (n === TALK_END ? t("End of talk") : n ? t("Page {n}", { n }) : t("No slide"));
-const artKey = (blockId: string, trLang: string): string => `${blockId}:${trLang || "orig"}`;
-const ARTICLE_CACHE = new Map<string, DeckArticle>();
 const hush = (quiet: { current: number }): void => {
   quiet.current = Date.now() + 1200;
 };
@@ -254,7 +253,7 @@ export function DeckRead({
   readonly w: Archive;
   readonly title?: string;
   readonly face: Pick<ArchiveFace, "openDeck" | "saveFlips" | "translateTake" | "at"> &
-    Partial<Pick<ArchiveFace, "design" | "saveText" | "saveRecording" | "online" | "missing">> &
+    Partial<Pick<ArchiveFace, "design" | "saveArticle" | "saveText" | "saveRecording" | "online" | "missing">> &
     TrPref;
   readonly toast: ArchiveProps["toast"];
   readonly useFile: ArchiveProps["useFile"];
@@ -343,11 +342,6 @@ export function DeckRead({
   const [dlOpen, setDlOpen] = useState(false);
   const [savingAudio, setSavingAudio] = useState(false);
   const [composing, setComposing] = useState(false);
-  const [aiArt, setAiArt] = useState<DeckArticle | null>(() => ARTICLE_CACHE.get(artKey(b.id, "")) ?? null);
-
-  useEffect(() => {
-    setAiArt(ARTICLE_CACHE.get(artKey(b.id, trLang)) ?? null);
-  }, [b.id, trLang]);
 
   const part = tp ? (tp.parts.find((p) => p.n === n) ?? tp.parts[0]) : undefined;
   const audioUrl = useFile(part?.file ?? "", part?.mime || "audio/webm");
@@ -476,26 +470,46 @@ export function DeckRead({
   };
 
   const composeArticle = async (): Promise<void> => {
-    if (!face.design || !tp || secs.length === 0 || composing) return;
+    if (!face.design || !face.saveArticle || !tp || secs.length === 0 || composing) return;
     setComposing(true);
     try {
-      const slideTexts: string[] = [];
-      if (d) {
-        for (let i = 0; i < d.count; i++) slideTexts.push((await d.text(i).catch(() => "")) || "");
+      const answers: ArcArticle[] = [];
+      for (const req of articleRequests(secs, lines, trLang)) {
+        const got = cleanArticle(await face.design(req));
+        if (got) answers.push(got);
       }
-      const got = await face.design(buildArticlePayload(deckTitle, trLang, secs, lines, slideTexts));
-      const parsed = parseArticleResult(got);
-      if (!parsed) {
-        toast(t("Could not compose the article. Please try again."), true);
+      if (answers.length === 0) {
+        toast(t("Couldn’t generate. Try again."), true);
         return;
       }
-      setAiArt(parsed);
-      ARTICLE_CACHE.set(artKey(b.id, trLang), parsed);
+      await face.saveArticle(b.id, trLang, joinArticle(tp, secs, lines, trLang, seps, answers));
+      toast(t("Edited transcript generated."));
     } catch (err) {
       toast(said(err), true);
     } finally {
       setComposing(false);
     }
+  };
+
+  const downloadArticle = async (art: ArcArticle): Promise<void> => {
+    if (!face.saveText) return;
+    setDlOpen(false);
+    const pics = new Map<number, string>();
+    if (d && d.kind === "pdf" && !fail) {
+      for (const n of new Set(art.sections.map((s) => s.slide))) {
+        if (n <= 0 || n > d.count) continue;
+        const canvas = document.createElement("canvas");
+        try {
+          await d.draw(n - 1, canvas, 960);
+          if (canvas.width > 0) pics.set(n, canvas.toDataURL("image/jpeg", 0.85));
+        } catch {}
+      }
+    }
+    face.saveText(
+      articleHtml(deckTitle, trLang, art, pics, (n) => pageName(n, t)),
+      articleFileName(deckTitle),
+      "text/html;charset=utf-8",
+    );
   };
 
   const runAudioSave = (targetParts: NonNullable<typeof tp>["parts"], merged: boolean, partIndex?: number): void => {
@@ -546,10 +560,12 @@ export function DeckRead({
   const hasSlideDl = !!(f && href);
   const hasTextDl = !!(tp && tp.segs.length > 0 && face.saveText);
   const hasAudioDl = !!(tp && tp.parts.length > 0 && face.saveRecording);
-  const hasAnyDl = hasSlideDl || hasTextDl || hasAudioDl;
+  const kept = b.articles?.get(trLang);
+  const hasAnyDl = hasSlideDl || hasTextDl || hasAudioDl || (!!kept && !!face.saveText);
+  const canCompose = canAi && !!face.saveArticle && (kept === undefined || !!b.may.flip);
   const article = useMemo(
-    () => (mode === "article" ? (aiArt ?? defaultArticle(tp, secs, lines, trLang, seps, missing)) : null),
-    [mode, aiArt, tp, secs, lines, trLang, seps, missing],
+    () => (mode === "article" ? (kept ?? plainArticle(tp, secs, lines, trLang, seps)) : null),
+    [mode, kept, tp, secs, lines, trLang, seps],
   );
   const nowPara = useMemo(
     () => (article ? article.sections.flatMap((s) => s.paragraphs).reduce((k, p) => (p.t <= cur && p.t >= k ? p.t : k), -1) : -1),
@@ -766,7 +782,7 @@ export function DeckRead({
                   aria-pressed={mode === "sync"}
                   onClick={() => setMode("sync")}
                 >
-                  {t("Synced")}
+                  {t("Listen along")}
                 </button>
                 <button
                   type="button"
@@ -777,7 +793,7 @@ export function DeckRead({
                     setMode("article");
                   }}
                 >
-                  {t("Article")}
+                  {t("Edited transcript")}
                 </button>
               </fieldset>
             ) : null}
@@ -814,6 +830,13 @@ export function DeckRead({
                       <span className="ar-dl-lbl">{t("Download slides")}</span>
                       {f.size ? <span className="ar-dl-sub">{sizeOf(f.size)}</span> : null}
                     </a>
+                  ) : null}
+                  {kept && face.saveText ? (
+                    <button type="button" className="ar-dl-item" onClick={() => void downloadArticle(kept)}>
+                      <FileText size={14} aria-hidden="true" />
+                      <span className="ar-dl-lbl">{t("Download edited transcript")}</span>
+                      <span className="ar-dl-sub">{trLang ? endonym(trLang) : t("Original")}</span>
+                    </button>
                   ) : null}
                   {hasTextDl && tp && face.saveText ? (
                     <button
@@ -1029,26 +1052,19 @@ export function DeckRead({
           <div className="ar-dk-flow">
             {mode === "article" && article ? (
               <>
-                <div className="ar-art-top">
-                  {article.collapsed.length > 0 ? (
-                    <div className="ar-dk-rest-grid ar-art-fold">
-                      {article.collapsed.map((pg) => (
-                        <div key={pg} className="ar-dk-rest-card">
-                          {fail ? null : <Slide d={d} i={pg - 1} label={pageName(pg, t)} t={t} />}
-                          <span>{pageName(pg, t)}</span>
-                        </div>
-                      ))}
-                    </div>
-                  ) : null}
-                  {canAi ? (
-                    <button type="button" className="ar-dk-pill ar-art-ai" disabled={composing} onClick={() => void composeArticle()}>
-                      <Sparkles size={13} aria-hidden="true" />
-                      <span>{composing ? t("Composing…") : article.ai ? t("Re-compose") : t("AI Compose")}</span>
-                    </button>
-                  ) : null}
-                </div>
+                {kept === undefined || canCompose ? (
+                  <div className="ar-art-top">
+                    {kept === undefined ? <p className="ar-dk-guess">{t("Not edited yet. This is the transcript as said.")}</p> : null}
+                    {canCompose ? (
+                      <button type="button" className="ar-dk-pill ar-art-ai" disabled={composing} onClick={() => void composeArticle()}>
+                        <Sparkles size={13} aria-hidden="true" />
+                        <span>{composing ? t("Generating…") : kept ? t("Generate again") : t("Generate edited transcript")}</span>
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
                 {article.sections.map((sec) => (
-                  <article key={`${sec.slide}-${sec.t}-${sec.title}`} className="ar-art-sec" ref={readRef(sec.t)} data-t={sec.t}>
+                  <article key={`${sec.slide}-${sec.t}`} className="ar-art-sec" ref={readRef(sec.t)} data-t={sec.t}>
                     {sec.slide > 0 ? (
                       <button
                         type="button"
@@ -1059,7 +1075,6 @@ export function DeckRead({
                         {`${pageName(sec.slide, t)} · ${clock(sec.t)}`}
                       </button>
                     ) : null}
-                    {sec.title ? <h3 className="ar-art-h">{sec.title}</h3> : null}
                     {sec.paragraphs.map((p) => (
                       <p
                         key={`${p.t}-${p.text.slice(0, 24)}`}
@@ -1078,7 +1093,6 @@ export function DeckRead({
                         </button>
                       </p>
                     ))}
-                    {sec.quote ? <blockquote className="ar-art-quote">{sec.quote}</blockquote> : null}
                   </article>
                 ))}
               </>

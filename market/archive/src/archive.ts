@@ -24,6 +24,7 @@ import {
   translationBytes,
   translationLang,
 } from "@pol/app-kit";
+import { type ArticleFile, articleBytes, cleanArticle, readArticle } from "./article.ts";
 import { type ArchiveFiles, filesOf, type KeptFile } from "./files.ts";
 import {
   type CityNow,
@@ -62,7 +63,20 @@ import {
   type Block,
   type Chan,
 } from "./model.ts";
-import { AutoCollects, Channels, Comments, Connects, Decks, type Edit, Edits, Flips, Prefs, Sharers, Translations } from "./records.ts";
+import {
+  Articles,
+  AutoCollects,
+  Channels,
+  Comments,
+  Connects,
+  Decks,
+  type Edit,
+  Edits,
+  Flips,
+  Prefs,
+  Sharers,
+  Translations,
+} from "./records.ts";
 import { type ArchiveServices, servicesOf } from "./services.ts";
 import { type ArchiveSlice, archiveUnit } from "./units.ts";
 
@@ -118,6 +132,7 @@ const NO = {
   talk: "You can’t comment here.",
   empty: "Write something first.",
   gone: "Item not found",
+  made: "Couldn’t generate. Try again.",
 } as const;
 
 type Clean<T> = { [K in keyof T as undefined extends T[K] ? never : K]: T[K] } & {
@@ -252,6 +267,7 @@ export function archiveOf(
   let lastArchive: Archive = EMPTY;
   const transcripts = new Map<string, TranscriptFile>();
   const translations = new Map<string, TranslationFile>();
+  const articles = new Map<string, ArticleFile>();
   const packs = new Map<string, LivePackFile>();
   const breath = (ms?: number): Promise<void> => ctx.clock.pause?.(ms) ?? Promise.resolve();
 
@@ -324,13 +340,33 @@ export function archiveOf(
     return loaded;
   };
 
+  const readArticleFiles = async (arts: ArchiveSlice["arts"], remote: boolean): Promise<boolean> => {
+    const cids = [...new Set(arts.map((a) => a.body.file).filter((cid) => cid !== "" && !articles.has(cid)))];
+    let loaded = false;
+    await Promise.all(
+      cids.map(async (cid) => {
+        if (!remote && (await files.state(cid).catch(() => "absent")) === "absent") return;
+        const bytes = await files.read(cid).catch(() => undefined);
+        if (bytes === undefined) return;
+        await breath();
+        const file = readArticle(bytes);
+        if (file) {
+          articles.set(cid, file);
+          loaded = true;
+        }
+      }),
+    );
+    return loaded;
+  };
+
   let generation = 0;
   const syncFiles = async (): Promise<void> => {
     const run = ++generation;
     const data: ArchiveSlice = slice.getSnapshot();
-    const [loadedTape, loadedReport] = await Promise.all([
+    const [loadedTape, loadedReport, loadedArticle] = await Promise.all([
       readTapeFiles(data.takes, data.trs, false),
       readReportFiles(data.reports, false),
+      readArticleFiles(data.arts, false),
     ]);
     const who = ctx.city.source.getSnapshot().me ?? "";
     const prevWaiting = fileExtras.getSnapshot().waiting;
@@ -348,6 +384,7 @@ export function archiveOf(
         if (d.body.cover) cids.add(d.body.cover.cid);
       }
       for (const tr of data.trs) if (tr.by === who) cids.add(tr.body.file);
+      for (const a of data.arts) if (a.by === who) cids.add(a.body.file);
       for (const e of data.edits) if (e.by === who && e.body.pic) cids.add(e.body.pic.cid);
       for (const r of data.reports) if (r.by === who && r.body.pack.file) cids.add(r.body.pack.file);
     }
@@ -356,7 +393,7 @@ export function archiveOf(
     const nextWaiting = new Set(states.filter(([, state]) => state === "pending").map(([cid]) => cid));
     const prev = fileExtras.getSnapshot();
     const waiting = run === generation ? nextWaiting : prev.waiting;
-    if (loadedTape || loadedReport || !same(prev.waiting, waiting)) {
+    if (loadedTape || loadedReport || loadedArticle || !same(prev.waiting, waiting)) {
       fileExtras.set({ waiting, revision: prev.revision + 1 });
     }
   };
@@ -383,6 +420,8 @@ export function archiveOf(
       decks: data.decks,
       flips: data.flips,
       trs: data.trs,
+      arts: data.arts,
+      articles,
       connects: data.connects,
       autos: data.autos,
       edits: data.edits,
@@ -685,6 +724,25 @@ export function archiveOf(
       await load();
     },
 
+    async saveArticle(blockId, asked, article) {
+      const w = currentWorld();
+      const b = blockOf(blockId);
+      if (b.kind !== "deck") throw new Error(NO.gone);
+      const lang = asked === "" ? "" : translationLang(asked);
+      const may = canFlip(w, b, me()) || (!(b.articles?.has(lang) ?? false) && w.city.residents.includes(me()));
+      if (!may) throw new Error(NO.mark);
+      const kept = cleanArticle(article, b.pages ?? 0);
+      if (!kept) throw new Error(NO.made);
+      const file = await files.keep(articleBytes({ lang, sections: kept.sections }), TAPE_FILE_TYPE);
+      articles.set(file.cid, { lang, sections: kept.sections });
+      await Articles.put(ctx.store, {
+        key: `${idOf(b.ref).slice(0, 32)}-${lang || "orig"}`,
+        to: to(),
+        body: clean({ deck: b.ref, lang, file: file.cid, size: file.size, blob: file.blob }),
+      });
+      await load();
+    },
+
     async translateTake(takeId, asked, onProgress, stop) {
       const w = currentWorld();
       const tape = w.tapes.get(takeId);
@@ -868,7 +926,8 @@ export function archiveOf(
       const all = data.takes;
       const wanted = takeIds === undefined ? all : all.filter((t) => takeIds.includes(`${t.by}~${t.key}`));
       if (wanted.length === 0) return;
-      if (await readTapeFiles(wanted, data.trs, true)) {
+      const [tape, article] = await Promise.all([readTapeFiles(wanted, data.trs, true), readArticleFiles(data.arts, true)]);
+      if (tape || article) {
         const prev = fileExtras.getSnapshot();
         fileExtras.set({ waiting: prev.waiting, revision: prev.revision + 1 });
       }
