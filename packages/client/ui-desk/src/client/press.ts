@@ -15,7 +15,8 @@ interface Held {
 
 /**
  * Calls `held` when a finger or the mouse's main button rests on the element for HOLD_MS without moving: the press that
- * began it then opens nothing, and the phone's own menu for a long press does not open.
+ * began it then opens nothing. The menu a long press or the mouse's other button would open (contextmenu, also the
+ * keyboard's menu key) calls `held` instead.
  */
 export function useHold(held: () => void): Held {
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -50,6 +51,9 @@ export function useHold(held: () => void): Held {
       event.preventDefault();
       event.stopPropagation();
     },
-    onContextMenu: (event) => event.preventDefault(),
+    onContextMenu: (event) => {
+      event.preventDefault();
+      held();
+    },
   };
 }

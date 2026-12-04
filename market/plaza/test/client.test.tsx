@@ -42,7 +42,7 @@ const evItem = (id: string, title: string, shown: boolean): ShowcaseEvent => ({
   state: "",
   seriesKey: `title:${title}`,
   href: `/events/${id}`,
-  photos: [{ id: `${id}-p`, cid: "bafkreipic", mime: "image/webp", url: "", w: 1200, h: 800 }],
+  photos: [{ id: `${id}-p`, cid: "bafkreipic", mime: "image/webp", url: "", w: 1200, h: 800, real: true, who: "小满" }],
   realPhotos: 1,
   count: 1,
   people: 10,
@@ -223,13 +223,29 @@ interface DeskPlace {
   }[];
 }
 
-type DrawsWidget = (name: "desk.widget", owner: { readonly size: string }, opts: { readonly only: string }) => ReactNode;
+type DrawsWidget = (
+  name: "desk.widget",
+  owner: { readonly size: string; readonly mark: object; readonly name: string },
+  opts: { readonly only: string },
+) => ReactNode;
 
-function deskOf(slots: DeskPlace, id: string, size: string): () => string[] {
+const WIDGETS = [
+  { id: "plaza/moments", size: "large", name: "时刻" },
+  { id: "plaza/flash", size: "medium", name: "Event Moments" },
+];
+
+function deskOf(slots: DeskPlace): () => string[] {
+  const mark = { icon: "p-theatre", ground: "p-theatre" };
   slots.register(
     { name: "main", key: "Desk", children: { "desk.widget": { kind: "list", scope: "root" } }, inject: () => ({}) },
     ({ renderSlot }: { readonly renderSlot: DrawsWidget }) =>
-      createElement("div", { className: "desk-test" }, renderSlot("desk.widget", { size }, { only: id })),
+      createElement(
+        "div",
+        { className: "desk-test" },
+        WIDGETS.map(({ id, size, name }) =>
+          createElement("div", { key: id, "data-widget": id }, renderSlot("desk.widget", { size, mark, name }, { only: id })),
+        ),
+      ),
   );
   return () =>
     slots.entriesOfSlot("desk.widget").map((e) => {
@@ -240,14 +256,22 @@ function deskOf(slots: DeskPlace, id: string, size: string): () => string[] {
     });
 }
 
-test("its widget 时刻 goes into the desktop's desk.widget place, is drawn there at the place's size, and leaves with the app", async () => {
+test("its widgets 时刻 and 活动的瞬间 go into the desktop's desk.widget place, are drawn there, and leave with the app", async () => {
   const { model } = modelOf();
   const { app, frame } = await up(model);
-  const keys = deskOf(root?.slots as unknown as DeskPlace, "plaza/moments", "medium");
-  await vi.waitFor(() => expect(keys()).toEqual(["plaza/moments:时刻:large:share:广场置顶的活动和那天的照片"]));
+  const keys = deskOf(root?.slots as unknown as DeskPlace);
+  await vi.waitFor(() =>
+    expect(keys()).toEqual([
+      "plaza/moments:时刻:large:share:广场置顶的活动和那天的照片",
+      "plaza/flash:活动的瞬间:wide:events:照片和现场留言，来自最近的活动",
+    ]),
+  );
   frame.open("Desk");
-  await vi.waitFor(() => expect(frame.box.querySelector(".desk-test .dc[data-split]")).not.toBeNull(), { timeout: 5000 });
+  const box = frame.box;
+  await vi.waitFor(() => expect(box.querySelector('[data-widget="plaza/moments"] .pz-w-mo-slide')).not.toBeNull(), { timeout: 5000 });
+  expect(texts(box, '[data-widget="plaza/moments"] .pz-w-mo-title')).toEqual(["观星夜"]);
+  await vi.waitFor(() => expect(texts(box, '[data-widget="plaza/flash"] .pz-w-fl-who')).toEqual(["小满 · 观星夜"]), { timeout: 5000 });
   await app.dispose();
   await vi.waitFor(() => expect(keys()).toEqual([]));
-  expect(frame.box.querySelector(".desk-test .dc")).toBeNull();
+  expect(box.querySelector(".desk-test .dc")).toBeNull();
 });

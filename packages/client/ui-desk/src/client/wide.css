@@ -42,9 +42,16 @@
 }
 #desk .shelf-head {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  align-items: baseline;
   gap: 12px;
+}
+#desk .shelf-day {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-sm);
+}
+#desk .shelf-head .remove-page {
+  align-self: center;
+  margin-inline-start: auto;
 }
 #desk .shelf-head h2 {
   margin: 0;
@@ -95,9 +102,6 @@
 #desk .shelf-empty p:first-child {
   color: var(--ui-ink);
   font-weight: 600;
-}
-#desk .edit-home-btn {
-  height: 44px;
 }
 #desk .shelf.library {
   gap: 16px;

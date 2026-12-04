@@ -15,7 +15,7 @@ import { ShowSheet } from "./sheets.tsx";
 import "@pol/ui-kit/kiln.css";
 import "./podcast.css";
 
-export const PODCAST_PICTURE = { app: { icon: "a-wave", color: "clay" } } as const;
+export const PODCAST_PICTURE = { app: { icon: "p-salpinx", color: "clay" } } as const;
 
 export function PodcastPage(props: PodcastProps): ReactNode {
   const { useStudio, useApps, renderFactorySlot, go, sub, t, backTo } = props;

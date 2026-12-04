@@ -1,0 +1,146 @@
+// @vitest-environment happy-dom
+
+import { cell } from "@pol/app-kit";
+import { applyLanguages, domain } from "@pol/locale/words";
+import { hookOf, standardKit } from "@pol/ui/testing";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeAll, expect, test, vi } from "vitest";
+import type { Names } from "../src/client/face.ts";
+import type { Archive, Block } from "../src/model.ts";
+import { archiveOf } from "./screens/archive.ts";
+import * as data from "./screens/data.ts";
+
+vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["en"])));
+
+const { ArchiveCard, kindWord, latestShared, sharedToday, shortTitle, whoOf } = await import("../src/client/card.tsx");
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const HOUR = 3_600_000;
+const NOW = new Date(2026, 10, 18, 15, 0).getTime();
+const NAMES: Names = { of: data.nameOf };
+const MARK = { icon: "p-shelves", ground: "p-shelves" };
+const t = domain("archive");
+
+function world(): Archive {
+  const w = archiveOf({});
+  const moved: Readonly<Record<string, number>> = {
+    [data.LOOSE]: NOW - HOUR,
+    [data.MINUTES]: NOW - 14 * HOUR,
+    [data.TEXT]: NOW - 16 * HOUR,
+  };
+  const blocks = new Map(
+    [...w.blocks].map(([id, b]): [string, Block] => [id, { ...b, at: moved[id] ?? NOW - 40 * HOUR - (data.NOW - b.at) }]),
+  );
+  return { ...w, blocks };
+}
+
+beforeAll(async () => {
+  await applyLanguages(["en"]);
+});
+
+let root: Root | undefined;
+afterEach(() => {
+  if (root) act(() => root?.unmount());
+  root = undefined;
+  document.body.replaceChildren();
+});
+
+function draw(w: Archive): HTMLElement {
+  const box = document.createElement("div");
+  document.body.append(box);
+  root = createRoot(box);
+  const kit = standardKit({ useFile: (cid: string) => (cid ? `blob:${cid}` : undefined) });
+  act(() =>
+    root?.render(
+      <ArchiveCard
+        {...kit}
+        size="medium"
+        mark={MARK}
+        name="Latest Shared"
+        useArchive={hookOf(cell(w))}
+        useNames={hookOf(cell(NAMES))}
+        useNow={hookOf(cell(NOW))}
+        t={t}
+      />,
+    ),
+  );
+  return box;
+}
+
+const texts = (box: ParentNode, selector: string): (string | null)[] => [...box.querySelectorAll(selector)].map((x) => x.textContent);
+
+test("the strip picks the city's items open to everyone, the newest first: none hidden or private", () => {
+  const w = archiveOf({});
+  expect(latestShared(w).map((x) => x.b.id)).toEqual([
+    data.LOOSE,
+    data.MINUTES,
+    data.TEXT,
+    data.LINK,
+    data.PHOTO,
+    data.DOC,
+    data.AUDIO,
+    data.KEPT,
+  ]);
+  expect(latestShared(w, 2).map((x) => x.b.id)).toEqual([data.LOOSE, data.MINUTES]);
+  expect(latestShared(w).map((x) => x.chan?.id)).toEqual([
+    undefined,
+    data.EVENT,
+    data.EVENT,
+    data.EVENT,
+    data.EVENT,
+    data.EVENT,
+    data.EVENT,
+    data.TOPIC,
+  ]);
+  expect(latestShared(archiveOf({ empty: true }))).toEqual([]);
+});
+
+test("today's count takes the items shared since this device's midnight", () => {
+  expect(sharedToday(world(), NOW)).toBe(2);
+  expect(sharedToday(world(), NOW + 24 * HOUR)).toBe(0);
+});
+
+test("an item says its kind in a word, a short title, and who shared it", () => {
+  const w = archiveOf({});
+  const at = (id: string): Block => w.blocks.get(id) as Block;
+  const event = w.chans.get(data.EVENT);
+  expect([data.LINK, data.TEXT, data.AUDIO, data.DOC, data.PHOTO].map((id) => kindWord(at(id), t))).toEqual([
+    "Link",
+    "Text",
+    "Recording",
+    "Files",
+    "Image",
+  ]);
+  expect(shortTitle(at(data.AUDIO), event, t)).toBe("Full recording");
+  expect(shortTitle(at(data.LINK), event, t)).toBe("开幕回顾");
+  expect(shortTitle({ ...at(data.TEXT), title: "" }, event, t)).toBe("会议笔记 第一段讲身份。 第二段讲迁移。");
+  expect(whoOf(at(data.LINK), NAMES)).toBe("阿达");
+  expect(whoOf({ ...at(data.LINK), sharer: { who: "外来的人" } }, NAMES)).toBe("外来的人");
+  expect(whoOf({ ...at(data.LINK), sharer: null }, NAMES)).toBe("阿达");
+});
+
+test("the widget draws its head with today's count and the way to the archive, photos as pictures and the rest as tinted boxes", () => {
+  const box = draw(world());
+  expect(box.querySelector(".dc-head-title")?.textContent).toBe("Latest Shared");
+  expect(box.querySelector(".dc-head-name")?.getAttribute("href")).toBe("/archive");
+  expect(box.querySelector(".dc-head-aside span")?.textContent).toBe("2 today");
+  expect(box.querySelector(".arc-w-all")?.getAttribute("href")).toBe("/archive");
+  const hrefs = [...box.querySelectorAll(".arc-w-item")].map((a) => a.getAttribute("href") ?? "");
+  expect(hrefs).toHaveLength(8);
+  expect(hrefs[0]).toMatch(/^\/archive\/b\//);
+  expect(hrefs.slice(1, 7).every((h) => /^\/archive\/c\/[^/]+\/b\//.test(h))).toBe(true);
+  expect([...box.querySelectorAll("img.arc-w-pic")].map((img) => img.getAttribute("src"))).toEqual(["blob:bafy-board", "blob:bafy-photo"]);
+  expect(texts(box, ".arc-w-kind")).toEqual(["Text", "Text", "Link", "Files", "Recording", "Link"]);
+  expect(texts(box, ".arc-w-text")).toContain("Full recording");
+  expect(texts(box, ".arc-w-meta").slice(0, 2)).toEqual(["小明", "小明 · 城邦夜谈：身份怎么带走"]);
+});
+
+test("with nothing shared the widget says so, and names no count for today", () => {
+  const box = draw(archiveOf({ empty: true }));
+  expect(box.querySelector(".arc-w-none")?.textContent).toBe("Nothing shared yet");
+  expect(box.querySelector(".arc-w-item")).toBeNull();
+  expect(box.querySelector(".dc-head-aside span")).toBeNull();
+  expect(box.querySelector(".arc-w-all")).not.toBeNull();
+});

@@ -138,7 +138,7 @@ export function ZutalkPage({
   const title = useApps((apps) => apps.find((a) => a.name === "zutalk")?.title ?? "ZuTalk");
   const back = backTo("/");
   const plain = <PageBar title={title} picture={null} back={{ label: back === "/" ? t("Back to home") : t("Back"), go: () => go(back) }} />;
-  const bar = renderFactorySlot("city.bar", { title, picture: { app: { icon: "a-caption", color: "green" } } }, { fallback: plain });
+  const bar = renderFactorySlot("city.bar", { title, picture: { app: { icon: "p-stoa", color: "green" } } }, { fallback: plain });
   const line = renderFactorySlot("city.line", {});
 
   const prevSub = useRef(sub);

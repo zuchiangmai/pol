@@ -9,7 +9,7 @@
     "title": "ZuTalk",
     "summary": "实时字幕下载与社区录音额度分配",
     "category": "工具",
-    "icon": "a-caption",
+    "icon": "p-stoa",
     "color": "green"
   },
   "exports": {

@@ -73,6 +73,8 @@ export interface ShowcasePhoto {
   readonly title?: string;
   /** True when this frame is a genuine Archive scene photo (`arc/file` `image`), false/omitted for deck or event covers. */
   readonly real?: boolean;
+  /** Who shared it: their card's name, else their handle; absent for an event's own cover or when unknown. */
+  readonly who?: string;
 }
 
 /** Non-photo archive material kind linked under an event. */
@@ -86,6 +88,8 @@ export interface ShowcaseMaterial {
   /** Duration (`15:20`), page count (`15p`), or host domain. */
   readonly meta: string;
   readonly href: string;
+  /** Who shared it: their card's name, else their handle; absent when unknown. */
+  readonly who?: string;
 }
 
 /** One event on the city's calendar that is approved and public. */
@@ -125,6 +129,8 @@ export interface ShowcaseEvent extends PlazaEvent {
   readonly realPhotos: number;
   /** Total archive pieces (photos, documents, recordings, notes, links) attached to this event. */
   readonly count: number;
+  /** Number of recordings attached to this event; absent when none. */
+  readonly recordings?: number;
   /** Attendance / registration signal (`max(seen, joined)`). */
   readonly people: number;
   /** Whether a curator or coordinator pinned this event to lead the top Bento. */

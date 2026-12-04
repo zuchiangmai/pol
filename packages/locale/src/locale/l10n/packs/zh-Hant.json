@@ -381,7 +381,10 @@
   "0dn71y4ra7c": "重新生成",
   "1zxfjhg5k9k": "生成整理稿",
   "0cvva6urrxd": "整理稿已生成",
-  "1i34vh82vrl": "下載整理稿"
+  "1i34vh82vrl": "下載整理稿",
+  "26lf8mpecgc": "最新分享的素材",
+  "2gafx9sl19v": "今天 {n} 件",
+  "0wb0h1vkz4e": "城裡最新分享的照片、鏈接、文字和錄音"
  },
  "beam": {
   "22xr3gkaiqu": "兩臺設備當面直連，無法直連時改用中轉",
@@ -413,7 +416,8 @@
   "1bm5zscauco": "取消",
   "0ss6zgciqos": "佈告欄",
   "1ygvb5hrn9n": "最新公告",
-  "0coc2eursd5": "最新一條和還有幾條"
+  "0coc2eursd5": "最新一條和還有幾條",
+  "233ut8t0ebf": "另有 {n} 條"
  },
  "clock": {
   "1ym0ln1008v": "水鍾",
@@ -2412,7 +2416,12 @@
   "00qtw65avhn": "活動",
   "2go0ij3qt44": "未命名",
   "00oknyp35aw": "接下來",
-  "1ip6wsgksmn": "全城接下來的活動"
+  "1ip6wsgksmn": "全城接下來的活動",
+  "1pcsffdy4en": "下一場",
+  "0hrg8xkj53c": "你的下一場活動和門票",
+  "1kochkl06i9": "全部活動",
+  "159f72dax8k": "你報名的活動會顯示在這裡",
+  "1lkak5kgw7o": "{when} · 你主辦"
  },
  "files": {
   "0qslg7bgm8p": "在當前服務器存儲錄音等大文件",
@@ -2844,7 +2853,13 @@
   "2fu1ukf7toe": "七成留白",
   "0ya5pnwdyat": "大尺度建築感留白與纖細分割線，乾淨鬆弛",
   "2go0ij3qt44": "未命名",
-  "0gnkrmlc2lz": "最近在做"
+  "0gnkrmlc2lz": "最近在做",
+  "0ai80epr5vd": "大家的頁面",
+  "1gfiia43yo4": "城裡大家最近更新的頁面",
+  "11g4a27t6g7": "全城 · 最近更新",
+  "235wwkfdlxn": "{ago}更新",
+  "14hd38n1ps1": "還沒有人發佈頁面",
+  "1redl7ozk76": "全部 {n} 人"
  },
  "hall": {
   "15c06sn9dgf": "市政廳",
@@ -5030,7 +5045,8 @@
   "22d1ujda27b": "身份碼",
   "1u8r32vhrlv": "相遇",
   "0bytgnae74r": "本人",
-  "0phxfea4obe": "鏈接不完整"
+  "0phxfea4obe": "鏈接不完整",
+  "02lrxczzyt4": "出示護照碼，或掃別人的碼"
  },
  "plaza": {
   "0s11v130t9u": "廣場",
@@ -5146,7 +5162,13 @@
   "0978072cm89": "廣場",
   "1tiareauifx": "文件",
   "0gnksmrt0df": "時刻",
-  "1nghha67usr": "廣場置頂的活動和那天的照片"
+  "1nghha67usr": "廣場置頂的活動和那天的照片",
+  "1m0q4g214hw": "活動的瞬間",
+  "2g3hr8irjxq": "照片和現場留言，來自最近的活動",
+  "129pbuc5tg7": "下一個時刻",
+  "1o2ude9wty1": "{n} 段錄音",
+  "0jz7ww3y337": "活動還沒有照片",
+  "1g3ug1ojjbz": "「{text}」"
  },
  "podcast": {
   "0ucrnaq8ot7": "發佈播客節目，生成可供訂閱的地址",
@@ -7337,6 +7359,7 @@
   "1hg4ovrbg6o": "（沒有正文）",
   "1hirvem2i9i": "當前",
   "1j1shdn3ncz": "正在 PLC 註冊…",
+  "1jlhkh0bx2f": "長按這裡，添加小組件",
   "1lk6twxfgl7": "經典",
   "1mf5bfyhgdi": "剛剛",
   "1mhkvpvulnt": "這座城已於 {date}關閉，只能查看。",
@@ -7348,7 +7371,6 @@
   "1p8aj5uk8sn": "↑↓ 選擇 · ↵ 前往 · Esc 關閉",
   "1paro94ix02": "搜索或快速跳轉…",
   "1pb4lpkklud": "近期沒有活動",
-  "1pxhlax2bj7": "編輯主頁",
   "1qxq545wt1c": "發送",
   "1r1qbk32pmx": "快速跳轉",
   "1r54hpt6rac": "添加",
@@ -7420,15 +7442,21 @@
   "1847xdb9kcv": "點開邀請鏈接，或掃邀請碼",
   "19evtegu6fd": "持照人",
   "19gjxoeaki6": "這是舊版的邀請鏈接，已不能使用。請向邀請人要一個新的邀請鏈接。",
+  "1b07fmr6ubf": "本城居民",
   "1l4ff9sg4zo": "{date} 起",
+  "1mz4aj1gdcq": "待准入",
   "1p10e4jomrd": "沒有身份",
   "1qvg4iun1f9": "下一頁",
+  "1ysr583yboc": "掃碼",
+  "22d1ujda27b": "身份碼",
   "26xy7m16sti": "不是{city}居民",
   "28azy1sssmy": "自我介紹（可不填）",
   "2ao67xr3o1r": "持有人",
   "2drlq25hth9": "這個碼驗不過。",
   "2e73elbs0p8": "申請已發送，等待協調者准入",
   "2en4dsqf5dk": "邀請你入城",
+  "2f2rftaxsel": "本城協調者",
+  "2fx9dmbp0kt": "參觀",
   "2g9459o96b9": "入城"
  },
  "pol-said": {
@@ -7760,6 +7788,7 @@
   "1283x000ojs": "加密",
   "12pkt0z0xgr": "導入",
   "13uoyuuaijv": "僅此設備的數據",
+  "1486k0crwra": "這臺設備上存了多少條記錄",
   "14j8suk8nsg": "城邦護照",
   "14pmlbnar6h": "已清理 {n} 條緩存記錄",
   "163kzsz86tx": "個人名片",
@@ -7795,6 +7824,7 @@
   "1s3bgxbwlkh": "全部",
   "1u101i991wy": "同步表 · {type}",
   "1u8fb2niukv": "複製",
+  "1uhaexlizmc": "存在這臺設備上",
   "1vkbzib0klz": "暫無可清理緩存",
   "1wc1bjddc61": "口令",
   "1ydzdzmi2sf": "存儲佔用",
@@ -7823,6 +7853,7 @@
   "29whjlb5lab": "發佈",
   "2anuuubdfd4": "{cities} 座城 · {total} 項應用選擇（{names}）",
   "2ccbsjabeeb": "園地偏好",
+  "2cjc342ew9p": "{n, plural, other {條記錄}}",
   "2ct4hlacbl9": "{n} 座已存城邦",
   "2cth6oillrj": "密鑰代數",
   "2drqfqq44zn": "{city} · 僅此設備",

@@ -26,6 +26,8 @@ import { DiskSheet, ExportSheet, ImportSheet, InspectSheet, shortDate } from "./
 import "@pol/ui-kit/kiln.css";
 import "./vault.css";
 
+export { records } from "./records.tsx";
+
 type T = VaultProps["t"];
 
 const VAULT_PAGE_SIZE = 40;
@@ -291,7 +293,7 @@ export function VaultPage(props: VaultProps): ReactNode {
       {renderFactorySlot("city.bar", {
         title: t("Data Vault"),
         ...(mobileIn && !isEmpty ? { subTitle: activeNavTitle } : {}),
-        picture: { art: "seal" },
+        picture: { art: "pithos" },
         goBack: mobileIn && !isEmpty ? () => actions.backToIndex() : "/settings",
       })}
       {renderFactorySlot("city.line", {})}

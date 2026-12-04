@@ -1,75 +1,213 @@
 import type { EntryProps, Source } from "@pol/ui";
 import type {} from "@pol/ui-desk/model";
-import { DeskCard, DeskCardLead, type DeskCardRow, DeskCardRows } from "@pol/ui-kit/desk-card";
+import { DeskCard, DeskCardLead, DeskHead, DeskMore } from "@pol/ui-kit/desk-card";
 import { type ReactNode, useMemo } from "react";
 import type { Ev, EvCity, EventsSnap } from "../model.ts";
-import { evSlug } from "./kit.ts";
-import { clock, dayLabel, inCity, over, phase, wall } from "./lib/ev.ts";
+import { coverOf, evSlug } from "./kit.ts";
+import { clock, dayLabel, inCity, isHost, over, phase, tally, wall, weekday } from "./lib/ev.ts";
+import "./card.css";
 
-/** What the events' card on the desktop reads: the events this device knows of and the minute. */
+/** What the events' widgets on the home read: the events this device knows of and the minute. */
 export interface EventsCardFace {
   readonly hooks: { readonly events: Source<EventsSnap>; readonly clock: Source<number> };
 }
 
 type Props = EntryProps<"desk.widget", EventsCardFace, never, "events">;
+type Say = Props["t"];
 
-const CARD_EVENTS = 3;
+/** How many coming events 接下来 lists at most; a shorter card shows fewer. */
+export const NEXT_ROWS = 5;
 
 /**
- * The events the card says: those on the city's calendar that are not over and not cancelled, the one starting
- * first before the others, three at most. An event reached by its link alone is not on the calendar.
+ * The events 接下来 lists: those on the city's calendar that are not over and not cancelled, the one starting first
+ * before the others, five at most. An event reached by its link alone is not on the calendar.
  */
 export function nextEvents(world: ReadonlyMap<string, Ev>, city: EvCity | null, now: number): readonly Ev[] {
   return [...world.values()]
     .filter((e) => e.scope !== "link" && e.state !== "cancelled" && inCity(e, city) && !over(e, now))
     .sort((a, b) => a.start - b.start || a.id.localeCompare(b.id))
-    .slice(0, CARD_EVENTS);
+    .slice(0, NEXT_ROWS);
 }
 
-export function EventsCard({ size, useEvents, useClock, t }: Props): ReactNode {
+/** Where the person stands with an event in a row: going, kept out by a full list, or neither. */
+export type RowState = "going" | "full" | "";
+
+/** The person's state with `e`: going when on its list, full when its list reached its cap without them. */
+export function rowState(e: Pick<Ev, "going" | "cap">, me: string): RowState {
+  if (me !== "" && e.going.has(me)) return "going";
+  if (e.cap !== null && e.going.size >= e.cap) return "full";
+  return "";
+}
+
+/**
+ * The event 下一场 shows: of those the person is going to or hosts, not taken away, not cancelled and not over, the
+ * one starting first. None without an identity.
+ */
+export function featuredEvent(world: ReadonlyMap<string, Ev>, me: string, now: number): Ev | undefined {
+  if (me === "") return undefined;
+  let best: Ev | undefined;
+  for (const e of world.values()) {
+    if (e.removed || e.state === "cancelled" || over(e, now)) continue;
+    if (!e.going.has(me) && !isHost(e, me)) continue;
+    if (!best || e.start < best.start || (e.start === best.start && e.id.localeCompare(best.id) < 0)) best = e;
+  }
+  return best;
+}
+
+/** The day an event starts on, said from `now`: today, tomorrow, else its date and weekday. */
+export function dayWord(t: Say, e: Pick<Ev, "start" | "tz">, now: number): string {
+  const at = wall(e.start, e.tz);
+  if (at.key === wall(now, e.tz).key) return t("Today");
+  if (at.key === wall(now + 86_400_000, e.tz).key) return t("Tomorrow");
+  return dayLabel(at);
+}
+
+/** When an event is, in one short line: under way, else its day and its time (or all day). */
+export function whenWord(t: Say, e: Ev, now: number): string {
+  const p = phase(e, now);
+  if (p === "live" || p === "due") return t("Happening now");
+  return `${dayWord(t, e, now)} ${e.allDay ? t("All day") : clock(wall(e.start, e.tz))}`;
+}
+
+export function EventsCard({ mark, name, useEvents, useClock, t }: Props): ReactNode {
   const world = useEvents((snap) => snap.world);
   const city = useEvents((snap) => snap.city);
+  const me = useEvents((snap) => snap.me);
   const loaded = useEvents((snap) => snap.loaded);
   const now = useClock((n) => n);
   const next = useMemo(() => nextEvents(world, city, now), [world, city, now]);
-  const lead = next[0];
-  if (lead === undefined) {
+  const head = <DeskHead mark={mark} name={name} href="/events" />;
+  const more = <DeskMore href="/events">{t("All Events")}</DeskMore>;
+  if (next.length === 0) {
     return (
-      <DeskCard tinted>
+      <DeskCard>
+        {head}
         <DeskCardLead href="/events" title={loaded ? t("No upcoming events") : undefined} />
+        {more}
       </DeskCard>
     );
   }
-  const href = (e: Ev): string => `/events/${evSlug({ world }, e)}`;
-  const day = (e: Ev): string => {
-    const at = wall(e.start, e.tz);
-    const here = wall(now, e.tz);
-    if (at.key === here.key) return t("Today");
-    if (at.key === wall(now + 86_400_000, e.tz).key) return t("Tomorrow");
-    return dayLabel(at);
-  };
-  const going = (e: Ev): boolean => {
-    const p = phase(e, now);
-    return p === "live" || p === "due";
-  };
-  const rows = next.slice(1).map(
-    (e): DeskCardRow => ({
-      key: e.id,
-      href: href(e),
-      title: e.title,
-      note: going(e) ? t("Happening now") : `${day(e)} ${clock(wall(e.start, e.tz))}`,
-    }),
-  );
+  const today = (e: Ev): boolean => wall(e.start, e.tz).key === wall(now, e.tz).key;
   return (
-    <DeskCard tinted split={size === "medium"}>
-      <DeskCardLead
-        href={href(lead)}
-        kicker={going(lead) ? t("Happening now") : day(lead)}
-        figure={clock(wall(lead.start, lead.tz))}
-        title={lead.title}
-        meta={lead.place}
-      />
-      {size === "small" ? null : <DeskCardRows rows={rows} />}
+    <DeskCard>
+      {head}
+      <div className="ev-w-rows">
+        {next.map((e) => {
+          const at = wall(e.start, e.tz);
+          const state = rowState(e, me);
+          const time = e.allDay ? t("All day") : clock(at);
+          return (
+            <a key={e.id} className="ev-w-row" href={`/events/${evSlug({ world }, e)}`}>
+              <span className="ev-w-date" data-today={today(e) ? "" : undefined}>
+                <span className="ev-w-wd">{today(e) ? t("Today") : weekday(at.wd)}</span>
+                <span className="ev-w-d">{at.d}</span>
+              </span>
+              <span className="ev-w-what">
+                <span className="ev-w-name">{e.title || t("No name")}</span>
+                <span className="ev-w-meta">{e.place ? `${time} · ${e.place}` : time}</span>
+              </span>
+              {state === "going" ? <span className="ev-w-state ok">{t("Signed up")}</span> : null}
+              {state === "full" ? <span className="ev-w-state">{t("List full")}</span> : null}
+            </a>
+          );
+        })}
+      </div>
+      {more}
+    </DeskCard>
+  );
+}
+
+function KeptCover({ cid, type, useFile }: { readonly cid: string; readonly type: string; readonly useFile: Props["useFile"] }): ReactNode {
+  return <CoverImage src={useFile(cid, type) ?? ""} />;
+}
+
+function CoverImage({ src }: { readonly src: string }): ReactNode {
+  if (!src) return <span className="ev-w-ground" />;
+  return <img className="ev-w-img" src={src} alt="" draggable={false} loading="lazy" referrerPolicy="no-referrer" />;
+}
+
+function Cover({ e, useFile }: { readonly e: Ev; readonly useFile: Props["useFile"] }): ReactNode {
+  const c = coverOf(e);
+  if (c && "cid" in c) return <KeptCover cid={c.cid} type={c.type} useFile={useFile} />;
+  return <CoverImage src={c && "url" in c ? c.url : ""} />;
+}
+
+function Stat({ label, n, due = false }: { readonly label: string; readonly n: number; readonly due?: boolean }): ReactNode {
+  return (
+    <span className="ev-w-stat" data-due={due ? "" : undefined}>
+      <span className="ev-w-stat-l">{label}</span>
+      <span className="ev-w-stat-n">{n}</span>
+    </span>
+  );
+}
+
+export function EventsFeatured({ mark, name, useEvents, useClock, useFile, t }: Props): ReactNode {
+  const world = useEvents((snap) => snap.world);
+  const me = useEvents((snap) => snap.me);
+  const loaded = useEvents((snap) => snap.loaded);
+  const now = useClock((n) => n);
+  const e = useMemo(() => featuredEvent(world, me, now), [world, me, now]);
+  if (e === undefined) {
+    return (
+      <DeskCard>
+        <DeskHead mark={mark} name={name} href="/events" />
+        <p className="ev-w-none">{loaded ? t("Events you sign up for show here") : null}</p>
+        <DeskMore href="/events">{t("All Events")}</DeskMore>
+      </DeskCard>
+    );
+  }
+  const href = `/events/${evSlug({ world }, e)}`;
+  const when = whenWord(t, e, now);
+  const title = e.title || t("No name");
+  if (isHost(e, me)) {
+    const { checked, pending } = tally(e);
+    return (
+      <DeskCard tinted>
+        <DeskHead mark={mark} name={name} href={`${href}/manage`} />
+        <a className="ev-w-host" href={`${href}/manage`}>
+          <span className="ev-w-kicker">{t("{when} · You host", { when })}</span>
+          <span className="ev-w-title">{title}</span>
+          {e.place ? <span className="ev-w-place">{e.place}</span> : null}
+        </a>
+        <span className="ev-w-stats">
+          <Stat label={t("Signed up")} n={e.going.size} />
+          <Stat label={t("Checked in")} n={checked} />
+          {e.approve || pending > 0 ? <Stat label={t("Pending approval")} n={pending} due={pending > 0} /> : null}
+        </span>
+        <span className="ev-w-acts">
+          <a className="ev-w-btn" data-on="" href={`${href}/checkin`}>
+            {t("Scan Tickets", { $ctx: "Button: the host scans arriving guests' tickets on the check-in page" })}
+          </a>
+          <a className="ev-w-btn" href={`${href}/manage/guests${pending > 0 ? "/pending" : ""}`}>
+            {t("Guests", { $ctx: "Manage page tab: the people who signed up" })}
+          </a>
+        </span>
+      </DeskCard>
+    );
+  }
+  return (
+    <DeskCard>
+      <div className="ev-w-feat">
+        <a className="ev-w-cover" href={href} tabIndex={-1} aria-label={title}>
+          <Cover e={e} useFile={useFile} />
+        </a>
+        <div className="ev-w-top">
+          <DeskHead mark={mark} name={name} href="/events" light />
+        </div>
+        <div className="ev-w-strip">
+          <a className="ev-w-said" href={href}>
+            <span className="ev-w-kicker">
+              <span className="ev-w-when">{when}</span>
+              <span className="ev-w-chip">{t("Signed up")}</span>
+            </span>
+            <span className="ev-w-title">{title}</span>
+            {e.place ? <span className="ev-w-place">{e.place}</span> : null}
+          </a>
+          <a className="ev-w-ticket" href={`${href}/ticket`}>
+            {t("Ticket", { $ctx: "Link: view your own ticket (QR code) for this event" })}
+          </a>
+        </div>
+      </div>
     </DeskCard>
   );
 }

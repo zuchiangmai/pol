@@ -3,6 +3,7 @@ import type { Standing } from "@pol/contract/market";
 import { forPerson } from "@pol/contract/market";
 import type { AppEntry, EntryProps, Source, SourceHook } from "@pol/ui";
 import { Button } from "@pol/ui-kit/button";
+import type { DeskMark } from "@pol/ui-kit/desk-card";
 import { Icon, PersonAvatar } from "@pol/ui-kit/figures";
 import { TreeView } from "@pol/ui-kit/tree";
 import {
@@ -31,7 +32,7 @@ import {
   withWidget,
 } from "../home.ts";
 import { markClass, markColors, markIcon } from "../mark.ts";
-import type { WidgetOffer, WidgetShape } from "../model.ts";
+import type { DeskEditApp, DeskWidgetOwner, WidgetOffer } from "../model.ts";
 import {
   type CardSize,
   cellsOf,
@@ -111,9 +112,9 @@ export function DeskPage(props: DeskProps): ReactNode {
 }
 
 /**
- * The desktop's frame (the city's button, the person's mark or 登录) around a home of pages, `Home`. On a phone, while
- * the home is edited, 完成 stands in the city button's place and ＋ (添加小组件) in the person's; on a computer
- * (`wide`), 编辑主页 stands before the person's mark, and `Home` draws what editing it needs.
+ * The desktop's frame (the city's button, the person's mark or 登录) around a home of pages, `Home`. A long press on a
+ * widget edits the home; Escape ends it. On a phone, while the home is edited, 完成 stands in the city button's place
+ * and ＋ (添加小组件) in the person's; on a computer (`wide`), `Home` draws what editing it needs.
  */
 export function DeskFrame({
   Home,
@@ -132,6 +133,7 @@ export function DeskFrame({
   useTurns,
   useOffers,
   useHome,
+  useNow,
   useStore,
   actions,
   go,
@@ -153,7 +155,25 @@ export function DeskFrame({
   const editing = useStore((state) => state.editing) && me !== undefined;
   const phoneEditing = editing && !wide;
   return (
-    <div id="desk" data-editing={editing ? "" : undefined}>
+    // biome-ignore lint/a11y/noStaticElementInteractions: Escape and a press on a page's bare ground end editing as 完成 does, which stays the control
+    <div
+      id="desk"
+      data-editing={editing ? "" : undefined}
+      onKeyDown={
+        editing
+          ? (event) => {
+              if (event.key === "Escape") actions.setEditing(false);
+            }
+          : undefined
+      }
+      onClick={
+        editing
+          ? (event) => {
+              if (event.target instanceof Element && event.target.matches(BARE)) actions.setEditing(false);
+            }
+          : undefined
+      }
+    >
       <header className="top">
         {phoneEditing ? (
           <Button className="done-btn" variant="primary" onClick={() => actions.setEditing(false)}>
@@ -174,16 +194,9 @@ export function DeskFrame({
               <Icon name="i-plus" className="add-widget-icon" />
             </button>
           ) : me !== undefined ? (
-            <>
-              {wide && !editing ? (
-                <Button className="edit-home-btn" onClick={() => actions.setEditing(true)}>
-                  {t("Edit Home")}
-                </Button>
-              ) : null}
-              <button className="me-btn" title={words.hall("Identity")} aria-label={words.hall("Identity")} type="button" onClick={openMe}>
-                <PersonAvatar did={me} avatar={avatar} useFile={useFile} size={44} />
-              </button>
-            </>
+            <button className="me-btn" title={words.hall("Identity")} aria-label={words.hall("Identity")} type="button" onClick={openMe}>
+              <PersonAvatar did={me} avatar={avatar} useFile={useFile} size={44} />
+            </button>
           ) : canLogin ? (
             <>
               <Button className="login-btn" onClick={login}>
@@ -206,6 +219,7 @@ export function DeskFrame({
         useTurns={useTurns}
         useOffers={useOffers}
         useHome={useHome}
+        useNow={useNow}
         useStore={useStore}
         actions={actions}
         go={go}
@@ -232,6 +246,7 @@ export type HomeProps = Pick<
   | "useTurns"
   | "useOffers"
   | "useHome"
+  | "useNow"
   | "useStore"
   | "actions"
   | "go"
@@ -252,6 +267,7 @@ interface Place {
 const PASSPORT: Place = { key: "shell.passport", size: "icon" };
 const ADD: Place = { key: "shell.add", size: "icon" };
 const PER_PAGE = PAGE_COLUMNS * PAGE_ROWS;
+const BARE = ".page, .shelf, .shelf-grid, .shelf-head";
 const GRID = { "--cols": PAGE_COLUMNS, "--rows": PAGE_ROWS } as CSSProperties;
 
 /** The apps with a tile for this person, and the home's pages of widgets as they see them. */
@@ -295,7 +311,10 @@ export function useShown(
   const usable = useMemo(() => {
     if (!signed) return [];
     const down = new Set(failed.split(" "));
-    const names = new Set(shown.filter((app) => widgetsFrom(app) && !down.has(app.id)).map((app) => app.name));
+    const names = new Set([
+      ...Object.keys(BUILT_IN),
+      ...shown.filter((app) => widgetsFrom(app) && !down.has(app.id)).map((app) => app.name),
+    ]);
     return offered.filter((offer) => names.has(offer.app));
   }, [offered, shown, signed, failed]);
   const home = useMemo(() => homeOf(stored, usable), [stored, usable]);
@@ -335,7 +354,16 @@ export function useHomeEdit(
 ): HomeEdit {
   const editing = useStore((state) => state.editing) && signed;
   const adding = useStore((state) => state.adding) && editing;
-  const withMark = useMemo(() => shown.filter((app) => offers.some((offer) => offer.app === app.name)), [shown, offers]);
+  const withMark = useMemo(
+    (): DeskEditApp[] => [
+      ...Object.entries(BUILT_IN).flatMap(([name, look]) => {
+        const first = offers.find((offer) => offer.app === name);
+        return first ? [{ id: name, name, title: first.name, look }] : [];
+      }),
+      ...shown.filter((app) => offers.some((offer) => offer.app === app.name)),
+    ],
+    [shown, offers],
+  );
   const titleOf = (page: string | undefined): string | undefined => (page === undefined ? undefined : pageTitle(page, t));
   return {
     editing,
@@ -452,24 +480,19 @@ function Pages({
       <div className="pages" style={GRID} ref={hold} onScroll={turned}>
         {screens.map((screen, at) => (
           <section key={screen.key} className="page" aria-label={label(at + 1)} {...held}>
-            {screen.widgets.map((widget) => {
-              const app = byName.get(widget.app);
-              return app ? (
-                <CardPlace
-                  key={widget.id}
-                  app={app}
-                  size={drawnSize(widget.shape)}
-                  shape={widget.shape}
-                  useLooks={useLooks}
-                  openApp={openApp}
-                  {...(edit.editing
-                    ? { remove: { label: t("Remove {name}", { name: widget.name }), go: () => edit.remove(widget.id) } }
-                    : {})}
-                >
-                  {renderSlot("desk.widget", { size: drawnSize(widget.shape) }, { only: widget.id })}
-                </CardPlace>
-              ) : null;
-            })}
+            {screen.widgets.map((widget) => (
+              <CardPlace
+                key={widget.id}
+                widget={widget}
+                appId={byName.get(widget.app)?.id}
+                size={drawnSize(widget.shape)}
+                useLooks={useLooks}
+                draw={(owner) => renderSlot("desk.widget", owner, { only: widget.id })}
+                {...(edit.editing
+                  ? { remove: { label: t("Remove {name}", { name: widget.name }), go: () => edit.remove(widget.id) } }
+                  : {})}
+              />
+            ))}
             {screen.widgets.length === 0 ? <p className="page-empty">{t("This page is empty")}</p> : null}
             {edit.editing && screen.page === MY_PAGE && screen.key.endsWith(":0") ? (
               <Button className="remove-page" onClick={edit.removePage}>
@@ -554,7 +577,7 @@ interface AppTileProps {
   readonly still?: boolean;
 }
 
-const groundOf = (look: Look): CSSProperties | undefined => {
+const groundOf = (look: Pick<Look, "icon" | "color">): CSSProperties | undefined => {
   const colors = markColors(look);
   return colors ? ({ "--c": colors.c, "--l": colors.l } as CSSProperties) : undefined;
 };
@@ -593,25 +616,34 @@ export function AppTile({ app, useLooks, useTile, openApp, warmApp, activateApp,
   );
 }
 
-interface CardPlaceProps extends Pick<AppTileProps, "app" | "useLooks" | "openApp"> {
+const BUILT_IN: Readonly<Record<string, Pick<Look, "icon" | "color">>> = {
+  passport: { icon: "p-passport", color: "blue" },
+  vault: { icon: "p-pithos", color: "ink" },
+};
+
+interface CardPlaceProps {
+  readonly widget: WidgetOffer;
+  readonly appId: string | undefined;
   readonly size: CardSize;
-  readonly shape: WidgetShape;
-  readonly children: ReactNode;
+  readonly useLooks: SourceHook<Looks>;
+  readonly draw: (owner: DeskWidgetOwner) => ReactNode;
   readonly remove?: { readonly label: string; readonly go: () => void };
 }
 
-/** A widget's place: its app's ground, what the app draws, and the app's name under it. */
-export function CardPlace({ app, size, shape, useLooks, openApp, children, remove }: CardPlaceProps): ReactNode {
-  const look = useLooks((looks): Look | undefined => looks[app.id]);
-  const still = remove ? true : undefined;
+/**
+ * A widget's place: its app's ground, and the widget, handed its app's mark and its own name to draw in its head. No
+ * words of the home's stand over or under it. Named for the page's view transition, so it moves when others go.
+ */
+export function CardPlace({ widget, appId, size, useLooks, draw, remove }: CardPlaceProps): ReactNode {
+  const own = useLooks((looks): Look | undefined => (appId === undefined ? undefined : looks[appId]));
+  const look = own ?? BUILT_IN[widget.app];
+  if (look === undefined) return null;
+  const mark: DeskMark = { icon: markIcon(look), ground: markClass(look), colors: markColors(look) };
   return (
-    <div className="card-place" data-size={size} data-shape={shape}>
-      <div className={look ? `card-face ${markClass(look)}` : "card-face"} style={look ? groundOf(look) : undefined} inert={still}>
-        {children}
+    <div className="card-place" data-size={size} data-shape={widget.shape}>
+      <div className={`card-face ${mark.ground}`} style={groundOf(look)} inert={remove ? true : undefined}>
+        {draw({ size, mark, name: widget.name })}
       </div>
-      <button className="card-name" type="button" inert={still} onClick={() => openApp(app.id)}>
-        {app.title}
-      </button>
       {remove ? (
         <button className="card-remove" type="button" title={remove.label} aria-label={remove.label} onClick={remove.go}>
           <span aria-hidden="true" />

@@ -288,3 +288,53 @@ test("scanning or pasting a device login code in ScanSheet hands it to giveCode 
   expect(giveCode).toHaveBeenCalledWith(loginUrl);
   expect(document.body.querySelector('input[placeholder="粘贴码"]')).toBeNull();
 });
+
+const asking = (hash: string): PassportProps["usePanelInfo"] =>
+  hookOf({
+    activePanelId: null,
+    app: null,
+    rest: "",
+    missing: null,
+    path: "/passport",
+    search: "",
+    hash,
+    from: undefined,
+    move: 0,
+    moved: false,
+    y: 0,
+  });
+
+test("an address ending in #scan opens the scanner, which takes the ask off the address once it took a code", async () => {
+  const went: string[] = [];
+  const take = vi.fn(async (text: string) => ({ kind: "login" as const, code: text }));
+  draw(
+    {},
+    {
+      usePanelInfo: asking("#scan"),
+      go: (address, options) => void went.push(`${address} ${options?.replace}`),
+      take,
+      giveCode: () => true,
+    },
+  );
+  const input = document.body.querySelector<HTMLInputElement>('input[placeholder="粘贴码"]');
+  expect(input).not.toBeNull();
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, "a-code");
+    input?.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const confirmBtn = [...document.body.querySelectorAll("button")].find((b) => b.textContent === "确定");
+  await act(async () => confirmBtn?.click());
+  expect(went).toEqual(["/passport true"]);
+});
+
+test("an address ending in #code opens the person's code; with no ask the booklet opens no sheet", async () => {
+  draw({}, { usePanelInfo: asking("#code") });
+  await vi.waitFor(() => expect(document.body.querySelector(".pf-code .pf-qr svg")).not.toBeNull());
+  act(() => {
+    for (const root of roots.splice(0)) root.unmount();
+  });
+  document.body.replaceChildren();
+  draw({}, { usePanelInfo: asking("") });
+  expect(document.body.querySelector(".pf-code")).toBeNull();
+  expect(document.body.querySelector('input[placeholder="粘贴码"]')).toBeNull();
+});

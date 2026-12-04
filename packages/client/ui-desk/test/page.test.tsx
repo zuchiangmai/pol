@@ -128,7 +128,7 @@ async function draw(setup: Setup = {}): Promise<HTMLElement> {
         t={domain("pol-shell")}
       />
     ) : (
-      <i data-place={name} data-card={opts?.only} data-size={sizeIn(owner)} />
+      <i data-place={name} data-card={opts?.only} data-size={sizeIn(owner)} data-owner={JSON.stringify(owner)} />
     )) as unknown as Props["renderSlot"];
   const Home = setup.home === "now" ? NowPage : setup.wide ? WideDeskPage : DeskPage;
   await act(async () =>
@@ -326,18 +326,20 @@ const pageNames = (box: HTMLElement): (string | null)[] =>
 
 const HOME_APPS = [entry("events", "活动"), entry("archive", "档案馆"), entry("plaza", "广场")];
 
-test("someone signed in has the home's pages of widgets first, each drawn by its app at its shape's size, then the icons", async () => {
-  const opened: string[] = [];
-  const box = await draw({ apps: HOME_APPS, openApp: (id) => void opened.push(id) });
+test("someone signed in has the home's pages of widgets first, each drawn by its app at its shape's size with its app's mark and its name, then the icons", async () => {
+  const box = await draw({ apps: HOME_APPS });
   expect(pageNames(box)).toEqual(["第 1 页：活动", "第 2 页：分享", "第 3 页"]);
   expect(cards(box)).toEqual(["events/next:large", "plaza/moments:large"]);
   expect(box.querySelector(".card-place [data-card]")?.getAttribute("data-place")).toBe("desk.widget");
   expect(box.querySelector(".card-place")?.getAttribute("data-shape")).toBe("large");
   expect(box.querySelector(".card-place .card-face")?.className).toBe("card-face p-theatre");
   expect(names(box)).toEqual(["护照", "活动", "档案馆", "广场", "添加应用"]);
-
-  (box.querySelector(".card-place .card-name") as HTMLButtonElement).click();
-  expect(opened).toEqual(["id-events"]);
+  expect(JSON.parse(box.querySelector(".card-place [data-owner]")?.getAttribute("data-owner") ?? "")).toEqual({
+    size: "large",
+    mark: { icon: "p-theatre", ground: "p-theatre" },
+    name: "接下来",
+  });
+  expect(box.querySelector(".card-place")?.textContent).toBe("");
 });
 
 test("someone with no identity has no widgets; an app that failed, one another publisher made, and one turned off have none", async () => {
@@ -350,6 +352,23 @@ test("someone with no identity has no widgets; an app that failed, one another p
 
   const theirs: AppEntry = { ...entry("plaza", "广场"), publisher: "did:zu:someone" };
   expect(cards(await draw({ apps: [theirs, entry("events", "活动", false)] }))).toEqual([]);
+});
+
+test("the passport's and 数据舱's widgets are drawn with their own marks though those apps have no tile; another app's without a tile is not", async () => {
+  const offers = [
+    offer("passport/pass", "护照", "small", "events"),
+    offer("vault/records", "数据舱", "small", "share"),
+    offer("ghost/w", "幽灵", "small", "share"),
+  ];
+  const box = await draw({ apps: [], offers });
+  expect(cards(box)).toEqual(["passport/pass:small", "vault/records:small"]);
+  const marks = [...box.querySelectorAll(".card-place [data-owner]")].map(
+    (place) => JSON.parse(place.getAttribute("data-owner") ?? "").mark,
+  );
+  expect(marks).toEqual([
+    { icon: "p-passport", ground: "p-passport" },
+    { icon: "p-pithos", ground: "p-pithos" },
+  ]);
 });
 
 test("the pages the person left stand in place of the home's own: a page too full goes on over two, 我的一页 stands empty, one not known is left out", async () => {
@@ -439,6 +458,19 @@ test("holding the home edits it: 完成 and ＋ stand in the top, a widget is ta
   expect(archive()?.hasAttribute("inert")).toBe(false);
 });
 
+test("＋ lists the passport's and 数据舱's widgets under their own names and marks", async () => {
+  const ui = cell<Ui>({ ...UI, editing: true });
+  const offers = [offer("passport/pass", "护照", "small", "events"), offer("vault/records", "数据舱", "small", "share")];
+  const box = await draw({ apps: [], offers, ui });
+  await act(async () => (box.querySelector(".top .add-widget") as HTMLButtonElement).click());
+  const groups = [...document.querySelectorAll(".widget-sheet .widget-app")];
+  expect(groups.map((group) => group.querySelector(".widget-app-name")?.textContent)).toEqual(["护照", "数据舱"]);
+  expect(groups.map((group) => group.querySelector(".widget-app-mark")?.className)).toEqual([
+    "widget-app-mark p-passport",
+    "widget-app-mark p-pithos",
+  ]);
+});
+
 test("someone with no identity holds the home and nothing changes: there is nothing to edit", async () => {
   const ui = cell<Ui>(UI);
   const box = await draw({ me: undefined, apps: HOME_APPS, ui });
@@ -504,7 +536,7 @@ test("on a computer the home is its pages of widgets by name, then the library w
   expect([...box.querySelectorAll(".dots > .dot")].map((dot) => dot.getAttribute("aria-current"))).toEqual(["page", null, null]);
 });
 
-test("on a computer 编辑主页 edits the home: a bar to add widgets and finish, the home's empty pages, and 删掉这一页 on 我的一页", async () => {
+test("on a computer a long press on a widget or a page edits the home: a bar to add widgets and finish, the home's empty pages, and 删掉这一页 on 我的一页", async () => {
   const kept: HomeLayout[] = [];
   const ui = cell<Ui>(UI);
   const stored = cell<HomeLayout | undefined>({
@@ -517,15 +549,20 @@ test("on a computer 编辑主页 edits the home: a bar to add widgets and finish
   const titles = (): (string | undefined)[] =>
     [...box.querySelectorAll(".shelves > .shelf:not(.library) h2")].map((h) => h.textContent ?? undefined);
   expect(titles()).toEqual(["活动", "我的一页"]);
-  expect(box.querySelector(".shelf-empty")?.textContent).toBe("这一页还空着点上面的「添加小组件」，放你想看的");
+  expect(box.querySelector(".shelf-empty")?.textContent).toBe("这一页还空着长按这里，添加小组件");
   expect(box.querySelector(".edit-bar")).toBeNull();
-  expect(box.querySelector(".me-slot > .edit-home-btn + .me-btn")).not.toBeNull();
+  expect(box.querySelector(".me-slot")?.childElementCount).toBe(1);
+  expect(box.querySelector(".shelf-head")?.textContent).toBe("活动1 月 1 日 周四");
 
-  await act(async () => (box.querySelector(".edit-home-btn") as HTMLButtonElement).click());
+  await hold(box.querySelector(".card-place") as Element);
   expect(ui.getSnapshot().editing).toBe(true);
-  expect(box.querySelector(".edit-home-btn")).toBeNull();
+  const ended = new MouseEvent("click", { bubbles: true, cancelable: true });
+  await act(async () => box.querySelector(".card-place")?.dispatchEvent(ended));
+  expect(ended.defaultPrevented).toBe(true);
+  expect(ui.getSnapshot().editing).toBe(true);
   expect([...(box.querySelector(".edit-bar")?.querySelectorAll("button") ?? [])].map((b) => b.textContent)).toEqual(["添加小组件", "完成"]);
   expect(titles()).toEqual(["活动", "分享", "城里", "我的一页"]);
+  expect(box.querySelector(".shelf-empty")?.textContent).toBe("这一页还空着点上面的「添加小组件」，放你想看的");
 
   await act(async () => (box.querySelector(".remove-page") as HTMLButtonElement).click());
   expect(kept).toEqual([{ pages: [{ id: "events", widgets: ["events/next"] }] }]);
@@ -539,6 +576,19 @@ test("on a computer 编辑主页 edits the home: a bar to add widgets and finish
 
   await act(async () => [...box.querySelectorAll<HTMLButtonElement>(".edit-bar button")].at(-1)?.click());
   expect(ui.getSnapshot().editing).toBe(false);
+
+  await act(async () =>
+    box.querySelector(".card-place")?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })),
+  );
+  expect(ui.getSnapshot().editing).toBe(true);
+  await act(async () => box.querySelector(".shelf-grid")?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+  expect(ui.getSnapshot().editing).toBe(false);
+  await act(async () => ui.set({ ...UI, editing: true }));
+  await act(async () => box.querySelector(".card-remove")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  expect(ui.getSnapshot().editing).toBe(false);
+
+  await hold(box.querySelector(".shelf-empty") as Element);
+  expect(ui.getSnapshot().editing).toBe(true);
 });
 
 test("on a computer the arrows and the keys that turn the home's page turn it, and none turns it past the first or last", async () => {

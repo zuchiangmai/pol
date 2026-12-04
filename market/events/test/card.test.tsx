@@ -6,20 +6,27 @@ import { hookOf, standardKit } from "@pol/ui/testing";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
-import type { Ev, EvCity, EventsSnap } from "../src/model.ts";
+import type { Ev, EvCity, EventsSnap, OsRecord } from "../src/model.ts";
+import { person, rec } from "./screens/data.ts";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
-const { EventsCard, nextEvents } = await import("../src/client/card.tsx");
+const { EventsCard, EventsFeatured, featuredEvent, nextEvents, rowState } = await import("../src/client/card.tsx");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const HOST = "did:zu:host";
+const ME = "did:zu:me";
+const OTHER = "did:zu:other";
 const CITY = "did:zu:city";
 const HOUR = 3_600_000;
 const NOW = Date.UTC(2026, 11, 4, 9);
+const MARK = { icon: "p-theatre", ground: "p-theatre" };
+const t = domain("events");
 
-const city: EvCity = { id: CITY, name: "本城", loaded: true, members: new Set([HOST]), member: true, reviewer: false };
+const city: EvCity = { id: CITY, name: "City", loaded: true, members: new Set([HOST, ME]), member: true, reviewer: false };
+
+const goingOf = (...who: string[]): ReadonlyMap<string, OsRecord> => new Map(who.map((w) => [w, rec("ev/join", w, NOW - HOUR)]));
 
 function ev(key: string, title: string, start: number, over: Partial<Ev> = {}): Ev {
   const id = `${HOST}~${key}`;
@@ -30,7 +37,7 @@ function ev(key: string, title: string, start: number, over: Partial<Ev> = {}): 
     at: NOW - HOUR,
     title,
     about: "",
-    place: "公共厨房",
+    place: "Shared Kitchen",
     start,
     end: start + 2 * HOUR,
     tz: "UTC",
@@ -92,7 +99,7 @@ const worldOf = (events: readonly Ev[]): ReadonlyMap<string, Ev> => new Map(even
 
 const snapOf = (events: readonly Ev[], over: Partial<EventsSnap> = {}): EventsSnap => ({
   loaded: true,
-  me: HOST,
+  me: ME,
   world: worldOf(events),
   gone: new Set(),
   city,
@@ -109,78 +116,182 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-function draw(snap: EventsSnap, size: "small" | "medium" | "large" = "small"): HTMLElement {
+type Widget = typeof EventsCard;
+
+function draw(Widget: Widget, snap: EventsSnap, files: Readonly<Record<string, string>> = {}): HTMLElement {
   const box = document.createElement("div");
   document.body.append(box);
   root = createRoot(box);
   act(() =>
     root?.render(
-      <EventsCard {...standardKit()} size={size} useEvents={hookOf(cell(snap))} useClock={hookOf(cell(NOW))} t={domain("events")} />,
+      <Widget
+        {...standardKit({ useFile: (cid: string) => files[cid] })}
+        size="large"
+        mark={MARK}
+        name="Widget"
+        useEvents={hookOf(cell(snap))}
+        useClock={hookOf(cell(NOW))}
+        t={t}
+      />,
     ),
   );
   return box;
 }
 
 const text = (box: ParentNode, selector: string): string | undefined => box.querySelector(selector)?.textContent ?? undefined;
+const texts = (box: ParentNode, selector: string): (string | null)[] => [...box.querySelectorAll(selector)].map((x) => x.textContent);
 
-test("the card's events are the city's that are not over, the one starting first before the others, three at most", () => {
-  const dinner = ev("dinner", "周五社区晚餐", NOW + 10 * HOUR);
-  const night = ev("night", "开源硬件夜", NOW + 34 * HOUR);
-  const walk = ev("walk", "城市徒步", NOW + 70 * HOUR);
-  const talk = ev("talk", "夜谈", NOW + 90 * HOUR);
+test("接下来 lists the city's events that are not over, the one starting first before the others, five at most", () => {
+  const coming = ["dinner", "night", "walk", "talk", "read", "run"].map((k, i) => ev(k, k, NOW + (i + 1) * 10 * HOUR));
   const world = worldOf([
-    talk,
-    walk,
-    night,
-    dinner,
-    ev("past", "昨天的", NOW - 30 * HOUR),
-    ev("off", "取消的", NOW + HOUR, { state: "cancelled" }),
-    ev("link", "只凭链接", NOW + HOUR, { scope: "link" }),
-    ev("wait", "待审核", NOW + HOUR, { review: "wait" }),
-    ev("else", "别的城", NOW + HOUR, { polis: "did:zu:other" }),
+    ...coming.toReversed(),
+    ev("past", "past", NOW - 30 * HOUR),
+    ev("off", "off", NOW + HOUR, { state: "cancelled" }),
+    ev("link", "link", NOW + HOUR, { scope: "link" }),
+    ev("wait", "wait", NOW + HOUR, { review: "wait" }),
+    ev("else", "else", NOW + HOUR, { polis: "did:zu:else" }),
   ]);
-  expect(nextEvents(world, city, NOW).map((e) => e.title)).toEqual(["周五社区晚餐", "开源硬件夜", "城市徒步"]);
+  expect(nextEvents(world, city, NOW).map((e) => e.title)).toEqual(["dinner", "night", "walk", "talk", "read"]);
   expect(nextEvents(world, null, NOW)).toEqual([]);
 });
 
-test("the small card says the next event: its day, its time, what it is and where, and leads to its page", () => {
-  const box = draw(snapOf([ev("night", "开源硬件夜", NOW + 34 * HOUR), ev("dinner", "周五社区晚餐", NOW + 10 * HOUR)]));
-  expect(box.querySelector(".dc")?.hasAttribute("data-tinted")).toBe(true);
-  expect(text(box, ".dc-kicker")).toBe("今天");
-  expect(text(box, ".dc-figure")).toBe("19:00");
-  expect(text(box, ".dc-title")).toBe("周五社区晚餐");
-  expect(text(box, ".dc-lead .dc-meta")).toBe("公共厨房");
-  expect(box.querySelector(".dc-lead")?.getAttribute("href")).toMatch(/^\/events\/.+/);
-  expect(box.querySelector(".dc-rows")).toBeNull();
+test("a row says the person is going when on the list, the list is full when its cap is reached without them, else nothing", () => {
+  expect(rowState(ev("a", "a", NOW, { going: goingOf(ME) }), ME)).toBe("going");
+  expect(rowState(ev("a", "a", NOW, { going: goingOf(ME, OTHER), cap: 2 }), ME)).toBe("going");
+  expect(rowState(ev("a", "a", NOW, { going: goingOf(OTHER), cap: 1 }), ME)).toBe("full");
+  expect(rowState(ev("a", "a", NOW, { going: goingOf(OTHER), cap: 2 }), ME)).toBe("");
+  expect(rowState(ev("a", "a", NOW, { going: goingOf(OTHER) }), ME)).toBe("");
+  expect(rowState(ev("a", "a", NOW, { going: goingOf(OTHER), cap: 1 }), "")).toBe("full");
 });
 
-test("an event under way says so in place of its day; tomorrow's says tomorrow", () => {
-  const live = draw(snapOf([ev("dinner", "周五社区晚餐", NOW - HOUR)]));
-  expect(text(live, ".dc-kicker")).toBe("进行中");
-  act(() => root?.unmount());
-  const tomorrow = draw(snapOf([ev("night", "开源硬件夜", NOW + 34 * HOUR)]));
-  expect(text(tomorrow, ".dc-kicker")).toBe("明天");
+test("下一场 is the soonest event the person goes to or hosts that is not over, cancelled or taken away", () => {
+  const mine = ev("mine", "mine", NOW + 30 * HOUR, { going: goingOf(ME) });
+  const hosted = ev("hosted", "hosted", NOW + 20 * HOUR, { hosts: [ME] });
+  const world = worldOf([
+    mine,
+    hosted,
+    ev("theirs", "theirs", NOW + HOUR, { going: goingOf(OTHER) }),
+    ev("past", "past", NOW - 30 * HOUR, { going: goingOf(ME) }),
+    ev("off", "off", NOW + HOUR, { going: goingOf(ME), state: "cancelled" }),
+    ev("gone", "gone", NOW + HOUR, { going: goingOf(ME), removed: true }),
+  ]);
+  expect(featuredEvent(world, ME, NOW)?.title).toBe("hosted");
+  expect(featuredEvent(worldOf([mine]), ME, NOW)?.title).toBe("mine");
+  expect(featuredEvent(worldOf([ev("live", "live", NOW - HOUR, { going: goingOf(ME) }), mine]), ME, NOW)?.title).toBe("live");
+  expect(featuredEvent(world, "", NOW)).toBeUndefined();
+  expect(featuredEvent(worldOf([]), ME, NOW)).toBeUndefined();
 });
 
-test("a wider card stands its parts side by side and lists the events after the first, each leading to its own page", () => {
+test("接下来 draws its head, a dated row per event with the person's state, and a link to all events", () => {
   const box = draw(
-    snapOf([ev("dinner", "周五社区晚餐", NOW + 10 * HOUR), ev("night", "开源硬件夜", NOW + 34 * HOUR), ev("walk", "城市徒步", NOW - HOUR)]),
-    "medium",
+    EventsCard,
+    snapOf([
+      ev("dinner", "Community Dinner", NOW + 10 * HOUR, { going: goingOf(ME) }),
+      ev("night", "Hardware Night", NOW + 34 * HOUR, { going: goingOf(OTHER), cap: 1, place: "" }),
+      ev("walk", "City Walk", NOW + 58 * HOUR),
+    ]),
   );
-  expect(box.querySelector(".dc")?.hasAttribute("data-split")).toBe(true);
-  expect(text(box, ".dc-title")).toBe("城市徒步");
-  expect([...box.querySelectorAll(".dc-row-title")].map((row) => row.textContent)).toEqual(["周五社区晚餐", "开源硬件夜"]);
-  expect([...box.querySelectorAll(".dc-row .dc-meta")].map((row) => row.textContent)).toEqual(["今天 19:00", "明天 19:00"]);
-  const links = [...box.querySelectorAll("a")].map((a) => a.getAttribute("href"));
-  expect(new Set(links).size).toBe(3);
+  expect(box.querySelector(".dc")?.hasAttribute("data-tinted")).toBe(false);
+  expect(text(box, ".dc-head-title")).toBe("Widget");
+  expect(texts(box, ".ev-w-name")).toEqual(["Community Dinner", "Hardware Night", "City Walk"]);
+  expect(texts(box, ".ev-w-wd")).toEqual([t("Today"), "周六", "周日"]);
+  expect(texts(box, ".ev-w-d")).toEqual(["4", "5", "6"]);
+  expect(box.querySelectorAll(".ev-w-date[data-today]").length).toBe(1);
+  expect(texts(box, ".ev-w-meta")).toEqual(["19:00 · Shared Kitchen", "19:00", "19:00 · Shared Kitchen"]);
+  expect(texts(box, ".ev-w-state")).toEqual([t("Signed up"), t("List full")]);
+  expect(box.querySelector(".ev-w-state.ok")?.textContent).toBe(t("Signed up"));
+  const rows = [...box.querySelectorAll(".ev-w-row")].map((a) => a.getAttribute("href"));
+  expect(rows.every((href) => href?.startsWith("/events/"))).toBe(true);
+  expect(new Set(rows).size).toBe(3);
+  expect(box.querySelector(".dc-more")?.getAttribute("href")).toBe("/events");
+  expect(text(box, ".dc-more")).toBe(t("All Events"));
 });
 
-test("with no event coming the card says so and leads to the calendar; before the records are read it says nothing", () => {
-  const none = draw(snapOf([]));
-  expect(text(none, ".dc-title")).toBe("暂无即将举行的活动");
+test("with no event coming 接下来 says so and leads to the calendar; before the records are read it says nothing", () => {
+  const none = draw(EventsCard, snapOf([]));
+  expect(text(none, ".dc-title")).toBe(t("No upcoming events"));
   expect(none.querySelector(".dc-lead")?.getAttribute("href")).toBe("/events");
+  expect(none.querySelector(".ev-w-row")).toBeNull();
   act(() => root?.unmount());
-  const unread = draw(snapOf([], { loaded: false }));
+  const unread = draw(EventsCard, snapOf([], { loaded: false }));
   expect(unread.querySelector(".dc-title")).toBeNull();
-  expect(unread.querySelector(".dc")).not.toBeNull();
+  expect(unread.querySelector(".dc-head")).not.toBeNull();
+});
+
+test("下一场 for a guest draws the cover, when it starts, that they signed up, what and where, and their ticket", () => {
+  const box = draw(EventsFeatured, snapOf([ev("night", "Hardware Night", NOW + 10 * HOUR, { going: goingOf(ME) })]));
+  expect(box.querySelector(".ev-w-ground")).not.toBeNull();
+  expect(box.querySelector(".dc-head")?.hasAttribute("data-light")).toBe(true);
+  expect(text(box, ".ev-w-when")).toBe(`${t("Today")} 19:00`);
+  expect(text(box, ".ev-w-chip")).toBe(t("Signed up"));
+  expect(text(box, ".ev-w-title")).toBe("Hardware Night");
+  expect(text(box, ".ev-w-place")).toBe("Shared Kitchen");
+  const page = box.querySelector(".ev-w-said")?.getAttribute("href") ?? "";
+  expect(page).toMatch(/^\/events\/.+/);
+  expect(box.querySelector(".ev-w-cover")?.getAttribute("href")).toBe(page);
+  expect(box.querySelector(".ev-w-ticket")?.getAttribute("href")).toBe(`${page}/ticket`);
+  expect(text(box, ".ev-w-ticket")).toBe(t("Ticket", { $ctx: "Link: view your own ticket (QR code) for this event" }));
+  expect(box.querySelector(".ev-w-stats")).toBeNull();
+});
+
+test("下一场 draws the event's kept cover, or the picture of an event taken in, and says tomorrow's day", () => {
+  const kept = draw(
+    EventsFeatured,
+    snapOf([ev("night", "Hardware Night", NOW + 34 * HOUR, { going: goingOf(ME), cover: "bafy", coverType: "image/jpeg" })]),
+    { bafy: "blob:cover" },
+  );
+  expect(kept.querySelector(".ev-w-img")?.getAttribute("src")).toBe("blob:cover");
+  expect(text(kept, ".ev-w-when")).toBe(`${t("Tomorrow")} 19:00`);
+  act(() => root?.unmount());
+  const src = { from: "luma", id: "x", url: "https://example.org/e", group: "", host: "", seen: 0, gid: "", series: "" };
+  const taken = draw(
+    EventsFeatured,
+    snapOf([ev("night", "Hardware Night", NOW - HOUR, { going: goingOf(ME), src, image: "https://example.org/c.jpg" })]),
+  );
+  expect(taken.querySelector(".ev-w-img")?.getAttribute("src")).toBe("https://example.org/c.jpg");
+  expect(text(taken, ".ev-w-when")).toBe(t("Happening now"));
+});
+
+test("下一场 for a host draws the tinted card with its numbers, check-in and the list; pending sign-ups when it takes approvals", () => {
+  const people = new Map([
+    [OTHER, person(OTHER, "checked", NOW - HOUR)],
+    ["did:zu:wait", person("did:zu:wait", "pending", NOW - HOUR)],
+  ]);
+  const hosted = ev("night", "Hardware Night", NOW + 10 * HOUR, { hosts: [ME], going: goingOf(OTHER, HOST), people, approve: true });
+  const box = draw(EventsFeatured, snapOf([hosted]));
+  expect(box.querySelector(".dc")?.hasAttribute("data-tinted")).toBe(true);
+  expect(text(box, ".ev-w-kicker")).toBe(t("{when} · You host", { when: `${t("Today")} 19:00` }));
+  expect(text(box, ".ev-w-title")).toBe("Hardware Night");
+  expect(texts(box, ".ev-w-stat-l")).toEqual([t("Signed up"), t("Checked in"), t("Pending approval")]);
+  expect(texts(box, ".ev-w-stat-n")).toEqual(["2", "1", "1"]);
+  expect(box.querySelector(".ev-w-stat[data-due]")).not.toBeNull();
+  const page =
+    box
+      .querySelector(".ev-w-host")
+      ?.getAttribute("href")
+      ?.replace(/\/manage$/, "") ?? "";
+  expect(page).toMatch(/^\/events\/.+/);
+  expect([...box.querySelectorAll(".ev-w-btn")].map((a) => a.getAttribute("href"))).toEqual([
+    `${page}/checkin`,
+    `${page}/manage/guests/pending`,
+  ]);
+  expect(texts(box, ".ev-w-btn")).toEqual([
+    t("Scan Tickets", { $ctx: "Button: the host scans arriving guests' tickets on the check-in page" }),
+    t("Guests", { $ctx: "Manage page tab: the people who signed up" }),
+  ]);
+  expect(box.querySelector(".ev-w-ticket")).toBeNull();
+  act(() => root?.unmount());
+  const open = draw(EventsFeatured, snapOf([{ ...hosted, approve: false, people: new Map() }]));
+  expect(texts(open, ".ev-w-stat-l")).toEqual([t("Signed up"), t("Checked in")]);
+  expect(open.querySelectorAll(".ev-w-btn")[1]?.getAttribute("href")).toMatch(/\/manage\/guests$/);
+});
+
+test("with nothing coming for the person 下一场 still draws, says where their events will show, and leads to all events", () => {
+  const box = draw(EventsFeatured, snapOf([ev("theirs", "Theirs", NOW + HOUR, { going: goingOf(OTHER) })]));
+  expect(text(box, ".dc-head-title")).toBe("Widget");
+  expect(text(box, ".ev-w-none")).toBe(t("Events you sign up for show here"));
+  expect(box.querySelector(".dc-more")?.getAttribute("href")).toBe("/events");
+  act(() => root?.unmount());
+  const unread = draw(EventsFeatured, snapOf([], { loaded: false }));
+  expect(text(unread, ".ev-w-none")).toBe("");
 });

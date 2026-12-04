@@ -20,7 +20,8 @@
     "@pol/ui-theme": "*",
     "@pol/views": "*",
     "cordis": "*",
-    "react": "19.3.0"
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
   },
   "devDependencies": {
     "@pol/page-testing": "*"

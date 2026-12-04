@@ -8,7 +8,7 @@ import { VAULT_HOME, type VaultModel, type VaultSnapshot } from "../model.ts";
 import { copyToClipboard, downloadBinary, downloadText } from "./browser.ts";
 import { type VaultFace, type VaultProps, vaultUiStore } from "./face.ts";
 import { type VaultNavFace, VaultSettingsNav } from "./nav.tsx";
-import type { VaultPage as VaultPageComponent } from "./page.tsx";
+import type { records, VaultPage as VaultPageComponent } from "./page.tsx";
 
 export const inject = ["slots", "layout", "model.vault", "pod"];
 
@@ -70,7 +70,7 @@ function PendingVault(props: VaultProps & { readonly onNeed?: () => void }): Rea
     onNeed?.();
   }, [onNeed]);
   const title = props.t("Data Vault");
-  const bar = props.renderFactorySlot("city.bar", { title, picture: { art: "seal" }, goBack: () => props.go("/settings") });
+  const bar = props.renderFactorySlot("city.bar", { title, picture: { art: "pithos" }, goBack: () => props.go("/settings") });
   const line = props.renderFactorySlot("city.line", {});
   return createElement("div", { className: "vault-frame" }, bar, line);
 }
@@ -184,6 +184,7 @@ export async function apply(ctx: Context): Promise<void> {
   });
 
   let loaded: typeof VaultPageComponent | undefined;
+  let widget: typeof records | undefined;
   let loading: Promise<void> | undefined;
   let mainOpen = false;
   let offPage: (() => void) | undefined;
@@ -206,6 +207,7 @@ export async function apply(ctx: Context): Promise<void> {
     loading ??= import("./page.tsx")
       .then((mod) => {
         loaded = mod.VaultPage;
+        widget = mod.records;
         registerPage();
       })
       .catch(() => undefined)
@@ -236,7 +238,21 @@ export async function apply(ctx: Context): Promise<void> {
     redirectVaultAlias();
     return ctx.layout.panelInfo.subscribe(redirectVaultAlias);
   }, "app-vault.redirect");
-  ctx.effect(() => scheduleIdle(() => void ensureLoaded()), "app-vault.preload");
+  ctx.effect(() => {
+    let stop: (() => void) | undefined;
+    let gone = false;
+    const idle = scheduleIdle(
+      () =>
+        void ensureLoaded().then(() => {
+          if (!gone && widget) stop = widget(ctx);
+        }),
+    );
+    return () => {
+      gone = true;
+      idle();
+      stop?.();
+    };
+  }, "app-vault.preload");
   ctx.on("link/state", (state) => {
     if (state === "up" && !loaded && targetsVault(ctx.layout.panelInfo.getSnapshot())) void ensureLoaded();
   });

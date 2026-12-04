@@ -166,7 +166,7 @@ const widgetOf = (c: Context, id: string, shape: "large" | "small", page?: "even
         order: 0,
         inject: () => ({ widget: { shape, what: () => "全城接下来的活动", ...(page ? { page } : {}) } }),
       },
-      ({ size }) => <b className="said">{size}</b>,
+      ({ size, mark, name }) => <b className="said">{`${size} ${mark.icon} ${name}`}</b>,
     ),
   );
 
@@ -179,8 +179,10 @@ test("a widget an app registers into desk.widget is drawn on its page at its sha
   await filling;
   root.layout.go("/");
   const said = (): Element | null => frame.box.querySelector('#desk .card-place[data-shape="large"] .card-face .said');
-  await vi.waitFor(() => expect(said()?.textContent).toBe("large"), { timeout: 5000 });
-  expect(frame.box.querySelector('#desk .pages > .page[aria-label="第 1 页：活动"] .card-name')?.textContent).toBe("活动");
+  await vi.waitFor(() => expect(said()?.textContent).toBe("large p-theatre 接下来"), { timeout: 5000 });
+  expect(frame.box.querySelector('#desk .pages > .page[aria-label="第 1 页：活动"] .card-place')?.textContent).toBe(
+    "large p-theatre 接下来",
+  );
   expect(tile("活动")).not.toBeNull();
 
   await filling.dispose();

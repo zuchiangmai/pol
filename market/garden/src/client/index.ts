@@ -1,10 +1,12 @@
-import { cell, refusal } from "@pol/app-kit";
+import { cell, refusal, type Source } from "@pol/app-kit";
 import type { FileService } from "@pol/device";
 import { qr as qrSvg } from "@pol/qr";
-import { withSaid } from "@pol/ui/helpers";
+import { sentence, withSaid } from "@pol/ui/helpers";
+import type { DeskWidget } from "@pol/ui-desk/model";
 import type {} from "@pol/ui-layout";
 import type { Context } from "cordis";
 import type { Draft, FileRef, SiteFile, StudioDraft } from "../model.ts";
+import { GardenCard, type GardenCardFace } from "./card.tsx";
 import { type GardenFace, gardenUiStore, type Imported, type SvgNode } from "./face.ts";
 import { dataUrlBytes, importHtml } from "./lib/file.ts";
 import { detectPortraitFocal } from "./lib/focal.ts";
@@ -21,6 +23,15 @@ export const inject = ["slots", "model.garden"];
 const BIG = { max: 2000, bytes: 800000 };
 const MIMES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif", "video/mp4", "video/webm"]);
 const FILE_MAX = 50 * 1048576;
+
+function minute(ctx: Context): Source<number> {
+  const now = cell(Date.now());
+  ctx.effect(() => {
+    const timer = setInterval(() => now.set(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, "garden.minute");
+  return now;
+}
 
 function publicOrigin(): string {
   const here = typeof location === "undefined" ? "" : location.origin;
@@ -439,6 +450,26 @@ export function apply(ctx: Context): void {
         inject: () => read,
       },
       ReadPage,
+    ),
+  );
+
+  const cardFace: GardenCardFace = { hooks: { garden: model.sources.garden, now: minute(ctx) } };
+  const widget: DeskWidget = {
+    shape: "large",
+    page: "share",
+    what: () => sentence("garden", "The pages people in the city updated lately"),
+  };
+  ctx.slots.inject("desk.widget", () =>
+    ctx.slots.register(
+      {
+        name: "desk.widget",
+        id: "garden/pages",
+        label: () => sentence("garden", "Everyone's Pages"),
+        order: 10,
+        locale: "garden",
+        inject: () => ({ ...cardFace, widget }),
+      },
+      GardenCard,
     ),
   );
 }

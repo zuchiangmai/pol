@@ -11,11 +11,12 @@ import type { Board, BoardNotice } from "../src/model.ts";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
-const { BulletinCard } = await import("../src/client/card.tsx");
+const { BulletinCard, latestOf } = await import("../src/client/card.tsx");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const DAY = Date.UTC(2026, 11, 4);
+const NOW = DAY + 5 * 3_600_000;
 
 const notice = (key: string, text: string, at: number): BoardNotice => ({
   id: `did:zu:ada~${key}`,
@@ -46,7 +47,19 @@ function draw(board: Board, size: "small" | "medium" | "large" = "small"): HTMLE
   const box = document.createElement("div");
   document.body.append(box);
   root = createRoot(box);
-  act(() => root?.render(<BulletinCard {...standardKit()} size={size} useBoard={hookOf(cell(board))} t={domain("bulletin")} />));
+  act(() =>
+    root?.render(
+      <BulletinCard
+        {...standardKit()}
+        size={size}
+        mark={{ icon: "p-board", ground: "p-board" }}
+        name="最新公告"
+        useBoard={hookOf(cell(board))}
+        useNow={hookOf(cell(NOW))}
+        t={domain("bulletin")}
+      />,
+    ),
+  );
   return box;
 }
 
@@ -56,25 +69,33 @@ const NOTICES = [
   notice("1", "欢迎新居民", DAY - 86_400_000),
 ];
 
-test("the small card says the newest notice and when it was posted, and leads to the board", () => {
-  const box = draw(boardOf(NOTICES));
-  expect(box.querySelector(".dc-body")?.textContent).toBe("周五停水");
-  expect(box.querySelector(".dc-kicker")?.textContent).toBe(fmt.stamp(DAY + 3_600_000));
-  expect(box.querySelector(".dc-lead")?.getAttribute("href")).toBe("/bulletin");
-  expect(box.querySelector(".dc-rows")).toBeNull();
-  expect(box.querySelector(".dc")?.hasAttribute("data-tinted")).toBe(false);
+test("最新公告 picks the newest notice and counts the others", () => {
+  expect(latestOf(NOTICES)).toEqual({ lead: NOTICES[0], more: 2 });
+  expect(latestOf([])).toEqual({ lead: undefined, more: 0 });
 });
 
-test("a wider card lists the two notices before the newest", () => {
-  const box = draw(boardOf([...NOTICES, notice("0", "更早的", DAY - 2 * 86_400_000)]), "medium");
-  expect(box.querySelector(".dc")?.hasAttribute("data-split")).toBe(true);
-  expect([...box.querySelectorAll(".dc-row-title")].map((row) => row.textContent)).toEqual(["厨房轮值表已更新", "欢迎新居民"]);
+test("the widget heads itself, says the newest notice large, and under it how long ago and how many more", () => {
+  const box = draw(boardOf(NOTICES), "medium");
+  expect(box.querySelector(".dc-head-title")?.textContent).toBe("最新公告");
+  expect(box.querySelector(".dc-head-name")?.getAttribute("href")).toBe("/bulletin");
+  expect(box.querySelector(".bb-w-text")?.textContent).toBe("周五停水");
+  expect(box.querySelector(".bb-w-lead")?.getAttribute("href")).toBe("/bulletin");
+  expect(box.querySelector(".bb-w-foot")?.textContent).toBe(
+    `${fmt.ago(DAY + 3_600_000, NOW)} · ${domain("bulletin")("{n} more", { n: 2 })}`,
+  );
 });
 
-test("with no notice the card says so; before the board is read it says nothing", () => {
+test("with one notice the foot says only its age", () => {
+  const box = draw(boardOf(NOTICES.slice(0, 1)), "medium");
+  expect(box.querySelector(".bb-w-foot")?.textContent).toBe(fmt.ago(DAY + 3_600_000, NOW));
+});
+
+test("with no notice the widget says so; before the board is read it says nothing", () => {
   const none = draw(boardOf([]));
-  expect(none.querySelector(".dc-meta")?.textContent).toBe("暂无告示");
+  expect(none.querySelector(".bb-w-none")?.textContent).toBe("暂无告示");
+  expect(none.querySelector(".bb-w-foot")).toBeNull();
   act(() => root?.unmount());
   const unread = draw(boardOf([], { loaded: false }));
-  expect(unread.querySelector(".dc-meta")).toBeNull();
+  expect(unread.querySelector(".bb-w-none")).toBeNull();
+  expect(unread.querySelector(".dc-head")).not.toBeNull();
 });

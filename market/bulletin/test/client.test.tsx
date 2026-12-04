@@ -84,13 +84,21 @@ interface DeskPlace {
   }[];
 }
 
-type DrawsWidget = (name: "desk.widget", owner: { readonly size: string }, opts: { readonly only: string }) => ReactNode;
+type DrawsWidget = (
+  name: "desk.widget",
+  owner: { readonly size: string; readonly mark: { readonly icon: string; readonly ground: string }; readonly name: string },
+  opts: { readonly only: string },
+) => ReactNode;
 
 function deskOf(slots: DeskPlace, id: string, size: string): () => string[] {
   slots.register(
     { name: "main", key: "Desk", children: { "desk.widget": { kind: "list", scope: "root" } }, inject: () => ({}) },
     ({ renderSlot }: { readonly renderSlot: DrawsWidget }) =>
-      createElement("div", { className: "desk-test" }, renderSlot("desk.widget", { size }, { only: id })),
+      createElement(
+        "div",
+        { className: "desk-test" },
+        renderSlot("desk.widget", { size, mark: { icon: "p-board", ground: "p-board" }, name: "最新公告" }, { only: id }),
+      ),
   );
   return () =>
     slots.entriesOfSlot("desk.widget").map((e) => {
@@ -115,7 +123,7 @@ test("its widget 最新公告 goes into the desktop's desk.widget place, says th
   const keys = deskOf(root.slots as unknown as DeskPlace, "bulletin/latest", "small");
   await vi.waitFor(() => expect(keys()).toEqual(["bulletin/latest:最新公告:medium:city:最新一条和还有几条"]));
   frame.open("Desk");
-  await vi.waitFor(() => expect(frame.box.querySelector(".desk-test .dc-body")?.textContent).toBe("周五停水"), { timeout: 5000 });
+  await vi.waitFor(() => expect(frame.box.querySelector(".desk-test .bb-w-text")?.textContent).toBe("周五停水"), { timeout: 5000 });
   await app.dispose();
   await vi.waitFor(() => expect(keys()).toEqual([]));
   expect(frame.box.querySelector(".desk-test .dc")).toBeNull();

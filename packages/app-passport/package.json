@@ -20,6 +20,7 @@
     "@pol/locale": "*",
     "@pol/qr": "*",
     "@pol/ui": "*",
+    "@pol/ui-desk": "*",
     "@pol/ui-identity": "*",
     "@pol/ui-kit": "*",
     "@pol/ui-layout": "*",

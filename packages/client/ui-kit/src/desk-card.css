@@ -137,4 +137,86 @@
     white-space: nowrap;
     text-overflow: ellipsis;
   }
+
+  .dc-head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    color: color-mix(in srgb, var(--c, var(--ui-accent)) 50%, var(--ui-ink));
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 20px;
+  }
+  .dc[data-tinted] .dc-head {
+    color: inherit;
+  }
+  .dc-head[data-light] {
+    color: white;
+  }
+  .dc .dc-head-name {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+  }
+  .dc-mark {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    overflow: hidden;
+    border-radius: 6px;
+    background: var(--c);
+    color: var(--l);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--ui-ink) 8%, transparent);
+  }
+  .dc-mark svg {
+    width: 100%;
+    height: 100%;
+  }
+  .dc-mark.app svg {
+    width: 13px;
+    height: 13px;
+  }
+  .dc-head-title {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .dc-head-aside {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    margin-inline-start: auto;
+    color: color-mix(in srgb, currentColor 62%, var(--ui-muted));
+    font-weight: 500;
+  }
+
+  .dc .dc-more {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 34px;
+    margin-top: auto;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--ui-ink) 5%, var(--ui-raised));
+    font-size: 13px;
+    font-weight: 600;
+    transition: background 120ms;
+  }
+  .dc .dc-more svg {
+    width: 12px;
+    height: 12px;
+  }
+  @media (hover: hover) {
+    .dc .dc-more:hover {
+      background: color-mix(in srgb, var(--ui-ink) 9%, var(--ui-raised));
+    }
+  }
 }

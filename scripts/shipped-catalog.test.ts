@@ -1,5 +1,6 @@
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
+import { APP_ART, isPicture } from "@pol/contract/market";
 import { expect, test } from "vitest";
 import { readShippedCatalog } from "./shipped-catalog.ts";
 
@@ -30,4 +31,15 @@ test("readShippedCatalog extracts deterministic manifests for every built-in mar
   expect(events?.default).toBe(true);
   expect(events?.types?.length).toBeGreaterThan(0);
   expect(events?.hasTile).toBe(true);
+}, 30_000);
+
+test("every built-in market app has a picture of its own, none the home's built-in apps' marks", async () => {
+  const icons = (await readShippedCatalog()).map((entry) => entry.icon);
+  for (const icon of icons) {
+    expect(isPicture(icon)).toBe(true);
+    expect(APP_ART).toContain(icon);
+  }
+  expect(new Set(icons).size).toBe(icons.length);
+  expect(icons).not.toContain("p-passport");
+  expect(icons).not.toContain("p-pithos");
 }, 30_000);

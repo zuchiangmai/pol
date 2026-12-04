@@ -1,3 +1,4 @@
+import { cell, type Source } from "@pol/app-kit";
 import { sentence, withSaid } from "@pol/ui/helpers";
 import type { DeskWidget } from "@pol/ui-desk/model";
 import type { Context } from "cordis";
@@ -8,6 +9,15 @@ import { bulletinStore } from "./store.ts";
 
 export const inject = ["slots", "model.bulletin"];
 
+function minute(ctx: Context): Source<number> {
+  const now = cell(Date.now());
+  ctx.effect(() => {
+    const timer = setInterval(() => now.set(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, "bulletin.minute");
+  return now;
+}
+
 export function apply(ctx: Context): void {
   const model: BulletinModel = ctx["model.bulletin"];
   const actions = withSaid({ post: model.post, takeDown: model.takeDown }, "bulletin");
@@ -16,7 +26,7 @@ export function apply(ctx: Context): void {
   ctx.slots.inject("main", () =>
     ctx.slots.register({ name: "main", key: "bulletin", locale: "bulletin", store, inject: face }, BulletinPage),
   );
-  const cardFace: BulletinCardFace = { hooks: model.sources };
+  const cardFace: BulletinCardFace = { hooks: { board: model.sources.board, now: minute(ctx) } };
   const widget: DeskWidget = { shape: "medium", page: "city", what: () => sentence("bulletin", "The newest notice and how many more") };
   ctx.slots.inject("desk.widget", () =>
     ctx.slots.register(
