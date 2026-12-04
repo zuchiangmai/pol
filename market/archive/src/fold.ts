@@ -11,6 +11,7 @@ import {
   type Take,
   type TranscriptFile,
   type TranslationFile,
+  translationLang,
 } from "@pol/app-kit";
 import type {
   ArcBlock,
@@ -219,16 +220,18 @@ export function tapesOf(
     for (const x of b.translations ?? []) {
       const file = r.translations.get(x.file);
       if (!file) continue;
-      const lang = langs.get(x.lang) ?? new Map<number, { text: string; of: string }>();
+      const code = translationLang(x.lang);
+      const lang = langs.get(code) ?? new Map<number, { text: string; of: string }>();
       for (const s of file.segs) lang.set(s.t, { text: s.text, of: s.of ?? "" });
-      langs.set(x.lang, lang);
+      langs.set(code, lang);
     }
     for (const tr of addedTrs) {
       const file = r.translations.get(tr.body.file);
       if (!file) continue;
-      const lang = langs.get(tr.body.lang) ?? new Map<number, { text: string; of: string }>();
+      const code = translationLang(tr.body.lang);
+      const lang = langs.get(code) ?? new Map<number, { text: string; of: string }>();
       for (const s of file.segs) lang.set(s.t, { text: s.text, of: s.of ?? "" });
-      langs.set(tr.body.lang, lang);
+      langs.set(code, lang);
     }
     const list = [...files.values()].sort((a, c) => a.n - c.n);
     const dur = list.reduce((m, p) => Math.max(m, p.t0 + p.dur), 0);

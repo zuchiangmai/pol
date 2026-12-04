@@ -809,8 +809,6 @@ function Player({
               {trLang ? (
                 <span className={`ar-line${s.state === "none" ? " dim" : ""}`} lang={s.state === "none" ? undefined : trLang}>
                   {s.state === "none" ? s.text : s.tr}
-                  {s.state === "stale" ? <small className="ar-tag warn">{t("Original edited")}</small> : null}
-                  {s.state === "none" ? <small className="ar-tag">{t("Not translated")}</small> : null}
                 </span>
               ) : mine ? (
                 <Editable as="span" className="ar-line" value={s.text} onSave={async () => true} ph="" max={2000} multi t={t} />

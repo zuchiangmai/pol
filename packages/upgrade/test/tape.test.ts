@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { readTranscript, readTranslation, TAPE_FILE_TYPE, Takes } from "@pol/app-kit";
+import { readTranscript, readTranslation, stillTranslates, TAPE_FILE_TYPE, Takes, textMark } from "@pol/app-kit";
 import { base64Encode, randomSecretKey, secretKeySigner, sha256, toHex, utf8, type ValueMap } from "@pol/zu";
 import { beforeAll, expect, test } from "vitest";
 import { type Conversion, type ConvertContext, convert } from "../src/convert.ts";
@@ -115,7 +115,7 @@ beforeAll(async () => {
   await put("fix", recorder, "tape/fix", { t: 5000, text: "改好的话" }, [take], et);
   await put("fix-empty", recorder, "tape/fix", { t: 9000, text: "  " }, [take], et);
   await put("who", recorder, "tape/who", { sp: "1", name: "主持人" }, [take], et);
-  await put("tr", coordinator, "tape/tr", { lang: "en", segs: [{ t: 1000, of: "00000000", text: "Hi all" }] }, [take], et);
+  await put("tr", coordinator, "tape/tr", { lang: "en", segs: [{ t: 1000, of: textMark("大家好"), text: "Hi all" }] }, [take], et);
   await put("mark", recorder, "tape/mark", { t: 65_000.6 }, [take], et);
   await put("end", recorder, "tape/end", {}, [take], et);
   const audio = await put("audio", recorder, "arc/block", { kind: "audio", title: "录音 · 开幕夜", take, dur: 421_000 }, [take]);
@@ -206,7 +206,8 @@ test("a take converts to one record and a few files holding what V0.2 displayed,
   const translations = take.body.translations as ValueMap[];
   expect(translations.map((x) => x.lang)).toEqual(["en"]);
   const english = readTranslation(files.get(translations[0]?.file as string)?.bytes ?? new Uint8Array());
-  expect(english).toEqual({ lang: "en", segs: [{ t: 1000, text: "Hi all", of: "00000000" }] });
+  expect(english).toEqual({ lang: "en", segs: [{ t: 1000, text: "Hi all", of: textMark("大家好") }] });
+  expect(stillTranslates(english?.segs[0]?.of, "大家好")).toBe(true);
 
   const note = plan.done.find((x) => x.type === "arc/item" && x.key === `tape-${takeKey}`);
   expect(note?.body).toMatchObject({

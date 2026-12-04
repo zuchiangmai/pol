@@ -261,13 +261,7 @@
       "s": "Can’t play this video. Download the file to watch it."
     },
     {
-      "s": "Translated into {lang} ({n, plural, one {# line} other {# lines}})."
-    },
-    {
       "s": "Transcript language"
-    },
-    {
-      "s": "AI Translate"
     },
     {
       "s": "Could not match slide text to the transcript. Click a sentence to set each page start."
@@ -555,6 +549,36 @@
     },
     {
       "s": "Files"
+    },
+    {
+      "s": "Translate the rest"
+    },
+    {
+      "s": "Translate into"
+    },
+    {
+      "s": "Translated into {lang}."
+    },
+    {
+      "s": "Translation stopped. The lines translated so far are kept."
+    },
+    {
+      "s": "Translating…"
+    },
+    {
+      "s": "Stop translating"
+    },
+    {
+      "s": "Translate the transcript into {lang}?"
+    },
+    {
+      "s": "The lines not yet translated will be sent to this city’s AI."
+    },
+    {
+      "s": "The transcript will be sent to this city’s AI."
+    },
+    {
+      "s": "Translate"
     }
   ],
   "card": [

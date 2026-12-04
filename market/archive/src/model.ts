@@ -400,11 +400,15 @@ export interface ArchiveModel {
   addDeck?(chanId: string, deck: ArcNewDeck, priv?: boolean, sharer?: ArcSharer | null): Promise<string>;
   /** Saves synchronized page-turn timestamps for a deck block. */
   saveFlips?(blockId: string, flips: readonly ArcFlip[], end: number): Promise<void>;
-  /** Translates missing or stale transcript segments of a recording into `lang` using the city's AI service. */
+  /**
+   * Translates the lines of a recording's transcript that have no current translation into `lang` with the city's AI,
+   * saving as it goes: what is done stays when the page closes, when `stop` aborts, or when a request fails.
+   */
   translateTake?(
     takeId: string,
     lang: string,
     onProgress?: (done: number, total: number) => void,
+    stop?: AbortSignal,
   ): Promise<{ readonly done: number; readonly total: number }>;
   /** Places a block or a channel into a channel (`on`), or takes it out. */
   connect(chanId: string, targetId: string, on: boolean): Promise<void>;
