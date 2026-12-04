@@ -619,8 +619,6 @@ function Empty({ fill, pick, trust }: { fill: (s: string) => void; pick: () => v
 
 const hintLines = (): string[] => [t("我的体重降低了 1kg，帮我记录下来。"), t("我最近的血糖情况如何？"), t("请你帮我解读下这份化验单。")];
 
-const LONGEST_HINT = (): string => hintLines().reduce((a, b) => (b.length > a.length ? b : a), "");
-
 const touchKeys = (): boolean => window.matchMedia?.("(pointer: coarse)").matches ?? false;
 
 function useHint(on: boolean): string {
@@ -1354,7 +1352,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
             </p>
           ) : null}
           <div className="h-compose-box">
-            <div className="h-grow" data-text={`${draft || (hinting ? LONGEST_HINT() : hint)} `}>
+            <div className="h-grow" data-text={`${draft} `}>
               <textarea
                 ref={box}
                 value={draft}
