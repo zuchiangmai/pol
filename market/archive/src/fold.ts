@@ -696,8 +696,11 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
   for (const e of [...r.edits].sort(byTime)) {
     const id = byRef.get(e.key);
     const b = id === undefined ? undefined : blocks.get(id);
-    if (!b || b.by !== e.by) continue;
+    if (!b) continue;
+    const own = b.by === e.by;
+    if (!own && (b.archived === true || !coordinators.has(e.by))) continue;
     if (e.body.title !== undefined && e.body.title.trim() !== "") b.title = e.body.title;
+    if (!own) continue;
     if (e.body.body !== undefined) b.body = e.body.body;
     if (b.kind === "link") {
       if (e.body.desc !== undefined) b.desc = e.body.desc.slice(0, 400);
@@ -985,6 +988,10 @@ export function markable(w: World, b: ArcBlock, who: string, what: ArcMarkTo): b
   if (steers(w, b, who)) return true;
   return what !== "drop" && homes(w, b).some((c) => c.kind === "event" && hostsChan(c, who));
 }
+
+/** Whether `who` may rename block `b`: its author, or a coordinator of the city; never one the city keeps from V0.2. */
+export const mayRename = (w: World, b: ArcBlock, who: string): boolean =>
+  who !== "" && b.archived !== true && (b.by === who || cityOf(w).coordinators.has(who));
 
 export const canShare = (w: World, b: ArcBlock, who: string): boolean =>
   who !== "" && b.archived !== true && (b.by === who || steers(w, b, who));
