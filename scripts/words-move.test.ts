@@ -231,6 +231,24 @@ test("a sentence held apart from its calls moves in every domain its file reads 
   expect(out.book.packs.ja?.relay?.[now]).toBeUndefined();
 });
 
+test("a value the file also compares against is a token, so it stays wherever the file holds it", () => {
+  const page = [
+    `export const ORDER = ["活动", "工具"];`,
+    `export const of = (c) => ORDER.find((x) => x === c) ?? "工具";`,
+    `export const title = (t, c) => { switch (c) { case "活动": return t("活动"); default: return t("工具"); } };`,
+  ].join("\n");
+  const r = repo({ [INDEX]: REG, [PAGE]: page }, { packs: { en: { board: { [h("活动")]: "Events", [h("工具")]: "Tools" } } } });
+  const out = moveSentences(r, readBook(r), data(), [PAGE]);
+  expect(out.problems).toEqual([]);
+  expect(out.texts.get(PAGE)).toBe(
+    [
+      `export const ORDER = ["活动", "工具"];`,
+      `export const of = (c) => ORDER.find((x) => x === c) ?? "工具";`,
+      `export const title = (t, c) => { switch (c) { case "活动": return t("Events"); default: return t("Tools"); } };`,
+    ].join("\n"),
+  );
+});
+
 test("punctuation held apart from a call stays as it is: it is how the code lays words out, not a sentence", () => {
   const page = `export const A = (t, parts) => parts.join("：") + t("：");`;
   const old = h("：");

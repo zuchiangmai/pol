@@ -369,7 +369,12 @@ export function moveSentences(root: string, book: Book, data: MoveData, only: re
     }
     read.add("os");
     const found: Occurrence[] = [];
+    const tokens = new Set<string>();
+    const lists: string[][] = [];
     walkAst(src.ast, (node, ancestors) => {
+      if (node.type === "ArrayExpression") {
+        lists.push(((node.elements as unknown[] | undefined) ?? []).map((e) => staticStringValue(e)).filter((v) => v !== undefined));
+      }
       if (node.type !== "Literal" && !(node.type === "TemplateLiteral" && ((node.expressions as unknown[]) ?? []).length === 0)) return;
       const zh = staticStringValue(node);
       if (zh === undefined || !CJK.test(zh)) return;
@@ -378,14 +383,20 @@ export function moveSentences(root: string, book: Book, data: MoveData, only: re
       if (parent?.type === "Property" && (propKey(parent) === "$ctx" || propKey(parent) === "$note")) return;
       if (parent && /^(Import|Export)/.test(parent.type)) return;
       if (parent?.type?.startsWith("TS")) return;
-      if (parent?.type === "BinaryExpression" && COMPARE.has(String(parent.operator))) return;
-      if (parent?.type === "SwitchCase" && parent.test === node) return;
+      if (
+        (parent?.type === "BinaryExpression" && COMPARE.has(String(parent.operator))) ||
+        (parent?.type === "SwitchCase" && parent.test === node)
+      ) {
+        tokens.add(zh);
+        return;
+      }
       const said = calls.get(node);
       if (!said && !/\p{L}/u.test(zh)) return;
       found.push({ node, parent, zh, said });
     });
     const edits: Edit[] = [];
-    for (const o of found) {
+    for (const list of lists) if (list.some((v) => tokens.has(v))) for (const v of list) tokens.add(v);
+    for (const o of found.filter((f) => f.said !== undefined || !tokens.has(f.zh))) {
       const reach = o.said ? [...new Set([o.said.domain, ...(o.said.allowOs ? ["os"] : [])])] : [...read];
       const homeOf = (id: string): string | undefined => reach.find((d) => en[d]?.[id] !== undefined);
       const ctxs = o.said ? [o.said.ctx] : [...contexts].filter((c) => homeOf(hash(o.zh, c)) !== undefined);
