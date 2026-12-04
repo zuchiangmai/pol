@@ -124,7 +124,7 @@ export function TiptapArticleWriter({
       }),
       ArticleImage,
       Placeholder.configure({
-        placeholder: t("从这里开始写正文…"),
+        placeholder: t("Start writing here…"),
       }),
     ],
     content: initialHtml,
@@ -187,25 +187,25 @@ export function TiptapArticleWriter({
             type="button"
             className="gs-writer-pill gs-hide-mobile"
             aria-expanded={!zen}
-            aria-label={zen ? t("展开侧边栏") : t("收起侧边栏")}
+            aria-label={zen ? t("Show Sidebar") : t("Hide Sidebar")}
             onClick={onToggleZen}
           >
             {zen ? <PanelLeftOpen size={13} aria-hidden="true" /> : <PanelLeftClose size={13} aria-hidden="true" />}
-            <span>{zen ? t("展开侧边栏") : t("收起侧边栏")}</span>
+            <span>{zen ? t("Show Sidebar") : t("Hide Sidebar")}</span>
           </button>
           <button type="button" className="gs-writer-pill" onClick={onBack}>
             <ArrowLeft size={13} aria-hidden="true" />
-            <span>{t("返回主页预览")}</span>
+            <span>{t("Back to Home Preview")}</span>
           </button>
         </div>
 
         {!readerView && !closed ? (
-          <div className="gs-writer-tools" role="toolbar" aria-label={t("文章排版")}>
+          <div className="gs-writer-tools" role="toolbar" aria-label={t("Formatting")}>
             <button
               type="button"
               className={`gs-fmt-btn${editor?.isActive("heading", { level: 2 }) ? " on" : ""}`}
-              aria-label={t("二级标题")}
-              title={t("二级标题")}
+              aria-label={t("Heading 2")}
+              title={t("Heading 2")}
               onClick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()}
             >
               <Heading2 size={14} aria-hidden="true" />
@@ -213,8 +213,8 @@ export function TiptapArticleWriter({
             <button
               type="button"
               className={`gs-fmt-btn${editor?.isActive("heading", { level: 3 }) ? " on" : ""}`}
-              aria-label={t("三级标题")}
-              title={t("三级标题")}
+              aria-label={t("Heading 3")}
+              title={t("Heading 3")}
               onClick={() => editor?.chain().focus().toggleHeading({ level: 3 }).run()}
             >
               <Heading3 size={14} aria-hidden="true" />
@@ -222,8 +222,8 @@ export function TiptapArticleWriter({
             <button
               type="button"
               className={`gs-fmt-btn${editor?.isActive("bold") ? " on" : ""}`}
-              aria-label={t("粗体")}
-              title={t("粗体")}
+              aria-label={t("Bold")}
+              title={t("Bold")}
               onClick={() => editor?.chain().focus().toggleBold().run()}
             >
               <Bold size={14} aria-hidden="true" />
@@ -231,8 +231,8 @@ export function TiptapArticleWriter({
             <button
               type="button"
               className={`gs-fmt-btn${editor?.isActive("italic") ? " on" : ""}`}
-              aria-label={t("斜体")}
-              title={t("斜体")}
+              aria-label={t("Italic")}
+              title={t("Italic")}
               onClick={() => editor?.chain().focus().toggleItalic().run()}
             >
               <Italic size={14} aria-hidden="true" />
@@ -240,8 +240,8 @@ export function TiptapArticleWriter({
             <button
               type="button"
               className={`gs-fmt-btn${editor?.isActive("blockquote") ? " on" : ""}`}
-              aria-label={t("引用")}
-              title={t("引用")}
+              aria-label={t("Blockquote")}
+              title={t("Blockquote")}
               onClick={() => editor?.chain().focus().toggleBlockquote().run()}
             >
               <Quote size={14} aria-hidden="true" />
@@ -249,8 +249,8 @@ export function TiptapArticleWriter({
             <button
               type="button"
               className={`gs-fmt-btn${editor?.isActive("bulletList") ? " on" : ""}`}
-              aria-label={t("无序列表")}
-              title={t("无序列表")}
+              aria-label={t("Bullet list")}
+              title={t("Bullet list")}
               onClick={() => editor?.chain().focus().toggleBulletList().run()}
             >
               <List size={14} aria-hidden="true" />
@@ -258,8 +258,8 @@ export function TiptapArticleWriter({
             <button
               type="button"
               className={`gs-fmt-btn${editor?.isActive("orderedList") ? " on" : ""}`}
-              aria-label={t("有序列表")}
-              title={t("有序列表")}
+              aria-label={t("Numbered list")}
+              title={t("Numbered list")}
               onClick={() => editor?.chain().focus().toggleOrderedList().run()}
             >
               <ListOrdered size={14} aria-hidden="true" />
@@ -267,8 +267,8 @@ export function TiptapArticleWriter({
             <button
               type="button"
               className={`gs-fmt-btn${editor?.isActive("link") ? " on" : ""}`}
-              aria-label={t("插入链接")}
-              title={t("插入链接")}
+              aria-label={t("Insert Link")}
+              title={t("Insert Link")}
               onClick={() => void handleInsertLink()}
             >
               <Link2 size={14} aria-hidden="true" />
@@ -276,8 +276,8 @@ export function TiptapArticleWriter({
             <button
               type="button"
               className="gs-fmt-btn"
-              aria-label={t("插入图片")}
-              title={t("插入图片")}
+              aria-label={t("Insert Image")}
+              title={t("Insert Image")}
               onClick={() => void handleInsertImage()}
             >
               <ImagePlus size={14} aria-hidden="true" />
@@ -285,8 +285,8 @@ export function TiptapArticleWriter({
             <button
               type="button"
               className="gs-fmt-btn"
-              aria-label={t("分隔线")}
-              title={t("分隔线")}
+              aria-label={t("Divider")}
+              title={t("Divider")}
               onClick={() => editor?.chain().focus().setHorizontalRule().run()}
             >
               <Minus size={14} aria-hidden="true" />
@@ -297,7 +297,7 @@ export function TiptapArticleWriter({
         <div className="gs-writer-actions">
           <button type="button" className="gs-writer-pill" onClick={() => setReaderView(!readerView)}>
             {readerView ? <PenLine size={12} aria-hidden="true" /> : <Eye size={12} aria-hidden="true" />}
-            <span>{readerView ? t("继续写字") : t("预览读者视角")}</span>
+            <span>{readerView ? t("Keep Writing") : t("Reader View")}</span>
           </button>
         </div>
       </div>
@@ -305,7 +305,7 @@ export function TiptapArticleWriter({
       {readerView ? (
         <iframe
           className="gs-site-iframe"
-          title={article.title || t("预览读者视角")}
+          title={article.title || t("Reader View")}
           sandbox="allow-scripts"
           referrerPolicy="no-referrer"
           srcDoc={previewHtml}
@@ -319,7 +319,7 @@ export function TiptapArticleWriter({
               value={article.date}
               maxLength={24}
               disabled={closed}
-              aria-label={t("日期")}
+              aria-label={t("Date")}
               onChange={(e) => onChange({ date: e.target.value })}
             />
             {!closed ? (
@@ -329,7 +329,7 @@ export function TiptapArticleWriter({
                   className={`gs-writer-chip${article.enabled ? " on" : ""}`}
                   onClick={() => onChange({ enabled: !article.enabled })}
                 >
-                  {article.enabled ? t("主页公开") : t("仅存草稿")}
+                  {article.enabled ? t("Public on Home") : t("Draft Only")}
                 </button>
                 <button
                   type="button"
@@ -337,7 +337,7 @@ export function TiptapArticleWriter({
                   onClick={() => onChange({ pinned: !article.pinned })}
                 >
                   <Star size={11} aria-hidden="true" />
-                  <span>{article.pinned ? t("已置顶") : t("置顶")}</span>
+                  <span>{article.pinned ? t("Pinned") : t("Pin")}</span>
                 </button>
               </>
             ) : null}
@@ -349,17 +349,17 @@ export function TiptapArticleWriter({
                   className="gs-writer-slug-inp"
                   value={article.slug}
                   maxLength={48}
-                  aria-label={t("网址后缀")}
+                  aria-label={t("URL slug")}
                   onBlur={() => setEditingSlug(false)}
                   onChange={(e) => onChange({ slug: e.target.value })}
                 />
               ) : (
                 <button type="button" className="gs-writer-linkbtn" onClick={() => setEditingSlug(true)}>
-                  {t("改网址")}
+                  {t("Edit URL")}
                 </button>
               )
             ) : null}
-            <span className="gs-writer-saved">{t("草稿自动保存")}</span>
+            <span className="gs-writer-saved">{t("Saved automatically")}</span>
           </div>
 
           <input
@@ -368,8 +368,8 @@ export function TiptapArticleWriter({
             value={article.title}
             maxLength={160}
             disabled={closed}
-            placeholder={t("写下文章标题…")}
-            aria-label={t("文章标题")}
+            placeholder={t("Essay title…")}
+            aria-label={t("Article title")}
             onChange={(e) => onChange({ title: e.target.value })}
           />
 
@@ -379,8 +379,8 @@ export function TiptapArticleWriter({
             value={article.summary}
             maxLength={400}
             disabled={closed}
-            placeholder={t("一句话导语（选填，显示在主页文章列表里）…")}
-            aria-label={t("文章摘要")}
+            placeholder={t("Short subtitle (optional, shown on your home page)…")}
+            aria-label={t("Article summary")}
             onChange={(e) => onChange({ summary: e.target.value })}
           />
 

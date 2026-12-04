@@ -96,7 +96,7 @@ export function TidyFooter({ api, items, priv, dest, update, t }: Tray & { reado
           api.setOn(v);
         }}
       />
-      <label htmlFor="aa-tidy">{t("AI 整理")}</label>
+      <label htmlFor="aa-tidy">{t("Tidy Up with AI")}</label>
     </span>
   );
 }

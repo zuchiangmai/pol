@@ -16,74 +16,11 @@
   }
  },
  "archive": {
-  "0ftb2954q2e": {
-   "s": "{n} 个链接",
-   "f": [
-    "src/apps/archive/add.tsx"
-   ]
-  },
-  "2eae3xn6fki": {
-   "s": "{n} 件，不再添加",
-   "f": [
-    "src/apps/archive/add.tsx"
-   ]
-  },
-  "13sg6tgm3tv": {
-   "s": "{n} 份文件",
-   "f": [
-    "src/apps/archive/add.tsx"
-   ]
-  },
-  "2aol2g5uhwz": {
-   "s": "{n} 字",
-   "f": [
-    "src/apps/archive/add.tsx"
-   ]
-  },
-  "0tzj9jm92vy": {
-   "s": "{n} 张图片",
-   "f": [
-    "src/apps/archive/add.tsx"
-   ]
-  },
-  "26a2r0lkzqu": {
-   "s": "{n} 条文字",
-   "f": [
-    "src/apps/archive/add.tsx"
-   ]
-  },
-  "0yj5ny41woz": {
-   "s": "{n} 条档案馆已有",
-   "f": [
-    "src/apps/archive/add.tsx"
-   ]
-  },
-  "0b28hz5bx8r": {
-   "s": "{n} 条需要填写标题",
-   "f": [
-    "src/apps/archive/add.tsx"
-   ]
-  },
   "00suy6r0hl6": {
    "s": "不公开",
    "f": [
     "src/apps/archive/add.tsx",
     "src/apps/archive/sections.tsx",
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "1z0k2k22edj": {
-   "s": "专题",
-   "f": [
-    "src/apps/archive/add.tsx",
-    "src/apps/archive/shelf.tsx",
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "13un0d2rr3a": {
-   "s": "仅本人和协调者可见",
-   "f": [
-    "src/apps/archive/add.tsx",
     "src/apps/archive/view.jsx"
    ]
   },
@@ -103,102 +40,12 @@
     "src/apps/archive/view.jsx"
    ]
   },
-  "0hcdvjqxus6": {
-   "s": "可一次粘贴多个网址",
-   "f": [
-    "src/apps/archive/add.tsx"
-   ]
-  },
-  "02fm2u8349c": {
-   "s": "尚未添加，关闭后不保留",
-   "f": [
-    "src/apps/archive/add.tsx"
-   ]
-  },
-  "0drruehqwuy": {
-   "s": "已添加 {n} 件",
-   "f": [
-    "src/apps/archive/add.tsx"
-   ]
-  },
-  "28p6a0q37t2": {
-   "s": "拖入文件，或粘贴网址和文字",
-   "f": [
-    "src/apps/archive/add.tsx"
-   ]
-  },
-  "2dbrylhexxz": {
-   "s": "放弃",
-   "f": [
-    "src/apps/archive/add.tsx"
-   ]
-  },
-  "1ioks1si7f7": {
-   "s": "放弃这 {n} 件素材？",
-   "f": [
-    "src/apps/archive/add.tsx"
-   ]
-  },
-  "1be79ndfoui": {
-   "s": "整理中",
-   "f": [
-    "src/apps/archive/add.tsx"
-   ]
-  },
-  "23vdgvu4md5": {
-   "s": "文件过大，上限为 50 MB",
-   "prev": [
-    "1jntolor7j5"
-   ],
-   "f": [
-    "src/apps/archive/add.tsx",
-    "src/apps/archive/index.js"
-   ]
-  },
   "0bqt8am12xj": {
    "s": "标题",
    "f": [
     "src/apps/archive/add.tsx",
     "src/apps/archive/index.js",
     "src/apps/archive/view.jsx"
-   ]
-  },
-  "0xx2qrkfzws": {
-   "s": "正在添加 {done} / {total}",
-   "f": [
-    "src/apps/archive/add.tsx"
-   ]
-  },
-  "1s4gqxyegc5": {
-   "s": "此活动不可添加文件",
-   "f": [
-    "src/apps/archive/add.tsx"
-   ]
-  },
-  "26izr1yaky6": {
-   "s": "添加 {n} 件",
-   "f": [
-    "src/apps/archive/add.tsx"
-   ]
-  },
-  "1xmzvmlv5kg": {
-   "s": "添加失败",
-   "f": [
-    "src/apps/archive/add.tsx"
-   ]
-  },
-  "1qpjn4zua4w": {
-   "s": "添加素材",
-   "f": [
-    "src/apps/archive/add.tsx",
-    "src/apps/archive/index.js",
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "0dgrrvb93ah": {
-   "s": "添加至",
-   "f": [
-    "src/apps/archive/add.tsx"
    ]
   },
   "25qnx9rluvb": {
@@ -208,55 +55,6 @@
     "src/apps/archive/deck-edit.tsx"
    ]
   },
-  "25s1j9qmmwt": {
-   "s": "粘贴网址或文字",
-   "f": [
-    "src/apps/archive/add.tsx"
-   ]
-  },
-  "0ico0l4lgyj": {
-   "s": "继续添加",
-   "f": [
-    "src/apps/archive/add.tsx"
-   ]
-  },
-  "0zp4d0ooub4": {
-   "s": "继续粘贴网址或文字",
-   "f": [
-    "src/apps/archive/add.tsx"
-   ]
-  },
-  "17r5onq1j44": {
-   "s": "请先另存为 PPTX 或 PDF",
-   "f": [
-    "src/apps/archive/add.tsx",
-    "src/apps/archive/index.js"
-   ]
-  },
-  "14rbnzpy9pv": {
-   "s": "请先选择活动或专题",
-   "f": [
-    "src/apps/archive/add.tsx"
-   ]
-  },
-  "1r5rzzsk60n": {
-   "s": "读取中",
-   "f": [
-    "src/apps/archive/add.tsx"
-   ]
-  },
-  "1s4wn5motlg": {
-   "s": "选择文件",
-   "f": [
-    "src/apps/archive/add.tsx"
-   ]
-  },
-  "1pfqquyqssq": {
-   "s": "选择活动或专题",
-   "f": [
-    "src/apps/archive/add.tsx"
-   ]
-  },
   "1s3gh9q5drr": {
    "s": "重试",
    "f": [
@@ -264,43 +62,10 @@
     "src/apps/archive/view.jsx"
    ]
   },
-  "0z01xbsd00a": {
-   "s": "上一页",
-   "f": [
-    "src/apps/archive/deck-edit.tsx"
-   ]
-  },
-  "20gl0lzkbyw": {
-   "s": "下一页",
-   "f": [
-    "src/apps/archive/deck-edit.tsx"
-   ]
-  },
   "1s8p8e1yr5y": {
    "s": "撤销",
    "f": [
     "src/apps/archive/deck-edit.tsx"
-   ]
-  },
-  "1a3vfivayga": {
-   "s": "无幻灯片",
-   "f": [
-    "src/apps/archive/deck-edit.tsx",
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "1oou8srfw14": {
-   "s": "第 {n} 页",
-   "f": [
-    "src/apps/archive/deck-edit.tsx",
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "0v2icrtf0lr": {
-   "s": "{n} 件",
-   "f": [
-    "src/apps/archive/index.js",
-    "src/apps/archive/view.jsx"
    ]
   },
   "0cqnp6v4b3a": {
@@ -315,86 +80,10 @@
     "src/apps/archive/index.js"
    ]
   },
-  "060xmrdnvl1": {
-   "s": "{n} 页",
-   "f": [
-    "src/apps/archive/index.js",
-    "src/apps/archive/sections.tsx",
-    "src/apps/archive/shelf.tsx",
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "0rme5p6c0v3": {
-   "s": "专题名称",
-   "f": [
-    "src/apps/archive/index.js",
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "1zsnhtcj82l": {
-   "s": "仅协调者可添加",
-   "prev": [
-    "162vxixvxb2",
-    "18vxlyaim9b"
-   ],
-   "f": [
-    "src/apps/archive/index.js",
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "0m8qn6cweip": {
-   "s": "仅协调者可设置",
-   "prev": [
-    "1mrutkdar7e"
-   ],
-   "f": [
-    "src/apps/archive/index.js"
-   ]
-  },
-  "2d84q2f4x1i": {
-   "s": "仅支持 PDF 和 PPTX",
-   "f": [
-    "src/apps/archive/index.js"
-   ]
-  },
-  "1ps86c9c95l": {
-   "s": "仅支持图片",
-   "f": [
-    "src/apps/archive/index.js"
-   ]
-  },
-  "1msz97x1d79": {
-   "s": "仅隐藏",
-   "f": [
-    "src/apps/archive/index.js"
-   ]
-  },
-  "2288kg3aipz": {
-   "s": "使用此图",
-   "f": [
-    "src/apps/archive/index.js"
-   ]
-  },
   "25te38c08c4": {
    "s": "保存失败",
    "f": [
     "src/apps/archive/index.js"
-   ]
-  },
-  "0vpitijx3ur": {
-   "s": "删除此素材？",
-   "prev": [
-    "0jgf44mhz6e"
-   ],
-   "f": [
-    "src/apps/archive/index.js"
-   ]
-  },
-  "2aj4efubhql": {
-   "s": "制作海报",
-   "f": [
-    "src/apps/archive/index.js",
-    "src/apps/archive/view.jsx"
    ]
   },
   "1k0721wfvf5": {
@@ -412,35 +101,11 @@
     "src/apps/archive/view.jsx"
    ]
   },
-  "0dbsxhspuvv": {
-   "s": "大标题",
-   "f": [
-    "src/apps/archive/index.js"
-   ]
-  },
   "05yu7r3xuxg": {
    "s": "完成",
    "f": [
     "src/apps/archive/index.js",
     "src/apps/archive/sharer.tsx"
-   ]
-  },
-  "0vwjjcd8d0h": {
-   "s": "小标题",
-   "f": [
-    "src/apps/archive/index.js"
-   ]
-  },
-  "1rwozi7g48v": {
-   "s": "已添加",
-   "f": [
-    "src/apps/archive/index.js"
-   ]
-  },
-  "1jejnt9k7vl": {
-   "s": "底部文字",
-   "f": [
-    "src/apps/archive/index.js"
    ]
   },
   "0t66xsdbmnr": {
@@ -451,97 +116,12 @@
     "src/apps/archive/shelf.tsx"
    ]
   },
-  "1pbqnzql72u": {
-   "s": "或新建专题",
-   "f": [
-    "src/apps/archive/index.js"
-   ]
-  },
-  "07ma07jgaea": {
-   "s": "所用素材 {n} 件",
-   "prev": [
-    "0nmnqleigg7",
-    "22hr5m4315z"
-   ],
-   "f": [
-    "src/apps/archive/index.js",
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "2g84fec87ul": {
-   "s": "排版完成",
-   "f": [
-    "src/apps/archive/index.js"
-   ]
-  },
-  "1oq9mv2qvza": {
-   "s": "收入专题",
-   "f": [
-    "src/apps/archive/index.js",
-    "src/apps/archive/view.jsx"
-   ]
-  },
   "2bro2gt3w2u": {
    "s": "文件",
    "f": [
     "src/apps/archive/index.js",
     "src/apps/archive/sections.tsx",
     "src/apps/archive/shelf.tsx"
-   ]
-  },
-  "1fhjj0tyh4l": {
-   "s": "文字",
-   "f": [
-    "src/apps/archive/index.js",
-    "src/apps/archive/sections.tsx",
-    "src/apps/archive/shelf.tsx"
-   ]
-  },
-  "1xi0bnqltht": {
-   "s": "新建专题",
-   "f": [
-    "src/apps/archive/index.js",
-    "src/apps/archive/shelf.tsx",
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "2etk6j8hb1w": {
-   "s": "新建并添加",
-   "f": [
-    "src/apps/archive/index.js"
-   ]
-  },
-  "02ooye1aayz": {
-   "s": "无法读取此文件",
-   "f": [
-    "src/apps/archive/index.js"
-   ]
-  },
-  "0ifdxldszfr": {
-   "s": "时间、地点，每行一条",
-   "prev": [
-    "0wq9zhuejue"
-   ],
-   "f": [
-    "src/apps/archive/index.js"
-   ]
-  },
-  "03m4dc801r9": {
-   "s": "暂无可收入的专题",
-   "prev": [
-    "08k64qi8yzu"
-   ],
-   "f": [
-    "src/apps/archive/index.js"
-   ]
-  },
-  "122wiuaaxbq": {
-   "s": "暂无可添加的活动或专题",
-   "prev": [
-    "18yj7fgz8sg"
-   ],
-   "f": [
-    "src/apps/archive/index.js"
    ]
   },
   "0brwmr1xl3a": {
@@ -552,96 +132,8 @@
     "src/apps/archive/view.jsx"
    ]
   },
-  "1mequ0wchh6": {
-   "s": "正在排版…",
-   "f": [
-    "src/apps/archive/index.js"
-   ]
-  },
-  "1izfp22iu67": {
-   "s": "正文和文件将从 {city} 的服务器上删除，无法恢复；日志中保留删除记录",
-   "key": true,
-   "prev": [
-    "0xapy5i0eq3"
-   ],
-   "f": [
-    "src/apps/archive/index.js"
-   ]
-  },
-  "0pezeewbf55": {
-   "s": "正文和文件将从服务器上删除，无法恢复；日志中保留删除记录",
-   "key": true,
-   "prev": [
-    "15r5tamfwkj"
-   ],
-   "f": [
-    "src/apps/archive/index.js"
-   ]
-  },
-  "1ravg9xxor7": {
-   "s": "正文行",
-   "f": [
-    "src/apps/archive/index.js"
-   ]
-  },
-  "1pket40k7vx": {
-   "s": "海报",
-   "f": [
-    "src/apps/archive/index.js"
-   ]
-  },
-  "2abhugr00q9": {
-   "s": "海报 · {title}",
-   "f": [
-    "src/apps/archive/index.js"
-   ]
-  },
   "25fn43ib7nb": {
    "s": "添加",
-   "f": [
-    "src/apps/archive/index.js"
-   ]
-  },
-  "114zs5ntaam": {
-   "s": "添加到本场活动",
-   "f": [
-    "src/apps/archive/index.js"
-   ]
-  },
-  "1sd68ooifbh": {
-   "s": "添加到此专题",
-   "prev": [
-    "1h5m2cnhk9x"
-   ],
-   "f": [
-    "src/apps/archive/index.js"
-   ]
-  },
-  "1t060qaxzl6": {
-   "s": "版式",
-   "f": [
-    "src/apps/archive/index.js"
-   ]
-  },
-  "1l0hx8kj7mn": {
-   "s": "生成纪要",
-   "prev": [
-    "0uodyj2hjgg"
-   ],
-   "f": [
-    "src/apps/archive/index.js",
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "05e3o68cbtb": {
-   "s": "纪要",
-   "f": [
-    "src/apps/archive/index.js",
-    "src/apps/archive/sections.tsx"
-   ]
-  },
-  "246ilqasywk": {
-   "s": "纪要内容为空",
    "f": [
     "src/apps/archive/index.js"
    ]
@@ -654,46 +146,8 @@
     "src/apps/archive/view.jsx"
    ]
   },
-  "1kjyuy0xfnz": {
-   "s": "素材将发送至 DeepSeek",
-   "key": true,
-   "prev": [
-    "202plx28bjb"
-   ],
-   "f": [
-    "src/apps/archive/index.js"
-   ]
-  },
-  "0xmp7zozomu": {
-   "s": "设计助手未启用",
-   "prev": [
-    "0z9jxpryecj"
-   ],
-   "f": [
-    "src/apps/archive/index.js"
-   ]
-  },
   "0tw3lw8tt4z": {
    "s": "说话人名称",
-   "f": [
-    "src/apps/archive/index.js"
-   ]
-  },
-  "1jnhssww6iw": {
-   "s": "请先输入内容",
-   "f": [
-    "src/apps/archive/index.js",
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "083cqyd1fc5": {
-   "s": "请填写名称",
-   "f": [
-    "src/apps/archive/index.js"
-   ]
-  },
-  "1fdeetnab7n": {
-   "s": "重新排版",
    "f": [
     "src/apps/archive/index.js"
    ]
@@ -723,31 +177,11 @@
     "src/apps/archive/view.jsx"
    ]
   },
-  "1oqo1o6ej9n": {
-   "s": "已隐藏",
-   "f": [
-    "src/apps/archive/sections.tsx",
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "15n9lj8jxki": {
-   "s": "活动和专题",
-   "f": [
-    "src/apps/archive/sections.tsx",
-    "src/apps/archive/shelf.tsx"
-   ]
-  },
   "1j6l5yzzuvg": {
    "s": "链接",
    "f": [
     "src/apps/archive/sections.tsx",
     "src/apps/archive/shelf.tsx"
-   ]
-  },
-  "1a8ssjoqqtt": {
-   "s": "使用此名字",
-   "f": [
-    "src/apps/archive/sharer.tsx"
    ]
   },
   "0atoyjl7ray": {
@@ -760,79 +194,6 @@
    "s": "编辑",
    "f": [
     "src/apps/archive/sharer.tsx"
-   ]
-  },
-  "0glxdsp2gln": {
-   "s": "选择居民",
-   "f": [
-    "src/apps/archive/sharer.tsx"
-   ]
-  },
-  "165tz99nomg": {
-   "s": "链接格式不正确",
-   "f": [
-    "src/apps/archive/sharer.tsx"
-   ]
-  },
-  "2dtd9bmc56a": {
-   "s": "全程录音",
-   "f": [
-    "src/apps/archive/shelf.tsx"
-   ]
-  },
-  "0naisefq7av": {
-   "s": "搜索素材和转写稿",
-   "f": [
-    "src/apps/archive/shelf.tsx"
-   ]
-  },
-  "0lui5l9simo": {
-   "s": "显示全部",
-   "f": [
-    "src/apps/archive/shelf.tsx"
-   ]
-  },
-  "00yynx6v768": {
-   "s": "暂无素材",
-   "f": [
-    "src/apps/archive/shelf.tsx"
-   ]
-  },
-  "031fpw3zdy3": {
-   "s": "未找到相关素材",
-   "f": [
-    "src/apps/archive/shelf.tsx"
-   ]
-  },
-  "0is6jz5y6kc": {
-   "s": "转写稿",
-   "f": [
-    "src/apps/archive/shelf.tsx",
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "0lphvafikpu": {
-   "s": "AI 整理",
-   "f": [
-    "src/apps/archive/tidy-footer.tsx"
-   ]
-  },
-  "1kjoqef94it": {
-   "s": "专题简介",
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "0brjlham8d7": {
-   "s": "仅作者和协调者可见",
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "1d5lm5q1hzl": {
-   "s": "仅创建者可添加",
-   "f": [
-    "src/apps/archive/view.jsx"
    ]
   },
   "1bxxyrj3ti1": {
@@ -850,125 +211,8 @@
     "src/apps/archive/view.jsx"
    ]
   },
-  "0ts2twkvdcq": {
-   "s": "再次讲到",
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "21d3da8qxg9": {
-   "s": "删除…",
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "0nut0pqg5zn": {
-   "s": "原文",
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "0yafshxf6c1": {
-   "s": "原文已改",
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "0347ujytc1s": {
-   "s": "回到播放位置",
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "1197cgi8r7m": {
-   "s": "已选 {n}",
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "0btxpikq9gg": {
-   "s": "已隐藏 {n}",
-   "prev": [
-    "0gyflv0za66"
-   ],
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "0astwv8tk8g": {
-   "s": "录音尚未同步",
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "23c6irxee0r": {
-   "s": "所有人可添加",
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "2btj2bmllvi": {
-   "s": "打开 {host}",
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
   "15dod1drxwk": {
    "s": "播放",
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "2a0z3qn4v94": {
-   "s": "播放进度",
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "0qpvlop9m5r": {
-   "s": "收入于",
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "15zyfaubrmi": {
-   "s": "改为仅本人可添加",
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "0c6l9cxedmd": {
-   "s": "改为所有人可添加",
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "0vdi2xz1t4i": {
-   "s": "无法预览此文件",
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "0mlga0ydnlu": {
-   "s": "暂无专题",
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "1a1p0drg4t7": {
-   "s": "暂无内容",
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "1o7nxejsu8v": {
-   "s": "未译",
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "2e7noh70adk": {
-   "s": "本场活动暂无内容",
    "f": [
     "src/apps/archive/view.jsx"
    ]
@@ -985,104 +229,10 @@
     "src/apps/archive/view.jsx"
    ]
   },
-  "012pjqf93pt": {
-   "s": "正在载入…",
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "13s5hl85z4l": {
-   "s": "此专题暂无内容",
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "0a5qqn23954": {
-   "s": "此素材已删除",
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "0kyxm90k8xq": {
-   "s": "活动或专题不存在",
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "1gza3xwxkxe": {
-   "s": "活动页面",
-   "prev": [
-    "2afmjvvnefn"
-   ],
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "0u5mbwzcl8j": {
-   "s": "添加于",
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "0tl8peiir65": {
-   "s": "素材不存在",
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "25f01n0r5bx": {
-   "s": "补译 {n} 句",
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "1unvrtn2hh2": {
-   "s": "评论",
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "12o4fltsm0q": {
-   "s": "译文 · {lang}",
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "26g13ln8mwi": {
-   "s": "说明",
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "2geldbmpzeb": {
-   "s": "输入内容",
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "08ol1pulzam": {
-   "s": "输入内容，按回车发送",
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
   "27vhvq9swk3": {
    "s": "返回桌面",
    "f": [
     "src/apps/archive/view.jsx"
-   ]
-  },
-  "0nlq9d2khxt": {
-   "s": "隐藏",
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "17osf6ukwil": {
-   "s": "需要处理",
-   "ctx": "Add items: group title in the tray",
-   "f": [
-    "src/apps/archive/add.tsx"
    ]
   },
   "0npqnmyfg0k": {
@@ -1090,13 +240,6 @@
    "ctx": "Button: go back to the previous page",
    "f": [
     "src/apps/archive/view.jsx"
-   ]
-  },
-  "1ix62e7dzyr": {
-   "s": "当前",
-   "ctx": "Earlier versions: the version currently in use",
-   "f": [
-    "src/apps/archive/deck-edit.tsx"
    ]
   },
   "0d6s520yd6z": {
@@ -1111,13 +254,6 @@
    "ctx": "Input field: a URL carried by the sharer's name",
    "f": [
     "src/apps/archive/sharer.tsx"
-   ]
-  },
-  "1i9ycf6y96l": {
-   "s": "选择",
-   "ctx": "Button: pick items to make into a poster or minutes",
-   "f": [
-    "src/apps/archive/view.jsx"
    ]
   },
   "1znd4xnps5n": {
@@ -1141,13 +277,6 @@
     "src/apps/archive/index.js"
    ]
   },
-  "0q407nrhlt3": {
-   "s": "下载",
-   "ctx": "Button: download the original file",
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
   "0hc995tqf56": {
    "s": "查看",
    "ctx": "Button: go to the event or collection just added to",
@@ -1169,49 +298,6 @@
     "src/apps/archive/add.tsx"
    ]
   },
-  "21vq7zgmgrt": {
-   "s": "搜索",
-   "ctx": "Search field",
-   "f": [
-    "src/apps/archive/index.js"
-   ]
-  },
-  "06vw8gfznl6": {
-   "s": "添加到…",
-   "ctx": "Button: add this item to other events or collections",
-   "f": [
-    "src/apps/archive/index.js",
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "090ac4hfvdc": {
-   "s": "文字",
-   "ctx": "Add items: group title in the tray",
-   "f": [
-    "src/apps/archive/add.tsx"
-   ]
-  },
-  "2g0wfbrxwjd": {
-   "s": "档案馆已有",
-   "ctx": "Add items: group title in the tray",
-   "f": [
-    "src/apps/archive/add.tsx"
-   ]
-  },
-  "29jks725z7f": {
-   "s": "上一件",
-   "ctx": "Button: previous item in the channel",
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "23e4dop04iy": {
-   "s": "下一件",
-   "ctx": "Button: next item in the channel",
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
   "26xjdwz7vf4": {
    "s": "暂停",
    "ctx": "Button: pause recording",
@@ -1231,6 +317,1191 @@
    "ctx": "Button: add to this event or collection",
    "f": [
     "src/apps/archive/index.js"
+   ]
+  },
+  "1l88zumif3o": {
+   "s": "Only coordinators can change this.",
+   "prev": [
+    "1mrutkdar7e"
+   ],
+   "f": [
+    "src/apps/archive/index.js"
+   ]
+  },
+  "1arx3cj5xbs": {
+   "s": "Write something first.",
+   "f": [
+    "src/apps/archive/index.js",
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "15ur6hdzhtu": {
+   "s": "Item not found",
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "0er4unc5l7y": {
+   "s": "Enter a name.",
+   "f": [
+    "src/apps/archive/index.js"
+   ]
+  },
+  "1m5nhgou85n": {
+   "s": "Only images can be added here.",
+   "f": [
+    "src/apps/archive/index.js"
+   ]
+  },
+  "0b3s49og4gh": {
+   "s": "Can’t read this file.",
+   "f": [
+    "src/apps/archive/index.js"
+   ]
+  },
+  "0tqg1cz1ysl": {
+   "s": "This file is over the 50 MB limit.",
+   "prev": [
+    "1jntolor7j5"
+   ],
+   "f": [
+    "src/apps/archive/add.tsx",
+    "src/apps/archive/index.js"
+   ]
+  },
+  "1nkaemx86em": {
+   "s": "Image",
+   "f": [
+    "src/apps/archive/index.js",
+    "src/apps/archive/sections.tsx",
+    "src/apps/archive/shelf.tsx",
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "2chbl03zhes": {
+   "s": "Image",
+   "ctx": "Add items: group title in the tray",
+   "f": [
+    "src/apps/archive/add.tsx"
+   ]
+  },
+  "18sv3i2qthu": {
+   "s": "File",
+   "f": [
+    "src/apps/archive/index.js",
+    "src/apps/archive/sections.tsx",
+    "src/apps/archive/shelf.tsx"
+   ]
+  },
+  "0kgu31za6tt": {
+   "s": "File",
+   "ctx": "Add items: group title in the tray",
+   "f": [
+    "src/apps/archive/add.tsx"
+   ]
+  },
+  "09amv926oop": {
+   "s": "Enter a valid link, like https://example.com.",
+   "f": [
+    "src/apps/archive/sharer.tsx"
+   ]
+  },
+  "252zpd0ioa4": {
+   "s": "Slide transcripts",
+   "f": [
+    "src/apps/archive/sections.tsx",
+    "src/apps/archive/shelf.tsx",
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "05ab7qrp4nm": {
+   "s": "Untitled",
+   "f": [
+    "src/apps/archive/index.js",
+    "src/apps/archive/shelf.tsx",
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "1go44h2vcq1": {
+   "s": "Events",
+   "ctx": "Channel type tag",
+   "f": [
+    "src/apps/archive/index.js"
+   ]
+  },
+  "0sy4konjkn7": {
+   "s": "Collections",
+   "f": [
+    "src/apps/archive/add.tsx",
+    "src/apps/archive/shelf.tsx",
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "0jim935497j": {
+   "s": "{n, plural, one {# item} other {# items}}",
+   "f": [
+    "src/apps/archive/index.js",
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "2gjpzkok3ky": {
+   "s": "Search",
+   "ctx": "Search field",
+   "f": [
+    "src/apps/archive/index.js"
+   ]
+  },
+  "0jtmd257l8n": {
+   "s": "Add To…",
+   "ctx": "Button: add this item to other events or collections",
+   "f": [
+    "src/apps/archive/index.js",
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "011np5ld27l": {
+   "s": "Done",
+   "f": [
+    "src/apps/archive/index.js",
+    "src/apps/archive/sharer.tsx"
+   ]
+  },
+  "22cfrl31n0p": {
+   "s": "No events or collections to add to",
+   "prev": [
+    "18yj7fgz8sg"
+   ],
+   "f": [
+    "src/apps/archive/index.js"
+   ]
+  },
+  "1wktea3v931": {
+   "s": "Or create a collection",
+   "f": [
+    "src/apps/archive/index.js"
+   ]
+  },
+  "16oudysacud": {
+   "s": "Collection name",
+   "f": [
+    "src/apps/archive/index.js",
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "0b6k09nfj91": {
+   "s": "Create and Add",
+   "f": [
+    "src/apps/archive/index.js"
+   ]
+  },
+  "1oa8d28u2bo": {
+   "s": "Files can’t be added to this event.",
+   "f": [
+    "src/apps/archive/add.tsx"
+   ]
+  },
+  "1yryf9wi61i": {
+   "s": "Save it as PPTX or PDF first.",
+   "f": [
+    "src/apps/archive/add.tsx",
+    "src/apps/archive/index.js"
+   ]
+  },
+  "0n7y8cecz6q": {
+   "s": "Needs Attention",
+   "ctx": "Add items: group title in the tray",
+   "f": [
+    "src/apps/archive/add.tsx"
+   ]
+  },
+  "1kead4bfte0": {
+   "s": "Images",
+   "ctx": "Add items: group title in the tray",
+   "f": [
+    "src/apps/archive/add.tsx"
+   ]
+  },
+  "0iviawny2n2": {
+   "s": "Files",
+   "ctx": "Add items: group title in the tray",
+   "f": [
+    "src/apps/archive/add.tsx"
+   ]
+  },
+  "1ht490lyxhd": {
+   "s": "Links",
+   "ctx": "Add items: group title in the tray",
+   "f": [
+    "src/apps/archive/add.tsx"
+   ]
+  },
+  "0u57h8tq7h6": {
+   "s": "Text",
+   "ctx": "Add items: group title in the tray",
+   "f": [
+    "src/apps/archive/add.tsx"
+   ]
+  },
+  "03ec8edrb5o": {
+   "s": "Already in the Archive",
+   "ctx": "Add items: group title in the tray",
+   "f": [
+    "src/apps/archive/add.tsx"
+   ]
+  },
+  "1o59rrkoq1v": {
+   "s": "{n, plural, one {# image} other {# images}}",
+   "f": [
+    "src/apps/archive/add.tsx"
+   ]
+  },
+  "1lbgr8qe2in": {
+   "s": "{n, plural, one {# file} other {# files}}",
+   "f": [
+    "src/apps/archive/add.tsx"
+   ]
+  },
+  "0v6sqo72k6k": {
+   "s": "{n, plural, one {# link} other {# links}}",
+   "f": [
+    "src/apps/archive/add.tsx"
+   ]
+  },
+  "0xxywr5k90a": {
+   "s": "{n, plural, one {# piece of text} other {# pieces of text}}",
+   "f": [
+    "src/apps/archive/add.tsx"
+   ]
+  },
+  "2eo24im1a15": {
+   "s": "{n} already in the Archive",
+   "f": [
+    "src/apps/archive/add.tsx"
+   ]
+  },
+  "0qqtp9we0wc": {
+   "s": "Tidying up…",
+   "f": [
+    "src/apps/archive/add.tsx"
+   ]
+  },
+  "1r3xbqmlnls": {
+   "s": "{n, plural, one {# needs a title} other {# need a title}}",
+   "f": [
+    "src/apps/archive/add.tsx"
+   ]
+  },
+  "1p0otn7vys9": {
+   "s": "{n, plural, one {# character} other {# characters}}",
+   "f": [
+    "src/apps/archive/add.tsx"
+   ]
+  },
+  "04ix1ducs6l": {
+   "s": "Loading…",
+   "ctx": "add item status",
+   "f": [
+    "src/apps/archive/add.tsx"
+   ]
+  },
+  "21rjkq8k9uj": {
+   "s": "Remove",
+   "f": [
+    "src/apps/archive/add.tsx",
+    "src/apps/archive/deck-edit.tsx"
+   ]
+  },
+  "1ab9l3u3zzc": {
+   "s": "{n, plural, one {# item, won’t be added again} other {# items, won’t be added again}}",
+   "f": [
+    "src/apps/archive/add.tsx"
+   ]
+  },
+  "0lv6k2tndjz": {
+   "s": "{n, plural, one {Discard # item?} other {Discard # items?}}",
+   "f": [
+    "src/apps/archive/add.tsx"
+   ]
+  },
+  "0qz706by0hr": {
+   "s": "They haven’t been added yet and won’t be kept after you close.",
+   "f": [
+    "src/apps/archive/add.tsx"
+   ]
+  },
+  "1bm5zscauco": {
+   "s": "Cancel",
+   "f": [
+    "src/apps/archive/add.tsx",
+    "src/apps/archive/deck-edit.tsx",
+    "src/apps/archive/index.js",
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "0f16f8ceiio": {
+   "s": "Discard",
+   "f": [
+    "src/apps/archive/add.tsx"
+   ]
+  },
+  "18gdi01ija9": {
+   "s": "Adding {done} of {total}…",
+   "f": [
+    "src/apps/archive/add.tsx"
+   ]
+  },
+  "0kzskt1125l": {
+   "s": "Only you and coordinators can see this.",
+   "f": [
+    "src/apps/archive/add.tsx",
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "1pd01czx8gq": {
+   "s": "Private",
+   "f": [
+    "src/apps/archive/add.tsx",
+    "src/apps/archive/sections.tsx",
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "1iiz07krw1r": {
+   "s": "{n, plural, one {Add # Item} other {Add # Items}}",
+   "f": [
+    "src/apps/archive/add.tsx"
+   ]
+  },
+  "0wq0hn9qenu": {
+   "s": "Add Items",
+   "f": [
+    "src/apps/archive/add.tsx",
+    "src/apps/archive/index.js",
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "1z57eyi5dfo": {
+   "s": "Close",
+   "f": [
+    "src/apps/archive/add.tsx",
+    "src/apps/archive/deck-edit.tsx"
+   ]
+  },
+  "02kg6ea5950": {
+   "s": "Add to",
+   "f": [
+    "src/apps/archive/add.tsx"
+   ]
+  },
+  "0shpqmlgucg": {
+   "s": "Choose an event or collection",
+   "f": [
+    "src/apps/archive/add.tsx"
+   ]
+  },
+  "1d5zakbc0qs": {
+   "s": "Choose an event or collection first.",
+   "f": [
+    "src/apps/archive/add.tsx"
+   ]
+  },
+  "07x6t6ujr61": {
+   "s": "View",
+   "ctx": "Button: go to the event or collection just added to",
+   "f": [
+    "src/apps/archive/add.tsx"
+   ]
+  },
+  "24th932gqfz": {
+   "s": "Add More",
+   "f": [
+    "src/apps/archive/add.tsx"
+   ]
+  },
+  "1i39b4nupgo": {
+   "s": "{n, plural, one {Added # item} other {Added # items}}",
+   "f": [
+    "src/apps/archive/add.tsx"
+   ]
+  },
+  "1fu8dacus7z": {
+   "s": "Couldn’t add.",
+   "f": [
+    "src/apps/archive/add.tsx"
+   ]
+  },
+  "149bitjuv60": {
+   "s": "Try Again",
+   "f": [
+    "src/apps/archive/add.tsx",
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "146mfx6fbn1": {
+   "s": "Drop files here, or paste links and text",
+   "f": [
+    "src/apps/archive/add.tsx"
+   ]
+  },
+  "1awhw1etuyy": {
+   "s": "You can paste several links at once.",
+   "f": [
+    "src/apps/archive/add.tsx"
+   ]
+  },
+  "0mk810wiyqo": {
+   "s": "Paste more links or text",
+   "f": [
+    "src/apps/archive/add.tsx"
+   ]
+  },
+  "0vi86prsfrn": {
+   "s": "Paste links or text",
+   "f": [
+    "src/apps/archive/add.tsx"
+   ]
+  },
+  "0z6fzpuhl0h": {
+   "s": "Choose Files",
+   "f": [
+    "src/apps/archive/add.tsx"
+   ]
+  },
+  "12lewi7lj6d": {
+   "s": "Title",
+   "f": [
+    "src/apps/archive/add.tsx",
+    "src/apps/archive/index.js",
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "12f8elp2t4i": {
+   "s": "Previous Item",
+   "ctx": "Button: previous item in the channel",
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "2ez2xgyc4xv": {
+   "s": "Next Item",
+   "ctx": "Button: next item in the channel",
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "2d6csvh2z2o": {
+   "s": "This item was deleted.",
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "1gy3xuqtle3": {
+   "s": "Open {host}",
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "1213g5ph5l9": {
+   "s": "Write something",
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "0cial2afwtm": {
+   "s": "Public",
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "0hja90qs53u": {
+   "s": "Hidden",
+   "ctx": "visibility menu option",
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "18gipka4xzw": {
+   "s": "Delete…",
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "0qdwteq7w73": {
+   "s": "Add a description",
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "2b4bw5n64uv": {
+   "s": "Only the author and coordinators can see this.",
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "1afhmy0e1e0": {
+   "s": "Write a Summary",
+   "prev": [
+    "0uodyj2hjgg"
+   ],
+   "f": [
+    "src/apps/archive/index.js",
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "09t6md1pqkz": {
+   "s": ", ",
+   "ctx": "Separator between several names in a list",
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "0364u9it449": {
+   "s": "Added on",
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "28fsiidlg9n": {
+   "s": "Source",
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "0m35wxm5311": {
+   "s": "{n, plural, one {Made from # item} other {Made from # items}}",
+   "prev": [
+    "0nmnqleigg7",
+    "22hr5m4315z"
+   ],
+   "f": [
+    "src/apps/archive/index.js",
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "2c5d9apb96i": {
+   "s": "Comments",
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "1w96bl8z6qw": {
+   "s": "Current",
+   "ctx": "Earlier versions: the version currently in use",
+   "f": [
+    "src/apps/archive/deck-edit.tsx"
+   ]
+  },
+  "15id6b1tjwl": {
+   "s": "This recording hasn’t synced yet.",
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "0t76xccj710": {
+   "s": "Translation · {lang}",
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "2212booibdw": {
+   "s": "Playback position",
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "2ge86fj9rgp": {
+   "s": "Pause",
+   "ctx": "Button: pause recording",
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "11z1x0tf8px": {
+   "s": "Play",
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "0azchfhqzf2": {
+   "s": "Transcript",
+   "f": [
+    "src/apps/archive/shelf.tsx",
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "1mrgrz2eqp4": {
+   "s": "Original edited",
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "0r4ilr0aqg0": {
+   "s": "Not translated",
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "11u0mrq2ikv": {
+   "s": "Page {n}",
+   "f": [
+    "src/apps/archive/deck-edit.tsx",
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "2ac3vf7busx": {
+   "s": "No slide",
+   "f": [
+    "src/apps/archive/deck-edit.tsx",
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "01cw0on7bqa": {
+   "s": "Can’t preview this file.",
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "1wkry7umasu": {
+   "s": "Download",
+   "ctx": "Button: download the original file",
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "21pvcsd6x6l": {
+   "s": "{n, plural, one {# page} other {# pages}}",
+   "f": [
+    "src/apps/archive/index.js",
+    "src/apps/archive/sections.tsx",
+    "src/apps/archive/shelf.tsx",
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "0pgi5hi0jgt": {
+   "s": "Original",
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "1h9sqgz5n09": {
+   "s": "{n, plural, one {Translate # Line} other {Translate # Lines}}",
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "06epkquyjkj": {
+   "s": "Previous Page",
+   "f": [
+    "src/apps/archive/deck-edit.tsx"
+   ]
+  },
+  "1qvg4iun1f9": {
+   "s": "Next Page",
+   "f": [
+    "src/apps/archive/deck-edit.tsx"
+   ]
+  },
+  "008f1m1ic5g": {
+   "s": "Revisited",
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "16xnu0vtwqa": {
+   "s": "Back to Playback",
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "1bsp33l94wj": {
+   "s": "Recording",
+   "f": [
+    "src/apps/archive/index.js",
+    "src/apps/archive/sections.tsx",
+    "src/apps/archive/shelf.tsx"
+   ]
+  },
+  "1yo83x43a4t": {
+   "s": "Link",
+   "f": [
+    "src/apps/archive/sections.tsx",
+    "src/apps/archive/shelf.tsx"
+   ]
+  },
+  "27fsqzn54nu": {
+   "s": "Text",
+   "f": [
+    "src/apps/archive/index.js",
+    "src/apps/archive/sections.tsx",
+    "src/apps/archive/shelf.tsx"
+   ]
+  },
+  "26vqcjf1wek": {
+   "s": "Full recording",
+   "f": [
+    "src/apps/archive/shelf.tsx"
+   ]
+  },
+  "1o1js7snl1z": {
+   "s": "No items found",
+   "f": [
+    "src/apps/archive/shelf.tsx"
+   ]
+  },
+  "20h9ke6e7l6": {
+   "s": "Show All",
+   "f": [
+    "src/apps/archive/shelf.tsx"
+   ]
+  },
+  "1ro0xcwhk9k": {
+   "s": "Items",
+   "f": [
+    "src/apps/archive/index.js",
+    "src/apps/archive/shelf.tsx",
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "0raolu7alv8": {
+   "s": "Only PDF and PPTX are supported.",
+   "f": [
+    "src/apps/archive/index.js"
+   ]
+  },
+  "02ya9mwuy6n": {
+   "s": "Home",
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "1v9lb0k49tp": {
+   "s": "Back",
+   "ctx": "Button: go back to the previous page",
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "13wd9lemm83": {
+   "s": "Loading…",
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "1n08hq3q5rg": {
+   "s": "Event or collection not found",
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "21j5cng03bm": {
+   "s": "Coordinators only",
+   "prev": [
+    "162vxixvxb2",
+    "18vxlyaim9b"
+   ],
+   "f": [
+    "src/apps/archive/index.js",
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "0sbp9exoz44": {
+   "s": "Anyone can add",
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "1ovhpsbjmwz": {
+   "s": "Only the creator can add",
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "1i752yy5grq": {
+   "s": "{n} hidden",
+   "prev": [
+    "0gyflv0za66"
+   ],
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "04z1wt245nn": {
+   "s": "Hidden",
+   "f": [
+    "src/apps/archive/sections.tsx",
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "1jlh2lqtmta": {
+   "s": "Describe this collection",
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "0uncuoxsl3j": {
+   "s": "Event page",
+   "prev": [
+    "2afmjvvnefn"
+   ],
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "0u3c7t1egip": {
+   "s": "Only Let Me Add",
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "23kggpkfub1": {
+   "s": "Let Anyone Add",
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "2al8evmwv61": {
+   "s": "Add to a Collection",
+   "f": [
+    "src/apps/archive/index.js",
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "1rckqxsdp4n": {
+   "s": "Included in",
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "02q5vur1ohd": {
+   "s": "Show",
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "01v6bbvqext": {
+   "s": "Nothing in this event yet",
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "1nqsyeet91b": {
+   "s": "Nothing in this collection yet",
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "1pzgylx53o7": {
+   "s": "Make a Poster",
+   "f": [
+    "src/apps/archive/index.js",
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "0ph0qwwvcmv": {
+   "s": "Couldn’t save.",
+   "f": [
+    "src/apps/archive/index.js"
+   ]
+  },
+  "04n5vhzo157": {
+   "s": "Write a comment and press Enter",
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "083fjvwi7a3": {
+   "s": "Select",
+   "ctx": "Button: pick items to make into a poster or minutes",
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "1xmzn6b5vrt": {
+   "s": "{n} selected",
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "1yko1m4vv0o": {
+   "s": "Use This Name",
+   "f": [
+    "src/apps/archive/sharer.tsx"
+   ]
+  },
+  "07gqysfvinh": {
+   "s": "Name",
+   "f": [
+    "src/apps/archive/sharer.tsx"
+   ]
+  },
+  "18j65rd0lzg": {
+   "s": "Link",
+   "ctx": "Input field: a URL carried by the sharer's name",
+   "f": [
+    "src/apps/archive/sharer.tsx"
+   ]
+  },
+  "29st3y50afg": {
+   "s": "Choose a Resident",
+   "f": [
+    "src/apps/archive/sharer.tsx"
+   ]
+  },
+  "0a46vpxbw57": {
+   "s": "Edit",
+   "f": [
+    "src/apps/archive/sharer.tsx"
+   ]
+  },
+  "22x6q4r866o": {
+   "s": "New Collection",
+   "f": [
+    "src/apps/archive/index.js",
+    "src/apps/archive/shelf.tsx",
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "1g2nmq80yw0": {
+   "s": "Create",
+   "ctx": "Button: create a new collection",
+   "f": [
+    "src/apps/archive/index.js"
+   ]
+  },
+  "190tz8jn2w0": {
+   "s": "Name",
+   "ctx": "collection name field",
+   "f": [
+    "src/apps/archive/index.js"
+   ]
+  },
+  "1xssg1638v7": {
+   "s": "Added",
+   "f": [
+    "src/apps/archive/index.js"
+   ]
+  },
+  "285br015yl0": {
+   "s": "Add",
+   "ctx": "Button: add to this event or collection",
+   "f": [
+    "src/apps/archive/index.js"
+   ]
+  },
+  "2530whk89ov": {
+   "s": "No collections to add it to",
+   "prev": [
+    "08k64qi8yzu"
+   ],
+   "f": [
+    "src/apps/archive/index.js"
+   ]
+  },
+  "0fe76dk6zcq": {
+   "s": "Delete this item?",
+   "prev": [
+    "0jgf44mhz6e"
+   ],
+   "f": [
+    "src/apps/archive/index.js"
+   ]
+  },
+  "0v923gjoh8x": {
+   "s": "This deletes its text and file from {city}’s server and can’t be undone. The log keeps a record of the deletion.",
+   "key": true,
+   "prev": [
+    "0xapy5i0eq3"
+   ],
+   "f": [
+    "src/apps/archive/index.js"
+   ]
+  },
+  "1e7uyh4ktxc": {
+   "s": "This deletes its text and file from the server and can’t be undone. The log keeps a record of the deletion.",
+   "key": true,
+   "prev": [
+    "15r5tamfwkj"
+   ],
+   "f": [
+    "src/apps/archive/index.js"
+   ]
+  },
+  "2crozqxnky1": {
+   "s": "Delete",
+   "ctx": "Button: confirm deleting an item",
+   "f": [
+    "src/apps/archive/index.js"
+   ]
+  },
+  "1s1dwemde9v": {
+   "s": "Hide Instead",
+   "f": [
+    "src/apps/archive/index.js"
+   ]
+  },
+  "1fr57fxwspf": {
+   "s": "The design assistant isn’t turned on.",
+   "prev": [
+    "0z9jxpryecj"
+   ],
+   "f": [
+    "src/apps/archive/index.js"
+   ]
+  },
+  "0hxngxrwbfa": {
+   "s": "Working on it…",
+   "f": [
+    "src/apps/archive/index.js"
+   ]
+  },
+  "08mbfwr4zdb": {
+   "s": "Summary",
+   "f": [
+    "src/apps/archive/index.js",
+    "src/apps/archive/sections.tsx"
+   ]
+  },
+  "1khhcrvnay3": {
+   "s": "Ready",
+   "f": [
+    "src/apps/archive/index.js"
+   ]
+  },
+  "1ej7p9zalkg": {
+   "s": "The summary is empty.",
+   "f": [
+    "src/apps/archive/index.js"
+   ]
+  },
+  "0k8d0xo1qtm": {
+   "s": "Redo Layout",
+   "f": [
+    "src/apps/archive/index.js"
+   ]
+  },
+  "1i1uqqq1lh1": {
+   "s": "Add to This Event",
+   "f": [
+    "src/apps/archive/index.js"
+   ]
+  },
+  "2a0rs5sooe1": {
+   "s": "Add to This Collection",
+   "prev": [
+    "1h5m2cnhk9x"
+   ],
+   "f": [
+    "src/apps/archive/index.js"
+   ]
+  },
+  "1kfgclinewu": {
+   "s": "Items are sent to DeepSeek.",
+   "key": true,
+   "prev": [
+    "202plx28bjb"
+   ],
+   "f": [
+    "src/apps/archive/index.js"
+   ]
+  },
+  "1r0mlt269is": {
+   "s": "Poster",
+   "f": [
+    "src/apps/archive/index.js"
+   ]
+  },
+  "0i5qgv0vbkg": {
+   "s": "Poster · {title}",
+   "f": [
+    "src/apps/archive/index.js"
+   ]
+  },
+  "0ak38k6pv5b": {
+   "s": "Style",
+   "f": [
+    "src/apps/archive/index.js"
+   ]
+  },
+  "11lo6brmqlj": {
+   "s": "Top line",
+   "f": [
+    "src/apps/archive/index.js"
+   ]
+  },
+  "04vpg9o981z": {
+   "s": "Headline",
+   "f": [
+    "src/apps/archive/index.js"
+   ]
+  },
+  "0cyx0naqbln": {
+   "s": "Time and place, one per line",
+   "prev": [
+    "0wq9zhuejue"
+   ],
+   "f": [
+    "src/apps/archive/index.js"
+   ]
+  },
+  "0umf3pt0qia": {
+   "s": "Body text",
+   "f": [
+    "src/apps/archive/index.js"
+   ]
+  },
+  "01bznm6883h": {
+   "s": "Bottom line",
+   "f": [
+    "src/apps/archive/index.js"
+   ]
+  },
+  "1mdu8rjujgf": {
+   "s": "Use This Image",
+   "f": [
+    "src/apps/archive/index.js"
+   ]
+  },
+  "1osuqkox158": {
+   "s": "Events and collections",
+   "f": [
+    "src/apps/archive/sections.tsx",
+    "src/apps/archive/shelf.tsx"
+   ]
+  },
+  "24qczsf3dq5": {
+   "s": "Search items and transcripts",
+   "f": [
+    "src/apps/archive/shelf.tsx"
+   ]
+  },
+  "0or6gpeo7pv": {
+   "s": "No collections yet",
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "20n97byiusk": {
+   "s": "No items yet",
+   "f": [
+    "src/apps/archive/shelf.tsx"
+   ]
+  },
+  "192jqlzxq0q": {
+   "s": "Nothing here yet",
+   "f": [
+    "src/apps/archive/view.jsx"
+   ]
+  },
+  "235w1sir1b9": {
+   "s": "Tidy Up with AI",
+   "f": [
+    "src/apps/archive/tidy-footer.tsx"
+   ]
+  },
+  "0g1lzh0lo7a": {
+   "s": "Archive",
+   "ctx": "manifest.name",
+   "f": [
+    "src/apps/archive/manifest.js"
    ]
   }
  },
@@ -1481,12 +1752,6 @@
     "src/apps/clock/view.jsx"
    ]
   },
-  "0mzsixcedbg": {
-   "s": "样式",
-   "f": [
-    "src/apps/clock/view.jsx"
-   ]
-  },
   "1kjn60d39j1": {
    "s": "桌面",
    "f": [
@@ -1501,13 +1766,6 @@
   },
   "1jno3i3hgfg": {
    "s": "连接",
-   "f": [
-    "src/apps/clock/view.jsx"
-   ]
-  },
-  "1ai7su30exr": {
-   "s": "页面",
-   "ctx": "Request kind: the web page itself",
    "f": [
     "src/apps/clock/view.jsx"
    ]
@@ -1782,12 +2040,6 @@
     "src/apps/curate/hosts.tsx"
    ]
   },
-  "2dykmbkbiw7": {
-   "s": "删除「{title}」？",
-   "f": [
-    "src/apps/curate/index.js"
-   ]
-  },
   "1gnej0ns7tb": {
    "s": "协调者",
    "f": [
@@ -1876,12 +2128,6 @@
     "src/apps/curate/view.jsx"
    ]
   },
-  "0885foqwh7r": {
-   "s": "全选",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
   "1r90cq4nb3q": {
    "s": "全部",
    "f": [
@@ -1935,16 +2181,6 @@
   },
   "0brwmr1xl3a": {
    "s": "未命名",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "1gza3xwxkxe": {
-   "s": "活动页面",
-   "prev": [
-    "1lsoxkcjubg",
-    "0001b55w79y"
-   ],
    "f": [
     "src/apps/curate/view.jsx"
    ]
@@ -2972,34 +3208,8 @@
     "src/apps/echo/view.jsx"
    ]
   },
-  "012pjqf93pt": {
-   "s": "正在载入…",
-   "f": [
-    "src/apps/echo/view.jsx"
-   ]
-  },
   "2abi885le7h": {
    "s": "活动",
-   "f": [
-    "src/apps/echo/view.jsx"
-   ]
-  },
-  "1gza3xwxkxe": {
-   "s": "活动页面",
-   "prev": [
-    "2afmjvvnefn"
-   ],
-   "f": [
-    "src/apps/echo/view.jsx"
-   ]
-  },
-  "26izr1yaky6": {
-   "s": "添加 {n} 件",
-   "prev": [
-    "0jl4yxkzuoa",
-    "0sqtyjfox1x",
-    "24obxcqi0dg"
-   ],
    "f": [
     "src/apps/echo/view.jsx"
    ]
@@ -3012,12 +3222,6 @@
   },
   "25qnx9rluvb": {
    "s": "移除",
-   "f": [
-    "src/apps/echo/view.jsx"
-   ]
-  },
-  "0ovhfmarrvf": {
-   "s": "网址",
    "f": [
     "src/apps/echo/view.jsx"
    ]
@@ -3036,18 +3240,6 @@
   },
   "27vhvq9swk3": {
    "s": "返回桌面",
-   "f": [
-    "src/apps/echo/view.jsx"
-   ]
-  },
-  "1vpit27mb4k": {
-   "s": "选择",
-   "f": [
-    "src/apps/echo/view.jsx"
-   ]
-  },
-  "0nlq9d2khxt": {
-   "s": "隐藏",
    "f": [
     "src/apps/echo/view.jsx"
    ]
@@ -3811,19 +4003,6 @@
    "s": "让 {name} 卸任？",
    "f": [
     "src/apps/embassy/index.js"
-   ]
-  },
-  "1lx5jgc9lcw": {
-   "s": "设为精选",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "26g13ln8mwi": {
-   "s": "说明",
-   "f": [
-    "src/apps/embassy/index.js",
-    "src/apps/embassy/work.jsx"
    ]
   },
   "11w8iimc3cu": {
@@ -5132,13 +5311,6 @@
     "src/apps/events/public.tsx"
    ]
   },
-  "1ienvyv7j2e": {
-   "s": "关于",
-   "f": [
-    "src/apps/events/drawer.tsx",
-    "src/apps/events/public.tsx"
-   ]
-  },
   "2eeicfmxjla": {
    "s": "关闭",
    "f": [
@@ -5258,12 +5430,6 @@
     "src/apps/events/home.tsx"
    ]
   },
-  "002jky9kh29": {
-   "s": "筛选活动",
-   "f": [
-    "src/apps/events/home.tsx"
-   ]
-  },
   "2gkleg27hqv": {
    "s": "主办",
    "f": [
@@ -5282,13 +5448,6 @@
    "f": [
     "src/apps/events/hosts.tsx",
     "src/apps/events/index.js"
-   ]
-  },
-  "1ps86c9c95l": {
-   "s": "仅支持图片",
-   "f": [
-    "src/apps/events/index.js",
-    "src/apps/events/new.tsx"
    ]
   },
   "0io19sf1qj5": {
@@ -5311,21 +5470,6 @@
     "src/apps/events/index.js"
    ]
   },
-  "0zlkkun3bx5": {
-   "s": "已验证",
-   "prev": [
-    "0n46smwciuq"
-   ],
-   "f": [
-    "src/apps/events/index.js"
-   ]
-  },
-  "2e7xl5cuwzj": {
-   "s": "底色",
-   "f": [
-    "src/apps/events/index.js"
-   ]
-  },
   "1bsyw68rujf": {
    "s": "时间",
    "f": [
@@ -5341,12 +5485,6 @@
   },
   "29lyvkcjwfl": {
    "s": "确定",
-   "f": [
-    "src/apps/events/index.js"
-   ]
-  },
-  "29e26nyof2p": {
-   "s": "移除封面",
    "f": [
     "src/apps/events/index.js"
    ]
@@ -5385,18 +5523,6 @@
     "src/apps/events/manage/csv.ts"
    ]
   },
-  "0z01xbsd00a": {
-   "s": "上一页",
-   "f": [
-    "src/apps/events/manage/guests.tsx"
-   ]
-  },
-  "20gl0lzkbyw": {
-   "s": "下一页",
-   "f": [
-    "src/apps/events/manage/guests.tsx"
-   ]
-  },
   "12r2mv3el0u": {
    "s": "取消选择",
    "f": [
@@ -5407,12 +5533,6 @@
    "s": "更多",
    "f": [
     "src/apps/events/manage/index.tsx"
-   ]
-  },
-  "2dykmbkbiw7": {
-   "s": "删除「{title}」？",
-   "f": [
-    "src/apps/events/manage/more.tsx"
    ]
   },
   "177ocrgt1bb": {
@@ -5481,14 +5601,6 @@
     "src/apps/events/home.tsx"
    ]
   },
-  "131elyxsdxt": {
-   "s": "已发布",
-   "ctx": "Event status: on the calendar or needs no review; visible to everyone",
-   "f": [
-    "src/apps/events/home.tsx",
-    "src/apps/events/manage/ui.tsx"
-   ]
-  },
   "0rp5y3jimu3": {
    "s": "删除",
    "ctx": "Button: delete this event; can't be undone",
@@ -5525,13 +5637,6 @@
    ],
    "f": [
     "src/apps/events/parts.tsx"
-   ]
-  },
-  "0919ulcjkmh": {
-   "s": "活动页面",
-   "ctx": "Button: from the home drawer, go to this event's full page",
-   "f": [
-    "src/apps/events/drawer.tsx"
    ]
   },
   "2gkqrqft84b": {
@@ -7696,43 +7801,6 @@
     "src/apps/garden/components/GardenGuide.tsx"
    ]
   },
-  "1s89qmirmb3": {
-   "s": "「{name}」过大，单个文件最多 {mb} MB",
-   "prev": [
-    "1tdzi0o21pa"
-   ],
-   "f": [
-    "src/apps/garden/index.js"
-   ]
-  },
-  "0tr0547aye5": {
-   "s": "上传未完成",
-   "f": [
-    "src/apps/garden/index.js",
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "0yge52bz30t": {
-   "s": "不支持此类文件",
-   "f": [
-    "src/apps/garden/index.js"
-   ]
-  },
-  "0dmw843asb5": {
-   "s": "不是花园导出的文件",
-   "f": [
-    "src/apps/garden/index.js"
-   ]
-  },
-  "1z4xtwtgxc9": {
-   "s": "不是有效的 person-os 导出文件（缺少 {file}）",
-   "prev": [
-    "00jwqsrj0km"
-   ],
-   "f": [
-    "src/apps/garden/index.js"
-   ]
-  },
   "05dws7unxne": {
    "s": "仅此服务器所属城的居民可发布网站",
    "note": "服务器的回话：这台服务器归一座城，只有住在那座城里的人能在这里发花园、网站",
@@ -7743,23 +7811,6 @@
   "0e36lt7c4pr": {
    "s": "其他设备上有更新的草稿",
    "note": "同一个人在另一台设备上存过更新的草稿，这边的没盖过去",
-   "f": [
-    "src/apps/garden/index.js",
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "2dykmbkbiw7": {
-   "s": "删除「{title}」？",
-   "key": true,
-   "prev": [
-    "23r09yohovz"
-   ],
-   "f": [
-    "src/apps/garden/index.js"
-   ]
-  },
-  "0rx65blmme3": {
-   "s": "历史版本",
    "f": [
     "src/apps/garden/index.js",
     "src/apps/garden/view.jsx"
@@ -7797,12 +7848,6 @@
     "src/apps/garden/index.js"
    ]
   },
-  "1gbpalr0v9j": {
-   "s": "导入并替换草稿？",
-   "f": [
-    "src/apps/garden/index.js"
-   ]
-  },
   "0a3okt8gika": {
    "s": "已复制",
    "f": [
@@ -7812,24 +7857,6 @@
   },
   "26bepak80m6": {
    "s": "恢复",
-   "f": [
-    "src/apps/garden/index.js"
-   ]
-  },
-  "0a91g5e8okl": {
-   "s": "恢复此版本？",
-   "f": [
-    "src/apps/garden/index.js"
-   ]
-  },
-  "1po4i9luknt": {
-   "s": "文字过多（{kb} KB），请分页后重新发布",
-   "f": [
-    "src/apps/garden/index.js"
-   ]
-  },
-  "02ooye1aayz": {
-   "s": "无法读取此文件",
    "f": [
     "src/apps/garden/index.js"
    ]
@@ -7859,18 +7886,6 @@
     "src/apps/garden/view.jsx"
    ]
   },
-  "0infqt2ai6v": {
-   "s": "根目录需要 index.html",
-   "f": [
-    "src/apps/garden/index.js"
-   ]
-  },
-  "1v7kyb730xm": {
-   "s": "此文件由更新版本的花园导出，请先更新",
-   "f": [
-    "src/apps/garden/index.js"
-   ]
-  },
   "2bjo6drv0x9": {
    "s": "清空",
    "f": [
@@ -7883,42 +7898,14 @@
     "src/apps/garden/index.js"
    ]
   },
-  "1khiecbvitu": {
-   "s": "空间不足，此服务器为你提供 {mb} MB",
-   "f": [
-    "src/apps/garden/index.js"
-   ]
-  },
   "2bbelp3zdye": {
    "s": "继续",
    "f": [
     "src/apps/garden/index.js"
    ]
   },
-  "0ovhfmarrvf": {
-   "s": "网址",
-   "f": [
-    "src/apps/garden/index.js"
-   ]
-  },
-  "0cv8144k1yg": {
-   "s": "网站名只限小写字母、数字和连字符",
-   "prev": [
-    "0k3xz28u8vh",
-    "049v7tr7qrf"
-   ],
-   "f": [
-    "src/apps/garden/index.js"
-   ]
-  },
   "1j6l5yzzuvg": {
    "s": "链接",
-   "f": [
-    "src/apps/garden/index.js"
-   ]
-  },
-  "22d2y5mmg6d": {
-   "s": "链接卡片",
    "f": [
     "src/apps/garden/index.js"
    ]
@@ -7953,60 +7940,6 @@
     "src/garden/square.ts"
    ]
   },
-  "1h63w4j3w0e": {
-   "s": "你是一位个人网站设计师和前端开发者。请与我协作，先讨论，不要立即写代码。只使用当前实际可访问的既往对话和我提供的资料，先总结事实与推断并邀请纠正。不编造履历、项目、赞誉或联系方式，不披露私人对话或未经同意公开的内容。",
-   "prev": [
-    "087n9opt9kl"
-   ],
-   "f": [
-    "src/apps/garden/upload-prompt.ts"
-   ]
-  },
-  "1schqseknoq": {
-   "s": "先总结页面结构和视觉方向，得到同意后再制作；根据反馈继续迭代，不擅自替用户决定尚未确认的内容。",
-   "f": [
-    "src/apps/garden/upload-prompt.ts"
-   ]
-  },
-  "2a32j1mmhei": {
-   "s": "我的补充资料：我会在这段提示词后继续提供。",
-   "f": [
-    "src/apps/garden/upload-prompt.ts"
-   ]
-  },
-  "0erjwd2lm6s": {
-   "s": "每轮只问 2–3 个简短的必要问题，逐步了解用途、受众、可公开内容、风格与氛围、喜欢和不喜欢的设计，以及参考网站或截图。不确定风格时，给出 2–3 个具体方向供选择。根据真实资料组织简介、工作、项目、文章、经历和联系等栏目，无依据的栏目省略；避免通用简历、营销模板和装饰性卡片。",
-   "f": [
-    "src/apps/garden/upload-prompt.ts"
-   ]
-  },
-  "1pcins7ue92": {
-   "s": "页面在沙盒中运行：不使用 CDN、外部资源、外部 API、数据库、后端、登录、表单提交、cookies、localStorage、IndexedDB、service worker、浏览器扩展或本地文件系统。普通外部链接可以保留；联系方式使用文字或普通链接，不做无法工作的表单。使用 HTML、CSS 和直接加载的经典 JavaScript，避免相对 ESM、动态导入、动态资源路径和 fetch，以便上传前预览。优先单页和页内锚点，多页之间循环跳转的预览有限。",
-   "prev": [
-    "01s7bo6o6tu"
-   ],
-   "f": [
-    "src/apps/garden/upload-prompt.ts"
-   ]
-  },
-  "0ftv29hp9ch": {
-   "s": "上移",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "27jk6x0v5e0": {
-   "s": "下移",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "0tuyc6w9dbu": {
-   "s": "使用主题配色",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
   "0io19sf1qj5": {
    "s": "分享",
    "f": [
@@ -8019,226 +7952,14 @@
     "src/apps/garden/view.jsx"
    ]
   },
-  "1v75f9r6z8o": {
-   "s": "删除末列",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "27ng2pf81bz": {
-   "s": "删除末行",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "18jme15m94v": {
-   "s": "发布后，有链接的人都能看",
-   "key": true,
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "1w8b6hmp5ba": {
-   "s": "取消缩进",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "0wt1ij2aczc": {
-   "s": "在下方添加块",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "19qpfjgq424": {
-   "s": "块操作",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "0m0950tqbgn": {
-   "s": "复制块",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "2g1t8xi76yd": {
-   "s": "字色",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "0ac8aneptdm": {
-   "s": "尚未加入任何城",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "1hb2wy3g7h7": {
-   "s": "展开",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "0c7qq9u1i4o": {
-   "s": "已完成",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "224th7yw2sr": {
-   "s": "已移到「{title}」",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "2e7xl5cuwzj": {
-   "s": "底色",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "1qgybalrab3": {
-   "s": "插入",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "1fqn6qvnijh": {
-   "s": "收起",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "2fze5sq9s9p": {
-   "s": "收起提示词",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "1a1p0drg4t7": {
-   "s": "暂无内容",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "0upk7mhuuxm": {
-   "s": "暂无创建的专题",
-   "prev": [
-    "01vwqwkxclt"
-   ],
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "17w6daryiwq": {
-   "s": "暂无到场记录",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "102adrb78hq": {
-   "s": "暂无驻留记录",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "032tomk25a9": {
-   "s": "更换封面",
-   "prev": [
-    "1i0lkj3bspj"
-   ],
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "0tcafhgt4mv": {
-   "s": "此内容由他人代写，建议改成自己的表述",
-   "prev": [
-    "13hio2qjri5",
-    "2ad7o2eayg9"
-   ],
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "2cq5o0r912o": {
-   "s": "添加列",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "1o795ajevjq": {
-   "s": "添加封面",
-   "prev": [
-    "10pjk11rj80"
-   ],
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "1v36lbwkxoo": {
-   "s": "添加行",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "1pdmghl0dor": {
-   "s": "移动到",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "1aadd2cdgn0": {
-   "s": "移动到…",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "29e26nyof2p": {
-   "s": "移除封面",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "1v02vvzy78k": {
-   "s": "移除预览图",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "19j8ij24xs1": {
-   "s": "缩进",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "25iopw68l25": {
-   "s": "缺图",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
   "177ocrgt1bb": {
    "s": "返回",
    "f": [
     "src/apps/garden/view.jsx"
    ]
   },
-  "1ckaj2o38o1": {
-   "s": "首行作为表头",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
   "129chnsa96t": {
    "s": "居民",
-   "f": [
-    "src/garden/square.ts"
-   ]
-  },
-  "22fpcyvs7rx": {
-   "s": "搜索",
    "f": [
     "src/garden/square.ts"
    ]
@@ -8277,13 +7998,6 @@
     "src/apps/garden/view.jsx"
    ]
   },
-  "27ad6dtrfw5": {
-   "s": "所在的城",
-   "ctx": "Block type",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
   "1lxxaoep0sz": {
    "s": "花园",
    "ctx": "App name: Garden, a person's own website",
@@ -8306,208 +8020,9 @@
     "src/apps/garden/view.jsx"
    ]
   },
-  "1sg80vkw2t5": {
-   "s": "输入内容",
-   "ctx": "Hint in an empty text block",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "02vyq3aff0x": {
-   "s": "说明",
-   "ctx": "Caption under an image",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "0jtj7fvhjop": {
-   "s": "样式",
-   "ctx": "Toolbar that appears over selected text",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "24z1t92nplh": {
-   "s": "页面",
-   "ctx": "Block type",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "0dtfj8kxhqj": {
-   "s": "一格",
-   "ctx": "One cell in a table",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "0a44n9kf95y": {
-   "s": "转换为",
-   "ctx": "Block menu: turn this block into another type",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "24zx00tksi7": {
-   "s": "取消缩进",
-   "ctx": "Phone toolbar: remove one level of indent",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "211og6hzor1": {
-   "s": "重新获取",
-   "ctx": "Link card menu: fetch the title, summary and preview image from the site again",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "00bnq778t00": {
-   "s": "搜索页面",
-   "ctx": "Move to…: search pages",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "0jw3j9hzyjj": {
-   "s": "没有找到页面",
-   "ctx": "Move to…: nothing found",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "18fjwvfftw8": {
-   "s": "代码",
-   "ctx": "Block type",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "26b1c8a8o85": {
-   "s": "代码",
-   "ctx": "Toolbar: inline code",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "1q3ey02alcj": {
-   "s": "强调",
-   "ctx": "Accent color",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "24hycy2vuxc": {
-   "s": "文本",
-   "ctx": "Block type: plain paragraph of text",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "1bofsnbvvwx": {
-   "s": "标题 1",
-   "ctx": "Block type: level 1 heading (H1)",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "24q57uh227a": {
-   "s": "标题 2",
-   "ctx": "Block type: level 2 heading (H2)",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "00winxd7emm": {
-   "s": "标题 3",
-   "ctx": "Block type: level 3 heading (H3)",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "0lwk5oautr3": {
-   "s": "项目符号列表",
-   "ctx": "Block type: list with bullet points",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "13ryrl2twmz": {
-   "s": "编号列表",
-   "ctx": "Block type: list numbered 1. 2. 3.",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "1n9cnzlvto0": {
-   "s": "待办清单",
-   "ctx": "Block type: list with checkboxes",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "2d73rlhpxjo": {
-   "s": "折叠列表",
-   "ctx": "Block type: tap to expand the content below",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "1r1nhanzmgm": {
-   "s": "引用",
-   "ctx": "Block type",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "1o6xvkpa029": {
-   "s": "分隔线",
-   "ctx": "Block type",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "259lkbb8bpa": {
-   "s": "链接卡片",
-   "ctx": "Block type",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
   "26y3av2d3eb": {
    "s": "表格",
    "ctx": "Block type",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "1cjrg4x7bdb": {
-   "s": "到场活动",
-   "ctx": "Block type",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "1cg0c7c4mq0": {
-   "s": "创建的专题",
-   "ctx": "Block type",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "1hyrixiv188": {
-   "s": "参加的驻留",
-   "ctx": "Block type: credentials issued by residency programs, including past ones",
-   "prev": [
-    "173tltapr3v"
-   ],
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "2ad3q03s0tm": {
-   "s": "基础",
-   "ctx": "Slash menu group: text, headings, lists and other text blocks",
    "f": [
     "src/apps/garden/view.jsx"
    ]
@@ -8517,20 +8032,6 @@
    "ctx": "Slash menu group: image, video, link card, table and page",
    "f": [
     "src/apps/garden/view.jsx"
-   ]
-  },
-  "0c25mxebtpd": {
-   "s": "证明",
-   "ctx": "Slash menu group: proof blocks such as events attended and the city lived in",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "2eek0on8d4n": {
-   "s": "最近在做",
-   "ctx": "Profile card: what this person has been working on lately",
-   "f": [
-    "src/lib/card-core.ts"
    ]
   },
   "1py7ajeaano": {
@@ -8556,6 +8057,799 @@
   },
   "0vgtjmrbhm4": {
    "s": "Garden",
+   "f": [
+    "src/apps/garden/index.js"
+   ]
+  },
+  "0fiqql47ckf": {
+   "s": "Cell",
+   "ctx": "One cell in a table",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "0fmswslmrih": {
+   "s": "Missing image",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "0ce1704itc7": {
+   "s": "Caption",
+   "ctx": "Caption under an image",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "09mts4qyx3d": {
+   "s": "Video",
+   "ctx": "Block type",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "04exxm6bpd0": {
+   "s": "After you publish, anyone with the link can see it.",
+   "key": true,
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "071swgc7o2z": {
+   "s": "Insert",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "0y605jppmzm": {
+   "s": "Turn Into",
+   "ctx": "Block menu: turn this block into another type",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "18e53xq7ev7": {
+   "s": "Block actions",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "2f4rv1yb4l6": {
+   "s": "Add Row",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "26xsdikk63t": {
+   "s": "Add Column",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "27o0fo0oifi": {
+   "s": "Delete Last Row",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "1nf6b7scrld": {
+   "s": "Delete Last Column",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "0g9fr0fmv3p": {
+   "s": "Header row",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "1jd7l4ijtux": {
+   "s": "Duplicate",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "1q94f6ojg3c": {
+   "s": "Move To…",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "0ocqwe6bvg9": {
+   "s": "Move Up",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "1w8kt0ytp8w": {
+   "s": "Move Down",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "2ek2tjdjvye": {
+   "s": "Indent",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "1r5gxyka6as": {
+   "s": "Outdent",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "21agypz8lcv": {
+   "s": "Refresh Preview",
+   "ctx": "Link card menu: fetch the title, summary and preview image from the site again",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "1vpadk9emrt": {
+   "s": "Remove Preview Image",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "1cen5mjir88": {
+   "s": "Delete",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "1sp5vjqwtog": {
+   "s": "Move To",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "1778ul5junf": {
+   "s": "Search pages",
+   "ctx": "Move to…: search pages",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "1g1u7l90zs1": {
+   "s": "No pages found",
+   "ctx": "Move to…: nothing found",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "1n8bbdnvmvk": {
+   "s": "Formatting",
+   "ctx": "Toolbar that appears over selected text",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "0r1msd5g059": {
+   "s": "Code",
+   "ctx": "Toolbar: inline code",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "0jdsh9pqata": {
+   "s": "Link",
+   "ctx": "Toolbar: add a link to the selected text",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "04cbdjxx5m7": {
+   "s": "Outdent",
+   "ctx": "Phone toolbar: remove one level of indent",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "22lwx810pba": {
+   "s": "Done",
+   "ctx": "Phone toolbar: dismiss the keyboard",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "1ymsses24in": {
+   "s": "Background",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "27fsqzn54nu": {
+   "s": "Text",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "23lxd2in1xv": {
+   "s": "Accent",
+   "ctx": "Accent color",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "0k3bmu3uak0": {
+   "s": "Use theme colors",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "2aq9zn7sm9y": {
+   "s": "Change Cover",
+   "prev": [
+    "1i0lkj3bspj"
+   ],
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "1tuuzsr0zlm": {
+   "s": "Add Cover",
+   "prev": [
+    "10pjk11rj80"
+   ],
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "18tz3aify75": {
+   "s": "Remove Cover",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "1nco9kwu7bc": {
+   "s": "Text",
+   "ctx": "Block type: plain paragraph of text",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "0z3884wd4sb": {
+   "s": "Heading 1",
+   "ctx": "Block type: level 1 heading (H1)",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "0tqa6wijrzo": {
+   "s": "Heading 2",
+   "ctx": "Block type: level 2 heading (H2)",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "0m1p2q0di4h": {
+   "s": "Heading 3",
+   "ctx": "Block type: level 3 heading (H3)",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "1t2l1s3hkqi": {
+   "s": "Bulleted list",
+   "ctx": "Block type: list with bullet points",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "14c6l7m84n0": {
+   "s": "Numbered list",
+   "ctx": "Block type: list numbered 1. 2. 3.",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "1xf1m705x6p": {
+   "s": "To-do list",
+   "ctx": "Block type: list with checkboxes",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "1g22npoplq6": {
+   "s": "Toggle list",
+   "ctx": "Block type: tap to expand the content below",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "0q2f7e852xd": {
+   "s": "Quote",
+   "ctx": "Block type",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "02jhkm9un96": {
+   "s": "Code",
+   "ctx": "Block type",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "17tlkkdra2c": {
+   "s": "Divider",
+   "ctx": "Block type",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "0c2lr8bdk15": {
+   "s": "Image",
+   "ctx": "Block type",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "066vsaj4lvf": {
+   "s": "Link card",
+   "ctx": "Block type",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "0rea4q2y2x4": {
+   "s": "Table",
+   "ctx": "Block type",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "2cvg990wgj4": {
+   "s": "Page",
+   "ctx": "Block type",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "1z3wlpap5kg": {
+   "s": "Events attended",
+   "ctx": "Block type",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "0t9mfgttmfz": {
+   "s": "Cities",
+   "ctx": "Block type",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "28a2hlvy56p": {
+   "s": "Collections created",
+   "ctx": "Block type",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "12t9xqv53vf": {
+   "s": "Residencies",
+   "ctx": "Block type: credentials issued by residency programs, including past ones",
+   "prev": [
+    "173tltapr3v"
+   ],
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "175b7o00usm": {
+   "s": "Basic",
+   "ctx": "Slash menu group: text, headings, lists and other text blocks",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "04ibhzewkw7": {
+   "s": "Media",
+   "ctx": "Slash menu group: image, video, link card, table and page",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "21j2r9i33zv": {
+   "s": "Proofs",
+   "ctx": "Slash menu group: proof blocks such as events attended and the city lived in",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "0q5d5qyfboe": {
+   "s": "Write something",
+   "ctx": "Hint in an empty text block",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "1coz04ffqnq": {
+   "s": "No events attended yet",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "1xk23c7sxei": {
+   "s": "No cities joined yet",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "0or6gpeo7pv": {
+   "s": "No collections yet",
+   "prev": [
+    "01vwqwkxclt"
+   ],
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "0ssaxb8rpxu": {
+   "s": "No residencies yet",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "05ab7qrp4nm": {
+   "s": "Untitled",
+   "prev": [
+    "0nwur7sb9zv"
+   ],
+   "f": [
+    "src/apps/garden/index.js",
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "1pcb1allvg7": {
+   "s": "Moved to “{title}”",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "1uwwsl521de": {
+   "s": "Link card",
+   "f": [
+    "src/apps/garden/index.js"
+   ]
+  },
+  "222bd59jmxt": {
+   "s": "Links",
+   "f": [
+    "src/apps/garden/index.js"
+   ]
+  },
+  "1agd49akw9u": {
+   "s": "Add Block Below",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "1p03718bp1c": {
+   "s": "Done",
+   "ctx": "checklist item checkbox",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "09rjbdplz8g": {
+   "s": "Expand",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "1q3mxv7c2ll": {
+   "s": "Collapse",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "1bm5zscauco": {
+   "s": "Cancel",
+   "f": [
+    "src/apps/garden/components/AvatarPicker.tsx",
+    "src/apps/garden/index.js"
+   ]
+  },
+  "0oxpop8bjln": {
+   "s": "Import and replace the draft?",
+   "f": [
+    "src/apps/garden/index.js"
+   ]
+  },
+  "12pkt0z0xgr": {
+   "s": "Import",
+   "f": [
+    "src/apps/garden/index.js"
+   ]
+  },
+  "1hbrq6duw8g": {
+   "s": "Version History",
+   "f": [
+    "src/apps/garden/index.js",
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "0knxual5uhc": {
+   "s": "OK",
+   "f": [
+    "src/apps/garden/components/AvatarPicker.tsx"
+   ]
+  },
+  "05ko7d20n8t": {
+   "s": "More",
+   "f": [
+    "src/apps/garden/index.js",
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "0xc3fqzc26t": {
+   "s": "Publish",
+   "f": [
+    "src/apps/garden/index.js",
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "1ntmhf36kco": {
+   "s": "Share",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "0dze50pts1v": {
+   "s": "Someone else wrote this. Consider rewriting it in your own words.",
+   "prev": [
+    "13hio2qjri5",
+    "2ad7o2eayg9"
+   ],
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "26iniacd2td": {
+   "s": "Close",
+   "ctx": "Button: dismiss the ghostwriting hint",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "03yscivsgmh": {
+   "s": "Back to Home",
+   "f": [
+    "src/apps/garden/PreparedView.tsx",
+    "src/apps/garden/view.jsx",
+    "src/garden/square.ts"
+   ]
+  },
+  "1f1icg0xe3e": {
+   "s": "“{name}” is too large. Each file can be up to {mb} MB.",
+   "prev": [
+    "1tdzi0o21pa"
+   ],
+   "f": [
+    "src/apps/garden/index.js"
+   ]
+  },
+  "0z5ovi37h59": {
+   "s": "This kind of file isn’t supported.",
+   "f": [
+    "src/apps/garden/index.js"
+   ]
+  },
+  "0lkecy8yrtj": {
+   "s": "Can’t read this image.",
+   "f": [
+    "src/apps/garden/components/AvatarPicker.tsx",
+    "src/apps/garden/index.js"
+   ]
+  },
+  "1vr64cld7m9": {
+   "s": "This isn’t a person-os export. {file} is missing.",
+   "prev": [
+    "00jwqsrj0km"
+   ],
+   "f": [
+    "src/apps/garden/index.js"
+   ]
+  },
+  "1tl790njmsp": {
+   "s": "This file was exported from a newer version of Garden. Update first.",
+   "f": [
+    "src/apps/garden/index.js"
+   ]
+  },
+  "0b3s49og4gh": {
+   "s": "Can’t read this file.",
+   "f": [
+    "src/apps/garden/index.js"
+   ]
+  },
+  "0dtcez77oyv": {
+   "s": "This file wasn’t exported from Garden.",
+   "f": [
+    "src/apps/garden/index.js"
+   ]
+  },
+  "1uov6t1yd9b": {
+   "s": "Garden",
+   "ctx": "App name: Garden, a person's own website",
+   "f": [
+    "src/apps/garden/index.js",
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "25esiws4y3c": {
+   "s": "You are a personal website designer and front-end developer. Work with me: discuss first, and don’t write code right away. Use only earlier conversations you can actually access and information I give you. First summarize facts and guesses separately, and invite corrections. Don’t invent a biography, projects, praise or contact details, and don’t disclose private conversations or anything not cleared to be public.",
+   "prev": [
+    "087n9opt9kl"
+   ],
+   "f": [
+    "src/apps/garden/upload-prompt.ts"
+   ]
+  },
+  "0caprmzj42c": {
+   "s": "Ask only 2–3 short, necessary questions per round. Step by step, learn the purpose, audience, what can be public, style and mood, designs I like and dislike, and reference websites or screenshots. If the style is unclear, offer 2–3 concrete directions to choose from. Build sections like introduction, work, projects, writing, experience and contact from real information, and leave out sections with nothing to support them. Avoid generic resumes, marketing templates and decorative cards.",
+   "f": [
+    "src/apps/garden/upload-prompt.ts"
+   ]
+  },
+  "0v2f757avam": {
+   "s": "Summarize the page structure and visual direction, and build only after I agree. Keep iterating on feedback; don’t decide unconfirmed content for me.",
+   "f": [
+    "src/apps/garden/upload-prompt.ts"
+   ]
+  },
+  "1wagkwjmwxs": {
+   "s": "The page runs in a sandbox: no CDN, external resources, external APIs, database, backend, login, form submission, cookies, localStorage, IndexedDB, service worker, browser extensions or local file system. Ordinary external links are fine. Show contact details as text or ordinary links, not forms that can’t work. Use HTML, CSS and directly loaded classic JavaScript; avoid relative ESM, dynamic imports, dynamic asset paths and fetch, so the page can be previewed before upload. Prefer a single page with in-page anchors; preview is limited for pages that link to each other in a loop.",
+   "prev": [
+    "01s7bo6o6tu"
+   ],
+   "f": [
+    "src/apps/garden/upload-prompt.ts"
+   ]
+  },
+  "1bsfr65qthz": {
+   "s": "More information about me: I’ll provide it after this prompt.",
+   "f": [
+    "src/apps/garden/upload-prompt.ts"
+   ]
+  },
+  "0wcnvd8ojdf": {
+   "s": "The top folder needs an index.html file.",
+   "f": [
+    "src/apps/garden/index.js"
+   ]
+  },
+  "096bc0fclak": {
+   "s": "Couldn’t connect.",
+   "f": [
+    "src/apps/garden/index.js",
+    "src/apps/garden/view.jsx",
+    "src/garden/square.ts"
+   ]
+  },
+  "2dy3d6u89cg": {
+   "s": "Working On",
+   "ctx": "Profile card: what this person has been working on lately",
+   "f": [
+    "src/lib/card-core.ts"
+   ]
+  },
+  "21ety3yqhji": {
+   "s": "Back",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "1muz86fxays": {
+   "s": "Delete “{title}”?",
+   "key": true,
+   "prev": [
+    "23r09yohovz"
+   ],
+   "f": [
+    "src/apps/garden/index.js"
+   ]
+  },
+  "1w110qsyu82": {
+   "s": "not fully uploaded",
+   "f": [
+    "src/apps/garden/index.js",
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "123xidhiow8": {
+   "s": "Couldn’t copy.",
+   "f": [
+    "src/apps/garden/index.js",
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "0vh88ypv7zp": {
+   "s": "Copied",
+   "f": [
+    "src/apps/garden/index.js",
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "16kxio3yih3": {
+   "s": "Copy Link",
+   "f": [
+    "src/apps/garden/index.js"
+   ]
+  },
+  "011np5ld27l": {
+   "s": "Done",
+   "f": [
+    "src/apps/garden/components/GardenGuide.tsx"
+   ]
+  },
+  "0579ousmqfd": {
+   "s": "Restore this version?",
+   "f": [
+    "src/apps/garden/index.js"
+   ]
+  },
+  "1y5kcaue9ax": {
+   "s": "Restore",
+   "f": [
+    "src/apps/garden/index.js"
+   ]
+  },
+  "2bvcji9w1km": {
+   "s": "Videos",
+   "f": [
+    "src/apps/garden/index.js"
+   ]
+  },
+  "1r3w7tyszj2": {
+   "s": "Hide Prompt",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "1z57eyi5dfo": {
+   "s": "Close",
+   "f": [
+    "src/apps/garden/components/AvatarPicker.tsx",
+    "src/apps/garden/index.js",
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "2bzcj52sg9z": {
+   "s": "Clear",
+   "f": [
+    "src/apps/garden/index.js"
+   ]
+  },
+  "0vy5o5d9bre": {
+   "s": "Garden",
+   "ctx": "manifest.name",
+   "f": [
+    "src/apps/garden/manifest.js"
+   ]
+  },
+  "20louq70whx": {
+   "s": "Not enough storage. This server gives you {mb} MB.",
+   "f": [
+    "src/apps/garden/index.js"
+   ]
+  },
+  "2gbxqvhjbmr": {
+   "s": "Too much text ({kb} KB). Split it into pages and publish again.",
+   "f": [
+    "src/apps/garden/index.js"
+   ]
+  },
+  "1wqotida9mp": {
+   "s": "Site names can use only lowercase letters, numbers and hyphens.",
+   "prev": [
+    "0k3xz28u8vh",
+    "049v7tr7qrf"
+   ],
    "f": [
     "src/apps/garden/index.js"
    ]
@@ -8602,12 +8896,6 @@
   },
   "09nitcp28hi": {
    "s": "出错",
-   "f": [
-    "src/apps/hall/view.jsx"
-   ]
-  },
-  "0nut0pqg5zn": {
-   "s": "原文",
    "f": [
     "src/apps/hall/view.jsx"
    ]
@@ -8842,12 +9130,6 @@
     "src/apps/health/personal.tsx"
    ]
   },
-  "1fqn6qvnijh": {
-   "s": "收起",
-   "f": [
-    "src/apps/health/home.tsx"
-   ]
-  },
   "0ve9z0oieai": {
    "s": "次/分",
    "f": [
@@ -8933,12 +9215,6 @@
    "f": [
     "src/apps/health/manual.tsx",
     "src/apps/health/review.tsx"
-   ]
-  },
-  "1ienvyv7j2e": {
-   "s": "关于",
-   "f": [
-    "src/apps/health/more.tsx"
    ]
   },
   "053cv2wa6a3": {
@@ -9119,12 +9395,6 @@
     "src/apps/health/names.ts"
    ]
   },
-  "1s4wn5motlg": {
-   "s": "选择文件",
-   "f": [
-    "src/apps/health/ocr-import.tsx"
-   ]
-  },
   "177ocrgt1bb": {
    "s": "返回",
    "f": [
@@ -9183,12 +9453,6 @@
    "s": "身体水分",
    "f": [
     "src/apps/health/seca.tsx"
-   ]
-  },
-  "0czqn8my7v1": {
-   "s": "重新获取",
-   "f": [
-    "src/apps/health/self.tsx"
    ]
   },
   "0expocowxb3": {
@@ -13633,12 +13897,6 @@
     "src/kernel/trusted.js"
    ]
   },
-  "0nlq9d2khxt": {
-   "s": "隐藏",
-   "f": [
-    "src/kernel/trusted.js"
-   ]
-  },
   "0knxual5uhc": {
    "s": "OK",
    "prev": [
@@ -13873,12 +14131,6 @@
     "src/apps/kiln/manifest.js"
    ]
   },
-  "0rx65blmme3": {
-   "s": "历史版本",
-   "f": [
-    "src/apps/kiln/view.jsx"
-   ]
-  },
   "1am25dh4tc0": {
    "s": "工坊",
    "f": [
@@ -13893,22 +14145,6 @@
   },
   "0imqxn3uf81": {
    "s": "未找到",
-   "f": [
-    "src/apps/kiln/view.jsx"
-   ]
-  },
-  "0z1m4rj8unx": {
-   "s": "查验",
-   "f": [
-    "src/apps/kiln/view.jsx"
-   ]
-  },
-  "012pjqf93pt": {
-   "s": "正在载入…",
-   "prev": [
-    "2cq657mpvy9",
-    "0vu1s8hfjja"
-   ],
    "f": [
     "src/apps/kiln/view.jsx"
    ]
@@ -14091,34 +14327,10 @@
   }
  },
  "live": {
-  "0787afd3uvb": {
-   "s": "{n} 个赞",
-   "prev": [
-    "0n743oz0cyq"
-   ],
-   "f": [
-    "src/apps/live/index.js",
-    "src/apps/live/view.jsx"
-   ]
-  },
-  "0x2r08v7285": {
-   "s": "{n} 人",
-   "f": [
-    "src/apps/live/index.js",
-    "src/apps/live/view.jsx"
-   ]
-  },
   "0cqnp6v4b3a": {
    "s": "{n} 条",
    "f": [
     "src/apps/live/index.js"
-   ]
-  },
-  "28g5lpsh6w6": {
-   "s": "共识",
-   "f": [
-    "src/apps/live/index.js",
-    "src/apps/live/view.jsx"
    ]
   },
   "2c0tgupul8k": {
@@ -14160,13 +14372,6 @@
     "src/apps/live/view.jsx"
    ]
   },
-  "0nlq9d2khxt": {
-   "s": "隐藏",
-   "f": [
-    "src/apps/live/index.js",
-    "src/apps/live/view.jsx"
-   ]
-  },
   "1ekbvisbpg5": {
    "s": "活动中写想法、点赞，看全场的观点",
    "ctx": "manifest.about",
@@ -14189,12 +14394,6 @@
   },
   "26bepak80m6": {
    "s": "恢复",
-   "f": [
-    "src/apps/live/view.jsx"
-   ]
-  },
-  "1fqn6qvnijh": {
-   "s": "收起",
    "f": [
     "src/apps/live/view.jsx"
    ]
@@ -14503,12 +14702,6 @@
   },
   "2bro2gt3w2u": {
    "s": "文件",
-   "f": [
-    "src/apps/local/index.js"
-   ]
-  },
-  "1fhjj0tyh4l": {
-   "s": "文字",
    "f": [
     "src/apps/local/index.js"
    ]
@@ -15093,12 +15286,6 @@
   }
  },
  "os": {
-  "2a754dh0brl": {
-   "s": "已取消发布",
-   "f": [
-    "src/garden/read.js"
-   ]
-  },
   "0a3okt8gika": {
    "s": "已复制",
    "f": [
@@ -15115,12 +15302,6 @@
   },
   "0esk8lfjob9": {
    "s": "未找到花园",
-   "f": [
-    "src/garden/read.js"
-   ]
-  },
-  "12ambvx9wcf": {
-   "s": "此花园暂无内容",
    "f": [
     "src/garden/read.js"
    ]
@@ -15193,16 +15374,6 @@
     "src/lib/charter.js"
    ]
   },
-  "25e4w4x3l8v": {
-   "s": "{city}尚未启用{what}",
-   "note": "city 是城的名字，what 是功能的名字（设计助手、转写、画纪念章……）",
-   "prev": [
-    "27zi921n1yw"
-   ],
-   "f": [
-    "src/lib/city-off.js"
-   ]
-  },
   "0bv83mxqyf7": {
    "s": "恢复密钥有一位字符不正确，请核对",
    "f": [
@@ -15229,51 +15400,6 @@
     "src/system/desktop.tsx"
    ]
   },
-  "08iq41m8yu7": {
-   "s": "{n} 个版本并存，当前显示最新版本",
-   "f": [
-    "src/lib/garden-html.js"
-   ]
-  },
-  "0gjvcm00i65": {
-   "s": "{n} 条，已逐条验证",
-   "prev": [
-    "15marjc595p"
-   ],
-   "f": [
-    "src/lib/garden-html.js",
-    "src/proof/read.js"
-   ]
-  },
-  "0ayszeu4558": {
-   "s": "上一版本",
-   "prev": [
-    "0195vwbexgx"
-   ],
-   "f": [
-    "src/lib/garden-html.js"
-   ]
-  },
-  "214sbrtcwni": {
-   "s": "当前版本",
-   "f": [
-    "src/lib/garden-html.js"
-   ]
-  },
-  "1bpbeixew4w": {
-   "s": "未验证签名",
-   "key": true,
-   "f": [
-    "src/lib/garden-html.js"
-   ]
-  },
-  "0z1m4rj8unx": {
-   "s": "查验",
-   "f": [
-    "src/lib/garden-html.js",
-    "src/proof/read.js"
-   ]
-  },
   "1ehibwjsqvv": {
    "s": "视频",
    "f": [
@@ -15286,96 +15412,6 @@
    "f": [
     "src/lib/garden-html.js",
     "src/proof/read.js"
-   ]
-  },
-  "28b2nz01ddk": {
-   "s": "tar 文件不完整",
-   "prev": [
-    "0fcz6r8cuxo"
-   ],
-   "f": [
-    "src/lib/garden-import.js"
-   ]
-  },
-  "24v1tphdg83": {
-   "s": "不是有效的花园源文件",
-   "f": [
-    "src/lib/garden-import.js"
-   ]
-  },
-  "1id2ujdm9f7": {
-   "s": "其中没有页面",
-   "prev": [
-    "0e2jfsmb2js"
-   ],
-   "f": [
-    "src/lib/garden-import.js"
-   ]
-  },
-  "0qwesqbgwwi": {
-   "s": "未找到首页",
-   "f": [
-    "src/lib/garden-import.js"
-   ]
-  },
-  "24ofdv1wvdq": {
-   "s": "源文件中没有首页",
-   "prev": [
-    "07pdb2eb2fm"
-   ],
-   "f": [
-    "src/lib/garden-import.js"
-   ]
-  },
-  "0k8pxtjn20f": {
-   "s": "圆角卡片、网格排列。适合简历与项目清单",
-   "note": "主题的一句话：主题卡片的提示，也发给设计助手按它挑主题",
-   "f": [
-    "src/lib/garden-themes.js"
-   ]
-  },
-  "0kf4n000l8m": {
-   "s": "大理石底、陶土色与爱琴海蓝。适合社区与公共生活",
-   "note": "主题的一句话：主题卡片的提示，也发给设计助手按它挑主题",
-   "prev": [
-    "0tm8iue7zlf"
-   ],
-   "f": [
-    "src/lib/garden-themes.js"
-   ]
-  },
-  "1umm67nrzt4": {
-   "s": "深色底、图片瀑布流。适合摄影与设计作品",
-   "note": "主题的一句话：主题卡片的提示，也发给设计助手按它挑主题",
-   "prev": [
-    "1t1jyy1qear"
-   ],
-   "f": [
-    "src/lib/garden-themes.js"
-   ]
-  },
-  "231bj5gvbgy": {
-   "s": "白底黑字，单栏。适合各类内容",
-   "note": "主题的一句话：主题卡片的提示，也发给设计助手按它挑主题",
-   "f": [
-    "src/lib/garden-themes.js"
-   ]
-  },
-  "2fht06a3gfw": {
-   "s": "衬线标题、首字下沉、双栏。适合随笔与长文",
-   "note": "主题的一句话：主题卡片的提示，也发给设计助手按它挑主题",
-   "f": [
-    "src/lib/garden-themes.js"
-   ]
-  },
-  "1ienvyv7j2e": {
-   "s": "关于",
-   "note": "新网站里第二页的标题",
-   "prev": [
-    "15oquk5zjwb"
-   ],
-   "f": [
-    "src/lib/garden.js"
    ]
   },
   "298yk3m6ktl": {
@@ -15573,12 +15609,6 @@
     "src/lib/perm.js"
    ]
   },
-  "0yik9je19b5": {
-   "s": "设计助手",
-   "f": [
-    "src/lib/perm.js"
-   ]
-  },
   "2cp02vzl9ov": {
    "s": "读取个人网站",
    "prev": [
@@ -15676,54 +15706,6 @@
    "s": "资料",
    "f": [
     "src/lib/perm.js"
-   ]
-  },
-  "124gqmycfu7": {
-   "s": "一个标题一屏，大字居中。适合演讲与故事",
-   "note": "主题的一句话：主题卡片的提示，也发给设计助手按它挑主题",
-   "prev": [
-    "07jrp7axb7n"
-   ],
-   "f": [
-    "src/lib/poster.js"
-   ]
-  },
-  "0vup8xm6guo": {
-   "s": "大字、整屏色块、满版封面。适合宣言与作品集",
-   "note": "主题的一句话：主题卡片的提示，也发给设计助手按它挑主题",
-   "f": [
-    "src/lib/poster.js"
-   ]
-  },
-  "0qf8mt4uboy": {
-   "s": "米色纸、胶带照片、手写字体。适合手帐与游记",
-   "note": "主题的一句话：主题卡片的提示，也发给设计助手按它挑主题",
-   "f": [
-    "src/lib/poster.js"
-   ]
-  },
-  "0d8mg1xmwfj": {
-   "s": "粗黑边框、荧光黄高亮、硬阴影。适合鲜明的表达",
-   "note": "主题的一句话：主题卡片的提示，也发给设计助手按它挑主题",
-   "prev": [
-    "1boyje3z00p"
-   ],
-   "f": [
-    "src/lib/poster.js"
-   ]
-  },
-  "24659izzda0": {
-   "s": "紫蓝底色、发光标题、渐变线条。适合音乐与游戏",
-   "note": "主题的一句话：主题卡片的提示，也发给设计助手按它挑主题",
-   "f": [
-    "src/lib/poster.js"
-   ]
-  },
-  "0n3a4v90ig8": {
-   "s": "黑底绿字、等宽字体、命令行标题。适合开发者",
-   "note": "主题的一句话：主题卡片的提示，也发给设计助手按它挑主题",
-   "f": [
-    "src/lib/poster.js"
    ]
   },
   "085towwzi25": {
@@ -16599,12 +16581,6 @@
     "src/lib/said.js"
    ]
   },
-  "0wsz3fjzvy6": {
-   "s": "说话人 {sp}",
-   "f": [
-    "src/lib/tape.js"
-   ]
-  },
   "25te38c08c4": {
    "s": "保存失败",
    "f": [
@@ -16661,12 +16637,6 @@
     "src/lib/ui.js"
    ]
   },
-  "141vcyeybcr": {
-   "s": "提交失败",
-   "f": [
-    "src/lib/ui.js"
-   ]
-  },
   "29lyvkcjwfl": {
    "s": "确定",
    "f": [
@@ -16688,18 +16658,6 @@
     "src/lib/ui.js"
    ]
   },
-  "1z0k2k22edj": {
-   "s": "专题",
-   "f": [
-    "src/proof/read.js"
-   ]
-  },
-  "1hrkto0a8hp": {
-   "s": "到场活动",
-   "f": [
-    "src/proof/read.js"
-   ]
-  },
   "1gnej0ns7tb": {
    "s": "协调者",
    "f": [
@@ -16707,26 +16665,11 @@
     "src/system/desktop.tsx"
    ]
   },
-  "1gbtnwmpupc": {
-   "s": "参加的驻留",
-   "prev": [
-    "1zu145iyuzm"
-   ],
-   "f": [
-    "src/proof/read.js"
-   ]
-  },
   "129chnsa96t": {
    "s": "居民",
    "f": [
     "src/proof/read.js",
     "src/system/desktop.tsx"
-   ]
-  },
-  "0cdm7ae0rh3": {
-   "s": "所在的城",
-   "f": [
-    "src/proof/read.js"
    ]
   },
   "0brwmr1xl3a": {
@@ -16858,89 +16801,12 @@
     "src/lib/poster.js"
    ]
   },
-  "1tf4c3n7uxw": {
-   "s": "设计助手",
-   "ctx": "Feature name: let a large model lay out gardens, posters, and minutes",
-   "f": [
-    "src/lib/city-off.js"
-   ]
-  },
   "1b7g6zwvfnb": {
    "s": "公开",
    "ctx": "Event calendar scope: the city calendar and bulletin board",
    "key": true,
    "f": [
     "src/lib/ev.js"
-   ]
-  },
-  "1rceq7vqngm": {
-   "s": "纸",
-   "ctx": "Garden theme",
-   "f": [
-    "src/lib/garden-themes.js"
-   ]
-  },
-  "18r3x8jt1di": {
-   "s": "杂志",
-   "ctx": "Garden theme",
-   "f": [
-    "src/lib/garden-themes.js"
-   ]
-  },
-  "0vu5itou3l9": {
-   "s": "海报",
-   "ctx": "Garden theme",
-   "f": [
-    "src/lib/poster.js"
-   ]
-  },
-  "28ozv1qerk7": {
-   "s": "画廊",
-   "ctx": "Garden theme",
-   "f": [
-    "src/lib/garden-themes.js"
-   ]
-  },
-  "1wqrzw6h1k0": {
-   "s": "终端",
-   "ctx": "Garden theme",
-   "f": [
-    "src/lib/poster.js"
-   ]
-  },
-  "1piljvnw5wt": {
-   "s": "野兽派",
-   "ctx": "Garden theme",
-   "f": [
-    "src/lib/poster.js"
-   ]
-  },
-  "1xhkm0eorxm": {
-   "s": "拼贴",
-   "ctx": "Garden theme",
-   "f": [
-    "src/lib/poster.js"
-   ]
-  },
-  "21kmnw5fhgb": {
-   "s": "霓虹",
-   "ctx": "Garden theme",
-   "f": [
-    "src/lib/poster.js"
-   ]
-  },
-  "16mpr5yh7tx": {
-   "s": "便当",
-   "ctx": "Garden theme",
-   "f": [
-    "src/lib/garden-themes.js"
-   ]
-  },
-  "0gkufqqixkv": {
-   "s": "幻灯",
-   "ctx": "Garden theme",
-   "f": [
-    "src/lib/poster.js"
    ]
   },
   "0es9yxmzkxe": {
@@ -17069,88 +16935,9 @@
     "src/lib/keygate.js"
    ]
   },
-  "2baurrobxk4": {
-   "s": "证明",
-   "ctx": "Verification: the proofs the website cites",
-   "f": [
-    "src/lib/garden-html.js"
-   ]
-  },
-  "2ayou0g2684": {
-   "s": "已完成",
-   "ctx": "Checkbox on a to-do item",
-   "f": [
-    "src/lib/garden-html.js"
-   ]
-  },
-  "17cekyd3nal": {
-   "s": "黑体",
-   "ctx": "Title font",
-   "f": [
-    "src/lib/garden-themes.js"
-   ]
-  },
-  "12sx35dw26j": {
-   "s": "宋体",
-   "ctx": "Title font",
-   "f": [
-    "src/lib/garden-themes.js"
-   ]
-  },
-  "0yflop2w9lr": {
-   "s": "楷体",
-   "ctx": "Title font",
-   "f": [
-    "src/lib/garden-themes.js"
-   ]
-  },
-  "1wzkmfdwavz": {
-   "s": "等宽",
-   "ctx": "Title font",
-   "f": [
-    "src/lib/garden-themes.js"
-   ]
-  },
-  "2eek0on8d4n": {
-   "s": "最近在做",
-   "ctx": "Profile card: what this person has been working on lately",
-   "f": [
-    "src/lib/garden.js"
-   ]
-  },
-  "1qeo0dpys9t": {
-   "s": "未完成",
-   "ctx": "Checkbox on a to-do item",
-   "f": [
-    "src/lib/garden-html.js"
-   ]
-  },
-  "25hktlmtdrx": {
-   "s": "已验证",
-   "ctx": "Verification: the signature checked out",
-   "key": true,
-   "f": [
-    "src/lib/garden-html.js"
-   ]
-  },
-  "0rbxjhtz4xn": {
-   "s": "未验证",
-   "ctx": "Verification: the signature was not checked",
-   "key": true,
-   "f": [
-    "src/lib/garden-html.js"
-   ]
-  },
   "0d358trm34d": {
    "s": "所有者",
    "ctx": "Verification: the owner of the website",
-   "f": [
-    "src/lib/garden-html.js"
-   ]
-  },
-  "1c9vl1pd63l": {
-   "s": "分叉",
-   "ctx": "Verification: several versions exist at the same time",
    "f": [
     "src/lib/garden-html.js"
    ]
@@ -17569,6 +17356,494 @@
    "f": [
     "src/lib/city-off.js"
    ]
+  },
+  "149fra9e69k": {
+   "s": "This city hasn’t turned on the design assistant.",
+   "f": [
+    "src/lib/said.js"
+   ]
+  },
+  "0c325j8d7lq": {
+   "s": "the design assistant",
+   "ctx": "Feature name: let a large model lay out gardens, posters, and minutes",
+   "f": [
+    "src/lib/city-off.js"
+   ]
+  },
+  "0fv5q9ubz35": {
+   "s": "Paper",
+   "ctx": "Garden theme",
+   "f": [
+    "src/lib/garden-themes.js"
+   ]
+  },
+  "1lllm72pi1s": {
+   "s": "Black on white, one column. For any content.",
+   "note": "主题的一句话：主题卡片的提示，也发给设计助手按它挑主题",
+   "f": [
+    "src/lib/garden-themes.js"
+   ]
+  },
+  "0d7psojq2eq": {
+   "s": "Magazine",
+   "ctx": "Garden theme",
+   "f": [
+    "src/lib/garden-themes.js"
+   ]
+  },
+  "0gigwnvmo86": {
+   "s": "Serif headlines, drop caps, two columns. For essays and long reads.",
+   "note": "主题的一句话：主题卡片的提示，也发给设计助手按它挑主题",
+   "f": [
+    "src/lib/garden-themes.js"
+   ]
+  },
+  "0h1mv2wct1i": {
+   "s": "Poster",
+   "ctx": "Garden theme",
+   "f": [
+    "src/lib/poster.js"
+   ]
+  },
+  "1477bhdd2do": {
+   "s": "Huge type, full-screen color blocks, full-bleed cover. For manifestos and portfolios.",
+   "note": "主题的一句话：主题卡片的提示，也发给设计助手按它挑主题",
+   "f": [
+    "src/lib/poster.js"
+   ]
+  },
+  "1aczmqsmcrd": {
+   "s": "Gallery",
+   "ctx": "Garden theme",
+   "f": [
+    "src/lib/garden-themes.js"
+   ]
+  },
+  "107jfbsaics": {
+   "s": "Dark background, images in a masonry grid. For photography and design work.",
+   "note": "主题的一句话：主题卡片的提示，也发给设计助手按它挑主题",
+   "prev": [
+    "1t1jyy1qear"
+   ],
+   "f": [
+    "src/lib/garden-themes.js"
+   ]
+  },
+  "1jyntbsp1ts": {
+   "s": "Terminal",
+   "ctx": "Garden theme",
+   "f": [
+    "src/lib/poster.js"
+   ]
+  },
+  "07258oyiktx": {
+   "s": "Green monospace on black, command-line headings. For developers.",
+   "note": "主题的一句话：主题卡片的提示，也发给设计助手按它挑主题",
+   "f": [
+    "src/lib/poster.js"
+   ]
+  },
+  "0gkfsefa9d3": {
+   "s": "Brutalist",
+   "ctx": "Garden theme",
+   "f": [
+    "src/lib/poster.js"
+   ]
+  },
+  "1ncm4ur5i83": {
+   "s": "Thick black borders, fluorescent yellow highlights, hard shadows. For bold statements.",
+   "note": "主题的一句话：主题卡片的提示，也发给设计助手按它挑主题",
+   "prev": [
+    "1boyje3z00p"
+   ],
+   "f": [
+    "src/lib/poster.js"
+   ]
+  },
+  "1xxhq5fe08o": {
+   "s": "Zine",
+   "ctx": "Garden theme",
+   "f": [
+    "src/lib/poster.js"
+   ]
+  },
+  "0gzjdhx0i6o": {
+   "s": "Beige paper, taped photos, handwritten type. For journals and travel notes.",
+   "note": "主题的一句话：主题卡片的提示，也发给设计助手按它挑主题",
+   "f": [
+    "src/lib/poster.js"
+   ]
+  },
+  "0it2vglk085": {
+   "s": "Neon",
+   "ctx": "Garden theme",
+   "f": [
+    "src/lib/poster.js"
+   ]
+  },
+  "0t8cznzajv3": {
+   "s": "Purple and blue background, glowing headings, gradient lines. For music and games.",
+   "note": "主题的一句话：主题卡片的提示，也发给设计助手按它挑主题",
+   "f": [
+    "src/lib/poster.js"
+   ]
+  },
+  "2cq3d3llz8v": {
+   "s": "Bento",
+   "ctx": "Garden theme",
+   "f": [
+    "src/lib/garden-themes.js"
+   ]
+  },
+  "1bq7xg6n3k4": {
+   "s": "Rounded cards in a grid. For résumés and project lists.",
+   "note": "主题的一句话：主题卡片的提示，也发给设计助手按它挑主题",
+   "f": [
+    "src/lib/garden-themes.js"
+   ]
+  },
+  "1rm62rovytn": {
+   "s": "Slides",
+   "ctx": "Garden theme",
+   "f": [
+    "src/lib/poster.js"
+   ]
+  },
+  "1ac9ltd6a2s": {
+   "s": "One heading per screen, large centered text. For talks and stories.",
+   "note": "主题的一句话：主题卡片的提示，也发给设计助手按它挑主题",
+   "prev": [
+    "07jrp7axb7n"
+   ],
+   "f": [
+    "src/lib/poster.js"
+   ]
+  },
+  "0rc51wkcm5c": {
+   "s": "Polis",
+   "ctx": "Garden theme: follows the city's look (marble, terracotta, Aegean blue)",
+   "f": [
+    "src/lib/garden-themes.js"
+   ]
+  },
+  "1k9uah6382w": {
+   "s": "Marble, terracotta and Aegean blue. For communities and public life.",
+   "note": "主题的一句话：主题卡片的提示，也发给设计助手按它挑主题",
+   "prev": [
+    "0tm8iue7zlf"
+   ],
+   "f": [
+    "src/lib/garden-themes.js"
+   ]
+  },
+  "0isehuyqbhv": {
+   "s": "Untitled",
+   "ctx": "When no title is set",
+   "prev": [
+    "0nwur7sb9zv"
+   ],
+   "f": [
+    "src/garden/read.js",
+    "src/lib/garden-html.js",
+    "src/lib/garden.js",
+    "src/lib/poster.js"
+   ]
+  },
+  "29bf6xmh4p3": {
+   "s": "Speaker {sp}",
+   "f": [
+    "src/lib/tape.js"
+   ]
+  },
+  "0faxsckvp2c": {
+   "s": "Couldn’t submit.",
+   "f": [
+    "src/lib/ui.js"
+   ]
+  },
+  "04gl99tzers": {
+   "s": "Archive",
+   "f": [
+    "src/lib/perm.js"
+   ]
+  },
+  "0lkecy8yrtj": {
+   "s": "Can’t read this image.",
+   "f": [
+    "src/lib/image.js"
+   ]
+  },
+  "0tt5flkb8e9": {
+   "s": "Douyin",
+   "ctx": "Platform name: Douyin (the Chinese version of TikTok)",
+   "f": [
+    "src/lib/brands.js"
+   ]
+  },
+  "03q3qp4cbg4": {
+   "s": "Xiaohongshu",
+   "ctx": "Platform name: Xiaohongshu (RedNote)",
+   "f": [
+    "src/lib/brands.js"
+   ]
+  },
+  "2bqqjhqlm5y": {
+   "s": "Bilibili",
+   "ctx": "Platform name: Bilibili",
+   "f": [
+    "src/lib/brands.js"
+   ]
+  },
+  "18pa2mdb919": {
+   "s": "Weibo",
+   "ctx": "Platform name: Sina Weibo",
+   "f": [
+    "src/lib/brands.js"
+   ]
+  },
+  "0iurfjwlkf1": {
+   "s": "Zhihu",
+   "ctx": "Platform name: Zhihu",
+   "f": [
+    "src/lib/brands.js"
+   ]
+  },
+  "1ytrmbxixt5": {
+   "s": "WeChat Official Account",
+   "ctx": "Platform name: WeChat Official Account",
+   "f": [
+    "src/lib/brands.js"
+   ]
+  },
+  "1x92jzt1r02": {
+   "s": "The tar file is incomplete.",
+   "prev": [
+    "0fcz6r8cuxo"
+   ],
+   "f": [
+    "src/lib/garden-import.js"
+   ]
+  },
+  "2dd0qk8yibd": {
+   "s": "There are no pages in it.",
+   "prev": [
+    "0e2jfsmb2js"
+   ],
+   "f": [
+    "src/lib/garden-import.js"
+   ]
+  },
+  "287cppn7dfy": {
+   "s": "Couldn’t find the home page.",
+   "f": [
+    "src/lib/garden-import.js"
+   ]
+  },
+  "0d1mqgl8k73": {
+   "s": "This isn’t a valid Garden source file.",
+   "f": [
+    "src/lib/garden-import.js"
+   ]
+  },
+  "1v7nypaeww4": {
+   "s": "The source file has no home page.",
+   "prev": [
+    "07pdb2eb2fm"
+   ],
+   "f": [
+    "src/lib/garden-import.js"
+   ]
+  },
+  "07k38fou0um": {
+   "s": "Sans",
+   "ctx": "Title font",
+   "f": [
+    "src/lib/garden-themes.js"
+   ]
+  },
+  "0g88sdcep7g": {
+   "s": "Serif",
+   "ctx": "Title font",
+   "f": [
+    "src/lib/garden-themes.js"
+   ]
+  },
+  "0sjhukaf1em": {
+   "s": "Brush",
+   "ctx": "Title font",
+   "f": [
+    "src/lib/garden-themes.js"
+   ]
+  },
+  "279jbvxip2v": {
+   "s": "Mono",
+   "ctx": "Title font",
+   "f": [
+    "src/lib/garden-themes.js"
+   ]
+  },
+  "0a5oty8g015": {
+   "s": "About",
+   "note": "新网站里第二页的标题",
+   "prev": [
+    "15oquk5zjwb"
+   ],
+   "f": [
+    "src/lib/garden.js"
+   ]
+  },
+  "07cfyt0c9yc": {
+   "s": "Couldn’t find this garden.",
+   "f": [
+    "src/garden/read.js"
+   ]
+  },
+  "0anx13zn3sb": {
+   "s": "Nothing in this garden yet",
+   "f": [
+    "src/garden/read.js"
+   ]
+  },
+  "0gahw8bn7yo": {
+   "s": "Unpublished",
+   "f": [
+    "src/garden/read.js"
+   ]
+  },
+  "1rpk0sxm8au": {
+   "s": "Done",
+   "ctx": "Checkbox on a to-do item",
+   "f": [
+    "src/lib/garden-html.js"
+   ]
+  },
+  "0ht2njb9zmd": {
+   "s": "Not done",
+   "ctx": "Checkbox on a to-do item",
+   "f": [
+    "src/lib/garden-html.js"
+   ]
+  },
+  "1k4v5zm8nkp": {
+   "s": "Signature",
+   "ctx": "Verification: the signature row",
+   "f": [
+    "src/lib/garden-html.js",
+    "src/proof/read.js"
+   ]
+  },
+  "17ich7yp1ca": {
+   "s": "Verified",
+   "ctx": "Verification: the signature checked out",
+   "key": true,
+   "f": [
+    "src/lib/garden-html.js"
+   ]
+  },
+  "1nbctxi5ecn": {
+   "s": "Not verified",
+   "ctx": "Verification: the signature was not checked",
+   "key": true,
+   "f": [
+    "src/lib/garden-html.js"
+   ]
+  },
+  "1gmd9d8a62f": {
+   "s": "Owner",
+   "ctx": "Verification: the owner of the website",
+   "f": [
+    "src/lib/garden-html.js"
+   ]
+  },
+  "0uchw8j5lnh": {
+   "s": "Previous version",
+   "prev": [
+    "0195vwbexgx"
+   ],
+   "f": [
+    "src/lib/garden-html.js"
+   ]
+  },
+  "0jewch2cs44": {
+   "s": "Proofs",
+   "ctx": "Verification: the proofs the website cites",
+   "f": [
+    "src/lib/garden-html.js"
+   ]
+  },
+  "0hwzr4r7ug2": {
+   "s": "{n, plural, one {# record, verified} other {# records, each verified}}",
+   "prev": [
+    "15marjc595p"
+   ],
+   "f": [
+    "src/lib/garden-html.js",
+    "src/proof/read.js"
+   ]
+  },
+  "28s1iqiuq30": {
+   "s": "Parallel versions",
+   "ctx": "Verification: several versions exist at the same time",
+   "f": [
+    "src/lib/garden-html.js"
+   ]
+  },
+  "0b8cl9lwz2x": {
+   "s": "{n, plural, one {# version; showing the latest} other {# versions side by side; showing the latest}}",
+   "f": [
+    "src/lib/garden-html.js"
+   ]
+  },
+  "09965vishh7": {
+   "s": "Verify",
+   "f": [
+    "src/lib/garden-html.js",
+    "src/proof/read.js"
+   ]
+  },
+  "0fzc58zxwt8": {
+   "s": "Signature verified",
+   "key": true,
+   "f": [
+    "src/lib/garden-html.js",
+    "src/proof/read.js"
+   ]
+  },
+  "16ny57j90to": {
+   "s": "Signature not verified",
+   "key": true,
+   "f": [
+    "src/lib/garden-html.js"
+   ]
+  },
+  "2dy3d6u89cg": {
+   "s": "Working On",
+   "ctx": "Profile card: what this person has been working on lately",
+   "f": [
+    "src/lib/garden.js"
+   ]
+  },
+  "1uov6t1yd9b": {
+   "s": "Garden",
+   "ctx": "App name: Garden, a person's own website",
+   "f": [
+    "src/garden/read.js",
+    "src/lib/garden-file.ts",
+    "src/lib/garden-html.js"
+   ]
+  },
+  "05ab7qrp4nm": {
+   "s": "Untitled",
+   "f": [
+    "src/proof/read.js"
+   ]
+  },
+  "17jbwimfl39": {
+   "s": "Unpublished",
+   "f": [
+    "src/garden/read.js"
+   ],
+   "ctx": "Read page: the owner has taken this site offline"
   }
  },
  "passport": {
@@ -17656,18 +17931,6 @@
    "ctx": "manifest.about",
    "f": [
     "src/apps/passport/manifest.js"
-   ]
-  },
-  "0z01xbsd00a": {
-   "s": "上一页",
-   "f": [
-    "src/apps/passport/view.jsx"
-   ]
-  },
-  "20gl0lzkbyw": {
-   "s": "下一页",
-   "f": [
-    "src/apps/passport/view.jsx"
    ]
   },
   "1gnej0ns7tb": {
@@ -17927,41 +18190,8 @@
     "src/apps/plaza/manifest.js"
    ]
   },
-  "0ftb2954q2e": {
-   "s": "{n} 个链接",
-   "prev": [
-    "0x2r08v7285"
-   ],
-   "f": [
-    "src/apps/plaza/view.tsx"
-   ]
-  },
-  "1qad955z3c1": {
-   "s": "{n} 件素材",
-   "prev": [
-    "0v2icrtf0lr"
-   ],
-   "f": [
-    "src/apps/plaza/view.tsx"
-   ]
-  },
-  "060xmrdnvl1": {
-   "s": "{n} 页",
-   "prev": [
-    "0x2r08v7285"
-   ],
-   "f": [
-    "src/apps/plaza/view.tsx"
-   ]
-  },
   "2fg99zzisq8": {
    "s": "今天",
-   "f": [
-    "src/apps/plaza/view.tsx"
-   ]
-  },
-  "1acl31meog9": {
-   "s": "全部活动",
    "f": [
     "src/apps/plaza/view.tsx"
    ]
@@ -17992,12 +18222,6 @@
   },
   "2bro2gt3w2u": {
    "s": "文件",
-   "f": [
-    "src/apps/plaza/view.tsx"
-   ]
-  },
-  "1fhjj0tyh4l": {
-   "s": "文字",
    "f": [
     "src/apps/plaza/view.tsx"
    ]
@@ -18242,12 +18466,6 @@
     "src/apps/podcast/view.jsx"
    ]
   },
-  "032tomk25a9": {
-   "s": "更换封面",
-   "f": [
-    "src/apps/podcast/view.jsx"
-   ]
-  },
   "0bqt8am12xj": {
    "s": "标题",
    "f": [
@@ -18290,12 +18508,6 @@
     "src/apps/podcast/view.jsx"
    ]
   },
-  "26g13ln8mwi": {
-   "s": "说明",
-   "f": [
-    "src/apps/podcast/view.jsx"
-   ]
-  },
   "27vhvq9swk3": {
    "s": "返回桌面",
    "f": [
@@ -18310,12 +18522,6 @@
   },
   "1s3gh9q5drr": {
    "s": "重试",
-   "f": [
-    "src/apps/podcast/view.jsx"
-   ]
-  },
-  "24cjtyipicl": {
-   "s": "音频",
    "f": [
     "src/apps/podcast/view.jsx"
    ]

@@ -34,7 +34,7 @@ export async function shrink(
     max = 1200,
     bytes = 400000,
     type = "image/jpeg",
-    bad = "无法读取图片",
+    bad = "Couldn’t read this image.",
   }: { max?: number; bytes?: number; type?: string; bad?: string } = {},
 ): Promise<Small> {
   const url = URL.createObjectURL(file);

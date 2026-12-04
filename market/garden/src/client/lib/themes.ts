@@ -11,8 +11,8 @@ interface Theme {
 export const THEMES: readonly Theme[] = [
   {
     id: "paper",
-    name: ["纸", "Garden theme"],
-    about: "白底黑字，单栏。适合各类内容",
+    name: ["Paper", "Garden theme"],
+    about: "Black on white, one column. For any content.",
     bg: "#ffffff",
     ink: "#37352f",
     accent: "#2383e2",
@@ -20,8 +20,8 @@ export const THEMES: readonly Theme[] = [
   },
   {
     id: "magazine",
-    name: ["杂志", "Garden theme"],
-    about: "衬线标题、首字下沉、双栏。适合随笔与长文",
+    name: ["Magazine", "Garden theme"],
+    about: "Serif headlines, drop caps, two columns. For essays and long reads.",
     bg: "#fbf8f1",
     ink: "#1c1917",
     accent: "#b91c1c",
@@ -29,8 +29,8 @@ export const THEMES: readonly Theme[] = [
   },
   {
     id: "gallery",
-    name: ["画廊", "Garden theme"],
-    about: "深色底、图片瀑布流。适合摄影与设计作品",
+    name: ["Gallery", "Garden theme"],
+    about: "Dark background, images in a masonry grid. For photography and design work.",
     bg: "#111111",
     ink: "#ececec",
     accent: "#d4af37",
@@ -38,8 +38,8 @@ export const THEMES: readonly Theme[] = [
   },
   {
     id: "bento",
-    name: ["便当", "Garden theme"],
-    about: "圆角卡片、网格排列。适合简历与项目清单",
+    name: ["Bento", "Garden theme"],
+    about: "Rounded cards in a grid. For résumés and project lists.",
     bg: "#eef0f3",
     ink: "#15171a",
     accent: "#4f46e5",
@@ -47,8 +47,8 @@ export const THEMES: readonly Theme[] = [
   },
   {
     id: "polis",
-    name: ["城", "Garden theme: follows the city's look (marble, terracotta, Aegean blue)"],
-    about: "大理石底、陶土色与爱琴海蓝。适合社区与公共生活",
+    name: ["Cities", "Garden theme: follows the city's look (marble, terracotta, Aegean blue)"],
+    about: "Marble, terracotta and Aegean blue. For communities and public life.",
     bg: "#f2efe8",
     ink: "#14202b",
     accent: "#c8643c",
@@ -58,7 +58,7 @@ export const THEMES: readonly Theme[] = [
 export const THEME: Readonly<Record<string, Theme>> = Object.fromEntries(THEMES.map((x) => [x.id, x]));
 export const RETIRED: ReadonlySet<unknown> = new Set(["poster", "terminal", "brutalist", "zine", "neon", "slides"]);
 /** The heading fonts, each by its name in source words (their context: 标题字体). */
-export const FONTS: Readonly<Record<string, string>> = { hei: "黑体", song: "宋体", kai: "楷体", mono: "等宽" };
+export const FONTS: Readonly<Record<string, string>> = { hei: "Sans", song: "Serif", kai: "Brush", mono: "Mono" };
 
 const isHex = (c: unknown): c is string => typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c);
 const lum = (hex: string): number => {

@@ -157,20 +157,20 @@ function MyGardenCard({ ex, env }: { readonly ex: Exhibit | undefined; readonly 
         <div className="gh-vitrine">
           <VitrineStage ex={ex} env={env} />
           <a className="gh-hit" href={myRoute} onClick={openStudio}>
-            <span className="gh-sr">{t("管理我的花园")}</span>
+            <span className="gh-sr">{t("Manage My Garden")}</span>
           </a>
         </div>
         <div className="gh-plaque-row">
           <a className="gh-plaque" href={myRoute} onClick={openStudio}>
             <ExhibitAvatar ex={ex} useFile={useFile} />
-            <span className="gh-name">{t("我的花园")}</span>
+            <span className="gh-name">{t("My Garden")}</span>
             <span className="gh-handle">@{ex.handle}</span>
           </a>
           <a
             className="gh-visit-btn"
             href={publicHref}
-            aria-label={t("打开公开页")}
-            title={t("打开公开页")}
+            aria-label={t("Open Public Page")}
+            title={t("Open Public Page")}
             onPointerDown={enter}
             onClick={openVisitor}
           >
@@ -190,12 +190,12 @@ function MyGardenCard({ ex, env }: { readonly ex: Exhibit | undefined; readonly 
         go(draftRoute);
       }
     };
-    const title = (hasStudioDraft ? studio.profile.name : draft.profile.name).trim() || t("我的花园");
-    const bio = (hasStudioDraft ? studio.profile.tagline : draft.profile.bio).trim() || t("点击继续编辑并发布");
+    const title = (hasStudioDraft ? studio.profile.name : draft.profile.name).trim() || t("My Garden");
+    const bio = (hasStudioDraft ? studio.profile.tagline : draft.profile.bio).trim() || t("Continue editing and publish");
     return (
       <article className="gh-card gh-card-mine">
         <div className="gh-vitrine gh-vitrine-draft">
-          <span className="gh-draft-pill">{t("未发布草稿")}</span>
+          <span className="gh-draft-pill">{t("Unpublished draft")}</span>
           <div className="gh-draft-copy">
             <span className="gh-draft-title" dir="auto">
               {title}
@@ -205,13 +205,13 @@ function MyGardenCard({ ex, env }: { readonly ex: Exhibit | undefined; readonly 
             </span>
           </div>
           <a className="gh-hit" href={draftRoute} onClick={openDraft}>
-            <span className="gh-sr">{t("继续编辑我的花园")}</span>
+            <span className="gh-sr">{t("Continue Editing My Garden")}</span>
           </a>
         </div>
         <a className="gh-plaque" href={draftRoute} onClick={openDraft}>
           <DraftAvatar env={env} />
-          <span className="gh-name">{t("我的花园")}</span>
-          <span className="gh-handle">{t("继续编辑")}</span>
+          <span className="gh-name">{t("My Garden")}</span>
+          <span className="gh-handle">{t("Continue Editing")}</span>
         </a>
       </article>
     );
@@ -223,14 +223,14 @@ function MyGardenCard({ ex, env }: { readonly ex: Exhibit | undefined; readonly 
         <span className="gh-add-circle" aria-hidden="true">
           <Plus size={20} strokeWidth={1.8} />
         </span>
-        <span className="gh-add-label">{t("创建我的花园")}</span>
+        <span className="gh-add-label">{t("Create My Garden")}</span>
         <a className="gh-hit" href="/garden/studio" onClick={openStudio}>
-          <span className="gh-sr">{t("创建我的花园")}</span>
+          <span className="gh-sr">{t("Create My Garden")}</span>
         </a>
       </div>
       <a className="gh-plaque" href="/garden/studio" onClick={openStudio}>
-        <span className="gh-name">{t("我的花园")}</span>
-        <span className="gh-handle">{t("添加")}</span>
+        <span className="gh-name">{t("My Garden")}</span>
+        <span className="gh-handle">{t("Add")}</span>
       </a>
     </article>
   );
@@ -264,7 +264,7 @@ function ExhibitCard({ ex, env }: { readonly ex: Exhibit; readonly env: Env }): 
     <article className="gh-card">
       <div className="gh-vitrine">
         <VitrineStage ex={ex} env={env} />
-        {ex.featured ? <span className="gh-feat-badge">{t("精选")}</span> : null}
+        {ex.featured ? <span className="gh-feat-badge">{t("Featured")}</span> : null}
         <a className="gh-hit" href={href} onPointerDown={enter} onClick={open}>
           <span className="gh-sr">
             {ex.name} (@{ex.handle})
@@ -284,7 +284,7 @@ function ExhibitCard({ ex, env }: { readonly ex: Exhibit; readonly env: Env }): 
         {!closed && ex.kind === "static" ? (
           <button type="button" className="gh-inspire-btn" onClick={inspire}>
             <Sparkles size={11} aria-hidden="true" />
-            <span>{t("借鉴风格")}</span>
+            <span>{t("Borrow Style")}</span>
           </button>
         ) : null}
       </div>
@@ -316,21 +316,27 @@ export function Hall({ env }: { readonly env: Env }): ReactNode {
       {g.canFeature && !closed ? (
         <button type="button" className="gh-curate-btn" onClick={() => void ask({ kind: "featured" })}>
           <Star size={13} aria-hidden="true" />
-          <span>{t("精选排位")}</span>
+          <span>{t("Featured Order")}</span>
         </button>
       ) : null}
       <label className="gh-search">
         <Search size={14} className="gh-search-ico" aria-hidden="true" />
-        <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("搜索…")} aria-label={t("搜索花园")} />
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={t("Search…")}
+          aria-label={t("Search gardens")}
+        />
         {query ? (
-          <button type="button" className="gh-search-clear" aria-label={t("清空搜索")} onClick={() => setQuery("")}>
+          <button type="button" className="gh-search-clear" aria-label={t("Clear Search")} onClick={() => setQuery("")}>
             <X size={13} aria-hidden="true" />
           </button>
         ) : null}
       </label>
     </>
   );
-  const plain = <PageBar title={gardenTitle} picture={null} back={{ label: t("返回桌面"), go: () => go("/") }} actions={barActions} />;
+  const plain = <PageBar title={gardenTitle} picture={null} back={{ label: t("Back to Home"), go: () => go("/") }} actions={barActions} />;
   const bar =
     (env.renderFactorySlot
       ? env.renderFactorySlot("city.bar", { title: gardenTitle, picture: GARDEN_PICTURE, actions: barActions }, { fallback: plain })
@@ -347,9 +353,9 @@ export function Hall({ env }: { readonly env: Env }): ReactNode {
           <SectionSkeleton variant="gallery" rows={3} label={gardenTitle} />
         ) : needle && items.length === 0 ? (
           <div className="gh-empty">
-            <p>{t("没有找到匹配的花园")}</p>
+            <p>{t("No matching gardens")}</p>
             <button type="button" className="gh-empty-btn" onClick={() => setQuery("")}>
-              {t("查看全部")}
+              {t("Show All")}
             </button>
           </div>
         ) : (

@@ -21,9 +21,9 @@ export function designOf(w: Archive, chanId: string, t: T): Design {
   const c = w.cities.get(city);
   const off =
     !on && c && c.members.has(w.me)
-      ? t("{city}尚未启用{what}", {
+      ? t("{city} hasn’t turned on {what}.", {
           city: c.name,
-          what: t("设计助手", { $ctx: "Feature name: let a large model lay out gardens, posters, and minutes" }),
+          what: t("the design assistant", { $ctx: "Feature name: let a large model lay out gardens, posters, and minutes" }),
           $note: "city is the city's name; what is the feature's name (design assistant, transcription, badge drawing, …)",
         })
       : null;

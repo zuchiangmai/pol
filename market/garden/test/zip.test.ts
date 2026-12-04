@@ -27,5 +27,5 @@ test("readZip and writeZip roundtrip deflate archives, strip __MACOSX/hidden fil
 });
 
 test("readZip rejects non-ZIP bytes clearly", async () => {
-  await expect(readZip(new Uint8Array([1, 2, 3, 4]))).rejects.toThrow("无法读取 ZIP 文件");
+  await expect(readZip(new Uint8Array([1, 2, 3, 4]))).rejects.toThrow("Can’t read this ZIP file.");
 });

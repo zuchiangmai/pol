@@ -5,220 +5,12 @@
       "en": "Creator"
     },
     {
-      "s": "编辑创作者",
-      "en": "Edit creator"
-    },
-    {
-      "s": "创作者：{name}",
-      "en": "Creator: {name}"
-    },
-    {
-      "s": "搜索居民或输入创作者名字",
-      "en": "Search residents or enter creator name"
-    },
-    {
-      "s": "未指定",
-      "en": "Unspecified"
-    },
-    {
-      "s": "清除创作者",
-      "en": "Clear creator"
-    },
-    {
-      "s": "上传者",
-      "en": "Uploaded by"
-    },
-    {
-      "s": "按日历或名称选活动",
-      "en": "Filter by calendar or event"
-    },
-    {
-      "s": "按活动名称或日期检索",
-      "en": "Search event name or date"
-    },
-    {
-      "s": "当前日期或关键词下暂无活动资料",
-      "en": "No events with items match this date or query."
-    },
-    {
-      "s": "同步图文稿 · {title}",
-      "en": "Slide transcript · {title}"
-    },
-    {
-      "s": "已完成 {lang} 译文（{n} 句）",
-      "en": "Translated into {lang} ({n, plural, one {# line} other {# lines}})."
-    },
-    {
-      "s": "转写稿语言",
-      "en": "Transcript language"
-    },
-    {
-      "s": "AI 翻译",
-      "en": "AI Translate"
-    },
-    {
-      "s": "幻灯片文字无法与转写匹配，请手动点选每页起点",
-      "en": "Could not match slide text to the transcript. Click a sentence to set each page start."
-    },
-    {
-      "s": "已按幻灯片文字自动对齐 {n} 个翻页点",
-      "en": "Auto-aligned {n, plural, one {# page turn} other {# page turns}} from slide text."
-    },
-    {
-      "s": "请至少设置一个翻页点",
-      "en": "Set at least one page turn first."
-    },
-    {
-      "s": "翻页时间点已保存",
-      "en": "Page turns saved."
-    },
-    {
-      "s": "按页播放进度",
-      "en": "Playback progress by slide"
-    },
-    {
-      "s": "调整翻页",
-      "en": "Edit page turns"
-    },
-    {
-      "s": "下载讲稿",
-      "en": "Download slides"
-    },
-    {
-      "s": "当前标定页",
-      "en": "Active slide"
-    },
-    {
-      "s": "对齐中…",
-      "en": "Aligning…"
-    },
-    {
-      "s": "自动对齐",
-      "en": "Auto-align"
-    },
-    {
       "s": "保存中…",
       "en": "Saving…"
     },
     {
-      "s": "保存翻页",
-      "en": "Save turns"
-    },
-    {
-      "s": "从{page}开始播放",
-      "en": "Play from {page}"
-    },
-    {
-      "s": "本页无转写文字",
-      "en": "No transcript lines for this slide."
-    },
-    {
-      "s": "暂无关联录音转写",
-      "en": "No linked recording transcript yet."
-    },
-    {
-      "s": "其余 {n} 页（未在讲演中翻到）",
-      "en": "{n, plural, one {# remaining slide} other {# remaining slides}} (not shown during talk)"
-    },
-    {
-      "s": "请先选择 PDF 或 PPTX 讲稿",
-      "en": "Choose a PDF or PPTX slide deck first."
-    },
-    {
-      "s": "请选择已有录音或上传本地音频",
-      "en": "Choose an existing recording or upload a local audio file."
-    },
-    {
-      "s": "合成中…",
-      "en": "Creating…"
-    },
-    {
-      "s": "生成图文稿",
-      "en": "Create slide transcript"
-    },
-    {
-      "s": "已生成图文稿",
-      "en": "Slide transcript created"
-    },
-    {
-      "s": "添加方式",
-      "en": "Add mode"
-    },
-    {
-      "s": "文件、链接与文字",
-      "en": "Files, links & text"
-    },
-    {
-      "s": "合成图文稿（录音 + PPT）",
-      "en": "Slide transcript (Audio + Slides)"
-    },
-    {
-      "s": "1. 选择录音（已有 ZuTalk 录音或本地音频）",
-      "en": "1. Choose recording (existing ZuTalk take or local audio)"
-    },
-    {
-      "s": "上传本地音频文件…",
-      "en": "Upload local audio file…"
-    },
-    {
-      "s": "选择音频文件（MP3 / M4A / WAV）",
-      "en": "Choose audio file (MP3 / M4A / WAV)"
-    },
-    {
-      "s": "2. 选择演示讲稿（PDF / PPTX）",
-      "en": "2. Choose slide deck (PDF / PPTX)"
-    },
-    {
-      "s": "选择 PDF 或 PPTX 文件",
-      "en": "Choose PDF or PPTX file"
-    },
-    {
-      "s": "3. 图文稿标题",
-      "en": "3. Slide transcript title"
-    },
-    {
-      "s": "留空则沿用讲稿文件名",
-      "en": "Leave blank to use the slide filename"
-    },
-    {
-      "s": "录音文件无效或超出 50 MB 上限",
-      "en": "Audio file is invalid or exceeds the 50 MB limit."
-    },
-    {
-      "s": "翻页时间点无效",
-      "en": "Invalid slide turn timestamps."
-    },
-    {
-      "s": "当前版本暂不支持合成图文稿",
-      "en": "Slide transcript synthesis is not supported in this version."
-    },
-    {
       "s": "匿名",
       "en": "Anonymous"
-    },
-    {
-      "s": "这段录音的文件没有保留下来，转写稿照常可读。",
-      "en": "The audio for this recording wasn’t kept. You can still read the transcript."
-    },
-    {
-      "s": "无法添加到此处",
-      "en": "You can’t add items here."
-    },
-    {
-      "s": "没有权限",
-      "en": "You don’t have permission."
-    },
-    {
-      "s": "仅作者可修改",
-      "en": "Only the author can edit this."
-    },
-    {
-      "s": "此处不可评论",
-      "en": "You can’t comment here."
-    },
-    {
-      "s": "信息",
-      "en": "Details"
     },
     {
       "s": "时间",
@@ -233,112 +25,8 @@
       "en": "All"
     },
     {
-      "s": "谁能添加",
-      "en": "Who can add"
-    },
-    {
-      "s": "创建者",
-      "en": "Created by"
-    },
-    {
       "s": "更多",
       "en": "More"
-    },
-    {
-      "s": "{when}更新",
-      "en": "Updated {when}"
-    },
-    {
-      "s": "全选",
-      "en": "Select All"
-    },
-    {
-      "s": "{n} 件素材",
-      "en": "{n, plural, one {# item} other {# items}}"
-    },
-    {
-      "s": "我的专题",
-      "en": "My Collections"
-    },
-    {
-      "s": "{city}的专题",
-      "en": "Collections in {city}"
-    },
-    {
-      "s": "此专题不可添加文件",
-      "en": "Files can’t be added to this collection."
-    },
-    {
-      "s": "搜索",
-      "en": "Search"
-    },
-    {
-      "s": "筛选活动",
-      "en": "Filter events"
-    },
-    {
-      "s": "阅读模式",
-      "en": "Reading mode"
-    },
-    {
-      "s": "同步听读",
-      "en": "Synced"
-    },
-    {
-      "s": "精排图文",
-      "en": "Article"
-    },
-    {
-      "s": "下载",
-      "en": "Download"
-    },
-    {
-      "s": "AI 对齐",
-      "en": "AI Align"
-    },
-    {
-      "s": "AI 精排",
-      "en": "AI Compose"
-    },
-    {
-      "s": "精排中…",
-      "en": "Composing…"
-    },
-    {
-      "s": "重新精排",
-      "en": "Re-compose"
-    },
-    {
-      "s": "已折叠 {n} 页",
-      "en": "{n, plural, one {# slide collapsed} other {# slides collapsed}}"
-    },
-    {
-      "s": "从 {at} 播放",
-      "en": "Play from {at}"
-    },
-    {
-      "s": "精排图文未能生成，请重试",
-      "en": "Could not compose the article. Please try again."
-    },
-    {
-      "s": "活动 {n} 场",
-      "en": "{n, plural, one {# event} other {# events}}"
-    },
-    {
-      "s": "专题 {n} 个",
-      "en": "{n, plural, one {# collection} other {# collections}}"
-    },
-    {
-      "s": "素材 {n} 件",
-      "en": "{n, plural, one {# item} other {# items}}"
-    },
-    {
-      "s": "这座城已关闭，不能再添加或更改内容。",
-      "en": "This city has closed. You can no longer add or change anything here."
-    },
-    {
-      "s": "按活动标签筛选",
-      "en": "Filter by event tag"
     },
     {
       "s": "全部标签",
@@ -353,92 +41,16 @@
       "en": "Clear date filter"
     },
     {
-      "s": "当前筛选下暂无素材",
-      "en": "No items match this filter"
-    },
-    {
       "s": "现场",
       "en": "Live"
-    },
-    {
-      "s": "共识",
-      "en": "Consensus"
-    },
-    {
-      "s": "{n} 人",
-      "en": "{n} people"
-    },
-    {
-      "s": "{n} 个赞",
-      "en": "{n} likes"
-    },
-    {
-      "s": "收起",
-      "en": "Show Less"
-    },
-    {
-      "s": "{people} 人 · {says} 条",
-      "en": "{people} people · {says}"
-    },
-    {
-      "s": "{people} 人 · {says} 条想法",
-      "en": "{people} people · {says} thoughts"
-    },
-    {
-      "s": "{people} 人参与 · {says} 条想法",
-      "en": "{people} participated · {says} thoughts"
-    },
-    {
-      "s": "原话内容正在同步到这台设备…",
-      "en": "Syncing quotes to this device…"
-    },
-    {
-      "s": "其余 {n} 条想法",
-      "en": "{n} more thoughts"
-    },
-    {
-      "s": "其他想法 · {n}",
-      "en": "Other Thoughts · {n}"
     },
     {
       "s": "视频",
       "en": "Video"
     },
     {
-      "s": "{n} 段视频",
-      "en": "{n, plural, one {# video} other {# videos}}"
-    },
-    {
-      "s": "仅支持图片、视频、PDF 和 PPTX",
-      "en": "Only images, videos, PDF and PPTX are supported."
-    },
-    {
-      "s": "视频尚未同步",
-      "en": "This video hasn’t synced yet."
-    },
-    {
-      "s": "无法预览此视频，可下载原文件查看",
-      "en": "Can’t play this video. Download the file to watch it."
-    },
-    {
-      "s": "传资料",
-      "en": "Upload"
-    },
-    {
       "s": "{n} 段录音",
       "en": "{n, plural, one {# recording} other {# recordings}}"
-    },
-    {
-      "s": "录音尚未同步",
-      "en": "This recording hasn’t synced yet."
-    },
-    {
-      "s": "在档案馆查看",
-      "en": "Open in Archive"
-    },
-    {
-      "s": "还没有资料",
-      "en": "Nothing shared yet"
     },
     {
       "s": "类型",
@@ -455,10 +67,6 @@
     {
       "s": "复制失败",
       "en": "Could not copy"
-    },
-    {
-      "s": "全部活动",
-      "en": "All events"
     },
     {
       "s": "已取消",
@@ -483,74 +91,6 @@
     {
       "s": "资料",
       "en": "Material"
-    },
-    {
-      "s": "待收录",
-      "en": "Awaiting approval"
-    },
-    {
-      "s": "{n} 件待收录",
-      "en": "{n} awaiting approval"
-    },
-    {
-      "s": "收录",
-      "en": "Approve"
-    },
-    {
-      "s": "不收录",
-      "en": "Decline"
-    },
-    {
-      "s": "待收录：主办或协调者收录后，大家才看得到",
-      "en": "Awaiting approval: everyone can see it once a host or coordinator approves it."
-    },
-    {
-      "s": "待收录：非居民提交，收录后大家才看得到",
-      "en": "Awaiting approval: sent in by a non-resident. Everyone can see it once it’s approved."
-    },
-    {
-      "s": "已提交 {n} 件，主办收录后公开",
-      "en": "Sent {n}. They’ll be public once the host approves them."
-    },
-    {
-      "s": "清除活动筛选",
-      "en": "Clear event filter"
-    },
-    {
-      "s": "这场活动还没有资料",
-      "en": "No materials from this event yet"
-    },
-    {
-      "s": "下载录音",
-      "en": "Download audio"
-    },
-    {
-      "s": "下载文字稿",
-      "en": "Download transcript"
-    },
-    {
-      "s": "完整下载（WAV）",
-      "en": "Full recording (WAV)"
-    },
-    {
-      "s": "第 {n} 段（{at} · {size}）",
-      "en": "Part {n} ({at} · {size})"
-    },
-    {
-      "s": "共 {n} 段",
-      "en": "{n} parts"
-    },
-    {
-      "s": "录音文件尚未同步",
-      "en": "This recording file hasn’t synced yet."
-    },
-    {
-      "s": "录音文件尚未同步，转写稿照常可读和下载。",
-      "en": "This recording file hasn’t synced yet. You can still read and download the transcript."
-    },
-    {
-      "s": "无法读取此文件",
-      "en": "Can’t read this file."
     },
     {
       "s": "本城",
@@ -588,21 +128,6 @@
       "en": "Slide Transcripts"
     },
     {
-      "s": "专题",
-      "ctx": "Kind: this one is a collection",
-      "en": "Collection"
-    },
-    {
-      "s": "专题",
-      "ctx": "Space page view: this city's events and collections, one per row",
-      "en": "Events and Collections"
-    },
-    {
-      "s": "文字",
-      "ctx": "View: filter by kind, all items of this kind",
-      "en": "Text"
-    },
-    {
       "s": "录音",
       "ctx": "Add items: group title in the tray",
       "en": "Recordings"
@@ -613,14 +138,480 @@
       "en": "Recordings"
     },
     {
-      "s": "纪要",
-      "ctx": "View: filter by kind, all items of this kind",
-      "en": "Summaries"
+      "s": "You can’t add items here."
     },
     {
-      "s": "我的",
-      "ctx": "Tab: the person's own collections and shared items",
-      "en": "Mine"
+      "s": "You don’t have permission."
+    },
+    {
+      "s": "Only the author can edit this."
+    },
+    {
+      "s": "You can’t comment here."
+    },
+    {
+      "s": "Can’t read this file."
+    },
+    {
+      "s": "Only images, videos, PDF and PPTX are supported."
+    },
+    {
+      "s": "Image",
+      "ctx": "View: filter by kind, all items of this kind",
+      "en": "Images"
+    },
+    {
+      "s": "Video"
+    },
+    {
+      "s": "Video",
+      "ctx": "Add items: group title in the tray",
+      "en": "Videos"
+    },
+    {
+      "s": "Video",
+      "ctx": "View: filter by kind, all items of this kind",
+      "en": "Videos"
+    },
+    {
+      "s": "File",
+      "ctx": "View: filter by kind, all items of this kind",
+      "en": "Files"
+    },
+    {
+      "s": "Slide transcripts",
+      "ctx": "View: filter by kind, all items of this kind",
+      "en": "Slide Transcripts"
+    },
+    {
+      "s": "Audio file is invalid or exceeds the 50 MB limit."
+    },
+    {
+      "s": "Invalid slide turn timestamps."
+    },
+    {
+      "s": "My Collections"
+    },
+    {
+      "s": "Collections in {city}"
+    },
+    {
+      "s": "{n, plural, one {# item} other {# items}}",
+      "ctx": "item count label"
+    },
+    {
+      "s": "Files can’t be added to this collection."
+    },
+    {
+      "s": "Videos",
+      "ctx": "Add items: group title in the tray"
+    },
+    {
+      "s": "Choose a PDF or PPTX slide deck first."
+    },
+    {
+      "s": "Choose an existing recording or upload a local audio file."
+    },
+    {
+      "s": "{n, plural, one {# video} other {# videos}}"
+    },
+    {
+      "s": "Creating…"
+    },
+    {
+      "s": "Create slide transcript"
+    },
+    {
+      "s": "Collection",
+      "ctx": "Kind: this one is a collection"
+    },
+    {
+      "s": "Creator"
+    },
+    {
+      "s": "Slide transcript created"
+    },
+    {
+      "s": "Add mode"
+    },
+    {
+      "s": "Files, links & text"
+    },
+    {
+      "s": "Slide transcript (Audio + Slides)"
+    },
+    {
+      "s": "1. Choose recording (existing ZuTalk take or local audio)"
+    },
+    {
+      "s": "Upload local audio file…"
+    },
+    {
+      "s": "Choose audio file (MP3 / M4A / WAV)"
+    },
+    {
+      "s": "2. Choose slide deck (PDF / PPTX)"
+    },
+    {
+      "s": "Choose PDF or PPTX file"
+    },
+    {
+      "s": "3. Slide transcript title"
+    },
+    {
+      "s": "Leave blank to use the slide filename"
+    },
+    {
+      "s": "Unspecified"
+    },
+    {
+      "s": "Awaiting approval: everyone can see it once a host or coordinator approves it."
+    },
+    {
+      "s": "Awaiting approval: sent in by a non-resident. Everyone can see it once it’s approved."
+    },
+    {
+      "s": "Approve"
+    },
+    {
+      "s": "Decline"
+    },
+    {
+      "s": "This city has closed. You can no longer add or change anything here."
+    },
+    {
+      "s": "More"
+    },
+    {
+      "s": "Uploaded by"
+    },
+    {
+      "s": "In collections"
+    },
+    {
+      "s": "Not in any collection"
+    },
+    {
+      "s": "This recording hasn’t synced yet."
+    },
+    {
+      "s": "This recording file hasn’t synced yet."
+    },
+    {
+      "s": "Full recording (WAV)"
+    },
+    {
+      "s": "Part {n} ({at} · {size})"
+    },
+    {
+      "s": "{n} parts"
+    },
+    {
+      "s": "Download audio"
+    },
+    {
+      "s": "Download transcript"
+    },
+    {
+      "s": "This recording file hasn’t synced yet. You can still read and download the transcript."
+    },
+    {
+      "s": "The audio for this recording wasn’t kept. You can still read the transcript."
+    },
+    {
+      "s": "Slide transcript · {title}"
+    },
+    {
+      "s": "This video hasn’t synced yet."
+    },
+    {
+      "s": "Can’t play this video. Download the file to watch it."
+    },
+    {
+      "s": "Translated into {lang} ({n, plural, one {# line} other {# lines}})."
+    },
+    {
+      "s": "Transcript language"
+    },
+    {
+      "s": "AI Translate"
+    },
+    {
+      "s": "Could not match slide text to the transcript. Click a sentence to set each page start."
+    },
+    {
+      "s": "Auto-aligned {n, plural, one {# page turn} other {# page turns}} from slide text."
+    },
+    {
+      "s": "Could not compose the article. Please try again."
+    },
+    {
+      "s": "Set at least one page turn first."
+    },
+    {
+      "s": "Page turns saved."
+    },
+    {
+      "s": "Playback progress by slide"
+    },
+    {
+      "s": "Reading mode"
+    },
+    {
+      "s": "Synced"
+    },
+    {
+      "s": "Article"
+    },
+    {
+      "s": "Edit page turns"
+    },
+    {
+      "s": "Download"
+    },
+    {
+      "s": "Download slides"
+    },
+    {
+      "s": "Active slide"
+    },
+    {
+      "s": "Aligning…"
+    },
+    {
+      "s": "AI Align"
+    },
+    {
+      "s": "Auto-align"
+    },
+    {
+      "s": "Save turns"
+    },
+    {
+      "s": "Saving…"
+    },
+    {
+      "s": "{n, plural, one {# slide collapsed} other {# slides collapsed}}"
+    },
+    {
+      "s": "Composing…"
+    },
+    {
+      "s": "Re-compose"
+    },
+    {
+      "s": "AI Compose"
+    },
+    {
+      "s": "Play from {page}"
+    },
+    {
+      "s": "Play from {at}"
+    },
+    {
+      "s": "No transcript lines for this slide."
+    },
+    {
+      "s": "No linked recording transcript yet."
+    },
+    {
+      "s": "{n, plural, one {# remaining slide} other {# remaining slides}} (not shown during talk)"
+    },
+    {
+      "s": "Live"
+    },
+    {
+      "s": "Slide Transcripts",
+      "ctx": "View: filter by kind, all items of this kind"
+    },
+    {
+      "s": "Recordings",
+      "ctx": "View: filter by kind, all items of this kind"
+    },
+    {
+      "s": "Videos",
+      "ctx": "View: filter by kind, all items of this kind"
+    },
+    {
+      "s": "Images",
+      "ctx": "View: filter by kind, all items of this kind"
+    },
+    {
+      "s": "Files",
+      "ctx": "View: filter by kind, all items of this kind"
+    },
+    {
+      "s": "Links",
+      "ctx": "View: filter by kind, all items of this kind"
+    },
+    {
+      "s": "Text",
+      "ctx": "View: filter by kind, all items of this kind"
+    },
+    {
+      "s": "Summaries",
+      "ctx": "View: filter by kind, all items of this kind"
+    },
+    {
+      "s": "Slide transcript synthesis is not supported in this version."
+    },
+    {
+      "s": "This city",
+      "ctx": "Stand-in for the city name before it has loaded"
+    },
+    {
+      "s": "{n} likes"
+    },
+    {
+      "s": "{people} people · {says}"
+    },
+    {
+      "s": "{people} people · {says} thoughts"
+    },
+    {
+      "s": "{people} participated · {says} thoughts"
+    },
+    {
+      "s": "Consensus"
+    },
+    {
+      "s": "{n} people"
+    },
+    {
+      "s": "Syncing quotes to this device…"
+    },
+    {
+      "s": "Anonymous"
+    },
+    {
+      "s": "Show Less"
+    },
+    {
+      "s": "{n} more thoughts"
+    },
+    {
+      "s": "Other Thoughts · {n}"
+    },
+    {
+      "s": "Sent {n}. They’ll be public once the host approves them."
+    },
+    {
+      "s": "Material"
+    },
+    {
+      "s": "{n} awaiting approval"
+    },
+    {
+      "s": "Open in Archive"
+    },
+    {
+      "s": "Nothing shared yet"
+    },
+    {
+      "s": "Upload"
+    },
+    {
+      "s": "Time"
+    },
+    {
+      "s": "Location"
+    },
+    {
+      "s": "Who can add"
+    },
+    {
+      "s": "Created by"
+    },
+    {
+      "s": "Details"
+    },
+    {
+      "s": "Select All"
+    },
+    {
+      "s": "Clear creator"
+    },
+    {
+      "s": "Search residents or enter creator name"
+    },
+    {
+      "s": "Edit creator"
+    },
+    {
+      "s": "Creator: {name}"
+    },
+    {
+      "s": "Clear event filter"
+    },
+    {
+      "s": "Updated {when}"
+    },
+    {
+      "s": "Mine",
+      "ctx": "Tab: the person's own collections and shared items"
+    },
+    {
+      "s": "{n, plural, one {# collection} other {# collections}}"
+    },
+    {
+      "s": "{n, plural, one {# item} other {# items}}",
+      "ctx": "space stats item count"
+    },
+    {
+      "s": "Search"
+    },
+    {
+      "s": "{n, plural, one {# event} other {# events}}"
+    },
+    {
+      "s": "Filter by event tag"
+    },
+    {
+      "s": "All tags"
+    },
+    {
+      "s": "Filter by calendar or event"
+    },
+    {
+      "s": "Clear date filter"
+    },
+    {
+      "s": "Filter events"
+    },
+    {
+      "s": "Search event name or date"
+    },
+    {
+      "s": "All"
+    },
+    {
+      "s": "All events"
+    },
+    {
+      "s": "No events with items match this date or query."
+    },
+    {
+      "s": "No items match this filter"
+    },
+    {
+      "s": "No materials from this event yet"
+    },
+    {
+      "s": "Events and Collections",
+      "ctx": "Space page view: this city's events and collections, one per row"
+    },
+    {
+      "s": "Awaiting approval"
+    },
+    {
+      "s": "Recording",
+      "ctx": "Add items: group title in the tray",
+      "en": "Recordings"
+    },
+    {
+      "s": "Recording",
+      "ctx": "View: filter by kind, all items of this kind",
+      "en": "Recordings"
     }
   ],
   "card": [
@@ -697,10 +688,6 @@
     {
       "s": "链接",
       "en": "Link"
-    },
-    {
-      "s": "更换头像",
-      "en": "Change Avatar"
     },
     {
       "s": "联系方式",
@@ -976,16 +963,6 @@
       "s": "更多",
       "ctx": "Curation mobile bottom bar: list more sections",
       "en": "More"
-    },
-    {
-      "s": "已发布",
-      "ctx": "Title: events approved and in the city calendar",
-      "en": "Published"
-    },
-    {
-      "s": "已发布",
-      "ctx": "Event review status: in the city calendar",
-      "en": "Published"
     },
     {
       "s": "待审核",
@@ -3368,10 +3345,6 @@
       "en": "Failed"
     },
     {
-      "s": "说明",
-      "en": "Note"
-    },
-    {
       "s": "{n} 条",
       "en": "{n} rows"
     },
@@ -4947,10 +4920,6 @@
       "en": "Change"
     },
     {
-      "s": "当前",
-      "en": "Current"
-    },
-    {
       "s": "设置",
       "ctx": "manifest.name",
       "en": "Settings"
@@ -5183,10 +5152,6 @@
     {
       "s": "以你的身份发起活动、报名、签到",
       "en": "Host events, sign up and check in as you"
-    },
-    {
-      "s": "发起人 {name}",
-      "en": "Hosted by {name}"
     },
     {
       "s": "纪念章",
@@ -5857,10 +5822,6 @@
       "en": "Anonymous"
     },
     {
-      "s": "共识",
-      "en": "Consensus"
-    },
-    {
       "s": "其他想法与提问：",
       "en": "Other thoughts & questions:"
     },
@@ -6119,6 +6080,17 @@
     },
     {
       "s": "Live"
+    },
+    {
+      "s": "File",
+      "en": "Files"
+    },
+    {
+      "s": "Garden"
+    },
+    {
+      "s": "Booked",
+      "ctx": "Space schedule: a time someone has already taken"
     }
   ],
   "echo": [
@@ -8234,14 +8206,6 @@
   ],
   "live": [
     {
-      "s": "已隐藏",
-      "en": "Hidden"
-    },
-    {
-      "s": "正在载入…",
-      "en": "Loading…"
-    },
-    {
       "s": "现场讨论",
       "en": "Live Discussion"
     },
@@ -8811,276 +8775,16 @@
   ],
   "garden": [
     {
-      "s": "请先设置名字",
-      "en": "Set your name first."
-    },
-    {
-      "s": "无法读取预览文件",
-      "en": "Couldn’t read the preview files."
-    },
-    {
-      "s": "无法读取 ZIP 文件",
-      "en": "Can’t read this ZIP file."
-    },
-    {
-      "s": "搜索花园",
-      "en": "Search gardens"
-    },
-    {
-      "s": "清空搜索",
-      "en": "Clear Search"
-    },
-    {
       "s": "我的花园",
       "en": "My Garden"
-    },
-    {
-      "s": "没有找到匹配的花园",
-      "en": "No matching gardens"
-    },
-    {
-      "s": "查看全部",
-      "en": "Show All"
-    },
-    {
-      "s": "纸张",
-      "en": "Paper"
-    },
-    {
-      "s": "有修改",
-      "en": "Edited"
-    },
-    {
-      "s": "同步新版",
-      "en": "Sync Newer Version"
-    },
-    {
-      "s": "导出网页或文本",
-      "en": "Export Webpage or Text"
-    },
-    {
-      "s": "放弃未发布修改",
-      "en": "Discard Unpublished Edits"
-    },
-    {
-      "s": "重置为默认模板",
-      "en": "Reset to Default Template"
-    },
-    {
-      "s": "放弃未发布的修改？",
-      "en": "Discard unpublished edits?"
-    },
-    {
-      "s": "重置草稿？",
-      "en": "Reset draft?"
-    },
-    {
-      "s": "将回到上次发布的版本（可撤销）",
-      "en": "Goes back to the last published version. You can undo this."
-    },
-    {
-      "s": "将恢复为空白模板（可撤销）",
-      "en": "Resets to a blank template. You can undo this."
     },
     {
       "s": "空间",
       "en": "Storage"
     },
     {
-      "s": "撤下花园",
-      "en": "Unpublish Garden"
-    },
-    {
-      "s": "撤下花园？",
-      "en": "Unpublish your garden?"
-    },
-    {
-      "s": "撤下后将从展厅隐去，他人无法访问；草稿和历史版本仍会保留。",
-      "en": "It’s removed from the gallery and others can’t open it. Your draft and version history are kept."
-    },
-    {
       "s": "撤下",
       "en": "Unpublish"
-    },
-    {
-      "s": "已撤下",
-      "en": "Unpublished"
-    },
-    {
-      "s": "我的花园名片",
-      "en": "Garden Card"
-    },
-    {
-      "s": "发布花园",
-      "en": "Publish Garden"
-    },
-    {
-      "s": "存储空间",
-      "en": "Storage"
-    },
-    {
-      "s": "访客额度 10 MB，入住城邦后自动扩展至 200 MB",
-      "en": "Visitors get 10 MB. When you become a resident, it grows to 200 MB automatically."
-    },
-    {
-      "s": "发布后会挂入花园展厅，任何拿到链接的人都可直接访问。",
-      "en": "Once published, it appears in the Garden gallery and is open to anyone with the link."
-    },
-    {
-      "s": "发布更新",
-      "en": "Publish Update"
-    },
-    {
-      "s": "立即发布",
-      "en": "Publish Now"
-    },
-    {
-      "s": "打开页面",
-      "en": "Open Page"
-    },
-    {
-      "s": "重新展示此版本？",
-      "en": "Make this version public again?"
-    },
-    {
-      "s": "将把这一版独立网页设为当前公开展示的版本",
-      "en": "This static webpage version becomes the one shown publicly."
-    },
-    {
-      "s": "已恢复展示",
-      "en": "Public again"
-    },
-    {
-      "s": "展示",
-      "en": "Publish"
-    },
-    {
-      "s": "还没有发布过版本",
-      "en": "No published versions yet"
-    },
-    {
-      "s": "更换头像",
-      "en": "Change Avatar"
-    },
-    {
-      "s": "你的名字",
-      "en": "Name"
-    },
-    {
-      "s": "设置 @名字",
-      "en": "Claim @handle"
-    },
-    {
-      "s": "写一句简短介绍，让人一眼认识你…",
-      "en": "Write a short bio so people recognize you at a glance…"
-    },
-    {
-      "s": "删除链接",
-      "en": "Delete Link"
-    },
-    {
-      "s": "名称（如 GitHub）",
-      "en": "Name, like GitHub"
-    },
-    {
-      "s": "请填写链接名称与有效网址",
-      "en": "Enter a name and a valid URL."
-    },
-    {
-      "s": "首页",
-      "en": "Home"
-    },
-    {
-      "s": "页面",
-      "en": "Pages"
-    },
-    {
-      "s": "新建页面",
-      "en": "New Page"
-    },
-    {
-      "s": "删除页面",
-      "en": "Delete Page"
-    },
-    {
-      "s": "导出整个花园 (.html)",
-      "en": "Export Full Garden (.html)"
-    },
-    {
-      "s": "独立文件，浏览器直接打开，也可再次导入编辑",
-      "en": "A single file that opens in any browser and can be imported again"
-    },
-    {
-      "s": "导出本页纯文本 (.txt)",
-      "en": "Export This Page as Text (.txt)"
-    },
-    {
-      "s": "只保留文字内容",
-      "en": "Text only"
-    },
-    {
-      "s": "导出全部纯文本 (.txt)",
-      "en": "Export All Pages as Text (.txt)"
-    },
-    {
-      "s": "按目录顺序汇成一份文本",
-      "en": "Combined in page order"
-    },
-    {
-      "s": "地址需要以 https:// 或 / 开头",
-      "en": "Enter a URL that starts with https:// or /."
-    },
-    {
-      "s": "粘贴 YouTube、Bilibili 或 Vimeo 链接",
-      "en": "Paste a YouTube, Bilibili or Vimeo link"
-    },
-    {
-      "s": "需要 https:// 开头的视频链接",
-      "en": "Enter a video link that starts with https://."
-    },
-    {
-      "s": "上传本地视频",
-      "en": "Upload Video"
-    },
-    {
-      "s": "返回花园",
-      "en": "Back to Garden"
-    },
-    {
-      "s": "逛展导航",
-      "en": "Gallery navigation"
-    },
-    {
-      "s": "搜索…",
-      "en": "Search…"
-    },
-    {
-      "s": "管理我的花园",
-      "en": "Manage My Garden"
-    },
-    {
-      "s": "打开公开页",
-      "en": "Open Public Page"
-    },
-    {
-      "s": "未发布草稿",
-      "en": "Unpublished draft"
-    },
-    {
-      "s": "点击继续编辑并发布",
-      "en": "Continue Editing"
-    },
-    {
-      "s": "继续编辑我的花园",
-      "en": "Continue Editing My Garden"
-    },
-    {
-      "s": "继续编辑",
-      "en": "Continue Editing"
-    },
-    {
-      "s": "创建我的花园",
-      "en": "Create My Garden"
     },
     {
       "s": "写作",
@@ -9091,40 +8795,8 @@
       "en": "Other"
     },
     {
-      "s": "收起提示词",
-      "en": "Hide Prompt"
-    },
-    {
-      "s": "查看提示词",
-      "en": "View Prompt"
-    },
-    {
-      "s": "发布后公开页面将切换为独立网页，原有写作版保留在历史版本中。",
-      "en": "Publishing switches your public page to this static webpage. Your written version stays in history."
-    },
-    {
-      "s": "发布后公开页面将切换为写作版，原有独立网页保留在历史版本中。",
-      "en": "Publishing switches your public page to your written garden. Your static webpage stays in history."
-    },
-    {
-      "s": "交付实际文件，优先自包含的 index.html；否则交付根目录含 index.html 和全部资源的完整文件夹或 .zip 压缩包。使用框架时交付已构建的静态 dist 文件，不交付需要安装依赖的源码或启动服务的说明。文件和各级目录名仅用 ASCII 字母、数字、连字符、下划线和点，不含空格或中文，不以点开头；每段最多 100 个字符，含分隔符的完整路径最多 300 个字符。资源使用相对路径，不使用绝对路径、本机路径或固定域名。",
-      "en": "Deliver real files, preferably a self-contained index.html; otherwise a complete folder or .zip file with index.html and all assets at the root. If you use a framework, deliver the built static dist files, not source code that needs dependencies installed or instructions for starting a server. Use only ASCII letters, digits, hyphens, underscores and dots in file and folder names, with no spaces, Chinese characters or leading dots. Each segment can be at most 100 characters, and the full path including separators at most 300. Use relative asset paths, never absolute paths, local machine paths or fixed domains."
-    },
-    {
-      "s": "单个文件不超过 50 MiB，最多 2000 个文件；实际服务器的文件上限或剩余配额可能更低。支持静态 HTML、CSS、JavaScript、JSON、SVG，PNG/JPG/WebP/GIF/AVIF/ICO 图片，WOFF/WOFF2/TTF/OTF 字体，MP3/M4A/OGG/Opus/WAV 音频，MP4/WebM 视频和 PDF。不要交付 RAR、tar 等其他压缩包或 PHP、Python、Node 后端。",
-      "en": "Each file can be at most 50 MB, with at most 2000 files; the server’s actual file limit or remaining storage may be lower. Supported: static HTML, CSS, JavaScript, JSON and SVG; PNG, JPG, WebP, GIF, AVIF and ICO images; WOFF, WOFF2, TTF and OTF fonts; MP3, M4A, OGG, Opus and WAV audio; MP4 and WebM video; and PDF. Don’t deliver other archives like RAR or tar, or PHP, Python or Node backends."
-    },
-    {
-      "s": "交付前实际验证桌面和手机显示、无障碍、键盘操作、减少动态效果的偏好、链接、资源与运行时错误；未验证的部分如实说明。交付文件、文件夹或 .zip 压缩包，说明返回花园上传单个 HTML、整个文件夹或 .zip、检查预览后再确认发布，并列出尚未确认的事实。不要自动发布。",
-      "en": "Before delivering, test desktop and mobile layout, accessibility, keyboard use, the reduced-motion preference, links, assets and runtime errors in practice; state honestly what you couldn’t test. Deliver the file, folder or .zip file, explain how to return to Garden to upload the single HTML file, the whole folder or the .zip, check the preview and then confirm publishing, and list facts not yet confirmed. Don’t publish automatically."
-    },
-    {
       "s": "这座城已关闭，不能再发布。",
       "en": "This city has closed. You can no longer publish."
-    },
-    {
-      "s": "已发布",
-      "en": "Published"
     },
     {
       "s": "名片",
@@ -9135,56 +8807,12 @@
       "en": "Bio"
     },
     {
-      "s": "发起人 {name}",
-      "en": "Hosted by {name}"
-    },
-    {
       "s": "标题",
       "en": "Heading"
     },
     {
       "s": "添加",
       "en": "Add"
-    },
-    {
-      "s": "现在的草稿会被替换，导入后不会自动发布",
-      "en": "Your current draft will be replaced. Importing doesn’t publish automatically."
-    },
-    {
-      "s": "已导入到草稿",
-      "en": "Imported to draft."
-    },
-    {
-      "s": "导入草稿",
-      "en": "Import Draft"
-    },
-    {
-      "s": "发布中…",
-      "en": "Publishing…"
-    },
-    {
-      "s": "包含的 {n} 个子页面会一起删除（可撤销）",
-      "en": "Its {n, plural, one {# subpage} other {# subpages}} will also be deleted (undoable)."
-    },
-    {
-      "s": "页面内的内容会一起删除（可撤销）",
-      "en": "The page’s contents will also be deleted (undoable)."
-    },
-    {
-      "s": "恢复后会替换现在的草稿，需要再次发布才会生效",
-      "en": "Restoring replaces your current draft. Publish again to make it live."
-    },
-    {
-      "s": "已恢复到草稿，点「发布」生效",
-      "en": "Restored to draft. Choose Publish to make it live."
-    },
-    {
-      "s": "找不到这一版的内容",
-      "en": "Couldn’t find the content for this version."
-    },
-    {
-      "s": "文件较大（{mb} MB），但已导出",
-      "en": "Exported, though the file is large ({mb} MB)."
     },
     {
       "s": "导出",
@@ -9195,100 +8823,20 @@
       "en": "Exporting…"
     },
     {
-      "s": "移除链接",
-      "en": "Remove Link"
-    },
-    {
-      "s": "撤下后将从展厅隐去，他人无法访问；历史版本仍会保留。",
-      "en": "Unpublishing hides this from the gallery so others can’t view it. Previous versions are kept."
-    },
-    {
-      "s": "精选",
-      "en": "Featured"
-    },
-    {
-      "s": "精选排位",
-      "en": "Featured Order"
-    },
-    {
-      "s": "已更新精选花园排位",
-      "en": "Featured gardens updated."
-    },
-    {
-      "s": "精选花园排位",
-      "en": "Featured Gardens"
-    },
-    {
-      "s": "勾选的个人花园将排在展厅前列，并展示「精选」标识。",
-      "en": "Selected gardens appear first in the hall with a Featured badge."
-    },
-    {
-      "s": "设为精选",
-      "en": "Feature"
-    },
-    {
       "s": "保存中…",
       "en": "Saving…"
-    },
-    {
-      "s": "保存精选",
-      "en": "Save Featured"
     },
     {
       "s": "素材来源",
       "en": "Material sources"
     },
     {
-      "s": "公共档案馆",
-      "en": "City Archive"
-    },
-    {
-      "s": "我的私密素材",
-      "en": "My Private Items"
-    },
-    {
-      "s": "仅自己可见的录音、笔记与图片素材",
-      "en": "Recordings, notes, and images visible only to you"
-    },
-    {
-      "s": "专题筛选",
-      "en": "Filter by collection"
-    },
-    {
-      "s": "全部专题",
-      "en": "All collections"
-    },
-    {
-      "s": "按日期",
-      "en": "By date"
-    },
-    {
-      "s": "清除日期",
-      "en": "Clear date"
-    },
-    {
-      "s": "按活动或记录日期筛选",
-      "en": "Filter by event or record date"
-    },
-    {
       "s": "搜索素材",
       "en": "Search materials"
     },
     {
-      "s": "搜索标题或正文…",
-      "en": "Search title or text…"
-    },
-    {
       "s": "全部标签",
       "en": "All tags"
-    },
-    {
-      "s": "全部类型",
-      "en": "All types"
-    },
-    {
-      "s": "音频",
-      "en": "Audio"
     },
     {
       "s": "图片",
@@ -9311,56 +8859,12 @@
       "en": "Links"
     },
     {
-      "s": "私密",
-      "en": "Private"
-    },
-    {
-      "s": "正在读取录音摘句…",
-      "en": "Loading transcript quotes…"
-    },
-    {
-      "s": "档案馆暂无可引用素材",
-      "en": "No items in the City Archive yet"
-    },
-    {
-      "s": "暂无个人私密素材",
-      "en": "No private items yet"
-    },
-    {
-      "s": "未能从 PDF 中提取到可识别文字",
-      "en": "No readable text could be extracted from this PDF."
-    },
-    {
-      "s": "提示词已复制",
-      "en": "Prompt copied."
-    },
-    {
-      "s": "上传文件夹",
-      "en": "Upload folder"
-    },
-    {
-      "s": "写文章",
-      "en": "Write"
-    },
-    {
-      "s": "预览尺寸",
-      "en": "Preview size"
-    },
-    {
       "s": "桌面",
       "en": "Desktop"
     },
     {
-      "s": "手机",
-      "en": "Mobile"
-    },
-    {
       "s": "撤回",
       "en": "Undo"
-    },
-    {
-      "s": "文章",
-      "en": "Articles"
     },
     {
       "s": "策展",
@@ -9371,280 +8875,16 @@
       "en": "Events"
     },
     {
-      "s": "撤回上一版",
-      "en": "Undo last version"
-    },
-    {
-      "s": "在 {tool} 中打开",
-      "en": "Open in {tool}"
-    },
-    {
-      "s": "写新文章",
-      "en": "New article"
-    },
-    {
-      "s": "隐藏",
-      "en": "Hidden"
-    },
-    {
-      "s": "删除文章",
-      "en": "Delete article"
-    },
-    {
-      "s": "删除策展",
-      "en": "Delete curation"
-    },
-    {
       "s": "生成中…",
       "en": "Generating…"
-    },
-    {
-      "s": "文章排版",
-      "en": "Formatting"
-    },
-    {
-      "s": "二级标题",
-      "en": "Heading 2"
-    },
-    {
-      "s": "三级标题",
-      "en": "Heading 3"
-    },
-    {
-      "s": "粗体",
-      "en": "Bold"
-    },
-    {
-      "s": "斜体",
-      "en": "Italic"
-    },
-    {
-      "s": "引用",
-      "en": "Blockquote"
-    },
-    {
-      "s": "无序列表",
-      "en": "Bullet list"
-    },
-    {
-      "s": "有序列表",
-      "en": "Numbered list"
-    },
-    {
-      "s": "分隔线",
-      "en": "Divider"
     },
     {
       "s": "日期",
       "en": "Date"
     },
     {
-      "s": "文章标题",
-      "en": "Article title"
-    },
-    {
-      "s": "文章摘要",
-      "en": "Article summary"
-    },
-    {
-      "s": "仅协调员或策展人可设置精选花园",
-      "en": "Only coordinators or curators can feature gardens"
-    },
-    {
-      "s": "打开新版花园工作台",
-      "en": "Open Garden Studio"
-    },
-    {
-      "s": "借鉴风格",
-      "en": "Borrow Style"
-    },
-    {
-      "s": "已保存修改",
-      "en": "Changes saved"
-    },
-    {
-      "s": "删除这篇文章？",
-      "en": "Delete this essay?"
-    },
-    {
-      "s": "删除后可以通过顶部撤回按钮找回。",
-      "en": "You can restore it using the Undo button at the top."
-    },
-    {
-      "s": "头像已更新",
-      "en": "Avatar updated"
-    },
-    {
-      "s": "请输入有效的网址（如 https://...）",
-      "en": "Please enter a valid URL (such as https://...)"
-    },
-    {
-      "s": "花园已发布",
-      "en": "Garden published"
-    },
-    {
-      "s": "已导入自定义网页，点击右侧文字即可微调",
-      "en": "Custom webpage imported. Click any text on the right to fine-tune it."
-    },
-    {
-      "s": "已读取简历文字（仅在本机处理）",
-      "en": "Extracted resume text locally on your device"
-    },
-    {
-      "s": "已下载网站备份包",
-      "en": "Downloaded site backup (.zip)"
-    },
-    {
-      "s": "预览公开效果",
-      "en": "Preview Public Site"
-    },
-    {
-      "s": "分享与名片二维码",
-      "en": "Share & QR Card"
-    },
-    {
-      "s": "撤回上一步",
-      "en": "Undo Last Step"
-    },
-    {
-      "s": "导出网站备份 (.zip)",
-      "en": "Export Site Backup (.zip)"
-    },
-    {
-      "s": "打开经典信纸页",
-      "en": "Open Classic Stationery"
-    },
-    {
-      "s": "已加入参考资料",
-      "en": "Added to references"
-    },
-    {
-      "s": "已添加到策展单",
-      "en": "Added to curation"
-    },
-    {
-      "s": "我的推荐单",
-      "en": "My Picks"
-    },
-    {
-      "s": "已新建策展单，可填写标题和推荐语",
-      "en": "Created curation list — add a title and note"
-    },
-    {
-      "s": "未发布更改",
-      "en": "Unpublished changes"
-    },
-    {
-      "s": "花园工作台",
-      "en": "Garden Studio"
-    },
-    {
-      "s": "编辑我的花园",
-      "en": "Edit My Garden"
-    },
-    {
-      "s": "看页面效果",
-      "en": "View Page"
-    },
-    {
-      "s": "花园栏目",
-      "en": "Garden Sections"
-    },
-    {
-      "s": "主页",
-      "en": "Home"
-    },
-    {
-      "s": "风格",
-      "en": "Style"
-    },
-    {
-      "s": "当前使用自定义导入网页。点击右侧文字可直接修改，或切回智能模板。",
-      "en": "Using an imported custom webpage. Click text on the right to edit, or switch back to a template."
-    },
-    {
-      "s": "切回模板",
-      "en": "Use Template"
-    },
-    {
-      "s": "我的名片",
-      "en": "My Card"
-    },
-    {
-      "s": "一句近况或所在城市（选填）",
-      "en": "Current focus or city (optional)"
-    },
-    {
-      "s": "近况或城市",
-      "en": "Focus or city"
-    },
-    {
-      "s": "写一两句介绍，让来访的人认识你…",
-      "en": "Write a short bio so visitors know who you are…"
-    },
-    {
-      "s": "个人简介",
-      "en": "Bio"
-    },
-    {
-      "s": "添加社交链接",
-      "en": "Add Social Link"
-    },
-    {
-      "s": "名称（如 GitHub / 小红书）",
-      "en": "Label (e.g. GitHub / X)"
-    },
-    {
-      "s": "链接名称",
-      "en": "Link label"
-    },
-    {
-      "s": "链接网址",
-      "en": "Link URL"
-    },
-    {
-      "s": "文章与随笔",
-      "en": "Essays & Notes"
-    },
-    {
-      "s": "还没有文章。写下的长文会收录在你的花园主页里。",
-      "en": "No essays yet. Anything you write appears on your garden home."
-    },
-    {
-      "s": "未命名草稿",
-      "en": "Untitled draft"
-    },
-    {
       "s": "草稿",
       "en": "Draft"
-    },
-    {
-      "s": "查看全部 {n} 篇文章",
-      "en": "View all {n} essays"
-    },
-    {
-      "s": "我的策展",
-      "en": "My Curations"
-    },
-    {
-      "s": "挑选素材",
-      "en": "Pick Items"
-    },
-    {
-      "s": "来自档案馆专题，共 {n} 条内容",
-      "en": "From Archive channel · {n} items"
-    },
-    {
-      "s": "把档案馆里的好文章、录音摘句整理成你的推荐单。",
-      "en": "Curate favorite Archive posts and audio quotes into personal reading lists."
-    },
-    {
-      "s": "{n} 条推荐",
-      "en": "{n} picks"
-    },
-    {
-      "s": "置顶策展",
-      "en": "Pin curation"
     },
     {
       "s": "置顶",
@@ -9659,300 +8899,865 @@
       "en": "Edit"
     },
     {
-      "s": "策展单标题…",
-      "en": "Curation title…"
-    },
-    {
-      "s": "策展标题",
-      "en": "Curation title"
-    },
-    {
-      "s": "写几句你的推荐理由…",
-      "en": "Why you recommend these…"
-    },
-    {
-      "s": "推荐理由",
-      "en": "Recommendation note"
-    },
-    {
-      "s": "移除条目",
-      "en": "Remove item"
-    },
-    {
-      "s": "继续添加素材",
-      "en": "Add More Items"
-    },
-    {
-      "s": "我主持的活动",
-      "en": "Events I Hosted"
-    },
-    {
-      "s": "你在「活动」里发起或主持过的聚会，会自动出现在这里供你勾选展示。",
-      "en": "Gatherings you host in Events appear here automatically so you can feature them."
-    },
-    {
-      "s": "补充一句你的主持角色或回顾…",
-      "en": "Add a short note on your role or recap…"
-    },
-    {
-      "s": "活动备注",
-      "en": "Event note"
-    },
-    {
-      "s": "文章目录",
-      "en": "All Essays"
-    },
-    {
-      "s": "还没有文章，点击右上角「写新文章」即可开始动笔。",
-      "en": "No essays yet — tap New Essay to start writing."
-    },
-    {
-      "s": "置顶文章",
-      "en": "Pin essay"
-    },
-    {
-      "s": "正在借鉴 @{author} 的版式气质（仅参考排版，不复制对方内容）",
-      "en": "Borrowing layout vibe from @{author} (layout only, never their personal content)"
-    },
-    {
-      "s": "精选版式",
-      "en": "Curated Styles"
-    },
-    {
-      "s": "让 AI 定制风格",
-      "en": "Customize Style with AI"
-    },
-    {
-      "s": "AI 在线",
-      "en": "AI Ready"
-    },
-    {
-      "s": "预设匹配",
-      "en": "Smart Presets"
-    },
-    {
-      "s": "发一段自我介绍、贴上简历，或者描述你想要的氛围（比如水墨、海面夜色、极简留白），我会为你调整整站气质。",
-      "en": "Share a short intro, attach a resume, or describe the mood you want — I’ll tailor your site’s look and feel."
-    },
-    {
-      "s": "高级：导入自定义网页或用外部 AI 制作",
-      "en": "Advanced: Import custom HTML or build with external AI"
-    },
-    {
-      "s": "如果你用 Claude Code、Codex 等工具做好了网页，可以直接导入 .html 或 .zip。",
-      "en": "Built a site in Claude Code or Codex? Import your .html or .zip directly."
-    },
-    {
-      "s": "导入网页 (.html / .zip)",
-      "en": "Import Webpage (.html / .zip)"
-    },
-    {
-      "s": "复制建站提示词",
-      "en": "Copy Site Prompt"
-    },
-    {
-      "s": "移除参考资料",
-      "en": "Remove reference"
-    },
-    {
-      "s": "说说你想要的氛围，或粘贴一段自我介绍…",
-      "en": "Describe the mood you want, or paste a short self-intro…"
-    },
-    {
-      "s": "风格描述",
-      "en": "Style prompt"
-    },
-    {
-      "s": "引用素材",
-      "en": "Cite Archive"
-    },
-    {
-      "s": "简历 PDF",
-      "en": "Resume PDF"
-    },
-    {
-      "s": "生成风格",
-      "en": "Apply Style"
-    },
-    {
-      "s": "个人花园实时画布",
-      "en": "Live Garden Canvas"
-    },
-    {
-      "s": "当前为只读预览",
-      "en": "Read-only preview"
-    },
-    {
-      "s": "点击页面上的文字可直接修改",
-      "en": "Click any text on the page to edit directly"
-    },
-    {
-      "s": "我的花园预览",
-      "en": "My Garden Preview"
-    },
-    {
-      "s": "插入链接",
-      "en": "Insert Link"
-    },
-    {
-      "s": "移动端快捷操作",
-      "en": "Mobile quick actions"
-    },
-    {
-      "s": "选择参考素材",
-      "en": "Choose Reference Material"
-    },
-    {
-      "s": "从档案馆挑选推荐内容",
-      "en": "Pick Items from Archive"
-    },
-    {
-      "s": "已选 {n} 条内容",
-      "en": "{n} selected"
-    },
-    {
-      "s": "完成添加",
-      "en": "Add Selected"
-    },
-    {
-      "s": "加入参考",
-      "en": "Use as Reference"
-    },
-    {
-      "s": "加入推荐",
-      "en": "Add to Picks"
-    },
-    {
-      "s": "公开效果预览",
-      "en": "Public Site Preview"
-    },
-    {
-      "s": "回到花园首页",
-      "en": "Back to Home"
-    },
-    {
-      "s": "返回编辑",
-      "en": "Back to Studio"
-    },
-    {
-      "s": "从这里开始写正文…",
-      "en": "Start writing here…"
-    },
-    {
-      "s": "返回主页预览",
-      "en": "Back to Home"
-    },
-    {
-      "s": "插入图片",
-      "en": "Insert Image"
-    },
-    {
-      "s": "继续写字",
-      "en": "Keep Writing"
-    },
-    {
-      "s": "预览读者视角",
-      "en": "Reader View"
-    },
-    {
-      "s": "主页公开",
-      "en": "Public on Home"
-    },
-    {
-      "s": "仅存草稿",
-      "en": "Draft Only"
-    },
-    {
-      "s": "已置顶",
-      "en": "Pinned"
-    },
-    {
-      "s": "网址后缀",
-      "en": "URL slug"
-    },
-    {
-      "s": "改网址",
-      "en": "Edit URL"
-    },
-    {
-      "s": "草稿自动保存",
-      "en": "Saved automatically"
-    },
-    {
-      "s": "写下文章标题…",
-      "en": "Essay title…"
-    },
-    {
-      "s": "一句话导语（选填，显示在主页文章列表里）…",
-      "en": "Short subtitle (optional, shown on your home page)…"
-    },
-    {
-      "s": "素雅信纸",
-      "en": "Warm Stationery"
-    },
-    {
-      "s": "温润米白纸面与经典衬线排版，适合安静写随笔与长信",
-      "en": "Warm ivory paper and classic serif typography for essays and letters"
-    },
-    {
-      "s": "宣纸水系",
-      "en": "River Scroll"
-    },
-    {
-      "s": "手工宣纸底纹、水墨河网与朱砂闲章，东方书卷气质",
-      "en": "Handmade xuan paper, river linework, and cinnabar seal"
-    },
-    {
-      "s": "海平线夜色",
-      "en": "Night Horizon"
-    },
-    {
-      "s": "暮色暖阳海面与深海夜读底色，安静深邃",
-      "en": "Warm horizon sun over deep maritime twilight"
-    },
-    {
-      "s": "时光刻度",
-      "en": "Chrono Grid"
-    },
-    {
-      "s": "暖灰石纹纸、几何星轨图与等宽排版，清爽克制",
-      "en": "Warm stone paper, orbital geometry, and crisp monospace"
-    },
-    {
-      "s": "七成留白",
-      "en": "Quiet Void"
-    },
-    {
-      "s": "大尺度建筑感留白与纤细分割线，干净松弛",
-      "en": "Generous architectural whitespace and fine hairline dividers"
-    },
-    {
-      "s": "收起侧边栏",
-      "en": "Hide Sidebar"
-    },
-    {
-      "s": "展开侧边栏",
-      "en": "Show Sidebar"
-    },
-    {
       "s": "名字",
       "ctx": "Garden name (URL /@name)",
       "en": "Name"
     },
     {
-      "s": "取一个名字",
-      "ctx": "Garden name (URL /@name): placeholder while no name is set",
-      "en": "Choose a name"
+      "s": "Heading"
     },
     {
-      "s": "这个名字已有人用",
-      "ctx": "Garden name (URL /@name): already taken by someone else",
-      "en": "This name is taken."
+      "s": "Paper"
     },
     {
-      "s": "2 到 32 位：小写字母、数字和 -",
-      "ctx": "Garden name (URL /@name): format rules",
-      "en": "2–32 characters: a–z, 0–9 and -"
+      "s": "Links"
+    },
+    {
+      "s": "Enter a name and a valid URL."
+    },
+    {
+      "s": "Card"
+    },
+    {
+      "s": "Change Avatar"
+    },
+    {
+      "s": "Your name"
+    },
+    {
+      "s": "Name"
+    },
+    {
+      "s": "Claim @handle"
+    },
+    {
+      "s": "Write a short bio so people recognize you at a glance…"
+    },
+    {
+      "s": "Bio"
+    },
+    {
+      "s": "Delete Link"
+    },
+    {
+      "s": "Name, like GitHub"
+    },
+    {
+      "s": "Add"
+    },
+    {
+      "s": "Pages"
+    },
+    {
+      "s": "Home",
+      "ctx": "site root page"
+    },
+    {
+      "s": "Delete Page"
+    },
+    {
+      "s": "New Page"
+    },
+    {
+      "s": "Your current draft will be replaced. Importing doesn’t publish automatically."
+    },
+    {
+      "s": "Imported to draft."
+    },
+    {
+      "s": "Storage"
+    },
+    {
+      "s": "Open Garden Studio"
+    },
+    {
+      "s": "Export Webpage or Text"
+    },
+    {
+      "s": "Import Draft"
+    },
+    {
+      "s": "Discard Unpublished Edits"
+    },
+    {
+      "s": "Reset to Default Template"
+    },
+    {
+      "s": "Discard unpublished edits?"
+    },
+    {
+      "s": "Reset draft?"
+    },
+    {
+      "s": "Goes back to the last published version. You can undo this."
+    },
+    {
+      "s": "Resets to a blank template. You can undo this."
+    },
+    {
+      "s": "Unpublish Garden"
+    },
+    {
+      "s": "Unpublish your garden?"
+    },
+    {
+      "s": "It’s removed from the gallery and others can’t open it. Your draft and version history are kept."
+    },
+    {
+      "s": "Unpublish"
+    },
+    {
+      "s": "Unpublished"
+    },
+    {
+      "s": "Edited"
+    },
+    {
+      "s": "Sync Newer Version"
+    },
+    {
+      "s": "This city has closed. You can no longer publish."
+    },
+    {
+      "s": "Publishing…"
+    },
+    {
+      "s": "Manage My Garden"
+    },
+    {
+      "s": "My Garden"
+    },
+    {
+      "s": "Open Public Page"
+    },
+    {
+      "s": "Continue editing and publish"
+    },
+    {
+      "s": "Unpublished draft"
+    },
+    {
+      "s": "Continue Editing My Garden"
+    },
+    {
+      "s": "Continue Editing"
+    },
+    {
+      "s": "Create My Garden"
+    },
+    {
+      "s": "Featured"
+    },
+    {
+      "s": "Borrow Style"
+    },
+    {
+      "s": "Featured Order"
+    },
+    {
+      "s": "Search…"
+    },
+    {
+      "s": "Search gardens"
+    },
+    {
+      "s": "Clear Search"
+    },
+    {
+      "s": "No matching gardens"
+    },
+    {
+      "s": "Show All"
+    },
+    {
+      "s": "Couldn’t read the preview files."
+    },
+    {
+      "s": "Deliver real files, preferably a self-contained index.html; otherwise a complete folder or .zip file with index.html and all assets at the root. If you use a framework, deliver the built static dist files, not source code that needs dependencies installed or instructions for starting a server. Use only ASCII letters, digits, hyphens, underscores and dots in file and folder names, with no spaces, Chinese characters or leading dots. Each segment can be at most 100 characters, and the full path including separators at most 300. Use relative asset paths, never absolute paths, local machine paths or fixed domains."
+    },
+    {
+      "s": "Each file can be at most 50 MB, with at most 2000 files; the server’s actual file limit or remaining storage may be lower. Supported: static HTML, CSS, JavaScript, JSON and SVG; PNG, JPG, WebP, GIF, AVIF and ICO images; WOFF, WOFF2, TTF and OTF fonts; MP3, M4A, OGG, Opus and WAV audio; MP4 and WebM video; and PDF. Don’t deliver other archives like RAR or tar, or PHP, Python or Node backends."
+    },
+    {
+      "s": "Before delivering, test desktop and mobile layout, accessibility, keyboard use, the reduced-motion preference, links, assets and runtime errors in practice; state honestly what you couldn’t test. Deliver the file, folder or .zip file, explain how to return to Garden to upload the single HTML file, the whole folder or the .zip, check the preview and then confirm publishing, and list facts not yet confirmed. Don’t publish automatically."
+    },
+    {
+      "s": "Can’t read this ZIP file."
+    },
+    {
+      "s": "This name is taken.",
+      "ctx": "Garden name (URL /@name): already taken by someone else"
+    },
+    {
+      "s": "2–32 characters: a–z, 0–9 and -",
+      "ctx": "Garden name (URL /@name): format rules"
+    },
+    {
+      "s": "Choose a name",
+      "ctx": "Garden name (URL /@name): placeholder while no name is set"
+    },
+    {
+      "s": "Name",
+      "ctx": "Garden name (URL /@name)"
+    },
+    {
+      "s": "Gallery navigation"
+    },
+    {
+      "s": "Back to Garden"
+    },
+    {
+      "s": "Its {n, plural, one {# subpage} other {# subpages}} will also be deleted (undoable)."
+    },
+    {
+      "s": "The page’s contents will also be deleted (undoable)."
+    },
+    {
+      "s": "Published"
+    },
+    {
+      "s": "Publish Garden"
+    },
+    {
+      "s": "Garden Card"
+    },
+    {
+      "s": "Open Page"
+    },
+    {
+      "s": "Storage",
+      "ctx": "storage quota heading"
+    },
+    {
+      "s": "Visitors get 10 MB. When you become a resident, it grows to 200 MB automatically."
+    },
+    {
+      "s": "Publishing switches your public page to this static webpage. Your written version stays in history."
+    },
+    {
+      "s": "Publishing switches your public page to your written garden. Your static webpage stays in history."
+    },
+    {
+      "s": "Once published, it appears in the Garden gallery and is open to anyone with the link."
+    },
+    {
+      "s": "Publish Update"
+    },
+    {
+      "s": "Publish Now"
+    },
+    {
+      "s": "Make this version public again?"
+    },
+    {
+      "s": "This static webpage version becomes the one shown publicly."
+    },
+    {
+      "s": "Make Public"
+    },
+    {
+      "s": "Public again"
+    },
+    {
+      "s": "Restoring replaces your current draft. Publish again to make it live."
+    },
+    {
+      "s": "Restored to draft. Choose Publish to make it live."
+    },
+    {
+      "s": "Couldn’t find the content for this version."
+    },
+    {
+      "s": "No published versions yet"
+    },
+    {
+      "s": "Exported, though the file is large ({mb} MB)."
+    },
+    {
+      "s": "Export"
+    },
+    {
+      "s": "Exporting…"
+    },
+    {
+      "s": "Export Full Garden (.html)"
+    },
+    {
+      "s": "A single file that opens in any browser and can be imported again"
+    },
+    {
+      "s": "Export This Page as Text (.txt)"
+    },
+    {
+      "s": "Text only"
+    },
+    {
+      "s": "Export All Pages as Text (.txt)"
+    },
+    {
+      "s": "Combined in page order"
+    },
+    {
+      "s": "Enter a URL that starts with https:// or /."
+    },
+    {
+      "s": "Remove Link"
+    },
+    {
+      "s": "Videos"
+    },
+    {
+      "s": "Paste a YouTube, Bilibili or Vimeo link"
+    },
+    {
+      "s": "Enter a video link that starts with https://."
+    },
+    {
+      "s": "Upload Video"
+    },
+    {
+      "s": "Featured gardens updated."
+    },
+    {
+      "s": "Featured Gardens"
+    },
+    {
+      "s": "Selected gardens appear first in the hall with a Featured badge."
+    },
+    {
+      "s": "Feature"
+    },
+    {
+      "s": "Saving…"
+    },
+    {
+      "s": "Save Featured"
+    },
+    {
+      "s": "Hosted by {name}"
+    },
+    {
+      "s": "Material sources"
+    },
+    {
+      "s": "City Archive"
+    },
+    {
+      "s": "My Private Items"
+    },
+    {
+      "s": "Recordings, notes, and images visible only to you"
+    },
+    {
+      "s": "Filter by collection"
+    },
+    {
+      "s": "All collections"
+    },
+    {
+      "s": "By date"
+    },
+    {
+      "s": "Clear date"
+    },
+    {
+      "s": "Filter by event or record date"
+    },
+    {
+      "s": "Search materials"
+    },
+    {
+      "s": "Search title or text…"
+    },
+    {
+      "s": "All tags"
+    },
+    {
+      "s": "All types"
+    },
+    {
+      "s": "Audio"
+    },
+    {
+      "s": "Images"
+    },
+    {
+      "s": "Files"
+    },
+    {
+      "s": "Notes"
+    },
+    {
+      "s": "Private"
+    },
+    {
+      "s": "Loading transcript quotes…"
+    },
+    {
+      "s": "No items in the City Archive yet"
+    },
+    {
+      "s": "No private items yet"
+    },
+    {
+      "s": "Changes saved"
+    },
+    {
+      "s": "Delete this essay?"
+    },
+    {
+      "s": "You can restore it using the Undo button at the top."
+    },
+    {
+      "s": "Avatar updated"
+    },
+    {
+      "s": "Please enter a valid URL (such as https://...)"
+    },
+    {
+      "s": "Garden published"
+    },
+    {
+      "s": "Custom webpage imported. Click any text on the right to fine-tune it."
+    },
+    {
+      "s": "No readable text could be extracted from this PDF."
+    },
+    {
+      "s": "Extracted resume text locally on your device"
+    },
+    {
+      "s": "Downloaded site backup (.zip)"
+    },
+    {
+      "s": "Other"
+    },
+    {
+      "s": "Prompt copied."
+    },
+    {
+      "s": "Preview Public Site"
+    },
+    {
+      "s": "Share & QR Card"
+    },
+    {
+      "s": "Undo Last Step"
+    },
+    {
+      "s": "Export Site Backup (.zip)"
+    },
+    {
+      "s": "Open Classic Stationery"
+    },
+    {
+      "s": "Unpublishing hides this from the gallery so others can’t view it. Previous versions are kept."
+    },
+    {
+      "s": "Added to references"
+    },
+    {
+      "s": "Added to curation"
+    },
+    {
+      "s": "My Picks"
+    },
+    {
+      "s": "Created curation list — add a title and note"
+    },
+    {
+      "s": "Unpublished changes"
+    },
+    {
+      "s": "Undo"
+    },
+    {
+      "s": "Garden Studio"
+    },
+    {
+      "s": "Edit My Garden"
+    },
+    {
+      "s": "View Page"
+    },
+    {
+      "s": "Garden Sections"
+    },
+    {
+      "s": "Home"
+    },
+    {
+      "s": "Write"
+    },
+    {
+      "s": "Style"
+    },
+    {
+      "s": "Hide Sidebar"
+    },
+    {
+      "s": "Using an imported custom webpage. Click text on the right to edit, or switch back to a template."
+    },
+    {
+      "s": "Use Template"
+    },
+    {
+      "s": "My Card"
+    },
+    {
+      "s": "Current focus or city (optional)"
+    },
+    {
+      "s": "Focus or city"
+    },
+    {
+      "s": "Write a short bio so visitors know who you are…"
+    },
+    {
+      "s": "Bio",
+      "ctx": "studio bio field"
+    },
+    {
+      "s": "Add Social Link"
+    },
+    {
+      "s": "Label (e.g. GitHub / X)"
+    },
+    {
+      "s": "Link label"
+    },
+    {
+      "s": "Link URL"
+    },
+    {
+      "s": "Essays & Notes"
+    },
+    {
+      "s": "New article"
+    },
+    {
+      "s": "No essays yet. Anything you write appears on your garden home."
+    },
+    {
+      "s": "Untitled draft"
+    },
+    {
+      "s": "Draft"
+    },
+    {
+      "s": "View all {n} essays"
+    },
+    {
+      "s": "My Curations"
+    },
+    {
+      "s": "Pick Items"
+    },
+    {
+      "s": "From Archive channel · {n} items"
+    },
+    {
+      "s": "Curate favorite Archive posts and audio quotes into personal reading lists."
+    },
+    {
+      "s": "{n} picks"
+    },
+    {
+      "s": "Pin curation"
+    },
+    {
+      "s": "Pin"
+    },
+    {
+      "s": "Public"
+    },
+    {
+      "s": "Hidden"
+    },
+    {
+      "s": "Edit"
+    },
+    {
+      "s": "Delete curation"
+    },
+    {
+      "s": "Curation title…"
+    },
+    {
+      "s": "Curation title"
+    },
+    {
+      "s": "Why you recommend these…"
+    },
+    {
+      "s": "Recommendation note"
+    },
+    {
+      "s": "Remove item"
+    },
+    {
+      "s": "Add More Items"
+    },
+    {
+      "s": "Events I Hosted"
+    },
+    {
+      "s": "Gatherings you host in Events appear here automatically so you can feature them."
+    },
+    {
+      "s": "Add a short note on your role or recap…"
+    },
+    {
+      "s": "Event note"
+    },
+    {
+      "s": "All Essays"
+    },
+    {
+      "s": "No essays yet — tap New Essay to start writing."
+    },
+    {
+      "s": "Pin essay"
+    },
+    {
+      "s": "Delete article"
+    },
+    {
+      "s": "Borrowing layout vibe from @{author} (layout only, never their personal content)"
+    },
+    {
+      "s": "Curated Styles"
+    },
+    {
+      "s": "Customize Style with AI"
+    },
+    {
+      "s": "AI Ready"
+    },
+    {
+      "s": "Smart Presets"
+    },
+    {
+      "s": "Share a short intro, attach a resume, or describe the mood you want — I’ll tailor your site’s look and feel."
+    },
+    {
+      "s": "Undo last version"
+    },
+    {
+      "s": "Advanced: Import custom HTML or build with external AI"
+    },
+    {
+      "s": "Built a site in Claude Code or Codex? Import your .html or .zip directly."
+    },
+    {
+      "s": "Import Webpage (.html / .zip)"
+    },
+    {
+      "s": "Upload folder"
+    },
+    {
+      "s": "Copy Site Prompt"
+    },
+    {
+      "s": "Hide Prompt"
+    },
+    {
+      "s": "View Prompt"
+    },
+    {
+      "s": "Open in {tool}"
+    },
+    {
+      "s": "Remove reference"
+    },
+    {
+      "s": "Describe the mood you want, or paste a short self-intro…"
+    },
+    {
+      "s": "Style prompt"
+    },
+    {
+      "s": "Cite Archive"
+    },
+    {
+      "s": "Resume PDF"
+    },
+    {
+      "s": "Generating…"
+    },
+    {
+      "s": "Apply Style"
+    },
+    {
+      "s": "Live Garden Canvas"
+    },
+    {
+      "s": "Show Sidebar"
+    },
+    {
+      "s": "Read-only preview"
+    },
+    {
+      "s": "Click any text on the page to edit directly"
+    },
+    {
+      "s": "Preview size"
+    },
+    {
+      "s": "Desktop"
+    },
+    {
+      "s": "Mobile"
+    },
+    {
+      "s": "My Garden Preview"
+    },
+    {
+      "s": "Insert Link"
+    },
+    {
+      "s": "Mobile quick actions"
+    },
+    {
+      "s": "Articles"
+    },
+    {
+      "s": "Choose Reference Material"
+    },
+    {
+      "s": "Pick Items from Archive"
+    },
+    {
+      "s": "{n} selected"
+    },
+    {
+      "s": "Add Selected"
+    },
+    {
+      "s": "Use as Reference"
+    },
+    {
+      "s": "Add to Picks"
+    },
+    {
+      "s": "Public Site Preview"
+    },
+    {
+      "s": "Back to Garden Home"
+    },
+    {
+      "s": "Back to Studio"
+    },
+    {
+      "s": "Start writing here…"
+    },
+    {
+      "s": "Back to Home Preview"
+    },
+    {
+      "s": "Formatting"
+    },
+    {
+      "s": "Heading 2"
+    },
+    {
+      "s": "Heading 3"
+    },
+    {
+      "s": "Bold"
+    },
+    {
+      "s": "Italic"
+    },
+    {
+      "s": "Blockquote"
+    },
+    {
+      "s": "Bullet list"
+    },
+    {
+      "s": "Numbered list"
+    },
+    {
+      "s": "Insert Image"
+    },
+    {
+      "s": "Divider"
+    },
+    {
+      "s": "Keep Writing"
+    },
+    {
+      "s": "Reader View"
+    },
+    {
+      "s": "Date"
+    },
+    {
+      "s": "Public on Home"
+    },
+    {
+      "s": "Draft Only"
+    },
+    {
+      "s": "Pinned"
+    },
+    {
+      "s": "URL slug"
+    },
+    {
+      "s": "Edit URL"
+    },
+    {
+      "s": "Saved automatically"
+    },
+    {
+      "s": "Essay title…"
+    },
+    {
+      "s": "Article title"
+    },
+    {
+      "s": "Short subtitle (optional, shown on your home page)…"
+    },
+    {
+      "s": "Article summary"
+    },
+    {
+      "s": "Set your name first."
+    },
+    {
+      "s": "Only coordinators or curators can feature gardens"
+    },
+    {
+      "s": "Warm Stationery"
+    },
+    {
+      "s": "Warm ivory paper and classic serif typography for essays and letters"
+    },
+    {
+      "s": "River Scroll"
+    },
+    {
+      "s": "Handmade xuan paper, river linework, and cinnabar seal"
+    },
+    {
+      "s": "Night Horizon"
+    },
+    {
+      "s": "Warm horizon sun over deep maritime twilight"
+    },
+    {
+      "s": "Chrono Grid"
+    },
+    {
+      "s": "Warm stone paper, orbital geometry, and crisp monospace"
+    },
+    {
+      "s": "Quiet Void"
+    },
+    {
+      "s": "Generous architectural whitespace and fine hairline dividers"
     }
   ],
   "clock": [
@@ -10012,10 +9817,6 @@
     {
       "s": "确定",
       "en": "OK"
-    },
-    {
-      "s": "更换头像",
-      "en": "Change Avatar"
     },
     {
       "s": "保存",
@@ -12179,14 +11980,6 @@
       "en": "Notes"
     },
     {
-      "s": "纪要",
-      "en": "Summaries"
-    },
-    {
-      "s": "私密",
-      "en": "Private"
-    },
-    {
       "s": "移除",
       "en": "Remove"
     },
@@ -13037,10 +12830,6 @@
       "en": "Home"
     },
     {
-      "s": "我的",
-      "en": "Mine"
-    },
-    {
       "s": "待审核",
       "en": "Pending"
     },
@@ -13113,10 +12902,6 @@
       "en": "Category"
     },
     {
-      "s": "说明",
-      "en": "Details"
-    },
-    {
       "s": "未通过",
       "en": "Declined"
     },
@@ -13145,10 +12930,6 @@
       "en": "Roles"
     },
     {
-      "s": "{n} 人",
-      "en": "{n, plural, one {# person} other {# people}}"
-    },
-    {
       "s": "查看",
       "en": "View"
     },
@@ -13159,10 +12940,6 @@
     {
       "s": "移除",
       "en": "Remove"
-    },
-    {
-      "s": "选择居民",
-      "en": "Select resident"
     },
     {
       "s": "开始时间",
@@ -13722,28 +13499,12 @@
       "en": "Shows this city’s events as they happen, the upcoming schedule and its residents."
     },
     {
-      "s": "精选",
-      "en": "Feature"
-    },
-    {
       "s": "撤下",
       "en": "Hide"
     },
     {
-      "s": "上移",
-      "en": "Move Up"
-    },
-    {
-      "s": "下移",
-      "en": "Move Down"
-    },
-    {
       "s": "全部",
       "en": "All"
-    },
-    {
-      "s": "已隐藏",
-      "en": "Hidden"
     },
     {
       "s": "设为封面",
@@ -13756,14 +13517,6 @@
     {
       "s": "置顶",
       "en": "Pin"
-    },
-    {
-      "s": "已置顶",
-      "en": "Pinned"
-    },
-    {
-      "s": "收起",
-      "en": "Done"
     },
     {
       "s": "暂停",
@@ -14055,10 +13808,6 @@
     {
       "s": "数据舱",
       "en": "Vault"
-    },
-    {
-      "s": "当前",
-      "en": "Current"
     },
     {
       "s": "未找到花园",
@@ -16045,10 +15794,6 @@
       "en": "Audio STT"
     },
     {
-      "s": "收起",
-      "en": "Close"
-    },
-    {
       "s": "{h}h",
       "en": "{h}h"
     },
@@ -17801,10 +17546,6 @@
       "en": "Device Keychain"
     },
     {
-      "s": "{n} 张图片",
-      "en": "{n, plural, one {# image} other {# images}}"
-    },
-    {
       "s": "出品",
       "en": "Publish"
     },
@@ -17835,22 +17576,6 @@
     {
       "s": "升级进度",
       "en": "Upgrade Progress"
-    },
-    {
-      "s": "园地页面",
-      "en": "Garden Page"
-    },
-    {
-      "s": "园地站点",
-      "en": "Garden Site"
-    },
-    {
-      "s": "园地草稿",
-      "en": "Garden Draft"
-    },
-    {
-      "s": "园地偏好",
-      "en": "Garden Preferences"
     },
     {
       "s": "工坊",
@@ -18170,6 +17895,18 @@
     },
     {
       "s": "Stored encrypted"
+    },
+    {
+      "s": "Garden Page"
+    },
+    {
+      "s": "Garden Site"
+    },
+    {
+      "s": "Garden Draft"
+    },
+    {
+      "s": "Garden Preferences"
     }
   ],
   "pol-perm": [
@@ -18238,16 +17975,8 @@
       "en": "Remove"
     },
     {
-      "s": "选择居民",
-      "en": "Select resident"
-    },
-    {
       "s": "排除",
       "en": "EXCLUDE"
-    },
-    {
-      "s": "收起",
-      "en": "Collapse"
     },
     {
       "s": "删除",

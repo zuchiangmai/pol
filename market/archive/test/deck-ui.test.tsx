@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 
+import { applyLanguages, appWords } from "@pol/locale/words";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { type AddApi, AddSheet } from "../src/client/add.tsx";
 import { DeckRead, TranslateBar } from "../src/client/deck.tsx";
 import { SpacePage } from "../src/client/space.tsx";
@@ -10,7 +11,10 @@ import type { ArchiveStoreProps } from "../src/client/store.ts";
 import type { Archive, ArcTape, Block, Chan } from "../src/model.ts";
 
 let root: Root | null = null;
-const t = (s: string, v?: Record<string, unknown>): string => s.replace(/\{(\w+)\}/g, (_, k: string) => String(v?.[k] ?? ""));
+const t = appWords("archive");
+beforeAll(async () => {
+  await applyLanguages(["zh-Hans"]);
+});
 
 afterEach(async () => {
   if (root) {

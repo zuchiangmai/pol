@@ -200,8 +200,8 @@ const SECTIONS_BODY = (readColor: string): string => `
 export const FOUNDATION_STYLES: readonly FoundationStyle[] = [
   {
     id: "letter",
-    label: "素雅信纸",
-    desc: "温润米白纸面与经典衬线排版，适合安静写随笔与长信",
+    label: "Warm Stationery",
+    desc: "Warm ivory paper and classic serif typography for essays and letters",
     dna: "Warm ivory stationery paper, literary serif headings, calm reading rhythm, clean circular portrait avatar, generous breathing margins.",
     bg: "#faf8f4",
     ink: "#1f1d1a",
@@ -265,8 +265,8 @@ export const FOUNDATION_STYLES: readonly FoundationStyle[] = [
   },
   {
     id: "folio",
-    label: "宣纸水系",
-    desc: "手工宣纸底纹、水墨河网与朱砂闲章，东方书卷气质",
+    label: "River Scroll",
+    desc: "Handmade xuan paper, river linework, and cinnabar seal",
     dna: "Warm handmade xuan-paper background, subtle river-basin linework SVG, cinnabar seal stamp, editorial serif typography, generous margins, zero running loops.",
     bg: "#f5f1e6",
     ink: "#231f1a",
@@ -348,8 +348,8 @@ export const FOUNDATION_STYLES: readonly FoundationStyle[] = [
   },
   {
     id: "horizon",
-    label: "海平线夜色",
-    desc: "暮色暖阳海面与深海夜读底色，安静深邃",
+    label: "Night Horizon",
+    desc: "Warm horizon sun over deep maritime twilight",
     dna: "Deep maritime dusk palette, solar horizon reflection header, crisp luminous typography, calm sea-line dividers.",
     bg: "#182734",
     ink: "#eef4f8",
@@ -424,8 +424,8 @@ export const FOUNDATION_STYLES: readonly FoundationStyle[] = [
   },
   {
     id: "chrono",
-    label: "时光刻度",
-    desc: "暖灰石纹纸、几何星轨图与等宽排版，清爽克制",
+    label: "Chrono Grid",
+    desc: "Warm stone paper, orbital geometry, and crisp monospace",
     dna: "Warm stone technical paper, monospaced instrument typography, geometric orbital cell diagram SVG, crisp grid cards.",
     bg: "#ECEAE3",
     ink: "#11110F",
@@ -499,8 +499,8 @@ export const FOUNDATION_STYLES: readonly FoundationStyle[] = [
   },
   {
     id: "void",
-    label: "七成留白",
-    desc: "大尺度建筑感留白与纤细分割线，干净松弛",
+    label: "Quiet Void",
+    desc: "Generous architectural whitespace and fine hairline dividers",
     dna: "Seventy percent architectural negative space, pure white gallery surface, razor-thin hairline dividers, quiet Swiss proportion.",
     bg: "#ffffff",
     ink: "#141618",

@@ -61,7 +61,7 @@ export function Pager({
       <button
         type="button"
         className="pv"
-        aria-label={t("上一件", { $ctx: "Button: previous item in the channel" })}
+        aria-label={t("Previous Item", { $ctx: "Button: previous item in the channel" })}
         disabled={at === 0}
         onClick={() => step(-1)}
       >
@@ -71,7 +71,7 @@ export function Pager({
       <button
         type="button"
         className="nx"
-        aria-label={t("下一件", { $ctx: "Button: next item in the channel" })}
+        aria-label={t("Next Item", { $ctx: "Button: next item in the channel" })}
         disabled={at === total - 1}
         onClick={() => step(1)}
       >
@@ -175,9 +175,9 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
     if (takeId) void face.loadTapes?.([takeId]);
     if (reportId) void face.loadReports?.([reportId]);
   }, [fillId, takeId, reportId, face]);
-  if (!b) return <p className="ar-none">{t("素材不存在")}</p>;
-  if (b.state === "drop") return <p className="ar-none">{t("此素材已删除")}</p>;
-  if (!b.may.see) return <p className="ar-none">{t("素材不存在")}</p>;
+  if (!b) return <p className="ar-none">{t("Item not found")}</p>;
+  if (b.state === "drop") return <p className="ar-none">{t("This item was deleted.")}</p>;
+  if (!b.may.see) return <p className="ar-none">{t("Item not found")}</p>;
   const author = b.by === w.me;
   const mine = author && !closed;
   const talk = w.comments.get(b.id) || [];
@@ -192,7 +192,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
       }
     };
   const say = async (text: string): Promise<boolean | string> => {
-    if (!text) return t("请先输入内容");
+    if (!text) return t("Write something first.");
     try {
       await face.comment(b.id, text);
       return true;
@@ -205,7 +205,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
       {b.sharer ? (
         <SharerName s={b.sharer} name={sharerName(b.sharer, names)} personHref={(did) => personHrefOf(w, names, did)} />
       ) : (
-        <span className="ar-sharer-none">{t("未指定")}</span>
+        <span className="ar-sharer-none">{t("Unspecified")}</span>
       )}
       {b.may.share ? (
         <SharerPick
@@ -242,7 +242,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
         {b.desc ? <span className="ar-link-d">{b.desc}</span> : null}
         <span className="ar-link-u">{b.url}</span>
         <a className="btn primary" href={b.url} target="_blank" rel="noopener noreferrer">
-          {t("打开 {host}", { host: lp.host })} <ArrowIcon />
+          {t("Open {host}", { host: lp.host })} <ArrowIcon />
         </a>
       </div>
     ) : b.kind === "audio" ? (
@@ -262,7 +262,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
         data-edit="body"
         value={b.body}
         onSave={save("body")}
-        ph={t("输入内容")}
+        ph={t("Write something")}
         max={TEXT_MAX}
         multi
         t={t}
@@ -281,12 +281,12 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
   });
   const marks: MenuItem[] = [];
   if (b.may.open) {
-    if (!b.private || mine) marks.push(markItem("open", t("公开")));
-    if (!b.private && b.may.hide) marks.push(markItem("hide", t("隐藏")));
-    if (b.may.mine && ["text", "link", "image", "video", "file", "deck"].includes(b.kind)) marks.push(markItem("mine", t("不公开")));
+    if (!b.private || mine) marks.push(markItem("open", t("Public")));
+    if (!b.private && b.may.hide) marks.push(markItem("hide", t("Hidden", { $ctx: "visibility menu option" })));
+    if (b.may.mine && ["text", "link", "image", "video", "file", "deck"].includes(b.kind)) marks.push(markItem("mine", t("Private")));
     if (b.may.drop)
       marks.push({
-        label: t("删除…"),
+        label: t("Delete…"),
         icon: <Tick on={false} t={t} />,
         danger: true,
         onSelect: () => ask({ kind: "drop", id: b.id, after: back }),
@@ -310,7 +310,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
             data-edit="title"
             value={lp ? lp.main : b.title}
             onSave={save("title")}
-            ph={t("标题")}
+            ph={t("Title")}
             max={120}
             t={t}
           />
@@ -324,7 +324,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
             data-edit="body"
             value={b.body}
             onSave={save("body")}
-            ph={t("说明")}
+            ph={t("Add a description")}
             max={1000}
             multi
             t={t}
@@ -335,20 +335,24 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
         {b.private ? (
           <p className="ar-who">
             <Mine t={t} />
-            {author ? t("仅本人和协调者可见") : t("仅作者和协调者可见")}
+            {author ? t("Only you and coordinators can see this.") : t("Only the author and coordinators can see this.")}
           </p>
         ) : null}
         {b.waiting ? (
           <div className="ar-wait">
-            <p className="ar-who">{author ? t("待收录：主办或协调者收录后，大家才看得到") : t("待收录：非居民提交，收录后大家才看得到")}</p>
+            <p className="ar-who">
+              {author
+                ? t("Awaiting approval: everyone can see it once a host or coordinator approves it.")
+                : t("Awaiting approval: sent in by a non-resident. Everyone can see it once it’s approved.")}
+            </p>
             {!author && b.may.open && !closed ? (
               <div className="ar-btns">
                 <button type="button" className="btn" onClick={() => face.mark(b.id, "open").catch((x: unknown) => toast(said(x), true))}>
-                  {t("收录")}
+                  {t("Approve")}
                 </button>
                 {b.may.hide ? (
                   <button type="button" className="btn" onClick={() => face.mark(b.id, "hide").catch((x: unknown) => toast(said(x), true))}>
-                    {t("不收录")}
+                    {t("Decline")}
                   </button>
                 ) : null}
               </div>
@@ -357,24 +361,24 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
         ) : null}
         {closed ? (
           author || w.here?.member ? (
-            <p className="ar-none-s ar-shut">{t("这座城已关闭，不能再添加或更改内容。")}</p>
+            <p className="ar-none-s ar-shut">{t("This city has closed. You can no longer add or change anything here.")}</p>
           ) : null
         ) : (
           <div className="ar-btns">
             {/* biome-ignore lint/a11y/useButtonType: V0.2's markup, kept: no form around it, so a button with no type does nothing more */}
             <button className="btn" onClick={() => ask({ kind: "addTo", ids: [b.id] })}>
-              {t("添加到…", { $ctx: "Button: add this item to other events or collections" })}
+              {t("Add To…", { $ctx: "Button: add this item to other events or collections" })}
             </button>
             {(b.kind === "audio" || b.kind === "report") && minutesIn && minutesOk(minutesIn) ? (
               // biome-ignore lint/a11y/useButtonType: V0.2's markup, kept (see above)
               <button className="btn" onClick={() => ask({ kind: "minutes", chan: minutesIn, ids: minuteSourcesOf(w, minutesIn, b) })}>
-                {t("生成纪要")}
+                {t("Write a Summary")}
               </button>
             ) : null}
             {marks.length ? (
               <Menu
                 trigger={
-                  <button type="button" className="btn ar-bmore" aria-label={t("更多")}>
+                  <button type="button" className="btn ar-bmore" aria-label={t("More")}>
                     <Ellipsis />
                   </button>
                 }
@@ -385,15 +389,15 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
         )}
         <Kv
           rows={[
-            b.sharer || b.may.share ? [t("创作者"), creator] : null,
+            b.sharer || b.may.share ? [t("Creator"), creator] : null,
             events.length
               ? [
-                  t("活动", { $ctx: "Channel type tag" }),
+                  t("Events", { $ctx: "Channel type tag" }),
                   <span key="ev" className="ar-evs">
                     {events.map((c, i) => (
                       <Fragment key={c.id}>
-                        {i ? t("、", { $ctx: "Separator between several names in a list" }) : ""}
-                        <a href={eventMatsHref(w, c, chanCodes)}>{c.title || t("未命名")}</a>
+                        {i ? t(", ", { $ctx: "Separator between several names in a list" }) : ""}
+                        <a href={eventMatsHref(w, c, chanCodes)}>{c.title || t("Untitled")}</a>
                         {c.ev ? ` · ${mdLabel(wall(c.ev.start, c.ev.tz))}` : ""}
                       </Fragment>
                     ))}
@@ -401,7 +405,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
                 ]
               : null,
             [
-              t("添加于"),
+              t("Added on"),
               <>
                 {ago(b.at)}
                 <Unsent pending={!!b.pending} />
@@ -409,13 +413,13 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
             ],
             b.by
               ? [
-                  t("上传者"),
+                  t("Uploaded by"),
                   <SharerName key="up" s={{ by: b.by }} name={names.of(b.by)} personHref={(did) => personHrefOf(w, names, did)} />,
                 ]
               : null,
             b.url
               ? [
-                  t("来源"),
+                  t("Source"),
                   <a key="src" href={b.url} target="_blank" rel="noopener noreferrer">
                     {lp ? lp.host : hostOf(b.url)}
                   </a>,
@@ -425,13 +429,13 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
         />
         {b.from.length ? (
           <>
-            <h3 className="ar-side-h">{t("所用素材 {n} 件", { n: b.from.length })}</h3>
+            <h3 className="ar-side-h">{t("{n, plural, one {Made from # item} other {Made from # items}}", { n: b.from.length })}</h3>
             <div className="ar-from">
               {b.from.map((f) => {
                 const x = w.blocks.get(f);
                 return x?.may.see ? (
                   <a key={f} href={blockHrefOf(w, x.id, undefined, chanCodes, blockCodes)}>
-                    {x.title || (x.kind === "image" ? t("图片") : x.kind === "video" ? t("视频") : (x.body || "").slice(0, 30))}
+                    {x.title || (x.kind === "image" ? t("Image") : x.kind === "video" ? t("Video") : (x.body || "").slice(0, 30))}
                   </a>
                 ) : null;
               })}
@@ -439,23 +443,23 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
           </>
         ) : null}
         <h3 className="ar-side-h">
-          {t("所在专题")}
+          {t("In collections")}
           <span className="ar-sec-n">{topics.length ? fmt.number(topics.length) : ""}</span>
         </h3>
         {topics.length ? (
           <div className="ar-ins">
             {topics.map((c) => (
               <a key={c.id} className={`ar-in vis-${visOf(c)}`} href={chanHref(w, c, chanCodes)}>
-                <b>{c.title || t("未命名")}</b>
+                <b>{c.title || t("Untitled")}</b>
                 <span>{c.byName || names.of(c.by)}</span>
               </a>
             ))}
           </div>
         ) : (
-          <p className="ar-none-s">{t("未添加到专题")}</p>
+          <p className="ar-none-s">{t("Not in any collection")}</p>
         )}
         <h3 className="ar-side-h">
-          {t("评论")}
+          {t("Comments")}
           <span className="ar-sec-n">{talk.length ? fmt.number(talk.length) : ""}</span>
         </h3>
         {talk.map((r) => (
@@ -482,7 +486,7 @@ function Tick({ on, t }: { readonly on: boolean; readonly t: T }): ReactNode {
   return (
     <>
       <Check className="ar-tick" />
-      <span className="visually-hidden">{`${t("当前", { $ctx: "Earlier versions: the version currently in use" })} `}</span>
+      <span className="visually-hidden">{`${t("Current", { $ctx: "Earlier versions: the version currently in use" })} `}</span>
     </>
   );
 }
@@ -570,7 +574,7 @@ function Player({
     () => (tp ? [...w.blocks.values()].filter((x) => x.kind === "deck" && x.take === tp.id && x.may.see) : []),
     [w.blocks, tp],
   );
-  if (!tp) return <p className="ar-none">{t("录音尚未同步")}</p>;
+  if (!tp) return <p className="ar-none">{t("This recording hasn’t synced yet.")}</p>;
   const part = shown;
   const firstPart = tp.parts[0];
   const total = Math.max(tp.dur, b.dur);
@@ -581,7 +585,7 @@ function Player({
   const allAudioMissing = tp.parts.length > 0 && tp.parts.every((p) => missingParts.has(p.n));
   const anyAudioMissing = tp.parts.some((p) => missingParts.has(p.n));
   const offline = !face.online();
-  const trHeading = tp.tr ? t("译文 · {lang}", { lang: fmt.language(tp.tr, lang()) }) : "";
+  const trHeading = tp.tr ? t("Translation · {lang}", { lang: fmt.language(tp.tr, lang()) }) : "";
   const runAudioSave = (targetParts: typeof tp.parts, merged: boolean, partIndex?: number): void => {
     if (savingAudio) return;
     setSavingAudio(true);
@@ -589,7 +593,7 @@ function Player({
       .saveRecording(targetParts, title, merged, tp.parts.length, partIndex)
       .then(
         (ok) => {
-          if (!ok) toast(offline ? t("录音文件尚未同步") : t("无法读取此文件"), true);
+          if (!ok) toast(offline ? t("This recording file hasn’t synced yet.") : t("Can’t read this file."), true);
         },
         (err: unknown) => toast(said(err), true),
       )
@@ -599,12 +603,12 @@ function Player({
     tp.parts.length > 1
       ? [
           {
-            label: t("完整下载（WAV）"),
+            label: t("Full recording (WAV)"),
             disabled: anyAudioMissing || savingAudio,
             onSelect: () => runAudioSave(tp.parts, true),
           },
           ...tp.parts.map((p, idx) => ({
-            label: t("第 {n} 段（{at} · {size}）", { n: fmt.number(idx + 1), at: clock(p.t0), size: sizeOf(p.size) }),
+            label: t("Part {n} ({at} · {size})", { n: fmt.number(idx + 1), at: clock(p.t0), size: sizeOf(p.size) }),
             disabled: missingParts.has(p.n) || savingAudio,
             onSelect: () => runAudioSave([p], false, idx),
           })),
@@ -614,7 +618,7 @@ function Player({
     part ? audioFormatLabel(part.mime) : "",
     total ? clock(total) : "",
     totalSize > 0 ? sizeOf(totalSize) : "",
-    tp.parts.length > 1 ? t("共 {n} 段", { n: fmt.number(tp.parts.length) }) : "",
+    tp.parts.length > 1 ? t("{n} parts", { n: fmt.number(tp.parts.length) }) : "",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -670,23 +674,23 @@ function Player({
             {tp.parts.length === 1 && firstPart ? (
               allAudioMissing || !url ? (
                 <button type="button" className="btn" disabled>
-                  {t("下载录音")}
+                  {t("Download audio")}
                 </button>
               ) : (
                 <a className="btn" download={audioPartFileName(title, firstPart, 1, 0)} href={url}>
-                  {t("下载录音")}
+                  {t("Download audio")}
                 </a>
               )
             ) : tp.parts.length > 1 ? (
               allAudioMissing ? (
                 <button type="button" className="btn" disabled>
-                  {t("下载录音")}
+                  {t("Download audio")}
                 </button>
               ) : (
                 <Menu
                   trigger={
                     <button type="button" className="btn" disabled={savingAudio}>
-                      {t("下载录音")}
+                      {t("Download audio")}
                     </button>
                   }
                   items={partMenuItems}
@@ -699,7 +703,7 @@ function Player({
                 className="btn"
                 onClick={() => face.saveText(formatTranscriptText(tp, title, t, trHeading), transcriptFileName(title))}
               >
-                {t("下载文字稿")}
+                {t("Download transcript")}
               </button>
             ) : null}
           </div>
@@ -716,7 +720,7 @@ function Player({
       <div
         className="ar-wave"
         role="slider"
-        aria-label={t("播放进度")}
+        aria-label={t("Playback position")}
         aria-valuemin={0}
         aria-valuemax={Math.round(total / 1000)}
         aria-valuenow={Math.round(cur / 1000)}
@@ -737,7 +741,7 @@ function Player({
         <button
           type="button"
           className="ar-play"
-          aria-label={playing ? t("暂停", { $ctx: "Button: pause recording" }) : t("播放")}
+          aria-label={playing ? t("Pause", { $ctx: "Button: pause recording" }) : t("Play")}
           onClick={toggle}
         >
           {playing ? "❚❚" : "▶"}
@@ -764,21 +768,23 @@ function Player({
       ) : null}
       {part && missing ? (
         <p className="ar-none-s">
-          {offline ? t("录音文件尚未同步，转写稿照常可读和下载。") : t("这段录音的文件没有保留下来，转写稿照常可读。")}
+          {offline
+            ? t("This recording file hasn’t synced yet. You can still read and download the transcript.")
+            : t("The audio for this recording wasn’t kept. You can still read the transcript.")}
         </p>
       ) : null}
       {linkedDecks.length > 0 ? (
         <div className="ar-dbands">
           {linkedDecks.map((dk) => (
             <a key={dk.id} className="ar-dband" href={blockHrefOf(w, dk.id, undefined, chanCodes, blockCodes)}>
-              {t("同步图文稿 · {title}", { title: dk.title })}
+              {t("Slide transcript · {title}", { title: dk.title })}
             </a>
           ))}
         </div>
       ) : null}
       {tp.segs.length ? (
         <div className="ar-script-h">
-          <h3 className="ar-side-h">{t("转写稿")}</h3>
+          <h3 className="ar-side-h">{t("Transcript")}</h3>
           <TranslateBar w={w} tp={tp} lang={trLang} onLang={setTrLang} translateTake={face.translateTake} toast={toast} t={t} />
         </div>
       ) : null}
@@ -803,8 +809,8 @@ function Player({
               {trLang ? (
                 <span className={`ar-line${s.state === "none" ? " dim" : ""}`} lang={s.state === "none" ? undefined : trLang}>
                   {s.state === "none" ? s.text : s.tr}
-                  {s.state === "stale" ? <small className="ar-tag warn">{t("原文已改")}</small> : null}
-                  {s.state === "none" ? <small className="ar-tag">{t("未译")}</small> : null}
+                  {s.state === "stale" ? <small className="ar-tag warn">{t("Original edited")}</small> : null}
+                  {s.state === "none" ? <small className="ar-tag">{t("Not translated")}</small> : null}
                 </span>
               ) : mine ? (
                 <Editable as="span" className="ar-line" value={s.text} onSave={async () => true} ph="" max={2000} multi t={t} />
@@ -817,7 +823,7 @@ function Player({
       ) : null}
       {tp.trText.length && !tp.langs.has(tp.tr) ? (
         <div className="ar-trs">
-          <h3 className="ar-side-h">{t("译文 · {lang}", { lang: fmt.language(tp.tr, lang()) })}</h3>
+          <h3 className="ar-side-h">{t("Translation · {lang}", { lang: fmt.language(tp.tr, lang()) })}</h3>
           {tp.trText.map((x) => (
             <p key={x.t} lang={tp.tr}>
               <button type="button" className="ar-at" onClick={() => seek(x.t)}>
@@ -832,7 +838,7 @@ function Player({
   );
 }
 
-const pageName = (n: number, t: T): string => (n ? t("第 {n} 页", { n }) : t("无幻灯片"));
+const pageName = (n: number, t: T): string => (n ? t("Page {n}", { n }) : t("No slide"));
 function Slide({ d, i, label, t }: { readonly d: Deck | null; readonly i: number; readonly label: string; readonly t: T }): ReactNode {
   const box = useRef<HTMLDivElement | null>(null);
   const canvas = useRef<HTMLCanvasElement | null>(null);
@@ -876,7 +882,7 @@ function Slide({ d, i, label, t }: { readonly d: Deck | null; readonly i: number
     };
   }, [d, i]);
   const inner = !d ? null : bad ? (
-    <span className="ar-dbad">{t("无法预览此文件")}</span>
+    <span className="ar-dbad">{t("Can’t preview this file.")}</span>
   ) : d.kind === "pdf" ? (
     <canvas ref={canvas} />
   ) : (
@@ -938,11 +944,11 @@ function VideoRead({
       <div className="ar-ftop">
         <span className="ar-fmeta">{[label, b.dur ? clock(b.dur) : "", sizeOf(f.size)].filter(Boolean).join(" · ")}</span>
         <a className="btn" download={f.name || b.title || label.toLowerCase()} href={href || undefined}>
-          {t("下载", { $ctx: "Button: download the original file" })}
+          {t("Download", { $ctx: "Button: download the original file" })}
         </a>
       </div>
       {missing && !href ? (
-        <p className="ar-fill-why">{t("视频尚未同步")}</p>
+        <p className="ar-fill-why">{t("This video hasn’t synced yet.")}</p>
       ) : (
         <div className="ar-vbox">
           {/* biome-ignore lint/a11y/useMediaCaption: user-uploaded event short videos carry no separate caption track */}
@@ -954,7 +960,7 @@ function VideoRead({
             src={href || undefined}
             onError={() => setBad(true)}
           />
-          {bad ? <p className="ar-fill-why">{t("无法预览此视频，可下载原文件查看")}</p> : null}
+          {bad ? <p className="ar-fill-why">{t("Can’t play this video. Download the file to watch it.")}</p> : null}
         </div>
       )}
     </div>
@@ -1009,14 +1015,16 @@ function FileRead({
     <div className="ar-fread">
       <div className="ar-ftop">
         <span className="ar-fmeta">
-          {[docLabel(b), sizeOf(f.size), n ? t("{n} 页", { n: fmt.number(n) }) : ""].filter(Boolean).join(" · ")}
+          {[docLabel(b), sizeOf(f.size), n ? t("{n, plural, one {# page} other {# pages}}", { n: fmt.number(n) }) : ""]
+            .filter(Boolean)
+            .join(" · ")}
         </span>
         <a className="btn" download={f.name || b.title || docLabel(b).toLowerCase()} href={href || undefined}>
-          {t("下载", { $ctx: "Button: download the original file" })}
+          {t("Download", { $ctx: "Button: download the original file" })}
         </a>
       </div>
       {bad ? (
-        <p className="ar-fill-why">{t("无法预览此文件")}</p>
+        <p className="ar-fill-why">{t("Can’t preview this file.")}</p>
       ) : (
         slideNums.map((num) => <Slide key={num} d={d} i={num} label={pageName(num + 1, t)} t={t} />)
       )}

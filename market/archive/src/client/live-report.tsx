@@ -149,7 +149,7 @@ function QuoteSlip({
             ▸ {jump.label}
           </a>
         ) : null}
-        <span className="ar-lr-ups" title={t("{n} 个赞", { n: quote.ups })}>
+        <span className="ar-lr-ups" title={t("{n} likes", { n: quote.ups })}>
           <ThumbsUp size={14} aria-hidden="true" />
           {quote.ups}
         </span>
@@ -175,7 +175,7 @@ export function ReportWallFace({
   if (!rep) {
     return (
       <span className="ar-wc-box tx min">
-        <span className="ar-wc-kd">{t("现场")}</span>
+        <span className="ar-wc-kd">{t("Live")}</span>
         <b>{nameOf(b, c, t)}</b>
       </span>
     );
@@ -184,9 +184,9 @@ export function ReportWallFace({
   if (!wide) {
     return (
       <span className="ar-wc-box lr mini">
-        <span className="ar-wc-kd">{t("现场")}</span>
+        <span className="ar-wc-kd">{t("Live")}</span>
         <span className="ar-lr-cell-hemi">{blocks.length > 0 ? <ReportSeatsSvg blocks={blocks} /> : null}</span>
-        <span className="ar-lr-cell-stat">{t("{people} 人 · {says} 条", { people: rep.people, says: rep.says })}</span>
+        <span className="ar-lr-cell-stat">{t("{people} people · {says}", { people: rep.people, says: rep.says })}</span>
       </span>
     );
   }
@@ -194,8 +194,8 @@ export function ReportWallFace({
   return (
     <span className="ar-wc-box lr">
       <span className="ar-lr-card-top">
-        <span className="ar-wc-kd">{t("现场")}</span>
-        <span className="ar-lr-card-stat">{t("{people} 人 · {says} 条想法", { people: rep.people, says: rep.says })}</span>
+        <span className="ar-wc-kd">{t("Live")}</span>
+        <span className="ar-lr-card-stat">{t("{people} people · {says} thoughts", { people: rep.people, says: rep.says })}</span>
       </span>
       {quote ? (
         <span className={rep.agree ? "ar-lr-card-q kai" : "ar-lr-card-q"} dir="auto">
@@ -241,14 +241,14 @@ export function LiveReportView({
         {blocks.length > 0 && rep.people >= 8 ? (
           <div className="ar-lr-top">
             <ReportSeatsSvg blocks={blocks} />
-            <p className="ar-lr-meta">{t("{people} 人参与 · {says} 条想法", { people: rep.people, says: rep.says })}</p>
+            <p className="ar-lr-meta">{t("{people} participated · {says} thoughts", { people: rep.people, says: rep.says })}</p>
           </div>
         ) : (
-          <p className="ar-lr-meta">{t("{people} 人参与 · {says} 条想法", { people: rep.people, says: rep.says })}</p>
+          <p className="ar-lr-meta">{t("{people} participated · {says} thoughts", { people: rep.people, says: rep.says })}</p>
         )}
         {rep.agree ? (
           <section className="ar-lr-sec">
-            <div className="ar-lr-lab">{t("共识")}</div>
+            <div className="ar-lr-lab">{t("Consensus")}</div>
             <div className="ar-lr-slip">
               <p dir="auto">{rep.agree}</p>
             </div>
@@ -259,7 +259,7 @@ export function LiveReportView({
             <i className="ar-lr-len" style={{ width: `${Math.max(6, Math.round((v.n / most) * 100))}%` }} />
             <div className="ar-lr-vh">
               <h3 dir="auto">{v.name}</h3>
-              <span>{t("{n} 人", { n: v.n })}</span>
+              <span>{t("{n} people", { n: v.n })}</span>
             </div>
             {v.say ? (
               <p className="ar-lr-say" dir="auto">
@@ -268,7 +268,7 @@ export function LiveReportView({
             ) : null}
           </section>
         ))}
-        <p className="ar-lr-sync">{t("原话内容正在同步到这台设备…")}</p>
+        <p className="ar-lr-sync">{t("Syncing quotes to this device…")}</p>
       </article>
     );
   }
@@ -281,7 +281,7 @@ export function LiveReportView({
       key={q.id}
       quote={q}
       tz={tz}
-      who={q.anon ? t("匿名") : names.of(q.by)}
+      who={q.anon ? t("Anonymous") : names.of(q.by)}
       jump={audioJumpFor(w, rep.event, inChan, q.at)}
       t={t}
     />
@@ -291,7 +291,7 @@ export function LiveReportView({
     const ordered = pack.looseIds.map((id) => quotesById.get(id)).filter((q): q is LivePackQuote => q !== undefined);
     return (
       <article className="ar-lr">
-        <p className="ar-lr-meta">{t("{people} 人参与 · {says} 条想法", { people: pack.people, says: openQuotes.length })}</p>
+        <p className="ar-lr-meta">{t("{people} participated · {says} thoughts", { people: pack.people, says: openQuotes.length })}</p>
         <ul className="ar-lr-feed">{ordered.map(renderSlip)}</ul>
       </article>
     );
@@ -309,12 +309,12 @@ export function LiveReportView({
     <article className="ar-lr">
       <div className="ar-lr-top">
         <ReportSeatsSvg blocks={blocks} />
-        <p className="ar-lr-meta">{t("{people} 人参与 · {says} 条想法", { people: pack.people, says: openQuotes.length })}</p>
+        <p className="ar-lr-meta">{t("{people} participated · {says} thoughts", { people: pack.people, says: openQuotes.length })}</p>
       </div>
 
       {agreeQuote ? (
         <section className="ar-lr-sec">
-          <div className="ar-lr-lab">{t("共识")}</div>
+          <div className="ar-lr-lab">{t("Consensus")}</div>
           <ul className="ar-lr-feed">{renderSlip(agreeQuote)}</ul>
         </section>
       ) : null}
@@ -330,7 +330,7 @@ export function LiveReportView({
             <i className="ar-lr-len" style={{ width: `${Math.max(6, Math.round((v.n / most) * 100))}%` }} />
             <div className="ar-lr-vh">
               <h3 dir="auto">{v.name}</h3>
-              <span>{t("{n} 人", { n: v.n })}</span>
+              <span>{t("{n} people", { n: v.n })}</span>
             </div>
             {v.say ? (
               <p className="ar-lr-say" dir="auto">
@@ -340,7 +340,7 @@ export function LiveReportView({
             {shown.length > 0 ? <ul className="ar-lr-feed">{shown.map(renderSlip)}</ul> : null}
             {rest > 0 ? (
               <button type="button" className="ar-lr-more" onClick={() => toggle(key)}>
-                {open ? t("收起") : t("其余 {n} 条想法", { n: rest })}
+                {open ? t("Show Less") : t("{n} more thoughts", { n: rest })}
               </button>
             ) : null}
           </section>
@@ -349,11 +349,11 @@ export function LiveReportView({
 
       {looseQuotes.length > 0 ? (
         <section className="ar-lr-sec">
-          <div className="ar-lr-lab">{t("其他想法 · {n}", { n: looseQuotes.length })}</div>
+          <div className="ar-lr-lab">{t("Other Thoughts · {n}", { n: looseQuotes.length })}</div>
           <ul className="ar-lr-feed">{shownLoose.map(renderSlip)}</ul>
           {looseQuotes.length > LOOSE_QUOTES_INITIAL ? (
             <button type="button" className="ar-lr-more" onClick={() => toggle(looseKey)}>
-              {looseOpen ? t("收起") : t("其余 {n} 条想法", { n: looseQuotes.length - LOOSE_QUOTES_INITIAL })}
+              {looseOpen ? t("Show Less") : t("{n} more thoughts", { n: looseQuotes.length - LOOSE_QUOTES_INITIAL })}
             </button>
           ) : null}
         </section>

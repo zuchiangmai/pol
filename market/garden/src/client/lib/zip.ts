@@ -42,12 +42,12 @@ export function guessMime(path: string, fallback = ""): string {
 
 /** Unpacks a ZIP archive into normalized `SiteFile` entries via `fflate`, stripping `__MACOSX`, hidden files, and a single common root folder. */
 export async function readZip(bytes: Uint8Array): Promise<SiteFile[]> {
-  if (bytes.byteLength < 22) throw new Error("无法读取 ZIP 文件");
+  if (bytes.byteLength < 22) throw new Error("Can’t read this ZIP file.");
   let unpacked: Record<string, Uint8Array>;
   try {
     unpacked = unzipSync(bytes);
   } catch {
-    throw new Error("无法读取 ZIP 文件");
+    throw new Error("Can’t read this ZIP file.");
   }
   const raw: { name: string; bytes: Uint8Array }[] = [];
   for (const [rawName, data] of Object.entries(unpacked)) {
@@ -104,7 +104,7 @@ export function buildStaticPreview(list: readonly SiteFile[], entryPath = "/inde
   const byPath = new Map<string, SiteFile>();
   for (const f of list) byPath.set(f.path, f);
   const entry = byPath.get(entryPath) ?? byPath.get("/index.html");
-  if (!entry) throw new Error("根目录需要 index.html");
+  if (!entry) throw new Error("The top folder needs an index.html file.");
 
   const entryDir = entry.path.slice(0, entry.path.lastIndexOf("/") + 1) || "/";
   const urls = new Map<string, string>();

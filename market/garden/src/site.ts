@@ -1039,7 +1039,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
 
   const keepPicture = async (src: string, out: Record<string, FileRef>): Promise<string> => {
     const got = dataUrlBytes(src);
-    if (!got) throw new Error("无法读取图片");
+    if (!got) throw new Error("Can’t read this image.");
     const keptPic = remember(await files.keep(got.bytes, got.type));
     out[`/media/${keptPic.hash}`] = keptPic;
     return keptPic.hash;
@@ -1151,7 +1151,8 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
 
   const passOn = (err: unknown): Error => {
     const quota = space()?.quota;
-    if (/\bfull\b/.test(said(err))) return refusal("空间不足，此服务器为你提供 {mb} MB", { mb: Math.floor((quota ?? 0) / MB) });
+    if (/\bfull\b/.test(said(err)))
+      return refusal("Not enough storage. This server gives you {mb} MB.", { mb: Math.floor((quota ?? 0) / MB) });
     return err instanceof Error ? err : new Error(said(err));
   };
 
@@ -1167,10 +1168,11 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
         root: snap.root,
         pages: snap.pages.map((page) => ({ ...page, blocks: page.blocks.filter((b) => b.type !== "image") })),
       });
-      if (wordsCount > TEXT_MAX) throw refusal("文字过多（{kb} KB），请分页后重新发布", { kb: Math.round(wordsCount / 1000) });
+      if (wordsCount > TEXT_MAX)
+        throw refusal("Too much text ({kb} KB). Split it into pages and publish again.", { kb: Math.round(wordsCount / 1000) });
       const room = space();
       if (room && room.used + bytesOf(snap) > room.quota)
-        throw refusal("空间不足，此服务器为你提供 {mb} MB", { mb: Math.floor(room.quota / MB) });
+        throw refusal("Not enough storage. This server gives you {mb} MB.", { mb: Math.floor(room.quota / MB) });
       const listed: Record<string, FileRef> = {};
       const { snap: signed, swap } = await withMedia(snap, listed);
       let id: string;
@@ -1398,7 +1400,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
       }
       const room = space();
       if (room && room.used + totalBytes > room.quota) {
-        throw refusal("空间不足，此服务器为你提供 {mb} MB", { mb: Math.floor(room.quota / MB) });
+        throw refusal("Not enough storage. This server gives you {mb} MB.", { mb: Math.floor(room.quota / MB) });
       }
       const listed: Record<string, FileRef> = { ...studio.mediaFiles };
       for (const f of allFiles) {
@@ -1508,7 +1510,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
       clean.push({ path, bytes: f.bytes, mime: mimeForFile(path, f.type) });
     }
     const indexEntry = clean.find((f) => f.path === "/index.html");
-    if (!indexEntry) throw refusal("根目录需要 index.html");
+    if (!indexEntry) throw refusal("The top folder needs an index.html file.");
     const extraMedia: Record<string, FileRef> = {};
     const nextUrls: Record<string, string> = { ...studioMediaUrls };
     for (const f of clean) {
@@ -1547,7 +1549,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
   };
 
   const setFeatured = async (handles: readonly string[]): Promise<void> => {
-    if (!canFeature()) throw refusal("仅协调员或策展人可设置精选花园");
+    if (!canFeature()) throw refusal("Only coordinators or curators can feature gardens");
     const seen = new Set<string>();
     const clean: string[] = [];
     for (const h of handles) {
@@ -1718,7 +1720,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     redo: async (onWhere) => restore(future, past, onWhere),
     async swapIn(next) {
       const got = draftFrom(next);
-      if (!got) throw new Error("无法读取此文件");
+      if (!got) throw new Error("Can’t read this file.");
       swapIn(got);
     },
     async clearDraft() {
@@ -1800,7 +1802,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
       if (last) await reshow(last.cid);
     },
     async takeName(name) {
-      if (!SITE_NAME.test(name)) throw new Error("网站名只限小写字母、数字和连字符");
+      if (!SITE_NAME.test(name)) throw new Error("Site names can use only lowercase letters, numbers and hyphens.");
       await Names.put(ctx.store, { key: name, to: ctx.city.now().did, body: {}, confirmed: true });
       names.delete(name);
       fresh = true;
@@ -1856,10 +1858,10 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
         totalBytes += f.bytes.byteLength;
         clean.push({ path, bytes: f.bytes, mime: mimeForFile(path, f.type) });
       }
-      if (!clean.some((f) => f.path === "/index.html")) throw refusal("根目录需要 index.html");
+      if (!clean.some((f) => f.path === "/index.html")) throw refusal("The top folder needs an index.html file.");
       const room = space();
       if (room && room.used + totalBytes > room.quota) {
-        throw refusal("空间不足，此服务器为你提供 {mb} MB", { mb: Math.floor(room.quota / MB) });
+        throw refusal("Not enough storage. This server gives you {mb} MB.", { mb: Math.floor(room.quota / MB) });
       }
       publishing = true;
       say();

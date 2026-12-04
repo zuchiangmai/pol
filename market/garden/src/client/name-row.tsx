@@ -21,14 +21,17 @@ const MARK: Readonly<Record<State, string>> = { "": "", ok: "✓", bad: "✕", b
 
 function whyNot(err: unknown, t: T): string {
   const word = err !== null && typeof err === "object" && "word" in err ? String((err as { word: unknown }).word) : "";
-  if (word === "deny") return t("这个名字已有人用", { $ctx: "Garden name (URL /@name): already taken by someone else" });
-  if (word === "offline" || word === "timeout") return t("无法连接");
+  if (word === "deny") return t("This name is taken.", { $ctx: "Garden name (URL /@name): already taken by someone else" });
+  if (word === "offline" || word === "timeout") return t("Couldn’t connect.");
   return err instanceof Error ? err.message : String(err);
 }
 
 export function NameRow({ name, me, host, resolve, takeName, t, valid, ready, changed }: NameRowProps): ReactNode {
-  const format = useCallback((): string => t("2 到 32 位：小写字母、数字和 -", { $ctx: "Garden name (URL /@name): format rules" }), [t]);
-  const taken = useCallback((): string => t("这个名字已有人用", { $ctx: "Garden name (URL /@name): already taken by someone else" }), [t]);
+  const format = useCallback((): string => t("2–32 characters: a–z, 0–9 and -", { $ctx: "Garden name (URL /@name): format rules" }), [t]);
+  const taken = useCallback(
+    (): string => t("This name is taken.", { $ctx: "Garden name (URL /@name): already taken by someone else" }),
+    [t],
+  );
   const [want, setWant] = useState("");
   const [state, setState] = useState<State>("");
   const [why, setWhy] = useState("");
@@ -90,7 +93,7 @@ export function NameRow({ name, me, host, resolve, takeName, t, valid, ready, ch
     const timer = setTimeout(() => {
       void resolve(want).then((found) => {
         if (mine !== asking.current) return;
-        if (found.kind === "offline") show("bad", t("无法连接"));
+        if (found.kind === "offline") show("bad", t("Couldn’t connect."));
         else if (found.kind === "person" && found.id !== me) show("bad", taken());
         else show("ok");
       });
@@ -117,8 +120,8 @@ export function NameRow({ name, me, host, resolve, takeName, t, valid, ready, ch
             autoComplete="off"
             autoCapitalize="off"
             spellCheck={false}
-            placeholder={t("取一个名字", { $ctx: "Garden name (URL /@name): placeholder while no name is set" })}
-            aria-label={t("名字", { $ctx: "Garden name (URL /@name)" })}
+            placeholder={t("Choose a name", { $ctx: "Garden name (URL /@name): placeholder while no name is set" })}
+            aria-label={t("Name", { $ctx: "Garden name (URL /@name)" })}
             aria-invalid={state === "bad"}
             aria-describedby="gardenNameWhy"
             readOnly={taking}

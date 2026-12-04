@@ -10,7 +10,7 @@ import {
   transcriptBytes,
 } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
-import { domain } from "@pol/locale/words";
+import { appWords } from "@pol/locale/words";
 import { hookOf } from "@pol/ui/testing";
 import { blobRef } from "@pol/zu";
 import { act, createElement } from "react";
@@ -208,7 +208,7 @@ test("a standalone live/report folds onto its event without remote pack reads un
       await api.loadReports?.(ids);
     },
     sub: `c/${chanId}/b/${reportBlockId}`,
-    t: domain("archive"),
+    t: appWords("archive"),
   };
 
   await act(async () => mounted?.render(createElement(ArchivePage, props)));
@@ -354,7 +354,7 @@ test("生成纪要 combines the event's tape/take transcript and live/report dis
     addText: (cId: string, title: string, body: string, from: readonly string[], priv: boolean) =>
       api.addItem(cId, { kind: "text", title, body, from }, priv),
     sub: `c/${chanId}/b/${reportBlockId}`,
-    t: domain("archive"),
+    t: appWords("archive"),
   };
 
   await act(async () => mounted?.render(createElement(ArchivePage, props)));
@@ -449,7 +449,7 @@ test("LiveReportView renders 匿名 for anonymous quotes and real names for name
         useNames: hookOf(cell({ of: (did: string) => (did === BOB ? "陈默" : "林夏") })),
         loadReports: (ids?: readonly string[]) => api.loadReports?.(ids) ?? Promise.resolve(),
         sub: `c/${chanId}/b/${reportBlockId}`,
-        t: domain("archive"),
+        t: appWords("archive"),
       }),
     ),
   );

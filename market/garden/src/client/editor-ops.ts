@@ -115,7 +115,7 @@ export function makeOps(
       const x = D.moveBlock(before, pageId, id, to);
       if (x === before) return;
       void face.change(() => x);
-      env.toast(t("已移到「{title}」", { title: nameOf(x, to, t) }));
+      env.toast(t("Moved to “{title}”", { title: nameOf(x, to, t) }));
     },
     duplicateRange(ids: readonly string[]): Picked | null {
       const bs = blocks();
@@ -183,7 +183,7 @@ export function makeOps(
         const got =
           k === "video"
             ? await env.ask({ kind: "video" })
-            : (await env.ask({ kind: "url", title: t("链接卡片"), ph: t("网址"), was: "" })) || null;
+            : (await env.ask({ kind: "url", title: t("Link card"), ph: t("URL"), was: "" })) || null;
         if (got && typeof got === "object") {
           try {
             const media = await face.keepFile(got.file);
@@ -256,7 +256,7 @@ export function makeOps(
 
 export async function link(env: Env, ops: Ops, id: string, runs: readonly Run[], s: number, end: number): Promise<void> {
   const was = D.splitRuns(D.splitRuns(runs, s)[1], end - s)[0].find((r) => r.href)?.href || "";
-  const url = await env.ask({ kind: "url", title: env.t("链接"), ph: "https://", was });
+  const url = await env.ask({ kind: "url", title: env.t("Links"), ph: "https://", was });
   if (url === null || typeof url !== "string") {
     ops.select(id, s, end);
     return;

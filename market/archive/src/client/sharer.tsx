@@ -110,9 +110,9 @@ export function SharerPick({ value, name, people, onPick, disabled, edit, classN
   };
   const { people: list, free } = sharerGroups(text, people);
   const groups: ComboboxGroup[] = [
-    ...(value && !free ? [{ items: [{ value: "none", label: t("未指定"), hint: t("清除创作者"), icon: <X aria-hidden /> }] }] : []),
+    ...(value && !free ? [{ items: [{ value: "none", label: t("Unspecified"), hint: t("Clear creator"), icon: <X aria-hidden /> }] }] : []),
     { items: list.map((p) => ({ value: `by:${p.id}`, label: p.name, icon: <UserRound aria-hidden /> })) },
-    ...(free ? [{ items: [{ value: `who:${free}`, label: free, hint: t("使用此名字"), icon: <PenLine aria-hidden /> }] }] : []),
+    ...(free ? [{ items: [{ value: `who:${free}`, label: free, hint: t("Use This Name"), icon: <PenLine aria-hidden /> }] }] : []),
   ];
   const panel = draft ? (
     <form
@@ -123,34 +123,34 @@ export function SharerPick({ value, name, people, onPick, disabled, edit, classN
         if (e.key === "Escape") show(false);
       }}
     >
-      <Input label={t("名字")} value={draft.who} maxLength={MAX} autoFocus onChange={(e) => setDraft({ ...draft, who: e.target.value })} />
+      <Input label={t("Name")} value={draft.who} maxLength={MAX} autoFocus onChange={(e) => setDraft({ ...draft, who: e.target.value })} />
       <Input
-        label={t("链接", { $ctx: "Input field: a URL carried by the sharer's name" })}
+        label={t("Link", { $ctx: "Input field: a URL carried by the sharer's name" })}
         type="url"
         inputMode="url"
         placeholder="https://"
         value={draft.url}
         maxLength={URL_MAX}
-        error={draft.bad ? t("链接格式不正确") : undefined}
+        error={draft.bad ? t("Enter a valid link, like https://example.com.") : undefined}
         onChange={(e) => setDraft({ ...draft, url: e.target.value, bad: false })}
       />
       <div className="ar-sharer-acts">
         <Button variant="ghost" onClick={() => setDraft(null)}>
-          {t("选择居民")}
+          {t("Choose a Resident")}
         </Button>
         <Button variant="primary" type="submit" disabled={!draft.who.trim()}>
-          {t("完成")}
+          {t("Done")}
         </Button>
       </div>
     </form>
   ) : undefined;
-  const shown = name || t("未指定");
+  const shown = name || t("Unspecified");
   return (
     <Combobox
       open={open}
       onOpenChange={show}
-      label={t("创作者")}
-      placeholder={t("搜索居民或输入创作者名字")}
+      label={t("Creator")}
+      placeholder={t("Search residents or enter creator name")}
       maxLength={MAX}
       text={text}
       onTextChange={setText}
@@ -168,17 +168,17 @@ export function SharerPick({ value, name, people, onPick, disabled, edit, classN
             type="button"
             className={className ? `ar-sharer-e ${className}` : "ar-sharer-e"}
             disabled={disabled}
-            aria-label={t("编辑创作者")}
+            aria-label={t("Edit creator")}
           >
             <Pencil aria-hidden />
-            {t("编辑")}
+            {t("Edit")}
           </button>
         ) : (
           <button
             type="button"
             className={className ? `ar-sharer ${className}` : "ar-sharer"}
             disabled={disabled}
-            aria-label={t("创作者：{name}", { name: shown })}
+            aria-label={t("Creator: {name}", { name: shown })}
           >
             <span className={name ? "ar-sharer-n" : "ar-sharer-n ar-sharer-none"}>{shown}</span>
             <ChevronDown aria-hidden />

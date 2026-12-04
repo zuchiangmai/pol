@@ -112,7 +112,9 @@ test("a resident's topic of the city takes documents too, also with no network; 
   await guest.read();
   const theirs = await guest.api.newChannel("旅途");
   expect(guest.world().chans.get(theirs)?.may).toEqual({ add: true, file: false });
-  await expect(guest.api.addItem(theirs, { kind: "file", bytes: PDF, type: "application/pdf" })).rejects.toThrow("仅支持图片");
+  await expect(guest.api.addItem(theirs, { kind: "file", bytes: PDF, type: "application/pdf" })).rejects.toThrow(
+    "Only images can be added here.",
+  );
 });
 
 test("a link's card comes from the city's link service; without it there is none and the link keeps its address", async () => {

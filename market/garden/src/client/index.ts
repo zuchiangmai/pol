@@ -136,9 +136,11 @@ export function apply(ctx: Context): void {
 
   const keepFile = async (file: File): Promise<string> => {
     if (file.size > FILE_MAX)
-      return said.again(refusal("「{name}」过大，单个文件最多 {mb} MB", { name: file.name, mb: Math.floor(FILE_MAX / 1048576) }));
+      return said.again(
+        refusal("“{name}” is too large. Each file can be up to {mb} MB.", { name: file.name, mb: Math.floor(FILE_MAX / 1048576) }),
+      );
     const bytes = MIMES.has(file.type) ? strip(new Uint8Array(await file.arrayBuffer()), file.type) : null;
-    if (!bytes) return said.again(refusal("不支持此类文件"));
+    if (!bytes) return said.again(refusal("This kind of file isn’t supported."));
     return said.keep(bytes, file.type);
   };
 
@@ -178,7 +180,7 @@ export function apply(ctx: Context): void {
         return buildStaticPreview(input);
       }
       const svc = files();
-      if (!svc) throw new Error("无法读取预览文件");
+      if (!svc) throw new Error("Couldn’t read the preview files.");
       const list: SiteFile[] = [];
       for (const [path, ref] of Object.entries(input as Readonly<Record<string, FileRef>>)) {
         const bytes = await svc.read(ref.hash);
@@ -228,20 +230,22 @@ export function apply(ctx: Context): void {
 
     pick: (accept, multiple) => pick(accept, multiple),
     pickFolder: () => pick("", true, true),
-    shrink: (file) => shrink(file, BIG, "无法读取图片").catch((e: unknown) => said.again(e)),
+    shrink: (file) => shrink(file, BIG, "Can’t read this image.").catch((e: unknown) => said.again(e)),
     keepFile,
     async keepStudioImage(file) {
       if (file.size > FILE_MAX) {
-        return said.again(refusal("「{name}」过大，单个文件最多 {mb} MB", { name: file.name, mb: Math.floor(FILE_MAX / 1048576) }));
+        return said.again(
+          refusal("“{name}” is too large. Each file can be up to {mb} MB.", { name: file.name, mb: Math.floor(FILE_MAX / 1048576) }),
+        );
       }
       if (!file.type.startsWith("image/") || !MIMES.has(file.type)) {
-        return said.again(refusal("不支持此类文件"));
+        return said.again(refusal("This kind of file isn’t supported."));
       }
       const focal = await detectPortraitFocal(file);
       let outBytes: Uint8Array | null = null;
       let outMime = file.type;
       if (file.size > 900_000 && file.type !== "image/gif") {
-        const shrunk = await shrink(file, BIG, "无法读取图片").catch((e: unknown) => said.again(e));
+        const shrunk = await shrink(file, BIG, "Can’t read this image.").catch((e: unknown) => said.again(e));
         const decoded = dataUrlBytes(shrunk.src);
         if (decoded) {
           outBytes = decoded.bytes;
@@ -251,7 +255,7 @@ export function apply(ctx: Context): void {
       if (!outBytes) {
         outBytes = strip(new Uint8Array(await file.arrayBuffer()), file.type);
       }
-      if (!outBytes) return said.again(refusal("不支持此类文件"));
+      if (!outBytes) return said.again(refusal("This kind of file isn’t supported."));
       const stored = await said.keepStudioMedia(outBytes, outMime);
       return { ...stored, mime: outMime, focal };
     },
@@ -277,7 +281,7 @@ export function apply(ctx: Context): void {
           const list = readTar(bytes);
           const json = (name: string): unknown => {
             const f = list.get(name);
-            if (!f) throw refusal("不是有效的 person-os 导出文件（缺少 {file}）", { file: name });
+            if (!f) throw refusal("This isn’t a person-os export. {file} is missing.", { file: name });
             return JSON.parse(new TextDecoder().decode(f));
           };
           const got = fromPersonOs(json("data/pages.json"));
@@ -288,7 +292,11 @@ export function apply(ctx: Context): void {
             const f = list.get(`assets/${id}`);
             if (f && /^image\//.test(mime.get(id) || "image/")) {
               try {
-                images[id] = await shrink(new File([new Uint8Array(f)], id, { type: mime.get(id) || "image/png" }), BIG, "无法读取图片");
+                images[id] = await shrink(
+                  new File([new Uint8Array(f)], id, { type: mime.get(id) || "image/png" }),
+                  BIG,
+                  "Can’t read this image.",
+                );
               } catch {}
             }
           }
@@ -299,14 +307,14 @@ export function apply(ctx: Context): void {
           if ("draft" in got) {
             next = got.draft;
             blobs = got.files;
-          } else if (got.problem === "too-new") throw new Error("此文件由更新版本的花园导出，请先更新");
-          else if (got.problem === "broken") throw new Error("无法读取此文件");
+          } else if (got.problem === "too-new") throw new Error("This file was exported from a newer version of Garden. Update first.");
+          else if (got.problem === "broken") throw new Error("Can’t read this file.");
           else {
             let json: unknown = null;
             try {
               json = /\.html?$/i.test(file.name) ? null : JSON.parse(new TextDecoder().decode(bytes));
             } catch {}
-            if (!json) throw new Error("不是花园导出的文件");
+            if (!json) throw new Error("This file wasn’t exported from Garden.");
             const pos = fromPersonOs(json);
             next = fillAssets(pos.draft, {});
             skipped = pos.skipped;

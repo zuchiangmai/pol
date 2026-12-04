@@ -15,27 +15,27 @@ type Tapes = Archive["tapes"];
 
 const kindName = (k: string, t: T): string =>
   ({
-    deck: t("图文稿"),
-    audio: t("录音"),
-    report: t("现场"),
-    video: t("视频"),
-    image: t("图片"),
-    file: t("文件"),
-    link: t("链接"),
-    text: t("文字"),
-  })[k] || t("文字");
+    deck: t("Slide transcripts"),
+    audio: t("Recording"),
+    report: t("Live"),
+    video: t("Video"),
+    image: t("Image"),
+    file: t("File"),
+    link: t("Link"),
+    text: t("Text"),
+  })[k] || t("Text");
 /** What all the items of a kind are called, as 查看 lists the kinds to show (plural in English). */
 export const kindsName = (k: string, t: T): string =>
   ({
-    deck: t("图文稿", { $ctx: "View: filter by kind, all items of this kind" }),
-    audio: t("录音", { $ctx: "View: filter by kind, all items of this kind" }),
-    video: t("视频", { $ctx: "View: filter by kind, all items of this kind" }),
-    image: t("图片", { $ctx: "View: filter by kind, all items of this kind" }),
-    file: t("文件", { $ctx: "View: filter by kind, all items of this kind" }),
-    link: t("链接", { $ctx: "View: filter by kind, all items of this kind" }),
-    text: t("文字", { $ctx: "View: filter by kind, all items of this kind" }),
-    minutes: t("纪要", { $ctx: "View: filter by kind, all items of this kind" }),
-  })[k] || t("文字", { $ctx: "View: filter by kind, all items of this kind" });
+    deck: t("Slide Transcripts", { $ctx: "View: filter by kind, all items of this kind" }),
+    audio: t("Recordings", { $ctx: "View: filter by kind, all items of this kind" }),
+    video: t("Videos", { $ctx: "View: filter by kind, all items of this kind" }),
+    image: t("Images", { $ctx: "View: filter by kind, all items of this kind" }),
+    file: t("Files", { $ctx: "View: filter by kind, all items of this kind" }),
+    link: t("Links", { $ctx: "View: filter by kind, all items of this kind" }),
+    text: t("Text", { $ctx: "View: filter by kind, all items of this kind" }),
+    minutes: t("Summaries", { $ctx: "View: filter by kind, all items of this kind" }),
+  })[k] || t("Text", { $ctx: "View: filter by kind, all items of this kind" });
 const PATHS: Readonly<Record<string, string>> = {
   deck: "M3 4h18v11H3zM7 19h10M12 15v4",
   audio: "M9 2h6v12H9zM5 11a7 7 0 0 0 14 0M12 18v4",
@@ -63,13 +63,13 @@ export const PlayIcon = (): ReactNode => (
 
 export function nameOf(b: Block, c: Chan | null | undefined, t: T): string {
   const n = niceTitle(b.title, b.kind, c?.title || "");
-  if (n.whole) return t("全程录音");
+  if (n.whole) return t("Full recording");
   if (n.text) return b.kind === "link" ? linkParts({ ...b, title: n.text }).main : n.text;
   if (b.kind === "link") return linkParts(b).main;
-  if (b.kind === "text") return (b.body || "").replace(/\s+/g, " ").trim().slice(0, 64) || t("未命名");
-  return b.kind === "image" ? t("图片") : kindName(b.kind, t);
+  if (b.kind === "text") return (b.body || "").replace(/\s+/g, " ").trim().slice(0, 64) || t("Untitled");
+  return b.kind === "image" ? t("Image") : kindName(b.kind, t);
 }
-const pagesOf = (n: number | undefined, t: T): string => t("{n} 页", { n: n || 0 });
+const pagesOf = (n: number | undefined, t: T): string => t("{n, plural, one {# page} other {# pages}}", { n: n || 0 });
 
 export function Wave({ tapes, b, n }: { readonly tapes: Tapes; readonly b: Block; readonly n: number }): ReactNode {
   const tp = b.take ? tapes.get(b.take) : undefined;
@@ -112,7 +112,7 @@ export function Square({ b, useFile }: { readonly b: Block; readonly useFile: Us
   );
 }
 const whenOf = (c: Chan, t: T): string =>
-  c.ev ? mdLabel(wall(c.ev.start, c.ev.tz)) : t("专题", { $ctx: "Kind: this one is a collection" });
+  c.ev ? mdLabel(wall(c.ev.start, c.ev.tz)) : t("Collection", { $ctx: "Kind: this one is a collection" });
 const LIMIT = 100;
 
 export function Results({
@@ -136,7 +136,7 @@ export function Results({
   const items = useMemo(() => searchItems(pool, q), [pool, q]);
   const [all, setAll] = useState({ q: "", lines: false, items: false });
   const more = all.q === q ? all : { q, lines: false, items: false };
-  if (!lines.length && !items.length) return <p className="ar-none">{t("未找到相关素材")}</p>;
+  if (!lines.length && !items.length) return <p className="ar-none">{t("No items found")}</p>;
   const meta = (b: Block): string =>
     b.kind === "audio"
       ? lengthOf(b.dur || 0)
@@ -154,9 +154,9 @@ export function Results({
   return (
     <div className="ar-results">
       {lines.length ? (
-        <section aria-label={t("转写稿")}>
+        <section aria-label={t("Transcript")}>
           <h3 className="ar-g">
-            {t("转写稿")}
+            {t("Transcript")}
             <span className="n">{fmt.number(lines.length)}</span>
           </h3>
           {(more.lines ? lines : lines.slice(0, LIMIT)).map((l) => (
@@ -171,22 +171,22 @@ export function Results({
                   <Marked text={l.text} hits={l.hits} />
                 </b>
                 <span className="ar-src">
-                  {nameOf(l.block, l.chan, t)} · <span className="ar-src-c">{l.chan.title || t("未命名")}</span>
+                  {nameOf(l.block, l.chan, t)} · <span className="ar-src-c">{l.chan.title || t("Untitled")}</span>
                 </span>
               </span>
             </a>
           ))}
           {!more.lines && lines.length > LIMIT ? (
             <Button className="ar-more" onClick={() => setAll({ ...more, lines: true })}>
-              {t("显示全部")}
+              {t("Show All")}
             </Button>
           ) : null}
         </section>
       ) : null}
       {items.length ? (
-        <section aria-label={t("素材")}>
+        <section aria-label={t("Items")}>
           <h3 className="ar-g">
-            {t("素材")}
+            {t("Items")}
             <span className="n">{fmt.number(items.length)}</span>
           </h3>
           {(more.items ? items : items.slice(0, LIMIT)).map((x) => (
@@ -202,7 +202,7 @@ export function Results({
                   </span>
                 ) : null}
                 <span className="ar-src">
-                  {kindName(x.block.kind, t)} · <span className="ar-src-c">{x.chan.title || t("未命名")}</span>
+                  {kindName(x.block.kind, t)} · <span className="ar-src-c">{x.chan.title || t("Untitled")}</span>
                 </span>
               </span>
               <span className="ar-mt">
@@ -213,7 +213,7 @@ export function Results({
           ))}
           {!more.items && items.length > LIMIT ? (
             <Button className="ar-more" onClick={() => setAll({ ...more, items: true })}>
-              {t("显示全部")}
+              {t("Show All")}
             </Button>
           ) : null}
         </section>

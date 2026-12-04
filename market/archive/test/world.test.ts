@@ -96,8 +96,8 @@ test("a resident adds a text and a link to the city's event; the event's channel
   await model.edit("c", topic, "title", "本城的历史");
   expect(world().chans.get(topic)?.title).toBe("本城的历史");
   device.as(BOB);
-  await expect(model.edit("c", topic, "title", "我的")).rejects.toThrow("仅作者可修改");
-  await expect(model.newChannel("精选", true)).rejects.toThrow("仅协调者可设置");
+  await expect(model.edit("c", topic, "title", "我的")).rejects.toThrow("Only the author can edit this.");
+  await expect(model.newChannel("精选", true)).rejects.toThrow("Only coordinators can change this.");
 });
 
 test("a block's event is the one its own record names; placed into another event or a topic later, it keeps it, and a block of no event has none", async () => {
@@ -254,7 +254,7 @@ test("a visitor's material waits to be taken in, offline too: seen by them, the 
   device.as(ADA);
   let w = await read();
   expect(w.blocks.get(id)).toMatchObject({ waiting: true, may: { see: false, open: false } });
-  await expect(model.mark(id, "open")).rejects.toThrow("没有权限");
+  await expect(model.mark(id, "open")).rejects.toThrow("You don’t have permission.");
   device.seed(BOB, { type: "arc/mark", key: ref, to: CITY, at: now + 1, body: { to: "open" } });
   w = await read();
   expect(w.blocks.get(id)?.waiting).toBe(true);
@@ -294,7 +294,7 @@ test("who may hide and delete: the author, the city's coordinators, the event's 
   device.as(BOB);
   w = await read();
   expect(w.blocks.get(id)?.may).toMatchObject({ see: true, hide: false, drop: false, mine: false, share: false });
-  await expect(model.mark(id, "hide")).rejects.toThrow("没有权限");
+  await expect(model.mark(id, "hide")).rejects.toThrow("You don’t have permission.");
 
   device.as(HOST);
   w = await read();
@@ -349,7 +349,7 @@ test("the sharer: optional creator separate from uploader, set when adding, chan
   device.as(BOB);
   let w = await read();
   expect(w.blocks.get(id)?.may.share).toBe(false);
-  await expect(model.edit("b", id, "sharer", { by: BOB })).rejects.toThrow("没有权限");
+  await expect(model.edit("b", id, "sharer", { by: BOB })).rejects.toThrow("You don’t have permission.");
   device.seed(BOB, { type: "arc/sharer", key: w.blocks.get(id)?.ref ?? "", to: CITY, at: now + 5, body: { sharer: { by: BOB } } });
   w = await read();
   expect(w.blocks.get(id)?.sharer).toEqual({ who: "一位讲者", url: "https://example.org/speaker" });
@@ -382,7 +382,7 @@ test("comments and edits: from those who may, and an author's own title and text
   expect(w.comments.get(id)?.map((c) => c.body.text)).toEqual(["写得清楚"]);
   device.as(BOB);
   await read();
-  await expect(model.edit("b", id, "body", "改别人的")).rejects.toThrow("仅作者可修改");
+  await expect(model.edit("b", id, "body", "改别人的")).rejects.toThrow("Only the author can edit this.");
 });
 
 test("a hide from someone without the standing is not honoured, and a link that is not http(s) keeps no address", async () => {
@@ -410,8 +410,8 @@ test("someone who is not a resident reads, but may neither add to the city's eve
   expect(w.blocks.get(idOf(`${ADA}~n1`))?.may).toMatchObject({ see: true, talk: false });
   expect(w.chans.get(EVENT)?.may.add).toBe(false);
   expect(w.dests).toEqual([]);
-  await expect(model.addItem(EVENT, { kind: "text", body: "外人" })).rejects.toThrow("无法添加到此处");
-  await expect(model.comment(idOf(`${ADA}~n1`), "外人的话")).rejects.toThrow("此处不可评论");
+  await expect(model.addItem(EVENT, { kind: "text", body: "外人" })).rejects.toThrow("You can’t add items here.");
+  await expect(model.comment(idOf(`${ADA}~n1`), "外人的话")).rejects.toThrow("You can’t comment here.");
 });
 
 test("how the person looks is remembered on this device: the space the archive opens on, and AI 整理", async () => {

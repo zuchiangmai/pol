@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 import { cell } from "@pol/app-kit";
-import { domain } from "@pol/locale/words";
+import { appWords } from "@pol/locale/words";
 import type { CityNow } from "@pol/ui";
 import { hookOf } from "@pol/ui/testing";
 import { act } from "react";
@@ -949,7 +949,7 @@ test("收入专题 stays as it was: a set the person may add to takes the whole 
 });
 
 test("in a closed city the archive shows what it holds and nothing that adds or changes; where its buttons stood a page says why; reopened, they are back", async () => {
-  const shut = domain("archive")("这座城已关闭，不能再添加或更改内容。");
+  const shut = appWords("archive")("This city has closed. You can no longer add or change anything here.");
   const open: CityNow = { did: data.CITY.id, name: data.CITY.name, loaded: true, resident: true, roles: [] };
   const city = cell<CityNow>({ ...open, closed: data.NOW - 86_400_000 });
   const useCity = hookOf(city);

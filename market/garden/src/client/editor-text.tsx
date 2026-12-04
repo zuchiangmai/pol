@@ -99,7 +99,7 @@ export function BlockView({
         <button
           type="button"
           className="dr-plus"
-          aria-label={t("在下方添加块")}
+          aria-label={t("Add Block Below")}
           tabIndex={-1}
           onClick={() => {
             const nb = { ...D.para("/"), ...(n ? { indent: n } : {}) };
@@ -112,7 +112,7 @@ export function BlockView({
         <button
           type="button"
           className="dr-grip"
-          aria-label={t("块操作")}
+          aria-label={t("Block actions")}
           aria-haspopup="menu"
           tabIndex={-1}
           draggable
@@ -172,7 +172,7 @@ export function BlockView({
             <span style={{ display: "contents" }}>
               <PageIcon />
             </span>
-            <span>{D.pageOf(env.draft, p.pageId)?.title || t("未命名")}</span>
+            <span>{D.pageOf(env.draft, p.pageId)?.title || t("Untitled")}</span>
           </a>
         )}
       </div>
@@ -465,7 +465,7 @@ function TextBlock({
         className={`dr-check-box${p.checked ? " on" : ""}`}
         role="checkbox"
         aria-checked={!!p.checked}
-        aria-label={t("已完成")}
+        aria-label={t("Done", { $ctx: "checklist item checkbox" })}
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => ops.set(b.id, { props: { checked: !p.checked } })}
       />
@@ -474,7 +474,7 @@ function TextBlock({
         type="button"
         className={`dr-fold-btn${folded ? "" : " open"}`}
         aria-expanded={!folded}
-        aria-label={folded ? t("展开") : t("收起")}
+        aria-label={folded ? t("Expand") : t("Collapse")}
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => fold(b.id)}
       >

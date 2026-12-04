@@ -465,7 +465,7 @@ export function formatDeckTranscriptText(
   if (out.length > 0) out.push("");
   if (secs.length > 0) {
     for (const sec of secs) {
-      const label = sec.n > 0 ? t("第 {n} 页", { n: sec.n }) : t("无幻灯片");
+      const label = sec.n > 0 ? t("Page {n}", { n: sec.n }) : t("No slide");
       out.push(`=== ${label} (${clock(sec.t0)}–${clock(sec.t1)}) ===`);
       for (const idx of sec.idx) {
         const line = lines[idx];

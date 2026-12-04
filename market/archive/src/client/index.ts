@@ -122,22 +122,22 @@ export function apply(ctx: Context): void {
 
   const readDeckFile = async (file: File): Promise<{ bytes: Uint8Array; type: string }> => {
     const type = docType(file);
-    if (!type) throw new Error("仅支持 PDF 和 PPTX");
-    if (file.size > ATTACH_MAX) throw new Error("文件过大，上限为 50 MB");
+    if (!type) throw new Error("Only PDF and PPTX are supported.");
+    if (file.size > ATTACH_MAX) throw new Error("This file is over the 50 MB limit.");
     const bytes = new Uint8Array(await file.arrayBuffer());
     const head = String.fromCharCode(...bytes.subarray(0, 4));
-    if ((type === PDF && head !== "%PDF") || (type === PPTX && head !== "PK\u0003\u0004")) throw new Error("无法读取此文件");
+    if ((type === PDF && head !== "%PDF") || (type === PPTX && head !== "PK\u0003\u0004")) throw new Error("Can’t read this file.");
     return { bytes, type };
   };
   const picture = async (file: Blob, opts?: { max?: number; bytes?: number; type?: string }) => {
     const img = await shrink(file, opts);
-    return { ...bytesOf(img.src, "无法读取此文件"), w: img.w, h: img.h };
+    return { ...bytesOf(img.src, "Can’t read this file."), w: img.w, h: img.h };
   };
   const canFile = (chanId: string): boolean => !!archive.getSnapshot().chans.get(chanId)?.may.file;
   const addFile = async (chanId: string, file: File, priv: boolean, title: string, sharer: ArcSharer | null): Promise<string> => {
     const { bytes, type } = await readDeckFile(file);
     const d = await openDeck(bytes, type).catch(() => {
-      throw new Error("无法读取此文件");
+      throw new Error("Can’t read this file.");
     });
     let pages = 0;
     let cover: ArcNewItem["picture"];
@@ -182,7 +182,11 @@ export function apply(ctx: Context): void {
       if (canFile(chanId) && videoType(file)) return addVideo(chanId, file, priv, title, sharer);
       if (canFile(chanId) && docType(file)) return addFile(chanId, file, priv, title, sharer);
       throw new Error(
-        !canFile(chanId) ? "仅支持图片" : /\.ppt$/i.test(file.name) ? "请先另存为 PPTX 或 PDF" : "仅支持图片、视频、PDF 和 PPTX",
+        !canFile(chanId)
+          ? "Only images can be added here."
+          : /\.ppt$/i.test(file.name)
+            ? "Save it as PPTX or PDF first."
+            : "Only images, videos, PDF and PPTX are supported.",
       );
     }
     const pic = await picture(file);
@@ -215,7 +219,7 @@ export function apply(ctx: Context): void {
   };
   const add = async (chanId: string, it: IntakeItem, priv: boolean, sharer: ArcSharer | null): Promise<string> => {
     if (it.kind === "image" || it.kind === "video" || it.kind === "file") {
-      if (!it.file) throw new Error("无法读取此文件");
+      if (!it.file) throw new Error("Can’t read this file.");
       return upload(chanId, it.file, priv, it.title || "", sharer);
     }
     if (it.kind === "link") {
@@ -247,7 +251,7 @@ export function apply(ctx: Context): void {
       return id;
     }
     const s = String(it.body || it.title || "").trim();
-    if (!s) throw new Error("请先输入内容");
+    if (!s) throw new Error("Write something first.");
     return model.addItem(
       chanId,
       { kind: "text", title: ((it.title || "").trim() || (s.split("\n")[0] ?? "")).slice(0, 60), body: s },
@@ -257,10 +261,10 @@ export function apply(ctx: Context): void {
   };
 
   const addDeck: NonNullable<ArchiveFace["addDeck"]> = async (chanId, input: DeckBuildInput, priv, sharer) => {
-    if (!model.addDeck) throw new Error("当前版本暂不支持合成图文稿");
+    if (!model.addDeck) throw new Error("Slide transcript synthesis is not supported in this version.");
     const { bytes, type } = await readDeckFile(input.doc);
     const d = await openDeck(bytes, type).catch(() => {
-      throw new Error("无法读取此文件");
+      throw new Error("Can’t read this file.");
     });
     let pages = 1;
     let cover: ArcNewItem["picture"];
@@ -302,7 +306,7 @@ export function apply(ctx: Context): void {
     }
     const existingTake = input.take ? archive.getSnapshot().tapes.get(input.take) : undefined;
     const auto = existingTake && existingTake.segs.length > 0 && texts.length > 0 ? draftFlips(texts, existingTake.segs) : null;
-    const title = (input.title || input.doc.name.replace(/\.[^.]+$/, "")).trim().slice(0, 120) || "图文稿";
+    const title = (input.title || input.doc.name.replace(/\.[^.]+$/, "")).trim().slice(0, 120) || "Slide transcripts";
     return model.addDeck(
       chanId,
       {
@@ -349,19 +353,19 @@ export function apply(ctx: Context): void {
         model.addItem(chanId, { kind: "text", title, body, from }, priv),
       addCanvas: async (chanId: string, canvas: HTMLCanvasElement, title: string, from: readonly string[], priv: boolean) => {
         const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, "image/jpeg", 0.9));
-        if (!blob) throw new Error("无法读取此文件");
+        if (!blob) throw new Error("Can’t read this file.");
         const img = await shrink(new File([blob], "poster.jpg", { type: "image/jpeg" }), { max: 1350, bytes: 700000 });
         return model.addItem(
           chanId,
-          { kind: "image", title, picture: { ...bytesOf(img.src, "无法读取此文件"), w: img.w, h: img.h }, from },
+          { kind: "image", title, picture: { ...bytesOf(img.src, "Can’t read this file."), w: img.w, h: img.h }, from },
           priv,
         );
       },
       openDeck: async (b: Parameters<ArchiveFace["openDeck"]>[0]) => {
         const f = b.files?.[0];
-        if (!f) throw new Error("无法预览此文件");
+        if (!f) throw new Error("Can’t preview this file.");
         const bytes = await model.readFile(f.file);
-        if (!bytes) throw new Error("无法预览此文件");
+        if (!bytes) throw new Error("Can’t preview this file.");
         return openDeck(bytes, f.type);
       },
     },

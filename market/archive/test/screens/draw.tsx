@@ -1,5 +1,5 @@
 import { cell } from "@pol/app-kit";
-import { domain } from "@pol/locale/words";
+import { appWords } from "@pol/locale/words";
 import { hookOf, standardKit } from "@pol/ui/testing";
 import type { EventSlotOwner } from "@pol-market/events";
 import { act, createElement } from "react";
@@ -102,7 +102,7 @@ export async function page(
   const box = document.createElement("div");
   document.body.append(box);
   root = createRoot(box);
-  const props: ArchiveProps = Object.assign({ ...kit(), ...faceOf(shape, asked), sub, t: domain("archive") }, over);
+  const props: ArchiveProps = Object.assign({ ...kit(), ...faceOf(shape, asked), sub, t: appWords("archive") }, over);
   drawn = props;
   await act(async () => root?.render(createElement(ArchivePage, props)));
   await settle();
@@ -142,7 +142,7 @@ export async function materials(
     from: "/events/e1",
     ...shape.owner,
   };
-  const props: MaterialsProps = { ...kit(), ...faceOf(shape, asked), ...owner, t: domain("archive"), ...over };
+  const props: MaterialsProps = { ...kit(), ...faceOf(shape, asked), ...owner, t: appWords("archive"), ...over };
   const part = owner.surface === "recap" ? ArchiveRecap : ArchiveStrip;
   await act(async () => root?.render(createElement(part, props)));
   await settle();

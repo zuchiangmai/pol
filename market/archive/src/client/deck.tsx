@@ -42,7 +42,7 @@ import { clock, locate, speaker, transcriptFileName } from "./lib/tape.ts";
 const said = (x: unknown): string => (x instanceof Error ? x.message : String(x));
 const sizeOf = (n: number): string =>
   n >= 1024 * 1024 ? `${(n / (1024 * 1024)).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`;
-const pageName = (n: number, t: T): string => (n ? t("第 {n} 页", { n }) : t("无幻灯片"));
+const pageName = (n: number, t: T): string => (n ? t("Page {n}", { n }) : t("No slide"));
 const artKey = (blockId: string, trLang: string): string => `${blockId}:${trLang || "orig"}`;
 const ARTICLE_CACHE = new Map<string, DeckArticle>();
 
@@ -84,7 +84,8 @@ export function TranslateBar({
     setBusy({ lang: target, done: 0, total: tp.segs.length });
     try {
       const res = await translateTake(tp.id, target, (done, total) => setBusy({ lang: target, done, total }));
-      if (res.total > 0) toast(t("已完成 {lang} 译文（{n} 句）", { lang: endonym(target), n: fmt.number(res.done) }));
+      if (res.total > 0)
+        toast(t("Translated into {lang} ({n, plural, one {# line} other {# lines}}).", { lang: endonym(target), n: fmt.number(res.done) }));
     } catch (err) {
       toast(said(err), true);
     } finally {
@@ -98,9 +99,9 @@ export function TranslateBar({
     <div className="ar-langs">
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
-          <button type="button" className={`ar-lang-btn${lang ? " on" : ""}`} disabled={!!busy} aria-label={t("转写稿语言")}>
+          <button type="button" className={`ar-lang-btn${lang ? " on" : ""}`} disabled={!!busy} aria-label={t("Transcript language")}>
             <Globe size={14} aria-hidden="true" />
-            <span>{busy ? `${fmt.number(busy.done)}/${fmt.number(busy.total)}` : lang ? endonym(lang) : t("原文")}</span>
+            <span>{busy ? `${fmt.number(busy.done)}/${fmt.number(busy.total)}` : lang ? endonym(lang) : t("Original")}</span>
             {existing.length > 0 && !busy ? <span className="ar-lang-n">{fmt.number(existing.length + 1)}</span> : null}
             <ChevronDown size={12} className="ar-chev" aria-hidden="true" />
           </button>
@@ -116,7 +117,7 @@ export function TranslateBar({
                 setOpen(false);
               }}
             >
-              <span>{t("原文")}</span>
+              <span>{t("Original")}</span>
               {lang === "" ? <Check size={13} aria-hidden="true" /> : null}
             </button>
             {shownLangs.map((code) => (
@@ -139,14 +140,14 @@ export function TranslateBar({
           {todo > 0 ? (
             <button type="button" className="ar-lang-fill" onClick={() => void runTranslate(lang)}>
               <Sparkles size={13} aria-hidden="true" />
-              <span>{t("补译 {n} 句", { n: fmt.number(todo) })}</span>
+              <span>{t("{n, plural, one {Translate # Line} other {Translate # Lines}}", { n: fmt.number(todo) })}</span>
             </button>
           ) : null}
           {canAi && available.length > 0 ? (
             <div className="ar-lang-ai">
               <div className="ar-lang-ai-h">
                 <Sparkles size={12} aria-hidden="true" />
-                <span>{t("AI 翻译")}</span>
+                <span>{t("AI Translate")}</span>
               </div>
               <div className="ar-lang-grid">
                 {available.map((code) => (
@@ -334,11 +335,11 @@ export function DeckRead({
         aligned = local?.flips ?? null;
       }
       if (!aligned || aligned.length === 0) {
-        toast(t("幻灯片文字无法与转写匹配，请手动点选每页起点"), true);
+        toast(t("Could not match slide text to the transcript. Click a sentence to set each page start."), true);
         return;
       }
       setDraft(aligned);
-      toast(t("已按幻灯片文字自动对齐 {n} 个翻页点", { n: fmt.number(aligned.length) }));
+      toast(t("Auto-aligned {n, plural, one {# page turn} other {# page turns}} from slide text.", { n: fmt.number(aligned.length) }));
     } finally {
       setAligning(false);
     }
@@ -355,7 +356,7 @@ export function DeckRead({
       const got = await face.design(buildArticlePayload(deckTitle, trLang, secs, lines, slideTexts));
       const parsed = parseArticleResult(got);
       if (!parsed) {
-        toast(t("精排图文未能生成，请重试"), true);
+        toast(t("Could not compose the article. Please try again."), true);
         return;
       }
       setAiArt(parsed);
@@ -376,7 +377,7 @@ export function DeckRead({
       .saveRecording(targetParts, deckTitle, merged, tp.parts.length, partIndex)
       .then(
         (ok) => {
-          if (!ok) toast(offline ? t("录音文件尚未同步") : t("无法读取此文件"), true);
+          if (!ok) toast(offline ? t("This recording file hasn’t synced yet.") : t("Can’t read this file."), true);
         },
         (err: unknown) => toast(said(err), true),
       )
@@ -387,7 +388,7 @@ export function DeckRead({
     if (!face.saveFlips || saving) return;
     const sorted = [...draft].sort((a, c) => a.t - c.t);
     if (sorted.length === 0) {
-      toast(t("请至少设置一个翻页点"), true);
+      toast(t("Set at least one page turn first."), true);
       return;
     }
     const end = Math.max(total, (sorted.at(-1)?.t ?? 0) + 1000);
@@ -395,7 +396,7 @@ export function DeckRead({
     try {
       await face.saveFlips(b.id, sorted, end);
       setEditing(false);
-      toast(t("翻页时间点已保存"));
+      toast(t("Page turns saved."));
     } catch (err) {
       toast(said(err), true);
     } finally {
@@ -432,7 +433,7 @@ export function DeckRead({
               <button
                 type="button"
                 className="ar-play ar-dk-play"
-                aria-label={playing ? t("暂停", { $ctx: "Button: pause recording" }) : t("播放")}
+                aria-label={playing ? t("Pause", { $ctx: "Button: pause recording" }) : t("Play")}
                 onClick={toggle}
               >
                 {playing ? "❚❚" : "▶"}
@@ -441,7 +442,7 @@ export function DeckRead({
                 <b>{clock(cur)}</b> / {clock(total)}
               </span>
               {secs.length > 0 ? (
-                <fieldset className="ar-dk-segs" aria-label={t("按页播放进度")}>
+                <fieldset className="ar-dk-segs" aria-label={t("Playback progress by slide")}>
                   {secs.map((s, idx) => {
                     const dur = Math.max(1, s.t1 - s.t0);
                     const pct = cur < s.t0 ? 0 : cur >= s.t1 ? 100 : Math.min(100, Math.round(((cur - s.t0) / dur) * 100));
@@ -468,14 +469,14 @@ export function DeckRead({
           ) : null}
           <div className="ar-dk-acts">
             {canArticle ? (
-              <fieldset className="ar-seg ar-dk-mode" aria-label={t("阅读模式")}>
+              <fieldset className="ar-seg ar-dk-mode" aria-label={t("Reading mode")}>
                 <button
                   type="button"
                   className={mode === "sync" ? "on" : ""}
                   aria-pressed={mode === "sync"}
                   onClick={() => setMode("sync")}
                 >
-                  {t("同步听读")}
+                  {t("Synced")}
                 </button>
                 <button
                   type="button"
@@ -486,7 +487,7 @@ export function DeckRead({
                     setMode("article");
                   }}
                 >
-                  {t("精排图文")}
+                  {t("Article")}
                 </button>
               </fieldset>
             ) : null}
@@ -494,14 +495,14 @@ export function DeckRead({
               <TranslateBar w={w} tp={tp} lang={trLang} onLang={setTrLang} translateTake={face.translateTake} toast={toast} t={t} />
             ) : null}
             {canEditFlips && !editing && mode === "sync" ? (
-              <button type="button" className="ar-dk-ic" aria-label={t("调整翻页")} title={t("调整翻页")} onClick={startEdit}>
+              <button type="button" className="ar-dk-ic" aria-label={t("Edit page turns")} title={t("Edit page turns")} onClick={startEdit}>
                 <SlidersHorizontal size={15} aria-hidden="true" />
               </button>
             ) : null}
             {hasAnyDl ? (
               <Popover open={dlOpen} onOpenChange={setDlOpen}>
                 <PopoverTrigger asChild>
-                  <button type="button" className="ar-dk-ic" aria-label={t("下载")} title={t("下载")} disabled={savingAudio}>
+                  <button type="button" className="ar-dk-ic" aria-label={t("Download")} title={t("Download")} disabled={savingAudio}>
                     <Download size={15} aria-hidden="true" />
                   </button>
                 </PopoverTrigger>
@@ -509,7 +510,7 @@ export function DeckRead({
                   {hasSlideDl && f ? (
                     <a className="ar-dl-item" download={f.name || deckTitle} href={href} onClick={() => setDlOpen(false)}>
                       <Layers size={14} aria-hidden="true" />
-                      <span className="ar-dl-lbl">{t("下载讲稿")}</span>
+                      <span className="ar-dl-lbl">{t("Download slides")}</span>
                       {f.size ? <span className="ar-dl-sub">{sizeOf(f.size)}</span> : null}
                     </a>
                   ) : null}
@@ -523,8 +524,8 @@ export function DeckRead({
                       }}
                     >
                       <FileText size={14} aria-hidden="true" />
-                      <span className="ar-dl-lbl">{t("下载文字稿")}</span>
-                      <span className="ar-dl-sub">{trLang ? endonym(trLang) : t("原文")}</span>
+                      <span className="ar-dl-lbl">{t("Download transcript")}</span>
+                      <span className="ar-dl-sub">{trLang ? endonym(trLang) : t("Original")}</span>
                     </button>
                   ) : null}
                   {hasAudioDl && tp && tp.parts.length === 1 && tp.parts[0] ? (
@@ -538,7 +539,7 @@ export function DeckRead({
                       }}
                     >
                       <Headphones size={14} aria-hidden="true" />
-                      <span className="ar-dl-lbl">{t("下载录音")}</span>
+                      <span className="ar-dl-lbl">{t("Download audio")}</span>
                       {tp.parts[0].size ? <span className="ar-dl-sub">{sizeOf(tp.parts[0].size)}</span> : null}
                     </button>
                   ) : null}
@@ -546,8 +547,8 @@ export function DeckRead({
                     <>
                       <button type="button" className="ar-dl-item" disabled={savingAudio} onClick={() => runAudioSave(tp.parts, true)}>
                         <Headphones size={14} aria-hidden="true" />
-                        <span className="ar-dl-lbl">{t("完整下载（WAV）")}</span>
-                        <span className="ar-dl-sub">{t("共 {n} 段", { n: fmt.number(tp.parts.length) })}</span>
+                        <span className="ar-dl-lbl">{t("Full recording (WAV)")}</span>
+                        <span className="ar-dl-sub">{t("{n} parts", { n: fmt.number(tp.parts.length) })}</span>
                       </button>
                       {tp.parts.map((p, idx) => (
                         <button
@@ -558,7 +559,7 @@ export function DeckRead({
                           onClick={() => runAudioSave([p], false, idx)}
                         >
                           <span className="ar-dl-lbl">
-                            {t("第 {n} 段（{at} · {size}）", { n: fmt.number(idx + 1), at: clock(p.t0), size: sizeOf(p.size) })}
+                            {t("Part {n} ({at} · {size})", { n: fmt.number(idx + 1), at: clock(p.t0), size: sizeOf(p.size) })}
                           </span>
                         </button>
                       ))}
@@ -609,16 +610,16 @@ export function DeckRead({
                 type="button"
                 className="ar-dk-ic"
                 disabled={pickPage <= 0}
-                aria-label={t("上一页")}
+                aria-label={t("Previous Page")}
                 onClick={() => setPickPage((p) => Math.max(0, p - 1))}
               >
                 <ChevronLeft size={14} aria-hidden="true" />
               </button>
-              <select aria-label={t("当前标定页")} value={pickPage} onChange={(e) => setPickPage(Number(e.target.value))}>
-                <option value={0}>{t("无幻灯片")}</option>
+              <select aria-label={t("Active slide")} value={pickPage} onChange={(e) => setPickPage(Number(e.target.value))}>
+                <option value={0}>{t("No slide")}</option>
                 {Array.from({ length: pages }, (_, i) => i + 1).map((p) => (
                   <option key={p} value={p}>
-                    {t("第 {n} 页", { n: p })}
+                    {t("Page {n}", { n: p })}
                   </option>
                 ))}
               </select>
@@ -626,7 +627,7 @@ export function DeckRead({
                 type="button"
                 className="ar-dk-ic"
                 disabled={pickPage >= pages}
-                aria-label={t("下一页")}
+                aria-label={t("Next Page")}
                 onClick={() => setPickPage((p) => Math.min(pages, p + 1))}
               >
                 <ChevronRight size={14} aria-hidden="true" />
@@ -637,34 +638,36 @@ export function DeckRead({
             {d && tp && tp.segs.length > 0 ? (
               <button type="button" className="ar-dk-pill" disabled={aligning} onClick={() => void autoAlign()}>
                 <Sparkles size={13} aria-hidden="true" />
-                <span>{aligning ? t("对齐中…") : canAi ? t("AI 对齐") : t("自动对齐")}</span>
+                <span>{aligning ? t("Aligning…") : canAi ? t("AI Align") : t("Auto-align")}</span>
               </button>
             ) : null}
-            <button type="button" className="ar-dk-ic" aria-label={t("取消")} title={t("取消")} onClick={() => setEditing(false)}>
+            <button type="button" className="ar-dk-ic" aria-label={t("Cancel")} title={t("Cancel")} onClick={() => setEditing(false)}>
               <X size={15} aria-hidden="true" />
             </button>
             <button
               type="button"
               className="ar-dk-pill primary"
-              aria-label={t("保存翻页")}
+              aria-label={t("Save turns")}
               disabled={saving}
               onClick={() => void commitFlips()}
             >
               <Check size={14} aria-hidden="true" />
-              <span>{saving ? t("保存中…") : t("保存翻页")}</span>
+              <span>{saving ? t("Saving…") : t("Save turns")}</span>
             </button>
           </div>
         </div>
       ) : null}
 
-      {bad ? <p className="ar-fill-why">{t("无法预览此文件")}</p> : null}
+      {bad ? <p className="ar-fill-why">{t("Can’t preview this file.")}</p> : null}
 
       {mode === "article" && article ? (
         <div className="ar-art">
           <div className="ar-art-top">
             {article.collapsed.length > 0 ? (
               <details className="ar-art-fold">
-                <summary>{t("已折叠 {n} 页", { n: fmt.number(article.collapsed.length) })}</summary>
+                <summary>
+                  {t("{n, plural, one {# slide collapsed} other {# slides collapsed}}", { n: fmt.number(article.collapsed.length) })}
+                </summary>
                 <div className="ar-dk-rest-grid">
                   {article.collapsed.map((pg) => (
                     <div key={pg} className="ar-dk-rest-card">
@@ -678,7 +681,7 @@ export function DeckRead({
             {canAi ? (
               <button type="button" className="ar-dk-pill ar-art-ai" disabled={composing} onClick={() => void composeArticle()}>
                 <Sparkles size={13} aria-hidden="true" />
-                <span>{composing ? t("精排中…") : article.ai ? t("重新精排") : t("AI 精排")}</span>
+                <span>{composing ? t("Composing…") : article.ai ? t("Re-compose") : t("AI Compose")}</span>
               </button>
             ) : null}
           </div>
@@ -689,7 +692,7 @@ export function DeckRead({
                 <button
                   type="button"
                   className="ar-dk-slide-btn ar-art-slide"
-                  aria-label={t("从{page}开始播放", { page: pageName(sec.slide, t) })}
+                  aria-label={t("Play from {page}", { page: pageName(sec.slide, t) })}
                   onClick={() => seek(sec.t)}
                 >
                   <Slide d={d} i={sec.slide - 1} label={pageName(sec.slide, t)} t={t} />
@@ -698,7 +701,7 @@ export function DeckRead({
               {sec.paragraphs.map((p) => (
                 <p key={`${p.t}-${p.text.slice(0, 24)}`} className="ar-art-p" lang={trLang || undefined}>
                   <span>{p.text}</span>
-                  <button type="button" className="ar-art-t" aria-label={t("从 {at} 播放", { at: clock(p.t) })} onClick={() => seek(p.t)}>
+                  <button type="button" className="ar-art-t" aria-label={t("Play from {at}", { at: clock(p.t) })} onClick={() => seek(p.t)}>
                     {`▶ ${clock(p.t)}`}
                   </button>
                 </p>
@@ -726,18 +729,18 @@ export function DeckRead({
                       <button
                         type="button"
                         className="ar-dk-slide-btn"
-                        aria-label={t("从{page}开始播放", { page: pageName(sec.n, t) })}
+                        aria-label={t("Play from {page}", { page: pageName(sec.n, t) })}
                         onClick={() => seek(sec.t0)}
                       >
                         <Slide d={d} i={sec.n - 1} label={pageName(sec.n, t)} t={t} />
                       </button>
                     ) : (
-                      <div className="ar-dk-noslide">{t("无幻灯片")}</div>
+                      <div className="ar-dk-noslide">{t("No slide")}</div>
                     )}
                     <div className="ar-dk-meta">
                       <b>{pageName(sec.n, t)}</b>
                       <span>{`${clock(sec.t0)}–${clock(sec.t1)}`}</span>
-                      {sec.again ? <small className="ar-tag">{t("再次讲到")}</small> : null}
+                      {sec.again ? <small className="ar-tag">{t("Revisited")}</small> : null}
                     </div>
                   </div>
                 </div>
@@ -765,7 +768,7 @@ export function DeckRead({
                                   onClick={() => (editing ? assignLine(line.t) : seek(line.t))}
                                 >
                                   {showText}
-                                  {trLang && line.state === "stale" ? <small className="ar-tag warn">{t("原文已改")}</small> : null}
+                                  {trLang && line.state === "stale" ? <small className="ar-tag warn">{t("Original edited")}</small> : null}
                                 </button>
                               </span>
                             );
@@ -774,7 +777,7 @@ export function DeckRead({
                       </p>
                     ))
                   ) : (
-                    <p className="ar-none-s">{tp ? t("本页无转写文字") : t("暂无关联录音转写")}</p>
+                    <p className="ar-none-s">{tp ? t("No transcript lines for this slide.") : t("No linked recording transcript yet.")}</p>
                   )}
                 </div>
               </section>
@@ -791,7 +794,11 @@ export function DeckRead({
 
       {mode === "sync" && missing.length > 0 && secs.length > 0 ? (
         <details className="ar-dk-rest">
-          <summary>{t("其余 {n} 页（未在讲演中翻到）", { n: fmt.number(missing.length) })}</summary>
+          <summary>
+            {t("{n, plural, one {# remaining slide} other {# remaining slides}} (not shown during talk)", {
+              n: fmt.number(missing.length),
+            })}
+          </summary>
           <div className="ar-dk-rest-grid">
             {missing.map((pg) => (
               <div key={pg} className="ar-dk-rest-card">
@@ -805,7 +812,7 @@ export function DeckRead({
 
       {tp && tp.segs.length > 0 && secs.length === 0 ? (
         <div className="ar-dk-fallback-tr">
-          <h3 className="ar-side-h">{t("转写稿")}</h3>
+          <h3 className="ar-side-h">{t("Transcript")}</h3>
           <ol className="ar-script">
             {lines.map((s) => (
               <li key={s.t}>
@@ -823,8 +830,8 @@ export function DeckRead({
         <button
           type="button"
           className="ar-dk-jump"
-          aria-label={t("回到播放位置")}
-          title={t("回到播放位置")}
+          aria-label={t("Back to Playback")}
+          title={t("Back to Playback")}
           onClick={() => {
             setFollow(true);
             const el = secRefs.current.get(nowSec);

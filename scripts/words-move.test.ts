@@ -197,6 +197,21 @@ test("two Chinese sentences that would land on one English id stop the move and 
   expect(out.texts.size).toBe(0);
 });
 
+test("a call that finds its sentence in os stops the move when its own domain says that English as other Chinese", () => {
+  const page = `export const A = (t) => [t("已撤下"), t("已取消发布")];`;
+  const r = repo(
+    { [INDEX]: REG, [PAGE]: page },
+    { packs: { en: { board: { [h("已撤下")]: "Unpublished" }, os: { [h("已取消发布")]: "Unpublished" } } } },
+  );
+  const out = moveSentences(r, readBook(r), data(), [PAGE]);
+  expect(out.problems).toEqual([
+    expect.stringMatching(
+      /^market\/board\/src\/client\/page\.tsx:1: shadow: "已取消发布" is os's "Unpublished", which board says as "已撤下".*\$ctx/,
+    ),
+  ]);
+  expect(out.texts.size).toBe(0);
+});
+
 test("Chinese that is no translation source stays, a call with no English is reported, and kept files are left alone", () => {
   const page = `export const A = (t) => { if (!t) throw new Error("坏了"); return t("没译"); };`;
   const r = repo(
@@ -206,6 +221,33 @@ test("Chinese that is no translation source stays, a call with no English is rep
   const out = moveSentences(r, readBook(r), data({ keep: ["market/board/src/client/keep.ts"] }), ["market/board"]);
   expect(out.problems).toEqual([expect.stringMatching(/^market\/board\/src\/client\/page\.tsx:1: "没译" has no English/)]);
   expect(out.texts.has("market/board/src/client/keep.ts")).toBe(false);
+});
+
+test("a record type's word moves where Vault and the permission sheet say it; another `word` stays", () => {
+  const TYPES = "market/board/src/types.ts";
+  const types = [
+    `import { declareTypes } from "@pol/app-kit";`,
+    `export const types = declareTypes([{ type: "board/pin", word: "看板图钉", reach: "public", growth: "state" }]);`,
+    `export const OTHER = { word: "看板图钉" };`,
+  ].join("\n");
+  const old = h("看板图钉");
+  const r = repo(
+    { [INDEX]: REG, [TYPES]: types },
+    {
+      packs: {
+        en: { "pol-vault": { [old]: "Board Pins" }, "pol-perm": { [old]: "board pins" } },
+        ja: { "pol-vault": { [old]: "掲示板のピン" }, "pol-perm": { [old]: "掲示板のピン" } },
+      },
+    },
+  );
+  const out = moveSentences(r, readBook(r), data(), [TYPES]);
+  expect(out.problems).toEqual([]);
+  expect(out.texts.get(TYPES)).toContain(`word: "Board Pins", reach`);
+  expect(out.texts.get(TYPES)).toContain(`OTHER = { word: "看板图钉" }`);
+  const now = h("Board Pins");
+  expect(out.book.packs["zh-Hans"]?.["pol-vault"]?.[now]).toBe("看板图钉");
+  expect(out.book.packs.ja?.["pol-perm"]?.[now]).toBe("掲示板のピン");
+  expect(out.book.packs.en?.["pol-perm"]?.[now]).toBe("board pins");
 });
 
 test("a sentence held apart from its calls moves in every domain its file reads it in, and in no other", () => {
@@ -246,6 +288,22 @@ test("a value the file also compares against is a token, so it stays wherever th
       `export const of = (c) => ORDER.find((x) => x === c) ?? "工具";`,
       `export const title = (t, c) => { switch (c) { case "活动": return t("Events"); default: return t("Tools"); } };`,
     ].join("\n"),
+  );
+});
+
+test("a constant the file compares against is a token too, so its value stays", () => {
+  const page = [
+    `const STAND_IN = "本城";`,
+    `export const name = (n) => (n !== STAND_IN ? n : "");`,
+    `export const A = (t) => t("本城");`,
+  ].join("\n");
+  const r = repo({ [INDEX]: REG, [PAGE]: page }, { packs: { en: { board: { [h("本城")]: "This city" } } } });
+  const out = moveSentences(r, readBook(r), data(), [PAGE]);
+  expect(out.problems).toEqual([]);
+  expect(out.texts.get(PAGE)).toBe(
+    [`const STAND_IN = "本城";`, `export const name = (n) => (n !== STAND_IN ? n : "");`, `export const A = (t) => t("This city");`].join(
+      "\n",
+    ),
   );
 });
 

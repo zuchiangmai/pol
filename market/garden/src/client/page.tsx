@@ -21,7 +21,7 @@ export function GardenPage(props: GardenProps): ReactNode {
   const g = useGarden((x) => x);
   const city = useCity((c) => c);
   const appTitle = useApps(
-    (apps) => apps.find((a) => a.name === "garden")?.title ?? t("花园", { $ctx: "App name: Garden, a person's own website" }),
+    (apps) => apps.find((a) => a.name === "garden")?.title ?? t("Garden", { $ctx: "App name: Garden, a person's own website" }),
   );
   const { ui, uiActions } = useGardenUi(props.useStore, props.actions);
   const [open, setOpen] = useState<{ readonly ask: SheetAsk; readonly done: (answer: Answer) => void } | null>(null);
@@ -49,8 +49,8 @@ export function GardenPage(props: GardenProps): ReactNode {
 
   useEffect(() => {
     void face.templateWords({
-      doing: t("最近在做", { $ctx: "Profile card: what this person has been working on lately" }),
-      about: t("关于", { $note: "title of the second page in a new site" }),
+      doing: t("Working On", { $ctx: "Profile card: what this person has been working on lately" }),
+      about: t("About", { $note: "title of the second page in a new site" }),
     });
   }, [face.templateWords, t]);
 
