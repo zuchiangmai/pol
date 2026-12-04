@@ -259,3 +259,18 @@ test("a block's menu turns a paragraph into a heading, and the slash menu puts a
   await click(box, '.dr-menu [aria-label="分隔线"]');
   expect(box.querySelectorAll(".dr-blocks .dr-divider").length).toBe(2);
 });
+
+test("an editor that goes while a blur waits to settle takes its waits with it", async () => {
+  const box = await page("edit", {}, (b) => click(b, '[data-block="e1a"] .dr-plus'));
+  const waits = vi.spyOn(globalThis, "setTimeout");
+  const cleared = vi.spyOn(globalThis, "clearTimeout");
+  const text = box.querySelector(".dr-menu")?.closest("[data-block]")?.querySelector<HTMLElement>("[data-text]");
+  await act(async () => {
+    text?.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+  });
+  const pending = [120, 150].map((delay): unknown => waits.mock.results[waits.mock.calls.findIndex((call) => call[1] === delay)]?.value);
+  expect(pending.every((timer) => timer !== undefined)).toBe(true);
+  await unmount();
+  const gone = new Set<unknown>(cleared.mock.calls.map((call) => call[0]));
+  expect(pending.every((timer) => gone.has(timer))).toBe(true);
+});

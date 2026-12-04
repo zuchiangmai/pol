@@ -199,6 +199,7 @@ function TextBlock({
   const shown = useRef<readonly Run[] | null>(null);
   const composing = useRef(false);
   const handleRunsRef = useRef<(runs: Run[]) => void>(() => {});
+  const closing = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const kind = D.kindOf(b);
   const code = b.type === "codeBlock";
@@ -239,7 +240,10 @@ function TextBlock({
     if (!node) return undefined;
     mountInlineEditor(node, initialRuns.current, (nextRuns) => handleRunsRef.current(nextRuns));
     shown.current = initialRuns.current ?? [];
-    return () => unmountInlineEditor(node);
+    return () => {
+      unmountInlineEditor(node);
+      clearTimeout(closing.current);
+    };
   }, []);
 
   useLayoutEffect(() => {
@@ -505,7 +509,9 @@ function TextBlock({
           handleRunsRef.current(readRuns(el()));
         }}
         onBlur={() => {
-          if (menu) setTimeout(() => setMenu((m) => (m?.id === b.id ? null : m)), 150);
+          if (!menu) return;
+          clearTimeout(closing.current);
+          closing.current = setTimeout(() => setMenu((m) => (m?.id === b.id ? null : m)), 150);
         }}
       />
     </>
