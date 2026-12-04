@@ -136,6 +136,7 @@ async function inOrder(
 
 const str = (v: unknown): string => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
 const cleanUrl = (u: string): string => u.replace(/\/+$/, "");
+const X_ROTATION_KEPT_MS = 10 * 60_000;
 const pause = (ms: number): Promise<void> => (ms > 0 ? new Promise((r) => setTimeout(r, ms)) : Promise.resolve());
 
 function retryAfterFromHeaders(headers: Headers, now: number): number | undefined {
@@ -604,7 +605,21 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
   const xBasicAuth = (clientId: string, clientSecret: string): string =>
     `Basic ${Buffer.from(`${encodeURIComponent(clientId)}:${encodeURIComponent(clientSecret)}`).toString("base64")}`;
 
-  const refreshXToken = async (cred: SocialCred, saveCred?: SaveCredFn): Promise<SocialCred> => {
+  const rotations = new Map<string, { readonly next: Promise<SocialCred>; readonly at: number }>();
+  const refreshXToken = (cred: SocialCred, saveCred?: SaveCredFn): Promise<SocialCred> => {
+    const used = cred.refreshToken;
+    if (!used || !env.xClientId) return Promise.resolve(cred);
+    const now = env.now();
+    for (const [key, held] of rotations) if (now - held.at > X_ROTATION_KEPT_MS) rotations.delete(key);
+    const held = rotations.get(used);
+    if (held) return held.next;
+    const next = rotateXToken(cred, saveCred);
+    rotations.set(used, { next, at: now });
+    next.catch(() => rotations.delete(used));
+    return next;
+  };
+
+  const rotateXToken = async (cred: SocialCred, saveCred?: SaveCredFn): Promise<SocialCred> => {
     if (!cred.refreshToken || !env.xClientId) return cred;
     const headers: Record<string, string> = {
       "content-type": "application/x-www-form-urlencoded",
