@@ -10,11 +10,11 @@ import {
   ChevronRight,
   Ellipsis,
   LayoutDashboard,
+  MessageCircle,
   PersonStanding,
   QrCode,
   ScanLine,
   SmartphoneNfc,
-  Sparkles,
   Wifi,
 } from "lucide-react";
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
@@ -145,7 +145,6 @@ export function Banner({
 }) {
   const body = (
     <>
-      <span className="h-dot" aria-hidden="true" />
       <span className="h-banner-t">{children}</span>
     </>
   );
@@ -166,7 +165,7 @@ export function Banner({
 type At = "home" | "chat" | "more";
 const NAV: { id: At; path: string; icon: ReactNode }[] = [
   { id: "home", path: "health", icon: <LayoutDashboard /> },
-  { id: "chat", path: "health/chat", icon: <Sparkles /> },
+  { id: "chat", path: "health/chat", icon: <MessageCircle /> },
   { id: "more", path: "health/more", icon: <Ellipsis /> },
 ];
 const navLabel = (id: At) => (id === "home" ? t("Dashboard") : id === "chat" ? t("AI") : t("More"));
