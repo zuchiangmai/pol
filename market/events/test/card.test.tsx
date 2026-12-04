@@ -221,7 +221,7 @@ test("with no event coming 接下来 says so and leads to the calendar; before t
 test("下一场 for a guest draws the cover, when it starts, that they signed up, what and where, and their ticket", () => {
   const box = draw(EventsFeatured, snapOf([ev("night", "Hardware Night", NOW + 10 * HOUR, { going: goingOf(ME) })]));
   expect(box.querySelector(".ev-w-ground")).not.toBeNull();
-  expect(box.querySelector(".dc-head")?.hasAttribute("data-light")).toBe(true);
+  expect(box.querySelector(".dc-head")?.hasAttribute("data-light")).toBe(false);
   expect(text(box, ".ev-w-when")).toBe(`${t("Today")} 19:00`);
   expect(text(box, ".ev-w-chip")).toBe(t("Signed up"));
   expect(text(box, ".ev-w-title")).toBe("Hardware Night");

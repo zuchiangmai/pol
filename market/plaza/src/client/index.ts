@@ -56,11 +56,13 @@ export function apply(ctx: Context): void {
   const cardFace: PlazaCardFace = { hooks: { plaza: model.sources.plaza, now } };
   const moments: DeskWidget = {
     shape: "large",
+    shapes: ["wide"],
     page: "share",
     what: () => sentence("plaza", "Pinned events in the plaza and the photos of the day"),
   };
   const flash: DeskWidget = {
     shape: "wide",
+    shapes: ["row"],
     page: "events",
     what: () => sentence("plaza", "Photos and notes people shared at recent events"),
   };

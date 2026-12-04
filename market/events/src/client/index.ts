@@ -276,7 +276,12 @@ export function apply(ctx: Context): void {
     ),
   );
   const cardFace: EventsCardFace = { hooks: { events: model.sources.events, clock } };
-  const featured: DeskWidget = { shape: "large", page: "events", what: () => sentence("events", "Your next event and its ticket") };
+  const featured: DeskWidget = {
+    shape: "large",
+    shapes: ["medium"],
+    page: "events",
+    what: () => sentence("events", "Your next event and its ticket"),
+  };
   ctx.slots.inject("desk.widget", () =>
     ctx.slots.register(
       {
@@ -290,7 +295,12 @@ export function apply(ctx: Context): void {
       EventsFeatured,
     ),
   );
-  const next: DeskWidget = { shape: "large", page: "events", what: () => sentence("events", "What is on next across the city") };
+  const next: DeskWidget = {
+    shape: "large",
+    shapes: ["medium"],
+    page: "events",
+    what: () => sentence("events", "What is on next across the city"),
+  };
   ctx.slots.inject("desk.widget", () =>
     ctx.slots.register(
       {

@@ -120,6 +120,11 @@
     min-height: 0;
     overflow: hidden;
   }
+  @container (max-height: 220px) {
+    .dc:not([data-split]) .dc-lead ~ .dc-rows {
+      display: none;
+    }
+  }
   .dc-row {
     display: flex;
     flex-direction: column;

@@ -217,7 +217,7 @@ test("the home's pages as the person edited them go to their other devices with 
   const laptop = await withRoster(await r.another());
   const home = {
     pages: [
-      { id: "share", widgets: ["plaza/moments"] },
+      { id: "share", widgets: ["plaza/moments"], sizes: { "plaza/moments": "wide" } },
       { id: "mine", widgets: ["events/next"] },
     ],
   };

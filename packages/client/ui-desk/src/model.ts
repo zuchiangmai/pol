@@ -26,6 +26,8 @@ export type HomePageId = "events" | "share" | "city" | "admin";
 /** What a widget says of itself, beside its name (the registration's label) and its place among others (its order). */
 export interface DeskWidget {
   readonly shape: WidgetShape;
+  /** The other shapes the person may give it while they edit the home; without them it keeps its own. */
+  readonly shapes?: readonly WidgetShape[];
   /** What it shows, in a few words, said in the 添加小组件 sheet. */
   readonly what: () => string;
   /** The page it stands on until the person edits the home; without one it is only in the sheet. */

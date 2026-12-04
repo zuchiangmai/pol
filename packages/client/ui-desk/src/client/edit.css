@@ -22,6 +22,52 @@
 }
 #desk[data-editing] .card-place {
   position: relative;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+#desk .card-place[data-dragging] {
+  z-index: 3;
+  cursor: grabbing;
+}
+#desk[data-editing] .card-place[data-dragging] {
+  animation: none;
+}
+#desk .card-size {
+  position: absolute;
+  bottom: -8px;
+  inset-inline-end: -8px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ui-radius-full);
+  background: var(--ui-raised);
+  color: var(--ui-ink);
+  box-shadow:
+    var(--ui-shadow-1),
+    0 0 0 1px var(--ui-line);
+  cursor: nwse-resize;
+  touch-action: none;
+}
+#desk .card-size::after {
+  content: "";
+  position: absolute;
+  inset: -9px;
+}
+#desk .card-size span {
+  width: 8px;
+  height: 8px;
+  margin: 0 2px 2px 0;
+  border-inline-end: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  border-end-end-radius: 2px;
+}
+#desk .card-size:dir(rtl) {
+  cursor: nesw-resize;
 }
 #desk .card-remove {
   position: absolute;
@@ -51,11 +97,11 @@
   border-radius: 1px;
   background: currentColor;
 }
-#desk :is(.add-widget, .card-remove):focus-visible {
+#desk :is(.add-widget, .card-remove, .card-size):focus-visible {
   outline: 2px solid var(--ui-focus);
   outline-offset: 2px;
 }
-#desk :is(.add-page, .remove-page) {
+#desk .page > :is(.add-page, .remove-page) {
   grid-column: 1 / -1;
   justify-self: center;
   align-self: end;
@@ -79,6 +125,10 @@
 #desk[data-editing] .card-face {
   outline: 2px dashed color-mix(in srgb, var(--ui-ink) 16%, transparent);
   outline-offset: 5px;
+}
+#desk .card-place[data-dragging] .card-face {
+  outline-color: transparent;
+  box-shadow: 0 18px 40px color-mix(in srgb, var(--ui-ink) 22%, transparent);
 }
 @keyframes desk-jiggle {
   from {
@@ -124,7 +174,7 @@
   #desk[data-editing] :is(.card-place, .tile):nth-child(even) {
     animation-delay: -0.15s;
   }
-  #desk .card-remove {
+  #desk :is(.card-remove, .card-size) {
     animation: desk-pop 260ms var(--ui-ease-out) both;
   }
   #desk :is(.edit-bar, .done-btn, .add-widget) {

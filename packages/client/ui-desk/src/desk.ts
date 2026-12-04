@@ -147,12 +147,19 @@ function aboutOf(face: unknown): DeskWidget | undefined {
   if (face === null || typeof face !== "object" || !("widget" in face)) return undefined;
   const widget: unknown = face.widget;
   if (widget === null || typeof widget !== "object") return undefined;
-  const { shape, what, page } = widget as { shape?: unknown; what?: unknown; page?: unknown };
+  const { shape, shapes, what, page } = widget as { shape?: unknown; shapes?: unknown; what?: unknown; page?: unknown };
   const audience = "for" in widget ? audienceOf(widget.for) : [];
   if (!isShape(shape) || typeof what !== "function") return undefined;
   if (page !== undefined && !isPage(page)) return undefined;
+  if (shapes !== undefined && !(Array.isArray(shapes) && shapes.every(isShape))) return undefined;
   const said = (): string => String(what());
-  return { shape, what: said, ...(page ? { page } : {}), ...(audience.length > 0 ? { for: audience } : {}) };
+  return {
+    shape,
+    what: said,
+    ...(shapes && shapes.length > 0 ? { shapes } : {}),
+    ...(page ? { page } : {}),
+    ...(audience.length > 0 ? { for: audience } : {}),
+  };
 }
 
 /**

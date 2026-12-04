@@ -57,7 +57,11 @@ export function apply(ctx: Context): void {
 
   const face: DeskFace = {
     hooks: { looks, widgets: widgets.source, canLogin, turns, now, offers: offersOf(ctx, warn), home: homeOf(ctx) },
-    arrangeHome: (home) => moved(() => (ctx.get("apps") as AppsService | undefined)?.arrangeHome(home)),
+    arrangeHome: (home, animate = true) => {
+      const keep = (): void => (ctx.get("apps") as AppsService | undefined)?.arrangeHome(home);
+      if (animate) moved(keep);
+      else keep();
+    },
     words: {
       os: ctx.locale.bind("os") as Say,
       passport: ctx.locale.bind("passport") as Say,
@@ -122,11 +126,7 @@ export function apply(ctx: Context): void {
         ({ WideDeskPage, listTurns }) => {
           const page = ctx.slots.register(paged, WideDeskPage);
           const keys = listTurns(onDesk, turns);
-          const tick = (): void => now.set({ ...now.getSnapshot(), at: Date.now() });
-          tick();
-          const minute = setInterval(tick, 60_000);
           return () => {
-            clearInterval(minute);
             keys();
             page();
           };
