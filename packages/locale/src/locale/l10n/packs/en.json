@@ -136,10 +136,6 @@
   "1yqj4vgfrki": "Curate",
   "177ocrgt1bb": "Back",
   "1xcfg2iw2pq": "Review events and manage hosts and usual places.",
-  "020b67wbao6": "Choose approve or decline.",
-  "0l5ra1wwkw9": "Approving takes no reason.",
-  "0ylb0ey4lat": "Give a reason for declining.",
-  "2aizcxjiaod": "The reason is too long.",
   "1nweieqtx88": "Not sent yet",
   "1hjwnic4oc9": "Contact",
   "11mtjiozxqx": "Overall Experience",
@@ -357,8 +353,6 @@
   "02cmzea38uq": "Archive",
   "2f6mbr8fhjn": "Echo",
   "1mow5rkyw4w": "Podcast",
-  "1u8er8lxi9m": "{date}: this time is already taken ({time}).",
-  "1y3vi438x6k": "This time is already taken ({time}).",
   "01rvyfmk6e4": "Event Feedback",
   "1nweieqtx88": "Not sent yet",
   "11mtjiozxqx": "Overall Experience",
@@ -960,7 +954,6 @@
   "15yzcrif4s6": "Input exceeds the character limit.",
   "1nweieqtx88": "Not sent yet",
   "1xkn1e48029": "Conflicts with “{title}” ({time}).",
-  "16mqnq7fjak": "{date}: conflicts with “{title}” ({time}).",
   "1j74ggxxjny": "Enter a purpose.",
   "04efod1bfom": "Choose an end time after the start time.",
   "1vlj1g4a3s8": "The reservation details aren’t in the expected format.",
@@ -1481,10 +1474,6 @@
   "053cv2wa6a3": "Cancel",
   "1bsyw68rujf": "Time",
   "1n8gpvtn1qe": "Manage schedules, bookings and requests for public spaces and rooms",
-  "020b67wbao6": "Choose approve or decline.",
-  "0l5ra1wwkw9": "Approving takes no reason.",
-  "0ylb0ey4lat": "Give a reason for declining.",
-  "2aizcxjiaod": "The reason is too long.",
   "1nl7s5dnhhx": "Keepsake",
   "1tjux6llxhq": "Roles",
   "0x2r08v7285": "{n, plural, one {# person} other {# people}}",
@@ -1586,7 +1575,6 @@
   "1h7jwvpth5d": "Role Groups",
   "1nw67w4w9ra": "Issue city badges and compose reusable cohorts",
   "03eprowaien": "Role Groups",
-  "053cv2wa6a3": "Cancel",
-  "2a6elam8fnn": "Cohort"
+  "053cv2wa6a3": "Cancel"
  }
 }

@@ -1160,11 +1160,11 @@ export function findSpaceConflict(
     const dated = i > 0 && slot.day !== undefined && slot.day !== "";
     const message = options?.anonymous
       ? dated
-        ? t("{date} 该时段已被占用（{time}）", { date: slot.day ?? "", time: timeText })
-        : t("该时段已被占用（{time}）", { time: timeText })
+        ? t("{date}: this time is already taken ({time}).", { date: slot.day ?? "", time: timeText })
+        : t("This time is already taken ({time}).", { time: timeText })
       : dated
-        ? t("{date} 与《{title}》（{time}）时间冲突", { date: slot.day ?? "", title: hit.title, time: timeText })
-        : t("与《{title}》（{time}）时间冲突", { title: hit.title, time: timeText });
+        ? t("{date}: conflicts with “{title}” ({time}).", { date: slot.day ?? "", title: hit.title, time: timeText })
+        : t("Conflicts with “{title}” ({time}).", { title: hit.title, time: timeText });
     return {
       hold: hit,
       timeText,

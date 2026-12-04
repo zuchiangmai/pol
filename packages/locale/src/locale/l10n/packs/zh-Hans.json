@@ -3011,7 +3011,15 @@
   "04hasgwbx8k": "收起筛查表",
   "0412fulzeq0": "查看筛查表",
   "123xidhiow8": "复制失败",
-  "016ivvumif8": "仅协调者可连接 Social Layer"
+  "016ivvumif8": "仅协调者可连接 Social Layer",
+  "2ajm3cuyvc9": "{date} 该时段已被占用（{time}）",
+  "29om6khwzj2": "该时段已被占用（{time}）",
+  "10hi3gesru0": "{date} 与《{title}》（{time}）时间冲突",
+  "1gdv64jpyil": "与《{title}》（{time}）时间冲突",
+  "0r2oyfe9j0j": "请选择通过或驳回",
+  "0y9cp31wa3o": "通过时不填写理由",
+  "0e85tjvmi1b": "请填写驳回理由",
+  "0qaia1cgl9f": "理由太长了"
  },
  "pol-push": {
   "01586hzte0x": "AI",
@@ -5468,7 +5476,8 @@
   "0x7xk3wn5wz": "园地站点",
   "244sxheaffh": "园地草稿",
   "2ccbsjabeeb": "园地偏好",
-  "29whjlb5lab": "发布"
+  "29whjlb5lab": "发布",
+  "1baqvo4bde9": "人群"
  },
  "podcast": {
   "19uo088tkr3": "分类",

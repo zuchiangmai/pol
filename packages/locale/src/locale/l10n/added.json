@@ -819,22 +819,6 @@
       "en": "Review events and manage hosts and usual places."
     },
     {
-      "s": "请选择通过或驳回",
-      "en": "Choose approve or decline."
-    },
-    {
-      "s": "通过时不填写理由",
-      "en": "Approving takes no reason."
-    },
-    {
-      "s": "请填写驳回理由",
-      "en": "Give a reason for declining."
-    },
-    {
-      "s": "理由太长了",
-      "en": "The reason is too long."
-    },
-    {
       "s": "未发送",
       "en": "Not sent yet"
     },
@@ -1171,14 +1155,6 @@
     {
       "s": "播客",
       "en": "Podcast"
-    },
-    {
-      "s": "{date} 该时段已被占用（{time}）",
-      "en": "{date}: this time is already taken ({time})."
-    },
-    {
-      "s": "该时段已被占用（{time}）",
-      "en": "This time is already taken ({time})."
     },
     {
       "s": "活动反馈",
@@ -4918,10 +4894,6 @@
       "en": "Conflicts with “{title}” ({time})."
     },
     {
-      "s": "{date} 与《{title}》（{time}）时间冲突",
-      "en": "{date}: conflicts with “{title}” ({time})."
-    },
-    {
       "s": "请填写用途",
       "en": "Enter a purpose."
     },
@@ -5774,6 +5746,30 @@
     },
     {
       "s": "View screening form"
+    },
+    {
+      "s": "{date}: this time is already taken ({time})."
+    },
+    {
+      "s": "This time is already taken ({time})."
+    },
+    {
+      "s": "{date}: conflicts with “{title}” ({time})."
+    },
+    {
+      "s": "Conflicts with “{title}” ({time})."
+    },
+    {
+      "s": "Choose approve or decline."
+    },
+    {
+      "s": "Approving takes no reason."
+    },
+    {
+      "s": "Give a reason for declining."
+    },
+    {
+      "s": "The reason is too long."
     }
   ],
   "echo": [
@@ -11585,22 +11581,6 @@
       "en": "Time"
     },
     {
-      "s": "请选择通过或驳回",
-      "en": "Choose approve or decline."
-    },
-    {
-      "s": "通过时不填写理由",
-      "en": "Approving takes no reason."
-    },
-    {
-      "s": "请填写驳回理由",
-      "en": "Give a reason for declining."
-    },
-    {
-      "s": "理由太长了",
-      "en": "The reason is too long."
-    },
-    {
       "s": "纪念章",
       "en": "Keepsake"
     },
@@ -16133,6 +16113,9 @@
     },
     {
       "s": "Post"
+    },
+    {
+      "s": "Cohort"
     }
   ],
   "pol-perm": [
@@ -16195,10 +16178,6 @@
     {
       "s": "取消",
       "en": "Cancel"
-    },
-    {
-      "s": "人群",
-      "en": "Cohort"
     },
     {
       "s": "All members"
