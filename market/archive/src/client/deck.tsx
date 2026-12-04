@@ -179,7 +179,7 @@ export function DeckRead({
   readonly w: Archive;
   readonly title?: string;
   readonly face: Pick<ArchiveFace, "openDeck" | "saveFlips" | "translateTake" | "at"> &
-    Partial<Pick<ArchiveFace, "design" | "saveText" | "saveRecording" | "online">>;
+    Partial<Pick<ArchiveFace, "design" | "saveText" | "saveRecording" | "online" | "missing">>;
   readonly toast: ArchiveProps["toast"];
   readonly useFile: ArchiveProps["useFile"];
   readonly Slide: (props: { readonly d: Deck | null; readonly i: number; readonly label: string; readonly t: T }) => ReactNode;
@@ -188,16 +188,22 @@ export function DeckRead({
   const f = b.files?.[0];
   const tp = b.take ? w.tapes.get(b.take) : undefined;
   const [d, setD] = useState<Deck | null>(null);
-  const [bad, setBad] = useState(false);
+  const [fail, setFail] = useState<"" | "absent" | "bad">("");
+  const [tries, setTries] = useState(0);
   const fileId = f?.file ?? "";
+  const fileType = f?.type || "application/octet-stream";
+  const href = useFile(fileId, fileType);
   const blockRef = useRef(b);
   blockRef.current = b;
+  const failRef = useRef(fail);
+  failRef.current = fail;
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new try opens the deck again once its file reaches this device
   useEffect(() => {
     let off = false;
     let opened: Deck | null = null;
     setD(null);
-    setBad(false);
+    setFail("");
     if (fileId) {
       face.openDeck(blockRef.current).then(
         (dd) => {
@@ -209,7 +215,15 @@ export function DeckRead({
           setD(dd);
         },
         () => {
-          if (!off) setBad(true);
+          if (off) return;
+          (face.missing ? face.missing(fileId, fileType) : Promise.resolve(false)).then(
+            (absent) => {
+              if (!off) setFail(absent ? "absent" : "bad");
+            },
+            () => {
+              if (!off) setFail("absent");
+            },
+          );
         },
       );
     }
@@ -217,7 +231,11 @@ export function DeckRead({
       off = true;
       opened?.close();
     };
-  }, [fileId, face]);
+  }, [fileId, fileType, face, tries]);
+
+  useEffect(() => {
+    if (href && failRef.current === "absent") setTries((n) => n + 1);
+  }, [href]);
 
   const audio = useRef<HTMLAudioElement | null>(null);
   const after = useRef<{ at: number; play: boolean } | null>(null);
@@ -405,7 +423,6 @@ export function DeckRead({
   };
 
   const deckTitle = title || b.title || "slides";
-  const href = useFile(f?.file ?? "", f?.type || "application/octet-stream");
   const canEditFlips = !!b.may.flip && !!face.saveFlips && !!tp && tp.segs.length > 0;
   const canArticle = !!tp && tp.segs.length > 0 && secs.length > 0;
   const canAi = w.ai !== "" && !!face.design;
@@ -658,7 +675,13 @@ export function DeckRead({
         </div>
       ) : null}
 
-      {bad ? <p className="ar-fill-why">{t("Can’t preview this file.")}</p> : null}
+      {fail ? (
+        <p className="ar-fill-why" role="status">
+          {fail === "absent"
+            ? t("This file hasn’t reached this device yet. It opens here once it arrives.")
+            : t("Can’t preview this file.")}
+        </p>
+      ) : null}
 
       {mode === "article" && article ? (
         <div className="ar-art">
@@ -671,7 +694,7 @@ export function DeckRead({
                 <div className="ar-dk-rest-grid">
                   {article.collapsed.map((pg) => (
                     <div key={pg} className="ar-dk-rest-card">
-                      <Slide d={d} i={pg - 1} label={pageName(pg, t)} t={t} />
+                      {fail ? null : <Slide d={d} i={pg - 1} label={pageName(pg, t)} t={t} />}
                       <span>{pageName(pg, t)}</span>
                     </div>
                   ))}
@@ -688,7 +711,7 @@ export function DeckRead({
           {article.sections.map((sec) => (
             <article key={`${sec.slide}-${sec.t}-${sec.title}`} className="ar-art-sec">
               {sec.title ? <h3 className="ar-art-h">{sec.title}</h3> : null}
-              {sec.slide > 0 ? (
+              {sec.slide > 0 && !fail ? (
                 <button
                   type="button"
                   className="ar-dk-slide-btn ar-art-slide"
@@ -726,14 +749,16 @@ export function DeckRead({
                 <div className="ar-dk-left">
                   <div className="ar-dk-sticky">
                     {sec.n > 0 ? (
-                      <button
-                        type="button"
-                        className="ar-dk-slide-btn"
-                        aria-label={t("Play from {page}", { page: pageName(sec.n, t) })}
-                        onClick={() => seek(sec.t0)}
-                      >
-                        <Slide d={d} i={sec.n - 1} label={pageName(sec.n, t)} t={t} />
-                      </button>
+                      fail ? null : (
+                        <button
+                          type="button"
+                          className="ar-dk-slide-btn"
+                          aria-label={t("Play from {page}", { page: pageName(sec.n, t) })}
+                          onClick={() => seek(sec.t0)}
+                        >
+                          <Slide d={d} i={sec.n - 1} label={pageName(sec.n, t)} t={t} />
+                        </button>
+                      )
                     ) : (
                       <div className="ar-dk-noslide">{t("No slide")}</div>
                     )}
@@ -784,7 +809,7 @@ export function DeckRead({
             );
           })}
         </div>
-      ) : (
+      ) : fail ? null : (
         <div className="ar-fread">
           {Array.from({ length: pages }, (_, i) => i + 1).map((pageNum) => (
             <Slide key={`page-${pageNum}`} d={d} i={pageNum - 1} label={pageName(pageNum, t)} t={t} />
@@ -792,7 +817,7 @@ export function DeckRead({
         </div>
       )}
 
-      {mode === "sync" && missing.length > 0 && secs.length > 0 ? (
+      {mode === "sync" && !fail && missing.length > 0 && secs.length > 0 ? (
         <details className="ar-dk-rest">
           <summary>
             {t("{n, plural, one {# remaining slide} other {# remaining slides}} (not shown during talk)", {
