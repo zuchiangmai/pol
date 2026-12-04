@@ -25,32 +25,32 @@ export function SocialPage({ desk }: { readonly desk: Desk }): ReactNode {
   return (
     <>
       <Head
-        title={t("社交账号", {
+        title={t("Social Accounts", {
           $ctx: "Embassy section: which entity the city's social accounts belong to and who may post as that entity",
         })}
-        sub={t("这里管两件事：给主体绑定账号，决定谁能以它发布。")}
+        sub={t("Two things here: bind accounts to entities, and decide who can post as each.")}
       >
         {closed ? null : (
           <>
             <button type="button" className="em-b ghost" data-social-add="" onClick={() => open({ kind: "socialConnect" })}>
               <Ico name="plus" size={18} />
-              {t("绑定账号")}
+              {t("Connect Account")}
             </button>
             <button type="button" className="em-b primary" data-entity-new="" onClick={() => open({ kind: "socialEntity" })}>
               <Ico name="plus" size={18} />
-              {t("新主体", { $ctx: "Button: create a new publishing entity, such as a project or brand" })}
+              {t("New entity", { $ctx: "Button: create a new publishing entity, such as a project or brand" })}
             </button>
           </>
         )}
       </Head>
       <div className="em-stack">
-        <Card title={t("绑定的账号")}>
+        <Card title={t("Bound accounts")}>
           {entities.length > 0 || loose.length > 0 ? (
             <div className="em-matrix-wrap">
               <table className="em-matrix" data-social-matrix="">
                 <thead>
                   <tr>
-                    <th scope="col">{t("主体", { $ctx: "Table header: publishing entity, such as a project or brand" })}</th>
+                    <th scope="col">{t("Entity", { $ctx: "Table header: publishing entity, such as a project or brand" })}</th>
                     {SOCIAL_ORDER.map((p) => (
                       <th key={p} scope="col">
                         {SOCIAL_NAMES[p]}
@@ -58,7 +58,7 @@ export function SocialPage({ desk }: { readonly desk: Desk }): ReactNode {
                     ))}
                     {closed ? null : (
                       <th scope="col">
-                        <span className="em-vh">{t("操作")}</span>
+                        <span className="em-vh">{t("Actions")}</span>
                       </th>
                     )}
                   </tr>
@@ -82,10 +82,10 @@ export function SocialPage({ desk }: { readonly desk: Desk }): ReactNode {
                               <AccountCell t={t} account={account} closed={closed} open={() => open({ kind: "socialAccount", account })} />
                             ) : ref ? (
                               <span className="em-matrix-none">
-                                {t("已不在本城", { $ctx: "The entity remembers an account that this city has unbound" })}
+                                {t("No longer bound", { $ctx: "The entity remembers an account that this city has unbound" })}
                               </span>
                             ) : (
-                              <span className="em-matrix-none" role="img" aria-label={t("未绑定")}>
+                              <span className="em-matrix-none" role="img" aria-label={t("Not bound")}>
                                 —
                               </span>
                             )}
@@ -100,7 +100,7 @@ export function SocialPage({ desk }: { readonly desk: Desk }): ReactNode {
                             data-entity-edit={e.key}
                             onClick={() => open({ kind: "socialEntity", key: e.key })}
                           >
-                            {t("改名称和账号")}
+                            {t("Edit name and accounts")}
                           </button>
                         </td>
                       )}
@@ -109,7 +109,7 @@ export function SocialPage({ desk }: { readonly desk: Desk }): ReactNode {
                   {loose.length > 0 ? (
                     <tr data-entity="">
                       <th scope="row">
-                        <span className="em-matrix-name em-matrix-loose">{t("未归入主体")}</span>
+                        <span className="em-matrix-name em-matrix-loose">{t("Not in an entity")}</span>
                       </th>
                       {SOCIAL_ORDER.map((p) => (
                         <td key={p}>
@@ -133,13 +133,15 @@ export function SocialPage({ desk }: { readonly desk: Desk }): ReactNode {
               </table>
             </div>
           ) : (
-            <p className="em-quiet">{t("还没有绑定账号。先绑定城的账号，再新建主体，把账号归到主体下。")}</p>
+            <p className="em-quiet">
+              {t("No accounts bound yet. Bind the city's accounts first, then create an entity and put the accounts in it.")}
+            </p>
           )}
         </Card>
         {entities.length > 0 ? (
           <section aria-labelledby="em-who-posts">
             <h3 id="em-who-posts" className="em-sec-h">
-              {t("谁能发布", { $ctx: "Embassy social accounts section: who can post as each entity" })}
+              {t("Who can post", { $ctx: "Embassy social accounts section: who can post as each entity" })}
             </h3>
             <div className="em-entity-grants">
               {entities.map((e) => (
@@ -168,7 +170,7 @@ function AccountCell({
   const body = (
     <>
       <span className="em-matrix-handle">{label}</span>
-      {account.broken ? <span className="em-tag seal">{t("需重连")}</span> : null}
+      {account.broken ? <span className="em-tag seal">{t("Reconnect needed")}</span> : null}
     </>
   );
   return closed ? (
@@ -203,7 +205,7 @@ function EntityAccessCard({ desk, entity }: { readonly desk: Desk; readonly enti
             {rows.map(({ ref, account }) => {
               const grant = grants.find((g) => g.platform === ref.platform && g.account === ref.account);
               const sharedTo = grant
-                ? [...(grant.roles.includes("curator") ? [t("策展人")] : []), ...grant.members.map((d) => names.of(d))]
+                ? [...(grant.roles.includes("curator") ? [t("Curator")] : []), ...grant.members.map((d) => names.of(d))]
                 : [];
               const id = `${ref.platform}:${ref.account}`;
               return (
@@ -213,10 +215,10 @@ function EntityAccessCard({ desk, entity }: { readonly desk: Desk; readonly enti
                       {`${SOCIAL_NAMES[ref.platform]} · `}
                       {account
                         ? `@${account.handle || account.name}`
-                        : t("已不在本城", { $ctx: "The entity remembers an account that this city has unbound" })}
+                        : t("No longer bound", { $ctx: "The entity remembers an account that this city has unbound" })}
                     </b>
                     <span className="m em-key-facts">
-                      {sharedTo.length ? t("协调者及 {who} 可发帖", { who: fmt.list(sharedTo) }) : t("仅协调者可发帖")}
+                      {sharedTo.length ? t("Coordinators and {who} can publish", { who: fmt.list(sharedTo) }) : t("Coordinators only")}
                       {grant ? (
                         <>
                           {" "}
@@ -227,7 +229,7 @@ function EntityAccessCard({ desk, entity }: { readonly desk: Desk; readonly enti
                   </span>
                   {closed || !account ? null : (
                     <button type="button" className="em-b sm" data-social-grant={id} onClick={() => open({ kind: "socialGrant", account })}>
-                      {t("改权限")}
+                      {t("Edit permissions")}
                     </button>
                   )}
                 </li>
@@ -235,7 +237,7 @@ function EntityAccessCard({ desk, entity }: { readonly desk: Desk; readonly enti
             })}
           </ul>
         ) : (
-          <p className="em-quiet">{t("先给这个主体绑定账号，再决定谁能以它发布。")}</p>
+          <p className="em-quiet">{t("Bind accounts to this entity first, then decide who can post as it.")}</p>
         )}
       </Card>
     </div>

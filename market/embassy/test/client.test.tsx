@@ -38,7 +38,7 @@ function modelOf() {
     revoke: done,
     admit: async (join) => void asked.push(`admit ${join.by}`),
     appoint: async () => {
-      throw new Error("仅协调者可修改城的资料");
+      throw new Error("Only coordinators can change the city profile.");
     },
     vote: done,
     resign: done,

@@ -29,7 +29,7 @@ export function packSquare(encode: (side: number) => string, bytes: number): str
 /** A picture file made the city's logo: a square PNG, as a data: URL. */
 export async function squareLogo(
   file: Blob,
-  { bytes = LOGO_BYTES, bad = "无法读取图片" }: { bytes?: number; bad?: string } = {},
+  { bytes = LOGO_BYTES, bad = "Couldn’t read this image." }: { bytes?: number; bad?: string } = {},
 ): Promise<string> {
   const url = URL.createObjectURL(file);
   try {

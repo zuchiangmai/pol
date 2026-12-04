@@ -214,7 +214,7 @@ test("exportCroppedImage supports OffscreenCanvas, HTMLCanvasElement fallback, W
     }
   }
   Object.defineProperty(globalThis, "OffscreenCanvas", { value: HugeOffscreenCanvas, configurable: true, writable: true });
-  await expect(exportCroppedImage(img, state)).rejects.toThrow("单张配图不能超过 5 MB");
+  await expect(exportCroppedImage(img, state)).rejects.toThrow("Each image must be 5 MB or smaller.");
 
   Object.defineProperty(globalThis, "OffscreenCanvas", { value: origOffscreen, configurable: true, writable: true });
 });

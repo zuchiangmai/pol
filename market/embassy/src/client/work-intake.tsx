@@ -11,9 +11,9 @@ import { showInvite, terms } from "./sheets.tsx";
 const SEP = " · ";
 
 const SOURCES = (t: T): readonly (readonly [string, string])[] => [
-  ["", t("全部")],
-  ["join", t("申请", { $ctx: "Source of joining: applied on their own" })],
-  ["link", t("邀请链接", { $ctx: "Title: list of invite links sent out" })],
+  ["", t("All")],
+  ["join", t("Application", { $ctx: "Source of joining: applied on their own" })],
+  ["link", t("Invite Links", { $ctx: "Title: list of invite links sent out" })],
 ];
 
 function Admission({ desk }: { readonly desk: Desk }): ReactNode {
@@ -21,14 +21,16 @@ function Admission({ desk }: { readonly desk: Desk }): ReactNode {
   if (!c.admit) return null;
   const open = c.admit === "open";
   const pick = (mode: "open" | "manual") => run(() => props.setAdmit(mode));
-  const said = <p className="em-quiet">{open ? t("申请加入的人马上成为居民。") : t("申请由协调者逐个审核。")}</p>;
+  const said = (
+    <p className="em-quiet">{open ? t("People who apply become residents right away.") : t("A coordinator reviews each application.")}</p>
+  );
   if (closed) return <div className="em-admit">{said}</div>;
   return (
     <div className="em-admit">
       <div
         className="em-chips"
         role="radiogroup"
-        aria-label={t("入城方式", {
+        aria-label={t("How people join", {
           $ctx: "Joining setting: applicants become residents directly, or wait for coordinators to review each one",
         })}
       >
@@ -40,7 +42,7 @@ function Admission({ desk }: { readonly desk: Desk }): ReactNode {
           aria-checked={!open}
           onClick={open ? pick("manual") : undefined}
         >
-          {t("逐个审核", { $ctx: "Joining method: coordinators review applications one by one" })}
+          {t("Review Each Request", { $ctx: "Joining method: coordinators review applications one by one" })}
         </button>
         {/* biome-ignore lint/a11y/useSemanticElements: one of two chips, as 入城's other filters are drawn */}
         <button
@@ -50,7 +52,7 @@ function Admission({ desk }: { readonly desk: Desk }): ReactNode {
           aria-checked={open}
           onClick={open ? undefined : pick("open")}
         >
-          {t("直接入城", { $ctx: "Joining method: applicants become residents immediately" })}
+          {t("Join Right Away", { $ctx: "Joining method: applicants become residents immediately" })}
         </button>
       </div>
       {said}
@@ -58,7 +60,7 @@ function Admission({ desk }: { readonly desk: Desk }): ReactNode {
   );
 }
 
-const gateWord = (t: T): string => t("入城", { $ctx: "Console section: applications, pending visas, invitation links" });
+const gateWord = (t: T): string => t("Joining", { $ctx: "Console section: applications, pending visas, invitation links" });
 
 export function Pipeline({ desk }: { readonly desk: Desk }): ReactNode {
   const { c, t, names, base, run, open, props, closed } = desk;
@@ -82,7 +84,7 @@ export function Pipeline({ desk }: { readonly desk: Desk }): ReactNode {
       </Head>
       <Admission desk={desk} />
       <div className="em-tools">
-        <span className="em-label">{t("来源")}</span>
+        <span className="em-label">{t("Source")}</span>
         <div className="em-chips">
           {SOURCES(t).map(([k, label]) => (
             <button
@@ -106,7 +108,7 @@ export function Pipeline({ desk }: { readonly desk: Desk }): ReactNode {
             <span className="grow" />
             {flow.review.length && !closed ? (
               <a className="em-b sm" href={`${base}/review`}>
-                {t("逐个审核", { $ctx: "Button: go review join applications one by one" })}
+                {t("Review One by One", { $ctx: "Button: go review join applications one by one" })}
               </a>
             ) : null}
           </h2>
@@ -126,7 +128,7 @@ export function Pipeline({ desk }: { readonly desk: Desk }): ReactNode {
                   <Face id={x.who} size={32} />
                   <span className="grow">
                     <b>{names.of(x.who)}</b>
-                    <span className="m">{t("{date} 申请", { date: when(x.at) })}</span>
+                    <span className="m">{t("Applied {date}", { date: when(x.at) })}</span>
                   </span>
                 </span>
                 {x.j.note ? <p className="em-why">{x.j.note}</p> : null}
@@ -134,12 +136,12 @@ export function Pipeline({ desk }: { readonly desk: Desk }): ReactNode {
               </a>
             ))
           ) : (
-            <p className="em-quiet">{t("暂无新申请")}</p>
+            <p className="em-quiet">{t("No new applications")}</p>
           )}
         </section>
         <section className="em-lane">
           <h2>
-            {t("待领取", { $ctx: "Joining pipeline stage: pending visas and usable invite links that have not been claimed" })}
+            {t("To be claimed", { $ctx: "Joining pipeline stage: pending visas and usable invite links that have not been claimed" })}
             {claim.length ? <i>{claim.length}</i> : null}
           </h2>
           {claim.length ? (
@@ -150,9 +152,9 @@ export function Pipeline({ desk }: { readonly desk: Desk }): ReactNode {
                     <Ico name="link" size={18} />
                   </span>
                   <span className="grow">
-                    <b>{t("邀请链接", { $ctx: "Title: list of invite links sent out" })}</b>
+                    <b>{t("Invite Links", { $ctx: "Title: list of invite links sent out" })}</b>
                     <span className="m">
-                      {t("{who} 开设", { who: names.of(x.inv.by) })}
+                      {t("Created by {who}", { who: names.of(x.inv.by) })}
                       {SEP}
                       {when(x.inv.at)} <Unsent pending={x.inv.pending} />
                     </span>
@@ -160,34 +162,34 @@ export function Pipeline({ desk }: { readonly desk: Desk }): ReactNode {
                 </span>
                 {inviterOnly(x.inv.by) ? (
                   <span className="em-k-tags">
-                    <span className="em-tag on">{t("邀请人")}</span>
+                    <span className="em-tag on">{t("Inviter")}</span>
                   </span>
                 ) : null}
                 <span className="em-k-acts">
                   <button type="button" className="em-b sm" onClick={run(() => showInvite({ ...desk, props }, x.inv))}>
-                    {t("链接", { $ctx: "Button: view this invitation's link again" })}
+                    {t("Link", { $ctx: "Button: view this invitation's link again" })}
                   </button>
                   {closed ? null : (
                     <button type="button" className="em-b sm ghost" onClick={run(() => props.revoke(x.inv))}>
-                      {t("撤回", { $ctx: "Button: withdraw this invitation" })}
+                      {t("Revoke", { $ctx: "Button: withdraw this invitation" })}
                     </button>
                   )}
                 </span>
               </div>
             ))
           ) : (
-            <p className="em-quiet">{t("暂无待领取的邀请")}</p>
+            <p className="em-quiet">{t("No invitations waiting to be claimed")}</p>
           )}
           {ended ? (
             <a className="em-fold" href={`${base}/invites`}>
-              {t("全部邀请 · 已结束 {n} 个", { n: ended })}
+              {t("All invitations · {n} ended", { n: ended })}
               <Ico name="right" size={16} />
             </a>
           ) : null}
         </section>
         <section className="em-lane">
           <h2>
-            {t("落脚", { $ctx: "Joining pipeline stage: new residents within 30 days of joining" })}
+            {t("Settling in", { $ctx: "Joining pipeline stage: new residents within 30 days of joining" })}
             {flow.settle.length ? <i>{flow.settle.length}</i> : null}
           </h2>
           {flow.settle.length ? (
@@ -203,11 +205,11 @@ export function Pipeline({ desk }: { readonly desk: Desk }): ReactNode {
               </a>
             ))
           ) : (
-            <p className="em-quiet">{t("暂无新居民")}</p>
+            <p className="em-quiet">{t("No new residents")}</p>
           )}
           {flow.settle.length > 12 ? (
             <a className="em-fold" href={`${base}/people`}>
-              {t("全部居民")}
+              {t("All Residents")}
               <Ico name="right" size={16} />
             </a>
           ) : null}
@@ -217,7 +219,7 @@ export function Pipeline({ desk }: { readonly desk: Desk }): ReactNode {
   );
 }
 
-const REASONS = (t: T): string[] => [t("资料不足"), t("与本城方向不符"), t("名额已满")];
+const REASONS = (t: T): string[] => [t("Not enough information"), t("Not a fit for this city"), t("No places left")];
 
 export function Review({ desk, item }: { readonly desk: Desk; readonly item: string }): ReactNode {
   const { c, t, names, base, run, open, props, sheet, closed } = desk;
@@ -265,12 +267,12 @@ export function Review({ desk, item }: { readonly desk: Desk; readonly item: str
   };
   const { keys } = props;
   useEffect(() => keys((e) => heard.current(e)), [keys]);
-  if (!j) return <p className="em-empty">{t("暂无新申请")}</p>;
+  if (!j) return <p className="em-empty">{t("No new applications")}</p>;
   const handle = names.handle?.(j.by);
   return (
     <div className="em-review">
       <header className="em-rhead">
-        <b>{t("逐个审核", { $ctx: "Title: review one join application at a time" })}</b>
+        <b>{t("Review One by One", { $ctx: "Title: review one join application at a time" })}</b>
         <span className="em-sub">
           {t("{i} / {n}", { i: idx + 1, n: list.length, $ctx: "Case-by-case review: which request of how many" })}
         </span>
@@ -290,35 +292,35 @@ export function Review({ desk, item }: { readonly desk: Desk; readonly item: str
             </span>
           </div>
           {j.note ? <p className="em-why">{j.note}</p> : null}
-          <p className="em-quiet">{t("{date} 申请", { date: when(j.at) })}</p>
+          <p className="em-quiet">{t("Applied {date}", { date: when(j.at) })}</p>
           {handle ? (
             <a className="em-more" href={`/@${handle}`}>
               <Ico name="globe" size={17} />
-              {t("查看花园")}
+              {t("View Garden")}
             </a>
           ) : null}
         </section>
         <aside className="em-card em-rside">
-          <h3>{t("依据", { $ctx: "Case-by-case review, right column: the items to look at when deciding on admission" })}</h3>
-          <p className="em-quiet">{t("暂无认识此人的居民")}</p>
+          <h3>{t("Context", { $ctx: "Case-by-case review, right column: the items to look at when deciding on admission" })}</h3>
+          <p className="em-quiet">{t("No residents know this person")}</p>
         </aside>
       </div>
       <footer className="em-rfoot">
         {closed ? (
-          <p className="em-quiet em-closed">{t("这座城已关闭，不能再更改。")}</p>
+          <p className="em-quiet em-closed">{t("This city has closed. Nothing here can be changed.")}</p>
         ) : (
           <>
             <button type="button" className="em-b primary big" onClick={admit}>
               <Ico name="check" size={18} />
-              {t("准入", { $ctx: "Button: admit this person" })}
+              {t("Admit", { $ctx: "Button: admit this person" })}
               <kbd>A</kbd>
             </button>
             <button type="button" className="em-b ghost big" onClick={decline}>
-              {t("拒绝", { $ctx: "Button: do not let this person in" })}
+              {t("Decline", { $ctx: "Button: do not let this person in" })}
               <kbd>R</kbd>
             </button>
             <button type="button" className="em-b ghost big" onClick={() => open({ kind: "pick", for: "rekey", join: j })}>
-              {t("更换身份", {
+              {t("Change Identity", {
                 $ctx: "Button: the applicant is a resident of this city who lost their old identity; move them to this new identity",
               })}
             </button>
@@ -327,11 +329,11 @@ export function Review({ desk, item }: { readonly desk: Desk; readonly item: str
         <span className="grow" />
         {list.length > 1 ? (
           <button type="button" className="em-b ghost big" onClick={() => go(next)}>
-            {t("跳过", { $ctx: "Button: set this request aside and look at the next one" })}
+            {t("Skip", { $ctx: "Button: set this request aside and look at the next one" })}
             <kbd>J</kbd>
           </button>
         ) : null}
-        {closed ? null : <span className="em-to">{t("发送至本城 · 公开")}</span>}
+        {closed ? null : <span className="em-to">{t("Sent to this city · public")}</span>}
       </footer>
     </div>
   );
@@ -342,7 +344,7 @@ export function Invites({ desk }: { readonly desk: Desk }): ReactNode {
   const links = c.invites;
   return (
     <>
-      <Head title={t("全部邀请")}>{closed ? null : <InviteButton t={t} onClick={() => open({ kind: "invite" })} />}</Head>
+      <Head title={t("All Invitations")}>{closed ? null : <InviteButton t={t} onClick={() => open({ kind: "invite" })} />}</Head>
       <Links desk={desk} links={links} />
     </>
   );
@@ -360,7 +362,7 @@ function Links({ desk, links }: { readonly desk: Desk; readonly links: readonly 
           <Ico name="link" size={19} />
         </span>
         <span className="grow">
-          <b>{t("{date} · {who} 创建", { date: when(inv.at), who: names.of(inv.by) })}</b>
+          <b>{t("{date} · created by {who}", { date: when(inv.at), who: names.of(inv.by) })}</b>
           <span className="m">
             {terms(t, inv)} <Unsent pending={inv.pending} />
           </span>
@@ -373,12 +375,12 @@ function Links({ desk, links }: { readonly desk: Desk; readonly links: readonly 
         </span>
         {inv.revoked ? null : (
           <button type="button" className="em-b sm" onClick={run(() => showInvite(desk, inv))}>
-            {t("链接", { $ctx: "Button: view this invitation's link again" })}
+            {t("Link", { $ctx: "Button: view this invitation's link again" })}
           </button>
         )}
         {on && !closed ? (
           <button type="button" className="em-b sm ghost" onClick={run(() => props.revoke(inv))}>
-            {t("撤回", { $ctx: "Button: withdraw this invitation" })}
+            {t("Revoke", { $ctx: "Button: withdraw this invitation" })}
           </button>
         ) : null}
       </li>
@@ -391,11 +393,11 @@ function Links({ desk, links }: { readonly desk: Desk; readonly links: readonly 
           <ul className="em-rows em-pad">{live.map(row)}</ul>
         </div>
       ) : (
-        <p className="em-empty">{t("暂无有效的邀请链接")}</p>
+        <p className="em-empty">{t("No active invite links")}</p>
       )}
       {done.length ? (
         <>
-          <h3 className="em-sec-h">{t("已使用或撤回 {n} 个", { n: done.length })}</h3>
+          <h3 className="em-sec-h">{t("{n} used or revoked", { n: done.length })}</h3>
           <div className="em-card em-flush">
             <ul className="em-rows em-pad">{done.map(row)}</ul>
           </div>

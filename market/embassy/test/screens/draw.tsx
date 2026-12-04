@@ -1,5 +1,5 @@
 import { cell } from "@pol/app-kit";
-import { domain } from "@pol/locale/words";
+import { appWords } from "@pol/locale/words";
 import { lens } from "@pol/qr";
 import { hookOf, standardKit } from "@pol/ui/testing";
 import { act } from "react";
@@ -174,7 +174,7 @@ export async function draw({
     useStore: hookOf(store),
     actions: store.actions,
     ...side,
-    t: domain("embassy"),
+    t: appWords("embassy"),
     ...over,
   } as EmbassyProps;
   const box = document.createElement("div");

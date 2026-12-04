@@ -452,8 +452,8 @@ test("stages local image bytes to host before X publish and schedule, attaches B
   const overDraft = model.sources.studio.getSnapshot().drafts.find((d) => d.id === overId);
   if (!overDraft) throw new Error("missing overDraft");
   await model.saveDraft({ ...overDraft, xNumbered: true });
-  await expect(model.publishDraft({ draftId: overId })).rejects.toThrow("超出 X 字数上限");
-  await expect(model.scheduleDraft({ draftId: overId, runAt: NOW + 60_000 })).rejects.toThrow("超出 X 字数上限");
+  await expect(model.publishDraft({ draftId: overId })).rejects.toThrow("over X’s character limit");
+  await expect(model.scheduleDraft({ draftId: overId, runAt: NOW + 60_000 })).rejects.toThrow("over X’s character limit");
   expect(publishedCalls).toHaveLength(0);
   expect(scheduledCalls).toHaveLength(0);
 

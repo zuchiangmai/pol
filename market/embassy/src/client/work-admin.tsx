@@ -11,19 +11,19 @@ export function Grants({ desk }: { readonly desk: Desk }): ReactNode {
   const { c, t, names, base, run, open, props, closed } = desk;
   const g = useMemo(() => grants(c), [c]);
   const since = (x: { readonly by: string; readonly at: number }): string =>
-    x.by ? t("{who} 任命 · {date}起", { who: names.of(x.by), date: when(x.at) }) : t("{date}起", { date: when(x.at) });
+    x.by ? t("Appointed by {who} · since {date}", { who: names.of(x.by), date: when(x.at) }) : t("Since {date}", { date: when(x.at) });
   const dismiss = (who: string, kind: "curator" | "inviter") => run(() => props.appoint(who, kind, false));
   const off = (): string =>
-    t("卸任", { $ctx: "Button: on a curator or inviter row, step this person down; a single coordinator can decide" });
+    t("Step Down", { $ctx: "Button: on a curator or inviter row, step this person down; a single coordinator can decide" });
   return (
     <>
       <Head
-        title={t("授权", { $ctx: "Console section: appointing and stepping down inviters and curators" })}
-        sub={<span className="em-tag on">{t("一位协调者即可")}</span>}
+        title={t("Appointments", { $ctx: "Console section: appointing and stepping down inviters and curators" })}
+        sub={<span className="em-tag on">{t("One coordinator decides")}</span>}
       >
         <a className="em-more" href={`${base}/coords`}>
           <Ico name="shield" size={16} />
-          {t("协调者的任免在议事")}
+          {t("Coordinators are appointed in the Council.")}
         </a>
       </Head>
       <div className="em-grants">
@@ -31,10 +31,10 @@ export function Grants({ desk }: { readonly desk: Desk }): ReactNode {
           className="em-grant"
           title={
             <>
-              {t("邀请人")}
+              {t("Inviter")}
               <span className="em-caps">
-                <i>{t("开设邀请链接")}</i>
-                <i>{t("撤回自己开的")}</i>
+                <i>{t("Create invite links")}</i>
+                <i>{t("Revoke their own")}</i>
               </span>
             </>
           }
@@ -42,7 +42,7 @@ export function Grants({ desk }: { readonly desk: Desk }): ReactNode {
             closed ? null : (
               <button type="button" className="em-b sm primary" onClick={() => open({ kind: "pick", for: "inviter" })}>
                 <Ico name="plus" size={16} />
-                {t("任命邀请人")}
+                {t("Appoint an Inviter")}
               </button>
             )
           }
@@ -58,11 +58,13 @@ export function Grants({ desk }: { readonly desk: Desk }): ReactNode {
                   </a>
                   <span className="em-gstat">
                     <b>{x.brought}</b>
-                    <span>{t("经其入城", { $ctx: "Authorization page count: people who joined through this inviter's invitations" })}</span>
+                    <span>
+                      {t("Joined through them", { $ctx: "Authorization page count: people who joined through this inviter's invitations" })}
+                    </span>
                   </span>
                   <span className="em-gstat">
                     <b>{x.live}</b>
-                    <span>{t("有效链接")}</span>
+                    <span>{t("Active Links")}</span>
                   </span>
                   {closed ? null : (
                     <button type="button" className="em-b sm ghost" onClick={dismiss(x.who, "inviter")}>
@@ -73,18 +75,18 @@ export function Grants({ desk }: { readonly desk: Desk }): ReactNode {
               ))}
             </ul>
           ) : (
-            <p className="em-quiet">{t("暂无邀请人")}</p>
+            <p className="em-quiet">{t("No inviters yet")}</p>
           )}
         </Card>
         <Card
           className="em-grant"
           title={
             <>
-              {t("策展人")}
+              {t("Curator")}
               <span className="em-caps">
-                <i>{t("审核本城活动")}</i>
-                <i>{t("城的日历")}</i>
-                <i>{t("常用地点")}</i>
+                <i>{t("Review This City’s Events")}</i>
+                <i>{t("City Calendar")}</i>
+                <i>{t("Usual places")}</i>
               </span>
             </>
           }
@@ -92,7 +94,7 @@ export function Grants({ desk }: { readonly desk: Desk }): ReactNode {
             closed ? null : (
               <button type="button" className="em-b sm primary" onClick={() => open({ kind: "pick", for: "curator" })}>
                 <Ico name="plus" size={16} />
-                {t("任命策展人")}
+                {t("Appoint a Curator")}
               </button>
             )
           }
@@ -108,7 +110,7 @@ export function Grants({ desk }: { readonly desk: Desk }): ReactNode {
                   </a>
                   <span className="em-gstat">
                     <b>{x.reviewed}</b>
-                    <span>{t("近 30 天审核")}</span>
+                    <span>{t("Reviewed in the last 30 days")}</span>
                   </span>
                   {closed ? null : (
                     <button type="button" className="em-b sm ghost" onClick={dismiss(x.who, "curator")}>
@@ -119,7 +121,7 @@ export function Grants({ desk }: { readonly desk: Desk }): ReactNode {
               ))}
             </ul>
           ) : (
-            <p className="em-quiet">{t("暂无策展人")}</p>
+            <p className="em-quiet">{t("No curators yet")}</p>
           )}
         </Card>
       </div>
@@ -134,7 +136,7 @@ export function Profile({ desk }: { readonly desk: Desk }): ReactNode {
   const save =
     (key: "name" | "tagline" | "about") =>
     async (value: string): Promise<boolean | string> => {
-      if (key === "name" && !value.trim()) return t("城的名称不能为空");
+      if (key === "name" && !value.trim()) return t("Enter a city name.");
       try {
         await props.edit(key, value.trim());
         return true;
@@ -144,16 +146,16 @@ export function Profile({ desk }: { readonly desk: Desk }): ReactNode {
     };
   return (
     <>
-      <Head title={t("城的资料")} />
+      <Head title={t("City Profile")} />
       <div className="em-set">
-        <Card title={t("外观")}>
+        <Card title={t("Appearance")}>
           <div className="em-look">
             {closed ? (
               <span className="em-logo">
                 <CityMark c={c} size={88} />
               </span>
             ) : (
-              <button type="button" className="em-logo" aria-label={t("城的标志")} onClick={() => open({ kind: "logo" })}>
+              <button type="button" className="em-logo" aria-label={t("City logo")} onClick={() => open({ kind: "logo" })}>
                 <CityMark c={c} size={88} />
               </button>
             )}
@@ -162,35 +164,54 @@ export function Profile({ desk }: { readonly desk: Desk }): ReactNode {
                 <h2 className="em-cname">{c.name}</h2>
                 {c.tagline ? <p className="em-tagline">{c.tagline}</p> : null}
                 {c.about ? <p className="em-about">{c.about}</p> : null}
-                <p className="em-quiet">{t("{date} 建城 · {n} 位居民", { date: when(c.at), n: c.members.size })}</p>
+                <p className="em-quiet">
+                  {t("Founded {date} · {n, plural, one {# resident} other {# residents}}", { date: when(c.at), n: c.members.size })}
+                </p>
               </div>
             ) : (
               <div className="grow">
-                <Editable as="h2" className="em-cname" value={c.name} onSave={save("name")} ph={t("城的名称")} max={40} t={t} />
-                <Editable as="p" className="em-tagline" value={c.tagline} onSave={save("tagline")} ph={t("城的副标题")} max={60} t={t} />
-                <Editable as="p" className="em-about" value={c.about} onSave={save("about")} ph={t("城的简介")} max={200} multi t={t} />
-                <p className="em-quiet">{t("{date} 建城 · {n} 位居民", { date: when(c.at), n: c.members.size })}</p>
+                <Editable as="h2" className="em-cname" value={c.name} onSave={save("name")} ph={t("City name")} max={40} t={t} />
+                <Editable as="p" className="em-tagline" value={c.tagline} onSave={save("tagline")} ph={t("City tagline")} max={60} t={t} />
+                <Editable
+                  as="p"
+                  className="em-about"
+                  value={c.about}
+                  onSave={save("about")}
+                  ph={t("City description")}
+                  max={200}
+                  multi
+                  t={t}
+                />
+                <p className="em-quiet">
+                  {t("Founded {date} · {n, plural, one {# resident} other {# residents}}", { date: when(c.at), n: c.members.size })}
+                </p>
               </div>
             )}
           </div>
         </Card>
-        <Card title={t("地址与公开")}>
+        <Card title={t("Address and Listing")}>
           <ul className="em-rows">
             <li>
               <span className="grow">
-                <b>{t("公开本城", { $ctx: "City setting: listed at the server's front door so anyone can visit and apply" })}</b>
-                <span className="em-say">{c.open ? t("列在服务器门口，搜索引擎可以收录") : t("不列在服务器门口，搜索引擎不收录")}</span>
+                <b>
+                  {t("List this city publicly", { $ctx: "City setting: listed at the server's front door so anyone can visit and apply" })}
+                </b>
+                <span className="em-say">
+                  {c.open
+                    ? t("Listed on the server’s front page. Search engines can index it.")
+                    : t("Not listed on the server’s front page. Search engines won’t index it.")}
+                </span>
               </span>
               <span className={`em-tag${c.open ? " on" : ""}`}>
                 {c.open
-                  ? t("已公开", { $ctx: "Front door status: listed publicly" })
-                  : t("未公开", { $ctx: "Front door status: not listed publicly" })}
+                  ? t("Public", { $ctx: "Front door status: listed publicly" })
+                  : t("Not public", { $ctx: "Front door status: not listed publicly" })}
               </span>
               {closed ? null : (
                 <button type="button" className="em-b sm" onClick={() => open({ kind: "listing", on: !c.open })}>
                   {c.open
-                    ? t("取消公开", { $ctx: "Button: stop listing this city publicly" })
-                    : t("公开", { $ctx: "Button: list this city publicly" })}
+                    ? t("Stop Listing", { $ctx: "Button: stop listing this city publicly" })
+                    : t("List Publicly", { $ctx: "Button: list this city publicly" })}
                 </button>
               )}
             </li>
@@ -217,11 +238,15 @@ function Closing({ desk }: { readonly desk: Desk }): ReactNode {
       <ul className="em-rows">
         <li>
           <span className="grow">
-            <b>{open ? t("关闭本城") : t("{date}关闭", { date: when(c.closed) })}</b>
-            <span className="em-say">{open ? t("关闭后只能查看，不能修改；数据留在每个人的设备上") : t("本城已关闭，只能查看")}</span>
+            <b>{open ? t("Close This City") : t("Closed {date}", { date: when(c.closed) })}</b>
+            <span className="em-say">
+              {open
+                ? t("Once closed, the city can be viewed but not changed. Its data stays on everyone’s devices.")
+                : t("This city is closed and can only be viewed.")}
+            </span>
           </span>
           <button type="button" className="em-b sm" onClick={() => void press()}>
-            {!open ? t("重开本城") : sure ? t("再点一次：关闭{name}", { name: c.name }) : t("关闭本城…")}
+            {!open ? t("Reopen This City") : sure ? t("Select again to close {name}", { name: c.name }) : t("Close This City…")}
           </button>
         </li>
       </ul>
@@ -234,7 +259,7 @@ const POL_ICON = "/icon-192.png";
 function Preview({ c, t, site }: { readonly c: EmbassyCity; readonly t: Desk["t"]; readonly site: string }): ReactNode {
   const icon = useMemo(() => (iconTypeOf(c.logo) === undefined ? POL_ICON : c.logo), [c.logo]);
   return (
-    <Card className="em-serp-card" title={t("搜索结果预览")}>
+    <Card className="em-serp-card" title={t("Search Result Preview")}>
       {c.open ? (
         <>
           <div className="em-serp">
@@ -249,13 +274,17 @@ function Preview({ c, t, site }: { readonly c: EmbassyCity; readonly t: Desk["t"
             {c.about ? (
               <div className="em-serp-desc">{c.about}</div>
             ) : (
-              <div className="em-serp-desc none">{t("未填写城的简介，搜索结果中没有说明文字")}</div>
+              <div className="em-serp-desc none">{t("No city description yet, so the search result shows no description.")}</div>
             )}
           </div>
-          <p className="em-quiet em-serp-note">{t("取自城的名称、副标题和简介。搜索引擎更新需要数天至数周，实际显示由搜索引擎决定")}</p>
+          <p className="em-quiet em-serp-note">
+            {t(
+              "Taken from the city name, tagline and description. Search engines take days to weeks to update, and they decide what is shown.",
+            )}
+          </p>
         </>
       ) : (
-        <p className="em-quiet">{t("本城未公开，搜索引擎不收录")}</p>
+        <p className="em-quiet">{t("This city isn’t public, so search engines won’t index it.")}</p>
       )}
     </Card>
   );
@@ -277,7 +306,7 @@ export function Log({ desk }: { readonly desk: Desk }): ReactNode {
   const yesterday = new Date(Date.now() - DAY).toDateString();
   const day = (at: number): string => {
     const d = new Date(at).toDateString();
-    return d === today ? t("今天") : d === yesterday ? t("昨天") : fmt.date(at);
+    return d === today ? t("Today") : d === yesterday ? t("Yesterday") : fmt.date(at);
   };
   const out: ReactNode[] = [];
   let last = "";
@@ -302,7 +331,7 @@ export function Log({ desk }: { readonly desk: Desk }): ReactNode {
             </span>
           </span>
           <span className="em-tag">{label[e.kind]}</span>
-          <span className="em-seal" title={t("签名已验证")}>
+          <span className="em-seal" title={t("Signature verified")}>
             <Ico name="seal" size={18} />
           </span>
         </div>
@@ -311,7 +340,7 @@ export function Log({ desk }: { readonly desk: Desk }): ReactNode {
   }
   return (
     <>
-      <Head title={t("城志", { $ctx: "Console section: signed actions in this city, ordered by time" })} sub={fmt.number(all.length)} />
+      <Head title={t("City Log", { $ctx: "Console section: signed actions in this city, ordered by time" })} sub={fmt.number(all.length)} />
       <div className="em-tools">
         <label className="em-search">
           <Ico name="search" size={18} />
@@ -319,8 +348,8 @@ export function Log({ desk }: { readonly desk: Desk }): ReactNode {
             type="search"
             value={q}
             onChange={(e) => props.actions.setLogQuery(e.target.value)}
-            placeholder={t("搜索成员或操作")}
-            aria-label={t("搜索成员或操作")}
+            placeholder={t("Search people or actions")}
+            aria-label={t("Search people or actions")}
           />
         </label>
         <div className="em-chips">
@@ -342,11 +371,11 @@ export function Log({ desk }: { readonly desk: Desk }): ReactNode {
           <ul className="em-log">{out}</ul>
         </div>
       ) : (
-        <p className="em-empty">{t("暂无记录")}</p>
+        <p className="em-empty">{t("No records yet")}</p>
       )}
       {shown.length > limit ? (
         <button type="button" className="em-fold" onClick={() => props.actions.moreLog()}>
-          {t("再显示 {n} 条", { n: Math.min(200, shown.length - limit) })}
+          {t("Show {n} more", { n: Math.min(200, shown.length - limit) })}
           <Ico name="down" size={16} />
         </button>
       ) : null}

@@ -41,6 +41,9 @@ function inside(text: string, open: number): string {
   return "";
 }
 
+const SENTENCE = /^\p{Lu}[^\n]*\s[^\n]*[.?!]$/u;
+const forPeople = (s: string): boolean => HAN.test(s) || SENTENCE.test(s);
+
 interface Thrown {
   readonly where: string;
   readonly s: string;
@@ -62,10 +65,10 @@ function thrownBy(app: string): Thrown[] {
       const open = (m.index ?? 0) + m[0].length - 1;
       const args = inside(text, open);
       const where = `${relative(root, path)}:${text.slice(0, open).split("\n").length}`;
-      for (const x of args.matchAll(STRING)) if (HAN.test(x[1] ?? "")) out.push({ where, s: unquote(x[1] ?? "") });
+      for (const x of args.matchAll(STRING)) if (forPeople(unquote(x[1] ?? ""))) out.push({ where, s: unquote(x[1] ?? "") });
       for (const x of args.matchAll(/\b[A-Z_]{2,}(?:\.\w+)?\b/g)) {
         const s = named.get(x[0]);
-        if (s !== undefined && HAN.test(s)) out.push({ where, s });
+        if (s !== undefined && forPeople(s)) out.push({ where, s });
       }
     }
   }

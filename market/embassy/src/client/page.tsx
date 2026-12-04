@@ -28,77 +28,83 @@ interface Group {
 }
 
 const GROUPS = (t: T): readonly Group[] => [
-  { items: [{ key: "", icon: "today", label: t("概览", { $ctx: "Embassy section: matters to handle, one per row" }), tab: true }] },
+  { items: [{ key: "", icon: "today", label: t("Overview", { $ctx: "Embassy section: matters to handle, one per row" }), tab: true }] },
   {
-    title: t("人", { $ctx: "Embassy navigation group: joining, residents, roles" }),
+    title: t("People", { $ctx: "Embassy navigation group: joining, residents, roles" }),
     items: [
       {
         key: "gate",
         icon: "gate",
-        label: t("入城", { $ctx: "Console section: applications, pending visas, invitation links" }),
+        label: t("Joining", { $ctx: "Console section: applications, pending visas, invitation links" }),
         tab: true,
       },
-      { key: "people", icon: "people", label: t("居民"), tab: true },
-      { key: "roles", icon: "badge", label: t("身份组", { $ctx: "Embassy section: special roles and composable groups of people" }) },
-      { key: "grants", icon: "badge", label: t("授权", { $ctx: "Console section: appointing and stepping down inviters and curators" }) },
-      { key: "coords", icon: "seal", label: t("协调者") },
+      { key: "people", icon: "people", label: t("Residents"), tab: true },
+      { key: "roles", icon: "badge", label: t("Role Groups", { $ctx: "Embassy section: special roles and composable groups of people" }) },
+      {
+        key: "grants",
+        icon: "badge",
+        label: t("Appointments", { $ctx: "Console section: appointing and stepping down inviters and curators" }),
+      },
+      { key: "coords", icon: "seal", label: t("Coordinator") },
       {
         key: "council",
         icon: "motion",
-        label: t("议案", { $ctx: "Deliberation section: appointments and removals still waiting for votes" }),
+        label: t("Motions", { $ctx: "Deliberation section: appointments and removals still waiting for votes" }),
       },
     ],
   },
   {
-    title: t("城", { $ctx: "Embassy navigation group: city profile and city rules" }),
+    title: t("City", { $ctx: "Embassy navigation group: city profile and city rules" }),
     items: [
-      { key: "profile", icon: "flag", label: t("城的资料") },
+      { key: "profile", icon: "flag", label: t("City Profile") },
       {
         key: "apps",
         icon: "app",
-        label: t("本城的应用", { $ctx: "Embassy section: which apps this city installs for everyone and which are taken down" }),
+        label: t("City Apps", { $ctx: "Embassy section: which apps this city installs for everyone and which are taken down" }),
       },
-      { key: "charter", icon: "charter", label: t("城规") },
+      { key: "charter", icon: "charter", label: t("Charter") },
     ],
   },
   {
-    title: t("对外", { $ctx: "Embassy navigation group: the city's social accounts on outside platforms" }),
+    title: t("Outward", { $ctx: "Embassy navigation group: the city's social accounts on outside platforms" }),
     items: [
       {
         key: "social",
         icon: "globe",
-        label: t("社交账号", {
+        label: t("Social Accounts", {
           $ctx: "Embassy section: which entity the city's social accounts belong to and who may post as that entity",
         }),
       },
     ],
   },
   {
-    title: t("配置", {
+    title: t("Configuration", {
       $ctx: "Embassy navigation group: this city's capability switches, multi-model routing, third-party provider credentials, and external channels",
     }),
     items: [
       {
         key: "capabilities",
         icon: "sliders",
-        label: t("能力与路由", { $ctx: "Embassy settings: capability switches and multi-model routing policy" }),
+        label: t("Capabilities & Routing", { $ctx: "Embassy settings: capability switches and multi-model routing policy" }),
       },
       {
         key: "providers",
         icon: "key",
-        label: t("第三方服务", { $ctx: "Embassy settings: third-party provider credentials and custom endpoints, managed by category" }),
+        label: t("Third-Party Providers", {
+          $ctx: "Embassy settings: third-party provider credentials and custom endpoints, managed by category",
+        }),
       },
-      { key: "channels", icon: "link", label: t("外部通道", { $ctx: "Embassy settings: channels for syncing outside events" }) },
+      { key: "channels", icon: "link", label: t("External Channels", { $ctx: "Embassy settings: channels for syncing outside events" }) },
     ],
   },
   {
-    title: t("记录", { $ctx: "Embassy navigation group: the city log" }),
-    items: [{ key: "log", icon: "log", label: t("城志", { $ctx: "Console section: signed actions in this city, ordered by time" }) }],
+    title: t("Records", { $ctx: "Embassy navigation group: the city log" }),
+    items: [{ key: "log", icon: "log", label: t("City Log", { $ctx: "Console section: signed actions in this city, ordered by time" }) }],
   },
 ];
 const INVITER = (t: T): readonly Section[] => [
-  { key: "", icon: "link", label: t("邀请"), tab: true },
-  { key: "charter", icon: "charter", label: t("城规"), tab: true },
+  { key: "", icon: "link", label: t("Invite"), tab: true },
+  { key: "charter", icon: "charter", label: t("Charter"), tab: true },
 ];
 const SIDE = new Set([
   "council",
@@ -132,7 +138,7 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
   const cityHandle = useCity((x) => x.handle);
   const closed = useCity((x) => x.closed !== undefined);
   const theirs = useCity((x) => (x.roles.includes("coordinator") || (x.roles.includes("inviter") && x.resident) ? x.did : ""));
-  const title = useApps((apps) => apps.find((a) => a.name === "embassy")?.title ?? t("大使馆"));
+  const title = useApps((apps) => apps.find((a) => a.name === "embassy")?.title ?? t("Embassy"));
   const parts = (sub || "").split("/");
   const first = parts[0] ?? "";
   const isLegacyCity = first.startsWith("did:") || /^[0-9a-f]{16,64}$/.test(first);
@@ -152,21 +158,25 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
     clearSocialReturn();
     void refreshSocialAccounts().catch(() => undefined);
     if (socialReturn.connected) {
-      toast(t("已绑定 {name} 账号", { name: SOCIAL_NAMES[socialReturn.connected] }));
+      toast(t("Connected {name} account.", { name: SOCIAL_NAMES[socialReturn.connected] }));
       return;
     }
     if (socialReturn.reason) {
-      const label = socialReturn.platform ? SOCIAL_NAMES[socialReturn.platform] : t("社交平台");
+      const label = socialReturn.platform ? SOCIAL_NAMES[socialReturn.platform] : t("Social platform");
       const msg =
         socialReturn.reason === "denied"
-          ? t("已取消 {name} 授权", { name: label })
+          ? t("Canceled {name} authorization.", { name: label })
           : socialReturn.reason === "expired"
-            ? t("{name} 授权已失效，请重新绑定", { name: label })
+            ? t("{name} authorization expired. Connect again.", { name: label })
             : socialReturn.reason === "no_fb_page"
-              ? t("未选中 Facebook 公共主页。Meta 仅支持绑定公共主页（不支持个人号），请先创建主页并在弹窗中勾选。")
+              ? t(
+                  "No Facebook Page was selected. Meta only allows connecting Facebook Pages (not personal profiles); create a Page first and select it during sign-in.",
+                )
               : socialReturn.reason === "no_ig_account"
-                ? t("未选中 Instagram 专业账号。请先转为创作者或企业号，并在授权弹窗中勾选要绑定的账号。")
-                : t("{name} 绑定未完成，请重试", { name: label });
+                ? t(
+                    "No Instagram professional account was selected. Switch to a Creator or Business account first and select it during sign-in.",
+                  )
+                : t("Couldn’t finish connecting {name}. Try again.", { name: label });
       toast(msg, true);
     }
   }, [socialReturn, clearSocialReturn, refreshSocialAccounts, toast, t]);
@@ -199,7 +209,7 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
   }, [cityId, section]);
 
   if (!c) {
-    const rootPlain = <PageBar title={title} picture={<Picture art="acropolis" />} back={{ label: t("返回桌面"), go: () => go("/") }} />;
+    const rootPlain = <PageBar title={title} picture={<Picture art="acropolis" />} back={{ label: t("Home"), go: () => go("/") }} />;
     const rootBar = renderFactorySlot("city.bar", { title, picture: { art: "acropolis" } }, { fallback: rootPlain });
     const rootLine = renderFactorySlot("city.line", {});
     return (
@@ -318,11 +328,11 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
   const isPersonSub = steward && !side && nav === "people" && item !== "";
   const subBack = isReviewSub || isInvitesSub ? `${base}/gate` : isPersonSub ? `${base}/people` : fromAll ? href(ALL) : undefined;
   const subTitle = isReviewSub
-    ? t("逐个审核", { $ctx: "Title: review one join application at a time" })
+    ? t("Review One by One", { $ctx: "Title: review one join application at a time" })
     : isInvitesSub
-      ? t("全部邀请")
+      ? t("All Invitations")
       : isPersonSub
-        ? t("居民")
+        ? t("Residents")
         : fromAll
           ? (allItems.find((s) => s.key === nav)?.label ?? title)
           : undefined;
@@ -332,7 +342,7 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
       title={subTitle ?? title}
       picture={<Picture art="acropolis" />}
       back={
-        subBack ? { label: t("返回"), go: () => (props.up ? props.up(subBack) : go(subBack)) } : { label: t("返回桌面"), go: () => go("/") }
+        subBack ? { label: t("Back"), go: () => (props.up ? props.up(subBack) : go(subBack)) } : { label: t("Home"), go: () => go("/") }
       }
     />
   );
@@ -410,7 +420,7 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
                 <Ico name="grid" size={24} />
                 {tabs.some((s) => s.key === "council") || !mine ? null : <i className="em-badge">{mine}</i>}
               </span>
-              <span className="em-tl">{t("全部", { $ctx: "Embassy mobile bottom bar: list all sections" })}</span>
+              <span className="em-tl">{t("All", { $ctx: "Embassy mobile bottom bar: list all sections" })}</span>
             </a>
           ) : null}
         </nav>
@@ -506,7 +516,7 @@ function NoCity({
                 <span className="em-ti">
                   <Ico name="grid" size={24} />
                 </span>
-                <span className="em-tl">{t("全部", { $ctx: "Embassy mobile bottom bar: list all sections" })}</span>
+                <span className="em-tl">{t("All", { $ctx: "Embassy mobile bottom bar: list all sections" })}</span>
               </a>
             ) : null}
           </nav>
@@ -514,10 +524,10 @@ function NoCity({
       ) : (
         <div className="em-nocity">
           <EmptyState
-            title={t("仅协调者和邀请人可访问")}
+            title={t("Only coordinators and inviters can open this.")}
             action={
               <button type="button" className="em-b primary" onClick={() => go("/")}>
-                {t("返回桌面")}
+                {t("Home")}
               </button>
             }
           />
@@ -531,7 +541,7 @@ const APPS_OWNER = { sub: "apps" } as const;
 function CityAppsPage({ t, renderSlot }: { readonly t: T; readonly renderSlot: EmbassyProps["renderSlot"] }): ReactNode {
   return (
     <>
-      <Head title={t("本城的应用", { $ctx: "Embassy section: which apps this city installs for everyone and which are taken down" })} />
+      <Head title={t("City Apps", { $ctx: "Embassy section: which apps this city installs for everyone and which are taken down" })} />
       <div className="em-set">
         <div className="em-stack">
           <Card>{renderSlot("embassy.apps", APPS_OWNER)}</Card>
@@ -545,7 +555,7 @@ const ROLES_OWNER = { sub: "roles" } as const;
 function CityRolesPage({ t, renderSlot }: { readonly t: T; readonly renderSlot: EmbassyProps["renderSlot"] }): ReactNode {
   return (
     <>
-      <Head title={t("身份组", { $ctx: "Embassy section: special roles and composable groups of people" })} />
+      <Head title={t("Role Groups", { $ctx: "Embassy section: special roles and composable groups of people" })} />
       <div className="em-set">
         <div className="em-stack">
           <Card>{renderSlot("embassy.roles", ROLES_OWNER)}</Card>

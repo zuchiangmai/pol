@@ -43,7 +43,7 @@ test("registers in main, opens an episode in the editor, translates a refusal, a
       events: cell({ loaded: true, rows: new Map() }),
     },
     saveShow: async () => {
-      throw new Error("请填写节目名称");
+      throw new Error("Enter a show title.");
     },
     saveSoundKit: async () => {},
     createDraft: async () => "ep-43",

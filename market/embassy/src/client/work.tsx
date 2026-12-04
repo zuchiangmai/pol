@@ -29,7 +29,7 @@ export function undecided(t: T, names: Names, c: EmbassyCity, m: EmbassyMotion, 
   return [
     ...xs
       .filter((w) => w === me)
-      .map(() => t("你", { $ctx: "Person on a motion who has not yet voted: the coordinator viewing the page" })),
+      .map(() => t("You", { $ctx: "Person on a motion who has not yet voted: the coordinator viewing the page" })),
     ...xs.filter((w) => w !== me).map((w) => names.of(w)),
   ];
 }
@@ -89,9 +89,9 @@ export function Today({ desk }: { readonly desk: Desk }): ReactNode {
           {
             key: "p",
             icon: "gate" as const,
-            text: t("{n} 份入城申请", { n: c.pending.length }),
-            meta: t("最早 {date}", { date: when(oldest) }),
-            act: t("逐个审核", { $ctx: "Button: go review join applications one by one" }),
+            text: t("{n, plural, one {# application to join} other {# applications to join}}", { n: c.pending.length }),
+            meta: t("Oldest {date}", { date: when(oldest) }),
+            act: t("Review One by One", { $ctx: "Button: go review join applications one by one" }),
             href: `${base}/review`,
             primary: true,
           },
@@ -102,9 +102,9 @@ export function Today({ desk }: { readonly desk: Desk }): ReactNode {
       .map(([k, [name, use]]) => ({
         key: `key-${k}`,
         icon: "key" as const,
-        text: t("{name} 密钥未配置", { name }),
-        meta: t("{use}未启用", { use, $note: 'use is the features this key covers, such as "transcription"' }),
-        act: t("配置"),
+        text: t("{name} key not set up", { name }),
+        meta: t("{use} is off", { use, $note: 'use is the features this key covers, such as "transcription"' }),
+        act: t("Set Up"),
         href: `${base}/providers`,
       })),
     ...kinds
@@ -114,14 +114,14 @@ export function Today({ desk }: { readonly desk: Desk }): ReactNode {
         icon: "key" as const,
         text: keyLine(t, c.name, k, held[k]?.state ?? ""),
         meta: use,
-        act: t("查看"),
+        act: t("View"),
         href: `${base}/providers`,
         primary: true,
       })),
   ];
   return (
     <>
-      <Head title={t("概览", { $ctx: "Embassy section: matters to handle, one per row" })} sub={fmt.date(now)}>
+      <Head title={t("Overview", { $ctx: "Embassy section: matters to handle, one per row" })} sub={fmt.date(now)}>
         {closed ? null : (
           <>
             <ScanButton t={t} onClick={() => open({ kind: "scan" })} />
@@ -130,12 +130,12 @@ export function Today({ desk }: { readonly desk: Desk }): ReactNode {
         )}
       </Head>
       <div className="em-stats">
-        <Stat label={t("居民")} value={fmt.number(c.members.size)} foot={week ? t("本周新增 {n} 位", { n: week }) : ""} />
+        <Stat label={t("Residents")} value={fmt.number(c.members.size)} foot={week ? t("{n} this week", { n: week }) : ""} />
         <Stat
           label={toReview(t)}
           value={c.pending.length}
           attn={c.pending.length > 0}
-          foot={c.pending.length ? t("最早 {date}", { date: when(oldest) }) : ""}
+          foot={c.pending.length ? t("Oldest {date}", { date: when(oldest) }) : ""}
         />
       </div>
       <div className="em-today">
@@ -144,7 +144,7 @@ export function Today({ desk }: { readonly desk: Desk }): ReactNode {
             <>
               <span className="em-kick">
                 <Ico name="shield" size={15} />
-                {t("议事", { $ctx: "One of two halves of the Embassy: matters that need several coordinators' approval" })}
+                {t("Council", { $ctx: "One of two halves of the Embassy: matters that need several coordinators' approval" })}
               </span>
               <section className="em-card em-flush em-council-attn">
                 <ul className="em-rows em-pad">
@@ -154,15 +154,19 @@ export function Today({ desk }: { readonly desk: Desk }): ReactNode {
                       <span className="grow">
                         <b>{motionTitle(t, names, m)}</b>
                         <span className="m">
-                          {t("{have}/{need} 票 · 剩 {days} 天", { have: m.votes.size, need: m.need, days: daysLeft(m.until, now) })}
+                          {t("{have} of {need} votes · {days} days left", {
+                            have: m.votes.size,
+                            need: m.need,
+                            days: daysLeft(m.until, now),
+                          })}
                           {SEP}
-                          {t("未表态：{who}", { who: fmt.list(undecided(t, names, c, m, me)) })}
+                          {t("Not voted yet: {who}", { who: fmt.list(undecided(t, names, c, m, me)) })}
                         </span>
                       </span>
-                      <span className="em-tag seal">{t("待你表态")}</span>
+                      <span className="em-tag seal">{t("Needs your vote")}</span>
                       {closed ? null : (
                         <a className="em-b sm primary" href={`${base}/council`}>
-                          {t("表态", { $ctx: "Button: go to the proposal page to agree or object" })}
+                          {t("Vote", { $ctx: "Button: go to the proposal page to agree or object" })}
                         </a>
                       )}
                     </li>
@@ -171,7 +175,7 @@ export function Today({ desk }: { readonly desk: Desk }): ReactNode {
               </section>
             </>
           ) : null}
-          <span className="em-kick">{t("待处理", { $ctx: "Embassy overview: items waiting for coordinators to handle" })}</span>
+          <span className="em-kick">{t("To Do", { $ctx: "Embassy overview: items waiting for coordinators to handle" })}</span>
           <Card className="em-todo">
             {todo.length ? (
               <ul className="em-rows">
@@ -193,18 +197,18 @@ export function Today({ desk }: { readonly desk: Desk }): ReactNode {
                 ))}
               </ul>
             ) : (
-              <p className="em-quiet">{t("暂无待办")}</p>
+              <p className="em-quiet">{t("Nothing to do")}</p>
             )}
             <div className={`em-slot${todo.length ? "" : " first"}`}>{props.renderSlot("embassy.today", owner)}</div>
           </Card>
         </div>
         <div className="em-stack">
-          <span className="em-kick">{t("落脚 · 入城 {n} 天内", { n: 30 })}</span>
+          <span className="em-kick">{t("Settling in · joined in the last {n} days", { n: 30 })}</span>
           <Card
             right={
               flow.settle.length > 5 ? (
                 <a className="em-more" href={`${base}/gate`}>
-                  {t("全部 {n} 位", { n: flow.settle.length })}
+                  {t("All {n}", { n: flow.settle.length })}
                 </a>
               ) : null
             }
@@ -222,14 +226,14 @@ export function Today({ desk }: { readonly desk: Desk }): ReactNode {
                 ))}
               </ul>
             ) : (
-              <p className="em-quiet">{t("暂无新居民")}</p>
+              <p className="em-quiet">{t("No new residents")}</p>
             )}
           </Card>
           <Card
-            title={t("最近动态")}
+            title={t("Recent")}
             right={
               <a className="em-more" href={`${base}/log`}>
-                {t("城志", { $ctx: "Console section: signed actions in this city, ordered by time" })}
+                {t("City Log", { $ctx: "Console section: signed actions in this city, ordered by time" })}
               </a>
             }
           >
@@ -250,18 +254,18 @@ export function Today({ desk }: { readonly desk: Desk }): ReactNode {
                 ))}
               </ul>
             ) : (
-              <p className="em-quiet">{t("暂无记录")}</p>
+              <p className="em-quiet">{t("No records yet")}</p>
             )}
           </Card>
-          <nav className="em-also" aria-label={t("更多")}>
+          <nav className="em-also" aria-label={t("More")}>
             <a href={`${base}/profile`}>
               <Ico name="flag" size={18} />
-              <span className="grow">{t("城的资料")}</span>
+              <span className="grow">{t("City Profile")}</span>
               <Ico name="right" size={16} />
             </a>
             <a href={`${base}/log`}>
               <Ico name="log" size={18} />
-              <span className="grow">{t("城志", { $ctx: "Console section: signed actions in this city, ordered by time" })}</span>
+              <span className="grow">{t("City Log", { $ctx: "Console section: signed actions in this city, ordered by time" })}</span>
               <Ico name="right" size={16} />
             </a>
           </nav>

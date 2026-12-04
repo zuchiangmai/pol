@@ -15,16 +15,16 @@ const FALLBACK_QUALITY = 0.8;
 
 function loadImage(src: string): Promise<HTMLImageElement> {
   if (typeof Image === "undefined") {
-    return Promise.reject(new Error("图片加载失败，请稍后重试"));
+    return Promise.reject(new Error("Could not load image. Please try again."));
   }
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.crossOrigin = "anonymous";
     img.onload = () => {
       if (img.naturalWidth > 0 && img.naturalHeight > 0) resolve(img);
-      else reject(new Error("图片加载失败，请稍后重试"));
+      else reject(new Error("Could not load image. Please try again."));
     };
-    img.onerror = () => reject(new Error("图片加载失败，请稍后重试"));
+    img.onerror = () => reject(new Error("Could not load image. Please try again."));
     img.src = src;
   });
 }
@@ -33,7 +33,7 @@ async function resolveImage(source: HTMLImageElement | string): Promise<HTMLImag
   if (typeof source === "string") return loadImage(source);
   if (source.complete && source.naturalWidth > 0 && source.naturalHeight > 0) return source;
   if (source.src) return loadImage(source.src);
-  throw new Error("图片加载失败，请稍后重试");
+  throw new Error("Could not load image. Please try again.");
 }
 
 function drawCroppedTo2D(
@@ -86,12 +86,12 @@ async function encodeViaHtmlCanvas(
   mime: CropOutputFormat,
   quality: number,
 ): Promise<Uint8Array> {
-  if (typeof document === "undefined") throw new Error("图片加载失败，请稍后重试");
+  if (typeof document === "undefined") throw new Error("Could not load image. Please try again.");
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("图片加载失败，请稍后重试");
+  if (!ctx) throw new Error("Could not load image. Please try again.");
   drawCroppedTo2D(ctx, img, state, width, height, mime);
   const blob = await new Promise<Blob | null>((resolve) => {
     if (typeof canvas.toBlob !== "function") {
@@ -100,7 +100,7 @@ async function encodeViaHtmlCanvas(
     }
     canvas.toBlob((b) => resolve(b), mime, quality);
   });
-  if (!blob) throw new Error("图片加载失败，请稍后重试");
+  if (!blob) throw new Error("Could not load image. Please try again.");
   return new Uint8Array(await blob.arrayBuffer());
 }
 
@@ -136,7 +136,7 @@ export async function exportCroppedImage(
     bytes = await renderOnce(img, alignedState, width, height, mime, FALLBACK_QUALITY);
   }
   if (bytes.byteLength > MAX_POST_UPLOAD_BYTES) {
-    throw new Error("单张配图不能超过 5 MB");
+    throw new Error("Each image must be 5 MB or smaller.");
   }
   return { bytes, mime, width, height };
 }

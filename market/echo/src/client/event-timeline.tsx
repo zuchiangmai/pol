@@ -26,27 +26,27 @@ export function TurnoutAndCitySection({
       {showTurnout ? (
         <section className="ec-panel">
           <div className="ec-panel-head">
-            <h3>{t("报名节奏与到场结构")}</h3>
+            <h3>{t("Sign-up pace and turnout")}</h3>
             <span className="ec-muted">
-              {turnout.rate !== null ? t("签到率 {rate}", { rate: pctText(turnout.rate) }) : t("暂无预报名基数")}
+              {turnout.rate !== null ? t("Check-in rate {rate}", { rate: pctText(turnout.rate) }) : t("No sign-ups before the event")}
             </span>
           </div>
 
           <div className="ec-turnout-stats">
             <div>
-              <span>{t("预报名")}</span>
+              <span>{t("Signed up")}</span>
               <b>{fmt.number(turnout.registered)}</b>
             </div>
             <div>
-              <span>{t("实到签到")}</span>
+              <span>{t("Actual check-ins")}</span>
               <b>{fmt.number(turnout.came)}</b>
             </div>
             <div>
-              <span>{t("现场空降")}</span>
+              <span>{t("Walk-ins")}</span>
               <b>{fmt.number(turnout.walk)}</b>
             </div>
             <div>
-              <span>{t("扫码 / 手动")}</span>
+              <span>{t("Scanned or by hand")}</span>
               <b>
                 {fmt.number(turnout.scan)} / {fmt.number(turnout.manual)}
               </b>
@@ -76,16 +76,16 @@ export function TurnoutAndCitySection({
       {showCity ? (
         <section className="ec-panel">
           <div className="ec-panel-head">
-            <h3>{t("城内反链与沉淀")}</h3>
-            <span className="ec-muted">{t("共 {n} 项关联记录", { n: fmt.number(city.total) })}</span>
+            <h3>{t("Links and records in the city")}</h3>
+            <span className="ec-muted">{t("{n} linked records", { n: fmt.number(city.total) })}</span>
           </div>
 
           <div className="ec-backlinks">
             <a className="ec-backlink-card" href={`/live/${eventSlug}`}>
               <div className="ec-backlink-top">
-                <strong>{t("现场互动")}</strong>
+                <strong>{t("Live interaction")}</strong>
                 <span>
-                  {t("{q} 问 · {l} 赞同", {
+                  {t("{q} questions · {l} upvotes", {
                     q: fmt.number(city.live.questions),
                     l: fmt.number(city.live.leans),
                   })}
@@ -94,15 +94,15 @@ export function TurnoutAndCitySection({
               {city.live.topQuestion ? (
                 <p className="ec-backlink-sub">“{city.live.topQuestion.text}”</p>
               ) : (
-                <p className="ec-backlink-empty">{t("暂无现场提问")}</p>
+                <p className="ec-backlink-empty">{t("No live questions yet")}</p>
               )}
             </a>
 
             <a className="ec-backlink-card" href={`/events/${eventSlug}`}>
               <div className="ec-backlink-top">
-                <strong>{t("录音与转写")}</strong>
+                <strong>{t("Recordings and Transcripts")}</strong>
                 <span>
-                  {t("{n} 段 · {m} 分钟", {
+                  {t("{n} recordings · {m} min", {
                     n: fmt.number(city.tape.takes),
                     m: fmt.number(city.tape.minutes),
                   })}
@@ -110,26 +110,26 @@ export function TurnoutAndCitySection({
               </div>
               <p className="ec-backlink-sub">
                 {city.tape.takes > 0
-                  ? t("已转写 {tr} 段 · 多语翻译 {tl} 段", {
+                  ? t("{tr} transcribed · {tl} translated", {
                       tr: city.tape.transcribed,
                       tl: city.tape.translated,
                     })
-                  : t("尚未上传现场录音")}
+                  : t("No recordings uploaded yet")}
               </p>
             </a>
 
             <a className="ec-backlink-card" href="/archive">
               <div className="ec-backlink-top">
-                <strong>{t("档案素材与讨论")}</strong>
+                <strong>{t("Archive items and discussion")}</strong>
                 <span>
-                  {t("{m} 件素材 · {c} 条讨论", {
+                  {t("{m} items · {c} comments", {
                     m: fmt.number(city.archive.materials),
                     c: fmt.number(city.archive.comments),
                   })}
                 </span>
               </div>
               <p className="ec-backlink-sub">
-                {t("手记 {n1} · 外链 {n2} · 文件 {n3} · 跨专题串联 {n4}", {
+                {t("{n1} notes · {n2} links · {n3} files · {n4} connections across collections", {
                   n1: city.archive.notes,
                   n2: city.archive.links,
                   n3: city.archive.files,
@@ -141,8 +141,8 @@ export function TurnoutAndCitySection({
             {city.garden.essays.length > 0 ? (
               <div className="ec-backlink-card">
                 <div className="ec-backlink-top">
-                  <strong>{t("居民花园长文")}</strong>
-                  <span>{t("{n} 篇", { n: city.garden.essays.length })}</span>
+                  <strong>{t("Residents’ Garden essays")}</strong>
+                  <span>{t("{n} essays", { n: city.garden.essays.length })}</span>
                 </div>
                 <div className="ec-essay-links">
                   {city.garden.essays.slice(0, 3).map((es) => (
@@ -157,8 +157,8 @@ export function TurnoutAndCitySection({
             {city.post.notes.length > 0 ? (
               <a className="ec-backlink-card" href="/post">
                 <div className="ec-backlink-top">
-                  <strong>{t("发布台分发")}</strong>
-                  <span>{t("{n} 条跨平台动态", { n: city.post.notes.length })}</span>
+                  <strong>{t("Shared through Post")}</strong>
+                  <span>{t("{n} posts across platforms", { n: city.post.notes.length })}</span>
                 </div>
                 <p className="ec-backlink-sub">“{city.post.notes[0]?.text ?? ""}”</p>
               </a>
@@ -188,20 +188,20 @@ export function UnifiedTimelineChart({
   return (
     <div className="ec-heat-col">
       <div className="ec-legend">
-        <span className="ec-leg person">{t("独立参与者")}</span>
-        <span className="ec-leg org">{t("媒体与机构")}</span>
-        <span className="ec-leg own">{t("官方发布")}</span>
-        <span className="ec-leg city">{t("城内沉淀")}</span>
+        <span className="ec-leg person">{t("Unique participants")}</span>
+        <span className="ec-leg org">{t("Media and organizations")}</span>
+        <span className="ec-leg own">{t("Official")}</span>
+        <span className="ec-leg city">{t("Kept in the city")}</span>
         {selectedDay !== null ? (
           <button type="button" className="ec-chip on" onClick={() => onSelectDay(null)}>
-            {t("清除日期筛选（第 {d} 天）", { d: selectedDay >= 0 ? `+${selectedDay}` : String(selectedDay) })}
+            {t("Clear day filter (day {d})", { d: selectedDay >= 0 ? `+${selectedDay}` : String(selectedDay) })}
           </button>
         ) : null}
       </div>
 
       {spikes.length > 0 ? (
         <div className="ec-spikes">
-          <span className="ec-muted">{t("热度峰值：")}</span>
+          <span className="ec-muted">{t("Peaks:")}</span>
           {spikes.map((sp) => (
             <button
               key={`spike-${sp.day}`}
@@ -260,7 +260,7 @@ export function UnifiedTimelineChart({
 
 export function CreatorDualTrackChart({ dailyDual, t }: { readonly dailyDual: readonly EchoCreatorDailyBin[]; readonly t: T }): ReactNode {
   if (dailyDual.length === 0) {
-    return <p className="ec-muted-line">{t("贴入或抓取原发动态与外部回声后，此处将绘制双轨对照曲线。")}</p>;
+    return <p className="ec-muted-line">{t("Paste or fetch original posts and outside echoes to plot them here.")}</p>;
   }
   const W = 500;
   const H = 172;
@@ -280,12 +280,12 @@ export function CreatorDualTrackChart({ dailyDual, t }: { readonly dailyDual: re
 
   return (
     <div className="ec-dual-chart-wrap">
-      <svg viewBox={`0 0 ${W} ${H}`} className="ec-dual-svg" aria-label={t("创作者原发与外部回声双轨趋势")}>
+      <svg viewBox={`0 0 ${W} ${H}`} className="ec-dual-svg" aria-label={t("Creator’s posts and outside echoes over time")}>
         <text x={0} y={midY - 16} fontSize={11} fontWeight={600} fill="var(--ui-clay)">
-          {t("创作者原发")}
+          {t("Creator’s posts")}
         </text>
         <text x={0} y={midY + 42} fontSize={11} fontWeight={600} fill="var(--ui-soft-ink)">
-          {t("外部回声")}
+          {t("Outside echoes")}
         </text>
         <line x1={padL} y1={midY} x2={W - padR} y2={midY} stroke="var(--ui-line)" strokeWidth={1.2} />
         {dailyDual.length > 1 ? (

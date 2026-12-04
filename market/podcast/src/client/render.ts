@@ -50,7 +50,7 @@ export async function renderEpisode(
   const decoded = new Map<string, Float32Array>();
   for (const [i, cid] of toDecode.entries()) {
     const bytes = await read(cid);
-    if (!bytes) throw new Error("这台设备上找不到这一期的一部分声音");
+    if (!bytes) throw new Error("Some of this episode’s sound isn’t on this device.");
     const d = await decodeSound(bytes);
     decoded.set(cid, resampleMono(d.samples, d.sampleRate, RATE));
     progress("decode", (i + 1) / toDecode.length);

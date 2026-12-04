@@ -26,7 +26,7 @@ export function EchoPage(props: EchoProps): ReactNode {
   const closed = useCity((c) => c.closed !== undefined);
   const usage = useEcho((s) => s.service?.usage);
 
-  const title = useApps((apps) => apps.find((a) => a.name === "echo")?.title ?? t("回声"));
+  const title = useApps((apps) => apps.find((a) => a.name === "echo")?.title ?? t("Echo"));
   const parts = (sub || "").split("/");
   const kind = parts[0] ?? "";
   const id = parts[1] ?? "";
@@ -50,9 +50,7 @@ export function EchoPage(props: EchoProps): ReactNode {
     <PageBar
       title={subTitle ?? title}
       picture={null}
-      back={
-        from === "/" ? { label: t("返回桌面"), go: () => go("/") } : { label: t("返回"), go: () => (props.up ? props.up(from) : go(from)) }
-      }
+      back={from === "/" ? { label: t("Home"), go: () => go("/") } : { label: t("Back"), go: () => (props.up ? props.up(from) : go(from)) }}
     />
   );
   const bar = renderFactorySlot(
@@ -70,7 +68,7 @@ export function EchoPage(props: EchoProps): ReactNode {
   const loading = !city && !echoLoaded;
   const body = !city ? (
     echoLoaded ? (
-      <p className="ec-empty">{t("请先进入一座城邦。")}</p>
+      <p className="ec-empty">{t("Choose a city first.")}</p>
     ) : isDirectReport ? (
       <SectionSkeleton variant="reader" label={subTitle ?? title} />
     ) : kind === "pulse" ? (
@@ -94,29 +92,29 @@ export function EchoPage(props: EchoProps): ReactNode {
       {line}
       {(city || loading) && !isDirectReport ? (
         <header className="ec-topbar no-print">
-          <nav className="ec-topnav" aria-label={t("视图切换")}>
+          <nav className="ec-topnav" aria-label={t("Switch view")}>
             <a className={`ec-nav-pill${kind !== "pulse" ? " on" : ""}`} href="/echo" data-replace="">
-              {t("追踪单")}
+              {t("Watches")}
             </a>
             <a className={`ec-nav-pill${kind === "pulse" ? " on" : ""}`} href="/echo/pulse" data-replace="">
-              {t("周期脉搏")}
+              {t("City Pulse")}
             </a>
           </nav>
           <span className="grow" />
           {city && steward && usage?.month ? (
-            <span className="ec-muted">{t("{m} 已调 {n} 次", { m: usage.month, n: fmt.number(usage.calls) })}</span>
+            <span className="ec-muted">{t("{n} calls in {m}", { m: usage.month, n: fmt.number(usage.calls) })}</span>
           ) : null}
           <a className="ec-btn small" href="/echo/rules">
-            {t("追踪规则")}
+            {t("Rules")}
           </a>
           {city && !closed && viewerRole !== "visitor" ? (
             <a className="ec-btn small primary" href="/echo/new">
-              {t("+ 新建追踪")}
+              {t("New Watch")}
             </a>
           ) : null}
           {city && steward && !closed ? (
             <a className="ec-btn small" href="/echo/settings">
-              {t("渠道与配额")}
+              {t("Channels and Limits")}
             </a>
           ) : null}
         </header>
@@ -161,24 +159,24 @@ function WatchWorkspace(props: EchoProps & { readonly closed: boolean; readonly 
     watches[0];
 
   const filterTabs: readonly { readonly key: EchoRailFilter; readonly label: string }[] = [
-    { key: "all", label: t("全部") },
-    { key: "event", label: t("事件") },
-    { key: "creator", label: t("创作者") },
+    { key: "all", label: t("All") },
+    { key: "event", label: t("Event") },
+    { key: "creator", label: t("Creator") },
   ];
 
   return (
     <div className="ec-workspace">
-      <aside className="ec-rail no-print" aria-label={t("追踪列表")}>
+      <aside className="ec-rail no-print" aria-label={t("Watch list")}>
         <input
           type="search"
           className="ec-input"
           value={railQuery}
           onChange={(ev) => actions.setRailQuery(ev.target.value)}
-          placeholder={t("搜事件或创作者…")}
-          aria-label={t("搜事件或创作者")}
+          placeholder={t("Search events or creators…")}
+          aria-label={t("Search events or creators")}
         />
 
-        <div className="ec-seg ec-rail-seg" role="tablist" aria-label={t("追踪分类")}>
+        <div className="ec-seg ec-rail-seg" role="tablist" aria-label={t("Watch kind")}>
           {filterTabs.map((tab) => (
             <button
               key={tab.key}
@@ -199,10 +197,10 @@ function WatchWorkspace(props: EchoProps & { readonly closed: boolean; readonly 
           </div>
         ) : filteredWatches.length === 0 ? (
           <div className="ec-empty">
-            <p>{watches.length === 0 ? t("暂无已触发调研的追踪单。") : t("没有匹配的追踪单。")}</p>
+            <p>{watches.length === 0 ? t("No active watches yet.") : t("No watches match your search.")}</p>
             {!closed && viewerRole !== "visitor" && watches.length === 0 ? (
               <a className="ec-btn small primary" href="/echo/new">
-                {t("+ 新建追踪")}
+                {t("New Watch")}
               </a>
             ) : null}
           </div>
@@ -218,21 +216,21 @@ function WatchWorkspace(props: EchoProps & { readonly closed: boolean; readonly 
                 <div key={w.id} className={`ec-watch-card${selected ? " on" : ""}`}>
                   <button type="button" className="ec-watch-select" onClick={() => actions.selectWatch(w.id)}>
                     <div className="ec-watch-head">
-                      <span className={`ec-kind-tag ${w.kind}`}>{w.kind === "event" ? t("事件") : t("创作者")}</span>
+                      <span className={`ec-kind-tag ${w.kind}`}>{w.kind === "event" ? t("Event") : t("Creator")}</span>
                       {w.kind === "creator" ? <CreatorSigil seed={w.did ?? w.id} size={18} /> : null}
-                      <strong className="ec-watch-title">{w.title || t("未命名")}</strong>
+                      <strong className="ec-watch-title">{w.title || t("Untitled")}</strong>
                     </div>
                     <div className="ec-watch-foot">
                       <span className="ec-muted">
                         {w.sub ? `${watchSubLabel(w.sub, t)} · ` : ""}
-                        {t("{n} 篇", { n: w.count })}
+                        {t("{n} essays", { n: w.count })}
                       </span>
                       <MiniTrendSvg values={w.spark} kind={w.kind} />
                     </div>
                   </button>
                   {!closed && canManage && unsure > 0 ? (
                     <a className="ec-tag warn ec-watch-warn" href={checkHref}>
-                      {t("待确认 {n}", { n: unsure })}
+                      {t("{n} to confirm", { n: unsure })}
                     </a>
                   ) : null}
                 </div>
@@ -243,9 +241,9 @@ function WatchWorkspace(props: EchoProps & { readonly closed: boolean; readonly 
 
         {!closed && viewerRole !== "visitor" && importableCount > 0 ? (
           <div className="ec-rail-foot">
-            <span className="ec-muted">{t("另有 {n} 场活动未开启调研", { n: importableCount })}</span>
+            <span className="ec-muted">{t("{n} untracked events", { n: importableCount })}</span>
             <a className="ec-link-subtle" href="/echo/new">
-              {t("导入活动 ›")}
+              {t("Import Event ›")}
             </a>
           </div>
         ) : null}
@@ -253,12 +251,12 @@ function WatchWorkspace(props: EchoProps & { readonly closed: boolean; readonly 
 
       <main className="ec-stage">
         {loading ? (
-          <SectionSkeleton variant="cards" rows={2} label={t("追踪单")} />
+          <SectionSkeleton variant="cards" rows={2} label={t("Watches")} />
         ) : activeWatch ? (
           <WatchReportView key={activeWatch.id} {...props} id={activeWatch.id} panel="" embedded />
         ) : (
           <div className="ec-empty-box">
-            <p>{t("从左侧选择一项事件或创作者，或新建追踪单。")}</p>
+            <p>{t("Select an event or creator on the left, or start a new watch.")}</p>
           </div>
         )}
       </main>
@@ -308,10 +306,10 @@ function PulseOverview(props: EchoProps & { readonly closed: boolean }): ReactNo
           {pendingEvents.map((r) => (
             <a key={r.event.id} className="ec-todo-item" href={`/echo/e/${recordSlug(r.event.id, r.event.title, codes)}/check`}>
               <div>
-                <strong>{r.event.title || t("未命名")}</strong>
+                <strong>{r.event.title || t("Untitled")}</strong>
                 <span className="ec-muted">{mdLabel(wall(r.event.start, r.event.tz))}</span>
               </div>
-              <span className="ec-tag warn">{t("待确认 {n}", { n: r.outward.unsure })}</span>
+              <span className="ec-tag warn">{t("{n} to confirm", { n: r.outward.unsure })}</span>
             </a>
           ))}
         </section>
@@ -320,7 +318,7 @@ function PulseOverview(props: EchoProps & { readonly closed: boolean }): ReactNo
       {categories.length > 0 ? (
         <div className="ec-cat-bar">
           <button type="button" className={`ec-chip${catFilter === "" ? " on" : ""}`} onClick={() => setCatFilter("")}>
-            {t("全部类别")}
+            {t("All categories")}
           </button>
           {categories.map((c) => (
             <button

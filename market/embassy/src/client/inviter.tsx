@@ -27,7 +27,7 @@ export function InviterHome({ desk }: { readonly desk: Desk }): ReactNode {
           <Ico name="link" size={19} />
         </span>
         <span className="grow">
-          <b>{t("{date} 创建", { date: when(inv.at) })}</b>
+          <b>{t("Created {date}", { date: when(inv.at) })}</b>
           <span className="m">
             {terms(t, inv)} <Unsent pending={inv.pending} />
           </span>
@@ -35,11 +35,11 @@ export function InviterHome({ desk }: { readonly desk: Desk }): ReactNode {
         {on ? (
           <>
             <button type="button" className="em-b sm" onClick={run(() => showInvite(desk, inv))}>
-              {t("链接", { $ctx: "Button: view this invitation's link again" })}
+              {t("Link", { $ctx: "Button: view this invitation's link again" })}
             </button>
             {closed ? null : (
               <button type="button" className="em-b sm ghost" onClick={run(() => props.revoke(inv))}>
-                {t("撤回", { $ctx: "Button: withdraw this invitation" })}
+                {t("Revoke", { $ctx: "Button: withdraw this invitation" })}
               </button>
             )}
           </>
@@ -49,37 +49,37 @@ export function InviterHome({ desk }: { readonly desk: Desk }): ReactNode {
   };
   return (
     <>
-      <Head title={t("邀请")} sub={since ? t("邀请人 · {date}起", { date: when(since.at) }) : t("邀请人")}>
+      <Head title={t("Invite")} sub={since ? t("Inviter · since {date}", { date: when(since.at) }) : t("Inviter")}>
         {closed ? null : (
           <button type="button" className="em-b primary" onClick={() => void openInvite(desk, opening)}>
             <Ico name="plus" size={18} />
-            {t("新建邀请链接")}
+            {t("New Invite Link")}
           </button>
         )}
       </Head>
       <div className="em-stats">
         <div className="em-card em-stat">
-          <span>{t("经你入城")}</span>
+          <span>{t("Joined Through You")}</span>
           <b>{fmt.number(kids.length)}</b>
-          <i>{further ? t("连同他们再请来的 {n} 位", { n: further }) : ""}</i>
+          <i>{further ? t("Plus {n} who joined through them", { n: further }) : ""}</i>
         </div>
         <div className="em-card em-stat">
-          <span>{t("有效链接")}</span>
+          <span>{t("Active Links")}</span>
           <b>{live.length}</b>
           <i />
         </div>
       </div>
       <div className="em-stack">
-        <Card title={t("你开的链接")}>
-          {live.length ? <ul className="em-rows">{live.map(row)}</ul> : <p className="em-quiet">{t("暂无有效的邀请链接")}</p>}
+        <Card title={t("Links")}>
+          {live.length ? <ul className="em-rows">{live.map(row)}</ul> : <p className="em-quiet">{t("No active invite links")}</p>}
           {done.length ? (
             <>
-              <h4 className="em-sec-h">{t("已使用或撤回 {n} 个", { n: done.length })}</h4>
+              <h4 className="em-sec-h">{t("{n} used or revoked", { n: done.length })}</h4>
               <ul className="em-rows">{done.map(row)}</ul>
             </>
           ) : null}
         </Card>
-        <Card title={t("经你入城")}>
+        <Card title={t("Joined Through You")}>
           {kids.length ? (
             <ul className="em-rows">
               {kids.map((p) => (
@@ -88,7 +88,7 @@ export function InviterHome({ desk }: { readonly desk: Desk }): ReactNode {
                   <span className="grow">
                     <b>{names.of(p.id)}</b>
                     <span className="m">
-                      {daysSince(p.at, now) ? t("{date} · {n} 天", { date: when(p.at), n: daysSince(p.at, now) }) : t("今天")}
+                      {daysSince(p.at, now) ? t("{date} · {n} days", { date: when(p.at), n: daysSince(p.at, now) }) : t("Today")}
                     </span>
                   </span>
                   {branchSize(tree, p.id) ? <span className="em-tag">{`+${branchSize(tree, p.id)}`}</span> : null}
@@ -96,7 +96,7 @@ export function InviterHome({ desk }: { readonly desk: Desk }): ReactNode {
               ))}
             </ul>
           ) : (
-            <p className="em-quiet">{t("暂无经你入城的居民")}</p>
+            <p className="em-quiet">{t("No one has joined through you yet")}</p>
           )}
         </Card>
       </div>

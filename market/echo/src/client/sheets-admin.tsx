@@ -39,15 +39,15 @@ export function ShareSheet(props: EchoProps & { readonly report: EchoEventReport
       onOpenChange={(open) => {
         if (!open) go(closeHref);
       }}
-      title={t("分享传播复盘卡")}
-      description={t("静态图片不含待确认内容，亦不设排名；可直接保存发送。")}
-      closeLabel={t("关闭")}
+      title={t("Share Recap Card")}
+      description={t("The image leaves out unconfirmed items and has no rankings. You can save and send it as is.")}
+      closeLabel={t("Close")}
       {...(err ? { error: err } : {})}
       actions={
         <div className="ec-sheet-foot">
           {dataUrl ? (
             <a className="ec-btn primary" href={dataUrl} download={`echo-${report.event.id.replace(/[^a-zA-Z0-9_-]/g, "_")}-${ratio}.png`}>
-              {t("下载 PNG 图片")}
+              {t("Download PNG")}
             </a>
           ) : null}
         </div>
@@ -56,10 +56,10 @@ export function ShareSheet(props: EchoProps & { readonly report: EchoEventReport
       <div className="ec-share-body">
         <div className="ec-seg">
           <button type="button" className={`ec-seg-btn${ratio === "card" ? " on" : ""}`} onClick={() => setRatio("card")}>
-            {t("竖版海报 (9:16)")}
+            {t("Portrait poster (9:16)")}
           </button>
           <button type="button" className={`ec-seg-btn${ratio === "og" ? " on" : ""}`} onClick={() => setRatio("og")}>
-            {t("横版外链卡 (1200×630)")}
+            {t("Landscape card (1200×630)")}
           </button>
         </div>
 
@@ -67,7 +67,7 @@ export function ShareSheet(props: EchoProps & { readonly report: EchoEventReport
           {dataUrl ? (
             <img src={dataUrl} alt={report.event.title} className={`ec-share-img ${ratio}`} />
           ) : (
-            <p className="ec-muted">{t("正在绘制卡片…")}</p>
+            <p className="ec-muted">{t("Drawing card…")}</p>
           )}
         </div>
       </div>
@@ -104,7 +104,7 @@ export function SettingsSheet(props: EchoProps): ReactNode {
     setBusy(true);
     setErr("");
     void saveCaps(runCap, monthCap)
-      .then(() => toast(t("已更新检索调用额度上限")))
+      .then(() => toast(t("Call limits updated")))
       .catch((e: unknown) => setErr(e instanceof Error ? e.message : String(e)))
       .finally(() => setBusy(false));
   };
@@ -116,7 +116,7 @@ export function SettingsSheet(props: EchoProps): ReactNode {
       .then(() => {
         setEditingProvider(null);
         setKeyInput("");
-        toast(value ? t("已保存渠道钥匙") : t("已清除本城自定义钥匙"));
+        toast(value ? t("Key saved") : t("This city’s custom key cleared"));
       })
       .catch((e: unknown) => setErr(e instanceof Error ? e.message : String(e)))
       .finally(() => setBusy(false));
@@ -131,26 +131,30 @@ export function SettingsSheet(props: EchoProps): ReactNode {
           else go("/echo");
         }
       }}
-      title={t("回声检索渠道与配额设置")}
-      description={t("钥匙仅加密保存在城邦主机上，绝不下发至浏览器。开放免钥渠道无需配置即可使用。")}
-      closeLabel={t("关闭")}
+      title={t("Search Channels and Limits")}
+      description={t(
+        "Keys are stored encrypted on this city’s server only and are never sent to browsers. Free channels work without a key.",
+      )}
+      closeLabel={t("Close")}
       {...(err ? { error: err } : {})}
       className="ec-sheet-wide"
     >
       {!svcAvailable ? (
-        <p className="ec-empty">{t("当前主机未启用 @pol/svc-echo 服务；城内反链与手工贴链功能仍可正常使用。")}</p>
+        <p className="ec-empty">
+          {t("Echo search isn’t running on this server. Links within the city and links added by hand still work.")}
+        </p>
       ) : (
         <div className="ec-settings">
           <section className="ec-settings-sec">
-            <h4>{t("检索调用硬上限")}</h4>
+            <h4>{t("Call Limits")}</h4>
             <p className="ec-muted-line">
-              {t("本月已用 {u} 次计费接口调用（免钥开放接口不计入月度配额）。", {
+              {t("{u} paid calls used this month. Free channels don’t count toward the monthly limit.", {
                 u: fmt.number(svc?.usage.calls ?? 0),
               })}
             </p>
             <div className="ec-form-row">
               <label className="ec-field">
-                <span>{t("单场每次检索上限")}</span>
+                <span>{t("Call limit per search for each event")}</span>
                 <input
                   type="number"
                   className="ec-input"
@@ -161,7 +165,7 @@ export function SettingsSheet(props: EchoProps): ReactNode {
                 />
               </label>
               <label className="ec-field">
-                <span>{t("全城每月总调用上限")}</span>
+                <span>{t("Monthly call limit for the city")}</span>
                 <input
                   type="number"
                   className="ec-input"
@@ -173,15 +177,15 @@ export function SettingsSheet(props: EchoProps): ReactNode {
               </label>
             </div>
             <button type="button" className="ec-btn" disabled={busy} onClick={onSaveQuota}>
-              {t("保存配额设置")}
+              {t("Save Limits")}
             </button>
           </section>
 
           <section className="ec-settings-sec">
-            <h4>{t("多渠道 API 钥匙配置")}</h4>
+            <h4>{t("API Keys for Channels")}</h4>
             <p className="ec-muted-line">
               {t(
-                "城邦的所有第三方服务商钥匙（含 AI 模型、搜索源与 Farcaster Neynar）现已统一归口至大使馆配置中心；你也可以在此直接快捷更新。",
+                "All city third-party provider keys (AI models, web search, and Farcaster Neynar) are now unified in Embassy Configuration; you can also quick-update them here.",
               )}{" "}
               <a
                 className="ec-link"
@@ -191,7 +195,7 @@ export function SettingsSheet(props: EchoProps): ReactNode {
                   go("/embassy/providers");
                 }}
               >
-                {t("前往大使馆 · 第三方服务 →")}
+                {t("Open Embassy · Third-Party Providers →")}
               </a>
             </p>
             <div className="ec-provider-list">
@@ -202,11 +206,11 @@ export function SettingsSheet(props: EchoProps): ReactNode {
                 const badgeText =
                   st?.status === "ok"
                     ? st.from === "city"
-                      ? t("已配置（本城）")
-                      : t("已就绪（主机环境）")
+                      ? t("Set up (this city)")
+                      : t("Ready (set on the server)")
                     : st?.status === "invalid"
-                      ? t("钥匙失效")
-                      : t("未配置");
+                      ? t("Key no longer works")
+                      : t("Not set up");
 
                 return (
                   <div key={meta.id} className="ec-provider-row">
@@ -233,11 +237,11 @@ export function SettingsSheet(props: EchoProps): ReactNode {
                           disabled={busy || keyInput.trim() === ""}
                           onClick={() => onSaveKey(meta.id, keyInput.trim())}
                         >
-                          {t("保存")}
+                          {t("Save")}
                         </button>
                         {st?.from === "city" ? (
                           <button type="button" className="ec-btn small" disabled={busy} onClick={() => onSaveKey(meta.id, "")}>
-                            {t("清除")}
+                            {t("Clear")}
                           </button>
                         ) : null}
                         <button
@@ -248,7 +252,7 @@ export function SettingsSheet(props: EchoProps): ReactNode {
                             setKeyInput("");
                           }}
                         >
-                          {t("取消")}
+                          {t("Cancel")}
                         </button>
                       </div>
                     ) : (
@@ -260,7 +264,7 @@ export function SettingsSheet(props: EchoProps): ReactNode {
                           setKeyInput("");
                         }}
                       >
-                        {st?.status === "ok" ? t("更换") : t("配置钥匙")}
+                        {st?.status === "ok" ? t("Change") : t("Set Up Key")}
                       </button>
                     )}
                   </div>

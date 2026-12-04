@@ -96,7 +96,11 @@ function failureInfo(err: unknown): { readonly transient: boolean; readonly word
     const word = err.word ?? "";
     const step = err.step ?? "";
     const msg = err.message || (err instanceof Error ? err.message : "");
-    return { transient: TRANSIENT_WORDS.has(word) || step === "wait", word, text: (msg || "转写失败，请点击重试").slice(0, 400) };
+    return {
+      transient: TRANSIENT_WORDS.has(word) || step === "wait",
+      word,
+      text: (msg || "转写失败，请点击重试").slice(0, 400),
+    };
   }
   const msg = err instanceof Error ? err.message : "转写失败，请点击重试";
   return { transient: false, word: "", text: msg.slice(0, 400) };
@@ -342,7 +346,7 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
 
   const find = (id: string): EpisodeDraft => {
     const draft = draftsCell.getSnapshot().find((d) => d.id === id);
-    if (!draft) throw refusal("未找到这一期");
+    if (!draft) throw refusal("Couldn’t find this episode.");
     return draft;
   };
 
@@ -477,7 +481,11 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
           if (!job.chunkCid) {
             await patchDraft(draftId, (d) =>
               d.transcriptJob
-                ? { ...d, transcriptJob: { ...d.transcriptJob, status: "failed", error: "缺少音频分片" }, updatedAt: ctx.clock.now() }
+                ? {
+                    ...d,
+                    transcriptJob: { ...d.transcriptJob, status: "failed", error: "缺少音频分片" },
+                    updatedAt: ctx.clock.now(),
+                  }
                 : d,
             );
             break;
@@ -568,7 +576,12 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
               d.transcriptJob
                 ? {
                     ...d,
-                    transcriptJob: { ...d.transcriptJob, status: "failed", jobId: "", error: info.text || "转写任务已过期，请点击重试" },
+                    transcriptJob: {
+                      ...d.transcriptJob,
+                      status: "failed",
+                      jobId: "",
+                      error: info.text || "转写任务已过期，请点击重试",
+                    },
                     updatedAt: ctx.clock.now(),
                   }
                 : d,
@@ -954,7 +967,7 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
     async saveShow(input: ShowInput): Promise<void> {
       const city = ctx.city.now();
       const title = input.title.trim();
-      if (!title) throw refusal("请填写节目名称");
+      if (!title) throw refusal("Enter a show title.");
       const guid = studio.getSnapshot().show?.guid || showGuid(`${city.me ?? city.did}:podcast`);
       const cover = input.cover ? await toFileAt(input.cover) : undefined;
       await Shows.put(ctx.store, {
@@ -990,8 +1003,8 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
     },
 
     async setFields(draftId: string, fields: DraftFields): Promise<void> {
-      if (fields.export && !LOUDNESS.has(fields.export.lufs)) throw refusal("响度只能选 -16、-14 或 -23 LUFS");
-      if (fields.pauseRule && !pauseRuleOk(fields.pauseRule)) throw refusal("长停顿的设置不对");
+      if (fields.export && !LOUDNESS.has(fields.export.lufs)) throw refusal("Choose -16, -14 or -23 LUFS for loudness.");
+      if (fields.pauseRule && !pauseRuleOk(fields.pauseRule)) throw refusal("Check the long pause settings.");
       await enqueue(draftId, async () => {
         const was = find(draftId);
         const now = ctx.clock.now();
@@ -1040,8 +1053,8 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
 
     async importTapeTake(draftId: string, takeKey: string): Promise<void> {
       const take = studio.getSnapshot().tapeTakes.find((t) => t.key === takeKey);
-      if (!take) throw refusal("未找到这场录音");
-      if (take.partCids.length === 0) throw refusal("这场录音没有声音");
+      if (!take) throw refusal("Couldn’t find this recording.");
+      if (take.partCids.length === 0) throw refusal("This recording has no sound.");
       const now = ctx.clock.now();
       const text = await takeText(take);
       await change(draftId, (d) => withTake(d, take, now, text));
@@ -1052,7 +1065,7 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
       if (eventsSlice) await localReady(eventsSlice).catch(() => undefined);
       else if (sharedCalendar) await domainCalendarReady(sharedCalendar).catch(() => undefined);
       const row = events.getSnapshot().rows.get(event);
-      if (!row) throw refusal("这场活动没有你能用的录音");
+      if (!row) throw refusal("This event has no recordings you can use.");
       const id = eventDraftId(event);
       if (draftsCell.getSnapshot().some((d) => d.id === id)) return id;
       const city = ctx.city.now();
@@ -1149,7 +1162,7 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
     },
 
     async startTranscript(draftId: string, chunks: readonly SttChunkInput[], lang?: string): Promise<void> {
-      if (!ctx["svc.stt"]) throw refusal("本城没有语音转写服务");
+      if (!ctx["svc.stt"]) throw refusal("This city doesn’t have speech transcription.");
       if (chunks.length === 0) return;
       find(draftId);
       const prevRun = runs.get(draftId);
@@ -1168,7 +1181,7 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
     },
 
     async resumeTranscript(draftId: string): Promise<void> {
-      if (!ctx["svc.stt"]) throw refusal("本城没有语音转写服务");
+      if (!ctx["svc.stt"]) throw refusal("This city doesn’t have speech transcription.");
       const draft = find(draftId);
       if (!draft.transcriptJob) return;
       await patchDraft(draftId, (d) =>
@@ -1219,7 +1232,7 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
       const foldedSpaces = spacesSlice.getSnapshot().fold(view, now, sharedCalendar?.getSnapshot());
       const foldedForms = formsSlice.getSnapshot().fold(view);
       const space = foldedSpaces.spaces.find((sp) => sp.id === input.spaceId);
-      if (!space || !isPodcastSpace(space)) throw refusal("请选择播客室");
+      if (!space || !isPodcastSpace(space)) throw refusal("Choose a podcast room.");
       const def = resolveSpaceScreenDef(space, foldedForms.defs);
       const res = await submitScreenedSpaceHold(ctx.store, {
         city: view.did,
@@ -1244,8 +1257,8 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
         .getSnapshot()
         .fold(view, ctx.clock.now(), sharedCalendar?.getSnapshot())
         .holds.find((h) => h.id === holdId);
-      if (!hold) throw refusal("找不到这条预约记录");
-      if (!view.me || hold.by !== view.me || hold.eventHold) throw refusal("只能取消自己的预订");
+      if (!hold) throw refusal("Reservation not found.");
+      if (!view.me || hold.by !== view.me || hold.eventHold) throw refusal("You can only cancel your own bookings.");
       await SpaceHolds.remove(ctx.store, { key: hold.key, to: view.did });
     },
   };

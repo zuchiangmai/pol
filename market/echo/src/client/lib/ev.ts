@@ -79,33 +79,33 @@ const PLATFORM_NAMES: Readonly<Record<string, string>> = {
   farcaster: "Farcaster",
   x: "X / Twitter",
   youtube: "YouTube",
-  xhs: "小红书",
-  wx: "微信公众号",
-  weibo: "微博",
-  bili: "哔哩哔哩",
-  douyin: "抖音",
-  zhihu: "知乎",
-  xyz: "小宇宙",
+  xhs: "Xiaohongshu",
+  wx: "WeChat Official Accounts",
+  weibo: "Weibo",
+  bili: "Bilibili",
+  douyin: "Douyin",
+  zhihu: "Zhihu",
+  xyz: "Xiaoyuzhou",
   substack: "Substack",
-  sogou: "搜狗微信/知乎",
-  bocha: "博查网页",
-  brave: "Brave 网页",
-  tavily: "Tavily 网页",
-  exa: "Exa 网页",
+  sogou: "Sogou WeChat / Zhihu",
+  bocha: "Bocha Web",
+  brave: "Brave Web",
+  tavily: "Tavily Web",
+  exa: "Exa Web",
   ins: "Instagram",
-  web: "网页文章",
+  web: "Web Article",
 };
 
 const METRIC_NAMES: Readonly<Record<string, string>> = {
-  like: "赞",
-  repost: "转",
-  reply: "评",
-  quote: "引",
-  save: "藏",
-  coin: "币",
-  danmaku: "弹幕",
-  star: "星",
-  fork: "派生",
+  like: "Likes",
+  repost: "Reposts",
+  reply: "Replies",
+  quote: "Quotes",
+  save: "Bookmarks",
+  coin: "Coins",
+  danmaku: "Danmaku",
+  star: "Stars",
+  fork: "Forks",
 };
 
 interface ProviderMeta {
@@ -116,26 +116,36 @@ interface ProviderMeta {
 }
 
 export const PROVIDER_CATALOG: readonly ProviderMeta[] = [
-  { id: "twitterapi", label: "TwitterAPI.io", covers: "X 高级时间窗检索与推文快照（首选）", envHint: "TWITTERAPI_KEY" },
-  { id: "socialdata", label: "SocialData.tools", covers: "X 检索与推文互动备用源", envHint: "SOCIALDATA_API_KEY" },
-  { id: "neynar", label: "Neynar", covers: "Farcaster 频道与动态检索", envHint: "NEYNAR_API_KEY" },
-  { id: "youtube", label: "YouTube Data API v3", covers: "YouTube 视频检索与播放互动", envHint: "YOUTUBE_API_KEY" },
-  { id: "github", label: "GitHub Token", covers: "提高 GitHub 仓库与讨论检索配额", envHint: "GITHUB_TOKEN" },
-  { id: "justoneapi", label: "JustOneAPI", covers: "小红书 / 公众号 / 微博 / B站 / 抖音 / 知乎", envHint: "JUSTONEAPI_KEY" },
-  { id: "tikhub", label: "TikHub", covers: "中文社媒与 X 多平台备用聚合", envHint: "TIKHUB_API_KEY" },
-  { id: "zhipu", label: "智谱开放平台", covers: "搜狗微信与知乎时间窗检索（search_pro_sogou）", envHint: "ZHIPU_API_KEY" },
-  { id: "bocha", label: "博查 Bocha", covers: "中文博客、播客与网页精确时间窗搜索", envHint: "BOCHA_API_KEY" },
-  { id: "brave", label: "Brave Search", covers: "国际独立博客与新闻时间窗搜索", envHint: "BRAVE_API_KEY" },
-  { id: "tavily", label: "Tavily", covers: "国际网页全文片段时间窗搜索", envHint: "TAVILY_API_KEY" },
-  { id: "exa", label: "Exa", covers: "长文、技术博客与 Substack 语义搜索", envHint: "EXA_API_KEY" },
-  { id: "ai", label: "AI 核验钥匙", covers: "待定候选批量原文引证核验（可复用城邦 AI 钥匙）", envHint: "DEEPSEEK_API_KEY" },
+  { id: "twitterapi", label: "TwitterAPI.io", covers: "X search by date range and post snapshots (preferred)", envHint: "TWITTERAPI_KEY" },
+  { id: "socialdata", label: "SocialData.tools", covers: "Backup source for X search and engagement", envHint: "SOCIALDATA_API_KEY" },
+  { id: "neynar", label: "Neynar", covers: "Farcaster channel and cast search", envHint: "NEYNAR_API_KEY" },
+  { id: "youtube", label: "YouTube Data API v3", covers: "YouTube video search and view counts", envHint: "YOUTUBE_API_KEY" },
+  { id: "github", label: "GitHub Token", covers: "Higher limits for GitHub repo and discussion search", envHint: "GITHUB_TOKEN" },
+  { id: "justoneapi", label: "JustOneAPI", covers: "Xiaohongshu, WeChat, Weibo, Bilibili, Douyin and Zhihu", envHint: "JUSTONEAPI_KEY" },
+  { id: "tikhub", label: "TikHub", covers: "Backup for Chinese social media and X across platforms", envHint: "TIKHUB_API_KEY" },
+  {
+    id: "zhipu",
+    label: "Zhipu Open Platform",
+    covers: "Sogou search of WeChat and Zhihu by date range (search_pro_sogou)",
+    envHint: "ZHIPU_API_KEY",
+  },
+  { id: "bocha", label: "Bocha", covers: "Search Chinese blogs, podcasts and web by exact date range", envHint: "BOCHA_API_KEY" },
+  { id: "brave", label: "Brave Search", covers: "Search international independent blogs and news by date range", envHint: "BRAVE_API_KEY" },
+  { id: "tavily", label: "Tavily", covers: "Search international web text by date range", envHint: "TAVILY_API_KEY" },
+  { id: "exa", label: "Exa", covers: "Search long-form posts, tech blogs and Substack by meaning", envHint: "EXA_API_KEY" },
+  {
+    id: "ai",
+    label: "AI Verification Key",
+    covers: "Check quotes in uncertain items against the source (can use this city’s AI key)",
+    envHint: "DEEPSEEK_API_KEY",
+  },
 ];
 
 export const CHANNEL_GROUP_LABELS: Readonly<Record<"open" | "global" | "cn" | "web", string>> = {
-  open: "开放免钥渠道",
-  global: "国际与 Web3 渠道",
-  cn: "中文社媒渠道",
-  web: "时间窗网页搜索",
+  open: "Free channels, no key",
+  global: "International and Web3 channels",
+  cn: "Chinese social media channels",
+  web: "Web search by date range",
 };
 
 export const ALL_CHANNEL_IDS: readonly EchoChannelId[] = [
@@ -174,25 +184,28 @@ export function metricName(key: string, t: EchoSay = tEcho): string {
 
 /** Localized watch card subtitle for object-layer summary patterns. */
 export function watchSubLabel(sub: string, t: EchoSay = tEcho): string {
-  if (sub === "事件追踪") return t("事件追踪");
-  if (sub === "本城活动") return t("本城活动");
+  if (sub === "事件追踪") return t("Event Watch");
+  if (sub === "本城活动") return t("City Event");
   const m = /^(\d+) 原发 · (\d+) 回声$/.exec(sub);
-  if (m) return t("{own} 原发 · {ext} 回声", { own: Number(m[1]), ext: Number(m[2]) });
+  if (m) return t("{own} original · {ext} echoes", { own: Number(m[1]), ext: Number(m[2]) });
   return sub;
 }
 
 /** Localized watch report headline for object-layer summary patterns. */
 export function watchHeadlineLabel(headline: string, t: EchoSay = tEcho): string {
   if (headline === "已建立事件追踪单，可在下方单子内直接贴入链接或发起多渠道扫描。") {
-    return t("已建立事件追踪单，可在下方单子内直接贴入链接或发起多渠道扫描。");
+    return t("Event watch created. Paste links below or run a multi-channel scan.");
   }
   const m = /^已收录 (\d+) 篇帖子，覆盖 (\d+) 个平台、(\d+) 派不同观点。$/.exec(headline);
   if (m) {
-    return t("已收录 {posts} 篇帖子，覆盖 {platforms} 个平台、{views} 派不同观点。", {
-      posts: Number(m[1]),
-      platforms: Number(m[2]),
-      views: Number(m[3]),
-    });
+    return t(
+      "Collected {posts, plural, one {# post} other {# posts}} across {platforms, plural, one {# platform} other {# platforms}} and {views, plural, one {# viewpoint} other {# viewpoints}}.",
+      {
+        posts: Number(m[1]),
+        platforms: Number(m[2]),
+        views: Number(m[3]),
+      },
+    );
   }
   return headline;
 }
@@ -208,43 +221,43 @@ export function eventHeadlineText(
   const p = headlinePartsOf(started, turnout, city, outward);
   if (!p.started) {
     return p.mentions > 0
-      ? t("活动尚未开始：当前已报名 {registered} 人，已有 {mentions} 条预热提及。", {
+      ? t("Event has not started yet: {registered} registered, {mentions} early mentions.", {
           registered: p.registered,
           mentions: p.mentions,
         })
-      : t("活动尚未开始：当前已报名 {registered} 人。", { registered: p.registered });
+      : t("Event has not started yet: {registered} registered.", { registered: p.registered });
   }
 
   const turnoutText =
     p.came > 0
       ? p.ratePct !== null
-        ? t("到场 {came} 人（签到率 {rate}%）", { came: p.came, rate: p.ratePct })
-        : t("到场 {came} 人", { came: p.came })
+        ? t("{came} checked in ({rate}% check-in rate)", { came: p.came, rate: p.ratePct })
+        : t("{came} checked in", { came: p.came })
       : p.registered > 0
-        ? t("报名 {registered} 人", { registered: p.registered })
-        : t("暂无签到记录");
+        ? t("{registered} registered", { registered: p.registered })
+        : t("No check-ins yet");
 
   const cityBits: string[] = [];
-  if (p.liveQuestions > 0) cityBits.push(t("{n} 条现场提问", { n: p.liveQuestions }));
-  if (p.tapeTakes > 0) cityBits.push(t("{n} 段录音", { n: p.tapeTakes }));
-  if (p.archiveMaterials > 0) cityBits.push(t("{n} 件档案", { n: p.archiveMaterials }));
-  if (p.gardenEssays > 0) cityBits.push(t("{n} 篇花园长文", { n: p.gardenEssays }));
-  const cityText = cityBits.length > 0 ? t("城内留下 {items}", { items: cityBits.join(t("、")) }) : t("城内暂无沉淀素材");
+  if (p.liveQuestions > 0) cityBits.push(t("{n} live questions", { n: p.liveQuestions }));
+  if (p.tapeTakes > 0) cityBits.push(t("{n} recordings", { n: p.tapeTakes }));
+  if (p.archiveMaterials > 0) cityBits.push(t("{n} archive items", { n: p.archiveMaterials }));
+  if (p.gardenEssays > 0) cityBits.push(t("{n} Garden essays", { n: p.gardenEssays }));
+  const cityText = cityBits.length > 0 ? t("In-city artifacts: {items}", { items: cityBits.join(t(", ")) }) : t("No in-city artifacts yet");
 
   const outwardText =
     p.mentions > 0
       ? p.peakDay !== null
-        ? t("城外确认 {mentions} 条独立提及、{authors} 位作者（峰值在第 +{peak} 天）", {
+        ? t("{mentions} external mentions from {authors} authors (peaked on day +{peak})", {
             mentions: p.mentions,
             authors: p.authors,
             peak: p.peakDay,
           })
-        : t("城外确认 {mentions} 条独立提及、{authors} 位作者", { mentions: p.mentions, authors: p.authors })
+        : t("{mentions} external mentions from {authors} authors", { mentions: p.mentions, authors: p.authors })
       : p.ownMentions > 0
-        ? t("官方发出 {n} 条动态", { n: p.ownMentions })
-        : t("可随时补充城外相关链接");
+        ? t("{n} official posts", { n: p.ownMentions })
+        : t("Add external links anytime");
 
-  return t("{turnout}；{city}；{outward}。", {
+  return t("{turnout}; {city}; {outward}.", {
     turnout: turnoutText,
     city: cityText,
     outward: outwardText,
@@ -253,7 +266,7 @@ export function eventHeadlineText(
 
 /** Localized creator role label when falling back to the default role. */
 export function creatorRoleText(roleLabel: string, t: EchoSay = tEcho): string {
-  return roleLabel === "创作者" ? t("创作者") : roleLabel;
+  return roleLabel === "创作者" ? t("Creator") : roleLabel;
 }
 
 const SPIKE_LABELS: ReadonlySet<string> = new Set(["现场录音", "档案收录", "档案文件", "档案讨论", "花园长文", "发布台分发"]);
@@ -265,21 +278,26 @@ export function spikeLabelText(label: string, t: EchoSay = tEcho): string {
 
 /** Localized process step date badge when falling back to the generic stage label. */
 export function stepDateText(date: string, t: EchoSay = tEcho): string {
-  return date === "阶段" ? t("阶段") : date;
+  return date === "阶段" ? t("Stage") : date;
 }
 
 /** Localized process step title for deterministic fallback nodes. */
 export function stepTitleText(title: string, t: EchoSay = tEcho): string {
   const m = /^(\d{2}\.\d{2}) 讨论节点$/.exec(title);
-  return m ? t("{date} 讨论节点", { date: m[1] }) : title;
+  return m ? t("{date} Discussion", { date: m[1] }) : title;
 }
 
 /** Localized process step description for deterministic fallback counts. */
 export function stepDescText(desc: string, t: EchoSay = tEcho): string {
   const m1 = /^(\d{2}\.\d{2}) 共收录 (\d+) 篇讨论$/.exec(desc);
-  if (m1) return t("{date} 共收录 {n} 篇讨论", { date: m1[1], n: Number(m1[2]) });
+  if (m1)
+    return t("{n, plural, one {# mention} other {# mentions}} collected on {date}", {
+      $ctx: "step summary, total",
+      date: m1[1],
+      n: Number(m1[2]),
+    });
   const m2 = /^(\d{2}\.\d{2}) 收录 (\d+) 篇讨论$/.exec(desc);
-  if (m2) return t("{date} 收录 {n} 篇讨论", { date: m2[1], n: Number(m2[2]) });
+  if (m2) return t("{n, plural, one {# mention} other {# mentions}} collected on {date}", { date: m2[1], n: Number(m2[2]) });
   return desc;
 }
 

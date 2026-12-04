@@ -56,8 +56,8 @@ const HTTPS = /^https:\/\/[^\s]{1,500}$/;
 const HTTP = /^https?:\/\/[^\s]{1,500}$/;
 const IMAGE = /^https:\/\/datastore\.sola\.day\/[^\s\\"'<>]{1,470}$/;
 const SRC_HOSTS_MAX = 8;
-const REVIEWERS_ONLY = "仅协调者和策展人可执行此操作";
-const COORDINATORS_ONLY = "仅协调者可连接 Social Layer";
+const REVIEWERS_ONLY = "Only coordinators and curators can do this.";
+const COORDINATORS_ONLY = "Only coordinators can connect Social Layer.";
 
 const placeKey = (place: string): string =>
   String(place || "")
@@ -936,7 +936,7 @@ export function layerOf(ctx: Ctx): LayerPart {
     },
     async autoOn(c, f, settings) {
       mustReview(c);
-      if (!DAY.test(settings.since)) throw new Error("请先填写起始日期");
+      if (!DAY.test(settings.since)) throw new Error("Enter a start date first.");
       await Autos.put(ctx.store, {
         key: f.group.id,
         to: c.id,
@@ -1035,7 +1035,7 @@ export function layerOf(ctx: Ctx): LayerPart {
     },
     async pull(c, group, between) {
       const sola = mustServe();
-      if (!SID.test(group)) throw new Error("Social Layer 群组链接不正确");
+      if (!SID.test(group)) throw new Error("Check the Social Layer group link and enter it again.");
       const got = await sola.call("pull", { group, ...(between ? { from: between.from, to: between.to } : {}) });
       return got.events.map((x) => remoteOf(x, group)).filter((x): x is SolaRemote => x !== undefined && here(c.id));
     },

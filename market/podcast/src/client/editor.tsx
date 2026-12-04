@@ -29,9 +29,9 @@ const MIN_VIEW_MS = 4000;
 
 function duration(ms: number, t: T): string {
   const s = Math.round(ms / 1000);
-  if (s < 60) return t("{s} 秒", { s });
+  if (s < 60) return t("{s} s", { s });
   const m = Math.floor(s / 60);
-  return s % 60 === 0 ? t("{m} 分", { m }) : t("{m} 分 {s} 秒", { m, s: s % 60 });
+  return s % 60 === 0 ? t("{m} min", { m }) : t("{m} min {s} s", { m, s: s % 60 });
 }
 
 function tickStep(viewMs: number, width: number): number {
@@ -244,21 +244,21 @@ export function Editor(props: EditorProps): ReactNode {
   const lanesHeight = lanes.length * (LANE_H + 1);
 
   const backTarget = backTo(props.isBinned ? "/podcast/bin" : "/podcast");
-  const backLabel = backTarget === "/podcast" ? t("返回单集列表") : t("返回");
+  const backLabel = backTarget === "/podcast" ? t("Back to Episodes") : t("Back");
   const goBack = (): void => (props.up ? props.up(backTarget) : go(backTarget));
   const epTitle = draftTitle(draft, t);
   const editorActions = (
     <>
       <span className="pc-muted pc-small pc-bar-sub">
-        {[draft.episodeNumber > 0 ? t("第 {n} 期", { n: draft.episodeNumber }) : "", t("草稿")].filter(Boolean).join(" · ")}
+        {[draft.episodeNumber > 0 ? t("Episode {n}", { n: draft.episodeNumber }) : "", t("Draft")].filter(Boolean).join(" · ")}
       </span>
-      <span className="pc-muted pc-small pc-saved">{t("已保存在这台设备上")}</span>
+      <span className="pc-muted pc-small pc-saved">{t("Saved on this device")}</span>
       <Button variant="primary" onClick={() => setExportOpen(true)} disabled={draft.clips.length === 0 && draft.music.length === 0}>
-        {t("导出")}
+        {t("Export")}
       </Button>
     </>
   );
-  const appTitle = props.useApps((apps) => apps.find((a) => a.name === "podcast")?.title ?? t("播客"));
+  const appTitle = props.useApps((apps) => apps.find((a) => a.name === "podcast")?.title ?? t("Podcasts"));
   const plainBar = <PageBar title={epTitle} picture={null} back={{ label: backLabel, go: goBack }} actions={editorActions} />;
 
   return (
@@ -270,14 +270,14 @@ export function Editor(props: EditorProps): ReactNode {
         { fallback: plainBar },
       )}
       {renderFactorySlot("city.line", {})}
-      <nav className="pc-panes" aria-label={t("剪辑器")}>
+      <nav className="pc-panes" aria-label={t("Editor")}>
         {(
           [
-            ["edit", t("剪辑")],
-            ["transcript", t("文稿")],
-            ["assets", t("素材")],
-            ["suggest", t("建议")],
-            ["info", t("单集资料")],
+            ["edit", t("Edit")],
+            ["transcript", t("Transcript")],
+            ["assets", t("Sounds")],
+            ["suggest", t("Suggestions")],
+            ["info", t("Episode Details")],
           ] as const
         ).map(([k, label]) => (
           <button key={k} type="button" className={pane === k ? "on" : ""} aria-pressed={pane === k} onClick={() => actions.setPane(k)}>
@@ -295,17 +295,19 @@ export function Editor(props: EditorProps): ReactNode {
           musicAssets={musicAssets}
           voiceAssets={voiceAssets}
         />
-        <main className="pc-center" aria-label={t("剪辑")}>
+        <main className="pc-center" aria-label={t("Edit")}>
           {!hasSound ? (
             <div className="pc-empty">
-              <h2>{t("这一期还没有声音")}</h2>
-              <p className="pc-muted">{t("录音，或导入录好的文件。一次导入同一场录音的几条音轨时，会自动对齐。")}</p>
+              <h2>{t("This episode has no sound yet.")}</h2>
+              <p className="pc-muted">
+                {t("Record, or import recorded files. Tracks from one recording that you import together are aligned automatically.")}
+              </p>
               <div className="pc-row-actions">
                 <Button variant="primary" onClick={() => setAsk({ kind: "record" })}>
-                  {t("录音")}
+                  {t("Record")}
                 </Button>
-                <Button onClick={() => setAsk({ kind: "pick" })}>{t("导入文件")}</Button>
-                {snap.tapeTakes.length > 0 ? <Button onClick={() => setAsk({ kind: "tape" })}>{t("现场录音")}</Button> : null}
+                <Button onClick={() => setAsk({ kind: "pick" })}>{t("Import Files")}</Button>
+                {snap.tapeTakes.length > 0 ? <Button onClick={() => setAsk({ kind: "tape" })}>{t("Event Recordings")}</Button> : null}
               </div>
             </div>
           ) : (
@@ -317,7 +319,7 @@ export function Editor(props: EditorProps): ReactNode {
                   {chapters.map(({ chapter, atMs }) =>
                     atMs === undefined || atMs < view.from || atMs > view.to ? null : (
                       <span key={chapter.id} className="pc-flag" style={{ left: xOf(atMs) }}>
-                        {chapter.title || t("未命名章节")}
+                        {chapter.title || t("Untitled chapter")}
                       </span>
                     ),
                   )}
@@ -334,7 +336,7 @@ export function Editor(props: EditorProps): ReactNode {
                     <div key={lane.key} className="pc-head" style={{ height: LANE_H }}>
                       <span className="pc-who">
                         <i style={{ background: lane.color }} />
-                        {lane.speaker || t("音轨 {n}", { n: lane.index + 1 })}
+                        {lane.speaker || t("Track {n}", { n: lane.index + 1 })}
                       </span>
                       <button
                         type="button"
@@ -344,14 +346,14 @@ export function Editor(props: EditorProps): ReactNode {
                           for (const a of lane.assets) run(edit(draft.id, { op: "muteTrack", asset: a.id, muted: !lane.muted }));
                         }}
                       >
-                        {t("静音")}
+                        {t("Mute")}
                       </button>
                     </div>
                   ))}
                   <div className="pc-head pc-head-music">
                     <span className="pc-who">
                       <i className="pc-music-dot" />
-                      {t("配乐")}
+                      {t("Music")}
                     </span>
                   </div>
                 </div>
@@ -384,12 +386,12 @@ export function Editor(props: EditorProps): ReactNode {
                           style={{ left: xOf(m.atMs), width: Math.max(8, (len / span) * width) }}
                           onClick={() => setMusicSel(musicSel === m.id ? null : m.id)}
                         >
-                          {asset?.name || t("配乐")}
+                          {asset?.name || t("Music")}
                         </button>
                       );
                     })}
                     {draft.music.length === 0 ? (
-                      <span className="pc-muted pc-small pc-music-hint">{t("在素材里选「放到时间线」，添加配乐。")}</span>
+                      <span className="pc-muted pc-small pc-music-hint">{t("To add music, choose Place on Timeline in Sounds.")}</span>
                     ) : null}
                   </div>
                   <div className="pc-over" style={{ height: lanesHeight }}>
@@ -404,9 +406,9 @@ export function Editor(props: EditorProps): ReactNode {
                             className="pc-cut-badge"
                             onPointerDown={(e) => e.stopPropagation()}
                             onClick={() => run(edit(draft.id, { op: "restore", atMs: c.atMs }))}
-                            aria-label={t("恢复这里删掉的 {d}", { d: duration(c.removedMs, t) })}
+                            aria-label={t("Restore the {d} removed here", { d: duration(c.removedMs, t) })}
                           >
-                            {t("已删 {d}", { d: duration(c.removedMs, t) })}
+                            {t("{d} removed", { d: duration(c.removedMs, t) })}
                           </button>
                         </span>
                       ),
@@ -428,12 +430,12 @@ export function Editor(props: EditorProps): ReactNode {
                           ),
                         }}
                       >
-                        <b>{t("停顿 {s} 秒", { s: ((focused.pause.toMs - focused.pause.fromMs) / 1000).toFixed(1) })}</b>
+                        <b>{t("{s} s pause", { s: ((focused.pause.toMs - focused.pause.fromMs) / 1000).toFixed(1) })}</b>
                       </span>
                     ) : null}
                     {sel ? (
                       <span className="pc-sel" style={{ left: xOf(sel.fromMs), width: Math.max(2, xOf(sel.toMs) - xOf(sel.fromMs)) }}>
-                        <b>{t("已选 {d}", { d: duration(sel.toMs - sel.fromMs, t) })}</b>
+                        <b>{t("{d} selected", { d: duration(sel.toMs - sel.fromMs, t) })}</b>
                       </span>
                     ) : null}
                   </div>
@@ -446,37 +448,37 @@ export function Editor(props: EditorProps): ReactNode {
                 <button
                   type="button"
                   className="pc-play"
-                  aria-label={player.playing ? t("暂停") : t("播放")}
+                  aria-label={player.playing ? t("Pause") : t("Play")}
                   onClick={toggle}
                   disabled={player.loading}
                 >
                   {player.playing ? "❚❚" : "▶"}
                 </button>
                 <span className="pc-mono pc-pos">{stamp(player.positionMs)}</span>
-                <span className="pc-muted pc-small">{player.loading ? t("正在读取音频…") : t("共 {d}", { d: stamp(total) })}</span>
+                <span className="pc-muted pc-small">{player.loading ? t("Loading audio…") : t("{d} total", { d: stamp(total) })}</span>
                 <span className="pc-zoom">
-                  <button type="button" className="pc-mini" aria-label={t("缩小")} onClick={() => zoom(2)}>
+                  <button type="button" className="pc-mini" aria-label={t("Zoom Out")} onClick={() => zoom(2)}>
                     −
                   </button>
-                  <button type="button" className="pc-mini" aria-label={t("放大")} onClick={() => zoom(0.5)}>
+                  <button type="button" className="pc-mini" aria-label={t("Zoom In")} onClick={() => zoom(0.5)}>
                     +
                   </button>
                   <button type="button" className="pc-mini" onClick={() => setView({ from: 0, to: Math.max(MIN_VIEW_MS, total) })}>
-                    {t("全部")}
+                    {t("All")}
                   </button>
                 </span>
                 <span className="pc-grow" />
-                <Key keep={keep} label={t("切开")} k="S" onClick={() => run(edit(draft.id, { op: "split", atMs: player.positionMs }))} />
-                <Key keep={keep} label={t("删除")} k="Delete" danger disabled={!sel} onClick={cutSelection} />
-                <Key keep={keep} label={t("静音所选")} k="" disabled={!sel || sel.lane === undefined} onClick={muteSelection} />
-                <Key keep={keep} label={t("添加章节")} k="M" onClick={addChapter} />
-                <Key keep={keep} label={t("撤销")} k="⌘Z" disabled={history.undo === 0} onClick={() => run(undo(draft.id))} />
+                <Key keep={keep} label={t("Split")} k="S" onClick={() => run(edit(draft.id, { op: "split", atMs: player.positionMs }))} />
+                <Key keep={keep} label={t("Delete")} k="Delete" danger disabled={!sel} onClick={cutSelection} />
+                <Key keep={keep} label={t("Mute Selection")} k="" disabled={!sel || sel.lane === undefined} onClick={muteSelection} />
+                <Key keep={keep} label={t("Add Chapter")} k="M" onClick={addChapter} />
+                <Key keep={keep} label={t("Undo")} k="⌘Z" disabled={history.undo === 0} onClick={() => run(undo(draft.id))} />
               </div>
             </section>
           )}
           {hasSound ? (
             <>
-              <div className="pc-center-tabs" role="tablist" aria-label={t("剪辑辅助视图")}>
+              <div className="pc-center-tabs" role="tablist" aria-label={t("Editor views")}>
                 <button
                   type="button"
                   role="tab"
@@ -484,7 +486,7 @@ export function Editor(props: EditorProps): ReactNode {
                   className={centerTab === "marks" ? "on" : ""}
                   onClick={() => actions.setCenterTab("marks")}
                 >
-                  {t("章节与切点")}
+                  {t("Chapters and Cuts")}
                 </button>
                 <button
                   type="button"
@@ -493,7 +495,7 @@ export function Editor(props: EditorProps): ReactNode {
                   className={centerTab === "transcript" ? "on" : ""}
                   onClick={() => actions.setCenterTab("transcript")}
                 >
-                  <span>{t("文稿")}</span>
+                  <span>{t("Transcript")}</span>
                   {(draft.transcript?.segs.length ?? 0) > 0 ? (
                     <span className="pc-tab-count">{draft.transcript?.segs.length}</span>
                   ) : draft.transcriptJob?.status === "pending" ? (
@@ -509,12 +511,12 @@ export function Editor(props: EditorProps): ReactNode {
             </>
           ) : null}
         </main>
-        <aside className="pc-info" aria-label={side === "suggest" ? t("建议") : t("单集资料")}>
+        <aside className="pc-info" aria-label={side === "suggest" ? t("Suggestions") : t("Episode Details")}>
           <div className="pc-side-tabs" role="tablist">
             {(
               [
-                ["suggest", t("建议")],
-                ["info", t("单集资料")],
+                ["suggest", t("Suggestions")],
+                ["info", t("Episode Details")],
               ] as const
             ).map(([k, label]) => (
               <button
@@ -551,10 +553,10 @@ export function Editor(props: EditorProps): ReactNode {
         <div className="pc-work" role="status">
           <span>
             {work.kind === "extract"
-              ? t("正在提取音轨… {p}%", { p: Math.round(work.share * 100) })
+              ? t("Extracting audio… {p}%", { p: Math.round(work.share * 100) })
               : work.kind === "transcribe"
-                ? t("正在准备转写… {p}%", { p: Math.round(work.share * 100) })
-                : t("正在导入… {p}%", { p: Math.round(work.share * 100) })}
+                ? t("Preparing audio… {p}%", { p: Math.round(work.share * 100) })
+                : t("Importing… {p}%", { p: Math.round(work.share * 100) })}
           </span>
           <span className="pc-work-bar" aria-hidden="true">
             <span className="pc-work-fill" style={{ width: `${Math.max(4, Math.round(work.share * 100))}%` }} />
@@ -601,7 +603,7 @@ function Overview(props: {
   return (
     <div
       className="pc-overview"
-      title={t("全集概览")}
+      title={t("Whole Episode")}
       onPointerDown={(e) => {
         e.currentTarget.setPointerCapture(e.pointerId);
         move(e);
@@ -664,9 +666,9 @@ function LaneView(props: {
               className="pc-tag"
               onPointerDown={(e) => e.stopPropagation()}
               onClick={() => onUnmute(m.id)}
-              aria-label={t("取消这一段的静音")}
+              aria-label={t("Unmute This Part")}
             >
-              {t("已静音")}
+              {t("Muted")}
             </button>
           </span>
         ),
@@ -694,7 +696,7 @@ function Marks(props: EditorProps & { musicSel: string | null; onMusicSel: (id: 
         {editing ? (
           <input
             className="pc-input pc-grow"
-            aria-label={t("章节标题")}
+            aria-label={t("Chapter title")}
             value={renaming.text}
             onChange={(e) => setRenaming({ id: chapter.id, text: e.target.value })}
             onKeyDown={(e) => {
@@ -710,17 +712,17 @@ function Marks(props: EditorProps & { musicSel: string | null; onMusicSel: (id: 
           />
         ) : (
           <span className={`pc-grow${chapter.title ? "" : " pc-muted"}`}>
-            {chapter.title || t("未命名章节")}
-            {atMs === undefined ? <span className="pc-muted pc-small">{` · ${t("这一刻已被删掉")}`}</span> : null}
+            {chapter.title || t("Untitled chapter")}
+            {atMs === undefined ? <span className="pc-muted pc-small">{` · ${t("This moment was cut")}`}</span> : null}
           </span>
         )}
         {editing ? null : (
           <button type="button" className="pc-text" onClick={() => setRenaming({ id: chapter.id, text: chapter.title })}>
-            {t("改名")}
+            {t("Rename")}
           </button>
         )}
         <button type="button" className="pc-text" onClick={() => run(edit(draft.id, { op: "removeChapter", chapter: chapter.id }))}>
-          {t("移除")}
+          {t("Remove")}
         </button>
       </li>
     );
@@ -736,12 +738,12 @@ function Marks(props: EditorProps & { musicSel: string | null; onMusicSel: (id: 
             {stamp(c.atMs)}
           </button>
           <span className="pc-cut-icon" aria-hidden="true" />
-          <span className="pc-grow pc-muted">{t("切点 · 这里删了 {d}", { d: duration(c.removedMs, t) })}</span>
+          <span className="pc-grow pc-muted">{t("Cut · {d} removed here", { d: duration(c.removedMs, t) })}</span>
           <button type="button" className="pc-text" onClick={() => run(seek(draft, Math.max(0, c.atMs - 3000)))}>
-            {t("试听")}
+            {t("Listen")}
           </button>
           <button type="button" className="pc-text pc-link" onClick={() => run(edit(draft.id, { op: "restore", atMs: c.atMs }))}>
-            {t("恢复")}
+            {t("Restore")}
           </button>
         </li>
       ),
@@ -750,12 +752,12 @@ function Marks(props: EditorProps & { musicSel: string | null; onMusicSel: (id: 
   rows.sort((a, b) => a.at - b.at);
   const music = draft.music.find((m) => m.id === musicSel);
   return (
-    <section className="pc-marks" aria-label={t("章节与切点")}>
+    <section className="pc-marks" aria-label={t("Chapters and Cuts")}>
       {music ? (
         <div className="pc-music-edit">
-          <strong>{draft.assets.find((a) => a.id === music.asset)?.name || t("配乐")}</strong>
+          <strong>{draft.assets.find((a) => a.id === music.asset)?.name || t("Music")}</strong>
           <label>
-            {t("淡入（秒）")}
+            {t("Fade in (seconds)")}
             <input
               className="pc-input pc-num"
               type="number"
@@ -774,7 +776,7 @@ function Marks(props: EditorProps & { musicSel: string | null; onMusicSel: (id: 
             />
           </label>
           <label>
-            {t("淡出（秒）")}
+            {t("Fade out (seconds)")}
             <input
               className="pc-input pc-num"
               type="number"
@@ -801,16 +803,20 @@ function Marks(props: EditorProps & { musicSel: string | null; onMusicSel: (id: 
               onMusicSel(null);
             }}
           >
-            {t("从时间线移除")}
+            {t("Remove from Timeline")}
           </button>
         </div>
       ) : null}
       <div className="pc-marks-head">
-        <h2>{t("章节与切点")}</h2>
-        <span className="pc-muted pc-small">{t("删除一段后，后面的内容自动接上；切点处可以恢复。")}</span>
+        <h2>{t("Chapters and Cuts")}</h2>
+        <span className="pc-muted pc-small">
+          {t("When you delete a part, what follows moves up to close the gap. You can restore it at the cut.")}
+        </span>
       </div>
       {rows.length === 0 && lost.length === 0 ? (
-        <p className="pc-muted pc-small">{t("在时间线上拖动选一段，按「删除」；在播放位置按「添加章节」。")}</p>
+        <p className="pc-muted pc-small">
+          {t("Drag on the timeline to select a part, then choose Delete. To add a chapter at the playhead, choose Add Chapter.")}
+        </p>
       ) : (
         <ul className="pc-mark-list">
           {rows.map((r) => r.node)}
@@ -839,17 +845,17 @@ function Assets(
     const item = snap.soundKit[slot];
     return item && !musicAssets.some((a) => a.cid === item.cid);
   });
-  const name = (a: Asset): string => a.speaker || a.name || t("录音");
+  const name = (a: Asset): string => a.speaker || a.name || t("Record");
   const menu = (a: Asset): ReactNode => (
     <AssetMenu
       t={t}
       items={[
         ...(a.kind === "music"
-          ? [{ label: t("放到时间线"), onSelect: () => run(edit(draft.id, { op: "placeMusic", asset: a.id, atMs: at })) }]
+          ? [{ label: t("Place on Timeline"), onSelect: () => run(edit(draft.id, { op: "placeMusic", asset: a.id, atMs: at })) }]
           : []),
-        ...(a.kind === "voice" ? [{ label: t("改名"), onSelect: () => onAsk({ kind: "rename", asset: a }) }] : []),
+        ...(a.kind === "voice" ? [{ label: t("Rename"), onSelect: () => onAsk({ kind: "rename", asset: a }) }] : []),
         {
-          label: t("删除"),
+          label: t("Delete"),
           danger: true,
           onSelect: () =>
             isUsed(draft, a.id) ? onAsk({ kind: "remove", asset: a }) : run(edit(draft.id, { op: "removeAsset", asset: a.id })),
@@ -858,29 +864,29 @@ function Assets(
     />
   );
   return (
-    <aside className="pc-assets" aria-label={t("素材")}>
+    <aside className="pc-assets" aria-label={t("Sounds")}>
       <div className="pc-assets-head">
-        <h2>{t("素材")}</h2>
+        <h2>{t("Sounds")}</h2>
         <AssetMenu
           t={t}
-          label={t("添加")}
+          label={t("Add")}
           items={[
-            { label: t("录音"), onSelect: () => onAsk({ kind: "record" }) },
-            { label: t("导入文件"), onSelect: () => onAsk({ kind: "pick" }) },
-            ...(snap.tapeTakes.length > 0 ? [{ label: t("现场录音"), onSelect: () => onAsk({ kind: "tape" }) }] : []),
+            { label: t("Record"), onSelect: () => onAsk({ kind: "record" }) },
+            { label: t("Import Files"), onSelect: () => onAsk({ kind: "pick" }) },
+            ...(snap.tapeTakes.length > 0 ? [{ label: t("Event Recordings"), onSelect: () => onAsk({ kind: "tape" }) }] : []),
           ]}
         />
       </div>
-      {sessionsInOrder.length > 0 ? <h3 className="pc-group">{t("录音")}</h3> : null}
+      {sessionsInOrder.length > 0 ? <h3 className="pc-group">{t("Record")}</h3> : null}
       {sessionsInOrder.map((s, i) => {
         const tracks = voiceAssets.filter((a) => a.session === s.id);
         return (
           <div key={s.id} className="pc-card">
             <div className="pc-card-head">
               <span className="pc-grow">
-                <strong>{t("第 {n} 场录音", { n: i + 1 })}</strong>
+                <strong>{t("Recording {n}", { n: i + 1 })}</strong>
                 <span className="pc-muted pc-small">
-                  {tracks.length > 1 ? t("{n} 条音轨，已对齐，一起剪", { n: tracks.length }) : stamp(s.durationMs)}
+                  {tracks.length > 1 ? t("{n} tracks, aligned and edited together", { n: tracks.length }) : stamp(s.durationMs)}
                 </span>
               </span>
             </div>
@@ -897,15 +903,15 @@ function Assets(
           </div>
         );
       })}
-      {musicAssets.length > 0 || kitLeft.length > 0 ? <h3 className="pc-group">{t("配乐与其他音频")}</h3> : null}
+      {musicAssets.length > 0 || kitLeft.length > 0 ? <h3 className="pc-group">{t("Music and Other Audio")}</h3> : null}
       {musicAssets.map((a) => (
         <div key={a.id} className="pc-card pc-track">
           <i className="pc-music-dot" />
           <span className="pc-grow">
-            <span className="pc-ellipsis">{a.name || t("配乐")}</span>
+            <span className="pc-ellipsis">{a.name || t("Music")}</span>
             <span className="pc-muted pc-small">
               {stamp(a.durationMs)}
-              {isUsed(draft, a.id) ? "" : ` · ${t("没用到")}`}
+              {isUsed(draft, a.id) ? "" : ` · ${t("Not used")}`}
             </span>
           </span>
           {menu(a)}
@@ -918,16 +924,18 @@ function Assets(
             <i className="pc-music-dot" />
             <span className="pc-grow">
               <span className="pc-ellipsis">{item.label}</span>
-              <span className="pc-muted pc-small">{slot === "intro" ? t("节目的片头音乐") : t("节目的片尾音乐")}</span>
+              <span className="pc-muted pc-small">{slot === "intro" ? t("The show’s intro music") : t("The show’s outro music")}</span>
             </span>
             <button type="button" className="pc-text pc-link" onClick={() => run(addKitMusic(draft.id, slot))}>
-              {t("用在这一期")}
+              {t("Use in This Episode")}
             </button>
           </div>
         ) : null;
       })}
       <span className="pc-grow" />
-      <p className="pc-muted pc-small">{t("共 {size}，只存在这台设备上。", { size: `${Math.round(size / 1024 / 1024)} MB` })}</p>
+      <p className="pc-muted pc-small">
+        {t("{size} in total, stored only on this device.", { size: `${Math.round(size / 1024 / 1024)} MB` })}
+      </p>
     </aside>
   );
 }
@@ -941,7 +949,7 @@ function AssetMenu(props: { t: T; label?: string; items: { label: string; danger
             + {props.label}
           </button>
         ) : (
-          <button type="button" className="pc-icon" aria-label={props.t("更多操作")}>
+          <button type="button" className="pc-icon" aria-label={props.t("More")}>
             ···
           </button>
         )
@@ -977,7 +985,7 @@ function Info(props: EditorProps): ReactNode {
     seen.current = { ...seen.current, about: nextAbout };
     run(setFields(draft.id, { about: nextAbout }));
     setMatSheet(null);
-    toast(t("已写入单集简介"));
+    toast(t("Added to the episode description"));
   };
   const formatMaterialNote = (item: ArchiveMaterialItem): string => {
     if (item.kind === "link" && item.url) return `${item.title}\n${item.url}`;
@@ -992,16 +1000,16 @@ function Info(props: EditorProps): ReactNode {
   return (
     <>
       <div className="pc-cover-row">
-        {coverUrl ? <img className="pc-cover" src={coverUrl} alt={t("单集封面")} /> : <span className="pc-cover" aria-hidden="true" />}
+        {coverUrl ? <img className="pc-cover" src={coverUrl} alt={t("Episode cover")} /> : <span className="pc-cover" aria-hidden="true" />}
         <div className="pc-cover-side">
-          <span className="pc-muted pc-small">{draft.cover ? t("这一期的封面。") : t("正在使用节目封面。")}</span>
+          <span className="pc-muted pc-small">{draft.cover ? t("This episode’s cover.") : t("Using the show’s cover.")}</span>
           <div className="pc-cover-btns">
-            <Button onClick={() => coverRef.current?.click()}>{draft.cover ? t("换一张") : t("为这一期单独设置")}</Button>
-            {pickArchiveCover ? <Button onClick={() => setMatSheet("cover")}>{t("从素材库选图")}</Button> : null}
+            <Button onClick={() => coverRef.current?.click()}>{draft.cover ? t("Change Image") : t("Set for this episode only")}</Button>
+            {pickArchiveCover ? <Button onClick={() => setMatSheet("cover")}>{t("Choose from Archive")}</Button> : null}
           </div>
           {draft.cover ? (
             <button type="button" className="pc-text" onClick={() => run(setFields(draft.id, { cover: null }))}>
-              {t("改用节目封面")}
+              {t("Use Show Cover")}
             </button>
           ) : null}
           <input
@@ -1019,17 +1027,17 @@ function Info(props: EditorProps): ReactNode {
       </div>
       <div className="pc-two">
         <label className="pc-field pc-grow">
-          <span>{t("标题")}</span>
+          <span>{t("Title")}</span>
           <input
             className="pc-input"
             value={title}
-            placeholder={t("未命名单集")}
+            placeholder={t("Untitled episode")}
             onChange={(e) => setTitle(e.target.value)}
             onBlur={() => title !== draft.title && run(setFields(draft.id, { title }))}
           />
         </label>
         <label className="pc-field pc-n">
-          <span>{t("期号")}</span>
+          <span>{t("Episode number")}</span>
           <input
             className="pc-input"
             inputMode="numeric"
@@ -1044,10 +1052,10 @@ function Info(props: EditorProps): ReactNode {
       </div>
       <div className="pc-field">
         <div className="pc-field-head">
-          <label htmlFor={`pc-about-${draft.id}`}>{t("简介")}</label>
+          <label htmlFor={`pc-about-${draft.id}`}>{t("Description")}</label>
           {hasAnyMaterials || loadTapeQuotes ? (
             <button type="button" className="pc-text pc-link" onClick={() => setMatSheet("notes")}>
-              {t("引用档案素材")}
+              {t("Quote from Archive")}
             </button>
           ) : null}
         </div>
@@ -1059,17 +1067,19 @@ function Info(props: EditorProps): ReactNode {
           onChange={(e) => setAbout(e.target.value)}
           onBlur={() => about !== draft.about && run(setFields(draft.id, { about }))}
         />
-        <span className="pc-muted pc-small">{t("复制简介时，章节的时间和标题会附在后面。")}</span>
+        <span className="pc-muted pc-small">{t("When you copy the description, each chapter’s time and title is added after it.")}</span>
       </div>
       <div className="pc-facts">
-        <h3>{t("这一期的进度")}</h3>
+        <h3>{t("Episode progress")}</h3>
         <dl>
-          <dt>{t("成片")}</dt>
-          <dd>{`${stamp(timelineLength(draft))} · ${t("{n} 个章节", { n: draft.chapters.length })}`}</dd>
-          <dt>{t("剪辑")}</dt>
-          <dd>{t("已删 {n} 处", { n: cutPoints(draft.clips).length })}</dd>
-          <dt>{t("导出")}</dt>
-          <dd>{draft.lastExport ? (stale ? t("导出之后又改过") : t("是最新的")) : t("还没有导出")}</dd>
+          <dt>{t("Episode")}</dt>
+          <dd>{`${stamp(timelineLength(draft))} · ${t("{n} chapters", { n: draft.chapters.length })}`}</dd>
+          <dt>{t("Edit")}</dt>
+          <dd>{t("{n} cuts", { n: cutPoints(draft.clips).length })}</dd>
+          <dt>{t("Export")}</dt>
+          <dd>
+            {draft.lastExport ? (stale ? t("Edited since export", { $ctx: "export detail row" }) : t("Up to date")) : t("Not exported yet")}
+          </dd>
         </dl>
       </div>
       {matSheet !== null ? (
@@ -1078,8 +1088,8 @@ function Info(props: EditorProps): ReactNode {
           onOpenChange={(o) => {
             if (!o) setMatSheet(null);
           }}
-          title={matSheet === "cover" ? t("从档案馆选择封面") : t("从档案馆引用素材")}
-          closeLabel={t("关闭")}
+          title={matSheet === "cover" ? t("Choose Cover from Archive") : t("Quote Items from Archive")}
+          closeLabel={t("Close")}
         >
           <MaterialPicker
             archiveItems={snap.archiveMaterials ?? []}
@@ -1090,7 +1100,7 @@ function Info(props: EditorProps): ReactNode {
             useFile={useFile}
             renderQuoteActions={(item, q) => (
               <Button variant="primary" onClick={() => appendToAbout(formatQuoteNote(item, q))}>
-                {t("写入简介")}
+                {t("Add to Description")}
               </Button>
             )}
             renderItemActions={(item, { expanded, toggleAudio }) =>
@@ -1107,19 +1117,19 @@ function Info(props: EditorProps): ReactNode {
                       );
                     }}
                   >
-                    {t("设为封面")}
+                    {t("Set as Cover")}
                   </Button>
                 ) : null
               ) : item.kind === "audio" ? (
                 <>
                   <Button variant="primary" onClick={toggleAudio}>
-                    {expanded ? t("收起转写金句") : t("展开转写金句")}
+                    {expanded ? t("Hide Quotes") : t("Show Quotes")}
                   </Button>
-                  <Button onClick={() => appendToAbout(formatMaterialNote(item))}>{t("写入简介")}</Button>
+                  <Button onClick={() => appendToAbout(formatMaterialNote(item))}>{t("Add to Description")}</Button>
                 </>
               ) : (
                 <Button variant="primary" onClick={() => appendToAbout(formatMaterialNote(item))}>
-                  {t("写入简介")}
+                  {t("Add to Description")}
                 </Button>
               )
             }

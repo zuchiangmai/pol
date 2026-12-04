@@ -165,7 +165,7 @@ describe("D6: an event in a managed space goes out only once the space and the e
             expect(e.space).toMatchObject({ name: "Hall A", standing: space, ...(space === "no" ? { why: "维修中" } : {}) });
           if (review === "no") expect(e.space).toBeNull();
           if ((rule === "review" || space === "no") && space !== "ok" && review !== "no") {
-            await expect(api.retry(e)).rejects.toThrow("空间审批通过后才能发送到 Social Layer");
+            await expect(api.retry(e)).rejects.toThrow("This event can’t go to Social Layer until its space booking is approved.");
             expect(pushes(device)).toEqual([]);
           }
         });
@@ -218,7 +218,7 @@ describe("D6: an event in a managed space goes out only once the space and the e
     expect(pushes(device)).toEqual([]);
     const e = now(api).events.get(REF);
     if (!e) throw new Error("no event");
-    await expect(api.retry(e)).rejects.toThrow("空间审批通过后才能发送到 Social Layer");
+    await expect(api.retry(e)).rejects.toThrow("This event can’t go to Social Layer until its space booking is approved.");
 
     device.tick(1000);
     device.seed(ADA, spaceReview(true, NOW + 500, `ev:${REF}`));
@@ -429,7 +429,7 @@ describe("a send reads the event as it stands right before it goes", () => {
     const api = await layerOn(device);
     const e = now(api).events.get(REF);
     if (!e) throw new Error("no event");
-    await expect(api.retry({ ...e, id: `${BOB}~ghost`, review: "ok" })).rejects.toThrow("找不到这场活动");
+    await expect(api.retry({ ...e, id: `${BOB}~ghost`, review: "ok" })).rejects.toThrow("Can’t find this event.");
     expect(pushes(device)).toEqual([]);
   });
 });

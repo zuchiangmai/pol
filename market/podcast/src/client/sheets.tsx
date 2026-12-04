@@ -38,31 +38,31 @@ const said = (err: unknown): string => (err instanceof Error ? err.message : Str
 /** Builds localized labels for the shared `MaterialPicker` in `@pol-market/podcast`. */
 export function podcastPickerLabels(t: T): MaterialPickerLabels {
   return {
-    sourcesAria: t("素材来源"),
-    archiveTab: t("档案馆"),
-    privateTab: t("不公开素材"),
-    privateHint: t("仅显示你在档案馆设为「仅自己可见」的私人素材；导出或保存前不会对外公开。"),
-    channelFilterAria: t("筛选活动或专题"),
-    allChannels: t("全部活动与专题"),
-    dateButton: t("按活动日期"),
-    clearDate: t("清除日期筛选"),
-    dateHint: t("圆点代表当天有活动素材"),
-    searchAria: t("搜索素材"),
-    searchPlaceholder: t("搜索标题、活动或内容…"),
-    allTags: t("全部标签"),
-    allKinds: t("全部"),
-    kindAudio: t("录音转写"),
-    kindImage: t("图片"),
-    kindFile: t("文档"),
-    kindText: t("手记"),
-    kindLink: t("链接"),
-    privateBadge: t("不公开"),
-    loadingQuotes: t("正在读取转写时间轴…"),
-    emptyArchive: t("当前筛选下暂无城内档案素材"),
-    emptyPrivate: t("暂无你在档案馆设为「仅自己可见」的私人素材"),
-    audioFallbackTitle: t("现场录音"),
-    audioDurationSubtitle: (duration) => t("时长 {duration} · 可展开读取逐句转写", { duration }),
-    audioExpandSubtitle: t("可展开读取逐句转写与重点标记"),
+    sourcesAria: t("Item sources"),
+    archiveTab: t("Archive"),
+    privateTab: t("Private Items"),
+    privateHint: t("Shows only items you marked Private in Archive. Nothing private is shared until you save or export."),
+    channelFilterAria: t("Filter by event or collection"),
+    allChannels: t("All Events and Collections"),
+    dateButton: t("By event date"),
+    clearDate: t("Clear date filter"),
+    dateHint: t("Dots mark days with event items"),
+    searchAria: t("Search items"),
+    searchPlaceholder: t("Search titles, events or content…"),
+    allTags: t("All tags"),
+    allKinds: t("All"),
+    kindAudio: t("Recordings and Transcripts"),
+    kindImage: t("Images"),
+    kindFile: t("Documents"),
+    kindText: t("Notes"),
+    kindLink: t("Links"),
+    privateBadge: t("Private"),
+    loadingQuotes: t("Loading transcript timeline…"),
+    emptyArchive: t("No Archive items match this filter"),
+    emptyPrivate: t("No items marked Private in Archive yet"),
+    audioFallbackTitle: t("Event Recordings"),
+    audioDurationSubtitle: (duration) => t("Duration {duration} · Expand to read transcript", { duration }),
+    audioExpandSubtitle: t("Expand to read transcript & highlights"),
   };
 }
 
@@ -167,10 +167,10 @@ export function AddSheets(props: SheetProps): ReactNode {
       <AlertDialog
         open={ask?.kind === "remove"}
         onOpenChange={close}
-        title={t("删除这段素材？")}
-        description={t("它用在时间线上，删除后，成片里它的声音也会去掉。")}
-        cancelLabel={t("取消")}
-        actionLabel={t("删除")}
+        title={t("Delete this sound?")}
+        description={t("It’s on the timeline. If you delete it, its sound is removed from the episode too.")}
+        cancelLabel={t("Cancel")}
+        actionLabel={t("Delete")}
         danger
         onAction={() => {
           if (ask?.kind === "remove") edit(draft.id, { op: "removeAsset", asset: ask.asset.id }).catch((err) => toast(said(err), true));
@@ -248,15 +248,15 @@ function TapePickSheet(props: {
   const showFilterBar = snap.tapeTakes.length > 1 || availableTags.length > 0;
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange} title={t("从现场录音添加")} closeLabel={t("关闭")}>
+    <Sheet open={open} onOpenChange={onOpenChange} title={t("Add from Event Recordings")} closeLabel={t("Close")}>
       {showFilterBar ? (
         <div className="pc-tape-filters">
           <div className="pc-tape-filter-row">
             <input
               type="search"
               className="pc-input pc-grow"
-              aria-label={t("搜索现场录音")}
-              placeholder={t("搜索录音标题或活动…")}
+              aria-label={t("Search event recordings")}
+              placeholder={t("Search recording titles or events…")}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
@@ -264,7 +264,7 @@ function TapePickSheet(props: {
               <PopoverTrigger asChild>
                 <button type="button" className={`pc-date-btn${dayFilter ? " on" : ""}`}>
                   <CalendarIcon size={14} aria-hidden="true" />
-                  <span>{dayFilter ? dayText(dayFilter, "zh-Hans", primaryTz) : t("按活动日期")}</span>
+                  <span>{dayFilter ? dayText(dayFilter, "zh-Hans", primaryTz) : t("By event date")}</span>
                 </button>
               </PopoverTrigger>
               <PopoverContent className="pc-cal-pop" align="end">
@@ -284,7 +284,7 @@ function TapePickSheet(props: {
               </PopoverContent>
             </Popover>
             {dayFilter ? (
-              <button type="button" className="pc-date-clear" aria-label={t("清除日期筛选")} onClick={() => setDayFilter("")}>
+              <button type="button" className="pc-date-clear" aria-label={t("Clear date filter")} onClick={() => setDayFilter("")}>
                 <X size={13} aria-hidden="true" />
               </button>
             ) : null}
@@ -297,7 +297,7 @@ function TapePickSheet(props: {
                 aria-pressed={tagFilter === ""}
                 onClick={() => setTagFilter("")}
               >
-                {t("全部标签")}
+                {t("All tags")}
               </button>
               {availableTags.map((tg) => {
                 const active = tagFilter.toLowerCase() === tg.toLowerCase();
@@ -319,13 +319,13 @@ function TapePickSheet(props: {
       ) : null}
 
       {filteredTakes.length === 0 ? (
-        <p className="pc-muted">{t("当前筛选下暂无匹配的现场录音")}</p>
+        <p className="pc-muted">{t("No event recordings match this filter")}</p>
       ) : (
         <ul className="pc-pick">
           {filteredTakes.map((take) => (
             <li key={take.key}>
               <span className="pc-grow">
-                <strong>{take.title || t("未命名录音")}</strong>
+                <strong>{take.title || t("Untitled recording")}</strong>
                 <span className="pc-muted pc-small">
                   {[
                     take.eventTitle ? `◈ ${take.eventTitle}` : "",
@@ -343,7 +343,7 @@ function TapePickSheet(props: {
                   importTapeTake(draft.id, take.key).catch((err) => toast(said(err), true));
                 }}
               >
-                {t("添加")}
+                {t("Add")}
               </Button>
             </li>
           ))}
@@ -368,23 +368,23 @@ function FilesSheet(
   const [as, setAs] = useState<AddAs>(alike ? "session" : "pieces");
   const options: [AddAs, string, string][] = many
     ? [
-        ["session", t("同一场录音的 {n} 条音轨", { n: files.length }), t("自动对齐，剪的时候一起剪。")],
-        ["pieces", t("先后录的 {n} 段", { n: files.length }), t("一段接一段放在时间线上。")],
-        ["music", t("配乐"), t("放进素材，需要时放到时间线上。")],
+        ["session", t("{n} tracks from one recording", { n: files.length }), t("Aligned automatically and edited together.")],
+        ["pieces", t("{n} parts recorded one after another", { n: files.length }), t("Placed on the timeline one after another.")],
+        ["music", t("Music"), t("Kept in Sounds. Place it on the timeline when you need it.")],
       ]
     : [
-        ["pieces", t("人声"), t("放在时间线的最后。")],
-        ["music", t("配乐"), t("放进素材，需要时放到时间线上。")],
+        ["pieces", t("Voice"), t("Placed at the end of the timeline.")],
+        ["music", t("Music"), t("Kept in Sounds. Place it on the timeline when you need it.")],
       ];
   return (
     <Sheet
       open
       onOpenChange={(o) => (o ? null : onDone())}
-      title={many ? t("这 {n} 个文件是什么关系", { n: files.length }) : t("添加这个文件")}
-      closeLabel={t("关闭")}
+      title={many ? t("How do these {n} files go together?", { n: files.length }) : t("Add This File")}
+      closeLabel={t("Close")}
       actions={
         <div className="pc-actions">
-          <Button onClick={onDone}>{t("取消")}</Button>
+          <Button onClick={onDone}>{t("Cancel")}</Button>
           <Button
             variant="primary"
             onClick={() => {
@@ -392,7 +392,7 @@ function FilesSheet(
               add(draft.id, files, as).catch((err) => toast(said(err), true));
             }}
           >
-            {t("添加")}
+            {t("Add")}
           </Button>
         </div>
       }
@@ -402,16 +402,18 @@ function FilesSheet(
           <li key={`${f.name}-${f.size}`}>
             <span className="pc-ellipsis">{f.name}</span>
             <span className="pc-muted pc-small">
-              {isVideoFile(f) ? `${t("视频 · 自动提取音轨")} · ` : ""}
+              {isVideoFile(f) ? `${t("Video · Extract audio")} · ` : ""}
               {`${Math.max(1, Math.round(f.size / 1024 / 1024))} MB`}
             </span>
           </li>
         ))}
       </ul>
       {hasVideo ? (
-        <p className="pc-muted pc-small pc-video-note">{t("视频文件会自动提取主音轨并保存为轻量音频，原视频不会留在设备上。")}</p>
+        <p className="pc-muted pc-small pc-video-note">
+          {t("Audio will be extracted automatically as a lightweight track. The original video isn’t kept on this device.")}
+        </p>
       ) : null}
-      <div className="pc-choices" role="radiogroup" aria-label={t("怎么添加")}>
+      <div className="pc-choices" role="radiogroup" aria-label={t("How to Add")}>
         {options.map(([v, title, note]) => (
           // biome-ignore lint/a11y/useSemanticElements: a card that is a choice
           <button
@@ -459,24 +461,24 @@ function RecordSheet(props: SheetProps & { onDone: () => void }): ReactNode {
     <Sheet
       open
       onOpenChange={(o) => (o || rec.active ? null : onDone())}
-      title={rec.active ? t("正在录音") : t("录音")}
-      closeLabel={t("关闭")}
+      title={rec.active ? t("Recording…") : t("Record")}
+      closeLabel={t("Close")}
       closable={!rec.active}
       dismissOutside={!rec.active}
       actions={
         <div className="pc-actions">
           {rec.active ? (
             <>
-              <Button onClick={markRecording}>{t("标记")}</Button>
+              <Button onClick={markRecording}>{t("Mark")}</Button>
               <Button variant="danger" disabled={busy} onClick={() => void stop()}>
-                {t("停止")}
+                {t("Stop")}
               </Button>
             </>
           ) : (
             <>
-              <Button onClick={onDone}>{t("取消")}</Button>
+              <Button onClick={onDone}>{t("Cancel")}</Button>
               <Button variant="primary" onClick={() => startRecording(device || undefined).catch((err) => toast(said(err), true))}>
-                {t("开始录音")}
+                {t("Start Recording")}
               </Button>
             </>
           )}
@@ -486,26 +488,26 @@ function RecordSheet(props: SheetProps & { onDone: () => void }): ReactNode {
       <div className="pc-rec">
         <div className="pc-clock pc-mono">{stamp(rec.elapsedMs)}</div>
         <label className="pc-field">
-          <span>{t("输入")}</span>
+          <span>{t("Input")}</span>
           <select className="pc-input" value={device} disabled={rec.active} onChange={(e) => setDevice(e.target.value)}>
-            <option value="">{t("默认麦克风")}</option>
+            <option value="">{t("Default microphone")}</option>
             {inputs.map((d) => (
               <option key={d.deviceId} value={d.deviceId}>
-                {d.label || t("麦克风")}
+                {d.label || t("Microphone")}
               </option>
             ))}
           </select>
         </label>
         <div className="pc-meter-row">
-          <span className="pc-muted">{t("音量")}</span>
-          <span className="pc-meter" role="img" aria-label={t("当前音量 {db} dB", { db: rec.levelDb })}>
+          <span className="pc-muted">{t("Level")}</span>
+          <span className="pc-meter" role="img" aria-label={t("Current level {db} dB", { db: rec.levelDb })}>
             <span style={{ width: `${meter}%` }} />
           </span>
         </div>
         <p className="pc-muted pc-small">
           {rec.active
-            ? t("已标记 {n} 处。录音时请保持这一页打开。", { n: rec.marks.length })
-            : t("录音会作为一段新的声音放在时间线的最后。")}
+            ? t("{n} marks. Keep this page open while recording.", { n: rec.marks.length })
+            : t("The recording is added as a new sound at the end of the timeline.")}
         </p>
       </div>
     </Sheet>
@@ -519,19 +521,19 @@ function RenameSheet(props: PodcastProps & { asset: Asset; onDone: (name?: strin
     <Sheet
       open
       onOpenChange={(o) => (o ? null : onDone())}
-      title={t("这条音轨是谁在说话")}
-      closeLabel={t("关闭")}
+      title={t("Who speaks on this track")}
+      closeLabel={t("Close")}
       actions={
         <div className="pc-actions">
-          <Button onClick={() => onDone()}>{t("取消")}</Button>
+          <Button onClick={() => onDone()}>{t("Cancel")}</Button>
           <Button variant="primary" onClick={() => onDone(name)}>
-            {t("保存")}
+            {t("Save")}
           </Button>
         </div>
       }
     >
       <label className="pc-field">
-        <span>{t("说话人")}</span>
+        <span>{t("Speaker")}</span>
         <input className="pc-input" value={name} onChange={(e) => setName(e.target.value)} placeholder={asset.name} />
       </label>
     </Sheet>
@@ -555,16 +557,16 @@ export function ExportSheet(props: PodcastProps & { draft: EpisodeDraft; open: b
     <Sheet
       open={open}
       onOpenChange={(o) => (busy && !o ? null : onOpenChange(o))}
-      title={t("导出")}
-      closeLabel={t("关闭")}
+      title={t("Export")}
+      closeLabel={t("Close")}
       className="pc-export"
     >
       <div className="pc-export-cols">
         <div>
           <div className="pc-set">
-            <span>{t("格式")}</span>
+            <span>{t("Format")}</span>
             <Seg
-              label={t("格式")}
+              label={t("Format")}
               value={format}
               options={[
                 ["mp3", "MP3"],
@@ -575,94 +577,102 @@ export function ExportSheet(props: PodcastProps & { draft: EpisodeDraft; open: b
             />
           </div>
           <div className="pc-set">
-            <span>{format === "wav" ? t("声道") : t("声道与码率")}</span>
+            <span>{format === "wav" ? t("Channels") : t("Channels and bitrate")}</span>
             <Seg
-              label={format === "wav" ? t("声道") : t("声道与码率")}
+              label={format === "wav" ? t("Channels") : t("Channels and bitrate")}
               value={draft.export.stereo ? 1 : 0}
               options={[
-                [0, format === "wav" ? t("单声道") : t("单声道 {k} kbps", { k: bitrateOf(false) / 1000 })],
-                [1, format === "wav" ? t("立体声") : t("立体声 {k} kbps", { k: bitrateOf(true) / 1000 })],
+                [0, format === "wav" ? t("Mono") : t("Mono {k} kbps", { k: bitrateOf(false) / 1000 })],
+                [1, format === "wav" ? t("Stereo") : t("Stereo {k} kbps", { k: bitrateOf(true) / 1000 })],
               ]}
               onChange={(v) => set({ stereo: v === 1 })}
             />
           </div>
           <div className="pc-set pc-set-col">
             <div className="pc-set">
-              <span>{t("响度")}</span>
+              <span>{t("Loudness")}</span>
               <Seg
-                label={t("响度")}
+                label={t("Loudness")}
                 value={draft.export.lufs}
                 options={[
-                  [-16, t("-16 播客")],
+                  [-16, t("-16 Podcast")],
                   [-14, "-14"],
-                  [-23, t("-23 广播")],
+                  [-23, t("-23 Broadcast")],
                 ]}
                 onChange={(v) => set({ lufs: v })}
               />
             </div>
             <span className="pc-muted pc-small">
-              {t("Apple 播客和小宇宙建议 -16 LUFS。导出时整期统一到这个响度，峰值不超过 -1 dBTP。")}
+              {t(
+                "Apple Podcasts and Xiaoyuzhou recommend -16 LUFS. Export brings the whole episode to this loudness, with peaks no higher than -1 dBTP.",
+              )}
             </span>
           </div>
           <div className="pc-set pc-set-col">
             <div className="pc-set">
-              <span>{t("章节写进文件")}</span>
+              <span>{t("Add chapters to the file")}</span>
               <Switch
                 checked={draft.export.chapters && format !== "m4a"}
                 disabled={format === "m4a"}
                 onCheckedChange={(v) => set({ chapters: v })}
-                aria-label={t("章节写进文件")}
+                aria-label={t("Add chapters to the file")}
               />
             </div>
-            {format === "m4a" ? <span className="pc-muted pc-small">{t("M4A 文件里暂不写章节。")}</span> : null}
+            {format === "m4a" ? <span className="pc-muted pc-small">{t("Chapters aren’t written to M4A files yet.")}</span> : null}
           </div>
           <div className="pc-set">
-            <span>{t("标题和封面写进文件")}</span>
-            <Switch checked={draft.export.tags} onCheckedChange={(v) => set({ tags: v })} aria-label={t("标题和封面写进文件")} />
+            <span>{t("Add the title and cover to the file")}</span>
+            <Switch
+              checked={draft.export.tags}
+              onCheckedChange={(v) => set({ tags: v })}
+              aria-label={t("Add the title and cover to the file")}
+            />
           </div>
           <div className="pc-actions pc-start">
             <Button variant="primary" disabled={busy} onClick={() => exportEpisode(draft).catch((err) => toast(said(err), true))}>
-              {busy ? t("正在导出… {p}%", { p: Math.round(work.share * 100) }) : t("开始导出")}
+              {busy ? t("Exporting… {p}%", { p: Math.round(work.share * 100) }) : t("Start Export")}
             </Button>
             <span className="pc-muted pc-small">
-              {t("时长 {d}，预计 {mb} MB。", { d: stamp(length), mb: (estimate / 1024 / 1024).toFixed(1) })}
+              {t("Length {d}, about {mb} MB.", { d: stamp(length), mb: (estimate / 1024 / 1024).toFixed(1) })}
             </span>
           </div>
-          <p className="pc-muted pc-small">{t("导出在这台设备上完成，不经过网络。")}</p>
+          <p className="pc-muted pc-small">{t("Export happens on this device. Nothing is sent over the network.")}</p>
         </div>
         <div>
-          <h3 className="pc-group">{t("最近一次导出")}</h3>
+          <h3 className="pc-group">{t("Last export")}</h3>
           {last ? (
             <div className="pc-result">
               <div className="pc-result-head">
                 <i className="pc-ok-dot" aria-hidden="true" />
-                <strong>{t("导出完成")}</strong>
+                <strong>{t("Export finished")}</strong>
                 <span className="pc-muted pc-small">{fmt.dateTime(last.at)}</span>
               </div>
               <dl>
-                <dt>{t("时长和大小")}</dt>
+                <dt>{t("Length and size")}</dt>
                 <dd>{`${stamp(last.durationMs)} · ${(last.size / 1024 / 1024).toFixed(1)} MB`}</dd>
-                <dt>{t("实测响度")}</dt>
+                <dt>{t("Measured loudness")}</dt>
                 <dd className="pc-mono">{`${(last.lufsTenths / 10).toFixed(1)} LUFS`}</dd>
-                <dt>{t("最高峰值")}</dt>
+                <dt>{t("Highest peak")}</dt>
                 <dd className="pc-mono">{`${(last.peakTenths / 10).toFixed(1)} dBTP`}</dd>
-                <dt>{t("章节")}</dt>
-                <dd>{last.chapters > 0 ? t("{n} 个，已写进文件", { n: last.chapters }) : t("没有")}</dd>
+                <dt>{t("Chapters")}</dt>
+                <dd>{last.chapters > 0 ? t("{n}, added to the file", { n: last.chapters }) : t("None")}</dd>
               </dl>
-              {stale ? <p className="pc-warn">{t("导出之后又改过剪辑。重新导出，文件才是最新的。")}</p> : null}
+              {stale ? <p className="pc-warn">{t("The edit changed after this export. Export again to get the latest version.")}</p> : null}
               <div className="pc-actions">
-                <Button onClick={() => saveExport(draft).catch((err) => toast(said(err), true))}>{t("保存到这台设备")}</Button>
+                <Button onClick={() => saveExport(draft).catch((err) => toast(said(err), true))}>{t("Save to This Device")}</Button>
                 <Button
                   onClick={() =>
-                    void copyNotes(draft, t("未命名章节")).then((ok) => toast(ok ? t("已复制简介和章节") : t("复制失败"), !ok))
+                    void copyNotes(draft, t("Untitled chapter")).then((ok) =>
+                      toast(ok ? t("Description and chapters copied") : t("Couldn’t copy."), !ok),
+                    )
                   }
                 >
-                  {t("复制简介和章节")}
+                  {t("Copy Description and Chapters")}
                 </Button>
               </div>
             </div>
           ) : (
-            <p className="pc-muted">{t("还没有导出过。")}</p>
+            <p className="pc-muted">{t("Not exported yet.")}</p>
           )}
         </div>
       </div>
@@ -709,7 +719,7 @@ export function ShowSheet(props: PodcastProps & { snap: PodcastSnapshot; open: b
         ...(cover ? { cover } : {}),
       });
       onOpenChange(false);
-      toast(t("已保存节目资料"));
+      toast(t("Show details saved"));
     } catch (err) {
       toast(said(err), true);
     }
@@ -718,14 +728,14 @@ export function ShowSheet(props: PodcastProps & { snap: PodcastSnapshot; open: b
     <Sheet
       open={open}
       onOpenChange={onOpenChange}
-      title={t("节目资料")}
-      closeLabel={t("关闭")}
+      title={t("Show Details")}
+      closeLabel={t("Close")}
       actions={
         closed ? undefined : (
           <div className="pc-actions">
-            <Button onClick={() => onOpenChange(false)}>{t("取消")}</Button>
+            <Button onClick={() => onOpenChange(false)}>{t("Cancel")}</Button>
             <Button variant="primary" onClick={() => void save()}>
-              {t("保存")}
+              {t("Save")}
             </Button>
           </div>
         )
@@ -737,10 +747,10 @@ export function ShowSheet(props: PodcastProps & { snap: PodcastSnapshot; open: b
         ) : (
           <>
             <div className="pc-set">
-              <span>{cover ? t("节目封面已选好") : t("节目封面")}</span>
+              <span>{cover ? t("Show cover chosen") : t("Show cover")}</span>
               <span className="pc-actions">
-                <Button onClick={() => coverRef.current?.click()}>{cover ? t("换一张") : t("选择图片")}</Button>
-                {pickArchiveCover ? <Button onClick={() => setCoverPickerOpen(true)}>{t("从素材库选图")}</Button> : null}
+                <Button onClick={() => coverRef.current?.click()}>{cover ? t("Change Image") : t("Choose Image")}</Button>
+                {pickArchiveCover ? <Button onClick={() => setCoverPickerOpen(true)}>{t("Choose from Archive")}</Button> : null}
               </span>
               <input
                 ref={coverRef}
@@ -754,10 +764,10 @@ export function ShowSheet(props: PodcastProps & { snap: PodcastSnapshot; open: b
                 }}
               />
             </div>
-            {field("title", t("节目名称"))}
-            {field("author", t("主播"))}
+            {field("title", t("Show title"))}
+            {field("author", t("Host"))}
             <label className="pc-field">
-              <span>{t("节目简介")}</span>
+              <span>{t("Show description")}</span>
               <textarea
                 className="pc-input pc-area"
                 rows={3}
@@ -766,7 +776,7 @@ export function ShowSheet(props: PodcastProps & { snap: PodcastSnapshot; open: b
               />
             </label>
             <label className="pc-field">
-              <span>{t("分类")}</span>
+              <span>{t("Category")}</span>
               <select className="pc-input" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>
                 {APPLE_CATEGORIES.map((c) => (
                   <option key={c} value={c}>
@@ -775,17 +785,17 @@ export function ShowSheet(props: PodcastProps & { snap: PodcastSnapshot; open: b
                 ))}
               </select>
             </label>
-            {field("email", t("联系邮箱"), "email")}
-            {field("appleVerify", t("Apple 播客认领码"))}
+            {field("email", t("Contact email"), "email")}
+            {field("appleVerify", t("Apple Podcasts verification code"))}
           </>
         )}
-        <h3 className="pc-group">{t("每一期都能用的音乐")}</h3>
+        <h3 className="pc-group">{t("Music for every episode")}</h3>
         {(["intro", "outro"] as const).map((slot) => {
           const item = snap.soundKit[slot];
           return (
             <div key={slot} className="pc-set">
               <span>
-                {slot === "intro" ? t("片头音乐") : t("片尾音乐")}
+                {slot === "intro" ? t("Intro music") : t("Outro music")}
                 {item ? <span className="pc-muted pc-small">{` · ${item.label} · ${stamp(item.durationMs)}`}</span> : null}
               </span>
               <span className="pc-actions">
@@ -795,7 +805,7 @@ export function ShowSheet(props: PodcastProps & { snap: PodcastSnapshot; open: b
                     kitRef.current?.click();
                   }}
                 >
-                  {item ? t("换一段") : t("选择音频")}
+                  {item ? t("Change Audio") : t("Choose Audio")}
                 </Button>
                 {item ? (
                   <button
@@ -803,7 +813,7 @@ export function ShowSheet(props: PodcastProps & { snap: PodcastSnapshot; open: b
                     className="pc-text"
                     onClick={() => setKit(slot, null, snap.soundKit).catch((err) => toast(said(err), true))}
                   >
-                    {t("移除")}
+                    {t("Remove")}
                   </button>
                 ) : null}
               </span>
@@ -823,7 +833,7 @@ export function ShowSheet(props: PodcastProps & { snap: PodcastSnapshot; open: b
         />
       </div>
       {coverPickerOpen && pickArchiveCover ? (
-        <Sheet open onOpenChange={setCoverPickerOpen} title={t("从档案馆选择封面")} closeLabel={t("关闭")}>
+        <Sheet open onOpenChange={setCoverPickerOpen} title={t("Choose Cover from Archive")} closeLabel={t("Close")}>
           <MaterialPicker
             archiveItems={snap.archiveMaterials ?? []}
             privateItems={snap.privateMaterials ?? []}
@@ -845,7 +855,7 @@ export function ShowSheet(props: PodcastProps & { snap: PodcastSnapshot; open: b
                     );
                   }}
                 >
-                  {t("设为封面")}
+                  {t("Set as Cover")}
                 </Button>
               ) : null
             }
@@ -859,16 +869,16 @@ export function ShowSheet(props: PodcastProps & { snap: PodcastSnapshot; open: b
 
 function ShowFacts({ show, t }: { readonly show: PodcastSnapshot["show"]; readonly t: PodcastProps["t"] }): ReactNode {
   const facts: readonly (readonly [string, string])[] = [
-    [t("节目名称"), show?.title ?? ""],
-    [t("主播"), show?.author ?? ""],
-    [t("节目简介"), show?.about && show.about !== show.title ? show.about : ""],
-    [t("分类"), show?.category ?? ""],
-    [t("联系邮箱"), show?.email ?? ""],
-    [t("Apple 播客认领码"), show?.appleVerify ?? ""],
+    [t("Show title"), show?.title ?? ""],
+    [t("Host"), show?.author ?? ""],
+    [t("Show description"), show?.about && show.about !== show.title ? show.about : ""],
+    [t("Category"), show?.category ?? ""],
+    [t("Contact email"), show?.email ?? ""],
+    [t("Apple Podcasts verification code"), show?.appleVerify ?? ""],
   ];
   return (
     <>
-      <p className="pc-muted">{t("这座城已关闭，不能再修改节目资料。")}</p>
+      <p className="pc-muted">{t("This city has closed. You can no longer change the show details.")}</p>
       {facts.map(([label, value]) =>
         value ? (
           <div key={label} className="pc-field">

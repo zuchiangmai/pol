@@ -17,28 +17,41 @@ export function RolePill({
   readonly creatorMode?: boolean;
   readonly t: T;
 }): ReactNode {
-  const label = role === "own" ? (creatorMode ? t("创作者原发") : t("官方发布")) : role === "org" ? t("媒体与机构") : t("独立参与者");
+  const label =
+    role === "own"
+      ? creatorMode
+        ? t("Creator’s posts")
+        : t("Official")
+      : role === "org"
+        ? t("Media and organizations")
+        : t("Unique participants");
   return <span className={`ec-role ec-role-${role}`}>{label}</span>;
 }
 
 export function StancePill({ stance, t }: { readonly stance: EchoStance; readonly t: T }): ReactNode {
   const label =
-    stance === "critique" ? t("质疑批评") : stance === "question" ? t("实操求证") : stance === "extend" ? t("延伸讨论") : t("共鸣支持");
+    stance === "critique"
+      ? t("Critique")
+      : stance === "question"
+        ? t("Practical questions")
+        : stance === "extend"
+          ? t("Further discussion")
+          : t("Support");
   return <span className={`ec-stance ec-stance-${stance}`}>{label}</span>;
 }
 
 function PrecisionMark({ m, t }: { readonly m: EchoMentionView; readonly t: T }): ReactNode {
   if (m.precision === "floor") {
     return (
-      <span className="ec-prec floor" title={t("平台返回下界值（如 10万+）")}>
+      <span className="ec-prec floor" title={t("Platform shows a lower bound (like 100k+)")}>
         ≥
       </span>
     );
   }
   if (m.precision === "revisit") {
     return (
-      <span className="ec-prec revisit" title={t("多时间点快照追踪")}>
-        {t("已追踪")}
+      <span className="ec-prec revisit" title={t("Tracked with several snapshots")}>
+        {t("Tracked")}
       </span>
     );
   }
@@ -51,7 +64,7 @@ export function MetricChips({ m, t }: { readonly m: EchoMentionView; readonly t:
     if (v > 0) parts.push(`${metricName(k, t)} ${fmt.number(v)}`);
   }
   if ((m.views ?? 0) > 0) {
-    parts.push(`${t("阅读")} ${m.floor ? "≥" : ""}${fmt.number(m.views ?? 0)}`);
+    parts.push(`${t("Reads")} ${m.floor ? "≥" : ""}${fmt.number(m.views ?? 0)}`);
   }
   if (parts.length === 0 && m.deltaEng === 0) return null;
   return (
@@ -195,7 +208,7 @@ export function InlineLinkAdder({
     void addLink(targetId, trimmed, opts)
       .then(() => {
         setUrl("");
-        toast(canConfirmImmediately ? t("已将链接收录进当前单子") : t("已提交链接，待本场发起人确认后公开展示"));
+        toast(canConfirmImmediately ? t("Added link to this watch.") : t("Link added. It will show after the host confirms it."));
       })
       .catch((err: unknown) => {
         toast(err instanceof Error ? err.message : String(err), true);
@@ -210,32 +223,32 @@ export function InlineLinkAdder({
         className="ec-input"
         value={url}
         onChange={(ev) => setUrl(ev.target.value)}
-        placeholder={t("贴入小红书、公众号、X、小宇宙、B站或网页链接（支持分享口令），收录进当前单子…")}
-        aria-label={t("贴入链接到当前单子")}
+        placeholder={t("Paste a Xiaohongshu, WeChat, X, Xiaoyuzhou, Bilibili or web link (share text works too)")}
+        aria-label={t("Paste link into this watch")}
       />
       {creatorMode && onRoleDraftChange ? (
         <select
           className="ec-select ec-role-select"
           value={selectedRole}
-          aria-label={t("帖子归属")}
+          aria-label={t("Post role")}
           onChange={(ev) => onRoleDraftChange(ev.target.value as EchoMentionRole)}
         >
-          <option value="person">{t("作为外部回声")}</option>
-          <option value="own">{t("作为创作者原发")}</option>
+          <option value="person">{t("As outside echo")}</option>
+          <option value="own">{t("As creator’s own post")}</option>
         </select>
       ) : null}
       <button type="submit" className="ec-btn primary" disabled={busy || url.trim() === ""}>
-        {busy ? t("收录中…") : t("贴入链接")}
+        {busy ? t("Adding…") : t("Paste Link")}
       </button>
     </form>
   );
 }
 
 export function dayBadgeText(day: number | null, t: T): string {
-  if (day === null) return t("长期收录");
-  if (day === 0) return t("活动当天");
-  if (day > 0) return t("第 +{n} 天", { n: day });
-  return t("前 {n} 天", { n: Math.abs(day) });
+  if (day === null) return t("Ongoing");
+  if (day === 0) return t("Event day");
+  if (day > 0) return t("Day +{n}", { n: day });
+  return t("{n} days before", { n: Math.abs(day) });
 }
 
 export function pctText(rate: number | null): string {

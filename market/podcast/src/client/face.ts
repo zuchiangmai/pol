@@ -248,7 +248,7 @@ export function createFace(
       const item = model.sources.studio.getSnapshot().soundKit[slot];
       if (!item) return;
       const bytes = await model.readAsset(item.cid);
-      if (!bytes) throw new Error("这台设备上找不到这段音乐");
+      if (!bytes) throw new Error("This music isn’t on this device.");
       const decoded = await decodeSound(bytes);
       await actions.addSounds(
         draftId,
@@ -344,7 +344,7 @@ export function createFace(
       if (kept) return saveFile(fileName(draft, kept.ext), kept.bytes, kept.mime);
       const last = draft.lastExport;
       const bytes = last?.cid ? await model.readAsset(last.cid) : undefined;
-      if (!last || !bytes) throw new Error("这个文件没有留在这台设备上，请重新导出");
+      if (!last || !bytes) throw new Error("This file wasn’t kept on this device. Export it again.");
       await saveFile(
         fileName(draft, last.format),
         bytes,
@@ -387,12 +387,12 @@ export function createFace(
     },
 
     async transcribeEpisode(draft, lang) {
-      if (!actions.startTranscript) throw new Error("本城没有语音转写服务");
+      if (!actions.startTranscript) throw new Error("This city doesn’t have speech transcription.");
       work.set({ kind: "transcribe", share: 0 });
       try {
         const sttRate = 16_000;
         const activeSessions = draft.sessions.filter((s) => draft.assets.some((a) => a.kind === "voice" && a.session === s.id && !a.muted));
-        if (activeSessions.length === 0) throw new Error("这一期还没有可用于转写的人声音轨");
+        if (activeSessions.length === 0) throw new Error("Add or unmute a voice track to transcribe.");
         const readSound = soundOf(draft);
         const chunks: SttChunkInput[] = [];
         for (const [si, session] of activeSessions.entries()) {
@@ -400,7 +400,7 @@ export function createFace(
           const mix = new Float32Array(Math.max(1, Math.ceil((session.durationMs / 1000) * sttRate)));
           for (const [ti, asset] of tracks.entries()) {
             const bytes = await readSound(asset.cid);
-            if (!bytes) throw new Error("这台设备上找不到这一期的一部分声音");
+            if (!bytes) throw new Error("Some of this episode’s sound isn’t on this device.");
             const decoded = await decodeSound(bytes);
             const pcm16 = resampleMono(decoded.samples, decoded.sampleRate, sttRate);
             const off = Math.round((asset.offsetMs / 1000) * sttRate);

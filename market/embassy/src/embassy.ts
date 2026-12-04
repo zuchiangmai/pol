@@ -53,8 +53,9 @@ export const SOCIAL_SERVICES = ["svc.x", "svc.ins", "svc.fb", "svc.bsky", "svc.f
 export const SWITCH_SERVICE = "svc.switch";
 /** Unified coordinator control-plane service for providers and capability routing. */
 export const CONFIG_SERVICE = "svc.config";
-const NO_BROWSER = "这台服务器上没有可用于网页截图的浏览器，需由服务器运营者安装后才能开启";
-const NOT_STARTED = "这项服务在这台服务器上没能启动，需由服务器运营者处理后才能开启";
+const NO_BROWSER =
+  "This server has no browser for web screenshots. The server’s operator needs to install one before this can be turned on.";
+const NOT_STARTED = "This service couldn’t start on this server. The server’s operator needs to fix this before it can be turned on.";
 const DID_REF = /^did:[a-z]+:[a-zA-Z0-9._:%-]*[a-zA-Z0-9._-]$/;
 const HANDOFF_RETURN = "/.well-known/pol-social/handoff";
 type Optional = (typeof CITY_SERVICES)[number] | (typeof SOCIAL_SERVICES)[number] | typeof SWITCH_SERVICE | typeof CONFIG_SERVICE;
@@ -206,7 +207,7 @@ async function signAct(ctx: Ctx, act: Act, localTown?: () => Promise<Town>): Pro
     const town = attempt === 0 && localTown ? await localTown() : await readTown(ctx.store, did);
     const now = ctx.clock.now();
     const signing = me === undefined ? undefined : act(town, me, now);
-    if (!signing) throw new Error("城的记录已变更，无法完成此操作");
+    if (!signing) throw new Error("The city’s records changed, so this couldn’t be done.");
     const { who, kind, ok } = signing.body;
     const last = town.chain.at(-1)?.cid;
     try {
@@ -333,7 +334,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
   const bridgeOf = (kind: string): KeyedService => {
     const service = KINDS[kind as keyof typeof KINDS];
     const bridge: KeyedService | undefined = service ? ctx[service] : undefined;
-    if (!bridge) throw new Error("此主机未提供该服务");
+    if (!bridge) throw new Error("This server doesn’t offer this service.");
     return bridge;
   };
   const readKeys = async (): Promise<void> => {
@@ -532,9 +533,9 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     await load();
   };
   const changeCard = async (fields: Record<string, string | boolean>): Promise<void> => {
-    if (!standing().coordinator) throw new Error("仅协调者可修改城的资料");
+    if (!standing().coordinator) throw new Error("Only coordinators can change the city profile.");
     const change = changeOf(fields);
-    if (!change) throw new Error("城的资料不符合要求");
+    if (!change) throw new Error("The city profile doesn’t meet the requirements. Check it and try again.");
     const now = ctx.clock.now();
     await ctx.store.write({
       type: ASK_TYPE,
@@ -553,7 +554,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       const who = me();
       const now = ctx.clock.now();
       const fresh = (await localReady(slice)).town;
-      if (who === "" || !mayInvite(fresh, who)) throw new Error("仅协调者和邀请人可邀请");
+      if (who === "" || !mayInvite(fresh, who)) throw new Error("Only coordinators and inviters can invite.");
       const secret = ctx.random.bytes(32);
       const key = newKey(now, who);
       const header = await ctx.store.write({ type: INVITE_TYPE, key, to: did, body: { hash: sha256(secret) } });
@@ -573,7 +574,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       return `${inv.id}.${toHex(fromHex(secret))}`;
     },
     async revoke(inv) {
-      if (inv.by !== me()) throw new Error("仅开设此邀请的人可撤回");
+      if (inv.by !== me()) throw new Error("Only the person who created this invitation can revoke it.");
       const key = inviteKeyOf(inv.id);
       if (key === undefined || inv.revoked) return;
       await ctx.store.remove({ type: INVITE_TYPE, key, to: ctx.city.source.getSnapshot().did });
@@ -594,15 +595,15 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     setOpen: (on) => changeCard({ listed: on }),
     setClosed: (on) => changeCard({ closed: on }),
     async setKey(kind, value) {
-      if (!standing().coordinator) throw new Error("仅协调者可配置密钥");
+      if (!standing().coordinator) throw new Error("Only coordinators can set up keys.");
       keysCell.set({ ...keysCell.getSnapshot(), [kind]: keyOf(await bridgeOf(kind).call("key", { key: value })) });
       void readConfig().catch(() => undefined);
     },
     async setAppKeys(platform, values) {
-      if (!standing().coordinator) throw new Error("仅协调者可配置密钥");
+      if (!standing().coordinator) throw new Error("Only coordinators can set up keys.");
       const service = APPS[platform as keyof typeof APPS];
       const bridge = service ? ctx[service] : undefined;
-      if (!bridge) throw new Error("此主机未提供该服务");
+      if (!bridge) throw new Error("This server doesn’t offer this service.");
       for (const [name, key] of Object.entries(values)) {
         const got = await bridge.call("key", { name, key });
         appsCell.set({ ...appsCell.getSnapshot(), [platform]: appKeysOf(got) });
@@ -610,7 +611,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       void readConfig().catch(() => undefined);
     },
     async setProviderCredentials(provider, values) {
-      if (!standing().coordinator) throw new Error("仅协调者可配置密钥");
+      if (!standing().coordinator) throw new Error("Only coordinators can set up keys.");
       const bridge = ctx[CONFIG_SERVICE];
       if (bridge) {
         const got = await bridge.call("set-key", { provider, values: { ...values } });
@@ -627,7 +628,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       const platform = provider === "neynar" ? "farcaster" : provider;
       const service = APPS[platform as keyof typeof APPS];
       const appBridge = service ? ctx[service] : undefined;
-      if (!appBridge) throw new Error("此主机暂未升级统一配置服务");
+      if (!appBridge) throw new Error("This host does not run the unified configuration service yet");
       const mapped = provider === "neynar" ? { apiKey: values.key ?? "" } : values;
       for (const [name, key] of Object.entries(mapped)) {
         const got = await appBridge.call("key", { name, key });
@@ -655,9 +656,9 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       }
     },
     async setRoutes(input) {
-      if (!standing().coordinator) throw new Error("仅协调者可调整模型路由");
+      if (!standing().coordinator) throw new Error("Only coordinators can edit model routing");
       const bridge = ctx[CONFIG_SERVICE];
-      if (!bridge) throw new Error("此主机未提供统一配置服务");
+      if (!bridge) throw new Error("This host does not provide the unified configuration service");
       const toMap = (t: ModelTarget): ValueMap => ({ provider: t.provider, model: t.model, ...(t.zdr ? { zdr: true } : {}) });
       const payload: ValueMap = {
         ...(input.aiMain ? { aiMain: toMap(input.aiMain) } : {}),
@@ -673,9 +674,9 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       configCell.set(parseConfigState(got));
     },
     async saveCustomProvider(input) {
-      if (!standing().coordinator) throw new Error("仅协调者可配置自定义端点");
+      if (!standing().coordinator) throw new Error("Only coordinators can configure custom endpoints");
       const bridge = ctx[CONFIG_SERVICE];
-      if (!bridge) throw new Error("此主机未提供统一配置服务");
+      if (!bridge) throw new Error("This host does not provide the unified configuration service");
       const got = await bridge.call("save-custom", {
         id: input.id,
         label: input.label,
@@ -686,16 +687,16 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       configCell.set(parseConfigState(got));
     },
     async removeCustomProvider(id) {
-      if (!standing().coordinator) throw new Error("仅协调者可移除自定义端点");
+      if (!standing().coordinator) throw new Error("Only coordinators can remove custom endpoints");
       const bridge = ctx[CONFIG_SERVICE];
-      if (!bridge) throw new Error("此主机未提供统一配置服务");
+      if (!bridge) throw new Error("This host does not provide the unified configuration service");
       const got = await bridge.call("remove-custom", { id });
       configCell.set(parseConfigState(got));
     },
     async setService(id, on) {
-      if (!standing().coordinator) throw new Error("仅协调者可开关本城的服务");
+      if (!standing().coordinator) throw new Error("Only coordinators can turn this city’s services on or off.");
       const bridge = ctx[SWITCH_SERVICE];
-      if (!bridge) throw new Error("此主机未提供该服务");
+      if (!bridge) throw new Error("This server doesn’t offer this service.");
       const got = await bridge.call("set", { id, on }).catch((err: unknown): never => {
         if (err === null || typeof err !== "object" || !("word" in err) || err.word !== "unready") throw err;
         throw Object.assign(new Error(id === "shot" ? NO_BROWSER : NOT_STARTED), { word: "unready" });
@@ -718,9 +719,9 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       await readSocialAccounts();
     },
     async startSocialAuth(platform, returnTo) {
-      if (!standing().coordinator) throw new Error("仅协调者可管理城邦社交账号");
+      if (!standing().coordinator) throw new Error("Only coordinators can manage city social accounts.");
       const bridge = ctx[SOCIAL_BRIDGES[platform]];
-      if (!bridge) throw new Error("此主机未提供该服务");
+      if (!bridge) throw new Error("This server doesn’t offer this service.");
       const got = await bridge.call("auth", { owner: "city", returnTo });
       return {
         kind: got.kind,
@@ -730,20 +731,20 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       };
     },
     async createSocialConnectLink(platform, origin) {
-      if (!standing().coordinator) throw new Error("仅协调者可管理城邦社交账号");
+      if (!standing().coordinator) throw new Error("Only coordinators can manage city social accounts.");
       const bridge = ctx[SOCIAL_BRIDGES[platform]];
-      if (!bridge) throw new Error("此主机未提供该服务");
+      if (!bridge) throw new Error("This server doesn’t offer this service.");
       const got = await bridge.call("auth", { owner: "city", returnTo: HANDOFF_RETURN });
-      if (!got.state) throw new Error("请先在「API 密钥」中配置该平台的应用密钥");
+      if (!got.state) throw new Error("Set this platform’s application credentials under API Keys first.");
       return {
         state: got.state,
         url: `${origin.replace(/\/+$/, "")}/.well-known/pol-social/connect/${platform}/${encodeURIComponent(got.state)}`,
       };
     },
     async connectSocialAccount(platform, input) {
-      if (!standing().coordinator) throw new Error("仅协调者可管理城邦社交账号");
+      if (!standing().coordinator) throw new Error("Only coordinators can manage city social accounts.");
       const bridge = ctx[SOCIAL_BRIDGES[platform]];
-      if (!bridge) throw new Error("此主机未提供该服务");
+      if (!bridge) throw new Error("This server doesn’t offer this service.");
       await bridge.call("login", {
         kind: platform === "farcaster" ? "signer" : "password",
         owner: "city",
@@ -756,9 +757,9 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       await readSocialAccounts();
     },
     async disconnectSocialAccount(platform, account) {
-      if (!standing().coordinator) throw new Error("仅协调者可管理城邦社交账号");
+      if (!standing().coordinator) throw new Error("Only coordinators can manage city social accounts.");
       const bridge = ctx[SOCIAL_BRIDGES[platform]];
-      if (!bridge) throw new Error("此主机未提供该服务");
+      if (!bridge) throw new Error("This server doesn’t offer this service.");
       await bridge.call("logout", { owner: "city", account });
       const { did } = ctx.city.source.getSnapshot();
       const hasGrant = (await localReady(slice)).socialGrants.some((g) => g.platform === platform && g.account === account);
@@ -773,34 +774,34 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       await Promise.all([readSocialAccounts(), load()]);
     },
     async setSocialGrant(input) {
-      if (!standing().coordinator) throw new Error("仅协调者可管理城邦社交账号");
+      if (!standing().coordinator) throw new Error("Only coordinators can manage city social accounts.");
       const { did } = ctx.city.source.getSnapshot();
-      if (!did) throw new Error("未选择城邦");
+      if (!did) throw new Error("No city selected.");
       await writeGrant(did, input, input.members, input.roles);
       await load();
     },
     async saveSocialEntity(input) {
-      if (!standing().coordinator) throw new Error("仅协调者可管理城邦社交账号");
+      if (!standing().coordinator) throw new Error("Only coordinators can manage city social accounts.");
       const { did } = ctx.city.source.getSnapshot();
-      if (!did) throw new Error("未选择城邦");
+      if (!did) throw new Error("No city selected.");
       const name = input.name.trim();
-      if (!name) throw new Error("请填写主体的名称");
-      if ([...name].length > SOCIAL_ENTITY_NAME_MAX) throw new Error("主体的名称太长");
+      if (!name) throw new Error("Enter the entity's name");
+      if ([...name].length > SOCIAL_ENTITY_NAME_MAX) throw new Error("The entity's name is too long");
       const accounts: SocialEntityAccount[] = [];
       for (const a of input.accounts) {
         if (!(SOCIAL_PLATFORMS as readonly string[]).includes(a.platform) || !a.account.trim()) continue;
-        if (accounts.some((x) => x.platform === a.platform)) throw new Error("一个主体在每个平台只绑一个账号");
+        if (accounts.some((x) => x.platform === a.platform)) throw new Error("An entity binds one account per platform");
         accounts.push({ platform: a.platform, account: a.account.trim() });
       }
       const fold = await localReady(slice);
       const was = input.key ? fold.socialEntities.find((e) => e.key === input.key) : undefined;
-      if (input.key && !was) throw new Error("这个主体已不存在");
+      if (input.key && !was) throw new Error("This entity no longer exists");
       const now = ctx.clock.now();
       const key = was?.key ?? newKey(now, `${name}${accounts.map((a) => a.account).join()}`);
       for (const other of fold.socialEntities) {
         if (other.key === key) continue;
         if (accounts.some((a) => other.accounts.some((o) => o.platform === a.platform && o.account === a.account))) {
-          throw new Error("这个账号已属于另一个主体");
+          throw new Error("This account already belongs to another entity");
         }
       }
       await ctx.store.write({
@@ -813,9 +814,9 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       return key;
     },
     async removeSocialEntity(key) {
-      if (!standing().coordinator) throw new Error("仅协调者可管理城邦社交账号");
+      if (!standing().coordinator) throw new Error("Only coordinators can manage city social accounts.");
       const { did } = ctx.city.source.getSnapshot();
-      if (!did) throw new Error("未选择城邦");
+      if (!did) throw new Error("No city selected.");
       const was = (await localReady(slice)).socialEntities.find((e) => e.key === key);
       if (!was) return;
       await ctx.store.write({

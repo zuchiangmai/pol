@@ -171,7 +171,7 @@ export function WatchSeedSheet(props: EchoProps & { readonly watch: EchoWatchVie
     setErr("");
     void persistConfig()
       .then(() => {
-        toast(isCreator ? t("已保存创作者追踪配置") : t("已保存本场传播种子"));
+        toast(isCreator ? t("Saved creator watch settings.") : t("Seeds saved"));
         go(closeHref);
       })
       .catch((e: unknown) => setErr(e instanceof Error ? e.message : String(e)))
@@ -195,7 +195,7 @@ export function WatchSeedSheet(props: EchoProps & { readonly watch: EchoWatchVie
     const run = isCalendarEvent ? listen(watch.id, buildSeed(), maxCalls) : persistConfig().then(() => listenWatch(watch.id, maxCalls));
     void run
       .then(() => {
-        toast(t("已发起多渠道检索"));
+        toast(t("Started searching across channels"));
         go(closeHref);
       })
       .catch((e: unknown) => setErr(e instanceof Error ? e.message : String(e)))
@@ -216,23 +216,23 @@ export function WatchSeedSheet(props: EchoProps & { readonly watch: EchoWatchVie
       onOpenChange={(open) => {
         if (!open) go(closeHref);
       }}
-      title={isCreator ? t("创作者账号与检索配置") : steward ? t("传播种子与多渠道检索") : t("本场传播种子")}
+      title={isCreator ? t("Creator Accounts & Search") : steward ? t("Seeds and multi-channel search") : t("This Event’s Seeds")}
       description={
         isCreator
-          ? t("维护创作者各平台原发账号、检索词与负向排除词，精准区分原发动态与外部回声。")
-          : t("填写活动类别、话题标签、讲者账号与外链，提升反链归因与检索准确度。")
+          ? t("Manage this creator’s accounts, search terms and excluded words to separate their own posts from outside echoes.")
+          : t("Add a category, hashtags, speaker handles and event links to make attribution and search more accurate.")
       }
-      closeLabel={t("关闭")}
+      closeLabel={t("Close")}
       {...(err ? { error: err } : {})}
       className="ec-sheet-wide"
       actions={
         <div className="ec-sheet-foot">
           <button type="button" className="ec-btn" disabled={busy} onClick={onSaveOnly}>
-            {isCreator ? t("保存配置") : t("保存种子")}
+            {isCreator ? t("Save Settings") : t("Save Seeds")}
           </button>
           {steward && svcAvailable && !isPrivateCalendarEvent ? (
             <button type="button" className="ec-btn primary" disabled={busy || selectedChannels.length === 0} onClick={onStartListen}>
-              {busy ? t("启动中…") : t("开始检索（上限 {n} 次调用）", { n: maxCalls })}
+              {busy ? t("Starting…") : t("Start Search (Up to {n} Calls)", { n: maxCalls })}
             </button>
           ) : null}
         </div>
@@ -242,91 +242,95 @@ export function WatchSeedSheet(props: EchoProps & { readonly watch: EchoWatchVie
         {!isCalendarEvent ? (
           <div className="ec-form-row">
             <label className="ec-field">
-              <span>{isCreator ? t("创作者名称") : t("事件名称")}</span>
+              <span>{isCreator ? t("Creator name") : t("Event name")}</span>
               <input type="text" className="ec-input" value={titleText} onChange={(ev) => setTitleText(ev.target.value)} />
             </label>
             {isCreator ? (
               <label className="ec-field">
-                <span>{t("创作者定位说明")}</span>
+                <span>{t("Role or focus")}</span>
                 <input
                   type="text"
                   className="ec-input"
                   value={roleLabel}
                   onChange={(ev) => setRoleLabel(ev.target.value)}
-                  placeholder={t("例如：社区官方号、人类学学者、独立开发者")}
+                  placeholder={t("For example, Official community account, Anthropologist, Indie developer")}
                 />
               </label>
             ) : (
               <label className="ec-field">
-                <span>{t("事件类别")}</span>
+                <span>{t("Event category")}</span>
                 <input
                   type="text"
                   className="ec-input"
                   maxLength={CAT_MAX}
                   value={cat}
                   onChange={(ev) => setCat(ev.target.value)}
-                  placeholder={t("例如：公共对谈、社区议题、工作坊")}
+                  placeholder={t("For example, Public Talk, Community Topic, Workshop")}
                 />
               </label>
             )}
           </div>
         ) : (
           <label className="ec-field">
-            <span>{t("活动类别（用于同类 T+7d 分位对比）")}</span>
+            <span>{t("Category (to compare with similar events at day 7)")}</span>
             <input
               type="text"
               className="ec-input"
               maxLength={CAT_MAX}
               value={cat}
               onChange={(ev) => setCat(ev.target.value)}
-              placeholder={t("例如：工作坊、沙龙、共学、黑客松")}
+              placeholder={t("Workshop, salon, study group, hackathon")}
             />
           </label>
         )}
 
         {!isCalendarEvent ? (
           <label className="ec-field">
-            <span>{isCreator ? t("创作者简介") : t("事件背景摘要")}</span>
+            <span>{isCreator ? t("Bio") : t("Background summary")}</span>
             <textarea className="ec-textarea" rows={2} value={aboutText} onChange={(ev) => setAboutText(ev.target.value)} />
           </label>
         ) : null}
 
         <label className="ec-field">
-          <span>{isCreator ? t("外部提及核心词（每行或逗号分隔）") : t("核心话题词 / 标签（每行或逗号分隔）")}</span>
+          <span>
+            {isCreator
+              ? t("Search terms for outside mentions (one per line or comma-separated)")
+              : t("Key terms and hashtags (one per line or separated by commas)")}
+          </span>
           <textarea
             className="ec-textarea"
             rows={3}
             value={tagsText}
             onChange={(ev) => setTagsText(ev.target.value)}
-            placeholder={t("例如：Zuzalu 清迈、Zu 协议工作坊")}
+            placeholder={t("Zuzalu Chiang Mai, Zu Protocol Workshop")}
           />
         </label>
 
         <label className="ec-field">
-          <span>{t("负向排除词（命中即过滤，逗号分隔）")}</span>
+          <span>{t("Excluded words (comma-separated)")}</span>
           <input
             type="text"
             className="ec-input"
             value={excludeText}
             onChange={(ev) => setExcludeText(ev.target.value)}
-            placeholder={t("例如：游戏沙盒, Minecraft, 广告抽奖")}
+            placeholder={t("For example, sandbox game, Minecraft, giveaway")}
           />
         </label>
 
         {isCreator ? (
           <div className="ec-form-row">
             <label className="ec-field">
-              <span>{t("创作者各平台原发账号（每行一条，格式 平台:账号）")}</span>
+              <span>{t("Creator’s accounts on each platform (one per line, platform:handle)")}</span>
               <textarea
                 className="ec-textarea"
                 rows={3}
                 value={accountsText}
                 onChange={(ev) => setAccountsText(ev.target.value)}
-                placeholder={t("x:zuchiangmai\nxhs:4Seas清迈\nwx:ZuzaluChiangMai")}
+                placeholder={t("x:zuchiangmai\nxhs:4SeasChiangMai\nwx:ZuzaluChiangMai")}
               />
             </label>
             <label className="ec-field">
-              <span>{t("绑定独立网站 / 域名（自动识别原发与外链）")}</span>
+              <span>{t("Websites or domains (identifies original posts and backlinks)")}</span>
               <textarea
                 className="ec-textarea"
                 rows={3}
@@ -339,7 +343,7 @@ export function WatchSeedSheet(props: EchoProps & { readonly watch: EchoWatchVie
         ) : (
           <div className="ec-form-row">
             <label className="ec-field">
-              <span>{t("发起人与讲者社媒账号（自动归为「官方发布」）")}</span>
+              <span>{t("Host and speaker handles (grouped as Official)")}</span>
               <input
                 type="text"
                 className="ec-input"
@@ -350,7 +354,7 @@ export function WatchSeedSheet(props: EchoProps & { readonly watch: EchoWatchVie
             </label>
 
             <label className="ec-field">
-              <span>{t("报名与宣发外链（Luma / 公众号 / 推文）")}</span>
+              <span>{t("Sign-up and announcement links (Luma, WeChat, posts)")}</span>
               <input
                 type="text"
                 className="ec-input"
@@ -366,9 +370,9 @@ export function WatchSeedSheet(props: EchoProps & { readonly watch: EchoWatchVie
           <>
             <div className="ec-field">
               <div className="ec-field-head">
-                <span>{t("多视角组合检索词（每行一条，支持空格分词匹配）")}</span>
+                <span>{t("Search terms from several angles (one per line; words separated by spaces are matched)")}</span>
                 <button type="button" className="ec-link-btn" disabled={suggesting} onClick={onSuggest}>
-                  {suggesting ? t("生成中…") : t("AI 生成检索词")}
+                  {suggesting ? t("Generating…", { $ctx: "busy button label" }) : t("Suggest Search Terms with AI")}
                 </button>
               </div>
               <textarea
@@ -376,15 +380,15 @@ export function WatchSeedSheet(props: EchoProps & { readonly watch: EchoWatchVie
                 rows={3}
                 value={queriesText}
                 onChange={(ev) => setQueriesText(ev.target.value)}
-                placeholder={t("留空时默认按活动标题与核心标签检索")}
+                placeholder={t("If left blank, the event title and key tags are used.")}
               />
             </div>
 
             <div className="ec-field">
               <div className="ec-field-head">
-                <span>{t("检索渠道（未配钥的受限渠道可在「设置」中开启）")}</span>
+                <span>{t("Channels (set up keys in Settings to use limited channels)")}</span>
                 <a className="ec-link-subtle" href="/echo/settings">
-                  {t("管理渠道钥匙 ›")}
+                  {t("Manage Keys ›")}
                 </a>
               </div>
 
@@ -404,10 +408,10 @@ export function WatchSeedSheet(props: EchoProps & { readonly watch: EchoWatchVie
                             disabled={!ch.on}
                             className={`ec-chip${checked && ch.on ? " on" : ""}${!ch.on ? " off" : ""}`}
                             onClick={() => toggleChannel(ch.id)}
-                            title={!ch.on ? t("需在设置中配置对应服务商钥匙") : ""}
+                            title={!ch.on ? t("Set up this provider’s key in Settings to use it.") : ""}
                           >
                             {label}
-                            {ch.free ? ` · ${t("免钥")}` : ""}
+                            {ch.free ? ` · ${t("No key")}` : ""}
                           </button>
                         );
                       })}
@@ -419,7 +423,7 @@ export function WatchSeedSheet(props: EchoProps & { readonly watch: EchoWatchVie
 
             <label className="ec-field">
               <span>
-                {t("本轮硬性调用上限（本月已用 {u} / {m} 次）", {
+                {t("Limit for this search ({u} of {m} used this month)", {
                   u: fmt.number(svc?.usage.calls ?? 0),
                   m: fmt.number(svc?.caps.month ?? 400),
                 })}
@@ -475,7 +479,7 @@ export function CheckSheet(props: EchoProps & { readonly watch: EchoWatchView; r
     if (!last) return;
     setUndoStack((prev) => prev.slice(0, -1));
     void judge(watch.id, last.keys, last.prevVerdict, last.prevRole)
-      .then(() => toast(t("已撤销上一步审核")))
+      .then(() => toast(t("Last review action undone")))
       .catch((e: unknown) => setErr(e instanceof Error ? e.message : String(e)));
   };
 
@@ -512,16 +516,16 @@ export function CheckSheet(props: EchoProps & { readonly watch: EchoWatchView; r
       onOpenChange={(open) => {
         if (!open) go(closeHref);
       }}
-      title={t("回声候选核验")}
-      description={t("核对原文片段是否确实指向当前追踪对象；支持键盘 J/K 切换、Y 确认、N 排除、Z 撤销。")}
-      closeLabel={t("关闭")}
+      title={t("Review Possible Mentions")}
+      description={t("Check whether each quote refers to this watch. Press J or K to move, Y to confirm, N to exclude and Z to undo.")}
+      closeLabel={t("Close")}
       {...(err ? { error: err } : {})}
       className="ec-sheet-wide"
       actions={
         <div className="ec-sheet-foot">
           {undoStack.length > 0 ? (
             <button type="button" className="ec-btn" onClick={undoLast}>
-              {t("撤销上一步 (Z)")}
+              {t("Undo (Z)")}
             </button>
           ) : null}
           {tab === "pending" && list.length > 1 ? (
@@ -535,11 +539,11 @@ export function CheckSheet(props: EchoProps & { readonly watch: EchoWatchView; r
                 )
               }
             >
-              {t("全部确认 ({n})", { n: list.length })}
+              {t("Confirm All ({n})", { n: list.length })}
             </button>
           ) : null}
           <button type="button" className="ec-btn primary" onClick={() => go(closeHref)}>
-            {t("完成")}
+            {t("Done")}
           </button>
         </div>
       }
@@ -553,7 +557,7 @@ export function CheckSheet(props: EchoProps & { readonly watch: EchoWatchView; r
             setCursor(0);
           }}
         >
-          {t("待确认 ({n})", { n: watch.pending.length })}
+          {t("To Confirm ({n})", { n: watch.pending.length })}
         </button>
         <button
           type="button"
@@ -563,7 +567,7 @@ export function CheckSheet(props: EchoProps & { readonly watch: EchoWatchView; r
             setCursor(0);
           }}
         >
-          {t("已确认 ({n})", { n: watch.confirmed.length })}
+          {t("Confirmed ({n})", { n: watch.confirmed.length })}
         </button>
         <button
           type="button"
@@ -573,12 +577,12 @@ export function CheckSheet(props: EchoProps & { readonly watch: EchoWatchView; r
             setCursor(0);
           }}
         >
-          {t("已排除 ({n})", { n: watch.excludedCount })}
+          {t("Excluded ({n})", { n: watch.excludedCount })}
         </button>
       </div>
 
       {list.length === 0 ? (
-        <p className="ec-empty">{t("当前队列已清空。")}</p>
+        <p className="ec-empty">{t("Nothing left to review.")}</p>
       ) : (
         <div className="ec-check-list">
           {list.map((m, idx) => {
@@ -589,8 +593,8 @@ export function CheckSheet(props: EchoProps & { readonly watch: EchoWatchView; r
                   <PlatformPill pf={m.pf} />
                   <RolePill role={m.role} creatorMode={isCreator} t={t} />
                   {m.author ? <span className="ec-ev-author">@{m.author}</span> : null}
-                  <span className="ec-muted">{isCreator ? (m.at ? ymdLabel(m.at) : t("长期收录")) : dayBadgeText(m.day, t)}</span>
-                  {m.via === "hand" ? <span className="ec-prec">{t("居民贴链")}</span> : null}
+                  <span className="ec-muted">{isCreator ? (m.at ? ymdLabel(m.at) : t("Ongoing")) : dayBadgeText(m.day, t)}</span>
+                  {m.via === "hand" ? <span className="ec-prec">{t("Link from a resident")}</span> : null}
                   {m.q ? <span className="ec-muted">#{m.q}</span> : null}
                   <span className="grow" />
                   <MetricChips m={m} t={t} />
@@ -610,28 +614,28 @@ export function CheckSheet(props: EchoProps & { readonly watch: EchoWatchView; r
 
                 <div className="ec-check-actions">
                   <a className="ec-link-subtle" href={m.url} target="_blank" rel="noreferrer">
-                    {t("打开原链 ↗")}
+                    {t("Open Original ↗")}
                   </a>
                   <span className="grow" />
                   <select
                     className="ec-select"
                     value={m.role}
-                    aria-label={t("作者角色")}
+                    aria-label={t("Author role")}
                     onChange={(ev) => applyVerdict([m.key], m.verdict, parseRoleValue(ev.target.value))}
                   >
-                    <option value="person">{t("独立参与者")}</option>
-                    <option value="org">{t("媒体与机构")}</option>
-                    <option value="own">{isCreator ? t("创作者原发") : t("官方发布")}</option>
+                    <option value="person">{t("Unique participants")}</option>
+                    <option value="org">{t("Media and organizations")}</option>
+                    <option value="own">{isCreator ? t("Creator’s posts") : t("Official")}</option>
                   </select>
                   <button
                     type="button"
                     className={`ec-btn small${m.verdict === "y" ? " primary" : ""}`}
                     onClick={() => applyVerdict([m.key], "y")}
                   >
-                    {t("确认收录 (Y)")}
+                    {t("Confirm (Y)")}
                   </button>
                   <button type="button" className="ec-btn small" onClick={() => applyVerdict([m.key], "n")}>
-                    {t("无关排除 (N)")}
+                    {t("Not Relevant (N)")}
                   </button>
                 </div>
               </article>
@@ -830,7 +834,7 @@ export function NewWatchSheet(props: EchoProps): ReactNode {
   const onExtractSeedSnippet = (): void => {
     const res = parseSeedSnippet(seedSnippet);
     if (!res) {
-      setErr(t("未识别到有效的 http(s) 链接"));
+      setErr(t("No valid http(s) link found"));
       return;
     }
     setErr("");
@@ -949,7 +953,7 @@ export function NewWatchSheet(props: EchoProps): ReactNode {
           await listenWatch(newId, maxCalls);
         }
         actions.selectWatch(newId);
-        toast(startDiscovery && canStartDiscoveryNow ? t("已创建追踪单并启动首轮调研") : t("已创建追踪单"));
+        toast(startDiscovery && canStartDiscoveryNow ? t("Watch created and first scan started") : t("Created watch."));
         go(`/echo/w/${recordSlug(newId, cleanTitle)}`);
       })
       .catch((e: unknown) => setErr(e instanceof Error ? e.message : String(e)))
@@ -963,29 +967,31 @@ export function NewWatchSheet(props: EchoProps): ReactNode {
       onOpenChange={(open) => {
         if (!open) closeSheet();
       }}
-      title={t("新建回声追踪")}
-      description={t("仅在此显式立项或开启调研的对象才会进入回声列表；日常未追踪活动不再自动刷屏。")}
-      closeLabel={t("关闭")}
+      title={t("New Echo Watch")}
+      description={t(
+        "Only events and creators you set up or scan appear in Echo. Everyday untracked calendar events stay out of the list.",
+      )}
+      closeLabel={t("Close")}
       {...(err ? { error: err } : {})}
       className="ec-sheet-wide"
       actions={
         <div className="ec-sheet-foot">
           <button type="button" className="ec-btn" onClick={closeSheet}>
-            {t("取消")}
+            {t("Cancel")}
           </button>
           {!eventBlockedForResident ? (
             canStartDiscoveryNow ? (
               <>
                 <button type="button" className="ec-btn" disabled={busy || title.trim() === ""} onClick={() => onCreate(false)}>
-                  {t("仅建单手动贴链")}
+                  {t("Create Without Scanning")}
                 </button>
                 <button type="button" className="ec-btn primary" disabled={busy || title.trim() === ""} onClick={() => onCreate(true)}>
-                  {busy ? t("启动中…") : t("创建并启动首轮调研")}
+                  {busy ? t("Starting…") : t("Create & Start Scan")}
                 </button>
               </>
             ) : (
               <button type="button" className="ec-btn primary" disabled={busy || title.trim() === ""} onClick={() => onCreate(false)}>
-                {busy ? t("创建中…") : t("创建追踪单")}
+                {busy ? t("Creating…") : t("Create Watch")}
               </button>
             )
           ) : null}
@@ -993,7 +999,7 @@ export function NewWatchSheet(props: EchoProps): ReactNode {
       }
     >
       <div className="ec-form">
-        <div className="ec-kind-cards" role="tablist" aria-label={t("追踪类型")}>
+        <div className="ec-kind-cards" role="tablist" aria-label={t("Kind")}>
           <button
             type="button"
             role="tab"
@@ -1002,11 +1008,11 @@ export function NewWatchSheet(props: EchoProps): ReactNode {
             onClick={() => setKind("event")}
           >
             <div className="ec-step-top">
-              <span className="ec-kind-tag event">{t("事件")}</span>
-              <span className="ec-muted">{t("过程与观点分歧")}</span>
+              <span className="ec-kind-tag event">{t("Event")}</span>
+              <span className="ec-muted">{t("Stages & viewpoints")}</span>
             </div>
-            <strong className="ec-step-title">{t("一场活动、公共对谈或外部议题")}</strong>
-            <span className="ec-muted">{t("梳理起头、发酵与交锋阶段；全体居民可协助贴入链接。")}</span>
+            <strong className="ec-step-title">{t("An event, public talk or outside topic")}</strong>
+            <span className="ec-muted">{t("Map how a discussion starts, spreads and diverges. Any resident can paste links.")}</span>
           </button>
 
           <button
@@ -1017,25 +1023,27 @@ export function NewWatchSheet(props: EchoProps): ReactNode {
             onClick={() => setKind("creator")}
           >
             <div className="ec-step-top">
-              <span className="ec-kind-tag creator">{t("创作者")}</span>
-              <span className="ec-muted">{t("原发与回声归因")}</span>
+              <span className="ec-kind-tag creator">{t("Creator")}</span>
+              <span className="ec-muted">{t("Posts & outside echoes")}</span>
             </div>
-            <strong className="ec-step-title">{t("社区官方号、学者或独立创作者")}</strong>
-            <span className="ec-muted">{t("区分本人原发与外部回声；仅协调者与绑定本人可维护和贴链。")}</span>
+            <strong className="ec-step-title">{t("Official account, scholar or independent creator")}</strong>
+            <span className="ec-muted">
+              {t("Separate original posts from outside echoes. Only coordinators and the linked creator can edit or paste links.")}
+            </span>
           </button>
         </div>
 
         {eventBlockedForResident ? (
           <div className="ec-rule-callout">
-            <strong>{t("权限规则：普通居民不能直接新建公共事件追踪单")}</strong>
+            <strong>{t("Residents can’t start public event watches directly")}</strong>
             <p className="ec-muted-line">
               {t(
-                "事件追踪需由本城协调者，或本城活动的发起人开启。你可以切换至「创作者」为自己的身份建立创作回声单，或在已有事件单子内补充链接。",
+                "Only a city coordinator or an event’s host can start an event watch. Switch to Creator to track your own work, or paste links into an existing event watch.",
               )}
             </p>
             <div className="ec-btn-row">
               <button type="button" className="ec-btn small primary" onClick={() => setKind("creator")}>
-                {t("切换至创作者追踪")}
+                {t("Switch to Creator Watch")}
               </button>
             </div>
           </div>
@@ -1043,7 +1051,7 @@ export function NewWatchSheet(props: EchoProps): ReactNode {
           <>
             {importableEvents.length > 0 || steward ? (
               <div className="ec-field">
-                <span>{t("事件起手方式")}</span>
+                <span>{t("How to start")}</span>
                 <div className="ec-seg">
                   {importableEvents.length > 0 ? (
                     <button
@@ -1054,7 +1062,7 @@ export function NewWatchSheet(props: EchoProps): ReactNode {
                         if (firstPublicImport) applyUntracked(firstPublicImport);
                       }}
                     >
-                      {t("从本城活动导入 ({n})", { n: importableEvents.length })}
+                      {t("Import City Event ({n})", { n: importableEvents.length })}
                     </button>
                   ) : null}
                   {steward ? (
@@ -1067,7 +1075,7 @@ export function NewWatchSheet(props: EchoProps): ReactNode {
                           setSelectedEventRef("");
                         }}
                       >
-                        {t("粘贴首发链接立项")}
+                        {t("Paste Seed Link")}
                       </button>
                       <button
                         type="button"
@@ -1077,7 +1085,7 @@ export function NewWatchSheet(props: EchoProps): ReactNode {
                           setSelectedEventRef("");
                         }}
                       >
-                        {t("自由填写外部话题")}
+                        {t("Custom Topic")}
                       </button>
                     </>
                   ) : null}
@@ -1099,15 +1107,15 @@ export function NewWatchSheet(props: EchoProps): ReactNode {
                       onClick={() => applyUntracked(ev)}
                     >
                       <div className="ec-import-main">
-                        <strong>{ev.title || t("未命名")}</strong>
+                        <strong>{ev.title || t("Untitled")}</strong>
                         <span className="ec-muted">
                           {mdLabel(wall(ev.start, ev.tz))}
                           {ev.place ? ` · ${ev.place}` : ""}
-                          {ev.came > 0 ? ` · ${t("已签到 {n} 人", { n: ev.came })}` : ""}
+                          {ev.came > 0 ? ` · ${t("{n} checked in", { n: ev.came })}` : ""}
                         </span>
                       </div>
                       <span className={`ec-tag${selected ? " primary" : ""}`}>
-                        {isPrivate ? t("私密活动禁搜") : selected ? t("已选中") : t("导入")}
+                        {isPrivate ? t("Private event") : selected ? t("Selected") : t("Import")}
                       </span>
                     </button>
                   );
@@ -1117,88 +1125,90 @@ export function NewWatchSheet(props: EchoProps): ReactNode {
 
             {entryMode === "link" ? (
               <div className="ec-rule-box">
-                <span className="ec-field-title">{t("粘贴首发文章、推文或分享口令")}</span>
+                <span className="ec-field-title">{t("Paste a seed article, post or share text")}</span>
                 <div className="ec-handle-adder">
                   <input
                     type="text"
                     className="ec-input"
                     value={seedSnippet}
                     onChange={(ev) => setSeedSnippet(ev.target.value)}
-                    placeholder={t("粘贴带链接的分享文案或 https:// 首发报道地址…")}
+                    placeholder={t("Paste share text with a link or an https:// URL…")}
                   />
                   <button type="button" className="ec-btn small" onClick={onExtractSeedSnippet}>
-                    {t("提取标题与链接")}
+                    {t("Extract Title & Link")}
                   </button>
                 </div>
                 {parsedSeed ? (
                   <span className="ec-muted">
-                    {t("已识别 {pf} 首发链接，创建后自动签入帖子单子。", { pf: platformName(parsedSeed.pf, t) })}
+                    {t("Detected a {pf} seed link. It will be added to collected posts when created.", {
+                      pf: platformName(parsedSeed.pf, t),
+                    })}
                   </span>
                 ) : null}
               </div>
             ) : null}
 
             <label className="ec-field">
-              <span>{t("事件名称")}</span>
+              <span>{t("Event name")}</span>
               <input
                 type="text"
                 className="ec-input"
                 value={title}
                 onChange={(ev) => setTitle(ev.target.value)}
-                placeholder={t("例如：Sandbox × 项飙：重建「附近」与数字游牧")}
+                placeholder={t("For example, Sandbox × Xiang Biao: Rebuilding the Nearby")}
               />
             </label>
 
             <div className="ec-form-row">
               <label className="ec-field">
-                <span>{t("事件起始日期")}</span>
+                <span>{t("Start date")}</span>
                 <input type="date" className="ec-input" value={dateStr} onChange={(ev) => setDateStr(ev.target.value)} />
               </label>
               <label className="ec-field">
-                <span>{t("检索时间窗规则")}</span>
+                <span>{t("Search window")}</span>
                 <select
                   className="ec-select ec-full-select"
                   value={windowMode}
                   onChange={(ev) => setWindowMode(ev.target.value === "ongoing" ? "ongoing" : "standard")}
                 >
-                  <option value="standard">{t("标准窗口：起始日前 7 天至后 30 天")}</option>
-                  <option value="ongoing">{t("长期议题：起始日起持续追踪")}</option>
+                  <option value="standard">{t("Standard: 7 days before to 30 days after start")}</option>
+                  <option value="ongoing">{t("Ongoing: keep tracking from start date")}</option>
                 </select>
               </label>
             </div>
 
             <div className="ec-form-row">
               <label className="ec-field">
-                <span>{t("发生地点或场景（选填）")}</span>
+                <span>{t("Place or context (optional)")}</span>
                 <input
                   type="text"
                   className="ec-input"
                   value={place}
                   onChange={(ev) => setPlace(ev.target.value)}
-                  placeholder={t("例如：4Seas Nimman 大厅")}
+                  placeholder={t("For example, 4Seas Nimman Hall")}
                 />
               </label>
               <label className="ec-field">
-                <span>{t("事件类别（选填）")}</span>
+                <span>{t("Category (optional)")}</span>
                 <input
                   type="text"
                   className="ec-input"
                   maxLength={CAT_MAX}
                   value={cat}
                   onChange={(ev) => setCat(ev.target.value)}
-                  placeholder={t("例如：公共对谈、政策舆情、黑客松")}
+                  placeholder={t("For example, Public Talk, Policy Debate, Hackathon")}
                 />
               </label>
             </div>
 
             <label className="ec-field">
-              <span>{t("背景说明（选填）")}</span>
+              <span>{t("Background (optional)")}</span>
               <textarea
                 className="ec-textarea"
                 rows={2}
                 value={about}
                 onChange={(ev) => setAbout(ev.target.value)}
-                placeholder={t("简述事件起因与关注重点…")}
+                placeholder={t("Briefly describe what happened and what to watch for")}
               />
             </label>
           </>
@@ -1206,8 +1216,8 @@ export function NewWatchSheet(props: EchoProps): ReactNode {
           <>
             <div className="ec-rule-box">
               <div className="ec-field-head">
-                <span className="ec-field-title">{t("身份绑定与防污染规则")}</span>
-                <span className="ec-muted">{t("仅协调者与绑定本人可贴入链接")}</span>
+                <span className="ec-field-title">{t("Identity & access")}</span>
+                <span className="ec-muted">{t("Only coordinators and the linked creator can paste links")}</span>
               </div>
               {steward ? (
                 <>
@@ -1217,14 +1227,14 @@ export function NewWatchSheet(props: EchoProps): ReactNode {
                       className={`ec-seg-btn${creatorBindMode === "resident" ? " on" : ""}`}
                       onClick={() => setCreatorBindMode("resident")}
                     >
-                      {t("绑定本城居民身份")}
+                      {t("Link City Resident")}
                     </button>
                     <button
                       type="button"
                       className={`ec-seg-btn${creatorBindMode === "public" ? " on" : ""}`}
                       onClick={() => setCreatorBindMode("public")}
                     >
-                      {t("社区官方号 / 外部创作者")}
+                      {t("Official or Outside Creator")}
                     </button>
                   </div>
                   {creatorBindMode === "resident" ? (
@@ -1249,52 +1259,58 @@ export function NewWatchSheet(props: EchoProps): ReactNode {
                         value={didInput}
                         onChange={(ev) => setDidInput(ev.target.value)}
                         placeholder="did:zu:..."
-                        aria-label={t("创作者城邦身份")}
+                        aria-label={t("Creator’s city identity")}
                       />
                     </>
                   ) : (
-                    <span className="ec-muted">{t("不绑定个人身份时，仅本城协调者可维护账号与补充链接。")}</span>
+                    <span className="ec-muted">
+                      {t("Without a linked resident identity, only city coordinators can manage accounts and paste links.")}
+                    </span>
                   )}
                 </>
               ) : (
-                <span className="ec-muted">{t("已自动绑定你的当前城邦身份；创建后仅本城协调者与你本人可维护账号与贴入链接。")}</span>
+                <span className="ec-muted">
+                  {t("Linked to your city identity. Only city coordinators and you can manage accounts and paste links.")}
+                </span>
               )}
             </div>
 
             <div className="ec-form-row">
               <label className="ec-field">
-                <span>{t("创作者名称")}</span>
+                <span>{t("Creator name")}</span>
                 <input
                   type="text"
                   className="ec-input"
                   value={title}
                   onChange={(ev) => setTitle(ev.target.value)}
-                  placeholder={t("例如：ZuChiangMai 或创作者署名")}
+                  placeholder={t("For example, ZuChiangMai or a creator’s name")}
                 />
               </label>
               <label className="ec-field">
-                <span>{t("创作者定位说明（选填）")}</span>
+                <span>{t("Role or focus (optional)")}</span>
                 <input
                   type="text"
                   className="ec-input"
                   value={roleLabel}
                   onChange={(ev) => setRoleLabel(ev.target.value)}
-                  placeholder={t("例如：社区官方号、人类学学者、独立创作者")}
+                  placeholder={t("For example, Official community account, Anthropologist, Independent creator")}
                 />
               </label>
             </div>
 
             <div className="ec-rule-box">
               <div>
-                <span className="ec-field-title">{t("创作者原发账号与独立域名（双轨归因锚点）")}</span>
-                <p className="ec-muted-line">{t("匹配以下账号或域名的内容自动归为「创作者原发」，其余人提及归为「外部回声」。")}</p>
+                <span className="ec-field-title">{t("Creator’s accounts and domains (original-post anchors)")}</span>
+                <p className="ec-muted-line">
+                  {t("Posts from these accounts or domains count as the creator’s own posts. Mentions by others count as outside echoes.")}
+                </p>
               </div>
               {handles.length > 0 || domains.length > 0 ? (
                 <div className="ec-ch-pills">
                   {handles.map((h, idx) => (
                     <span key={`${h.pf}:${h.handle}`} className="ec-term-pill">
                       <strong>{platformName(h.pf, t)}</strong> @{h.handle}
-                      <button type="button" aria-label={t("移除")} onClick={() => setHandles((prev) => prev.filter((_, i) => i !== idx))}>
+                      <button type="button" aria-label={t("Remove")} onClick={() => setHandles((prev) => prev.filter((_, i) => i !== idx))}>
                         ×
                       </button>
                     </span>
@@ -1302,7 +1318,7 @@ export function NewWatchSheet(props: EchoProps): ReactNode {
                   {domains.map((d, idx) => (
                     <span key={d} className="ec-term-pill">
                       {d}
-                      <button type="button" aria-label={t("移除")} onClick={() => setDomains((prev) => prev.filter((_, i) => i !== idx))}>
+                      <button type="button" aria-label={t("Remove")} onClick={() => setDomains((prev) => prev.filter((_, i) => i !== idx))}>
                         ×
                       </button>
                     </span>
@@ -1313,7 +1329,7 @@ export function NewWatchSheet(props: EchoProps): ReactNode {
                 <select
                   className="ec-select"
                   value={newHandlePf}
-                  aria-label={t("选择平台")}
+                  aria-label={t("Platform")}
                   onChange={(ev) => setNewHandlePf(ev.target.value)}
                 >
                   {CREATOR_PLATFORMS.map((pf) => (
@@ -1321,7 +1337,7 @@ export function NewWatchSheet(props: EchoProps): ReactNode {
                       {platformName(pf, t)}
                     </option>
                   ))}
-                  <option value="domain">{t("独立域名 / 博客")}</option>
+                  <option value="domain">{t("Website or Domain")}</option>
                 </select>
                 <input
                   type="text"
@@ -1334,22 +1350,22 @@ export function NewWatchSheet(props: EchoProps): ReactNode {
                       onAddCreatorEntry();
                     }
                   }}
-                  placeholder={t("输入 @账号、域名，或粘贴个人主页链接自动识别…")}
+                  placeholder={t("Enter @handle, domain or paste a profile URL…")}
                 />
                 <button type="button" className="ec-btn small" onClick={onAddCreatorEntry}>
-                  {t("+ 添加账号")}
+                  {t("+ Add Account")}
                 </button>
               </div>
             </div>
 
             <label className="ec-field">
-              <span>{t("创作者简介（选填）")}</span>
+              <span>{t("Bio (optional)")}</span>
               <textarea
                 className="ec-textarea"
                 rows={2}
                 value={about}
                 onChange={(ev) => setAbout(ev.target.value)}
-                placeholder={t("简述该创作者的长期创作主题与社区关联…")}
+                placeholder={t("Briefly describe this creator’s work and connection to the city")}
               />
             </label>
           </>
@@ -1358,22 +1374,22 @@ export function NewWatchSheet(props: EchoProps): ReactNode {
         {!eventBlockedForResident ? (
           <div className="ec-rule-box">
             <div className="ec-field-head">
-              <span className="ec-field-title">{t("检索匹配与噪音排除规则")}</span>
+              <span className="ec-field-title">{t("Search terms & noise filters")}</span>
               {steward ? (
                 <button type="button" className="ec-link-btn" onClick={onGenerateQueries}>
-                  {t("生成多视角检索词")}
+                  {t("Suggest Search Queries")}
                 </button>
               ) : null}
             </div>
 
             <div className="ec-field">
-              <span className="ec-muted">{t("核心检索词（留空默认按名称检索；多词空格分隔须同时命中）")}</span>
+              <span className="ec-muted">{t("Core search terms (defaults to the name; space-separated words must all match)")}</span>
               {terms.length > 0 ? (
                 <div className="ec-ch-pills">
                   {terms.map((item, idx) => (
                     <span key={item} className="ec-term-pill">
                       {item}
-                      <button type="button" aria-label={t("移除")} onClick={() => setTerms((prev) => prev.filter((_, i) => i !== idx))}>
+                      <button type="button" aria-label={t("Remove")} onClick={() => setTerms((prev) => prev.filter((_, i) => i !== idx))}>
                         ×
                       </button>
                     </span>
@@ -1392,26 +1408,28 @@ export function NewWatchSheet(props: EchoProps): ReactNode {
                       addChipToList(termDraft, terms, setTerms, () => setTermDraft(""));
                     }
                   }}
-                  placeholder={t("输入关键词或标签后按回车添加…")}
+                  placeholder={t("Type a keyword or tag and press Return…")}
                 />
                 <button
                   type="button"
                   className="ec-btn small"
                   onClick={() => addChipToList(termDraft, terms, setTerms, () => setTermDraft(""))}
                 >
-                  {t("添加")}
+                  {t("Add")}
                 </button>
               </div>
             </div>
 
             <div className="ec-field">
-              <span className="ec-muted">{t("负向排除词（标题或正文命中任一排除词直接前置丢弃，不耗判定额度）")}</span>
+              <span className="ec-muted">
+                {t("Excluded words (posts matching any word in title or body are dropped before AI review)")}
+              </span>
               {exclude.length > 0 ? (
                 <div className="ec-ch-pills">
                   {exclude.map((item, idx) => (
                     <span key={item} className="ec-term-pill warn">
                       -{item}
-                      <button type="button" aria-label={t("移除")} onClick={() => setExclude((prev) => prev.filter((_, i) => i !== idx))}>
+                      <button type="button" aria-label={t("Remove")} onClick={() => setExclude((prev) => prev.filter((_, i) => i !== idx))}>
                         ×
                       </button>
                     </span>
@@ -1430,26 +1448,26 @@ export function NewWatchSheet(props: EchoProps): ReactNode {
                       addChipToList(excludeDraft, exclude, setExclude, () => setExcludeDraft(""));
                     }
                   }}
-                  placeholder={t("例如：Minecraft, 招聘广告, 抽奖")}
+                  placeholder={t("For example, Minecraft, job ads, giveaway")}
                 />
                 <button
                   type="button"
                   className="ec-btn small"
                   onClick={() => addChipToList(excludeDraft, exclude, setExclude, () => setExcludeDraft(""))}
                 >
-                  {t("添加排除")}
+                  {t("Add Exclusion")}
                 </button>
               </div>
             </div>
 
             {steward && queries.length > 0 ? (
               <div className="ec-field">
-                <span className="ec-muted">{t("将下发的多视角组合查询：")}</span>
+                <span className="ec-muted">{t("Queries to run:")}</span>
                 <div className="ec-ch-pills">
                   {queries.map((q, idx) => (
                     <span key={q} className="ec-term-pill">
                       {q}
-                      <button type="button" aria-label={t("移除")} onClick={() => setQueries((prev) => prev.filter((_, i) => i !== idx))}>
+                      <button type="button" aria-label={t("Remove")} onClick={() => setQueries((prev) => prev.filter((_, i) => i !== idx))}>
                         ×
                       </button>
                     </span>
@@ -1462,7 +1480,7 @@ export function NewWatchSheet(props: EchoProps): ReactNode {
               <div className="ec-field">
                 <div className="ec-field-head">
                   <span>
-                    {t("检索渠道与调用预算（预计首轮 ≤ {est} 次计费调用 · 单轮上限 {max} 次）", {
+                    {t("Channels & call budget (est. ≤ {est} paid calls · cap {max} per run)", {
                       est: estimatedMeteredCalls,
                       max: maxCalls,
                     })}
@@ -1473,7 +1491,7 @@ export function NewWatchSheet(props: EchoProps): ReactNode {
                     min={1}
                     max={svc?.caps.run ?? 100}
                     value={maxCalls}
-                    aria-label={t("单轮硬性调用上限")}
+                    aria-label={t("Hard call cap per run")}
                     onChange={(ev) => setMaxCalls(Math.max(1, Number(ev.target.value) || 1))}
                   />
                 </div>
@@ -1496,7 +1514,7 @@ export function NewWatchSheet(props: EchoProps): ReactNode {
                               }
                             >
                               {platformName(ch.id, t)}
-                              {ch.free ? ` · ${t("免钥")}` : ""}
+                              {ch.free ? ` · ${t("No key")}` : ""}
                             </button>
                           );
                         })}
@@ -1523,48 +1541,48 @@ export function RulesSheet(props: EchoProps): ReactNode {
       onOpenChange={(open) => {
         if (!open) closeSheet();
       }}
-      title={t("回声追踪与归因规则")}
-      description={t("明确界定什么内容进入回声列表、各角色权限边界、噪音过滤机制与双轨归因口径。")}
-      closeLabel={t("关闭")}
+      title={t("Echo Watch & Attribution Rules")}
+      description={t("How items enter Echo, who can create or edit watches, how noise is filtered, and how posts are attributed.")}
+      closeLabel={t("Close")}
       className="ec-sheet-wide"
       actions={
         <div className="ec-sheet-foot">
           <button type="button" className="ec-btn primary" onClick={closeSheet}>
-            {t("知道了")}
+            {t("Got It")}
           </button>
         </div>
       }
     >
       <div className="ec-rules-grid">
         <section className="ec-rule-sec">
-          <h4>{t("1. 列表准入：不触发不入列")}</h4>
+          <h4>{t("1. Admission: Untracked Events Stay Out")}</h4>
           <p className="ec-muted-line">
             {t(
-              "未开启回声调研的日常日历活动不会自动进入左侧追踪列表，避免「0 篇」例会刷屏；可在「+ 新建追踪 → 从本城活动导入」中按需选用并启动调研。仅限持链接者的私密活动不发起全网检索。",
+              "Everyday calendar events don’t appear in Watches until Echo research is started, keeping 0-post recurring meetups out of the rail. Import them anytime from New Watch. Link-only private events are never searched outside the city.",
             )}
           </p>
         </section>
         <section className="ec-rule-sec">
-          <h4>{t("2. 权限边界：事件开放共创，创作者严格防污染")}</h4>
+          <h4>{t("2. Permissions: Open Events, Protected Creators")}</h4>
           <p className="ec-muted-line">
             {t(
-              "事件追踪由本城协调者或对应活动的发起人建立，全体居民均可补充相关链接（管理者直通收录，普通居民进入「待确认」）。创作者追踪仅协调者与绑定该身份的创作者本人可建立、维护账号与贴入链接。",
+              "Event watches are started by coordinators or event hosts, and any resident can contribute links (stewards confirm immediately; resident submissions enter To Confirm). Creator watches can only be created, edited or added to by coordinators and the linked creator.",
             )}
           </p>
         </section>
         <section className="ec-rule-sec">
-          <h4>{t("3. 检索过滤：三级漏斗与计费熔断")}</h4>
+          <h4>{t("3. Filtering: Three-Stage Funnel & Paid-Call Cutoff")}</h4>
           <p className="ec-muted-line">
             {t(
-              "① 标题或正文命中「负向排除词」直接前置丢弃，不耗判定额度；② 付费渠道首屏有效率低于 10% 时自动熔断停翻；③ 命中活动外链或多重锚点直通收录，模糊同名项进入「待确认」队列人工拍板。",
+              "1) Posts matching excluded words are dropped upfront without spending review quota. 2) Paid channels stop paging when first-page precision falls below 10%. 3) Direct backlinks or multi-anchor hits confirm automatically, while ambiguous matches go to To Confirm.",
             )}
           </p>
         </section>
         <section className="ec-rule-sec">
-          <h4>{t("4. 归因口径：剥离官方自发与单篇作品回响")}</h4>
+          <h4>{t("4. Attribution: Separating Official & Original Posts")}</h4>
           <p className="ec-muted-line">
             {t(
-              "事件中发起人与讲者账号发布的动态归为「官方发布」，不虚增城外独立提及数。创作者单子中匹配绑定账号或独立域名的动态归为「创作者原发」，外部引用或 14 天内命中标题词的讨论自动归因至对应作品。",
+              "In event watches, posts from host or speaker accounts are labeled Official so outside mention counts stay independent. In creator watches, posts from linked accounts or domains count as original posts, and outside replies or discussions within 14 days link back to that work.",
             )}
           </p>
         </section>

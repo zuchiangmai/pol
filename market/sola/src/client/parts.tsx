@@ -16,7 +16,7 @@ const venueName = (
   venues: readonly { readonly id: string; readonly name: string }[] | null,
   names: Readonly<Record<string, string>>,
   t: SolaProps["t"],
-): string => (id ? (venues || []).find((v) => v.id === id)?.name || names[id] || id : t("仅填写名称，不占用场地"));
+): string => (id ? (venues || []).find((v) => v.id === id)?.name || names[id] || id : t("Name only, no venue"));
 
 /** The city's group on Social Layer, read from its public interface: its venues and picture. Undefined while it is read. */
 export function useGroup(group: SolaFace["group"], b: SolaBind | null): Group | null | undefined {
@@ -53,10 +53,10 @@ export function NewLine({ sub, scope, review, useLayer, t }: SolaProps & NewOwne
   if (r.policy === "off") return null;
   const text =
     r.policy === "pick"
-      ? t("策展人选中后同时发送至 Social Layer · {group}", { group: b.group.nickname, $key: true })
+      ? t("Also posted to Social Layer if a curator picks it · {group}", { group: b.group.nickname, $key: true })
       : review
-        ? t("通过后同时发送至 Social Layer · {group}", { group: b.group.nickname, $key: true })
-        : t("同时发送至 Social Layer · {group}", { group: b.group.nickname, $key: true });
+        ? t("Also posted to Social Layer once approved · {group}", { group: b.group.nickname, $key: true })
+        : t("Also posted to Social Layer · {group}", { group: b.group.nickname, $key: true });
   return <p className="sl-new">{text}</p>;
 }
 
@@ -85,10 +85,10 @@ export function ReviewRows({ sub, city, useLayer, useCity, group, pick, retry, t
   const set = (extra: { venue?: string; kind?: string }) => run(() => pick(e, cityOn, { ...keep, ...extra }));
   const again = (novenue?: boolean) => async (): Promise<void> => {
     await retry(e, novenue);
-    toast(t("已重新提交"));
+    toast(t("Resubmitted"));
   };
   const tag = hostOff ? (
-    <i className="cu-tag">{t("发起人不发送")}</i>
+    <i className="cu-tag">{t("Host opted out")}</i>
   ) : s && !["wait", "cityoff", "hostoff"].includes(s.key) ? (
     <i className={`cu-tag ${s.cls}`}>{s.label}</i>
   ) : null;
@@ -105,11 +105,11 @@ export function ReviewRows({ sub, city, useLayer, useCity, group, pick, retry, t
   return (
     <div className="sl-review">
       <dl className="cu-dl sl-dl">
-        <dt>{t("同时发送至")}</dt>
+        <dt>{t("Also post to")}</dt>
         <dd className="cu-inline">
           <Switch
             className="sl-switch"
-            aria-label={t("同时发送至 Social Layer")}
+            aria-label={t("Also post to Social Layer")}
             checked={on}
             disabled={busy || hostOff || r.policy === "off"}
             onCheckedChange={() => void run(() => pick(e, !cityOn, keep))()}
@@ -119,32 +119,32 @@ export function ReviewRows({ sub, city, useLayer, useCity, group, pick, retry, t
         </dd>
         {s?.key === "failed" ? (
           <>
-            <dt>{t("发送失败")}</dt>
+            <dt>{t("Couldn’t send.")}</dt>
             <dd className="cu-inline">
               <span dir="auto">{s.why}</span>
               {venue ? (
                 <button type="button" className="cu-b sm" disabled={busy} onClick={run(again(true))}>
-                  {t("不带场地发送")}
+                  {t("Post Without Venue")}
                 </button>
               ) : null}
               <button type="button" className="cu-b sm ghost" disabled={busy} onClick={run(again())}>
-                {t("重试")}
+                {t("Try Again")}
               </button>
             </dd>
           </>
         ) : null}
         {on ? (
           <>
-            <dt>{t("Social Layer 的场地")}</dt>
+            <dt>{t("Social Layer venue")}</dt>
             <dd>
               <select
                 className="sl-select"
-                aria-label={t("Social Layer 上的场地")}
+                aria-label={t("Venue on Social Layer")}
                 value={venue}
                 disabled={busy}
                 onChange={(ev) => set({ venue: ev.target.value })()}
               >
-                <option value="">{t("仅填写名称，不占用场地")}</option>
+                <option value="">{t("Name only, no venue")}</option>
                 {venue && !(venues || []).some((v) => v.id === venue) ? <option value={venue}>{r.names[venue] || venue}</option> : null}
                 {(venues || []).map((v) => (
                   <option key={v.id} value={v.id}>
@@ -153,11 +153,11 @@ export function ReviewRows({ sub, city, useLayer, useCity, group, pick, retry, t
                 ))}
               </select>
             </dd>
-            <dt>{t("类型")}</dt>
+            <dt>{t("Type")}</dt>
             <dd>
               <select
                 className="sl-select"
-                aria-label={t("Social Layer 上的类型")}
+                aria-label={t("Type on Social Layer")}
                 value={kind}
                 disabled={busy}
                 onChange={(ev) => set({ kind: ev.target.value })()}
@@ -192,21 +192,21 @@ function ReviewShown({
   return (
     <div className="sl-review">
       <dl className="cu-dl sl-dl">
-        <dt>{t("同时发送至")}</dt>
+        <dt>{t("Also post to")}</dt>
         <dd className="cu-inline">
           <span>Social Layer · {group}</span>
           {tag}
         </dd>
         {kind ? (
           <>
-            <dt>{t("Social Layer 的场地")}</dt>
+            <dt>{t("Social Layer venue")}</dt>
             <dd dir="auto">{venue}</dd>
-            <dt>{t("类型")}</dt>
+            <dt>{t("Type")}</dt>
             <dd>{kind}</dd>
           </>
         ) : null}
       </dl>
-      <p className="cu-to">{t("这座城已关闭，不能再更改发送设置。")}</p>
+      <p className="cu-to">{t("This city has closed. You can no longer change what it posts.")}</p>
     </div>
   );
 }
@@ -247,12 +247,12 @@ export function PlaceVenue({ sub, city, useLayer, useCity, group, setRule, toast
   return (
     <select
       className="sl-select sl-venue"
-      aria-label={t("「{place}」对应的 Social Layer 场地", { place: sub })}
+      aria-label={t("Social Layer venue for “{place}”", { place: sub })}
       value={cur}
       disabled={busy}
       onChange={(ev) => choose(ev.target.value)()}
     >
-      <option value="">{t("仅填写名称，不占用场地")}</option>
+      <option value="">{t("Name only, no venue")}</option>
       {cur && !(venues || []).some((v) => v.id === cur) ? <option value={cur}>{r.names[cur] || cur}</option> : null}
       {(venues || []).map((v) => (
         <option key={v.id} value={v.id}>
@@ -279,11 +279,11 @@ export function TodayRows({ sub, useLayer, useNow, useCity, t }: SolaProps): Rea
             <Mark size={20} />
           </span>
           <span className="grow">
-            <b>{t("Social Layer 连接已断开")}</b>
-            <span className="m">{t("协调者重新连接后继续发送")}</span>
+            <b>{t("Social Layer is disconnected")}</b>
+            <span className="m">{t("Posting resumes when a coordinator reconnects.")}</span>
           </span>
           <a className="cu-b sm primary" href="/embassy/channels">
-            {t("前往配置")}
+            {t("Configure")}
           </a>
         </div>
       ) : null}
@@ -293,11 +293,11 @@ export function TodayRows({ sub, useLayer, useNow, useCity, t }: SolaProps): Rea
             <Mark size={20} />
           </span>
           <span className="grow">
-            <b>{t("{n} 场未发送至 Social Layer", { n: failed.length })}</b>
-            <span className="m">{t("最早 {date}", { date: fmt.date(Math.min(...failed.map((x) => x.at || now))) })}</span>
+            <b>{t("{n, plural, one {# event} other {# events}} not posted to Social Layer", { n: failed.length })}</b>
+            <span className="m">{t("Earliest: {date}", { date: fmt.date(Math.min(...failed.map((x) => x.at || now))) })}</span>
           </span>
           <a className="cu-b sm" href={href}>
-            {t("查看")}
+            {t("View")}
           </a>
         </div>
       ) : null}

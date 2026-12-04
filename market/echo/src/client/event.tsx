@@ -160,10 +160,10 @@ export function WatchReportView(
   if (!watch) {
     return (
       <div className="ec-empty-box">
-        <p>{t("未找到该追踪记录。")}</p>
+        <p>{t("Couldn’t find this watch.")}</p>
         {!embedded ? (
           <a className="ec-btn" href="/echo">
-            {t("返回回声首页")}
+            {t("Back to Echo")}
           </a>
         ) : null}
       </div>
@@ -179,7 +179,7 @@ export function WatchReportView(
   const onRevisit = (): void => {
     setRefreshing(true);
     void revisit(watch.id)
-      .then((n) => toast(t("已刷新 {n} 条提及的最新互动快照", { n })))
+      .then((n) => toast(t("Refreshed engagement snapshots for {n} mentions", { n })))
       .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), true))
       .finally(() => setRefreshing(false));
   };
@@ -192,7 +192,7 @@ export function WatchReportView(
     <div className="ec-report">
       {!embedded && watch.kind === "event" && watch.eventRef ? (
         <nav className="ec-crumb no-print">
-          <a href={`/events/${eventSlug}`}>{t("打开活动页 ↗")}</a>
+          <a href={`/events/${eventSlug}`}>{t("Event Page ↗")}</a>
         </nav>
       ) : null}
 
@@ -202,11 +202,11 @@ export function WatchReportView(
             <CreatorSigil seed={watch.did ?? watch.id} size={44} />
             <div className="ec-report-title-block">
               <div className="ec-report-kicker">
-                <span className="ec-kind-tag creator">{t("创作者")}</span>
+                <span className="ec-kind-tag creator">{t("Creator")}</span>
                 {watch.roleLabel ? <span>{creatorRoleText(watch.roleLabel, t)}</span> : null}
-                {watch.did ? <span className="ec-cat-pill">{t("已绑定城邦身份")}</span> : null}
+                {watch.did ? <span className="ec-cat-pill">{t("Linked to city ID")}</span> : null}
               </div>
-              <h2 className="ec-report-title">{watch.title || t("未命名")}</h2>
+              <h2 className="ec-report-title">{watch.title || t("Untitled")}</h2>
               {watch.about ? <p className="ec-headline">{watch.about}</p> : null}
               {watch.handles.length > 0 ? (
                 <div className="ec-handle-row">
@@ -222,21 +222,21 @@ export function WatchReportView(
         ) : (
           <div className="ec-report-title-block">
             <div className="ec-report-kicker">
-              <span className="ec-kind-tag event">{t("事件")}</span>
+              <span className="ec-kind-tag event">{t("Event")}</span>
               <span>{mdLabel(wall(watch.start, watch.tz))}</span>
               {watch.place ? <span>· {watch.place}</span> : null}
               {watch.cat ? <span className="ec-cat-pill">{watch.cat}</span> : null}
-              {linkedReport?.event.selfHosted ? <span className="ec-self-pill">{t("居民发起")}</span> : null}
+              {linkedReport?.event.selfHosted ? <span className="ec-self-pill">{t("Resident-hosted")}</span> : null}
               {watch.ageDays >= 0 && watch.ageDays < 30 ? (
-                <span className="ec-muted">{t("截至第 +{n} 天", { n: watch.ageDays })}</span>
+                <span className="ec-muted">{t("As of day +{n}", { n: watch.ageDays })}</span>
               ) : null}
               {embedded && watch.eventRef ? (
                 <a className="ec-link-subtle no-print" href={`/events/${eventSlug}`}>
-                  {t("打开活动页 ↗")}
+                  {t("Event Page ↗")}
                 </a>
               ) : null}
             </div>
-            <h2 className="ec-report-title">{watch.title || t("未命名")}</h2>
+            <h2 className="ec-report-title">{watch.title || t("Untitled")}</h2>
             <p className="ec-headline">
               {watch.turnout && watch.city
                 ? eventHeadlineText(
@@ -255,35 +255,37 @@ export function WatchReportView(
         <div className="ec-report-actions no-print">
           {closed && (watch.canManage || (watch.kind === "event" && viewerRole !== "visitor")) ? (
             <span className="ec-muted">
-              {watch.kind === "creator" ? t("这座城已关闭，不能再更改该创作者的回声。") : t("这座城已关闭，不能再更改这场活动的回声。")}
+              {watch.kind === "creator"
+                ? t("This city has closed. You can no longer change this creator’s echo.")
+                : t("This city has closed. You can no longer change this event’s echo.")}
             </span>
           ) : null}
           {canManage && watch.outward.unsure > 0 ? (
             <a className="ec-btn warn" href={`${baseRoute}/check`}>
-              {t("待确认 {n}", { n: watch.outward.unsure })}
+              {t("{n} to confirm", { n: watch.outward.unsure })}
             </a>
           ) : canManage && watch.excludedCount > 0 ? (
             <a className="ec-btn" href={`${baseRoute}/check`}>
-              {t("已排除 {n}", { n: watch.excludedCount })}
+              {t("Excluded {n}", { n: watch.excludedCount })}
             </a>
           ) : null}
           {canManage ? (
             <a className="ec-btn" href={`${baseRoute}/seed`}>
-              {watch.kind === "creator" ? t("账号与检索") : steward ? t("种子与检索") : t("传播种子")}
+              {watch.kind === "creator" ? t("Accounts & Search") : steward ? t("Seeds and Search") : t("Seeds")}
             </a>
           ) : null}
           {canManage && svcAvailable && watch.confirmed.length > 0 ? (
             <button type="button" className="ec-btn" disabled={refreshing} onClick={onRevisit}>
-              {refreshing ? t("刷新中…") : t("刷新快照")}
+              {refreshing ? t("Refreshing…") : t("Refresh Snapshots")}
             </button>
           ) : null}
           {linkedReport ? (
             <a className="ec-btn" href={`/echo/e/${recordSlug(linkedReport.event.id, linkedReport.event.title, codes)}/share`}>
-              {t("分享卡")}
+              {t("Share Card")}
             </a>
           ) : null}
           <button type="button" className="ec-btn" onClick={print}>
-            {t("打印 / PDF")}
+            {t("Print or Save as PDF")}
           </button>
         </div>
       </header>
@@ -293,15 +295,15 @@ export function WatchReportView(
           <div className="ec-job-main">
             <strong>
               {job.state === "running"
-                ? t("正在多渠道检索外部回声…")
+                ? t("Searching channels for mentions…")
                 : job.state === "judging"
-                  ? t("正在核验原文引证…")
+                  ? t("Checking quotes against the source…")
                   : job.state === "failed"
-                    ? t("检索中断：{err}", { err: job.error ?? "" })
-                    : t("最近一次检索已完成")}
+                    ? t("Search stopped: {err}", { err: job.error ?? "" })
+                    : t("Latest search finished")}
             </strong>
             <span>
-              {t("调用 {c}/{m} 次 · 发现 {f} 条 · 直通收录 {k} 条 · 待确认 {u} 条", {
+              {t("{c} of {m} calls · {f} found · {k} added directly · {u} to confirm", {
                 c: fmt.number(job.calls),
                 m: fmt.number(job.max),
                 f: fmt.number(job.found),
@@ -319,7 +321,7 @@ export function WatchReportView(
           </div>
           {isJobRunning && steward && !closed ? (
             <button type="button" className="ec-btn" onClick={onStop}>
-              {t("停止")}
+              {t("Stop")}
             </button>
           ) : null}
         </div>
@@ -351,8 +353,10 @@ export function WatchReportView(
           <section className="ec-panel">
             <div className="ec-panel-head">
               <div>
-                <h3>{t("讨论度")}</h3>
-                <p className="ec-muted-line">{t("按日发酵曲线与各平台声量分布；点击日期柱或平台条联动筛选下方帖子单子。")}</p>
+                <h3>{t("Discussion Volume")}</h3>
+                <p className="ec-muted-line">
+                  {t("Daily pace and volume by platform. Select a day or platform to filter the posts below.")}
+                </p>
               </div>
               {pfFilter !== "all" ? (
                 <button type="button" className="ec-chip on" onClick={() => actions.setPfFilter("all")}>
@@ -386,32 +390,34 @@ export function WatchReportView(
         <>
           <div className="ec-kpi-grid">
             <div className="ec-kpi-card">
-              <span className="ec-kpi-label">{t("创作者原发")}</span>
+              <span className="ec-kpi-label">{t("Creator’s posts")}</span>
               <strong className="ec-kpi-val">{fmt.number(watch.ownCount)}</strong>
-              <span className="ec-kpi-sub">{t("累计公开发声动态")}</span>
+              <span className="ec-kpi-sub">{t("Public posts collected")}</span>
             </div>
             <div className="ec-kpi-card">
-              <span className="ec-kpi-label">{t("外部独立回声")}</span>
+              <span className="ec-kpi-label">{t("Independent outside echoes")}</span>
               <strong className="ec-kpi-val">{fmt.number(watch.externalCount)}</strong>
-              <span className="ec-kpi-sub">{t("{a} 位独立作者参与讨论", { a: fmt.number(watch.outward.authors) })}</span>
+              <span className="ec-kpi-sub">{t("{a} independent authors in the discussion", { a: fmt.number(watch.outward.authors) })}</span>
             </div>
             <div className="ec-kpi-card">
-              <span className="ec-kpi-label">{t("回声放大倍数")}</span>
+              <span className="ec-kpi-label">{t("Echo ratio")}</span>
               <strong className="ec-kpi-val">{watch.ampRatio !== null ? `${watch.ampRatio}×` : "—"}</strong>
-              <span className="ec-kpi-sub">{t("每条原发平均激起外部提及")}</span>
+              <span className="ec-kpi-sub">{t("Outside mentions per original post")}</span>
             </div>
             <div className="ec-kpi-card">
-              <span className="ec-kpi-label">{t("公开互动量")}</span>
+              <span className="ec-kpi-label">{t("Public engagement count")}</span>
               <strong className="ec-kpi-val">{fmt.number(watch.outward.eng)}</strong>
-              <span className="ec-kpi-sub">{t("覆盖 {p} 个平台", { p: watch.platformStats.length })}</span>
+              <span className="ec-kpi-sub">{t("Across {p} platforms", { p: watch.platformStats.length })}</span>
             </div>
           </div>
 
           <section className="ec-panel">
             <div className="ec-panel-head">
               <div>
-                <h3>{t("发声与外部讨论度")}</h3>
-                <p className="ec-muted-line">{t("上方脉冲杆为创作者原发，下方曲线与右侧条形为外部讨论声量。")}</p>
+                <h3>{t("Posts & Discussion Volume")}</h3>
+                <p className="ec-muted-line">
+                  {t("Top stems show the creator’s own posts. The curve below and bars on the right show outside discussion.")}
+                </p>
               </div>
               {pfFilter !== "all" ? (
                 <button type="button" className="ec-chip on" onClick={() => actions.setPfFilter("all")}>

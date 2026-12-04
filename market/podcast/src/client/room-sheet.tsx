@@ -51,7 +51,7 @@ function defaultSlotFor(now: number, zone: number): { readonly dayYmd: string; r
 function spaceMeta(space: CitySpace, t: T): string {
   const parts: string[] = [];
   if (space.place) parts.push(space.place);
-  if (space.cap > 0) parts.push(t("约 {n} 人", { n: space.cap }));
+  if (space.cap > 0) parts.push(t("{n, plural, one {~# person} other {~# people}}", { n: space.cap }));
   if (space.hours) parts.push(space.hours);
   return parts.join(" · ");
 }
@@ -143,7 +143,7 @@ export function RoomBookingSheet(
       const ms = baseMs + idx * DAY_MS;
       const ymd = ymdOf(ms, zone);
       const label = fmt.dateTime(ms, { month: "short", day: "numeric", weekday: "short" });
-      return { ymd, label: idx === 0 ? `${t("今天")} · ${label}` : idx === 1 ? `${t("明天")} · ${label}` : label };
+      return { ymd, label: idx === 0 ? `${t("Today")} · ${label}` : idx === 1 ? `${t("Tomorrow")} · ${label}` : label };
     });
   }, [slotDefaults.dayYmd, zone, t]);
 
@@ -153,11 +153,11 @@ export function RoomBookingSheet(
     if (!pickedSpace || !screenDef || !bookRoom || busy || closed) return;
     const cleanTitle = title.trim();
     if (cleanTitle === "") {
-      setError(t("请填写用途"));
+      setError(t("Enter a purpose."));
       return;
     }
     if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || !(endMs > startMs)) {
-      setError(t("结束时间须晚于开始时间"));
+      setError(t("Choose an end time after the start time."));
       return;
     }
     if (conflict) {
@@ -185,7 +185,7 @@ export function RoomBookingSheet(
       setTitle("");
       setAnswers({});
       setTab("mine");
-      toast(t("预约申请已提交，等待空间管理员审核"));
+      toast(t("Reservation submitted for coordinator review."));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -199,7 +199,7 @@ export function RoomBookingSheet(
     setError("");
     try {
       await cancelRoomBooking(holdId);
-      toast(t("已取消预约"));
+      toast(t("Reservation cancelled."));
     } catch (err) {
       toast(err instanceof Error ? err.message : String(err), true);
     } finally {
@@ -207,23 +207,23 @@ export function RoomBookingSheet(
     }
   };
 
-  const mineLabel = room.mine.length > 0 ? `${t("我的预约")} · ${room.mine.length}` : t("我的预约");
+  const mineLabel = room.mine.length > 0 ? `${t("My Bookings")} · ${room.mine.length}` : t("My Bookings");
   const canBook = !closed && room.spaces.length > 0 && Boolean(bookRoom);
 
   const actions =
     tab === "book" && canBook ? (
       <>
-        <Button onClick={() => onOpenChange(false)}>{t("取消")}</Button>
+        <Button onClick={() => onOpenChange(false)}>{t("Cancel")}</Button>
         <Button variant="primary" disabled={busy || !pickedSpace || Boolean(conflict) || !screenDef?.open} onClick={() => void submit()}>
-          {busy ? t("正在提交…") : t("提交预约")}
+          {busy ? t("Submitting…") : t("Submit Reservation")}
         </Button>
       </>
     ) : (
       <>
-        <Button onClick={() => onOpenChange(false)}>{t("关闭")}</Button>
+        <Button onClick={() => onOpenChange(false)}>{t("Close")}</Button>
         {canBook ? (
           <Button variant="primary" onClick={() => setTab("book")}>
-            {t("新建预约")}
+            {t("New Booking")}
           </Button>
         ) : null}
       </>
@@ -233,17 +233,17 @@ export function RoomBookingSheet(
     <Sheet
       open={open}
       onOpenChange={onOpenChange}
-      title={t("预约播客室")}
-      closeLabel={t("关闭")}
+      title={t("Book Podcast Room")}
+      closeLabel={t("Close")}
       {...(error ? { error } : {})}
       actions={actions}
     >
       <div className="pc-room-tabs">
         <Seg
-          label={t("预约播客室")}
+          label={t("Book Podcast Room")}
           value={tab}
           options={[
-            ["book", t("新建预约")],
+            ["book", t("New Booking")],
             ["mine", mineLabel],
           ]}
           onChange={(next) => {
@@ -253,15 +253,18 @@ export function RoomBookingSheet(
         />
       </div>
 
-      {closed ? <p className="pc-muted pc-small">{t("这座城已关闭，不能再提交或取消预约。")}</p> : null}
+      {closed ? <p className="pc-muted pc-small">{t("This city has closed. You can no longer submit or cancel bookings.")}</p> : null}
 
       {tab === "book" ? (
         room.spaces.length === 0 ? (
-          <EmptyState title={t("本城尚未配置可预约的播客室")} description={t("请联系城邦管理员在「空间」中添加播客室或启用合规筛查表。")} />
+          <EmptyState
+            title={t("No bookable podcast rooms yet")}
+            description={t("Ask a coordinator to add a podcast room or enable compliance screening in Spaces.")}
+          />
         ) : (
           <div className="pc-room-form">
             <label className="pc-field" htmlFor={`${idPrefix}-space`}>
-              <span>{t("播客室")}</span>
+              <span>{t("Podcast Room")}</span>
               <select
                 id={`${idPrefix}-space`}
                 className="pc-input"
@@ -279,12 +282,14 @@ export function RoomBookingSheet(
                 ))}
               </select>
               {pickedSpace ? (
-                <span className="pc-muted pc-small">{spaceMeta(pickedSpace, t) || t("提交预约需经空间管理员审核后正式生效")}</span>
+                <span className="pc-muted pc-small">
+                  {spaceMeta(pickedSpace, t) || t("Bookings take effect once approved by a space coordinator.")}
+                </span>
               ) : null}
             </label>
 
             <label className="pc-field" htmlFor={`${idPrefix}-day`}>
-              <span>{t("日期")}</span>
+              <span>{t("Date")}</span>
               <select
                 id={`${idPrefix}-day`}
                 className="pc-input"
@@ -305,7 +310,7 @@ export function RoomBookingSheet(
 
             <div className="pc-room-row2">
               <label className="pc-field" htmlFor={`${idPrefix}-start`}>
-                <span>{t("开始时间")}</span>
+                <span>{t("Start time")}</span>
                 <select
                   id={`${idPrefix}-start`}
                   className="pc-input"
@@ -325,7 +330,7 @@ export function RoomBookingSheet(
               </label>
 
               <label className="pc-field" htmlFor={`${idPrefix}-end`}>
-                <span>{t("结束时间")}</span>
+                <span>{t("End time")}</span>
                 <select
                   id={`${idPrefix}-end`}
                   className="pc-input"
@@ -362,10 +367,10 @@ export function RoomBookingSheet(
             ) : null}
 
             <Input
-              label={t("录制主题")}
+              label={t("Recording topic")}
               value={title}
               disabled={closed || busy}
-              placeholder={t("例如：第 13 期嘉宾现场录音")}
+              placeholder={t("e.g. Ep. 13 live guest session")}
               onChange={(e) => {
                 setTitle(e.target.value);
                 if (error) setError("");
@@ -375,8 +380,8 @@ export function RoomBookingSheet(
             {screenDef ? (
               <div className="pc-room-screen">
                 <div className="pc-room-screen-head">
-                  <h3>{t(screenDef.title) || t("合规筛查表")}</h3>
-                  <span className="pc-muted pc-small">{t("提交预约需经空间管理员审核后正式生效")}</span>
+                  <h3>{t(screenDef.title) || t("Compliance screening")}</h3>
+                  <span className="pc-muted pc-small">{t("Bookings take effect once approved by a space coordinator.")}</span>
                 </div>
                 <FormRenderer
                   def={screenDef}
@@ -398,12 +403,15 @@ export function RoomBookingSheet(
           </div>
         )
       ) : room.mine.length === 0 ? (
-        <EmptyState title={t("还没有播客室预约")} description={t("在「新建预约」中选择播客室与时段并填写合规筛查表。")} />
+        <EmptyState
+          title={t("No room bookings yet")}
+          description={t("Choose a podcast room and time slot under New Booking and fill in the screening form.")}
+        />
       ) : (
         <ul className="pc-room-mine">
           {room.mine.map(({ hold, space, entry }) => {
             const expanded = expandedHoldId === hold.id;
-            const statusText = hold.standing === "ok" ? t("已通过") : hold.standing === "no" ? t("未通过") : t("待审核");
+            const statusText = hold.standing === "ok" ? t("Approved") : hold.standing === "no" ? t("Declined") : t("Pending review");
             const statusTone = hold.standing === "ok" ? "ok" : hold.standing === "no" ? "bad" : "wait";
             return (
               <li key={hold.id} className="pc-room-item">
@@ -418,7 +426,7 @@ export function RoomBookingSheet(
                 </div>
                 {hold.standing === "no" && hold.why ? (
                   <p className="pc-room-why">
-                    {t("驳回原因：")}
+                    {t("Rejection reason: ")}
                     {hold.why}
                   </p>
                 ) : null}
@@ -430,12 +438,12 @@ export function RoomBookingSheet(
                       aria-expanded={expanded}
                       onClick={() => setExpandedHoldId(expanded ? null : hold.id)}
                     >
-                      {expanded ? t("收起筛查表") : t("查看筛查表")}
+                      {expanded ? t("Hide screening form") : t("View screening form")}
                     </button>
                   ) : null}
                   {!closed && cancelRoomBooking && hold.standing !== "no" ? (
                     <button type="button" className="pc-text pc-danger" disabled={busy} onClick={() => void cancelBooking(hold.id)}>
-                      {t("取消预约")}
+                      {t("Cancel booking")}
                     </button>
                   ) : null}
                 </div>

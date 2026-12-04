@@ -34,77 +34,84 @@ export function ExpandableKpiGrid({ watch, t }: { readonly watch: EchoEventWatch
       ? [
           {
             id: "turnout",
-            label: t("到场签到"),
+            label: t("On-site check-ins"),
             val: fmt.number(turnout.came),
             sub:
               turnout.rate !== null
-                ? t("签到率 {rate} · 空降 {w}", { rate: pctText(turnout.rate), w: turnout.walk })
-                : t("预报名 {n}", { n: turnout.registered }),
-            def: t("口径：本场发起人通过扫码或手动签发 ev/seen 的去重人数；签到率分母为开场前已报名人数，不含现场空降。"),
+                ? t("Check-in rate {rate} · {w} walk-ins", { rate: pctText(turnout.rate), w: turnout.walk })
+                : t("{n} pre-registered", { n: turnout.registered }),
+            def: t(
+              "How it’s counted: unique people the host checked in by scanning or by hand. The check-in rate is out of sign-ups before the event started and doesn’t include walk-ins.",
+            ),
           },
           {
             id: "city",
-            label: t("城内沉淀"),
+            label: t("Kept in the city"),
             val: fmt.number(city.total),
-            sub: t("提问 {q} · 录音 {r} · 档案 {a} · 长文 {g}", {
+            sub: t("{q} questions · {r} recordings · {a} archive items · {g} essays", {
               q: city.live.questions,
               r: city.tape.takes,
               a: city.archive.materials,
               g: city.garden.essays.length,
             }),
             def: t(
-              "口径：城内公开签名记录反链汇总（现场未隐藏提问、居民录音、活动档案及讨论、引用本活动链接的居民花园页面与发布台动态）。",
+              "How it’s counted: public signed records in the city that link to this event: Live questions that aren’t hidden, residents’ recordings, Archive items and comments, and residents’ Garden pages and Post posts.",
             ),
           },
           {
             id: "mentions",
-            label: t("已收录帖子"),
+            label: t("Collected posts"),
             val: fmt.number(confirmed.length),
-            sub: t("{a} 位独立作者 · 官方 {o} 条", { a: outward.authors, o: outward.ownMentions }),
-            def: t("口径：当前事件单子内全部已核验与确认收录的帖子总数（城外独立提及 {m} 条，T+7d 冻结值 {n} 条）。", {
-              m: outward.mentions,
-              n: outward.mentions7d,
-            }),
+            sub: t("{a} independent authors · {o} official posts", { a: outward.authors, o: outward.ownMentions }),
+            def: t(
+              "How it’s counted: all verified and confirmed posts collected in this event watch ({m} independent outside mentions; day 7 fixed at {n}).",
+              {
+                m: outward.mentions,
+                n: outward.mentions7d,
+              },
+            ),
           },
           {
             id: "eng",
-            label: t("公开互动量"),
+            label: t("Public engagement count"),
             val: fmt.number(outward.eng),
             sub:
               outward.views > 0
-                ? t("已知阅读/播放 {f}{v}", { f: outward.viewsFloor ? "≥" : "", v: fmt.number(outward.views) })
-                : t("覆盖 {p} 个外部渠道", { p: outward.platforms.length }),
-            def: t("口径：各平台公开返回的赞、转、评、藏、投币等实测整数之和（不做跨平台加权或曝光估算；10万+ 等平台下界以 ≥ 标注）。"),
+                ? t("{f}{v} known reads and plays", { f: outward.viewsFloor ? "≥" : "", v: fmt.number(outward.views) })
+                : t("Across {p} outside channels", { p: outward.platforms.length }),
+            def: t(
+              "How it’s counted: the sum of exact public likes, reposts, comments, saves, coins and similar counts from each platform. No weighting across platforms and no reach estimates. Lower bounds like 100k+ are marked ≥.",
+            ),
           },
         ]
       : [
           {
             id: "posts",
-            label: t("已收录帖子"),
+            label: t("Collected posts"),
             val: fmt.number(confirmed.length),
-            sub: t("覆盖 {p} 个平台", { p: platformStats.length }),
-            def: t("口径：当前事件单子内全部已核验与贴入确认的帖子总数。"),
+            sub: t("Across {p} platforms", { p: platformStats.length }),
+            def: t("How it’s counted: all verified and confirmed posts collected in this event watch."),
           },
           {
             id: "views",
-            label: t("已知阅读与收听"),
+            label: t("Known reads and listens"),
             val: outward.views > 0 ? `${outward.viewsFloor ? "≥" : ""}${fmt.number(outward.views)}` : "—",
-            sub: t("{a} 位作者参与讨论", { a: outward.authors }),
-            def: t("口径：平台公开返回阅读或播放量的实测累加下界。"),
+            sub: t("{a} authors in the discussion", { a: outward.authors }),
+            def: t("How it’s counted: the lower bound of public read and play counts returned by platforms."),
           },
           {
             id: "eng",
-            label: t("公开互动量"),
+            label: t("Public engagement count"),
             val: fmt.number(outward.eng),
-            sub: t("赞 · 藏 · 评 · 转发之和"),
-            def: t("口径：各平台公开互动整数直接相加，不做加权估算。"),
+            sub: t("Likes, saves, comments and reposts"),
+            def: t("How it’s counted: the sum of public likes, saves, comments and reposts returned by each platform, with no weighting."),
           },
           {
             id: "vps",
-            label: t("不同观点分歧"),
+            label: t("Viewpoint groups"),
             val: fmt.number(viewpoints.length),
-            sub: t("已排除无关噪音 {n} 条", { n: watch.excludedCount }),
-            def: t("口径：由主机扫描自动归纳并经协调者或发起人微调的立场派别数。"),
+            sub: t("{n} unrelated items excluded", { n: watch.excludedCount }),
+            def: t("How it’s counted: viewpoint groups drafted during search and refined by coordinators or hosts."),
           },
         ];
 
@@ -147,7 +154,7 @@ export function PlatformHeatList({
   readonly t: T;
 }): ReactNode {
   if (stats.length === 0) {
-    return <p className="ec-muted-line">{t("暂无平台声量数据；贴入链接或运行扫描后自动汇总。")}</p>;
+    return <p className="ec-muted-line">{t("No platform breakdown yet. Paste links or run a search to populate this.")}</p>;
   }
   const maxCount = Math.max(1, ...stats.map((r) => r.count));
   return (
@@ -165,11 +172,11 @@ export function PlatformHeatList({
             <div className="ec-pf-heat-top">
               <span>
                 <strong>{platformName(r.pf, t)}</strong> ·{" "}
-                {creatorMode ? t("外部回声 {n} 篇", { n: r.count }) : t("{n} 篇", { n: r.count })}
+                {creatorMode ? t("{n} outside echoes", { n: r.count }) : t("{n} essays", { n: r.count })}
               </span>
               <span className="ec-muted">
-                {t("互动 {e}", { e: fmt.number(r.eng) })}
-                {r.views > 0 ? ` · ${t("阅读")} ${r.viewsFloor ? "≥" : ""}${fmt.number(r.views)}` : ""}
+                {t("{e} interactions", { e: fmt.number(r.eng) })}
+                {r.views > 0 ? ` · ${t("Reads")} ${r.viewsFloor ? "≥" : ""}${fmt.number(r.views)}` : ""}
               </span>
             </div>
             <div className="ec-pf-bar-bg">
@@ -210,7 +217,7 @@ export function EventProcessSection({
     setDraftSteps(
       watch.steps.length > 0
         ? watch.steps.map((s) => ({ ...s }))
-        : [{ id: "s1", date: t("阶段 1"), title: watch.title.slice(0, 36), desc: "" }],
+        : [{ id: "s1", date: t("Stage 1"), title: watch.title.slice(0, 36), desc: "" }],
     );
     setEditing(true);
   };
@@ -220,7 +227,7 @@ export function EventProcessSection({
     void saveEventStructure(watch.id, { steps: draftSteps })
       .then(() => {
         setEditing(false);
-        toast(t("已保存事件过程阶段"));
+        toast(t("Saved event stages."));
       })
       .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), true))
       .finally(() => setSaving(false));
@@ -230,18 +237,18 @@ export function EventProcessSection({
     <section className="ec-panel">
       <div className="ec-panel-head">
         <div>
-          <h3>{t("这个事的过程")}</h3>
-          <p className="ec-muted-line">{t("按时间推进还原事件从起头、发酵到破圈的阶段脉络；点击任一阶段筛选下方帖子单子。")}</p>
+          <h3>{t("How It Unfolded")}</h3>
+          <p className="ec-muted-line">{t("Follows how the event unfolded step by step. Select a stage to filter the posts below.")}</p>
         </div>
         <div className="ec-filter-row">
           {selectedStep ? (
             <button type="button" className="ec-chip on" onClick={() => onSelectStep("")}>
-              {t("取消阶段筛选 ×")}
+              {t("Clear stage filter ×")}
             </button>
           ) : null}
           {canEdit && !editing ? (
             <button type="button" className="ec-btn small" onClick={openEditor}>
-              {t("微调过程")}
+              {t("Edit Stages")}
             </button>
           ) : null}
         </div>
@@ -255,21 +262,21 @@ export function EventProcessSection({
                 type="text"
                 className="ec-input short"
                 value={st.date}
-                placeholder={t("日期，如 11.24")}
+                placeholder={t("Date, such as Nov 24")}
                 onChange={(ev) => setDraftSteps((prev) => prev.map((x, i) => (i === idx ? { ...x, date: ev.target.value } : x)))}
               />
               <input
                 type="text"
                 className="ec-input"
                 value={st.title}
-                placeholder={t("阶段标题")}
+                placeholder={t("Stage title")}
                 onChange={(ev) => setDraftSteps((prev) => prev.map((x, i) => (i === idx ? { ...x, title: ev.target.value } : x)))}
               />
               <input
                 type="text"
                 className="ec-input"
                 value={st.desc ?? ""}
-                placeholder={t("阶段补充说明（选填）")}
+                placeholder={t("Stage notes (optional)")}
                 onChange={(ev) => setDraftSteps((prev) => prev.map((x, i) => (i === idx ? { ...x, desc: ev.target.value } : x)))}
               />
               {draftSteps.length > 1 ? (
@@ -278,7 +285,7 @@ export function EventProcessSection({
                   className="ec-link-btn danger"
                   onClick={() => setDraftSteps((prev) => prev.filter((_, i) => i !== idx))}
                 >
-                  {t("删除")}
+                  {t("Delete")}
                 </button>
               ) : null}
             </div>
@@ -289,19 +296,19 @@ export function EventProcessSection({
               className="ec-btn small"
               onClick={() => setDraftSteps((prev) => [...prev, { id: `s${Date.now().toString(36)}`, date: "", title: "", desc: "" }])}
             >
-              {t("+ 添加阶段")}
+              {t("Add Stage")}
             </button>
             <span className="grow" />
             <button type="button" className="ec-btn small" onClick={() => setEditing(false)}>
-              {t("取消")}
+              {t("Cancel")}
             </button>
             <button type="button" className="ec-btn small primary" disabled={saving} onClick={onSave}>
-              {saving ? t("保存中…") : t("保存过程")}
+              {saving ? t("Saving…") : t("Save Stages")}
             </button>
           </div>
         </div>
       ) : watch.steps.length === 0 ? (
-        <p className="ec-muted-line">{t("收录帖子或运行扫描后，主机将自动归纳事件演进过程。")}</p>
+        <p className="ec-muted-line">{t("Stages are drafted automatically once posts are added or a search finishes.")}</p>
       ) : (
         <div className="ec-process-grid">
           {watch.steps.map((st, idx) => {
@@ -318,7 +325,7 @@ export function EventProcessSection({
                   <span className="ec-step-idx">
                     {String(idx + 1).padStart(2, "0")} · {stepDateText(st.date, t)}
                   </span>
-                  <span className="ec-prec">{t("{n} 篇", { n: count })}</span>
+                  <span className="ec-prec">{t("{n} essays", { n: count })}</span>
                 </div>
                 <strong className="ec-step-title">{stepTitleText(st.title, t)}</strong>
                 {st.desc ? <span className="ec-muted">{stepDescText(st.desc, t)}</span> : null}
@@ -367,7 +374,7 @@ export function EventViewpointsSection({
     void saveEventStructure(watch.id, { viewpoints: draftVps })
       .then(() => {
         setEditing(false);
-        toast(t("已保存不同观点分类"));
+        toast(t("Saved viewpoints."));
       })
       .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), true))
       .finally(() => setSaving(false));
@@ -377,18 +384,20 @@ export function EventViewpointsSection({
     <section className="ec-panel">
       <div className="ec-panel-head">
         <div>
-          <h3>{t("不同的观点")}</h3>
-          <p className="ec-muted-line">{t("拆解讨论中的共鸣支持、延伸阐释与尖锐质疑；点击任一观点筛出对应原帖。")}</p>
+          <h3>{t("Different Viewpoints")}</h3>
+          <p className="ec-muted-line">
+            {t("Groups agreement, follow-on ideas and critiques across the discussion. Select a viewpoint to filter the posts below.")}
+          </p>
         </div>
         <div className="ec-filter-row">
           {selectedVp ? (
             <button type="button" className="ec-chip on" onClick={() => onSelectVp("")}>
-              {t("取消观点筛选 ×")}
+              {t("Clear viewpoint filter ×")}
             </button>
           ) : null}
           {canEdit && !editing ? (
             <button type="button" className="ec-btn small" onClick={openEditor}>
-              {t("微调观点")}
+              {t("Edit Viewpoints")}
             </button>
           ) : null}
         </div>
@@ -401,28 +410,28 @@ export function EventViewpointsSection({
               <select
                 className="ec-select ec-role-select"
                 value={vp.stance}
-                aria-label={t("观点立场")}
+                aria-label={t("Stance")}
                 onChange={(ev) =>
                   setDraftVps((prev) => prev.map((x, i) => (i === idx ? { ...x, stance: ev.target.value as EchoStance } : x)))
                 }
               >
-                <option value="support">{t("共鸣支持")}</option>
-                <option value="extend">{t("延伸讨论")}</option>
-                <option value="critique">{t("质疑批评")}</option>
-                <option value="question">{t("实操求证")}</option>
+                <option value="support">{t("Support")}</option>
+                <option value="extend">{t("Further discussion")}</option>
+                <option value="critique">{t("Critique")}</option>
+                <option value="question">{t("Practical questions")}</option>
               </select>
               <input
                 type="text"
                 className="ec-input"
                 value={vp.title}
-                placeholder={t("观点标题")}
+                placeholder={t("Viewpoint title")}
                 onChange={(ev) => setDraftVps((prev) => prev.map((x, i) => (i === idx ? { ...x, title: ev.target.value } : x)))}
               />
               <input
                 type="text"
                 className="ec-input"
                 value={vp.desc ?? ""}
-                placeholder={t("核心论据说明（选填）")}
+                placeholder={t("Summary of argument (optional)")}
                 onChange={(ev) => setDraftVps((prev) => prev.map((x, i) => (i === idx ? { ...x, desc: ev.target.value } : x)))}
               />
               {draftVps.length > 1 ? (
@@ -431,7 +440,7 @@ export function EventViewpointsSection({
                   className="ec-link-btn danger"
                   onClick={() => setDraftVps((prev) => prev.filter((_, i) => i !== idx))}
                 >
-                  {t("删除")}
+                  {t("Delete")}
                 </button>
               ) : null}
             </div>
@@ -444,19 +453,19 @@ export function EventViewpointsSection({
                 setDraftVps((prev) => [...prev, { id: `vp${Date.now().toString(36)}`, stance: "support", title: "", desc: "" }])
               }
             >
-              {t("+ 添加观点")}
+              {t("Add Viewpoint")}
             </button>
             <span className="grow" />
             <button type="button" className="ec-btn small" onClick={() => setEditing(false)}>
-              {t("取消")}
+              {t("Cancel")}
             </button>
             <button type="button" className="ec-btn small primary" disabled={saving} onClick={onSave}>
-              {saving ? t("保存中…") : t("保存观点")}
+              {saving ? t("Saving…") : t("Save Viewpoints")}
             </button>
           </div>
         </div>
       ) : watch.viewpoints.length === 0 ? (
-        <p className="ec-muted-line">{t("收录帖子或运行扫描后，主机将自动归纳各方不同观点。")}</p>
+        <p className="ec-muted-line">{t("Viewpoints are drafted automatically once posts are added or a search finishes.")}</p>
       ) : (
         <div className="ec-vp-grid">
           {watch.viewpoints.map((vp) => {
@@ -473,7 +482,7 @@ export function EventViewpointsSection({
               >
                 <div className="ec-step-top">
                   <StancePill stance={vp.stance} t={t} />
-                  <span className="ec-vp-share">{t("{pct}% · {n} 篇", { pct: share, n: vpPosts.length })}</span>
+                  <span className="ec-vp-share">{t("{pct}% · {n} posts", { pct: share, n: vpPosts.length })}</span>
                 </div>
                 <strong className="ec-step-title">{viewpointText(vp.title, t)}</strong>
                 {vp.desc ? <span className="ec-muted">{viewpointText(vp.desc, t)}</span> : null}
@@ -502,18 +511,20 @@ export function CreatorWorksSection({
     <section className="ec-panel">
       <div className="ec-panel-head">
         <div>
-          <h3>{t("各篇原发作品激起的回响")}</h3>
-          <p className="ec-muted-line">{t("归因创作者每一次公开发声引出了多少外部讨论与评测；点击任一作品筛选下方单子。")}</p>
+          <h3>{t("Echoes Sparked by Each Post")}</h3>
+          <p className="ec-muted-line">
+            {t("Shows how much outside discussion each post by the creator sparked. Select a post to filter the list below.")}
+          </p>
         </div>
         {selectedWork ? (
           <button type="button" className="ec-chip on" onClick={() => onSelectWork("")}>
-            {t("取消作品筛选 ×")}
+            {t("Clear post filter ×")}
           </button>
         ) : null}
       </div>
 
       {works.length === 0 ? (
-        <p className="ec-muted-line">{t("暂未收录创作者原发动态；可在下方单子选择「作为创作者原发」贴入链接。")}</p>
+        <p className="ec-muted-line">{t("No original posts from this creator yet. Choose “As creator’s own post” below to paste one.")}</p>
       ) : (
         <div className="ec-vp-grid">
           {works.map((wk) => {
@@ -527,11 +538,11 @@ export function CreatorWorksSection({
               >
                 <div className="ec-step-top">
                   <PlatformPill pf={wk.pf} />
-                  <span className="ec-vp-share">{t("激起 {n} 篇回声", { n: wk.replyCount })}</span>
+                  <span className="ec-vp-share">{t("{n} echoes", { n: wk.replyCount })}</span>
                 </div>
                 <strong className="ec-step-title">{wk.title}</strong>
                 <span className="ec-muted">
-                  {t("原发互动 {o} · 外部回声互动 {r}", {
+                  {t("{o} on original · {r} on echoes", {
                     o: fmt.number(wk.ownEng),
                     r: fmt.number(wk.replyEng),
                   })}
@@ -637,13 +648,13 @@ export function WatchPostLedgerSection({
 
   const handleExclude = (m: EchoMentionView): void => {
     void judge(watch.id, [m.key], "n", m.role)
-      .then(() => toast(t("已从当前单子排除（可在审核队列还原）")))
+      .then(() => toast(t("Excluded from this watch. You can restore it in Review.")))
       .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), true));
   };
 
   const handleArchive = (m: EchoMentionView): void => {
     void keep(watch.id, [m.key], false)
-      .then(() => toast(t("已收入活动档案馆")))
+      .then(() => toast(t("Saved to Archive")))
       .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), true));
   };
 
@@ -656,21 +667,21 @@ export function WatchPostLedgerSection({
       ...meta,
     };
     void judge(watch.id, [m.key], "y", m.role, merged)
-      .then(() => toast(t("已更新帖子归属")))
+      .then(() => toast(t("Updated post assignment.")))
       .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), true));
   };
 
   const roleChips: readonly (readonly [EchoLedgerRoleFilter, string])[] = isCreator
     ? [
-        ["all", t("全部 ({n})", { n: watch.confirmed.length })],
-        ["ext", t("外部回声 ({n})", { n: watch.externalCount })],
-        ["own", t("创作者原发 ({n})", { n: watch.ownCount })],
+        ["all", t("All ({n})", { n: watch.confirmed.length })],
+        ["ext", t("Outside echoes ({n})", { n: watch.externalCount })],
+        ["own", t("Creator’s posts ({n})", { n: watch.ownCount })],
       ]
     : [
-        ["all", t("全部 ({n})", { n: watch.confirmed.length })],
-        ["person", t("独立参与者")],
-        ["org", t("媒体与机构")],
-        ["own", t("官方发布")],
+        ["all", t("All ({n})", { n: watch.confirmed.length })],
+        ["person", t("Unique participants")],
+        ["org", t("Media and organizations")],
+        ["own", t("Official")],
       ];
 
   const hasActiveFilter =
@@ -686,11 +697,11 @@ export function WatchPostLedgerSection({
     <section className="ec-panel" id="post-ledger">
       <div className="ec-panel-head">
         <div>
-          <h3>{t("收录帖子单子")}</h3>
+          <h3>{t("Collected Posts")}</h3>
           <span className="ec-muted">
             {sorted.length === watch.confirmed.length
-              ? t("共收录 {n} 篇帖子", { n: watch.confirmed.length })
-              : t("当前筛选 {s} / {n} 篇", { s: sorted.length, n: watch.confirmed.length })}
+              ? t("{n} collected posts", { n: watch.confirmed.length })
+              : t("Showing {s} of {n} posts", { s: sorted.length, n: watch.confirmed.length })}
           </span>
         </div>
 
@@ -700,15 +711,15 @@ export function WatchPostLedgerSection({
             className="ec-input ec-ledger-search"
             value={postQuery}
             onChange={(ev) => onPostQueryChange(ev.target.value)}
-            placeholder={t("搜标题、作者或引文…")}
-            aria-label={t("检索单子内帖子")}
+            placeholder={t("Search titles, authors or quotes")}
+            aria-label={t("Search collected posts")}
           />
           <div className="ec-seg">
             <button type="button" className={`ec-seg-btn${postSort === "eng" ? " on" : ""}`} onClick={() => onPostSortChange("eng")}>
-              {t("按讨论度")}
+              {t("Top engagement")}
             </button>
             <button type="button" className={`ec-seg-btn${postSort === "time" ? " on" : ""}`} onClick={() => onPostSortChange("time")}>
-              {t("按时间")}
+              {t("Recent")}
             </button>
           </div>
         </div>
@@ -752,22 +763,22 @@ export function WatchPostLedgerSection({
         ) : null}
         {!isCreator && stepFilter ? (
           <button type="button" className="ec-chip on" onClick={onClearStep}>
-            {t("已选过程阶段")} ×
+            {t("Selected stage")} ×
           </button>
         ) : null}
         {!isCreator && vpFilter ? (
           <button type="button" className="ec-chip on" onClick={onClearVp}>
-            {t("已选观点")} ×
+            {t("Selected viewpoint")} ×
           </button>
         ) : null}
         {isCreator && workFilter ? (
           <button type="button" className="ec-chip on" onClick={onClearWork}>
-            {t("已选原发作品")} ×
+            {t("Selected post")} ×
           </button>
         ) : null}
         {hasActiveFilter ? (
           <button type="button" className="ec-link-btn" onClick={onClearAllFilters}>
-            {t("清除全部筛选")}
+            {t("Clear Filters")}
           </button>
         ) : null}
       </div>
@@ -776,11 +787,11 @@ export function WatchPostLedgerSection({
         <p className="ec-empty">
           {watch.confirmed.length === 0
             ? canAdd
-              ? t("当前单子暂未收录帖子；可直接在上方输入框贴入相关文章、笔记、推文或播客链接。")
+              ? t("No posts collected yet. Paste an article, note, post or podcast link above to add it.")
               : isCreator
-                ? t("当前创作者单子暂未收录帖子（仅协调者与绑定该身份的创作者本人可贴入链接）。")
-                : t("当前单子暂未收录帖子。")
-            : t("当前筛选条件下没有匹配的帖子。")}
+                ? t("No posts collected yet. Only this city’s coordinators and the linked creator can paste links here.")
+                : t("No posts collected in this watch yet.")
+            : t("No posts match the current filters.")}
         </p>
       ) : (
         <div className="ec-evidence-list">
@@ -795,10 +806,10 @@ export function WatchPostLedgerSection({
                   <PlatformPill pf={m.pf} />
                   <RolePill role={m.role} creatorMode={isCreator} t={t} />
                   {m.author ? <span className="ec-ev-author">@{m.author}</span> : null}
-                  <span className="ec-muted">{isCreator ? (m.at ? ymdLabel(m.at) : t("长期收录")) : dayBadgeText(m.day, t)}</span>
+                  <span className="ec-muted">{isCreator ? (m.at ? ymdLabel(m.at) : t("Ongoing")) : dayBadgeText(m.day, t)}</span>
                   {stepObj ? <span className="ec-prec">{stepTitleText(stepObj.title, t)}</span> : null}
                   {vpObj ? <StancePill stance={vpObj.stance} t={t} /> : m.stance ? <StancePill stance={m.stance} t={t} /> : null}
-                  {m.via === "post" ? <span className="ec-prec">{t("发布台回执")}</span> : null}
+                  {m.via === "post" ? <span className="ec-prec">{t("Confirmed by Post")}</span> : null}
                   <span className="grow" />
                   <MetricChips m={m} t={t} />
                 </div>
@@ -817,7 +828,9 @@ export function WatchPostLedgerSection({
 
                 <div className="ec-ev-foot">
                   <a className="ec-link-subtle" href={m.url} target="_blank" rel="noreferrer">
-                    {m.gone && m.lastSnapAt ? t("原文已不可见（快照留存于 {d}）", { d: ymdLabel(m.lastSnapAt, tz) }) : t("查看原文 ↗")}
+                    {m.gone && m.lastSnapAt
+                      ? t("Original no longer available (snapshot kept {d})", { d: ymdLabel(m.lastSnapAt, tz) })
+                      : t("View Original ↗")}
                   </a>
 
                   {canManage && watch.kind === "event" && (watch.steps.length > 0 || watch.viewpoints.length > 0) ? (
@@ -826,7 +839,7 @@ export function WatchPostLedgerSection({
                         <select
                           className="ec-select ec-mini-select"
                           value={m.step ?? ""}
-                          aria-label={t("归属过程阶段")}
+                          aria-label={t("Process stage")}
                           onChange={(ev) => handleReassign(m, { step: ev.target.value })}
                         >
                           {watch.steps.map((s) => (
@@ -840,7 +853,7 @@ export function WatchPostLedgerSection({
                         <select
                           className="ec-select ec-mini-select"
                           value={m.topic ?? ""}
-                          aria-label={t("归属观点")}
+                          aria-label={t("Viewpoint")}
                           onChange={(ev) => {
                             const nextVp = watch.viewpoints.find((v) => v.id === ev.target.value);
                             handleReassign(m, {
@@ -863,7 +876,7 @@ export function WatchPostLedgerSection({
                     <select
                       className="ec-select ec-mini-select"
                       value={m.replyTo ?? ""}
-                      aria-label={t("关联原发作品")}
+                      aria-label={t("Linked original post")}
                       onChange={(ev) => handleReassign(m, { replyTo: ev.target.value })}
                     >
                       {watch.works.map((wk) => (
@@ -880,13 +893,13 @@ export function WatchPostLedgerSection({
                     <div className="ec-ev-ops">
                       {!m.archived ? (
                         <button type="button" className="ec-link-btn" onClick={() => handleArchive(m)}>
-                          {t("收入档案")}
+                          {t("Save to Archive")}
                         </button>
                       ) : (
-                        <span className="ec-muted">{t("已入档案")}</span>
+                        <span className="ec-muted">{t("Archived")}</span>
                       )}
                       <button type="button" className="ec-link-btn danger" onClick={() => handleExclude(m)}>
-                        {t("排除")}
+                        {t("Exclude")}
                       </button>
                     </div>
                   ) : null}
@@ -923,7 +936,7 @@ function BandRow({
       <div className="ec-band-meta">
         <strong>{label}</strong>
         <span>
-          {t("本场 {v} · 同类中位 {m}（四分位区间 {q1}–{q3}）", {
+          {t("This event {v} · similar events’ median {m} (middle half {q1}–{q3})", {
             v: fmt.number(value),
             m: fmt.number(stat.median),
             q1: fmt.number(stat.q25),
@@ -933,8 +946,8 @@ function BandRow({
       </div>
       <div className="ec-band-track">
         <div className="ec-band-iqr" style={{ left: `${p25}%`, width: `${Math.max(2, p75 - p25)}%` }} />
-        <div className="ec-band-med" style={{ left: `${p50}%` }} title={t("中位数")} />
-        <div className="ec-band-cur" style={{ left: `${cur}%` }} title={t("本场位置")} />
+        <div className="ec-band-med" style={{ left: `${p50}%` }} title={t("Median")} />
+        <div className="ec-band-cur" style={{ left: `${cur}%` }} title={t("This event’s position")} />
       </div>
     </div>
   );
@@ -979,7 +992,7 @@ export function BenchmarkAndNoteSection({
   const onSaveLocal = (): void => {
     setSaving(true);
     void saveNote(targetId, draft)
-      .then(() => toast(t("复盘手记已保存在本机")))
+      .then(() => toast(t("Recap note saved on this device")))
       .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), true))
       .finally(() => setSaving(false));
   };
@@ -987,8 +1000,8 @@ export function BenchmarkAndNoteSection({
   const onPublishArchive = (): void => {
     if (!draft.trim()) return;
     setSaving(true);
-    void publishNote(targetId, `${targetTitle} · ${t("复盘手记")}`, draft)
-      .then(() => toast(t("已公开收入本场活动档案")))
+    void publishNote(targetId, `${targetTitle} · ${t("Recap note")}`, draft)
+      .then(() => toast(t("Published to the event archive")))
       .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), true))
       .finally(() => setSaving(false));
   };
@@ -1000,17 +1013,19 @@ export function BenchmarkAndNoteSection({
       {band && turnout && city ? (
         <section className="ec-panel">
           <div className="ec-panel-head">
-            <h3>{band.label ? t("同类「{cat}」T+7d 区间参考", { cat: band.label }) : t("本城过往活动 T+7d 区间参考")}</h3>
-            <span className="ec-muted">{t("样本 {n} 场（不设排名）", { n: band.peersCount })}</span>
+            <h3>
+              {band.label ? t("Day 7 range for similar “{cat}” events", { cat: band.label }) : t("Day 7 range for this city’s past events")}
+            </h3>
+            <span className="ec-muted">{t("{n} similar events (no rankings)", { n: band.peersCount })}</span>
           </div>
 
           {!band.ready ? (
-            <p className="ec-muted-line">{t("已满 7 天的参照活动不足 3 场，暂不绘制分位区间。")}</p>
+            <p className="ec-muted-line">{t("Fewer than 3 similar events have reached day 7, so the range isn’t shown.")}</p>
           ) : (
             <div className="ec-bands">
-              <BandRow label={t("到场签到")} value={turnout.came} stat={band.came} t={t} />
-              <BandRow label={t("城内沉淀")} value={city.total} stat={band.city} t={t} />
-              <BandRow label={t("T+7d 城外提及")} value={outward.mentions7d} stat={band.mentions7d} t={t} />
+              <BandRow label={t("On-site check-ins")} value={turnout.came} stat={band.came} t={t} />
+              <BandRow label={t("Kept in the city")} value={city.total} stat={band.city} t={t} />
+              <BandRow label={t("Mentions outside the city · day 7")} value={outward.mentions7d} stat={band.mentions7d} t={t} />
             </div>
           )}
         </section>
@@ -1019,23 +1034,23 @@ export function BenchmarkAndNoteSection({
       {canManage ? (
         <section className="ec-panel no-print-controls">
           <div className="ec-panel-head">
-            <h3>{t("复盘手记")}</h3>
-            <span className="ec-muted">{t("默认仅存本机，可一键公开归档")}</span>
+            <h3>{t("Recap note")}</h3>
+            <span className="ec-muted">{t("Saved only on this device. You can publish it to Archive.")}</span>
           </div>
           <textarea
             className="ec-textarea"
             rows={4}
             value={draft}
             onChange={(ev) => onNoteDraftChange(ev.target.value)}
-            placeholder={t("记录关键观察、后续跟进或归档说明…")}
+            placeholder={t("Note key takeaways, follow-ups or archive context")}
           />
           <div className="ec-btn-row">
             <button type="button" className="ec-btn" disabled={saving} onClick={onSaveLocal}>
-              {t("保存本机草稿")}
+              {t("Save Draft on This Device")}
             </button>
             {canPublish ? (
               <button type="button" className="ec-btn primary" disabled={saving || draft.trim() === ""} onClick={onPublishArchive}>
-                {t("公开收入活动档案")}
+                {t("Publish to Event Archive")}
               </button>
             ) : null}
           </div>

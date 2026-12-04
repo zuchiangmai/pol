@@ -20,7 +20,7 @@ export const PODCAST_PICTURE = { app: { icon: "a-wave", color: "clay" } } as con
 export function PodcastPage(props: PodcastProps): ReactNode {
   const { useStudio, useApps, renderFactorySlot, go, sub, t, backTo } = props;
   const snap = useStudio((s) => s);
-  const title = useApps((apps) => apps.find((a) => a.name === "podcast")?.title ?? t("播客"));
+  const title = useApps((apps) => apps.find((a) => a.name === "podcast")?.title ?? t("Podcasts"));
   const from = backTo("/");
   if (sub.startsWith("from-event/")) return <FromEvent {...props} event={sub.slice("from-event/".length)} from={from} />;
   const parts = (sub || "").split("/");
@@ -31,26 +31,26 @@ export function PodcastPage(props: PodcastProps): ReactNode {
     if (found) return <Editor {...props} draft={found} isBinned={Boolean(binnedDraft)} snap={snap} />;
     const epBack = from === "/" ? "/podcast" : from;
     const plainEp = (
-      <PageBar title={title} picture={null} back={{ label: t("返回单集列表"), go: () => (props.up ? props.up(epBack) : go(epBack)) }} />
+      <PageBar title={title} picture={null} back={{ label: t("Back to Episodes"), go: () => (props.up ? props.up(epBack) : go(epBack)) }} />
     );
     return (
       <div className="frame pc-page">
         {renderFactorySlot(
           "city.bar",
-          { title, picture: PODCAST_PICTURE, goBack: epBack, backLabel: t("返回单集列表") },
+          { title, picture: PODCAST_PICTURE, goBack: epBack, backLabel: t("Back to Episodes") },
           { fallback: plainEp },
         )}
         {renderFactorySlot("city.line", {})}
         {!snap.loaded ? (
           <main className="pc-bin">
-            <SectionSkeleton variant="reader" label={t("正在打开")} />
+            <SectionSkeleton variant="reader" label={t("Opening…")} />
           </main>
         ) : (
           <EmptyState
-            title={t("还没有单集")}
+            title={t("No episodes yet")}
             action={
               <Button variant="primary" onClick={() => (props.up ? props.up(epBack) : go(epBack))}>
-                {t("返回单集列表")}
+                {t("Back to Episodes")}
               </Button>
             }
           />
@@ -62,12 +62,12 @@ export function PodcastPage(props: PodcastProps): ReactNode {
   const goBack = (): void => (from === "/" || !props.up ? go(from) : props.up(from));
   const plain = (
     <PageBar
-      title={inBin ? t("回收站") : title}
+      title={inBin ? t("Trash") : title}
       picture={null}
       back={
         inBin
-          ? { label: t("返回单集列表"), go: () => (props.up ? props.up("/podcast") : go("/podcast")) }
-          : { label: from === "/" ? t("返回桌面") : t("返回"), go: goBack }
+          ? { label: t("Back to Episodes"), go: () => (props.up ? props.up("/podcast") : go("/podcast")) }
+          : { label: from === "/" ? t("Home") : t("Back"), go: goBack }
       }
     />
   );
@@ -75,7 +75,7 @@ export function PodcastPage(props: PodcastProps): ReactNode {
     "city.bar",
     {
       title,
-      ...(inBin ? { subTitle: t("回收站"), goBack: "/podcast", backLabel: t("返回单集列表") } : from === "/" ? {} : { goBack: from }),
+      ...(inBin ? { subTitle: t("Trash"), goBack: "/podcast", backLabel: t("Back to Episodes") } : from === "/" ? {} : { goBack: from }),
       picture: PODCAST_PICTURE,
     },
     { fallback: plain },
@@ -92,7 +92,7 @@ export function PodcastPage(props: PodcastProps): ReactNode {
 
 function FromEvent(props: PodcastProps & { readonly event: string; readonly from: InternalRoute }): ReactNode {
   const { event, from, createEventDraft, useApps, renderFactorySlot, go, toast, t } = props;
-  const title = useApps((apps) => apps.find((a) => a.name === "podcast")?.title ?? t("播客"));
+  const title = useApps((apps) => apps.find((a) => a.name === "podcast")?.title ?? t("Podcasts"));
   const started = useRef("");
   useEffect(() => {
     if (started.current === event) return;
@@ -110,7 +110,7 @@ function FromEvent(props: PodcastProps & { readonly event: string; readonly from
     <PageBar
       title={title}
       picture={null}
-      back={{ label: from === "/" ? t("返回桌面") : t("返回"), go: () => (props.up ? props.up(from) : go(from)) }}
+      back={{ label: from === "/" ? t("Home") : t("Back"), go: () => (props.up ? props.up(from) : go(from)) }}
     />
   );
   const bar = renderFactorySlot(
@@ -124,21 +124,21 @@ function FromEvent(props: PodcastProps & { readonly event: string; readonly from
       {bar}
       {line}
       <main className="pc-bin">
-        <SectionSkeleton variant="rows" rows={3} label={t("正在打开")} />
+        <SectionSkeleton variant="rows" rows={3} label={t("Opening…")} />
       </main>
     </div>
   );
 }
 
 function statusOf(d: EpisodeDraft, t: T): { text: string; tone: "" | "ok" } {
-  if (d.lastExport && d.lastExport.from >= d.editedAt) return { text: t("已导出"), tone: "ok" };
-  if (d.lastExport) return { text: t("导出后又改过"), tone: "" };
-  if (d.clips.length === 0) return { text: t("还没有声音"), tone: "" };
-  return { text: t("草稿"), tone: "" };
+  if (d.lastExport && d.lastExport.from >= d.editedAt) return { text: t("Exported"), tone: "ok" };
+  if (d.lastExport) return { text: t("Edited since export"), tone: "" };
+  if (d.clips.length === 0) return { text: t("No sound yet"), tone: "" };
+  return { text: t("Draft"), tone: "" };
 }
 
 export function draftTitle(d: EpisodeDraft, t: T): string {
-  return d.title.trim() || t("未命名单集");
+  return d.title.trim() || t("Untitled episode");
 }
 
 function Home(props: PodcastProps & { readonly snap: PodcastSnapshot }): ReactNode {
@@ -162,44 +162,44 @@ function Home(props: PodcastProps & { readonly snap: PodcastSnapshot }): ReactNo
     <main className="pc-home">
       <aside className="pc-show">
         <span className="pc-cover pc-cover-lg" aria-hidden="true">
-          {(show?.title || t("播客")).slice(0, 1)}
+          {(show?.title || t("Podcasts")).slice(0, 1)}
         </span>
         <div>
-          <h2 className="pc-show-title">{show?.title || t("我的播客")}</h2>
+          <h2 className="pc-show-title">{show?.title || t("My Podcast")}</h2>
           {show?.about && show.about !== show.title ? <p className="pc-muted">{show.about}</p> : null}
           {show?.author ? <p className="pc-muted pc-small">{show.author}</p> : null}
         </div>
-        <Button onClick={() => actions.setShowOpen(true)}>{t("节目资料")}</Button>
+        <Button onClick={() => actions.setShowOpen(true)}>{t("Show Details")}</Button>
         <span className="pc-grow" />
         <a className="pc-quiet-link" href="/podcast/bin">
-          {t("回收站")}
+          {t("Trash")}
           {snap.binned.length > 0 ? ` · ${snap.binned.length}` : ""}
         </a>
       </aside>
-      <section className="pc-list-wrap" aria-label={t("单集")}>
+      <section className="pc-list-wrap" aria-label={t("Episodes")}>
         <div className="pc-list-head">
-          <h2>{t("单集")}</h2>
+          <h2>{t("Episodes")}</h2>
           <div className="pc-actions">
             {showRoomEntry ? (
               <Button onClick={() => actions.setRoomOpen(true)}>
-                {t("预约播客室")}
+                {t("Book Podcast Room")}
                 {pendingRooms > 0 ? <span className="pc-badge">{pendingRooms}</span> : null}
               </Button>
             ) : null}
             <Button variant="primary" onClick={() => void open()}>
-              {t("新建单集")}
+              {t("New Episode")}
             </Button>
           </div>
         </div>
         {!snap.loaded ? (
-          <SectionSkeleton variant="rows" rows={4} label={t("正在打开")} />
+          <SectionSkeleton variant="rows" rows={4} label={t("Opening…")} />
         ) : snap.drafts.length === 0 ? (
           <EmptyState
-            title={t("还没有单集")}
-            description={t("新建一期，录音或导入音频，剪好后导出。")}
+            title={t("No episodes yet")}
+            description={t("Create an episode, record or import audio, edit it, then export it.")}
             action={
               <Button variant="primary" onClick={() => void open()}>
-                {t("新建单集")}
+                {t("New Episode")}
               </Button>
             }
           />
@@ -211,18 +211,18 @@ function Home(props: PodcastProps & { readonly snap: PodcastSnapshot }): ReactNo
                 <li key={d.id} className="pc-row">
                   <a className="pc-row-main" href={`/podcast/e/${d.id}`}>
                     <span className="pc-row-title">{draftTitle(d, t)}</span>
-                    <span className="pc-row-sub">{d.episodeNumber > 0 ? t("第 {n} 期", { n: d.episodeNumber }) : t("未编号")}</span>
+                    <span className="pc-row-sub">{d.episodeNumber > 0 ? t("Episode {n}", { n: d.episodeNumber }) : t("No number")}</span>
                   </a>
                   <span className={`pc-chip${st.tone ? ` ${st.tone}` : ""}`}>{st.text}</span>
                   <span className="pc-mono pc-row-len">{stamp(episodeLength(d.clips))}</span>
                   <span className="pc-row-when pc-muted">{fmt.dateTime(d.updatedAt)}</span>
                   <Menu
                     trigger={
-                      <button type="button" className="pc-icon" aria-label={t("更多操作")}>
+                      <button type="button" className="pc-icon" aria-label={t("More")}>
                         ···
                       </button>
                     }
-                    items={[{ label: t("移到回收站"), danger: true, onSelect: () => void bin(d.id) }]}
+                    items={[{ label: t("Move to Trash"), danger: true, onSelect: () => void bin(d.id) }]}
                   />
                 </li>
               );
@@ -241,11 +241,13 @@ function Bin(props: PodcastProps & { readonly snap: PodcastSnapshot }): ReactNod
   const [gone, setGone] = useState<EpisodeDraft | null>(null);
   return (
     <main className="pc-bin">
-      <p className="pc-muted">{t("回收站里的单集只在这台设备上。永久删除后不能恢复。")}</p>
+      <p className="pc-muted">
+        {t("Episodes in Trash are only on this device. Once you delete them permanently, they can’t be restored.")}
+      </p>
       {!snap.loaded ? (
-        <SectionSkeleton variant="rows" rows={3} label={t("正在打开")} />
+        <SectionSkeleton variant="rows" rows={3} label={t("Opening…")} />
       ) : snap.binned.length === 0 ? (
-        <EmptyState title={t("回收站是空的")} />
+        <EmptyState title={t("Trash is empty")} />
       ) : (
         <ul className="pc-list">
           {snap.binned.map((d) => (
@@ -254,9 +256,9 @@ function Bin(props: PodcastProps & { readonly snap: PodcastSnapshot }): ReactNod
                 <span className="pc-row-title">{draftTitle(d, t)}</span>
                 <span className="pc-row-sub">{stamp(episodeLength(d.clips))}</span>
               </span>
-              <Button onClick={() => void unbin(d.id)}>{t("恢复")}</Button>
+              <Button onClick={() => void unbin(d.id)}>{t("Restore")}</Button>
               <Button variant="danger" onClick={() => setGone(d)}>
-                {t("永久删除")}
+                {t("Delete Permanently")}
               </Button>
             </li>
           ))}
@@ -265,10 +267,10 @@ function Bin(props: PodcastProps & { readonly snap: PodcastSnapshot }): ReactNod
       <AlertDialog
         open={gone !== null}
         onOpenChange={(o) => (o ? null : setGone(null))}
-        title={t("永久删除这一期？")}
-        description={t("剪辑会从这台设备上删除，不能恢复。")}
-        cancelLabel={t("取消")}
-        actionLabel={t("永久删除")}
+        title={t("Delete this episode permanently?")}
+        description={t("The edit will be deleted from this device. This can’t be undone.")}
+        cancelLabel={t("Cancel")}
+        actionLabel={t("Delete Permanently")}
         danger
         onAction={() => {
           if (gone) void deleteDraft(gone.id);

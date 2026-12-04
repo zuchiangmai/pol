@@ -85,9 +85,9 @@ interface DragSession {
 function presetLabel(preset: CropPreset, t: PostTranslate): string {
   switch (preset) {
     case "free":
-      return t("自由比例");
+      return t("Free");
     case "1:1":
-      return t("1:1 通用");
+      return t("1:1 Square");
     case "4:5":
       return t("4:5 IG");
     case "16:9":
@@ -95,7 +95,7 @@ function presetLabel(preset: CropPreset, t: PostTranslate): string {
     case "1.91:1":
       return t("1.91:1 FB");
     case "9:16":
-      return t("9:16 竖屏");
+      return t("9:16 Story");
   }
 }
 
@@ -174,7 +174,7 @@ function CropSheetInner({
 
   if (!request) {
     return (
-      <Sheet open={false} onOpenChange={() => {}} title={t("裁切图片")} closeLabel={t("关闭")} className="ps-sheet ps-crop-sheet">
+      <Sheet open={false} onOpenChange={() => {}} title={t("Crop image")} closeLabel={t("Close")} className="ps-sheet ps-crop-sheet">
         {null}
       </Sheet>
     );
@@ -199,7 +199,7 @@ function CropSheetInner({
   const handleImgError = (): void => {
     setLoadFailed(true);
     setLoadedSrc(undefined);
-    setErr(t("图片加载失败，请稍后重试"));
+    setErr(t("Could not load image. Please try again."));
   };
 
   const startDrag = (mode: "pan" | CropHandle, e: ReactPointerEvent<HTMLElement>): void => {
@@ -292,30 +292,30 @@ function CropSheetInner({
       onOpenChange={(next) => {
         if (!next && !busy) onClose();
       }}
-      title={t("裁切图片")}
-      description={t("调整构图、比例或旋转方向，生成新副本写入当前草稿，不会改动档案馆原图。")}
-      closeLabel={t("关闭")}
+      title={t("Crop image")}
+      description={t("Adjust framing, aspect ratio, or rotation. Saves a new copy to this draft without altering the Archive original.")}
+      closeLabel={t("Close")}
       {...(err ? { error: err } : {})}
       actions={
         <div className="ps-crop-foot">
           {canRestore ? (
             <Button variant="ghost" disabled={busy} onClick={() => void handleRestore()}>
-              {t("还原原图")}
+              {t("Restore original")}
             </Button>
           ) : null}
           <div className="ps-crop-foot-main">
             <Button variant="ghost" disabled={busy} onClick={onClose}>
-              {t("取消")}
+              {t("Cancel")}
             </Button>
             <Button variant="primary" disabled={busy || !imageReady} onClick={() => void handleConfirm()}>
-              {busy ? t("导出中…") : t("确认裁切")}
+              {busy ? t("Exporting…") : t("Apply crop")}
             </Button>
           </div>
         </div>
       }
     >
       <div className="ps-crop-body">
-        <div className="ps-crop-presets" role="tablist" aria-label={t("画幅比例")}>
+        <div className="ps-crop-presets" role="tablist" aria-label={t("Aspect ratio")}>
           {CROP_PRESETS.map((preset) => (
             <button
               key={preset}
@@ -334,7 +334,7 @@ function CropSheetInner({
           ref={stageRef}
           className={`ps-crop-stage${drag ? " dragging" : ""}`}
           role="application"
-          aria-label={t("拖拽平移图片")}
+          aria-label={t("Drag to pan image")}
           onPointerDown={(e) => startDrag("pan", e)}
           onPointerMove={moveDrag}
           onPointerUp={endDrag}
@@ -369,11 +369,11 @@ function CropSheetInner({
             </div>
           ) : null}
 
-          {!imageReady && !loadFailed ? <div className="ps-crop-loading">{t("正在读取图片…")}</div> : null}
+          {!imageReady && !loadFailed ? <div className="ps-crop-loading">{t("Loading image…")}</div> : null}
 
           <section
             className="ps-crop-frame"
-            aria-label={t("裁切框")}
+            aria-label={t("Crop frame")}
             style={{
               left: `${layout.frameLeft}px`,
               top: `${layout.frameTop}px`,
@@ -392,7 +392,7 @@ function CropSheetInner({
                     key={h}
                     type="button"
                     className={`ps-crop-handle h-${h}`}
-                    aria-label={t("调整裁切边界")}
+                    aria-label={t("Resize crop boundary")}
                     onPointerDown={(e) => startDrag(h, e)}
                     onPointerMove={moveDrag}
                     onPointerUp={endDrag}
@@ -405,14 +405,14 @@ function CropSheetInner({
 
         <div className="ps-crop-controls">
           <label className="ps-crop-zoom">
-            <span>{t("缩放")}</span>
+            <span>{t("Zoom")}</span>
             <input
               type="range"
               min={1}
               max={MAX_CROP_ZOOM}
               step={0.05}
               value={cropState.zoom}
-              aria-label={t("缩放")}
+              aria-label={t("Zoom")}
               onChange={(e) => setCropState((prev) => setCropZoom(prev, Number(e.target.value)))}
             />
             <span className="ps-crop-zoom-val">{Math.round(cropState.zoom * 100)}%</span>
@@ -420,20 +420,20 @@ function CropSheetInner({
           <div className="ps-crop-btns">
             <button type="button" className="ps-crop-tool-btn" onClick={() => setCropState((prev) => rotateCropState(prev))}>
               <span>↻</span>
-              <span>{t("旋转 90°")}</span>
+              <span>{t("Rotate 90°")}</span>
             </button>
             <button
               type="button"
               className="ps-crop-tool-btn"
               onClick={() => setCropState((prev) => createInitialCropState(prev.naturalW, prev.naturalH, prev.preset))}
             >
-              {t("重置")}
+              {t("Reset")}
             </button>
           </div>
         </div>
 
         <div className="ps-crop-meta">
-          <span>{t("输出尺寸 {w} × {h}", { w: outSize.width, h: outSize.height })}</span>
+          <span>{t("Output {w} × {h}", { w: outSize.width, h: outSize.height })}</span>
           <span>
             {presetLabel(cropState.preset, t)}
             {cropState.rotation > 0 ? ` · ${cropState.rotation}°` : ""}
@@ -441,8 +441,8 @@ function CropSheetInner({
         </div>
 
         <div className="ps-crop-scope">
-          <span className="ps-crop-scope-label">{t("生效范围")}</span>
-          <div className="ps-crop-scope-seg" role="tablist" aria-label={t("生效范围")}>
+          <span className="ps-crop-scope-label">{t("Apply to")}</span>
+          <div className="ps-crop-scope-seg" role="tablist" aria-label={t("Apply to")}>
             <button
               type="button"
               role="tab"
@@ -450,7 +450,7 @@ function CropSheetInner({
               className={`ps-crop-scope-btn${scope === "all" ? " on" : ""}`}
               onClick={() => setScope("all")}
             >
-              {t("应用到全部平台")}
+              {t("Apply to all platforms")}
             </button>
             <button
               type="button"
@@ -464,12 +464,12 @@ function CropSheetInner({
                 }
               }}
             >
-              {t("仅替换 {name} 预览", { name: PLATFORM_NAMES[platform] })}
+              {t("Only {name} preview", { name: PLATFORM_NAMES[platform] })}
             </button>
           </div>
 
           {scope === "platform" ? (
-            <div className="ps-crop-platforms" role="tablist" aria-label={t("目标平台")}>
+            <div className="ps-crop-platforms" role="tablist" aria-label={t("Target platform")}>
               {TARGETS.map((pl) => (
                 <button
                   key={pl}

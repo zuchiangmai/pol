@@ -16,21 +16,6 @@
   }
  },
  "archive": {
-  "00suy6r0hl6": {
-   "s": "不公开",
-   "f": [
-    "src/apps/archive/add.tsx",
-    "src/apps/archive/sections.tsx",
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "2eeicfmxjla": {
-   "s": "关闭",
-   "f": [
-    "src/apps/archive/add.tsx",
-    "src/apps/archive/deck-edit.tsx"
-   ]
-  },
   "053cv2wa6a3": {
    "s": "取消",
    "f": [
@@ -40,21 +25,6 @@
     "src/apps/archive/view.jsx"
    ]
   },
-  "0bqt8am12xj": {
-   "s": "标题",
-   "f": [
-    "src/apps/archive/add.tsx",
-    "src/apps/archive/index.js",
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "25qnx9rluvb": {
-   "s": "移除",
-   "f": [
-    "src/apps/archive/add.tsx",
-    "src/apps/archive/deck-edit.tsx"
-   ]
-  },
   "1s3gh9q5drr": {
    "s": "重试",
    "f": [
@@ -62,32 +32,8 @@
     "src/apps/archive/view.jsx"
    ]
   },
-  "1s8p8e1yr5y": {
-   "s": "撤销",
-   "f": [
-    "src/apps/archive/deck-edit.tsx"
-   ]
-  },
   "0cqnp6v4b3a": {
    "s": "{n} 条",
-   "f": [
-    "src/apps/archive/index.js"
-   ]
-  },
-  "1pq3k43kvm1": {
-   "s": "{n} 段",
-   "f": [
-    "src/apps/archive/index.js"
-   ]
-  },
-  "25te38c08c4": {
-   "s": "保存失败",
-   "f": [
-    "src/apps/archive/index.js"
-   ]
-  },
-  "1k0721wfvf5": {
-   "s": "名称",
    "f": [
     "src/apps/archive/index.js"
    ]
@@ -99,13 +45,6 @@
     "src/apps/archive/sections.tsx",
     "src/apps/archive/shelf.tsx",
     "src/apps/archive/view.jsx"
-   ]
-  },
-  "05yu7r3xuxg": {
-   "s": "完成",
-   "f": [
-    "src/apps/archive/index.js",
-    "src/apps/archive/sharer.tsx"
    ]
   },
   "0t66xsdbmnr": {
@@ -130,26 +69,6 @@
     "src/apps/archive/index.js",
     "src/apps/archive/shelf.tsx",
     "src/apps/archive/view.jsx"
-   ]
-  },
-  "25fn43ib7nb": {
-   "s": "添加",
-   "f": [
-    "src/apps/archive/index.js"
-   ]
-  },
-  "2a9uuj0689d": {
-   "s": "素材",
-   "f": [
-    "src/apps/archive/index.js",
-    "src/apps/archive/shelf.tsx",
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "0tw3lw8tt4z": {
-   "s": "说话人名称",
-   "f": [
-    "src/apps/archive/index.js"
    ]
   },
   "204n63o4izk": {
@@ -188,45 +107,6 @@
    "s": "名字",
    "f": [
     "src/apps/archive/sharer.tsx"
-   ]
-  },
-  "13bbfvan0up": {
-   "s": "编辑",
-   "f": [
-    "src/apps/archive/sharer.tsx"
-   ]
-  },
-  "1bxxyrj3ti1": {
-   "s": "你的花园",
-   "prev": [
-    "1m36zynvuzt"
-   ],
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "0thc8mpdycx": {
-   "s": "公开",
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "15dod1drxwk": {
-   "s": "播放",
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "1m204gg6ra4": {
-   "s": "来源",
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "24ud4ot9utf": {
-   "s": "查看",
-   "f": [
-    "src/apps/archive/view.jsx"
    ]
   },
   "27vhvq9swk3": {
@@ -270,20 +150,6 @@
     "src/apps/archive/view.jsx"
    ]
   },
-  "2ar4o8nu7q6": {
-   "s": "删除",
-   "ctx": "Button: confirm deleting an item",
-   "f": [
-    "src/apps/archive/index.js"
-   ]
-  },
-  "0hc995tqf56": {
-   "s": "查看",
-   "ctx": "Button: go to the event or collection just added to",
-   "f": [
-    "src/apps/archive/add.tsx"
-   ]
-  },
   "1rlgtag20df": {
    "s": "文件",
    "ctx": "Add items: group title in the tray",
@@ -296,27 +162,6 @@
    "ctx": "Add items: group title in the tray",
    "f": [
     "src/apps/archive/add.tsx"
-   ]
-  },
-  "26xjdwz7vf4": {
-   "s": "暂停",
-   "ctx": "Button: pause recording",
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "1t6mk9w94dt": {
-   "s": "新建",
-   "ctx": "Button: create a new collection",
-   "f": [
-    "src/apps/archive/index.js"
-   ]
-  },
-  "1olnn4xecru": {
-   "s": "添加",
-   "ctx": "Button: add to this event or collection",
-   "f": [
-    "src/apps/archive/index.js"
    ]
   },
   "1l88zumif3o": {
@@ -1548,12 +1393,6 @@
     "src/apps/bulletin/view.jsx"
    ]
   },
-  "0f0v17ydvs8": {
-   "s": "撤回",
-   "f": [
-    "src/apps/bulletin/view.jsx"
-   ]
-  },
   "27vhvq9swk3": {
    "s": "返回桌面",
    "f": [
@@ -1707,13 +1546,6 @@
     "src/apps/clock/index.js"
    ]
   },
-  "2bjo6drv0x9": {
-   "s": "清空",
-   "f": [
-    "src/apps/clock/index.js",
-    "src/apps/clock/view.jsx"
-   ]
-  },
   "1ym0ln1008v": {
    "s": "水钟",
    "ctx": "manifest.name",
@@ -1742,12 +1574,6 @@
   },
   "1i4xy9o5ehb": {
    "s": "数据",
-   "f": [
-    "src/apps/clock/view.jsx"
-   ]
-  },
-  "1a8ubsk5qzn": {
-   "s": "暂无记录",
    "f": [
     "src/apps/clock/view.jsx"
    ]
@@ -2028,18 +1854,6 @@
   }
  },
  "curate": {
-  "1pb6vcwjf7b": {
-   "s": "搜索名字或账号",
-   "f": [
-    "src/apps/curate/hosts.tsx"
-   ]
-  },
-  "0imqxn3uf81": {
-   "s": "未找到",
-   "f": [
-    "src/apps/curate/hosts.tsx"
-   ]
-  },
   "1gnej0ns7tb": {
    "s": "协调者",
    "f": [
@@ -2052,45 +1866,10 @@
     "src/apps/curate/index.js"
    ]
   },
-  "0y0gqry985t": {
-   "s": "复制失败",
-   "f": [
-    "src/apps/curate/index.js"
-   ]
-  },
-  "0a3okt8gika": {
-   "s": "已复制",
-   "f": [
-    "src/apps/curate/index.js"
-   ]
-  },
-  "0n7h5uh0n4i": {
-   "s": "理由",
-   "f": [
-    "src/apps/curate/index.js",
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "0pvyvzmfekz": {
-   "s": "理由（选填）",
-   "f": [
-    "src/apps/curate/index.js"
-   ]
-  },
   "0t0ch9fazg7": {
    "s": "策展人",
    "f": [
     "src/apps/curate/index.js"
-   ]
-  },
-  "10n48lqbi2i": {
-   "s": "驳回「{title}」",
-   "prev": [
-    "1cieufenryq"
-   ],
-   "f": [
-    "src/apps/curate/index.js",
-    "src/apps/curate/view.jsx"
    ]
   },
   "0d5w4t6cik5": {
@@ -2134,80 +1913,14 @@
     "src/apps/curate/view.jsx"
    ]
   },
-  "2eeicfmxjla": {
-   "s": "关闭",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "0sav6qlrz3n": {
-   "s": "再显示 {n} 条",
-   "prev": [
-    "0jpu2g8jl5y"
-   ],
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "12r2mv3el0u": {
-   "s": "取消选择",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "06uwyt1q1p2": {
-   "s": "复制链接",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "0fy1yz42s6o": {
-   "s": "尚未使用",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "2gki3l7e9w7": {
-   "s": "常用地点",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "1a8ubsk5qzn": {
-   "s": "暂无记录",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
   "0brwmr1xl3a": {
    "s": "未命名",
    "f": [
     "src/apps/curate/view.jsx"
    ]
   },
-  "25fn43ib7nb": {
-   "s": "添加",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "1xtf3c6u7xs": {
-   "s": "签名已验证",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
   "27vhvq9swk3": {
    "s": "返回桌面",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "1gyoubr40t0": {
-   "s": "通过「{title}」",
-   "prev": [
-    "0lmd8d28rce"
-   ],
    "f": [
     "src/apps/curate/view.jsx"
    ]
@@ -2229,101 +1942,6 @@
   "108h76kp1m0": {
    "s": "记录",
    "ctx": "Curation section: records signed with curation authority",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "01cxijivul5": {
-   "s": "删除",
-   "ctx": "Title: who deleted this event, and when",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "1jqizvf54i4": {
-   "s": "删除",
-   "ctx": "Button: delete this event so no app shows it any more; can be restored under \"Deleted\"",
-   "f": [
-    "src/apps/curate/index.js",
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "07yrv6twjq5": {
-   "s": "移除",
-   "ctx": "Button: stop this person from hosting this event",
-   "f": [
-    "src/apps/curate/hosts.tsx"
-   ]
-  },
-  "084mwlijfca": {
-   "s": "待审核",
-   "ctx": "Title: events submitted to the city for review, not yet approved",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "1kj8z0ll86a": {
-   "s": "待审核",
-   "ctx": "Curation section: events submitted to the city for review, not yet approved",
-   "prev": [
-    "0to3or1hjx9"
-   ],
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "1ht1je530ci": {
-   "s": "待审核",
-   "ctx": "Event review status: submitted to the city, not yet reviewed",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "27kn92ap67a": {
-   "s": "添加",
-   "ctx": "Button: add a frequent place",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "1iqiivn33eq": {
-   "s": "收入",
-   "ctx": "Title: who brought this event into the city calendar from outside, and when",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "0pcqoxuyp2f": {
-   "s": "已通过",
-   "ctx": "Title: events approved and in the city calendar",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "1ehwiuq95qk": {
-   "s": "已通过",
-   "ctx": "Event review status: in the city calendar",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "2f4qn4gqnn6": {
-   "s": "恢复",
-   "ctx": "Button: put a deleted event back where it was",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "1y9wq0gmfo5": {
-   "s": "已取消",
-   "ctx": "Event status",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "0kjo431pggh": {
-   "s": "已结束",
-   "ctx": "Event status: finished",
    "f": [
     "src/apps/curate/view.jsx"
    ]
@@ -3019,41 +2637,6 @@
   }
  },
  "echo": {
-  "1lrdsfjrmuf": {
-   "s": "小红书",
-   "f": [
-    "src/apps/echo/card.js",
-    "src/apps/echo/draw.js"
-   ]
-  },
-  "1vzokneh8vv": {
-   "s": "微博",
-   "f": [
-    "src/apps/echo/card.js",
-    "src/apps/echo/draw.js"
-   ]
-  },
-  "0nkuanmlypf": {
-   "s": "哔哩哔哩",
-   "prev": [
-    "1yeq159x3dy"
-   ],
-   "f": [
-    "src/apps/echo/draw.js"
-   ]
-  },
-  "11ad09swokv": {
-   "s": "抖音",
-   "f": [
-    "src/apps/echo/draw.js"
-   ]
-  },
-  "1vxh2ocq80m": {
-   "s": "知乎",
-   "f": [
-    "src/apps/echo/draw.js"
-   ]
-  },
   "1ehibwjsqvv": {
    "s": "视频",
    "f": [
@@ -3065,25 +2648,6 @@
    "f": [
     "src/apps/echo/index.js",
     "src/apps/echo/view.jsx"
-   ]
-  },
-  "0zrg6o4jlbl": {
-   "s": "待确认 {n}",
-   "prev": [
-    "0h3fbcexy56"
-   ],
-   "f": [
-    "src/apps/echo/index.js",
-    "src/apps/echo/view.jsx"
-   ]
-  },
-  "13lymw7enin": {
-   "s": "截至第 {n} 天",
-   "prev": [
-    "1pdvsw94b5y"
-   ],
-   "f": [
-    "src/apps/echo/index.js"
    ]
   },
   "1nyvppl7mp0": {
@@ -3103,29 +2667,8 @@
     "src/apps/echo/manifest.js"
    ]
   },
-  "1ymks7g6we3": {
-   "s": "{n} 位作者",
-   "f": [
-    "src/apps/echo/view.jsx"
-   ]
-  },
   "0cqnp6v4b3a": {
    "s": "{n} 条",
-   "f": [
-    "src/apps/echo/view.jsx"
-   ]
-  },
-  "1qkjcvji2i4": {
-   "s": "中位数",
-   "prev": [
-    "00ikycuycrn"
-   ],
-   "f": [
-    "src/apps/echo/view.jsx"
-   ]
-  },
-  "04uioo30uie": {
-   "s": "停止",
    "f": [
     "src/apps/echo/view.jsx"
    ]
@@ -3136,32 +2679,8 @@
     "src/apps/echo/view.jsx"
    ]
   },
-  "0thc8mpdycx": {
-   "s": "公开",
-   "f": [
-    "src/apps/echo/view.jsx"
-   ]
-  },
-  "2eeicfmxjla": {
-   "s": "关闭",
-   "f": [
-    "src/apps/echo/view.jsx"
-   ]
-  },
   "2gckwqvflti": {
    "s": "其他",
-   "f": [
-    "src/apps/echo/view.jsx"
-   ]
-  },
-  "1ietstrixfv": {
-   "s": "分享卡",
-   "f": [
-    "src/apps/echo/view.jsx"
-   ]
-  },
-  "0bno3l2o474": {
-   "s": "前 {n} 天",
    "f": [
     "src/apps/echo/view.jsx"
    ]
@@ -3172,38 +2691,8 @@
     "src/apps/echo/view.jsx"
    ]
   },
-  "24p7na4ypba": {
-   "s": "媒体与机构",
-   "f": [
-    "src/apps/echo/view.jsx"
-   ]
-  },
-  "28rfvnrxgln": {
-   "s": "已配置",
-   "f": [
-    "src/apps/echo/view.jsx"
-   ]
-  },
-  "1t8oojbum5v": {
-   "s": "报名 {n}",
-   "f": [
-    "src/apps/echo/view.jsx"
-   ]
-  },
-  "1b4dvvnfobh": {
-   "s": "日期",
-   "f": [
-    "src/apps/echo/view.jsx"
-   ]
-  },
   "1bsyw68rujf": {
    "s": "时间",
-   "f": [
-    "src/apps/echo/view.jsx"
-   ]
-  },
-  "0xpyqeoka31": {
-   "s": "未配置",
    "f": [
     "src/apps/echo/view.jsx"
    ]
@@ -3220,20 +2709,8 @@
     "src/apps/echo/view.jsx"
    ]
   },
-  "25qnx9rluvb": {
-   "s": "移除",
-   "f": [
-    "src/apps/echo/view.jsx"
-   ]
-  },
   "25exfaxljfr": {
    "s": "表格",
-   "f": [
-    "src/apps/echo/view.jsx"
-   ]
-  },
-  "0qw3lwbu3sf": {
-   "s": "设置",
    "f": [
     "src/apps/echo/view.jsx"
    ]
@@ -3273,105 +2750,158 @@
    "f": [
     "src/apps/echo/manifest.js"
    ]
+  },
+  "014b1lsy38f": {
+   "s": "Media and organizations",
+   "f": [
+    "src/apps/echo/view.jsx"
+   ]
+  },
+  "15fhdhxeit5": {
+   "s": "Median",
+   "prev": [
+    "00ikycuycrn"
+   ],
+   "f": [
+    "src/apps/echo/view.jsx"
+   ]
+  },
+  "17vep4jt4aj": {
+   "s": "{n} to confirm",
+   "prev": [
+    "0h3fbcexy56"
+   ],
+   "f": [
+    "src/apps/echo/index.js",
+    "src/apps/echo/view.jsx"
+   ]
+  },
+  "0yb06z0i9ad": {
+   "s": "Share Card",
+   "f": [
+    "src/apps/echo/view.jsx"
+   ]
+  },
+  "0nnurxw805m": {
+   "s": "Stop",
+   "f": [
+    "src/apps/echo/view.jsx"
+   ]
+  },
+  "14tvswkp0he": {
+   "s": "As of day {n}",
+   "prev": [
+    "1pdvsw94b5y"
+   ],
+   "f": [
+    "src/apps/echo/index.js"
+   ]
+  },
+  "0oxjc3z8wan": {
+   "s": "{n} signed up",
+   "f": [
+    "src/apps/echo/view.jsx"
+   ]
+  },
+  "0ooh5hd30rd": {
+   "s": "{n} authors",
+   "f": [
+    "src/apps/echo/view.jsx"
+   ]
+  },
+  "0xpnzlc0cme": {
+   "s": "Xiaohongshu",
+   "f": [
+    "src/apps/echo/card.js",
+    "src/apps/echo/draw.js"
+   ]
+  },
+  "27orjwjzrhk": {
+   "s": "Weibo",
+   "f": [
+    "src/apps/echo/card.js",
+    "src/apps/echo/draw.js"
+   ]
+  },
+  "0kifdmhqsgr": {
+   "s": "Bilibili",
+   "prev": [
+    "1yeq159x3dy"
+   ],
+   "f": [
+    "src/apps/echo/draw.js"
+   ]
+  },
+  "1gb24usd3bz": {
+   "s": "Douyin",
+   "f": [
+    "src/apps/echo/draw.js"
+   ]
+  },
+  "0o9btj3j54s": {
+   "s": "Zhihu",
+   "f": [
+    "src/apps/echo/draw.js"
+   ]
+  },
+  "0l2gcircca0": {
+   "s": "Echo",
+   "f": [
+    "src/apps/echo/index.js",
+    "src/apps/echo/view.jsx"
+   ]
+  },
+  "02ya9mwuy6n": {
+   "s": "Home",
+   "f": [
+    "src/apps/echo/view.jsx"
+   ]
+  },
+  "1s3bgxbwlkh": {
+   "s": "All",
+   "f": [
+    "src/apps/echo/view.jsx"
+   ]
+  },
+  "1v7lowmomid": {
+   "s": "{n} days before",
+   "f": [
+    "src/apps/echo/view.jsx"
+   ]
+  },
+  "1z57eyi5dfo": {
+   "s": "Close",
+   "f": [
+    "src/apps/echo/view.jsx"
+   ]
+  },
+  "29gofptmwhx": {
+   "s": "Not set up",
+   "f": [
+    "src/apps/echo/view.jsx"
+   ]
+  },
+  "21rjkq8k9uj": {
+   "s": "Remove",
+   "f": [
+    "src/apps/echo/view.jsx"
+   ]
+  },
+  "06zokvvlav4": {
+   "s": "Date",
+   "f": [
+    "src/apps/echo/view.jsx"
+   ]
+  },
+  "0e88zzzmc56": {
+   "s": "Event",
+   "ctx": "calendar event column",
+   "f": [
+    "src/apps/echo/view.jsx"
+   ]
   }
  },
  "embassy": {
-  "0flp6lpngfk": {
-   "s": "{city} · 城规",
-   "f": [
-    "src/apps/embassy/council.jsx"
-   ]
-  },
-  "155lj9qzzxk": {
-   "s": "{date} · {n} 天",
-   "f": [
-    "src/apps/embassy/council.jsx",
-    "src/apps/embassy/index.js",
-    "src/apps/embassy/inviter.jsx"
-   ]
-  },
-  "1s08kpl3fev": {
-   "s": "{have}/{need} 票",
-   "f": [
-    "src/apps/embassy/council.jsx"
-   ]
-  },
-  "20hv8jfg0d7": {
-   "s": "{n} 位",
-   "f": [
-    "src/apps/embassy/council.jsx",
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "0579xttp5fz": {
-   "s": "{n} 位 · 任免需 {k} 票",
-   "f": [
-    "src/apps/embassy/council.jsx"
-   ]
-  },
-  "2djuqp0ub7c": {
-   "s": "{n} 位协调者 · 新提议需 {k} 票",
-   "prev": [
-    "0s6lnrfoj69"
-   ],
-   "f": [
-    "src/apps/embassy/council.jsx"
-   ]
-  },
-  "2ae5e35v2rs": {
-   "s": "{who} 任命 · {date}起",
-   "f": [
-    "src/apps/embassy/council.jsx",
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "1m3puzdrzd3": {
-   "s": "{who} 提议 · {date}",
-   "f": [
-    "src/apps/embassy/council.jsx",
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "1he9ol295tn": {
-   "s": "一位协调者即可",
-   "f": [
-    "src/apps/embassy/council.jsx",
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "1ywviw3i2dp": {
-   "s": "余额 {amount}",
-   "note": "API 密钥所在账户的余额，带币种",
-   "f": [
-    "src/apps/embassy/council.jsx"
-   ]
-  },
-  "27ofbu2zg5p": {
-   "s": "入城方式",
-   "f": [
-    "src/apps/embassy/council.jsx",
-    "src/apps/embassy/index.js",
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "25i1vj03lnm": {
-   "s": "全城可见",
-   "f": [
-    "src/apps/embassy/council.jsx"
-   ]
-  },
-  "0gqxr9yxpgh": {
-   "s": "最近的任免",
-   "f": [
-    "src/apps/embassy/council.jsx"
-   ]
-  },
-  "0l6w51hsknh": {
-   "s": "剩 {days} 天",
-   "f": [
-    "src/apps/embassy/council.jsx"
-   ]
-  },
   "1gnej0ns7tb": {
    "s": "协调者",
    "f": [
@@ -3382,229 +2912,8 @@
     "src/apps/embassy/work.jsx"
    ]
   },
-  "278cjxvbvff": {
-   "s": "卸任 · 表决中",
-   "f": [
-    "src/apps/embassy/council.jsx",
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "0xuau8dp8wo": {
-   "s": "地址与公开",
-   "f": [
-    "src/apps/embassy/council.jsx"
-   ]
-  },
-  "1w4aeerrklt": {
-   "s": "城规",
-   "f": [
-    "src/apps/embassy/council.jsx",
-    "src/apps/embassy/view.jsx"
-   ]
-  },
-  "12wnh96h4a2": {
-   "s": "已同意",
-   "f": [
-    "src/apps/embassy/council.jsx"
-   ]
-  },
-  "1orfwo7au8r": {
-   "s": "待你表态",
-   "f": [
-    "src/apps/embassy/council.jsx",
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "0nxkp7i8nl0": {
-   "s": "提出异议…",
-   "f": [
-    "src/apps/embassy/council.jsx"
-   ]
-  },
-  "0jyzxghbe0n": {
-   "s": "提名协调者",
-   "f": [
-    "src/apps/embassy/council.jsx",
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "0f0v17ydvs8": {
-   "s": "撤回",
-   "f": [
-    "src/apps/embassy/council.jsx"
-   ]
-  },
-  "21kos0gomoq": {
-   "s": "暂无进行中的议案",
-   "f": [
-    "src/apps/embassy/council.jsx"
-   ]
-  },
-  "24x30i1lco2": {
-   "s": "未表态",
-   "f": [
-    "src/apps/embassy/council.jsx"
-   ]
-  },
-  "1cdxecrcd0v": {
-   "s": "未表态：{who}",
-   "f": [
-    "src/apps/embassy/council.jsx",
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "1mhkvmzd2wo": {
-   "s": "本人",
-   "f": [
-    "src/apps/embassy/council.jsx"
-   ]
-  },
-  "13dpfabsec6": {
-   "s": "检测于 {time}",
-   "note": "time 是月、日、时、分",
-   "f": [
-    "src/apps/embassy/council.jsx"
-   ]
-  },
-  "19anvy293vm": {
-   "s": "经其入城",
-   "f": [
-    "src/apps/embassy/council.jsx",
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "0ro0jok3iwh": {
-   "s": "{date} 申请",
-   "f": [
-    "src/apps/embassy/index.js",
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "15u84wdnbhb": {
-   "s": "{n} 天",
-   "f": [
-    "src/apps/embassy/index.js",
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "0ra1a9jnh8n": {
-   "s": "{name} 密钥",
-   "prev": [
-    "1xnd4tvwss7"
-   ],
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "21tk2bk1jnn": {
-   "s": "{name} 已入城",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "0iqlqmurqm2": {
-   "s": "{who} 准入",
-   "f": [
-    "src/apps/embassy/index.js",
-    "src/apps/embassy/parts.jsx"
-   ]
-  },
-  "0expocowxb3": {
-   "s": "1 年",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "0nd1bp1cd2d": {
-   "s": "不是申请码",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "1yatoyv75du": {
-   "s": "为指定的一人签发",
-   "prev": [
-    "11nb8iiqe23"
-   ],
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
   "0xloqerr5le": {
    "s": "介绍",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "1u1h6s4ru6b": {
-   "s": "任命 {name} 为策展人？",
-   "prev": [
-    "1vgrfpa516m"
-   ],
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "1fnu9bpa4aj": {
-   "s": "任命 {name} 为邀请人？",
-   "prev": [
-    "1vgrfpa516m"
-   ],
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "1j0vejkio57": {
-   "s": "任命 {who} 为协调者",
-   "prev": [
-    "28kub73d3pz"
-   ],
-   "f": [
-    "src/apps/embassy/index.js",
-    "src/apps/embassy/parts.jsx"
-   ]
-  },
-  "19voqpbwv4o": {
-   "s": "任命策展人",
-   "f": [
-    "src/apps/embassy/index.js",
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "0scoipo7ctf": {
-   "s": "任命邀请人",
-   "f": [
-    "src/apps/embassy/index.js",
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "19vves1ngc5": {
-   "s": "保存",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "0sa8jrjepv7": {
-   "s": "入城 {n} 天",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "0cf0jqj6uh5": {
-   "s": "公开本城？",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "0io19sf1qj5": {
-   "s": "分享",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "1s300olasnu": {
-   "s": "协调者可准入、任免，修改城的根基和 API 密钥",
-   "key": true,
    "f": [
     "src/apps/embassy/index.js"
    ]
@@ -3615,337 +2924,10 @@
     "src/apps/embassy/index.js"
    ]
   },
-  "0gkjucjykxt": {
-   "s": "卸任协调者？",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "18vml7gnk3d": {
-   "s": "卸任后需其他协调者重新任命",
-   "key": true,
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "1otnm63p96a": {
-   "s": "原身份将移出本城，此后签署的内容不再计入",
-   "key": true,
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "27m9t0kqdub": {
-   "s": "发送至本城 · 公开",
-   "key": true,
-   "prev": [
-    "0vrfmuy2xdo"
-   ],
-   "f": [
-    "src/apps/embassy/index.js",
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "1khf7fynx7b": {
-   "s": "发送至本城 · 公开 · 一位协调者即可",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "1xxoeb8h59w": {
-   "s": "发送至本城 · 公开 · 不计票",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "02jgyktzxxd": {
-   "s": "发送至本城，申请人可见",
-   "key": true,
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
   "053cv2wa6a3": {
    "s": "取消",
    "f": [
     "src/apps/embassy/index.js"
-   ]
-  },
-  "2eee4nvb5xu": {
-   "s": "取消公开本城？",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "2f5nu5y7t9v": {
-   "s": "受邀人姓名",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "1uhoqd6gopl": {
-   "s": "只能开设邀请链接 · 一位协调者即可",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "1q1olfspw19": {
-   "s": "可审核本城活动，管理城的日历和常用地点",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "1jmekr6cnh9": {
-   "s": "可开设邀请链接，撤回自己开的",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "0w1se9upl9m": {
-   "s": "同意「{title}」？",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "1k0721wfvf5": {
-   "s": "名称",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "0pntkwmbc6d": {
-   "s": "在本城下架「{name}」",
-   "f": [
-    "src/apps/embassy/index.js",
-    "src/apps/embassy/parts.jsx"
-   ]
-  },
-  "1fynq2d1k3u": {
-   "s": "在本城恢复上架「{name}」",
-   "f": [
-    "src/apps/embassy/index.js",
-    "src/apps/embassy/parts.jsx"
-   ]
-  },
-  "2d78b7v91wz": {
-   "s": "城的名称",
-   "prev": [
-    "28whq7nkzhn"
-   ],
-   "f": [
-    "src/apps/embassy/index.js",
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "0ixd269aye9": {
-   "s": "城的名称不能为空",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "05bm0xtxdf8": {
-   "s": "城的标志",
-   "f": [
-    "src/apps/embassy/index.js",
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "06ob4i83lrv": {
-   "s": "城的简介",
-   "f": [
-    "src/apps/embassy/index.js",
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "0y0gqry985t": {
-   "s": "复制失败",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "06uwyt1q1p2": {
-   "s": "复制链接",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "0vuia4781s6": {
-   "s": "密钥将提交至 {host}，仅供本城居民使用",
-   "key": true,
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "0csebe16fo0": {
-   "s": "密钥格式与 {name} 不符",
-   "prev": [
-    "1xnd4tvwss7"
-   ],
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "0oj2jw1lu3w": {
-   "s": "对「{title}」提出异议？",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "28k2ht1fte1": {
-   "s": "将 {old} 的身份更换为 {new}？",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "0a3okt8gika": {
-   "s": "已复制",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "190sks1qzso": {
-   "s": "已撤回",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "0547pg3zjy7": {
-   "s": "已有 {have} / {need} 票",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "26dwchodqsg": {
-   "s": "已有同一提议，签名算作同意",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "093ricukagu": {
-   "s": "建城",
-   "f": [
-    "src/apps/embassy/index.js",
-    "src/apps/embassy/view.jsx"
-   ]
-  },
-  "0tmrz1b7qtf": {
-   "s": "待领签证",
-   "f": [
-    "src/apps/embassy/index.js",
-    "src/apps/embassy/parts.jsx",
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "022kwvx9o2u": {
-   "s": "扫描申请码",
-   "prev": [
-    "2cdhv9r32u0"
-   ],
-   "f": [
-    "src/apps/embassy/index.js",
-    "src/apps/embassy/parts.jsx"
-   ]
-  },
-  "1h54762n742": {
-   "s": "拒绝 {name} 的申请",
-   "prev": [
-    "1xnd4tvwss7"
-   ],
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "06nw8n8gqky": {
-   "s": "提出异议",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "0kgcq4ljtmi": {
-   "s": "提名 {name} 为协调者？",
-   "prev": [
-    "1vgrfpa516m"
-   ],
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "0b0gu6084ek": {
-   "s": "提议 {name} 卸任？",
-   "prev": [
-    "0vo1ereipze"
-   ],
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "17jhvw10ak1": {
-   "s": "提议卸任",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "1pb6vcwjf7b": {
-   "s": "搜索名字或账号",
-   "f": [
-    "src/apps/embassy/index.js",
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "1m0gfbd2jq4": {
-   "s": "改为任命邀请人",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "1b29fdqwsy5": {
-   "s": "无法连接",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "2b5kri837ni": {
-   "s": "暂无入城申请",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "1soocpgxnv2": {
-   "s": "有效期",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "0imqxn3uf81": {
-   "s": "未找到",
-   "f": [
-    "src/apps/embassy/index.js",
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "0n7h5uh0n4i": {
-   "s": "理由",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "0jx9ee7g1q2": {
-   "s": "理由（必填）",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "0pvyvzmfekz": {
-   "s": "理由（选填）",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "2e1qyjknp2d": {
-   "s": "申请时间",
-   "f": [
-    "src/apps/embassy/index.js",
-    "src/apps/embassy/work.jsx"
    ]
   },
   "0t0ch9fazg7": {
@@ -3956,86 +2938,10 @@
     "src/apps/embassy/work.jsx"
    ]
   },
-  "0y7akd09pq7": {
-   "s": "签发待领签证",
-   "prev": [
-    "15wng6txbl1"
-   ],
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "0chn1yrtcwa": {
-   "s": "签名后立即生效",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "16hd17nx6tk": {
-   "s": "粘贴密钥",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "0ypdtgj6k0e": {
-   "s": "粘贴新密钥",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "03be427qf87": {
-   "s": "经 {who} 的邀请链接",
-   "prev": [
-    "2akqjwmplyv"
-   ],
-   "f": [
-    "src/apps/embassy/index.js",
-    "src/apps/embassy/parts.jsx"
-   ]
-  },
   "04efod1bfom": {
    "s": "结束时间须晚于开始时间",
    "f": [
     "src/apps/embassy/index.js"
-   ]
-  },
-  "0vo1ereipze": {
-   "s": "让 {name} 卸任？",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "11w8iimc3cu": {
-   "s": "请先填写受邀人姓名",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "0d7q1yksmw7": {
-   "s": "请先填写理由",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "1f1r4ei9dp5": {
-   "s": "请先粘贴密钥",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "0ndsxwa8ou7": {
-   "s": "选择图片",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "0enxryp85rr": {
-   "s": "邀请",
-   "f": [
-    "src/apps/embassy/index.js",
-    "src/apps/embassy/inviter.jsx",
-    "src/apps/embassy/parts.jsx",
-    "src/apps/embassy/view.jsx"
    ]
   },
   "10wnxmyzw2c": {
@@ -4045,74 +2951,6 @@
     "src/apps/embassy/inviter.jsx",
     "src/apps/embassy/parts.jsx",
     "src/apps/embassy/work.jsx"
-   ]
-  },
-  "0f1iyaotey8": {
-   "s": "邀请链接",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "03wmhuenoiv": {
-   "s": "链接未保存在本机",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "26hqpqho4j5": {
-   "s": "需 {k} / {n} 位协调者同意 · {days} 天内有效",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "0mhsvd5eca0": {
-   "s": "你开的链接",
-   "f": [
-    "src/apps/embassy/inviter.jsx"
-   ]
-  },
-  "04shhz4x8bb": {
-   "s": "新建邀请链接",
-   "f": [
-    "src/apps/embassy/inviter.jsx"
-   ]
-  },
-  "1mdyilsyaf9": {
-   "s": "暂无有效的邀请链接",
-   "f": [
-    "src/apps/embassy/inviter.jsx",
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "26wfhh0b70a": {
-   "s": "暂无经你入城的居民",
-   "f": [
-    "src/apps/embassy/inviter.jsx"
-   ]
-  },
-  "0ait2rkpjw4": {
-   "s": "有效链接",
-   "f": [
-    "src/apps/embassy/inviter.jsx",
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "17vpbek8weh": {
-   "s": "经你入城",
-   "f": [
-    "src/apps/embassy/inviter.jsx"
-   ]
-  },
-  "233jbty62qr": {
-   "s": "连同他们再请来的 {n} 位",
-   "f": [
-    "src/apps/embassy/inviter.jsx"
-   ]
-  },
-  "0xsa5kltyoo": {
-   "s": "邀请人 · {date}起",
-   "f": [
-    "src/apps/embassy/inviter.jsx"
    ]
   },
   "0yuy5xwcpw5": {
@@ -4132,21 +2970,6 @@
     "src/apps/embassy/manifest.js"
    ]
   },
-  "03f8e39odnu": {
-   "s": "任命 {who} 为策展人",
-   "prev": [
-    "18rgpollutr"
-   ],
-   "f": [
-    "src/apps/embassy/parts.jsx"
-   ]
-  },
-  "1sv1u6zsuz8": {
-   "s": "任命 {who} 为邀请人",
-   "f": [
-    "src/apps/embassy/parts.jsx"
-   ]
-  },
   "1r90cq4nb3q": {
    "s": "全部",
    "f": [
@@ -4154,151 +2977,10 @@
     "src/apps/embassy/work.jsx"
    ]
   },
-  "0r4vpmn1r98": {
-   "s": "公开本城",
-   "f": [
-    "src/apps/embassy/parts.jsx"
-   ]
-  },
-  "0bzky9g0rrp": {
-   "s": "准入 {who}",
-   "prev": [
-    "0om58va2ek0"
-   ],
-   "f": [
-    "src/apps/embassy/parts.jsx"
-   ]
-  },
-  "03r9a978c1v": {
-   "s": "取消「{name}」的默认安装",
-   "f": [
-    "src/apps/embassy/parts.jsx"
-   ]
-  },
-  "26j1gohoc7s": {
-   "s": "取消公开本城",
-   "f": [
-    "src/apps/embassy/parts.jsx"
-   ]
-  },
-  "0pl37r0seb7": {
-   "s": "同意任命 {who} 为协调者",
-   "prev": [
-    "1u1lvvsd1c4"
-   ],
-   "f": [
-    "src/apps/embassy/parts.jsx"
-   ]
-  },
-  "1a0rmmy6u6p": {
-   "s": "外观",
-   "f": [
-    "src/apps/embassy/parts.jsx",
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "1mfkw1pmqaz": {
-   "s": "将「{name}」设为本城的默认安装",
-   "f": [
-    "src/apps/embassy/parts.jsx"
-   ]
-  },
-  "0iixzeupav4": {
-   "s": "提议任命 {who} 为协调者",
-   "prev": [
-    "0ktk03e1osm"
-   ],
-   "f": [
-    "src/apps/embassy/parts.jsx"
-   ]
-  },
-  "0tw5ru5utg5": {
-   "s": "撤回邀请链接",
-   "prev": [
-    "1nnte5kbff6"
-   ],
-   "f": [
-    "src/apps/embassy/parts.jsx"
-   ]
-  },
-  "1mleqzxcy1o": {
-   "s": "更换 {what} 密钥",
-   "prev": [
-    "0knp8eq7xnn"
-   ],
-   "f": [
-    "src/apps/embassy/parts.jsx"
-   ]
-  },
-  "151p9n0hv5d": {
-   "s": "更换城的标志",
-   "prev": [
-    "0yuql20nmpp"
-   ],
-   "f": [
-    "src/apps/embassy/parts.jsx"
-   ]
-  },
   "0brwmr1xl3a": {
    "s": "未命名",
    "f": [
     "src/apps/embassy/parts.jsx"
-   ]
-  },
-  "04o27mc6bko": {
-   "s": "申请入城",
-   "f": [
-    "src/apps/embassy/parts.jsx"
-   ]
-  },
-  "2bpwbumsd2y": {
-   "s": "移除城的标志",
-   "prev": [
-    "0yuql20nmpp"
-   ],
-   "f": [
-    "src/apps/embassy/parts.jsx"
-   ]
-  },
-  "1642a1n0hyx": {
-   "s": "经邀请链接入城",
-   "prev": [
-    "0usps79oso8"
-   ],
-   "f": [
-    "src/apps/embassy/parts.jsx"
-   ]
-  },
-  "1gyoubr40t0": {
-   "s": "通过「{title}」",
-   "prev": [
-    "0lmd8d28rce"
-   ],
-   "f": [
-    "src/apps/embassy/parts.jsx"
-   ]
-  },
-  "1ndgiajfvsa": {
-   "s": "仅协调者和邀请人可访问",
-   "prev": [
-    "0xu2j5bzczw"
-   ],
-   "f": [
-    "src/apps/embassy/view.jsx"
-   ]
-  },
-  "2fg99zzisq8": {
-   "s": "今天",
-   "f": [
-    "src/apps/embassy/view.jsx",
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "15n2j4z0vfp": {
-   "s": "城的资料",
-   "f": [
-    "src/apps/embassy/view.jsx",
-    "src/apps/embassy/work.jsx"
    ]
   },
   "1t2mvut6i5e": {
@@ -4320,315 +3002,8 @@
     "src/apps/embassy/view.jsx"
    ]
   },
-  "03dpg468az2": {
-   "s": "{date} · {who} 创建",
-   "prev": [
-    "20vrrulustk"
-   ],
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "1y84ue7n4kd": {
-   "s": "{date} 建城 · {n} 位居民",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "0b1owoau8zo": {
-   "s": "{date}起",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "0u5n9qtvw0n": {
-   "s": "{have}/{need} 票 · 剩 {days} 天",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "05slurqwggo": {
-   "s": "{n} 份入城申请",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "1nied6ctzvj": {
-   "s": "{name} 密钥未配置",
-   "prev": [
-    "2b5nvrt4ffo"
-   ],
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "0y3vivfso0b": {
-   "s": "{use}未启用",
-   "note": "use 是这把钥匙管的几样功能，比如「转写」",
-   "prev": [
-    "1bvsds5j6nw"
-   ],
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "2apweza8ra1": {
-   "s": "{who} 开设",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "1eve6n55mn6": {
-   "s": "与本城方向不符",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "1bxxyrj3ti1": {
-   "s": "你的花园",
-   "prev": [
-    "1m36zynvuzt"
-   ],
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "1v5ugeo1ws5": {
-   "s": "入城时间",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "08an6tg4bv4": {
-   "s": "全部 {n} 位",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "0ewpycfgm3b": {
-   "s": "全部居民",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "0utz9aucaqn": {
-   "s": "全部邀请",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "2dydqllyz5d": {
-   "s": "全部邀请 · 已结束 {n} 个",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "2eeicfmxjla": {
-   "s": "关闭",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "0sav6qlrz3n": {
-   "s": "再显示 {n} 条",
-   "prev": [
-    "0jpu2g8jl5y"
-   ],
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "1dpkbdgtkln": {
-   "s": "最新入城",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "1l7xy45vdp6": {
-   "s": "最早 {date}",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "28m2k1ypamo": {
-   "s": "最近动态",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "0nudkn6jvby": {
-   "s": "准入人",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "0xb80gqdlpv": {
-   "s": "协调者提名 · 表决中",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "06q0e0s67j5": {
-   "s": "协调者的任免在议事",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "0k8kx9ttixm": {
-   "s": "另 {n} 位",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
   "0atoyjl7ray": {
    "s": "名字",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "24idulmawdy": {
-   "s": "名额已满",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "2eklhli5ww0": {
-   "s": "城的日历",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "0rhfd1kutm3": {
-   "s": "审核本城活动",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "0btmri1hxss": {
-   "s": "导出名单",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "2gki3l7e9w7": {
-   "s": "常用地点",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "0f6vckrq2ac": {
-   "s": "开设邀请链接",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "0s5xpnbcrfb": {
-   "s": "按名字",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "228op5x8rql": {
-   "s": "排序",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "05d4vmayz75": {
-   "s": "搜索成员或操作",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "0j0ot83dkg6": {
-   "s": "撤回自己开的",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "1u95fpjymb4": {
-   "s": "昨天",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "16bysc4twjm": {
-   "s": "暂无待办",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "20wpwhfeifl": {
-   "s": "暂无待领取的邀请",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "11z06rbyp0t": {
-   "s": "暂无新居民",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "006pnquq2i7": {
-   "s": "暂无新申请",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "16kmgqu0v5k": {
-   "s": "暂无策展人",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "142bss08mox": {
-   "s": "暂无认识此人的居民",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "1a8ubsk5qzn": {
-   "s": "暂无记录",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "1rx5fuhiclu": {
-   "s": "暂无邀请人",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "0j8620owc2x": {
-   "s": "更多",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "082j62em5n8": {
-   "s": "本周新增 {n} 位",
-   "prev": [
-    "1etpbpkiyse"
-   ],
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "1m204gg6ra4": {
-   "s": "来源",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "24ud4ot9utf": {
-   "s": "查看",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "16p0gyvtgjg": {
-   "s": "查看花园",
    "f": [
     "src/apps/embassy/work.jsx"
    ]
@@ -4639,72 +3014,10 @@
     "src/apps/embassy/work.jsx"
    ]
   },
-  "1xtf3c6u7xs": {
-   "s": "签名已验证",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "1y11q1y03rg": {
-   "s": "签证码",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "0pt1bzglax6": {
-   "s": "经其入城 {n} 位",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "0af57zxmwt6": {
-   "s": "落脚 · 入城 {n} 天内",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
   "00vzq7l8wd4": {
    "s": "记录",
    "f": [
     "src/apps/embassy/work.jsx"
-   ]
-  },
-  "1q2gjeko73w": {
-   "s": "账号",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "1ss3k4ijc9g": {
-   "s": "资料不足",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "1vef43lizac": {
-   "s": "近 30 天审核",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "1hez4as0mux": {
-   "s": "配置",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "1ej73ov2trz": {
-   "s": "更换",
-   "ctx": "Button: swap in a different key",
-   "f": [
-    "src/apps/embassy/council.jsx"
-   ]
-  },
-  "15iew435q9b": {
-   "s": "更换",
-   "ctx": "Button: confirm replacing the old identity with the new one",
-   "f": [
-    "src/apps/embassy/index.js"
    ]
   },
   "22leqts4o57": {
@@ -4729,92 +3042,9 @@
     "src/apps/embassy/parts.jsx"
    ]
   },
-  "14fx7615wt7": {
-   "s": "长期",
-   "ctx": "How long a pending visa lasts: valid until someone claims it or it is withdrawn",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "0epvw6r7vzy": {
-   "s": "待领取",
-   "ctx": "Joining pipeline stage: pending visas and usable invite links that have not been claimed",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "1lsryvxmz3t": {
-   "s": "入城",
-   "ctx": "Console section: applications, pending visas, invitation links",
-   "f": [
-    "src/apps/embassy/view.jsx",
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "1j69f91stp6": {
-   "s": "入城",
-   "ctx": "City log category: applications and admission",
-   "f": [
-    "src/apps/embassy/parts.jsx"
-   ]
-  },
-  "1nktemwq9sf": {
-   "s": "入城",
-   "ctx": "Fact item: when the person joined the city and how many days ago",
-   "f": [
-    "src/apps/embassy/council.jsx",
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "0golacmbaiu": {
-   "s": "本人",
-   "ctx": "City rule marker: decided by the person themselves",
-   "f": [
-    "src/apps/embassy/council.jsx"
-   ]
-  },
   "16ksdebywv5": {
    "s": "活动",
    "ctx": "City log category: curators, and approving or returning events",
-   "f": [
-    "src/apps/embassy/parts.jsx"
-   ]
-  },
-  "1qvkquzlqgv": {
-   "s": "保存",
-   "ctx": "Button: store the key on the server",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "0n8ql04xvw9": {
-   "s": "无",
-   "ctx": "One fact entry: holds no role",
-   "f": [
-    "src/apps/embassy/council.jsx",
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "1hfzzqfleew": {
-   "s": "已配置",
-   "ctx": "Key status",
-   "f": [
-    "src/apps/embassy/council.jsx"
-   ]
-  },
-  "17mx8dc17b1": {
-   "s": "未配置",
-   "ctx": "Key status",
-   "f": [
-    "src/apps/embassy/council.jsx"
-   ]
-  },
-  "1gezyyybue8": {
-   "s": "卸任协调者",
-   "ctx": "City log: the signer stepped down as coordinator themselves (name shown first)",
-   "prev": [
-    "2dwl18kx8qd"
-   ],
    "f": [
     "src/apps/embassy/parts.jsx"
    ]
@@ -4826,434 +3056,9 @@
     "src/apps/embassy/work.jsx"
    ]
   },
-  "089xd1iuclf": {
-   "s": "你",
-   "ctx": "Person on a motion who has not yet voted: the coordinator viewing the page",
-   "f": [
-    "src/apps/embassy/council.jsx",
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "1fts2rgu4uy": {
-   "s": "移除",
-   "ctx": "Button: remove the key from the server",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "06vun0yo04e": {
-   "s": "公开",
-   "ctx": "Button: list this city publicly",
-   "f": [
-    "src/apps/embassy/council.jsx",
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "0gxcbrupdyv": {
-   "s": "撤回",
-   "ctx": "Button: withdraw this invitation",
-   "f": [
-    "src/apps/embassy/inviter.jsx",
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "0t7d0a22g64": {
-   "s": "检测中",
-   "ctx": "Button: the server is checking this API key",
-   "f": [
-    "src/apps/embassy/council.jsx"
-   ]
-  },
-  "1zyb58dilp2": {
-   "s": "检测",
-   "ctx": "Button: have the server check right now whether this API key works and what balance remains",
-   "f": [
-    "src/apps/embassy/council.jsx"
-   ]
-  },
-  "2ei49eczzel": {
-   "s": "配置",
-   "ctx": "Button: set up a key",
-   "f": [
-    "src/apps/embassy/council.jsx"
-   ]
-  },
-  "1oz2glxkvkh": {
-   "s": "议案",
-   "ctx": "Deliberation section: appointments and removals still waiting for votes",
-   "f": [
-    "src/apps/embassy/council.jsx",
-    "src/apps/embassy/view.jsx"
-   ]
-  },
-  "09g5jf7uald": {
-   "s": "表决",
-   "ctx": "Motion method: needs half of the coordinators to agree",
-   "f": [
-    "src/apps/embassy/council.jsx"
-   ]
-  },
-  "0ihqyf6tp47": {
-   "s": "同意…",
-   "ctx": "Button: open the confirmation page to agree to this motion",
-   "f": [
-    "src/apps/embassy/council.jsx"
-   ]
-  },
-  "24j3tdtl1lb": {
-   "s": "城志",
-   "ctx": "Console section: signed actions in this city, ordered by time",
-   "f": [
-    "src/apps/embassy/council.jsx",
-    "src/apps/embassy/view.jsx",
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "0ieuox61f8d": {
-   "s": "卸任",
-   "ctx": "Button: have this coordinator step down; your own row takes effect at once, another person's row is a proposal or agreement that needs half of the coordinators",
-   "prev": [
-    "0c574e0g0hf"
-   ],
-   "f": [
-    "src/apps/embassy/council.jsx"
-   ]
-  },
-  "1nv6l8m0ge6": {
-   "s": "卸任",
-   "ctx": "Button: confirm stepping down as coordinator",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "0qzytxpbs86": {
-   "s": "卸任",
-   "ctx": "Button: on a curator or inviter row, step this person down; a single coordinator can decide",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "0jbummus0fq": {
-   "s": "任命",
-   "ctx": "Button: confirm appointing this coordinator",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "0yf5nnqfcfn": {
-   "s": "任命",
-   "ctx": "Button: confirm appointing an inviter or curator",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "22ybyhtsaf4": {
-   "s": "过半同意",
-   "ctx": "City rule marker: needs half of the coordinators to agree",
-   "f": [
-    "src/apps/embassy/council.jsx"
-   ]
-  },
-  "26mm4mlpp4r": {
-   "s": "通用",
-   "ctx": "City rule marker: applies to everyone",
-   "f": [
-    "src/apps/embassy/council.jsx"
-   ]
-  },
-  "0bmt7ud7idx": {
-   "s": "第 {n} 条",
-   "ctx": "City rule number",
-   "f": [
-    "src/apps/embassy/council.jsx"
-   ]
-  },
-  "1vo8lo78gwj": {
-   "s": "授权",
-   "ctx": "Console section: appointing and stepping down inviters and curators",
-   "f": [
-    "src/apps/embassy/view.jsx",
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "0623a4iyvja": {
-   "s": "申请",
-   "ctx": "How a resident joined: admitted after applying",
-   "f": [
-    "src/apps/embassy/parts.jsx"
-   ]
-  },
-  "0kbg18kkomq": {
-   "s": "申请",
-   "ctx": "Source of joining: applied on their own",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "104kr186vmb": {
-   "s": "{who} 卸任协调者",
-   "ctx": "Motion title: have this coordinator step down",
-   "f": [
-    "src/apps/embassy/index.js",
-    "src/apps/embassy/parts.jsx"
-   ]
-  },
-  "1yfx6am3fsh": {
-   "s": "公开本城",
-   "ctx": "City setting: listed at the server's front door so anyone can visit and apply",
-   "f": [
-    "src/apps/embassy/council.jsx"
-   ]
-  },
-  "1a3rhwl3e92": {
-   "s": "同意 {who} 卸任",
-   "ctx": "City log: the signer agreed that this coordinator step down",
-   "f": [
-    "src/apps/embassy/parts.jsx"
-   ]
-  },
-  "1day42lp8fo": {
-   "s": "提议 {who} 卸任",
-   "ctx": "City log: the signer proposed that this coordinator step down, still awaiting votes",
-   "f": [
-    "src/apps/embassy/parts.jsx"
-   ]
-  },
-  "26gp94jpcux": {
-   "s": "提议 {who} 卸任 · 已生效",
-   "ctx": "City log: the signer proposed that this coordinator step down, enough votes, now stepped down",
-   "f": [
-    "src/apps/embassy/parts.jsx"
-   ]
-  },
-  "0yxxbznz0q4": {
-   "s": "让 {who} 卸任策展人",
-   "ctx": "City log: the signing coordinator removed this person as curator",
-   "f": [
-    "src/apps/embassy/parts.jsx"
-   ]
-  },
-  "0aszxsfz3le": {
-   "s": "让 {who} 卸任邀请人",
-   "ctx": "City log: the signing coordinator removed this person as inviter",
-   "f": [
-    "src/apps/embassy/parts.jsx"
-   ]
-  },
-  "0ksdvo141yw": {
-   "s": "观点归纳、机翻补全、回声的判定",
-   "ctx": "City key: what the DeepSeek key does for this city (posters, minutes; Echo judging whether a post is about this event)",
-   "prev": [
-    "0ogfo929iwp",
-    "0q8cy9wwxwk",
-    "0zrrbjt07gg"
-   ],
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "0mu75w94tjk": {
-   "s": "转写",
-   "ctx": "City key: what the Soniox key does for this city, turning speech into text while recording",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "09i4fs7hm9s": {
-   "s": "纪念章绘制、回声的网页搜索",
-   "ctx": "City key: what the OpenRouter key does for this city, drawing event badges; Echo uses it to search the web",
-   "prev": [
-    "2fp40yy44ns"
-   ],
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "1187wt9ythl": {
-   "s": "邀请链接",
-   "ctx": "Title: list of invite links sent out",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "2acshmvrubb": {
-   "s": "建城",
-   "ctx": "Lineage: this person founded the city",
-   "f": [
-    "src/apps/embassy/council.jsx",
-    "src/apps/embassy/index.js",
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "0cpu8fjq4l1": {
-   "s": "现任",
-   "ctx": "Fact item: the roles this person currently holds",
-   "f": [
-    "src/apps/embassy/council.jsx",
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "0j2c2judztb": {
-   "s": "经其入城",
-   "ctx": "Authorization page count: people who joined through this inviter's invitations",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "0k4inz3r088": {
-   "s": "签发",
-   "ctx": "Button: complete this pending visa",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "2do2l0vsj7q": {
-   "s": "取消公开",
-   "ctx": "Button: stop listing this city publicly",
-   "f": [
-    "src/apps/embassy/council.jsx",
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "0ihrctmjr26": {
-   "s": "移除标志",
-   "ctx": "Button: remove the city's logo and go back to the default seal",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "2dvjll3yowy": {
-   "s": "选择原身份",
-   "ctx": "Change identity: pick the applicant's previous identity from the residents",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "097forwav49": {
-   "s": "提名",
-   "ctx": "Button: propose appointing this coordinator, pending other coordinators' agreement",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "1inuy1nqw09": {
-   "s": "同意",
-   "ctx": "Button: cast a vote for this appointment or removal proposal",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "1ep0oc15651": {
-   "s": "选择新身份",
-   "ctx": "Change identity, step one: pick a waiting join application whose applicant becomes this person's new identity",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "1upe1dybu17": {
-   "s": "新身份",
-   "ctx": "Change identity confirmation page: the identity being switched to",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "1nfglp4kit8": {
-   "s": "拒绝",
-   "ctx": "Button: do not let this person in",
-   "f": [
-    "src/apps/embassy/index.js",
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "1rtd803ymgr": {
-   "s": "已公开",
-   "ctx": "Front door status: listed publicly",
-   "f": [
-    "src/apps/embassy/council.jsx"
-   ]
-  },
-  "05r0fcdpniu": {
-   "s": "未公开",
-   "ctx": "Front door status: not listed publicly",
-   "f": [
-    "src/apps/embassy/council.jsx"
-   ]
-  },
-  "0z7ifjo3td6": {
-   "s": "落脚",
-   "ctx": "Joining pipeline stage: new residents within 30 days of joining",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "06k84s1w44t": {
-   "s": "落脚",
-   "ctx": "Resident filter: joined within the last 30 days",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
   "2c0xmgjqv9i": {
    "s": "{i} / {n}",
    "ctx": "Case-by-case review: which request of how many",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "13ai1087m3o": {
-   "s": "依据",
-   "ctx": "Case-by-case review, right column: the items to look at when deciding on admission",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "1wmjhg5wha2": {
-   "s": "准入",
-   "ctx": "Button: admit this person",
-   "f": [
-    "src/apps/embassy/index.js",
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "1guu73r1x3i": {
-   "s": "更换身份",
-   "ctx": "Button: the applicant is a resident of this city who lost their old identity; move them to this new identity",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "1fafkkuicqb": {
-   "s": "更换身份",
-   "ctx": "Button: this person lost their identity; replace it with a newly created one",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "1z7qa5s7lsu": {
-   "s": "跳过",
-   "ctx": "Button: set this request aside and look at the next one",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "1z7k7gpcqut": {
-   "s": "谱系",
-   "ctx": "Resident details: who brought this person in and whom they brought in",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "07nwpgu2yqg": {
-   "s": "议事",
-   "ctx": "One of two halves of the Embassy: matters that need several coordinators' approval",
-   "f": [
-    "src/apps/embassy/view.jsx",
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "16b24r3zb8x": {
-   "s": "表态",
-   "ctx": "Button: go to the proposal page to agree or object",
    "f": [
     "src/apps/embassy/work.jsx"
    ]
@@ -5276,6 +3081,1909 @@
    "s": "Signature",
    "f": [
     "src/apps/embassy/work.jsx"
+   ]
+  },
+  "1s3bgxbwlkh": {
+   "s": "All",
+   "f": [
+    "src/apps/embassy/parts.jsx",
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "11vmn9i2k08": {
+   "s": "Balance: {amount}",
+   "note": "API 密钥所在账户的余额，带币种",
+   "f": [
+    "src/apps/embassy/council.jsx"
+   ]
+  },
+  "2e02b1f2gh1": {
+   "s": "Checked {time}",
+   "note": "time 是月、日、时、分",
+   "f": [
+    "src/apps/embassy/council.jsx"
+   ]
+  },
+  "0b20zq20vzs": {
+   "s": "Not set up",
+   "ctx": "Key status",
+   "f": [
+    "src/apps/embassy/council.jsx"
+   ]
+  },
+  "0t4den9u883": {
+   "s": "Set up",
+   "ctx": "Key status",
+   "f": [
+    "src/apps/embassy/council.jsx"
+   ]
+  },
+  "1pz7kq1bk16": {
+   "s": "Checking…",
+   "ctx": "Button: the server is checking this API key",
+   "f": [
+    "src/apps/embassy/council.jsx"
+   ]
+  },
+  "1zxmad84cii": {
+   "s": "Check",
+   "ctx": "Button: have the server check right now whether this API key works and what balance remains",
+   "f": [
+    "src/apps/embassy/council.jsx"
+   ]
+  },
+  "0rhlp7dty38": {
+   "s": "Replace",
+   "ctx": "Button: swap in a different key",
+   "f": [
+    "src/apps/embassy/council.jsx"
+   ]
+  },
+  "0zq3efagxz8": {
+   "s": "Set Up",
+   "ctx": "Button: set up a key",
+   "f": [
+    "src/apps/embassy/council.jsx"
+   ]
+  },
+  "1usenecdft3": {
+   "s": "One coordinator decides",
+   "f": [
+    "src/apps/embassy/council.jsx",
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "0tsvhpf1upe": {
+   "s": "Paste the key first.",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "04sraml67hm": {
+   "s": "This doesn’t look like a {name} key.",
+   "prev": [
+    "1xnd4tvwss7"
+   ],
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "1z57eyi5dfo": {
+   "s": "Close",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "1t08r148g4p": {
+   "s": "Paste key",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "1nqwhlp46lj": {
+   "s": "Save",
+   "ctx": "Button: store the key on the server",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "00h2ulx4hia": {
+   "s": "Remove",
+   "ctx": "Button: remove the key from the server",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "1bm5zscauco": {
+   "s": "Cancel",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "07dzb7ciccp": {
+   "s": "Motions",
+   "ctx": "Deliberation section: appointments and removals still waiting for votes",
+   "f": [
+    "src/apps/embassy/council.jsx",
+    "src/apps/embassy/view.jsx"
+   ]
+  },
+  "1n83y32md3e": {
+   "s": "{n} coordinators · new motions need {k} votes",
+   "prev": [
+    "0s6lnrfoj69"
+   ],
+   "f": [
+    "src/apps/embassy/council.jsx"
+   ]
+  },
+  "1aapfxu58lp": {
+   "s": "Nominate a Coordinator",
+   "f": [
+    "src/apps/embassy/council.jsx",
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "0ybs56sdu56": {
+   "s": "Vote",
+   "ctx": "Motion method: needs half of the coordinators to agree",
+   "f": [
+    "src/apps/embassy/council.jsx"
+   ]
+  },
+  "0x7j4e98ead": {
+   "s": "Needs your vote",
+   "f": [
+    "src/apps/embassy/council.jsx",
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "1h1v0n686k2": {
+   "s": "{days} days left",
+   "f": [
+    "src/apps/embassy/council.jsx"
+   ]
+  },
+  "26owxb1nkf2": {
+   "s": "Proposed by {who} · {date}",
+   "f": [
+    "src/apps/embassy/council.jsx",
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "1a4ijffqhjs": {
+   "s": "You",
+   "ctx": "Person on a motion who has not yet voted: the coordinator viewing the page",
+   "f": [
+    "src/apps/embassy/council.jsx",
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "2ds5cs98lx3": {
+   "s": "Agreed",
+   "f": [
+    "src/apps/embassy/council.jsx"
+   ]
+  },
+  "1thlnu6zw1l": {
+   "s": "Not voted yet",
+   "f": [
+    "src/apps/embassy/council.jsx"
+   ]
+  },
+  "2d2c4t9gdnf": {
+   "s": "{have} of {need} votes",
+   "f": [
+    "src/apps/embassy/council.jsx"
+   ]
+  },
+  "042y44vtg8d": {
+   "s": "Not voted yet: {who}",
+   "f": [
+    "src/apps/embassy/council.jsx",
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "1vjaiyx3w23": {
+   "s": "Object…",
+   "f": [
+    "src/apps/embassy/council.jsx"
+   ]
+  },
+  "0n1ktvftxpe": {
+   "s": "Agree…",
+   "ctx": "Button: open the confirmation page to agree to this motion",
+   "f": [
+    "src/apps/embassy/council.jsx"
+   ]
+  },
+  "20bkgy6ju49": {
+   "s": "No open motions",
+   "f": [
+    "src/apps/embassy/council.jsx"
+   ]
+  },
+  "29h0drh57td": {
+   "s": "Recent Appointments and Removals",
+   "f": [
+    "src/apps/embassy/council.jsx"
+   ]
+  },
+  "0uj2cm3iudl": {
+   "s": "City Log",
+   "ctx": "Console section: signed actions in this city, ordered by time",
+   "f": [
+    "src/apps/embassy/council.jsx",
+    "src/apps/embassy/view.jsx",
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "00gds9hspei": {
+   "s": "Coordinator",
+   "f": [
+    "src/apps/embassy/council.jsx",
+    "src/apps/embassy/index.js",
+    "src/apps/embassy/parts.jsx",
+    "src/apps/embassy/view.jsx",
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "0dk2uk4lnyy": {
+   "s": "{n} · {k} votes to appoint or remove",
+   "f": [
+    "src/apps/embassy/council.jsx"
+   ]
+  },
+  "2e3flmlh6fe": {
+   "s": "You",
+   "f": [
+    "src/apps/embassy/council.jsx"
+   ]
+  },
+  "1hodevgk6f4": {
+   "s": "Appointed by {who} · since {date}",
+   "f": [
+    "src/apps/embassy/council.jsx",
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "0f4x1v0podq": {
+   "s": "Stepping down · vote open",
+   "f": [
+    "src/apps/embassy/council.jsx",
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "19wb3zspv4t": {
+   "s": "Step Down",
+   "ctx": "Button: have this coordinator step down; your own row takes effect at once, another person's row is a proposal or agreement that needs half of the coordinators",
+   "prev": [
+    "0c574e0g0hf"
+   ],
+   "f": [
+    "src/apps/embassy/council.jsx"
+   ]
+  },
+  "0tjh20qhvqn": {
+   "s": "Charter",
+   "f": [
+    "src/apps/embassy/council.jsx",
+    "src/apps/embassy/view.jsx"
+   ]
+  },
+  "1oz59bxrefv": {
+   "s": "Half must agree",
+   "ctx": "City rule marker: needs half of the coordinators to agree",
+   "f": [
+    "src/apps/embassy/council.jsx"
+   ]
+  },
+  "1k1n3dwa5z1": {
+   "s": "Self",
+   "ctx": "City rule marker: decided by the person themselves",
+   "f": [
+    "src/apps/embassy/council.jsx"
+   ]
+  },
+  "2bg6xiwhe36": {
+   "s": "General",
+   "ctx": "City rule marker: applies to everyone",
+   "f": [
+    "src/apps/embassy/council.jsx"
+   ]
+  },
+  "020qyyur3ag": {
+   "s": "Visible to the whole city",
+   "f": [
+    "src/apps/embassy/council.jsx"
+   ]
+  },
+  "21lg0iytkjh": {
+   "s": "{city} · Charter",
+   "f": [
+    "src/apps/embassy/council.jsx"
+   ]
+  },
+  "1btc572dlc8": {
+   "s": "Article {n}",
+   "ctx": "City rule number",
+   "f": [
+    "src/apps/embassy/council.jsx"
+   ]
+  },
+  "0wlf9jzz3u3": {
+   "s": "Link",
+   "ctx": "Button: view this invitation's link again",
+   "f": [
+    "src/apps/embassy/inviter.jsx",
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "1kz2w98w9il": {
+   "s": "Revoke",
+   "ctx": "Button: withdraw this invitation",
+   "f": [
+    "src/apps/embassy/inviter.jsx",
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "2cm4el4t8ot": {
+   "s": "Invite",
+   "f": [
+    "src/apps/embassy/index.js",
+    "src/apps/embassy/inviter.jsx",
+    "src/apps/embassy/parts.jsx",
+    "src/apps/embassy/view.jsx"
+   ]
+  },
+  "0vlmpf6gm4m": {
+   "s": "Inviter · since {date}",
+   "f": [
+    "src/apps/embassy/inviter.jsx"
+   ]
+  },
+  "0n6jl2nzn0z": {
+   "s": "Inviter",
+   "f": [
+    "src/apps/embassy/index.js",
+    "src/apps/embassy/inviter.jsx",
+    "src/apps/embassy/parts.jsx",
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "1uhflmkzrub": {
+   "s": "New Invite Link",
+   "f": [
+    "src/apps/embassy/inviter.jsx"
+   ]
+  },
+  "1pa95tojv4p": {
+   "s": "Joined Through You",
+   "f": [
+    "src/apps/embassy/inviter.jsx"
+   ]
+  },
+  "1vwk0s3ble5": {
+   "s": "Plus {n} who joined through them",
+   "f": [
+    "src/apps/embassy/inviter.jsx"
+   ]
+  },
+  "0pr15p2rkgi": {
+   "s": "Active Links",
+   "f": [
+    "src/apps/embassy/inviter.jsx",
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "222bd59jmxt": {
+   "s": "Links",
+   "f": [
+    "src/apps/embassy/inviter.jsx"
+   ]
+  },
+  "2888kdjd7c0": {
+   "s": "No active invite links",
+   "f": [
+    "src/apps/embassy/inviter.jsx",
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "03yauxgnr5d": {
+   "s": "{date} · {n} days",
+   "f": [
+    "src/apps/embassy/council.jsx",
+    "src/apps/embassy/index.js",
+    "src/apps/embassy/inviter.jsx"
+   ]
+  },
+  "2g3t8xud3ef": {
+   "s": "Today",
+   "f": [
+    "src/apps/embassy/view.jsx",
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "1cp62vs33my": {
+   "s": "No one has joined through you yet",
+   "f": [
+    "src/apps/embassy/inviter.jsx"
+   ]
+  },
+  "2a8maieugn5": {
+   "s": "Joining",
+   "ctx": "Console section: applications, pending visas, invitation links",
+   "f": [
+    "src/apps/embassy/view.jsx",
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "1w48cdjuz8x": {
+   "s": "Residents",
+   "f": [
+    "src/apps/embassy/view.jsx",
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "2fxvux2xjgs": {
+   "s": "Appointments",
+   "ctx": "Console section: appointing and stepping down inviters and curators",
+   "f": [
+    "src/apps/embassy/view.jsx",
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "1f4ljuyo2fu": {
+   "s": "City Profile",
+   "f": [
+    "src/apps/embassy/view.jsx",
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "0a9n5ktmya1": {
+   "s": "Embassy",
+   "f": [
+    "src/apps/embassy/view.jsx"
+   ]
+  },
+  "02ya9mwuy6n": {
+   "s": "Home",
+   "f": [
+    "src/apps/embassy/view.jsx"
+   ]
+  },
+  "1f7c0jgq7ft": {
+   "s": "All Invitations",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "0gnk6c7mcij": {
+   "s": "Only coordinators and inviters can open this.",
+   "prev": [
+    "0xu2j5bzczw"
+   ],
+   "f": [
+    "src/apps/embassy/view.jsx"
+   ]
+  },
+  "0md40oknao8": {
+   "s": "Scan Application Code",
+   "prev": [
+    "2cdhv9r32u0"
+   ],
+   "f": [
+    "src/apps/embassy/index.js",
+    "src/apps/embassy/parts.jsx"
+   ]
+  },
+  "1bxqxj816g6": {
+   "s": "{n, plural, one {# day} other {# days}}",
+   "f": [
+    "src/apps/embassy/index.js",
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "265q28br1jw": {
+   "s": "Via {who}’s invite link",
+   "prev": [
+    "2akqjwmplyv"
+   ],
+   "f": [
+    "src/apps/embassy/index.js",
+    "src/apps/embassy/parts.jsx"
+   ]
+  },
+  "09dksogcfo4": {
+   "s": "Admitted by {who}",
+   "f": [
+    "src/apps/embassy/index.js",
+    "src/apps/embassy/parts.jsx"
+   ]
+  },
+  "00fn2i447ai": {
+   "s": "Curator",
+   "f": [
+    "src/apps/embassy/index.js",
+    "src/apps/embassy/parts.jsx",
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "1wn5chg7621": {
+   "s": "Link",
+   "ctx": "How a resident joined: through an invitation link",
+   "f": [
+    "src/apps/embassy/parts.jsx"
+   ]
+  },
+  "1tk89flg3yn": {
+   "s": "Applied",
+   "ctx": "How a resident joined: admitted after applying",
+   "f": [
+    "src/apps/embassy/parts.jsx"
+   ]
+  },
+  "26gwtri6m7w": {
+   "s": "appointed {who} coordinator",
+   "prev": [
+    "28kub73d3pz"
+   ],
+   "f": [
+    "src/apps/embassy/index.js",
+    "src/apps/embassy/parts.jsx"
+   ]
+  },
+  "0g8w7ohx0y8": {
+   "s": "{who} steps down as coordinator",
+   "ctx": "Motion title: have this coordinator step down",
+   "f": [
+    "src/apps/embassy/index.js",
+    "src/apps/embassy/parts.jsx"
+   ]
+  },
+  "0cxkv3ccz1n": {
+   "s": "changed the city logo",
+   "prev": [
+    "0yuql20nmpp"
+   ],
+   "f": [
+    "src/apps/embassy/parts.jsx"
+   ]
+  },
+  "150gi3dotyr": {
+   "s": "removed the city logo",
+   "prev": [
+    "0yuql20nmpp"
+   ],
+   "f": [
+    "src/apps/embassy/parts.jsx"
+   ]
+  },
+  "12xnrh8fqte": {
+   "s": "listed this city publicly",
+   "f": [
+    "src/apps/embassy/parts.jsx"
+   ]
+  },
+  "1wecrqk3fnh": {
+   "s": "stopped listing this city publicly",
+   "f": [
+    "src/apps/embassy/parts.jsx"
+   ]
+  },
+  "0sr8vexh5ur": {
+   "s": "replaced the {what} key",
+   "prev": [
+    "0knp8eq7xnn"
+   ],
+   "f": [
+    "src/apps/embassy/parts.jsx"
+   ]
+  },
+  "0c687ne568c": {
+   "s": "revoked an invite link",
+   "prev": [
+    "1nnte5kbff6"
+   ],
+   "f": [
+    "src/apps/embassy/parts.jsx"
+   ]
+  },
+  "0if1nrhj05x": {
+   "s": "joined via an invite link",
+   "prev": [
+    "0usps79oso8"
+   ],
+   "f": [
+    "src/apps/embassy/parts.jsx"
+   ]
+  },
+  "065g2xt4j5c": {
+   "s": "admitted {who}",
+   "prev": [
+    "0om58va2ek0"
+   ],
+   "f": [
+    "src/apps/embassy/parts.jsx"
+   ]
+  },
+  "0k2e6oyf433": {
+   "s": "applied to join",
+   "f": [
+    "src/apps/embassy/parts.jsx"
+   ]
+  },
+  "1ngg4bgk3tt": {
+   "s": "Unpublished “{name}” in this city",
+   "f": [
+    "src/apps/embassy/index.js",
+    "src/apps/embassy/parts.jsx"
+   ]
+  },
+  "0huops69zsb": {
+   "s": "Republished “{name}” in this city",
+   "f": [
+    "src/apps/embassy/index.js",
+    "src/apps/embassy/parts.jsx"
+   ]
+  },
+  "1ntpbh0q7mo": {
+   "s": "Made “{name}” a default install in this city",
+   "f": [
+    "src/apps/embassy/parts.jsx"
+   ]
+  },
+  "2et8s6d4rpk": {
+   "s": "Stopped installing “{name}” by default",
+   "f": [
+    "src/apps/embassy/parts.jsx"
+   ]
+  },
+  "1pkj7nsk897": {
+   "s": "agreed to appoint {who} coordinator",
+   "prev": [
+    "1u1lvvsd1c4"
+   ],
+   "f": [
+    "src/apps/embassy/parts.jsx"
+   ]
+  },
+  "011tmz0we8n": {
+   "s": "agreed that {who} step down",
+   "ctx": "City log: the signer agreed that this coordinator step down",
+   "f": [
+    "src/apps/embassy/parts.jsx"
+   ]
+  },
+  "1u8f3pfwz7a": {
+   "s": "proposed appointing {who} coordinator",
+   "prev": [
+    "0ktk03e1osm"
+   ],
+   "f": [
+    "src/apps/embassy/parts.jsx"
+   ]
+  },
+  "1igvx17gzzr": {
+   "s": "proposed that {who} step down",
+   "ctx": "City log: the signer proposed that this coordinator step down, still awaiting votes",
+   "f": [
+    "src/apps/embassy/parts.jsx"
+   ]
+  },
+  "1vh8y8w7nno": {
+   "s": "stepped down as coordinator",
+   "ctx": "City log: the signer stepped down as coordinator themselves (name shown first)",
+   "prev": [
+    "2dwl18kx8qd"
+   ],
+   "f": [
+    "src/apps/embassy/parts.jsx"
+   ]
+  },
+  "0nps0457ngx": {
+   "s": "proposed that {who} step down · in effect",
+   "ctx": "City log: the signer proposed that this coordinator step down, enough votes, now stepped down",
+   "f": [
+    "src/apps/embassy/parts.jsx"
+   ]
+  },
+  "1rkzv3e38za": {
+   "s": "appointed {who} curator",
+   "prev": [
+    "18rgpollutr"
+   ],
+   "f": [
+    "src/apps/embassy/parts.jsx"
+   ]
+  },
+  "0w2hzehfezc": {
+   "s": "had {who} step down as curator",
+   "ctx": "City log: the signing coordinator removed this person as curator",
+   "f": [
+    "src/apps/embassy/parts.jsx"
+   ]
+  },
+  "1kf9361zbtb": {
+   "s": "appointed {who} inviter",
+   "f": [
+    "src/apps/embassy/parts.jsx"
+   ]
+  },
+  "2168czwj6aj": {
+   "s": "had {who} step down as inviter",
+   "ctx": "City log: the signing coordinator removed this person as inviter",
+   "f": [
+    "src/apps/embassy/parts.jsx"
+   ]
+  },
+  "0nwig82zy6l": {
+   "s": "approved “{title}”",
+   "prev": [
+    "0lmd8d28rce"
+   ],
+   "f": [
+    "src/apps/embassy/parts.jsx"
+   ]
+  },
+  "05ab7qrp4nm": {
+   "s": "Untitled",
+   "f": [
+    "src/apps/embassy/parts.jsx"
+   ]
+  },
+  "26zl0djsqnh": {
+   "s": "Joining",
+   "ctx": "City log category: applications and admission",
+   "f": [
+    "src/apps/embassy/parts.jsx"
+   ]
+  },
+  "1zilhei5xam": {
+   "s": "Events",
+   "ctx": "City log category: curators, and approving or returning events",
+   "f": [
+    "src/apps/embassy/parts.jsx"
+   ]
+  },
+  "2cwdszru8kc": {
+   "s": "Appearance",
+   "f": [
+    "src/apps/embassy/parts.jsx",
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "1eyz9lcmn25": {
+   "s": "Opinion summaries, machine-translated fill-ins and Echo’s judgments",
+   "ctx": "City key: what the DeepSeek key does for this city (posters, minutes; Echo judging whether a post is about this event)",
+   "prev": [
+    "0ogfo929iwp",
+    "0q8cy9wwxwk",
+    "0zrrbjt07gg"
+   ],
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "0rvyps4zk8v": {
+   "s": "Transcription",
+   "ctx": "City key: what the Soniox key does for this city, turning speech into text while recording",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "257qurltn90": {
+   "s": "Event badges and Echo’s web search",
+   "ctx": "City key: what the OpenRouter key does for this city, drawing event badges; Echo uses it to search the web",
+   "prev": [
+    "2fp40yy44ns"
+   ],
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "0r4egvjvafx": {
+   "s": "{name} key",
+   "prev": [
+    "1xnd4tvwss7"
+   ],
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "22lbwfawury": {
+   "s": "Revoked",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "0kl5z9kvqf9": {
+   "s": "Invite link",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "1ojejrcqdxe": {
+   "s": "This link isn’t saved on this device.",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "0z7sohrgsre": {
+   "s": "Resident",
+   "ctx": "My role in this city: a resident with no management duties",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "01d1np4ri8r": {
+   "s": "Reason (required)",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "28vxsc1e609": {
+   "s": "Reason (optional)",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "27uz1w1s5y2": {
+   "s": "Reason",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "1e5ctya9jpk": {
+   "s": "Sent to this city · public",
+   "key": true,
+   "prev": [
+    "0vrfmuy2xdo"
+   ],
+   "f": [
+    "src/apps/embassy/index.js",
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "1ot54ppfkfr": {
+   "s": "Joined",
+   "ctx": "Fact item: when the person joined the city and how many days ago",
+   "f": [
+    "src/apps/embassy/council.jsx",
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "12obyq0ogqw": {
+   "s": "Founder",
+   "ctx": "Lineage: this person founded the city",
+   "f": [
+    "src/apps/embassy/council.jsx",
+    "src/apps/embassy/index.js",
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "035tylnzjuy": {
+   "s": "How they joined",
+   "f": [
+    "src/apps/embassy/council.jsx",
+    "src/apps/embassy/index.js",
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "0ampat31yky": {
+   "s": "Current roles",
+   "ctx": "Fact item: the roles this person currently holds",
+   "f": [
+    "src/apps/embassy/council.jsx",
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "0pv9mnxy6ut": {
+   "s": "Joined through them",
+   "f": [
+    "src/apps/embassy/council.jsx",
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "20lry0dctaa": {
+   "s": "{n}",
+   "f": [
+    "src/apps/embassy/council.jsx",
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "1iizlsjw7hp": {
+   "s": "Takes effect when you sign",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "0tue653dm5p": {
+   "s": "Needs {k} of {n} coordinators to agree · valid for {days} days",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "22btobxkzj3": {
+   "s": "Reserved Visas",
+   "f": [
+    "src/apps/embassy/index.js",
+    "src/apps/embassy/parts.jsx",
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "0dvgv7awqe1": {
+   "s": "For one named person",
+   "prev": [
+    "11nb8iiqe23"
+   ],
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "1wag81ima63": {
+   "s": "{name} joined the city",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "0vh88ypv7zp": {
+   "s": "Copied",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "123xidhiow8": {
+   "s": "Couldn’t copy.",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "1ntmhf36kco": {
+   "s": "Share",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "16kxio3yih3": {
+   "s": "Copy Link",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "24iincdycc0": {
+   "s": "1 year",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "0lj3ekxijvx": {
+   "s": "No expiry",
+   "ctx": "How long a pending visa lasts: valid until someone claims it or it is withdrawn",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "2fs2zvwivaf": {
+   "s": "Enter the invitee’s name first.",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "0uive00nvh3": {
+   "s": "Issue Reserved Visa",
+   "prev": [
+    "15wng6txbl1"
+   ],
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "1gztva2qakj": {
+   "s": "Invitee’s name",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "1arf5rbq565": {
+   "s": "Valid for",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "0mv8jkcesma": {
+   "s": "Issue",
+   "ctx": "Button: complete this pending visa",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "1nacyljz13f": {
+   "s": "This isn’t an application code.",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "24cr2ayrhp6": {
+   "s": "Paste new key",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "22vbs16tpe8": {
+   "s": "The key is sent to {host} and used only for this city’s residents.",
+   "key": true,
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "0ug021kroz5": {
+   "s": "List this city publicly?",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "1fwf9ol6yms": {
+   "s": "Stop listing this city publicly?",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "19wo9qc9a2t": {
+   "s": "List Publicly",
+   "ctx": "Button: list this city publicly",
+   "f": [
+    "src/apps/embassy/council.jsx",
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "0ryw50wieuo": {
+   "s": "Stop Listing",
+   "ctx": "Button: stop listing this city publicly",
+   "f": [
+    "src/apps/embassy/council.jsx",
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "2g58375boi2": {
+   "s": "City logo",
+   "f": [
+    "src/apps/embassy/index.js",
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "1zdu8v8youo": {
+   "s": "Choose Image",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "14pnjvh0wp4": {
+   "s": "Remove Logo",
+   "ctx": "Button: remove the city's logo and go back to the default seal",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "2ae1721llz4": {
+   "s": "Appoint a Curator",
+   "f": [
+    "src/apps/embassy/index.js",
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "0kqy7ttcizo": {
+   "s": "Appoint an Inviter",
+   "f": [
+    "src/apps/embassy/index.js",
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "0nhe1jqtai3": {
+   "s": "Choose the Previous Identity",
+   "ctx": "Change identity: pick the applicant's previous identity from the residents",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "2fr9tnknk8f": {
+   "s": "Joined {n} days ago",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "1kgojzl7pr7": {
+   "s": "Search names or accounts",
+   "f": [
+    "src/apps/embassy/index.js",
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "0yhw4l1o6rm": {
+   "s": "No results",
+   "f": [
+    "src/apps/embassy/index.js",
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "11hiqmkraby": {
+   "s": "Coordinators can admit residents, appoint and remove people, and change the city’s foundations and API keys.",
+   "key": true,
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "13zm2fvy7t9": {
+   "s": "Nominate {name} as coordinator?",
+   "prev": [
+    "1vgrfpa516m"
+   ],
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "2bt6w280dqq": {
+   "s": "Appoint as Inviter Instead",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "1abof847z67": {
+   "s": "Can only create invite links · one coordinator decides",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "0w0pr58i1b0": {
+   "s": "Appoint",
+   "ctx": "Button: confirm appointing this coordinator",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "16no0h7wcko": {
+   "s": "Nominate",
+   "ctx": "Button: propose appointing this coordinator, pending other coordinators' agreement",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "1vbxwdo09k5": {
+   "s": "Step down as coordinator?",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "03n3sjk5bgr": {
+   "s": "Have {name} step down?",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "0r81w1n4ak8": {
+   "s": "Propose that {name} step down?",
+   "prev": [
+    "0vo1ereipze"
+   ],
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "145pugybs58": {
+   "s": "After you step down, only another coordinator can appoint you again.",
+   "key": true,
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "18qx14ce5hk": {
+   "s": "The same proposal is already open. Your signature counts as agreement.",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "22x1o1udze2": {
+   "s": "Step Down",
+   "ctx": "Button: confirm stepping down as coordinator",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "0lmgh6pn58w": {
+   "s": "Agree",
+   "ctx": "Button: cast a vote for this appointment or removal proposal",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "1h6lw693kqt": {
+   "s": "Propose Stepping Down",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "2f62mw7lz2p": {
+   "s": "Agree to “{title}”?",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "2bhgeapx3e4": {
+   "s": "{have} of {need} votes so far",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "1phv9dkifjw": {
+   "s": "Enter a reason first.",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "1wbclv165x9": {
+   "s": "Object to “{title}”?",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "0d5yammh8qw": {
+   "s": "Object",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "1jxbofy74gd": {
+   "s": "Sent to this city · public · not a vote",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "05s8zfj0kfq": {
+   "s": "Appoint {name} as curator?",
+   "prev": [
+    "1vgrfpa516m"
+   ],
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "21a5jtnv20q": {
+   "s": "Appoint {name} as inviter?",
+   "prev": [
+    "1vgrfpa516m"
+   ],
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "02ndbxl5jvx": {
+   "s": "Can review this city’s events and manage its calendar and usual places",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "2252qlp5buy": {
+   "s": "Can create invite links and revoke their own",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "1eo9xfu361a": {
+   "s": "Appoint",
+   "ctx": "Button: confirm appointing an inviter or curator",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "111tqr7xwci": {
+   "s": "Sent to this city · public · one coordinator decides",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "099r37tgy3p": {
+   "s": "Choose the New Identity",
+   "ctx": "Change identity, step one: pick a waiting join application whose applicant becomes this person's new identity",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "0sd3i5uhi6f": {
+   "s": "Applied {date}",
+   "f": [
+    "src/apps/embassy/index.js",
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "175gjg2osiq": {
+   "s": "No applications to join yet",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "0ld63vo2huk": {
+   "s": "Change {old}’s identity to {new}?",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "12ypsfjdmdm": {
+   "s": "New identity",
+   "ctx": "Change identity confirmation page: the identity being switched to",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "21wj24um39y": {
+   "s": "Applied on",
+   "f": [
+    "src/apps/embassy/index.js",
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "02qoh3wyodz": {
+   "s": "The previous identity will leave this city. Anything it signs afterward won’t count here.",
+   "key": true,
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "21fe5nve61x": {
+   "s": "Change",
+   "ctx": "Button: confirm replacing the old identity with the new one",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "1mcfjfjq2nb": {
+   "s": "Decline {name}’s application",
+   "prev": [
+    "1xnd4tvwss7"
+   ],
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "1yvv5hvs2yu": {
+   "s": "Decline",
+   "ctx": "Button: do not let this person in",
+   "f": [
+    "src/apps/embassy/index.js",
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "1wb4e8g82sf": {
+   "s": "Sent to this city · visible to the applicant",
+   "key": true,
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "0ce89cejy58": {
+   "s": "Name",
+   "ctx": "entity name field",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "1zsap8x3yrr": {
+   "s": "Save",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "1l4ff9sg4zo": {
+   "s": "Since {date}",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "0gszo419qlc": {
+   "s": "Step Down",
+   "ctx": "Button: on a curator or inviter row, step this person down; a single coordinator can decide",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "035ti30rzq2": {
+   "s": "Coordinators are appointed in the Council.",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "16rktwwmbl9": {
+   "s": "Create invite links",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "1n0gko7bl62": {
+   "s": "Revoke their own",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "2cjq9me0f8t": {
+   "s": "Joined through them",
+   "ctx": "Authorization page count: people who joined through this inviter's invitations",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "1ee8wue0n11": {
+   "s": "No inviters yet",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "19n7eshqjvj": {
+   "s": "Review This City’s Events",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "1f31uolnjjd": {
+   "s": "City Calendar",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "207sowleq7v": {
+   "s": "Usual places",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "12a1quk127o": {
+   "s": "Reviewed in the last 30 days",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "2dmx2xuw46a": {
+   "s": "No curators yet",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "0yotxhrxh8l": {
+   "s": "Enter a city name.",
+   "f": [
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "0h6f4ix72w5": {
+   "s": "Founded {date} · {n, plural, one {# resident} other {# residents}}",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "2eoyblt3nhh": {
+   "s": "City name",
+   "prev": [
+    "28whq7nkzhn"
+   ],
+   "f": [
+    "src/apps/embassy/index.js",
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "12b561aim3v": {
+   "s": "City description",
+   "f": [
+    "src/apps/embassy/index.js",
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "0djevsxsulw": {
+   "s": "Address and Listing",
+   "f": [
+    "src/apps/embassy/council.jsx"
+   ]
+  },
+  "04comly2v04": {
+   "s": "List this city publicly",
+   "ctx": "City setting: listed at the server's front door so anyone can visit and apply",
+   "f": [
+    "src/apps/embassy/council.jsx"
+   ]
+  },
+  "280sb4d6ne4": {
+   "s": "Public",
+   "ctx": "Front door status: listed publicly",
+   "f": [
+    "src/apps/embassy/council.jsx"
+   ]
+  },
+  "1x4whx8jl6t": {
+   "s": "Not public",
+   "ctx": "Front door status: not listed publicly",
+   "f": [
+    "src/apps/embassy/council.jsx"
+   ]
+  },
+  "2812o3upwzt": {
+   "s": "Yesterday",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "0fzc58zxwt8": {
+   "s": "Signature verified",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "0v50wo856oi": {
+   "s": "Search people or actions",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "1w6gibrf6de": {
+   "s": "No records yet",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "0ptbtsrf6q0": {
+   "s": "Show {n} more",
+   "prev": [
+    "0jpu2g8jl5y"
+   ],
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "1d7rdhz6hhl": {
+   "s": "Application",
+   "ctx": "Source of joining: applied on their own",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "0hh2n033n44": {
+   "s": "Invite Links",
+   "ctx": "Title: list of invite links sent out",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "28fsiidlg9n": {
+   "s": "Source",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "2c6ye4ly0rf": {
+   "s": "No new applications",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "1gebinfk0xg": {
+   "s": "To be claimed",
+   "ctx": "Joining pipeline stage: pending visas and usable invite links that have not been claimed",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "1l0tcvl5sg6": {
+   "s": "Created by {who}",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "0flaee8w051": {
+   "s": "No invitations waiting to be claimed",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "027yvhdg2b0": {
+   "s": "All invitations · {n} ended",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "2081ykxm9lk": {
+   "s": "Settling in",
+   "ctx": "Joining pipeline stage: new residents within 30 days of joining",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "0udy0r862g9": {
+   "s": "No new residents",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "1br5ttxoptn": {
+   "s": "All Residents",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "0j4r1cajw19": {
+   "s": "Not enough information",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "0l0zcvt0jad": {
+   "s": "Not a fit for this city",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "27oylaih682": {
+   "s": "No places left",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "0l0utcqjq2x": {
+   "s": "View Garden",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "0i0cuhm2y21": {
+   "s": "Context",
+   "ctx": "Case-by-case review, right column: the items to look at when deciding on admission",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "0d9txk6s66t": {
+   "s": "No residents know this person",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "11w0zfhcjmj": {
+   "s": "Admit",
+   "ctx": "Button: admit this person",
+   "f": [
+    "src/apps/embassy/index.js",
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "004hdn1n0bt": {
+   "s": "Change Identity",
+   "ctx": "Button: the applicant is a resident of this city who lost their old identity; move them to this new identity",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "29ma8m4vqo1": {
+   "s": "Skip",
+   "ctx": "Button: set this request aside and look at the next one",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "08yab9kmqyn": {
+   "s": "{date} · created by {who}",
+   "prev": [
+    "20vrrulustk"
+   ],
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "07gqysfvinh": {
+   "s": "Name",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "27pdwvbm05s": {
+   "s": "Account",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "020cmm9ewpd": {
+   "s": "Joined",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "0aiilwis59t": {
+   "s": "Settling in",
+   "ctx": "Resident filter: joined within the last 30 days",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "1zu2p5d2e9q": {
+   "s": "Export List",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "06xhex3e27n": {
+   "s": "Sort",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "08jlcfh18am": {
+   "s": "Newest first",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "1x6t5hn5np8": {
+   "s": "By name",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "1iks8tjxbmt": {
+   "s": "Admitted by",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "1nwegcrywf2": {
+   "s": "Name",
+   "ctx": "Resident's name: coordinators edit it for them here",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "1ymq7klelgu": {
+   "s": "Nominated as coordinator · vote open",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "0f3iy7ft6rt": {
+   "s": "Lineage",
+   "ctx": "Resident details: who brought this person in and whom they brought in",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "147znqbt0nd": {
+   "s": "{n} joined through them",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "233ut8t0ebf": {
+   "s": "{n} more",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "0vgtjmrbhm4": {
+   "s": "Garden",
+   "prev": [
+    "1m36zynvuzt"
+   ],
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "06ca9lqbcts": {
+   "s": "Visa code",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "13mvaqx5tkk": {
+   "s": "Change Identity",
+   "ctx": "Button: this person lost their identity; replace it with a newly created one",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "1iqc2ygv6qy": {
+   "s": "{n, plural, one {# application to join} other {# applications to join}}",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "1vs53tattpg": {
+   "s": "Oldest {date}",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "0n459fomfnj": {
+   "s": "{name} key not set up",
+   "prev": [
+    "2b5nvrt4ffo"
+   ],
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "158a2pa38vr": {
+   "s": "{use} is off",
+   "note": "use 是这把钥匙管的几样功能，比如「转写」",
+   "prev": [
+    "1bvsds5j6nw"
+   ],
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "1wslkgxofv5": {
+   "s": "Set Up",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "26k5j93b7e5": {
+   "s": "View",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "2e1v9o0xf7z": {
+   "s": "{n} this week",
+   "prev": [
+    "1etpbpkiyse"
+   ],
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "0p7fzdw5vei": {
+   "s": "Council",
+   "ctx": "One of two halves of the Embassy: matters that need several coordinators' approval",
+   "f": [
+    "src/apps/embassy/view.jsx",
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "1v7g7611oqc": {
+   "s": "{have} of {need} votes · {days} days left",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "060urgi79cm": {
+   "s": "Vote",
+   "ctx": "Button: go to the proposal page to agree or object",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "25dbdmk5uj3": {
+   "s": "Nothing to do",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "0u14urrlhsr": {
+   "s": "Settling in · joined in the last {n} days",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "14ogdnlxf3z": {
+   "s": "All {n}",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "030z3wii174": {
+   "s": "Recent",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "16t3glo01jl": {
+   "s": "Embassy",
+   "ctx": "manifest.name",
+   "f": [
+    "src/apps/embassy/manifest.js"
    ]
   }
  },
@@ -5311,43 +5019,6 @@
     "src/apps/events/public.tsx"
    ]
   },
-  "2eeicfmxjla": {
-   "s": "关闭",
-   "f": [
-    "src/apps/events/drawer.tsx",
-    "src/apps/events/form.tsx",
-    "src/apps/events/index.js",
-    "src/apps/events/manage/guests.tsx",
-    "src/apps/events/ticket.tsx"
-   ]
-  },
-  "0y0gqry985t": {
-   "s": "复制失败",
-   "f": [
-    "src/apps/events/drawer.tsx",
-    "src/apps/events/index.js"
-   ]
-  },
-  "06uwyt1q1p2": {
-   "s": "复制链接",
-   "f": [
-    "src/apps/events/drawer.tsx",
-    "src/apps/events/index.js"
-   ]
-  },
-  "0a3okt8gika": {
-   "s": "已复制",
-   "f": [
-    "src/apps/events/drawer.tsx",
-    "src/apps/events/index.js"
-   ]
-  },
-  "1o47med06xa": {
-   "s": "已保存",
-   "f": [
-    "src/apps/events/edit.tsx"
-   ]
-  },
   "1nl7s5dnhhx": {
    "s": "纪念章",
    "f": [
@@ -5369,92 +5040,16 @@
     "src/apps/events/index.js"
    ]
   },
-  "05yu7r3xuxg": {
-   "s": "完成",
-   "f": [
-    "src/apps/events/form.tsx",
-    "src/apps/events/hosts.tsx",
-    "src/apps/events/index.js"
-   ]
-  },
-  "18i6ddr4lk2": {
-   "s": "开始时间",
-   "f": [
-    "src/apps/events/form.tsx"
-   ]
-  },
-  "0htkyvpqf5x": {
-   "s": "结束时间",
-   "f": [
-    "src/apps/events/form.tsx"
-   ]
-  },
   "04efod1bfom": {
    "s": "结束时间须晚于开始时间",
    "f": [
     "src/apps/events/form.tsx"
    ]
   },
-  "2fg99zzisq8": {
-   "s": "今天",
-   "f": [
-    "src/apps/events/home.tsx"
-   ]
-  },
-  "25ovhjj737p": {
-   "s": "已取消",
-   "f": [
-    "src/apps/events/home.tsx",
-    "src/apps/events/manage/more.tsx",
-    "src/apps/events/manage/ui.tsx",
-    "src/apps/events/parts.tsx"
-   ]
-  },
-  "080kk1oy66a": {
-   "s": "已结束",
-   "f": [
-    "src/apps/events/home.tsx",
-    "src/apps/events/manage/ui.tsx",
-    "src/apps/events/parts.tsx"
-   ]
-  },
-  "1i966psv7hr": {
-   "s": "已通过",
-   "f": [
-    "src/apps/events/home.tsx"
-   ]
-  },
-  "0l7al916d89": {
-   "s": "明天",
-   "f": [
-    "src/apps/events/home.tsx"
-   ]
-  },
   "2gkleg27hqv": {
    "s": "主办",
    "f": [
     "src/apps/events/hosts.tsx"
-   ]
-  },
-  "1pb6vcwjf7b": {
-   "s": "搜索名字或账号",
-   "f": [
-    "src/apps/events/hosts.tsx",
-    "src/apps/events/index.js"
-   ]
-  },
-  "0imqxn3uf81": {
-   "s": "未找到",
-   "f": [
-    "src/apps/events/hosts.tsx",
-    "src/apps/events/index.js"
-   ]
-  },
-  "0io19sf1qj5": {
-   "s": "分享",
-   "f": [
-    "src/apps/events/index.js",
-    "src/apps/events/manage/overview.tsx"
    ]
   },
   "1mi614hpsmz": {
@@ -5477,38 +5072,12 @@
     "src/apps/events/parts.tsx"
    ]
   },
-  "25fn43ib7nb": {
-   "s": "添加",
-   "f": [
-    "src/apps/events/index.js"
-   ]
-  },
-  "29lyvkcjwfl": {
-   "s": "确定",
-   "f": [
-    "src/apps/events/index.js"
-   ]
-  },
   "1r5gj174fjw": {
    "s": "讲者",
    "f": [
     "src/apps/events/index.js",
     "src/apps/events/parts.tsx",
     "src/apps/events/public.tsx"
-   ]
-  },
-  "0ndsxwa8ou7": {
-   "s": "选择图片",
-   "f": [
-    "src/apps/events/index.js"
-   ]
-  },
-  "0enxryp85rr": {
-   "s": "邀请",
-   "f": [
-    "src/apps/events/index.js",
-    "src/apps/events/manage/overview.tsx",
-    "src/apps/events/view.jsx"
    ]
   },
   "0atoyjl7ray": {
@@ -5523,28 +5092,10 @@
     "src/apps/events/manage/csv.ts"
    ]
   },
-  "12r2mv3el0u": {
-   "s": "取消选择",
-   "f": [
-    "src/apps/events/manage/guests.tsx"
-   ]
-  },
-  "0j8620owc2x": {
-   "s": "更多",
-   "f": [
-    "src/apps/events/manage/index.tsx"
-   ]
-  },
   "177ocrgt1bb": {
    "s": "返回",
    "f": [
     "src/apps/events/manage/more.tsx"
-   ]
-  },
-  "0btmri1hxss": {
-   "s": "导出名单",
-   "f": [
-    "src/apps/events/manage/overview.tsx"
    ]
   },
   "1uon0fo1aib": {
@@ -5568,12 +5119,6 @@
     "src/apps/events/manifest.js"
    ]
   },
-  "042czminzv8": {
-   "s": "现在",
-   "f": [
-    "src/apps/events/parts.tsx"
-   ]
-  },
   "27vhvq9swk3": {
    "s": "返回桌面",
    "f": [
@@ -5587,120 +5132,11 @@
     "src/apps/events/manage/guests.tsx"
    ]
   },
-  "04mjohak8rr": {
-   "s": "保存",
-   "ctx": "Button: save the edited event information",
-   "f": [
-    "src/apps/events/edit.tsx"
-   ]
-  },
-  "2fwd9hesfva": {
-   "s": "更多",
-   "ctx": "Button: show the remaining tabs",
-   "f": [
-    "src/apps/events/home.tsx"
-   ]
-  },
-  "0rp5y3jimu3": {
-   "s": "删除",
-   "ctx": "Button: delete this event; can't be undone",
-   "f": [
-    "src/apps/events/manage/more.tsx"
-   ]
-  },
   "02t3kcz52tu": {
    "s": "名字",
    "ctx": "Guest list column header",
    "f": [
     "src/apps/events/manage/guests.tsx"
-   ]
-  },
-  "07yrv6twjq5": {
-   "s": "移除",
-   "ctx": "Button: stop this person from hosting this event",
-   "f": [
-    "src/apps/events/hosts.tsx"
-   ]
-  },
-  "1kju1ophz1i": {
-   "s": "移除",
-   "ctx": "Button: stop this person from being a recorder",
-   "f": [
-    "src/apps/events/index.js"
-   ]
-  },
-  "1b0v0um7rm4": {
-   "s": "待审核",
-   "ctx": "Event status: submitted to the city, not yet approved",
-   "prev": [
-    "2c47st13rpf"
-   ],
-   "f": [
-    "src/apps/events/parts.tsx"
-   ]
-  },
-  "2gkqrqft84b": {
-   "s": "添加",
-   "ctx": "Button: add this person as a host of this event",
-   "f": [
-    "src/apps/events/hosts.tsx"
-   ]
-  },
-  "24on0httlpx": {
-   "s": "已通过",
-   "ctx": "Guest list filter: people whose sign-up was approved",
-   "f": [
-    "src/apps/events/manage/guests.tsx"
-   ]
-  },
-  "049s8c5zqwo": {
-   "s": "概览",
-   "ctx": "Manage page tab: this event's key tasks and numbers",
-   "f": [
-    "src/apps/events/manage/index.tsx"
-   ]
-  },
-  "1oyy7bgkra9": {
-   "s": "已撤回",
-   "ctx": "Event status: was on the city calendar, then removed by the city",
-   "f": [
-    "src/apps/events/parts.tsx"
-   ]
-  },
-  "1v9ucc7ktu5": {
-   "s": "撤销",
-   "ctx": "Button: undo this person's check-in",
-   "f": [
-    "src/apps/events/checkin.tsx"
-   ]
-  },
-  "1j5st5yocio": {
-   "s": "未通过",
-   "ctx": "Check-in page: this person was not approved",
-   "f": [
-    "src/apps/events/checkin.tsx"
-   ]
-  },
-  "0rt5gx558s4": {
-   "s": "未通过",
-   "ctx": "List: the host declined this person's sign-up",
-   "f": [
-    "src/apps/events/manage/guests.tsx",
-    "src/apps/events/parts.tsx"
-   ]
-  },
-  "09xohfwspi6": {
-   "s": "未通过",
-   "ctx": "Tag: the host didn't approve my sign-up",
-   "f": [
-    "src/apps/events/public.tsx"
-   ]
-  },
-  "01nc1oq60aq": {
-   "s": "未通过",
-   "ctx": "Ticket page title: the host didn't approve my sign-up",
-   "f": [
-    "src/apps/events/ticket.tsx"
    ]
   },
   "0w6ysoj0kj4": {
@@ -7755,50 +7191,11 @@
   }
  },
  "garden": {
-  "0fh0dlu8yi8": {
-   "s": "上传照片",
-   "f": [
-    "src/apps/garden/components/AvatarPicker.tsx"
-   ]
-  },
-  "2eeicfmxjla": {
-   "s": "关闭",
-   "f": [
-    "src/apps/garden/components/AvatarPicker.tsx",
-    "src/apps/garden/index.js",
-    "src/apps/garden/view.jsx"
-   ]
-  },
   "053cv2wa6a3": {
    "s": "取消",
    "f": [
     "src/apps/garden/components/AvatarPicker.tsx",
     "src/apps/garden/index.js"
-   ]
-  },
-  "298yk3m6ktl": {
-   "s": "无法读取图片",
-   "f": [
-    "src/apps/garden/components/AvatarPicker.tsx",
-    "src/apps/garden/index.js"
-   ]
-  },
-  "29lyvkcjwfl": {
-   "s": "确定",
-   "f": [
-    "src/apps/garden/components/AvatarPicker.tsx"
-   ]
-  },
-  "05yu7r3xuxg": {
-   "s": "完成",
-   "f": [
-    "src/apps/garden/components/GardenGuide.tsx"
-   ]
-  },
-  "28l1f5pphpl": {
-   "s": "跳过",
-   "f": [
-    "src/apps/garden/components/GardenGuide.tsx"
    ]
   },
   "05dws7unxne": {
@@ -7829,53 +7226,6 @@
     "src/apps/garden/index.js"
    ]
   },
-  "0y0gqry985t": {
-   "s": "复制失败",
-   "f": [
-    "src/apps/garden/index.js",
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "06uwyt1q1p2": {
-   "s": "复制链接",
-   "f": [
-    "src/apps/garden/index.js"
-   ]
-  },
-  "12n10akrxyk": {
-   "s": "导入",
-   "f": [
-    "src/apps/garden/index.js"
-   ]
-  },
-  "0a3okt8gika": {
-   "s": "已复制",
-   "f": [
-    "src/apps/garden/index.js",
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "26bepak80m6": {
-   "s": "恢复",
-   "f": [
-    "src/apps/garden/index.js"
-   ]
-  },
-  "1b29fdqwsy5": {
-   "s": "无法连接",
-   "f": [
-    "src/apps/garden/index.js",
-    "src/apps/garden/view.jsx",
-    "src/garden/square.ts"
-   ]
-  },
-  "0j8620owc2x": {
-   "s": "更多",
-   "f": [
-    "src/apps/garden/index.js",
-    "src/apps/garden/view.jsx"
-   ]
-  },
   "0brwmr1xl3a": {
    "s": "未命名",
    "prev": [
@@ -7884,12 +7234,6 @@
    "f": [
     "src/apps/garden/index.js",
     "src/apps/garden/view.jsx"
-   ]
-  },
-  "2bjo6drv0x9": {
-   "s": "清空",
-   "f": [
-    "src/apps/garden/index.js"
    ]
   },
   "1ehibwjsqvv": {
@@ -7940,18 +7284,6 @@
     "src/garden/square.ts"
    ]
   },
-  "0io19sf1qj5": {
-   "s": "分享",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "0cc3fzcb6c5": {
-   "s": "删除",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
   "177ocrgt1bb": {
    "s": "返回",
    "f": [
@@ -7964,24 +7296,11 @@
     "src/garden/square.ts"
    ]
   },
-  "16p0gyvtgjg": {
-   "s": "查看花园",
-   "f": [
-    "src/garden/square.ts"
-   ]
-  },
   "1hjwnic4oc9": {
    "s": "联系方式",
    "f": [
     "src/lib/card-core.ts",
     "src/lib/draft-core.ts"
-   ]
-  },
-  "0mqlganmga8": {
-   "s": "关闭",
-   "ctx": "Button: dismiss the ghostwriting hint",
-   "f": [
-    "src/apps/garden/view.jsx"
    ]
   },
   "28axeqamon2": {
@@ -8013,23 +7332,9 @@
     "src/apps/garden/view.jsx"
    ]
   },
-  "2241z74immi": {
-   "s": "完成",
-   "ctx": "Phone toolbar: dismiss the keyboard",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
   "26y3av2d3eb": {
    "s": "表格",
    "ctx": "Block type",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "2b3jld3688n": {
-   "s": "媒体",
-   "ctx": "Slash menu group: image, video, link card, table and page",
    "f": [
     "src/apps/garden/view.jsx"
    ]
@@ -8862,12 +8167,6 @@
     "src/apps/hall/index.js"
    ]
   },
-  "2b2i5rdxx0e": {
-   "s": "本机",
-   "f": [
-    "src/apps/hall/index.js"
-   ]
-  },
   "15c06sn9dgf": {
    "s": "市政厅",
    "ctx": "manifest.name",
@@ -8884,12 +8183,6 @@
   },
   "0cqnp6v4b3a": {
    "s": "{n} 条",
-   "f": [
-    "src/apps/hall/view.jsx"
-   ]
-  },
-  "0t5tkpeuq53": {
-   "s": "停用",
    "f": [
     "src/apps/hall/view.jsx"
    ]
@@ -8918,26 +8211,8 @@
     "src/apps/hall/view.jsx"
    ]
   },
-  "072282s2m6u": {
-   "s": "忽略",
-   "f": [
-    "src/apps/hall/view.jsx"
-   ]
-  },
   "1i4xy9o5ehb": {
    "s": "数据",
-   "f": [
-    "src/apps/hall/view.jsx"
-   ]
-  },
-  "1mhkvmzd2wo": {
-   "s": "本人",
-   "f": [
-    "src/apps/hall/view.jsx"
-   ]
-  },
-  "24ud4ot9utf": {
-   "s": "查看",
    "f": [
     "src/apps/hall/view.jsx"
    ]
@@ -9084,36 +8359,12 @@
   }
  },
  "health": {
-  "0j8620owc2x": {
-   "s": "更多",
-   "f": [
-    "src/apps/health/app.tsx",
-    "src/apps/health/more.tsx",
-    "src/apps/health/parts.tsx"
-   ]
-  },
   "00vzq7l8wd4": {
    "s": "记录",
    "f": [
     "src/apps/health/app.tsx",
     "src/apps/health/manual.tsx",
     "src/apps/health/parts.tsx"
-   ]
-  },
-  "2eeicfmxjla": {
-   "s": "关闭",
-   "f": [
-    "src/apps/health/apple-import.tsx",
-    "src/apps/health/home.tsx",
-    "src/apps/health/more.tsx",
-    "src/apps/health/personal.tsx",
-    "src/apps/health/whoop.tsx"
-   ]
-  },
-  "06uwyt1q1p2": {
-   "s": "复制链接",
-   "f": [
-    "src/apps/health/gate.tsx"
    ]
   },
   "0e0bbsw1l8y": {
@@ -9150,12 +8401,6 @@
     "src/apps/health/share.tsx"
    ]
   },
-  "29lyvkcjwfl": {
-   "s": "确定",
-   "f": [
-    "src/apps/health/home.tsx"
-   ]
-  },
   "1s3gh9q5drr": {
    "s": "重试",
    "f": [
@@ -9180,41 +8425,11 @@
     "src/apps/health/manifest.js"
    ]
   },
-  "19vves1ngc5": {
-   "s": "保存",
-   "f": [
-    "src/apps/health/manual.tsx",
-    "src/apps/health/personal.tsx",
-    "src/apps/health/seca-self.tsx"
-   ]
-  },
-  "25te38c08c4": {
-   "s": "保存失败",
-   "f": [
-    "src/apps/health/manual.tsx",
-    "src/apps/health/ocr-import.tsx",
-    "src/apps/health/review-ocr.tsx",
-    "src/apps/health/review.tsx"
-   ]
-  },
-  "1o47med06xa": {
-   "s": "已保存",
-   "f": [
-    "src/apps/health/manual.tsx"
-   ]
-  },
   "1bsyw68rujf": {
    "s": "时间",
    "f": [
     "src/apps/health/manual.tsx",
     "src/apps/health/share.tsx"
-   ]
-  },
-  "1tp8nr3vywa": {
-   "s": "更换",
-   "f": [
-    "src/apps/health/manual.tsx",
-    "src/apps/health/review.tsx"
    ]
   },
   "053cv2wa6a3": {
@@ -9225,25 +8440,6 @@
     "src/apps/health/review.tsx",
     "src/apps/health/seca-self.tsx",
     "src/apps/health/share.tsx"
-   ]
-  },
-  "12n10akrxyk": {
-   "s": "导入",
-   "f": [
-    "src/apps/health/more.tsx"
-   ]
-  },
-  "0f1wk07ld6g": {
-   "s": "导出",
-   "f": [
-    "src/apps/health/more.tsx",
-    "src/apps/health/share.tsx"
-   ]
-  },
-  "201p3fx77uj": {
-   "s": "导出失败",
-   "f": [
-    "src/apps/health/more.tsx"
    ]
   },
   "1upthh6sr1z": {
@@ -9407,18 +8603,6 @@
     "src/apps/health/parts.tsx"
    ]
   },
-  "19rw1efd50d": {
-   "s": "待处理",
-   "f": [
-    "src/apps/health/review-ocr.tsx"
-   ]
-  },
-  "26bepak80m6": {
-   "s": "恢复",
-   "f": [
-    "src/apps/health/review.tsx"
-   ]
-  },
   "178txx1jzg2": {
    "s": "确认",
    "f": [
@@ -9455,32 +8639,8 @@
     "src/apps/health/seca.tsx"
    ]
   },
-  "0expocowxb3": {
-   "s": "1 年",
-   "f": [
-    "src/apps/health/share.tsx"
-   ]
-  },
   "1r90cq4nb3q": {
    "s": "全部",
-   "f": [
-    "src/apps/health/share.tsx"
-   ]
-  },
-  "1b4dvvnfobh": {
-   "s": "日期",
-   "f": [
-    "src/apps/health/share.tsx"
-   ]
-  },
-  "1m204gg6ra4": {
-   "s": "来源",
-   "f": [
-    "src/apps/health/share.tsx"
-   ]
-  },
-  "0htkyvpqf5x": {
-   "s": "结束时间",
    "f": [
     "src/apps/health/share.tsx"
    ]
@@ -9489,24 +8649,6 @@
    "s": "肿瘤标志物",
    "f": [
     "src/apps/health/share.tsx"
-   ]
-  },
-  "0a3okt8gika": {
-   "s": "已复制",
-   "f": [
-    "src/apps/health/whoop.tsx"
-   ]
-  },
-  "118irewn9z6": {
-   "s": "已连接",
-   "f": [
-    "src/apps/health/whoop.tsx"
-   ]
-  },
-  "1sbc4nxpfcd": {
-   "s": "断开",
-   "f": [
-    "src/apps/health/whoop.tsx"
    ]
   },
   "1smt2v73fdy": {
@@ -12746,24 +11888,6 @@
     "src/apps/health-desk/stop.tsx"
    ]
   },
-  "080kk1oy66a": {
-   "s": "已结束",
-   "f": [
-    "src/apps/health-desk/board.tsx"
-   ]
-  },
-  "1t0tvy2n07v": {
-   "s": "指定",
-   "f": [
-    "src/apps/health-desk/board.tsx"
-   ]
-  },
-  "01na4rxizwi": {
-   "s": "授权",
-   "f": [
-    "src/apps/health-desk/board.tsx"
-   ]
-  },
   "2bbelp3zdye": {
    "s": "继续",
    "f": [
@@ -12772,18 +11896,6 @@
   },
   "0hqjtc1noio": {
    "s": "{name} · {day}",
-   "f": [
-    "src/apps/health-desk/customer.tsx"
-   ]
-  },
-  "1a8ubsk5qzn": {
-   "s": "暂无记录",
-   "f": [
-    "src/apps/health-desk/customer.tsx"
-   ]
-  },
-  "24ud4ot9utf": {
-   "s": "查看",
    "f": [
     "src/apps/health-desk/customer.tsx"
    ]
@@ -12806,26 +11918,6 @@
    "s": "返回",
    "f": [
     "src/apps/health-desk/parts.tsx"
-   ]
-  },
-  "25qnx9rluvb": {
-   "s": "移除",
-   "f": [
-    "src/apps/health-desk/staff.tsx",
-    "src/apps/health-desk/submit-form.tsx"
-   ]
-  },
-  "1dyc0js3qm9": {
-   "s": "管理员",
-   "f": [
-    "src/apps/health-desk/staff.tsx"
-   ]
-  },
-  "0xpyqeoka31": {
-   "s": "未配置",
-   "f": [
-    "src/apps/health-desk/text.ts",
-    "src/apps/health-desk/view.tsx"
    ]
   },
   "23zzb4i6017": {
@@ -13627,20 +12719,8 @@
   }
  },
  "identity": {
-  "0t5tkpeuq53": {
-   "s": "停用",
-   "f": [
-    "src/apps/identity/index.js"
-   ]
-  },
   "1s7jd5mrywv": {
    "s": "升级",
-   "f": [
-    "src/apps/identity/index.js"
-   ]
-  },
-  "1hqh3eksdd5": {
-   "s": "可用",
    "f": [
     "src/apps/identity/index.js"
    ]
@@ -13651,68 +12731,8 @@
     "src/apps/identity/index.js"
    ]
   },
-  "0y0gqry985t": {
-   "s": "复制失败",
-   "f": [
-    "src/apps/identity/index.js"
-   ]
-  },
-  "1o47med06xa": {
-   "s": "已保存",
-   "f": [
-    "src/apps/identity/index.js"
-   ]
-  },
-  "0a3okt8gika": {
-   "s": "已复制",
-   "f": [
-    "src/apps/identity/index.js"
-   ]
-  },
-  "20fnczic0qm": {
-   "s": "新建",
-   "f": [
-    "src/apps/identity/index.js"
-   ]
-  },
-  "1b29fdqwsy5": {
-   "s": "无法连接",
-   "f": [
-    "src/apps/identity/index.js"
-   ]
-  },
-  "07etff3xdyq": {
-   "s": "未公开",
-   "f": [
-    "src/apps/identity/index.js"
-   ]
-  },
-  "2b2i5rdxx0e": {
-   "s": "本机",
-   "f": [
-    "src/apps/identity/index.js"
-   ]
-  },
-  "24ud4ot9utf": {
-   "s": "查看",
-   "f": [
-    "src/apps/identity/index.js"
-   ]
-  },
-  "25fn43ib7nb": {
-   "s": "添加",
-   "f": [
-    "src/apps/identity/index.js"
-   ]
-  },
   "146un1lurzi": {
    "s": "登录",
-   "f": [
-    "src/apps/identity/index.js"
-   ]
-  },
-  "25qnx9rluvb": {
-   "s": "移除",
    "f": [
     "src/apps/identity/index.js"
    ]
@@ -13725,12 +12745,6 @@
   },
   "1kno315v7q3": {
    "s": "语言",
-   "f": [
-    "src/apps/identity/index.js"
-   ]
-  },
-  "1q2gjeko73w": {
-   "s": "账号",
    "f": [
     "src/apps/identity/index.js"
    ]
@@ -13810,12 +12824,6 @@
     "src/kernel/trusted.js"
    ]
   },
-  "2eeicfmxjla": {
-   "s": "关闭",
-   "f": [
-    "src/kernel/trusted.js"
-   ]
-  },
   "053cv2wa6a3": {
    "s": "取消",
    "f": [
@@ -13828,47 +12836,14 @@
     "src/kernel/trusted.js"
    ]
   },
-  "05yu7r3xuxg": {
-   "s": "完成",
-   "f": [
-    "src/kernel/trusted.js"
-   ]
-  },
-  "25ovhjj737p": {
-   "s": "已取消",
-   "f": [
-    "src/kernel/trusted.js"
-   ]
-  },
-  "0a3okt8gika": {
-   "s": "已复制",
-   "f": [
-    "src/kernel/trusted.js"
-   ]
-  },
   "0bv83mxqyf7": {
    "s": "恢复密钥有一位字符不正确，请核对",
    "f": [
     "src/kernel/trusted.js"
    ]
   },
-  "1b29fdqwsy5": {
-   "s": "无法连接",
-   "f": [
-    "src/kernel/trusted.js"
-   ]
-  },
   "146un1lurzi": {
    "s": "登录",
-   "f": [
-    "src/kernel/trusted.js"
-   ]
-  },
-  "29lyvkcjwfl": {
-   "s": "确定",
-   "prev": [
-    "2esw4563856"
-   ],
    "f": [
     "src/kernel/trusted.js"
    ]
@@ -13881,12 +12856,6 @@
   },
   "1cp3ujakvu1": {
    "s": "请填入恢复密钥",
-   "f": [
-    "src/kernel/trusted.js"
-   ]
-  },
-  "1q2gjeko73w": {
-   "s": "账号",
    "f": [
     "src/kernel/trusted.js"
    ]
@@ -14036,18 +13005,6 @@
   }
  },
  "kiln": {
-  "15u84wdnbhb": {
-   "s": "{n} 天",
-   "f": [
-    "src/apps/kiln/index.js"
-   ]
-  },
-  "0expocowxb3": {
-   "s": "1 年",
-   "f": [
-    "src/apps/kiln/index.js"
-   ]
-  },
   "1mi614hpsmz": {
    "s": "发布",
    "f": [
@@ -14060,44 +13017,8 @@
     "src/apps/kiln/index.js"
    ]
   },
-  "1k0721wfvf5": {
-   "s": "名称",
-   "f": [
-    "src/apps/kiln/index.js"
-   ]
-  },
-  "0y0gqry985t": {
-   "s": "复制失败",
-   "f": [
-    "src/apps/kiln/index.js"
-   ]
-  },
-  "06uwyt1q1p2": {
-   "s": "复制链接",
-   "f": [
-    "src/apps/kiln/index.js"
-   ]
-  },
-  "0a3okt8gika": {
-   "s": "已复制",
-   "f": [
-    "src/apps/kiln/index.js"
-   ]
-  },
   "0jj4z4tixy4": {
    "s": "文件过大",
-   "f": [
-    "src/apps/kiln/index.js"
-   ]
-  },
-  "1soocpgxnv2": {
-   "s": "有效期",
-   "f": [
-    "src/apps/kiln/index.js"
-   ]
-  },
-  "25fn43ib7nb": {
-   "s": "添加",
    "f": [
     "src/apps/kiln/index.js"
    ]
@@ -14137,33 +13058,8 @@
     "src/apps/kiln/view.jsx"
    ]
   },
-  "190sks1qzso": {
-   "s": "已撤回",
-   "f": [
-    "src/apps/kiln/view.jsx"
-   ]
-  },
-  "0imqxn3uf81": {
-   "s": "未找到",
-   "f": [
-    "src/apps/kiln/view.jsx"
-   ]
-  },
-  "0qw3lwbu3sf": {
-   "s": "设置",
-   "f": [
-    "src/apps/kiln/view.jsx"
-   ]
-  },
   "27vhvq9swk3": {
    "s": "返回桌面",
-   "f": [
-    "src/apps/kiln/view.jsx"
-   ]
-  },
-  "1y1s1svweaa": {
-   "s": "来源",
-   "ctx": "App page: which city hosts this app, or built-in app",
    "f": [
     "src/apps/kiln/view.jsx"
    ]
@@ -14353,18 +13249,6 @@
     "src/apps/live/index.js"
    ]
   },
-  "0dvv1pc0atv": {
-   "s": "收入",
-   "f": [
-    "src/apps/live/index.js"
-   ]
-  },
-  "25fn43ib7nb": {
-   "s": "添加",
-   "f": [
-    "src/apps/live/index.js"
-   ]
-  },
   "26wdm44g8nx": {
    "s": "现场",
    "f": [
@@ -14392,20 +13276,8 @@
     "src/apps/live/view.jsx"
    ]
   },
-  "26bepak80m6": {
-   "s": "恢复",
-   "f": [
-    "src/apps/live/view.jsx"
-   ]
-  },
   "0brwmr1xl3a": {
    "s": "未命名",
-   "f": [
-    "src/apps/live/view.jsx"
-   ]
-  },
-  "24ud4ot9utf": {
-   "s": "查看",
    "f": [
     "src/apps/live/view.jsx"
    ]
@@ -14421,20 +13293,6 @@
    "prev": [
     "117363a7xqe"
    ],
-   "f": [
-    "src/apps/live/view.jsx"
-   ]
-  },
-  "1rzw66qz7vw": {
-   "s": "你",
-   "ctx": "Tag: this is a thought I wrote",
-   "f": [
-    "src/apps/live/view.jsx"
-   ]
-  },
-  "1xygrn2hum2": {
-   "s": "你",
-   "ctx": "Tag: I belong to this opinion",
    "f": [
     "src/apps/live/view.jsx"
    ]
@@ -14664,38 +13522,8 @@
   }
  },
  "local": {
-  "19vves1ngc5": {
-   "s": "保存",
-   "f": [
-    "src/apps/local/index.js"
-   ]
-  },
-  "0lcan9ahs4e": {
-   "s": "发送",
-   "f": [
-    "src/apps/local/index.js"
-   ]
-  },
-  "0n1cwuy1wg6": {
-   "s": "发送失败",
-   "f": [
-    "src/apps/local/index.js"
-   ]
-  },
   "053cv2wa6a3": {
    "s": "取消",
-   "f": [
-    "src/apps/local/index.js"
-   ]
-  },
-  "0y0gqry985t": {
-   "s": "复制失败",
-   "f": [
-    "src/apps/local/index.js"
-   ]
-  },
-  "0a3okt8gika": {
-   "s": "已复制",
    "f": [
     "src/apps/local/index.js"
    ]
@@ -14909,18 +13737,6 @@
     "src/apps/log/index.js"
    ]
   },
-  "12n10akrxyk": {
-   "s": "导入",
-   "f": [
-    "src/apps/log/index.js"
-   ]
-  },
-  "28sf4t2k4he": {
-   "s": "导入文件",
-   "f": [
-    "src/apps/log/index.js"
-   ]
-  },
   "0l4klku45o8": {
    "s": "全部已签名记录的查验、导出与导入",
    "ctx": "manifest.about",
@@ -14949,18 +13765,6 @@
   },
   "1bsyw68rujf": {
    "s": "时间",
-   "f": [
-    "src/apps/log/view.jsx"
-   ]
-  },
-  "1a8ubsk5qzn": {
-   "s": "暂无记录",
-   "f": [
-    "src/apps/log/view.jsx"
-   ]
-  },
-  "1un7d8qun1a": {
-   "s": "类型",
    "f": [
     "src/apps/log/view.jsx"
    ]
@@ -15286,20 +14090,6 @@
   }
  },
  "os": {
-  "0a3okt8gika": {
-   "s": "已复制",
-   "f": [
-    "src/garden/read.js",
-    "src/lib/ui.js"
-   ]
-  },
-  "1b29fdqwsy5": {
-   "s": "无法连接",
-   "f": [
-    "src/garden/read.js",
-    "src/system/city.js"
-   ]
-  },
   "0esk8lfjob9": {
    "s": "未找到花园",
    "f": [
@@ -15368,12 +14158,6 @@
     "src/landing/landing.ts"
    ]
   },
-  "0lhnt3dkazg": {
-   "s": "议案提出后 {days} 天内未达门限即过期；同一件事的议案并成一条，后提的算同意",
-   "f": [
-    "src/lib/charter.js"
-   ]
-  },
   "0bv83mxqyf7": {
    "s": "恢复密钥有一位字符不正确，请核对",
    "f": [
@@ -15406,56 +14190,10 @@
     "src/lib/garden-html.js"
    ]
   },
-  "1xtf3c6u7xs": {
-   "s": "签名已验证",
-   "key": true,
-   "f": [
-    "src/lib/garden-html.js",
-    "src/proof/read.js"
-   ]
-  },
-  "298yk3m6ktl": {
-   "s": "无法读取图片",
-   "f": [
-    "src/lib/image.js"
-   ]
-  },
   "13mpofcffie": {
    "s": "微信",
    "f": [
     "src/lib/inapp.js"
-   ]
-  },
-  "1vzokneh8vv": {
-   "s": "微博",
-   "f": [
-    "src/lib/inapp.js"
-   ]
-  },
-  "11ad09swokv": {
-   "s": "抖音",
-   "f": [
-    "src/lib/inapp.js"
-   ]
-  },
-  "020aqsz4cqk": {
-   "s": "{city}：{name} API 密钥无效",
-   "note": "同上：密钥不对或已被撤销，不开始",
-   "f": [
-    "src/lib/keygate.js"
-   ]
-  },
-  "1v1mbzs87xe": {
-   "s": "{city}：{name} 余额已用完",
-   "note": "city 是城的名字，name 是服务商（DeepSeek、OpenRouter……）。动手之前发现这把密钥的余额用完，不开始",
-   "f": [
-    "src/lib/keygate.js"
-   ]
-  },
-  "06uwyt1q1p2": {
-   "s": "复制链接",
-   "f": [
-    "src/lib/outside.js"
    ]
   },
   "1j6l5yzzuvg": {
@@ -16581,83 +15319,6 @@
     "src/lib/said.js"
    ]
   },
-  "25te38c08c4": {
-   "s": "保存失败",
-   "f": [
-    "src/lib/ui.js"
-   ]
-  },
-  "2eeicfmxjla": {
-   "s": "关闭",
-   "f": [
-    "src/lib/ui.js",
-    "src/system/prepared-site.tsx"
-   ]
-  },
-  "0lcan9ahs4e": {
-   "s": "发送",
-   "f": [
-    "src/lib/ui.js",
-    "src/system/logpane.js"
-   ]
-  },
-  "0n1cwuy1wg6": {
-   "s": "发送失败",
-   "f": [
-    "src/lib/ui.js"
-   ]
-  },
-  "0y0gqry985t": {
-   "s": "复制失败",
-   "f": [
-    "src/lib/ui.js"
-   ]
-  },
-  "05yu7r3xuxg": {
-   "s": "完成",
-   "f": [
-    "src/lib/ui.js"
-   ]
-  },
-  "1o47med06xa": {
-   "s": "已保存",
-   "f": [
-    "src/lib/ui.js"
-   ]
-  },
-  "03xz0hbgrg9": {
-   "s": "已发送",
-   "f": [
-    "src/lib/ui.js"
-   ]
-  },
-  "118irewn9z6": {
-   "s": "已连接",
-   "f": [
-    "src/lib/ui.js"
-   ]
-  },
-  "29lyvkcjwfl": {
-   "s": "确定",
-   "f": [
-    "src/lib/ui.js"
-   ]
-  },
-  "1lgaa4ni5k3": {
-   "s": "粘贴码",
-   "f": [
-    "src/lib/ui.js"
-   ]
-  },
-  "0tu6enho2ug": {
-   "s": "请先粘贴",
-   "prev": [
-    "15sm5jn5gph"
-   ],
-   "f": [
-    "src/lib/ui.js"
-   ]
-  },
   "1gnej0ns7tb": {
    "s": "协调者",
    "f": [
@@ -16693,12 +15354,6 @@
     "src/system/desktop.tsx"
    ]
   },
-  "26bepak80m6": {
-   "s": "恢复",
-   "f": [
-    "src/system/desktop.tsx"
-   ]
-  },
   "25wpr4vm4lh": {
    "s": "等待中",
    "f": [
@@ -16711,35 +15366,10 @@
     "src/system/desktop.tsx"
    ]
   },
-  "2bjo6drv0x9": {
-   "s": "清空",
-   "f": [
-    "src/system/logpane.js"
-   ]
-  },
-  "24ud4ot9utf": {
-   "s": "查看",
-   "f": [
-    "src/system/prepared-site.tsx"
-   ]
-  },
-  "19vves1ngc5": {
-   "s": "保存",
-   "f": [
-    "src/system/save-remind.tsx"
-   ]
-  },
   "178txx1jzg2": {
    "s": "确认",
    "f": [
     "src/system/save-remind.tsx"
-   ]
-  },
-  "1t1xkkll41n": {
-   "s": "可用",
-   "ctx": "API key status: checked and working",
-   "f": [
-    "src/lib/keygate.js"
    ]
   },
   "08l22z708zo": {
@@ -16799,147 +15429,6 @@
     "src/lib/garden-html.js",
     "src/lib/garden.js",
     "src/lib/poster.js"
-   ]
-  },
-  "1b7g6zwvfnb": {
-   "s": "公开",
-   "ctx": "Event calendar scope: the city calendar and bulletin board",
-   "key": true,
-   "f": [
-    "src/lib/ev.js"
-   ]
-  },
-  "0es9yxmzkxe": {
-   "s": "小红书",
-   "ctx": "Platform name: Xiaohongshu (RedNote)",
-   "f": [
-    "src/lib/brands.js"
-   ]
-  },
-  "145y0s3musm": {
-   "s": "微信公众号",
-   "ctx": "Platform name: WeChat Official Account",
-   "f": [
-    "src/lib/brands.js"
-   ]
-  },
-  "1h4cv35tnej": {
-   "s": "微博",
-   "ctx": "Platform name: Sina Weibo",
-   "f": [
-    "src/lib/brands.js"
-   ]
-  },
-  "1lhtq8ti4g0": {
-   "s": "哔哩哔哩",
-   "ctx": "Platform name: Bilibili",
-   "f": [
-    "src/lib/brands.js"
-   ]
-  },
-  "23kudlpz96z": {
-   "s": "抖音",
-   "ctx": "Platform name: Douyin (the Chinese version of TikTok)",
-   "f": [
-    "src/lib/brands.js"
-   ]
-  },
-  "1i39vlzfc2u": {
-   "s": "知乎",
-   "ctx": "Platform name: Zhihu",
-   "f": [
-    "src/lib/brands.js"
-   ]
-  },
-  "1gclpisc43p": {
-   "s": "前往配置",
-   "ctx": "Link: go to the Embassy to set up the key for this city",
-   "f": [
-    "src/lib/city-off.js"
-   ]
-  },
-  "0rreqjlniuu": {
-   "s": "门限",
-   "ctx": "City rule: how many votes appointing or removing a coordinator takes",
-   "f": [
-    "src/lib/charter.js"
-   ]
-  },
-  "23su24vawpz": {
-   "s": "时效",
-   "ctx": "City rule: how long a motion stays open before it expires",
-   "f": [
-    "src/lib/charter.js"
-   ]
-  },
-  "1jkyx46alix": {
-   "s": "日常事务",
-   "ctx": "City rule: which matters count with a single coordinator's signature",
-   "f": [
-    "src/lib/charter.js"
-   ]
-  },
-  "17wztfaybsl": {
-   "s": "本人卸任",
-   "ctx": "City rule",
-   "f": [
-    "src/lib/charter.js"
-   ]
-  },
-  "0kudhz9kjof": {
-   "s": "任命",
-   "ctx": "City rule: what an appointed person must satisfy",
-   "f": [
-    "src/lib/charter.js"
-   ]
-  },
-  "0yfuv5wu10s": {
-   "s": "邀请",
-   "ctx": "City rule: the limit on invitation links",
-   "f": [
-    "src/lib/charter.js"
-   ]
-  },
-  "0sjt7fzm3y4": {
-   "s": "余额较低",
-   "ctx": "API key status: working, but the account balance is below the alert threshold",
-   "f": [
-    "src/lib/keygate.js"
-   ]
-  },
-  "0l3ym1h5gt2": {
-   "s": "余额已用完",
-   "ctx": "API key status: account balance is used up, calls will be rejected",
-   "f": [
-    "src/lib/keygate.js"
-   ]
-  },
-  "20u80uvjby6": {
-   "s": "密钥无效",
-   "ctx": "API key status: key is wrong or has been revoked",
-   "f": [
-    "src/lib/keygate.js"
-   ]
-  },
-  "13tbphdohed": {
-   "s": "检测失败",
-   "ctx": "API key status: this time the provider could not be reached to check",
-   "f": [
-    "src/lib/keygate.js"
-   ]
-  },
-  "21hrrs01nug": {
-   "s": "未检测",
-   "ctx": "API key status: not checked yet",
-   "f": [
-    "src/lib/keygate.js"
-   ]
-  },
-  "0d358trm34d": {
-   "s": "所有者",
-   "ctx": "Verification: the owner of the website",
-   "f": [
-    "src/lib/garden-html.js"
    ]
   },
   "1muth7z0a98": {
@@ -17844,57 +16333,155 @@
     "src/garden/read.js"
    ],
    "ctx": "Read page: the owner has taken this site offline"
+  },
+  "1kwcp6ft6fi": {
+   "s": "WeChat Official Accounts",
+   "ctx": "Platform name: WeChat Official Account",
+   "f": [
+    "src/lib/brands.js"
+   ]
+  },
+  "27orjwjzrhk": {
+   "s": "Weibo",
+   "f": [
+    "src/lib/inapp.js"
+   ]
+  },
+  "1gb24usd3bz": {
+   "s": "Douyin",
+   "f": [
+    "src/lib/inapp.js"
+   ]
+  },
+  "0ch3wz7jtng": {
+   "s": "Threshold",
+   "ctx": "City rule: how many votes appointing or removing a coordinator takes",
+   "f": [
+    "src/lib/charter.js"
+   ]
+  },
+  "1rwzca5ytyt": {
+   "s": "Time Limit",
+   "ctx": "City rule: how long a motion stays open before it expires",
+   "f": [
+    "src/lib/charter.js"
+   ]
+  },
+  "1kyt1kj7jxb": {
+   "s": "A motion that doesn’t reach the threshold within {days} days expires. Motions about the same matter are merged, and a later one counts as approval.",
+   "f": [
+    "src/lib/charter.js"
+   ]
+  },
+  "0sjr3ojedij": {
+   "s": "Day-to-Day Matters",
+   "ctx": "City rule: which matters count with a single coordinator's signature",
+   "f": [
+    "src/lib/charter.js"
+   ]
+  },
+  "1gbnv4aaar6": {
+   "s": "Stepping Down",
+   "ctx": "City rule",
+   "f": [
+    "src/lib/charter.js"
+   ]
+  },
+  "1cjvnxf5xhs": {
+   "s": "Appointments",
+   "ctx": "City rule: what an appointed person must satisfy",
+   "f": [
+    "src/lib/charter.js"
+   ]
+  },
+  "1r92pa0p0y2": {
+   "s": "Invitations",
+   "ctx": "City rule: the limit on invitation links",
+   "f": [
+    "src/lib/charter.js"
+   ]
+  },
+  "0kbyvr0s05b": {
+   "s": "Working",
+   "ctx": "API key status: checked and working",
+   "f": [
+    "src/lib/keygate.js"
+   ]
+  },
+  "207atbx6bo4": {
+   "s": "Low balance",
+   "ctx": "API key status: working, but the account balance is below the alert threshold",
+   "f": [
+    "src/lib/keygate.js"
+   ]
+  },
+  "0wdi798h8f6": {
+   "s": "Balance used up",
+   "ctx": "API key status: account balance is used up, calls will be rejected",
+   "f": [
+    "src/lib/keygate.js"
+   ]
+  },
+  "0el94qzgjcf": {
+   "s": "Key not valid",
+   "ctx": "API key status: key is wrong or has been revoked",
+   "f": [
+    "src/lib/keygate.js"
+   ]
+  },
+  "2a94nqffqeb": {
+   "s": "Couldn’t check",
+   "ctx": "API key status: this time the provider could not be reached to check",
+   "f": [
+    "src/lib/keygate.js"
+   ]
+  },
+  "0swgokul0hv": {
+   "s": "Not checked",
+   "ctx": "API key status: not checked yet",
+   "f": [
+    "src/lib/keygate.js"
+   ]
+  },
+  "0g8alpgrv0j": {
+   "s": "{city}: The {name} balance is used up.",
+   "note": "city 是城的名字，name 是服务商（DeepSeek、OpenRouter……）。动手之前发现这把密钥的余额用完，不开始",
+   "f": [
+    "src/lib/keygate.js"
+   ]
+  },
+  "02pdr0bsjxu": {
+   "s": "{city}: The {name} API key isn’t valid.",
+   "note": "同上：密钥不对或已被撤销，不开始",
+   "f": [
+    "src/lib/keygate.js"
+   ]
+  },
+  "1hra47w0x10": {
+   "s": "Only coordinators can set up keys.",
+   "f": [
+    "src/lib/said.js"
+   ]
+  },
+  "123xidhiow8": {
+   "s": "Couldn’t copy.",
+   "f": [
+    "src/lib/ui.js"
+   ]
+  },
+  "016ivvumif8": {
+   "s": "Only coordinators can connect Social Layer.",
+   "prev": [
+    "16ilix9wt7s"
+   ],
+   "f": [
+    "src/lib/said.js"
+   ]
   }
  },
  "passport": {
-  "1lce4blmm6k": {
-   "s": "入城",
-   "f": [
-    "src/apps/passport/index.js"
-   ]
-  },
-  "0io19sf1qj5": {
-   "s": "分享",
-   "f": [
-    "src/apps/passport/index.js"
-   ]
-  },
-  "0y0gqry985t": {
-   "s": "复制失败",
-   "f": [
-    "src/apps/passport/index.js"
-   ]
-  },
-  "06uwyt1q1p2": {
-   "s": "复制链接",
-   "f": [
-    "src/apps/passport/index.js"
-   ]
-  },
   "129chnsa96t": {
    "s": "居民",
-   "f": [
-    "src/apps/passport/index.js",
-    "src/apps/passport/view.jsx"
-   ]
-  },
-  "0a3okt8gika": {
-   "s": "已复制",
-   "f": [
-    "src/apps/passport/index.js"
-   ]
-  },
-  "1b29fdqwsy5": {
-   "s": "无法连接",
-   "f": [
-    "src/apps/passport/index.js"
-   ]
-  },
-  "29lyvkcjwfl": {
-   "s": "确定",
-   "prev": [
-    "2esw4563856"
-   ],
    "f": [
     "src/apps/passport/index.js",
     "src/apps/passport/view.jsx"
@@ -17905,12 +16492,6 @@
    "f": [
     "src/apps/passport/index.js",
     "src/apps/passport/view.jsx"
-   ]
-  },
-  "0f1iyaotey8": {
-   "s": "邀请链接",
-   "f": [
-    "src/apps/passport/index.js"
    ]
   },
   "1s3gh9q5drr": {
@@ -17951,32 +16532,8 @@
     "src/apps/passport/view.jsx"
    ]
   },
-  "093ricukagu": {
-   "s": "建城",
-   "f": [
-    "src/apps/passport/view.jsx"
-   ]
-  },
-  "0tmrz1b7qtf": {
-   "s": "待领签证",
-   "f": [
-    "src/apps/passport/view.jsx"
-   ]
-  },
   "1n678dwzaq5": {
    "s": "护照",
-   "f": [
-    "src/apps/passport/view.jsx"
-   ]
-  },
-  "1mhkvmzd2wo": {
-   "s": "本人",
-   "f": [
-    "src/apps/passport/view.jsx"
-   ]
-  },
-  "05q6w5zicl1": {
-   "s": "申请",
    "f": [
     "src/apps/passport/view.jsx"
    ]
@@ -17990,23 +16547,6 @@
   "1ylucepw4v5": {
    "s": "链接",
    "ctx": "Button: view this invitation's link again",
-   "f": [
-    "src/apps/passport/index.js"
-   ]
-  },
-  "1vbvlj5vp8r": {
-   "s": "待领取",
-   "ctx": "Visa page stamp on the passport: invitation sent, not yet claimed",
-   "prev": [
-    "21ux2uie1kj"
-   ],
-   "f": [
-    "src/apps/passport/view.jsx"
-   ]
-  },
-  "0gxcbrupdyv": {
-   "s": "撤回",
-   "ctx": "Button: withdraw this invitation",
    "f": [
     "src/apps/passport/index.js"
    ]
@@ -18190,18 +16730,6 @@
     "src/apps/plaza/manifest.js"
    ]
   },
-  "2fg99zzisq8": {
-   "s": "今天",
-   "f": [
-    "src/apps/plaza/view.tsx"
-   ]
-  },
-  "2eeicfmxjla": {
-   "s": "关闭",
-   "f": [
-    "src/apps/plaza/view.tsx"
-   ]
-  },
   "18n74p7nvv1": {
    "s": "图文稿",
    "f": [
@@ -18222,12 +16750,6 @@
   },
   "2bro2gt3w2u": {
    "s": "文件",
-   "f": [
-    "src/apps/plaza/view.tsx"
-   ]
-  },
-  "0l7al916d89": {
-   "s": "明天",
    "f": [
     "src/apps/plaza/view.tsx"
    ]
@@ -18392,12 +16914,6 @@
     "src/apps/podcast/view.jsx"
    ]
   },
-  "298yk3m6ktl": {
-   "s": "无法读取图片",
-   "f": [
-    "src/apps/podcast/index.js"
-   ]
-  },
   "2dn2vmx5ufj": {
    "s": "邮箱格式不正确",
    "f": [
@@ -18418,86 +16934,14 @@
     "src/apps/podcast/manifest.js"
    ]
   },
-  "1fehavvj4uz": {
-   "s": "主播",
-   "f": [
-    "src/apps/podcast/view.jsx"
-   ]
-  },
-  "19vves1ngc5": {
-   "s": "保存",
-   "f": [
-    "src/apps/podcast/view.jsx"
-   ]
-  },
-  "0hg815j2k1w": {
-   "s": "分类",
-   "f": [
-    "src/apps/podcast/view.jsx"
-   ]
-  },
-  "08g59q53are": {
-   "s": "单集",
-   "f": [
-    "src/apps/podcast/view.jsx"
-   ]
-  },
   "1mi614hpsmz": {
    "s": "发布",
    "f": [
     "src/apps/podcast/view.jsx"
    ]
   },
-  "1k0721wfvf5": {
-   "s": "名称",
-   "f": [
-    "src/apps/podcast/view.jsx"
-   ]
-  },
-  "0y0gqry985t": {
-   "s": "复制失败",
-   "f": [
-    "src/apps/podcast/view.jsx"
-   ]
-  },
-  "0a3okt8gika": {
-   "s": "已复制",
-   "f": [
-    "src/apps/podcast/view.jsx"
-   ]
-  },
-  "0bqt8am12xj": {
-   "s": "标题",
-   "f": [
-    "src/apps/podcast/view.jsx"
-   ]
-  },
-  "25qnx9rluvb": {
-   "s": "移除",
-   "f": [
-    "src/apps/podcast/view.jsx"
-   ]
-  },
   "1ciqs27j9eg": {
    "s": "简介",
-   "f": [
-    "src/apps/podcast/view.jsx"
-   ]
-  },
-  "1un7d8qun1a": {
-   "s": "类型",
-   "f": [
-    "src/apps/podcast/view.jsx"
-   ]
-  },
-  "13bbfvan0up": {
-   "s": "编辑",
-   "f": [
-    "src/apps/podcast/view.jsx"
-   ]
-  },
-  "19ux22n4sl0": {
-   "s": "联系邮箱",
    "f": [
     "src/apps/podcast/view.jsx"
    ]
@@ -18510,12 +16954,6 @@
   },
   "27vhvq9swk3": {
    "s": "返回桌面",
-   "f": [
-    "src/apps/podcast/view.jsx"
-   ]
-  },
-  "2buss4rpquu": {
-   "s": "选填",
    "f": [
     "src/apps/podcast/view.jsx"
    ]
@@ -18537,6 +16975,74 @@
    "ctx": "edit details button",
    "f": [
     "src/apps/podcast/view.jsx"
+   ]
+  },
+  "21rjkq8k9uj": {
+   "s": "Remove",
+   "f": [
+    "src/apps/podcast/view.jsx"
+   ]
+  },
+  "12lewi7lj6d": {
+   "s": "Title",
+   "f": [
+    "src/apps/podcast/view.jsx"
+   ]
+  },
+  "1ls4al65qvg": {
+   "s": "Description",
+   "f": [
+    "src/apps/podcast/view.jsx"
+   ]
+  },
+  "02ya9mwuy6n": {
+   "s": "Home",
+   "f": [
+    "src/apps/podcast/view.jsx"
+   ]
+  },
+  "2bdu34ugbiy": {
+   "s": "Episodes",
+   "f": [
+    "src/apps/podcast/view.jsx"
+   ]
+  },
+  "1bm5zscauco": {
+   "s": "Cancel",
+   "f": [
+    "src/apps/podcast/index.js",
+    "src/apps/podcast/view.jsx"
+   ]
+  },
+  "1zsap8x3yrr": {
+   "s": "Save",
+   "f": [
+    "src/apps/podcast/view.jsx"
+   ]
+  },
+  "123xidhiow8": {
+   "s": "Couldn’t copy.",
+   "f": [
+    "src/apps/podcast/view.jsx"
+   ]
+  },
+  "0nr0t1yan4f": {
+   "s": "Host",
+   "f": [
+    "src/apps/podcast/view.jsx"
+   ]
+  },
+  "1vbgld383ss": {
+   "s": "Contact email",
+   "f": [
+    "src/apps/podcast/view.jsx"
+   ]
+  },
+  "1p19rvtfyka": {
+   "s": "Podcasts",
+   "ctx": "manifest.name",
+   "f": [
+    "src/apps/podcast/manifest.js"
    ]
   }
  },
@@ -18566,157 +17072,11 @@
   }
  },
  "sola": {
-  "1stly9tyffh": {
-   "s": "停止自动收入？",
-   "f": [
-    "src/apps/sola/auto.js"
-   ]
-  },
   "053cv2wa6a3": {
    "s": "取消",
    "f": [
     "src/apps/sola/auto.js",
     "src/apps/sola/index.js"
-   ]
-  },
-  "29994ydnrch": {
-   "s": "已收入的 {n} 场保留在日历中",
-   "f": [
-    "src/apps/sola/auto.js"
-   ]
-  },
-  "07ovzewc0i5": {
-   "s": "按标签",
-   "f": [
-    "src/apps/sola/auto.js"
-   ]
-  },
-  "2e449fz0obm": {
-   "s": "收入的活动进入 {city} 的日历；Social Layer 上的修改、取消随之同步",
-   "key": true,
-   "f": [
-    "src/apps/sola/auto.js"
-   ]
-  },
-  "0i4cnlpoxb9": {
-   "s": "正在读取",
-   "f": [
-    "src/apps/sola/auto.js",
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "0g9gdhjou3u": {
-   "s": "此服务器代你签名，你卸任后自动停止",
-   "key": true,
-   "f": [
-    "src/apps/sola/auto.js"
-   ]
-  },
-  "1u5tk8xgnj5": {
-   "s": "每周重复的活动",
-   "f": [
-    "src/apps/sola/auto.js"
-   ]
-  },
-  "06tcsyoq4rg": {
-   "s": "符合 {n} 场 · 之后新增的一并收入",
-   "f": [
-    "src/apps/sola/auto.js"
-   ]
-  },
-  "1jnb2ywkwbx": {
-   "s": "自动收入 · {group}",
-   "f": [
-    "src/apps/sola/auto.js"
-   ]
-  },
-  "0y0wrqug2or": {
-   "s": "范围",
-   "f": [
-    "src/apps/sola/auto.js"
-   ]
-  },
-  "0hzs58r1hou": {
-   "s": "请先填写起始日期",
-   "f": [
-    "src/apps/sola/auto.js"
-   ]
-  },
-  "18u80bbg96r": {
-   "s": "请先选择标签",
-   "f": [
-    "src/apps/sola/auto.js"
-   ]
-  },
-  "18m3xycq9nu": {
-   "s": "起始日期",
-   "f": [
-    "src/apps/sola/auto.js"
-   ]
-  },
-  "17jp1tg6snb": {
-   "s": "{name} 已卸任",
-   "f": [
-    "src/apps/sola/auto.jsx"
-   ]
-  },
-  "1kdtc5wsu0d": {
-   "s": "{time} 已同步",
-   "f": [
-    "src/apps/sola/auto.jsx"
-   ]
-  },
-  "2286rqzkhy5": {
-   "s": "{time} 重试",
-   "f": [
-    "src/apps/sola/auto.jsx"
-   ]
-  },
-  "0cxw4yipiz0": {
-   "s": "即将举行 {n} 场",
-   "prev": [
-    "11jwupp9c9z"
-   ],
-   "f": [
-    "src/apps/sola/auto.jsx"
-   ]
-  },
-  "1qkg8fr312c": {
-   "s": "取消订阅",
-   "f": [
-    "src/apps/sola/auto.jsx"
-   ]
-  },
-  "0fjvriwy53t": {
-   "s": "在 {host} 上运行",
-   "f": [
-    "src/apps/sola/auto.jsx"
-   ]
-  },
-  "0qrugk62qa3": {
-   "s": "在其他服务器上运行",
-   "f": [
-    "src/apps/sola/auto.jsx"
-   ]
-  },
-  "166voh3g4un": {
-   "s": "已收入 {n} 场",
-   "f": [
-    "src/apps/sola/auto.jsx"
-   ]
-  },
-  "033lnyz6m0a": {
-   "s": "排队中",
-   "f": [
-    "src/apps/sola/auto.jsx",
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "1b29fdqwsy5": {
-   "s": "无法连接",
-   "f": [
-    "src/apps/sola/auto.jsx",
-    "src/apps/sola/parts.jsx"
    ]
   },
   "275c7reomnc": {
@@ -18730,18 +17090,6 @@
     "src/apps/sola/parts.jsx"
    ]
   },
-  "008vepuo8ui": {
-   "s": "本城的组",
-   "f": [
-    "src/apps/sola/auto.jsx"
-   ]
-  },
-  "055kc5x3kfe": {
-   "s": "自 {date} 起",
-   "f": [
-    "src/apps/sola/auto.jsx"
-   ]
-  },
   "08gbbixhc7b": {
    "s": "自动收入",
    "f": [
@@ -18749,142 +17097,11 @@
     "src/apps/sola/parts.jsx"
    ]
   },
-  "0wyunyx8lnh": {
-   "s": "重新开启",
-   "f": [
-    "src/apps/sola/auto.jsx"
-   ]
-  },
-  "2b9q0yq83y6": {
-   "s": "{n} 场",
-   "f": [
-    "src/apps/sola/index.js",
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "2dwgw5ak153": {
-   "s": "{n} 场已收入 {city} 的日历",
-   "prev": [
-    "14wtf94zs2x"
-   ],
-   "f": [
-    "src/apps/sola/index.js"
-   ]
-  },
   "2bnzpid9sq9": {
    "s": "仅协调者可连接 Social Layer",
    "prev": [
     "16ilix9wt7s"
    ],
-   "f": [
-    "src/apps/sola/index.js"
-   ]
-  },
-  "1dvj5bwmhuw": {
-   "s": "发送至的组",
-   "f": [
-    "src/apps/sola/index.js"
-   ]
-  },
-  "05hcxop8isc": {
-   "s": "对应到本城居民",
-   "f": [
-    "src/apps/sola/index.js"
-   ]
-  },
-  "0z0y9iiw1cx": {
-   "s": "已发送的活动仍保留在 Social Layer 上；此后通过的活动不再发送",
-   "key": true,
-   "prev": [
-    "07dl26r8bz2"
-   ],
-   "f": [
-    "src/apps/sola/index.js"
-   ]
-  },
-  "1bt87mnziir": {
-   "s": "已同步更新 {n} 场",
-   "prev": [
-    "2d836f9dq1i"
-   ],
-   "f": [
-    "src/apps/sola/index.js"
-   ]
-  },
-  "18p95t9p6bj": {
-   "s": "已收入 {city} 的日历",
-   "prev": [
-    "0cupddiykuo"
-   ],
-   "f": [
-    "src/apps/sola/index.js"
-   ]
-  },
-  "1l8hu56yrzk": {
-   "s": "已重新提交",
-   "f": [
-    "src/apps/sola/index.js"
-   ]
-  },
-  "01sjgfn8blz": {
-   "s": "搜索居民",
-   "f": [
-    "src/apps/sola/index.js"
-   ]
-  },
-  "1tnbdrvc71p": {
-   "s": "搜索组",
-   "f": [
-    "src/apps/sola/index.js"
-   ]
-  },
-  "1sbc4nxpfcd": {
-   "s": "断开",
-   "f": [
-    "src/apps/sola/index.js",
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "0g816gtwgmh": {
-   "s": "断开 Social Layer？",
-   "f": [
-    "src/apps/sola/index.js"
-   ]
-  },
-  "0imqxn3uf81": {
-   "s": "未找到",
-   "f": [
-    "src/apps/sola/index.js"
-   ]
-  },
-  "0l31pp74ysj": {
-   "s": "正在搜索…",
-   "f": [
-    "src/apps/sola/index.js"
-   ]
-  },
-  "0044rohbcde": {
-   "s": "此服务器未启用 Social Layer 发件箱",
-   "prev": [
-    "0kwnuh2i88v"
-   ],
-   "f": [
-    "src/apps/sola/index.js"
-   ]
-  },
-  "1fx6h0g0um6": {
-   "s": "订阅后，其全部活动列在月历中；收入的活动才进入本城日历",
-   "key": true,
-   "prev": [
-    "1v4xc7posx5",
-    "03ugyrbtda9"
-   ],
-   "f": [
-    "src/apps/sola/index.js"
-   ]
-  },
-  "10k9ar39dbl": {
-   "s": "订阅组",
    "f": [
     "src/apps/sola/index.js"
    ]
@@ -18921,460 +17138,8 @@
     "src/apps/sola/manifest.js"
    ]
   },
-  "15jgixyk9dy": {
-   "s": "{date}，{n} 场，已收入 {k} 场",
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "0pddd0ez4xe": {
-   "s": "{n} 场未发送至 Social Layer",
-   "prev": [
-    "0tcbhi1rarw"
-   ],
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "144lc0y0b6q": {
-   "s": "「{place}」对应的 Social Layer 场地",
-   "prev": [
-    "17akperpubf"
-   ],
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "0jccbpj89sp": {
-   "s": "Social Layer 上已取消",
-   "prev": [
-    "0xvhb699piu"
-   ],
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "1nnmwcsfpzp": {
-   "s": "Social Layer 上的场地",
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "0i8wtspkyaq": {
-   "s": "Social Layer 上的类型",
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "1ujfmqug064": {
-   "s": "Social Layer 审核中",
-   "prev": [
-    "13elll8fxki"
-   ],
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "079ioed2i88": {
-   "s": "Social Layer 拒绝接收",
-   "prev": [
-    "13elll8fxki"
-   ],
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "1vtiiedmeqo": {
-   "s": "Social Layer 的场地",
-   "prev": [
-    "13elll8fxki"
-   ],
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "2719t3q6f0p": {
-   "s": "Social Layer 连接已断开",
-   "prev": [
-    "13elll8fxki"
-   ],
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "1lzpdxb0y3i": {
-   "s": "上个月",
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "1xtaekehs6h": {
-   "s": "下个月",
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "0tgyd0w6v1s": {
-   "s": "不带场地发送",
-   "prev": [
-    "00gfd7vev01"
-   ],
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "1cnse41e61b": {
-   "s": "仅填写名称，不占用场地",
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "2fg99zzisq8": {
-   "s": "今天",
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "1l7xy45vdp6": {
-   "s": "最早 {date}",
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "06m3l00eqqw": {
-   "s": "协调者重新连接后继续发送",
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "0n1cwuy1wg6": {
-   "s": "发送失败",
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "0mqsk0kmfkk": {
-   "s": "发送范围",
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "1pfspn2xvan": {
-   "s": "取自 Social Layer · 收入的活动进入 {city} 的日历，署名为你",
-   "key": true,
-   "prev": [
-    "00xx927re2m"
-   ],
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "2497hk39ltx": {
-   "s": "同时发布于 Social Layer",
-   "prev": [
-    "0udqe01hjgt"
-   ],
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "1wy3btm6sl3": {
-   "s": "同时发送至",
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "0vkgv9prks2": {
-   "s": "同时发送至 Social Layer",
-   "prev": [
-    "0udqe01hjgt"
-   ],
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "0nf3o0zycsa": {
-   "s": "同时发送至 Social Layer · {group}",
-   "key": true,
-   "prev": [
-    "1ip5regjpxq"
-   ],
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "0xmcc96ancu": {
-   "s": "同步更新",
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "0kxumk4imdb": {
-   "s": "同系列之后另有 {n} 场",
-   "prev": [
-    "1gy6d8e1moe",
-    "1q9opcdvuqz"
-   ],
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "24ldxiyjsg5": {
-   "s": "在 Social Layer 上查看「{title}」",
-   "prev": [
-    "1g6egwg3x4a"
-   ],
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "0w65jplzuh1": {
-   "s": "在 Social Layer 上查看本场活动",
-   "prev": [
-    "0xvhb699piu"
-   ],
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "1qe25a46357": {
-   "s": "对应后，该账号的活动以这位居民在本城的身份显示",
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "0cp5ewgns9e": {
-   "s": "对应居民",
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "1x8vr4z5w3o": {
-   "s": "尚未订阅组",
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "1it9kay4r33": {
-   "s": "尚未连接 Social Layer",
-   "prev": [
-    "0udqe01hjgt"
-   ],
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "03xz0hbgrg9": {
-   "s": "已发送",
-   "prev": [
-    "1q6udodsnzx"
-   ],
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "1t8xq7oa4kt": {
-   "s": "已发送的活动",
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "1lnjncj5swn": {
-   "s": "已在其他服务器上连接",
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "190sks1qzso": {
-   "s": "已撤回",
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "037sfwrzgc9": {
-   "s": "已收入 {n}",
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "0yd11riuc0g": {
-   "s": "已收入的 {n} 场在 Social Layer 上有改动",
-   "prev": [
-    "0xvhb699piu"
-   ],
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "0wo2d73c9ee": {
-   "s": "已订阅的组",
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "1siacfxjt6e": {
-   "s": "已跳过",
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "00o692aw1ts": {
-   "s": "待审核通过",
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "0t7uoxk9ns8": {
-   "s": "收入这一天的 {n} 场",
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "1h545bsh632": {
-   "s": "整个系列",
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "027g3mlt47g": {
-   "s": "暂无待发送的活动",
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "1ryeavciivm": {
-   "s": "暂无订阅的组",
-   "prev": [
-    "0le70klezcd"
-   ],
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "0bq9apxm9rh": {
-   "s": "更换组",
-   "prev": [
-    "2fbfwydyewq"
-   ],
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
   "0brwmr1xl3a": {
    "s": "未命名",
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "19eow3h1c1i": {
-   "s": "未收入",
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "24ud4ot9utf": {
-   "s": "查看",
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "207n09899yn": {
-   "s": "由本城发送",
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "0dxbhmi4flr": {
-   "s": "稍后将重试",
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "1lbu4cf651f": {
-   "s": "立即重试",
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "20wlbta76pm": {
-   "s": "策展人选中后同时发送至 Social Layer · {group}",
-   "key": true,
-   "prev": [
-    "1ip5regjpxq"
-   ],
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "1un7d8qun1a": {
-   "s": "类型",
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "1a209pd2ctn": {
-   "s": "解除对应",
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "1iar3jmvi6i": {
-   "s": "订阅",
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "136h37zv928": {
-   "s": "账号 {name}",
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "28l1f5pphpl": {
-   "s": "跳过",
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "0eyrnhfzz94": {
-   "s": "这一天暂无活动",
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "03g04zbensn": {
-   "s": "连接已断开",
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "1uxc2jdck19": {
-   "s": "逐场选择",
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "1547zay0fip": {
-   "s": "通过后发送",
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "1qoeny6q8va": {
-   "s": "通过后同时发送至 Social Layer · {group}",
-   "key": true,
-   "prev": [
-    "1878ha3t9bn"
-   ],
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "1mesfspnkfr": {
-   "s": "重新连接",
-   "prev": [
-    "1fkm4ieqv7p"
-   ],
    "f": [
     "src/apps/sola/parts.jsx"
    ]
@@ -19385,30 +17150,9 @@
     "src/apps/sola/parts.jsx"
    ]
   },
-  "100yzpsx2f2": {
-   "s": "设置",
-   "ctx": "Button: change the start date and scope of auto-import",
-   "f": [
-    "src/apps/sola/auto.jsx"
-   ]
-  },
   "2glpq05klnu": {
    "s": "全部",
    "ctx": "Scope: all events in the group",
-   "f": [
-    "src/apps/sola/auto.js"
-   ]
-  },
-  "1md160k2apr": {
-   "s": "已连接",
-   "ctx": "Tag: this city is connected to Social Layer",
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "0wtjbtp3w4j": {
-   "s": "停止",
-   "ctx": "Button: stop automatic import",
    "f": [
     "src/apps/sola/auto.js"
    ]
@@ -19420,64 +17164,75 @@
     "src/apps/sola/auto.jsx"
    ]
   },
-  "15jnm38yroz": {
-   "s": "收入",
-   "ctx": "Button: import this event from Social Layer into the city calendar",
+  "1f71ah0yrfd": {
+   "s": "Sent",
+   "prev": [
+    "1q6udodsnzx"
+   ],
    "f": [
     "src/apps/sola/parts.jsx"
    ]
   },
-  "1gxcsbxnvuq": {
-   "s": "收入",
-   "ctx": "Tab: import events from Social Layer",
+  "2464qs7f3yc": {
+   "s": "Queued",
+   "f": [
+    "src/apps/sola/auto.jsx",
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "11zn8qdhu53": {
+   "s": "In review on Social Layer",
+   "prev": [
+    "13elll8fxki"
+   ],
    "f": [
     "src/apps/sola/parts.jsx"
    ]
   },
-  "2f4qn4gqnn6": {
-   "s": "恢复",
-   "ctx": "Button: put a deleted event back where it was",
+  "185cfuirkzd": {
+   "s": "Removed",
    "f": [
     "src/apps/sola/parts.jsx"
    ]
   },
-  "0e0h4m970tz": {
-   "s": "已取消",
-   "ctx": "Tag: this event was canceled on Social Layer",
+  "2dyvmlhphax": {
+   "s": "Canceled on Social Layer",
+   "prev": [
+    "0xvhb699piu"
+   ],
    "f": [
     "src/apps/sola/parts.jsx"
    ]
   },
-  "0yyykroj9k6": {
-   "s": "已结束",
-   "ctx": "Segment: events that have ended",
+  "12ul8i9jjkk": {
+   "s": "Couldn’t send.",
    "f": [
     "src/apps/sola/parts.jsx"
    ]
   },
-  "298g28l7j5x": {
-   "s": "所有者",
-   "ctx": "Role in a Social Layer group: owner",
+  "0esl52x4w4a": {
+   "s": "Disconnected",
    "f": [
-    "src/apps/sola/index.js"
+    "src/apps/sola/parts.jsx"
    ]
   },
-  "07f1enhj1gz": {
-   "s": "管理员",
-   "ctx": "Role in a Social Layer group: manager",
+  "1ghuyt6lrv5": {
+   "s": "Retrying soon",
    "f": [
-    "src/apps/sola/index.js"
+    "src/apps/sola/parts.jsx"
    ]
   },
-  "14itww72ntu": {
-   "s": "开启",
-   "ctx": "Button: turn on automatic import",
+  "0n2bk6g9yt9": {
+   "s": "Not accepted by Social Layer",
+   "prev": [
+    "13elll8fxki"
+   ],
    "f": [
-    "src/apps/sola/auto.js"
+    "src/apps/sola/parts.jsx"
    ]
   },
-  "06ssbf3a17i": {
-   "s": "不发送",
+  "265lgsxna1z": {
+   "s": "Not posting",
    "ctx": "Tag: this event isn't posted to Social Layer",
    "prev": [
     "0z9b9u1nb3c"
@@ -19486,51 +17241,857 @@
     "src/apps/sola/parts.jsx"
    ]
   },
-  "1h4hkipf101": {
-   "s": "不发送",
-   "ctx": "Send scope: no events posted to Social Layer",
+  "053s2st1waj": {
+   "s": "Waiting for approval",
    "f": [
     "src/apps/sola/parts.jsx"
    ]
   },
-  "2d3xmqunx54": {
-   "s": "选择组",
+  "1bx61xab3oa": {
+   "s": "This server doesn’t have Social Layer Outbox turned on.",
+   "prev": [
+    "0kwnuh2i88v"
+   ],
+   "f": [
+    "src/apps/sola/index.js"
+   ]
+  },
+  "07566l4j91n": {
+   "s": "Reconnect",
+   "prev": [
+    "1fkm4ieqv7p"
+   ],
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "0sm2hnwovkp": {
+   "s": "Change Group",
+   "prev": [
+    "2fbfwydyewq"
+   ],
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "0qt1rgthlj3": {
+   "s": "Disconnect",
+   "f": [
+    "src/apps/sola/index.js",
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "13acklajvin": {
+   "s": "Choose Group",
    "ctx": "Button: pick a group using the Social Layer account already signed in for this city",
    "f": [
     "src/apps/sola/parts.jsx"
    ]
   },
-  "15nnw85p8lk": {
-   "s": "已收入",
+  "0v6xgt8472j": {
+   "s": "Group to post to",
+   "f": [
+    "src/apps/sola/index.js"
+   ]
+  },
+  "01mgordbjbi": {
+   "s": "Also post to Social Layer",
+   "prev": [
+    "0udqe01hjgt"
+   ],
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "1b77radefqk": {
+   "s": "{n, plural, one {# upcoming} other {# upcoming}}",
+   "prev": [
+    "11jwupp9c9z"
+   ],
+   "f": [
+    "src/apps/sola/auto.jsx"
+   ]
+  },
+  "05ab7qrp4nm": {
+   "s": "Untitled",
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "0os37zt5e58": {
+   "s": "No events to post yet",
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "1hgnwgswd5m": {
+   "s": "Name only, no venue",
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "0gk4j1u7ovr": {
+   "s": "Also posted to Social Layer if a curator picks it · {group}",
+   "key": true,
+   "prev": [
+    "1ip5regjpxq"
+   ],
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "1jay2t8oqe8": {
+   "s": "Also posted to Social Layer once approved · {group}",
+   "key": true,
+   "prev": [
+    "1878ha3t9bn"
+   ],
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "0udcbnbcvkc": {
+   "s": "Also posted to Social Layer · {group}",
+   "key": true,
+   "prev": [
+    "1ip5regjpxq"
+   ],
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "1hhhbwjdlcx": {
+   "s": "Resubmitted",
+   "f": [
+    "src/apps/sola/index.js"
+   ]
+  },
+  "0kwir818vnc": {
+   "s": "Also post to",
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "00ryzqwq80q": {
+   "s": "Post Without Venue",
+   "prev": [
+    "00gfd7vev01"
+   ],
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "149bitjuv60": {
+   "s": "Try Again",
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "1jvrjhlcs2q": {
+   "s": "Social Layer venue",
+   "prev": [
+    "13elll8fxki"
+   ],
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "0jbnhlucgl0": {
+   "s": "Venue on Social Layer",
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "0k7wfdtk1dy": {
+   "s": "Type",
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "0z97ge2nlr4": {
+   "s": "Type on Social Layer",
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "1cnvclk75lm": {
+   "s": "Social Layer venue for “{place}”",
+   "prev": [
+    "17akperpubf"
+   ],
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "04rmslhvqlj": {
+   "s": "Social Layer is disconnected",
+   "prev": [
+    "13elll8fxki"
+   ],
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "0n07u9u7sbm": {
+   "s": "Posting resumes when a coordinator reconnects.",
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "1lj6wp74y0h": {
+   "s": "{n, plural, one {# event} other {# events}} not posted to Social Layer",
+   "prev": [
+    "0tcbhi1rarw"
+   ],
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "1phta481h2x": {
+   "s": "Earliest: {date}",
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "26k5j93b7e5": {
+   "s": "View",
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "13pttf886pa": {
+   "s": "View This Event on Social Layer",
+   "prev": [
+    "0xvhb699piu"
+   ],
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "0clw9ng97pr": {
+   "s": "Retry Now",
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "1mm11d3xuai": {
+   "s": "Also on Social Layer",
+   "prev": [
+    "0udqe01hjgt"
+   ],
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "0ch2fefkd8i": {
+   "s": "Updated {n, plural, one {# event} other {# events}}",
+   "prev": [
+    "2d836f9dq1i"
+   ],
+   "f": [
+    "src/apps/sola/index.js"
+   ]
+  },
+  "29adslvso4w": {
+   "s": "{n, plural, one {# imported event changed} other {# imported events changed}} on Social Layer",
+   "prev": [
+    "0xvhb699piu"
+   ],
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "065m3mpbypi": {
+   "s": "Sync Changes",
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "1cnsb1o0hzo": {
+   "s": "Followed Groups",
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "2835y525wgy": {
+   "s": "Follow",
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "2cir2fbrzhd": {
+   "s": "No groups followed yet",
+   "ctx": "group list summary",
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "0kdvz3lh82j": {
+   "s": "This city’s group",
+   "f": [
+    "src/apps/sola/auto.jsx"
+   ]
+  },
+  "096bc0fclak": {
+   "s": "Couldn’t connect.",
+   "f": [
+    "src/apps/sola/auto.jsx",
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "16q0ti8t2u8": {
+   "s": "{name} stepped down",
+   "f": [
+    "src/apps/sola/auto.jsx"
+   ]
+  },
+  "12yhuqlekpp": {
+   "s": "{n} imported",
+   "ctx": "event count in status",
+   "f": [
+    "src/apps/sola/auto.jsx"
+   ]
+  },
+  "1jqtnq7ea4q": {
+   "s": "From {date}",
+   "f": [
+    "src/apps/sola/auto.jsx"
+   ]
+  },
+  "01jgagexdwf": {
+   "s": "Synced {time}",
+   "f": [
+    "src/apps/sola/auto.jsx"
+   ]
+  },
+  "0blpk4rmgrr": {
+   "s": "Can’t connect to Social Layer",
+   "prev": [
+    "16d07v5k3mh"
+   ],
+   "f": [
+    "src/apps/sola/auto.jsx",
+    "src/apps/sola/index.js",
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "0kocfzs3f1o": {
+   "s": "Retrying {time}",
+   "f": [
+    "src/apps/sola/auto.jsx"
+   ]
+  },
+  "29cf2bfprrd": {
+   "s": "Running on {host}",
+   "f": [
+    "src/apps/sola/auto.jsx"
+   ]
+  },
+  "1bg675cycke": {
+   "s": "Running on another server",
+   "f": [
+    "src/apps/sola/auto.jsx"
+   ]
+  },
+  "15z2k6z1jr0": {
+   "s": "Stopped",
+   "ctx": "Tag: the person who turned on auto-import stepped down, so auto-import stopped",
+   "f": [
+    "src/apps/sola/auto.jsx"
+   ]
+  },
+  "0g4recdry5m": {
+   "s": "Auto-Import",
+   "f": [
+    "src/apps/sola/auto.jsx",
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "0yb5tprmklq": {
+   "s": "Turn On Again",
+   "f": [
+    "src/apps/sola/auto.jsx"
+   ]
+  },
+  "27vq0hkspd4": {
+   "s": "Settings",
+   "ctx": "Button: change the start date and scope of auto-import",
+   "f": [
+    "src/apps/sola/auto.jsx"
+   ]
+  },
+  "28bmgl0f5f1": {
+   "s": "Unfollow",
+   "f": [
+    "src/apps/sola/auto.jsx"
+   ]
+  },
+  "0qmnexju3xt": {
+   "s": "{n, plural, one {# event} other {# events}} imported to {city}’s calendar",
+   "prev": [
+    "14wtf94zs2x"
+   ],
+   "f": [
+    "src/apps/sola/index.js"
+   ]
+  },
+  "0ap568ega75": {
+   "s": "Imported to {city}’s calendar",
+   "prev": [
+    "0cupddiykuo"
+   ],
+   "f": [
+    "src/apps/sola/index.js"
+   ]
+  },
+  "2g3t8xud3ef": {
+   "s": "Today",
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "1wva5mfvs8z": {
+   "s": "Previous Month",
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "07yzl59ll9e": {
+   "s": "Next Month",
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "0euq1i14auh": {
+   "s": "{date}, {n, plural, one {# event} other {# events}}, {k} imported",
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "0jie0ppu5n0": {
+   "s": "Imported",
    "ctx": "Tag: this event has been imported into the city calendar",
    "f": [
     "src/apps/sola/parts.jsx"
    ]
   },
-  "18rpd8wld0w": {
-   "s": "所有人可发布",
+  "0wezuoqvzlb": {
+   "s": "Not imported",
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "29xp6rlr1le": {
+   "s": "{n, plural, one {# event} other {# events}}",
+   "f": [
+    "src/apps/sola/index.js",
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "0m4meo0btej": {
+   "s": "{n} imported",
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "28ca7vcxdil": {
+   "s": "Import All {n} on This Day",
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "0dfzt2zquun": {
+   "s": "No groups followed yet",
+   "prev": [
+    "0le70klezcd"
+   ],
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "13wd9lemm83": {
+   "s": "Loading…",
+   "f": [
+    "src/apps/sola/auto.js",
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "0mdyb9io5qg": {
+   "s": "No events on this day",
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "1sfgtyc52im": {
+   "s": "{n, plural, one {# more later in this series} other {# more later in this series}}",
+   "prev": [
+    "1gy6d8e1moe",
+    "1q9opcdvuqz"
+   ],
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "294wcw6t41b": {
+   "s": "Posted by this city",
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "1ax9ocgib8r": {
+   "s": "Canceled",
+   "ctx": "Tag: this event was canceled on Social Layer",
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "1ayyaimcl3f": {
+   "s": "Skipped",
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "11xezeg4tfj": {
+   "s": "Import",
+   "ctx": "Button: import this event from Social Layer into the city calendar",
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "0n9ns7bzlrw": {
+   "s": "Whole Series",
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "25zuw1es8rz": {
+   "s": "Skip",
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "03ux67bu76n": {
+   "s": "From Social Layer · imported events go on {city}’s calendar, signed by you",
+   "key": true,
+   "prev": [
+    "00xx927re2m"
+   ],
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "1lg7n1a5tkn": {
+   "s": "Social Layer isn’t connected yet",
+   "prev": [
+    "0udqe01hjgt"
+   ],
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "0ebrosdb5nb": {
+   "s": "Account {name}",
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "0nrfkoq2cf5": {
+   "s": "Post When Approved",
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "2dmmkyekhdj": {
+   "s": "One by One",
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "1mpc9iftjnn": {
+   "s": "None",
+   "ctx": "Send scope: no events posted to Social Layer",
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "1qxgg4u9tqz": {
+   "s": "Connected on another server",
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "27esrvo1oyl": {
+   "s": "Connected",
+   "ctx": "Tag: this city is connected to Social Layer",
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "1iz2t9edm1k": {
+   "s": "What to post",
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "1o6mzlec3mj": {
+   "s": "Posted Events",
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "1m6qpzyi6b0": {
+   "s": "Import",
+   "ctx": "Tab: import events from Social Layer",
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "2at7f3nx5uf": {
+   "s": "Unlink",
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "1ulzi0sg6so": {
+   "s": "Link Resident",
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "2fc6d0xawv1": {
+   "s": "Once linked, this account’s events appear under this resident’s identity in this city.",
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "0nvk0i0876p": {
+   "s": "View “{title}” on Social Layer",
+   "prev": [
+    "1g6egwg3x4a"
+   ],
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "08cwqh830r4": {
+   "s": "Ended",
+   "ctx": "Segment: events that have ended",
+   "f": [
+    "src/apps/sola/parts.jsx"
+   ]
+  },
+  "0yhw4l1o6rm": {
+   "s": "No results",
+   "f": [
+    "src/apps/sola/index.js"
+   ]
+  },
+  "1044zxmzorf": {
+   "s": "Anyone can post",
    "ctx": "Social Layer group: anyone can post events",
    "f": [
     "src/apps/sola/index.js"
    ]
   },
-  "1iqd0pamx6n": {
-   "s": "成员可发布",
+  "1w5kh5xiuwo": {
+   "s": "Members can post",
    "ctx": "Social Layer group: members can post events",
    "f": [
     "src/apps/sola/index.js"
    ]
   },
-  "2bqy8dm95eh": {
-   "s": "仅管理员可发布",
+  "1biw3xzr8af": {
+   "s": "Only managers can post",
    "ctx": "Social Layer group: only managers can post events",
    "f": [
     "src/apps/sola/index.js"
    ]
   },
-  "29j0z5bu48z": {
-   "s": "成员",
+  "1agcgmq8jxe": {
+   "s": "Owner",
+   "ctx": "Role in a Social Layer group: owner",
+   "f": [
+    "src/apps/sola/index.js"
+   ]
+  },
+  "1d7uh8icqe1": {
+   "s": "Manager",
+   "ctx": "Role in a Social Layer group: manager",
+   "f": [
+    "src/apps/sola/index.js"
+   ]
+  },
+  "0odg18syscn": {
+   "s": "Member",
    "ctx": "Role in a Social Layer group: member",
+   "f": [
+    "src/apps/sola/index.js"
+   ]
+  },
+  "0w1gq0z0lu9": {
+   "s": "Searching…",
+   "f": [
+    "src/apps/sola/index.js"
+   ]
+  },
+  "11f3aehk1p2": {
+   "s": "Search groups",
+   "f": [
+    "src/apps/sola/index.js"
+   ]
+  },
+  "08mf4ygpwz7": {
+   "s": "Disconnect Social Layer?",
+   "f": [
+    "src/apps/sola/index.js"
+   ]
+  },
+  "1bm5zscauco": {
+   "s": "Cancel",
+   "f": [
+    "src/apps/sola/auto.js",
+    "src/apps/sola/index.js"
+   ]
+  },
+  "09lkmk7o76u": {
+   "s": "Events already posted stay on Social Layer. Events approved from now on won’t be posted.",
+   "key": true,
+   "prev": [
+    "07dl26r8bz2"
+   ],
+   "f": [
+    "src/apps/sola/index.js"
+   ]
+  },
+  "1lc2mrpo54b": {
+   "s": "Follow a Group",
+   "f": [
+    "src/apps/sola/index.js"
+   ]
+  },
+  "14ov520t1ii": {
+   "s": "When you follow a group, all its events appear on the monthly calendar. Only imported events go on the city’s calendar.",
+   "key": true,
+   "prev": [
+    "1v4xc7posx5",
+    "03ugyrbtda9"
+   ],
+   "f": [
+    "src/apps/sola/index.js"
+   ]
+  },
+  "116qccg1qfy": {
+   "s": "Link to a Resident",
+   "f": [
+    "src/apps/sola/index.js"
+   ]
+  },
+  "1xuz9mm3232": {
+   "s": "Search residents",
+   "f": [
+    "src/apps/sola/index.js"
+   ]
+  },
+  "22wqdb8gwos": {
+   "s": "{n, plural, one {# event matches} other {# events match}} · new ones are imported too",
+   "f": [
+    "src/apps/sola/auto.js"
+   ]
+  },
+  "074fk5kw4b5": {
+   "s": "Enter a start date first.",
+   "f": [
+    "src/apps/sola/auto.js"
+   ]
+  },
+  "1yx4t7a56fz": {
+   "s": "Choose a tag first.",
+   "f": [
+    "src/apps/sola/auto.js"
+   ]
+  },
+  "186z9wd4oqe": {
+   "s": "Auto-Import · {group}",
+   "f": [
+    "src/apps/sola/auto.js"
+   ]
+  },
+  "0uco0wf8t2m": {
+   "s": "Start date",
+   "f": [
+    "src/apps/sola/auto.js"
+   ]
+  },
+  "2e3hwkvr3w3": {
+   "s": "Scope",
+   "f": [
+    "src/apps/sola/auto.js"
+   ]
+  },
+  "2a8uk97hxyh": {
+   "s": "All",
+   "ctx": "Scope: all events in the group",
+   "f": [
+    "src/apps/sola/auto.js"
+   ]
+  },
+  "1kwxrenss6f": {
+   "s": "By Tag",
+   "f": [
+    "src/apps/sola/auto.js"
+   ]
+  },
+  "27b33uxytl1": {
+   "s": "Weekly Recurring Events",
+   "f": [
+    "src/apps/sola/auto.js"
+   ]
+  },
+  "22x8x6u8nlf": {
+   "s": "Imported events go on {city}’s calendar. Changes and cancellations on Social Layer sync to them.",
+   "key": true,
+   "f": [
+    "src/apps/sola/auto.js"
+   ]
+  },
+  "1ad36csbqqo": {
+   "s": "This server signs for you. It stops when you step down.",
+   "key": true,
+   "f": [
+    "src/apps/sola/auto.js"
+   ]
+  },
+  "1gtkxdxap3h": {
+   "s": "Turn On",
+   "ctx": "Button: turn on automatic import",
+   "f": [
+    "src/apps/sola/auto.js"
+   ]
+  },
+  "0rrj4t2sz9j": {
+   "s": "Stop importing automatically?",
+   "f": [
+    "src/apps/sola/auto.js"
+   ]
+  },
+  "2geswatdx3w": {
+   "s": "{n, plural, one {The # imported event stays in the calendar.} other {The # imported events stay in the calendar.}}",
+   "f": [
+    "src/apps/sola/auto.js"
+   ]
+  },
+  "0ceitdnc0x4": {
+   "s": "Stop",
+   "ctx": "Button: stop automatic import",
+   "f": [
+    "src/apps/sola/auto.js"
+   ]
+  },
+  "016ivvumif8": {
+   "s": "Only coordinators can connect Social Layer.",
+   "prev": [
+    "16ilix9wt7s"
+   ],
    "f": [
     "src/apps/sola/index.js"
    ]

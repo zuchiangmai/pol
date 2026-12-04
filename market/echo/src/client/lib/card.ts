@@ -77,7 +77,7 @@ export function renderShareCard({ report, ratio, city, hue, domain, t }: ShareCa
 
   const e = report.event;
   const dateText = [mdLabel(wall(e.start, e.tz)), e.place].filter(Boolean).join(" · ");
-  const mark = report.ageDays >= 0 && report.ageDays < 30 ? t("截至第 {n} 天", { n: report.ageDays }) : "";
+  const mark = report.ageDays >= 0 && report.ageDays < 30 ? t("As of day {n}", { n: report.ageDays }) : "";
 
   if (isOg) {
     g.fillStyle = tone(hue);
@@ -89,17 +89,17 @@ export function renderShareCard({ report, ratio, city, hue, domain, t }: ShareCa
 
     g.fillStyle = PALETTE.ink;
     g.font = `800 48px ${SERIF}`;
-    const titleLines = wrap(g, e.title || t("未命名"), W - 136, 2);
+    const titleLines = wrap(g, e.title || t("Untitled"), W - 136, 2);
     titleLines.forEach((ln, idx) => {
       g.fillText(ln, 68, 146 + idx * 60);
     });
 
     const statY = 290;
     const stats = [
-      { label: t("到场签到"), val: fmt.number(report.turnout.came) },
-      { label: t("城内沉淀"), val: fmt.number(report.city.total) },
-      { label: t("城外独立提及"), val: fmt.number(report.outward.mentions) },
-      { label: t("公开互动"), val: fmt.number(report.outward.eng) },
+      { label: t("On-site check-ins"), val: fmt.number(report.turnout.came) },
+      { label: t("Kept in the city"), val: fmt.number(report.city.total) },
+      { label: t("Independent mentions outside the city"), val: fmt.number(report.outward.mentions) },
+      { label: t("Public engagement"), val: fmt.number(report.outward.eng) },
     ];
     const boxW = (W - 136 - 36) / 4;
     stats.forEach((st, idx) => {
@@ -139,7 +139,7 @@ export function renderShareCard({ report, ratio, city, hue, domain, t }: ShareCa
   g.fillStyle = "#FFFFFF";
   const titleFont = e.title.length > 18 ? 64 : 78;
   g.font = `800 ${titleFont}px ${SERIF}`;
-  const titleLines = wrap(g, e.title || t("未命名"), W - 144, 3);
+  const titleLines = wrap(g, e.title || t("Untitled"), W - 144, 3);
   titleLines.forEach((ln, idx) => {
     g.fillText(ln, 72, 185 + idx * (titleFont + 14));
   });
@@ -147,12 +147,16 @@ export function renderShareCard({ report, ratio, city, hue, domain, t }: ShareCa
   const statY = 432;
   const cols = [
     {
-      label: t("到场签到"),
+      label: t("On-site check-ins"),
       val: fmt.number(report.turnout.came),
-      sub: report.turnout.registered > 0 ? t("报名 {n}", { n: report.turnout.registered }) : "",
+      sub: report.turnout.registered > 0 ? t("{n} signed up", { n: report.turnout.registered }) : "",
     },
-    { label: t("城内沉淀"), val: fmt.number(report.city.total), sub: t("提问 / 录音 / 档案 / 花园") },
-    { label: t("城外独立提及"), val: fmt.number(report.outward.mentions), sub: t("{n} 位作者", { n: report.outward.authors }) },
+    { label: t("Kept in the city"), val: fmt.number(report.city.total), sub: t("Questions, recordings, Archive and Garden") },
+    {
+      label: t("Independent mentions outside the city"),
+      val: fmt.number(report.outward.mentions),
+      sub: t("{n} authors", { n: report.outward.authors }),
+    },
   ];
   const colW = (W - 144 - 32) / 3;
   cols.forEach((c, idx) => {
@@ -185,7 +189,7 @@ export function renderShareCard({ report, ratio, city, hue, domain, t }: ShareCa
   g.stroke();
   g.fillStyle = PALETTE.ink;
   g.font = `700 26px ${SANS}`;
-  g.fillText(t("传播与沉淀时间轴（T-7d 至 T+14d）"), 104, 710);
+  g.fillText(t("Timeline of spread and what remained (day -7 to day +14)"), 104, 710);
   drawTimelineStrip(g, report, 104, 738, W - 208, 164);
 
   const quotes = report.confirmed.filter((m) => (m.quote || m.title) && m.role !== "own").slice(0, 2);

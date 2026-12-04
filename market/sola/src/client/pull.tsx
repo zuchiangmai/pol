@@ -126,27 +126,29 @@ export function Pull(props: SolaPageProps & Here): ReactNode {
   }, [taken, skips, sent, ours]);
   const sync = async (): Promise<void> => {
     await follow2(c, fixes);
-    toast(t("已同步更新 {n} 场", { n: fixes.length }));
+    toast(t("Updated {n, plural, one {# event} other {# events}}", { n: fixes.length }));
     setFixes([]);
   };
   return (
     <>
       {fixes.length && !closed ? (
         <div className="cu-note warn sl-fix">
-          <span className="grow">{t("已收入的 {n} 场在 Social Layer 上有改动", { n: fixes.length })}</span>
+          <span className="grow">
+            {t("{n, plural, one {# imported event changed} other {# imported events changed}} on Social Layer", { n: fixes.length })}
+          </span>
           <button type="button" className="cu-b sm" disabled={busy} onClick={run(sync)}>
-            {t("同步更新")}
+            {t("Sync Changes")}
           </button>
         </div>
       ) : null}
       <div className="sl-pull">
         <section className="cu-card">
           <h3>
-            {t("已订阅的组")}
+            {t("Followed Groups")}
             <span className="grow" />
             {closed ? null : (
               <button type="button" className="cu-b sm" onClick={() => setFollowing(true)}>
-                {t("订阅")}
+                {t("Follow")}
               </button>
             )}
           </h3>
@@ -165,7 +167,7 @@ export function Pull(props: SolaPageProps & Here): ReactNode {
               ))}
             </ul>
           ) : (
-            <p className="cu-quiet">{t("尚未订阅组")}</p>
+            <p className="cu-quiet">{t("No groups followed yet", { $ctx: "group list summary" })}</p>
           )}
         </section>
         <Cal {...props} follows={follows} got={got} ctx={ctx} run={run} busy={busy} />
@@ -205,28 +207,28 @@ function FollowRow(
   const names: Names = useNames((x) => x);
   const on = s.key !== "off" && s.key !== "stopped";
   const at = (ms: number): string => clock(wall(ms, localTz()));
-  const ours = f.group.id === bound ? ` · ${t("本城的组")}` : "";
+  const ours = f.group.id === bound ? ` · ${t("This city’s group")}` : "";
   const line =
     s.key === "off"
-      ? (got === null ? t("无法连接") : t("即将举行 {n} 场", { n: got?.length || 0 })) + ours
+      ? (got === null ? t("Couldn’t connect.") : t("{n, plural, one {# upcoming} other {# upcoming}}", { n: got?.length || 0 })) + ours
       : s.key === "stopped"
-        ? `${t("{name} 已卸任", { name: names.of(s.by ?? "") })} · ${t("已收入 {n} 场", { n })}`
-        : `${t("自 {date} 起", { date: sinceLabel(s.since ?? "") })} · ${t("已收入 {n} 场", { n })}`;
+        ? `${t("{name} stepped down", { name: names.of(s.by ?? "") })} · ${t("{n} imported", { $ctx: "event count in status", n })}`
+        : `${t("From {date}", { date: sinceLabel(s.since ?? "") })} · ${t("{n} imported", { $ctx: "event count in status", n })}`;
   const tag =
     s.key === "ok" ? (
-      <i className="cu-tag ok">{t("{time} 已同步", { time: at(s.at ?? 0) })}</i>
+      <i className="cu-tag ok">{t("Synced {time}", { time: at(s.at ?? 0) })}</i>
     ) : s.key === "bad" ? (
       <>
-        <i className="cu-tag warn">{t("无法连接 Social Layer")}</i>
-        {s.next ? <span className="cu-quiet sl-small">{t("{time} 重试", { time: at(s.next) })}</span> : null}
+        <i className="cu-tag warn">{t("Can’t connect to Social Layer")}</i>
+        {s.next ? <span className="cu-quiet sl-small">{t("Retrying {time}", { time: at(s.next) })}</span> : null}
       </>
     ) : s.key === "wait" ? (
-      <i className="cu-tag soft">{t("排队中")}</i>
+      <i className="cu-tag soft">{t("Queued")}</i>
     ) : s.key === "away" ? (
-      <i className="cu-tag">{s.host ? t("在 {host} 上运行", { host: s.host }) : t("在其他服务器上运行")}</i>
+      <i className="cu-tag">{s.host ? t("Running on {host}", { host: s.host }) : t("Running on another server")}</i>
     ) : s.key === "stopped" ? (
       <i className="cu-tag bad">
-        {t("已停止", { $ctx: "Tag: the person who turned on auto-import stepped down, so auto-import stopped" })}
+        {t("Stopped", { $ctx: "Tag: the person who turned on auto-import stepped down, so auto-import stopped" })}
       </i>
     ) : null;
   return (
@@ -239,7 +241,7 @@ function FollowRow(
         {closed ? null : (
           <Switch
             className="sl-switch"
-            aria-label={t("自动收入")}
+            aria-label={t("Auto-Import")}
             checked={on}
             disabled={busy || !can}
             onCheckedChange={() => setSheet(on ? "stop" : "auto")}
@@ -251,17 +253,17 @@ function FollowRow(
         <span className="grow" />
         {s.key === "stopped" && can ? (
           <button type="button" className="cu-b sm primary" disabled={busy} onClick={() => setSheet("auto")}>
-            {t("重新开启")}
+            {t("Turn On Again")}
           </button>
         ) : null}
         {on && can ? (
           <button type="button" className="cu-b sm ghost" disabled={busy} onClick={() => setSheet("auto")}>
-            {t("设置", { $ctx: "Button: change the start date and scope of auto-import" })}
+            {t("Settings", { $ctx: "Button: change the start date and scope of auto-import" })}
           </button>
         ) : null}
         {!on && can ? (
           <button type="button" className="cu-b sm ghost" disabled={busy} onClick={run(() => unfollow(c, f))}>
-            {t("取消订阅")}
+            {t("Unfollow")}
           </button>
         ) : null}
       </div>
@@ -380,7 +382,9 @@ function Cal(
   const takeIn = (list: readonly SolaRemote[]) => async (): Promise<void> => {
     await take(c, list);
     toast(
-      list.length > 1 ? t("{n} 场已收入 {city} 的日历", { n: list.length, city: c.name }) : t("已收入 {city} 的日历", { city: c.name }),
+      list.length > 1
+        ? t("{n, plural, one {# event} other {# events}} imported to {city}’s calendar", { n: list.length, city: c.name })
+        : t("Imported to {city}’s calendar", { city: c.name }),
     );
   };
   return (
@@ -391,13 +395,13 @@ function Cal(
             <b>{wallFmt(wallOf(`${month}-01`), { year: "numeric", month: "long" })}</b>
             {day !== today ? (
               <button type="button" className="cu-b sm ghost" onClick={() => actions.setDay(today)}>
-                {t("今天")}
+                {t("Today")}
               </button>
             ) : null}
-            <button type="button" className="sl-nav" aria-label={t("上个月")} onClick={() => toMonth(-1)}>
+            <button type="button" className="sl-nav" aria-label={t("Previous Month")} onClick={() => toMonth(-1)}>
               ‹
             </button>
-            <button type="button" className="sl-nav" aria-label={t("下个月")} onClick={() => toMonth(1)}>
+            <button type="button" className="sl-nav" aria-label={t("Next Month")} onClick={() => toMonth(1)}>
               ›
             </button>
           </div>
@@ -420,7 +424,9 @@ function Cal(
                   data-day={cell.key}
                   tabIndex={cell.key === day ? 0 : -1}
                   aria-pressed={cell.key === day}
-                  aria-label={ys.length ? t("{date}，{n} 场，已收入 {k} 场", { date, n: ys.length, k }) : date}
+                  aria-label={
+                    ys.length ? t("{date}, {n, plural, one {# event} other {# events}}, {k} imported", { date, n: ys.length, k }) : date
+                  }
                   className={`sl-cal-d${cell.out ? " out" : ""}${cell.key === today ? " now" : ""}${cell.key === day ? " on" : ""}${autoFrom && cell.key >= autoFrom ? " auto" : ""}`}
                   onClick={() => actions.setDay(cell.key)}
                 >
@@ -440,13 +446,13 @@ function Cal(
           </div>
           <p className="sl-legend" aria-hidden="true">
             <u className="taken" />
-            {t("已收入", { $ctx: "Tag: this event has been imported into the city calendar" })}
+            {t("Imported", { $ctx: "Tag: this event has been imported into the city calendar" })}
             <u className="open" />
-            {t("未收入")}
+            {t("Not imported")}
             {autoFrom ? (
               <>
                 <u className="auto" />
-                {t("自动收入")}
+                {t("Auto-Import")}
               </>
             ) : null}
           </p>
@@ -456,38 +462,38 @@ function Cal(
             <h3>{dayLabel(wallOf(day))}</h3>
             {xs.length ? (
               <span className="cu-quiet">
-                {t("{n} 场", { n: xs.length })}
-                {have ? ` · ${t("已收入 {n}", { n: have })}` : ""}
+                {t("{n, plural, one {# event} other {# events}}", { n: xs.length })}
+                {have ? ` · ${t("{n} imported", { n: have })}` : ""}
               </span>
             ) : null}
             <span className="grow" />
             {open.length > 1 && !closed ? (
               <button type="button" className="cu-b sm primary" disabled={busy} onClick={run(takeIn(open))}>
-                {t("收入这一天的 {n} 场", { n: open.length })}
+                {t("Import All {n} on This Day", { n: open.length })}
               </button>
             ) : null}
           </div>
           {!follows.length ? (
-            <p className="cu-empty">{t("暂无订阅的组")}</p>
+            <p className="cu-empty">{t("No groups followed yet")}</p>
           ) : failed ? (
             <p className="cu-empty sl-retry">
-              {t("无法连接 Social Layer")}
+              {t("Can’t connect to Social Layer")}
               <button type="button" className="cu-b sm ghost" onClick={() => setAgain((n) => n + 1)}>
-                {t("重试")}
+                {t("Try Again")}
               </button>
             </p>
           ) : (
             <>
               {missing.length ? (
                 <p className="cu-quiet sl-retry">
-                  {`${fmt.list(missing)} · ${t("无法连接")}`}
+                  {`${fmt.list(missing)} · ${t("Couldn’t connect.")}`}
                   <button type="button" className="cu-b sm ghost" onClick={() => setAgain((n) => n + 1)}>
-                    {t("重试")}
+                    {t("Try Again")}
                   </button>
                 </p>
               ) : null}
               {!xs.length ? (
-                <p className="cu-empty">{loading ? t("正在读取") : t("这一天暂无活动")}</p>
+                <p className="cu-empty">{loading ? t("Loading…") : t("No events on this day")}</p>
               ) : (
                 <ul className="cu-rows sl-evs">
                   {rows.map(({ x, s, started }) => {
@@ -504,32 +510,36 @@ function Cal(
                               {meta}
                             </span>
                           ) : null}
-                          {rest.length ? <span className="m">{t("同系列之后另有 {n} 场", { n: rest.length })}</span> : null}
+                          {rest.length ? (
+                            <span className="m">
+                              {t("{n, plural, one {# more later in this series} other {# more later in this series}}", { n: rest.length })}
+                            </span>
+                          ) : null}
                         </a>
                         <span className="sl-do">
                           {s === "taken" && e ? (
                             <a className="cu-tag ok" href={`/curate/calendar/${recordSlug(e.id, e.title)}`}>
-                              {t("已收入", { $ctx: "Tag: this event has been imported into the city calendar" })}
+                              {t("Imported", { $ctx: "Tag: this event has been imported into the city calendar" })}
                             </a>
                           ) : null}
-                          {s === "ours" ? <i className="cu-tag on">{t("由本城发送")}</i> : null}
+                          {s === "ours" ? <i className="cu-tag on">{t("Posted by this city")}</i> : null}
                           {s === "cancelled" ? (
-                            <i className="cu-tag">{t("已取消", { $ctx: "Tag: this event was canceled on Social Layer" })}</i>
+                            <i className="cu-tag">{t("Canceled", { $ctx: "Tag: this event was canceled on Social Layer" })}</i>
                           ) : null}
-                          {s === "skipped" ? <i className="cu-tag">{t("已跳过")}</i> : null}
+                          {s === "skipped" ? <i className="cu-tag">{t("Skipped")}</i> : null}
                           {closed ? null : s === "open" || s === "skipped" ? (
                             <button type="button" className="cu-b sm" disabled={busy} onClick={run(takeIn([x]))}>
-                              {t("收入", { $ctx: "Button: import this event from Social Layer into the city calendar" })}
+                              {t("Import", { $ctx: "Button: import this event from Social Layer into the city calendar" })}
                             </button>
                           ) : null}
                           {rest.length && !closed ? (
                             <button type="button" className="cu-b sm" disabled={busy} onClick={run(takeIn([x, ...rest]))}>
-                              {t("整个系列")}
+                              {t("Whole Series")}
                             </button>
                           ) : null}
                           {s === "open" && !started && !closed ? (
                             <button type="button" className="cu-b sm ghost" disabled={busy} onClick={run(() => skip(c, [x.id]))}>
-                              {t("跳过")}
+                              {t("Skip")}
                             </button>
                           ) : null}
                         </span>
@@ -541,9 +551,11 @@ function Cal(
             </>
           )}
           {closed ? (
-            <p className="cu-to sl-from">{t("这座城已关闭，不能再收入活动。")}</p>
+            <p className="cu-to sl-from">{t("This city has closed. You can no longer import events.")}</p>
           ) : (
-            <p className="cu-to sl-from">{t("取自 Social Layer · 收入的活动进入 {city} 的日历，署名为你", { city: c.name, $key: true })}</p>
+            <p className="cu-to sl-from">
+              {t("From Social Layer · imported events go on {city}’s calendar, signed by you", { city: c.name, $key: true })}
+            </p>
           )}
         </div>
       </div>

@@ -38,9 +38,9 @@ export function Suggest(
 
   const ruleLine = (
     <p className="pc-muted pc-small">
-      {t("长停顿：所有人都没说话，超过 {s} 秒。", { s: secs(rule.minMs) })}{" "}
+      {t("Long pause: nobody speaks for more than {s} s.", { s: secs(rule.minMs) })}{" "}
       <button type="button" className="pc-text pc-link" onClick={() => setRuleOpen(true)}>
-        {t("修改")}
+        {t("Change")}
       </button>
     </p>
   );
@@ -48,25 +48,25 @@ export function Suggest(
   return (
     <div className="pc-suggest">
       {!hasVoice ? (
-        <p className="pc-muted pc-small">{t("还没有录音。")}</p>
+        <p className="pc-muted pc-small">{t("No recordings yet.")}</p>
       ) : suggestions === undefined ? (
-        <p className="pc-muted pc-small">{t("正在读取音频…")}</p>
+        <p className="pc-muted pc-small">{t("Loading audio…")}</p>
       ) : found === 0 ? (
-        <p className="pc-small">{t("没有找到长停顿。")}</p>
+        <p className="pc-small">{t("No long pauses found.")}</p>
       ) : (
         <>
           <div>
-            <p className="pc-small">{t("找到 {n} 处长停顿，已处理 {m} 处。", { n: found, m: done })}</p>
+            <p className="pc-small">{t("Found {n} long pauses. {m} handled.", { n: found, m: done })}</p>
             <div className="pc-row-actions">
               <Button
                 variant="primary"
                 disabled={open.length === 0}
                 onClick={() => run(edit(draft.id, { op: "shorten", spans: open.map((s) => s.inner) }))}
               >
-                {t("全部接受")}
+                {t("Accept All")}
               </Button>
               <Button disabled={open.length === 0} onClick={() => run(edit(draft.id, { op: "skipPauses", keys: open.map((s) => s.key) }))}>
-                {t("全部跳过")}
+                {t("Skip All")}
               </Button>
             </div>
           </div>
@@ -77,9 +77,11 @@ export function Suggest(
                   <button type="button" className="pc-sug-main" onClick={() => onFocus(s)}>
                     <span className="pc-mono pc-small pc-muted">{stamp(s.atMs)}</span>
                     <span className="pc-sug-text">
-                      <strong>{t("长停顿 {s} 秒", { s: secs(s.pause.toMs - s.pause.fromMs) })}</strong>
+                      <strong>{t("Long pause, {s} s", { s: secs(s.pause.toMs - s.pause.fromMs) })}</strong>
                       <span className="pc-muted pc-small">
-                        {s.state === "done" ? t("已缩到 {s} 秒", { s: secs(rule.keepMs) }) : t("缩到 {s} 秒", { s: secs(rule.keepMs) })}
+                        {s.state === "done"
+                          ? t("Shortened to {s} s", { s: secs(rule.keepMs) })
+                          : t("Shorten to {s} s", { s: secs(rule.keepMs) })}
                       </span>
                     </span>
                   </button>
@@ -89,13 +91,13 @@ export function Suggest(
                       className="pc-text pc-link"
                       onClick={() => run(edit(draft.id, { op: "restore", atMs: s.atMs + Math.round(rule.keepMs / 2) }))}
                     >
-                      {t("撤回")}
+                      {t("Undo", { $ctx: "restore cut suggestion" })}
                     </button>
                   ) : (
                     <>
-                      <Button onClick={() => run(edit(draft.id, { op: "shorten", spans: [s.inner] }))}>{t("接受")}</Button>
+                      <Button onClick={() => run(edit(draft.id, { op: "shorten", spans: [s.inner] }))}>{t("Accept")}</Button>
                       <button type="button" className="pc-text" onClick={() => run(edit(draft.id, { op: "skipPauses", keys: [s.key] }))}>
-                        {t("跳过")}
+                        {t("Skip")}
                       </button>
                     </>
                   )}
@@ -108,16 +110,16 @@ export function Suggest(
       {hasVoice ? ruleLine : null}
       {hasVoice ? (
         <section className="pc-sound">
-          <h3 className="pc-group">{t("声音处理")}</h3>
+          <h3 className="pc-group">{t("Sound Processing")}</h3>
           <div className="pc-set">
-            <span>{t("降噪")}</span>
+            <span>{t("Noise reduction")}</span>
             <Seg
-              label={t("降噪")}
+              label={t("Noise reduction")}
               value={level}
               options={[
-                ["off", t("关")],
-                ["light", t("轻")],
-                ["standard", t("标准")],
+                ["off", t("Off")],
+                ["light", t("Light")],
+                ["standard", t("Standard")],
               ]}
               onChange={(v) => run(setDenoise(draft, v))}
             />
@@ -130,12 +132,12 @@ export function Suggest(
                   const track = noise.tracks.get(noiseKey(a.cid, level));
                   const said =
                     track?.state === "done"
-                      ? t("已降噪")
+                      ? t("Noise reduced")
                       : track?.state === "working"
-                        ? t("正在降噪 {p}%", { p: Math.round(track.share * 100) })
+                        ? t("Reducing noise… {p}%", { p: Math.round(track.share * 100) })
                         : track?.state === "failed"
-                          ? t("没能降噪")
-                          : t("等着处理");
+                          ? t("Couldn’t reduce noise")
+                          : t("Waiting");
                   return (
                     <div key={a.id} className="pc-sound-row">
                       <div className="pc-sound-head">
@@ -152,37 +154,37 @@ export function Suggest(
                 })}
           <p className="pc-muted pc-small">
             {noise.model.state === "ready"
-              ? t("降噪模型已在这台设备上，断网也能用。")
+              ? t("The noise reduction model is on this device and works offline.")
               : noise.model.state === "loading"
-                ? t("正在下载降噪模型 {p}%", { p: Math.round(noise.model.share * 100) })
+                ? t("Downloading the noise reduction model… {p}%", { p: Math.round(noise.model.share * 100) })
                 : noise.model.state === "failed"
-                  ? t("降噪模型没能下载，联网后选轻或标准会再试。")
-                  : t("降噪模型还没下载。")}{" "}
-            {t("在这台设备上处理，录音不离开设备。")}
-            {level === "off" ? "" : ` ${t("处理完之前，播放和导出用原声。")}`}
+                  ? t("Couldn’t download the noise reduction model. Go online and choose Light or Standard to try again.")
+                  : t("The noise reduction model isn’t downloaded yet.")}{" "}
+            {t("Processed on this device. Recordings never leave it.")}
+            {level === "off" ? "" : ` ${t("Until processing finishes, playback and export use the original sound.")}`}
           </p>
         </section>
       ) : null}
-      <Sheet open={ruleOpen} onOpenChange={setRuleOpen} title={t("长停顿")} closeLabel={t("关闭")}>
+      <Sheet open={ruleOpen} onOpenChange={setRuleOpen} title={t("Long Pauses")} closeLabel={t("Close")}>
         <div className="pc-set">
-          <span>{t("超过")}</span>
+          <span>{t("Longer than")}</span>
           <Seg
-            label={t("超过")}
+            label={t("Longer than")}
             value={rule.minMs}
-            options={PAUSE_MIN_CHOICES.map((ms) => [ms, t("{s} 秒", { s: secs(ms) })] as const)}
+            options={PAUSE_MIN_CHOICES.map((ms) => [ms, t("{s} s", { s: secs(ms) })] as const)}
             onChange={(minMs) => save(setFields(draft.id, { pauseRule: { ...rule, minMs } }))}
           />
         </div>
         <div className="pc-set">
-          <span>{t("缩短后留下")}</span>
+          <span>{t("Keep after shortening")}</span>
           <Seg
-            label={t("缩短后留下")}
+            label={t("Keep after shortening")}
             value={rule.keepMs}
-            options={PAUSE_KEEP_CHOICES.filter((ms) => ms < rule.minMs).map((ms) => [ms, t("{s} 秒", { s: secs(ms) })] as const)}
+            options={PAUSE_KEEP_CHOICES.filter((ms) => ms < rule.minMs).map((ms) => [ms, t("{s} s", { s: secs(ms) })] as const)}
             onChange={(keepMs) => save(setFields(draft.id, { pauseRule: { ...rule, keepMs } }))}
           />
         </div>
-        <p className="pc-muted pc-small">{t("缩短的停顿，前后各留一半。")}</p>
+        <p className="pc-muted pc-small">{t("A shortened pause keeps half of this on each side of the cut.")}</p>
       </Sheet>
     </div>
   );

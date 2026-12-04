@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cell, type Source } from "@pol/app-kit";
 import { type InternalRoute, readSafeFrom, withFrom } from "@pol/contract/routes";
-import { domain } from "@pol/locale/words";
+import { appWords } from "@pol/locale/words";
 import type { CityNow } from "@pol/ui";
 import { hookOf, standardKit } from "@pol/ui/testing";
 import { act, type ReactNode } from "react";
@@ -94,7 +94,7 @@ function page(sub: string, city?: Source<CityNow>, over: PageOver = {}): ReactNo
       bookRoom={async () => ({ holdId: "h1", entryId: "e1" })}
       cancelRoomBooking={none}
       exportTranscript={none}
-      t={domain("podcast")}
+      t={appWords("podcast")}
     />
   );
 }
@@ -286,7 +286,7 @@ test("podcast editor filters field recordings by event tag and picks cover and s
         resumeTranscript={none}
         cancelTranscript={none}
         exportTranscript={none}
-        t={domain("podcast")}
+        t={appWords("podcast")}
       />,
     ),
   );
@@ -521,7 +521,7 @@ test("podcast transcript view searches, jumps playhead, renames speakers, separa
           exportTranscript={async (_d, fmt) => {
             exported.push(fmt);
           }}
-          t={domain("podcast")}
+          t={appWords("podcast")}
         />,
       ),
     );
@@ -785,7 +785,7 @@ test("podcast home room booking dialog renders schedule, blocks conflicts, valid
             cancelledCalls.push(holdId);
           }}
           exportTranscript={none}
-          t={domain("podcast")}
+          t={appWords("podcast")}
         />,
       ),
     );

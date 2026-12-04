@@ -140,7 +140,7 @@ test("a coordinator signs the city in and out through the service; a curator may
   ]);
 
   device.as(CY, ["curator"]);
-  await expect(api.requestCode({ id: CITY }, "city@example.org")).rejects.toThrow("仅协调者可连接 Social Layer");
+  await expect(api.requestCode({ id: CITY }, "city@example.org")).rejects.toThrow("Only coordinators can connect Social Layer.");
 });
 
 test("an approved event goes out from the device of the curator who approved it, once; it follows changes and cancelling", async () => {
@@ -203,7 +203,7 @@ test("another reviewer's device leaves the event to its sender, and may send it 
   expect(device.records("sola/sent").find((r) => r.header.by === ADA)?.body).toMatchObject({ state: "sent", id: "5" });
 
   device.as(BOB);
-  await expect(api.retry(e)).rejects.toThrow("仅协调者和策展人可执行此操作");
+  await expect(api.retry(e)).rejects.toThrow("Only coordinators and curators can do this.");
 });
 
 test("an event that came from V0.2 is not sent on a device's own account, since V0.2 sent it or kept it back; by hand it goes, and is then followed", async () => {
@@ -294,7 +294,7 @@ test("a group's events read through the service, in V0.2's shape", async () => {
       group: { id: "42", name: "42", nickname: "42" },
     }),
   ]);
-  await expect(api.pull({ id: CITY }, "not a group!")).rejects.toThrow("Social Layer 群组链接不正确");
+  await expect(api.pull({ id: CITY }, "not a group!")).rejects.toThrow("Check the Social Layer group link and enter it again.");
 });
 
 test("an event a curator took off every app is cancelled on Social Layer by the one who took it off", async () => {
@@ -444,5 +444,5 @@ test("connectWallet switches a bound city onto a dedicated SIWE machine account,
   expect(now(api).bind?.account).toEqual({ id: "bot-9", name: "pol-7e5f4552" });
 
   device.as(CY, ["curator"]);
-  await expect(api.connectWallet({ id: CITY })).rejects.toThrow("仅协调者可连接 Social Layer");
+  await expect(api.connectWallet({ id: CITY })).rejects.toThrow("Only coordinators can connect Social Layer.");
 });

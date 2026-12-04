@@ -115,7 +115,9 @@ test("a coordinator connects a group and disconnects it; a curator may not", asy
   device.as("did:zu:cy", ["curator"]);
   await api.refresh();
   await settle();
-  await expect(api.bindGroup(city, { id: "1", name: "x", nickname: "x" }, null, "")).rejects.toThrow("仅协调者可连接 Social Layer");
+  await expect(api.bindGroup(city, { id: "1", name: "x", nickname: "x" }, null, "")).rejects.toThrow(
+    "Only coordinators can connect Social Layer.",
+  );
 });
 
 test("a reviewer sets the rule, picks an event with its venue, follows a group and skips one of its events", async () => {
@@ -158,8 +160,8 @@ test("a reviewer sets the rule, picks an event with its venue, follows a group a
   device.as("did:zu:bob");
   await api.refresh();
   await settle();
-  await expect(api.setRule(city, { policy: "off" })).rejects.toThrow("仅协调者和策展人可执行此操作");
-  await expect(api.skip(city, ["s2"])).rejects.toThrow("仅协调者和策展人可执行此操作");
+  await expect(api.setRule(city, { policy: "off" })).rejects.toThrow("Only coordinators and curators can do this.");
+  await expect(api.skip(city, ["s2"])).rejects.toThrow("Only coordinators and curators can do this.");
 });
 
 test("an event taken in carries its source; its account is matched to a resident; with no network it waits", async () => {
@@ -264,7 +266,7 @@ test("where the city does not run its Social Layer service, what needs it says s
     { name: "b", nickname: "B", on: true, key: CITY, since: "2026-11-18", weekly: false, tags: ["ai"] },
   ]);
   expect(now(api).autos.get("77")?.auto).toEqual({ key: CITY, since: "2026-11-18", weekly: false });
-  await expect(api.autoOn(city, f, { since: "18 Nov", tags: [], weekly: true })).rejects.toThrow("请先填写起始日期");
+  await expect(api.autoOn(city, f, { since: "18 Nov", tags: [], weekly: true })).rejects.toThrow("Enter a start date first.");
 
   await api.autoOff(city, f);
   expect(device.records("sola/auto").map((r) => r.body)).toEqual([{ name: "b", nickname: "B", on: false }]);

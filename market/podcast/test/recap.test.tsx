@@ -4,7 +4,7 @@ import { cell } from "@pol/app-kit";
 import { guarded } from "@pol/boot/sandbox";
 import { withFrom } from "@pol/contract/routes";
 import * as locale from "@pol/locale";
-import { applyLanguages, domain } from "@pol/locale/words";
+import { applyLanguages, appWords } from "@pol/locale/words";
 import { framed } from "@pol/page-testing";
 import type { EntryProps } from "@pol/ui";
 import * as renderer from "@pol/ui/renderer";
@@ -178,7 +178,7 @@ test("in a closed city the row is not drawn", async () => {
       event: { city: CITY, event: TALK },
       from: `/events/${TALK}/manage` as const,
       useEvents: hookOf(cell(EVENTS)),
-      t: domain("podcast"),
+      t: appWords("podcast"),
       role: "host" as const,
       phase: "after" as const,
       surface: "recap" as const,

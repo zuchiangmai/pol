@@ -36,24 +36,24 @@ const PLATFORM_LABEL: Readonly<Record<SocialPlatform, string>> = {
 
 /** One account's state in words. */
 export function outcomeText(o: TargetOutcome, t: PostTranslate): string {
-  if (o.state === "undelivered") return t("未送达：排期没有送到城邦主机");
-  if (o.state === "missed") return t("已过时间：城邦主机没有收到这条排期，请改时间");
-  if (o.state === "failed") return t("发送失败");
+  if (o.state === "undelivered") return t("Not delivered. The schedule didn’t reach the city’s server.");
+  if (o.state === "missed") return t("Time passed. The city’s server didn’t receive this schedule. Choose a new time.");
+  if (o.state === "failed") return t("Couldn’t send");
   return o.total !== undefined
-    ? t("已发出 {n}/{total} 条后中断；再次发出时只发余下的部分", { n: o.sent ?? 0, total: o.total })
-    : t("已发出 {n} 条后中断；再次发出时只发余下的部分", { n: o.sent ?? 0 });
+    ? t("Stopped after {n} of {total} posts. Sending again sends only the rest.", { n: o.sent ?? 0, total: o.total })
+    : t("Stopped after {n} posts. Sending again sends only the rest.", { n: o.sent ?? 0 });
 }
 
 function stoppedWord(outcomes: readonly TargetOutcome[] | undefined, t: PostTranslate): string {
   const first = outcomes?.[0];
   if (!first) return "";
   return first.state === "undelivered"
-    ? t("未送达")
+    ? t("Not delivered")
     : first.state === "missed"
-      ? t("已过时间")
+      ? t("Time passed")
       : first.state === "failed"
-        ? t("发送失败")
-        : t("中途中断");
+        ? t("Couldn’t send")
+        : t("Stopped partway");
 }
 
 interface QueueDaySlot {
@@ -82,15 +82,15 @@ export function buildUpcomingSlots(
   t: PostTranslate,
 ): readonly { readonly dayLabel: string; readonly dateLabel: string; readonly slots: readonly QueueDaySlot[] }[] {
   const baseDay = dayStartOf(now);
-  const weekdayNames = [t("周日"), t("周一"), t("周二"), t("周三"), t("周四"), t("周五"), t("周六")];
+  const weekdayNames = [t("Sun"), t("Mon"), t("Tue"), t("Wed"), t("Thu"), t("Fri"), t("Sat")];
   const dayLabelFor = (dayStartMs: number): { readonly dayLabel: string; readonly dateLabel: string } => {
     const d = new Date(dayStartMs);
     const offset = Math.round((dayStartMs - baseDay.getTime()) / 86_400_000);
     const dayLabel =
       offset === 0
-        ? t("今天")
+        ? t("Today")
         : offset === 1
-          ? t("明天")
+          ? t("Tomorrow")
           : offset >= 2 && offset < 7
             ? (weekdayNames[d.getDay()] ?? "")
             : `${d.getMonth() + 1}/${d.getDate()}`;
@@ -237,13 +237,13 @@ export function PostRail(p: PostRailProps): ReactNode {
     <aside className={`ps-rail${p.collapsed ? " collapsed" : ""}${p.mobileOpen ? " mobile-open" : ""}`} aria-label={p.title}>
       <div className="ps-rail-top">
         <span className="ps-rail-icons">
-          <button type="button" className="ps-ico-btn" aria-label={p.t("搜索草稿")} onClick={() => p.onSearchOpen(!searchOpen)}>
+          <button type="button" className="ps-ico-btn" aria-label={p.t("Search drafts")} onClick={() => p.onSearchOpen(!searchOpen)}>
             ⌕
           </button>
           <button
             type="button"
             className="ps-ico-btn"
-            aria-label={p.t("新草稿")}
+            aria-label={p.t("New Draft")}
             onClick={() => {
               setMenuFor(null);
               p.onNewDraft();
@@ -252,10 +252,10 @@ export function PostRail(p: PostRailProps): ReactNode {
           >
             ＋
           </button>
-          <button type="button" className="ps-ico-btn ps-hide-mobile" aria-label={p.t("收起侧栏")} onClick={p.onCollapse}>
+          <button type="button" className="ps-ico-btn ps-hide-mobile" aria-label={p.t("Hide Sidebar")} onClick={p.onCollapse}>
             ◧
           </button>
-          <button type="button" className="ps-ico-btn ps-only-mobile" aria-label={p.t("关闭")} onClick={p.onCloseMobile}>
+          <button type="button" className="ps-ico-btn ps-only-mobile" aria-label={p.t("Close")} onClick={p.onCloseMobile}>
             ×
           </button>
         </span>
@@ -266,15 +266,15 @@ export function PostRail(p: PostRailProps): ReactNode {
           <input
             type="search"
             className="ps-search-input"
-            aria-label={p.t("搜索草稿")}
-            placeholder={p.t("按关键词或标签筛选")}
+            aria-label={p.t("Search drafts")}
+            placeholder={p.t("Filter by keyword or tag")}
             value={query}
             onChange={(e) => p.onQuery(e.target.value)}
           />
         </div>
       ) : null}
 
-      <nav className="ps-nav" aria-label={p.t("工作模式")}>
+      <nav className="ps-nav" aria-label={p.t("Mode")}>
         <button
           type="button"
           className={`ps-nav-btn${p.mode === "write" ? " on" : ""}`}
@@ -284,7 +284,7 @@ export function PostRail(p: PostRailProps): ReactNode {
           }}
         >
           <span>✎</span>
-          <span>{p.t("写作")}</span>
+          <span>{p.t("Write")}</span>
         </button>
         <button
           type="button"
@@ -295,7 +295,7 @@ export function PostRail(p: PostRailProps): ReactNode {
           }}
         >
           <span>▦</span>
-          <span>{p.t("排期")}</span>
+          <span>{p.t("Schedule")}</span>
           {scheduledCount > 0 ? <span className="ps-nav-badge">{scheduledCount}</span> : null}
         </button>
         <button
@@ -307,7 +307,7 @@ export function PostRail(p: PostRailProps): ReactNode {
           }}
         >
           <span>✉</span>
-          <span>{p.t("回复")}</span>
+          <span>{p.t("Replies")}</span>
           {unrepliedCount > 0 ? <span className="ps-nav-badge">{unrepliedCount}</span> : null}
         </button>
       </nav>
@@ -325,7 +325,7 @@ export function PostRail(p: PostRailProps): ReactNode {
             p.onCloseMobile();
           }}
         >
-          {connectedCount > 0 ? `✓ ${connectedBadgeText}${connectedCount > 2 ? ` +${connectedCount - 2}` : ""}` : p.t("绑定账号")}
+          {connectedCount > 0 ? `✓ ${connectedBadgeText}${connectedCount > 2 ? ` +${connectedCount - 2}` : ""}` : p.t("Connect Account")}
         </button>
       </div>
 
@@ -334,7 +334,7 @@ export function PostRail(p: PostRailProps): ReactNode {
           <div className="ps-q-head">
             <div className="ps-chan-list">
               <button type="button" className={`ps-chan-pill${replyFilter === "all" ? " on" : ""}`} onClick={() => p.onReplyFilter("all")}>
-                {p.t("全部")}
+                {p.t("All")}
               </button>
               {TARGETS.map((pl) => (
                 <button
@@ -348,12 +348,12 @@ export function PostRail(p: PostRailProps): ReactNode {
               ))}
             </div>
             <button type="button" className="ps-q-link" onClick={p.onRefreshReplies}>
-              {p.loadingReplies ? p.t("刷新中") : p.t("刷新")}
+              {p.loadingReplies ? p.t("Refreshing…") : p.t("Refresh")}
             </button>
           </div>
           <div className="ps-rail-scroll">
             {visibleReplies.length === 0 ? (
-              <div className="ps-q-head">{p.t("暂无跨平台回复")}</div>
+              <div className="ps-q-head">{p.t("No replies yet")}</div>
             ) : (
               visibleReplies.map((r) => {
                 const recv = r.account
@@ -378,11 +378,11 @@ export function PostRail(p: PostRailProps): ReactNode {
                         {recv && recv.owner !== "me" ? <small className="ps-reply-acct"> · @{recv.handle}</small> : null}
                       </span>
                       {recv?.owner === "delegated" ? (
-                        <span className="ps-delegated-mark">{p.t("代管")}</span>
+                        <span className="ps-delegated-mark">{p.t("Delegated")}</span>
                       ) : recv?.owner === "city" ? (
-                        <span className="ps-city-mark">{p.t("城")}</span>
+                        <span className="ps-city-mark">{p.t("City")}</span>
                       ) : null}
-                      {r.repliedText ? <span className="ps-tag-chip">{p.t("已回")}</span> : null}
+                      {r.repliedText ? <span className="ps-tag-chip">{p.t("Replied")}</span> : null}
                     </button>
                     <p className="ps-draft-text">{r.text}</p>
                   </div>
@@ -394,7 +394,7 @@ export function PostRail(p: PostRailProps): ReactNode {
       ) : (
         <>
           <div className="ps-seg-wrap">
-            <div className="ps-seg" role="tablist" aria-label={p.t("内容列表")}>
+            <div className="ps-seg" role="tablist" aria-label={p.t("Content list")}>
               <button
                 type="button"
                 role="tab"
@@ -402,7 +402,7 @@ export function PostRail(p: PostRailProps): ReactNode {
                 className={`ps-seg-btn${p.railTab === "drafts" ? " on" : ""}`}
                 onClick={() => p.onRailTab("drafts")}
               >
-                {p.t("草稿")}
+                {p.t("Drafts")}
               </button>
               <button
                 type="button"
@@ -411,7 +411,7 @@ export function PostRail(p: PostRailProps): ReactNode {
                 className={`ps-seg-btn${p.railTab === "queue" ? " on" : ""}`}
                 onClick={() => p.onRailTab("queue")}
               >
-                {p.t("队列")}
+                {p.t("Queue")}
               </button>
               <button
                 type="button"
@@ -420,13 +420,13 @@ export function PostRail(p: PostRailProps): ReactNode {
                 className={`ps-seg-btn${p.railTab === "posted" ? " on" : ""}`}
                 onClick={() => p.onRailTab("posted")}
               >
-                {p.t("已发")}
+                {p.t("Published")}
               </button>
             </div>
             <button
               type="button"
               className={`ps-filter-btn${pinnedOnly ? " on" : ""}`}
-              aria-label={p.t("仅看置顶")}
+              aria-label={p.t("Pinned Only")}
               onClick={() => p.onPinnedOnly(!pinnedOnly)}
             >
               ☰
@@ -443,13 +443,13 @@ export function PostRail(p: PostRailProps): ReactNode {
             }}
           >
             <span>＋</span>
-            <span>{p.t("新草稿")}</span>
+            <span>{p.t("New Draft")}</span>
           </button>
 
           <div className="ps-rail-scroll">
             {p.railTab === "drafts" ? (
               unscheduledDrafts.length === 0 ? (
-                <div className="ps-q-head">{p.t("没有匹配的草稿")}</div>
+                <div className="ps-q-head">{p.t("No matching drafts")}</div>
               ) : (
                 unscheduledDrafts.map((d) => {
                   const preview = d.segments.map((s) => s.text.trim()).find(Boolean) ?? "";
@@ -470,11 +470,11 @@ export function PostRail(p: PostRailProps): ReactNode {
                           p.onCloseMobile();
                         }}
                       >
-                        {preview || p.t("空白草稿")}
+                        {preview || p.t("Empty draft")}
                       </button>
                       <div className="ps-draft-meta">
-                        {d.pinned ? <span className="ps-tag-chip">{p.t("置顶")}</span> : null}
-                        {d.segments.length > 1 ? <span className="ps-tag-chip">{p.t("{n} 段", { n: d.segments.length })}</span> : null}
+                        {d.pinned ? <span className="ps-tag-chip">{p.t("Pinned")}</span> : null}
+                        {d.segments.length > 1 ? <span className="ps-tag-chip">{p.t("{n} posts", { n: d.segments.length })}</span> : null}
                         {activeBadges.map((tg) => (
                           <span key={tg} className="ps-plat-dot">
                             {TARGET_BADGE[tg]}
@@ -484,7 +484,7 @@ export function PostRail(p: PostRailProps): ReactNode {
                         <button
                           type="button"
                           className="ps-more-btn"
-                          aria-label={p.t("草稿菜单")}
+                          aria-label={p.t("Draft menu")}
                           aria-expanded={menuOpen}
                           onClick={() => setMenuFor(menuOpen ? null : d.id)}
                         >
@@ -501,7 +501,7 @@ export function PostRail(p: PostRailProps): ReactNode {
                               p.onTogglePin(d.id);
                             }}
                           >
-                            <span>{d.pinned ? p.t("取消置顶") : p.t("置顶草稿")}</span>
+                            <span>{d.pinned ? p.t("Unpin Draft") : p.t("Pin Draft")}</span>
                           </button>
                           <button
                             type="button"
@@ -511,7 +511,7 @@ export function PostRail(p: PostRailProps): ReactNode {
                               p.onDuplicateDraft(d.id);
                             }}
                           >
-                            <span>{p.t("复制副本")}</span>
+                            <span>{p.t("Duplicate")}</span>
                           </button>
                           <button
                             type="button"
@@ -521,7 +521,7 @@ export function PostRail(p: PostRailProps): ReactNode {
                               p.onOpenTagSheet(d);
                             }}
                           >
-                            <span>{p.t("设置标签")}</span>
+                            <span>{p.t("Edit Tag")}</span>
                           </button>
                           <button
                             type="button"
@@ -531,7 +531,7 @@ export function PostRail(p: PostRailProps): ReactNode {
                               p.onCopyLink(d.id);
                             }}
                           >
-                            <span>{p.t("复制城内链接")}</span>
+                            <span>{p.t("Copy City Link")}</span>
                           </button>
                           <button
                             type="button"
@@ -541,7 +541,7 @@ export function PostRail(p: PostRailProps): ReactNode {
                               p.onDeleteDraft(d.id);
                             }}
                           >
-                            <span>{p.t("删除")}</span>
+                            <span>{p.t("Delete")}</span>
                           </button>
                         </div>
                       ) : null}
@@ -553,7 +553,7 @@ export function PostRail(p: PostRailProps): ReactNode {
               <>
                 <div className="ps-q-head">
                   <button type="button" className="ps-q-link" onClick={p.onOpenSlotsSheet}>
-                    ◷ {p.t("编辑时间表")}
+                    ◷ {p.t("Edit Schedule")}
                   </button>
                 </div>
                 {upcomingGroups.map((g) => (
@@ -580,10 +580,10 @@ export function PostRail(p: PostRailProps): ReactNode {
                               {slot.time}
                             </button>
                             <button type="button" className="ps-q-link" onClick={() => p.onUnschedule(slot.booked?.id ?? "")}>
-                              {p.t("取消排期")}
+                              {p.t("Unschedule")}
                             </button>
                           </div>
-                          <p className="ps-draft-text">{slot.booked.segments[0]?.text || p.t("空白草稿")}</p>
+                          <p className="ps-draft-text">{slot.booked.segments[0]?.text || p.t("Empty draft")}</p>
                           {slot.booked.outcomes && slot.booked.outcomes.length > 0 ? (
                             <span className="ps-slot-stopped">{stoppedWord(slot.booked.outcomes, p.t)}</span>
                           ) : null}
@@ -594,7 +594,7 @@ export function PostRail(p: PostRailProps): ReactNode {
                           <span className="ps-slot-actions">
                             {p.currentDraftHasContent ? (
                               <button type="button" className="ps-slot-pill" onClick={() => p.onFillSlot(slot.epochMs)}>
-                                {p.t("填入")}
+                                {p.t("Use Draft")}
                               </button>
                             ) : null}
                             <button
@@ -605,7 +605,7 @@ export function PostRail(p: PostRailProps): ReactNode {
                                 p.onCloseMobile();
                               }}
                             >
-                              ＋ {p.t("新建")}
+                              ＋ {p.t("New")}
                             </button>
                           </span>
                         </div>
@@ -615,7 +615,7 @@ export function PostRail(p: PostRailProps): ReactNode {
                 ))}
               </>
             ) : p.posted.length === 0 ? (
-              <div className="ps-q-head">{p.t("还没有已发布的记录")}</div>
+              <div className="ps-q-head">{p.t("No published posts yet")}</div>
             ) : (
               p.posted.map((n) => (
                 <div key={n.cid} className={`ps-draft-item${p.activeNoteKey === n.key ? " on" : ""}`}>
@@ -647,7 +647,7 @@ export function PostRail(p: PostRailProps): ReactNode {
       <div className="ps-rail-foot">
         <button type="button" className="ps-foot-btn" onClick={() => p.go("/settings/hall/services")}>
           <span>⚙</span>
-          <span>{p.t("设置与平台服务")}</span>
+          <span>{p.t("Settings and Platforms")}</span>
         </button>
       </div>
     </aside>

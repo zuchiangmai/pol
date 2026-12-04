@@ -27,8 +27,8 @@ export function PodcastRecap({ sub, phase, surface, role, from, useEvents, useCi
     <a className="row-link" href={withFrom(eventEpisodeAddress(sub), from)}>
       <AudioLines size={18} aria-hidden="true" />
       <span className="row-link-t">
-        <b>{t("用本场录音剪辑播客")}</b>
-        <span>{t("{n} 段录音 · {length}", { n: row.takes, length: stamp(row.durationMs) })}</span>
+        <b>{t("Edit a podcast from this event's recordings")}</b>
+        <span>{t("{n} recordings · {length}", { n: row.takes, length: stamp(row.durationMs) })}</span>
       </span>
       <ChevronRight size={16} aria-hidden="true" />
     </a>

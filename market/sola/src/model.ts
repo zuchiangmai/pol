@@ -7,21 +7,21 @@ declare module "cordis" {
 }
 
 /** What Social Layer's own page rejects a change with for someone out of office. */
-export const NOT_IN_OFFICE = "仅协调者和策展人可设置发送";
+export const NOT_IN_OFFICE = "Only coordinators and curators can choose what’s posted.";
 
 /** The source name events taken in from Social Layer carry (V0.2's FROM). */
 export const FROM = "Social Layer";
 
 /** What an action that needs the city's Social Layer service rejects with where the city does not run it (V0.2's words). */
-export const SERVICE_MISSING = "此服务器未启用 Social Layer 发件箱";
+export const SERVICE_MISSING = "This server doesn’t have Social Layer Outbox turned on.";
 
 /** What a send by hand rejects with while the event's managed space is not approved (D6). */
-export const SPACE_FIRST = "空间审批通过后才能发送到 Social Layer";
+export const SPACE_FIRST = "This event can’t go to Social Layer until its space booking is approved.";
 
 /** What a send by hand rejects with while the event's hosts have Social Layer off for it (D5). */
 
 /** What a send by hand rejects with for an event no longer on the city's calendar. */
-export const NO_EVENT = "找不到这场活动";
+export const NO_EVENT = "Can’t find this event.";
 
 /** Social Layer's event kinds (sola-sdk types.ts). */
 export const KINDS = [
