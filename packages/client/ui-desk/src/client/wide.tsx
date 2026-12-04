@@ -4,9 +4,11 @@ import { AddTile, AppTile, CardPlace, DeskFrame, type DeskProps, type HomeProps,
 import { DOCK_APPS, type Shelf, shelvesOf } from "./wide-shelves.ts";
 import "./wide.css";
 
+export { listTurns } from "./wide-keys.ts";
+
 /** The desktop's home on a computer: pages of cards shelf by shelf, the library last, and the apps in a Dock. */
 export function WideDeskPage(props: DeskProps): ReactNode {
-  return <DeskFrame {...props} Home={Shelves} wide />;
+  return <DeskFrame {...props} Home={Shelves} />;
 }
 
 const SHELF_TITLES: Readonly<Record<Shelf, (t: Say) => string>> = {

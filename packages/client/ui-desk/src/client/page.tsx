@@ -72,13 +72,12 @@ type T = DeskProps["t"];
 
 /** The desktop's home on a phone: apps and cards share pages of icons, the library last. */
 export function DeskPage(props: DeskProps): ReactNode {
-  return <DeskFrame {...props} Home={Pages} wide={false} />;
+  return <DeskFrame {...props} Home={Pages} />;
 }
 
 /** The desktop's frame (the city's button, the person's mark or 登录) around a home of pages, `Home`. */
 export function DeskFrame({
   Home,
-  wide,
   renderSlot,
   renderFactorySlot,
   useMe,
@@ -104,12 +103,12 @@ export function DeskFrame({
   after,
   words,
   t,
-}: DeskProps & { readonly Home: ComponentType<HomeProps>; readonly wide: boolean }): ReactNode {
+}: DeskProps & { readonly Home: ComponentType<HomeProps> }): ReactNode {
   const me = useMe((value) => value.did);
   const avatar = useAvatar(me ?? "", (a) => a);
   const canLogin = useCanLogin((up) => up);
   return (
-    <div id="desk" data-wide={wide ? "" : undefined}>
+    <div id="desk">
       <header className="top">
         {renderFactorySlot("city.button", {})}
         <div className="me-slot">

@@ -95,8 +95,8 @@ export function apply(ctx: Context): void {
     [THEMES.pages]: () => ctx.slots.register(paged, DeskPage),
     [WIDE_HOME]: () =>
       later(
-        Promise.all([import("./wide.tsx"), import("./wide-keys.ts")]),
-        ([{ WideDeskPage }, { listTurns }]) => {
+        import("./wide.tsx"),
+        ({ WideDeskPage, listTurns }) => {
           const page = ctx.slots.register(paged, WideDeskPage);
           const keys = listTurns(onDesk, turns);
           return () => {

@@ -1,4 +1,4 @@
-#desk[data-wide] {
+#desk:has(> .shelves-home) {
   height: 100vh;
   /* biome-ignore lint/suspicious/noDuplicateProperties: 100vh is the fallback where svh is not known */
   height: 100svh;

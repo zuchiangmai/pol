@@ -30,8 +30,7 @@ const WIDE_SPANS: Readonly<Record<CardSize, readonly [columns: number, rows: num
 /** How many cells of a computer's card grid a card of this size covers. */
 export const wideCellsOf = (size: CardSize): number => WIDE_SPANS[size][0] * WIDE_SPANS[size][1];
 
-/** A card on a computer's page of cards: whose it is, how large, and on which page. */
-export interface ShelfCard<T> extends OnShelf {
+interface ShelfCard<T> extends OnShelf {
   readonly app: T;
 }
 
