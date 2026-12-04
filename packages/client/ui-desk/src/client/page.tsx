@@ -577,7 +577,8 @@ interface AppTileProps {
   readonly still?: boolean;
 }
 
-const groundOf = (look: Pick<Look, "icon" | "color">): CSSProperties | undefined => {
+/** The ground and ink an app's mark is drawn in, as the `--c` and `--l` its tile reads; none for a picture. */
+export const groundOf = (look: Pick<Look, "icon" | "color">): CSSProperties | undefined => {
   const colors = markColors(look);
   return colors ? ({ "--c": colors.c, "--l": colors.l } as CSSProperties) : undefined;
 };

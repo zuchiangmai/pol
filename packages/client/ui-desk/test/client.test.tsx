@@ -241,7 +241,7 @@ test("the row offers the paged home, the classic one and 此刻, the pages first
   expect(root.slots.entriesOfSlot("main").filter((entry) => entry.options.key === "shell.home")).toHaveLength(1);
 
   expect(themes?.choose(THEMES.now)).toBe(true);
-  await vi.waitFor(() => expect(frame.box.querySelector("#desk-now .nw-apps")).not.toBeNull(), { timeout: 5000 });
+  await vi.waitFor(() => expect(frame.box.querySelector("#desk-now .nw-icons .tile.add")).not.toBeNull(), { timeout: 5000 });
   expect(frame.box.querySelector("#desk-classic")).toBeNull();
   expect(root.slots.entriesOfSlot("main").filter((entry) => entry.options.key === "shell.home")).toHaveLength(1);
 
