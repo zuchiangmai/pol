@@ -1438,6 +1438,7 @@
     "packages/locale/src/said/server.ts",
     "packages/locale/src/locale/i18n.ts",
     "packages/contract/src/refusal.ts",
-    "market/health/src/client/lib/health/ocr/codes.ts"
+    "market/health/src/client/lib/health/ocr/codes.ts",
+    "market/live/src/summary.ts"
   ]
 }

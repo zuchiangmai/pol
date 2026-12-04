@@ -119,13 +119,13 @@ function save(name: string, text: string, type: string): Dump | undefined {
 }
 
 async function picture(file: File): Promise<Picture> {
-  if (!/^image\//.test(file.type)) throw new Error("仅支持图片");
+  if (!/^image\//.test(file.type)) throw new Error("Images only");
   const url = URL.createObjectURL(file);
   try {
     const img = await new Promise<HTMLImageElement>((ok, no) => {
       const i = new Image();
       i.onload = () => ok(i);
-      i.onerror = () => no(new Error("无法读取图片"));
+      i.onerror = () => no(new Error("Couldn’t read this image."));
       i.src = url;
     });
     const k = Math.min(1, 1200 / Math.max(img.naturalWidth, img.naturalHeight));
@@ -216,7 +216,7 @@ export function apply(ctx: Context): void {
     keepDraft: said.keepDraft,
     draft: said.draft,
     pushTo: said.pushTo,
-    submitForm: (opts) => (said.submitForm ? said.submitForm(opts) : Promise.reject(new Error("暂不支持提交表单"))),
+    submitForm: (opts) => (said.submitForm ? said.submitForm(opts) : Promise.reject(new Error("Form submission is unavailable."))),
   };
   const device: EventsDevice = {
     wide: () => typeof matchMedia === "function" && matchMedia("(min-width: 1024px)").matches,

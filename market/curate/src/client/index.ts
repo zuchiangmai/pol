@@ -136,8 +136,11 @@ export function apply(ctx: Context): void {
     setAllowVisitors: said.setAllowVisitors,
     reviewEvent: said.reviewEvent,
     reviewApplication: (entryId, status, note) =>
-      said.reviewApplication ? said.reviewApplication(entryId, status, note) : Promise.reject(new Error("暂不支持审理申请")),
-    setFormOpen: (def, open) => (said.setFormOpen ? said.setFormOpen(def, open) : Promise.reject(new Error("暂不支持调整表单状态"))),
+      said.reviewApplication
+        ? said.reviewApplication(entryId, status, note)
+        : Promise.reject(new Error("Application review is unavailable.")),
+    setFormOpen: (def, open) =>
+      said.setFormOpen ? said.setFormOpen(def, open) : Promise.reject(new Error("Updating form status is unavailable.")),
   };
   const clock = minute(ctx);
   const face: CurateFace = {

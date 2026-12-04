@@ -43,8 +43,8 @@ test("an archived event shows as V0.2 listed it: no review or host change, but c
   expect(e).toMatchObject({ review: "ok", everListed: true, archived: true, trash: null });
   expect(snap.city?.places).toEqual(["一楼客厅", "天台"]);
   if (!e) return;
-  await expect(model.decline([e], "不行")).rejects.toThrow("旧版");
-  await expect(model.setHosts(e, [CURATOR])).rejects.toThrow("旧版");
+  await expect(model.decline([e], "不行")).rejects.toThrow("from the old version");
+  await expect(model.setHosts(e, [CURATOR])).rejects.toThrow("from the old version");
   expect(device.records("ev/review")).toEqual([]);
   device.online(false);
   expect(await model.bin(e, true)).toBe(true);

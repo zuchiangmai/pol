@@ -154,20 +154,20 @@ export function Flow(props: RoomProps): ReactNode {
       ) : (
         <Compose {...props} focus={opened} />
       )}
-      <fieldset className="lv-shows" aria-label={t("显示哪些想法")}>
+      <fieldset className="lv-shows" aria-label={t("Which thoughts to show")}>
         <button type="button" aria-pressed={show === "all"} onClick={() => actions.setShow(e.id, "all")}>
-          {t("全部", { $ctx: "Filter: everyone's thoughts at the event" })}
+          {t("All", { $ctx: "Filter: everyone's thoughts at the event" })}
           <span>{flow.length}</span>
         </button>
         {me && (!why || mine.length) ? (
           <button type="button" aria-pressed={show === "mine"} onClick={() => actions.setShow(e.id, "mine")}>
-            {t("我发的")}
+            {t("Mine")}
             <span>{mine.length}</span>
           </button>
         ) : null}
         {hidden.length ? (
           <button type="button" aria-pressed={show === "hidden"} onClick={() => actions.setShow(e.id, "hidden")}>
-            {t("已隐藏")}
+            {t("Hidden")}
             <span>{hidden.length}</span>
           </button>
         ) : null}
@@ -176,7 +176,7 @@ export function Flow(props: RoomProps): ReactNode {
         <div className="lv-newbar" role="status">
           <button type="button" className="lv-new" onClick={rise}>
             <ArrowUp size={16} aria-hidden="true" />
-            {t("{n} 条新想法", { n: fresh })}
+            {t("{n} new", { n: fresh })}
           </button>
         </div>
       ) : null}
@@ -189,7 +189,7 @@ export function Flow(props: RoomProps): ReactNode {
             ))}
           </ul>
         ) : (
-          <Empty text={t("没有隐藏的想法")} />
+          <Empty text={t("No hidden thoughts")} />
         )
       ) : list.length ? (
         <ol className="lv-feed lv-stack lv-stream">
@@ -221,17 +221,17 @@ export function Flow(props: RoomProps): ReactNode {
           ))}
         </ol>
       ) : (
-        <Empty text={syncing ? t("正在读取…") : show === "mine" ? t("你还没有发过想法") : t("暂无想法")} />
+        <Empty text={syncing ? t("Reading…") : show === "mine" ? t("You have not shared a thought yet") : t("No thoughts yet")} />
       )}
       {more ? (
         <div ref={foot} className="lv-earlier">
           <button type="button" className="lv-btn quiet sm" onClick={() => setShown(shown + PAGE)}>
-            {t("显示更早的 {n} 条", { n: Math.min(PAGE, earlier) })}
+            {t("Show {n} Earlier", { n: Math.min(PAGE, earlier) })}
           </button>
         </div>
       ) : null}
       {why || up ? null : (
-        <button type="button" className="lv-fab" aria-label={t("写想法")} onClick={write}>
+        <button type="button" className="lv-fab" aria-label={t("Write a thought")} onClick={write}>
           <PenLine size={20} aria-hidden="true" />
         </button>
       )}
@@ -282,7 +282,7 @@ function Hidden({
           <div className="lv-acts">
             <button type="button" className="lv-act" onClick={onRestore}>
               <Eye size={16} aria-hidden="true" />
-              {t("恢复")}
+              {t("Restore")}
             </button>
           </div>
         ) : null}

@@ -29,7 +29,7 @@ export function Options({
       <div className="ev-opt">
         <UserCheck className="ev-opt-i" aria-hidden />
         <label className="grow" htmlFor={approve}>
-          {t("需要审批")}
+          {t("Require approval")}
         </label>
         <Switch id={approve} checked={value.approve} onCheckedChange={(approve) => onChange({ ...value, approve })} />
       </div>
@@ -62,31 +62,31 @@ function Plan({
       <Users className="ev-opt-i" aria-hidden />
       {hint ? (
         <div className="grow ev-opt-stack">
-          <label htmlFor={id}>{t("计划人数")}</label>
+          <label htmlFor={id}>{t("Planned size")}</label>
           <span className="ev-opt-sub">{hint}</span>
         </div>
       ) : (
         <label className="grow" htmlFor={id}>
-          {t("计划人数")}
+          {t("Planned size")}
         </label>
       )}
       {value == null ? (
-        <span className="ev-opt-v">{t("不限", { $ctx: "Planned capacity: no number set" })}</span>
+        <span className="ev-opt-v">{t("No limit", { $ctx: "Planned capacity: no number set" })}</span>
       ) : (
         <span className="ev-stepper">
-          <Button variant="ghost" aria-label={t("减少")} disabled={value <= 1} onClick={() => onChange(value - 1)}>
+          <Button variant="ghost" aria-label={t("Decrease")} disabled={value <= 1} onClick={() => onChange(value - 1)}>
             <Minus aria-hidden />
           </Button>
           <input
             className="ev-stepper-n"
             inputMode="numeric"
             autoComplete="off"
-            aria-label={t("计划人数")}
+            aria-label={t("Planned size")}
             value={text}
             onChange={(x) => type(x.target.value)}
             onBlur={() => setText(String(value))}
           />
-          <Button variant="ghost" aria-label={t("增加")} onClick={() => onChange(value + 1)}>
+          <Button variant="ghost" aria-label={t("Increase")} onClick={() => onChange(value + 1)}>
             <Plus aria-hidden />
           </Button>
         </span>

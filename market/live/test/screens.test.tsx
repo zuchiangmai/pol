@@ -3,7 +3,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cell } from "@pol/app-kit";
-import { domain } from "@pol/locale/words";
+import { appWords } from "@pol/locale/words";
 import { hookOf } from "@pol/ui/testing";
 import { act, createElement, type FunctionComponent } from "react";
 import { createRoot } from "react-dom/client";
@@ -49,7 +49,7 @@ async function draw(
   const root = createRoot(box);
   const face = faceOf(liveOf(shape));
   if (shape.tab) face.actions.setTab(sub.split("/")[0] ?? "", shape.tab);
-  const props = { ...kit(), ...face, sub, ...owner, t: domain("live"), ...over };
+  const props = { ...kit(), ...face, sub, ...owner, t: appWords("live"), ...over };
   await act(async () => root.render(createElement(C, props)));
   await settle();
   for (const step of typeof then === "function" ? [then] : then) {

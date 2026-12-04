@@ -1,5 +1,5 @@
 import { type Cell, cell } from "@pol/app-kit";
-import { domain } from "@pol/locale/words";
+import { appWords } from "@pol/locale/words";
 import { shortName } from "@pol/ui";
 import { hookOf, standardKit } from "@pol/ui/testing";
 import { act, createElement, type ReactNode } from "react";
@@ -157,7 +157,7 @@ export async function draw(sub: string, s: Setting): Promise<Drawn> {
       useStore={hookOf(store)}
       actions={store.actions}
       renderSlot={renderSlot}
-      t={domain("curate")}
+      t={appWords("curate")}
     />
   );
   return mount(page, sub, p);
@@ -182,7 +182,7 @@ export async function fill(which: "banner" | "duty" | "today", sub: string, s: S
     useCurate: hookOf(p.snap),
     useClock: hookOf(s.now ?? Date.now()),
     reviewEvent: p.actions.reviewEvent,
-    t: domain("curate"),
+    t: appWords("curate"),
   });
   const node = (at: string) => {
     if (which === "banner") {

@@ -120,16 +120,16 @@ export function EventsPage(props: EventsProps): ReactNode {
       toast((x as Error).message, true);
     }
   };
-  const newLabel = t("新建活动");
+  const newLabel = t("New Event");
   const open = looking ? world.get(looking) : undefined;
-  const subTitle = id === "new" ? newLabel : hostApply ? t("申请发起活动") : open && sid !== "" ? open.title || appName : undefined;
+  const subTitle = id === "new" ? newLabel : hostApply ? t("Host an Event") : open && sid !== "" ? open.title || appName : undefined;
   const backLabel = one
     ? back.endsWith("/manage")
-      ? t("返回管理")
+      ? t("Back to Manage")
       : back === "/curate" || back.startsWith("/curate/")
-        ? t("返回策展")
-        : t("返回活动")
-    : t("返回桌面");
+        ? t("Back to Curation")
+        : t("Back to Events")
+    : t("Home");
   const onBack = one ? goUp : () => go("/");
   const barActions = (
     <>
@@ -137,8 +137,8 @@ export function EventsPage(props: EventsProps): ReactNode {
         <button
           type="button"
           className="ev-ico"
-          aria-label={t("邀请")}
-          title={t("邀请")}
+          aria-label={t("Invite")}
+          title={t("Invite")}
           onClick={() => setSheet({ kind: "invite", e: open })}
         >
           <Raw>{SHARE}</Raw>
@@ -146,7 +146,7 @@ export function EventsPage(props: EventsProps): ReactNode {
       ) : null}
       {!one ? (
         <>
-          <button type="button" className="ev-ico" aria-label={t("扫码")} onClick={() => setSheet({ kind: "scan" })}>
+          <button type="button" className="ev-ico" aria-label={t("Scan Code")} onClick={() => setSheet({ kind: "scan" })}>
             <Raw>{SCAN}</Raw>
           </button>
           {closed !== undefined ? null : (

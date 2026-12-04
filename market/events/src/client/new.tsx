@@ -280,7 +280,7 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
         void a.keepDraft(draftKey, "").catch(() => undefined);
       },
       () => {
-        if (mounted.current) k.toast(t("没能读回刚才的草稿，它还留在这台设备上，可刷新再试"), true);
+        if (mounted.current) k.toast(t("Couldn’t read back your draft. It is still on this device; refresh to try again."), true);
       },
     );
   }, [a, draftKey, first, k, t]);
@@ -315,10 +315,10 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
   );
 
   const problem = (): { readonly msg: string; readonly field?: "title" | "place" } => {
-    if (!d.title.trim()) return { msg: t("请先填写活动名称"), field: "title" };
+    if (!d.title.trim()) return { msg: t("Enter an event name first."), field: "title" };
     const w = checkDraft(t, d);
     if (typeof w === "string") {
-      if (!d.place.trim() && w === t("请先填写地点")) return { msg: w, field: "place" };
+      if (!d.place.trim() && w === t("Enter a location first.")) return { msg: w, field: "place" };
       return { msg: w };
     }
     return { msg: "" };
@@ -395,17 +395,17 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
       const first = made[0] ? recordSlug(made[0].id, baseBody.title ?? "", [...k.world.keys(), ...made.map((m) => m.id)]) : "";
       const left = made.reduce((n, m) => n + m.unfinished.length, 0);
       if (left > 0) {
-        k.toast(t("活动已建好，有 {n} 项没设成，请在设置里再开一次", { n: left }), true);
+        k.toast(t("The event is made, but {n} setting(s) did not save. Turn them on again in settings.", { n: left }), true);
         k.go(`/events/${first}/manage/settings`);
         return;
       }
-      if (made.length > 1) k.toast(t("已创建 {n} 场系列活动", { n: made.length }));
+      if (made.length > 1) k.toast(t("Created {n} recurring events", { n: made.length }));
       k.go(`/events/${first}`);
     };
     try {
       const saveVetting = async (createdEventId: string): Promise<void> => {
         if (!needsVetting || !applyDef) return;
-        const topicText = baseBody.title?.trim() || baseBody.about?.trim() || t("见关联活动");
+        const topicText = baseBody.title?.trim() || baseBody.about?.trim() || t("See linked event");
         await a.submitForm({
           def: applyDef,
           answers: { ...vettingValues, topic: topicText },
@@ -443,7 +443,7 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
     } catch (x) {
       const first = made[0];
       if (first) {
-        k.toast(t("已建好 {n} 场，后面的没建成：{why}", { n: made.length, why: (x as Error).message }), true);
+        k.toast(t("{n} made; the rest were not: {why}", { n: made.length, why: (x as Error).message }), true);
         k.go(`/events/${recordSlug(first.id, baseBody.title ?? "", [...k.world.keys(), ...made.map((m) => m.id)])}`);
         return;
       }
@@ -494,16 +494,16 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
   const scopes = SCOPES(t);
   const consequence: ReactNode =
     loadingCity && c
-      ? t("正在读取你在 {city} 的居民身份…", { city: c.name })
+      ? t("Checking your residency in {city}…", { city: c.name })
       : scope === "link" || !c
-        ? t("不进入任何日历、无需审核，收到链接的人可打开和报名")
+        ? t("Not on any calendar and no review needed. Anyone with the link can open it and sign up.")
         : needsVetting
-          ? t("首次在 {city} 发起活动，提交后经策展审核进入日历", { city: c.name })
+          ? t("First event in {city}. Goes on the calendar once approved.", { city: c.name })
           : review
-            ? t("{city} 当前逐场审核访客活动，通过后进入日历", { city: c.name })
+            ? t("{city} reviews each visitor event before adding it to the calendar.", { city: c.name })
             : scope === "polis"
-              ? t("发布后进入 {city} 社区日历，仅本城居民可见", { city: c.name })
-              : t("发布后直接进入 {city} 社区日历，所有人可见", { city: c.name });
+              ? t("Goes to {city}’s community calendar when published. Only residents of this city can see it.", { city: c.name })
+              : t("Goes straight to {city}’s community calendar when published. Everyone can see it.", { city: c.name });
 
   const posterId = polis || "8c00";
   const hostLine = hosts
@@ -512,19 +512,19 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
     .join(" · ");
   const repeatBadge =
     repeat.mode === "daily" && activeDates.length > 1
-      ? t("每天 · 共 {n} 场", { n: activeDates.length })
+      ? t("Daily · {n} sessions", { n: activeDates.length })
       : repeat.mode === "weekly" && activeDates.length > 1
-        ? t("每周 · 共 {n} 场", { n: activeDates.length })
+        ? t("Weekly · {n} sessions", { n: activeDates.length })
         : "";
 
   const submitLabel =
     activeDates.length > 1
       ? review
-        ? t("提交审核（{n} 场）", { n: activeDates.length })
-        : t("发布 {n} 场", { n: activeDates.length })
+        ? t("Submit for Review ({n} Sessions)", { n: activeDates.length })
+        : t("Publish {n} Sessions", { n: activeDates.length })
       : review
-        ? t("提交审核", { $ctx: "Button: submit this event to the city for review; it joins the city calendar once approved" })
-        : t("发布");
+        ? t("Submit for Review", { $ctx: "Button: submit this event to the city for review; it joins the city calendar once approved" })
+        : t("Publish");
 
   return (
     <div className="ev-create">
@@ -537,8 +537,8 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
             value={d.title}
             maxLength={TITLE_MAX}
             autoComplete="off"
-            placeholder={t("活动名称")}
-            aria-label={t("活动名称")}
+            placeholder={t("Event name")}
+            aria-label={t("Event name")}
             aria-invalid={titleErr ? true : undefined}
             onChange={(x) => setD((prev) => ({ ...prev, title: x.target.value.replace(/\n/g, " ") }))}
             onKeyDown={(x) => {
@@ -583,15 +583,15 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
         <div className="ev-fbox ev-about-card">
           <div className="ev-about-card-h">
             <AlignLeft className="ev-opt-i" aria-hidden />
-            <span>{t("活动介绍")}</span>
+            <span>{t("Event Description")}</span>
             <span className={d.about.length >= ABOUT_MAX - 200 ? "ev-about-count near" : "ev-about-count"}>
               {d.about.length}/{ABOUT_MAX}
             </span>
           </div>
           <Textarea
             className="ev-about-inline"
-            aria-label={t("活动介绍")}
-            placeholder={t("添加活动介绍（选填）")}
+            aria-label={t("Event Description")}
+            placeholder={t("Add a description (optional)")}
             maxLength={ABOUT_MAX}
             rows={8}
             value={d.about}
@@ -603,9 +603,9 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
           <TagInput
             className="ev-fbox ev-tagrow"
             icon={<Hash className="ev-opt-i" aria-hidden />}
-            label={t("标签")}
-            removeLabel={(tag) => t("移除标签 {tag}", { tag })}
-            placeholder={t("添加标签")}
+            label={t("Tags")}
+            removeLabel={(tag) => t("Remove tag {tag}", { tag })}
+            placeholder={t("Add Tag")}
             value={[...d.tags]}
             onChange={(tags) => setD((prev) => ({ ...prev, tags }))}
             suggestions={[...hints.tags]}
@@ -613,7 +613,7 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
             maxLength={TAG_LEN}
           />
           {quickTags.length > 0 ? (
-            <fieldset className="ev-quick-tags" aria-label={t("常用标签")}>
+            <fieldset className="ev-quick-tags" aria-label={t("Frequent tags")}>
               {quickTags.map((tag) => (
                 <button key={tag} type="button" className="ev-quick-tag" onClick={() => addQuickTag(tag)}>
                   + {tag}
@@ -627,10 +627,10 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
 
         <HostsPicker k={k} hosts={hosts} candidates={people} onChange={setHosts} />
 
-        <h4 className="ev-form-sec">{t("报名规则")}</h4>
-        <Options t={t} value={rules} onChange={setRules} planHint={t("仅作参考，不限制报名")} />
+        <h4 className="ev-form-sec">{t("Sign-up rules")}</h4>
+        <Options t={t} value={rules} onChange={setRules} planHint={t("For reference only. Doesn’t limit sign-ups.")} />
 
-        <h4 className="ev-form-sec">{t("本场启用")}</h4>
+        <h4 className="ev-form-sec">{t("Features for this event")}</h4>
         <CapabilityList
           t={t}
           rows={rows}
@@ -649,10 +649,10 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
           toolbox={k.renderSlot("events.toolbox", toolboxOwner)}
         />
 
-        <section className="ev-fbox ev-pub-box" aria-label={t("发布去向")}>
+        <section className="ev-fbox ev-pub-box" aria-label={t("Where to publish")}>
           {k.city ? (
             <div className="ev-pub-row">
-              <span className="ev-pub-k">{t("所属城")}</span>
+              <span className="ev-pub-k">{t("City")}</span>
               <span className="ev-pill" data-locked="">
                 <Landmark aria-hidden />
                 <span>{k.city.name}</span>
@@ -660,8 +660,8 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
             </div>
           ) : null}
           <div className="ev-pub-row ev-pub-scope-row">
-            <span className="ev-pub-k">{t("谁能看到")}</span>
-            <fieldset className="ev-scope-seg" aria-label={t("谁能看到")}>
+            <span className="ev-pub-k">{t("Visibility")}</span>
+            <fieldset className="ev-scope-seg" aria-label={t("Visibility")}>
               {SCOPE_KEYS.map((key) => {
                 const disabled = key === "polis" ? !resident : key === "public" ? !canPublishCalendar : false;
                 const active = scope === key;
@@ -685,10 +685,10 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
         </section>
 
         {needsVetting && vettingDef ? (
-          <section ref={vettingRef} className="ev-fbox ev-vetting-box" aria-label={t("发起人信息")}>
+          <section ref={vettingRef} className="ev-fbox ev-vetting-box" aria-label={t("Host Info")}>
             <header className="ev-vetting-head">
-              <h4 className="ev-vetting-title">{t("发起人信息")}</h4>
-              <p className="ev-vetting-sub">{t("首次发起请留联系方式，通过后无需再填。")}</p>
+              <h4 className="ev-vetting-title">{t("Host Info")}</h4>
+              <p className="ev-vetting-sub">{t("Add your contact details for your first event. You won’t need to enter this again.")}</p>
             </header>
             <FormRenderer
               def={vettingDef}
@@ -724,7 +724,7 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
         repeatBadge={repeatBadge}
         onPickFile={(pickedFile) => {
           if (!/^image\//.test(pickedFile.type)) {
-            k.toast(t("仅支持图片"), true);
+            k.toast(t("Images only"), true);
             return;
           }
           setFile(pickedFile);

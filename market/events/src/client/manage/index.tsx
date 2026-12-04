@@ -28,10 +28,10 @@ const SPACE_TONE = { ok: "ok", wait: "wait", no: "bad" } as const;
 function SpacePill({ t, space }: { readonly t: T; readonly space: EventSpaceStatus }): ReactNode {
   const label =
     space.standing === "ok"
-      ? t("{space}：空间已确认", { space: space.spaceName })
+      ? t("{space}: booking confirmed", { space: space.spaceName })
       : space.standing === "no"
-        ? t("{space}：空间未通过", { space: space.spaceName })
-        : t("{space}：空间待审批", { space: space.spaceName });
+        ? t("{space}: booking declined", { space: space.spaceName })
+        : t("{space}: booking awaits approval", { space: space.spaceName });
   return (
     <span className={`ev-status ev-space-pill ${SPACE_TONE[space.standing]}`} data-standing={space.standing} title={space.why || undefined}>
       {label}
@@ -45,14 +45,14 @@ const TABS = (t: T, canRun: boolean, over: boolean): TabDef[] => [
   [
     "overview",
     over
-      ? t("复盘", { $ctx: "Post-event manage page tab: this event's numbers and next steps" })
-      : t("概览", { $ctx: "Manage page tab: this event's key tasks and numbers" }),
+      ? t("Recap", { $ctx: "Post-event manage page tab: this event's numbers and next steps" })
+      : t("Overview", { $ctx: "Manage page tab: this event's key tasks and numbers" }),
     over ? ChartColumn : LayoutDashboard,
     Overview,
   ],
-  ...(canRun ? ([["live", t("活动中"), Radio, Live]] as const) : []),
-  ["guests", t("名单", { $ctx: "Manage page tab: the people who signed up" }), Users, Guests],
-  ["settings", t("设置"), SettingsIcon, Settings],
+  ...(canRun ? ([["live", t("In progress"), Radio, Live]] as const) : []),
+  ["guests", t("Guests", { $ctx: "Manage page tab: the people who signed up" }), Users, Guests],
+  ["settings", t("Settings"), SettingsIcon, Settings],
 ];
 
 export function Manage({ part = "", tab, ...props }: PageProps & { readonly tab: string; readonly part?: string }): ReactNode {
@@ -86,17 +86,17 @@ export function Manage({ part = "", tab, ...props }: PageProps & { readonly tab:
           {kicker ? <span className="ev-kicker">{kicker}</span> : null}
         </div>
         <div className="ev-manage-title">
-          <h2 className="ev-title">{e.title || t("未命名")}</h2>
+          <h2 className="ev-title">{e.title || t("Untitled")}</h2>
           <div className="ev-mbar">
             {canRun ? (
               <Button className="ev-promote-open" onClick={() => setPromoting(true)}>
                 <Megaphone aria-hidden />
-                {t("宣发与分享")}
+                {t("Promote & share")}
               </Button>
             ) : null}
             <ButtonLink href={`/events/${slug}`} variant="secondary">
               <ExternalLink aria-hidden />
-              {t("公开页")}
+              {t("Public Page")}
             </ButtonLink>
           </div>
         </div>

@@ -19,18 +19,18 @@ test("Post counts an English post against X's 280, not the 140 Chinese character
 });
 
 test("the new-event form names its Visibility control by the words it shows", () => {
-  expect(domain("events")("谁能看到")).toBe("Visibility");
-  expect(domain("events")("发起人")).toBe("Hosts");
-  expect(domain("events")("添加发起人")).toBe("Add Host");
-  expect(domain("events")("设置")).toBe("Settings");
-  expect(domain("events")("{name} 发起", { name: "Ada" })).toBe("Hosted by Ada");
-  expect(domain("curate")("添加发起人")).toBe("Add Host");
+  expect(domain("events")("Visibility")).toBe("Visibility");
+  expect(domain("events")("Hosts")).toBe("Hosts");
+  expect(domain("events")("Add Host")).toBe("Add Host");
+  expect(domain("events")("Settings")).toBe("Settings");
+  expect(domain("events")("Hosted by {name}", { name: "Ada" })).toBe("Hosted by Ada");
+  expect(domain("curate")("Add Host")).toBe("Add Host");
 });
 
 test("Live sealing sheet and Archive report view resolve English translations", () => {
   const tl = domain("live");
   const ta = domain("archive");
-  expect([tl("现场讨论"), tl("自动拟一句")]).toEqual(["Live Discussion", "Draft Summary"]);
+  expect([tl("Live Discussion"), tl("Draft Summary")]).toEqual(["Live Discussion", "Draft Summary"]);
   expect([ta("现场"), ta("{people} 人参与 · {says} 条想法", { people: 12, says: 5 }), ta("其余 {n} 条想法", { n: 3 })]).toEqual([
     "Live",
     "12 participated · 5 thoughts",

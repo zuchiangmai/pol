@@ -42,9 +42,9 @@ test("a cover picked for an event is kept on this device and the event points at
   expect((record(device, "k1")?.body as { coverFile?: unknown } | undefined)?.coverFile).toBeUndefined();
   expect(one(api, `${HOST}~k1`).cover).toBe("");
 
-  await expect(api.uploadCover(after, { name: "a.pdf", type: "application/pdf", bytes: JPEG })).rejects.toThrow("仅支持图片");
+  await expect(api.uploadCover(after, { name: "a.pdf", type: "application/pdf", bytes: JPEG })).rejects.toThrow("Images only");
   device.as(GUEST);
-  await expect(api.uploadCover(after, { name: "b.jpg", type: "image/jpeg", bytes: JPEG })).rejects.toThrow("仅发起人可执行此操作");
+  await expect(api.uploadCover(after, { name: "b.jpg", type: "image/jpeg", bytes: JPEG })).rejects.toThrow("Only hosts can do this.");
 });
 
 test("with no network the cover is kept and waits with the event; both go once the device is back", async () => {
@@ -128,7 +128,7 @@ test("link cards come from the city's link service; a city without it says so", 
   expect(device.calls).toContainEqual({ service: "link", call: "card", input: { url: "https://zuzalu.city" } });
 
   device.serve("link", undefined);
-  await expect(api.linkCard("https://zuzalu.city")).rejects.toThrow("本城尚未启用链接卡片");
+  await expect(api.linkCard("https://zuzalu.city")).rejects.toThrow("Link cards aren’t turned on in this city.");
 
   device.serve("link", async () => {
     throw failure("full");
@@ -148,7 +148,7 @@ test("place suggestions come from the city's geo service, in its languages; with
   expect(device.calls).toHaveLength(2);
 
   device.serve("geo", undefined);
-  await expect(api.places("天台", "en")).rejects.toThrow("本城尚未启用地点提示");
+  await expect(api.places("天台", "en")).rejects.toThrow("Place suggestions aren’t turned on in this city.");
   device.serve("geo", async () => ({ items: [] }));
   device.online(false);
   await expect(api.places("天台", "en")).rejects.toThrow("没有联网。");
@@ -184,10 +184,10 @@ test("a Social Layer group's coming events are taken in once, signed by the pers
   expect(one(api, `${HOST}~sola-102`)).toMatchObject({ title: "Social Layer", end: at(23, 13) });
 
   expect(await api.importFrom("sola", "zuzalu")).toEqual([]);
-  await expect(api.importFrom("sola", "https://sola.day/event/detail/101")).rejects.toThrow("群组");
+  await expect(api.importFrom("sola", "https://sola.day/event/detail/101")).rejects.toThrow("group link");
   await expect(api.importFrom("luma", "https://lu.ma/x")).rejects.toThrow("Luma");
   device.serve("sola", undefined);
-  await expect(api.importFrom("sola", "zuzalu")).rejects.toThrow("本城尚未启用 Social Layer");
+  await expect(api.importFrom("sola", "zuzalu")).rejects.toThrow("Social Layer isn’t turned on in this city.");
 });
 
 test("an event a curator took off every app is gone from the calendar; one taken off by someone else is not; putting it back brings it", async () => {

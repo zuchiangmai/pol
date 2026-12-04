@@ -76,8 +76,8 @@ export function Row({ icon, title, sub, action, href, onClick, tone }: RowProps)
 }
 
 export function statusOf(t: T, e: Ev, m: string): [string, string] {
-  if (m === "cancelled") return ["cancelled", t("已取消")];
-  if (m === "after") return ["ended", t("已结束")];
+  if (m === "cancelled") return ["cancelled", t("Canceled")];
+  if (m === "after") return ["ended", t("Ended")];
   const r = reviewOf(e);
   const said = REVIEW(t)[r];
   if (r !== "ok" && said) return [r, said];

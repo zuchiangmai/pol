@@ -41,9 +41,9 @@ test("an archived event is on the calendar with V0.2's sign-ups; anyone signs up
   expect(e).toMatchObject({ archived: true, host: standIn(A), review: "ok", everListed: true });
   expect([...(e?.going.keys() ?? [])]).toEqual([standIn(B)]);
   if (!e) return;
-  await expect(api.setHosts(e, [ME])).rejects.toThrow("旧版");
-  await expect(api.state(e, "cancelled")).rejects.toThrow("旧版");
-  await expect(api.edit(e, { title: "改" })).rejects.toThrow("旧版");
+  await expect(api.setHosts(e, [ME])).rejects.toThrow("from the old version");
+  await expect(api.state(e, "cancelled")).rejects.toThrow("from the old version");
+  await expect(api.edit(e, { title: "改" })).rejects.toThrow("from the old version");
   expect(device.records("ev/review")).toEqual([]);
   await api.join(e);
   expect(

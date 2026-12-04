@@ -55,12 +55,12 @@ export function Drawer({
     [canFeedback, k.forms.feedback, e.id],
   );
   const copyLink = async (): Promise<void> => {
-    if (await k.a.copyText(k.a.publicUrl(`/events/${evSlug}`))) k.toast(t("已复制"));
-    else k.toast(t("复制失败"), true);
+    if (await k.a.copyText(k.a.publicUrl(`/events/${evSlug}`))) k.toast(t("Copied"));
+    else k.toast(t("Couldn’t copy."), true);
   };
   const copyFeedbackLink = async (): Promise<void> => {
-    if (await k.a.copyText(k.a.publicUrl(`/events/${evSlug}/feedback`))) k.toast(t("已复制"));
-    else k.toast(t("复制失败"), true);
+    if (await k.a.copyText(k.a.publicUrl(`/events/${evSlug}/feedback`))) k.toast(t("Copied"));
+    else k.toast(t("Couldn’t copy."), true);
   };
   const openQr = (mode: "event" | "feedback"): void => k.open({ kind: "qr", title: titleOf(t, e), slug: evSlug, mode, from: here });
 
@@ -82,15 +82,15 @@ export function Drawer({
   const vettingLink = hostVetting && typeof hostVetting.answers.link === "string" ? hostVetting.answers.link : "";
   const copyVettingContact = async (): Promise<void> => {
     if (!vettingContact.copyValue) return;
-    if (await k.a.copyText(vettingContact.copyValue)) k.toast(t("已复制"));
-    else k.toast(t("复制失败"), true);
+    if (await k.a.copyText(vettingContact.copyValue)) k.toast(t("Copied"));
+    else k.toast(t("Couldn’t copy."), true);
   };
   const saveVettingNote = hostVetting
     ? k.run(async () => {
         setSavingNote(true);
         try {
           await k.a.reviewApplication(hostVetting.id, hostVetting.status, note);
-          k.toast(t("已保存"));
+          k.toast(t("Saved"));
         } finally {
           setSavingNote(false);
         }
@@ -114,8 +114,8 @@ export function Drawer({
           className="cu-ib cu-dclose"
           href={close}
           data-up=""
-          aria-label={t("关闭")}
-          title={t("关闭")}
+          aria-label={t("Close")}
+          title={t("Close")}
           onClick={(ev) => {
             if (ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
             ev.preventDefault();
@@ -129,23 +129,23 @@ export function Drawer({
           <>
             <button type="button" className="cu-b sm ghost" onClick={() => void copyLink()}>
               <Ico name="link" size={16} />
-              {t("复制链接")}
+              {t("Copy Link")}
             </button>
             {canFeedback ? (
               <button type="button" className="cu-b sm ghost" onClick={() => openQr("event")}>
                 <Ico name="qr" size={16} />
-                {t("二维码")}
+                {t("QR Code")}
               </button>
             ) : null}
             <a className="cu-b sm ghost" href={eventRoute(`/events/${evSlug}`, here)}>
-              {t("活动页面")}
+              {t("Event Page")}
               <Ico name="open" size={16} />
             </a>
           </>
         )}
         <span className="grow" />
-        {step(prev, t("上一场"), "up")}
-        {step(next, t("下一场"), "down")}
+        {step(prev, t("Previous Event"), "up")}
+        {step(next, t("Next Event"), "down")}
       </div>
       <div className="cu-dbody">
         <Cover k={k} e={e} />
@@ -165,12 +165,12 @@ export function Drawer({
         </div>
         {e.src ? (
           <p className="cu-note src">
-            {t("来自 {from} · {group}", { from: e.src.from, group: e.src.group })}
+            {t("From {from} · {group}", { from: e.src.from, group: e.src.group })}
             {e.src.url ? (
               <>
                 {" "}
                 <a href={e.src.url} target="_blank" rel="noopener">
-                  {t("在来源处查看")}
+                  {t("View at Source")}
                 </a>
               </>
             ) : null}
@@ -191,13 +191,13 @@ export function Drawer({
               </span>
               <span className="cu-inline" dir="auto">
                 <b>{e.place}</b>
-                {common ? <i className="cu-tag">{t("常用地点")}</i> : null}
+                {common ? <i className="cu-tag">{t("Usual place")}</i> : null}
               </span>
             </div>
           ) : null}
         </div>
         <dl className="cu-dl cu-dhosts">
-          <dt>{t("发起人")}</dt>
+          <dt>{t("Hosts")}</dt>
           {e.trash || e.archived ? (
             <dd className="cu-inline">
               {e.src ? null : <Mark id={e.host} size={20} />}
@@ -213,35 +213,35 @@ export function Drawer({
         {hostVetting && vettingBadge ? (
           <section className="cu-about cu-vetting">
             <div className="cu-vetting-head">
-              <h3>{t("发起人信息")}</h3>
+              <h3>{t("Host Info")}</h3>
               <i className={`cu-tag cu-st-${vettingBadge.cls}`}>{vettingBadge.text}</i>
             </div>
             <dl className="cu-form-dl">
               <div>
-                <dt>{t("称呼")}</dt>
+                <dt>{t("Name")}</dt>
                 <dd dir="auto">{vettingName || k.nameOf(e.host)}</dd>
               </div>
               {vettingContact.label ? (
                 <div>
-                  <dt>{t("联系方式")}</dt>
+                  <dt>{t("Contact")}</dt>
                   <dd className="cu-vetting-contact" dir="auto">
                     <span>{vettingContact.label}</span>
                     <button type="button" className="cu-b ghost cu-vetting-copy" onClick={copyVettingContact}>
                       <Ico name="link" size={14} />
-                      {t("复制")}
+                      {t("Copy")}
                     </button>
                   </dd>
                 </div>
               ) : null}
               {vettingBackground ? (
                 <div>
-                  <dt>{t("简介")}</dt>
+                  <dt>{t("Background")}</dt>
                   <dd dir="auto">{vettingBackground}</dd>
                 </div>
               ) : null}
               {vettingLink ? (
                 <div>
-                  <dt>{t("链接")}</dt>
+                  <dt>{t("Link")}</dt>
                   <dd>
                     {/^https?:\/\//i.test(vettingLink) ? (
                       <a href={vettingLink} target="_blank" rel="noopener">
@@ -255,7 +255,7 @@ export function Drawer({
               ) : null}
               {k.closed && hostVetting.note ? (
                 <div>
-                  <dt>{t("备注")}</dt>
+                  <dt>{t("Note")}</dt>
                   <dd dir="auto">{hostVetting.note}</dd>
                 </div>
               ) : null}
@@ -263,13 +263,13 @@ export function Drawer({
             {k.closed ? null : (
               <div className="cu-form-vet">
                 <label className="cu-form-lbl">
-                  <span>{t("备注")}</span>
+                  <span>{t("Note")}</span>
                   <textarea
                     data-note="1"
                     className="cu-sheet-in"
                     rows={2}
                     disabled={savingNote}
-                    placeholder={t("沟通情况或备注")}
+                    placeholder={t("Notes from chat")}
                     value={note}
                     onChange={(ev) => setNote(ev.target.value)}
                   />
@@ -277,7 +277,7 @@ export function Drawer({
                 {note.trim() !== hostVetting.note ? (
                   <div>
                     <button type="button" className="cu-b sm ghost" disabled={savingNote} onClick={saveVettingNote}>
-                      {t("保存")}
+                      {t("Save")}
                     </button>
                   </div>
                 ) : null}
@@ -288,28 +288,29 @@ export function Drawer({
         <dl className="cu-dl">
           {e.going.size > 0 ? (
             <>
-              <dt>{t("报名")}</dt>
-              <dd>{t("{n} 人报名", { n: e.going.size })}</dd>
+              <dt>{t("Sign-ups")}</dt>
+              <dd>{t("{n, plural, one {# going} other {# going}}", { n: e.going.size })}</dd>
             </>
           ) : null}
           {e.src ? (
             <>
-              <dt>{t("收入", { $ctx: "Title: who brought this event into the city calendar from outside, and when" })}</dt>
+              <dt>{t("Brought In", { $ctx: "Title: who brought this event into the city calendar from outside, and when" })}</dt>
               <dd>
-                {e.autoBy ? t("自动收入 · {name} 开启", { name: k.nameOf(e.autoBy) }) : k.nameOf(e.by)} · {when(e.at)}
+                {e.autoBy ? t("Brought in automatically · turned on by {name}", { name: k.nameOf(e.autoBy) }) : k.nameOf(e.by)} ·{" "}
+                {when(e.at)}
               </dd>
             </>
           ) : null}
-          <dt>{t("日历范围")}</dt>
+          <dt>{t("Calendar scope")}</dt>
           <dd>{SCOPES(t)[e.scope]}</dd>
           {e.reviewBy && !e.src ? (
             <>
               <dt>
                 {e.review === "ok"
-                  ? t("通过", { $ctx: "Title: who approved this event into the city calendar, and when" })
+                  ? t("Approved", { $ctx: "Title: who approved this event into the city calendar, and when" })
                   : e.everListed
-                    ? t("已关闭")
-                    : t("驳回", { $ctx: "Title: who declined this event, and when" })}
+                    ? t("Closed")
+                    : t("Declined", { $ctx: "Title: who declined this event, and when" })}
               </dt>
               <dd>
                 {k.nameOf(e.reviewBy)} · {when(e.reviewAt)}
@@ -318,7 +319,7 @@ export function Drawer({
           ) : null}
           {e.trash ? (
             <>
-              <dt>{t("删除", { $ctx: "Title: who deleted this event, and when" })}</dt>
+              <dt>{t("Deleted", { $ctx: "Title: who deleted this event, and when" })}</dt>
               <dd>
                 {k.nameOf(e.trash.by)} · {when(e.trash.at)}
               </dd>
@@ -329,37 +330,38 @@ export function Drawer({
           <section className="cu-about cu-ev-fb">
             <div className="cu-ev-fb-head">
               <h3>
-                {t("反馈")}
+                {t("Feedback")}
                 {fbSummary && fbSummary.count > 0 ? (
                   <span className="cu-ev-fb-score">
-                    ★ {(fbSummary.averages.overall ?? 0).toFixed(1)}（{t("{n} 条反馈", { n: fbSummary.count })}）
+                    ★ {(fbSummary.averages.overall ?? 0).toFixed(1)}（
+                    {t("{n, plural, one {# response} other {# responses}}", { n: fbSummary.count })}）
                   </span>
                 ) : (
-                  <span className="cu-ev-fb-empty">{t("暂无")}</span>
+                  <span className="cu-ev-fb-empty">{t("None yet")}</span>
                 )}
               </h3>
               {fbSummary && fbSummary.count > 0 ? (
                 <a className="cu-ev-fb-more" href={`${k.base}/feedback/${evSlug}`}>
-                  {t("查看明细")}
+                  {t("View Details")}
                 </a>
               ) : null}
             </div>
             <div className="cu-inline">
               <a className="cu-b sm" href={eventRoute(`/events/${evSlug}/feedback`, here)}>
-                {t("打开表单")}
+                {t("Open Form")}
               </a>
               <button type="button" className="cu-b sm ghost" onClick={() => void copyFeedbackLink()}>
-                {t("复制链接")}
+                {t("Copy Link")}
               </button>
               <button type="button" className="cu-b sm ghost" onClick={() => openQr("feedback")}>
-                {t("二维码")}
+                {t("QR Code")}
               </button>
             </div>
           </section>
         ) : null}
         {e.review === "no" && e.why ? (
           <div className={`cu-why ${e.everListed ? "off" : "no"}`}>
-            <span className="cu-why-k">{t("理由")}</span>
+            <span className="cu-why-k">{t("Reason")}</span>
             <p dir="auto">{e.why}</p>
           </div>
         ) : null}
@@ -373,14 +375,14 @@ export function Drawer({
         ) : null}
         {e.about ? (
           <section className="cu-about">
-            <h3>{t("介绍")}</h3>
+            <h3>{t("About")}</h3>
             <p className="cu-bio" dir="auto">
               {e.about}
             </p>
           </section>
         ) : null}
         {k.closed ? (
-          <p className="cu-actions cu-closed">{t("这座城已关闭，不能再审核活动。")}</p>
+          <p className="cu-actions cu-closed">{t("This city has closed. You can no longer review events.")}</p>
         ) : (
           <div className="cu-actions">
             {stepsOf(k, e, noteArg).map((s) => (
@@ -393,7 +395,7 @@ export function Drawer({
               <>
                 <span className="grow" />
                 <button type="button" className="cu-b danger" onClick={act(() => trashStep(k).run([e]))}>
-                  {t("删除", { $ctx: 'Button: delete this event so no app shows it any more; can be restored under "Deleted"' })}
+                  {t("Delete", { $ctx: 'Button: delete this event so no app shows it any more; can be restored under "Deleted"' })}
                 </button>
               </>
             )}

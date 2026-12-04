@@ -22,33 +22,33 @@ import { GuestMark, manageHome, Panel, snapOfKit, type Undone, undone } from "./
 
 type Filter = { readonly k: string; readonly name: string; readonly has: (p: Person) => boolean; readonly sub?: boolean };
 const FILTERS = (t: T): Filter[] => [
-  { k: "", name: t("全部"), has: () => true },
-  { k: "pending", name: t("待审批"), has: (p) => p.status === "pending" },
-  { k: "rejected", name: t("未通过", { $ctx: "List: the host declined this person's sign-up" }), has: (p) => p.status === "rejected" },
+  { k: "", name: t("All"), has: () => true },
+  { k: "pending", name: t("Pending approval"), has: (p) => p.status === "pending" },
+  { k: "rejected", name: t("Declined", { $ctx: "List: the host declined this person's sign-up" }), has: (p) => p.status === "rejected" },
   {
     k: "passed",
-    name: t("已通过", { $ctx: "Guest list filter: people whose sign-up was approved" }),
+    name: t("Approved", { $ctx: "Guest list filter: people whose sign-up was approved" }),
     has: (p) => p.status === "going" || p.status === "checked",
   },
-  { k: "going", name: t("未签到"), has: (p) => p.status === "going", sub: true },
-  { k: "checked", name: t("已签到"), has: (p) => p.status === "checked", sub: true },
+  { k: "going", name: t("Not checked in"), has: (p) => p.status === "going", sub: true },
+  { k: "checked", name: t("Checked in"), has: (p) => p.status === "checked", sub: true },
 ];
 const PAGE = 20;
 const STATE = (t: T): Record<string, string> => ({
-  pending: t("待审批"),
-  rejected: t("未通过", { $ctx: "List: the host declined this person's sign-up" }),
-  going: t("未签到"),
-  checked: t("已签到"),
+  pending: t("Pending approval"),
+  rejected: t("Declined", { $ctx: "List: the host declined this person's sign-up" }),
+  going: t("Not checked in"),
+  checked: t("Checked in"),
 });
-const OK = (t: T) => t("通过", { $ctx: "Button: approve this sign-up" });
-const NO = (t: T) => t("不通过", { $ctx: "Button: decline this sign-up" });
-const CHECK = (t: T) => t("签到", { $ctx: "Button: check this person in manually" });
-const UNCHECK = (t: T) => t("撤销签到");
+const OK = (t: T) => t("Approve", { $ctx: "Button: approve this sign-up" });
+const NO = (t: T) => t("Decline", { $ctx: "Button: decline this sign-up" });
+const CHECK = (t: T) => t("Check In", { $ctx: "Button: check this person in manually" });
+const UNCHECK = (t: T) => t("Undo Check-In");
 const undoneHead = (t: T, left: readonly Undone[]): string => {
   const again = left.filter((x) => x.retryable).length;
-  if (again === left.length) return t("{n} 人未完成，仍为选中，可再试一次", { n: left.length });
-  if (again === 0) return t("{n} 人未完成", { n: left.length });
-  return t("{n} 人未完成，其中 {m} 人仍为选中，可再试一次", { n: left.length, m: again });
+  if (again === left.length) return t("{n} not done. They are still picked so you can try again.", { n: left.length });
+  if (again === 0) return t("{n} not done", { n: left.length });
+  return t("{n} not done; {m} of them are still selected to try again", { n: left.length, m: again });
 };
 
 const NEXT = (t: T): Record<string, [string, string][]> => ({
@@ -67,20 +67,20 @@ const NEXT = (t: T): Record<string, [string, string][]> => ({
   ],
 });
 const LOG = (t: T): Record<string, string> => ({
-  join: t("报名", { $ctx: "Guest details: when they signed up" }),
-  rejoin: t("再次报名", { $ctx: "Guest details: signed up again after canceling or being declined" }),
-  leave: t("取消报名", { $ctx: "Guest details: the guest canceled their own sign-up" }),
-  add: t("加入名单", { $ctx: "Guest details: the host added this person directly to the list" }),
-  drop: t("移出名单", { $ctx: "Guest details: the host removed a directly added person from the list" }),
-  ok: t("通过", { $ctx: "Guest details: when the host approved the sign-up" }),
-  no: t("不通过", { $ctx: "Guest details: when the host declined the sign-up" }),
-  check: t("签到", { $ctx: "Guest details: when they checked in" }),
-  uncheck: t("撤销签到", { $ctx: "Guest details: the host undid this person's check-in" }),
+  join: t("Signed up", { $ctx: "Guest details: when they signed up" }),
+  rejoin: t("Signed up again", { $ctx: "Guest details: signed up again after canceling or being declined" }),
+  leave: t("Canceled sign-up", { $ctx: "Guest details: the guest canceled their own sign-up" }),
+  add: t("Added to the list", { $ctx: "Guest details: the host added this person directly to the list" }),
+  drop: t("Removed from the list", { $ctx: "Guest details: the host removed a directly added person from the list" }),
+  ok: t("Approved", { $ctx: "Guest details: when the host approved the sign-up" }),
+  no: t("Declined", { $ctx: "Guest details: when the host declined the sign-up" }),
+  check: t("Checked in", { $ctx: "Guest details: when they checked in" }),
+  uncheck: t("Check-in undone", { $ctx: "Guest details: the host undid this person's check-in" }),
 });
 const SOURCE = (t: T): Record<string, string> => ({
-  self: t("自己报名", { $ctx: "Guest list tag: the person signed up themselves" }),
-  host: t("发起人添加"),
-  door: t("现场加入", { $ctx: "Guest list tag: didn't sign up; joined and checked in on the check-in page" }),
+  self: t("Self sign-up", { $ctx: "Guest list tag: the person signed up themselves" }),
+  host: t("Added by host"),
+  door: t("Walk-in", { $ctx: "Guest list tag: didn't sign up; joined and checked in on the check-in page" }),
 });
 const when = (e: Ev, ts: number, now: number): string => {
   const w = wall(ts, e.tz);
@@ -181,15 +181,15 @@ export function Guests({ k, e, run, part = "" }: PageProps & { readonly part?: s
       <div className="ev-mbar">
         <Button onClick={() => k.open({ kind: "people", e, key: "guests" })}>
           <UserPlus aria-hidden />
-          {t("直接加人")}
+          {t("Add Guest")}
         </Button>
         <Button onClick={run(csv)}>
           <Download aria-hidden />
-          {t("导出 CSV")}
+          {t("Export CSV")}
         </Button>
       </div>
       <div className="ev-filters">
-        <fieldset className="ev-seg" aria-label={t("按状态筛选", { $ctx: "Guest list: row of filters" })}>
+        <fieldset className="ev-seg" aria-label={t("Filter by status", { $ctx: "Guest list: row of filters" })}>
           {filters.map(({ k: key, name, sub }) => {
             const n = tally.get(key) ?? 0;
             return (
@@ -227,8 +227,8 @@ export function Guests({ k, e, run, part = "" }: PageProps & { readonly part?: s
           <Input
             type="search"
             value={q}
-            placeholder={t("搜索名字或身份号")}
-            aria-label={t("搜索名字或身份号")}
+            placeholder={t("Search by name or Identity ID")}
+            aria-label={t("Search by name or Identity ID")}
             onChange={(x) => {
               setQ(x.target.value);
               setPage(0);
@@ -237,10 +237,10 @@ export function Guests({ k, e, run, part = "" }: PageProps & { readonly part?: s
           />
         </div>
         {offsetText(e.tz) === offsetText(localTz()) ? null : (
-          <p className="ev-tz-note">{t("时间按活动时区 {off} 显示", { off: offsetText(e.tz) })}</p>
+          <p className="ev-tz-note">{t("Times shown in the event’s time zone, {off}", { off: offsetText(e.tz) })}</p>
         )}
         {!people.length ? (
-          <p className="ev-panel-empty">{e.people.size ? t("暂无符合的人") : t("暂无报名")}</p>
+          <p className="ev-panel-empty">{e.people.size ? t("No one matches") : t("No sign-ups yet")}</p>
         ) : (
           <div className="ev-roster-table">
             <div className="ev-roster-th">
@@ -250,7 +250,7 @@ export function Guests({ k, e, run, part = "" }: PageProps & { readonly part?: s
                 ref={(x) => {
                   if (x) x.indeterminate = pageSome;
                 }}
-                aria-label={t("选中本页")}
+                aria-label={t("Select This Page")}
                 onChange={() =>
                   flip(
                     shown.map((p) => p.who),
@@ -258,10 +258,10 @@ export function Guests({ k, e, run, part = "" }: PageProps & { readonly part?: s
                   )
                 }
               />
-              <span>{t("名字", { $ctx: "Guest list column header" })}</span>
-              <span className="ev-roster-thx">{t("状态")}</span>
+              <span>{t("Name", { $ctx: "Guest list column header" })}</span>
+              <span className="ev-roster-thx">{t("Status")}</span>
               <span className="ev-roster-thx">
-                {t("时间", { $ctx: "Guest list column header: check-in time for checked-in guests, sign-up time for the rest" })}
+                {t("Time", { $ctx: "Guest list column header: check-in time for checked-in guests, sign-up time for the rest" })}
               </span>
             </div>
             <ul className="plain ev-roster-rows">
@@ -290,7 +290,10 @@ export function Guests({ k, e, run, part = "" }: PageProps & { readonly part?: s
                         <button
                           type="button"
                           className={`ev-tag ev-pill ${tone(p.status === "going" ? "unchecked" : p.status)}`}
-                          aria-label={t("{name}：{state}，点开修改状态", { name: k.nameOf(p.who), state: status[p.status] })}
+                          aria-label={t("{name}: {state}. Select to change the status.", {
+                            name: k.nameOf(p.who),
+                            state: status[p.status],
+                          })}
                         >
                           {status[p.status]}
                           <ChevronDown aria-hidden />
@@ -307,51 +310,60 @@ export function Guests({ k, e, run, part = "" }: PageProps & { readonly part?: s
           </div>
         )}
         {pages > 1 ? (
-          <nav className="ev-pager" aria-label={t("名单分页")}>
+          <nav className="ev-pager" aria-label={t("Guest list pages")}>
             <Button disabled={page === 0} onClick={() => setPage(page - 1)}>
-              {t("上一页")}
+              {t("Previous")}
             </Button>
-            <span className="meta">{t("第 {p} / {n} 页", { p: page + 1, n: pages })}</span>
+            <span className="meta">{t("Page {p} of {n}", { p: page + 1, n: pages })}</span>
             <Button disabled={page >= pages - 1} onClick={() => setPage(page + 1)}>
-              {t("下一页")}
+              {t("Next")}
             </Button>
           </nav>
         ) : null}
       </Panel>
       {picked.length ? (
         <BulkBar
-          label={t("已选 {n} 人", { n: picked.length })}
-          clearLabel={t("取消选择")}
+          label={t("{n} selected", { n: picked.length })}
+          clearLabel={t("Clear Selection")}
           onClear={() => setSel(new Set())}
           extra={
             pages < 2 ? null : picked.length === people.length ? (
-              t("已选中这一格全部 {n} 人", { n: people.length })
+              t("{n, plural, one {The # person in this tab is selected} other {All # people in this tab are selected}}", {
+                n: people.length,
+              })
             ) : pageOn ? (
               <Button variant="ghost" onClick={() => setSel(new Set(people.map((p) => p.who)))}>
-                {t("选中这一格全部 {n} 人", { n: people.length })}
+                {t("{n, plural, one {Select the # person in this tab} other {Select all # people in this tab}}", { n: people.length })}
               </Button>
             ) : null
           }
         >
           {toOk.length ? (
             <Button variant="primary" onClick={bulk((input) => k.a.decide({ ...input, decision: "approve" }), toOk)}>
-              {t("通过（{n}）", { n: toOk.length, $ctx: "Bulk button: approve the selected people who are pending or declined" })}
+              {t("Approve ({n})", { n: toOk.length, $ctx: "Bulk button: approve the selected people who are pending or declined" })}
             </Button>
           ) : null}
           {toNo.length ? (
             <Button onClick={() => setNo(toNo)}>
-              {t("不通过（{n}）", { n: toNo.length, $ctx: "Bulk button: decline the selected people who are pending and not checked in" })}
+              {t("Decline ({n})", { n: toNo.length, $ctx: "Bulk button: decline the selected people who are pending and not checked in" })}
             </Button>
           ) : null}
           {toCheck.length ? (
             <Button variant="primary" onClick={bulk(k.a.checkInMany, toCheck)}>
-              {t("签到（{n}）", { n: toCheck.length, $ctx: "Bulk button: manually check in the selected people who are not checked in" })}
+              {t("Check In ({n})", {
+                n: toCheck.length,
+                $ctx: "Bulk button: manually check in the selected people who are not checked in",
+              })}
             </Button>
           ) : null}
           {toUncheck.length ? (
-            <Button onClick={bulk(k.a.uncheckMany, toUncheck)}>{t("撤销签到（{n}）", { n: toUncheck.length })}</Button>
+            <Button onClick={bulk(k.a.uncheckMany, toUncheck)}>{t("Undo Check-In ({n})", { n: toUncheck.length })}</Button>
           ) : null}
-          {held ? <span className="ev-bulk-note">{t("已签到的 {n} 人需先撤销签到", { n: held })}</span> : null}
+          {held ? (
+            <span className="ev-bulk-note">
+              {t("{n, plural, one {# checked-in person needs} other {# checked-in people need}} their check-in undone first.", { n: held })}
+            </span>
+          ) : null}
         </BulkBar>
       ) : null}
       {one ? <Guest k={k} e={e} p={one} close={() => setOpen("")} act={(key) => act(one, key)} /> : null}
@@ -373,19 +385,20 @@ function NoSheet({
 }): ReactNode {
   const { t } = k;
   const [why, setWhy] = useState("");
-  const title = whos.length === 1 ? t("不通过「{name}」？", { name: k.nameOf(whos[0] ?? "") }) : t("不通过 {n} 人？", { n: whos.length });
+  const title =
+    whos.length === 1 ? t("Decline “{name}”?", { name: k.nameOf(whos[0] ?? "") }) : t("Decline {n} people?", { n: whos.length });
   return (
     <Sheet
       tone="warm"
       open
       onOpenChange={(on) => (on ? null : close())}
       title={title}
-      closeLabel={t("关闭")}
+      closeLabel={t("Close")}
       className="ev-sheet"
       actions={
         <>
           <Button variant="ghost" onClick={close}>
-            {t("取消")}
+            {t("Cancel")}
           </Button>
           <Button variant="danger" onClick={() => go(why)}>
             {NO(t)}
@@ -395,14 +408,14 @@ function NoSheet({
     >
       <Textarea
         className="ev-no-why"
-        label={t("原因（选填）", { $ctx: "Reason written to the person when declining their sign-up" })}
+        label={t("Reason (optional)", { $ctx: "Reason written to the person when declining their sign-up" })}
         maxLength={WHY_MAX}
         rows={4}
         value={why}
         onChange={(x) => setWhy(x.target.value)}
       />
       <p className="ev-no-hint">
-        <span>{t("对方会看到", { $ctx: "The decline reason is shown to the person who signed up" })}</span>
+        <span>{t("They’ll see this.", { $ctx: "The decline reason is shown to the person who signed up" })}</span>
         <span className="m">{`${why.length}/${WHY_MAX}`}</span>
       </p>
     </Sheet>
@@ -434,7 +447,7 @@ function Guest({
       <div className="row ev-who">
         <Mark who={p.who} size={40} />
         <h3>{name}</h3>
-        <Button variant="ghost" className="ev-guest-x" aria-label={t("关闭")} onClick={close}>
+        <Button variant="ghost" className="ev-guest-x" aria-label={t("Close")} onClick={close}>
           <X aria-hidden />
         </Button>
       </div>
@@ -459,7 +472,7 @@ function Guest({
       </ul>
       <GuestMark k={k} e={e} who={p.who} at="detail" from={`${manageHome(k, e)}/guests`} />
       <Select value="" onValueChange={act}>
-        <SelectTrigger className="ev-guest-st" aria-label={t("状态")}>
+        <SelectTrigger className="ev-guest-st" aria-label={t("Status")}>
           <SelectValue placeholder={state[p.status]} />
         </SelectTrigger>
         <SelectContent tone="warm" align="start" className="ev-sheet">

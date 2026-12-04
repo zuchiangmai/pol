@@ -55,7 +55,7 @@ test("before anything is read nothing is known; then the city, the office and th
     ["晚餐", "ok", true],
   ]);
   expect(first(device)).toMatchObject({ id: `${HOST}~读书会`, host: HOST, hosts: [HOST], place: "一楼客厅", trash: null, src: null });
-  expect(modelOf(device).tile.getSnapshot()).toEqual({ waiting: 1, label: "{n} 场待审核" });
+  expect(modelOf(device).tile.getSnapshot()).toEqual({ waiting: 1, label: "{n} to review" });
 
   expect(await model.setAllowVisitors(false)).toBe(true);
   expect(snapOf(device).city?.allowVisitors).toBe(false);
@@ -64,7 +64,7 @@ test("before anything is read nothing is known; then the city, the office and th
     ["访客茶席", "wait", false],
     ["晚餐", "ok", true],
   ]);
-  expect(modelOf(device).tile.getSnapshot()).toEqual({ waiting: 1, label: "{n} 场待审核" });
+  expect(modelOf(device).tile.getSnapshot()).toEqual({ waiting: 1, label: "{n} to review" });
 });
 
 test("approving a visitor event marks any linked host-apply entry verified without duplicating pending queues, and declining closes it", async () => {
@@ -226,11 +226,11 @@ test("someone without the office signs nothing", async () => {
   device.as(HOST);
   await arrive(device);
   expect(snapOf(device).office).toBe("");
-  await expect(model.pass([e])).rejects.toThrow("仅协调者和策展人可访问");
-  await expect(model.decline([e], "")).rejects.toThrow("仅协调者和策展人可访问");
-  await expect(model.addPlace("屋顶")).rejects.toThrow("仅协调者和策展人可访问");
-  await expect(model.bin(e, true)).rejects.toThrow("仅协调者和策展人可访问");
-  await expect(model.setHosts(e, [HOST])).rejects.toThrow("仅协调者和策展人可访问");
+  await expect(model.pass([e])).rejects.toThrow("Only coordinators and curators can open this.");
+  await expect(model.decline([e], "")).rejects.toThrow("Only coordinators and curators can open this.");
+  await expect(model.addPlace("屋顶")).rejects.toThrow("Only coordinators and curators can open this.");
+  await expect(model.bin(e, true)).rejects.toThrow("Only coordinators and curators can open this.");
+  await expect(model.setHosts(e, [HOST])).rejects.toThrow("Only coordinators and curators can open this.");
   expect(device.records("ev/review")).toHaveLength(0);
 });
 
@@ -322,7 +322,7 @@ test("a curator keeps the usual places, as V0.2 cleans them", async () => {
 
   for (let i = 0; i < 29; i++) await model.addPlace(`地点${i}`);
   expect(snapOf(device).city?.places).toHaveLength(30);
-  await expect(model.addPlace("再一个")).rejects.toThrow("常用地点最多 30 个");
+  await expect(model.addPlace("再一个")).rejects.toThrow("You can add up to 30 usual places.");
   expect(cleanPlaces([" a ", "a", "", "x".repeat(90)])).toEqual(["a", "x".repeat(80)]);
 });
 

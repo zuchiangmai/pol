@@ -35,18 +35,18 @@ export function Settings(props: PageProps): ReactNode {
   const rows = m !== "after" || removable(e);
   return (
     <section className="ev-settings-tab">
-      <Panel title={t("报名规则")}>
+      <Panel title={t("Sign-up rules")}>
         <Rules {...props} />
       </Panel>
-      <Panel title={t("本场启用")}>
+      <Panel title={t("Features for this event")}>
         <Capabilities {...props} />
       </Panel>
-      <Panel title={t("协作者")}>
+      <Panel title={t("Collaborators")}>
         <HostList {...props} />
         <Row
           icon={<PenLine aria-hidden />}
-          title={t("记录员")}
-          {...(e.crew.length ? { sub: t("记录员 {n} 人", { n: e.crew.length }) } : {})}
+          title={t("Recorders")}
+          {...(e.crew.length ? { sub: t("Recorders: {n}", { n: e.crew.length }) } : {})}
           onClick={() => k.open({ kind: "people", e, key: "crew" })}
         />
       </Panel>
@@ -172,8 +172,8 @@ function CopyEvent({ k, e }: PageProps): ReactNode {
   return (
     <Row
       icon={<CopyPlus aria-hidden />}
-      title={t("复制活动")}
-      sub={t("带上议程、其他发起人、封面、计划人数、审批设置和标签；不带名单")}
+      title={t("Copy Event")}
+      sub={t("Copies the agenda, other hosts, cover, planned size, approval setting and tags, but not the guest list.")}
       onClick={() => k.go(`/events/new/copy/${evSlug(k, e)}`)}
     />
   );
@@ -182,15 +182,16 @@ function CopyEvent({ k, e }: PageProps): ReactNode {
 export function Restore({ k, e, now, run }: PageProps): ReactNode {
   const { t } = k;
   const [busy, go] = useBusy(run);
-  if (over(e, now)) return <Row icon={<RotateCcw aria-hidden />} title={t("活动已关闭")} sub={t("已过结束时间，不能恢复")} />;
+  if (over(e, now))
+    return <Row icon={<RotateCcw aria-hidden />} title={t("Event Closed")} sub={t("This event has ended and can’t be restored.")} />;
   return (
     <Row
       icon={<RotateCcw aria-hidden />}
-      title={t("活动已关闭")}
-      sub={t("结束以前可以恢复")}
+      title={t("Event Closed")}
+      sub={t("You can restore it before it ends.")}
       action={
         <Button variant="primary" disabled={busy} onClick={go(() => k.a.state(e, "upcoming"))}>
-          {busy ? t("正在恢复…", { $ctx: "Button: unavailable while this event is being restored" }) : t("恢复活动")}
+          {busy ? t("Restoring…", { $ctx: "Button: unavailable while this event is being restored" }) : t("Restore Event")}
         </Button>
       }
     />
@@ -202,25 +203,27 @@ export function StartEarly({ k, e, m, run }: PageProps): ReactNode {
   const { t } = k;
   const [busy, go] = useBusy(run);
   if (m !== "before") return null;
-  const title = e.title || t("未命名");
+  const title = e.title || t("Untitled");
   const at = wall(e.start, e.tz);
   return (
     <Row
       icon={<Play aria-hidden />}
-      title={t("提前开始")}
-      sub={t("原定 {time} 开始；开始后签到和现场工具马上可用", { time: `${dayLabel(at)} ${clock(at)}${zoneSuffix(e.tz, e.start)}` })}
+      title={t("Start early")}
+      sub={t("Scheduled for {time}. Once started, check-in and live tools are available right away.", {
+        time: `${dayLabel(at)} ${clock(at)}${zoneSuffix(e.tz, e.start)}`,
+      })}
       action={
         <AlertDialog
           tone="warm"
           trigger={
             <Button variant="primary" disabled={busy}>
-              {busy ? t("正在开始…", { $ctx: "Button: unavailable while this event is being started early" }) : t("提前开始")}
+              {busy ? t("Starting…", { $ctx: "Button: unavailable while this event is being started early" }) : t("Start early")}
             </Button>
           }
-          title={t("现在开始「{title}」？", { title })}
-          description={t("活动马上进入「活动中」，结束时间不变。")}
-          cancelLabel={t("返回")}
-          actionLabel={t("开始活动")}
+          title={t("Start “{title}” now?", { title })}
+          description={t("The event goes live right away. Its end time stays the same.")}
+          cancelLabel={t("Back")}
+          actionLabel={t("Start event")}
           className="ev-sheet"
           onAction={go(async () => {
             await k.a.state(e, "live");
@@ -237,24 +240,24 @@ export function EndEvent({ k, e, m, run }: PageProps): ReactNode {
   const { t } = k;
   const [busy, go] = useBusy(run);
   if (m !== "day") return null;
-  const title = e.title || t("未命名");
+  const title = e.title || t("Untitled");
   return (
     <Row
       icon={<Flag aria-hidden />}
-      title={t("结束活动")}
-      sub={t("报名和签到随之关闭，管理页转入复盘")}
+      title={t("End event")}
+      sub={t("Sign-up and check-in close, and the manage page turns to the recap.")}
       action={
         <AlertDialog
           tone="warm"
           trigger={
             <Button disabled={busy}>
-              {busy ? t("正在结束…", { $ctx: "Button: unavailable while this event is being ended" }) : t("结束活动")}
+              {busy ? t("Ending…", { $ctx: "Button: unavailable while this event is being ended" }) : t("End event")}
             </Button>
           }
-          title={t("结束「{title}」？", { title })}
-          description={t("结束后不能再报名和签到。")}
-          cancelLabel={t("返回")}
-          actionLabel={t("结束活动，查看复盘")}
+          title={t("End “{title}”?", { title })}
+          description={t("After it ends, no one can sign up or check in.")}
+          cancelLabel={t("Back")}
+          actionLabel={t("End event and view recap")}
           className="ev-sheet"
           onAction={go(async () => {
             await k.a.state(e, "ended");
@@ -272,24 +275,24 @@ export function States(props: PageProps): ReactNode {
   const [busy, go] = useBusy(run);
   if (m === "cancelled") return <Restore {...props} />;
   if (m === "after") return null;
-  const title = e.title || t("未命名");
+  const title = e.title || t("Untitled");
   return (
     <Row
       icon={<Ban aria-hidden />}
       tone="danger"
-      title={t("关闭活动")}
-      sub={t("停止报名并从日历撤下；结束以前可以重新开启")}
+      title={t("Close Event")}
+      sub={t("Stops sign-ups and removes the event from the calendar. You can reopen it before it ends.")}
       action={
         <AlertDialog
           tone="warm"
           trigger={
             <Button variant="danger" disabled={busy}>
-              {busy ? t("正在关闭…") : t("关闭活动")}
+              {busy ? t("Closing…") : t("Close Event")}
             </Button>
           }
-          title={t("关闭「{title}」？", { title })}
-          cancelLabel={t("返回")}
-          actionLabel={t("关闭活动")}
+          title={t("Close “{title}”?", { title })}
+          cancelLabel={t("Back")}
+          actionLabel={t("Close Event")}
           danger
           className="ev-sheet"
           onAction={go(() => k.a.state(e, "cancelled"))}
@@ -304,21 +307,21 @@ export const removable = (e: Ev): boolean => !e.everListed && ![...e.people.valu
 export function Remove({ k, e, run }: PageProps): ReactNode {
   const { t } = k;
   if (!removable(e)) return null;
-  const title = e.title || t("未命名");
+  const title = e.title || t("Untitled");
   return (
     <Row
       icon={<Trash2 aria-hidden />}
       tone="danger"
-      title={t("删除活动")}
-      sub={t("删除后无法恢复")}
+      title={t("Delete Event")}
+      sub={t("This can’t be undone.")}
       action={
         <AlertDialog
           tone="warm"
-          trigger={<Button variant="danger">{t("删除", { $ctx: "Button: delete this event; can't be undone" })}</Button>}
-          title={t("删除「{title}」？", { title })}
-          description={t("删除后无法恢复")}
-          cancelLabel={t("取消")}
-          actionLabel={t("删除", { $ctx: "Button: delete this event; can't be undone" })}
+          trigger={<Button variant="danger">{t("Delete", { $ctx: "Button: delete this event; can't be undone" })}</Button>}
+          title={t("Delete “{title}”?", { title })}
+          description={t("This can’t be undone.")}
+          cancelLabel={t("Cancel")}
+          actionLabel={t("Delete", { $ctx: "Button: delete this event; can't be undone" })}
           danger
           className="ev-sheet"
           onAction={run(async () => {

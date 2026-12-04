@@ -37,7 +37,7 @@ export function Live(props: PageProps): ReactNode {
   const recent = list.ok ? list.data.recent.items : [];
   const kind = KIND(t);
   const showCheckin = e.checkin !== "off" || n.checked > 0;
-  const recentTitle = t("刚签到", { $ctx: "Manage page overview: the most recent check-ins" });
+  const recentTitle = t("Just Checked In", { $ctx: "Manage page overview: the most recent check-ins" });
   return (
     <section className="ev-overview ev-live-tab" data-phase="day">
       {m === "before" ? (
@@ -49,27 +49,29 @@ export function Live(props: PageProps): ReactNode {
         <Panel>
           <div className="ev-ov-sum">
             <p>
-              <b className="ev-ov-big">{t("{n} / {m} 已签到", { n: counts?.checked ?? 0, m: counts?.approved ?? 0 })}</b>
+              <b className="ev-ov-big">{t("{n} of {m} checked in", { n: counts?.checked ?? 0, m: counts?.approved ?? 0 })}</b>
               <span className="meta">
-                {e.checkin === "self" ? t("现场自助扫码签到已开启") : t("扫码 {scan} · 手动 {manual}", { scan: n.scan, manual: n.manual })}
+                {e.checkin === "self"
+                  ? t("Venue QR self check-in is on")
+                  : t("Scanned {scan} · Manual {manual}", { scan: n.scan, manual: n.manual })}
               </span>
-              {counts?.walkIn ? <span className="meta">{t("临时到场 {n} 人", { n: counts.walkIn })}</span> : null}
+              {counts?.walkIn ? <span className="meta">{t("{n} walk-ins", { n: counts.walkIn })}</span> : null}
             </p>
             <div className="ev-mbar">
               {n.pending ? (
                 <ButtonLink href={`${home}/guests/pending`}>
-                  {t("待审批")} <Count n={n.pending} due />
+                  {t("Pending approval")} <Count n={n.pending} due />
                 </ButtonLink>
               ) : null}
               {venue.ok ? (
                 <button type="button" className="btn primary" onClick={() => k.open({ kind: "checkin-qr", e })}>
                   <QrCode aria-hidden />
-                  {t("现场签到码")}
+                  {t("Venue Check-in QR")}
                 </button>
               ) : (
                 <ButtonLink variant="primary" href={withFrom(`/events/${evSlug(k, e)}/checkin`, home)}>
                   <ScanLine aria-hidden />
-                  {t("扫码签到", { $ctx: "Button: the host scans arriving guests' tickets on the check-in page" })}
+                  {t("Scan Tickets", { $ctx: "Button: the host scans arriving guests' tickets on the check-in page" })}
                 </ButtonLink>
               )}
             </div>
@@ -96,7 +98,9 @@ export function Live(props: PageProps): ReactNode {
               ))}
             </ul>
           ) : (
-            <p className="ev-panel-empty">{t("暂无签到", { $ctx: "Manage page overview: nobody has checked in yet on the day" })}</p>
+            <p className="ev-panel-empty">
+              {t("No check-ins yet", { $ctx: "Manage page overview: nobody has checked in yet on the day" })}
+            </p>
           )}
         </Panel>
       ) : null}

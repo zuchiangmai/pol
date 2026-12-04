@@ -173,12 +173,12 @@ export function spaceStatusOf(snap: Pick<EventsSnap, "city">, eventRef: string):
 
 const HOSTS_ONLY: ActionOutcome<never> = {
   ok: false,
-  error: { code: "forbidden", retryable: false, messageKey: "仅发起人可执行此操作" },
+  error: { code: "forbidden", retryable: false, messageKey: "Only hosts can do this." },
 };
-const NO_EVENT: ActionOutcome<never> = { ok: false, error: { code: "not_found", retryable: false, messageKey: "未找到活动" } };
+const NO_EVENT: ActionOutcome<never> = { ok: false, error: { code: "not_found", retryable: false, messageKey: "Event not found" } };
 const badQuery = (field: string): ActionOutcome<never> => ({
   ok: false,
-  error: { code: "invalid", field, retryable: false, messageKey: "查询无效" },
+  error: { code: "invalid", field, retryable: false, messageKey: "This search isn’t valid." },
 });
 
 /** The event at `key` when the person on this device hosts or co-hosts it: the list, the venue code and the export are theirs alone. */
@@ -195,7 +195,7 @@ export function venueQrOf(snap: EventsSnap, key: EventKey): ActionOutcome<Readon
   if (!got.ok) return got;
   const e = got.data;
   if (e.checkin !== "self" || e.checkinCode === "")
-    return { ok: false, error: { code: "unavailable", retryable: false, messageKey: "本场未开启自助签到" } };
+    return { ok: false, error: { code: "unavailable", retryable: false, messageKey: "Self check-in isn’t enabled for this event." } };
   return { ok: true, data: { payload: `/events/${e.id}/self-checkin?k=${encodeURIComponent(e.checkinCode)}` } };
 }
 

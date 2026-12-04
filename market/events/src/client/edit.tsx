@@ -84,7 +84,7 @@ export function EditPage({ k, e, run }: PageProps): ReactNode {
           agenda: patch.agenda ?? x.agenda,
         };
       });
-      k.toast(t("已保存"));
+      k.toast(t("Saved"));
     } catch (x) {
       setErr({ msg: (x as Error).message, check: false });
     }
@@ -97,10 +97,10 @@ export function EditPage({ k, e, run }: PageProps): ReactNode {
       <Poster k={k} e={e} kind="big" cover={coverOf(e)} />
       <div className="ev-cover-bs">
         <button type="button" className="ev-cover-b" onClick={() => k.open({ kind: "cover", e })}>
-          {t("上传图片")}
+          {t("Upload Image")}
         </button>
         <button type="button" className="ev-cover-b" onClick={() => k.open({ kind: "style", e })}>
-          {t("换样式")}
+          {t("Change Style")}
         </button>
       </div>
     </div>
@@ -114,12 +114,12 @@ export function EditPage({ k, e, run }: PageProps): ReactNode {
         <Fields t={t} d={d} set={(p) => setD((x) => ({ ...x, ...p }))} hints={hints} was={was} eventId={e.id} />
         <Agenda k={k} e={e} host run={run} />
         <Button variant="primary" className="ev-go" disabled={busy || !!whenWhy(t, d, was) || !!spaceIssue} onClick={save}>
-          {t("保存", { $ctx: "Button: save the edited event information" })}
+          {t("Save", { $ctx: "Button: save the edited event information" })}
         </Button>
         {said ? <p className="say bad">{said}</p> : null}
         <a className="ev-check-r ev-to-settings" href={`/events/${evSlug(k, e)}/manage/settings`}>
-          <span className="grow">{t("报名规则、本场启用与协作者")}</span>
-          <span className="m">{t("在设置中修改")}</span>
+          <span className="grow">{t("Sign-up rules, features and collaborators")}</span>
+          <span className="m">{t("Change in Settings")}</span>
           <Raw>{NEXT}</Raw>
         </a>
       </Layout>

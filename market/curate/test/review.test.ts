@@ -198,8 +198,8 @@ describe("the inbox's bulk pass and decline judge as reviewEvent does", () => {
     const e = eventOf(d);
     if (!e) throw new Error("no event");
     Object.assign(d.ctx.city.source.getSnapshot(), { closed: NOW - H });
-    await expect(modelOf(d).pass([e])).rejects.toThrow("这座城已关闭，不能再审核活动。");
-    await expect(modelOf(d).decline([e], "不合适")).rejects.toThrow("这座城已关闭，不能再审核活动。");
+    await expect(modelOf(d).pass([e])).rejects.toThrow("This city has closed. You can no longer review events.");
+    await expect(modelOf(d).decline([e], "不合适")).rejects.toThrow("This city has closed. You can no longer review events.");
     expect(d.records("ev/review")).toEqual([]);
   });
 
@@ -218,7 +218,7 @@ describe("the inbox's bulk pass and decline judge as reviewEvent does", () => {
     if (!tea || !run) throw new Error("no events");
     d.seed(CO, { type: "ev/trash", key: REF, to: CITY, at: NOW - 1_000, body: { on: true } });
     await d.settle();
-    await expect(modelOf(d).pass([run, tea])).rejects.toThrow("找不到这场活动");
+    await expect(modelOf(d).pass([run, tea])).rejects.toThrow("This event can’t be found.");
     expect(d.records("ev/review")).toEqual([]);
   });
 

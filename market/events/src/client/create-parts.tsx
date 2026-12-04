@@ -150,10 +150,10 @@ export function CreateWhen({
       <div className="ev-fbox ev-time-card">
         <div className="ev-when-row ev-create-when-row" data-allday={d.allDay ? "" : undefined} data-bad={past.start ? "" : undefined}>
           <span className="ev-dot" aria-hidden />
-          <span className="grow">{t("开始", { $ctx: "Form: start time" })}</span>
+          <span className="grow">{t("Starts", { $ctx: "Form: start time" })}</span>
           <DatePicker
             tone="warm"
-            aria-label={t("开始日期")}
+            aria-label={t("Start date")}
             lang={lang}
             timeZone={d.tz}
             from={today}
@@ -164,7 +164,7 @@ export function CreateWhen({
           {d.allDay ? null : (
             <TimePicker
               tone="warm"
-              aria-label={t("开始时间")}
+              aria-label={t("Start time")}
               lang={lang}
               {...(sDay === today ? { min: nowHm } : {})}
               value={sTime}
@@ -176,12 +176,12 @@ export function CreateWhen({
         <div className="ev-when-row ev-create-when-row" data-allday={d.allDay ? "" : undefined} data-bad={bad ? "" : undefined}>
           <span className="ev-dot end" aria-hidden />
           <span className="grow">
-            {t("结束", { $ctx: "Form: end time" })}
+            {t("Ends", { $ctx: "Form: end time" })}
             {duration ? <span className="ev-dur-in">{duration}</span> : null}
           </span>
           <DatePicker
             tone="warm"
-            aria-label={t("结束日期")}
+            aria-label={t("End date")}
             lang={lang}
             timeZone={d.tz}
             from={endFrom}
@@ -192,7 +192,7 @@ export function CreateWhen({
           {d.allDay ? null : (
             <TimePicker
               tone="warm"
-              aria-label={t("结束时间")}
+              aria-label={t("End time")}
               lang={lang}
               {...(endMin === undefined ? {} : { min: endMin })}
               value={eTime}
@@ -205,26 +205,26 @@ export function CreateWhen({
         <div className="ev-time-bar">
           <div className="ev-time-allday">
             <Switch id={allDayId} checked={!!d.allDay} onCheckedChange={toggleAllDay} />
-            <label htmlFor={allDayId}>{t("全天")}</label>
+            <label htmlFor={allDayId}>{t("All day")}</label>
           </div>
           <ZonePicker
             tone="warm"
             className="ev-tz-inline"
-            label={t("时区")}
-            placeholder={t("搜城市、时区或 GMT+7")}
+            label={t("Time zone")}
+            placeholder={t("Search for a city, time zone or GMT+7")}
             lang={lang}
             value={d.tz}
             onChange={(tz) => set({ tz })}
           />
           <Select value={repeat.mode} onValueChange={setRepeatMode}>
-            <SelectTrigger className="ev-repeat-sel" aria-label={t("重复")}>
+            <SelectTrigger className="ev-repeat-sel" aria-label={t("Repeat")}>
               <Repeat aria-hidden />
               <SelectValue />
             </SelectTrigger>
             <SelectContent tone="warm" align="end" className="ev-sheet">
-              <SelectItem value="none">{t("不重复")}</SelectItem>
-              <SelectItem value="daily">{t("每天")}</SelectItem>
-              <SelectItem value="weekly">{t("每周")}</SelectItem>
+              <SelectItem value="none">{t("Never")}</SelectItem>
+              <SelectItem value="daily">{t("Daily")}</SelectItem>
+              <SelectItem value="weekly">{t("Weekly")}</SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -233,22 +233,22 @@ export function CreateWhen({
             <div className="ev-series-head">
               <span className="ev-series-label">
                 {skippedCount > 0
-                  ? `${t("共 {n} 场", { n: activeCount })} · ${t("已跳过 {n} 场", { n: skippedCount })}`
-                  : `${t("共 {n} 场", { n: activeCount })} · ${t("点击日期可单场跳过")}`}
+                  ? `${t("{n} sessions", { $ctx: "series total", n: activeCount })} · ${t("{n} skipped", { n: skippedCount })}`
+                  : `${t("{n} sessions", { $ctx: "series total", n: activeCount })} · ${t("Select a date to skip that session.")}`}
               </span>
               <span className="ev-stepper">
                 <Button
                   variant="ghost"
-                  aria-label={t("减少")}
+                  aria-label={t("Decrease")}
                   disabled={repeat.count <= SERIES_MIN}
                   onClick={() => setRepeat({ ...repeat, count: Math.max(SERIES_MIN, repeat.count - 1) })}
                 >
                   <Minus aria-hidden />
                 </Button>
-                <span className="ev-series-n">{t("{n} 场", { n: repeat.count })}</span>
+                <span className="ev-series-n">{t("{n} sessions", { n: repeat.count })}</span>
                 <Button
                   variant="ghost"
-                  aria-label={t("增加")}
+                  aria-label={t("Increase")}
                   disabled={repeat.count >= SERIES_MAX}
                   onClick={() => setRepeat({ ...repeat, count: Math.min(SERIES_MAX, repeat.count + 1) })}
                 >
@@ -362,18 +362,18 @@ export function InlinePlace({
     const spaceHint = (sp: CitySpace): string => {
       const hit = findSpaceConflict(t, hints.spaceHolds ?? [], sp, [{ start: startMs, end: endMs }], tz);
       if (hit) return hit.message;
-      const rule = sp.rule === "direct" ? t("直接预订") : sp.rule === "open" ? t("开放") : t("需审核");
-      return [sp.cap > 0 ? t("{n}人", { n: sp.cap }) : "", rule].filter(Boolean).join(" · ");
+      const rule = sp.rule === "direct" ? t("Direct booking") : sp.rule === "open" ? t("Open") : t("Review required");
+      return [sp.cap > 0 ? t("{n, plural, one {# person} other {# people}}", { n: sp.cap }) : "", rule].filter(Boolean).join(" · ");
     };
     const toOption = (p: string, group?: string): PlaceOption => {
       const sp = spaceByKey.get(placeKey(p));
       const hint = sp ? spaceHint(sp) : undefined;
       return { value: p, label: p, ...(hint ? { hint } : {}), ...(group ? { group } : {}) };
     };
-    if (online) return [{ value: q, label: q, hint: t("线上链接"), online: true }];
+    if (online) return [{ value: q, label: q, hint: t("Online link"), online: true }];
     if (!q) {
-      const recentGroup = t("最近使用", { $ctx: "Place popover group: places used by events I created or hosted" });
-      const commonGroup = t("本城常用地点");
+      const recentGroup = t("Recent", { $ctx: "Place popover group: places used by events I created or hosted" });
+      const commonGroup = t("Common Places in This City");
       const usual = uniq([...hints.common, ...hints.past.slice(0, 5)], hints.recent).slice(0, 6);
       return [
         ...hints.recent.map((p, i) => toOption(p, i === 0 ? recentGroup : undefined)),
@@ -460,7 +460,7 @@ export function InlinePlace({
             ref={placeRef}
             className="ev-inrow-in"
             role="combobox"
-            aria-label={t("地点")}
+            aria-label={t("Location")}
             aria-expanded={showList}
             aria-controls={showList ? listId : undefined}
             aria-autocomplete="list"
@@ -468,7 +468,7 @@ export function InlinePlace({
             aria-invalid={hasBad ? true : undefined}
             autoComplete="off"
             maxLength={200}
-            placeholder={t("输入地点或线上链接")}
+            placeholder={t("Place or online link")}
             value={value}
             onFocus={() => setOpen(true)}
             onBlur={() => setOpen(false)}
@@ -482,7 +482,7 @@ export function InlinePlace({
             <button
               type="button"
               className="ev-inrow-x"
-              aria-label={t("清除")}
+              aria-label={t("Clear")}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => updatePlace("")}
             >
@@ -491,7 +491,7 @@ export function InlinePlace({
           ) : null}
         </div>
         {showList ? (
-          <div id={listId} role="listbox" aria-label={t("地点")} className="ev-place-list">
+          <div id={listId} role="listbox" aria-label={t("Location")} className="ev-place-list">
             {options.map((opt, i) => (
               <div key={opt.value}>
                 {opt.group ? <div className="ev-place-grp">{opt.group}</div> : null}
@@ -544,8 +544,8 @@ export function InlinePlace({
           inputMode="url"
           autoComplete="off"
           maxLength={500}
-          aria-label={t("会议链接")}
-          placeholder={t("会议链接（选填），可粘贴腾讯会议 / Zoom 邀请")}
+          aria-label={t("Meeting link")}
+          placeholder={t("Meeting link (optional). You can paste a Tencent Meeting or Zoom invite.")}
           value={link}
           onPaste={(e) => {
             const pasted = e.clipboardData?.getData("text") ?? "";
@@ -558,12 +558,12 @@ export function InlinePlace({
           }}
           onChange={(x) => handleLinkInput(x.target.value)}
         />
-        {extracted && link ? <span className="ev-tag ok">{t("已提取链接")}</span> : null}
+        {extracted && link ? <span className="ev-tag ok">{t("Link extracted")}</span> : null}
         {link ? (
           <button
             type="button"
             className="ev-inrow-x"
-            aria-label={t("清除")}
+            aria-label={t("Clear")}
             onClick={() => {
               onLinkChange("");
               setExtracted(false);
@@ -619,12 +619,12 @@ export function InlineAgenda({
       <div className="ev-create-ag-h">
         <div className="ev-create-ag-title">
           <CalendarClock className="ev-opt-i" aria-hidden />
-          <h4>{t("议程")}</h4>
-          {rows.length > 0 ? <span className="ev-n">{t("{n} 个环节", { n: rows.length })}</span> : null}
+          <h4>{t("Agenda")}</h4>
+          {rows.length > 0 ? <span className="ev-n">{t("{n, plural, one {# item} other {# items}}", { n: rows.length })}</span> : null}
         </div>
         <Button variant="ghost" className="ev-create-ag-add" onClick={add}>
           <Plus aria-hidden />
-          {t("添加环节")}
+          {t("Add Item")}
         </Button>
       </div>
       {rows.length > 0 ? (
@@ -636,21 +636,21 @@ export function InlineAgenda({
                 className="ev-create-ag-t"
                 lang={lang}
                 value={row.time}
-                aria-label={t("时间")}
+                aria-label={t("Time")}
                 onChange={(time) => update(row.id, { time })}
               />
               <Input
                 className="ev-create-ag-in"
-                aria-label={t("环节主题")}
-                placeholder={t("环节主题")}
+                aria-label={t("Agenda item title")}
+                placeholder={t("Agenda item title")}
                 maxLength={120}
                 value={row.title}
                 onChange={(x) => update(row.id, { title: x.target.value })}
               />
               <Input
                 className="ev-create-ag-who"
-                aria-label={t("讲者（选填）")}
-                placeholder={t("讲者（选填）")}
+                aria-label={t("Speaker (optional)")}
+                placeholder={t("Speaker (optional)")}
                 maxLength={80}
                 value={row.who}
                 onChange={(x) => {
@@ -664,7 +664,7 @@ export function InlineAgenda({
                   );
                 }}
               />
-              <Button variant="ghost" className="ev-create-ag-del" aria-label={t("删除此环节")} onClick={() => remove(row.id)}>
+              <Button variant="ghost" className="ev-create-ag-del" aria-label={t("Delete This Item")} onClick={() => remove(row.id)}>
                 <Trash2 aria-hidden />
               </Button>
             </li>
@@ -740,7 +740,7 @@ export function HostsPicker({
     <section className="ev-fbox ev-hosts-card">
       <div className="ev-hosts-card-h">
         <UserRound className="ev-opt-i" aria-hidden />
-        <span>{t("发起人")}</span>
+        <span>{t("Hosts")}</span>
       </div>
       {hosts.length > 0 ? (
         <div className="ev-cohost-chips">
@@ -755,7 +755,7 @@ export function HostsPicker({
                 {removable ? (
                   <button
                     type="button"
-                    aria-label={t("移除 {name}", { name: k.nameOf(who) })}
+                    aria-label={t("Remove {name}", { name: k.nameOf(who) })}
                     onClick={() => onChange(hosts.filter((x) => x !== who))}
                   >
                     <X aria-hidden />
@@ -770,10 +770,10 @@ export function HostsPicker({
         <input
           className="ev-cohost-in"
           role="combobox"
-          aria-label={t("添加发起人")}
+          aria-label={t("Add Host")}
           aria-expanded={dropdownOpen}
           aria-controls={dropdownOpen ? listId : undefined}
-          placeholder={t("搜索姓名、@handle，或输入名字回车")}
+          placeholder={t("Search by name or @handle, or enter a name")}
           autoComplete="off"
           value={q}
           onFocus={() => setOpen(true)}
@@ -791,7 +791,7 @@ export function HostsPicker({
           }}
         />
         {dropdownOpen ? (
-          <div id={listId} role="listbox" aria-label={t("发起人")} className="ev-place-list">
+          <div id={listId} role="listbox" aria-label={t("Hosts")} className="ev-place-list">
             {shown.map((who) => {
               const handle = handleOf(k, who);
               return (
@@ -828,7 +828,7 @@ export function HostsPicker({
                 onClick={() => add(customName)}
               >
                 <Mark who={customName} size={22} />
-                <span className="ev-place-opt-t">＋ {t("添加「{name}」", { name: customName })}</span>
+                <span className="ev-place-opt-t">＋ {t("Add “{name}”", { name: customName })}</span>
               </div>
             ) : null}
           </div>
@@ -882,12 +882,12 @@ export function PosterWorkbench({
   const w0 = wall(startMs, d.tz);
   const w1 = range.end && Number.isFinite(range.end) ? wall(range.end, d.tz) : null;
   const timeText = d.allDay
-    ? `${dayLabel(w0)} · ${t("全天")}`
+    ? `${dayLabel(w0)} · ${t("All day")}`
     : `${dayLabel(w0)} · ${clock(w0)}${w1 && w1.key === w0.key ? `–${clock(w1)}` : ""}`;
   const placeText = d.place.trim();
 
   return (
-    <aside className="ev-create-side" aria-label={t("海报样式")}>
+    <aside className="ev-create-side" aria-label={t("Poster style")}>
       <div className="ev-create-preview">
         {hasImage ? (
           <span className="ev-poster cover big ev-create-poster" aria-hidden="true">
@@ -912,7 +912,7 @@ export function PosterWorkbench({
               ) : cityName ? (
                 <span className="ev-poster-pill">{cityName}</span>
               ) : null}
-              <b>{d.title.trim() || t("未命名")}</b>
+              <b>{d.title.trim() || t("Untitled")}</b>
             </span>
             <span className="ev-poster-meta">
               <i>{timeText}</i>
@@ -938,23 +938,23 @@ export function PosterWorkbench({
       <div className="ev-poster-bar">
         <Button variant="secondary" className="ev-poster-up" onClick={() => fileRef.current?.click()}>
           <ImagePlus aria-hidden />
-          {hasImage ? t("更换图片") : t("上传图片")}
+          {hasImage ? t("Change Image") : t("Upload Image")}
         </Button>
         {hasImage ? (
           <Button variant="ghost" onClick={onClearCover}>
-            {t("移除封面")}
+            {t("Remove Cover")}
           </Button>
         ) : (
           <Button variant="ghost" onClick={() => onStyleChange(randomStyle())}>
             <Shuffle aria-hidden />
-            {t("随机", { $ctx: "Button: randomly change the poster's colors and pattern" })}
+            {t("Shuffle", { $ctx: "Button: randomly change the poster's colors and pattern" })}
           </Button>
         )}
       </div>
 
       {hasImage ? null : (
         <div className="ev-style-inline">
-          <fieldset className="ev-tints-inline" aria-label={t("底色")}>
+          <fieldset className="ev-tints-inline" aria-label={t("Color")}>
             {Object.keys(TINTS).map((key) => (
               <button
                 key={key}
@@ -968,7 +968,7 @@ export function PosterWorkbench({
               />
             ))}
           </fieldset>
-          <fieldset className="ev-motifs-inline" aria-label={t("花纹")}>
+          <fieldset className="ev-motifs-inline" aria-label={t("Pattern")}>
             {MOTIFS.map((m) => (
               <button
                 key={m}

@@ -90,7 +90,7 @@ test("signing up: going at once, or waiting for a host when it asks; a host's no
   await api.join(one(api, id));
   expect(one(api, id).people.get(GUEST)?.status).toBe("pending");
   expect(await api.decide({ key: eventKeyOf(one(api, id)), whos: [GUEST], decision: "approve" })).toEqual({
-    items: [{ who: GUEST, status: "failed", error: { code: "forbidden", retryable: false, messageKey: "仅发起人可执行此操作" } }],
+    items: [{ who: GUEST, status: "failed", error: { code: "forbidden", retryable: false, messageKey: "Only hosts can do this." } }],
   });
 
   device.as(HOST, ["coordinator"]);
@@ -147,14 +147,14 @@ test("a sign-up while live counts, after it ended does not, a full event takes n
 
   const full = one(api, `${HOST}~full`);
   expect([...full.going.keys()]).toEqual(["did:zu:early"]);
-  await expect(api.join(full)).rejects.toThrow("名单已满");
+  await expect(api.join(full)).rejects.toThrow("List full");
   expect([...one(api, `${HOST}~begun`).going.keys()]).toEqual(["did:zu:late"]);
   await api.join(one(api, `${HOST}~begun`));
   expect(one(api, `${HOST}~begun`).going.has(GUEST)).toBe(true);
   expect(one(api, `${HOST}~done`).people.size).toBe(0);
-  await expect(api.join(one(api, `${HOST}~done`))).rejects.toThrow("活动已结束");
+  await expect(api.join(one(api, `${HOST}~done`))).rejects.toThrow("Event ended");
   expect(one(api, `${HOST}~off`).state).toBe("cancelled");
-  await expect(api.join(one(api, `${HOST}~off`))).rejects.toThrow("活动已取消");
+  await expect(api.join(one(api, `${HOST}~off`))).rejects.toThrow("This event was canceled.");
   expect(device.records("ev/join").filter((r) => r.header.by === GUEST)).toHaveLength(1);
 });
 
@@ -175,7 +175,7 @@ test("self check-in by venue QR works offline without host confirmation and reje
 
   device.as(GUEST);
   device.online(false);
-  await expect(api.selfCheckIn(one(api, id), "wrong-code")).rejects.toThrow("签到二维码无效");
+  await expect(api.selfCheckIn(one(api, id), "wrong-code")).rejects.toThrow("Invalid check-in QR code.");
   await api.selfCheckIn(one(api, id), created.checkinCode);
   const checked = one(api, id).people.get(GUEST);
   expect(checked).toMatchObject({ status: "checked", kind: "self" });
@@ -196,7 +196,7 @@ test("self check-in by venue QR works offline without host confirmation and reje
   });
   const gated = one(api, gatedId);
   device.as(GUEST);
-  await expect(api.selfCheckIn(gated, gated.checkinCode)).rejects.toThrow("需要主办审批通过后才能签到");
+  await expect(api.selfCheckIn(gated, gated.checkinCode)).rejects.toThrow("Host approval is required before checking in.");
 });
 
 test("a sign-up written with no way to the city counts at once and says it waits", async () => {
@@ -219,7 +219,7 @@ test("what waits for the kernel or has no service says so, and signs nothing", a
   device.seed(HOST, { type: "ev/event", key: "k1", to: CITY, at: NOW - 60_000, body: body("读书会") });
   const api = await modelOn(device);
   const e = one(api, `${HOST}~k1`);
-  await expect(api.checkIn(e, GUEST, { ticket: {} })).rejects.toThrow("这不是门票，或者门票被改过");
+  await expect(api.checkIn(e, GUEST, { ticket: {} })).rejects.toThrow("This isn’t a ticket, or the ticket has been altered.");
   expect(device.records("ev/seen")).toHaveLength(0);
   await expect(api.importFrom("luma", "https://lu.ma/x")).rejects.toThrow("Luma is not carried");
   await expect(api.pushTo(e, ["did:zu:other"])).rejects.toThrow("cities do not talk to one another yet");
@@ -248,15 +248,17 @@ test("making, editing and copying an event; resident and visitor events are list
   expect(made?.body).toMatchObject({ title: "读书会", tz: "Asia/Bangkok", tags: ["读书", "夜聊"], plan: 12, tint: "teal", motif: "dots" });
   expect(id).toBe(`${GUEST}~${made?.header.key}`);
   expect(one(api, id)).toMatchObject({ host: GUEST, review: "ok", hosts: [GUEST], everListed: true });
-  await expect(api.create({ title: "  ", start: at(20, 19) })).rejects.toThrow("请先填写活动名称");
-  await expect(api.create({ title: "倒着", start: at(20, 19), end: at(20, 18) })).rejects.toThrow("结束时间须晚于开始时间");
+  await expect(api.create({ title: "  ", start: at(20, 19) })).rejects.toThrow("Enter an event name first.");
+  await expect(api.create({ title: "倒着", start: at(20, 19), end: at(20, 18) })).rejects.toThrow(
+    "Choose an end time after the start time.",
+  );
 
   device.tick(1000);
   await api.edit(one(api, id), { place: "图书室", agenda: [{ at: at(20, 20), title: "分享", who: "主讲" }] });
   expect(device.records("ev/event")).toHaveLength(1);
   expect(one(api, id)).toMatchObject({ place: "图书室", tags: ["读书", "夜聊"], tz: "Asia/Bangkok", agenda: [{ title: "分享" }] });
   device.as(HOST);
-  await expect(api.edit(one(api, id), { place: "别处" })).rejects.toThrow("仅发起人可执行此操作");
+  await expect(api.edit(one(api, id), { place: "别处" })).rejects.toThrow("Only hosts can do this.");
 
   device.as(GUEST);
   device.tick(1000);
@@ -314,7 +316,9 @@ test("hosts: any current account host can update hosts (including custom names),
   expect(one(api, id).title).toBe("读书会");
 
   device.as("did:zu:stranger");
-  await expect(api.setHosts(one(api, id), ["did:zu:stranger"])).rejects.toThrow("仅发起人、本城策展人和协调者可修改发起人名单");
+  await expect(api.setHosts(one(api, id), ["did:zu:stranger"])).rejects.toThrow(
+    "Only hosts and this city’s curators and coordinators can change the hosts.",
+  );
 
   device.as(COHOST);
   device.tick(1000);
@@ -349,7 +353,7 @@ test("hosts: any current account host can update hosts (including custom names),
   expect(one(api, id).hosts).toEqual([COHOST]);
   device.as(HOST);
   expect(await api.hostNow(one(api, id))).toBe(false);
-  await expect(api.edit(one(api, id), { place: "别处" })).rejects.toThrow("仅发起人可执行此操作");
+  await expect(api.edit(one(api, id), { place: "别处" })).rejects.toThrow("Only hosts can do this.");
 });
 
 test("review: a curator or coordinator can veto a listed event or restore it; visitor policy gates unreviewed visitor events", async () => {
@@ -473,7 +477,7 @@ test("check-in: a host checks in those going, lets in and checks in, puts someon
   expect([...one(api, id).checked.keys()]).toEqual([GUEST, "did:zu:walk"]);
 
   device.as(GUEST);
-  await expect(api.checkIn(one(api, id), GUEST)).rejects.toThrow("仅发起人可执行此操作");
+  await expect(api.checkIn(one(api, id), GUEST)).rejects.toThrow("Only hosts can do this.");
 });
 
 test("cancelling, restoring and taking an event away", async () => {
@@ -656,7 +660,7 @@ test("space conflict guard: 60m fallback when end omitted, auto-binds matching s
   } catch (err) {
     caught = err as Error & { conflict?: { start: number; end: number; space: string } };
   }
-  expect(caught?.message).toBe("该时段已被占用（14:00–16:00）");
+  expect(caught?.message).toBe("This time is already taken (14:00–16:00).");
   expect(caught?.message).not.toContain("设计评审");
   expect(caught?.conflict).not.toHaveProperty("title");
   expect(caught?.conflict).toMatchObject({
@@ -672,7 +676,7 @@ test("space conflict guard: 60m fallback when end omitted, auto-binds matching s
       start: at(20, 13) + 30 * 60_000,
       tz: "UTC",
     }),
-  ).rejects.toThrow("该时段已被占用（14:00–16:00）");
+  ).rejects.toThrow("This time is already taken (14:00–16:00).");
 
   const { id: morningId } = await api.create({
     title: "头尾相接无结束时间",
@@ -694,14 +698,16 @@ test("space conflict guard: 60m fallback when end omitted, auto-binds matching s
   await api.edit(one(api, afternoonId), { title: "接档沙龙修订版", start: at(20, 16) + 30 * 60_000, end: at(20, 18) });
   expect(one(api, afternoonId).title).toBe("接档沙龙修订版");
 
-  await expect(api.edit(one(api, afternoonId), { start: at(20, 15), end: at(20, 17) })).rejects.toThrow("该时段已被占用（14:00–16:00）");
+  await expect(api.edit(one(api, afternoonId), { start: at(20, 15), end: at(20, 17) })).rejects.toThrow(
+    "This time is already taken (14:00–16:00).",
+  );
 
   await api.edit(one(api, afternoonId), { place: "外部咖啡馆", start: at(20, 15), end: at(20, 17) });
   expect(one(api, afternoonId)).toMatchObject({ place: "外部咖啡馆" });
   expect(one(api, afternoonId).space).toBeUndefined();
 
   await expect(api.edit(one(api, afternoonId), { place: "讨论室", start: at(20, 15), end: at(20, 17) })).rejects.toThrow(
-    "该时段已被占用（14:00–16:00）",
+    "This time is already taken (14:00–16:00).",
   );
 
   const { id: offSpaceId } = await api.create({
@@ -733,5 +739,5 @@ test("a host starts an event before its day and ends it early, offline: the phas
   expect(eventPhase(one(api, id), NOW + 2000)).toBe("after");
 
   device.as(GUEST);
-  await expect(api.join(one(api, id))).rejects.toThrow("活动已结束");
+  await expect(api.join(one(api, id))).rejects.toThrow("Event ended");
 });

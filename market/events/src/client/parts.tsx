@@ -69,18 +69,18 @@ export const Mark = ({ who, size }: { readonly who: string; readonly size: numbe
   );
 
 export const REVIEW = (t: T): Readonly<Record<string, string>> => ({
-  wait: t("待审核", { $ctx: "Event status: submitted to the city, not yet approved" }),
-  no: t("已驳回", { $ctx: "Event status: reviewed by the city and kept off the city calendar" }),
-  off: t("已撤回", { $ctx: "Event status: was on the city calendar, then removed by the city" }),
+  wait: t("Pending review", { $ctx: "Event status: submitted to the city, not yet approved" }),
+  no: t("Declined", { $ctx: "Event status: reviewed by the city and kept off the city calendar" }),
+  off: t("Removed", { $ctx: "Event status: was on the city calendar, then removed by the city" }),
 });
-export const LISTED = (t: T): string => t("已发布", { $ctx: "Event status: on the calendar or needs no review; visible to everyone" });
+export const LISTED = (t: T): string => t("Published", { $ctx: "Event status: on the calendar or needs no review; visible to everyone" });
 export const reviewOf = (e: Ev): string => (e.review === "no" && e.everListed ? "off" : e.review);
 export const rejected = (e: Ev): boolean => reviewOf(e) === "no";
 export const STATUS = (t: T): Readonly<Record<string, string>> => ({
-  checked: t("已签到"),
-  going: t("已报名"),
-  pending: t("待审批"),
-  rejected: t("未通过", { $ctx: "List: the host declined this person's sign-up" }),
+  checked: t("Checked in"),
+  going: t("Signed up"),
+  pending: t("Pending approval"),
+  rejected: t("Declined", { $ctx: "List: the host declined this person's sign-up" }),
 });
 const TONES: Readonly<Record<string, string>> = {
   wait: "wait",
@@ -101,15 +101,15 @@ export const Count = ({ n, due = false }: { readonly n: number; readonly due?: b
   <span className={`ev-count-n${due ? " due" : ""}`}>{n}</span>
 );
 const PHASE = (t: T): Readonly<Record<string, string>> => ({
-  live: t("进行中"),
-  due: t("进行中"),
+  live: t("Happening now"),
+  due: t("Happening now"),
   upcoming: "",
-  past: t("已结束"),
-  ended: t("已结束"),
-  cancelled: t("已取消"),
+  past: t("Ended"),
+  ended: t("Ended"),
+  cancelled: t("Canceled"),
 });
 export const kickerOf = (t: T, p: string, m: string, e: Ev): string =>
-  PHASE(t)[p] || (m === "day" ? t("{time} 开始", { time: clock(wall(e.start, e.tz)) + zoneSuffix(e.tz, e.start) }) : "");
+  PHASE(t)[p] || (m === "day" ? t("Starts {time}", { time: clock(wall(e.start, e.tz)) + zoneSuffix(e.tz, e.start) }) : "");
 
 type PosterOf = Pick<Ev, "id" | "title" | "start" | "tz"> & { readonly tint?: string; readonly motif?: string };
 export function Poster({
@@ -156,7 +156,7 @@ function Drawn({ k, e, kind, shown }: { readonly k: Kit; readonly e: PosterOf; r
   const date = kind.includes("thumb") ? wallFmt(w, { month: "numeric", day: "numeric" }) : dayLabel(w);
   return (
     <span className={`ev-poster ${kind}`} data-motif={motifOf(e)} style={{ "--h": hueOf(e) } as CSSProperties} aria-hidden="true">
-      <b>{e.title || t("未命名")}</b>
+      <b>{e.title || t("Untitled")}</b>
       <i>{date}</i>
     </span>
   );
@@ -167,7 +167,7 @@ export function WhenWhere({ k, e }: { readonly k: Kit; readonly e: Ev }): ReactN
   const w0 = wall(e.start, e.tz);
   const w1 = e.end ? wall(e.end, e.tz) : null;
   const span = e.allDay
-    ? t("全天") + (w1 && w1.key !== w0.key ? ` – ${dayLabel(w1)}` : "") + zoneSuffix(e.tz, e.start)
+    ? t("All day") + (w1 && w1.key !== w0.key ? ` – ${dayLabel(w1)}` : "") + zoneSuffix(e.tz, e.start)
     : clock(w0) + (w1 ? ` – ${w1.key === w0.key ? "" : `${dayLabel(w1)} `}${clock(w1)}` : "") + zoneSuffix(e.tz, e.start);
   const here = localTz();
   const local = !e.allDay && gmt(e.start, here) !== gmt(e.start, e.tz) ? wall(e.start, here) : null;
@@ -185,8 +185,8 @@ export function WhenWhere({ k, e }: { readonly k: Kit; readonly e: Ev }): ReactN
             {local
               ? ` · ${
                   local.key === w0.key
-                    ? t("本地时间 {time}", { time: clock(local) })
-                    : t("本地时间 {date} {time}", { date: mdLabel(local), time: clock(local) })
+                    ? t("Your time: {time}", { time: clock(local) })
+                    : t("Your time: {date} {time}", { date: mdLabel(local), time: clock(local) })
                 }`
               : ""}
           </span>
@@ -198,12 +198,12 @@ export function WhenWhere({ k, e }: { readonly k: Kit; readonly e: Ev }): ReactN
         </span>
         <span className="ev-row-t">
           <b>{e.place}</b>
-          {!e.place ? <span className="m">{t("地点待定")}</span> : null}
+          {!e.place ? <span className="m">{t("Location not decided yet")}</span> : null}
         </span>
         {mapLinks(e.place).length ? (
           <button type="button" className="ev-map" onClick={() => k.open({ kind: "map", place: e.place })}>
             <Raw>{MAP}</Raw>
-            {t("地图")}
+            {t("Map")}
           </button>
         ) : null}
       </div>
@@ -216,7 +216,7 @@ export function WhenWhere({ k, e }: { readonly k: Kit; readonly e: Ev }): ReactN
             <a className="link" href={e.link} target="_blank" rel="noopener noreferrer">
               {e.link}
             </a>
-            <span className="m">{t("会议链接")}</span>
+            <span className="m">{t("Meeting link")}</span>
           </span>
         </div>
       ) : null}
@@ -247,7 +247,7 @@ function Speaker({
   if (host)
     return (
       <button type="button" className={`m${x.by ? " ev-ag-who" : face ? "" : " ph"}`} onClick={onPick}>
-        {face || t("讲者")}
+        {face || t("Speaker")}
       </button>
     );
   return face ? <span className={`m${x.by ? " ev-ag-who" : ""}`}>{face}</span> : null;
@@ -304,11 +304,13 @@ export function Agenda({ k, e, host, run }: { readonly k: Kit; readonly e: Ev; r
   return (
     <>
       <h4 className="ev-sec" id="ev-agenda" ref={head}>
-        <span>{t("议程")}</span>
+        <span>{t("Agenda")}</span>
         {host ? (
           <span className="ev-n">
-            {list.length ? `${t("{n} 个环节", { n: list.length })} · ` : ""}
-            {t("改动即时保存", { $ctx: "Gray text by the agenda subheading: agenda changes are saved immediately, no need to tap Save" })}
+            {list.length ? `${t("{n, plural, one {# item} other {# items}}", { n: list.length })} · ` : ""}
+            {t("Changes save right away", {
+              $ctx: "Gray text by the agenda subheading: agenda changes are saved immediately, no need to tap Save",
+            })}
           </span>
         ) : null}
       </h4>
@@ -322,21 +324,25 @@ export function Agenda({ k, e, host, run }: { readonly k: Kit; readonly e: Ev; r
                   className="ev-ag-t"
                   lang={localeNow()}
                   value={hm(wall(x.at, e.tz))}
-                  aria-label={t("时间")}
+                  aria-label={t("Time")}
                   onChange={time(i)}
                 />
               ) : (
                 <span className="ev-ag-t">{clock(wall(x.at, e.tz))}</span>
               )}
               <div className="ev-ag-b">
-                {host ? <Editable t={t} as="b" value={x.title} onSave={field(i)} ph={t("环节主题")} max={120} /> : <b>{x.title}</b>}
+                {host ? (
+                  <Editable t={t} as="b" value={x.title} onSave={field(i)} ph={t("Agenda item title")} max={120} />
+                ) : (
+                  <b>{x.title}</b>
+                )}
                 <div className="ev-ag-m">
                   <Speaker k={k} x={x} host={host} onPick={() => k.open({ kind: "speaker", e, i })} />
                 </div>
               </div>
-              {i === at ? <span className="ev-now">{t("现在")}</span> : null}
+              {i === at ? <span className="ev-now">{t("Now")}</span> : null}
               {host ? (
-                <button type="button" className="ev-ag-x" aria-label={t("删除此环节")} onClick={run(() => change(i, () => null))}>
+                <button type="button" className="ev-ag-x" aria-label={t("Delete This Item")} onClick={run(() => change(i, () => null))}>
                   ×
                 </button>
               ) : null}
@@ -346,14 +352,14 @@ export function Agenda({ k, e, host, run }: { readonly k: Kit; readonly e: Ev; r
       ) : null}
       {host ? (
         <button type="button" className="link ev-ag-add" onClick={run(add)}>
-          {t("添加环节")}
+          {t("Add Item")}
         </button>
       ) : null}
     </>
   );
 }
 
-export const Unheld = ({ t }: { readonly t: T }): ReactNode => <span className="ev-unheld">{t("城已关闭，未举行")}</span>;
+export const Unheld = ({ t }: { readonly t: T }): ReactNode => <span className="ev-unheld">{t("Not held: the city closed")}</span>;
 
 export type Run = (fn: () => unknown) => () => void;
 
@@ -367,11 +373,11 @@ export function Missing({ k, id, wait = true }: { readonly k: Kit; readonly id: 
     const n = setTimeout(() => setLate(true), LATE);
     return () => clearTimeout(n);
   }, [id]);
-  if (wait && !k.gone.has(id) && !late) return <p className="empty">{t("正在查找活动…")}</p>;
+  if (wait && !k.gone.has(id) && !late) return <p className="empty">{t("Looking for the event…")}</p>;
   return (
     <div className="empty">
-      <p>{t("未找到活动")}</p>
-      <Button onClick={() => k.go("/events")}>{t("返回活动")}</Button>
+      <p>{t("Event not found")}</p>
+      <Button onClick={() => k.go("/events")}>{t("Back to Events")}</Button>
     </div>
   );
 }

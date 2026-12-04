@@ -5,10 +5,10 @@ import { csvRows, gmt, inputValue } from "../lib/ev.ts";
 import { STATUS } from "../parts.tsx";
 
 export const KIND = (t: T): Readonly<Record<string, string>> => ({
-  scan: t("扫码"),
-  self: t("自助", { $ctx: "Check-in method: guests scan the on-site QR code to check in themselves" }),
-  manual: t("手动", { $ctx: "List: the host checked this person in manually" }),
-  seen: t("手动", { $ctx: "List: the host checked this person in manually" }),
+  scan: t("Scan Code"),
+  self: t("Self", { $ctx: "Check-in method: guests scan the on-site QR code to check in themselves" }),
+  manual: t("Manual", { $ctx: "List: the host checked this person in manually" }),
+  seen: t("Manual", { $ctx: "List: the host checked this person in manually" }),
 });
 
 function cell(v: string): string {
@@ -21,7 +21,7 @@ const idCell = (id: string): string => cell(/^\d+(e\d+)?$/i.test(id) ? `'${id}` 
 const when = (e: Ev, ts: number | ""): string => (ts === "" ? "" : `${inputValue(ts, e.tz).replace("T", " ")} ${gmt(ts, e.tz)}`);
 
 function guestsCsv(t: T, e: Ev, name: (who: string) => string): string {
-  const head = [t("名字"), t("身份号"), t("状态"), t("报名时间"), t("通过时间"), t("签到时间"), t("签到方式")];
+  const head = [t("Name"), t("Identity ID"), t("Status"), t("Signed up at"), t("Approved at"), t("Checked in at"), t("Check-in method")];
   const status = STATUS(t);
   const kind = KIND(t);
   const rows = csvRows(e, name).map(([who, id, st, joinAt, okAt, checkAt, how]) => [
@@ -46,9 +46,9 @@ export function exportGuests(
   const got = manageOf(snap, key);
   if (!got.ok) return got;
   const e = got.data;
-  const title = (e.title || t("未命名"))
+  const title = (e.title || t("Untitled"))
     .replace(/[\\/:*?"<>|]+/g, " ")
     .trim()
     .slice(0, 60);
-  return { ok: true, data: { name: `${t("{title} 名单", { title })}.csv`, text: guestsCsv(t, e, name) } };
+  return { ok: true, data: { name: `${t("{title} guest list", { title })}.csv`, text: guestsCsv(t, e, name) } };
 }

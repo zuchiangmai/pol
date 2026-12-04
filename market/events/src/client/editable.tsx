@@ -80,7 +80,7 @@ export function Editable({
     }
     const ok = r !== false && typeof r !== "string";
     if (ok) saved.current = v;
-    said(ok ? t("已保存") : typeof r === "string" ? r : t("保存失败"), !ok);
+    said(ok ? t("Saved") : typeof r === "string" ? r : t("Couldn’t save."), !ok);
     if (again.current) {
       again.current = false;
       if (n.isConnected && text() !== v) await commit();

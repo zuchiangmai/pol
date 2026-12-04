@@ -70,7 +70,7 @@ function Paper({
       open
       onOpenChange={(on) => (on ? undefined : close())}
       title={title}
-      closeLabel={k.t("关闭")}
+      closeLabel={k.t("Close")}
       {...(err ? { error: err } : {})}
       className="ev-sheet"
     >
@@ -83,26 +83,26 @@ function Invite({ k, close, e }: Props & { readonly e: Ev }): ReactNode {
   const { t } = k;
   const url = k.a.publicUrl(`/events/${evSlug(k, e)}`);
   const copy = async (): Promise<void> => {
-    if (await k.a.copyText(url)) k.toast(t("已复制"));
-    else k.toast(t("复制失败"), true);
+    if (await k.a.copyText(url)) k.toast(t("Copied"));
+    else k.toast(t("Couldn’t copy."), true);
   };
   return (
-    <Paper k={k} close={close} title={e.title || t("邀请")}>
+    <Paper k={k} close={close} title={e.title || t("Invite")}>
       <div className="ev-qr-box big">
         <Qr value={url} className="ev-qr" />
       </div>
-      <p className="ev-sheet-meta center">{t("居民请使用应用内的「扫码」，无需重新登录")}</p>
+      <p className="ev-sheet-meta center">{t("Residents: use Scan in the app. You don’t need to sign in again.")}</p>
       <div className="ev-sheet-acts center">
         <button type="button" className="ev-sbtn primary" onClick={copy}>
-          {t("复制链接")}
+          {t("Copy Link")}
         </button>
         {k.a.canShare() ? (
           <button type="button" className="ev-sbtn" onClick={() => void k.a.share(e.title, url)}>
-            {t("分享")}
+            {t("Share")}
           </button>
         ) : null}
         <button type="button" className="ev-slink" onClick={close}>
-          {t("关闭")}
+          {t("Close")}
         </button>
       </div>
     </Paper>
@@ -114,27 +114,27 @@ function CheckinQrSheet({ k, close, e }: Props & { readonly e: Ev }): ReactNode 
   const venue = venueQrOf(snapOfKit(k), eventKeyOf(e));
   if (!venue.ok)
     return (
-      <Paper k={k} close={close} title={t("现场签到码")} err={errorText(venue.error)}>
+      <Paper k={k} close={close} title={t("Venue Check-in QR")} err={errorText(venue.error)}>
         {null}
       </Paper>
     );
   const url = k.a.publicUrl(venue.data.payload);
   const copy = async (): Promise<void> => {
-    if (await k.a.copyText(url)) k.toast(t("已复制"));
-    else k.toast(t("复制失败"), true);
+    if (await k.a.copyText(url)) k.toast(t("Copied"));
+    else k.toast(t("Couldn’t copy."), true);
   };
   return (
-    <Paper k={k} close={close} title={t("现场签到码")}>
+    <Paper k={k} close={close} title={t("Venue Check-in QR")}>
       <div className="ev-qr-box big">
         <Qr value={url} className="ev-qr" />
       </div>
-      <p className="ev-sheet-meta center">{t("在现场投屏或打印展示，来宾扫码即可自助签到")}</p>
+      <p className="ev-sheet-meta center">{t("Display on screen or print at the venue so guests can scan to check in.")}</p>
       <div className="ev-sheet-acts center">
         <button type="button" className="ev-sbtn primary" onClick={copy}>
-          {t("复制链接")}
+          {t("Copy Link")}
         </button>
         <button type="button" className="ev-slink" onClick={close}>
-          {t("关闭")}
+          {t("Close")}
         </button>
       </div>
     </Paper>
@@ -169,8 +169,8 @@ function Scan({ k, close }: Props): ReactNode {
       k.go(`/events/${decodeURIComponent(link[1])}${link[2] ?? ""}`);
       return true;
     }
-    if (s.startsWith(TICKET)) return t("此码应由发起人扫描");
-    return t("不是活动的码");
+    if (s.startsWith(TICKET)) return t("This code is for a host to scan.");
+    return t("Not an event code");
   };
   const take = (s: string): void => {
     if (done.current) return;
@@ -178,24 +178,24 @@ function Scan({ k, close }: Props): ReactNode {
     if (r === true) {
       done.current = true;
       close();
-    } else setErr(r || t("此码无效"));
+    } else setErr(r || t("This code isn’t valid."));
   };
   const takeRef = useRef(take);
   takeRef.current = take;
   const cam = useCallback((node: HTMLDivElement | null) => (node ? k.a.lens(node, (s) => takeRef.current(s)) : undefined), [k.a.lens]);
   const ok = (): void => {
     if (code.trim()) take(code);
-    else setErr(t("请先粘贴"));
+    else setErr(t("Paste it first."));
   };
   return (
-    <Paper k={k} close={close} title={t("扫码")} err={err}>
+    <Paper k={k} close={close} title={t("Scan Code")} err={err}>
       <div className="cam" ref={cam} />
       <div className="ev-scan-row">
         <input
           className="ev-sheet-in"
-          placeholder={t("粘贴码")}
+          placeholder={t("Paste a code")}
           autoComplete="off"
-          aria-label={t("粘贴码")}
+          aria-label={t("Paste a code")}
           value={code}
           onChange={(x) => {
             setCode(x.target.value);
@@ -206,7 +206,7 @@ function Scan({ k, close }: Props): ReactNode {
           }}
         />
         <button type="button" className="ev-sbtn primary" onClick={ok}>
-          {t("确定")}
+          {t("OK")}
         </button>
       </div>
     </Paper>
@@ -219,9 +219,9 @@ function MapSheet({ k, close, place }: Props & { readonly place: string }): Reac
   const [osm, g] = mapLinks(place);
   const copy = async (): Promise<void> => {
     if (await k.a.copyText(name)) {
-      k.toast(t("已复制"));
+      k.toast(t("Copied"));
       close();
-    } else k.toast(t("复制失败"), true);
+    } else k.toast(t("Couldn’t copy."), true);
   };
   const row = (href: string, mark: ReactNode, cls: string, title: string, sub: string): ReactNode => (
     <li>
@@ -238,13 +238,13 @@ function MapSheet({ k, close, place }: Props & { readonly place: string }): Reac
   return (
     <Paper k={k} close={close} title={name}>
       <ul className="ev-map-pick">
-        {osm ? row(osm.href, "OSM", "osm", "OpenStreetMap", t("开源地图")) : null}
-        {g ? row(g.href, "G", "g", t("Google 地图"), "") : null}
+        {osm ? row(osm.href, "OSM", "osm", "OpenStreetMap", t("Open-source map")) : null}
+        {g ? row(g.href, "G", "g", t("Google Maps"), "") : null}
         <li>
           <button type="button" className="ev-map-go" onClick={copy}>
             <span className="ev-map-mark">{COPY}</span>
             <span className="ev-map-t">
-              <b>{t("复制地点")}</b>
+              <b>{t("Copy Location")}</b>
             </span>
           </button>
         </li>
@@ -300,10 +300,10 @@ function CoverPicker({
     pick(x);
   };
   return (
-    <Paper k={k} close={close} title={t("封面")}>
+    <Paper k={k} close={close} title={t("Cover")}>
       <div className="ev-cov-up">
         <button type="button" className="ev-sbtn primary" onClick={() => file.current?.click()}>
-          {t("选择图片")}
+          {t("Choose Image")}
         </button>
         <input
           ref={file}
@@ -318,7 +318,7 @@ function CoverPicker({
       </div>
       {pics.length ? (
         <>
-          <h4 className="ev-cov-h">{t("或从档案馆里挑一张")}</h4>
+          <h4 className="ev-cov-h">{t("Or choose one from Archive")}</h4>
           <div className="ev-covers">
             {pics.map((b) => (
               <ArchivePicture key={b.id} k={k} b={b} on={b.id === on} pick={() => got({ id: b.id })} />
@@ -329,11 +329,11 @@ function CoverPicker({
       <div className="ev-sheet-acts">
         {has ? (
           <button type="button" className="ev-slink" onClick={() => got({ id: "" })}>
-            {t("移除封面")}
+            {t("Remove Cover")}
           </button>
         ) : null}
         <button type="button" className="ev-slink" onClick={close}>
-          {t("关闭")}
+          {t("Close")}
         </button>
       </div>
     </Paper>
@@ -354,7 +354,7 @@ function ArchivePicture({
   const src = k.useFile(b.id, b.type);
   if (!src) return null;
   return (
-    <button type="button" className={`ev-cov${on ? " on" : ""}`} aria-label={b.title || k.t("图片")} onClick={pick}>
+    <button type="button" className={`ev-cov${on ? " on" : ""}`} aria-label={b.title || k.t("Image")} onClick={pick}>
       <img src={src} alt="" />
     </button>
   );
@@ -390,9 +390,9 @@ function StylePicker({
     setMotif(x.motif);
   };
   return (
-    <Paper k={k} close={close} title={t("换样式")}>
+    <Paper k={k} close={close} title={t("Change Style")}>
       <span className="ev-poster ev-style-prev" data-motif={motif} style={{ "--h": String(h) } as CSSProperties} aria-hidden="true" />
-      <h4 className="ev-style-h">{t("底色")}</h4>
+      <h4 className="ev-style-h">{t("Color")}</h4>
       <div className="ev-tints">
         {Object.keys(TINTS).map((key) => (
           <button
@@ -407,7 +407,7 @@ function StylePicker({
           />
         ))}
       </div>
-      <h4 className="ev-style-h">{t("花纹")}</h4>
+      <h4 className="ev-style-h">{t("Pattern")}</h4>
       <div className="ev-motifs">
         {MOTIFS.map((m) => (
           <button key={m} type="button" className="ev-motif" aria-pressed={m === motif} onClick={() => setMotif(m)}>
@@ -416,7 +416,7 @@ function StylePicker({
           </button>
         ))}
       </div>
-      {cover ? <p className="ev-sheet-meta">{t("已有封面图时，海报显示图片")}</p> : null}
+      {cover ? <p className="ev-sheet-meta">{t("When there’s a cover image, the poster shows it.")}</p> : null}
       <div className="ev-sheet-acts">
         <button
           type="button"
@@ -426,13 +426,13 @@ function StylePicker({
             pick({ tint, motif });
           }}
         >
-          {t("确定")}
+          {t("OK")}
         </button>
         <button type="button" className="ev-sbtn" onClick={dice}>
-          {t("随机", { $ctx: "Button: randomly change the poster's colors and pattern" })}
+          {t("Shuffle", { $ctx: "Button: randomly change the poster's colors and pattern" })}
         </button>
         <button type="button" className="ev-slink" onClick={close}>
-          {t("关闭")}
+          {t("Close")}
         </button>
       </div>
     </Paper>
@@ -451,7 +451,7 @@ function People({ k, close, id, which }: Props & { readonly id: string; readonly
   const crew = which === "crew";
   const going = which === "guests";
   const max = crew ? CREW_MAX : going ? GUESTS_MAX : MODS_MAX;
-  const head = crew ? t("记录员") : t("直接加人");
+  const head = crew ? t("Recorders") : t("Add Guest");
   const [q, setQ] = useState("");
   const [names, setNames] = useState("");
   const [adding, setAdding] = useState(false);
@@ -503,10 +503,10 @@ function People({ k, close, id, which }: Props & { readonly id: string; readonly
     }
   };
   const WHY: Readonly<Record<string, string>> = {
-    none: t("未找到"),
-    many: t("重名，请在下面单独添加"),
-    in: t("已报名"),
-    full: t("名单已满"),
+    none: t("No results"),
+    many: t("More than one person has this name. Add them one by one below."),
+    in: t("Signed up"),
+    full: t("List full"),
   };
   return (
     <Paper k={k} close={close} title={head}>
@@ -516,20 +516,20 @@ function People({ k, close, id, which }: Props & { readonly id: string; readonly
             <textarea
               className="ev-sheet-in"
               rows={2}
-              placeholder={t("批量添加：多个名字用逗号隔开")}
-              aria-label={t("批量添加")}
+              placeholder={t("Add multiple: separate names with commas")}
+              aria-label={t("Add Multiple")}
               value={names}
               onChange={(x) => setNames(x.target.value)}
             />
             <button type="button" className="ev-sbtn primary" disabled={adding} onClick={() => void add()}>
-              {t("添加")}
+              {t("Add")}
             </button>
           </div>
           {res ? (
             <div className="ev-bulkadd-res">
               <p>
-                <b>{t("已添加 {n} 人", { n: res.add })}</b>
-                {res.miss.length ? ` · ${t("{n} 人未添加", { n: res.miss.length })}` : ""}
+                <b>{t("{n, plural, one {Added # person} other {Added # people}}", { n: res.add })}</b>
+                {res.miss.length ? ` · ${t("{n, plural, one {# not added} other {# not added}}", { n: res.miss.length })}` : ""}
               </p>
               {res.miss.length ? (
                 <ul className="ev-plain">
@@ -548,9 +548,9 @@ function People({ k, close, id, which }: Props & { readonly id: string; readonly
       <input
         className="ev-sheet-in"
         type="search"
-        placeholder={t("搜索名字或账号")}
+        placeholder={t("Search by name or account")}
         autoComplete="off"
-        aria-label={t("搜索名字或账号")}
+        aria-label={t("Search by name or account")}
         value={q}
         onChange={(x) => setQ(x.target.value)}
       />
@@ -569,10 +569,14 @@ function People({ k, close, id, which }: Props & { readonly id: string; readonly
                     {same.has(who) ? <span className="ev-id">{who.slice(0, SHORT_ID)}</span> : null}
                   </span>
                   {self ? (
-                    <span className="ev-tag ok">{t("已报名")}</span>
+                    <span className="ev-tag ok">{t("Signed up")}</span>
                   ) : (
                     <button type="button" className={on ? "ev-slink" : "ev-sbtn primary"} disabled={full} onClick={() => void flip(who)}>
-                      {on ? t("移除", { $ctx: "Button: stop this person from being a recorder" }) : crew ? t("设为记录员") : t("代为报名")}
+                      {on
+                        ? t("Remove", { $ctx: "Button: stop this person from being a recorder" })
+                        : crew
+                          ? t("Make Recorder")
+                          : t("Sign Them Up")}
                     </button>
                   )}
                 </li>
@@ -580,19 +584,19 @@ function People({ k, close, id, which }: Props & { readonly id: string; readonly
             })}
             {more ? (
               <li className="ev-more">
-                <span className="ev-sheet-meta">{t("继续输入名字查找更多")}</span>
+                <span className="ev-sheet-meta">{t("Keep typing a name to find more.")}</span>
               </li>
             ) : null}
           </>
         ) : (
           <li>
-            <span className="ev-sheet-meta">{want ? t("未找到") : t("暂无可选的人")}</span>
+            <span className="ev-sheet-meta">{want ? t("No results") : t("No one to choose")}</span>
           </li>
         )}
       </ul>
       <div className="ev-sheet-acts">
         <button type="button" className="ev-slink" onClick={close}>
-          {t("完成")}
+          {t("Done")}
         </button>
       </div>
     </Paper>
@@ -610,7 +614,7 @@ function SpeakerSheet({ k, close, e: e0, i }: Props & { readonly e: Ev; readonly
     const e = k.a.latest(e0.id);
     const x = e?.agenda[i];
     if (!e || !x || x.at !== x0.at) {
-      k.toast(t("议程已更新，请重新操作"), true);
+      k.toast(t("The agenda was just updated. Try again."), true);
       return;
     }
     const { by: _, ...rest } = x;
@@ -622,22 +626,22 @@ function SpeakerSheet({ k, close, e: e0, i }: Props & { readonly e: Ev; readonly
     }
   };
   return (
-    <Paper k={k} close={close} title={t("讲者")}>
+    <Paper k={k} close={close} title={t("Speaker")}>
       <div className="ev-say">
         <input
           className="ev-sheet-in"
           maxLength={80}
-          placeholder={t("填写姓名")}
+          placeholder={t("Enter a name")}
           value={who}
           autoComplete="off"
-          aria-label={t("填写姓名")}
+          aria-label={t("Enter a name")}
           onChange={(x) => setWho(x.target.value)}
           onKeyDown={(x) => {
             if (x.key === "Enter") void put({ who: who.trim() });
           }}
         />
         <button type="button" className="ev-sbtn primary" onClick={() => void put({ who: who.trim() })}>
-          {t("使用", { $ctx: "Button: use the typed name as the speaker" })}
+          {t("Use", { $ctx: "Button: use the typed name as the speaker" })}
         </button>
       </div>
       <ul className="ev-picks">
@@ -653,11 +657,11 @@ function SpeakerSheet({ k, close, e: e0, i }: Props & { readonly e: Ev; readonly
       <div className="ev-sheet-acts">
         {x0.by || x0.who ? (
           <button type="button" className="ev-slink" onClick={() => void put({ who: "" })}>
-            {t("不填写", { $ctx: "Button: leave the speaker blank for this segment" })}
+            {t("No Speaker", { $ctx: "Button: leave the speaker blank for this segment" })}
           </button>
         ) : null}
         <button type="button" className="ev-slink" onClick={close}>
-          {t("取消")}
+          {t("Cancel")}
         </button>
       </div>
     </Paper>
@@ -669,7 +673,7 @@ function DumpSheet({ k, close, dump }: Props & { readonly dump: Dump }): ReactNo
   const pre = useRef<HTMLPreElement>(null);
   const copy = async (): Promise<void> => {
     if (await k.a.copyText(dump.text)) {
-      k.toast(t("已复制"));
+      k.toast(t("Copied"));
       return;
     }
     const node = pre.current;
@@ -680,7 +684,7 @@ function DumpSheet({ k, close, dump }: Props & { readonly dump: Dump }): ReactNo
       sel.removeAllRanges();
       sel.addRange(range);
     }
-    k.toast(t("已选中，请手动复制"));
+    k.toast(t("Selected. Copy it manually."));
   };
   return (
     <Paper k={k} close={close} title={dump.name}>
@@ -690,10 +694,10 @@ function DumpSheet({ k, close, dump }: Props & { readonly dump: Dump }): ReactNo
       </pre>
       <div className="ev-sheet-acts">
         <button type="button" className="ev-sbtn primary" onClick={() => void copy()}>
-          {t("复制")}
+          {t("Copy")}
         </button>
         <button type="button" className="ev-slink" onClick={close}>
-          {t("关闭")}
+          {t("Close")}
         </button>
       </div>
     </Paper>

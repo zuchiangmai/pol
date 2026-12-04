@@ -276,12 +276,6 @@
     "src/apps/archive/deck-edit.tsx"
    ]
   },
-  "19s500g8ter": {
-   "s": "开始",
-   "f": [
-    "src/apps/archive/deck-edit.tsx"
-   ]
-  },
   "1s8p8e1yr5y": {
    "s": "撤销",
    "f": [
@@ -300,12 +294,6 @@
    "f": [
     "src/apps/archive/deck-edit.tsx",
     "src/apps/archive/view.jsx"
-   ]
-  },
-  "27bpwcfbsyk": {
-   "s": "结束",
-   "f": [
-    "src/apps/archive/deck-edit.tsx"
    ]
   },
   "0v2icrtf0lr": {
@@ -566,12 +554,6 @@
   },
   "1mequ0wchh6": {
    "s": "正在排版…",
-   "f": [
-    "src/apps/archive/index.js"
-   ]
-  },
-  "18msgbbsu5c": {
-   "s": "正在读取…",
    "f": [
     "src/apps/archive/index.js"
    ]
@@ -1054,12 +1036,6 @@
     "src/apps/archive/view.jsx"
    ]
   },
-  "0zvtdw2rqkp": {
-   "s": "议程",
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
   "1unvrtn2hh2": {
    "s": "评论",
    "f": [
@@ -1313,12 +1289,6 @@
     "src/apps/bulletin/view.jsx"
    ]
   },
-  "0cwas3p5xz4": {
-   "s": "进行中",
-   "f": [
-    "src/apps/bulletin/view.jsx"
-   ]
-  },
   "08oko43n4uo": {
    "s": "Only coordinators can post notices.",
    "f": [
@@ -1460,13 +1430,6 @@
   }
  },
  "clock": {
-  "1tykzqpacxq": {
-   "s": "删除后无法恢复",
-   "key": true,
-   "f": [
-    "src/apps/clock/index.js"
-   ]
-  },
   "053cv2wa6a3": {
    "s": "取消",
    "f": [
@@ -1807,13 +1770,6 @@
   }
  },
  "curate": {
-  "0kcg2gzea2b": {
-   "s": "发送至本城和本场活动",
-   "key": true,
-   "f": [
-    "src/apps/curate/hosts.tsx"
-   ]
-  },
   "1pb6vcwjf7b": {
    "s": "搜索名字或账号",
    "f": [
@@ -1824,49 +1780,6 @@
    "s": "未找到",
    "f": [
     "src/apps/curate/hosts.tsx"
-   ]
-  },
-  "1ltzgs1d627": {
-   "s": "添加 {name}",
-   "f": [
-    "src/apps/curate/hosts.tsx"
-   ]
-  },
-  "0t3s6nkbbsz": {
-   "s": "移除 {name}",
-   "f": [
-    "src/apps/curate/hosts.tsx"
-   ]
-  },
-  "1v5alfirkct": {
-   "s": "{n} 场待审核",
-   "prev": [
-    "02alvfsrtud"
-   ],
-   "f": [
-    "src/apps/curate/index.js",
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "1lt1f7veihs": {
-   "s": "{n} 场活动待审核",
-   "prev": [
-    "0ifdg7db02o"
-   ],
-   "f": [
-    "src/apps/curate/index.js"
-   ]
-  },
-  "1itw8njzxcz": {
-   "s": "不再自动收入，可在「已删除」中恢复",
-   "f": [
-    "src/apps/curate/index.js"
-   ]
-  },
-  "01jmfirml1h": {
-   "s": "最近一场 {date}",
-   "f": [
-    "src/apps/curate/index.js"
    ]
   },
   "2dykmbkbiw7": {
@@ -1899,28 +1812,6 @@
     "src/apps/curate/index.js"
    ]
   },
-  "0rgf48s8c35": {
-   "s": "常用地点最多 {n} 个",
-   "f": [
-    "src/apps/curate/index.js"
-   ]
-  },
-  "04vufc4r5wf": {
-   "s": "撤回「{title}」",
-   "prev": [
-    "0zxlemys6b3"
-   ],
-   "f": [
-    "src/apps/curate/index.js",
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "1ms8xalbkls": {
-   "s": "本场活动",
-   "f": [
-    "src/apps/curate/index.js"
-   ]
-  },
   "0n7h5uh0n4i": {
    "s": "理由",
    "f": [
@@ -1936,12 +1827,6 @@
   },
   "0t0ch9fazg7": {
    "s": "策展人",
-   "f": [
-    "src/apps/curate/index.js"
-   ]
-  },
-  "1jfw2r5om3t": {
-   "s": "驳回 {n} 场活动",
    "f": [
     "src/apps/curate/index.js"
    ]
@@ -1973,41 +1858,8 @@
     "src/apps/curate/manifest.js"
    ]
   },
-  "11esllypgip": {
-   "s": "{city} 的日历",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "15mibuxe5i6": {
-   "s": "{n} 场已删除",
-   "prev": [
-    "0rf0cebko7o"
-   ],
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "06jswg2uz1n": {
-   "s": "{n} 场活动等你审核",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
   "0cqnp6v4b3a": {
    "s": "{n} 条",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "151m2msn9sb": {
-   "s": "上一场",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "1js4d875irz": {
-   "s": "下一场",
    "f": [
     "src/apps/curate/view.jsx"
    ]
@@ -2018,23 +1870,8 @@
     "src/apps/curate/view.jsx"
    ]
   },
-  "0fd492441np": {
-   "s": "仅协调者和策展人可访问",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
   "0xloqerr5le": {
    "s": "介绍",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "05wl54saj2f": {
-   "s": "修改常用地点，现有 {n} 个",
-   "prev": [
-    "23eqonarz29"
-   ],
    "f": [
     "src/apps/curate/view.jsx"
    ]
@@ -2066,38 +1903,8 @@
     "src/apps/curate/view.jsx"
    ]
   },
-  "1n0rcq1peuz": {
-   "s": "删除「{title}」",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "27jdf2h4841": {
-   "s": "删除与恢复",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "0dgra868d1w": {
-   "s": "即将举行",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
   "12r2mv3el0u": {
    "s": "取消选择",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "1wnb079mkc8": {
-   "s": "在来源处查看",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "108s3lvenls": {
-   "s": "地图",
    "f": [
     "src/apps/curate/view.jsx"
    ]
@@ -2114,117 +1921,8 @@
     "src/apps/curate/view.jsx"
    ]
   },
-  "1hh3gb0l9zt": {
-   "s": "已使用 {n} 次",
-   "prev": [
-    "0h15b4pz46e"
-   ],
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "1x4ynfromkz": {
-   "s": "已填写 {n} 次",
-   "prev": [
-    "0h15b4pz46e"
-   ],
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "0qfed9lq86v": {
-   "s": "已选 {n} 场",
-   "prev": [
-    "09a9brvf7si"
-   ],
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
   "2gki3l7e9w7": {
    "s": "常用地点",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "1xlr46kzraa": {
-   "s": "往期",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "0setry7e4t5": {
-   "s": "恢复「{title}」",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "1vsbwf4yp5s": {
-   "s": "搜索活动",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "1vnzb858bcq": {
-   "s": "撤回「{title}」：{why}",
-   "prev": [
-    "1gb52ikwes7",
-    "2fmqerh7e9z"
-   ],
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "02rye90bheg": {
-   "s": "新建活动时可从中选择",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "0hx080fyvmz": {
-   "s": "日历范围",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "1yiwscljwm6": {
-   "s": "暂无即将举行的活动",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "1fu9tsevw6y": {
-   "s": "暂无已删除的活动",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "1mekyqf0ahv": {
-   "s": "暂无已驳回的活动",
-   "prev": [
-    "1xza32vrvn6"
-   ],
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "0xh2b3omuqk": {
-   "s": "暂无常用地点",
-   "prev": [
-    "1ht6cf4jwga"
-   ],
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "0cbvw75y27w": {
-   "s": "暂无往期活动",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "2bgdhwsvcqc": {
-   "s": "暂无待审核的活动",
    "f": [
     "src/apps/curate/view.jsx"
    ]
@@ -2237,18 +1935,6 @@
   },
   "0brwmr1xl3a": {
    "s": "未命名",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "10nczcmerm8": {
-   "s": "未找到相关的活动",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "16bzysqgwib": {
-   "s": "来自 {from} · {group}",
    "f": [
     "src/apps/curate/view.jsx"
    ]
@@ -2269,35 +1955,8 @@
     "src/apps/curate/view.jsx"
    ]
   },
-  "266uglo708w": {
-   "s": "添加地点",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "0wcfhxcie5j": {
-   "s": "状态：{state}，点开修改",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "1y1w18eey1s": {
-   "s": "移除「{place}」",
-   "prev": [
-    "1vjn93j6tkz"
-   ],
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
   "1xtf3c6u7xs": {
    "s": "签名已验证",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "2e5hevpxmzg": {
-   "s": "自动收入 · {name} 开启",
    "f": [
     "src/apps/curate/view.jsx"
    ]
@@ -2312,16 +1971,6 @@
    "s": "通过「{title}」",
    "prev": [
     "0lmd8d28rce"
-   ],
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "1lcovikc6xr": {
-   "s": "驳回「{title}」：{why}",
-   "prev": [
-    "1gb52ikwes7",
-    "2fmqerh7e9z"
    ],
    "f": [
     "src/apps/curate/view.jsx"
@@ -2401,46 +2050,10 @@
     "src/apps/curate/view.jsx"
    ]
   },
-  "0qu92psn6n0": {
-   "s": "进行中",
-   "ctx": "Event status",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
   "1iqiivn33eq": {
    "s": "收入",
    "ctx": "Title: who brought this event into the city calendar from outside, and when",
    "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "1oacmqt4n2s": {
-   "s": "通过",
-   "ctx": "Title: who approved this event into the city calendar, and when",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "2g3ljmtvwbf": {
-   "s": "通过",
-   "ctx": "Button: let this event into the city calendar",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "1xlb9fe8w5g": {
-   "s": "驳回",
-   "ctx": "Title: who declined this event, and when",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "0b740bfigbr": {
-   "s": "驳回",
-   "ctx": "Button: keep this event out of the city calendar",
-   "f": [
-    "src/apps/curate/index.js",
     "src/apps/curate/view.jsx"
    ]
   },
@@ -2458,79 +2071,9 @@
     "src/apps/curate/view.jsx"
    ]
   },
-  "2eiawwn5fxy": {
-   "s": "已驳回",
-   "ctx": "Event review status: kept out of the city calendar",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "08pxxxsj5u1": {
-   "s": "已驳回",
-   "ctx": "Title: events reviewed and kept out of the city calendar, and ones withdrawn from the calendar",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "0k7lxdixkkl": {
-   "s": "前往策展",
-   "ctx": "Button: go to the curation app to review waiting events",
-   "f": [
-    "src/apps/curate/index.js"
-   ]
-  },
-  "0z40kuweyhg": {
-   "s": "{action}（{n}）",
-   "ctx": "Button at the bottom bar: this action, and how many checked events it applies to",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "11k3fnaaaau": {
-   "s": "日历",
-   "ctx": "Curation section: events in the city calendar",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "07z096vx4a5": {
-   "s": "已删除",
-   "ctx": "Curation section: deleted events, no longer shown in any app, can be restored",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "0ciajpss1y7": {
-   "s": "已删除",
-   "ctx": "Event status: deleted by curation, no longer shown in any app",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "0mxcylx1pxs": {
-   "s": "审核",
-   "ctx": "Record category: approving, declining, and withdrawing events",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
   "2f4qn4gqnn6": {
    "s": "恢复",
    "ctx": "Button: put a deleted event back where it was",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "1tepsigkiv3": {
-   "s": "恢复发布",
-   "ctx": "Button: put a withdrawn event back in the city calendar",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "0a5n9s6g3db": {
-   "s": "改为通过",
-   "ctx": "Button: change a declined event to approved and put it in the city calendar",
    "f": [
     "src/apps/curate/view.jsx"
    ]
@@ -2548,6 +2091,695 @@
    "f": [
     "src/apps/curate/view.jsx"
    ]
+  },
+  "0vh88ypv7zp": {
+   "s": "Copied",
+   "f": [
+    "src/apps/curate/index.js"
+   ]
+  },
+  "123xidhiow8": {
+   "s": "Couldn’t copy.",
+   "f": [
+    "src/apps/curate/index.js"
+   ]
+  },
+  "1z57eyi5dfo": {
+   "s": "Close",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "16kxio3yih3": {
+   "s": "Copy Link",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "24wqdmcm9gg": {
+   "s": "Event Page",
+   "prev": [
+    "1lsoxkcjubg",
+    "0001b55w79y"
+   ],
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "0j92eu0j6i2": {
+   "s": "Previous Event",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "1amvlca972g": {
+   "s": "Next Event",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "12tqhr7b6zn": {
+   "s": "From {from} · {group}",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "04e5lknevm1": {
+   "s": "View at Source",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "09dqix5d65d": {
+   "s": "Usual place",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "0jqa0re8c60": {
+   "s": "Brought In",
+   "ctx": "Title: who brought this event into the city calendar from outside, and when",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "20ax60vkiso": {
+   "s": "Brought in automatically · turned on by {name}",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "16wrq0q8ntj": {
+   "s": "Calendar scope",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "1taodqviezu": {
+   "s": "Approved",
+   "ctx": "Title: who approved this event into the city calendar, and when",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "28grdwhiknu": {
+   "s": "Declined",
+   "ctx": "Title: who declined this event, and when",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "25gvh7hbtf5": {
+   "s": "Deleted",
+   "ctx": "Title: who deleted this event, and when",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "27uz1w1s5y2": {
+   "s": "Reason",
+   "f": [
+    "src/apps/curate/index.js",
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "0a5oty8g015": {
+   "s": "About",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "0l709a0dpf8": {
+   "s": "Delete",
+   "ctx": "Button: delete this event so no app shows it any more; can be restored under \"Deleted\"",
+   "f": [
+    "src/apps/curate/index.js",
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "2fv4bulj6dy": {
+   "s": "Decline",
+   "ctx": "Button: keep this event out of the city calendar",
+   "f": [
+    "src/apps/curate/index.js",
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "14hvmhbcbmh": {
+   "s": "Approve",
+   "ctx": "Button: let this event into the city calendar",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "0i36b6hy2ol": {
+   "s": "{n, plural, one {# event} other {# events}} to review",
+   "prev": [
+    "0ifdg7db02o"
+   ],
+   "f": [
+    "src/apps/curate/index.js"
+   ]
+  },
+  "06ekuv0ko2b": {
+   "s": "Next event: {date}",
+   "f": [
+    "src/apps/curate/index.js"
+   ]
+  },
+  "07vpkarinvr": {
+   "s": "Open Curation",
+   "ctx": "Button: go to the curation app to review waiting events",
+   "f": [
+    "src/apps/curate/index.js"
+   ]
+  },
+  "1s3bgxbwlkh": {
+   "s": "All",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "1ghou7mjwzg": {
+   "s": "Declined",
+   "ctx": "Event review status: kept out of the city calendar",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "07fv0jwt0pj": {
+   "s": "Search events",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "092ztg7tx6e": {
+   "s": "No matching events",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "0ygq5si8ner": {
+   "s": "Remove {name}",
+   "f": [
+    "src/apps/curate/hosts.tsx"
+   ]
+  },
+  "1getx7qmt59": {
+   "s": "Remove",
+   "ctx": "Button: stop this person from hosting this event",
+   "f": [
+    "src/apps/curate/hosts.tsx"
+   ]
+  },
+  "1pudf5r5n70": {
+   "s": "Search by name or account",
+   "f": [
+    "src/apps/curate/hosts.tsx"
+   ]
+  },
+  "1wfgi8ggtea": {
+   "s": "Add {name}",
+   "f": [
+    "src/apps/curate/hosts.tsx"
+   ]
+  },
+  "0yhw4l1o6rm": {
+   "s": "No results",
+   "f": [
+    "src/apps/curate/hosts.tsx"
+   ]
+  },
+  "19wy2vejcs0": {
+   "s": "Sent to this city and this event",
+   "key": true,
+   "f": [
+    "src/apps/curate/hosts.tsx"
+   ]
+  },
+  "2dksyha3y7f": {
+   "s": "Status: {state}. Select to change.",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "0tjxx7aldk4": {
+   "s": "Select All",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "1xmzn6b5vrt": {
+   "s": "{n} selected",
+   "prev": [
+    "09a9brvf7si"
+   ],
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "29ozrn1dtat": {
+   "s": "Clear Selection",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "1cpxl7p7hbc": {
+   "s": "{action} ({n})",
+   "ctx": "Button at the bottom bar: this action, and how many checked events it applies to",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "10tdwx34af7": {
+   "s": "To Review",
+   "ctx": "Title: events submitted to the city for review, not yet approved",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "0bx1libv9po": {
+   "s": "Declined",
+   "ctx": "Title: events reviewed and kept out of the city calendar, and ones withdrawn from the calendar",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "1r1id67fd6r": {
+   "s": "No declined events",
+   "prev": [
+    "1xza32vrvn6"
+   ],
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "21rd9h7w94v": {
+   "s": "No events to review",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "1wa9yjeh2bo": {
+   "s": "To Review",
+   "ctx": "Curation section: events submitted to the city for review, not yet approved",
+   "prev": [
+    "0to3or1hjx9"
+   ],
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "1fjikwvn3ma": {
+   "s": "Calendar",
+   "ctx": "Curation section: events in the city calendar",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "2geck3v7frc": {
+   "s": "{city}’s Calendar",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "1na4ch2avlf": {
+   "s": "Upcoming",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "12rc7bq7xxo": {
+   "s": "Past",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "0hs7rxoiq5c": {
+   "s": "No past events yet",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "1lom9kro8ig": {
+   "s": "No upcoming events",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "1359zbsfc6z": {
+   "s": "Deleted",
+   "ctx": "Curation section: deleted events, no longer shown in any app, can be restored",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "1w49mvn8zo0": {
+   "s": "{n, plural, one {# deleted event} other {# deleted events}}",
+   "prev": [
+    "0rf0cebko7o"
+   ],
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "2f1qw4me2ej": {
+   "s": "No deleted events",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "1ung4icwrvj": {
+   "s": "Map",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "09ntd7otcs8": {
+   "s": "Places",
+   "ctx": "Curation section: this city's frequent places",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "24p5mujv15n": {
+   "s": "Hosts can choose from these when they create an event.",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "0qutc0m7zfy": {
+   "s": "Used {n, plural, one {# time} other {# times}}",
+   "prev": [
+    "0h15b4pz46e"
+   ],
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "1g1ir5js5nh": {
+   "s": "Not used yet",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "1ubos841zl2": {
+   "s": "Remove “{place}”",
+   "prev": [
+    "1vjn93j6tkz"
+   ],
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "1wlix5s579l": {
+   "s": "No usual places yet",
+   "prev": [
+    "1ht6cf4jwga"
+   ],
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "1n9h951b43k": {
+   "s": "Add Place",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "00yuqwosn3l": {
+   "s": "Add",
+   "ctx": "Button: add a frequent place",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "17hvfgvnw8y": {
+   "s": "Entered {n, plural, one {# time} other {# times}}",
+   "prev": [
+    "0h15b4pz46e"
+   ],
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "1r54hpt6rac": {
+   "s": "Add",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "11xqsiwovyw": {
+   "s": "Reviews",
+   "ctx": "Record category: approving, declining, and withdrawing events",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "0onqmf9txx1": {
+   "s": "Places",
+   "ctx": "Record category: frequent places",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "1auj1pg4az1": {
+   "s": "Deletions and Restorations",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "0nwig82zy6l": {
+   "s": "approved “{title}”",
+   "prev": [
+    "0lmd8d28rce"
+   ],
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "0uozigqzc6f": {
+   "s": "Withdrawn “{title}”: {why}",
+   "prev": [
+    "1gb52ikwes7",
+    "2fmqerh7e9z"
+   ],
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "0c5v9o3qq5i": {
+   "s": "Withdraw “{title}”",
+   "prev": [
+    "0zxlemys6b3"
+   ],
+   "f": [
+    "src/apps/curate/index.js",
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "0b622rp2f1a": {
+   "s": "Declined “{title}”: {why}",
+   "prev": [
+    "1gb52ikwes7",
+    "2fmqerh7e9z"
+   ],
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "1k3kdsmqf3s": {
+   "s": "Decline “{title}”",
+   "prev": [
+    "1cieufenryq"
+   ],
+   "f": [
+    "src/apps/curate/index.js",
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "104xiq690p3": {
+   "s": "Changed the usual places ({n} now)",
+   "prev": [
+    "23eqonarz29"
+   ],
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "2fcoyrv5r7c": {
+   "s": "deleted “{title}”",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "18gs1gh492g": {
+   "s": "restored “{title}”",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "0fzc58zxwt8": {
+   "s": "Signature verified",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "2a4qqr037s8": {
+   "s": "Records",
+   "ctx": "Curation section: records signed with curation authority",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "23tib612scc": {
+   "s": "{n, plural, one {# record} other {# records}}",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "1w6gibrf6de": {
+   "s": "No records yet",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "02ya9mwuy6n": {
+   "s": "Home",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "1tnijapgpk0": {
+   "s": "Only coordinators and curators can open this.",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "00gds9hspei": {
+   "s": "Coordinator",
+   "f": [
+    "src/apps/curate/index.js"
+   ]
+  },
+  "00fn2i447ai": {
+   "s": "Curator",
+   "f": [
+    "src/apps/curate/index.js"
+   ]
+  },
+  "1wib18a76b4": {
+   "s": "{n, plural, one {# event is} other {# events are}} waiting for your review",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "05ab7qrp4nm": {
+   "s": "Untitled",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "1g8y1ul7n9l": {
+   "s": "Restore",
+   "ctx": "Button: put a deleted event back where it was",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "1h1yh3n3tua": {
+   "s": "Republish",
+   "ctx": "Button: put a withdrawn event back in the city calendar",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "0mrf6qzt3pi": {
+   "s": "Approve",
+   "ctx": "Button: change a declined event to approved and put it in the city calendar",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "0nrwlh2zayp": {
+   "s": "Deleted",
+   "ctx": "Event status: deleted by curation, no longer shown in any app",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "1cq6fq371my": {
+   "s": "Pending review",
+   "ctx": "Event review status: submitted to the city, not yet reviewed",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "143oq1rifdn": {
+   "s": "Canceled",
+   "ctx": "Event status",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "056ej0folcv": {
+   "s": "Ended",
+   "ctx": "Event status: finished",
+   "f": [
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "2bso2qeuvvg": {
+   "s": "This event",
+   "f": [
+    "src/apps/curate/index.js"
+   ]
+  },
+  "1th2vppxyvq": {
+   "s": "Decline {n, plural, one {# event} other {# events}}",
+   "f": [
+    "src/apps/curate/index.js"
+   ]
+  },
+  "28vxsc1e609": {
+   "s": "Reason (optional)",
+   "f": [
+    "src/apps/curate/index.js"
+   ]
+  },
+  "1bm5zscauco": {
+   "s": "Cancel",
+   "f": [
+    "src/apps/curate/index.js"
+   ]
+  },
+  "1muz86fxays": {
+   "s": "Delete “{title}”?",
+   "f": [
+    "src/apps/curate/index.js"
+   ]
+  },
+  "1n7brctieh6": {
+   "s": "It won’t be brought in automatically again. You can restore it from Deleted.",
+   "f": [
+    "src/apps/curate/index.js"
+   ]
+  },
+  "2ctb9gek2cc": {
+   "s": "{n} to review",
+   "prev": [
+    "02alvfsrtud"
+   ],
+   "f": [
+    "src/apps/curate/index.js",
+    "src/apps/curate/view.jsx"
+   ]
+  },
+  "20rw1vit801": {
+   "s": "You can add up to {n} usual places.",
+   "f": [
+    "src/apps/curate/index.js"
+   ]
   }
  },
  "echo": {
@@ -2563,13 +2795,6 @@
    "f": [
     "src/apps/echo/card.js",
     "src/apps/echo/draw.js"
-   ]
-  },
-  "0ehxj796ra1": {
-   "s": "签到人数",
-   "f": [
-    "src/apps/echo/card.js",
-    "src/apps/echo/view.jsx"
    ]
   },
   "0nkuanmlypf": {
@@ -2663,12 +2888,6 @@
     "src/apps/echo/view.jsx"
    ]
   },
-  "0hi4a00wb2v": {
-   "s": "保存图片",
-   "f": [
-    "src/apps/echo/view.jsx"
-   ]
-  },
   "04uioo30uie": {
    "s": "停止",
    "f": [
@@ -2717,26 +2936,8 @@
     "src/apps/echo/view.jsx"
    ]
   },
-  "0xfgidticpv": {
-   "s": "备注",
-   "f": [
-    "src/apps/echo/view.jsx"
-   ]
-  },
   "24p7na4ypba": {
    "s": "媒体与机构",
-   "f": [
-    "src/apps/echo/view.jsx"
-   ]
-  },
-  "0ebrjzspadg": {
-   "s": "审核",
-   "f": [
-    "src/apps/echo/view.jsx"
-   ]
-  },
-  "1ouikxfdx2g": {
-   "s": "已签到",
    "f": [
     "src/apps/echo/view.jsx"
    ]
@@ -2765,26 +2966,8 @@
     "src/apps/echo/view.jsx"
    ]
   },
-  "2cl11umvc23": {
-   "s": "暂无报名",
-   "f": [
-    "src/apps/echo/view.jsx"
-   ]
-  },
-  "0ichnevk8t3": {
-   "s": "暂无活动",
-   "f": [
-    "src/apps/echo/view.jsx"
-   ]
-  },
   "0xpyqeoka31": {
    "s": "未配置",
-   "f": [
-    "src/apps/echo/view.jsx"
-   ]
-  },
-  "0t1z0luy8xe": {
-   "s": "正在生成…",
    "f": [
     "src/apps/echo/view.jsx"
    ]
@@ -2829,12 +3012,6 @@
   },
   "25qnx9rluvb": {
    "s": "移除",
-   "f": [
-    "src/apps/echo/view.jsx"
-   ]
-  },
-  "2f1q0g9wihg": {
-   "s": "签到率",
    "f": [
     "src/apps/echo/view.jsx"
    ]
@@ -3152,12 +3329,6 @@
     "src/apps/embassy/index.js"
    ]
   },
-  "0rzc3m68zqp": {
-   "s": "不限",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
   "1yatoyv75du": {
    "s": "为指定的一人签发",
    "prev": [
@@ -3394,12 +3565,6 @@
     "src/apps/embassy/work.jsx"
    ]
   },
-  "1eb6p02jf90": {
-   "s": "复制",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
   "0y0gqry985t": {
    "s": "复制失败",
    "f": [
@@ -3469,13 +3634,6 @@
    "f": [
     "src/apps/embassy/index.js",
     "src/apps/embassy/view.jsx"
-   ]
-  },
-  "0e82j84m2gw": {
-   "s": "开放申请",
-   "f": [
-    "src/apps/embassy/index.js",
-    "src/apps/embassy/work.jsx"
    ]
   },
   "0tmrz1b7qtf": {
@@ -4215,12 +4373,6 @@
     "src/apps/embassy/work.jsx"
    ]
   },
-  "0705dyteef8": {
-   "s": "暂无",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
   "16bysc4twjm": {
    "s": "暂无待办",
    "f": [
@@ -4949,25 +5101,12 @@
   }
  },
  "events": {
-  "0ba25o0ubwl": {
-   "s": "{n} / {m} 已签到",
-   "f": [
-    "src/apps/events/checkin.tsx",
-    "src/apps/events/manage/overview.tsx"
-   ]
-  },
   "1r90cq4nb3q": {
    "s": "全部",
    "f": [
     "src/apps/events/checkin.tsx",
     "src/apps/events/home.tsx",
     "src/apps/events/manage/guests.tsx"
-   ]
-  },
-  "0sy32bs9err": {
-   "s": "加入并签到",
-   "f": [
-    "src/apps/events/checkin.tsx"
    ]
   },
   "053cv2wa6a3": {
@@ -4977,91 +5116,6 @@
     "src/apps/events/index.js",
     "src/apps/events/manage/guests.tsx",
     "src/apps/events/manage/more.tsx"
-   ]
-  },
-  "0r1utppotq5": {
-   "s": "名单上未找到，可现场加入",
-   "f": [
-    "src/apps/events/checkin.tsx"
-   ]
-  },
-  "0jna753y08z": {
-   "s": "对方手机的时间比本机快，请对方校准手机时间后再出示",
-   "f": [
-    "src/apps/events/checkin.tsx"
-   ]
-  },
-  "1h0gh57rsgt": {
-   "s": "展开取景框",
-   "f": [
-    "src/apps/events/checkin.tsx"
-   ]
-  },
-  "2chjcgx76dz": {
-   "s": "已加入并签到",
-   "f": [
-    "src/apps/events/checkin.tsx"
-   ]
-  },
-  "246o1fw0a3z": {
-   "s": "已通过并签到",
-   "f": [
-    "src/apps/events/checkin.tsx"
-   ]
-  },
-  "29yi7w2p207": {
-   "s": "待审批",
-   "f": [
-    "src/apps/events/checkin.tsx",
-    "src/apps/events/home.tsx",
-    "src/apps/events/manage/guests.tsx",
-    "src/apps/events/manage/overview.tsx",
-    "src/apps/events/parts.tsx"
-   ]
-  },
-  "0om72sm38eh": {
-   "s": "手动",
-   "ctx": "签到方式",
-   "f": [
-    "src/apps/events/checkin.tsx"
-   ]
-  },
-  "26qalx4uu9w": {
-   "s": "手动签到",
-   "f": [
-    "src/apps/events/checkin.tsx"
-   ]
-  },
-  "106omjjwjbv": {
-   "s": "扫码",
-   "ctx": "签到方式",
-   "f": [
-    "src/apps/events/checkin.tsx"
-   ]
-  },
-  "0uyte9v585i": {
-   "s": "搜名字",
-   "f": [
-    "src/apps/events/checkin.tsx"
-   ]
-  },
-  "00sksd1gw0p": {
-   "s": "撤销「{name}」的签到？",
-   "f": [
-    "src/apps/events/checkin.tsx"
-   ]
-  },
-  "0xwn3q6zkiw": {
-   "s": "撤销签到",
-   "f": [
-    "src/apps/events/checkin.tsx",
-    "src/apps/events/manage/guests.tsx"
-   ]
-  },
-  "183gk1b74g4": {
-   "s": "收起取景框",
-   "f": [
-    "src/apps/events/checkin.tsx"
    ]
   },
   "0brwmr1xl3a": {
@@ -5076,105 +5130,6 @@
     "src/apps/events/manage/more.tsx",
     "src/apps/events/parts.tsx",
     "src/apps/events/public.tsx"
-   ]
-  },
-  "098ew62a5az": {
-   "s": "未找到此人，可请对方出示门票",
-   "f": [
-    "src/apps/events/checkin.tsx"
-   ]
-  },
-  "02tqewlg60h": {
-   "s": "未签到",
-   "f": [
-    "src/apps/events/checkin.tsx",
-    "src/apps/events/manage/guests.tsx"
-   ]
-  },
-  "1qwwnl012fg": {
-   "s": "未通过审批，不能签到",
-   "f": [
-    "src/apps/events/checkin.tsx"
-   ]
-  },
-  "1qirzsp3ts3": {
-   "s": "本机暂无此人的记录，门票签名有效。签到记为手动",
-   "f": [
-    "src/apps/events/checkin.tsx"
-   ]
-  },
-  "0mshbge2fmw": {
-   "s": "此人已签到",
-   "f": [
-    "src/apps/events/checkin.tsx"
-   ]
-  },
-  "20r8d7ss4as": {
-   "s": "没有人",
-   "f": [
-    "src/apps/events/checkin.tsx"
-   ]
-  },
-  "023jb9vd4ia": {
-   "s": "没有找到",
-   "f": [
-    "src/apps/events/checkin.tsx"
-   ]
-  },
-  "0h9ls6xhsy0": {
-   "s": "没有报名",
-   "f": [
-    "src/apps/events/checkin.tsx"
-   ]
-  },
-  "1lla1pl3jb5": {
-   "s": "没有报名。直接加的人已满 {n} 个，不能再加入并签到",
-   "f": [
-    "src/apps/events/checkin.tsx",
-    "src/apps/events/index.js"
-   ]
-  },
-  "1q335jezxsx": {
-   "s": "活动已取消",
-   "f": [
-    "src/apps/events/checkin.tsx",
-    "src/apps/events/ticket.tsx"
-   ]
-  },
-  "0mfjakme5lr": {
-   "s": "请来宾打开门票，对准取景框",
-   "f": [
-    "src/apps/events/checkin.tsx"
-   ]
-  },
-  "1wfqoj7iqt7": {
-   "s": "这不是门票，或者门票被改过",
-   "f": [
-    "src/apps/events/checkin.tsx"
-   ]
-  },
-  "2bbz2zp26kh": {
-   "s": "这是别场活动的门票",
-   "f": [
-    "src/apps/events/checkin.tsx"
-   ]
-  },
-  "0nkivdo64s3": {
-   "s": "通过并签到",
-   "f": [
-    "src/apps/events/checkin.tsx"
-   ]
-  },
-  "0jjl9ex5dbe": {
-   "s": "门票与出示的人不符",
-   "f": [
-    "src/apps/events/checkin.tsx"
-   ]
-  },
-  "1dlopypkrz4": {
-   "s": "门票已过期，可能是截图。请对方打开门票现场出示；仍然无效时请对方校准手机时间",
-   "f": [
-    "src/apps/events/checkin.tsx"
    ]
   },
   "1ienvyv7j2e": {
@@ -5215,25 +5170,10 @@
     "src/apps/events/index.js"
    ]
   },
-  "0i9sl920c8a": {
-   "s": "上传图片",
-   "f": [
-    "src/apps/events/edit.tsx",
-    "src/apps/events/new.tsx"
-   ]
-  },
   "1o47med06xa": {
    "s": "已保存",
    "f": [
     "src/apps/events/edit.tsx"
-   ]
-  },
-  "22xer2ycz02": {
-   "s": "换样式",
-   "f": [
-    "src/apps/events/edit.tsx",
-    "src/apps/events/index.js",
-    "src/apps/events/new.tsx"
    ]
   },
   "1nl7s5dnhhx": {
@@ -5242,23 +5182,6 @@
     "src/apps/events/edit.tsx",
     "src/apps/events/index.js",
     "src/apps/events/manage/guests.tsx"
-   ]
-  },
-  "0fzo35gt1j0": {
-   "s": "记录员",
-   "f": [
-    "src/apps/events/edit.tsx",
-    "src/apps/events/index.js"
-   ]
-  },
-  "0e7myify4vw": {
-   "s": "记录员 {n} 人",
-   "prev": [
-    "0x2r08v7285"
-   ],
-   "f": [
-    "src/apps/events/edit.tsx",
-    "src/apps/events/index.js"
    ]
   },
   "0xloqerr5le": {
@@ -5282,108 +5205,8 @@
     "src/apps/events/index.js"
    ]
   },
-  "1s2ykmshq59": {
-   "s": "开始日期",
-   "f": [
-    "src/apps/events/form.tsx"
-   ]
-  },
   "18i6ddr4lk2": {
    "s": "开始时间",
-   "f": [
-    "src/apps/events/form.tsx"
-   ]
-  },
-  "0q97kue8whq": {
-   "s": "开始时间不能早于现在",
-   "f": [
-    "src/apps/events/form.tsx"
-   ]
-  },
-  "17u5v10tuan": {
-   "s": "开始时间无效",
-   "prev": [
-    "1zh91zhndcv"
-   ],
-   "f": [
-    "src/apps/events/form.tsx"
-   ]
-  },
-  "0lo25g68ift": {
-   "s": "所属城",
-   "f": [
-    "src/apps/events/form.tsx"
-   ]
-  },
-  "0n2f40upjeg": {
-   "s": "搜城市、时区或 GMT+7",
-   "f": [
-    "src/apps/events/form.tsx"
-   ]
-  },
-  "0hx080fyvmz": {
-   "s": "日历范围",
-   "f": [
-    "src/apps/events/form.tsx",
-    "src/apps/events/index.js"
-   ]
-  },
-  "0sin5a6l9rt": {
-   "s": "时区",
-   "f": [
-    "src/apps/events/form.tsx"
-   ]
-  },
-  "02mku2eslgp": {
-   "s": "本城常用地点",
-   "f": [
-    "src/apps/events/form.tsx"
-   ]
-  },
-  "0dmr81vt0fc": {
-   "s": "标签",
-   "f": [
-    "src/apps/events/form.tsx"
-   ]
-  },
-  "23b59zh58ku": {
-   "s": "活动名称",
-   "f": [
-    "src/apps/events/form.tsx"
-   ]
-  },
-  "1aycq2mbki1": {
-   "s": "添加介绍",
-   "f": [
-    "src/apps/events/form.tsx"
-   ]
-  },
-  "266uglo708w": {
-   "s": "添加地点",
-   "f": [
-    "src/apps/events/form.tsx"
-   ]
-  },
-  "1mef84grgzq": {
-   "s": "添加标签",
-   "f": [
-    "src/apps/events/form.tsx"
-   ]
-  },
-  "016d87gjg8h": {
-   "s": "移除标签 {tag}",
-   "f": [
-    "src/apps/events/form.tsx"
-   ]
-  },
-  "1xk1v5ne8g1": {
-   "s": "线上链接",
-   "f": [
-    "src/apps/events/form.tsx"
-   ]
-  },
-  "0zk0cf5t6hs": {
-   "s": "结束日期",
    "f": [
     "src/apps/events/form.tsx"
    ]
@@ -5394,65 +5217,16 @@
     "src/apps/events/form.tsx"
    ]
   },
-  "2bhuzy2qv3j": {
-   "s": "结束时间不能早于现在",
-   "f": [
-    "src/apps/events/form.tsx"
-   ]
-  },
   "04efod1bfom": {
    "s": "结束时间须晚于开始时间",
    "f": [
     "src/apps/events/form.tsx"
    ]
   },
-  "2fmljeqjz27": {
-   "s": "请先填写地点",
-   "f": [
-    "src/apps/events/form.tsx"
-   ]
-  },
-  "0sjc492dta2": {
-   "s": "请先填写活动名称",
-   "f": [
-    "src/apps/events/form.tsx"
-   ]
-  },
-  "2ek2ynax230": {
-   "s": "输入地点或线上链接",
-   "f": [
-    "src/apps/events/form.tsx"
-   ]
-  },
-  "1jlcbne92r0": {
-   "s": "{n} 场活动有 {m} 人等你审批",
-   "f": [
-    "src/apps/events/home.tsx"
-   ]
-  },
-  "2632249f7n9": {
-   "s": "「{title}」有 {m} 人等你审批",
-   "f": [
-    "src/apps/events/home.tsx"
-   ]
-  },
   "2fg99zzisq8": {
    "s": "今天",
    "f": [
     "src/apps/events/home.tsx"
-   ]
-  },
-  "265dlfzwt6x": {
-   "s": "即将",
-   "f": [
-    "src/apps/events/home.tsx"
-   ]
-  },
-  "1mqlws0la17": {
-   "s": "复制活动",
-   "f": [
-    "src/apps/events/home.tsx",
-    "src/apps/events/manage/more.tsx"
    ]
   },
   "25ovhjj737p": {
@@ -5462,12 +5236,6 @@
     "src/apps/events/manage/more.tsx",
     "src/apps/events/manage/ui.tsx",
     "src/apps/events/parts.tsx"
-   ]
-  },
-  "1cwz1bwckwu": {
-   "s": "已撤回：{why}",
-   "f": [
-    "src/apps/events/home.tsx"
    ]
   },
   "080kk1oy66a": {
@@ -5484,94 +5252,14 @@
     "src/apps/events/home.tsx"
    ]
   },
-  "1fqqhkpbtuw": {
-   "s": "已驳回：{why}",
-   "f": [
-    "src/apps/events/home.tsx"
-   ]
-  },
-  "0e2ybrhmvn5": {
-   "s": "按标签筛选",
-   "f": [
-    "src/apps/events/home.tsx"
-   ]
-  },
-  "1uo12yf9xbt": {
-   "s": "按状态筛选",
-   "f": [
-    "src/apps/events/home.tsx"
-   ]
-  },
-  "1vsbwf4yp5s": {
-   "s": "搜索活动",
-   "f": [
-    "src/apps/events/home.tsx"
-   ]
-  },
-  "0gqxp30ghls": {
-   "s": "撤回原因：{why}",
-   "f": [
-    "src/apps/events/home.tsx"
-   ]
-  },
-  "280w2do2ngn": {
-   "s": "时间按 {zone} 显示",
-   "f": [
-    "src/apps/events/home.tsx"
-   ]
-  },
   "0l7al916d89": {
    "s": "明天",
    "f": [
     "src/apps/events/home.tsx"
    ]
   },
-  "1yiwscljwm6": {
-   "s": "暂无即将举行的活动",
-   "f": [
-    "src/apps/events/home.tsx"
-   ]
-  },
-  "0cbvw75y27w": {
-   "s": "暂无往期活动",
-   "f": [
-    "src/apps/events/home.tsx"
-   ]
-  },
-  "10nczcmerm8": {
-   "s": "未找到相关的活动",
-   "f": [
-    "src/apps/events/home.tsx"
-   ]
-  },
-  "21b9q6b7frt": {
-   "s": "未通过：{why}",
-   "f": [
-    "src/apps/events/home.tsx"
-   ]
-  },
   "002jky9kh29": {
    "s": "筛选活动",
-   "f": [
-    "src/apps/events/home.tsx"
-   ]
-  },
-  "0wsg1vbl09e": {
-   "s": "计划 {n} 人",
-   "f": [
-    "src/apps/events/home.tsx",
-    "src/apps/events/manage/overview.tsx"
-   ]
-  },
-  "0cwas3p5xz4": {
-   "s": "进行中",
-   "f": [
-    "src/apps/events/home.tsx",
-    "src/apps/events/parts.tsx"
-   ]
-  },
-  "1oeqre8vlr7": {
-   "s": "驳回原因：{why}",
    "f": [
     "src/apps/events/home.tsx"
    ]
@@ -5589,67 +5277,10 @@
     "src/apps/events/index.js"
    ]
   },
-  "0h5q3lwiuth": {
-   "s": "暂无可选的人",
-   "f": [
-    "src/apps/events/hosts.tsx",
-    "src/apps/events/index.js"
-   ]
-  },
   "0imqxn3uf81": {
    "s": "未找到",
    "f": [
     "src/apps/events/hosts.tsx",
-    "src/apps/events/index.js"
-   ]
-  },
-  "1ltzgs1d627": {
-   "s": "添加 {name}",
-   "f": [
-    "src/apps/events/hosts.tsx"
-   ]
-  },
-  "0t3s6nkbbsz": {
-   "s": "移除 {name}",
-   "f": [
-    "src/apps/events/hosts.tsx"
-   ]
-  },
-  "04sphhs4409": {
-   "s": "继续输入名字查找更多",
-   "f": [
-    "src/apps/events/hosts.tsx",
-    "src/apps/events/index.js"
-   ]
-  },
-  "27t89p44ioh": {
-   "s": "{n} 个环节",
-   "prev": [
-    "1pq3k43kvm1"
-   ],
-   "f": [
-    "src/apps/events/index.js",
-    "src/apps/events/parts.tsx"
-   ]
-  },
-  "0hrmljmf88z": {
-   "s": "{n} 人待审批",
-   "f": [
-    "src/apps/events/index.js"
-   ]
-  },
-  "0vz140exacr": {
-   "s": "{n} 人未添加",
-   "f": [
-    "src/apps/events/index.js"
-   ]
-  },
-  "1jzgzn9k1nq": {
-   "s": "不是活动的码",
-   "prev": [
-    "1mtxno95cuc"
-   ],
-   "f": [
     "src/apps/events/index.js"
    ]
   },
@@ -5658,12 +5289,6 @@
    "f": [
     "src/apps/events/index.js",
     "src/apps/events/new.tsx"
-   ]
-  },
-  "07qpr6eud4z": {
-   "s": "代为报名",
-   "f": [
-    "src/apps/events/index.js"
    ]
   },
   "0io19sf1qj5": {
@@ -5680,72 +5305,8 @@
     "src/apps/events/new.tsx"
    ]
   },
-  "0c31qnc7sxc": {
-   "s": "取消报名",
-   "f": [
-    "src/apps/events/index.js",
-    "src/apps/events/public.tsx"
-   ]
-  },
-  "01dlvfo0h5n": {
-   "s": "名单已满",
-   "f": [
-    "src/apps/events/index.js"
-   ]
-  },
   "1bh9cd0278p": {
    "s": "图片",
-   "f": [
-    "src/apps/events/index.js"
-   ]
-  },
-  "2eh4bbpph4e": {
-   "s": "圆环",
-   "f": [
-    "src/apps/events/index.js"
-   ]
-  },
-  "0rnz7oimarh": {
-   "s": "填写姓名",
-   "f": [
-    "src/apps/events/index.js"
-   ]
-  },
-  "1eb6p02jf90": {
-   "s": "复制",
-   "f": [
-    "src/apps/events/index.js"
-   ]
-  },
-  "25q8dwp4pam": {
-   "s": "封面",
-   "f": [
-    "src/apps/events/index.js"
-   ]
-  },
-  "0mwp34pyi5n": {
-   "s": "居民请使用应用内的「扫码」，无需重新登录",
-   "f": [
-    "src/apps/events/index.js"
-   ]
-  },
-  "0glzyr2lrpl": {
-   "s": "已报名",
-   "f": [
-    "src/apps/events/index.js",
-    "src/apps/events/manage/overview.tsx",
-    "src/apps/events/parts.tsx",
-    "src/apps/events/public.tsx"
-   ]
-  },
-  "11ouj3y33e7": {
-   "s": "已有封面图时，海报显示图片",
-   "f": [
-    "src/apps/events/index.js"
-   ]
-  },
-  "1x96zspxmg2": {
-   "s": "已添加 {n} 人",
    "f": [
     "src/apps/events/index.js"
    ]
@@ -5765,39 +5326,6 @@
     "src/apps/events/index.js"
    ]
   },
-  "1xuic7jkr33": {
-   "s": "或从档案馆里挑一张",
-   "f": [
-    "src/apps/events/index.js"
-   ]
-  },
-  "0k7r0xyoq2x": {
-   "s": "扫码",
-   "f": [
-    "src/apps/events/index.js",
-    "src/apps/events/manage/csv.ts",
-    "src/apps/events/view.jsx"
-   ]
-  },
-  "1g23hr8lefg": {
-   "s": "批量添加",
-   "f": [
-    "src/apps/events/index.js"
-   ]
-  },
-  "0s0ma2um2jw": {
-   "s": "批量添加：多个名字用逗号隔开",
-   "f": [
-    "src/apps/events/index.js"
-   ]
-  },
-  "0gr85pjo7j2": {
-   "s": "新建活动",
-   "f": [
-    "src/apps/events/index.js",
-    "src/apps/events/view.jsx"
-   ]
-  },
   "1bsyw68rujf": {
    "s": "时间",
    "f": [
@@ -5805,68 +5333,8 @@
     "src/apps/events/parts.tsx"
    ]
   },
-  "1ms8xalbkls": {
-   "s": "本场活动",
-   "f": [
-    "src/apps/events/index.js"
-   ]
-  },
-  "26lndxbfed6": {
-   "s": "条纹",
-   "f": [
-    "src/apps/events/index.js"
-   ]
-  },
-  "1scr7ub7k1t": {
-   "s": "松绿",
-   "f": [
-    "src/apps/events/index.js"
-   ]
-  },
-  "1rtzcoaerzf": {
-   "s": "柱廊",
-   "f": [
-    "src/apps/events/index.js"
-   ]
-  },
-  "1030bxfpm3b": {
-   "s": "橄榄绿",
-   "f": [
-    "src/apps/events/index.js"
-   ]
-  },
-  "0hl6c0rulcu": {
-   "s": "波浪",
-   "f": [
-    "src/apps/events/index.js"
-   ]
-  },
-  "202pe86z908": {
-   "s": "海蓝",
-   "f": [
-    "src/apps/events/index.js"
-   ]
-  },
   "25fn43ib7nb": {
    "s": "添加",
-   "f": [
-    "src/apps/events/index.js"
-   ]
-  },
-  "1bzozc3uf5o": {
-   "s": "点阵",
-   "f": [
-    "src/apps/events/index.js"
-   ]
-  },
-  "097uk20nbtj": {
-   "s": "琥珀",
-   "f": [
-    "src/apps/events/index.js"
-   ]
-  },
-  "0wo2bujvh08": {
-   "s": "砖红",
    "f": [
     "src/apps/events/index.js"
    ]
@@ -5883,49 +5351,12 @@
     "src/apps/events/index.js"
    ]
   },
-  "07atz7qjkoi": {
-   "s": "结束「{title}」？",
-   "f": [
-    "src/apps/events/index.js"
-   ]
-  },
-  "2dhe1a7l8hh": {
-   "s": "网格",
-   "f": [
-    "src/apps/events/index.js"
-   ]
-  },
-  "01h9ti28ufi": {
-   "s": "花纹",
-   "f": [
-    "src/apps/events/index.js"
-   ]
-  },
-  "0zvtdw2rqkp": {
-   "s": "议程",
-   "f": [
-    "src/apps/events/index.js",
-    "src/apps/events/parts.tsx"
-   ]
-  },
-  "09yikzm7y3b": {
-   "s": "议程已更新，请重新操作",
-   "f": [
-    "src/apps/events/index.js"
-   ]
-  },
   "1r5gj174fjw": {
    "s": "讲者",
    "f": [
     "src/apps/events/index.js",
     "src/apps/events/parts.tsx",
     "src/apps/events/public.tsx"
-   ]
-  },
-  "21ubz2gs0uy": {
-   "s": "设为记录员",
-   "f": [
-    "src/apps/events/index.js"
    ]
   },
   "0ndsxwa8ou7": {
@@ -5942,51 +5373,8 @@
     "src/apps/events/view.jsx"
    ]
   },
-  "0qhap1jrdmv": {
-   "s": "酒红",
-   "f": [
-    "src/apps/events/index.js"
-   ]
-  },
-  "0fm8tblbsj2": {
-   "s": "重名，请在下面单独添加",
-   "f": [
-    "src/apps/events/index.js"
-   ]
-  },
-  "2d7nuyf5780": {
-   "s": "青绿",
-   "f": [
-    "src/apps/events/index.js"
-   ]
-  },
   "0atoyjl7ray": {
    "s": "名字",
-   "f": [
-    "src/apps/events/manage/csv.ts"
-   ]
-  },
-  "14b9e7xnnxf": {
-   "s": "报名时间",
-   "f": [
-    "src/apps/events/manage/csv.ts"
-   ]
-  },
-  "0kqipxo8a4w": {
-   "s": "状态",
-   "f": [
-    "src/apps/events/manage/csv.ts",
-    "src/apps/events/manage/guests.tsx"
-   ]
-  },
-  "032ym8x4m6h": {
-   "s": "签到方式",
-   "f": [
-    "src/apps/events/manage/csv.ts"
-   ]
-  },
-  "0qg9ezdtge3": {
-   "s": "签到时间",
    "f": [
     "src/apps/events/manage/csv.ts"
    ]
@@ -5995,27 +5383,6 @@
    "s": "身份号",
    "f": [
     "src/apps/events/manage/csv.ts"
-   ]
-  },
-  "0vmaf5cwh5y": {
-   "s": "通过时间",
-   "f": [
-    "src/apps/events/manage/csv.ts"
-   ]
-  },
-  "0hatynmha08": {
-   "s": "{name}：{state}，点开修改状态",
-   "prev": [
-    "14fy85t9bq7"
-   ],
-   "f": [
-    "src/apps/events/manage/guests.tsx"
-   ]
-  },
-  "0r8nxj5igqc": {
-   "s": "{title} 名单",
-   "f": [
-    "src/apps/events/manage/guests.tsx"
    ]
   },
   "0z01xbsd00a": {
@@ -6030,119 +5397,10 @@
     "src/apps/events/manage/guests.tsx"
    ]
   },
-  "1hhmq10ci4f": {
-   "s": "不通过 {n} 人？",
-   "f": [
-    "src/apps/events/manage/guests.tsx"
-   ]
-  },
-  "0xszf78yx0y": {
-   "s": "不通过「{name}」？",
-   "f": [
-    "src/apps/events/manage/guests.tsx"
-   ]
-  },
   "12r2mv3el0u": {
    "s": "取消选择",
    "f": [
     "src/apps/events/manage/guests.tsx"
-   ]
-  },
-  "10bzxefo26k": {
-   "s": "名单分页",
-   "f": [
-    "src/apps/events/manage/guests.tsx"
-   ]
-  },
-  "1n2oww1u3qs": {
-   "s": "导出 CSV",
-   "f": [
-    "src/apps/events/manage/guests.tsx"
-   ]
-  },
-  "1ouikxfdx2g": {
-   "s": "已签到",
-   "f": [
-    "src/apps/events/manage/guests.tsx",
-    "src/apps/events/parts.tsx"
-   ]
-  },
-  "22rk74hgkuy": {
-   "s": "已签到的 {n} 人需先撤销签到",
-   "f": [
-    "src/apps/events/manage/guests.tsx"
-   ]
-  },
-  "06t0hinisg3": {
-   "s": "已选 {n} 人",
-   "f": [
-    "src/apps/events/manage/guests.tsx"
-   ]
-  },
-  "00ot6g2u8e2": {
-   "s": "已选中这一格全部 {n} 人",
-   "f": [
-    "src/apps/events/manage/guests.tsx"
-   ]
-  },
-  "0pionfy32nh": {
-   "s": "搜索名字或身份号",
-   "f": [
-    "src/apps/events/manage/guests.tsx"
-   ]
-  },
-  "15x5u7h94l2": {
-   "s": "撤销签到（{n}）",
-   "f": [
-    "src/apps/events/manage/guests.tsx"
-   ]
-  },
-  "2g5efepp225": {
-   "s": "时间按活动时区 {off} 显示",
-   "f": [
-    "src/apps/events/manage/guests.tsx"
-   ]
-  },
-  "2cl11umvc23": {
-   "s": "暂无报名",
-   "f": [
-    "src/apps/events/manage/guests.tsx"
-   ]
-  },
-  "237nzuz01ag": {
-   "s": "暂无符合的人",
-   "f": [
-    "src/apps/events/manage/guests.tsx"
-   ]
-  },
-  "1otmbmxm06l": {
-   "s": "直接加人",
-   "f": [
-    "src/apps/events/manage/guests.tsx"
-   ]
-  },
-  "00p9x6htggw": {
-   "s": "第 {p} / {n} 页",
-   "f": [
-    "src/apps/events/manage/guests.tsx"
-   ]
-  },
-  "12syoocc9t2": {
-   "s": "选中本页",
-   "f": [
-    "src/apps/events/manage/guests.tsx"
-   ]
-  },
-  "1u30ymdmk4m": {
-   "s": "选中这一格全部 {n} 人",
-   "f": [
-    "src/apps/events/manage/guests.tsx"
-   ]
-  },
-  "0syd39ja9l6": {
-   "s": "公开页",
-   "f": [
-    "src/apps/events/manage/index.tsx"
    ]
   },
   "0j8620owc2x": {
@@ -6157,49 +5415,10 @@
     "src/apps/events/manage/more.tsx"
    ]
   },
-  "1tykzqpacxq": {
-   "s": "删除后无法恢复",
-   "f": [
-    "src/apps/events/manage/more.tsx"
-   ]
-  },
-  "0zetpzs4udk": {
-   "s": "删除活动",
-   "f": [
-    "src/apps/events/manage/more.tsx"
-   ]
-  },
-  "0mn3byi6w6v": {
-   "s": "已过结束时间，不能恢复",
-   "f": [
-    "src/apps/events/manage/more.tsx"
-   ]
-  },
-  "1af8etviums": {
-   "s": "恢复活动",
-   "f": [
-    "src/apps/events/manage/more.tsx"
-   ]
-  },
-  "07v0im0bjex": {
-   "s": "结束以前可以恢复",
-   "f": [
-    "src/apps/events/manage/more.tsx"
-   ]
-  },
   "177ocrgt1bb": {
    "s": "返回",
    "f": [
     "src/apps/events/manage/more.tsx"
-   ]
-  },
-  "2756vck8emi": {
-   "s": "{n} 人已报名",
-   "prev": [
-    "0huikedgoan"
-   ],
-   "f": [
-    "src/apps/events/manage/overview.tsx"
    ]
   },
   "0btmri1hxss": {
@@ -6213,40 +5432,6 @@
    "f": [
     "src/apps/events/manage/overview.tsx",
     "src/apps/events/public.tsx"
-   ]
-  },
-  "04eoes4ecqx": {
-   "s": "扫码 {scan} · 手动 {manual}",
-   "f": [
-    "src/apps/events/manage/overview.tsx"
-   ]
-  },
-  "0ehxj796ra1": {
-   "s": "签到人数",
-   "f": [
-    "src/apps/events/manage/overview.tsx"
-   ]
-  },
-  "2f1q0g9wihg": {
-   "s": "签到率",
-   "f": [
-    "src/apps/events/manage/overview.tsx"
-   ]
-  },
-  "0d7svbyjezx": {
-   "s": "进入现场",
-   "f": [
-    "src/apps/events/manage/overview.tsx",
-    "src/apps/events/public.tsx"
-   ]
-  },
-  "0pu3f24ioit": {
-   "s": "驳回原因",
-   "prev": [
-    "1fbkxpqscmf"
-   ],
-   "f": [
-    "src/apps/events/manage/overview.tsx"
    ]
   },
   "2edcch9jyyv": {
@@ -6263,191 +5448,14 @@
     "src/apps/events/manifest.js"
    ]
   },
-  "0b4qt5547m5": {
-   "s": "减少",
-   "f": [
-    "src/apps/events/options.tsx"
-   ]
-  },
-  "178kyfkoiph": {
-   "s": "增加",
-   "f": [
-    "src/apps/events/options.tsx"
-   ]
-  },
-  "1k5xzwhpfii": {
-   "s": "计划人数",
-   "f": [
-    "src/apps/events/options.tsx"
-   ]
-  },
-  "0up3s9mz0ar": {
-   "s": "需要审批",
-   "f": [
-    "src/apps/events/options.tsx"
-   ]
-  },
-  "0l587596l22": {
-   "s": "{time} 开始",
-   "f": [
-    "src/apps/events/parts.tsx"
-   ]
-  },
-  "1zbytjx06p2": {
-   "s": "删除此环节",
-   "f": [
-    "src/apps/events/parts.tsx"
-   ]
-  },
-  "108s3lvenls": {
-   "s": "地图",
-   "f": [
-    "src/apps/events/parts.tsx"
-   ]
-  },
-  "0qpw9qvv5dh": {
-   "s": "地点待定",
-   "f": [
-    "src/apps/events/parts.tsx"
-   ]
-  },
-  "1f9mc7eoqs6": {
-   "s": "未找到活动",
-   "prev": [
-    "1jwv5vq3h50"
-   ],
-   "f": [
-    "src/apps/events/parts.tsx"
-   ]
-  },
-  "24t0ttla4u9": {
-   "s": "本地时间 {date} {time}",
-   "prev": [
-    "250iumvgszo",
-    "0ruxvvm70je"
-   ],
-   "f": [
-    "src/apps/events/parts.tsx"
-   ]
-  },
-  "1g6jz79nphp": {
-   "s": "本地时间 {time}",
-   "prev": [
-    "10pp8ff7mz6",
-    "0lm7la7o96z"
-   ],
-   "f": [
-    "src/apps/events/parts.tsx"
-   ]
-  },
-  "257gfdvum4z": {
-   "s": "正在查找活动…",
-   "f": [
-    "src/apps/events/parts.tsx"
-   ]
-  },
-  "0n7r90qvgrz": {
-   "s": "添加环节",
-   "f": [
-    "src/apps/events/parts.tsx"
-   ]
-  },
   "042czminzv8": {
    "s": "现在",
    "f": [
     "src/apps/events/parts.tsx"
    ]
   },
-  "1etn0n9n74e": {
-   "s": "返回活动",
-   "f": [
-    "src/apps/events/parts.tsx",
-    "src/apps/events/view.jsx"
-   ]
-  },
-  "03o7bzwp3gg": {
-   "s": "到场",
-   "f": [
-    "src/apps/events/public.tsx"
-   ]
-  },
-  "22qtyglmcxk": {
-   "s": "已报名 {n} · 计划 {m} 人",
-   "f": [
-    "src/apps/events/public.tsx"
-   ]
-  },
-  "277gtzrlhu4": {
-   "s": "已报名 {n} 人",
-   "f": [
-    "src/apps/events/public.tsx"
-   ]
-  },
-  "16m8v7qcg6g": {
-   "s": "本场由本城代管",
-   "f": [
-    "src/apps/events/public.tsx"
-   ]
-  },
-  "2gmcwj6lzse": {
-   "s": "添加到日历",
-   "prev": [
-    "17j41jtaml7"
-   ],
-   "f": [
-    "src/apps/events/public.tsx"
-   ]
-  },
-  "2bnc40qjz1f": {
-   "s": "{n} 秒后换码",
-   "f": [
-    "src/apps/events/ticket.tsx"
-   ]
-  },
-  "0lc1h9bvfw3": {
-   "s": "去签到页",
-   "f": [
-    "src/apps/events/ticket.tsx"
-   ]
-  },
-  "1f7kboxc15c": {
-   "s": "尚未报名：报名后才有门票",
-   "f": [
-    "src/apps/events/ticket.tsx"
-   ]
-  },
-  "04uizorx1c5": {
-   "s": "暂无门票",
-   "f": [
-    "src/apps/events/ticket.tsx"
-   ]
-  },
-  "1ezhcaojp54": {
-   "s": "未通过审批，暂无门票。可在活动页重新报名",
-   "f": [
-    "src/apps/events/ticket.tsx"
-   ]
-  },
-  "28anycwdn8f": {
-   "s": "活动已结束",
-   "f": [
-    "src/apps/events/ticket.tsx"
-   ]
-  },
-  "0lijppfdsr1": {
-   "s": "门票二维码",
-   "f": [
-    "src/apps/events/ticket.tsx"
-   ]
-  },
   "27vhvq9swk3": {
    "s": "返回桌面",
-   "f": [
-    "src/apps/events/view.jsx"
-   ]
-  },
-  "0mttmvuhroc": {
-   "s": "返回策展",
    "f": [
     "src/apps/events/view.jsx"
    ]
@@ -6457,13 +5465,6 @@
    "ctx": "Guest list column header: check-in time for checked-in guests, sign-up time for the rest",
    "f": [
     "src/apps/events/manage/guests.tsx"
-   ]
-  },
-  "1ixunpgltgn": {
-   "s": "扫码",
-   "ctx": "Check-in method",
-   "f": [
-    "src/apps/events/checkin.tsx"
    ]
   },
   "04mjohak8rr": {
@@ -6540,85 +5541,11 @@
     "src/apps/events/hosts.tsx"
    ]
   },
-  "1c6p1yjrarm": {
-   "s": "上一场",
-   "ctx": "Button: in the drawer, switch to the previous event in the list",
-   "f": [
-    "src/apps/events/drawer.tsx"
-   ]
-  },
-  "1kog1nqzv3l": {
-   "s": "下一场",
-   "ctx": "Button: in the drawer, switch to the next event in the list",
-   "f": [
-    "src/apps/events/drawer.tsx"
-   ]
-  },
-  "15eloovd3aq": {
-   "s": "报名",
-   "ctx": "Guest details: when they signed up",
-   "f": [
-    "src/apps/events/manage/guests.tsx"
-   ]
-  },
-  "1ykn2fbmmts": {
-   "s": "报名",
-   "ctx": "Heading: sign-up section, shown while nobody has signed up",
-   "f": [
-    "src/apps/events/index.js",
-    "src/apps/events/manage/index.tsx",
-    "src/apps/events/manage/overview.tsx",
-    "src/apps/events/public.tsx"
-   ]
-  },
-  "20d1ggbhc7j": {
-   "s": "报名",
-   "ctx": "Button: sign up for this event",
-   "f": [
-    "src/apps/events/index.js",
-    "src/apps/events/public.tsx"
-   ]
-  },
-  "000znmv2qfv": {
-   "s": "通过",
-   "ctx": "Button: approve this sign-up",
-   "f": [
-    "src/apps/events/manage/guests.tsx"
-   ]
-  },
-  "1g2qgooyyl5": {
-   "s": "通过",
-   "ctx": "Guest details: when the host approved the sign-up",
-   "f": [
-    "src/apps/events/manage/guests.tsx"
-   ]
-  },
   "24on0httlpx": {
    "s": "已通过",
    "ctx": "Guest list filter: people whose sign-up was approved",
    "f": [
     "src/apps/events/manage/guests.tsx"
-   ]
-  },
-  "1rgmlvrxqy4": {
-   "s": "已驳回",
-   "ctx": "Event status: reviewed by the city and kept off the city calendar",
-   "f": [
-    "src/apps/events/parts.tsx"
-   ]
-  },
-  "0cqdi620dlb": {
-   "s": "活动详情",
-   "ctx": "Accessible name of the right-hand drawer on the home page: an opened event",
-   "f": [
-    "src/apps/events/drawer.tsx"
-   ]
-  },
-  "09pl10p4a8r": {
-   "s": "往期",
-   "ctx": "Toggle: events that have ended",
-   "f": [
-    "src/apps/events/home.tsx"
    ]
   },
   "049s8c5zqwo": {
@@ -6633,79 +5560,6 @@
    "ctx": "Event status: was on the city calendar, then removed by the city",
    "f": [
     "src/apps/events/parts.tsx"
-   ]
-  },
-  "00sq36xcdeh": {
-   "s": "已签到",
-   "ctx": "Check-in page filter: people who have checked in",
-   "f": [
-    "src/apps/events/checkin.tsx"
-   ]
-  },
-  "1z70nuw7ev5": {
-   "s": "已签到",
-   "ctx": "Check-in page: this person was just checked in",
-   "f": [
-    "src/apps/events/checkin.tsx"
-   ]
-  },
-  "0hbrophttn5": {
-   "s": "已签到",
-   "ctx": "Small badge: the host checked me in",
-   "f": [
-    "src/apps/events/public.tsx"
-   ]
-  },
-  "205j21h2ne0": {
-   "s": "已签到",
-   "ctx": "Ticket page: the host has checked me in",
-   "f": [
-    "src/apps/events/ticket.tsx"
-   ]
-  },
-  "1co5cu14zue": {
-   "s": "签到",
-   "ctx": "Title: check-in page",
-   "f": [
-    "src/apps/events/checkin.tsx"
-   ]
-  },
-  "0gtoqyu3bjh": {
-   "s": "签到",
-   "ctx": "Button: check this person in manually",
-   "f": [
-    "src/apps/events/checkin.tsx",
-    "src/apps/events/manage/guests.tsx"
-   ]
-  },
-  "0jrx2sjgff2": {
-   "s": "签到",
-   "ctx": "Link: go to this event's check-in page (host scans tickets)",
-   "f": [
-    "src/apps/events/drawer.tsx",
-    "src/apps/events/home.tsx",
-    "src/apps/events/public.tsx"
-   ]
-  },
-  "1c97875luem": {
-   "s": "签到",
-   "ctx": "Guest details: when they checked in",
-   "f": [
-    "src/apps/events/manage/guests.tsx"
-   ]
-  },
-  "0q2cp8kvxle": {
-   "s": "手动",
-   "ctx": "Check-in method",
-   "f": [
-    "src/apps/events/checkin.tsx"
-   ]
-  },
-  "0yz2mu9dgga": {
-   "s": "手动",
-   "ctx": "List: the host checked this person in manually",
-   "f": [
-    "src/apps/events/manage/csv.ts"
    ]
   },
   "1v9ucc7ktu5": {
@@ -6744,44 +5598,573 @@
     "src/apps/events/ticket.tsx"
    ]
   },
-  "0ip6ud92u9z": {
-   "s": "撤销签到",
-   "ctx": "Guest details: the host undid this person's check-in",
+  "0w6ysoj0kj4": {
+   "s": "Status",
    "f": [
+    "src/apps/events/manage/csv.ts",
     "src/apps/events/manage/guests.tsx"
    ]
   },
-  "0jwmkjsyljt": {
-   "s": "开始",
+  "1vrrs3ewm5l": {
+   "s": "Enter an event name first.",
+   "f": [
+    "src/apps/events/form.tsx"
+   ]
+  },
+  "1qx0wuvfxq2": {
+   "s": "Choose an end time after the start time.",
+   "f": [
+    "src/apps/events/form.tsx"
+   ]
+  },
+  "1e9dd7a05l5": {
+   "s": "This isn’t a ticket, or the ticket has been altered.",
+   "f": [
+    "src/apps/events/checkin.tsx"
+   ]
+  },
+  "1lq0zeqhhu0": {
+   "s": "This ticket is for a different event.",
+   "f": [
+    "src/apps/events/checkin.tsx"
+   ]
+  },
+  "1pt1spjdx70": {
+   "s": "The ticket doesn’t match the person showing it.",
+   "f": [
+    "src/apps/events/checkin.tsx"
+   ]
+  },
+  "1cqn3x9qud9": {
+   "s": "The ticket has expired. It may be a screenshot. Ask them to open their ticket and show it live. If it still doesn’t work, ask them to set the correct time on their phone.",
+   "f": [
+    "src/apps/events/checkin.tsx"
+   ]
+  },
+  "17yh4x051ag": {
+   "s": "Their phone’s clock is ahead of this device. Ask them to set the correct time, then show the ticket again.",
+   "f": [
+    "src/apps/events/checkin.tsx"
+   ]
+  },
+  "1vhyycfvdu0": {
+   "s": "Event not found",
+   "prev": [
+    "1jwv5vq3h50"
+   ],
+   "f": [
+    "src/apps/events/parts.tsx"
+   ]
+  },
+  "24jicioftyg": {
+   "s": "{n, plural, one {# sign-up pending} other {# sign-ups pending}}",
+   "f": [
+    "src/apps/events/index.js"
+   ]
+  },
+  "1v3ydh0z2rz": {
+   "s": "This event was canceled.",
+   "f": [
+    "src/apps/events/checkin.tsx",
+    "src/apps/events/ticket.tsx"
+   ]
+  },
+  "1hztkny5eo0": {
+   "s": "Event ended",
+   "f": [
+    "src/apps/events/ticket.tsx"
+   ]
+  },
+  "291chz90up4": {
+   "s": "List full",
+   "f": [
+    "src/apps/events/index.js"
+   ]
+  },
+  "1wskj3qtjm8": {
+   "s": "Not signed up. All {n} spots for directly added people are taken, so you can’t add and check in anyone else.",
+   "f": [
+    "src/apps/events/checkin.tsx",
+    "src/apps/events/index.js"
+   ]
+  },
+  "11h3k29ly69": {
+   "s": "Not approved, so they can’t check in.",
+   "f": [
+    "src/apps/events/checkin.tsx"
+   ]
+  },
+  "2b3ugl8m2il": {
+   "s": "Images only",
+   "f": [
+    "src/apps/events/index.js",
+    "src/apps/events/new.tsx"
+   ]
+  },
+  "1z57eyi5dfo": {
+   "s": "Close",
+   "f": [
+    "src/apps/events/drawer.tsx",
+    "src/apps/events/form.tsx",
+    "src/apps/events/index.js",
+    "src/apps/events/manage/guests.tsx",
+    "src/apps/events/ticket.tsx"
+   ]
+  },
+  "046h5tx28fy": {
+   "s": "Check-in method",
+   "f": [
+    "src/apps/events/manage/csv.ts"
+   ]
+  },
+  "068ic2yxs6k": {
+   "s": "This device has no record of this person, but the ticket’s signature is valid. The check-in counts as manual.",
+   "f": [
+    "src/apps/events/checkin.tsx"
+   ]
+  },
+  "0gr6bwkqyy6": {
+   "s": "Not checked in",
+   "f": [
+    "src/apps/events/checkin.tsx",
+    "src/apps/events/manage/guests.tsx"
+   ]
+  },
+  "1eak8lh9yfv": {
+   "s": "Checked in",
+   "ctx": "Check-in page filter: people who have checked in",
+   "f": [
+    "src/apps/events/checkin.tsx"
+   ]
+  },
+  "1s3bgxbwlkh": {
+   "s": "All",
+   "f": [
+    "src/apps/events/checkin.tsx",
+    "src/apps/events/home.tsx",
+    "src/apps/events/manage/guests.tsx"
+   ]
+  },
+  "0z5d1x94wn6": {
+   "s": "Check-In",
+   "ctx": "Title: check-in page",
+   "f": [
+    "src/apps/events/checkin.tsx"
+   ]
+  },
+  "0c4ynz1eqsk": {
+   "s": "Approved and checked in",
+   "f": [
+    "src/apps/events/checkin.tsx"
+   ]
+  },
+  "1ir3oe74lrw": {
+   "s": "Added and checked in",
+   "f": [
+    "src/apps/events/checkin.tsx"
+   ]
+  },
+  "2f9xzse0500": {
+   "s": "Checked in",
+   "ctx": "Check-in page: this person was just checked in",
+   "f": [
+    "src/apps/events/checkin.tsx"
+   ]
+  },
+  "1vlzendwvd6": {
+   "s": "Check In Manually",
+   "f": [
+    "src/apps/events/checkin.tsx"
+   ]
+  },
+  "11opkcjkor2": {
+   "s": "Already checked in",
+   "f": [
+    "src/apps/events/checkin.tsx"
+   ]
+  },
+  "12kn5e0qjb4": {
+   "s": "Pending approval",
+   "f": [
+    "src/apps/events/checkin.tsx",
+    "src/apps/events/home.tsx",
+    "src/apps/events/manage/guests.tsx",
+    "src/apps/events/manage/overview.tsx",
+    "src/apps/events/parts.tsx"
+   ]
+  },
+  "0yxocg6d795": {
+   "s": "Approve and Check In",
+   "f": [
+    "src/apps/events/checkin.tsx"
+   ]
+  },
+  "1dg0zya6nxa": {
+   "s": "Not signed up",
+   "f": [
+    "src/apps/events/checkin.tsx"
+   ]
+  },
+  "2b9e23qp48g": {
+   "s": "Add and Check In",
+   "f": [
+    "src/apps/events/checkin.tsx"
+   ]
+  },
+  "05ab7qrp4nm": {
+   "s": "Untitled",
+   "f": [
+    "src/apps/events/checkin.tsx",
+    "src/apps/events/drawer.tsx",
+    "src/apps/events/home.tsx",
+    "src/apps/events/index.js",
+    "src/apps/events/manage/guests.tsx",
+    "src/apps/events/manage/index.tsx",
+    "src/apps/events/manage/more.tsx",
+    "src/apps/events/parts.tsx",
+    "src/apps/events/public.tsx"
+   ]
+  },
+  "0gxf0pnvixy": {
+   "s": "{n} of {m} checked in",
+   "f": [
+    "src/apps/events/checkin.tsx",
+    "src/apps/events/manage/overview.tsx"
+   ]
+  },
+  "0p62xmlu9fs": {
+   "s": "Hide Scanner",
+   "f": [
+    "src/apps/events/checkin.tsx"
+   ]
+  },
+  "0e1ouq2ys0c": {
+   "s": "Show Scanner",
+   "f": [
+    "src/apps/events/checkin.tsx"
+   ]
+  },
+  "262pmcemu9i": {
+   "s": "Search by Name",
+   "f": [
+    "src/apps/events/checkin.tsx"
+   ]
+  },
+  "04gp0l8wxtx": {
+   "s": "Ask the guest to open their ticket and hold it up to the scanner.",
+   "f": [
+    "src/apps/events/checkin.tsx"
+   ]
+  },
+  "0j6p5wmm4sv": {
+   "s": "Scan",
+   "ctx": "Check-in method",
+   "f": [
+    "src/apps/events/checkin.tsx"
+   ]
+  },
+  "0fucovhtb0j": {
+   "s": "Manual",
+   "ctx": "Check-in method",
+   "f": [
+    "src/apps/events/checkin.tsx"
+   ]
+  },
+  "29zz1rcximc": {
+   "s": "Undo",
+   "ctx": "Button: undo this person's check-in",
+   "f": [
+    "src/apps/events/checkin.tsx"
+   ]
+  },
+  "1rytpmopjk5": {
+   "s": "Check In",
+   "ctx": "Button: check this person in manually",
+   "f": [
+    "src/apps/events/checkin.tsx",
+    "src/apps/events/manage/guests.tsx"
+   ]
+  },
+  "1ny0k6m0yem": {
+   "s": "Not approved",
+   "ctx": "Check-in page: this person was not approved",
+   "f": [
+    "src/apps/events/checkin.tsx"
+   ]
+  },
+  "1z4i9yt6n0l": {
+   "s": "No matches",
+   "f": [
+    "src/apps/events/checkin.tsx"
+   ]
+  },
+  "0rorbhgbici": {
+   "s": "No one here",
+   "f": [
+    "src/apps/events/checkin.tsx"
+   ]
+  },
+  "0ksvp2jnz46": {
+   "s": "Not on the list. You can add them as a walk-in.",
+   "f": [
+    "src/apps/events/checkin.tsx"
+   ]
+  },
+  "0ojter4o8al": {
+   "s": "No one found. Ask them to show their ticket.",
+   "f": [
+    "src/apps/events/checkin.tsx"
+   ]
+  },
+  "1xqy3dr60u0": {
+   "s": "Undo check-in for “{name}”?",
+   "f": [
+    "src/apps/events/checkin.tsx"
+   ]
+  },
+  "1bm5zscauco": {
+   "s": "Cancel",
+   "f": [
+    "src/apps/events/checkin.tsx",
+    "src/apps/events/index.js",
+    "src/apps/events/manage/guests.tsx",
+    "src/apps/events/manage/more.tsx"
+   ]
+  },
+  "06lgb0r1rph": {
+   "s": "Undo Check-In",
+   "f": [
+    "src/apps/events/checkin.tsx",
+    "src/apps/events/manage/guests.tsx"
+   ]
+  },
+  "1els38dmgxd": {
+   "s": "Checked in",
+   "ctx": "Small badge: the host checked me in",
+   "f": [
+    "src/apps/events/public.tsx"
+   ]
+  },
+  "2ewuwga41ll": {
+   "s": "Starts",
    "ctx": "Form: start time",
    "f": [
     "src/apps/events/form.tsx"
    ]
   },
-  "1rkgwilx4gf": {
-   "s": "结束",
+  "0uco0wf8t2m": {
+   "s": "Start date",
+   "f": [
+    "src/apps/events/form.tsx"
+   ]
+  },
+  "2bv49ijfxov": {
+   "s": "Start time",
+   "f": [
+    "src/apps/events/form.tsx"
+   ]
+  },
+  "1x74x739vox": {
+   "s": "Ends",
    "ctx": "Form: end time",
    "f": [
     "src/apps/events/form.tsx"
    ]
   },
-  "099driksyye": {
-   "s": "最近使用",
+  "1fmi1wi2mad": {
+   "s": "End date",
+   "f": [
+    "src/apps/events/form.tsx"
+   ]
+  },
+  "1nb2e229qou": {
+   "s": "End time",
+   "f": [
+    "src/apps/events/form.tsx"
+   ]
+  },
+  "1wwvaz2fvcz": {
+   "s": "Time zone",
+   "f": [
+    "src/apps/events/form.tsx"
+   ]
+  },
+  "10j0p1s05b0": {
+   "s": "Search for a city, time zone or GMT+7",
+   "f": [
+    "src/apps/events/form.tsx"
+   ]
+  },
+  "24uuntqf5qm": {
+   "s": "Decrease",
+   "f": [
+    "src/apps/events/options.tsx"
+   ]
+  },
+  "1fnujxpvz3g": {
+   "s": "Increase",
+   "f": [
+    "src/apps/events/options.tsx"
+   ]
+  },
+  "0kn8i887dpn": {
+   "s": "Online link",
+   "f": [
+    "src/apps/events/form.tsx"
+   ]
+  },
+  "1kksmz5yacy": {
+   "s": "Recent",
    "ctx": "Place popover group: places used by events I created or hosted",
    "f": [
     "src/apps/events/form.tsx"
    ]
   },
-  "2enijb40za3": {
-   "s": "随机",
+  "06x5t52maq1": {
+   "s": "Common Places in This City",
+   "f": [
+    "src/apps/events/form.tsx"
+   ]
+  },
+  "0evxagy7yqs": {
+   "s": "Location",
+   "f": [
+    "src/apps/events/form.tsx",
+    "src/apps/events/index.js"
+   ]
+  },
+  "051ax6u03k5": {
+   "s": "Place or online link",
+   "f": [
+    "src/apps/events/form.tsx"
+   ]
+  },
+  "1tqehb6nt43": {
+   "s": "Agenda",
+   "f": [
+    "src/apps/events/index.js",
+    "src/apps/events/parts.tsx"
+   ]
+  },
+  "0jim935497j": {
+   "s": "{n, plural, one {# item} other {# items}}",
+   "prev": [
+    "1pq3k43kvm1"
+   ],
+   "f": [
+    "src/apps/events/index.js",
+    "src/apps/events/parts.tsx"
+   ]
+  },
+  "1wqvuhq0t8n": {
+   "s": "Add Item",
+   "f": [
+    "src/apps/events/parts.tsx"
+   ]
+  },
+  "1ellrod4539": {
+   "s": "Time",
+   "f": [
+    "src/apps/events/index.js",
+    "src/apps/events/parts.tsx"
+   ]
+  },
+  "2810bm8irlo": {
+   "s": "Delete This Item",
+   "f": [
+    "src/apps/events/parts.tsx"
+   ]
+  },
+  "0ygq5si8ner": {
+   "s": "Remove {name}",
+   "f": [
+    "src/apps/events/hosts.tsx"
+   ]
+  },
+  "1yxy91x728d": {
+   "s": "Upload Image",
+   "f": [
+    "src/apps/events/edit.tsx",
+    "src/apps/events/new.tsx"
+   ]
+  },
+  "18tz3aify75": {
+   "s": "Remove Cover",
+   "f": [
+    "src/apps/events/index.js"
+   ]
+  },
+  "0yfkyqzkmpx": {
+   "s": "Shuffle",
    "ctx": "Button: randomly change the poster's colors and pattern",
    "f": [
     "src/apps/events/index.js",
     "src/apps/events/new.tsx"
    ]
   },
-  "0p0qo7jic2q": {
-   "s": "管理",
+  "0s878fp9ias": {
+   "s": "Color",
+   "f": [
+    "src/apps/events/index.js"
+   ]
+  },
+  "0jij6y8rh1q": {
+   "s": "Pattern",
+   "f": [
+    "src/apps/events/index.js"
+   ]
+  },
+  "0vh88ypv7zp": {
+   "s": "Copied",
+   "f": [
+    "src/apps/events/drawer.tsx",
+    "src/apps/events/index.js"
+   ]
+  },
+  "123xidhiow8": {
+   "s": "Couldn’t copy.",
+   "f": [
+    "src/apps/events/drawer.tsx",
+    "src/apps/events/index.js"
+   ]
+  },
+  "1iacfnwr0k4": {
+   "s": "Event Details",
+   "ctx": "Accessible name of the right-hand drawer on the home page: an opened event",
+   "f": [
+    "src/apps/events/drawer.tsx"
+   ]
+  },
+  "16kxio3yih3": {
+   "s": "Copy Link",
+   "f": [
+    "src/apps/events/drawer.tsx",
+    "src/apps/events/index.js"
+   ]
+  },
+  "1l4q3d36wr7": {
+   "s": "Event Page",
+   "ctx": "Button: from the home drawer, go to this event's full page",
+   "f": [
+    "src/apps/events/drawer.tsx"
+   ]
+  },
+  "1251ixev40a": {
+   "s": "Previous Event",
+   "ctx": "Button: in the drawer, switch to the previous event in the list",
+   "f": [
+    "src/apps/events/drawer.tsx"
+   ]
+  },
+  "0i8x7ak0egk": {
+   "s": "Next Event",
+   "ctx": "Button: in the drawer, switch to the next event in the list",
+   "f": [
+    "src/apps/events/drawer.tsx"
+   ]
+  },
+  "03tfvz10ly9": {
+   "s": "Manage",
    "ctx": "Link: go to this event's management page",
    "f": [
     "src/apps/events/drawer.tsx",
@@ -6790,286 +6173,1463 @@
     "src/apps/events/public.tsx"
    ]
   },
-  "29gvlpa9d3a": {
-   "s": "你的活动",
+  "0a0cgtaxzqg": {
+   "s": "Check-In",
+   "ctx": "Link: go to this event's check-in page (host scans tickets)",
+   "f": [
+    "src/apps/events/drawer.tsx",
+    "src/apps/events/home.tsx",
+    "src/apps/events/public.tsx"
+   ]
+  },
+  "0rrusbj3fvp": {
+   "s": "Saved",
+   "f": [
+    "src/apps/events/edit.tsx"
+   ]
+  },
+  "1n7ss1rekaz": {
+   "s": "Change Style",
+   "f": [
+    "src/apps/events/edit.tsx",
+    "src/apps/events/index.js",
+    "src/apps/events/new.tsx"
+   ]
+  },
+  "1x5gmrq44lu": {
+   "s": "Save",
+   "ctx": "Button: save the edited event information",
+   "f": [
+    "src/apps/events/edit.tsx"
+   ]
+  },
+  "1hhwzqxkuc6": {
+   "s": "The start time can’t be in the past.",
+   "f": [
+    "src/apps/events/form.tsx"
+   ]
+  },
+  "1zubge4w391": {
+   "s": "The end time can’t be in the past.",
+   "f": [
+    "src/apps/events/form.tsx"
+   ]
+  },
+  "1km06xq9k79": {
+   "s": "Enter a start time.",
+   "prev": [
+    "1zh91zhndcv"
+   ],
+   "f": [
+    "src/apps/events/form.tsx"
+   ]
+  },
+  "1vbbllmtaod": {
+   "s": "Enter a location first.",
+   "f": [
+    "src/apps/events/form.tsx"
+   ]
+  },
+  "099pqxk0wbf": {
+   "s": "Event name",
+   "f": [
+    "src/apps/events/form.tsx"
+   ]
+  },
+  "0j8ugwohyzy": {
+   "s": "Add Location",
+   "f": [
+    "src/apps/events/form.tsx"
+   ]
+  },
+  "0pny0cm32je": {
+   "s": "Add Description",
+   "f": [
+    "src/apps/events/form.tsx"
+   ]
+  },
+  "011np5ld27l": {
+   "s": "Done",
+   "f": [
+    "src/apps/events/form.tsx",
+    "src/apps/events/hosts.tsx",
+    "src/apps/events/index.js"
+   ]
+  },
+  "1qj3444gef9": {
+   "s": "Tags",
+   "f": [
+    "src/apps/events/form.tsx"
+   ]
+  },
+  "247pt7mun2q": {
+   "s": "Remove tag {tag}",
+   "f": [
+    "src/apps/events/form.tsx"
+   ]
+  },
+  "0fiiqp1hpia": {
+   "s": "Add Tag",
+   "f": [
+    "src/apps/events/form.tsx"
+   ]
+  },
+  "29wuszv2c20": {
+   "s": "Approved",
+   "f": [
+    "src/apps/events/home.tsx"
+   ]
+  },
+  "0ftsq1fnmhk": {
+   "s": "Mine",
    "ctx": "Label: events you host and events you signed up for",
    "f": [
     "src/apps/events/home.tsx"
    ]
   },
-  "08y4sm1dom6": {
-   "s": "报名的",
+  "23bik9ranic": {
+   "s": "Canceled",
+   "f": [
+    "src/apps/events/home.tsx",
+    "src/apps/events/manage/more.tsx",
+    "src/apps/events/manage/ui.tsx",
+    "src/apps/events/parts.tsx"
+   ]
+  },
+  "0vv7t3btwn8": {
+   "s": "Ended",
+   "f": [
+    "src/apps/events/home.tsx",
+    "src/apps/events/manage/ui.tsx",
+    "src/apps/events/parts.tsx"
+   ]
+  },
+  "00jx9xm0veo": {
+   "s": "{m, plural, one {# person is} other {# people are}} waiting for your approval in “{title}”",
+   "f": [
+    "src/apps/events/home.tsx"
+   ]
+  },
+  "00xeb3sw3z0": {
+   "s": "{m, plural, one {# person is} other {# people are}} waiting for your approval in {n} events",
+   "f": [
+    "src/apps/events/home.tsx"
+   ]
+  },
+  "1na4ch2avlf": {
+   "s": "Upcoming",
+   "f": [
+    "src/apps/events/home.tsx"
+   ]
+  },
+  "1utvtnbve2c": {
+   "s": "Past",
+   "ctx": "Toggle: events that have ended",
+   "f": [
+    "src/apps/events/home.tsx"
+   ]
+  },
+  "07fv0jwt0pj": {
+   "s": "Search events",
+   "f": [
+    "src/apps/events/home.tsx"
+   ]
+  },
+  "1o6en6pxwx2": {
+   "s": "Signed Up",
    "ctx": "Filter: events you signed up for",
    "f": [
     "src/apps/events/home.tsx"
    ]
   },
-  "0bigu96ytnr": {
-   "s": "按状态筛选",
-   "ctx": "Guest list: row of filters",
+  "217kcblealy": {
+   "s": "Filter Events",
    "f": [
-    "src/apps/events/manage/guests.tsx"
+    "src/apps/events/home.tsx"
    ]
   },
-  "0q8danr33wv": {
-   "s": "审核结果",
+  "17qmn6mc51f": {
+   "s": "Filter by status",
+   "f": [
+    "src/apps/events/home.tsx"
+   ]
+  },
+  "092ztg7tx6e": {
+   "s": "No matching events",
+   "f": [
+    "src/apps/events/home.tsx"
+   ]
+  },
+  "2dlaa68dcx9": {
+   "s": "No past events",
+   "f": [
+    "src/apps/events/home.tsx"
+   ]
+  },
+  "1lom9kro8ig": {
+   "s": "No upcoming events",
+   "f": [
+    "src/apps/events/home.tsx"
+   ]
+  },
+  "0egkb4e3ykj": {
+   "s": "Not approved: {why}",
+   "f": [
+    "src/apps/events/home.tsx"
+   ]
+  },
+  "1juojdamu4h": {
+   "s": "Review Results",
    "ctx": "Home top bar: the city has reviewed an event you host and you have not seen the result",
    "f": [
     "src/apps/events/home.tsx"
    ]
   },
-  "1wtdxx2huid": {
-   "s": "这周",
+  "1vd9ynekbty": {
+   "s": "Removed: {why}",
+   "f": [
+    "src/apps/events/home.tsx"
+   ]
+  },
+  "0twp9xdctws": {
+   "s": "Declined: {why}",
+   "f": [
+    "src/apps/events/home.tsx"
+   ]
+  },
+  "2g3t8xud3ef": {
+   "s": "Today",
+   "f": [
+    "src/apps/events/home.tsx"
+   ]
+  },
+  "27lh06p3nh6": {
+   "s": "This Week",
    "ctx": "Calendar group: events from today within this week",
    "f": [
     "src/apps/events/home.tsx"
    ]
   },
-  "0fuul18loaf": {
-   "s": "列表",
+  "13ohnvzh4za": {
+   "s": "List",
    "ctx": "Toggle: one card per event in the calendar, with a cover",
    "f": [
     "src/apps/events/home.tsx"
    ]
   },
-  "1u23n2dlofj": {
-   "s": "紧凑",
+  "1siyarboq2s": {
+   "s": "Compact",
    "ctx": "Toggle: one row per event in the calendar, no cover",
    "f": [
     "src/apps/events/home.tsx"
    ]
   },
-  "202baf4nsyp": {
-   "s": "需审批",
+  "0jttcs571go": {
+   "s": "Times shown in {zone}",
+   "f": [
+    "src/apps/events/home.tsx"
+   ]
+  },
+  "26l7b2210q6": {
+   "s": "Filter by tag",
+   "f": [
+    "src/apps/events/home.tsx"
+   ]
+  },
+  "02y5mx2uh0x": {
+   "s": "More",
+   "ctx": "Button: show the remaining tabs",
+   "f": [
+    "src/apps/events/home.tsx"
+   ]
+  },
+  "2aa8zxynf3u": {
+   "s": "Approval needed",
    "ctx": "Calendar card: signing up needs the host's approval",
    "f": [
     "src/apps/events/home.tsx"
    ]
   },
-  "2b80riadpm8": {
-   "s": "直接报名",
+  "2eaceqxljz0": {
+   "s": "Open sign-up",
    "ctx": "Calendar card: signing up counts right away, no approval needed",
    "f": [
     "src/apps/events/home.tsx"
    ]
   },
-  "0urr94kjcu1": {
-   "s": "新",
+  "0r50coc5mbq": {
+   "s": "{n} planned",
+   "f": [
+    "src/apps/events/home.tsx",
+    "src/apps/events/manage/overview.tsx"
+   ]
+  },
+  "20l2u7bu3ia": {
+   "s": "New",
    "ctx": "Small badge: the city reviewed this event and you have not seen the result",
    "f": [
     "src/apps/events/home.tsx"
    ]
   },
-  "0enm8kv7gxu": {
-   "s": "复制活动",
-   "ctx": "Button: create a new event based on this one",
+  "23iwuvda9o6": {
+   "s": "Happening now",
    "f": [
-    "src/apps/events/manage/overview.tsx"
+    "src/apps/events/home.tsx",
+    "src/apps/events/parts.tsx"
    ]
   },
-  "06m6mnc0wwv": {
-   "s": "门票",
+  "1u69t1yeq7m": {
+   "s": "Copy Event",
+   "f": [
+    "src/apps/events/home.tsx",
+    "src/apps/events/manage/more.tsx"
+   ]
+  },
+  "0xgbx50ec9t": {
+   "s": "Ticket",
    "ctx": "Link: view your own ticket (QR code) for this event",
    "f": [
     "src/apps/events/home.tsx",
     "src/apps/events/public.tsx"
    ]
   },
-  "1xq74i7vdbg": {
-   "s": "门票",
-   "ctx": "Title: the ticket the person shows to the host to scan",
+  "114nyme08yg": {
+   "s": "Reason for removal: {why}",
    "f": [
-    "src/apps/events/ticket.tsx"
+    "src/apps/events/home.tsx"
    ]
   },
-  "1awm6msbtsx": {
-   "s": "紫",
+  "1tte2r4yqp6": {
+   "s": "Reason for declining: {why}",
+   "f": [
+    "src/apps/events/home.tsx"
+   ]
+  },
+  "0jo8ohio6e4": {
+   "s": "Tomorrow",
+   "f": [
+    "src/apps/events/home.tsx"
+   ]
+  },
+  "1getx7qmt59": {
+   "s": "Remove",
+   "ctx": "Button: stop this person from hosting this event",
+   "f": [
+    "src/apps/events/hosts.tsx"
+   ]
+  },
+  "1pudf5r5n70": {
+   "s": "Search by name or account",
+   "f": [
+    "src/apps/events/hosts.tsx",
+    "src/apps/events/index.js"
+   ]
+  },
+  "1wfgi8ggtea": {
+   "s": "Add {name}",
+   "f": [
+    "src/apps/events/hosts.tsx"
+   ]
+  },
+  "17algbt77sa": {
+   "s": "Add",
+   "ctx": "Button: add this person as a host of this event",
+   "f": [
+    "src/apps/events/hosts.tsx"
+   ]
+  },
+  "0yhw4l1o6rm": {
+   "s": "No results",
+   "f": [
+    "src/apps/events/hosts.tsx",
+    "src/apps/events/index.js"
+   ]
+  },
+  "16xo30hdzeq": {
+   "s": "No one to choose",
+   "f": [
+    "src/apps/events/hosts.tsx",
+    "src/apps/events/index.js"
+   ]
+  },
+  "220hmu20bff": {
+   "s": "Keep typing a name to find more.",
+   "f": [
+    "src/apps/events/hosts.tsx",
+    "src/apps/events/index.js"
+   ]
+  },
+  "1v31k7x0pf8": {
+   "s": "Wine",
+   "f": [
+    "src/apps/events/index.js"
+   ]
+  },
+  "26y1pidw462": {
+   "s": "Brick",
+   "f": [
+    "src/apps/events/index.js"
+   ]
+  },
+  "1lq2vmq0vlw": {
+   "s": "Amber",
+   "f": [
+    "src/apps/events/index.js"
+   ]
+  },
+  "0t43bb7pgo0": {
+   "s": "Olive",
+   "f": [
+    "src/apps/events/index.js"
+   ]
+  },
+  "0qim74v97as": {
+   "s": "Pine",
+   "f": [
+    "src/apps/events/index.js"
+   ]
+  },
+  "0di70g02hfv": {
+   "s": "Teal",
+   "f": [
+    "src/apps/events/index.js"
+   ]
+  },
+  "1lpk5z5vxw2": {
+   "s": "Ocean",
+   "f": [
+    "src/apps/events/index.js"
+   ]
+  },
+  "0svrl7fvdyv": {
+   "s": "Plum",
    "ctx": "Poster color name",
    "f": [
     "src/apps/events/index.js"
    ]
   },
-  "294bkx2hyk4": {
-   "s": "不通过",
+  "1gaf770hu25": {
+   "s": "Rings",
+   "f": [
+    "src/apps/events/index.js"
+   ]
+  },
+  "22r0xmsah5q": {
+   "s": "Stripes",
+   "f": [
+    "src/apps/events/index.js"
+   ]
+  },
+  "0863iiw4x52": {
+   "s": "Dots",
+   "f": [
+    "src/apps/events/index.js"
+   ]
+  },
+  "0d65vkv5nkq": {
+   "s": "Grid",
+   "f": [
+    "src/apps/events/index.js"
+   ]
+  },
+  "115d9gq6iyd": {
+   "s": "Waves",
+   "f": [
+    "src/apps/events/index.js"
+   ]
+  },
+  "1108m5cuzbr": {
+   "s": "Colonnade",
+   "f": [
+    "src/apps/events/index.js"
+   ]
+  },
+  "1kb2axr4c0h": {
+   "s": "Scan Code",
+   "f": [
+    "src/apps/events/index.js",
+    "src/apps/events/manage/csv.ts",
+    "src/apps/events/view.jsx"
+   ]
+  },
+  "18kaq7ee44a": {
+   "s": "Manual",
+   "ctx": "List: the host checked this person in manually",
+   "f": [
+    "src/apps/events/manage/csv.ts"
+   ]
+  },
+  "07gqysfvinh": {
+   "s": "Name",
+   "f": [
+    "src/apps/events/manage/csv.ts"
+   ]
+  },
+  "1nr5ir0aly1": {
+   "s": "Identity ID",
+   "f": [
+    "src/apps/events/manage/csv.ts"
+   ]
+  },
+  "0q8pa0ec8c8": {
+   "s": "Signed up at",
+   "f": [
+    "src/apps/events/manage/csv.ts"
+   ]
+  },
+  "0diarpew306": {
+   "s": "Approved at",
+   "f": [
+    "src/apps/events/manage/csv.ts"
+   ]
+  },
+  "0a2lxq5qg7l": {
+   "s": "Checked in at",
+   "f": [
+    "src/apps/events/manage/csv.ts"
+   ]
+  },
+  "2cv4kgz8h9i": {
+   "s": "{title} guest list",
+   "f": [
+    "src/apps/events/manage/guests.tsx"
+   ]
+  },
+  "1ahfmp87kyu": {
+   "s": "Declined",
+   "ctx": "List: the host declined this person's sign-up",
+   "f": [
+    "src/apps/events/manage/guests.tsx",
+    "src/apps/events/parts.tsx"
+   ]
+  },
+  "1ykd6q1rlk8": {
+   "s": "Approved",
+   "ctx": "Guest list filter: people whose sign-up was approved",
+   "f": [
+    "src/apps/events/manage/guests.tsx"
+   ]
+  },
+  "0twb5hbrduf": {
+   "s": "Checked in",
+   "f": [
+    "src/apps/events/manage/guests.tsx",
+    "src/apps/events/parts.tsx"
+   ]
+  },
+  "21hutoodr39": {
+   "s": "Approve",
+   "ctx": "Button: approve this sign-up",
+   "f": [
+    "src/apps/events/manage/guests.tsx"
+   ]
+  },
+  "0eqscw50p9k": {
+   "s": "Decline",
    "ctx": "Button: decline this sign-up",
    "f": [
     "src/apps/events/manage/guests.tsx"
    ]
   },
-  "1hrzi7bfbw1": {
-   "s": "不通过",
-   "ctx": "Guest details: when the host declined the sign-up",
+  "1orthfbtlhy": {
+   "s": "Signed up",
+   "ctx": "Guest details: when they signed up",
    "f": [
     "src/apps/events/manage/guests.tsx"
    ]
   },
-  "25f1u5csrxt": {
-   "s": "再次报名",
+  "0lkw0emims0": {
+   "s": "Signed up again",
    "ctx": "Guest details: signed up again after canceling or being declined",
    "f": [
     "src/apps/events/manage/guests.tsx"
    ]
   },
-  "27br4i1kqy2": {
-   "s": "再次报名",
-   "ctx": "Button: sign-up wasn't approved; sign up again (goes back to pending approval)",
-   "f": [
-    "src/apps/events/public.tsx"
-   ]
-  },
-  "11bm6orhmei": {
-   "s": "取消报名",
+  "1nufenwektu": {
+   "s": "Canceled sign-up",
    "ctx": "Guest details: the guest canceled their own sign-up",
    "f": [
     "src/apps/events/manage/guests.tsx"
    ]
   },
-  "01yfe61ds0k": {
-   "s": "加入名单",
+  "1h7swtogb3s": {
+   "s": "Added to the list",
    "ctx": "Guest details: the host added this person directly to the list",
    "f": [
     "src/apps/events/manage/guests.tsx"
    ]
   },
-  "1ubfofb1izi": {
-   "s": "移出名单",
+  "1md90hdnj25": {
+   "s": "Removed from the list",
    "ctx": "Guest details: the host removed a directly added person from the list",
    "f": [
     "src/apps/events/manage/guests.tsx"
    ]
   },
-  "189wuevzn8y": {
-   "s": "自己报名",
+  "1wwlbciui5d": {
+   "s": "Approved",
+   "ctx": "Guest details: when the host approved the sign-up",
+   "f": [
+    "src/apps/events/manage/guests.tsx"
+   ]
+  },
+  "2de3lq3wazr": {
+   "s": "Declined",
+   "ctx": "Guest details: when the host declined the sign-up",
+   "f": [
+    "src/apps/events/manage/guests.tsx"
+   ]
+  },
+  "1mabac8tfpm": {
+   "s": "Checked in",
+   "ctx": "Guest details: when they checked in",
+   "f": [
+    "src/apps/events/manage/guests.tsx"
+   ]
+  },
+  "0ggcbuo3tp5": {
+   "s": "Check-in undone",
+   "ctx": "Guest details: the host undid this person's check-in",
+   "f": [
+    "src/apps/events/manage/guests.tsx"
+   ]
+  },
+  "00jwjxj3kqx": {
+   "s": "Self sign-up",
    "ctx": "Guest list tag: the person signed up themselves",
    "f": [
     "src/apps/events/manage/guests.tsx"
    ]
   },
-  "1ebx7ov6kfs": {
-   "s": "现场加入",
+  "21savf4o1ji": {
+   "s": "Walk-in",
    "ctx": "Guest list tag: didn't sign up; joined and checked in on the check-in page",
    "f": [
     "src/apps/events/manage/guests.tsx"
    ]
   },
-  "26eiq98uuro": {
-   "s": "通过（{n}）",
+  "23utw8ane8h": {
+   "s": "Add Guest",
+   "f": [
+    "src/apps/events/manage/guests.tsx"
+   ]
+  },
+  "1lkri6lxzh8": {
+   "s": "Export CSV",
+   "f": [
+    "src/apps/events/manage/guests.tsx"
+   ]
+  },
+  "1ex4qlf8qfv": {
+   "s": "Filter by status",
+   "ctx": "Guest list: row of filters",
+   "f": [
+    "src/apps/events/manage/guests.tsx"
+   ]
+  },
+  "1idhw1zeo5v": {
+   "s": "Search by name or Identity ID",
+   "f": [
+    "src/apps/events/manage/guests.tsx"
+   ]
+  },
+  "0vfqieatadh": {
+   "s": "Times shown in the event’s time zone, {off}",
+   "f": [
+    "src/apps/events/manage/guests.tsx"
+   ]
+  },
+  "0wqx1suvqs1": {
+   "s": "No one matches",
+   "f": [
+    "src/apps/events/manage/guests.tsx"
+   ]
+  },
+  "0msqew5uoih": {
+   "s": "No sign-ups yet",
+   "f": [
+    "src/apps/events/manage/guests.tsx"
+   ]
+  },
+  "0bw0qe3o16g": {
+   "s": "Select This Page",
+   "f": [
+    "src/apps/events/manage/guests.tsx"
+   ]
+  },
+  "1em9betzqul": {
+   "s": "Name",
+   "ctx": "Guest list column header",
+   "f": [
+    "src/apps/events/manage/guests.tsx"
+   ]
+  },
+  "1tk0aj4wcjd": {
+   "s": "Time",
+   "ctx": "Guest list column header: check-in time for checked-in guests, sign-up time for the rest",
+   "f": [
+    "src/apps/events/manage/guests.tsx"
+   ]
+  },
+  "1o88b688h7a": {
+   "s": "{name}: {state}. Select to change the status.",
+   "prev": [
+    "14fy85t9bq7"
+   ],
+   "f": [
+    "src/apps/events/manage/guests.tsx"
+   ]
+  },
+  "058bkb4ky2n": {
+   "s": "Guest list pages",
+   "f": [
+    "src/apps/events/manage/guests.tsx"
+   ]
+  },
+  "0vjxiut1gq9": {
+   "s": "Previous",
+   "f": [
+    "src/apps/events/manage/guests.tsx"
+   ]
+  },
+  "0k9pdmpfrvy": {
+   "s": "Page {p} of {n}",
+   "f": [
+    "src/apps/events/manage/guests.tsx"
+   ]
+  },
+  "0o54cnfr1fb": {
+   "s": "Next",
+   "f": [
+    "src/apps/events/manage/guests.tsx"
+   ]
+  },
+  "1xmzn6b5vrt": {
+   "s": "{n} selected",
+   "f": [
+    "src/apps/events/manage/guests.tsx"
+   ]
+  },
+  "29ozrn1dtat": {
+   "s": "Clear Selection",
+   "f": [
+    "src/apps/events/manage/guests.tsx"
+   ]
+  },
+  "0fpsty7t726": {
+   "s": "{n, plural, one {The # person in this tab is selected} other {All # people in this tab are selected}}",
+   "f": [
+    "src/apps/events/manage/guests.tsx"
+   ]
+  },
+  "0rafiway9bn": {
+   "s": "{n, plural, one {Select the # person in this tab} other {Select all # people in this tab}}",
+   "f": [
+    "src/apps/events/manage/guests.tsx"
+   ]
+  },
+  "21we7pt430d": {
+   "s": "Approve ({n})",
    "ctx": "Bulk button: approve the selected people who are pending or declined",
    "f": [
     "src/apps/events/manage/guests.tsx"
    ]
   },
-  "2d0f5oeu0j9": {
-   "s": "不通过（{n}）",
+  "27ci8n7tfgd": {
+   "s": "Decline ({n})",
    "ctx": "Bulk button: decline the selected people who are pending and not checked in",
    "f": [
     "src/apps/events/manage/guests.tsx"
    ]
   },
-  "1g8ce4ryyuu": {
-   "s": "签到（{n}）",
+  "1dz1sv0rp74": {
+   "s": "Check In ({n})",
    "ctx": "Bulk button: manually check in the selected people who are not checked in",
    "f": [
     "src/apps/events/manage/guests.tsx"
    ]
   },
-  "1ot9lnvkmt0": {
-   "s": "原因（选填）",
+  "1gj5nwdmbxv": {
+   "s": "Undo Check-In ({n})",
+   "f": [
+    "src/apps/events/manage/guests.tsx"
+   ]
+  },
+  "15ebpvnicp3": {
+   "s": "{n, plural, one {# checked-in person needs} other {# checked-in people need}} their check-in undone first.",
+   "f": [
+    "src/apps/events/manage/guests.tsx"
+   ]
+  },
+  "09w5679m3li": {
+   "s": "Decline “{name}”?",
+   "f": [
+    "src/apps/events/manage/guests.tsx"
+   ]
+  },
+  "0vx1haztqwi": {
+   "s": "Decline {n} people?",
+   "f": [
+    "src/apps/events/manage/guests.tsx"
+   ]
+  },
+  "1lnewqt2t7h": {
+   "s": "Reason (optional)",
    "ctx": "Reason written to the person when declining their sign-up",
    "f": [
     "src/apps/events/manage/guests.tsx"
    ]
   },
-  "2g36u9fzaxe": {
-   "s": "对方会看到",
+  "1irm2eu97ne": {
+   "s": "They’ll see this.",
    "ctx": "The decline reason is shown to the person who signed up",
    "f": [
     "src/apps/events/manage/guests.tsx"
    ]
   },
-  "0iz06qpwjct": {
-   "s": "名单",
+  "05e659qg333": {
+   "s": "Overview",
+   "ctx": "Manage page tab: this event's key tasks and numbers",
+   "f": [
+    "src/apps/events/manage/index.tsx"
+   ]
+  },
+  "04ale50rwuc": {
+   "s": "Guests",
    "ctx": "Manage page tab: the people who signed up",
    "f": [
     "src/apps/events/manage/index.tsx",
     "src/apps/events/manage/overview.tsx"
    ]
   },
-  "109s14kqd05": {
-   "s": "刚签到",
+  "0on3rzmrx53": {
+   "s": "Public Page",
+   "f": [
+    "src/apps/events/manage/index.tsx"
+   ]
+  },
+  "0fie17q9zdb": {
+   "s": "Just Checked In",
    "ctx": "Manage page overview: the most recent check-ins",
    "f": [
     "src/apps/events/manage/overview.tsx"
    ]
   },
-  "0k0myb71yef": {
-   "s": "扫码签到",
+  "04tt04d95t0": {
+   "s": "Scanned {scan} · Manual {manual}",
+   "f": [
+    "src/apps/events/manage/overview.tsx"
+   ]
+  },
+  "2dy23qkqkof": {
+   "s": "Scan Tickets",
    "ctx": "Button: the host scans arriving guests' tickets on the check-in page",
    "f": [
     "src/apps/events/manage/overview.tsx"
    ]
   },
-  "0r9ke65xoai": {
-   "s": "暂无签到",
+  "19tvwvihqpl": {
+   "s": "No check-ins yet",
    "ctx": "Manage page overview: nobody has checked in yet on the day",
    "f": [
     "src/apps/events/manage/overview.tsx"
    ]
   },
-  "0ajqkk8bhbh": {
-   "s": "临时到场",
+  "16ebnfcmv73": {
+   "s": "Sign-Up",
+   "ctx": "Heading: sign-up section, shown while nobody has signed up",
+   "f": [
+    "src/apps/events/index.js",
+    "src/apps/events/manage/index.tsx",
+    "src/apps/events/manage/overview.tsx",
+    "src/apps/events/public.tsx"
+   ]
+  },
+  "0oxjc3z8wan": {
+   "s": "{n} signed up",
+   "prev": [
+    "0huikedgoan"
+   ],
+   "f": [
+    "src/apps/events/manage/overview.tsx"
+   ]
+  },
+  "162l6mydb2w": {
+   "s": "Signed up",
+   "f": [
+    "src/apps/events/index.js",
+    "src/apps/events/manage/overview.tsx",
+    "src/apps/events/parts.tsx",
+    "src/apps/events/public.tsx"
+   ]
+  },
+  "0je3vlcz867": {
+   "s": "Checked in",
+   "ctx": "check-in count stat",
+   "f": [
+    "src/apps/events/manage/overview.tsx"
+   ]
+  },
+  "27kjmbo6hng": {
+   "s": "Check-in rate",
+   "f": [
+    "src/apps/events/manage/overview.tsx"
+   ]
+  },
+  "1z1cv5o0y93": {
+   "s": "Walk-ins",
    "ctx": "Post-event number: people who checked in without signing up",
    "f": [
     "src/apps/events/manage/overview.tsx"
    ]
   },
-  "1x0lczd71af": {
-   "s": "提交审核",
+  "1gg98yitfh0": {
+   "s": "Export Guest List",
+   "f": [
+    "src/apps/events/manage/overview.tsx"
+   ]
+  },
+  "0atuvrh0947": {
+   "s": "Reason for declining",
+   "prev": [
+    "1fbkxpqscmf"
+   ],
+   "f": [
+    "src/apps/events/manage/overview.tsx"
+   ]
+  },
+  "09esr08o2ts": {
+   "s": "Copy Event",
+   "ctx": "Button: create a new event based on this one",
+   "f": [
+    "src/apps/events/manage/overview.tsx"
+   ]
+  },
+  "1ntmhf36kco": {
+   "s": "Share",
+   "f": [
+    "src/apps/events/index.js",
+    "src/apps/events/manage/overview.tsx"
+   ]
+  },
+  "1tgaffp5gne": {
+   "s": "Recorders",
+   "f": [
+    "src/apps/events/edit.tsx",
+    "src/apps/events/index.js"
+   ]
+  },
+  "1pus4nget8e": {
+   "s": "Recorders: {n}",
+   "prev": [
+    "0x2r08v7285"
+   ],
+   "f": [
+    "src/apps/events/edit.tsx",
+    "src/apps/events/index.js"
+   ]
+  },
+  "26vcbe4588w": {
+   "s": "This event has ended and can’t be restored.",
+   "f": [
+    "src/apps/events/manage/more.tsx"
+   ]
+  },
+  "11axakad000": {
+   "s": "You can restore it before it ends.",
+   "f": [
+    "src/apps/events/manage/more.tsx"
+   ]
+  },
+  "0zkxzgnei0e": {
+   "s": "Restore Event",
+   "f": [
+    "src/apps/events/manage/more.tsx"
+   ]
+  },
+  "21ety3yqhji": {
+   "s": "Back",
+   "f": [
+    "src/apps/events/manage/more.tsx"
+   ]
+  },
+  "1dxytha7ajo": {
+   "s": "End “{title}”?",
+   "f": [
+    "src/apps/events/index.js"
+   ]
+  },
+  "24xrumyqfsi": {
+   "s": "Delete Event",
+   "f": [
+    "src/apps/events/manage/more.tsx"
+   ]
+  },
+  "1u73h69gohp": {
+   "s": "This can’t be undone.",
+   "f": [
+    "src/apps/events/manage/more.tsx"
+   ]
+  },
+  "1ch59v7uhyv": {
+   "s": "Delete",
+   "ctx": "Button: delete this event; can't be undone",
+   "f": [
+    "src/apps/events/manage/more.tsx"
+   ]
+  },
+  "1muz86fxays": {
+   "s": "Delete “{title}”?",
+   "f": [
+    "src/apps/events/manage/more.tsx"
+   ]
+  },
+  "1ttiohy67lc": {
+   "s": "Submit for Review",
    "ctx": "Button: submit this event to the city for review; it joins the city calendar once approved",
    "f": [
     "src/apps/events/new.tsx"
    ]
   },
-  "2cst3k38giz": {
-   "s": "不限",
+  "0xc3fqzc26t": {
+   "s": "Publish",
+   "f": [
+    "src/apps/events/index.js",
+    "src/apps/events/new.tsx"
+   ]
+  },
+  "1718spayy0p": {
+   "s": "City",
+   "f": [
+    "src/apps/events/form.tsx"
+   ]
+  },
+  "1bmer56l1gp": {
+   "s": "Require approval",
+   "f": [
+    "src/apps/events/options.tsx"
+   ]
+  },
+  "2bn4jlpsunf": {
+   "s": "Planned size",
+   "f": [
+    "src/apps/events/options.tsx"
+   ]
+  },
+  "19npyu22iqf": {
+   "s": "No limit",
    "ctx": "Planned capacity: no number set",
    "f": [
     "src/apps/events/options.tsx"
    ]
   },
-  "12btaktvy3p": {
-   "s": "等待审批",
+  "1gzb3vebomx": {
+   "s": "New Event",
+   "f": [
+    "src/apps/events/index.js",
+    "src/apps/events/view.jsx"
+   ]
+  },
+  "0qq7qh7expj": {
+   "s": "Back to Curation",
+   "f": [
+    "src/apps/events/view.jsx"
+   ]
+  },
+  "009jhsdq08w": {
+   "s": "Back to Events",
+   "f": [
+    "src/apps/events/parts.tsx",
+    "src/apps/events/view.jsx"
+   ]
+  },
+  "02ya9mwuy6n": {
+   "s": "Home",
+   "f": [
+    "src/apps/events/view.jsx"
+   ]
+  },
+  "2cm4el4t8ot": {
+   "s": "Invite",
+   "f": [
+    "src/apps/events/index.js",
+    "src/apps/events/manage/overview.tsx",
+    "src/apps/events/view.jsx"
+   ]
+  },
+  "1l98qfc8ue5": {
+   "s": "Pending review",
+   "ctx": "Event status: submitted to the city, not yet approved",
+   "prev": [
+    "2c47st13rpf"
+   ],
+   "f": [
+    "src/apps/events/parts.tsx"
+   ]
+  },
+  "1lmnvg5fzpq": {
+   "s": "Declined",
+   "ctx": "Event status: reviewed by the city and kept off the city calendar",
+   "f": [
+    "src/apps/events/parts.tsx"
+   ]
+  },
+  "1rp2sif5joi": {
+   "s": "Removed",
+   "ctx": "Event status: was on the city calendar, then removed by the city",
+   "f": [
+    "src/apps/events/parts.tsx"
+   ]
+  },
+  "1pok1fq2446": {
+   "s": "Published",
+   "ctx": "Event status: on the calendar or needs no review; visible to everyone",
+   "f": [
+    "src/apps/events/home.tsx",
+    "src/apps/events/manage/ui.tsx"
+   ]
+  },
+  "0dx4xv708t0": {
+   "s": "Starts {time}",
+   "f": [
+    "src/apps/events/parts.tsx"
+   ]
+  },
+  "1igro9f8viu": {
+   "s": "Your time: {time}",
+   "prev": [
+    "10pp8ff7mz6",
+    "0lm7la7o96z"
+   ],
+   "f": [
+    "src/apps/events/parts.tsx"
+   ]
+  },
+  "2c6jkzjhwgw": {
+   "s": "Your time: {date} {time}",
+   "prev": [
+    "250iumvgszo",
+    "0ruxvvm70je"
+   ],
+   "f": [
+    "src/apps/events/parts.tsx"
+   ]
+  },
+  "0touibyxqw7": {
+   "s": "Location not decided yet",
+   "f": [
+    "src/apps/events/parts.tsx"
+   ]
+  },
+  "1ung4icwrvj": {
+   "s": "Map",
+   "f": [
+    "src/apps/events/parts.tsx"
+   ]
+  },
+  "12uae2a9t64": {
+   "s": "Speaker",
+   "f": [
+    "src/apps/events/index.js",
+    "src/apps/events/parts.tsx",
+    "src/apps/events/public.tsx"
+   ]
+  },
+  "1z8avah44y9": {
+   "s": "Now",
+   "f": [
+    "src/apps/events/parts.tsx"
+   ]
+  },
+  "01luf7cvp8c": {
+   "s": "Looking for the event…",
+   "f": [
+    "src/apps/events/parts.tsx"
+   ]
+  },
+  "1nnwb34a1vr": {
+   "s": "{n} signed up · {m} planned",
+   "f": [
+    "src/apps/events/public.tsx"
+   ]
+  },
+  "2dygyq50u9a": {
+   "s": "{n} signed up",
+   "ctx": "public sign-up count",
+   "f": [
+    "src/apps/events/public.tsx"
+   ]
+  },
+  "1dxgtmbudtv": {
+   "s": "Attendance",
+   "f": [
+    "src/apps/events/public.tsx"
+   ]
+  },
+  "1i2no6bt65q": {
+   "s": "Cancel Sign-Up",
+   "f": [
+    "src/apps/events/index.js",
+    "src/apps/events/public.tsx"
+   ]
+  },
+  "142vzx98qvy": {
+   "s": "Add to Calendar",
+   "prev": [
+    "17j41jtaml7"
+   ],
+   "f": [
+    "src/apps/events/public.tsx"
+   ]
+  },
+  "0ixy8yvw5x0": {
+   "s": "Awaiting approval",
    "ctx": "Tag: I applied to sign up and the host hasn't approved yet",
    "f": [
     "src/apps/events/public.tsx"
    ]
   },
-  "1dm8enk2u5i": {
-   "s": "申请报名",
+  "257annl6da0": {
+   "s": "Not approved",
+   "ctx": "Tag: the host didn't approve my sign-up",
+   "f": [
+    "src/apps/events/public.tsx"
+   ]
+  },
+  "0rts8ewne6c": {
+   "s": "Sign Up Again",
+   "ctx": "Button: sign-up wasn't approved; sign up again (goes back to pending approval)",
+   "f": [
+    "src/apps/events/public.tsx"
+   ]
+  },
+  "2b12m0sohex": {
+   "s": "Apply to Attend",
    "ctx": "Button: sign up for an event that needs host approval",
    "f": [
     "src/apps/events/public.tsx"
    ]
   },
-  "097sputthjb": {
-   "s": "使用",
+  "0gplde7gzoy": {
+   "s": "Sign Up",
+   "ctx": "Button: sign up for this event",
+   "f": [
+    "src/apps/events/index.js",
+    "src/apps/events/public.tsx"
+   ]
+  },
+  "2bso2qeuvvg": {
+   "s": "This event",
+   "f": [
+    "src/apps/events/index.js"
+   ]
+  },
+  "0xo4cns675p": {
+   "s": "Managed by this city",
+   "f": [
+    "src/apps/events/public.tsx"
+   ]
+  },
+  "0yxw80f2mzs": {
+   "s": "Residents: use Scan in the app. You don’t need to sign in again.",
+   "f": [
+    "src/apps/events/index.js"
+   ]
+  },
+  "018486hutwc": {
+   "s": "Not an event code",
+   "prev": [
+    "1mtxno95cuc"
+   ],
+   "f": [
+    "src/apps/events/index.js"
+   ]
+  },
+  "0knxual5uhc": {
+   "s": "OK",
+   "f": [
+    "src/apps/events/index.js"
+   ]
+  },
+  "2fjzd4gsnrf": {
+   "s": "Cover",
+   "f": [
+    "src/apps/events/index.js"
+   ]
+  },
+  "1zdu8v8youo": {
+   "s": "Choose Image",
+   "f": [
+    "src/apps/events/index.js"
+   ]
+  },
+  "0dlnwqfgt4x": {
+   "s": "Or choose one from Archive",
+   "f": [
+    "src/apps/events/index.js"
+   ]
+  },
+  "1nkaemx86em": {
+   "s": "Image",
+   "f": [
+    "src/apps/events/index.js"
+   ]
+  },
+  "1kh9imboxkx": {
+   "s": "When there’s a cover image, the poster shows it.",
+   "f": [
+    "src/apps/events/index.js"
+   ]
+  },
+  "23bgm0wxpii": {
+   "s": "More than one person has this name. Add them one by one below.",
+   "f": [
+    "src/apps/events/index.js"
+   ]
+  },
+  "1hmtzbd0np3": {
+   "s": "Add multiple: separate names with commas",
+   "f": [
+    "src/apps/events/index.js"
+   ]
+  },
+  "09bkdz44jdi": {
+   "s": "Add Multiple",
+   "f": [
+    "src/apps/events/index.js"
+   ]
+  },
+  "1r54hpt6rac": {
+   "s": "Add",
+   "f": [
+    "src/apps/events/index.js"
+   ]
+  },
+  "1nzr6v668xc": {
+   "s": "{n, plural, one {Added # person} other {Added # people}}",
+   "f": [
+    "src/apps/events/index.js"
+   ]
+  },
+  "149c92woxgw": {
+   "s": "{n, plural, one {# not added} other {# not added}}",
+   "f": [
+    "src/apps/events/index.js"
+   ]
+  },
+  "1dd5e4ry1v5": {
+   "s": "Remove",
+   "ctx": "Button: stop this person from being a recorder",
+   "f": [
+    "src/apps/events/index.js"
+   ]
+  },
+  "1c5k41prk39": {
+   "s": "Make Recorder",
+   "f": [
+    "src/apps/events/index.js"
+   ]
+  },
+  "1b31pscemwv": {
+   "s": "Sign Them Up",
+   "f": [
+    "src/apps/events/index.js"
+   ]
+  },
+  "0t8ibqo5hbz": {
+   "s": "The agenda was just updated. Try again.",
+   "f": [
+    "src/apps/events/index.js"
+   ]
+  },
+  "0uyeeu8tdxu": {
+   "s": "Enter a name",
+   "f": [
+    "src/apps/events/index.js"
+   ]
+  },
+  "1cwgrq2yedx": {
+   "s": "Use",
    "ctx": "Button: use the typed name as the speaker",
    "f": [
     "src/apps/events/index.js"
    ]
   },
-  "04u31r8hpe0": {
-   "s": "不填写",
+  "0nqw8pbacz2": {
+   "s": "No Speaker",
    "ctx": "Button: leave the speaker blank for this segment",
    "f": [
     "src/apps/events/index.js"
    ]
   },
-  "0w6ysoj0kj4": {
-   "s": "Status",
+  "1u8fb2niukv": {
+   "s": "Copy",
    "f": [
-    "src/apps/events/manage/csv.ts",
-    "src/apps/events/manage/guests.tsx"
+    "src/apps/events/index.js"
+   ]
+  },
+  "15he4eac0wk": {
+   "s": "Checked in",
+   "ctx": "Ticket page: the host has checked me in",
+   "f": [
+    "src/apps/events/ticket.tsx"
+   ]
+  },
+  "1kmm91vq56w": {
+   "s": "Your sign-up wasn’t approved, so there’s no ticket. You can sign up again on the event page.",
+   "f": [
+    "src/apps/events/ticket.tsx"
+   ]
+  },
+  "0fyu173cuf9": {
+   "s": "Not signed up yet. You get a ticket when you sign up.",
+   "f": [
+    "src/apps/events/ticket.tsx"
+   ]
+  },
+  "054af717t4k": {
+   "s": "Not approved",
+   "ctx": "Ticket page title: the host didn't approve my sign-up",
+   "f": [
+    "src/apps/events/ticket.tsx"
+   ]
+  },
+  "2et9tnx9q12": {
+   "s": "No ticket yet",
+   "f": [
+    "src/apps/events/ticket.tsx"
+   ]
+  },
+  "04dr5qikirk": {
+   "s": "Ticket",
+   "ctx": "Title: the ticket the person shows to the host to scan",
+   "f": [
+    "src/apps/events/ticket.tsx"
+   ]
+  },
+  "1qy6iz1rwei": {
+   "s": "Go to Check-In",
+   "f": [
+    "src/apps/events/ticket.tsx"
+   ]
+  },
+  "02yxjrr0cx0": {
+   "s": "Ticket QR code",
+   "f": [
+    "src/apps/events/ticket.tsx"
+   ]
+  },
+  "0y9fkz78w8h": {
+   "s": "New code in {n} s",
+   "f": [
+    "src/apps/events/ticket.tsx"
+   ]
+  },
+  "00qtw65avhn": {
+   "s": "Events",
+   "ctx": "manifest.name",
+   "f": [
+    "src/apps/events/manifest.js"
    ]
   }
  },
@@ -7169,12 +7729,6 @@
    "prev": [
     "00jwqsrj0km"
    ],
-   "f": [
-    "src/apps/garden/index.js"
-   ]
-  },
-  "23x9g86ggwt": {
-   "s": "二维码",
    "f": [
     "src/apps/garden/index.js"
    ]
@@ -8100,12 +8654,6 @@
     "src/apps/hall/view.jsx"
    ]
   },
-  "0kqipxo8a4w": {
-   "s": "状态",
-   "f": [
-    "src/apps/hall/view.jsx"
-   ]
-  },
   "00vzq7l8wd4": {
    "s": "记录",
    "f": [
@@ -8294,13 +8842,6 @@
     "src/apps/health/personal.tsx"
    ]
   },
-  "0l90xxuz7uo": {
-   "s": "手动",
-   "f": [
-    "src/apps/health/home.tsx",
-    "src/apps/health/share.tsx"
-   ]
-  },
   "1fqn6qvnijh": {
    "s": "收起",
    "f": [
@@ -8425,12 +8966,6 @@
   },
   "201p3fx77uj": {
    "s": "导出失败",
-   "f": [
-    "src/apps/health/more.tsx"
-   ]
-  },
-  "0pphej4py49": {
-   "s": "此码无效",
    "f": [
     "src/apps/health/more.tsx"
    ]
@@ -8584,12 +9119,6 @@
     "src/apps/health/names.ts"
    ]
   },
-  "1057kaxnhdk": {
-   "s": "正在保存…",
-   "f": [
-    "src/apps/health/ocr-import.tsx"
-   ]
-  },
   "1s4wn5motlg": {
    "s": "选择文件",
    "f": [
@@ -8624,12 +9153,6 @@
    "s": "确认",
    "f": [
     "src/apps/health/review.tsx"
-   ]
-  },
-  "1ov5yy17rng": {
-   "s": "正在开始…",
-   "f": [
-    "src/apps/health/seca-self.tsx"
    ]
   },
   "2bbelp3zdye": {
@@ -8686,12 +9209,6 @@
     "src/apps/health/share.tsx"
    ]
   },
-  "0sin5a6l9rt": {
-   "s": "时区",
-   "f": [
-    "src/apps/health/share.tsx"
-   ]
-  },
   "1m204gg6ra4": {
    "s": "来源",
    "f": [
@@ -8708,12 +9225,6 @@
    "s": "肿瘤标志物",
    "f": [
     "src/apps/health/share.tsx"
-   ]
-  },
-  "1eb6p02jf90": {
-   "s": "复制",
-   "f": [
-    "src/apps/health/whoop.tsx"
    ]
   },
   "0a3okt8gika": {
@@ -11977,12 +12488,6 @@
     "src/apps/health-desk/board.tsx"
    ]
   },
-  "0k7r0xyoq2x": {
-   "s": "扫码",
-   "f": [
-    "src/apps/health-desk/board.tsx"
-   ]
-  },
   "1t0tvy2n07v": {
    "s": "指定",
    "f": [
@@ -11995,22 +12500,6 @@
     "src/apps/health-desk/board.tsx"
    ]
   },
-  "18msgbbsu5c": {
-   "s": "正在读取…",
-   "f": [
-    "src/apps/health-desk/board.tsx",
-    "src/apps/health-desk/customer.tsx",
-    "src/apps/health-desk/staff.tsx",
-    "src/apps/health-desk/view.tsx"
-   ]
-  },
-  "27bpwcfbsyk": {
-   "s": "结束",
-   "f": [
-    "src/apps/health-desk/board.tsx",
-    "src/apps/health-desk/stop.tsx"
-   ]
-  },
   "2bbelp3zdye": {
    "s": "继续",
    "f": [
@@ -12019,12 +12508,6 @@
   },
   "0hqjtc1noio": {
    "s": "{name} · {day}",
-   "f": [
-    "src/apps/health-desk/customer.tsx"
-   ]
-  },
-  "19s500g8ter": {
-   "s": "开始",
    "f": [
     "src/apps/health-desk/customer.tsx"
    ]
@@ -12079,12 +12562,6 @@
    "f": [
     "src/apps/health-desk/text.ts",
     "src/apps/health-desk/view.tsx"
-   ]
-  },
-  "0pphej4py49": {
-   "s": "此码无效",
-   "f": [
-    "src/apps/health-desk/text.ts"
    ]
   },
   "23zzb4i6017": {
@@ -12910,12 +13387,6 @@
     "src/apps/identity/index.js"
    ]
   },
-  "1eb6p02jf90": {
-   "s": "复制",
-   "f": [
-    "src/apps/identity/index.js"
-   ]
-  },
   "0y0gqry985t": {
    "s": "复制失败",
    "f": [
@@ -12934,12 +13405,6 @@
     "src/apps/identity/index.js"
    ]
   },
-  "0k7r0xyoq2x": {
-   "s": "扫码",
-   "f": [
-    "src/apps/identity/index.js"
-   ]
-  },
   "20fnczic0qm": {
    "s": "新建",
    "f": [
@@ -12948,12 +13413,6 @@
   },
   "1b29fdqwsy5": {
    "s": "无法连接",
-   "f": [
-    "src/apps/identity/index.js"
-   ]
-  },
-  "0705dyteef8": {
-   "s": "暂无",
    "f": [
     "src/apps/identity/index.js"
    ]
@@ -13123,22 +13582,6 @@
     "src/kernel/trusted.js"
    ]
   },
-  "1lvhzwbgo84": {
-   "s": "已选中，请手动复制",
-   "prev": [
-    "0r2oryyyqhx",
-    "20hc3b0mr9f"
-   ],
-   "f": [
-    "src/kernel/trusted.js"
-   ]
-  },
-  "19s500g8ter": {
-   "s": "开始",
-   "f": [
-    "src/kernel/trusted.js"
-   ]
-  },
   "0bv83mxqyf7": {
    "s": "恢复密钥有一位字符不正确，请核对",
    "f": [
@@ -13147,12 +13590,6 @@
   },
   "1b29fdqwsy5": {
    "s": "无法连接",
-   "f": [
-    "src/kernel/trusted.js"
-   ]
-  },
-  "0pphej4py49": {
-   "s": "此码无效",
    "f": [
     "src/kernel/trusted.js"
    ]
@@ -13677,16 +14114,6 @@
     "src/apps/live/index.js"
    ]
   },
-  "2arz3vzrzco": {
-   "s": "{n} 条想法",
-   "prev": [
-    "0gdxvdao40o",
-    "1pdsykjue1d"
-   ],
-   "f": [
-    "src/apps/live/index.js"
-   ]
-  },
   "28g5lpsh6w6": {
    "s": "共识",
    "f": [
@@ -13714,29 +14141,10 @@
     "src/apps/live/index.js"
    ]
   },
-  "2b5l5sidf5t": {
-   "s": "想法",
-   "f": [
-    "src/apps/live/index.js"
-   ]
-  },
   "0dvv1pc0atv": {
    "s": "收入",
    "f": [
     "src/apps/live/index.js"
-   ]
-  },
-  "1c5a0m7e8fe": {
-   "s": "收入档案馆",
-   "f": [
-    "src/apps/live/index.js"
-   ]
-  },
-  "1c701gzfco6": {
-   "s": "暂无想法",
-   "f": [
-    "src/apps/live/index.js",
-    "src/apps/live/view.jsx"
    ]
   },
   "25fn43ib7nb": {
@@ -13747,13 +14155,6 @@
   },
   "26wdm44g8nx": {
    "s": "现场",
-   "f": [
-    "src/apps/live/index.js",
-    "src/apps/live/view.jsx"
-   ]
-  },
-  "17q1vz37dzd": {
-   "s": "署名",
    "f": [
     "src/apps/live/index.js",
     "src/apps/live/view.jsx"
@@ -13780,44 +14181,8 @@
     "src/apps/live/manifest.js"
    ]
   },
-  "2315cc5mwpi": {
-   "s": "{k} 条新想法待归纳",
-   "f": [
-    "src/apps/live/view.jsx"
-   ]
-  },
-  "02e2gxc9al0": {
-   "s": "{n} 条想法，{k} 人",
-   "prev": [
-    "0ovepcv9oga"
-   ],
-   "f": [
-    "src/apps/live/view.jsx"
-   ]
-  },
-  "0s1giw7wioo": {
-   "s": "{name} {n} 人",
-   "f": [
-    "src/apps/live/view.jsx"
-   ]
-  },
   "2gkleg27hqv": {
    "s": "主办",
-   "f": [
-    "src/apps/live/view.jsx"
-   ]
-  },
-  "0a5jtr7ouzy": {
-   "s": "依据 {n} 条想法归纳，{time} 更新",
-   "f": [
-    "src/apps/live/view.jsx"
-   ]
-  },
-  "0irbrzbfkq8": {
-   "s": "当前没有进行中的活动",
-   "prev": [
-    "01kiqytbeb0"
-   ],
    "f": [
     "src/apps/live/view.jsx"
    ]
@@ -13834,53 +14199,14 @@
     "src/apps/live/view.jsx"
    ]
   },
-  "0io1uuqrlbl": {
-   "s": "暂无观点",
-   "f": [
-    "src/apps/live/view.jsx"
-   ]
-  },
   "0brwmr1xl3a": {
    "s": "未命名",
    "f": [
     "src/apps/live/view.jsx"
    ]
   },
-  "0x63r05oyei": {
-   "s": "未定 {n} 人",
-   "prev": [
-    "03yay9ioyni"
-   ],
-   "f": [
-    "src/apps/live/view.jsx"
-   ]
-  },
-  "1f9mc7eoqs6": {
-   "s": "未找到活动",
-   "f": [
-    "src/apps/live/view.jsx"
-   ]
-  },
   "24ud4ot9utf": {
    "s": "查看",
-   "f": [
-    "src/apps/live/view.jsx"
-   ]
-  },
-  "1np7mh3vrv1": {
-   "s": "正在归纳",
-   "f": [
-    "src/apps/live/view.jsx"
-   ]
-  },
-  "257gfdvum4z": {
-   "s": "正在查找活动…",
-   "f": [
-    "src/apps/live/view.jsx"
-   ]
-  },
-  "0ihegqb6ptb": {
-   "s": "署名方式",
    "f": [
     "src/apps/live/view.jsx"
    ]
@@ -13913,6 +14239,229 @@
    "f": [
     "src/apps/live/view.jsx"
    ]
+  },
+  "29bqi2zyg65": {
+   "s": "{n, plural, one {# thought} other {# thoughts}}",
+   "prev": [
+    "0gdxvdao40o",
+    "1pdsykjue1d"
+   ],
+   "f": [
+    "src/apps/live/index.js"
+   ]
+  },
+  "2cn6gexi676": {
+   "s": "{n, plural, one {# person} other {# people}}",
+   "f": [
+    "src/apps/live/index.js",
+    "src/apps/live/view.jsx"
+   ]
+  },
+  "1eo6d41l7oj": {
+   "s": "Common ground",
+   "f": [
+    "src/apps/live/index.js",
+    "src/apps/live/view.jsx"
+   ]
+  },
+  "0i8gywobofd": {
+   "s": "Save to Archive",
+   "f": [
+    "src/apps/live/index.js"
+   ]
+  },
+  "1bm5zscauco": {
+   "s": "Cancel",
+   "f": [
+    "src/apps/live/index.js"
+   ]
+  },
+  "1u0h3z3z2f7": {
+   "s": "Live",
+   "f": [
+    "src/apps/live/index.js",
+    "src/apps/live/view.jsx"
+   ]
+  },
+  "11x7rc2whrm": {
+   "s": "{n, plural, one {# thought} other {# thoughts}}, {k, plural, one {# person} other {# people}}",
+   "prev": [
+    "0ovepcv9oga"
+   ],
+   "f": [
+    "src/apps/live/view.jsx"
+   ]
+  },
+  "19axtunoaxl": {
+   "s": "Name to show",
+   "f": [
+    "src/apps/live/view.jsx"
+   ]
+  },
+  "1sid8cvaxwq": {
+   "s": "Anonymous",
+   "f": [
+    "src/apps/live/index.js",
+    "src/apps/live/view.jsx"
+   ]
+  },
+  "07gqysfvinh": {
+   "s": "Name",
+   "f": [
+    "src/apps/live/index.js",
+    "src/apps/live/view.jsx"
+   ]
+  },
+  "0xc3fqzc26t": {
+   "s": "Publish",
+   "f": [
+    "src/apps/live/index.js",
+    "src/apps/live/view.jsx"
+   ]
+  },
+  "0kv62nizm9j": {
+   "s": "No thoughts yet",
+   "f": [
+    "src/apps/live/index.js",
+    "src/apps/live/view.jsx"
+   ]
+  },
+  "1y5kcaue9ax": {
+   "s": "Restore",
+   "f": [
+    "src/apps/live/view.jsx"
+   ]
+  },
+  "21ety3yqhji": {
+   "s": "Back",
+   "f": [
+    "src/apps/live/view.jsx"
+   ]
+  },
+  "02ya9mwuy6n": {
+   "s": "Home",
+   "prev": [
+    "117363a7xqe"
+   ],
+   "f": [
+    "src/apps/live/view.jsx"
+   ]
+  },
+  "0q940h81dia": {
+   "s": "Couldn’t find the event.",
+   "f": [
+    "src/apps/live/view.jsx"
+   ]
+  },
+  "01luf7cvp8c": {
+   "s": "Looking for the event…",
+   "f": [
+    "src/apps/live/view.jsx"
+   ]
+  },
+  "05ab7qrp4nm": {
+   "s": "Untitled",
+   "f": [
+    "src/apps/live/view.jsx"
+   ]
+  },
+  "0xsgd3446e6": {
+   "s": "No events happening now",
+   "prev": [
+    "01kiqytbeb0"
+   ],
+   "f": [
+    "src/apps/live/view.jsx"
+   ]
+  },
+  "2do2mwh5ktd": {
+   "s": "You",
+   "ctx": "Tag: this is a thought I wrote",
+   "f": [
+    "src/apps/live/view.jsx"
+   ]
+  },
+  "13bgavz7xs8": {
+   "s": "{n, plural, one {# like} other {# likes}}",
+   "prev": [
+    "0n743oz0cyq"
+   ],
+   "f": [
+    "src/apps/live/index.js",
+    "src/apps/live/view.jsx"
+   ]
+  },
+  "22u36jfqh2x": {
+   "s": "Hide",
+   "f": [
+    "src/apps/live/index.js",
+    "src/apps/live/view.jsx"
+   ]
+  },
+  "0f19kuxt3jw": {
+   "s": "Undecided {n, plural, one {# person} other {# people}}",
+   "prev": [
+    "03yay9ioyni"
+   ],
+   "f": [
+    "src/apps/live/view.jsx"
+   ]
+  },
+  "15urzzfsg2x": {
+   "s": "{name} {n, plural, one {# person} other {# people}}",
+   "f": [
+    "src/apps/live/view.jsx"
+   ]
+  },
+  "07x71w3zal7": {
+   "s": "You",
+   "ctx": "Tag: I belong to this opinion",
+   "f": [
+    "src/apps/live/view.jsx"
+   ]
+  },
+  "0v2hwd237de": {
+   "s": "Summarizing…",
+   "f": [
+    "src/apps/live/view.jsx"
+   ]
+  },
+  "2czulribrsu": {
+   "s": "{k, plural, one {# new thought to summarize} other {# new thoughts to summarize}}",
+   "f": [
+    "src/apps/live/view.jsx"
+   ]
+  },
+  "06wd5xsxof6": {
+   "s": "From {n, plural, one {# thought} other {# thoughts}}, updated {time}",
+   "f": [
+    "src/apps/live/view.jsx"
+   ]
+  },
+  "1ir4n699b27": {
+   "s": "{n, plural, one {# statement} other {# statements}}",
+   "f": [
+    "src/apps/live/index.js"
+   ]
+  },
+  "2cqxggxee4n": {
+   "s": "No views yet",
+   "f": [
+    "src/apps/live/view.jsx"
+   ]
+  },
+  "0zaw6hin50t": {
+   "s": "Thoughts",
+   "f": [
+    "src/apps/live/index.js"
+   ]
+  },
+  "1lh19z5camh": {
+   "s": "Live",
+   "ctx": "manifest.name",
+   "f": [
+    "src/apps/live/manifest.js"
+   ]
   }
  },
  "local": {
@@ -13936,12 +14485,6 @@
   },
   "053cv2wa6a3": {
    "s": "取消",
-   "f": [
-    "src/apps/local/index.js"
-   ]
-  },
-  "1eb6p02jf90": {
-   "s": "复制",
    "f": [
     "src/apps/local/index.js"
    ]
@@ -14550,13 +15093,6 @@
   }
  },
  "os": {
-  "1eb6p02jf90": {
-   "s": "复制",
-   "f": [
-    "src/garden/read.js",
-    "src/lib/ui.js"
-   ]
-  },
   "2a754dh0brl": {
    "s": "已取消发布",
    "f": [
@@ -14677,30 +15213,6 @@
    "s": "恢复密钥不匹配",
    "f": [
     "src/lib/didwebvh.js"
-   ]
-  },
-  "0jkad3dklxd": {
-   "s": "不进任何列表，只有收到链接的人能打开和报名",
-   "key": true,
-   "f": [
-    "src/lib/ev.js"
-   ]
-  },
-  "02d7t0o75l7": {
-   "s": "只有本城居民看得到",
-   "key": true,
-   "prev": [
-    "29bu2owccgo"
-   ],
-   "f": [
-    "src/lib/ev.js"
-   ]
-  },
-  "0uyt778ln8h": {
-   "s": "进城的日历和公告栏，所有人都能看到",
-   "key": true,
-   "f": [
-    "src/lib/ev.js"
    ]
   },
   "177ocrgt1bb": {
@@ -16093,12 +16605,6 @@
     "src/lib/tape.js"
    ]
   },
-  "0qhwh0xopbk": {
-   "s": "Google 地图",
-   "f": [
-    "src/lib/ui.js"
-   ]
-  },
   "25te38c08c4": {
    "s": "保存失败",
    "f": [
@@ -16121,12 +16627,6 @@
   },
   "0n1cwuy1wg6": {
    "s": "发送失败",
-   "f": [
-    "src/lib/ui.js"
-   ]
-  },
-  "19ne5k7cg1h": {
-   "s": "复制地点",
    "f": [
     "src/lib/ui.js"
    ]
@@ -16161,30 +16661,8 @@
     "src/lib/ui.js"
    ]
   },
-  "1lvhzwbgo84": {
-   "s": "已选中，请手动复制",
-   "prev": [
-    "0r2oryyyqhx",
-    "20hc3b0mr9f"
-   ],
-   "f": [
-    "src/lib/ui.js"
-   ]
-  },
-  "17hogwl3voc": {
-   "s": "开源地图",
-   "f": [
-    "src/lib/ui.js"
-   ]
-  },
   "141vcyeybcr": {
    "s": "提交失败",
-   "f": [
-    "src/lib/ui.js"
-   ]
-  },
-  "0pphej4py49": {
-   "s": "此码无效",
    "f": [
     "src/lib/ui.js"
    ]
@@ -16465,22 +16943,6 @@
     "src/lib/poster.js"
    ]
   },
-  "0ap2yautimc": {
-   "s": "仅本城居民",
-   "ctx": "Event calendar scope",
-   "key": true,
-   "f": [
-    "src/lib/ev.js"
-   ]
-  },
-  "1tajmnprixl": {
-   "s": "不公开 · 凭链接",
-   "ctx": "Event calendar scope: not in any list, opens only with the link",
-   "key": true,
-   "f": [
-    "src/lib/ev.js"
-   ]
-  },
   "0es9yxmzkxe": {
    "s": "小红书",
    "ctx": "Platform name: Xiaohongshu (RedNote)",
@@ -16691,13 +17153,6 @@
    "ctx": "Verification: several versions exist at the same time",
    "f": [
     "src/lib/garden-html.js"
-   ]
-  },
-  "24li1di4gwj": {
-   "s": "观点归纳",
-   "ctx": "Feature name: at the event, a large model sums up everyone's thoughts into a few opinions",
-   "f": [
-    "src/lib/city-off.js"
    ]
   },
   "1muth7z0a98": {
@@ -16994,6 +17449,126 @@
    "f": [
     "src/lib/outside.js"
    ]
+  },
+  "0rrusbj3fvp": {
+   "s": "Saved",
+   "f": [
+    "src/lib/ui.js"
+   ]
+  },
+  "1yo83x43a4t": {
+   "s": "Link",
+   "f": [
+    "src/lib/outside.js"
+   ]
+  },
+  "0hjj4o2p0py": {
+   "s": "Public",
+   "ctx": "Event calendar scope: the city calendar and bulletin board",
+   "key": true,
+   "f": [
+    "src/lib/ev.js"
+   ]
+  },
+  "1bgme026l0l": {
+   "s": "Residents only",
+   "ctx": "Event calendar scope",
+   "key": true,
+   "f": [
+    "src/lib/ev.js"
+   ]
+  },
+  "16onu62rs2e": {
+   "s": "Unlisted",
+   "ctx": "Event calendar scope: not in any list, opens only with the link",
+   "key": true,
+   "f": [
+    "src/lib/ev.js"
+   ]
+  },
+  "0ph0qwwvcmv": {
+   "s": "Couldn’t save.",
+   "f": [
+    "src/lib/ui.js"
+   ]
+  },
+  "1fuxaycwbae": {
+   "s": "Open-source map",
+   "f": [
+    "src/lib/ui.js"
+   ]
+  },
+  "17j52z49xw1": {
+   "s": "Google Maps",
+   "f": [
+    "src/lib/ui.js"
+   ]
+  },
+  "01f9rbnrw4f": {
+   "s": "Copy Location",
+   "f": [
+    "src/lib/ui.js"
+   ]
+  },
+  "1jw17shygcv": {
+   "s": "Couldn’t read this image.",
+   "f": [
+    "src/lib/image.js"
+   ]
+  },
+  "0vvdlf7nfbv": {
+   "s": "On the city calendar and in Notices. Everyone can see it.",
+   "key": true,
+   "f": [
+    "src/lib/ev.js"
+   ]
+  },
+  "00oxt02ql84": {
+   "s": "Only residents of this city can see it.",
+   "key": true,
+   "prev": [
+    "29bu2owccgo"
+   ],
+   "f": [
+    "src/lib/ev.js"
+   ]
+  },
+  "19o3d3z9k4t": {
+   "s": "Not in any list. Only people with the link can open it and sign up.",
+   "key": true,
+   "f": [
+    "src/lib/ev.js"
+   ]
+  },
+  "1d1fk3ebudf": {
+   "s": "Events",
+   "f": [
+    "src/lib/perm.js"
+   ]
+  },
+  "1idn0g07zcc": {
+   "s": "{city} hasn’t turned on {what}.",
+   "note": "city 是城的名字，what 是功能的名字（设计助手、转写、画纪念章……）",
+   "prev": [
+    "27zi921n1yw"
+   ],
+   "f": [
+    "src/lib/city-off.js"
+   ]
+  },
+  "060nv74y817": {
+   "s": "opinion summaries",
+   "ctx": "Feature name: at the event, a large model sums up everyone's thoughts into a few opinions",
+   "f": [
+    "src/lib/city-off.js"
+   ]
+  },
+  "16qc8ydtcon": {
+   "s": "Set Up",
+   "ctx": "Link: go to the Embassy to set up the key for this city",
+   "f": [
+    "src/lib/city-off.js"
+   ]
   }
  },
  "passport": {
@@ -17034,31 +17609,8 @@
     "src/apps/passport/index.js"
    ]
   },
-  "0k7r0xyoq2x": {
-   "s": "扫码",
-   "prev": [
-    "103g8car293"
-   ],
-   "f": [
-    "src/apps/passport/index.js",
-    "src/apps/passport/view.jsx"
-   ]
-  },
-  "1tlirx8fmvj": {
-   "s": "提交申请",
-   "f": [
-    "src/apps/passport/index.js",
-    "src/apps/passport/view.jsx"
-   ]
-  },
   "1b29fdqwsy5": {
    "s": "无法连接",
-   "f": [
-    "src/apps/passport/index.js"
-   ]
-  },
-  "0pphej4py49": {
-   "s": "此码无效",
    "f": [
     "src/apps/passport/index.js"
    ]
@@ -17468,12 +18020,6 @@
     "src/apps/plaza/view.tsx"
    ]
   },
-  "0cwas3p5xz4": {
-   "s": "进行中",
-   "f": [
-    "src/apps/plaza/view.tsx"
-   ]
-  },
   "02ya9mwuy6n": {
    "s": "Home",
    "f": [
@@ -17680,12 +18226,6 @@
   },
   "1k0721wfvf5": {
    "s": "名称",
-   "f": [
-    "src/apps/podcast/view.jsx"
-   ]
-  },
-  "1eb6p02jf90": {
-   "s": "复制",
    "f": [
     "src/apps/podcast/view.jsx"
    ]

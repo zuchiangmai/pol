@@ -32,8 +32,8 @@ export function LiveStrip({ sub, phase, surface, from, useLive, t }: Slot): Reac
   if (phase !== "day" || (surface !== "public" && surface !== "live") || !e?.live || e.state === "cancelled") return null;
   return (
     <a className="lv-pill" href={withFrom(`/live/${slug}`, from)}>
-      <span>{t("进入现场")}</span>
-      {n ? <span className="lv-pill-n">{t("{n} 条想法", { n })}</span> : null}
+      <span>{t("Enter the room")}</span>
+      {n ? <span className="lv-pill-n">{t("{n, plural, one {# thought} other {# thoughts}}", { n })}</span> : null}
     </a>
   );
 }
@@ -53,16 +53,18 @@ export function LiveNext(props: Slot): ReactNode {
   return (
     <div className="lv-next" data-sealed={report ? "" : undefined}>
       <span className="lv-next-t">
-        {report ? t("现场讨论已封存：{title}", { title: report.title }) : t("现场 {n} 条想法尚未封存", { n: room.open.length })}
+        {report
+          ? t("Room discussion sealed: {title}", { title: report.title })
+          : t("{n} thoughts from the room aren’t sealed yet", { n: room.open.length })}
         {report ? <Unsent pending={report.pending} /> : null}
       </span>
       {report ? (
         <a className="btn sm" href={withFrom(`/live/${slug}/all`, from)}>
-          {t("查看报告")}
+          {t("View report")}
         </a>
       ) : (
         <button type="button" className="btn sm primary" data-collect="" onClick={() => setSealing(true)}>
-          {t("一键封存进档案馆")}
+          {t("Seal into the archive")}
         </button>
       )}
       {sealing ? (
@@ -95,14 +97,14 @@ export function LiveRecap({ sub, phase, surface, from, useLive, t }: Slot): Reac
         <SeatsSvg placed={placed} />
       </span>
       <span className="lv-recap-t">
-        <b>{t("{n} 条想法", { n: room.open.length })}</b>
-        <span>{t("{n} 人", { n: placed.total })}</span>
+        <b>{t("{n, plural, one {# thought} other {# thoughts}}", { n: room.open.length })}</b>
+        <span>{t("{n, plural, one {# person} other {# people}}", { n: placed.total })}</span>
       </span>
     </>
   );
   return (
-    <section className="lv-recap lv-fill" aria-label={t("现场共识")}>
-      <h4 className="lv-sec">{t("现场共识")}</h4>
+    <section className="lv-recap lv-fill" aria-label={t("Room consensus")}>
+      <h4 className="lv-sec">{t("Room consensus")}</h4>
       {e.live ? (
         <a className="lv-recap-c" href={withFrom(`/live/${slug}/all`, from)}>
           {head}
@@ -113,7 +115,7 @@ export function LiveRecap({ sub, phase, surface, from, useLive, t }: Slot): Reac
       )}
       {agree ? (
         <div className="lv-recap-agree">
-          <span className="lv-lab">{t("共识")}</span>
+          <span className="lv-lab">{t("Common ground")}</span>
           <div className="lv-slip">
             <p dir="auto">{agree.text}</p>
           </div>
@@ -144,7 +146,7 @@ function SealSheet({
   readonly close: () => void;
 }): ReactNode {
   const ai = useLive((l) => l.ai);
-  const [title, setTitle] = useState(room.report?.title || t("现场讨论"));
+  const [title, setTitle] = useState(room.report?.title || t("Live Discussion"));
   const [about, setAbout] = useState(room.report?.about || "");
   const [busy, setBusy] = useState(false);
   const [drafting, setDrafting] = useState(false);
@@ -168,7 +170,7 @@ function SealSheet({
     if (busy) return;
     const cleanTitle = title.trim();
     if (!cleanTitle) {
-      setErr(t("请填写标题"));
+      setErr(t("Enter a title."));
       return;
     }
     setBusy(true);
@@ -176,7 +178,7 @@ function SealSheet({
     try {
       await seal(e.id, { title: cleanTitle, about: about.trim() });
       close();
-      toast(t("已收入档案馆"));
+      toast(t("Saved to Archive"));
     } catch (x) {
       setErr(said(x));
     } finally {
@@ -191,19 +193,19 @@ function SealSheet({
       onOpenChange={(on) => {
         if (!on) close();
       }}
-      title={t("收入档案馆")}
-      closeLabel={t("关闭")}
+      title={t("Save to Archive")}
+      closeLabel={t("Close")}
       {...(err ? { error: err } : {})}
     >
       <p className="lv-sheet-lead">
-        {t("将本场 {people} 人、{says} 条公开想法整理为一份现场档案，归入本场活动。", {
+        {t("Save {says} public thoughts from {people} people as a Live report under this event.", {
           people: room.placed.total,
           says: room.open.length,
         })}
       </p>
       <div className="lv-seal-fields">
         <label className="lv-seal-field">
-          <span>{t("标题")}</span>
+          <span>{t("Title")}</span>
           <input
             type="text"
             className="field"
@@ -215,10 +217,10 @@ function SealSheet({
         </label>
         <div className="lv-seal-field">
           <div className="lv-seal-label-row">
-            <label htmlFor="lv-seal-about">{t("说明（选填）")}</label>
+            <label htmlFor="lv-seal-about">{t("Summary (Optional)")}</label>
             {ai ? (
               <button type="button" className="lv-seal-ai" disabled={drafting || busy} onClick={() => void fillAbout()}>
-                {drafting ? t("正在生成…") : t("自动拟一句")}
+                {drafting ? t("Generating…") : t("Draft Summary")}
               </button>
             ) : null}
           </div>
@@ -234,10 +236,10 @@ function SealSheet({
       </div>
       <div className="lv-sheet-acts">
         <button type="button" className="lv-sheet-btn primary" disabled={busy} onClick={() => void submit()}>
-          {busy ? t("正在保存…") : t("收入档案馆")}
+          {busy ? t("Saving…") : t("Save to Archive")}
         </button>
         <button type="button" className="lv-sheet-btn" onClick={close}>
-          {t("取消")}
+          {t("Cancel")}
         </button>
       </div>
     </Sheet>
@@ -255,17 +257,22 @@ export function LiveReview({ sub, useLive, t }: LiveProps): ReactNode {
   return (
     <div className="lv-fill lv-cu">
       <dl className="cu-dl">
-        <dt>{t("现场")}</dt>
+        <dt>{t("Live")}</dt>
         <dd>
           <a className="lv-cu-a" href={`/live/${recordSlug(e.id, e.title, codes)}/all`}>
             {view ? <Mini placed={placed} /> : null}
-            <span>{t("{n} 条想法，{k} 人", { n: room.open.length, k: placed.total })}</span>
+            <span>
+              {t("{n, plural, one {# thought} other {# thoughts}}, {k, plural, one {# person} other {# people}}", {
+                n: room.open.length,
+                k: placed.total,
+              })}
+            </span>
             <ChevronRight size={18} aria-hidden="true" />
           </a>
         </dd>
         {agree ? (
           <>
-            <dt>{t("共识")}</dt>
+            <dt>{t("Common ground")}</dt>
             <dd className="lv-cu-agree" dir="auto">
               {agree.text}
             </dd>

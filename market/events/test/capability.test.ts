@@ -95,7 +95,7 @@ describe("setCapability", () => {
     if (who === GUEST) await api.join(one(api, ID));
     device.as(who);
     const got = await set(api, "live", true);
-    expect(got).toEqual({ ok: false, error: { code: "forbidden", retryable: false, messageKey: "仅发起人可执行此操作" } });
+    expect(got).toEqual({ ok: false, error: { code: "forbidden", retryable: false, messageKey: "Only hosts can do this." } });
     expect(device.records("ev/capability")).toEqual([]);
     expect(device.askedForIdentity).toBe(0);
   });
@@ -117,7 +117,7 @@ describe("setCapability", () => {
       });
     expect(await raw({ key: KEY, capability: "calendar", enabled: true })).toEqual({
       ok: false,
-      error: { code: "invalid", field: "capability", retryable: false, messageKey: "这个能力不在本场可选范围内" },
+      error: { code: "invalid", field: "capability", retryable: false, messageKey: "This feature isn’t available for this event." },
     });
     expect(await raw({ key: KEY, capability: "__proto__", enabled: true })).toMatchObject({
       ok: false,
@@ -138,7 +138,7 @@ describe("setCapability", () => {
     });
     expect(await set(api, "live", true, { city: CITY, event: `${HOST}~nope` })).toEqual({
       ok: false,
-      error: { code: "not_found", retryable: false, messageKey: "未找到活动" },
+      error: { code: "not_found", retryable: false, messageKey: "Event not found" },
     });
     expect(await set(api, "live", true, { city: "did:zu:else", event: ID })).toMatchObject({ ok: false, error: { code: "not_found" } });
     expect(await set(api, "live", true, { city: CITY, event: "x".repeat(10_000) })).toMatchObject({

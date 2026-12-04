@@ -23,18 +23,18 @@ const SECTIONS = (t: T): readonly SectionItem[] => [
   {
     key: "inbox",
     icon: "inbox",
-    label: t("待审核", { $ctx: "Curation section: events submitted to the city for review, not yet approved" }),
+    label: t("To Review", { $ctx: "Curation section: events submitted to the city for review, not yet approved" }),
     tab: true,
   },
-  { key: "calendar", icon: "calendar", label: t("日历", { $ctx: "Curation section: events in the city calendar" }), tab: true },
-  { key: "places", icon: "pin", label: t("地点", { $ctx: "Curation section: this city's frequent places" }), tab: true },
-  { key: "hosts", icon: "users", label: t("发起人") },
-  { key: "feedback", icon: "star", label: t("反馈") },
-  { key: "log", icon: "log", label: t("记录", { $ctx: "Curation section: records signed with curation authority" }) },
+  { key: "calendar", icon: "calendar", label: t("Calendar", { $ctx: "Curation section: events in the city calendar" }), tab: true },
+  { key: "places", icon: "pin", label: t("Places", { $ctx: "Curation section: this city's frequent places" }), tab: true },
+  { key: "hosts", icon: "users", label: t("Hosts") },
+  { key: "feedback", icon: "star", label: t("Feedback") },
+  { key: "log", icon: "log", label: t("Records", { $ctx: "Curation section: records signed with curation authority" }) },
   {
     key: "trash",
     icon: "trash",
-    label: t("已删除", { $ctx: "Curation section: deleted events, no longer shown in any app, can be restored" }),
+    label: t("Deleted", { $ctx: "Curation section: deleted events, no longer shown in any app, can be restored" }),
   },
 ];
 const MORE = "more";
@@ -55,7 +55,7 @@ export function CuratePage(props: CurateProps): ReactNode {
   const cityName = useCity((x) => x.name);
   const closed = useCity((x) => x.closed !== undefined);
   const theirs = useCity((x) => (x.roles.includes("coordinator") || x.roles.includes("curator") ? x.did : ""));
-  const title = useApps((apps) => apps.find((a) => a.name === "curate")?.title ?? t("策展"));
+  const title = useApps((apps) => apps.find((a) => a.name === "curate")?.title ?? t("Curate"));
   const line = renderFactorySlot("city.line", {});
   const [sheet, setSheet] = useState<SheetSpec | null>(null);
   const owners = useRef(new Map<string, object>());
@@ -87,7 +87,7 @@ export function CuratePage(props: CurateProps): ReactNode {
   }, [c?.id, section0]);
 
   if (!c) {
-    const rootPlain = <PageBar title={title} picture={<Picture art="pinakotheke" />} back={{ label: t("返回桌面"), go: () => go("/") }} />;
+    const rootPlain = <PageBar title={title} picture={<Picture art="pinakotheke" />} back={{ label: t("Home"), go: () => go("/") }} />;
     const rootBar = renderFactorySlot("city.bar", { title, picture: { art: "pinakotheke" } }, { fallback: rootPlain });
     const shellSections = SECTIONS(t).filter((s) => s.key !== "trash");
     const shellTabs = shellSections.filter((s) => s.tab);
@@ -97,7 +97,7 @@ export function CuratePage(props: CurateProps): ReactNode {
       shellNav === "sola"
         ? "Social Layer"
         : shellNav === MORE
-          ? t("更多", { $ctx: "Curation mobile bottom bar: list more sections" })
+          ? t("More", { $ctx: "Curation mobile bottom bar: list more sections" })
           : (shellSections.find((s) => s.key === shellNav)?.label ?? title);
     return (
       <div className="frame cu-frame">
@@ -151,17 +151,17 @@ export function CuratePage(props: CurateProps): ReactNode {
                 <span className="cu-ti">
                   <Ico name="grid" size={24} />
                 </span>
-                <span className="cu-tl">{t("更多", { $ctx: "Curation mobile bottom bar: list more sections" })}</span>
+                <span className="cu-tl">{t("More", { $ctx: "Curation mobile bottom bar: list more sections" })}</span>
               </a>
             </nav>
           </div>
         ) : (
           <div className="cu-nocity">
             <EmptyState
-              title={t("仅协调者和策展人可访问")}
+              title={t("Only coordinators and curators can open this.")}
               action={
                 <button type="button" className="cu-b primary" onClick={() => go("/")}>
-                  {t("返回桌面")}
+                  {t("Home")}
                 </button>
               }
             />
@@ -215,7 +215,7 @@ export function CuratePage(props: CurateProps): ReactNode {
     run,
     owner,
   };
-  const role = office === "coordinator" ? t("协调者") : t("策展人");
+  const role = office === "coordinator" ? t("Coordinator") : t("Curator");
   const navOwner = owner(`nav:${c.id}:${nav}`, () => ({ sub: nav, place: "nav" as const, city: c.id, base }));
   const paneOwner = owner(`pane:${c.id}:${nav}:${item}`, () => ({ sub: nav, place: "pane" as const, city: c.id, base, item }));
   const sections = SECTIONS(t).filter((s) => s.key !== "trash" || bin.length || nav === "trash");
@@ -239,7 +239,7 @@ export function CuratePage(props: CurateProps): ReactNode {
       title={subBack ? sectionLabel : title}
       picture={<Picture art="pinakotheke" />}
       back={
-        subBack ? { label: t("返回"), go: () => (props.up ? props.up(subBack) : go(subBack)) } : { label: t("返回桌面"), go: () => go("/") }
+        subBack ? { label: t("Back"), go: () => (props.up ? props.up(subBack) : go(subBack)) } : { label: t("Home"), go: () => go("/") }
       }
     />
   );
@@ -311,7 +311,9 @@ export function CuratePage(props: CurateProps): ReactNode {
             {wait.length && nav !== "inbox" ? (
               <a className="cu-banner" href={`${base}/inbox`}>
                 <Ico name="inbox" size={19} />
-                <span className="grow">{t("{n} 场活动等你审核", { n: wait.length })}</span>
+                <span className="grow">
+                  {t("{n, plural, one {# event is} other {# events are}} waiting for your review", { n: wait.length })}
+                </span>
                 <Ico name="go" size={18} />
               </a>
             ) : null}
@@ -332,7 +334,7 @@ export function CuratePage(props: CurateProps): ReactNode {
             <span className="cu-ti">
               <Ico name="grid" size={24} />
             </span>
-            <span className="cu-tl">{t("更多", { $ctx: "Curation mobile bottom bar: list more sections" })}</span>
+            <span className="cu-tl">{t("More", { $ctx: "Curation mobile bottom bar: list more sections" })}</span>
           </a>
         </nav>
       </div>
@@ -360,7 +362,7 @@ function MoreSections({
 }): ReactNode {
   return (
     <>
-      <Head title={t("更多", { $ctx: "Curation mobile bottom bar: list more sections" })} />
+      <Head title={t("More", { $ctx: "Curation mobile bottom bar: list more sections" })} />
       <div className="cu-card cu-flush cu-more">
         <div className="cu-more-list">
           {sections.map((s) => (

@@ -59,26 +59,26 @@ export function Drawer({ k, e, id, ids, run }: DrawerProps): ReactNode {
   };
   useEffect(() => k.a.onEscape(close));
   const copy = async (): Promise<void> => {
-    if (await k.a.copyText(k.a.publicUrl(`/events/${slug}`))) k.toast(t("已复制"));
-    else k.toast(t("复制失败"), true);
+    if (await k.a.copyText(k.a.publicUrl(`/events/${slug}`))) k.toast(t("Copied"));
+    else k.toast(t("Couldn’t copy."), true);
   };
-  const head = t("活动详情", { $ctx: "Accessible name of the right-hand drawer on the home page: an opened event" });
+  const head = t("Event Details", { $ctx: "Accessible name of the right-hand drawer on the home page: an opened event" });
   return (
     <aside className="ev-drawer" aria-label={head}>
       <div className="ev-drawer-bar">
         <button type="button" className="ev-dbtn" onClick={copy}>
           <Link2 aria-hidden />
-          {t("复制链接")}
+          {t("Copy Link")}
         </button>
         <a className="ev-dbtn" href={`/events/${slug}`}>
-          {t("活动页面", { $ctx: "Button: from the home drawer, go to this event's full page" })}
+          {t("Event Page", { $ctx: "Button: from the home drawer, go to this event's full page" })}
           <ExternalLink aria-hidden />
         </a>
         <span className="grow" />
         <button
           type="button"
           className="ev-dbtn ico"
-          aria-label={t("上一场", { $ctx: "Button: in the drawer, switch to the previous event in the list" })}
+          aria-label={t("Previous Event", { $ctx: "Button: in the drawer, switch to the previous event in the list" })}
           disabled={!prev}
           onClick={to(prev)}
         >
@@ -87,13 +87,13 @@ export function Drawer({ k, e, id, ids, run }: DrawerProps): ReactNode {
         <button
           type="button"
           className="ev-dbtn ico"
-          aria-label={t("下一场", { $ctx: "Button: in the drawer, switch to the next event in the list" })}
+          aria-label={t("Next Event", { $ctx: "Button: in the drawer, switch to the next event in the list" })}
           disabled={!next}
           onClick={to(next)}
         >
           <ChevronDown aria-hidden />
         </button>
-        <button type="button" className="ev-dbtn ico" aria-label={t("关闭")} onClick={close}>
+        <button type="button" className="ev-dbtn ico" aria-label={t("Close")} onClick={close}>
           <X aria-hidden />
         </button>
       </div>
@@ -130,14 +130,14 @@ function Body({ k, e, run }: { readonly k: Kit; readonly e: Ev; readonly run: Ru
   const go = `/events/${evSlug(k, e)}`;
   const faces = e.src ? facesOf(e) : [];
   const only = faces.length === 1 ? faces[0] : undefined;
-  const byline = t("{name} 发起", { name: fmt.list(faces.map((f) => faceName(k, f))) });
+  const byline = t("Hosted by {name}", { name: fmt.list(faces.map((f) => faceName(k, f))) });
   const theirs = only && !("who" in only) ? only.url : "";
   return (
     <div className="ev-drawer-b">
       {k.renderSlot("events.banner", banner)}
       <Poster k={k} e={e} kind="big" cover={coverOf(e)} />
       {kicker ? <p className={`ev-kicker ${p}`}>{kicker}</p> : null}
-      <h2 className="ev-drawer-t">{e.title || t("未命名")}</h2>
+      <h2 className="ev-drawer-t">{e.title || t("Untitled")}</h2>
       {e.src ? (
         <p className="ev-card-m ev-drawer-hosts">
           {faces.map((f) => (
@@ -156,7 +156,7 @@ function Body({ k, e, run }: { readonly k: Kit; readonly e: Ev; readonly run: Ru
           {hosts.map((h) => (
             <Mark key={h} who={h} size={18} />
           ))}
-          {t("{name} 发起", { name: fmt.list(hosts.map((h) => k.nameOf(h))) })}
+          {t("Hosted by {name}", { name: fmt.list(hosts.map((h) => k.nameOf(h))) })}
         </p>
       )}
       <WhenWhere k={k} e={e} />
@@ -164,18 +164,18 @@ function Body({ k, e, run }: { readonly k: Kit; readonly e: Ev; readonly run: Ru
       {role === "host" && k.closed !== undefined ? (
         <Join {...props} />
       ) : role === "host" ? (
-        <Box head={t("你是发起人")}>
+        <Box head={t("You’re hosting")}>
           <div className="ev-drawer-acts">
             <a className="btn primary" href={`${go}/manage`}>
-              {t("管理", { $ctx: "Link: go to this event's management page" })}
+              {t("Manage", { $ctx: "Link: go to this event's management page" })}
             </a>
             {m === "cancelled" || rejected(e) ? null : e.checkin === "host" ? (
               <a className="btn" href={`${go}/checkin`}>
-                {t("签到", { $ctx: "Link: go to this event's check-in page (host scans tickets)" })}
+                {t("Check-In", { $ctx: "Link: go to this event's check-in page (host scans tickets)" })}
               </a>
             ) : e.checkin === "self" ? (
               <button type="button" className="btn" onClick={() => k.open({ kind: "checkin-qr", e })}>
-                {t("现场签到码")}
+                {t("Venue Check-in QR")}
               </button>
             ) : null}
           </div>
@@ -189,7 +189,7 @@ function Body({ k, e, run }: { readonly k: Kit; readonly e: Ev; readonly run: Ru
       {e.about ? (
         <>
           <h4 className="ev-sec">
-            {t("活动详情", { $ctx: "Heading: event description section, used in the drawer and on the public page" })}
+            {t("About the event", { $ctx: "Heading: event description section, used in the drawer and on the public page" })}
           </h4>
           <div className="ev-about" dir="auto">
             {e.about}

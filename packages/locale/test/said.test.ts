@@ -30,7 +30,7 @@ function desk() {
       },
       addPlace: async () => {
         calls.push("addPlace");
-        throw refusal("常用地点最多 {n} 个", { n: 30 });
+        throw refusal("You can add up to {n} usual places.", { n: 30 });
       },
       setKey: async () => {
         throw new Error("仅协调者可配置密钥");

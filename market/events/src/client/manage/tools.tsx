@@ -37,7 +37,7 @@ export function MoreTools({ k, e }: { readonly k: Kit; readonly e: Ev }): ReactN
             }
       }
     >
-      {t("更多工具")}
+      {t("More tools")}
       <ChevronDown aria-hidden />
     </button>
   );
@@ -47,7 +47,7 @@ export function MoreTools({ k, e }: { readonly k: Kit; readonly e: Ev }): ReactN
         {trigger}
         {probe}
         {open ? (
-          <Sheet tone="warm" open onOpenChange={setOpen} title={t("更多工具")} closeLabel={t("关闭")} className="ev-sheet ev-more-sheet">
+          <Sheet tone="warm" open onOpenChange={setOpen} title={t("More tools")} closeLabel={t("Close")} className="ev-sheet ev-more-sheet">
             <div className="ev-more-slot">{toolbox}</div>
           </Sheet>
         ) : null}
@@ -57,7 +57,7 @@ export function MoreTools({ k, e }: { readonly k: Kit; readonly e: Ev }): ReactN
     <div className="ev-more ev-more-tools">
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-        <PopoverContent tone="warm" className="ev-sheet ev-more-pop" aria-label={t("更多工具")}>
+        <PopoverContent tone="warm" className="ev-sheet ev-more-pop" aria-label={t("More tools")}>
           <div className="ev-more-slot">{toolbox}</div>
         </PopoverContent>
       </Popover>

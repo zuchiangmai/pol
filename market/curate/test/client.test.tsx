@@ -43,7 +43,7 @@ function modelOf(): CurateModel {
     online: true,
   };
   const no = async (): Promise<never> => {
-    throw new Error("仅协调者和策展人可访问");
+    throw new Error("Only coordinators and curators can open this.");
   };
   return {
     sources: { curate: cell(snap) },

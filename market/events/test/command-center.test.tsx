@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CAPABILITIES_OFF, type CityHold, type CitySpace } from "@pol/app-kit";
-import { domain } from "@pol/locale/words";
+import { appWords } from "@pol/locale/words";
 import { act, type ReactNode } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { exportGuests } from "../src/client/manage/csv.ts";
@@ -473,11 +473,11 @@ describe("after", () => {
   });
 
   test("only hosts may export the list", () => {
-    const t = domain("events");
+    const t = appWords("events");
     const e = after({ ...listOf(crowd()) });
     const snap = snapOf({ me: ANN, events: [e], city });
     const out = exportGuests(t, snap, { city: CITY, event: READING }, (who) => who);
-    expect(out).toEqual({ ok: false, error: { code: "forbidden", retryable: false, messageKey: "仅发起人可执行此操作" } });
+    expect(out).toEqual({ ok: false, error: { code: "forbidden", retryable: false, messageKey: "Only hosts can do this." } });
     const mine = exportGuests(t, { ...snap, me: ME }, { city: CITY, event: READING }, (who) => who);
     expect(mine.ok && mine.data.text).toContain(ANN.slice(0, 16));
   });
@@ -485,7 +485,7 @@ describe("after", () => {
 
 describe("the exported guest list is safe in a spreadsheet, column by column", () => {
   test("an ID that reads as a formula, or carries quotes and commas, is neutralised and quoted like every other cell", () => {
-    const t = domain("events");
+    const t = appWords("events");
     const now = Date.now();
     const evil = ['=HYPERLINK("x",1)', "+1,2", "@SUM(A1)", "-2+3", "12345"];
     const e = after({ ...listOf(evil.map((who, i) => data.person(who, "going", now - HOUR - i))) });
@@ -606,7 +606,7 @@ describe("retry advice follows each failure", () => {
     const page = await batch({
       items: [
         { who: "did:zu:aaa", status: "ok" },
-        { who: "did:zu:bbb", status: "failed", error: { code: "forbidden", retryable: false, messageKey: "仅发起人可执行此操作" } },
+        { who: "did:zu:bbb", status: "failed", error: { code: "forbidden", retryable: false, messageKey: "Only hosts can do this." } },
         {
           who: "did:zu:ccc",
           status: "failed",
@@ -625,7 +625,7 @@ describe("retry advice follows each failure", () => {
       items: [
         { who: "did:zu:aaa", status: "ok" },
         { who: "did:zu:bbb", status: "failed", error: { code: "offline", retryable: true, messageKey: "连不上本城。" } },
-        { who: "did:zu:ccc", status: "failed", error: { code: "forbidden", retryable: false, messageKey: "仅发起人可执行此操作" } },
+        { who: "did:zu:ccc", status: "failed", error: { code: "forbidden", retryable: false, messageKey: "Only hosts can do this." } },
       ],
     });
     expect(page.box.querySelector(".ev-undone-h")?.textContent).toBe("2 人未完成，其中 1 人仍为选中，可再试一次");

@@ -247,7 +247,7 @@ test("cross-plugin coordination: events read spaces/conflicts and appear on the 
       tz: "UTC",
       scope: "public",
     }),
-  ).rejects.toThrow("该时段已被占用（08:20–09:20）");
+  ).rejects.toThrow("This time is already taken (08:20–09:20).");
 });
 
 test("spacesUnit is order-invariant and ignores unrelated records", () => {
