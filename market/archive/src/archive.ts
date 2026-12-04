@@ -40,6 +40,7 @@ import {
   markable,
   mayAuto,
   mayDropChan,
+  mayOrder,
   mayRename,
   mayTalk,
   type Records,
@@ -64,6 +65,7 @@ import {
   AUTO_TAGS,
   type Block,
   type Chan,
+  ORDER_MAX,
 } from "./model.ts";
 import {
   Articles,
@@ -75,6 +77,7 @@ import {
   type Edit,
   Edits,
   Flips,
+  Orders,
   Prefs,
   Sharers,
   Translations,
@@ -239,6 +242,7 @@ function archiveFrom(w: World, me: string, here: Archive["here"], services: { re
         add: canAdd(w, c, me),
         file: fileOk(c),
         ...(mayAuto(w, c, me) ? { auto: true } : {}),
+        ...(mayOrder(w, c, me) ? { order: true } : {}),
         ...(mayDropChan(c, me) ? { drop: true } : {}),
       },
     });
@@ -459,6 +463,7 @@ export function archiveOf(
       articles,
       connects: data.connects,
       autos: data.autos,
+      orders: data.orders,
       edits: data.edits,
       sharers: data.sharers,
       marks: data.marks,
@@ -864,6 +869,27 @@ export function archiveOf(
         if (tag !== "" && !named.has(tag.toLowerCase())) named.set(tag.toLowerCase(), tag);
       }
       await AutoCollects.put(ctx.store, { key: c.ref, to: to(), body: { events: refs, tags: [...named.values()].slice(0, AUTO_TAGS) } });
+      await load();
+    },
+
+    async reorder(chanId, id, before) {
+      const c = chanOf(chanId);
+      if (!mayOrder(world, c, me())) throw new Error(NO.mark);
+      const ids = c.list.flatMap((x) => {
+        const y = x.block ?? x.sub;
+        return y === undefined ? [] : [y];
+      });
+      if (!ids.includes(id)) throw new Error(NO.gone);
+      if (id === before) return;
+      const rest = ids.filter((x) => x !== id);
+      const at = before === null ? -1 : rest.indexOf(before);
+      if (before !== null && at < 0) throw new Error(NO.gone);
+      rest.splice(at < 0 ? rest.length : at, 0, id);
+      const refs = rest.flatMap((x) => {
+        const ref = (world.blocks.get(x) ?? world.chans.get(x))?.ref;
+        return ref === undefined ? [] : [ref];
+      });
+      await Orders.put(ctx.store, { key: c.ref, to: to(), body: { items: refs.slice(0, ORDER_MAX) } });
       await load();
     },
 

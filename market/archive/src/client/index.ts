@@ -355,6 +355,7 @@ export function apply(ctx: Context): void {
       setStatus: model.setStatus,
       dropChannel: model.dropChannel,
       autoCollect: model.autoCollect,
+      reorder: model.reorder,
       comment: model.comment,
       mark: model.mark,
       design: model.design,

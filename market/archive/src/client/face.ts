@@ -52,6 +52,7 @@ export interface ArchiveFace {
   readonly setStatus: ArchiveModel["setStatus"];
   readonly dropChannel: ArchiveModel["dropChannel"];
   readonly autoCollect: ArchiveModel["autoCollect"];
+  readonly reorder: ArchiveModel["reorder"];
   readonly comment: ArchiveModel["comment"];
   readonly mark: ArchiveModel["mark"];
   readonly design: ArchiveModel["design"];

@@ -1,5 +1,9 @@
 {
  "archive": {
+  "0gv4ins16an": "已取消移动",
+  "0veiu2qflp4": "正在移动 {name}。用方向键移动，按空格键放下，按 Esc 取消。",
+  "1kqh73wtuyf": "第 {n} 个，共 {total} 个",
+  "1ev7mc1btdd": "{name} 已移到第 {n} 个，共 {total} 个",
   "1b6xnmkhxzc": "、",
   "20atmoaah4q": "无法添加到此处",
   "1l88zumif3o": "仅协调者可设置",
