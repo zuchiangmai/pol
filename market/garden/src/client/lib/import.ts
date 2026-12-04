@@ -18,7 +18,7 @@ export function readTar(bytes: Uint8Array): Map<string, Uint8Array> {
     const type = field(at + 156, 1);
     const full = prefix ? `${prefix}/${name}` : name;
     const start = at + 512;
-    if (!Number.isFinite(size) || size < 0 || start + size > bytes.length) throw new Error("tar 文件不完整");
+    if (!Number.isFinite(size) || size < 0 || start + size > bytes.length) throw new Error("The tar file is incomplete.");
     if (type === "0" || type === "") out.set(full, bytes.subarray(start, start + size));
     at = start + Math.ceil(size / 512) * 512;
   }
@@ -145,11 +145,11 @@ function prune(d: Rough): Rough {
 
 export function fromPersonOs(input: unknown): { draft: Rough; assets: string[]; skipped: Skipped[] } {
   const list = (Array.isArray(input) ? input : Array.isArray(obj(input).pages) ? obj(input).pages : null) as Obj[] | null;
-  if (!list?.length) throw new Error("其中没有页面");
+  if (!list?.length) throw new Error("There are no pages in it.");
   const local = !Array.isArray(input);
   const root = local ? obj(input).rootId : (list.find((p) => p.is_root) || list[0])?.id;
   const ids = new Map<unknown, string>(list.map((p) => [p.id, newId()]));
-  if (!ids.has(root)) throw new Error("未找到首页");
+  if (!ids.has(root)) throw new Error("Couldn’t find the home page.");
   const skipped: Skipped[] = [];
   const pages: Record<string, Page> = {};
   for (const p of list.slice(0, LIMIT.pages)) {
@@ -190,7 +190,7 @@ export const isSource = (json: unknown): boolean => obj(json).format === SOURCE 
 export function fromSource(json: unknown): Obj {
   const j = obj(json);
   if (!isSource(j) || (j.v !== 1 && j.v !== 2) || !isName(j.root) || !j.pages || typeof j.pages !== "object")
-    throw refusal("不是有效的花园源文件");
+    throw refusal("This isn’t a valid Garden source file.");
   const pages: Record<string, Page> = {};
   for (const [id, raw] of Object.entries(obj(j.pages)).slice(0, LIMIT.pages)) {
     const p = obj(raw);
@@ -203,7 +203,7 @@ export function fromSource(json: unknown): Obj {
         .slice(0, LIMIT.blocks),
     };
   }
-  if (!Object.hasOwn(pages, j.root)) throw refusal("源文件中没有首页");
+  if (!Object.hasOwn(pages, j.root)) throw refusal("The source file has no home page.");
   const v2 = j.v === 2 ? { profile: j.profile, card: j.card } : {};
   return {
     ...prune({ v: j.v === 2 ? 2 : 1, root: j.root, pages, style: cleanStyle(j.style) as Obj, rev: 1, pubRev: null, based: null }),

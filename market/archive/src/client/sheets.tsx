@@ -65,7 +65,7 @@ function NewChannel({ w, face, close, go, t }: Common): ReactNode {
   const yes = async (): Promise<void> => {
     const name = title.trim();
     if (!name) {
-      setErr(t("请填写名称"));
+      setErr(t("Enter a name."));
       return;
     }
     try {
@@ -82,28 +82,28 @@ function NewChannel({ w, face, close, go, t }: Common): ReactNode {
       onOpenChange={(on) => {
         if (!on) close();
       }}
-      title={t("新建专题")}
-      closeLabel={t("取消")}
+      title={t("New Collection")}
+      closeLabel={t("Cancel")}
       closable={false}
       className="ar-sheet"
       {...(err ? { error: err } : {})}
       actions={
         <div className="ar-sheet-acts">
           <button type="button" className="ar-sbtn primary" data-yes onClick={() => void yes()}>
-            {t("新建", { $ctx: "Button: create a new collection" })}
+            {t("Create", { $ctx: "Button: create a new collection" })}
           </button>
           <button type="button" className="ar-slink" onClick={close}>
-            {t("取消")}
+            {t("Cancel")}
           </button>
         </div>
       }
     >
       <input
         className="ar-sheet-in"
-        placeholder={t("专题名称")}
+        placeholder={t("Collection name")}
         maxLength={80}
         autoComplete="off"
-        aria-label={t("名称")}
+        aria-label={t("Name", { $ctx: "collection name field" })}
         // biome-ignore lint/a11y/noAutofocus: the sheet is opened to type this one name
         autoFocus
         value={title}
@@ -112,7 +112,7 @@ function NewChannel({ w, face, close, go, t }: Common): ReactNode {
       {w.here?.steward ? (
         <label className="ar-only">
           <input type="checkbox" checked={set} onChange={(e) => setSet(e.target.checked)} />
-          <span>{t("仅协调者可添加")}</span>
+          <span>{t("Coordinators only")}</span>
         </label>
       ) : null}
     </Sheet>
@@ -133,21 +133,21 @@ function Connect({ w, names, face, close, toast, t, target }: Common & { readonl
       toast(said(x), true);
     }
   };
-  const search = t("搜索", { $ctx: "Search field" });
+  const search = t("Search", { $ctx: "Search field" });
   return (
     <Sheet
       open
       onOpenChange={(on) => {
         if (!on) close();
       }}
-      title={t("收入专题")}
-      closeLabel={t("完成")}
+      title={t("Add to a Collection")}
+      closeLabel={t("Done")}
       closable={false}
       className="ar-sheet"
       actions={
         <div className="ar-sheet-acts">
           <button type="button" className="ar-slink" onClick={close}>
-            {t("完成")}
+            {t("Done")}
           </button>
         </div>
       }
@@ -167,18 +167,18 @@ function Connect({ w, names, face, close, toast, t, target }: Common & { readonl
             return (
               <li key={c.id}>
                 <span>
-                  <b className={`vis-${c.kind}`}>{c.title || t("未命名")}</b>{" "}
-                  <span className="ar-sheet-meta">{`${c.byName || names.of(c.by)} · ${t("{n} 件", { n: c.list.length })}`}</span>
+                  <b className={`vis-${c.kind}`}>{c.title || t("Untitled")}</b>{" "}
+                  <span className="ar-sheet-meta">{`${c.byName || names.of(c.by)} · ${t("{n, plural, one {# item} other {# items}}", { n: c.list.length })}`}</span>
                 </span>
                 <button type="button" className={on ? "ar-slink" : "ar-sbtn"} onClick={() => void put(c.id, !on)}>
-                  {on ? t("已添加") : t("添加", { $ctx: "Button: add to this event or collection" })}
+                  {on ? t("Added") : t("Add", { $ctx: "Button: add to this event or collection" })}
                 </button>
               </li>
             );
           })
         ) : (
           <li>
-            <span className="ar-sheet-meta">{t("暂无可收入的专题")}</span>
+            <span className="ar-sheet-meta">{t("No collections to add it to")}</span>
           </li>
         )}
       </ul>
@@ -216,28 +216,31 @@ function Drop({ w, face, close, t, id, after }: Common & { readonly id: string; 
       onOpenChange={(on) => {
         if (!on) close();
       }}
-      title={t("删除此素材？")}
+      title={t("Delete this item?")}
       description={
         cityName
-          ? t("正文和文件将从 {city} 的服务器上删除，无法恢复；日志中保留删除记录", { city: cityName, $key: true })
-          : t("正文和文件将从服务器上删除，无法恢复；日志中保留删除记录", { $key: true })
+          ? t("This deletes its text and file from {city}’s server and can’t be undone. The log keeps a record of the deletion.", {
+              city: cityName,
+              $key: true,
+            })
+          : t("This deletes its text and file from the server and can’t be undone. The log keeps a record of the deletion.", { $key: true })
       }
-      closeLabel={t("取消")}
+      closeLabel={t("Cancel")}
       closable={false}
       className="ar-sheet"
       {...(err ? { error: err } : {})}
       actions={
         <div className="ar-sheet-acts">
           <button type="button" className="ar-sbtn danger" data-yes onClick={() => void run("drop")}>
-            {t("删除", { $ctx: "Button: confirm deleting an item" })}
+            {t("Delete", { $ctx: "Button: confirm deleting an item" })}
           </button>
           {b.state !== "hide" && !b.private ? (
             <button type="button" className="ar-sbtn" onClick={() => void run("hide")}>
-              {t("仅隐藏")}
+              {t("Hide Instead")}
             </button>
           ) : null}
           <button type="button" className="ar-slink" onClick={close}>
-            {t("取消")}
+            {t("Cancel")}
           </button>
         </div>
       }
@@ -267,13 +270,13 @@ function Minutes({ w, names, face, close, t, chan, ids }: Common & { readonly ch
   const [ready, setReady] = useState(!on);
   const go = async (): Promise<void> => {
     if (!on) {
-      setErr(t("设计助手未启用"));
+      setErr(t("The design assistant isn’t turned on."));
       return;
     }
     setBusy(true);
     setReady(false);
     setErr("");
-    setSt({ text: t("正在排版…"), cls: "mp-st busy" });
+    setSt({ text: t("Working on it…"), cls: "mp-st busy" });
     try {
       const takeIds = picked.filter((b) => b.kind === "audio" && b.take !== "").map((b) => b.take);
       const reportIds = picked.filter((b) => b.kind === "report" && !!b.report).map((b) => b.report as string);
@@ -303,7 +306,7 @@ function Minutes({ w, names, face, close, t, chan, ids }: Common & { readonly ch
               const who = speaker(tp, s.sp, t);
               return `${clock(s.t)} ${who ? `${who}：` : ""}${s.text}`;
             });
-            return { id, kind: "text", name: b.title || t("录音"), text: lines.join("\n").slice(0, 60000) };
+            return { id, kind: "text", name: b.title || t("Recording"), text: lines.join("\n").slice(0, 60000) };
           }
           if (b.kind === "report") {
             const rep = b.report ? cur.reports?.get(b.report) : undefined;
@@ -311,7 +314,7 @@ function Minutes({ w, names, face, close, t, chan, ids }: Common & { readonly ch
             const text = rep.pack
               ? formatLivePackForMinutes(rep.pack, rep.hiddenIds, (did) => names.of(did), baseStart)
               : formatLiveReportSummary(rep);
-            return { id, kind: "text", name: b.title || t("现场"), text: text.slice(0, 60000) };
+            return { id, kind: "text", name: b.title || t("Live"), text: text.slice(0, 60000) };
           }
           return b.kind === "image" || b.kind === "video" || b.kind === "file"
             ? null
@@ -329,9 +332,9 @@ function Minutes({ w, names, face, close, t, chan, ids }: Common & { readonly ch
         ...(e ? { event: { title: e.title, when: whenOf(e), place: e.place, host: names.of(e.host), about: e.about.slice(0, 1000) } } : {}),
       };
       const got = (await face.design(payload)) as { title?: unknown; text?: unknown } | null;
-      setTitle(String(got?.title || t("纪要")).slice(0, 60));
+      setTitle(String(got?.title || t("Summary")).slice(0, 60));
       setBody(String(got?.text || "").slice(0, 20000));
-      setSt({ text: t("排版完成"), cls: "mp-st ok" });
+      setSt({ text: t("Ready"), cls: "mp-st ok" });
       setReady(true);
     } catch (x) {
       setErr(said(x));
@@ -349,10 +352,10 @@ function Minutes({ w, names, face, close, t, chan, ids }: Common & { readonly ch
     }
   }, [on]);
   const put = async (): Promise<void> => {
-    const head = title.trim() || t("纪要");
+    const head = title.trim() || t("Summary");
     const text = body.trim();
     if (!text) {
-      setErr(t("纪要内容为空"));
+      setErr(t("The summary is empty."));
       return;
     }
     try {
@@ -375,8 +378,8 @@ function Minutes({ w, names, face, close, t, chan, ids }: Common & { readonly ch
       onOpenChange={(open) => {
         if (!open) close();
       }}
-      title={t("纪要")}
-      closeLabel={t("关闭")}
+      title={t("Summary")}
+      closeLabel={t("Close")}
       closable={false}
       className="ar-sheet mm-sheet"
       {...(err ? { error: err } : {})}
@@ -385,15 +388,15 @@ function Minutes({ w, names, face, close, t, chan, ids }: Common & { readonly ch
           <div className="mp-act">
             {on ? (
               <button type="button" className="ar-sbtn" disabled={busy} onClick={() => void go()}>
-                {t("重新排版")}
+                {t("Redo Layout")}
               </button>
             ) : null}
             <button type="button" className="ar-sbtn primary" disabled={!ready} onClick={() => void put()}>
-              {c.kind === "event" ? t("添加到本场活动") : t("添加到此专题")}
+              {c.kind === "event" ? t("Add to This Event") : t("Add to This Collection")}
             </button>
           </div>
           {on ? (
-            <p className="ar-sheet-meta">{t("素材将发送至 DeepSeek", { $key: true })}</p>
+            <p className="ar-sheet-meta">{t("Items are sent to DeepSeek.", { $key: true })}</p>
           ) : design.off ? (
             <p className="ar-sheet-meta city-off">{design.off}</p>
           ) : null}
@@ -406,14 +409,20 @@ function Minutes({ w, names, face, close, t, chan, ids }: Common & { readonly ch
         </div>
         <input
           className="ar-sheet-in"
-          placeholder={t("标题")}
-          aria-label={t("标题")}
+          placeholder={t("Title")}
+          aria-label={t("Title")}
           maxLength={60}
           autoComplete="off"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
         />
-        <textarea className="ar-sheet-in mm-body" rows={14} aria-label={t("纪要")} value={body} onChange={(e) => setBody(e.target.value)} />
+        <textarea
+          className="ar-sheet-in mm-body"
+          rows={14}
+          aria-label={t("Summary")}
+          value={body}
+          onChange={(e) => setBody(e.target.value)}
+        />
       </div>
     </Sheet>
   );
@@ -509,7 +518,7 @@ function PosterSheet({
   const again = async (): Promise<void> => {
     setBusy(true);
     setErr("");
-    setSt({ text: t("正在排版…"), cls: "mp-st busy" });
+    setSt({ text: t("Working on it…"), cls: "mp-st busy" });
     try {
       const mats = picked
         .map((b, i) => {
@@ -551,7 +560,7 @@ function PosterSheet({
         }),
       );
       setRev((n) => n + 1);
-      setSt({ text: t("排版完成"), cls: "mp-st ok" });
+      setSt({ text: t("Ready"), cls: "mp-st ok" });
     } catch (x) {
       setErr(said(x));
       setSt(IDLE);
@@ -560,7 +569,7 @@ function PosterSheet({
   };
   const png = async (): Promise<void> => {
     await draw();
-    if (canvas.current) face.savePng(canvas.current, `${(p.title || t("海报")).replace(/\s+/g, "")}.png`);
+    if (canvas.current) face.savePng(canvas.current, `${(p.title || t("Poster")).replace(/\s+/g, "")}.png`);
   };
   const put = async (): Promise<void> => {
     const cv = canvas.current;
@@ -572,7 +581,7 @@ function PosterSheet({
       await face.addCanvas(
         chan,
         cv,
-        t("海报 · {title}", { title: p.title.replace(/\n/g, "") }).slice(0, 60),
+        t("Poster · {title}", { title: p.title.replace(/\n/g, "") }).slice(0, 60),
         picked.map((b) => b.id),
         priv,
       );
@@ -592,8 +601,8 @@ function PosterSheet({
       onOpenChange={(open) => {
         if (!open) close();
       }}
-      title={t("海报")}
-      closeLabel={t("关闭")}
+      title={t("Poster")}
+      closeLabel={t("Close")}
       closable={false}
       className="ar-sheet mp-sheet"
       {...(err ? { error: err } : {})}
@@ -602,18 +611,18 @@ function PosterSheet({
           <div className="mp-act">
             {on ? (
               <button type="button" className="ar-sbtn" disabled={busy} onClick={() => void again()}>
-                {t("重新排版")}
+                {t("Redo Layout")}
               </button>
             ) : null}
             <button type="button" className="ar-sbtn" onClick={() => void png()}>
               PNG
             </button>
             <button type="button" className="ar-sbtn primary" disabled={putting} onClick={() => void put()}>
-              {c?.kind === "event" ? t("添加到本场活动") : t("添加到此专题")}
+              {c?.kind === "event" ? t("Add to This Event") : t("Add to This Collection")}
             </button>
           </div>
           {on ? (
-            <p className="ar-sheet-meta">{t("素材将发送至 DeepSeek", { $key: true })}</p>
+            <p className="ar-sheet-meta">{t("Items are sent to DeepSeek.", { $key: true })}</p>
           ) : design.off ? (
             <p className="ar-sheet-meta city-off">{design.off}</p>
           ) : null}
@@ -622,13 +631,13 @@ function PosterSheet({
     >
       <div className="mp">
         <div className="mp-prev">
-          <canvas ref={canvas} className="mp-cv" width="1080" height="1350" role="img" aria-label={t("海报")} />
+          <canvas ref={canvas} className="mp-cv" width="1080" height="1350" role="img" aria-label={t("Poster")} />
         </div>
         <div className="mp-side">
           <div className="mp-top">
             <span className={st.cls}>{st.text}</span>
           </div>
-          <h3 className="mp-h">{t("版式")}</h3>
+          <h3 className="mp-h">{t("Style")}</h3>
           <div className="mp-themes">
             {posterThemes(t).map((th) => (
               <button
@@ -646,8 +655,8 @@ function PosterSheet({
           <div className="mp-fields" key={rev}>
             <input
               className="ar-sheet-in"
-              placeholder={t("小标题")}
-              aria-label={t("小标题")}
+              placeholder={t("Top line")}
+              aria-label={t("Top line")}
               maxLength={20}
               autoComplete="off"
               {...field("kicker")}
@@ -655,28 +664,28 @@ function PosterSheet({
             <textarea
               className="ar-sheet-in"
               rows={2}
-              placeholder={t("大标题")}
-              aria-label={t("大标题")}
+              placeholder={t("Headline")}
+              aria-label={t("Headline")}
               maxLength={40}
               {...field("title")}
             />
             <textarea
               className="ar-sheet-in"
               rows={2}
-              placeholder={t("时间、地点，每行一条")}
-              aria-label={t("正文行")}
+              placeholder={t("Time and place, one per line")}
+              aria-label={t("Body text")}
               {...field("lines")}
             />
             <input
               className="ar-sheet-in"
-              placeholder={t("底部文字")}
-              aria-label={t("底部文字")}
+              placeholder={t("Bottom line")}
+              aria-label={t("Bottom line")}
               maxLength={24}
               autoComplete="off"
               {...field("foot")}
             />
           </div>
-          <h3 className="mp-h">{t("所用素材 {n} 件", { n: picked.length })}</h3>
+          <h3 className="mp-h">{t("{n, plural, one {Made from # item} other {Made from # items}}", { n: picked.length })}</h3>
           <div className="mp-srcs">
             {picked.map((b) =>
               b.kind === "image" && srcOf(b.id) ? (
@@ -684,7 +693,7 @@ function PosterSheet({
                   type="button"
                   key={b.id}
                   className={`mp-s pic${p.photo === b.id ? " on" : ""}`}
-                  aria-label={t("使用此图")}
+                  aria-label={t("Use This Image")}
                   onClick={() => setP((was) => ({ ...was, photo: was.photo === b.id ? "" : b.id }))}
                 >
                   <img src={srcOf(b.id)} alt="" />

@@ -1439,6 +1439,7 @@
     "packages/locale/src/locale/i18n.ts",
     "packages/contract/src/refusal.ts",
     "market/health/src/client/lib/health/ocr/codes.ts",
-    "market/live/src/summary.ts"
+    "market/live/src/summary.ts",
+    "market/archive/src/services.ts"
   ]
 }

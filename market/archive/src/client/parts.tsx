@@ -153,9 +153,9 @@ export function Seg<K extends string>({
 /** The mark on what is not public. */
 export function Mine({ t }: { readonly t: T }): ReactNode {
   return (
-    <span className="ar-mine" title={t("不公开")}>
+    <span className="ar-mine" title={t("Private")}>
       <LockIcon />
-      <span className="sr">{t("不公开")}</span>
+      <span className="sr">{t("Private")}</span>
     </span>
   );
 }
@@ -262,7 +262,7 @@ export function Editable({
     }
     const ok = r !== false && typeof r !== "string";
     if (ok) m.current.saved = v;
-    flag(ok ? t("已保存") : typeof r === "string" ? r : t("保存失败"), !ok);
+    flag(ok ? t("Saved") : typeof r === "string" ? r : t("Couldn’t save."), !ok);
     if (m.current.again) {
       m.current.again = false;
       if (n.isConnected && text() !== v) void commit();
@@ -340,7 +340,7 @@ export function Say({
       n.textContent = "";
       unsaid?.keep("");
     } else {
-      n.dataset.flag = r || t("提交失败");
+      n.dataset.flag = r || t("Couldn’t submit.");
       n.classList.add("bad");
       setTimeout(() => {
         delete n.dataset.flag;
@@ -354,7 +354,7 @@ export function Say({
       ref={ref}
       className="ar-say"
       data-say=""
-      data-ph={t("输入内容，按回车发送")}
+      data-ph={t("Write a comment and press Enter")}
       onKeyDown={(e) => void onKeyDown(e)}
       onInput={(e) => unsaid?.keep(e.currentTarget.textContent ?? "")}
     />

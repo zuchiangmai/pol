@@ -60,7 +60,7 @@ export function transcriptFileName(title: string): string {
 }
 
 /** Who spoke: their name when they were given one, else 「说话人 1」. */
-export const speaker = (tp: ArcTape, sp: string, t: T): string => (sp ? (tp.names.get(sp) ?? t("说话人 {sp}", { sp })) : "");
+export const speaker = (tp: ArcTape, sp: string, t: T): string => (sp ? (tp.names.get(sp) ?? t("Speaker {sp}", { sp })) : "");
 
 /** Which file a moment (milliseconds from the start) falls in, and where in it. */
 export function locate(tp: ArcTape, ms: number): { readonly part: ArcTapePart; readonly at: number } | null {

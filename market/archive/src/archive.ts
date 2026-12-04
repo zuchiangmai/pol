@@ -103,13 +103,13 @@ function normalizeVideoMime(raw: string | undefined): string {
 }
 
 const NO = {
-  add: "无法添加到此处",
-  set: "仅协调者可设置",
-  mark: "没有权限",
-  edit: "仅作者可修改",
-  talk: "此处不可评论",
-  empty: "请先输入内容",
-  gone: "素材不存在",
+  add: "You can’t add items here.",
+  set: "Only coordinators can change this.",
+  mark: "You don’t have permission.",
+  edit: "Only the author can edit this.",
+  talk: "You can’t comment here.",
+  empty: "Write something first.",
+  gone: "Item not found",
 } as const;
 
 type Clean<T> = { [K in keyof T as undefined extends T[K] ? never : K]: T[K] } & {
@@ -488,7 +488,7 @@ export function archiveOf(
       const view = ctx.city.now();
       if (set && !view.roles.includes("coordinator")) throw new Error(NO.set);
       const name = title.trim().slice(0, 80);
-      if (name === "") throw new Error("请填写名称");
+      if (name === "") throw new Error("Enter a name.");
       const key = newKey(ctx.clock.now(), name);
       await Channels.put(ctx.store, {
         key,
@@ -513,17 +513,17 @@ export function archiveOf(
       };
       let key: string;
       if (it.kind === "image" || it.kind === "video" || it.kind === "file") {
-        if ((it.kind === "file" || it.kind === "video") && !fileOk(chanId)) throw new Error("仅支持图片");
+        if ((it.kind === "file" || it.kind === "video") && !fileOk(chanId)) throw new Error("Only images can be added here.");
         const bytes = it.kind === "image" ? it.picture?.bytes : it.bytes;
-        if (!bytes || bytes.byteLength === 0) throw new Error("无法读取此文件");
-        if (bytes.byteLength > MAX_FILE_BYTES) throw new Error("文件过大，上限为 50 MB");
+        if (!bytes || bytes.byteLength === 0) throw new Error("Can’t read this file.");
+        if (bytes.byteLength > MAX_FILE_BYTES) throw new Error("This file is over the 50 MB limit.");
         const type =
           it.kind === "image"
             ? (it.picture?.type ?? "image/jpeg")
             : it.kind === "video"
               ? normalizeVideoMime(it.type)
               : (it.type ?? "application/pdf");
-        if (!type) throw new Error("仅支持图片、视频、PDF 和 PPTX");
+        if (!type) throw new Error("Only images, videos, PDF and PPTX are supported.");
         const kept = await files.keep(bytes, type);
         const cover = it.kind === "file" || it.kind === "video" ? await keepPicture(it.picture).catch(() => undefined) : undefined;
         const title =
@@ -551,7 +551,7 @@ export function archiveOf(
         });
       } else if (it.kind === "link") {
         const url = (it.url ?? "").trim();
-        if (!/^https?:\/\/\S+$/i.test(url)) throw new Error("链接格式不正确");
+        if (!/^https?:\/\/\S+$/i.test(url)) throw new Error("Enter a valid link, like https://example.com.");
         const pic = await keepPicture(it.picture).catch(() => undefined);
         const title = (it.title ?? "").trim().slice(0, 120) || linkTitle(url);
         key = newKey(now, url);
@@ -589,9 +589,9 @@ export function archiveOf(
     async addDeck(chanId, deck, priv = false, sharer = null) {
       const c = chanOf(chanId);
       if (!canAdd(world, c, me())) throw new Error(NO.add);
-      if (!fileOk(chanId)) throw new Error("仅支持图片");
-      if (!deck.bytes || deck.bytes.byteLength === 0) throw new Error("无法读取此文件");
-      if (deck.bytes.byteLength > MAX_FILE_BYTES) throw new Error("文件过大，上限为 50 MB");
+      if (!fileOk(chanId)) throw new Error("Only images can be added here.");
+      if (!deck.bytes || deck.bytes.byteLength === 0) throw new Error("Can’t read this file.");
+      if (deck.bytes.byteLength > MAX_FILE_BYTES) throw new Error("This file is over the 50 MB limit.");
       const now = ctx.clock.now();
       const event = c.kind === "event" ? c.ref : undefined;
       const title = (deck.title || deck.name.replace(/\.[^.]+$/, "")).trim().slice(0, 120) || "图文稿";
@@ -600,7 +600,7 @@ export function archiveOf(
       let takeRef = deck.take?.trim() ?? "";
       if (!takeRef && deck.audio) {
         if (deck.audio.bytes.byteLength === 0 || deck.audio.bytes.byteLength > MAX_FILE_BYTES)
-          throw new Error("录音文件无效或超出 50 MB 上限");
+          throw new Error("Audio file is invalid or exceeds the 50 MB limit.");
         const audioMime = (deck.audio.mime.split(";")[0] ?? "audio/mpeg").trim().toLowerCase() || "audio/mpeg";
         const keptAudio = await files.keep(deck.audio.bytes, audioMime);
         const takeKey = newKey(now, title);
@@ -661,7 +661,7 @@ export function archiveOf(
       const b = blockOf(blockId);
       if (!canFlip(world, b, me())) throw new Error(NO.mark);
       const cleaned = cleanFlipSet(flips, b.pages ?? 0, end, "hand");
-      if (!cleaned) throw new Error("翻页时间点无效");
+      if (!cleaned) throw new Error("Invalid slide turn timestamps.");
       await Flips.put(ctx.store, {
         key: b.ref,
         to: to(),
@@ -674,7 +674,7 @@ export function archiveOf(
       const w = currentWorld();
       const tape = w.tapes.get(takeId);
       if (!tape) throw new Error(NO.gone);
-      if (!services.policy(w.city.did).on) throw new Error("本城尚未启用设计助手");
+      if (!services.policy(w.city.did).on) throw new Error("This city hasn’t turned on the design assistant.");
       const existing = tape.langs.get(lang);
       const pending = tape.segs.filter((s) => {
         const had = existing?.get(s.t);

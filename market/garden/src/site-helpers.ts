@@ -20,7 +20,7 @@ export const GUIDE_KEYS = { editor: "guide-seen", upload: "guide-seen-upload" } 
 export const NO_LINK_PICTURES = "pictures are not fetched from links yet: the city's link service gives a picture's address, not its bytes";
 export const NO_PLOTS = "other sites under a name are not served yet: the city's host serves only the garden at /@name";
 /** Why publishing is refused to a person with no name in the city: the name is the site's address (/@name). */
-export const NO_NAME = "请先设置名字";
+export const NO_NAME = "Set your name first.";
 
 export const ALPHA = "abcdefghijklmnopqrstuvwxyz0123456789";
 const enc = new TextEncoder();

@@ -55,7 +55,7 @@ export function Face({
           </span>
           <span className="ar-wc-bd quiet">
             <Layers size={11} aria-hidden="true" />
-            <span>{b.pages ? fmt.number(b.pages) : t("图文稿")}</span>
+            <span>{b.pages ? fmt.number(b.pages) : t("Slide transcripts")}</span>
           </span>
         </span>
       );
@@ -89,7 +89,7 @@ export function Face({
       const rest = restOf(b);
       return (
         <span className="ar-wc-box tx min">
-          <span className="ar-wc-kd">{t("纪要")}</span>
+          <span className="ar-wc-kd">{t("Summary")}</span>
           <b>{nameOf(b, c, t)}</b>
           {rest ? <span className="ar-wc-words">{rest}</span> : null}
         </span>
@@ -155,7 +155,9 @@ export function Face({
       );
     }
     case "file": {
-      const badge = [docLabel(b) || t("文件"), b.pages ? t("{n} 页", { n: b.pages }) : ""].filter(Boolean).join(" · ");
+      const badge = [docLabel(b) || t("File"), b.pages ? t("{n, plural, one {# page} other {# pages}}", { n: b.pages }) : ""]
+        .filter(Boolean)
+        .join(" · ");
       return (
         <span className={`ar-wc-box dk${b.pic ? " pic" : ""}`}>
           <Pic useFile={useFile} b={b} alt="" loading="lazy" draggable={false} fallback={<b>{nameOf(b, c, t)}</b>} />
@@ -212,7 +214,7 @@ function Cell({
           <span className="ar-wc-evs">
             {tags.map((x) => (
               <span key={x.id} className="ar-wc-ev" dir="auto">
-                {x.title || t("未命名")}
+                {x.title || t("Untitled")}
               </span>
             ))}
           </span>
@@ -223,15 +225,15 @@ function Cell({
         </span>
       </span>
       {b.private ? (
-        <span className="ar-lock" title={t("不公开")}>
+        <span className="ar-lock" title={t("Private")}>
           {LOCK}
-          <span className="sr">{t("不公开")}</span>
+          <span className="sr">{t("Private")}</span>
         </span>
       ) : null}
       {b.state === "hide" ? (
-        <span className="ar-hid">{t("已隐藏")}</span>
+        <span className="ar-hid">{t("Hidden")}</span>
       ) : b.waiting ? (
-        <span className="ar-hid wait">{t("待收录")}</span>
+        <span className="ar-hid wait">{t("Awaiting approval")}</span>
       ) : null}
       {pick ? <span className="ar-check" aria-hidden="true" /> : null}
     </>
@@ -315,12 +317,12 @@ export function Looks({
   readonly t: T;
 }): ReactNode {
   const items: readonly (readonly [WallView, string, number])[] = [
-    ["all", t("全部"), total],
+    ["all", t("All"), total],
     ...counts.map((x): readonly [WallView, string, number] => [x.kind, kindsName(x.kind, t), x.n]),
   ];
   return (
     // biome-ignore lint/a11y/useSemanticElements: a set of choices, as parts.tsx's Seg; a fieldset would bring its own frame
-    <div className="ar-look" role="group" aria-label={t("查看")}>
+    <div className="ar-look" role="group" aria-label={t("Show")}>
       {items.map(([k, name, n]) => (
         <button type="button" key={k} className={k === on ? "on" : ""} aria-pressed={k === on} onClick={() => look(k)}>
           <span>{name}</span>

@@ -8,7 +8,7 @@ beforeAll(async () => {
 
 test("Garden's sheet after publishing and its card's fields have English words", () => {
   const t = domain("garden");
-  expect([t("已发布"), t("名片"), t("名字"), t("简介")]).toEqual(["Published", "Card", "Name", "Bio"]);
+  expect([t("Published"), t("Card"), t("Name"), t("Bio")]).toEqual(["Published", "Card", "Name", "Bio"]);
 });
 
 test("Post counts an English post against X's 280, not the 140 Chinese characters", () => {
@@ -31,17 +31,16 @@ test("Live sealing sheet and Archive report view resolve English translations", 
   const tl = domain("live");
   const ta = domain("archive");
   expect([tl("Live Discussion"), tl("Draft Summary")]).toEqual(["Live Discussion", "Draft Summary"]);
-  expect([ta("现场"), ta("{people} 人参与 · {says} 条想法", { people: 12, says: 5 }), ta("其余 {n} 条想法", { n: 3 })]).toEqual([
+  expect([ta("Live"), ta("{people} participated · {says} thoughts", { people: 12, says: 5 }), ta("{n} more thoughts", { n: 3 })]).toEqual([
     "Live",
     "12 participated · 5 thoughts",
     "3 more thoughts",
   ]);
   expect([
-    ta("视频"),
-    ta("视频", { $ctx: "View: filter by kind, all items of this kind" }),
-    ta("{n} 段视频", { n: 2 }),
-    ta("仅支持图片、视频、PDF 和 PPTX"),
-  ]).toEqual(["Video", "Videos", "2 videos", "Only images, videos, PDF and PPTX are supported."]);
+    ta("Video"),
+    ta("Videos", { $ctx: "View: filter by kind, all items of this kind" }),
+    ta("Only images, videos, PDF and PPTX are supported."),
+  ]).toEqual(["Video", "Videos", "Only images, videos, PDF and PPTX are supported."]);
 });
 
 test("Facebook Page publishing, Embassy keys, and Services labels resolve English translations", () => {

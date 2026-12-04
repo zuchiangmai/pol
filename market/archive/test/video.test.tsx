@@ -193,7 +193,7 @@ test("an event accepts short videos offline (including signed-up guests), keeps 
       type: "video/webm",
       name: "too-large.webm",
     }),
-  ).rejects.toThrow("文件过大，上限为 50 MB");
+  ).rejects.toThrow("This file is over the 50 MB limit.");
 });
 
 test("intake classifies MP4/MOV/WebM as video, enforces 50 MB cap, and rejects unsupported video containers", () => {
@@ -233,14 +233,14 @@ test("readVideo validates MP4/MOV/WebM container headers, enforces 50 MB limit, 
   expect(await readVideo(webm)).toMatchObject({ type: "video/webm", bytes: WEBM_HEAD });
 
   const bogus = new File([new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8])], "fake.mp4", { type: "video/mp4" });
-  await expect(readVideo(bogus)).rejects.toThrow("无法读取此文件");
+  await expect(readVideo(bogus)).rejects.toThrow("Can’t read this file.");
 
   const empty = new File([], "empty.mp4", { type: "video/mp4" });
-  await expect(readVideo(empty)).rejects.toThrow("无法读取此文件");
+  await expect(readVideo(empty)).rejects.toThrow("Can’t read this file.");
 
   const over = new File([MP4_HEAD], "over.mp4", { type: "video/mp4" });
   Object.defineProperty(over, "size", { value: ATTACH_MAX + 1 });
-  await expect(readVideo(over)).rejects.toThrow("文件过大，上限为 50 MB");
+  await expect(readVideo(over)).rejects.toThrow("This file is over the 50 MB limit.");
 });
 
 test("event materials thumb, channel wall, and video block page render poster without fetching video bytes until opened", async () => {

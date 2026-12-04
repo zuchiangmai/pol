@@ -36,7 +36,7 @@ function modelOf(archive: Archive = archiveOf({})) {
   const designed: unknown[] = [];
   const cards: string[] = [];
   const no = async (): Promise<never> => {
-    throw new Error("没有权限");
+    throw new Error("You don’t have permission.");
   };
   const model: ArchiveModel = {
     sources: { archive: cell(archive), pref: cell({}) },

@@ -168,13 +168,13 @@ export function ReadPage({
 
   const strollPill =
     strolling && idx >= 0 && exhibits.length > 0 ? (
-      <nav className="dr-stroll" aria-label={t("逛展导航")}>
+      <nav className="dr-stroll" aria-label={t("Gallery navigation")}>
         {go ? (
           <a
             className="dr-stroll-desktop"
             href="/"
-            aria-label={t("返回桌面")}
-            title={t("返回桌面")}
+            aria-label={t("Back to Home")}
+            title={t("Back to Home")}
             onClick={(e) => {
               leaveStroll?.();
               if (e.metaKey || e.ctrlKey) return;
@@ -209,7 +209,7 @@ export function ReadPage({
             go("/garden");
           }}
         >
-          <span>{t("花园", { $ctx: "App name: Garden, a person's own website" })}</span>
+          <span>{t("Garden", { $ctx: "App name: Garden, a person's own website" })}</span>
           <span className="dr-stroll-pos">
             {idx + 1}/{exhibits.length}
           </span>
@@ -235,7 +235,7 @@ export function ReadPage({
   const showCallerBack = from !== undefined && from !== "/" && !from.startsWith("/garden") && !from.startsWith("/@");
   const cornerPill =
     !strolling && go ? (
-      <nav className="dr-corner" aria-label={t("逛展导航")}>
+      <nav className="dr-corner" aria-label={t("Gallery navigation")}>
         {showCallerBack ? (
           <>
             <a
@@ -243,8 +243,8 @@ export function ReadPage({
               href={from}
               data-corner-back=""
               data-up="/garden"
-              aria-label={t("返回")}
-              title={t("返回")}
+              aria-label={t("Back")}
+              title={t("Back")}
               onClick={(e) => {
                 if (e.defaultPrevented || e.metaKey || e.ctrlKey) return;
                 e.preventDefault();
@@ -260,8 +260,8 @@ export function ReadPage({
         <a
           className="dr-corner-home"
           href="/"
-          aria-label={t("返回桌面")}
-          title={t("返回桌面")}
+          aria-label={t("Back to Home")}
+          title={t("Back to Home")}
           onClick={(e) => {
             if (e.metaKey || e.ctrlKey) return;
             e.preventDefault();
@@ -280,7 +280,7 @@ export function ReadPage({
             go("/garden");
           }}
         >
-          <span>{t("花园", { $ctx: "App name: Garden, a person's own website" })}</span>
+          <span>{t("Garden", { $ctx: "App name: Garden, a person's own website" })}</span>
         </a>
       </nav>
     ) : null;
@@ -302,7 +302,7 @@ export function ReadPage({
               go("/garden");
             }}
           >
-            {t("返回花园")}
+            {t("Back to Garden")}
           </a>
           <a
             className="dr-none-link"
@@ -314,7 +314,7 @@ export function ReadPage({
               go("/");
             }}
           >
-            {t("返回桌面")}
+            {t("Back to Home")}
           </a>
         </div>
       </div>
@@ -331,8 +331,8 @@ export function ReadPage({
         {floatingNav}
       </div>
     );
-  if (shown.error !== undefined) return fallback(t("无法连接"));
-  if (!shown.owner) return fallback(t("未找到花园"));
+  if (shown.error !== undefined) return fallback(t("Couldn’t connect."));
+  if (!shown.owner) return fallback(t("Couldn’t find this garden."));
   if (shown.upload) {
     const rest = String(sub || "")
       .replace(/^@/, "")
@@ -354,8 +354,8 @@ export function ReadPage({
     );
   }
   const site = shown.site;
-  if (!site) return fallback(t("此花园暂无内容"));
-  if (site.off) return fallback(t("已取消发布"));
+  if (!site) return fallback(t("Nothing in this garden yet"));
+  if (site.off) return fallback(t("Unpublished", { $ctx: "Read page: the owner has taken this site offline" }));
   return (
     <>
       <Site site={site} name={name} page={page} useFile={useFile} renderSlot={renderSlot} t={t} />

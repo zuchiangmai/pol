@@ -30,7 +30,7 @@ export interface SiteCtx {
   readonly t: T;
 }
 
-const untitled = (t: T): string => t("未命名", { $ctx: "When no title is set" });
+const untitled = (t: T): string => t("Untitled", { $ctx: "When no title is set" });
 const nameOf = (site: Drawn, id: string, t: T): string =>
   site.pages[id]?.title || (id === site.root ? site.name || site.profile?.name : "") || untitled(t);
 
@@ -132,7 +132,7 @@ function Video({ url, t }: { readonly url: string; readonly t: T }): ReactNode {
     <div className="dr-video">
       <iframe
         src={v.src}
-        title={t("视频")}
+        title={t("Videos")}
         loading="lazy"
         allow="fullscreen; picture-in-picture; encrypted-media"
         allowFullScreen
@@ -228,7 +228,7 @@ export function Proof({
             <a {...linkAttrs(toEvent(s.id, s.title))}>{s.title}</a>
             <span>
               {dayOf(s.start, s.tz)}
-              {s.hostName ? ` · ${t("发起人 {name}", { name: s.hostName })}` : ""}
+              {s.hostName ? ` · ${t("Hosted by {name}", { name: s.hostName })}` : ""}
             </span>
           </li>
         ))}
@@ -242,7 +242,7 @@ export function Proof({
         {proofs.cities.map((c) => (
           <li key={c.id}>
             <b>{c.name}</b>
-            <span>{t("居民", { $ctx: "Proof: I live in this city" })}</span>
+            <span>{t("Resident", { $ctx: "Proof: I live in this city" })}</span>
           </li>
         ))}
       </ul>
@@ -521,7 +521,7 @@ function Kids({ nodes, ctx }: { readonly nodes: readonly Nested[]; readonly ctx:
             checked={checked}
             onChange={still}
             aria-label={
-              checked ? ctx.t("已完成", { $ctx: "Checkbox on a to-do item" }) : ctx.t("未完成", { $ctx: "Checkbox on a to-do item" })
+              checked ? ctx.t("Done", { $ctx: "Checkbox on a to-do item" }) : ctx.t("Not done", { $ctx: "Checkbox on a to-do item" })
             }
           />
           <div>{inner}</div>
@@ -679,21 +679,24 @@ export function Sign({
   const day = dayOf(site.at, Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
   const rows = [
     [
-      t("签名", { $ctx: "Verification: the signature row" }),
+      t("Signature", { $ctx: "Verification: the signature row" }),
       verified
-        ? t("已验证", { $ctx: "Verification: the signature checked out" })
-        : t("未验证", { $ctx: "Verification: the signature was not checked" }),
+        ? t("Verified", { $ctx: "Verification: the signature checked out" })
+        : t("Not verified", { $ctx: "Verification: the signature was not checked" }),
     ],
-    [t("所有者", { $ctx: "Verification: the owner of the website" }), site.by],
-    [t("当前版本"), site.id],
-    site.prev ? [t("上一版本"), site.prev] : null,
+    [t("Owner", { $ctx: "Verification: the owner of the website" }), site.by],
+    [t("Current version"), site.id],
+    site.prev ? [t("Previous version"), site.prev] : null,
     site.proofs && site.cites?.length
-      ? [t("证明", { $ctx: "Verification: the proofs the website cites" }), t("{n} 条，已逐条验证", { n: site.cites.length })]
+      ? [
+          t("Proofs", { $ctx: "Verification: the proofs the website cites" }),
+          t("{n, plural, one {# record, verified} other {# records, each verified}}", { n: site.cites.length }),
+        ]
       : null,
     (site.forks ?? 1) > 1
       ? [
-          t("分叉", { $ctx: "Verification: several versions exist at the same time" }),
-          t("{n} 个版本并存，当前显示最新版本", { n: site.forks }),
+          t("Parallel versions", { $ctx: "Verification: several versions exist at the same time" }),
+          t("{n, plural, one {# version; showing the latest} other {# versions side by side; showing the latest}}", { n: site.forks }),
         ]
       : null,
   ].filter((r): r is [string, string] => r !== null);
@@ -705,8 +708,8 @@ export function Sign({
         <span>·</span>
         <time dateTime={new Date(site.at).toISOString()}>{day}</time>
         <details className="dr-check">
-          <summary className={`dr-verified${verified ? " ok" : ""}`} title={t("查验")}>
-            {verified ? `✓ ${t("签名已验证")}` : t("未验证签名")}
+          <summary className={`dr-verified${verified ? " ok" : ""}`} title={t("Verify")}>
+            {verified ? `✓ ${t("Signature verified")}` : t("Signature not verified")}
           </summary>
           <dl>
             {rows.map(([k, v]) => (

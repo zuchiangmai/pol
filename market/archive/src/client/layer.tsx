@@ -44,7 +44,7 @@ export function BlockLayer({
     return () => clearTimeout(timer);
   }, [id]);
   const b = w.blocks.get(id);
-  const label = b?.may.see && b.state !== "drop" ? nameOf(b, chan, t) : t("素材不存在");
+  const label = b?.may.see && b.state !== "drop" ? nameOf(b, chan, t) : t("Item not found");
   return (
     <div className="ar-scrim">
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: a click on a link inside the layer, heard on its way up */}
@@ -52,10 +52,10 @@ export function BlockLayer({
         <nav className="ar-lnav">
           <a href={chanHref(w, chan)} className={`vis-${visOf(chan)}`}>
             <Chevron />
-            <span>{chan.title || t("未命名")}</span>
+            <span>{chan.title || t("Untitled")}</span>
           </a>
           <Pager at={at} total={seq.length} step={step} t={t} />
-          <button type="button" className="ar-x" aria-label={t("关闭")} onClick={close}>
+          <button type="button" className="ar-x" aria-label={t("Close")} onClick={close}>
             <X />
           </button>
         </nav>

@@ -46,7 +46,7 @@ function capturePosterFrame(video: HTMLVideoElement): ReadVideo["cover"] | undef
       dataUrl = canvas.toDataURL("image/jpeg", 0.72);
     }
     if (!dataUrl.startsWith("data:image/")) return undefined;
-    const decoded = bytesOf(dataUrl, "无法读取此文件");
+    const decoded = bytesOf(dataUrl, "Can’t read this file.");
     return { ...decoded, w: canvas.width, h: canvas.height };
   } catch {
     return undefined;
@@ -116,11 +116,11 @@ async function probeVideoElement(file: Blob, type: string): Promise<Omit<ReadVid
 /** Validates a short video file (<= 50 MB, MP4/MOV/WebM), checks its container header, and extracts dimensions, duration, and a poster frame when supported. */
 export async function readVideo(file: File): Promise<ReadVideo> {
   const type = videoType(file);
-  if (!type) throw new Error("仅支持图片、视频、PDF 和 PPTX");
-  if (file.size === 0) throw new Error("无法读取此文件");
-  if (file.size > ATTACH_MAX) throw new Error("文件过大，上限为 50 MB");
+  if (!type) throw new Error("Only images, videos, PDF and PPTX are supported.");
+  if (file.size === 0) throw new Error("Can’t read this file.");
+  if (file.size > ATTACH_MAX) throw new Error("This file is over the 50 MB limit.");
   const bytes = new Uint8Array(await file.arrayBuffer());
-  if (!hasValidContainerHeader(bytes, type)) throw new Error("无法读取此文件");
+  if (!hasValidContainerHeader(bytes, type)) throw new Error("Can’t read this file.");
   const meta = await probeVideoElement(file, type).catch(() => ({}));
   return { bytes, type, ...meta };
 }

@@ -66,29 +66,29 @@ window.addEventListener("message",function(ev){
 
 function gardenPickerLabels(t: T): MaterialPickerLabels {
   return {
-    sourcesAria: t("素材来源"),
-    archiveTab: t("公共档案馆"),
-    privateTab: t("我的私密素材"),
-    privateHint: t("仅自己可见的录音、笔记与图片素材"),
-    channelFilterAria: t("专题筛选"),
-    allChannels: t("全部专题"),
-    dateButton: t("按日期"),
-    clearDate: t("清除日期"),
-    dateHint: t("按活动或记录日期筛选"),
-    searchAria: t("搜索素材"),
-    searchPlaceholder: t("搜索标题或正文…"),
-    allTags: t("全部标签"),
-    allKinds: t("全部类型"),
-    kindAudio: t("音频"),
-    kindImage: t("图片"),
-    kindVideo: t("视频"),
-    kindFile: t("文件"),
-    kindText: t("笔记"),
-    kindLink: t("链接"),
-    privateBadge: t("私密"),
-    loadingQuotes: t("正在读取录音摘句…"),
-    emptyArchive: t("档案馆暂无可引用素材"),
-    emptyPrivate: t("暂无个人私密素材"),
+    sourcesAria: t("Material sources"),
+    archiveTab: t("City Archive"),
+    privateTab: t("My Private Items"),
+    privateHint: t("Recordings, notes, and images visible only to you"),
+    channelFilterAria: t("Filter by collection"),
+    allChannels: t("All collections"),
+    dateButton: t("By date"),
+    clearDate: t("Clear date"),
+    dateHint: t("Filter by event or record date"),
+    searchAria: t("Search materials"),
+    searchPlaceholder: t("Search title or text…"),
+    allTags: t("All tags"),
+    allKinds: t("All types"),
+    kindAudio: t("Audio"),
+    kindImage: t("Images"),
+    kindVideo: t("Videos"),
+    kindFile: t("Files"),
+    kindText: t("Notes"),
+    kindLink: t("Links"),
+    privateBadge: t("Private"),
+    loadingQuotes: t("Loading transcript quotes…"),
+    emptyArchive: t("No items in the City Archive yet"),
+    emptyPrivate: t("No private items yet"),
   };
 }
 
@@ -203,7 +203,7 @@ export function Studio({
           `inline:${bind || editId}`,
         );
         if (data.done === true) {
-          toast(t("已保存修改"));
+          toast(t("Changes saved"));
         }
       } else if (data.type === "garden:open-article" && typeof data.id === "string") {
         setTabTouched(true);
@@ -271,9 +271,9 @@ export function Studio({
     if (art.title.trim() || art.html.replace(/<[^>]+>/g, "").trim().length > 20) {
       void ask({
         kind: "yesNo",
-        title: t("删除这篇文章？"),
-        body: t("删除后可以通过顶部撤回按钮找回。"),
-        yes: t("删除"),
+        title: t("Delete this essay?"),
+        body: t("You can restore it using the Undo button at the top."),
+        yes: t("Delete"),
         danger: true,
       }).then((ok) => {
         if (ok) doRemove();
@@ -313,7 +313,7 @@ export function Studio({
         }),
         "profile:avatar",
       );
-      toast(t("头像已更新"));
+      toast(t("Avatar updated"));
     } catch (err) {
       toast(said(err), true);
     }
@@ -340,7 +340,7 @@ export function Studio({
     const normalized = /^(https?:\/\/|mailto:|\/)/i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
     const safeUrl = cleanHref(normalized);
     if (!safeUrl) {
-      toast(t("请输入有效的网址（如 https://...）"), true);
+      toast(t("Please enter a valid URL (such as https://...)"), true);
       return;
     }
     const nextLinks: readonly CardLink[] = [...effectiveLinks, { label, url: safeUrl }].slice(0, 8);
@@ -396,7 +396,7 @@ export function Studio({
     try {
       const res = await face.publishStudioSite();
       if (res.status === "done") {
-        toast(t("花园已发布"));
+        toast(t("Garden published"));
         openCard("share");
       }
     } catch (err) {
@@ -415,7 +415,7 @@ export function Studio({
       const parsed = await face.siteFiles(files);
       await face.importStudioFiles(parsed);
       setActiveArticleId(null);
-      toast(t("已导入自定义网页，点击右侧文字即可微调"));
+      toast(t("Custom webpage imported. Click any text on the right to fine-tune it."));
     } catch (err) {
       toast(said(err), true);
     }
@@ -427,11 +427,11 @@ export function Studio({
     try {
       const extracted = await face.extractPdfText(pdf);
       if (!extracted.trim()) {
-        toast(t("未能从 PDF 中提取到可识别文字"), true);
+        toast(t("No readable text could be extracted from this PDF."), true);
         return;
       }
       setAttachments((prev) => [...prev, { id: `pdf-${Date.now()}`, label: pdf.name, text: extracted }]);
-      toast(t("已读取简历文字（仅在本机处理）"));
+      toast(t("Extracted resume text locally on your device"));
     } catch (err) {
       toast(said(err), true);
     }
@@ -441,7 +441,7 @@ export function Studio({
     const zipBytes = writeZip(bakedClean.files);
     const name = `${g.handle || "garden"}.zip`;
     face.downloadBytes(name, zipBytes, "application/zip");
-    toast(t("已下载网站备份包"));
+    toast(t("Downloaded site backup (.zip)"));
   };
 
   const promptText = uploadPrompt(t);
@@ -453,17 +453,17 @@ export function Studio({
     "claude-web": "Claude",
     chatgpt: "ChatGPT",
     gemini: "Gemini",
-    other: t("其他"),
+    other: t("Other"),
   };
 
   const copyExternalPrompt = async (): Promise<boolean> => {
     try {
       await face.copy(promptText);
       setCopiedPrompt(true);
-      toast(t("提示词已复制"));
+      toast(t("Prompt copied."));
       return true;
     } catch {
-      toast(t("复制失败"), true);
+      toast(t("Couldn’t copy."), true);
       return false;
     }
   };
@@ -474,18 +474,18 @@ export function Studio({
     face.openAfter(launch.url, copyExternalPrompt);
   };
 
-  const spaceLabel = g.space ? `${t("空间")} ${formatSpace(g.space.used, g.space.quota)}` : "";
+  const spaceLabel = g.space ? `${t("Storage")} ${formatSpace(g.space.used, g.space.quota)}` : "";
   const hasClassicStationery = g.shown.kind === "garden" || draft.rev > 0;
   const menuItems: MenuItem[] = [
     {
-      label: t("预览公开效果"),
+      label: t("Preview Public Site"),
       icon: <Eye size={15} aria-hidden="true" />,
       onSelect: () => setVisitorSlug(null),
     },
     ...(g.handle && !closed
       ? [
           {
-            label: t("分享与名片二维码"),
+            label: t("Share & QR Card"),
             icon: <Share2 size={15} aria-hidden="true" />,
             onSelect: () => openCard("share"),
           },
@@ -494,7 +494,7 @@ export function Studio({
     ...(!closed && g.studioCanUndo
       ? [
           {
-            label: t("撤回上一步"),
+            label: t("Undo Last Step"),
             icon: <RotateCcw size={15} aria-hidden="true" />,
             onSelect: () => {
               void face.studioUndo();
@@ -503,19 +503,19 @@ export function Studio({
         ]
       : []),
     {
-      label: t("历史版本"),
+      label: t("Version History"),
       icon: <HistoryIcon size={15} aria-hidden="true" />,
       onSelect: () => void ask({ kind: "history" }),
     },
     {
-      label: t("导出网站备份 (.zip)"),
+      label: t("Export Site Backup (.zip)"),
       icon: <Download size={15} aria-hidden="true" />,
       onSelect: exportStaticZip,
     },
     ...(hasClassicStationery
       ? [
           {
-            label: t("打开经典信纸页"),
+            label: t("Open Classic Stationery"),
             onSelect: () => go("/garden/edit"),
           },
         ]
@@ -524,20 +524,20 @@ export function Studio({
     ...(g.shown.kind && !g.shown.off && !closed
       ? [
           {
-            label: t("撤下花园"),
+            label: t("Unpublish Garden"),
             icon: <Trash2 size={15} aria-hidden="true" />,
             danger: true,
             onSelect: () =>
               void ask({
                 kind: "yesNo",
-                title: t("撤下花园？"),
-                body: t("撤下后将从展厅隐去，他人无法访问；历史版本仍会保留。"),
-                yes: t("撤下"),
+                title: t("Unpublish your garden?"),
+                body: t("Unpublishing hides this from the gallery so others can’t view it. Previous versions are kept."),
+                yes: t("Unpublish"),
                 danger: true,
               }).then((ok) => {
                 if (ok) {
                   void face.unpublish().then(
-                    () => toast(t("已撤下")),
+                    () => toast(t("Unpublished")),
                     (e) => toast(said(e), true),
                   );
                 }
@@ -559,7 +559,7 @@ export function Studio({
     const snippet = [item.title, item.fullText || item.excerpt, item.url || ""].filter(Boolean).join("\n");
     setAttachments((prev) => [...prev, { id: `mat-${item.id}-${Date.now()}`, label: item.title, text: snippet }]);
     setPickerTarget(null);
-    toast(t("已加入参考资料"));
+    toast(t("Added to references"));
   };
 
   const addItemsAsCuration = (items: readonly PickerMaterialItem[], targetCurationId?: string): void => {
@@ -587,7 +587,7 @@ export function Studio({
       );
       setPickerTarget(null);
       setExpandedCurId(targetCurationId);
-      toast(t("已添加到策展单"));
+      toast(t("Added to curation"));
       return;
     }
     const id = `cur-${Date.now().toString(36)}`;
@@ -597,7 +597,7 @@ export function Studio({
         curations: [
           {
             id,
-            title: items[0]?.channelTitle || t("我的推荐单"),
+            title: items[0]?.channelTitle || t("My Picks"),
             note: items
               .map((x) => x.title)
               .slice(0, 3)
@@ -613,7 +613,7 @@ export function Studio({
     setPickerTarget(null);
     selectTab("home");
     setExpandedCurId(id);
-    toast(t("已新建策展单，可填写标题和推荐语"));
+    toast(t("Created curation list — add a title and note"));
   };
 
   const handleLoadQuotes = async (itemId: string): Promise<readonly PickerTapeQuote[]> => {
@@ -629,7 +629,7 @@ export function Studio({
         ? bakedClean.homeHtml
         : (bakedClean.articleHtmlBySlug[visitorSlug] ?? bakedClean.homeHtml);
 
-  const publishLabel = g.busy ? t("发布中…") : !liveStatic ? t("发布") : studioDirty ? t("发布更新") : t("分享");
+  const publishLabel = g.busy ? t("Publishing…") : !liveStatic ? t("Publish") : studioDirty ? t("Publish Update") : t("Share");
 
   return (
     <div className="frame gs-studio-shell">
@@ -639,12 +639,12 @@ export function Studio({
           <>
             {!closed ? (
               <button type="button" className="gs-handle-pill gs-hide-mobile" onClick={() => openCard(g.handle ? "share" : "static")}>
-                {g.handle ? `@${g.handle}` : t("设置 @名字")}
+                {g.handle ? `@${g.handle}` : t("Claim @handle")}
               </button>
             ) : g.handle ? (
               <span className="gs-handle-text gs-hide-mobile">@{g.handle}</span>
             ) : null}
-            {!closed && liveStatic && studioDirty ? <span className="gs-dirty-hint gs-hide-mobile">{t("未发布更改")}</span> : null}
+            {!closed && liveStatic && studioDirty ? <span className="gs-dirty-hint gs-hide-mobile">{t("Unpublished changes")}</span> : null}
           </>
         }
         right={
@@ -653,8 +653,8 @@ export function Studio({
               <button
                 type="button"
                 className="dr-bar-ico gs-hide-mobile"
-                aria-label={t("撤回")}
-                title={t("撤回")}
+                aria-label={t("Undo")}
+                title={t("Undo")}
                 disabled={!g.studioCanUndo}
                 onClick={() => void face.studioUndo()}
               >
@@ -664,7 +664,7 @@ export function Studio({
 
             <UiMenu
               trigger={
-                <button type="button" className="dr-bar-ico" aria-label={t("更多")}>
+                <button type="button" className="dr-bar-ico" aria-label={t("More")}>
                   <MoreHorizontal size={16} aria-hidden="true" />
                 </button>
               }
@@ -685,7 +685,7 @@ export function Studio({
         }
       />
 
-      {closed ? <div className="gs-closed-banner dr-closed">{t("这座城已关闭，不能再发布。")}</div> : null}
+      {closed ? <div className="gs-closed-banner dr-closed">{t("This city has closed. You can no longer publish.")}</div> : null}
 
       <input
         ref={avatarInputRef}
@@ -723,35 +723,35 @@ export function Studio({
       />
 
       <main className={`gs-grid${zen ? " zen" : ""}${drawerOpen ? " drawer-open" : ""}`}>
-        <section className="gs-left-col" aria-label={t("花园工作台")}>
+        <section className="gs-left-col" aria-label={t("Garden Studio")}>
           <div className="gs-drawer-head">
-            <span>{t("编辑我的花园")}</span>
+            <span>{t("Edit My Garden")}</span>
             <button type="button" className="gs-mini-btn" onClick={() => setDrawerOpen(false)}>
-              {t("看页面效果")}
+              {t("View Page")}
             </button>
           </div>
 
           <div className="gs-mod-head">
-            <div className="gs-mod-tabs" role="tablist" aria-label={t("花园栏目")}>
+            <div className="gs-mod-tabs" role="tablist" aria-label={t("Garden Sections")}>
               <button type="button" role="tab" className="gs-mod-tab" aria-selected={tab === "home"} onClick={() => selectTab("home")}>
                 <Home size={13} aria-hidden="true" />
-                <span>{t("主页")}</span>
+                <span>{t("Home")}</span>
               </button>
               <button type="button" role="tab" className="gs-mod-tab" aria-selected={tab === "write"} onClick={() => selectTab("write")}>
                 <PenLine size={13} aria-hidden="true" />
-                <span>{t("写文章")}</span>
+                <span>{t("Write")}</span>
                 {studio.articles.length > 0 ? <span className="gs-tab-cnt">{studio.articles.length}</span> : null}
               </button>
               <button type="button" role="tab" className="gs-mod-tab" aria-selected={tab === "style"} onClick={() => selectTab("style")}>
                 <Sparkles size={13} aria-hidden="true" />
-                <span>{t("风格")}</span>
+                <span>{t("Style")}</span>
               </button>
             </div>
             <button
               type="button"
               className="gs-collapse-btn gs-hide-mobile"
-              aria-label={t("收起侧边栏")}
-              title={t("收起侧边栏")}
+              aria-label={t("Hide Sidebar")}
+              title={t("Hide Sidebar")}
               onClick={() => setZen(true)}
             >
               <PanelLeftClose size={15} aria-hidden="true" />
@@ -763,7 +763,7 @@ export function Studio({
               <>
                 {studio.externalHtml ? (
                   <div className="gs-inspire-banner">
-                    <span>{t("当前使用自定义导入网页。点击右侧文字可直接修改，或切回智能模板。")}</span>
+                    <span>{t("Using an imported custom webpage. Click text on the right to edit, or switch back to a template.")}</span>
                     {!closed ? (
                       <button
                         type="button"
@@ -775,21 +775,21 @@ export function Studio({
                           }, "reset:template")
                         }
                       >
-                        {t("切回模板")}
+                        {t("Use Template")}
                       </button>
                     ) : null}
                   </div>
                 ) : null}
 
                 <div className="gs-card-sec">
-                  <div className="gs-sec-title">{t("我的名片")}</div>
+                  <div className="gs-sec-title">{t("My Card")}</div>
                   <div className="gs-profile-row">
                     <button
                       type="button"
                       className="gs-avatar-btn"
                       disabled={closed}
-                      aria-label={t("更换头像")}
-                      title={t("更换头像")}
+                      aria-label={t("Change Avatar")}
+                      title={t("Change Avatar")}
                       onClick={() => avatarInputRef.current?.click()}
                     >
                       {avatarPreviewSrc ? (
@@ -810,8 +810,8 @@ export function Studio({
                         value={studio.profile.name}
                         maxLength={60}
                         disabled={closed}
-                        placeholder={t("你的名字")}
-                        aria-label={t("名字")}
+                        placeholder={t("Your name")}
+                        aria-label={t("Name")}
                         onChange={(e) =>
                           void face.changeStudio((s) => ({ ...s, profile: { ...s.profile, name: e.target.value } }), "profile:name")
                         }
@@ -822,8 +822,8 @@ export function Studio({
                         value={studio.profile.kicker}
                         maxLength={60}
                         disabled={closed}
-                        placeholder={t("一句近况或所在城市（选填）")}
-                        aria-label={t("近况或城市")}
+                        placeholder={t("Current focus or city (optional)")}
+                        aria-label={t("Focus or city")}
                         onChange={(e) =>
                           void face.changeStudio((s) => ({ ...s, profile: { ...s.profile, kicker: e.target.value } }), "profile:kicker")
                         }
@@ -837,8 +837,8 @@ export function Studio({
                     value={studio.profile.tagline}
                     maxLength={400}
                     disabled={closed}
-                    placeholder={t("写一两句介绍，让来访的人认识你…")}
-                    aria-label={t("个人简介")}
+                    placeholder={t("Write a short bio so visitors know who you are…")}
+                    aria-label={t("Bio", { $ctx: "studio bio field" })}
                     onChange={(e) =>
                       void face.changeStudio((s) => ({ ...s, profile: { ...s.profile, tagline: e.target.value } }), "profile:tagline")
                     }
@@ -852,7 +852,7 @@ export function Studio({
                           <button
                             type="button"
                             className="gs-chip-del"
-                            aria-label={t("删除链接")}
+                            aria-label={t("Delete Link")}
                             onClick={() => handleRemoveSocialLink(idx)}
                           >
                             <X size={11} aria-hidden="true" />
@@ -863,7 +863,7 @@ export function Studio({
                     {!closed && effectiveLinks.length < 8 && !addingLink ? (
                       <button type="button" className="gs-mini-btn" onClick={() => setAddingLink(true)}>
                         <Link2 size={12} aria-hidden="true" />
-                        <span>{t("添加社交链接")}</span>
+                        <span>{t("Add Social Link")}</span>
                       </button>
                     ) : null}
                   </div>
@@ -881,8 +881,8 @@ export function Studio({
                         className="gs-field-inp"
                         value={linkLabel}
                         maxLength={32}
-                        placeholder={t("名称（如 GitHub / 小红书）")}
-                        aria-label={t("链接名称")}
+                        placeholder={t("Label (e.g. GitHub / X)")}
+                        aria-label={t("Link label")}
                         onChange={(e) => setLinkLabel(e.target.value)}
                       />
                       <input
@@ -890,15 +890,15 @@ export function Studio({
                         className="gs-field-inp"
                         value={linkUrl}
                         placeholder="https://..."
-                        aria-label={t("链接网址")}
+                        aria-label={t("Link URL")}
                         onChange={(e) => setLinkUrl(e.target.value)}
                       />
                       <div className="gs-chip-row">
                         <button type="submit" className="gs-mini-btn on">
-                          {t("添加")}
+                          {t("Add")}
                         </button>
                         <button type="button" className="gs-mini-btn" onClick={() => setAddingLink(false)}>
-                          {t("取消")}
+                          {t("Cancel")}
                         </button>
                       </div>
                     </form>
@@ -907,16 +907,16 @@ export function Studio({
 
                 <div className="gs-card-sec">
                   <div className="gs-sec-row">
-                    <span className="gs-sec-title">{t("文章与随笔")}</span>
+                    <span className="gs-sec-title">{t("Essays & Notes")}</span>
                     {!closed ? (
                       <button type="button" className="gs-bar-pill" onClick={addNewArticle}>
                         <Plus size={12} aria-hidden="true" />
-                        <span>{t("写新文章")}</span>
+                        <span>{t("New article")}</span>
                       </button>
                     ) : null}
                   </div>
                   {sortedArticles.length === 0 ? (
-                    <span className="gs-sec-hint">{t("还没有文章。写下的长文会收录在你的花园主页里。")}</span>
+                    <span className="gs-sec-hint">{t("No essays yet. Anything you write appears on your garden home.")}</span>
                   ) : (
                     <div className="gs-compact-list">
                       {sortedArticles.slice(0, 4).map((art) => (
@@ -931,16 +931,16 @@ export function Studio({
                             setDrawerOpen(false);
                           }}
                         >
-                          <span className="gs-compact-title">{art.title.trim() || t("未命名草稿")}</span>
+                          <span className="gs-compact-title">{art.title.trim() || t("Untitled draft")}</span>
                           <span className="gs-compact-badges">
-                            {art.pinned ? <span className="gs-pill-tag">{t("精选")}</span> : null}
-                            {!art.enabled ? <span className="gs-pill-muted">{t("草稿")}</span> : null}
+                            {art.pinned ? <span className="gs-pill-tag">{t("Featured")}</span> : null}
+                            {!art.enabled ? <span className="gs-pill-muted">{t("Draft")}</span> : null}
                           </span>
                         </button>
                       ))}
                       {sortedArticles.length > 4 ? (
                         <button type="button" className="gs-link-more" onClick={() => selectTab("write")}>
-                          {t("查看全部 {n} 篇文章", { n: sortedArticles.length })}
+                          {t("View all {n} essays", { n: sortedArticles.length })}
                         </button>
                       ) : null}
                     </div>
@@ -949,11 +949,11 @@ export function Studio({
 
                 <div className="gs-card-sec">
                   <div className="gs-sec-row">
-                    <span className="gs-sec-title">{t("我的策展")}</span>
+                    <span className="gs-sec-title">{t("My Curations")}</span>
                     {!closed ? (
                       <button type="button" className="gs-mini-btn on" onClick={() => setPickerTarget({ kind: "curation" })}>
                         <Plus size={12} aria-hidden="true" />
-                        <span>{t("挑选素材")}</span>
+                        <span>{t("Pick Items")}</span>
                       </button>
                     ) : null}
                   </div>
@@ -986,7 +986,7 @@ export function Studio({
                                     {
                                       id,
                                       title: ch.title,
-                                      note: t("来自档案馆专题，共 {n} 条内容", { n: chanItems.length }),
+                                      note: t("From Archive channel · {n} items", { n: chanItems.length }),
                                       enabled: true,
                                       channelRef: ch.id,
                                       items: chanItems,
@@ -1007,7 +1007,7 @@ export function Studio({
                   ) : null}
 
                   {studio.curations.length === 0 ? (
-                    <span className="gs-sec-hint">{t("把档案馆里的好文章、录音摘句整理成你的推荐单。")}</span>
+                    <span className="gs-sec-hint">{t("Curate favorite Archive posts and audio quotes into personal reading lists.")}</span>
                   ) : null}
 
                   {studio.curations.map((cur) => {
@@ -1015,15 +1015,15 @@ export function Studio({
                     return (
                       <div key={cur.id} className={`gs-mod-card${cur.enabled ? "" : " off"}`}>
                         <div className="gs-mod-top">
-                          <span className="gs-mod-tag">{t("{n} 条推荐", { n: cur.items.length })}</span>
+                          <span className="gs-mod-tag">{t("{n} picks", { n: cur.items.length })}</span>
                           <div className="gs-chip-row">
                             {!closed ? (
                               <>
                                 <button
                                   type="button"
                                   className={`gs-mini-btn${cur.pinned ? " on" : ""}`}
-                                  aria-label={t("置顶策展")}
-                                  title={t("置顶")}
+                                  aria-label={t("Pin curation")}
+                                  title={t("Pin")}
                                   onClick={() => updateCuration(cur.id, { pinned: !cur.pinned })}
                                 >
                                   <Star size={11} aria-hidden="true" />
@@ -1033,19 +1033,19 @@ export function Studio({
                                   className={`gs-mini-btn${cur.enabled ? " on" : ""}`}
                                   onClick={() => updateCuration(cur.id, { enabled: !cur.enabled })}
                                 >
-                                  {cur.enabled ? t("公开") : t("隐藏")}
+                                  {cur.enabled ? t("Public") : t("Hidden")}
                                 </button>
                               </>
                             ) : null}
                             <button type="button" className="gs-mini-btn" onClick={() => setExpandedCurId(expanded ? null : cur.id)}>
                               {expanded ? <ChevronUp size={12} aria-hidden="true" /> : <ChevronDown size={12} aria-hidden="true" />}
-                              <span>{expanded ? t("收起") : t("编辑")}</span>
+                              <span>{expanded ? t("Collapse") : t("Edit")}</span>
                             </button>
                             {!closed ? (
                               <button
                                 type="button"
                                 className="gs-mini-btn danger"
-                                aria-label={t("删除策展")}
+                                aria-label={t("Delete curation")}
                                 onClick={() =>
                                   void face.changeStudio((s) => ({
                                     ...s,
@@ -1066,8 +1066,8 @@ export function Studio({
                               className="gs-field-inp gs-field-strong"
                               value={cur.title}
                               maxLength={120}
-                              placeholder={t("策展单标题…")}
-                              aria-label={t("策展标题")}
+                              placeholder={t("Curation title…")}
+                              aria-label={t("Curation title")}
                               onChange={(e) => updateCuration(cur.id, { title: e.target.value })}
                             />
                             <textarea
@@ -1075,8 +1075,8 @@ export function Studio({
                               rows={2}
                               value={cur.note}
                               maxLength={400}
-                              placeholder={t("写几句你的推荐理由…")}
-                              aria-label={t("推荐理由")}
+                              placeholder={t("Why you recommend these…")}
+                              aria-label={t("Recommendation note")}
                               onChange={(e) => updateCuration(cur.id, { note: e.target.value })}
                             />
                             {cur.items.length > 0 ? (
@@ -1087,7 +1087,7 @@ export function Studio({
                                     <button
                                       type="button"
                                       className="gs-chip-del"
-                                      aria-label={t("移除条目")}
+                                      aria-label={t("Remove item")}
                                       onClick={() =>
                                         updateCuration(cur.id, {
                                           items: cur.items.filter((_, i) => i !== idx),
@@ -1106,7 +1106,7 @@ export function Studio({
                               onClick={() => setPickerTarget({ kind: "curation", curationId: cur.id })}
                             >
                               <Plus size={12} aria-hidden="true" />
-                              <span>{t("继续添加素材")}</span>
+                              <span>{t("Add More Items")}</span>
                             </button>
                           </div>
                         ) : (
@@ -1121,9 +1121,11 @@ export function Studio({
                 </div>
 
                 <div className="gs-card-sec">
-                  <div className="gs-sec-title">{t("我主持的活动")}</div>
+                  <div className="gs-sec-title">{t("Events I Hosted")}</div>
                   {g.hostedEvents.length === 0 ? (
-                    <span className="gs-sec-hint">{t("你在「活动」里发起或主持过的聚会，会自动出现在这里供你勾选展示。")}</span>
+                    <span className="gs-sec-hint">
+                      {t("Gatherings you host in Events appear here automatically so you can feature them.")}
+                    </span>
                   ) : null}
                   {g.hostedEvents.map((ev) => (
                     <div key={ev.id} className={`gs-mod-card${ev.enabled ? "" : " off"}`}>
@@ -1149,7 +1151,7 @@ export function Studio({
                             })
                           }
                         >
-                          {ev.enabled ? t("公开") : t("隐藏")}
+                          {ev.enabled ? t("Public") : t("Hidden")}
                         </button>
                       </div>
                       <div className="gs-mod-title">{ev.title}</div>
@@ -1159,8 +1161,8 @@ export function Studio({
                           className="gs-field-inp"
                           value={ev.note}
                           maxLength={120}
-                          placeholder={t("补充一句你的主持角色或回顾…")}
-                          aria-label={t("活动备注")}
+                          placeholder={t("Add a short note on your role or recap…")}
+                          aria-label={t("Event note")}
                           onChange={(e) =>
                             void face.changeStudio((s) => {
                               const prev = s.eventOverrides[ev.id];
@@ -1186,18 +1188,18 @@ export function Studio({
             {tab === "write" ? (
               <>
                 <div className="gs-sec-row">
-                  <span className="gs-sec-title">{t("文章目录")}</span>
+                  <span className="gs-sec-title">{t("All Essays")}</span>
                   {!closed ? (
                     <button type="button" className="gs-bar-pill" onClick={addNewArticle}>
                       <Plus size={12} aria-hidden="true" />
-                      <span>{t("写新文章")}</span>
+                      <span>{t("New article")}</span>
                     </button>
                   ) : null}
                 </div>
 
                 {sortedArticles.length === 0 ? (
                   <div className="gs-mod-card">
-                    <span className="gs-mod-sub">{t("还没有文章，点击右上角「写新文章」即可开始动笔。")}</span>
+                    <span className="gs-mod-sub">{t("No essays yet — tap New Essay to start writing.")}</span>
                   </div>
                 ) : null}
 
@@ -1213,8 +1215,8 @@ export function Studio({
                               <button
                                 type="button"
                                 className={`gs-mini-btn${art.pinned ? " on" : ""}`}
-                                aria-label={t("置顶文章")}
-                                title={t("置顶")}
+                                aria-label={t("Pin essay")}
+                                title={t("Pin")}
                                 onClick={() => updateArticle(art.id, { pinned: !art.pinned })}
                               >
                                 <Star size={11} aria-hidden="true" />
@@ -1224,12 +1226,12 @@ export function Studio({
                                 className={`gs-mini-btn${art.enabled ? " on" : ""}`}
                                 onClick={() => updateArticle(art.id, { enabled: !art.enabled })}
                               >
-                                {art.enabled ? t("公开") : t("草稿")}
+                                {art.enabled ? t("Public") : t("Draft")}
                               </button>
                               <button
                                 type="button"
                                 className="gs-mini-btn danger"
-                                aria-label={t("删除文章")}
+                                aria-label={t("Delete article")}
                                 onClick={() => deleteArticle(art)}
                               >
                                 <Trash2 size={12} aria-hidden="true" />
@@ -1246,7 +1248,7 @@ export function Studio({
                           setDrawerOpen(false);
                         }}
                       >
-                        <span className="gs-mod-title">{art.title.trim() || t("未命名草稿")}</span>
+                        <span className="gs-mod-title">{art.title.trim() || t("Untitled draft")}</span>
                         {art.summary.trim() ? <span className="gs-mod-sub">{art.summary}</span> : null}
                       </button>
                     </div>
@@ -1260,7 +1262,9 @@ export function Studio({
                 {ui.inspireDna ? (
                   <div className="gs-inspire-banner">
                     <span>
-                      {t("正在借鉴 @{author} 的版式气质（仅参考排版，不复制对方内容）", { author: ui.inspireAuthor || "garden" })}
+                      {t("Borrowing layout vibe from @{author} (layout only, never their personal content)", {
+                        author: ui.inspireAuthor || "garden",
+                      })}
                     </span>
                     <button type="button" className="gs-mini-btn" onClick={() => uiActions.setInspiration("", "")}>
                       <X size={12} aria-hidden="true" />
@@ -1269,7 +1273,7 @@ export function Studio({
                 ) : null}
 
                 <div className="gs-card-sec">
-                  <div className="gs-sec-title">{t("精选版式")}</div>
+                  <div className="gs-sec-title">{t("Curated Styles")}</div>
                   <div className="gs-style-grid">
                     {FOUNDATION_STYLES.map((st) => {
                       const active = studio.styleId === st.id && !studio.externalHtml;
@@ -1321,14 +1325,14 @@ export function Studio({
 
                 <div className="gs-card-sec">
                   <div className="gs-sec-row">
-                    <span className="gs-sec-title">{t("让 AI 定制风格")}</span>
-                    <span className="gs-ai-status">{g.aiAvailable ? t("AI 在线") : t("预设匹配")}</span>
+                    <span className="gs-sec-title">{t("Customize Style with AI")}</span>
+                    <span className="gs-ai-status">{g.aiAvailable ? t("AI Ready") : t("Smart Presets")}</span>
                   </div>
 
                   {studio.turns.length === 0 ? (
                     <div className="gs-turn ai">
                       <div className="gs-bubble">
-                        {t("发一段自我介绍、贴上简历，或者描述你想要的氛围（比如水墨、海面夜色、极简留白），我会为你调整整站气质。")}
+                        {t("Share a short intro, attach a resume, or describe the mood you want — I’ll tailor your site’s look and feel.")}
                       </div>
                     </div>
                   ) : null}
@@ -1339,7 +1343,7 @@ export function Studio({
                       {turn.canUndo && g.studioCanUndo && !closed ? (
                         <button type="button" className="gs-mini-btn" onClick={() => void face.studioUndo()}>
                           <RotateCcw size={11} aria-hidden="true" />
-                          <span>{t("撤回上一版")}</span>
+                          <span>{t("Undo last version")}</span>
                         </button>
                       ) : null}
                     </div>
@@ -1347,14 +1351,14 @@ export function Studio({
                 </div>
 
                 <details className="gs-adv-box">
-                  <summary>{t("高级：导入自定义网页或用外部 AI 制作")}</summary>
+                  <summary>{t("Advanced: Import custom HTML or build with external AI")}</summary>
                   <div className="gs-adv-body">
-                    <span className="gs-sec-hint">{t("如果你用 Claude Code、Codex 等工具做好了网页，可以直接导入 .html 或 .zip。")}</span>
+                    <span className="gs-sec-hint">{t("Built a site in Claude Code or Codex? Import your .html or .zip directly.")}</span>
                     {!closed ? (
                       <div className="gs-chip-row">
                         <button type="button" className="gs-mini-btn" onClick={() => htmlInputRef.current?.click()}>
                           <FileCode2 size={12} aria-hidden="true" />
-                          <span>{t("导入网页 (.html / .zip)")}</span>
+                          <span>{t("Import Webpage (.html / .zip)")}</span>
                         </button>
                         <button
                           type="button"
@@ -1362,7 +1366,7 @@ export function Studio({
                           onClick={() => void face.pickFolder().then((list) => handleImportFiles(list))}
                         >
                           <FolderOpen size={12} aria-hidden="true" />
-                          <span>{t("上传文件夹")}</span>
+                          <span>{t("Upload folder")}</span>
                         </button>
                       </div>
                     ) : null}
@@ -1384,14 +1388,14 @@ export function Studio({
                     <div className="gs-chip-row">
                       <button type="button" className="gs-mini-btn" onClick={() => void copyExternalPrompt()}>
                         {copiedPrompt ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
-                        <span>{copiedPrompt ? t("已复制") : t("复制建站提示词")}</span>
+                        <span>{copiedPrompt ? t("Copied") : t("Copy Site Prompt")}</span>
                       </button>
                       <button type="button" className="gs-mini-btn" onClick={() => setShowPrompt(!showPrompt)}>
-                        <span>{showPrompt ? t("收起提示词") : t("查看提示词")}</span>
+                        <span>{showPrompt ? t("Hide Prompt") : t("View Prompt")}</span>
                       </button>
                       {launch.url ? (
                         <a className="gs-mini-btn" href={launch.url} target="_blank" rel="noopener noreferrer" onClick={openExternalAi}>
-                          <span>{t("在 {tool} 中打开", { tool: toolNames[tool] })}</span>
+                          <span>{t("Open in {tool}", { tool: toolNames[tool] })}</span>
                           <ExternalLink size={11} aria-hidden="true" />
                         </a>
                       ) : null}
@@ -1412,7 +1416,7 @@ export function Studio({
                       <span>{att.label}</span>
                       <button
                         type="button"
-                        aria-label={t("移除参考资料")}
+                        aria-label={t("Remove reference")}
                         onClick={() => setAttachments((prev) => prev.filter((x) => x.id !== att.id))}
                       >
                         <X size={11} aria-hidden="true" />
@@ -1426,8 +1430,8 @@ export function Studio({
                   className="gs-composer-ta"
                   rows={2}
                   value={chatText}
-                  placeholder={t("说说你想要的氛围，或粘贴一段自我介绍…")}
-                  aria-label={t("风格描述")}
+                  placeholder={t("Describe the mood you want, or paste a short self-intro…")}
+                  aria-label={t("Style prompt")}
                   onChange={(e) => setChatText(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -1440,15 +1444,15 @@ export function Studio({
                   <div className="gs-tool-row">
                     <button type="button" className="gs-tool-btn" onClick={() => setPickerTarget({ kind: "chat" })}>
                       <Plus size={12} aria-hidden="true" />
-                      <span>{t("引用素材")}</span>
+                      <span>{t("Cite Archive")}</span>
                     </button>
                     <button type="button" className="gs-tool-btn" onClick={() => pdfInputRef.current?.click()}>
                       <FileText size={12} aria-hidden="true" />
-                      <span>{t("简历 PDF")}</span>
+                      <span>{t("Resume PDF")}</span>
                     </button>
                   </div>
                   <button type="button" className="gs-send-btn" disabled={g.aiBusy} onClick={() => void sendPrompt()}>
-                    {g.aiBusy ? t("生成中…") : t("生成风格")}
+                    {g.aiBusy ? t("Generating…") : t("Apply Style")}
                   </button>
                 </div>
               </div>
@@ -1458,7 +1462,7 @@ export function Studio({
 
         <section
           className={`gs-right-col${dragging ? " dragging" : ""}`}
-          aria-label={t("个人花园实时画布")}
+          aria-label={t("Live Garden Canvas")}
           onDragOver={(e) => {
             if (!closed) {
               e.preventDefault();
@@ -1474,22 +1478,24 @@ export function Studio({
                 <div className="gs-canvas-left">
                   <button type="button" className="gs-mini-btn" aria-expanded={!zen} onClick={() => setZen(!zen)}>
                     {zen ? <PanelLeftOpen size={13} aria-hidden="true" /> : <PanelLeftClose size={13} aria-hidden="true" />}
-                    <span>{zen ? t("展开侧边栏") : t("收起侧边栏")}</span>
+                    <span>{zen ? t("Show Sidebar") : t("Hide Sidebar")}</span>
                   </button>
-                  <span className="gs-canvas-hint">{closed ? t("当前为只读预览") : t("点击页面上的文字可直接修改")}</span>
+                  <span className="gs-canvas-hint">
+                    {closed ? t("Read-only preview") : t("Click any text on the page to edit directly")}
+                  </span>
                 </div>
                 <div className="gs-canvas-tools">
-                  <fieldset className="gs-bar-seg" aria-label={t("预览尺寸")}>
+                  <fieldset className="gs-bar-seg" aria-label={t("Preview size")}>
                     <button type="button" aria-pressed={!phonePreview} onClick={() => setPhonePreview(false)}>
-                      {t("桌面")}
+                      {t("Desktop")}
                     </button>
                     <button type="button" aria-pressed={phonePreview} onClick={() => setPhonePreview(true)}>
-                      {t("手机")}
+                      {t("Mobile")}
                     </button>
                   </fieldset>
                   <button type="button" className="gs-mini-btn" onClick={() => setVisitorSlug(null)}>
                     <Eye size={12} aria-hidden="true" />
-                    <span>{t("预览公开效果")}</span>
+                    <span>{t("Preview Public Site")}</span>
                   </button>
                 </div>
               </div>
@@ -1500,7 +1506,7 @@ export function Studio({
                 ref={iframeRef}
                 id="gs-site-iframe"
                 className="gs-site-iframe"
-                title={t("我的花园预览")}
+                title={t("My Garden Preview")}
                 sandbox="allow-scripts"
                 referrerPolicy="no-referrer"
                 srcDoc={mountedRef.current.srcDoc}
@@ -1531,7 +1537,7 @@ export function Studio({
                   onAskUrl={async (was) => {
                     const ans = await ask({
                       kind: "url",
-                      title: t("插入链接"),
+                      title: t("Insert Link"),
                       ph: "https://...",
                       was,
                     });
@@ -1543,7 +1549,7 @@ export function Studio({
           </div>
 
           {!closed ? (
-            <nav className="gs-mobile-dock" aria-label={t("移动端快捷操作")}>
+            <nav className="gs-mobile-dock" aria-label={t("Mobile quick actions")}>
               <button
                 type="button"
                 className={`gs-dock-btn${drawerOpen && tab === "home" ? " on" : ""}`}
@@ -1553,7 +1559,7 @@ export function Studio({
                 }}
               >
                 <Home size={13} aria-hidden="true" />
-                <span>{t("主页")}</span>
+                <span>{t("Home")}</span>
               </button>
               <button
                 type="button"
@@ -1564,7 +1570,7 @@ export function Studio({
                 }}
               >
                 <PenLine size={13} aria-hidden="true" />
-                <span>{t("文章")}</span>
+                <span>{t("Articles")}</span>
               </button>
               <button
                 type="button"
@@ -1575,11 +1581,11 @@ export function Studio({
                 }}
               >
                 <Sparkles size={13} aria-hidden="true" />
-                <span>{t("风格")}</span>
+                <span>{t("Style")}</span>
               </button>
               <button type="button" className="gs-bar-pill" onClick={addNewArticle}>
                 <Plus size={12} aria-hidden="true" />
-                <span>{t("写新文章")}</span>
+                <span>{t("New article")}</span>
               </button>
             </nav>
           ) : null}
@@ -1592,8 +1598,8 @@ export function Studio({
           onOpenChange={(on) => {
             if (!on) setPickerTarget(null);
           }}
-          title={pickerTarget.kind === "chat" ? t("选择参考素材") : t("从档案馆挑选推荐内容")}
-          closeLabel={t("关闭")}
+          title={pickerTarget.kind === "chat" ? t("Choose Reference Material") : t("Pick Items from Archive")}
+          closeLabel={t("Close")}
           closable
         >
           <MaterialPicker
@@ -1609,13 +1615,13 @@ export function Studio({
               ? {
                   renderBatchBar: (sel, clear) => (
                     <div className="gs-sec-row">
-                      <span>{t("已选 {n} 条内容", { n: sel.length })}</span>
+                      <span>{t("{n} selected", { n: sel.length })}</span>
                       <div className="gs-chip-row">
                         <button type="button" className="gs-mini-btn" onClick={clear}>
-                          {t("清空")}
+                          {t("Clear")}
                         </button>
                         <button type="button" className="gs-send-btn" onClick={() => addItemsAsCuration(sel, pickerTarget.curationId)}>
-                          {t("完成添加")}
+                          {t("Add Selected")}
                         </button>
                       </div>
                     </div>
@@ -1625,11 +1631,11 @@ export function Studio({
             renderItemActions={(item) =>
               pickerTarget.kind === "chat" ? (
                 <button type="button" className="gs-mini-btn on" onClick={() => addMaterialToChat(item)}>
-                  {t("加入参考")}
+                  {t("Use as Reference")}
                 </button>
               ) : (
                 <button type="button" className="gs-mini-btn on" onClick={() => addItemsAsCuration([item], pickerTarget.curationId)}>
-                  {t("加入推荐")}
+                  {t("Add to Picks")}
                 </button>
               )
             }
@@ -1638,10 +1644,10 @@ export function Studio({
       ) : null}
 
       {visitorSlug !== false ? (
-        <div className="gs-visitor-overlay" role="dialog" aria-label={t("公开效果预览")}>
+        <div className="gs-visitor-overlay" role="dialog" aria-label={t("Public Site Preview")}>
           <iframe
             className="gs-site-iframe"
-            title={t("公开效果预览")}
+            title={t("Public Site Preview")}
             sandbox="allow-scripts"
             referrerPolicy="no-referrer"
             srcDoc={visitorHtml}
@@ -1653,11 +1659,11 @@ export function Studio({
             </span>
             {visitorSlug ? (
               <button type="button" className="gs-mini-btn" onClick={() => setVisitorSlug(null)}>
-                {t("回到花园首页")}
+                {t("Back to Garden Home")}
               </button>
             ) : null}
             <button type="button" className="gs-mini-btn on" onClick={() => setVisitorSlug(false)}>
-              {t("返回编辑")}
+              {t("Back to Studio")}
             </button>
           </nav>
         </div>

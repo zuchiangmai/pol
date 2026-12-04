@@ -50,7 +50,7 @@ function Place({
       onKeyDown={keys}
     >
       <span className="ar-to-t">
-        <b id={`${id}-n`}>{c.title || t("未命名")}</b> <small id={`${id}-f`}>{fact}</small>
+        <b id={`${id}-n`}>{c.title || t("Untitled")}</b> <small id={`${id}-f`}>{fact}</small>
       </span>
       <span className="ar-to-box" aria-hidden="true">
         {mark.on === "true" ? <Check /> : mark.on === "mixed" ? <Minus /> : null}
@@ -87,9 +87,9 @@ export function AddTo({
   if (!blocks.length) return null;
   const places = placesOf(w, q);
   const groups: readonly (readonly [string, string, readonly Chan[]])[] = [
-    ["mine", t("我的专题"), places.mine],
-    ["events", t("活动", { $ctx: "Channel type tag" }), places.events],
-    ["others", w.here ? t("{city}的专题", { city: w.here.name }) : t("专题"), places.others],
+    ["mine", t("My Collections"), places.mine],
+    ["events", t("Events", { $ctx: "Channel type tag" }), places.events],
+    ["others", w.here ? t("Collections in {city}", { city: w.here.name }) : t("Collections"), places.others],
   ];
   const listed = [...places.mine, ...places.events, ...places.others];
   const marks = new Map(listed.map((c) => [c.id, markOf(blocks, c, w.me)]));
@@ -125,19 +125,19 @@ export function AddTo({
   };
   const factOf = (c: Chan): string => {
     if (c.kind === "event") return c.ev ? mdLabel(wall(c.ev.start, c.ev.tz)) : "";
-    const n = t("{n} 件", { n: c.list.length });
+    const n = t("{n, plural, one {# item} other {# items}}", { n: c.list.length });
     return c.by === w.me ? n : `${c.byName || names.of(c.by)} · ${n}`;
   };
   const one = blocks.length === 1 ? blocks[0] : undefined;
-  const search = t("搜索", { $ctx: "Search field" });
+  const search = t("Search", { $ctx: "Search field" });
   return (
     <Sheet
       open
       onOpenChange={(on) => {
         if (!on) close();
       }}
-      title={t("添加到…", { $ctx: "Button: add this item to other events or collections" })}
-      closeLabel={t("完成")}
+      title={t("Add To…", { $ctx: "Button: add this item to other events or collections" })}
+      closeLabel={t("Done")}
       closable={false}
       className="ar-sheet ar-to"
       onOpenAutoFocus={(e) => {
@@ -147,7 +147,7 @@ export function AddTo({
       actions={
         <div className="ar-sheet-acts">
           <button type="button" className="ar-slink" onClick={close}>
-            {t("完成")}
+            {t("Done")}
           </button>
         </div>
       }
@@ -158,7 +158,9 @@ export function AddTo({
             <Square key={b.id} b={b} useFile={useFile} />
           ))}
         </span>
-        <span className="ar-to-n">{one ? nameOf(one, undefined, t) : t("{n} 件素材", { n: blocks.length })}</span>
+        <span className="ar-to-n">
+          {one ? nameOf(one, undefined, t) : t("{n, plural, one {# item} other {# items}}", { $ctx: "item count label", n: blocks.length })}
+        </span>
       </div>
       <label className="ar-to-find">
         <KindIcon k="search" />
@@ -204,20 +206,20 @@ export function AddTo({
           ) : null,
         )
       ) : (
-        <p className="ar-sheet-meta">{t("暂无可添加的活动或专题")}</p>
+        <p className="ar-sheet-meta">{t("No events or collections to add to")}</p>
       )}
       <div className="ar-to-new">
         <input
           className="ar-sheet-in"
-          placeholder={t("或新建专题")}
+          placeholder={t("Or create a collection")}
           maxLength={80}
           autoComplete="off"
-          aria-label={t("专题名称")}
+          aria-label={t("Collection name")}
           value={fresh}
           onChange={(e) => setFresh(e.target.value)}
         />
         <button type="button" className="ar-sbtn" onClick={() => void make()}>
-          {t("新建并添加")}
+          {t("Create and Add")}
         </button>
       </div>
     </Sheet>

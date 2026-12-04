@@ -21,8 +21,8 @@ const ABOUT = { $note: "one line about the theme: the hint on its theme card, al
 const ALL: readonly Theme[] = [
   {
     id: "paper",
-    name: (t) => t("纸", THEME_CTX),
-    about: (t) => t("白底黑字，单栏。适合各类内容", ABOUT),
+    name: (t) => t("Paper", THEME_CTX),
+    about: (t) => t("Black on white, one column. For any content.", ABOUT),
     bg: "#ffffff",
     ink: "#37352f",
     accent: "#2383e2",
@@ -30,8 +30,8 @@ const ALL: readonly Theme[] = [
   },
   {
     id: "magazine",
-    name: (t) => t("杂志", THEME_CTX),
-    about: (t) => t("衬线标题、首字下沉、双栏。适合随笔与长文", ABOUT),
+    name: (t) => t("Magazine", THEME_CTX),
+    about: (t) => t("Serif headlines, drop caps, two columns. For essays and long reads.", ABOUT),
     bg: "#fbf8f1",
     ink: "#1c1917",
     accent: "#b91c1c",
@@ -39,8 +39,8 @@ const ALL: readonly Theme[] = [
   },
   {
     id: "poster",
-    name: (t) => t("海报", THEME_CTX),
-    about: (t) => t("大字、整屏色块、满版封面。适合宣言与作品集", ABOUT),
+    name: (t) => t("Poster", THEME_CTX),
+    about: (t) => t("Huge type, full-screen color blocks, full-bleed cover. For manifestos and portfolios.", ABOUT),
     bg: "#ffe45c",
     ink: "#111111",
     accent: "#d7261e",
@@ -48,8 +48,8 @@ const ALL: readonly Theme[] = [
   },
   {
     id: "gallery",
-    name: (t) => t("画廊", THEME_CTX),
-    about: (t) => t("深色底、图片瀑布流。适合摄影与设计作品", ABOUT),
+    name: (t) => t("Gallery", THEME_CTX),
+    about: (t) => t("Dark background, images in a masonry grid. For photography and design work.", ABOUT),
     bg: "#111111",
     ink: "#ececec",
     accent: "#d4af37",
@@ -57,8 +57,8 @@ const ALL: readonly Theme[] = [
   },
   {
     id: "terminal",
-    name: (t) => t("终端", THEME_CTX),
-    about: (t) => t("黑底绿字、等宽字体、命令行标题。适合开发者", ABOUT),
+    name: (t) => t("Terminal", THEME_CTX),
+    about: (t) => t("Green monospace on black, command-line headings. For developers.", ABOUT),
     bg: "#0a0f0a",
     ink: "#39ff6a",
     accent: "#ffcc00",
@@ -66,8 +66,8 @@ const ALL: readonly Theme[] = [
   },
   {
     id: "brutalist",
-    name: (t) => t("野兽派", THEME_CTX),
-    about: (t) => t("粗黑边框、荧光黄高亮、硬阴影。适合鲜明的表达", ABOUT),
+    name: (t) => t("Brutalist", THEME_CTX),
+    about: (t) => t("Thick black borders, fluorescent yellow highlights, hard shadows. For bold statements.", ABOUT),
     bg: "#f4f4f0",
     ink: "#000000",
     accent: "#ffe600",
@@ -75,8 +75,8 @@ const ALL: readonly Theme[] = [
   },
   {
     id: "zine",
-    name: (t) => t("拼贴", THEME_CTX),
-    about: (t) => t("米色纸、胶带照片、手写字体。适合手帐与游记", ABOUT),
+    name: (t) => t("Zine", THEME_CTX),
+    about: (t) => t("Beige paper, taped photos, handwritten type. For journals and travel notes.", ABOUT),
     bg: "#f3ead7",
     ink: "#2b2118",
     accent: "#e4572e",
@@ -84,8 +84,8 @@ const ALL: readonly Theme[] = [
   },
   {
     id: "neon",
-    name: (t) => t("霓虹", THEME_CTX),
-    about: (t) => t("紫蓝底色、发光标题、渐变线条。适合音乐与游戏", ABOUT),
+    name: (t) => t("Neon", THEME_CTX),
+    about: (t) => t("Purple and blue background, glowing headings, gradient lines. For music and games.", ABOUT),
     bg: "#0d0628",
     ink: "#f2eaff",
     accent: "#ff3cac",
@@ -93,8 +93,8 @@ const ALL: readonly Theme[] = [
   },
   {
     id: "bento",
-    name: (t) => t("便当", THEME_CTX),
-    about: (t) => t("圆角卡片、网格排列。适合简历与项目清单", ABOUT),
+    name: (t) => t("Bento", THEME_CTX),
+    about: (t) => t("Rounded cards in a grid. For résumés and project lists.", ABOUT),
     bg: "#eef0f3",
     ink: "#15171a",
     accent: "#4f46e5",
@@ -102,8 +102,8 @@ const ALL: readonly Theme[] = [
   },
   {
     id: "slides",
-    name: (t) => t("幻灯", THEME_CTX),
-    about: (t) => t("一个标题一屏，大字居中。适合演讲与故事", ABOUT),
+    name: (t) => t("Slides", THEME_CTX),
+    about: (t) => t("One heading per screen, large centered text. For talks and stories.", ABOUT),
     bg: "#111827",
     ink: "#f9fafb",
     accent: "#38bdf8",
@@ -111,8 +111,8 @@ const ALL: readonly Theme[] = [
   },
   {
     id: "polis",
-    name: (t) => t("城", { $ctx: "Garden theme: follows the city's look (marble, terracotta, Aegean blue)" }),
-    about: (t) => t("大理石底、陶土色与爱琴海蓝。适合社区与公共生活", ABOUT),
+    name: (t) => t("Polis", { $ctx: "Garden theme: follows the city's look (marble, terracotta, Aegean blue)" }),
+    about: (t) => t("Marble, terracotta and Aegean blue. For communities and public life.", ABOUT),
     bg: "#f2efe8",
     ink: "#14202b",
     accent: "#c8643c",
@@ -172,7 +172,7 @@ export function draftPoster(
   const c = w.chans.get(chanId);
   const picked = ids.map((id) => w.blocks.get(id)).filter((b): b is Block => !!b);
   const photo = picked.find((b) => b.kind === "image" && b.pic)?.id || "";
-  const untitled = t("未命名", { $ctx: "When no title is set" });
+  const untitled = t("Untitled", { $ctx: "When no title is set" });
   if (c?.kind === "event" && c.ev) {
     const e = c.ev;
     const w0 = wall(e.start, e.tz);

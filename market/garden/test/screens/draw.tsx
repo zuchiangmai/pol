@@ -1,5 +1,5 @@
 import { type Cell, cell } from "@pol/app-kit";
-import { domain } from "@pol/locale/words";
+import { appWords } from "@pol/locale/words";
 import { hookOf, standardKit } from "@pol/ui/testing";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -229,7 +229,7 @@ export async function page(
     useGarden: hookOf(garden),
     useKeyboard: hookOf(0),
     sub,
-    t: domain("garden"),
+    t: appWords("garden"),
     ...over,
   };
   await act(async () => root.render(createElement(GardenPage, props as never)));
@@ -252,7 +252,7 @@ export async function reader(sub: string, opened: Opened | Error | "never"): Pro
     if (opened instanceof Error) return Promise.reject(opened);
     return Promise.resolve(name === "ada" ? opened : { owner: undefined, site: null });
   };
-  const props = { sub, open, useFile: (cid: string) => data.fileUrl(cid), t: domain("os") };
+  const props = { sub, open, useFile: (cid: string) => data.fileUrl(cid), t: appWords("garden") };
   await act(async () => root.render(createElement(ReadPage, props)));
   await settle();
   return box;

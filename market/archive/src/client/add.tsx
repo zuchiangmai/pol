@@ -86,24 +86,24 @@ const errText = (e: unknown): string => (e instanceof Error ? e.message : String
 const whyNot = (v: Verdict, d: Dest | null, t: T): string =>
   v === "dest"
     ? d?.kind === "event"
-      ? t("此活动不可添加文件")
-      : t("此专题不可添加文件")
+      ? t("Files can’t be added to this event.")
+      : t("Files can’t be added to this collection.")
     : v === "ppt"
-      ? t("请先另存为 PPTX 或 PDF")
+      ? t("Save it as PPTX or PDF first.")
       : v === "format"
-        ? t("仅支持图片、视频、PDF 和 PPTX")
+        ? t("Only images, videos, PDF and PPTX are supported.")
         : v === "size"
-          ? t("文件过大，上限为 50 MB")
+          ? t("This file is over the 50 MB limit.")
           : "";
 const groupName = (k: GroupKey, t: T): string =>
   ({
-    ask: t("需要处理", { $ctx: "Add items: group title in the tray" }),
-    image: t("图片", { $ctx: "Add items: group title in the tray" }),
-    video: t("视频", { $ctx: "Add items: group title in the tray" }),
-    file: t("文件", { $ctx: "Add items: group title in the tray" }),
-    link: t("链接", { $ctx: "Add items: group title in the tray" }),
-    text: t("文字", { $ctx: "Add items: group title in the tray" }),
-    dup: t("档案馆已有", { $ctx: "Add items: group title in the tray" }),
+    ask: t("Needs Attention", { $ctx: "Add items: group title in the tray" }),
+    image: t("Images", { $ctx: "Add items: group title in the tray" }),
+    video: t("Videos", { $ctx: "Add items: group title in the tray" }),
+    file: t("Files", { $ctx: "Add items: group title in the tray" }),
+    link: t("Links", { $ctx: "Add items: group title in the tray" }),
+    text: t("Text", { $ctx: "Add items: group title in the tray" }),
+    dup: t("Already in the Archive", { $ctx: "Add items: group title in the tray" }),
   })[k];
 const dayOf = (at: number, tz?: string): string => {
   try {
@@ -312,11 +312,11 @@ export function AddSheet({
       return;
     }
     if (!deckDoc) {
-      setDeckErr(t("请先选择 PDF 或 PPTX 讲稿"));
+      setDeckErr(t("Choose a PDF or PPTX slide deck first."));
       return;
     }
     if (!deckTake && !deckAudio) {
-      setDeckErr(t("请选择已有录音或上传本地音频"));
+      setDeckErr(t("Choose an existing recording or upload a local audio file."));
       return;
     }
     setDeckErr("");
@@ -346,16 +346,16 @@ export function AddSheet({
   const c = tally(items);
   const busy = items.some((i) => i.busy);
   const kinds = [
-    c.image ? t("{n} 张图片", { n: c.image }) : "",
-    c.video ? t("{n} 段视频", { n: c.video }) : "",
-    c.file ? t("{n} 份文件", { n: c.file }) : "",
-    c.link ? t("{n} 个链接", { n: c.link }) : "",
-    c.text ? t("{n} 条文字", { n: c.text }) : "",
+    c.image ? t("{n, plural, one {# image} other {# images}}", { n: c.image }) : "",
+    c.video ? t("{n, plural, one {# video} other {# videos}}", { n: c.video }) : "",
+    c.file ? t("{n, plural, one {# file} other {# files}}", { n: c.file }) : "",
+    c.link ? t("{n, plural, one {# link} other {# links}}", { n: c.link }) : "",
+    c.text ? t("{n, plural, one {# piece of text} other {# pieces of text}}", { n: c.text }) : "",
   ].filter(Boolean);
   const notes = [
-    c.dup ? t("{n} 条档案馆已有", { n: c.dup }) : "",
-    busy ? t("整理中") : "",
-    !busy && c.ask ? t("{n} 条需要填写标题", { n: c.ask }) : "",
+    c.dup ? t("{n} already in the Archive", { n: c.dup }) : "",
+    busy ? t("Tidying up…") : "",
+    !busy && c.ask ? t("{n, plural, one {# needs a title} other {# need a title}}", { n: c.ask }) : "",
   ].filter(Boolean);
   const empty = !raw.length;
   const typed = draft.trim()
@@ -388,9 +388,9 @@ export function AddSheet({
         : it.kind === "file" || it.kind === "video"
           ? fileLine(it.file)
           : it.kind === "text"
-            ? t("{n} 字", { n: (it.body || "").length })
+            ? t("{n, plural, one {# character} other {# characters}}", { n: (it.body || "").length })
             : "";
-    const status = why || it.note || (it.loading ? t("读取中") : it.busy ? t("整理中") : "");
+    const status = why || it.note || (it.loading ? t("Loading…", { $ctx: "add item status" }) : it.busy ? t("Tidying up…") : "");
     const ask = !!it.ask && !it.edited && !it.dup;
     return (
       <div key={it.id} className={`aa-row${it.skip ? " skip" : ""}`} data-kind={it.kind}>
@@ -404,7 +404,7 @@ export function AddSheet({
           {it.tr ? <div className="aa-sub tr">{it.tr}</div> : null}
           <div className={`aa-sub${why || it.note ? " note" : ""}`}>{[base, status].filter(Boolean).join(" · ")}</div>
         </div>
-        <Button variant="ghost" className="aa-x" aria-label={t("移除")} disabled={!!run} onClick={() => drop1(it.id)}>
+        <Button variant="ghost" className="aa-x" aria-label={t("Remove")} disabled={!!run} onClick={() => drop1(it.id)}>
           <X aria-hidden />
         </Button>
       </div>
@@ -415,14 +415,18 @@ export function AddSheet({
     <section key={g.key} className={`aa-grp g-${g.key}`} aria-label={groupName(g.key, t)}>
       <h3 className="aa-grp-h">
         {groupName(g.key, t)}
-        <small>{g.key === "dup" ? t("{n} 件，不再添加", { n: g.items.length }) : fmt.number(g.items.length)}</small>
+        <small>
+          {g.key === "dup"
+            ? t("{n, plural, one {# item, won’t be added again} other {# items, won’t be added again}}", { n: g.items.length })
+            : fmt.number(g.items.length)}
+        </small>
       </h3>
       {g.key === "image" ? (
         <div className="aa-pics">
           {g.items.map((it) => (
             <span key={it.id} className="aa-pic">
               {it.src ? <img src={it.src} alt={it.title} /> : <ImageIcon aria-hidden />}
-              <Button variant="ghost" className="aa-x" aria-label={t("移除")} disabled={!!run} onClick={() => drop1(it.id)}>
+              <Button variant="ghost" className="aa-x" aria-label={t("Remove")} disabled={!!run} onClick={() => drop1(it.id)}>
                 <X aria-hidden />
               </Button>
             </span>
@@ -441,28 +445,28 @@ export function AddSheet({
   const foot = done ? null : quit ? (
     <div className="aa-foot aa-quit" role="alertdialog" aria-labelledby="aa-quit-t" aria-describedby="aa-quit-d">
       <div className="aa-quit-m">
-        <b id="aa-quit-t">{t("放弃这 {n} 件素材？", { n: left })}</b>
-        <span id="aa-quit-d">{t("尚未添加，关闭后不保留")}</span>
+        <b id="aa-quit-t">{t("{n, plural, one {Discard # item?} other {Discard # items?}}", { n: left })}</b>
+        <span id="aa-quit-d">{t("They haven’t been added yet and won’t be kept after you close.")}</span>
       </div>
       <span className="aa-grow" />
       <Button autoFocus onClick={() => setQuit(false)}>
-        {t("取消")}
+        {t("Cancel")}
       </Button>
       <Button variant="danger" onClick={onClose}>
-        {t("放弃")}
+        {t("Discard")}
       </Button>
     </div>
   ) : run ? (
     <div className="aa-foot">
       <span className="aa-prog" role="status">
-        {t("正在添加 {done} / {total}", { done: run.done, total: run.total })}
+        {t("Adding {done} of {total}…", { done: run.done, total: run.total })}
       </span>
     </div>
   ) : (
     <div className="aa-foot">
-      <span className="aa-opt" title={t("仅本人和协调者可见")}>
+      <span className="aa-opt" title={t("Only you and coordinators can see this.")}>
         <Switch id="aa-priv" checked={priv} onCheckedChange={setPriv} />
-        <label htmlFor="aa-priv">{t("不公开")}</label>
+        <label htmlFor="aa-priv">{t("Private")}</label>
       </span>
       {footer?.({ items, priv, dest, update })}
       <span className="aa-grow" />
@@ -473,11 +477,11 @@ export function AddSheet({
           disabled={deckBusy || !deckDoc || (!deckTake && !deckAudio)}
           onClick={() => void buildDeck()}
         >
-          {deckBusy ? t("合成中…") : t("生成图文稿")}
+          {deckBusy ? t("Creating…") : t("Create slide transcript")}
         </Button>
       ) : empty && !count ? null : (
         <Button variant="primary" className="aa-go" disabled={!count} onClick={() => start()}>
-          {t("添加 {n} 件", { n: count })}
+          {t("{n, plural, one {Add # Item} other {Add # Items}}", { n: count })}
         </Button>
       )}
     </div>
@@ -487,8 +491,8 @@ export function AddSheet({
     <Sheet
       open
       onOpenChange={(on) => (on ? null : close())}
-      title={t("添加素材")}
-      closeLabel={t("关闭")}
+      title={t("Add Items")}
+      closeLabel={t("Close")}
       className="aa-sheet"
       actions={foot}
       dismissOutside={!raw.length && !draft.trim()}
@@ -496,13 +500,13 @@ export function AddSheet({
       <div className={`aa-body${over ? " over" : ""}`} {...drop}>
         {locked && dest ? (
           <div className="aa-dest aa-locked" hidden={done}>
-            <span className="aa-dest-l">{t("添加至")}</span>
-            <strong className="aa-dest-name">{target?.title || t("未命名")}</strong>
+            <span className="aa-dest-l">{t("Add to")}</span>
+            <strong className="aa-dest-name">{target?.title || t("Untitled")}</strong>
           </div>
         ) : (
           <div className={`aa-dest${warn && !dest ? " need" : ""}`} hidden={done}>
             <span className="aa-dest-l" id="aa-dest-l">
-              {t("添加至")}
+              {t("Add to")}
             </span>
             <Select
               value={dest}
@@ -513,7 +517,7 @@ export function AddSheet({
               disabled={!!run}
             >
               <SelectTrigger ref={destBox} className="aa-sel" aria-labelledby="aa-dest-l" aria-invalid={warn && !dest ? true : undefined}>
-                <SelectValue placeholder={t("选择活动或专题")} />
+                <SelectValue placeholder={t("Choose an event or collection")} />
               </SelectTrigger>
               <SelectContent>
                 {options.map((o, i) => (
@@ -521,9 +525,11 @@ export function AddSheet({
                     {i && o.kind === "topic" && options[i - 1]?.kind === "event" ? <SelectSeparator /> : null}
                     <SelectItem
                       value={o.id}
-                      hint={o.kind === "event" && o.start ? dayOf(o.start, o.tz) : t("专题", { $ctx: "Kind: this one is a collection" })}
+                      hint={
+                        o.kind === "event" && o.start ? dayOf(o.start, o.tz) : t("Collection", { $ctx: "Kind: this one is a collection" })
+                      }
                     >
-                      {o.title || t("未命名")}
+                      {o.title || t("Untitled")}
                     </SelectItem>
                   </Fragment>
                 ))}
@@ -531,13 +537,13 @@ export function AddSheet({
             </Select>
             {warn && !dest ? (
               <span className="aa-warn" role="alert">
-                {t("请先选择活动或专题")}
+                {t("Choose an event or collection first.")}
               </span>
             ) : null}
           </div>
         )}
         <div className="aa-dest aa-who" hidden={done}>
-          <span className="aa-dest-l">{t("创作者")}</span>
+          <span className="aa-dest-l">{t("Creator")}</span>
           <SharerPick
             value={sharer}
             name={api.sharerName(sharer)}
@@ -552,28 +558,28 @@ export function AddSheet({
         {done && deckDone ? (
           <div className="aa-done">
             <div className="aa-done-n" role="status">
-              {t("已生成图文稿")}
+              {t("Slide transcript created")}
             </div>
             {target ? <p className="aa-done-to">{target.title}</p> : null}
             <div className="aa-done-a">
               <Button variant="primary" onClick={() => onSee(dest)}>
-                {t("查看", { $ctx: "Button: go to the event or collection just added to" })}
+                {t("View", { $ctx: "Button: go to the event or collection just added to" })}
               </Button>
-              <Button onClick={again}>{t("继续添加")}</Button>
+              <Button onClick={again}>{t("Add More")}</Button>
             </div>
           </div>
         ) : done && run ? (
           <div className="aa-done">
             {run.added ? (
               <div className="aa-done-n" role="status">
-                {t("已添加 {n} 件", { n: run.added })}
+                {t("{n, plural, one {Added # item} other {Added # items}}", { n: run.added })}
               </div>
             ) : null}
             {target ? <p className="aa-done-to">{target.title}</p> : null}
             {run.failed.length ? (
-              <section className="aa-grp g-fail" aria-label={t("添加失败")}>
+              <section className="aa-grp g-fail" aria-label={t("Couldn’t add.")}>
                 <h3 className="aa-grp-h">
-                  {t("添加失败")}
+                  {t("Couldn’t add.")}
                   <small>{fmt.number(run.failed.length)}</small>
                 </h3>
                 {run.failed.map((f) => (
@@ -590,21 +596,21 @@ export function AddSheet({
             <div className="aa-done-a">
               {run.failed.length ? (
                 <Button variant="primary" onClick={() => start(run.failed.map((f) => f.item))}>
-                  {t("重试")}
+                  {t("Try Again")}
                 </Button>
               ) : null}
               {run.added ? (
                 <Button variant={run.failed.length ? "secondary" : "primary"} onClick={() => onSee(dest)}>
-                  {t("查看", { $ctx: "Button: go to the event or collection just added to" })}
+                  {t("View", { $ctx: "Button: go to the event or collection just added to" })}
                 </Button>
               ) : null}
-              <Button onClick={again}>{t("继续添加")}</Button>
+              <Button onClick={again}>{t("Add More")}</Button>
             </div>
           </div>
         ) : (
           <div className="aa-edit" inert={run || deckBusy ? true : undefined}>
             {api.addDeck ? (
-              <div className="ar-seg aa-mode" role="tablist" aria-label={t("添加方式")}>
+              <div className="ar-seg aa-mode" role="tablist" aria-label={t("Add mode")}>
                 <button
                   type="button"
                   role="tab"
@@ -612,7 +618,7 @@ export function AddSheet({
                   className={mode === "items" ? "on" : ""}
                   onClick={() => setMode("items")}
                 >
-                  {t("文件、链接与文字")}
+                  {t("Files, links & text")}
                 </button>
                 <button
                   type="button"
@@ -621,7 +627,7 @@ export function AddSheet({
                   className={mode === "deck" ? "on" : ""}
                   onClick={() => setMode("deck")}
                 >
-                  {t("合成图文稿（录音 + PPT）")}
+                  {t("Slide transcript (Audio + Slides)")}
                 </button>
               </div>
             ) : null}
@@ -629,7 +635,7 @@ export function AddSheet({
               <div className="aa-deck">
                 <div className="aa-deck-f">
                   <label className="aa-dest-l" htmlFor="aa-deck-take">
-                    {t("1. 选择录音（已有 ZuTalk 录音或本地音频）")}
+                    {t("1. Choose recording (existing ZuTalk take or local audio)")}
                   </label>
                   <select
                     id="aa-deck-take"
@@ -640,7 +646,7 @@ export function AddSheet({
                       if (e.target.value) setDeckAudio(null);
                     }}
                   >
-                    <option value="">{t("上传本地音频文件…")}</option>
+                    <option value="">{t("Upload local audio file…")}</option>
                     {takeOptions.map((tk) => (
                       <option key={tk.id} value={tk.id}>
                         {`${tk.title}${tk.dur ? ` (${clock(tk.dur)})` : ""}${tk.event ? ` · ${tk.event}` : ""}`}
@@ -651,7 +657,7 @@ export function AddSheet({
                     <div className="aa-deck-pick">
                       <Button onClick={() => deckAudioPicker.current?.click()}>
                         <Paperclip aria-hidden />
-                        {deckAudio ? deckAudio.name : t("选择音频文件（MP3 / M4A / WAV）")}
+                        {deckAudio ? deckAudio.name : t("Choose audio file (MP3 / M4A / WAV)")}
                       </Button>
                       <input
                         ref={deckAudioPicker}
@@ -668,11 +674,11 @@ export function AddSheet({
                   ) : null}
                 </div>
                 <div className="aa-deck-f">
-                  <span className="aa-dest-l">{t("2. 选择演示讲稿（PDF / PPTX）")}</span>
+                  <span className="aa-dest-l">{t("2. Choose slide deck (PDF / PPTX)")}</span>
                   <div className="aa-deck-pick">
                     <Button onClick={() => deckDocPicker.current?.click()}>
                       <FileText aria-hidden />
-                      {deckDoc ? `${deckDoc.name} (${fileLine(deckDoc)})` : t("选择 PDF 或 PPTX 文件")}
+                      {deckDoc ? `${deckDoc.name} (${fileLine(deckDoc)})` : t("Choose PDF or PPTX file")}
                     </Button>
                     <input
                       ref={deckDocPicker}
@@ -690,7 +696,7 @@ export function AddSheet({
                 </div>
                 <div className="aa-deck-f">
                   <label className="aa-dest-l" htmlFor="aa-deck-title">
-                    {t("3. 图文稿标题")}
+                    {t("3. Slide transcript title")}
                   </label>
                   <input
                     id="aa-deck-title"
@@ -698,7 +704,7 @@ export function AddSheet({
                     className="ar-sheet-in"
                     maxLength={120}
                     value={deckTitle}
-                    placeholder={t("留空则沿用讲稿文件名")}
+                    placeholder={t("Leave blank to use the slide filename")}
                     onChange={(e) => setDeckTitle(e.target.value)}
                   />
                 </div>
@@ -711,13 +717,13 @@ export function AddSheet({
             ) : (
               <>
                 <div className={`aa-zone${empty ? " big" : ""}`}>
-                  {empty ? <div className="aa-zone-t">{t("拖入文件，或粘贴网址和文字")}</div> : null}
+                  {empty ? <div className="aa-zone-t">{t("Drop files here, or paste links and text")}</div> : null}
                   <textarea
                     ref={input}
                     className="aa-in"
                     rows={empty ? 3 : 1}
-                    placeholder={empty ? t("可一次粘贴多个网址") : t("继续粘贴网址或文字")}
-                    aria-label={t("粘贴网址或文字")}
+                    placeholder={empty ? t("You can paste several links at once.") : t("Paste more links or text")}
+                    aria-label={t("Paste links or text")}
                     value={draft}
                     onChange={(e) => setDraft(e.target.value)}
                     onKeyDown={onKey}
@@ -726,7 +732,7 @@ export function AddSheet({
                   <div className="aa-zone-a">
                     <Button onClick={() => picker.current?.click()}>
                       <Paperclip aria-hidden />
-                      {t("选择文件")}
+                      {t("Choose Files")}
                     </Button>
                   </div>
                   <input
@@ -790,7 +796,7 @@ function TitleBox({
       rows={1}
       value={v}
       maxLength={max}
-      aria-label={t("标题")}
+      aria-label={t("Title")}
       onFocus={() => {
         editing.current = true;
       }}

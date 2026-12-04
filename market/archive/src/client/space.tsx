@@ -38,9 +38,9 @@ function noonInZone(key: string, tz: string): Date | undefined {
 function EventOn({ c, clear, t }: { readonly c: Chan; readonly clear: () => void; readonly t: T }): ReactNode {
   return (
     <div className="ar-ev-on">
-      <span className="ar-ev-on-k">{t("活动", { $ctx: "Channel type tag" })}</span>
-      <b dir="auto">{c.title || t("未命名")}</b>
-      <button type="button" className="ar-ev-on-x" aria-label={t("清除活动筛选")} onClick={clear}>
+      <span className="ar-ev-on-k">{t("Events", { $ctx: "Channel type tag" })}</span>
+      <b dir="auto">{c.title || t("Untitled")}</b>
+      <button type="button" className="ar-ev-on-x" aria-label={t("Clear event filter")} onClick={clear}>
         <X size={13} aria-hidden="true" />
       </button>
     </div>
@@ -48,7 +48,7 @@ function EventOn({ c, clear, t }: { readonly c: Chan; readonly clear: () => void
 }
 
 const whoAdds = (c: Chan, t: T): string =>
-  c.kind === "set" ? t("仅协调者可添加") : c.status === "open" ? t("所有人可添加") : t("仅创建者可添加");
+  c.kind === "set" ? t("Coordinators only") : c.status === "open" ? t("Anyone can add") : t("Only the creator can add");
 
 function RowVis({ c, label }: { readonly c: Chan; readonly label: string }): ReactNode {
   const vis = c.kind === "set" ? "set" : c.status === "open" ? "open" : "closed";
@@ -93,7 +93,7 @@ function SpaceRow({
   const e = row.topic ? undefined : c.ev;
   const at = e ? wall(e.start, e.tz) : null;
   const who = row.topic ? whoAdds(c, t) : "";
-  const facts = [t("{n} 件", { n: row.items.length }), t("{when}更新", { when: ago(row.at) })];
+  const facts = [t("{n, plural, one {# item} other {# items}}", { n: row.items.length }), t("Updated {when}", { when: ago(row.at) })];
   const { cells, more } = previewOf(row.items, slots);
   return (
     <a className={`ar-row ${row.topic ? "topic" : "event"}`} href={chanHref(w, c, chanCodes)} data-chan={c.id}>
@@ -110,7 +110,7 @@ function SpaceRow({
           </span>
         ) : null}
         <span className="ar-row-head">
-          <b className="ar-row-n">{c.title || t("未命名")}</b>
+          <b className="ar-row-n">{c.title || t("Untitled")}</b>
           {who ? <RowVis c={c} label={who} /> : null}
         </span>
         <span className="ar-row-m">
@@ -157,7 +157,7 @@ export function SetPart({
   return (
     <section id="ar-s-sub" className="ar-sec k-sub">
       <h3>
-        {t("活动和专题")}
+        {t("Events and collections")}
         <span className="n">{fmt.number(subs.length)}</span>
       </h3>
       <div className="ar-rows">
@@ -199,7 +199,7 @@ export function SpaceSwitch({ tabs, t }: { readonly tabs: SpaceTabs; readonly t:
       label={tabs.label}
       items={[
         ["city", tabs.city],
-        ["me", t("我的", { $ctx: "Tab: the person's own collections and shared items" })],
+        ["me", t("Mine", { $ctx: "Tab: the person's own collections and shared items" })],
       ]}
       on={tabs.on}
       pick={tabs.pick}
@@ -392,11 +392,20 @@ export function SpacePage({
   const topicRows = rows.filter((r) => r.topic);
   const topics = topicRows.length;
   const count = (key: string, said: string): ReactNode => <span key={key}>{said}</span>;
-  const counted = [count("chans", t("专题 {n} 个", { n: topics })), count("blocks", t("素材 {n} 件", { n: blocks.length }))];
+  const counted = [
+    count("chans", t("{n, plural, one {# collection} other {# collections}}", { n: topics })),
+    count("blocks", t("{n, plural, one {# item} other {# items}}", { $ctx: "space stats item count", n: blocks.length })),
+  ];
   const search = (
     <label className="ar-search">
       <KindIcon k="search" />
-      <input type="search" value={q} placeholder={t("搜索")} aria-label={t("搜索素材和转写稿")} onChange={(e) => type(e.target.value)} />
+      <input
+        type="search"
+        value={q}
+        placeholder={t("Search")}
+        aria-label={t("Search items and transcripts")}
+        onChange={(e) => type(e.target.value)}
+      />
     </label>
   );
   const head =
@@ -417,7 +426,7 @@ export function SpacePage({
         <div className="ar-sp-name">
           <h2>{c.name}</h2>
           <p className="ar-sp-count">
-            <Meta items={[count("events", t("活动 {n} 场", { n: rows.length - topics })), ...counted]} />
+            <Meta items={[count("events", t("{n, plural, one {# event} other {# events}}", { n: rows.length - topics })), ...counted]} />
           </p>
         </div>
         {search}
@@ -434,7 +443,7 @@ export function SpacePage({
           ))}
         </div>
       ) : who !== w.me ? (
-        <p className="ar-none">{t("暂无专题")}</p>
+        <p className="ar-none">{t("No collections yet")}</p>
       ) : null}
     </>
   );
@@ -457,14 +466,14 @@ export function SpacePage({
     blockEventMeta.tags.length > 0 || blockEventMeta.allDays.size > 0 || blockEventMeta.events.length > 0 ? (
       <div className="ar-wall-filters">
         {blockEventMeta.tags.length > 0 ? (
-          <fieldset className="ar-tag-chips" aria-label={t("按活动标签筛选")}>
+          <fieldset className="ar-tag-chips" aria-label={t("Filter by event tag")}>
             <button
               type="button"
               className={`ar-tag-chip${tagFilter === "" ? " on" : ""}`}
               aria-pressed={tagFilter === ""}
               onClick={() => setTagFilter("")}
             >
-              {t("全部标签")}
+              {t("All tags")}
             </button>
             {blockEventMeta.tags.map((tg) => {
               const active = tagFilter.toLowerCase() === tg.toLowerCase();
@@ -489,15 +498,15 @@ export function SpacePage({
                 <button
                   type="button"
                   className={`ar-date-btn${dayFilter || effectiveOnEvent ? " on" : ""}`}
-                  aria-label={t("按日历或名称选活动")}
+                  aria-label={t("Filter by calendar or event")}
                 >
                   <CalendarIcon size={14} aria-hidden="true" />
                   <span>
                     {effectiveOnEvent
-                      ? effectiveOnEvent.title || t("未命名")
+                      ? effectiveOnEvent.title || t("Untitled")
                       : dayFilter
                         ? dayText(dayFilter, lang(), blockEventMeta.tz)
-                        : t("活动", { $ctx: "Channel type tag" })}
+                        : t("Events", { $ctx: "Channel type tag" })}
                   </span>
                   <ChevronDown size={12} className="ar-chev" aria-hidden="true" />
                 </button>
@@ -519,7 +528,7 @@ export function SpacePage({
                   />
                   {dayFilter ? (
                     <button type="button" className="ar-cal-reset" onClick={() => setDayFilter("")}>
-                      {t("清除日期筛选")}
+                      {t("Clear date filter")}
                     </button>
                   ) : null}
                 </div>
@@ -529,8 +538,8 @@ export function SpacePage({
                     <input
                       type="search"
                       value={evSearch}
-                      placeholder={t("筛选活动")}
-                      aria-label={t("按活动名称或日期检索")}
+                      placeholder={t("Filter events")}
+                      aria-label={t("Search event name or date")}
                       onChange={(e) => setEvSearch(e.target.value)}
                     />
                   </label>
@@ -543,8 +552,8 @@ export function SpacePage({
                         chooseEvent("");
                       }}
                     >
-                      <span className="ar-cal-ev-dt">{t("全部")}</span>
-                      <span className="ar-cal-ev-nm">{t("全部活动")}</span>
+                      <span className="ar-cal-ev-dt">{t("All")}</span>
+                      <span className="ar-cal-ev-nm">{t("All events")}</span>
                       <span className="ar-cal-ev-n">{fmt.number(blocks.length)}</span>
                     </button>
                     {matchingEvents.length > 0 ? (
@@ -557,13 +566,13 @@ export function SpacePage({
                         >
                           <span className="ar-cal-ev-dt">{ev.shortDate}</span>
                           <span className="ar-cal-ev-nm" dir="auto">
-                            {ev.title || t("未命名")}
+                            {ev.title || t("Untitled")}
                           </span>
                           <span className="ar-cal-ev-n">{fmt.number(ev.count)}</span>
                         </button>
                       ))
                     ) : (
-                      <p className="ar-cal-ev-empty">{t("当前日期或关键词下暂无活动资料")}</p>
+                      <p className="ar-cal-ev-empty">{t("No events with items match this date or query.")}</p>
                     )}
                   </div>
                 </div>
@@ -573,7 +582,7 @@ export function SpacePage({
               <button
                 type="button"
                 className="ar-date-clear"
-                aria-label={t("清除日期筛选")}
+                aria-label={t("Clear date filter")}
                 onClick={() => {
                   setDayFilter("");
                   setLocalEvent("");
@@ -597,7 +606,7 @@ export function SpacePage({
           {cells.length ? (
             <div className="ar-sp-blocks">
               <div className="ar-sp-look">
-                <h3 className="ar-wh-l">{t("查看")}</h3>
+                <h3 className="ar-wh-l">{t("Show")}</h3>
                 <Looks total={cells.length} counts={counts} on={kind} look={(k) => actions.setLook({ ...look, kind: k })} t={t} />
               </div>
               <Wall
@@ -613,11 +622,13 @@ export function SpacePage({
               />
             </div>
           ) : (
-            <p className="ar-none">{t("当前筛选下暂无素材")}</p>
+            <p className="ar-none">{t("No items match this filter")}</p>
           )}
         </>
       ) : (
-        <p className="ar-none">{onEvent ? t("这场活动还没有资料") : who === null ? t("暂无素材") : t("暂无内容")}</p>
+        <p className="ar-none">
+          {onEvent ? t("No materials from this event yet") : who === null ? t("No items yet") : t("Nothing here yet")}
+        </p>
       )}
     </>
   );
@@ -642,13 +653,15 @@ export function SpacePage({
         <>
           <div className="ar-sp-tools">
             <Seg
-              label={t("查看")}
+              label={t("Show")}
               items={[
                 [
                   "chans",
-                  who === null ? t("专题", { $ctx: "Space page view: this city's events and collections, one per row" }) : t("专题"),
+                  who === null
+                    ? t("Events and Collections", { $ctx: "Space page view: this city's events and collections, one per row" })
+                    : t("Collections"),
                 ],
-                ["blocks", t("素材")],
+                ["blocks", t("Items")],
               ]}
               on={view}
               pick={(v) => {
@@ -663,12 +676,12 @@ export function SpacePage({
             {canNew ? (
               <Button className="ar-new-t" onClick={onNew}>
                 <KindIcon k="plus" />
-                {t("新建专题")}
+                {t("New Collection")}
               </Button>
             ) : null}
           </div>
           {loading ? (
-            <SectionSkeleton variant={view === "blocks" ? "cards" : "rows"} rows={4} label={t("查看")} />
+            <SectionSkeleton variant={view === "blocks" ? "cards" : "rows"} rows={4} label={t("Show")} />
           ) : view === "blocks" ? (
             blocksView
           ) : (

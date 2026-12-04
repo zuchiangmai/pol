@@ -45,7 +45,7 @@ export function SlashMenu({
   if (!list.length) return null;
   const groups = GROUP(t);
   return (
-    <div className="dr-pop dr-menu" ref={ref} role="listbox" aria-label={t("插入")} onMouseDown={(e) => e.preventDefault()}>
+    <div className="dr-pop dr-menu" ref={ref} role="listbox" aria-label={t("Insert")} onMouseDown={(e) => e.preventDefault()}>
       {list.map((x, i) => (
         <Fragment key={x.k}>
           {i === 0 || groupOf(list[i - 1]?.k ?? "") !== groupOf(x.k) ? (
@@ -163,9 +163,9 @@ export function HandMenu({
   const cols = tbl ? (tbl.rows[0] as string[]).length : 0;
   const names = KIND(t);
   const KEYS = keysOf(face.mac);
-  const turnName = t("转换为", { $ctx: "Block menu: turn this block into another type" });
+  const turnName = t("Turn Into", { $ctx: "Block menu: turn this block into another type" });
   return (
-    <div className="dr-pop dr-hand" ref={ref} role="menu" aria-label={t("块操作")}>
+    <div className="dr-pop dr-hand" ref={ref} role="menu" aria-label={t("Block actions")}>
       {D.isText(b) ? (
         <>
           <button
@@ -210,24 +210,24 @@ export function HandMenu({
         <>
           {row(
             null,
-            t("添加行"),
+            t("Add Row"),
             act(() =>
               ops.table(b.id, (p) => ({ rows: p.rows.length < D.LIMIT.rows ? [...p.rows, Array<string>(cols).fill("")] : p.rows })),
             ),
           )}
           {row(
             null,
-            t("添加列"),
+            t("Add Column"),
             act(() => ops.table(b.id, (p) => ({ rows: cols < D.LIMIT.cols ? p.rows.map((r: string[]) => [...r, ""]) : p.rows }))),
           )}
           {row(
             null,
-            t("删除末行"),
+            t("Delete Last Row"),
             act(() => ops.table(b.id, (p) => ({ rows: p.rows.length > 1 ? p.rows.slice(0, -1) : p.rows }))),
           )}
           {row(
             null,
-            t("删除末列"),
+            t("Delete Last Column"),
             act(() => ops.table(b.id, (p) => ({ rows: cols > 1 ? p.rows.map((r: string[]) => r.slice(0, -1)) : p.rows }))),
           )}
           <button
@@ -238,7 +238,7 @@ export function HandMenu({
             onMouseEnter={() => setTurning(false)}
             onClick={act(() => ops.table(b.id, (p) => ({ head: !p.head })))}
           >
-            <span className="dr-mname">{t("首行作为表头")}</span>
+            <span className="dr-mname">{t("Header row")}</span>
             {tbl.head ? <Check className="dr-mcheck" aria-hidden /> : null}
           </button>
           <hr className="dr-msep" />
@@ -248,33 +248,33 @@ export function HandMenu({
         ? null
         : row(
             Copy,
-            t("复制块"),
+            t("Duplicate"),
             act(() => ops.duplicate(b.id)),
             KEYS.dup,
           )}
-      {row(FolderInput, t("移动到…"), () => setMoving(true))}
+      {row(FolderInput, t("Move To…"), () => setMoving(true))}
       {row(
         ArrowUp,
-        t("上移"),
+        t("Move Up"),
         act(() => ops.move(b.id, -1)),
         KEYS.up,
       )}
       {row(
         ArrowDown,
-        t("下移"),
+        t("Move Down"),
         act(() => ops.move(b.id, 1)),
         KEYS.down,
       )}
       {row(
         IndentIncrease,
-        t("缩进"),
+        t("Indent"),
         act(() => ops.indent(b.id, 1)),
         KEYS.indent,
       )}
       {D.indentOf(b)
         ? row(
             IndentDecrease,
-            t("取消缩进"),
+            t("Outdent"),
             act(() => ops.indent(b.id, -1)),
             KEYS.out,
           )
@@ -282,7 +282,7 @@ export function HandMenu({
       {b.type === "bookmark" && g.canLook
         ? row(
             RefreshCw,
-            t("重新获取", { $ctx: "Link card menu: fetch the title, summary and preview image from the site again" }),
+            t("Refresh Preview", { $ctx: "Link card menu: fetch the title, summary and preview image from the site again" }),
             act(
               () =>
                 void face
@@ -294,14 +294,14 @@ export function HandMenu({
       {b.type === "bookmark" && (P(b).src || P(b).media)
         ? row(
             ImageOff,
-            t("移除预览图"),
+            t("Remove Preview Image"),
             act(() => ops.set(b.id, { props: D.bare(P(b)) })),
           )
         : null}
       <hr className="dr-msep" />
       {row(
         Trash2,
-        t("删除"),
+        t("Delete"),
         act(() => void ops.remove(b.id)),
         KEYS.del,
         "danger",
@@ -326,14 +326,14 @@ const MovePicker = forwardRef<
   }
   const list = D.order(d).filter((p) => !skip.has(p) && nameOf(d, p, t).toLowerCase().includes(q.trim().toLowerCase()));
   return (
-    <div className="dr-pop dr-hand dr-long dr-pick" ref={ref} role="dialog" aria-label={t("移动到")}>
+    <div className="dr-pop dr-hand dr-long dr-pick" ref={ref} role="dialog" aria-label={t("Move To")}>
       <input
         className="dr-pick-q"
         // biome-ignore lint/a11y/noAutofocus: the picker is opened to type in it
         autoFocus
         value={q}
-        placeholder={t("搜索页面", { $ctx: "Move to…: search pages" })}
-        aria-label={t("搜索页面", { $ctx: "Move to…: search pages" })}
+        placeholder={t("Search pages", { $ctx: "Move to…: search pages" })}
+        aria-label={t("Search pages", { $ctx: "Move to…: search pages" })}
         onChange={(e) => setQ(e.target.value)}
         onKeyDown={(e) => {
           const first = list[0];
@@ -343,7 +343,7 @@ const MovePicker = forwardRef<
           }
         }}
       />
-      <div role="listbox" aria-label={t("移动到")}>
+      <div role="listbox" aria-label={t("Move To")}>
         {list.length ? (
           list.map((p) => (
             <button
@@ -360,7 +360,7 @@ const MovePicker = forwardRef<
             </button>
           ))
         ) : (
-          <p className="dr-pick-none">{t("没有找到页面", { $ctx: "Move to…: nothing found" })}</p>
+          <p className="dr-pick-none">{t("No pages found", { $ctx: "Move to…: nothing found" })}</p>
         )}
       </div>
     </div>
@@ -398,12 +398,12 @@ export function Toolbar({
       style={{ left: tool.x, top: tool.y }}
       onMouseDown={(e) => e.preventDefault()}
       role="toolbar"
-      aria-label={t("样式", { $ctx: "Toolbar that appears over selected text" })}
+      aria-label={t("Formatting", { $ctx: "Toolbar that appears over selected text" })}
     >
       {btn("bold", "B", "b")}
       {btn("italic", "I", "i")}
       {btn("strike", "S", "s")}
-      {btn("code", t("代码", { $ctx: "Toolbar: inline code" }), "c")}
+      {btn("code", t("Code", { $ctx: "Toolbar: inline code" }), "c")}
       <button
         type="button"
         className={on("href") ? "on" : ""}
@@ -412,7 +412,7 @@ export function Toolbar({
           void link(env, ops, b.id, runs, s, end);
         }}
       >
-        {t("链接", { $ctx: "Toolbar: add a link to the selected text" })}
+        {t("Link", { $ctx: "Toolbar: add a link to the selected text" })}
       </button>
     </div>
   );
@@ -442,27 +442,27 @@ export function PhoneBar({
     ops.turn(id, next);
   };
   return (
-    <div className="dr-phonebar" style={{ bottom }} role="toolbar" aria-label={t("块操作")}>
-      <button type="button" aria-label={t("插入")} {...tap(() => ops.slash(id, setMenu))}>
+    <div className="dr-phonebar" style={{ bottom }} role="toolbar" aria-label={t("Block actions")}>
+      <button type="button" aria-label={t("Insert")} {...tap(() => ops.slash(id, setMenu))}>
         <Plus />
       </button>
-      <button type="button" aria-label={t("标题")} {...tap(cycleHeading)}>
+      <button type="button" aria-label={t("Heading")} {...tap(cycleHeading)}>
         H
       </button>
       <button type="button" {...tap(() => ops.indent(id, 1))}>
-        {t("缩进")}
+        {t("Indent")}
       </button>
       <button type="button" {...tap(() => ops.indent(id, -1))}>
-        {t("取消缩进", { $ctx: "Phone toolbar: remove one level of indent" })}
+        {t("Outdent", { $ctx: "Phone toolbar: remove one level of indent" })}
       </button>
-      <button type="button" aria-label={t("上移")} {...tap(() => ops.move(id, -1))}>
+      <button type="button" aria-label={t("Move Up")} {...tap(() => ops.move(id, -1))}>
         ↑
       </button>
-      <button type="button" aria-label={t("下移")} {...tap(() => ops.move(id, 1))}>
+      <button type="button" aria-label={t("Move Down")} {...tap(() => ops.move(id, 1))}>
         ↓
       </button>
       <button type="button" className="dr-done" {...tap(() => blur())}>
-        {t("完成", { $ctx: "Phone toolbar: dismiss the keyboard" })}
+        {t("Done", { $ctx: "Phone toolbar: dismiss the keyboard" })}
       </button>
     </div>
   );
@@ -507,7 +507,7 @@ export function StylePanel({ env, close }: { readonly env: Env; readonly close: 
     }
   };
   return (
-    <div className="dr-pop dr-style" ref={ref} role="dialog" aria-label={t("纸张")}>
+    <div className="dr-pop dr-style" ref={ref} role="dialog" aria-label={t("Paper")}>
       <div className="dr-swatches">
         {D.THEMES.map((th) => {
           const colors = D.THEME[th.id];
@@ -550,9 +550,9 @@ export function StylePanel({ env, close }: { readonly env: Env; readonly close: 
       <div className="dr-style-row">
         {(
           [
-            ["bg", t("底色")],
-            ["ink", t("字色")],
-            ["accent", t("强调", { $ctx: "Accent color" })],
+            ["bg", t("Background")],
+            ["ink", t("Text")],
+            ["accent", t("Accent", { $ctx: "Accent color" })],
           ] as const
         ).map(([k, name]) => (
           <label key={k} className="dr-color">
@@ -567,17 +567,17 @@ export function StylePanel({ env, close }: { readonly env: Env; readonly close: 
         ))}
         {style.colors ? (
           <button type="button" className="dr-btn" onClick={() => set({ colors: undefined })}>
-            {t("使用主题配色")}
+            {t("Use theme colors")}
           </button>
         ) : null}
       </div>
       <div className="dr-style-row">
         <button type="button" className="dr-btn" onClick={() => void cover()}>
-          {style.cover ? t("更换封面") : t("添加封面")}
+          {style.cover ? t("Change Cover") : t("Add Cover")}
         </button>
         {style.cover ? (
           <button type="button" className="dr-btn" onClick={() => set({ cover: undefined })}>
-            {t("移除封面")}
+            {t("Remove Cover")}
           </button>
         ) : null}
       </div>

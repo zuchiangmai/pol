@@ -1,4 +1,5 @@
 import { type FakeService, start } from "@pol/app-kit/testing";
+import { applyLanguages, appWords } from "@pol/locale/words";
 import { describe, expect, test } from "vitest";
 import {
   buildAlignPayload,
@@ -249,7 +250,7 @@ describe("slide transcript (arc/deck), collaborative flips (arc/flip), and AI tr
     expect(tp?.langs.get("zh-Hans")?.get(10_000)?.text).toBe("每一页幻灯片都与完整逐字稿同步。");
   });
 
-  test("lib/flip helpers group sections, heal joins, align slide text via DP, and project translations", () => {
+  test("lib/flip helpers group sections, heal joins, align slide text via DP, and project translations", async () => {
     const segs = [
       { t: 0, d: 3000, sp: "1", text: "Welcome to Chiang Mai decentralized" },
       { t: 3100, d: 3000, sp: "1", text: "prediction markets and information finance." },
@@ -293,9 +294,8 @@ describe("slide transcript (arc/deck), collaborative flips (arc/flip), and AI tr
     const projected = trLines(mockTape, "zh-Hans");
     expect(projected.map((x) => x.state)).toEqual(["ok", "stale", "none"]);
 
-    const exported = formatDeckTranscriptText(mockTape, grouped.secs, projected, "InfoFi Talk", "zh-Hans", (s, v) =>
-      s.replace(/\{(\w+)\}/g, (_, k: string) => String(v?.[k] ?? "")),
-    );
+    await applyLanguages(["zh-Hans"]);
+    const exported = formatDeckTranscriptText(mockTape, grouped.secs, projected, "InfoFi Talk", "zh-Hans", appWords("archive"));
     expect(exported).toContain("=== 第 1 页 (0:00–0:03) ===");
     expect(exported).toContain("欢迎来到清迈");
 

@@ -80,7 +80,11 @@ export function SpaceSchedulePanel({
               <span className="ui-space-row-t">{item.timeText}</span>
               {anonymous ? null : <span className="ui-space-row-title">{item.hold.title}</span>}
               <span className={`ui-space-tag ${item.conflicting ? "bad" : item.pending ? "wait" : "busy"}`}>
-                {item.conflicting ? t("Conflict") : item.pending ? t("Pending review") : t("Booked")}
+                {item.conflicting
+                  ? t("Conflict")
+                  : item.pending
+                    ? t("Pending review")
+                    : t("Booked", { $ctx: "Space schedule: a time someone has already taken" })}
               </span>
             </li>
           ))}

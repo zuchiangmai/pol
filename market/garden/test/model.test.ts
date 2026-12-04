@@ -197,7 +197,7 @@ test("a non-resident visitor with a claimed @name can publish within their quota
   const model = await modelOf(device);
   expect(gardenNow(model).handle).toBe("ada");
   expect(gardenNow(model).space).toEqual({ used: 200_000_000, quota: 200_000_000, resident: true });
-  await expect(model.publish()).rejects.toThrow("空间不足，此服务器为你提供 190 MB");
+  await expect(model.publish()).rejects.toThrow("Not enough storage. This server gives you 190 MB.");
   expect(device.records("site/page")).toHaveLength(0);
   expect(gardenNow(model).busy).toBe(false);
 });
@@ -318,7 +318,7 @@ test("a bookmark's card comes from the city's link service; an uploaded static s
   await expect(model.uploadSite([{ path: "/index.html", bytes: new Uint8Array([60]), type: "text/html" }])).rejects.toThrow(NO_NAME);
   await named(device, "ada");
   await expect(model.uploadSite([{ path: "/about.html", bytes: new Uint8Array([60]), type: "text/html" }])).rejects.toThrow(
-    "根目录需要 index.html",
+    "The top folder needs an index.html file.",
   );
 
   const htmlBytes = new TextEncoder().encode("<!doctype html><h1>Ada Static</h1>");
@@ -475,7 +475,7 @@ test("an imported draft replaces this one, and undo brings this one back; what i
   expect(firstText(model)).toEqual([{ text: "导入的。" }]);
   expect(await model.undo()).toBe(true);
   expect(draftOf(model).root).toBe(mine.root);
-  await expect(model.swapIn({ v: 9 })).rejects.toThrow("无法读取此文件");
+  await expect(model.swapIn({ v: 9 })).rejects.toThrow("Can’t read this file.");
 });
 
 test("the guided tour is shown once on each device, and again when asked", async () => {
@@ -723,7 +723,7 @@ test("AI static studio drafts offline, folds hosted events, supports immer undo/
 test("setFeatured refuses non-office residents and orders featured exhibits first when signed by a coordinator", async () => {
   const resDevice = start(garden, { me: "did:zu:bob", residents: ["did:zu:bob"] });
   const resModel = await modelOf(resDevice);
-  await expect(resModel.setFeatured(["ada"])).rejects.toThrow("仅协调员或策展人可设置精选花园");
+  await expect(resModel.setFeatured(["ada"])).rejects.toThrow("Only coordinators or curators can feature gardens");
 
   const coordDevice = start(garden, {
     me: "did:zu:coord",

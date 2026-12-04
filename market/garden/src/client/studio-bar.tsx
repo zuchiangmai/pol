@@ -30,7 +30,7 @@ export function StudioBar({
     <PageBar
       title={subTitle ?? appTitle}
       picture={null}
-      back={{ label: t("返回"), go: () => (env.up ? env.up(backHref) : go(backHref)) }}
+      back={{ label: t("Back"), go: () => (env.up ? env.up(backHref) : go(backHref)) }}
       actions={barActions}
     />
   );

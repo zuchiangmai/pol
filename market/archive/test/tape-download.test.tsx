@@ -2,7 +2,7 @@
 
 import { cell, transcriptBytes, utf8 } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
-import { applyLanguages } from "@pol/locale/words";
+import { applyLanguages, appWords } from "@pol/locale/words";
 import { hookOf } from "@pol/ui/testing";
 import { blobRef } from "@pol/zu";
 import { act } from "react";
@@ -51,7 +51,7 @@ test("formatTranscriptText includes timestamps, renamed speaker display names, d
     tr: "",
     trText: [],
   };
-  const out = formatTranscriptText(tape, "城邦夜谈：身份怎么带走", (s, v) => (v && "sp" in v ? s.replace("{sp}", String(v.sp)) : s));
+  const out = formatTranscriptText(tape, "城邦夜谈：身份怎么带走", appWords("archive"));
   expect(out).toBe(
     [
       "城邦夜谈：身份怎么带走",
@@ -254,7 +254,7 @@ test("offline device reads synced transcript and locally cached recording bytes 
   expect(tape).toBeDefined();
   if (!tape) throw new Error("missing synced tape");
 
-  const exportedText = formatTranscriptText(tape, "离线研讨会录音", (s) => s);
+  const exportedText = formatTranscriptText(tape, "离线研讨会录音", appWords("archive"));
   expect(exportedText).toContain("[0:02] 主持人陈默: 离线也能导出整份文字稿。");
   expect(exportedText).toContain("[0:08] 嘉宾林夏: 已缓存的录音分段同样离线可取。");
 

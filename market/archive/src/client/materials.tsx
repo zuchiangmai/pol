@@ -122,8 +122,8 @@ function Adding({
         close();
         toast(
           resident || (c.ev ? (c.ev.hosts ?? [c.ev.host]).includes(w.me) : false)
-            ? t("已添加 {n} 件", { n })
-            : t("已提交 {n} 件，主办收录后公开", { n }),
+            ? t("{n, plural, one {Added # item} other {Added # items}}", { n })
+            : t("Sent {n}. They’ll be public once the host approves them.", { n }),
         );
       }}
       onSee={(to) => {
@@ -171,22 +171,22 @@ function Entry({ p, here, wide }: { readonly p: MaterialsProps; readonly here: H
           <Peek items={items} useFile={useFile} />
           <span className="arc-mat-t">
             <span className="arc-mat-n">
-              {t("资料")}
-              <span className="m">{t("{n} 件", { n: items.length })}</span>
-              {waiting ? <span className="m">{t("{n} 件待收录", { n: waiting })}</span> : null}
+              {t("Material")}
+              <span className="m">{t("{n, plural, one {# item} other {# items}}", { n: items.length })}</span>
+              {waiting ? <span className="m">{t("{n} awaiting approval", { n: waiting })}</span> : null}
             </span>
             {wide && kinds ? <span className="arc-mat-k">{kinds}</span> : null}
           </span>
-          {wide ? <span className="arc-mat-go">{t("在档案馆查看")}</span> : null}
+          {wide ? <span className="arc-mat-go">{t("Open in Archive")}</span> : null}
           <ChevronRight className="arc-mat-chev" aria-hidden />
         </a>
       ) : wide ? (
-        <span className="arc-mat-none">{t("还没有资料")}</span>
+        <span className="arc-mat-none">{t("Nothing shared yet")}</span>
       ) : null}
       {uploads ? (
         <button type="button" className="arc-mat-up" data-upload="" onClick={() => setAdding((n) => n + 1)}>
           <PlusIcon />
-          <span>{t("传资料")}</span>
+          <span>{t("Upload")}</span>
         </button>
       ) : null}
       {adding && uploads ? <Adding key={adding} p={p} w={w} c={c} close={() => setAdding(0)} /> : null}

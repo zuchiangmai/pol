@@ -60,7 +60,7 @@ export function Plain({
       suppressContentEditableWarning
       spellCheck={false}
       role="textbox"
-      aria-label={ph || t("一格", { $ctx: "One cell in a table" })}
+      aria-label={ph || t("Cell", { $ctx: "One cell in a table" })}
       onInput={input}
       onCompositionStart={() => {
         composing.current = true;
@@ -116,12 +116,12 @@ function ImageView({ b, src, env, ops }: { readonly b: Block; readonly src: stri
       {src ? (
         <img src={src} width={p.w || undefined} height={p.h || undefined} alt={p.caption || ""} draggable={false} />
       ) : (
-        <div className="dr-miss">{t("缺图")}</div>
+        <div className="dr-miss">{t("Missing image")}</div>
       )}
       <Plain
         className="dr-cap"
         value={p.caption || ""}
-        ph={t("说明", { $ctx: "Caption under an image" })}
+        ph={t("Caption", { $ctx: "Caption under an image" })}
         max={D.LIMIT.caption}
         t={t}
         onChange={(v) => ops.set(b.id, { props: { ...p, caption: v } }, `c:${b.id}`)}
@@ -146,7 +146,7 @@ export function Video({ url, t }: { readonly url: string; readonly t: T }): Reac
     <div className="dr-video">
       <iframe
         src={v.src}
-        title={t("视频", { $ctx: "Block type" })}
+        title={t("Video", { $ctx: "Block type" })}
         loading="lazy"
         allow="fullscreen; picture-in-picture; encrypted-media"
         allowFullScreen
@@ -163,7 +163,7 @@ export function OwnVideo({ env, media }: { readonly env: Env; readonly media: st
     // biome-ignore lint/a11y/useMediaCaption: a video a person put in their site has no captions to give; kept as the page drew it before the rewrite (test/screens/)
     <video className="dr-video" src={src} controls preload="metadata" playsInline />
   ) : (
-    <div className="dr-miss">{env.t("视频", { $ctx: "Block type" })}</div>
+    <div className="dr-miss">{env.t("Video", { $ctx: "Block type" })}</div>
   );
 }
 
@@ -278,7 +278,7 @@ export function TableBlock({ b, ops, t }: { readonly b: Block; readonly ops: Ops
 
 export function ProofBlock({ type, env }: { readonly type: string; readonly env: Env }): ReactNode {
   const { t, g } = env;
-  const hint = t("发布后，有链接的人都能看");
+  const hint = t("After you publish, anyone with the link can see it.");
   const proofList = g.proofs[type as keyof typeof g.proofs];
   const shown = Array.isArray(proofList) && proofList.length > 0;
   return (

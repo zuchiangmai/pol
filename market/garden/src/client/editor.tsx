@@ -68,7 +68,7 @@ function Masthead({ env, openCard }: { readonly env: Env; readonly openCard: () 
     const clean = D.cleanHref(linkUrl.trim());
     const label = linkLabel.trim().slice(0, 40);
     if (!clean || !label) {
-      toast(t("请填写链接名称与有效网址"), true);
+      toast(t("Enter a name and a valid URL."), true);
       return;
     }
     const next = [...links, { label, url: clean }].slice(0, 8);
@@ -84,9 +84,9 @@ function Masthead({ env, openCard }: { readonly env: Env; readonly openCard: () 
   };
 
   return (
-    <section className="dr-masthead" aria-label={t("名片")}>
+    <section className="dr-masthead" aria-label={t("Card")}>
       <div className="dr-mh-top">
-        <button type="button" className="dr-mh-avatar" title={t("更换头像")} onClick={() => void pickAvatar()}>
+        <button type="button" className="dr-mh-avatar" title={t("Change Avatar")} onClick={() => void pickAvatar()}>
           {fileAv ? (
             avSrc ? (
               <img src={avSrc} alt="" width={56} height={56} />
@@ -103,8 +103,8 @@ function Masthead({ env, openCard }: { readonly env: Env; readonly openCard: () 
             className="dr-mh-name"
             value={d.profile.name}
             maxLength={40}
-            placeholder={g.handle || t("你的名字")}
-            aria-label={t("名字")}
+            placeholder={g.handle || t("Your name")}
+            aria-label={t("Name")}
             onChange={(e) => void face.change((x) => ({ ...x, profile: { ...x.profile, name: e.target.value } }), "profile:name")}
           />
           {env.closed ? (
@@ -113,7 +113,7 @@ function Masthead({ env, openCard }: { readonly env: Env; readonly openCard: () 
             ) : null
           ) : (
             <button type="button" className="dr-mh-handle" onClick={openCard}>
-              {g.handle ? `@${g.handle}` : t("设置 @名字")}
+              {g.handle ? `@${g.handle}` : t("Claim @handle")}
             </button>
           )}
         </div>
@@ -124,8 +124,8 @@ function Masthead({ env, openCard }: { readonly env: Env; readonly openCard: () 
         className="dr-mh-bio"
         value={d.profile.bio}
         maxLength={400}
-        placeholder={t("写一句简短介绍，让人一眼认识你…")}
-        aria-label={t("简介")}
+        placeholder={t("Write a short bio so people recognize you at a glance…")}
+        aria-label={t("Bio")}
         onChange={(e) => void face.change((x) => ({ ...x, profile: { ...x.profile, bio: e.target.value } }), "profile:bio")}
       />
 
@@ -139,7 +139,7 @@ function Masthead({ env, openCard }: { readonly env: Env; readonly openCard: () 
             ) : (
               <span>{item.value ? `${item.label} · ${item.value}` : item.label}</span>
             )}
-            <button type="button" className="dr-mh-chip-x" aria-label={t("删除链接")} onClick={() => removeLink(i)}>
+            <button type="button" className="dr-mh-chip-x" aria-label={t("Delete Link")} onClick={() => removeLink(i)}>
               <X size={11} aria-hidden="true" />
             </button>
           </span>
@@ -147,7 +147,7 @@ function Masthead({ env, openCard }: { readonly env: Env; readonly openCard: () 
         {links.length < 8 && !addingLink ? (
           <button type="button" className="dr-mh-addlink" onClick={() => setAddingLink(true)}>
             <Link2 size={12} aria-hidden="true" />
-            <span>{t("链接")}</span>
+            <span>{t("Links")}</span>
           </button>
         ) : null}
       </div>
@@ -162,17 +162,17 @@ function Masthead({ env, openCard }: { readonly env: Env; readonly openCard: () 
         >
           <input
             type="text"
-            placeholder={t("名称（如 GitHub）")}
+            placeholder={t("Name, like GitHub")}
             value={linkLabel}
             maxLength={40}
             onChange={(e) => setLinkLabel(e.target.value)}
           />
           <input type="url" placeholder="https://…" value={linkUrl} onChange={(e) => setLinkUrl(e.target.value)} />
           <button type="submit" className="dr-btn">
-            {t("添加")}
+            {t("Add")}
           </button>
           <button type="button" className="dr-tbtn" onClick={() => setAddingLink(false)}>
-            {t("取消")}
+            {t("Cancel")}
           </button>
         </form>
       ) : null}
@@ -214,11 +214,13 @@ function PageStrip({
   };
 
   return (
-    <nav className="dr-tabs" aria-label={t("页面")}>
+    <nav className="dr-tabs" aria-label={t("Pages")}>
       {ordered.map((id) => {
         const isRoot = id === d.root;
         const active = id === pageId;
-        const label = isRoot ? t("首页") : d.pages[id]?.title || t("未命名", { $ctx: "When no title is set" });
+        const label = isRoot
+          ? t("Home", { $ctx: "site root page" })
+          : d.pages[id]?.title || t("Untitled", { $ctx: "When no title is set" });
         return (
           <div key={id} className={`dr-tab-wrap${active ? " on" : ""}`}>
             <a
@@ -234,14 +236,14 @@ function PageStrip({
               {label}
             </a>
             {!isRoot && active ? (
-              <button type="button" className="dr-tab-x" aria-label={t("删除页面")} onClick={() => void dropPage(id)}>
+              <button type="button" className="dr-tab-x" aria-label={t("Delete Page")} onClick={() => void dropPage(id)}>
                 <X size={11} aria-hidden="true" />
               </button>
             ) : null}
           </div>
         );
       })}
-      <button type="button" className="dr-tab-add" aria-label={t("新建页面")} title={t("新建页面")} onClick={addPage}>
+      <button type="button" className="dr-tab-add" aria-label={t("New Page")} title={t("New Page")} onClick={addPage}>
         <PlusIcon size={13} aria-hidden="true" />
       </button>
     </nav>
@@ -514,14 +516,14 @@ export function Editor({
     }
     const ok = await ask({
       kind: "yesNo",
-      title: t("导入并替换草稿？"),
-      body: t("现在的草稿会被替换，导入后不会自动发布"),
-      yes: t("导入"),
+      title: t("Import and replace the draft?"),
+      body: t("Your current draft will be replaced. Importing doesn’t publish automatically."),
+      yes: t("Import"),
     });
     if (!ok) return;
     try {
       await face.swapIn(got.draft);
-      toast(t("已导入到草稿"));
+      toast(t("Imported to draft."));
     } catch (e) {
       toast(said(e), true);
     }
@@ -532,39 +534,41 @@ export function Editor({
   const pending = !!g.pub?.pending;
   const style = D.cleanStyle(d.style);
   const pickedSet = new Set(pickedIds);
-  const spaceLabel = g.space ? `${t("空间")} ${formatSpace(g.space.used, g.space.quota)}` : "";
+  const spaceLabel = g.space ? `${t("Storage")} ${formatSpace(g.space.used, g.space.quota)}` : "";
 
   const menuItems: MenuItem[] = [
     {
-      label: t("打开新版花园工作台"),
+      label: t("Open Garden Studio"),
       onSelect: () => env.go("/garden/studio"),
     },
     {
-      label: t("历史版本"),
+      label: t("Version History"),
       icon: <HistoryIcon size={15} aria-hidden="true" />,
       onSelect: () => void ask({ kind: "history" }),
     },
     {
-      label: t("导出网页或文本"),
+      label: t("Export Webpage or Text"),
       icon: <Download size={15} aria-hidden="true" />,
       onSelect: () => void ask({ kind: "export", pageId }),
     },
     {
-      label: t("导入草稿"),
+      label: t("Import Draft"),
       icon: <UploadIcon size={15} aria-hidden="true" />,
       onSelect: () => void doImport(),
     },
     ...(d.rev !== (d.pubRev ?? 0)
       ? [
           {
-            label: g.pub ? t("放弃未发布修改") : t("重置为默认模板"),
+            label: g.pub ? t("Discard Unpublished Edits") : t("Reset to Default Template"),
             icon: <RotateCcw size={15} aria-hidden="true" />,
             onSelect: () =>
               void ask({
                 kind: "yesNo",
-                title: g.pub ? t("放弃未发布的修改？") : t("重置草稿？"),
-                body: g.pub ? t("将回到上次发布的版本（可撤销）") : t("将恢复为空白模板（可撤销）"),
-                yes: t("确定"),
+                title: g.pub ? t("Discard unpublished edits?") : t("Reset draft?"),
+                body: g.pub
+                  ? t("Goes back to the last published version. You can undo this.")
+                  : t("Resets to a blank template. You can undo this."),
+                yes: t("OK"),
               }).then((ok) => {
                 if (ok) void face.clearDraft();
               }),
@@ -583,20 +587,20 @@ export function Editor({
     ...(g.shown.kind && !g.shown.off && !env.closed
       ? [
           {
-            label: t("撤下花园"),
+            label: t("Unpublish Garden"),
             icon: <Trash2 size={15} aria-hidden="true" />,
             danger: true,
             onSelect: () =>
               void ask({
                 kind: "yesNo",
-                title: t("撤下花园？"),
-                body: t("撤下后将从展厅隐去，他人无法访问；草稿和历史版本仍会保留。"),
-                yes: t("撤下"),
+                title: t("Unpublish your garden?"),
+                body: t("It’s removed from the gallery and others can’t open it. Your draft and version history are kept."),
+                yes: t("Unpublish"),
                 danger: true,
               }).then((ok) => {
                 if (ok)
                   void face.unpublish().then(
-                    () => toast(t("已撤下")),
+                    () => toast(t("Unpublished")),
                     (e) => toast(said(e), true),
                   );
               }),
@@ -613,14 +617,14 @@ export function Editor({
       <StudioBar
         env={env}
         backHref={pageId !== d.root ? "/garden/edit" : "/garden"}
-        {...(pageId !== d.root ? { subTitle: page.title || t("未命名") } : {})}
+        {...(pageId !== d.root ? { subTitle: page.title || t("Untitled") } : {})}
         leftExtra={
           <>
             <Unsent pending={pending} />
-            {!pending && dirty && live ? <span className="dr-dot-dirty">{t("有修改")}</span> : null}
+            {!pending && dirty && live ? <span className="dr-dot-dirty">{t("Edited")}</span> : null}
             {otherDevice ? (
               <button type="button" className="dr-sync-pill" onClick={() => void face.takeTheirs()}>
-                {t("同步新版")}
+                {t("Sync Newer Version")}
               </button>
             ) : null}
           </>
@@ -635,18 +639,18 @@ export function Editor({
               onClick={() => setStyling(!styling)}
             >
               <Palette size={14} aria-hidden="true" />
-              <span className="dr-bar-btn-text">{t("纸张")}</span>
+              <span className="dr-bar-btn-text">{t("Paper")}</span>
             </button>
             <UiMenu
               trigger={
-                <button type="button" className="dr-bar-ico" aria-label={t("更多")}>
+                <button type="button" className="dr-bar-ico" aria-label={t("More")}>
                   <MoreHorizontal size={16} aria-hidden="true" />
                 </button>
               }
               items={menuItems}
             />
             {env.closed ? (
-              <span className="dr-closed">{t("这座城已关闭，不能再发布。")}</span>
+              <span className="dr-closed">{t("This city has closed. You can no longer publish.")}</span>
             ) : (
               <button
                 type="button"
@@ -654,7 +658,7 @@ export function Editor({
                 disabled={g.busy}
                 onClick={() => openCard(dirty ? "publish" : "share")}
               >
-                {g.busy ? t("发布中…") : dirty ? t("发布") : t("分享")}
+                {g.busy ? t("Publishing…") : dirty ? t("Publish") : t("Share")}
               </button>
             )}
           </>
@@ -727,9 +731,9 @@ export function Editor({
 
             {pageId === d.root && d.meta?.ghost && !ghostSeen ? (
               <p className="dr-card-hint dr-ghost" role="note">
-                {t("此内容由他人代写，建议改成自己的表述")}{" "}
+                {t("Someone else wrote this. Consider rewriting it in your own words.")}{" "}
                 <button type="button" className="link" onClick={() => setGhostSeen(true)}>
-                  {t("关闭", { $ctx: "Button: dismiss the ghostwriting hint" })}
+                  {t("Close", { $ctx: "Button: dismiss the ghostwriting hint" })}
                 </button>
               </p>
             ) : null}
@@ -739,7 +743,7 @@ export function Editor({
                 key={`t${pageId}`}
                 className="dr-title"
                 value={page.title}
-                ph={t("未命名")}
+                ph={t("Untitled")}
                 max={D.LIMIT.title}
                 t={t}
                 onChange={(v) => void face.change((x) => D.withPage(x, pageId, (p) => ({ ...p, title: v })), `title:${pageId}`)}

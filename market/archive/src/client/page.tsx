@@ -47,7 +47,7 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
   const read = useArchive((a) => a);
   const closed = useCity((c) => c.closed !== undefined);
   const shellName = useCity((c) => c.name);
-  const thisCity = t("本城", { $ctx: "Stand-in for the city name before it has loaded" });
+  const thisCity = t("This city", { $ctx: "Stand-in for the city name before it has loaded" });
   const w = useMemo(() => {
     const named = withCityName(read, shellName, thisCity);
     return closed ? viewOnly(named) : named;
@@ -267,7 +267,7 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
   const addButton = add ? (
     <button type="button" className="ar-add-b" data-add={addHere || ""} onClick={add}>
       <PlusIcon />
-      <span>{t("添加素材")}</span>
+      <span>{t("Add Items")}</span>
     </button>
   ) : null;
   const dropHere = wide && !layered && addHere ? addHere : "";
@@ -318,7 +318,7 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
     <PageBar
       title={subTitle ?? title}
       picture={null}
-      back={{ label: root ? t("返回桌面") : t("返回", { $ctx: "Button: go back to the previous page" }), go: root ? () => go("/") : back }}
+      back={{ label: root ? t("Home") : t("Back", { $ctx: "Button: go back to the previous page" }), go: root ? () => go("/") : back }}
       {...(barActs ? { actions: barActs } : {})}
     />
   );
@@ -355,7 +355,7 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
           .sort((a, b) => Number(b.event === chanId) - Number(a.event === chanId) || b.at - a.at);
         return list.map((b) => ({
           id: b.take,
-          title: b.title || t("录音"),
+          title: b.title || t("Recording"),
           dur: b.dur,
           ...(b.event ? { event: w.chans.get(b.event)?.title || "" } : {}),
         }));
@@ -419,7 +419,7 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
             <div className="ar-fab">
               <button type="button" className="btn primary" data-add={addHere || ""} onClick={add}>
                 <PlusIcon />
-                {t("添加素材")}
+                {t("Add Items")}
               </button>
             </div>
           ) : null}
@@ -453,7 +453,7 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
       </div>
       {hint && dropHere && !adding && !sheet ? (
         <div className="ar-drop" aria-hidden="true">
-          <span>{t("拖入文件，或粘贴网址和文字")}</span>
+          <span>{t("Drop files here, or paste links and text")}</span>
         </div>
       ) : null}
       {layer}
@@ -501,7 +501,7 @@ function Channel({
   const order = useMemo(() => shown.map((x) => x.b.id), [shown]);
   const chanCodes = useMemo(() => chanCodesOf(w), [w]);
   const select = useSelecting(order, wide, setPicking);
-  if (!c) return <p className="ar-none">{ID.test(id) ? t("正在载入…") : t("活动或专题不存在")}</p>;
+  if (!c) return <p className="ar-none">{ID.test(id) ? t("Loading…") : t("Event or collection not found")}</p>;
   const e = c.kind === "event" ? c.ev : undefined;
   const own = c.by === w.me && !e;
   const mine = own && !closed;
@@ -526,7 +526,7 @@ function Channel({
   const inSets = c.in.map((x) => w.chans.get(x.chan)).filter((s): s is Chan => !!s);
   const sel = select.sel;
   const hidden = cells.filter((x) => x.b.state === "hide").length;
-  const who = c.kind === "set" ? t("仅协调者可添加") : c.status === "open" ? t("所有人可添加") : t("仅创建者可添加");
+  const who = c.kind === "set" ? t("Coordinators only") : c.status === "open" ? t("Anyone can add") : t("Only the creator can add");
   const owner = <a href={personHrefOf(w, names, c.by)}>{names.of(c.by)}</a>;
   const whose = e ? (w.cities.get(c.city)?.name ?? "") : owner;
   const title = mine ? (
@@ -536,31 +536,33 @@ function Channel({
       data-edit="title"
       value={c.title}
       onSave={save("title")}
-      ph={t("专题名称")}
+      ph={t("Collection name")}
       max={80}
       t={t}
     />
   ) : (
-    c.title || t("未命名")
+    c.title || t("Untitled")
   );
   const at = e ? wall(e.start, e.tz) : null;
   const when = e && at ? `${mdLabel(at)} ${weekday(at.wd)} ${hourOf(at)}${zoneOk(e.tz) ? zoneSuffix(e.tz, e.start) : ""}` : "";
   const hiddenN = hidden ? (
     <span key="hid" className="ar-hid-n">
-      {t("已隐藏 {n}", { n: hidden })}
+      {t("{n} hidden", { n: hidden })}
     </span>
   ) : null;
   const meta = (
-    <Meta items={e ? [when, e.place || null, hiddenN] : [t("专题", { $ctx: "Kind: this one is a collection" }), who, owner, hiddenN]} />
+    <Meta
+      items={e ? [when, e.place || null, hiddenN] : [t("Collection", { $ctx: "Kind: this one is a collection" }), who, owner, hiddenN]}
+    />
   );
   const facts: (readonly [string, ReactNode] | null)[] = e
-    ? [[t("时间"), when], e.place ? [t("地点"), e.place] : null]
+    ? [[t("Time"), when], e.place ? [t("Location"), e.place] : null]
     : [
-        [t("谁能添加"), who],
-        [t("创建者"), owner],
-        [t("素材"), t("{n} 件", { n: cells.length })],
+        [t("Who can add"), who],
+        [t("Created by"), owner],
+        [t("Items"), t("{n, plural, one {# item} other {# items}}", { n: cells.length })],
       ];
-  if (hidden) facts.push([t("已隐藏"), fmt.number(hidden)]);
+  if (hidden) facts.push([t("Hidden"), fmt.number(hidden)]);
   const about = e ? (
     c.about ? (
       <p className="ar-about ev">{c.about}</p>
@@ -572,7 +574,7 @@ function Channel({
       data-edit="about"
       value={c.about}
       onSave={save("about")}
-      ph={t("专题简介")}
+      ph={t("Describe this collection")}
       max={400}
       multi
       t={t}
@@ -599,33 +601,35 @@ function Channel({
           <div className="ar-wh-act">
             {e ? (
               <a className="btn" href={eventHrefOf(w, e)}>
-                {t("活动页面")}
+                {t("Event page")}
               </a>
             ) : null}
             {c.kind === "channel" && mine ? (
               // biome-ignore lint/a11y/useButtonType: V0.2's markup, kept: no form around it, so a button with no type does nothing more
               <button className="btn" onClick={run(() => face.setStatus(c.id, c.status === "open" ? "closed" : "open"))}>
-                {c.status === "open" ? t("改为仅本人可添加") : t("改为所有人可添加")}
+                {c.status === "open" ? t("Only Let Me Add") : t("Let Anyone Add")}
               </button>
             ) : null}
             {c.kind !== "set" && setsOf(w).length ? (
               // biome-ignore lint/a11y/useButtonType: V0.2's markup, kept (see above)
               <button className="btn" onClick={() => ask({ kind: "connect", target: c.id })}>
-                {t("收入专题")}
+                {t("Add to a Collection")}
               </button>
             ) : null}
             {canSelect({ cells: cells.length, add, dests: w.dests.length }) ? <SelectButton s={select} t={t} /> : null}
-            {closed && (own || w.here?.member) ? <p className="ar-none-s ar-shut">{t("这座城已关闭，不能再添加或更改内容。")}</p> : null}
+            {closed && (own || w.here?.member) ? (
+              <p className="ar-none-s ar-shut">{t("This city has closed. You can no longer add or change anything here.")}</p>
+            ) : null}
           </div>
         </div>
         <div className="ar-wh-meta">
           <div className="ar-wh-line">{meta}</div>
           {inSets.length ? (
             <div className="ar-wh-line">
-              {t("收入于")}{" "}
+              {t("Included in")}{" "}
               {inSets.map((s, i) => (
                 <Fragment key={s.id}>
-                  {i ? t("、", { $ctx: "Separator between several names in a list" }) : ""}
+                  {i ? t(", ", { $ctx: "Separator between several names in a list" }) : ""}
                   <a href={chanHref(w, s, chanCodes)}>{s.title}</a>
                 </Fragment>
               ))}
@@ -634,13 +638,13 @@ function Channel({
         </div>
         <div className="ar-wh-cols">
           <div className="ar-wh-col info">
-            <h3 className="ar-wh-l">{t("信息")}</h3>
+            <h3 className="ar-wh-l">{t("Details")}</h3>
             {about}
             <Kv rows={facts} />
           </div>
           {inSets.length ? (
             <div className="ar-wh-col in">
-              <h3 className="ar-wh-l">{t("收入于")}</h3>
+              <h3 className="ar-wh-l">{t("Included in")}</h3>
               <ul className="ar-wh-in">
                 {inSets.map((s) => (
                   <li key={s.id}>
@@ -652,7 +656,7 @@ function Channel({
           ) : null}
           {cells.length ? (
             <div className="ar-wh-col view">
-              <h3 className="ar-wh-l">{t("查看")}</h3>
+              <h3 className="ar-wh-l">{t("Show")}</h3>
               <Looks total={cells.length} counts={counts} on={view} look={(v) => actions.setChanView(id, v)} t={t} />
             </div>
           ) : null}
@@ -671,7 +675,7 @@ function Channel({
         t={t}
       />
       <SetPart w={w} c={c} wide={wide} names={names} useFile={useFile} t={t} />
-      {has ? null : <p className="ar-none">{e ? t("本场活动暂无内容") : t("此专题暂无内容")}</p>}
+      {has ? null : <p className="ar-none">{e ? t("Nothing in this event yet") : t("Nothing in this collection yet")}</p>}
       {sel ? (
         <SelectBar
           n={sel.size}
@@ -694,7 +698,7 @@ function Channel({
                 select.stop();
               }}
             >
-              {t("制作海报")}
+              {t("Make a Poster")}
             </Button>
           ) : null}
           {add && minutesOk(c.id) ? (
@@ -705,7 +709,7 @@ function Channel({
                 select.stop();
               }}
             >
-              {t("生成纪要")}
+              {t("Write a Summary")}
             </Button>
           ) : null}
         </SelectBar>

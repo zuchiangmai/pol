@@ -43,11 +43,11 @@ export function useSelecting(order: readonly string[], wide: boolean, setPicking
 export function SelectButton({ s, t }: { readonly s: Selecting; readonly t: T }): ReactNode {
   return s.sel ? (
     <button type="button" className="btn ar-sel-b" onClick={s.all}>
-      {t("全选")}
+      {t("Select All")}
     </button>
   ) : (
     <button type="button" className="btn ar-sel-b" onClick={s.start}>
-      {t("选择", { $ctx: "Button: pick items to make into a poster or minutes" })}
+      {t("Select", { $ctx: "Button: pick items to make into a poster or minutes" })}
     </button>
   );
 }
@@ -67,10 +67,10 @@ export function SelectBar({
   readonly t: T;
 }): ReactNode {
   return (
-    <BulkBar label={t("已选 {n}", { n })} onClear={stop} clearLabel={t("取消")}>
+    <BulkBar label={t("{n} selected", { n })} onClear={stop} clearLabel={t("Cancel")}>
       {addTo ? (
         <Button variant="primary" disabled={!n} onClick={addTo}>
-          {t("添加到…", { $ctx: "Button: add this item to other events or collections" })}
+          {t("Add To…", { $ctx: "Button: add this item to other events or collections" })}
         </Button>
       ) : null}
       {children}
