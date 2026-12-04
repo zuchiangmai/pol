@@ -40,6 +40,17 @@ export async function getDbKey(
   return locks ? locks.request("health:dbkey", make) : make();
 }
 
+/** Whether this page can really open OPFS: Safari private browsing has getDirectory but rejects it */
+export async function opfsUsable(storage: Pick<StorageManager, "getDirectory"> | undefined): Promise<boolean> {
+  if (typeof storage?.getDirectory !== "function") return false;
+  try {
+    await storage.getDirectory();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** pol: whether OPFS holds a database in this directory: opfs-sahpool keeps each file in a slot under .opaque/, a 4096
     byte header and then the file; an empty slot is the header alone */
 export async function opfsHasDb(dir: string): Promise<boolean> {

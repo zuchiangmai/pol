@@ -58,8 +58,8 @@ export async function wipe(d: WipeDeps): Promise<WipeResult> {
 export async function clearOpfsHealth(): Promise<boolean> {
   const getDir = typeof navigator !== "undefined" ? navigator.storage?.getDirectory : undefined;
   if (typeof getDir !== "function") return true;
-  const root = await getDir.call(navigator.storage);
-  const health = await root.getDirectoryHandle("health").catch(() => null);
+  const root = await getDir.call(navigator.storage).catch(() => null);
+  const health = root ? await root.getDirectoryHandle("health").catch(() => null) : null;
   if (!health) return true;
   const names: string[] = [];
   for await (const name of health.keys()) names.push(name);
