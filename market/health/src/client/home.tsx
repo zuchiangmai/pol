@@ -226,10 +226,15 @@ function Start({ go, apple, upload }: { go(path: string): void; apple?: ReactNod
                 if (file) upload?.(file);
               }}
             />
-            <RowButton icon={<ScanText />} label={t("上传化验单")} value={t("AI 读出每一项")} onClick={() => fileIn.current?.click()} />
+            <RowButton
+              icon={<ScanText />}
+              label={t("上传化验单")}
+              value={t("自动识别每一项内容")}
+              onClick={() => fileIn.current?.click()}
+            />
           </li>
           <li>
-            <RowButton icon={<PencilLine />} label={t("记一项数据")} value={t("跟 AI 说一句")} onClick={() => go("health/chat/new")} />
+            <RowButton icon={<PencilLine />} label={t("记一项数据")} value={t("手动记录您的数据")} onClick={() => go("health/chat/new")} />
           </li>
           <li>
             <RowButton icon={<QrCode />} label={t("出示身份码")} value={t("领取检测结果")} onClick={() => go("health/id")} />

@@ -5638,16 +5638,16 @@
       "en": "Upload a lab report"
     },
     {
-      "s": "AI 读出每一项",
-      "en": "AI reads every result"
+      "s": "自动识别每一项内容",
+      "en": "Recognizes every item automatically"
     },
     {
       "s": "记一项数据",
       "en": "Record a reading"
     },
     {
-      "s": "跟 AI 说一句",
-      "en": "Just tell the AI"
+      "s": "手动记录您的数据",
+      "en": "Record your data by hand"
     },
     {
       "s": "还没有对话",
