@@ -639,6 +639,7 @@ function useHint(on: boolean): string {
 function SessionList({ deps, db, go }: { deps: Deps; db: boolean; go: (sid: string | null) => void }) {
   const [list, setList] = useState<ChatSession[] | null>(null);
   const [drop, setDrop] = useState<ChatSession | null>(null);
+  const [wipe, setWipe] = useState(0);
   const load = useCallback(() => void deps.db.rpc.chatSessions().then(setList, () => setList([])), [deps]);
   useEffect(() => {
     if (db) load();
@@ -663,6 +664,44 @@ function SessionList({ deps, db, go }: { deps: Deps; db: boolean; go: (sid: stri
       ) : (
         <p className="h-help">{t("还没有对话")}</p>
       )}
+      {list.length ? (
+        <Button
+          variant="ghost"
+          className="h-chat-wipe"
+          onClick={() =>
+            void deps.db.rpc.chatSessions().then((now) => {
+              setList(now);
+              setWipe(now.length);
+            }, load)
+          }
+        >
+          {t("删除全部对话")}
+        </Button>
+      ) : null}
+      <Confirm
+        open={wipe > 0}
+        onOpenChange={(o) => !o && setWipe(0)}
+        title={t("删除全部 {n} 个对话？", { n: wipe || 1 })}
+        description={t("这台设备上的所有对话都会删除，同步后其他设备上的也会删除，不能恢复。")}
+        cancelLabel={t("取消")}
+        actionLabel={t("全部删除")}
+        danger
+        onAction={() => {
+          setWipe(0);
+          void deps.db.rpc
+            .chatSessions()
+            .then(async (now) => {
+              deps.chat.stop();
+              for (const s of now) deps.chat.drop(s.session_uid);
+              await deps.db.rpc.chatEraseAll();
+              load();
+            })
+            .catch(() => {
+              deps.shell.toast(t("删除失败"), true);
+              load();
+            });
+        }}
+      />
       <Confirm
         open={!!drop}
         onOpenChange={(o) => !o && setDrop(null)}

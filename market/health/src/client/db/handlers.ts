@@ -15,6 +15,7 @@ import {
   addMessage,
   type ChatRow,
   type ChatSession,
+  eraseAllSessions,
   eraseSession,
   listSessions,
   readKey,
@@ -691,6 +692,10 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
 
     chatErase(a: { session: string }) {
       eraseSession(db, a.session);
+    },
+
+    chatEraseAll(): number {
+      return eraseAllSessions(db);
     },
 
     aiKey(a: { vendor: string }): { key: string; model: string } | null {

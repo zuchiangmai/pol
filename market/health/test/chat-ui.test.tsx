@@ -748,6 +748,53 @@ test("while an answer runs, another conversation offers no retry, and erasing th
   expect(button(box, "重试")).toBeDefined();
 });
 
+test("the history page deletes every conversation after one confirm, stopping an answer that still runs", async () => {
+  const OTHER = "0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4c00";
+  const seed = async (deps: Deps) => {
+    await deps.db.rpc.chatAdd({
+      session_uid: OTHER,
+      uid: uid(1),
+      role: "user",
+      blocks: JSON.stringify([{ type: "text", text: "旧问题" }]),
+    });
+  };
+  const { box, deps, draw } = await open("chat/new", seed);
+  let stopped = false;
+  deps.ai.call = (_req, o) =>
+    new Promise((_resolve, reject) => {
+      o?.signal?.addEventListener("abort", () => {
+        stopped = true;
+        reject(new AiError("cancelled", "stopped"));
+      });
+    });
+  await type(box, "新问题");
+  await submit(box);
+  await draw("chat/list");
+  await tick();
+  expect(box.querySelectorAll(".h-chat-list li")).toHaveLength(2);
+  await deps.db.rpc.chatAdd({
+    session_uid: "0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4c01",
+    uid: uid(3),
+    role: "user",
+    blocks: JSON.stringify([{ type: "text", text: "同步来的" }]),
+  });
+  await act(async () => box.querySelector<HTMLButtonElement>(".h-chat-wipe")?.click());
+  await tick();
+  expect(document.body.textContent).toContain("删除全部 3 个对话？");
+  await act(async () =>
+    [...document.body.querySelectorAll("button")]
+      .filter((b) => b.textContent === "全部删除")
+      .at(-1)
+      ?.click(),
+  );
+  await tick();
+  expect(stopped).toBe(true);
+  expect(await deps.db.rpc.chatSessions()).toEqual([]);
+  expect(box.querySelector(".h-chat-list")).toBeNull();
+  expect(box.querySelector(".h-chat-wipe")).toBeNull();
+  expect(box.textContent).toContain("还没有对话");
+});
+
 test("an answer goes on while the person is on another page or conversation, and is there when they come back", async () => {
   const OTHER = "0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4c00";
   const seed = async (deps: Deps) => {

@@ -5396,7 +5396,12 @@
   "1h40beloitl": "{n, number} 份待確認",
   "1nmmi4dnium": "這份報告已經存過其中一項的指標，請改選或略過",
   "1hwecsqofou": "最近上傳的化驗單",
-  "0af7xymfqus": "檢驗 {date} · {n, number} 項"
+  "0af7xymfqus": "檢驗 {date} · {n, number} 項",
+  "1lm2rl4021w": "刪除全部對話",
+  "0t0hq2wsxc2": "刪除全部 {n} 個對話？",
+  "2c83zbbp3co": "所有對話會從這臺設備和同步的其他設備上刪除，不能恢復。",
+  "14stz8km77r": "全部刪除",
+  "1qjlowuv22f": "這臺設備上的所有對話都會刪除，同步後其他設備上的也會刪除，不能恢復。"
  },
  "health-desk": {
   "04d632azv6i": "{device} · {time}",
