@@ -5646,6 +5646,22 @@
       "en": "The conversation is deleted from this device and the other devices it syncs with. It can't be undone."
     },
     {
+      "s": "删除全部对话",
+      "en": "Delete all conversations"
+    },
+    {
+      "s": "删除全部 {n} 个对话？",
+      "en": "{n, plural, one {Delete the only conversation?} other {Delete all # conversations?}}"
+    },
+    {
+      "s": "这台设备上的所有对话都会删除，同步后其他设备上的也会删除，不能恢复。",
+      "en": "Every conversation on this device is deleted, and on the other devices once they sync. It can't be undone."
+    },
+    {
+      "s": "全部删除",
+      "en": "Delete all"
+    },
+    {
       "s": "历史对话",
       "en": "Past conversations"
     },

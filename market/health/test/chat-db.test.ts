@@ -7,6 +7,7 @@ import { findMetrics, observations, readReport, searchReports } from "../src/cli
 import {
   addMessage,
   dropDecidedReports,
+  eraseAllSessions,
   eraseSession,
   listSessions,
   readKey,
@@ -110,6 +111,25 @@ describe("patch 001: conversations and model keys", () => {
     eraseSession(db, sid);
     expect(listSessions(db)).toEqual([]);
     expect(() => ask(db, sid, text("again"))).toThrow(/chat_erased/);
+  });
+
+  it("erasing all deletes every conversation with a tombstone each, so a device that merges later loses them too", () => {
+    const a = device();
+    const b = device();
+    const one = uuidv7();
+    const two = uuidv7();
+    ask(a, one, text("q1"));
+    ask(a, two, text("q2"));
+    sync(a, b);
+    expect(eraseAllSessions(a)).toBe(2);
+    expect(listSessions(a)).toEqual([]);
+    expect(() => ask(a, one, text("again"))).toThrow(/chat_erased/);
+    ask(b, two, text("from b"));
+    sync(b, a);
+    sync(a, b);
+    expect(listSessions(a)).toEqual([]);
+    expect(listSessions(b)).toEqual([]);
+    expect(eraseAllSessions(a)).toBe(0);
   });
 
   it("merging unions messages either way, and a deleted conversation stays deleted whatever arrives first", () => {
