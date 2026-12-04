@@ -21,7 +21,7 @@ const PLACES: { readonly [K in keyof EmbassyPlaces]: { readonly kind: "list"; re
 };
 
 const SOCIAL_RETURN_KEYS = ["connected", "social_err", "platform"] as const;
-const SOCIAL_SET: ReadonlySet<string> = new Set(["x", "ins", "fb", "bsky", "farcaster"]);
+const SOCIAL_SET: ReadonlySet<string> = new Set(["x", "ins", "fb", "threads", "bsky", "farcaster"]);
 
 function readSocialReturn(search: string): EmbassySocialReturn | null {
   if (!search) return null;

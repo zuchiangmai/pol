@@ -45,6 +45,7 @@ import {
   PartialPublish,
   type SaveCredFn,
   type SocialAdapter,
+  threadsAdapter,
   xAdapter,
 } from "./adapters.ts";
 import { APP_KEY_NAMES, appKeyEntry, isAppKeyName, liveAdapterEnv, SocialAppKeys } from "./app-keys.ts";
@@ -122,6 +123,8 @@ export interface Config {
   readonly insAppSecretEnv: string;
   readonly fbAppIdEnv: string;
   readonly fbAppSecretEnv: string;
+  readonly threadsAppIdEnv: string;
+  readonly threadsAppSecretEnv: string;
   readonly neynarKeyEnv: string;
 }
 
@@ -145,6 +148,8 @@ export const Config = fields<Config>({
   insAppSecretEnv: field.string("INS_APP_SECRET"),
   fbAppIdEnv: field.string("FB_APP_ID"),
   fbAppSecretEnv: field.string("FB_APP_SECRET"),
+  threadsAppIdEnv: field.string("THREADS_APP_ID"),
+  threadsAppSecretEnv: field.string("THREADS_APP_SECRET"),
   neynarKeyEnv: field.string("NEYNAR_API_KEY"),
 });
 
@@ -1089,6 +1094,8 @@ export function apply(ctx: Context, config: Config): void {
     [appKeyEntry("ins", "appSecret")]: config.insAppSecretEnv,
     [appKeyEntry("fb", "appId")]: config.fbAppIdEnv,
     [appKeyEntry("fb", "appSecret")]: config.fbAppSecretEnv,
+    [appKeyEntry("threads", "appId")]: config.threadsAppIdEnv,
+    [appKeyEntry("threads", "appSecret")]: config.threadsAppSecretEnv,
     [appKeyEntry("farcaster", "apiKey")]: config.neynarKeyEnv,
   };
   const keyStore = cityKeys(root, city);
@@ -1124,6 +1131,7 @@ export function apply(ctx: Context, config: Config): void {
     x: xAdapter(env),
     ins: insAdapter(env),
     fb: fbAdapter(env),
+    threads: threadsAdapter(env),
   };
 
   const usage = usageBook(root, city, name);
@@ -1135,6 +1143,7 @@ export function apply(ctx: Context, config: Config): void {
     x: { allowance: day("x"), perDay: config.xPerDay, cityPerDay: config.xCityPerDay },
     ins: { allowance: day("ins"), perDay: config.perDay, cityPerDay: config.cityPerDay },
     fb: { allowance: day("fb"), perDay: config.perDay, cityPerDay: config.cityPerDay },
+    threads: { allowance: day("threads"), perDay: config.perDay, cityPerDay: config.cityPerDay },
   };
 
   const inbox = fileReplyInbox(root, city, (m) => logger.warn(m));

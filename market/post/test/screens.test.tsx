@@ -333,7 +333,7 @@ test("post unified Replies screen matches kept HTML", async () => {
   act(() => root.unmount());
 });
 
-test("post surfaces X, Instagram, Facebook, Bluesky, and Farcaster directly without Garden and opens 5-platform connection Sheet", async () => {
+test("post surfaces X, Instagram, Facebook, Threads, Bluesky, and Farcaster directly without Garden and opens 6-platform connection Sheet", async () => {
   const { box, root } = await draw([
     (b) => {
       const acctBtn = b.querySelector(".ps-acct-connect") as HTMLButtonElement;
@@ -350,7 +350,7 @@ test("post surfaces X, Instagram, Facebook, Bluesky, and Farcaster directly with
 
   expect(document.body.textContent).toContain("绑定社交平台账号");
   const connTabs = [...document.body.querySelectorAll(".ps-conn-tab")].map((el) => el.textContent?.trim());
-  expect(connTabs).toEqual(["X", "Instagram", "Facebook", "Bluesky", "Farcaster"]);
+  expect(connTabs).toEqual(["X", "Instagram", "Facebook", "Threads", "Bluesky", "Farcaster"]);
   expect(document.body.textContent).toContain("连接你管理的 Facebook 公共主页后");
 
   const bskyTab = [...document.body.querySelectorAll(".ps-conn-tab")].find((el) =>
@@ -510,7 +510,7 @@ test("post renders dedicated Bluesky and Farcaster previews and displays arbitra
 
   const { box, root } = await draw([], snapWithAll);
   const compTabs = [...box.querySelectorAll(".ps-comp-tab")].map((el) => el.textContent);
-  expect(compTabs).toEqual(["素材库", "X", "Ins 4:5", "Facebook", "Bluesky", "Farcaster"]);
+  expect(compTabs).toEqual(["素材库", "X", "Ins 4:5", "Facebook", "Threads", "Bluesky", "Farcaster"]);
 
   const fbTab = [...box.querySelectorAll(".ps-comp-tab")].find((el) => el.textContent === "Facebook") as HTMLButtonElement;
   await act(async () => fbTab.click());

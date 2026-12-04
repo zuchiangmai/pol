@@ -193,6 +193,14 @@ export function analyzeInsCaption(
   };
 }
 
+const THREADS_POST_LIMIT = 500;
+
+/** Measures one Threads post against its 500-character limit. */
+export function measureThreadsPost(text: string): { readonly count: number; readonly over: boolean } {
+  const count = [...text].length;
+  return { count, over: count > THREADS_POST_LIMIT };
+}
+
 /** Measures Bluesky 300-grapheme post limit and extracts first external link card URL. */
 export function measureBlueskyPost(text: string): {
   readonly count: number;

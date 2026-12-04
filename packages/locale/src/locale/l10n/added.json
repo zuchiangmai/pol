@@ -2564,6 +2564,18 @@
       "ctx": "City key: what the Facebook app's ID and secret do for this city"
     },
     {
+      "s": "Residents connect Threads accounts, post and schedule",
+      "ctx": "City key: what the Threads app's ID and secret do for this city"
+    },
+    {
+      "s": "Threads App ID",
+      "ctx": "Threads App ID, found in the Meta developer console under App settings > Basic"
+    },
+    {
+      "s": "Threads App secret",
+      "ctx": "Threads App Secret, found in the Meta developer console under App settings > Basic"
+    },
+    {
       "s": "App ID",
       "ctx": "Instagram App ID, found in the Meta developer console"
     },
@@ -10087,6 +10099,9 @@
       "s": "Connect X to post threads, schedule and reply"
     },
     {
+      "s": "Connect Threads to post threads, schedule and reply"
+    },
+    {
       "s": "Connect an Instagram professional account to post carousels and manage comments"
     },
     {
@@ -10981,6 +10996,9 @@
       "s": "300 characters per post · Links show as link cards"
     },
     {
+      "s": "500 characters per post · Up to 10 images per post"
+    },
+    {
       "s": "Farcaster shows only the first 2 images in each cast."
     },
     {
@@ -11039,6 +11057,9 @@
     },
     {
       "s": "Once a Facebook Page you manage is connected, choose Publish or Schedule to post updates with images, and manage comments here."
+    },
+    {
+      "s": "Once your Threads account is connected, choose Publish or Schedule to post threads with images, and manage replies here."
     },
     {
       "s": "No developer access needed. Connect with a Bluesky App Password to post, schedule and reply."

@@ -82,7 +82,7 @@ import { MAX_POST_IMAGE_BYTES, MAX_POST_VIDEO_BYTES, SOCIAL_UPLOAD_CHUNK_BYTES, 
 import { formatXPosts, measureXPost } from "./x-text.ts";
 
 type PostRequired = (typeof PAGE_SERVICES)[number] | "data" | "files" | "pod";
-type PostOptional = "svc.x" | "svc.ins" | "svc.fb" | "svc.bsky" | "svc.farcaster" | "svc.ai" | "domain.events";
+type PostOptional = "svc.x" | "svc.ins" | "svc.fb" | "svc.threads" | "svc.bsky" | "svc.farcaster" | "svc.ai" | "domain.events";
 export type PostCtx = AppContext<PostRequired, PostOptional>;
 
 const SLOT_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -134,6 +134,8 @@ function socialBridge(ctx: PostCtx, platform: SocialPlatform): SocialService | u
       return ctx["svc.ins"];
     case "fb":
       return ctx["svc.fb"];
+    case "threads":
+      return ctx["svc.threads"];
     case "bsky":
       return ctx["svc.bsky"];
     case "farcaster":
@@ -170,6 +172,7 @@ const PLATFORM_LABEL: Readonly<Record<SocialPlatform, string>> = {
   x: "X",
   ins: "Instagram",
   fb: "Facebook",
+  threads: "Threads",
   bsky: "Bluesky",
   farcaster: "Farcaster",
 };

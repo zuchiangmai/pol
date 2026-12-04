@@ -10,6 +10,7 @@ const PLATFORM_TITLE: Readonly<Record<SocialPlatform, string>> = {
   x: "X",
   ins: "Instagram",
   fb: "Facebook",
+  threads: "Threads",
   bsky: "Bluesky",
   farcaster: "Farcaster",
 };

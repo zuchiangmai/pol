@@ -42,7 +42,7 @@ const MediaItemBody = s.object({
 });
 
 const ReceiptBody = s.object({
-  platform: s.oneOf("bsky", "farcaster", "x", "ins", "fb"),
+  platform: s.oneOf("bsky", "farcaster", "x", "ins", "fb", "threads"),
   id: s.string(300),
   url: s.string(2000),
   handle: s.optional(s.string(200)),
@@ -51,7 +51,7 @@ const ReceiptBody = s.object({
 });
 
 const GrantBody = s.object({
-  platform: s.oneOf("bsky", "farcaster", "x", "ins", "fb"),
+  platform: s.oneOf("bsky", "farcaster", "x", "ins", "fb", "threads"),
   holder: s.string(256),
   account: s.string(256),
   handle: s.optional(s.string(200)),

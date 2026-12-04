@@ -1,6 +1,6 @@
 # Calling City Host Services from Apps
 
-City hosts provide built-in typed services—`ai`, `stt`, `art`, `link`, `live`, `shot`, `geo`, `sola`, `echo`, social publishing services (`@pol/svc-social`: `bsky`, `farcaster`, `x`, `ins`, `fb`), and the city service toggle `switch` (`@pol/svc-switch`)—defined under `packages/contract/src/svc/`. For host plugin architecture see [ARCHITECTURE.md](../../ARCHITECTURE.md) ("Kernel and default plugins"); exact schemas live on each `packages/contract/src/svc/<name>.ts` `description` and are served by CID at `/.well-known/zu-svc`.
+City hosts provide built-in typed services—`ai`, `stt`, `art`, `link`, `live`, `shot`, `geo`, `sola`, `echo`, social publishing services (`@pol/svc-social`: `bsky`, `farcaster`, `x`, `ins`, `fb`, `threads`), and the city service toggle `switch` (`@pol/svc-switch`)—defined under `packages/contract/src/svc/`. For host plugin architecture see [ARCHITECTURE.md](../../ARCHITECTURE.md) ("Kernel and default plugins"); exact schemas live on each `packages/contract/src/svc/<name>.ts` `description` and are served by CID at `/.well-known/zu-svc`.
 
 ## Usage
 
@@ -27,7 +27,7 @@ async function summarize(ctx, note) {
 | `shot` | `const { job } = await ctx["svc.shot"].call("start", { url })`, poll `get { job }` until `done`; screenshot blob CID is `ref` |
 | `geo` | `await ctx["svc.geo"].call("find", { q })` |
 | `sola` | `await ctx["svc.sola"].call("pull", { group })` |
-| `bsky` / `farcaster` / `x` / `ins` / `fb` | `await ctx["svc.x"].call("publish", { posts })` (`packages/contract/src/svc/social.ts`); coordinators configure platform OAuth/API credentials in Embassy via `keys` and `key { name, key }` (empty string falls back to host env vars; stored in host city keys, zumind 0179) |
+| `bsky` / `farcaster` / `x` / `ins` / `fb` / `threads` | `await ctx["svc.x"].call("publish", { posts })` (`packages/contract/src/svc/social.ts`); coordinators configure platform OAuth/API credentials in Embassy via `keys` and `key { name, key }` (empty string falls back to host env vars; stored in host city keys, zumind 0179) |
 | `echo` | `await ctx["svc.echo"].call("inspect", { url })`; coordinators run multi-channel discovery via `start`, `job`, `key`, and `caps` |
 | `switch` | `await ctx["svc.switch"].call("set", { id: "social", on: true })`; coordinator-only `list` and `set` over operator-offered host service rows |
 

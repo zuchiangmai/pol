@@ -18,6 +18,7 @@ import {
   serveSocialMedia,
   socialPlatformProvider,
   startSocialScheduler,
+  threadsAdapter,
   xAdapter,
 } from "../src/social.ts";
 
@@ -189,6 +190,7 @@ test("X chunked video upload, Instagram Reels container publish, Facebook Page v
     x: xAdapter(env),
     ins: insAdapter(env),
     fb: fbAdapter(env),
+    threads: threadsAdapter(env),
   };
 
   creds.write("x", ADA, {
@@ -338,6 +340,7 @@ test("X chunked video upload, Instagram Reels container publish, Facebook Page v
     x: { allowance: new Allowance(86_400_000, () => clock), perDay: 20, cityPerDay: 200 },
     ins: { allowance: new Allowance(86_400_000, () => clock), perDay: 20, cityPerDay: 200 },
     fb: { allowance: new Allowance(86_400_000, () => clock), perDay: 20, cityPerDay: 200 },
+    threads: { allowance: new Allowance(86_400_000, () => clock), perDay: 20, cityPerDay: 200 },
   };
   const scheduler = startSocialScheduler({
     city: CITY,

@@ -33,7 +33,7 @@ const SEP = " · ";
 const NO_APPS: NonNullable<Embassy["apps"]> = {};
 const NO_SWITCHES: readonly EmbassySwitch[] = [];
 const TONE: Readonly<Record<string, string>> = { ok: " on", low: " warn", empty: " seal", invalid: " seal" };
-const CHANNEL_PROVIDERS = new Set(["x", "ins", "fb", "neynar"]);
+const CHANNEL_PROVIDERS = new Set(["x", "ins", "fb", "threads", "neynar"]);
 
 function said(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
