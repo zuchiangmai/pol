@@ -53,7 +53,7 @@ export function PlazaCard({ size, usePlaza, useNow, useFile, t }: Props): ReactN
   if (lead === undefined) {
     return (
       <DeskCard>
-        <DeskCardLead href="/plaza" meta={loaded ? t("No events showing") : undefined} />
+        <DeskCardLead href="/plaza" title={loaded ? t("No events showing") : undefined} />
       </DeskCard>
     );
   }
