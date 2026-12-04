@@ -315,7 +315,7 @@ test("cards take their cells of a page: with two cards and a full page of tiles,
   expect(pages.map((page) => page.querySelectorAll(".tile").length)).toEqual([12, 4]);
 });
 
-test("on a computer the home is pages of cards shelf by shelf, then the library; the Dock holds the passport, eight apps and 全部应用", async () => {
+test("on a computer the home is pages of cards shelf by shelf, then the library with the plus after its apps; the Dock holds the passport, eight apps and 全部应用", async () => {
   const many = Array.from({ length: 9 }, (_, i) => entry(`app${i}`, `应用${i}`));
   const shelf = { icon: "p-shelves", color: "clay", error: undefined, for: [], desk: true };
   const looks: Looks = { ...LOOKS, ...Object.fromEntries(many.map((app) => [app.id, shelf])) };
@@ -329,6 +329,9 @@ test("on a computer the home is pages of cards shelf by shelf, then the library;
   expect(shelves.map(placed)).toEqual([["events:large"], ["plaza:large"]]);
   expect(box.querySelector(".shelves")?.lastElementChild?.className).toBe("shelf library");
   expect(box.querySelectorAll(".shelves .library .row").length).toBe(11);
+  const grid = [...box.querySelectorAll(".shelves .library ul > li")];
+  expect(grid).toHaveLength(12);
+  expect(grid.at(-1)?.querySelector(".tile.add")?.getAttribute("title")).toBe("在工坊里装应用");
   const dock = [...box.querySelectorAll(".dock .tile-name")].map((name) => name.textContent);
   expect(dock).toEqual(["护照", "广场", "活动", "应用0", "应用1", "应用2", "应用3", "应用4", "应用5", "全部应用"]);
   expect([...box.querySelectorAll(".dots > .dot")].map((dot) => dot.getAttribute("aria-current"))).toEqual(["page", null, null]);
