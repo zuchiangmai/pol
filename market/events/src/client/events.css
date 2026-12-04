@@ -864,6 +864,7 @@ span.ev-sheet-meta { margin: 0; }
 .ev-banner { display: flex; flex-direction: column; gap: 6px; margin: 0 0 16px; padding: 8px 14px; border: 1px solid var(--ev-line); border-radius: 14px; background: var(--ev-soft); font-size: 14px; }
 .ev-banner-me { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-height: 32px; }
 .ev-banner-me .grow { flex: 1; }
+.ev-banner-me .ev-steward { margin: 0; }
 .ev-banner-who { font-weight: 600; color: var(--ink); }
 .ev-banner-me .m { color: var(--muted); font-size: 13.5px; }
 .ev-banner-me .ev-no-said { flex-basis: 100%; }

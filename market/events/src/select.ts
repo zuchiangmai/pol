@@ -64,7 +64,6 @@ export function slotOwnerOf(e: Ev, surface: EventSurface, role: EventRole, phase
 const enabledCapabilities = (e: Ev): readonly CapabilityId[] =>
   CAPABILITY_IDS.filter((id) => e.capabilities[id].enabled || (id === "live" && e.capabilities.live.source === "default" && !!e.live));
 
-/** Whether `who` runs `e` now: its host, a co-host, or a coordinator of the city (app-kit runsAt). */
 const runsNow = (role: EventRole, who: string, city: EvCity | null): boolean =>
   role === "host" || role === "steward" || (who !== "" && city?.coordinators?.has(who) === true);
 
