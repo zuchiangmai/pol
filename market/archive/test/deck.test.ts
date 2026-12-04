@@ -1,3 +1,4 @@
+import { textMark, transcriptBytes, translationBytes } from "@pol/app-kit";
 import { type FakeService, start } from "@pol/app-kit/testing";
 import { describe, expect, test } from "vitest";
 import {
@@ -249,6 +250,152 @@ describe("slide transcript (arc/deck), collaborative flips (arc/flip), and AI tr
     expect(tp?.langs.get("zh-Hans")?.get(10_000)?.text).toBe("每一页幻灯片都与完整逐字稿同步。");
   });
 
+  test("a V0.2 translation, kept under zh with fingerprints, reads as current Simplified Chinese and only a changed sentence is offered", async () => {
+    const asked: number[] = [];
+    const ai: FakeService = async (_op, input) => {
+      const ts = [...JSON.stringify(input).matchAll(/\[(\d+)\] /g)].map((m) => Number(m[1]));
+      asked.push(...ts);
+      return { text: JSON.stringify({ segs: ts.map((t) => ({ t, text: `新译 ${t}` })) }), cut: false };
+    };
+    const { device, api, read } = open({ services: { ai } });
+    const segs = [
+      { t: 0, d: 2000, sp: "1", text: "Welcome to the market." },
+      { t: 3000, d: 2000, sp: "1", text: "Prices carry information." },
+      { t: 6000, d: 2000, sp: "1", text: "This sentence was corrected." },
+    ];
+    const text = transcriptBytes({ segs });
+    const keptText = await device.ctx.files.put(text, "application/json");
+    const zh = translationBytes({
+      lang: "zh",
+      segs: [
+        { t: 0, text: "欢迎来到市场。", of: textMark("Welcome to the market.") },
+        { t: 3000, text: "价格承载信息。", of: textMark("Prices carry information.") },
+        { t: 6000, text: "这句话说错了。", of: textMark("This sentence was wrong.") },
+      ],
+    });
+    const keptZh = await device.ctx.files.put(zh, "application/json");
+    const takeRef = `${ALICE}~take-v02`;
+    device.seed(ALICE, {
+      type: "tape/take",
+      key: "take-v02",
+      to: CITY,
+      at: NOW - 30_000,
+      body: {
+        event: `${HOST}~ev1`,
+        title: "Opening",
+        start: NOW - 86_400_000,
+        end: NOW - 85_900_000,
+        text: { file: keptText.cid, size: text.length, blob: keptText.ref },
+        translations: [{ lang: "zh", file: keptZh.cid, size: zh.length, blob: keptZh.ref }],
+      },
+    });
+    await read();
+    await api.loadTapes?.([takeRef]);
+    const tp = (await read()).tapes.get(takeRef);
+    if (!tp) throw new Error("expected the take");
+    expect([...tp.langs.keys()]).toEqual(["zh-Hans"]);
+    expect(trLines(tp, "zh-Hans").map((x) => [x.state, x.tr])).toEqual([
+      ["ok", "欢迎来到市场。"],
+      ["ok", "价格承载信息。"],
+      ["none", ""],
+    ]);
+
+    const res = await api.translateTake?.(takeRef, "zh-Hans");
+    expect(res).toEqual({ done: 1, total: 1 });
+    expect(asked).toEqual([6000]);
+    const after = (await read()).tapes.get(takeRef);
+    expect(trLines(after ?? tp, "zh-Hans").map((x) => x.tr)).toEqual(["欢迎来到市场。", "价格承载信息。", "新译 6000"]);
+  });
+
+  test("a translation stopped half way keeps the lines it finished, and the next run translates only the rest", async () => {
+    const asked: number[][] = [];
+    let seenAtFifth = -1;
+    const { device, api, read } = open({
+      services: {
+        ai: async (_op, input) => {
+          const ts = [...JSON.stringify(input).matchAll(/\[(\d+)\] /g)].map((m) => Number(m[1]));
+          asked.push(ts);
+          if (asked.length === 5) seenAtFifth = api.sources.archive.getSnapshot().tapes.get(takeRef)?.langs.get("de")?.size ?? 0;
+          return { text: JSON.stringify({ segs: ts.map((t) => ({ t, text: `Zeile ${t}` })) }), cut: false };
+        },
+      },
+    });
+    const segs = Array.from({ length: 150 }, (_, i) => ({ t: i * 1000, d: 900, sp: "1", text: `Sentence number ${i}.` }));
+    const text = transcriptBytes({ segs });
+    const kept = await device.ctx.files.put(text, "application/json");
+    const takeRef = `${ALICE}~take-long`;
+    device.seed(ALICE, {
+      type: "tape/take",
+      key: "take-long",
+      to: CITY,
+      at: NOW - 30_000,
+      body: {
+        event: `${HOST}~ev1`,
+        title: "Long talk",
+        start: NOW - 86_400_000,
+        end: NOW - 85_000_000,
+        text: { file: kept.cid, size: text.length, blob: kept.ref },
+      },
+    });
+    await read();
+    await api.loadTapes?.([takeRef]);
+
+    const stop = new AbortController();
+    const first = await api.translateTake?.(
+      takeRef,
+      "de",
+      (done) => {
+        if (done >= 120) stop.abort();
+      },
+      stop.signal,
+    );
+    expect(first).toEqual({ done: 120, total: 150 });
+    expect(seenAtFifth).toBe(96);
+    const tp = (await read()).tapes.get(takeRef);
+    if (!tp) throw new Error("expected the take");
+    const lines = trLines(tp, "de");
+    expect(lines.filter((x) => x.state === "ok")).toHaveLength(120);
+    expect(lines[119]?.tr).toBe("Zeile 119000");
+    expect(lines[120]?.state).toBe("none");
+
+    asked.length = 0;
+    const second = await api.translateTake?.(takeRef, "de");
+    expect(second).toEqual({ done: 30, total: 30 });
+    expect(asked.flat()).toEqual(segs.slice(120).map((x) => x.t));
+    const done = (await read()).tapes.get(takeRef);
+    expect(trLines(done ?? tp, "de").every((x) => x.state === "ok")).toBe(true);
+  });
+
+  test("a translation whose request fails keeps the lines translated before it", async () => {
+    let calls = 0;
+    const { device, api, read } = open({
+      services: {
+        ai: async (_op, input) => {
+          calls += 1;
+          if (calls === 3) throw new Error("the AI is busy");
+          const ts = [...JSON.stringify(input).matchAll(/\[(\d+)\] /g)].map((m) => Number(m[1]));
+          return { text: JSON.stringify({ segs: ts.map((t) => ({ t, text: `行 ${t}` })) }), cut: false };
+        },
+      },
+    });
+    const segs = Array.from({ length: 80 }, (_, i) => ({ t: i * 1000, d: 900, sp: "1", text: `Line ${i}.` }));
+    const text = transcriptBytes({ segs });
+    const kept = await device.ctx.files.put(text, "application/json");
+    const takeRef = `${ALICE}~take-fail`;
+    device.seed(ALICE, {
+      type: "tape/take",
+      key: "take-fail",
+      to: CITY,
+      at: NOW - 30_000,
+      body: { event: `${HOST}~ev1`, title: "Fails", start: NOW - 86_400_000, text: { file: kept.cid, size: text.length, blob: kept.ref } },
+    });
+    await read();
+    await api.loadTapes?.([takeRef]);
+    await expect(api.translateTake?.(takeRef, "ja")).rejects.toThrow();
+    const tp = (await read()).tapes.get(takeRef);
+    expect(tp ? trLines(tp, "ja").filter((x) => x.state === "ok").length : 0).toBe(48);
+  });
+
   test("lib/flip helpers group sections, heal joins, align slide text via DP, and project translations", () => {
     const segs = [
       { t: 0, d: 3000, sp: "1", text: "Welcome to Chiang Mai decentralized" },
@@ -284,6 +431,7 @@ describe("slide transcript (arc/deck), collaborative flips (arc/flip), and AI tr
           new Map([
             [0, { text: "欢迎来到清迈", of: segs[0]?.text ?? "" }],
             [3100, { text: "旧译文", of: "different original" }],
+            [15_000, { text: "现在看第二层的策展架构。", of: textMark(segs[2]?.text ?? "") }],
           ]),
         ],
       ]),
@@ -291,7 +439,8 @@ describe("slide transcript (arc/deck), collaborative flips (arc/flip), and AI tr
       trText: [],
     };
     const projected = trLines(mockTape, "zh-Hans");
-    expect(projected.map((x) => x.state)).toEqual(["ok", "stale", "none"]);
+    expect(projected.map((x) => x.state)).toEqual(["ok", "none", "ok"]);
+    expect(projected[1]?.tr).toBe("");
 
     const exported = formatDeckTranscriptText(mockTape, grouped.secs, projected, "InfoFi Talk", "zh-Hans", (s, v) =>
       s.replace(/\{(\w+)\}/g, (_, k: string) => String(v?.[k] ?? "")),

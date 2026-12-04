@@ -73,6 +73,30 @@ export interface TranslationFile {
   readonly segs: readonly TranslatedSeg[];
 }
 
+/** V0.2's fingerprint of a sentence, which its translations keep in `of`: FNV-1a 32-bit over UTF-16 code units, 8 hex digits. */
+export function textMark(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, "0");
+}
+
+/**
+ * Whether a translated sentence still translates the sentence now said at its moment: `of` is empty (nothing kept),
+ * the sentence itself (V0.3), or the sentence's fingerprint (V0.2).
+ */
+export function stillTranslates(of: string | undefined, sentence: string): boolean {
+  return of === undefined || of === "" || of === sentence || of === textMark(sentence);
+}
+
+/** Language codes a translation was kept under that name a language V0.3 names otherwise: V0.2 said `zh` for Simplified Chinese. */
+export const SAME_LANGUAGE: Readonly<Record<string, string>> = { zh: "zh-Hans" };
+
+/** The code a translation's language goes by in V0.3. */
+export const translationLang = (code: string): string => SAME_LANGUAGE[code] ?? code;
+
 /** UTF-8, without TextEncoder: an app's compartment has none. */
 export function utf8(text: string): Uint8Array {
   const out: number[] = [];

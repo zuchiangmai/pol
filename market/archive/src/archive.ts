@@ -15,12 +15,14 @@ import {
   readTranscript,
   readTranslation,
   reviewersOf,
+  stillTranslates,
   TAPE_FILE_TYPE,
   type Take,
   Takes,
   type TranscriptFile,
   type TranslationFile,
   translationBytes,
+  translationLang,
 } from "@pol/app-kit";
 import { type ArchiveFiles, filesOf, type KeptFile } from "./files.ts";
 import {
@@ -94,6 +96,8 @@ const EMPTY: Archive = {
 };
 
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
+const TRANSLATE_LINES_PER_REQUEST = 24;
+const TRANSLATE_REQUESTS_PER_SAVE = 4;
 const VIDEO_TYPES = new Set(["video/mp4", "video/webm", "video/quicktime"]);
 
 function normalizeVideoMime(raw: string | undefined): string {
@@ -670,46 +674,58 @@ export function archiveOf(
       await load();
     },
 
-    async translateTake(takeId, lang, onProgress) {
+    async translateTake(takeId, asked, onProgress, stop) {
       const w = currentWorld();
       const tape = w.tapes.get(takeId);
       if (!tape) throw new Error(NO.gone);
       if (!services.policy(w.city.did).on) throw new Error("本城尚未启用设计助手");
+      const lang = translationLang(asked);
       const existing = tape.langs.get(lang);
       const pending = tape.segs.filter((s) => {
         const had = existing?.get(s.t);
-        return !had || (had.of !== "" && had.of !== s.text);
+        return !had || had.text.trim() === "" || !stillTranslates(had.of, s.text);
       });
       if (pending.length === 0) return { done: 0, total: 0 };
       const merged = new Map<number, { t: number; text: string; of: string }>();
       if (existing) {
         for (const [t, val] of existing) merged.set(t, { t, text: val.text, of: val.of });
       }
-      const CHUNK = 24;
-      let done = 0;
-      onProgress?.(0, pending.length);
-      for (let i = 0; i < pending.length; i += CHUNK) {
-        const part = pending.slice(i, i + CHUNK);
-        const origByT = new Map(part.map((s) => [s.t, s.text]));
-        const ans = await services.translate({ lang, segs: part.map((s) => ({ t: s.t, text: s.text })) });
-        for (const row of ans.segs) {
-          const orig = origByT.get(row.t);
-          if (orig !== undefined) merged.set(row.t, { t: row.t, text: row.text, of: orig });
-        }
-        done = Math.min(pending.length, i + part.length);
-        onProgress?.(done, pending.length);
-      }
-      const segs = [...merged.values()].sort((a, b) => a.t - b.t);
-      const bytes = translationBytes({ lang, segs });
-      const kept = await files.keep(bytes, TAPE_FILE_TYPE);
-      translations.set(kept.cid, { lang, segs });
       const key = `${idOf(takeId).slice(0, 32)}-${lang}`;
-      await Translations.put(ctx.store, {
-        key,
-        to: to(),
-        body: clean({ take: takeId, lang, file: kept.cid, size: kept.size, blob: kept.blob }),
-      });
-      await load();
+      const save = async (): Promise<void> => {
+        const segs = [...merged.values()].sort((a, b) => a.t - b.t);
+        const bytes = translationBytes({ lang, segs });
+        const kept = await files.keep(bytes, TAPE_FILE_TYPE);
+        translations.set(kept.cid, { lang, segs });
+        await Translations.put(ctx.store, {
+          key,
+          to: to(),
+          body: clean({ take: takeId, lang, file: kept.cid, size: kept.size, blob: kept.blob }),
+        });
+        await load();
+      };
+      let done = 0;
+      let unsaved = 0;
+      onProgress?.(0, pending.length);
+      try {
+        for (let i = 0; i < pending.length && stop?.aborted !== true; i += TRANSLATE_LINES_PER_REQUEST) {
+          const part = pending.slice(i, i + TRANSLATE_LINES_PER_REQUEST);
+          const origByT = new Map(part.map((s) => [s.t, s.text]));
+          const ans = await services.translate({ lang, segs: part.map((s) => ({ t: s.t, text: s.text })) });
+          for (const row of ans.segs) {
+            const orig = origByT.get(row.t);
+            if (orig !== undefined) merged.set(row.t, { t: row.t, text: row.text, of: orig });
+          }
+          done = Math.min(pending.length, i + part.length);
+          unsaved += 1;
+          onProgress?.(done, pending.length);
+          if (unsaved >= TRANSLATE_REQUESTS_PER_SAVE && done < pending.length) {
+            unsaved = 0;
+            await save();
+          }
+        }
+      } finally {
+        if (unsaved > 0) await save();
+      }
       return { done, total: pending.length };
     },
 

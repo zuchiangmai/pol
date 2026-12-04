@@ -213,7 +213,7 @@ const STAND_IN_DECK = {
 test("DeckRead with its file not yet on this device reads the transcript without slide boxes, then opens the deck by itself once the file arrives", async () => {
   let arrived = false;
   const openDeck = vi.fn(async () => {
-    if (!arrived) throw new Error("Can’t preview this file.");
+    if (!arrived) throw new Error("无法预览此文件");
     return STAND_IN_DECK;
   });
   const missing = vi.fn(async () => !arrived);
@@ -252,7 +252,7 @@ test("DeckRead with a file on this device that will not parse says so and shows 
       w={WORLD}
       face={{
         openDeck: async () => {
-          throw new Error("Can’t preview this file.");
+          throw new Error("无法预览此文件");
         },
         missing: async () => false,
         at: () => 0,
@@ -269,7 +269,10 @@ test("DeckRead with a file on this device that will not parse says so and shows 
   expect(box.textContent).toContain("Prediction markets are epistemic engines.");
 });
 
-test("TranslateBar opens compact globe popover exposing existing and AI translation languages", async () => {
+const buttonNamed = (text: string): HTMLButtonElement | undefined =>
+  [...document.body.querySelectorAll("button")].find((x) => x.textContent?.trim() === text);
+
+test("the language menu lists the languages kept, and heads the ones the city's AI can translate into apart", async () => {
   const box = mount(
     <TranslateBar
       w={WORLD}
@@ -286,7 +289,156 @@ test("TranslateBar opens compact globe popover exposing existing and AI translat
   await act(async () => {
     trigger.click();
   });
-  expect(document.body.textContent).toContain("AI 翻译");
+  const list = document.body.querySelector(".ar-lang-list")?.textContent ?? "";
+  expect(list).toContain("简体中文");
+  expect(document.body.querySelector(".ar-lang-ai-h")?.textContent).toBe("翻译为");
+  const chips = [...document.body.querySelectorAll(".ar-lang-chip")].map((x) => x.getAttribute("lang"));
+  expect(chips).not.toContain("zh-Hans");
+  expect(chips).toContain("ja");
+});
+
+test("translating into a new language asks first, naming the city's AI and the language; cancelling sends nothing", async () => {
+  const translateTake = vi.fn(async () => ({ done: 2, total: 2 }));
+  const onLang = vi.fn();
+  const toast = vi.fn();
+  const box = mount(<TranslateBar w={WORLD} tp={TAPE} lang="" onLang={onLang} translateTake={translateTake} toast={toast} t={t} />);
+  await act(async () => {
+    (box.querySelector(".ar-lang-btn") as HTMLButtonElement).click();
+  });
+  await act(async () => {
+    (document.body.querySelector('.ar-lang-chip[lang="ja"]') as HTMLButtonElement).click();
+  });
+  expect(translateTake).not.toHaveBeenCalled();
+  expect(onLang).not.toHaveBeenCalled();
+  expect(document.body.querySelector(".ui-alert-title")?.textContent).toBe("将转写稿翻译为日本語？");
+  expect(document.body.querySelector(".ui-alert-description")?.textContent).toBe("转写稿将发送给本城的 AI");
+  await act(async () => {
+    buttonNamed("取消")?.click();
+  });
+  expect(document.body.querySelector(".ui-alert-title")).toBeNull();
+  expect(translateTake).not.toHaveBeenCalled();
+
+  await act(async () => {
+    (box.querySelector(".ar-lang-btn") as HTMLButtonElement).click();
+  });
+  await act(async () => {
+    (document.body.querySelector('.ar-lang-chip[lang="ja"]') as HTMLButtonElement).click();
+  });
+  await act(async () => {
+    buttonNamed("翻译")?.click();
+  });
+  expect(onLang).toHaveBeenCalledWith("ja");
+  expect(translateTake).toHaveBeenCalledWith(TAPE.id, "ja", expect.any(Function), expect.any(AbortSignal));
+  expect(toast).toHaveBeenCalledWith("已翻译为日本語");
+});
+
+test("the rest of a shown language is offered as one action with no count, and asks first too", async () => {
+  const tp: ArcTape = { ...TAPE, langs: new Map([["zh-Hans", new Map([[0, { text: "预测市场是认知引擎。", of: "" }]])]]) };
+  const translateTake = vi.fn(async () => ({ done: 1, total: 1 }));
+  const box = mount(<TranslateBar w={WORLD} tp={tp} lang="zh-Hans" onLang={vi.fn()} translateTake={translateTake} toast={vi.fn()} t={t} />);
+  await act(async () => {
+    (box.querySelector(".ar-lang-btn") as HTMLButtonElement).click();
+  });
+  const fill = document.body.querySelector(".ar-lang-fill") as HTMLButtonElement;
+  expect(fill.textContent).toBe("补译");
+  await act(async () => {
+    fill.click();
+  });
+  expect(document.body.querySelector(".ui-alert-description")?.textContent).toBe("尚未翻译的句子将发送给本城的 AI");
+  await act(async () => {
+    buttonNamed("翻译")?.click();
+  });
+  expect(translateTake).toHaveBeenCalledWith(tp.id, "zh-Hans", expect.any(Function), expect.any(AbortSignal));
+});
+
+test("a running translation shows its progress and stops on request, saying the finished lines are kept", async () => {
+  let progress: ((done: number, total: number) => void) | undefined;
+  let signal: AbortSignal | undefined;
+  let finish: (() => void) | undefined;
+  const translateTake = vi.fn(
+    (_id: string, _lang: string, on?: (done: number, total: number) => void, stop?: AbortSignal) =>
+      new Promise<{ readonly done: number; readonly total: number }>((ok) => {
+        progress = on;
+        signal = stop;
+        finish = () => ok({ done: 1, total: 2 });
+      }),
+  );
+  const toast = vi.fn();
+  const box = mount(<TranslateBar w={WORLD} tp={TAPE} lang="" onLang={vi.fn()} translateTake={translateTake} toast={toast} t={t} />);
+  await act(async () => {
+    (box.querySelector(".ar-lang-btn") as HTMLButtonElement).click();
+  });
+  await act(async () => {
+    (document.body.querySelector('.ar-lang-chip[lang="ja"]') as HTMLButtonElement).click();
+  });
+  await act(async () => {
+    buttonNamed("翻译")?.click();
+  });
+  await act(async () => {
+    progress?.(1, 2);
+  });
+  expect(box.querySelector(".ar-lang-busy")?.textContent).toContain("翻译中…");
+  expect(box.querySelector(".ar-lang-busy b")?.textContent).toBe("50%");
+  await act(async () => {
+    (box.querySelector('.ar-lang-busy button[aria-label="停止翻译"]') as HTMLButtonElement).click();
+  });
+  expect(signal?.aborted).toBe(true);
+  await act(async () => {
+    finish?.();
+  });
+  expect(toast).toHaveBeenCalledWith("已停止翻译，已翻译的部分已保存");
+  expect(box.querySelector(".ar-lang-busy")).toBeNull();
+});
+
+test("a translated line whose sentence changed shows the original dimmed, and no line carries a tag", async () => {
+  const tp: ArcTape = {
+    ...TAPE,
+    langs: new Map([
+      [
+        "zh-Hans",
+        new Map([
+          [0, { text: "预测市场是认知引擎。", of: "Prediction markets are epistemic engines." }],
+          [45_000, { text: "旧译文", of: "An older sentence." }],
+        ]),
+      ],
+    ]),
+  };
+  const box = mount(
+    <DeckRead
+      b={DECK_BLOCK}
+      w={{ ...WORLD, tapes: new Map([[tp.id, tp]]) }}
+      face={{
+        openDeck: async () => ({
+          kind: "pdf",
+          count: 2,
+          ratio: () => 9 / 16,
+          draw: () => undefined,
+          text: async () => "",
+          cover: async () => null,
+          close: () => undefined,
+        }),
+        at: () => 0,
+      }}
+      toast={vi.fn()}
+      useFile={() => "blob:mock"}
+      Slide={({ label }) => <div className="mock-slide">{label}</div>}
+      t={t}
+    />,
+  );
+  await act(async () => {});
+  await act(async () => {
+    (box.querySelector(".ar-lang-btn") as HTMLButtonElement).click();
+  });
+  await act(async () => {
+    (document.body.querySelector('.ar-lang-opt[lang="zh-Hans"]') as HTMLButtonElement).click();
+  });
+  const sents = [...box.querySelectorAll(".ar-dk-sent")];
+  expect(sents.map((x) => [x.textContent, x.classList.contains("dim")])).toEqual([
+    ["预测市场是认知引擎。", false],
+    ["Every slide stays synced with the full transcript.", true],
+  ]);
+  expect(box.querySelectorAll(".ar-tag.warn")).toHaveLength(0);
+  expect(box.textContent).not.toContain("旧译文");
 });
 
 const UI_BLOCKS_STATE = {

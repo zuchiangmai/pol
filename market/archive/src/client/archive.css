@@ -898,7 +898,9 @@ button.ar-pick.picking { -webkit-user-select: none; user-select: none; }
 .ar-dk-rest-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 14px; margin-top: 12px; }
 .ar-dk-rest-card { display: grid; gap: 6px; font-size: 12.5px; color: var(--ui-muted); }
 
-.ar-langs { display: inline-flex; align-items: center; }
+.ar-langs { display: inline-flex; align-items: center; gap: 6px; }
+.ar-lang-busy { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ui-muted); white-space: nowrap; }
+.ar-lang-busy b { color: var(--ui-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
 .ar-lang-btn { display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 9px; border: 1px solid var(--ui-line); border-radius: 8px; background: var(--ui-raised); color: var(--ui-ink); font: 500 13px / 1 inherit; cursor: pointer; white-space: nowrap; }
 .ar-lang-btn:hover:not(:disabled) { background: var(--ui-soft); }
 .ar-lang-btn.on { border-color: color-mix(in srgb, var(--ui-accent) 45%, var(--ui-line)); color: var(--ui-accent); }

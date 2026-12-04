@@ -50,16 +50,8 @@
       "en": "Slide transcript · {title}"
     },
     {
-      "s": "已完成 {lang} 译文（{n} 句）",
-      "en": "Translated into {lang} ({n, plural, one {# line} other {# lines}})."
-    },
-    {
       "s": "转写稿语言",
       "en": "Transcript language"
-    },
-    {
-      "s": "AI 翻译",
-      "en": "AI Translate"
     },
     {
       "s": "幻灯片文字无法与转写匹配，请手动点选每页起点",
@@ -660,6 +652,46 @@
     {
       "s": "无法读取此文件",
       "en": "Can’t read this file."
+    },
+    {
+      "s": "补译",
+      "en": "Translate the rest"
+    },
+    {
+      "s": "翻译为",
+      "en": "Translate into"
+    },
+    {
+      "s": "已翻译为{lang}",
+      "en": "Translated into {lang}."
+    },
+    {
+      "s": "已停止翻译，已翻译的部分已保存",
+      "en": "Translation stopped. The lines translated so far are kept."
+    },
+    {
+      "s": "翻译中…",
+      "en": "Translating…"
+    },
+    {
+      "s": "停止翻译",
+      "en": "Stop translating"
+    },
+    {
+      "s": "将转写稿翻译为{lang}？",
+      "en": "Translate the transcript into {lang}?"
+    },
+    {
+      "s": "尚未翻译的句子将发送给本城的 AI",
+      "en": "The lines not yet translated will be sent to this city’s AI."
+    },
+    {
+      "s": "转写稿将发送给本城的 AI",
+      "en": "The transcript will be sent to this city’s AI."
+    },
+    {
+      "s": "翻译",
+      "en": "Translate"
     }
   ],
   "bulletin": [

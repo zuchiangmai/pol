@@ -1,3 +1,4 @@
+import { stillTranslates } from "@pol/app-kit";
 import type { ArcFlip, ArcFlipSet, ArcTape, ArcTapeSeg } from "../../model.ts";
 import { clock, speaker } from "./tape.ts";
 
@@ -40,7 +41,7 @@ interface TrLine {
   readonly sp: string;
   readonly text: string;
   readonly tr: string;
-  readonly state: "ok" | "stale" | "none";
+  readonly state: "ok" | "none";
 }
 
 /** Groups transcript segments into slide sections according to `flip`, and reports pages never shown. */
@@ -126,15 +127,17 @@ export function paragraphs(segs: readonly ArcTapeSeg[], idx: readonly number[], 
   return out;
 }
 
-/** Projects a recording's transcript segments into `lang`, marking translated, stale, or untranslated lines. */
+/**
+ * Projects a recording's transcript segments into `lang`: a line is `ok` when a translation of the sentence now said
+ * at its moment is kept, `none` when there is none or the sentence has changed since (the reader sees the original).
+ */
 export function trLines(tp: ArcTape, lang: string): TrLine[] {
   const map = lang ? tp.langs.get(lang) : undefined;
   return tp.segs.map((s) => {
     if (!lang) return { ...s, tr: s.text, state: "ok" };
     const hit = map?.get(s.t);
-    if (!hit || hit.text.trim() === "") return { ...s, tr: "", state: "none" };
-    const stale = hit.of !== "" && hit.of !== s.text;
-    return { ...s, tr: hit.text, state: stale ? "stale" : "ok" };
+    if (!hit || hit.text.trim() === "" || !stillTranslates(hit.of, s.text)) return { ...s, tr: "", state: "none" };
+    return { ...s, tr: hit.text, state: "ok" };
   });
 }
 
