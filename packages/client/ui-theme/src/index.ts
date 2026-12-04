@@ -60,7 +60,7 @@ export const name = "ui-theme";
 export const inject: string[] = [];
 export const about = {
   title: "Appearance",
-  summary: "Light and dark, the themes plugins offer and the one picked on this device, icons, and illustrations",
+  summary: "Light and dark, themes, icons, and illustrations",
   version: VERSION,
 };
 
