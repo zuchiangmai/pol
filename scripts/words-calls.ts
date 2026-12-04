@@ -320,7 +320,10 @@ export function saidIn(
     if (inner.type === "Identifier" && typeof inner.name === "string") return ctxConsts.get(inner.name) ?? "";
     if (inner.type === "ObjectExpression") {
       for (const p of (inner.properties as AstNode[] | undefined) ?? []) {
-        if (propKey(p) === "$ctx") return staticStringValue(p.value) ?? "";
+        if (propKey(p) !== "$ctx") continue;
+        const value = unwrapExpr(p.value);
+        if (value?.type === "Identifier" && typeof value.name === "string") return strConsts.get(value.name) ?? "";
+        return staticStringValue(p.value) ?? "";
       }
     }
     return "";
