@@ -141,12 +141,14 @@ export function SourcePage({
   deps,
   ready,
   connector,
+  focus,
   back,
   changed,
 }: {
   deps: Deps;
   ready: boolean;
   connector: string;
+  focus?: number | undefined;
   back: () => void;
   changed: () => void;
 }) {
@@ -166,13 +168,18 @@ export function SourcePage({
     let live = true;
     setFailed(false);
     deps.db.rpc.batches({ connector }).then(
-      (b) => live && setList(b),
+      (b) => {
+        if (!live) return;
+        setList(b);
+        const hit = focus === undefined ? undefined : b.find((x) => x.importId === focus);
+        if (hit) setOpen(hit);
+      },
       () => live && setFailed(true),
     );
     return () => {
       live = false;
     };
-  }, [deps, ready, connector]);
+  }, [deps, ready, connector, focus]);
   useEffect(load, [load]);
 
   useEffect(() => {
