@@ -228,13 +228,13 @@ function contextsSaid(root: string): Set<string> {
 
 const at = (src: Source, node: AstNode): string => `${src.rel}:${lineColOf(src.text, node.start).line}`;
 
-/** Every `$ctx` and `$note` the code writes in Chinese, in every file but `data.keep`, said in English; each sentence's id follows its new context. */
+/** Every `$ctx` and `$note` the code writes in Chinese said in English, in kept files too; each sentence's id follows its new context. */
 export function moveContexts(root: string, book: Book, data: MoveData, hash: Hash = localeHashId): Moved {
   const ledger = new Ledger(book, hash);
   const problems: string[] = [];
   const texts = new Map<string, string>();
   const ctxIds = new Map<string, string>();
-  for (const src of sources(root, book, () => true, data.keep)) {
+  for (const src of sources(root, book, () => true, [])) {
     const edits: Edit[] = [];
     walkAst(src.ast, (node) => {
       const key = propKey(node);

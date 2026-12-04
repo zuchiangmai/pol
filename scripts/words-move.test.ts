@@ -61,6 +61,12 @@ test("a context or note said in Chinese becomes English, and every pack follows 
   expect(out.book.meta.board?.prev?.[now]).toEqual(["0ld"]);
 });
 
+test("a kept file's contexts and notes move too: only its sentences stay as they are", () => {
+  const r = repo({ [INDEX]: REG, [PAGE]: `export const A = (t) => t("保存", { $ctx: "按钮" });` }, { packs: { en: {} } });
+  const out = moveContexts(r, readBook(r), data({ ctx: { 按钮: "button" }, keep: [PAGE] }));
+  expect(out.texts.get(PAGE)).toBe(`export const A = (t) => t("保存", { $ctx: "button" });`);
+});
+
 test("a context with no English yet stops the move and says which one", () => {
   const r = repo({ [INDEX]: REG, [PAGE]: `export const A = (t) => t("保存", { $ctx: "按钮" });` }, { packs: { en: {} } });
   const out = moveContexts(r, readBook(r), data());
