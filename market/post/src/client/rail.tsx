@@ -22,6 +22,7 @@ export const TARGET_BADGE: Readonly<Record<PostTarget, string>> = {
   x: "X",
   ins: "Ins",
   fb: "FB",
+  threads: "Threads",
   bsky: "Bsky",
   farcaster: "FC",
 };
@@ -30,6 +31,7 @@ const PLATFORM_LABEL: Readonly<Record<SocialPlatform, string>> = {
   x: "X",
   ins: "Instagram",
   fb: "Facebook",
+  threads: "Threads",
   bsky: "Bluesky",
   farcaster: "Farcaster",
 };

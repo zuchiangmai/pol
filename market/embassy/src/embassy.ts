@@ -40,15 +40,16 @@ export const CITY_SERVICES = [
   "svc.sola",
   "svc.live",
 ] as const;
-const APPS = { x: "svc.x", ins: "svc.ins", fb: "svc.fb", farcaster: "svc.farcaster" } as const;
+const APPS = { x: "svc.x", ins: "svc.ins", fb: "svc.fb", threads: "svc.threads", farcaster: "svc.farcaster" } as const;
 const SOCIAL_BRIDGES = {
   x: "svc.x",
   ins: "svc.ins",
   fb: "svc.fb",
+  threads: "svc.threads",
   bsky: "svc.bsky",
   farcaster: "svc.farcaster",
 } as const;
-export const SOCIAL_SERVICES = ["svc.x", "svc.ins", "svc.fb", "svc.bsky", "svc.farcaster"] as const;
+export const SOCIAL_SERVICES = ["svc.x", "svc.ins", "svc.fb", "svc.threads", "svc.bsky", "svc.farcaster"] as const;
 /** The switches of the host's rows the operator hands the city (zumind 0182). */
 export const SWITCH_SERVICE = "svc.switch";
 /** Unified coordinator control-plane service for providers and capability routing. */

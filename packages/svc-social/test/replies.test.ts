@@ -17,6 +17,7 @@ import {
   PendingAuthTable,
   socialPlatformProvider,
   startReplyPoller,
+  threadsAdapter,
   xAdapter,
 } from "../src/social.ts";
 
@@ -108,6 +109,7 @@ test("host inbox caches replies, deduplicates concurrent fetches, tracks X since
     x: xAdapter(env),
     ins: insAdapter(env),
     fb: fbAdapter(env),
+    threads: threadsAdapter(env),
   };
   const replySync = createReplySyncer({ inbox, creds, adapters, now: () => clock });
 
@@ -250,6 +252,7 @@ test("429 rate-limit backoff and unreachable host preserve cached replies and su
     x: xAdapter(env),
     ins: insAdapter(env),
     fb: fbAdapter(env),
+    threads: threadsAdapter(env),
   };
   const replySync = createReplySyncer({ inbox, creds, adapters, now: () => clock });
   const bsky = socialPlatformProvider({
@@ -388,6 +391,7 @@ test("inactive accounts stop background polling after the active window and resu
       x: xAdapter(env),
       ins: insAdapter(env),
       fb: fbAdapter(env),
+      threads: threadsAdapter(env),
     },
     now: () => clock,
     activeWindowMs: 3_600_000,

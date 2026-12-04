@@ -7,6 +7,7 @@ export const APP_KEY_NAMES = {
   x: ["clientId", "clientSecret"],
   ins: ["configId", "appId", "appSecret"],
   fb: ["appId", "appSecret"],
+  threads: ["appId", "appSecret"],
   farcaster: ["apiKey"],
   bsky: [],
 } as const satisfies Readonly<Record<SocialPlatform, readonly string[]>>;
@@ -79,7 +80,16 @@ export class SocialAppKeys {
 export function liveAdapterEnv(
   base: Omit<
     AdapterEnv,
-    "xClientId" | "xClientSecret" | "insAppId" | "insAppSecret" | "insConfigId" | "fbAppId" | "fbAppSecret" | "neynarApiKey"
+    | "xClientId"
+    | "xClientSecret"
+    | "insAppId"
+    | "insAppSecret"
+    | "insConfigId"
+    | "fbAppId"
+    | "fbAppSecret"
+    | "threadsAppId"
+    | "threadsAppSecret"
+    | "neynarApiKey"
   >,
   keys: SocialAppKeys,
 ): AdapterEnv {
@@ -105,6 +115,12 @@ export function liveAdapterEnv(
     },
     get fbAppSecret() {
       return keys.key("fb", "appSecret");
+    },
+    get threadsAppId() {
+      return keys.key("threads", "appId");
+    },
+    get threadsAppSecret() {
+      return keys.key("threads", "appSecret");
     },
     get neynarApiKey() {
       return keys.key("farcaster", "apiKey");

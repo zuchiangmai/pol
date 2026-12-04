@@ -31,6 +31,7 @@ export type ProviderId =
   | "x"
   | "ins"
   | "fb"
+  | "threads"
   | "neynar";
 
 /** Built-in city capability identifiers surfaced in Embassy and Settings. */
@@ -379,6 +380,18 @@ export const PROVIDER_CATALOG: readonly ProviderMeta[] = [
     powers: ["social"],
   },
   {
+    id: "threads",
+    label: "Threads",
+    category: "channels",
+    transport: "oauth-app",
+    summary: "居民与城邦绑定 Threads 账号并发布帖子所需的 Threads 应用凭据",
+    fields: [
+      { name: "appId", label: "Threads 应用编号", envName: "THREADS_APP_ID", storeKey: "threads.appId" },
+      { name: "appSecret", label: "Threads 应用密钥", envName: "THREADS_APP_SECRET", storeKey: "threads.appSecret" },
+    ],
+    powers: ["social"],
+  },
+  {
     id: "neynar",
     label: "Farcaster (Neynar)",
     category: "channels",
@@ -526,9 +539,9 @@ export const CAPABILITY_CATALOG: readonly CapabilityMeta[] = [
     id: "social",
     category: "channels",
     title: "社交发布",
-    summary: "居民与城邦绑定 X、Instagram、Facebook、Bluesky、Farcaster 账号发帖与排期",
+    summary: "居民与城邦绑定 X、Instagram、Facebook、Threads、Bluesky、Farcaster 账号发帖与排期",
     stopNotice: "居民将无法发帖或排期，已排期的帖子到时不会发出",
-    providers: ["x", "ins", "fb", "neynar"],
+    providers: ["x", "ins", "fb", "threads", "neynar"],
     keyless: true,
     switchable: true,
     consumers: ["发布"],

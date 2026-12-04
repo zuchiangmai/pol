@@ -70,6 +70,7 @@ import {
   measureBlueskyPost,
   measureFacebookPost,
   measureFarcasterCast,
+  measureThreadsPost,
   measureXPost,
   splitIntoXThread,
 } from "../x-text.ts";
@@ -338,6 +339,7 @@ function targetLabel(target: PostTarget): string {
     x: "X",
     ins: "Instagram",
     fb: "Facebook",
+    threads: "Threads",
     bsky: "Bluesky",
     farcaster: "Farcaster",
   }[target];
@@ -561,6 +563,7 @@ export function PostPage(props: PostPageProps): ReactNode {
   const insHandle = handleForPreview("ins");
   const fbAccount = accountForPreview("fb") ?? snap.platforms.find((p) => p.platform === "fb" && p.connected);
   const bskyHandle = handleForPreview("bsky");
+  const threadsHandle = handleForPreview("threads");
   const fcHandle = handleForPreview("farcaster");
   const anyHandle =
     activeTargets.map((tg) => accountOf(snap.platforms, tg)?.handle).find(Boolean) ??
@@ -573,6 +576,7 @@ export function PostPage(props: PostPageProps): ReactNode {
   const fbPreviewName = fbAccount?.name ?? fbAccount?.handle ?? authorLabel.replace(/^@/, "");
   const fbPreviewHandle = fbAccount?.handle ?? fallbackName;
   const bskyPreviewHandle = bskyHandle ?? `${fallbackName}.bsky.social`;
+  const threadsPreviewHandle = threadsHandle ?? fallbackName;
   const fcPreviewHandle = fcHandle ?? fallbackName;
   const avatarGlyph = (authorLabel.replace(/^@/, "").trim()[0] ?? "@").toUpperCase();
 
@@ -581,6 +585,7 @@ export function PostPage(props: PostPageProps): ReactNode {
     if (tab === "x") return "X";
     if (tab === "ins") return hasVideo ? "Ins Reels" : "Ins 4:5";
     if (tab === "fb") return "Facebook";
+    if (tab === "threads") return "Threads";
     if (tab === "bsky") return "Bluesky";
     return "Farcaster";
   };
@@ -1673,7 +1678,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                       (snap.platforms.find((x) => x.platform === pl)?.accounts ?? []).filter((a) => a.owner !== "me" && !inViews(a)),
                     );
                     const accountPill = (pl: SocialPlatform, a: SocialAccount) => {
-                      const isPrimary = pl === "x" || pl === "ins" || pl === "fb";
+                      const isPrimary = pl === "x" || pl === "ins" || pl === "fb" || pl === "threads";
                       const key = targetKey({
                         platform: pl,
                         owner: a.owner,
@@ -1778,7 +1783,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                               const st = snap.platforms.find((x) => x.platform === pl);
                               const accounts = st?.accounts ?? [];
                               const own = accounts.filter((a) => a.owner === "me");
-                              const isPrimary = pl === "x" || pl === "ins" || pl === "fb";
+                              const isPrimary = pl === "x" || pl === "ins" || pl === "fb" || pl === "threads";
                               if (own.length === 0) {
                                 return [
                                   <button key={pl} type="button" className="ps-dest-pill unlinked" onClick={() => openConnect(pl)}>
@@ -2010,6 +2015,9 @@ export function PostPage(props: PostPageProps): ReactNode {
                               <span className="ps-count">{t("{weight}/280 characters", { n: xInfo.cjkUsed, weight: xInfo.weighted })}</span>
                             </span>
 
+                            {activePlatforms.has("threads") && measureThreadsPost(seg.text).over ? (
+                              <span className="ps-over-text">Threads {measureThreadsPost(seg.text).count}/500</span>
+                            ) : null}
                             {activePlatforms.has("bsky") && measureBlueskyPost(seg.text).over ? (
                               <span className="ps-over-text">Bluesky {measureBlueskyPost(seg.text).count}/300</span>
                             ) : null}
@@ -2161,6 +2169,17 @@ export function PostPage(props: PostPageProps): ReactNode {
                     avatarGlyph={avatarGlyph}
                     useFile={useFile}
                     onCropMedia={(segIdx, mediaIdx, media) => setCropTarget({ kind: "segment", segIdx, mediaIdx, media, platform: "fb" })}
+                    t={t}
+                  />
+                ) : companionTab === "threads" ? (
+                  <ThreadsTimelinePreview
+                    draft={activeDraft}
+                    handle={threadsPreviewHandle}
+                    avatarGlyph={avatarGlyph}
+                    useFile={useFile}
+                    onCropMedia={(segIdx, mediaIdx, media) =>
+                      setCropTarget({ kind: "segment", segIdx, mediaIdx, media, platform: "threads" })
+                    }
                     t={t}
                   />
                 ) : companionTab === "bsky" ? (
@@ -3054,6 +3073,73 @@ function FacebookPagePreview({
   );
 }
 
+function ThreadsTimelinePreview({
+  draft,
+  handle,
+  avatarGlyph,
+  useFile,
+  onCropMedia,
+  t,
+}: {
+  readonly draft: PostDraft;
+  readonly handle: string;
+  readonly avatarGlyph: string;
+  readonly useFile: PostPageProps["useFile"];
+  readonly onCropMedia: (segIdx: number, mediaIdx: number, media: MediaAttachment) => void;
+  readonly t: PostTranslate;
+}): ReactNode {
+  return (
+    <div className="ps-x-preview ps-threads-preview">
+      <div className="ps-proto-head">
+        <span className="ps-proto-badge threads">Threads</span>
+        <span>{t("500 characters per post · Up to 10 images per post")}</span>
+      </div>
+      <VideoSpecBanner draft={draft} platform="threads" t={t} />
+      {draft.segments.map((seg, idx) => {
+        const info = measureThreadsPost(seg.text);
+        const isLast = idx === draft.segments.length - 1;
+        return (
+          <div key={seg.id} className={`ps-x-card${isLast ? " last" : ""}`}>
+            <div className="ps-t-gutter">
+              <span className="ps-t-ava threads-ava" aria-hidden="true">
+                {avatarGlyph}
+              </span>
+              <span className="ps-t-spine" aria-hidden="true" />
+            </div>
+            <div className="ps-x-card-main">
+              <div className="ps-x-card-head">
+                <b>{handle.replace(/^@/, "")}</b>
+                <span className={`ps-proto-meter${info.over ? " over" : ""}`}>{info.count}/500</span>
+              </div>
+              <p className="ps-x-card-body">{seg.text || t("Write your post…")}</p>
+              {seg.media.length > 0 ? (
+                <div className={`ps-x-grid count-${Math.min(4, seg.media.length)}`}>
+                  {seg.media.slice(0, 4).map((m, mediaIdx) => (
+                    <XGridPhoto
+                      key={m.cid}
+                      media={m}
+                      platform="threads"
+                      useFile={useFile}
+                      cropLabel={t("Crop")}
+                      onCrop={() => onCropMedia(idx, mediaIdx, m)}
+                    />
+                  ))}
+                </div>
+              ) : null}
+              <div className="ps-x-card-actions" aria-hidden="true">
+                <span>♡</span>
+                <span>💬</span>
+                <span>⇄</span>
+                <span>➤</span>
+              </div>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function BlueskyTimelinePreview({
   draft,
   handle,
@@ -3466,7 +3552,7 @@ function ConnectPlatformSheet({
 
   const title = targetLabel(target);
 
-  const viaCityApp = target === "x" || target === "ins" || target === "fb";
+  const viaCityApp = target === "x" || target === "ins" || target === "fb" || target === "threads";
   const cityAppOff = viaCityApp && current.known && current.authKind !== "oauth";
   const guide =
     target === "x"
@@ -3483,25 +3569,31 @@ function ConnectPlatformSheet({
                 "Once a Facebook Page you manage is connected, choose Publish or Schedule to post updates with images, and manage comments here.",
               ),
             }
-          : target === "bsky"
+          : target === "threads"
             ? {
-                summary: t("No developer access needed. Connect with a Bluesky App Password to post, schedule and reply."),
-                linkLabel: t("1. Open Bluesky Settings to create an App Password ↗"),
-                linkUrl: "https://bsky.app/settings/app-passwords",
-                handleLabel: t("Bluesky handle"),
-                handlePlaceholder: "alice.bsky.social",
-                secretLabel: tSocial("App Password"),
-                secretPlaceholder: "xxxx-xxxx-xxxx-xxxx",
+                summary: t(
+                  "Once your Threads account is connected, choose Publish or Schedule to post threads with images, and manage replies here.",
+                ),
               }
-            : {
-                summary: t("Enter your Farcaster username and an approved Signer UUID, not your recovery phrase."),
-                linkLabel: t("Open the Neynar dashboard to get a Signer ↗"),
-                linkUrl: "https://dev.neynar.com/",
-                handleLabel: t("Farcaster username"),
-                handlePlaceholder: "alice",
-                secretLabel: tSocial("Signer key or UUID"),
-                secretPlaceholder: "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
-              };
+            : target === "bsky"
+              ? {
+                  summary: t("No developer access needed. Connect with a Bluesky App Password to post, schedule and reply."),
+                  linkLabel: t("1. Open Bluesky Settings to create an App Password ↗"),
+                  linkUrl: "https://bsky.app/settings/app-passwords",
+                  handleLabel: t("Bluesky handle"),
+                  handlePlaceholder: "alice.bsky.social",
+                  secretLabel: tSocial("App Password"),
+                  secretPlaceholder: "xxxx-xxxx-xxxx-xxxx",
+                }
+              : {
+                  summary: t("Enter your Farcaster username and an approved Signer UUID, not your recovery phrase."),
+                  linkLabel: t("Open the Neynar dashboard to get a Signer ↗"),
+                  linkUrl: "https://dev.neynar.com/",
+                  handleLabel: t("Farcaster username"),
+                  handlePlaceholder: "alice",
+                  secretLabel: tSocial("Signer key or UUID"),
+                  secretPlaceholder: "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
+                };
 
   const startOAuth = async (): Promise<void> => {
     if (busy) return;

@@ -873,6 +873,7 @@ a.ps-plat-dot:hover {
   .ps-workbench.pane-x .ps-editor-col,
   .ps-workbench.pane-ins .ps-editor-col,
   .ps-workbench.pane-fb .ps-editor-col,
+  .ps-workbench.pane-threads .ps-editor-col,
   .ps-workbench.pane-bsky .ps-editor-col,
   .ps-workbench.pane-farcaster .ps-editor-col {
     display: none;
@@ -882,6 +883,7 @@ a.ps-plat-dot:hover {
   .ps-workbench.pane-x .ps-companion,
   .ps-workbench.pane-ins .ps-companion,
   .ps-workbench.pane-fb .ps-companion,
+  .ps-workbench.pane-threads .ps-companion,
   .ps-workbench.pane-bsky .ps-companion,
   .ps-workbench.pane-farcaster .ps-companion {
     width: 100%;
@@ -894,6 +896,7 @@ a.ps-plat-dot:hover {
   .ps-workbench.pane-x .ps-comp-head,
   .ps-workbench.pane-ins .ps-comp-head,
   .ps-workbench.pane-fb .ps-comp-head,
+  .ps-workbench.pane-threads .ps-comp-head,
   .ps-workbench.pane-bsky .ps-comp-head,
   .ps-workbench.pane-farcaster .ps-comp-head {
     display: none;
@@ -907,6 +910,7 @@ a.ps-plat-dot:hover {
 
   .ps-workbench.pane-x .ps-x-preview,
   .ps-workbench.pane-fb .ps-x-preview,
+  .ps-workbench.pane-threads .ps-x-preview,
   .ps-workbench.pane-bsky .ps-x-preview,
   .ps-workbench.pane-farcaster .ps-x-preview {
     width: 100%;
@@ -1237,6 +1241,11 @@ a.ps-plat-dot:hover {
 
 .ps-t-ava.x-ava {
   background: #0f1419;
+}
+
+.ps-t-ava.threads-ava {
+  background: var(--ui-ink);
+  color: var(--ui-bg);
 }
 
 .ps-t-ava.bsky-ava {
@@ -1986,6 +1995,11 @@ textarea.ps-caption-editor {
   font-weight: 650;
   color: #ffffff;
   flex-shrink: 0;
+}
+
+.ps-proto-badge.threads {
+  background: var(--ui-ink);
+  color: var(--ui-bg);
 }
 
 .ps-proto-badge.bsky {

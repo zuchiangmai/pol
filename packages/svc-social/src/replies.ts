@@ -15,6 +15,7 @@ export const REPLY_POLL_INTERVALS_MS: Readonly<Record<SocialPlatform, { readonly
   bsky: { idle: 30_000, hot: 15_000 },
   ins: { idle: 60_000, hot: 30_000 },
   fb: { idle: 60_000, hot: 30_000 },
+  threads: { idle: 60_000, hot: 30_000 },
   farcaster: { idle: 60_000, hot: 30_000 },
   x: { idle: 300_000, hot: 90_000 },
 };

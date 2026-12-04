@@ -1864,7 +1864,10 @@
   "123xyo9irql": "這個主體已不存在",
   "15jq5edwh1g": "這個賬號已屬於另一個主體",
   "16t3glo01jl": "大使館",
-  "2go0ij3qt44": "未命名"
+  "2go0ij3qt44": "未命名",
+  "0sg5gv78b5u": "居民綁定 Threads 賬號、發帖與排期",
+  "203da4b5hek": "Threads 應用編號",
+  "0lue8lj3uet": "Threads 應用密鑰"
  },
  "events": {
   "1r90cq4nb3q": "全部",
@@ -6148,7 +6151,9 @@
   "0pjkb3n0j4u": "Facebook 視頻寬高比需在 9:16 至 16:9 之間（當前 {w}×{h}）",
   "26kq51yyltx": "第 {n} 段在 X 僅支持單段短視頻，不能與圖片或其他視頻混排",
   "0zwrl6vh3o8": "Instagram Reels 每次僅支持發佈 1 段短視頻，不支持圖文混排或多段視頻",
-  "0p1olx6gv2j": "Facebook 公共主頁每次僅支持直髮 1 段短視頻，不支持圖文混排或多段視頻"
+  "0p1olx6gv2j": "Facebook 公共主頁每次僅支持直髮 1 段短視頻，不支持圖文混排或多段視頻",
+  "11cid3780fy": "單帖上限 500 字 · 每帖最多 10 張配圖",
+  "0tfmc3qk30b": "連接 Threads 賬號後，點擊「發佈」或「排期」即可直接同步圖文帖子與管理回覆。"
  },
  "spaces": {
   "13ifropim7h": "空間",
@@ -7218,6 +7223,7 @@
   "0wj2wt10qmy": "連接 Bluesky 賬號發帖、排期與回覆",
   "0xnfwqs0ebe": "服務",
   "0ykxfpdihxm": "應用",
+  "100i71kxdsv": "連接 Threads 賬號發帖、排期與回覆",
   "108jkhpizwn": "輸入新的值",
   "1208hmkr728": "粘貼 .env 文件的內容",
   "12pkt0z0xgr": "導入",
