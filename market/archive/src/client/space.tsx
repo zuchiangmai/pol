@@ -7,12 +7,11 @@ import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
 import { Calendar as CalendarIcon, ChevronDown, Lock, Search, Shield, X } from "lucide-react";
 import { type ReactNode, useDeferredValue, useMemo, useState } from "react";
-import { TZDate } from "react-day-picker";
 import type { Archive, Block, Chan } from "../model.ts";
 import type { ArchiveFace, ArchiveProps, Names, T } from "./face.ts";
 import { KindIcon, Results } from "./home.tsx";
 import { autoLine } from "./lib/auto.ts";
-import { monLabel, openDay, wall, weekday } from "./lib/ev.ts";
+import { monLabel, noonInZone, openDay, wall, weekday } from "./lib/ev.ts";
 import { canSelect } from "./lib/pick.ts";
 import { chanCodesOf, chanHref } from "./lib/routes.ts";
 import { cityBlocks, cityRows, itemsOf, personBlocks, personRows, previewOf, type Row, rowOf, subsOf } from "./lib/shelf.ts";
@@ -29,12 +28,6 @@ type Space = "me" | "city";
 const SLOTS_WIDE = 5;
 const SLOTS_NARROW = 4;
 const slotsOf = (wide: boolean): number => (wide ? SLOTS_WIDE : SLOTS_NARROW);
-
-function noonInZone(key: string, tz: string): Date | undefined {
-  const [y = Number.NaN, m = Number.NaN, d = Number.NaN] = key.split("-").map(Number);
-  if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) return undefined;
-  return new TZDate(y, m - 1, d, 12, tz);
-}
 
 function EventOn({ c, clear, t }: { readonly c: Chan; readonly clear: () => void; readonly t: T }): ReactNode {
   return (

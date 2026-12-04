@@ -597,6 +597,18 @@
       "s": "Auto-collects"
     },
     {
+      "s": "Has events",
+      "ctx": "Auto-collect calendar key: a dot under a day"
+    },
+    {
+      "s": "Has chosen events",
+      "ctx": "Auto-collect calendar key: a ring round a day"
+    },
+    {
+      "s": "Select the whole day",
+      "ctx": "Auto-collect sheet: choose every event of the day shown"
+    },
+    {
       "s": "End of talk"
     },
     {

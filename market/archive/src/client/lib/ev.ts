@@ -1,4 +1,5 @@
 import { fmt } from "@pol/ui/helpers";
+import { TZDate } from "react-day-picker";
 
 interface Wall {
   readonly y: number;
@@ -35,6 +36,13 @@ const parts = (ts: number, tz: string | undefined): Record<string, string> =>
       .formatToParts(ts)
       .map((x) => [x.type, x.value]),
   );
+
+/** Noon of a `YYYY-MM-DD` day in a zone, as the calendar takes a day; undefined for a key that is no day. */
+export function noonInZone(key: string, tz: string): Date | undefined {
+  const [y = Number.NaN, m = Number.NaN, d = Number.NaN] = key.split("-").map(Number);
+  if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) return undefined;
+  return new TZDate(y, m - 1, d, 12, tz);
+}
 
 /** A moment's wall time in a zone. */
 export function wall(ts: number, tz: string | undefined): Wall {
