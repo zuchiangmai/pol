@@ -195,13 +195,14 @@ function Entry({ p, here, wide }: { readonly p: MaterialsProps; readonly here: H
 }
 
 const onStrip = ({ phase, surface }: MaterialsProps): boolean =>
-  (phase === "before" && (surface === "prepare" || surface === "public")) ||
-  (phase === "day" && (surface === "public" || surface === "live")) ||
-  (phase === "after" && surface === "public");
+  (phase === "before" && (surface === "prepare" || surface === "public" || surface === "drawer")) ||
+  (phase === "day" && (surface === "public" || surface === "live" || surface === "drawer")) ||
+  (phase === "after" && (surface === "public" || surface === "drawer"));
 
 /**
- * The event's way into what was shared there, in its strip: one capsule opens 档案馆's materials narrowed to the event,
- * and 传资料 beside it adds to it in place. Nothing for those who may not add until something is shared.
+ * The event's way into what was shared there, in its strip on its page and in the calendar's side preview: one capsule
+ * opens 档案馆's materials narrowed to the event, and 传资料 beside it adds to it in place. Nothing for those who may not
+ * add until something is shared.
  */
 export function ArchiveStrip(p: MaterialsProps): ReactNode {
   const here = useHere(p);

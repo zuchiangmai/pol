@@ -4,6 +4,7 @@ import { cell } from "@pol/app-kit";
 import { appWords } from "@pol/locale/words";
 import type { CityNow } from "@pol/ui";
 import { hookOf } from "@pol/ui/testing";
+import type { EventPhase, EventSurface } from "@pol-market/events";
 import { act } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { ArchiveProps } from "../src/client/face.ts";
@@ -364,6 +365,39 @@ test("an event's page holds only a way into its materials: how many, a link to �
   await unmount();
   const before = await materials(ref, { owner: { phase: "before", surface: "settings" } });
   expect(before.querySelector(".arc-mat")).toBeNull();
+});
+
+test("the calendar's side preview holds the same way in before, on and after the event; the strip stays off where it was off", async () => {
+  const ref = data.EVENTS[0]?.ref ?? "";
+  for (const phase of ["before", "day", "after"] as const) {
+    const box = await materials(ref, { owner: { phase, surface: "drawer" } });
+    expect(box.querySelector(".arc-mat:not(.wide) > .arc-mat-see")?.getAttribute("href"), phase).toBe(`/archive/e/${short(data.EVENT)}`);
+    expect(box.querySelector(".arc-mat-n")?.textContent, phase).toBe("资料6 件");
+    expect(box.querySelector(".arc-mat-up")?.textContent, phase).toBe("传资料");
+    await unmount();
+  }
+  const peek = await materials(ref, { owner: { phase: "day", surface: "drawer" } });
+  await act(async () => click(peek, ".arc-mat-up"));
+  await settle();
+  expect(document.querySelector(".ui-sheet .aa-locked .aa-dest-name")?.textContent).toBe("城邦夜谈：身份怎么带走");
+  await unmount();
+  const off: readonly (readonly [EventPhase, EventSurface])[] = [
+    ["cancelled", "drawer"],
+    ["cancelled", "public"],
+    ["before", "live"],
+    ["day", "prepare"],
+    ["after", "live"],
+    ["after", "prepare"],
+    ["before", "home"],
+    ["day", "create"],
+    ["before", "settings"],
+    ["after", "ticket"],
+  ];
+  for (const [phase, surface] of off) {
+    const box = await materials(ref, { owner: { phase, surface } });
+    expect(box.querySelector(".arc-mat"), `${phase} ${surface}`).toBeNull();
+    await unmount();
+  }
 });
 
 function withBlock(a: Archive, id: string, more: Partial<Block>): Archive {

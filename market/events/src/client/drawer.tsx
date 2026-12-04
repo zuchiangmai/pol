@@ -119,7 +119,7 @@ function Body({ k, e, run }: { readonly k: Kit; readonly e: Ev; readonly run: Ru
   const ownWorld = useMemo(() => (own ? new Map([[own.id, own]]) : undefined), [own]);
   const access = eventRole(e, k.me, k.city);
   const when = eventPhase(e, now);
-  const banner = useMemo(() => slotOwnerOf(e, "drawer", access, when, `/events/${PEEK}/${e.id}`), [e, access, when]);
+  const slotOwner = useMemo(() => slotOwnerOf(e, "drawer", access, when, `/events/${PEEK}/${e.id}`), [e, access, when]);
   const view = publicEventOf({ world: k.world, me: k.me, city: k.city }, { city: e.polis, event: e.id }, now);
   const props: PageProps = { k, e, m, now, role, run, owner, view };
   const seen: PageProps = own && ownWorld ? { ...props, k: { ...k, world: ownWorld }, e: own } : props;
@@ -134,7 +134,7 @@ function Body({ k, e, run }: { readonly k: Kit; readonly e: Ev; readonly run: Ru
   const theirs = only && !("who" in only) ? only.url : "";
   return (
     <div className="ev-drawer-b">
-      {k.renderSlot("events.banner", banner)}
+      {k.renderSlot("events.banner", slotOwner)}
       <Poster k={k} e={e} kind="big" cover={coverOf(e)} />
       {kicker ? <p className={`ev-kicker ${p}`}>{kicker}</p> : null}
       <h2 className="ev-drawer-t">{e.title || t("No name")}</h2>
@@ -160,6 +160,7 @@ function Body({ k, e, run }: { readonly k: Kit; readonly e: Ev; readonly run: Ru
         </p>
       )}
       <WhenWhere k={k} e={e} />
+      {k.closed === undefined ? <div className="ev-strip">{k.renderSlot("events.strip", slotOwner)}</div> : null}
       {nh ? <Unheld t={t} /> : null}
       {role === "host" && k.closed !== undefined ? (
         <Join {...props} />

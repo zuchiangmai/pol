@@ -871,6 +871,7 @@ span.ev-sheet-meta { margin: 0; }
 .ev-act[data-phase="cancelled"] h4 { color: var(--danger); }
 .ev-strip { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; }
 .ev-pub > .ev-strip { margin: 16px 0 4px; }
+.ev-drawer-b > .ev-strip { margin: 0 0 4px; }
 .ev-pill { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border: 1px solid var(--ev-line); border-radius: 999px; background: var(--ev-raised); color: var(--ink); font-size: 14px; font-weight: 500; text-decoration: none; }
 .ev-pill:hover { background: var(--ev-hover); }
 .ev-pill svg { width: 16px; height: 16px; }

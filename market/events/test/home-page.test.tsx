@@ -198,6 +198,39 @@ describe("browsing: wide shows a preview beside the list, narrow opens the event
     expect(curator.banners.at(-1)).toMatchObject({ surface: "drawer", role: "curator", event: { city: CITY, event: TEA } });
     expect(curator.box.querySelector(`.ev-drawer a[href="/events/tea/manage"]`)).toBeNull();
   });
+
+  test("the preview draws the event's strip for other apps right after when and where, as the drawer; a closed city draws none", async () => {
+    const strips: unknown[] = [];
+    const renderSlot: Setting["renderSlot"] = (name, owner) => {
+      if (name === "events.strip") strips.push(owner);
+      return (
+        <div data-slot={name} style={{ display: "contents" }}>
+          {name === "events.strip" ? <a href="/archive/e/read">资料</a> : null}
+        </div>
+      );
+    };
+    const page = await home(`peek/${READ}`, { renderSlot });
+    const strip = page.box.querySelector(".ev-drawer .ev-drawer-b > .ev-strip");
+    expect(strip?.querySelector('[data-slot="events.strip"] a')?.getAttribute("href")).toBe("/archive/e/read");
+    expect(strip?.previousElementSibling?.classList.contains("ev-row")).toBe(true);
+    expect(page.box.querySelectorAll(".ev-drawer .ev-strip")).toHaveLength(1);
+    expect(strips.at(-1)).toEqual({
+      event: { city: CITY, event: READ },
+      sub: READ,
+      phase: "before",
+      surface: "drawer",
+      role: "host",
+      from: `/events/peek/${READ}`,
+    });
+    page.unmount();
+
+    strips.length = 0;
+    const closed: CityNow = { did: CITY, name: "测试城", loaded: true, resident: true, roles: [], closed: AT - DAY };
+    const shut = await home(`peek/${READ}`, { renderSlot, useCity: hookOf(closed) });
+    expect(shut.box.querySelector(".ev-drawer")).not.toBeNull();
+    expect(shut.box.querySelector(".ev-drawer .ev-strip")).toBeNull();
+    expect(strips).toEqual([]);
+  });
 });
 
 describe("the calendar searches and filters before it pages", () => {
