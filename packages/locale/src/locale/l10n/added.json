@@ -1899,6 +1899,15 @@
     },
     {
       "s": "No name"
+    },
+    {
+      "s": "A Season can’t be put into another Season."
+    },
+    {
+      "s": "This Season can’t be found."
+    },
+    {
+      "s": "Only this city’s curators and coordinators, and whoever runs the event or the Season, can do this."
     }
   ],
   "embassy": [
