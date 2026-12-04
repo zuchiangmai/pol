@@ -27,12 +27,16 @@ import { type IngestOutcome, ingestResult, type ResultCandidates } from "../lib/
 import { editManual, enterManual, type ManualEntry, type ManualKey, removeManual } from "../lib/health/db/manual.ts";
 import { exportPlain, type MergeReport, mergeFrom, upgradeForMerge } from "../lib/health/db/merge.ts";
 import {
+  besideOthers,
   createMetrics,
   ingestOcr,
   learnAliases,
   type NewMetric,
   type OcrCandidates,
   type OcrInput,
+  pendingOf,
+  renameOcrReview,
+  splitOcrReview,
   userMetrics,
 } from "../lib/health/db/ocr.ts";
 import { initDb, pragmas } from "../lib/health/db/open.ts";
@@ -546,7 +550,20 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
     },
 
     blobKept(a: { sha: string }): boolean {
-      return db.all("SELECT 1 FROM import WHERE blob = ? AND status = 'done'", [a.sha]).length > 0;
+      return (
+        db.all(
+          "SELECT 1 FROM import WHERE status = 'done' AND (blob = ? OR (CASE WHEN json_valid(meta) THEN json_extract(meta, '$.file') END) = ?)",
+          [a.sha, a.sha],
+        ).length > 0
+      );
+    },
+
+    pendingOf(a: { sha: string }): number[] {
+      return pendingOf(db, a.sha);
+    },
+
+    renameReview(a: { importId: number; picks: { name: string; panel?: string; named?: string; pre?: string }[] }): void {
+      renameOcrReview(db, a.importId, a.picks);
     },
 
     ingestOcr(a: OcrInput) {
@@ -560,7 +577,10 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       aliases?: { name: string; unit: string; panel?: string; code: string }[];
       newMetrics?: NewMetric[];
       strict?: boolean;
+      /** Keep a report beside what other reports hold that day (ocr.ts besideOthers) instead of overwriting it */
       noOverwrite?: boolean;
+      /** Confirm only these rows of the report; the rest wait for review as a report of their own (ocr.ts splitOcrReview) */
+      keep?: number[];
     }) {
       return db.tx(() => {
         if (a.newMetrics?.length) createMetrics(db, a.newMetrics);
@@ -569,27 +589,12 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
           const have = db.all<{ unit: string }>("SELECT unit FROM metric WHERE code = ?", [r.metric])[0]?.unit;
           return have && have !== r.unit && sameUnit(have, r.unit) ? { ...r, unit: have } : r;
         });
-        if (a.noOverwrite) {
-          const sid = db.all<{ source_id: number }>("SELECT source_id FROM import WHERE id = ?", [a.importId])[0]?.source_id;
-          const clash = [
-            ...new Set(
-              rows
-                .filter(
-                  (r) =>
-                    db.all(
-                      "SELECT 1 FROM observation o JOIN metric m ON m.id = o.metric_id WHERE m.code = ? AND o.start_ms = ? AND o.source_id = ? AND o.import_id <> ?",
-                      [r.metric, r.start_ms, sid ?? -1, a.importId],
-                    ).length,
-                )
-                .map((r) => r.metric),
-            ),
-          ];
-          if (clash.length) throw new HealthDbError("conflict", JSON.stringify(clash));
-        }
-        const res = confirmReview(db, a.importId, rows, a.text, { now: now() });
+        const rest = a.keep ? splitOcrReview(db, a.importId, a.keep) : null;
+        const kept = a.noOverwrite ? besideOthers(db, a.importId, rows) : rows;
+        const res = confirmReview(db, a.importId, kept, a.text, { now: now() });
         if (a.strict && Object.keys(res.rejected).length) throw new HealthDbError("rejected", JSON.stringify(res.rejected));
         if (a.aliases?.length) learnAliases(db, a.aliases);
-        return { importId: res.importId, written: res.written };
+        return { importId: res.importId, written: res.written, rest };
       });
     },
 

@@ -288,7 +288,7 @@ export function Home(p: HomeProps) {
       ) : null}
       {view === "ready" && p.rows && p.counts && p.counts.reviews > 0 ? (
         <Banner tone="warn" onClick={() => p.go("health/review")}>
-          {t("{n, number} 项待确认", { n: p.counts.reviews })} ›
+          {t("{n, number} 份待确认", { n: p.counts.reviews })} ›
         </Banner>
       ) : null}
 
