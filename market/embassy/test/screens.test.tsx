@@ -32,24 +32,51 @@ const keep = (name: string, html: string): void => {
 };
 
 const SOCIAL_ON = data.SWITCHES.map((w) => (w.id === "social" ? { id: "social", on: true, by: data.ADA, at: data.NOW } : w));
+const X_ORG = { platform: "x", id: "x-org-1", handle: "zuchiangmai", name: "ZuChiangMai Official", broken: false } as const;
+const INS_ORG = { platform: "ins", id: "ins-org-1", handle: "zuchiangmai.city", name: "ZuChiangMai", broken: true } as const;
+const X_LONG = { platform: "x", id: "x-long-1", handle: "zu_longevity", name: "Zu Longevity", broken: false } as const;
+const FB_ORG = { platform: "fb", id: "fb-org-1", handle: "zuchiangmai.page", name: "ZuChiangMai Page", broken: false } as const;
+const grantFor = (account: string, handle: string) =>
+  ({
+    key: `g-${account}`,
+    cid: `cid-${account}`,
+    by: data.ADA,
+    at: data.NOW,
+    pending: false,
+    platform: account.startsWith("ins") ? "ins" : "x",
+    account,
+    handle,
+    shared: true,
+    members: [data.EVE],
+    roles: ["curator"],
+  }) as const;
 const SOCIAL_SHAPE: Shape = {
-  sub: `${data.CITY}/channels`,
+  sub: `${data.CITY}/social`,
   services: [...data.SERVICES, "social"],
   switches: SOCIAL_ON,
-  socialAccounts: [{ platform: "x", id: "x-org-1", handle: "zuchiangmai", name: "ZuChiangMai Official", broken: false }],
-  socialGrants: [
+  socialAccounts: [X_ORG, X_LONG, INS_ORG, FB_ORG],
+  socialGrants: [grantFor("x-org-1", "zuchiangmai"), grantFor("ins-org-1", "zuchiangmai.city")],
+  socialEntities: [
     {
-      key: "g1",
-      cid: "cid1",
+      key: "e-city",
+      name: "ZuChiangMai",
+      since: data.NOW - 1000,
+      accounts: [
+        { platform: "x", account: "x-org-1" },
+        { platform: "ins", account: "ins-org-1" },
+      ],
       by: data.ADA,
       at: data.NOW,
       pending: false,
-      platform: "x",
-      account: "x-org-1",
-      handle: "zuchiangmai",
-      shared: true,
-      members: [data.EVE],
-      roles: ["curator"],
+    },
+    {
+      key: "e-long",
+      name: "Longevity",
+      since: data.NOW,
+      accounts: [{ platform: "x", account: "x-long-1" }],
+      by: data.ADA,
+      at: data.NOW,
+      pending: true,
     },
   ],
 };
@@ -79,7 +106,9 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   "council-quiet": () => page({ city: data.quiet, sub: `${data.CITY}/council` }),
   coords: () => page({ sub: `${data.CITY}/coords` }),
   foundations: () => page({ sub: `${data.CITY}/capabilities` }),
-  "foundations-social": () => page(SOCIAL_SHAPE),
+  social: () => page(SOCIAL_SHAPE),
+  "social-empty": () => page({ ...SOCIAL_SHAPE, socialAccounts: [], socialGrants: [], socialEntities: [] }),
+  channels: () => page({ ...SOCIAL_SHAPE, sub: `${data.CITY}/channels` }),
   "foundations-none": () => page({ sub: `${data.CITY}/providers`, keys: {} }),
   "foundations-fixed": () => page({ sub: `${data.CITY}/capabilities`, switches: [] }),
   log: () => page({ sub: `${data.CITY}/log` }),
@@ -127,8 +156,18 @@ const SHEETS: Readonly<Record<string, () => Promise<void>>> = {
   "sheet-service-off": async () =>
     click((await open({ sub: `${data.CITY}/capabilities` })).querySelector('[data-svc="ai"] [role="switch"]')),
   "sheet-social-connect": async () => click((await open(SOCIAL_SHAPE)).querySelector("[data-social-add]")),
-  "sheet-social-grant": async () => click((await open(SOCIAL_SHAPE)).querySelector('[data-social-grant="x:x-org-1"]')),
-  "sheet-social-disconnect": async () => click((await open(SOCIAL_SHAPE)).querySelector('[data-social-out="x:x-org-1"]')),
+  "sheet-social-account": async () => click((await open(SOCIAL_SHAPE)).querySelector('[data-social-account="ins:ins-org-1"]')),
+  "sheet-social-grant": async () => {
+    await click((await open(SOCIAL_SHAPE)).querySelector('[data-social-account="fb:fb-org-1"]'));
+    await click((await sheet()).querySelector('[data-social-grant="fb:fb-org-1"]'));
+  },
+  "sheet-social-disconnect": async () => {
+    await click((await open(SOCIAL_SHAPE)).querySelector('[data-social-account="x:x-org-1"]'));
+    await click((await sheet()).querySelector('[data-social-out="x:x-org-1"]'));
+  },
+  "sheet-social-entity-new": async () => click((await open(SOCIAL_SHAPE)).querySelector("[data-entity-new]")),
+  "sheet-social-entity-edit": async () => click((await open(SOCIAL_SHAPE)).querySelector('[data-entity-edit="e-city"]')),
+  "sheet-entity-grant": async () => click((await open(SOCIAL_SHAPE)).querySelector('[data-entity-grant-edit="e-city"]')),
   "sheet-open": async () => click(button(await open({ sub: `${data.CITY}/profile` }), ".em-rows button", "取消公开")),
   "sheet-list": async () => click(button(await open({ city: data.unlisted, sub: `${data.CITY}/profile` }), ".em-rows button", "公开")),
   "sheet-logo": async () => click((await open({ sub: `${data.CITY}/profile` })).querySelector(".em-logo")),

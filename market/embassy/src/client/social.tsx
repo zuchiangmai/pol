@@ -1,0 +1,252 @@
+import { Unsent } from "@pol/ui-kit/unsent";
+import type { ReactNode } from "react";
+import { entityGrantOf } from "../grants.ts";
+import type { Embassy, EmbassySocialAccount, EmbassySocialEntity, SocialPlatform } from "../model.ts";
+import type { Desk, T } from "./face.ts";
+import { Card, Face, Head, Ico, SOCIAL_NAMES, SOCIAL_ORDER } from "./parts.tsx";
+
+const NO_ACCOUNTS: NonNullable<Embassy["socialAccounts"]> = [];
+const NO_GRANTS: NonNullable<Embassy["socialGrants"]> = [];
+const NO_ENTITIES: NonNullable<Embassy["socialEntities"]> = [];
+
+const EntityMark = ({ entity, size = 28 }: { readonly entity: Pick<EmbassySocialEntity, "key">; readonly size?: number }): ReactNode => (
+  <Face id={`entity:${entity.key}`} size={size} />
+);
+
+const sameAccount = (a: { readonly platform: string; readonly account: string }, b: EmbassySocialAccount): boolean =>
+  a.platform === b.platform && a.account === b.id;
+
+/** 社交账号: which city accounts each entity posts from, and who may post as each. Nothing about what was posted. */
+export function SocialPage({ desk }: { readonly desk: Desk }): ReactNode {
+  const { t, open, props, closed } = desk;
+  const accounts = props.useEmbassy((s) => s.socialAccounts ?? NO_ACCOUNTS);
+  const entities = props.useEmbassy((s) => s.socialEntities ?? NO_ENTITIES);
+  const loose = accounts.filter((a) => !entities.some((e) => e.accounts.some((x) => sameAccount(x, a))));
+  return (
+    <>
+      <Head
+        title={t("社交账号", { $ctx: "大使馆的一区：城的社交账号归在哪个主体，谁能以主体发布" })}
+        sub={t("这里管两件事：给主体绑定账号，决定谁能以它发布。")}
+      >
+        {closed ? null : (
+          <>
+            <button type="button" className="em-b ghost" data-social-add="" onClick={() => open({ kind: "socialConnect" })}>
+              <Ico name="plus" size={18} />
+              {t("绑定账号")}
+            </button>
+            <button type="button" className="em-b primary" data-entity-new="" onClick={() => open({ kind: "socialEntity" })}>
+              <Ico name="plus" size={18} />
+              {t("新主体", { $ctx: "按钮：新建一个发布主体，例如一个项目或品牌" })}
+            </button>
+          </>
+        )}
+      </Head>
+      <div className="em-stack">
+        <Card title={t("绑定的账号")}>
+          {entities.length > 0 || loose.length > 0 ? (
+            <div className="em-matrix-wrap">
+              <table className="em-matrix" data-social-matrix="">
+                <thead>
+                  <tr>
+                    <th scope="col">{t("主体", { $ctx: "表头：发布主体，例如一个项目或品牌" })}</th>
+                    {SOCIAL_ORDER.map((p) => (
+                      <th key={p} scope="col">
+                        {SOCIAL_NAMES[p]}
+                      </th>
+                    ))}
+                    {closed ? null : (
+                      <th scope="col">
+                        <span className="em-vh">{t("操作")}</span>
+                      </th>
+                    )}
+                  </tr>
+                </thead>
+                <tbody>
+                  {entities.map((e) => (
+                    <tr key={e.key} data-entity={e.key}>
+                      <th scope="row">
+                        <span className="em-matrix-name">
+                          <EntityMark entity={e} />
+                          <b>{e.name}</b>
+                          <Unsent pending={e.pending} />
+                        </span>
+                      </th>
+                      {SOCIAL_ORDER.map((p) => {
+                        const ref = e.accounts.find((a) => a.platform === p);
+                        const account = ref ? accounts.find((a) => sameAccount(ref, a)) : undefined;
+                        return (
+                          <td key={p}>
+                            {account ? (
+                              <AccountCell t={t} account={account} closed={closed} open={() => open({ kind: "socialAccount", account })} />
+                            ) : ref ? (
+                              <span className="em-matrix-none">{t("已不在本城", { $ctx: "主体记着的账号，本城已解绑" })}</span>
+                            ) : (
+                              <span className="em-matrix-none" role="img" aria-label={t("未绑定")}>
+                                —
+                              </span>
+                            )}
+                          </td>
+                        );
+                      })}
+                      {closed ? null : (
+                        <td>
+                          <button
+                            type="button"
+                            className="em-b sm ghost"
+                            data-entity-edit={e.key}
+                            onClick={() => open({ kind: "socialEntity", key: e.key })}
+                          >
+                            {t("改名称和账号")}
+                          </button>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                  {loose.length > 0 ? (
+                    <tr data-entity="">
+                      <th scope="row">
+                        <span className="em-matrix-name em-matrix-loose">{t("未归入主体")}</span>
+                      </th>
+                      {SOCIAL_ORDER.map((p) => (
+                        <td key={p}>
+                          {loose
+                            .filter((a) => a.platform === p)
+                            .map((a) => (
+                              <AccountCell
+                                key={a.id}
+                                t={t}
+                                account={a}
+                                closed={closed}
+                                open={() => open({ kind: "socialAccount", account: a })}
+                              />
+                            ))}
+                        </td>
+                      ))}
+                      {closed ? null : <td />}
+                    </tr>
+                  ) : null}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="em-quiet">{t("还没有绑定账号。先绑定城的账号，再新建主体，把账号归到主体下。")}</p>
+          )}
+        </Card>
+        {entities.length > 0 ? (
+          <section aria-labelledby="em-who-posts">
+            <h3 id="em-who-posts" className="em-sec-h">
+              {t("谁能发布", { $ctx: "大使馆社交账号页的一段：每个主体谁能以它发帖" })}
+            </h3>
+            <div className="em-entity-grants">
+              {entities.map((e) => (
+                <EntityGrantCard key={e.key} desk={desk} entity={e} />
+              ))}
+            </div>
+          </section>
+        ) : null}
+      </div>
+    </>
+  );
+}
+
+function AccountCell({
+  t,
+  account,
+  closed,
+  open,
+}: {
+  readonly t: T;
+  readonly account: EmbassySocialAccount;
+  readonly closed: boolean;
+  readonly open: () => void;
+}): ReactNode {
+  const label = `@${account.handle || account.name}`;
+  const body = (
+    <>
+      <span className="em-matrix-handle">{label}</span>
+      {account.broken ? <span className="em-tag seal">{t("需重连")}</span> : null}
+    </>
+  );
+  return closed ? (
+    <span className="em-matrix-acct">{body}</span>
+  ) : (
+    <button type="button" className="em-matrix-acct" data-social-account={`${account.platform}:${account.id}`} onClick={open}>
+      {body}
+    </button>
+  );
+}
+
+function EntityGrantCard({ desk, entity }: { readonly desk: Desk; readonly entity: EmbassySocialEntity }): ReactNode {
+  const { t, names, open, props, closed } = desk;
+  const grants = props.useEmbassy((s) => s.socialGrants ?? NO_GRANTS);
+  const grant = entityGrantOf(entity.accounts, grants);
+  const curators = grant.roles.includes("curator");
+  return (
+    <div data-entity-grant={entity.key}>
+      <Card
+        title={
+          <span className="em-matrix-name">
+            <EntityMark entity={entity} />
+            {entity.name}
+          </span>
+        }
+        right={
+          closed || entity.accounts.length === 0 ? null : (
+            <button
+              type="button"
+              className="em-b sm"
+              data-entity-grant-edit={entity.key}
+              onClick={() => open({ kind: "entityGrant", key: entity.key })}
+            >
+              {t("改权限")}
+            </button>
+          )
+        }
+      >
+        <ul className="em-rows">
+          <li>
+            <span className="grow">
+              <b>{t("协调者")}</b>
+            </span>
+            <span className="em-tag light">{t("总能发布", { $ctx: "协调者总能以城的每个主体发帖，不用另外授权" })}</span>
+          </li>
+          <li>
+            <span className="grow">
+              <b>{t("策展人")}</b>
+            </span>
+            <span className={`em-tag${curators ? " on" : ""}`}>{curators ? t("能发布") : t("不能发布")}</span>
+          </li>
+          {grant.members.map((did) => (
+            <li key={did}>
+              <Face id={did} size={28} />
+              <span className="grow">
+                <b>{names.of(did)}</b>
+              </span>
+              <span className="em-tag on">{t("能发布")}</span>
+            </li>
+          ))}
+        </ul>
+        {entity.accounts.length === 0 ? (
+          <p className="em-quiet">{t("先给这个主体绑定账号，再决定谁能以它发布。")}</p>
+        ) : grant.mixed ? (
+          <p className="em-quiet">{t("这个主体各个账号的权限还不一样；改一次权限，就会统一。")}</p>
+        ) : null}
+      </Card>
+    </div>
+  );
+}
+
+/** The city accounts an entity may take on `platform`: its own, and those no other entity holds. */
+export function freeAccounts(
+  platform: SocialPlatform,
+  accounts: readonly EmbassySocialAccount[],
+  entities: readonly EmbassySocialEntity[],
+  key: string | undefined,
+): readonly { readonly account: EmbassySocialAccount; readonly heldBy?: EmbassySocialEntity }[] {
+  return accounts
+    .filter((a) => a.platform === platform)
+    .map((account) => {
+      const heldBy = entities.find((e) => e.key !== key && e.accounts.some((x) => sameAccount(x, account)));
+      return heldBy ? { account, heldBy } : { account };
+    });
+}

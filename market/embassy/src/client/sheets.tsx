@@ -2,6 +2,7 @@ import { fmt } from "@pol/ui/helpers";
 import { Qr } from "@pol/ui-kit/figures";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type ChangeEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { entityGrantOf } from "../grants.ts";
 import type {
   Embassy,
   EmbassyCity,
@@ -10,6 +11,7 @@ import type {
   EmbassyProvider,
   EmbassyRecord,
   EmbassySocialAccount,
+  SocialGrantRole,
   SocialPlatform,
 } from "../model.ts";
 import { CustomProviderSheet, ProviderKeySheet, RouteSheet } from "./config-hub.tsx";
@@ -17,6 +19,7 @@ import type { EmbassyProps, Names, T } from "./face.ts";
 import { peopleOf, personOf } from "./lib/people.ts";
 import { APPROVE_DAYS, FOREVER, isSteward, linkLive, motionsOf, need, REASON_MAX, stewardsOf } from "./lib/polis.ts";
 import { APP_KEYS, acct, CITY_SVC, Face, KEYS, roles, SOCIAL_NAMES, SOCIAL_ORDER, viaLine } from "./parts.tsx";
+import { freeAccounts } from "./social.tsx";
 
 /** A sheet the page has open, and what it is about. */
 export type Open =
@@ -34,6 +37,9 @@ export type Open =
   | { readonly kind: "socialConnect"; readonly platform?: SocialPlatform }
   | { readonly kind: "socialGrant"; readonly account: EmbassySocialAccount }
   | { readonly kind: "socialDisconnect"; readonly account: EmbassySocialAccount }
+  | { readonly kind: "socialAccount"; readonly account: EmbassySocialAccount }
+  | { readonly kind: "socialEntity"; readonly key?: string }
+  | { readonly kind: "entityGrant"; readonly key: string }
   | { readonly kind: "logo" }
   | { readonly kind: "pick"; readonly for: "nominate" | "curator" | "inviter" | "rekey"; readonly join?: EmbassyRecord }
   | { readonly kind: "nominate"; readonly who: string }
@@ -1200,10 +1206,69 @@ function SocialConnectSheet(s: SheetProps & { readonly initialPlatform?: SocialP
 }
 
 function SocialGrantSheet(s: SheetProps & { readonly account: EmbassySocialAccount; readonly state: Embassy }): ReactNode {
-  const { t, close, c, names, props, account } = s;
+  const { t, props, account } = s;
   const existing = (s.state.socialGrants ?? []).find((g) => g.platform === account.platform && g.account === account.id);
-  const [curatorOn, setCuratorOn] = useState(existing?.roles.includes("curator") ?? false);
-  const [members, setMembers] = useState<readonly string[]>(existing ? [...existing.members] : []);
+  const save = (members: readonly string[], roles: readonly SocialGrantRole[]): Promise<void> =>
+    props.setSocialGrant({
+      platform: account.platform,
+      account: account.id,
+      ...(account.handle ? { handle: account.handle } : {}),
+      ...(account.name ? { name: account.name } : {}),
+      members,
+      roles,
+    });
+  return (
+    <GrantForm
+      {...s}
+      title={t("分配 @{handle} 发布权限", { handle: account.handle || account.name })}
+      say={t("本城协调者默认可使用该账号发帖、排期与回复。勾选下方角色或居民，即可授权他们在「发布」中共同管理。")}
+      curator={existing?.roles.includes("curator") ?? false}
+      members={existing?.members ?? []}
+      clearable={existing !== undefined}
+      save={save}
+    />
+  );
+}
+
+function EntityGrantSheet(s: SheetProps & { readonly entityKey: string; readonly state: Embassy }): ReactNode {
+  const { t, props, entityKey, close } = s;
+  const entity = (s.state.socialEntities ?? []).find((e) => e.key === entityKey);
+  if (!entity) {
+    return (
+      <Frame t={t} title={t("这个主体已不存在")} close={close}>
+        <div className="em-sheet-acts">
+          <Cancel t={t} close={close} />
+        </div>
+      </Frame>
+    );
+  }
+  const grant = entityGrantOf(entity.accounts, s.state.socialGrants ?? []);
+  return (
+    <GrantForm
+      {...s}
+      title={t("谁能以 {name} 发布", { name: entity.name })}
+      say={t("协调者总能以这个主体发布。勾选下方的角色或居民，他们就能在「发布」里以这个主体写帖、排期和回复。")}
+      curator={grant.roles.includes("curator")}
+      members={grant.members}
+      clearable={grant.members.length > 0 || grant.roles.length > 0}
+      save={(members, roles) => props.setEntityGrant({ key: entity.key, members, roles })}
+    />
+  );
+}
+
+function GrantForm(
+  s: SheetProps & {
+    readonly title: string;
+    readonly say: string;
+    readonly curator: boolean;
+    readonly members: readonly string[];
+    readonly clearable: boolean;
+    readonly save: (members: readonly string[], roles: readonly SocialGrantRole[]) => Promise<void>;
+  },
+): ReactNode {
+  const { t, close, c, names, save } = s;
+  const [curatorOn, setCuratorOn] = useState(s.curator);
+  const [members, setMembers] = useState<readonly string[]>([...s.members]);
   const [q, setQ] = useState("");
   const [didInput, setDidInput] = useState("");
   const { busy, err, say, yes } = useYes(close);
@@ -1234,10 +1299,8 @@ function SocialGrantSheet(s: SheetProps & { readonly account: EmbassySocialAccou
   };
 
   return (
-    <Frame t={t} title={t("分配 @{handle} 发布权限", { handle: account.handle || account.name })} close={close} busy={busy} err={err}>
-      <p className="em-sheet-say">
-        {t("本城协调者默认可使用该账号发帖、排期与回复。勾选下方角色或居民，即可授权他们在「发布」中共同管理。")}
-      </p>
+    <Frame t={t} title={s.title} close={close} busy={busy} err={err}>
+      <p className="em-sheet-say">{s.say}</p>
 
       <p className="em-sheet-meta">{t("按角色授权")}</p>
       <label className="em-grant-check" data-role="curator">
@@ -1303,36 +1366,12 @@ function SocialGrantSheet(s: SheetProps & { readonly account: EmbassySocialAccou
           className="em-sbtn primary"
           data-yes=""
           disabled={busy}
-          onClick={yes(() =>
-            props.setSocialGrant({
-              platform: account.platform,
-              account: account.id,
-              ...(account.handle ? { handle: account.handle } : {}),
-              ...(account.name ? { name: account.name } : {}),
-              members,
-              roles: curatorOn ? ["curator"] : [],
-            }),
-          )}
+          onClick={yes(() => save(members, curatorOn ? ["curator"] : []))}
         >
           {t("保存权限")}
         </button>
-        {existing ? (
-          <button
-            type="button"
-            className="em-slink danger"
-            data-clear=""
-            disabled={busy}
-            onClick={yes(() =>
-              props.setSocialGrant({
-                platform: account.platform,
-                account: account.id,
-                ...(account.handle ? { handle: account.handle } : {}),
-                ...(account.name ? { name: account.name } : {}),
-                members: [],
-                roles: [],
-              }),
-            )}
-          >
+        {s.clearable ? (
+          <button type="button" className="em-slink danger" data-clear="" disabled={busy} onClick={yes(() => save([], []))}>
             {t("清空额外授权")}
           </button>
         ) : null}
@@ -1365,6 +1404,170 @@ function SocialDisconnectSheet(s: SheetProps & { readonly account: EmbassySocial
         </button>
         <Cancel t={t} close={close} />
       </div>
+    </Frame>
+  );
+}
+
+function SocialAccountSheet(s: SheetProps & { readonly account: EmbassySocialAccount; readonly state: Embassy }): ReactNode {
+  const { t, close, open, account } = s;
+  const entity = (s.state.socialEntities ?? []).find((e) =>
+    e.accounts.some((x) => x.platform === account.platform && x.account === account.id),
+  );
+  return (
+    <Frame t={t} title={`${SOCIAL_NAMES[account.platform]} · @${account.handle || account.name}`} close={close}>
+      <p className="em-sheet-say">
+        {entity
+          ? t("这个账号属于主体 {name}。谁能以它发布，在主体的权限里改。", { name: entity.name })
+          : t("这个账号还没归入主体。可以单独决定谁能用它发布，也可以在主体里绑定它。")}
+      </p>
+      {account.broken ? <p className="em-sheet-say">{t("这个账号的授权已失效，要重连后才能发布。")}</p> : null}
+      <div className="em-sheet-acts">
+        {account.broken ? (
+          <button
+            type="button"
+            className="em-sbtn primary"
+            data-social-reconnect={`${account.platform}:${account.id}`}
+            onClick={() => open({ kind: "socialConnect", platform: account.platform })}
+          >
+            {t("重连")}
+          </button>
+        ) : null}
+        {entity ? null : (
+          <button
+            type="button"
+            className="em-sbtn"
+            data-social-grant={`${account.platform}:${account.id}`}
+            onClick={() => open({ kind: "socialGrant", account })}
+          >
+            {t("分配权限")}
+          </button>
+        )}
+        <button
+          type="button"
+          className="em-slink danger"
+          data-social-out={`${account.platform}:${account.id}`}
+          onClick={() => open({ kind: "socialDisconnect", account })}
+        >
+          {t("解绑")}
+        </button>
+        <Cancel t={t} close={close} />
+      </div>
+    </Frame>
+  );
+}
+
+const ENTITY_NAME_MAX = 40;
+
+function SocialEntitySheet(s: SheetProps & { readonly entityKey?: string; readonly state: Embassy }): ReactNode {
+  const { t, close, props, entityKey } = s;
+  const entities = s.state.socialEntities ?? [];
+  const accounts = s.state.socialAccounts ?? [];
+  const was = entityKey ? entities.find((e) => e.key === entityKey) : undefined;
+  const [name, setName] = useState(was?.name ?? "");
+  const [picked, setPicked] = useState<Readonly<Partial<Record<SocialPlatform, string>>>>(() =>
+    Object.fromEntries((was?.accounts ?? []).map((a) => [a.platform, a.account])),
+  );
+  const [removing, setRemoving] = useState(false);
+  const { busy, err, yes } = useYes(close);
+  const chosen = SOCIAL_ORDER.flatMap((platform) => {
+    const account = picked[platform];
+    return account ? [{ platform, account }] : [];
+  });
+  const pick = (platform: SocialPlatform, account: string | undefined): void =>
+    setPicked((prev) => {
+      const next: Partial<Record<SocialPlatform, string>> = { ...prev };
+      if (account) next[platform] = account;
+      else delete next[platform];
+      return next;
+    });
+  return (
+    <Frame
+      t={t}
+      title={was ? t("改主体 {name}", { name: was.name }) : t("新主体", { $ctx: "按钮：新建一个发布主体，例如一个项目或品牌" })}
+      close={close}
+      busy={busy}
+      err={err}
+    >
+      <p className="em-sheet-say">{t("主体是以谁的名义发布，例如城本身，或城里的一个项目。各主体平级，每个主体在每个平台绑一个账号。")}</p>
+      <label className="em-sheet-meta" htmlFor="em-entity-name">
+        {t("名称")}
+      </label>
+      <input
+        id="em-entity-name"
+        className="em-sheet-in"
+        data-entity-name=""
+        autoComplete="off"
+        maxLength={ENTITY_NAME_MAX}
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+      />
+      {SOCIAL_ORDER.map((platform) => {
+        const options = freeAccounts(platform, accounts, entities, was?.key);
+        const group = `em-entity-${platform}`;
+        return (
+          <fieldset key={platform} className="em-entity-pick" data-entity-platform={platform}>
+            <legend className="em-sheet-meta">{SOCIAL_NAMES[platform]}</legend>
+            {options.length === 0 ? (
+              <p className="em-quiet">{t("本城还没绑定 {name} 账号", { name: SOCIAL_NAMES[platform] })}</p>
+            ) : (
+              <>
+                <label className="em-grant-check">
+                  <input type="radio" name={group} checked={!picked[platform]} onChange={() => pick(platform, undefined)} />
+                  <b>{t("不绑定", { $ctx: "这个主体在这个平台不用账号" })}</b>
+                </label>
+                {options.map(({ account, heldBy }) => (
+                  <label key={account.id} className="em-grant-check" data-entity-option={`${platform}:${account.id}`}>
+                    <input
+                      type="radio"
+                      name={group}
+                      checked={picked[platform] === account.id}
+                      disabled={heldBy !== undefined}
+                      onChange={() => pick(platform, account.id)}
+                    />
+                    <b>{`@${account.handle || account.name}`}</b>
+                    {heldBy ? (
+                      <small>{t("已属于 {name}", { name: heldBy.name })}</small>
+                    ) : account.broken ? (
+                      <small>{t("需重连")}</small>
+                    ) : null}
+                  </label>
+                ))}
+              </>
+            )}
+          </fieldset>
+        );
+      })}
+      <div className="em-sheet-acts">
+        <button
+          type="button"
+          className="em-sbtn primary"
+          data-yes=""
+          disabled={busy || !name.trim()}
+          onClick={yes(() => props.saveSocialEntity({ ...(was ? { key: was.key } : {}), name, accounts: chosen }))}
+        >
+          {was ? t("保存") : t("建立主体")}
+        </button>
+        {was ? (
+          removing ? (
+            <button
+              type="button"
+              className="em-slink danger"
+              data-entity-remove=""
+              disabled={busy}
+              onClick={yes(() => props.removeSocialEntity(was.key))}
+            >
+              {t("确定删除主体")}
+            </button>
+          ) : (
+            <button type="button" className="em-slink danger" data-entity-remove-ask="" disabled={busy} onClick={() => setRemoving(true)}>
+              {t("删除主体")}
+            </button>
+          )
+        ) : null}
+        <Cancel t={t} close={close} />
+      </div>
+      {removing ? <p className="em-sheet-meta">{t("删除主体后，它的账号仍绑在本城，谁能用这些账号发布也不变。")}</p> : null}
+      <p className="em-sheet-meta">{SENT(t)}</p>
     </Frame>
   );
 }
@@ -1417,6 +1620,12 @@ export function Sheets({ sheet, state, ...s }: SheetProps & { readonly sheet: Op
       return <SocialGrantSheet key={`${sheet.account.platform}:${sheet.account.id}`} {...s} account={sheet.account} state={state} />;
     case "socialDisconnect":
       return <SocialDisconnectSheet key={`${sheet.account.platform}:${sheet.account.id}`} {...s} account={sheet.account} />;
+    case "socialAccount":
+      return <SocialAccountSheet key={`${sheet.account.platform}:${sheet.account.id}`} {...s} account={sheet.account} state={state} />;
+    case "socialEntity":
+      return <SocialEntitySheet key={sheet.key ?? "new"} {...s} {...(sheet.key ? { entityKey: sheet.key } : {})} state={state} />;
+    case "entityGrant":
+      return <EntityGrantSheet key={sheet.key} {...s} entityKey={sheet.key} state={state} />;
     case "logo":
       return <LogoSheet {...s} />;
     case "pick":

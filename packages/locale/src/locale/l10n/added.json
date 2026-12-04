@@ -3768,6 +3768,175 @@
       "s": "身份组",
       "ctx": "大使馆的一区：专项身份与可组合人群",
       "en": "Role Groups"
+    },
+    {
+      "s": "外部通道",
+      "ctx": "大使馆配置区：同步外部活动的通道",
+      "en": "External Channels"
+    },
+    {
+      "s": "对外",
+      "ctx": "大使馆导航的分组：城在外部平台上的社交账号",
+      "en": "Outward"
+    },
+    {
+      "s": "社交账号",
+      "ctx": "大使馆的一区：城的社交账号归在哪个主体，谁能以主体发布",
+      "en": "Social Accounts"
+    },
+    {
+      "s": "这个主体已不存在",
+      "en": "This entity no longer exists"
+    },
+    {
+      "s": "谁能以 {name} 发布",
+      "en": "Who can post as {name}"
+    },
+    {
+      "s": "协调者总能以这个主体发布。勾选下方的角色或居民，他们就能在「发布」里以这个主体写帖、排期和回复。",
+      "en": "Coordinators can always post as this entity. Tick the roles or residents below so they can write, schedule, and reply as this entity in Post."
+    },
+    {
+      "s": "这个账号属于主体 {name}。谁能以它发布，在主体的权限里改。",
+      "en": "This account belongs to the entity {name}. Change who can post from it in the entity's permissions."
+    },
+    {
+      "s": "这个账号还没归入主体。可以单独决定谁能用它发布，也可以在主体里绑定它。",
+      "en": "This account is not in an entity yet. You can decide on its own who can post from it, or add it to an entity."
+    },
+    {
+      "s": "这个账号的授权已失效，要重连后才能发布。",
+      "en": "This account's sign-in has expired. Reconnect it before posting."
+    },
+    {
+      "s": "改主体 {name}",
+      "en": "Edit entity {name}"
+    },
+    {
+      "s": "新主体",
+      "ctx": "按钮：新建一个发布主体，例如一个项目或品牌",
+      "en": "New entity"
+    },
+    {
+      "s": "主体是以谁的名义发布，例如城本身，或城里的一个项目。各主体平级，每个主体在每个平台绑一个账号。",
+      "en": "An entity is the name you post under, such as the city itself or a project in it. Entities are peers, and each has one account per platform."
+    },
+    {
+      "s": "本城还没绑定 {name} 账号",
+      "en": "The city has no {name} account yet"
+    },
+    {
+      "s": "不绑定",
+      "ctx": "这个主体在这个平台不用账号",
+      "en": "None"
+    },
+    {
+      "s": "已属于 {name}",
+      "en": "Already in {name}"
+    },
+    {
+      "s": "建立主体",
+      "en": "Create entity"
+    },
+    {
+      "s": "确定删除主体",
+      "en": "Delete entity"
+    },
+    {
+      "s": "删除主体",
+      "en": "Delete entity…"
+    },
+    {
+      "s": "删除主体后，它的账号仍绑在本城，谁能用这些账号发布也不变。",
+      "en": "After the entity is deleted, its accounts stay bound to the city, and who can post from them does not change."
+    },
+    {
+      "s": "这里管两件事：给主体绑定账号，决定谁能以它发布。",
+      "en": "Two things here: bind accounts to entities, and decide who can post as each."
+    },
+    {
+      "s": "绑定的账号",
+      "en": "Bound accounts"
+    },
+    {
+      "s": "主体",
+      "ctx": "表头：发布主体，例如一个项目或品牌",
+      "en": "Entity"
+    },
+    {
+      "s": "操作",
+      "en": "Actions"
+    },
+    {
+      "s": "已不在本城",
+      "ctx": "主体记着的账号，本城已解绑",
+      "en": "No longer bound"
+    },
+    {
+      "s": "未绑定",
+      "en": "Not bound"
+    },
+    {
+      "s": "改名称和账号",
+      "en": "Edit name and accounts"
+    },
+    {
+      "s": "未归入主体",
+      "en": "Not in an entity"
+    },
+    {
+      "s": "还没有绑定账号。先绑定城的账号，再新建主体，把账号归到主体下。",
+      "en": "No accounts bound yet. Bind the city's accounts first, then create an entity and put the accounts in it."
+    },
+    {
+      "s": "谁能发布",
+      "ctx": "大使馆社交账号页的一段：每个主体谁能以它发帖",
+      "en": "Who can post"
+    },
+    {
+      "s": "改权限",
+      "en": "Edit permissions"
+    },
+    {
+      "s": "总能发布",
+      "ctx": "协调者总能以城的每个主体发帖，不用另外授权",
+      "en": "Always"
+    },
+    {
+      "s": "能发布",
+      "en": "Can post"
+    },
+    {
+      "s": "不能发布",
+      "en": "Cannot post"
+    },
+    {
+      "s": "先给这个主体绑定账号，再决定谁能以它发布。",
+      "en": "Bind accounts to this entity first, then decide who can post as it."
+    },
+    {
+      "s": "这个主体各个账号的权限还不一样；改一次权限，就会统一。",
+      "en": "The accounts of this entity have different permissions; editing the permissions once makes them the same."
+    },
+    {
+      "s": "请填写主体的名称",
+      "en": "Enter the entity's name"
+    },
+    {
+      "s": "主体的名称太长",
+      "en": "The entity's name is too long"
+    },
+    {
+      "s": "一个主体在每个平台只绑一个账号",
+      "en": "An entity binds one account per platform"
+    },
+    {
+      "s": "这个账号已属于另一个主体",
+      "en": "This account already belongs to another entity"
+    },
+    {
+      "s": "这个主体还没有绑定账号",
+      "en": "This entity has no accounts yet"
     }
   ],
   "health": [
@@ -14103,6 +14272,39 @@
     {
       "s": "短视频不能超过 50 MB",
       "en": "Short video cannot exceed 50 MB"
+    },
+    {
+      "s": "{n} 件事要处理",
+      "en": "{n} to handle"
+    },
+    {
+      "s": "有账号需重连",
+      "en": "An account needs reconnecting"
+    },
+    {
+      "s": "主体",
+      "ctx": "发布左侧一栏：切换以哪个主体写帖",
+      "en": "Entities"
+    },
+    {
+      "s": "全部",
+      "ctx": "发布左侧一栏：所有账号",
+      "en": "All"
+    },
+    {
+      "s": "我",
+      "ctx": "发布左侧一栏：我自己的账号的头像字",
+      "en": "Me"
+    },
+    {
+      "s": "以 {name} 发布",
+      "ctx": "发布页的同步目标：只列这个主体的账号",
+      "en": "Post as {name}"
+    },
+    {
+      "s": "也发到",
+      "ctx": "发布页的同步目标：这条草稿还选了别的主体或自己的账号",
+      "en": "Also to"
     }
   ],
   "spaces": [

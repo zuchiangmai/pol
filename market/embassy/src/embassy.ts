@@ -1,9 +1,20 @@
 import { type AppContext, cell, derive, type KeyedService, localReady, newKey, notYet, type PAGE_SERVICES } from "@pol/app-kit";
-import { grantKey, SOCIAL_GRANT_ROLES, SOCIAL_GRANT_TYPE, SOCIAL_PLATFORMS, type SocialGrantRole } from "@pol/contract/svc/social";
+import {
+  grantKey,
+  SOCIAL_ENTITY_NAME_MAX,
+  SOCIAL_ENTITY_TYPE,
+  SOCIAL_GRANT_ROLES,
+  SOCIAL_GRANT_TYPE,
+  SOCIAL_PLATFORMS,
+  type SocialEntityAccount,
+  type SocialGrantRole,
+  type SocialPlatform,
+} from "@pol/contract/svc/social";
 import { type CityRoutes, defaultCityRoutes, type ModelTarget } from "@pol/svc-kit/catalog";
 import { fromHex, INVITE_TYPE, ROLE_TYPE, recordCid, sha256, toHex, type ValueMap } from "@pol/zu";
 import { ASK_TYPE, changeOf } from "./card.ts";
 import { cityOf, type Read } from "./city.ts";
+import { entityGrantOf } from "./grants.ts";
 import type {
   Embassy,
   EmbassyAppKey,
@@ -228,6 +239,7 @@ const EMPTY: Embassy = {
   switches: [],
   socialAccounts: [],
   socialGrants: [],
+  socialEntities: [],
 };
 
 const text = (value: unknown): string =>
@@ -248,6 +260,7 @@ function kept(was: Embassy, next: Embassy): Embassy {
     ...(next.switches !== undefined ? { switches: keep(was.switches ?? [], next.switches) } : {}),
     ...(next.socialAccounts !== undefined ? { socialAccounts: keep(was.socialAccounts ?? [], next.socialAccounts) } : {}),
     ...(next.socialGrants !== undefined ? { socialGrants: keep(was.socialGrants ?? [], next.socialGrants) } : {}),
+    ...(next.socialEntities !== undefined ? { socialEntities: keep(was.socialEntities ?? [], next.socialEntities) } : {}),
     ...(next.config !== undefined ? { config: was.config ? keep(was.config, next.config) : next.config } : {}),
   };
   return (Object.keys(out) as (keyof Embassy)[]).every((k) => out[k] === was[k]) ? was : out;
@@ -301,6 +314,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
         switches: coordinator ? switchesNow(told, data.switches) : [],
         socialAccounts: coordinator ? citySocial : [],
         socialGrants: coordinator ? data.socialGrants : [],
+        socialEntities: coordinator ? data.socialEntities : [],
         ...(coordinator && cfg ? { config: cfg } : {}),
       };
       lastEmbassy = kept(lastEmbassy, next);
@@ -473,6 +487,41 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
   const stopKeys = embassy.subscribe(maybeReadKeys);
   ctx.effect(() => stopKeys, "embassy.city");
   void localReady(slice).then(maybeReadKeys, () => undefined);
+
+  const writeGrant = async (
+    did: string,
+    target: { readonly platform: SocialPlatform; readonly account: string; readonly handle?: string; readonly name?: string },
+    rawMembers: readonly string[],
+    rawRoles: readonly string[],
+  ): Promise<void> => {
+    const members: string[] = [];
+    for (const raw of rawMembers) {
+      const d = raw.trim();
+      if (DID_REF.test(d) && d.length <= 256 && !members.includes(d)) members.push(d);
+    }
+    const roles: SocialGrantRole[] = [];
+    for (const r of rawRoles) {
+      if ((SOCIAL_GRANT_ROLES as readonly string[]).includes(r) && !roles.includes(r as SocialGrantRole)) roles.push(r as SocialGrantRole);
+    }
+    const known = socialAccountsCell.getSnapshot().find((a) => a.platform === target.platform && a.id === target.account);
+    const handle = target.handle ?? known?.handle;
+    const name = target.name ?? known?.name;
+    await ctx.store.write({
+      type: SOCIAL_GRANT_TYPE,
+      key: grantKey(target.platform, did, target.account),
+      to: did,
+      body: {
+        platform: target.platform,
+        holder: did,
+        account: target.account,
+        ...(handle ? { handle } : {}),
+        ...(name ? { name } : {}),
+        shared: members.length > 0 || roles.length > 0,
+        members,
+        roles,
+      },
+    });
+  };
 
   const load = async (): Promise<void> => {
     await localReady(slice);
@@ -728,31 +777,71 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       if (!standing().coordinator) throw new Error("仅协调者可管理城邦社交账号");
       const { did } = ctx.city.source.getSnapshot();
       if (!did) throw new Error("未选择城邦");
-      const members: string[] = [];
-      for (const raw of input.members) {
-        const d = raw.trim();
-        if (DID_REF.test(d) && d.length <= 256 && !members.includes(d)) members.push(d);
+      await writeGrant(did, input, input.members, input.roles);
+      await load();
+    },
+    async saveSocialEntity(input) {
+      if (!standing().coordinator) throw new Error("仅协调者可管理城邦社交账号");
+      const { did } = ctx.city.source.getSnapshot();
+      if (!did) throw new Error("未选择城邦");
+      const name = input.name.trim();
+      if (!name) throw new Error("请填写主体的名称");
+      if ([...name].length > SOCIAL_ENTITY_NAME_MAX) throw new Error("主体的名称太长");
+      const accounts: SocialEntityAccount[] = [];
+      for (const a of input.accounts) {
+        if (!(SOCIAL_PLATFORMS as readonly string[]).includes(a.platform) || !a.account.trim()) continue;
+        if (accounts.some((x) => x.platform === a.platform)) throw new Error("一个主体在每个平台只绑一个账号");
+        accounts.push({ platform: a.platform, account: a.account.trim() });
       }
-      const roles: SocialGrantRole[] = [];
-      for (const r of input.roles) {
-        if ((SOCIAL_GRANT_ROLES as readonly string[]).includes(r) && !roles.includes(r)) roles.push(r);
+      const fold = await localReady(slice);
+      const was = input.key ? fold.socialEntities.find((e) => e.key === input.key) : undefined;
+      if (input.key && !was) throw new Error("这个主体已不存在");
+      const now = ctx.clock.now();
+      const key = was?.key ?? newKey(now, `${name}${accounts.map((a) => a.account).join()}`);
+      for (const other of fold.socialEntities) {
+        if (other.key === key) continue;
+        if (accounts.some((a) => other.accounts.some((o) => o.platform === a.platform && o.account === a.account))) {
+          throw new Error("这个账号已属于另一个主体");
+        }
       }
-      const shared = members.length > 0 || roles.length > 0;
       await ctx.store.write({
-        type: SOCIAL_GRANT_TYPE,
-        key: grantKey(input.platform, did, input.account),
+        type: SOCIAL_ENTITY_TYPE,
+        key,
         to: did,
-        body: {
-          platform: input.platform,
-          holder: did,
-          account: input.account,
-          ...(input.handle ? { handle: input.handle } : {}),
-          ...(input.name ? { name: input.name } : {}),
-          shared,
-          members,
-          roles,
-        },
+        body: { name, since: was?.since ?? now, accounts: accounts.map((a) => ({ platform: a.platform, account: a.account })) },
       });
+      const grant = was ? entityGrantOf(was.accounts, fold.socialGrants) : undefined;
+      if (grant && (grant.members.length > 0 || grant.roles.length > 0)) {
+        for (const a of accounts) {
+          if (was?.accounts.some((o) => o.platform === a.platform && o.account === a.account)) continue;
+          await writeGrant(did, a, grant.members, grant.roles);
+        }
+      }
+      await load();
+      return key;
+    },
+    async removeSocialEntity(key) {
+      if (!standing().coordinator) throw new Error("仅协调者可管理城邦社交账号");
+      const { did } = ctx.city.source.getSnapshot();
+      if (!did) throw new Error("未选择城邦");
+      const was = (await localReady(slice)).socialEntities.find((e) => e.key === key);
+      if (!was) return;
+      await ctx.store.write({
+        type: SOCIAL_ENTITY_TYPE,
+        key,
+        to: did,
+        body: { name: was.name, since: was.since, accounts: [], removed: true },
+      });
+      await load();
+    },
+    async setEntityGrant(input) {
+      if (!standing().coordinator) throw new Error("仅协调者可管理城邦社交账号");
+      const { did } = ctx.city.source.getSnapshot();
+      if (!did) throw new Error("未选择城邦");
+      const entity = (await localReady(slice)).socialEntities.find((e) => e.key === input.key);
+      if (!entity) throw new Error("这个主体已不存在");
+      if (entity.accounts.length === 0) throw new Error("这个主体还没有绑定账号");
+      for (const a of entity.accounts) await writeGrant(did, a, input.members, input.roles);
       await load();
     },
 

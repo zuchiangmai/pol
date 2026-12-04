@@ -5,6 +5,7 @@ import type {
   EmbassyKey,
   EmbassyRecord,
   EmbassySocialAccount,
+  EmbassySocialEntity,
   EmbassySocialGrant,
   LogEntry,
 } from "../../src/model.ts";
@@ -238,6 +239,7 @@ export function embassy(
   switches: NonNullable<Embassy["switches"]> = Object.keys(keys).length > 0 ? SWITCHES : [],
   socialAccounts: readonly EmbassySocialAccount[] = [],
   socialGrants: readonly EmbassySocialGrant[] = [],
+  socialEntities: readonly EmbassySocialEntity[] = [],
 ): Embassy {
   const coordinator = !!c?.coords.has(me);
   const resident = !!c?.members.has(me);
@@ -254,5 +256,6 @@ export function embassy(
     switches: coordinator && settled ? switches : [],
     socialAccounts: coordinator && settled ? socialAccounts : [],
     socialGrants: coordinator && settled ? socialGrants : [],
+    socialEntities: coordinator && settled ? socialEntities : [],
   };
 }

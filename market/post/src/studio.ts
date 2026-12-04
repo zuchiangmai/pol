@@ -16,7 +16,14 @@ import {
   v02FromHeld,
 } from "@pol/app-kit";
 import type { SocialService } from "@pol/contract/app";
-import { grantKey, SOCIAL_GRANT_ROLES, SOCIAL_PLATFORMS, type SocialGrantRole, type SocialPlatform } from "@pol/contract/svc/social";
+import {
+  grantKey,
+  resolveSocialEntities,
+  SOCIAL_GRANT_ROLES,
+  SOCIAL_PLATFORMS,
+  type SocialGrantRole,
+  type SocialPlatform,
+} from "@pol/contract/svc/social";
 import { type AccountBody, AccountTable, accountKey, reconcileAccounts, withRecordedAccounts } from "./accounts.ts";
 import { extractTapeQuotes, postMaterialsUnit } from "./materials.ts";
 import {
@@ -67,6 +74,7 @@ import {
   postNoteKeysUnit,
   postNotesUnit,
   resolveSocialGrants,
+  socialEntitiesUnit,
   socialGrantsUnit,
 } from "./units.ts";
 import { MAX_POST_IMAGE_BYTES, MAX_POST_VIDEO_BYTES, SOCIAL_UPLOAD_CHUNK_BYTES, validateDraftVideo } from "./video.ts";
@@ -336,6 +344,7 @@ export function postStudio(ctx: PostCtx): PostModel {
   const noteKeysSlice = ctx.projections.register(postNoteKeysUnit(initialCity));
   const materialsSlice = ctx.projections.register(postMaterialsUnit(initialCity, sharedCalendar === undefined));
   const grantsSlice = ctx.projections.register(socialGrantsUnit(initialCity));
+  const entitiesSlice = ctx.projections.register(socialEntitiesUnit(initialCity));
   const eventsSlice = sharedCalendar ? undefined : ctx.projections.register(postEventsUnit(initialCity));
   const fallbackEventsHeld = eventsSlice ?? cell<readonly HeldRecord[]>([]);
   const fallbackEventsStatus = eventsSlice?.status ?? cell({ ready: true });
@@ -788,8 +797,8 @@ export function postStudio(ctx: PostCtx): PostModel {
   if (stopHearing) ctx.effect(() => stopHearing, "post.services");
 
   const studio = derive(
-    [notesSlice, materialsSlice, grantsSlice, ctx.city.source, localCell, accountRows, calendarSource],
-    (allNotes, matFold, rawGrants, cityView, loc, rows, cal): PostSnapshot => {
+    [notesSlice, materialsSlice, grantsSlice, ctx.city.source, localCell, accountRows, calendarSource, entitiesSlice],
+    (allNotes, matFold, rawGrants, cityView, loc, rows, cal, rawEntities): PostSnapshot => {
       const me = cityView.me;
       const city = cityView.did ?? "";
       const posted = me ? allNotes.filter((n) => n.by === me) : allNotes;
@@ -837,6 +846,7 @@ export function postStudio(ctx: PostCtx): PostModel {
           curator: cityView.holders.curator,
         },
         grants,
+        entities: resolveSocialEntities(rawEntities, (did) => cityView.holders.coordinator.includes(did)),
       };
     },
   );
@@ -1133,14 +1143,14 @@ export function postStudio(ctx: PostCtx): PostModel {
   return {
     sources: { studio, tile, events },
 
-    async createDraft(initial = "", scheduledAt) {
+    async createDraft(initial = "", scheduledAt, targets) {
       const snap = localCell.getSnapshot();
       const rawTexts = typeof initial === "string" ? [initial] : [...initial];
       const hasInitialContent = rawTexts.some((t) => t.trim().length > 0);
       if (!hasInitialContent && scheduledAt === undefined) {
         const existingBlank = snap.drafts.find(isBlankDraft);
         if (existingBlank) {
-          await putDraft(existingBlank);
+          await putDraft(targets ? { ...existingBlank, targets: [...targets] } : existingBlank);
           return existingBlank.id;
         }
       }
@@ -1153,6 +1163,7 @@ export function postStudio(ctx: PostCtx): PostModel {
       const draft: PostDraft = {
         ...defaultDraft(now, platformsNow()),
         segments,
+        ...(targets ? { targets: [...targets] } : {}),
         ...(scheduledAt !== undefined ? { scheduledAt: Math.round(scheduledAt), submitted: false } : {}),
       };
       await putDraft(draft);

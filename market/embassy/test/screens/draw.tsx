@@ -22,6 +22,7 @@ export interface Shape {
   readonly switches?: Embassy["switches"];
   readonly socialAccounts?: Embassy["socialAccounts"];
   readonly socialGrants?: Embassy["socialGrants"];
+  readonly socialEntities?: Embassy["socialEntities"];
   /** The rows being switched now. */
   readonly switching?: ReadonlySet<string>;
   /** Actions and page-side parts in place of the made-up ones. */
@@ -65,6 +66,7 @@ export async function draw({
   switches,
   socialAccounts,
   socialGrants,
+  socialEntities,
   switching = new Set(),
   over = {},
 }: Shape = {}): Promise<Drawn> {
@@ -120,6 +122,12 @@ export async function draw({
     connectSocialAccount: async (platform, input) => void asked.push(`connectSocialAccount ${platform} ${JSON.stringify(input)}`),
     disconnectSocialAccount: async (platform, account) => void asked.push(`disconnectSocialAccount ${platform} ${account}`),
     setSocialGrant: async (input) => void asked.push(`setSocialGrant ${JSON.stringify(input)}`),
+    saveSocialEntity: async (input) => {
+      asked.push(`saveSocialEntity ${JSON.stringify(input)}`);
+      return input.key ?? "e-new";
+    },
+    removeSocialEntity: async (key) => void asked.push(`removeSocialEntity ${key}`),
+    setEntityGrant: async (input) => void asked.push(`setEntityGrant ${JSON.stringify(input)}`),
     clearSocialReturn: () => void asked.push("clearSocialReturn"),
     openExternal: (url) => void went.push(url),
     decline: no,
@@ -159,7 +167,7 @@ export async function draw({
       return null;
     },
     sub,
-    useEmbassy: hookOf(cell(data.embassy(me, c, keys, settled, services, apps, switches, socialAccounts, socialGrants))),
+    useEmbassy: hookOf(cell(data.embassy(me, c, keys, settled, services, apps, switches, socialAccounts, socialGrants, socialEntities))),
     useNames: hookOf({ of: data.nameOf, handle: data.handleOf }),
     useProbing: hookOf(new Set<string>() as ReadonlySet<string>),
     useSwitching: hookOf(switching),

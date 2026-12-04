@@ -1,8 +1,8 @@
 import type { Source } from "@pol/app-kit/source";
-import type { SocialGrantRole, SocialPlatform } from "@pol/contract/svc/social";
+import type { ResolvedSocialEntity, SocialEntityAccount, SocialGrantRole, SocialPlatform } from "@pol/contract/svc/social";
 import type { CityRoutes, ModelTarget } from "@pol/svc-kit/catalog";
 
-export type { SocialPlatform };
+export type { SocialGrantRole, SocialPlatform };
 
 declare module "cordis" {
   interface Context {
@@ -205,6 +205,21 @@ export interface EmbassySocialGrant {
   readonly roles: readonly SocialGrantRole[];
 }
 
+/** One of the city's posting entities (`social/entity`): a name and the city accounts it posts from. Entities are peers. */
+export type EmbassySocialEntity = ResolvedSocialEntity;
+
+interface EmbassySocialEntityIn {
+  readonly key?: string;
+  readonly name: string;
+  readonly accounts: readonly SocialEntityAccount[];
+}
+
+interface EmbassyEntityGrantIn {
+  readonly key: string;
+  readonly members: readonly string[];
+  readonly roles: readonly SocialGrantRole[];
+}
+
 /** Result of starting an OAuth or credential authorization flow for a city social account. */
 export interface EmbassySocialAuthOut {
   readonly kind: string;
@@ -326,6 +341,8 @@ export interface Embassy {
   readonly socialAccounts?: readonly EmbassySocialAccount[];
   /** Active organization social account grants signed by coordinators (`social/grant`); optional on older bundles. */
   readonly socialGrants?: readonly EmbassySocialGrant[];
+  /** The city's posting entities, oldest first, as read by a coordinator; optional on older bundles. */
+  readonly socialEntities?: readonly EmbassySocialEntity[];
   /** Unified categorized provider standings and multi-model routing state (`svc.config`); optional on older hosts. */
   readonly config?: EmbassyConfigState;
 }
@@ -384,6 +401,12 @@ export interface EmbassyModel {
   disconnectSocialAccount(platform: SocialPlatform, account: string): Promise<void>;
   /** Signs or clears a `social/grant` record authorizing roles and members to post from a city social account. */
   setSocialGrant(input: EmbassySocialGrantIn): Promise<void>;
+  /** A coordinator makes an entity, or renames one and changes its accounts; resolves to its key. */
+  saveSocialEntity(input: EmbassySocialEntityIn): Promise<string>;
+  /** A coordinator removes an entity; its accounts stay bound to the city, and who may post from them stays. */
+  removeSocialEntity(key: string): Promise<void>;
+  /** A coordinator sets who may post as an entity: one `social/grant` per account of it, all alike. */
+  setEntityGrant(input: EmbassyEntityGrantIn): Promise<void>;
   /** Sets or clears credentials for any built-in or custom third-party provider via `svc.config`. */
   setProviderCredentials?(provider: string, values: Readonly<Record<string, string>>): Promise<void>;
   /** Probes one provider's key health and balance via `svc.config`. */
