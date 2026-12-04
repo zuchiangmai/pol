@@ -3,7 +3,7 @@
   "version": "0.1.34",
   "private": true,
   "type": "module",
-  "description": "City settings and storage overview (hall): device storage model, kept cities, and /settings page hosting Identity, Services, language, and appearance (the theme picked on this device) sections.",
+  "description": "City settings and storage overview (hall): device storage model, kept cities, and /settings page hosting Identity, Services, and language sections.",
   "pol": {
     "title": "语言与数据",
     "role": "boot"
@@ -22,7 +22,6 @@
     "@pol/ui": "*",
     "@pol/ui-kit": "*",
     "@pol/ui-layout": "*",
-    "@pol/ui-theme": "*",
     "@pol/zu": "*",
     "cordis": "*",
     "react": "19.3.0"

@@ -6,7 +6,6 @@ import { cell } from "@pol/app-kit";
 import * as locale from "@pol/locale";
 import { framed } from "@pol/page-testing";
 import * as renderer from "@pol/ui/renderer";
-import * as theme from "@pol/ui-theme";
 import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
@@ -38,7 +37,6 @@ async function screen({ me = true, apps = data.APPS, resident = true, roles = ["
   await root.plugin(ViewService, { open: ["home.apps"] });
   await root.plugin(renderer);
   await root.plugin(locale);
-  await root.plugin(theme);
   root.provide("apps");
   root.set("apps", { list: () => apps, installed: (id: string) => apps.find((a) => a.id === id) });
   root.provide("keys");

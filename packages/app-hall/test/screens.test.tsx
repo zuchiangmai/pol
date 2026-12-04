@@ -98,7 +98,6 @@ async function open({
     uninstallApp: async () => {},
     keep: async () => false,
     choose: () => {},
-    chooseTheme: () => {},
     coverage: async () => ROWS,
     exportPack: async () => undefined,
     copy: async () => true,
@@ -122,7 +121,6 @@ async function open({
         useHall={hookOf(cell(hall))}
         useLanguages={hookOf(LANGUAGES)}
         useKept={hookOf({ persisted: null, can: false })}
-        useThemes={hookOf({ list: [], chosen: "" })}
         renderSlot={() => null}
         t={domain("hall")}
       />,
