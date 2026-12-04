@@ -1017,7 +1017,8 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
       const failed = r.ok ? r.unnamed : again?.failed;
       if (failed) deps.shell.toast(unnamedText(failed), true);
       const { saved, left } = await keepAll(r.ok ? [r.importId] : (again?.ids ?? []));
-      const earlier = !r.ok && !again?.ids.length && (await deps.db.rpc.blobKept({ sha: b.sha }).catch(() => false));
+      const earlier =
+        (r.ok && !saved && !left) || (!r.ok && !again?.ids.length && (await deps.db.rpc.blobKept({ sha: b.sha }).catch(() => false)));
       done = {
         type: "report_done",
         sha: b.sha,

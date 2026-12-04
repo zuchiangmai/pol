@@ -160,6 +160,7 @@ export function SourcePage({
   const [ask, setAsk] = useState<"one" | "all" | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | undefined>(undefined);
+  const focused = useRef(false);
   const name = sourceName(connector);
   const wholeOnly = WHOLE_ONLY.has(connector);
 
@@ -171,7 +172,8 @@ export function SourcePage({
       (b) => {
         if (!live) return;
         setList(b);
-        const hit = focus === undefined ? undefined : b.find((x) => x.importId === focus);
+        const hit = focused.current ? undefined : b.find((x) => x.importId === focus);
+        focused.current = true;
         if (hit) setOpen(hit);
       },
       () => live && setFailed(true),
@@ -180,6 +182,7 @@ export function SourcePage({
       live = false;
     };
   }, [deps, ready, connector, focus]);
+
   useEffect(load, [load]);
 
   useEffect(() => {
