@@ -8,6 +8,7 @@ import { hookOf, standardKit } from "@pol/ui/testing";
 import { act, type ReactNode, useSyncExternalStore } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
+import type { NowFeed } from "../src/client/now-rules.ts";
 import type { Turn } from "../src/client/page.tsx";
 import type { Looks, Widget } from "../src/desk.ts";
 
@@ -15,6 +16,7 @@ vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.string
 
 const { DeskPage } = await import("../src/client/page.tsx");
 const { WideDeskPage } = await import("../src/client/wide.tsx");
+const { NowPage } = await import("../src/client/now.tsx");
 type Props = Parameters<typeof DeskPage>[0];
 
 let root: Root | undefined;
@@ -61,6 +63,8 @@ interface Setup {
   readonly ui?: Cell<Ui>;
   readonly wide?: boolean;
   readonly turns?: Cell<Turn>;
+  readonly now?: NowFeed;
+  readonly home?: "now";
 }
 
 interface Ui {
@@ -89,7 +93,7 @@ async function draw(setup: Setup = {}): Promise<HTMLElement> {
   const renderSlot: Props["renderSlot"] = (name, owner, opts) => (
     <i data-place={name} data-card={opts?.entryKey} data-size={sizeIn(owner)} />
   );
-  const Home = setup.wide ? WideDeskPage : DeskPage;
+  const Home = setup.home === "now" ? NowPage : setup.wide ? WideDeskPage : DeskPage;
   await act(async () =>
     root?.render(
       <Home
@@ -101,6 +105,7 @@ async function draw(setup: Setup = {}): Promise<HTMLElement> {
         useWidgets={hookOf(setup.widgets ?? [])}
         useCanLogin={hookOf(setup.canLogin ?? true)}
         useTurns={hookOf(setup.turns ?? cell<Turn>({ n: 0, by: 0 }))}
+        useNow={hookOf<NowFeed>(setup.now ?? { ready: false, at: 0, happenings: [], blocks: [] })}
         useStore={hookOf(ui)}
         actions={{
           setPage: (page) => ui.set({ ...ui.getSnapshot(), page }),
@@ -361,4 +366,62 @@ test("on a computer the arrows and the keys that turn the home's page turn it, a
   (box.querySelector(".turn.back") as HTMLButtonElement).click();
   expect(turned).toEqual([pages[1], pages[1]]);
   spy.mockRestore();
+});
+
+test("此刻 draws the event under way, the sign-ups waiting, what comes next and what is new, and each leads to its page", async () => {
+  const H = 3_600_000;
+  const at = new Date(2026, 11, 4, 20, 12).getTime();
+  const happening = (key: string, start: number, end: number, more: object = {}) => ({
+    ref: `did:zu:ada~${key}`,
+    host: "did:zu:ada",
+    key,
+    at: 0,
+    body: { title: key, start, end, place: "中庭", about: "" },
+    standing: "on" as const,
+    why: undefined,
+    joined: ["did:zu:b", "did:zu:c"],
+    seen: ["did:zu:b"],
+    hosts: ["did:zu:ada"],
+    ...more,
+  });
+  const go = vi.fn();
+  const box = await draw({
+    home: "now",
+    go,
+    now: {
+      ready: true,
+      at,
+      happenings: [
+        happening("读书会", at - H, at + H),
+        happening("工作坊", at + 18 * H, at + 20 * H, { approved: ["did:zu:b"], pending: ["did:zu:c"] }),
+      ],
+      blocks: [{ id: "x", title: "周二晚谈的文字稿", at: at - 2 * H, kind: "text" }],
+    },
+  });
+  const live = box.querySelector<HTMLButtonElement>("#desk-now .nw-live");
+  expect(live?.textContent).toContain("读书会");
+  expect([...(live?.querySelectorAll(".nw-stat") ?? [])].map((s) => s.textContent)).toEqual(["2人报名", "1人到场", "60分钟后结束"]);
+  expect(box.querySelector("#desk-now .nw-num")?.textContent).toContain("1待审批");
+  expect(box.querySelector("#desk-now .nw-next")?.textContent).toContain("明天");
+  expect(box.querySelector("#desk-now .nw-fresh")?.textContent).toContain("档案馆 · 2 小时前");
+  expect(box.querySelector("#desk-now .nw-clock")?.textContent).toBe("12 月 4 日 周五 20:12");
+  expect([...box.querySelectorAll("#desk-now .nw-apps .nw-cell")].map((c) => c.textContent)).toEqual([
+    "护照",
+    "活动",
+    "档案馆",
+    "添加应用",
+  ]);
+  live?.click();
+  box.querySelector<HTMLButtonElement>("#desk-now .nw-num")?.click();
+  expect(go.mock.calls).toEqual([["/events/did:zu:ada~读书会"], ["/events/did:zu:ada~工作坊/manage/guests/pending"]]);
+});
+
+test("此刻 says there is nothing coming up once the calendar has been read and holds nothing", async () => {
+  const box = await draw({ home: "now", now: { ready: true, at: Date.UTC(2026, 11, 4), happenings: [], blocks: [] } });
+  expect(box.querySelector("#desk-now .nw-quiet")?.textContent).toBe("近期没有活动");
+  act(() => root?.unmount());
+  root = undefined;
+  document.body.replaceChildren();
+  const unread = await draw({ home: "now" });
+  expect(unread.querySelector("#desk-now .nw-quiet")).toBeNull();
 });
