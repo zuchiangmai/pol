@@ -20,16 +20,27 @@ import {
   Square,
   SquarePen,
 } from "lucide-react";
-import { type ChangeEvent, type DragEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type ChangeEvent,
+  type DragEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { AiSteps } from "./ai-steps.tsx";
 import { failLabel } from "./ai-trust.tsx";
-import { type Block, historyOf, type Live, runTurn } from "./chat-flow.ts";
+import { type Block, CITE, historyOf, type Live, runTurn } from "./chat-flow.ts";
 import { hintAt } from "./chat-hint.ts";
 import { cardRows, reportPrompt } from "./chat-report.ts";
 import type { ReviewItem } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
 import type { AiFailCode } from "./lib/ai/protocol.ts";
 import { type Inline, type Node, render } from "./lib/ai/render.ts";
+import { splitStable, tailView } from "./lib/ai/stream-md.ts";
 import type { Cite } from "./lib/ai/tools.ts";
 import type { ReportLines } from "./lib/health/db/ai-query.ts";
 import { type ChatSession, keptOnly } from "./lib/health/db/chat.ts";
@@ -213,18 +224,20 @@ function Answer({
   cites,
   link,
   read,
+  live = false,
 }: {
   nodes: Node[];
   cites: Record<string, Cite>;
   link: (url: string) => void;
   read: ReadLines;
+  live?: boolean;
 }) {
   const numbers = new Map<string, number>();
   for (const n of nodes) for (const list of inlinesOf(n)) citesIn(list, numbers);
   const ctx: CiteCtx = { cites, numbers, read, link };
   const il = (list: Inline[]) => <Inlines list={list} ctx={ctx} />;
   return (
-    <div className="h-md">
+    <div className={live ? "h-md h-md-live" : "h-md"}>
       {nodes.map((n, i) => {
         const k = `${i}`;
         switch (n.k) {
@@ -439,6 +452,53 @@ function RecordsCard({ block }: { block: Of<"records"> }) {
   );
 }
 
+const cutAt = (s: string, n: number): number => {
+  const c = s.charCodeAt(n - 1);
+  return c >= 0xd800 && c <= 0xdbff ? n + 1 : n;
+};
+
+function usePaced(target: string): string {
+  const [shown, setShown] = useState(target);
+  const at = useRef(target);
+  useEffect(() => {
+    if (!target.startsWith(at.current) || typeof requestAnimationFrame === "undefined" || document.hidden) {
+      at.current = target;
+      setShown(target);
+      return;
+    }
+    let frame = 0;
+    let last = 0;
+    const step = (now: number) => {
+      const dt = last ? Math.min(now - last, 100) : 16;
+      last = now;
+      const left = target.length - at.current.length;
+      if (left <= 0) return;
+      const n = document.hidden ? left : Math.max(1, Math.ceil((left * dt) / 200));
+      at.current = target.slice(0, cutAt(target, at.current.length + n));
+      setShown(at.current);
+      if (at.current.length < target.length) frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [target]);
+  return shown;
+}
+
+function useStreamed(text: string, cites: ReadonlyMap<string, Cite> | undefined): { nodes: Node[]; cites: Record<string, Cite> } {
+  const size = cites?.size ?? 0;
+  const ids = useMemo(() => new Set(size && cites ? cites.keys() : []), [cites, size]);
+  const { stable, tail } = splitStable(text);
+  const done = useMemo(() => render(stable, ids), [stable, ids]);
+  const drawn = [...done, ...render(tailView(tail), ids)];
+  const nodes: Node[] = drawn.length || !text ? drawn : [{ k: "p", inl: [] }];
+  const used: Record<string, Cite> = {};
+  for (const m of text.matchAll(CITE)) {
+    const c = cites?.get(m[1] as string);
+    if (c) used[m[1] as string] = c;
+  }
+  return { nodes, cites: used };
+}
+
 function AssistantMsg({
   blocks,
   live,
@@ -470,6 +530,8 @@ function AssistantMsg({
   const err = find(blocks, "error");
   const end = find(blocks, "end");
   const pending = live && blocks.at(-1)?.type === "tool_call" ? (blocks.at(-1) as Of<"tool_call">).name : null;
+  const paced = usePaced(live?.streaming ?? "");
+  const streamed = useStreamed(paced, live?.cites);
   const said = !!(text || live?.streaming);
   return (
     <article className="h-msg" data-role="assistant" data-fresh={fresh ? "" : undefined} aria-busy={!!live}>
@@ -485,8 +547,11 @@ function AssistantMsg({
           {n.text}
         </p>
       ))}
-      {text ? <Answer nodes={render(text, new Set(Object.keys(cites)))} cites={cites} link={link} read={read} /> : null}
-      {live?.streaming ? <p className="h-stream">{live.streaming}</p> : null}
+      {text ? (
+        <Answer nodes={render(text, new Set(Object.keys(cites)))} cites={cites} link={link} read={read} />
+      ) : streamed.nodes.length ? (
+        <Answer nodes={streamed.nodes} cites={streamed.cites} link={link} read={read} live />
+      ) : null}
       {live && (pending || activity(blocks)) ? (
         <p className="h-did">
           {pending ? <LoaderCircle className="h-turn" aria-hidden="true" /> : <Search aria-hidden="true" />}
