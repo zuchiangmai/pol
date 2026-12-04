@@ -86,7 +86,7 @@ test("a topic's creator has it collect an event: the event's materials stand on 
   expect((await read()).chans.get(topic)?.list.map((x) => x.block)).toEqual([byHand]);
 });
 
-test("collecting by tag takes in the city's events on its calendar with that tag, later ones and later materials too; never a cancelled, declined or visitor's event", async () => {
+test("collecting by tag takes in the city's events on its calendar with that tag, later ones and later materials too; never a cancelled or declined one, nor a visitor's still waiting for review", async () => {
   const { device, model, world, read, listed, review } = open(ADA);
   const TAGGED = listed(HOST, "e-tag", { title: "长寿月开幕", tags: ["Longevity", "共居"] });
   const CANCELLED = listed(HOST, "e-off", { title: "取消了", tags: ["longevity"], state: "cancelled" });
@@ -94,10 +94,12 @@ test("collecting by tag takes in the city's events on its calendar with that tag
   review(`${HOST}~e-no`, false);
   const AWAY = listed(VISITOR, "e-away", { title: "访客办的", tags: ["longevity"] });
   review(`${VISITOR}~e-away`, true);
+  const WAITING = listed(VISITOR, "e-wait", { title: "访客待审的", tags: ["longevity"] });
   let w = await read();
   expect(chanOf(w, CANCELLED).ev).toMatchObject({ review: "ok", state: "cancelled" });
   expect(chanOf(w, DECLINED).ev?.review).toBe("no");
-  expect(chanOf(w, AWAY)).toMatchObject({ city: "", ev: { review: "ok" } });
+  expect(chanOf(w, AWAY)).toMatchObject({ city: CITY, ev: { review: "ok" } });
+  expect(chanOf(w, WAITING)).toMatchObject({ city: "", ev: { review: "pending" } });
 
   const tagged = await model.addItem(TAGGED, { kind: "text", body: "开幕" });
   device.tick(1_000);
@@ -105,13 +107,14 @@ test("collecting by tag takes in the city's events on its calendar with that tag
   const no = await model.addItem(DECLINED, { kind: "text", body: "没通过的" });
   const away = await model.addItem(AWAY, { kind: "text", body: "访客场的" });
   const plain = await model.addItem(EVENT, { kind: "text", body: "无标签" });
+  const waiting = await model.addItem(WAITING, { kind: "text", body: "待审场的" });
   const topic = await model.newChannel("长寿");
   await model.autoCollect(topic, [], [" #longevity ", "LONGEVITY", ""]);
   expect(device.records("arc/auto")[0]?.body).toEqual({ events: [], tags: ["longevity"] });
   w = world();
   expect(chanOf(w, topic).auto).toEqual({ events: [], tags: ["longevity"] });
-  expect(listOf(w, topic)).toEqual([tagged]);
-  for (const id of [off, no, away, plain]) expect(listOf(w, topic)).not.toContain(id);
+  expect(listOf(w, topic)).toEqual([away, tagged]);
+  for (const id of [off, no, plain, waiting]) expect(listOf(w, topic)).not.toContain(id);
 
   device.tick(1_000);
   const LATER = listed(HOST, "e-later", { title: "长寿月第二场", tags: ["LONGEVITY"] }, now + 1_000);
@@ -120,10 +123,12 @@ test("collecting by tag takes in the city's events on its calendar with that tag
   const laterOne = await model.addItem(LATER, { kind: "text", body: "第二场" });
   device.tick(1_000);
   const more = await model.addItem(TAGGED, { kind: "text", body: "开幕补记" });
-  expect(listOf(world(), topic)).toEqual([more, laterOne, tagged]);
+  expect(listOf(world(), topic)).toEqual([more, laterOne, away, tagged]);
 
   await model.autoCollect(topic, [CANCELLED], ["longevity"]);
-  expect(listOf(world(), topic)).toEqual([more, laterOne, off, tagged]);
+  const all = listOf(world(), topic);
+  expect([all[0], all[1], all[4]]).toEqual([more, laterOne, tagged]);
+  expect(new Set(all.slice(2, 4))).toEqual(new Set([off, away]));
 });
 
 test("only who may set it decides what a topic collects: a stranger's rule is left out, the action refuses them, and a set takes its coordinators' rule", async () => {
