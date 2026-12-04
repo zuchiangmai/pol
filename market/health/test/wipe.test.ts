@@ -1,6 +1,6 @@
-import { expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { createPageStore, mapKv } from "../src/client/page-store.ts";
-import { type WipeDeps, wipe } from "../src/client/wipe.ts";
+import { clearOpfsHealth, type WipeDeps, wipe } from "../src/client/wipe.ts";
 
 function rig(held: number) {
   const log: string[] = [];
@@ -51,4 +51,11 @@ test("the page's store forgets everything, its key too: the next load starts a n
   expect(await b.fresh()).toBe(true);
   expect(await b.scratch.get("dbkey")).toBeUndefined();
   expect(await b.secret()).not.toEqual(before);
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+test("clearing finds nothing to delete where the browser refuses its storage, as Safari private browsing does", async () => {
+  vi.stubGlobal("navigator", { storage: { getDirectory: () => Promise.reject(new DOMException("transient", "UnknownError")) } });
+  expect(await clearOpfsHealth()).toBe(true);
 });
