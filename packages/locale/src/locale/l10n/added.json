@@ -5654,8 +5654,8 @@
       "en": "{n, plural, one {Delete the only conversation?} other {Delete all # conversations?}}"
     },
     {
-      "s": "所有对话会从这台设备和同步的其他设备上删除，不能恢复。",
-      "en": "Every conversation is deleted from this device and the other devices it syncs with. It can't be undone."
+      "s": "这台设备上的所有对话都会删除，同步后其他设备上的也会删除，不能恢复。",
+      "en": "Every conversation on this device is deleted, and on the other devices once they sync. It can't be undone."
     },
     {
       "s": "全部删除",

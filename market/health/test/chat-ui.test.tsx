@@ -772,8 +772,15 @@ test("the history page deletes every conversation after one confirm, stopping an
   await draw("chat/list");
   await tick();
   expect(box.querySelectorAll(".h-chat-list li")).toHaveLength(2);
+  await deps.db.rpc.chatAdd({
+    session_uid: "0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4c01",
+    uid: uid(3),
+    role: "user",
+    blocks: JSON.stringify([{ type: "text", text: "同步来的" }]),
+  });
   await act(async () => box.querySelector<HTMLButtonElement>(".h-chat-wipe")?.click());
-  expect(document.body.textContent).toContain("删除全部 2 个对话？");
+  await tick();
+  expect(document.body.textContent).toContain("删除全部 3 个对话？");
   await act(async () =>
     [...document.body.querySelectorAll("button")]
       .filter((b) => b.textContent === "全部删除")
