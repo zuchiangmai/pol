@@ -256,6 +256,25 @@ test("Chinese the code compares against stays as it is: it is what another app s
   );
 });
 
+test("a plural's branches are words, not placeholders: only the arguments must match", () => {
+  const zh = "{n, plural, other {{who} 的 # 条记录}}";
+  const en = "{n, plural, one {{who}’s record} other {{who}’s records}}";
+  const r = repo(
+    { [INDEX]: REG, [PAGE]: `export const A = (t) => t("${zh}", { n: 1, who: "x" });` },
+    { packs: { en: { board: { [h(zh)]: en } } } },
+  );
+  const out = moveSentences(r, readBook(r), data(), [PAGE]);
+  expect(out.problems).toEqual([]);
+  expect(out.texts.get(PAGE)).toContain(`t("${en}"`);
+  const wrong = repo(
+    { [INDEX]: REG, [PAGE]: `export const A = (t) => t("${zh}", { n: 1, who: "x" });` },
+    { packs: { en: { board: { [h(zh)]: "{n, plural, one {record} other {records}}" } } } },
+  );
+  expect(moveSentences(wrong, readBook(wrong), data(), [PAGE]).problems).toEqual([
+    expect.stringMatching(/placeholders: .* says \{n\} \{who\}, its English .* says \{n\}$/),
+  ]);
+});
+
 test("a sentence whose English has other placeholders than its Chinese is reported", () => {
   const r = repo(
     { [INDEX]: REG, [PAGE]: `export const A = (t) => t("共{n}项", { n: 1 });` },
