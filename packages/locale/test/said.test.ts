@@ -32,11 +32,8 @@ function desk() {
         calls.push("addPlace");
         throw refusal("You can add up to {n} usual places.", { n: 30 });
       },
-      setKey: async () => {
-        throw new Error("仅协调者可配置密钥");
-      },
       tidy: async () => {
-        throw new Error("看不懂这个请求");
+        throw new Error("The content isn’t in the right format.");
       },
       found: async () => {
         throw notYet("a way to found a city from a device is not carried yet");
@@ -68,19 +65,18 @@ const failed = async (p: Promise<unknown>): Promise<Error & Record<string, unkno
   throw new Error("it did not fail");
 };
 
-test("an app's sentence is said in the person's language, from its own domain, V0.2's os, or V0.2's server replies", async () => {
+test("an app's sentence is said in the person's language, from its own domain or from os", async () => {
   const { api, calls } = desk();
   const seen = withSaid(api, "curate");
   expect((await failed(seen.addPlace())).message).toBe("You can add up to 30 usual places.");
   expect(calls).toEqual(["addPlace"]);
-  expect((await failed(withSaid(api, "embassy").setKey())).message).toBe("Only coordinators can set up keys.");
-  expect((await failed(withSaid(api, "Archive").tidy())).message).toBe("Couldn’t read the request.");
+  expect((await failed(withSaid(api, "Archive").tidy())).message).toBe("The content isn’t in the right format.");
 
   await applyLanguages(["zh-Hant"]);
   expect((await failed(seen.addPlace())).message).toBe("常用地點最多 30 個");
   await applyLanguages(["zh-Hans"]);
   expect((await failed(seen.addPlace())).message).toBe("常用地点最多 30 个");
-  expect((await failed(withSaid(api, "Archive").tidy())).message).toBe("无法解析请求");
+  expect((await failed(withSaid(api, "Archive").tidy())).message).toBe("内容格式不正确");
   await applyLanguages(["en"]);
 });
 

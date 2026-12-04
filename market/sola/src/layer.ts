@@ -151,7 +151,7 @@ function spacesByEvent(folded: FoldedSpaces): (ref: string) => SolaSpace | null 
     const holds = by.get(ref);
     const st = holds ? eventSpaceStatus({ spaces: folded.spaces, holds }, ref) : undefined;
     if (!st || (st.rule === "direct" && st.standing !== "no")) return null;
-    return { name: st.spaceName, standing: st.standing, why: st.why ?? "" };
+    return { name: st.spaceName, standing: st.standing, why: st.why ?? "", ...(st.lost ? { lost: true as const } : {}) };
   };
 }
 

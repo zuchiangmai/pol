@@ -11,6 +11,7 @@ import {
   recordSlug,
   resolveSpaceScreenDef,
   type SimpleAccessGroup,
+  SLOT_TAKEN,
   SPACE_CATEGORIES,
   type SpaceCategory,
   spaceCategoryOf,
@@ -810,7 +811,7 @@ function MineSection({
                 {[
                   sp?.name ?? "",
                   `${fmt.dateTime(h.start, { month: "short", day: "numeric" })} ${hmOf(h.start, board.zone)}–${hmOf(h.end, board.zone)}`,
-                  h.standing === "no" && h.why ? h.why : "",
+                  h.standing === "no" ? (h.lost ? t(SLOT_TAKEN) : h.why) : "",
                 ]
                   .filter(Boolean)
                   .join(" · ")}

@@ -47,10 +47,10 @@ function modelOf() {
       return data.IMPORTED;
     },
     give: async () => {
-      throw new Error("暂不支持当面传递，请使用导出和导入。");
+      throw new Error("Transfer in person isn’t supported yet. Use export and import instead.");
     },
     take: async () => {
-      throw new Error("暂不支持当面传递，请使用导出和导入。");
+      throw new Error("Transfer in person isn’t supported yet. Use export and import instead.");
     },
   };
   return { model, asked };

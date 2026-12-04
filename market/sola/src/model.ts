@@ -130,6 +130,8 @@ export interface SolaSpace {
   readonly standing: "ok" | "wait" | "no";
   /** The space officer's reason, when they declined. */
   readonly why: string;
+  /** Another booking won this time: the person reads SLOT_TAKEN. */
+  readonly lost?: true;
 }
 
 /** An event on the city's calendar, in the shape V0.2's parts read (lib/ev.js). */

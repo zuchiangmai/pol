@@ -11,6 +11,7 @@ import {
   purgePodStorage,
 } from "@pol/contract/pod";
 import type { RecordQuery } from "@pol/contract/records";
+import { fillWords } from "@pol/contract/refusal";
 import type {
   AppPod,
   PodLiveSource,
@@ -240,20 +241,20 @@ export interface PodConfig {
 
 const DEFAULT_DIRECTORY = "https://plc.zuzalu.ink";
 const SEALED_TYPE = "me/box";
-const OFFLINE = "无法连接到本城，请联网后再试。";
-const UNREACHABLE = "现在读不到签名者的钥匙，联网后再试一次。";
+const OFFLINE = "Cannot reach the city host right now. Try again when online.";
+const UNREACHABLE = "Cannot read the signer’s key right now. Connect to the internet and try again.";
 const IMPORT_PAGE = 500;
 
 const WHY: Readonly<Record<Invalid | "body" | "gone", string>> = {
-  shape: "不是一条记录。",
-  did: "签名者或收件人不是认得的身份。",
-  path: "类型或键写得不对。",
-  prev: "它跟着的记录写得不对。",
-  sig: "签名对不上。",
-  pub: "签名的钥匙不是签名者的钥匙。",
-  at: "时间不晚于它跟着的记录。",
-  body: "正文和它的指纹对不上。",
-  gone: "签名者的身份查不到。",
+  shape: "Not a valid record.",
+  did: "Unrecognized signer or recipient identity.",
+  path: "Invalid record type or key.",
+  prev: "Invalid previous record reference.",
+  sig: "Signature verification failed.",
+  pub: "Signing key does not belong to the signer.",
+  at: "Timestamp is not newer than the record it follows.",
+  body: "Body does not match its digest.",
+  gone: "Signer identity could not be resolved.",
 };
 
 const DEFAULT_SLOT_LABELS: Readonly<Record<string, string>> = {
@@ -1341,7 +1342,7 @@ export class PodService extends Service implements AppFacing, AppPod {
         const res = await filesSvc.accept(blob.cid, blob.bytes, blob.mime, queueBlob);
         if (res === "kept") blobsKept += 1;
         else if (res === "held") blobsHeld += 1;
-        else refused.push({ id: blob.cid, why: "附件内容与 CID 哈希不一致。" });
+        else refused.push({ id: blob.cid, why: "Attachment bytes do not match the CID hash." });
       }
     }
 
@@ -1367,12 +1368,13 @@ export class PodService extends Service implements AppFacing, AppPod {
       });
       if (!opened.ok) {
         if (opened.needsPassphrase) needsPassphrase = true;
-        refused.push({ id: "ctx.data", why: opened.why });
+        refused.push({ id: "ctx.data", why: opened.why, ...(opened.words ? { words: opened.words } : {}) });
       } else {
         for (const sp of opened.spaces) {
           const target = bySpace.get(sp.space);
           if (!target) {
-            refused.push({ id: `space:${sp.space}`, why: `当前设备未启用本机空间「${sp.space}」。` });
+            const words = { s: "Local space “{space}” is not enabled on this device.", values: { space: sp.space } };
+            refused.push({ id: `space:${sp.space}`, why: fillWords(words.s, words.values), words });
             continue;
           }
           localItemsRestored += await target.importItems(this.home, sp.items);

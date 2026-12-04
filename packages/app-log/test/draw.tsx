@@ -81,11 +81,11 @@ export async function draw(
         }}
         give={async () => {
           asked.push("give");
-          throw new Error("暂不支持当面传递，请使用导出和导入。");
+          throw new Error("Transfer in person isn’t supported yet. Use export and import instead.");
         }}
         take={async () => {
           asked.push("take");
-          throw new Error("暂不支持当面传递，请使用导出和导入。");
+          throw new Error("Transfer in person isn’t supported yet. Use export and import instead.");
         }}
         importText={imports}
         importFile={async (file) => imports(await file.text())}

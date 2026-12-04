@@ -61,6 +61,7 @@ import type {
   TranscriptChunk,
   TranscriptSeg,
 } from "./model.ts";
+import { TRANSCRIPT_FAILED } from "./model.ts";
 import { pauseRuleOk } from "./pauses.ts";
 import { buildTranscriptSegs } from "./transcript.ts";
 import {
@@ -397,7 +398,7 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
           ...(chunksLeft.length > 0 ? { chunksLeft: [...chunksLeft] } : {}),
           ...(lang ? { lang } : {}),
           startedAt: now,
-          error: "转写音频分片已丢失，请重新转写",
+          error: TRANSCRIPT_FAILED.chunkLost,
         },
         updatedAt: now,
       }));
@@ -483,7 +484,7 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
               d.transcriptJob
                 ? {
                     ...d,
-                    transcriptJob: { ...d.transcriptJob, status: "failed", error: "缺少音频分片" },
+                    transcriptJob: { ...d.transcriptJob, status: "failed", error: TRANSCRIPT_FAILED.noChunk },
                     updatedAt: ctx.clock.now(),
                   }
                 : d,
@@ -510,7 +511,7 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
             d.transcriptJob
               ? {
                   ...d,
-                  transcriptJob: { ...d.transcriptJob, status: "failed", error: "转写等待超时，请点击重试" },
+                  transcriptJob: { ...d.transcriptJob, status: "failed", error: TRANSCRIPT_FAILED.timedOut },
                   updatedAt: ctx.clock.now(),
                 }
               : d,
@@ -580,7 +581,7 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
                       ...d.transcriptJob,
                       status: "failed",
                       jobId: "",
-                      error: info.text || "转写任务已过期，请点击重试",
+                      error: info.text || TRANSCRIPT_FAILED.expired,
                     },
                     updatedAt: ctx.clock.now(),
                   }

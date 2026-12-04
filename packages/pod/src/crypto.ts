@@ -1,3 +1,4 @@
+import { fillWords, type Words } from "@pol/contract/refusal";
 import type { DataItem } from "@pol/device";
 import { decode, encode, isValueMap, utf8, type ValueMap } from "@pol/zu";
 
@@ -63,7 +64,7 @@ function encodeItems(items: readonly DataItem[]): Uint8Array {
 function decodeItems(plain: Uint8Array): DataItem[] {
   const parsed = decode(plain);
   if (!isValueMap(parsed) || !Array.isArray(parsed.items)) {
-    throw new Error("本机数据包格式损坏。");
+    throw new Error("Local data bundle is corrupted.");
   }
   const out: DataItem[] = [];
   for (const entry of parsed.items) {
@@ -112,7 +113,7 @@ export async function openSpaces(
   options: { readonly passphrase?: string; readonly self?: SelfSealer; readonly exporterDid: string },
 ): Promise<
   | { readonly ok: true; readonly spaces: readonly { readonly space: string; readonly items: readonly DataItem[] }[] }
-  | { readonly ok: false; readonly needsPassphrase: boolean; readonly why: string }
+  | { readonly ok: false; readonly needsPassphrase: boolean; readonly why: string; readonly words?: Words }
 > {
   const boxes = bundle.boxes.filter((b) => isPodAttachedSpace(b.space));
   if (boxes.length === 0) return { ok: true, spaces: [] };
@@ -120,15 +121,19 @@ export async function openSpaces(
   if (bundle.mode === "passphrase") {
     const pass = options.passphrase?.trim() ?? "";
     if (pass === "") {
-      return { ok: false, needsPassphrase: true, why: "此归档包含口令加密的本机数据，请输入口令以恢复。" };
+      return {
+        ok: false,
+        needsPassphrase: true,
+        why: "This archive contains passphrase-encrypted local data. Enter the passphrase to restore.",
+      };
     }
     if (!(bundle.salt instanceof Uint8Array) || bundle.salt.length < 8) {
-      return { ok: false, needsPassphrase: false, why: "本机数据包的口令盐值缺失。" };
+      return { ok: false, needsPassphrase: false, why: "Missing passphrase salt in the local data bundle." };
     }
     const key = await derivePassphraseKey(pass, bundle.salt);
     const opened: { space: string; items: DataItem[] }[] = [];
     for (const entry of boxes) {
-      if (entry.box.length < 13) return { ok: false, needsPassphrase: false, why: "本机数据密文长度无效。" };
+      if (entry.box.length < 13) return { ok: false, needsPassphrase: false, why: "Invalid ciphertext length in the local data bundle." };
       const iv = entry.box.subarray(0, 12);
       const ct = entry.box.subarray(12);
       try {
@@ -147,7 +152,7 @@ export async function openSpaces(
           );
           opened.push({ space: entry.space, items: decodeItems(new Uint8Array(plain)) });
         } catch {
-          return { ok: false, needsPassphrase: true, why: "本机数据解密口令不正确。" };
+          return { ok: false, needsPassphrase: true, why: "Incorrect passphrase." };
         }
       }
     }
@@ -155,7 +160,7 @@ export async function openSpaces(
   }
 
   if (!options.self) {
-    return { ok: false, needsPassphrase: false, why: "当前设备未打开身份密钥，暂无法解开 self-key 封装的本机数据。" };
+    return { ok: false, needsPassphrase: false, why: "No identity key is unlocked on this device to open self-key encrypted local data." };
   }
   const candidateDids = [...new Set([options.self.did, options.exporterDid].filter((d) => d !== ""))];
   const opened: { space: string; items: DataItem[] }[] = [];
@@ -168,7 +173,11 @@ export async function openSpaces(
       if (plain) break;
     }
     if (!plain) {
-      return { ok: false, needsPassphrase: false, why: `无法用当前身份密钥解开本机空间「${entry.space}」（可能由其他身份钥匙封装）。` };
+      const words = {
+        s: "Cannot decrypt local space “{space}” with the current identity key (it may have been sealed by another identity).",
+        values: { space: entry.space },
+      };
+      return { ok: false, needsPassphrase: false, why: fillWords(words.s, words.values), words };
     }
     opened.push({ space: entry.space, items: decodeItems(plain) });
   }

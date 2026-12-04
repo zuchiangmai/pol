@@ -1,3 +1,4 @@
+import { SLOT_TAKEN } from "@pol/app-kit";
 import { type ReactNode, useState } from "react";
 import type { SolaBind, SolaEvent, SolaLayer, SolaPicks, SolaRule, SolaStatus } from "../model.ts";
 import type { T } from "./face.ts";
@@ -64,8 +65,8 @@ function blockedBy(e: SolaEvent, t: T): readonly string[] {
   else if (e.review !== "ok") out.push(t("Waiting for the event’s review."));
   if (e.space && e.space.standing === "no")
     out.push(
-      e.space.why
-        ? t("{space} declined the booking: {why}", { space: e.space.name, why: e.space.why })
+      e.space.lost || e.space.why
+        ? t("{space} declined the booking: {why}", { space: e.space.name, why: e.space.lost ? t(SLOT_TAKEN) : e.space.why })
         : t("{space} declined the booking.", { space: e.space.name }),
     );
   else if (e.space && e.space.standing === "wait") out.push(t("Waiting for {space} to approve the booking.", { space: e.space.name }));

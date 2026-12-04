@@ -10,11 +10,6 @@ const STRING = /"((?:[^"\\]|\\.)*)"/g;
 
 const catalog = JSON.parse(readFileSync(join(l10n, "catalog.json"), "utf8")) as Record<string, Record<string, { s: string }>>;
 const added = JSON.parse(readFileSync(join(l10n, "added.json"), "utf8")) as Record<string, { s: string }[]>;
-const server = new Set(
-  [...readFileSync(join(root, "packages/locale/src/said/server.ts"), "utf8").matchAll(/^\s*(?:"([^"]+)"|([^"\s:]+)): \(\) =>/gm)].map(
-    (m) => m[1] ?? m[2] ?? "",
-  ),
-);
 const ours = new Set(shellWords(root, ["packages/locale/src/said"]).map((s) => s.src));
 const sources = (domain: string): Set<string> =>
   new Set([...Object.values(catalog[domain] ?? {}).map((x) => x.s), ...(added[domain] ?? []).map((x) => x.s)]);
@@ -80,6 +75,6 @@ const apps = readdirSync(join(root, "market")).filter((name) => statSync(join(ro
 test("every sentence a workshop app throws for a person to read has its translations", () => {
   const all = apps.flatMap((app) => thrownBy(app).map((x) => ({ app, ...x })));
   expect(all.length).toBeGreaterThan(80);
-  const lost = all.filter(({ app, s }) => !sources(app).has(s) && !os.has(s) && !server.has(s) && !ours.has(s));
+  const lost = all.filter(({ app, s }) => !sources(app).has(s) && !os.has(s) && !ours.has(s));
   expect(lost.map(({ app, where, s }) => `${where} ${app} ${s}`)).toEqual([]);
 });

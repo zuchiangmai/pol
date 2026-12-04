@@ -56,6 +56,41 @@ test("an English source is the English people read: en.json may not say it other
   ]);
 });
 
+test("a message the code makes for the person in Chinese is reported, wherever the error or the refusal carries it", () => {
+  const page = [
+    `export const A = () => { throw new Error("看不懂这个请求"); };`,
+    `export const B = () => new NearError("big", "65 MB is more than 64 MB", "一次最多递 64 MB。");`,
+    "export const C = (k) => { throw new Error(`语法错：不认得 ${k}`); };",
+    `export const D = (refused) => refused.push({ id: "x", why: "本机数据包格式损坏。" });`,
+    `export const E = (info) => ({ error: info.text || "转写任务已过期，请点击重试" });`,
+    `export const F = () => ({ prompt: "目标语言：", title: "图片", why: "busy" });`,
+    `export const G = () => { throw new Error("Bad input"); };`,
+  ].join("\n");
+  expect(checkWords(repo({ [PAGE]: page }), [])).toEqual(
+    [1, 2, 3, 4, 5].map((line) =>
+      expect.stringMatching(new RegExp(`^market/board/src/client/page\\.tsx:${line}: han-message: .*Fix: say it in English`)),
+    ),
+  );
+});
+
+test("a message held in a constant of the file is read where the error is made", () => {
+  const page = [
+    `const NO_AI = "本城尚未启用设计助手";`,
+    `const PROMPT = "目标语言：";`,
+    `export const A = () => { throw new Error(NO_AI); };`,
+    `export const B = (wasCut) => new Error(wasCut ? NO_AI : "Try again.");`,
+    `export const C = () => [PROMPT];`,
+  ].join("\n");
+  expect(checkWords(repo({ [PAGE]: page }), [])).toEqual(
+    [3, 4].map((line) => expect.stringMatching(new RegExp(`^market/board/src/client/page\\.tsx:${line}: han-message: `))),
+  );
+});
+
+test("a file not yet moved may still make Chinese messages, and is not stale while it does", () => {
+  const files = { [PAGE]: `export const A = () => { throw new Error("看不懂这个请求"); };` };
+  expect(checkWords(repo(files), [PAGE])).toEqual([]);
+});
+
 test("a context held in a constant is read where the call names it", () => {
   const page = [
     `const CTX = "App name: web page title";`,

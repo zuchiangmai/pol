@@ -296,9 +296,9 @@ export function servicesModel(ctx: Context): ServicesModel {
       try {
         host = new URL(baseUrl).hostname;
       } catch {
-        throw new Error("请输入有效的 http:// 或 https:// 接口地址");
+        throw new Error("Enter a valid http:// or https:// address.");
       }
-      if (!model) throw new Error("请填写模型名称");
+      if (!model) throw new Error("Enter a model name.");
       ctx.env.set(ENV_AI_URL, baseUrl, { secret: false });
       ctx.env.set(ENV_AI_MODEL, model, { secret: false });
       ctx.env.set(ENV_AI_LABEL, label, { secret: false });

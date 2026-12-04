@@ -607,6 +607,15 @@ test("podcast transcript view searches, jumps playhead, renames speakers, separa
   });
   await renderNow();
   expect(box.textContent).toContain("转写等待超时，请点击重试");
+  const saidBefore = snapCell.getSnapshot();
+  snapCell.set({
+    ...saidBefore,
+    drafts: saidBefore.drafts.map((d) =>
+      d.transcriptJob ? { ...d, transcriptJob: { ...d.transcriptJob, error: "Transcription timed out. Choose Retry to continue." } } : d,
+    ),
+  });
+  await renderNow();
+  expect(box.textContent).toContain("转写等待超时，请点击重试");
   const retryBtn = [...box.querySelectorAll("button")].find((b) => b.textContent === "重试转写") as HTMLButtonElement;
   await act(async () => retryBtn.click());
   expect(resumed).toEqual(["ep-42"]);

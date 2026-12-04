@@ -42,6 +42,59 @@ function exportedStrings(path: string): Map<string, string> {
   return out;
 }
 
+const MESSAGE_KEYS = new Set(["why", "reason", "refused", "message", "error"]);
+
+const calleeName = (node: AstNode | undefined): string =>
+  node?.type === "Identifier" ? String(node.name) : node?.type === "MemberExpression" ? calleeName(node.property as AstNode) : "";
+
+const fileStrings = (ast: AstNode): Map<string, string> => {
+  const out = new Map<string, string>();
+  for (const node of (ast.body as AstNode[] | undefined) ?? []) {
+    const decl = node.type === "ExportNamedDeclaration" ? (node.declaration as AstNode | undefined) : node;
+    if (decl?.type !== "VariableDeclaration") continue;
+    for (const d of (decl.declarations as AstNode[] | undefined) ?? []) {
+      const name = named(d.id);
+      const value = staticStringValue(d.init);
+      if (name !== undefined && value !== undefined) out.set(name, value);
+    }
+  }
+  return out;
+};
+
+const saysChinese = (node: AstNode, consts: ReadonlyMap<string, string>): boolean => {
+  let hit = false;
+  walkAst(node, (n) => {
+    if (n.type === "Literal" && typeof n.value === "string" && CJK.test(n.value)) hit = true;
+    if (n.type === "TemplateElement" && CJK.test(String((n.value as { raw?: unknown }).raw))) hit = true;
+    if (n.type === "Identifier" && CJK.test(consts.get(String(n.name)) ?? "")) hit = true;
+  });
+  return hit;
+};
+
+const isValue = (node: AstNode): boolean =>
+  ["Literal", "TemplateLiteral", "ConditionalExpression", "LogicalExpression", "BinaryExpression", "Identifier"].includes(node.type);
+
+function messagesIn(ast: AstNode): AstNode[] {
+  const out: AstNode[] = [];
+  const consts = fileStrings(ast);
+  const saysIt = (node: AstNode): boolean => saysChinese(node, consts);
+  walkAst(ast, (node) => {
+    if ((node.type === "NewExpression" || node.type === "CallExpression") && /Error$|^refusal$/.test(calleeName(node.callee as AstNode))) {
+      if (((node.arguments as AstNode[] | undefined) ?? []).some(saysIt)) out.push(node);
+    } else if (node.type === "ThrowStatement" && isValue(node.argument as AstNode) && saysIt(node.argument as AstNode)) {
+      out.push(node);
+    } else if (
+      node.type === "Property" &&
+      MESSAGE_KEYS.has(propKey(node) ?? "") &&
+      isValue(node.value as AstNode) &&
+      saysIt(node.value as AstNode)
+    ) {
+      out.push(node);
+    }
+  });
+  return out;
+}
+
 const resolveRelative = (file: string, spec: string): string | undefined =>
   [spec, `${spec}.ts`, `${spec}.tsx`, `${spec}/index.ts`].map((s) => join(dirname(file), s)).find(isFile);
 
@@ -117,6 +170,11 @@ export function checkWords(root: string, exempt: readonly string[]): string[] {
       if (hans[said.domain]?.[id] !== undefined || (said.allowOs && hans.os?.[id] !== undefined)) continue;
       problems.push(
         `${at(said.call)}: no-zh-Hans: ${JSON.stringify(src)} has no Simplified Chinese in domain ${JSON.stringify(said.domain)}${said.allowOs ? ' (or "os")' : ""} — Fix: add "${id}": "<Chinese>" under ${JSON.stringify(said.domain)} in ${HANS}`,
+      );
+    }
+    for (const node of messagesIn(ast)) {
+      chinese(
+        `${at(node)}: han-message: ${JSON.stringify(text.slice(node.start, Math.min(node.end, node.start + 80)))} makes a message for the person in Chinese — Fix: say it in English (refusal(s, values) from @pol/contract/refusal when it has values), then move each pack's entry for it from the Chinese id to the English one`,
       );
     }
     walkAst(ast, (node) => {

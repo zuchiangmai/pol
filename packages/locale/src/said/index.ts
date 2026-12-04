@@ -1,6 +1,5 @@
 import type { Words } from "@pol/contract/refusal";
 import { domain, format, lang, SOURCE, sourceLang } from "../locale/i18n.ts";
-import { said as serverSaid } from "./server.ts";
 
 const tS = domain("pol-said");
 const tOs = domain("os");
@@ -51,8 +50,6 @@ export function sentence(app: string, s: string, values?: Words["values"]): stri
     const said = t(s, values);
     if (said !== plain) return said;
   }
-  const server = serverSaid(plain);
-  if (server !== plain) return server;
   return tS(s, values);
 }
 

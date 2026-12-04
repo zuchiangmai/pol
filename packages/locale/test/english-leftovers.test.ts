@@ -160,22 +160,26 @@ test("Kernel Service.about titles/summaries, object-layer errors, and Echo fallb
   }
 
   const errorSentences = [
-    sentence("pol-vault", "本机数据包格式损坏。"),
-    sentence("pol-vault", "CAR 归档校验失败：记录头格式不合法。"),
-    sentence("pol-vault", "不支持第 9 版数据舱归档清单。"),
-    sentence("pol-vault", "无法用当前身份密钥解开本机空间「post/draft」（可能由其他身份钥匙封装）。"),
-    sentence("pol-vault", "当前设备未启用本机空间「health/body」。"),
-    sentence("pol-vault", "这台设备上还没有打开身份。"),
-    sentence("log", "这个文件是第 9 版的格式，这里只认第 1 版。"),
+    sentence("pol-vault", "Local data bundle is corrupted."),
+    sentence("pol-vault", "CAR archive verification failed: {why}", { why: "Invalid record header format." }),
+    sentence("pol-vault", "Vault archive manifest version {v} is not supported.", { v: 9 }),
+    sentence(
+      "pol-vault",
+      "Cannot decrypt local space “{space}” with the current identity key (it may have been sealed by another identity).",
+      { space: "post/draft" },
+    ),
+    sentence("pol-vault", "Local space “{space}” is not enabled on this device.", { space: "health/body" }),
+    sentence("pol-vault", "No identity is unlocked on this device."),
+    sentence("log", "This file uses format version {v}; only version {supported} is supported.", { v: 9, supported: 1 }),
     sentence("log", "Recorded digest does not match the content."),
     sentence("log", "Signature verification failed."),
-    sentence("local", "这个网络上打开同网的设备太多了，请稍后再试。"),
-    sentence("local", "一次最多递 64 MB。"),
-    sentence("os", "文件太大：最多 25 MB。"),
+    sentence("local", "Too many devices on this network are using Nearby right now. Try again shortly."),
+    sentence("local", "Transfers are limited to 64 MB at a time."),
+    sentence("os", "File is too large (up to {mb} MB).", { mb: 25 }),
     sentence("os", "An app can only write records to its current city."),
-    sentence("archive", "设计助手这回没排好，再来一次"),
-    sentence("archive", "看不懂这个请求"),
-    sentence("os", "需要本城提供「文件」服务。"),
+    sentence("archive", "Couldn’t create the layout. Try again."),
+    sentence("archive", "Couldn’t read the request."),
+    sentence("os", "Requires the “{service}” service from this city.", { service: "Files" }),
   ];
   for (const s of errorSentences) {
     expect(HAN.test(s)).toBe(false);

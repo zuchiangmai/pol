@@ -31,7 +31,7 @@ const WHY: Readonly<Record<Invalid | "body" | "gone", string>> = {
   gone: "Signer identity could not be resolved.",
 };
 const UNREACHABLE = "Cannot read the signer’s key right now. Connect to the internet and try again.";
-const NO_TRANSPORT = "暂不支持当面传递，请使用导出和导入。";
+const NO_TRANSPORT = "Transfer in person isn’t supported yet. Use export and import instead.";
 const READ_MS = 250;
 
 interface Held {

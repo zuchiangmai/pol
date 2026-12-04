@@ -10,12 +10,13 @@ export interface Words {
 /** What the person reads for something the app does not do yet (pol's own sentence, domain pol-said). */
 export const NOT_YET = "This action isn’t supported yet.";
 
-const fill = (s: string, values: WordValues): string =>
+/** `s` with its placeholders filled from `values`; a placeholder with no value stays as written. */
+export const fillWords = (s: string, values: WordValues = {}): string =>
   s.replace(/\{(\w+)\}/g, (m, k: string) => (Object.hasOwn(values, k) ? String(values[k]) : m));
 
 /** An error whose message is `s` with its placeholders filled; `words` keeps `s` and `values` for the view. */
 export function refusal(s: string, values: WordValues = {}): Error & { readonly words: Words } {
-  return Object.assign(new Error(fill(s, values)), { words: { s, values } });
+  return Object.assign(new Error(fillWords(s, values)), { words: { s, values } });
 }
 
 /** What the person reads when an app was handed something in a shape it does not take (pol-said). */
