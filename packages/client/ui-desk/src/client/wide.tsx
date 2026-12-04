@@ -1,8 +1,7 @@
 import { Icon } from "@pol/ui-kit/figures";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef } from "react";
-import type { Shelf } from "../tiles.ts";
 import { AddTile, AppTile, CardPlace, DeskFrame, type DeskProps, type HomeProps, Library, type Say, usePager, useShown } from "./page.tsx";
-import { DOCK_APPS, shelvesOf } from "./wide-shelves.ts";
+import { DOCK_APPS, type Shelf, shelvesOf } from "./wide-shelves.ts";
 import "./wide.css";
 
 /** The desktop's home on a computer: pages of cards shelf by shelf, the library last, and the apps in a Dock. */
@@ -66,8 +65,8 @@ function Shelves({
             <h2>{SHELF_TITLES[on.shelf](t)}</h2>
             <div className="shelf-grid">
               {on.cards.map((card) => (
-                <CardPlace key={card.app.id} app={card.app} size={card.wide} useLooks={useLooks} openApp={openApp}>
-                  {renderSlot("desk.card", { size: card.wide }, { entryKey: card.app.name })}
+                <CardPlace key={card.app.id} app={card.app} size={card.size} useLooks={useLooks} openApp={openApp}>
+                  {renderSlot("desk.card", { size: card.size }, { entryKey: card.app.name })}
                 </CardPlace>
               ))}
             </div>

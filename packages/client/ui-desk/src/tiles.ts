@@ -94,19 +94,10 @@ const SPANS: Readonly<Record<PlaceSize, readonly [columns: number, rows: number]
 /** How many cells of the grid a place of this size covers. */
 export const cellsOf = (size: PlaceSize): number => SPANS[size][0] * SPANS[size][1];
 
-/** One of the pages a computer's home puts cards on: what is on, what people shared, what the city has. */
-export type Shelf = "events" | "share" | "city";
-
-interface CardRule {
-  readonly size: CardSize;
-  readonly wide: CardSize;
-  readonly shelf: Shelf;
-}
-
-const DEFAULT_CARDS: ReadonlyMap<string, CardRule> = new Map([
-  ["plaza", { size: "medium", wide: "large", shelf: "share" }],
-  ["events", { size: "small", wide: "large", shelf: "events" }],
-  ["bulletin", { size: "small", wide: "medium", shelf: "city" }],
+const DEFAULT_CARDS: ReadonlyMap<string, CardSize> = new Map([
+  ["plaza", "medium"],
+  ["events", "small"],
+  ["bulletin", "small"],
 ]);
 
 interface Carded {
@@ -114,9 +105,10 @@ interface Carded {
   readonly publisher: string;
 }
 
-/** A card that stands on the home: whose it is (`app`), how large among a phone's icons (`size`) and on a computer's page of cards (`wide`), and on which of those pages (`shelf`). */
-export interface CardPlan<T> extends CardRule {
+/** A card that stands on the home: whose it is, and how large among a phone's icons. */
+export interface CardPlan<T> {
   readonly app: T;
+  readonly size: CardSize;
 }
 
 /**
@@ -125,9 +117,9 @@ export interface CardPlan<T> extends CardRule {
  * more place.
  */
 export function cardsOf<T extends Carded>(apps: readonly T[]): readonly CardPlan<T>[] {
-  return [...DEFAULT_CARDS].flatMap(([name, rule]) => {
+  return [...DEFAULT_CARDS].flatMap(([name, size]) => {
     const app = apps.find((one) => one.publisher === "pol" && one.name === name);
-    return app ? [{ app, ...rule }] : [];
+    return app ? [{ app, size }] : [];
   });
 }
 
