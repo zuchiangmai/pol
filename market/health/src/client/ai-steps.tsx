@@ -126,7 +126,11 @@ function CheckRow({ s }: { s: StepRow }) {
   return (
     <li data-s={s.status}>
       <Icon status={s.status} />
-      <span>
+      <span
+        title={[stageLabel(s), n ? t("{pass}/{all} 个节点", n) : "", s.detail && s.id !== "cached" && !n ? s.detail : ""]
+          .filter(Boolean)
+          .join(" ")}
+      >
         {stageLabel(s)}
         {n ? <small>{t("{pass}/{all} 个节点", n)}</small> : null}
         {s.detail && s.id !== "cached" && !n ? <code>{s.detail}</code> : null}
@@ -137,29 +141,32 @@ function CheckRow({ s }: { s: StepRow }) {
 
 const STUCK_PX = 4;
 
-function StepLog({ steps }: { steps: readonly StepRow[] }) {
+function StepLog({ steps, stopped }: { steps: readonly StepRow[]; stopped: boolean }) {
   const box = useRef<HTMLOListElement>(null);
   const stuck = useRef(true);
   useLayoutEffect(() => {
     const el = box.current;
     if (el && stuck.current) el.scrollTop = el.scrollHeight;
   });
+  const sorted = GROUPS.flatMap((g) => steps.filter((s) => groupOf(s.id) === g));
   return (
     <ol
       ref={box}
       className="h-seal-list h-seal-log"
+      data-stopped={stopped ? "" : undefined}
+      aria-label={t("验证日志")}
       onScroll={(e) => {
         const el = e.currentTarget;
         stuck.current = el.scrollHeight - el.scrollTop - el.clientHeight < STUCK_PX;
       }}
     >
-      {steps.map((s, i) => {
+      {sorted.map((s, i) => {
         const g = groupOf(s.id);
-        const prev = steps[i - 1];
+        const prev = sorted[i - 1];
         return (
           <Fragment key={s.id}>
             {!prev || groupOf(prev.id) !== g ? (
-              <li className="h-seal-stage" data-s="info">
+              <li className="h-seal-stage" data-s="info" title={`${groupName(g)} ${groupTech(g)}`}>
                 {groupName(g)} <code>{groupTech(g)}</code>
               </li>
             ) : null}
@@ -239,7 +246,7 @@ export function AiSteps({ steps, started, folded = false }: { steps: readonly St
           );
         })}
       </ol>
-      <StepLog steps={steps} />
+      <StepLog steps={steps} stopped={failed} />
     </section>
   );
 }

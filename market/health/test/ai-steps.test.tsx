@@ -130,3 +130,22 @@ it("a call on a signal that was already stopped is cancelled without reaching th
   await expect(client.complete("k", { messages: [] }, { signal: ctl.signal })).rejects.toMatchObject({ code: "cancelled" });
   expect(posted).toEqual([]);
 });
+
+it("a check reported again in a later call joins its own stage instead of starting a new heading at the bottom", () => {
+  const { box, feed } = draw();
+  feed([...STEPS, { id: "receipt", status: "pass" }, { id: "cached", status: "pass", detail: new Date(0).toISOString() }]);
+  expect([...box.querySelectorAll(".h-seal-stage")].map((li) => li.textContent?.split(" ")[0])).toEqual(["网关", "节点", "加密", "回执"]);
+  const log = [...box.querySelectorAll(".h-seal-log li")];
+  expect(log.at(-1)?.getAttribute("data-s")).toBe("pass");
+  expect(log.findIndex((li) => li.textContent?.startsWith("沿用本设备"))).toBeLessThan(
+    log.findIndex((li) => li.textContent?.startsWith("节点")),
+  );
+});
+
+it("once stopped, every row of the log can be read in full", () => {
+  const { box, feed } = draw();
+  feed([...STEPS.slice(0, 3), { id: "id-2", status: "fail" }]);
+  const log = box.querySelector(".h-seal-log");
+  expect(log?.hasAttribute("data-stopped")).toBe(true);
+  expect(log?.querySelector("li[data-s='pass'] > span")?.getAttribute("title")).toBeTruthy();
+});

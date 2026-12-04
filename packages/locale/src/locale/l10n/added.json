@@ -4978,15 +4978,23 @@
     },
     {
       "s": "还有 {n} 行",
-      "en": "{n} more lines"
+      "en": "{n, plural, one {# more line} other {# more lines}}"
     },
     {
       "s": "来源 {n}",
       "en": "Source {n}"
     },
     {
-      "s": "查看原因",
-      "en": "See why"
+      "s": "暂时读不到原文。",
+      "en": "Can't read the report text right now."
+    },
+    {
+      "s": "没有识别到日期的报告",
+      "en": "Report with no date found"
+    },
+    {
+      "s": "验证日志",
+      "en": "Verification log"
     },
     {
       "s": "key 已验证并保存",
@@ -5429,10 +5437,6 @@
       "en": "List reports"
     },
     {
-      "s": "{name} 第 {a}–{b} 行 · {at}",
-      "en": "{name} lines {a}–{b} · {at}"
-    },
-    {
       "s": "{n} 条",
       "en": "{n} rows"
     },
@@ -5763,10 +5767,6 @@
     {
       "s": "帮你理解你的身体数据",
       "en": "Helps you understand your body's data"
-    },
-    {
-      "s": "验证未通过，回答已丢弃",
-      "en": "Verification failed, the answer was discarded"
     },
     {
       "s": "验证未通过，已停止",

@@ -108,6 +108,10 @@ const submit = async (box: HTMLElement) => {
   await act(async () => (box.querySelector("form.h-compose") as HTMLFormElement).requestSubmit());
   await tick();
 };
+const until = async (ok: () => boolean, rounds = 50): Promise<void> => {
+  for (let i = 0; i < rounds && !ok(); i++) await tick();
+  expect(ok()).toBe(true);
+};
 const button = (box: HTMLElement, text: string) => [...box.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
 
 test("an empty conversation offers what it can do; a suggestion fills the box and sends nothing", async () => {
@@ -427,7 +431,7 @@ test("a dated report whose every result matches an indicator is saved straight i
   };
   const { box, went, deps, draw } = await open(`chat/${SID}`, seed);
   await act(async () => button(box, "保存到我的记录")?.click());
-  await tick(10);
+  await until(() => !!box.querySelector(".h-settled"));
   expect(went).not.toContain("health/review");
   expect(box.querySelector(".h-settled")?.textContent).toContain("已保存 2 项到你的记录");
   expect(box.querySelector(".h-settled button")).toBeNull();
@@ -723,7 +727,59 @@ test("a cite is numbered in the answer and opens a card beside it with the value
   expect(document.body.textContent).not.toContain("第 1–3 行");
 });
 
-test("an answer whose verification failed links to why, on the verification page", async () => {
+test("a failed answer is explained by its own alert with 重试, with no verification line or link under it", async () => {
+  const failed = (code: string) => [
+    { type: "error", code, detail: `${code} detail` },
+    { type: "verify", status: "failed", receipts: [] },
+    { type: "end", reason: "failed" },
+  ];
+  for (const code of ["network", "gateway"]) {
+    const seed = async (deps: Deps) => {
+      await deps.db.rpc.chatAdd({ session_uid: SID, uid: uid(1), role: "user", blocks: JSON.stringify([{ type: "text", text: "q" }]) });
+      await deps.db.rpc.chatAdd({ session_uid: SID, uid: uid(2), role: "assistant", blocks: JSON.stringify(failed(code)) });
+    };
+    const { box } = await open(`chat/${SID}`, seed);
+    expect(box.querySelector(".h-oops p")?.textContent).toBe(
+      code === "network" ? "连不上 AI 服务，请检查网络" : "Phala 网关的硬件或程序未通过验证",
+    );
+    expect(button(box, "重试")).toBeDefined();
+    expect(box.querySelector(".h-seal-done")).toBeNull();
+    expect(box.textContent).not.toContain("查看原因");
+  }
+});
+
+test("a saved note is not shown again after going to the history list, a new chat or another chat and back", async () => {
+  for (const via of ["chat/list", "chat/new", `chat/${uid(9)}`]) {
+    const seed = async (deps: Deps) => {
+      await deps.db.rpc.chatAdd({
+        session_uid: SID,
+        uid: uid(1),
+        role: "user",
+        blocks: JSON.stringify([{ type: "text", text: "上传了「a.pdf」" }]),
+      });
+      await deps.db.rpc.chatAdd({ session_uid: SID, uid: uid(2), role: "assistant", blocks: JSON.stringify(reportMsg("a.pdf")) });
+      await deps.db.rpc.chatAdd({
+        session_uid: uid(9),
+        uid: uid(3),
+        role: "user",
+        blocks: JSON.stringify([{ type: "text", text: "另一个" }]),
+      });
+    };
+    const { box, draw } = await open(`chat/${SID}`, seed);
+    await act(async () => button(box, "不保存")?.click());
+    await tick();
+    expect(box.querySelector(".h-settled")?.textContent).toBe("没有保存这份报告。");
+    await draw(via);
+    await tick();
+    await draw(`chat/${SID}`);
+    await tick();
+    expect(box.querySelector(".h-settled"), via).toBeNull();
+    expect(box.querySelector(".h-decide"), via).toBeNull();
+  }
+});
+
+test("a cite card names the indicator and unit as the dashboard does, on the record's own day, and a report without a date says so", async () => {
+  const at = Date.UTC(2026, 2, 22, 20);
   const seed = async (deps: Deps) => {
     await deps.db.rpc.chatAdd({ session_uid: SID, uid: uid(1), role: "user", blocks: JSON.stringify([{ type: "text", text: "q" }]) });
     await deps.db.rpc.chatAdd({
@@ -731,12 +787,74 @@ test("an answer whose verification failed links to why, on the verification page
       uid: uid(2),
       role: "assistant",
       blocks: JSON.stringify([
-        { type: "verify", status: "fail", receipts: [] },
+        { type: "text", text: "收缩压 [r1]，报告 [r2]。" },
+        {
+          type: "cites",
+          map: {
+            r1: {
+              kind: "obs",
+              import: "i1",
+              code: "loinc:8480-6",
+              name: "Systolic blood pressure",
+              at,
+              tz_min: 480,
+              value: "120",
+              unit: "mm[Hg]",
+              source: "手动",
+            },
+            r2: { kind: "report", import: "i2", name: "OCR", at: 0, lines: [1, 2] },
+          },
+        },
         { type: "end", reason: "done" },
       ]),
     });
   };
-  const { box, went } = await open(`chat/${SID}`, seed);
-  await act(async () => button(box, "查看原因")?.click());
-  expect(went.at(-1)).toBe("health/ai/trust");
+  const { box } = await open(`chat/${SID}`, seed);
+  const marks = [...box.querySelectorAll<HTMLButtonElement>(".h-cite")];
+  await act(async () => marks[0]?.click());
+  await tick();
+  expect(document.querySelector(".h-cite-name")?.textContent).toBe("收缩压");
+  expect(document.querySelector(".h-cite-value")?.textContent).toBe("120 mmHg");
+  expect(document.querySelector(".h-cite-meta")?.textContent).toContain("23");
+  await act(async () => marks[1]?.click());
+  await until(() => [...document.querySelectorAll(".h-cite-name")].some((e) => e.textContent === "没有识别到日期的报告"));
+  expect(document.body.textContent).not.toContain("1970");
+});
+
+test("when the report text can't be read for now it says so and reads again on 重试, instead of saying the report is gone", async () => {
+  const seed = async (deps: Deps) => {
+    await deps.db.rpc.chatAdd({ session_uid: SID, uid: uid(1), role: "user", blocks: JSON.stringify([{ type: "text", text: "q" }]) });
+    await deps.db.rpc.chatAdd({
+      session_uid: SID,
+      uid: uid(2),
+      role: "assistant",
+      blocks: JSON.stringify([
+        { type: "text", text: "见报告 [r9]。" },
+        { type: "cites", map: { r9: { kind: "report", import: "i2", name: "OCR", at: Date.UTC(2026, 2, 23, 4), lines: [1, 1] } } },
+        { type: "end", reason: "done" },
+      ]),
+    });
+  };
+  const { box, deps } = await open(`chat/${SID}`, seed);
+  const rpc = deps.db.rpc;
+  let fail = true;
+  Object.defineProperty(deps.db, "rpc", {
+    value: new Proxy(rpc, {
+      get: (o, k, r) =>
+        k === "aiReadReport"
+          ? async (a: { import: string }) => {
+              if (fail) throw new Error("busy");
+              return { import: a.import, name: "OCR", at: 0, total: 1, from: 1, lines: ["结论：正常"] };
+            }
+          : Reflect.get(o, k, r),
+    }),
+  });
+  await act(async () => box.querySelector<HTMLButtonElement>(".h-cite")?.click());
+  await tick();
+  expect(document.querySelector(".h-cite-pop")?.textContent).toContain("暂时读不到原文。");
+  expect(document.querySelector(".h-cite-pop")?.textContent).not.toContain("已不在你的记录里");
+  fail = false;
+  await act(async () => document.querySelector<HTMLButtonElement>(".h-cite-retry")?.click());
+  await tick();
+  expect(document.querySelector(".h-cite-quote")?.textContent).toBe("结论：正常");
 });
