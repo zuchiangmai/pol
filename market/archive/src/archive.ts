@@ -37,6 +37,7 @@ import {
   idOf,
   linkTitle,
   markable,
+  mayAuto,
   mayTalk,
   type Records,
   type TapeMemo,
@@ -44,21 +45,24 @@ import {
   type World,
   zoneName,
 } from "./fold.ts";
-import type {
-  ArcBlock,
-  ArcCard,
-  ArcChan,
-  ArcDest,
-  Archive,
-  ArchiveModel,
-  ArchivePref,
-  ArcMarkTo,
-  ArcNewItem,
-  ArcSharer,
-  Block,
-  Chan,
+import {
+  type ArcBlock,
+  type ArcCard,
+  type ArcChan,
+  type ArcDest,
+  type Archive,
+  type ArchiveModel,
+  type ArchivePref,
+  type ArcMarkTo,
+  type ArcNewItem,
+  type ArcSharer,
+  AUTO_EVENTS,
+  AUTO_TAG_LENGTH,
+  AUTO_TAGS,
+  type Block,
+  type Chan,
 } from "./model.ts";
-import { Channels, Comments, Connects, Decks, type Edit, Edits, Flips, Prefs, Sharers, Translations } from "./records.ts";
+import { AutoCollects, Channels, Comments, Connects, Decks, type Edit, Edits, Flips, Prefs, Sharers, Translations } from "./records.ts";
 import { type ArchiveServices, servicesOf } from "./services.ts";
 import { type ArchiveSlice, archiveUnit } from "./units.ts";
 
@@ -187,10 +191,11 @@ function archiveFrom(w: World, me: string, here: Archive["here"], services: { re
     return resident || (c.ev ? (c.ev.hosts ?? [c.ev.host]).includes(me) : false) || !!c.ev?.going.has(me) || !!c.ev?.here.has(me);
   };
   const chans = new Map<string, Chan>();
-  for (const c of w.chans.values()) chans.set(c.id, { ...c, may: { add: canAdd(w, c, me), file: fileOk(c) } });
+  for (const c of w.chans.values())
+    chans.set(c.id, { ...c, may: { add: canAdd(w, c, me), file: fileOk(c), ...(mayAuto(w, c, me) ? { auto: true } : {}) } });
   const blocks = new Map<string, Block>();
   for (const b of w.blocks.values()) {
-    const inCity = homes(w, b).length > 0 || b.in.some((k) => w.chans.get(k.chan)?.city !== "");
+    const inCity = homes(w, b).length > 0 || b.in.some((k) => !k.auto && w.chans.get(k.chan)?.city !== "");
     const may = {
       see: visible(w, b, me),
       talk: mayTalk(w, b, me),
@@ -379,6 +384,7 @@ export function archiveOf(
       flips: data.flips,
       trs: data.trs,
       connects: data.connects,
+      autos: data.autos,
       edits: data.edits,
       sharers: data.sharers,
       marks: data.marks,
@@ -740,10 +746,26 @@ export function archiveOf(
       } else {
         const was = world.conns.get(`${chanId}|${targetId}`);
         if (!was) return;
-        const mayTake = was.by === me() || c.by === me() || (c.kind === "set" && canAdd(world, c, me()));
+        const mayTake = (!was.auto && was.by === me()) || c.by === me() || (c.kind === "set" && canAdd(world, c, me()));
         if (!mayTake) throw new Error(NO.mark);
         await place(c, target.ref, true);
       }
+      await load();
+    },
+
+    async autoCollect(chanId, events, tags) {
+      const c = chanOf(chanId);
+      if (!mayAuto(world, c, me())) throw new Error(NO.mark);
+      const refs = [...new Set(events.map((id) => world.chans.get(id)).flatMap((x) => (x?.kind === "event" ? [x.ref] : [])))].slice(
+        0,
+        AUTO_EVENTS,
+      );
+      const named = new Map<string, string>();
+      for (const raw of tags) {
+        const tag = raw.trim().replace(/^#+/, "").trim().slice(0, AUTO_TAG_LENGTH);
+        if (tag !== "" && !named.has(tag.toLowerCase())) named.set(tag.toLowerCase(), tag);
+      }
+      await AutoCollects.put(ctx.store, { key: c.ref, to: to(), body: { events: refs, tags: [...named.values()].slice(0, AUTO_TAGS) } });
       await load();
     },
 

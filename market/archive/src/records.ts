@@ -1,4 +1,5 @@
 import { blobSchema, type Infer, local, record, s } from "@pol/app-kit";
+import { AUTO_EVENTS, AUTO_TAG_LENGTH, AUTO_TAGS } from "./model.ts";
 
 export const Channels = record(
   "arc/channel",
@@ -11,6 +12,14 @@ export const Channels = record(
 );
 
 export const Connects = record("arc/connect", s.object({ chan: s.string(600), to: s.string(600), off: s.optional(s.boolean()) }));
+
+const AutoBody = s.object({
+  events: s.array(s.string(600), AUTO_EVENTS),
+  tags: s.array(s.string(AUTO_TAG_LENGTH), AUTO_TAGS),
+});
+export type AutoRecord = Infer<typeof AutoBody>;
+/** What a topic collects by itself, keyed by the topic's ref: the events (by ref), and the city's event tags; both empty for none. */
+export const AutoCollects = record("arc/auto", AutoBody);
 
 const Pic = s.object({ cid: s.string(200), type: s.string(80), size: s.int(), w: s.int(), h: s.int(), blob: s.optional(blobSchema) });
 

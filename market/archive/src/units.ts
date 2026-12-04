@@ -48,6 +48,8 @@ import {
 } from "@pol/app-kit";
 import type { ArcMarkTo } from "./model.ts";
 import {
+  AutoCollects,
+  type AutoRecord,
   Channels,
   Comments,
   Connects,
@@ -75,6 +77,7 @@ export interface ArchiveSlice {
   readonly flips: readonly Item<FlipRecord>[];
   readonly trs: readonly Item<TrRecord>[];
   readonly connects: readonly Item<{ readonly chan: string; readonly to: string; readonly off?: boolean | undefined }>[];
+  readonly autos: readonly Item<AutoRecord>[];
   readonly edits: readonly Item<Edit>[];
   readonly sharers: readonly Item<{
     readonly sharer: { readonly by?: string | undefined; readonly who?: string | undefined; readonly url?: string | undefined };
@@ -95,6 +98,7 @@ type ArchiveEntry =
   | { readonly tag: "item"; readonly item: Item<Material> }
   | { readonly tag: "file"; readonly item: Item<FileMaterial> }
   | { readonly tag: "connect"; readonly item: ArchiveSlice["connects"][number] }
+  | { readonly tag: "auto"; readonly item: Item<AutoRecord> }
   | { readonly tag: "edit"; readonly item: Item<Edit> }
   | { readonly tag: "sharer"; readonly item: ArchiveSlice["sharers"][number] }
   | { readonly tag: "mark"; readonly item: Item<{ readonly to: ArcMarkTo }> }
@@ -166,6 +170,10 @@ function decodeArchiveRecord(record: HeldRecord, city: string): ArchiveEntry | u
     case Connects.type: {
       const item = Connects.parse(record);
       return item ? { tag: "connect", item } : undefined;
+    }
+    case AutoCollects.type: {
+      const item = AutoCollects.parse(record);
+      return item ? { tag: "auto", item } : undefined;
     }
     case Edits.type: {
       const item = Edits.parse(record);
@@ -278,7 +286,7 @@ export function archiveUnit(city: string): Unit<Paths<ArchiveEntry>, ArchiveSlic
       { to: city, by: city, type: "tape/*" },
     ],
     settleMs: 32,
-    version: 3,
+    version: 4,
     init: () => EMPTY_PATHS,
     apply(state, record, draft) {
       if (record.header.to !== city || !isRelevant(record.header.type)) return state;
@@ -297,6 +305,7 @@ export function archiveUnit(city: string): Unit<Paths<ArchiveEntry>, ArchiveSlic
       const flips: Item<FlipRecord>[] = [];
       const trs: Item<TrRecord>[] = [];
       const connects: ArchiveSlice["connects"][number][] = [];
+      const autos: Item<AutoRecord>[] = [];
       const edits: Item<Edit>[] = [];
       const sharers: ArchiveSlice["sharers"][number][] = [];
       const marks: Item<{ readonly to: ArcMarkTo }>[] = [];
@@ -342,6 +351,9 @@ export function archiveUnit(city: string): Unit<Paths<ArchiveEntry>, ArchiveSlic
             break;
           case "connect":
             connects.push(value.item);
+            break;
+          case "auto":
+            autos.push(value.item);
             break;
           case "edit":
             edits.push(value.item);
@@ -432,6 +444,7 @@ export function archiveUnit(city: string): Unit<Paths<ArchiveEntry>, ArchiveSlic
         flips,
         trs,
         connects,
+        autos,
         edits,
         sharers,
         marks,

@@ -8,6 +8,7 @@ export const types = declareTypes([
   { type: "arc/comment", word: "Archive", reach: "public", growth: "event" },
   { type: "arc/channel", word: "Archive", reach: "public", growth: "state" },
   { type: "arc/connect", word: "Archive", reach: "public", growth: "state" },
+  { type: "arc/auto", word: "Archive", reach: "public", growth: "state", key: "the topic's ref" },
   { type: "arc/edit", word: "Archive", reach: "public", growth: "state", key: "the item's ref" },
   { type: "arc/sharer", word: "Archive", reach: "public", growth: "state", key: "the item's ref" },
   { type: "arc/deck", word: "Archive", reach: "public", growth: "state" },

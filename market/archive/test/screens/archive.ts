@@ -17,9 +17,11 @@ export function archiveOf({ me = data.ME, empty = false }: Shape): Archive {
       may: data.MAY[b.id] ?? { see: false, talk: false, share: false, open: false, hide: false, drop: false, mine: false },
     }),
   );
-  const chans = data.CHANS.map(
-    (c): Chan => ({ ...(empty ? { ...c, list: [] } : c), may: data.MAY_CHAN[c.id] ?? { add: false, file: false } }),
-  );
+  const mayOf = (c: (typeof data.CHANS)[number]): Chan["may"] => {
+    const { auto, ...may } = data.MAY_CHAN[c.id] ?? { add: false, file: false };
+    return auto && c.by === me ? { ...may, auto } : may;
+  };
+  const chans = data.CHANS.map((c): Chan => ({ ...(empty ? { ...c, list: [] } : c), may: mayOf(c) }));
   const dests = chans
     .filter((c) => c.may.add)
     .map(

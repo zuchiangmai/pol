@@ -10,6 +10,7 @@ import { cityFor, designOf } from "./ai.ts";
 import { BlockPage, type MinutesOk, named, sharerName } from "./block.tsx";
 import type { ArchiveFace, ArchiveProps, Dropped, Names, T } from "./face.ts";
 import { BlockLayer } from "./layer.tsx";
+import { autoFact, autoLine } from "./lib/auto.ts";
 import { withCityName } from "./lib/city-name.ts";
 import { hourOf, mdLabel, wall, weekday, zoneOk } from "./lib/ev.ts";
 import { addFiles, addPaste, type IntakeItem } from "./lib/intake.ts";
@@ -566,6 +567,7 @@ function Channel({
         [t("Created by"), owner],
         [t("Items"), t("{n, plural, one {# item} other {# items}}", { n: cells.length })],
       ];
+  if (c.auto) facts.push([t("Auto-collects"), <Meta key="auto" items={autoFact(c.auto, t)} />]);
   if (hidden) facts.push([t("Hidden"), fmt.number(hidden)]);
   const about = e ? (
     c.about ? (
@@ -614,6 +616,11 @@ function Channel({
                 {c.status === "open" ? t("Only Let Me Add") : t("Let Anyone Add")}
               </button>
             ) : null}
+            {c.may.auto && !closed ? (
+              <button type="button" className="btn" onClick={() => ask({ kind: "auto", chan: c.id })}>
+                {t("Auto-Collect…", { $ctx: "Button: choose the events and tags a collection collects from by itself" })}
+              </button>
+            ) : null}
             {c.kind !== "set" && setsOf(w).length ? (
               // biome-ignore lint/a11y/useButtonType: V0.2's markup, kept (see above)
               <button className="btn" onClick={() => ask({ kind: "connect", target: c.id })}>
@@ -628,6 +635,11 @@ function Channel({
         </div>
         <div className="ar-wh-meta">
           <div className="ar-wh-line">{meta}</div>
+          {c.auto ? (
+            <div className="ar-wh-line ar-wh-auto">
+              <Meta items={autoLine(c.auto, t)} />
+            </div>
+          ) : null}
           {inSets.length ? (
             <div className="ar-wh-line">
               {t("Included in")}{" "}

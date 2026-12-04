@@ -342,6 +342,7 @@ export function apply(ctx: Context): void {
       connect: model.connect,
       edit: model.edit,
       setStatus: model.setStatus,
+      autoCollect: model.autoCollect,
       comment: model.comment,
       mark: model.mark,
       design: model.design,

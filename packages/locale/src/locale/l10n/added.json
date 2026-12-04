@@ -597,7 +597,30 @@
       "s": "Too long to generate."
     },
     {
-      "s": "AI isn’t turned on in this city."
+      "s": "AI isn’t turned on in this city.",
+      "s": "Translate",
+      "s": "Auto-Collect…",
+      "ctx": "Button: choose the events and tags a collection collects from by itself"
+    },
+    {
+      "s": "Auto-Collect",
+      "ctx": "Sheet title: choose the events and tags a collection collects from by itself"
+    },
+    {
+      "s": "Tags",
+      "ctx": "Auto-collect sheet: the tags of the city's events"
+    },
+    {
+      "s": "No events"
+    },
+    {
+      "s": "No event has a tag yet"
+    },
+    {
+      "s": "Auto-collects from {n, plural, one {# event} other {# events}}"
+    },
+    {
+      "s": "Auto-collects"
     }
   ],
   "card": [

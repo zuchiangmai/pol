@@ -6,6 +6,7 @@ import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, us
 import type { ArcEvent, Archive, Block } from "../model.ts";
 import { AddTo } from "./add-to.tsx";
 import { designOf } from "./ai.ts";
+import { AutoSheet } from "./auto.tsx";
 import type { ArchiveFace, ArchiveProps, Names, Shown, T } from "./face.ts";
 import { zoneOk } from "./lib/ev.ts";
 import { linkParts } from "./lib/link.ts";
@@ -19,12 +20,23 @@ export type SheetAsk =
   | { readonly kind: "connect"; readonly target: string }
   | { readonly kind: "drop"; readonly id: string; readonly after?: () => void }
   | { readonly kind: "minutes"; readonly chan: string; readonly ids: readonly string[] }
-  | { readonly kind: "poster"; readonly chan: string; readonly ids: readonly string[] };
+  | { readonly kind: "poster"; readonly chan: string; readonly ids: readonly string[] }
+  | { readonly kind: "auto"; readonly chan: string };
 export type Ask = (sheet: SheetAsk) => void;
 
 type Face = Pick<
   ArchiveFace,
-  "newChannel" | "connect" | "mark" | "design" | "addText" | "addCanvas" | "fileUrl" | "savePng" | "loadTapes" | "loadReports"
+  | "newChannel"
+  | "connect"
+  | "autoCollect"
+  | "mark"
+  | "design"
+  | "addText"
+  | "addCanvas"
+  | "fileUrl"
+  | "savePng"
+  | "loadTapes"
+  | "loadReports"
 >;
 
 interface Common {
@@ -55,6 +67,8 @@ export function Sheets({ open, ...common }: Common & { readonly open: SheetAsk |
       return <Minutes {...common} chan={open.chan} ids={open.ids} />;
     case "poster":
       return <PosterSheet {...common} chan={open.chan} ids={open.ids} />;
+    case "auto":
+      return <AutoSheet {...common} chan={open.chan} />;
   }
 }
 

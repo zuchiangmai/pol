@@ -47,6 +47,7 @@ test("archiveUnit is order-invariant and ignores unrelated records", () => {
         pack: { file: "bafkreipack", size: 128 },
       }),
       rec(10, "live/hide", `${ALICE}~q1`, {}),
+      rec(11, "arc/auto", `${ALICE}~c1`, { events: [`${ALICE}~e1`], tags: ["longevity"] }),
     ],
     [rec(7, "other/type", "x", { ok: true }), rec(8, "arc/channel", "c2", { title: "Other city" }, "did:zu:other")],
   );
@@ -57,6 +58,7 @@ test("archiveUnit is order-invariant and ignores unrelated records", () => {
   expect(res.takes).toHaveLength(1);
   expect(res.reports).toHaveLength(1);
   expect(res.liveHides).toHaveLength(1);
+  expect(res.autos).toHaveLength(1);
 
   let state = unit.init();
   for (const r of [

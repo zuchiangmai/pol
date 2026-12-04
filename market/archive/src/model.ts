@@ -34,6 +34,11 @@ export interface ArcConn {
   readonly at: number;
   /** The block's author placed it there too. */
   readonly own: boolean;
+  /**
+   * Collected by the topic's own rule (ArcChan `auto`), not placed by anyone: `by` is who set the rule, `at` when the
+   * block was put into the event it came in from. It gives no one any say over the block.
+   */
+  readonly auto?: boolean;
 }
 
 /** A file a block holds: `file` is its content id. */
@@ -145,6 +150,23 @@ export interface ArcChan {
   readonly ev?: ArcEvent;
   readonly byName?: string;
   readonly pending: boolean;
+  /**
+   * What a topic collects by itself, as its creator (a set's coordinators) last set it: the materials of these events
+   * (their channel ids), and of the city's events on its calendar that carry one of these tags. None when it collects nothing.
+   */
+  readonly auto?: ArcAuto;
+}
+
+/** How many events, and how many event tags, one topic may collect from by itself. */
+export const AUTO_EVENTS = 200;
+export const AUTO_TAGS = 20;
+/** As long as an event's tag may be (kinds/events.ts). */
+export const AUTO_TAG_LENGTH = 20;
+
+/** What a topic collects by itself: events by their channel id, and event tags as written. */
+export interface ArcAuto {
+  readonly events: readonly string[];
+  readonly tags: readonly string[];
 }
 
 export interface ArcComment {
@@ -346,8 +368,11 @@ export interface Block extends ArcBlock {
 }
 
 export interface Chan extends ArcChan {
-  /** What the person may do here: add to it, and add documents (PDF, PPTX) to it. */
-  readonly may: { readonly add: boolean; readonly file: boolean };
+  /**
+   * What the person may do here: add to it, add documents (PDF, PPTX) to it, and set what it collects by itself (its
+   * creator; a set's coordinators).
+   */
+  readonly may: { readonly add: boolean; readonly file: boolean; readonly auto?: boolean };
 }
 
 /** The archive as the app last read it from the records on this device. A part that did not change keeps its reference. */
@@ -412,6 +437,8 @@ export interface ArchiveModel {
   ): Promise<{ readonly done: number; readonly total: number }>;
   /** Places a block or a channel into a channel (`on`), or takes it out. */
   connect(chanId: string, targetId: string, on: boolean): Promise<void>;
+  /** Sets what a topic collects by itself: the events (by channel id) and the event tags; none of either turns it off. */
+  autoCollect(chanId: string, events: readonly string[], tags: readonly string[]): Promise<void>;
   /** Changes one field: of a channel ("c": title, about, status) or of a block ("b": title, about, sharer). */
   edit(kind: "b" | "c", id: string, key: string, value: unknown): Promise<void>;
   setStatus(id: string, status: "open" | "closed"): Promise<void>;

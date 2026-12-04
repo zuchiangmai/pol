@@ -11,6 +11,7 @@ import { TZDate } from "react-day-picker";
 import type { Archive, Block, Chan } from "../model.ts";
 import type { ArchiveFace, ArchiveProps, Names, T } from "./face.ts";
 import { KindIcon, Results } from "./home.tsx";
+import { autoLine } from "./lib/auto.ts";
 import { monLabel, openDay, wall, weekday } from "./lib/ev.ts";
 import { canSelect } from "./lib/pick.ts";
 import { chanCodesOf, chanHref } from "./lib/routes.ts";
@@ -116,6 +117,11 @@ function SpaceRow({
         <span className="ar-row-m">
           <Meta items={facts} />
         </span>
+        {c.auto ? (
+          <span className="ar-row-m ar-row-auto">
+            <Meta items={autoLine(c.auto, t)} />
+          </span>
+        ) : null}
       </span>
       {cells.length ? (
         <span className="ar-row-cells" aria-hidden="true">

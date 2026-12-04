@@ -101,6 +101,8 @@
 .ar-kv a:hover { text-decoration: underline; }
 
 .ar-kv .ar-evs { white-space: normal; overflow-wrap: anywhere; }
+.ar-kv .ar-mi + .ar-mi { margin-inline-start: 6px; }
+.ar-kv .ar-dot-sep { margin-inline-end: 6px; }
 
 .ar-sharer { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; cursor: pointer; }
 .ar-sharer svg { width: 16px; height: 16px; flex: none; color: var(--ui-muted); }
@@ -204,6 +206,14 @@ span.ar-sheet-meta { margin: 0; }
 .ar-to-box svg { width: 15px; height: 15px; stroke-width: 2.6; }
 .ar-to-new { display: flex; align-items: center; gap: 10px; margin-top: 16px; }
 .ar-to-new .ar-sheet-in { flex: 1; min-width: 0; }
+.ui-sheet:has(.ar-auto) { width: min(760px, 100%); }
+.ar-auto { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 0 28px; align-items: start; }
+.ar-auto-list { max-height: min(46vh, 420px); overflow: auto; margin-top: 6px; overscroll-behavior: contain; }
+.ar-auto-tags .ar-tag-chips { margin-top: 8px; }
+@media (max-width: 719px) {
+  .ar-auto { grid-template-columns: minmax(0, 1fr); }
+  .ar-auto-list { max-height: 38dvh; }
+}
 
 .ui-sheet:has(.mp) { width: min(960px, 100%); }
 .mp { display: grid; grid-template-columns: minmax(0, 380px) minmax(0, 1fr); gap: 28px; align-items: start; }

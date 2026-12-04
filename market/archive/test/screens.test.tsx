@@ -133,6 +133,11 @@ const SHEETS: Readonly<Record<string, () => Promise<void>>> = {
   "channel-sheet": async () => {
     await page(`u/${data.ME}`, {}, (box) => click(box, ".ar-new-t"));
   },
+  "auto-sheet": async () => {
+    await page(`c/${data.TOPIC}`, {}, (box) =>
+      [...box.querySelectorAll<HTMLElement>(".ar-wh-act button")].find((b) => b.textContent === "自动收录…")?.click(),
+    );
+  },
   "connect-sheet": async () => {
     await page(`${ev}/b/${data.LINK}`, {}, (box) => click(box, ".ar-btns .btn"));
   },
