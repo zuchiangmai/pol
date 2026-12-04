@@ -264,6 +264,69 @@ test("回到最新 while the answer streams follows the newest text again, not j
   }
 });
 
+test("when the input box moves (the tab bar hides or shows), the check for being at the newest text is measured again", async () => {
+  const made: { margin: string; gone: boolean }[] = [];
+  const grew: (() => void)[] = [];
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      own: { margin: string; gone: boolean };
+      constructor(_cb: unknown, o: { rootMargin: string }) {
+        this.own = { margin: o.rootMargin, gone: false };
+        made.push(this.own);
+      }
+      observe() {}
+      disconnect() {
+        this.own.gone = true;
+      }
+    },
+  );
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(cb: () => void) {
+        grew.push(cb);
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  try {
+    const seed = async (deps: Deps) => {
+      await deps.db.rpc.chatAdd({
+        session_uid: SID,
+        uid: uid(1),
+        role: "user",
+        blocks: JSON.stringify([{ type: "text", text: "旧问题" }]),
+      });
+      await deps.db.rpc.chatAdd({
+        session_uid: SID,
+        uid: uid(2),
+        role: "assistant",
+        blocks: JSON.stringify([
+          { type: "text", text: "旧回答" },
+          { type: "end", reason: "done" },
+        ]),
+      });
+    };
+    const { box } = await open(`chat/${SID}`, seed);
+    await until(() => !!box.querySelector(".h-msg"));
+    const form = box.querySelector("form.h-compose") as HTMLFormElement;
+    const before = made.filter((m) => !m.gone);
+    expect(before).toHaveLength(1);
+    const top = window.innerHeight - 160;
+    form.getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: top, width: 300, height: 80 });
+    await act(async () => grew.at(-1)?.());
+    const live = made.filter((m) => !m.gone);
+    expect(live).toHaveLength(1);
+    expect(live[0]?.margin).toBe("0px 0px -136px 0px");
+    await act(async () => grew.at(-1)?.());
+    expect(made.filter((m) => !m.gone)).toEqual(live);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 test("while the AI works the seal shows each stage; once words arrive it folds into one line; the answer ends with the verified line", async () => {
   const { box, deps } = await open("chat");
   let step: ((s: Step) => void) | undefined;
