@@ -124,6 +124,12 @@ export interface Report {
    * Social Layer records V0.2 counted (without it every V0.2 skip counts).
    */
   skips: { deleted: number; skipped: number; series: number; signed: number; same: number; failed: number; known: boolean };
+  /**
+   * The events the city took over as its own (zumind 0197): each one V0.2's calendar listed, from no other platform,
+   * whose author had not upgraded when a run first saw it, signed by the city with no host so the city's coordinators
+   * run it; signed now, already there, not kept.
+   */
+  takenOver: { signed: number; same: number; failed: number };
   /** Each person on the roster or with public records; worked out again as people link, join and sign (records/kept). */
   people: {
     id: string;

@@ -187,6 +187,28 @@ test("the city's reading lists the events V0.2's own calendar showed, and sets V
   expect(first.defaults).toEqual(["archive", "curate", "embassy", "events", "live", "plaza"]);
 });
 
+test("the city takes over, as its own and with no host, each event V0.2 listed whose author has not upgraded", async () => {
+  const first = await report();
+  const store = host?.ctx.get("records")?.storage.existing(cityDid());
+  const bodies = (store?.select({ type: "ev/event" }) ?? [])
+    .filter(({ header }) => header.by === cityDid() && header.body !== null)
+    .map(({ header }) => ({ key: header.key, body: decode(store?.getBody(header.body as never) as Uint8Array) as ValueMap }));
+  const readings = bodies.filter((x) => isReadingBody(x.body));
+  const listedHere = readings.filter((x) => (x.body.v02 as ValueMap).listed === true && x.body.src === undefined);
+  const own = bodies.filter((x) => !isReadingBody(x.body) && x.body.v02 !== undefined);
+  expect(listedHere.length).toBeGreaterThan(0);
+  expect(own.map((x) => (x.body.v02 as ValueMap).id).sort()).toEqual(listedHere.map((x) => (x.body.v02 as ValueMap).id).sort());
+  for (const x of own) {
+    const v02 = x.body.v02 as ValueMap;
+    expect(x.key).toBe(`v02-${v02.id as string}`);
+    expect(v02.by).toBeUndefined();
+    expect(x.body.hosts).toBeUndefined();
+  }
+  expect(first.takenOver).toEqual({ signed: own.length, same: 0, failed: 0 });
+  const unlisted = readings.find((x) => (x.body.v02 as ValueMap).listed === false);
+  expect(own.some((x) => (x.body.v02 as ValueMap).id === (unlisted?.body.v02 as ValueMap | undefined)?.id)).toBe(false);
+});
+
 test("people on did:webvh are linked from V0.2's logs and admitted; a device on a rotated key is refused, and says why", async () => {
   await report();
   const stale = await upgrade("webvh-b-before-rotation");

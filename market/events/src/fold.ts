@@ -179,7 +179,7 @@ export function fold(city: CityView, r: Records): Folded {
     const id = ref(event.by, event.key);
     const archived = event.archived === true;
     if (archived && event.listed !== true) continue;
-    const turns = hostsOf(event, hostsBy.get(id) ?? NONE, reviewers, linked);
+    const turns = hostsOf(event, hostsBy.get(id) ?? NONE, reviewers, linked, city.did);
     turnsOf.set(id, turns);
     records.set(id, event);
     const edits = editsBy.get(id) ?? NONE;

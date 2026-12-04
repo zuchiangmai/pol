@@ -734,6 +734,23 @@ export function apply(ctx: Context, config: Config): void {
 
     await admitAll();
     const now = successors();
+    const ours = reading.done.filter((x) => {
+      const id = x.from[0];
+      return x.type === "ev/event" && x.body.src === undefined && id !== undefined && roster.listed?.has(id) === true && !now.has(x.author);
+    });
+    const takenWords = await whileBusy(
+      ours.map((x) => ({ type: x.type, key: x.key, body: x.body })),
+      keepAsCity,
+    );
+    const takenOver: Report["takenOver"] = { signed: 0, same: 0, failed: 0 };
+    takenWords.forEach((w, i) => {
+      if (w === "ok") takenOver.signed++;
+      else if (w === "same") takenOver.same++;
+      else {
+        takenOver.failed++;
+        log.warn("the city did not take over the event %s: %s", ours[i]?.from[0], w);
+      }
+    });
     const { plan } = planFor(c, now);
     const leftOut: Record<LeftOut, number> = { hidden: 0, private: 0, dropped: 0, undecided: 0 };
     for (const l of plan.left ?? []) leftOut[l.why]++;
@@ -761,6 +778,7 @@ export function apply(ctx: Context, config: Config): void {
       solaLogin,
       cityNotCarried: notCarried(c),
       skips,
+      takenOver,
       people,
     };
     writeReport(report);
