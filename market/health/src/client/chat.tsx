@@ -661,7 +661,7 @@ function SessionList({ deps, db, go }: { deps: Deps; db: boolean; go: (sid: stri
                 <span>{s.title || t("(Untitled)")}</span>
                 <small>{t("{n} messages", { n: s.count })}</small>
               </button>
-              <Button variant="ghost" onClick={() => setDrop(s)}>
+              <Button variant="ghost" onClick={() => setDrop(s)} aria-label={t("Delete “{title}”", { title: s.title || t("(Untitled)") })}>
                 {t("Delete")}
               </Button>
             </li>
@@ -784,6 +784,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
   const follow = useRef(true);
   const end = useRef<HTMLDivElement>(null);
   const shown = msgs.filter((m) => !quiet(m));
+  const said = live ? t("Answering…") : arrived ? t("The answer is ready.") : "";
   const empty = !opening && !shown.length && !live;
   const composing = !!ready && !(opening && !shown.length && !live);
   const hinting = empty && !touched && !draft;
@@ -1341,6 +1342,9 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
         </div>
       ) : null}
       {ready && empty ? <Empty fill={fill} pick={pick} trust={trust} /> : null}
+      <p className="visually-hidden" role="status">
+        {said}
+      </p>
       <div className="h-chat-msgs" ref={list}>
         {shown.map((m) =>
           m.role === "user" ? (

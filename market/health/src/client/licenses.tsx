@@ -143,10 +143,10 @@ export function Licenses({ back }: { back: () => void }) {
         ))}
       </ul>
 
-      <h3 className="h-sect">LOINC</h3>
+      <h2 className="h-sect">LOINC</h2>
       <p className="h-lic-notice">{LOINC_NOTICE}</p>
 
-      <h3 className="h-sect">{t("Full License Texts")}</h3>
+      <h2 className="h-sect">{t("Full License Texts")}</h2>
       <div className="h-lic-texts">
         {TEXTS.map(([name, text]) => (
           <details key={name}>

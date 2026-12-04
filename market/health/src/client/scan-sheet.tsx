@@ -54,6 +54,7 @@ export function ScanSheet({ ask, close }: { ask: ScanAsk; close: () => void }) {
           placeholder={tOs("Paste a code")}
           aria-label={tOs("Paste a code")}
           autoComplete="off"
+          aria-invalid={err ? true : undefined}
           value={code}
           onChange={(e) => {
             setCode(e.target.value);

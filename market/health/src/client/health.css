@@ -7,7 +7,7 @@
   --h-pad: 20px;
   
   --h-glass-a: 80%;
-  --ui-accent: var(--h-accent); --ui-on-accent: var(--h-on); --ui-soft: var(--h-soft); --ui-soft-ink: var(--h-accent); --ui-focus: var(--h-accent);
+  --ui-accent: var(--h-accent); --ui-on-accent: var(--h-on); --ui-soft: var(--h-soft); --ui-soft-ink: var(--h-accent); --ui-focus: var(--h-accent); --accent: var(--h-accent);
   --muted: var(--h-muted); --line: var(--h-line);
   display: flex; flex-direction: column; background: var(--h-bg); color: var(--h-ink);
   font-size: 15px; line-height: 1.5;
@@ -29,7 +29,7 @@
 }
 
 @scope (.health) {
-  .h-shell { flex: 1 1 auto; min-block-size: 0; display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: none; -webkit-overflow-scrolling: touch; }
+  .h-shell { flex: 1 1 auto; min-block-size: 0; display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: none; -webkit-overflow-scrolling: touch; scroll-padding-block: 72px calc(96px + env(safe-area-inset-bottom, 0px)); }
   .h-side { display: none; }
   
   .h-top-sw { display: contents; }
@@ -798,8 +798,8 @@
   .h-hello-trust svg { inline-size: 15px; block-size: 15px; color: var(--h-accent); flex: none; }
 
   .h-compose { position: sticky; inset-block-end: 0; z-index: 3; margin-block-start: auto; margin-inline: calc(-1 * var(--h-pad)); padding: 14px var(--h-pad) calc(12px + env(safe-area-inset-bottom, 0px)); background: linear-gradient(to top, var(--h-bg) 72%, color-mix(in srgb, var(--h-bg) 0%, transparent)); }
-  .h-compose-box { position: relative; display: flex; align-items: flex-end; gap: 2px; padding: 5px; background: var(--h-card); border-radius: 26px; box-shadow: var(--h-shadow); transition: box-shadow .2s; }
-  .h-compose-box:focus-within { box-shadow: var(--h-shadow), 0 0 0 2px color-mix(in srgb, var(--h-accent) 45%, transparent); }
+  .h-compose-box { position: relative; display: flex; align-items: flex-end; gap: 2px; padding: 5px; background: var(--h-card); border-radius: 26px; box-shadow: var(--h-shadow); }
+  .h-compose-box:has(textarea:focus-visible) { outline: 2px solid var(--h-accent); outline-offset: 2px; }
   .h-grow { flex: 1; min-inline-size: 0; align-self: center; display: grid; }
   .h-grow::after { content: attr(data-text); grid-area: 1 / 1; visibility: hidden; pointer-events: none; box-sizing: border-box; white-space: pre-wrap; overflow-wrap: anywhere; overflow: hidden; min-block-size: 40px; max-block-size: 160px; padding: 8px 4px; font: inherit; font-size: 16px; line-height: 1.5; }
   .h-compose textarea { grid-area: 1 / 1; box-sizing: border-box; min-inline-size: 0; resize: none; min-block-size: 40px; max-block-size: 160px; margin: 0; padding: 8px 4px; border: 0; outline: 0; background: none; font: inherit; font-size: 16px; line-height: 1.5; overflow-wrap: anywhere; overflow-y: auto; color: var(--h-ink); }

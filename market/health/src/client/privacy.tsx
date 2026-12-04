@@ -96,7 +96,7 @@ export function Privacy({ back }: { back: () => void }) {
       <TopBar title={t("Privacy")} back="page" onBack={back} />
       {sections.map(([title, lines]) => (
         <section key={title} aria-label={title}>
-          <h3 className="h-sect">{title}</h3>
+          <h2 className="h-sect">{title}</h2>
           <ul className="h-rows">
             {lines.map((line) => (
               <li key={line}>

@@ -41,6 +41,7 @@ function BackupRow({ deps, changed, dbReady = true }: { deps: Deps; changed: () 
   const [msg, setMsg] = useState<{ bad: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [typed, setTyped] = useState("");
+  const [tried, setTried] = useState(false);
   const pick = useRef<HTMLInputElement>(null);
 
   const close = () => {
@@ -49,10 +50,12 @@ function BackupRow({ deps, changed, dbReady = true }: { deps: Deps; changed: () 
     setPw2("");
     setFile(null);
     setTyped("");
+    setTried(false);
   };
   const problem = form === "export" ? passwordProblem(pw, pw2) : null;
 
   const doExport = async () => {
+    setTried(true);
     if (problem || busy) return;
     setBusy(true);
     setMsg(null);
@@ -67,6 +70,7 @@ function BackupRow({ deps, changed, dbReady = true }: { deps: Deps; changed: () 
     setBusy(false);
   };
   const doImport = async () => {
+    setTried(true);
     if (!file || !pw || busy) return;
     setBusy(true);
     setMsg(null);
@@ -137,7 +141,7 @@ function BackupRow({ deps, changed, dbReady = true }: { deps: Deps; changed: () 
         actions={
           form === "export" ? (
             <>
-              <Button variant="primary" disabled={!!problem || busy || !dbReady} onClick={() => void doExport()}>
+              <Button variant="primary" disabled={busy || !dbReady} onClick={() => void doExport()}>
                 {t("Export")}
               </Button>
               <Button variant="ghost" onClick={close}>
@@ -146,7 +150,7 @@ function BackupRow({ deps, changed, dbReady = true }: { deps: Deps; changed: () 
             </>
           ) : form === "import" && file ? (
             <>
-              <Button variant="primary" disabled={!pw || busy || !dbReady} onClick={() => void doImport()}>
+              <Button variant="primary" disabled={busy || !dbReady} onClick={() => void doImport()}>
                 {t("Import")}
               </Button>
               <Button variant="ghost" onClick={close}>
@@ -189,17 +193,22 @@ function BackupRow({ deps, changed, dbReady = true }: { deps: Deps; changed: () 
         <input ref={pick} type="file" hidden onChange={chosen} aria-label={t("Choose Backup File")} />
         {form === "export" ? (
           <div className="h-form-in">
-            <Input label={t("Password")} type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="new-password" />
+            <Input
+              label={t("Password")}
+              type="password"
+              value={pw}
+              onChange={(e) => setPw(e.target.value)}
+              autoComplete="new-password"
+              error={problem === "short" && (tried || pw) ? t("Use at least 8 characters.") : undefined}
+            />
             <Input
               label={t("Confirm password")}
               type="password"
               value={pw2}
               onChange={(e) => setPw2(e.target.value)}
               autoComplete="new-password"
+              error={problem === "mismatch" && (tried || pw2) ? t("The passwords don’t match.") : undefined}
             />
-            {pw && problem ? (
-              <p className="h-warn">{problem === "short" ? t("Use at least 8 characters.") : t("The passwords don’t match.")}</p>
-            ) : null}
             <p className="h-help">{t("If you forget the password, the backup can’t be restored.", { $key: true })}</p>
           </div>
         ) : null}
@@ -212,6 +221,7 @@ function BackupRow({ deps, changed, dbReady = true }: { deps: Deps; changed: () 
               value={pw}
               onChange={(e) => setPw(e.target.value)}
               autoComplete="current-password"
+              error={tried && !pw ? t("Enter the backup’s password.") : undefined}
             />
           </div>
         ) : null}
@@ -297,18 +307,18 @@ export function More({
         </li>
       </ul>
 
-      <h3 className="h-sect" id="h-more-ai">
+      <h2 className="h-sect" id="h-more-ai">
         {t("Private AI")}
-      </h3>
+      </h2>
       <ul className="h-rows" aria-labelledby="h-more-ai">
         <li>
           <AiRow deps={deps} dbReady={dbReady} />
         </li>
       </ul>
 
-      <h3 className="h-sect" id="h-more-src">
+      <h2 className="h-sect" id="h-more-src">
         {t("Data Sources")}
-      </h3>
+      </h2>
       <ul className="h-rows" aria-labelledby="h-more-src">
         <li>
           <RowButton
@@ -334,9 +344,9 @@ export function More({
         </li>
       </ul>
 
-      <h3 className="h-sect" id="h-more-out">
+      <h2 className="h-sect" id="h-more-out">
         {t("Backup and Export")}
-      </h3>
+      </h2>
       <ul className="h-rows" aria-labelledby="h-more-out">
         <li>
           <BackupRow deps={deps} changed={changed} dbReady={dbReady} />
@@ -346,9 +356,9 @@ export function More({
         </li>
       </ul>
 
-      <h3 className="h-sect" id="h-more-link">
+      <h2 className="h-sect" id="h-more-link">
         {t("Other Devices")}
-      </h3>
+      </h2>
       <ul className="h-rows" aria-labelledby="h-more-link">
         <li>
           <SyncRow deps={deps} />
@@ -361,9 +371,9 @@ export function More({
         </li>
       </ul>
 
-      <h3 className="h-sect" id="h-more-about">
+      <h2 className="h-sect" id="h-more-about">
         {t("About")}
-      </h3>
+      </h2>
       <ul className="h-rows" aria-labelledby="h-more-about">
         <li>
           <RowButton icon={<ShieldCheck />} label={t("Privacy")} onClick={() => deps.shell.go("health/privacy")} />

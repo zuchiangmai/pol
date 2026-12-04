@@ -4604,6 +4604,18 @@
     },
     {
       "s": "Synced {at}"
+    },
+    {
+      "s": "Enter the backup’s password."
+    },
+    {
+      "s": "Delete “{title}”"
+    },
+    {
+      "s": "Answering…"
+    },
+    {
+      "s": "The answer is ready."
     }
   ],
   "hall": [

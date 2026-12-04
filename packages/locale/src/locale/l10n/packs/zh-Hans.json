@@ -2621,7 +2621,11 @@
   "1gdjgxta0g8": "已连接 WHOOP",
   "0l9nxg05a8q": "正在连接 WHOOP…",
   "2c2usupv3kb": "健康",
-  "0u8eechei5g": "健康"
+  "0u8eechei5g": "健康",
+  "0q6if1zvbit": "请输入备份的密码",
+  "2fuszkxrt0n": "删除「{title}」",
+  "11n93ye74kj": "正在回答…",
+  "0kpp2scyvpx": "回答已完成"
  },
  "health-desk": {
   "04d632azv6i": "{device} · {time}",

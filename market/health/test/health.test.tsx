@@ -981,3 +981,24 @@ test("pol: 更多 shows Health's version, as its package.json says", async () =>
   const row = [...more.querySelectorAll(".h-rowstatic")].find((r) => r.textContent?.includes("版本"));
   expect(row?.textContent).toContain(pkg.version);
 });
+
+test("导出备份 keeps 导出 enabled and, pressed with a short password, says why on the password field instead of exporting", async () => {
+  const { deps } = await openDeps();
+  const more = mount(<App deps={deps} sub="more" />);
+  await settle(5);
+  const sheet = () => document.querySelector('[role="dialog"]') as HTMLElement;
+  const button = (root: Element, text: string) =>
+    [...root.querySelectorAll("button")].find((b) => b.textContent === text) as HTMLButtonElement;
+  act(() => button(more, "备份与换设备").click());
+  await settle(2);
+  act(() => button(sheet(), "导出备份").click());
+  await settle(2);
+  const go = button(sheet(), "导出");
+  expect(go.disabled).toBe(false);
+  act(() => go.click());
+  await settle(2);
+  const pw = sheet().querySelector('input[type="password"]') as HTMLInputElement;
+  expect(pw.getAttribute("aria-invalid")).toBe("true");
+  const said = document.getElementById(pw.getAttribute("aria-describedby") ?? "");
+  expect(said?.textContent).toBe("密码至少 8 位");
+});
