@@ -572,7 +572,7 @@ test("saving a report opens the review page, and home shows it waiting without a
   expect(box.querySelector(".h-settled")?.textContent).toContain("已放进待确认");
   await draw("");
   await tick();
-  expect(box.textContent).toContain("1 项待确认");
+  expect(box.textContent).toContain("1 份待确认");
 });
 
 test("while an answer runs, another conversation offers no retry, and erasing the running conversation stops its answer", async () => {

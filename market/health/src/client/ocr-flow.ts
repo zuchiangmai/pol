@@ -162,6 +162,54 @@ async function named(
   return { picks: out };
 }
 
+type NamedItem = Omit<Extracted["items"][number], "analyte" | "page"> & { pre?: string; named?: string };
+
+async function namesFor(
+  d: Pick<FlowDeps, "signal"> & { db: { rpc: Pick<Deps["db"]["rpc"], "aliasCodes"> }; ai?: Pick<AiService, "map" | "check"> | null },
+  got: Extracted,
+): Promise<{ items: NamedItem[]; failed?: AiFailCode }> {
+  const lex: Lexicon = (await import("./lib/health/ocr/loinc.json")).default;
+  const r = resolverOf(indexOf(lex, REPORT_METRICS));
+  const rows: Row[] = got.items.map(({ page: _page, unverified: _u, ...it }) => it);
+  const learned = await d.db.rpc.aliasCodes({
+    items: rows.map(({ name, unit, panel }) => ({ name, unit, ...(panel ? { panel } : {}) })),
+  });
+  const { picks, failed } = await named(d.ai, r, rows, learned, d.signal);
+  const items = got.items.map(({ analyte, page: _page, ...it }, i) => {
+    const { sure, lean } = picks[i] ?? { sure: null, lean: null };
+    const pre = lean ?? matchRow(r.index, { ...it, ...(analyte ? { analyte } : {}) });
+    return { ...it, ...(pre ? { pre } : {}), ...(sure ? { named: sure } : {}) };
+  });
+  return { items, ...(failed ? { failed } : {}) };
+}
+
+/**
+ * Names again the parts of a report that still wait for review after the same file was sent again: the verified model
+ * picks from the fresh reading, so a report first saved while the model was out can now be confirmed. Returns the reports
+ * waiting, empty when none does.
+ */
+export async function renamePending(
+  d: Pick<FlowDeps, "signal"> & {
+    db: { rpc: Pick<Deps["db"]["rpc"], "pendingOf" | "aliasCodes" | "renameReview"> };
+    ai?: Pick<AiService, "map" | "check"> | null;
+  },
+  sha: string,
+  got: Extracted,
+): Promise<{ ids: number[]; failed?: AiFailCode }> {
+  const ids = await d.db.rpc.pendingOf({ sha });
+  if (!ids.length) return { ids };
+  const { items, failed } = await namesFor(d, got);
+  if (d.signal?.aborted) return { ids };
+  const picks = items.map(({ name, panel, named, pre }) => ({
+    name,
+    ...(panel ? { panel } : {}),
+    ...(named ? { named } : {}),
+    ...(pre ? { pre } : {}),
+  }));
+  for (const importId of ids) await d.db.rpc.renameReview({ importId, picks });
+  return { ids, ...(failed ? { failed } : {}) };
+}
+
 /**
  * Files a recognized report for review. A row keeps the indicator the person confirmed for its name before; the rest go to
  * the verified model with their candidates, and its pick is taken when it passes the checks on LOINC's axes and either the
@@ -179,31 +227,21 @@ export async function saveReport(
 ): Promise<Outcome> {
   try {
     if (await d.db.rpc.blobSeen({ sha: file.sha })) return { ok: false, code: "dup" };
-    const lex: Lexicon = (await import("./lib/health/ocr/loinc.json")).default;
-    const r = resolverOf(indexOf(lex, REPORT_METRICS));
-    const rows: Row[] = got.items.map(({ page: _page, unverified: _u, ...it }) => it);
-    const learned = await d.db.rpc.aliasCodes({
-      items: rows.map(({ name, unit, panel }) => ({ name, unit, ...(panel ? { panel } : {}) })),
-    });
-    const { picks, failed } = await named(d.ai, r, rows, learned, d.signal);
+    const { items, failed } = await namesFor(d, got);
     if (d.signal?.aborted) return { ok: false, code: "cancelled" };
     const at = got.day ? new Date(got.day.y, got.day.m - 1, got.day.d, 12).getTime() : d.now();
     const res = await d.db.longOp(() =>
       d.db.rpc.ingestOcr({
         sha: file.sha,
         source: file.scan ? "ai" : "ai-text",
-        items: got.items.map(({ analyte, page: _page, ...it }, i) => {
-          const { sure, lean } = picks[i] ?? { sure: null, lean: null };
-          const pre = lean ?? matchRow(r.index, { ...it, ...(analyte ? { analyte } : {}) });
-          return { ...it, ...(pre ? { pre } : {}), ...(sure ? { named: sure } : {}) };
-        }),
+        items,
         text: got.text.slice(0, 100_000),
         at,
         tz: -new Date(at).getTimezoneOffset(),
         dated: !!got.day,
       }),
     );
-    return { ok: true, importId: res.importId, items: got.items.length, matched: res.matched, ...(failed ? { unnamed: failed } : {}) };
+    return { ok: true, importId: res.importId, items: items.length, matched: res.matched, ...(failed ? { unnamed: failed } : {}) };
   } catch (e) {
     return saveFailure(e);
   }

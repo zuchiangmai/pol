@@ -132,17 +132,23 @@ export function ocrNewMetrics(states: readonly OcrLineState[]): NewMetric[] {
 export const freshFor = (it: OcrItem): NewMetric => newMetricOf(it);
 
 /**
- * What confirming an import would save when it needs nobody's look: every row has its metric and unit, from a learned alias
- * or the verified model's checked pick rather than a lexicon guess; none was read apart from its name; the report printed
- * its day; no two rows name one metric; and no number printed without a unit lands on a metric that has one. Nothing is learned from it: only the person's own confirmations become aliases.
- * Null when the person should review it.
+ * What confirming a report can save without anybody's look: each row whose metric and unit come from a learned alias or the
+ * verified model's checked pick rather than a lexicon guess, that was not read apart from its name, that shares its metric
+ * with no other row, and that is not a number printed without a unit landing on a metric that has one. `keep` are those
+ * rows' places in the report and `left` how many others wait for the person. Null when the report printed no day or no row
+ * qualifies. Nothing is learned from it: only the person's own confirmations become aliases.
  */
-export function autoConfirm(c: OcrCandidates, known: ReadonlyMap<string, MetricHit>): { rows: ObsRow[] } | null {
+export function autoSave(c: OcrCandidates, known: ReadonlyMap<string, MetricHit>): { rows: ObsRow[]; keep: number[]; left: number } | null {
   if (c.dated === false || !c.items.length) return null;
   const states = initOcr(c, known);
-  if (c.items.some((it, i) => it.unverified || it.guess || !lineReady(it, states[i] as OcrLineState))) return null;
-  if (duplicateTargets(c, states).length) return null;
+  const twice = new Set(duplicateTargets(c, states));
   const blank = (it: OcrItem, i: number) => typeof it.v === "number" && unitless(it.unit) && !dimensionless(states[i]?.metric?.unit ?? "");
-  if (c.items.some(blank)) return null;
-  return { rows: ocrRows(c, states, c.at) };
+  const keep = c.items.flatMap((it, i) => {
+    const s = states[i] as OcrLineState;
+    const shown = it.panel ? `${it.panel}/${it.name}` : it.name;
+    return it.unverified || it.guess || !s.metric || !lineReady(it, s) || twice.has(shown) || blank(it, i) ? [] : [i];
+  });
+  if (!keep.length) return null;
+  const only = states.map((s, i) => (keep.includes(i) ? s : { ...s, skip: true }));
+  return { rows: ocrRows(c, only, c.at), keep, left: c.items.length - keep.length };
 }

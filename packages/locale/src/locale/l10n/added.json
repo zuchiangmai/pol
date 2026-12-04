@@ -5801,8 +5801,48 @@
       "en": "Every result matched an indicator; saved {n} to your records."
     },
     {
-      "s": "要把这份报告的 {n} 项结果存进你的记录吗？每项都对得上指标就直接保存；有对不上的，先放进待确认由你确认。",
-      "en": "Save this report's {n} results to your records? If every result matches an indicator it's saved right away; otherwise it goes to review for you to confirm."
+      "s": "要把这份报告的 {n} 项结果存进你的记录吗？对上指标的直接保存；对不上的放进待确认，由你确认。",
+      "en": "Save this report's {n} results to your records? Results that match an indicator are saved right away; the rest go to review for you to confirm."
+    },
+    {
+      "s": "已保存对上指标的 {n} 项到你的记录；另外 {m} 项放进待确认，由你确认。",
+      "en": "Saved the {n} results that matched an indicator to your records; the other {m} are in review for you to confirm."
+    },
+    {
+      "s": "没能直接保存对上的几项，整份报告留在待确认",
+      "en": "Couldn't save the matched results right away; the whole report is waiting in review"
+    },
+    {
+      "s": "有几项没能保存，请检查单位和数值",
+      "en": "Some results couldn't be saved; check their units and values"
+    },
+    {
+      "s": "指标不存在",
+      "en": "indicator not found"
+    },
+    {
+      "s": "单位换算不了",
+      "en": "unit can't be converted"
+    },
+    {
+      "s": "数值超出范围",
+      "en": "value out of range"
+    },
+    {
+      "s": "检验日期不对",
+      "en": "test date is invalid"
+    },
+    {
+      "s": "{why} {n} 项",
+      "en": "{why}: {n}"
+    },
+    {
+      "s": "没能保存：{why}",
+      "en": "Couldn't save: {why}"
+    },
+    {
+      "s": "{n, number} 份待确认",
+      "en": "{n, number} to review"
     }
   ],
   "hall": [
