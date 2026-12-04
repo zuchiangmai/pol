@@ -120,7 +120,7 @@ test("a sentence becomes its English; the Chinese goes to zh-Hans and every othe
   expect(Object.keys(out.book.catalog.board?.[now] ?? {})).toEqual(["s", "note"]);
 });
 
-test("where another domain says the same Chinese in other English, that domain keeps its English as an override", () => {
+test("a sentence moves in the domain its call reads; another domain that says the same Chinese keeps its id for its own call", () => {
   const old = h("已发布");
   const r = repo(
     { [INDEX]: REG, [PAGE]: `export const A = (t) => t("已发布");` },
@@ -128,9 +128,28 @@ test("where another domain says the same Chinese in other English, that domain k
   );
   const out = moveSentences(r, readBook(r), data(), [PAGE]);
   const now = h("Published");
-  expect(out.book.packs.en?.os?.[now]).toBe("Released");
-  expect(out.book.packs.en?.board?.[now]).toBeUndefined();
-  expect(out.book.packs["zh-Hans"]?.os?.[now]).toBe("已发布");
+  expect(out.book.packs["zh-Hans"]?.board?.[now]).toBe("已发布");
+  expect(out.book.packs["zh-Hans"]?.os?.[now]).toBeUndefined();
+  expect(out.book.packs.en?.os?.[old]).toBe("Released");
+});
+
+test("a call that finds its sentence in os moves it there", () => {
+  const old = h("关闭");
+  const r = repo(
+    { [INDEX]: REG, [PAGE]: `export const A = (t) => t("关闭");` },
+    { packs: { en: { os: { [old]: "Close" } }, ja: { os: { [old]: "閉じる" } } } },
+  );
+  const out = moveSentences(r, readBook(r), data(), [PAGE]);
+  expect(out.texts.get(PAGE)).toBe(`export const A = (t) => t("Close");`);
+  expect(out.book.packs.ja?.os?.[h("Close")]).toBe("閉じる");
+  expect(out.book.packs["zh-Hans"]?.os?.[h("Close")]).toBe("关闭");
+});
+
+test("a sentence held apart from its call, known only in another domain, stays and is listed as left", () => {
+  const r = repo({ [INDEX]: REG, [PAGE]: `export const LABEL = "收件箱";` }, { packs: { en: { mail: { [h("收件箱")]: "Inbox" } } } });
+  const out = moveSentences(r, readBook(r), data(), [PAGE]);
+  expect(out.texts.size).toBe(0);
+  expect(out.left).toEqual([expect.stringMatching(/^market\/board\/src\/client\/page\.tsx:1: "收件箱" .*mail/)]);
 });
 
 test("a sentence held apart from its call moves with each context some pack says it in", () => {
