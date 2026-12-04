@@ -8912,28 +8912,10 @@
     "src/apps/health/home.tsx"
    ]
   },
-  "250zqyqllej": {
-   "s": "This browser can’t store data on this device.",
-   "f": [
-    "src/apps/health/home.tsx"
-   ]
-  },
-  "0e1kw3qltx7": {
-   "s": "Private browsing and some browsers aren’t supported, so Health is turned off.",
-   "f": [
-    "src/apps/health/home.tsx"
-   ]
-  },
   "0rjkxysroci": {
    "s": "Can’t open the database on this device.",
    "f": [
     "src/apps/health/home.tsx"
-   ]
-  },
-  "0ksmn2h1lqa": {
-   "s": "Can’t reach the service desk.",
-   "f": [
-    "src/apps/health/identity.tsx"
    ]
   },
   "28k0hjc9cwq": {

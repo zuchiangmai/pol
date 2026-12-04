@@ -12,7 +12,7 @@ type State = { s: "working" } | { s: "ok"; svg: string } | { s: "fail"; code: st
 export const failText = (code: string): string => {
   switch (code) {
     case "network":
-      return t("Can’t reach the service desk.");
+      return t("Can’t reach the service desk. Check your network and try again.");
     case "denied":
     case "unconfigured":
       return t("Sign in first.");

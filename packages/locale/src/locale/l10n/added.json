@@ -3042,9 +3042,6 @@
       "s": "Key removed"
     },
     {
-      "s": "Private AI"
-    },
-    {
       "s": "Cryptographic proofs keep your data private: no one but you can get it."
     },
     {
@@ -3334,9 +3331,6 @@
     },
     {
       "s": "New test result received and saved on this device"
-    },
-    {
-      "s": "AI health assistant"
     },
     {
       "s": "Imported {at}"
@@ -3630,9 +3624,6 @@
       "s": "Delete all"
     },
     {
-      "s": "Couldn’t delete."
-    },
-    {
       "s": "Delete this conversation?"
     },
     {
@@ -3715,12 +3706,6 @@
     },
     {
       "s": "Image or PDF"
-    },
-    {
-      "s": "Set up private AI first"
-    },
-    {
-      "s": "The AI health assistant needs a Phala API key in Settings first."
     },
     {
       "s": "Go to settings"
@@ -3991,9 +3976,6 @@
       "s": "The database on this device may be damaged"
     },
     {
-      "s": "It was not opened, so that it is not written to further, and nothing in it has been changed. You can import your latest backup in another browser or on another device."
-    },
-    {
       "s": "Details: {detail}"
     },
     {
@@ -4130,9 +4112,6 @@
     },
     {
       "s": "PhysiMind is still in use in another tab. Close the other tabs and try again."
-    },
-    {
-      "s": "Couldn’t clear the data."
     },
     {
       "s": "Clear Data"
@@ -4289,9 +4268,6 @@
     },
     {
       "s": "This data is never used for advertising or sold, and is shared only as described on this page."
-    },
-    {
-      "s": "AI Assistants"
     },
     {
       "s": "The computer apps offer an MCP service: AI assistants can read health data only within what you allow, and every read is recorded."
@@ -4534,6 +4510,72 @@
     },
     {
       "s": "Synced {at}"
+    },
+    {
+      "s": "Enter the backup’s password."
+    },
+    {
+      "s": "Delete “{title}”"
+    },
+    {
+      "s": "Answering…"
+    },
+    {
+      "s": "The answer is ready."
+    },
+    {
+      "s": "Didn’t pass"
+    },
+    {
+      "s": "Couldn’t save. Try again, and reload the page if it keeps failing."
+    },
+    {
+      "s": "Couldn’t delete. Try again, and reload the page if it keeps failing."
+    },
+    {
+      "s": "Couldn’t export the backup. Try again, and reload the page if it keeps failing."
+    },
+    {
+      "s": "Couldn’t clear the data. Reload the page and try again."
+    },
+    {
+      "s": "Can’t reach the service desk. Check your network and try again."
+    },
+    {
+      "s": "This code isn’t valid. Scan it again or try another code."
+    },
+    {
+      "s": "This window can’t keep health data."
+    },
+    {
+      "s": "Got it"
+    },
+    {
+      "s": "Use this code"
+    },
+    {
+      "s": "It was not opened, so that it is not written to further, and nothing in it has been changed. Import your latest backup in another browser or on another device, or clear the data here and then import a backup."
+    },
+    {
+      "s": "Clear Data and Import a Backup"
+    },
+    {
+      "s": "Health Assistant"
+    },
+    {
+      "s": "Assistant"
+    },
+    {
+      "s": "External Assistants (MCP)"
+    },
+    {
+      "s": "Turn on the health assistant first"
+    },
+    {
+      "s": "The health assistant runs on encrypted, verified hardware. Turn it on to start."
+    },
+    {
+      "s": "Private windows and some browsers can’t keep data on this device. Open PhysiMind in a regular window of a current browser."
     }
   ],
   "hall": [

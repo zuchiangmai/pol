@@ -157,9 +157,9 @@ export function ProfilePage({ deps, back, changed }: { deps: Deps; back: () => v
   return (
     <div className="h-page">
       <TopBar title={t("Profile")} back="page" onBack={back} />
-      <h3 className="h-group-t" id="h-profile-basic">
+      <h2 className="h-group-t" id="h-profile-basic">
         {t("Basic Info")}
-      </h3>
+      </h2>
       <ul className="h-rows" aria-labelledby="h-profile-basic">
         {rows.map((r) => (
           <li key={r.k}>

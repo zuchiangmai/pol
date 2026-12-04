@@ -26,17 +26,11 @@
 <span>看板</span>
 </button>
 <button type="button" data-variant="ghost" class="ui-button h-side-i">
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-sparkles lucide-stars" aria-hidden="true">
-<path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-message-circle" aria-hidden="true">
+<path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719">
 </path>
-<path d="M20 2v4">
-</path>
-<path d="M22 4h-4">
-</path>
-<circle cx="4" cy="20" r="2">
-</circle>
 </svg>
-<span>AI</span>
+<span>健康助理</span>
 </button>
 <button type="button" data-variant="ghost" class="ui-button h-side-i">
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-ellipsis lucide-more-horizontal" aria-hidden="true">
@@ -133,13 +127,13 @@
 </svg>
 </button>
 <div class="h-top-t">
-<h1>隐私说明</h1>
+<h1 tabindex="-1">隐私说明</h1>
 </div>
 <div class="h-top-r">
 </div>
 </header>
 <section aria-label="数据存放">
-<h3 class="h-sect">数据存放</h3>
+<h2 class="h-sect">数据存放</h2>
 <ul class="h-rows">
 <li>
 <p>你记录和导入的健康数据加密保存在这个浏览器里，只在这台设备上，不会上传到云端。</p>
@@ -148,21 +142,21 @@
 <p>清除浏览器数据、换设备或换浏览器后，数据会丢失。请定期在「备份与换设备」里导出备份。</p>
 </li>
 <li>
-<p>电脑和手机版（macOS、Windows、Linux、Android、iOS）把数据加密保存在本机的一个文件里，不上传云端。钥匙放在系统的钥匙串里（电脑上也可以改用你设的口令），只留在这台设备上。</p>
+<p>电脑和手机版（macOS、Windows、Linux、Android、iOS）把数据加密保存在本机的一个文件里，不上传云端。钥匙放在系统的钥匙串里（电脑上也可以改用你设的密码），只留在这台设备上。</p>
 </li>
 <li>
-<p>手机版的数据不进 iCloud 或 Google 备份，换机迁移时也不会被带走。备份是你自己导出的文件，用你设的口令加密。</p>
+<p>手机版的数据不进 iCloud 或 Google 备份，换机迁移时也不会被带走。备份是你自己导出的文件，用你设的密码加密。</p>
 </li>
 </ul>
 </section>
 <section aria-label="隐私保护">
-<h3 class="h-sect">隐私保护</h3>
+<h2 class="h-sect">隐私保护</h2>
 <ul class="h-rows">
 <li>
 <p>PhysiMind 非常重视你的隐私。</p>
 </li>
 <li>
-<p>化验单识别要先在「隐私 AI」里开启：报告加密发送到已验证的 Phala 可信硬件识别，PhysiMind 的服务器看不到内容。</p>
+<p>化验单识别要先在「更多 › 健康助理」里开启：报告加密发送到已验证的 Phala 可信硬件识别，PhysiMind 的服务器看不到内容。</p>
 </li>
 <li>
 <p>扫码时相机只用来读码，不保存画面。</p>
@@ -170,10 +164,10 @@
 </ul>
 </section>
 <section aria-label="关于数据隐私">
-<h3 class="h-sect">关于数据隐私</h3>
+<h2 class="h-sect">关于数据隐私</h2>
 <ul class="h-rows">
 <li>
-<p>你与 AI 之间的连接是端到端加密的，除了你之外，没有人能获取你与 AI 的交流内容。</p>
+<p>你与健康助理之间的连接是端到端加密的，除了你之外，没有人能获取你们的交流内容。</p>
 </li>
 <li>
 <p>这套隐私架构有一个信任前提：需要信任 Intel 与 NVIDIA 的证书安全。</p>
@@ -190,7 +184,7 @@
 </ul>
 </section>
 <section aria-label="Apple 健康与 Health Connect">
-<h3 class="h-sect">Apple 健康与 Health Connect</h3>
+<h2 class="h-sect">Apple 健康与 Health Connect</h2>
 <ul class="h-rows">
 <li>
 <p>只在手机版上，并且要你自己开启。</p>
@@ -209,19 +203,19 @@
 </li>
 </ul>
 </section>
-<section aria-label="AI 助手">
-<h3 class="h-sect">AI 助手</h3>
+<section aria-label="外部助手（MCP）">
+<h2 class="h-sect">外部助手（MCP）</h2>
 <ul class="h-rows">
 <li>
-<p>电脑版提供 MCP 服务：AI 助手只能在你允许的范围内读取健康数据，每次读取都有记录。</p>
+<p>电脑版提供 MCP 服务：外部助手只能在你允许的范围内读取健康数据，每次读取都有记录。</p>
 </li>
 <li>
-<p>来自 Apple 健康或 Health Connect 的数据，以及由它算出来的结果，除非你在授权时单独勾选，AI 助手都看不到。</p>
+<p>来自 Apple 健康或 Health Connect 的数据，以及由它算出来的结果，除非你在授权时单独勾选，外部助手都看不到。</p>
 </li>
 </ul>
 </section>
 <section aria-label="设备之间">
-<h3 class="h-sect">设备之间</h3>
+<h2 class="h-sect">设备之间</h2>
 <ul class="h-rows">
 <li>
 <p>连接新设备时，用扫码把账户交给新设备。</p>
@@ -232,7 +226,7 @@
 </ul>
 </section>
 <section aria-label="经过服务器的内容">
-<h3 class="h-sect">经过服务器的内容</h3>
+<h2 class="h-sect">经过服务器的内容</h2>
 <ul class="h-rows">
 <li>
 <p>第一次显示身份码时，服务器会登记你账户的收件公钥，检测结果就是用它加密的。</p>

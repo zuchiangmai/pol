@@ -26,17 +26,11 @@
 <span>看板</span>
 </button>
 <button type="button" data-variant="ghost" class="ui-button h-side-i" aria-current="page">
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-sparkles lucide-stars" aria-hidden="true">
-<path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-message-circle" aria-hidden="true">
+<path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719">
 </path>
-<path d="M20 2v4">
-</path>
-<path d="M22 4h-4">
-</path>
-<circle cx="4" cy="20" r="2">
-</circle>
 </svg>
-<span>AI</span>
+<span>健康助理</span>
 </button>
 <button type="button" data-variant="ghost" class="ui-button h-side-i">
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-ellipsis lucide-more-horizontal" aria-hidden="true">
@@ -124,10 +118,10 @@
 </button>
 </nav>
 <div class="h-body">
-<section class="h-page h-chat" aria-label="AI 健康助理">
+<section class="h-page h-chat" aria-label="健康助理">
 <header class="h-top">
 <div class="h-top-t">
-<h1>AI 健康助理</h1>
+<h1 tabindex="-1">健康助理</h1>
 </div>
 <div class="h-top-r">
 <button type="button" data-variant="ghost" class="ui-button" aria-label="历史对话">
@@ -150,6 +144,8 @@
 </button>
 </div>
 </header>
+<p class="visually-hidden" role="status">
+</p>
 <div class="h-chat-msgs">
 <div class="h-msg" data-role="user">
 <p class="h-file">
@@ -284,11 +280,6 @@
 </div>
 <form class="h-compose">
 <div class="h-compose-box">
-<div class="h-grow" data-text=" ">
-<textarea rows="1" maxlength="4000" placeholder="问问你的记录" aria-label="输入问题">
-</textarea>
-</div>
-<div class="h-compose-bar">
 <input accept="image/*,application/pdf" hidden="" type="file">
 <button type="button" class="h-tool" aria-label="上传报告、图片或拍照">
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-paperclip" aria-hidden="true">
@@ -296,6 +287,11 @@
 </path>
 </svg>
 </button>
+<div class="h-grow" data-text=" ">
+<textarea rows="1" maxlength="4000" placeholder="问问你的记录" aria-label="输入问题">
+</textarea>
+</div>
+<div class="h-compose-bar">
 <button type="submit" class="h-send" aria-label="发送" disabled="">
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-up" aria-hidden="true">
 <path d="m5 12 7-7 7 7">
@@ -328,17 +324,11 @@
 <span>看板</span>
 </button>
 <button type="button" data-variant="ghost" class="ui-button h-tab" aria-current="page">
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-sparkles lucide-stars" aria-hidden="true">
-<path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-message-circle" aria-hidden="true">
+<path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719">
 </path>
-<path d="M20 2v4">
-</path>
-<path d="M22 4h-4">
-</path>
-<circle cx="4" cy="20" r="2">
-</circle>
 </svg>
-<span>AI</span>
+<span>健康助理</span>
 </button>
 <button type="button" data-variant="ghost" class="ui-button h-tab">
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-ellipsis lucide-more-horizontal" aria-hidden="true">

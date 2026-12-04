@@ -383,9 +383,18 @@ test("the wide screen's side panel: the pages, 报告 only once there is one, �
   expect(none.querySelector(".h-side-t")?.textContent).toBe("PhysiMind");
   expect(none.querySelector("[data-home]")).not.toBeNull();
   expect(none.textContent).not.toContain("报告");
-  expect(labels(none)).toEqual(["看板", "AI", "更多", "局域网同步", "连接其他设备", "身份码"]);
+  expect(labels(none)).toEqual(["看板", "健康助理", "更多", "局域网同步", "连接其他设备", "身份码"]);
   const both = mount(<SideNav here="fd" go={(p) => went.push(p)} reports={{ seca: true, fd: true }} />);
-  expect(labels(both)).toEqual(["看板", "AI", "更多", "身体成分报告", "VALD ForceDecks 测试记录", "局域网同步", "连接其他设备", "身份码"]);
+  expect(labels(both)).toEqual([
+    "看板",
+    "健康助理",
+    "更多",
+    "身体成分报告",
+    "VALD ForceDecks 测试记录",
+    "局域网同步",
+    "连接其他设备",
+    "身份码",
+  ]);
   expect(both.querySelector('[aria-current="page"]')?.textContent).toBe("VALD ForceDecks 测试记录");
   for (const b of both.querySelectorAll<HTMLButtonElement>(".h-side-i")) act(() => b.click());
   expect(went).toEqual(["health", "health/chat", "health/more", "health/seca", "health/fd", "health/sync", "health/link", "health/id"]);
@@ -980,4 +989,43 @@ test("pol: 更多 shows Health's version, as its package.json says", async () =>
   await settle(5);
   const row = [...more.querySelectorAll(".h-rowstatic")].find((r) => r.textContent?.includes("版本"));
   expect(row?.textContent).toContain(pkg.version);
+});
+
+test("导出备份 keeps 导出 enabled and, pressed with a short password, says why on the password field instead of exporting", async () => {
+  const { deps } = await openDeps();
+  const more = mount(<App deps={deps} sub="more" />);
+  await settle(5);
+  const sheet = () => document.querySelector('[role="dialog"]') as HTMLElement;
+  const button = (root: Element, text: string) =>
+    [...root.querySelectorAll("button")].find((b) => b.textContent === text) as HTMLButtonElement;
+  act(() => button(more, "备份与换设备").click());
+  await settle(2);
+  act(() => button(sheet(), "导出备份").click());
+  await settle(2);
+  const go = button(sheet(), "导出");
+  expect(go.disabled).toBe(false);
+  act(() => go.click());
+  await settle(2);
+  const pw = sheet().querySelector('input[type="password"]') as HTMLInputElement;
+  expect(pw.getAttribute("aria-invalid")).toBe("true");
+  const said = document.getElementById(pw.getAttribute("aria-describedby") ?? "");
+  expect(said?.textContent).toBe("密码至少 8 位");
+});
+
+test("a damaged database offers 清空后导入备份, which opens 清空数据 in 备份与换设备 on 更多", async () => {
+  const { api } = standInApi();
+  const went: string[] = [];
+  const shell = { me: () => ({ id: ME, name: "" }), go: (to: string) => void went.push(to), toast: () => {} };
+  const deps = await wired(shell, api, quietBackend());
+  const { w } = loopback({ fail: { evt: "fail", code: "damaged", detail: "page 2: btree" } });
+  deps.db = createDbClient({ os: deps.shell, spawn: () => w, storage: {}, hold: () => () => {} });
+  await deps.db.open();
+  const more = mount(<App deps={deps} sub="more" />);
+  await settle(5);
+  const clear = [...more.querySelectorAll("button")].find((b) => b.textContent === "清空后导入备份") as HTMLButtonElement;
+  act(() => clear.click());
+  await settle(3);
+  expect(went).toContain("health/more");
+  const sheet = document.querySelector('[role="dialog"]') as HTMLElement;
+  expect(sheet.textContent).toContain("此操作无法撤销");
 });

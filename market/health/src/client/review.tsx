@@ -33,7 +33,7 @@ function Card({ deps, item, known, done }: { deps: Deps; item: ReviewItem; known
       await deps.db.rpc.confirmReview({ importId: item.importId, rows: reviewRows(c, lines), strict: true });
       done();
     } catch {
-      deps.shell.toast(t("Couldn’t save."), true);
+      deps.shell.toast(t("Couldn’t save. Try again, and reload the page if it keeps failing."), true);
       setBusy(false);
     }
   };
