@@ -1,4 +1,5 @@
 import { fmt } from "@pol/ui/helpers";
+import { AlertDialog } from "@pol/ui-kit/alert-dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
 import {
   ArrowDown,
@@ -46,7 +47,11 @@ const pageName = (n: number, t: T): string => (n ? t("Page {n}", { n }) : t("No 
 const artKey = (blockId: string, trLang: string): string => `${blockId}:${trLang || "orig"}`;
 const ARTICLE_CACHE = new Map<string, DeckArticle>();
 
-/** Shared AI multi-language transcript switcher and translator bar for recordings and slide transcripts. */
+/**
+ * The transcript's language menu, shared by recordings and slide transcripts: one tap shows a language already kept;
+ * translating with the city's AI (into a new language, or the rest of the shown one) asks first, shows its progress and
+ * can be stopped.
+ */
 export function TranslateBar({
   w,
   tp,
@@ -65,7 +70,9 @@ export function TranslateBar({
   readonly t: T;
 }): ReactNode {
   const [open, setOpen] = useState(false);
+  const [ask, setAsk] = useState<{ readonly lang: string; readonly rest: boolean } | null>(null);
   const [busy, setBusy] = useState<{ readonly lang: string; readonly done: number; readonly total: number } | null>(null);
+  const stopper = useRef<AbortController | null>(null);
   const existing = useMemo(() => [...tp.langs.keys()], [tp.langs]);
   const canAi = w.ai !== "" && !!translateTake && tp.segs.length > 0;
   const shownLangs = useMemo(() => {
@@ -74,35 +81,57 @@ export function TranslateBar({
     return out;
   }, [existing, lang]);
   const lines = useMemo(() => trLines(tp, lang), [tp, lang]);
-  const todo = lang && canAi && !busy ? lines.filter((s) => s.state === "none" || s.state === "stale").length : 0;
+  const rest = lang !== "" && canAi && !busy && lines.some((s) => s.state === "none");
   const available = TR_LANGS.filter((code) => !existing.includes(code));
 
   const runTranslate = async (target: string): Promise<void> => {
     if (!translateTake || busy) return;
-    setOpen(false);
+    const stop = new AbortController();
+    stopper.current = stop;
     onLang(target);
     setBusy({ lang: target, done: 0, total: tp.segs.length });
     try {
-      const res = await translateTake(tp.id, target, (done, total) => setBusy({ lang: target, done, total }));
-      if (res.total > 0)
-        toast(t("Translated into {lang} ({n, plural, one {# line} other {# lines}}).", { lang: endonym(target), n: fmt.number(res.done) }));
+      const res = await translateTake(tp.id, target, (done, total) => setBusy({ lang: target, done, total }), stop.signal);
+      if (stop.signal.aborted) toast(t("Translation stopped. The lines translated so far are kept."));
+      else if (res.total > 0) toast(t("Translated into {lang}.", { lang: endonym(target) }));
     } catch (err) {
       toast(said(err), true);
     } finally {
+      stopper.current = null;
       setBusy(null);
     }
+  };
+
+  const choose = (target: string, fill: boolean): void => {
+    setOpen(false);
+    setAsk({ lang: target, rest: fill });
   };
 
   if (shownLangs.length === 0 && !canAi) return null;
 
   return (
     <div className="ar-langs">
+      {busy ? (
+        <span className="ar-lang-busy" role="status">
+          <span>{t("Translating…")}</span>
+          <b>{`${busy.total > 0 ? Math.floor((busy.done / busy.total) * 100) : 0}%`}</b>
+          <button
+            type="button"
+            className="ar-dk-ic"
+            aria-label={t("Stop translating")}
+            title={t("Stop translating")}
+            onClick={() => stopper.current?.abort()}
+          >
+            <X size={14} aria-hidden="true" />
+          </button>
+        </span>
+      ) : null}
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
-          <button type="button" className={`ar-lang-btn${lang ? " on" : ""}`} disabled={!!busy} aria-label={t("Transcript language")}>
+          <button type="button" className={`ar-lang-btn${lang ? " on" : ""}`} aria-label={t("Transcript language")}>
             <Globe size={14} aria-hidden="true" />
-            <span>{busy ? `${fmt.number(busy.done)}/${fmt.number(busy.total)}` : lang ? endonym(lang) : t("Original")}</span>
-            {existing.length > 0 && !busy ? <span className="ar-lang-n">{fmt.number(existing.length + 1)}</span> : null}
+            <span>{lang ? endonym(lang) : t("Original")}</span>
+            {existing.length > 0 ? <span className="ar-lang-n">{fmt.number(existing.length + 1)}</span> : null}
             <ChevronDown size={12} className="ar-chev" aria-hidden="true" />
           </button>
         </PopoverTrigger>
@@ -137,21 +166,21 @@ export function TranslateBar({
               </button>
             ))}
           </div>
-          {todo > 0 ? (
-            <button type="button" className="ar-lang-fill" onClick={() => void runTranslate(lang)}>
+          {rest ? (
+            <button type="button" className="ar-lang-fill" onClick={() => choose(lang, true)}>
               <Sparkles size={13} aria-hidden="true" />
-              <span>{t("{n, plural, one {Translate # Line} other {Translate # Lines}}", { n: fmt.number(todo) })}</span>
+              <span>{t("Translate the rest")}</span>
             </button>
           ) : null}
-          {canAi && available.length > 0 ? (
+          {canAi && !busy && available.length > 0 ? (
             <div className="ar-lang-ai">
               <div className="ar-lang-ai-h">
                 <Sparkles size={12} aria-hidden="true" />
-                <span>{t("AI Translate")}</span>
+                <span>{t("Translate into")}</span>
               </div>
               <div className="ar-lang-grid">
                 {available.map((code) => (
-                  <button key={code} type="button" lang={code} className="ar-lang-chip" onClick={() => void runTranslate(code)}>
+                  <button key={code} type="button" lang={code} className="ar-lang-chip" onClick={() => choose(code, false)}>
                     {endonym(code)}
                   </button>
                 ))}
@@ -160,6 +189,25 @@ export function TranslateBar({
           ) : null}
         </PopoverContent>
       </Popover>
+      <AlertDialog
+        open={ask !== null}
+        onOpenChange={(on) => {
+          if (!on) setAsk(null);
+        }}
+        title={t("Translate the transcript into {lang}?", { lang: ask ? endonym(ask.lang) : "" })}
+        description={
+          ask?.rest
+            ? t("The lines not yet translated will be sent to this city’s AI.")
+            : t("The transcript will be sent to this city’s AI.")
+        }
+        cancelLabel={t("Cancel")}
+        actionLabel={t("Translate")}
+        onAction={() => {
+          const target = ask?.lang;
+          setAsk(null);
+          if (target) void runTranslate(target);
+        }}
+      />
     </div>
   );
 }
@@ -793,7 +841,6 @@ export function DeckRead({
                                   onClick={() => (editing ? assignLine(line.t) : seek(line.t))}
                                 >
                                   {showText}
-                                  {trLang && line.state === "stale" ? <small className="ar-tag warn">{t("Original edited")}</small> : null}
                                 </button>
                               </span>
                             );

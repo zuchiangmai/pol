@@ -716,18 +716,6 @@
     "src/apps/archive/view.jsx"
    ]
   },
-  "1mrgrz2eqp4": {
-   "s": "Original edited",
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "0r4ilr0aqg0": {
-   "s": "Not translated",
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
   "11u0mrq2ikv": {
    "s": "Page {n}",
    "f": [
@@ -766,12 +754,6 @@
   },
   "0pgi5hi0jgt": {
    "s": "Original",
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "1h9sqgz5n09": {
-   "s": "{n, plural, one {Translate # Line} other {Translate # Lines}}",
    "f": [
     "src/apps/archive/view.jsx"
    ]
