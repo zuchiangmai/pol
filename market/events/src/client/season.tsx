@@ -1,6 +1,6 @@
 import { hostsEvent } from "@pol/app-kit";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@pol/ui-kit/select";
-import { CalendarDays, CalendarRange, PenLine } from "lucide-react";
+import { Calendar, CalendarRange, PenLine } from "lucide-react";
 import type { ReactNode } from "react";
 import type { Ev } from "../model.ts";
 import type { PageProps } from "./event.tsx";
@@ -92,7 +92,7 @@ export function SeasonPage({ k, e }: PageProps): ReactNode {
     rows.push(
       <Row
         key={x.id}
-        icon={<CalendarDays aria-hidden />}
+        icon={<Calendar aria-hidden />}
         title={x.title}
         sub={[x.allDay ? t("All day") : clock(w), x.place].filter((s) => s !== "").join(" · ")}
         href={`/events/${evSlug(k, x)}`}
