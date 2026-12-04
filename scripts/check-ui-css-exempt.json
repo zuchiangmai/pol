@@ -82,7 +82,7 @@
   {
     "file": "market/archive/src/client/archive.css",
     "rule": "raw-css-color",
-    "max": 61
+    "max": 60
   },
   {
     "file": "market/bulletin/src/client/bulletin.css",

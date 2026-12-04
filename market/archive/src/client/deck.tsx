@@ -12,11 +12,13 @@ import {
   Globe,
   Headphones,
   Layers,
+  Maximize2,
+  Minimize2,
   SlidersHorizontal,
   Sparkles,
   X,
 } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { ArcFlip, ArcFlipSet, Archive, ArcTape, Block } from "../model.ts";
 import type { ArchiveFace, ArchiveProps, T } from "./face.ts";
 import type { Deck } from "./lib/deck.ts";
@@ -46,6 +48,10 @@ const sizeOf = (n: number): string =>
 const pageName = (n: number, t: T): string => (n ? t("第 {n} 页", { n }) : t("无幻灯片"));
 const artKey = (blockId: string, trLang: string): string => `${blockId}:${trLang || "orig"}`;
 const ARTICLE_CACHE = new Map<string, DeckArticle>();
+const hush = (quiet: { current: number }): void => {
+  quiet.current = Date.now() + 1200;
+};
+const SCROLL_KEYS = new Set(["PageDown", "PageUp", "ArrowDown", "ArrowUp", "Home", "End"]);
 
 /**
  * The transcript's language menu, shared by recordings and slide transcripts: one tap shows a language already kept;
@@ -283,7 +289,17 @@ export function DeckRead({
 
   const audio = useRef<HTMLAudioElement | null>(null);
   const after = useRef<{ at: number; play: boolean } | null>(null);
-  const secRefs = useRef<Map<number, HTMLElement>>(new Map());
+  const rootRef = useRef<HTMLElement | null>(null);
+  const barRef = useRef<HTMLDivElement | null>(null);
+  const nowRef = useRef<HTMLElement | null>(null);
+  const readRefs = useRef<Map<number, HTMLElement>>(new Map());
+  const native = useRef(false);
+  const jumped = useRef(0);
+  const quiet = useRef(0);
+  const [full, setFull] = useState(false);
+  const [barH, setBarH] = useState(0);
+  const [readT, setReadT] = useState<number | null>(null);
+  const [jump, setJump] = useState(0);
   const startMs = Math.max(0, Math.round(face.at() * 1000));
   const [n, setN] = useState(() => (tp ? (locate(tp, startMs)?.part.n ?? tp.parts[0]?.n ?? 0) : 0));
   const [cur, setCur] = useState(startMs);
@@ -328,14 +344,18 @@ export function DeckRead({
   const nowLine = useMemo(() => (tp ? tp.segs.reduce((k, s, i) => (s.t <= cur ? i : k), -1) : -1), [tp, cur]);
   const nowSec = useMemo(() => secs.reduce((k, s, i) => (s.t0 <= cur ? i : k), 0), [secs, cur]);
 
-  useEffect(() => {
-    if (!playing || !follow) return;
-    const el = secRefs.current.get(nowSec);
-    if (el && typeof el.scrollIntoView === "function") el.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, [nowSec, playing, follow]);
+  const readSec = readT === null ? nowSec : secs.reduce((k, s, i) => (s.t0 <= readT ? i : k), 0);
+  const shownSec = follow ? nowSec : readSec;
+  const stage = secs[shownSec];
+
+  const rejoin = (): void => {
+    setFollow(true);
+    setJump((j) => j + 1);
+  };
 
   const seek = (ms: number, play = true): void => {
     setCur(ms);
+    rejoin();
     if (!tp || !part) return;
     const hit = locate(tp, ms);
     if (!hit) return;
@@ -353,8 +373,10 @@ export function DeckRead({
   const toggle = (): void => {
     const a = audio.current;
     if (!a) return;
-    if (a.paused) a.play().catch(() => {});
-    else a.pause();
+    if (a.paused) {
+      rejoin();
+      a.play().catch(() => {});
+    } else a.pause();
   };
 
   const cycleRate = (): void => {
@@ -479,15 +501,149 @@ export function DeckRead({
     [mode, aiArt, tp, secs, lines, trLang, seps, missing],
   );
   const spanTotal = effectiveFlip ? Math.max(1, effectiveFlip.end - (effectiveFlip.flips[0]?.t ?? 0)) : total;
+  const nowPara = useMemo(
+    () => (article ? article.sections.flatMap((s) => s.paragraphs).reduce((k, p) => (p.t <= cur && p.t >= k ? p.t : k), -1) : -1),
+    [article, cur],
+  );
+  const nowKey = mode === "article" ? `a${nowPara}` : `s${nowLine}`;
+  const staged = secs.length > 0 && !fail;
+  const stagePage = editing ? pickPage : (stage?.n ?? 0);
+  const ratio = d && stagePage > 0 ? d.ratio(stagePage - 1) : 9 / 16;
+
+  useEffect(() => {
+    void nowKey;
+    void full;
+    if (!follow) return;
+    const forced = jumped.current !== jump;
+    jumped.current = jump;
+    if (!playing && !forced) return;
+    const el = nowRef.current ?? readRefs.current.get(secs[nowSec]?.t0 ?? 0);
+    if (!el || typeof el.scrollIntoView !== "function") return;
+    const box = full && rootRef.current ? rootRef.current.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+    const r = el.getBoundingClientRect();
+    const h = box.bottom - box.top;
+    if (!forced && r.top >= box.top + h * 0.2 && r.bottom <= box.top + h * 0.75) return;
+    hush(quiet);
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [nowKey, follow, playing, jump, full, secs, nowSec]);
+
+  useEffect(() => {
+    void mode;
+    void full;
+    void article;
+    void secs;
+    if (typeof IntersectionObserver === "undefined") return undefined;
+    hush(quiet);
+    const io = new IntersectionObserver(
+      (xs) => {
+        for (const x of xs) {
+          const at = x.target instanceof HTMLElement ? Number(x.target.dataset.t) : Number.NaN;
+          if (!x.isIntersecting || !Number.isFinite(at)) continue;
+          setReadT(at);
+          if (Date.now() > quiet.current) setFollow(false);
+        }
+      },
+      { rootMargin: "-30% 0px -69% 0px" },
+    );
+    for (const el of readRefs.current.values()) io.observe(el);
+    return () => io.disconnect();
+  }, [mode, full, article, secs]);
+
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return undefined;
+    const fit = (): void => {
+      hush(quiet);
+      const bar = barRef.current;
+      if (bar) setBarH(Math.ceil(bar.getBoundingClientRect().height));
+      if (native.current && !document.fullscreenElement) {
+        native.current = false;
+        setFull(false);
+      }
+    };
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    if (barRef.current) ro.observe(barRef.current);
+    fit();
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (native.current && document.fullscreenElement && typeof document.exitFullscreen === "function")
+        document.exitFullscreen().catch(() => {});
+    },
+    [],
+  );
+
+  const enterFull = (): void => {
+    if (full) return;
+    hush(quiet);
+    setFull(true);
+    setJump((j) => j + 1);
+    const el = rootRef.current;
+    el?.focus({ preventScroll: true });
+    if (el && document.fullscreenEnabled && typeof el.requestFullscreen === "function") {
+      el.requestFullscreen().then(
+        () => {
+          native.current = true;
+        },
+        () => {},
+      );
+    }
+  };
+
+  const exitFull = (): void => {
+    hush(quiet);
+    setFull(false);
+    setJump((j) => j + 1);
+    if (!native.current) return;
+    native.current = false;
+    if (document.fullscreenElement && typeof document.exitFullscreen === "function") document.exitFullscreen().catch(() => {});
+  };
+
+  const detach = (): void => {
+    if (follow) setFollow(false);
+  };
+
+  const keyed = (e: KeyboardEvent<HTMLElement>): void => {
+    if (e.key === "Escape" && full) {
+      e.preventDefault();
+      e.stopPropagation();
+      exitFull();
+      return;
+    }
+    const field = e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement;
+    if (!field && SCROLL_KEYS.has(e.key)) detach();
+  };
+
+  const readRef =
+    (at: number) =>
+    (el: HTMLElement | null): void => {
+      if (el) readRefs.current.set(at, el);
+      else readRefs.current.delete(at);
+    };
+
+  const holdNow = (el: HTMLElement | null): void => {
+    nowRef.current = el;
+  };
+
+  const turn = (step: number): void => {
+    const to = secs[shownSec + step];
+    if (to) seek(to.t0, playing);
+  };
 
   return (
-    <div
-      className="ar-dk-read"
-      onWheel={() => {
-        if (playing && follow) setFollow(false);
-      }}
+    <section
+      ref={rootRef}
+      className={`ar-dk-read${full ? " full" : ""}`}
+      aria-label={deckTitle}
+      tabIndex={-1}
+      onWheel={detach}
+      onTouchMove={detach}
+      onKeyDown={keyed}
     >
-      <div className="ar-dk-bar">
+      <div className="ar-dk-bar" ref={barRef}>
         <div className="ar-dk-playrow">
           {part ? (
             <>
@@ -554,6 +710,17 @@ export function DeckRead({
             ) : null}
             {tp ? (
               <TranslateBar w={w} tp={tp} lang={trLang} onLang={setTrLang} translateTake={face.translateTake} toast={toast} t={t} />
+            ) : null}
+            {staged ? (
+              <button
+                type="button"
+                className={`ar-dk-ic ar-dk-full${full ? " on" : ""}`}
+                aria-label={full ? t("退出全屏") : t("全屏")}
+                title={full ? t("退出全屏") : t("全屏")}
+                onClick={full ? exitFull : enterFull}
+              >
+                {full ? <Minimize2 size={15} aria-hidden="true" /> : <Maximize2 size={15} aria-hidden="true" />}
+              </button>
             ) : null}
             {canEditFlips && !editing && mode === "sync" ? (
               <button type="button" className="ar-dk-ic" aria-label={t("调整翻页")} title={t("调整翻页")} onClick={startEdit}>
@@ -725,128 +892,167 @@ export function DeckRead({
         </p>
       ) : null}
 
-      {mode === "article" && article ? (
-        <div className="ar-art">
-          <div className="ar-art-top">
-            {article.collapsed.length > 0 ? (
-              <details className="ar-art-fold">
-                <summary>{t("已折叠 {n} 页", { n: fmt.number(article.collapsed.length) })}</summary>
-                <div className="ar-dk-rest-grid">
-                  {article.collapsed.map((pg) => (
-                    <div key={pg} className="ar-dk-rest-card">
-                      {fail ? null : <Slide d={d} i={pg - 1} label={pageName(pg, t)} t={t} />}
-                      <span>{pageName(pg, t)}</span>
-                    </div>
-                  ))}
-                </div>
-              </details>
-            ) : null}
-            {canAi ? (
-              <button type="button" className="ar-dk-pill ar-art-ai" disabled={composing} onClick={() => void composeArticle()}>
-                <Sparkles size={13} aria-hidden="true" />
-                <span>{composing ? t("精排中…") : article.ai ? t("重新精排") : t("AI 精排")}</span>
-              </button>
-            ) : null}
-          </div>
-          {article.sections.map((sec) => (
-            <article key={`${sec.slide}-${sec.t}-${sec.title}`} className="ar-art-sec">
-              {sec.title ? <h3 className="ar-art-h">{sec.title}</h3> : null}
-              {sec.slide > 0 && !fail ? (
+      {secs.length > 0 ? (
+        <div className={`ar-dk-stage${fail ? " bare" : ""}`}>
+          {fail ? null : (
+            <div className="ar-dk-pin" style={{ "--dk-top": `${barH + 12}px`, "--dk-ratio": String(ratio) } as CSSProperties}>
+              {stagePage > 0 ? (
                 <button
                   type="button"
-                  className="ar-dk-slide-btn ar-art-slide"
-                  aria-label={t("从{page}开始播放", { page: pageName(sec.slide, t) })}
-                  onClick={() => seek(sec.t)}
+                  className="ar-dk-slide-btn"
+                  aria-label={full ? pageName(stagePage, t) : t("全屏")}
+                  onClick={enterFull}
                 >
-                  <Slide d={d} i={sec.slide - 1} label={pageName(sec.slide, t)} t={t} />
+                  <Slide d={d} i={stagePage - 1} label={pageName(stagePage, t)} t={t} />
+                  {full ? null : (
+                    <span className="ar-dk-grow" aria-hidden="true">
+                      <Maximize2 size={14} />
+                    </span>
+                  )}
                 </button>
-              ) : null}
-              {sec.paragraphs.map((p) => (
-                <p key={`${p.t}-${p.text.slice(0, 24)}`} className="ar-art-p" lang={trLang || undefined}>
-                  <span>{p.text}</span>
-                  <button type="button" className="ar-art-t" aria-label={t("从 {at} 播放", { at: clock(p.t) })} onClick={() => seek(p.t)}>
-                    {`▶ ${clock(p.t)}`}
-                  </button>
-                </p>
-              ))}
-              {sec.quote ? <blockquote className="ar-art-quote">{sec.quote}</blockquote> : null}
-            </article>
-          ))}
-        </div>
-      ) : secs.length > 0 ? (
-        <div className="ar-dk-secs">
-          {secs.map((sec, sIdx) => {
-            const paras = tp ? paragraphs(tp.segs, sec.idx) : [];
-            return (
-              <section
-                key={`${sec.k}-${sec.n}-${sec.t0}`}
-                className={`ar-dk-sec${sIdx === nowSec ? " on" : ""}`}
-                ref={(el) => {
-                  if (el) secRefs.current.set(sIdx, el);
-                  else secRefs.current.delete(sIdx);
-                }}
-              >
-                <div className="ar-dk-left">
-                  <div className="ar-dk-sticky">
-                    {sec.n > 0 ? (
-                      fail ? null : (
+              ) : (
+                <div className="ar-dk-noslide">{t("无幻灯片")}</div>
+              )}
+              <div className="ar-dk-meta">
+                <b>{pageName(stagePage, t)}</b>
+                {stage && !editing ? <span>{`${clock(stage.t0)}–${clock(stage.t1)}`}</span> : null}
+                {stage?.again && !editing ? <small className="ar-tag">{t("再次讲到")}</small> : null}
+                {editing ? null : (
+                  <span className="ar-dk-turn">
+                    <button type="button" className="ar-dk-ic" disabled={shownSec <= 0} aria-label={t("上一页")} onClick={() => turn(-1)}>
+                      <ChevronLeft size={14} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      className="ar-dk-ic"
+                      disabled={shownSec >= secs.length - 1}
+                      aria-label={t("下一页")}
+                      onClick={() => turn(1)}
+                    >
+                      <ChevronRight size={14} aria-hidden="true" />
+                    </button>
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+          <div className="ar-dk-flow">
+            {mode === "article" && article ? (
+              <>
+                <div className="ar-art-top">
+                  {article.collapsed.length > 0 ? (
+                    <details className="ar-art-fold">
+                      <summary>{t("已折叠 {n} 页", { n: fmt.number(article.collapsed.length) })}</summary>
+                      <div className="ar-dk-rest-grid">
+                        {article.collapsed.map((pg) => (
+                          <div key={pg} className="ar-dk-rest-card">
+                            {fail ? null : <Slide d={d} i={pg - 1} label={pageName(pg, t)} t={t} />}
+                            <span>{pageName(pg, t)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </details>
+                  ) : null}
+                  {canAi ? (
+                    <button type="button" className="ar-dk-pill ar-art-ai" disabled={composing} onClick={() => void composeArticle()}>
+                      <Sparkles size={13} aria-hidden="true" />
+                      <span>{composing ? t("精排中…") : article.ai ? t("重新精排") : t("AI 精排")}</span>
+                    </button>
+                  ) : null}
+                </div>
+                {article.sections.map((sec) => (
+                  <article key={`${sec.slide}-${sec.t}-${sec.title}`} className="ar-art-sec" ref={readRef(sec.t)} data-t={sec.t}>
+                    {sec.slide > 0 ? (
+                      <button
+                        type="button"
+                        className={`ar-dk-head${sec.slide === secs[nowSec]?.n ? " on" : ""}`}
+                        aria-label={t("从{page}开始播放", { page: pageName(sec.slide, t) })}
+                        onClick={() => seek(sec.t)}
+                      >
+                        {`${pageName(sec.slide, t)} · ${clock(sec.t)}`}
+                      </button>
+                    ) : null}
+                    {sec.title ? <h3 className="ar-art-h">{sec.title}</h3> : null}
+                    {sec.paragraphs.map((p) => (
+                      <p
+                        key={`${p.t}-${p.text.slice(0, 24)}`}
+                        ref={p.t === nowPara ? holdNow : undefined}
+                        className={`ar-art-p${p.t === nowPara ? " now" : ""}`}
+                        lang={trLang || undefined}
+                      >
+                        <span>{p.text}</span>
                         <button
                           type="button"
-                          className="ar-dk-slide-btn"
-                          aria-label={t("从{page}开始播放", { page: pageName(sec.n, t) })}
-                          onClick={() => seek(sec.t0)}
+                          className="ar-art-t"
+                          aria-label={t("从 {at} 播放", { at: clock(p.t) })}
+                          onClick={() => seek(p.t)}
                         >
-                          <Slide d={d} i={sec.n - 1} label={pageName(sec.n, t)} t={t} />
+                          {`▶ ${clock(p.t)}`}
                         </button>
-                      )
-                    ) : (
-                      <div className="ar-dk-noslide">{t("无幻灯片")}</div>
-                    )}
-                    <div className="ar-dk-meta">
-                      <b>{pageName(sec.n, t)}</b>
-                      <span>{`${clock(sec.t0)}–${clock(sec.t1)}`}</span>
-                      {sec.again ? <small className="ar-tag">{t("再次讲到")}</small> : null}
-                    </div>
-                  </div>
-                </div>
-                <div className="ar-dk-right">
-                  {paras.length > 0 ? (
-                    paras.map((p) => (
-                      <p key={p.t} className="ar-dk-p">
-                        <span className="ar-dk-pt">{clock(p.t)}</span>
-                        <span className="ar-dk-pw">
-                          {p.list.map((segIdx, pos) => {
-                            const line = lines[segIdx];
-                            if (!line) return null;
-                            const isNow = segIdx === nowLine;
-                            const showText = trLang && line.state !== "none" ? line.tr : line.text;
-                            const sep =
-                              pos === 0 ? "" : trLang ? gapOf(lines[p.list[pos - 1] ?? 0]?.tr || "", showText) : (seps[segIdx] ?? " ");
-                            return (
-                              <span key={line.t}>
-                                {sep}
-                                <button
-                                  type="button"
-                                  lang={trLang && line.state !== "none" ? trLang : undefined}
-                                  data-pin={editing ? pageName(pickPage, t) : undefined}
-                                  className={`ar-dk-sent${isNow ? " now" : ""}${editing ? " edit" : ""}${trLang && line.state === "none" ? " dim" : ""}`}
-                                  onClick={() => (editing ? assignLine(line.t) : seek(line.t))}
-                                >
-                                  {showText}
-                                </button>
-                              </span>
-                            );
-                          })}
-                        </span>
                       </p>
-                    ))
-                  ) : (
-                    <p className="ar-none-s">{tp ? t("本页无转写文字") : t("暂无关联录音转写")}</p>
-                  )}
-                </div>
-              </section>
-            );
-          })}
+                    ))}
+                    {sec.quote ? <blockquote className="ar-art-quote">{sec.quote}</blockquote> : null}
+                  </article>
+                ))}
+              </>
+            ) : (
+              secs.map((sec, sIdx) => {
+                const paras = tp ? paragraphs(tp.segs, sec.idx) : [];
+                return (
+                  <section
+                    key={`${sec.k}-${sec.n}-${sec.t0}`}
+                    className={`ar-dk-sec${sIdx === nowSec ? " on" : ""}`}
+                    ref={readRef(sec.t0)}
+                    data-t={sec.t0}
+                  >
+                    <button
+                      type="button"
+                      className={`ar-dk-head${sIdx === nowSec ? " on" : ""}`}
+                      aria-label={t("从{page}开始播放", { page: pageName(sec.n, t) })}
+                      onClick={() => seek(sec.t0)}
+                    >
+                      {`${pageName(sec.n, t)} · ${clock(sec.t0)}`}
+                      {sec.again ? <small className="ar-tag">{t("再次讲到")}</small> : null}
+                    </button>
+                    {paras.length > 0 ? (
+                      paras.map((p) => (
+                        <p key={p.t} className="ar-dk-p">
+                          <span className="ar-dk-pt">{clock(p.t)}</span>
+                          <span className="ar-dk-pw">
+                            {p.list.map((segIdx, pos) => {
+                              const line = lines[segIdx];
+                              if (!line) return null;
+                              const isNow = segIdx === nowLine;
+                              const showText = trLang && line.state !== "none" ? line.tr : line.text;
+                              const sep =
+                                pos === 0 ? "" : trLang ? gapOf(lines[p.list[pos - 1] ?? 0]?.tr || "", showText) : (seps[segIdx] ?? " ");
+                              return (
+                                <span key={line.t}>
+                                  {sep}
+                                  <button
+                                    type="button"
+                                    ref={isNow ? holdNow : undefined}
+                                    lang={trLang && line.state !== "none" ? trLang : undefined}
+                                    data-pin={editing ? pageName(pickPage, t) : undefined}
+                                    className={`ar-dk-sent${isNow ? " now" : ""}${editing ? " edit" : ""}${trLang && line.state === "none" ? " dim" : ""}`}
+                                    onClick={() => (editing ? assignLine(line.t) : seek(line.t))}
+                                  >
+                                    {showText}
+                                  </button>
+                                </span>
+                              );
+                            })}
+                          </span>
+                        </p>
+                      ))
+                    ) : (
+                      <p className="ar-none-s">{tp ? t("本页无转写文字") : t("暂无关联录音转写")}</p>
+                    )}
+                  </section>
+                );
+              })
+            )}
+          </div>
         </div>
       ) : fail ? null : (
         <div className="ar-fread">
@@ -890,21 +1096,12 @@ export function DeckRead({
           </ol>
         </div>
       ) : null}
-      {!follow && playing ? (
-        <button
-          type="button"
-          className="ar-dk-jump"
-          aria-label={t("回到播放位置")}
-          title={t("回到播放位置")}
-          onClick={() => {
-            setFollow(true);
-            const el = secRefs.current.get(nowSec);
-            el?.scrollIntoView({ behavior: "smooth", block: "start" });
-          }}
-        >
+      {!follow && secs.length > 0 ? (
+        <button type="button" className="ar-dk-jump" onClick={rejoin}>
           <ArrowDown size={15} aria-hidden="true" />
+          <span>{t("回到播放位置")}</span>
         </button>
       ) : null}
-    </div>
+    </section>
   );
 }

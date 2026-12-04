@@ -692,6 +692,14 @@
     {
       "s": "翻译",
       "en": "Translate"
+    },
+    {
+      "s": "全屏",
+      "en": "Full screen"
+    },
+    {
+      "s": "退出全屏",
+      "en": "Exit full screen"
     }
   ],
   "bulletin": [
