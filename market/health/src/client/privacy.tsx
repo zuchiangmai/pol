@@ -52,7 +52,7 @@ export function Privacy({ back }: { back: () => void }) {
       ],
     ],
     [
-      t("AI Assistants"),
+      t("External Assistants (MCP)"),
       [
         t(
           "The computer apps offer an MCP service: AI assistants can read health data only within what you allow, and every read is recorded.",

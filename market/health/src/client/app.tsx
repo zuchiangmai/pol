@@ -65,6 +65,9 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   const [appleSheet, setAppleSheet] = useState(false);
   const [editing, setEditing] = useState<LatestRow | null>(null);
   const [wipeAsk, setWipeAsk] = useState(0);
+  useEffect(() => {
+    if (ready) setWipeAsk(0);
+  }, [ready]);
   const clearDamaged = useCallback(() => {
     setWipeAsk((n) => n + 1);
     shell.go("health/more");
@@ -265,7 +268,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
           trying={trying}
           detail={dbDetail}
           onClear={clearDamaged}
-          {...(at ? { title: at === "chat" ? t("AI health assistant") : t("More") } : { back: onWhoopPage ? leaveWhoop : up })}
+          {...(at ? { title: at === "chat" ? t("Health Assistant") : t("More") } : { back: onWhoopPage ? leaveWhoop : up })}
         />
       );
   } else if ((device || secaDevice) && !ready)

@@ -168,7 +168,7 @@ const NAV: { id: At; path: string; icon: ReactNode }[] = [
   { id: "chat", path: "health/chat", icon: <MessageCircle /> },
   { id: "more", path: "health/more", icon: <Ellipsis /> },
 ];
-const navLabel = (id: At) => (id === "home" ? t("Dashboard") : id === "chat" ? t("AI") : t("More"));
+const navLabel = (id: At) => (id === "home" ? t("Dashboard") : id === "chat" ? t("Assistant") : t("More"));
 
 /** 手机：浮在内容下方的圆角胶囊（宽屏由 CSS 隐藏，改用侧栏） */
 export function Tabs({ at, go }: { at: At | null; go: (path: string) => void }) {

@@ -72,7 +72,7 @@ export function AiSettings({ deps, db, back }: { deps: Deps; db: boolean; back: 
 
   return (
     <div className="h-page h-ai">
-      <TopBar title={t("Private AI")} back="page" onBack={back} />
+      <TopBar title={t("Health Assistant")} back="page" onBack={back} />
       <p className="h-help h-ai-intro">{t("Cryptographic proofs keep your data private: no one but you can get it.")}</p>
       <Confirm
         open={asking}

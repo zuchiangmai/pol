@@ -330,7 +330,7 @@ export function More({
       </ul>
 
       <h2 className="h-sect" id="h-more-ai">
-        {t("Private AI")}
+        {t("Health Assistant")}
       </h2>
       <ul className="h-rows" aria-labelledby="h-more-ai">
         <li>

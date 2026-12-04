@@ -1309,7 +1309,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
   return (
     <section
       className="h-page h-chat"
-      aria-label={t("AI health assistant")}
+      aria-label={t("Health Assistant")}
       ref={page}
       onWheel={(e) => away(e.deltaY < 0)}
       onTouchMove={() => away(true)}
@@ -1319,7 +1319,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
       onDragLeave={left}
       onDrop={dropped}
     >
-      <TopBar title={t("AI health assistant")} right={right} />
+      <TopBar title={t("Health Assistant")} right={right} />
       {dragging ? (
         <div className="h-drop" aria-hidden="true">
           <FileUp />
@@ -1329,8 +1329,8 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
       ) : null}
       {ready === false ? (
         <section className="h-card">
-          <h2>{t("Set up private AI first")}</h2>
-          <p className="h-help">{t("The AI health assistant needs a Phala API key in Settings first.")}</p>
+          <h2>{t("Turn on the health assistant first")}</h2>
+          <p className="h-help">{t("The health assistant runs on encrypted, verified hardware. Turn it on to start.")}</p>
           <div className="h-actions">
             <Button variant="primary" onClick={() => deps.shell.go("health/ai")}>
               {t("Go to settings")}

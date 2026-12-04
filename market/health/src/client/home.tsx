@@ -646,7 +646,9 @@ export function DbNotice({
       {view === "nostore" ? (
         <Notice
           title={t("This window can’t keep health data.")}
-          body={t("Private windows can’t keep data on this device. Open PhysiMind in a regular window.")}
+          body={t(
+            "Private windows and some browsers can’t keep data on this device. Open PhysiMind in a regular window of a current browser.",
+          )}
         />
       ) : null}
       {view === "broken" ? (

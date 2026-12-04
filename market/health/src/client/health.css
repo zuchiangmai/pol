@@ -29,7 +29,7 @@
 }
 
 @scope (.health) {
-  .h-shell { flex: 1 1 auto; min-block-size: 0; display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: none; -webkit-overflow-scrolling: touch; scroll-padding-block: 72px calc(96px + env(safe-area-inset-bottom, 0px)); }
+  .h-shell { flex: 1 1 auto; min-block-size: 0; display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: none; -webkit-overflow-scrolling: touch; scroll-padding-block: calc(72px + env(safe-area-inset-top, 0px)) calc(96px + env(safe-area-inset-bottom, 0px)); }
   .h-side { display: none; }
   
   .h-top-sw { display: contents; }
@@ -69,7 +69,7 @@
   .h-start .h-rows { background: none; box-shadow: none; border-radius: 0; }
   .h-start .h-rows li { border-block-start: 1px solid var(--line); margin-inline-start: 18px; }
   .h-start .h-rows .h-rowbtn { padding-inline-start: 0; }
-  @media (max-width: 559px) {
+  @container app (max-width: 559px) {
     .h-start .h-rowbtn { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "i l c" "i v c"; column-gap: 10px; row-gap: 2px; }
     .h-start .h-rowbtn-i { grid-area: i; }
     .h-start .h-rowbtn-l { grid-area: l; }
@@ -388,7 +388,7 @@
   .h-tool, .h-send, .h-cite, .h-jump, .h-hello-list button, .h-open, .h-report, .h-fold, .h-rowbtn { -webkit-tap-highlight-color: transparent; }
   .h-cite { position: relative; }
   .h-cite::after, .h-jump::after { content: ""; position: absolute; inset: -4px; }
-  .h-cite::after { inset: -13px -2px; }
+  .h-cite::after { inset: -3px -2px; }
   .h-compose-box, .h-tabs nav, .h-jump { border: 1px solid transparent; }
   .h-tab[aria-current="page"] { background: var(--h-inset); color: var(--h-accent); }
 
@@ -756,7 +756,7 @@
   .h-seal-list li[data-s="run"] { font-weight: 500; }
   .h-seal-list small { margin-inline-start: 6px; font-size: 12px; color: var(--h-muted); font-variant-numeric: tabular-nums; }
   .h-seal-list code { margin-inline-start: 6px; font-size: 12px; color: var(--h-muted); overflow-wrap: anywhere; }
-  .h-seal[data-folded] { padding: 0; background: none; box-shadow: none; gap: 0; }
+  .h-seal[data-folded] { padding: 0; border: 0; background: none; box-shadow: none; gap: 0; }
   .h-seal[data-folded] > summary { list-style: none; cursor: pointer; inline-size: fit-content; gap: 8px; font-size: 13px; color: var(--h-muted2); }
   .h-seal[data-folded] > summary::-webkit-details-marker { display: none; }
   .h-seal[data-folded] .h-seal-mark { inline-size: 22px; block-size: 22px; }
@@ -837,7 +837,7 @@
   .h-send[data-stop] svg { inline-size: 14px; block-size: 14px; fill: currentColor; }
   .h-compose-note { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px 10px; margin: 0 0 8px; font-size: 13px; color: var(--h-muted); }
   .h-compose-note button { min-block-size: 44px; border: 0; background: none; padding: 4px 2px; font: inherit; font-weight: 600; color: var(--h-accent); cursor: pointer; }
-  .h-jump { position: absolute; inset-block-start: -34px; inset-inline-start: 50%; translate: -50% 0; display: grid; place-items: center; inline-size: 36px; block-size: 36px; border: 0; border-radius: 50%; background: var(--h-card); color: var(--h-ink); box-shadow: var(--h-shadow); cursor: pointer; animation: h-rise .2s ease-out; }
+  .h-jump { position: absolute; inset-block-start: -34px; inset-inline-start: 50%; translate: -50% 0; display: grid; place-items: center; inline-size: 36px; block-size: 36px; border: 1px solid transparent; border-radius: 50%; background: var(--h-card); color: var(--h-ink); box-shadow: var(--h-shadow); cursor: pointer; animation: h-rise .2s ease-out; }
   .h-jump svg { inline-size: 18px; block-size: 18px; }
   .h-shell:has(~ .h-tabs) .h-body:has(.h-compose) { padding-block-end: 0; }
   .h-shell:has(~ .h-tabs) .h-compose { inset-block-end: calc(72px + env(safe-area-inset-bottom, 0px)); padding-block-end: 12px; margin-block-end: calc(72px + env(safe-area-inset-bottom, 0px)); }
