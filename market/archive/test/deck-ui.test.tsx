@@ -521,6 +521,7 @@ test("SpacePage items view shows deck kind filter and dual-pane calendar event p
       actions={actions}
       ask={vi.fn()}
       setPicking={vi.fn()}
+      keys={() => () => {}}
       wide
       names={{ of: () => "Alice" }}
       useFile={() => undefined}

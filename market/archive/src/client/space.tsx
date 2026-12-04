@@ -222,6 +222,7 @@ export function SpacePage({
   actions,
   ask,
   setPicking,
+  keys,
   wide,
   names,
   useFile,
@@ -241,6 +242,7 @@ export function SpacePage({
   readonly actions: ArchiveProps["actions"];
   readonly ask: Ask;
   readonly setPicking: (on: boolean) => void;
+  readonly keys: ArchiveFace["keys"];
   readonly wide: boolean;
   readonly names: Names;
   readonly useFile: UseFile;
@@ -374,8 +376,9 @@ export function SpacePage({
   const kind = viewOf(look.kind, counts);
   const shown = useMemo(() => shownOf(cells, kind), [cells, kind]);
   const order = useMemo(() => shown.map((x) => x.b.id), [shown]);
-  const select = useSelecting(order, wide, setPicking);
+  const select = useSelecting(order, wide, setPicking, keys);
   const sel = select.sel;
+  const can = view === "blocks" && canSelect({ cells: cells.length, add: false, dests: w.dests.length });
   const query = useDeferredValue(q.trim());
   const type = (v: string): void => {
     actions.setQuery(v);
@@ -617,6 +620,7 @@ export function SpacePage({
                 tapes={w.tapes}
                 reports={w.reports}
                 pick={sel ? select.pick : undefined}
+                begin={!sel && can ? select.begin : undefined}
                 sel={sel}
                 names={names}
                 useFile={useFile}
@@ -672,9 +676,7 @@ export function SpacePage({
                 if (onEvent && v === "chans") pickEvent?.("");
               }}
             />
-            {view === "blocks" && canSelect({ cells: cells.length, add: false, dests: w.dests.length }) ? (
-              <SelectButton s={select} t={t} />
-            ) : null}
+            {can ? <SelectButton s={select} t={t} /> : null}
             {canNew ? (
               <Button className="ar-new-t" onClick={onNew}>
                 <KindIcon k="plus" />

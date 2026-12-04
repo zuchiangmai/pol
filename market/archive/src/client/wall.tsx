@@ -1,7 +1,7 @@
 import { fmt } from "@pol/ui/helpers";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { Layers } from "lucide-react";
-import { type ReactNode, useMemo } from "react";
+import { type ReactNode, useEffect, useMemo, useRef } from "react";
 import type { Archive, Block, Chan } from "../model.ts";
 import { sharerName } from "./block.tsx";
 import type { ArchiveProps, Names, T } from "./face.ts";
@@ -16,11 +16,20 @@ import { docLabel } from "./sections.tsx";
 
 type UseFile = ArchiveProps["useFile"];
 type Pick = ((id: string, range: boolean) => void) | undefined;
+type Begin = ((id: string) => void) | undefined;
 
 const LOCK = (
   <svg className="ar-ic" viewBox="0 0 24 24" aria-hidden="true">
     <path d="M4 11h16v10H4zM8 11V7a4 4 0 0 1 8 0v4" />
   </svg>
+);
+
+const RING = (
+  <span className="ar-check-o">
+    <svg className="ar-ic" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M6 12.5l4 4L18 8.5" />
+    </svg>
+  </span>
 );
 
 const restOf = (b: Block): string => {
@@ -179,6 +188,7 @@ function Cell({
   tapes,
   reports,
   pick,
+  begin,
   sel,
   names,
   useFile,
@@ -192,6 +202,7 @@ function Cell({
   readonly tapes: Archive["tapes"];
   readonly reports?: Archive["reports"];
   readonly pick: Pick;
+  readonly begin: Begin;
   readonly sel: ReadonlySet<string> | null;
   readonly names: Names;
   readonly useFile: UseFile;
@@ -199,17 +210,32 @@ function Cell({
 }): ReactNode {
   const { b } = cell;
   const on = !!sel?.has(b.id);
-  const cls = `ar-pick ar-wc k-${cell.kind}${cell.wide ? " wide" : ""}${pick ? " picking" : ""}${on ? " on" : ""}${b.state === "hide" || b.waiting ? " hid" : ""}${b.private ? " mine" : ""}`;
+  const picking = pick !== undefined;
+  const self = useRef<HTMLElement | null>(null);
+  const keyed = useRef(false);
+  const was = useRef(picking);
+  useEffect(() => {
+    const turned = was.current !== picking;
+    was.current = picking;
+    if (turned && keyed.current) self.current?.focus({ preventScroll: true });
+    keyed.current = false;
+  });
+  const hold = (el: HTMLElement | null): void => {
+    self.current = el;
+  };
+  const marks = b.private || b.state === "hide" || b.waiting;
+  const cls = `ar-wc k-${cell.kind}${cell.wide ? " wide" : ""}${picking ? " picking" : ""}${picking || begin ? " can" : ""}${on ? " on" : ""}${b.state === "hide" || b.waiting ? " hid" : ""}${marks ? " marked" : ""}`;
   const by = [sharerName(b.sharer, names), ago(b.at)].filter(Boolean).join(" · ");
   const tags = b.in.flatMap((x) => {
     const e = x.chan === c?.id ? undefined : w.chans.get(x.chan);
     return e?.kind === "event" ? [e] : [];
   });
+  const name = nameOf(b, c, t);
   const inner = (
     <>
       <Face cell={cell} c={c} tapes={tapes} reports={reports} useFile={useFile} t={t} />
       <span className="ar-wc-cap">
-        {cell.kind === "text" ? null : <b className="ar-wc-t">{nameOf(b, c, t)}</b>}
+        {cell.kind === "text" ? null : <b className="ar-wc-t">{name}</b>}
         {tags.length ? (
           <span className="ar-wc-evs">
             {tags.map((x) => (
@@ -224,33 +250,69 @@ function Cell({
           <Unsent pending={!!b.pending} />
         </span>
       </span>
-      {b.private ? (
-        <span className="ar-lock" title={t("Private")}>
-          {LOCK}
-          <span className="sr">{t("Private")}</span>
+      {marks ? (
+        <span className="ar-wc-marks">
+          {b.private ? (
+            <span className="ar-lock" title={t("Private")}>
+              {LOCK}
+              <span className="sr">{t("Private")}</span>
+            </span>
+          ) : null}
+          {b.state === "hide" ? (
+            <span className="ar-hid">{t("Hidden")}</span>
+          ) : b.waiting ? (
+            <span className="ar-hid wait">{t("Awaiting approval")}</span>
+          ) : null}
         </span>
       ) : null}
-      {b.state === "hide" ? (
-        <span className="ar-hid">{t("Hidden")}</span>
-      ) : b.waiting ? (
-        <span className="ar-hid wait">{t("Awaiting approval")}</span>
-      ) : null}
-      {pick ? <span className="ar-check" aria-hidden="true" /> : null}
     </>
   );
-  if (pick)
-    return (
-      <button type="button" className={cls} onClick={(e) => pick(b.id, e.shiftKey)} aria-pressed={on} data-block={b.id}>
-        {inner}
-      </button>
-    );
   return (
-    <a className={cls} href={blockHrefOf(w, b.id, c?.id, chanCodes, blockCodes)} data-block={b.id}>
-      {inner}
-    </a>
+    <div className={cls} data-block={b.id}>
+      {pick ? (
+        <button
+          ref={hold}
+          type="button"
+          className="ar-pick"
+          onClick={(e) => {
+            keyed.current = e.detail === 0;
+            pick(b.id, e.shiftKey);
+          }}
+          aria-pressed={on}
+        >
+          {inner}
+        </button>
+      ) : (
+        <a ref={hold} className="ar-pick" href={blockHrefOf(w, b.id, c?.id, chanCodes, blockCodes)}>
+          {inner}
+        </a>
+      )}
+      {pick ? (
+        <span className="ar-check" aria-hidden="true">
+          {RING}
+        </span>
+      ) : begin ? (
+        <button
+          type="button"
+          className="ar-check"
+          aria-label={t("Select {name}", { $ctx: "Button: the round check on an item; starts selecting with this item", name })}
+          aria-pressed={false}
+          onClick={(e) => {
+            keyed.current = e.detail === 0;
+            begin(b.id);
+          }}
+        >
+          {RING}
+        </button>
+      ) : null}
+    </div>
   );
 }
 
+/**
+ * The wall of cells. While selecting, `pick` toggles a cell; otherwise each cell opens, and when `begin` is given its
+ * round check starts the selection with that cell.
+ */
 export function Wall({
   w,
   cells,
@@ -258,6 +320,7 @@ export function Wall({
   tapes,
   reports,
   pick,
+  begin,
   sel,
   names,
   useFile,
@@ -269,6 +332,7 @@ export function Wall({
   readonly tapes: Archive["tapes"];
   readonly reports?: Archive["reports"];
   readonly pick: Pick;
+  readonly begin?: Begin;
   readonly sel: ReadonlySet<string> | null;
   readonly names: Names;
   readonly useFile: UseFile;
@@ -291,6 +355,7 @@ export function Wall({
             tapes={tapes}
             reports={reports}
             pick={pick}
+            begin={begin}
             sel={sel}
             names={names}
             useFile={useFile}

@@ -159,7 +159,7 @@ test("the city's 素材 is one wall of every material, newest first, those in no
     data.KEPT,
   ]);
   expect(box.querySelector(".ar-wall > .wide")).toBeNull();
-  expect(box.querySelector(`[data-block="${data.LOOSE}"]`)?.getAttribute("href")).toBe(`/archive/b/${short(data.LOOSE)}`);
+  expect(box.querySelector(`[data-block="${data.LOOSE}"] > a.ar-pick`)?.getAttribute("href")).toBe(`/archive/b/${short(data.LOOSE)}`);
   const choices = () => [...box.querySelectorAll(".ar-look button")];
   expect(choices().map((b) => b.textContent)).toEqual(["全部10", "纪要1", "录音1", "图片2", "文件1", "链接2", "文字3"]);
   await act(async () => (choices()[3] as HTMLElement).click());
@@ -206,7 +206,9 @@ test("an event's page is one wall: recordings and minutes first and wide, each c
     data.HIDDEN,
   ]);
   expect(cells.map((x) => x.classList.contains("wide"))).toEqual([true, true, false, false, false, false, false]);
-  expect(cells[0]?.getAttribute("href")).toBe(`/archive/c/${short(data.EVENT)}/b/${short(data.AUDIO)}`);
+  expect(cells[0]?.querySelector(":scope > a.ar-pick")?.getAttribute("href")).toBe(
+    `/archive/c/${short(data.EVENT)}/b/${short(data.AUDIO)}`,
+  );
   expect(box.querySelector(".ar-sec")).toBeNull();
   expect(box.querySelector(`[data-block="${data.TEXT}"] .unsent`)).not.toBeNull();
   expect(box.querySelector(`[data-block="${data.HIDDEN}"] .ar-hid`)?.textContent).toBe("已隐藏");
@@ -507,7 +509,7 @@ test("on a wide screen a block opened in an event is a modal layer over its wall
   const frame = box.querySelector(".ar-frame") as HTMLElement;
   const wall = box.querySelector(".ar-wall");
   frame.scrollTop = 120;
-  const opened = box.querySelector(`a.ar-wc[data-block="${data.PHOTO}"]`) as HTMLElement;
+  const opened = box.querySelector(`[data-block="${data.PHOTO}"] > a.ar-pick`) as HTMLElement;
   box.addEventListener("click", (e) => e.preventDefault());
   await act(async () => opened.click());
   await moveTo(`c/${data.EVENT}/b/${data.PHOTO}`);
@@ -697,11 +699,11 @@ test("a set's 「活动和专题」 after its wall are the space page's rows, ea
 
 const barOf = (box: HTMLElement) => [...box.querySelectorAll(".ui-bulk button")].map((b) => b.textContent);
 const selected = (box: HTMLElement) =>
-  [...box.querySelectorAll('button.ar-pick[aria-pressed="true"]')].map((x) => x.getAttribute("data-block"));
+  [...box.querySelectorAll('button.ar-pick[aria-pressed="true"]')].map((x) => x.parentElement?.getAttribute("data-block"));
 const connects = (asked: unknown[][]) => asked.filter((a) => a[0] === "connect").map((a) => a.slice(1));
 async function choosing(box: HTMLElement, ids: readonly string[]): Promise<void> {
   await act(async () => click(box, ".ar-sel-b"));
-  for (const id of ids) await act(async () => click(box, `button.ar-pick[data-block="${id}"]`));
+  for (const id of ids) await act(async () => click(box, `[data-block="${id}"] > button.ar-pick`));
 }
 async function press(box: HTMLElement, words: string): Promise<void> {
   const b = [...box.querySelectorAll<HTMLElement>(".ui-bulk button")].find((x) => x.textContent === words);
@@ -773,12 +775,119 @@ test("选择 is there for someone who may add here or has somewhere to add to; t
   expect(box.querySelector(".ar-sel-b")).toBeNull();
 });
 
+const checkOf = (box: HTMLElement, id: string) => box.querySelector<HTMLElement>(`.ar-wall > [data-block="${id}"] > .ar-check`);
+
+test("the round check at a cell's corner starts selecting with that cell and opens nothing; letting the last one go ends it", async () => {
+  const went: string[] = [];
+  const asked: unknown[][] = [];
+  const box = await page(`c/${data.EVENT}`, {}, undefined, asked, { go: (to: string) => void went.push(to) });
+  const checks = [...box.querySelectorAll(".ar-wall > .ar-wc > .ar-check")];
+  expect(checks).toHaveLength(7);
+  expect(checks.every((x) => x.tagName === "BUTTON" && x.getAttribute("aria-pressed") === "false" && !x.closest("a, .ar-pick"))).toBe(true);
+  const check = checkOf(box, data.PHOTO) as HTMLElement;
+  expect(check.getAttribute("aria-label")).toBe("选择 合影");
+  expect(check.previousElementSibling?.matches("a.ar-pick")).toBe(true);
+
+  await act(async () => check.click());
+  expect(selected(box)).toEqual([data.PHOTO]);
+  expect(box.querySelector(".ui-bulk-label")?.textContent).toBe("已选 1");
+  expect(box.querySelector(".ar-sel-b")?.textContent).toBe("全选");
+  expect(box.querySelector(".ar-wall a")).toBeNull();
+  expect(box.querySelectorAll(".ar-wall > .ar-wc > span.ar-check[aria-hidden='true']")).toHaveLength(7);
+  expect(box.querySelector(".ar-wall button.ar-check")).toBeNull();
+  expect(went).toEqual([]);
+  expect(asked.filter((a) => a[0] === "replace")).toEqual([]);
+
+  await act(async () => click(box, `[data-block="${data.TEXT}"] > button.ar-pick`));
+  expect(selected(box)).toEqual([data.TEXT, data.PHOTO]);
+  await act(async () => click(box, `[data-block="${data.TEXT}"] > button.ar-pick`));
+  await act(async () => click(box, `[data-block="${data.PHOTO}"] > button.ar-pick`));
+  expect(box.querySelector(".ui-bulk")).toBeNull();
+  expect(box.querySelector(".ar-sel-b")?.textContent).toBe("选择");
+  expect(box.querySelector(`[data-block="${data.PHOTO}"] > a.ar-pick`)).not.toBeNull();
+  expect(checkOf(box, data.PHOTO)?.tagName).toBe("BUTTON");
+});
+
+test("a check pressed from the keyboard hands the focus to its cell, which Enter or Space then toggles", async () => {
+  const box = await page(`c/${data.EVENT}`);
+  const check = checkOf(box, data.LINK) as HTMLElement;
+  check.focus();
+  await act(async () => {
+    check.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 }));
+  });
+  const cell = box.querySelector(`[data-block="${data.LINK}"] > button.ar-pick`);
+  expect(document.activeElement).toBe(cell);
+  expect(cell?.getAttribute("aria-pressed")).toBe("true");
+  await act(async () => {
+    cell?.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 }));
+  });
+  expect(box.querySelector(".ui-bulk")).toBeNull();
+  expect(document.activeElement).toBe(box.querySelector(`[data-block="${data.LINK}"] > a.ar-pick`));
+});
+
+test("Escape ends a selection and leaves the page where it is; the next Escape goes back as before", async () => {
+  let heard: ((e: KeyboardEvent) => void)[] = [];
+  const keys = (h: (e: KeyboardEvent) => void) => {
+    heard.push(h);
+    return () => {
+      heard = heard.filter((x) => x !== h);
+    };
+  };
+  const press = (): KeyboardEvent => {
+    const e = new KeyboardEvent("keydown", { key: "Escape", cancelable: true });
+    for (const h of [...heard]) h(e);
+    return e;
+  };
+  const asked: unknown[][] = [];
+  const replaced = (): unknown[] => asked.filter((a) => a[0] === "replace").map((a) => a[1]);
+  const box = await page(`c/${data.EVENT}`, {}, undefined, asked, { keys });
+  await act(async () => checkOf(box, data.PHOTO)?.click());
+  await act(async () => click(box, `[data-block="${data.DOC}"] > button.ar-pick`));
+  expect(selected(box)).toEqual([data.PHOTO, data.DOC]);
+  let e: KeyboardEvent | undefined;
+  await act(async () => {
+    e = press();
+  });
+  expect(e?.defaultPrevented).toBe(true);
+  expect(box.querySelector(".ui-bulk")).toBeNull();
+  expect(box.querySelector(`[data-block="${data.PHOTO}"] > a.ar-pick`)).not.toBeNull();
+  expect(replaced()).toEqual([]);
+  await act(async () => {
+    press();
+  });
+  expect(replaced()).toEqual(["/archive"]);
+});
+
+test("no round check where 选择 is not offered: nowhere to add to, or a page the person may not add to", async () => {
+  const a = archiveOf({});
+  const ev = a.chans.get(data.EVENT) as Chan;
+  const nowhere: Archive = {
+    ...a,
+    chans: new Map(a.chans).set(data.EVENT, { ...ev, may: { add: false, file: false } }),
+    dests: [],
+  };
+  let box = await page(`c/${data.EVENT}`, {}, undefined, [], { useArchive: hookOf(cell(nowhere)) });
+  expect(box.querySelectorAll(".ar-wall > .ar-wc")).not.toHaveLength(0);
+  expect(box.querySelector(".ar-check")).toBeNull();
+  await unmount();
+  box = await page(`c/${data.QUIET}`);
+  expect(box.querySelector(".ar-sel-b")).toBeNull();
+  expect(box.querySelector(".ar-check")).toBeNull();
+  await unmount();
+  box = await page("", {}, blocksView, [], { useArchive: hookOf(cell({ ...a, dests: [] })) });
+  expect(box.querySelectorAll(".ar-wall > .ar-wc")).not.toHaveLength(0);
+  expect(box.querySelector(".ar-check")).toBeNull();
+  await unmount();
+  box = await page("", {}, blocksView);
+  expect(box.querySelectorAll(".ar-wall > .ar-wc > button.ar-check").length).toBe(box.querySelectorAll(".ar-wall > .ar-wc").length);
+});
+
 test("on a wide screen a Shift-click selects from the cell clicked last to this one, in the wall's order; 全选 adds what 查看 shows", async () => {
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1280);
   const box = await page(`c/${data.EVENT}`);
   const shift = (id: string) =>
     act(async () => {
-      box.querySelector(`button.ar-pick[data-block="${id}"]`)?.dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true }));
+      box.querySelector(`[data-block="${id}"] > button.ar-pick`)?.dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true }));
     });
   await choosing(box, [data.TEXT]);
   await shift(data.PHOTO);
@@ -786,7 +895,7 @@ test("on a wide screen a Shift-click selects from the cell clicked last to this 
   expect(box.querySelector(".ui-bulk-label")?.textContent).toBe("已选 3");
   await shift(data.MINUTES);
   expect(selected(box)).toEqual([data.MINUTES, data.TEXT, data.LINK, data.PHOTO]);
-  await act(async () => click(box, `button.ar-pick[data-block="${data.LINK}"]`));
+  await act(async () => click(box, `[data-block="${data.LINK}"] > button.ar-pick`));
   expect(selected(box)).toEqual([data.MINUTES, data.TEXT, data.PHOTO]);
   const choices = () => [...box.querySelectorAll<HTMLElement>(".ar-look button")];
   await act(async () => choices()[6]?.click());
@@ -801,7 +910,7 @@ test("on a wide screen a Shift-click selects from the cell clicked last to this 
   await choosing(narrow, [data.TEXT]);
   await act(async () => {
     narrow
-      .querySelector(`button.ar-pick[data-block="${data.PHOTO}"]`)
+      .querySelector(`[data-block="${data.PHOTO}"] > button.ar-pick`)
       ?.dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true }));
   });
   expect(selected(narrow)).toEqual([data.TEXT, data.PHOTO]);

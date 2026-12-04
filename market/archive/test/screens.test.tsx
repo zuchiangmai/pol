@@ -58,7 +58,7 @@ const PAGES: Readonly<Record<string, () => Promise<string>>> = {
       await page(ev, {}, async (box) => {
         click(box, ".ar-sel-b");
         await act(async () => {});
-        click(box, `button.ar-pick[data-block="${data.PHOTO}"]`);
+        click(box, `[data-block="${data.PHOTO}"] > button.ar-pick`);
       }),
     ),
   topic: async () => pageHtml(await page(`c/${data.TOPIC}`)),
@@ -95,7 +95,7 @@ async function picks(box: HTMLElement, ids: readonly string[]): Promise<void> {
   click(box, ".ar-sel-b");
   await act(async () => {});
   for (const id of ids) {
-    click(box, `button.ar-pick[data-block="${id}"]`);
+    click(box, `[data-block="${id}"] > button.ar-pick`);
     await act(async () => {});
   }
 }
