@@ -56,7 +56,7 @@ function cityEvents(scope: HomeScope, city: string): Ev[] {
   if (c && city !== c.id) return [];
   const out: Ev[] = [];
   for (const e of scope.world.values()) {
-    if (e.state === "cancelled") continue;
+    if (e.state === "cancelled" || e.kind === "season") continue;
     if (c ? ofCity(e, c) : shownAlone(e) && (city === "" || e.polis === city)) out.push(e);
   }
   return out;
@@ -65,7 +65,7 @@ function cityEvents(scope: HomeScope, city: string): Ev[] {
 function mineEvents(scope: HomeScope): Ev[] {
   const { me } = scope;
   if (!me) return [];
-  return [...scope.world.values()].filter((e) => namedHost(e, me) || e.people.has(me));
+  return [...scope.world.values()].filter((e) => e.kind !== "season" && (namedHost(e, me) || e.people.has(me)));
 }
 
 function matchesOf(scope: HomeScope, p: Plain): Ev[] {

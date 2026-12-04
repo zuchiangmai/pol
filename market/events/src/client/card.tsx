@@ -24,7 +24,7 @@ export const NEXT_ROWS = 5;
  */
 export function nextEvents(world: ReadonlyMap<string, Ev>, city: EvCity | null, now: number): readonly Ev[] {
   return [...world.values()]
-    .filter((e) => e.scope !== "link" && e.state !== "cancelled" && inCity(e, city) && !over(e, now))
+    .filter((e) => e.kind !== "season" && e.scope !== "link" && e.state !== "cancelled" && inCity(e, city) && !over(e, now))
     .sort((a, b) => a.start - b.start || a.id.localeCompare(b.id))
     .slice(0, NEXT_ROWS);
 }

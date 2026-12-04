@@ -67,6 +67,7 @@ function modelOf(over: Partial<EventsSnap> = {}): EventsModel {
     create: no,
     copy: no,
     edit: no,
+    pickSeason: no,
     state: no,
     setHosts: no,
     hostNow: async () => false,

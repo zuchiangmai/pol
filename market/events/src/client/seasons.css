@@ -1,0 +1,31 @@
+.se-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.se-head > .grow { flex: 1 1 auto; min-width: 0; }
+.se-back { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; color: var(--muted); }
+.se-back:hover, .se-back:focus-visible { background: var(--soft); color: var(--ink); }
+.se-h { margin: 22px 0 8px; font-size: 15px; font-weight: 600; }
+.se-list { display: flex; flex-direction: column; margin: 12px 0 0; padding: 4px 16px; list-style: none; }
+.se-list > li + li { border-top: 1px solid var(--line); }
+.se-list > li.cu-quiet { padding: 12px 0; }
+.se-row { display: flex; align-items: center; gap: 12px; min-height: 52px; color: inherit; text-decoration: none; }
+.se-row > svg { flex: none; width: 20px; height: 20px; color: var(--muted); }
+.se-pick { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 0; }
+.se-name { display: flex; flex: 1; flex-direction: column; min-width: 0; color: inherit; text-decoration: none; }
+.se-name b { font-weight: 600; overflow-wrap: anywhere; }
+.se-name span { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.se-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 0; }
+.se-tabs > button { padding: 6px 14px; border-radius: 999px; background: var(--soft); color: var(--soft-ink); font: inherit; font-size: 14px; font-weight: 600; }
+.se-tabs > button.on { background: var(--ink); color: var(--bg); }
+.se-form { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+.se-two, .se-three { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+.se-sel { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.se-sel > .sl-select { width: 100%; height: 40px; }
+.se-file { display: inline-flex; align-items: center; gap: 6px; }
+.se-file .cu-b { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.se-x { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; background: none; color: var(--muted); }
+.se-x:hover, .se-x:focus-visible { background: var(--soft); color: var(--ink); }
+.se-x:disabled { opacity: 0.4; }
+.se-x > svg { width: 18px; height: 18px; }
+.se-draft-h { display: flex; align-items: center; gap: 4px; }
+.se-draft-h > b { flex: 1; }
+.se-bad { margin: 0; font-size: 13.5px; color: var(--danger); }
+.se-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 14px; }
