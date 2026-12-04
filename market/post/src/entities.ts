@@ -6,6 +6,7 @@ import {
   type PostEntity,
   type PublishedNote,
   type ReplyEntry,
+  replyWaiting,
   type SocialAccount,
 } from "./model.ts";
 
@@ -48,7 +49,7 @@ export function entityViews(
   for (const entity of entities) {
     const accounts = cityAccounts.filter((a) => inEntity(entity, a));
     if (accounts.length === 0) continue;
-    const unanswered = replies.filter((r) => !r.repliedText && replyIn(accounts, r)).length;
+    const unanswered = replies.filter((r) => replyWaiting(r) && replyIn(accounts, r)).length;
     const stopped = drafts.filter((d) => (d.outcomes ?? []).some((o) => targetIn(platforms, accounts, o))).length;
     out.push({ entity, scope: `entity:${entity.key}`, accounts, waiting: unanswered + stopped, broken: accounts.some((a) => a.broken) });
   }
@@ -64,7 +65,7 @@ export function liveScope(scope: string, views: readonly EntityView[]): PostScop
 
 /** What waits on the person's own accounts: replies not yet answered, and drafts whose sending stopped. */
 export function mineWaiting(platforms: readonly PlatformStatus[], drafts: readonly PostDraft[], replies: readonly ReplyEntry[]): number {
-  const unanswered = replies.filter((r) => !r.repliedText && (r.owner === undefined || r.owner === "me")).length;
+  const unanswered = replies.filter((r) => replyWaiting(r) && (r.owner === undefined || r.owner === "me")).length;
   const stopped = drafts.filter((d) => (d.outcomes ?? []).some((o) => o.owner === "me" && accountOf(platforms, o) !== undefined)).length;
   return unanswered + stopped;
 }
