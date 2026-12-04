@@ -9,7 +9,7 @@ export function ThemesPane({ useThemes, chooseTheme, t }: HallProps): ReactNode 
   const chosen = useThemes((themes) => themes.chosen);
   return (
     <>
-      <ul className="plain set hl-themes" aria-label={t("Theme")}>
+      <ul className="plain set hl-rows hl-themes" aria-label={t("Theme")}>
         {list.map((theme) => {
           const on = theme.id === chosen;
           return (
