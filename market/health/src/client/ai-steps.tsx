@@ -1,6 +1,6 @@
 import { domain } from "@pol/locale/words";
 import { Check, LoaderCircle, Minus, ShieldCheck, ShieldX, X } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { checkLabel } from "./ai-trust.tsx";
 import { addStep, type StepRow } from "./chat-run.ts";
 import type { Step } from "./lib/ai/protocol.ts";
@@ -62,13 +62,13 @@ function groupTech(g: Group): string {
 function stageLabel(s: StepRow): string {
   switch (s.id) {
     case "attest":
-      return t("用一次性随机数取回网关的硬件证明");
+      return t("获取网关的硬件证明");
     case "custody":
       return t("核对网关密钥的托管和链上授权");
     case "cached":
       return t("沿用本设备 {time} 完成的验证", { time: s.detail ? new Date(s.detail).toLocaleTimeString() : "" });
     case "nodes":
-      return t("核对候选模型节点，只固定全部通过验证的");
+      return t("固定全部通过验证的模型节点");
     case "seal":
       return t("用网关已验证的公钥在本机加密请求");
     case "send":
@@ -126,7 +126,11 @@ function CheckRow({ s }: { s: StepRow }) {
   return (
     <li data-s={s.status}>
       <Icon status={s.status} />
-      <span>
+      <span
+        title={[stageLabel(s), n ? t("{pass}/{all} 个节点", n) : "", s.detail && s.id !== "cached" && !n ? s.detail : ""]
+          .filter(Boolean)
+          .join(" ")}
+      >
         {stageLabel(s)}
         {n ? <small>{t("{pass}/{all} 个节点", n)}</small> : null}
         {s.detail && s.id !== "cached" && !n ? <code>{s.detail}</code> : null}
@@ -135,9 +139,48 @@ function CheckRow({ s }: { s: StepRow }) {
   );
 }
 
+const STUCK_PX = 4;
+
+function StepLog({ steps, stopped }: { steps: readonly StepRow[]; stopped: boolean }) {
+  const box = useRef<HTMLOListElement>(null);
+  const stuck = useRef(true);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (el && stuck.current) el.scrollTop = el.scrollHeight;
+  });
+  const sorted = GROUPS.flatMap((g) => steps.filter((s) => groupOf(s.id) === g));
+  return (
+    <ol
+      ref={box}
+      className="h-seal-list h-seal-log"
+      data-stopped={stopped ? "" : undefined}
+      aria-label={t("验证日志")}
+      onScroll={(e) => {
+        const el = e.currentTarget;
+        stuck.current = el.scrollHeight - el.scrollTop - el.clientHeight < STUCK_PX;
+      }}
+    >
+      {sorted.map((s, i) => {
+        const g = groupOf(s.id);
+        const prev = sorted[i - 1];
+        return (
+          <Fragment key={s.id}>
+            {!prev || groupOf(prev.id) !== g ? (
+              <li className="h-seal-stage" data-s="info" title={`${groupName(g)} ${groupTech(g)}`}>
+                {groupName(g)} <code>{groupTech(g)}</code>
+              </li>
+            ) : null}
+            <CheckRow s={s} />
+          </Fragment>
+        );
+      })}
+    </ol>
+  );
+}
+
 /**
  * The verification seal shown while the AI works: four stages (the gateway's hardware, the model nodes, the encrypted
- * exchange, the signed receipt) as a bar that fills, and the checks of the stage under way as they happen. `folded`
+ * exchange, the signed receipt) as a bar that fills, and a log of the checks that only grows. `folded`
  * shows only its summary line, which opens to every check; the answer uses it once text arrives.
  */
 export function AiSteps({ steps, started, folded = false }: { steps: readonly StepRow[]; started: number; folded?: boolean }) {
@@ -203,18 +246,7 @@ export function AiSteps({ steps, started, folded = false }: { steps: readonly St
           );
         })}
       </ol>
-      {failed ? (
-        all
-      ) : (
-        <>
-          <p className="h-seal-tech">{groupTech(current)}</p>
-          <ol className="h-seal-list">
-            {rows(current).map((s) => (
-              <CheckRow key={s.id} s={s} />
-            ))}
-          </ol>
-        </>
-      )}
+      <StepLog steps={steps} stopped={failed} />
     </section>
   );
 }
