@@ -1,0 +1,182 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterEach, expect, test } from "vitest";
+import { localeHashId as h } from "./i18n-audit.ts";
+import { type Book, readBook } from "./words-live.ts";
+import { type MoveData, moveContexts, moveSentences } from "./words-move.ts";
+
+const L10N = "packages/locale/src/locale/l10n";
+const PAGE = "market/board/src/client/page.tsx";
+const INDEX = "market/board/src/client/index.ts";
+const REG = `export function apply(ctx) { ctx.slots.register({ name: "main", key: "board", locale: "board" }, Page); }`;
+let root: string;
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+type Packs = Record<string, Record<string, Record<string, string>>>;
+
+function repo(
+  files: Record<string, string>,
+  book: { packs: Packs; catalog?: Book["catalog"]; added?: Book["added"]; meta?: Book["meta"] },
+): string {
+  root = mkdtempSync(join(tmpdir(), "words-move-"));
+  const all: Record<string, string> = {
+    ...files,
+    [`${L10N}/catalog.json`]: JSON.stringify(book.catalog ?? {}),
+    [`${L10N}/added.json`]: JSON.stringify(book.added ?? {}),
+    [`${L10N}/meta.json`]: JSON.stringify(book.meta ?? {}),
+  };
+  for (const [loc, pack] of Object.entries({ "zh-Hans": {}, ...book.packs })) all[`${L10N}/packs/${loc}.json`] = JSON.stringify(pack);
+  for (const [path, text] of Object.entries(all)) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), text);
+  }
+  return root;
+}
+
+const data = (more: Partial<MoveData> = {}): MoveData => ({ ctx: {}, note: {}, fix: [], keep: [], ...more });
+
+test("a context or note said in Chinese becomes English, and every pack follows the sentence to its new id", () => {
+  const page = `export const A = (t) => [t("保存", { $ctx: "按钮" }), t("{n} 项", { n: 1, $note: "数字在前" })];`;
+  const old = h("保存", "按钮");
+  const r = repo(
+    { [INDEX]: REG, [PAGE]: page },
+    {
+      packs: { en: { board: { [old]: "Save" } }, fr: { board: { [old]: "Enregistrer" } } },
+      added: { board: [{ s: "保存", ctx: "按钮", en: "Save" }] },
+      meta: { board: { key: [old], prev: { [old]: ["0ld"] } } },
+    },
+  );
+  const out = moveContexts(r, readBook(r), data({ ctx: { 按钮: "button" }, note: { 数字在前: "the number comes first" } }));
+  expect(out.problems).toEqual([]);
+  expect(out.texts.get(PAGE)).toBe(
+    `export const A = (t) => [t("保存", { $ctx: "button" }), t("{n} 项", { n: 1, $note: "the number comes first" })];`,
+  );
+  const now = h("保存", "button");
+  expect(out.book.packs.fr?.board?.[now]).toBe("Enregistrer");
+  expect(out.book.packs.en?.board?.[now]).toBe("Save");
+  expect(out.book.added.board?.at(-1)).toEqual({ s: "保存", ctx: "button", en: "Save" });
+  expect(Object.keys(out.book.added.board?.at(-1) ?? {})).toEqual(["s", "ctx", "en"]);
+  expect(out.book.meta.board?.key).toContain(now);
+  expect(out.book.meta.board?.prev?.[now]).toEqual(["0ld"]);
+});
+
+test("a context with no English yet stops the move and says which one", () => {
+  const r = repo({ [INDEX]: REG, [PAGE]: `export const A = (t) => t("保存", { $ctx: "按钮" });` }, { packs: { en: {} } });
+  const out = moveContexts(r, readBook(r), data());
+  expect(out.problems).toEqual([
+    expect.stringMatching(/^market\/board\/src\/client\/page\.tsx:1: "按钮" has no English in scripts\/words-move\.json ctx/),
+  ]);
+});
+
+test("a sentence becomes its English; the Chinese goes to zh-Hans and every other pack follows to the new id", () => {
+  const old = h("已发布");
+  const r = repo(
+    {
+      [INDEX]: REG,
+      [PAGE]: `export const A = (t) => t("已发布");`,
+      "market/board/src/client/other.tsx": `export const B = (t) => t("草稿");`,
+    },
+    {
+      packs: { en: { board: { [old]: "Published", [h("草稿")]: "Draft" } }, fr: { board: { [old]: "Publié" } } },
+      catalog: { board: { [old]: { s: "已发布", note: "status" } } },
+    },
+  );
+  const out = moveSentences(r, readBook(r), data(), [PAGE]);
+  expect(out.problems).toEqual([]);
+  expect(out.texts.get(PAGE)).toBe(`export const A = (t) => t("Published");`);
+  expect(out.texts.has("market/board/src/client/other.tsx")).toBe(false);
+  const now = h("Published");
+  expect(out.book.packs["zh-Hans"]?.board?.[now]).toBe("已发布");
+  expect(out.book.packs.fr?.board?.[now]).toBe("Publié");
+  expect(out.book.packs.en?.board?.[now]).toBeUndefined();
+  expect(out.book.catalog.board?.[now]).toEqual({ s: "Published", note: "status" });
+  expect(Object.keys(out.book.catalog.board?.[now] ?? {})).toEqual(["s", "note"]);
+});
+
+test("where another domain says the same Chinese in other English, that domain keeps its English as an override", () => {
+  const old = h("已发布");
+  const r = repo(
+    { [INDEX]: REG, [PAGE]: `export const A = (t) => t("已发布");` },
+    { packs: { en: { board: { [old]: "Published" }, os: { [old]: "Released" } } } },
+  );
+  const out = moveSentences(r, readBook(r), data(), [PAGE]);
+  const now = h("Published");
+  expect(out.book.packs.en?.os?.[now]).toBe("Released");
+  expect(out.book.packs.en?.board?.[now]).toBeUndefined();
+  expect(out.book.packs["zh-Hans"]?.os?.[now]).toBe("已发布");
+});
+
+test("a sentence held apart from its call moves with each context some pack says it in", () => {
+  const page = `export const TABS = [{ label: "首页" }];\nexport const A = (t, tab) => t(tab.label, { $ctx: "tab" });`;
+  const old = h("首页", "tab");
+  const r = repo({ [INDEX]: REG, [PAGE]: page }, { packs: { en: { board: { [old]: "Home" } }, ja: { board: { [old]: "ホーム" } } } });
+  const out = moveSentences(r, readBook(r), data(), [PAGE]);
+  expect(out.texts.get(PAGE)).toContain(`{ label: "Home" }`);
+  expect(out.book.packs.ja?.board?.[h("Home", "tab")]).toBe("ホーム");
+  expect(out.book.packs["zh-Hans"]?.board?.[h("Home", "tab")]).toBe("首页");
+  expect(out.book.added.board).toEqual([{ s: "Home", ctx: "tab" }]);
+});
+
+test("a corrected English replaces a wrong one, and a context told apart is written into the call", () => {
+  const page = `export const A = (t) => [t("重新排版"), t("隐藏"), t("已隐藏", { n: 1 })];`;
+  const r = repo(
+    { [INDEX]: REG, [PAGE]: page },
+    {
+      packs: {
+        en: { board: { [h("重新排版")]: "Try Again", [h("隐藏")]: "Hidden", [h("已隐藏")]: "Hidden" } },
+        fr: { board: { [h("隐藏")]: "Masquer" } },
+      },
+    },
+  );
+  const fix = [
+    { domain: "board", zh: "重新排版", ctxZh: "", do: "en" as const, value: "Lay Out Again" },
+    { domain: "board", zh: "隐藏", ctxZh: "", do: "ctx" as const, value: "action" },
+    { domain: "board", zh: "已隐藏", ctxZh: "", do: "ctx" as const, value: "status" },
+  ];
+  const out = moveSentences(r, readBook(r), data({ fix }), [PAGE]);
+  expect(out.problems).toEqual([]);
+  expect(out.texts.get(PAGE)).toBe(
+    `export const A = (t) => [t("Lay Out Again"), t("Hidden", { $ctx: "action" }), t("Hidden", { $ctx: "status", n: 1 })];`,
+  );
+  expect(out.book.packs.fr?.board?.[h("Hidden", "action")]).toBe("Masquer");
+  expect(out.book.packs.en?.board?.[h("Lay Out Again")]).toBeUndefined();
+  expect(out.book.packs["zh-Hans"]?.board?.[h("Hidden", "status")]).toBe("已隐藏");
+});
+
+test("two Chinese sentences that would land on one English id stop the move and are both named", () => {
+  const page = `export const A = (t) => [t("名称"), t("名字")];`;
+  const r = repo({ [INDEX]: REG, [PAGE]: page }, { packs: { en: { board: { [h("名称")]: "Name", [h("名字")]: "Name" } } } });
+  const out = moveSentences(r, readBook(r), data(), [PAGE]);
+  expect(out.problems).toEqual([expect.stringMatching(/collision: board "Name".*"名称".*"名字"|collision: board "Name".*"名字".*"名称"/)]);
+  expect(out.texts.size).toBe(0);
+});
+
+test("Chinese that is no translation source stays, a call with no English is reported, and kept files are left alone", () => {
+  const page = `export const A = (t) => { if (!t) throw new Error("坏了"); return t("没译"); };`;
+  const r = repo(
+    { [INDEX]: REG, [PAGE]: page, "market/board/src/client/keep.ts": `export const K = "已发布";` },
+    { packs: { en: { board: { [h("已发布")]: "Published" } } } },
+  );
+  const out = moveSentences(r, readBook(r), data({ keep: ["market/board/src/client/keep.ts"] }), ["market/board"]);
+  expect(out.problems).toEqual([expect.stringMatching(/^market\/board\/src\/client\/page\.tsx:1: "没译" has no English/)]);
+  expect(out.texts.has("market/board/src/client/keep.ts")).toBe(false);
+});
+
+test("a sentence whose English has other placeholders than its Chinese is reported", () => {
+  const r = repo(
+    { [INDEX]: REG, [PAGE]: `export const A = (t) => t("共{n}项", { n: 1 });` },
+    { packs: { en: { board: { [h("共{n}项")]: "{count} items" } } } },
+  );
+  const out = moveSentences(r, readBook(r), data(), [PAGE]);
+  expect(out.problems).toEqual([
+    expect.stringMatching(/placeholders: "共\{n\}项" says \{n\}, its English "\{count\} items" says \{count\}/),
+  ]);
+});
+
+test("the repository's contexts and notes all have English", () => {
+  const here = new URL("..", import.meta.url).pathname;
+  root = mkdtempSync(join(tmpdir(), "words-move-"));
+  const words = JSON.parse(readFileSync(join(here, "scripts/words-move.json"), "utf8")) as MoveData;
+  expect(moveContexts(here, readBook(here), words).problems).toEqual([]);
+}, 120_000);

@@ -1,0 +1,60 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterEach, expect, test } from "vitest";
+import { checkWords } from "./check-words.ts";
+import { localeHashId } from "./i18n-audit.ts";
+
+const here = new URL("..", import.meta.url).pathname;
+const PAGE = "market/board/src/client/page.tsx";
+const HANS = "packages/locale/src/locale/l10n/packs/zh-Hans.json";
+let root: string;
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+function repo(files: Record<string, string>, hans: Record<string, Record<string, string>> = {}): string {
+  root = mkdtempSync(join(tmpdir(), "check-words-"));
+  for (const [path, text] of Object.entries({ ...files, [HANS]: JSON.stringify(hans) })) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), text);
+  }
+  return root;
+}
+
+test("a sentence, context or note the code says in Chinese is reported where it is, with the fix", () => {
+  const page = [
+    `export const A = (t) => t("已发布");`,
+    `export const B = (t) => t("Saved", { $ctx: "按钮" });`,
+    `export const C = (t) => t("Saved", { $note: "保存以后" });`,
+  ].join("\n");
+  const hans = { board: { [localeHashId("Saved", "按钮")]: "已保存", [localeHashId("Saved")]: "已保存" } };
+  expect(checkWords(repo({ [PAGE]: page }, hans), [])).toEqual([
+    expect.stringMatching(/^market\/board\/src\/client\/page\.tsx:1: han-source: "已发布" .*Fix: /),
+    expect.stringMatching(/^market\/board\/src\/client\/page\.tsx:2: han-ctx: "按钮" .*Fix: /),
+    expect.stringMatching(/^market\/board\/src\/client\/page\.tsx:3: han-note: "保存以后" .*Fix: /),
+  ]);
+});
+
+test("an English sentence needs its Simplified Chinese in its domain, or in os where the call may fall back to it", () => {
+  const page = `export const A = (t, tOs) => [t("Published"), t("Draft"), tOs("Close"), t("{n}")];`;
+  const hans = { board: { [localeHashId("Published")]: "已发布" }, os: { [localeHashId("Close")]: "关闭" } };
+  expect(checkWords(repo({ [PAGE]: page }, hans), [])).toEqual([
+    expect.stringMatching(
+      /^market\/board\/src\/client\/page\.tsx:1: no-zh-Hans: "Draft" has no Simplified Chinese in domain "board" \(or "os"\).*Fix: /,
+    ),
+  ]);
+});
+
+test("a file not yet moved to English may still say Chinese, and leaves the list once it no longer does", () => {
+  const files = { [PAGE]: `export const A = (t) => t("已发布");`, "market/board/src/client/done.tsx": `export const B = 1;` };
+  expect(checkWords(repo(files), [PAGE])).toEqual([]);
+  rmSync(root, { recursive: true, force: true });
+  expect(checkWords(repo(files), [PAGE, "market/board/src/client/done.tsx"])).toEqual([
+    expect.stringMatching(/^scripts\/check-words-exempt\.json: stale: market\/board\/src\/client\/done\.tsx says no Chinese .*Fix: /),
+  ]);
+});
+
+test("the repository says no Chinese outside the files listed as not yet moved", () => {
+  root = mkdtempSync(join(tmpdir(), "check-words-"));
+  const exempt = JSON.parse(readFileSync(join(here, "scripts/check-words-exempt.json"), "utf8")) as string[];
+  expect(checkWords(here, exempt)).toEqual([]);
+}, 120_000);

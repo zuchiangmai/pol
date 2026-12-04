@@ -325,14 +325,6 @@
     "src/apps/archive/deck-edit.tsx"
    ]
   },
-  "1l8rdnqzq9y": {
-   "s": "保存",
-   "ctx": "按钮：保存改动",
-   "f": [
-    "src/apps/archive/deck-edit.tsx",
-    "src/apps/archive/index.js"
-   ]
-  },
   "19s500g8ter": {
    "s": "开始",
    "f": [
@@ -346,29 +338,8 @@
     "src/apps/archive/deck-edit.tsx"
    ]
   },
-  "1mpvzd4se4x": {
-   "s": "忽略",
-   "ctx": "按钮：忽略一条翻页建议",
-   "f": [
-    "src/apps/archive/deck-edit.tsx"
-   ]
-  },
-  "1dazv3u2q2h": {
-   "s": "恢复",
-   "ctx": "按钮：恢复图文稿翻页记录的一个更早的版本",
-   "f": [
-    "src/apps/archive/deck-edit.tsx"
-   ]
-  },
   "1s8p8e1yr5y": {
    "s": "撤销",
-   "f": [
-    "src/apps/archive/deck-edit.tsx"
-   ]
-  },
-  "14d9e70dy4q": {
-   "s": "放弃",
-   "ctx": "按钮：放弃编辑翻页时没保存的改动",
    "f": [
     "src/apps/archive/deck-edit.tsx"
    ]
@@ -389,13 +360,6 @@
   },
   "27bpwcfbsyk": {
    "s": "结束",
-   "f": [
-    "src/apps/archive/deck-edit.tsx"
-   ]
-  },
-  "1hyp8n45thk": {
-   "s": "采用",
-   "ctx": "按钮：采用一条翻页建议",
    "f": [
     "src/apps/archive/deck-edit.tsx"
    ]
@@ -747,13 +711,6 @@
     "src/apps/archive/index.js"
    ]
   },
-  "0qr0tl3cncw": {
-   "s": "添加",
-   "ctx": "按钮：添加演示文稿",
-   "f": [
-    "src/apps/archive/index.js"
-   ]
-  },
   "25fn43ib7nb": {
    "s": "添加",
    "f": [
@@ -997,13 +954,6 @@
     "src/apps/archive/view.jsx"
    ]
   },
-  "17vksf34vpm": {
-   "s": "{n} 个",
-   "ctx": "信息栏：专题数",
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
   "0k8xgmiqdpe": {
    "s": "上一件",
    "ctx": "按钮：频道里的上一件素材",
@@ -1084,13 +1034,6 @@
   },
   "0347ujytc1s": {
    "s": "回到播放位置",
-   "f": [
-    "src/apps/archive/view.jsx"
-   ]
-  },
-  "1uilli2fu5h": {
-   "s": "花园",
-   "ctx": "按钮：去这个人的花园（个人主页）",
    "f": [
     "src/apps/archive/view.jsx"
    ]
@@ -1865,13 +1808,6 @@
     "src/apps/curate/index.js"
    ]
   },
-  "23dyox8z2el": {
-   "s": "审核",
-   "ctx": "链接：去策展里审这一场",
-   "f": [
-    "src/apps/curate/index.js"
-   ]
-  },
   "0a3okt8gika": {
    "s": "已复制",
    "f": [
@@ -1882,14 +1818,6 @@
    "s": "常用地点最多 {n} 个",
    "f": [
     "src/apps/curate/index.js"
-   ]
-  },
-  "0n1soidqyok": {
-   "s": "撤回",
-   "ctx": "按钮：把通过了的活动从城的日历上撤下来",
-   "f": [
-    "src/apps/curate/index.js",
-    "src/apps/curate/view.jsx"
    ]
   },
   "04vufc4r5wf": {
@@ -2183,13 +2111,6 @@
     "src/apps/curate/view.jsx"
    ]
   },
-  "0fyjxu9a6l6": {
-   "s": "已撤回",
-   "ctx": "活动的审核状态：进过城的日历、又撤下来了",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
   "1w73d0hq0wk": {
    "s": "已结束",
    "ctx": "活动的状态：结束了",
@@ -2292,13 +2213,6 @@
   },
   "1vsbwf4yp5s": {
    "s": "搜索活动",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "1l6mn7aqdjw": {
-   "s": "撤回",
-   "ctx": "标题：谁、什么时候把这一场从城的日历上撤回",
    "f": [
     "src/apps/curate/view.jsx"
    ]
@@ -2542,13 +2456,6 @@
   }
  },
  "echo": {
-  "058vvfu3jci": {
-   "s": "其他",
-   "ctx": "剧场的一格：别的平台",
-   "f": [
-    "src/apps/echo/card.js"
-   ]
-  },
   "1lrdsfjrmuf": {
    "s": "小红书",
    "f": [
@@ -2684,27 +2591,6 @@
    "prev": [
     "00ikycuycrn"
    ],
-   "f": [
-    "src/apps/echo/view.jsx"
-   ]
-  },
-  "0fo7xmuqtc4": {
-   "s": "保存",
-   "ctx": "按钮：保存类别",
-   "f": [
-    "src/apps/echo/view.jsx"
-   ]
-  },
-  "1cdgp80n8z3": {
-   "s": "保存",
-   "ctx": "按钮：保存手记",
-   "f": [
-    "src/apps/echo/view.jsx"
-   ]
-  },
-  "18ue3qen08r": {
-   "s": "保存",
-   "ctx": "按钮：保存回声的设置",
    "f": [
     "src/apps/echo/view.jsx"
    ]
@@ -2864,13 +2750,6 @@
   },
   "1ok1tml6n1j": {
    "s": "浏览",
-   "f": [
-    "src/apps/echo/view.jsx"
-   ]
-  },
-  "0qd3cc04o0h": {
-   "s": "添加",
-   "ctx": "按钮：把贴的链接加进这一场的回声",
    "f": [
     "src/apps/echo/view.jsx"
    ]
@@ -3047,20 +2926,6 @@
     "src/apps/embassy/work.jsx"
    ]
   },
-  "0vd9gtp30ll": {
-   "s": "修改",
-   "ctx": "按钮：改城的短名",
-   "f": [
-    "src/apps/embassy/council.jsx"
-   ]
-  },
-  "06beldp6c4l": {
-   "s": "修改",
-   "ctx": "按钮：改城的服务器",
-   "f": [
-    "src/apps/embassy/council.jsx"
-   ]
-  },
   "0kwzpf469vl": {
    "s": "入城",
    "ctx": "事实的一项：什么时候入城、到现在几天",
@@ -3145,13 +3010,6 @@
     "src/apps/embassy/index.js"
    ]
   },
-  "25bxagk4792": {
-   "s": "同意",
-   "ctx": "按钮：对方来信建交，我城也签一条",
-   "f": [
-    "src/apps/embassy/council.jsx"
-   ]
-  },
   "28hbuq156le": {
    "s": "同意…",
    "ctx": "按钮：打开确认页，同意这条议案",
@@ -3212,14 +3070,6 @@
   },
   "1orfwo7au8r": {
    "s": "待你表态",
-   "f": [
-    "src/apps/embassy/council.jsx",
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "1j64oojuptw": {
-   "s": "待确认",
-   "ctx": "建交的状态：对方认了我城，等我城回应",
    "f": [
     "src/apps/embassy/council.jsx",
     "src/apps/embassy/work.jsx"
@@ -3326,13 +3176,6 @@
     "src/apps/embassy/council.jsx"
    ]
   },
-  "1dmzcl3vzrc": {
-   "s": "添加",
-   "ctx": "按钮：给这座城再加一台自己的服务器",
-   "f": [
-    "src/apps/embassy/council.jsx"
-   ]
-  },
   "0yr90o0mob0": {
    "s": "现任",
    "ctx": "事实的一项：这个人现在担任的角色",
@@ -3368,13 +3211,6 @@
    "f": [
     "src/apps/embassy/council.jsx",
     "src/apps/embassy/view.jsx"
-   ]
-  },
-  "1fv5ntk5js2": {
-   "s": "设置",
-   "ctx": "按钮：给城起一个短名（子域名）",
-   "f": [
-    "src/apps/embassy/council.jsx"
    ]
   },
   "10seymz6oo6": {
@@ -3444,20 +3280,6 @@
   },
   "0expocowxb3": {
    "s": "1 年",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "185dg8wjkci": {
-   "s": "下架",
-   "ctx": "按钮：把这个应用从本城的工坊撤下",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "13gk9jnn1tw": {
-   "s": "下架",
-   "ctx": "按钮：确认把这个应用从本城的工坊撤下",
    "f": [
     "src/apps/embassy/index.js"
    ]
@@ -3554,13 +3376,6 @@
   "21durbpd6r1": {
    "s": "保存",
    "ctx": "按钮：把钥匙存到服务器",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "0t1j07yfwzx": {
-   "s": "保存",
-   "ctx": "按钮：存改过的驻留计划",
    "f": [
     "src/apps/embassy/index.js"
    ]
@@ -3844,13 +3659,6 @@
     "src/apps/embassy/view.jsx"
    ]
   },
-  "12sd79b1vq7": {
-   "s": "建城",
-   "ctx": "按钮：建城",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
   "0e82j84m2gw": {
    "s": "开放申请",
    "f": [
@@ -3939,13 +3747,6 @@
   },
   "1m0gfbd2jq4": {
    "s": "改为任命邀请人",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "1yyckwdhi34": {
-   "s": "新建",
-   "ctx": "按钮：建这一期驻留计划",
    "f": [
     "src/apps/embassy/index.js"
    ]
@@ -4412,24 +4213,6 @@
     "src/apps/embassy/parts.jsx"
    ]
   },
-  "0t5qcvw0vd9": {
-   "s": "已撤回",
-   "ctx": "待领签证的状态",
-   "f": [
-    "src/apps/embassy/parts.jsx"
-   ]
-  },
-  "0n6qac1d3tq": {
-   "s": "待领取",
-   "ctx": "待领签证的状态：写了名字的人还没来领",
-   "prev": [
-    "0f5qyb09u0c"
-   ],
-   "f": [
-    "src/apps/embassy/parts.jsx",
-    "src/apps/embassy/work.jsx"
-   ]
-  },
   "10qvuah39j8": {
    "s": "提议 {who} 卸任",
    "ctx": "城志：签名的人提议让这位协调者卸任，还在等票",
@@ -4480,29 +4263,8 @@
     "src/apps/embassy/parts.jsx"
    ]
   },
-  "1f4e6kkx0ap": {
-   "s": "更换身份",
-   "ctx": "居民怎么进来的：原来的身份丢了，换到这个新身份上",
-   "f": [
-    "src/apps/embassy/parts.jsx"
-   ]
-  },
   "0brwmr1xl3a": {
    "s": "未命名",
-   "f": [
-    "src/apps/embassy/parts.jsx"
-   ]
-  },
-  "10n0ae9j1m6": {
-   "s": "档案馆",
-   "ctx": "城志的类别：集合、发现页的规则",
-   "f": [
-    "src/apps/embassy/parts.jsx"
-   ]
-  },
-  "00a5hjccigk": {
-   "s": "档案馆",
-   "ctx": "城志：这件事是在「档案馆」应用里做的",
    "f": [
     "src/apps/embassy/parts.jsx"
    ]
@@ -4510,13 +4272,6 @@
   "1xnmnpf5j3z": {
    "s": "活动",
    "ctx": "城志的类别：策展人、通过和退回活动",
-   "f": [
-    "src/apps/embassy/parts.jsx"
-   ]
-  },
-  "110263pdgaw": {
-   "s": "活动",
-   "ctx": "城志：这件事是在「活动」应用里做的",
    "f": [
     "src/apps/embassy/parts.jsx"
    ]
@@ -4884,20 +4639,6 @@
     "src/apps/embassy/work.jsx"
    ]
   },
-  "22wq8qstnb3": {
-   "s": "已关闭",
-   "ctx": "驻留计划的状态：不收申请",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "0v8xctmgls8": {
-   "s": "已结束",
-   "ctx": "驻留计划的状态：驻留结束",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
   "2gki3l7e9w7": {
    "s": "常用地点",
    "f": [
@@ -5061,20 +4802,6 @@
     "src/apps/embassy/work.jsx"
    ]
   },
-  "1dxslx37hpf": {
-   "s": "申请",
-   "ctx": "城的设置：想住进来的人怎么申请",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "10yhic553f1": {
-   "s": "签发",
-   "ctx": "按钮：办一张待领签证",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
   "11lqb9d5hoh": {
    "s": "签名",
    "f": [
@@ -5083,13 +4810,6 @@
   },
   "1xtf3c6u7xs": {
    "s": "签名已验证",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "1748pui6e9r": {
-   "s": "签证",
-   "ctx": "驻留申请人：住没住在这座城",
    "f": [
     "src/apps/embassy/work.jsx"
    ]
@@ -5109,13 +4829,6 @@
   },
   "0pt1bzglax6": {
    "s": "经其入城 {n} 位",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "07euzltztwm": {
-   "s": "编辑",
-   "ctx": "按钮：改这一期驻留计划",
    "f": [
     "src/apps/embassy/work.jsx"
    ]
@@ -5194,20 +4907,6 @@
   },
   "1hez4as0mux": {
    "s": "配置",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "1u2wif7rbzl": {
-   "s": "链接",
-   "ctx": "按钮：这一期驻留计划的申请链接",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "1lqagpxi2p9": {
-   "s": "页面",
-   "ctx": "按钮：给这张待领签证放一个个人页面",
    "f": [
     "src/apps/embassy/work.jsx"
    ]
@@ -5953,13 +5652,6 @@
     "src/apps/events/home.tsx"
    ]
   },
-  "18no6jo8k3b": {
-   "s": "日历",
-   "ctx": "标签：现在这座城的活动日历",
-   "f": [
-    "src/apps/events/home.tsx"
-   ]
-  },
   "280w2do2ngn": {
    "s": "时间按 {zone} 显示",
    "f": [
@@ -6282,26 +5974,8 @@
     "src/apps/events/index.js"
    ]
   },
-  "023n5agdm2z": {
-   "s": "待领取",
-   "ctx": "议程上的人：给 TA 办的待领签证还没人领",
-   "prev": [
-    "00rugbxjwiw"
-   ],
-   "f": [
-    "src/apps/events/index.js",
-    "src/apps/events/parts.tsx"
-   ]
-  },
   "1xuic7jkr33": {
    "s": "或从档案馆里挑一张",
-   "f": [
-    "src/apps/events/index.js"
-   ]
-  },
-  "0uuphtjx9e9": {
-   "s": "所属城",
-   "ctx": "标题：这一场属于哪座城",
    "f": [
     "src/apps/events/index.js"
    ]
@@ -6488,13 +6162,6 @@
     "src/apps/events/index.js"
    ]
   },
-  "1mwbs777g5t": {
-   "s": "结束",
-   "ctx": "按钮：结束这一场",
-   "f": [
-    "src/apps/events/index.js"
-   ]
-  },
   "07atz7qjkoi": {
    "s": "结束「{title}」？",
    "f": [
@@ -6528,13 +6195,6 @@
   },
   "09yikzm7y3b": {
    "s": "议程已更新，请重新操作",
-   "f": [
-    "src/apps/events/index.js"
-   ]
-  },
-  "1gfcyb5ekca": {
-   "s": "记录",
-   "ctx": "小标记：我在这一场的角色",
    "f": [
     "src/apps/events/index.js"
    ]
@@ -7060,20 +6720,6 @@
     "src/apps/events/public.tsx"
    ]
   },
-  "15rjsa8dq61": {
-   "s": "手动",
-   "ctx": "签到方式：主办在名单里手动签到",
-   "f": [
-    "src/apps/events/manage/overview.tsx"
-   ]
-  },
-  "1518nsf95nl": {
-   "s": "扫码",
-   "ctx": "签到方式：主办扫了来的人的门票",
-   "f": [
-    "src/apps/events/manage/overview.tsx"
-   ]
-  },
   "04eoes4ecqx": {
    "s": "扫码 {scan} · 手动 {manual}",
    "f": [
@@ -7090,20 +6736,6 @@
   "0185wav0h7c": {
    "s": "暂无签到",
    "ctx": "管理页概览：当天还没有一个人签到",
-   "f": [
-    "src/apps/events/manage/overview.tsx"
-   ]
-  },
-  "1x1bvkrkg91": {
-   "s": "现场",
-   "ctx": "管理页概览的一张卡：进入现场、录制",
-   "f": [
-    "src/apps/events/manage/overview.tsx"
-   ]
-  },
-  "1zgrv151uf8": {
-   "s": "签到",
-   "ctx": "管理页概览的一格：去签到页扫门票",
    "f": [
     "src/apps/events/manage/overview.tsx"
    ]
@@ -7148,14 +6780,6 @@
    "ctx": "manifest.name",
    "f": [
     "src/apps/events/manifest.js"
-   ]
-  },
-  "2b6ijap7jp7": {
-   "s": "主办",
-   "ctx": "活动选项的一行：这一场的首位主办",
-   "f": [
-    "src/apps/events/new.tsx",
-    "src/apps/events/options.tsx"
    ]
   },
   "0wtxemnhxr3": {
@@ -7302,13 +6926,6 @@
    "f": [
     "src/apps/events/parts.tsx",
     "src/apps/events/view.jsx"
-   ]
-  },
-  "1ag9ekdvm9e": {
-   "s": "主办",
-   "ctx": "小标记：我在这一场的角色",
-   "f": [
-    "src/apps/events/public.tsx"
    ]
   },
   "1duc0nxgxrd": {
@@ -7552,13 +7169,6 @@
     "src/apps/garden/index.js"
    ]
   },
-  "0k1wczmj2bh": {
-   "s": "下架",
-   "ctx": "按钮：撤下这个地块",
-   "f": [
-    "src/apps/garden/index.js"
-   ]
-  },
   "0yge52bz30t": {
    "s": "不支持此类文件",
    "f": [
@@ -7602,35 +7212,12 @@
     "src/apps/garden/index.js"
    ]
   },
-  "0i80lv8azd0": {
-   "s": "关闭",
-   "ctx": "按钮：关上这张纸",
-   "f": [
-    "src/apps/garden/index.js",
-    "src/garden/square.ts"
-   ]
-  },
   "0e36lt7c4pr": {
    "s": "其他设备上有更新的草稿",
    "note": "同一个人在另一台设备上存过更新的草稿，这边的没盖过去",
    "f": [
     "src/apps/garden/index.js",
     "src/apps/garden/view.jsx"
-   ]
-  },
-  "183pbbmvers": {
-   "s": "分享",
-   "ctx": "标题：分享我的花园链接",
-   "f": [
-    "src/apps/garden/index.js"
-   ]
-  },
-  "0xjn8c1snft": {
-   "s": "删除",
-   "ctx": "按钮：删掉页面",
-   "key": true,
-   "f": [
-    "src/apps/garden/index.js"
    ]
   },
   "2dykmbkbiw7": {
@@ -7696,20 +7283,6 @@
     "src/apps/garden/index.js"
    ]
   },
-  "14ol2mt91zp": {
-   "s": "导出",
-   "ctx": "按钮：导出花园文件",
-   "f": [
-    "src/apps/garden/index.js"
-   ]
-  },
-  "0mpwmvtul5v": {
-   "s": "导出",
-   "ctx": "标题：导出花园文件",
-   "f": [
-    "src/apps/garden/index.js"
-   ]
-  },
   "0a3okt8gika": {
    "s": "已复制",
    "f": [
@@ -7725,20 +7298,6 @@
   },
   "0a91g5e8okl": {
    "s": "恢复此版本？",
-   "f": [
-    "src/apps/garden/index.js"
-   ]
-  },
-  "097igkoofs4": {
-   "s": "打开",
-   "ctx": "链接：在新标签页打开这个地块",
-   "f": [
-    "src/apps/garden/index.js"
-   ]
-  },
-  "04eudtn4ajo": {
-   "s": "播客",
-   "ctx": "地块的种法：一档播客节目",
    "f": [
     "src/apps/garden/index.js"
    ]
@@ -7770,14 +7329,6 @@
     "src/apps/garden/view.jsx"
    ]
   },
-  "17bv75qr3wg": {
-   "s": "更新",
-   "ctx": "按钮：给这个地块再上传一个文件夹",
-   "f": [
-    "src/apps/garden/index.js",
-    "src/apps/garden/view.jsx"
-   ]
-  },
   "0brwmr1xl3a": {
    "s": "未命名",
    "prev": [
@@ -7786,13 +7337,6 @@
    "f": [
     "src/apps/garden/index.js",
     "src/apps/garden/view.jsx"
-   ]
-  },
-  "21kq76zo10k": {
-   "s": "查看",
-   "ctx": "链接：看历史里的这一版",
-   "f": [
-    "src/apps/garden/index.js"
    ]
   },
   "0infqt2ai6v": {
@@ -7809,16 +7353,6 @@
   },
   "2bjo6drv0x9": {
    "s": "清空",
-   "f": [
-    "src/apps/garden/index.js"
-   ]
-  },
-  "0z62bmzawiw": {
-   "s": "确定",
-   "ctx": "按钮：用这个地址",
-   "prev": [
-    "221ca973hqr"
-   ],
    "f": [
     "src/apps/garden/index.js"
    ]
@@ -7974,22 +7508,8 @@
     "src/apps/garden/view.jsx"
    ]
   },
-  "10r8nxoky03": {
-   "s": "位置",
-   "ctx": "花园编辑器顶上的面包屑",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
   "0tuyc6w9dbu": {
    "s": "使用主题配色",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "1jljzf3g4uk": {
-   "s": "保存失败",
-   "ctx": "小标记：草稿没存到服务器上，点了再试",
    "f": [
     "src/apps/garden/view.jsx"
    ]
@@ -8136,20 +7656,6 @@
   },
   "1hb2wy3g7h7": {
    "s": "展开",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "22rabwtw1zm": {
-   "s": "已保存",
-   "ctx": "小标记：草稿已经存到服务器上，别的设备打开是这一份",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "25w65nafqgl": {
-   "s": "已发布",
-   "ctx": "小标记：发布的就是现在这样",
    "f": [
     "src/apps/garden/view.jsx"
    ]
@@ -8391,13 +7897,6 @@
     "src/apps/garden/view.jsx"
    ]
   },
-  "25gskr7wswk": {
-   "s": "编辑",
-   "ctx": "链接：改自己的花园",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
   "19j8ij24xs1": {
    "s": "缩进",
    "f": [
@@ -8498,29 +7997,8 @@
     "src/apps/garden/view.jsx"
    ]
   },
-  "1zzq1a42stj": {
-   "s": "下一位",
-   "ctx": "广场手机翻看：看下一个人",
-   "f": [
-    "src/garden/square.ts"
-   ]
-  },
-  "0pzqyazmqzs": {
-   "s": "你",
-   "ctx": "广场：自己的卡片上的小标",
-   "f": [
-    "src/garden/square.ts"
-   ]
-  },
   "129chnsa96t": {
    "s": "居民",
-   "f": [
-    "src/garden/square.ts"
-   ]
-  },
-  "23nr860z187": {
-   "s": "广场",
-   "ctx": "花园：一座城里所有发布了花园的居民排在一起的那一页",
    "f": [
     "src/garden/square.ts"
    ]
@@ -8537,20 +8015,6 @@
     "src/garden/square.ts"
    ]
   },
-  "03uzi2wj08s": {
-   "s": "网格",
-   "ctx": "广场手机上：排成一列看",
-   "f": [
-    "src/garden/square.ts"
-   ]
-  },
-  "0fp4xards74": {
-   "s": "个人网站",
-   "ctx": "名片上一块的建议标题",
-   "f": [
-    "src/lib/card-core.ts"
-   ]
-  },
   "24ol1chu6br": {
    "s": "最近在做",
    "ctx": "名片：这个人最近在做的事",
@@ -8560,14 +8024,6 @@
   },
   "1hjwnic4oc9": {
    "s": "联系方式",
-   "f": [
-    "src/lib/card-core.ts",
-    "src/lib/draft-core.ts"
-   ]
-  },
-  "0hek55l08k7": {
-   "s": "链接",
-   "ctx": "名片：旧名片的链接迁成一块时的标题",
    "f": [
     "src/lib/card-core.ts",
     "src/lib/draft-core.ts"
@@ -12844,35 +12300,14 @@
   }
  },
  "identity": {
-  "114cd120jtv": {
-   "s": "{n} 位",
-   "ctx": "找回人的人数",
-   "f": [
-    "src/apps/identity/index.js"
-   ]
-  },
   "2d8szowzs80": {
    "s": "不可用",
    "f": [
     "src/apps/identity/index.js"
    ]
   },
-  "1tivmzqjs8d": {
-   "s": "使用",
-   "ctx": "按钮：用这个短名",
-   "f": [
-    "src/apps/identity/index.js"
-   ]
-  },
   "0rlbffaqxo8": {
    "s": "使用中",
-   "f": [
-    "src/apps/identity/index.js"
-   ]
-  },
-  "21tihh0y720": {
-   "s": "修改",
-   "ctx": "按钮：改短名",
    "f": [
     "src/apps/identity/index.js"
    ]
@@ -12891,13 +12326,6 @@
   },
   "1s7jd5mrywv": {
    "s": "升级",
-   "f": [
-    "src/apps/identity/index.js"
-   ]
-  },
-  "1qctnyanvgx": {
-   "s": "取消",
-   "ctx": "按钮：不改短名了",
    "f": [
     "src/apps/identity/index.js"
    ]
@@ -12964,13 +12392,6 @@
   },
   "0e4wprtwtaw": {
    "s": "恢复密钥",
-   "f": [
-    "src/apps/identity/index.js"
-   ]
-  },
-  "2e2dkylf44x": {
-   "s": "打开",
-   "ctx": "链接：打开我名下的网站 /@短名",
    "f": [
     "src/apps/identity/index.js"
    ]
@@ -13053,16 +12474,6 @@
     "src/apps/identity/index.js"
    ]
   },
-  "2fu2pj2dvpn": {
-   "s": "确定",
-   "ctx": "按钮：头像菜单里，名字起好了",
-   "prev": [
-    "1to9yvc1y87"
-   ],
-   "f": [
-    "src/apps/identity/index.js"
-   ]
-  },
   "25qnx9rluvb": {
    "s": "移除",
    "f": [
@@ -13127,13 +12538,6 @@
   }
  },
  "kernel": {
-  "0st1r7dnqqi": {
-   "s": "本人",
-   "ctx": "没起名字时，自己显示成这个",
-   "f": [
-    "src/kernel/caps-core.js"
-   ]
-  },
   "27vhvq9swk3": {
    "s": "返回桌面",
    "f": [
@@ -13241,13 +12645,6 @@
   },
   "05yu7r3xuxg": {
    "s": "完成",
-   "f": [
-    "src/kernel/trusted.js"
-   ]
-  },
-  "1enpxjrqgmi": {
-   "s": "已保存",
-   "ctx": "按钮：存账号那一屏的主键。本人把恢复密钥存进密码管理器以后点它，告诉系统已经存好；不是「保存成功」的提示",
    "f": [
     "src/kernel/trusted.js"
    ]
@@ -13483,14 +12880,6 @@
     "src/apps/kiln/index.js"
    ]
   },
-  "0sg52urae2t": {
-   "s": "撤回",
-   "ctx": "按钮：作者撤回发过的这一版",
-   "f": [
-    "src/apps/kiln/index.js",
-    "src/apps/kiln/view.jsx"
-   ]
-  },
   "0jj4z4tixy4": {
    "s": "文件过大",
    "f": [
@@ -13534,13 +12923,6 @@
     "src/apps/kiln/index.js"
    ]
   },
-  "0yqkmg86oty": {
-   "s": "长期",
-   "ctx": "发布密钥多久有效：一直有效，直到作者撤回",
-   "f": [
-    "src/apps/kiln/index.js"
-   ]
-  },
   "0bx1esagc3q": {
    "s": "安装、卸载应用，发布自己的应用",
    "ctx": "manifest.about",
@@ -13556,20 +12938,6 @@
    "ctx": "manifest.name",
    "f": [
     "src/apps/kiln/manifest.js"
-   ]
-  },
-  "1pyfirqcf2p": {
-   "s": "{n} 次",
-   "ctx": "问了几次",
-   "f": [
-    "src/apps/kiln/view.jsx"
-   ]
-  },
-  "2d1fhre2c6l": {
-   "s": "位置",
-   "ctx": "应用卡：这个图标在桌面上排第几",
-   "f": [
-    "src/apps/kiln/view.jsx"
    ]
   },
   "13415l0imfq": {
@@ -13624,22 +12992,8 @@
     "src/apps/kiln/view.jsx"
    ]
   },
-  "0zg2qoav433": {
-   "s": "已安装",
-   "ctx": "标记：现在装的是这一版",
-   "f": [
-    "src/apps/kiln/view.jsx"
-   ]
-  },
   "190sks1qzso": {
    "s": "已撤回",
-   "f": [
-    "src/apps/kiln/view.jsx"
-   ]
-  },
-  "0gesdhdtp9c": {
-   "s": "待领签证",
-   "ctx": "应用问过城的：问的是什么",
    "f": [
     "src/apps/kiln/view.jsx"
    ]
@@ -13647,13 +13001,6 @@
   "0ujft96e8cu": {
    "s": "打开",
    "ctx": "按钮：打开这个应用",
-   "f": [
-    "src/apps/kiln/view.jsx"
-   ]
-  },
-  "0nst8li5vfz": {
-   "s": "撤回",
-   "ctx": "按钮：作者撤回给出去的一把发布密钥",
    "f": [
     "src/apps/kiln/view.jsx"
    ]
@@ -13669,13 +13016,6 @@
    "prev": [
     "0vyfloggkvt"
    ],
-   "f": [
-    "src/apps/kiln/view.jsx"
-   ]
-  },
-  "0glrx31p5kq": {
-   "s": "更新",
-   "ctx": "按钮：装上新版",
    "f": [
     "src/apps/kiln/view.jsx"
    ]
@@ -13711,13 +13051,6 @@
     "2cq657mpvy9",
     "0vu1s8hfjja"
    ],
-   "f": [
-    "src/apps/kiln/view.jsx"
-   ]
-  },
-  "0vwngkrllfr": {
-   "s": "精选",
-   "ctx": "工坊首页：本城协调者选出的应用",
    "f": [
     "src/apps/kiln/view.jsx"
    ]
@@ -13801,13 +13134,6 @@
     "src/apps/live/index.js"
    ]
   },
-  "0w7ey6r75vl": {
-   "s": "写想法",
-   "ctx": "能力的名字：替用户写一条想法",
-   "f": [
-    "src/apps/live/index.js"
-   ]
-  },
   "2c0tgupul8k": {
    "s": "匿名",
    "f": [
@@ -13824,20 +13150,6 @@
   },
   "053cv2wa6a3": {
    "s": "取消",
-   "f": [
-    "src/apps/live/index.js"
-   ]
-  },
-  "1jow9leknad": {
-   "s": "想法",
-   "ctx": "活动页上一格的标题：主办会前写好的几条想法",
-   "f": [
-    "src/apps/live/index.js"
-   ]
-  },
-  "0l79tqk69vj": {
-   "s": "想法",
-   "ctx": "能力的名字：查这一场大家写的想法",
    "f": [
     "src/apps/live/index.js"
    ]
@@ -13935,13 +13247,6 @@
     "src/apps/live/view.jsx"
    ]
   },
-  "1ag9ekdvm9e": {
-   "s": "主办",
-   "ctx": "小标记：我在这一场的角色",
-   "f": [
-    "src/apps/live/view.jsx"
-   ]
-  },
   "1lzuwbszlrf": {
    "s": "你",
    "ctx": "小标记：这是我写的想法",
@@ -13958,13 +13263,6 @@
   },
   "0a5jtr7ouzy": {
    "s": "依据 {n} 条想法归纳，{time} 更新",
-   "f": [
-    "src/apps/live/view.jsx"
-   ]
-  },
-  "01u09maoy8d": {
-   "s": "原文",
-   "ctx": "字幕的小标记：现在显示的是说话人的原话，点了换成译文",
    "f": [
     "src/apps/live/view.jsx"
    ]
@@ -14543,13 +13841,6 @@
     "src/lib/garden-html.js"
    ]
   },
-  "07to5l4k0jg": {
-   "s": "城",
-   "ctx": "访客页右上角的链接：回到这个应用（城）的首页",
-   "f": [
-    "src/garden/read.js"
-   ]
-  },
   "1eb6p02jf90": {
    "s": "复制",
    "f": [
@@ -14671,20 +13962,6 @@
     "src/landing/landing.ts"
    ]
   },
-  "1amiecwfnh8": {
-   "s": "友人",
-   "ctx": "角标：排在这里的原因",
-   "f": [
-    "src/lib/arc.js"
-   ]
-  },
-  "221d2uj2f2m": {
-   "s": "活动",
-   "ctx": "角标：排在这里的原因",
-   "f": [
-    "src/lib/arc.js"
-   ]
-  },
   "2byxkbtpuwo": {
    "s": "哔哩哔哩",
    "ctx": "平台名：B 站",
@@ -14792,16 +14069,6 @@
     "src/lib/city-off.js"
    ]
   },
-  "0f6i3bjaw0v": {
-   "s": "纪念章绘制",
-   "ctx": "功能的名字：让画图的模型给活动画纪念章",
-   "prev": [
-    "26577g61ks0"
-   ],
-   "f": [
-    "src/lib/city-off.js"
-   ]
-  },
   "1umoa2s508k": {
    "s": "观点归纳",
    "ctx": "功能的名字：现场让大模型把大家写的想法归纳成几种观点",
@@ -14812,13 +14079,6 @@
   "28xibye6duk": {
    "s": "设计助手",
    "ctx": "功能的名字：让大模型排花园、海报、纪要",
-   "f": [
-    "src/lib/city-off.js"
-   ]
-  },
-  "0nz8afn05ip": {
-   "s": "转写",
-   "ctx": "功能的名字：录音时把声音转成文字",
    "f": [
     "src/lib/city-off.js"
    ]
@@ -15046,13 +14306,6 @@
     "src/lib/garden-import.js"
    ]
   },
-  "1czqve235b7": {
-   "s": "文件",
-   "ctx": "搬家时搬不过来的一种东西",
-   "f": [
-    "src/lib/garden-import.js"
-   ]
-  },
   "0qwesqbgwwi": {
    "s": "未找到首页",
    "f": [
@@ -15064,21 +14317,6 @@
    "prev": [
     "07pdb2eb2fm"
    ],
-   "f": [
-    "src/lib/garden-import.js"
-   ]
-  },
-  "0zgroxp3e9q": {
-   "s": "视频",
-   "ctx": "搬家时搬不过来的一种东西",
-   "note": "插进花园的提示「{n} 个{what}」里，放在句中",
-   "f": [
-    "src/lib/garden-import.js"
-   ]
-  },
-  "1k0qdgr6y00": {
-   "s": "音频",
-   "ctx": "搬家时搬不过来的一种东西",
    "f": [
     "src/lib/garden-import.js"
    ]
@@ -16555,22 +15793,6 @@
     "src/lib/trust.js"
    ]
   },
-  "0eqb0pwfbou": {
-   "s": "友人",
-   "ctx": "信任圈：当面互相认识的人",
-   "key": true,
-   "f": [
-    "src/lib/trust.js"
-   ]
-  },
-  "1xogf40cdfg": {
-   "s": "本人",
-   "ctx": "信任圈：这个人是我自己",
-   "key": true,
-   "f": [
-    "src/lib/trust.js"
-   ]
-  },
   "0qhwh0xopbk": {
    "s": "Google 地图",
    "f": [
@@ -16801,13 +16023,6 @@
     "src/proof/read.js"
    ]
   },
-  "1bgmr98c90i": {
-   "s": "记录",
-   "ctx": "查验：证明里有几条签名记录",
-   "f": [
-    "src/proof/read.js"
-   ]
-  },
   "2ds4tvlfju5": {
    "s": "身份号",
    "f": [
@@ -16898,13 +16113,6 @@
     "src/system/desktop.tsx"
    ]
   },
-  "1lqwv2th98y": {
-   "s": "新",
-   "ctx": "桌面图标：刚出现、还没打开过的应用",
-   "f": [
-    "src/system/desktop.tsx"
-   ]
-  },
   "2cj5vlav0aa": {
    "s": "无法打开：{why}",
    "prev": [
@@ -16950,22 +16158,8 @@
     "src/system/desktop.tsx"
    ]
   },
-  "1f82wqpn4e4": {
-   "s": "全部",
-   "ctx": "过程日志的筛选：全部条目",
-   "f": [
-    "src/system/logpane.js"
-   ]
-  },
   "2bjo6drv0x9": {
    "s": "清空",
-   "f": [
-    "src/system/logpane.js"
-   ]
-  },
-  "0u6urbruu6d": {
-   "s": "资料",
-   "ctx": "过程日志的模板：id/profile 记录",
    "f": [
     "src/system/logpane.js"
    ]
@@ -17125,13 +16319,6 @@
     "src/apps/passport/view.jsx"
    ]
   },
-  "1cotelamvjl": {
-   "s": "证明",
-   "ctx": "出示：把住的城、到过的场导出成一份谁都能验的证明（链接、文件）",
-   "f": [
-    "src/apps/passport/index.js"
-   ]
-  },
   "0tf2a21daur": {
    "s": "身份码",
    "f": [
@@ -17244,13 +16431,6 @@
     "src/apps/passport/view.jsx"
    ]
   },
-  "1fshm9as0qo": {
-   "s": "往期",
-   "ctx": "驻留凭证：这一期结束了",
-   "f": [
-    "src/apps/passport/view.jsx"
-   ]
-  },
   "19ftzuudrji": {
    "s": "待准入",
    "f": [
@@ -17288,22 +16468,8 @@
     "src/apps/passport/view.jsx"
    ]
   },
-  "1g29pjgsz6t": {
-   "s": "新",
-   "ctx": "护照上刚领到、还没看过的纪念章上的小标记",
-   "f": [
-    "src/apps/passport/view.jsx"
-   ]
-  },
   "1fhwvlfc8l1": {
    "s": "新建身份",
-   "f": [
-    "src/apps/passport/view.jsx"
-   ]
-  },
-  "0rhtsyfjha8": {
-   "s": "更多",
-   "ctx": "签证页右下角的按钮：进入本城、居民、管理这些不常用的收在里面",
    "f": [
     "src/apps/passport/view.jsx"
    ]
@@ -17352,13 +16518,6 @@
   },
   "1ffqgomaa2j": {
    "s": "离线",
-   "f": [
-    "src/apps/passport/view.jsx"
-   ]
-  },
-  "1n9ai542n1c": {
-   "s": "签到",
-   "ctx": "一枚纪念章上：我签到的时刻",
    "f": [
     "src/apps/passport/view.jsx"
    ]
@@ -17614,13 +16773,6 @@
   },
   "08g59q53are": {
    "s": "单集",
-   "f": [
-    "src/apps/podcast/view.jsx"
-   ]
-  },
-  "08x1nlvd0w4": {
-   "s": "历史",
-   "ctx": "播客分类",
    "f": [
     "src/apps/podcast/view.jsx"
    ]
@@ -18166,13 +17318,6 @@
     "src/apps/sola/index.js"
    ]
   },
-  "2ggwyfiwms8": {
-   "s": "连接",
-   "ctx": "按钮：用验证码连接 Social Layer",
-   "f": [
-    "src/apps/sola/index.js"
-   ]
-  },
   "07yarbmzhgj": {
    "s": "邮箱",
    "f": [
@@ -18308,16 +17453,6 @@
     "src/apps/sola/parts.jsx"
    ]
   },
-  "1ikk8qyt7ai": {
-   "s": "不发送",
-   "ctx": "按钮：主办不让这一场发到 Social Layer",
-   "prev": [
-    "00pxmvyqvq8"
-   ],
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
   "127wp2g2q7d": {
    "s": "不发送",
    "ctx": "发送范围：一场也不发到 Social Layer",
@@ -18354,13 +17489,6 @@
   },
   "06m3l00eqqw": {
    "s": "协调者重新连接后继续发送",
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "2b4emfmmh1t": {
-   "s": "发送",
-   "ctx": "按钮：主办同意这一场发到 Social Layer",
    "f": [
     "src/apps/sola/parts.jsx"
    ]
@@ -18478,13 +17606,6 @@
    "prev": [
     "0udqe01hjgt"
    ],
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "0a75lt61vjq": {
-   "s": "已删除",
-   "ctx": "小标记：收进城的日历以后删除了，不再自动收入",
    "f": [
     "src/apps/sola/parts.jsx"
    ]
@@ -18712,13 +17833,6 @@
   },
   "0eyrnhfzz94": {
    "s": "这一天暂无活动",
-   "f": [
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "2b3navnpm7a": {
-   "s": "连接",
-   "ctx": "按钮：给这座城连接 Social Layer",
    "f": [
     "src/apps/sola/parts.jsx"
    ]

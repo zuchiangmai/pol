@@ -9,7 +9,7 @@
 - **Fix `main` forward when red**: if `main` CI turns red after a merge, the merging agent opens a follow-up PR to fix it forward instead of reverting; unrelated PRs continue merging normally (owner, 2026-11-27). Red commits on `main` are never deployed to the preview site.
 - **Merging deploys to the preview site**: once `Verify` passes on `main`, the commit deploys automatically to https://polis.exe.xyz and rolls back automatically on health-check failure (see [deploy/polis.exe.xyz/README.md](deploy/polis.exe.xyz/README.md)).
 - **Preview deploys happen only via merge unless ordered in the current conversation**: agents never run `deploy/polis.exe.xyz/deploy.sh` or `reset.sh`, never run `ship.sh` or `install.sh` on the preview host, never manually trigger or re-run the `Deploy preview` workflow (`gh workflow run`, `gh run rerun`, or Actions UI), and never re-run `CI` on `main` (which triggers another deploy). Merging your own PR and its automatic preview deploy are normal; you may re-run a flaky failed job on your own PR once if unrelated to your diff.
-- **Ratchet exemption tables only shrink**: never add entries or raise ceilings in `scripts/check-deps-exempt.json`, `scripts/check-ui-exempt.json`, `scripts/check-ui-css-exempt.json`, `scripts/check-explicit-exempt.json`, `scripts/check-comments-exempt.json`, or `scripts/check-garden-exempt.json`.
+- **Ratchet exemption tables only shrink**: never add entries or raise ceilings in `scripts/check-deps-exempt.json`, `scripts/check-ui-exempt.json`, `scripts/check-ui-css-exempt.json`, `scripts/check-explicit-exempt.json`, `scripts/check-comments-exempt.json`, `scripts/check-garden-exempt.json`, or `scripts/check-words-exempt.json`.
 - **Hard gate invariants**: zero `as any` / `as unknown` / `as never`, no bypassing profile boot runners, no mutating `globalThis`, no new domain `store.watch`, and English-only commit messages and PR titles (`npm run check:commits`).
 
 ## Entry Points by Task
@@ -63,7 +63,7 @@ npm run build -w @cordisjs/loader       # Rebuild after editing vendor/cordis-lo
 ### Full Pre-PR / Pre-Merge Gate
 
 ```sh
-npm run verify   # Runs check, typecheck, check:entrypoints, check:ui, check:deps, check:explicit, check:comments, check:garden, check:features, check:docs, check:commits, check:market, npm test
+npm run verify   # Runs check, typecheck, check:entrypoints, check:ui, check:deps, check:explicit, check:comments, check:garden, check:features, check:docs, check:commits, check:market, check:words, npm test
 ```
 
 ## Engineering Conventions

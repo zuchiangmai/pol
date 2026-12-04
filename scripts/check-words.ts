@@ -1,0 +1,86 @@
+import { readFileSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
+import { type AstNode, lineColOf, parseModule, staticStringValue, walkAst } from "./ast.ts";
+import { localeHashId } from "./i18n-audit.ts";
+import { codeFiles, localesOf, propKey, saidIn } from "./words-calls.ts";
+
+const CJK = /[　-〿㐀-鿿豈-﫿＀-￯]/;
+const LETTER = /\p{L}/u;
+const PLACEHOLDER = /\{\w+\}/g;
+const HANS = "packages/locale/src/locale/l10n/packs/zh-Hans.json";
+const EN = "packages/locale/src/locale/l10n/packs/en.json";
+const EXEMPT = "scripts/check-words-exempt.json";
+const MOVE = "node scripts/words-move.ts";
+
+type Pack = Readonly<Record<string, Readonly<Record<string, string>>>>;
+
+const readPack = (path: string): Pack =>
+  statSync(path, { throwIfNoEntry: false })?.isFile() ? (JSON.parse(readFileSync(path, "utf8")) as Pack) : {};
+
+/**
+ * Reports what the code says to translate in Chinese (a sentence, a `$ctx`, a `$note`) outside the files `exempt`
+ * lists as not yet moved, every English sentence with no Simplified Chinese in packs/zh-Hans.json, and every listed
+ * file that no longer says Chinese. A domain no pack has is not checked: the call only looks like a translation.
+ */
+export function checkWords(root: string, exempt: readonly string[]): string[] {
+  const hans = readPack(join(root, HANS));
+  const known = new Set([...Object.keys(hans), ...Object.keys(readPack(join(root, EN)))]);
+  const files = codeFiles(root);
+  const localeOf = localesOf(root, files, (d) => known.has(d));
+  const listed = new Set(exempt);
+  const stillChinese = new Set<string>();
+  const problems: string[] = [];
+  for (const file of files) {
+    const rel = relative(root, file).replace(/\\/g, "/");
+    const text = readFileSync(file, "utf8");
+    let ast: AstNode;
+    try {
+      ast = parseModule(text, rel);
+    } catch {
+      continue;
+    }
+    const at = (node: AstNode): string => `${rel}:${lineColOf(text, node.start).line}`;
+    const chinese = (problem: string): void => {
+      stillChinese.add(rel);
+      if (!listed.has(rel)) problems.push(problem);
+    };
+    for (const said of saidIn(ast, text, localeOf(rel, text))) {
+      const { src, ctx } = said;
+      if (src === undefined) continue;
+      if (CJK.test(src)) {
+        chinese(
+          `${at(said.call)}: han-source: ${JSON.stringify(src)} is a translation source in Chinese — Fix: say it in English and keep the Chinese in ${HANS} (${MOVE} ${rel} --write)`,
+        );
+        continue;
+      }
+      if (!LETTER.test(src.replace(PLACEHOLDER, "")) || CJK.test(ctx) || !known.has(said.domain)) continue;
+      const id = localeHashId(src, ctx);
+      if (hans[said.domain]?.[id] !== undefined || (said.allowOs && hans.os?.[id] !== undefined)) continue;
+      problems.push(
+        `${at(said.call)}: no-zh-Hans: ${JSON.stringify(src)} has no Simplified Chinese in domain ${JSON.stringify(said.domain)}${said.allowOs ? ' (or "os")' : ""} — Fix: add "${id}": "<Chinese>" under ${JSON.stringify(said.domain)} in ${HANS}`,
+      );
+    }
+    walkAst(ast, (node) => {
+      const key = propKey(node);
+      if (key !== "$ctx" && key !== "$note") return;
+      const value = staticStringValue(node.value);
+      if (value === undefined || !CJK.test(value)) return;
+      chinese(
+        `${at(node)}: han-${key.slice(1)}: ${JSON.stringify(value)} is a translation ${key === "$ctx" ? "context" : "note"} in Chinese — Fix: write it in English (${MOVE} ${rel} --write)`,
+      );
+    });
+  }
+  for (const rel of exempt) {
+    if (stillChinese.has(rel)) continue;
+    problems.push(`${EXEMPT}: stale: ${rel} says no Chinese to translate any more — Fix: remove it from ${EXEMPT}`);
+  }
+  return problems;
+}
+
+if (import.meta.main) {
+  const root = new URL("..", import.meta.url).pathname;
+  const problems = checkWords(root, JSON.parse(readFileSync(join(root, EXEMPT), "utf8")) as string[]);
+  for (const p of problems) console.error(p);
+  if (problems.length > 0) process.exit(1);
+  console.info(`ok  the code says its sentences in English (${EXEMPT} lists the files not yet moved)`);
+}

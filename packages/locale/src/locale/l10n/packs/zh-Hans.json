@@ -11,16 +11,31 @@
  "embassy": {
   "0zwcwgcdr6t": "{i} / {n}"
  },
+ "health": {
+  "06chrc7njl4": "PhysiMind",
+  "1rpgssfma4o": "Phala API key",
+  "2b9c69371en": "AI"
+ },
  "health-desk": {
   "04d632azv6i": "{device} · {time}",
-  "1gs6ndmfj81": "{place} · {name}",
-  "0hqjtc1noio": "{name} · {day}"
+  "0hqjtc1noio": "{name} · {day}",
+  "1gs6ndmfj81": "{place} · {name}"
  },
  "os": {
+  "0bfh4yrsq40": "Social Layer",
   "0gnb79n3xeq": "{why}（{code}）",
   "1lwwts7s5jy": "："
  },
+ "post": {
+  "141hudzrlje": "1.91:1 FB",
+  "1fy6rw38vcg": "4:5 IG",
+  "2dmjjgw9lvm": "16:9 X"
+ },
  "sola": {
   "1xu1om2fkis": "Social Layer"
+ },
+ "zutalk": {
+  "07mbtve0dyd": "{h}h",
+  "0v9ruon9ynf": "{used}h / {cap}h"
  }
 }

@@ -51,6 +51,16 @@ test("a sentence no longer said in the code leaves the catalogue, added.json, me
   expect(out.dropped).toEqual({ sentences: 3, entries: 5 });
 });
 
+test("a line said in a context the code no longer writes leaves, with its pack entries", () => {
+  const b = book();
+  const withCtx: Book = { ...b, catalog: { hall: { ...b.catalog.hall, ctxed: { s: "带语境", ctx: "某处" } } } };
+  const gone = pruned(withCtx, { said: new Set(["带语境"]), pairs: new Set() }, hash);
+  expect(gone.book.catalog.hall?.ctxed).toBeUndefined();
+  expect(gone.book.packs.en?.hall?.ctxed).toBeUndefined();
+  const kept = pruned(withCtx, { said: new Set(["带语境", "某处"]), pairs: new Set() }, hash);
+  expect(kept.book.catalog.hall?.ctxed).toEqual({ s: "带语境", ctx: "某处" });
+});
+
 test("an app's name or summary stays: records written before keep naming the app by it", () => {
   const out = pruned(book(), { said: new Set(), pairs: new Set() }, hash);
   expect(out.book.catalog.hall).toEqual({ app: { s: "旧应用", ctx: "manifest.name" } });
