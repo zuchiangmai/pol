@@ -201,7 +201,8 @@ test("AI and 更多 are tab pages and 记录 is not, and there is no 记录 page
   }
   const add = mount(<App deps={deps} sub="add" />);
   await settle(5);
-  expect(add.querySelector(".h-manual, form.h-form")).toBeNull();
+  expect(add.querySelector(".h-start")).not.toBeNull();
+  expect(add.textContent).not.toContain("搜索指标名称或编号");
   const more = mount(<App deps={deps} sub="more" />);
   await settle(5);
   const about = more.querySelector('[aria-labelledby="h-more-about"]');

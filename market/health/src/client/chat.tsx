@@ -1048,7 +1048,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     void attach(f);
   };
   useEffect(() => {
-    if (listing || opening || !db) return;
+    if (route !== "new" || opening || !db || ready !== true) return;
     const file = deps.report.take();
     if (!file) return;
     if (run?.live) deps.shell.toast(t("等这次回答完，再上传下一份"), true);
