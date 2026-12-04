@@ -1,6 +1,6 @@
 import { cell } from "@pol/contract/source";
 import type { Context } from "cordis";
-import { domain, format, onWordsChange, SOURCE, type Values, WORDS_EVENT } from "./locale/i18n.ts";
+import { domain, format, onWordsChange, sourceLang, type Values, WORDS_EVENT } from "./locale/i18n.ts";
 import { bootL10n } from "./locale/l10n/load.ts";
 import { VERSION } from "./version.ts";
 
@@ -43,7 +43,7 @@ function bind(ns: string): Translate {
     const said = own(key, params);
     let plain: string;
     try {
-      plain = format(key, params, SOURCE);
+      plain = format(key, params, sourceLang(key));
     } catch {
       plain = key;
     }

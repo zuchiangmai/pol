@@ -1,6 +1,6 @@
 /* 内置的语言包：packs/<语言>.json 是 { 域: { 编号: 译文 } }，跟着城邦的代码走，算「作者自带」。 */
 import { VERSION } from "../../version.ts";
-import { chain, type Layer, type Meta, packsFor, resolve, SOURCE, use } from "../i18n.ts";
+import { chain, type Layer, type Meta, packsFor, resolve, use } from "../i18n.ts";
 import META from "./meta.json" with { type: "json" };
 
 export interface CatalogEntry {
@@ -29,11 +29,9 @@ export async function builtinPack(loc: string): Promise<Pack | null> {
   return f ? await f() : null;
 }
 
-/** Returns the built-in locale packs needed for `chainList`, stopping once `SOURCE` covers all remaining fallbacks. */
+/** Returns the built-in locale packs needed for `chainList`: those of the languages `packsFor` reads that pol has. */
 export function bootPacksFor(chainList: readonly string[]): string[] {
-  const sourceAt = chainList.indexOf(SOURCE);
-  const needed = sourceAt >= 0 ? chainList.slice(0, sourceAt) : chainList;
-  return packsFor(needed).filter((l) => l !== SOURCE && `./packs/${l}.json` in PACKS);
+  return packsFor(chainList).filter((l) => `./packs/${l}.json` in PACKS);
 }
 
 export async function bootL10n(): Promise<void> {
