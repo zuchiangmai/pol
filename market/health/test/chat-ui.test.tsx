@@ -805,13 +805,9 @@ test("while an answer runs, another conversation offers no retry, and erasing th
 
 test("a report picked on the 看板 is read once the assistant opens, and only once", async () => {
   const report = new File(["%PDF-1.4"], "化验单.pdf", { type: "application/pdf" });
-  const { box, deps, draw } = await open("chat/new", async (d: Deps) => d.report.put(report));
+  const { box, deps } = await open("chat/new", async (d: Deps) => d.report.put(report));
   await until(() => !!box.textContent?.includes("化验单.pdf"));
   expect(deps.report.take()).toBeNull();
-  const sessions = await deps.db.rpc.chatSessions();
-  expect(sessions).toHaveLength(1);
-  await draw("chat/new");
-  await tick();
   expect(await deps.db.rpc.chatSessions()).toHaveLength(1);
 });
 
@@ -860,6 +856,19 @@ test("the history page deletes every conversation after one confirm, stopping an
   expect(box.querySelector(".h-chat-list")).toBeNull();
   expect(box.querySelector(".h-chat-wipe")).toBeNull();
   expect(box.textContent).toContain("还没有对话");
+});
+
+test("a report picked on the 看板 waits while the AI is not set up, and is not turned into a conversation", async () => {
+  const report = new File(["%PDF-1.4"], "化验单.pdf", { type: "application/pdf" });
+  const { box, deps } = await open("chat/new", async (d: Deps) => {
+    d.report.put(report);
+    d.ai.usable = async () => null;
+  });
+  await tick();
+  await tick();
+  expect(box.textContent).not.toContain("化验单.pdf");
+  expect(await deps.db.rpc.chatSessions()).toEqual([]);
+  expect(deps.report.take()).toBe(report);
 });
 
 test("an answer goes on while the person is on another page or conversation, and is there when they come back", async () => {

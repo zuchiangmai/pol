@@ -237,66 +237,30 @@ export function SideNav({
   );
 }
 
-const COMMON = ["loinc:29463-7", "loinc:8480-6", "loinc:8462-4", "loinc:8867-4", "loinc:2339-0", "loinc:8310-5"];
-
-export function MetricPicker({
-  db,
-  manual,
-  onPick,
-  label,
-}: {
-  db: Deps["db"];
-  manual?: boolean | undefined;
-  onPick: (m: MetricHit) => void;
-  label: string;
-}) {
+export function MetricPicker({ db, onPick, label }: { db: Deps["db"]; onPick: (m: MetricHit) => void; label: string }) {
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<MetricHit[] | null>(null);
-  const [common, setCommon] = useState<MetricHit[]>([]);
   const ready = useLive().useDb((x) => x.state === "ready");
-  useEffect(() => {
-    if (!manual || !ready) return;
-    let live = true;
-    db.rpc
-      .metricsByCode({ codes: COMMON })
-      .then((found) => {
-        if (live) setCommon(COMMON.flatMap((c) => found.filter((m) => m.code === c)));
-      })
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, [manual, db, ready]);
   useEffect(() => {
     if (!q.trim() || !ready) return setHits(null);
     let live = true;
     const named = codesNamed(q);
-    Promise.all([db.rpc.searchMetrics({ q, manual }), named.length ? db.rpc.metricsByCode({ codes: named }) : Promise.resolve([])])
+    Promise.all([db.rpc.searchMetrics({ q }), named.length ? db.rpc.metricsByCode({ codes: named }) : Promise.resolve([])])
       .then(([found, local]) => {
         if (!live) return;
-        const fit = local.filter((m) => !manual || m.agg === "instant" || m.agg === "cumulative");
-        const seen = new Set(fit.map((m) => m.code));
-        setHits([...fit, ...found.filter((m) => !seen.has(m.code))]);
+        const seen = new Set(local.map((m) => m.code));
+        setHits([...local, ...found.filter((m) => !seen.has(m.code))]);
       })
       .catch(() => {});
     return () => {
       live = false;
     };
-  }, [q, manual, db, ready]);
+  }, [q, db, ready]);
   return (
     <div className="h-pick">
       <div className="h-find">
         <Input label={label} placeholder={t("搜索指标名称或编号")} value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" />
       </div>
-      {!q.trim() && common.length ? (
-        <ul className="h-common" aria-label={t("常用")}>
-          {common.map((m) => (
-            <li key={m.code}>
-              <Button onClick={() => onPick(m)}>{metricName(m.code, m.name)}</Button>
-            </li>
-          ))}
-        </ul>
-      ) : null}
       {hits && !hits.length ? <p className="h-note">{t("未找到指标")}</p> : null}
       {hits?.length ? (
         <ul className="h-hits">
