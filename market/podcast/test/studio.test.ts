@@ -843,7 +843,7 @@ test("podSpacesUnit and podFormsUnit are order-invariant and studio bookRoom / c
       title: "冲突时段",
       answers: { topic: "主题", background: "背景" },
     }),
-  ).rejects.toThrow("时间冲突");
+  ).rejects.toThrow("Conflicts with");
 
   await expect(
     m.bookRoom?.({

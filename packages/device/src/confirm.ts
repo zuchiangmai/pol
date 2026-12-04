@@ -12,7 +12,7 @@ declare module "cordis" {
 }
 
 export class ConfirmService extends Service implements Confirmer {
-  static readonly about = { title: "确认框", summary: "签名之前问本人", version: VERSION };
+  static readonly about = { title: "Confirmation", summary: "Ask for confirmation before signing", version: VERSION };
 
   constructor(ctx: Context) {
     super(ctx, "confirm");
@@ -27,10 +27,10 @@ export class ConfirmService extends Service implements Confirmer {
       const { prompt } = request;
       const yes = doc.createElement("button");
       yes.className = "btn accent";
-      yes.textContent = prompt?.yes ?? tShell("签");
+      yes.textContent = prompt?.yes ?? tShell("Sign");
       const no = doc.createElement("button");
       no.className = "btn ghost";
-      no.textContent = prompt ? tShell("取消") : tShell("不签");
+      no.textContent = prompt ? tShell("Cancel") : tShell("Don’t Sign");
       const finish = (answer: boolean): void => {
         dialog.close();
         dialog.remove();
@@ -58,7 +58,7 @@ export class ConfirmService extends Service implements Confirmer {
         dialog.append(head, list, who, foot);
       } else {
         const text = doc.createElement("p");
-        text.textContent = tShell("「{plugin}」要以你的身份签一条 {type} 记录。", {
+        text.textContent = tShell("“{plugin}” wants to sign a {type} record as you.", {
           plugin: request.plugin,
           type: request.record.type,
         });

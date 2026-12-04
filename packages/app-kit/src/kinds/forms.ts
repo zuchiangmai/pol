@@ -259,10 +259,10 @@ export function validateFormAnswers(
     const input = raw[field.id];
     if (field.kind === "rating") {
       if (input === undefined || input === null || input === "") {
-        if (field.required) errors[field.id] = "请选择 1 到 5 分";
+        if (field.required) errors[field.id] = "Please choose a rating from 1 to 5.";
         continue;
       }
-      if (!isValidRating(input)) errors[field.id] = "请选择 1 到 5 分";
+      if (!isValidRating(input)) errors[field.id] = "Please choose a rating from 1 to 5.";
       continue;
     }
 
@@ -270,33 +270,33 @@ export function validateFormAnswers(
       const channels = field.options && field.options.length > 0 ? field.options : CONTACT_CHANNELS;
       const contact = readContact(input, channels);
       if (!contact || contact.value === "") {
-        if (field.required) errors[field.id] = "请填写完整的联系方式";
+        if (field.required) errors[field.id] = "Please enter complete contact details.";
         continue;
       }
       if (!channels.includes(contact.channel)) {
-        errors[field.id] = "请填写完整的联系方式";
+        errors[field.id] = "Please enter complete contact details.";
       }
       continue;
     }
 
     const text = typeof input === "string" ? input.trim() : "";
     if (text === "") {
-      if (field.required) errors[field.id] = field.kind === "select" ? "请选择有效选项" : "请填写这一项";
+      if (field.required) errors[field.id] = field.kind === "select" ? "Please select a valid option." : "Please fill out this field.";
       continue;
     }
 
     if (field.kind === "select" && field.options && field.options.length > 0 && !field.options.includes(text)) {
-      errors[field.id] = "请选择有效选项";
+      errors[field.id] = "Please select a valid option.";
       continue;
     }
 
     if (field.kind === "url" && !isHttpUrl(text)) {
-      errors[field.id] = "请填写 http:// 或 https:// 开头的链接";
+      errors[field.id] = "Please enter a link starting with http:// or https://.";
       continue;
     }
 
     const maxLen = field.kind === "textarea" ? 4000 : 300;
-    if (text.length > maxLen) errors[field.id] = "内容超出长度限制";
+    if (text.length > maxLen) errors[field.id] = "Input exceeds the character limit.";
   }
   return errors;
 }
@@ -635,7 +635,7 @@ export async function submitFormEntry(
   options: SubmitFormOptions,
 ): Promise<{ readonly id: string; readonly key: string }> {
   const { def, city, answers, at } = options;
-  if (!def.open) throw new Error("表单已关闭");
+  if (!def.open) throw new Error("This form is closed.");
   const errors = validateFormAnswers(def.fields, answers);
   const firstError = Object.values(errors)[0];
   if (firstError !== undefined) throw new Error(firstError);

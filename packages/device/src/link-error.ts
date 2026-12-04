@@ -20,20 +20,20 @@ export function wordOfStatus(status: number, always = false): string {
 }
 
 const SENTENCES: Readonly<Record<string, string>> = {
-  offline: "没有联网。",
-  timeout: "本城的主机没有及时回答。",
-  busy: "本城的主机现在忙，稍后会自动再试。",
-  stale: "城的记录刚刚变了，请再试一次。",
-  full: "你在本城的空间用完了。",
-  big: "内容太大，本城不收。",
-  auth: "要先登录。",
-  unregistered: "身份未注册。这一步要先重新注册。",
-  registering: "正在 PLC 注册，请稍后再试。",
-  bad: "这一条不合格，本城不收。",
-  deny: "本城不接受这一条。",
-  closed: "这座城已关闭，只能查看。",
-  none: "本城没有这一项。",
-  broken: "这里出了问题。",
+  offline: "You’re offline.",
+  timeout: "The city’s server didn’t respond in time.",
+  busy: "The city’s server is busy. It will try again automatically.",
+  stale: "The city’s records just changed. Try again.",
+  full: "You’ve used up your storage in this city.",
+  big: "This is too large for the city to accept.",
+  auth: "Sign in first.",
+  unregistered: "This identity isn’t registered. Register it again first.",
+  registering: "Registering with PLC. Try again in a moment.",
+  bad: "This entry isn’t valid, so the city won’t accept it.",
+  deny: "The city doesn’t accept this entry.",
+  closed: "This city is closed and can only be viewed.",
+  none: "The city doesn’t offer this.",
+  broken: "Something went wrong here.",
 };
 
 /** The sentence a person reads for a word. What a developer reads is the error's `detail`. */

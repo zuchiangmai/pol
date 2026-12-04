@@ -48,7 +48,11 @@ interface Nap {
 }
 
 export class LinkService extends Service {
-  static readonly about = { title: "连接", summary: "到本城主机的唯一出口：限时、重试、知道现在通不通", version: VERSION };
+  static readonly about = {
+    title: "Connection",
+    summary: "Single gateway to the city host with timeouts, retries, and reachability",
+    version: VERSION,
+  };
 
   static readonly Config = fields<LinkConfig>({
     origin: field.string("http://127.0.0.1:4100"),

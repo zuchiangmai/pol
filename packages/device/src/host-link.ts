@@ -30,7 +30,7 @@ export interface HostLinkConfig {
 }
 
 export class HostLink extends Service {
-  static readonly about = { title: "主机连接", summary: "把城的主机提供的服务接到本机", version: VERSION };
+  static readonly about = { title: "Host Bridge", summary: "Connect services provided by the city host to this device", version: VERSION };
 
   static inject = ["services"];
 

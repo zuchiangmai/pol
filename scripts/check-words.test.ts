@@ -34,6 +34,18 @@ test("a sentence, context or note the code says in Chinese is reported where it 
   ]);
 });
 
+test("a context held in a constant is read where the call names it", () => {
+  const page = [
+    `const CTX = "App name: web page title";`,
+    `export const A = (t) => t("Polis", { $ctx: CTX });`,
+    `export const B = (t) => t("Open", { $ctx: CTX });`,
+  ].join("\n");
+  const hans = { board: { [localeHashId("Polis", "App name: web page title")]: "城" } };
+  expect(checkWords(repo({ [PAGE]: page }, hans), [])).toEqual([
+    expect.stringMatching(/^market\/board\/src\/client\/page\.tsx:3: no-zh-Hans: "Open" /),
+  ]);
+});
+
 test("an English sentence needs its Simplified Chinese in its domain, or in os where the call may fall back to it", () => {
   const page = `export const A = (t, tOs) => [t("Published"), t("Draft"), tOs("Close"), t("{n}")];`;
   const hans = { board: { [localeHashId("Published")]: "已发布" }, os: { [localeHashId("Close")]: "关闭" } };

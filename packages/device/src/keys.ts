@@ -95,7 +95,7 @@ interface KeyVault {
 const VAULT_LOCK = Symbol("pol.keys.vault");
 
 export class KeyService extends Service implements AppFacing, AppKeys {
-  static readonly about = { title: "签名", summary: "保管本人的密钥，签每一条记录", version: VERSION };
+  static readonly about = { title: "Signing", summary: "Hold the user’s keys and sign every record", version: VERSION };
 
   static readonly Config = fields<KeyServiceConfig>({ sensitive: field.strings([]) });
 

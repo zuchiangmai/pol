@@ -1,17 +1,1 @@
-[
-  "apps/web/src/main.ts",
-  "packages/app-kit/src/kinds/spaces.ts",
-  "packages/device/src/confirm.ts",
-  "packages/garden/src/client/index.ts",
-  "packages/landing/src/l10n.ts",
-  "packages/landing/src/runner.ts",
-  "packages/locale/src/perm.ts",
-  "packages/locale/src/said/index.ts",
-  "packages/locale/src/said/server.ts",
-  "packages/upgrade/src/client/guide.tsx",
-  "packages/upgrade/src/client/identity.tsx",
-  "packages/upgrade/src/client/index.ts",
-  "packages/upgrade/src/client/key.tsx",
-  "packages/upgrade/src/client/migrate.tsx",
-  "packages/upgrade/src/client/taken.tsx"
-]
+["packages/locale/src/said/server.ts"]

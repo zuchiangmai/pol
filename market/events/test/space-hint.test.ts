@@ -1,5 +1,6 @@
 import { buildDaySchedule, type CityHold, type CitySpace } from "@pol/app-kit";
-import { expect, test } from "vitest";
+import { applyLanguages, appWords } from "@pol/locale/words";
+import { beforeAll, expect, test } from "vitest";
 import { hintsOf } from "../src/client/form.tsx";
 import { findSpaceConflict, spaceRuleHint } from "../src/client/lib/space.ts";
 import type { EvCity } from "../src/model.ts";
@@ -10,8 +11,11 @@ const SECRET_TITLE = "私人求婚排练";
 const SECRET_WHO = "did:zu:secretbooker";
 const SECRET_WHY = "因为私人原因";
 
-const t = (s: string, values?: Record<string, string | number>): string =>
-  s.replace(/\{(\w+)\}/g, (_, name: string) => String(values?.[name] ?? `{${name}}`));
+const t = appWords("events");
+
+beforeAll(async () => {
+  await applyLanguages(["zh-Hans"]);
+});
 
 const space = (rule: CitySpace["rule"] = "review"): CitySpace => ({
   id: "hall",
@@ -98,12 +102,8 @@ test("the day's schedule shows the times taken and how they stand", () => {
 });
 
 test("a space that needs approval says so before the event is saved; one booked directly says nothing", () => {
-  expect(spaceRuleHint(t, space("review"))).toBe(
-    "This space needs a space officer’s approval. Until then you can still save the event and share it in the city.",
-  );
-  expect(spaceRuleHint(t, space("open"))).toBe(
-    "This space needs a space officer’s approval. Until then you can still save the event and share it in the city.",
-  );
+  expect(spaceRuleHint(t, space("review"))).toBe("该空间需空间管理员审批，审批前活动仍可保存并在城内分享");
+  expect(spaceRuleHint(t, space("open"))).toBe("该空间需空间管理员审批，审批前活动仍可保存并在城内分享");
   expect(spaceRuleHint(t, space("direct"))).toBeUndefined();
   expect(spaceRuleHint(t, undefined)).toBeUndefined();
 });

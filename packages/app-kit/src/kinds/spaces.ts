@@ -1160,11 +1160,11 @@ export function findSpaceConflict(
     const dated = i > 0 && slot.day !== undefined && slot.day !== "";
     const message = options?.anonymous
       ? dated
-        ? t("{date} 该时段已被占用（{time}）", { date: slot.day ?? "", time: timeText })
-        : t("该时段已被占用（{time}）", { time: timeText })
+        ? t("{date}: this time is already taken ({time}).", { date: slot.day ?? "", time: timeText })
+        : t("This time is already taken ({time}).", { time: timeText })
       : dated
-        ? t("{date} 与《{title}》（{time}）时间冲突", { date: slot.day ?? "", title: hit.title, time: timeText })
-        : t("与《{title}》（{time}）时间冲突", { title: hit.title, time: timeText });
+        ? t("{date}: conflicts with “{title}” ({time}).", { date: slot.day ?? "", title: hit.title, time: timeText })
+        : t("Conflicts with “{title}” ({time}).", { title: hit.title, time: timeText });
     return {
       hold: hit,
       timeText,
@@ -1389,19 +1389,19 @@ export async function submitScreenedSpaceHold(
   input: ScreenedSpaceHoldInput,
 ): Promise<{ readonly holdId: string; readonly holdKey: string; readonly entryId: string; readonly entryKey: string }> {
   const cleanTitle = input.title.trim().slice(0, 120);
-  if (cleanTitle === "") throw refusal("请填写用途");
+  if (cleanTitle === "") throw refusal("Enter a purpose.");
   if (!Number.isFinite(input.start) || !Number.isFinite(input.end) || !(input.end > input.start)) {
-    throw refusal("结束时间须晚于开始时间");
+    throw refusal("Choose an end time after the start time.");
   }
   const hit = spaceConflict(input.holds, input.space.id, input.start, input.end);
   if (hit) {
     const tzArg = input.tz?.trim() || input.zoneOffset || hit.tz || 0;
-    throw refusal("与《{title}》（{time}）时间冲突", {
+    throw refusal("Conflicts with “{title}” ({time}).", {
       title: hit.title,
       time: formatHoldSpan(hit.start, hit.end, tzArg),
     });
   }
-  if (!input.def.open) throw refusal("表单已关闭");
+  if (!input.def.open) throw refusal("This form is closed.");
   const errors = validateFormAnswers(input.def.fields, input.answers);
   const firstError = Object.values(errors)[0];
   if (firstError !== undefined) throw new Error(firstError);
@@ -1417,7 +1417,7 @@ export async function submitScreenedSpaceHold(
     ...(input.tz?.trim() ? { tz: input.tz.trim().slice(0, 64) } : {}),
     ...(input.from?.trim() ? { from: input.from.trim().slice(0, 40) } : {}),
   };
-  if (!SpaceHolds.fits(holdBody)) throw refusal("预约内容格式不对");
+  if (!SpaceHolds.fits(holdBody)) throw refusal("The reservation details aren’t in the expected format.");
 
   const holdKey = newKey(input.now, `${input.space.id}:${cleanTitle}`);
   const holdHeader = await store.write({

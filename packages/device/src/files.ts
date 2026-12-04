@@ -126,7 +126,11 @@ interface Shown {
 }
 
 export class FileService extends Service implements AppFacing, AppFiles {
-  static readonly about = { title: "文件", summary: "应用的图片、声音和别的文件：先存本机，再送本城", version: VERSION };
+  static readonly about = {
+    title: "Files",
+    summary: "Store app images, audio, and files locally before syncing to the city",
+    version: VERSION,
+  };
 
   static readonly inject = ["link"];
 
@@ -234,12 +238,12 @@ export class FileService extends Service implements AppFacing, AppFiles {
   async put(bytes: Uint8Array, type: string): Promise<KeptFile> {
     const caller = this.ctx.fiber.name;
     if (typeof type !== "string" || !MEDIA_TYPE.test(type)) {
-      throw new FileError("bad", `${caller} gave ${JSON.stringify(type)}, which is not a media type`, "这不是一种文件类型。");
+      throw new FileError("bad", `${caller} gave ${JSON.stringify(type)}, which is not a media type`, "Invalid media type.");
     }
     if (!grantedList(grantOf(this.ctx, "files"), "write").some((entry) => allows(entry, type))) {
-      throw new FileError("deny", `${caller} may not keep ${type} files`, "这个应用没有存这类文件的授权。");
+      throw new FileError("deny", `${caller} may not keep ${type} files`, "This app is not authorized to store files of this type.");
     }
-    if (!(bytes instanceof Uint8Array)) throw new FileError("bad", `${caller} gave something that is not bytes`, "这不是一个文件。");
+    if (!(bytes instanceof Uint8Array)) throw new FileError("bad", `${caller} gave something that is not bytes`, "Invalid file payload.");
     if (bytes.length > this.config.maxBytes) {
       const mb = Math.floor(this.config.maxBytes / (1024 * 1024));
       throw new FileError("big", `${bytes.length} bytes is more than ${this.config.maxBytes}`, `文件太大：最多 ${mb} MB。`);
@@ -279,7 +283,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
    */
   async read(cid: string): Promise<Uint8Array | undefined> {
     const parsed = rawCid(cid);
-    if (!parsed) throw new FileError("bad", `${JSON.stringify(cid)} is not the CID of a file`, "这不是一个文件的地址。");
+    if (!parsed) throw new FileError("bad", `${JSON.stringify(cid)} is not the CID of a file`, "Invalid file reference.");
     await this.ensureOpen();
     const id = parsed.toString();
     if (this.m.files.has(id)) {

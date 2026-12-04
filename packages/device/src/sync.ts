@@ -76,7 +76,11 @@ declare module "cordis" {
 }
 
 export class SyncService extends Service {
-  static readonly about = { title: "同步", summary: "把本机的记录和本城的主机对齐；连不上时先存着，连上了再送", version: VERSION };
+  static readonly about = {
+    title: "Sync",
+    summary: "Reconcile local records with the city host and queue writes while offline",
+    version: VERSION,
+  };
 
   static readonly inject = ["link", "store"];
 

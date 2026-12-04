@@ -11,20 +11,26 @@ const ROLE = { $ctx: "Row name: this person's role in the city (resident, coordi
 function refusedLine(code: string, tId: UpgradeWords["id"]): string {
   if (code === "key-not-current")
     return tId(
-      "这台设备上的旧钥匙已经不是这个旧身份现在用的那一把（在别的设备上换过钥匙）。旧版的记录没有重签；请在换过钥匙的那台设备上升级。",
+      "The old key on this device is no longer the one this old identity uses (the key was changed on another device). Your old records were not signed again; please upgrade on the device where the key was changed.",
     );
   if (code === "no-did-log")
     return tId(
-      "本城从旧版带过来的数据里找不到这个身份的身份日志，所以没能把新身份和旧身份连上，旧版的记录没有重签。新身份已经建好；请把这个代码告诉本城的协调者：{code}",
+      "The data this city brought over from the old version has no identity log for this identity, so the new identity could not be linked to the old one and your old records were not signed again. The new identity is ready; please give this code to a coordinator of the city: {code}",
       { code },
     );
   if (code === "did-log-invalid" || code === "did-log-forked" || code === "did-deactivated")
-    return tId("这个旧身份的身份日志没有通过核对，所以没能连上，旧版的记录没有重签。新身份已经建好；请把这个代码告诉本城的协调者：{code}", {
+    return tId(
+      "This old identity’s identity log did not pass the check, so it could not be linked and your old records were not signed again. The new identity is ready; please give this code to a coordinator of the city: {code}",
+      {
+        code,
+      },
+    );
+  return tId(
+    "The statement that links the new identity to the old one did not pass the city’s check, so your old records were not signed again. The new identity is ready; please give this code to a coordinator of the city: {code}",
+    {
       code,
-    });
-  return tId("连接新旧身份的那条声明没有通过本城的核对，旧版的记录没有重签。新身份已经建好；请把这个代码告诉本城的协调者：{code}", {
-    code,
-  });
+    },
+  );
 }
 
 type Shown =
@@ -46,7 +52,7 @@ function failure(step: Step, words: UpgradeWords): string {
   const error = step.id === "intake" ? undefined : step.detail.error;
   if (error !== undefined) return modelSaid(error, words.model);
   const refused = step.id === "standing" || step.id === "records" ? step.detail.refused : undefined;
-  return refused === undefined ? words.os("出错") : refusedLine(refused, words.id);
+  return refused === undefined ? words.os("Couldn’t run") : refusedLine(refused, words.id);
 }
 
 function shownOf(step: Step, count: number, words: UpgradeWords): Shown {
@@ -56,29 +62,29 @@ function shownOf(step: Step, count: number, words: UpgradeWords): Shown {
   const done = step.state === "done";
   const waits = step.state === "running" ? "run" : "wait";
   if (step.id === "identity") {
-    if (done) return { kind: "done", text: t("已建立") };
+    if (done) return { kind: "done", text: t("Created") };
     return step.state === "running" && step.detail.registering
-      ? { kind: "run", text: t("正在 PLC 注册") }
-      : { kind: waits, text: tOs("等待中") };
+      ? { kind: "run", text: t("Registering with PLC") }
+      : { kind: waits, text: tOs("Waiting") };
   }
   if (step.id === "name") {
-    return done && step.detail.name !== undefined ? { kind: "done", text: `@${step.detail.name}` } : { kind: waits, text: tOs("等待中") };
+    return done && step.detail.name !== undefined ? { kind: "done", text: `@${step.detail.name}` } : { kind: waits, text: tOs("Waiting") };
   }
   if (step.id === "standing")
-    return done ? { kind: "done", text: roleWord(step.detail.roles, words) } : { kind: waits, text: t("等待本城确认") };
+    return done ? { kind: "done", text: roleWord(step.detail.roles, words) } : { kind: waits, text: t("Waiting for the city") };
   if (step.id === "records") {
     const sending = step.detail.sending ?? 0;
     if (done && sending > 0) {
       const all = Math.max(step.detail.last, sending);
-      return { kind: "count", text: t("正在交给本城 · 本城已收到 {a} / {b}", { a: all - sending, b: all }) };
+      return { kind: "count", text: t("Sending to the city · {a} of {b} received", { a: all - sending, b: all }) };
     }
-    if (done) return { kind: "done", text: t("已重签 {b} 条", { b: count }) };
+    if (done) return { kind: "done", text: t("{b} signed again", { b: count }) };
     if (step.state === "running" && step.detail.total > 0) {
-      return { kind: "count", text: t("正在重签 {a} / {b}", { a: Math.min(count, step.detail.total), b: step.detail.total }) };
+      return { kind: "count", text: t("Signing again · {a} of {b}", { a: Math.min(count, step.detail.total), b: step.detail.total }) };
     }
-    return { kind: waits, text: tOs("等待中") };
+    return { kind: waits, text: tOs("Waiting") };
   }
-  return done ? { kind: "done", text: t("已恢复") } : { kind: waits, text: tOs("等待中") };
+  return done ? { kind: "done", text: t("Restored") } : { kind: waits, text: tOs("Waiting") };
 }
 
 function Status({ shown, live, t }: { readonly shown: Shown; readonly live: boolean; readonly t: UpgradeWords["upgrade"] }): ReactNode {
@@ -100,7 +106,7 @@ function Status({ shown, live, t }: { readonly shown: Shown; readonly live: bool
       </span>
     );
   }
-  if (shown.kind === "off") return <span className={`upg-off${also}`}>{t("离线，联网后继续")}</span>;
+  if (shown.kind === "off") return <span className={`upg-off${also}`}>{t("Offline. Continues when you’re online.")}</span>;
   if (shown.kind === "failed") return <span className={`upg-bad${also}`}>{shown.text}</span>;
   return (
     <span className={`upg-pill${also}`}>
@@ -115,15 +121,15 @@ function label(step: Step, words: UpgradeWords): ReactNode {
   if (step.id === "identity") {
     return (
       <span>
-        {tOs("身份号")}
-        <small>{t("签名用的钥匙没有变")}</small>
+        {tOs("Identity ID")}
+        <small>{t("Your signing key is unchanged")}</small>
       </span>
     );
   }
-  if (step.id === "name") return <span>{tKernel("名字")}</span>;
-  if (step.id === "standing") return <span>{t("身份", ROLE)}</span>;
-  if (step.id === "records") return <span>{t("你的记录")}</span>;
-  return <span>{tSola("自动收入")}</span>;
+  if (step.id === "name") return <span>{tKernel("Name")}</span>;
+  if (step.id === "standing") return <span>{t("Role", ROLE)}</span>;
+  if (step.id === "records") return <span>{t("Records")}</span>;
+  return <span>{tSola("Auto-Import")}</span>;
 }
 
 function fraction(step: Step): number {
@@ -170,12 +176,12 @@ export function MigrateScreen({ steps, leave, words }: MigrateScreenProps): Reac
             </svg>
           </span>
         ) : null}
-        <span aria-live="polite">{done ? t("迁移完成") : t("正在迁移")}</span>
+        <span aria-live="polite">{done ? t("Move complete") : t("Moving your data…")}</span>
       </h2>
       <div
         {...enter(1, done ? "upg-segs done" : "upg-segs")}
         role="progressbar"
-        aria-label={t("迁移进度")}
+        aria-label={t("Move progress")}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={percent}
@@ -207,12 +213,15 @@ export function MigrateScreen({ steps, leave, words }: MigrateScreenProps): Reac
       <p className="upg-note">
         {done
           ? waiting > 0
-            ? tId("还有 {waiting} 条要等相关的人也升级后才能补上，以后每次打开会自动补。", { waiting })
+            ? tId(
+                "{waiting, plural, one {# more waits} other {# more wait}} for others to upgrade too; they’re added automatically each time you open the app.",
+                { waiting },
+              )
             : ""
-          : t("可以离开此页，迁移会在后台继续。")}
+          : t("You can leave this page. The move continues in the background.")}
       </p>
       <button type="button" className={done ? "btn primary upg-wide" : "btn upg-wide"} onClick={leave}>
-        {tId("进入桌面")}
+        {tId("Go to Home")}
       </button>
     </>
   );

@@ -149,7 +149,7 @@ test("an entry registered with a domain gets its words, and new ones when the pe
   const given: ((source: string) => string)[] = [];
   function Words({ t }: { t: (source: string) => string }): ReactNode {
     given.push(t);
-    return <p id="words">{t("协调者")}</p>;
+    return <p id="words">{t("Coordinator")}</p>;
   }
   await ctx.plugin({
     name: "words",
@@ -165,13 +165,13 @@ test("an entry registered with a domain gets its words, and new ones when the pe
   const first = given.at(-1);
 
   await applyLanguages(["en"]);
-  const english = domain("os")("协调者");
+  const english = domain("os")("Coordinator");
   expect(english).not.toBe("协调者");
   await vi.waitFor(() => expect(container.querySelector("#words")?.textContent).toBe(english));
   expect(given.at(-1)).not.toBe(first);
   expect(changes.length).toBeGreaterThan(0);
   expect(ctx.get("locale")?.getSnapshot().revision).toBe(changes.at(-1));
-  expect(ctx.get("locale")?.bind("os")("协调者")).toBe(english);
+  expect(ctx.get("locale")?.bind("os")("Coordinator")).toBe(english);
 
   unmount?.();
   await applyLanguages(["zh-Hans"]);

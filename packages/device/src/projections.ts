@@ -188,7 +188,7 @@ function decodeDeltaHeader(bytes: Uint8Array): Header | undefined {
 }
 
 export class ProjectionService extends Service implements AppFacing, AppProjections {
-  static readonly about = { title: "投影", summary: "把记录折成应用要的视图", version: VERSION };
+  static readonly about = { title: "Projections", summary: "Fold signed records into views for apps", version: VERSION };
 
   static readonly inject = ["store"];
   static readonly Config = fields<ProjectionsConfig>({

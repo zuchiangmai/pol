@@ -151,9 +151,9 @@ test("Kernel Service.about titles/summaries, object-layer errors, and Echo fallb
     tOs("发现同一网络或附近的设备，端到端加密传输"),
     tOs("应用跟着人走"),
     tOs("本人装了、卸了、停了哪些应用，带到本人的每台设备"),
-    tOs("主机连接"),
-    tOs("身份注册"),
-    tOs("返回"),
+    tOs("Host Bridge"),
+    tOs("Identity Registration"),
+    tOs("Back"),
   ];
   for (const s of aboutStrings) {
     expect(HAN.test(s)).toBe(false);
@@ -172,7 +172,7 @@ test("Kernel Service.about titles/summaries, object-layer errors, and Echo fallb
     sentence("local", "这个网络上打开同网的设备太多了，请稍后再试。"),
     sentence("local", "一次最多递 64 MB。"),
     sentence("os", "文件太大：最多 25 MB。"),
-    sentence("os", "应用只能写给它所在的城。"),
+    sentence("os", "An app can only write records to its current city."),
     sentence("archive", "设计助手这回没排好，再来一次"),
     sentence("archive", "看不懂这个请求"),
     sentence("os", "需要本城提供「文件」服务。"),

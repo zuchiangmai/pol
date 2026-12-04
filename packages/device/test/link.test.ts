@@ -70,7 +70,7 @@ test("the host's own word is in the body; a proxy's plain text is read by its st
   answers = [() => new Response(encode({ err: "full", text: "the allowance is used up" }).slice(), { status: 429 })];
   const full = await failure(device.link.request("/.well-known/zu-svc/a/b", { method: "POST" }));
   expect(full).toMatchObject({ word: "full", step: "you", status: 429 });
-  expect(full.message).toBe("你在本城的空间用完了。");
+  expect(full.message).toBe("You’ve used up your storage in this city.");
   expect(full.detail).toContain("the allowance is used up");
 
   answers = [text(500, "Internal server error\n")];

@@ -76,7 +76,7 @@ test("the plugin comes up with the model, draws the section in hall.section, say
     sources: { services: cell(TABLE) },
     choose: async (service, source) => void chosen.push(`${service} ${source ?? "auto"}`),
     setKey: async () => {
-      throw new Error("没有联网。");
+      throw new Error("You’re offline.");
     },
     deleteKey: async (name) => void deleted.push(name),
     importEnv: async () => 0,

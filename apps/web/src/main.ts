@@ -40,7 +40,7 @@ const failed = (err: unknown): never => {
   setBootProgress("failed");
   registerSw(!standaloneHealth);
   const main = document.getElementById("app");
-  if (main) main.textContent = tShell("pol 没有启动起来：{why}", { why: err instanceof Error ? err.message : String(err) });
+  if (main) main.textContent = tShell("pol couldn’t start: {why}", { why: err instanceof Error ? err.message : String(err) });
   throw err;
 };
 const buildCommit = typeof __POL_COMMIT__ === "string" ? __POL_COMMIT__ : "";

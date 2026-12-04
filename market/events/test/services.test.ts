@@ -133,7 +133,7 @@ test("link cards come from the city's link service; a city without it says so", 
   device.serve("link", async () => {
     throw failure("full");
   });
-  await expect(api.linkCard("https://zuzalu.city")).rejects.toThrow("你在本城的空间用完了。");
+  await expect(api.linkCard("https://zuzalu.city")).rejects.toThrow("You’ve used up your storage in this city.");
 });
 
 test("place suggestions come from the city's geo service, in its languages; without it the form keeps its own", async () => {
@@ -151,7 +151,7 @@ test("place suggestions come from the city's geo service, in its languages; with
   await expect(api.places("天台", "en")).rejects.toThrow("Place suggestions aren’t turned on in this city.");
   device.serve("geo", async () => ({ items: [] }));
   device.online(false);
-  await expect(api.places("天台", "en")).rejects.toThrow("没有联网。");
+  await expect(api.places("天台", "en")).rejects.toThrow("You’re offline.");
 });
 
 test("a Social Layer group's coming events are taken in once, signed by the person, with where they came from", async () => {

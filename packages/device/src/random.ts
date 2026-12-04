@@ -12,7 +12,7 @@ declare module "cordis" {
 const MAX = 64;
 
 export class RandomService extends Service implements AppFacing, AppRandom {
-  static readonly about = { title: "随机数", summary: "给应用不可预测的字节", version: VERSION };
+  static readonly about = { title: "Random", summary: "Provide unpredictable random bytes to apps", version: VERSION };
 
   readonly [appSurface] = ["bytes"];
 

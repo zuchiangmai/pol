@@ -37,7 +37,7 @@ function localDay(now: number, zoneMinutes: number): readonly [from: number, to:
 }
 
 export class ClockService extends Service implements AppFacing, AppClock {
-  static readonly about = { title: "时钟", summary: "告诉应用现在几点", version: VERSION };
+  static readonly about = { title: "Clock", summary: "Provide the current time to apps", version: VERSION };
 
   readonly [appSurface] = ["now", "zone", "pause", "day"];
   readonly day: Source<readonly [from: number, to: number]>;

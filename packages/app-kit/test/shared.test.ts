@@ -35,9 +35,9 @@ describe("what a refused action says", () => {
       ok: false,
       error: { code: "forbidden", retryable: false, messageKey: "仅协调者和策展人可访问" },
     });
-    expect(refused("invalid", "请填写驳回理由", "reason")).toEqual({
+    expect(refused("invalid", "Give a reason for declining.", "reason")).toEqual({
       ok: false,
-      error: { code: "invalid", retryable: false, messageKey: "请填写驳回理由", field: "reason" },
+      error: { code: "invalid", retryable: false, messageKey: "Give a reason for declining.", field: "reason" },
     });
   });
 
@@ -49,7 +49,7 @@ describe("what a refused action says", () => {
 describe("what a review decision takes", () => {
   test("approving takes no reason", () => {
     expect(reviewDecisionOf({ decision: "approve" }, 10)).toEqual({ ok: true, data: { ok: true } });
-    expect(reviewDecisionOf({ decision: "approve", reason: "好" }, 10)).toEqual(refused("invalid", "通过时不填写理由", "reason"));
+    expect(reviewDecisionOf({ decision: "approve", reason: "好" }, 10)).toEqual(refused("invalid", "Approving takes no reason.", "reason"));
   });
 
   test("declining needs a cleaned reason no longer than the limit", () => {
@@ -57,17 +57,21 @@ describe("what a review decision takes", () => {
       ok: true,
       data: { ok: false, why: "维修中" },
     });
-    expect(reviewDecisionOf({ decision: "decline", reason: "\u0000 " }, 10)).toEqual(refused("invalid", "请填写驳回理由", "reason"));
-    expect(reviewDecisionOf({ decision: "decline" }, 10)).toEqual(refused("invalid", "请填写驳回理由", "reason"));
+    expect(reviewDecisionOf({ decision: "decline", reason: "\u0000 " }, 10)).toEqual(
+      refused("invalid", "Give a reason for declining.", "reason"),
+    );
+    expect(reviewDecisionOf({ decision: "decline" }, 10)).toEqual(refused("invalid", "Give a reason for declining.", "reason"));
     expect(reviewDecisionOf({ decision: "decline", reason: "x".repeat(10) }, 10)).toEqual({
       ok: true,
       data: { ok: false, why: "x".repeat(10) },
     });
-    expect(reviewDecisionOf({ decision: "decline", reason: "x".repeat(11) }, 10)).toEqual(refused("invalid", "理由太长了", "reason"));
+    expect(reviewDecisionOf({ decision: "decline", reason: "x".repeat(11) }, 10)).toEqual(
+      refused("invalid", "The reason is too long.", "reason"),
+    );
   });
 
   test.each<unknown>([undefined, "", "maybe", 1])("a decision of %s is asked for again", (decision) => {
-    expect(reviewDecisionOf({ decision }, 10)).toEqual(refused("invalid", "请选择通过或驳回", "decision"));
+    expect(reviewDecisionOf({ decision }, 10)).toEqual(refused("invalid", "Choose approve or decline.", "decision"));
   });
 });
 

@@ -12,10 +12,10 @@ const BETWEEN = { $ctx: "between the sentences of one message" };
 
 /** What a person is in the city, in the words the product has for it: the highest office they hold, else a resident. */
 export function roleWord(roles: readonly Role[], words: Pick<UpgradeWords, "os" | "embassy">): string {
-  if (roles.includes("coordinator")) return words.os("协调者");
-  if (roles.includes("curator")) return words.os("策展人");
-  if (roles.includes("inviter")) return words.embassy("邀请人");
-  return words.os("居民");
+  if (roles.includes("coordinator")) return words.os("Coordinator");
+  if (roles.includes("curator")) return words.os("Curator");
+  if (roles.includes("inviter")) return words.embassy("Inviter");
+  return words.os("Resident");
 }
 
 /** Zuzalu's emblem, as it is. */
@@ -56,15 +56,21 @@ export function IdentityScreen({ people, waits, begin, registering = false, flig
 
   const status = (id: string): ReactNode => {
     if (starting === id)
-      return <p className="upg-status">{registering ? t("正在 PLC 注册…") : tId("正在查本城有没有这个身份的升级记录…")}</p>;
-    if (failed?.id === id) return <p className="upg-status bad">{tId("没有升级成功：{why}", { why: failed.why })}</p>;
+      return (
+        <p className="upg-status">
+          {registering ? t("Registering with PLC…") : tId("Asking the city whether this identity was upgraded…")}
+        </p>
+      );
+    if (failed?.id === id) return <p className="upg-status bad">{tId("The upgrade didn’t succeed: {why}", { why: failed.why })}</p>;
     if (waits?.id !== id) return null;
     return (
       <p className="upg-status">
         {waits.unchecked
-          ? tId("本城说这个身份已在别的设备上升级过，但这台设备还没核对上。稍后再点一次，会沿用那个身份，不会新建第二个。")
+          ? tId(
+              "The city says this identity was upgraded on another device, but this device hasn’t checked it yet. Press again in a moment: that identity is kept, and no second one is created.",
+            )
           : tId(
-              "无法连接到本城，还不能确定这个身份是否已在别的设备上升级过。为了不变成两个人，这台设备先不升级。联网后再点一次：那时会先查本城，已经升级过的沿用同一个新身份，没有才新建。",
+              "Can’t connect to the city, so it isn’t known yet whether this identity was upgraded on another device. So that you don’t become two people, this device won’t upgrade yet. Press again when you’re online: the city is asked first, and an identity upgraded elsewhere keeps the same new identity; only otherwise is one created.",
             )}
       </p>
     );
@@ -72,9 +78,9 @@ export function IdentityScreen({ people, waits, begin, registering = false, flig
 
   const stays = (
     <p className="upg-line">
-      {t("升级后你在新版里还是同一个人。")}
+      {t("After the upgrade, you’re still the same person in the new version.")}
       {tId("", BETWEEN)}
-      {tId("旧版存在这台设备上的数据只读，不改也不删。")}
+      {tId("The old version’s data on this device is only read, never changed or deleted.")}
     </p>
   );
 
@@ -83,9 +89,12 @@ export function IdentityScreen({ people, waits, begin, registering = false, flig
       <Crest className="upg-crest upg-in" />
       {single ? null : (
         <p {...enter(1, "upg-line")}>
-          {tId("这台设备上有 {n} 个旧版的身份。选一个继续：一台设备一次只有一个身份，其余的可以在别的设备上升级，或者在这里退出后再来。", {
-            n: people.length,
-          })}
+          {tId(
+            "This device has {n} identities from the old version. Pick one to continue: a device holds one identity at a time; upgrade the others on other devices, or sign out here and come back.",
+            {
+              n: people.length,
+            },
+          )}
         </p>
       )}
       {people.map((person, i) => (
@@ -95,31 +104,31 @@ export function IdentityScreen({ people, waits, begin, registering = false, flig
               <PersonMark value={markOf(person.id)} size={56} slot="card" {...(single || starting === person.id ? { flight } : {})} />
               <div>
                 <div className="upg-name">{labelOf(person)}</div>
-                <div className="upg-sub">{t("旧版")}</div>
+                <div className="upg-sub">{t("Old version")}</div>
               </div>
             </div>
             {person.preview?.handle ? (
               <div className="upg-row">
-                <span>{tKernel("名字")}</span>
+                <span>{tKernel("Name")}</span>
                 <span className="upg-val">@{person.preview.handle.name}</span>
               </div>
             ) : null}
             {person.preview?.member ? (
               <div className="upg-row">
-                <span>{t("身份", ROLE)}</span>
+                <span>{t("Role", ROLE)}</span>
                 <span className="upg-val">{roleWord(person.preview.roles, words)}</span>
               </div>
             ) : null}
             {person.preview ? (
               <div className="upg-row">
-                <span>{t("你的记录")}</span>
-                <span className="upg-val">{t("{n} 条", { n: person.preview.records })}</span>
+                <span>{t("Records")}</span>
+                <span className="upg-val">{t("{n}", { n: person.preview.records })}</span>
               </div>
             ) : null}
           </div>
           {single ? stays : null}
           <button type="button" className="btn primary upg-wide" disabled={starting !== undefined} onClick={() => void start(person.id)}>
-            {tId("升级到新版")}
+            {tId("Upgrade to the new version")}
           </button>
           <div aria-live="polite">{status(person.id)}</div>
         </section>

@@ -89,9 +89,9 @@ test("what is not done yet is said as pol's sentence; what the error carries sta
   const { api } = desk();
   const seen = withSaid(api, "embassy");
   const err = await failed(seen.found());
-  expect(err.message).toBe(NOT_YET);
+  expect(err.message).toBe("暂不支持此操作");
   expect(err.words).toEqual({ s: NOT_YET });
-  expect(() => seen.feedUrl()).toThrow(NOT_YET);
+  expect(() => seen.feedUrl()).toThrow("暂不支持此操作");
   const away = await failed(seen.offline());
   expect(away).toBeInstanceOf(Error);
   expect(away).toMatchObject({ word: "offline", stale: true, message: "没有联网。" });
@@ -117,5 +117,5 @@ test("the api is the app's: fields read through, results come back, a method rea
 test("pol's own sentences an error may carry are written out for their translations: the kernel's and app-kit's", () => {
   const ours = new Set(shellWords(root, ["packages/locale/src/said"]).map((s) => s.src));
   const kernel = ["offline", "timeout", "busy", "stale", "full", "big", "auth", "bad", "deny", "none", "broken"].map(sentenceOf);
-  expect([...kernel, NOT_YET, "内容格式不正确"].filter((s) => !ours.has(s))).toEqual([]);
+  expect([...kernel, NOT_YET, "The content isn’t in the right format."].filter((s) => !ours.has(s))).toEqual([]);
 });

@@ -30,7 +30,7 @@ test("a fake answers and every call is kept", async () => {
 test("a needed service the test did not give fails with none; a fake can fail with a word", async () => {
   const a = app();
   const device = start(a);
-  await expect(a.tidy("hi")).rejects.toMatchObject({ word: "none", err: "none", step: "no", message: "本城没有这一项。" });
+  await expect(a.tidy("hi")).rejects.toMatchObject({ word: "none", err: "none", step: "no", message: "The city doesn’t offer this." });
   device.serve("ai", async () => {
     throw failure("full");
   });

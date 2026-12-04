@@ -258,7 +258,7 @@ test("with no network nothing is signed, and the next reading sends it", async (
   expect(device.records("sola/sent")).toEqual([]);
   const e = now(api).events.get(`${BOB}~talk`);
   if (!e) throw new Error("no event");
-  await expect(api.retry(e)).rejects.toThrow("没有联网。");
+  await expect(api.retry(e)).rejects.toThrow("You’re offline.");
   device.online(true);
   await api.refresh();
   await settle();

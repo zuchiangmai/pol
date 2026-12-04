@@ -25,7 +25,8 @@ const SEED = randomSecretKey();
 const OLD: OldEntry = { id: identityOf(`did:key:${secretKeySigner(SEED).pub}`), privateKey: { type: "seed", seed: SEED }, name: "阿林" };
 const STAND_IN = `did:v02:${OLD.id}`;
 
-const offline = (): Error => new RecordError("offline", "no way to the city", "无法连接到本城。这一步需要联网。");
+const offline = (): Error =>
+  new RecordError("offline", "no way to the city", "Can’t connect to the city. This step needs an internet connection.");
 const conv = (type: string, key: string): Conversion => ({ author: OLD.id, type, key, to: CITY, body: {}, from: [] });
 
 interface World {
@@ -481,8 +482,8 @@ test("the old short name: carried when it is free, lost when someone took it, an
     const s = stepOf(b.getSnapshot(), "name");
     if (s?.state === "running") seenRunning.push(s.detail.why);
   });
-  await expect(b.setName("x")).rejects.toThrow("2 到 32 位：小写字母、数字、-");
-  await expect(b.setName("Held")).rejects.toThrow("这个句柄已被使用，请换一个。");
+  await expect(b.setName("x")).rejects.toThrow("2 to 32 characters: lowercase letters, numbers and hyphens");
+  await expect(b.setName("Held")).rejects.toThrow("This handle is taken. Choose another one.");
   expect(seenRunning).toEqual(["none"]);
   expect(stepOf(b.getSnapshot(), "name")).toMatchObject({ state: "waiting", detail: { why: "taken", tried: "held" } });
   await b.setName(" Lin-2 ");
@@ -490,7 +491,7 @@ test("the old short name: carried when it is free, lost when someone took it, an
   expect(seenRunning).toEqual(["none", "taken"]);
   expect(stepOf(b.getSnapshot(), "name")).toMatchObject({ state: "done", detail: { name: "lin-2" } });
   expect(none.names.get("lin-2")).toBe(none.me?.did);
-  await expect(b.setName("lin-3")).rejects.toThrow("你已经有句柄了。");
+  await expect(b.setName("lin-3")).rejects.toThrow("You already have a handle.");
   expect(outcomeOf(b.getSnapshot())).not.toHaveProperty("needsName");
 });
 
@@ -503,7 +504,7 @@ test("a name given with no way to the city is kept on the device and taken when 
   expect(stepOf(model.getSnapshot(), "name")).toMatchObject({ state: "offline", detail: { name: "lin-4" } });
   expect(w.table?.given).toBe("lin-4");
   expect(w.name).toBeUndefined();
-  await expect(upgradeModel(depsOf(world())).setName("lin-5")).rejects.toThrow("新版的身份还没有建好");
+  await expect(upgradeModel(depsOf(world())).setName("lin-5")).rejects.toThrow("isn’t ready yet");
 
   w.online = true;
   model.wake("link");
@@ -569,7 +570,7 @@ test("someone V0.2's roster does not list, someone who left, and a link the city
 test("a device that holds another person's identity does not begin; one whose person upgraded before gets its table from its link", async () => {
   const other = world({ me: { did: "did:zu:other", pub: "z6MkSomeoneElse" } });
   const a = upgradeModel(depsOf(other));
-  await expect(a.begin(OLD)).rejects.toThrow("这台设备上已经有别的身份");
+  await expect(a.begin(OLD)).rejects.toThrow("already has another identity");
   expect(a.getSnapshot().steps).toEqual([]);
   expect(other.log).toEqual([]);
 

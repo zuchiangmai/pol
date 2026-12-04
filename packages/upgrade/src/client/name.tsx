@@ -17,7 +17,11 @@ export function NameScreen({ give, check, refused, tried, words }: NameScreenPro
   const { id: tId, kernel: tKernel } = words;
   const field = useRef<HTMLInputElement | null>(null);
   const [said, setSaid] = useState(() =>
-    refused === "bad" ? tId("这个句柄不能使用，请换一个。") : refused === "taken" ? tId("这个句柄已被使用，请换一个。") : "",
+    refused === "bad"
+      ? tId("This handle can't be used. Choose another.")
+      : refused === "taken"
+        ? tId("This handle is taken. Choose another.")
+        : "",
   );
   const [typed, setTyped] = useState("");
   const [checked, setChecked] = useState<"idle" | "free" | "taken" | "bad">("idle");
@@ -65,18 +69,18 @@ export function NameScreen({ give, check, refused, tried, words }: NameScreenPro
     said !== ""
       ? said
       : checked === "taken"
-        ? tId("这个句柄已被使用，请换一个。")
+        ? tId("This handle is taken. Choose another.")
         : checked === "bad"
-          ? tId("2 到 32 位：小写字母、数字、-")
+          ? tId("2 to 32 characters: lowercase letters, numbers and hyphens")
           : checked === "free"
-            ? tId("可以使用")
-            : tId("别人可以用句柄找到你。");
+            ? tId("Available")
+            : tId("Others can find you by your handle.");
   const lineClass = invalid ? "upg-said" : checked === "free" ? "upg-line ok" : "upg-line";
 
   return (
     <form className="id-stack" noValidate onSubmit={(e) => void submit(e)}>
       <label htmlFor={id} {...enter(0)}>
-        {tKernel("名字")}
+        {tKernel("Name")}
       </label>
       <div {...enter(1, "id-name-field")}>
         <span>@</span>
@@ -89,7 +93,7 @@ export function NameScreen({ give, check, refused, tried, words }: NameScreenPro
           autoComplete="username"
           autoCapitalize="off"
           spellCheck={false}
-          placeholder={tId("例如 lin")}
+          placeholder={tId("For example, lin")}
           aria-describedby={`${id}-said`}
           aria-invalid={invalid}
           onInput={(e) => {
@@ -103,7 +107,7 @@ export function NameScreen({ give, check, refused, tried, words }: NameScreenPro
         {lineText}
       </p>
       <button type="submit" {...enter(2, "btn primary")} disabled={busy}>
-        {tId("继续")}
+        {tId("Continue")}
       </button>
     </form>
   );

@@ -66,7 +66,7 @@ export const REFRESH_WAIT_MS = 2000;
  * worked out by the rules of specs/city.md.
  */
 export class CityService extends Service implements AppFacing, AppCity {
-  static readonly about = { title: "城", summary: "告诉应用现在在哪座城、本人是什么角色", version: VERSION };
+  static readonly about = { title: "Cities", summary: "Tell apps the current city and the user’s roles", version: VERSION };
 
   static readonly Config = fields<CityConfig>({
     city: field.string(""),

@@ -2,10 +2,10 @@ import type { ActionError, ActionErrorCode, ActionOutcome } from "@pol/contract/
 
 const CONTROL = /[\p{Cc}\u2028\u2029]/gu;
 
-const ERR_PICK_DECISION = "请选择通过或驳回";
-const ERR_NO_REASON_OK = "通过时不填写理由";
-const ERR_NEED_REASON = "请填写驳回理由";
-const ERR_REASON_LONG = "理由太长了";
+const ERR_PICK_DECISION = "Choose approve or decline.";
+const ERR_NO_REASON_OK = "Approving takes no reason.";
+const ERR_NEED_REASON = "Give a reason for declining.";
+const ERR_REASON_LONG = "The reason is too long.";
 
 /** An action's refusal: not retried, said with `messageKey`, naming `field` only when an input is at fault. */
 export const refused = (code: ActionErrorCode, messageKey: string, field?: string): Readonly<{ ok: false; error: ActionError }> => ({

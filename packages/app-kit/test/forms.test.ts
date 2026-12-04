@@ -89,9 +89,9 @@ const dummyApp = {
 describe("form types and schemas", () => {
   test("POL_TYPES declares form/def, form/entry and form/review", () => {
     const table = typeTable({ pol: POL_TYPES });
-    expect(table.get("form/def")).toMatchObject({ word: "表单", reach: "public", growth: "state" });
-    expect(table.get("form/entry")).toMatchObject({ word: "表单", reach: "public", growth: "state" });
-    expect(table.get("form/review")).toMatchObject({ word: "表单", reach: "public", growth: "state", sign: "office" });
+    expect(table.get("form/def")).toMatchObject({ word: "Forms", reach: "public", growth: "state" });
+    expect(table.get("form/entry")).toMatchObject({ word: "Forms", reach: "public", growth: "state" });
+    expect(table.get("form/review")).toMatchObject({ word: "Forms", reach: "public", growth: "state", sign: "office" });
   });
 
   test("validates FormDefs, FormEntries and FormReviews bodies strictly", () => {
@@ -470,6 +470,6 @@ describe("submitFormEntry helper", () => {
         at: NOW + 20,
         answers: { overall: 5, communication: 5, support: 5 },
       }),
-    ).rejects.toThrow("已关闭");
+    ).rejects.toThrow("is closed");
   });
 });

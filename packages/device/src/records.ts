@@ -413,7 +413,11 @@ function unrefTimer(timer: ReturnType<typeof setTimeout>): void {
 const actsAt = (e: Entry, now: number): boolean => answers(e) && !isHeldBack(e.at, now);
 
 export class RecordClient extends Service implements AppFacing, AppStore {
-  static readonly about = { title: "记录", summary: "本机的记录库：先读写本机，逐条核对签名", version: VERSION };
+  static readonly about = {
+    title: "Records",
+    summary: "Local record store with local-first reads and per-record signature verification",
+    version: VERSION,
+  };
 
   static readonly Config = fields<RecordsConfig>({
     directory: field.string("https://plc.zuzalu.ink"),
@@ -1950,7 +1954,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     const by = keys?.did();
     if (!keys || by === undefined) {
       await this.home.bail("store/no-identity", input.type)?.catch(() => {});
-      throw new RecordError("auth", "no identity is unlocked on this device", "这台设备上还没有打开身份。");
+      throw new RecordError("auth", "no identity is unlocked on this device", "No identity is unlocked on this device.");
     }
     const caller = this.callerName();
     const pod = this.home.get("pod") as PodKernelBridge | undefined;
@@ -1958,7 +1962,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       ? pod.checkWrite(caller, input.to, input.type)
       : checkPodWriteTarget(caller, this.activeCityForCaller(), input.to, input.type);
     if (denied !== undefined) {
-      throw new RecordError("deny", denied, "应用只能写给它所在的城。");
+      throw new RecordError("deny", denied, "An app can only write records to its current city.");
     }
     if (input.to !== undefined && input.to !== by) {
       const closed = await this.closedAt(input.to);
@@ -2438,7 +2442,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       throw new RecordError(
         word,
         `the ${header.type} record needs the host's word, and the host cannot be reached`,
-        "无法连接到本城。这一步需要联网。",
+        "Can’t connect to the city. This step needs an internet connection.",
       );
     }
     throw new RecordError(word, `the host did not keep the ${header.type} record: ${word}`);

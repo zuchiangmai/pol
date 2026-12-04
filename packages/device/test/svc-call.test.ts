@@ -132,7 +132,15 @@ test("with nobody signed in, a service that wants to know who asks fails with au
     .call("tidy", { text: "a" })
     .catch((e: unknown) => e);
   expect(err).toBeInstanceOf(ServiceError);
-  expect(err).toMatchObject({ word: "auth", err: "auth", step: "you", status: 401, message: "要先登录。", service: "note", call: "tidy" });
+  expect(err).toMatchObject({
+    word: "auth",
+    err: "auth",
+    step: "you",
+    status: 401,
+    message: "Sign in first.",
+    service: "note",
+    call: "tidy",
+  });
   expect(seen.at(-1)).toBeNull();
 });
 
@@ -141,7 +149,7 @@ test("offline, a call fails at once with offline; when the host is back the call
   const bridge = device.get("svc.note");
   up = false;
   const first = await bridge.call("tidy", { text: "a" }).catch((e: unknown) => e);
-  expect(first).toMatchObject({ word: "offline", step: "wait", message: "没有联网。" });
+  expect(first).toMatchObject({ word: "offline", step: "wait", message: "You’re offline." });
   await vi.waitFor(() => expect(device.link.state).toBe("down"));
   const second = await bridge.call("tidy", { text: "a" }).catch((e: unknown) => e);
   expect(second).toMatchObject({ word: "offline", detail: expect.stringMatching(/cannot be reached now/) });

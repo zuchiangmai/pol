@@ -14,7 +14,7 @@ Pre-React boot landing overlay for `pol`: animates a bamboo-copter figure descen
 
 - `<html>` attributes: `data-pol-boot` (boot progress or `"failed"`), `data-pol-ready="1"` (set by `@pol/ui-layout` on first page paint).
 - `localStorage` / `sessionStorage`: `pol.city`, `pol.langs`, `pol.l10n-os` / `pol.l10n`, `pol.city-seed`, `pol.visits`, `pol.landed-day`, and session key `pol.boot-retry` (falling back once to legacy `sibian-os:*` keys so language preferences and visit counts carry over).
-- Localization: follows browser language when `pol.langs` is unset or `[]` (zumind 0185), using built-in `BOOT_DICTS` with English fallback.
+- Localization: follows browser language when `pol.langs` is unset or `[]` (zumind 0185), saying its English sources as they are, with built-in Simplified and Traditional Chinese (`BOOT_DICTS`) so a Chinese browser's first visit is in Chinese from its first frame.
 - Events & marks: listens to `pol:l10n` and records performance marks `pol:landing` and `pol:landed` (read by `@pol-market/clock`).
 
 ## Why Canvas + Imperative DOM Instead of React

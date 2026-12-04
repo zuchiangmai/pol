@@ -28,15 +28,15 @@ test("a language chosen under V0.2's key is read once and kept under pol's", () 
 });
 
 test("the words come from the device's cached os domain, V0.2's copy as a fallback, and are read again on pol:l10n", () => {
-  const id = hashId("正在打开");
-  const storage = memory({ [LEGACY_KEYS.l10nOs]: JSON.stringify({ [id]: ["Opening", "en"] }) });
+  const id = hashId("Opening");
+  const storage = memory({ [LEGACY_KEYS.l10nOs]: JSON.stringify({ [id]: ["正在打开", "zh-Hans"] }) });
   const locale = createLandingLocale({ storage });
-  expect(locale.t("正在打开")).toBe("Opening");
+  expect(locale.t("Opening")).toBe("正在打开");
   const target = new EventTarget();
   const off = locale.listen(target);
   storage.setItem(KEYS.l10nOs, JSON.stringify({ [id]: ["Ouverture", "fr"] }));
   target.dispatchEvent(new Event(L10N_EVENT));
-  expect(locale.t("正在打开")).toBe("Ouverture");
+  expect(locale.t("Opening")).toBe("Ouverture");
   off();
   expect(L10N_EVENT).toBe("pol:l10n");
 });
@@ -57,7 +57,7 @@ function pageWith(siteName?: string): Document {
   return doc;
 }
 
-const APP_NAME = hashId("城", "App name: web page title and the name when added to a phone home screen; other languages use Polis");
+const APP_NAME = hashId("Polis", "App name: web page title and the name when added to a phone home screen; other languages use Polis");
 const homeScreen = (doc: Document): string | null =>
   doc.querySelector('meta[name="apple-mobile-web-app-title"]')?.getAttribute("content") ?? null;
 
@@ -105,49 +105,52 @@ test("a head not filled: the tab is the app's name, again on pol:l10n, until the
   off2();
 });
 
-test("with no translation the source is said, spaced between Han and Latin", () => {
+test("Chinese the landing carries is spaced between Han and Latin; with no translation the English source is said", () => {
   const locale = createLandingLocale({ storage: memory({ [KEYS.langs]: JSON.stringify(["zh-Hans"]) }) });
-  expect(locale.t("我下到{city}", { city: "4Seas" })).toBe("我下到 4Seas");
+  expect(locale.t("I went down to {city}", { city: "4Seas" })).toBe("我下到 4Seas");
+  expect(locale.t("A sentence the landing does not carry")).toBe("A sentence the landing does not carry");
 });
 
 test("a person who never picked a language lands in the browser's, from the first visit", () => {
   const storage = memory();
   expect(readPreferredLanguages(storage, ["zh-CN", "zh"])).toEqual(["zh-CN", "zh"]);
-  expect(createLandingLocale({ storage, languages: ["zh-CN"] }).t("正在打开")).toBe("正在打开");
+  expect(createLandingLocale({ storage, languages: ["zh-CN"] }).t("Opening")).toBe("正在打开");
+  expect(createLandingLocale({ storage, languages: ["zh-TW"] }).t("Opening")).toBe("正在打開");
+  expect(createLandingLocale({ storage, languages: ["zh-HK"] }).t("Opening")).toBe("正在打開");
   const locale = createLandingLocale({ storage, languages: ["en-US"] });
-  expect(locale.t("正在打开")).toBe("Opening");
-  expect(locale.t("我下到{city}", { city: "4Seas" })).toBe("I went down to 4Seas");
+  expect(locale.t("Opening")).toBe("Opening");
+  expect(locale.t("I went down to {city}", { city: "4Seas" })).toBe("I went down to 4Seas");
   const doc = pageWith();
   locale.syncTitle(doc);
   expect(doc.title).toBe("Polis");
   expect(homeScreen(doc)).toBe("Polis");
 });
 
-test("a language picked is kept: Chinese is the source, V0.2's old zh is Chinese, another language falls back to English", () => {
+test("a language picked is kept: Chinese is carried, V0.2's old zh is Chinese, another language falls back to English", () => {
   const zh = createLandingLocale({ storage: memory({ [KEYS.langs]: JSON.stringify(["zh-Hans"]) }), languages: ["en-US"] });
-  expect(zh.t("正在打开")).toBe("正在打开");
+  expect(zh.t("Opening")).toBe("正在打开");
   const old = memory({ [LEGACY_KEYS.lang]: "zh" });
   expect(readPreferredLanguages(old, ["en-US"])).toEqual(["zh-Hans"]);
-  expect(createLandingLocale({ storage: old }).t("正在打开")).toBe("正在打开");
-  expect(createLandingLocale({ storage: memory({ [KEYS.langs]: JSON.stringify(["fr"]) }) }).t("正在打开")).toBe("Opening");
+  expect(createLandingLocale({ storage: old }).t("Opening")).toBe("正在打开");
+  expect(createLandingLocale({ storage: memory({ [KEYS.langs]: JSON.stringify(["fr"]) }) }).t("Opening")).toBe("Opening");
 });
 
 test("following the browser is a choice kept as an empty list: the browser's languages are read then", () => {
   const storage = memory({ [KEYS.langs]: JSON.stringify([]) });
   expect(readPreferredLanguages(storage, ["zh-CN"])).toEqual(["zh-CN"]);
-  expect(createLandingLocale({ storage, languages: ["zh-CN"] }).t("正在打开")).toBe("正在打开");
-  expect(createLandingLocale({ storage, languages: ["en-GB"] }).t("正在打开")).toBe("Opening");
+  expect(createLandingLocale({ storage, languages: ["zh-CN"] }).t("Opening")).toBe("正在打开");
+  expect(createLandingLocale({ storage, languages: ["en-GB"] }).t("Opening")).toBe("Opening");
 });
 
 const SAID: readonly [src: string, ctx: string][] = [
-  ["城", "App name: web page title and the name when added to a phone home screen; other languages use Polis"],
-  ["正在打开", ""],
-  ["正在切换城", ""],
-  ["网络较慢，请稍候", ""],
-  ["我下到{city}", ""],
-  ["昨天，我下到比雷埃夫斯港", ""],
-  ["下到{city}去", ""],
-  ["回到自己的城", ""],
+  ["Polis", "App name: web page title and the name when added to a phone home screen; other languages use Polis"],
+  ["Opening", ""],
+  ["Switching cities…", ""],
+  ["The connection is slow. This may take a moment.", ""],
+  ["I went down to {city}", ""],
+  ["I went down yesterday to the Piraeus", ""],
+  ["Going down to {city}", ""],
+  ["Heading back to your city", ""],
 ];
 
 const locales = join(dirname(fileURLToPath(import.meta.url)), "../../locale/src/locale/l10n");
@@ -158,14 +161,19 @@ test("every sentence the landing says is in V0.2's catalogue under os, with the 
   expect(lost).toEqual([]);
 });
 
-test("the English the landing carries is the English pack's, for every sentence it says", () => {
-  const pack = JSON.parse(readFileSync(join(locales, "packs/en.json"), "utf8")) as Record<string, Record<string, string>>;
-  const own = BOOT_DICTS.en ?? {};
-  expect(Object.keys(own).sort()).toEqual(SAID.map(([src, ctx]) => hashId(src, ctx)).sort());
-  for (const [src, ctx] of SAID) {
-    const id = hashId(src, ctx);
-    expect(own[id], src).toEqual([pack.os?.[id], "en"]);
+test("the landing says its English sources as they are, and carries each Chinese pack's words for every sentence it says", () => {
+  const packOf = (lang: string) =>
+    JSON.parse(readFileSync(join(locales, `packs/${lang}.json`), "utf8")) as Record<string, Record<string, string>>;
+  expect(BOOT_DICTS.en).toBeUndefined();
+  for (const [src, ctx] of SAID) expect(packOf("en").os?.[hashId(src, ctx)] ?? src, src).toBe(src);
+  for (const lang of ["zh-Hans", "zh-Hant", "zh-Hant-HK"]) {
+    const pack = packOf(lang);
+    const own = BOOT_DICTS[lang] ?? {};
+    const said = SAID.map(([src, ctx]) => hashId(src, ctx)).filter((id) => pack.os?.[id] !== undefined);
+    expect(Object.keys(own).sort(), lang).toEqual(said.sort());
+    for (const id of said) expect(own[id], `${lang} ${id}`).toEqual([pack.os?.[id], lang]);
   }
+  expect(Object.keys(BOOT_DICTS["zh-Hans"] ?? {})).toHaveLength(SAID.length);
 });
 
 test("the sky follows local time, and dark mode is night", () => {

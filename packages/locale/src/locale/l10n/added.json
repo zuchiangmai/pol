@@ -5,10 +5,6 @@
       "en": "Creator"
     },
     {
-      "s": "匿名",
-      "en": "Anonymous"
-    },
-    {
       "s": "时间",
       "en": "Time"
     },
@@ -37,18 +33,9 @@
       "en": "Host"
     },
     {
-      "s": "资料",
-      "en": "Material"
-    },
-    {
       "s": "本城",
       "ctx": "Stand-in for the city name before it has loaded",
       "en": "This city"
-    },
-    {
-      "s": "链接",
-      "ctx": "View: filter by kind, all items of this kind",
-      "en": "Links"
     },
     {
       "s": "视频",
@@ -560,6 +547,10 @@
       "s": "Recording",
       "ctx": "View: filter by kind, all items of this kind",
       "en": "Recordings"
+    },
+    {
+      "s": "匿名",
+      "en": "Anonymous"
     }
   ],
   "card": [
@@ -578,34 +569,6 @@
       "en": "Card"
     },
     {
-      "s": "个人名片",
-      "en": "Profile Card"
-    },
-    {
-      "s": "返回桌面",
-      "en": "Back to Home"
-    },
-    {
-      "s": "取消",
-      "en": "Cancel"
-    },
-    {
-      "s": "协调者",
-      "en": "Coordinator"
-    },
-    {
-      "s": "策展人",
-      "en": "Curator"
-    },
-    {
-      "s": "居民",
-      "en": "Resident"
-    },
-    {
-      "s": "微信",
-      "en": "WeChat"
-    },
-    {
       "s": "邮箱",
       "en": "Email"
     },
@@ -620,14 +583,6 @@
     {
       "s": "网站",
       "en": "Web"
-    },
-    {
-      "s": "链接",
-      "en": "Link"
-    },
-    {
-      "s": "联系方式",
-      "en": "Contact Channels"
     },
     {
       "s": "Sign in first."
@@ -802,6 +757,18 @@
     },
     {
       "s": "Card & Contacts"
+    },
+    {
+      "s": "微信",
+      "en": "WeChat"
+    },
+    {
+      "s": "链接",
+      "en": "Link"
+    },
+    {
+      "s": "联系方式",
+      "en": "Contact Channels"
     }
   ],
   "curate": [
@@ -819,28 +786,8 @@
       "en": "Review events and manage hosts and usual places."
     },
     {
-      "s": "请选择通过或驳回",
-      "en": "Choose approve or decline."
-    },
-    {
-      "s": "通过时不填写理由",
-      "en": "Approving takes no reason."
-    },
-    {
-      "s": "请填写驳回理由",
-      "en": "Give a reason for declining."
-    },
-    {
-      "s": "理由太长了",
-      "en": "The reason is too long."
-    },
-    {
       "s": "未发送",
       "en": "Not sent yet"
-    },
-    {
-      "s": "联系方式",
-      "en": "Contact"
     },
     {
       "s": "称呼",
@@ -1144,6 +1091,10 @@
     },
     {
       "s": "This event can’t be found."
+    },
+    {
+      "s": "联系方式",
+      "en": "Contact"
     }
   ],
   "events": [
@@ -1171,14 +1122,6 @@
     {
       "s": "播客",
       "en": "Podcast"
-    },
-    {
-      "s": "{date} 该时段已被占用（{time}）",
-      "en": "{date}: this time is already taken ({time})."
-    },
-    {
-      "s": "该时段已被占用（{time}）",
-      "en": "This time is already taken ({time})."
     },
     {
       "s": "活动反馈",
@@ -1227,10 +1170,6 @@
     {
       "s": "怎么称呼你",
       "en": "What to call you"
-    },
-    {
-      "s": "联系方式",
-      "en": "Contact"
     },
     {
       "s": "账号、号码或邮箱",
@@ -1877,6 +1816,10 @@
     },
     {
       "s": "This search isn’t valid."
+    },
+    {
+      "s": "联系方式",
+      "en": "Contact"
     }
   ],
   "embassy": [
@@ -1884,10 +1827,6 @@
       "s": "居民、邀请与城的身份",
       "ctx": "manifest.about",
       "en": "Residents, invitations and roles in the city"
-    },
-    {
-      "s": "身份",
-      "en": "Role"
     },
     {
       "s": "语音转写",
@@ -2007,11 +1946,6 @@
       "s": "城",
       "ctx": "Embassy navigation group: city profile and city rules",
       "en": "City"
-    },
-    {
-      "s": "应用",
-      "ctx": "City log category: this city's default installs and removals",
-      "en": "Apps"
     },
     {
       "s": "全部",
@@ -3051,10 +2985,6 @@
     {
       "s": "PhysiMind",
       "en": "PhysiMind"
-    },
-    {
-      "s": "{n} 条",
-      "en": "{n} rows"
     },
     {
       "s": "已停止",
@@ -4770,22 +4700,6 @@
   ],
   "os": [
     {
-      "s": "以你的身份申请入城、准入居民和任免职务",
-      "en": "Apply to join cities, admit residents and appoint or remove officers as you"
-    },
-    {
-      "s": "以你的身份签发入城邀请",
-      "en": "Issue city invitations as you"
-    },
-    {
-      "s": "以你的身份修改城的名称、简介和标志",
-      "en": "Change the city’s name, description and logo as you"
-    },
-    {
-      "s": "录制",
-      "en": "Recorder"
-    },
-    {
       "s": "现场",
       "en": "Live"
     },
@@ -4802,32 +4716,12 @@
       "en": "Social Layer"
     },
     {
-      "s": "升级",
-      "en": "Upgrade"
-    },
-    {
       "s": "健康",
       "en": "Health"
     },
     {
-      "s": "黑客松",
-      "en": "Hackathon"
-    },
-    {
-      "s": "睡眠",
-      "en": "Sleep"
-    },
-    {
       "s": "在地传输",
       "en": "Nearby"
-    },
-    {
-      "s": "助手",
-      "en": "Assistant"
-    },
-    {
-      "s": "私人",
-      "en": "Private"
     },
     {
       "s": "水钟",
@@ -4838,24 +4732,12 @@
       "en": "Echo"
     },
     {
-      "s": "桌面",
-      "en": "Home"
-    },
-    {
-      "s": "以你的身份发起活动、报名、签到",
-      "en": "Host events, sign up and check in as you"
-    },
-    {
       "s": "纪念章",
       "en": "POAP"
     },
     {
       "s": "空间",
       "en": "Space"
-    },
-    {
-      "s": "字幕额度",
-      "en": "Caption Quota"
     },
     {
       "s": "广场",
@@ -4878,216 +4760,60 @@
       "en": "Health Desk"
     },
     {
-      "s": "表单",
-      "en": "Forms"
-    },
-    {
-      "s": "表单已关闭",
-      "en": "This form is closed."
-    },
-    {
-      "s": "请选择 1 到 5 分",
-      "en": "Please choose a rating from 1 to 5."
-    },
-    {
-      "s": "请填写完整的联系方式",
-      "en": "Please enter complete contact details."
-    },
-    {
-      "s": "请选择有效选项",
-      "en": "Please select a valid option."
-    },
-    {
-      "s": "请填写这一项",
-      "en": "Please fill out this field."
-    },
-    {
-      "s": "请填写 http:// 或 https:// 开头的链接",
-      "en": "Please enter a link starting with http:// or https://."
-    },
-    {
-      "s": "内容超出长度限制",
-      "en": "Input exceeds the character limit."
-    },
-    {
       "s": "未发送",
       "en": "Not sent yet"
-    },
-    {
-      "s": "与《{title}》（{time}）时间冲突",
-      "en": "Conflicts with “{title}” ({time})."
-    },
-    {
-      "s": "{date} 与《{title}》（{time}）时间冲突",
-      "en": "{date}: conflicts with “{title}” ({time})."
-    },
-    {
-      "s": "请填写用途",
-      "en": "Enter a purpose."
-    },
-    {
-      "s": "结束时间须晚于开始时间",
-      "en": "Choose an end time after the start time."
-    },
-    {
-      "s": "预约内容格式不对",
-      "en": "The reservation details aren’t in the expected format."
-    },
-    {
-      "s": "播客室预约合规筛查",
-      "en": "Podcast room compliance screening"
-    },
-    {
-      "s": "节目主题",
-      "en": "Episode topic"
-    },
-    {
-      "s": "本期录制主题或节目方向",
-      "en": "Episode topic or recording direction"
-    },
-    {
-      "s": "嘉宾与团队背景",
-      "en": "Guests & team background"
-    },
-    {
-      "s": "主理人、嘉宾简介或团队背景",
-      "en": "Host, guest bios, or team background"
-    },
-    {
-      "s": "稿件或大纲链接",
-      "en": "Script or outline link"
-    },
-    {
-      "s": "特殊设备需求",
-      "en": "Special equipment needs"
-    },
-    {
-      "s": "话筒数量、外接设备、机位或其他需求（选填）",
-      "en": "Mics, external gear, cameras, or other needs (optional)"
-    },
-    {
-      "s": "联系方式",
-      "en": "Contact"
-    },
-    {
-      "s": "方便空间管理员沟通设备或开门安排",
-      "en": "So space coordinators can confirm gear or access"
     },
     {
       "s": "日志",
       "en": "Log"
     },
     {
-      "s": "告诉应用现在在哪座城、本人是什么角色",
-      "en": "Tell apps the current city and the user’s roles"
-    },
-    {
       "s": "时钟",
       "en": "Clock"
-    },
-    {
-      "s": "告诉应用现在几点",
-      "en": "Provide the current time to apps"
     },
     {
       "s": "确认框",
       "en": "Confirmation"
     },
     {
-      "s": "签名之前问本人",
-      "en": "Ask for confirmation before signing"
-    },
-    {
       "s": "数据",
       "en": "Data"
-    },
-    {
-      "s": "应用存在本机的数据，按空间加密",
-      "en": "Encrypted per-space local app storage"
     },
     {
       "s": "变量",
       "en": "Secrets"
     },
     {
-      "s": "本人导入的密钥和地址，只留在本机",
-      "en": "Device-local API keys and endpoints imported by the user"
-    },
-    {
       "s": "文件",
       "en": "Files"
-    },
-    {
-      "s": "应用的图片、声音和别的文件：先存本机，再送本城",
-      "en": "Store app images, audio, and files locally before syncing to the city"
     },
     {
       "s": "主机连接",
       "en": "Host Bridge"
     },
     {
-      "s": "把城的主机提供的服务接到本机",
-      "en": "Connect services provided by the city host to this device"
-    },
-    {
       "s": "签名",
       "en": "Signing"
-    },
-    {
-      "s": "保管本人的密钥，签每一条记录",
-      "en": "Hold the user’s keys and sign every record"
     },
     {
       "s": "连接",
       "en": "Connection"
     },
     {
-      "s": "到本城主机的唯一出口：限时、重试、知道现在通不通",
-      "en": "Single gateway to the city host with timeouts, retries, and reachability"
-    },
-    {
       "s": "投影",
       "en": "Projections"
-    },
-    {
-      "s": "把记录折成应用要的视图",
-      "en": "Fold signed records into views for apps"
     },
     {
       "s": "随机数",
       "en": "Random"
     },
     {
-      "s": "给应用不可预测的字节",
-      "en": "Provide unpredictable random bytes to apps"
-    },
-    {
-      "s": "本机的记录库：先读写本机，逐条核对签名",
-      "en": "Local record store with local-first reads and per-record signature verification"
-    },
-    {
-      "s": "身份注册",
-      "en": "Identity Registration"
-    },
-    {
-      "s": "问 PLC 这台设备的身份还在不在；不在时重新注册，注册好之前不往城里发",
-      "en": "Verify this device’s identity on PLC and re-register before syncing to the city"
-    },
-    {
       "s": "服务表",
       "en": "Service Registry"
     },
     {
-      "s": "每种服务用哪个来源",
-      "en": "Track which provider backs each service"
-    },
-    {
       "s": "同步",
       "en": "Sync"
-    },
-    {
-      "s": "把本机的记录和本城的主机对齐；连不上时先存着，连上了再送",
-      "en": "Reconcile local records with the city host and queue writes while offline"
     },
     {
       "s": "应用名册",
@@ -5152,14 +4878,6 @@
     {
       "s": "花园",
       "en": "Garden"
-    },
-    {
-      "s": "每位居民在城里的空间：名字、个人页、用量",
-      "en": "Each resident’s space in the city: handle, personal site, and storage quota"
-    },
-    {
-      "s": "身份",
-      "en": "Identity"
     },
     {
       "s": "语言与数据",
@@ -5406,92 +5124,16 @@
       "en": "The Nearby component failed to load."
     },
     {
-      "s": "这不是一种文件类型。",
-      "en": "Invalid media type."
-    },
-    {
-      "s": "这个应用没有存这类文件的授权。",
-      "en": "This app is not authorized to store files of this type."
-    },
-    {
-      "s": "这不是一个文件。",
-      "en": "Invalid file payload."
-    },
-    {
       "s": "文件太大：最多 {mb} MB。",
       "en": "File is too large (up to {mb} MB)."
-    },
-    {
-      "s": "这不是一个文件的地址。",
-      "en": "Invalid file reference."
-    },
-    {
-      "s": "应用只能写给它所在的城。",
-      "en": "An app can only write records to its current city."
     },
     {
       "s": "需要本城提供「{service}」服务。",
       "en": "Requires the “{service}” service from this city."
     },
     {
-      "s": "讲者",
-      "en": "Speaker"
-    },
-    {
-      "s": "重点标记",
-      "en": "Highlight"
-    },
-    {
-      "s": "活动配图",
-      "en": "Event Image"
-    },
-    {
-      "s": "文档",
-      "en": "Document"
-    },
-    {
       "s": "现场讨论",
       "en": "Live Discussion"
-    },
-    {
-      "s": "外部链接",
-      "en": "External Link"
-    },
-    {
-      "s": "现场手记",
-      "en": "Session Notes"
-    },
-    {
-      "s": "不公开图片素材",
-      "en": "Private Image"
-    },
-    {
-      "s": "不公开视频",
-      "en": "Private Video"
-    },
-    {
-      "s": "不公开文档",
-      "en": "Private Document"
-    },
-    {
-      "s": "仅自己可见的档案素材",
-      "en": "Private archive item visible only to you"
-    },
-    {
-      "s": "不公开链接",
-      "en": "Private Link"
-    },
-    {
-      "s": "不公开手记",
-      "en": "Private Note"
-    },
-    {
-      "s": "匿名",
-      "en": "Anonymous"
-    },
-    {
-      "s": "其他想法与提问：",
-      "en": "Other thoughts & questions:"
     },
     {
       "s": "Renderer"
@@ -5774,6 +5416,313 @@
     },
     {
       "s": "View screening form"
+    },
+    {
+      "s": "{date}: this time is already taken ({time})."
+    },
+    {
+      "s": "This time is already taken ({time})."
+    },
+    {
+      "s": "{date}: conflicts with “{title}” ({time})."
+    },
+    {
+      "s": "Conflicts with “{title}” ({time})."
+    },
+    {
+      "s": "Choose approve or decline."
+    },
+    {
+      "s": "Approving takes no reason."
+    },
+    {
+      "s": "Give a reason for declining."
+    },
+    {
+      "s": "The reason is too long."
+    },
+    {
+      "s": "Contact"
+    },
+    {
+      "s": "Please choose a rating from 1 to 5."
+    },
+    {
+      "s": "Please enter complete contact details."
+    },
+    {
+      "s": "Please select a valid option."
+    },
+    {
+      "s": "Please fill out this field."
+    },
+    {
+      "s": "Please enter a link starting with http:// or https://."
+    },
+    {
+      "s": "Input exceeds the character limit."
+    },
+    {
+      "s": "This form is closed."
+    },
+    {
+      "s": "Anonymous"
+    },
+    {
+      "s": "The reservation details aren’t in the expected format."
+    },
+    {
+      "s": "No identity is unlocked on this device."
+    },
+    {
+      "s": "Private"
+    },
+    {
+      "s": "Forms"
+    },
+    {
+      "s": "Upgrade"
+    },
+    {
+      "s": "Not sent yet"
+    },
+    {
+      "s": "Tell apps the current city and the user’s roles"
+    },
+    {
+      "s": "Clock"
+    },
+    {
+      "s": "Provide the current time to apps"
+    },
+    {
+      "s": "Confirmation"
+    },
+    {
+      "s": "Ask for confirmation before signing"
+    },
+    {
+      "s": "Data"
+    },
+    {
+      "s": "Encrypted per-space local app storage"
+    },
+    {
+      "s": "Secrets"
+    },
+    {
+      "s": "Device-local API keys and endpoints imported by the user"
+    },
+    {
+      "s": "Files"
+    },
+    {
+      "s": "Store app images, audio, and files locally before syncing to the city"
+    },
+    {
+      "s": "Invalid media type."
+    },
+    {
+      "s": "This app is not authorized to store files of this type."
+    },
+    {
+      "s": "Invalid file payload."
+    },
+    {
+      "s": "Invalid file reference."
+    },
+    {
+      "s": "Host Bridge"
+    },
+    {
+      "s": "Connect services provided by the city host to this device"
+    },
+    {
+      "s": "Signing"
+    },
+    {
+      "s": "Hold the user’s keys and sign every record"
+    },
+    {
+      "s": "Connection"
+    },
+    {
+      "s": "Single gateway to the city host with timeouts, retries, and reachability"
+    },
+    {
+      "s": "Projections"
+    },
+    {
+      "s": "Fold signed records into views for apps"
+    },
+    {
+      "s": "Random"
+    },
+    {
+      "s": "Provide unpredictable random bytes to apps"
+    },
+    {
+      "s": "Local record store with local-first reads and per-record signature verification"
+    },
+    {
+      "s": "An app can only write records to its current city."
+    },
+    {
+      "s": "Identity Registration"
+    },
+    {
+      "s": "Verify this device’s identity on PLC and re-register before syncing to the city"
+    },
+    {
+      "s": "Service Registry"
+    },
+    {
+      "s": "Track which provider backs each service"
+    },
+    {
+      "s": "Sync"
+    },
+    {
+      "s": "Reconcile local records with the city host and queue writes while offline"
+    },
+    {
+      "s": "Each resident’s space in the city: handle, personal site, and storage quota"
+    },
+    {
+      "s": "Host events, sign up and check in as you"
+    },
+    {
+      "s": "Apply to join cities, admit residents and appoint or remove officers as you"
+    },
+    {
+      "s": "Issue city invitations as you"
+    },
+    {
+      "s": "Change the city’s name, description and logo as you"
+    },
+    {
+      "s": "Recorder"
+    },
+    {
+      "s": "Hackathon"
+    },
+    {
+      "s": "Sleep"
+    },
+    {
+      "s": "Assistant"
+    },
+    {
+      "s": "Home"
+    },
+    {
+      "s": "Space"
+    },
+    {
+      "s": "Caption Quota"
+    },
+    {
+      "s": "Curate"
+    },
+    {
+      "s": "录制",
+      "en": "Recorder"
+    },
+    {
+      "s": "播客室预约合规筛查",
+      "en": "Podcast room compliance screening"
+    },
+    {
+      "s": "节目主题",
+      "en": "Episode topic"
+    },
+    {
+      "s": "本期录制主题或节目方向",
+      "en": "Episode topic or recording direction"
+    },
+    {
+      "s": "嘉宾与团队背景",
+      "en": "Guests & team background"
+    },
+    {
+      "s": "主理人、嘉宾简介或团队背景",
+      "en": "Host, guest bios, or team background"
+    },
+    {
+      "s": "稿件或大纲链接",
+      "en": "Script or outline link"
+    },
+    {
+      "s": "特殊设备需求",
+      "en": "Special equipment needs"
+    },
+    {
+      "s": "话筒数量、外接设备、机位或其他需求（选填）",
+      "en": "Mics, external gear, cameras, or other needs (optional)"
+    },
+    {
+      "s": "联系方式",
+      "en": "Contact"
+    },
+    {
+      "s": "方便空间管理员沟通设备或开门安排",
+      "en": "So space coordinators can confirm gear or access"
+    },
+    {
+      "s": "讲者",
+      "en": "Speaker"
+    },
+    {
+      "s": "重点标记",
+      "en": "Highlight"
+    },
+    {
+      "s": "活动配图",
+      "en": "Event Image"
+    },
+    {
+      "s": "文档",
+      "en": "Document"
+    },
+    {
+      "s": "外部链接",
+      "en": "External Link"
+    },
+    {
+      "s": "现场手记",
+      "en": "Session Notes"
+    },
+    {
+      "s": "不公开图片素材",
+      "en": "Private Image"
+    },
+    {
+      "s": "不公开视频",
+      "en": "Private Video"
+    },
+    {
+      "s": "不公开文档",
+      "en": "Private Document"
+    },
+    {
+      "s": "仅自己可见的档案素材",
+      "en": "Private archive item visible only to you"
+    },
+    {
+      "s": "不公开链接",
+      "en": "Private Link"
+    },
+    {
+      "s": "不公开手记",
+      "en": "Private Note"
+    },
+    {
+      "s": "匿名",
+      "en": "Anonymous"
+    },
+    {
+      "s": "其他想法与提问：",
+      "en": "Other thoughts & questions:"
     }
   ],
   "echo": [
@@ -5791,10 +5740,6 @@
       "en": "Shared through Post"
     },
     {
-      "s": "取消",
-      "en": "Cancel"
-    },
-    {
       "s": "回声",
       "en": "Echo"
     },
@@ -5805,10 +5750,6 @@
     {
       "s": "活动",
       "en": "Event"
-    },
-    {
-      "s": "返回桌面",
-      "en": "Home"
     },
     {
       "s": "创作者",
@@ -7454,10 +7395,6 @@
       "en": "Live Discussion"
     },
     {
-      "s": "取消",
-      "en": "Cancel"
-    },
-    {
       "s": "全部",
       "ctx": "Filter: everyone's thoughts at the event",
       "en": "All"
@@ -7992,18 +7929,6 @@
     {
       "s": "文件",
       "en": "Files"
-    },
-    {
-      "s": "笔记",
-      "en": "Notes"
-    },
-    {
-      "s": "链接",
-      "en": "Links"
-    },
-    {
-      "s": "桌面",
-      "en": "Desktop"
     },
     {
       "s": "策展",
@@ -8873,6 +8798,10 @@
     },
     {
       "s": "Generous architectural whitespace and fine hairline dividers"
+    },
+    {
+      "s": "链接",
+      "en": "Links"
     }
   ],
   "clock": [
@@ -8900,28 +8829,22 @@
   ],
   "upgrade": [
     {
-      "s": "这台设备上已经有别的身份。请先退出这个身份，再用旧版的身份升级。",
-      "en": "This device already has another identity. Sign out of it first, then upgrade with your identity from the old version."
+      "s": "This device already has another identity. Sign out of it first, then upgrade with your identity from the old version."
     },
     {
-      "s": "新版的身份还没有建好，暂时不能取句柄。",
-      "en": "Your new identity isn’t ready yet, so you can’t get a handle yet."
+      "s": "2 to 32 characters: lowercase letters, numbers and hyphens"
     },
     {
-      "s": "你已经有句柄了。",
-      "en": "You already have a handle."
+      "s": "This handle is taken. Choose another one."
     },
     {
-      "s": "2 到 32 位：小写字母、数字、-",
-      "en": "2 to 32 characters: lowercase letters, numbers and hyphens"
+      "s": "This handle can’t be used. Choose another one."
     },
     {
-      "s": "这个句柄已被使用，请换一个。",
-      "en": "This handle is taken. Choose another one."
+      "s": "Your new identity isn’t ready yet, so you can’t get a handle yet."
     },
     {
-      "s": "这个句柄不能使用，请换一个。",
-      "en": "This handle can’t be used. Choose another one."
+      "s": "You already have a handle."
     }
   ],
   "pol-identity": [
@@ -9922,13 +9845,60 @@
     },
     {
       "s": "The sign-in window was closed before finishing."
+    },
+    {
+      "s": "Upgrade Your Identity"
+    },
+    {
+      "s": "Asking the city whether this identity was upgraded…"
+    },
+    {
+      "s": "The upgrade didn’t succeed: {why}"
+    },
+    {
+      "s": "The city says this identity was upgraded on another device, but this device hasn’t checked it yet. Press again in a moment: that identity is kept, and no second one is created."
+    },
+    {
+      "s": "Can’t connect to the city, so it isn’t known yet whether this identity was upgraded on another device. So that you don’t become two people, this device won’t upgrade yet. Press again when you’re online: the city is asked first, and an identity upgraded elsewhere keeps the same new identity; only otherwise is one created."
+    },
+    {
+      "s": "The old version’s data on this device is only read, never changed or deleted."
+    },
+    {
+      "s": "This device has {n} identities from the old version. Pick one to continue: a device holds one identity at a time; upgrade the others on other devices, or sign out here and come back."
+    },
+    {
+      "s": "Upgrade to the new version"
+    },
+    {
+      "s": "The old key on this device is no longer the one this old identity uses (the key was changed on another device). Your old records were not signed again; please upgrade on the device where the key was changed."
+    },
+    {
+      "s": "The data this city brought over from the old version has no identity log for this identity, so the new identity could not be linked to the old one and your old records were not signed again. The new identity is ready; please give this code to a coordinator of the city: {code}"
+    },
+    {
+      "s": "This old identity’s identity log did not pass the check, so it could not be linked and your old records were not signed again. The new identity is ready; please give this code to a coordinator of the city: {code}"
+    },
+    {
+      "s": "The statement that links the new identity to the old one did not pass the city’s check, so your old records were not signed again. The new identity is ready; please give this code to a coordinator of the city: {code}"
+    },
+    {
+      "s": "{waiting, plural, one {# more waits} other {# more wait}} for others to upgrade too; they’re added automatically each time you open the app."
+    },
+    {
+      "s": "Others can find you by your handle."
+    },
+    {
+      "s": "I have a device that's signed in"
+    },
+    {
+      "s": "Scan a QR code with a device that's signed in to sign in quickly"
+    },
+    {
+      "s": "I don't have a device that's signed in"
     }
   ],
   "pol-services": [
-    {
-      "s": "字幕额度",
-      "en": "Caption Quota"
-    },
     {
       "s": "连接",
       "en": "Connect"
@@ -9936,10 +9906,6 @@
     {
       "s": "应用专用密码",
       "en": "App Password"
-    },
-    {
-      "s": "{n} 条",
-      "en": "{n}"
     },
     {
       "s": "其他",
@@ -10354,20 +10320,8 @@
       "en": "Publish"
     },
     {
-      "s": "返回桌面",
-      "en": "Home"
-    },
-    {
       "s": "全部",
       "en": "All"
-    },
-    {
-      "s": "园地",
-      "en": "Garden"
-    },
-    {
-      "s": "取消",
-      "en": "Cancel"
     },
     {
       "s": "档案馆",
@@ -10380,10 +10334,6 @@
     {
       "s": "图片",
       "en": "Images"
-    },
-    {
-      "s": "链接",
-      "en": "Links"
     },
     {
       "s": "文件",
@@ -10409,14 +10359,6 @@
     {
       "s": "1.91:1 FB",
       "en": "1.91:1 FB"
-    },
-    {
-      "s": "协调者",
-      "en": "Coordinator"
-    },
-    {
-      "s": "策展人",
-      "en": "Curator"
     },
     {
       "s": "返回",
@@ -11527,6 +11469,10 @@
     },
     {
       "s": "Facebook Page only supports 1 short video per post and cannot mix images or multiple videos"
+    },
+    {
+      "s": "链接",
+      "en": "Links"
     }
   ],
   "spaces": [
@@ -11541,14 +11487,6 @@
       "en": "Manage schedules, bookings and requests for public spaces and rooms"
     },
     {
-      "s": "请填写用途",
-      "en": "Enter a purpose."
-    },
-    {
-      "s": "结束时间须晚于开始时间",
-      "en": "Choose an end time after the start time."
-    },
-    {
       "s": "该时段已有安排",
       "en": "This time slot is already booked."
     },
@@ -11561,52 +11499,20 @@
       "en": "Podcast"
     },
     {
-      "s": "录制",
-      "en": "Recording"
-    },
-    {
       "s": "空间",
       "en": "Spaces"
-    },
-    {
-      "s": "返回桌面",
-      "en": "Home"
     },
     {
       "s": "全部",
       "en": "All"
     },
     {
-      "s": "取消",
-      "en": "Cancel"
-    },
-    {
       "s": "时间",
       "en": "Time"
     },
     {
-      "s": "请选择通过或驳回",
-      "en": "Choose approve or decline."
-    },
-    {
-      "s": "通过时不填写理由",
-      "en": "Approving takes no reason."
-    },
-    {
-      "s": "请填写驳回理由",
-      "en": "Give a reason for declining."
-    },
-    {
-      "s": "理由太长了",
-      "en": "The reason is too long."
-    },
-    {
       "s": "纪念章",
       "en": "Keepsake"
-    },
-    {
-      "s": "身份",
-      "en": "Roles"
     },
     {
       "s": "时长",
@@ -12141,6 +12047,10 @@
     {
       "s": "Spaces",
       "ctx": "manifest.name"
+    },
+    {
+      "s": "录制",
+      "en": "Recording"
     }
   ],
   "plaza": [
@@ -12156,10 +12066,6 @@
     {
       "s": "活动",
       "en": "Events"
-    },
-    {
-      "s": "链接",
-      "en": "Link"
     },
     {
       "s": "Set Up Plaza"
@@ -12397,32 +12303,16 @@
     },
     {
       "s": "Public, approved events are listed in the plaza’s upcoming events."
+    },
+    {
+      "s": "链接",
+      "en": "Link"
     }
   ],
   "pol-shell": [
     {
-      "s": "签",
-      "en": "Sign"
-    },
-    {
-      "s": "取消",
-      "en": "Cancel"
-    },
-    {
-      "s": "不签",
-      "en": "Don’t Sign"
-    },
-    {
-      "s": "「{plugin}」要以你的身份签一条 {type} 记录。",
-      "en": "“{plugin}” wants to sign a {type} record as you."
-    },
-    {
       "s": "数据舱",
       "en": "Vault"
-    },
-    {
-      "s": "未找到花园",
-      "en": "Garden Not Found"
     },
     {
       "s": "需要本城提供「{service}」服务。",
@@ -12615,13 +12505,21 @@
     },
     {
       "s": "Publish"
+    },
+    {
+      "s": "pol couldn’t start: {why}"
+    },
+    {
+      "s": "Sign"
+    },
+    {
+      "s": "Don’t Sign"
+    },
+    {
+      "s": "“{plugin}” wants to sign a {type} record as you."
     }
   ],
   "pol-passport": [
-    {
-      "s": "登录",
-      "en": "Sign In"
-    },
     {
       "s": "Application sent. Waiting for a coordinator to admit you."
     },
@@ -12737,10 +12635,6 @@
   ],
   "local": [
     {
-      "s": "登录",
-      "en": "Sign In"
-    },
-    {
       "s": "This file only lived in the tab that received it and is no longer available."
     },
     {
@@ -12757,10 +12651,6 @@
     {
       "s": "全部",
       "en": "All"
-    },
-    {
-      "s": "取消",
-      "en": "Cancel"
     },
     {
       "s": "录音",
@@ -12783,24 +12673,12 @@
       "en": "Description"
     },
     {
-      "s": "返回桌面",
-      "en": "Home"
-    },
-    {
       "s": "档案馆",
       "en": "Archive"
     },
     {
       "s": "图片",
       "en": "Images"
-    },
-    {
-      "s": "文档",
-      "en": "Documents"
-    },
-    {
-      "s": "链接",
-      "en": "Links"
     },
     {
       "s": "返回",
@@ -13865,6 +13743,14 @@
     {
       "s": "转写任务已过期，请点击重试",
       "en": "The transcription job expired on the host. Choose Retry to start again."
+    },
+    {
+      "s": "文档",
+      "en": "Documents"
+    },
+    {
+      "s": "链接",
+      "en": "Links"
     }
   ],
   "podcast-r2": [
@@ -13877,10 +13763,6 @@
       "s": "自带 S3 / Cloudflare R2 静态订阅源与母带加密备份",
       "ctx": "manifest.about",
       "en": "Host your podcast feed on your own S3 or Cloudflare R2 storage, with encrypted backups of the original tracks."
-    },
-    {
-      "s": "取消",
-      "en": "Cancel"
     },
     {
       "s": "Fill in all R2 or S3 settings first."
@@ -14030,28 +13912,8 @@
       "en": "Live captions download and community quota grants"
     },
     {
-      "s": "字幕额度",
-      "en": "Caption quota"
-    },
-    {
-      "s": "返回桌面",
-      "en": "Back to home"
-    },
-    {
-      "s": "取消",
-      "en": "Cancel"
-    },
-    {
       "s": "返回",
       "en": "Back"
-    },
-    {
-      "s": "协调者",
-      "en": "Coordinator"
-    },
-    {
-      "s": "居民",
-      "en": "Resident"
     },
     {
       "s": "{h}h",
@@ -14464,10 +14326,6 @@
   ],
   "pol-said": [
     {
-      "s": "这座城已关闭，只能查看。",
-      "en": "This city is closed and can only be viewed."
-    },
-    {
       "s": "这个文件是第 {v} 版的格式，这里只认第 {supported} 版。",
       "en": "This file uses format version {v}; only version {supported} is supported."
     },
@@ -14494,6 +14352,66 @@
     {
       "s": "需要本城提供「{service}」服务。",
       "en": "Requires the “{service}” service from this city."
+    },
+    {
+      "s": "Sign in first."
+    },
+    {
+      "s": "This city is closed and can only be viewed."
+    },
+    {
+      "s": "This action isn’t supported yet."
+    },
+    {
+      "s": "The content isn’t in the right format."
+    },
+    {
+      "s": "You’re offline."
+    },
+    {
+      "s": "The city’s server didn’t respond in time."
+    },
+    {
+      "s": "The city’s server is busy. It will try again automatically."
+    },
+    {
+      "s": "The city’s records just changed. Try again."
+    },
+    {
+      "s": "You’ve used up your storage in this city."
+    },
+    {
+      "s": "This is too large for the city to accept."
+    },
+    {
+      "s": "This entry isn’t valid, so the city won’t accept it."
+    },
+    {
+      "s": "The city doesn’t accept this entry."
+    },
+    {
+      "s": "The city doesn’t offer this."
+    },
+    {
+      "s": "Something went wrong here."
+    },
+    {
+      "s": "Can’t connect to the city. This step needs an internet connection."
+    },
+    {
+      "s": "This identity isn’t registered. Register it again first."
+    },
+    {
+      "s": "Registering with PLC. Try again in a moment."
+    },
+    {
+      "s": "Can’t connect to PLC. This step needs an internet connection."
+    },
+    {
+      "s": "The recovery key doesn’t match."
+    },
+    {
+      "s": "Transfer in person isn’t supported yet. Use export and import instead."
     }
   ],
   "pol-hall": [
@@ -14624,11 +14542,6 @@
       "en": "App Roster"
     },
     {
-      "s": "身份注册",
-      "ctx": "Name: a system component shipped with pol",
-      "en": "Identity Registration"
-    },
-    {
       "s": "名字",
       "ctx": "Name: a system component shipped with pol",
       "en": "Names"
@@ -14647,11 +14560,6 @@
       "s": "本人装了、卸了、停了哪些应用，带到本人的每台设备",
       "ctx": "Description: what a system component shipped with pol does",
       "en": "Syncs which apps you installed, removed, or disabled across your devices."
-    },
-    {
-      "s": "问 PLC 这台设备的身份还在不在；不在时重新注册，注册好之前不往城里发",
-      "ctx": "Description: what a system component shipped with pol does",
-      "en": "Checks with the PLC directory that this device’s identity is registered, and re-registers before sending to any city."
     },
     {
       "s": "界面的文字，按人选的语言",
@@ -15366,10 +15274,6 @@
       "en": "POAP"
     },
     {
-      "s": "返回桌面",
-      "en": "Back to Desk"
-    },
-    {
       "s": "本城尚未启用纪念章绘制",
       "en": "Artwork drawing is not enabled in this city."
     },
@@ -15781,28 +15685,12 @@
       "en": "Publish"
     },
     {
-      "s": "笔记",
-      "en": "Notes"
-    },
-    {
       "s": "在地传输",
       "en": "Nearby"
     },
     {
       "s": "播客",
       "en": "Podcasts"
-    },
-    {
-      "s": "句柄",
-      "en": "Handle"
-    },
-    {
-      "s": "个人名片",
-      "en": "Profile Card"
-    },
-    {
-      "s": "升级进度",
-      "en": "Upgrade Progress"
     },
     {
       "s": "工坊",
@@ -16133,20 +16021,33 @@
     },
     {
       "s": "Post"
+    },
+    {
+      "s": "Cohort"
+    },
+    {
+      "s": "Cities",
+      "en": "City"
+    },
+    {
+      "s": "Handle"
+    },
+    {
+      "s": "Profile Card"
+    },
+    {
+      "s": "Upgrade Progress"
     }
   ],
   "pol-perm": [
     {
-      "s": "园地",
-      "en": "Garden"
+      "s": "Handle"
     },
     {
-      "s": "句柄",
-      "en": "Handle"
+      "s": "Profile Card"
     },
     {
-      "s": "个人名片",
-      "en": "Profile Card"
+      "s": "Garden"
     }
   ],
   "workshop": [
@@ -16191,14 +16092,6 @@
     {
       "s": "身份组",
       "en": "Role Groups"
-    },
-    {
-      "s": "取消",
-      "en": "Cancel"
-    },
-    {
-      "s": "人群",
-      "en": "Cohort"
     },
     {
       "s": "All members"
@@ -16431,7 +16324,81 @@
       "s": "Only city coordinators or curators can delete cohorts."
     }
   ],
-  "pol-upgrade": [],
+  "pol-upgrade": [
+    {
+      "s": "Registering with PLC…"
+    },
+    {
+      "s": "After the upgrade, you’re still the same person in the new version."
+    },
+    {
+      "s": "Old version"
+    },
+    {
+      "s": "Role",
+      "ctx": "Row name: this person's role in the city (resident, coordinator, curator)"
+    },
+    {
+      "s": "Records"
+    },
+    {
+      "s": "{n}"
+    },
+    {
+      "s": "Enter your recovery key from the old version"
+    },
+    {
+      "s": "A recovery key from the old version starts with sibian-key-1:"
+    },
+    {
+      "s": "Recovery key from the old version"
+    },
+    {
+      "s": "Created"
+    },
+    {
+      "s": "Registering with PLC"
+    },
+    {
+      "s": "Waiting for the city"
+    },
+    {
+      "s": "Sending to the city · {a} of {b} received"
+    },
+    {
+      "s": "{b} signed again"
+    },
+    {
+      "s": "Signing again · {a} of {b}"
+    },
+    {
+      "s": "Restored"
+    },
+    {
+      "s": "Offline. Continues when you’re online."
+    },
+    {
+      "s": "Your signing key is unchanged"
+    },
+    {
+      "s": "Move complete"
+    },
+    {
+      "s": "Moving your data…"
+    },
+    {
+      "s": "Move progress"
+    },
+    {
+      "s": "You can leave this page. The move continues in the background."
+    },
+    {
+      "s": "This identity is already upgraded."
+    },
+    {
+      "s": "The old version’s identity “{name}” was upgraded to the new version on another device. Sign in to the new identity."
+    }
+  ],
   "passport": [],
   "kiln": [],
   "bulletin": [],

@@ -145,7 +145,7 @@ function runDescent(host: HTMLElement, fly: boolean, deps: RunnerDeps): () => vo
   }
 
   const g = canvas.getContext("2d");
-  host.setAttribute("aria-label", locale.t(fly ? "正在切换城" : "正在打开"));
+  host.setAttribute("aria-label", locale.t(fly ? "Switching cities…" : "Opening"));
   const still = prefersReducedMotion();
   const P = paletteFor({ now: wallClock() });
   host.style.setProperty("--landing-line", P.line);
@@ -362,12 +362,12 @@ function runDescent(host: HTMLElement, fly: boolean, deps: RunnerDeps): () => vo
     const slow = !finaleAt && now - since > SLOW_AFTER_MS;
     const opening = (): string =>
       at.name
-        ? locale.t("我下到{city}", {
+        ? locale.t("I went down to {city}", {
             city: at.name,
             $note:
               'after the first sentence of Plato\'s Republic (Κατέβην χθὲς εἰς Πειραιᾶ, "I went down yesterday to the Piraeus"), with the port replaced by this person\'s city and without "yesterday"; keep the act of going down',
           })
-        : locale.t("昨天，我下到比雷埃夫斯港", {
+        : locale.t("I went down yesterday to the Piraeus", {
             $note:
               "the first sentence of Plato's Republic (Κατέβην χθὲς εἰς Πειραιᾶ); use this language's usual translation and keep the act of going down",
           });
@@ -375,12 +375,12 @@ function runDescent(host: HTMLElement, fly: boolean, deps: RunnerDeps): () => vo
     say(
       fly && !finaleAt
         ? at.name
-          ? locale.t("下到{city}去", { city: at.name })
-          : locale.t("回到自己的城")
+          ? locale.t("Going down to {city}", { city: at.name })
+          : locale.t("Heading back to your city")
         : finaleAt
           ? opening()
           : slow
-            ? locale.t("网络较慢，请稍候")
+            ? locale.t("The connection is slow. This may take a moment.")
             : opening(),
     );
 
@@ -467,7 +467,7 @@ export function flyLanding(options: LandingOptions = {}): () => void {
   const el = doc.createElement("div");
   el.id = "landing";
   el.setAttribute("role", "status");
-  el.setAttribute("aria-label", locale.t("正在切换城"));
+  el.setAttribute("aria-label", locale.t("Switching cities…"));
   const canvas = doc.createElement("canvas");
   canvas.setAttribute("aria-hidden", "true");
   const line = doc.createElement("p");

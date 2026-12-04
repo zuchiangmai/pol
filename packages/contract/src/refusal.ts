@@ -8,7 +8,7 @@ export interface Words {
 }
 
 /** What the person reads for something the app does not do yet (pol's own sentence, domain pol-said). */
-export const NOT_YET = "暂不支持此操作";
+export const NOT_YET = "This action isn’t supported yet.";
 
 const fill = (s: string, values: WordValues): string =>
   s.replace(/\{(\w+)\}/g, (m, k: string) => (Object.hasOwn(values, k) ? String(values[k]) : m));
@@ -19,7 +19,7 @@ export function refusal(s: string, values: WordValues = {}): Error & { readonly 
 }
 
 /** What the person reads when an app was handed something in a shape it does not take (pol-said). */
-export const MALFORMED = "内容格式不正确";
+export const MALFORMED = "The content isn’t in the right format.";
 
 /** An error for something not done yet: `detail` (the message) says what, the person reads NOT_YET. */
 export function notYet(detail: string): Error & { readonly words: Words } {
