@@ -10,14 +10,14 @@ import {
   ChevronRight,
   Ellipsis,
   LayoutDashboard,
+  MessageCircle,
   PersonStanding,
   QrCode,
   ScanLine,
   SmartphoneNfc,
-  Sparkles,
   Wifi,
 } from "lucide-react";
-import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import type { MetricHit } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
 import type { Live } from "./face.ts";
@@ -59,6 +59,12 @@ export function TopBar({
 }) {
   const live = useContext(LiveCtx);
   const switched = back === "desk" && !!live?.switcher;
+  const head = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    const at = head.current;
+    if (at && (!at.ownerDocument.activeElement || at.ownerDocument.activeElement === at.ownerDocument.body))
+      at.focus({ preventScroll: true });
+  }, []);
   return (
     <header className="h-top" data-switch={switched ? "" : undefined}>
       {back === "desk" ? (
@@ -76,12 +82,14 @@ export function TopBar({
       ) : null}
       <div className="h-top-t">
         {wide ? (
-          <h1 className={switched ? "visually-hidden" : undefined} data-wide="">
+          <h1 ref={head} tabIndex={-1} className={switched ? "visually-hidden" : undefined} data-wide="">
             <span className="h-top-n">{title}</span>
             <span className="h-top-w">{wide}</span>
           </h1>
         ) : (
-          <h1 className={switched ? "visually-hidden" : undefined}>{title}</h1>
+          <h1 ref={head} tabIndex={-1} className={switched ? "visually-hidden" : undefined}>
+            {title}
+          </h1>
         )}
         {sub ? <p>{sub}</p> : null}
       </div>
@@ -137,7 +145,6 @@ export function Banner({
 }) {
   const body = (
     <>
-      <span className="h-dot" aria-hidden="true" />
       <span className="h-banner-t">{children}</span>
     </>
   );
@@ -158,10 +165,10 @@ export function Banner({
 type At = "home" | "chat" | "more";
 const NAV: { id: At; path: string; icon: ReactNode }[] = [
   { id: "home", path: "health", icon: <LayoutDashboard /> },
-  { id: "chat", path: "health/chat", icon: <Sparkles /> },
+  { id: "chat", path: "health/chat", icon: <MessageCircle /> },
   { id: "more", path: "health/more", icon: <Ellipsis /> },
 ];
-const navLabel = (id: At) => (id === "home" ? t("Dashboard") : id === "chat" ? t("AI") : t("More"));
+const navLabel = (id: At) => (id === "home" ? t("Dashboard") : id === "chat" ? t("Assistant") : t("More"));
 
 /** 手机：浮在内容下方的圆角胶囊（宽屏由 CSS 隐藏，改用侧栏） */
 export function Tabs({ at, go }: { at: At | null; go: (path: string) => void }) {

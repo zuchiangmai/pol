@@ -241,6 +241,7 @@ export function AiSteps({ steps, started, folded = false }: { steps: readonly St
               <span>
                 {groupName(g)}
                 {list.length ? <b>{list.filter((r) => r.status === "pass").length}</b> : null}
+                {s === "fail" ? <em>{t("Didn’t pass")}</em> : null}
               </span>
             </li>
           );

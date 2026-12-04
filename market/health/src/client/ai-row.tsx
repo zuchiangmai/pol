@@ -1,5 +1,5 @@
 import { domain } from "@pol/locale/words";
-import { Sparkles } from "lucide-react";
+import { MessageCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { Deps } from "./deps.ts";
 import { RowButton } from "./parts.tsx";
@@ -24,7 +24,7 @@ export function AiRow({ deps, dbReady }: { deps: Deps; dbReady: boolean }) {
   const value = state === "set" ? t("Set up") : state === "shared" ? t("Free quota") : state === "unset" ? t("Not set up") : undefined;
   return (
     <RowButton
-      icon={<Sparkles />}
+      icon={<MessageCircle />}
       label={t("Report reading and health questions")}
       value={value}
       tone={state === "set" || state === "shared" ? "ok" : undefined}

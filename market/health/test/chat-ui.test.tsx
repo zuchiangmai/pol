@@ -1018,7 +1018,7 @@ test("a failed answer is explained by its own alert with 重试, with no verific
     };
     const { box } = await open(`chat/${SID}`, seed);
     expect(box.querySelector(".h-oops p")?.textContent).toBe(
-      code === "network" ? "连不上 AI 服务，请检查网络" : "Phala 网关的硬件或程序未通过验证",
+      code === "network" ? "连不上健康助理服务，请检查网络后重试" : "Phala 网关的硬件或程序未通过验证",
     );
     expect(button(box, "重试")).toBeDefined();
     expect(box.querySelector(".h-seal-done")).toBeNull();

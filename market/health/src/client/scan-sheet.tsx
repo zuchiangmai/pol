@@ -26,7 +26,7 @@ export function ScanSheet({ ask, close }: { ask: ScanAsk; close: () => void }) {
     if (r === true) {
       done.current = true;
       close();
-    } else setErr(r || t("This code isn’t valid."));
+    } else setErr(r || t("This code isn’t valid. Scan it again or try another code."));
   };
   const takeRef = useRef(take);
   takeRef.current = take;
@@ -54,6 +54,7 @@ export function ScanSheet({ ask, close }: { ask: ScanAsk; close: () => void }) {
           placeholder={tOs("Paste a code")}
           aria-label={tOs("Paste a code")}
           autoComplete="off"
+          aria-invalid={err ? true : undefined}
           value={code}
           onChange={(e) => {
             setCode(e.target.value);
@@ -64,7 +65,7 @@ export function ScanSheet({ ask, close }: { ask: ScanAsk; close: () => void }) {
           }}
         />
         <Button variant="primary" data-ok="" onClick={ok}>
-          {t("OK")}
+          {t("Use this code")}
         </Button>
       </div>
     </Sheet>
