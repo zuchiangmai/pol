@@ -53,6 +53,7 @@ const cap = (by: string, at: number, capability: string, enabled: boolean, event
   item(by, `${event}~${capability}`, at, { event, capability, enabled });
 
 const reviewers = new Set([CURATOR, COORD]);
+const offices = { holders: { coordinator: [COORD], curator: [CURATOR], inviter: [] } };
 const fold = (
   records: readonly Item<EventCapabilityBody>[],
   more: { proofs?: readonly CapabilityProof[]; live?: boolean; hosts?: readonly Item<HostsBody>[] } = {},
@@ -61,6 +62,7 @@ const fold = (
     event: EVENT,
     creator: HOST,
     turns: hostsOf(eventItem, more.hosts ?? [], reviewers),
+    city: offices,
     records,
     proofs: more.proofs ?? [],
     ...(more.live === undefined ? {} : { live: more.live }),

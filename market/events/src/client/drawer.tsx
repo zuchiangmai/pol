@@ -112,7 +112,7 @@ function Body({ k, e, run }: { readonly k: Kit; readonly e: Ev; readonly run: Ru
   const { t } = k;
   const now = k.now;
   const m = moment(e, now);
-  const role = partOf(e, k.me);
+  const role = partOf(e, k.me, k.city);
   const host = hostsEvent(role);
   const owner = useMemo(() => ({ sub: e.id }), [e.id]);
   const own = useMemo(() => (host ? undefined : publicEvOf(e, k.me)), [e, host, k.me]);

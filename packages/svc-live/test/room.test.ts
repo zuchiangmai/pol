@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Offices } from "@pol/app-kit/kinds";
 import { Storage } from "@pol/host";
 import { bodyCid, encode, randomSecretKey, recordCid, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
 import { afterEach, expect, test } from "vitest";
@@ -11,9 +12,18 @@ const ALICE = "did:zu:alice1111111111111111111";
 const CAROL = "did:zu:carol1111111111111111111";
 const STRANGER = "did:zu:stranger1111111111111111";
 const CURATOR = "did:zu:curator11111111111111111";
+const COORD = "did:zu:coord1111111111111111111";
+const FORMER = "did:zu:former111111111111111111";
 const EVENT = `${ALICE}~talk`;
-const REVIEWERS: ReadonlySet<string> = new Set([CURATOR]);
 const T0 = Date.UTC(2026, 11, 1, 10, 0);
+const OFFICES: Offices = {
+  holders: { coordinator: [COORD], curator: [CURATOR], inviter: [] },
+  terms: [
+    { who: CURATOR, role: "curator", from: T0 - 10_000 },
+    { who: COORD, role: "coordinator", from: T0 - 10_000 },
+    { who: FORMER, role: "coordinator", from: T0 - 10_000, until: T0 + 3_500 },
+  ],
+};
 const BODY = { title: "Budget talk", start: T0 + 3_600_000, end: T0 + 7_200_000, place: "Hall", about: "" };
 const signer = secretKeySigner(randomSecretKey());
 
@@ -42,7 +52,7 @@ function room() {
   return {
     put,
     capability: (by: string, enabled: boolean) => put(by, "ev/capability", `${EVENT}~live`, { event: EVENT, capability: "live", enabled }),
-    open: (event = EVENT) => eventLiveInStorage(storage, CITY, event, REVIEWERS),
+    open: (event = EVENT) => eventLiveInStorage(storage, CITY, event, OFFICES),
   };
 }
 
@@ -72,6 +82,33 @@ test("a co-host's switch counts and a stranger's does not", async () => {
   await r.put(ALICE, "ev/hosts", EVENT, { hosts: [ALICE, CAROL] });
   await r.capability(CAROL, true);
   expect(r.open()).toBe(true);
+});
+
+test("a coordinator's switch and cancellation count without being on the host list; a curator's do not", async () => {
+  const r = room();
+  await r.put(ALICE, "ev/event", "talk", BODY);
+  await r.capability(CURATOR, true);
+  expect(r.open()).toBe(false);
+  await r.capability(COORD, true);
+  expect(r.open()).toBe(true);
+  await r.put(CURATOR, "ev/edit", EVENT, { ...BODY, state: "cancelled" });
+  expect(r.open()).toBe(true);
+  await r.put(COORD, "ev/edit", EVENT, { ...BODY, state: "cancelled" });
+  expect(r.open()).toBe(false);
+});
+
+test("what a coordinator signed in office still counts after they left it, and what they sign after does not", async () => {
+  const r = room();
+  await r.put(ALICE, "ev/event", "talk", { ...BODY, live: true });
+  await r.put(FORMER, "ev/edit", EVENT, { ...BODY, live: true, state: "cancelled" });
+  expect(r.open()).toBe(false);
+
+  const later = room();
+  await later.put(ALICE, "ev/event", "talk", BODY);
+  await later.put(ALICE, "ev/join", EVENT, {});
+  await later.put(ALICE, "ev/join", EVENT, {});
+  await later.put(FORMER, "ev/edit", EVENT, { ...BODY, live: true });
+  expect(later.open()).toBe(false);
 });
 
 test("a cancelled, removed or binned event keeps its room shut", async () => {

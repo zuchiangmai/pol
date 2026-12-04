@@ -537,6 +537,7 @@ export function apply(ctx: Context, config: Config): void {
       const terms = ctx.cities.terms(city);
       return heldAt(terms, did, "coordinator", at) || heldAt(terms, did, "curator", at);
     },
+    coordinatorAt: (did, at) => heldAt(ctx.cities.terms(city), did, "coordinator", at),
     records: (type) => currentRecords(ctx.records.storage, city, type),
     sign: (type, key, body) => ctx.cities.put(type, key, body),
     store: fileIntakeStore(folder, city),

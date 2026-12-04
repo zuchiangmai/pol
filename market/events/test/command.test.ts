@@ -238,8 +238,8 @@ describe("batches answer person by person", () => {
     expect(device.records("ev/ok")).toHaveLength(ok);
   });
 
-  test("only the host and a co-host may act: everyone else is refused person by person, nothing is written", async () => {
-    for (const who of [WAITS, IN, CREW, CURATOR, COORD, STRANGER, ""]) {
+  test("only the host, a co-host and a coordinator may act: everyone else is refused person by person, nothing is written", async () => {
+    for (const who of [WAITS, IN, CREW, CURATOR, STRANGER, ""]) {
       const { device, api } = await setup();
       device.as(who);
       await device.settle();
@@ -258,10 +258,13 @@ describe("batches answer person by person", () => {
       expect(device.records("ev/seen")).toHaveLength(seen);
       expect(device.records("ev/ok")).toHaveLength(ok);
     }
-    const { device, api } = await setup();
-    device.as(COHOST);
-    await device.settle();
-    expect(codes(await api.checkInMany({ key: KEY, whos: [IN] }))).toEqual([[IN, "ok"]]);
+    for (const who of [COHOST, COORD]) {
+      const { device, api } = await setup();
+      device.as(who);
+      await device.settle();
+      expect(codes(await api.checkInMany({ key: KEY, whos: [IN] }))).toEqual([[IN, "ok"]]);
+      expect(codes(await api.decide({ key: KEY, whos: [WAITS], decision: "approve" }))).toEqual([[WAITS, "ok"]]);
+    }
   });
 
   test("offline, approving and checking in land on this device marked pending, then sync once", async () => {
@@ -439,8 +442,8 @@ describe("the attendance list, the venue code and the export are the hosts' alon
     expect(taken).toEqual([]);
   });
 
-  test("anyone but the host and co-hosts is refused the list, the venue code and the export", async () => {
-    for (const who of [WAITS, IN, CREW, CURATOR, COORD, STRANGER, ""]) {
+  test("anyone but the host, co-hosts and coordinators is refused the list, the venue code and the export", async () => {
+    for (const who of [WAITS, IN, CREW, CURATOR, STRANGER, ""]) {
       const { device, api } = await setup();
       device.as(who);
       await device.settle();
@@ -449,13 +452,17 @@ describe("the attendance list, the venue code and the export are the hosts' alon
         expect(out).toEqual({ ok: false, error: { code: "forbidden", retryable: false, messageKey: "Only hosts can do this." } });
       }
     }
-    const { device, api } = await setup();
-    device.as(COHOST);
-    await device.settle();
-    expect(venueQrOf(snapOf(api), KEY)).toEqual({
-      ok: true,
-      data: { payload: `/events/${ID}/self-checkin?k=venue-secret` },
-    });
+    for (const who of [COHOST, COORD]) {
+      const { device, api } = await setup();
+      device.as(who);
+      await device.settle();
+      expect(venueQrOf(snapOf(api), KEY)).toEqual({
+        ok: true,
+        data: { payload: `/events/${ID}/self-checkin?k=venue-secret` },
+      });
+      expect(manageOf(snapOf(api), KEY)).toMatchObject({ ok: true });
+    }
+    const { api } = await setup();
     expect(manageOf(snapOf(api), { city: "did:zu:else", event: ID })).toMatchObject({ ok: false, error: { code: "not_found" } });
   });
 

@@ -83,11 +83,17 @@ describe("setCapability", () => {
     expect(one(api, ID).capabilities.live).toMatchObject({ enabled: true, by: COHOST });
   });
 
+  test("a coordinator, though not a host, may set capabilities", async () => {
+    const { device, api } = await setup();
+    device.as(COORD);
+    expect(await set(api, "live", true)).toEqual({ ok: true, data: undefined });
+    expect(one(api, ID).capabilities.live).toMatchObject({ enabled: true, by: COORD });
+  });
+
   test.each([
     ["an attendee", GUEST],
     ["crew", CREW],
     ["a curator", CURATOR],
-    ["a coordinator", COORD],
     ["a non-resident", STRANGER],
     ["nobody signed in", ""],
   ])("%s is refused and nothing is written", async (_, who) => {

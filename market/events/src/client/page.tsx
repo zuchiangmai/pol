@@ -23,11 +23,11 @@ function backOf(k: Kit, e: Ev | undefined, page: string, spage: string, from: st
   if (id === "host-apply") return "/events";
   if (id === "new" && page === "copy" && spage) {
     const copy = resolveEv(k, spage);
-    return copy && hostsEvent(partOf(copy, k.me)) ? `/events/${evSlug(k, copy)}/manage` : "/events";
+    return copy && hostsEvent(partOf(copy, k.me, k.city)) ? `/events/${evSlug(k, copy)}/manage` : "/events";
   }
   if (!e) return "/events";
   const slug = evSlug(k, e);
-  if (page === "edit" && hostsEvent(partOf(e, k.me))) return `/events/${slug}/manage`;
+  if (page === "edit" && hostsEvent(partOf(e, k.me, k.city))) return `/events/${slug}/manage`;
   return page === "" ? "/events" : `/events/${slug}`;
 }
 

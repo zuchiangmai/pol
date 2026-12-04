@@ -197,6 +197,12 @@ describe("browsing: wide shows a preview beside the list, narrow opens the event
     const curator = await home(`peek/${TEA}`, { me: CURATOR });
     expect(curator.banners.at(-1)).toMatchObject({ surface: "drawer", role: "curator", event: { city: CITY, event: TEA } });
     expect(curator.box.querySelector(`.ev-drawer a[href="/events/tea/manage"]`)).toBeNull();
+    curator.unmount();
+    const coordinator = await home(`peek/${TEA}`, { me: COORD });
+    const steward = coordinator.box.querySelector(".ev-drawer .ev-steward");
+    expect(steward?.textContent).toContain("本场由本城代管");
+    expect(steward?.querySelector(`a[href="/events/tea/manage"]`)).not.toBeNull();
+    expect(coordinator.box.querySelector(".ev-drawer")?.textContent).not.toContain("你是发起人");
   });
 
   test("the preview draws the event's strip for other apps right after when and where, as the drawer; a closed city draws none", async () => {

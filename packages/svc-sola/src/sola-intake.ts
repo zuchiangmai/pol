@@ -391,6 +391,8 @@ export interface IntakeOptions {
   reviewers(): ReadonlySet<string>;
   /** Whether `did` was a curator or coordinator once the city's governance records signed at or before `at` were applied. */
   reviewerAt(did: string, at: number): boolean;
+  /** Whether `did` was a coordinator then: a coordinator's edit of an event counts as a host's does (app-kit runsAt). */
+  coordinatorAt(did: string, at: number): boolean;
   /** The records of a type to the city, current at their paths. */
   records(type: string): readonly Rec[];
   /** Signs a record as the city, to the city, replacing what it holds at the key. */
@@ -472,6 +474,7 @@ function currentBody(
   lists: readonly Rec[],
   office: ReadonlySet<string>,
   linked: ReadonlyMap<string, string>,
+  coordinatorAt: (did: string, at: number) => boolean,
 ): Record<string, unknown> {
   const ref = `${event.by}~${event.key}`;
   const rawSrcHosts = Array.isArray(event.body.srcHosts) ? event.body.srcHosts : [];
@@ -502,7 +505,8 @@ function currentBody(
     return list.includes(who);
   };
   let best = { body: event.body, at: event.at };
-  for (const e of edits) if (e.key === ref && e.by !== event.by && hostAt(e.by, e.at) && e.at > best.at) best = { body: e.body, at: e.at };
+  const ran = (who: string, at: number): boolean => hostAt(who, at) || coordinatorAt(who, at);
+  for (const e of edits) if (e.key === ref && e.by !== event.by && ran(e.by, e.at) && e.at > best.at) best = { body: e.body, at: e.at };
   return best.body;
 }
 
@@ -608,7 +612,7 @@ export function intake(o: IntakeOptions) {
         for (const e of o.records("ev/event")) {
           const src = srcOf(e.body);
           if (e.by !== o.city || !src || src.gid !== g.id || binned.has(`${e.by}~${e.key}`)) continue;
-          const body = currentBody(e, edits, lists, office, linked);
+          const body = currentBody(e, edits, lists, office, linked, o.coordinatorAt);
           if (body.state === "removed") continue;
           const sid = src.id as string;
           const cancelledHere = body.cancelled === true || body.state === "cancelled";

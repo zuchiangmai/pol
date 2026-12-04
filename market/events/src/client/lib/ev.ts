@@ -317,9 +317,22 @@ export function ics(e: Ev, url: string, now = Date.now()): string {
 export const isHost = (e: Ev, who: string): boolean => !!who && hostsAt(e).includes(who);
 /** A host named on the list: of an event taken in, only those on its list; of the city's own, every host. */
 export const namedHost = (e: Ev, who: string): boolean => !!who && (e.src ? e.hosts.includes(who) : isHost(e, who));
-/** Who the person is on it: host, steward (a reviewer managing one taken in), mod, crew, or "". */
-export const partOf = (e: Ev, who: string): string =>
-  namedHost(e, who) ? "host" : isHost(e, who) ? "steward" : !who ? "" : e.mods.includes(who) ? "mod" : e.crew.includes(who) ? "crew" : "";
+/**
+ * Who the person is on it: host; steward, one who runs it without being named on its list (a coordinator of the city,
+ * who runs every event of it); mod; crew; or "".
+ */
+export const partOf = (e: Ev, who: string, city: Pick<EvCity, "coordinators"> | null): string =>
+  namedHost(e, who)
+    ? "host"
+    : isHost(e, who) || (!!who && city?.coordinators?.has(who) === true)
+      ? "steward"
+      : !who
+        ? ""
+        : e.mods.includes(who)
+          ? "mod"
+          : e.crew.includes(who)
+            ? "crew"
+            : "";
 
 type SeenMarks = { readonly since: number; readonly ids: Readonly<Record<string, string>> };
 

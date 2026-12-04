@@ -524,7 +524,7 @@ export function echoOf(ctx: Ctx): EchoModel {
         const evJoins = data.joins.filter((j) => j.key === h.ref);
         const evChecks =
           evItem && hostTurns
-            ? [...checkedIn(evItem, data.seen, hostTurns).values()].map((x) => ({
+            ? [...checkedIn(evItem, data.seen, hostTurns, view).values()].map((x) => ({
                 who: x.body.who,
                 how: x.body.how,
               }))

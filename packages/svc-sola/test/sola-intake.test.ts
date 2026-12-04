@@ -110,6 +110,7 @@ function setup(over: Partial<IntakeOptions> = {}) {
     reader: sola.reader,
     reviewers: () => new Set([...holding("coordinator"), ...holding("curator")]),
     reviewerAt: (did, at) => heldAt(terms, did, "coordinator", at) || heldAt(terms, did, "curator", at),
+    coordinatorAt: (did, at) => heldAt(terms, did, "coordinator", at),
     records: (type) => db.of(type),
     async sign(type, key, body: ValueMap) {
       db.put(CITY, type, key, body as Record<string, unknown>, now);
@@ -324,6 +325,29 @@ test("a change over there is followed; a change made here that Social Layer did 
     { id: "6", name: "New maker", image: "", url: "https://sola.day/profile/6", own: true },
     { id: "9", name: "Helper", image: "", url: "https://sola.day/profile/9" },
   ]);
+});
+
+test("a coordinator's change made here stays without them on the host list; a curator's does not count", async () => {
+  const s = setup();
+  s.sola.add("101", 2);
+  s.follow();
+  s.grant();
+  await s.job.round();
+  const ref = `${CITY}~sola-101`;
+  const e = s.sola.events.get("101") as Record<string, unknown>;
+
+  s.sign(CY, "ev/edit", ref, { ...body(s, "101"), place: "The curator's room" });
+  e.max_participant = 60;
+  s.tick();
+  await s.job.round();
+  expect(s.listed().get(ref)?.body).toMatchObject({ place: "Hall", plan: 60 });
+
+  s.sign(ADA, "ev/edit", ref, { ...body(s, "101"), place: "The coordinator's room" });
+  expect(s.listed().get(ref)?.body).toMatchObject({ place: "The coordinator's room" });
+  e.max_participant = 80;
+  s.tick();
+  expect(await s.job.round()).toMatchObject({ took: 0, fixed: 1 });
+  expect(s.listed().get(ref)?.body).toMatchObject({ place: "The coordinator's room", plan: 80 });
 });
 
 test("cancelled there is cancelled here, and restored when it is restored; gone there is cancelled", async () => {

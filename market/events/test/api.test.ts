@@ -741,3 +741,81 @@ test("a host starts an event before its day and ends it early, offline: the phas
   device.as(GUEST);
   await expect(api.join(one(api, id))).rejects.toThrow("Event ended");
 });
+
+test("a coordinator runs an event they are not a host of: edits, sign-ups, check-ins, the live switch and its state; a curator does not", async () => {
+  const COORD = "did:zu:coord";
+  const CURATOR = "did:zu:curator";
+  const device = start(events, { me: HOST, residents: [HOST, GUEST, COORD, CURATOR], now: NOW });
+  device.office("coordinator", [COORD]);
+  device.office("curator", [CURATOR]);
+  device.seed(HOST, { type: "ev/event", key: "k1", to: CITY, at: NOW - 60_000, body: body("读书会", { approve: true, approveSince: 0 }) });
+  device.seed(GUEST, { type: "ev/join", key: `${HOST}~k1`, to: CITY, at: NOW - 50_000, body: {} });
+  const api = await modelOn(device);
+  const id = `${HOST}~k1`;
+  const key = () => eventKeyOf(one(api, id));
+
+  device.as(CURATOR, ["curator"]);
+  await expect(api.edit(one(api, id), { place: "别处" })).rejects.toThrow("Only hosts can do this.");
+  await expect(api.state(one(api, id), "cancelled")).rejects.toThrow("Only hosts can do this.");
+  await expect(api.checkIn(one(api, id), GUEST)).rejects.toThrow("Only hosts can do this.");
+  expect(await api.decide({ key: key(), whos: [GUEST], decision: "approve" })).toMatchObject({ items: [{ who: GUEST, status: "failed" }] });
+  expect(await api.setCapability({ key: key(), capability: "live", enabled: true })).toMatchObject({
+    ok: false,
+    error: { code: "forbidden" },
+  });
+
+  device.as(COORD, ["coordinator"]);
+  device.tick(1000);
+  await api.edit(one(api, id), { place: "图书室" });
+  expect(device.records("ev/edit").filter((r) => r.header.by === COORD)).toHaveLength(1);
+  expect(one(api, id)).toMatchObject({ place: "图书室", host: HOST, hosts: [HOST] });
+  expect(await api.hostNow(one(api, id))).toBe(false);
+
+  device.tick(1000);
+  expect(await api.decide({ key: key(), whos: [GUEST], decision: "approve" })).toMatchObject({ items: [{ who: GUEST, status: "ok" }] });
+  expect(one(api, id).people.get(GUEST)).toMatchObject({ status: "going", okBy: COORD });
+
+  device.tick(1000);
+  await api.checkIn(one(api, id), GUEST);
+  expect(one(api, id).people.get(GUEST)).toMatchObject({ status: "checked", checkBy: COORD });
+
+  expect(await api.setCapability({ key: key(), capability: "live", enabled: true })).toEqual({ ok: true, data: undefined });
+  expect(one(api, id).capabilities.live).toMatchObject({ enabled: true, by: COORD });
+
+  device.tick(1000);
+  await api.state(one(api, id), "cancelled");
+  expect(one(api, id).state).toBe("cancelled");
+  device.tick(1000);
+  await api.state(one(api, id), "upcoming");
+  expect(one(api, id).state).toBe("");
+
+  const { readCalendar } = await import("@pol/app-kit");
+  const [seen] = await readCalendar(device.ctx.store, device.ctx.city.now());
+  expect(seen).toMatchObject({ ref: id, hosts: [HOST], seen: [GUEST], approved: [GUEST] });
+  expect(seen?.body.place).toBe("图书室");
+});
+
+test("what a coordinator did to an event stays after they leave the office, and they can do no more", async () => {
+  const COORD = "did:zu:coord";
+  const device = start(events, { me: HOST, residents: [HOST, GUEST, COORD], now: NOW });
+  device.seed(HOST, { type: "ev/event", key: "k1", to: CITY, at: NOW - 60_000, body: body("读书会") });
+  device.seed(GUEST, { type: "ev/join", key: `${HOST}~k1`, to: CITY, at: NOW - 50_000, body: {} });
+  const api = await modelOn(device);
+  const id = `${HOST}~k1`;
+
+  device.as(COORD, ["coordinator"]);
+  device.terms([{ who: COORD, role: "coordinator", from: NOW - 100_000 }]);
+  device.tick(1000);
+  await api.edit(one(api, id), { place: "图书室" });
+  device.tick(1000);
+  await api.checkIn(one(api, id), GUEST);
+
+  device.tick(1000);
+  device.as(COORD);
+  device.terms([{ who: COORD, role: "coordinator", from: NOW - 100_000, until: NOW + 2500 }]);
+  await device.settle();
+  expect(one(api, id)).toMatchObject({ place: "图书室" });
+  expect(one(api, id).people.get(GUEST)).toMatchObject({ status: "checked", checkBy: COORD });
+  await expect(api.state(one(api, id), "cancelled")).rejects.toThrow("Only hosts can do this.");
+  await expect(api.undoCheck(one(api, id), GUEST)).rejects.toThrow("Only hosts can do this.");
+});
