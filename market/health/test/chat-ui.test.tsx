@@ -264,30 +264,19 @@ test("回到最新 while the answer streams follows the newest text again, not j
   }
 });
 
-test("when the input box moves (the tab bar hides or shows), the check for being at the newest text is measured again", async () => {
-  const made: { margin: string; gone: boolean }[] = [];
-  const grew: (() => void)[] = [];
+test("the check for being at the newest text watches a mark after the input box, so the box moving or covering more needs no measuring", async () => {
+  const made: { root: unknown; margin: string; target: Element | null }[] = [];
   vi.stubGlobal(
     "IntersectionObserver",
     class {
-      own: { margin: string; gone: boolean };
-      constructor(_cb: unknown, o: { rootMargin: string }) {
-        this.own = { margin: o.rootMargin, gone: false };
+      own: { root: unknown; margin: string; target: Element | null };
+      constructor(_cb: unknown, o: { root?: unknown; rootMargin: string }) {
+        this.own = { root: o.root ?? null, margin: o.rootMargin, target: null };
         made.push(this.own);
       }
-      observe() {}
-      disconnect() {
-        this.own.gone = true;
+      observe(el: Element) {
+        this.own.target = el;
       }
-    },
-  );
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      constructor(cb: () => void) {
-        grew.push(cb);
-      }
-      observe() {}
       disconnect() {}
     },
   );
@@ -299,29 +288,16 @@ test("when the input box moves (the tab bar hides or shows), the check for being
         role: "user",
         blocks: JSON.stringify([{ type: "text", text: "旧问题" }]),
       });
-      await deps.db.rpc.chatAdd({
-        session_uid: SID,
-        uid: uid(2),
-        role: "assistant",
-        blocks: JSON.stringify([
-          { type: "text", text: "旧回答" },
-          { type: "end", reason: "done" },
-        ]),
-      });
     };
     const { box } = await open(`chat/${SID}`, seed);
     await until(() => !!box.querySelector(".h-msg"));
-    const form = box.querySelector("form.h-compose") as HTMLFormElement;
-    const before = made.filter((m) => !m.gone);
-    expect(before).toHaveLength(1);
-    const top = window.innerHeight - 160;
-    form.getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: top, width: 300, height: 80 });
-    await act(async () => grew.at(-1)?.());
-    const live = made.filter((m) => !m.gone);
-    expect(live).toHaveLength(1);
-    expect(live[0]?.margin).toBe("0px 0px -136px 0px");
-    await act(async () => grew.at(-1)?.());
-    expect(made.filter((m) => !m.gone)).toEqual(live);
+    const watched = made.at(-1);
+    const form = box.querySelector("form.h-compose");
+    expect(watched?.margin).toBe("0px 0px 24px 0px");
+    expect(watched?.target?.classList.contains("h-chat-end")).toBe(true);
+    expect(form && watched?.target && form.compareDocumentPosition(watched.target) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const shell = box.querySelector(".h-chat")?.closest(".h-shell");
+    expect(watched?.root).toBe(shell ?? null);
   } finally {
     vi.unstubAllGlobals();
   }
