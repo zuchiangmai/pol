@@ -167,7 +167,8 @@ const SHEETS: Readonly<Record<string, () => Promise<void>>> = {
   },
   "sheet-social-entity-new": async () => click((await open(SOCIAL_SHAPE)).querySelector("[data-entity-new]")),
   "sheet-social-entity-edit": async () => click((await open(SOCIAL_SHAPE)).querySelector('[data-entity-edit="e-city"]')),
-  "sheet-entity-grant": async () => click((await open(SOCIAL_SHAPE)).querySelector('[data-entity-grant-edit="e-city"]')),
+  "sheet-account-grant": async () =>
+    click((await open(SOCIAL_SHAPE)).querySelector('[data-entity-grant="e-long"] [data-social-grant="x:x-long-1"]')),
   "sheet-open": async () => click(button(await open({ sub: `${data.CITY}/profile` }), ".em-rows button", "取消公开")),
   "sheet-list": async () => click(button(await open({ city: data.unlisted, sub: `${data.CITY}/profile` }), ".em-rows button", "公开")),
   "sheet-logo": async () => click((await open({ sub: `${data.CITY}/profile` })).querySelector(".em-logo")),

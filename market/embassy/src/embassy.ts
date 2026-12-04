@@ -14,7 +14,6 @@ import { type CityRoutes, defaultCityRoutes, type ModelTarget } from "@pol/svc-k
 import { fromHex, INVITE_TYPE, ROLE_TYPE, recordCid, sha256, toHex, type ValueMap } from "@pol/zu";
 import { ASK_TYPE, changeOf } from "./card.ts";
 import { cityOf, type Read } from "./city.ts";
-import { entityGrantOf } from "./grants.ts";
 import type {
   Embassy,
   EmbassyAppKey,
@@ -810,13 +809,6 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
         to: did,
         body: { name, since: was?.since ?? now, accounts: accounts.map((a) => ({ platform: a.platform, account: a.account })) },
       });
-      const grant = was ? entityGrantOf(was.accounts, fold.socialGrants) : undefined;
-      if (grant && (grant.members.length > 0 || grant.roles.length > 0)) {
-        for (const a of accounts) {
-          if (was?.accounts.some((o) => o.platform === a.platform && o.account === a.account)) continue;
-          await writeGrant(did, a, grant.members, grant.roles);
-        }
-      }
       await load();
       return key;
     },
@@ -832,16 +824,6 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
         to: did,
         body: { name: was.name, since: was.since, accounts: [], removed: true },
       });
-      await load();
-    },
-    async setEntityGrant(input) {
-      if (!standing().coordinator) throw new Error("仅协调者可管理城邦社交账号");
-      const { did } = ctx.city.source.getSnapshot();
-      if (!did) throw new Error("未选择城邦");
-      const entity = (await localReady(slice)).socialEntities.find((e) => e.key === input.key);
-      if (!entity) throw new Error("这个主体已不存在");
-      if (entity.accounts.length === 0) throw new Error("这个主体还没有绑定账号");
-      for (const a of entity.accounts) await writeGrant(did, a, input.members, input.roles);
       await load();
     },
 
