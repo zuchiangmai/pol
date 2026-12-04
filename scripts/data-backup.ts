@@ -239,11 +239,13 @@ function openCopy(file: string): DatabaseSync {
   return new DatabaseSync(url, { readOnly: true });
 }
 
+const EVERY_PAGE_IN_ONE_STEP = 0x7fffffff;
+
 async function takeDatabase(from: string, to: string): Promise<void> {
   try {
     const source = new DatabaseSync(from, { readOnly: true, timeout: 10_000 });
     try {
-      await sqliteBackup(source, to, { rate: -1 });
+      await sqliteBackup(source, to, { rate: EVERY_PAGE_IN_ONE_STEP });
     } finally {
       source.close();
     }
