@@ -40,6 +40,8 @@ export interface Live {
   blocks: Block[];
   streaming: string;
   thinking: string;
+  /** The records the tools have cited so far, so a citation in the text streaming in draws as a mark */
+  cites?: ReadonlyMap<string, Cite>;
 }
 
 interface TurnDeps {
@@ -77,7 +79,8 @@ export function callKey(name: string, args: string): string {
     return `${name}\u0000${args}`;
   }
 }
-const CITE = /\[(r\d+)\]/g;
+/** A citation mark in an answer: `[rN]`, naming a record a tool returned */
+export const CITE = /\[(r\d+)\]/g;
 
 const languageOf = (lang = "en"): string =>
   /^zh-(?:Hant|TW|HK|MO)/i.test(lang)
@@ -204,7 +207,7 @@ export async function runTurn(
   const offered = scene.kind === "report" ? TOOLS.filter((t) => t.function.name !== "propose_records") : TOOLS;
   let nudged = false;
   const runs = new Map<string, number>();
-  const show = (streaming = "", thinking = "") => on({ blocks: [...blocks], streaming, thinking });
+  const show = (streaming = "", thinking = "") => on({ blocks: [...blocks], streaming, thinking, cites: box.cites });
   const finish = (reason: "done" | "cancelled" | "failed" | "budget"): Block[] => {
     if (usage.calls)
       blocks.push({

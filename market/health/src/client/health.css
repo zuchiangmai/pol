@@ -655,8 +655,9 @@
   .h-file small { font-size: 12px; font-weight: 400; color: var(--h-muted); font-variant-numeric: tabular-nums; }
   .h-msg[data-role="assistant"] { display: flex; flex-direction: column; gap: 12px; line-height: 1.65; }
   .h-msg[data-fresh] .h-md { animation: h-ink .6s ease-out; }
-  .h-stream { margin: 0; white-space: pre-wrap; color: var(--h-muted2); }
-  .h-stream::after { content: ""; display: inline-block; inline-size: 2px; block-size: 1.05em; margin-inline-start: 2px; vertical-align: -.15em; background: var(--h-accent); animation: h-blink 1s steps(2, start) infinite; }
+  .h-md-live { color: var(--h-muted2); }
+  .h-md-live > :is(p, h3, blockquote, pre):last-child::after,
+  .h-md-live > :is(ul, ol):last-child > li:last-child::after { content: ""; display: inline-block; inline-size: 2px; block-size: 1.05em; margin-inline-start: 2px; vertical-align: -.15em; background: var(--h-accent); animation: h-blink 1s steps(2, start) infinite; }
   .h-said { margin: 0; font-size: 14px; color: var(--h-muted2); }
   .h-did { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; color: var(--h-muted); }
   .h-did svg { inline-size: 14px; block-size: 14px; flex: none; }
@@ -842,7 +843,7 @@
   @media (prefers-reduced-motion: reduce) {
     .h-msg, .h-seal, .h-seal-all, .h-seal-list li, .h-seal-log li, .h-rep, .h-rep-rows li, .h-decide, .h-settled, .h-hello, .h-jump, .h-msg[data-fresh] .h-md { animation: none; }
     .h-seal-mark[data-s="run"], .h-tool[aria-pressed="true"], .h-seal-bar li[data-s="run"] i, .h-turn, .h-seal-list li[data-s="run"] > svg { animation: none; }
-    .h-stream::after { animation: none; }
+    .h-md-live > :is(p, h3, blockquote, pre):last-child::after, .h-md-live > :is(ul, ol):last-child > li:last-child::after { animation: none; }
   }
   .h-chat-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
   .h-chat-list li { display: flex; align-items: center; gap: 8px; background: var(--h-card); border-radius: 16px; box-shadow: var(--h-card-shadow); padding-inline-end: 6px; }
