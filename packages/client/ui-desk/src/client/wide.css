@@ -84,7 +84,6 @@
   flex-direction: column;
   gap: 8px;
   min-height: 0;
-  margin: 0;
   text-align: center;
 }
 #desk .shelf.library .row-mark {
@@ -95,9 +94,11 @@
   font-size: 13px;
 }
 #desk .shelf.library .tile.add {
-  width: 100%;
-  gap: 8px;
-  --mark: 68px;
+  align-self: center;
+  justify-content: flex-start;
+  flex-direction: row;
+  gap: 12px;
+  --mark: 44px;
 }
 
 #desk .shelves-home .dots {

@@ -426,14 +426,11 @@ export function Library({ apps, useLooks, useStore, actions, openApp, t, kind = 
               <LibraryRow app={app} useLooks={useLooks} openApp={openApp} />
             </li>
           ))}
-          {trailing ? <li>{trailing}</li> : null}
         </ul>
       ) : (
-        <>
-          <p>{query.trim() === "" ? t("No apps yet") : t("No apps match your search")}</p>
-          {trailing}
-        </>
+        <p>{query.trim() === "" ? t("No apps yet") : t("No apps match your search")}</p>
       )}
+      {trailing}
     </section>
   );
 }
