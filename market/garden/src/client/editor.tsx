@@ -274,7 +274,10 @@ export function Editor({
   const prevPage = useRef(pageId);
   const main = useRef<HTMLDivElement>(null);
   const article = useRef<HTMLElement>(null);
+  const leaving = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const blocks = page.blocks;
+
+  useLayoutEffect(() => () => clearTimeout(leaving.current), []);
 
   useLayoutEffect(() => {
     if (main.current) main.current.scrollTop = 0;
@@ -680,11 +683,12 @@ export function Editor({
                 setEditing(tg.closest<HTMLElement>("[data-block]")?.dataset.block || null);
               }
             }}
-            onBlur={() =>
-              setTimeout(() => {
+            onBlur={() => {
+              clearTimeout(leaving.current);
+              leaving.current = setTimeout(() => {
                 if (!article.current?.contains(focused())) setEditing(null);
-              }, 120)
-            }
+              }, 120);
+            }}
             onPointerDown={(e) => {
               const tg = e.target as HTMLElement;
               if (picked && !tg.closest(".dr-grip") && !tg.closest(".dr-b.picked")) setPicked(null);

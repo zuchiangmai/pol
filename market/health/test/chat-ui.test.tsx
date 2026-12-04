@@ -3,7 +3,7 @@
 import { cell } from "@pol/app-kit";
 import { hookOf } from "@pol/ui/testing";
 import { act } from "react";
-import { createRoot } from "react-dom/client";
+import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import { AiError } from "../src/client/ai-client.ts";
 import type { AiService } from "../src/client/ai-flow.ts";
@@ -26,7 +26,11 @@ vi.hoisted(() => {
 });
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-afterEach(() => {
+let drawn: Root[] = [];
+
+afterEach(async () => {
+  for (const root of drawn) await act(async () => root.unmount());
+  drawn = [];
   document.body.replaceChildren();
 });
 
@@ -75,6 +79,7 @@ async function open(sub: string, seed?: (d: Deps) => Promise<void>, shut = false
   const box = document.createElement("div");
   document.body.append(box);
   const root = createRoot(box);
+  drawn.push(root);
   const live = {
     useDb: hookOf(db),
     useInbox: hookOf(deps.inbox.state()),
