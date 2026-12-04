@@ -51,7 +51,7 @@ export function apply(ctx: Context): void {
   const wide = cell(false);
   ctx.effect(() => watchWide(wide), "ui-desk.wide");
   const turns = cell<Turn>({ n: 0, by: 0 });
-  const now = cell<NowFeed>({ ready: false, at: 0, happenings: [], blocks: [], notice: undefined });
+  const now = cell<NowFeed>({ ready: false, at: 0, happenings: [], blocks: [], notices: [] });
   const warn = (err: unknown): void => ctx.logger("ui-desk").warn(err);
   const looks = looksOf(ctx);
 

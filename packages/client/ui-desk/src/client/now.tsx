@@ -5,6 +5,7 @@ import { type CSSProperties, type ReactNode, useMemo } from "react";
 import type { Look } from "../desk.ts";
 import { markClass, markIcon } from "../mark.ts";
 import { forSome, hasTile, tileFor } from "../tiles.ts";
+import { useCount, usePress, useTurns } from "./now-motion.ts";
 import {
   type NowApproval,
   type NowBlock,
@@ -108,6 +109,8 @@ export function NowPage(props: NowProps): ReactNode {
     view.happening === undefined && view.approvals.length === 0 && view.reviews === 0 && view.next.length === 0 && view.fresh.length === 0;
   const today = new Date(now);
   const tile = { now, go, t, useFile, useAvatar };
+  let order = 0;
+  const nextIn = (): number => order++;
   const pages = [t("Now"), t("Apps"), t("All Apps")];
   return (
     <div id="desk-now" className="nw">
@@ -137,20 +140,22 @@ export function NowPage(props: NowProps): ReactNode {
       </header>
       <div className="nw-pages" ref={hold} onScroll={turned}>
         <section className="nw-page nw-main" aria-label={pages[0]}>
-          {view.happening ? <Live event={view.happening} {...tile} /> : null}
+          {view.happening ? <Live event={view.happening} i={nextIn()} {...tile} /> : null}
           {view.approvals.slice(0, 2).map((a) => (
-            <Approval key={a.ref} approval={a} {...tile} />
+            <Approval key={a.ref} approval={a} i={nextIn()} {...tile} />
           ))}
-          {view.reviews > 0 ? <Reviews count={view.reviews} go={go} t={t} /> : null}
+          {view.reviews > 0 ? <Reviews count={view.reviews} i={nextIn()} go={go} t={t} /> : null}
           {view.next.slice(0, 3).map((e) => (
-            <Next key={e.ref} event={e} {...tile} />
+            <Next key={e.ref} event={e} i={nextIn()} {...tile} />
           ))}
           {view.fresh.slice(0, 4).map((b) => (
-            <Fresh key={b.id} block={b} archive={archive} useLooks={useLooks} {...tile} />
+            <Fresh key={b.id} block={b} archive={archive} useLooks={useLooks} i={nextIn()} {...tile} />
           ))}
           {feed.ready && empty ? <p className="nw-quiet">{t("Nothing coming up")}</p> : null}
-          {bulletin ? <Board app={bulletin} notice={feed.notice} useLooks={useLooks} openApp={openApp} now={now} t={t} /> : null}
-          {garden && me !== undefined ? <Mine app={garden} me={me} useLooks={useLooks} {...tile} /> : null}
+          {bulletin ? (
+            <Board app={bulletin} notices={feed.notices} useLooks={useLooks} openApp={openApp} i={nextIn()} now={now} t={t} />
+          ) : null}
+          {garden && me !== undefined ? <Mine app={garden} me={me} useLooks={useLooks} i={nextIn()} {...tile} /> : null}
         </section>
         <nav className="nw-page nw-icons" aria-label={pages[1]}>
           <button className="tile" type="button" onClick={() => go("/passport")}>
@@ -191,6 +196,7 @@ export function NowPage(props: NowProps): ReactNode {
 }
 
 interface TileProps {
+  readonly i: number;
   readonly now: number;
   readonly go: NowProps["go"];
   readonly t: T;
@@ -229,27 +235,67 @@ const groundClass = (look: Look | undefined): string => {
   return named === "app" ? "" : named;
 };
 
+interface TileButtonProps {
+  readonly i: number;
+  readonly className: string;
+  readonly kind?: "event" | "record" | "people" | "notice";
+  readonly solid?: boolean;
+  readonly picture?: boolean;
+  readonly style?: CSSProperties | undefined;
+  readonly onClick: () => void;
+  readonly onHold?: (held: boolean) => void;
+  readonly children: ReactNode;
+}
+
+function Tile({ i, className, kind, solid, picture, style, onClick, onHold, children }: TileButtonProps): ReactNode {
+  const press = usePress();
+  const held = onHold
+    ? {
+        onPointerEnter: () => onHold(true),
+        onFocus: () => onHold(true),
+        onBlur: () => onHold(false),
+      }
+    : {};
+  return (
+    <button
+      type="button"
+      className={`nw-t ${className}`}
+      data-kind={kind}
+      data-solid={solid ? "" : undefined}
+      data-picture={picture ? "" : undefined}
+      data-pressed={press.pressed ? "" : undefined}
+      style={{ "--i": i, ...style, ...press.style } as CSSProperties}
+      onClick={onClick}
+      {...held}
+      {...press.on}
+      onPointerLeave={() => {
+        press.on.onPointerLeave();
+        onHold?.(false);
+      }}
+    >
+      {children}
+    </button>
+  );
+}
+
+function Figure({ n }: { readonly n: number }): ReactNode {
+  return <b>{useCount(n)}</b>;
+}
+
 function Stat({ n, label }: { readonly n: number; readonly label: string }): ReactNode {
   return (
     <span className="nw-stat">
-      <b>{n}</b>
+      <Figure n={n} />
       <small>{label}</small>
     </span>
   );
 }
 
-function Live({ event, now, go, t, useFile }: TileProps & { readonly event: NowEvent }): ReactNode {
+function Live({ event, i, now, go, t, useFile }: TileProps & { readonly event: NowEvent }): ReactNode {
   const left = Math.max(0, Math.ceil((event.end - now) / 60_000));
   const done = progressOf(event, now);
   return (
-    <button
-      type="button"
-      className="nw-t nw-live"
-      data-kind="event"
-      data-solid=""
-      data-picture={event.cover ? "" : undefined}
-      onClick={() => go(`/events/${event.ref}`)}
-    >
+    <Tile i={i} className="nw-live" kind="event" solid picture={event.cover !== undefined} onClick={() => go(`/events/${event.ref}`)}>
       {event.cover ? <Picture picture={event.cover} useFile={useFile} /> : null}
       <span className="nw-row">
         <span className="nw-sub">{event.place}</span>
@@ -270,7 +316,7 @@ function Live({ event, now, go, t, useFile }: TileProps & { readonly event: NowE
           <small>{clockOf(event.end)}</small>
         </span>
       </span>
-    </button>
+    </Tile>
   );
 }
 
@@ -289,22 +335,16 @@ function Seats({ seats, cap, t }: { readonly seats: NowSeats | undefined; readon
   );
 }
 
-function Approval({ approval, now, go, t, useFile, useAvatar }: TileProps & { readonly approval: NowApproval }): ReactNode {
+function Approval({ approval, i, now, go, t, useFile, useAvatar }: TileProps & { readonly approval: NowApproval }): ReactNode {
   const { going, waiting, cap } = approval;
   const seats = cap === undefined ? { going, waiting, free: 0, over: 0 } : seatsOf(going, waiting, cap);
   return (
-    <button
-      type="button"
-      className="nw-t nw-num nw-ask"
-      data-kind="people"
-      data-solid=""
-      onClick={() => go(`/events/${approval.ref}/manage/guests/pending`)}
-    >
+    <Tile i={i} className="nw-num nw-ask" kind="people" solid onClick={() => go(`/events/${approval.ref}/manage/guests/pending`)}>
       <span className="nw-sub">
         {approval.title} · {dayOf(approval.start, now, t)}
       </span>
       <span className="nw-figure">
-        <b>{approval.waiting}</b>
+        <Figure n={approval.waiting} />
         <strong>{t("to approve")}</strong>
       </span>
       <span className="nw-faces">
@@ -314,27 +354,27 @@ function Approval({ approval, now, go, t, useFile, useAvatar }: TileProps & { re
         {seats.over > 0 ? <b className="nw-over">{t("{n} more than seats", { n: seats.over })}</b> : null}
       </span>
       <Seats seats={seats} cap={cap} t={t} />
-    </button>
+    </Tile>
   );
 }
 
-function Reviews({ count, go, t }: Pick<TileProps, "go" | "t"> & { readonly count: number }): ReactNode {
+function Reviews({ count, i, go, t }: Pick<TileProps, "i" | "go" | "t"> & { readonly count: number }): ReactNode {
   return (
-    <button type="button" className="nw-t nw-num" data-kind="people" data-solid="" onClick={() => go("/events")}>
+    <Tile i={i} className="nw-num" kind="people" solid onClick={() => go("/events")}>
       <span className="nw-sub">{t("Event review")}</span>
       <span className="nw-figure">
-        <b>{count}</b>
+        <Figure n={count} />
         <strong>{t("to review")}</strong>
       </span>
       <small>{t("events wait for your review")}</small>
-    </button>
+    </Tile>
   );
 }
 
-function Next({ event, now, go, t }: TileProps & { readonly event: NowEvent }): ReactNode {
+function Next({ event, i, now, go, t }: TileProps & { readonly event: NowEvent }): ReactNode {
   const count = event.cap === undefined ? t("{n} going", { n: event.going }) : t("{a} / {b} people", { a: event.going, b: event.cap });
   return (
-    <button type="button" className="nw-t nw-next" data-kind="event" onClick={() => go(`/events/${event.ref}`)}>
+    <Tile i={i} className="nw-next" kind="event" onClick={() => go(`/events/${event.ref}`)}>
       <span className="nw-when">
         <b>{clockOf(event.start)}</b>
         <small>{dayOf(event.start, now, t)}</small>
@@ -353,7 +393,7 @@ function Next({ event, now, go, t }: TileProps & { readonly event: NowEvent }): 
           {event.cap > event.going ? <i data-free="" style={{ flexGrow: event.cap - event.going } as CSSProperties} /> : null}
         </span>
       ) : null}
-    </button>
+    </Tile>
   );
 }
 
@@ -361,6 +401,7 @@ function Fresh({
   block,
   archive,
   useLooks,
+  i,
   now,
   go,
   t,
@@ -371,7 +412,7 @@ function Fresh({
   const caption = `${archive?.title ?? t("Archive")} · ${agoOf(block.at, now, t)}`;
   if (block.picture) {
     return (
-      <button type="button" className="nw-t nw-shot" data-kind="record" data-picture="" onClick={() => go("/archive")}>
+      <Tile i={i} className="nw-shot" kind="record" picture onClick={() => go("/archive")}>
         <Picture picture={block.picture} useFile={useFile} />
         <span className="nw-caption">
           <strong>{block.title}</strong>
@@ -380,40 +421,45 @@ function Fresh({
             <small>{caption}</small>
           </span>
         </span>
-      </button>
+      </Tile>
     );
   }
   return (
-    <button type="button" className="nw-t nw-fresh" data-kind="record" onClick={() => go("/archive")}>
+    <Tile i={i} className="nw-fresh" kind="record" onClick={() => go("/archive")}>
       <strong>{block.title}</strong>
       <span className="nw-by">
         {block.by !== "" ? <Face did={block.by} size={20} useFile={useFile} useAvatar={useAvatar} /> : <Mark look={look} size={20} />}
         <small>{caption}</small>
       </span>
-    </button>
+    </Tile>
   );
 }
 
 function Board({
   app,
-  notice,
+  notices,
   useLooks,
   openApp,
+  i,
   now,
   t,
-}: Pick<TileProps, "now" | "t"> & {
+}: Pick<TileProps, "i" | "now" | "t"> & {
   readonly app: AppEntry;
-  readonly notice: NowNotice | undefined;
+  readonly notices: readonly NowNotice[];
   readonly useLooks: NowProps["useLooks"];
   readonly openApp: NowProps["openApp"];
 }): ReactNode {
   const look = useLooks((looks): Look | undefined => looks[app.id]);
+  const turns = useTurns(notices.length);
+  const notice = notices[turns.at];
   return (
-    <button type="button" className="nw-t nw-pin nw-board" data-kind="notice" onClick={() => openApp(app.id)}>
+    <Tile i={i} className="nw-pin nw-board" kind="notice" onClick={() => openApp(app.id)} onHold={turns.hold}>
       <Mark look={look} size={40} />
-      <strong className="nw-said">{notice ? notice.text : t("No notices yet")}</strong>
-      <small>{notice ? `${app.title} · ${agoOf(notice.at, now, t)}` : app.title}</small>
-    </button>
+      <span className="nw-turn" key={notice?.id ?? ""}>
+        <strong className="nw-said">{notice ? notice.text : t("No notices yet")}</strong>
+        <small>{notice ? `${app.title} · ${agoOf(notice.at, now, t)}` : app.title}</small>
+      </span>
+    </Tile>
   );
 }
 
@@ -421,6 +467,7 @@ function Mine({
   app,
   me,
   useLooks,
+  i,
   go,
   t,
   useFile,
@@ -428,12 +475,7 @@ function Mine({
 }: TileProps & { readonly app: AppEntry; readonly me: string; readonly useLooks: NowProps["useLooks"] }): ReactNode {
   const look = useLooks((looks): Look | undefined => looks[app.id]);
   return (
-    <button
-      type="button"
-      className={`nw-t nw-pin nw-mine ${groundClass(look)}`}
-      style={look ? groundOf(look) : undefined}
-      onClick={() => go(MY_PAGE)}
-    >
+    <Tile i={i} className={`nw-pin nw-mine ${groundClass(look)}`} style={look ? groundOf(look) : undefined} onClick={() => go(MY_PAGE)}>
       <Face did={me} size={64} useFile={useFile} useAvatar={useAvatar} />
       <span className="nw-span">
         <strong>{t("Your page")}</strong>
@@ -442,6 +484,6 @@ function Mine({
           <small>{app.title}</small>
         </span>
       </span>
-    </button>
+    </Tile>
   );
 }

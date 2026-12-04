@@ -759,6 +759,161 @@ body:has(#desk-now) {
   line-height: 24px;
 }
 
+.nw-t {
+  transform: perspective(900px) rotateX(var(--nw-rx, 0deg)) rotateY(var(--nw-ry, 0deg)) scale(var(--nw-s, 1));
+  transition: transform 320ms var(--ui-ease-out);
+  animation: nw-in 560ms var(--ui-ease-out) backwards;
+  animation-delay: calc(var(--i, 0) * 50ms);
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+}
+
+.nw-t[data-pressed] {
+  --nw-s: 0.97;
+  transition-duration: 90ms;
+}
+
+@media (hover: hover) {
+  .nw-t:not([data-pressed]):hover {
+    --nw-s: 1.015;
+  }
+}
+
+@keyframes nw-in {
+  from {
+    opacity: 0;
+    transform: perspective(900px) translateX(-32px) rotateY(-72deg);
+    transform-origin: left center;
+  }
+
+  to {
+    opacity: 1;
+    transform: perspective(900px);
+    transform-origin: left center;
+  }
+}
+
+.nw-live .nw-bg {
+  animation: nw-drift 26s ease-in-out infinite alternate;
+}
+
+@keyframes nw-drift {
+  from {
+    transform: scale(1.06) translate(1.5%, 1%);
+  }
+
+  to {
+    transform: scale(1.16) translate(-1.5%, -1%);
+  }
+}
+
+.nw-shot .nw-caption {
+  animation: nw-peek 12s var(--ui-ease-out) infinite;
+  animation-delay: calc(5s + var(--i, 0) * 1.7s);
+}
+
+.nw-shot:hover .nw-caption,
+.nw-shot:focus-visible .nw-caption {
+  animation-play-state: paused;
+}
+
+@keyframes nw-peek {
+  0%,
+  72% {
+    transform: none;
+  }
+
+  78%,
+  92% {
+    transform: translateY(100%);
+  }
+
+  98%,
+  100% {
+    transform: none;
+  }
+}
+
+.nw-turn {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  transform-origin: center top;
+  animation: nw-flip 560ms var(--ui-ease-out) backwards;
+}
+
+@keyframes nw-flip {
+  from {
+    opacity: 0;
+    transform: perspective(600px) rotateX(-80deg);
+  }
+}
+
+.nw-faces .nw-face {
+  animation: nw-pop 420ms var(--ui-ease-out) backwards;
+  animation-delay: calc(var(--i, 0) * 50ms + 260ms);
+}
+
+.nw-faces .nw-face:nth-child(2) {
+  animation-delay: calc(var(--i, 0) * 50ms + 330ms);
+}
+
+.nw-faces .nw-face:nth-child(3) {
+  animation-delay: calc(var(--i, 0) * 50ms + 400ms);
+}
+
+@keyframes nw-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+
+.nw-t .nw-bar i,
+.nw-t .nw-seats {
+  transform-origin: left center;
+  animation: nw-grow 760ms var(--ui-ease-out) backwards;
+  animation-delay: calc(var(--i, 0) * 50ms + 240ms);
+}
+
+.nw-t .nw-bar i {
+  transition: width 900ms var(--ui-ease-out);
+}
+
+@keyframes nw-grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+.nw-dot::before {
+  transition:
+    background 200ms var(--ui-ease-out),
+    transform 200ms var(--ui-ease-out);
+}
+
+.nw-dot[aria-current]::before {
+  transform: scale(1.15);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nw-t,
+  .nw-t .nw-bg,
+  .nw-t .nw-caption,
+  .nw-t .nw-turn,
+  .nw-t .nw-face,
+  .nw-t .nw-bar i,
+  .nw-t .nw-seats {
+    animation: none;
+    transition: none;
+  }
+
+  .nw-t {
+    transform: scale(var(--nw-s, 1));
+  }
+}
+
 @media (min-width: 1024px) {
   .nw {
     --nw-pad: 48px;
