@@ -381,7 +381,11 @@
   "0dn71y4ra7c": "重新生成",
   "1zxfjhg5k9k": "生成整理稿",
   "0cvva6urrxd": "整理稿已生成",
-  "1i34vh82vrl": "下載整理稿"
+  "1i34vh82vrl": "下載整理稿",
+  "0gv4ins16an": "已取消移動",
+  "0veiu2qflp4": "正在移動 {name}。用方向鍵移動，按空格鍵放下，按 Esc 取消。",
+  "1kqh73wtuyf": "第 {n} 個，共 {total} 個",
+  "1ev7mc1btdd": "{name} 已移到第 {n} 個，共 {total} 個"
  },
  "beam": {
   "22xr3gkaiqu": "兩臺設備當面直連，無法直連時改用中轉",

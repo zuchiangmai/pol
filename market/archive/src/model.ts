@@ -175,11 +175,15 @@ export interface ArcChan {
    * (their channel ids), and of the city's events on its calendar that carry one of these tags. None when it collects nothing.
    */
   readonly auto?: ArcAuto;
+  /** Its items stand in the order its creator (a set's coordinators) set, the ones placed since first; else the newest first. */
+  readonly ordered?: true;
 }
 
 /** How many events, and how many event tags, one topic may collect from by itself. */
 export const AUTO_EVENTS = 200;
 export const AUTO_TAGS = 20;
+/** How many items one collection's own order may name; the rest stand after them, the newest first. */
+export const ORDER_MAX = 1000;
 /** As long as an event's tag may be (kinds/events.ts). */
 export const AUTO_TAG_LENGTH = 20;
 
@@ -394,7 +398,13 @@ export interface Chan extends ArcChan {
    * What the person may do here: add to it, add documents (PDF, PPTX) to it, set what it collects by itself (its
    * creator; a set's coordinators), and delete it (its creator).
    */
-  readonly may: { readonly add: boolean; readonly file: boolean; readonly auto?: boolean; readonly drop?: boolean };
+  readonly may: {
+    readonly add: boolean;
+    readonly file: boolean;
+    readonly auto?: boolean;
+    readonly order?: boolean;
+    readonly drop?: boolean;
+  };
 }
 
 /** The archive as the app last read it from the records on this device. A part that did not change keeps its reference. */
@@ -468,6 +478,8 @@ export interface ArchiveModel {
   connect(chanId: string, targetId: string, on: boolean): Promise<void>;
   /** Sets what a topic collects by itself: the events (by channel id) and the event tags; none of either turns it off. */
   autoCollect(chanId: string, events: readonly string[], tags: readonly string[]): Promise<void>;
+  /** Moves item `id` (or a set's topic) of collection `chanId` to stand before `before`, or last when null; its creator (a set's coordinators) only. */
+  reorder(chanId: string, id: string, before: string | null): Promise<void>;
   /** Changes one field: of a channel ("c": title, about, status) or of a block ("b": title, about, sharer). */
   edit(kind: "b" | "c", id: string, key: string, value: unknown): Promise<void>;
   setStatus(id: string, status: "open" | "closed"): Promise<void>;

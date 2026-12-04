@@ -13,6 +13,7 @@ import type { WallCell, WallCount, WallView } from "./lib/wall.ts";
 import { ReportWallFace } from "./live-report.tsx";
 import { ago, Pic } from "./parts.tsx";
 import { docLabel } from "./sections.tsx";
+import { type SortSay, useSort } from "./sort.ts";
 
 type UseFile = ArchiveProps["useFile"];
 type Pick = ((id: string, range: boolean) => void) | undefined;
@@ -192,6 +193,7 @@ function Cell({
   sel,
   names,
   useFile,
+  lifted,
   t,
 }: {
   readonly w: Archive;
@@ -206,6 +208,7 @@ function Cell({
   readonly sel: ReadonlySet<string> | null;
   readonly names: Names;
   readonly useFile: UseFile;
+  readonly lifted: boolean;
   readonly t: T;
 }): ReactNode {
   const { b } = cell;
@@ -224,7 +227,7 @@ function Cell({
     self.current = el;
   };
   const marks = b.private || b.state === "hide" || b.waiting;
-  const cls = `ar-wc k-${cell.kind}${cell.wide ? " wide" : ""}${picking ? " picking" : ""}${picking || begin ? " can" : ""}${on ? " on" : ""}${b.state === "hide" || b.waiting ? " hid" : ""}${marks ? " marked" : ""}`;
+  const cls = `ar-wc${lifted ? " lifted" : ""} k-${cell.kind}${cell.wide ? " wide" : ""}${picking ? " picking" : ""}${picking || begin ? " can" : ""}${on ? " on" : ""}${b.state === "hide" || b.waiting ? " hid" : ""}${marks ? " marked" : ""}`;
   const by = [sharerName(b.sharer, names), ago(b.at)].filter(Boolean).join(" · ");
   const tags = b.in.flatMap((x) => {
     const e = x.chan === c?.id ? undefined : w.chans.get(x.chan);
@@ -309,9 +312,20 @@ function Cell({
   );
 }
 
+const said = (say: SortSay | null, name: (id: string) => string, t: T): string => {
+  if (!say) return "";
+  if (say.kind === "cancel") return t("Move cancelled");
+  if (say.kind === "lift")
+    return t("Moving {name}. Use the arrow keys to move it, Space to put it down, Escape to cancel.", { name: name(say.id) });
+  const at = { n: fmt.number(say.n), total: fmt.number(say.total) };
+  return say.kind === "move"
+    ? t("Position {n} of {total}", at)
+    : t("{name} is now at position {n} of {total}", { name: name(say.id), ...at });
+};
+
 /**
  * The wall of cells. While selecting, `pick` toggles a cell; otherwise each cell opens, and when `begin` is given its
- * round check starts the selection with that cell.
+ * round check starts the selection with that cell. With `sort`, a cell can be lifted and put in a new place (sort.ts).
  */
 export function Wall({
   w,
@@ -324,6 +338,7 @@ export function Wall({
   sel,
   names,
   useFile,
+  sort,
   t,
 }: {
   readonly w: Archive;
@@ -336,15 +351,27 @@ export function Wall({
   readonly sel: ReadonlySet<string> | null;
   readonly names: Names;
   readonly useFile: UseFile;
+  readonly sort?: ((id: string, before: string | null) => Promise<void>) | undefined;
   readonly t: T;
 }): ReactNode {
   const chanCodes = useMemo(() => chanCodesOf(w), [w]);
   const blockCodes = useMemo(() => blockCodesOf(w), [w]);
+  const byId = useMemo(() => new Map(cells.map((x) => [x.b.id, x])), [cells]);
+  const ids = useMemo(() => cells.map((x) => x.b.id), [cells]);
+  const s = useSort(ids, sort);
   if (!cells.length) return null;
+  const drawn = s.ids.flatMap((id) => {
+    const x = byId.get(id);
+    return x ? [x] : [];
+  });
+  const name = (id: string): string => {
+    const x = byId.get(id);
+    return x ? nameOf(x.b, c, t) : "";
+  };
   return (
     <div className="ar-wall-wrap">
-      <div className="ar-wall">
-        {cells.map((cell) => (
+      <div className={`ar-wall${sort ? " sortable" : ""}${s.lifted ? " sorting" : ""}`} {...s.bind}>
+        {drawn.map((cell) => (
           <Cell
             key={cell.b.id}
             w={w}
@@ -359,10 +386,16 @@ export function Wall({
             sel={sel}
             names={names}
             useFile={useFile}
+            lifted={s.lifted === cell.b.id}
             t={t}
           />
         ))}
       </div>
+      {sort ? (
+        <p className="ar-sort-say" aria-live="assertive">
+          {said(s.say, name, t)}
+        </p>
+      ) : null}
     </div>
   );
 }

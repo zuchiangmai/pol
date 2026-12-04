@@ -30,14 +30,13 @@ export function roleOf(b: Block, c: Chan): WallRole {
   return kindOf(b) === "minutes" ? "minutes" : "plain";
 }
 
-/** The cells of a channel's wall, in the order they stand. */
+/** The cells of a channel's wall, in the order they stand: as its creator set it, else the recordings and minutes first. */
 export function wallOf(w: Shelf, c: Chan): WallCell[] {
-  return itemsOf(w, c)
-    .map((b): WallCell => {
-      const role = roleOf(b, c);
-      return { b, role, kind: kindOf(b), wide: role !== "plain" };
-    })
-    .sort((x, y) => wallRank(x.role) - wallRank(y.role));
+  const cells = itemsOf(w, c).map((b): WallCell => {
+    const role = roleOf(b, c);
+    return { b, role, kind: kindOf(b), wide: role !== "plain" };
+  });
+  return c.ordered ? cells : cells.sort((x, y) => wallRank(x.role) - wallRank(y.role));
 }
 
 /** How many cells of each kind, only the kinds there are, in the order 查看 lists them. */

@@ -51,6 +51,7 @@ function modelOf(archive: Archive = archiveOf({})) {
     setStatus: async () => {},
     dropChannel: async () => {},
     autoCollect: async () => {},
+    reorder: async () => {},
     comment: async () => {},
     mark: no,
     fillCard: async () => {},

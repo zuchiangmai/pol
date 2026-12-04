@@ -16,7 +16,7 @@ export function archiveOf({ me = data.ME, empty = false }: Shape): Archive {
   });
   const mayOf = (c: (typeof data.CHANS)[number]): Chan["may"] => {
     const { auto, drop, ...may } = data.MAY_CHAN[c.id] ?? { add: false, file: false };
-    return c.by === me ? { ...may, ...(auto ? { auto } : {}), ...(drop ? { drop } : {}) } : may;
+    return c.by === me ? { ...may, ...(auto ? { auto, order: true } : {}), ...(drop ? { drop } : {}) } : may;
   };
   const chans = data.CHANS.map((c): Chan => ({ ...(empty ? { ...c, list: [] } : c), may: mayOf(c) }));
   const dests = chans

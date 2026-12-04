@@ -61,6 +61,8 @@ import {
   Edits,
   type FlipRecord,
   Flips,
+  type OrderRecord,
+  Orders,
   Sharers,
   Translations,
   type TrRecord,
@@ -81,6 +83,7 @@ export interface ArchiveSlice {
   readonly arts: readonly Item<ArtRecord>[];
   readonly connects: readonly Item<{ readonly chan: string; readonly to: string; readonly off?: boolean | undefined }>[];
   readonly autos: readonly Item<AutoRecord>[];
+  readonly orders: readonly Item<OrderRecord>[];
   readonly edits: readonly Item<Edit>[];
   readonly sharers: readonly Item<{
     readonly sharer: { readonly by?: string | undefined; readonly who?: string | undefined; readonly url?: string | undefined };
@@ -102,6 +105,7 @@ type ArchiveEntry =
   | { readonly tag: "file"; readonly item: Item<FileMaterial> }
   | { readonly tag: "connect"; readonly item: ArchiveSlice["connects"][number] }
   | { readonly tag: "auto"; readonly item: Item<AutoRecord> }
+  | { readonly tag: "order"; readonly item: Item<OrderRecord> }
   | { readonly tag: "edit"; readonly item: Item<Edit> }
   | { readonly tag: "sharer"; readonly item: ArchiveSlice["sharers"][number] }
   | { readonly tag: "mark"; readonly item: Item<{ readonly to: ArcMarkTo }> }
@@ -178,6 +182,10 @@ function decodeArchiveRecord(record: HeldRecord, city: string): ArchiveEntry | u
     case AutoCollects.type: {
       const item = AutoCollects.parse(record);
       return item ? { tag: "auto", item } : undefined;
+    }
+    case Orders.type: {
+      const item = Orders.parse(record);
+      return item ? { tag: "order", item } : undefined;
     }
     case Edits.type: {
       const item = Edits.parse(record);
@@ -315,6 +323,7 @@ export function archiveUnit(city: string): Unit<Paths<ArchiveEntry>, ArchiveSlic
       const arts: Item<ArtRecord>[] = [];
       const connects: ArchiveSlice["connects"][number][] = [];
       const autos: Item<AutoRecord>[] = [];
+      const orders: Item<OrderRecord>[] = [];
       const edits: Item<Edit>[] = [];
       const sharers: ArchiveSlice["sharers"][number][] = [];
       const marks: Item<{ readonly to: ArcMarkTo }>[] = [];
@@ -366,6 +375,9 @@ export function archiveUnit(city: string): Unit<Paths<ArchiveEntry>, ArchiveSlic
             break;
           case "auto":
             autos.push(value.item);
+            break;
+          case "order":
+            orders.push(value.item);
             break;
           case "edit":
             edits.push(value.item);
@@ -458,6 +470,7 @@ export function archiveUnit(city: string): Unit<Paths<ArchiveEntry>, ArchiveSlic
         arts,
         connects,
         autos,
+        orders,
         edits,
         sharers,
         marks,
