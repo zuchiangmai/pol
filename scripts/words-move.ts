@@ -217,18 +217,6 @@ function testFiles(root: string): string[] {
   return out;
 }
 
-function chineseSaid(root: string, book: Book): Set<string> {
-  const said = new Set<string>();
-  for (const src of sources(root, book, () => true, [])) {
-    walkAst(src.ast, (node) => {
-      if (node.type !== "Literal" && node.type !== "TemplateLiteral") return;
-      const v = staticStringValue(node);
-      if (v !== undefined && CJK.test(v)) said.add(v);
-    });
-  }
-  return said;
-}
-
 function contextsSaid(root: string): Set<string> {
   const out = new Set<string>();
   for (const file of codeFiles(root)) {
@@ -275,7 +263,7 @@ export function moveContexts(root: string, book: Book, data: MoveData, hash: Has
     if (edits.length > 0) texts.set(src.rel, edited(src.text, edits));
   }
   for (const [zhCtx, enCtx] of Object.entries(data.ctx)) ctxIds.set(zhCtx, enCtx);
-  for (const s of chineseSaid(root, book)) {
+  for (const s of liveOf(root).said) {
     for (const [zhCtx, enCtx] of ctxIds) {
       const oldId = hash(s, zhCtx);
       for (const d of ledger.domainsOf(oldId)) ledger.carry(d, oldId, hash(s, enCtx), s, enCtx, `${JSON.stringify(s)} (${enCtx})`);

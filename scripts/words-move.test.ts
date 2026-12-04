@@ -77,6 +77,16 @@ test("a test's contexts and notes move with the code's", () => {
   expect(out.texts.get(spec)).toBe(`t("保存", { $ctx: "button", $note: "number first" });`);
 });
 
+test("a sentence already in English moves to its new context too", () => {
+  const old = h("AI", "应用的分类");
+  const r = repo(
+    { [INDEX]: REG, [PAGE]: `export const A = (t) => t("AI", { $ctx: "应用的分类" });` },
+    { packs: { en: { board: { [old]: "AI" } } } },
+  );
+  const out = moveContexts(r, readBook(r), data({ ctx: { 应用的分类: "App category" } }));
+  expect(out.book.packs.en?.board?.[h("AI", "App category")]).toBe("AI");
+});
+
 test("a context with no English yet stops the move and says which one", () => {
   const r = repo({ [INDEX]: REG, [PAGE]: `export const A = (t) => t("保存", { $ctx: "按钮" });` }, { packs: { en: {} } });
   const out = moveContexts(r, readBook(r), data());
