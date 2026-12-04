@@ -1,11 +1,9 @@
 import type { Words } from "@pol/contract/refusal";
-import { domain, format, SOURCE } from "../locale/i18n.ts";
+import { domain, format, sourceLang } from "../locale/i18n.ts";
 import { said as serverSaid } from "./server.ts";
 
 const tS = domain("pol-said");
 const tOs = domain("os");
-
-const HAN = /[㐀-鿿豈-﫿]/;
 
 /**
  * pol's own sentences an error may carry: what the kernel says when the city's host does not take something
@@ -44,11 +42,10 @@ const wordsOf = (err: object): Words | undefined => {
 export function sentence(app: string, s: string, values?: Words["values"]): string {
   let plain: string;
   try {
-    plain = format(s, values, SOURCE);
+    plain = format(s, values, sourceLang(s));
   } catch {
     plain = s;
   }
-  if (!HAN.test(s)) return plain;
   for (const t of [domain(app), tOs]) {
     const said = t(s, values);
     if (said !== plain) return said;
