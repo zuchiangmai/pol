@@ -333,7 +333,7 @@ export function moveSentences(root: string, book: Book, data: MoveData, only: re
     });
     const edits: Edit[] = [];
     for (const o of found) {
-      const reach = o.said ? [o.said.domain, ...(o.said.allowOs ? ["os"] : [])] : [src.loc, "os"];
+      const reach = [...new Set(o.said ? [o.said.domain, ...(o.said.allowOs ? ["os"] : [])] : [src.loc, "os"])];
       const homeOf = (id: string): string | undefined => reach.find((d) => en[d]?.[id] !== undefined);
       const ctxs = o.said ? [o.said.ctx] : [...contexts].filter((c) => homeOf(hash(o.zh, c)) !== undefined);
       const first = ctxs[0];
