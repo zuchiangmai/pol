@@ -4,7 +4,7 @@
 # with the shipping entry points and use preview-rollback.ts for readback.
 set -euo pipefail
 
-NODE_VERSION=v22.23.4
+NODE_VERSION=v24.23.0
 # The iroh relay: the version the device's iroh is built with, and the SHA-256
 # of the release's archives on GitHub (n0-computer/iroh, v1.3.0), as
 # deploy/zuchiangmai.com/deploy.sh pins them.

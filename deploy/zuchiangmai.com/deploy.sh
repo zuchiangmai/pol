@@ -115,7 +115,7 @@ if [ "$layer_only" = 1 ] && [ "$first$fresh$create" != 000 ]; then
 fi
 
 # The Node of the preview (deploy/polis.exe.xyz/deploy.sh), from nodejs.org, checked against its SHA-256 list.
-NODE_VERSION=v22.23.4
+NODE_VERSION=v24.23.0
 # The iroh relay of same-network transfer: the version the device's iroh is
 # built with, as V0.2's scripts/node/install.sh pins it. The SHA-256 of the
 # release's archives on GitHub (n0-computer/iroh, v1.3.0), per machine type;
