@@ -165,7 +165,7 @@ export function apply(ctx: Context): void {
     const service: ThemeService = inner.theme;
     const read = (): void => {
       const next: Themes = {
-        list: service.themes().map((one) => ({ id: one.id, title: one.title(), about: one.about() })),
+        list: service.themes().map((one) => ({ id: one.id, title: one.title(), ...(one.sketch ? { sketch: one.sketch } : {}) })),
         chosen: service.chosen(),
       };
       if (!same(next, themes.getSnapshot())) themes.set(next);

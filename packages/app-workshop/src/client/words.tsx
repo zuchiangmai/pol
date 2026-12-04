@@ -109,7 +109,7 @@ function partTitle(say: Say, id: string): string | undefined {
     case "layout":
       return tW("Layout", PLUGIN);
     case "ui-theme":
-      return tW("Appearance", PLUGIN);
+      return tW("Theme", PLUGIN);
     case "registration":
       return tW("Identity Registration", PLUGIN);
     case "locale":
