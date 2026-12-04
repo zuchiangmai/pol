@@ -33,12 +33,10 @@ export function EditRecord({ deps, row, close, changed }: { deps: Deps; row: Lat
   const [when, setWhen] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | undefined>(undefined);
-  const [tried, setTried] = useState(false);
 
   useEffect(() => {
     setMetric(null);
     setErr(undefined);
-    setTried(false);
     if (!row) return;
     let live = true;
     deps.db.rpc.metricsByCode({ codes: [row.code] }).then(
@@ -59,14 +57,12 @@ export function EditRecord({ deps, row, close, changed }: { deps: Deps; row: Lat
 
   const chk = checkManual({ metric, value, unit, when, now: deps.now() });
   const key = row ? { code: row.code, start_ms: row.start_ms } : null;
-  const wrong = !chk.ok && (tried || chk.why !== "value" || value.trim()) ? chk.why : null;
   const done = (text: string) => {
     deps.shell.toast(text);
     changed();
     close();
   };
   const save = async () => {
-    setTried(true);
     if (!chk.ok || !key || busy) return;
     setBusy(true);
     setErr(undefined);
@@ -74,11 +70,7 @@ export function EditRecord({ deps, row, close, changed }: { deps: Deps; row: Lat
       await deps.db.rpc.editManual({ key, entry: chk.entry });
       done(t("Saved"));
     } catch (e) {
-      setErr(
-        codeOf(e) === "rejected"
-          ? t("Couldn’t save this value. Check it and enter it again.")
-          : t("Couldn’t save. Try again, and reload the page if it keeps failing."),
-      );
+      setErr(codeOf(e) === "rejected" ? t("Couldn’t save this value. Check it and enter it again.") : t("Couldn’t save."));
     }
     setBusy(false);
   };
@@ -90,7 +82,7 @@ export function EditRecord({ deps, row, close, changed }: { deps: Deps; row: Lat
       await deps.db.rpc.removeManual({ key });
       done(t("Deleted"));
     } catch {
-      setErr(t("Couldn’t delete. Try again, and reload the page if it keeps failing."));
+      setErr(t("Couldn’t delete."));
     }
     setBusy(false);
   };
@@ -108,7 +100,7 @@ export function EditRecord({ deps, row, close, changed }: { deps: Deps; row: Lat
       actions={
         metric ? (
           <>
-            <Button variant="primary" disabled={busy} onClick={() => void save()}>
+            <Button variant="primary" disabled={!chk.ok || busy} onClick={() => void save()}>
               {t("Save")}
             </Button>
             <Confirm
@@ -130,14 +122,7 @@ export function EditRecord({ deps, row, close, changed }: { deps: Deps; row: Lat
     >
       {metric ? (
         <div className="h-form-in">
-          <Input
-            label={t("Value")}
-            value={value}
-            onChange={(e) => setValue(e.target.value)}
-            inputMode="decimal"
-            autoComplete="off"
-            error={wrong === "value" ? (value.trim() ? t("Enter a number.") : why("value")) : undefined}
-          />
+          <Input label={t("Value")} value={value} onChange={(e) => setValue(e.target.value)} inputMode="decimal" autoComplete="off" />
           {needsUnit(metric) ? (
             <UnitChoice units={unitsOf(metric)} value={unit} onChange={setUnit} label={t("Unit (required)")} />
           ) : (
@@ -146,10 +131,8 @@ export function EditRecord({ deps, row, close, changed }: { deps: Deps; row: Lat
             </p>
           )}
           <Input label={t("Time")} type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
-          {wrong && wrong !== "value" ? (
-            <p className="h-warn" role="alert">
-              {why(wrong)}
-            </p>
+          {!chk.ok && (chk.why !== "value" || value.trim()) ? (
+            <p className="h-warn">{chk.why === "value" ? t("Enter a number.") : why(chk.why)}</p>
           ) : null}
         </div>
       ) : null}

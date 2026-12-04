@@ -64,14 +64,6 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   const [tip, setTip] = useState(true);
   const [appleSheet, setAppleSheet] = useState(false);
   const [editing, setEditing] = useState<LatestRow | null>(null);
-  const [wipeAsk, setWipeAsk] = useState(0);
-  useEffect(() => {
-    if (ready) setWipeAsk(0);
-  }, [ready]);
-  const clearDamaged = useCallback(() => {
-    setWipeAsk((n) => n + 1);
-    shell.go("health/more");
-  }, [shell]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: sub is the page; moving to another one closes what was open
   useEffect(() => setEditing(null), [sub]);
   const poller = useRef<Poller | null>(null);
@@ -255,9 +247,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
           changed={refresh}
           stamp={version}
           dbReady={false}
-          wipeAsk={wipeAsk}
-          onWipeAsked={() => setWipeAsk(0)}
-          notice={<DbNotice view={view} onRetry={retryNow} trying={trying} detail={dbDetail} onClear={clearDamaged} />}
+          notice={<DbNotice view={view} onRetry={retryNow} trying={trying} detail={dbDetail} />}
         />
       );
     else
@@ -267,8 +257,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
           onRetry={retryNow}
           trying={trying}
           detail={dbDetail}
-          onClear={clearDamaged}
-          {...(at ? { title: at === "chat" ? t("Health Assistant") : t("More") } : { back: onWhoopPage ? leaveWhoop : up })}
+          {...(at ? { title: at === "chat" ? t("AI health assistant") : t("More") } : { back: onWhoopPage ? leaveWhoop : up })}
         />
       );
   } else if ((device || secaDevice) && !ready)
@@ -334,7 +323,6 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
           onDismissFirst={() => setTip(false)}
           onDismissFresh={() => setFresh(0)}
           onRetry={retryNow}
-          onClear={clearDamaged}
           trying={trying}
           readFailed={readFailed}
           dbDetail={dbDetail}

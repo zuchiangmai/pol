@@ -661,7 +661,7 @@ function SessionList({ deps, db, go }: { deps: Deps; db: boolean; go: (sid: stri
                 <span>{s.title || t("(Untitled)")}</span>
                 <small>{t("{n} messages", { n: s.count })}</small>
               </button>
-              <Button variant="ghost" onClick={() => setDrop(s)} aria-label={t("Delete “{title}”", { title: s.title || t("(Untitled)") })}>
+              <Button variant="ghost" onClick={() => setDrop(s)}>
                 {t("Delete")}
               </Button>
             </li>
@@ -703,7 +703,7 @@ function SessionList({ deps, db, go }: { deps: Deps; db: boolean; go: (sid: stri
               load();
             })
             .catch(() => {
-              deps.shell.toast(t("Couldn’t delete. Try again, and reload the page if it keeps failing."), true);
+              deps.shell.toast(t("Couldn’t delete."), true);
               load();
             });
         }}
@@ -784,7 +784,6 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
   const follow = useRef(true);
   const end = useRef<HTMLDivElement>(null);
   const shown = msgs.filter((m) => !quiet(m));
-  const said = live ? t("Answering…") : arrived ? t("The answer is ready.") : "";
   const empty = !opening && !shown.length && !live;
   const composing = !!ready && !(opening && !shown.length && !live);
   const hinting = empty && !touched && !draft;
@@ -794,11 +793,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     (smooth = false) => {
       const el = scroller();
       if (!el) return;
-      if (smooth)
-        el.scrollTo?.({
-          top: el.scrollHeight,
-          behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
-        });
+      if (smooth) el.scrollTo?.({ top: el.scrollHeight, behavior: "smooth" });
       else el.scrollTop = el.scrollHeight;
     },
     [scroller],
@@ -913,7 +908,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     try {
       await deps.db.rpc.chatAdd({ session_uid: session, uid: user.uid, role: "user", blocks: JSON.stringify(user.blocks) });
     } catch {
-      deps.shell.toast(t("Couldn’t save. Try again, and reload the page if it keeps failing."), true);
+      deps.shell.toast(t("Couldn’t save."), true);
       return null;
     }
     const before = msgs;
@@ -1188,7 +1183,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
         },
       ]);
     } catch {
-      deps.shell.toast(t("Couldn’t save. Try again, and reload the page if it keeps failing."), true);
+      deps.shell.toast(t("Couldn’t save."), true);
     }
   };
   const leadOf = (blocks: readonly Block[]): ReactNode => {
@@ -1309,7 +1304,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
   return (
     <section
       className="h-page h-chat"
-      aria-label={t("Health Assistant")}
+      aria-label={t("AI health assistant")}
       ref={page}
       onWheel={(e) => away(e.deltaY < 0)}
       onTouchMove={() => away(true)}
@@ -1319,7 +1314,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
       onDragLeave={left}
       onDrop={dropped}
     >
-      <TopBar title={t("Health Assistant")} right={right} />
+      <TopBar title={t("AI health assistant")} right={right} />
       {dragging ? (
         <div className="h-drop" aria-hidden="true">
           <FileUp />
@@ -1329,8 +1324,8 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
       ) : null}
       {ready === false ? (
         <section className="h-card">
-          <h2>{t("Turn on the health assistant first")}</h2>
-          <p className="h-help">{t("The health assistant runs on encrypted, verified hardware. Turn it on to start.")}</p>
+          <h2>{t("Set up private AI first")}</h2>
+          <p className="h-help">{t("The AI health assistant needs a Phala API key in Settings first.")}</p>
           <div className="h-actions">
             <Button variant="primary" onClick={() => deps.shell.go("health/ai")}>
               {t("Go to settings")}
@@ -1346,9 +1341,6 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
         </div>
       ) : null}
       {ready && empty ? <Empty fill={fill} pick={pick} trust={trust} /> : null}
-      <p className="visually-hidden" role="status">
-        {said}
-      </p>
       <div className="h-chat-msgs" ref={list}>
         {shown.map((m) =>
           m.role === "user" ? (
@@ -1421,16 +1413,6 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
             </p>
           ) : null}
           <div className="h-compose-box">
-            <input ref={fileIn} type="file" accept="image/*,application/pdf" hidden onChange={picked} />
-            <button
-              type="button"
-              className="h-tool"
-              aria-label={t("Upload a report or image, or take a photo")}
-              disabled={!!run?.live}
-              onClick={pick}
-            >
-              <Paperclip aria-hidden="true" />
-            </button>
             <div className="h-grow" data-text={`${draft} `}>
               <textarea
                 ref={box}
@@ -1455,6 +1437,16 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
               />
             </div>
             <div className="h-compose-bar">
+              <input ref={fileIn} type="file" accept="image/*,application/pdf" hidden onChange={picked} />
+              <button
+                type="button"
+                className="h-tool"
+                aria-label={t("Upload a report or image, or take a photo")}
+                disabled={!!run?.live}
+                onClick={pick}
+              >
+                <Paperclip aria-hidden="true" />
+              </button>
               {live ? (
                 <button type="button" className="h-send" data-stop="" aria-label={t("Stop")} onClick={() => deps.chat.stop()}>
                   <Square aria-hidden="true" />

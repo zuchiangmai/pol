@@ -80,10 +80,7 @@ function Duration({ ms }: { ms: number }) {
       p.type === "unit" ? (
         // biome-ignore lint/suspicious/noArrayIndexKey: 同一个数的各段，顺序固定
         <small key={i}>{p.value}</small>
-      ) : p.type === "literal" ? (
-        // biome-ignore lint/suspicious/noArrayIndexKey: 同上
-        <small key={i}>{p.value}</small>
-      ) : (
+      ) : p.type === "literal" ? null : (
         // biome-ignore lint/suspicious/noArrayIndexKey: 同上
         <span key={i}>{p.value}</span>
       ),
@@ -109,7 +106,7 @@ function Value({ s, lab = false }: { s: Shown; lab?: boolean }) {
     case "duration":
       return <Duration ms={s.ms} />;
     case "text":
-      return <span className="h-val-tx">{resultText(s.text)}</span>;
+      return <>{resultText(s.text)}</>;
     default:
       return <>–</>;
   }
@@ -194,7 +191,6 @@ interface HomeProps {
   onDismissFirst(): void;
   onDismissFresh(): void;
   onRetry(): void;
-  onClear?: (() => void) | undefined;
   trying?: boolean | undefined;
   readFailed?: boolean;
   dbDetail?: string | undefined;
@@ -316,7 +312,7 @@ export function Home(p: HomeProps) {
           tone="info"
           action={
             <Button variant="ghost" onClick={p.onDismissFirst}>
-              {t("Got it")}
+              {t("OK")}
             </Button>
           }
         >
@@ -364,9 +360,7 @@ export function Home(p: HomeProps) {
           action={<Button onClick={p.onReload}>{t("Try Again")}</Button>}
         />
       ) : null}
-      {view !== "ready" && view !== "opening" ? (
-        <DbNotice view={view} onRetry={p.onRetry} trying={p.trying} detail={p.dbDetail} onClear={p.onClear} />
-      ) : null}
+      {view !== "ready" && view !== "opening" ? <DbNotice view={view} onRetry={p.onRetry} trying={p.trying} detail={p.dbDetail} /> : null}
 
       {start ? <Start go={p.go} apple={p.apple} {...(p.upload ? { upload: p.upload } : {})} /> : null}
 
@@ -607,7 +601,6 @@ export function DbPage({
   detail,
   back,
   title,
-  onClear,
 }: {
   view: DbShut;
   onRetry: () => void;
@@ -615,12 +608,11 @@ export function DbPage({
   detail?: string | undefined;
   back?: () => void;
   title?: string;
-  onClear?: (() => void) | undefined;
 }) {
   return (
     <div className="h-page">
       {back ? <TopBar title={title ?? t("PhysiMind")} back="page" onBack={back} /> : <TopBar title={title ?? t("PhysiMind")} />}
-      <DbNotice view={view} onRetry={onRetry} trying={trying} detail={detail} onClear={onClear} />
+      <DbNotice view={view} onRetry={onRetry} trying={trying} detail={detail} />
     </div>
   );
 }
@@ -631,13 +623,11 @@ export function DbNotice({
   onRetry,
   trying,
   detail,
-  onClear,
 }: {
   view: DbShut;
   onRetry: () => void;
   trying?: boolean | undefined;
   detail?: string | undefined;
-  onClear?: (() => void) | undefined;
 }) {
   return (
     <>
@@ -645,10 +635,8 @@ export function DbNotice({
       {view === "away" ? <Away /> : null}
       {view === "nostore" ? (
         <Notice
-          title={t("This window can’t keep health data.")}
-          body={t(
-            "Private windows and some browsers can’t keep data on this device. Open PhysiMind in a regular window of a current browser.",
-          )}
+          title={t("This browser can’t store data on this device.")}
+          body={t("Private browsing and some browsers aren’t supported, so Health is turned off.")}
         />
       ) : null}
       {view === "broken" ? (
@@ -663,10 +651,9 @@ export function DbNotice({
         <Notice
           title={t("The database on this device may be damaged")}
           body={t(
-            "It was not opened, so that it is not written to further, and nothing in it has been changed. Import your latest backup in another browser or on another device, or clear the data here and then import a backup.",
+            "It was not opened, so that it is not written to further, and nothing in it has been changed. You can import your latest backup in another browser or on another device.",
           )}
           detail={detail}
-          action={onClear ? <Button onClick={onClear}>{t("Clear Data and Import a Backup")}</Button> : undefined}
         />
       ) : null}
     </>
