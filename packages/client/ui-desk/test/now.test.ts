@@ -1,6 +1,6 @@
 import type { Happening } from "@pol/app-kit/kinds";
 import { expect, test } from "vitest";
-import { blocksOf, type NowBlock, type NowFeed, noticeOf, nowOf, progressOf, seatsOf } from "../src/client/now-rules.ts";
+import { blocksOf, type NowBlock, type NowFeed, noticesOf, nowOf, progressOf, seatsOf } from "../src/client/now-rules.ts";
 
 const H = 3_600_000;
 const NOW = Date.UTC(2026, 11, 4, 12, 0);
@@ -33,7 +33,7 @@ const feed = (happenings: readonly Happening[], blocks: NowFeed["blocks"] = []):
   at: NOW,
   happenings,
   blocks,
-  notice: undefined,
+  notices: [],
 });
 const block = (id: string, at: number): NowBlock => ({ id, title: id, by: "", at, kind: "text", picture: undefined });
 
@@ -175,16 +175,17 @@ test("the waiting take no seat: the open seats are what the approved leave, and 
   expect(seatsOf(18, 1, 16)).toEqual({ going: 18, waiting: 0, free: 0, over: 1 });
 });
 
-test("the notice 此刻 shows is the board's newest one with words, and nothing comes from what is not a board", () => {
+test("the notices 此刻 turns through are the board's newest three with words, and none come from what is not a board", () => {
+  const note = (id: string, at: number, text: string) => ({ id, by: "did:zu:c", at, body: { text }, pending: false });
   const board = {
-    notices: [
-      { id: "blank", by: "did:zu:c", at: 9, body: { text: "  " }, pending: false },
-      { id: "n2", by: "did:zu:c", at: 8, body: { text: "厨房本周值日表" }, pending: false },
-      { id: "n1", by: "did:zu:c", at: 7, body: { text: "旧的" }, pending: false },
-    ],
+    notices: [note("blank", 9, "  "), note("n4", 8, "厨房本周值日表"), note("n3", 7, "三"), note("n2", 6, "二"), note("n1", 5, "一")],
   };
-  expect(noticeOf(board)).toEqual({ id: "n2", text: "厨房本周值日表", at: 8 });
-  expect(noticeOf({ notices: [] })).toBeUndefined();
-  expect(noticeOf(undefined)).toBeUndefined();
-  expect(noticeOf({ notices: "x" })).toBeUndefined();
+  expect(noticesOf(board)).toEqual([
+    { id: "n4", text: "厨房本周值日表", at: 8 },
+    { id: "n3", text: "三", at: 7 },
+    { id: "n2", text: "二", at: 6 },
+  ]);
+  expect(noticesOf({ notices: [] })).toEqual([]);
+  expect(noticesOf(undefined)).toEqual([]);
+  expect(noticesOf({ notices: "x" })).toEqual([]);
 });

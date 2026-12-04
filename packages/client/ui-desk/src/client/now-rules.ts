@@ -13,20 +13,20 @@ export interface NowBlock {
   readonly picture: NowPicture | undefined;
 }
 
-/** The newest notice on the city's bulletin board: its words and when it was put up. */
+/** A notice on the city's bulletin board: its words and when it was put up. */
 export interface NowNotice {
   readonly id: string;
   readonly text: string;
   readonly at: number;
 }
 
-/** What 此刻 reads: the city's calendar, the archive's newest items, the board's newest notice, and the minute it is now. */
+/** What 此刻 reads: the city's calendar, the archive's newest items, the board's newest notices, and the minute it is now. */
 export interface NowFeed {
   readonly ready: boolean;
   readonly at: number;
   readonly happenings: readonly Happening[];
   readonly blocks: readonly NowBlock[];
-  readonly notice: NowNotice | undefined;
+  readonly notices: readonly NowNotice[];
 }
 
 /** What the person is to an event: a host of it, going, waiting for a host's answer, or nobody in particular. */
@@ -203,21 +203,29 @@ export function blocksOf(archive: unknown): NowBlock[] {
   return out.sort((a, b) => b.at - a.at).slice(0, 24);
 }
 
+const NOTICES = 3;
+
 /**
- * The newest notice of the bulletin board, from what `model.bulletin` shows (its `board` source's snapshot, newest
- * first). A board with no notices, or anything not shaped like one, gives none.
+ * The bulletin board's newest notices with words, at most three, from what `model.bulletin` shows (its `board`
+ * source's snapshot, newest first). A board with no notices, or anything not shaped like one, gives none.
  */
-export function noticeOf(board: unknown): NowNotice | undefined {
-  if (board === null || typeof board !== "object") return undefined;
+export function noticesOf(board: unknown): NowNotice[] {
+  if (board === null || typeof board !== "object") return [];
   const notices = field(board, "notices");
-  if (!Array.isArray(notices)) return undefined;
+  if (!Array.isArray(notices)) return [];
+  const out: NowNotice[] = [];
   for (const notice of notices) {
+    if (out.length === NOTICES) break;
     if (notice === null || typeof notice !== "object") continue;
     const id = field(notice, "id");
     const at = field(notice, "at");
     const body = field(notice, "body");
     const words = body !== null && typeof body === "object" ? text(body, "text").trim() : "";
-    if (typeof id === "string" && typeof at === "number" && words !== "") return { id, text: words, at };
+    if (typeof id === "string" && typeof at === "number" && words !== "") out.push({ id, text: words, at });
   }
-  return undefined;
+  return out;
 }
+
+/** Whether two lists of notices say the same: the same notices, in the same order, with the same words. */
+export const sameNotices = (a: readonly NowNotice[], b: readonly NowNotice[]): boolean =>
+  a.length === b.length && a.every((n, i) => n.id === b[i]?.id && n.text === b[i]?.text);

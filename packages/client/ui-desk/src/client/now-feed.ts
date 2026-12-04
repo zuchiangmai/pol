@@ -2,17 +2,18 @@ import { type DomainCalendarSnap, domainCalendarOf } from "@pol/app-kit/kinds";
 import { type Cell, isSource } from "@pol/app-kit/source";
 import type { AppsService } from "@pol/apps";
 import type { Context } from "cordis";
-import { blocksOf, type NowBlock, type NowFeed, type NowNotice, noticeOf } from "./now-rules.ts";
+import { blocksOf, type NowBlock, type NowFeed, type NowNotice, noticesOf, sameNotices } from "./now-rules.ts";
 
 const MINUTE = 60_000;
 const NO_CALENDAR: DomainCalendarSnap = { ready: false, happenings: [] };
 const NO_BLOCKS: readonly NowBlock[] = [];
+const NO_NOTICES: readonly NowNotice[] = [];
 
-const EMPTY: NowFeed = { ready: false, at: 0, happenings: [], blocks: NO_BLOCKS, notice: undefined };
+const EMPTY: NowFeed = { ready: false, at: 0, happenings: [], blocks: NO_BLOCKS, notices: NO_NOTICES };
 
 /**
  * Fills `feed` while 此刻 is the home drawn: the city's calendar from `domain.events`, the archive's items from
- * `domain.archive`, the newest notice from `model.bulletin`, and the minute it is now. It starts 活动, 档案馆 and 布告栏,
+ * `domain.archive`, the newest notices from `model.bulletin`, and the minute it is now. It starts 活动, 档案馆 and 布告栏,
  * whose services these are, and keeps them started as apps come and go. Returns the stop, which leaves `feed` empty.
  */
 export function feedNow(ctx: Context, feed: Cell<NowFeed>): () => void {
@@ -20,9 +21,9 @@ export function feedNow(ctx: Context, feed: Cell<NowFeed>): () => void {
   const minuteOf = (): number => Math.floor(clock() / MINUTE) * MINUTE;
   let calendar = NO_CALENDAR;
   let blocks = NO_BLOCKS;
-  let notice: NowNotice | undefined;
+  let notices = NO_NOTICES;
   let at = minuteOf();
-  const show = (): void => feed.set({ ready: calendar.ready, at, happenings: calendar.happenings, blocks, notice });
+  const show = (): void => feed.set({ ready: calendar.ready, at, happenings: calendar.happenings, blocks, notices });
   show();
 
   const timer = setInterval(() => {
@@ -76,16 +77,16 @@ export function feedNow(ctx: Context, feed: Cell<NowFeed>): () => void {
     if (!isSource(source)) return;
     inner.effect(() => {
       const read = (): void => {
-        const next = noticeOf(source.getSnapshot());
-        if (next?.id === notice?.id && next?.text === notice?.text) return;
-        notice = next;
+        const next = noticesOf(source.getSnapshot());
+        if (sameNotices(next, notices)) return;
+        notices = next;
         show();
       };
       read();
       const off = source.subscribe(read);
       return () => {
         off();
-        notice = undefined;
+        notices = NO_NOTICES;
         show();
       };
     }, "ui-desk.now.bulletin");

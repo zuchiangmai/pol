@@ -66,7 +66,7 @@ interface Setup {
   readonly ui?: Cell<Ui>;
   readonly wide?: boolean;
   readonly turns?: Cell<Turn>;
-  readonly now?: NowFeed;
+  readonly now?: NowFeed | Cell<NowFeed>;
   readonly home?: "now";
   readonly offers?: readonly WidgetOffer[];
   readonly stored?: Cell<HomeLayout | undefined>;
@@ -145,7 +145,7 @@ async function draw(setup: Setup = {}): Promise<HTMLElement> {
         useWidgets={hookOf(setup.widgets ?? [])}
         useCanLogin={hookOf(setup.canLogin ?? true)}
         useTurns={hookOf(setup.turns ?? cell<Turn>({ n: 0, by: 0 }))}
-        useNow={hookOf<NowFeed>(setup.now ?? { ready: false, at: 0, happenings: [], blocks: [], notice: undefined })}
+        useNow={hookOf<NowFeed>(setup.now ?? { ready: false, at: 0, happenings: [], blocks: [], notices: [] })}
         useStore={hookOf(ui)}
         actions={{
           setPage: (page) => ui.set({ ...ui.getSnapshot(), page }),
@@ -746,7 +746,10 @@ test("此刻 draws the event under way, the sign-ups waiting, what comes next an
         { id: "x", title: "周二晚谈的文字稿", by: "did:zu:b", at: at - 2 * H, kind: "text", picture: undefined },
         { id: "y", title: "冬至合影", by: "did:zu:c", at: at - 3 * H, kind: "image", picture: { cid: "bafy", type: "image/jpeg" } },
       ],
-      notice: { id: "n", text: "厨房本周值日表", at: at - 2 * H },
+      notices: [
+        { id: "n", text: "厨房本周值日表", at: at - 2 * H },
+        { id: "m", text: "周末停水", at: at - 30 * H },
+      ],
     },
   });
   const live = box.querySelector<HTMLButtonElement>("#desk-now .nw-live");
@@ -780,7 +783,7 @@ test("此刻 draws the event under way, the sign-ups waiting, what comes next an
 });
 
 test("此刻 says there is nothing coming up once the calendar has been read and holds nothing", async () => {
-  const box = await draw({ home: "now", now: { ready: true, at: Date.UTC(2026, 11, 4), happenings: [], blocks: [], notice: undefined } });
+  const box = await draw({ home: "now", now: { ready: true, at: Date.UTC(2026, 11, 4), happenings: [], blocks: [], notices: [] } });
   expect(box.querySelector("#desk-now .nw-quiet")?.textContent).toBe("近期没有活动");
   act(() => root?.unmount());
   root = undefined;
@@ -799,4 +802,86 @@ test("此刻 with nothing read yet, as on a device offline, still draws its page
     "添加应用",
   ]);
   expect(box.querySelectorAll("#desk-now .nw-dot")).toHaveLength(3);
+});
+
+test("a pressed tile of 此刻 leans away under the finger and comes back when let go", async () => {
+  const at = new Date(2026, 11, 4, 20, 12).getTime();
+  const box = await draw({
+    home: "now",
+    now: {
+      ready: true,
+      at,
+      happenings: [],
+      blocks: [{ id: "x", title: "文字稿", by: "", at: at - 60_000, kind: "text", picture: undefined }],
+      notices: [],
+    },
+  });
+  const tile = box.querySelector<HTMLButtonElement>("#desk-now .nw-fresh");
+  if (!tile) throw new Error("no tile");
+  const rect = vi.spyOn(tile, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 0, y: 0, width: 200, height: 100 }));
+  await act(async () => tile.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, clientX: 190, clientY: 10 })));
+  expect(tile.hasAttribute("data-pressed")).toBe(true);
+  expect(Number.parseFloat(tile.style.getPropertyValue("--nw-rx"))).toBeGreaterThan(0);
+  expect(Number.parseFloat(tile.style.getPropertyValue("--nw-ry"))).toBeGreaterThan(0);
+  await act(async () => tile.dispatchEvent(new PointerEvent("pointerup", { bubbles: true })));
+  expect(tile.hasAttribute("data-pressed")).toBe(false);
+  expect(tile.style.getPropertyValue("--nw-rx")).toBe("");
+  rect.mockRestore();
+});
+
+test("the board tile turns through the newest notices every five seconds, and holds while it is hovered", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  try {
+    const at = new Date(2026, 11, 4, 20, 12).getTime();
+    const box = await draw({
+      home: "now",
+      apps: [entry("bulletin", "布告栏")],
+      looks: { "id-bulletin": { icon: "p-stele", color: "blue", error: undefined, for: [], desk: true } },
+      now: {
+        ready: true,
+        at,
+        happenings: [],
+        blocks: [],
+        notices: [
+          { id: "a", text: "厨房本周值日表", at: at - 60_000 },
+          { id: "b", text: "周末停水", at: at - 120_000 },
+        ],
+      },
+    });
+    const said = (): string | null | undefined => box.querySelector("#desk-now .nw-board .nw-said")?.textContent;
+    expect(said()).toBe("厨房本周值日表");
+    await act(async () => vi.advanceTimersByTime(5000));
+    expect(said()).toBe("周末停水");
+    const board = box.querySelector<HTMLButtonElement>("#desk-now .nw-board");
+    await act(async () => board?.dispatchEvent(new PointerEvent("pointerover", { bubbles: true })));
+    await act(async () => vi.advanceTimersByTime(15_000));
+    expect(said()).toBe("周末停水");
+    await act(async () => board?.dispatchEvent(new PointerEvent("pointerout", { bubbles: true })));
+    await act(async () => vi.advanceTimersByTime(5000));
+    expect(said()).toBe("厨房本周值日表");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a figure of 此刻 rolls to its new value when it changes", async () => {
+  const at = new Date(2026, 11, 4, 20, 12).getTime();
+  const live = (seen: string[]) => ({
+    ref: "did:zu:ada~talk",
+    host: "did:zu:ada",
+    key: "talk",
+    at: 0,
+    body: { title: "talk", start: at - 3_600_000, end: at + 3_600_000, place: "中庭", about: "" },
+    standing: "on" as const,
+    why: undefined,
+    joined: ["did:zu:b", "did:zu:c", "did:zu:d"],
+    seen,
+    hosts: ["did:zu:ada"],
+  });
+  const feed = cell<NowFeed>({ ready: true, at, happenings: [live(["did:zu:b"])], blocks: [], notices: [] });
+  const box = await draw({ home: "now", now: feed });
+  const here = (): string | null | undefined => box.querySelectorAll("#desk-now .nw-live .nw-stat b")[1]?.textContent;
+  expect(here()).toBe("1");
+  await act(async () => feed.set({ ...feed.getSnapshot(), happenings: [live(["did:zu:b", "did:zu:c", "did:zu:d"])] }));
+  await vi.waitFor(() => expect(here()).toBe("3"));
 });
