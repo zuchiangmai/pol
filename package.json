@@ -10,7 +10,7 @@
     "vendor/*"
   ],
   "engines": {
-    "node": ">=22.18"
+    "node": "^24.22.3 || >=26.13.1"
   },
   "scripts": {
     "test": "vitest run",

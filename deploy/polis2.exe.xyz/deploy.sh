@@ -8,7 +8,7 @@ set -euo pipefail
 HOST=polis2.exe.xyz
 SITE=https://polis2.exe.xyz
 DIRECTORY=https://devplc.zuzalu.ink
-NODE_VERSION=v22.23.4
+NODE_VERSION=v24.23.0
 
 root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 cd "$root"

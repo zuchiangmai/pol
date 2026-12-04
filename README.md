@@ -59,7 +59,7 @@ vectors/       protocol and sync test vectors
 deploy/        node deployment configs
 ```
 
-Requires Node.js `>= 22.18`.
+Requires Node.js `^24.22.3 || >=26.13.1` (the range DeepSeek Harness supports).
 
 ```sh
 npm install
