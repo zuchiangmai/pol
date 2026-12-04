@@ -1,5 +1,5 @@
 import { type Cell, cell } from "@pol/app-kit";
-import { domain } from "@pol/locale/words";
+import { appWords } from "@pol/locale/words";
 import { type AppEntry, shortName } from "@pol/ui";
 import { hookOf, standardKit } from "@pol/ui/testing";
 import { act, type ReactNode } from "react";
@@ -191,7 +191,7 @@ export async function draw(sub: string, s: Setting): Promise<Drawn> {
       useNames={hookOf(nameOf)}
       useClock={hookOf(s.now ?? Date.now())}
       renderSlot={s.renderSlot ?? (() => null)}
-      t={domain("events")}
+      t={appWords("events")}
     />
   );
   await act(async () => root.render(page(sub)));

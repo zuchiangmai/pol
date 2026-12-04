@@ -21,7 +21,7 @@ export function ClosedNote({
   if (closed === undefined) return null;
   return (
     <p className="city-closed-note" role="note">
-      {t("这座城已于 {date}关闭，只能查看。", { date: fmt.date(closed) })}
+      {t("This city closed on {date}. You can only view it.", { date: fmt.date(closed) })}
     </p>
   );
 }
@@ -41,7 +41,7 @@ export function Word({
 }): ReactNode {
   return (
     <span ref={ref} className={word ? `city-word ${word.tone}` : "city-word"} hidden={word === undefined} aria-live="polite">
-      {word?.tone === "dot" ? <span className="visually-hidden">{words.os("有新消息")}</span> : word?.text}
+      {word?.tone === "dot" ? <span className="visually-hidden">{words.os("New messages")}</span> : word?.text}
     </span>
   );
 }

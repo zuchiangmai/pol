@@ -25,15 +25,17 @@ export interface StatusWord {
  * `waited`: the records on their way have been so for a moment (most are gone before anyone could read a word).
  */
 export function wordOf(status: Said<"link" | "pending"> & Partial<Pick<SyncStatus, "held">>, waited: boolean): StatusWord | undefined {
-  if (status.link === "down") return { text: tPassport("离线"), tone: "quiet" };
-  if (status.link === "back") return { text: tShell("正在连接…"), tone: "quiet" };
-  if (status.held === "unregistered") return { text: tShell("身份未注册"), tone: "bad" };
-  if (status.held === "registering") return waited ? { text: tShell("正在 PLC 注册"), tone: "busy" } : undefined;
-  if (status.pending > 0 && waited) return { text: tShell("正在发送 {n, number} 项", { n: status.pending }), tone: "busy" };
+  if (status.link === "down") return { text: tPassport("Offline"), tone: "quiet" };
+  if (status.link === "back") return { text: tShell("Connecting…"), tone: "quiet" };
+  if (status.held === "unregistered") return { text: tShell("Identity not registered"), tone: "bad" };
+  if (status.held === "registering")
+    return waited ? { text: tShell("Registering with PLC…", { $ctx: "status line" }), tone: "busy" } : undefined;
+  if (status.pending > 0 && waited)
+    return { text: tShell("Sending {n, plural, one {# item} other {# items}}…", { n: status.pending }), tone: "busy" };
   return undefined;
 }
 
-const updatedAt = (syncedAt: number, now: number): string => tShell("更新于 {time}", { time: clockOf(syncedAt, now) });
+const updatedAt = (syncedAt: number, now: number): string => tShell("Updated {time}", { time: clockOf(syncedAt, now) });
 
 /**
  * What the city's sheet says about the link; undefined when all is as it should be, which is most of the time.
@@ -46,11 +48,11 @@ export function noteOf(
   now: number,
 ): string | undefined {
   const parts: string[] = [];
-  if (status.link === "down") parts.push(tPassport("离线"), ...(status.syncedAt === undefined ? [] : [updatedAt(status.syncedAt, now)]));
-  else if (status.link === "retrying" || status.link === "back") parts.push(tShell("正在连接…"));
-  if (status.link !== "down" && status.held === "unregistered") parts.push(tShell("身份未注册"));
-  if (status.pending > 0) parts.push(tShell("{n, number} 项未发送", { n: status.pending }));
-  if ((status.cut?.length ?? 0) > 0) parts.push(tShell("只显示最近的记录"));
+  if (status.link === "down") parts.push(tPassport("Offline"), ...(status.syncedAt === undefined ? [] : [updatedAt(status.syncedAt, now)]));
+  else if (status.link === "retrying" || status.link === "back") parts.push(tShell("Connecting…"));
+  if (status.link !== "down" && status.held === "unregistered") parts.push(tShell("Identity not registered"));
+  if (status.pending > 0) parts.push(tShell("{n, plural, one {# item} other {# items}} not sent", { n: status.pending }));
+  if ((status.cut?.length ?? 0) > 0) parts.push(tShell("Showing recent records only"));
   return parts.length ? parts.join(" · ") : undefined;
 }
 
@@ -65,7 +67,7 @@ export function lineOf(
   const parked = pending > 0 ? { parked: pending } : {};
   if (status.link === "down") return { text: old, flow: "off", ...parked };
   if (status.link === "back") return { text: old, flow: "seek", ...parked };
-  if (status.first) return { text: tShell("同步中"), flow: "both", progress: status.first.of ? status.first.done / status.first.of : 0 };
+  if (status.first) return { text: tShell("Syncing…"), flow: "both", progress: status.first.of ? status.first.done / status.first.of : 0 };
   if (status.held === "unregistered") return pending > 0 ? { text: "", flow: "wait", ...parked } : undefined;
   if (pending > 0 && waited && status.held === undefined) return { text: "", flow: "send" };
   return undefined;

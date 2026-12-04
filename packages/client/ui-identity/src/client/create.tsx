@@ -32,30 +32,30 @@ type Said =
   | { readonly kind: "failed"; readonly failure: MakeFailure };
 
 function refused({ word, why }: MakeFailure, t: T): string {
-  if (word === "deny") return t("这个名字已被使用，请换一个。");
-  if (word === "bad") return t("这个名字不能使用，请换一个。");
-  return t("没有取到名字：{why}", { why });
+  if (word === "deny") return t("This name is taken. Choose another one.");
+  if (word === "bad") return t("This name can’t be used. Choose another one.");
+  return t("Couldn’t claim this name: {why}", { why });
 }
 
 function line(said: Said, t: T): { readonly text: string; readonly tone: string } {
   switch (said.kind) {
     case "hint":
-      return { text: t("2 到 32 位：小写字母、数字、-"), tone: "muted" };
+      return { text: t("2 to 32 characters: lowercase letters, numbers and hyphens"), tone: "muted" };
     case "checking":
-      return { text: t("正在检查…"), tone: "muted" };
+      return { text: t("Checking…"), tone: "muted" };
     case "offline":
-      return { text: t("暂时连不上本城，联网后将自动检查"), tone: "muted" };
+      return { text: t("Cannot reach this city right now; will check automatically once back online"), tone: "muted" };
     case "form":
-      return { text: t("2 到 32 位：小写字母、数字、-"), tone: "id-warn" };
+      return { text: t("2 to 32 characters: lowercase letters, numbers and hyphens"), tone: "id-warn" };
     case "taken":
-      return { text: t("这个名字已被使用，请换一个。"), tone: "muted" };
+      return { text: t("This name is taken. Choose another one."), tone: "muted" };
     case "free":
-      return { text: t("可以使用"), tone: "id-ok" };
+      return { text: t("Available"), tone: "id-ok" };
     case "making":
-      return { text: t("正在创建…"), tone: "muted" };
+      return { text: t("Creating…"), tone: "muted" };
     case "failed":
       return {
-        text: said.failure.made ? refused(said.failure, t) : t("没有建成：{why}", { why: said.failure.why }),
+        text: said.failure.made ? refused(said.failure, t) : t("Couldn’t create it: {why}", { why: said.failure.why }),
         tone: "id-warn",
       };
   }
@@ -70,7 +70,7 @@ export function CreatePage(props: CreateProps): ReactNode {
   const held = usePerson((p) => !adding && p !== undefined && p.recovery === "unsaved" && p.name === null);
   const heldDid = usePerson((p) => (!adding ? p?.did : undefined));
   return (
-    <IdentityPage title={t("注册")} renderFactorySlot={renderFactorySlot} usePanelInfo={usePanelInfo} back={back}>
+    <IdentityPage title={t("Sign Up")} renderFactorySlot={renderFactorySlot} usePanelInfo={usePanelInfo} back={back}>
       {ready ? <Form key={move} {...props} held={held} heldDid={heldDid} adding={adding} t={t} /> : null}
     </IdentityPage>
   );
@@ -187,14 +187,16 @@ function Form({
   const cleanNick = nickname.trim();
   if (making) return <Making phase={making.phase} keys={making.keys} name={wanted} nickname={cleanNick} names={names} t={t} />;
   const { text, tone } = line(said, t);
-  const previewName = cleanNick !== "" ? cleanNick : wanted === "" ? t("你的名字") : wanted;
-  const previewLine = wanted !== "" ? `@${wanted}` : t("别人看到的你");
+  const previewName = cleanNick !== "" ? cleanNick : wanted === "" ? t("Your name") : wanted;
+  const previewLine = wanted !== "" ? `@${wanted}` : t("How others see you");
   return (
     <form className="jr" onSubmit={(e) => void submit(e)}>
       {embedded ? <EmbeddedNote t={t} /> : null}
-      <Stages at="name" part={0.5} names={names} label={t("注册进度")} />
-      <h2 {...enter(0)}>{t("取一个名字")}</h2>
-      <p {...enter(1, "muted")}>{t("别人用 @名字 找到你，也是你在本城的网址；昵称是大家平时看到的称呼。")}</p>
+      <Stages at="name" part={0.5} names={names} label={t("Sign-up progress")} />
+      <h2 {...enter(0)}>{t("Choose a name")}</h2>
+      <p {...enter(1, "muted")}>
+        {t("People find you by @handle, which is also your page address here; your nickname is how everyone sees you.")}
+      </p>
       <div {...enter(2, "jr-field")}>
         <span>@</span>
         <input
@@ -205,8 +207,8 @@ function Form({
           autoComplete="username"
           autoCapitalize="off"
           spellCheck={false}
-          placeholder={t("例如 lin")}
-          aria-label={t("名字")}
+          placeholder={t("For example, lin")}
+          aria-label={t("Name")}
           value={name}
           onChange={(e) => typed(e.target.value)}
         />
@@ -216,7 +218,7 @@ function Form({
       </p>
       <div {...enter(3, "jr-field jr-nick")}>
         <label className="jr-field-tag" htmlFor="new-nickname">
-          {t("昵称")}
+          {t("Display Name")}
         </label>
         <input
           id="new-nickname"
@@ -224,8 +226,8 @@ function Form({
           name="nickname"
           autoComplete="nickname"
           maxLength={40}
-          placeholder={wanted !== "" ? t("选填，默认 {name}", { name: wanted }) : t("例如 陈默（选填）")}
-          aria-label={t("昵称")}
+          placeholder={wanted !== "" ? t("Optional, defaults to {name}", { name: wanted }) : t("e.g. Alex Chen (optional)")}
+          aria-label={t("Display Name")}
           value={nickname}
           onChange={(e) => setNickname(e.target.value)}
         />
@@ -233,7 +235,7 @@ function Form({
       <WhoCard mark={mark} name={previewName} line={previewLine} i={4} />
       <div className="jr-acts">
         <button className="btn primary" type="submit" disabled={!ok || down}>
-          {needsCity(t("继续"), down, words)}
+          {needsCity(t("Continue"), down, words)}
         </button>
       </div>
     </form>
@@ -268,34 +270,34 @@ function Making({
       ? [
           {
             id: "keys",
-            label: t("钥匙"),
-            note: t("在这台设备上生成，不离开它"),
+            label: t("Keys"),
+            note: t("Created on this device. They never leave it."),
             state: state("keys"),
-            text: state("keys") === "done" ? t("已生成") : state("keys") === "doing" ? t("正在生成") : t("等待中"),
+            text: state("keys") === "done" ? t("Created") : state("keys") === "doing" ? t("Generating…") : t("Waiting"),
           } satisfies Row,
           {
             id: "directory",
-            label: t("身份号"),
-            note: t("登记到身份目录"),
+            label: t("Identity ID"),
+            note: t("Register in the identity directory"),
             state: state("directory"),
-            text: state("directory") === "done" ? t("已登记") : state("directory") === "doing" ? t("正在登记") : t("等待中"),
+            text: state("directory") === "done" ? t("Registered") : state("directory") === "doing" ? t("Registering…") : t("Waiting"),
           } satisfies Row,
         ]
       : []),
     {
       id: "name",
-      label: t("名字"),
+      label: t("Name"),
       state: state("name"),
-      text: state("name") === "done" ? namedText : state("name") === "doing" ? t("正在登记") : t("等待中"),
+      text: state("name") === "done" ? namedText : state("name") === "doing" ? t("Registering…") : t("Waiting"),
     },
   ];
   const done = rows.filter((r) => r.state === "done").length;
   return (
     <div className="jr">
-      <Stages at="make" part={(done + 0.5) / rows.length} names={names} label={t("注册进度")} />
-      <h2>{t("正在创建你的账号")}</h2>
-      <Rows rows={rows} label={t("创建进度")} bar={false} calm />
-      <p className="muted">{t("大约几秒钟。")}</p>
+      <Stages at="make" part={(done + 0.5) / rows.length} names={names} label={t("Sign-up progress")} />
+      <h2>{t("Creating your account…")}</h2>
+      <Rows rows={rows} label={t("Creation progress")} bar={false} calm />
+      <p className="muted">{t("This takes a few seconds.")}</p>
     </div>
   );
 }

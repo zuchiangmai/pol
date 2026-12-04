@@ -31,8 +31,8 @@ function Back({ label, onClick }: { label: string; onClick: () => void }): React
 }
 
 function describeRelayError(why: string, t: T): string {
-  if (/the relay answered 429\b/.test(why)) return t("登录中继繁忙（429），请稍候点「重试」。");
-  if (/the relay answered (?:408|5\d\d)\b/.test(why)) return t("登录中继暂时繁忙，请稍候点「重试」。");
+  if (/the relay answered 429\b/.test(why)) return t("The sign-in relay is busy (429). Wait a moment and tap Try again.");
+  if (/the relay answered (?:408|5\d\d)\b/.test(why)) return t("The sign-in relay is temporarily busy. Wait a moment and tap Try again.");
   return why;
 }
 
@@ -54,20 +54,20 @@ function Answer({
   const done = (): void => go("/");
   switch (at.step) {
     case "reading":
-      return <p className="muted">{t("正在读取…")}</p>;
+      return <p className="muted">{t("Reading…")}</p>;
     case "confirm":
       return (
         <>
-          <h2>{at.name ? t("让新设备登录「{name}」？", { name: at.name }) : t("让新设备登录你的身份？")}</h2>
-          <p className="muted">{t("登录后，那台设备能以你的身份操作。")}</p>
+          <h2>{at.name ? t("Let a new device sign in as “{name}”?", { name: at.name }) : t("Let a new device sign in as you?")}</h2>
+          <p className="muted">{t("After it signs in, that device can act as you.")}</p>
           <dl className="id-rows">
             {at.city ? (
               <>
-                <dt>{t("城")}</dt>
+                <dt>{t("City")}</dt>
                 <dd>{at.city}</dd>
               </>
             ) : null}
-            <dt>{t("网址")}</dt>
+            <dt>{t("URL")}</dt>
             <dd>{at.site}</dd>
           </dl>
           <div className="row">
@@ -80,10 +80,10 @@ function Answer({
                 done();
               }}
             >
-              {words.kernel("取消")}
+              {words.kernel("Cancel")}
             </button>
             <button className="btn primary" type="button" disabled={at.sending} onClick={() => void allow()}>
-              {t("允许")}
+              {t("Allow")}
             </button>
           </div>
         </>
@@ -91,24 +91,24 @@ function Answer({
     case "sent":
       return (
         <>
-          <h2>{t("核对数字")}</h2>
-          <p className="muted">{t("新设备上应显示相同的数字。")}</p>
+          <h2>{t("Check the number")}</h2>
+          <p className="muted">{t("The new device should show the same number.")}</p>
           <p className="id-code">{at.number}</p>
-          <Back label={t("完成")} onClick={done} />
+          <Back label={t("Done")} onClick={done} />
         </>
       );
     case "used":
       return (
         <>
-          <h2>{t("这个码已用过")}</h2>
-          <p className="muted">{t("请在新设备上重新生成。")}</p>
-          <Back label={t("好")} onClick={done} />
+          <h2>{t("This code has already been used")}</h2>
+          <p className="muted">{t("Create a new one on the new device.")}</p>
+          <Back label={t("OK", { $ctx: "acknowledge button" })} onClick={done} />
         </>
       );
     case "failed":
       return (
         <>
-          <h2>{t("没有交出")}</h2>
+          <h2>{t("Not handed over")}</h2>
           <p className="muted">{describeRelayError(at.why, t)}</p>
           {at.answered ? (
             <div className="row">
@@ -121,10 +121,10 @@ function Answer({
                   done();
                 }}
               >
-                {words.kernel("取消")}
+                {words.kernel("Cancel")}
               </button>
               <button className="btn primary" type="button" disabled={at.retrying === true} onClick={() => void allow()}>
-                {t("重试")}
+                {t("Try again")}
               </button>
             </div>
           ) : null}
@@ -164,15 +164,15 @@ function Viewfinder({
   const cam = useCallback((node: HTMLDivElement | null) => (node ? lens(node, (code) => hit.current(code)) : undefined), [lens]);
   return (
     <>
-      <p className="id-lead">{t("在新设备上选「用手机扫码登录」，再扫它出的码。")}</p>
+      <p className="id-lead">{t("On the new device, choose “Sign In with Your Phone”, then scan the code it shows.")}</p>
       {taken ? <div className="id-cam" /> : <div className="id-cam" ref={cam} />}
       <form className="id-paste" onSubmit={submit}>
         <input
           className="id-field"
           type="url"
           autoComplete="off"
-          placeholder={t("粘贴新设备上的登录链接")}
-          aria-label={t("粘贴新设备上的登录链接")}
+          placeholder={t("Paste the sign-in link from the new device")}
+          aria-label={t("Paste the sign-in link from the new device")}
           value={link}
           onChange={(e) => {
             setLink(e.target.value);
@@ -180,7 +180,7 @@ function Viewfinder({
           }}
         />
         <button className="btn" type="submit">
-          {t("确定")}
+          {t("OK")}
         </button>
       </form>
     </>
@@ -190,11 +190,16 @@ function Viewfinder({
 function NoIdentity({ city, app, t }: { readonly city: string; readonly app: string; readonly t: T }): ReactNode {
   return (
     <>
-      <h2>{t("这台设备还没有登录")}</h2>
-      <p className="muted">{t("请用已登录 {city} 的手机扫描这个码。", { city })}</p>
+      <h2>{t("This device isn’t signed in")}</h2>
+      <p className="muted">{t("Scan this code with a phone that’s signed in to {city}.", { city })}</p>
       <div className="id-hint">
-        <strong>{t("已把「{app}」添加到主屏幕？", { app })}</strong>
-        <p className="muted">{t("身份存在那里。请从主屏幕打开「{app}」，点右上角的头像，再点「连接新设备」。", { app })}</p>
+        <strong>{t("Added “{app}” to your Home Screen?", { app })}</strong>
+        <p className="muted">
+          {t(
+            "Your identity is there. Open “{app}” from the Home Screen, choose your avatar in the top-right corner, then choose Connect New Device.",
+            { app },
+          )}
+        </p>
       </div>
     </>
   );
@@ -205,7 +210,7 @@ export function GivePage(props: GiveProps): ReactNode {
   const ready = useReady((r) => r);
   const move = usePanelInfo((info) => info.move);
   return (
-    <IdentityPage title={t("连接新设备")} renderFactorySlot={renderFactorySlot} usePanelInfo={usePanelInfo} back={back}>
+    <IdentityPage title={t("Connect New Device")} renderFactorySlot={renderFactorySlot} usePanelInfo={usePanelInfo} back={back}>
       {ready ? <Give key={move} {...props} /> : null}
     </IdentityPage>
   );
@@ -233,7 +238,7 @@ function Give({ useGiving, useSaid, useCity, embedded, appName, take, allow, can
         )}
       </div>
       <p className="muted id-status" aria-live="polite">
-        {invalid ? words.kernel("此码无效") : said}
+        {invalid ? words.kernel("This code isn’t valid.") : said}
       </p>
     </div>
   );
@@ -249,13 +254,13 @@ export function LinkPage(props: GiveProps): ReactNode {
   );
   const app = appName() || city;
   return (
-    <IdentityPage title={t("连接新设备")} renderFactorySlot={renderFactorySlot} usePanelInfo={usePanelInfo} back={back}>
+    <IdentityPage title={t("Connect New Device")} renderFactorySlot={renderFactorySlot} usePanelInfo={usePanelInfo} back={back}>
       <div className="id-link">
         {embedded ? <EmbeddedNote t={t} /> : null}
         {at.step === "cut" ? (
           <>
-            <h2>{t("这个链接不完整")}</h2>
-            <p className="muted">{t("请在新设备上重新生成码，再扫一次。")}</p>
+            <h2>{t("This link is incomplete.")}</h2>
+            <p className="muted">{t("Create a new code on the new device and scan again.")}</p>
           </>
         ) : at.step === "none" ? (
           <NoIdentity city={city} app={app} t={t} />

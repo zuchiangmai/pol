@@ -58,23 +58,23 @@ function Card(props: VerifyProps & { readonly person: Person }): ReactNode {
   const [open, setOpen] = useState(false);
   const snooze = async (): Promise<void> => {
     await later();
-    toast(t("我们会在一周后再问你。"));
+    toast(t("You’ll be asked again in a week."));
   };
   return (
-    <section className="verify-card" aria-label={t("验证你的恢复密钥")}>
+    <section className="verify-card" aria-label={t("Verify your recovery key")}>
       <span className="verify-icon">{KEY_ICON}</span>
       <div className="verify-text">
-        <b>{t("验证你的恢复密钥")}</b>
-        <p>{t("我们偶尔会请你验证一次，确保你还能找到它。")}</p>
+        <b>{t("Verify your recovery key")}</b>
+        <p>{t("You’ll be asked to verify it now and then, to make sure you can still find it.")}</p>
       </div>
       <div className="verify-acts">
         {person.snooze ? (
           <Button variant="ghost" onClick={() => void snooze()}>
-            {t("稍后再说")}
+            {t("Not Now")}
           </Button>
         ) : null}
         <Button variant="primary" onClick={() => setOpen(true)}>
-          {t("验证")}
+          {t("Verify")}
         </Button>
       </div>
       {open ? <VerifySheet {...props} onClose={() => setOpen(false)} /> : null}
@@ -113,9 +113,9 @@ function VerifySheet(props: VerifyProps & { readonly person: Person; readonly on
       <Sheet
         open
         onOpenChange={change}
-        title={t("这台设备上还有一份")}
-        description={t("现在把它存好。换设备或设备丢了，只能用它找回身份。")}
-        closeLabel={t("关闭")}
+        title={t("This device still has a copy")}
+        description={t("Save it now. If you change or lose your device, it’s the only way to get your identity back.")}
+        closeLabel={t("Close")}
         className="verify-sheet"
       >
         <Who person={person} site={site} />
@@ -127,7 +127,7 @@ function VerifySheet(props: VerifyProps & { readonly person: Person; readonly on
             <SheetSave person={person} recoveryKey={key} tools={sheet} t={t} />
           )}
           <Button variant="primary" onClick={() => setLost(false)}>
-            {t("存好了，去验证")}
+            {t("Saved, Verify Now")}
           </Button>
         </div>
       </Sheet>
@@ -136,9 +136,9 @@ function VerifySheet(props: VerifyProps & { readonly person: Person; readonly on
     <Sheet
       open
       onOpenChange={change}
-      title={t("输入你的恢复密钥")}
-      description={t("从你存的地方取回来：密码管理器，或者恢复单图片。")}
-      closeLabel={t("关闭")}
+      title={t("Enter your recovery key")}
+      description={t("Get it from where you saved it: your password manager or the recovery sheet image.")}
+      closeLabel={t("Close")}
       className="verify-sheet"
     >
       <Who person={person} site={site} />
@@ -151,11 +151,11 @@ function VerifySheet(props: VerifyProps & { readonly person: Person; readonly on
           tools={sheet}
           onProved={() => {
             onClose();
-            toast(t("恢复密钥正确。请妥善保管。"));
+            toast(t("Recovery key is correct. Keep it safe."));
           }}
         >
           <Button variant="ghost" onClick={() => setLost(true)}>
-            {t("忘记密钥？")}
+            {t("Forgot your key?")}
           </Button>
         </Prove>
       </div>

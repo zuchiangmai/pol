@@ -110,7 +110,7 @@ export function profileModel(env: ProfileEnv): ProfileModel {
     const store = env.store();
     const did = env.did();
     const city = env.city();
-    if (!store || !did || city === "") throw new Error(tId("这台设备上还没有身份。"));
+    if (!store || !did || city === "") throw new Error(tId("There’s no identity on this device yet."));
     return { store, did, city };
   };
 
@@ -143,7 +143,7 @@ export function profileModel(env: ProfileEnv): ProfileModel {
     async saveAvatar(bytes, mime) {
       const { store, did, city } = requireWriteTarget();
       const files = env.files();
-      if (!files) throw new Error(tId("无法保存头像"));
+      if (!files) throw new Error(tId("Couldn’t save avatar"));
       const kept = await files.put(bytes, mime);
       const { hasOwn, base } = await loadStoredCard(store, city, did);
       const avatar: CardAvatar = {
@@ -181,7 +181,7 @@ export function profileModel(env: ProfileEnv): ProfileModel {
       const { store, did, city } = requireWriteTarget();
       const clean = want.trim().toLowerCase();
       if (!SITE_NAME.test(clean)) {
-        throw Object.assign(new Error(tId("2 到 32 位：小写字母、数字、-")), { word: "bad" });
+        throw Object.assign(new Error(tId("2 to 32 characters: lowercase letters, numbers and hyphens")), { word: "bad" });
       }
       const previous = env.currentHandle();
       if (clean === previous) return;

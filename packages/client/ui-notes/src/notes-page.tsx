@@ -14,7 +14,7 @@ export function NotesPage(props: NotesProps): ReactNode {
   const by = useNotes((n) => n.by);
   const backLabel = usePanelInfo((info) => backTitle(info));
   if (by === undefined) return <Away go={go} />;
-  const title = words.log("日志");
+  const title = words.log("Log");
   const plain = <PageBar title={title} picture={<Picture art="stele" />} back={{ label: backLabel, go: back }} />;
   return (
     <ShellPage
@@ -22,7 +22,7 @@ export function NotesPage(props: NotesProps): ReactNode {
       line={renderFactorySlot("city.line", {})}
     >
       <Compose {...props} />
-      <h2>{t("我写的")}</h2>
+      <h2>{t("Written by You")}</h2>
       <List {...props} />
     </ShellPage>
   );
@@ -52,18 +52,18 @@ function Compose({ useStore, actions, write, t }: Pick<NotesProps, "useStore" | 
   };
   return (
     <>
-      <h2>{t("写一条")}</h2>
+      <h2>{t("Write a Note")}</h2>
       <textarea
         rows={3}
         dir="auto"
-        placeholder={t("写点什么")}
-        aria-label={t("写一条")}
+        placeholder={t("Write something")}
+        aria-label={t("Write a Note")}
         value={draft}
         onChange={(e) => actions.type(e.target.value)}
       />
       <div className="acts">
         <button type="button" className="btn primary" disabled={busy} onClick={send}>
-          {t("发送")}
+          {t("Send")}
         </button>
       </div>
       <p className="muted">{error}</p>
@@ -83,16 +83,16 @@ function List({ useNotes, words, t }: Pick<NotesProps, "useNotes" | "words" | "t
       </ul>
     );
   }
-  return ready ? <p className="muted">{words.log("暂无记录")}</p> : null;
+  return ready ? <p className="muted">{words.log("No records yet")}</p> : null;
 }
 
 function Note({ note, t }: { readonly note: NoteRow; readonly t: T }): ReactNode {
   return (
     <li>
-      <div dir="auto">{note.text ?? t("（没有正文）")}</div>
+      <div dir="auto">{note.text ?? t("(No text)")}</div>
       <div className="muted meta">
         <span>{clockOf(note.at, Date.now())}</span>
-        {note.unkept ? <span className="unkept">{t("被拒绝")}</span> : <Unsent pending={note.pending} />}
+        {note.unkept ? <span className="unkept">{t("Rejected")}</span> : <Unsent pending={note.pending} />}
       </div>
     </li>
   );

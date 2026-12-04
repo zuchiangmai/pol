@@ -56,13 +56,13 @@ function EmbeddedPageGate({
     <div className="pol-embed-gate">
       <section className="pol-embed-card">
         <h1>{title}</h1>
-        <p className="pol-embed-help">{t("此页面不在内嵌窗口中运行，请在浏览器新标签页中打开。")}</p>
+        <p className="pol-embed-help">{t("This page does not run in an embedded frame. Open it in a new browser tab.")}</p>
         <div className="pol-embed-actions">
           <a className="pol-embed-open" href={href} target="_blank" rel="noopener noreferrer">
-            {t("在浏览器中打开")}
+            {t("Open in Browser")}
           </a>
           <Button variant="secondary" onClick={() => void embedded.copy(href).then(setCopied)}>
-            {copied === true ? t("已复制链接") : t("复制链接")}
+            {copied === true ? t("Link Copied") : t("Copy Link")}
           </Button>
         </div>
         {copied === false ? <p className="mono pol-embed-url">{href}</p> : null}
@@ -102,7 +102,7 @@ export function Frame({
     <>
       <div ref={page} className="pol-page" data-wide={wideAt(info) || undefined} tabIndex={-1}>
         {embedded ? (
-          <EmbeddedPageGate title={titleOf(info) || site.name || t("本城")} embedded={embedded} t={t} />
+          <EmbeddedPageGate title={titleOf(info) || site.name || t("This city")} embedded={embedded} t={t} />
         ) : (
           renderSlot("main", { sub: shown.sub }, { entryKey: shown.key })
         )}
@@ -152,7 +152,7 @@ function CityArrival({
 }): null {
   const city = useCity((value) => value.name);
   const tagline = useCity((value) => value.tagline);
-  const name = city || site.name || t("本城");
+  const name = city || site.name || t("This city");
   const title = path === "/" ? homeTitle(name, tagline ?? site.tagline) : documentTitle(pageTitle, name);
   useEffect(() => onTitle(title), [onTitle, title]);
   return null;
@@ -162,7 +162,7 @@ function Arrival({ usePanelInfo, useLanding, useCity, titleOf, site, named, arri
   const info = usePanelInfo((value) => value);
   const landing = useLanding((value) => value);
   const pageTitle = titleOf(info);
-  const fallbackName = site.name || t("本城");
+  const fallbackName = site.name || t("This city");
   const standaloneTitle = info.path === "/" ? homeTitle(fallbackName, site.tagline) : documentTitle(pageTitle, fallbackName);
   const titleNow = useRef(standaloneTitle);
   titleNow.current = standaloneTitle;

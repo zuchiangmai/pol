@@ -22,11 +22,11 @@ export function SaveCard({ usePerson, usePanelInfo, save, words, t }: SaveCardPr
   if (!home || !unsaved) return null;
   return (
     <div className="save-remind">
-      <b>{words.kernel("保存恢复密钥")}</b>
-      <p>{t("换设备或设备丢失时，只有它能找回你的身份。还没确认存好。")}</p>
+      <b>{words.kernel("Save Recovery Key")}</b>
+      <p>{t("If you change or lose your device, only this key can get your identity back. You haven’t confirmed that you saved it.")}</p>
       <div className="save-remind-acts">
         <button className="btn primary wide" type="button" onClick={save}>
-          {words.kernel("保存恢复密钥")}
+          {words.kernel("Save Recovery Key")}
         </button>
       </div>
     </div>

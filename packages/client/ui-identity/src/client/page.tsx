@@ -32,10 +32,10 @@ export interface Chrome {
 export function EmbeddedNote({ t }: { readonly t: Say }): ReactNode {
   return (
     <div className="id-note">
-      <b>{t("建议在系统浏览器中打开")}</b>
+      <b>{t("Open in your system browser")}</b>
       <p>
         {t(
-          "当前在微信等应用内置浏览器中打开，创建的身份无法与 Safari / Chrome 互通，恢复单图片也可能无法下载。请点右上角菜单选择在浏览器中打开。",
+          "You’re in an in-app browser, like the one in WeChat. An identity created here won’t carry over to Safari or Chrome, and the recovery sheet image may not download. Open the menu in the top-right corner and choose to open this page in your browser.",
         )}
       </p>
     </div>
@@ -52,10 +52,10 @@ export interface Net {
 
 /** A button's words while it needs the city's answer: ` · 要联网` after them while the city cannot be reached. */
 export const needsCity = (label: string, down: boolean, words: Words): string =>
-  down ? `${label} · ${words["pol-shell"]("要联网")}` : label;
+  down ? `${label} · ${words["pol-shell"]("needs a connection")}` : label;
 
 /** The city's name as the pages say it: 本城 while it has none. */
-export const cityName = (name: string, words: Words): string => name || words["pol-shell"]("本城");
+export const cityName = (name: string, words: Words): string => name || words["pol-shell"]("This city");
 
 interface IdentityPageProps {
   readonly title: string;

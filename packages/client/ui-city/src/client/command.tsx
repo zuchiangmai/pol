@@ -100,7 +100,7 @@ export function buildSwitchItems(
     });
   }
   if (includeExtendedShell && !items.some((i) => i.path === "/workshop")) {
-    const title = words.kiln("工坊");
+    const title = words.kiln("Workshop");
     items.push({
       key: "workshop",
       title,
@@ -110,7 +110,7 @@ export function buildSwitchItems(
     });
   }
   if (!items.some((i) => i.path === "/passport")) {
-    const title = words.passport("护照");
+    const title = words.passport("Passport");
     items.push({
       key: "passport",
       title,
@@ -120,7 +120,7 @@ export function buildSwitchItems(
     });
   }
   if (!items.some((i) => i.path === "/settings")) {
-    const title = words.kiln("设置");
+    const title = words.kiln("Settings");
     items.push({
       key: "settings",
       title,
@@ -130,7 +130,7 @@ export function buildSwitchItems(
     });
   }
   if (includeExtendedShell && !items.some((i) => i.path === "/settings/vault")) {
-    const title = t("数据舱");
+    const title = t("Vault");
     items.push({
       key: "vault",
       title,
@@ -140,7 +140,7 @@ export function buildSwitchItems(
     });
   }
   if (includeExtendedShell && !items.some((i) => i.path === "/settings/log")) {
-    const title = t("签名记录");
+    const title = t("Signed Records");
     items.push({
       key: "log",
       title,
@@ -191,7 +191,7 @@ export function CommandPaletteView({
   const open = useCommandOpen((v) => v);
   const path = usePanelInfo((info) => info.path);
   const did = useCity((c) => c.did);
-  const cityName = useCity((c) => c.name) || t("本城");
+  const cityName = useCity((c) => c.name) || t("This city");
   const loaded = useCity((c) => c.loaded);
   const resident = useCity((c) => c.resident);
   const roles = useCity((c) => c.roles);
@@ -205,7 +205,7 @@ export function CommandPaletteView({
     if (!open) actions.reset();
   }, [open, actions]);
 
-  const homeTitle = t("回到 {name} 桌面", { name: cityName });
+  const homeTitle = t("Back to {name} Home", { name: cityName });
   const appItems = buildSwitchItems(installed, loaded, resident, roles, words, t, true);
   const allChoices: PaletteChoice[] = [
     {
@@ -260,8 +260,8 @@ export function CommandPaletteView({
           actions.reset();
         }
       }}
-      title={t("快速跳转")}
-      closeLabel={t("取消")}
+      title={t("Quick Jump")}
+      closeLabel={t("Cancel")}
       closable={false}
       className="city-cmd-sheet"
       onOpenAutoFocus={(event) => {
@@ -278,8 +278,8 @@ export function CommandPaletteView({
           type="text"
           className="city-cmd-input"
           value={query}
-          placeholder={t("搜索应用或前往页面…")}
-          aria-label={t("搜索应用或前往页面…")}
+          placeholder={t("Search apps or pages…")}
+          aria-label={t("Search apps or pages…")}
           onChange={(event) => actions.setQuery(event.target.value)}
           onKeyDown={onKeyDown}
         />
@@ -287,9 +287,9 @@ export function CommandPaletteView({
           Esc
         </button>
       </div>
-      <div ref={listRef} className="city-cmd-list" role="listbox" aria-label={t("快速跳转")}>
+      <div ref={listRef} className="city-cmd-list" role="listbox" aria-label={t("Quick Jump")}>
         {choices.length === 0 ? (
-          <p className="city-cmd-empty">{t("没有匹配的应用或页面")}</p>
+          <p className="city-cmd-empty">{t("No matching apps or pages")}</p>
         ) : (
           choices.map((item, idx) => {
             const current = isSwitchItemCurrent(path, item.path);
@@ -319,14 +319,14 @@ export function CommandPaletteView({
                   <BarImage picture={item.picture} title={undefined} />
                 ) : null}
                 <span className="city-cmd-item-title">{item.title}</span>
-                {current ? <span className="city-cmd-badge">{t("当前")}</span> : <span className="city-cmd-path">{item.path}</span>}
+                {current ? <span className="city-cmd-badge">{t("Current")}</span> : <span className="city-cmd-path">{item.path}</span>}
               </button>
             );
           })
         )}
       </div>
       <div className="city-cmd-foot">
-        <span>{t("↑↓ 选择 · ↵ 前往 · Esc 关闭")}</span>
+        <span>{t("↑↓ Navigate · ↵ Open · Esc Close")}</span>
         <kbd className="city-cmd-kbd">{shortcut}</kbd>
       </div>
     </Sheet>

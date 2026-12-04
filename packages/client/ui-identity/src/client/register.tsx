@@ -39,18 +39,18 @@ export function RegisterAgain({ useRegistering, register, later, words, t }: Reg
       onOpenChange={(next) => {
         if (!next && !busy) later();
       }}
-      title={words["pol-shell"]("身份未注册")}
-      description={words["pol-shell"]("PLC 里没有这个身份，你写的内容暂时发不出去。")}
-      closeLabel={t("关闭")}
+      title={words["pol-shell"]("Identity not registered")}
+      description={words["pol-shell"]("PLC doesn’t have this identity, so what you write can’t be sent for now.")}
+      closeLabel={t("Close")}
       closable={!busy}
       dismissOutside={!busy}
       actions={
         <>
           <Button onClick={later} disabled={busy}>
-            {words["pol-shell"]("以后")}
+            {words["pol-shell"]("Not Now")}
           </Button>
           <Button variant="primary" type="submit" form={form} disabled={busy || text.trim() === ""}>
-            {busy ? words["pol-shell"]("正在 PLC 注册…") : words["pol-shell"]("重新注册")}
+            {busy ? words["pol-shell"]("Registering with PLC…") : words["pol-shell"]("Register Again")}
           </Button>
         </>
       }
@@ -68,7 +68,7 @@ export function RegisterAgain({ useRegistering, register, later, words, t }: Reg
           type="password"
           name="password"
           autoComplete="current-password"
-          label={t("恢复密钥")}
+          label={t("Recovery Key")}
           error={error}
           value={text}
           disabled={busy}

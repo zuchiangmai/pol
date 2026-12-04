@@ -26,14 +26,14 @@ export function AskIdentity({ useAsking, make, login, close, words, t }: AskProp
       onOpenChange={(next) => {
         if (!next) close();
       }}
-      title={words["pol-shell"]("欢迎来到本城")}
-      description={t("请先登录或注册账号。")}
-      closeLabel={t("关闭")}
+      title={words["pol-shell"]("Welcome to this city")}
+      description={t("Sign in or sign up first.")}
+      closeLabel={t("Close")}
       actions={
         <>
-          <Button onClick={login}>{words.kernel("登录")}</Button>
+          <Button onClick={login}>{words.kernel("Sign In")}</Button>
           <Button variant="primary" onClick={make}>
-            {t("注册")}
+            {t("Sign Up")}
           </Button>
         </>
       }

@@ -42,7 +42,9 @@ export function SpaceSchedulePanel({
           {space.name} · {schedule.day}
         </span>
         <span className="ui-space-panel-stat">
-          {schedule.items.length > 0 ? t("当日 {n} 条占用", { n: schedule.items.length }) : t("当日空闲")}
+          {schedule.items.length > 0
+            ? t("{n, plural, one {# booking today} other {# bookings today}}", { n: schedule.items.length })
+            : t("Open all day")}
         </span>
       </div>
       {note ? <p className="ui-space-note">{note}</p> : null}
@@ -70,7 +72,7 @@ export function SpaceSchedulePanel({
         <span>24:00</span>
       </div>
       {schedule.items.length === 0 ? (
-        <p className="ui-space-empty">{t("当日暂无其他占用")}</p>
+        <p className="ui-space-empty">{t("No other bookings today.")}</p>
       ) : (
         <ul className="ui-space-list">
           {schedule.items.map((item) => (
@@ -78,7 +80,7 @@ export function SpaceSchedulePanel({
               <span className="ui-space-row-t">{item.timeText}</span>
               {anonymous ? null : <span className="ui-space-row-title">{item.hold.title}</span>}
               <span className={`ui-space-tag ${item.conflicting ? "bad" : item.pending ? "wait" : "busy"}`}>
-                {item.conflicting ? t("时间冲突") : item.pending ? t("待审核") : t("已占用")}
+                {item.conflicting ? t("Conflict") : item.pending ? t("Pending review") : t("Booked")}
               </span>
             </li>
           ))}

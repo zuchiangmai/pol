@@ -19,11 +19,11 @@ const standingWord = (standing: CityStanding | undefined, words: CityWords): str
   standing === undefined
     ? undefined
     : {
-        coordinator: words.os("协调者"),
-        curator: words.os("策展人"),
-        resident: words.os("居民"),
-        waiting: words.os("待准入"),
-        visitor: words.os("参观"),
+        coordinator: words.os("Coordinator"),
+        curator: words.os("Curator"),
+        resident: words.os("Resident"),
+        waiting: words.os("Awaiting admission"),
+        visitor: words.os("Visiting"),
       }[standing];
 
 export function CitySheetView(props: CitySheetProps): ReactNode {
@@ -55,8 +55,8 @@ export function CitySheetView(props: CitySheetProps): ReactNode {
       onOpenChange={(now) => {
         if (!now) close();
       }}
-      title={words.os("城")}
-      closeLabel={words.kernel("确定")}
+      title={words.os("Cities")}
+      closeLabel={words.kernel("OK")}
       closable={false}
       className="city-sheet"
       {...(asks && joinFailed !== undefined ? { error: joinFailed } : {})}
@@ -64,16 +64,16 @@ export function CitySheetView(props: CitySheetProps): ReactNode {
         <>
           {asks ? (
             <button type="button" className="city-sheet-ok" disabled={joining || down} onClick={askToJoin}>
-              {words.os("申请加入")}
-              {down ? ` · ${t("要联网")}` : null}
+              {words.os("Apply to Join")}
+              {down ? ` · ${t("needs a connection")}` : null}
             </button>
           ) : canSignIn ? (
             <button type="button" className="city-sheet-ok" onClick={signIn}>
-              {t("登录 / 注册")}
+              {t("Sign In or Sign Up")}
             </button>
           ) : null}
           <button type="button" className={hasPrimary ? "city-sheet-ok plain" : "city-sheet-ok"} onClick={close}>
-            {words.kernel("确定")}
+            {words.kernel("OK")}
           </button>
         </>
       }
@@ -92,12 +92,14 @@ export function CitySheetView(props: CitySheetProps): ReactNode {
           type="text"
           maxLength={280}
           value={joinNote}
-          placeholder={t("自我介绍（选填，供协调者参考）")}
-          aria-label={t("自我介绍（选填，供协调者参考）")}
+          placeholder={t("Introduction (optional, for coordinators)")}
+          aria-label={t("Introduction (optional, for coordinators)")}
           onChange={(event) => actions.note?.(event.target.value)}
         />
       ) : null}
-      {waiting ? <p className="city-sheet-note">{words["pol-passport"]("申请已发送，等待协调者准入")}</p> : null}
+      {waiting ? (
+        <p className="city-sheet-note">{words["pol-passport"]("Application sent. Waiting for a coordinator to admit you.")}</p>
+      ) : null}
     </Sheet>
   );
 }
@@ -126,7 +128,7 @@ function Cities({ useSheet, useStore, actions, close, go, forget, look, goTo, pi
         <li>
           <button className="city-pick on" type="button" aria-current="true" onClick={close}>
             <Sigil value={here.did} size={32} />
-            <span className="city-pick-name">{here.name || t("本城")}</span>
+            <span className="city-pick-name">{here.name || t("This city")}</span>
             {role === undefined ? null : <span className="city-role">{role}</span>}
             <span className="city-check">✓</span>
           </button>
@@ -143,19 +145,19 @@ function Cities({ useSheet, useStore, actions, close, go, forget, look, goTo, pi
           autoComplete="off"
           spellCheck={false}
           value={typed}
-          placeholder={t("城的名字或网址")}
-          aria-label={t("城的名字或网址")}
+          placeholder={t("City name or address")}
+          aria-label={t("City name or address")}
           onChange={(event) => {
             actions.type(event.target.value);
             look(event.target.value);
           }}
         />
         <button className="city-add-go" type="submit" disabled={going}>
-          {t("前往")}
+          {t("Go")}
         </button>
       </form>
       <p className="city-add-wrong" hidden={wrong === undefined}>
-        {wrong === "name" ? words.passport("未找到此城") : t("这个网址不是一座城")}
+        {wrong === "name" ? words.passport("Couldn’t find this city.") : t("There’s no city at this address.")}
       </p>
       <ul className="city-list city-found" hidden={!found?.length}>
         {(found ?? []).map((one) => (
@@ -187,9 +189,9 @@ function Other({
           <Sigil value={other.did} size={32} />
           <span className="city-pick-name">
             <span>{other.name}</span>
-            <span className="city-pick-when">{t("{date}关闭", { date: fmt.date(other.closed) })}</span>
+            <span className="city-pick-when">{t("Closed on {date}", { date: fmt.date(other.closed) })}</span>
           </span>
-          <span className="city-role city-role-closed">{t("已关闭")}</span>
+          <span className="city-role city-role-closed">{t("Closed")}</span>
         </button>
         {other.member ? null : <Forget other={other} forget={forget} words={words} />}
       </li>
@@ -223,7 +225,7 @@ function Forget({
     <button
       className="city-drop"
       type="button"
-      aria-label={words.os("从列表中移除 {name}", { name: other.name })}
+      aria-label={words.os("Remove {name} from the List", { name: other.name })}
       onClick={() => forget(other.did)}
     >
       ×

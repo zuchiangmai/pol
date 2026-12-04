@@ -82,14 +82,14 @@ const SCAN = (
 /** The two ways, side by side and the same size: 密码管理器 first and chosen (owner 2026-11-22 / 2026-11-25), 恢复单图片 beside it. */
 export function Ways({ way, onWay, t }: { readonly way: Way; readonly onWay: (way: Way) => void; readonly t: T }): ReactNode {
   return (
-    <fieldset className="kp-ways" aria-label={t("保存方式")}>
+    <fieldset className="kp-ways" aria-label={t("How to save it")}>
       <button type="button" aria-pressed={way === "manager"} className="kp-way" onClick={() => onWay("manager")}>
         {VAULT}
-        {t("密码管理器")}
+        {t("Password manager")}
       </button>
       <button type="button" aria-pressed={way === "sheet"} className="kp-way" onClick={() => onWay("sheet")}>
         {PICTURE}
-        {t("恢复单图片")}
+        {t("Recovery sheet image")}
       </button>
     </fieldset>
   );
@@ -127,7 +127,7 @@ export function Manager({ person, recoveryKey, site, copy, onCopied, words, t }:
     if (what === "key") onCopied?.();
     if (!(await copy(what === "key" ? recoveryKey : username(person)))) {
       setCopied("");
-      setSaid(t("无法复制，请手动选择密钥。"));
+      setSaid(t("Couldn’t copy. Select the key and copy it yourself."));
     }
   };
   return (
@@ -135,25 +135,25 @@ export function Manager({ person, recoveryKey, site, copy, onCopied, words, t }:
       <div className="kp-card">
         <KeyText text={recoveryKey} />
         <button type="button" className={copied === "key" ? "kp-copy done" : "kp-copy"} onClick={() => void take("key")}>
-          {copied === "key" ? words.kernel("已复制") : t("复制密钥")}
+          {copied === "key" ? words.kernel("Copied") : t("Copy Key")}
         </button>
       </div>
-      <p className="kp-hint">{t("打开系统的「密码」应用或密码管理器，新建一条网站密码：")}</p>
+      <p className="kp-hint">{t("Open the Passwords app or your password manager and add a new website password:")}</p>
       <ol className="kp-fill">
         <li>
-          <span>{t("网站")}</span>
+          <span>{t("Website")}</span>
           <code>{site}</code>
         </li>
         <li>
-          <span>{t("用户名")}</span>
+          <span>{t("Username")}</span>
           <code>{username(person)}</code>
           <button type="button" className="kp-link" onClick={() => void take("name")}>
-            {copied === "name" ? words.kernel("已复制") : t("复制")}
+            {copied === "name" ? words.kernel("Copied") : t("Copy")}
           </button>
         </li>
         <li>
-          <span>{t("密码")}</span>
-          <em>{t("粘贴刚才复制的密钥")}</em>
+          <span>{t("Password")}</span>
+          <em>{t("Paste the key you just copied")}</em>
         </li>
       </ol>
       {said ? <p className="id-warn">{said}</p> : null}
@@ -220,7 +220,9 @@ export function SheetSave({ person, recoveryKey, tools, onSaved, primary, bare, 
   };
   return (
     <>
-      {bare ? null : <div className="kp-sheet">{url ? <img src={url} alt={t("恢复单")} /> : <span className="kp-sheet-wait" />}</div>}
+      {bare ? null : (
+        <div className="kp-sheet">{url ? <img src={url} alt={t("Recovery sheet")} /> : <span className="kp-sheet-wait" />}</div>
+      )}
       <a
         className={primary ? "kp-btn primary kp-save" : "kp-btn kp-save"}
         href={url ?? "#"}
@@ -228,9 +230,9 @@ export function SheetSave({ person, recoveryKey, tools, onSaved, primary, bare, 
         onClick={press}
         aria-disabled={!url}
       >
-        {t("保存图片")}
+        {t("Save Image")}
       </a>
-      {bare ? null : <p className="kp-hint">{t("如果无法直接下载，也可长按上方图片保存到相册。")}</p>}
+      {bare ? null : <p className="kp-hint">{t("If the download doesn’t start, touch and hold the image above to save it to Photos.")}</p>}
     </>
   );
 }
@@ -266,9 +268,9 @@ export function Prove({ person, way, onWay, confirm, tools, onProved, words, t, 
     const old = OLD_KEY.test(typed.replace(/\s+/g, ""));
     setSaid(
       result === "empty"
-        ? words.kernel("请填入恢复密钥")
+        ? words.kernel("Enter your recovery key.")
         : old
-          ? t("这是原来的恢复密钥，已经不再使用。请用新的那一把（p256 开头）。")
+          ? t("That’s your old recovery key, which is no longer used. Use the new one, which starts with p256.")
           : words.kernel(NO_MATCH),
     );
   };
@@ -285,8 +287,8 @@ export function Prove({ person, way, onWay, confirm, tools, onProved, words, t, 
     const text = await tools.read(picked).catch(() => undefined);
     setBusy(false);
     const sheet = text === undefined ? undefined : readSheet(text);
-    if (!sheet) return setSaid(t("这张图里没有找到恢复单的二维码。"));
-    if (sheet.did !== person.did) return setSaid(t("这张恢复单是另一个身份的。"));
+    if (!sheet) return setSaid(t("Couldn’t find a recovery sheet QR code in this image."));
+    if (sheet.did !== person.did) return setSaid(t("This recovery sheet belongs to another identity."));
     await check(sheet.key);
   };
   return (
@@ -302,19 +304,19 @@ export function Prove({ person, way, onWay, confirm, tools, onProved, words, t, 
               type="password"
               name="password"
               autoComplete="current-password"
-              placeholder={t("点这里，从密码管理器填入")}
-              aria-label={words.kernel("恢复密钥")}
+              placeholder={t("Select here to fill it in from your password manager")}
+              aria-label={words.kernel("Recovery key")}
               spellCheck={false}
               autoCapitalize="off"
             />
           </div>
-          <p className="kp-hint">{t("从密码管理器里选「{name}」那一条填入。", { name: savedName })}</p>
+          <p className="kp-hint">{t("Choose the “{name}” entry in your password manager.", { name: savedName })}</p>
         </>
       ) : (
         <label className="kp-pick">
           {SCAN}
-          <b>{t("选择恢复单图片")}</b>
-          <span>{t("从相册或文件里选，二维码只在本机读取")}</span>
+          <b>{t("Choose Recovery Sheet Image")}</b>
+          <span>{t("From your photos or files. The QR code is read only on this device.")}</span>
           <input ref={file} type="file" accept="image/*" hidden onChange={(e) => void chosen(e)} />
         </label>
       )}
@@ -324,7 +326,7 @@ export function Prove({ person, way, onWay, confirm, tools, onProved, words, t, 
       <div className="kp-foot">
         {way === "manager" ? (
           <button className="kp-btn primary" type="submit" disabled={busy}>
-            {words.kernel("确认")}
+            {words.kernel("Confirm")}
           </button>
         ) : null}
         {children}

@@ -417,16 +417,16 @@ export function sameReceiver(env: SameReceiveEnv): SameReceiver {
     async find(input: string) {
       const trimmed = input.trim();
       if (trimmed === "") {
-        said.set(tId("请填写已登录城邦的网址或你的句柄"));
+        said.set(tId("Enter the city address or your handle."));
         return;
       }
       const parsed = parseSameTarget(trimmed, env.dev, env.devPort ?? "");
       if (!parsed) {
-        said.set(tId("请填写有效的 HTTPS 城邦网址或句柄"));
+        said.set(tId("Enter a valid HTTPS city address or handle."));
         return;
       }
       if (parsed.origin === env.ownHost) {
-        said.set(tId("这是当前所在的城邦，请返回上一页选择登录方式"));
+        said.set(tId("This is the current city. Go back to choose another way to sign in."));
         return;
       }
       stopExchange();
@@ -441,25 +441,33 @@ export function sameReceiver(env: SameReceiveEnv): SameReceiver {
         if (mine !== visit || ctrl.signal.aborted) return;
         if (!found.ok) {
           state.set({ step: "enter", busy: false });
-          said.set(found.unreachable ? tId("无法连接该城邦，请检查网址或网络后再试") : tId("该网址未在目录登记为合法城邦"));
+          said.set(
+            found.unreachable
+              ? tId("Couldn’t reach that city. Check the address and your connection.")
+              : tId("That address isn’t a registered Pol city."),
+          );
           return;
         }
         const loginOrigin = originOf(found.url);
         if (loginOrigin === undefined) {
           state.set({ step: "enter", busy: false });
-          said.set(tId("该网址未在目录登记为合法城邦"));
+          said.set(tId("That address isn’t a registered Pol city."));
           return;
         }
         if (loginOrigin === env.ownHost) {
           state.set({ step: "enter", busy: false });
-          said.set(tId("这是当前所在的城邦，请返回上一页选择登录方式"));
+          said.set(tId("This is the current city. Go back to choose another way to sign in."));
           return;
         }
         const checked = await verifyCityAt(loginOrigin, env, ctrl.signal);
         if (mine !== visit || ctrl.signal.aborted) return;
         if (!checked.ok) {
           state.set({ step: "enter", busy: false });
-          said.set(checked.why === "unreachable" ? tId("暂时无法向目录核验该城邦身份，请稍后再试") : tId("该网址未在目录登记为合法城邦"));
+          said.set(
+            checked.why === "unreachable"
+              ? tId("Couldn’t verify that city in the directory right now. Try again shortly.")
+              : tId("That address isn’t a registered Pol city."),
+          );
           return;
         }
         let expectedDid: string | undefined;
@@ -471,7 +479,7 @@ export function sameReceiver(env: SameReceiveEnv): SameReceiver {
           if (mine !== visit || ctrl.signal.aborted) return;
           if (handleDid === undefined) {
             state.set({ step: "enter", busy: false });
-            said.set(tId("找不到这个句柄的身份"));
+            said.set(tId("No identity has this handle"));
             return;
           }
           const handleDoc = await env.resolveIdentity(handleDid).catch(() => undefined);
@@ -492,7 +500,7 @@ export function sameReceiver(env: SameReceiveEnv): SameReceiver {
       } catch {
         if (mine === visit && !ctrl.signal.aborted) {
           state.set({ step: "enter", busy: false });
-          said.set(tId("无法连接该城邦，请检查网址或网络后再试"));
+          said.set(tId("Couldn’t reach that city. Check the address and your connection."));
         }
       }
     },
@@ -502,7 +510,7 @@ export function sameReceiver(env: SameReceiveEnv): SameReceiver {
       stopExchange();
       const popup = env.openWindow(snap.loginUrl);
       if (!popup) {
-        said.set(tId("浏览器拦截了弹出窗口，请允许弹窗后再试。"));
+        said.set(tId("Your browser blocked the pop-up window. Allow pop-ups and try again."));
         return;
       }
       const mine = visit;
@@ -529,13 +537,13 @@ export function sameReceiver(env: SameReceiveEnv): SameReceiver {
               state.set({ step: "done", did, city });
             } else {
               state.set({ step: "ready", city, loginUrl, expectedDid, accountLabel: lastLabel });
-              said.set(tId("收到的身份信息未通过目录验证。"));
+              said.set(tId("The received identity couldn’t be verified in the directory."));
             }
           })
           .catch(() => {
             if (mine !== visit) return;
             state.set({ step: "ready", city, loginUrl, expectedDid, accountLabel: lastLabel });
-            said.set(tId("收到的身份信息未通过目录验证。"));
+            said.set(tId("The received identity couldn’t be verified in the directory."));
           });
       });
 
@@ -546,7 +554,7 @@ export function sameReceiver(env: SameReceiveEnv): SameReceiver {
           if (closedTicks >= 2) {
             stopExchange();
             state.set({ step: "ready", city, loginUrl, expectedDid, accountLabel: lastLabel });
-            said.set(tId("登录窗口已关闭，未完成登录。"));
+            said.set(tId("The sign-in window was closed before finishing."));
           }
         } else {
           closedTicks = 0;

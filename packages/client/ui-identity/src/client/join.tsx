@@ -39,7 +39,7 @@ export function JoinPage(props: JoinProps): ReactNode {
   const ready = useReady((r) => r);
   const move = usePanelInfo((info) => info.move);
   return (
-    <IdentityPage title={t("注册")} renderFactorySlot={renderFactorySlot} usePanelInfo={usePanelInfo} back={back}>
+    <IdentityPage title={t("Sign Up")} renderFactorySlot={renderFactorySlot} usePanelInfo={usePanelInfo} back={back}>
       {ready ? <Ask key={move} {...props} /> : null}
     </IdentityPage>
   );
@@ -65,24 +65,30 @@ function Ask({ ask, claimHeld, invite, go, useCity, useLink, useHeldInvite, useA
       else await ask(note);
       go("/new/done");
     } catch (err) {
-      setSaid(t("没有发出申请：{why}", { why: err instanceof Error ? err.message : String(err) }));
+      setSaid(t("Couldn’t send the application: {why}", { why: err instanceof Error ? err.message : String(err) }));
       setBusy(false);
     }
   };
   if (heldInvite) {
     return (
       <div className="jr">
-        <Stages at="join" part={0.5} names={stageNames(t)} label={t("注册进度")} />
-        <h2 {...enter(0)}>{heldInvite.inviter ? t("{name} 邀请你加入本城", { name: heldInvite.inviter }) : t("接受邀请加入本城")}</h2>
-        <p {...enter(1, "muted")}>{t("接受邀请后你就是本城居民：可以发起活动、在广场发言、存档。")}</p>
-        <WhoCard mark={city} name={name} line={t("本城")} i={2} />
+        <Stages at="join" part={0.5} names={stageNames(t)} label={t("Sign-up progress")} />
+        <h2 {...enter(0)}>
+          {heldInvite.inviter
+            ? t("{name} invited you to join this city", { name: heldInvite.inviter })
+            : t("Accept Invitation to Join This City")}
+        </h2>
+        <p {...enter(1, "muted")}>
+          {t("Once you accept, you’re a resident of this city right away: you can host events, post in Plaza and add to Archive.")}
+        </p>
+        <WhoCard mark={city} name={name} line={t("This city")} i={2} />
         <div className="jr-acts">
           <button className="btn primary" type="button" disabled={busy || down} onClick={() => void send()}>
-            {busy ? t("正在入城…") : t("接受邀请，立即入城")}
-            {down ? ` · ${words["pol-shell"]("要联网")}` : null}
+            {busy ? t("Joining…", { $ctx: "accept invite button busy" }) : t("Accept and Join")}
+            {down ? ` · ${words["pol-shell"]("needs a connection")}` : null}
           </button>
           <button className="link" type="button" disabled={busy} onClick={() => go("/new/done")}>
-            {t("先逛逛，以后再加入")}
+            {t("Look Around, Join Later")}
           </button>
         </div>
         <p className="jr-said warn" aria-live="polite">
@@ -94,17 +100,19 @@ function Ask({ ask, claimHeld, invite, go, useCity, useLink, useHeldInvite, useA
   if (admitMode === "open") {
     return (
       <div className="jr">
-        <Stages at="join" part={0.5} names={stageNames(t)} label={t("注册进度")} />
-        <h2 {...enter(0)}>{t("加入本城")}</h2>
-        <p {...enter(1, "muted")}>{t("加入后你就是本城居民：可以发起活动、在广场发言、存档。")}</p>
-        <WhoCard mark={city} name={name} line={t("本城")} i={2} />
+        <Stages at="join" part={0.5} names={stageNames(t)} label={t("Sign-up progress")} />
+        <h2 {...enter(0)}>{t("Join This City")}</h2>
+        <p {...enter(1, "muted")}>
+          {t("Once you join, you’re a resident of this city: you can host events, post in Plaza and add to Archive.")}
+        </p>
+        <WhoCard mark={city} name={name} line={t("This city")} i={2} />
         <div className="jr-acts">
           <button className="btn primary" type="button" disabled={busy || down} onClick={() => void send()}>
-            {busy ? t("正在加入…") : t("加入本城")}
-            {down ? ` · ${words["pol-shell"]("要联网")}` : null}
+            {busy ? t("Joining…") : t("Join This City")}
+            {down ? ` · ${words["pol-shell"]("needs a connection")}` : null}
           </button>
           <button className="link" type="button" disabled={busy} onClick={() => go("/new/done")}>
-            {t("先逛逛，以后再加入")}
+            {t("Look Around, Join Later")}
           </button>
         </div>
         <p className="jr-said warn" aria-live="polite">
@@ -115,32 +123,34 @@ function Ask({ ask, claimHeld, invite, go, useCity, useLink, useHeldInvite, useA
   }
   return (
     <div className="jr">
-      <Stages at="join" part={0.5} names={stageNames(t)} label={t("注册进度")} />
-      <h2 {...enter(0)}>{t("申请加入本城")}</h2>
-      <p {...enter(1, "muted")}>{t("协调者同意后，你就是本城居民：可以发起活动、在广场发言、存档。")}</p>
-      <WhoCard mark={city} name={name} line={t("本城")} i={2} />
+      <Stages at="join" part={0.5} names={stageNames(t)} label={t("Sign-up progress")} />
+      <h2 {...enter(0)}>{t("Apply to Join This City")}</h2>
+      <p {...enter(1, "muted")}>
+        {t("Once a coordinator approves, you’re a resident of this city: you can host events, post in Plaza and add to Archive.")}
+      </p>
+      <WhoCard mark={city} name={name} line={t("This city")} i={2} />
       <input
         {...enter(3, "id-field")}
         type="text"
         maxLength={160}
         value={note}
         onChange={(e) => setNote(e.target.value)}
-        placeholder={t("简单介绍一下自己（选填，供协调者核对）")}
-        aria-label={t("自我介绍")}
+        placeholder={t("Introduce yourself briefly (optional, for coordinators to check)")}
+        aria-label={t("Introduction")}
       />
       <p {...enter(4, "jr-aside")}>
-        {t("有邀请码？")}
+        {t("Have an invite code?")}
         <button className="link" type="button" onClick={() => go(invite)}>
-          {t("用邀请码入城")}
+          {t("Join with an Invite Code")}
         </button>
       </p>
       <div className="jr-acts">
         <button className="btn primary" type="button" disabled={busy || down} onClick={() => void send()}>
-          {busy ? t("正在发送…") : t("发送申请")}
-          {down ? ` · ${words["pol-shell"]("要联网")}` : null}
+          {busy ? t("Sending…") : t("Send Application")}
+          {down ? ` · ${words["pol-shell"]("needs a connection")}` : null}
         </button>
         <button className="link" type="button" disabled={busy} onClick={() => go("/new/done")}>
-          {t("先逛逛，以后再申请")}
+          {t("Look Around, Apply Later")}
         </button>
       </div>
       <p className="jr-said warn" aria-live="polite">
@@ -161,7 +171,7 @@ export function DonePage(props: JoinProps): ReactNode {
   if (!person) {
     return (
       <IdentityPage
-        title={t("注册")}
+        title={t("Sign Up")}
         renderFactorySlot={renderFactorySlot}
         usePanelInfo={usePanelInfo}
         back={back}
@@ -176,35 +186,39 @@ export function DonePage(props: JoinProps): ReactNode {
     person.nickname && person.name ? `@${person.name}` : (person.handle ?? `${person.did.slice(0, 12)}…${person.did.slice(-6)}`);
   const rows: Row[] = [
     person.recovery === "unsaved"
-      ? { id: "key", label: t("恢复密钥"), state: "wait", text: t("还没存好") }
-      : { id: "key", label: t("恢复密钥"), state: "done", text: t("已确认") },
+      ? { id: "key", label: t("Recovery Key"), state: "wait", text: t("Not saved yet") }
+      : { id: "key", label: t("Recovery Key"), state: "done", text: t("Confirmed") },
     resident
-      ? { id: "city", label: t("本城"), state: "done", text: here }
+      ? { id: "city", label: t("This city"), state: "done", text: here }
       : standing === "waiting"
-        ? { id: "city", label: t("本城"), state: "wait", text: t("等待协调者准入") }
-        : { id: "city", label: t("本城"), state: "wait", text: t("还没加入") },
+        ? { id: "city", label: t("This city"), state: "wait", text: t("Waiting for a coordinator to admit you") }
+        : { id: "city", label: t("This city"), state: "wait", text: t("Not joined yet") },
   ];
   return (
     <IdentityPage
-      title={t("注册")}
+      title={t("Sign Up")}
       renderFactorySlot={renderFactorySlot}
       usePanelInfo={usePanelInfo}
       back={back}
       onStepBack={() => leave()}
     >
       <div className="jr">
-        <DoneHead city={city} title={name ? t("欢迎，{name}", { name }) : t("欢迎")} />
-        <WhoCard mark={person.did} name={name || t("你")} line={subLine} i={2} />
-        <Rows rows={rows} label={t("注册进度")} i={3} />
+        <DoneHead city={city} title={name ? t("Welcome, {name}", { name }) : t("Welcome")} />
+        <WhoCard mark={person.did} name={name || t("You")} line={subLine} i={2} />
+        <Rows rows={rows} label={t("Sign-up progress")} i={3} />
         <p className="muted">
-          {resident ? "" : standing === "waiting" ? t("协调者同意后，你就是本城居民。") : t("随时可以在护照里申请加入本城。")}
+          {resident
+            ? ""
+            : standing === "waiting"
+              ? t("Once a coordinator approves, you’re a resident of this city.")
+              : t("You can apply to join this city from Passport at any time.")}
         </p>
         <div className="jr-acts">
           <button className="btn primary" type="button" onClick={() => leave()}>
-            {t("进入桌面")}
+            {t("Go to Home")}
           </button>
           <button className="link" type="button" onClick={() => leave("/card")}>
-            {t("完善个人名片")}
+            {t("Set up profile card")}
           </button>
         </div>
       </div>
