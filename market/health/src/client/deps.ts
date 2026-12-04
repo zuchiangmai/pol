@@ -57,6 +57,8 @@ export interface Deps {
   inbox: Pick<Inbox, "pollOnce" | "state" | "subscribe">;
   /** The assistant's turn that runs (chat-run.ts), kept here so it goes on while the person is on another page */
   chat: ChatRuns;
+  /** A report the person picked on another page, held until the assistant takes it to read */
+  report: { put(file: File): void; take(): File | null };
   /** pol: when the person last asked for a new conversation on this device; the assistant tab resumes only a conversation used since */
   chatNew: { at(): Promise<number>; mark(): Promise<void> };
   /** seca mBCA Pro 自助检测（/health/s/<设备>） */
@@ -260,10 +262,21 @@ export function createDeps(
     me: async () => (await account.get(false))?.id ?? "",
     now: () => Date.now(),
   });
+  let held: File | null = null;
   return {
     shell: os,
     db,
     chat: createChatRuns(sinks.chat, () => Date.now()),
+    report: {
+      put(file) {
+        held = file;
+      },
+      take() {
+        const file = held;
+        held = null;
+        return file;
+      },
+    },
     channel: () => (typeof BroadcastChannel === "undefined" ? null : (new BroadcastChannel(`health:${DEVICE_SLOT}`) as Channel)),
     keys,
     account,

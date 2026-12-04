@@ -803,6 +803,18 @@ test("while an answer runs, another conversation offers no retry, and erasing th
   expect(button(box, "重试")).toBeDefined();
 });
 
+test("a report picked on the 看板 is read once the assistant opens, and only once", async () => {
+  const report = new File(["%PDF-1.4"], "化验单.pdf", { type: "application/pdf" });
+  const { box, deps, draw } = await open("chat/new", async (d: Deps) => d.report.put(report));
+  await until(() => !!box.textContent?.includes("化验单.pdf"));
+  expect(deps.report.take()).toBeNull();
+  const sessions = await deps.db.rpc.chatSessions();
+  expect(sessions).toHaveLength(1);
+  await draw("chat/new");
+  await tick();
+  expect(await deps.db.rpc.chatSessions()).toHaveLength(1);
+});
+
 test("the history page deletes every conversation after one confirm, stopping an answer that still runs", async () => {
   const OTHER = "0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4c00";
   const seed = async (deps: Deps) => {
