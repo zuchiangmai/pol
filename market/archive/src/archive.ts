@@ -115,7 +115,31 @@ const EMPTY: Archive = {
 
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
 const TRANSLATE_LINES_PER_REQUEST = 24;
+const TRANSLATE_LINES_MOST = 40;
 const TRANSLATE_REQUESTS_PER_SAVE = 4;
+const SENTENCE_END = /[.!?。！？…;；][\s"'”’」』）)]*$/;
+
+/**
+ * Transcript lines in batches for translation that end where a sentence ends: a batch takes `size` lines, then goes on
+ * to the end of the sentence it is in, up to `most` lines, so no sentence is translated in two halves.
+ */
+export function sentenceBatches<S extends { readonly text: string }>(
+  lines: readonly S[],
+  size = TRANSLATE_LINES_PER_REQUEST,
+  most = TRANSLATE_LINES_MOST,
+): S[][] {
+  const out: S[][] = [];
+  let cur: S[] = [];
+  for (const line of lines) {
+    cur.push(line);
+    if (cur.length >= most || (cur.length >= size && SENTENCE_END.test(line.text.trim()))) {
+      out.push(cur);
+      cur = [];
+    }
+  }
+  if (cur.length > 0) out.push(cur);
+  return out;
+}
 const VIDEO_TYPES = new Set(["video/mp4", "video/webm", "video/quicktime"]);
 
 function normalizeVideoMime(raw: string | undefined): string {
@@ -776,15 +800,15 @@ export function archiveOf(
       let unsaved = 0;
       onProgress?.(0, pending.length);
       try {
-        for (let i = 0; i < pending.length && stop?.aborted !== true; i += TRANSLATE_LINES_PER_REQUEST) {
-          const part = pending.slice(i, i + TRANSLATE_LINES_PER_REQUEST);
+        for (const part of sentenceBatches(pending)) {
+          if (stop?.aborted === true) break;
           const origByT = new Map(part.map((s) => [s.t, s.text]));
           const ans = await services.translate({ lang, segs: part.map((s) => ({ t: s.t, text: s.text })) });
           for (const row of ans.segs) {
             const orig = origByT.get(row.t);
             if (orig !== undefined) merged.set(row.t, { t: row.t, text: row.text, of: orig });
           }
-          done = Math.min(pending.length, i + part.length);
+          done = Math.min(pending.length, done + part.length);
           unsaved += 1;
           onProgress?.(done, pending.length);
           if (unsaved >= TRANSLATE_REQUESTS_PER_SAVE && done < pending.length) {

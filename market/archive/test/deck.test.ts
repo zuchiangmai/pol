@@ -2,6 +2,7 @@ import { textMark, transcriptBytes, translationBytes } from "@pol/app-kit";
 import { type FakeService, start } from "@pol/app-kit/testing";
 import { applyLanguages, appWords } from "@pol/locale/words";
 import { describe, expect, test } from "vitest";
+import { sentenceBatches } from "../src/archive.ts";
 import {
   articleRequests,
   buildAlignPayload,
@@ -204,15 +205,19 @@ describe("slide transcript (arc/deck), collaborative flips (arc/flip), and AI tr
   });
 
   test("translateTake translates transcript via svc.ai and persists arc/tr overlay into ArcTape.langs", async () => {
-    const ai: FakeService = async () => ({
-      text: JSON.stringify({
-        segs: [
-          { t: 0, text: "预测市场是社区的认知引擎。" },
-          { t: 10_000, text: "每一页幻灯片都与完整逐字稿同步。" },
-        ],
-      }),
-      cut: false,
-    });
+    const asked: string[] = [];
+    const ai: FakeService = async (_op, input) => {
+      asked.push((input as { messages: { content: string }[] }).messages[0]?.content ?? "");
+      return {
+        text: JSON.stringify({
+          segs: [
+            { t: 0, text: "预测市场是社区的认知引擎。" },
+            { t: 10_000, text: "每一页幻灯片都与完整逐字稿同步。" },
+          ],
+        }),
+        cut: false,
+      };
+    };
     const { device, api, read } = open({ me: ALICE, services: { ai } });
     const trBytes = new TextEncoder().encode(
       JSON.stringify({
@@ -243,6 +248,7 @@ describe("slide transcript (arc/deck), collaborative flips (arc/flip), and AI tr
     const progress: [number, number][] = [];
     const res = await api.translateTake?.(takeRef, "zh-Hans", (done, total) => progress.push([done, total]));
     expect(res).toEqual({ done: 2, total: 2 });
+    expect(asked[0]).toContain("先整句翻译，再把整句译文按原文的切分位置分到这几条里");
     expect(progress[0]).toEqual([0, 2]);
     expect(progress.at(-1)).toEqual([2, 2]);
 
@@ -588,4 +594,18 @@ test("a transcript opens on the reader's last choice, else on a kept translation
   expect(firstLang(kept, undefined, "zh")).toBe("zh-Hans");
   expect(firstLang(kept, undefined, "fr")).toBe("");
   expect(firstLang(new Map(), undefined, "zh-Hans")).toBe("");
+});
+
+test("translation batches end where a sentence ends, so a sentence split by speech recognition is translated whole", () => {
+  const lines = ["We split the", "decentral", "ized version.", "And the US", "version is", "next.", "Then"].map((text, i) => ({
+    t: i,
+    text,
+  }));
+  expect(sentenceBatches(lines, 2, 40).map((b) => b.map((x) => x.text))).toEqual([
+    ["We split the", "decentral", "ized version."],
+    ["And the US", "version is", "next."],
+    ["Then"],
+  ]);
+  expect(sentenceBatches(lines, 2, 2).map((b) => b.length)).toEqual([2, 2, 2, 1]);
+  expect(sentenceBatches([{ text: "我们先讲这个。" }, { text: "然后" }, { text: "再讲那个」" }], 1, 40)).toHaveLength(2);
 });
