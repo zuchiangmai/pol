@@ -13,19 +13,19 @@ const t = domain("health");
 function sourceName(connector: string): string {
   switch (connector) {
     case "manual":
-      return t("手动");
+      return t("Manual");
     case "ocr":
-      return t("化验单拍照");
+      return t("Lab report photo");
     case "apple_health":
-      return t("Apple 健康");
+      return t("Apple Health");
     case "whoop":
       return "WHOOP";
     case "lab":
-      return t("检测室");
+      return t("Testing room");
     case "staff":
-      return t("人工录入");
+      return t("Manual entry");
     case "room":
-      return t("睡眠屋");
+      return t("Sleep Room");
     default:
       return connector;
   }
@@ -70,8 +70,8 @@ function TwiceConfirm({
         onOpenChange={closed}
         title={title}
         description={description}
-        cancelLabel={t("取消")}
-        actionLabel={t("删除")}
+        cancelLabel={t("Cancel")}
+        actionLabel={t("Delete")}
         danger
         onAction={() => {
           chose.current = true;
@@ -81,10 +81,10 @@ function TwiceConfirm({
       <Confirm
         open={step === 2}
         onOpenChange={closed}
-        title={t("确定删除？")}
-        description={t("删除后无法恢复。之前导出的备份里仍有这些数据")}
-        cancelLabel={t("取消")}
-        actionLabel={t("确定删除")}
+        title={t("Delete this data?")}
+        description={t("This can’t be undone. Backups exported earlier still contain this data.")}
+        cancelLabel={t("Cancel")}
+        actionLabel={t("Delete", { $ctx: "confirm dialog action" })}
         danger
         onAction={() => {
           chose.current = true;
@@ -114,23 +114,23 @@ export function SourcesPage({ deps, ready, back, stamp }: { deps: Deps; ready: b
   }, [deps, ready, stamp]);
   return (
     <div className="h-page h-more">
-      <TopBar title={t("管理数据")} back="page" onBack={back} />
-      {failed ? <p className="h-note">{t("无法读取数据")}</p> : null}
-      {list && !list.length ? <p className="h-note">{t("暂无数据")}</p> : null}
+      <TopBar title={t("Manage Data")} back="page" onBack={back} />
+      {failed ? <p className="h-note">{t("Can’t read the data.")}</p> : null}
+      {list && !list.length ? <p className="h-note">{t("No data yet")}</p> : null}
       {list?.length ? (
         <>
-          <ul className="h-rows" aria-label={t("管理数据")}>
+          <ul className="h-rows" aria-label={t("Manage Data")}>
             {list.map((s) => (
               <li key={s.connector}>
                 <RowButton
                   label={sourceName(s.connector)}
-                  value={t("{n, number} 次", { n: s.batches })}
+                  value={t("{n, plural, one {# time} other {# times}}", { n: s.batches })}
                   onClick={() => deps.shell.go(`health/sources/${encodeURIComponent(s.connector)}`)}
                 />
               </li>
             ))}
           </ul>
-          <p className="h-note">{t("在此管理您已添加的数据")}</p>
+          <p className="h-note">{t("Manage the data you’ve added.")}</p>
         </>
       ) : null}
     </div>
@@ -192,7 +192,7 @@ export function SourcePage({
     let live = true;
     deps.db.rpc.batch({ importId: open.importId, limit: 50 }).then(
       (p) => live && setPreview(p),
-      () => live && setErr(t("无法读取数据")),
+      () => live && setErr(t("Can’t read the data.")),
     );
     return () => {
       live = false;
@@ -205,11 +205,11 @@ export function SourcePage({
     try {
       await deps.db.rpc.eraseBatch({ importId: open.importId });
       setOpen(null);
-      deps.shell.toast(t("已删除"));
+      deps.shell.toast(t("Deleted"));
       changed();
       load();
     } catch {
-      setErr(t("删除失败"));
+      setErr(t("Couldn’t delete."));
     } finally {
       setBusy(false);
       setAsk(null);
@@ -221,11 +221,11 @@ export function SourcePage({
     try {
       await deps.db.rpc.eraseSource({ connector });
       if (connector === "whoop") await deps.whoop.disconnect();
-      deps.shell.toast(t("已删除"));
+      deps.shell.toast(t("Deleted"));
       changed();
       back();
     } catch {
-      deps.shell.toast(t("删除失败"), true);
+      deps.shell.toast(t("Couldn’t delete."), true);
       load();
     } finally {
       setBusy(false);
@@ -238,8 +238,8 @@ export function SourcePage({
   return (
     <div className="h-page h-more h-src">
       <TopBar title={name} back="page" onBack={back} />
-      {failed ? <p className="h-note">{t("无法读取数据")}</p> : null}
-      {list && !list.length ? <p className="h-note">{t("暂无数据")}</p> : null}
+      {failed ? <p className="h-note">{t("Can’t read the data.")}</p> : null}
+      {list && !list.length ? <p className="h-note">{t("No data yet")}</p> : null}
       {list?.length ? (
         <>
           <ul className="h-rows" aria-label={name}>
@@ -247,16 +247,24 @@ export function SourcePage({
               <li key={b.importId}>
                 <RowButton
                   label={when(b.at)}
-                  value={b.status === "review" ? t("待确认") : NAMED.has(connector) ? b.source : t("{n, number} 项", { n: b.metrics })}
+                  value={
+                    b.status === "review"
+                      ? t("To Confirm")
+                      : NAMED.has(connector)
+                        ? b.source
+                        : t("{n, plural, one {# metric} other {# metrics}}", { n: b.metrics })
+                  }
                   tone={b.status === "review" ? "warn" : undefined}
                   onClick={() => setOpen(b)}
                 />
               </li>
             ))}
           </ul>
-          {wholeOnly ? <p className="h-note">{t("WHOOP 每次同步会重新获取最近几天的数据，只能全部删除")}</p> : null}
+          {wholeOnly ? (
+            <p className="h-note">{t("Each WHOOP sync fetches the last few days again, so WHOOP data can only be deleted all at once.")}</p>
+          ) : null}
           <Button variant="danger" disabled={busy} onClick={() => setAsk("all")}>
-            {wholeOnly ? t("删除全部并断开") : t("删除全部")}
+            {wholeOnly ? t("Delete All and Disconnect") : t("Delete All")}
           </Button>
         </>
       ) : null}
@@ -267,13 +275,13 @@ export function SourcePage({
         dismissOutside={!busy}
         closable={!busy}
         title={open ? `${name} · ${when(open.at)}` : name}
-        closeLabel={t("关闭")}
+        closeLabel={t("Close")}
         container={host}
         {...(err === undefined ? {} : { error: err })}
         actions={
           wholeOnly ? undefined : (
             <Button variant="danger" disabled={busy || !preview} onClick={() => setAsk("one")}>
-              {t("删除这一次")}
+              {t("Delete This Batch")}
             </Button>
           )
         }
@@ -281,7 +289,7 @@ export function SourcePage({
         {open && NAMED.has(connector) ? <p className="h-m">{open.source}</p> : null}
         {preview ? (
           <>
-            <p className="h-m">{t("共 {n, number} 条", { n: preview.rows })}</p>
+            <p className="h-m">{t("{n, plural, one {# record} other {# records}}", { $ctx: "import preview total", n: preview.rows })}</p>
             <ul className="h-batch">
               {preview.items.map((i) => (
                 <li key={`${i.code}|${i.start_ms}`} className="h-batch-i">
@@ -294,7 +302,7 @@ export function SourcePage({
               ))}
             </ul>
             {preview.rows > preview.items.length ? (
-              <p className="h-m">{t("只显示最新的 {n, number} 条", { n: preview.items.length })}</p>
+              <p className="h-m">{t("Showing the newest {n, number}", { n: preview.items.length })}</p>
             ) : null}
           </>
         ) : null}
@@ -302,18 +310,18 @@ export function SourcePage({
 
       <TwiceConfirm
         open={ask === "one"}
-        title={t("删除这一次的数据？")}
-        description={t("将删除 {n, number} 条数据", { n: preview?.rows ?? 0 })}
+        title={t("Delete this batch of data?")}
+        description={t("{n, plural, one {# record} other {# records}} will be deleted.", { n: preview?.rows ?? 0 })}
         onCancel={() => setAsk(null)}
         onConfirm={() => void eraseOne()}
       />
       <TwiceConfirm
         open={ask === "all"}
-        title={t("删除「{name}」的全部数据？", { name })}
+        title={t("Delete all data from {name}?", { name })}
         description={
           wholeOnly
-            ? t("将删除 {n, number} 次同步的数据，并断开 WHOOP", { n: list?.length ?? 0 })
-            : t("将删除 {n, number} 次添加的数据", { n: list?.length ?? 0 })
+            ? t("Data from {n, plural, one {# sync} other {# syncs}} will be deleted, and WHOOP disconnected.", { n: list?.length ?? 0 })
+            : t("Data from {n, plural, one {# batch} other {# batches}} will be deleted.", { n: list?.length ?? 0 })
         }
         onCancel={() => setAsk(null)}
         onConfirm={() => void eraseAll()}

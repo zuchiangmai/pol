@@ -21,11 +21,11 @@ export function AiRow({ deps, dbReady }: { deps: Deps; dbReady: boolean }) {
       live = false;
     };
   }, [deps, dbReady]);
-  const value = state === "set" ? t("已配置") : state === "shared" ? t("免费额度") : state === "unset" ? t("未配置") : undefined;
+  const value = state === "set" ? t("Set up") : state === "shared" ? t("Free quota") : state === "unset" ? t("Not set up") : undefined;
   return (
     <RowButton
       icon={<Sparkles />}
-      label={t("报告识别与健康问答")}
+      label={t("Report reading and health questions")}
       value={value}
       tone={state === "set" || state === "shared" ? "ok" : undefined}
       onClick={() => deps.shell.go("health/ai")}

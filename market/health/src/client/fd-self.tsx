@@ -34,19 +34,19 @@ function stateOf(v: FdView): State {
 const failText = (code: string): string => {
   switch (code) {
     case "busy":
-      return t("设备正在使用中，请稍后再试");
+      return t("The device is in use. Try again later.");
     case "upstream":
-      return t("设备暂时不能用，请找工作人员");
+      return t("The device isn’t available right now. Ask a staff member.");
     case "network":
-      return t("连不上服务器，请检查网络");
+      return t("Can’t reach the server. Check your connection.");
     case "slow":
-      return t("操作过于频繁，请稍后重试");
+      return t("Too many requests. Try again later.");
     case "clock":
-      return t("设备时间有偏差，请校正后重试");
+      return t("This device’s clock is off. Correct it and try again.");
     case "denied":
-      return t("请先登录你的身份");
+      return t("Sign in first.");
     default:
-      return t("出了点问题，请重试");
+      return t("Something went wrong. Try again.");
   }
 };
 
@@ -209,24 +209,24 @@ export function FdSelf({
 
   return (
     <div className="h-page h-self">
-      <TopBar title={t("VALD ForceDecks 自助检测")} back="page" onBack={back} />
+      <TopBar title={t("VALD ForceDecks Self-Service Test")} back="page" onBack={back} />
       <p className="h-dev">{name}</p>
       <DevicePhoto kind="forcedecks" />
-      {st.s === "loading" ? <p className="h-note">{t("正在打开…")}</p> : null}
+      {st.s === "loading" ? <p className="h-note">{t("Opening…")}</p> : null}
       {offline && busyHere ? (
         <p className="h-notice-t" role="alert">
-          {t("设备暂时离线，请找工作人员帮忙")}
+          {t("The device is offline. Ask a staff member for help.")}
         </p>
       ) : null}
       {st.s === "form" ? (
         <section className="h-card h-seca-form">
-          <h2>{t("检测需要你的出生年月和性别")}</h2>
+          <h2>{t("The test needs your birth month and sex.")}</h2>
           {known.birth ? null : (
             <>
               <label className="h-field">
-                <span>{t("出生年份")}</span>
+                <span>{t("Year of birth")}</span>
                 <select value={year} onChange={(e) => setYear(e.target.value)}>
-                  <option value="">{t("请选择")}</option>
+                  <option value="">{t("Choose")}</option>
                   {Array.from({ length: thisYear - 1900 + 1 }, (_, k) => thisYear - k).map((y) => (
                     <option key={y} value={String(y)}>
                       {y}
@@ -235,9 +235,9 @@ export function FdSelf({
                 </select>
               </label>
               <label className="h-field">
-                <span>{t("出生月份")}</span>
+                <span>{t("Month of birth")}</span>
                 <select value={month} onChange={(e) => setMonth(e.target.value)}>
-                  <option value="">{t("请选择")}</option>
+                  <option value="">{t("Choose")}</option>
                   {Array.from({ length: 12 }, (_, k) => k + 1).map((m) => (
                     <option key={m} value={String(m)}>
                       {m}
@@ -249,96 +249,100 @@ export function FdSelf({
           )}
           {known.gender ? null : (
             <fieldset className="h-seg">
-              <legend>{t("性别")}</legend>
+              <legend>{t("Sex")}</legend>
               {(["Male", "Female"] as const).map((g) => (
                 <Button key={g} variant={gender === g ? "primary" : "secondary"} aria-pressed={gender === g} onClick={() => setGender(g)}>
-                  {g === "Male" ? t("男") : t("女")}
+                  {g === "Male" ? t("Male") : t("Female")}
                 </Button>
               ))}
             </fieldset>
           )}
           <p className="h-note">
             {t(
-              "VALD 的云端会收到你的出生年月（记为当月 1 日）、性别和一个随机编号，不含姓名。检测时屏幕上显示的名字是建档时间加 4 位随机字符，例如 20261124200002 K7Q2。",
+              "VALD’s cloud receives your birth month (as the 1st of that month), your sex and a random number, but not your name. During the test, the screen shows a name made of the time the profile was created and 4 random characters, like 20261124200002 K7Q2.",
             )}
           </p>
           {st.err ? <p className="h-notice-t">{failText(st.err)}</p> : null}
           <Button variant="primary" disabled={!filled || pending} onClick={() => void once(save)()}>
-            {t("下一步")}
+            {t("Next")}
           </Button>
         </section>
       ) : null}
       {st.s === "creating" ? (
         <div className="h-notice h-wait" role="status">
           <span className="h-spin" aria-hidden="true" />
-          <p className="h-notice-t">{t("正在设备上建档，大约半分钟…")}</p>
+          <p className="h-notice-t">{t("Creating your profile on the device… This takes about 30 seconds.")}</p>
         </div>
       ) : null}
       {st.s === "profile_failed" ? (
         <div className="h-notice">
-          <p className="h-notice-t">{t("建档没有完成，请重试")}</p>
-          <Button onClick={() => void once(save)()}>{t("重试")}</Button>
+          <p className="h-notice-t">{t("The profile wasn’t created. Try again.")}</p>
+          <Button onClick={() => void once(save)()}>{t("Try Again")}</Button>
         </div>
       ) : null}
       {st.s === "ready" || st.s === "busy" || st.s === "down" || st.s === "closed" ? (
         <>
-          {st.s === "busy" ? <p className="h-notice-t">{t("设备正在使用中，请稍后再试")}</p> : null}
-          {st.s === "down" ? <p className="h-notice-t">{t("设备暂时不能用，请找工作人员")}</p> : null}
-          {st.s === "closed" ? <p className="h-notice-t">{t("检测已结束")}</p> : null}
+          {st.s === "busy" ? <p className="h-notice-t">{t("The device is in use. Try again later.")}</p> : null}
+          {st.s === "down" ? <p className="h-notice-t">{t("The device isn’t available right now. Ask a staff member.")}</p> : null}
+          {st.s === "closed" ? <p className="h-notice-t">{t("The test has ended.", { $ctx: "device check closed" })}</p> : null}
           {st.s === "ready" && st.err ? <p className="h-notice-t">{failText(st.err)}</p> : null}
-          {st.s === "ready" && !st.err ? <p className="h-note">{t("可以开始检测了")}</p> : null}
+          {st.s === "ready" && !st.err ? <p className="h-note">{t("You can start the test now.")}</p> : null}
           <Button variant="primary" disabled={pending || st.s === "down"} onClick={() => void once(begin)()}>
-            {pending ? t("正在开始…") : st.s === "busy" ? t("重试") : t("开始检测")}
+            {pending ? t("Starting…") : st.s === "busy" ? t("Try Again") : t("Start Test")}
           </Button>
         </>
       ) : null}
       {st.s === "opening" ? (
         <div className="h-notice h-wait" role="status">
           <span className="h-spin" aria-hidden="true" />
-          <p className="h-notice-t">{t("正在打开检测页面…")}</p>
+          <p className="h-notice-t">{t("Opening the test screen…")}</p>
         </div>
       ) : null}
       {st.s === "open" ? (
         <section className="h-card">
-          <h2>{t("请在设备屏幕上操作")}</h2>
+          <h2>{t("Use the device’s screen.")}</h2>
           <ol className="h-steps">
-            <li>{t("先不要站上 VALD ForceDecks，点 Zero Platforms")}</li>
-            <li>{t("站到 VALD ForceDecks 上，保持不动")}</li>
-            <li>{t("点 Start Recording，做你要做的测试动作，做完后站稳")}</li>
-            <li>{t("点 Stop Recording，再点 Analyse & Save")}</li>
+            <li>{t("Stay off VALD ForceDecks and select Zero Platforms.")}</li>
+            <li>{t("Step onto VALD ForceDecks and stand still.")}</li>
+            <li>{t("Select Start Recording, do your test movement, then stand still.")}</li>
+            <li>{t("Select Stop Recording, then Analyse & Save.")}</li>
           </ol>
-          {st.name ? <p className="h-notice-t">{t("请确认屏幕上方的名字是 {name}", { name: st.name })}</p> : null}
-          <p className="h-note">{t("做哪种测试由你决定：可以在设备屏幕上选，也可以保持 Auto Detect，让设备自己识别。")}</p>
-          <p className="h-note">{t("保存后，结果会自动出现在这里")}</p>
+          {st.name ? <p className="h-notice-t">{t("Check that the name at the top of the screen is {name}.", { name: st.name })}</p> : null}
+          <p className="h-note">
+            {t("You choose which test to do. Choose it on the device’s screen, or leave Auto Detect on and the device detects it.")}
+          </p>
+          <p className="h-note">{t("After you save, the result appears here automatically.")}</p>
         </section>
       ) : null}
       {unsaved ? (
         <div className="h-notice h-wait" role="status">
           <span className="h-spin" aria-hidden="true" />
-          <p className="h-notice-t">{t("数据已收到，还没存入本机，正在重试…")}</p>
-          <p className="h-note">{t("不要关掉这个页面")}</p>
+          <p className="h-notice-t">{t("Results received, not saved on this device yet. Trying again…")}</p>
+          <p className="h-note">{t("Keep this page open")}</p>
         </div>
       ) : null}
       {earlier > 0 && got === 0 ? (
         <div className="h-notice" role="status">
-          <p className="h-notice-t">{t("已收到之前检测的结果")}</p>
+          <p className="h-notice-t">{t("Results from an earlier test have arrived.")}</p>
           <Button variant="secondary" onClick={() => deps.shell.go("health/fd")}>
-            {t("查看测试结果")}
+            {t("View Results")}
           </Button>
         </div>
       ) : null}
       {got > 0 ? (
         <div className="h-notice" role="status">
-          <p className="h-notice-t">{got === 1 ? t("已收到这次检测的结果") : t("已收到 {n, number} 次检测的结果", { n: got })}</p>
+          <p className="h-notice-t">
+            {got === 1 ? t("The result of this test has arrived.") : t("Results of {n, number} tests have arrived.", { n: got })}
+          </p>
           <Button variant="primary" onClick={() => deps.shell.go("health/fd")}>
-            {t("查看测试结果")}
+            {t("View Results")}
           </Button>
         </div>
       ) : null}
       {st.s === "error" ? (
         <div className="h-notice">
           <p className="h-notice-t">{failText(st.code)}</p>
-          <Button onClick={() => setSt({ s: "ready" })}>{t("重试")}</Button>
+          <Button onClick={() => setSt({ s: "ready" })}>{t("Try Again")}</Button>
         </div>
       ) : null}
     </div>

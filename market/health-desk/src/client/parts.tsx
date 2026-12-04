@@ -24,7 +24,7 @@ export function Header({
     <PageBar
       title={subTitle ?? title}
       picture={null}
-      back={back ? { label: t("返回"), go: back } : { label: t("返回桌面"), go: () => p.go("/") }}
+      back={back ? { label: t("Back"), go: back } : { label: t("Back to Home"), go: () => p.go("/") }}
       {...(children ? { actions: children } : {})}
     />
   );
@@ -104,9 +104,9 @@ export function Tabs({
   );
   return (
     <nav className="dk-tabs">
-      {tab("board", t("看板"))}
-      {tab("pending", t("待认领"), pending)}
-      {tab("codes", t("设备码"))}
+      {tab("board", t("Dashboard"))}
+      {tab("pending", t("Unclaimed"), pending)}
+      {tab("codes", t("Device code"))}
     </nav>
   );
 }

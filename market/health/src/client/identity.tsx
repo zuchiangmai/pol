@@ -12,16 +12,16 @@ type State = { s: "working" } | { s: "ok"; svg: string } | { s: "fail"; code: st
 export const failText = (code: string): string => {
   switch (code) {
     case "network":
-      return t("无法连接服务台");
+      return t("Can’t reach the service desk.");
     case "denied":
     case "unconfigured":
-      return t("请先登录你的身份");
+      return t("Sign in first.");
     case "clock":
-      return t("设备时间有偏差，请校正后重试");
+      return t("This device’s clock is off. Correct it and try again.");
     case "slow":
-      return t("操作过于频繁，请稍后重试");
+      return t("Too many requests. Try again later.");
     default:
-      return t("登记失败，请稍后重试");
+      return t("Couldn’t register. Try again later.");
   }
 };
 
@@ -41,27 +41,33 @@ export function Identity({ deps, onShown, back }: { deps: Deps; onShown: () => v
 
   return (
     <div className="h-page h-id">
-      <TopBar title={t("身份码")} back="page" onBack={back} />
-      {st.s === "working" ? <p className="h-note">{t("正在登记…")}</p> : null}
+      <TopBar title={t("Identity code")} back="page" onBack={back} />
+      {st.s === "working" ? <p className="h-note">{t("Registering…")}</p> : null}
       {st.s === "fail" ? (
         <div className="h-notice">
           <p className="h-notice-t">{failText(st.code)}</p>
-          {st.code !== "unconfigured" ? <Button onClick={() => void run()}>{t("重试")}</Button> : null}
+          {st.code !== "unconfigured" ? <Button onClick={() => void run()}>{t("Try Again")}</Button> : null}
         </div>
       ) : null}
       {st.s === "ok" ? (
         <>
-          <QrBox svg={st.svg} label={t("身份码")} />
-          <Banner tone="ok">{t("已就绪，可出示给工作人员")}</Banner>
+          <QrBox svg={st.svg} label={t("Identity code")} />
+          <Banner tone="ok">{t("Ready to show to staff")}</Banner>
         </>
       ) : null}
       <section className="h-card">
-        <h2>{t("数据存放")}</h2>
-        <p className="h-help">{t("你的健康数据完全保存在这台设备上")}</p>
-        <p className="h-help">{t("结果加密后在服务器暂存 7 天，只有你能解密。打开 PhysiMind 时自动收取")}</p>
+        <h2>{t("Data Storage")}</h2>
+        <p className="h-help">{t("Your health data is stored only on this device.")}</p>
+        <p className="h-help">
+          {t(
+            "Results are encrypted and kept on the server for 7 days. Only you can decrypt them. They arrive automatically when you open PhysiMind.",
+          )}
+        </p>
       </section>
       <p className="h-note">
-        {t("换手机时，在新手机上打开 PhysiMind → 更多 → 连接其他设备 → 出示连接码，再用旧手机扫，新手机就会用同一个身份码")}
+        {t(
+          "When you switch phones, open PhysiMind → More → Connect Another Device → Show Connection Code on the new phone, then scan it with the old phone. The new phone then uses the same identity code.",
+        )}
       </p>
     </div>
   );

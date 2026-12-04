@@ -11,17 +11,26 @@ import { Confirm, RowButton, TopBar } from "./parts.tsx";
 const t = domain("health");
 
 const stepText = (s: VerifyStep): string =>
-  s === "channel" ? t("正在验证 Phala 的硬件和程序…") : s === "call" ? t("正在用该 key 加密发送探针请求…") : t("正在核对回执…");
+  s === "channel"
+    ? t("Verifying Phala's hardware and code…")
+    : s === "call"
+      ? t("Sending an encrypted probe request with this key…")
+      : t("Checking the receipt…");
 
-const stepName = (s: VerifyStep): string => (s === "channel" ? t("验证 AI 服务") : s === "call" ? t("探针请求") : t("回执验证"));
+const stepName = (s: VerifyStep): string =>
+  s === "channel" ? t("Verify the AI service") : s === "call" ? t("Probe request") : t("Receipt check");
 
 /** What the private AI's data privacy rests on, as both the AI settings and the privacy notice say it. */
 export const aiPrivacy = (): string[] => [
-  t("你与 AI 之间的连接是端到端加密的，除了你之外，没有人能获取你与 AI 的交流内容。"),
-  t("这套隐私架构有一个信任前提：需要信任 Intel 与 NVIDIA 的证书安全。"),
-  t("因为 Web 版本的限制，目前 GPU 证据经 PhysiMind 后端转给 NVIDIA 核验，PhysiMind 可以看到你的 IP（但无法与任何其他数据关联）。"),
-  t("另外，端到端加密认证时需要不定期访问 Intel 证书服务和 Base 链节点，它们也可以看到你的 IP。"),
-  t("PhysiMind 的服务器看不到报告、提问和回答。"),
+  t("Your connection to the AI is end-to-end encrypted: no one but you can read what you and the AI exchange."),
+  t("This privacy design rests on one assumption: that Intel's and NVIDIA's certificates are secure."),
+  t(
+    "Because of a limit of the web version, GPU evidence is currently passed to NVIDIA for checking through the PhysiMind backend, so PhysiMind can see your IP address (but cannot link it to any other data).",
+  ),
+  t(
+    "Verifying the end-to-end encryption also contacts Intel's certificate service and Base chain nodes from time to time, and they can see your IP too.",
+  ),
+  t("PhysiMind's servers cannot see reports, questions or answers."),
 ];
 
 /** The private AI settings: the key (verified before it is saved) and how data stays private. */
@@ -49,13 +58,13 @@ export function AiSettings({ deps, db, back }: { deps: Deps; db: boolean; back: 
     if (!r.ok) return setFailed(r);
     setDraft("");
     setEditing(false);
-    deps.shell.toast(t("key 已验证并保存"));
+    deps.shell.toast(t("Key verified and saved"));
     await load();
   };
   const [asking, setAsking] = useState(false);
   const remove = async () => {
     await deps.ai.removeKey();
-    deps.shell.toast(t("key 已删除"));
+    deps.shell.toast(t("Key removed"));
     await load();
   };
   const busy = step !== null;
@@ -63,15 +72,17 @@ export function AiSettings({ deps, db, back }: { deps: Deps; db: boolean; back: 
 
   return (
     <div className="h-page h-ai">
-      <TopBar title={t("隐私 AI")} back="page" onBack={back} />
-      <p className="h-help h-ai-intro">{t("你的数据由密码学证明保护隐私，确保除你自己之外的任何一方都无法获取。")}</p>
+      <TopBar title={t("Private AI")} back="page" onBack={back} />
+      <p className="h-help h-ai-intro">{t("Cryptographic proofs keep your data private: no one but you can get it.")}</p>
       <Confirm
         open={asking}
         onOpenChange={setAsking}
-        title={t("删除 Phala API key？")}
-        description={t("删除后要重新填写 key 才能使用隐私 AI。Phala 账户里的这个 key 不会被删除，不再使用的话请到 Phala 控制台停用。")}
-        cancelLabel={t("取消")}
-        actionLabel={t("删除")}
+        title={t("Delete the Phala API key?")}
+        description={t(
+          "Private AI needs a key again after this. The key itself stays in your Phala account; disable it in the Phala console if you no longer use it.",
+        )}
+        cancelLabel={t("Cancel")}
+        actionLabel={t("Delete")}
         danger
         onAction={() => {
           setAsking(false);
@@ -81,32 +92,34 @@ export function AiSettings({ deps, db, back }: { deps: Deps; db: boolean; back: 
       <section className="h-card">
         <h2>{t("Phala API key")}</h2>
         {has === null && shared ? (
-          <p className="h-help">{t("你正在使用 PhysiMind 提供的免费额度。为了稳定的体验，请填写你自己的 Phala API key。")}</p>
+          <p className="h-help">
+            {t("You are on the free quota PhysiMind provides. For a steady experience, add your own Phala API key.")}
+          </p>
         ) : null}
         {has ? (
           <p className="h-ai-key" data-on="">
-            {t("已设置 ✓ · Phala")}
+            {t("Set ✓ · Phala")}
           </p>
         ) : null}
         {showForm ? (
           <>
             <details className="h-ai-how" open={!has}>
-              <summary>{t("怎么获得 Phala API key")}</summary>
+              <summary>{t("How to get a Phala API key")}</summary>
               <ol>
                 <li>
-                  {t("在 Phala Cloud 注册账号：")}
+                  {t("Sign up for Phala Cloud: ")}
                   <a href="https://cloud.phala.com" target="_blank" rel="noopener noreferrer">
                     cloud.phala.com
                   </a>
                 </li>
                 <li>
-                  {t("打开 Billing 页面，点「Top up」充值：")}
+                  {t("Open the Billing page and add credit with Top up: ")}
                   <a href="https://cloud.phala.com/billing" target="_blank" rel="noopener noreferrer">
                     cloud.phala.com/billing
                   </a>
                 </li>
                 <li>
-                  {t("打开 AI Keys 页面创建 API key，复制后粘贴到下面：")}
+                  {t("Open the AI Keys page, create an API key and paste it below: ")}
                   <a href="https://cloud.phala.com/ai-keys" target="_blank" rel="noopener noreferrer">
                     cloud.phala.com/ai-keys
                   </a>
@@ -123,20 +136,20 @@ export function AiSettings({ deps, db, back }: { deps: Deps; db: boolean; back: 
             />
             <div className="h-actions">
               <Button variant="primary" disabled={busy || draft.trim().length < 8} onClick={() => void save()}>
-                {t("验证并保存")}
+                {t("Verify and save")}
               </Button>
               {has ? (
                 <Button variant="ghost" disabled={busy} onClick={() => (setEditing(false), setDraft(""), setFailed(null))}>
-                  {t("取消")}
+                  {t("Cancel")}
                 </Button>
               ) : null}
             </div>
           </>
         ) : (
           <div className="h-actions">
-            <Button onClick={() => setEditing(true)}>{t("更换 key")}</Button>
+            <Button onClick={() => setEditing(true)}>{t("Change key")}</Button>
             <Button variant="ghost" onClick={() => setAsking(true)}>
-              {t("删除 key")}
+              {t("Remove key")}
             </Button>
           </div>
         )}
@@ -149,8 +162,8 @@ export function AiSettings({ deps, db, back }: { deps: Deps; db: boolean; back: 
           <div role="alert">
             <p className="h-warn">
               {failed.step === "save"
-                ? t("key 已通过验证，但没能存进这台设备：{why}", { why: failed.detail })
-                : t("「{step}」未通过，key 未保存：{why}", { step: stepName(failed.step), why: failLabel(failed.code) })}
+                ? t("The key passed verification but couldn't be stored on this device: {why}", { why: failed.detail })
+                : t('"{step}" did not pass, the key was not saved: {why}', { step: stepName(failed.step), why: failLabel(failed.code) })}
             </p>
             {failed.checks
               .filter((c) => c.status === "fail")
@@ -166,12 +179,17 @@ export function AiSettings({ deps, db, back }: { deps: Deps; db: boolean; back: 
       </section>
       <ul className="h-rows">
         <li>
-          <RowButton icon={<ShieldCheck />} label={t("AI 安全验证")} value={t("查看")} onClick={() => deps.shell.go("health/ai/trust")} />
+          <RowButton
+            icon={<ShieldCheck />}
+            label={t("AI security verification")}
+            value={t("View")}
+            onClick={() => deps.shell.go("health/ai/trust")}
+          />
         </li>
       </ul>
       {usage && usage.calls ? (
         <p className="h-help">
-          {t("本月在这台设备上：{calls} 次调用，{tokens} token，约 ${cost}", {
+          {t("This month on this device: {calls} calls, {tokens} tokens, about ${cost}", {
             calls: usage.calls,
             tokens: usage.prompt + usage.completion,
             cost: usage.cost.toFixed(3),
@@ -179,7 +197,7 @@ export function AiSettings({ deps, db, back }: { deps: Deps; db: boolean; back: 
         </p>
       ) : null}
       <section className="h-card">
-        <h2>{t("关于数据隐私")}</h2>
+        <h2>{t("About data privacy")}</h2>
         <ul className="h-ai-list">
           {aiPrivacy().map((line) => (
             <li key={line}>{line}</li>

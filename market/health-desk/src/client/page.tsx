@@ -18,7 +18,7 @@ export function DeskPage(p: DeskProps): ReactNode {
   const [screen, setScreen] = useState<Screen>({ k: "board" });
 
   let body: ReactNode;
-  if (gate.k === "loading") body = <Plain p={p} title={title} text={t("正在读取…")} t={t} />;
+  if (gate.k === "loading") body = <Plain p={p} title={title} text={t("Loading…")} t={t} />;
   else if (gate.k === "noaccess") body = <NoAccess p={p} title={title} me={me} />;
   else if (gate.k === "error") body = <Plain p={p} title={title} text={failText(t, gate.code)} retry={p.recheck} t={t} />;
   else body = <Screens p={p} title={title} admin={gate.admins.includes(me)} screen={screen} setScreen={setScreen} />;
@@ -112,13 +112,13 @@ function Plain({
         <Note>{text}</Note>
         {uid ? (
           <fieldset className="dk-uid">
-            <legend>{t("身份号")}</legend>
+            <legend>{t("Identity ID")}</legend>
             <code>{uid}</code>
           </fieldset>
         ) : null}
         {retry ? (
           <Button variant="ghost" onClick={retry}>
-            {t("重新检查")}
+            {t("Check Again")}
           </Button>
         ) : null}
       </div>
@@ -133,22 +133,22 @@ function NoAccess({ p, title, me }: { readonly p: DeskProps; readonly title: str
     <>
       <Bar title={title} p={p} t={t} />
       <div className="dk-center">
-        <Note>{t("你还不是工作人员。请把这个码给管理员扫，加入后点「重新检查」")}</Note>
+        <Note>{t("You’re not staff yet. Have an admin scan this code, then choose Check Again.")}</Note>
         {pass ? (
-          <figure className="dk-pass" aria-label={t("服务台码")}>
+          <figure className="dk-pass" aria-label={t("Desk code")}>
             <Code f={pass} />
           </figure>
         ) : (
-          <Note>{t("正在生成…")}</Note>
+          <Note>{t("Generating…")}</Note>
         )}
         {me ? (
           <fieldset className="dk-uid">
-            <legend>{t("服务台账户号")}</legend>
+            <legend>{t("Desk account ID")}</legend>
             <code>{me}</code>
           </fieldset>
         ) : null}
         <Button variant="ghost" onClick={p.recheck}>
-          {t("重新检查")}
+          {t("Check Again")}
         </Button>
       </div>
     </>

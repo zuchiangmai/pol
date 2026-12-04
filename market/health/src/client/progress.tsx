@@ -22,10 +22,15 @@ export function progressOf(s: InboxState): { step: number } | null {
 }
 
 export function Progress({ step, index, total }: { step: number; index: number; total: number }) {
-  const labels = [t("从服务台取回密文"), t("在本机解密"), t("验证检测室签名"), t("写入本机加密库")];
+  const labels = [
+    t("Get encrypted results from the service desk"),
+    t("Decrypt on this device"),
+    t("Verify the testing room’s signature"),
+    t("Save to the encrypted store on this device"),
+  ];
   return (
     <section className="h-progress" role="status" aria-live="polite">
-      <b>{t("正在收取新结果（{index, number} / {total, number}）", { index, total })}</b>
+      <b>{t("Receiving new results ({index, number} of {total, number})…", { index, total })}</b>
       <progress max={total} value={Math.max(0, index - 1) + (step + 1) / 4} />
       <ol>
         {labels.map((l, i) => (
@@ -41,7 +46,7 @@ export function Progress({ step, index, total }: { step: number; index: number; 
           </li>
         ))}
       </ol>
-      <p className="h-note">{t("完成后数值将显示在首页")}</p>
+      <p className="h-note">{t("When finished, the values appear on the home page.")}</p>
     </section>
   );
 }

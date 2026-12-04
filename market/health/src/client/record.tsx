@@ -48,7 +48,7 @@ export function EditRecord({ deps, row, close, changed }: { deps: Deps; row: Lat
         setUnit(start.unit);
         setWhen(localInput(row.start_ms));
       },
-      () => live && setErr(t("无法读取数据")),
+      () => live && setErr(t("Can’t read the data.")),
     );
     return () => {
       live = false;
@@ -68,9 +68,9 @@ export function EditRecord({ deps, row, close, changed }: { deps: Deps; row: Lat
     setErr(undefined);
     try {
       await deps.db.rpc.editManual({ key, entry: chk.entry });
-      done(t("已保存"));
+      done(t("Saved"));
     } catch (e) {
-      setErr(codeOf(e) === "rejected" ? t("这个数值无法保存，请检查后重填") : t("保存失败"));
+      setErr(codeOf(e) === "rejected" ? t("Couldn’t save this value. Check it and enter it again.") : t("Couldn’t save."));
     }
     setBusy(false);
   };
@@ -80,9 +80,9 @@ export function EditRecord({ deps, row, close, changed }: { deps: Deps; row: Lat
     setErr(undefined);
     try {
       await deps.db.rpc.removeManual({ key });
-      done(t("已删除"));
+      done(t("Deleted"));
     } catch {
-      setErr(t("删除失败"));
+      setErr(t("Couldn’t delete."));
     }
     setBusy(false);
   };
@@ -94,25 +94,25 @@ export function EditRecord({ deps, row, close, changed }: { deps: Deps; row: Lat
       dismissOutside={!busy}
       closable={!busy}
       title={row ? metricName(row.code, row.name) : ""}
-      closeLabel={t("关闭")}
+      closeLabel={t("Close")}
       {...(err === undefined ? {} : { error: err })}
       container={host}
       actions={
         metric ? (
           <>
             <Button variant="primary" disabled={!chk.ok || busy} onClick={() => void save()}>
-              {t("保存")}
+              {t("Save")}
             </Button>
             <Confirm
               trigger={
                 <Button variant="danger" disabled={busy}>
-                  {t("删除")}
+                  {t("Delete")}
                 </Button>
               }
-              title={t("删除这条记录？")}
-              description={t("删除后无法恢复")}
-              cancelLabel={t("取消")}
-              actionLabel={t("删除")}
+              title={t("Delete this record?")}
+              description={t("Deleted records can’t be restored.")}
+              cancelLabel={t("Cancel")}
+              actionLabel={t("Delete")}
               danger
               onAction={() => void remove()}
             />
@@ -122,17 +122,17 @@ export function EditRecord({ deps, row, close, changed }: { deps: Deps; row: Lat
     >
       {metric ? (
         <div className="h-form-in">
-          <Input label={t("数值")} value={value} onChange={(e) => setValue(e.target.value)} inputMode="decimal" autoComplete="off" />
+          <Input label={t("Value")} value={value} onChange={(e) => setValue(e.target.value)} inputMode="decimal" autoComplete="off" />
           {needsUnit(metric) ? (
-            <UnitChoice units={unitsOf(metric)} value={unit} onChange={setUnit} label={t("单位（必选）")} />
+            <UnitChoice units={unitsOf(metric)} value={unit} onChange={setUnit} label={t("Unit (required)")} />
           ) : (
             <p className="h-m">
-              {t("单位")} {unitLabel(metric.units[0] as string) || metric.units[0] || "–"}
+              {t("Unit")} {unitLabel(metric.units[0] as string) || metric.units[0] || "–"}
             </p>
           )}
-          <Input label={t("时间")} type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
+          <Input label={t("Time")} type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
           {!chk.ok && (chk.why !== "value" || value.trim()) ? (
-            <p className="h-warn">{chk.why === "value" ? t("请填写数字") : why(chk.why)}</p>
+            <p className="h-warn">{chk.why === "value" ? t("Enter a number.") : why(chk.why)}</p>
           ) : null}
         </div>
       ) : null}
@@ -143,14 +143,14 @@ export function EditRecord({ deps, row, close, changed }: { deps: Deps; row: Lat
 const why = (w: string): string => {
   switch (w) {
     case "metric":
-      return t("请先选择指标");
+      return t("Choose a metric first.");
     case "value":
-      return t("请先填写数值");
+      return t("Enter a value first.");
     case "unit":
-      return t("此指标有多种单位，请先选择单位");
+      return t("This metric has more than one unit. Choose a unit first.");
     case "future":
-      return t("时间不能晚于现在");
+      return t("Enter a time that isn’t in the future.");
     default:
-      return t("请先填写时间");
+      return t("Enter a time first.");
   }
 };

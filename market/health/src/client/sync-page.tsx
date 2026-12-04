@@ -28,38 +28,38 @@ export function SyncRow({ deps }: { deps: Deps }) {
   const up = live.peers.filter((p) => p.state === "up_to_date").length;
   const value =
     live.idle === "off"
-      ? t("已关闭")
+      ? t("Off")
       : live.idle === "paused"
-        ? t("已暂停")
+        ? t("Paused")
         : live.peers.length
           ? `${fmt.number(up)}/${fmt.number(live.peers.length)}`
           : null;
-  return <RowButton icon={<Wifi />} label={t("局域网同步")} value={value} onClick={() => deps.shell.go("health/sync")} />;
+  return <RowButton icon={<Wifi />} label={t("Local Network Sync")} value={value} onClick={() => deps.shell.go("health/sync")} />;
 }
 
 function shownName(name: string): string {
   const k = peerKind(name);
-  if (k.kind === "desktop") return t("{os} 版 Health", { os: k.os });
-  if (k.kind === "web") return k.browser ? t("网页版 · {browser}", { browser: k.browser }) : t("网页版");
-  return k.name || t("另一台设备");
+  if (k.kind === "desktop") return t("Health for {os}", { os: k.os });
+  if (k.kind === "web") return k.browser ? t("Health for Web · {browser}", { browser: k.browser }) : t("Health for Web");
+  return k.name || t("Another device");
 }
 
 function stateText(p: PeerRow): string {
   switch (p.state) {
     case "connecting":
-      return t("正在连接");
+      return t("Connecting…");
     case "syncing":
-      return p.wanted ? t("正在同步 {done}/{all}", { done: fmt.number(p.received ?? 0), all: fmt.number(p.wanted) }) : t("正在同步");
+      return p.wanted ? t("Syncing {done} of {all}…", { done: fmt.number(p.received ?? 0), all: fmt.number(p.wanted) }) : t("Syncing…");
     case "up_to_date":
-      return t("已是最新");
+      return t("Up to date");
     case "partly":
-      return p.skipped ? t("部分同步：{n} 项暂时没能合并", { n: fmt.number(p.skipped) }) : t("部分同步");
+      return p.skipped ? t("Partly synced: {n} items couldn’t be merged yet", { n: fmt.number(p.skipped) }) : t("Partly synced");
     case "asking":
-      return t("等你确认");
+      return t("Waiting for your confirmation");
     case "cant_connect":
-      return t("连不上");
+      return t("Can’t connect");
     case "ended":
-      return p.code === "paused" ? t("已暂停") : p.code === "declined" ? t("没有同步") : t("中断了（{code}）", { code: p.code ?? "" });
+      return p.code === "paused" ? t("Paused") : p.code === "declined" ? t("Not synced") : t("Stopped ({code})", { code: p.code ?? "" });
   }
 }
 
@@ -75,17 +75,21 @@ function Peer({ deps, p }: { deps: Deps; p: PeerRow }) {
       <p className="h-sync-name">{shownName(p.name)}</p>
       <p className="h-m">
         <span>{stateText(p)}</span>
-        {p.last_synced ? <span>{t("上次同步 {when}", { when: fmt.dateTime(p.last_synced) })}</span> : null}
+        {p.last_synced ? <span>{t("Last synced {when}", { when: fmt.dateTime(p.last_synced) })}</span> : null}
       </p>
       {q?.ask === "join" ? (
         <div className="h-sync-ask">
-          <p>{t("第一次和这台设备同步：两台的数据会合在一起，以后每次在同一个网络里都会自动同步。")}</p>
+          <p>
+            {t(
+              "First sync with this device: the data on both devices will be combined. After that, they sync automatically whenever they’re on the same network.",
+            )}
+          </p>
           <div className="h-actions">
             <Button disabled={busy} onClick={() => answer(true)}>
-              {t("同步")}
+              {t("Sync")}
             </Button>
             <Button variant="ghost" disabled={busy} onClick={() => answer(false)}>
-              {t("这次不要")}
+              {t("Not This Time")}
             </Button>
           </div>
         </div>
@@ -93,17 +97,17 @@ function Peer({ deps, p }: { deps: Deps; p: PeerRow }) {
       {q?.ask === "erase" ? (
         <div className="h-sync-ask">
           <p>
-            {t("对方删除了 {imports} 次导入，共 {rows} 条数据。同步后这台也会删除。", {
+            {t("The other device deleted {imports} imports, {rows} records in all. Syncing deletes them on this device too.", {
               imports: fmt.number(q.imports),
               rows: fmt.number(q.rows),
             })}
           </p>
           <div className="h-actions">
             <Button disabled={busy} onClick={() => answer(true)}>
-              {t("一起删除")}
+              {t("Delete Here Too")}
             </Button>
             <Button variant="ghost" disabled={busy} onClick={() => answer(false)}>
-              {t("暂不同步")}
+              {t("Don’t Sync for Now")}
             </Button>
           </div>
         </div>
@@ -113,8 +117,9 @@ function Peer({ deps, p }: { deps: Deps; p: PeerRow }) {
 }
 
 function idleText(why: string | undefined): string | undefined {
-  if (why === "no_account") return t("这台设备还没有 PhysiMind 身份。在「更多 → 连接其他设备」里连接你之前的设备后就能同步");
-  if (why === "other_tab") return t("另一个标签页在同步");
+  if (why === "no_account")
+    return t("This device doesn’t have a PhysiMind identity yet. To sync, connect your earlier device in More → Connect Another Device.");
+  if (why === "other_tab") return t("Another tab is syncing");
   return undefined;
 }
 
@@ -130,9 +135,9 @@ export function SyncPage({ deps, back }: { deps: Deps; back: () => void }) {
   const idle = idleText(live.idle);
   return (
     <div className="h-page h-sync">
-      <TopBar title={t("局域网同步")} back="page" onBack={back} />
+      <TopBar title={t("Local Network Sync")} back="page" onBack={back} />
       <div className="h-sync-on">
-        <label htmlFor={id}>{t("在这个网络上同步")}</label>
+        <label htmlFor={id}>{t("Sync on this network")}</label>
         <Switch
           id={id}
           checked={st?.enabled ?? true}
@@ -146,7 +151,7 @@ export function SyncPage({ deps, back }: { deps: Deps; back: () => void }) {
       </div>
       {st?.paused ? (
         <div className="h-sync-ask">
-          <p>{t("同步已暂停：上次另一台设备删除了很多数据，你选了暂不同步。")}</p>
+          <p>{t("Sync is paused. Last time, another device deleted a lot of data, and you chose not to sync for now.")}</p>
           <Button
             onClick={() =>
               void set((s) => {
@@ -154,18 +159,18 @@ export function SyncPage({ deps, back }: { deps: Deps; back: () => void }) {
               })
             }
           >
-            {t("继续同步")}
+            {t("Resume Syncing")}
           </Button>
         </div>
       ) : null}
       {idle ? <p className="h-note">{idle}</p> : null}
       {live.clock_off ? (
         <p className="h-note" data-tone="warn">
-          {t("这台设备的时钟和其他设备差了两分钟以上，同步连不上。请校准时间。")}
+          {t("This device’s clock is more than 2 minutes off from your other devices, so sync can’t connect. Set the correct time.")}
         </p>
       ) : null}
       {st?.enabled && !st.paused ? (
-        <ul className="h-rows" aria-label={t("其他设备")}>
+        <ul className="h-rows" aria-label={t("Other Devices")}>
           {live.peers.map((p) => (
             <li key={p.device}>
               <Peer deps={deps} p={p} />
@@ -174,9 +179,9 @@ export function SyncPage({ deps, back }: { deps: Deps; back: () => void }) {
         </ul>
       ) : null}
       {st?.enabled && !st.paused && !live.peers.length && !idle ? (
-        <p className="h-note">{t("同一个网络里还没有找到你的其他设备")}</p>
+        <p className="h-note">{t("No other devices found on this network yet")}</p>
       ) : null}
-      <p className="h-note">{t("已经连接过的设备在同一个局域网内打开 PhysiMind 后会自动同步数据。")}</p>
+      <p className="h-note">{t("Connected devices sync automatically when PhysiMind is open on the same local network.")}</p>
     </div>
   );
 }

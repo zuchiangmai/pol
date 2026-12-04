@@ -4,37 +4,37 @@ import type { T } from "./face.ts";
 export function failText(t: T, code: string, context = ""): string {
   switch (code) {
     case "network":
-      return t("网络异常，请重试");
+      return t("Couldn’t connect. Check your connection and try again.");
     case "server":
-      return t("服务器回应异常");
+      return t("The server returned an unexpected response.");
     case "denied":
-      return t("健康服务台更新后需要你重新允许签名，请在工坊的健康服务台页面授权");
+      return t("The health desk needs your permission to sign again after its update. Grant it on the health desk’s page in the workshop.");
     case "clock":
-      return t("设备时间有误，请校正时间");
+      return t("This device’s clock is wrong. Set the correct time.");
     case "auth":
-      return t("无权限");
+      return t("You don’t have permission.");
     case "unknown":
-      return t("请顾客先在应用中打开身份码");
+      return t("Ask the customer to open their identity code in the app first.");
     case "slow":
-      return t("操作过于频繁，请稍后重试");
+      return t("Too many requests. Try again later.");
     case "busy":
-      if (context === "start") return t("已被占用或短码已用完");
-      if (context === "room") return t("该房间已有人入住");
-      return t("设备或房间已被占用");
+      if (context === "start") return t("Already in use, or no short codes are left.");
+      if (context === "room") return t("This room is already occupied.");
+      return t("The device or room is already in use.");
     case "gone":
-      if (context === "claim") return t("已被认领或已过期");
-      return t("已结束或不存在");
+      if (context === "claim") return t("Already claimed or expired.");
+      return t("This has ended or doesn’t exist.");
     case "toobig":
-      return t("结果过大，无法提交");
+      return t("This result is too large to submit.");
     case "qr":
-      return t("此码无效");
+      return t("This code isn’t valid.");
     case "unconfigured":
-      return t("未配置");
+      return t("Not set up");
     default:
-      return t("请求无效");
+      return t("Couldn’t process this request.");
   }
 }
 
 /** 顾客的称呼：有备注用备注，没有是「顾客 ·· 后四码」 */
 export const labelOf = (t: T, notes: Readonly<Record<string, string>>, uid: string): string =>
-  notes[uid]?.trim() || t("顾客 ·· {tail}", { tail: uid.slice(-4) });
+  notes[uid]?.trim() || t("Customer ·· {tail}", { tail: uid.slice(-4) });

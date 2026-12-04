@@ -13,9 +13,9 @@ const t = domain("health");
 
 /** Opens the scanner for a device's code and goes to the page it names. */
 export function scanDevice(deps: Pick<Deps, "scan" | "devicePrefix" | "shell">): void {
-  deps.scan(t("扫描设备码"), t("对准设备旁的二维码"), (code) => {
+  deps.scan(t("Scan Device Code"), t("Point the camera at the QR code next to the device."), (code) => {
     const to = scanTarget(code, deps.devicePrefix);
-    if (!to) return t("此码无效");
+    if (!to) return t("This code isn’t valid.");
     deps.shell.go(to);
     return true;
   });
@@ -39,14 +39,16 @@ export function SelfDevice({ deps, device, back, changed }: { deps: Deps; device
   if (kind?.ok && kind.kind === "forcedecks") return <FdSelf deps={deps} device={device} name={kind.name} back={back} changed={changed} />;
   return (
     <div className="h-page h-self">
-      <TopBar title={t("自助检测")} back="page" onBack={back} />
-      {kind === null ? <p className="h-note">{t("正在打开…")}</p> : null}
-      {kind?.ok && kind.kind === "lab" ? <p className="h-notice-t">{t("这台设备不支持自助检测")}</p> : null}
-      {kind && !kind.ok && kind.code === "gone" ? <p className="h-notice-t">{t("找不到这台设备")}</p> : null}
+      <TopBar title={t("Self-Service Test")} back="page" onBack={back} />
+      {kind === null ? <p className="h-note">{t("Opening…")}</p> : null}
+      {kind?.ok && kind.kind === "lab" ? <p className="h-notice-t">{t("This device doesn’t support self-service tests.")}</p> : null}
+      {kind && !kind.ok && kind.code === "gone" ? <p className="h-notice-t">{t("Can’t find this device.")}</p> : null}
       {kind && !kind.ok && kind.code !== "gone" ? (
         <div className="h-notice">
-          <p className="h-notice-t">{kind.code === "network" ? t("连不上服务器，请检查网络") : t("出了点问题，请重试")}</p>
-          <Button onClick={() => setRound((n) => n + 1)}>{t("重试")}</Button>
+          <p className="h-notice-t">
+            {kind.code === "network" ? t("Can’t reach the server. Check your connection.") : t("Something went wrong. Try again.")}
+          </p>
+          <Button onClick={() => setRound((n) => n + 1)}>{t("Try Again")}</Button>
         </div>
       ) : null}
     </div>

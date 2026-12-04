@@ -8,68 +8,92 @@ const t = domain("health");
 export function Privacy({ back }: { back: () => void }) {
   const sections: [string, string[]][] = [
     [
-      t("数据存放"),
+      t("Data Storage"),
       [
-        t("你记录和导入的健康数据加密保存在这个浏览器里，只在这台设备上，不会上传到云端。"),
-        t("清除浏览器数据、换设备或换浏览器后，数据会丢失。请定期在「备份与换设备」里导出备份。"),
         t(
-          "电脑和手机版（macOS、Windows、Linux、Android、iOS）把数据加密保存在本机的一个文件里，不上传云端。钥匙放在系统的钥匙串里（电脑上也可以改用你设的口令），只留在这台设备上。",
-        ),
-        t("手机版的数据不进 iCloud 或 Google 备份，换机迁移时也不会被带走。备份是你自己导出的文件，用你设的口令加密。"),
-      ],
-    ],
-    [
-      t("隐私保护"),
-      [
-        t("PhysiMind 非常重视你的隐私。"),
-        t("化验单识别要先在「隐私 AI」里开启：报告加密发送到已验证的 Phala 可信硬件识别，PhysiMind 的服务器看不到内容。"),
-        t("扫码时相机只用来读码，不保存画面。"),
-      ],
-    ],
-    [t("关于数据隐私"), aiPrivacy()],
-    [
-      t("Apple 健康与 Health Connect"),
-      [
-        t("只在手机版上，并且要你自己开启。"),
-        t("只有你在自己的一台设备上连接以后才会读取。读到的数据和你的其他数据放在一起，同样加密保存。"),
-        t("检测室测出的身体成分会写回：体重、身高、BMI、体脂率、去脂体重和腰围（Health Connect 没有 BMI 和腰围两项）。"),
-        t("断开连接后不会再读写数据；已经读入和写出的数据会保留。要撤销权限，请到系统的「设置」里操作。"),
-        t("这些数据不会用于广告或出售，只按本页写的方式共享。"),
-      ],
-    ],
-    [
-      t("AI 助手"),
-      [
-        t("电脑版提供 MCP 服务：AI 助手只能在你允许的范围内读取健康数据，每次读取都有记录。"),
-        t("来自 Apple 健康或 Health Connect 的数据，以及由它算出来的结果，除非你在授权时单独勾选，AI 助手都看不到。"),
-      ],
-    ],
-    [
-      t("设备之间"),
-      [
-        t("连接新设备时，用扫码把账户交给新设备。"),
-        t("同一个局域网里的设备之间直接加密同步；服务器只转发加密过、它自己打不开的连接信号。"),
-      ],
-    ],
-    [
-      t("经过服务器的内容"),
-      [
-        t("第一次显示身份码时，服务器会登记你账户的收件公钥，检测结果就是用它加密的。"),
-        t(
-          "检测室的结果加密传送（部分 PDF 文件虽然未加密，但也通过随机的文件名让外部用户无法获取），只有你的设备能打开。检测室会记录你使用过的设备和日期，供工作人员查看。",
+          "The health data you record and import is stored encrypted in this browser, on this device only. It isn’t uploaded to the cloud.",
         ),
         t(
-          "用 VALD ForceDecks 检测时，VALD 的云端会收到你的出生年月（记为当月 1 日）、性别和一个随机编号，不含姓名。检测时屏幕上显示的名字是建档时间加 4 位随机字符，例如 20261124200002 K7Q2。",
+          "Your data is lost if you clear browser data or switch devices or browsers. Export a backup regularly in Backup and Switching Devices.",
         ),
-        t("连接 WHOOP 后，同步的数据经服务器转发，不会保存。在手机上连接时，登录完会经本站的一个页面回到 App。"),
-        t("Android 版只在你点「检查更新」时向 GitHub 查询最新版本，不发送任何关于你的信息。"),
-        t("除此之外，不会发送任何数据。"),
+        t(
+          "The computer and phone apps (macOS, Windows, Linux, Android, iOS) keep your data encrypted in a single file on the device, with nothing uploaded to the cloud. Its key is kept in the system’s keychain (or, on a computer, a passphrase you set) and stays on the device.",
+        ),
+        t(
+          "On phones, your data is kept out of iCloud and Google backups and isn’t moved when you transfer to a new phone. Backups are files you export yourself, encrypted with a passphrase you set.",
+        ),
+      ],
+    ],
+    [
+      t("Privacy Protection"),
+      [
+        t("PhysiMind takes your privacy seriously."),
+        t(
+          "Reading lab reports needs Private AI turned on first: reports are sent encrypted to verified Phala trusted hardware for reading, and PhysiMind's servers can't see them.",
+        ),
+        t("When you scan a code, the camera is used only to read it. No picture is kept."),
+      ],
+    ],
+    [t("About data privacy"), aiPrivacy()],
+    [
+      t("Apple Health and Health Connect"),
+      [
+        t("On the phone apps only, and only if you turn it on."),
+        t(
+          "Data is read only after you connect it on one of your devices. What’s read is kept with your other data, encrypted the same way.",
+        ),
+        t(
+          "Body composition measured in the testing room is written back: weight, height, BMI, body fat percentage, lean body mass and waist circumference (Health Connect has no BMI or waist circumference).",
+        ),
+        t(
+          "After you disconnect, no more data is read or written. Data already read in or written out stays. To revoke access, go to the system’s Settings.",
+        ),
+        t("This data is never used for advertising or sold, and is shared only as described on this page."),
+      ],
+    ],
+    [
+      t("AI Assistants"),
+      [
+        t(
+          "The computer apps offer an MCP service: AI assistants can read health data only within what you allow, and every read is recorded.",
+        ),
+        t(
+          "Data from Apple Health or Health Connect, and results worked out from it, stay hidden from AI assistants unless you choose to include them when you grant access.",
+        ),
+      ],
+    ],
+    [
+      t("Between Devices"),
+      [
+        t("To connect a new device, you hand your account over to it by scanning a code."),
+        t(
+          "Devices on the same local network sync directly and encrypted. The server only passes along encrypted connection signals it can’t open.",
+        ),
+      ],
+    ],
+    [
+      t("What Passes Through the Server"),
+      [
+        t(
+          "The first time your identity code is shown, the server registers your account’s receiving public key, the key your test results are encrypted with.",
+        ),
+        t(
+          "Testing room results are sent encrypted, and only your device can open them. Some PDF files aren’t encrypted, but random file names keep others from getting them. The testing room records the devices you used and the dates, for staff to see.",
+        ),
+        t(
+          "When you test on VALD ForceDecks, VALD’s cloud receives your birth month (as the 1st of that month), your sex and a random number, but not your name. During the test, the screen shows a name made of the time the profile was created and 4 random characters, like 20261124200002 K7Q2.",
+        ),
+        t(
+          "After you connect WHOOP, synced data passes through the server and isn’t kept. On a phone, after you sign in, a page on this site takes you back to the app.",
+        ),
+        t("The Android app asks GitHub for the latest version only when you tap Check for Updates, and sends nothing about you."),
+        t("Nothing else is sent."),
       ],
     ],
   ];
   return (
     <div className="h-page h-priv">
-      <TopBar title={t("隐私说明")} back="page" onBack={back} />
+      <TopBar title={t("Privacy")} back="page" onBack={back} />
       {sections.map(([title, lines]) => (
         <section key={title} aria-label={title}>
           <h3 className="h-sect">{title}</h3>

@@ -23,7 +23,12 @@ function FdLineRow({
 }): ReactNode {
   const r = fdRow(l.fd, now);
   const mins = r.held === null ? 0 : Math.floor(r.held / 60_000);
-  const down = r.state === "unavailable" ? (l.fd.detail === "no_plate" ? t("VALD ForceDecks 未连接或未开机") : t("不可用")) : null;
+  const down =
+    r.state === "unavailable"
+      ? l.fd.detail === "no_plate"
+        ? t("VALD ForceDecks isn’t connected or is turned off.")
+        : t("Unavailable")
+      : null;
   return (
     <Row
       name={l.name}
@@ -36,16 +41,16 @@ function FdLineRow({
                 <span>{down}</span>{" "}
               </>
             ) : null}
-            <span>{t("检测中 · {name}", { name: r.label })}</span> <span>{t("已用 {n} 分钟", { n: fmt.number(mins) })}</span>
+            <span>{t("Testing · {name}", { name: r.label })}</span> <span>{t("{n} min so far", { n: fmt.number(mins) })}</span>
             {r.long ? (
               <>
                 {" "}
-                <span>{t("超过 1 小时，请到设备上回到 Profiles 列表")}</span>
+                <span>{t("Over 1 hour. On the device, go back to the Profiles list.")}</span>
               </>
             ) : null}
           </>
         ) : (
-          <span>{r.state === "available" ? t("空闲") : r.state === "in_use" ? t("使用中") : down}</span>
+          <span>{r.state === "available" ? t("Available") : r.state === "in_use" ? t("In use") : down}</span>
         )
       }
     />
@@ -77,20 +82,22 @@ function Line({
         o ? (
           <>
             <span>
-              {room ? t("入住中 · {name}", { name: labelOf(t, notes, o.uid) }) : t("检测中 · {name}", { name: labelOf(t, notes, o.uid) })}
+              {room
+                ? t("Checked in · {name}", { name: labelOf(t, notes, o.uid) })
+                : t("Testing · {name}", { name: labelOf(t, notes, o.uid) })}
             </span>{" "}
-            <span>{room ? t("退房 {time}", { time: fmt.stamp(o.until) }) : t("到 {time}", { time: fmt.time(o.until) })}</span>
+            <span>{room ? t("Check-out: {time}", { time: fmt.stamp(o.until) }) : t("Until {time}", { time: fmt.time(o.until) })}</span>
           </>
         ) : (
           <>
-            <span>{t("空闲")}</span> {l.self ? <span>{t("开放自助")}</span> : null}
+            <span>{t("Available")}</span> {l.self ? <span>{t("Open Self-Service")}</span> : null}
           </>
         )
       }
     >
       {o ? (
         <Button variant="ghost" onClick={() => ask(o.uid, o.session, !!room)}>
-          {room ? t("退房") : t("结束")}
+          {room ? t("Check Out") : t("End")}
         </Button>
       ) : null}
     </Row>
@@ -111,8 +118,8 @@ export function BoardScreen({ k }: { readonly k: Kit }): ReactNode {
   const [scan, setScan] = useState<ScanAsk | null>(null);
   const scanCustomer = (): void =>
     setScan({
-      title: t("扫码"),
-      hint: t("对准顾客应用里的身份码"),
+      title: t("Scan"),
+      hint: t("Point the camera at the identity code in the customer’s app."),
       async take(code) {
         if (!decodeIdentity(code)) return failText(t, "qr");
         const r = await p.who(code);
@@ -127,7 +134,7 @@ export function BoardScreen({ k }: { readonly k: Kit }): ReactNode {
     if (r.ok) return k.go({ k: "customer", qr: s.qr, who: r.body });
     if (r.code === "unknown") {
       await p.dropRecent(s.uid).catch(() => {});
-      return p.toast(t("身份码已失效，请顾客重新出示并扫码"), true);
+      return p.toast(t("This identity code is no longer valid. Ask the customer to show it again, then scan it."), true);
     }
     k.fail(r.code);
   };
@@ -135,21 +142,21 @@ export function BoardScreen({ k }: { readonly k: Kit }): ReactNode {
     <>
       <Header title={k.title} p={p} t={t}>
         {k.admin ? (
-          <Button variant="ghost" aria-label={t("授权使用者")} onClick={() => k.go({ k: "staff" })}>
-            {t("授权")}
+          <Button variant="ghost" aria-label={t("Authorized Staff")} onClick={() => k.go({ k: "staff" })}>
+            {t("Authorize")}
           </Button>
         ) : null}
         <Button variant="primary" onClick={scanCustomer}>
-          {t("扫码")}
+          {t("Scan")}
         </Button>
       </Header>
       {err ? <Note strong>{failText(t, err)}</Note> : null}
       {seen.length ? (
-        <Group title={t("最近扫码")}>
+        <Group title={t("Recent Scans")}>
           {seen.slice(0, 5).map((s) => (
-            <Row key={s.uid} name={labelOf(t, notes, s.uid)} meta={<span>{t("{time} 扫码", { time: fmt.stamp(s.at) })}</span>}>
+            <Row key={s.uid} name={labelOf(t, notes, s.uid)} meta={<span>{t("Scanned {time}", { time: fmt.stamp(s.at) })}</span>}>
               <Button variant="ghost" onClick={() => void again(s)}>
-                {t("继续")}
+                {t("Continue")}
               </Button>
             </Row>
           ))}
@@ -157,25 +164,25 @@ export function BoardScreen({ k }: { readonly k: Kit }): ReactNode {
       ) : null}
       {b?.pending.length ? (
         <Button variant="ghost" className="dk-banner" onClick={() => k.go({ k: "pending" })}>
-          <span>{t("{n} 份结果待认领", { n: fmt.number(b.pending.length) })}</span>
+          <span>{t("{n} unclaimed results", { n: fmt.number(b.pending.length) })}</span>
           <span className="dk-num">{b.pending.length}</span>
         </Button>
       ) : null}
       {!b ? (
-        <Note>{t("正在读取…")}</Note>
+        <Note>{t("Loading…")}</Note>
       ) : (
         <>
-          <Group title={t("检测设备")}>
+          <Group title={t("Test Devices")}>
             {b.devices.length ? (
               b.devices.map((l) => (
                 <Line key={l.id} l={l} notes={notes} now={p.now()} t={t} ask={(uid, session) => ask({ uid, session, room: false })} />
               ))
             ) : (
-              <Note>{t("暂无设备")}</Note>
+              <Note>{t("No devices yet")}</Note>
             )}
           </Group>
           {b.rooms.length ? (
-            <Group title={t("睡眠屋")}>
+            <Group title={t("Sleep Room")}>
               {b.rooms.map((l) => (
                 <Line key={l.id} l={l} room notes={notes} now={p.now()} t={t} ask={(uid, session) => ask({ uid, session, room: true })} />
               ))}
@@ -205,7 +212,7 @@ export function RunningScreen({ k, qr, session }: { readonly k: Kit; readonly qr
     <>
       <Header
         title={k.title}
-        subTitle={room ? t("睡眠屋入住") : t("开始检测")}
+        subTitle={room ? t("Sleep Room Check-In") : t("Start Test")}
         p={p}
         back={() => (qr ? void k.customer(qr) : k.home())}
         t={t}
@@ -213,25 +220,29 @@ export function RunningScreen({ k, qr, session }: { readonly k: Kit; readonly qr
       <div className="dk-center">
         <p className="dk-who">{t("{place} · {name}", { place: line?.name ?? id, name })}</p>
         {room ? (
-          <p className="dk-sub">{t("退房时刻 {time}", { time: fmt.stamp(session.until) })}</p>
+          <p className="dk-sub">{t("Check-out time {time}", { time: fmt.stamp(session.until) })}</p>
         ) : (
           <>
-            <div className="dk-code" role="img" aria-label={t("短码")}>
+            <div className="dk-code" role="img" aria-label={t("Short code")}>
               {session.code}
             </div>
-            <p className="dk-sub">{t("请将这 6 位数填入设备软件的患者编号")}</p>
-            <p className="dk-sub">{t("自动结束时刻 {time}", { time: fmt.stamp(session.until) })}</p>
+            <p className="dk-sub">{t("Enter this 6-digit number as the patient ID in the device software.")}</p>
+            <p className="dk-sub">{t("Ends automatically at {time}", { time: fmt.stamp(session.until) })}</p>
             <div className="dk-card">
-              <p className="dk-sub">{t("设备软件没有患者编号栏的，不用填；系统按检测时刻对应，请保持设备时钟准确")}</p>
+              <p className="dk-sub">
+                {t(
+                  "If the device software has no patient ID field, skip this. Results are matched by test time, so keep the device clock accurate.",
+                )}
+              </p>
             </div>
           </>
         )}
         {live ? (
           <Button variant="danger" className="dk-block" onClick={() => ask({ uid: session.uid, session: session.session, room })}>
-            {room ? t("退房") : t("结束检测")}
+            {room ? t("Check Out") : t("End Test")}
           </Button>
         ) : (
-          <Note>{t("已结束")}</Note>
+          <Note>{t("Ended")}</Note>
         )}
       </div>
       {dialog}
@@ -249,8 +260,8 @@ export function PendingScreen({ k }: { readonly k: Kit }): ReactNode {
   const [scan, setScan] = useState<ScanAsk | null>(null);
   const claim = (id: string): void =>
     setScan({
-      title: t("认领结果"),
-      hint: t("请扫描要指定的顾客的身份码"),
+      title: t("Claim Result"),
+      hint: t("Scan the identity code of the customer you’re assigning."),
       async take(code) {
         if (!decodeIdentity(code)) return failText(t, "qr");
         setTimeout(() => setAsking({ id, code }), 300);
@@ -272,41 +283,41 @@ export function PendingScreen({ k }: { readonly k: Kit }): ReactNode {
       <AlertDialog
         open
         onOpenChange={(open) => !open && setAsking(null)}
-        title={t("指定给{name}？", { name: who, $key: true })}
-        description={t("{device} · {time}，线索：{hint}", {
+        title={t("Assign to {name}?", { name: who, $key: true })}
+        description={t("{device} · {time}. Hint: {hint}", {
           device: name(item.device),
           time: fmt.stamp(item.at),
           hint: item.hint,
           $key: true,
         })}
-        cancelLabel={t("取消")}
-        actionLabel={t("指定")}
+        cancelLabel={t("Cancel")}
+        actionLabel={t("Assign")}
         onAction={() => void confirm(asking)}
       />
     ) : null;
   return (
     <>
       <Header title={k.title} p={p} t={t} />
-      <h2 className="sr-only">{t("待认领")}</h2>
+      <h2 className="sr-only">{t("Unclaimed")}</h2>
       {!b ? (
-        <Note>{t("正在读取…")}</Note>
+        <Note>{t("Loading…")}</Note>
       ) : b.pending.length ? (
         <div className="dk-list">
           {b.pending.map((x) => (
             <Row
               key={x.id}
               name={t("{device} · {time}", { device: name(x.device), time: fmt.stamp(x.at) })}
-              meta={t("线索：{hint}", { hint: x.hint })}
+              meta={t("Hint: {hint}", { hint: x.hint })}
             >
               <Button variant="primary" onClick={() => claim(x.id)}>
-                {t("认领")}
+                {t("Claim")}
               </Button>
             </Row>
           ))}
         </div>
       ) : null}
-      {b && !b.pending.length ? <Note>{t("暂无待认领的结果")}</Note> : null}
-      <Note>{t("待认领的结果保留 3 天，只显示设备、时刻和线索，不显示检测值")}</Note>
+      {b && !b.pending.length ? <Note>{t("No unclaimed results")}</Note> : null}
+      <Note>{t("Unclaimed results are kept for 3 days. Only the device, time and hint are shown, not the test values.")}</Note>
       {dialog}
       <Tabs at="pending" pending={b?.pending.length ?? 0} go={k.go} t={t} />
       <ScanOver k={k} scan={scan} close={() => setScan(null)} />
@@ -347,9 +358,9 @@ export function CodesScreen({ k }: { readonly k: Kit }): ReactNode {
   return (
     <>
       <Header title={k.title} p={p} t={t} />
-      <h2 className="sr-only">{t("设备码")}</h2>
+      <h2 className="sr-only">{t("Device code")}</h2>
       {!b ? (
-        <Note>{t("正在读取…")}</Note>
+        <Note>{t("Loading…")}</Note>
       ) : list.length ? (
         <>
           <div className="dk-codes">
@@ -357,19 +368,19 @@ export function CodesScreen({ k }: { readonly k: Kit }): ReactNode {
               const f = codes[d.id];
               return (
                 <figure key={d.id} className="dk-codecard">
-                  <figcaption>{t("{name} · 自助", { name: d.name })}</figcaption>
+                  <figcaption>{t("{name} · Self-service", { name: d.name })}</figcaption>
                   <div className="dk-qr">{f ? <Code f={f} /> : null}</div>
                 </figure>
               );
             })}
           </div>
-          <Note>{t("贴在设备旁，顾客用系统相机扫描后打开自助页")}</Note>
+          <Note>{t("Put it next to the device. Customers scan it with their camera app to open the self-service page.")}</Note>
           <Button variant="primary" className="dk-block dk-noprint" onClick={p.print}>
-            {t("打印")}
+            {t("Print")}
           </Button>
         </>
       ) : (
-        <Note>{t("暂无开放自助的设备")}</Note>
+        <Note>{t("No devices open for self-service")}</Note>
       )}
       <Tabs at="codes" pending={b?.pending.length ?? 0} go={k.go} t={t} />
     </>

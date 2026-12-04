@@ -14,19 +14,19 @@ const blank = (): Entry => ({ metric: null, value: "", unit: "" });
 function formText(t: T, code: string): string {
   switch (code) {
     case "metric":
-      return t("请先选择指标");
+      return t("Choose a metric first.");
     case "value":
-      return t("请填写正确的数值");
+      return t("Enter a valid number.");
     case "unit":
-      return t("请先选择单位");
+      return t("Choose a unit first.");
     case "device":
-      return t("请先选择设备");
+      return t("Choose a device first.");
     case "dup":
-      return t("指标不可重复");
+      return t("Each metric can be used only once.");
     case "many":
-      return t("指标过多");
+      return t("Too many metrics.");
     default:
-      return t("请先添加指标");
+      return t("Add a metric first.");
   }
 }
 
@@ -65,7 +65,7 @@ export function SubmitScreen({ k, qr, uid }: { readonly k: Kit; readonly qr: str
       const r = await p.submit({ qr, device: chosen, id: sent.id, ct: sent.ct });
       if (!r.ok) return k.fail(r.code);
       prepared.current = null;
-      p.toast(t("已提交"));
+      p.toast(t("Submitted"));
       void k.customer(qr);
     } finally {
       setBusy(false);
@@ -74,11 +74,11 @@ export function SubmitScreen({ k, qr, uid }: { readonly k: Kit; readonly qr: str
 
   return (
     <>
-      <Header title={t("手动提交")} p={p} back={() => void k.customer(qr)} t={t} />
+      <Header title={t("Manual Submission")} p={p} back={() => void k.customer(qr)} t={t} />
       <div className="dk-pad">
         <p className="dk-who">{name}</p>
         <div className="dk-field">
-          <span className="dk-label">{t("设备")}</span>
+          <span className="dk-label">{t("Device")}</span>
           <div className="dk-seg">
             {devices.map((d) => (
               <Button key={d.id} variant="ghost" className="dk-seg-b" aria-pressed={chosen === d.id} onClick={() => setDevice(d.id)}>
@@ -86,7 +86,7 @@ export function SubmitScreen({ k, qr, uid }: { readonly k: Kit; readonly qr: str
               </Button>
             ))}
           </div>
-          {!devices.length ? <Note>{t("暂无设备")}</Note> : null}
+          {!devices.length ? <Note>{t("No devices yet")}</Note> : null}
         </div>
         {rows.map((r, i) => {
           const units = r.metric ? unitsOf(r.metric) : [];
@@ -101,11 +101,11 @@ export function SubmitScreen({ k, qr, uid }: { readonly k: Kit; readonly qr: str
                 }}
                 trigger={
                   <Button variant="ghost" className="dk-wrap">
-                    {r.metric ? r.metric[1] : t("选择指标")}
+                    {r.metric ? r.metric[1] : t("Choose Metric")}
                   </Button>
                 }
-                label={t("指标")}
-                placeholder={t("搜索指标名称或编号")}
+                label={t("Metric")}
+                placeholder={t("Search by metric name or code")}
                 maxLength={40}
                 text={text}
                 onTextChange={setText}
@@ -119,7 +119,7 @@ export function SubmitScreen({ k, qr, uid }: { readonly k: Kit; readonly qr: str
               {r.metric ? <span className="dk-code-hint">{r.metric[0]}</span> : null}
               <div className="dk-entry-in">
                 <Input
-                  label={t("数值")}
+                  label={t("Value")}
                   inputMode="decimal"
                   maxLength={40}
                   value={r.value}
@@ -127,8 +127,8 @@ export function SubmitScreen({ k, qr, uid }: { readonly k: Kit; readonly qr: str
                 />
                 {r.metric && units.length > 1 ? (
                   <Select value={r.unit} onValueChange={(u) => set(i, { unit: u })}>
-                    <SelectTrigger aria-label={t("单位")}>
-                      <SelectValue placeholder={t("选择单位")} />
+                    <SelectTrigger aria-label={t("Unit")}>
+                      <SelectValue placeholder={t("Choose Unit")} />
                     </SelectTrigger>
                     <SelectContent>
                       {units.map((u) => (
@@ -139,7 +139,7 @@ export function SubmitScreen({ k, qr, uid }: { readonly k: Kit; readonly qr: str
                     </SelectContent>
                   </Select>
                 ) : r.metric ? (
-                  <span className="dk-unit">{units[0] || t("无单位")}</span>
+                  <span className="dk-unit">{units[0] || t("No unit")}</span>
                 ) : null}
               </div>
               {rows.length > 1 ? (
@@ -150,20 +150,22 @@ export function SubmitScreen({ k, qr, uid }: { readonly k: Kit; readonly qr: str
                     setErr(null);
                   }}
                 >
-                  {t("移除")}
+                  {t("Remove")}
                 </Button>
               ) : null}
             </div>
           );
         })}
         <Button variant="ghost" onClick={() => setRows((all) => [...all, { ...blank(), key: nextKey.current++ }])}>
-          {t("添加指标")}
+          {t("Add Metric")}
         </Button>
         {err ? <p className="dk-err">{formText(t, err.code)}</p> : null}
-        <p className="dk-banner dk-static">{t("结果将加密发送至此用户，服务器无法读取", { $key: true })}</p>
-        <Note>{t("将以你的名义签名，顾客的应用会标为人工录入并显示录入人")}</Note>
+        <p className="dk-banner dk-static">
+          {t("Results will be encrypted and sent to this user. The server can’t read them.", { $key: true })}
+        </p>
+        <Note>{t("This is signed in your name. The customer’s app marks it as a manual entry and shows who entered it.")}</Note>
         <Button variant="primary" className="dk-block" disabled={busy} onClick={() => void submit()}>
-          {t("加密并提交")}
+          {t("Encrypt and Submit")}
         </Button>
       </div>
     </>

@@ -33,33 +33,41 @@ const day = (ms: number) => fmt.date(ms);
 const U = { kg: "kg", kgm2: "kg/m²", pct: "%", l: "L", ohm: "Ω", deg: "°", cm: "cm", kcal: "kcal/d", pts: "" } as const;
 
 const segLabel = (s: Segment) =>
-  s === "torso" ? t("躯干") : s === "rightArm" ? t("右臂") : s === "leftArm" ? t("左臂") : s === "rightLeg" ? t("右腿") : t("左腿");
+  s === "torso"
+    ? t("Torso")
+    : s === "rightArm"
+      ? t("Right arm")
+      : s === "leftArm"
+        ? t("Left arm")
+        : s === "rightLeg"
+          ? t("Right leg")
+          : t("Left leg");
 
 const bccLabel = (v: string) => {
   switch (v.replace(/[\s_-]+/g, "").toLowerCase()) {
     case "average":
-      return t("一般");
+      return t("Average");
     case "overweight":
-      return t("超重");
+      return t("Overweight");
     case "underweight":
-      return t("偏瘦");
+      return t("Underweight");
     case "active":
-      return t("活跃型");
+      return t("Active");
     case "athletic":
-      return t("运动型");
+      return t("Athletic");
     case "obese":
     case "obesity":
-      return t("肥胖");
+      return t("Obese");
     case "sarcopenic":
     case "sarcopenia":
-      return t("肌少型");
+      return t("Sarcopenic");
     case "sarcopenicobesity":
-      return t("肌少型肥胖");
+      return t("Sarcopenic obesity");
     default:
       return v.replace(/([a-z])([A-Z])/g, "$1 $2");
   }
 };
-const levelLabel = (k: number) => [t("偏低"), t("正常"), t("偏高"), t("很高")][k] ?? "";
+const levelLabel = (k: number) => [t("Low"), t("Normal"), t("High"), t("Very high")][k] ?? "";
 
 interface Ctx {
   scans: readonly BodyScan[];
@@ -90,9 +98,9 @@ function Delta({
       className="h-sec-d"
       data-dir={d > 0 ? "up" : "down"}
       role="img"
-      aria-label={t("与上次相比 {d}", { d: unit ? `${signed} ${unit}` : signed })}
+      aria-label={t("Compared with last time: {d}", { d: unit ? `${signed} ${unit}` : signed })}
     >
-      {label ? <span className="h-sec-dl">{t("较上次")}</span> : null}
+      {label ? <span className="h-sec-dl">{t("vs. last time")}</span> : null}
       {d > 0 ? <ArrowUp /> : <ArrowDown />}
       {n(Math.abs(d), digits)}
     </span>
@@ -106,7 +114,7 @@ function Trend({ ctx, code }: { ctx: Ctx; code: string }) {
   const line = xy.map((p) => `${p.x},${p.y}`).join(" ");
   const last = xy.length - 1;
   return (
-    <figure className="h-sec-trend" aria-label={t("{n, number} 次测量的走势", { n: pts.length })}>
+    <figure className="h-sec-trend" aria-label={t("Trend over {n, number} measurements", { n: pts.length })}>
       <div className="h-sec-plot">
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
           <polygon points={`${(xy[0] as { x: number }).x},100 ${line} ${(xy[last] as { x: number }).x},100`} className="h-sec-area" />
@@ -130,7 +138,7 @@ function Trend({ ctx, code }: { ctx: Ctx; code: string }) {
       </div>
       <figcaption>
         <small>{day((pts[0] as { at: number }).at)}</small>
-        <small>{t("本次")}</small>
+        <small>{t("This time")}</small>
       </figcaption>
     </figure>
   );
@@ -187,7 +195,7 @@ function Card({
             <Delta ctx={ctx} code={main.code} digits={main.digits} scale={main.scale ?? 1} unit={main.unit} />
           </div>
         ) : (
-          <p className="h-note">{missing ?? t("无数据")}</p>
+          <p className="h-note">{missing ?? t("No data")}</p>
         )
       ) : null}
       {children}
@@ -216,13 +224,13 @@ function Card({
 function ZScale({ z }: { z: number | null }) {
   if (z === null) return null;
   return (
-    <div className="h-sec-scale" role="img" aria-label={t("肌肉量的 z 分数 {z}", { z: n(z, 2) })}>
+    <div className="h-sec-scale" role="img" aria-label={t("Muscle mass z-score {z}", { z: n(z, 2) })}>
       <div className="h-sec-track">
         <span className="h-sec-mark" style={{ insetInlineStart: `${zPos(z) * 100}%` }} />
       </div>
       <div className="h-sec-ends">
-        <small>{t("肌肉偏少")}</small>
-        <small>{t("肌肉偏多")}</small>
+        <small>{t("Less muscle")}</small>
+        <small>{t("More muscle")}</small>
       </div>
     </div>
   );
@@ -267,16 +275,16 @@ function WaterBar({ tbw, ecw }: { tbw: number | null; ecw: number | null }) {
   const share = (ecw / tbw) * 100;
   return (
     <div className="h-sec-water">
-      <div className="h-sec-bar" role="img" aria-label={t("细胞外水占总体水 {p} %", { p: n(share, 1) })}>
+      <div className="h-sec-bar" role="img" aria-label={t("Extracellular water is {p}% of total body water", { p: n(share, 1) })}>
         <span data-part="ecw" style={{ inlineSize: `${share}%` }} />
         <span data-part="icw" style={{ inlineSize: `${100 - share}%` }} />
       </div>
       <div className="h-sec-legend">
         <small data-part="ecw">
-          {t("细胞外水")} {n(ecw, 1)} L
+          {t("Extracellular water")} {n(ecw, 1)} L
         </small>
         <small data-part="icw">
-          {t("细胞内水")} {n(tbw - ecw, 1)} L
+          {t("Intracellular water")} {n(tbw - ecw, 1)} L
         </small>
       </div>
     </div>
@@ -315,7 +323,7 @@ function Bcc({ ctx }: { ctx: Ctx }) {
   const cls = textOf(s, C.bcc);
   const w = textOf(s, C.bccWeight);
   const m = textOf(s, C.bccMuscle);
-  if (!cls && !w && !m) return <p className="h-note">{t("无数据")}</p>;
+  if (!cls && !w && !m) return <p className="h-note">{t("No data")}</p>;
   const row = (label: string, levels: readonly string[], v: string | null) => {
     const k = levelOf(levels, v);
     return (
@@ -338,8 +346,8 @@ function Bcc({ ctx }: { ctx: Ctx }) {
   return (
     <div className="h-bcc">
       {cls ? <p className="h-sec-v">{bccLabel(cls)}</p> : null}
-      {row(t("体重"), WEIGHT_LEVELS, w)}
-      {row(t("肌肉"), MUSCLE_LEVELS, m)}
+      {row(t("Weight"), WEIGHT_LEVELS, w)}
+      {row(t("Muscle"), MUSCLE_LEVELS, m)}
     </div>
   );
 }
@@ -351,134 +359,152 @@ function Report({ ctx }: { ctx: Ctx }) {
     <div className="h-secs">
       <Card
         ctx={ctx}
-        title={t("脂肪质量指数")}
+        title={t("Fat mass index")}
         abbr="FMI"
         main={{ code: C.fmi, unit: U.kgm2, digits: 1 }}
         subs={[
-          { label: t("脂肪质量"), code: C.fm, unit: U.kg, digits: 2 },
-          { label: t("体脂率"), code: C.fmp, unit: U.pct, digits: 1 },
+          { label: t("Fat mass"), code: C.fm, unit: U.kg, digits: 2 },
+          { label: t("Body fat percentage"), code: C.fmp, unit: U.pct, digits: 1 },
         ]}
       />
       <Card
         ctx={ctx}
-        title={t("去脂质量指数")}
+        title={t("Fat-free mass index")}
         abbr="FFMI"
         main={{ code: C.ffmi, unit: U.kgm2, digits: 1 }}
-        subs={[{ label: t("去脂质量"), code: C.ffm, unit: U.kg, digits: 2, pct: C.ffmp }]}
+        subs={[{ label: t("Fat-free mass"), code: C.ffm, unit: U.kg, digits: 2, pct: C.ffmp }]}
       />
       <Card
         ctx={ctx}
-        title={t("体脂率")}
+        title={t("Body fat percentage")}
         abbr="FM %"
         main={{ code: C.fmp, unit: U.pct, digits: 1 }}
         subs={[
-          { label: t("脂肪质量"), code: C.fm, unit: U.kg, digits: 2 },
-          { label: t("脂肪质量指数"), code: C.fmi, unit: U.kgm2, digits: 1 },
+          { label: t("Fat mass"), code: C.fm, unit: U.kg, digits: 2 },
+          { label: t("Fat mass index"), code: C.fmi, unit: U.kgm2, digits: 1 },
         ]}
       />
       <Card
         ctx={ctx}
-        title={t("骨骼肌量")}
+        title={t("Skeletal muscle mass")}
         abbr="SMM"
         main={{ code: C.smm, unit: U.kg, digits: 2 }}
         subs={[
-          { label: t("骨骼肌占体重"), code: C.smmp, unit: U.pct, digits: 1 },
-          { label: t("体重指数"), code: C.bmi, unit: U.kgm2, digits: 1 },
+          { label: t("Skeletal muscle share of weight"), code: C.smmp, unit: U.pct, digits: 1 },
+          { label: t("Body mass index"), code: C.bmi, unit: U.kgm2, digits: 1 },
         ]}
       >
         <ZScale z={numOf(s, C.zsmi)} />
       </Card>
       <Card
         ctx={ctx}
-        title={t("骨骼肌指数（MRI）")}
+        title={t("Skeletal muscle index (MRI)")}
         abbr="SMI"
         main={{ code: C.smi, unit: U.kgm2, digits: 1 }}
-        subs={[{ label: t("骨骼肌量"), code: C.smm, unit: U.kg, digits: 2 }]}
+        subs={[{ label: t("Skeletal muscle mass"), code: C.smm, unit: U.kg, digits: 2 }]}
       />
-      <Card ctx={ctx} title={t("骨骼肌量随年龄")} abbr="SMM" main={{ code: C.smoa, unit: U.kg, digits: 2 }} />
-      <Card ctx={ctx} title={t("相位角")} abbr="PhA" main={{ code: C.pha, unit: U.deg, digits: 1 }} />
+      <Card ctx={ctx} title={t("Skeletal muscle mass over age")} abbr="SMM" main={{ code: C.smoa, unit: U.kg, digits: 2 }} />
+      <Card ctx={ctx} title={t("Phase angle")} abbr="PhA" main={{ code: C.pha, unit: U.deg, digits: 1 }} />
       <Card
         ctx={ctx}
-        title={t("水分比例")}
+        title={t("Water ratio")}
         abbr="ECW / TBW"
         main={{ code: C.wr, unit: U.pct, digits: 1 }}
         subs={[
-          { label: t("总体水"), code: C.tbw, unit: U.l, digits: 1, pct: C.tbwp },
-          { label: t("细胞外水"), code: C.ecw, unit: U.l, digits: 1, pct: C.ecwp },
+          { label: t("Total body water"), code: C.tbw, unit: U.l, digits: 1, pct: C.tbwp },
+          { label: t("Extracellular water"), code: C.ecw, unit: U.l, digits: 1, pct: C.ecwp },
         ]}
       />
-      <Card ctx={ctx} title={t("内脏脂肪")} abbr="VAT" main={{ code: C.vat, unit: U.l, digits: 1 }} missing={t("缺少腰围数据，无法计算")} />
       <Card
         ctx={ctx}
-        title={t("四肢骨骼肌指数（DXA）")}
+        title={t("Visceral adipose tissue")}
+        abbr="VAT"
+        main={{ code: C.vat, unit: U.l, digits: 1 }}
+        missing={t("Can’t be calculated without waist circumference.")}
+      />
+      <Card
+        ctx={ctx}
+        title={t("Appendicular skeletal muscle index (DXA)")}
         abbr="ASMI"
         main={{ code: C.asmi, unit: U.kgm2, digits: 1 }}
-        subs={[{ label: t("四肢骨骼肌量"), code: C.asmm, unit: U.kg, digits: 2, pct: C.asmp }]}
+        subs={[{ label: t("Appendicular skeletal muscle mass"), code: C.asmm, unit: U.kg, digits: 2, pct: C.asmp }]}
       />
-      <Card ctx={ctx} title={t("腰围")} abbr="WC" main={{ code: C.wc, unit: U.cm, digits: 1, scale: 100 }} />
-      <Card ctx={ctx} title={t("身体成分图")} abbr="BCC">
+      <Card ctx={ctx} title={t("Waist circumference")} abbr="WC" main={{ code: C.wc, unit: U.cm, digits: 1, scale: 100 }} />
+      <Card ctx={ctx} title={t("Body composition chart")} abbr="BCC">
         <Bcc ctx={ctx} />
       </Card>
-      <Card ctx={ctx} title={t("分段骨骼肌")} abbr="SSMM" subs={[{ label: t("骨骼肌总量"), code: C.smm, unit: U.kg, digits: 2 }]}>
+      <Card
+        ctx={ctx}
+        title={t("Segmental skeletal muscle mass")}
+        abbr="SSMM"
+        subs={[{ label: t("Total skeletal muscle mass"), code: C.smm, unit: U.kg, digits: 2 }]}
+      >
         <Segments ctx={ctx} codes={SSMM} />
       </Card>
       <Card
         ctx={ctx}
-        title={t("身体水分")}
+        title={t("Body water")}
         abbr="TBW / ECW"
         subs={[
-          { label: t("总体水"), code: C.tbw, unit: U.l, digits: 1, pct: C.tbwp },
-          { label: t("细胞外水"), code: C.ecw, unit: U.l, digits: 1, pct: C.ecwp },
+          { label: t("Total body water"), code: C.tbw, unit: U.l, digits: 1, pct: C.tbwp },
+          { label: t("Extracellular water"), code: C.ecw, unit: U.l, digits: 1, pct: C.ecwp },
         ]}
       >
         <WaterBar tbw={numOf(s, C.tbw)} ecw={numOf(s, C.ecw)} />
       </Card>
-      <Card ctx={ctx} title={t("骨骼肌量随年龄（不依赖 BMI）")} abbr="SMM" main={{ code: C.smoaBi, unit: U.kg, digits: 2 }} />
-      <Card ctx={ctx} title={t("分段骨骼肌（不依赖 BMI）")} abbr="SSMM">
+      <Card
+        ctx={ctx}
+        title={t("Skeletal muscle mass over age (BMI-independent)")}
+        abbr="SMM"
+        main={{ code: C.smoaBi, unit: U.kg, digits: 2 }}
+      />
+      <Card ctx={ctx} title={t("Segmental skeletal muscle mass (BMI-independent)")} abbr="SSMM">
         <Segments ctx={ctx} codes={SSMM_BI} />
       </Card>
       <Card
         ctx={ctx}
-        title={t("生物电阻抗矢量分析")}
+        title={t("Bioelectrical impedance vector analysis")}
         abbr="BIVA"
         subs={[
-          { label: t("电阻"), code: C.r, unit: U.ohm, digits: 1 },
-          { label: t("电抗"), code: C.xc, unit: U.ohm, digits: 1 },
+          { label: t("Resistance"), code: C.r, unit: U.ohm, digits: 1 },
+          { label: t("Reactance"), code: C.xc, unit: U.ohm, digits: 1 },
         ]}
       >
         <Biva zr={numOf(s, C.bivaR)} zxc={numOf(s, C.bivaXc)} />
       </Card>
       <Card
         ctx={ctx}
-        title={t("TRU 身体评分")}
+        title={t("TRU Body Score")}
         abbr="TBS"
-        main={{ code: C.tbs, unit: t("分"), digits: 0 }}
+        main={{ code: C.tbs, unit: t("points"), digits: 0 }}
         subs={[
-          { label: t("肌肉分"), code: C.tbsMuscle, unit: t("分"), digits: 0 },
-          { label: t("脂肪分"), code: C.tbsFat, unit: t("分"), digits: 0 },
+          { label: t("Muscle score"), code: C.tbsMuscle, unit: t("points"), digits: 0 },
+          { label: t("Fat score"), code: C.tbsFat, unit: t("points"), digits: 0 },
         ]}
       />
       <Card
         ctx={ctx}
-        title={t("静息能量消耗")}
+        title={t("Resting energy expenditure")}
         abbr="REE"
         main={{ code: C.ree, unit: U.kcal, digits: 0 }}
-        subs={[{ label: t("总能量消耗"), code: C.tee, unit: U.kcal, digits: 0 }]}
+        subs={[{ label: t("Total energy expenditure"), code: C.tee, unit: U.kcal, digits: 0 }]}
       >
-        {ree !== null ? <p className="h-note">{t("约 {mj} MJ/天", { mj: n(ree * KCAL_TO_MJ, 2) })}</p> : null}
-        {numOf(s, C.tee) === null ? <p className="h-note">{t("缺少活动水平（PAL）数据，无法计算总能量消耗")}</p> : null}
+        {ree !== null ? <p className="h-note">{t("About {mj} MJ/day", { mj: n(ree * KCAL_TO_MJ, 2) })}</p> : null}
+        {numOf(s, C.tee) === null ? (
+          <p className="h-note">{t("Total energy expenditure can’t be calculated without the physical activity level (PAL).")}</p>
+        ) : null}
       </Card>
       <Card
         ctx={ctx}
-        title={t("体重指数")}
+        title={t("Body mass index")}
         abbr="BMI"
         main={{ code: C.bmi, unit: U.kgm2, digits: 1 }}
         subs={[
-          { label: t("体重"), code: C.weight, unit: U.kg, digits: 1 },
-          { label: t("身高"), code: C.height, unit: U.cm, digits: 1, scale: 100 },
+          { label: t("Weight"), code: C.weight, unit: U.kg, digits: 1 },
+          { label: t("Height"), code: C.height, unit: U.cm, digits: 1, scale: 100 },
         ]}
       />
-      <Card ctx={ctx} title={t("体重")} abbr="Weight" main={{ code: C.weight, unit: U.kg, digits: 1 }} />
+      <Card ctx={ctx} title={t("Weight")} abbr="Weight" main={{ code: C.weight, unit: U.kg, digits: 1 }} />
     </div>
   );
 }
@@ -510,28 +536,28 @@ export function SecaReport({
   return (
     <div className="h-page h-seca">
       <TopBar
-        title={t("身体成分")}
+        title={t("Body Composition")}
         sub={cur ? `seca mBCA Pro · ${when(cur.start_ms)}` : undefined}
         back="page"
         onBack={back}
         right={
           list.length ? (
             <Button variant={open ? "secondary" : "ghost"} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-              <History /> {t("历史")}
+              <History /> {t("History")}
             </Button>
           ) : null
         }
       />
-      {scans === null ? <p className="h-note">{t("正在打开…")}</p> : null}
+      {scans === null ? <p className="h-note">{t("Opening…")}</p> : null}
       {scans && !list.length ? (
         <div className="h-notice">
-          <p className="h-notice-t">{t("暂无身体成分数据")}</p>
-          <p className="h-note">{t("在检测室做过 seca mBCA Pro 测量后，结果会显示在这里")}</p>
+          <p className="h-notice-t">{t("No body composition data yet")}</p>
+          <p className="h-note">{t("Results appear here after a seca mBCA Pro measurement in the testing room.")}</p>
         </div>
       ) : null}
       {open && list.length ? (
-        <section className="h-sec-hist" aria-label={t("测量记录")}>
-          <p className="h-note">{t("{n, number} 次测量", { n: list.length })}</p>
+        <section className="h-sec-hist" aria-label={t("Measurements")}>
+          <p className="h-note">{t("{n, plural, one {# measurement} other {# measurements}}", { n: list.length })}</p>
           <ul>
             {list.map((s, k) => (
               <li key={`${s.device}|${s.start_ms}`}>
@@ -545,7 +571,7 @@ export function SecaReport({
                   }}
                 >
                   <span>{when(s.start_ms)}</span>
-                  {k === 0 ? <span className="h-tag">{t("最新")}</span> : null}
+                  {k === 0 ? <span className="h-tag">{t("Latest")}</span> : null}
                   {k === at ? <Check /> : null}
                 </Button>
               </li>
@@ -555,19 +581,19 @@ export function SecaReport({
       ) : null}
       {cur && at > 0 ? (
         <div className="h-banner" data-tone="info" role="status">
-          <span className="h-banner-t">{t("正在看 {date} 的测量", { date: when(cur.start_ms) })}</span>
+          <span className="h-banner-t">{t("Viewing the measurement from {date}", { date: when(cur.start_ms) })}</span>
           <Button variant="ghost" onClick={() => setI(0)}>
-            {t("回到最新")}
+            {t("Back to Latest")}
           </Button>
         </div>
       ) : null}
       {pdf ? (
         <a className="h-sec-pdf" href={pdf} target="_blank" rel="noopener noreferrer">
-          {t("PDF 报告")}
+          {t("PDF report")}
         </a>
       ) : null}
       {cur ? <Report ctx={{ scans: list, i: at }} /> : null}
-      {cur ? <p className="h-note">{t("参考范围和评级请以检测室出具的报告为准")}</p> : null}
+      {cur ? <p className="h-note">{t("For reference ranges and ratings, see the report from the testing room.")}</p> : null}
     </div>
   );
 }
@@ -582,16 +608,16 @@ export function SecaReportRow({ scan, go }: { scan: BodyScan; go: (path: string)
   return (
     <button type="button" className="h-report" onClick={() => go("health/seca")}>
       <span className="h-report-t">
-        <b>{t("身体成分报告")}</b>
+        <b>{t("Body Composition Report")}</b>
         <small>seca mBCA Pro · {fmt.date(scan.start_ms, "short")}</small>
       </span>
       <span className="h-report-v">
         <span>
-          <small>{t("体脂率")}</small>
+          <small>{t("Body fat percentage")}</small>
           <b>{v(C.fmp, U.pct, 1)}</b>
         </span>
         <span>
-          <small>{t("骨骼肌量")}</small>
+          <small>{t("Skeletal muscle mass")}</small>
           <b>{v(C.smm, U.kg, 1)}</b>
         </span>
       </span>

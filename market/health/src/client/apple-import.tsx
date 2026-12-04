@@ -14,9 +14,9 @@ type State = AppleState;
 const failText = (code: string): string => {
   switch (code) {
     case "not_apple":
-      return t("这不是 Apple 健康的导出文件");
+      return t("This isn’t an Apple Health export.");
     default:
-      return t("导入失败，请重试");
+      return t("Couldn’t import. Try again.");
   }
 };
 
@@ -77,21 +77,21 @@ export function AppleRow({
   const running = state.s === "running";
   const value =
     state.s === "running"
-      ? t("导入中 {pct, number}%", { pct: state.pct })
+      ? t("Importing {pct, number}%", { pct: state.pct })
       : state.s === "done"
-        ? t("新增 {n, number} 条", { n: state.r.added })
+        ? t("{n, number} added", { n: state.r.added })
         : state.s === "fail"
-          ? t("导入失败")
+          ? t("Couldn’t import.")
           : last === undefined
             ? null
             : last !== null
-              ? t("已导入 {at}", { at: fmt.stamp(last) })
-              : t("未导入");
+              ? t("Imported {at}", { at: fmt.stamp(last) })
+              : t("Not imported");
   return (
     <>
       <RowButton
         icon={<Heart />}
-        label={t("Apple 健康")}
+        label={t("Apple Health")}
         value={value}
         tone={state.s === "fail" ? "warn" : state.s === "done" ? "ok" : undefined}
         onClick={() => setOpen(true)}
@@ -99,20 +99,20 @@ export function AppleRow({
       <Sheet
         open={open}
         onOpenChange={setOpen}
-        title={t("Apple 健康")}
-        closeLabel={t("关闭")}
+        title={t("Apple Health")}
+        closeLabel={t("Close")}
         container={host}
         actions={
           <Button variant="primary" disabled={running || !dbReady} onClick={() => pick.current?.click()}>
-            {t("选择 Apple 健康文件")}
+            {t("Choose Apple Health File")}
           </Button>
         }
       >
-        {dbReady ? null : <p className="h-m">{t("本机数据库打开后才能使用")}</p>}
+        {dbReady ? null : <p className="h-m">{t("Available once the database on this device is open.")}</p>}
         <ol className="h-steps">
-          <li>{t("打开 iPhone 上的「健康」App，点右上角头像")}</li>
-          <li>{t("选「导出所有健康数据」，等待生成 zip 文件")}</li>
-          <li>{t("在这里选择这个 zip 文件")}</li>
+          <li>{t("Open the Health app on your iPhone and choose your picture in the top-right corner.")}</li>
+          <li>{t("Choose “Export All Health Data” and wait for the zip file.")}</li>
+          <li>{t("Choose the zip file here.")}</li>
         </ol>
         <input
           ref={pick}
@@ -120,19 +120,24 @@ export function AppleRow({
           accept=".zip,application/zip"
           hidden
           onChange={(e) => void chosen(e)}
-          aria-label={t("选择 Apple 健康导出文件")}
+          aria-label={t("Choose an Apple Health export file")}
         />
         {state.s === "running" ? (
           <div className="h-apple-run" role="status">
-            <progress max={100} value={state.pct} aria-label={t("导入进度")} />
+            <progress max={100} value={state.pct} aria-label={t("Import progress")} />
             <p className="h-m">
-              {state.pct >= 99 ? t("正在整理数据，请保持页面打开") : t("正在导入 {pct, number}%，请保持页面打开", { pct: state.pct })}
+              {state.pct >= 99
+                ? t("Organizing your data. Keep this page open.")
+                : t("Importing {pct, number}%. Keep this page open.", { pct: state.pct })}
             </p>
           </div>
         ) : null}
         {state.s === "done" ? (
           <p className="h-ok" role="status">
-            {t("导入完成：新增 {n, number} 条数据，来自 {k, number} 个设备", { n: state.r.added, k: state.r.sources })}
+            {t("Imported {n, plural, one {# new record} other {# new records}} from {k, plural, one {# device} other {# devices}}.", {
+              n: state.r.added,
+              k: state.r.sources,
+            })}
           </p>
         ) : null}
         {state.s === "fail" ? (

@@ -14,21 +14,21 @@ const WHOOP_DASHBOARD = "https://developer-dashboard.whoop.com/";
 const whoopFail = (code: WhoopCode): string => {
   switch (code) {
     case "network":
-      return t("无法连接，请稍后再试");
+      return t("Couldn’t connect. Try again later.");
     case "slow":
-      return t("WHOOP 请求过于频繁，请稍后再试");
+      return t("Too many requests to WHOOP. Try again later.");
     case "reauth":
-      return t("WHOOP 授权已失效，请重新连接");
+      return t("WHOOP authorization has expired. Connect again.");
     case "denied":
-      return t("已取消 WHOOP 授权");
+      return t("WHOOP authorization was canceled");
     case "state":
-      return t("授权未完成，请重新连接");
+      return t("Authorization didn’t finish. Connect again.");
     case "client":
-      return t("Client ID 或 Client Secret 有误");
+      return t("The Client ID or Client Secret isn’t correct.");
     case "none":
-      return t("尚未连接 WHOOP");
+      return t("WHOOP isn’t connected");
     default:
-      return t("WHOOP 返回异常，请稍后再试");
+      return t("WHOOP returned an unexpected response. Try again later.");
   }
 };
 
@@ -45,7 +45,7 @@ const syncedText = (r: SyncResult): { bad: boolean; text: string } | null =>
     ? { bad: true, text: whoopFail(r.code) }
     : "skipped" in r
       ? null
-      : { bad: false, text: t("WHOOP 已同步 {n, number} 条", { n: r.written }) };
+      : { bad: false, text: t("Synced {n, number} {n, plural, one {record} other {records}} from WHOOP", { n: r.written }) };
 
 /** stamp：应用里的数据变了就会变（app.tsx 的 version）。WHOOP 授权在别处完成时，行上的状态跟着重读 */
 export function WhoopRow({
@@ -124,23 +124,23 @@ export function WhoopRow({
       await deps.whoop.disconnect();
       setMsg(null);
     } catch {
-      setMsg({ bad: true, text: t("操作失败") });
+      setMsg({ bad: true, text: t("Couldn’t finish. Try again.") });
     }
     reload();
   };
   const copy = async () =>
-    deps.shell.toast((await deps.copy(deps.whoopRedirect).catch(() => false)) ? t("已复制") : t("复制失败，请手动复制"));
+    deps.shell.toast((await deps.copy(deps.whoopRedirect).catch(() => false)) ? t("Copied") : t("Couldn’t copy. Copy it manually."));
 
   const on = status?.state === "connected";
   const value = !status
     ? null
     : on
       ? status.lastSync
-        ? t("已同步 {at}", { at: fmt.stamp(status.lastSync) })
-        : t("已连接")
+        ? t("Synced {at}", { at: fmt.stamp(status.lastSync) })
+        : t("Connected")
       : status.state === "reauth"
-        ? t("需重新连接")
-        : t("未连接");
+        ? t("Reconnect needed")
+        : t("Not connected");
   return (
     <>
       <RowButton
@@ -157,55 +157,55 @@ export function WhoopRow({
         open={open}
         onOpenChange={setOpen}
         title="WHOOP"
-        closeLabel={t("关闭")}
+        closeLabel={t("Close")}
         {...(msg?.bad ? { error: msg.text } : {})}
         container={host}
         actions={
           !status ? null : on ? (
             <>
               <Button variant="primary" disabled={busy || !dbReady} onClick={() => void sync()}>
-                {t("立即同步")}
+                {t("Sync Now")}
               </Button>
               <Button variant="ghost" onClick={() => void disconnect()}>
-                {t("断开")}
+                {t("Disconnect")}
               </Button>
             </>
           ) : (
             <Button variant="primary" disabled={!id.trim() || !secret.trim() || !dbReady} onClick={() => void connect()}>
-              {t("连接 WHOOP")}
+              {t("Connect WHOOP")}
             </Button>
           )
         }
       >
         {on ? (
           <>
-            <p className="h-help">{status.lastSync ? t("上次同步：{at}", { at: fmt.stamp(status.lastSync) }) : t("尚未同步")}</p>
-            {dbReady ? null : <p className="h-m">{t("本机数据库打开后才能使用")}</p>}
+            <p className="h-help">{status.lastSync ? t("Last synced {at}", { at: fmt.stamp(status.lastSync) }) : t("Not synced yet")}</p>
+            {dbReady ? null : <p className="h-m">{t("Available once the database on this device is open.")}</p>}
           </>
         ) : status ? (
           <>
-            {status.state === "reauth" ? <p className="h-warn">{t("WHOOP 授权已失效，请重新连接")}</p> : null}
-            <p className="h-help">{t("使用你自己的 WHOOP 开发者应用连接，只需设置一次")}</p>
-            {dbReady ? null : <p className="h-m">{t("本机数据库打开后才能使用")}</p>}
+            {status.state === "reauth" ? <p className="h-warn">{t("WHOOP authorization has expired. Connect again.")}</p> : null}
+            <p className="h-help">{t("Connect with your own WHOOP developer app. You only need to set this up once.")}</p>
+            {dbReady ? null : <p className="h-m">{t("Available once the database on this device is open.")}</p>}
             <ol className="h-steps">
               <li>
-                <span>{t("在 WHOOP 开发者后台新建应用")}</span>
+                <span>{t("Create an app in the WHOOP developer dashboard.")}</span>
                 <a className="h-ext" href={WHOOP_DASHBOARD} target="_blank" rel="noopener noreferrer">
-                  {t("打开 WHOOP 开发者后台")}
+                  {t("Open WHOOP Developer Dashboard")}
                   <span aria-hidden="true"> ↗</span>
                 </a>
               </li>
               <li>
-                <span>{t("Redirect URL 填写这个地址")}</span>
+                <span>{t("Set the Redirect URL to this address.")}</span>
                 <div className="h-copy">
                   <code>{deps.whoopRedirect}</code>
                   <Button variant="ghost" onClick={() => void copy()}>
-                    {t("复制")}
+                    {t("Copy")}
                   </Button>
                 </div>
               </li>
               <li>
-                <span>{t("填入应用的 Client ID 和 Client Secret")}</span>
+                <span>{t("Enter the app’s Client ID and Client Secret.")}</span>
                 <Input label="Client ID" value={id} onChange={(e) => setId(e.target.value)} autoComplete="off" />
                 <Input
                   label="Client Secret"
@@ -224,7 +224,7 @@ export function WhoopRow({
           </p>
         ) : null}
         <p className="h-help">
-          {t("数据经本应用的服务器中转，不会保存。换设备或还原备份后需重新连接", {
+          {t("Data passes through this app’s server and isn’t stored. After you switch devices or restore a backup, connect again.", {
             $key: true,
           })}
         </p>
@@ -263,7 +263,7 @@ export function WhoopReturn({
       try {
         const c = await deps.whoop.complete(q);
         if (!c.ok) return done({ bad: true, text: whoopFail(c.code) }, here.current);
-        done(syncedText(await deps.whoop.sync({ force: true })) ?? { bad: false, text: t("已连接 WHOOP") }, here.current);
+        done(syncedText(await deps.whoop.sync({ force: true })) ?? { bad: false, text: t("WHOOP connected") }, here.current);
       } catch {
         done({ bad: true, text: whoopFail("server") }, here.current);
       }
@@ -280,7 +280,7 @@ export function WhoopReturn({
   return (
     <div className="h-page">
       <TopBar title="WHOOP" back="page" onBack={leave} />
-      <p className="h-note">{t("正在连接 WHOOP…")}</p>
+      <p className="h-note">{t("Connecting to WHOOP…")}</p>
     </div>
   );
 }

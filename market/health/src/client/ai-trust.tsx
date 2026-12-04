@@ -13,54 +13,54 @@ const t = domain("health");
 export function checkLabel(id: string): string {
   switch (id) {
     case "id-1":
-      return t("已确认网关运行在 Intel TDX 可信硬件里");
+      return t("The gateway is confirmed to run on Intel TDX trusted hardware");
     case "id-2":
-      return t("已确认网关密钥的证明位置");
+      return t("Confirmed where the gateway's keys sit in the attestation");
     case "id-3":
-      return t("证明未过期");
+      return t("The proof has not expired");
     case "id-4":
-      return t("已记录网关运行的程序版本");
+      return t("The gateway's program version is recorded");
     case "id-5a":
-      return t("网关密钥来自指定的 dstack KMS");
+      return t("The gateway's keys come from the pinned dstack KMS");
     case "id-5b":
-      return t("密钥签名链可追溯到 KMS 根");
+      return t("The keys' signature chain leads to the KMS root");
     case "id-5c":
-      return t("证明里的密钥与网关公布的一致");
+      return t("The keys in the attestation match those the gateway publishes");
     case "id-5d":
-      return t("该程序版本在链上授权列表中");
+      return t("This code version is on the on-chain allow list");
     case "id-5e":
-      return t("授权合约由 Phala 多签持有");
+      return t("The allow-list contract is owned by Phala's multisig");
     case "id-6":
-      return t("加密通道直达该网关的可信硬件");
+      return t("The encrypted channel ends inside this gateway's trusted hardware");
     case "up-0":
-      return t("模型节点的证据完整且未过期");
+      return t("The model node's evidence is complete and not expired");
     case "up-1":
-      return t("已确认模型节点运行在 TDX 硬件里，且已关闭调试模式");
+      return t("The model node is confirmed to run on TDX hardware with debug mode off");
     case "up-2":
-      return t("模型节点的签名地址和 TLS 密钥已绑定在证明里");
+      return t("The model node's signing address and TLS key are bound into its attestation");
     case "up-3":
-      return t("网关连接的正是这台已验证的模型节点");
+      return t("The gateway connects to exactly this verified model node");
     case "up-4":
-      return t("模型节点运行的程序在允许列表中");
+      return t("The model node's code is on the allow list");
     case "up-k1":
-      return t("模型节点的密钥来自允许的 KMS");
+      return t("The model node's keys come from an allowed KMS");
     case "up-k2":
-      return t("模型节点的证书链已绑定到其应用");
+      return t("The model node's certificate chain is bound to its app");
     case "up-k3":
-      return t("Phala KMS 由 Phala 集中运营，哪些程序能取得密钥由 Phala 决定，没有链上记录");
+      return t("Phala's KMS is run centrally by Phala: which code may get keys is decided by Phala, with no on-chain record");
     case "up-5":
-      return t("模型节点的 GPU 已通过 NVIDIA 证明");
+      return t("The model node's GPUs pass NVIDIA attestation");
     case "receipt-1":
     case "receipt-2":
-      return t("回执由已验证的网关密钥签名");
+      return t("The receipt is signed by the verified gateway key");
     case "receipt-3":
-      return t("回执中的请求与发出的一致");
+      return t("The request in the receipt is exactly the one sent");
     case "receipt-4":
-      return t("回执中的回答与收到的一致");
+      return t("The answer in the receipt is exactly the one received");
     case "upstream-1":
-      return t("回执已记录模型节点的验证");
+      return t("The receipt records the model node's verification");
     case "pin":
-      return t("回答来自已固定的验证节点");
+      return t("The answer came from the pinned, verified node");
     default:
       return id;
   }
@@ -70,33 +70,38 @@ export function checkLabel(id: string): string {
 export function failLabel(code: AiFailCode | "receipt"): string {
   switch (code) {
     case "network":
-      return t("连不上 AI 服务，请检查网络");
+      return t("Can't reach the AI service, check the network");
     case "gateway":
     case "custody":
-      return t("Phala 网关的硬件或程序未通过验证");
+      return t("Phala's gateway hardware or code did not pass verification");
     case "upstream":
-      return t("目前没有通过验证的模型节点，请稍后再试");
+      return t("No model node passes verification right now. Try again later");
     case "auth":
-      return t("key 无效或已被停用，请到 Phala 控制台检查这个 key，或换一个");
+      return t("The key is invalid or was disabled. Check it in the Phala console, or use another key");
     case "quota":
-      return t("这个 key 的预算已用完，或 Phala 账户余额不足；请到 Phala 控制台提高预算或充值");
+      return t(
+        "This key's budget is used up, or the Phala account has no balance left. Raise the budget or add credits in the Phala console",
+      );
     case "rate":
-      return t("请求超过了这个 key 的速率限制，请过一分钟再试；常出现的话，请到 Phala 控制台调高限制");
+      return t(
+        "Requests went over this key's rate limit. Try again in a minute; if it keeps happening, raise the limit in the Phala console",
+      );
     case "shared":
-      return t("免费额度暂不可用，请稍后再试，或在「隐私 AI」里填自己的 Phala API key");
+      return t("The free quota is unavailable for now; try again later, or add your own Phala API key under Private AI");
     case "session":
-      return t("已固定的模型节点失效了，请重试");
+      return t("The pinned model node expired, please retry");
     case "e2ee":
     case "receipt":
-      return t("回答的加密或回执未通过验证，已丢弃");
+      return t("The answer's encryption or receipt did not verify; it was discarded");
     case "cancelled":
-      return t("已取消");
+      return t("Cancelled");
     default:
-      return t("AI 服务出错，请稍后重试");
+      return t("The AI service failed, please try again later");
   }
 }
 
-const statusText = (s: Check["status"]) => (s === "pass" ? t("通过") : s === "fail" ? t("未通过") : s === "skip" ? t("未检查") : t("说明"));
+const statusText = (s: Check["status"]) =>
+  s === "pass" ? t("Passed") : s === "fail" ? t("Failed") : s === "skip" ? t("Not checked") : t("Note");
 
 function Checks({ list }: { list: Check[] }) {
   const seen = new Map<string, Check>();
@@ -148,10 +153,10 @@ export function AiTrust({ deps, back }: { deps: Deps; back: () => void }) {
 
   return (
     <div className="h-page h-ai">
-      <TopBar title={t("AI 安全验证")} back="page" onBack={back} />
+      <TopBar title={t("AI security verification")} back="page" onBack={back} />
       <div className="h-actions">
         <Button disabled={busy} onClick={() => void verify(true)}>
-          {busy ? t("正在验证 AI 服务…") : t("重新验证")}
+          {busy ? t("Verifying the AI service…") : t("Verify again")}
         </Button>
       </div>
       {err ? (
@@ -164,21 +169,21 @@ export function AiTrust({ deps, back }: { deps: Deps; back: () => void }) {
       {info ? (
         <>
           <section className="h-card">
-            <h2>{t("Phala 网关")}</h2>
-            <p className="h-help">{t("验证时间：{at}；有效至 {until}", { at: when(info.at), until: when(info.notAfter) })}</p>
+            <h2>{t("Phala gateway")}</h2>
+            <p className="h-help">{t("Verified: {at}; valid until {until}", { at: when(info.at), until: when(info.notAfter) })}</p>
             <p className="h-help h-ai-mono">
-              {t("程序版本（compose-hash）：{hash}", { hash: info.composeHash })} ·{" "}
-              {info.reviewed ? t("已审核") : t("未审核（链上已授权）")}
+              {t("Code version (compose-hash): {hash}", { hash: info.composeHash })} ·{" "}
+              {info.reviewed ? t("Reviewed") : t("Not reviewed (allowed on chain)")}
             </p>
-            {info.source ? <p className="h-help h-ai-mono">{t("源码：{src}", { src: info.source })}</p> : null}
+            {info.source ? <p className="h-help h-ai-mono">{t("Source: {src}", { src: info.source })}</p> : null}
             <Checks list={info.gateway} />
           </section>
           {info.pinned.map((p) => (
             <section className="h-card" key={p.id}>
-              <h2>{t("模型节点")}</h2>
-              <p className="h-help h-ai-mono">{t("模型：{model}", { model: info.model })}</p>
+              <h2>{t("Model node")}</h2>
+              <p className="h-help h-ai-mono">{t("Model: {model}", { model: info.model })}</p>
               <p className="h-help h-ai-mono">
-                {p.endpoint} · {t("有效至 {until}", { until: when(p.expiresAt) })}
+                {p.endpoint} · {t("Valid until {until}", { until: when(p.expiresAt) })}
               </p>
               <Checks list={p.checks} />
             </section>
@@ -186,12 +191,12 @@ export function AiTrust({ deps, back }: { deps: Deps; back: () => void }) {
         </>
       ) : null}
       <section className="h-card">
-        <h2>{t("前置信任条件：")}</h2>
+        <h2>{t("Trust assumptions:")}</h2>
         <ul className="h-ai-list">
-          <li>{t("Intel 和 NVIDIA 的根证书。")}</li>
-          <li>{t("Phala 的 2-of-3 多签：可以批准新的网关版本。")}</li>
-          <li>{t("模型节点使用的 Phala 中心化 KMS。")}</li>
-          <li>{t("环境变量的值、模型权重的来源不在证明范围内。")}</li>
+          <li>{t("Intel's and NVIDIA's root certificates.")}</li>
+          <li>{t("Phala's 2-of-3 multisig, which can approve new gateway versions.")}</li>
+          <li>{t("Phala's central KMS used by the model nodes.")}</li>
+          <li>{t("Environment variable values and the origin of the model weights are outside the attestation.")}</li>
         </ul>
       </section>
     </div>

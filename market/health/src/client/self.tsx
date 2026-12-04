@@ -33,18 +33,18 @@ export function SelfService({ deps, device, onGot, back }: { deps: Deps; device:
   const expired = st.s === "ok" && left < 0;
   return (
     <div className="h-page h-self">
-      <TopBar title={t("自助检测")} back="page" onBack={back} />
+      <TopBar title={t("Self-Service Test")} back="page" onBack={back} />
       <p className="h-dev">{device}</p>
-      {st.s === "working" ? <p className="h-note">{t("正在获取短码…")}</p> : null}
+      {st.s === "working" ? <p className="h-note">{t("Getting a short code…")}</p> : null}
       {st.s === "fail" && st.code === "gone" ? (
         <div className="h-notice">
-          <p className="h-notice-t">{t("此设备暂不开放自助")}</p>
+          <p className="h-notice-t">{t("Self-service isn’t available on this device yet.")}</p>
         </div>
       ) : null}
       {st.s === "fail" && st.code !== "gone" ? (
         <div className="h-notice">
           <p className="h-notice-t">{failText(st.code)}</p>
-          {st.code !== "unconfigured" ? <Button onClick={() => void run()}>{t("重试")}</Button> : null}
+          {st.code !== "unconfigured" ? <Button onClick={() => void run()}>{t("Try Again")}</Button> : null}
         </div>
       ) : null}
       {st.s === "ok" ? (
@@ -52,23 +52,23 @@ export function SelfService({ deps, device, onGot, back }: { deps: Deps; device:
           <p className="h-big">{st.code}</p>
           {expired ? (
             <div className="h-notice">
-              <p className="h-notice-t">{t("短码已过期")}</p>
+              <p className="h-notice-t">{t("This short code has expired.")}</p>
               <Button variant="primary" onClick={() => void run()}>
-                {t("重新获取")}
+                {t("Get New Code")}
               </Button>
             </div>
           ) : (
-            <p className="h-note">{t("有效至 {time}，剩余 {n, number} 分钟", { time: fmt.time(st.until), n: left })}</p>
+            <p className="h-note">{t("Valid until {time}, {n, number} min left", { time: fmt.time(st.until), n: left })}</p>
           )}
           <section className="h-card">
-            <h2>{t("接下来")}</h2>
+            <h2>{t("What’s Next")}</h2>
             <ol className="h-steps">
-              <li>{t("将这 6 位数填入设备的患者编号")}</li>
-              <li>{t("开始测量")}</li>
-              <li>{t("结果收到后会出现在看板")}</li>
+              <li>{t("Enter this 6-digit number as the device’s patient ID.")}</li>
+              <li>{t("Start Measuring")}</li>
+              <li>{t("Results appear on the dashboard once received.")}</li>
             </ol>
           </section>
-          <Banner tone="info">{t("同一台设备上，其他人可同时领取各自的短码")}</Banner>
+          <Banner tone="info">{t("Other people can get their own short codes on the same device at the same time.")}</Banner>
         </>
       ) : null}
     </div>

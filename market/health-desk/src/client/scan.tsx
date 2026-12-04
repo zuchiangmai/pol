@@ -55,25 +55,31 @@ export function Scan({
     if (r === true) {
       done.current = true;
       close();
-    } else setErr(r || t("此码无效"));
+    } else setErr(r || t("This code isn’t valid."));
   };
   const takeRef = useRef(take);
   takeRef.current = take;
   useEffect(() => (box ? lens(box, (c) => void takeRef.current(c)) : undefined), [box, lens]);
   const ok = (): void => {
     if (code.trim()) void take(code);
-    else setErr(t("请先粘贴"));
+    else setErr(t("Paste it first."));
   };
 
   return (
-    <Sheet open onOpenChange={(on) => (on ? undefined : close())} title={ask.title} closeLabel={t("关闭")} {...(err ? { error: err } : {})}>
+    <Sheet
+      open
+      onOpenChange={(on) => (on ? undefined : close())}
+      title={ask.title}
+      closeLabel={t("Close")}
+      {...(err ? { error: err } : {})}
+    >
       {ask.hint ? <p className="dk-note">{ask.hint}</p> : null}
       <div className="cam" ref={setBox} />
       <div className="dk-scan-row">
         <input
           className="dk-scan-in"
-          placeholder={t("粘贴码")}
-          aria-label={t("粘贴码")}
+          placeholder={t("Paste a code")}
+          aria-label={t("Paste a code")}
           autoComplete="off"
           value={code}
           onChange={(e) => {
@@ -85,7 +91,7 @@ export function Scan({
           }}
         />
         <Button variant="primary" onClick={ok}>
-          {t("确定")}
+          {t("OK")}
         </Button>
       </div>
     </Sheet>

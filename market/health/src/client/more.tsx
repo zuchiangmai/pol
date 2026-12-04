@@ -22,11 +22,11 @@ const t = domain("health");
 const backupFail = (code: string): string => {
   switch (code) {
     case "auth":
-      return t("密码错误或文件已损坏");
+      return t("The password is incorrect, or the file is damaged.");
     case "merge":
-      return t("合并失败，数据库未改动");
+      return t("Couldn’t merge. Your data wasn’t changed.");
     default:
-      return t("无法识别此文件");
+      return t("This file isn’t recognized.");
   }
 };
 
@@ -60,9 +60,9 @@ function BackupRow({ deps, changed, dbReady = true }: { deps: Deps; changed: () 
       const blob = await makeBackup(deps.db, pw, deps.now());
       deps.save(backupName(deps.now()), blob);
       close();
-      setMsg({ bad: false, text: t("已导出，请妥善保管文件和密码") });
+      setMsg({ bad: false, text: t("Exported. Keep the file and password safe.") });
     } catch {
-      setMsg({ bad: true, text: t("导出失败") });
+      setMsg({ bad: true, text: t("Couldn’t export.") });
     }
     setBusy(false);
   };
@@ -75,9 +75,14 @@ function BackupRow({ deps, changed, dbReady = true }: { deps: Deps; changed: () 
     if (!r.ok) return setMsg({ bad: true, text: backupFail(r.code) });
     close();
     changed();
-    const done = t("已导入，新增 {n, number} 批数据", { n: r.report.addedImports });
+    const done = t("Imported. Added {n, number} new batches.", { n: r.report.addedImports });
     const skipped = r.report.skippedMetrics.length;
-    setMsg({ bad: false, text: skipped ? `${done}。${t("有 {n, number} 个指标和本机的单位不同，这些数据未导入", { n: skipped })}` : done });
+    setMsg({
+      bad: false,
+      text: skipped
+        ? `${done}。${t("{n, number} metrics use a different unit on this device. Their data wasn’t imported.", { n: skipped })}`
+        : done,
+    });
   };
   const confirmed = wipeConfirmed(typed);
   const doWipe = async () => {
@@ -86,12 +91,18 @@ function BackupRow({ deps, changed, dbReady = true }: { deps: Deps; changed: () 
     setMsg(null);
     const r = await deps.wipe();
     if (r.ok) {
-      setMsg({ bad: false, text: t("已清空，正在重新载入") });
+      setMsg({ bad: false, text: t("Cleared. Reloading…") });
       deps.reload();
       return;
     }
     setBusy(false);
-    setMsg({ bad: true, text: r.code === "busy" ? t("PhysiMind 在其他标签页中仍在使用，请关闭其他标签页后再试") : t("清空失败") });
+    setMsg({
+      bad: true,
+      text:
+        r.code === "busy"
+          ? t("PhysiMind is still in use in another tab. Close the other tabs and try again.")
+          : t("Couldn’t clear the data."),
+    });
     void deps.db.open();
   };
   const chosen = (e: ChangeEvent<HTMLInputElement>) => {
@@ -114,50 +125,50 @@ function BackupRow({ deps, changed, dbReady = true }: { deps: Deps; changed: () 
 
   return (
     <>
-      <RowButton icon={<DatabaseBackup />} label={t("备份与换设备")} onClick={() => setOpen(true)} />
+      <RowButton icon={<DatabaseBackup />} label={t("Backup and Switching Devices")} onClick={() => setOpen(true)} />
       <Sheet
         open={open}
         onOpenChange={shut}
         dismissOutside={!busy}
         closable={!busy}
-        title={t("备份与换设备")}
-        closeLabel={t("关闭")}
+        title={t("Backup and Switching Devices")}
+        closeLabel={t("Close")}
         container={host}
         actions={
           form === "export" ? (
             <>
               <Button variant="primary" disabled={!!problem || busy || !dbReady} onClick={() => void doExport()}>
-                {t("导出")}
+                {t("Export")}
               </Button>
               <Button variant="ghost" onClick={close}>
-                {t("取消")}
+                {t("Cancel")}
               </Button>
             </>
           ) : form === "import" && file ? (
             <>
               <Button variant="primary" disabled={!pw || busy || !dbReady} onClick={() => void doImport()}>
-                {t("导入")}
+                {t("Import")}
               </Button>
               <Button variant="ghost" onClick={close}>
-                {t("取消")}
+                {t("Cancel")}
               </Button>
             </>
           ) : form === "wipe" ? (
             <>
               <Button variant="danger" disabled={!confirmed || busy} onClick={() => void doWipe()}>
-                {t("清空数据")}
+                {t("Clear Data")}
               </Button>
               <Button variant="ghost" disabled={busy} onClick={close}>
-                {t("取消")}
+                {t("Cancel")}
               </Button>
             </>
           ) : (
             <>
               <Button variant="primary" disabled={!dbReady} onClick={() => setForm("export")}>
-                {t("导出备份")}
+                {t("Export Backup")}
               </Button>
               <Button disabled={!dbReady} onClick={() => pick.current?.click()}>
-                {t("导入备份")}
+                {t("Import Backup")}
               </Button>
               <Button
                 variant="danger"
@@ -167,37 +178,55 @@ function BackupRow({ deps, changed, dbReady = true }: { deps: Deps; changed: () 
                   setMsg(null);
                 }}
               >
-                {t("清空数据")}
+                {t("Clear Data")}
               </Button>
             </>
           )
         }
       >
-        <p className="h-help">{t("用于设备间的数据转移（导入时会自动与已有数据合并）", { $key: true })}</p>
-        {dbReady || form === "wipe" ? null : <p className="h-m">{t("本机数据库打开后才能使用")}</p>}
-        <input ref={pick} type="file" hidden onChange={chosen} aria-label={t("选择备份文件")} />
+        <p className="h-help">{t("Moves data between devices. Importing merges it with existing data automatically.", { $key: true })}</p>
+        {dbReady || form === "wipe" ? null : <p className="h-m">{t("Available once the database on this device is open.")}</p>}
+        <input ref={pick} type="file" hidden onChange={chosen} aria-label={t("Choose Backup File")} />
         {form === "export" ? (
           <div className="h-form-in">
-            <Input label={t("密码")} type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="new-password" />
-            <Input label={t("确认密码")} type="password" value={pw2} onChange={(e) => setPw2(e.target.value)} autoComplete="new-password" />
-            {pw && problem ? <p className="h-warn">{problem === "short" ? t("密码至少 8 位") : t("两次输入不一致")}</p> : null}
-            <p className="h-help">{t("忘记密码将无法恢复备份", { $key: true })}</p>
+            <Input label={t("Password")} type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="new-password" />
+            <Input
+              label={t("Confirm password")}
+              type="password"
+              value={pw2}
+              onChange={(e) => setPw2(e.target.value)}
+              autoComplete="new-password"
+            />
+            {pw && problem ? (
+              <p className="h-warn">{problem === "short" ? t("Use at least 8 characters.") : t("The passwords don’t match.")}</p>
+            ) : null}
+            <p className="h-help">{t("If you forget the password, the backup can’t be restored.", { $key: true })}</p>
           </div>
         ) : null}
         {form === "import" && file ? (
           <div className="h-form-in">
             <p className="h-m">{file.name}</p>
-            <Input label={t("密码")} type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" />
+            <Input
+              label={t("Password")}
+              type="password"
+              value={pw}
+              onChange={(e) => setPw(e.target.value)}
+              autoComplete="current-password"
+            />
           </div>
         ) : null}
         {form === "wipe" ? (
           <div className="h-form-in">
             <p className="h-warn">
-              {t("将删除本机的全部健康数据：所有记录、PhysiMind 账户与身份码、与其他设备的连接和设置。此操作无法撤销。")}
+              {t(
+                "This deletes all health data on this device: every record, your PhysiMind account and identity code, connections to other devices, and settings. This can’t be undone.",
+              )}
             </p>
-            <p className="h-help">{t("如需保留，请先导出备份。其他设备上的数据不受影响；要再次同步，需要重新连接。")}</p>
+            <p className="h-help">
+              {t("To keep your data, export a backup first. Data on your other devices isn’t affected. To sync again, connect them again.")}
+            </p>
             <Input
-              label={t("请输入「{words}」以确认", { words: WIPE_WORDS })}
+              label={t("Type “{words}” to confirm.", { words: WIPE_WORDS })}
               value={typed}
               onChange={(e) => setTyped(e.target.value)}
               autoComplete="off"
@@ -259,17 +288,17 @@ export function More({
 
   return (
     <div className="h-page h-more">
-      <TopBar title={t("更多")} />
+      <TopBar title={t("More")} />
       {notice}
 
-      <ul className="h-rows" aria-label={t("个人资料")}>
+      <ul className="h-rows" aria-label={t("Personal Details")}>
         <li>
           <AboutRow deps={deps} />
         </li>
       </ul>
 
       <h3 className="h-sect" id="h-more-ai">
-        {t("隐私 AI")}
+        {t("Private AI")}
       </h3>
       <ul className="h-rows" aria-labelledby="h-more-ai">
         <li>
@@ -278,11 +307,16 @@ export function More({
       </ul>
 
       <h3 className="h-sect" id="h-more-src">
-        {t("数据来源")}
+        {t("Data Sources")}
       </h3>
       <ul className="h-rows" aria-labelledby="h-more-src">
         <li>
-          <RowButton icon={<History />} label={t("管理数据")} value={t("查看与删除")} onClick={() => deps.shell.go("health/sources")} />
+          <RowButton
+            icon={<History />}
+            label={t("Manage Data")}
+            value={t("View and Delete")}
+            onClick={() => deps.shell.go("health/sources")}
+          />
         </li>
         <li>
           <WhoopRow deps={deps} changed={changed} stamp={stamp} dbReady={dbReady} />
@@ -291,24 +325,29 @@ export function More({
           <AppleRow deps={deps} changed={changed} dbReady={dbReady} last={last ? (last.apple_health ?? null) : undefined} />
         </li>
         <li>
-          <RowButton icon={<QrCode />} label={t("检测室")} value={t("扫设备码")} onClick={() => scanDevice(deps)} />
+          <RowButton
+            icon={<QrCode />}
+            label={t("Testing room")}
+            value={t("Scan Device Code", { $ctx: "row action" })}
+            onClick={() => scanDevice(deps)}
+          />
         </li>
       </ul>
 
       <h3 className="h-sect" id="h-more-out">
-        {t("备份与导出")}
+        {t("Backup and Export")}
       </h3>
       <ul className="h-rows" aria-labelledby="h-more-out">
         <li>
           <BackupRow deps={deps} changed={changed} dbReady={dbReady} />
         </li>
         <li>
-          <RowButton icon={<FileSpreadsheet />} label={t("导出表格")} value="CSV" onClick={() => deps.shell.go("health/share")} />
+          <RowButton icon={<FileSpreadsheet />} label={t("Export Spreadsheet")} value="CSV" onClick={() => deps.shell.go("health/share")} />
         </li>
       </ul>
 
       <h3 className="h-sect" id="h-more-link">
-        {t("其他设备")}
+        {t("Other Devices")}
       </h3>
       <ul className="h-rows" aria-labelledby="h-more-link">
         <li>
@@ -318,31 +357,31 @@ export function More({
           <LinkRecordsRow deps={deps} />
         </li>
         <li>
-          <RowButton icon={<SmartphoneNfc />} label={t("连接其他设备")} onClick={() => deps.shell.go("health/link")} />
+          <RowButton icon={<SmartphoneNfc />} label={t("Connect Another Device")} onClick={() => deps.shell.go("health/link")} />
         </li>
       </ul>
 
       <h3 className="h-sect" id="h-more-about">
-        {t("关于")}
+        {t("About")}
       </h3>
       <ul className="h-rows" aria-labelledby="h-more-about">
         <li>
-          <RowButton icon={<ShieldCheck />} label={t("隐私说明")} onClick={() => deps.shell.go("health/privacy")} />
+          <RowButton icon={<ShieldCheck />} label={t("Privacy")} onClick={() => deps.shell.go("health/privacy")} />
         </li>
         <li>
-          <RowButton icon={<Scale />} label={t("开源许可")} onClick={() => deps.shell.go("health/licenses")} />
+          <RowButton icon={<Scale />} label={t("Open Source Licenses")} onClick={() => deps.shell.go("health/licenses")} />
         </li>
         <li>
           <div className="h-rowbtn h-rowstatic">
             <Info aria-hidden="true" />
-            <span className="h-rowbtn-l">{t("版本")}</span>
+            <span className="h-rowbtn-l">{t("Version")}</span>
             <span className="h-rowbtn-v">{VERSION}</span>
           </div>
         </li>
       </ul>
 
-      {past > 0 ? <p className="h-note">{t("验证失败，已丢弃 {n, number} 份", { n: past })}</p> : null}
-      <p className="h-note">{t("浏览器可能清除本机数据，请添加至主屏幕并定期备份")}</p>
+      {past > 0 ? <p className="h-note">{t("Couldn’t verify {n, number} results, so they were discarded.", { n: past })}</p> : null}
+      <p className="h-note">{t("The browser may clear data on this device. Add Health to your Home Screen and back up regularly.")}</p>
     </div>
   );
 }

@@ -37,21 +37,21 @@ const t = domain("health");
 const label = (c: Category): string => {
   switch (c) {
     case "body":
-      return t("身体组成");
+      return t("Body Composition", { $ctx: "health category" });
     case "cardio":
-      return t("心血管");
+      return t("Cardiovascular");
     case "sleep":
-      return t("睡眠");
+      return t("Sleep");
     case "activity":
-      return t("活动");
+      return t("Activity");
     case "force":
-      return t("力量与跳跃");
+      return t("Strength and Jumps");
     case "bike":
-      return t("功率自行车");
+      return t("Power Bike");
     case "lab":
-      return t("化验");
+      return t("Lab Tests");
     default:
-      return t("其他");
+      return t("Other");
   }
 };
 
@@ -70,7 +70,7 @@ const day = (ms: number) => fmt.date(ms, "short");
 const when = (r: Pick<LatestRow, "agg" | "start_ms" | "end_ms">): number =>
   r.agg === "interval" && r.end_ms !== null ? r.end_ms : r.start_ms;
 
-const unitText = (u: string): string => (u === "/min" ? t("次/分") : u);
+const unitText = (u: string): string => (u === "/min" ? t("/min") : u);
 
 function Duration({ ms }: { ms: number }) {
   const total = Math.round(ms / 60_000);
@@ -140,31 +140,31 @@ function Source({ r, nameOf }: { r: LatestRow; nameOf: (id: string) => string })
       {kind === "lab" ? (
         <>
           <span className="h-tag" data-kind="lab">
-            {t("检测室")}
+            {t("Testing room")}
           </span>
           {r.externalId} · {day(when(r))}
         </>
       ) : kind === "staff" ? (
         <>
           <span className="h-tag" data-kind="staff">
-            {t("人工录入")}
+            {t("Manual entry")}
           </span>
-          {r.by ? `${t("录入人 {name}", { name: nameOf(r.by) })} · ` : ""}
+          {r.by ? `${t("Entered by {name}", { name: nameOf(r.by) })} · ` : ""}
           {day(when(r))}
         </>
       ) : kind === "manual" ? (
         <>
-          <span className="h-tag">{t("手动")}</span>
+          <span className="h-tag">{t("Manual")}</span>
           {day(when(r))}
         </>
       ) : kind === "room" ? (
         <>
-          <span className="h-tag">{t("睡眠屋")}</span>
+          <span className="h-tag">{t("Sleep Room")}</span>
           {r.externalId} · {day(when(r))}
         </>
       ) : r.connector === "ocr" ? (
         <>
-          <span className="h-tag">{t("化验单拍照")}</span>
+          <span className="h-tag">{t("Lab report photo")}</span>
           {day(when(r))}
         </>
       ) : (
@@ -173,7 +173,7 @@ function Source({ r, nameOf }: { r: LatestRow; nameOf: (id: string) => string })
           {day(when(r))}
         </>
       )}
-      {r.corrected ? <span className="h-tag">{t("已更正")}</span> : null}
+      {r.corrected ? <span className="h-tag">{t("Corrected")}</span> : null}
     </div>
   );
 }
@@ -210,8 +210,8 @@ function Start({ go, apple, upload }: { go(path: string): void; apple?: ReactNod
     <>
       <section className="h-start" aria-labelledby="h-start-t">
         <div className="h-start-h">
-          <h2 id="h-start-t">{t("开始记录你的健康")}</h2>
-          <p>{t("选一种方式添加第一份数据")}</p>
+          <h2 id="h-start-t">{t("Start Recording Your Health")}</h2>
+          <p>{t("Choose a way to add your first data.")}</p>
         </div>
         <ul className="h-rows">
           <li>
@@ -228,22 +228,32 @@ function Start({ go, apple, upload }: { go(path: string): void; apple?: ReactNod
             />
             <RowButton
               icon={<ScanText />}
-              label={t("上传化验单")}
-              value={t("自动识别每一项内容")}
+              label={t("Upload a lab report")}
+              value={t("Recognizes every item automatically")}
               onClick={() => fileIn.current?.click()}
             />
           </li>
           <li>
-            <RowButton icon={<PencilLine />} label={t("记一项数据")} value={t("手动记录您的数据")} onClick={() => go("health/chat/new")} />
+            <RowButton
+              icon={<PencilLine />}
+              label={t("Record a reading")}
+              value={t("Record your data by hand")}
+              onClick={() => go("health/chat/new")}
+            />
           </li>
           <li>
-            <RowButton icon={<QrCode />} label={t("出示身份码")} value={t("领取检测结果")} onClick={() => go("health/id")} />
+            <RowButton
+              icon={<QrCode />}
+              label={t("Show identity code")}
+              value={t("Collect test results")}
+              onClick={() => go("health/id")}
+            />
           </li>
           {apple ? <li>{apple}</li> : null}
         </ul>
       </section>
       <Button className="h-start-link" onClick={() => go("health/link")}>
-        <SmartphoneNfc aria-hidden="true" /> {t("连接其他设备")}
+        <SmartphoneNfc aria-hidden="true" /> {t("Connect Another Device")}
       </Button>
     </>
   );
@@ -275,18 +285,24 @@ export function Home(p: HomeProps) {
     <div className="h-page h-dash">
       <TopBar
         title={t("PhysiMind")}
-        wide={t("看板")}
-        sub={latest ? t("上次更新 {date}", { date: day(latest) }) : empty ? t("数据加密保存在这台设备上") : undefined}
+        wide={t("Dashboard")}
+        sub={
+          latest
+            ? t("Last updated {date}", { date: day(latest) })
+            : empty
+              ? t("Your data is encrypted and stored on this device.")
+              : undefined
+        }
         back="desk"
         right={
           <>
             {p.scan ? (
-              <Button aria-label={t("扫码检测")} onClick={p.scan}>
-                <ScanLine /> <span className="h-top-lbl">{t("扫码检测")}</span>
+              <Button aria-label={t("Scan to test")} onClick={p.scan}>
+                <ScanLine /> <span className="h-top-lbl">{t("Scan to test")}</span>
               </Button>
             ) : null}
-            <Button aria-label={t("身份码")} onClick={() => p.go("health/id")}>
-              <QrCode /> <span className="h-top-lbl">{t("身份码")}</span>
+            <Button aria-label={t("Identity code")} onClick={() => p.go("health/id")}>
+              <QrCode /> <span className="h-top-lbl">{t("Identity code")}</span>
             </Button>
           </>
         }
@@ -296,11 +312,11 @@ export function Home(p: HomeProps) {
           tone="info"
           action={
             <Button variant="ghost" onClick={p.onDismissFirst}>
-              {t("确定")}
+              {t("OK")}
             </Button>
           }
         >
-          {t("请添加至主屏幕并定期备份")}
+          {t("Add Health to your Home Screen and back up regularly.")}
         </Banner>
       ) : null}
       {view === "ready" && p.rows && p.fresh > 0 ? (
@@ -308,19 +324,19 @@ export function Home(p: HomeProps) {
           tone="ok"
           action={
             <Button variant="ghost" onClick={p.onDismissFresh}>
-              {t("关闭")}
+              {t("Close")}
             </Button>
           }
         >
-          {t("收到 {n, number} 份新结果，已存入本机", { n: p.fresh })}
+          {t("Received {n, number} new results and saved them on this device.", { n: p.fresh })}
         </Banner>
       ) : null}
       {view === "ready" && p.rows && p.dropped > 0 ? (
-        <Banner tone="warn">{t("验证失败，已丢弃 {n, number} 份", { n: p.dropped })}</Banner>
+        <Banner tone="warn">{t("Couldn’t verify {n, number} results, so they were discarded.", { n: p.dropped })}</Banner>
       ) : null}
       {view === "ready" && p.rows && p.counts && p.counts.reviews > 0 ? (
         <Banner tone="warn" onClick={() => p.go("health/review")}>
-          {t("{n, number} 份待确认", { n: p.counts.reviews })} ›
+          {t("{n, number} to review", { n: p.counts.reviews })} ›
         </Banner>
       ) : null}
 
@@ -330,18 +346,18 @@ export function Home(p: HomeProps) {
           tone="warn"
           action={
             <Button variant="ghost" onClick={p.onReload}>
-              {t("重试")}
+              {t("Try Again")}
             </Button>
           }
         >
-          {t("数据未能刷新，显示的是上一次读取的结果")}
+          {t("Couldn’t refresh. Showing the data from the last update.")}
         </Banner>
       ) : null}
       {view === "ready" && !p.rows && p.readFailed ? (
         <Notice
-          title={t("无法读取数据")}
-          body={t("请重试，仍失败时请刷新页面")}
-          action={<Button onClick={p.onReload}>{t("重试")}</Button>}
+          title={t("Can’t read the data.")}
+          body={t("Try again. If it still doesn’t work, refresh the page.")}
+          action={<Button onClick={p.onReload}>{t("Try Again")}</Button>}
         />
       ) : null}
       {view !== "ready" && view !== "opening" ? <DbNotice view={view} onRetry={p.onRetry} trying={p.trying} detail={p.dbDetail} /> : null}
@@ -444,8 +460,8 @@ function CategoryCard({
       {upload ? (
         <button type="button" className="h-report" onClick={() => go(`health/sources/ocr/${upload.importId}`)}>
           <span className="h-report-t">
-            <b>{t("最近上传的化验单")}</b>
-            <small>{t("检验 {date} · {n, number} 项", { date: day(upload.day), n: upload.metrics })}</small>
+            <b>{t("Latest lab report uploaded")}</b>
+            <small>{t("Tested {date} · {n, number} results", { date: day(upload.day), n: upload.metrics })}</small>
           </span>
           <ChevronRight aria-hidden="true" className="h-report-go" />
         </button>
@@ -472,7 +488,7 @@ function CategoryCard({
       ) : null}
       {folds ? (
         <button type="button" className="h-fold" aria-expanded={all} onClick={() => setAll(!all)}>
-          {all ? t("收起") : t("展开其余 {n, number} 项", { n: rest.length - SHOWN })}
+          {all ? t("Show Less") : t("Show {n, number} More", { n: rest.length - SHOWN })}
           <ChevronDown aria-hidden="true" />
         </button>
       ) : null}
@@ -489,12 +505,16 @@ function CategoryCard({
 
 function Wait() {
   return (
-    <div className="h-hold" role="status" aria-label={t("正在解密数据")}>
+    <div className="h-hold" role="status" aria-label={t("Decrypting your data…")}>
       <span className="h-hold-ico" data-pulse="" aria-hidden="true">
         <LockKeyhole />
       </span>
-      <p className="h-hold-t">{t("正在解密数据")}</p>
-      <p className="h-hold-b">{t("健康数据加密保存在这台设备上，每次打开都要先在本机解密才能显示，请稍候")}</p>
+      <p className="h-hold-t">{t("Decrypting your data…")}</p>
+      <p className="h-hold-b">
+        {t(
+          "Your health data is stored encrypted on this device. Each time Health opens, the data is decrypted on this device before it appears. This takes a moment.",
+        )}
+      </p>
       <div className="h-skel" aria-hidden="true">
         <span />
         <span />
@@ -511,7 +531,7 @@ function TakeButton() {
   const { state, take } = useContext(TakeCtx);
   return (
     <Button disabled={state === "asking"} onClick={take}>
-      {state === "asking" ? t("正在请求…") : t("在这里使用")}
+      {state === "asking" ? t("Requesting…") : t("Use Here")}
     </Button>
   );
 }
@@ -520,19 +540,19 @@ function Busy() {
   const { state } = useContext(TakeCtx);
   const body =
     state === "waiting"
-      ? t("另一个标签页正在处理数据，处理完会让出，这里随后自动继续")
+      ? t("Another tab is working on your data. When it finishes, it releases Health, and this tab continues automatically.")
       : state === "silent"
-        ? t("请找到并关掉它（关掉后等几秒）。这里每隔几秒会自动再试，不用一直点")
-        : t("同一时间只能在一个标签页中使用 PhysiMind。点「在这里使用」，另一个标签页会让出");
+        ? t("Find it and close it, then wait a few seconds. This page tries again every few seconds, so there’s no need to keep trying.")
+        : t("PhysiMind can be used in only one tab at a time. Choose Use Here, and the other tab will release it.");
   return (
     <div className="h-hold" data-tone="warn">
       <span className="h-hold-ico" aria-hidden="true">
         <AppWindow />
       </span>
-      <p className="h-hold-t">{t("已在另一个标签页打开")}</p>
+      <p className="h-hold-t">{t("Already open in another tab")}</p>
       {state === "silent" ? (
         <p className="h-hold-alert" role="alert">
-          {t("另一个标签页没有回应")}
+          {t("Another tab isn’t responding")}
         </p>
       ) : null}
       <p className="h-hold-b">{body}</p>
@@ -547,8 +567,8 @@ function Away() {
       <span className="h-hold-ico" aria-hidden="true">
         <AppWindow />
       </span>
-      <p className="h-hold-t">{t("已在另一个标签页继续使用")}</p>
-      <p className="h-hold-b">{t("要在这里继续，点「在这里使用」")}</p>
+      <p className="h-hold-t">{t("Now in use in another tab")}</p>
+      <p className="h-hold-b">{t("To continue here, choose Use Here.")}</p>
       <TakeButton />
     </div>
   );
@@ -565,9 +585,9 @@ function RetryButton({ onRetry, trying }: { onRetry: () => void; trying?: boolea
   return (
     <>
       <Button disabled={trying} onClick={onRetry}>
-        {trying ? t("正在打开…") : t("重试")}
+        {trying ? t("Opening…") : t("Try Again")}
       </Button>
-      {trying && slow ? <p className="h-m">{t("比平时慢，可以刷新页面再试")}</p> : null}
+      {trying && slow ? <p className="h-m">{t("This is taking longer than usual. Try refreshing the page.")}</p> : null}
     </>
   );
 }
@@ -613,19 +633,26 @@ export function DbNotice({
     <>
       {view === "busy" ? <Busy /> : null}
       {view === "away" ? <Away /> : null}
-      {view === "nostore" ? <Notice title={t("此浏览器无法使用本机存储")} body={t("无痕模式或部分浏览器不支持，应用未启用")} /> : null}
+      {view === "nostore" ? (
+        <Notice
+          title={t("This browser can’t store data on this device.")}
+          body={t("Private browsing and some browsers aren’t supported, so Health is turned off.")}
+        />
+      ) : null}
       {view === "broken" ? (
         <Notice
-          title={t("无法打开本机数据库")}
-          body={t("请重试，仍失败时请刷新页面")}
+          title={t("Can’t open the database on this device.")}
+          body={t("Try again. If it still doesn’t work, refresh the page.")}
           detail={detail}
           action={<RetryButton onRetry={onRetry} trying={trying} />}
         />
       ) : null}
       {view === "damaged" ? (
         <Notice
-          title={t("本机数据库可能已损坏")}
-          body={t("为免继续写坏，没有打开它，数据也没有改动。可以在别的浏览器或设备上导入最近的备份")}
+          title={t("The database on this device may be damaged")}
+          body={t(
+            "It was not opened, so that it is not written to further, and nothing in it has been changed. You can import your latest backup in another browser or on another device.",
+          )}
           detail={detail}
         />
       ) : null}
@@ -648,7 +675,7 @@ export function Notice({
     <div className="h-notice">
       <p className="h-notice-t">{title}</p>
       {body ? <p className="h-note">{body}</p> : null}
-      {detail ? <p className="h-note h-notice-detail">{t("错误信息：{detail}", { detail })}</p> : null}
+      {detail ? <p className="h-note h-notice-detail">{t("Details: {detail}", { detail })}</p> : null}
       {action}
     </div>
   );

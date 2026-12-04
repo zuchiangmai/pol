@@ -72,20 +72,20 @@ const parse = (s: string): Block[] => {
 
 const toolName = (n: string) =>
   n === "query_health_indicators"
-    ? t("查询指标")
+    ? t("Look up indicators")
     : n === "search_reports"
-      ? t("搜索报告")
+      ? t("Search reports")
       : n === "read_report"
-        ? t("阅读报告")
+        ? t("Read report")
         : n === "list_reports"
-          ? t("列出报告")
+          ? t("List reports")
           : n === "propose_records"
-            ? t("准备记录")
+            ? t("Prepare records")
             : n;
 
 const keyed = <T,>(list: readonly T[]): [string, T][] => list.map((v, i) => [String(i), v]);
 
-const sourceName = (name: string) => (name === "OCR" ? t("拍照识别") : name);
+const sourceName = (name: string) => (name === "OCR" ? t("Photo scan") : name);
 
 type ReadLines = (a: { import: string; from: number; count: number }) => Promise<ReportLines | null>;
 
@@ -133,23 +133,23 @@ function CiteCard({ c, read }: { c: Cite; read: ReadLines }) {
   const date = citeDay(c.at);
   return (
     <>
-      <p className="h-cite-name">{date ? t("{date}的报告", { date }) : t("没有识别到日期的报告")}</p>
+      <p className="h-cite-name">{date ? t("Report of {date}", { date }) : t("Report with no date found")}</p>
       <p className="h-cite-meta">{sourceName(c.name)}</p>
       {quoted.s === "reading" ? (
-        <p className="h-cite-meta">{t("正在读取原文…")}</p>
+        <p className="h-cite-meta">{t("Reading the report…")}</p>
       ) : quoted.s === "gone" ? (
-        <p className="h-cite-meta">{t("这份报告已不在你的记录里。")}</p>
+        <p className="h-cite-meta">{t("This report is no longer in your records.")}</p>
       ) : quoted.s === "failed" ? (
         <p className="h-cite-meta">
-          {t("暂时读不到原文。")}{" "}
+          {t("Can't read the report text right now.")}{" "}
           <button type="button" className="h-cite-retry" onClick={() => setTries((n) => n + 1)}>
-            {t("重试")}
+            {t("Try Again")}
           </button>
         </p>
       ) : (
         <blockquote className="h-cite-quote">
           {quoted.lines.join("\n")}
-          {more > 0 ? <small>{t("还有 {n} 行", { n: more })}</small> : null}
+          {more > 0 ? <small>{t("{n, plural, one {# more line} other {# more lines}}", { n: more })}</small> : null}
         </blockquote>
       )}
     </>
@@ -171,7 +171,7 @@ function CiteMark({ id, ctx }: { id: string; ctx: CiteCtx }) {
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <button type="button" className="h-cite" aria-label={t("来源 {n}", { n })}>
+        <button type="button" className="h-cite" aria-label={t("Source {n}", { n })}>
           {n}
         </button>
       </PopoverTrigger>
@@ -304,12 +304,12 @@ function activity(blocks: readonly Block[]): string {
       const did = !s.runs
         ? ""
         : s.runs === 1
-          ? t("{tool} {n} 条", { tool, n: s.rows })
-          : t("{tool} {k} 次，共 {n} 条", { tool, k: s.runs, n: s.rows });
-      const bad = s.failed ? t("{tool} {k} 次未成功", { tool, k: s.failed }) : "";
-      return [did, bad].filter(Boolean).join(t("、"));
+          ? t("{tool}: {n} rows", { tool, n: s.rows })
+          : t("{tool}: {k} times, {n} rows", { tool, k: s.runs, n: s.rows });
+      const bad = s.failed ? t("{tool} failed {k} times", { tool, k: s.failed }) : "";
+      return [did, bad].filter(Boolean).join(t(", ", { $ctx: "Separator between several names in a list" }));
     })
-    .join(t("、"));
+    .join(t(", ", { $ctx: "Separator between several names in a list" }));
 }
 
 function DoneSeal({ blocks }: { blocks: readonly Block[] }) {
@@ -319,7 +319,7 @@ function DoneSeal({ blocks }: { blocks: readonly Block[] }) {
   return (
     <p className="h-seal-done">
       <ShieldCheck aria-hidden="true" />
-      <span>{t("已验证，{n} 次加密调用", { n: verify.receipts.length })}</span>
+      <span>{t("Verified, {n} encrypted calls", { n: verify.receipts.length })}</span>
       {did ? <small>{did}</small> : null}
     </p>
   );
@@ -371,7 +371,7 @@ function Settled({ ok, text, action }: { ok: boolean; text: string; action?: Rea
   );
 }
 
-const flagWord = (f: string | undefined): string | null => (f === "H" ? t("偏高") : f === "L" ? t("偏低") : f ? f : null);
+const flagWord = (f: string | undefined): string | null => (f === "H" ? t("High") : f === "L" ? t("Low") : f ? f : null);
 
 function ReportCard({ block }: { block: Of<"report"> }) {
   const [all, setAll] = useState(false);
@@ -383,7 +383,7 @@ function ReportCard({ block }: { block: Of<"report"> }) {
   const check = rows.filter((r) => r.unverified).length;
   const d = block.got.day;
   return (
-    <section className="h-rep" aria-label={t("检测报告")}>
+    <section className="h-rep" aria-label={t("Test report")}>
       <header className="h-rep-h">
         <span className="h-rep-ico">
           <FileText aria-hidden="true" />
@@ -391,17 +391,17 @@ function ReportCard({ block }: { block: Of<"report"> }) {
         <span>
           <strong>{block.name}</strong>
           <small>
-            {d ? fmt.date(new Date(d.y, d.m - 1, d.d).getTime(), "long") : t("没有识别到日期")}
+            {d ? fmt.date(new Date(d.y, d.m - 1, d.d).getTime(), "long") : t("No date found")}
             {"，"}
-            {t("{n} 项结果", { n: count })}
+            {t("{n} results", { n: count })}
           </small>
         </span>
       </header>
       {high || check || (block.scan && !block.kept) ? (
         <p className="h-rep-tags">
-          {high ? <span data-k="flag">{t("{n} 项超出范围", { n: high })}</span> : null}
-          {check ? <span data-k="check">{t("{n} 项需要对照原件", { n: check })}</span> : null}
-          {block.scan && !block.kept ? <span data-k="check">{t("从照片或扫描件读出，请对照原件核对")}</span> : null}
+          {high ? <span data-k="flag">{t("{n} out of range", { n: high })}</span> : null}
+          {check ? <span data-k="check">{t("{n} to check against the original", { n: check })}</span> : null}
+          {block.scan && !block.kept ? <span data-k="check">{t("Read from a photo or scan; check it against the original")}</span> : null}
         </p>
       ) : null}
       {block.kept ? null : (
@@ -415,15 +415,17 @@ function ReportCard({ block }: { block: Of<"report"> }) {
                 {r.unit ? <small>{r.unit}</small> : null}
               </span>
               {flagWord(r.flag) ? <span className="h-rep-f">{flagWord(r.flag)}</span> : null}
-              {r.ref ? <small className="h-rep-ref">{t("参考 {ref}", { ref: r.ref })}</small> : null}
-              {r.unverified ? <small className="h-rep-chk">{t("原文里没找到这个结果，请对照原件核对")}</small> : null}
+              {r.ref ? <small className="h-rep-ref">{t("Range {ref}", { ref: r.ref })}</small> : null}
+              {r.unverified ? (
+                <small className="h-rep-chk">{t("This result wasn't found in the report's text. Check it against the original.")}</small>
+              ) : null}
             </li>
           ))}
         </ul>
       )}
       {rows.length > LIMIT ? (
         <button type="button" className="h-rep-more" aria-expanded={all} onClick={() => setAll((a) => !a)}>
-          {all ? t("收起") : t("显示全部 {n} 项", { n: rows.length })}
+          {all ? t("Show Less") : t("Show all {n}", { n: rows.length })}
           <ChevronDown aria-hidden="true" />
         </button>
       ) : null}
@@ -433,7 +435,7 @@ function ReportCard({ block }: { block: Of<"report"> }) {
 
 function RecordsCard({ block }: { block: Of<"records"> }) {
   return (
-    <section className="h-rep" aria-label={t("要记录的数据")}>
+    <section className="h-rep" aria-label={t("Values to record")}>
       <ul className="h-rep-rows">
         {keyed(block.items).map(([k, x]) => (
           <li key={k}>
@@ -538,7 +540,7 @@ function AssistantMsg({
       {lead}
       {reasoning || live?.thinking ? (
         <details className="h-think">
-          <summary>{t("思考过程")}</summary>
+          <summary>{t("Reasoning")}</summary>
           <p>{live?.thinking || reasoning}</p>
         </details>
       ) : null}
@@ -555,7 +557,7 @@ function AssistantMsg({
       {live && (pending || activity(blocks)) ? (
         <p className="h-did">
           {pending ? <LoaderCircle className="h-turn" aria-hidden="true" /> : <Search aria-hidden="true" />}
-          {pending ? t("正在{tool}…", { tool: toolName(pending) }) : activity(blocks)}
+          {pending ? t("{tool}…", { tool: toolName(pending) }) : activity(blocks)}
         </p>
       ) : null}
       {live && checks ? checks(said) : null}
@@ -564,20 +566,20 @@ function AssistantMsg({
           <p>{failLabel(err.code as AiFailCode)}</p>
           {err.detail ? (
             <details className="h-oops-more">
-              <summary>{t("技术细节")}</summary>
+              <summary>{t("Technical details")}</summary>
               <pre>{err.detail}</pre>
             </details>
           ) : null}
           {retry ? (
             <Button variant="ghost" onClick={retry}>
               <RotateCcw aria-hidden="true" />
-              {t("重试")}
+              {t("Try Again")}
             </Button>
           ) : null}
         </div>
       ) : null}
-      {end?.reason === "budget" ? <p className="h-said">{t("这一轮调用次数已到上限，请把问题问得更具体一些")}</p> : null}
-      {end?.reason === "cancelled" ? <p className="h-said">{t("已停止")}</p> : null}
+      {end?.reason === "budget" ? <p className="h-said">{t("This turn reached its call limit; try a more specific question")}</p> : null}
+      {end?.reason === "cancelled" ? <p className="h-said">{t("Stopped")}</p> : null}
       {tail}
       {live ? null : <DoneSeal blocks={blocks} />}
     </article>
@@ -587,42 +589,46 @@ function AssistantMsg({
 function Empty({ fill, pick, trust }: { fill: (s: string) => void; pick: () => void; trust: () => void }) {
   return (
     <div className="h-hello">
-      <h2>{t("帮你理解你的身体数据")}</h2>
-      <p className="h-help">{t("回答来自你的记录，不能代替医生。")}</p>
+      <h2>{t("Helps you understand your body's data")}</h2>
+      <p className="h-help">{t("Answers come from your records and can't replace a doctor.")}</p>
       <ul className="h-hello-list">
         <li>
-          <button type="button" onClick={() => fill(t("我最近的血糖怎么样？"))}>
+          <button type="button" onClick={() => fill(t("How has my blood glucose been lately?"))}>
             <MessageCircleQuestion aria-hidden="true" />
-            <span>{t("我最近的血糖怎么样？")}</span>
+            <span>{t("How has my blood glucose been lately?")}</span>
           </button>
         </li>
         <li>
-          <button type="button" onClick={() => fill(t("记一下今天的体重 "))}>
+          <button type="button" onClick={() => fill(t("Record today's weight: "))}>
             <PencilLine aria-hidden="true" />
-            <span>{t("记一下今天的体重")}</span>
+            <span>{t("Record today's weight")}</span>
           </button>
         </li>
         <li>
           <button type="button" onClick={pick}>
             <FileText aria-hidden="true" />
-            <span>{t("解读一份化验单或体检报告")}</span>
+            <span>{t("Explain a lab or checkup report")}</span>
           </button>
         </li>
       </ul>
       <button type="button" className="h-hello-trust" onClick={trust}>
         <ShieldCheck aria-hidden="true" />
-        {t("端到端加密，你的数据不会被任何第三方收集（参见数据隐私）。")}
+        {t("End-to-end encrypted; no third party collects your data (see Data privacy).")}
       </button>
     </div>
   );
 }
 
-const hintLines = (): string[] => [t("我的体重降低了 1kg，帮我记录下来。"), t("我最近的血糖情况如何？"), t("请你帮我解读下这份化验单。")];
+const hintLines = (): string[] => [
+  t("I lost 1 kg, please record it."),
+  t("How has my blood sugar been lately?"),
+  t("Please help me read this lab report."),
+];
 
 const touchKeys = (): boolean => window.matchMedia?.("(pointer: coarse)").matches ?? false;
 
 function useHint(on: boolean): string {
-  const still = t("问问你的记录");
+  const still = t("Ask about your records");
   const [text, setText] = useState(still);
   useEffect(() => {
     if (!on) return setText(still);
@@ -644,7 +650,7 @@ function SessionList({ deps, db, go }: { deps: Deps; db: boolean; go: (sid: stri
   useEffect(() => {
     if (db) load();
   }, [db, load]);
-  if (!list) return <p className="h-note">{t("正在打开…")}</p>;
+  if (!list) return <p className="h-note">{t("Opening…")}</p>;
   return (
     <>
       {list.length ? (
@@ -652,17 +658,17 @@ function SessionList({ deps, db, go }: { deps: Deps; db: boolean; go: (sid: stri
           {list.map((s) => (
             <li key={s.session_uid}>
               <button type="button" className="h-chat-item" onClick={() => go(s.session_uid)}>
-                <span>{s.title || t("（无标题）")}</span>
-                <small>{t("{n} 条消息", { n: s.count })}</small>
+                <span>{s.title || t("(Untitled)")}</span>
+                <small>{t("{n} messages", { n: s.count })}</small>
               </button>
               <Button variant="ghost" onClick={() => setDrop(s)}>
-                {t("删除")}
+                {t("Delete")}
               </Button>
             </li>
           ))}
         </ul>
       ) : (
-        <p className="h-help">{t("还没有对话")}</p>
+        <p className="h-help">{t("No conversations yet")}</p>
       )}
       {list.length ? (
         <Button
@@ -675,16 +681,16 @@ function SessionList({ deps, db, go }: { deps: Deps; db: boolean; go: (sid: stri
             }, load)
           }
         >
-          {t("删除全部对话")}
+          {t("Delete all conversations")}
         </Button>
       ) : null}
       <Confirm
         open={wipe > 0}
         onOpenChange={(o) => !o && setWipe(0)}
-        title={t("删除全部 {n} 个对话？", { n: wipe || 1 })}
-        description={t("这台设备上的所有对话都会删除，同步后其他设备上的也会删除，不能恢复。")}
-        cancelLabel={t("取消")}
-        actionLabel={t("全部删除")}
+        title={t("{n, plural, one {Delete the only conversation?} other {Delete all # conversations?}}", { n: wipe || 1 })}
+        description={t("Every conversation on this device is deleted, and on the other devices once they sync. It can't be undone.")}
+        cancelLabel={t("Cancel")}
+        actionLabel={t("Delete all")}
         danger
         onAction={() => {
           setWipe(0);
@@ -697,7 +703,7 @@ function SessionList({ deps, db, go }: { deps: Deps; db: boolean; go: (sid: stri
               load();
             })
             .catch(() => {
-              deps.shell.toast(t("删除失败"), true);
+              deps.shell.toast(t("Couldn’t delete."), true);
               load();
             });
         }}
@@ -705,10 +711,10 @@ function SessionList({ deps, db, go }: { deps: Deps; db: boolean; go: (sid: stri
       <Confirm
         open={!!drop}
         onOpenChange={(o) => !o && setDrop(null)}
-        title={t("删除这个对话？")}
-        description={t("对话会从这台设备和同步的其他设备上删除，不能恢复。")}
-        cancelLabel={t("取消")}
-        actionLabel={t("删除")}
+        title={t("Delete this conversation?")}
+        description={t("The conversation is deleted from this device and the other devices it syncs with. It can't be undone.")}
+        cancelLabel={t("Cancel")}
+        actionLabel={t("Delete")}
         danger
         onAction={() => {
           const s = drop;
@@ -902,7 +908,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     try {
       await deps.db.rpc.chatAdd({ session_uid: session, uid: user.uid, role: "user", blocks: JSON.stringify(user.blocks) });
     } catch {
-      deps.shell.toast(t("保存失败"), true);
+      deps.shell.toast(t("Couldn’t save."), true);
       return null;
     }
     const before = msgs;
@@ -926,7 +932,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
         () => true,
         () => false,
       );
-    if (!kept && !ctl?.signal.aborted) deps.shell.toast(t("没能存到这台设备上，刷新后会消失"), true);
+    if (!kept && !ctl?.signal.aborted) deps.shell.toast(t("Couldn't save this on this device; it will be gone after a refresh"), true);
     if (ctl) deps.chat.end(ctl, { uid: answer.uid, blocks });
     else if (here(session)) setMsgs((m) => (m.some((x) => x.uid === answer.uid) ? m : [...m, answer]));
     return kept;
@@ -978,7 +984,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
       role: "user",
       blocks: [
         { type: "file", name: file.name, size: file.size },
-        { type: "text", text: t("上传了「{name}」", { name: file.name }) },
+        { type: "text", text: t("Uploaded “{name}”", { name: file.name }) },
       ],
     });
     if (!at) return;
@@ -999,12 +1005,14 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
       { again: true },
     );
     if (!r.ok) {
-      const why = r.code === "empty" ? t("这份文件里没有找到检测结果。") : failText(r.code, r.ai) || t("已停止");
+      const why = r.code === "empty" ? t("No test results were found in this file.") : failText(r.code, r.ai) || t("Stopped");
       return reply(at.session, [{ type: "notice", text: why }], ctl);
     }
     const scan = r.input.pages.some((p) => "img" in p);
     const card: Block = { type: "report", name: file.name, sha: r.input.sha, scan, got: r.got };
-    const before: Block[] = r.seen ? [{ type: "notice", text: t("这份报告之前上传过，这次照样读一遍；保存时不会重复记录。") }] : [];
+    const before: Block[] = r.seen
+      ? [{ type: "notice", text: t("You uploaded this report before. It is read again; saving it will not record anything twice.") }]
+      : [];
     deps.chat.again(ctl, [card, ...before]);
     const blocks = await runTurn(
       turnDeps(),
@@ -1020,7 +1028,10 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
         ? [
             {
               type: "notice",
-              text: t("这份文件共 {total} 页，只读了前 {n} 页；后面的页请分开上传。", { total: r.input.total, n: r.input.pages.length }),
+              text: t("This file has {total} pages; only the first {n} were read. Upload the rest separately.", {
+                total: r.input.total,
+                n: r.input.pages.length,
+              }),
             },
           ]
         : [];
@@ -1040,18 +1051,18 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     if (!takes(e)) return;
     e.preventDefault();
     setDragging(false);
-    if (run?.live || opening) return deps.shell.toast(t("等这次回答完，再上传下一份"), true);
+    if (run?.live || opening) return deps.shell.toast(t("Wait for this answer to finish, then upload the next one"), true);
     const files = [...e.dataTransfer.files];
     const f = files.find((x) => /^image\//.test(x.type) || x.type === "application/pdf");
-    if (!f) return deps.shell.toast(t("只支持图片和 PDF"), true);
-    if (files.length > 1) deps.shell.toast(t("一次读一份报告，先读「{name}」", { name: f.name }));
+    if (!f) return deps.shell.toast(t("Only images and PDFs are supported."), true);
+    if (files.length > 1) deps.shell.toast(t('One report at a time: reading "{name}" first', { name: f.name }));
     void attach(f);
   };
   useEffect(() => {
     if (route !== "new" || opening || !db || ready !== true) return;
     const file = deps.report.take();
     if (!file) return;
-    if (run?.live) deps.shell.toast(t("等这次回答完，再上传下一份"), true);
+    if (run?.live) deps.shell.toast(t("Wait for this answer to finish, then upload the next one"), true);
     else void attach(file);
   });
   const picked = (e: ChangeEvent<HTMLInputElement>) => {
@@ -1101,7 +1112,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
       });
       return { saved: res.written, left: plan.left };
     } catch {
-      deps.shell.toast(t("没能直接保存对上的几项，整份报告留在待确认"), true);
+      deps.shell.toast(t("Couldn't save the matched results right away; the whole report is waiting in review"), true);
       return { saved: 0, left: c.items.length };
     }
   };
@@ -1172,7 +1183,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
         },
       ]);
     } catch {
-      deps.shell.toast(t("保存失败"), true);
+      deps.shell.toast(t("Couldn’t save."), true);
     }
   };
   const leadOf = (blocks: readonly Block[]): ReactNode => {
@@ -1193,8 +1204,8 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
             ok={s.saved}
             text={
               s.saved
-                ? `${t("已保存 {n} 条记录。", { n: s.written ?? 0 })}${s.rejected ? ` ${t("{n} 条没有通过检查，没有保存。", { n: s.rejected })}` : ""}`
-                : t("没有保存这些数据。")
+                ? `${t("Saved {n} records.", { n: s.written ?? 0 })}${s.rejected ? ` ${t("{n} did not pass the checks and were not saved.", { n: s.rejected })}` : ""}`
+                : t("These values were not saved.")
             }
           />,
         );
@@ -1202,9 +1213,9 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
         out.push(
           <Decide
             key="rec-d"
-            ask={t("确认无误就保存，保存后会出现在你的记录里。")}
-            yes={t("保存 {n} 条", { n: rec.items.length })}
-            no={t("不保存")}
+            ask={t("Save these if they look right. They will then appear in your records.")}
+            yes={t("Save {n}", { n: rec.items.length })}
+            no={t("Don't save")}
             busy={!!live}
             onYes={() => keep(rec, true)}
             onNo={() => keep(rec, false)}
@@ -1220,19 +1231,22 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
             ok={s.saved}
             text={
               !s.saved
-                ? t("没有保存这份报告。")
+                ? t("This report was not saved.")
                 : s.confirmed && s.pending
-                  ? t("已保存对上指标的 {n} 项到你的记录；另外 {m} 项放进待确认，由你确认。", { n: s.confirmed, m: s.pending })
+                  ? t("Saved the {n} results that matched an indicator to your records; the other {m} are in review for you to confirm.", {
+                      n: s.confirmed,
+                      m: s.pending,
+                    })
                   : s.confirmed
-                    ? t("每项都对上了指标，已保存 {n} 项到你的记录。", { n: s.confirmed })
+                    ? t("Every result matched an indicator; saved {n} to your records.", { n: s.confirmed })
                     : s.earlier
-                      ? t("这份报告之前已经存进你的记录了。")
-                      : t("已放进待确认，逐项确认后才进入你的记录。")
+                      ? t("This report is already in your records from an earlier save.")
+                      : t("Saved for review. Results join your records once you confirm each one.")
             }
             action={
               s.saved && (!s.confirmed || s.pending) && !s.earlier ? (
                 <Button variant="ghost" onClick={review}>
-                  {t("去确认")}
+                  {t("Review and confirm")}
                 </Button>
               ) : undefined
             }
@@ -1242,11 +1256,14 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
         out.push(
           <Decide
             key="rep-d"
-            ask={t("要把这份报告的 {n} 项结果存进你的记录吗？对上指标的直接保存；对不上的放进待确认，由你确认。", {
-              n: rep.got.items.length,
-            })}
-            yes={t("保存到我的记录")}
-            no={t("不保存")}
+            ask={t(
+              "Save this report's {n} results to your records? Results that match an indicator are saved right away; the rest go to review for you to confirm.",
+              {
+                n: rep.got.items.length,
+              },
+            )}
+            yes={t("Save to my records")}
+            no={t("Don't save")}
             busy={!!live}
             onYes={() => decide(rep, uid, true)}
             onNo={() => decide(rep, uid, false)}
@@ -1259,12 +1276,12 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
   const trust = () => deps.shell.go("health/ai");
   const right = (
     <>
-      <Button variant="ghost" aria-label={t("历史对话")} onClick={() => deps.shell.go("health/chat/list")}>
+      <Button variant="ghost" aria-label={t("Past conversations")} onClick={() => deps.shell.go("health/chat/list")}>
         <History />
       </Button>
       <Button
         variant="ghost"
-        aria-label={t("新对话")}
+        aria-label={t("New conversation")}
         disabled={!msgs.length}
         onClick={() => {
           void deps.chatNew.mark().catch(() => {});
@@ -1279,7 +1296,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
   if (listing)
     return (
       <div className="h-page h-chat">
-        <TopBar title={t("历史对话")} back="page" onBack={() => deps.shell.go(sid ? `health/chat/${sid}` : "health/chat/new")} />
+        <TopBar title={t("Past conversations")} back="page" onBack={() => deps.shell.go(sid ? `health/chat/${sid}` : "health/chat/new")} />
         <SessionList deps={deps} db={db} go={(s) => deps.shell.go(s ? `health/chat/${s}` : "health/chat/new")} />
       </div>
     );
@@ -1287,7 +1304,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
   return (
     <section
       className="h-page h-chat"
-      aria-label={t("AI 健康助理")}
+      aria-label={t("AI health assistant")}
       ref={page}
       onWheel={(e) => away(e.deltaY < 0)}
       onTouchMove={() => away(true)}
@@ -1297,21 +1314,21 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
       onDragLeave={left}
       onDrop={dropped}
     >
-      <TopBar title={t("AI 健康助理")} right={right} />
+      <TopBar title={t("AI health assistant")} right={right} />
       {dragging ? (
         <div className="h-drop" aria-hidden="true">
           <FileUp />
-          <p>{run?.live || opening ? t("等这次回答完，再上传下一份") : t("松开，读这份报告")}</p>
-          <small>{t("图片或 PDF")}</small>
+          <p>{run?.live || opening ? t("Wait for this answer to finish, then upload the next one") : t("Drop to read this report")}</p>
+          <small>{t("Image or PDF")}</small>
         </div>
       ) : null}
       {ready === false ? (
         <section className="h-card">
-          <h2>{t("先设置隐私 AI")}</h2>
-          <p className="h-help">{t("AI 健康助理需要先在设置里填好 Phala API key。")}</p>
+          <h2>{t("Set up private AI first")}</h2>
+          <p className="h-help">{t("The AI health assistant needs a Phala API key in Settings first.")}</p>
           <div className="h-actions">
             <Button variant="primary" onClick={() => deps.shell.go("health/ai")}>
-              {t("去设置")}
+              {t("Go to settings")}
             </Button>
           </div>
         </section>
@@ -1319,8 +1336,8 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
       {ready !== false && (!db || ready === null || (opening && !shown.length && !live)) ? (
         <div className="h-chat-wait" role="status">
           <span className="h-spin" aria-hidden="true" />
-          <p>{db ? t("正在载入对话…") : t("正在解锁你的加密数据…")}</p>
-          {db ? null : <small>{t("数据越多，打开得越久")}</small>}
+          <p>{db ? t("Loading the conversation…") : t("Unlocking your encrypted data…")}</p>
+          {db ? null : <small>{t("The more data, the longer it takes to open")}</small>}
         </div>
       ) : null}
       {ready && empty ? <Empty fill={fill} pick={pick} trust={trust} /> : null}
@@ -1378,7 +1395,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
             <button
               type="button"
               className="h-jump"
-              aria-label={t("回到最新")}
+              aria-label={t("Back to Latest")}
               onClick={() => {
                 pin(true);
                 toEnd(true);
@@ -1389,9 +1406,9 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
           ) : null}
           {elsewhere ? (
             <p className="h-compose-note">
-              <span>{t("另一个对话还在回答，答完才能问新问题")}</span>
+              <span>{t("Another conversation is still being answered; ask a new question when it's done")}</span>
               <button type="button" onClick={() => deps.shell.go(`health/chat/${elsewhere}`)}>
-                {t("去看看")}
+                {t("Go there")}
               </button>
             </p>
           ) : null}
@@ -1403,7 +1420,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
                 rows={1}
                 maxLength={4000}
                 placeholder={hint}
-                aria-label={t("输入问题")}
+                aria-label={t("Type a question")}
                 onFocus={() => setTouched(true)}
                 onCompositionStart={() => setTouched(true)}
                 onChange={(e) => {
@@ -1421,15 +1438,21 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
             </div>
             <div className="h-compose-bar">
               <input ref={fileIn} type="file" accept="image/*,application/pdf" hidden onChange={picked} />
-              <button type="button" className="h-tool" aria-label={t("上传报告、图片或拍照")} disabled={!!run?.live} onClick={pick}>
+              <button
+                type="button"
+                className="h-tool"
+                aria-label={t("Upload a report or image, or take a photo")}
+                disabled={!!run?.live}
+                onClick={pick}
+              >
                 <Paperclip aria-hidden="true" />
               </button>
               {live ? (
-                <button type="button" className="h-send" data-stop="" aria-label={t("停止")} onClick={() => deps.chat.stop()}>
+                <button type="button" className="h-send" data-stop="" aria-label={t("Stop")} onClick={() => deps.chat.stop()}>
                   <Square aria-hidden="true" />
                 </button>
               ) : (
-                <button type="submit" className="h-send" aria-label={t("发送")} disabled={!draft.trim() || opening || !!elsewhere}>
+                <button type="submit" className="h-send" aria-label={t("Send")} disabled={!draft.trim() || opening || !!elsewhere}>
                   <ArrowUp aria-hidden="true" />
                 </button>
               )}
@@ -1441,10 +1464,10 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
       <Confirm
         open={!!link}
         onOpenChange={(o) => !o && setLink(null)}
-        title={t("打开这个链接？")}
+        title={t("Open this link?")}
         description={link ?? ""}
-        cancelLabel={t("取消")}
-        actionLabel={t("打开")}
+        cancelLabel={t("Cancel")}
+        actionLabel={t("Open")}
         onAction={() => {
           if (link) window.open(link, "_blank", "noopener,noreferrer");
           setLink(null);

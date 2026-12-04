@@ -14,13 +14,17 @@ const t = domain("health");
 function SecaSteps() {
   return (
     <>
-      <p className="h-notice-t">{t("测量前必须脱掉袜子，光脚站上设备")}</p>
+      <p className="h-notice-t">{t("Take off your socks before measuring. Stand on the device barefoot.")}</p>
       <ol className="h-steps">
-        <li>{t("点「开始检测」，然后站上设备")}</li>
-        <li>{t("约十几秒后，设备屏幕中会出现 BIA 字样，这时点击屏幕右下角的对勾")}</li>
-        <li>{t("屏幕提示「Authorized personnel only」时，点右下角的对勾")}</li>
-        <li>{t("在「Date of birth」页面输入你的出生日期，点下方的对勾确认，设备开始提交数据（Submitting data）")}</li>
-        <li>{t("提交完成后约 30 秒内，报告会出现在这里；没有出现的话，请刷新页面")}</li>
+        <li>{t("Choose Start Test, then step onto the device.")}</li>
+        <li>{t("After about 10 to 20 seconds, “BIA” appears on the device’s screen. Then select the check mark at the bottom right.")}</li>
+        <li>{t("When the screen says “Authorized personnel only,” select the check mark at the bottom right.")}</li>
+        <li>
+          {t(
+            "On the “Date of birth” screen, enter your date of birth and select the check mark below. The device then submits the data (Submitting data).",
+          )}
+        </li>
+        <li>{t("The report appears here within about 30 seconds after the data is submitted. If it doesn’t, refresh the page.")}</li>
       </ol>
     </>
   );
@@ -181,27 +185,27 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
 
   return (
     <div className="h-page h-self">
-      <TopBar title={t("身体成分检测")} back="page" onBack={back} />
+      <TopBar title={t("Body Composition Test")} back="page" onBack={back} />
       <p className="h-dev">seca mBCA Pro</p>
       <DevicePhoto kind="seca" />
-      {st.s === "loading" ? <p className="h-note">{t("正在打开…")}</p> : null}
+      {st.s === "loading" ? <p className="h-note">{t("Opening…")}</p> : null}
       {st.s === "registering" ? (
         <div className="h-notice h-wait" role="status">
           <span className="h-spin" aria-hidden="true" />
-          <p className="h-notice-t">{t("正在登记，请稍候…")}</p>
-          <p className="h-note">{t("首次使用需要在设备上登记资料，通常十几秒")}</p>
+          <p className="h-notice-t">{t("Registering, please wait…")}</p>
+          <p className="h-note">{t("The first time, your details are registered on the device. This usually takes 10 to 20 seconds.")}</p>
         </div>
       ) : null}
       {st.s === "form" ? (
         <section className="h-card h-seca-form">
-          <h2>{t("测量前请填写")}</h2>
-          <p className="h-note">{t("用于计算身体成分，只需填写一次")}</p>
+          <h2>{t("Before You Measure")}</h2>
+          <p className="h-note">{t("Used to calculate body composition. You only need to fill this in once.")}</p>
           {known.birth ? null : (
             <>
               <label className="h-field">
-                <span>{t("出生年份")}</span>
+                <span>{t("Year of birth")}</span>
                 <select value={year} onChange={(e) => setYear(e.target.value)}>
-                  <option value="">{t("请选择")}</option>
+                  <option value="">{t("Choose")}</option>
                   {Array.from({ length: thisYear - 1900 + 1 }, (_, k) => thisYear - k).map((y) => (
                     <option key={y} value={String(y)}>
                       {y}
@@ -210,9 +214,9 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
                 </select>
               </label>
               <label className="h-field">
-                <span>{t("出生月份")}</span>
+                <span>{t("Month of birth")}</span>
                 <select value={month} onChange={(e) => setMonth(e.target.value)}>
-                  <option value="">{t("请选择")}</option>
+                  <option value="">{t("Choose")}</option>
                   {Array.from({ length: 12 }, (_, k) => k + 1).map((m) => (
                     <option key={m} value={String(m)}>
                       {m}
@@ -224,16 +228,16 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
           )}
           {known.gender ? null : (
             <fieldset className="h-seg">
-              <legend>{t("性别")}</legend>
+              <legend>{t("Sex")}</legend>
               {(["Male", "Female"] as const).map((g) => (
                 <Button key={g} variant={gender === g ? "primary" : "secondary"} aria-pressed={gender === g} onClick={() => setGender(g)}>
-                  {g === "Male" ? t("男") : t("女")}
+                  {g === "Male" ? t("Male") : t("Female")}
                 </Button>
               ))}
             </fieldset>
           )}
           <fieldset className="h-seg">
-            <legend>{t("种族")}</legend>
+            <legend>{t("Ethnicity")}</legend>
             {ETHNICITIES.map((e) => (
               <Button key={e} variant={eth === e ? "primary" : "secondary"} aria-pressed={eth === e} onClick={() => setEth(e)}>
                 {ethnicityLabel(e)}
@@ -242,50 +246,52 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
           </fieldset>
           {st.err ? <p className="h-notice-t">{failText(st.err)}</p> : null}
           <Button variant="primary" disabled={!ready || pending} onClick={() => void once(save)()}>
-            {t("保存")}
+            {t("Save")}
           </Button>
         </section>
       ) : null}
       {st.s === "ready" || st.s === "confirm" ? (
         <>
-          {st.s === "ready" && st.note === "timeout" ? <p className="h-notice-t">{t("没有等到新的测量")}</p> : null}
-          {st.s === "ready" && st.note === "replaced" ? <p className="h-notice-t">{t("你在别处重新开始了检测，这次等待已结束")}</p> : null}
+          {st.s === "ready" && st.note === "timeout" ? <p className="h-notice-t">{t("No new measurement came in.")}</p> : null}
+          {st.s === "ready" && st.note === "replaced" ? (
+            <p className="h-notice-t">{t("You started a new test elsewhere, so this wait has ended.")}</p>
+          ) : null}
           {st.s === "ready" && (st.note === "failed" || st.note === "error") ? (
-            <p className="h-notice-t">{t("未能取到这次的结果")}</p>
+            <p className="h-notice-t">{t("Couldn’t get the result of this measurement.")}</p>
           ) : null}
           {st.s === "ready" && st.err ? <p className="h-notice-t">{failText(st.err)}</p> : null}
           <Button variant="primary" disabled={pending} onClick={() => void once(begin)()}>
-            {pending ? t("正在开始…") : t("开始检测")}
+            {pending ? t("Starting…") : t("Start Test")}
           </Button>
         </>
       ) : null}
       <Confirm
         open={st.s === "confirm"}
         onOpenChange={(o) => !o && st.s === "confirm" && setSt({ s: "ready" })}
-        title={t("开始检测？")}
+        title={t("Start the test?")}
         description={
           st.s === "confirm" && st.queue > 0
-            ? `${t("上一位可能仍在测量，请确认设备上无人后再开始")} ${t("前面还有 {n, number} 人在等结果，请按顺序测量", { n: st.queue })}`
-            : t("上一位可能仍在测量，请确认设备上无人后再开始")
+            ? `${t("The previous person may still be measuring. Make sure no one is on the device before you start.")} ${t("{n, plural, one {# person is} other {# people are}} still waiting ahead of you. Wait your turn to measure.", { n: st.queue })}`
+            : t("The previous person may still be measuring. Make sure no one is on the device before you start.")
         }
-        cancelLabel={t("取消")}
-        actionLabel={t("继续")}
+        cancelLabel={t("Cancel")}
+        actionLabel={t("Continue")}
         onAction={() => void once(go)()}
       />
       {st.s === "waiting" && st.unsaved ? (
         <div className="h-notice h-wait" role="status">
           <span className="h-spin" aria-hidden="true" />
-          <p className="h-notice-t">{t("数据已收到，还没存入本机，正在重试…")}</p>
-          <p className="h-note">{t("不要关掉这个页面")}</p>
+          <p className="h-notice-t">{t("Results received, not saved on this device yet. Trying again…")}</p>
+          <p className="h-note">{t("Keep this page open")}</p>
         </div>
       ) : null}
       {st.s === "waiting" && !st.unsaved ? (
         <div className="h-notice">
-          <p className="h-notice-t">{t("请站上设备，按下面的步骤操作")}</p>
+          <p className="h-notice-t">{t("Step onto the device and follow these steps.")}</p>
           <SecaSteps />
-          <p className="h-note">{t("正在等待结果，已等 {n, number} 分钟（最多 10 分钟）", { n: mins })}</p>
+          <p className="h-note">{t("Waiting for the result… {n, number} min so far (up to 10 min)", { n: mins })}</p>
           <Button variant="secondary" onClick={() => void cancel()}>
-            {t("取消等待")}
+            {t("Stop Waiting")}
           </Button>
         </div>
       ) : null}

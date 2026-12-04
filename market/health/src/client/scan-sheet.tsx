@@ -26,18 +26,18 @@ export function ScanSheet({ ask, close }: { ask: ScanAsk; close: () => void }) {
     if (r === true) {
       done.current = true;
       close();
-    } else setErr(r || t("此码无效"));
+    } else setErr(r || t("This code isn’t valid."));
   };
   const takeRef = useRef(take);
   takeRef.current = take;
   useEffect(() => (box ? (lens(box, (c: string) => void takeRef.current(c)) as () => void) : undefined), [box]);
-  const ok = () => (code.trim() ? void take(code) : setErr(tOs("请先粘贴")));
+  const ok = () => (code.trim() ? void take(code) : setErr(tOs("Paste it first.")));
   return (
     <Sheet
       open
       onOpenChange={(o) => !o && close()}
       title={ask.title}
-      closeLabel={t("关闭")}
+      closeLabel={t("Close")}
       container={host}
       error={err}
       onOpenAutoFocus={(e) => {
@@ -51,8 +51,8 @@ export function ScanSheet({ ask, close }: { ask: ScanAsk; close: () => void }) {
         <input
           className="h-scan-in"
           id="scanCode"
-          placeholder={tOs("粘贴码")}
-          aria-label={tOs("粘贴码")}
+          placeholder={tOs("Paste a code")}
+          aria-label={tOs("Paste a code")}
           autoComplete="off"
           value={code}
           onChange={(e) => {
@@ -64,7 +64,7 @@ export function ScanSheet({ ask, close }: { ask: ScanAsk; close: () => void }) {
           }}
         />
         <Button variant="primary" data-ok="" onClick={ok}>
-          {t("确定")}
+          {t("OK")}
         </Button>
       </div>
     </Sheet>
