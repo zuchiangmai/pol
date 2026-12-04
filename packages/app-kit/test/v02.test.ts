@@ -315,6 +315,31 @@ test("what pointed at an event V0.2 took in from elsewhere counts for the city's
   expect((await readArchive(store, town)).map((i) => [i.archived, i.body.event])).toEqual([[true, now]]);
 });
 
+test("an event the city took over stands for its entry with no host, listed as V0.2 listed it, and keeps its place once the author signs it again", async () => {
+  const old = `${standIn(A)}~talk`;
+  const now = `${CITY}~v02-e1`;
+  const own: Row = { type: "ev/event", by: CITY, key: "v02-e1", body: { ...event("旧活动"), v02: { id: "e1", at: 500 } } };
+  const item = entry("arc/item", "notes", B, { kind: "note", title: "那一场的笔记", event: old }, { id: "i1" });
+  const store = storeOf([oldEvent, oldJoin, item, own]);
+  const v02 = await readV02(store, CITY, ["ev/*", "arc/item"]);
+  expect(v02.here(old)).toBe(now);
+  expect(v02.was(now)).toEqual([old, "e1"]);
+  expect(v02.listedBefore({ by: CITY, body: own.body })).toBe(true);
+  const cal = await readCalendar(store, city);
+  expect(cal.map((e) => [e.ref, e.standing, e.archived, e.hosts, e.joined])).toEqual([[now, "on", undefined, [], [standIn(B)]]]);
+  expect((await readArchive(store, city)).map((i) => i.body.event)).toEqual([now]);
+
+  const again: Row = { type: "ev/event", by: X, key: "talk", body: { ...event("作者重签"), v02: { id: "e1", at: 500 } } };
+  const later = await readCalendar(storeOf([oldEvent, oldJoin, own, from(X, A), again]), city);
+  expect(later.map((e) => [e.ref, e.standing, e.hosts])).toEqual([[now, "on", []]]);
+
+  const unlisted = entry("ev/event", "draft", A, event("没上日历"), { id: "e2", listed: false });
+  const ownUnlisted: Row = { type: "ev/event", by: CITY, key: "v02-e2", body: { ...event("没上日历"), v02: { id: "e2", at: 500 } } };
+  expect((await readCalendar(storeOf([unlisted, ownUnlisted]), city)).map((e) => [e.ref, e.standing])).toEqual([
+    [`${CITY}~v02-e2`, "pending"],
+  ]);
+});
+
 test("whoever took the event in by hand in V0.2 and signed it again gives way to the city's record with it", async () => {
   const CURATOR = "did:zu:curator";
   const town: CityView = { ...city, holders: { coordinator: [], curator: [CURATOR], inviter: [] } };

@@ -167,7 +167,8 @@ export interface V02Archive {
   readonly links: V02Links;
   /**
    * Where the record a ref names is now: the record its author signed again in its place, the city's own record of
-   * an event V0.2 took in from elsewhere, or where it was.
+   * an event V0.2 took in from elsewhere, the city's own record of an event it took over (same `v02.id`, which
+   * stands even when its author signs it again later), or where it was.
    */
   here(ref: string): string;
   /**
@@ -313,16 +314,20 @@ export function v02ArchiveOf(
     }
     if (type !== EVENT) return { at, gone };
     const own = new Map<string, { by: string; key: string; src: SourceName }[]>();
+    const taken = new Map<string, string>();
     for (const r of real) {
-      const src = r.by === city ? srcOf(r.body) : undefined;
+      if (r.by !== city) continue;
+      const src = srcOf(r.body);
       if (src !== undefined) own.set(named(src), [...(own.get(named(src)) ?? []), { by: r.by, key: r.key, src }]);
+      const id = v02IdOf(r.body);
+      if (id !== undefined) taken.set(id, `${r.by}~${r.key}`);
     }
-    if (own.size === 0) return { at, gone };
+    if (own.size === 0 && taken.size === 0) return { at, gone };
     for (const e of entries) {
       const src = srcOf(e.body);
-      const now = src === undefined ? undefined : own.get(named(src))?.find((o) => sameSource(o.src, src));
-      if (now === undefined) continue;
-      const cityRef = `${now.by}~${now.key}`;
+      const bySource = src === undefined ? undefined : own.get(named(src))?.find((o) => sameSource(o.src, src));
+      const cityRef = bySource === undefined ? taken.get(e.id) : `${bySource.by}~${bySource.key}`;
+      if (cityRef === undefined) continue;
       const signed = at.get(e.id);
       if (signed !== undefined && signed !== cityRef) gone.set(signed, cityRef);
       at.set(e.id, cityRef);
@@ -428,7 +433,7 @@ export function v02ArchiveOf(
       if (event.archived === true) return false;
       const id = v02IdOf(event.body);
       const author = id === undefined ? undefined : listedIds.get(id);
-      return author !== undefined && links.did(standIn(author)) === event.by;
+      return author !== undefined && (event.by === city || links.did(standIn(author)) === event.by);
     },
     get dropped() {
       return dropped;
