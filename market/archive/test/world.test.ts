@@ -1,5 +1,6 @@
 import { start } from "@pol/app-kit/testing";
 import { expect, test, vi } from "vitest";
+import { cityBlocks, cityRows } from "../src/client/lib/shelf.ts";
 import { idOf } from "../src/fold.ts";
 import * as archive from "../src/index.ts";
 import type { Archive, ArchiveModel } from "../src/model.ts";
@@ -465,6 +466,39 @@ test("any resident may add to an event, offline too, though its host lives elsew
   device.as("did:zu:guest");
   await device.settle();
   expect(world().chans.get(away)?.may.add).toBe(false);
+});
+
+test("an event the city took in from Social Layer is the city's: in its rows, its materials in its list, offered as a place to add to", async () => {
+  const VISITOR = "did:zu:visitor";
+  const { device, model, world, read } = open(ADA);
+  device.seed(COORD, { type: "sola/auto", key: "4seas", to: CITY, at: now - 120_000_000, body: { on: true, key: CITY } });
+  device.seed(CITY, {
+    type: "ev/event",
+    key: "sola-7",
+    to: CITY,
+    at: now - 100_000_000,
+    body: { ...event, title: "语言交换", src: { from: "sola", id: "7", gid: "4seas" } },
+  });
+  device.seed(VISITOR, { type: "ev/event", key: "e9", to: CITY, at: now - 100_000_000, body: { ...event, title: "访客办的一场" } });
+  device.seed(COORD, { type: "ev/review", key: `${VISITOR}~e9`, to: CITY, at: now - 99_000_000, body: { ok: true } });
+  const TAKEN = idOf(`${CITY}~sola-7`);
+  const AWAY = idOf(`${VISITOR}~e9`);
+  await read();
+  expect(world().chans.get(TAKEN)).toMatchObject({ kind: "event", by: CITY, city: CITY, ev: { review: "ok" } });
+
+  const first = await model.addItem(EVENT, { kind: "text", body: "开幕夜笔记" });
+  device.tick(1_000);
+  const taken = await model.addItem(TAKEN, { kind: "text", body: "语言交换纪要" });
+  device.tick(1_000);
+  const last = await model.addItem(EVENT, { kind: "text", body: "开幕夜补记" });
+  const w = world();
+  expect(w.blocks.get(taken)?.in.map((x) => x.chan)).toEqual([TAKEN]);
+  expect(cityRows(w, { here: w.here, me: ADA }).map((r) => r.chan.id)).toEqual([EVENT, TAKEN]);
+  expect(cityBlocks(w, w.here).map((b) => b.id)).toEqual([last, taken, first]);
+  expect(w.dests.find((d) => d.id === TAKEN)).toMatchObject({ kind: "event", files: true, open: true });
+
+  expect(w.chans.get(AWAY)).toMatchObject({ kind: "event", by: VISITOR, city: "", ev: { review: "ok" } });
+  expect(w.dests.find((d) => d.id === AWAY)).toMatchObject({ open: false });
 });
 
 test("a secondary co-host or checked-in visitor may add materials and files while offline, marked pending until synced", async () => {

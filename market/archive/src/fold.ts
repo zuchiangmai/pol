@@ -326,6 +326,9 @@ function reportsOf(
   return { byRef, valid };
 }
 
+const cityOwns = (e: Happening, city: string, residents: ReadonlySet<string>): boolean =>
+  residents.has(e.host) || e.host === city || e.archived === true;
+
 export function fold(city: CityNow, r: Records, how: Fold): World {
   const residents = new Set(city.residents);
   const coordinators = new Set(city.coordinators);
@@ -397,7 +400,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       title: e.body.title,
       about: e.body.about,
       status: "event",
-      city: residents.has(e.host) || e.archived === true ? city.did : "",
+      city: cityOwns(e, city.did, residents) ? city.did : "",
       ev,
       list: [],
       in: [],
