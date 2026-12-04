@@ -100,13 +100,13 @@ function Pane(props: SolaPageProps & SectionOwner): ReactNode {
         </header>
         <div className="cu-card sl-empty">
           <p className="cu-quiet">
-            {t("尚未连接 Social Layer")}
-            {held?.name ? ` · ${t("账号 {name}", { name: held.name })}` : ""}
+            {t("Social Layer isn’t connected yet")}
+            {held?.name ? ` · ${t("Account {name}", { name: held.name })}` : ""}
           </p>
-          {coord && closed ? <p className="cu-to">{t("这座城已关闭，不能再更改发送设置。")}</p> : null}
+          {coord && closed ? <p className="cu-to">{t("This city has closed. You can no longer change what it posts.")}</p> : null}
           {coord && !closed ? (
             <a className="cu-b primary" href="/embassy/channels">
-              {t("前往大使馆配置")}
+              {t("Configure in Embassy")}
             </a>
           ) : null}
         </div>
@@ -114,15 +114,15 @@ function Pane(props: SolaPageProps & SectionOwner): ReactNode {
     );
   }
   const POL = [
-    ["auto", t("通过后发送")],
-    ["pick", t("逐场选择")],
-    ["off", t("不发送", { $ctx: "Send scope: no events posted to Social Layer" })],
+    ["auto", t("Post When Approved")],
+    ["pick", t("One by One")],
+    ["off", t("None", { $ctx: "Send scope: no events posted to Social Layer" })],
   ] as const;
   const conn = st?.broken
-    ? [t("连接已断开"), "bad"]
+    ? [t("Disconnected"), "bad"]
     : st && st.here === false
-      ? [t("已在其他服务器上连接"), ""]
-      : [t("已连接", { $ctx: "Tag: this city is connected to Social Layer" }), "ok"];
+      ? [t("Connected on another server"), ""]
+      : [t("Connected", { $ctx: "Tag: this city is connected to Social Layer" }), "ok"];
   const via = (() => {
     try {
       return b?.via ? new URL(b.via).host : "";
@@ -138,7 +138,7 @@ function Pane(props: SolaPageProps & SectionOwner): ReactNode {
           <>
             <span className="grow" />
             <a className="cu-b sm ghost" href="/embassy/channels">
-              {t("前往大使馆配置")}
+              {t("Configure in Embassy")}
             </a>
           </>
         ) : null}
@@ -151,7 +151,7 @@ function Pane(props: SolaPageProps & SectionOwner): ReactNode {
               <b>{b.group.nickname}</b>
               <span className="m">
                 @{b.group.name}
-                {b.account?.name ? ` · ${t("账号 {name}", { name: b.account.name })}` : ""}
+                {b.account?.name ? ` · ${t("Account {name}", { name: b.account.name })}` : ""}
                 {st && st.here === false && via ? ` · ${via}` : ""}
               </span>
             </span>
@@ -159,17 +159,17 @@ function Pane(props: SolaPageProps & SectionOwner): ReactNode {
             {coord && !closed ? (
               <span className="sl-coord">
                 <a className={`cu-b sm${st?.broken ? " primary" : " ghost"}`} href="/embassy/channels">
-                  {st?.broken ? t("前往配置") : t("前往大使馆配置")}
+                  {st?.broken ? t("Configure") : t("Configure in Embassy")}
                 </a>
               </span>
             ) : null}
           </div>
           <div className="sl-row">
-            <span className="cu-quiet">{t("发送范围")}</span>
+            <span className="cu-quiet">{t("What to post")}</span>
             {closed ? (
               <b>{POL.find(([k]) => k === r.policy)?.[1]}</b>
             ) : (
-              <div className="cu-seg sl-policy" role="radiogroup" aria-label={t("发送范围")}>
+              <div className="cu-seg sl-policy" role="radiogroup" aria-label={t("What to post")}>
                 {POL.map(([k, label]) => (
                   // biome-ignore lint/a11y/useSemanticElements: segmented control matching curate controls
                   <button
@@ -188,13 +188,13 @@ function Pane(props: SolaPageProps & SectionOwner): ReactNode {
             )}
           </div>
           <div className="sl-row">
-            <span className="cu-quiet">{t("默认类型")}</span>
+            <span className="cu-quiet">{t("Default Kind")}</span>
             {closed ? (
               <b>{KIND(r.kind)}</b>
             ) : (
               <select
                 className="sl-select"
-                aria-label={t("默认类型")}
+                aria-label={t("Default Kind")}
                 value={r.kind}
                 disabled={busy || !reviewer}
                 onChange={(ev) => void run(() => setRule(c, { kind: ev.target.value }))()}
@@ -208,9 +208,9 @@ function Pane(props: SolaPageProps & SectionOwner): ReactNode {
             )}
           </div>
           {closed ? (
-            <p className="cu-to">{t("这座城已关闭，不能再更改发送设置。")}</p>
+            <p className="cu-to">{t("This city has closed. You can no longer change what it posts.")}</p>
           ) : (
-            <p className="cu-to">{t("标题、时间、地点、介绍、议程、封面和发起人名称将发送至 Social Layer")}</p>
+            <p className="cu-to">{t("The title, time, location, description, agenda, cover and host’s name are sent to Social Layer.")}</p>
           )}
         </section>
       ) : null}
@@ -222,10 +222,10 @@ function Pane(props: SolaPageProps & SectionOwner): ReactNode {
           className={tab === "out" ? "on" : ""}
           onClick={() => selectTab("out")}
         >
-          {t("已发送的活动")}
+          {t("Posted Events")}
         </button>
         <button type="button" role="tab" aria-selected={tab === "in"} className={tab === "in" ? "on" : ""} onClick={() => selectTab("in")}>
-          {t("收入", { $ctx: "Tab: import events from Social Layer" })}
+          {t("Import", { $ctx: "Tab: import events from Social Layer" })}
         </button>
         <button
           type="button"
@@ -234,7 +234,7 @@ function Pane(props: SolaPageProps & SectionOwner): ReactNode {
           className={tab === "who" ? "on" : ""}
           onClick={() => selectTab("who")}
         >
-          {t("发起人账号")}
+          {t("Host Accounts")}
         </button>
       </div>
       {tab === "out" ? (
@@ -242,7 +242,7 @@ function Pane(props: SolaPageProps & SectionOwner): ReactNode {
           <>
             {spaces.length > 0 && reviewer ? (
               <section className="cu-card">
-                <h3>{t("Social Layer 的场地")}</h3>
+                <h3>{t("Social Layer venue")}</h3>
                 <ul className="cu-rows">
                   {spaces.map((sp) => (
                     <li key={sp.id}>
@@ -258,7 +258,7 @@ function Pane(props: SolaPageProps & SectionOwner): ReactNode {
             <Sent {...props} />
           </>
         ) : (
-          <p className="cu-empty">{t("尚未绑定发送群组")}</p>
+          <p className="cu-empty">{t("No target group selected yet")}</p>
         )
       ) : tab === "in" ? (
         <Pull {...props} c={c} />
@@ -287,7 +287,7 @@ function HostAccounts({ c, useLayer, useCity, useNames, unlinkAccount, linkAccou
   if (!rows.length)
     return (
       <>
-        <p className="cu-empty">{t("暂无发起人账号")}</p>
+        <p className="cu-empty">{t("No host accounts yet")}</p>
         {sheet}
       </>
     );
@@ -300,7 +300,7 @@ function HostAccounts({ c, useLayer, useCity, useNames, unlinkAccount, linkAccou
               <span className="sl-gimg" style={a.image ? { backgroundImage: `url("${a.image}")` } : undefined} />
               <a className="grow cu-plain" href={a.url || undefined} target="_blank" rel="noopener">
                 <b dir="auto">{a.name}</b>
-                <span className="m">{t("{n} 场", { n: a.n })}</span>
+                <span className="m">{t("{n, plural, one {# event} other {# events}}", { n: a.n })}</span>
               </a>
               {a.who ? (
                 <span className="sl-as">
@@ -313,11 +313,11 @@ function HostAccounts({ c, useLayer, useCity, useNames, unlinkAccount, linkAccou
               {reviewer ? (
                 a.who ? (
                   <button type="button" className="cu-b sm ghost" disabled={busy} onClick={run(() => unlinkAccount(c, a))}>
-                    {t("解除对应")}
+                    {t("Unlink")}
                   </button>
                 ) : (
                   <button type="button" className="cu-b sm" disabled={busy} onClick={() => setPicking(a)}>
-                    {t("对应居民")}
+                    {t("Link Resident")}
                   </button>
                 )
               ) : null}
@@ -325,7 +325,7 @@ function HostAccounts({ c, useLayer, useCity, useNames, unlinkAccount, linkAccou
           ))}
         </ul>
       </div>
-      <p className="cu-to sl-accts-to">{t("对应后，该账号的活动以这位居民在本城的身份显示")}</p>
+      <p className="cu-to sl-accts-to">{t("Once linked, this account’s events appear under this resident’s identity in this city.")}</p>
       {sheet}
     </>
   );
@@ -358,10 +358,10 @@ function Sent({ city, useLayer, useNow, useCity, retry, toast, t }: SolaProps & 
   const ahead = rows.filter((x) => !over(x.e, now)).sort((a, b) => failed(a, b) || a.e.start - b.e.start);
   const past = rows.filter((x) => over(x.e, now)).sort((a, b) => failed(a, b) || b.e.start - a.e.start);
   const evCodes = recordCodeMap(rows.map(({ e }) => e.id));
-  if (!ahead.length && !past.length) return <p className="cu-empty">{t("暂无待发送的活动")}</p>;
+  if (!ahead.length && !past.length) return <p className="cu-empty">{t("No events to post yet")}</p>;
   const again = (e: SolaEvent) => async (): Promise<void> => {
     await retry(e);
-    toast(t("已重新提交"));
+    toast(t("Resubmitted"));
   };
   const list = (xs: readonly { e: SolaEvent; s: Standing }[]): ReactNode => (
     <div className="cu-card cu-flush">
@@ -370,7 +370,7 @@ function Sent({ city, useLayer, useNow, useCity, retry, toast, t }: SolaProps & 
           <li key={e.id}>
             <DateTile ts={e.start} tz={e.tz} />
             <a className="grow cu-plain" href={`/curate/calendar/${recordSlug(e.id, e.title, evCodes)}`}>
-              <b>{e.title || t("未命名")}</b>
+              <b>{e.title || t("Untitled")}</b>
               <span className="m" dir="auto">
                 {startOf(e.start, e.tz)}
                 {s.why ? ` · ${s.why}` : ""}
@@ -379,7 +379,7 @@ function Sent({ city, useLayer, useNow, useCity, retry, toast, t }: SolaProps & 
             <i className={`cu-tag sl-st ${s.cls}`}>{s.label}</i>
             {s.key === "failed" && !closed ? (
               <button type="button" className="cu-b sm" disabled={busy} onClick={run(again(e))}>
-                {t("重试")}
+                {t("Try Again")}
               </button>
             ) : null}
             {s.url ? (
@@ -388,7 +388,7 @@ function Sent({ city, useLayer, useNow, useCity, retry, toast, t }: SolaProps & 
                 href={s.url}
                 target="_blank"
                 rel="noopener"
-                aria-label={t("在 Social Layer 上查看「{title}」", { title: e.title })}
+                aria-label={t("View “{title}” on Social Layer", { title: e.title })}
               >
                 <Open />
               </a>
@@ -403,7 +403,7 @@ function Sent({ city, useLayer, useNow, useCity, retry, toast, t }: SolaProps & 
       {ahead.length ? <div className="cu-day">{list(ahead)}</div> : null}
       {past.length ? (
         <div className="cu-day">
-          <h3>{t("已结束", { $ctx: "Segment: events that have ended" })}</h3>
+          <h3>{t("Ended", { $ctx: "Segment: events that have ended" })}</h3>
           {list(past)}
         </div>
       ) : null}

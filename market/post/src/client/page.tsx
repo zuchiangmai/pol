@@ -345,10 +345,10 @@ function targetLabel(target: PostTarget): string {
 
 function themeLabel(theme: InsTheme, t: PostTranslate): string {
   return {
-    paper: t("素白"),
-    noir: t("深曜"),
-    sand: t("暖砂"),
-    emerald: t("松石"),
+    paper: t("Paper"),
+    noir: t("Noir"),
+    sand: t("Sand"),
+    emerald: t("Turquoise"),
   }[theme];
 }
 
@@ -406,7 +406,7 @@ export function PostPage(props: PostPageProps): ReactNode {
 
   const snap = useStudio((s) => s);
   const names = useNames((n) => n);
-  const appTitle = useApps((apps) => apps.find((a) => a.name === "post")?.title ?? t("发布"));
+  const appTitle = useApps((apps) => apps.find((a) => a.name === "post")?.title ?? t("Publish"));
   const cityName = useCity((c) => c.name || "zuzalu.ink");
   const cityDid = useCity((c) => c.did ?? "");
   const isCoordinator = useCity((c) => c.roles.includes("coordinator"));
@@ -478,13 +478,13 @@ export function PostPage(props: PostPageProps): ReactNode {
     if (route.kind === "event") {
       void createEventDraft(route.event, route.mode, route.refs).then((id) => {
         open(id);
-        toast(route.mode === "promote" ? t("已起好预热帖草稿") : t("已起好复盘连帖草稿"));
+        toast(route.mode === "promote" ? t("Warm-up draft ready") : t("Recap thread draft ready"));
       }, fail);
       return;
     }
     void createDraftFromRefs(route.refs, route.event).then((id) => {
       open(id);
-      toast(t("已从档案馆调入 {n} 件素材", { n: Math.max(1, route.refs.length) }));
+      toast(t("Added {n} items from Archive", { n: Math.max(1, route.refs.length) }));
     }, fail);
   }, [props.sub, backFrom, createDraftFromRefs, createEventDraft, go, toast, t, setMode, setSelectedId, setViewingNoteKey]);
 
@@ -567,7 +567,7 @@ export function PostPage(props: PostPageProps): ReactNode {
     usableAccounts.find((a) => a.handle)?.handle ??
     snap.platforms.find((p) => p.connected && p.handle)?.handle;
   const fallbackName = cityMe ? names.of(cityMe) : "creator";
-  const authorLabel = anyHandle ? `@${anyHandle}` : cityMe ? names.of(cityMe) : t("访客草稿");
+  const authorLabel = anyHandle ? `@${anyHandle}` : cityMe ? names.of(cityMe) : t("Visitor drafts");
   const cardHandle = insHandle ?? xHandle ?? fallbackName;
   const xPreviewHandle = xHandle ?? fallbackName;
   const fbPreviewName = fbAccount?.name ?? fbAccount?.handle ?? authorLabel.replace(/^@/, "");
@@ -577,7 +577,7 @@ export function PostPage(props: PostPageProps): ReactNode {
   const avatarGlyph = (authorLabel.replace(/^@/, "").trim()[0] ?? "@").toUpperCase();
 
   const previewTabLabel = (tab: CompanionTab): string => {
-    if (tab === "materials") return t("素材库");
+    if (tab === "materials") return t("Items", { $ctx: "library tab" });
     if (tab === "x") return "X";
     if (tab === "ins") return hasVideo ? "Ins Reels" : "Ins 4:5";
     if (tab === "fb") return "Facebook";
@@ -619,7 +619,7 @@ export function PostPage(props: PostPageProps): ReactNode {
     if (signIn.connected) {
       setConnectError("");
       void refreshConnections().catch(() => {});
-      toast(tSocial("已连接 {name}", { name }));
+      toast(tSocial("Connected to {name}", { name }));
       return;
     }
     if (signIn.reason) {
@@ -713,7 +713,7 @@ export function PostPage(props: PostPageProps): ReactNode {
     }
     if (nextSegments.length > activeDraft.segments.length) {
       updateDraft({ segments: nextSegments.slice(0, 25) });
-      toast(t("已按 X 字数规则拆成 {n} 段连帖", { n: Math.min(25, nextSegments.length) }));
+      toast(t("Split into {n} posts to fit X’s length limit", { n: Math.min(25, nextSegments.length) }));
     }
   };
 
@@ -747,7 +747,7 @@ export function PostPage(props: PostPageProps): ReactNode {
       });
       updateDraft({ segments });
     }
-    toast(t("已将外链移至连帖末段"));
+    toast(t("Moved the link to the last post"));
   };
 
   const uploadToSegment = async (idx: number, files: readonly File[]): Promise<void> => {
@@ -836,7 +836,7 @@ export function PostPage(props: PostPageProps): ReactNode {
       const segments = [...activeDraft.segments.slice(0, safeIdx + 1), nextSeg, ...activeDraft.segments.slice(safeIdx + 1)].slice(0, 25);
       updateDraft({ ...prov, segments });
       setFocusedIdx(Math.min(24, safeIdx + 1));
-      toast(t("已新增第 #{n} 段素材", { n: Math.min(25, safeIdx + 2) }));
+      toast(t("Added an item as Post #{n}", { n: Math.min(25, safeIdx + 2) }));
       return;
     }
 
@@ -854,7 +854,7 @@ export function PostPage(props: PostPageProps): ReactNode {
       return { ...s, text: nextText, media: nextMedia };
     });
     updateDraft({ ...prov, segments });
-    toast(t("已调入第 #{n} 段", { n: safeIdx + 1 }));
+    toast(t("Added to Post #{n}", { n: safeIdx + 1 }));
   };
 
   const handleSplitMaterialItem = async (item: MaterialItem): Promise<void> => {
@@ -875,7 +875,7 @@ export function PostPage(props: PostPageProps): ReactNode {
         segments,
       };
     });
-    if (saved) toast(t("已按 X 字数规则拆成 {n} 段连帖", { n: built.length }));
+    if (saved) toast(t("Split into {n} posts to fit X’s length limit", { n: built.length }));
   };
 
   const handleInsertQuote = (item: MaterialItem, quote: TapeQuote): void => {
@@ -889,7 +889,7 @@ export function PostPage(props: PostPageProps): ReactNode {
       ...mergeProvenance(activeDraft, [item.ref], item.eventRef),
       segments,
     });
-    toast(t("已插入录音金句"));
+    toast(t("Quote inserted"));
   };
 
   const handleMakeWaveCard = async (item: MaterialItem, quote: TapeQuote): Promise<void> => {
@@ -922,7 +922,7 @@ export function PostPage(props: PostPageProps): ReactNode {
           segments,
         };
       });
-      if (saved) toast(t("已生成 4:5 声波引文卡并配入第 #{n} 段", { n: targetSeg + 1 }));
+      if (saved) toast(t("Made a 4:5 waveform quote card for Post #{n}", { n: targetSeg + 1 }));
     } catch (err) {
       toast(err instanceof Error ? err.message : String(err), true);
     }
@@ -948,7 +948,7 @@ export function PostPage(props: PostPageProps): ReactNode {
       ),
       segments,
     });
-    toast(t("已将 {n} 件素材并入第 #{seg} 段", { n: items.length, seg: safeIdx + 1 }));
+    toast(t("Merged {n} items into Post #{seg}", { n: items.length, seg: safeIdx + 1 }));
   };
 
   const handleBatchSplit = (items: readonly MaterialItem[]): void => {
@@ -976,7 +976,7 @@ export function PostPage(props: PostPageProps): ReactNode {
       ),
       segments,
     });
-    toast(t("已按素材拆成 {n} 段连帖", { n: built.length }));
+    toast(t("Split the items into a {n}-post thread", { n: built.length }));
   };
 
   const onFilePicked = async (e: ChangeEvent<HTMLInputElement>): Promise<void> => {
@@ -1126,7 +1126,11 @@ export function PostPage(props: PostPageProps): ReactNode {
       });
     }
 
-    toast(result.scope === "all" ? t("已裁切并应用到全部平台") : t("已裁切并替换 {name} 预览", { name: targetLabel(result.platform) }));
+    toast(
+      result.scope === "all"
+        ? t("Cropped and applied to all platforms")
+        : t("Cropped and updated {name} preview", { name: targetLabel(result.platform) }),
+    );
   };
 
   const handleRestoreCrop = async (scope: CropApplyScope, platform: SocialPlatform): Promise<void> => {
@@ -1151,7 +1155,7 @@ export function PostPage(props: PostPageProps): ReactNode {
         };
       }),
     }));
-    toast(scope === "all" ? t("已还原原图") : t("已还原 {name} 原图", { name: targetLabel(platform) }));
+    toast(scope === "all" ? t("Restored original image") : t("Restored original image for {name}", { name: targetLabel(platform) }));
   };
 
   const handleDestinationClick = (account: SocialAccount): void => {
@@ -1186,16 +1190,16 @@ export function PostPage(props: PostPageProps): ReactNode {
       if (connectedSet.size === 0) {
         openConnect("x");
       } else {
-        toast(t("请至少选择一个发布目标"), true);
+        toast(t("Choose at least one destination."), true);
       }
       return;
     }
     if (activePlatforms.has("x") && anyOverX) {
-      toast(t("有段落超出 X 字数上限，请精简或点击按句拆成连帖"), true);
+      toast(t("A post is over X’s character limit. Shorten it or split into a thread."), true);
       return;
     }
     if (activeVideoIssues.length > 0) {
-      toast(activeVideoIssues[0]?.message ?? t("视频规格不符合所选平台要求"), true);
+      toast(activeVideoIssues[0]?.message ?? t("Video does not meet the selected platform requirements"), true);
       return;
     }
     if (!confirmPub) {
@@ -1220,8 +1224,8 @@ export function PostPage(props: PostPageProps): ReactNode {
       return;
     }
     setSent(undefined);
-    if (res.sentCount > 0) toast(t("已发往 {n} 处", { n: res.sentCount }));
-    else if (res.errors.length > 0) toast(res.errors[0] ?? t("部分平台发送失败"), true);
+    if (res.sentCount > 0) toast(t("Published to {n} destinations", { n: res.sentCount }));
+    else if (res.errors.length > 0) toast(res.errors[0] ?? t("Couldn’t publish to some platforms."), true);
   };
 
   const handleSendStopped = async (): Promise<void> => {
@@ -1244,16 +1248,16 @@ export function PostPage(props: PostPageProps): ReactNode {
         setViewingNoteKey("");
         setSelectedId(id);
         setMode("write");
-        toast(t("已创建该时间槽草稿，请填写正文"));
+        toast(t("Draft created for this slot. Write your post."));
       });
       return;
     }
     if (activePlatforms.has("x") && anyOverX) {
-      toast(t("有段落超出 X 字数上限，请精简或点击按句拆成连帖"), true);
+      toast(t("A post is over X’s character limit. Shorten it or split into a thread."), true);
       return;
     }
     if (activeVideoIssues.length > 0) {
-      toast(activeVideoIssues[0]?.message ?? t("视频规格不符合所选平台要求"), true);
+      toast(activeVideoIssues[0]?.message ?? t("Video does not meet the selected platform requirements"), true);
       return;
     }
     setBusy(true);
@@ -1262,9 +1266,9 @@ export function PostPage(props: PostPageProps): ReactNode {
       setSelectedId(activeDraft.id);
       setRailTab("queue");
       setSchedSheetOpen(false);
-      if (res.errors.length > 0) toast(t("排期未送达：{reason}", { reason: res.errors[0] ?? "" }), true);
-      else if (res.sentCount === 0) toast(t("连帖已发出部分段落，请点立即发出继续发送剩余内容"), true);
-      else toast(t("已加入排期队列"));
+      if (res.errors.length > 0) toast(t("Couldn’t deliver the schedule: {reason}", { reason: res.errors[0] ?? "" }), true);
+      else if (res.sentCount === 0) toast(t("Stopped partway through the thread. Click Publish Now to send the rest."), true);
+      else toast(t("Added to the queue"));
     } catch (err) {
       toast(err instanceof Error ? err.message : String(err), true);
     } finally {
@@ -1276,7 +1280,7 @@ export function PostPage(props: PostPageProps): ReactNode {
     if (!activeDraft || busy) return;
     const seg = activeDraft.segments[focusedIdx] ?? activeDraft.segments[0];
     if (!seg?.text.trim()) {
-      toast(t("请先输入正文内容"), true);
+      toast(t("Write something first."), true);
       return;
     }
     setBusy(true);
@@ -1292,15 +1296,15 @@ export function PostPage(props: PostPageProps): ReactNode {
   };
 
   const { cells: calendarDays, beyond: beyondScheduled } = buildCalendarGrid(snap.now, snap.slotTimes, snap.drafts);
-  const noteSubTitle = viewingNote ? t("已发布记录") : undefined;
+  const noteSubTitle = viewingNote ? t("Published Posts") : undefined;
   const plainBar = (
     <PageBar
       title={noteSubTitle ?? appTitle}
       picture={null}
       back={
         viewingNote
-          ? { label: t("返回写作"), go: () => setViewingNoteKey("") }
-          : { label: backFrom === "/" ? t("返回桌面") : t("返回"), go: goBack }
+          ? { label: t("Back to Editor"), go: () => setViewingNoteKey("") }
+          : { label: backFrom === "/" ? t("Home") : t("Back"), go: goBack }
       }
     />
   );
@@ -1311,7 +1315,7 @@ export function PostPage(props: PostPageProps): ReactNode {
         title: appTitle,
         ...(noteSubTitle ? { subTitle: noteSubTitle } : {}),
         picture: POST_PICTURE,
-        ...(viewingNote ? { goBack: () => setViewingNoteKey(""), backLabel: t("返回写作") } : backFrom === "/" ? {} : { goBack }),
+        ...(viewingNote ? { goBack: () => setViewingNoteKey(""), backLabel: t("Back to Editor") } : backFrom === "/" ? {} : { goBack }),
       },
       { fallback: plainBar },
     ) ?? plainBar;
@@ -1324,7 +1328,7 @@ export function PostPage(props: PostPageProps): ReactNode {
       {sent ? <SendResults results={sent} t={t} onClose={() => setSent(undefined)} /> : null}
       <div className={`ps-body${views.length > 0 ? " has-entities" : ""}`}>
         {mobileOpen ? (
-          <button type="button" className="ps-mobile-mask" aria-label={t("关闭")} onClick={() => setMobileOpen(false)} />
+          <button type="button" className="ps-mobile-mask" aria-label={t("Close")} onClick={() => setMobileOpen(false)} />
         ) : null}
 
         {views.length > 0 ? (
@@ -1385,7 +1389,7 @@ export function PostPage(props: PostPageProps): ReactNode {
             void duplicateDraft(id).then((copyId) => {
               setViewingNoteKey("");
               setSelectedId(copyId);
-              toast(t("已复制草稿"));
+              toast(t("Draft duplicated"));
             });
           }}
           onDeleteDraft={(id) => void deleteDraft(id)}
@@ -1395,7 +1399,7 @@ export function PostPage(props: PostPageProps): ReactNode {
             setTagText(d.tag);
           }}
           onCopyLink={(id) => {
-            void copyLink(`/post?draft=${encodeURIComponent(id)}`).then((ok) => toast(ok ? t("已复制链接") : t("复制失败"), !ok));
+            void copyLink(`/post?draft=${encodeURIComponent(id)}`).then((ok) => toast(ok ? t("Link copied") : t("Couldn’t copy."), !ok));
           }}
           onFillSlot={(epochMs) => void handleScheduleAt(epochMs)}
           onUnschedule={(id) => void unscheduleDraft(id)}
@@ -1422,19 +1426,29 @@ export function PostPage(props: PostPageProps): ReactNode {
         <section className="ps-stage">
           <header className="ps-topbar">
             <div className="ps-topbar-start">
-              <button type="button" className="ps-ico-btn ps-only-mobile" aria-label={t("展开侧栏")} onClick={() => setMobileOpen(true)}>
+              <button
+                type="button"
+                className="ps-ico-btn ps-only-mobile"
+                aria-label={t("Show Sidebar")}
+                onClick={() => setMobileOpen(true)}
+              >
                 ☰
               </button>
               {collapsed ? (
-                <button type="button" className="ps-ico-btn ps-hide-mobile" aria-label={t("展开侧栏")} onClick={() => setCollapsed(false)}>
+                <button
+                  type="button"
+                  className="ps-ico-btn ps-hide-mobile"
+                  aria-label={t("Show Sidebar")}
+                  onClick={() => setCollapsed(false)}
+                >
                   ◨
                 </button>
               ) : null}
 
               {viewingNote ? null : mode === "write" ? (
                 <>
-                  <span className="ps-stage-title ps-wide-title">{t("多端创作")}</span>
-                  <div className="ps-perspectives ps-compact-tabs" role="tablist" aria-label={t("平台视角")}>
+                  <span className="ps-stage-title ps-wide-title">{t("Composer")}</span>
+                  <div className="ps-perspectives ps-compact-tabs" role="tablist" aria-label={t("Platform View")}>
                     <button
                       type="button"
                       role="tab"
@@ -1442,7 +1456,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                       className={`ps-tab${compactPane === "edit" ? " on" : ""}`}
                       onClick={() => setCompactPane("edit")}
                     >
-                      <span>{t("编辑")}</span>
+                      <span>{t("Edit")}</span>
                     </button>
                     {COMPANION_TABS.map((pv) => (
                       <button
@@ -1462,9 +1476,9 @@ export function PostPage(props: PostPageProps): ReactNode {
                   </div>
                 </>
               ) : mode === "plan" ? (
-                <span className="ps-stage-title">{t("双周排期日历")}</span>
+                <span className="ps-stage-title">{t("Two-Week Schedule")}</span>
               ) : (
-                <span className="ps-stage-title">{t("跨平台评论与提及")}</span>
+                <span className="ps-stage-title">{t("Comments and Mentions")}</span>
               )}
             </div>
 
@@ -1477,11 +1491,11 @@ export function PostPage(props: PostPageProps): ReactNode {
                     void createDraft(viewingNote.segments).then((id) => {
                       setViewingNoteKey("");
                       setSelectedId(id);
-                      toast(t("已复制为新草稿"));
+                      toast(t("Copied to a new draft"));
                     });
                   }}
                 >
-                  {t("复制为新草稿")}
+                  {t("Copy to New Draft")}
                 </button>
                 {closed ? null : (
                   <button
@@ -1498,14 +1512,14 @@ export function PostPage(props: PostPageProps): ReactNode {
                       void takeDownNote(key);
                     }}
                   >
-                    {confirmTakeDown ? t("再点一次确认撤下") : t("撤下")}
+                    {confirmTakeDown ? t("Select again to unpublish.") : t("Unpublish")}
                   </button>
                 )}
               </div>
             ) : mode === "write" && activeDraft && closed ? null : mode === "write" && activeDraft ? (
               <div className="ps-pub-actions">
                 <button type="button" className="ps-btn-sched" disabled={busy || !draftHasContent} onClick={() => openSchedulePicker()}>
-                  {t("排期")} →
+                  {t("Schedule")} →
                 </button>
                 <button
                   type="button"
@@ -1513,7 +1527,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                   disabled={busy || !draftHasContent || !cityMe}
                   onClick={() => void handlePublishClick()}
                 >
-                  {confirmPub && activeTargets.length > 0 ? t("确认发往 {n} 处", { n: activeTargets.length }) : t("发布")}
+                  {confirmPub && activeTargets.length > 0 ? t("Publish to {n} Destinations", { n: activeTargets.length }) : t("Publish")}
                 </button>
               </div>
             ) : mode === "plan" ? (
@@ -1526,7 +1540,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                     setSlotsSheetOpen(true);
                   }}
                 >
-                  ◷ {t("编辑时间表")}
+                  ◷ {t("Edit Schedule")}
                 </button>
                 <button
                   type="button"
@@ -1538,16 +1552,16 @@ export function PostPage(props: PostPageProps): ReactNode {
                     });
                   }}
                 >
-                  ＋ {t("新草稿")}
+                  ＋ {t("New Draft")}
                 </button>
               </div>
             ) : (
               <div className="ps-pub-actions">
                 <button type="button" className="ps-slot-pill" onClick={() => openConnect()}>
-                  {t("绑定账号")}
+                  {t("Connect Account")}
                 </button>
                 <button type="button" className="ps-slot-pill" onClick={() => void refreshReplies({ force: true })}>
-                  {snap.loadingReplies ? t("刷新中") : t("刷新")}
+                  {snap.loadingReplies ? t("Refreshing…") : t("Refresh")}
                 </button>
               </div>
             )}
@@ -1558,9 +1572,9 @@ export function PostPage(props: PostPageProps): ReactNode {
               <div className="ps-canvas">
                 <div className="ps-banner">
                   <span>
-                    <b>{t("已发布记录")}</b> · {formatDateTime(viewingNote.at)}
+                    <b>{t("Published Posts")}</b> · {formatDateTime(viewingNote.at)}
                     {viewingNote.receipts.some((r) => r.owner === "delegated") && viewingNote.by
-                      ? ` · ${t("操作人：{name}", { name: names.of(viewingNote.by) })}`
+                      ? ` · ${t("By {name}", { name: names.of(viewingNote.by) })}`
                       : ""}
                   </span>
                   <span className="ps-banner-actions">
@@ -1575,7 +1589,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                 </div>
                 {closed ? (
                   <div className="ps-banner">
-                    <span>{t("这座城已关闭，不能再撤下。")}</span>
+                    <span>{t("This city has closed. You can no longer unpublish posts.")}</span>
                   </div>
                 ) : null}
 
@@ -1606,13 +1620,17 @@ export function PostPage(props: PostPageProps): ReactNode {
                 <div className="ps-canvas">
                   {closed ? (
                     <div className="ps-banner">
-                      <span>{t("这座城已关闭，不能再发布。")}</span>
+                      <span>{t("This city has closed. You can no longer publish.")}</span>
                     </div>
                   ) : !cityMe ? (
                     <div className="ps-banner warn">
-                      <span>{t("当前未登录城邦身份，草稿保存在本机；登录后即可绑定账号并多端直接发布")}</span>
+                      <span>
+                        {t(
+                          "You’re not signed in, so drafts are saved on this device. Sign in to connect accounts and publish to every platform.",
+                        )}
+                      </span>
                       <button type="button" className="ps-tool-link accent" onClick={() => go("/login")}>
-                        {t("登录身份")}
+                        {t("Sign In")}
                       </button>
                     </div>
                   ) : null}
@@ -1620,16 +1638,16 @@ export function PostPage(props: PostPageProps): ReactNode {
                   {activeDraft.scheduledAt !== undefined ? (
                     <div className="ps-banner sched">
                       <span>
-                        <b>◷ {t("已排期")}</b> · {formatDateTime(activeDraft.scheduledAt)}
+                        <b>◷ {t("Scheduled")}</b> · {formatDateTime(activeDraft.scheduledAt)}
                       </span>
                       <span className="ps-banner-actions">
                         {closed ? null : (
                           <button type="button" className="ps-tool-link accent" onClick={() => openSchedulePicker(activeDraft.scheduledAt)}>
-                            {t("改时间")}
+                            {t("Reschedule")}
                           </button>
                         )}
                         <button type="button" className="ps-tool-link" onClick={() => void unscheduleDraft(activeDraft.id)}>
-                          {t("取消排期")}
+                          {t("Unschedule")}
                         </button>
                       </span>
                     </div>
@@ -1665,11 +1683,11 @@ export function PostPage(props: PostPageProps): ReactNode {
                       const name = `${targetLabel(pl)} · @${a.handle || a.name}`;
                       const ownerMark =
                         a.owner === "city" ? (
-                          <small className="ps-city-mark">{t("城")}</small>
+                          <small className="ps-city-mark">{t("City")}</small>
                         ) : a.owner === "delegated" ? (
-                          <small className="ps-delegated-mark">{t("代管")}</small>
+                          <small className="ps-delegated-mark">{t("Delegated")}</small>
                         ) : a.shared ? (
-                          <small className="ps-shared-mark">{t("已共享")}</small>
+                          <small className="ps-shared-mark">{t("Shared")}</small>
                         ) : null;
                       if (a.broken) {
                         return (
@@ -1677,7 +1695,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                             <span>!</span>
                             <span>{name}</span>
                             {ownerMark}
-                            <small>{tSocial("需重连")}</small>
+                            <small>{tSocial("Reconnect needed")}</small>
                           </button>
                         );
                       }
@@ -1695,7 +1713,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                           <span>{checked ? "✓" : "○"}</span>
                           <span>{name}</span>
                           {ownerMark}
-                          {videoUnsupported ? <small className="ps-dest-unsupported">{t("不支持视频")}</small> : null}
+                          {videoUnsupported ? <small className="ps-dest-unsupported">{t("No video")}</small> : null}
                         </button>
                       );
                     };
@@ -1713,10 +1731,10 @@ export function PostPage(props: PostPageProps): ReactNode {
                             !scopeView.accounts.some((x) => x.platform === a.platform && x.id === a.id && x.owner === a.owner),
                         );
                       return (
-                        <section className="ps-dest-bar" aria-label={t("同步目标")}>
+                        <section className="ps-dest-bar" aria-label={t("Destinations")}>
                           <div className="ps-dest-group" data-entity-dest={scopeView.entity.key}>
                             <span className="ps-dest-label">
-                              {t("以 {name} 发布", {
+                              {t("Post as {name}", {
                                 name: scopeView.entity.name,
                                 $ctx: "Publish page sync target: lists only this entity's accounts",
                               })}
@@ -1729,7 +1747,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                           {elsewhere.length > 0 ? (
                             <div className="ps-dest-group" data-dest-elsewhere="">
                               <span className="ps-dest-label">
-                                {t("也发到", {
+                                {t("Also to", {
                                   $ctx: "Publish page sync target: this draft also has other entities or my own accounts selected",
                                 })}
                               </span>
@@ -1750,10 +1768,10 @@ export function PostPage(props: PostPageProps): ReactNode {
                           ));
                     const others = scope === "me" ? [] : delegatedAccounts;
                     return (
-                      <section className="ps-dest-bar" aria-label={t("同步目标")}>
+                      <section className="ps-dest-bar" aria-label={t("Destinations")}>
                         <div className="ps-dest-group">
                           <span className="ps-dest-label">
-                            {others.length > 0 || entityGroups.length > 0 || scope === "me" ? t("我的账号") : t("自动同步")}
+                            {others.length > 0 || entityGroups.length > 0 || scope === "me" ? t("Personal Account") : t("Auto-sync")}
                           </span>
                           <div className="ps-dest-pills">
                             {ALL_PLATFORMS.flatMap((pl) => {
@@ -1766,7 +1784,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                                   <button key={pl} type="button" className="ps-dest-pill unlinked" onClick={() => openConnect(pl)}>
                                     <span>＋</span>
                                     <span>{targetLabel(pl)}</span>
-                                    {isPrimary ? <small>{t("绑定")}</small> : null}
+                                    {isPrimary ? <small>{t("Connect")}</small> : null}
                                   </button>,
                                 ];
                               }
@@ -1781,7 +1799,7 @@ export function PostPage(props: PostPageProps): ReactNode {
 
                         {others.length > 0 ? (
                           <div className="ps-dest-group">
-                            <span className="ps-dest-label">{t("授权代管账号")}</span>
+                            <span className="ps-dest-label">{t("Delegated Accounts")}</span>
                             <div className="ps-dest-pills">{others.map((a) => accountPill(a.platform, a))}</div>
                           </div>
                         ) : null}
@@ -1801,7 +1819,7 @@ export function PostPage(props: PostPageProps): ReactNode {
 
                   {fcPickerOpen ? (
                     <div className="ps-banner">
-                      <span>{t("Farcaster 频道")}</span>
+                      <span>{t("Farcaster channel")}</span>
                       <div className="ps-chan-list">
                         {FARCASTER_CHANNELS.map((ch) => (
                           <button
@@ -1820,7 +1838,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                   {activeDraft.event ? (
                     <div className="ps-prov-bar">
                       <span>
-                        ◈ {t("回声关联活动")}：<b>{channels.find((c) => c.id === activeDraft.event)?.title ?? activeDraft.event}</b>
+                        ◈ {t("Linked Echo event")}：<b>{channels.find((c) => c.id === activeDraft.event)?.title ?? activeDraft.event}</b>
                       </span>
                       <button
                         type="button"
@@ -1831,7 +1849,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                           void saveDraft(withoutEvent);
                         }}
                       >
-                        {t("解除关联")}
+                        {t("Unlink")}
                       </button>
                     </div>
                   ) : null}
@@ -1843,7 +1861,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                       className={`ps-x-chip${activeDraft.xNumbered ? " on" : ""}`}
                       onClick={() => updateDraft({ xNumbered: !activeDraft.xNumbered })}
                     >
-                      {t("连帖序号 1/N")}
+                      {t("Number posts 1/N")}
                     </button>
                     <button
                       type="button"
@@ -1851,11 +1869,11 @@ export function PostPage(props: PostPageProps): ReactNode {
                       className={`ps-x-chip${companionTab === "materials" ? " accent" : ""}`}
                       onClick={() => openMaterials()}
                     >
-                      ⧉ {t("素材库")}
+                      ⧉ {t("Items", { $ctx: "library tab" })}
                     </button>
                     {anyOverX ? (
                       <button type="button" className="ps-x-chip accent" onClick={handleAutoSplitAll}>
-                        ✂ {t("按句拆成连帖")}
+                        ✂ {t("Split by Sentence")}
                       </button>
                     ) : null}
                   </div>
@@ -1871,7 +1889,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                     return (
                       <section
                         key={seg.id}
-                        aria-label={t("第 {n} 段正文", { n: idx + 1 })}
+                        aria-label={t("Post {n}", { n: idx + 1 })}
                         className={`ps-t-row${isLast ? " last" : ""}`}
                         onDragOver={(e: DragEvent<HTMLElement>) => e.preventDefault()}
                         onDrop={(e: DragEvent<HTMLElement>) => {
@@ -1905,7 +1923,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                                   type="button"
                                   className="ps-move-btn"
                                   disabled={idx === 0}
-                                  aria-label={t("上移此段")}
+                                  aria-label={t("Move Post Up")}
                                   onClick={() => moveSegment(idx, -1)}
                                 >
                                   ↑
@@ -1914,7 +1932,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                                   type="button"
                                   className="ps-move-btn"
                                   disabled={isLast}
-                                  aria-label={t("下移此段")}
+                                  aria-label={t("Move Post Down")}
                                   onClick={() => moveSegment(idx, 1)}
                                 >
                                   ↓
@@ -1924,11 +1942,11 @@ export function PostPage(props: PostPageProps): ReactNode {
                           </div>
 
                           <SegmentEditor
-                            label={t("第 {n} 段正文", { n: idx + 1 })}
+                            label={t("Post {n}", { n: idx + 1 })}
                             placeholder={
                               idx === 0
-                                ? t("写下内容，支持直接粘贴图片、⌘+Enter 新增下一段…")
-                                : t("继续写下一段（同步对应 X 连帖与 Ins 第 {n} 张卡片）…", { n: idx + 1 })
+                                ? t("Write your post. Paste images, or press ⌘+Enter to add the next post…")
+                                : t("Write the next post (X thread and Instagram card {n})…", { n: idx + 1 })
                             }
                             value={seg.text}
                             onFocus={() => setFocusedIdx(idx)}
@@ -1939,9 +1957,9 @@ export function PostPage(props: PostPageProps): ReactNode {
 
                           {hasFirstPostUrl ? (
                             <div className="ps-url-tip">
-                              <span>{t("X 主推含外链会降低推荐权重")}</span>
+                              <span>{t("A link in the lead X post reduces its reach.")}</span>
                               <button type="button" className="ps-tool-link accent" onClick={moveFirstSegmentUrlsToEnd}>
-                                {t("移至尾段")}
+                                {t("Move to Last Post")}
                               </button>
                             </div>
                           ) : null}
@@ -1954,13 +1972,13 @@ export function PostPage(props: PostPageProps): ReactNode {
                                   media={m}
                                   useFile={useFile}
                                   onResolvedUrl={(cid, url) => mediaUrlsRef.current.set(cid, url)}
-                                  removeLabel={t("移除配图")}
-                                  cropLabel={t("裁切")}
-                                  variantLabel={t("已分平台")}
+                                  removeLabel={t("Remove Image")}
+                                  cropLabel={t("Crop")}
+                                  variantLabel={t("Custom")}
                                   {...(m.origin === "archive"
-                                    ? { originLabel: t("档案馆") }
+                                    ? { originLabel: t("Archive") }
                                     : m.origin === "pod"
-                                      ? { originLabel: t("不公开") }
+                                      ? { originLabel: t("Private") }
                                       : {})}
                                   onCrop={() => setCropTarget({ kind: "segment", segIdx: idx, mediaIdx, media: m })}
                                   onRemove={() =>
@@ -1989,7 +2007,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                                   transform="rotate(-90 10 10)"
                                 />
                               </svg>
-                              <span className="ps-count">{t("{n}/140 字", { n: xInfo.cjkUsed, weight: xInfo.weighted })}</span>
+                              <span className="ps-count">{t("{weight}/280 characters", { n: xInfo.cjkUsed, weight: xInfo.weighted })}</span>
                             </span>
 
                             {activePlatforms.has("bsky") && measureBlueskyPost(seg.text).over ? (
@@ -2022,12 +2040,12 @@ export function PostPage(props: PostPageProps): ReactNode {
                                   }
                                 }}
                               >
-                                ✂ {t("自动拆成两段")}
+                                ✂ {t("Split into Two")}
                               </button>
                             ) : null}
 
                             <button type="button" className="ps-tool-link accent" onClick={() => openMaterials(undefined, idx)}>
-                              ⧉ {t("素材")}
+                              ⧉ {t("Items")}
                             </button>
                             <button
                               type="button"
@@ -2037,14 +2055,14 @@ export function PostPage(props: PostPageProps): ReactNode {
                                 fileInputRef.current?.click();
                               }}
                             >
-                              {t("媒体")} ({seg.media.length}/4)
+                              {t("Media")} ({seg.media.length}/4)
                             </button>
                             <button type="button" className="ps-tool-link" onClick={() => addSegmentAfter(idx)}>
-                              ＋ {t("加一段")}
+                              ＋ {t("Add Post")}
                             </button>
                             {activeDraft.segments.length > 1 ? (
                               <button type="button" className="ps-tool-link" onClick={() => removeSegment(idx)}>
-                                {t("删段")}
+                                {t("Delete Post")}
                               </button>
                             ) : null}
                           </div>
@@ -2056,7 +2074,7 @@ export function PostPage(props: PostPageProps): ReactNode {
 
                 <div className="ps-ai-bar">
                   <button type="button" className="ps-ai-btn" disabled={!snap.aiAvailable || busy} onClick={() => void handleAi("polish")}>
-                    ✦ {t("润色")}
+                    ✦ {t("Polish")}
                   </button>
                   <button
                     type="button"
@@ -2064,14 +2082,14 @@ export function PostPage(props: PostPageProps): ReactNode {
                     disabled={!snap.aiAvailable || busy}
                     onClick={() => void handleAi("continue")}
                   >
-                    ＋ {t("续写一段")}
+                    ＋ {t("Write Next Post")}
                   </button>
                 </div>
               </div>
 
-              <aside className="ps-companion" aria-label={t("实时预览工坊")}>
+              <aside className="ps-companion" aria-label={t("Live Preview")}>
                 <div className="ps-comp-head">
-                  <div className="ps-comp-tabs" role="tablist" aria-label={t("预览平台")}>
+                  <div className="ps-comp-tabs" role="tablist" aria-label={t("Preview platform")}>
                     {COMPANION_TABS.map((pv) => (
                       <button
                         key={pv}
@@ -2202,7 +2220,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                       </span>
                       {cell.isToday ? (
                         <div className="ps-now-line">
-                          <span className="ps-now-pill">{t("现在")}</span>
+                          <span className="ps-now-pill">{t("Now")}</span>
                         </div>
                       ) : null}
                       {cell.slots.map((s) =>
@@ -2217,7 +2235,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                               setMode("write");
                             }}
                           >
-                            <b>{s.time}</b> · {(s.booked.segments[0]?.text ?? "").slice(0, 18) || t("空白草稿")}
+                            <b>{s.time}</b> · {(s.booked.segments[0]?.text ?? "").slice(0, 18) || t("Empty draft")}
                           </button>
                         ) : (
                           <button
@@ -2235,7 +2253,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                 </div>
                 {beyondScheduled.length > 0 ? (
                   <div className="ps-beyond-box">
-                    <p className="ps-q-day-label">{t("更远日期排期")}</p>
+                    <p className="ps-q-day-label">{t("Scheduled Later")}</p>
                     <div className="ps-beyond-list">
                       {beyondScheduled.map((d) => (
                         <button
@@ -2248,7 +2266,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                             setMode("write");
                           }}
                         >
-                          <b>{formatDateTime(d.scheduledAt)}</b> · {(d.segments[0]?.text ?? "").slice(0, 32) || t("空白草稿")}
+                          <b>{formatDateTime(d.scheduledAt)}</b> · {(d.segments[0]?.text ?? "").slice(0, 32) || t("Empty draft")}
                         </button>
                       ))}
                     </div>
@@ -2291,16 +2309,16 @@ export function PostPage(props: PostPageProps): ReactNode {
                             <>
                               <span>→ @{recv.handle}</span>
                               {recv.owner === "delegated" ? (
-                                <small className="ps-delegated-mark">{t("代管")}</small>
+                                <small className="ps-delegated-mark">{t("Delegated")}</small>
                               ) : (
-                                <small className="ps-city-mark">{t("城")}</small>
+                                <small className="ps-city-mark">{t("City")}</small>
                               )}
                             </>
                           );
                         })()}
                         {activeReply.url ? (
                           <a className="ps-tool-link accent" href={activeReply.url} target="_blank" rel="noreferrer">
-                            {t("原帖")} ↗
+                            {t("Original Post")} ↗
                           </a>
                         ) : null}
                       </div>
@@ -2309,8 +2327,8 @@ export function PostPage(props: PostPageProps): ReactNode {
                     <div className="ps-ig-caption">
                       <textarea
                         className="ps-t-editor"
-                        aria-label={t("回复内容")}
-                        placeholder={t("写下回复，直接发回原平台…")}
+                        aria-label={t("Reply text")}
+                        placeholder={t("Write a reply to send back to the original platform…")}
                         value={replyDraft}
                         onChange={(e) => setReplyDraft(e.target.value)}
                       />
@@ -2326,7 +2344,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                                 .catch((err: unknown) => toast(err instanceof Error ? err.message : String(err), true));
                             }}
                           >
-                            ✦ {t("拟定回复")}
+                            ✦ {t("Draft Reply")}
                           </button>
                         ) : null}
                         <button
@@ -2338,29 +2356,29 @@ export function PostPage(props: PostPageProps): ReactNode {
                             void sendReply(activeReply, replyDraft)
                               .then(() => {
                                 setReplyDraft("");
-                                toast(t("回复已发出"));
+                                toast(t("Reply sent"));
                               })
                               .catch((err: unknown) => toast(err instanceof Error ? err.message : String(err), true))
                               .finally(() => setBusy(false));
                           }}
                         >
-                          {t("发送回复")}
+                          {t("Send Reply")}
                         </button>
                       </div>
                     </div>
                   </>
                 ) : connectedSet.size === 0 ? (
                   <div className="ps-banner">
-                    <span>{t("连接平台账号后，这里聚合各平台的评论与提及")}</span>
+                    <span>{t("Connect your platform accounts to see comments and mentions from all of them here.")}</span>
                     <button type="button" className="ps-tool-link accent" onClick={() => openConnect("x")}>
-                      {t("前往连接账号")}
+                      {t("Connect Accounts")}
                     </button>
                   </div>
                 ) : (
                   <div className="ps-banner">
-                    <span>{t("暂无新的评论或提及，点击右上角「刷新」拉取最新互动")}</span>
+                    <span>{t("No new comments or mentions. Choose Refresh to check again.")}</span>
                     <button type="button" className="ps-tool-link accent" onClick={() => void refreshReplies({ force: true })}>
-                      {t("刷新")}
+                      {t("Refresh")}
                     </button>
                   </div>
                 )}
@@ -2384,13 +2402,13 @@ export function PostPage(props: PostPageProps): ReactNode {
         className="ps-sheet"
         open={schedSheetOpen && !closed}
         onOpenChange={setSchedSheetOpen}
-        title={t("排入定时队列")}
-        description={t("到点后由城邦主机自动发往已连接的平台，关掉网页也照常执行。")}
-        closeLabel={t("关闭")}
+        title={t("Schedule Post")}
+        description={t("At the scheduled time, the city’s server posts to your connected platforms, even if this page is closed.")}
+        closeLabel={t("Close")}
         actions={
           <div className="ps-pub-actions">
             <Button variant="ghost" onClick={() => setSchedSheetOpen(false)}>
-              {t("取消")}
+              {t("Cancel")}
             </Button>
             <Button
               variant="primary"
@@ -2400,25 +2418,25 @@ export function PostPage(props: PostPageProps): ReactNode {
                 if (Number.isFinite(ts)) void handleScheduleAt(ts);
               }}
             >
-              {t("确认排期")}
+              {t("Schedule", { $ctx: "schedule picker confirm" })}
             </Button>
           </div>
         }
       >
-        <Input label={t("发送时间")} type="datetime-local" value={schedInput} onChange={(e) => setSchedInput(e.target.value)} />
+        <Input label={t("Publish time")} type="datetime-local" value={schedInput} onChange={(e) => setSchedInput(e.target.value)} />
       </Sheet>
 
       <Sheet
         className="ps-sheet"
         open={slotsSheetOpen}
         onOpenChange={setSlotsSheetOpen}
-        title={t("编辑每日预设时间槽")}
-        description={t("多个时间用英文逗号分隔，如 12:00, 17:00")}
-        closeLabel={t("关闭")}
+        title={t("Edit Daily Time Slots")}
+        description={t("Separate times with commas, like 12:00, 17:00.")}
+        closeLabel={t("Close")}
         actions={
           <div className="ps-pub-actions">
             <Button variant="ghost" onClick={() => setSlotsSheetOpen(false)}>
-              {t("取消")}
+              {t("Cancel")}
             </Button>
             <Button
               variant="primary"
@@ -2426,17 +2444,17 @@ export function PostPage(props: PostPageProps): ReactNode {
                 void setSlotTimes(slotsText.split(","))
                   .then(() => {
                     setSlotsSheetOpen(false);
-                    toast(t("已更新时间表"));
+                    toast(t("Schedule updated"));
                   })
                   .catch((err: unknown) => toast(err instanceof Error ? err.message : String(err), true));
               }}
             >
-              {t("保存")}
+              {t("Save")}
             </Button>
           </div>
         }
       >
-        <Input label={t("时间槽（HH:MM）")} value={slotsText} onChange={(e) => setSlotsText(e.target.value)} />
+        <Input label={t("Time slots (HH:MM)")} value={slotsText} onChange={(e) => setSlotsText(e.target.value)} />
       </Sheet>
 
       <Sheet
@@ -2445,12 +2463,12 @@ export function PostPage(props: PostPageProps): ReactNode {
         onOpenChange={(open) => {
           if (!open) setTagTarget(undefined);
         }}
-        title={t("设置草稿标签")}
-        closeLabel={t("关闭")}
+        title={t("Edit Draft Tag")}
+        closeLabel={t("Close")}
         actions={
           <div className="ps-pub-actions">
             <Button variant="ghost" onClick={() => setTagTarget(undefined)}>
-              {t("取消")}
+              {t("Cancel")}
             </Button>
             <Button
               variant="primary"
@@ -2461,7 +2479,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                 }
               }}
             >
-              {t("保存")}
+              {t("Save")}
             </Button>
           </div>
         }
@@ -2475,12 +2493,7 @@ export function PostPage(props: PostPageProps): ReactNode {
             }
           }}
         >
-          <Input
-            label={t("标签名称")}
-            placeholder={t("例如：协议思考、播客投递")}
-            value={tagText}
-            onChange={(e) => setTagText(e.target.value)}
-          />
+          <Input label={t("Tag name")} placeholder={t("Protocol Notes")} value={tagText} onChange={(e) => setTagText(e.target.value)} />
         </form>
       </Sheet>
 
@@ -2591,7 +2604,7 @@ function InstagramStudioPane({
       <div className={`ps-ins-pane${compact ? " compact" : ""}`}>
         <div className="ps-proto-head">
           <span className="ps-proto-badge ins">Instagram Reels</span>
-          <span>{t("短视频将作为 Reels 发布，附带下方正文说明")}</span>
+          <span>{t("Short video will be published as a Reel with the caption below")}</span>
         </div>
         <VideoSpecBanner draft={draft} platform="ins" t={t} />
         <div className="ps-ig-reel-card">
@@ -2599,7 +2612,7 @@ function InstagramStudioPane({
             <span>@{cardHandle.replace(/^@/, "")}</span>
             <span className="ps-ig-pager">REELS</span>
           </div>
-          <VideoPreviewBox media={firstVideo} useFile={useFile} videoLabel={t("短视频")} />
+          <VideoPreviewBox media={firstVideo} useFile={useFile} videoLabel={t("Short video")} />
           <div className="ps-ig-foot">
             <span>{cityName}</span>
             {firstVideo.durationMs ? <span>{formatVideoDuration(firstVideo.durationMs)}</span> : null}
@@ -2607,15 +2620,15 @@ function InstagramStudioPane({
         </div>
         <div className="ps-ig-caption">
           <div className="ps-ig-caption-head">
-            <span>{t("Instagram 正文说明（Caption）")}</span>
+            <span>{t("Instagram caption")}</span>
             <span className={captionStats.overChars || captionStats.overHashtags ? "ps-over-text" : ""}>
               {captionStats.length}/2200 · #{captionStats.hashtagCount}/30
             </span>
           </div>
           <textarea
             className="ps-caption-editor"
-            aria-label={t("Instagram 正文说明（Caption）")}
-            placeholder={t("留空则自动合并各段文字；可在此单独补充引言或 #标签")}
+            aria-label={t("Instagram caption")}
+            placeholder={t("Leave empty to combine the text of all posts, or add your own intro and #hashtags here.")}
             value={draft.caption}
             onChange={(e) => onUpdateDraft({ caption: e.target.value })}
           />
@@ -2666,7 +2679,7 @@ function InstagramStudioPane({
   return (
     <div className={`ps-ins-pane${compact ? " compact" : ""}`}>
       <div className="ps-ins-controls">
-        <section className="ps-theme-row" aria-label={t("卡片视觉主题")}>
+        <section className="ps-theme-row" aria-label={t("Card theme")}>
           {INS_THEMES.map((th) => (
             <button
               key={th}
@@ -2688,7 +2701,7 @@ function InstagramStudioPane({
             className={`ps-x-chip${draft.insCover ? " on" : ""}`}
             onClick={() => onUpdateDraft({ insCover: !draft.insCover })}
           >
-            {t("首张封面大字")}
+            {t("Cover headline")}
           </button>
           {hasPhotos ? (
             <button
@@ -2696,7 +2709,7 @@ function InstagramStudioPane({
               className="ps-x-chip"
               onClick={() => onUpdateDraft({ insFrame: draft.insFrame === "matte" ? "crop" : "matte" })}
             >
-              {draft.insFrame === "matte" ? t("照片：留白画框") : t("照片：4:5 满幅")}
+              {draft.insFrame === "matte" ? t("Photo: Matte Frame") : t("Photo: 4:5 Fill")}
             </button>
           ) : null}
         </div>
@@ -2723,13 +2736,13 @@ function InstagramStudioPane({
                 frame={draft.insFrame}
                 useFile={useFile}
                 onResolvedUrl={onRememberMediaUrl}
-                cropLabel={t("裁切")}
+                cropLabel={t("Crop")}
                 onCrop={() => onCropMedia(slide.segIdx, slide.mediaIdx, slide.media)}
               />
             ) : (
               <div className="ps-ig-body">
                 {slide.isCover ? <span className="ps-ig-rule" aria-hidden="true" /> : null}
-                <div className="ps-ig-text">{slide.text || t("在此输入正文…")}</div>
+                <div className="ps-ig-text">{slide.text || t("Write your post…")}</div>
               </div>
             )}
 
@@ -2744,15 +2757,15 @@ function InstagramStudioPane({
           <div className="ps-ig-add-card">
             <button type="button" className="ps-ig-add-btn" onClick={onOpenMaterials}>
               <span>⧉</span>
-              <span>{t("素材库")}</span>
+              <span>{t("Items", { $ctx: "library tab" })}</span>
             </button>
             <button type="button" className="ps-ig-add-btn" onClick={onPickPhoto}>
               <span>▣</span>
-              <span>{t("上传照片")}</span>
+              <span>{t("Upload Photo")}</span>
             </button>
             <button type="button" className="ps-ig-add-btn" onClick={onAddTextSlide}>
               <span>＋</span>
-              <span>{t("文字卡片")}</span>
+              <span>{t("Text Card")}</span>
             </button>
           </div>
         ) : null}
@@ -2760,15 +2773,15 @@ function InstagramStudioPane({
 
       <div className="ps-ig-caption">
         <div className="ps-ig-caption-head">
-          <span>{t("Instagram 正文说明（Caption）")}</span>
+          <span>{t("Instagram caption")}</span>
           <span className={captionStats.overChars || captionStats.overHashtags ? "ps-over-text" : ""}>
             {captionStats.length}/2200 · #{captionStats.hashtagCount}/30
           </span>
         </div>
         <textarea
           className="ps-caption-editor"
-          aria-label={t("Instagram 正文说明（Caption）")}
-          placeholder={t("留空则自动合并各段文字；可在此单独补充引言或 #标签")}
+          aria-label={t("Instagram caption")}
+          placeholder={t("Leave empty to combine the text of all posts, or add your own intro and #hashtags here.")}
           value={draft.caption}
           onChange={(e) => onUpdateDraft({ caption: e.target.value })}
         />
@@ -2862,9 +2875,9 @@ function XTimelinePreview({
               <div className="ps-x-card-head">
                 <b>{authorLabel.replace(/^@/, "")}</b>
                 <span>@{handle.replace(/^@/, "")}</span>
-                {metrics.over ? <span className="ps-over-text">· {t("超出上限")}</span> : null}
+                {metrics.over ? <span className="ps-over-text">· {t("Over limit")}</span> : null}
               </div>
-              <p className="ps-x-card-body">{display || t("在此输入正文…")}</p>
+              <p className="ps-x-card-body">{display || t("Write your post…")}</p>
               {seg.media.length > 0 ? (
                 <div className={`ps-x-grid count-${Math.min(4, seg.media.length)}`}>
                   {seg.media.slice(0, 4).map((m, mediaIdx) => (
@@ -2873,7 +2886,7 @@ function XTimelinePreview({
                       media={m}
                       platform="x"
                       useFile={useFile}
-                      cropLabel={t("裁切")}
+                      cropLabel={t("Crop")}
                       onCrop={() => onCropMedia(idx, mediaIdx, m)}
                     />
                   ))}
@@ -2985,7 +2998,9 @@ function FacebookPagePreview({
       <div className="ps-proto-head">
         <span className="ps-proto-badge fb">Facebook</span>
         <span>
-          {draftHasVideo(draft) ? t("各段文字合并为视频说明，将直发至公共主页") : t("各段合并为一篇公共主页帖子 · 最多 10 张配图")}
+          {draftHasVideo(draft)
+            ? t("All segments merge into the video caption and publish directly to the Facebook Page")
+            : t("Combines posts into one Page update · up to 10 images")}
         </span>
       </div>
       <VideoSpecBanner draft={draft} platform="fb" t={t} />
@@ -3001,10 +3016,10 @@ function FacebookPagePreview({
             <b>{pageName.replace(/^@/, "")}</b>
             <span>@{handle.replace(/^@/, "")}</span>
             <span className={`ps-proto-meter${info.over ? " over" : info.folded ? " near" : ""}`}>
-              {info.over ? `${info.length}/60000` : info.folded ? `${t("折叠")} · ${info.length}` : `${info.length}/480`}
+              {info.over ? `${info.length}/60000` : info.folded ? `${t("Folded")} · ${info.length}` : `${info.length}/480`}
             </span>
           </div>
-          <p className="ps-x-card-body">{info.effective || t("在此输入正文…")}</p>
+          <p className="ps-x-card-body">{info.effective || t("Write your post…")}</p>
           {info.firstUrl && mediaEntries.length === 0 ? (
             <div className="ps-bsky-linkcard fb">
               <b>{info.firstHost ?? "link"}</b>
@@ -3019,14 +3034,14 @@ function FacebookPagePreview({
                   media={entry.media}
                   platform="fb"
                   useFile={useFile}
-                  cropLabel={t("裁切")}
+                  cropLabel={t("Crop")}
                   onCrop={() => onCropMedia(entry.segIdx, entry.mediaIdx, entry.media)}
                 />
               ))}
             </div>
           ) : null}
           {mediaEntries.length > 4 ? (
-            <p className="ps-proto-note">{t("还有 {n} 张配图将一同发布", { n: mediaEntries.length - 4 })}</p>
+            <p className="ps-proto-note">{t("{n} more images included.", { n: mediaEntries.length - 4 })}</p>
           ) : null}
           <div className="ps-x-card-actions" aria-hidden="true">
             <span>👍</span>
@@ -3060,7 +3075,7 @@ function BlueskyTimelinePreview({
     <div className="ps-x-preview ps-bsky-preview">
       <div className="ps-proto-head">
         <span className="ps-proto-badge bsky">Bluesky</span>
-        <span>{t("单段上限 300 字 · 外链自动解析为链接卡片")}</span>
+        <span>{t("300 characters per post · Links show as link cards")}</span>
       </div>
       <VideoSpecBanner draft={draft} platform="bsky" t={t} />
       {draft.segments.map((seg, idx) => {
@@ -3080,7 +3095,7 @@ function BlueskyTimelinePreview({
                 <span>@{handle.replace(/^@/, "")}</span>
                 <span className={`ps-proto-meter${info.over ? " over" : ""}`}>{info.count}/300</span>
               </div>
-              <p className="ps-x-card-body">{seg.text || t("在此输入正文…")}</p>
+              <p className="ps-x-card-body">{seg.text || t("Write your post…")}</p>
               {info.firstUrl && seg.media.length === 0 ? (
                 <div className="ps-bsky-linkcard">
                   <b>{info.firstHost ?? "link"}</b>
@@ -3095,7 +3110,7 @@ function BlueskyTimelinePreview({
                       media={m}
                       platform="bsky"
                       useFile={useFile}
-                      cropLabel={t("裁切")}
+                      cropLabel={t("Crop")}
                       onCrop={() => onCropMedia(idx, mediaIdx, m)}
                     />
                   ))}
@@ -3143,7 +3158,7 @@ function FarcasterCastPreview({
             <span>/</span>
             <input
               type="text"
-              aria-label={t("Farcaster 频道")}
+              aria-label={t("Farcaster channel")}
               value={draft.channel}
               placeholder="zuzalu"
               onChange={(e) => onUpdateChannel(e.target.value.replace(/^\/+/, ""))}
@@ -3182,10 +3197,10 @@ function FarcasterCastPreview({
                 <span>@{handle.replace(/^@/, "")}</span>
                 {idx === 0 && draft.channel ? <span className="ps-fc-in">/{draft.channel}</span> : null}
                 <span className={`ps-proto-meter${info.over ? " over" : info.folded ? " near" : ""}`}>
-                  {info.over ? `${info.bytes}/1024B` : info.folded ? `${t("折叠")} · ${info.bytes}B` : `${info.bytes}/320B`}
+                  {info.over ? `${info.bytes}/1024B` : info.folded ? `${t("Folded")} · ${info.bytes}B` : `${info.bytes}/320B`}
                 </span>
               </div>
-              <p className="ps-x-card-body">{seg.text || t("在此输入正文…")}</p>
+              <p className="ps-x-card-body">{seg.text || t("Write your post…")}</p>
               {seg.media.length > 0 ? (
                 <div className={`ps-x-grid count-${Math.min(2, seg.media.length)}`}>
                   {seg.media.slice(0, 2).map((m, mediaIdx) => (
@@ -3194,13 +3209,13 @@ function FarcasterCastPreview({
                       media={m}
                       platform="farcaster"
                       useFile={useFile}
-                      cropLabel={t("裁切")}
+                      cropLabel={t("Crop")}
                       onCrop={() => onCropMedia(idx, mediaIdx, m)}
                     />
                   ))}
                 </div>
               ) : null}
-              {seg.media.length > 2 ? <p className="ps-proto-note">{t("Farcaster 每条 Cast 最多展示前 2 张配图")}</p> : null}
+              {seg.media.length > 2 ? <p className="ps-proto-note">{t("Farcaster shows only the first 2 images in each cast.")}</p> : null}
               <div className="ps-x-card-actions" aria-hidden="true">
                 <span>💬</span>
                 <span>⇄</span>
@@ -3307,7 +3322,7 @@ function StoppedNotice({
             <li key={targetKey(o)}>
               <b>{name}</b>
               <span>{outcomeText(o, t)}</span>
-              {o.error ? <span className="ps-stopped-why">{t("平台的回答：「{text}」", { text: o.error })}</span> : null}
+              {o.error ? <span className="ps-stopped-why">{t("The platform said: “{text}”", { text: o.error })}</span> : null}
             </li>
           );
         })}
@@ -3315,12 +3330,12 @@ function StoppedNotice({
       <span className="ps-banner-actions">
         {canResubmit ? (
           <button type="button" className="ps-tool-link accent" disabled={busy} onClick={onResubmit}>
-            {t("重新提交")}
+            {t("Submit Again")}
           </button>
         ) : null}
         {canSend ? (
           <button type="button" className="ps-tool-link accent" disabled={busy} onClick={onSendNow}>
-            {t("立即发出")}
+            {t("Send Now")}
           </button>
         ) : null}
       </span>
@@ -3329,37 +3344,47 @@ function StoppedNotice({
 }
 
 function troubleLine(t: PostTranslate, name: string, trouble: string, known: boolean): string {
-  const earlier = known ? t("下面是上次读到的账号。") : "";
+  const earlier = known ? t(" The accounts below are from the last time it was read.") : "";
   const line =
     trouble === "offline"
-      ? t("这台设备现在连不上本城的主机，暂时读不到 {name} 的连接状态。", { name })
+      ? t("This device can’t reach the city’s host right now, so the {name} connection status can’t be read.", { name })
       : trouble === "auth" || trouble === "deny"
-        ? t("本城的主机没有给出你的 {name} 连接状态。请确认你的身份已在本城登记；再试不会有变化。", { name })
-        : t("本城的主机这次没有及时回答 {name} 的连接状态，稍后打开这里会再读一次。", { name });
+        ? t(
+            "The city’s host didn’t give your {name} connection status. Check that your identity is registered in this city; trying again won’t change this.",
+            { name },
+          )
+        : t("The city’s host didn’t answer about {name} in time. It will be read again the next time you open this.", { name });
   return earlier ? `${line}${earlier}` : line;
 }
 
 function signInLine(t: PostTranslate, name: string, reason: string): string {
   if (reason === "no_fb_page") {
-    return t("没有选中可发帖的 Facebook 公共主页。Meta 只支持绑定公共主页（不支持个人号），请先创建主页并在授权弹窗中勾选。");
+    return t(
+      "No Facebook Page was selected. Meta only allows publishing to Facebook Pages (not personal profiles); create a Page first and select it during sign-in.",
+    );
   }
   if (reason === "no_ig_account") {
-    return t("没有选中可发帖的 Instagram 专业账号。请先转为创作者或企业号，并在授权弹窗中勾选要连接的账号。");
+    return t("No Instagram professional account was selected. Switch to a Creator or Business account first and select it during sign-in.");
   }
-  if (!name) return t("这次授权没有完成，请再连接一次。");
-  if (reason === "denied") return t("你在 {name} 上没有同意授权，账号没有连接。", { name });
-  if (reason === "expired") return t("这次授权等得太久，已经失效，请再连接一次 {name}。", { name });
-  return t("{name} 没有完成这次授权，请再试一次。", { name });
+  if (!name) return t("The sign-in didn’t finish. Connect again.");
+  if (reason === "denied") return t("You didn’t approve on {name}, so no account was connected.", { name });
+  if (reason === "expired") return t("This sign-in waited too long and expired. Connect {name} again.", { name });
+  return t("{name} didn’t finish signing you in. Try again.", { name });
 }
 
 function serviceOffLine(t: PostTranslate, name: string, standing: { readonly resident: boolean; readonly coordinator: boolean }): string {
-  if (!standing.resident) return t("成为本城居民后，才能在这里连接 {name} 账号。", { name });
+  if (!standing.resident) return t("Only residents of this city can connect a {name} account here.", { name });
   if (standing.coordinator) {
-    return t("本城还没有打开「社交发布」。在大使馆「服务与密钥」的「主机服务」里打开后，就能在这里连接 {name} 账号。", {
-      name,
-    });
+    return t(
+      "Social posting is off in this city. Turn it on in Embassy, under Services and Keys → Server Services, then connect your {name} account here.",
+      {
+        name,
+      },
+    );
   }
-  return t("本城还没有打开「社交发布」。请协调者在大使馆打开后，再来这里连接 {name} 账号。", { name });
+  return t("Social Posting is off in this city. Ask a coordinator to turn it on in Embassy, then connect your {name} account here.", {
+    name,
+  });
 }
 
 function ConnectPlatformSheet({
@@ -3445,28 +3470,36 @@ function ConnectPlatformSheet({
   const cityAppOff = viaCityApp && current.known && current.authKind !== "oauth";
   const guide =
     target === "x"
-      ? { summary: t("连接 X 账号后，点击右上角「发布」或「排期」即可直接同步图文连帖与管理回复。") }
+      ? { summary: t("Once your X account is connected, choose Publish or Schedule to post threads with images, and manage replies here.") }
       : target === "ins"
-        ? { summary: t("连接 Instagram 创作者或专业号后，点击「发布」或「排期」即可直接同步 4:5 轮播图与正文。") }
+        ? {
+            summary: t(
+              "Once an Instagram Creator or Business account is connected, choose Publish or Schedule to post 4:5 carousels with their captions.",
+            ),
+          }
         : target === "fb"
-          ? { summary: t("连接你管理的 Facebook 公共主页后，点击「发布」或「排期」即可直接同步图文帖子与管理评论。") }
+          ? {
+              summary: t(
+                "Once a Facebook Page you manage is connected, choose Publish or Schedule to post updates with images, and manage comments here.",
+              ),
+            }
           : target === "bsky"
             ? {
-                summary: t("无需开发者权限：用 Bluesky「应用专用密码」即可连接发帖、排期与回复。"),
-                linkLabel: t("① 打开 Bluesky 设置生成应用专用密码 ↗"),
+                summary: t("No developer access needed. Connect with a Bluesky App Password to post, schedule and reply."),
+                linkLabel: t("1. Open Bluesky Settings to create an App Password ↗"),
                 linkUrl: "https://bsky.app/settings/app-passwords",
-                handleLabel: t("Bluesky 用户名"),
+                handleLabel: t("Bluesky handle"),
                 handlePlaceholder: "alice.bsky.social",
-                secretLabel: tSocial("应用专用密码"),
+                secretLabel: tSocial("App Password"),
                 secretPlaceholder: "xxxx-xxxx-xxxx-xxxx",
               }
             : {
-                summary: t("填入 Farcaster 用户名与已授权的 Signer UUID（非助记词）。"),
-                linkLabel: t("打开 Neynar 控制台获取 Signer ↗"),
+                summary: t("Enter your Farcaster username and an approved Signer UUID, not your recovery phrase."),
+                linkLabel: t("Open the Neynar dashboard to get a Signer ↗"),
                 linkUrl: "https://dev.neynar.com/",
-                handleLabel: t("Farcaster 用户名"),
+                handleLabel: t("Farcaster username"),
                 handlePlaceholder: "alice",
-                secretLabel: tSocial("Signer 密钥或 UUID"),
+                secretLabel: tSocial("Signer key or UUID"),
                 secretPlaceholder: "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
               };
 
@@ -3480,7 +3513,11 @@ function ConnectPlatformSheet({
         openExternal(res.url);
         return;
       }
-      setErr(t("本城还没有开通 {name}：需要协调者先在大使馆配好这个平台的应用密钥。", { name: title }));
+      setErr(
+        t("{name} isn’t available in this city yet. A coordinator needs to set up this platform’s app keys in Embassy first.", {
+          name: title,
+        }),
+      );
     } catch (ex) {
       setErr(ex instanceof Error ? ex.message : String(ex));
     } finally {
@@ -3503,7 +3540,7 @@ function ConnectPlatformSheet({
         ...(target === "farcaster" && relayKey.trim() ? { apiKey: relayKey.trim() } : {}),
       });
       onClose();
-      toast(tSocial("已连接 {name}", { name: title }));
+      toast(tSocial("Connected to {name}", { name: title }));
     } catch (ex) {
       setErr(ex instanceof Error ? ex.message : String(ex));
     } finally {
@@ -3533,7 +3570,7 @@ function ConnectPlatformSheet({
       });
       setConfirmOut("");
       if (shareKey === key) setShareKey("");
-      toast(tSocial("已断开 {name}", { name: `${title} @${account.handle || account.name}` }));
+      toast(tSocial("Disconnected from {name}", { name: `${title} @${account.handle || account.name}` }));
     } catch (ex) {
       setErr(ex instanceof Error ? ex.message : String(ex));
     } finally {
@@ -3580,7 +3617,7 @@ function ConnectPlatformSheet({
     const raw = didInput.trim();
     if (!raw) return;
     if (!/^did:[a-z]+:[a-zA-Z0-9._:%-]*[a-zA-Z0-9._-]$/.test(raw) || raw.length > 256) {
-      setErr(t("请输入有效的 DID，例如 did:zu:..."));
+      setErr(t("Enter a valid DID, such as did:zu:..."));
       return;
     }
     if (!shareMembers.includes(raw)) setShareMembers((prev) => [...prev, raw]);
@@ -3604,7 +3641,7 @@ function ConnectPlatformSheet({
         roles: shareRoles,
       });
       setShareKey("");
-      toast(shareEnabled ? t("已更新团队代发授权") : t("已停用团队代发授权"));
+      toast(shareEnabled ? t("Team sharing updated.") : t("Team sharing disabled."));
     } catch (ex) {
       setErr(ex instanceof Error ? ex.message : String(ex));
     } finally {
@@ -3626,7 +3663,7 @@ function ConnectPlatformSheet({
         ...(account.name ? { name: account.name } : {}),
       });
       setShareKey("");
-      toast(t("已撤销全部代发授权"));
+      toast(t("All delegated access revoked."));
     } catch (ex) {
       setErr(ex instanceof Error ? ex.message : String(ex));
     } finally {
@@ -3656,13 +3693,13 @@ function ConnectPlatformSheet({
         <div className="ps-conn-row">
           <span className="ps-conn-who">
             <b>@{a.handle || a.name}</b>
-            {a.owner === "city" ? <small className="ps-city-mark">{t("城")}</small> : null}
-            {a.owner === "delegated" ? <small className="ps-delegated-mark">{t("代管")}</small> : null}
+            {a.owner === "city" ? <small className="ps-city-mark">{t("City")}</small> : null}
+            {a.owner === "delegated" ? <small className="ps-delegated-mark">{t("Delegated")}</small> : null}
             {a.owner === "delegated" && a.holder ? (
-              <small className="ps-conn-holder">{t("持有人：{name}", { name: names.of(a.holder) })}</small>
+              <small className="ps-conn-holder">{t("Holder: {name}", { name: names.of(a.holder) })}</small>
             ) : null}
-            {a.shared ? <small className="ps-shared-mark">{t("已共享")}</small> : null}
-            {a.broken ? <small className="ps-conn-broken">{tSocial("需重连")}</small> : null}
+            {a.shared ? <small className="ps-shared-mark">{t("Shared")}</small> : null}
+            {a.broken ? <small className="ps-conn-broken">{tSocial("Reconnect needed")}</small> : null}
           </span>
           {mayManage ? (
             <span className="ps-conn-actions">
@@ -3674,11 +3711,11 @@ function ConnectPlatformSheet({
                   disabled={busy}
                   onClick={() => openShare(a)}
                 >
-                  {t("共享授权")}
+                  {t("Sharing")}
                 </button>
               ) : null}
               <button type="button" className="ps-conn-out" disabled={busy} onClick={() => void disconnect(a)}>
-                {confirmOut === key ? tSocial("再点一次确认断开") : tSocial("断开连接")}
+                {confirmOut === key ? tSocial("Select again to disconnect") : tSocial("Disconnect")}
               </button>
             </span>
           ) : a.owner === "city" && coordinator ? (
@@ -3690,10 +3727,10 @@ function ConnectPlatformSheet({
                 go("/embassy/foundations");
               }}
             >
-              {t("去大使馆管理")}
+              {t("Manage in Embassy")}
             </button>
           ) : (
-            <small className="ps-conn-readonly">{t("代管只读")}</small>
+            <small className="ps-conn-readonly">{t("Delegated (read-only)")}</small>
           )}
         </div>
 
@@ -3701,33 +3738,33 @@ function ConnectPlatformSheet({
           <div className="ps-share-panel">
             <label className="ps-share-toggle">
               <input type="checkbox" checked={shareEnabled} onChange={(e) => setShareEnabled(e.target.checked)} />
-              <span>{t("标记为城邦 / 团队共享账号")}</span>
+              <span>{t("Share with city team")}</span>
             </label>
 
             {shareEnabled ? (
               <>
-                <div className="ps-share-label">{t("按角色授权")}</div>
+                <div className="ps-share-label">{t("Share by role")}</div>
                 <div className="ps-share-roles">
                   <label className="ps-share-member">
                     <input type="checkbox" checked={shareRoles.includes("coordinator")} onChange={() => toggleRole("coordinator")} />
-                    <span>{t("协调者")}</span>
+                    <span>{t("Coordinator")}</span>
                   </label>
                   <label className="ps-share-member">
                     <input type="checkbox" checked={shareRoles.includes("curator")} onChange={() => toggleRole("curator")} />
-                    <span>{t("策展人")}</span>
+                    <span>{t("Curator")}</span>
                   </label>
                 </div>
 
                 {memberCandidates.length > 0 || extraMembers.length > 0 ? (
                   <>
-                    <div className="ps-share-label">{t("指定成员代发")}</div>
+                    <div className="ps-share-label">{t("Specific members")}</div>
                     <div className="ps-share-members">
                       {memberCandidates.map((did) => (
                         <label key={did} className="ps-share-member">
                           <input type="checkbox" checked={shareMembers.includes(did)} onChange={() => toggleMember(did)} />
                           <span className="ps-share-member-name">{names.of(did)}</span>
-                          {coordinatorSet.has(did) ? <small className="ps-city-mark">{t("协调者")}</small> : null}
-                          {curatorSet.has(did) ? <small className="ps-delegated-mark">{t("策展人")}</small> : null}
+                          {coordinatorSet.has(did) ? <small className="ps-city-mark">{t("Coordinator")}</small> : null}
+                          {curatorSet.has(did) ? <small className="ps-delegated-mark">{t("Curator")}</small> : null}
                           <small className="ps-share-member-did">{shortName(did)}</small>
                         </label>
                       ))}
@@ -3744,14 +3781,14 @@ function ConnectPlatformSheet({
 
                 <div className="ps-share-did-row">
                   <Input
-                    label={t("手动输入成员 DID")}
+                    label={t("Add member by DID")}
                     placeholder="did:zu:..."
                     autoComplete="off"
                     value={didInput}
                     onChange={(e) => setDidInput(e.target.value)}
                   />
                   <button type="button" className="ps-share-did-add" disabled={busy || !didInput.trim()} onClick={addManualDid}>
-                    {t("添加")}
+                    {t("Add")}
                   </button>
                 </div>
               </>
@@ -3760,14 +3797,14 @@ function ConnectPlatformSheet({
             <div className="ps-share-actions">
               {existingGrant ? (
                 <button type="button" className="ps-conn-out" disabled={busy} onClick={() => void revokeShare(a)}>
-                  {t("撤销全部授权")}
+                  {t("Revoke All")}
                 </button>
               ) : null}
               <button type="button" className="ps-conn-share-cancel" disabled={busy} onClick={() => setShareKey("")}>
-                {t("取消")}
+                {t("Cancel")}
               </button>
               <button type="button" className="ps-conn-share-save" disabled={busy} onClick={() => void saveShare(a)}>
-                {t("保存授权")}
+                {t("Save Sharing")}
               </button>
             </div>
           </div>
@@ -3783,26 +3820,28 @@ function ConnectPlatformSheet({
       onOpenChange={(next) => {
         if (!next) onClose();
       }}
-      title={t("绑定社交平台账号")}
-      description={t("凭据保存在城邦主机，不写入公开记录；关掉网页后，排期的帖子照常发出。")}
-      closeLabel={t("关闭")}
+      title={t("Connect Social Accounts")}
+      description={t(
+        "Credentials are kept on the city’s server and never written to public records. Scheduled posts go out even when this page is closed.",
+      )}
+      closeLabel={t("Close")}
       {...(err ? { error: err } : {})}
       actions={
         <div className="ps-conn-foot">
           <div className="ps-pub-actions">
             <Button variant="ghost" disabled={busy} onClick={onClose}>
-              {current.available && !viaCityApp ? t("取消") : t("关闭")}
+              {current.available && !viaCityApp ? t("Cancel") : t("Close")}
             </Button>
             {current.available && !viaCityApp ? (
               <Button variant="primary" type="submit" form={formId} disabled={busy || !secret.trim()}>
-                {tSocial("保存连接")}
+                {tSocial("Save Connection")}
               </Button>
             ) : null}
           </div>
         </div>
       }
     >
-      <div className="ps-conn-tabs" role="tablist" aria-label={tSocial("社交平台账号")}>
+      <div className="ps-conn-tabs" role="tablist" aria-label={tSocial("Social accounts")}>
         {ALL_PLATFORMS.map((pl) => {
           const st = platforms.find((x) => x.platform === pl);
           return (
@@ -3826,28 +3865,32 @@ function ConnectPlatformSheet({
       ) : (
         <>
           {accounts.length > 0 ? (
-            <section className="ps-conn-accounts" aria-label={t("已连接的账号")}>
-              <h3 className="ps-conn-head">{t("已连接的账号")}</h3>
+            <section className="ps-conn-accounts" aria-label={t("Connected Accounts")}>
+              <h3 className="ps-conn-head">{t("Connected Accounts")}</h3>
               {ownAccounts.length > 0 ? (
                 <>
-                  <h4 className="ps-conn-subhead">{t("我的账号")}</h4>
+                  <h4 className="ps-conn-subhead">{t("Personal Account")}</h4>
                   <ul className="ps-conn-list">{ownAccounts.map(renderAccountItem)}</ul>
                 </>
               ) : null}
               {delegatedAccounts.length > 0 ? (
                 <>
-                  <h4 className="ps-conn-subhead">{t("授权代管账号")}</h4>
+                  <h4 className="ps-conn-subhead">{t("Delegated Accounts")}</h4>
                   <ul className="ps-conn-list">{delegatedAccounts.map(renderAccountItem)}</ul>
                 </>
               ) : null}
             </section>
           ) : null}
 
-          {!cityAppOff ? <h3 className="ps-conn-head">{accounts.length > 0 ? t("再连接一个账号") : t("连接账号")}</h3> : null}
+          {!cityAppOff ? (
+            <h3 className="ps-conn-head">
+              {accounts.length > 0 ? t("Connect Another Account") : t("Connect Account", { $ctx: "connect section heading" })}
+            </h3>
+          ) : null}
 
           {coordinator && !cityAppOff ? (
             <p className="ps-conn-tip">
-              {t("城邦组织账号统一在大使馆绑定与分配权限：")}
+              {t("City organization accounts are connected and managed in Embassy: ")}
               <button
                 type="button"
                 className="ps-ext-link"
@@ -3856,7 +3899,7 @@ function ConnectPlatformSheet({
                   go("/embassy/foundations");
                 }}
               >
-                {t("去大使馆管理 ↗")}
+                {t("Manage in Embassy ↗")}
               </button>
             </p>
           ) : null}
@@ -3865,12 +3908,16 @@ function ConnectPlatformSheet({
 
           {viaCityApp ? (
             cityAppOff ? (
-              <p className="ps-conn-off">{t("本城还没有开通 {name}：需要协调者先在大使馆配好这个平台的应用密钥。", { name: title })}</p>
+              <p className="ps-conn-off">
+                {t("{name} isn’t available in this city yet. A coordinator needs to set up this platform’s app keys in Embassy first.", {
+                  name: title,
+                })}
+              </p>
             ) : (
               <div className="ps-conn-guide">
                 <p>{guide.summary}</p>
                 <Button variant="secondary" disabled={busy} onClick={() => void startOAuth()}>
-                  {t("前往 {name} 官方页面授权 ↗", { name: title })}
+                  {t("Authorize on {name} ↗", { name: title })}
                 </Button>
               </div>
             )
@@ -3906,7 +3953,7 @@ function ConnectPlatformSheet({
                 />
                 {target === "bsky" ? (
                   <Input
-                    label={tSocial("PDS 地址（可选）")}
+                    label={tSocial("PDS URL (optional)")}
                     placeholder="https://bsky.social"
                     autoComplete="off"
                     value={extra}
@@ -3915,14 +3962,14 @@ function ConnectPlatformSheet({
                 ) : (
                   <>
                     <Input
-                      label={tSocial("FID（可选）")}
+                      label={tSocial("FID (optional)")}
                       placeholder="12345"
                       autoComplete="off"
                       value={extra}
                       onChange={(e) => setExtra(e.target.value)}
                     />
                     <Input
-                      label={t("Neynar API 密钥（可选）")}
+                      label={t("Neynar API key (optional)")}
                       type="password"
                       placeholder="NEYNAR_..."
                       autoComplete="off"

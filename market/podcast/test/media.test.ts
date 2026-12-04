@@ -137,7 +137,7 @@ test("importSoundFile streams video via BlobSource without calling arrayBuffer, 
 test("importSoundFile rejects a video file without an audio track with a clear message", async () => {
   const bytes = await makeSyntheticVideo(false);
   const file = streamingVideoFile(bytes, "silent.mp4", "video/mp4");
-  await expect(importSoundFile(file)).rejects.toThrow("这个视频里没有音轨");
+  await expect(importSoundFile(file)).rejects.toThrow("This video has no audio track.");
 });
 
 test("compressForStt splits audio into lightweight 16 kHz mono MP3 chunks safely under 8 MiB", async () => {

@@ -79,7 +79,7 @@ function files(dir: string, out: string[] = []): string[] {
     if (SKIP.has(name)) continue;
     const path = join(dir, name);
     if (statSync(path).isDirectory()) files(path, out);
-    else if (/\.(ts|tsx)$/.test(name) && !/\.(test|d)\.tsx?$/.test(name)) out.push(path);
+    else if (/\.(ts|tsx|html)$/.test(name) && !/\.(test|d)\.tsx?$/.test(name)) out.push(path);
     else if (name.endsWith(".json") && name !== "package-lock.json") out.push(path);
   }
   return out;
@@ -144,7 +144,11 @@ export function liveOf(root: string): Live {
   const pairs = new Set<string>();
   for (const path of CODE.flatMap((d) => files(join(root, d)))) {
     const text = readFileSync(path, "utf8");
-    if (!path.endsWith(".json")) saidIn(parseModule(text, path), said, pairs);
+    if (path.endsWith(".html")) {
+      for (const m of text.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)) {
+        if (m[1]?.trim()) saidIn(parseModule(m[1], `${path}.js`), said, pairs);
+      }
+    } else if (!path.endsWith(".json")) saidIn(parseModule(text, path), said, pairs);
     else {
       try {
         jsonStrings(JSON.parse(text), said);

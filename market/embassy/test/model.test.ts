@@ -101,7 +101,7 @@ test("someone who holds no office is refused in the operation itself, and signs 
   expect(api.mine()).toEqual([]);
   const [join] = city(api).pending;
 
-  await expect(api.invite()).rejects.toThrow("仅协调者和邀请人可邀请");
+  await expect(api.invite()).rejects.toThrow("Only coordinators and inviters can invite.");
   await expect(api.admit(join as never)).rejects.toThrow();
   await expect(api.appoint(CY, "curator", true)).rejects.toThrow();
   await expect(api.vote(ADA, false)).rejects.toThrow();
@@ -150,7 +150,7 @@ test("an invitation is withdrawn by the one who opened it, not by another", asyn
   device.as(ADA, ["coordinator"]);
   const other = await apiOf(device);
   const open = city(other).invites.find((i) => !i.revoked);
-  await expect(other.revoke(open as never)).rejects.toThrow("仅开设此邀请的人可撤回");
+  await expect(other.revoke(open as never)).rejects.toThrow("Only the person who created this invitation can revoke it.");
   expect(device.records(INVITE_TYPE)).toHaveLength(1);
 });
 
@@ -164,7 +164,7 @@ test("what pol lacks throws an error that names it", async () => {
   const before = device.records(ROLE_TYPE).length;
   await expect(api.decline(join as never, "")).rejects.toThrow(/^pol has no record for declining a join/);
   await expect(api.seat("a guest", 0)).rejects.toThrow(/^pol has no named visa/);
-  await expect(api.setKey("deepseek", "x")).rejects.toThrow("此主机未提供该服务");
+  await expect(api.setKey("deepseek", "x")).rejects.toThrow("This server doesn’t offer this service.");
   expect(device.records(ROLE_TYPE)).toHaveLength(before);
 });
 
@@ -311,7 +311,7 @@ test("a coordinator changes the city's card: it shows at once, the log says who,
   expect(city(api).name).toBe("清迈");
   device.as(BOB, []);
   const other = await apiOf(device);
-  await expect(other.edit("name", "Bob's")).rejects.toThrow("仅协调者可修改城的资料");
+  await expect(other.edit("name", "Bob's")).rejects.toThrow("Only coordinators can change the city profile.");
   await expect(api.edit("name", "x".repeat(41))).rejects.toThrow();
 });
 
@@ -394,7 +394,7 @@ test("a coordinator reads the state of the city's keyed services, sets a key the
   const other = await apiOf(device);
   await settle();
   expect(other.keys()).toEqual({});
-  await expect(other.setKey("deepseek", "sk-bob")).rejects.toThrow("仅协调者可配置密钥");
+  await expect(other.setKey("deepseek", "sk-bob")).rejects.toThrow("Only coordinators can set up keys.");
 });
 
 test("a coordinator reads which of the social platforms' application credentials are set, sets and clears them; never a value", async () => {
@@ -461,13 +461,13 @@ test("a coordinator reads which of the social platforms' application credentials
 
   await api.setAppKeys("x", { clientId: "", clientSecret: "" });
   expect(api.now().apps?.x?.every((k) => !k.set)).toBe(true);
-  await expect(api.setAppKeys("farcaster", { apiKey: "k" })).rejects.toThrow("此主机未提供该服务");
+  await expect(api.setAppKeys("farcaster", { apiKey: "k" })).rejects.toThrow("This server doesn’t offer this service.");
 
   device.as(BOB, []);
   const other = await apiOf(device);
   await settle();
   expect(other.now().apps).toEqual({});
-  await expect(other.setAppKeys("x", { clientId: "b" })).rejects.toThrow("仅协调者可配置密钥");
+  await expect(other.setAppKeys("x", { clientId: "b" })).rejects.toThrow("Only coordinators can set up keys.");
 });
 
 test("a coordinator says how joins are admitted, on the city's card; the log says who changed it", async () => {
@@ -513,7 +513,7 @@ test("a coordinator takes the city off the public list and puts it back, on the 
 
   device.as(BOB, []);
   const other = await apiOf(device);
-  await expect(other.setOpen(false)).rejects.toThrow("仅协调者可修改城的资料");
+  await expect(other.setOpen(false)).rejects.toThrow("Only coordinators can change the city profile.");
   expect(signedBy(device, "pol/card", BOB)).toEqual([]);
 });
 
@@ -715,7 +715,7 @@ test("a coordinator switches the services the operator offers; the city's record
   const other = await apiOf(device);
   await settle();
   expect(other.now().switches).toEqual([]);
-  await expect(other.setService("social", true)).rejects.toThrow("仅协调者可开关本城的服务");
+  await expect(other.setService("social", true)).rejects.toThrow("Only coordinators can turn this city’s services on or off.");
 });
 
 test("a host without the switch service: no switches, and setting one says the host offers none", async () => {
@@ -725,7 +725,7 @@ test("a host without the switch service: no switches, and setting one says the h
   const api = await apiOf(device);
   await settle();
   expect(api.now().switches).toEqual([]);
-  await expect(api.setService("social", true)).rejects.toThrow("此主机未提供该服务");
+  await expect(api.setService("social", true)).rejects.toThrow("This server doesn’t offer this service.");
 });
 
 test("a row the host's machine cannot start: 网页截图 says the server has no browser, another row says it did not start, and both stay off", async () => {
@@ -748,11 +748,11 @@ test("a row the host's machine cannot start: 网页截图 says the server has no
   const api = await apiOf(device);
   await settle();
   await expect(api.setService("shot", true)).rejects.toMatchObject({
-    message: "这台服务器上没有可用于网页截图的浏览器，需由服务器运营者安装后才能开启",
+    message: "This server has no browser for web screenshots. The server’s operator needs to install one before this can be turned on.",
     word: "unready",
   });
   await expect(api.setService("geo", true)).rejects.toMatchObject({
-    message: "这项服务在这台服务器上没能启动，需由服务器运营者处理后才能开启",
+    message: "This service couldn’t start on this server. The server’s operator needs to fix this before it can be turned on.",
     word: "unready",
   });
   expect(asked).toEqual(["shot true", "geo true"]);
@@ -895,7 +895,9 @@ test("a coordinator manages city social accounts in Embassy: one-time Connect Li
   await settle();
   expect(other.now().socialAccounts).toEqual([]);
   expect(other.now().socialGrants).toEqual([]);
-  await expect(other.createSocialConnectLink("x", "https://zuchiangmai.com")).rejects.toThrow("仅协调者可管理城邦社交账号");
+  await expect(other.createSocialConnectLink("x", "https://zuchiangmai.com")).rejects.toThrow(
+    "Only coordinators can manage city social accounts.",
+  );
 });
 
 test("a coordinator groups the city's accounts into peer entities, and who may post is set account by account, offline too", async () => {
@@ -929,7 +931,7 @@ test("a coordinator groups the city's accounts into peer entities, and who may p
     [long, "Longevity", 1],
   ]);
   await expect(api.saveSocialEntity({ name: "Dup", accounts: [{ platform: "x", account: "x-4seas" }] })).rejects.toThrow(
-    "这个账号已属于另一个主体",
+    "This account already belongs to another entity",
   );
   await expect(
     api.saveSocialEntity({
@@ -939,7 +941,7 @@ test("a coordinator groups the city's accounts into peer entities, and who may p
         { platform: "x", account: "x-b" },
       ],
     }),
-  ).rejects.toThrow("一个主体在每个平台只绑一个账号");
+  ).rejects.toThrow("An entity binds one account per platform");
 
   device.online(false);
   await api.setSocialGrant({ platform: "x", account: "x-4seas", handle: "4seas", members: [BOB], roles: [] });
@@ -975,8 +977,10 @@ test("a coordinator groups the city's accounts into peer entities, and who may p
   const other = await apiOf(device);
   await settle();
   expect(other.now().socialEntities).toEqual([]);
-  await expect(other.saveSocialEntity({ name: "Mine", accounts: [] })).rejects.toThrow("仅协调者可管理城邦社交账号");
+  await expect(other.saveSocialEntity({ name: "Mine", accounts: [] })).rejects.toThrow(
+    "Only coordinators can manage city social accounts.",
+  );
   await expect(other.setSocialGrant({ platform: "x", account: "x-4seas", members: [BOB], roles: [] })).rejects.toThrow(
-    "仅协调者可管理城邦社交账号",
+    "Only coordinators can manage city social accounts.",
   );
 });

@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { cell } from "@pol/app-kit";
-import { domain } from "@pol/locale/words";
+import { appWords } from "@pol/locale/words";
 import type { CityNow } from "@pol/ui";
 import { hookOf } from "@pol/ui/testing";
 import { act, createElement, type ReactNode } from "react";
@@ -142,7 +142,7 @@ async function draw(sub: string, echoState: Echo = makeCoordinatorEcho(), overri
     toast: (msg: string, bad?: boolean) => void said.push([msg, bad]),
     go: (to: string) => void went.push(to),
     sub,
-    t: domain("echo"),
+    t: appWords("echo"),
     ...overrides,
   } as unknown as EchoProps;
 

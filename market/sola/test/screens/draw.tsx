@@ -1,5 +1,5 @@
 import { cell } from "@pol/app-kit";
-import { domain } from "@pol/locale/words";
+import { appWords } from "@pol/locale/words";
 import { hookOf, standardKit } from "@pol/ui/testing";
 import { act, createElement, type FunctionComponent } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -144,7 +144,7 @@ export async function draw(
     useStore: hookOf(store),
     actions: store.actions,
     sub: "",
-    t: domain("sola"),
+    t: appWords("sola"),
     ...props,
   };
   await act(async () => root.render(createElement(C as FunctionComponent<Record<string, unknown>>, given)));

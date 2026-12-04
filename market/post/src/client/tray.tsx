@@ -71,10 +71,10 @@ export function MaterialTray(props: MaterialTrayProps): ReactNode {
   const targetBar = (
     <div className="ps-tray-top">
       <span className="ps-tray-target">
-        <span>{t("调入目标：第 #{n} 段", { n: segNum })}</span>
+        <span>{t("Add to: Post #{n}", { n: segNum })}</span>
       </span>
       {segmentIds.length > 1 ? (
-        <nav className="ps-tray-seg-pills" aria-label={t("目标段落")}>
+        <nav className="ps-tray-seg-pills" aria-label={t("Target post")}>
           {segmentIds.map((segId, idx) => (
             <button
               key={segId}
@@ -93,14 +93,16 @@ export function MaterialTray(props: MaterialTrayProps): ReactNode {
   const localUploadPane = (
     <>
       <button type="button" className="ps-local-drop" onClick={onPickLocalFile}>
-        <b>▣ {t("从本机选择照片或短视频配入第 #{n} 段", { n: segNum })}</b>
-        <span>{t("支持 PNG / JPEG / WebP 图片，或 ≤ 50 MB 的 MP4 / MOV 短视频，也可直接拖拽到左侧段落框")}</span>
+        <b>▣ {t("Choose a photo or short video from your device for segment #{n}", { n: segNum })}</b>
+        <span>
+          {t("Supports PNG / JPEG / WebP images or MP4 / MOV short videos up to 50 MB, or drag and drop onto the segment on the left")}
+        </span>
       </button>
 
       <div className="ps-pref-list">
         <label className="ps-pref-row">
           <input type="checkbox" checked={prefs.autoCredit} onChange={(e) => void onUpdatePrefs({ autoCredit: e.target.checked })} />
-          <span>{t("引用档案馆他人素材时自动附作者署名")}</span>
+          <span>{t("Credit the author when quoting someone else’s Archive item")}</span>
         </label>
       </div>
     </>
@@ -117,13 +119,13 @@ export function MaterialTray(props: MaterialTrayProps): ReactNode {
         localSlot={localUploadPane}
         emptyAction={
           <button type="button" className="ps-mat-btn primary" onClick={() => go("/archive")}>
-            {t("打开档案馆 ↗")}
+            {t("Open Archive ↗")}
           </button>
         }
         selectable
         renderBatchBar={(selected, clear) => (
           <div className="ps-tray-batch">
-            <b>{t("已选 {n} 件素材", { n: selected.length })}</b>
+            <b>{t("{n} items selected", { n: selected.length })}</b>
             <div className="ps-tray-batch-btns">
               <button
                 type="button"
@@ -133,7 +135,7 @@ export function MaterialTray(props: MaterialTrayProps): ReactNode {
                   clear();
                 }}
               >
-                ＋ {t("并入第 #{n} 段", { n: segNum })}
+                ＋ {t("Merge into Post #{n}", { n: segNum })}
               </button>
               <button
                 type="button"
@@ -143,10 +145,10 @@ export function MaterialTray(props: MaterialTrayProps): ReactNode {
                   clear();
                 }}
               >
-                ✦ {t("按件拆成连帖")}
+                ✦ {t("Split by Item")}
               </button>
               <button type="button" className="ps-mat-btn" onClick={clear}>
-                {t("清空")}
+                {t("Clear")}
               </button>
             </div>
           </div>
@@ -159,7 +161,7 @@ export function MaterialTray(props: MaterialTrayProps): ReactNode {
         renderQuoteActions={(item, q) => (
           <>
             <button type="button" className="ps-mat-btn primary" onClick={() => onInsertQuote(item, q)}>
-              ❝ {t("插入金句")}
+              ❝ {t("Insert Quote")}
             </button>
             <button
               type="button"
@@ -171,7 +173,7 @@ export function MaterialTray(props: MaterialTrayProps): ReactNode {
                 void onMakeWaveCard(item, q).finally(() => setBusyId(""));
               }}
             >
-              ▣ {t("生成声波卡")}
+              ▣ {t("Make Waveform Card")}
             </button>
           </>
         )}
@@ -180,38 +182,38 @@ export function MaterialTray(props: MaterialTrayProps): ReactNode {
             {item.kind === "audio" ? (
               <>
                 <button type="button" className="ps-mat-btn primary" onClick={toggleAudio}>
-                  {expanded ? t("收起金句") : t("展开金句与时间轴")}
+                  {expanded ? t("Hide Quotes") : t("Show Quotes and Timeline")}
                 </button>
                 <button type="button" className="ps-mat-btn" onClick={() => onInsertItem(item, "attach")}>
-                  ＋ {t("插入摘要")}
+                  ＋ {t("Insert Summary")}
                 </button>
               </>
             ) : item.kind === "image" ? (
               <>
                 <button type="button" className="ps-mat-btn primary" onClick={() => onInsertItem(item, "attach")}>
-                  ＋ {t("配入第 #{n} 段", { n: segNum })}
+                  ＋ {t("Add to Post #{n}", { n: segNum })}
                 </button>
                 <button type="button" className="ps-mat-btn" onClick={() => onInsertItem(item, "append")}>
-                  ＋ {t("新段配图")}
+                  ＋ {t("New Post with Image")}
                 </button>
                 {onCropItem && item.cid ? (
                   <button type="button" className="ps-mat-btn" onClick={() => onCropItem(item)}>
-                    {t("裁切")}
+                    {t("Crop")}
                   </button>
                 ) : null}
               </>
             ) : item.kind === "video" ? (
               <>
                 <button type="button" className="ps-mat-btn primary" onClick={() => onInsertItem(item, "attach")}>
-                  ＋ {t("配入第 #{n} 段", { n: segNum })}
+                  ＋ {t("Add to Post #{n}", { n: segNum })}
                 </button>
                 <button type="button" className="ps-mat-btn" onClick={() => onInsertItem(item, "append")}>
-                  ＋ {t("新段配视频")}
+                  ＋ {t("New segment with video")}
                 </button>
               </>
             ) : (
               <button type="button" className="ps-mat-btn primary" onClick={() => onInsertItem(item, "attach")}>
-                ＋ {t("插入第 #{n} 段", { n: segNum })}
+                ＋ {t("Insert into Post #{n}", { n: segNum })}
               </button>
             )}
             {item.kind !== "image" && item.kind !== "video" ? (
@@ -224,40 +226,40 @@ export function MaterialTray(props: MaterialTrayProps): ReactNode {
                   void onSplitItem(item).finally(() => setBusyId(""));
                 }}
               >
-                ✦ {t("拆成连帖")}
+                ✦ {t("Split into Thread")}
               </button>
             ) : null}
           </>
         )}
         labels={{
-          sourcesAria: t("素材来源"),
-          archiveTab: t("档案馆"),
-          privateTab: t("不公开素材"),
-          localTab: t("本机"),
-          privateHint: t("仅显示你在档案馆设为「仅自己可见」的私人素材；点击发布前不会对外公开。"),
-          channelFilterAria: t("筛选活动或议题"),
-          allChannels: t("全部活动与议题"),
-          dateButton: t("按活动日期"),
-          clearDate: t("清除日期筛选"),
-          dateHint: t("圆点代表当天有活动素材"),
-          searchAria: t("搜索素材"),
-          searchPlaceholder: t("搜索标题、引文或作者…"),
-          allTags: t("全部标签"),
-          allKinds: t("全部"),
-          kindAudio: t("录音转写"),
-          kindImage: t("图片"),
-          kindVideo: t("视频"),
-          kindFile: t("文件"),
-          kindText: t("手记"),
-          kindLink: t("链接"),
-          privateBadge: t("不公开"),
-          loadingQuotes: t("正在读取转写时间轴…"),
-          emptyArchive: t("当前筛选下暂无城内档案素材"),
-          emptyPrivate: t("暂无你在档案馆设为「仅自己可见」的私人素材"),
-          audioFallbackTitle: t("现场录音"),
-          audioDurationSubtitle: (duration) => t("时长 {duration} · 可展开读取逐句转写", { duration }),
-          audioExpandSubtitle: t("可展开读取逐句转写与重点标记"),
-          selectItemAria: (title) => t("选择素材 {title}", { title }),
+          sourcesAria: t("Item sources"),
+          archiveTab: t("Archive"),
+          privateTab: t("Private Items"),
+          localTab: t("This Device"),
+          privateHint: t("Shows only items you marked Private in Archive. They stay private until you choose Publish."),
+          channelFilterAria: t("Filter by event or subject"),
+          allChannels: t("All Events and Subjects"),
+          dateButton: t("By event date"),
+          clearDate: t("Clear date filter"),
+          dateHint: t("Dots mark days with event items"),
+          searchAria: t("Search items"),
+          searchPlaceholder: t("Search titles, quotes or authors…"),
+          allTags: t("All tags"),
+          allKinds: t("All"),
+          kindAudio: t("Recordings and Transcripts"),
+          kindImage: t("Images"),
+          kindVideo: t("Video"),
+          kindFile: t("Files"),
+          kindText: t("Notes"),
+          kindLink: t("Links"),
+          privateBadge: t("Private"),
+          loadingQuotes: t("Loading transcript timeline…"),
+          emptyArchive: t("No Archive items match this filter"),
+          emptyPrivate: t("No items marked Private in Archive yet"),
+          audioFallbackTitle: t("Live recording"),
+          audioDurationSubtitle: (duration) => t("Duration {duration} · Expand to read transcript", { duration }),
+          audioExpandSubtitle: t("Expand to read transcript & highlights"),
+          selectItemAria: (title) => t("Select {title}", { title }),
         }}
       />
     </div>

@@ -60,15 +60,15 @@ function httpsOnly(url: string | undefined): string {
 
 function blockedBy(e: SolaEvent, t: T): readonly string[] {
   const out: string[] = [];
-  if (e.review === "no") out.push(t("活动审核未通过"));
-  else if (e.review !== "ok") out.push(t("等待活动审核"));
+  if (e.review === "no") out.push(t("The event was not approved."));
+  else if (e.review !== "ok") out.push(t("Waiting for the event’s review."));
   if (e.space && e.space.standing === "no")
     out.push(
       e.space.why
-        ? t("「{space}」的空间审批未通过：{why}", { space: e.space.name, why: e.space.why })
-        : t("「{space}」的空间审批未通过", { space: e.space.name }),
+        ? t("{space} declined the booking: {why}", { space: e.space.name, why: e.space.why })
+        : t("{space} declined the booking.", { space: e.space.name }),
     );
-  else if (e.space && e.space.standing === "wait") out.push(t("等待「{space}」的空间审批", { space: e.space.name }));
+  else if (e.space && e.space.standing === "wait") out.push(t("Waiting for {space} to approve the booking.", { space: e.space.name }));
   return out;
 }
 
@@ -117,16 +117,16 @@ export function standingOf(parts: StandingParts, e: SolaEvent | undefined, t: T)
   const r = parts.rule;
   const p = parts.picks;
   const LABEL: Readonly<Record<string, readonly [string, string]>> = {
-    sent: [t("已发送"), "ok"],
-    queued: [t("排队中"), "soft"],
-    pending: [t("Social Layer 审核中"), "warn"],
-    unlisted: [t("已撤回"), ""],
-    cancelled: [t("Social Layer 上已取消"), ""],
-    failed: [t("发送失败"), "bad"],
+    sent: [t("Sent"), "ok"],
+    queued: [t("Queued"), "soft"],
+    pending: [t("In review on Social Layer"), "warn"],
+    unlisted: [t("Removed"), ""],
+    cancelled: [t("Canceled on Social Layer"), ""],
+    failed: [t("Couldn’t send."), "bad"],
   };
   const shown = x ? LABEL[x.state] : undefined;
   if (x && shown) {
-    const why = x.why === "auth" ? t("连接已断开") : x.why === "later" ? t("稍后将重试") : x.said || t("Social Layer 拒绝接收");
+    const why = x.why === "auth" ? t("Disconnected") : x.why === "later" ? t("Retrying soon") : x.said || t("Not accepted by Social Layer");
     return {
       key: x.state,
       label: shown[0],
@@ -138,13 +138,13 @@ export function standingOf(parts: StandingParts, e: SolaEvent | undefined, t: T)
     };
   }
   if (e.state === "cancelled") return null;
-  if (p.host === false) return { key: "hostoff", label: t("发起人不发送"), cls: "" };
+  if (p.host === false) return { key: "hostoff", label: t("Host opted out"), cls: "" };
   if (r.policy === "off" || !(p.city ?? r.policy === "auto"))
-    return { key: "cityoff", label: t("不发送", { $ctx: "Tag: this event isn't posted to Social Layer" }), cls: "" };
+    return { key: "cityoff", label: t("Not posting", { $ctx: "Tag: this event isn't posted to Social Layer" }), cls: "" };
   const held = blockedBy(e, t);
-  if (e.review !== "ok") return { key: "wait", label: t("待审核通过"), cls: "", why: held.join(" · ") };
-  if (held.length) return { key: "space", label: t("待空间审批通过"), cls: "warn", why: held.join(" · ") };
-  return { key: "queued", label: t("排队中"), cls: "soft" };
+  if (e.review !== "ok") return { key: "wait", label: t("Waiting for approval"), cls: "", why: held.join(" · ") };
+  if (held.length) return { key: "space", label: t("Waiting for space approval"), cls: "warn", why: held.join(" · ") };
+  return { key: "queued", label: t("Queued"), cls: "soft" };
 }
 
 /** A button's work: one at a time; what it throws is said at the foot of the page. */

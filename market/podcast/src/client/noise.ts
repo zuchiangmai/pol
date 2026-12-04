@@ -97,7 +97,7 @@ export function createNoise(read: (cid: string) => Promise<Uint8Array | undefine
           else reject(new Error(m.message));
         }
       });
-      w.addEventListener("error", () => reject(new Error("降噪没能完成")));
+      w.addEventListener("error", () => reject(new Error("Couldn’t finish noise reduction.")));
       const request: NoiseRequest = { wasmUrl, samples, attenuationDb: ATTENUATION[level] };
       w.postMessage(request, [samples.buffer]);
     });
@@ -106,10 +106,10 @@ export function createNoise(read: (cid: string) => Promise<Uint8Array | undefine
     const key = noiseKey(cid, level);
     if (disposed) return;
     try {
-      if (!(await fetchModel())) throw new Error("降噪模型还没下载完");
+      if (!(await fetchModel())) throw new Error("The noise reduction model hasn’t finished downloading.");
       setTrack(key, { state: "working", share: 0 });
       const bytes = await read(cid);
-      if (!bytes) throw new Error("这台设备上找不到这条音轨");
+      if (!bytes) throw new Error("This track isn’t on this device.");
       const sound = await decodeSound(bytes);
       const input = new Float32Array(resampleMono(sound.samples, sound.sampleRate, NOISE_RATE));
       const out = await clean(input, level, (share) => setTrack(key, { state: "working", share }));

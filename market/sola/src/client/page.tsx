@@ -48,7 +48,7 @@ export function SolaPage({
   const closed = useCity((c) => c.closed !== undefined);
   const title = useApps((apps) => apps.find((a) => a.name === "sola")?.title ?? "sola");
   const plain = (
-    <PageBar title={title} picture={<Picture art="layers" title={title} />} back={{ label: t("返回桌面"), go: () => go("/") }} />
+    <PageBar title={title} picture={<Picture art="layers" title={title} />} back={{ label: t("Back to Home"), go: () => go("/") }} />
   );
   const bar = renderFactorySlot("city.bar", { title, picture: { art: "layers" } }, { fallback: plain });
   const line = renderFactorySlot("city.line", {});
@@ -66,7 +66,10 @@ export function SolaPage({
         ) : null}
         <main className="sl-main">
           {!may && ready ? (
-            <EmptyState title={t("仅协调者和策展人可设置发送")} action={<Button onClick={() => go("/")}>{t("返回桌面")}</Button>} />
+            <EmptyState
+              title={t("Only coordinators and curators can choose what’s posted.")}
+              action={<Button onClick={() => go("/")}>{t("Back to Home")}</Button>}
+            />
           ) : may && read ? (
             <>
               {closed ? <Bound read={read} t={t} /> : <Bind read={read} save={save} useStore={useStore} actions={actions} t={t} />}
@@ -85,12 +88,12 @@ function Bound({ read, t }: { readonly read: SolaBoardRead; readonly t: T }): Re
   return (
     <div className="sl-card sl-bind">
       <div className="sl-field">
-        <span>{t("发送至的组")}</span>
+        <span>{t("Group to post to")}</span>
         <b className="sl-group-name" dir="auto">
           {read.group}
         </b>
       </div>
-      <p className="sl-quiet sl-closed">{t("这座城已关闭，不能再更改发送设置。")}</p>
+      <p className="sl-quiet sl-closed">{t("This city has closed. You can no longer change what it posts.")}</p>
     </div>
   );
 }
@@ -133,7 +136,7 @@ function Bind({
   return (
     <form className="sl-card sl-bind" onSubmit={go}>
       <label className="sl-field">
-        <span>{t("发送至的组")}</span>
+        <span>{t("Group to post to")}</span>
         <input
           className="field"
           value={group}
@@ -145,7 +148,7 @@ function Bind({
         />
       </label>
       <div className="sl-line">
-        <label htmlFor="sl-bind-on">{t("同时发送至 Social Layer")}</label>
+        <label htmlFor="sl-bind-on">{t("Also post to Social Layer")}</label>
         <Switch
           id="sl-bind-on"
           checked={on}
@@ -156,9 +159,9 @@ function Bind({
         />
       </div>
       <div className="sl-save">
-        {saved ? <span className="sl-ok">{t("已保存")}</span> : null}
+        {saved ? <span className="sl-ok">{t("Saved")}</span> : null}
         <button type="submit" className="btn primary" disabled={busy || !group.trim()}>
-          {t("保存")}
+          {t("Save")}
         </button>
       </div>
       {error ? (
@@ -198,7 +201,7 @@ function Events({
   const { events } = read;
   return (
     <section className="sl-card sl-events">
-      {served ? null : <p className="sl-quiet">{t("此服务器未启用 Social Layer 发件箱")}</p>}
+      {served ? null : <p className="sl-quiet">{t("This server doesn’t have Social Layer Outbox turned on.")}</p>}
       {error ? (
         <p className="say bad" role="alert">
           {error}
@@ -206,28 +209,28 @@ function Events({
       ) : null}
       {events.length ? (
         <>
-          <h2>{t("即将举行 {n} 场", { n: events.length })}</h2>
+          <h2>{t("{n, plural, one {# upcoming} other {# upcoming}}", { n: events.length })}</h2>
           <ul className="sl-evs">
             {events.map((e) => (
               <li key={e.id}>
                 <div className="sl-ev">
                   {closed ? (
                     <span className="sl-ev-t">
-                      <b dir="auto">{e.title || t("未命名")}</b>
+                      <b dir="auto">{e.title || t("Untitled")}</b>
                       <span>{whenOf(e)}</span>
                     </span>
                   ) : (
                     <label className="sl-ev-t" htmlFor={`sl-ev-${e.id}`}>
-                      <b dir="auto">{e.title || t("未命名")}</b>
+                      <b dir="auto">{e.title || t("Untitled")}</b>
                       <span>{whenOf(e)}</span>
                     </label>
                   )}
                   {closed ? null : (
                     <span className="sl-ev-go">
-                      <span>{t("发送", { $ctx: "Switch: this city posts this event to Social Layer" })}</span>
+                      <span>{t("Post", { $ctx: "Switch: this city posts this event to Social Layer" })}</span>
                       <Switch
                         id={`sl-ev-${e.id}`}
-                        aria-label={t("发送", { $ctx: "Switch: this city posts this event to Social Layer" })}
+                        aria-label={t("Post", { $ctx: "Switch: this city posts this event to Social Layer" })}
                         checked={e.send}
                         disabled={busy !== ""}
                         onCheckedChange={(v) => void flip(e, v)()}
@@ -240,7 +243,7 @@ function Events({
           </ul>
         </>
       ) : (
-        <p className="sl-quiet">{t("暂无待发送的活动")}</p>
+        <p className="sl-quiet">{t("No events to post yet")}</p>
       )}
     </section>
   );

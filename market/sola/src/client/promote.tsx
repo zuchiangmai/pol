@@ -33,9 +33,9 @@ export function EventPromote({ sub, surface, role, useLayer, useNow, useCity, pi
   const off = rule.policy === "off";
   const again = async (): Promise<void> => {
     await retry(e);
-    toast(t("已重新提交"));
+    toast(t("Resubmitted"));
   };
-  const note = st?.broken ? t("连接已断开") : s.why ? s.why : s.sent && s.at ? fmt.ago(s.at, now) : "";
+  const note = st?.broken ? t("Disconnected") : s.why ? s.why : s.sent && s.at ? fmt.ago(s.at, now) : "";
   return (
     <div className="sl-out sl-promote">
       <div className="sl-row sl-who">
@@ -47,7 +47,7 @@ export function EventPromote({ sub, surface, role, useLayer, useNow, useCity, pi
         {mine ? (
           <Switch
             className="sl-switch"
-            aria-label={t("同时发送至 Social Layer")}
+            aria-label={t("Also post to Social Layer")}
             checked={p.host !== false}
             disabled={busy || closed || off}
             onCheckedChange={(on) => void run(() => pick(e, on))()}
@@ -61,23 +61,23 @@ export function EventPromote({ sub, surface, role, useLayer, useNow, useCity, pi
             {note}
           </span>
         ) : null}
-        {mine && p.pending ? <span className="sl-small sl-unsent">{t("待同步")}</span> : null}
+        {mine && p.pending ? <span className="sl-small sl-unsent">{t("Not synced yet")}</span> : null}
       </p>
-      {mine && b.account ? <p className="sl-small sl-as">{t("以 {account} 的名义发送", { account: b.account.name })}</p> : null}
+      {mine && b.account ? <p className="sl-small sl-as">{t("Posted as {account}", { account: b.account.name })}</p> : null}
       {s.url || s.key === "failed" ? (
         <p className="sl-acts">
           {s.url ? (
             <a className="link" href={s.url} target="_blank" rel="noopener">
-              {t("在 Social Layer 上查看本场活动")}
+              {t("View This Event on Social Layer")}
               <Open />
             </a>
           ) : null}
           {s.key === "failed" && reviewer && !closed ? (
             <button type="button" className="link" disabled={busy} onClick={run(again)}>
-              {t("立即重试")}
+              {t("Retry Now")}
             </button>
           ) : null}
-          {s.key === "failed" && !reviewer ? <span className="sl-small">{t("策展人或协调者会重新发送")}</span> : null}
+          {s.key === "failed" && !reviewer ? <span className="sl-small">{t("A curator or coordinator will send it again.")}</span> : null}
         </p>
       ) : null}
     </div>
@@ -95,7 +95,7 @@ export function EventOut({ sub, useLayer, t }: SolaProps): ReactNode {
     <span className="m">
       <a className="link sl-also" href={url} target="_blank" rel="noopener">
         <Mark size={14} />
-        {t("同时发布于 Social Layer")}
+        {t("Also on Social Layer")}
         <Open />
       </a>
     </span>

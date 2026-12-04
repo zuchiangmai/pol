@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, test } from "vitest";
 import { type Book, liveOf, pruned, readBook } from "./words-live.ts";
 
@@ -76,6 +79,20 @@ test("the code's string literals and JSON values count as said, with the context
   expect(live.said.has("pol.langs")).toBe(true);
   expect(live.said.size).toBeGreaterThan(10_000);
   expect(live.pairs.size).toBeGreaterThan(300);
+});
+
+test("a page's inline script counts as said: the boot guard writes its words before any bundle loads", () => {
+  const dir = mkdtempSync(join(tmpdir(), "words-live-"));
+  try {
+    mkdirSync(join(dir, "apps/web"), { recursive: true });
+    writeFileSync(
+      join(dir, "apps/web/index.html"),
+      `<html><script id="boot-guard">const say = { retry: "只在页里" };</script><script type="module" src="/src/main.ts"></script></html>`,
+    );
+    expect(liveOf(dir).said.has("只在页里")).toBe(true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("the repository's language files hold no sentence the code no longer says", () => {

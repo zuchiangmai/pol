@@ -202,18 +202,18 @@ function RouteSlot({
     <div className="em-route-slot">
       <div className="em-route-top">
         <b>{label}</b>
-        <span className={`em-tag${primary ? " on" : " warn"}`}>{configured ? t("指定") : t("自动顺延")}</span>
+        <span className={`em-tag${primary ? " on" : " warn"}`}>{configured ? t("Pinned") : t("Auto-Chain")}</span>
       </div>
       {primary ? (
         <p className="em-route-val">{formatTarget(providers, primary)}</p>
       ) : (
         <p className="em-route-val miss">
-          {t("未就绪 · ")}
-          <a href={`${base}/providers`}>{t("配置服务商密钥")}</a>
+          {t("Not ready · ")}
+          <a href={`${base}/providers`}>{t("Configure provider key")}</a>
         </p>
       )}
       <p className="em-route-meta">
-        {backups.length > 0 ? t("备用：{list}", { list: backups.map((b) => formatTarget(providers, b)).join(" → ") }) : hint}
+        {backups.length > 0 ? t("Fallback: {list}", { list: backups.map((b) => formatTarget(providers, b)).join(" → ") }) : hint}
       </p>
     </div>
   );
@@ -271,35 +271,39 @@ export function CapabilitiesPage({ desk }: { readonly desk: Desk }): ReactNode {
   return (
     <>
       <Head
-        title={t("能力与路由", { $ctx: "Embassy settings page one: switches for this city's services and multi-model routing policy" })}
-        sub={t("已启用 {on} / {total} 项能力", { on: enabledCount, total: allCapabilities.length })}
+        title={t("Capabilities & Routing", {
+          $ctx: "Embassy settings page one: switches for this city's services and multi-model routing policy",
+        })}
+        sub={t("{on} / {total} capabilities enabled", { on: enabledCount, total: allCapabilities.length })}
       >
         {closed ? null : (
           <button type="button" className="em-b primary" data-edit-routes="" onClick={() => open({ kind: "routes" })}>
             <Ico name="sliders" size={17} />
-            {t("调整路由")}
+            {t("Edit Routing")}
           </button>
         )}
       </Head>
 
       <div className="em-stack">
         <Card
-          title={t("模型路由策略")}
+          title={t("Model Routing Policy")}
           right={
             <a className="em-more" href={`${base}/providers`}>
-              {t("管理第三方服务")}
+              {t("Manage Providers")}
               <Ico name="right" size={15} />
             </a>
           }
         >
           <p className="em-quiet em-route-lead">
-            {t("只需配置任意一家服务商密钥即可工作；快速批处理与视觉理解默认跟随主模型顺延，调用遇到限流或故障时自动切换备用模型。")}
+            {t(
+              "Works with any single configured provider key. Fast batch and vision slots auto-chain from the main model and fail over automatically on rate limits or errors.",
+            )}
           </p>
           <div className="em-route-grid" data-routes-summary="">
             <RouteSlot
               t={t}
-              label={t("主对话模型")}
-              hint={t("观点归纳、议题分析与主推理")}
+              label={t("Main Model")}
+              hint={t("Opinion summaries, topic synthesis, and primary reasoning")}
               configured={config.routes.ai.main}
               chain={config.resolved.aiMain}
               providers={config.providers}
@@ -307,8 +311,8 @@ export function CapabilitiesPage({ desk }: { readonly desk: Desk }): ReactNode {
             />
             <RouteSlot
               t={t}
-              label={t("快速与批处理")}
-              hint={t("ZuTalk 翻译、标题提炼与回声相关性判定")}
+              label={t("Fast & Batch")}
+              hint={t("ZuTalk translation, title extraction, and Echo verification")}
               configured={config.routes.ai.fast}
               chain={config.resolved.aiFast}
               providers={config.providers}
@@ -316,8 +320,8 @@ export function CapabilitiesPage({ desk }: { readonly desk: Desk }): ReactNode {
             />
             <RouteSlot
               t={t}
-              label={t("视觉理解")}
-              hint={t("海报识别与图文多模态分析")}
+              label={t("Vision")}
+              hint={t("Poster recognition and multimodal understanding")}
               configured={config.routes.ai.vision}
               chain={config.resolved.aiVision}
               providers={config.providers}
@@ -325,8 +329,8 @@ export function CapabilitiesPage({ desk }: { readonly desk: Desk }): ReactNode {
             />
             <RouteSlot
               t={t}
-              label={t("图像创作")}
-              hint={t("活动纪念章与视觉配图生成")}
+              label={t("Image Generation")}
+              hint={t("Event badge and illustration generation")}
               configured={config.routes.art}
               chain={config.resolved.art}
               providers={config.providers}
@@ -334,8 +338,8 @@ export function CapabilitiesPage({ desk }: { readonly desk: Desk }): ReactNode {
             />
             <RouteSlot
               t={t}
-              label={t("语音转写")}
-              hint={t("活动录音异步转写与说话人分离")}
+              label={t("Speech to text")}
+              hint={t("Async recording transcription and speaker diarization")}
               configured={config.routes.stt}
               chain={config.resolved.stt}
               providers={config.providers}
@@ -345,9 +349,9 @@ export function CapabilitiesPage({ desk }: { readonly desk: Desk }): ReactNode {
         </Card>
 
         <div className="em-tools">
-          <div className="em-chips" role="tablist" aria-label={t("按能力域筛选")}>
+          <div className="em-chips" role="tablist" aria-label={t("Filter by capability domain")}>
             <button type="button" className={`em-chip${cat === "" ? " on" : ""}`} onClick={() => props.actions.setCapabilityCategory("")}>
-              {t("全部")}
+              {t("All")}
               <i>{allCapabilities.length}</i>
             </button>
             {SERVICE_CATEGORIES.map((c) => {
@@ -397,24 +401,24 @@ export function CapabilitiesPage({ desk }: { readonly desk: Desk }): ReactNode {
                           <span className="m em-key-facts">
                             {cap.providers.length > 0 ? (
                               readyProviders.length > 0 ? (
-                                t("已接入：{list}", { list: readyProviders.map((p) => p.label).join("、") })
+                                t("Powered by: {list}", { list: readyProviders.map((p) => p.label).join("、") })
                               ) : cap.keyless ? (
-                                t("开放源免密钥可用；配置第三方服务商可解锁更多渠道")
+                                t("Open sources work without a key; add providers to unlock more channels")
                               ) : (
                                 <>
-                                  {t("尚未配置对应服务商密钥 · ")}
+                                  {t("No provider key configured · ")}
                                   <a className="em-inline-link" href={`${base}/providers`}>
-                                    {t("前往配置")}
+                                    {t("Configure")}
                                   </a>
                                 </>
                               )
                             ) : (
-                              t("主机内建能力 · 免外部密钥")
+                              t("Built into host · No external key needed")
                             )}
                           </span>
                           {own ? null : (
                             <span className="m em-key-facts" data-fixed="">
-                              {t("由服务器运营者决定", {
+                              {t("Set by the server’s operator", {
                                 $ctx: "Host service row: whether this service is on is set by the server operator in configuration; coordinators cannot switch it",
                               })}
                             </span>
@@ -431,7 +435,7 @@ export function CapabilitiesPage({ desk }: { readonly desk: Desk }): ReactNode {
                             }
                           />
                         ) : (
-                          <span className={`em-tag${on ? " on" : ""}`}>{on ? t("已启用") : t("未启用")}</span>
+                          <span className={`em-tag${on ? " on" : ""}`}>{on ? t("On") : t("Off")}</span>
                         )}
                       </li>
                     );
@@ -488,15 +492,15 @@ export function ProvidersPage({ desk }: { readonly desk: Desk }): ReactNode {
   return (
     <>
       <Head
-        title={t("第三方服务", {
+        title={t("Third-Party Providers", {
           $ctx: "Embassy settings page two: all third-party provider keys and custom endpoints, managed by category",
         })}
-        sub={t("已配置 {ready} / {total} 家服务商", { ready: configuredCount, total: config.providers.length })}
+        sub={t("{ready} / {total} providers configured", { ready: configuredCount, total: config.providers.length })}
       >
         {closed ? null : (
           <button type="button" className="em-b primary" data-add-custom="" onClick={() => open({ kind: "customProvider" })}>
             <Ico name="plus" size={17} />
-            {t("添加自定义端点")}
+            {t("Add Custom Endpoint")}
           </button>
         )}
       </Head>
@@ -507,14 +511,14 @@ export function ProvidersPage({ desk }: { readonly desk: Desk }): ReactNode {
           <input
             type="search"
             value={query}
-            placeholder={t("搜索服务商、能力或环境变量…")}
-            aria-label={t("搜索第三方服务商")}
+            placeholder={t("Search providers, capabilities, or env vars…")}
+            aria-label={t("Search third-party providers")}
             onChange={(e) => props.actions.setProviderQuery(e.target.value)}
           />
         </label>
-        <div className="em-chips" role="tablist" aria-label={t("按服务商类别筛选")}>
+        <div className="em-chips" role="tablist" aria-label={t("Filter by provider category")}>
           <button type="button" className={`em-chip${cat === "" ? " on" : ""}`} onClick={() => props.actions.setProviderCategory("")}>
-            {t("全部")}
+            {t("All")}
             <i>{config.providers.length}</i>
           </button>
           <button
@@ -522,7 +526,7 @@ export function ProvidersPage({ desk }: { readonly desk: Desk }): ReactNode {
             className={`em-chip${cat === "configured" ? " on" : ""}`}
             onClick={() => props.actions.setProviderCategory("configured")}
           >
-            {t("已配置")}
+            {t("Configured")}
             <i>{configuredCount}</i>
           </button>
           {PROVIDER_CATEGORIES.map((c) => {
@@ -544,7 +548,9 @@ export function ProvidersPage({ desk }: { readonly desk: Desk }): ReactNode {
 
       <Card>
         {filtered.length === 0 ? (
-          <p className="em-quiet">{t("没有匹配的第三方服务商。你可以清空筛选条件，或添加自定义的 OpenAI 兼容端点。")}</p>
+          <p className="em-quiet">
+            {t("No matching third-party providers. Clear your filters or add a custom OpenAI-compatible endpoint.")}
+          </p>
         ) : (
           <ul className="em-rows em-keys em-providers">
             {filtered.map((p) => {
@@ -553,9 +559,9 @@ export function ProvidersPage({ desk }: { readonly desk: Desk }): ReactNode {
               const meta = PROVIDER_BY_ID.get(p.id);
               const canProbe = on && (meta?.probeSupported === true || p.custom);
               const busy = probing.has(p.id);
-              const from = on ? (p.from === "city" ? t("本城密钥") : p.from === "host" ? t("主机密钥") : "") : "";
-              const bal = on && p.balance ? t("余额 {amount}", { amount: p.currency ? `${p.currency} ${p.balance}` : p.balance }) : "";
-              const checked = on && p.at ? t("检测于 {time}", { time: fmt.stamp(p.at) }) : "";
+              const from = on ? (p.from === "city" ? t("City key") : p.from === "host" ? t("Server key") : "") : "";
+              const bal = on && p.balance ? t("Balance: {amount}", { amount: p.currency ? `${p.currency} ${p.balance}` : p.balance }) : "";
+              const checked = on && p.at ? t("Checked {time}", { time: fmt.stamp(p.at) }) : "";
               const endpoint = p.custom ? hostOf(p.baseUrl) : "";
               const facts = [from, endpoint, bal, checked].filter(Boolean).join(SEP);
               const customShortId = p.custom && p.id.startsWith("custom:") ? p.id.slice(7) : p.id;
@@ -565,12 +571,12 @@ export function ProvidersPage({ desk }: { readonly desk: Desk }): ReactNode {
                     <span className="em-prov-title">
                       <b>{p.label}</b>
                       <span className="em-cat-badge">{t(categoryTitle(p.category))}</span>
-                      {p.custom ? <span className="em-tag light">{t("自定义")}</span> : null}
+                      {p.custom ? <span className="em-tag light">{t("Custom")}</span> : null}
                     </span>
                     <span className="m em-prov-desc">{p.custom && p.baseUrl ? `${p.summary} · ${p.baseUrl}` : t(p.summary)}</span>
                     {p.powers.length > 0 ? (
                       <span className="em-powers">
-                        <span>{t("供能")}</span>
+                        <span>{t("Powers")}</span>
                         {p.powers.map((cap) => (
                           <i key={cap}>{t(capabilityTitle(cap))}</i>
                         ))}
@@ -584,13 +590,13 @@ export function ProvidersPage({ desk }: { readonly desk: Desk }): ReactNode {
                   </span>
                   <span className="em-prov-acts">
                     <span className={`em-tag${on ? TONE[st] || (st ? "" : " on") : ""}`} data-state={on ? st || "on" : "off"}>
-                      {!on ? t("未配置", { $ctx: "Key status" }) : st ? keyMark(t, st) : t("已配置", { $ctx: "Key status" })}
+                      {!on ? t("Not set up", { $ctx: "Key status" }) : st ? keyMark(t, st) : t("Set up", { $ctx: "Key status" })}
                     </span>
                     {canProbe ? (
                       <button type="button" className="em-b sm ghost" disabled={busy} data-probe="" onClick={run(() => probe(p.id))}>
                         {busy
-                          ? t("检测中", { $ctx: "Button: the server is checking this API key" })
-                          : t("检测", {
+                          ? t("Checking…", { $ctx: "Button: the server is checking this API key" })
+                          : t("Check", {
                               $ctx: "Button: have the server check right now whether this API key works and what balance remains",
                             })}
                       </button>
@@ -602,7 +608,7 @@ export function ProvidersPage({ desk }: { readonly desk: Desk }): ReactNode {
                         data-config-provider={p.id}
                         onClick={() => open({ kind: "providerKey", provider: p })}
                       >
-                        {on ? t("更换", { $ctx: "Button: swap in a different key" }) : t("配置", { $ctx: "Button: set up a key" })}
+                        {on ? t("Replace", { $ctx: "Button: swap in a different key" }) : t("Set Up", { $ctx: "Button: set up a key" })}
                       </button>
                     )}
                     {!closed && p.custom ? (
@@ -612,7 +618,7 @@ export function ProvidersPage({ desk }: { readonly desk: Desk }): ReactNode {
                         data-remove-custom={p.id}
                         onClick={run(() => removeCustom(customShortId))}
                       >
-                        {t("删除")}
+                        {t("Delete")}
                       </button>
                     ) : null}
                   </span>
@@ -639,22 +645,24 @@ export function ChannelsPage({ desk }: { readonly desk: Desk }): ReactNode {
   return (
     <>
       <Head
-        title={t("外部通道", { $ctx: "Embassy settings: channels for syncing outside events" })}
-        sub={<span className="em-tag light">{t("一位协调者即可")}</span>}
+        title={t("External Channels", { $ctx: "Embassy settings: channels for syncing outside events" })}
+        sub={<span className="em-tag light">{t("One coordinator decides")}</span>}
       />
       <div className="em-set">
         <div className="em-stack">
           <Card
-            title={t("社交平台应用凭据")}
+            title={t("Social Platform App Credentials")}
             right={
               <a className="em-more" href={`${base}/providers`}>
-                {t("去配置")}
+                {t("Configure", { $ctx: "providers link" })}
                 <Ico name="right" size={15} />
               </a>
             }
           >
             <p className="em-quiet">
-              {t("绑定组织账号或允许居民发帖前，需先在「第三方服务」配置对应平台的开发者凭据。Bluesky 无需额外应用凭据。")}
+              {t(
+                "Configure platform developer credentials in Third-Party Providers before connecting org accounts or enabling resident posting. Bluesky needs no app credentials.",
+              )}
             </p>
             <ul className="em-rows">
               {channelCreds.map((p) => {
@@ -665,7 +673,7 @@ export function ChannelsPage({ desk }: { readonly desk: Desk }): ReactNode {
                       <b>{p.label}</b>
                       <span className="m">{t(p.summary)}</span>
                     </span>
-                    <span className={`em-tag${on ? " on" : ""}`}>{on ? t("已配置") : t("未配置")}</span>
+                    <span className={`em-tag${on ? " on" : ""}`}>{on ? t("Configured") : t("Not configured")}</span>
                   </li>
                 );
               })}
@@ -673,10 +681,10 @@ export function ChannelsPage({ desk }: { readonly desk: Desk }): ReactNode {
           </Card>
 
           <Card
-            title={t("外部活动同步")}
+            title={t("External Event Sync")}
             right={
               <a className="em-more" href={`${base}/capabilities`}>
-                {t("能力开关")}
+                {t("Capabilities")}
                 <Ico name="right" size={15} />
               </a>
             }
@@ -685,9 +693,9 @@ export function ChannelsPage({ desk }: { readonly desk: Desk }): ReactNode {
               <li>
                 <span className="grow">
                   <b>Social Layer</b>
-                  <span className="m">{t("与 Social Layer 双向同步公开活动（免密钥）")}</span>
+                  <span className="m">{t("Sync public events with Social Layer (no key required)")}</span>
                 </span>
-                <span className={`em-tag${solaOn ? " on" : ""}`}>{solaOn ? t("已启用") : t("未启用")}</span>
+                <span className={`em-tag${solaOn ? " on" : ""}`}>{solaOn ? t("On") : t("Off")}</span>
               </li>
             </ul>
           </Card>
@@ -741,7 +749,7 @@ export function ProviderKeySheet({
     if (provider.id === "ins") {
       const nonEmpty = entries.filter(([, v]) => v !== "");
       if (nonEmpty.length === 0) {
-        setErr(t("请先粘贴密钥"));
+        setErr(t("Paste the key first."));
         return;
       }
       const typedAppId = byName.get("appId") ?? "";
@@ -749,22 +757,22 @@ export function ProviderKeySheet({
       const hadAppId = provider.fields.some((f) => f.name === "appId" && f.set);
       const hadAppSecret = provider.fields.some((f) => f.name === "appSecret" && f.set);
       if ((typedAppId !== "" && typedAppSecret === "" && !hadAppSecret) || (typedAppSecret !== "" && typedAppId === "" && !hadAppId)) {
-        setErr(t("请先粘贴密钥"));
+        setErr(t("Paste the key first."));
         return;
       }
       if (nonEmpty.some(([, v]) => /^https?:/i.test(v))) {
-        setErr(t("密钥格式与 {name} 不符", { name: provider.label }));
+        setErr(t("This doesn’t look like a {name} key.", { name: provider.label }));
         return;
       }
       await persist(Object.fromEntries(nonEmpty));
       return;
     }
     if (entries.some(([, v]) => !v)) {
-      setErr(t("请先粘贴密钥"));
+      setErr(t("Paste the key first."));
       return;
     }
     if (entries.some(([, v]) => /^https?:/i.test(v))) {
-      setErr(t("密钥格式与 {name} 不符", { name: provider.label }));
+      setErr(t("This doesn’t look like a {name} key.", { name: provider.label }));
       return;
     }
     await persist(Object.fromEntries(entries));
@@ -781,27 +789,27 @@ export function ProviderKeySheet({
       onOpenChange={(open) => {
         if (!open && !busy) close();
       }}
-      title={t("{name} 凭据配置", { name: provider.label })}
-      closeLabel={t("关闭")}
+      title={t("{name} Credentials", { name: provider.label })}
+      closeLabel={t("Close")}
       closable={!busy}
       {...(err ? { error: err } : {})}
       className="em-sheet"
     >
       <p className="em-sheet-say">{t(provider.summary)}</p>
       {provider.powers.length > 0 ? (
-        <p className="em-sheet-meta">{t("影响能力：{list}", { list: provider.powers.map((c) => t(capabilityTitle(c))).join("、") })}</p>
+        <p className="em-sheet-meta">{t("Powers: {list}", { list: provider.powers.map((c) => t(capabilityTitle(c))).join("、") })}</p>
       ) : null}
       {provider.fields.map((f) => (
         <div key={f.name} data-part={f.name}>
           <p className="em-sheet-meta">
             {f.label}
             {f.envName ? ` · ${f.envName}` : ""}
-            {f.set ? ` · ${f.from === "city" ? t("本城密钥") : t("主机密钥")}` : ""}
+            {f.set ? ` · ${f.from === "city" ? t("City key") : t("Server key")}` : ""}
           </p>
           <input
             className="em-sheet-in em-app-in"
             type="password"
-            placeholder={f.from === "city" ? t("粘贴新密钥以替换") : t("粘贴密钥")}
+            placeholder={f.from === "city" ? t("Paste new key to replace") : t("Paste key")}
             autoComplete="off"
             spellCheck={false}
             aria-label={f.label}
@@ -812,18 +820,20 @@ export function ProviderKeySheet({
       ))}
       <div className="em-sheet-acts">
         <button type="button" className="em-sbtn primary" data-yes="" disabled={busy} onClick={() => void onSave()}>
-          {t("保存", { $ctx: "Button: store the key on the server" })}
+          {t("Save", { $ctx: "Button: store the key on the server" })}
         </button>
         {cityKey ? (
           <button type="button" className="em-slink danger" data-clear="" disabled={busy} onClick={() => void onClear()}>
-            {t("移除", { $ctx: "Button: remove the key from the server" })}
+            {t("Remove", { $ctx: "Button: remove the key from the server" })}
           </button>
         ) : null}
         <button type="button" className="em-slink" data-close="" onClick={close}>
-          {t("取消")}
+          {t("Cancel")}
         </button>
       </div>
-      <p className="em-sheet-meta">{t("密钥将提交至 {host}，仅供本城居民使用，不会下发给浏览器", { host: props.host() })}</p>
+      <p className="em-sheet-meta">
+        {t("Credentials are sent to {host} for residents of this city and are never returned to browsers", { host: props.host() })}
+      </p>
     </Sheet>
   );
 }
@@ -890,7 +900,7 @@ export function RouteSheet({
 
   const onSave = async (): Promise<void> => {
     if (!mainProvider || !mainModel.trim()) {
-      setErr(t("请填写主模型名称"));
+      setErr(t("Enter a main model name"));
       return;
     }
     const update: EmbassyRoutesUpdate = {
@@ -925,7 +935,7 @@ export function RouteSheet({
     }
   };
 
-  const optionLabel = (p: EmbassyProvider): string => `${p.label}${providerReady(p) ? "" : ` (${t("未配密钥")})`}`;
+  const optionLabel = (p: EmbassyProvider): string => `${p.label}${providerReady(p) ? "" : ` (${t("No key")})`}`;
 
   return (
     <Sheet
@@ -933,19 +943,19 @@ export function RouteSheet({
       onOpenChange={(open) => {
         if (!open && !busy) close();
       }}
-      title={t("调整模型路由策略")}
-      closeLabel={t("关闭")}
+      title={t("Edit Model Routing")}
+      closeLabel={t("Close")}
       closable={!busy}
       {...(err ? { error: err } : {})}
       className="em-sheet"
     >
       <div className="em-route-form">
         <div className="em-route-field">
-          <p className="em-sheet-meta">{t("主对话模型 (Main)")}</p>
+          <p className="em-sheet-meta">{t("Main Model", { $ctx: "route form label" })}</p>
           <div className="em-route-pair">
             <select
               className="em-sheet-in"
-              aria-label={t("主对话服务商")}
+              aria-label={t("Main Provider")}
               data-route="main-provider"
               value={mainProvider}
               onChange={(e) => changeProvider(e.target.value, "main", setMainProvider, setMainModel)}
@@ -958,7 +968,7 @@ export function RouteSheet({
             </select>
             <input
               className="em-sheet-in"
-              aria-label={t("主对话模型名称")}
+              aria-label={t("Main Model Name")}
               data-route="main-model"
               list="em-models-main"
               value={mainModel}
@@ -973,16 +983,16 @@ export function RouteSheet({
         </div>
 
         <div className="em-route-field">
-          <p className="em-sheet-meta">{t("首选备用故障转移 (Fallback)")}</p>
+          <p className="em-sheet-meta">{t("Primary Fallback")}</p>
           <div className="em-route-pair">
             <select
               className="em-sheet-in"
-              aria-label={t("备用服务商")}
+              aria-label={t("Fallback Provider")}
               data-route="fb-provider"
               value={fbProvider}
               onChange={(e) => changeProvider(e.target.value, "main", setFbProvider, setFbModel)}
             >
-              <option value="">{t("自动顺延已配服务商")}</option>
+              <option value="">{t("Auto-chain remaining configured providers")}</option>
               {aiProviders.map((p) => (
                 <option key={p.id} value={p.id}>
                   {optionLabel(p)}
@@ -992,7 +1002,7 @@ export function RouteSheet({
             {fbProvider ? (
               <input
                 className="em-sheet-in"
-                aria-label={t("备用模型名称")}
+                aria-label={t("Fallback Model Name")}
                 data-route="fb-model"
                 value={fbModel}
                 onChange={(e) => setFbModel(e.target.value)}
@@ -1004,13 +1014,13 @@ export function RouteSheet({
         <div className="em-route-field">
           <label className="em-route-check">
             <input type="checkbox" checked={fastCustom} onChange={(e) => setFastCustom(e.target.checked)} />
-            <span>{t("为快速批处理与翻译单独指定模型（默认跟随主模型）")}</span>
+            <span>{t("Pin a dedicated fast/batch model (auto-chains from main by default)")}</span>
           </label>
           {fastCustom ? (
             <div className="em-route-pair">
               <select
                 className="em-sheet-in"
-                aria-label={t("快速槽位服务商")}
+                aria-label={t("Fast Slot Provider")}
                 value={fastProvider}
                 onChange={(e) => changeProvider(e.target.value, "fast", setFastProvider, setFastModel)}
               >
@@ -1022,7 +1032,7 @@ export function RouteSheet({
               </select>
               <input
                 className="em-sheet-in"
-                aria-label={t("快速槽位模型名称")}
+                aria-label={t("Fast Slot Model Name")}
                 value={fastModel}
                 onChange={(e) => setFastModel(e.target.value)}
               />
@@ -1033,13 +1043,13 @@ export function RouteSheet({
         <div className="em-route-field">
           <label className="em-route-check">
             <input type="checkbox" checked={visionCustom} onChange={(e) => setVisionCustom(e.target.checked)} />
-            <span>{t("为视觉理解单独指定模型（默认自动跳过纯文本模型）")}</span>
+            <span>{t("Pin a dedicated vision model (skips text-only models by default)")}</span>
           </label>
           {visionCustom ? (
             <div className="em-route-pair">
               <select
                 className="em-sheet-in"
-                aria-label={t("视觉槽位服务商")}
+                aria-label={t("Vision Slot Provider")}
                 value={visionProvider}
                 onChange={(e) => changeProvider(e.target.value, "vision", setVisionProvider, setVisionModel)}
               >
@@ -1051,7 +1061,7 @@ export function RouteSheet({
               </select>
               <input
                 className="em-sheet-in"
-                aria-label={t("视觉槽位模型名称")}
+                aria-label={t("Vision Slot Model Name")}
                 value={visionModel}
                 onChange={(e) => setVisionModel(e.target.value)}
               />
@@ -1060,11 +1070,11 @@ export function RouteSheet({
         </div>
 
         <div className="em-route-field">
-          <p className="em-sheet-meta">{t("图像创作 (Art)")}</p>
+          <p className="em-sheet-meta">{t("Image Generation (Art)")}</p>
           <div className="em-route-pair">
             <select
               className="em-sheet-in"
-              aria-label={t("图像创作服务商")}
+              aria-label={t("Image Provider")}
               value={artProvider}
               onChange={(e) => changeProvider(e.target.value, "art", setArtProvider, setArtModel)}
             >
@@ -1074,16 +1084,16 @@ export function RouteSheet({
                 </option>
               ))}
             </select>
-            <input className="em-sheet-in" aria-label={t("图像创作模型")} value={artModel} onChange={(e) => setArtModel(e.target.value)} />
+            <input className="em-sheet-in" aria-label={t("Image Model")} value={artModel} onChange={(e) => setArtModel(e.target.value)} />
           </div>
         </div>
 
         <div className="em-route-field">
-          <p className="em-sheet-meta">{t("语音转写 (STT)")}</p>
+          <p className="em-sheet-meta">{t("Speech-to-Text (STT)")}</p>
           <div className="em-route-pair">
             <select
               className="em-sheet-in"
-              aria-label={t("语音转写服务商")}
+              aria-label={t("STT Provider")}
               value={sttProvider}
               onChange={(e) => changeProvider(e.target.value, "stt", setSttProvider, setSttModel)}
             >
@@ -1093,17 +1103,17 @@ export function RouteSheet({
                 </option>
               ))}
             </select>
-            <input className="em-sheet-in" aria-label={t("语音转写模型")} value={sttModel} onChange={(e) => setSttModel(e.target.value)} />
+            <input className="em-sheet-in" aria-label={t("STT Model")} value={sttModel} onChange={(e) => setSttModel(e.target.value)} />
           </div>
         </div>
       </div>
 
       <div className="em-sheet-acts">
         <button type="button" className="em-sbtn primary" data-yes="" disabled={busy} onClick={() => void onSave()}>
-          {t("保存路由")}
+          {t("Save Routing")}
         </button>
         <button type="button" className="em-slink" data-close="" onClick={close}>
-          {t("取消")}
+          {t("Cancel")}
         </button>
       </div>
     </Sheet>
@@ -1136,15 +1146,15 @@ export function CustomProviderSheet({
       .map((m) => m.trim())
       .filter(Boolean);
     if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(cleanId)) {
-      setErr(t("端点标识需为小写字母、数字或连字符（如 ollama-lan）"));
+      setErr(t("Endpoint ID must use lowercase letters, digits, or hyphens (e.g. ollama-lan)"));
       return;
     }
     if (!/^https?:\/\//i.test(cleanUrl)) {
-      setErr(t("接口地址需以 http:// 或 https:// 开头"));
+      setErr(t("Base URL must start with http:// or https://"));
       return;
     }
     if (models.length === 0) {
-      setErr(t("请至少填写一个模型名称"));
+      setErr(t("Enter at least one model name"));
       return;
     }
     setBusy(true);
@@ -1172,16 +1182,16 @@ export function CustomProviderSheet({
       onOpenChange={(open) => {
         if (!open && !busy) close();
       }}
-      title={t("添加自定义 OpenAI 兼容端点")}
-      closeLabel={t("关闭")}
+      title={t("Add Custom OpenAI-Compatible Endpoint")}
+      closeLabel={t("Close")}
       closable={!busy}
       {...(err ? { error: err } : {})}
       className="em-sheet"
     >
       <p className="em-sheet-say">
-        {t("支持自建 Ollama、vLLM、LiteLLM 或私有 API 网关，保存后可在「能力与路由」中选为主模型或备用模型。")}
+        {t("Supports self-hosted Ollama, vLLM, LiteLLM, or private API gateways. Selectable in Capabilities & Routing once saved.")}
       </p>
-      <p className="em-sheet-meta">{t("端点标识")}</p>
+      <p className="em-sheet-meta">{t("Endpoint ID")}</p>
       <input
         className="em-sheet-in em-app-in"
         data-custom-id=""
@@ -1190,16 +1200,16 @@ export function CustomProviderSheet({
         value={id}
         onChange={(e) => setId(e.target.value)}
       />
-      <p className="em-sheet-meta">{t("显示名称")}</p>
+      <p className="em-sheet-meta">{t("Display Name")}</p>
       <input
         className="em-sheet-in em-app-in"
         data-custom-label=""
-        placeholder={t("城邦内网 Ollama")}
+        placeholder={t("City LAN Ollama")}
         autoComplete="off"
         value={label}
         onChange={(e) => setLabel(e.target.value)}
       />
-      <p className="em-sheet-meta">{t("OpenAI 兼容接口地址 (Base URL)")}</p>
+      <p className="em-sheet-meta">{t("OpenAI-Compatible Base URL")}</p>
       <input
         className="em-sheet-in em-app-in"
         data-custom-url=""
@@ -1208,7 +1218,7 @@ export function CustomProviderSheet({
         value={baseUrl}
         onChange={(e) => setBaseUrl(e.target.value)}
       />
-      <p className="em-sheet-meta">{t("可用模型列表（逗号分隔）")}</p>
+      <p className="em-sheet-meta">{t("Models (comma-separated)")}</p>
       <input
         className="em-sheet-in em-app-in"
         data-custom-models=""
@@ -1217,22 +1227,22 @@ export function CustomProviderSheet({
         value={modelsText}
         onChange={(e) => setModelsText(e.target.value)}
       />
-      <p className="em-sheet-meta">{t("API 密钥（选填；免鉴权本地端点可留空）")}</p>
+      <p className="em-sheet-meta">{t("API Key (optional for unauthenticated local endpoints)")}</p>
       <input
         className="em-sheet-in em-app-in"
         data-custom-key=""
         type="password"
-        placeholder={t("选填")}
+        placeholder={t("Optional")}
         autoComplete="off"
         value={key}
         onChange={(e) => setKey(e.target.value)}
       />
       <div className="em-sheet-acts">
         <button type="button" className="em-sbtn primary" data-yes="" disabled={busy} onClick={() => void onSave()}>
-          {t("添加端点")}
+          {t("Add Endpoint")}
         </button>
         <button type="button" className="em-slink" data-close="" onClick={close}>
-          {t("取消")}
+          {t("Cancel")}
         </button>
       </div>
     </Sheet>

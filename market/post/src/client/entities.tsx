@@ -47,7 +47,9 @@ function ScopeButton({
   readonly onPick: () => void;
   readonly t: PostTranslate;
 }): ReactNode {
-  const said = [label, waiting > 0 ? t("{n} 件事要处理", { n: waiting }) : "", broken ? t("有账号需重连") : ""].filter(Boolean).join("，");
+  const said = [label, waiting > 0 ? t("{n} to handle", { n: waiting }) : "", broken ? t("An account needs reconnecting") : ""]
+    .filter(Boolean)
+    .join("，");
   return (
     <button
       type="button"
@@ -88,9 +90,9 @@ export function EntityRail({
   readonly t: PostTranslate;
 }): ReactNode {
   return (
-    <nav className="ps-entities" aria-label={t("主体", { $ctx: "Left column of Publish: switch which entity posts" })}>
+    <nav className="ps-entities" aria-label={t("Entities", { $ctx: "Left column of Publish: switch which entity posts" })}>
       <ScopeButton
-        label={t("全部", { $ctx: "Left column of Publish: all accounts" })}
+        label={t("All", { $ctx: "Left column of Publish: all accounts" })}
         hint=""
         on={scope === ""}
         waiting={allWaiting}
@@ -105,12 +107,12 @@ export function EntityRail({
       />
       <span className="ps-scope-sep" aria-hidden="true" />
       <ScopeButton
-        label={t("我的账号")}
+        label={t("Personal Account")}
         hint=""
         on={scope === "me"}
         waiting={mineWaiting}
         broken={false}
-        mark={<span className="ps-scope-av me">{t("我", { $ctx: "Left column of Publish: avatar letter for my own account" })}</span>}
+        mark={<span className="ps-scope-av me">{t("Me", { $ctx: "Left column of Publish: avatar letter for my own account" })}</span>}
         onPick={() => onScope("me")}
         t={t}
       />

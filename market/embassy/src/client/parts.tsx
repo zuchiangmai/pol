@@ -272,17 +272,17 @@ export function Card({
 export const ScanButton = ({ t, onClick }: { readonly t: T; readonly onClick: () => void }): ReactNode => (
   <button type="button" className="em-b ghost" onClick={onClick}>
     <Ico name="scan" size={18} />
-    <span className="em-hide">{t("扫描申请码")}</span>
+    <span className="em-hide">{t("Scan Application Code")}</span>
   </button>
 );
 export const InviteButton = ({ t, onClick }: { readonly t: T; readonly onClick: () => void }): ReactNode => (
   <button type="button" className="em-b primary" onClick={onClick}>
     <Ico name="plus" size={18} />
-    {t("邀请")}
+    {t("Invite")}
   </button>
 );
 
-export const toReview = (t: T): string => t("待审核", { $ctx: "Join application: waiting for coordinator review" });
+export const toReview = (t: T): string => t("To review", { $ctx: "Join application: waiting for coordinator review" });
 
 export const when = (at: number | undefined): string => (at ? fmt.date(at) : "");
 /** The start of a DID, in fours: what a person's account reads as. */
@@ -291,19 +291,19 @@ const DAYMS = 864e5;
 export const daysSince = (at: number, now = Date.now()): number => Math.max(0, Math.floor((now - at) / DAYMS));
 export const sinceText = (t: T, at: number, now = Date.now()): string => {
   const n = daysSince(at, now);
-  return n ? t("{n} 天", { n }) : t("今天");
+  return n ? t("{n, plural, one {# day} other {# days}}", { n }) : t("Today");
 };
 export const daysLeft = (until: number, now = Date.now()): number => Math.max(1, Math.ceil((until - now) / DAYMS));
 
 export function viaLine(t: T, names: Names, p: Pick<Resident, "via">): string {
   if (p.via.kind === "found") return "";
-  if (p.via.kind === "link") return t("经 {who} 的邀请链接", { who: names.of(p.via.by) });
-  return t("{who} 准入", { who: names.of(p.via.by) });
+  if (p.via.kind === "link") return t("Via {who}’s invite link", { who: names.of(p.via.by) });
+  return t("Admitted by {who}", { who: names.of(p.via.by) });
 }
 export const roles = (t: T, p: Pick<Resident, "role" | "curator" | "inviter">): string[] => [
-  ...(p.role === "coord" ? [t("协调者")] : []),
-  ...(p.curator ? [t("策展人")] : []),
-  ...(p.inviter ? [t("邀请人")] : []),
+  ...(p.role === "coord" ? [t("Coordinator")] : []),
+  ...(p.curator ? [t("Curator")] : []),
+  ...(p.inviter ? [t("Inviter")] : []),
 ];
 export const RoleTags = ({ t, p }: { readonly t: T; readonly p: Resident }): ReactNode => (
   <>
@@ -316,13 +316,13 @@ export const RoleTags = ({ t, p }: { readonly t: T; readonly p: Resident }): Rea
 );
 export const viaTag = (t: T, k: string): string =>
   k === "link"
-    ? t("链接", { $ctx: "How a resident joined: through an invitation link" })
-    : t("申请", { $ctx: "How a resident joined: admitted after applying" });
+    ? t("Link", { $ctx: "How a resident joined: through an invitation link" })
+    : t("Applied", { $ctx: "How a resident joined: admitted after applying" });
 
 export const motionTitle = (t: T, names: Names, m: Pick<EmbassyMotion, "who" | "on">): string =>
   m.on
-    ? t("任命 {who} 为协调者", { who: names.of(m.who) })
-    : t("{who} 卸任协调者", { who: names.of(m.who), $ctx: "Motion title: have this coordinator step down" });
+    ? t("appointed {who} coordinator", { who: names.of(m.who) })
+    : t("{who} steps down as coordinator", { who: names.of(m.who), $ctx: "Motion title: have this coordinator step down" });
 
 export function logText(t: T, names: Names, e: LogEntry): string {
   const who = names.of(e.who ?? "");
@@ -330,12 +330,16 @@ export function logText(t: T, names: Names, e: LogEntry): string {
     case "polis/edit": {
       const name = e.fields?.includes("name");
       const about = e.fields?.includes("about");
-      return name && !about ? t("修改城的名称") : about && !name ? t("修改城的简介") : t("修改城的名称和简介");
+      return name && !about
+        ? t("Changed the city’s name")
+        : about && !name
+          ? t("Changed the city’s description")
+          : t("Changed the city’s name and description");
     }
     case "polis/logo":
-      return e.on ? t("更换城的标志") : t("移除城的标志");
+      return e.on ? t("changed the city logo") : t("removed the city logo");
     case "polis/open":
-      return e.open ? t("公开本城") : t("取消公开本城");
+      return e.open ? t("listed this city publicly") : t("stopped listing this city publicly");
     case "polis/keys": {
       const what =
         {
@@ -366,74 +370,83 @@ export function logText(t: T, names: Names, e: LogEntry): string {
         }[e.what ?? ""] ||
         (e.what ?? "");
       return e.on === false
-        ? t("{what} 改用主机的密钥", {
+        ? t("{what} uses the server’s key again", {
             what,
             $ctx: "City log: the coordinator cleared the city's own key and now uses the one the host operator configured",
           })
-        : t("更换 {what} 密钥", { what });
+        : t("replaced the {what} key", { what });
     }
     case "polis/invite":
-      return t("创建邀请链接");
+      return t("Created an invite link");
     case "polis/revoke":
-      return t("撤回邀请链接");
+      return t("revoked an invite link");
     case "polis/admit":
-      return e.via === "link" ? t("经邀请链接入城") : t("准入 {who}", { who });
+      return e.via === "link" ? t("joined via an invite link") : t("admitted {who}", { who });
     case "polis/join":
-      return t("申请入城");
+      return t("applied to join");
     case "pol/admit":
       return e.on
-        ? t("改为申请后直接入城", {
+        ? t("Switched to letting people join right away", {
             $ctx: "City log: the coordinator changed the join method to applying, where applicants become residents immediately",
           })
-        : t("改为逐个审核入城申请", { $ctx: "City log: a coordinator switched joining to case-by-case review by coordinators" });
+        : t("Switched to reviewing each application to join", {
+            $ctx: "City log: a coordinator switched joining to case-by-case review by coordinators",
+          });
     case "polis/leave":
-      return t("离开本城");
+      return t("Leave This City");
     case "polis/delist":
-      if (!e.name) return e.on ? t("在本城下架一个应用") : t("在本城恢复上架一个应用");
-      return e.on ? t("在本城下架「{name}」", { name: e.name }) : t("在本城恢复上架「{name}」", { name: e.name });
+      if (!e.name) return e.on ? t("Unpublished an app in this city") : t("Republished an app in this city");
+      return e.on ? t("Unpublished “{name}” in this city", { name: e.name }) : t("Republished “{name}” in this city", { name: e.name });
     case "polis/default":
-      if (!e.name) return e.on ? t("将一个应用设为本城的默认安装") : t("取消一个应用的默认安装");
-      return e.on ? t("将「{name}」设为本城的默认安装", { name: e.name }) : t("取消「{name}」的默认安装", { name: e.name });
+      if (!e.name) return e.on ? t("Made an app a default install in this city") : t("Stopped installing an app by default");
+      return e.on
+        ? t("Made “{name}” a default install in this city", { name: e.name })
+        : t("Stopped installing “{name}” by default", { name: e.name });
     case "polis/coord":
       return e.approve
         ? e.on
-          ? t("同意任命 {who} 为协调者", { who })
-          : t("同意 {who} 卸任", { who, $ctx: "City log: the signer agreed that this coordinator step down" })
+          ? t("agreed to appoint {who} coordinator", { who })
+          : t("agreed that {who} step down", { who, $ctx: "City log: the signer agreed that this coordinator step down" })
         : e.pending
           ? e.on
-            ? t("提议任命 {who} 为协调者", { who })
-            : t("提议 {who} 卸任", { who, $ctx: "City log: the signer proposed that this coordinator step down, still awaiting votes" })
+            ? t("proposed appointing {who} coordinator", { who })
+            : t("proposed that {who} step down", {
+                who,
+                $ctx: "City log: the signer proposed that this coordinator step down, still awaiting votes",
+              })
           : e.on
-            ? t("任命 {who} 为协调者", { who })
+            ? t("appointed {who} coordinator", { who })
             : e.who === e.by
-              ? t("卸任协调者", { $ctx: "City log: the signer stepped down as coordinator themselves (name shown first)" })
-              : t("提议 {who} 卸任 · 已生效", {
+              ? t("stepped down as coordinator", { $ctx: "City log: the signer stepped down as coordinator themselves (name shown first)" })
+              : t("proposed that {who} step down · in effect", {
                   who,
                   $ctx: "City log: the signer proposed that this coordinator step down, enough votes, now stepped down",
                 });
     case "polis/curator":
       return e.on
-        ? t("任命 {who} 为策展人", { who })
-        : t("让 {who} 卸任策展人", { who, $ctx: "City log: the signing coordinator removed this person as curator" });
+        ? t("appointed {who} curator", { who })
+        : t("had {who} step down as curator", { who, $ctx: "City log: the signing coordinator removed this person as curator" });
     case "polis/inviter":
       return e.on
-        ? t("任命 {who} 为邀请人", { who })
-        : t("让 {who} 卸任邀请人", { who, $ctx: "City log: the signing coordinator removed this person as inviter" });
+        ? t("appointed {who} inviter", { who })
+        : t("had {who} step down as inviter", { who, $ctx: "City log: the signing coordinator removed this person as inviter" });
     case "polis/review":
-      return e.on ? t("通过「{title}」", { title: e.title || t("未命名") }) : t("驳回「{title}」", { title: e.title || t("未命名") });
+      return e.on
+        ? t("approved “{title}”", { title: e.title || t("Untitled") })
+        : t("Rejected “{title}”", { title: e.title || t("Untitled") });
     default:
       return e.type;
   }
 }
 export const KINDS = (t: T): readonly (readonly [string, string])[] => [
-  ["", t("全部")],
-  ["gate", t("入城", { $ctx: "City log category: applications and admission" })],
-  ["invite", t("邀请")],
-  ["coord", t("协调者")],
-  ["events", t("活动", { $ctx: "City log category: curators, and approving or returning events" })],
-  ["look", t("外观")],
-  ["apps", t("应用", { $ctx: "City log category: this city's default installs and removals" })],
-  ["server", t("服务与密钥", { $ctx: "Embassy section: AI, transcription services and their keys on this city's host" })],
+  ["", t("All")],
+  ["gate", t("Joining", { $ctx: "City log category: applications and admission" })],
+  ["invite", t("Invite")],
+  ["coord", t("Coordinator")],
+  ["events", t("Events", { $ctx: "City log category: curators, and approving or returning events" })],
+  ["look", t("Appearance")],
+  ["apps", t("Apps", { $ctx: "City log category: this city's default installs and removals" })],
+  ["server", t("Services and Keys", { $ctx: "Embassy section: AI, transcription services and their keys on this city's host" })],
 ];
 
 /** Display titles of the five social platforms supported by city social publishing. */
@@ -452,14 +465,17 @@ export const SOCIAL_ORDER: readonly SocialPlatform[] = ["x", "ins", "fb", "bsky"
 export const KEYS = (t: T): Readonly<Record<string, readonly [string, string]>> => ({
   deepseek: [
     "DeepSeek",
-    t("观点归纳、机翻补全、回声的判定", {
+    t("Opinion summaries, machine-translated fill-ins and Echo’s judgments", {
       $ctx: "City key: what the DeepSeek key does for this city (posters, minutes; Echo judging whether a post is about this event)",
     }),
   ],
-  soniox: ["Soniox", t("转写", { $ctx: "City key: what the Soniox key does for this city, turning speech into text while recording" })],
+  soniox: [
+    "Soniox",
+    t("Transcription", { $ctx: "City key: what the Soniox key does for this city, turning speech into text while recording" }),
+  ],
   openrouter: [
     "OpenRouter",
-    t("纪念章绘制、回声的网页搜索", {
+    t("Event badges and Echo’s web search", {
       $ctx: "City key: what the OpenRouter key does for this city, drawing event badges; Echo uses it to search the web",
     }),
   ],
@@ -472,7 +488,9 @@ export const KEYS = (t: T): Readonly<Record<string, readonly [string, string]>> 
 export const APP_KEYS = (t: T): Readonly<Record<string, readonly [string, string, readonly (readonly [string, string])[]]>> => ({
   x: [
     "X",
-    t("居民绑定 X 账号、发帖与排期", { $ctx: "City key: what the X developer app's Client ID and Client Secret do for this city" }),
+    t("Residents connect X accounts, post and schedule", {
+      $ctx: "City key: what the X developer app's Client ID and Client Secret do for this city",
+    }),
     [
       ["clientId", "Client ID"],
       ["clientSecret", "Client Secret"],
@@ -480,30 +498,35 @@ export const APP_KEYS = (t: T): Readonly<Record<string, readonly [string, string
   ],
   ins: [
     "Instagram",
-    t("居民绑定 Instagram 账号、发布图文", { $ctx: "City key: what the Instagram app's ID and secret do for this city" }),
+    t("Residents connect Instagram accounts and publish photo posts", {
+      $ctx: "City key: what the Instagram app's ID and secret do for this city",
+    }),
     [
       [
         "configId",
-        t("统一登录配置编号 (Config ID)", {
+        t("Unified Login Config ID", {
           $ctx: "Instagram Unified Login configuration ID (Config ID), generated in the Meta developer console",
         }),
       ],
-      ["appId", t("应用编号（留空复用 Facebook）", { $ctx: "Instagram App ID; if left empty, the Facebook App ID is reused" })],
-      ["appSecret", t("应用密钥（留空复用 Facebook）", { $ctx: "Instagram App Secret; if left empty, the Facebook App Secret is reused" })],
+      ["appId", t("App ID (leave empty to reuse Facebook)", { $ctx: "Instagram App ID; if left empty, the Facebook App ID is reused" })],
+      [
+        "appSecret",
+        t("App secret (leave empty to reuse Facebook)", { $ctx: "Instagram App Secret; if left empty, the Facebook App Secret is reused" }),
+      ],
     ],
   ],
   fb: [
     "Facebook",
-    t("居民绑定 Facebook 公共主页、发布图文", { $ctx: "City key: what the Facebook app's ID and secret do for this city" }),
+    t("Residents connect Facebook Pages and publish posts", { $ctx: "City key: what the Facebook app's ID and secret do for this city" }),
     [
-      ["appId", t("应用编号", { $ctx: "Instagram App ID, found in the Meta developer console" })],
-      ["appSecret", t("应用密钥", { $ctx: "Instagram App Secret, found in the Meta developer console" })],
+      ["appId", t("App ID", { $ctx: "Instagram App ID, found in the Meta developer console" })],
+      ["appSecret", t("App secret", { $ctx: "Instagram App Secret, found in the Meta developer console" })],
     ],
   ],
   farcaster: [
     "Farcaster",
-    t("居民绑定 Farcaster 账号、发帖", { $ctx: "City key: what the Neynar API key does for this city" }),
-    [["apiKey", t("{name} 密钥", { name: "Neynar API" })]],
+    t("Residents connect Farcaster accounts and post", { $ctx: "City key: what the Neynar API key does for this city" }),
+    [["apiKey", t("{name} key", { name: "Neynar API" })]],
   ],
 });
 /**
@@ -514,86 +537,108 @@ export const CITY_SVC = (t: T): readonly (readonly [string, string, string, stri
   [
     "ai",
     "AI",
-    t("观点归纳、机翻补全、回声的判定", {
+    t("Opinion summaries, machine-translated fill-ins and Echo’s judgments", {
       $ctx: "City key: what the DeepSeek key does for this city (posters, minutes; Echo judging whether a post is about this event)",
     }),
-    t("观点归纳、机翻补全和回声的判定将停止", { $ctx: "Notice before turning off the AI service: which features stop working" }),
+    t("Opinion summaries, machine-translated fill-ins and Echo’s judgments will stop.", {
+      $ctx: "Notice before turning off the AI service: which features stop working",
+    }),
   ],
   [
     "stt",
-    t("语音转写"),
-    t("转写", { $ctx: "City key: what the Soniox key does for this city, turning speech into text while recording" }),
-    t("录音将不再转写为文字", { $ctx: "Notice before turning off the speech transcription service" }),
+    t("Speech to text"),
+    t("Transcription", { $ctx: "City key: what the Soniox key does for this city, turning speech into text while recording" }),
+    t("Recordings will no longer be transcribed.", { $ctx: "Notice before turning off the speech transcription service" }),
   ],
   [
     "zutalk",
-    t("ZuTalk 实时字幕与额度"),
-    t("签发实时字幕流密钥，执行社区转写、翻译与标题提炼"),
-    t("居民在 ZuTalk 中将无法使用本城实时字幕与翻译额度"),
+    t("ZuTalk Live Captions & Quota"),
+    t("Issues live caption tokens and runs community transcription, translation, and title extraction"),
+    t("Residents will not be able to use this city's live captions and translation quota in ZuTalk"),
   ],
   [
     "art",
-    t("纪念章绘制"),
-    t("纪念章绘制、回声的网页搜索", {
+    t("Badge drawing"),
+    t("Event badges and Echo’s web search", {
       $ctx: "City key: what the OpenRouter key does for this city, drawing event badges; Echo uses it to search the web",
     }),
-    t("活动将无法绘制纪念章，回声将不再搜索网页", { $ctx: "Notice before turning off the badge drawing service" }),
+    t("Events will no longer get badges, and Echo will no longer search the web.", {
+      $ctx: "Notice before turning off the badge drawing service",
+    }),
   ],
-  ["echo", t("回声多渠道检索"), t("跨公开社区、搜索引擎与社交平台检索活动提及"), t("回声将无法发起城外多渠道检索与链接快照抓取")],
+  [
+    "echo",
+    t("Echo Multi-Channel Discovery"),
+    t("Searches event mentions across public communities, search engines, and social platforms"),
+    t("Echo will not be able to run external multi-channel discovery or link snapshots"),
+  ],
   [
     "link",
-    t("链接预览"),
-    t("读取外部网页标题、摘要和题图"),
-    t("外部链接将不再显示标题、摘要和题图", { $ctx: "Notice before turning off the link preview service" }),
+    t("Link previews"),
+    t("Fetches titles, summaries and cover images of outside pages"),
+    t("Outside links will no longer show a title, summary and image.", { $ctx: "Notice before turning off the link preview service" }),
   ],
   [
     "shot",
-    t("网页截图"),
-    t("为个人网站和链接生成预览截图"),
-    t("个人网站和链接将不再生成预览截图", { $ctx: "Notice before turning off the web screenshot service" }),
+    t("Web screenshots"),
+    t("Captures preview screenshots of personal sites and links"),
+    t("Personal sites and links will no longer get preview screenshots.", { $ctx: "Notice before turning off the web screenshot service" }),
   ],
   [
     "geo",
-    t("地点提示"),
-    t("搜索活动地点与坐标"),
-    t("填写活动地点时将不再提示地点与坐标", { $ctx: "Notice before turning off the place suggestion service" }),
+    t("Place suggestions"),
+    t("Searches event places and coordinates"),
+    t("Places and coordinates will no longer be suggested when you enter an event’s place.", {
+      $ctx: "Notice before turning off the place suggestion service",
+    }),
   ],
   [
     "sola",
     "Social Layer",
-    t("从 Social Layer 同步活动"),
-    t("将不再从 Social Layer 同步活动", { $ctx: "Notice before turning off the Social Layer service" }),
+    t("Syncs events from Social Layer"),
+    t("Events will no longer sync from Social Layer.", { $ctx: "Notice before turning off the Social Layer service" }),
   ],
   [
     "social",
-    t("社交发布", { $ctx: "Host service name: residents post from this city to X, Instagram, Bluesky and Farcaster" }),
-    t("居民绑定 X、Instagram、Bluesky、Farcaster 账号，发帖与排期", { $ctx: 'What the host service "Social posting" does for this city' }),
-    t("居民将无法发帖或排期，已排期的帖子到时不会发出", {
+    t("Social posting", { $ctx: "Host service name: residents post from this city to X, Instagram, Bluesky and Farcaster" }),
+    t("Residents connect X, Instagram, Bluesky and Farcaster accounts, post and schedule", {
+      $ctx: 'What the host service "Social posting" does for this city',
+    }),
+    t("Residents won’t be able to post or schedule, and scheduled posts won’t go out.", {
       $ctx: "Notice before turning off social posting: scheduled posts that fall due while off are not sent and are marked failed when it is turned on again",
     }),
   ],
-  ["live", t("现场匿名通行"), t("盲签签发本场活动通行证并匿名代转现场观点"), t("现场互动将无法签发匿名通行证")],
+  [
+    "live",
+    t("Live Anonymous Pass"),
+    t("Issues blind-signed live session passes and relays anonymous opinions"),
+    t("Live sessions will not be able to issue anonymous passes"),
+  ],
 ];
 export const keyMark = (t: T, state: string): string =>
   ({
-    ok: t("可用", { $ctx: "API key status: checked and working" }),
-    low: t("余额较低", { $ctx: "API key status: working, but the account balance is below the alert threshold" }),
-    empty: t("余额已用完", { $ctx: "API key status: account balance is used up, calls will be rejected" }),
-    invalid: t("密钥无效", { $ctx: "API key status: key is wrong or has been revoked" }),
-    unreachable: t("检测失败", { $ctx: "API key status: this time the provider could not be reached to check" }),
-    unknown: t("未检测", { $ctx: "API key status: not checked yet" }),
+    ok: t("Working", { $ctx: "API key status: checked and working" }),
+    low: t("Low balance", { $ctx: "API key status: working, but the account balance is below the alert threshold" }),
+    empty: t("Balance used up", { $ctx: "API key status: account balance is used up, calls will be rejected" }),
+    invalid: t("Key not valid", { $ctx: "API key status: key is wrong or has been revoked" }),
+    unreachable: t("Couldn’t check", { $ctx: "API key status: this time the provider could not be reached to check" }),
+    unknown: t("Not checked", { $ctx: "API key status: not checked yet" }),
   })[state] ?? "";
 export function keyLine(t: T, city: string, kind: string, state: string): string {
   const name = ({ deepseek: "DeepSeek", soniox: "Soniox", openrouter: "OpenRouter" } as Readonly<Record<string, string>>)[kind] ?? kind;
   if (state === "empty")
-    return t("{city}：{name} 余额已用完", {
+    return t("{city}: The {name} balance is used up.", {
       city,
       name,
       $note:
         "city is the city's name; name is the provider (DeepSeek, OpenRouter, …). Found before starting that this key's balance has run out, so nothing starts",
     });
   if (state === "invalid")
-    return t("{city}：{name} API 密钥无效", { city, name, $note: "as above: the key is wrong or has been revoked, so nothing starts" });
+    return t("{city}: The {name} API key isn’t valid.", {
+      city,
+      name,
+      $note: "as above: the key is wrong or has been revoked, so nothing starts",
+    });
   return "";
 }
 
@@ -688,7 +733,7 @@ export function Editable({
     }
     const ok = r !== false && typeof r !== "string";
     if (ok) m.current.saved = v;
-    flag(ok ? t("已保存") : typeof r === "string" ? r : t("保存失败"), !ok);
+    flag(ok ? t("Saved") : typeof r === "string" ? r : t("Couldn’t save."), !ok);
     if (m.current.again) {
       m.current.again = false;
       if (n.isConnected && text() !== v) void commit();

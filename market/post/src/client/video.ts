@@ -131,12 +131,12 @@ async function probeVideoMeta(file: Blob, mime: string): Promise<Omit<ReadPostVi
 export async function readPostVideo(file: File): Promise<ReadPostVideo> {
   const mime = normalizedVideoMime(file);
   if (!mime || (mime !== "video/mp4" && mime !== "video/quicktime")) {
-    throw new Error("目前仅支持 MP4 或 MOV 格式的短视频");
+    throw new Error("Only MP4 or MOV short videos are supported right now");
   }
-  if (file.size === 0) throw new Error("无法读取该视频文件");
-  if (file.size > MAX_POST_VIDEO_BYTES) throw new Error("短视频体积过大，上限为 50 MB");
+  if (file.size === 0) throw new Error("Unable to read this video file");
+  if (file.size > MAX_POST_VIDEO_BYTES) throw new Error("Short video is too large (50 MB limit)");
   const bytes = new Uint8Array(await file.arrayBuffer());
-  if (!hasIsoHeader(bytes)) throw new Error("无法识别该视频文件，请确认是有效的 MP4 或 MOV");
+  if (!hasIsoHeader(bytes)) throw new Error("Could not recognize this video file. Please make sure it is a valid MP4 or MOV.");
   const meta = await probeVideoMeta(file, mime).catch(() => ({}));
   return { bytes, mime, ...meta };
 }

@@ -48,14 +48,14 @@ export function EmbassyChannels(props: SolaPageProps & EmbassyChannelsOwner): Re
   const onGenerateWallet = run(async () => {
     const got = await connectWallet(c);
     if (got.account?.name) {
-      toast(t("机器账号 @{name} 已就绪", { name: got.account.name }));
+      toast(t("Machine account @{name} is ready", { name: got.account.name }));
     }
     if (!b) openGroupSheet(got.account);
   });
 
   const copyText = async (value: string, okText: string): Promise<void> => {
     const ok = await copy(value);
-    toast(ok ? okText : t("复制失败"), !ok);
+    toast(ok ? okText : t("Couldn’t copy."), !ok);
   };
 
   return (
@@ -63,7 +63,7 @@ export function EmbassyChannels(props: SolaPageProps & EmbassyChannelsOwner): Re
       <section className="cu-card sl-em-card" data-sola-embassy="account">
         <h3>Social Layer</h3>
         {!served ? (
-          <p className="cu-quiet">{t("此服务器未启用 Social Layer 发件箱")}</p>
+          <p className="cu-quiet">{t("This server doesn’t have Social Layer Outbox turned on.")}</p>
         ) : isWallet && acct ? (
           <div className="sl-em-acct">
             <div className="sl-row">
@@ -80,53 +80,61 @@ export function EmbassyChannels(props: SolaPageProps & EmbassyChannelsOwner): Re
                 </b>
                 <span className="m">{shortAddress(acct.address ?? "")}</span>
               </span>
-              <i className={`cu-tag ${st?.broken ? "bad" : "ok"}`}>{st?.broken ? t("连接已断开") : t("自动续签中")}</i>
+              <i className={`cu-tag ${st?.broken ? "bad" : "ok"}`}>{st?.broken ? t("Disconnected") : t("Auto-renewing")}</i>
               <span className="sl-coord">
                 <button
                   type="button"
                   className="cu-b sm ghost"
                   data-copy-handle=""
-                  onClick={() => void copyText(acct.name, t("已复制账号名"))}
+                  onClick={() => void copyText(acct.name, t("Copied handle"))}
                 >
-                  {t("复制账号名")}
+                  {t("Copy Handle")}
                 </button>
                 <button
                   type="button"
                   className="cu-b sm ghost"
                   data-copy-address=""
-                  onClick={() => void copyText(acct.address ?? "", t("已复制钱包地址"))}
+                  onClick={() => void copyText(acct.address ?? "", t("Copied wallet address"))}
                 >
-                  {t("复制钱包地址")}
+                  {t("Copy Wallet")}
                 </button>
                 {st?.broken && !closed ? (
                   <button type="button" className="cu-b sm primary" disabled={busy} onClick={onGenerateWallet}>
-                    {t("重新连接")}
+                    {t("Reconnect")}
                   </button>
                 ) : null}
               </span>
             </div>
             <p className="cu-to">
-              {t("请在 sola.day 将 @{name} 加入目标群组的管理员名单；主机持有专用密钥并在后台自动续签凭证。", {
-                name: acct.name,
-              })}
+              {t(
+                "Add @{name} as a manager of your target group on sola.day. This server holds its dedicated key and renews sign-in automatically.",
+                {
+                  name: acct.name,
+                },
+              )}
             </p>
           </div>
         ) : (
           <div className="sl-em-acct">
             <div className="sl-row">
               <span className="grow sl-em-main">
-                <b>{acct?.name || b?.account?.name ? t("切换为机器账号") : t("本城专用机器账号")}</b>
+                <b>{acct?.name || b?.account?.name ? t("Switch to Machine Account") : t("Dedicated Machine Account")}</b>
                 <span className="m">
                   {acct?.name || b?.account?.name
-                    ? t("当前为旧版 30 天邮箱凭证（{name}），生成专用密钥账号后可自动续签。", {
-                        name: acct?.name || b?.account?.name || "",
-                      })
-                    : t("主机生成一把专用以太坊密钥并在 Social Layer 自动建号，加入群组管理员后永久自动续签。")}
+                    ? t(
+                        "Currently using a legacy 30-day email login ({name}). Generate a dedicated wallet account to renew automatically.",
+                        {
+                          name: acct?.name || b?.account?.name || "",
+                        },
+                      )
+                    : t(
+                        "Generates a dedicated Ethereum key on this server and creates a Social Layer account that renews automatically once added as a group manager.",
+                      )}
                 </span>
               </span>
               {!closed ? (
                 <button type="button" className="cu-b sm primary" data-sola-wallet="" disabled={busy} onClick={onGenerateWallet}>
-                  {t("生成机器账号")}
+                  {t("Generate Machine Account")}
                 </button>
               ) : null}
             </div>
@@ -145,10 +153,10 @@ export function EmbassyChannels(props: SolaPageProps & EmbassyChannelsOwner): Re
               {!closed ? (
                 <span className="sl-coord">
                   <button type="button" className="cu-b sm" data-sola-regroup="" onClick={() => openGroupSheet()}>
-                    {t("更换组")}
+                    {t("Change Group")}
                   </button>
                   <button type="button" className="cu-b sm danger" data-sola-unbind="" onClick={() => setSheet({ kind: "unbind" })}>
-                    {t("断开")}
+                    {t("Disconnect")}
                   </button>
                 </span>
               ) : null}
@@ -158,9 +166,9 @@ export function EmbassyChannels(props: SolaPageProps & EmbassyChannelsOwner): Re
           <>
             <div className="sl-em-sep" />
             <div className="sl-row">
-              <span className="grow cu-quiet">{t("尚未绑定发送群组")}</span>
+              <span className="grow cu-quiet">{t("No target group selected yet")}</span>
               <button type="button" className="cu-b sm primary" data-sola-pick-group="" onClick={() => openGroupSheet()}>
-                {t("选择组", { $ctx: "Button: pick a group using the Social Layer account already signed in for this city" })}
+                {t("Choose Group", { $ctx: "Button: pick a group using the Social Layer account already signed in for this city" })}
               </button>
             </div>
           </>

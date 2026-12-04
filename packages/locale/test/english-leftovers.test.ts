@@ -12,8 +12,8 @@ test("Garden's sheet after publishing and its card's fields have English words",
 });
 
 test("Post counts an English post against X's 280, not the 140 Chinese characters", () => {
-  expect(domain("post")("{n}/140 字", { n: 68, weight: 136 })).toBe("136/280 characters");
-  expect(domain("post")("第 {n} 段超出 X 字数上限（{used}/140 字）", { n: 2, used: 150, weight: 300 })).toBe(
+  expect(domain("post")("{weight}/280 characters", { n: 68, weight: 136 })).toBe("136/280 characters");
+  expect(domain("post")("Post {n} is over X’s character limit ({weight}/280).", { n: 2, used: 150, weight: 300 })).toBe(
     "Post 2 is over X’s character limit (300/280).",
   );
 });
@@ -48,10 +48,10 @@ test("Facebook Page publishing, Embassy keys, and Services labels resolve Englis
   const te = domain("embassy");
   const ts = domain("pol-services");
   expect([
-    tp("各段合并为一篇公共主页帖子 · 最多 10 张配图"),
-    tp("还有 {n} 张配图将一同发布", { n: 3 }),
-    tp("连接你管理的 Facebook 公共主页后，点击「发布」或「排期」即可直接同步图文帖子与管理评论。"),
-    te("居民绑定 Facebook 公共主页、发布图文", { $ctx: "City key: what the Facebook app's ID and secret do for this city" }),
+    tp("Combines posts into one Page update · up to 10 images"),
+    tp("{n} more images included.", { n: 3 }),
+    tp("Once a Facebook Page you manage is connected, choose Publish or Schedule to post updates with images, and manage comments here."),
+    te("Residents connect Facebook Pages and publish posts", { $ctx: "City key: what the Facebook app's ID and secret do for this city" }),
     ts("Connect a Facebook Page to post updates, schedule and manage comments"),
   ]).toEqual([
     "Combines posts into one Page update · up to 10 images",
@@ -65,17 +65,17 @@ test("Facebook Page publishing, Embassy keys, and Services labels resolve Englis
 test("Post image cropping sheet strings resolve English translations", () => {
   const tp = domain("post");
   expect([
-    tp("裁切"),
-    tp("裁切图片"),
-    tp("自由比例"),
-    tp("1:1 通用"),
-    tp("9:16 竖屏"),
-    tp("应用到全部平台"),
-    tp("仅替换 {name} 预览", { name: "Instagram" }),
-    tp("已裁切并应用到全部平台"),
-    tp("已裁切并替换 {name} 预览", { name: "X" }),
-    tp("已还原 {name} 原图", { name: "Facebook" }),
-    tp("输出尺寸 {w} × {h}", { w: 1080, h: 1350 }),
+    tp("Crop"),
+    tp("Crop image"),
+    tp("Free"),
+    tp("1:1 Square"),
+    tp("9:16 Story"),
+    tp("Apply to all platforms"),
+    tp("Only {name} preview", { name: "Instagram" }),
+    tp("Cropped and applied to all platforms"),
+    tp("Cropped and updated {name} preview", { name: "X" }),
+    tp("Restored original image for {name}", { name: "Facebook" }),
+    tp("Output {w} × {h}", { w: 1080, h: 1350 }),
   ]).toEqual([
     "Crop",
     "Crop image",
@@ -94,13 +94,13 @@ test("Post image cropping sheet strings resolve English translations", () => {
 test("Podcast video extraction and transcript editor labels resolve English translations", () => {
   const t = domain("podcast");
   expect([
-    t("文稿"),
-    t("生成文稿"),
-    t("只改错字，不动声音"),
-    t("保留删除线并跳过这段声音"),
-    t("正在提取音轨… {p}%", { p: 42 }),
-    t("视频文件会自动提取主音轨并保存为轻量音频，原视频不会留在设备上。"),
-    t("这个视频里没有音轨"),
+    t("Transcript"),
+    t("Transcribe"),
+    t("Fix text only without changing audio"),
+    t("Cross out and skip audio while keeping text visible"),
+    t("Extracting audio… {p}%", { p: 42 }),
+    t("Audio will be extracted automatically as a lightweight track. The original video isn’t kept on this device."),
+    t("This video has no audio track."),
   ]).toEqual([
     "Transcript",
     "Transcribe",
@@ -116,14 +116,14 @@ test("Delegated social account sharing and X account-switch hint resolve English
   const tp = domain("post");
   const te = domain("embassy");
   expect([
-    tp("授权代管账号"),
-    tp("代管"),
-    tp("共享授权"),
-    tp("标记为城邦 / 团队共享账号"),
-    tp("仅账号持有人可绑定或解绑该账号"),
-    tp("去大使馆管理"),
-    te("一次性邀请绑定链接"),
-    te("分配权限"),
+    tp("Delegated Accounts"),
+    tp("Delegated"),
+    tp("Sharing"),
+    tp("Share with city team"),
+    tp("Only the account holder can connect or disconnect this account."),
+    tp("Manage in Embassy"),
+    te("One-Time Connect Link"),
+    te("Permissions"),
   ]).toEqual([
     "Delegated Accounts",
     "Delegated",
@@ -188,8 +188,8 @@ test("Kernel Service.about titles/summaries, object-layer errors, and Echo fallb
     tEcho("档案文件"),
     tEcho("档案讨论"),
     tEcho("花园长文"),
-    tEcho("{date} 讨论节点", { date: "11.20" }),
-    tEcho("{date} 共收录 {n} 篇讨论", { date: "11.20", n: 4 }),
+    tEcho("{date} Discussion", { date: "11.20" }),
+    tEcho("{n, plural, one {# mention} other {# mentions}} collected on {date}", { $ctx: "step summary, total", date: "11.20", n: 4 }),
     tEcho("现场共鸣与正向支持"),
     tEcho("不同立场质疑与批评"),
   ];

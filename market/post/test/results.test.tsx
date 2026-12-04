@@ -1,12 +1,16 @@
 // @vitest-environment happy-dom
 
+import { applyLanguages, appWords } from "@pol/locale/words";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, expect, test } from "vitest";
-import type { PostTranslate } from "../src/client/rail.tsx";
+import { afterEach, beforeAll, expect, test } from "vitest";
 import { SendResults } from "../src/client/results.tsx";
 
-const t: PostTranslate = (key, values = {}) => key.replace(/\{(\w+)\}/g, (_, name: string) => String(values[name] ?? ""));
+const t = appWords("post");
+
+beforeAll(async () => {
+  await applyLanguages(["zh-Hans"]);
+});
 
 afterEach(() => {
   document.body.replaceChildren();

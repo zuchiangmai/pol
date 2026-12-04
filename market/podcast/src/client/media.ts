@@ -79,7 +79,7 @@ async function extractVideoSound(file: File, onProgress: (share: number) => void
   const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
   try {
     const audioTrack = await input.getPrimaryAudioTrack();
-    if (!audioTrack) throw new Error("这个视频里没有音轨");
+    if (!audioTrack) throw new Error("This video has no audio track.");
 
     const rate = 44_100;
     const bitrate = 96_000;
@@ -140,9 +140,9 @@ async function extractVideoSound(file: File, onProgress: (share: number) => void
     if (!conversion.isValid) {
       const reasons = conversion.discardedTracks.map((t) => t.reason);
       if (reasons.includes("undecodable_source_codec") || reasons.includes("unknown_source_codec")) {
-        throw new Error("这个视频里的音频格式暂时解不出来");
+        throw new Error("Couldn’t decode the audio format in this video.");
       }
-      throw new Error("提取音轨失败");
+      throw new Error("Couldn’t extract the audio track.");
     }
 
     conversion.onProgress = (p) => onProgress(Math.max(0, Math.min(1, p)));
@@ -150,7 +150,7 @@ async function extractVideoSound(file: File, onProgress: (share: number) => void
     onProgress(1);
 
     const buffer = output.target.buffer;
-    if (!buffer || buffer.byteLength === 0) throw new Error("提取音轨失败");
+    if (!buffer || buffer.byteLength === 0) throw new Error("Couldn’t extract the audio track.");
     const durationMs = maxEndSec > 0 ? Math.round(maxEndSec * 1000) : Math.round(totalSec * 1000);
     return {
       name: file.name,
@@ -219,7 +219,7 @@ export async function compressForStt(
     source.close();
     await output.finalize();
     const buffer = output.target.buffer;
-    if (!buffer || buffer.byteLength === 0) throw new Error("压缩转写音频失败");
+    if (!buffer || buffer.byteLength === 0) throw new Error("Couldn’t compress audio for transcription.");
     out.push({
       session,
       startMs: Math.round((start / rate) * 1000),
@@ -241,7 +241,7 @@ export async function decodeSound(bytes: Uint8Array): Promise<DecodedSound> {
   const input = new Input({ source: new BufferSource(bytes), formats: ALL_FORMATS });
   try {
     const track = await input.getPrimaryAudioTrack();
-    if (!track) throw new Error("这个文件里没有声音");
+    if (!track) throw new Error("This file has no sound.");
     if (!(await track.canDecode())) return decodeWithBrowser(bytes);
     const rate = track.sampleRate;
     const seconds = await input.computeDuration();
@@ -268,7 +268,7 @@ export async function decodeSound(bytes: Uint8Array): Promise<DecodedSound> {
         sample.close();
       }
     }
-    if (end === 0) throw new Error("读不出这个音频文件");
+    if (end === 0) throw new Error("Couldn’t read this audio file.");
     const samples = mono.subarray(0, end);
     return { sampleRate: rate, samples, durationMs: Math.round((end / rate) * 1000), peaks: computePeaks(samples, 240), cues: [] };
   } finally {
@@ -308,7 +308,7 @@ export async function encodeEpisode(
   source.close();
   await output.finalize();
   const buffer = output.target.buffer;
-  if (!buffer) throw new Error("导出失败");
+  if (!buffer) throw new Error("Couldn’t export.");
   const body = new Uint8Array(buffer);
   if (format === "m4a") return { bytes: body, mime: MIME.m4a, ext: "m4a" };
   const tag = id3Tag(tags);

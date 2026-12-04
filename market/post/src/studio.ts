@@ -1005,7 +1005,7 @@ export function postStudio(ctx: PostCtx): PostModel {
         const isVideo = isVideoMime(m.mime);
         const maxBytes = isVideo ? MAX_POST_VIDEO_BYTES : MAX_POST_IMAGE_BYTES;
         if (bytes.byteLength > maxBytes) {
-          throw refusal(isVideo ? "短视频不能超过 50 MB" : "单张配图不能超过 5 MB");
+          throw refusal(isVideo ? "Short video cannot exceed 50 MB" : "Each image must be 5 MB or smaller.");
         }
         if (bytes.byteLength <= SOCIAL_UPLOAD_CHUNK_BYTES) {
           await svc.call("upload", { bytes, mime: m.mime });
@@ -1033,7 +1033,11 @@ export function postStudio(ctx: PostCtx): PostModel {
     for (let i = 0; i < xPosts.length; i++) {
       const metrics = measureXPost(xPosts[i]?.text ?? "");
       if (metrics.over) {
-        throw refusal("第 {n} 段超出 X 字数上限（{used}/140 字）", { n: i + 1, used: metrics.cjkUsed, weight: metrics.weighted });
+        throw refusal("Post {n} is over X’s character limit ({weight}/280).", {
+          n: i + 1,
+          used: metrics.cjkUsed,
+          weight: metrics.weighted,
+        });
       }
     }
   };
@@ -1189,7 +1193,7 @@ export function postStudio(ctx: PostCtx): PostModel {
 
     async duplicateDraft(draftId) {
       const found = localCell.getSnapshot().drafts.find((d) => d.id === draftId);
-      if (!found) throw new Error("草稿不存在");
+      if (!found) throw new Error("Couldn’t find this draft.");
       const now = ctx.clock.now();
       const copy: PostDraft = {
         ...found,
@@ -1213,13 +1217,13 @@ export function postStudio(ctx: PostCtx): PostModel {
 
     async togglePinDraft(draftId) {
       const found = localCell.getSnapshot().drafts.find((d) => d.id === draftId);
-      if (!found) throw new Error("草稿不存在");
+      if (!found) throw new Error("Couldn’t find this draft.");
       await putDraft({ ...found, pinned: !found.pinned });
     },
 
     async setSlotTimes(times) {
       const cleaned = [...new Set(times.map((t) => t.trim()).filter((t) => SLOT_TIME.test(t)))].sort();
-      if (cleaned.length === 0) throw new Error("时间槽格式应为 HH:MM");
+      if (cleaned.length === 0) throw new Error("Enter each time as HH:MM, like 12:00.");
       await SlotStore.put(ctx.data, "prefs", { times: cleaned });
       updateLocal({ slotTimes: cleaned });
     },
@@ -1245,10 +1249,10 @@ export function postStudio(ctx: PostCtx): PostModel {
     async publishDraft({ draftId, insSlides }) {
       const snap = localCell.getSnapshot();
       const found = snap.drafts.find((d) => d.id === draftId);
-      if (!found) throw new Error("草稿不存在");
+      if (!found) throw new Error("Couldn’t find this draft.");
       const draft = pinDraft(found, platformsNow());
       const nonEmptySegments = contentOf(draft);
-      if (nonEmptySegments.length === 0) throw new Error("请先输入正文内容");
+      if (nonEmptySegments.length === 0) throw new Error("Write something first.");
 
       const scheduled = draft.scheduledAt !== undefined && draft.submitted !== false;
       const before = new Map((draft.outcomes ?? []).map((o) => [targetKey(o), o]));
@@ -1260,7 +1264,11 @@ export function postStudio(ctx: PostCtx): PostModel {
       const chosen = wanted.filter(usable);
       const skipped = wanted.filter((tg) => !usable(tg));
       if (wanted.length === 0) {
-        throw new Error(scheduled && before.size === 0 ? "草稿已排期，如需立即发出请先取消排期" : "请至少选择一个发布目标");
+        throw new Error(
+          scheduled && before.size === 0
+            ? "This draft is scheduled. To send it now, unschedule it first."
+            : "Choose at least one destination.",
+        );
       }
       const ordered = [...chosen].sort((a, b) => SOCIAL_PLATFORMS.indexOf(a.platform) - SOCIAL_PLATFORMS.indexOf(b.platform));
       if (ordered.some((tg) => tg.platform === "x")) assertXWithinLimit(draft);
@@ -1426,10 +1434,10 @@ export function postStudio(ctx: PostCtx): PostModel {
     async scheduleDraft({ draftId, runAt, insSlides }) {
       const snap = localCell.getSnapshot();
       const found = snap.drafts.find((d) => d.id === draftId);
-      if (!found) throw new Error("草稿不存在");
+      if (!found) throw new Error("Couldn’t find this draft.");
       const draft = pinDraft(found, platformsNow());
-      if (contentOf(draft).length === 0) throw new Error("请先输入正文内容");
-      if (runAt <= ctx.clock.now()) throw new Error("排期时间需要晚于当前时间");
+      if (contentOf(draft).length === 0) throw new Error("Write something first.");
+      if (runAt <= ctx.clock.now()) throw new Error("Choose a time in the future.");
 
       const before = new Map((draft.outcomes ?? []).map((o) => [targetKey(o), o]));
       const pendingTargets = draft.targets.filter(
@@ -1471,7 +1479,7 @@ export function postStudio(ctx: PostCtx): PostModel {
           sentCount += 1;
         }
       }
-      if (targets.length === 0) throw new Error("请至少选择一个发布目标");
+      if (targets.length === 0) throw new Error("Choose at least one destination.");
 
       const { withdrawn: _, ...kept } = draft;
       await putDraft({ ...kept, targets, outcomes, scheduledAt: Math.round(runAt), submitted: true });
@@ -1481,7 +1489,7 @@ export function postStudio(ctx: PostCtx): PostModel {
 
     async unscheduleDraft(draftId) {
       const draft = localCell.getSnapshot().drafts.find((d) => d.id === draftId);
-      if (!draft) throw new Error("草稿不存在");
+      if (!draft) throw new Error("Couldn’t find this draft.");
       let told = true;
       for (const platform of new Set(draft.targets.map((t) => t.platform))) {
         const svc = socialBridge(ctx, platform);
@@ -1509,17 +1517,17 @@ export function postStudio(ctx: PostCtx): PostModel {
     refreshConnections,
 
     async startPlatformAuth(platform, owner, returnTo) {
-      if (owner === "delegated") throw refusal("仅账号持有人可绑定或解绑该账号");
+      if (owner === "delegated") throw refusal("Only the account holder can connect or disconnect this account.");
       const svc = socialBridge(ctx, platform);
-      if (!svc) throw new Error("此平台服务尚未连接");
+      if (!svc) throw new Error("This platform isn’t connected yet.");
       const res = await svc.call("auth", { returnTo: returnTo || "/post", ...(owner === "city" ? { owner: "city" } : {}) });
       return { kind: res.kind, ...(res.url ? { url: res.url } : {}) };
     },
 
     async connectPlatform(platform, input) {
-      if (input.owner === "delegated") throw refusal("仅账号持有人可绑定或解绑该账号");
+      if (input.owner === "delegated") throw refusal("Only the account holder can connect or disconnect this account.");
       const svc = socialBridge(ctx, platform);
-      if (!svc) throw new Error("此平台服务尚未连接");
+      if (!svc) throw new Error("This platform isn’t connected yet.");
       const res = await svc.call("login", {
         kind: input.kind,
         ...(input.owner === "city" ? { owner: "city" } : {}),
@@ -1554,7 +1562,7 @@ export function postStudio(ctx: PostCtx): PostModel {
     },
 
     async disconnectPlatform(platform, account) {
-      if (account?.owner === "delegated") throw refusal("仅账号持有人可绑定或解绑该账号");
+      if (account?.owner === "delegated") throw refusal("Only the account holder can connect or disconnect this account.");
       const svc = socialBridge(ctx, platform);
       const dropFromDrafts = async (owner: AccountOwner, id: string | undefined): Promise<void> => {
         for (const d of localCell.getSnapshot().drafts) {
@@ -1586,7 +1594,7 @@ export function postStudio(ctx: PostCtx): PostModel {
         await Grants.remove(ctx.store, { key, to: city }).catch(() => {});
       };
       if (account?.owner === "city") {
-        if (!svc) throw new Error("此平台服务尚未连接");
+        if (!svc) throw new Error("This platform isn’t connected yet.");
         await svc.call("logout", { owner: "city", account: account.id });
         await revokeGrantFor("city", account.id);
         await dropFromDrafts("city", account.id);
@@ -1611,18 +1619,18 @@ export function postStudio(ctx: PostCtx): PostModel {
     },
 
     async setAccountGrant(input) {
-      if (input.owner === "delegated") throw refusal("仅账号持有人可修改共享授权");
+      if (input.owner === "delegated") throw refusal("Only the account holder can change team sharing.");
       const cityView = ctx.city.now();
       const city = cityView.did;
       const me = cityView.me;
-      if (!city) throw refusal("尚未加入城邦");
-      if (!me) throw refusal("请先登录城邦身份");
+      if (!city) throw refusal("Not joined to a city yet.");
+      if (!me) throw refusal("Sign in to your city identity first.");
       if (input.owner === "city" && !cityView.roles.includes("coordinator")) {
-        throw refusal("仅城邦协调者可修改城邦账号授权");
+        throw refusal("Only a city coordinator can change city account sharing.");
       }
       const holder = input.owner === "city" ? city : me;
       const account = input.account.trim();
-      if (!account) throw refusal("未指定要授权的账号");
+      if (!account) throw refusal("Select an account to share.");
 
       const members: string[] = [];
       const seenMembers = new Set<string>();
@@ -1630,7 +1638,7 @@ export function postStudio(ctx: PostCtx): PostModel {
         const did = raw.trim();
         if (!did) continue;
         if (!DID_PATTERN.test(did) || did.length > 256) {
-          throw refusal("请输入有效的 DID，例如 did:zu:...");
+          throw refusal("Enter a valid DID, such as did:zu:...");
         }
         if (did === holder || seenMembers.has(did)) continue;
         seenMembers.add(did);
@@ -1642,7 +1650,7 @@ export function postStudio(ctx: PostCtx): PostModel {
         if ((SOCIAL_GRANT_ROLES as readonly string[]).includes(r) && !roles.includes(r)) roles.push(r);
       }
       if (input.shared && members.length === 0 && roles.length === 0) {
-        throw refusal("请至少选择一位授权成员或团队角色");
+        throw refusal("Select at least one member or team role.");
       }
       const handle = input.handle?.trim().slice(0, 200);
       const accountName = input.name?.trim().slice(0, 500);
@@ -1664,14 +1672,14 @@ export function postStudio(ctx: PostCtx): PostModel {
     },
 
     async revokeAccountGrant(account) {
-      if (account.owner === "delegated") throw refusal("仅账号持有人可修改共享授权");
+      if (account.owner === "delegated") throw refusal("Only the account holder can change team sharing.");
       const cityView = ctx.city.now();
       const city = cityView.did;
       const me = cityView.me;
-      if (!city) throw refusal("尚未加入城邦");
-      if (!me) throw refusal("请先登录城邦身份");
+      if (!city) throw refusal("Not joined to a city yet.");
+      if (!me) throw refusal("Sign in to your city identity first.");
       if (account.owner === "city" && !cityView.roles.includes("coordinator")) {
-        throw refusal("仅城邦协调者可修改城邦账号授权");
+        throw refusal("Only a city coordinator can change city account sharing.");
       }
       const holder = account.owner === "city" ? city : me;
       const key = grantKey(account.platform, holder, account.id);
@@ -1830,9 +1838,9 @@ export function postStudio(ctx: PostCtx): PostModel {
 
     async sendReply(entry, text) {
       const trimmed = text.trim();
-      if (!trimmed) throw new Error("回复内容不能为空");
+      if (!trimmed) throw new Error("Write a reply first.");
       const svc = socialBridge(ctx, entry.platform);
-      if (!svc) throw new Error("此平台服务尚未连接");
+      if (!svc) throw new Error("This platform isn’t connected yet.");
       const id = replyIdempotencyKey(entry, trimmed);
       await askSameSendAgainWhenLate(() =>
         svc.call("reply", {
@@ -1877,9 +1885,9 @@ export function postStudio(ctx: PostCtx): PostModel {
 
     async polishSegment(text, mode) {
       const ai = ctx["svc.ai"];
-      if (!ai) throw new Error("当前城邦尚未启用 AI 服务");
+      if (!ai) throw new Error("AI isn’t turned on in this city.");
       const trimmed = text.trim();
-      if (!trimmed) throw new Error("请先输入正文内容");
+      if (!trimmed) throw new Error("Write something first.");
       const prompt =
         mode === "polish"
           ? `Polish the following social media post in its original language. Preserve its meaning and keep a restrained, measured tone within 260 Latin characters (or 130 CJK characters). Output only the rewritten post text:\n\n${trimmed}`
@@ -1933,7 +1941,7 @@ export function postStudio(ctx: PostCtx): PostModel {
       if (eventsSlice) await localReady(eventsSlice).catch(() => {});
       else if (sharedCalendar) await domainCalendarReady(sharedCalendar).catch(() => {});
       const row = events.getSnapshot().rows.get(event);
-      if (!row) throw refusal("这场活动没有开启发布");
+      if (!row) throw refusal("This event hasn’t turned on Post.");
       const id = eventDraftId(kind, event);
       if (localCell.getSnapshot().drafts.some((d) => d.id === id)) return id;
 
@@ -1971,7 +1979,7 @@ export function postStudio(ctx: PostCtx): PostModel {
 
     async splitTextToSegments(title, text) {
       const trimmed = text.trim();
-      if (!trimmed) throw new Error("请先选择有正文的素材");
+      if (!trimmed) throw new Error("Choose an item that has text.");
       const ai = ctx["svc.ai"];
       if (ai) {
         try {

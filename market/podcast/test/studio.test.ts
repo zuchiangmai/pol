@@ -888,7 +888,7 @@ test("podSpacesUnit and podFormsUnit are order-invariant and studio bookRoom / c
     contact: { channel: "Telegram", value: "@ada_pod" },
   });
 
-  await expect(m.cancelRoomBooking?.("did:zu:bob~h-bob")).rejects.toThrow("只能取消自己的预订");
+  await expect(m.cancelRoomBooking?.("did:zu:bob~h-bob")).rejects.toThrow("You can only cancel your own bookings.");
 
   await m.cancelRoomBooking?.(booked?.holdId ?? "");
   await dev.settle();

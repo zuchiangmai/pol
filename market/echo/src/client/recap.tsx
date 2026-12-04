@@ -16,18 +16,18 @@ export function EchoRecapLine({ sub, phase, surface, role, from, useRecap, t }: 
   if (phase !== "after" || surface !== "recap" || !hostsEvent(role) || !row) return null;
   return (
     <div className="ec-recap">
-      <b className="ec-recap-h">{t("传播回声")}</b>
+      <b className="ec-recap-h">{t("Echo", { $ctx: "recap card heading" })}</b>
       <span className="ec-recap-m">
         <b>{fmt.number(row.inCity)}</b>
-        <span>{t("城内衍生")}</span>
+        <span>{t("In the city")}</span>
       </span>
       <span className="ec-recap-m">
         <b>{fmt.number(row.outside)}</b>
-        <span>{t("城外提及")}</span>
+        <span>{t("Outside mentions")}</span>
       </span>
-      {row.pending > 0 ? <span className="ec-recap-wait">{t("待确认 {n}", { n: row.pending })}</span> : null}
+      {row.pending > 0 ? <span className="ec-recap-wait">{t("{n} to confirm", { n: row.pending })}</span> : null}
       <a className="ec-recap-a" href={withFrom(`/echo/e/${encodeURIComponent(sub)}`, from)}>
-        {t("完整报告")}
+        {t("Full report")}
         <ChevronRight size={16} aria-hidden="true" />
       </a>
     </div>

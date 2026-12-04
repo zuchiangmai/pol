@@ -132,12 +132,12 @@ export function computePeaks(samples: Float32Array, bins = 240): number[] {
 /** Decodes a whole file at once with the browser's own decoder, as mono: for a browser without WebCodecs. */
 export async function decodeWithBrowser(bytes: Uint8Array): Promise<DecodedSound> {
   const Ctor = globalThis.AudioContext;
-  if (typeof Ctor !== "function") throw new Error("这个浏览器不能读这种音频");
+  if (typeof Ctor !== "function") throw new Error("This browser can’t read this type of audio.");
   const ctx = new Ctor();
   try {
     const copy = bytes.slice();
     const buf = await ctx.decodeAudioData(copy.buffer).catch(() => {
-      throw new Error("读不出这个音频文件");
+      throw new Error("Couldn’t read this audio file.");
     });
     const mono = new Float32Array(buf.length);
     for (let c = 0; c < buf.numberOfChannels; c++) {
@@ -539,7 +539,7 @@ export function createRecorder() {
     state: state as Source<LiveRecorderState>,
     async start(deviceId?: string): Promise<void> {
       const md = globalThis.navigator?.mediaDevices;
-      if (!md?.getUserMedia) throw new Error("这个浏览器不能录音");
+      if (!md?.getUserMedia) throw new Error("This browser can’t record.");
       chunks = [];
       stream = await md.getUserMedia({
         audio: {

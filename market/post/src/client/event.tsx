@@ -25,8 +25,8 @@ export function PostPromote({ sub, phase, surface, role, from, useEvents, useCit
     <a className="row-link" href={withFrom(eventDraftAddress(sub, "promote"), from)}>
       <Megaphone size={18} aria-hidden="true" />
       <span className="row-link-t">
-        <b>{t("发预热帖")}</b>
-        <span>{t("用活动的标题、时间和地点起一份草稿，确认后再发")}</span>
+        <b>{t("Write a warm-up post")}</b>
+        <span>{t("Starts a draft from the event’s title, time and place. Nothing is sent until you confirm.")}</span>
       </span>
       <ChevronRight size={16} aria-hidden="true" />
     </a>
@@ -43,8 +43,10 @@ export function PostNext({ sub, phase, surface, role, from, useEvents, useCity, 
     <a className="row-link" href={withFrom(eventDraftAddress(sub, "recap"), from)}>
       <NotebookPen size={18} aria-hidden="true" />
       <span className="row-link-t">
-        <b>{t("用本场资料写复盘连帖")}</b>
-        <span>{n > 0 ? t("带入 {n} 件可公开的资料", { n: fmt.number(n) }) : t("本场还没有可公开的资料，先从标题和时间写起")}</span>
+        <b>{t("Write a recap thread from this event’s materials")}</b>
+        <span>
+          {n > 0 ? t("Brings in {n} public materials", { n: fmt.number(n) }) : t("No public materials yet. Start from the title and time.")}
+        </span>
       </span>
       <ChevronRight size={16} aria-hidden="true" />
     </a>

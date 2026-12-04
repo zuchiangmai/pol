@@ -56,7 +56,7 @@ export function platformSupportsVideo(platform: SocialPlatform): boolean {
 /** Explains why a platform cannot directly publish video, or `undefined` when supported. */
 export function unsupportedVideoReason(platform: SocialPlatform, t: VideoTranslate = defaultTranslate): string | undefined {
   if (platformSupportsVideo(platform)) return undefined;
-  return t("{name} 暂不支持原生短视频直发，请取消勾选 {name} 后再发布", { name: PLATFORM_LABEL[platform] });
+  return t("{name} does not support direct native video publishing yet. Uncheck {name} to publish.", { name: PLATFORM_LABEL[platform] });
 }
 
 function formatVideoMimeLabel(mime: string): string {
@@ -77,7 +77,7 @@ function checkSingleVideo(video: MediaAttachment, platform: "x" | "ins" | "fb", 
     issues.push({
       platform,
       code: "format",
-      message: t("{name} 仅支持 MP4 或 MOV（H.264/AAC）短视频，当前格式为 {fmt}", {
+      message: t("{name} only supports MP4 or MOV (H.264/AAC) short videos (current format: {fmt})", {
         name,
         fmt: formatVideoMimeLabel(video.mime),
       }),
@@ -89,7 +89,7 @@ function checkSingleVideo(video: MediaAttachment, platform: "x" | "ins" | "fb", 
     issues.push({
       platform,
       code: "size",
-      message: t("{name} 短视频体积超出 50 MB 上限（当前 {mb} MB）", { name, mb }),
+      message: t("{name} short video exceeds the 50 MB limit ({mb} MB)", { name, mb }),
     });
   }
 
@@ -100,7 +100,7 @@ function checkSingleVideo(video: MediaAttachment, platform: "x" | "ins" | "fb", 
         issues.push({
           platform,
           code: "duration",
-          message: t("X 短视频时长上限为 2 分 20 秒（140 秒），当前为 {dur}", { dur }),
+          message: t("X short videos can be up to 2:20 (140s); current duration is {dur}", { dur }),
         });
       }
     } else if (platform === "ins") {
@@ -108,20 +108,20 @@ function checkSingleVideo(video: MediaAttachment, platform: "x" | "ins" | "fb", 
         issues.push({
           platform,
           code: "duration",
-          message: t("Instagram Reels 短视频时长至少 3 秒（当前 {dur}）", { dur }),
+          message: t("Instagram Reels must be at least 3 seconds long (current: {dur})", { dur }),
         });
       } else if (video.durationMs > 900_000) {
         issues.push({
           platform,
           code: "duration",
-          message: t("Instagram Reels 短视频时长上限为 15 分钟（当前 {dur}）", { dur }),
+          message: t("Instagram Reels can be up to 15 minutes long (current: {dur})", { dur }),
         });
       }
     } else if (video.durationMs < 1_000 || video.durationMs > 1_200_000) {
       issues.push({
         platform,
         code: "duration",
-        message: t("Facebook 公共主页短视频时长需在 1 秒至 20 分钟之间（当前 {dur}）", { dur }),
+        message: t("Facebook Page short videos must be between 1 second and 20 minutes (current: {dur})", { dur }),
       });
     }
   }
@@ -132,13 +132,13 @@ function checkSingleVideo(video: MediaAttachment, platform: "x" | "ins" | "fb", 
       issues.push({
         platform,
         code: "aspect",
-        message: t("X 视频宽高比需在 1:3 至 3:1 之间（当前 {w}×{h}）", { w: video.width, h: video.height }),
+        message: t("X video aspect ratio must be between 1:3 and 3:1 (current: {w}×{h})", { w: video.width, h: video.height }),
       });
     } else if (platform === "ins" && (ratio < 0.4 || ratio > 1.95)) {
       issues.push({
         platform,
         code: "aspect",
-        message: t("Instagram Reels 视频宽高比需在 9:16 至 1.91:1 之间（当前 {w}×{h}）", {
+        message: t("Instagram Reels video aspect ratio must be between 9:16 and 1.91:1 (current: {w}×{h})", {
           w: video.width,
           h: video.height,
         }),
@@ -147,7 +147,7 @@ function checkSingleVideo(video: MediaAttachment, platform: "x" | "ins" | "fb", 
       issues.push({
         platform,
         code: "aspect",
-        message: t("Facebook 视频宽高比需在 9:16 至 16:9 之间（当前 {w}×{h}）", { w: video.width, h: video.height }),
+        message: t("Facebook video aspect ratio must be between 9:16 and 16:9 (current: {w}×{h})", { w: video.width, h: video.height }),
       });
     }
   }
@@ -176,7 +176,7 @@ export function validateDraftVideoForPlatform(
         issues.push({
           platform,
           code: "mixed",
-          message: t("第 {n} 段在 X 仅支持单段短视频，不能与图片或其他视频混排", { n: idx + 1 }),
+          message: t("Segment {n} on X only supports a single short video and cannot be mixed with images or other videos", { n: idx + 1 }),
         });
       }
       for (const v of vids) issues.push(...checkSingleVideo(v, "x", t));
@@ -192,8 +192,8 @@ export function validateDraftVideoForPlatform(
       code: "mixed",
       message:
         platform === "ins"
-          ? t("Instagram Reels 每次仅支持发布 1 段短视频，不支持图文混排或多段视频")
-          : t("Facebook 公共主页每次仅支持直发 1 段短视频，不支持图文混排或多段视频"),
+          ? t("Instagram Reels only supports 1 short video per post and cannot mix images or multiple videos")
+          : t("Facebook Page only supports 1 short video per post and cannot mix images or multiple videos"),
     });
   }
   for (const v of allVideos) {

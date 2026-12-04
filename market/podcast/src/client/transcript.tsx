@@ -63,7 +63,7 @@ export function TranscriptPanel(props: TranscriptProps): ReactNode {
   const hasSegs = states.length > 0;
   const hasActive = states.some((v) => v.state === "active");
   const job = draft.transcriptJob;
-  const fallbackSpeaker = (id: string): string => t("说话人 {n}", { n: id });
+  const fallbackSpeaker = (id: string): string => t("Speaker {n}", { n: id });
 
   const needle = query.trim().toLocaleLowerCase();
   const matches = useMemo(() => (needle ? states.filter((v) => v.seg.text.toLocaleLowerCase().includes(needle)) : []), [states, needle]);
@@ -140,31 +140,31 @@ export function TranscriptPanel(props: TranscriptProps): ReactNode {
 
   const doExport = (format: "txt" | "srt" | "vtt"): void => {
     exportTranscript(draft, format, fallbackSpeaker)
-      .then(() => toast(t("已导出文稿")))
+      .then(() => toast(t("Transcript exported")))
       .catch((err) => toast(errText(err), true));
   };
 
   return (
-    <section className="pc-marks pc-transcript" aria-label={t("文稿")}>
+    <section className="pc-marks pc-transcript" aria-label={t("Transcript")}>
       <div className="pc-tr-head">
         <div className="pc-tr-title">
-          <h2>{t("文稿")}</h2>
-          {hasSegs ? <span className="pc-muted pc-small">{t("{n} 段", { n: states.length })}</span> : null}
+          <h2>{t("Transcript")}</h2>
+          {hasSegs ? <span className="pc-muted pc-small">{t("{n} segments", { n: states.length })}</span> : null}
         </div>
         <div className="pc-tr-head-actions">
           {hasActive ? (
             <div className="pc-tr-exports">
-              <Button onClick={() => doExport("txt")}>{t("导出 TXT")}</Button>
-              <Button onClick={() => doExport("srt")}>{t("导出 SRT")}</Button>
-              <Button onClick={() => doExport("vtt")}>{t("导出 VTT")}</Button>
+              <Button onClick={() => doExport("txt")}>{t("Export TXT")}</Button>
+              <Button onClick={() => doExport("srt")}>{t("Export SRT")}</Button>
+              <Button onClick={() => doExport("vtt")}>{t("Export VTT")}</Button>
             </div>
           ) : null}
           {job?.status === "pending" ? (
             <>
               <span className="pc-pill pc-small" role="status">
-                {t("正在转写…（第 {a}/{b} 段）", { a: job.chunkIndex + 1, b: job.totalChunks })}
+                {t("Transcribing… ({a}/{b})", { a: job.chunkIndex + 1, b: job.totalChunks })}
               </span>
-              <Button onClick={() => run(cancelTranscript?.(draft.id) ?? Promise.resolve())}>{t("取消转写")}</Button>
+              <Button onClick={() => run(cancelTranscript?.(draft.id) ?? Promise.resolve())}>{t("Cancel Transcription")}</Button>
             </>
           ) : job?.status === "failed" ? (
             <>
@@ -173,9 +173,9 @@ export function TranscriptPanel(props: TranscriptProps): ReactNode {
                 disabled={!snap.sttAvailable}
                 onClick={() => run(resumeTranscript?.(draft.id) ?? Promise.resolve())}
               >
-                {t("重试转写")}
+                {t("Retry")}
               </Button>
-              <Button onClick={() => run(cancelTranscript?.(draft.id) ?? Promise.resolve())}>{t("取消")}</Button>
+              <Button onClick={() => run(cancelTranscript?.(draft.id) ?? Promise.resolve())}>{t("Cancel")}</Button>
             </>
           ) : (
             <Button
@@ -183,7 +183,7 @@ export function TranscriptPanel(props: TranscriptProps): ReactNode {
               disabled={!snap.sttAvailable || busy || !hasVoice}
               onClick={startTranscription}
             >
-              {busy ? t("正在准备音频…") : hasSegs ? t("重新转写") : t("生成文稿")}
+              {busy ? t("Preparing audio…") : hasSegs ? t("Transcribe Again") : t("Transcribe")}
             </Button>
           )}
         </div>
@@ -201,8 +201,8 @@ export function TranscriptPanel(props: TranscriptProps): ReactNode {
             <input
               type="search"
               className="pc-input"
-              aria-label={t("搜索文稿")}
-              placeholder={t("搜索文稿…")}
+              aria-label={t("Search transcript")}
+              placeholder={t("Search transcript…")}
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value);
@@ -212,12 +212,12 @@ export function TranscriptPanel(props: TranscriptProps): ReactNode {
             {needle ? (
               <span className="pc-tr-search-nav">
                 <span className="pc-muted pc-small">
-                  {matches.length > 0 ? t("第 {a}/{b} 处", { a: safeCursor + 1, b: matches.length }) : t("无匹配")}
+                  {matches.length > 0 ? t("{a} of {b}", { a: safeCursor + 1, b: matches.length }) : t("No matches")}
                 </span>
                 <button
                   type="button"
                   className="pc-mini"
-                  aria-label={t("上一处")}
+                  aria-label={t("Previous match")}
                   disabled={matches.length === 0}
                   onClick={() => jumpMatch(safeCursor - 1)}
                 >
@@ -226,7 +226,7 @@ export function TranscriptPanel(props: TranscriptProps): ReactNode {
                 <button
                   type="button"
                   className="pc-mini"
-                  aria-label={t("下一处")}
+                  aria-label={t("Next match")}
                   disabled={matches.length === 0}
                   onClick={() => jumpMatch(safeCursor + 1)}
                 >
@@ -236,7 +236,7 @@ export function TranscriptPanel(props: TranscriptProps): ReactNode {
             ) : null}
           </div>
           {speakers.length > 0 ? (
-            <section className="pc-tr-speakers" aria-label={t("说话人")}>
+            <section className="pc-tr-speakers" aria-label={t("Speaker")}>
               {speakers.map((id) =>
                 renamingSpeaker === id ? (
                   <form
@@ -249,7 +249,7 @@ export function TranscriptPanel(props: TranscriptProps): ReactNode {
                   >
                     <input
                       className="pc-input"
-                      aria-label={t("说话人名称")}
+                      aria-label={t("Speaker name")}
                       value={speakerText}
                       onChange={(e) => setSpeakerText(e.target.value)}
                       onKeyDown={(e) => {
@@ -257,10 +257,10 @@ export function TranscriptPanel(props: TranscriptProps): ReactNode {
                       }}
                     />
                     <button type="submit" className="pc-link">
-                      {t("保存")}
+                      {t("Save")}
                     </button>
                     <button type="button" className="pc-link pc-muted" onClick={() => setRenamingSpeaker(null)}>
-                      {t("取消")}
+                      {t("Cancel")}
                     </button>
                   </form>
                 ) : (
@@ -268,7 +268,7 @@ export function TranscriptPanel(props: TranscriptProps): ReactNode {
                     key={id}
                     type="button"
                     className="pc-tr-speaker"
-                    title={t("点击修改说话人名字")}
+                    title={t("Rename speaker")}
                     onClick={() => {
                       setRenamingSpeaker(id);
                       setSpeakerText(draft.transcript?.speakers[id] ?? "");
@@ -284,16 +284,16 @@ export function TranscriptPanel(props: TranscriptProps): ReactNode {
       ) : null}
 
       {selected.size > 0 ? (
-        <section className="pc-tr-bulk" aria-label={t("批量编辑文稿")}>
-          <span className="pc-small">{t("已选 {n} 段", { n: selected.size })}</span>
+        <section className="pc-tr-bulk" aria-label={t("Edit selected segments")}>
+          <span className="pc-small">{t("{n} selected", { n: selected.size })}</span>
           <span className="pc-grow" />
-          <Button onClick={() => runBatch("ignoreTranscript", [...selected])}>{t("忽略")}</Button>
+          <Button onClick={() => runBatch("ignoreTranscript", [...selected])}>{t("Ignore")}</Button>
           <Button variant="danger" onClick={() => runBatch("deleteTranscript", [...selected])}>
-            {t("删除")}
+            {t("Delete")}
           </Button>
-          <Button onClick={() => runBatch("restoreTranscript", [...selected])}>{t("恢复")}</Button>
+          <Button onClick={() => runBatch("restoreTranscript", [...selected])}>{t("Restore")}</Button>
           <button type="button" className="pc-link" onClick={() => setSelected(new Set())}>
-            {t("取消选择")}
+            {t("Clear selection")}
           </button>
         </section>
       ) : null}
@@ -301,11 +301,19 @@ export function TranscriptPanel(props: TranscriptProps): ReactNode {
       {!hasSegs ? (
         <div className="pc-tr-empty">
           {job?.status === "pending" ? (
-            <p className="pc-muted pc-small">{t("音频已送往转写，可继续剪辑或离开页面，转好会自动出现在这里。")}</p>
+            <p className="pc-muted pc-small">
+              {t("Transcribing in the background. Feel free to keep editing or leave this page—the transcript will appear automatically.")}
+            </p>
           ) : !snap.sttAvailable ? (
-            <p className="pc-muted pc-small">{t("本城还没有开通语音转写服务；从「现场录音」导入带有字幕的录音时会自动载入。")}</p>
+            <p className="pc-muted pc-small">
+              {t("Speech transcription isn’t enabled in this city yet. Takes imported from Recordings with captions load automatically.")}
+            </p>
           ) : (
-            <p className="pc-muted pc-small">{t("点击「生成文稿」识别说话人与时间点。识别后可以点文字跳播，或按文字直接剪掉多余内容。")}</p>
+            <p className="pc-muted pc-small">
+              {t(
+                "Choose Transcribe to detect speakers and timestamps. Tap text to jump and play, or edit audio directly by editing words.",
+              )}
+            </p>
           )}
         </div>
       ) : (
@@ -327,9 +335,9 @@ export function TranscriptPanel(props: TranscriptProps): ReactNode {
               return (
                 <li key={seg.id} className={`pc-mark pc-mark-cut pc-tr-row is-deleted${isMatched ? " is-match" : ""}`}>
                   <span className="pc-cut-icon" aria-hidden="true" />
-                  <span className="pc-muted pc-small pc-grow">{t("已剪掉：{text}", { text: snippet })}</span>
+                  <span className="pc-muted pc-small pc-grow">{t("Cut: {text}", { text: snippet })}</span>
                   <button type="button" className="pc-link" onClick={() => runBatch("restoreTranscript", [seg.id])}>
-                    {t("恢复")}
+                    {t("Restore")}
                   </button>
                 </li>
               );
@@ -340,15 +348,15 @@ export function TranscriptPanel(props: TranscriptProps): ReactNode {
                 <li key={seg.id} className={`pc-mark pc-tr-row is-ignored${isMatched ? " is-match" : ""}`}>
                   <input
                     type="checkbox"
-                    aria-label={t("选择这段文字")}
+                    aria-label={t("Select segment")}
                     checked={selected.has(seg.id)}
                     onChange={() => toggleSelect(seg.id)}
                   />
                   <span className="pc-tr-sp pc-muted pc-small">{spLabel}</span>
                   <del className="pc-tr-del pc-grow">{renderHighlighted(seg.text, isMatched ? needle : "")}</del>
-                  <span className="pc-pill pc-small">{t("已忽略")}</span>
+                  <span className="pc-pill pc-small">{t("Ignored")}</span>
                   <button type="button" className="pc-link" onClick={() => runBatch("restoreTranscript", [seg.id])}>
-                    {t("恢复")}
+                    {t("Restore")}
                   </button>
                 </li>
               );
@@ -361,7 +369,7 @@ export function TranscriptPanel(props: TranscriptProps): ReactNode {
               >
                 <input
                   type="checkbox"
-                  aria-label={t("选择这段文字")}
+                  aria-label={t("Select segment")}
                   checked={selected.has(seg.id)}
                   onChange={() => toggleSelect(seg.id)}
                 />
@@ -377,7 +385,7 @@ export function TranscriptPanel(props: TranscriptProps): ReactNode {
                   >
                     <input
                       className="pc-input pc-grow"
-                      aria-label={t("更正文字")}
+                      aria-label={t("Correct text")}
                       value={editText}
                       onChange={(e) => setEditText(e.target.value)}
                       onKeyDown={(e) => {
@@ -385,10 +393,10 @@ export function TranscriptPanel(props: TranscriptProps): ReactNode {
                       }}
                     />
                     <button type="submit" className="pc-link">
-                      {t("保存")}
+                      {t("Save")}
                     </button>
                     <button type="button" className="pc-link pc-muted" onClick={() => setEditingId(null)}>
-                      {t("取消")}
+                      {t("Cancel")}
                     </button>
                   </form>
                 ) : (
@@ -400,29 +408,29 @@ export function TranscriptPanel(props: TranscriptProps): ReactNode {
                       <button
                         type="button"
                         className="pc-tr-act"
-                        title={t("只改错字，不动声音")}
+                        title={t("Fix text only without changing audio")}
                         onClick={() => {
                           setEditingId(seg.id);
                           setEditText(seg.text);
                         }}
                       >
-                        {t("更正")}
+                        {t("Correct")}
                       </button>
                       <button
                         type="button"
                         className="pc-tr-act"
-                        title={t("保留删除线并跳过这段声音")}
+                        title={t("Cross out and skip audio while keeping text visible")}
                         onClick={() => runBatch("ignoreTranscript", [seg.id])}
                       >
-                        {t("忽略")}
+                        {t("Ignore")}
                       </button>
                       <button
                         type="button"
                         className="pc-tr-act danger"
-                        title={t("同时删掉文字和这段声音")}
+                        title={t("Cut text and audio together")}
                         onClick={() => runBatch("deleteTranscript", [seg.id])}
                       >
-                        {t("删除")}
+                        {t("Delete")}
                       </button>
                     </span>
                   </>

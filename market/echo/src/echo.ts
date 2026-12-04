@@ -94,17 +94,17 @@ interface LinkFacts {
 }
 
 export const REFUSED = {
-  signIn: "请先登录本城居民身份后再补充链接",
-  resident: "仅本城居民可补充回声链接",
-  hostOrCoord: "仅本场发起人或本城协调者可执行此操作",
-  creatorOrCoord: "仅本城协调者或绑定该身份的创作者本人可执行此操作",
-  coordinator: "仅本城协调者可执行此操作",
-  badUrl: "请输入有效的 http(s) 链接",
-  badTitle: "请填写有效的追踪名称",
-  privateEvent: "仅限持链接者的私密活动不发起全网检索",
-  noService: "本城尚未启用回声检索服务",
-  noAi: "本城尚未启用 AI 服务",
-  unknownEvent: "未找到该活动",
+  signIn: "Sign in as a resident of this city to add a link.",
+  resident: "Only residents of this city can add Echo links.",
+  hostOrCoord: "Only this event’s hosts or this city’s coordinators can do this.",
+  creatorOrCoord: "Only this city’s coordinators or the creator linked to this account can do this.",
+  coordinator: "Only this city’s coordinators can do this.",
+  badUrl: "Enter a link that starts with http:// or https://.",
+  badTitle: "Enter a name to track.",
+  privateEvent: "Private events open only to people with the link aren’t searched on the web.",
+  noService: "Echo search isn’t turned on in this city.",
+  noAi: "AI isn’t turned on in this city.",
+  unknownEvent: "Couldn’t find this event.",
 } as const;
 
 const DEFAULT_SOURCES = ["bsky", "hn", "github", "mastodon", "reddit"] as const;

@@ -68,7 +68,7 @@ export function People({ desk, item }: { readonly desk: Desk; readonly item: str
   const sel = (resolvedId ? all.find((p) => p.id === resolvedId) : undefined) ?? null;
   const exportCsv = (): void => {
     const rows = [
-      [t("名字"), t("账号"), t("身份"), t("入城时间"), t("入城方式")],
+      [t("Name"), t("Account"), t("Role"), t("Joined"), t("How they joined")],
       ...shown.map((p) => [
         p.name,
         p.id.slice(0, 16),
@@ -80,19 +80,19 @@ export function People({ desk, item }: { readonly desk: Desk; readonly item: str
     props.download(`${c.name}.csv`, toCsv(rows), "text/csv;charset=utf-8");
   };
   const chips: readonly (readonly [string, string, number])[] = [
-    ["all", t("全部"), all.length],
-    ["settle", t("落脚", { $ctx: "Resident filter: joined within the last 30 days" }), n.settle],
-    ["inviter", t("邀请人"), n.inviter],
-    ["curator", t("策展人"), n.curator],
-    ["coord", t("协调者"), n.coord],
+    ["all", t("All"), all.length],
+    ["settle", t("Settling in", { $ctx: "Resident filter: joined within the last 30 days" }), n.settle],
+    ["inviter", t("Inviter"), n.inviter],
+    ["curator", t("Curator"), n.curator],
+    ["coord", t("Coordinator"), n.coord],
   ];
   return (
     <div className="em-split" data-item={sel ? "1" : ""}>
       <div className="em-listcol">
-        <Head title={t("居民")} sub={fmt.number(all.length)}>
+        <Head title={t("Residents")} sub={fmt.number(all.length)}>
           <button type="button" className="em-b ghost" onClick={exportCsv}>
             <Ico name="download" size={18} />
-            <span className="em-hide">{t("导出名单")}</span>
+            <span className="em-hide">{t("Export List")}</span>
           </button>
         </Head>
         <div className="em-tools">
@@ -102,8 +102,8 @@ export function People({ desk, item }: { readonly desk: Desk; readonly item: str
               type="search"
               value={q}
               onChange={(e) => props.actions.setPeopleQuery(e.target.value)}
-              placeholder={t("搜索名字或账号")}
-              aria-label={t("搜索名字或账号")}
+              placeholder={t("Search names or accounts")}
+              aria-label={t("Search names or accounts")}
             />
           </label>
           <div className="em-chips">
@@ -120,17 +120,17 @@ export function People({ desk, item }: { readonly desk: Desk; readonly item: str
               </button>
             ))}
           </div>
-          <select className="em-sort" value={sort} onChange={(e) => props.actions.setPeopleSort(e.target.value)} aria-label={t("排序")}>
-            <option value="new">{t("最新入城")}</option>
-            <option value="name">{t("按名字")}</option>
+          <select className="em-sort" value={sort} onChange={(e) => props.actions.setPeopleSort(e.target.value)} aria-label={t("Sort")}>
+            <option value="new">{t("Newest first")}</option>
+            <option value="name">{t("By name")}</option>
           </select>
         </div>
         <div className="em-card em-flush em-table">
           <div className="em-th">
-            <span>{t("居民")}</span>
-            <span>{t("身份")}</span>
-            <span>{t("入城时间")}</span>
-            <span>{t("准入人")}</span>
+            <span>{t("Residents")}</span>
+            <span>{t("Role")}</span>
+            <span>{t("Joined")}</span>
+            <span>{t("Admitted by")}</span>
           </div>
           {shown.length ? (
             <div className="em-tbody" ref={body} style={{ height: shown.length * ROW }}>
@@ -167,7 +167,7 @@ export function People({ desk, item }: { readonly desk: Desk; readonly item: str
               ))}
             </div>
           ) : (
-            <p className="em-empty">{t("未找到")}</p>
+            <p className="em-empty">{t("No results")}</p>
           )}
         </div>
       </div>
@@ -215,7 +215,7 @@ function Person({ desk, p, tree }: { readonly desk: Desk; readonly p: Shown; rea
           className="em-x"
           href={`${base}/people`}
           data-up=""
-          aria-label={t("关闭")}
+          aria-label={t("Close")}
           onClick={(ev) => {
             if (ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
             ev.preventDefault();
@@ -234,7 +234,7 @@ function Person({ desk, p, tree }: { readonly desk: Desk; readonly p: Shown; rea
               <Editable
                 value={names.of(p.id)}
                 onSave={async (v) => (v ? props.rename(p.id, v) : false)}
-                ph={t("名字", { $ctx: "Resident's name: coordinators edit it for them here" })}
+                ph={t("Name", { $ctx: "Resident's name: coordinators edit it for them here" })}
                 max={40}
                 t={t}
               />
@@ -249,43 +249,43 @@ function Person({ desk, p, tree }: { readonly desk: Desk; readonly p: Shown; rea
         <div className="em-rolelinks">
           {p.role === "coord" ? (
             <a className="em-tag solid" href={`${base}/coords`}>
-              {t("协调者")}
+              {t("Coordinator")}
             </a>
           ) : null}
           {p.inviter ? (
             <a className="em-tag on" href={`${base}/grants`}>
-              {t("邀请人")}
+              {t("Inviter")}
             </a>
           ) : null}
           {p.curator ? (
             <a className="em-tag on" href={`${base}/grants`}>
-              {t("策展人")}
+              {t("Curator")}
             </a>
           ) : null}
           {coordMotion ? (
             <a className="em-tag seal" href={`${base}/council`}>
-              {coordMotion.on ? t("协调者提名 · 表决中") : t("卸任 · 表决中")}
+              {coordMotion.on ? t("Nominated as coordinator · vote open") : t("Stepping down · vote open")}
             </a>
           ) : null}
         </div>
       ) : null}
       <dl className="em-dl">
-        <dt>{t("入城时间")}</dt>
+        <dt>{t("Joined")}</dt>
         <dd>
           {when(p.at)}
           {p.via.kind === "found" ? "" : `${SEP}${sinceText(t, p.at, now)}`}
         </dd>
         {p.via.kind === "found" ? null : (
           <>
-            <dt>{t("入城方式")}</dt>
+            <dt>{t("How they joined")}</dt>
             <dd>{viaLine(t, names, p)}</dd>
           </>
         )}
       </dl>
       <section className="em-tree">
         <h4 className="em-h4">
-          {t("谱系", { $ctx: "Resident details: who brought this person in and whom they brought in" })}
-          {total ? `${SEP}${t("经其入城 {n} 位", { n: total })}` : ""}
+          {t("Lineage", { $ctx: "Resident details: who brought this person in and whom they brought in" })}
+          {total ? `${SEP}${t("{n} joined through them", { n: total })}` : ""}
         </h4>
         {up.length ? (
           <div className="em-up">
@@ -305,7 +305,7 @@ function Person({ desk, p, tree }: { readonly desk: Desk; readonly p: Shown; rea
               names={names}
               id={p.id}
               on
-              sub={p.via.kind === "found" ? t("建城", { $ctx: "Lineage: this person founded the city" }) : ""}
+              sub={p.via.kind === "found" ? t("Founder", { $ctx: "Lineage: this person founded the city" }) : ""}
             />
           </div>
         )}
@@ -315,7 +315,7 @@ function Person({ desk, p, tree }: { readonly desk: Desk; readonly p: Shown; rea
               const n = branchSize(tree, k.id);
               return <LineageNode key={k.id} base={base} c={c} names={names} id={k.id} sub={n ? `+${n}` : sinceText(t, k.at, now)} />;
             })}
-            {kids.length > 8 ? <span className="em-more-n">{t("另 {n} 位", { n: kids.length - 8 })}</span> : null}
+            {kids.length > 8 ? <span className="em-more-n">{t("{n} more", { n: kids.length - 8 })}</span> : null}
           </div>
         ) : null}
       </section>
@@ -325,22 +325,22 @@ function Person({ desk, p, tree }: { readonly desk: Desk; readonly p: Shown; rea
         return gardenHref ? (
           <a className="em-more" href={gardenHref}>
             <Ico name="globe" size={17} />
-            {me ? t("你的花园") : t("查看花园")}
+            {me ? t("Garden") : t("View Garden")}
           </a>
         ) : null;
       })()}
       {me || (!p.admit && !steward) ? null : closed ? (
-        <p className="em-quiet em-closed">{t("这座城已关闭，不能再更改。")}</p>
+        <p className="em-quiet em-closed">{t("This city has closed. Nothing here can be changed.")}</p>
       ) : (
         <div className="em-actions">
           {p.admit ? (
             <button type="button" className="em-b" onClick={run(() => props.visa(p.id))}>
-              {t("签证码")}
+              {t("Visa code")}
             </button>
           ) : null}
           {steward ? (
             <button type="button" className="em-b ghost" onClick={() => open({ kind: "rekeyFor", from: p.id })}>
-              {t("更换身份", { $ctx: "Button: this person lost their identity; replace it with a newly created one" })}
+              {t("Change Identity", { $ctx: "Button: this person lost their identity; replace it with a newly created one" })}
             </button>
           ) : null}
         </div>

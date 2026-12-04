@@ -2,7 +2,7 @@
 
 import { cell } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
-import { applyLanguages, domain } from "@pol/locale/words";
+import { applyLanguages, appWords, domain } from "@pol/locale/words";
 import { hookOf, standardKit } from "@pol/ui/testing";
 import { blobRef, type ValueMap } from "@pol/zu";
 import { act, createElement } from "react";
@@ -468,7 +468,7 @@ test("PostPage renders Archive video filter, video duration & poster in draft an
         backTo: (fb) => fb,
         splitTextToSegments: async (_, tx) => [tx],
         sub: "",
-        t: domain("post"),
+        t: appWords("post"),
       }),
     );
   });
