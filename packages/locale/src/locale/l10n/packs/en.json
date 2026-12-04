@@ -5745,11 +5745,18 @@
   "1nmmi4dnium": "This report already saved a result to one of these indicators; pick another or skip it",
   "1hwecsqofou": "Latest lab report uploaded",
   "0af7xymfqus": "Tested {date} · {n, number} results",
+  "28roh33es0s": "Upload a lab report",
+  "1qvonhp9vtp": "AI reads every result",
+  "2ad5tgg8a46": "Record a reading",
+  "0g3cj5i2osa": "Just tell the AI",
+  "0has7baak2r": "Every result read for you",
+  "0uzglk23nb9": "Say it in one sentence",
+  "1xi98tznvw4": "Recognizes every item automatically",
+  "2b6isl43dix": "Record your data by hand",
   "1lm2rl4021w": "Delete all conversations",
   "0t0hq2wsxc2": "{n, plural, one {Delete the only conversation?} other {Delete all # conversations?}}",
-  "2c83zbbp3co": "Every conversation is deleted from this device and the other devices it syncs with. It can't be undone.",
-  "14stz8km77r": "Delete all",
-  "1qjlowuv22f": "Every conversation on this device is deleted, and on the other devices once they sync. It can't be undone."
+  "1qjlowuv22f": "Every conversation on this device is deleted, and on the other devices once they sync. It can't be undone.",
+  "14stz8km77r": "Delete all"
  },
  "health-desk": {
   "1mcwbwn38tr": "Health desk",

@@ -185,8 +185,6 @@
   .h-sync-ask p { margin: 0; font-size: 14px; color: var(--h-ink); }
   .h-lic-texts pre { margin: 0; padding: 0 18px 16px; font-size: 11px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--h-muted); }
   
-  .h-common { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
-  .h-common .ui-button { min-block-size: 36px; padding-inline: 14px; border-radius: 999px; font-size: 14px; font-weight: 500; }
   
   .h-fold { all: unset; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 4px; inline-size: 100%; min-block-size: 44px; margin-block-start: 2px; border-radius: 12px; cursor: pointer; font-size: 14px; font-weight: 500; color: var(--h-accent); }
   .h-fold:hover { background: var(--h-inset); }

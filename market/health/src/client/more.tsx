@@ -2,18 +2,7 @@ import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { Sheet } from "@pol/ui-kit/sheet";
-import {
-  DatabaseBackup,
-  FileSpreadsheet,
-  History,
-  Info,
-  PencilLine,
-  QrCode,
-  Scale,
-  ScanText,
-  ShieldCheck,
-  SmartphoneNfc,
-} from "lucide-react";
+import { DatabaseBackup, FileSpreadsheet, History, Info, QrCode, Scale, ShieldCheck, SmartphoneNfc } from "lucide-react";
 import { type ChangeEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { AiRow } from "./ai-row.tsx";
 import { AppleRow } from "./apple-import.tsx";
@@ -300,12 +289,6 @@ export function More({
         </li>
         <li>
           <AppleRow deps={deps} changed={changed} dbReady={dbReady} last={last ? (last.apple_health ?? null) : undefined} />
-        </li>
-        <li>
-          <RowButton icon={<ScanText />} label={t("化验单拍照")} value={t("拍照或选择文件")} onClick={() => deps.shell.go("health/add")} />
-        </li>
-        <li>
-          <RowButton icon={<PencilLine />} label={t("手动记录")} value={t("自己填一项数据")} onClick={() => deps.shell.go("health/add")} />
         </li>
         <li>
           <RowButton icon={<QrCode />} label={t("检测室")} value={t("扫设备码")} onClick={() => scanDevice(deps)} />
