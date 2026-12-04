@@ -1163,3 +1163,80 @@ test("after idle warm-up under a controlling Service Worker, navigating to /even
     vi.useRealTimers();
   }
 });
+
+test("on the desktop, someone signed in gets the client of an app that fills a place of the desktop; other apps keep to their model or wait", async () => {
+  vi.useFakeTimers();
+  try {
+    const events = catalogListing("events", { fills: ["desk"] });
+    const curate = catalogListing("curate", { hasTile: true });
+    const archive = catalogListing("archive");
+    const off = catalogListing("plaza", { fills: ["desk"] });
+    const panelInfo = cell({ activePanelId: "shell.home" as string | null, app: null as string | null, path: "/" });
+    const models: string[] = [];
+    const clients: string[] = [];
+    const client = (name: string) => async () => ({
+      inject: [`model.${name}`],
+      apply() {
+        clients.push(name);
+      },
+    });
+    const profile: Profile = {
+      name: "test-desk-cards",
+      kind: "device",
+      layers: [
+        {
+          source: "test",
+          patches: [
+            { op: "insert", row: { id: "test-keys", name: "test-keys" } },
+            { op: "insert", row: { id: "ui-layout", name: "@pol/ui-layout/client" } },
+            { op: "insert", row: { id: "apps", name: "@pol/apps", config: { key: "" } } },
+          ],
+        },
+      ],
+    };
+    let did: string | undefined;
+    const running = await boot(profile, [], {
+      modules: {
+        ...deviceModules,
+        "test-keys": async () => ({
+          apply(ctx: Context) {
+            ctx.provide("keys", { did: () => did });
+          },
+        }),
+        "@pol/ui-layout/client": async () => ({
+          apply(ctx: Context) {
+            ctx.provide("layout", { panelInfo });
+          },
+        }),
+        "@pol/apps": async () => (await import("../src/index.ts")).AppsService,
+        "@pol-market/events": async () => objectPlugin("events", () => models.push("events")),
+        "@pol-market/curate": async () => objectPlugin("curate", () => models.push("curate")),
+        "@pol-market/archive": async () => objectPlugin("archive", () => models.push("archive")),
+        "@pol-market/plaza": async () => objectPlugin("plaza", () => models.push("plaza")),
+        "@pol-market/events/client": client("events"),
+        "@pol-market/curate/client": client("curate"),
+        "@pol-market/archive/client": client("archive"),
+        "@pol-market/plaza/client": client("plaza"),
+      },
+    });
+    stop = running.dispose;
+    await running.loader.await();
+
+    const apps = running.ctx.get("apps") as AppsService;
+    await apps.applyDefaults(CITY, [events, curate, archive, off], new Set([events.id, curate.id, archive.id, off.id]));
+    await apps.setEnabled(off.id, false);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(models).toEqual([]);
+    expect(clients).toEqual([]);
+
+    did = "did:zu:ada";
+    running.ctx.emit("keys/loaded", did);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(models.sort()).toEqual(["curate", "events"]);
+    expect(clients).toEqual(["events"]);
+    expect(running.loader.store[`app-${archive.id}`]).toBeUndefined();
+    expect(running.loader.store[`app-${off.id}`]).toBeUndefined();
+  } finally {
+    vi.useRealTimers();
+  }
+});

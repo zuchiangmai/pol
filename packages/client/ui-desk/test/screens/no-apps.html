@@ -81,24 +81,41 @@
 </button>
 </div>
 </header>
-<div class="grid">
-<button class="tile p-passport" type="button">
+<div class="pages" style="--cols: 4; --rows: 6;">
+<section class="page" aria-label="第 1 页">
+<button class="tile" type="button">
+<span class="tile-mark p-passport">
 <svg aria-hidden="true">
 <use href="#p-passport">
 </use>
 </svg>
-<span>护照</span>
+</span>
+<span class="tile-name">护照</span>
 </button>
 <button class="tile add" title="在工坊里装应用" type="button">
+<span class="tile-mark">
 <svg aria-hidden="true">
 <use href="#i-plus">
 </use>
 </svg>
-<span>添加应用</span>
+</span>
+<span class="tile-name">添加应用</span>
 </button>
-</div>
 <section class="widgets">
 <div>
 </div>
 </section>
+</section>
+<section class="page library" aria-label="全部应用">
+<h2>全部应用</h2>
+<input placeholder="搜索应用" aria-label="搜索应用" type="search" value="">
+<p>还没有应用</p>
+</section>
+</div>
+<nav class="dots" aria-label="页面">
+<button class="dot" type="button" aria-label="第 1 页" aria-current="page">
+</button>
+<button class="dot" type="button" aria-label="全部应用">
+</button>
+</nav>
 </div>

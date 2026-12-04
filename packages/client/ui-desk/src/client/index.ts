@@ -5,6 +5,7 @@ import type {} from "@pol/ui-layout";
 import type { Context } from "cordis";
 import { HOME_APPS, looksOf, widgetsOf } from "../desk.ts";
 import { type DeskFace, DeskPage, type Say } from "./page.tsx";
+import { deskStore } from "./store.ts";
 
 export const name = "ui-desk";
 export const inject = ["slots", "layout", "views", "locale"];
@@ -72,12 +73,15 @@ export function apply(ctx: Context): void {
     after: widgets.after,
   };
   layout.page({ key: DESK, exact: ["/"], title: () => undefined });
+  const store = deskStore();
   ctx.slots.inject("main", () =>
     ctx.slots.register(
       {
         name: "main",
         key: DESK,
         locale: "pol-shell",
+        children: { "desk.card": { kind: "keyed", scope: "root" } },
+        store,
         inject: () => face,
       },
       DeskPage,

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cell } from "@pol/app-kit";
 import * as locale from "@pol/locale";
@@ -62,7 +62,7 @@ async function screen({ me = true, apps = data.APPS, resident = true, roles = ["
   await root.plugin(desk);
   root.layout.go("/");
   const page = (): HTMLElement | null => frame.box.querySelector('.pol-page > [data-slot="main"]');
-  await vi.waitFor(() => expect(page()?.querySelector("#desk .grid")).not.toBeNull(), { timeout: 5000 });
+  await vi.waitFor(() => expect(page()?.querySelector("#desk .pages")).not.toBeNull(), { timeout: 5000 });
   return lines((page() as HTMLElement).innerHTML);
 }
 
@@ -76,6 +76,9 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
 
 for (const [name, draw] of Object.entries(SCREENS)) {
   test(`the desktop's screen ${name} is as kept`, async () => {
-    expect(await draw()).toBe(readFileSync(join(import.meta.dirname, "screens", `${name}.html`), "utf8"));
+    const html = await draw();
+    const kept = join(import.meta.dirname, "screens", `${name}.html`);
+    if (process.env.SCREENS === "write" || process.env.POL_SCREENS === "write") writeFileSync(kept, html);
+    expect(html).toBe(readFileSync(kept, "utf8"));
   });
 }

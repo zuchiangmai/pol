@@ -46,15 +46,16 @@ afterEach(async () => {
 });
 
 const tile = (name: string): HTMLButtonElement | null =>
-  [...frame.box.querySelectorAll<HTMLButtonElement>("#desk .grid .tile")].find((t) => t.querySelector("span")?.textContent === name) ??
-  null;
+  [...frame.box.querySelectorAll<HTMLButtonElement>("#desk .pages .tile")].find(
+    (t) => t.querySelector(".tile-name")?.textContent === name,
+  ) ?? null;
 
 test("the row registers the desktop at / and its page under shell.home in main; its tiles open their apps", async () => {
   expect(root.slots.entriesOfSlot("main").some((entry) => entry.options.key === "shell.home")).toBe(true);
   root.layout.go("/");
   expect(root.layout.panelInfo.getSnapshot()).toMatchObject({ activePanelId: "shell.home" });
   await vi.waitFor(() => expect(tile("活动")).not.toBeNull(), { timeout: 5000 });
-  expect([...frame.box.querySelectorAll("#desk .grid .tile span")].map((s) => s.textContent)).toEqual([
+  expect([...frame.box.querySelectorAll("#desk .pages .tile-name")].map((s) => s.textContent)).toEqual([
     "护照",
     "活动",
     "档案馆",
@@ -139,4 +140,27 @@ test("when the row unloads, the desktop, its entry in main and its address go", 
   await vi.waitFor(() => expect(frame.box.querySelector("#desk")).toBeNull());
   expect(root.slots.entriesOfSlot("main").some((entry) => entry.options.key === "shell.home")).toBe(false);
   expect(root.layout.entriesAt(root.layout.panelInfo.getSnapshot())).toEqual([{ key: MISSING_PAGE, sub: "" }]);
+});
+
+test("what an app registers into desk.card is drawn in its place on the desktop at the place's size, and goes with the app", async () => {
+  const filling = root.plugin({
+    name: "events-card",
+    inject: ["slots"],
+    apply: (c: Context) =>
+      void c.slots.inject("desk.card", () =>
+        c.slots.register({ name: "desk.card", key: "events", locale: "events", inject: () => ({}) }, ({ size }) => (
+          <b className="said">{size}</b>
+        )),
+      ),
+  });
+  await filling;
+  root.layout.go("/");
+  const said = (): Element | null => frame.box.querySelector('#desk .card-place[data-size="small"] .card-face .said');
+  await vi.waitFor(() => expect(said()?.textContent).toBe("small"), { timeout: 5000 });
+  expect(tile("活动")).not.toBeNull();
+
+  await filling.dispose();
+  await vi.waitFor(() => expect(said()).toBeNull());
+  expect(frame.box.querySelector('#desk .card-place[data-size="small"] .card-name')?.textContent).toBe("活动");
+  expect(root.slots.entriesOfSlot("desk.card")).toEqual([]);
 });
