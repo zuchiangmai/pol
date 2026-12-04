@@ -153,6 +153,28 @@ test("on a phone the return key makes a new line; on a computer it sends", async
   expect(await deps.db.rpc.chatSessions()).toHaveLength(1);
 });
 
+test("the answer streaming in draws as markdown: a done paragraph keeps its node, and an open bold mark never shows", async () => {
+  const { box, deps } = await open("chat");
+  let say: ((t: string) => void) | undefined;
+  deps.ai.call = (_req, o) =>
+    new Promise(() => {
+      say = (text) => o?.onDelta?.({ kind: "text", text });
+    });
+  await type(box, "我最近的血糖怎么样？");
+  await submit(box);
+  await until(() => !!say);
+  await act(async () => say?.("## 结果\n\n空腹血糖**偏"));
+  await until(() => box.querySelector(".h-md-live strong")?.textContent === "偏");
+  const md = box.querySelector(".h-md-live");
+  expect(md?.querySelector("h3")?.textContent).toBe("结果");
+  expect(md?.textContent).not.toContain("*");
+  const head = md?.querySelector("h3");
+  await act(async () => say?.("高**。\n\n- 第一项"));
+  await until(() => box.querySelector(".h-md-live li")?.textContent === "第一项");
+  expect(box.querySelector(".h-md-live h3")).toBe(head);
+  expect(box.querySelector(".h-md-live strong")?.textContent).toBe("偏高");
+});
+
 test("after a tool ran, the line saying what it looked at sits right above the verification card at the bottom of the live answer", async () => {
   const { box, deps } = await open("chat");
   let step: ((s: Step) => void) | undefined;
@@ -203,7 +225,7 @@ test("while the AI works the seal shows each stage; once words arrive it folds i
   expect(box.querySelector('.h-msg[aria-busy="true"]')?.lastElementChild?.matches("section.h-seal")).toBe(true);
   await act(async () => say?.("你的血"));
   expect(box.querySelector("details.h-seal")).not.toBeNull();
-  expect(box.querySelector(".h-stream")?.textContent).toBe("你的血");
+  await until(() => box.querySelector(".h-md-live")?.textContent === "你的血");
   const live = box.querySelector('.h-msg[aria-busy="true"]');
   expect(live?.lastElementChild?.matches("details.h-seal")).toBe(true);
   await act(async () => finish?.());
