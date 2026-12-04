@@ -168,14 +168,15 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 | `npm run typecheck` | Strict TypeScript across all workspaces |
 | `npm run check:entrypoints` | Only profile runners boot `pol` |
 | `npm run check:deps` | Full `package.json` deps, zero cycles, five-kind import rules |
-| `npm run check:ui` | Component rules: no DOM queries, no `fetch`/storage in components, no `useEffect` subscriptions, no CSS in `apps/web` |
-| `npm run check:explicit` | No domain `store.watch`, plugin export whitelist, `checkUnit` coverage, zero `as unknown`/`as any`/`as never`, no `globalThis` writes, doc budgets |
-| `npm run check:comments` | Zero `//` or `/* */` implementation comments (exported contract `/** */` and tool directives only; legacy ratcheted) |
+| `npm run check:ui` | No DOM queries, `fetch`/storage or `useEffect` subscriptions in components; no CSS in `apps/web` |
+| `npm run check:explicit` | No domain `store.watch`, plugin export whitelist, `checkUnit` coverage, zero `as any`/`unknown`/`never`, no `globalThis` writes, doc budgets |
+| `npm run check:comments` | Zero `//` or `/* */` implementation comments (only `/** */` contracts, tool directives; legacy ratcheted) |
 | `npm run check:garden` | No broken `package.json` exports, orphaned `src/` modules, or dead internal exports |
-| `npm run check:features` | `docs/feature-map.json` matches shell `layout.page` routes, `market/*` apps, and `pageModules` |
-| `npm run check:docs` | Relative links, repo paths, tombstone terms, `CLAUDE.md` pointer, skill frontmatter, and gate/skill doc sync |
-| `npm run check:commits` | English-only commit messages |
-| `npm run check:market` | Workshop apps bundle, load in sandbox, pass dead-host readiness, and dispose cleanly |
+| `npm run check:features` | `docs/feature-map.json` matches shell `layout.page` routes, `market/*` apps, `pageModules` |
+| `npm run check:docs` | Relative links, repo paths, tombstone terms, `CLAUDE.md` pointer, skill frontmatter, gate/skill doc sync |
+| `npm run check:commits` | English commit messages |
+| `npm run check:market` | Workshop apps bundle, load sandboxed, pass dead-host readiness, dispose cleanly |
+| `npm run check:words` | `t()` source, `$ctx`, `$note`: English |
 | `npm test` | All unit and integration tests |
 
 ## Where detail lives

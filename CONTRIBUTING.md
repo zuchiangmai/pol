@@ -23,7 +23,7 @@ All feature requests, bugs, architecture proposals, optimizations, and research 
 3. **Regression and offline test coverage**:
    - Bug fixes include a regression test that fails before the fix and passes after;
    - New user-facing flows or record writes include **offline / dead-host** test coverage (local-first invariant);
-   - Legacy ratchet files (`scripts/check-deps-exempt.json`, `scripts/check-ui-exempt.json`, `scripts/check-ui-css-exempt.json`, `scripts/check-explicit-exempt.json`, `scripts/check-comments-exempt.json`, `scripts/check-garden-exempt.json`) **may only shrink, never grow**.
+   - Legacy ratchet files (`scripts/check-deps-exempt.json`, `scripts/check-ui-exempt.json`, `scripts/check-ui-css-exempt.json`, `scripts/check-explicit-exempt.json`, `scripts/check-comments-exempt.json`, `scripts/check-garden-exempt.json`, `scripts/check-words-exempt.json`) **may only shrink, never grow**.
 4. **Concrete verification evidence (not bare "tests pass")**:
    - List exact commands run, test scenarios, and observed behavior in `Verification`;
    - **UI changes attach before/after screenshots** (and short screen recordings for interactive motion) uploaded directly to the GitHub PR—**never committed into git**. When an agent cannot upload media, it records exact browser observations (viewports, light/dark themes, routes, measured timings) in `Verification` and notes that screenshots were omitted; this does not block merging.
