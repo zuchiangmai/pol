@@ -19,7 +19,8 @@ export function splitStable(text: string): { stable: string; tail: string } {
 }
 
 const ROW = /^\s*\|/;
-const RULE = /^\s*\|?\s*:?-{2,}[-:|\s]*\|\s*$/;
+const RULE = /^\s*\|?\s*:?-{2,}/;
+const BLOCK = /^\s{0,3}(#{1,6}\s|[-*+]\s|\d{1,9}[.)]\s|>|\|)/;
 
 function heldTable(lines: string[]): string[] {
   let end = lines.length;
@@ -29,41 +30,43 @@ function heldTable(lines: string[]): string[] {
   if (start === end) return lines;
   const run = lines.slice(start, end);
   if (run.length < 2 || !RULE.test(run[1] as string)) return lines.slice(0, start);
-  const last = run.at(-1) as string;
-  return run.length > 2 && !/^\s*\|.*\|\s*$/.test(last) ? lines.slice(0, end - 1) : lines;
+  return run.length > 2 && end === lines.length ? lines.slice(0, end - 1) : lines;
 }
 
 function heldLine(line: string): string {
-  if (/^\s{0,3}(#{1,6}|[-*+]|\d{1,9}[.)]|>)\s*$/.test(line)) return "";
+  if (/^\s{0,3}(#{1,6}|[-*+]|\d{1,9}[.)]?|>)\s*$/.test(line)) return "";
   return line
     .replace(/!?\[[^\]\n]*\]\([^)\s]*$/, (m) => /^!?\[([^\]]*)\]/.exec(m)?.[1] ?? "")
-    .replace(/\[r?\d{0,4}$/, "")
-    .replace(/!?\[([^\]\n]*)$/, "$1")
+    .replace(/!?\[[^\]\n]*\]?$/, "")
     .replace(/[*`]+$/, "");
 }
 
-function healLine(line: string): string {
-  let out = line;
-  if ((out.match(/`/g) ?? []).length % 2) out += "`";
-  const bare = out.replace(/`[^`]*`/g, "");
+function closers(text: string): string {
+  let out = "";
+  if ((text.match(/`/g) ?? []).length % 2) out += "`";
+  const bare = `${text}${out}`.replace(/`[^`]*`/g, "");
   if ((bare.match(/\*\*/g) ?? []).length % 2) out += "**";
   return out;
 }
 
 /**
  * What to draw of the tail while it is still being written: characters whose meaning the next words decide are held
- * back (a lone `**`, a heading or list mark with nothing after it, a link or citation half written, a table before its
- * rule line, a table row not yet ended), and bold or code left open is closed, so no bare markdown mark shows.
- * Inside an open code block nothing is changed: the block draws as code while it grows.
+ * back (a lone `**`, a heading, list or number mark with nothing after it, a link, citation or bracket half written, a
+ * table before its rule line, a table row before its line ends), and bold or code left open in the last paragraph or
+ * item is closed, so no bare markdown mark shows. Inside an open code block only a fence half typed is held: the block
+ * draws as code while it grows.
  */
 export function tailView(tail: string): string {
   const lines = tail.split("\n");
   const fences = lines.filter((l) => FENCE.test(l)).length;
-  if (fences % 2) return tail;
+  if (fences % 2) return /^\s*`{1,2}$/.test(lines.at(-1) as string) ? lines.slice(0, -1).join("\n") : tail;
   const kept = heldTable(lines);
-  const last = kept.length - 1;
-  if (last < 0) return "";
   if (kept.length < lines.length) return kept.join("\n");
-  kept[last] = healLine(heldLine(kept[last] as string));
-  return kept.join("\n");
+  const last = kept.length - 1;
+  if (last < 0 || FENCE.test(kept[last] as string) || ROW.test(kept[last] as string)) return kept.join("\n");
+  kept[last] = heldLine(kept[last] as string);
+  let first = last;
+  if (!BLOCK.test(kept[last] as string))
+    while (first > 0 && (kept[first - 1] as string).trim() && !BLOCK.test(kept[first - 1] as string)) first--;
+  return kept.join("\n") + closers(kept.slice(first).join("\n"));
 }

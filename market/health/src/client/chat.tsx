@@ -33,7 +33,7 @@ import {
 } from "react";
 import { AiSteps } from "./ai-steps.tsx";
 import { failLabel } from "./ai-trust.tsx";
-import { type Block, historyOf, type Live, runTurn } from "./chat-flow.ts";
+import { type Block, CITE, historyOf, type Live, runTurn } from "./chat-flow.ts";
 import { hintAt } from "./chat-hint.ts";
 import { cardRows, reportPrompt } from "./chat-report.ts";
 import type { ReviewItem } from "./db/handlers.ts";
@@ -489,9 +489,10 @@ function useStreamed(text: string, cites: ReadonlyMap<string, Cite> | undefined)
   const ids = useMemo(() => new Set(size && cites ? cites.keys() : []), [cites, size]);
   const { stable, tail } = splitStable(text);
   const done = useMemo(() => render(stable, ids), [stable, ids]);
-  const nodes = [...done, ...render(tailView(tail), ids)];
+  const drawn = [...done, ...render(tailView(tail), ids)];
+  const nodes: Node[] = drawn.length || !text ? drawn : [{ k: "p", inl: [] }];
   const used: Record<string, Cite> = {};
-  for (const m of text.matchAll(/\[(r\d{1,4})\]/g)) {
+  for (const m of text.matchAll(CITE)) {
     const c = cites?.get(m[1] as string);
     if (c) used[m[1] as string] = c;
   }
