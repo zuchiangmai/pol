@@ -334,8 +334,7 @@ export function plainArticle(
   return { sections };
 }
 
-/** A request to edit part of a talk's transcript. */
-export interface ArticleRequest {
+interface ArticleRequest {
   readonly mode: "article";
   readonly lang: string;
   readonly sections: readonly { readonly page: number; readonly t0: number; readonly text: string }[];
