@@ -270,6 +270,40 @@ test("the values a set or list is asked whether it has are tokens too, in every 
   expect(out.texts.get(LIB)).toBeUndefined();
 });
 
+test("a bundle of translators says each sentence in the domain its key was made with, read by key or taken apart", () => {
+  const IDX = "packages/guide/src/client/index.ts";
+  const WORDS = "packages/guide/src/client/words.ts";
+  const SCREEN = "packages/guide/src/client/screen.tsx";
+  const r = repo(
+    {
+      [IDX]: `export function apply(ctx) { ctx.slots.register({ name: "main", key: "guide", locale: "pol-guide" }, Page); }`,
+      [WORDS]: `export const createWords = () => ({ guide: domain("pol-guide"), id: domain("pol-identity"), os: domain("os") });`,
+      [SCREEN]: [
+        `export const A = (words) => [words.id("升级你的身份"), words["os"]("返回")];`,
+        `export const B = ({ words }) => { const { guide: t, id: tId } = words; return [t("旧版"), tId("没有升级成功")]; };`,
+      ].join("\n"),
+    },
+    {
+      packs: {
+        en: {
+          "pol-guide": { [h("旧版")]: "Old version" },
+          "pol-identity": { [h("升级你的身份")]: "Upgrade your identity", [h("没有升级成功")]: "Upgrade failed" },
+          os: { [h("返回")]: "Back" },
+        },
+      },
+    },
+  );
+  const out = moveSentences(r, readBook(r), data(), [SCREEN]);
+  expect(out.problems).toEqual([]);
+  expect(out.texts.get(SCREEN)).toBe(
+    [
+      `export const A = (words) => [words.id("Upgrade your identity"), words["os"]("Back")];`,
+      `export const B = ({ words }) => { const { guide: t, id: tId } = words; return [t("Old version"), tId("Upgrade failed")]; };`,
+    ].join("\n"),
+  );
+  expect(out.book.packs["zh-Hans"]?.["pol-identity"]?.[h("Upgrade failed")]).toBe("没有升级成功");
+});
+
 test("a call that finds its sentence in os stops the move when its own domain says that English as other Chinese", () => {
   const page = `export const A = (t) => [t("已撤下"), t("已取消发布")];`;
   const r = repo(

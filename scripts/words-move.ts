@@ -3,7 +3,7 @@ import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { type AstNode, lineColOf, memberPropName, parseModule, staticStringValue, unwrapExpr, walkAst } from "./ast.ts";
 import { localeHashId } from "./i18n-audit.ts";
-import { appOf, appTranslators, type Binding, codeFiles, localesOf, propKey, type Said, saidIn } from "./words-calls.ts";
+import { appOf, appWordsOf, type Binding, codeFiles, localesOf, propKey, type Said, saidIn } from "./words-calls.ts";
 import { type Added, type Book, type Entry, liveOf, pruned, readBook, writeBook } from "./words-live.ts";
 
 const CJK = /[　-〿㐀-鿿豈-﫿＀-￯]/;
@@ -313,6 +313,7 @@ interface Source {
   readonly ast: AstNode;
   readonly loc: string;
   readonly shared: ReadonlyMap<string, Binding>;
+  readonly keys: ReadonlyMap<string, Binding>;
   readonly own: readonly string[];
 }
 
@@ -320,7 +321,8 @@ function sources(root: string, book: Book, only: (rel: string) => boolean, keep:
   const files = codeFiles(root);
   const known = new Set(Object.values(book.packs).flatMap((p) => Object.keys(p)));
   const localeOf = localesOf(root, files, (d) => known.has(d));
-  const sharedOf = calls ? appTranslators(root, files) : () => new Map<string, Binding>();
+  const none = new Map<string, Binding>();
+  const wordsOf = calls ? appWordsOf(root, files) : { names: () => none, keys: () => none };
   const out: Source[] = [];
   for (const file of files) {
     const rel = relative(root, file).replace(/\\/g, "/");
@@ -329,7 +331,16 @@ function sources(root: string, book: Book, only: (rel: string) => boolean, keep:
     if (!CJK.test(text)) continue;
     const app = appOf(rel);
     const own = app ? [app, `pol-${app}`].filter((d) => known.has(d)) : [];
-    out.push({ root, rel, text, ast: parseModule(text, rel), loc: localeOf(rel, text), shared: sharedOf(rel), own });
+    out.push({
+      root,
+      rel,
+      text,
+      ast: parseModule(text, rel),
+      loc: localeOf(rel, text),
+      shared: wordsOf.names(rel),
+      keys: wordsOf.keys(rel),
+      own,
+    });
   }
   return out;
 }
@@ -376,7 +387,7 @@ export function moveContexts(root: string, book: Book, data: MoveData, hash: Has
   const tests = testFiles(root).map((file): Source => {
     const rel = relative(root, file).replace(/\\/g, "/");
     const text = readFileSync(file, "utf8");
-    return { root, rel, text, ast: parseModule(text, rel), loc: "", shared: new Map(), own: [] };
+    return { root, rel, text, ast: parseModule(text, rel), loc: "", shared: new Map(), keys: new Map(), own: [] };
   });
   for (const src of [...sources(root, book, () => true, []), ...tests]) {
     const edits: Edit[] = [];
@@ -463,7 +474,7 @@ export function moveSentences(root: string, book: Book, data: MoveData, only: re
   for (const src of sources(root, book, inside, data.keep, true)) {
     const calls = new Map<AstNode, Said>();
     const read = new Set<string>([src.loc, ...src.own]);
-    for (const said of saidIn(src.ast, src.text, src.loc, src.shared)) {
+    for (const said of saidIn(src.ast, src.text, src.loc, src.shared, src.keys)) {
       if (said.arg.type === "Literal" || said.arg.type === "TemplateLiteral") calls.set(said.arg, said);
       read.add(said.domain);
     }
