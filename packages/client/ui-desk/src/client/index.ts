@@ -6,7 +6,6 @@ import type {} from "@pol/ui-layout";
 import type {} from "@pol/ui-theme";
 import type { Context } from "cordis";
 import { HOME_APPS, looksOf, widgetsOf } from "../desk.ts";
-import type { NowFeed } from "./now-rules.ts";
 import { type DeskFace, DeskPage, type Say, type Turn } from "./page.tsx";
 import { deskStore } from "./store.ts";
 import { THEMES } from "./themes.ts";
@@ -49,10 +48,9 @@ export function apply(ctx: Context): void {
   const wide = cell(false);
   ctx.effect(() => watchWide(wide), "ui-desk.wide");
   const turns = cell<Turn>({ n: 0, by: 0 });
-  const now = cell<NowFeed>({ ready: false, at: 0, happenings: [], blocks: [] });
 
   const face: DeskFace = {
-    hooks: { looks: looksOf(ctx), widgets: widgets.source, canLogin, turns, now },
+    hooks: { looks: looksOf(ctx), widgets: widgets.source, canLogin, turns },
     words: {
       os: ctx.locale.bind("os") as Say,
       passport: ctx.locale.bind("passport") as Say,
@@ -114,19 +112,6 @@ export function apply(ctx: Context): void {
         ({ ClassicPage }) => ctx.slots.register({ name: "main", key: DESK, locale: "pol-shell", inject: () => face }, ClassicPage),
         warn,
       ),
-    [THEMES.now]: () =>
-      later(
-        import("./now.tsx"),
-        ({ NowPage, feedNow }) => {
-          const feed = feedNow(ctx, now);
-          const page = ctx.slots.register({ name: "main", key: DESK, locale: "pol-shell", inject: () => face }, NowPage);
-          return () => {
-            page();
-            feed();
-          };
-        },
-        warn,
-      ),
   };
 
   ctx.effect(
@@ -163,36 +148,6 @@ export function apply(ctx: Context): void {
         sketch: { phone: [[3, 6, 24, 36, 4, 6]], computer: [[6, 5, 52, 30, 9, 5]] },
       }),
     "ui-desk.theme-classic",
-  );
-  ctx.effect(
-    () =>
-      ctx.theme.offer({
-        id: THEMES.now,
-        order: 20,
-        title: () => tShell("Now"),
-        sketch: {
-          phone: [
-            [3, 6, 24, 12],
-            [3, 20, 11, 9],
-            [16, 20, 11, 9],
-            [3, 31, 24, 4],
-            [3, 37, 24, 4],
-            [3, 44, 24, 5, 4, 1],
-          ],
-          computer: [
-            [6, 5, 24, 14],
-            [32, 5, 12, 6],
-            [32, 13, 12, 6],
-            [6, 21, 11, 9],
-            [19, 21, 11, 9],
-            [32, 21, 12, 9],
-            [6, 32, 11, 4],
-            [19, 32, 11, 4],
-            [47, 5, 11, 12, 3, 3],
-          ],
-        },
-      }),
-    "ui-desk.theme-now",
   );
 
   let drawn = "";
