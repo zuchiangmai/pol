@@ -759,6 +759,11 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     follow.current = on;
     setPinned(on);
   }, []);
+  const away = (up: boolean) => {
+    const shell = scroller();
+    if (!follow.current || !up || !shell) return;
+    if (shell.scrollHeight - shell.scrollTop - shell.clientHeight > NEAR) pin(false);
+  };
 
   useEffect(() => {
     if (!db) return;
@@ -1241,6 +1246,8 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
       className="h-page h-chat"
       aria-label={t("AI 健康助理")}
       ref={page}
+      onWheel={(e) => away(e.deltaY < 0)}
+      onTouchMove={() => away(true)}
       data-empty={empty ? "" : undefined}
       onDragEnter={over}
       onDragOver={over}
@@ -1326,7 +1333,15 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
           }}
         >
           {!pinned && shown.length ? (
-            <button type="button" className="h-jump" aria-label={t("回到最新")} onClick={() => toEnd(true)}>
+            <button
+              type="button"
+              className="h-jump"
+              aria-label={t("回到最新")}
+              onClick={() => {
+                pin(true);
+                toEnd(true);
+              }}
+            >
               <ArrowDown aria-hidden="true" />
             </button>
           ) : null}
