@@ -28,14 +28,17 @@ const json = (o: unknown): string => `${JSON.stringify(o, null, 1)}\n`;
 interface Added {
   readonly s: string;
   readonly ctx?: string;
-  readonly en: string;
+  readonly en?: string;
 }
 const added = JSON.parse(readFileSync(join(root, "packages/locale/src/locale/l10n/added.json"), "utf8")) as Record<string, Added[]>;
+const hans = read("zh-Hans.json");
 
-function withAdded(pack: Pack, text: (x: Added) => string | undefined): void {
+const chinese = (domain: string, id: string, src: string): string => hans[domain]?.[id] ?? src;
+
+function withAdded(pack: Pack, text: (x: Added, domain: string) => string | undefined): void {
   for (const [domain, list] of Object.entries(added)) {
     for (const x of list) {
-      const said = text(x);
+      const said = text(x, domain);
       if (said === undefined) {
         delete pack[domain]?.[hashId(x.s, x.ctx ?? "")];
         continue;
@@ -53,12 +56,25 @@ function made(name: string, convert: (src: string) => string, only: (src: string
     pack[domain] = entries;
     for (const [id, x] of Object.entries(ids)) {
       if (!x.s) continue;
-      const text = convert(x.s);
-      if (only(x.s, text)) entries[id] = text;
+      const src = chinese(domain, id, x.s);
+      const text = convert(src);
+      if (only(src, text)) entries[id] = text;
       else delete entries[id];
     }
   }
-  withAdded(pack, (x) => (only(x.s, convert(x.s)) ? convert(x.s) : undefined));
+  withAdded(pack, (x, domain) => {
+    const src = chinese(domain, hashId(x.s, x.ctx ?? ""), x.s);
+    return only(src, convert(src)) ? convert(src) : undefined;
+  });
+  for (const [domain, ids] of Object.entries(hans)) {
+    if (domain.startsWith("pol-")) continue;
+    for (const [id, src] of Object.entries(ids)) {
+      const text = convert(src);
+      if (!only(src, text)) continue;
+      pack[domain] ??= {};
+      (pack[domain] as Record<string, string>)[id] = text;
+    }
+  }
   for (const [domain, entries] of Object.entries(pack)) if (Object.keys(entries).length === 0) delete pack[domain];
   const ours: Pack = {};
   for (const s of shellWords(root)) {
@@ -67,6 +83,15 @@ function made(name: string, convert: (src: string) => string, only: (src: string
     if (only(s.src, text)) {
       ours[s.domain] ??= {};
       (ours[s.domain] as Record<string, string>)[hashId(s.src, s.ctx)] = text;
+    }
+  }
+  for (const [domain, ids] of Object.entries(hans)) {
+    if (!domain.startsWith("pol-")) continue;
+    for (const [id, src] of Object.entries(ids)) {
+      const text = convert(src);
+      if (!only(src, text)) continue;
+      ours[domain] ??= {};
+      (ours[domain] as Record<string, string>)[id] = text;
     }
   }
   for (const domain of Object.keys(ours).sort()) {
