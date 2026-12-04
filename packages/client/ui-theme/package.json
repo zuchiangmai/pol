@@ -3,7 +3,7 @@
   "version": "0.1.4",
   "private": true,
   "type": "module",
-  "description": "The row ui-theme of the device's page, after DeepSeek Harness's: ctx.theme says whether the page is light or dark and tells when it changes, the page's icon and picture sprites are put in the document, and the city's design variables (tokens.css) are on the page.",
+  "description": "The row ui-theme of the device's page, after DeepSeek Harness's: ctx.theme says whether the page is light or dark and tells when it changes, takes the themes plugins offer and keeps the one picked on this device, the page's icon and picture sprites are put in the document, and the city's design variables (tokens.css) are on the page.",
   "exports": {
     ".": "./src/index.ts",
     "./icons": "./src/icons.ts",

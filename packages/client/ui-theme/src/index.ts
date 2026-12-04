@@ -16,9 +16,33 @@ export interface ThemeSnapshot {
   readonly revision: number;
 }
 
+/**
+ * A way the whole page looks and is used, which a plugin offers and the person picks on this device: not only its
+ * colours but which home screen it draws and how one moves between apps. The plugin that offers it draws it while
+ * it is chosen and draws nothing of it otherwise.
+ */
+export interface Theme {
+  /** What the device keeps; the same across versions. */
+  readonly id: string;
+  /** Where it stands among the themes offered: lower first. The first offered is the one in use until one is picked. */
+  readonly order: number;
+  /** What it is called, in the person's words now. */
+  readonly title: () => string;
+  /** What it is like, in one sentence of the person's words now. */
+  readonly about: () => string;
+}
+
 export interface ThemeService {
   /** The look now: the same object until it changes, then `theme/change` carries the new one. */
   getTheme(): ThemeSnapshot;
+  /** Offers a theme for the person to pick; what it returns takes the offer back. Two offers of one ID throw. */
+  offer(theme: Theme): () => void;
+  /** The themes offered, in their order; `theme/themes` says when one is offered or taken back. */
+  themes(): readonly Theme[];
+  /** The ID of the theme in use: the one picked on this device while it is offered, else the first offered; "" with none; `theme/chosen` says when it turns. */
+  chosen(): string;
+  /** Picks the theme in use on this device and keeps the pick; false, and nothing changes, for one not offered. */
+  choose(id: string): boolean;
 }
 
 declare module "cordis" {
@@ -27,12 +51,29 @@ declare module "cordis" {
   }
   interface Events {
     "theme/change"(snapshot: ThemeSnapshot): void;
+    "theme/themes"(themes: readonly Theme[]): void;
+    "theme/chosen"(id: string): void;
   }
 }
 
 export const name = "ui-theme";
 export const inject: string[] = [];
-export const about = { title: "Appearance", summary: "Light and dark themes, icons, and illustrations", version: VERSION };
+export const about = {
+  title: "Appearance",
+  summary: "Light and dark, the themes plugins offer and the one picked on this device, icons, and illustrations",
+  version: VERSION,
+};
+
+/** Where this device keeps the ID of the theme the person picked. */
+export const PICKED = "pol.theme";
+
+function storageOf(): Pick<Storage, "getItem" | "setItem"> | undefined {
+  try {
+    return globalThis.localStorage ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 function elementOf(markup: string): Element {
   const parsed = new DOMParser().parseFromString(markup, "text/html").body.firstElementChild;
@@ -84,5 +125,48 @@ export function apply(ctx: Context): void {
     };
   }, "ui-theme.sprites");
 
-  ctx.provide("theme", { getTheme: () => snapshot } satisfies ThemeService);
+  const storage = storageOf();
+  let picked = ((): string => {
+    try {
+      return storage?.getItem(PICKED) ?? "";
+    } catch {
+      return "";
+    }
+  })();
+  let offered: readonly Theme[] = [];
+  const inUse = (): string => (offered.some((one) => one.id === picked) ? picked : (offered[0]?.id ?? ""));
+  let using = inUse();
+  const settle = (): void => {
+    const next = inUse();
+    if (next === using) return;
+    using = next;
+    ctx.emit("theme/chosen", using);
+  };
+
+  ctx.provide("theme", {
+    getTheme: () => snapshot,
+    offer: (theme) => {
+      if (offered.some((one) => one.id === theme.id)) throw new Error(`ui-theme: the theme ${theme.id} is offered already`);
+      offered = [...offered, theme].sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
+      ctx.emit("theme/themes", offered);
+      settle();
+      return () => {
+        if (!offered.includes(theme)) return;
+        offered = offered.filter((one) => one !== theme);
+        ctx.emit("theme/themes", offered);
+        settle();
+      };
+    },
+    themes: () => offered,
+    chosen: () => using,
+    choose: (id) => {
+      if (!offered.some((one) => one.id === id)) return false;
+      picked = id;
+      try {
+        storage?.setItem(PICKED, id);
+      } catch {}
+      settle();
+      return true;
+    },
+  } satisfies ThemeService);
 }
