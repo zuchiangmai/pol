@@ -1509,7 +1509,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                 </button>
                 <button
                   type="button"
-                  className={`ps-btn-pub${confirmPub ? " confirm" : ""}`}
+                  className={`ps-btn-pub${confirmPub ? " ps-btn-pub-confirm" : ""}`}
                   disabled={busy || !draftHasContent || !cityMe}
                   onClick={() => void handlePublishClick()}
                 >

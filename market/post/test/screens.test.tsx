@@ -294,6 +294,7 @@ test("post write screen matches kept HTML and uses two-step publish confirmation
   await act(async () => pubBtn.click());
   expect(published).toEqual([]);
   expect(pubBtn.textContent).toBe("确认发往 2 处");
+  expect([...pubBtn.classList].filter((name) => !name.startsWith("ps-"))).toEqual([]);
   await act(async () => pubBtn.click());
   expect(published).toEqual(["draft-1"]);
   act(() => root.unmount());
