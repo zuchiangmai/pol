@@ -203,7 +203,7 @@ export function StartEarly({ k, e, m, run }: PageProps): ReactNode {
   const { t } = k;
   const [busy, go] = useBusy(run);
   if (m !== "before") return null;
-  const title = e.title || t("Untitled");
+  const title = e.title || t("No name");
   const at = wall(e.start, e.tz);
   return (
     <Row
@@ -240,7 +240,7 @@ export function EndEvent({ k, e, m, run }: PageProps): ReactNode {
   const { t } = k;
   const [busy, go] = useBusy(run);
   if (m !== "day") return null;
-  const title = e.title || t("Untitled");
+  const title = e.title || t("No name");
   return (
     <Row
       icon={<Flag aria-hidden />}
@@ -275,7 +275,7 @@ export function States(props: PageProps): ReactNode {
   const [busy, go] = useBusy(run);
   if (m === "cancelled") return <Restore {...props} />;
   if (m === "after") return null;
-  const title = e.title || t("Untitled");
+  const title = e.title || t("No name");
   return (
     <Row
       icon={<Ban aria-hidden />}
@@ -307,7 +307,7 @@ export const removable = (e: Ev): boolean => !e.everListed && ![...e.people.valu
 export function Remove({ k, e, run }: PageProps): ReactNode {
   const { t } = k;
   if (!removable(e)) return null;
-  const title = e.title || t("Untitled");
+  const title = e.title || t("No name");
   return (
     <Row
       icon={<Trash2 aria-hidden />}

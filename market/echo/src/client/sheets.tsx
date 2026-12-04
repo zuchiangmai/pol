@@ -1107,7 +1107,7 @@ export function NewWatchSheet(props: EchoProps): ReactNode {
                       onClick={() => applyUntracked(ev)}
                     >
                       <div className="ec-import-main">
-                        <strong>{ev.title || t("Untitled")}</strong>
+                        <strong>{ev.title || t("No name")}</strong>
                         <span className="ec-muted">
                           {mdLabel(wall(ev.start, ev.tz))}
                           {ev.place ? ` · ${ev.place}` : ""}

@@ -50,7 +50,7 @@ function Place({
       onKeyDown={keys}
     >
       <span className="ar-to-t">
-        <b id={`${id}-n`}>{c.title || t("Untitled")}</b> <small id={`${id}-f`}>{fact}</small>
+        <b id={`${id}-n`}>{c.title || t("No name")}</b> <small id={`${id}-f`}>{fact}</small>
       </span>
       <span className="ar-to-box" aria-hidden="true">
         {mark.on === "true" ? <Check /> : mark.on === "mixed" ? <Minus /> : null}

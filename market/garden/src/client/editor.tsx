@@ -620,7 +620,7 @@ export function Editor({
       <StudioBar
         env={env}
         backHref={pageId !== d.root ? "/garden/edit" : "/garden"}
-        {...(pageId !== d.root ? { subTitle: page.title || t("Untitled") } : {})}
+        {...(pageId !== d.root ? { subTitle: page.title || t("No name") } : {})}
         leftExtra={
           <>
             <Unsent pending={pending} />
@@ -747,7 +747,7 @@ export function Editor({
                 key={`t${pageId}`}
                 className="dr-title"
                 value={page.title}
-                ph={t("Untitled")}
+                ph={t("No name")}
                 max={D.LIMIT.title}
                 t={t}
                 onChange={(v) => void face.change((x) => D.withPage(x, pageId, (p) => ({ ...p, title: v })), `title:${pageId}`)}

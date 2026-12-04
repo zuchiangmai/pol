@@ -551,7 +551,7 @@ function InlineCoverStrip({
 
 function matKindLabel(kind: ShowcaseMaterialKind, t: T): string {
   if (kind === "audio") return t("Recording");
-  if (kind === "deck") return t("File");
+  if (kind === "deck") return t("Files");
   if (kind === "link") return t("Link");
   return t("Text");
 }

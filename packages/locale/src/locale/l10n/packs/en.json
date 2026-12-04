@@ -62,8 +62,6 @@
   "2fyqzkt9z1e": "Images",
   "2fahuyk6p0i": "Videos",
   "25sxisweph6": "Videos",
-  "0kgu31za6tt": "Files",
-  "0cznl6tr6ws": "Files",
   "0wnm3x13vin": "Slide Transcripts",
   "0b9h01v0lze": "Recordings",
   "0o4qyalqzzh": "Recordings",
@@ -499,8 +497,7 @@
   "0r2oryyyqhx": "Selected. Press copy",
   "20hc3b0mr9f": "Selected. Press copy.",
   "1laq2pukwr1": "Enter with recovery key",
-  "178txx1jzg2": "Confirm",
-  "1ydnu8dxopr": "The recovery key doesn’t match."
+  "178txx1jzg2": "Confirm"
  },
  "keys": {
   "00mlyp32os0": "City API Keys",
@@ -913,14 +910,11 @@
   "1die5lrnu70": "Space",
   "0zc7yj7lcrd": "Caption Quota",
   "0xz705kr649": "Polis",
-  "1ydnu8dxopr": "The recovery key doesn’t match.",
   "200scunebdx": "Cannot reach this city. Connect to the internet and try again.",
   "1h3w5sq1zo2": "No records found in this file.",
   "2ew39ys6tn0": "Data Vault",
   "2f16bmiuvvx": "Health Desk",
-  "18sv3i2qthu": "Files",
   "0lkecy8yrtj": "Couldn’t read this image.",
-  "2dy3d6u89cg": "Working on",
   "05ab7qrp4nm": "No name",
   "1kwcp6ft6fi": "WeChat Official Account",
   "0li96xukygq": "Signature",

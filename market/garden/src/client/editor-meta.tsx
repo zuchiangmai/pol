@@ -152,7 +152,7 @@ export const PROOF_NONE = (t: T): Record<string, string> => ({
   programs: t("No residencies yet"),
 });
 export const composingKey = (e: KeyboardEvent): boolean => e.nativeEvent.isComposing || e.keyCode === 229;
-export const nameOf = (d: Draft, id: string, t: T): string => d.pages[id]?.title || (id === d.root ? d.profile?.name : "") || t("Untitled");
+export const nameOf = (d: Draft, id: string, t: T): string => d.pages[id]?.title || (id === d.root ? d.profile?.name : "") || t("No name");
 export const TITLE = "title";
 /** The theme's attributes on the outermost box: data-theme, data-font, and the chosen colours as --c-* in its style. */
 export const frameProps = (style: SiteStyle | undefined): Record<string, unknown> => styleProps(style);

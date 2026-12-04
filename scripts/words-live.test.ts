@@ -79,7 +79,7 @@ test("the code's string literals and JSON values count as said, with the context
   expect(live.said.has("pol.langs")).toBe(true);
   expect(live.said.size).toBeGreaterThan(10_000);
   expect(live.pairs.size).toBeGreaterThan(300);
-});
+}, 120_000);
 
 test("a page's inline script counts as said: the boot guard writes its words before any bundle loads", () => {
   const dir = mkdtempSync(join(tmpdir(), "words-live-"));

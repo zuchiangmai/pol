@@ -188,21 +188,6 @@
     "src/apps/archive/add.tsx"
    ]
   },
-  "18sv3i2qthu": {
-   "s": "File",
-   "f": [
-    "src/apps/archive/index.js",
-    "src/apps/archive/sections.tsx",
-    "src/apps/archive/shelf.tsx"
-   ]
-  },
-  "0kgu31za6tt": {
-   "s": "File",
-   "ctx": "Add items: group title in the tray",
-   "f": [
-    "src/apps/archive/add.tsx"
-   ]
-  },
   "09amv926oop": {
    "s": "Enter a valid link, like https://example.com.",
    "f": [
@@ -7775,13 +7760,6 @@
     "src/garden/square.ts"
    ]
   },
-  "2dy3d6u89cg": {
-   "s": "Working On",
-   "ctx": "Profile card: what this person has been working on lately",
-   "f": [
-    "src/lib/card-core.ts"
-   ]
-  },
   "21ety3yqhji": {
    "s": "Back",
    "f": [
@@ -12534,13 +12512,6 @@
     "src/kernel/trusted.js"
    ]
   },
-  "1ydnu8dxopr": {
-   "s": "The recovery key doesn’t match",
-   "f": [
-    "src/kernel/keyring.js",
-    "src/kernel/trusted.js"
-   ]
-  },
   "1z57eyi5dfo": {
    "s": "Close",
    "f": [
@@ -13157,12 +13128,6 @@
   },
   "0vo7j00njab": {
    "s": "Sending…",
-   "f": [
-    "src/apps/local/index.js"
-   ]
-  },
-  "18sv3i2qthu": {
-   "s": "File",
    "f": [
     "src/apps/local/index.js"
    ]
@@ -14857,12 +14822,6 @@
     "src/system/desktop.tsx"
    ]
   },
-  "1ydnu8dxopr": {
-   "s": "The recovery key doesn’t match",
-   "f": [
-    "src/lib/didwebvh.js"
-   ]
-  },
   "0mdoelpfzut": {
    "s": "Video",
    "f": [
@@ -15535,13 +15494,6 @@
    "key": true,
    "f": [
     "src/lib/garden-html.js"
-   ]
-  },
-  "2dy3d6u89cg": {
-   "s": "Working On",
-   "ctx": "Profile card: what this person has been working on lately",
-   "f": [
-    "src/lib/garden.js"
    ]
   },
   "1uov6t1yd9b": {
@@ -16357,12 +16309,6 @@
   },
   "1bsp33l94wj": {
    "s": "Recording",
-   "f": [
-    "src/apps/plaza/view.tsx"
-   ]
-  },
-  "18sv3i2qthu": {
-   "s": "File",
    "f": [
     "src/apps/plaza/view.tsx"
    ]

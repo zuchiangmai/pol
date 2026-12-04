@@ -47,12 +47,14 @@ const resolveRelative = (file: string, spec: string): string | undefined =>
 
 /**
  * Reports what the code says to translate in Chinese (a sentence, a `$ctx`, a `$note`) outside the files `exempt`
- * lists as not yet moved, every English sentence with no Simplified Chinese in packs/zh-Hans.json, and every listed
+ * lists as not yet moved, every English sentence with no Simplified Chinese in packs/zh-Hans.json or that en.json says
+ * otherwise, and every listed
  * file that no longer says Chinese. A domain no pack has is not checked: the call only looks like a translation.
  */
 export function checkWords(root: string, exempt: readonly string[]): string[] {
   const hans = readPack(join(root, HANS));
-  const known = new Set([...Object.keys(hans), ...Object.keys(readPack(join(root, EN)))]);
+  const english = readPack(join(root, EN));
+  const known = new Set([...Object.keys(hans), ...Object.keys(english)]);
   const files = codeFiles(root);
   const localeOf = localesOf(root, files, (d) => known.has(d));
   const wordsOf = appWordsOf(root, files);
@@ -106,6 +108,12 @@ export function checkWords(root: string, exempt: readonly string[]): string[] {
       }
       if (!LETTER.test(src.replace(PLACEHOLDER, "")) || CJK.test(ctx) || !known.has(said.domain)) continue;
       const id = localeHashId(src, ctx);
+      const read = english[said.domain]?.[id] ?? (said.allowOs ? english.os?.[id] : undefined);
+      if (read !== undefined && read !== src) {
+        problems.push(
+          `${at(said.call)}: en-differs: ${JSON.stringify(src)} reads ${JSON.stringify(read)} in English — Fix: say ${JSON.stringify(read)} in the code, and move every pack's entry for it to the new id`,
+        );
+      }
       if (hans[said.domain]?.[id] !== undefined || (said.allowOs && hans.os?.[id] !== undefined)) continue;
       problems.push(
         `${at(said.call)}: no-zh-Hans: ${JSON.stringify(src)} has no Simplified Chinese in domain ${JSON.stringify(said.domain)}${said.allowOs ? ' (or "os")' : ""} — Fix: add "${id}": "<Chinese>" under ${JSON.stringify(said.domain)} in ${HANS}`,

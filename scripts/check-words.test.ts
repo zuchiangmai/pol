@@ -44,6 +44,18 @@ test("a fix for Chinese says what to write by hand, in the sentence's own domain
   expect(found.join("\n")).not.toContain("words-move");
 });
 
+test("an English source is the English people read: en.json may not say it otherwise", () => {
+  const EN = "packages/locale/src/locale/l10n/packs/en.json";
+  const page = [`export const A = (t) => t("Image", { $ctx: "Tray group" });`, `export const B = (t) => t("Close");`].join("\n");
+  const hans = { board: { [localeHashId("Image", "Tray group")]: "图片", [localeHashId("Close")]: "关闭" } };
+  const en = JSON.stringify({ board: { [localeHashId("Image", "Tray group")]: "Images", [localeHashId("Close")]: "Close" } });
+  expect(checkWords(repo({ [PAGE]: page, [EN]: en }, hans), [])).toEqual([
+    expect.stringMatching(
+      /^market\/board\/src\/client\/page\.tsx:1: en-differs: "Image" reads "Images" in English .*Fix: say "Images" in the code/,
+    ),
+  ]);
+});
+
 test("a context held in a constant is read where the call names it", () => {
   const page = [
     `const CTX = "App name: web page title";`,

@@ -132,7 +132,7 @@ function Door({ k, e, run }: PageProps): ReactNode {
   );
   return (
     <section className="ev-door">
-      <h2 className="ev-title">{e.title || t("Untitled")}</h2>
+      <h2 className="ev-title">{e.title || t("No name")}</h2>
       <div className="ev-door-top">
         <p className="ev-door-n">{t("{n} of {m} checked in", { n: n.done, m: total })}</p>
         <button type="button" className="btn" aria-expanded={cam} onClick={fold}>
@@ -263,7 +263,7 @@ export function SelfCheckinPage({ k, e, m, run }: PageProps): ReactNode {
   });
   return (
     <section className="ev-door ev-self-checkin">
-      <h2 className="ev-title">{e.title || t("Untitled")}</h2>
+      <h2 className="ev-title">{e.title || t("No name")}</h2>
       <Box head={t("Self Check-in")}>
         {checked ? (
           <>

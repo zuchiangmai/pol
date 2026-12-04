@@ -46,7 +46,7 @@ export function exportGuests(
   const got = manageOf(snap, key);
   if (!got.ok) return got;
   const e = got.data;
-  const title = (e.title || t("Untitled"))
+  const title = (e.title || t("No name"))
     .replace(/[\\/:*?"<>|]+/g, " ")
     .trim()
     .slice(0, 60);

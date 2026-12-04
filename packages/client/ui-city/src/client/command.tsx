@@ -130,7 +130,7 @@ export function buildSwitchItems(
     });
   }
   if (includeExtendedShell && !items.some((i) => i.path === "/settings/vault")) {
-    const title = t("Vault");
+    const title = t("Data Vault");
     items.push({
       key: "vault",
       title,

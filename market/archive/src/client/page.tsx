@@ -541,7 +541,7 @@ function Channel({
       t={t}
     />
   ) : (
-    c.title || t("Untitled")
+    c.title || t("No name")
   );
   const at = e ? wall(e.start, e.tz) : null;
   const when = e && at ? `${mdLabel(at)} ${weekday(at.wd)} ${hourOf(at)}${zoneOk(e.tz) ? zoneSuffix(e.tz, e.start) : ""}` : "";

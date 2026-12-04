@@ -117,7 +117,7 @@ function Person({
       {peer.how === "geo" ? <span className="ld-tag">{t("Nearby")}</span> : null}
       {busy !== undefined ? <span className="ld-tag">{busy === "sending" ? t("Sending…") : way(busy, t)}</span> : null}
       <Plain className="btn" data-file={peer.endpoint} onClick={onFile}>
-        {t("File")}
+        {t("Files")}
       </Plain>
       <Plain className="btn" data-text={peer.endpoint} onClick={onText}>
         {t("Text")}

@@ -136,7 +136,7 @@ function Picker(props: LiveProps & { readonly title: string }): ReactNode {
           list.map((e) => (
             <a key={e.id} className="lv-card" href={`/live/${recordSlug(e.id, e.title, codes)}`}>
               <span className="lv-card-t">
-                <b>{e.title || t("Untitled")}</b>
+                <b>{e.title || t("No name")}</b>
                 <span>
                   {clockOf(e, e.start)}
                   {e.place ? ` · ${e.place}` : ""}
@@ -162,7 +162,7 @@ function All(props: RoomProps & { readonly title: string; readonly slug: string 
       <LiveBar props={props} title={title} named={false} backHref={props.backTo(`/events/${slug}`)} />
       <header className="lv-bar">
         <span className="lv-tt">
-          <h1 dir="auto">{e.title || t("Untitled")}</h1>
+          <h1 dir="auto">{e.title || t("No name")}</h1>
           <span>{t("{m} checked in · {n} wrote or liked", { n: room.placed.people, m: e.here })}</span>
         </span>
         <fieldset className="lv-tabs" aria-label={t("Live")}>

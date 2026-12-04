@@ -59,9 +59,6 @@
   "1nkaemx86em": "Imagen",
   "2chbl03zhes": "Imágenes",
   "2fyqzkt9z1e": "Imágenes",
-  "18sv3i2qthu": "Archivo",
-  "0kgu31za6tt": "Archivos",
-  "0cznl6tr6ws": "Archivos",
   "09amv926oop": "Ingresa un enlace válido, como https://example.com.",
   "252zpd0ioa4": "Diapositivas con transcripción",
   "05ab7qrp4nm": "Sin título",
@@ -257,7 +254,9 @@
   "235w1sir1b9": "Ordenar con IA",
   "0o4qyalqzzh": "Grabaciones",
   "0g1lzh0lo7a": "Archivo",
-  "1j6l5yzzuvg": "Enlaces"
+  "1j6l5yzzuvg": "Enlaces",
+  "2go0ij3qt44": "Sin título",
+  "1tiareauifx": "Archivo"
  },
  "beam": {
   "0g6lw8imbol": "Entrega en persona",
@@ -485,7 +484,8 @@
   "0yiotnm8qj2": "¿Eliminar {n, plural, one {# evento} other {# eventos}}?",
   "1n7brctieh6": "Ya no se incorporará automáticamente. Puedes restaurarlo desde “Eliminados”.",
   "2ctb9gek2cc": "{n} por revisar",
-  "20rw1vit801": "Puedes agregar hasta {n} lugares habituales."
+  "20rw1vit801": "Puedes agregar hasta {n} lugares habituales.",
+  "2go0ij3qt44": "Sin título"
  },
  "echo": {
   "1ehibwjsqvv": "Video",
@@ -725,7 +725,8 @@
   "0aagwo33e2k": "Los eventos privados, abiertos solo a personas con el enlace, no se buscan en la web.",
   "1mano6xlxr7": "La búsqueda de Eco no está activada en esta ciudad.",
   "29eaw86e41u": "La IA no está activada en esta ciudad.",
-  "28gn3wd3jq8": "No se encontró este evento."
+  "28gn3wd3jq8": "No se encontró este evento.",
+  "2go0ij3qt44": "Sin título"
  },
  "embassy": {
   "0xloqerr5le": "Acerca de",
@@ -1162,7 +1163,8 @@
   "090nns22ile": "Solo los coordinadores y las personas que invitan pueden invitar.",
   "1hp7x9zdh46": "Solo la persona que creó esta invitación puede revocarla.",
   "28p9tkq8eay": "Solo los coordinadores pueden activar o desactivar los servicios de esta ciudad.",
-  "16t3glo01jl": "Embajada"
+  "16t3glo01jl": "Embajada",
+  "2go0ij3qt44": "Sin título"
  },
  "events": {
   "0xloqerr5le": "Descripción",
@@ -1549,7 +1551,8 @@
   "0y9fkz78w8h": "Nuevo código en {n} s",
   "00qtw65avhn": "Eventos",
   "1uon0fo1aib": "Grabar",
-  "1r5gj174fjw": "Ponente"
+  "1r5gj174fjw": "Ponente",
+  "2go0ij3qt44": "Sin título"
  },
  "files": {
   "15ujpl1z57y": "Archivos",
@@ -1739,7 +1742,6 @@
   "1zh85txr3yu": "2–32 caracteres: a–z, 0–9 y -",
   "2fmfau6vryh": "Elige un nombre",
   "07pkgbjawme": "Nombre",
-  "2dy3d6u89cg": "En qué trabajo",
   "1g2ucaun7kc": "Navegación de la galería",
   "21ety3yqhji": "Volver",
   "0e9dguqf746": "Volver al jardín",
@@ -1788,7 +1790,9 @@
   "2gbxqvhjbmr": "Demasiado texto ({kb} KB). Divídelo en páginas y vuelve a publicar.",
   "1wqotida9mp": "Los nombres de sitio solo pueden usar letras minúsculas, números y guiones.",
   "1j6l5yzzuvg": "Enlace",
-  "1hjwnic4oc9": "Contacto"
+  "1hjwnic4oc9": "Contacto",
+  "2go0ij3qt44": "Sin título",
+  "0gnkrmlc2lz": "En qué trabajo"
  },
  "hall": {
   "15c06sn9dgf": "Alcaldía",
@@ -2785,7 +2789,6 @@
   "1w8r2y4qb67": "Ingresa la cuenta.",
   "1s1cicxmcmq": "Guardar clave de recuperación",
   "2dvgbufcajn": "La clave de recuperación no está guardada en este dispositivo. No cierres sesión en este dispositivo.",
-  "1ydnu8dxopr": "La clave de recuperación no coincide.",
   "1z57eyi5dfo": "Cerrar",
   "0oupwk6przu": "Sistema",
   "1byqz2gmpay": "En ejecución",
@@ -2886,7 +2889,8 @@
   "2ctqfp1bkgp": "Solo los residentes de esta ciudad pueden escribir ideas.",
   "0zaw6hin50t": "Ideas",
   "1lh19z5camh": "En vivo",
-  "2c0tgupul8k": "Anónimo"
+  "2c0tgupul8k": "Anónimo",
+  "2go0ij3qt44": "Sin título"
  },
  "local": {
   "2bro2gt3w2u": "Archivo",
@@ -2906,7 +2910,6 @@
   "0f4zv3r88qa": "No se pudo obtener tu ubicación.",
   "0ccf49wqqvd": "Cerca",
   "0vo7j00njab": "Enviando…",
-  "18sv3i2qthu": "Archivo",
   "27fsqzn54nu": "Texto",
   "1u8fb2niukv": "Copiar",
   "1zsap8x3yrr": "Guardar",
@@ -2925,7 +2928,8 @@
   "0ymp1mogzqb": "Aún no hay nadie más en esta red",
   "0f2v9rtmf85": "Código",
   "0mzci34r1hj": "Recibido",
-  "1clcw831oa4": "Cerca"
+  "1clcw831oa4": "Cerca",
+  "1tiareauifx": "Archivo"
  },
  "log": {
   "15faolw6ak5": "Bitácora",
@@ -3225,7 +3229,6 @@
   "150a1mrpeei": "Agregar apps",
   "2b4hh3takru": "No se pudo ejecutar",
   "1mn9hmx67y9": "{n, plural, one {# elemento pendiente} other {# elementos pendientes}}",
-  "1ydnu8dxopr": "La clave de recuperación no coincide.",
   "0mdoelpfzut": "Video",
   "2468vz45cru": "Ir al Taller",
   "17bluba36qj": "Esta app no está instalada.",
@@ -3321,7 +3324,6 @@
   "09965vishh7": "Verificar",
   "0fzc58zxwt8": "Firma verificada",
   "16ny57j90to": "Firma sin verificar",
-  "2dy3d6u89cg": "Trabajando en",
   "1uov6t1yd9b": "Jardín",
   "05ab7qrp4nm": "Sin nombre",
   "17jbwimfl39": "Ya no publicado",
@@ -3404,7 +3406,9 @@
   "13mpofcffie": "WeChat",
   "1j6l5yzzuvg": "Enlace",
   "1uon0fo1aib": "Grabadora",
-  "1tifzxsbom2": "Polis"
+  "1tifzxsbom2": "Polis",
+  "2go0ij3qt44": "Sin nombre",
+  "0gnkrmlc2lz": "Trabajando en"
  },
  "passport": {
   "2ds4bmg4v46": "Visa de {city}",
@@ -3477,7 +3481,6 @@
   "04gl99tzers": "Archivo",
   "1xe7ipzhrbx": "Establecer como portada",
   "1bsp33l94wj": "Grabaciones",
-  "18sv3i2qthu": "Archivo",
   "1yo83x43a4t": "Enlace",
   "27fsqzn54nu": "Textos",
   "2aq9zn7sm9y": "Cambiar portada",
@@ -3537,7 +3540,8 @@
   "08pe2e3e11t": "Académicos residentes",
   "1na4ch2avlf": "Próximamente",
   "0978072cm89": "Plaza",
-  "1j6l5yzzuvg": "Enlace"
+  "1j6l5yzzuvg": "Enlace",
+  "1tiareauifx": "Archivo"
  },
  "podcast": {
   "2dn2vmx5ufj": "Ingresa un correo electrónico, como name@example.com.",
@@ -3942,7 +3946,8 @@
   "0ceitdnc0x4": "Detener",
   "1yz3246fvts": "Solo los coordinadores y curadores pueden hacer esto.",
   "016ivvumif8": "Solo los coordinadores pueden conectar Social Layer.",
-  "00ydhm4dzf9": "Revisa el enlace del grupo de Social Layer e ingrésalo de nuevo."
+  "00ydhm4dzf9": "Revisa el enlace del grupo de Social Layer e ingrésalo de nuevo.",
+  "2go0ij3qt44": "Sin título"
  },
  "solaout": {
   "0mic1y574t7": "Bandeja de salida de Social Layer",
@@ -4065,7 +4070,8 @@
   "2ga7rbqfesg": "No se encontró la reserva",
   "0l4268bil6w": "Solo puedes cancelar tus propias reservas.",
   "1z2w10nd5qd": "Espacios",
-  "1uon0fo1aib": "Grabación"
+  "1uon0fo1aib": "Grabación",
+  "0mgmsavyxys": "Espacios"
  },
  "pol-said": {
   "11b6121d6a6": "Primero inicia sesión.",
@@ -5080,6 +5086,7 @@
   "1n906oaoop5": "Detalles",
   "1mmakuy60hq": "Contenido",
   "1u8fb2niukv": "Copiar",
-  "29whjlb5lab": "Publicaciones"
+  "29whjlb5lab": "Publicaciones",
+  "197za315qq8": "Bóveda"
  }
 }

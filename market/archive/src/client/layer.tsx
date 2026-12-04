@@ -52,7 +52,7 @@ export function BlockLayer({
         <nav className="ar-lnav">
           <a href={chanHref(w, chan)} className={`vis-${visOf(chan)}`}>
             <Chevron />
-            <span>{chan.title || t("Untitled")}</span>
+            <span>{chan.title || t("No name")}</span>
           </a>
           <Pager at={at} total={seq.length} step={step} t={t} />
           <button type="button" className="ar-x" aria-label={t("Close")} onClick={close}>

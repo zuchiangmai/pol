@@ -224,7 +224,7 @@ export function SpacesPage(props: SpacesProps): ReactNode {
   const cityReady = useCity((c) => c.loaded);
   const closedAt = useCity((c) => c.closed);
   const closed = closedAt !== undefined;
-  const title = useApps((apps) => apps.find((a) => a.name === "spaces")?.title ?? t("Spaces"));
+  const title = useApps((apps) => apps.find((a) => a.name === "spaces")?.title ?? t("Space"));
 
   const plain = <PageBar title={title} picture={<Picture art="tholos" />} back={{ label: t("Home"), go: () => go("/") }} />;
   const bar = renderFactorySlot("city.bar", { title, picture: { art: "tholos" } }, { fallback: plain });
@@ -302,7 +302,7 @@ export function SpacesPage(props: SpacesProps): ReactNode {
               className={tab === "schedule" || tab === "list" ? "sp-tab on" : "sp-tab"}
               onClick={() => switchTab("schedule")}
             >
-              {t("Spaces")}
+              {t("Space")}
             </button>
             <button type="button" className={tab === "mine" ? "sp-tab on" : "sp-tab"} onClick={() => switchTab("mine")}>
               {myCount > 0 ? `${t("Mine")} (${fmt.number(myCount)})` : t("Mine")}
@@ -1221,7 +1221,7 @@ function BookSheet({
       <div className="sp-form">
         <div className="sp-row2">
           <label className="sp-field" htmlFor={`${idPrefix}-space`}>
-            <span>{t("Spaces")}</span>
+            <span>{t("Space")}</span>
             <select
               id={`${idPrefix}-space`}
               value={spaceId}
@@ -1491,7 +1491,7 @@ function HoldDetailSheet({
     >
       <div className="sp-kv">
         <div>
-          <span>{t("Spaces")}</span>
+          <span>{t("Space")}</span>
           <b>{sp?.name ?? ""}</b>
         </div>
         <div>

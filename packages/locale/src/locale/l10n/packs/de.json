@@ -59,9 +59,6 @@
   "1nkaemx86em": "Bild",
   "2chbl03zhes": "Bilder",
   "2fyqzkt9z1e": "Bilder",
-  "18sv3i2qthu": "Datei",
-  "0kgu31za6tt": "Dateien",
-  "0cznl6tr6ws": "Dateien",
   "09amv926oop": "Gib einen gültigen Link ein, z. B. https://example.com.",
   "252zpd0ioa4": "Folien mit Vortrag",
   "05ab7qrp4nm": "Ohne Titel",
@@ -257,7 +254,9 @@
   "235w1sir1b9": "Mit KI aufräumen",
   "0o4qyalqzzh": "Aufnahmen",
   "0g1lzh0lo7a": "Archiv",
-  "1j6l5yzzuvg": "Links"
+  "1j6l5yzzuvg": "Links",
+  "2go0ij3qt44": "Ohne Titel",
+  "1tiareauifx": "Datei"
  },
  "beam": {
   "0g6lw8imbol": "Übergabe",
@@ -485,7 +484,8 @@
   "0yiotnm8qj2": "{n, plural, one {# Veranstaltung} other {# Veranstaltungen}} löschen?",
   "1n7brctieh6": "Es wird nicht mehr automatisch übernommen. Du kannst es unter „Gelöscht“ wiederherstellen.",
   "2ctb9gek2cc": "{n} zu prüfen",
-  "20rw1vit801": "Du kannst bis zu {n} häufige Orte hinzufügen."
+  "20rw1vit801": "Du kannst bis zu {n} häufige Orte hinzufügen.",
+  "2go0ij3qt44": "Ohne Titel"
  },
  "echo": {
   "1ehibwjsqvv": "Video",
@@ -725,7 +725,8 @@
   "0aagwo33e2k": "Private Veranstaltungen, die nur Personen mit dem Link offenstehen, werden nicht im Web gesucht.",
   "1mano6xlxr7": "Die Echo-Suche ist in dieser Stadt nicht eingeschaltet.",
   "29eaw86e41u": "KI ist in dieser Stadt nicht eingeschaltet.",
-  "28gn3wd3jq8": "Diese Veranstaltung wurde nicht gefunden."
+  "28gn3wd3jq8": "Diese Veranstaltung wurde nicht gefunden.",
+  "2go0ij3qt44": "Ohne Titel"
  },
  "embassy": {
   "0xloqerr5le": "Beschreibung",
@@ -1162,7 +1163,8 @@
   "090nns22ile": "Nur Koordinatoren und einladende Personen können einladen.",
   "1hp7x9zdh46": "Nur die Person, die diese Einladung erstellt hat, kann sie widerrufen.",
   "28p9tkq8eay": "Nur Koordinatoren können die Dienste dieser Stadt ein- oder ausschalten.",
-  "16t3glo01jl": "Botschaft"
+  "16t3glo01jl": "Botschaft",
+  "2go0ij3qt44": "Ohne Titel"
  },
  "events": {
   "0xloqerr5le": "Beschreibung",
@@ -1549,7 +1551,8 @@
   "0y9fkz78w8h": "Neuer Code in {n} s",
   "00qtw65avhn": "Events",
   "1uon0fo1aib": "Aufnehmen",
-  "1r5gj174fjw": "Wer spricht"
+  "1r5gj174fjw": "Wer spricht",
+  "2go0ij3qt44": "Ohne Titel"
  },
  "files": {
   "15ujpl1z57y": "Dateien",
@@ -1739,7 +1742,6 @@
   "1zh85txr3yu": "2–32 Zeichen: a–z, 0–9 und -",
   "2fmfau6vryh": "Wähle einen Namen",
   "07pkgbjawme": "Name",
-  "2dy3d6u89cg": "Woran ich arbeite",
   "1g2ucaun7kc": "Galerie-Navigation",
   "21ety3yqhji": "Zurück",
   "0e9dguqf746": "Zurück zum Garten",
@@ -1788,7 +1790,9 @@
   "2gbxqvhjbmr": "Zu viel Text ({kb} KB). Teile ihn auf Seiten auf und veröffentliche erneut.",
   "1wqotida9mp": "Websitenamen dürfen nur Kleinbuchstaben, Ziffern und Bindestriche enthalten.",
   "1j6l5yzzuvg": "Link",
-  "1hjwnic4oc9": "Kontakt"
+  "1hjwnic4oc9": "Kontakt",
+  "2go0ij3qt44": "Ohne Titel",
+  "0gnkrmlc2lz": "Woran ich arbeite"
  },
  "hall": {
   "15c06sn9dgf": "Rathaus",
@@ -2784,7 +2788,6 @@
   "1w8r2y4qb67": "Gib den Account ein.",
   "1s1cicxmcmq": "Wiederherstellungsschlüssel speichern",
   "2dvgbufcajn": "Der Wiederherstellungsschlüssel ist nicht auf diesem Gerät gespeichert. Melde dich auf diesem Gerät nicht ab.",
-  "1ydnu8dxopr": "Der Wiederherstellungsschlüssel stimmt nicht überein.",
   "1z57eyi5dfo": "Schließen",
   "0oupwk6przu": "System",
   "1byqz2gmpay": "Läuft",
@@ -2885,7 +2888,8 @@
   "2ctqfp1bkgp": "Nur Einwohner dieser Stadt können Gedanken schreiben.",
   "0zaw6hin50t": "Gedanken",
   "1lh19z5camh": "Live",
-  "2c0tgupul8k": "Anonym"
+  "2c0tgupul8k": "Anonym",
+  "2go0ij3qt44": "Ohne Titel"
  },
  "local": {
   "2bro2gt3w2u": "Datei",
@@ -2905,7 +2909,6 @@
   "0f4zv3r88qa": "Dein Standort konnte nicht ermittelt werden.",
   "0ccf49wqqvd": "In der Nähe",
   "0vo7j00njab": "Wird gesendet …",
-  "18sv3i2qthu": "Datei",
   "27fsqzn54nu": "Text",
   "1u8fb2niukv": "Kopieren",
   "1zsap8x3yrr": "Sichern",
@@ -2924,7 +2927,8 @@
   "0ymp1mogzqb": "Noch niemand sonst in diesem Netzwerk",
   "0f2v9rtmf85": "Code",
   "0mzci34r1hj": "Empfangen",
-  "1clcw831oa4": "In der Nähe"
+  "1clcw831oa4": "In der Nähe",
+  "1tiareauifx": "Datei"
  },
  "log": {
   "15faolw6ak5": "Logbuch",
@@ -3224,7 +3228,6 @@
   "150a1mrpeei": "Apps hinzufügen",
   "2b4hh3takru": "Ausführung fehlgeschlagen",
   "1mn9hmx67y9": "{n, plural, one {# offener Punkt} other {# offene Punkte}}",
-  "1ydnu8dxopr": "Der Wiederherstellungsschlüssel stimmt nicht überein.",
   "0mdoelpfzut": "Video",
   "2468vz45cru": "Zur Werkstatt",
   "17bluba36qj": "Diese App ist nicht installiert.",
@@ -3320,7 +3323,6 @@
   "09965vishh7": "Prüfen",
   "0fzc58zxwt8": "Signatur geprüft",
   "16ny57j90to": "Signatur nicht geprüft",
-  "2dy3d6u89cg": "Arbeitet gerade an",
   "1uov6t1yd9b": "Garten",
   "05ab7qrp4nm": "Kein Name",
   "17jbwimfl39": "Veröffentlichung aufgehoben",
@@ -3403,7 +3405,9 @@
   "13mpofcffie": "WeChat",
   "1j6l5yzzuvg": "Link",
   "1uon0fo1aib": "Rekorder",
-  "1tifzxsbom2": "Polis"
+  "1tifzxsbom2": "Polis",
+  "2go0ij3qt44": "Kein Name",
+  "0gnkrmlc2lz": "Arbeitet gerade an"
  },
  "passport": {
   "2ds4bmg4v46": "Visum für {city}",
@@ -3476,7 +3480,6 @@
   "04gl99tzers": "Archiv",
   "1xe7ipzhrbx": "Als Cover festlegen",
   "1bsp33l94wj": "Aufnahmen",
-  "18sv3i2qthu": "Datei",
   "1yo83x43a4t": "Link",
   "27fsqzn54nu": "Texte",
   "2aq9zn7sm9y": "Cover ändern",
@@ -3536,7 +3539,8 @@
   "08pe2e3e11t": "Ansässige Wissenschaftler",
   "1na4ch2avlf": "Demnächst",
   "0978072cm89": "Platz",
-  "1j6l5yzzuvg": "Link"
+  "1j6l5yzzuvg": "Link",
+  "1tiareauifx": "Datei"
  },
  "podcast": {
   "2dn2vmx5ufj": "Gib eine E-Mail-Adresse ein, z. B. name@example.com.",
@@ -3941,7 +3945,8 @@
   "0ceitdnc0x4": "Beenden",
   "1yz3246fvts": "Nur Koordinatoren und Kuratoren können das tun.",
   "016ivvumif8": "Nur Koordinatoren können Social Layer verbinden.",
-  "00ydhm4dzf9": "Prüfe den Link zur Social Layer-Gruppe und gib ihn erneut ein."
+  "00ydhm4dzf9": "Prüfe den Link zur Social Layer-Gruppe und gib ihn erneut ein.",
+  "2go0ij3qt44": "Ohne Titel"
  },
  "solaout": {
   "0mic1y574t7": "Social Layer-Postausgang",
@@ -4064,7 +4069,8 @@
   "2ga7rbqfesg": "Buchung nicht gefunden",
   "0l4268bil6w": "Du kannst nur deine eigenen Buchungen stornieren.",
   "1z2w10nd5qd": "Räume",
-  "1uon0fo1aib": "Aufnahme"
+  "1uon0fo1aib": "Aufnahme",
+  "0mgmsavyxys": "Räume"
  },
  "pol-said": {
   "11b6121d6a6": "Melde dich zuerst an.",
@@ -5079,6 +5085,7 @@
   "1n906oaoop5": "Details",
   "1mmakuy60hq": "Inhalt",
   "1u8fb2niukv": "Kopieren",
-  "29whjlb5lab": "Posten"
+  "29whjlb5lab": "Posten",
+  "197za315qq8": "Tresor"
  }
 }

@@ -143,7 +143,7 @@ export function EchoTable({
                 <td>
                   <div className="ec-row-main">
                     <a className="ec-row-title" href={`/echo/e/${slug}`}>
-                      {r.event.title || t("Untitled")}
+                      {r.event.title || t("No name")}
                     </a>
                     <div className="ec-row-meta">
                       <span>{mdLabel(wall(r.event.start, r.event.tz))}</span>

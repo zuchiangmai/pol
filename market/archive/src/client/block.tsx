@@ -397,7 +397,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
                     {events.map((c, i) => (
                       <Fragment key={c.id}>
                         {i ? t(", ", { $ctx: "Separator between several names in a list" }) : ""}
-                        <a href={eventMatsHref(w, c, chanCodes)}>{c.title || t("Untitled")}</a>
+                        <a href={eventMatsHref(w, c, chanCodes)}>{c.title || t("No name")}</a>
                         {c.ev ? ` · ${mdLabel(wall(c.ev.start, c.ev.tz))}` : ""}
                       </Fragment>
                     ))}
@@ -450,7 +450,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
           <div className="ar-ins">
             {topics.map((c) => (
               <a key={c.id} className={`ar-in vis-${visOf(c)}`} href={chanHref(w, c, chanCodes)}>
-                <b>{c.title || t("Untitled")}</b>
+                <b>{c.title || t("No name")}</b>
                 <span>{c.byName || names.of(c.by)}</span>
               </a>
             ))}

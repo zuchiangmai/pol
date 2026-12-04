@@ -59,9 +59,6 @@
   "1nkaemx86em": "Hình ảnh",
   "2chbl03zhes": "Hình ảnh",
   "2fyqzkt9z1e": "Hình ảnh",
-  "18sv3i2qthu": "Tệp",
-  "0kgu31za6tt": "Tệp",
-  "0cznl6tr6ws": "Tệp",
   "09amv926oop": "Hãy nhập liên kết hợp lệ, ví dụ https://example.com.",
   "252zpd0ioa4": "Trang chiếu kèm lời nói",
   "05ab7qrp4nm": "Chưa đặt tên",
@@ -257,7 +254,9 @@
   "235w1sir1b9": "Sắp xếp bằng AI",
   "0o4qyalqzzh": "Bản ghi âm",
   "0g1lzh0lo7a": "Kho lưu trữ",
-  "1j6l5yzzuvg": "Liên kết"
+  "1j6l5yzzuvg": "Liên kết",
+  "2go0ij3qt44": "Chưa đặt tên",
+  "1tiareauifx": "Tệp"
  },
  "beam": {
   "0g6lw8imbol": "Trao tận tay",
@@ -485,7 +484,8 @@
   "0yiotnm8qj2": "Xóa {n, plural, other {# sự kiện}}?",
   "1n7brctieh6": "Sự kiện sẽ không được tự động đưa vào nữa. Bạn có thể khôi phục từ “Đã xóa”.",
   "2ctb9gek2cc": "{n} chờ duyệt",
-  "20rw1vit801": "Bạn có thể thêm tối đa {n} địa điểm thường dùng."
+  "20rw1vit801": "Bạn có thể thêm tối đa {n} địa điểm thường dùng.",
+  "2go0ij3qt44": "Chưa đặt tên"
  },
  "echo": {
   "1ehibwjsqvv": "Video",
@@ -725,7 +725,8 @@
   "0aagwo33e2k": "Sự kiện riêng tư chỉ mở cho người có liên kết sẽ không được tìm kiếm trên web.",
   "1mano6xlxr7": "Tìm kiếm Tiếng vọng chưa được bật ở thành phố này.",
   "29eaw86e41u": "AI chưa được bật ở thành phố này.",
-  "28gn3wd3jq8": "Không tìm thấy sự kiện này."
+  "28gn3wd3jq8": "Không tìm thấy sự kiện này.",
+  "2go0ij3qt44": "Không có tiêu đề"
  },
  "embassy": {
   "0xloqerr5le": "Giới thiệu",
@@ -1162,7 +1163,8 @@
   "090nns22ile": "Chỉ điều phối viên và người mời mới có thể mời.",
   "1hp7x9zdh46": "Chỉ người tạo lời mời này mới có thể thu hồi.",
   "28p9tkq8eay": "Chỉ điều phối viên mới có thể bật hoặc tắt các dịch vụ của thành phố này.",
-  "16t3glo01jl": "Đại sứ quán"
+  "16t3glo01jl": "Đại sứ quán",
+  "2go0ij3qt44": "Chưa đặt tên"
  },
  "events": {
   "0xloqerr5le": "Giới thiệu",
@@ -1549,7 +1551,8 @@
   "0y9fkz78w8h": "Đổi mã sau {n} giây",
   "00qtw65avhn": "Sự kiện",
   "1uon0fo1aib": "Ghi âm",
-  "1r5gj174fjw": "Diễn giả"
+  "1r5gj174fjw": "Diễn giả",
+  "2go0ij3qt44": "Chưa đặt tên"
  },
  "files": {
   "15ujpl1z57y": "Tệp",
@@ -1739,7 +1742,6 @@
   "1zh85txr3yu": "2–32 ký tự: a–z, 0–9 và -",
   "2fmfau6vryh": "Chọn một tên",
   "07pkgbjawme": "Tên",
-  "2dy3d6u89cg": "Đang làm",
   "1g2ucaun7kc": "Điều hướng phòng trưng bày",
   "21ety3yqhji": "Quay lại",
   "0e9dguqf746": "Quay lại Khu vườn",
@@ -1788,7 +1790,9 @@
   "2gbxqvhjbmr": "Quá nhiều văn bản ({kb} KB). Hãy chia thành nhiều trang và xuất bản lại.",
   "1wqotida9mp": "Tên trang web chỉ được dùng chữ thường, số và dấu gạch nối.",
   "1j6l5yzzuvg": "Liên kết",
-  "1hjwnic4oc9": "Liên hệ"
+  "1hjwnic4oc9": "Liên hệ",
+  "2go0ij3qt44": "Không tiêu đề",
+  "0gnkrmlc2lz": "Đang làm"
  },
  "hall": {
   "15c06sn9dgf": "Tòa thị chính",
@@ -2784,7 +2788,6 @@
   "1w8r2y4qb67": "Hãy nhập tài khoản.",
   "1s1cicxmcmq": "Lưu khóa khôi phục",
   "2dvgbufcajn": "Khóa khôi phục chưa được lưu trên thiết bị này. Đừng đăng xuất khỏi thiết bị này.",
-  "1ydnu8dxopr": "Khóa khôi phục không khớp.",
   "1z57eyi5dfo": "Đóng",
   "0oupwk6przu": "Hệ thống",
   "1byqz2gmpay": "Đang chạy",
@@ -2885,7 +2888,8 @@
   "2ctqfp1bkgp": "Chỉ cư dân của thành phố này mới có thể viết ý kiến.",
   "0zaw6hin50t": "Suy nghĩ",
   "1lh19z5camh": "Trực tiếp",
-  "2c0tgupul8k": "Ẩn danh"
+  "2c0tgupul8k": "Ẩn danh",
+  "2go0ij3qt44": "Chưa đặt tên"
  },
  "local": {
   "2bro2gt3w2u": "Tệp",
@@ -2905,7 +2909,6 @@
   "0f4zv3r88qa": "Không thể lấy vị trí của bạn.",
   "0ccf49wqqvd": "Gần đây",
   "0vo7j00njab": "Đang gửi…",
-  "18sv3i2qthu": "Tệp",
   "27fsqzn54nu": "Văn bản",
   "1u8fb2niukv": "Sao chép",
   "1zsap8x3yrr": "Lưu",
@@ -2924,7 +2927,8 @@
   "0ymp1mogzqb": "Chưa có ai khác trong mạng này",
   "0f2v9rtmf85": "Mã",
   "0mzci34r1hj": "Đã nhận",
-  "1clcw831oa4": "Lân cận"
+  "1clcw831oa4": "Lân cận",
+  "1tiareauifx": "Tệp"
  },
  "log": {
   "15faolw6ak5": "Nhật ký",
@@ -3224,7 +3228,6 @@
   "150a1mrpeei": "Thêm ứng dụng",
   "2b4hh3takru": "Không thể chạy",
   "1mn9hmx67y9": "{n} mục cần xử lý",
-  "1ydnu8dxopr": "Khóa khôi phục không khớp.",
   "0mdoelpfzut": "Video",
   "2468vz45cru": "Đi tới Xưởng",
   "17bluba36qj": "Ứng dụng này chưa được cài đặt.",
@@ -3320,7 +3323,6 @@
   "09965vishh7": "Kiểm tra",
   "0fzc58zxwt8": "Chữ ký đã được xác minh",
   "16ny57j90to": "Chưa xác minh chữ ký",
-  "2dy3d6u89cg": "Đang làm",
   "1uov6t1yd9b": "Vườn",
   "05ab7qrp4nm": "Chưa có tên",
   "17jbwimfl39": "Đã hủy xuất bản",
@@ -3403,7 +3405,9 @@
   "13mpofcffie": "WeChat",
   "1j6l5yzzuvg": "Liên kết",
   "1uon0fo1aib": "Ghi âm",
-  "1tifzxsbom2": "Polis"
+  "1tifzxsbom2": "Polis",
+  "2go0ij3qt44": "Chưa có tên",
+  "0gnkrmlc2lz": "Đang làm"
  },
  "passport": {
   "2ds4bmg4v46": "Thị thực {city}",
@@ -3476,7 +3480,6 @@
   "04gl99tzers": "Kho lưu trữ",
   "1xe7ipzhrbx": "Đặt làm ảnh bìa",
   "1bsp33l94wj": "Bản ghi âm",
-  "18sv3i2qthu": "Tệp",
   "1yo83x43a4t": "Liên kết",
   "27fsqzn54nu": "Văn bản",
   "2aq9zn7sm9y": "Đổi ảnh bìa",
@@ -3536,7 +3539,8 @@
   "08pe2e3e11t": "Học giả lưu trú",
   "1na4ch2avlf": "Sắp tới",
   "0978072cm89": "Quảng trường",
-  "1j6l5yzzuvg": "Liên kết"
+  "1j6l5yzzuvg": "Liên kết",
+  "1tiareauifx": "Tệp"
  },
  "podcast": {
   "2dn2vmx5ufj": "Hãy nhập địa chỉ email, như name@example.com.",
@@ -3941,7 +3945,8 @@
   "0ceitdnc0x4": "Dừng",
   "1yz3246fvts": "Chỉ điều phối viên và người giám tuyển mới có thể làm việc này.",
   "016ivvumif8": "Chỉ điều phối viên mới có thể kết nối Social Layer.",
-  "00ydhm4dzf9": "Hãy kiểm tra liên kết nhóm Social Layer và nhập lại."
+  "00ydhm4dzf9": "Hãy kiểm tra liên kết nhóm Social Layer và nhập lại.",
+  "2go0ij3qt44": "Chưa đặt tên"
  },
  "solaout": {
   "0mic1y574t7": "Hộp thư đi Social Layer",
@@ -4064,7 +4069,8 @@
   "2ga7rbqfesg": "Không tìm thấy lượt đặt",
   "0l4268bil6w": "Bạn chỉ có thể hủy lượt đặt của chính mình.",
   "1z2w10nd5qd": "Không gian",
-  "1uon0fo1aib": "Ghi âm"
+  "1uon0fo1aib": "Ghi âm",
+  "0mgmsavyxys": "Không gian"
  },
  "pol-said": {
   "11b6121d6a6": "Hãy đăng nhập trước.",
@@ -5079,6 +5085,7 @@
   "1n906oaoop5": "Chi tiết",
   "1mmakuy60hq": "Nội dung",
   "1u8fb2niukv": "Sao chép",
-  "29whjlb5lab": "Đăng bài"
+  "29whjlb5lab": "Đăng bài",
+  "197za315qq8": "Kho dữ liệu"
  }
 }

@@ -101,7 +101,7 @@ function partTitle(say: Say, id: string): string | undefined {
     case "upgrade":
       return tW("Upgrade", PLUGIN);
     case "app-vault":
-      return say("pol-vault")("Vault");
+      return say("pol-vault")("Data Vault");
     case "roster":
       return tW("App Roster", PLUGIN);
     case "uiIdentity":
@@ -302,7 +302,7 @@ export function categoryTitle(say: Say, category: (typeof CATEGORY_ORDER)[number
     case "活动":
       return tW("Events");
     case "空间":
-      return tW("Spaces");
+      return tW("Space");
     case "记录":
       return tW("Records");
     case "AI":

@@ -89,7 +89,7 @@ export function renderShareCard({ report, ratio, city, hue, domain, t }: ShareCa
 
     g.fillStyle = PALETTE.ink;
     g.font = `800 48px ${SERIF}`;
-    const titleLines = wrap(g, e.title || t("Untitled"), W - 136, 2);
+    const titleLines = wrap(g, e.title || t("No name"), W - 136, 2);
     titleLines.forEach((ln, idx) => {
       g.fillText(ln, 68, 146 + idx * 60);
     });
@@ -139,7 +139,7 @@ export function renderShareCard({ report, ratio, city, hue, domain, t }: ShareCa
   g.fillStyle = "#FFFFFF";
   const titleFont = e.title.length > 18 ? 64 : 78;
   g.font = `800 ${titleFont}px ${SERIF}`;
-  const titleLines = wrap(g, e.title || t("Untitled"), W - 144, 3);
+  const titleLines = wrap(g, e.title || t("No name"), W - 144, 3);
   titleLines.forEach((ln, idx) => {
     g.fillText(ln, 72, 185 + idx * (titleFont + 14));
   });

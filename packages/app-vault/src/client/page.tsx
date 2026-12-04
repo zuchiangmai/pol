@@ -85,7 +85,7 @@ function translateGroupName(g: VaultGroup, t: T): string {
   if (g.id === "app:push" || g.name === "出品") return t("Publish");
   if (g.id === "app:hall") return t("Settings");
   if (g.id === "app:services") return t("Services");
-  if (g.id === "app:vault") return t("Vault");
+  if (g.id === "app:vault") return t("Data Vault");
   return g.name;
 }
 
@@ -289,7 +289,7 @@ export function VaultPage(props: VaultProps): ReactNode {
   return (
     <div className="vault-frame">
       {renderFactorySlot("city.bar", {
-        title: t("Vault"),
+        title: t("Data Vault"),
         ...(mobileIn && !isEmpty ? { subTitle: activeNavTitle } : {}),
         picture: { art: "seal" },
         goBack: mobileIn && !isEmpty ? () => actions.backToIndex() : "/settings",
@@ -363,7 +363,7 @@ export function VaultPage(props: VaultProps): ReactNode {
         </header>
 
         {!snap.settled && isEmpty ? (
-          <SectionSkeleton variant="rows" rows={5} label={t("Vault")} />
+          <SectionSkeleton variant="rows" rows={5} label={t("Data Vault")} />
         ) : isEmpty ? (
           <div className="vault-empty">
             <div className="vault-empty-label">{t("No data yet")}</div>
@@ -374,7 +374,7 @@ export function VaultPage(props: VaultProps): ReactNode {
         ) : (
           <div className="vault-split" data-mobile-in={mobileIn ? "true" : "false"}>
             <aside className="vault-master">
-              <nav className="vault-side" aria-label={t("Vault")}>
+              <nav className="vault-side" aria-label={t("Data Vault")}>
                 <div className="vault-side-sec">
                   <SideRow
                     active={activeNav === "all"}

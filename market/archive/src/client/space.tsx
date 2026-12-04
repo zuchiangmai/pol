@@ -39,7 +39,7 @@ function EventOn({ c, clear, t }: { readonly c: Chan; readonly clear: () => void
   return (
     <div className="ar-ev-on">
       <span className="ar-ev-on-k">{t("Events", { $ctx: "Channel type tag" })}</span>
-      <b dir="auto">{c.title || t("Untitled")}</b>
+      <b dir="auto">{c.title || t("No name")}</b>
       <button type="button" className="ar-ev-on-x" aria-label={t("Clear event filter")} onClick={clear}>
         <X size={13} aria-hidden="true" />
       </button>
@@ -110,7 +110,7 @@ function SpaceRow({
           </span>
         ) : null}
         <span className="ar-row-head">
-          <b className="ar-row-n">{c.title || t("Untitled")}</b>
+          <b className="ar-row-n">{c.title || t("No name")}</b>
           {who ? <RowVis c={c} label={who} /> : null}
         </span>
         <span className="ar-row-m">
@@ -503,7 +503,7 @@ export function SpacePage({
                   <CalendarIcon size={14} aria-hidden="true" />
                   <span>
                     {effectiveOnEvent
-                      ? effectiveOnEvent.title || t("Untitled")
+                      ? effectiveOnEvent.title || t("No name")
                       : dayFilter
                         ? dayText(dayFilter, lang(), blockEventMeta.tz)
                         : t("Events", { $ctx: "Channel type tag" })}
@@ -566,7 +566,7 @@ export function SpacePage({
                         >
                           <span className="ar-cal-ev-dt">{ev.shortDate}</span>
                           <span className="ar-cal-ev-nm" dir="auto">
-                            {ev.title || t("Untitled")}
+                            {ev.title || t("No name")}
                           </span>
                           <span className="ar-cal-ev-n">{fmt.number(ev.count)}</span>
                         </button>
