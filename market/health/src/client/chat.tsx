@@ -794,7 +794,11 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     (smooth = false) => {
       const el = scroller();
       if (!el) return;
-      if (smooth) el.scrollTo?.({ top: el.scrollHeight, behavior: "smooth" });
+      if (smooth)
+        el.scrollTo?.({
+          top: el.scrollHeight,
+          behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+        });
       else el.scrollTop = el.scrollHeight;
     },
     [scroller],
