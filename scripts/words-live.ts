@@ -64,8 +64,7 @@ export function readBook(root: string): Book {
 
 const json = (o: unknown, indent: number): string => `${JSON.stringify(o, null, indent)}\n`;
 
-/** Writes `book` over the language files of the repository at `root`, each in the layout it already has. */
-export function writeBook(root: string, book: Book): void {
+function writeBook(root: string, book: Book): void {
   const dir = join(root, L10N);
   writeFileSync(join(dir, "catalog.json"), json(book.catalog, 1));
   writeFileSync(join(dir, "added.json"), json(book.added, 2));
