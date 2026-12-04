@@ -9,7 +9,7 @@ const textOf = (list: Inline[]): string =>
 
 const shown = (nodes: Node[]): string[] =>
   nodes.map((n) => {
-    if (n.k === "code") return "";
+    if (n.k === "code") return n.text.replace(/[`*|#-]/g, "");
     if ("items" in n) return n.items.map(textOf).join("\n");
     if (n.k === "table") return [...n.head, ...n.rows.flat()].map(textOf).join(" ");
     return textOf(n.inl);
@@ -24,6 +24,9 @@ const ANSWERS = [
   "这份是同日（2026-03-23）的**尿微量白蛋白/肌酐比（ACR）**，三项都在范围内 [r6]。\n\n**它测什么**\n尿微量白蛋白是尿里漏出的白蛋白浓度。\n\n**结果**\n- 尿微量白蛋白 10.45 mg/L [r6]\n- 尿肌酐 53.61 mg/dL [r9]\n\n三项均未超标。",
   "## 近三次血糖\n\n| 日期 | 空腹血糖 |\n|---|---|\n| 3/23 | **5.4** mmol/L |\n| 9/9 | 5.1 mmol/L [r1] |\n\n详见[说明](https://example.org/a) 和 `HbA1c`。",
   "1. 先看 **ALT**\n2. 再看 `AST` [r2]\n\n```\nALT 18 U/L\n**不是粗体**\n```\n\n> 引用一句\n\n结束。",
+  "first **bold\nstill bold** and `HbA1c\nwraps` here.\n\n**注意**\n记得复查。",
+  "| a | b | c |\n|---|---|---|\n| 1 | 2 | 3 |\n| 4 | 5 | 6 |\n\n10. ten\n11. eleven\n\ntake\n\n1.5 mg daily, see [a](https://x.org/z) and array [1, 2].",
+  "代码：\n\n```\nx = 1\n```",
 ];
 
 describe("an answer drawn while it is still being written", () => {
@@ -37,6 +40,22 @@ describe("an answer drawn while it is still being written", () => {
         }
       }
       expect(streamed(answer)).toEqual(render(answer, cites));
+    }
+  });
+
+  it("never takes back what it drew: neither blocks nor visible text shrink as the answer grows", () => {
+    for (const answer of ANSWERS) {
+      let blocks = 0;
+      let chars = 0;
+      for (let n = 1; n <= answer.length; n++) {
+        const nodes = streamed(answer.slice(0, n));
+        const seen = shown(nodes).join("").replace(/\s/g, "").length;
+        const at = JSON.stringify(answer.slice(0, n));
+        expect(nodes.length, at).toBeGreaterThanOrEqual(blocks);
+        expect(seen, at).toBeGreaterThanOrEqual(chars);
+        blocks = nodes.length;
+        chars = seen;
+      }
     }
   });
 
@@ -55,7 +74,7 @@ describe("an answer drawn while it is still being written", () => {
       { k: "p", inl: [{ k: "t", text: "看：" }] },
       { k: "code", text: "ALT 18\n**x" },
     ]);
-    expect(streamed("| 日期 | 值 |\n|--")).toEqual([]);
+    expect(streamed("| 日期 | 值 |\n|-")).toEqual([]);
     expect(streamed("| 日期 | 值 |\n|---|---|\n| 3/23 | 5.")).toEqual([
       { k: "table", head: [[{ k: "t", text: "日期" }], [{ k: "t", text: "值" }]], rows: [] },
     ]);

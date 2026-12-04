@@ -77,7 +77,8 @@ export function callKey(name: string, args: string): string {
     return `${name}\u0000${args}`;
   }
 }
-const CITE = /\[(r\d+)\]/g;
+/** A citation mark in an answer: `[rN]`, naming a record a tool returned */
+export const CITE = /\[(r\d+)\]/g;
 
 const languageOf = (lang = "en"): string =>
   /^zh-(?:Hant|TW|HK|MO)/i.test(lang)
