@@ -26,6 +26,7 @@
     "@pol/page-testing": "*",
     "@pol/qr": "*",
     "@pol/ui": "*",
+    "@pol/ui-desk": "*",
     "@pol/ui-kit": "*",
     "@pol/ui-theme": "*",
     "@pol/zu": "*",
