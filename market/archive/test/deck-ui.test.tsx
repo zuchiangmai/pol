@@ -275,6 +275,54 @@ test("DeckRead with a file on this device that will not parse says so and shows 
   expect(box.textContent).toContain("Prediction markets are epistemic engines.");
 });
 
+test("DeckRead keeps one slide beside the text, turns it with playback, lets a reader scroll away and come back, and opens full screen", async () => {
+  const box = mount(
+    <DeckRead
+      b={DECK_BLOCK}
+      w={WORLD}
+      face={{ openDeck: async () => STAND_IN_DECK, at: () => 0 }}
+      toast={vi.fn()}
+      useFile={() => "blob:mock"}
+      Slide={({ label }) => <div className="mock-slide">{label}</div>}
+      t={t}
+    />,
+  );
+  await act(async () => {});
+  const pinned = (): string[] => [...box.querySelectorAll(".ar-dk-pin .mock-slide")].map((el) => el.textContent ?? "");
+  expect(pinned()).toEqual([t("Page {n}", { n: 1 })]);
+  expect(box.querySelectorAll(".ar-dk-flow .mock-slide")).toHaveLength(0);
+
+  const second = [...box.querySelectorAll(".ar-dk-sent")].find((el) => el.textContent?.includes("Every slide stays synced"));
+  await act(async () => {
+    (second as HTMLButtonElement).click();
+  });
+  expect(pinned()).toEqual([t("Page {n}", { n: 2 })]);
+  expect(second?.classList.contains("now")).toBe(true);
+
+  const reader = box.querySelector(".ar-dk-read") as HTMLElement;
+  expect(box.querySelector(".ar-dk-jump")).toBeNull();
+  await act(async () => {
+    reader.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: 120 }));
+  });
+  const back = box.querySelector(".ar-dk-jump") as HTMLButtonElement;
+  expect(back.textContent).toBe(t("Back to Playback"));
+  await act(async () => {
+    back.click();
+  });
+  expect(box.querySelector(".ar-dk-jump")).toBeNull();
+
+  const grow = box.querySelector(`button[aria-label="${t("Full screen")}"]`) as HTMLButtonElement;
+  await act(async () => {
+    grow.click();
+  });
+  expect(reader.classList.contains("full")).toBe(true);
+  expect(box.querySelector(`button[aria-label="${t("Exit full screen")}"]`)).toBeTruthy();
+  await act(async () => {
+    reader.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  expect(reader.classList.contains("full")).toBe(false);
+});
+
 const buttonNamed = (text: string): HTMLButtonElement | undefined =>
   [...document.body.querySelectorAll("button")].find((x) => x.textContent?.trim() === text);
 
