@@ -40,25 +40,6 @@
   box-sizing: border-box;
   width: min(1056px, 100%);
 }
-#desk .shelf-head {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-}
-#desk .shelf-day {
-  color: var(--ui-muted);
-  font-size: var(--ui-text-sm);
-}
-#desk .shelf-head .remove-page {
-  align-self: center;
-  margin-inline-start: auto;
-}
-#desk .shelf-head h2 {
-  margin: 0;
-  font-size: 26px;
-  font-weight: 700;
-  line-height: 1.3;
-}
 #desk .shelf-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

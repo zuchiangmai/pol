@@ -558,7 +558,8 @@ export function apply(ctx: Context): void {
 
   const cardFace: ArchiveCardFace = { hooks: { archive, names, now: minute(ctx) } };
   const widget: DeskWidget = {
-    shape: "row",
+    shape: "wide",
+    shapes: ["row"],
     page: "share",
     what: () => sentence("archive", "The newest photos, links, texts and recordings shared in the city"),
   };

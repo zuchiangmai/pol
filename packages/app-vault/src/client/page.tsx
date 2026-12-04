@@ -47,6 +47,7 @@ function mediaExt(mime: string): string {
     "audio/mpeg": "mp3",
     "audio/ogg": "ogg",
     "audio/wav": "wav",
+    "audio/flac": "flac",
     "audio/mp4": "m4a",
     "video/mp4": "mp4",
     "video/quicktime": "mov",

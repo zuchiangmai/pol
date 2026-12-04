@@ -42,6 +42,7 @@ export function records(ctx: Context): () => void {
     : cell<number | undefined>(undefined);
   const widget: DeskWidget = {
     shape: "small",
+    shapes: ["medium"],
     page: "share",
     what: () => sentence("pol-vault", "How many records this device keeps"),
   };
@@ -52,7 +53,7 @@ export function records(ctx: Context): () => void {
         name: "desk.widget",
         id: "vault/records",
         label: () => sentence("pol-vault", "Data Vault"),
-        order: 0,
+        order: 30,
         locale: "pol-vault",
         inject: () => ({ ...face, widget }),
       },

@@ -349,7 +349,7 @@ test("its widget 最新分享的素材 goes into the home's desk.widget place, i
       const face = e.inject?.() as { readonly widget?: { readonly shape: string; readonly page?: string } };
       return `${e.options.id}:${typeof label === "function" ? label() : label}:${face.widget?.shape}:${face.widget?.page}`;
     });
-  await vi.waitFor(() => expect(keys()).toEqual(["archive/latest:Latest Shared:row:share"]));
+  await vi.waitFor(() => expect(keys()).toEqual(["archive/latest:Latest Shared:wide:share"]));
   const box = frame?.box as HTMLElement;
   frame?.open("Desk");
   await vi.waitFor(() => expect(box.querySelectorAll(".desk-test .arc-w-item").length).toBeGreaterThan(0), { timeout: 5000 });

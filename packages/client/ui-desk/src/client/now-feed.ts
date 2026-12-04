@@ -2,26 +2,27 @@ import { type DomainCalendarSnap, domainCalendarOf } from "@pol/app-kit/kinds";
 import { type Cell, isSource } from "@pol/app-kit/source";
 import type { AppsService } from "@pol/apps";
 import type { Context } from "cordis";
-import { blocksOf, type NowBlock, type NowFeed } from "./now-rules.ts";
+import { blocksOf, type NowBlock, type NowFeed, type NowNotice, noticeOf } from "./now-rules.ts";
 
 const MINUTE = 60_000;
 const NO_CALENDAR: DomainCalendarSnap = { ready: false, happenings: [] };
 const NO_BLOCKS: readonly NowBlock[] = [];
 
-const EMPTY: NowFeed = { ready: false, at: 0, happenings: [], blocks: NO_BLOCKS };
+const EMPTY: NowFeed = { ready: false, at: 0, happenings: [], blocks: NO_BLOCKS, notice: undefined };
 
 /**
  * Fills `feed` while 此刻 is the home drawn: the city's calendar from `domain.events`, the archive's items from
- * `domain.archive`, and the minute it is now. It starts 活动 and 档案馆, whose services these are, and keeps them
- * started as apps come and go. Returns the stop, which leaves `feed` empty.
+ * `domain.archive`, the newest notice from `model.bulletin`, and the minute it is now. It starts 活动, 档案馆 and 布告栏,
+ * whose services these are, and keeps them started as apps come and go. Returns the stop, which leaves `feed` empty.
  */
 export function feedNow(ctx: Context, feed: Cell<NowFeed>): () => void {
   const clock = (): number => (ctx.get("clock") as { now(): number } | undefined)?.now() ?? Date.now();
   const minuteOf = (): number => Math.floor(clock() / MINUTE) * MINUTE;
   let calendar = NO_CALENDAR;
   let blocks = NO_BLOCKS;
+  let notice: NowNotice | undefined;
   let at = minuteOf();
-  const show = (): void => feed.set({ ready: calendar.ready, at, happenings: calendar.happenings, blocks });
+  const show = (): void => feed.set({ ready: calendar.ready, at, happenings: calendar.happenings, blocks, notice });
   show();
 
   const timer = setInterval(() => {
@@ -68,9 +69,31 @@ export function feedNow(ctx: Context, feed: Cell<NowFeed>): () => void {
     }, "ui-desk.now.archive");
   });
 
+  const bulletin = ctx.inject(["model.bulletin"], (inner) => {
+    const service: unknown = inner.get("model.bulletin");
+    const sources = service !== null && typeof service === "object" && "sources" in service ? service.sources : undefined;
+    const source = sources !== null && typeof sources === "object" && "board" in sources ? sources.board : undefined;
+    if (!isSource(source)) return;
+    inner.effect(() => {
+      const read = (): void => {
+        const next = noticeOf(source.getSnapshot());
+        if (next?.id === notice?.id && next?.text === notice?.text) return;
+        notice = next;
+        show();
+      };
+      read();
+      const off = source.subscribe(read);
+      return () => {
+        off();
+        notice = undefined;
+        show();
+      };
+    }, "ui-desk.now.bulletin");
+  });
+
   const wake = (): void => {
     const apps = ctx.get("apps") as AppsService | undefined;
-    for (const name of ["events", "archive"]) {
+    for (const name of ["events", "archive", "bulletin"]) {
       void Promise.resolve()
         .then(() => apps?.activateByName(name))
         .catch((err: unknown) => ctx.logger("ui-desk").warn(err));
@@ -88,6 +111,7 @@ export function feedNow(ctx: Context, feed: Cell<NowFeed>): () => void {
     offService();
     void events.dispose();
     void archive.dispose();
+    void bulletin.dispose();
     feed.set(EMPTY);
   };
 }

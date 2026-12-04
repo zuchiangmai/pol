@@ -1,5 +1,6 @@
 import { cell, type Source } from "@pol/app-kit/source";
 import { LEGACY_VAULT_FS_DB, onPodAccountPurge, type PodFolderController, type PodFolderSnapshot, podFsDbName } from "@pol/contract/pod";
+import { mimeForExt } from "./archive.ts";
 
 interface FsWritable {
   write(data: Uint8Array): Promise<void>;
@@ -51,31 +52,6 @@ export function podDidDir(did: string): string {
   const trimmed = did.trim();
   if (trimmed === "") return "device_local";
   return trimmed.replace(/[^a-zA-Z0-9._-]/g, "_");
-}
-
-function folderMimeForExt(ext: string): string {
-  const clean = ext.replace(/^\./, "").toLowerCase();
-  const map: Readonly<Record<string, string>> = {
-    png: "image/png",
-    jpg: "image/jpeg",
-    jpeg: "image/jpeg",
-    webp: "image/webp",
-    gif: "image/gif",
-    svg: "image/svg+xml",
-    mp3: "audio/mpeg",
-    webm: "audio/webm",
-    ogg: "audio/ogg",
-    wav: "audio/wav",
-    m4a: "audio/mp4",
-    mp4: "video/mp4",
-    m4v: "video/mp4",
-    mov: "video/quicktime",
-    pdf: "application/pdf",
-    txt: "text/plain",
-    md: "text/markdown",
-    json: "application/json",
-  };
-  return map[clean] ?? "application/octet-stream";
 }
 
 function byteFingerprint(bytes: Uint8Array): string {
@@ -527,7 +503,7 @@ export function createPodFolderController(target: PodMirrorTarget, didSource?: S
             if (heldMediaCids.has(cid)) continue;
             const file = await fh.getFile();
             if (file.size > 0) {
-              blobs.push({ cid, mime: folderMimeForExt(ext), bytes: new Uint8Array(await file.arrayBuffer()) });
+              blobs.push({ cid, mime: mimeForExt(ext), bytes: new Uint8Array(await file.arrayBuffer()) });
             }
           }
         }

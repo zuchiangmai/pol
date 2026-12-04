@@ -120,10 +120,13 @@
 }
 .ev-w-ground {
   background: linear-gradient(
-    150deg,
-    color-mix(in srgb, var(--c, var(--ui-accent)) 72%, var(--ui-raised)),
-    var(--c, var(--ui-accent))
+    135deg,
+    color-mix(in srgb, var(--c, var(--ui-accent)) 12%, var(--ui-raised)),
+    color-mix(in srgb, var(--c, var(--ui-accent)) 30%, var(--ui-raised))
   );
+}
+.ev-w-cover:has(.ev-w-ground)::after {
+  content: none;
 }
 .ev-w-top {
   position: absolute;

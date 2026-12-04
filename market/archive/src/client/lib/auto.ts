@@ -1,4 +1,5 @@
 import type { ArcAuto, Archive, Chan } from "../../model.ts";
+import { wall, zoneOk } from "./ev.ts";
 import { onShelf } from "./shelf.ts";
 
 type Seen = Pick<Archive, "chans" | "here">;
@@ -13,6 +14,29 @@ export function autoEventsOf(w: Seen, chosen: ReadonlySet<string>, typed: string
     if (q === "" || c.title.toLowerCase().includes(q)) out.push(c);
   }
   return out.sort((a, b) => (b.ev?.start ?? 0) - (a.ev?.start ?? 0) || (a.id < b.id ? -1 : 1));
+}
+
+/** The listed events by the day they start on (`YYYY-MM-DD` in each event's own zone), each day's in the order they start. */
+export function autoDaysOf(list: readonly Chan[]): Map<string, Chan[]> {
+  const days = new Map<string, Chan[]>();
+  for (const c of list) {
+    if (!c.ev) continue;
+    const key = wall(c.ev.start, c.ev.tz).key;
+    const day = days.get(key);
+    if (day) day.push(c);
+    else days.set(key, [c]);
+  }
+  for (const day of days.values()) day.sort((a, b) => (a.ev?.start ?? 0) - (b.ev?.start ?? 0) || (a.id < b.id ? -1 : 1));
+  return days;
+}
+
+/** The zone the sheet's calendar is drawn in: the first listed event's, when Intl knows it. */
+export const autoZoneOf = (list: readonly Chan[]): string | undefined => list.map((c) => c.ev?.tz).find(zoneOk);
+
+/** How many of a day's events are chosen: none, some or all, as its 「全选当天」 box shows. */
+export function dayState(day: readonly Chan[], chosen: ReadonlySet<string>): "false" | "mixed" | "true" {
+  const n = day.filter((c) => chosen.has(c.id)).length;
+  return n === 0 ? "false" : n === day.length ? "true" : "mixed";
 }
 
 /** The tags the auto-collect sheet offers: those of the city's events that are not cancelled, the most used first, then any already chosen. */

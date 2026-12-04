@@ -50,10 +50,14 @@ export interface HomeLayout {
   readonly pages: readonly HomePage[];
 }
 
-/** One page of the home: which page it is (as the home names its pages) and its widgets' IDs, in order. */
+/**
+ * One page of the home: which page it is (as the home names its pages), its widgets' IDs in order, and the size the
+ * person chose for a widget, by its ID; one with none stands at its own.
+ */
 export interface HomePage {
   readonly id: string;
   readonly widgets: readonly string[];
+  readonly sizes?: Readonly<Record<string, string>>;
 }
 
 /** Whether arrangement `a` stands over `b`: the later one; of two made in the same millisecond, always the same one. */
@@ -112,6 +116,12 @@ export function arrangedOf(v: unknown): Arranged | undefined {
 
 const isIds = (v: unknown): v is readonly string[] => Array.isArray(v) && v.every((id) => typeof id === "string");
 
+function sizesOf(v: unknown): Record<string, string> | undefined {
+  if (v === null || typeof v !== "object" || Array.isArray(v)) return undefined;
+  const out = Object.fromEntries(Object.entries(v).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 function homeOf(v: unknown): HomeLayout | undefined {
   if (v === null || typeof v !== "object" || Array.isArray(v)) return undefined;
   const { pages } = v as { pages?: unknown };
@@ -119,8 +129,10 @@ function homeOf(v: unknown): HomeLayout | undefined {
   return {
     pages: pages.flatMap((page: unknown): HomePage[] => {
       if (page === null || typeof page !== "object") return [];
-      const { id, widgets } = page as { id?: unknown; widgets?: unknown };
-      return typeof id === "string" && isIds(widgets) ? [{ id, widgets: [...widgets] }] : [];
+      const { id, widgets, sizes } = page as { id?: unknown; widgets?: unknown; sizes?: unknown };
+      if (typeof id !== "string" || !isIds(widgets)) return [];
+      const sized = sizesOf(sizes);
+      return [{ id, widgets: [...widgets], ...(sized ? { sizes: sized } : {}) }];
     }),
   };
 }

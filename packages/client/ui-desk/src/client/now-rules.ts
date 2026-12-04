@@ -1,19 +1,32 @@
-import type { Happening } from "@pol/app-kit/kinds";
+import { fileCid, type Happening } from "@pol/app-kit/kinds";
 
-/** One item the archive keeps, as 此刻 shows it: what it is called, when it was added, and its kind. */
+/** A picture 此刻 draws: a file the city keeps, by its CID and media type, or the address of one taken in from elsewhere. */
+export type NowPicture = { readonly cid: string; readonly type: string } | { readonly url: string };
+
+/** One item the archive keeps, as 此刻 shows it: what it is called, who added it and when, its kind and its picture. */
 export interface NowBlock {
   readonly id: string;
   readonly title: string;
+  readonly by: string;
   readonly at: number;
   readonly kind: string;
+  readonly picture: NowPicture | undefined;
 }
 
-/** What 此刻 reads: the city's calendar, the archive's newest items, and the minute it is now. */
+/** The newest notice on the city's bulletin board: its words and when it was put up. */
+export interface NowNotice {
+  readonly id: string;
+  readonly text: string;
+  readonly at: number;
+}
+
+/** What 此刻 reads: the city's calendar, the archive's newest items, the board's newest notice, and the minute it is now. */
 export interface NowFeed {
   readonly ready: boolean;
   readonly at: number;
   readonly happenings: readonly Happening[];
   readonly blocks: readonly NowBlock[];
+  readonly notice: NowNotice | undefined;
 }
 
 /** What the person is to an event: a host of it, going, waiting for a host's answer, or nobody in particular. */
@@ -30,16 +43,26 @@ export interface NowEvent {
   readonly going: number;
   readonly seen: number;
   readonly cap: number | undefined;
+  readonly cover: NowPicture | undefined;
 }
 
-/** An event the person hosts whose sign-ups wait for an answer. */
+/** An event the person hosts whose sign-ups wait for an answer: how many wait, and the first few of them. */
 export interface NowApproval {
   readonly ref: string;
   readonly title: string;
   readonly start: number;
   readonly waiting: number;
+  readonly people: readonly string[];
   readonly going: number;
   readonly cap: number | undefined;
+}
+
+/** The seats of an event with a cap: taken by the approved, the free ones, and how many waiting would not fit. */
+export interface NowSeats {
+  readonly going: number;
+  readonly waiting: number;
+  readonly free: number;
+  readonly over: number;
 }
 
 interface NowView {
@@ -53,6 +76,7 @@ interface NowView {
 const DAY = 86_400_000;
 const AHEAD = 7 * DAY;
 const FRESH = 7 * DAY;
+const FACES = 3;
 const RANK: Readonly<Record<Relation, number>> = { host: 0, going: 1, pending: 2, public: 3 };
 
 function relationOf(h: Happening, me: string | undefined): Relation {
@@ -61,6 +85,14 @@ function relationOf(h: Happening, me: string | undefined): Relation {
   if (h.pending?.includes(me)) return "pending";
   if ((h.approved ?? h.joined).includes(me)) return "going";
   return "public";
+}
+
+const capOf = (h: Happening): number | undefined => (h.body.cap !== undefined && h.body.cap > 0 ? h.body.cap : undefined);
+
+function coverOf(h: Happening): NowPicture | undefined {
+  const { coverFile, src, image } = h.body;
+  if (coverFile) return { cid: fileCid(coverFile), type: coverFile.mime };
+  return src !== undefined && image !== undefined && image !== "" ? { url: image } : undefined;
 }
 
 function eventOf(h: Happening, relation: Relation): NowEvent {
@@ -73,7 +105,8 @@ function eventOf(h: Happening, relation: Relation): NowEvent {
     relation,
     going: (h.approved ?? h.joined).length,
     seen: h.seen.length,
-    cap: h.body.cap !== undefined && h.body.cap > 0 ? h.body.cap : undefined,
+    cap: capOf(h),
+    cover: coverOf(h),
   };
 }
 
@@ -86,10 +119,11 @@ const byRelationThen =
     RANK[a.relation] - RANK[b.relation] || key(a) - key(b);
 
 /**
- * 此刻 for `me` at `now`. Happening: one event under way that lasts under a day (whole-day events and seasons hold no
- * hero), the person's own first, then the one ending soonest. Approvals: events the person hosts, not over, with
- * sign-ups waiting. Reviews: events waiting for a review, counted for a reviewer only. Next: events starting within a
- * week, the person's own first. Fresh: the archive's items of the last week, newest first.
+ * 此刻 for `me` at `now`; each event shows in one place only. Happening: one event under way that lasts under a day
+ * (whole-day events and seasons hold no hero), the person's own first, then the one ending soonest. Approvals: events
+ * the person hosts, not under way and not over, with sign-ups waiting. Reviews: events waiting for a review, counted for
+ * a reviewer only. Next: the other events starting within a week, the person's own first. Fresh: the archive's items of
+ * the last week, newest first.
  */
 export function nowOf(feed: NowFeed, me: string | undefined, reviewer: boolean): NowView {
   const now = feed.at;
@@ -102,18 +136,19 @@ export function nowOf(feed: NowFeed, me: string | undefined, reviewer: boolean):
     if (reviewer && h.standing === "pending" && end > now) reviews++;
     const relation = relationOf(h, me);
     if (!shown(h, relation)) continue;
-    if (relation === "host" && end > now && (h.pending?.length ?? 0) > 0) {
+    const pending = h.pending ?? [];
+    if (start <= now && now < end && h.body.allDay !== true && end - start < DAY) live.push(eventOf(h, relation));
+    else if (relation === "host" && end > now && pending.length > 0) {
       approvals.push({
         ref: h.ref,
         title: h.body.title,
         start,
-        waiting: h.pending?.length ?? 0,
+        waiting: pending.length,
+        people: pending.slice(0, FACES),
         going: (h.approved ?? h.joined).length,
-        cap: h.body.cap !== undefined && h.body.cap > 0 ? h.body.cap : undefined,
+        cap: capOf(h),
       });
-    }
-    if (start <= now && now < end && h.body.allDay !== true && end - start < DAY) live.push(eventOf(h, relation));
-    else if (start > now && start < now + AHEAD) next.push(eventOf(h, relation));
+    } else if (start > now && start < now + AHEAD) next.push(eventOf(h, relation));
   }
   live.sort(byRelationThen((e) => e.end));
   next.sort(byRelationThen((e) => e.start));
@@ -122,11 +157,21 @@ export function nowOf(feed: NowFeed, me: string | undefined, reviewer: boolean):
   return { happening: live[0], approvals, reviews, next, fresh };
 }
 
+/** The seats of an event with `cap` of them: the approved hold theirs, the waiting hold none until a host lets them in. */
+export function seatsOf(going: number, waiting: number, cap: number): NowSeats {
+  const free = Math.max(0, cap - going);
+  return { going, waiting: Math.min(waiting, free), free, over: Math.max(0, waiting - free) };
+}
+
 /** How far through an event `now` is, from 0 to 1. */
 export const progressOf = (e: Pick<NowEvent, "start" | "end">, now: number): number =>
   e.end <= e.start ? 1 : Math.min(1, Math.max(0, (now - e.start) / (e.end - e.start)));
 
 const field = (o: object, key: string): unknown => (key in o ? Reflect.get(o, key) : undefined);
+const text = (o: object, key: string): string => {
+  const v = field(o, key);
+  return typeof v === "string" ? v : "";
+};
 
 /**
  * The archive's items 此刻 may show, from what `domain.archive` holds (its `archive` source's snapshot): open, public,
@@ -142,10 +187,37 @@ export function blocksOf(archive: unknown): NowBlock[] {
     const id = field(block, "id");
     const title = field(block, "title");
     const at = field(block, "at");
-    const kind = field(block, "kind");
     if (typeof id !== "string" || typeof title !== "string" || title.trim() === "" || typeof at !== "number") continue;
     if (field(block, "state") !== "open" || field(block, "private") === true || field(block, "waiting") === true) continue;
-    out.push({ id, title, at, kind: typeof kind === "string" ? kind : "" });
+    const pic = text(block, "pic");
+    const type = text(block, "picType");
+    out.push({
+      id,
+      title,
+      by: text(block, "by"),
+      at,
+      kind: text(block, "kind"),
+      picture: pic !== "" && type.startsWith("image/") ? { cid: pic, type } : undefined,
+    });
   }
   return out.sort((a, b) => b.at - a.at).slice(0, 24);
+}
+
+/**
+ * The newest notice of the bulletin board, from what `model.bulletin` shows (its `board` source's snapshot, newest
+ * first). A board with no notices, or anything not shaped like one, gives none.
+ */
+export function noticeOf(board: unknown): NowNotice | undefined {
+  if (board === null || typeof board !== "object") return undefined;
+  const notices = field(board, "notices");
+  if (!Array.isArray(notices)) return undefined;
+  for (const notice of notices) {
+    if (notice === null || typeof notice !== "object") continue;
+    const id = field(notice, "id");
+    const at = field(notice, "at");
+    const body = field(notice, "body");
+    const words = body !== null && typeof body === "object" ? text(body, "text").trim() : "";
+    if (typeof id === "string" && typeof at === "number" && words !== "") return { id, text: words, at };
+  }
+  return undefined;
 }

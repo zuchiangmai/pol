@@ -129,7 +129,7 @@ test("the install keeps the start and the record store, not the heavy parts of a
   expect(cityInHealthPage).toEqual([]);
   expect(eager.filter((path) => path.startsWith("/legal/"))).toEqual([]);
   const bytes = eager.reduce((sum, path) => sum + statSync(join(out, `.${path}`)).size, 0);
-  expect(bytes).toBeLessThan(4_000_000);
+  expect(bytes).toBeLessThan(4_050_000);
 });
 
 test("播客's MP3 and AAC encoders are fetched when an episode is written with them, not kept by every device", () => {

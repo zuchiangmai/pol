@@ -1,34 +1,33 @@
 import type { AppEntry, MainProps } from "@pol/ui";
 import { Button } from "@pol/ui-kit/button";
-import { PersonAvatar } from "@pol/ui-kit/figures";
+import { Icon, PersonAvatar } from "@pol/ui-kit/figures";
 import { type CSSProperties, type ReactNode, useMemo } from "react";
+import type { Look } from "../desk.ts";
+import { markClass, markIcon } from "../mark.ts";
 import { forSome, hasTile, tileFor } from "../tiles.ts";
-import { type NowApproval, type NowBlock, type NowEvent, nowOf, progressOf, type Relation } from "./now-rules.ts";
-import type { DeskFace } from "./page.tsx";
+import {
+  type NowApproval,
+  type NowBlock,
+  type NowEvent,
+  type NowNotice,
+  type NowPicture,
+  type NowSeats,
+  nowOf,
+  progressOf,
+  type Relation,
+  seatsOf,
+} from "./now-rules.ts";
+import { AddTile, AppTile, type DeskFace, groundOf, Library, usePager } from "./page.tsx";
+import type { DeskStoreProps } from "./store.ts";
 import "./now.css";
 
 export { feedNow } from "./now-feed.ts";
 
-type NowProps = MainProps<DeskFace, "pol-shell">;
+type NowProps = MainProps<DeskFace, "pol-shell"> & DeskStoreProps;
 type T = NowProps["t"];
-type Kind = "event" | "record" | "people" | "notice" | "city";
 
 const DAY = 86_400_000;
-const APP_KIND: Readonly<Record<string, Kind>> = {
-  events: "event",
-  curate: "event",
-  echo: "event",
-  spaces: "city",
-  archive: "record",
-  podcast: "record",
-  "podcast-r2": "record",
-  zutalk: "record",
-  bulletin: "notice",
-  plaza: "people",
-  garden: "people",
-  post: "people",
-  embassy: "city",
-};
+const MY_PAGE = "/garden/edit";
 
 const weekdayOf = (day: number, t: T): string => [t("Sun"), t("Mon"), t("Tue"), t("Wed"), t("Thu"), t("Fri"), t("Sat")][day] ?? "";
 
@@ -67,21 +66,49 @@ function agoOf(at: number, now: number, t: T): string {
   return days <= 1 ? t("Yesterday") : t("{n} days ago", { n: days });
 }
 
+function useShownApps({ useApps, useLooks, useCity }: Pick<NowProps, "useApps" | "useLooks" | "useCity">): readonly AppEntry[] {
+  const apps = useApps((list) => list);
+  const looks = useLooks((v) => v);
+  const loaded = useCity((c) => c.loaded);
+  const resident = useCity((c) => c.resident);
+  const roles = useCity((c) => c.roles);
+  return useMemo(() => {
+    const here = loaded ? { resident, roles: new Set<string>(roles) } : undefined;
+    const keep = (a: AppEntry): boolean => {
+      const look = looks[a.id];
+      return a.enabled && look !== undefined && hasTile(look) && tileFor(look, here);
+    };
+    const on = apps.filter(keep);
+    return [...on.filter((a) => !forSome(looks[a.id] ?? { for: [] })), ...on.filter((a) => forSome(looks[a.id] ?? { for: [] }))];
+  }, [apps, looks, loaded, resident, roles]);
+}
+
 /**
- * 此刻: the home as what is happening, what waits for the person, what comes next and what is new, each as figures and
- * labelled bars, then the apps.
+ * 此刻: the home as pages that turn sideways. The first holds only what is happening, what waits for the person, what
+ * comes next and what is new, as tiles of figures and pictures, ending with the city's bulletin board and the person's
+ * own page, which never leave. The second holds the apps' icons; on a phone the third lists every app.
  */
 export function NowPage(props: NowProps): ReactNode {
-  const { renderFactorySlot, useMe, useAvatar, useFile, useCity, useNow, useCanLogin, go, openMe, login, signup, words, t } = props;
+  const { renderFactorySlot, useMe, useAvatar, useFile, useCity, useNow, useCanLogin, useLooks, useStore, actions } = props;
+  const { go, openApp, openMe, login, signup, words, t } = props;
   const me = useMe((v) => v.did);
   const avatar = useAvatar(me ?? "", (a) => a);
   const canLogin = useCanLogin((up) => up);
   const reviewer = useCity((c) => c.roles.includes("curator") || c.roles.includes("coordinator"));
   const feed = useNow((f) => f);
   const view = useMemo(() => nowOf(feed, me, reviewer), [feed, me, reviewer]);
+  const shown = useShownApps(props);
+  const named = (name: string): AppEntry | undefined => shown.find((a) => a.name === name);
+  const bulletin = named("bulletin");
+  const garden = named("garden");
+  const archive = named("archive");
+  const { page, hold, turned, turn } = usePager({ useStore, actions });
   const now = feed.at;
-  const empty = view.happening === undefined && view.approvals.length === 0 && view.reviews === 0 && view.next.length === 0;
+  const empty =
+    view.happening === undefined && view.approvals.length === 0 && view.reviews === 0 && view.next.length === 0 && view.fresh.length === 0;
   const today = new Date(now);
+  const tile = { now, go, t, useFile, useAvatar };
+  const pages = [t("Now"), t("Apps"), t("All Apps")];
   return (
     <div id="desk-now" className="nw">
       <header className="nw-top">
@@ -108,23 +135,57 @@ export function NowPage(props: NowProps): ReactNode {
           ) : null}
         </div>
       </header>
-      <div className="nw-body">
-        <div className="nw-main">
-          {view.happening ? <Live event={view.happening} now={now} go={go} t={t} /> : null}
+      <div className="nw-pages" ref={hold} onScroll={turned}>
+        <section className="nw-page nw-main" aria-label={pages[0]}>
+          {view.happening ? <Live event={view.happening} {...tile} /> : null}
           {view.approvals.slice(0, 2).map((a) => (
-            <Approval key={a.ref} approval={a} now={now} go={go} t={t} />
+            <Approval key={a.ref} approval={a} {...tile} />
           ))}
           {view.reviews > 0 ? <Reviews count={view.reviews} go={go} t={t} /> : null}
           {view.next.slice(0, 3).map((e) => (
-            <Next key={e.ref} event={e} now={now} go={go} t={t} />
+            <Next key={e.ref} event={e} {...tile} />
           ))}
           {view.fresh.slice(0, 4).map((b) => (
-            <Fresh key={b.id} block={b} now={now} go={go} t={t} />
+            <Fresh key={b.id} block={b} archive={archive} useLooks={useLooks} {...tile} />
           ))}
           {feed.ready && empty ? <p className="nw-quiet">{t("Nothing coming up")}</p> : null}
-        </div>
-        <Apps {...props} />
+          {bulletin ? <Board app={bulletin} notice={feed.notice} useLooks={useLooks} openApp={openApp} now={now} t={t} /> : null}
+          {garden && me !== undefined ? <Mine app={garden} me={me} useLooks={useLooks} {...tile} /> : null}
+        </section>
+        <nav className="nw-page nw-icons" aria-label={pages[1]}>
+          <button className="tile" type="button" onClick={() => go("/passport")}>
+            <span className="tile-mark p-passport">
+              <Icon name="p-passport" />
+            </span>
+            <span className="tile-name">{words.passport("Passport")}</span>
+          </button>
+          {shown.map((app) => (
+            <AppTile
+              key={app.id}
+              app={app}
+              useLooks={useLooks}
+              useTile={props.useTile}
+              openApp={openApp}
+              warmApp={props.warmApp}
+              activateApp={props.activateApp}
+            />
+          ))}
+          <AddTile go={go} words={words} t={t} />
+        </nav>
+        <Library apps={shown} useLooks={useLooks} useStore={useStore} actions={actions} openApp={openApp} t={t} />
       </div>
+      <nav className="nw-dots" aria-label={t("Pages")}>
+        {pages.map((label, at) => (
+          <button
+            key={label}
+            className="nw-dot"
+            type="button"
+            aria-label={label}
+            aria-current={page === at ? "page" : undefined}
+            onClick={() => turn(at)}
+          />
+        ))}
+      </nav>
     </div>
   );
 }
@@ -133,7 +194,40 @@ interface TileProps {
   readonly now: number;
   readonly go: NowProps["go"];
   readonly t: T;
+  readonly useFile: NowProps["useFile"];
+  readonly useAvatar: NowProps["useAvatar"];
 }
+
+function Picture({ picture, useFile }: { readonly picture: NowPicture; readonly useFile: NowProps["useFile"] }): ReactNode {
+  const kept = "cid" in picture ? picture : undefined;
+  const file = useFile(kept?.cid ?? "", kept?.type ?? "image/png");
+  const src = kept ? file : "url" in picture ? picture.url : undefined;
+  return src ? <img className="nw-bg" src={src} alt="" loading="lazy" decoding="async" /> : null;
+}
+
+function Face({
+  did,
+  size,
+  useFile,
+  useAvatar,
+}: Pick<TileProps, "useFile" | "useAvatar"> & { readonly did: string; readonly size: number }): ReactNode {
+  const avatar = useAvatar(did, (a) => a);
+  return <PersonAvatar did={did} avatar={avatar} useFile={useFile} size={size} className="nw-face" />;
+}
+
+function Mark({ look, size }: { readonly look: Look | undefined; readonly size: number }): ReactNode {
+  if (look === undefined) return null;
+  return (
+    <span className={`tile-mark nw-mark-s ${markClass(look)}`} style={{ ...groundOf(look), "--mark": `${size}px` } as CSSProperties}>
+      <Icon name={markIcon(look)} />
+    </span>
+  );
+}
+
+const groundClass = (look: Look | undefined): string => {
+  const named = look ? markClass(look) : "app";
+  return named === "app" ? "" : named;
+};
 
 function Stat({ n, label }: { readonly n: number; readonly label: string }): ReactNode {
   return (
@@ -144,11 +238,19 @@ function Stat({ n, label }: { readonly n: number; readonly label: string }): Rea
   );
 }
 
-function Live({ event, now, go, t }: TileProps & { readonly event: NowEvent }): ReactNode {
+function Live({ event, now, go, t, useFile }: TileProps & { readonly event: NowEvent }): ReactNode {
   const left = Math.max(0, Math.ceil((event.end - now) / 60_000));
   const done = progressOf(event, now);
   return (
-    <button type="button" className="nw-t nw-live" data-kind="event" data-solid="" onClick={() => go(`/events/${event.ref}`)}>
+    <button
+      type="button"
+      className="nw-t nw-live"
+      data-kind="event"
+      data-solid=""
+      data-picture={event.cover ? "" : undefined}
+      onClick={() => go(`/events/${event.ref}`)}
+    >
+      {event.cover ? <Picture picture={event.cover} useFile={useFile} /> : null}
       <span className="nw-row">
         <span className="nw-sub">{event.place}</span>
         <b className="nw-mark">{relationWord(event.relation, t)}</b>
@@ -172,37 +274,28 @@ function Live({ event, now, go, t }: TileProps & { readonly event: NowEvent }): 
   );
 }
 
-function Seats({
-  going,
-  waiting,
-  cap,
-  t,
-}: {
-  readonly going: number;
-  readonly waiting: number;
-  readonly cap: number | undefined;
-  readonly t: T;
-}): ReactNode {
-  const free = cap === undefined ? 0 : Math.max(0, cap - going - waiting);
+function Seats({ seats, cap, t }: { readonly seats: NowSeats | undefined; readonly cap: number | undefined; readonly t: T }): ReactNode {
+  if (seats === undefined || cap === undefined) return <small>{t("Approved {a}", { a: seats?.going ?? 0 })}</small>;
+  const open = seats.free - seats.waiting;
   return (
     <span className="nw-span">
       <span className="nw-seats" aria-hidden="true">
-        <i style={{ flexGrow: going } as CSSProperties} />
-        <i data-hot="" style={{ flexGrow: waiting } as CSSProperties} />
-        {free > 0 ? <i data-free="" style={{ flexGrow: free } as CSSProperties} /> : null}
+        <i style={{ flexGrow: seats.going } as CSSProperties} />
+        {seats.waiting > 0 ? <i data-hot="" style={{ flexGrow: seats.waiting } as CSSProperties} /> : null}
+        {open > 0 ? <i data-free="" style={{ flexGrow: open } as CSSProperties} /> : null}
       </span>
-      <small>
-        {cap === undefined ? t("Approved {a}", { a: going }) : t("Approved {a} · Open {b} · Total {c}", { a: going, b: free, c: cap })}
-      </small>
+      <small>{t("Approved {a} · Open {b} · Total {c}", { a: seats.going, b: seats.free, c: cap })}</small>
     </span>
   );
 }
 
-function Approval({ approval, now, go, t }: TileProps & { readonly approval: NowApproval }): ReactNode {
+function Approval({ approval, now, go, t, useFile, useAvatar }: TileProps & { readonly approval: NowApproval }): ReactNode {
+  const { going, waiting, cap } = approval;
+  const seats = cap === undefined ? { going, waiting, free: 0, over: 0 } : seatsOf(going, waiting, cap);
   return (
     <button
       type="button"
-      className="nw-t nw-num"
+      className="nw-t nw-num nw-ask"
       data-kind="people"
       data-solid=""
       onClick={() => go(`/events/${approval.ref}/manage/guests/pending`)}
@@ -214,12 +307,18 @@ function Approval({ approval, now, go, t }: TileProps & { readonly approval: Now
         <b>{approval.waiting}</b>
         <strong>{t("to approve")}</strong>
       </span>
-      <Seats going={approval.going} waiting={approval.waiting} cap={approval.cap} t={t} />
+      <span className="nw-faces">
+        {approval.people.map((did) => (
+          <Face key={did} did={did} size={28} useFile={useFile} useAvatar={useAvatar} />
+        ))}
+        {seats.over > 0 ? <b className="nw-over">{t("{n} more than seats", { n: seats.over })}</b> : null}
+      </span>
+      <Seats seats={seats} cap={cap} t={t} />
     </button>
   );
 }
 
-function Reviews({ count, go, t }: Omit<TileProps, "now"> & { readonly count: number }): ReactNode {
+function Reviews({ count, go, t }: Pick<TileProps, "go" | "t"> & { readonly count: number }): ReactNode {
   return (
     <button type="button" className="nw-t nw-num" data-kind="people" data-solid="" onClick={() => go("/events")}>
       <span className="nw-sub">{t("Event review")}</span>
@@ -258,54 +357,91 @@ function Next({ event, now, go, t }: TileProps & { readonly event: NowEvent }): 
   );
 }
 
-function Fresh({ block, now, go, t }: TileProps & { readonly block: NowBlock }): ReactNode {
+function Fresh({
+  block,
+  archive,
+  useLooks,
+  now,
+  go,
+  t,
+  useFile,
+  useAvatar,
+}: TileProps & { readonly block: NowBlock; readonly archive: AppEntry | undefined; readonly useLooks: NowProps["useLooks"] }): ReactNode {
+  const look = useLooks((looks): Look | undefined => (archive ? looks[archive.id] : undefined));
+  const caption = `${archive?.title ?? t("Archive")} · ${agoOf(block.at, now, t)}`;
+  if (block.picture) {
+    return (
+      <button type="button" className="nw-t nw-shot" data-kind="record" data-picture="" onClick={() => go("/archive")}>
+        <Picture picture={block.picture} useFile={useFile} />
+        <span className="nw-caption">
+          <strong>{block.title}</strong>
+          <span className="nw-by">
+            <Mark look={look} size={20} />
+            <small>{caption}</small>
+          </span>
+        </span>
+      </button>
+    );
+  }
   return (
     <button type="button" className="nw-t nw-fresh" data-kind="record" onClick={() => go("/archive")}>
       <strong>{block.title}</strong>
-      <small>
-        {t("Archive")} · {agoOf(block.at, now, t)}
-      </small>
+      <span className="nw-by">
+        {block.by !== "" ? <Face did={block.by} size={20} useFile={useFile} useAvatar={useAvatar} /> : <Mark look={look} size={20} />}
+        <small>{caption}</small>
+      </span>
     </button>
   );
 }
 
-function Apps({ useApps, useLooks, useCity, openApp, warmApp, activateApp, go, words, t }: NowProps): ReactNode {
-  const apps = useApps((list) => list);
-  const looks = useLooks((v) => v);
-  const loaded = useCity((c) => c.loaded);
-  const resident = useCity((c) => c.resident);
-  const roles = useCity((c) => c.roles);
-  const shownApps = useMemo(() => {
-    const here = loaded ? { resident, roles: new Set<string>(roles) } : undefined;
-    const keep = (a: AppEntry): boolean => {
-      const look = looks[a.id];
-      return a.enabled && look !== undefined && hasTile(look) && tileFor(look, here);
-    };
-    const on = apps.filter(keep);
-    return [...on.filter((a) => !forSome(looks[a.id] ?? { for: [] })), ...on.filter((a) => forSome(looks[a.id] ?? { for: [] }))];
-  }, [apps, looks, loaded, resident, roles]);
+function Board({
+  app,
+  notice,
+  useLooks,
+  openApp,
+  now,
+  t,
+}: Pick<TileProps, "now" | "t"> & {
+  readonly app: AppEntry;
+  readonly notice: NowNotice | undefined;
+  readonly useLooks: NowProps["useLooks"];
+  readonly openApp: NowProps["openApp"];
+}): ReactNode {
+  const look = useLooks((looks): Look | undefined => looks[app.id]);
   return (
-    <nav className="nw-apps" aria-label={t("Apps")}>
-      <button type="button" className="nw-t nw-cell" data-kind="people" onClick={() => go("/passport")}>
-        {words.passport("Passport")}
-      </button>
-      {shownApps.map((app) => (
-        <button
-          key={app.id}
-          type="button"
-          className="nw-t nw-cell"
-          data-kind={APP_KIND[app.name] ?? "city"}
-          onPointerEnter={warmApp ? () => warmApp(app.id) : undefined}
-          onPointerDown={activateApp ? () => activateApp(app.id) : undefined}
-          onFocus={warmApp ? () => warmApp(app.id) : undefined}
-          onClick={() => openApp(app.id)}
-        >
-          {app.title}
-        </button>
-      ))}
-      <button type="button" className="nw-t nw-cell" data-kind="city" onClick={() => go("/workshop")}>
-        {words.os("Add Apps")}
-      </button>
-    </nav>
+    <button type="button" className="nw-t nw-pin nw-board" data-kind="notice" onClick={() => openApp(app.id)}>
+      <Mark look={look} size={40} />
+      <strong className="nw-said">{notice ? notice.text : t("No notices yet")}</strong>
+      <small>{notice ? `${app.title} · ${agoOf(notice.at, now, t)}` : app.title}</small>
+    </button>
+  );
+}
+
+function Mine({
+  app,
+  me,
+  useLooks,
+  go,
+  t,
+  useFile,
+  useAvatar,
+}: TileProps & { readonly app: AppEntry; readonly me: string; readonly useLooks: NowProps["useLooks"] }): ReactNode {
+  const look = useLooks((looks): Look | undefined => looks[app.id]);
+  return (
+    <button
+      type="button"
+      className={`nw-t nw-pin nw-mine ${groundClass(look)}`}
+      style={look ? groundOf(look) : undefined}
+      onClick={() => go(MY_PAGE)}
+    >
+      <Face did={me} size={64} useFile={useFile} useAvatar={useAvatar} />
+      <span className="nw-span">
+        <strong>{t("Your page")}</strong>
+        <span className="nw-by">
+          <Mark look={look} size={20} />
+          <small>{app.title}</small>
+        </span>
+      </span>
+    </button>
   );
 }

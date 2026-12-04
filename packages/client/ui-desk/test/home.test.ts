@@ -4,15 +4,20 @@ import {
   drawnSize,
   homeOf,
   MY_PAGE,
+  mineNumber,
+  newPageId,
   pageOf,
   pagesFor,
   screensOf,
-  withMyPage,
-  withoutMyPage,
+  shapesOf,
+  withOrder,
+  withoutPage,
   withoutWidget,
+  withPage,
+  withSize,
   withWidget,
 } from "../src/home.ts";
-import type { WidgetOffer } from "../src/model.ts";
+import type { WidgetOffer, WidgetShape } from "../src/model.ts";
 
 const offer = (id: string, more: Partial<WidgetOffer> = {}): WidgetOffer => ({
   id,
@@ -32,6 +37,14 @@ const OFFERS = [
   offer("archive/new"),
 ];
 
+const WIDE: Readonly<Record<WidgetShape, readonly [number, number]>> = {
+  small: [1, 1],
+  medium: [2, 1],
+  large: [2, 2],
+  wide: [3, 1],
+  row: [4, 1],
+};
+
 const ids = (pages: ReturnType<typeof pagesFor>): string[] => pages.map((page) => `${page.id}:${page.widgets.map((w) => w.id).join(",")}`);
 const RESIDENT = { resident: true, roles: new Set<string>() };
 const COORDINATOR = { resident: true, roles: new Set(["coordinator"]) };
@@ -49,63 +62,138 @@ test("until the person edits it the home is its own pages, each with the widgets
   expect(homeOf(stored, OFFERS)).toBe(stored);
 });
 
-test("a person sees the home's own pages in order with a widget on them, 管理 only as a coordinator, and 我的一页 always", () => {
-  const home = withMyPage(homeOf(undefined, OFFERS));
-  expect(ids(pagesFor(home, OFFERS, RESIDENT, false))).toEqual(["events:events/today,events/next", "share:plaza/moments", "mine:"]);
+test("a person sees the pages in the order they left them, 管理 only as a coordinator, and a page they added always", () => {
+  const own = homeOf(undefined, OFFERS);
+  const home = withPage(withPage(own, MY_PAGE), "mine-2");
+  expect(ids(pagesFor(home, OFFERS, RESIDENT, false))).toEqual([
+    "events:events/today,events/next",
+    "share:plaza/moments",
+    "mine:",
+    "mine-2:",
+  ]);
   expect(ids(pagesFor(home, OFFERS, COORDINATOR, false))).toEqual([
     "events:events/today,events/next",
     "share:plaza/moments",
     "admin:roles/queue",
     "mine:",
+    "mine-2:",
   ]);
   expect(ids(pagesFor(home, OFFERS, undefined, true))).toEqual([
     "events:events/today,events/next",
     "share:plaza/moments",
     "city:",
     "mine:",
+    "mine-2:",
   ]);
+  const moved: HomeLayout = { pages: [own.pages[1], own.pages[0]].flatMap((page) => page ?? []) };
+  expect(ids(pagesFor(moved, OFFERS, RESIDENT, false))).toEqual(["share:plaza/moments", "events:events/today,events/next"]);
 });
 
-test("a stored page this version does not know, a widget no app offers now, and one not for this person are left out; a page of the home's own it lacks stands while editing", () => {
+test("a stored page this version does not know, one twice, a widget no app offers now, and one not for this person are left out; a page taken off stays off", () => {
   const home: HomeLayout = {
     pages: [
       { id: "later", widgets: ["archive/new"] },
+      { id: "mine-0", widgets: ["archive/new"] },
       { id: "city", widgets: ["gone/widget", "roles/queue", "archive/new"] },
+      { id: "city", widgets: ["plaza/moments"] },
     ],
   };
   expect(ids(pagesFor(home, OFFERS, RESIDENT, false))).toEqual(["city:archive/new"]);
   expect(ids(pagesFor(home, OFFERS, COORDINATOR, false))).toEqual(["city:roles/queue,archive/new"]);
-  expect(ids(pagesFor(home, OFFERS, RESIDENT, true))).toEqual(["events:", "share:", "city:archive/new"]);
+  expect(ids(pagesFor(home, OFFERS, RESIDENT, true))).toEqual(["city:archive/new"]);
 });
 
-test("a widget added goes last on its page and off every other; taking one off, and adding and taking off 我的一页, keep the rest", () => {
-  const home = homeOf(undefined, OFFERS);
+test("a widget stands at the size the person chose when it may take that shape, and at its own otherwise", () => {
+  const offers = [offer("plaza/moments", { shape: "large", shapes: ["wide"] }), offer("events/today", { shape: "small" })];
+  const home: HomeLayout = {
+    pages: [{ id: "share", widgets: ["plaza/moments", "events/today"], sizes: { "plaza/moments": "wide", "events/today": "row" } }],
+  };
+  const [moments, today] = pagesFor(home, offers, RESIDENT, false)[0]?.widgets ?? [];
+  expect(moments).toMatchObject({ shape: "wide", shapes: ["large", "wide"] });
+  expect(today?.shape).toBe("small");
+  const odd: HomeLayout = { pages: [{ id: "share", widgets: ["plaza/moments"], sizes: { "plaza/moments": "row" } }] };
+  expect(pagesFor(odd, offers, RESIDENT, false)[0]?.widgets[0]?.shape).toBe("large");
+  expect(shapesOf({ shape: "row", shapes: ["small", "row", "medium"], what: () => "" })).toEqual(["small", "medium", "row"]);
+});
+
+test("a widget added goes last on its page and off every other, at its size; taking one off takes its size off too", () => {
+  const home = withSize(homeOf(undefined, OFFERS), "plaza/moments", "wide");
   const moved = withWidget(home, "city", "plaza/moments");
   expect(pageOf(moved, "plaza/moments")).toBe("city");
-  expect(moved.pages.find((page) => page.id === "share")?.widgets).toEqual([]);
+  expect(moved.pages.find((page) => page.id === "share")).toEqual({ id: "share", widgets: [] });
+  expect(moved.pages.find((page) => page.id === "city")).toEqual({
+    id: "city",
+    widgets: ["plaza/moments"],
+    sizes: { "plaza/moments": "wide" },
+  });
   expect(withWidget(moved, "city", "events/today").pages.find((page) => page.id === "city")?.widgets).toEqual([
     "plaza/moments",
     "events/today",
   ]);
   expect(withWidget({ pages: [] }, MY_PAGE, "archive/new")).toEqual({ pages: [{ id: MY_PAGE, widgets: ["archive/new"] }] });
-  expect(pageOf(withoutWidget(home, "events/next"), "events/next")).toBeUndefined();
-  const mine = withMyPage(home);
-  expect(withMyPage(mine)).toBe(mine);
-  expect(mine.pages.at(-1)).toEqual({ id: MY_PAGE, widgets: [] });
-  expect(withoutMyPage(withWidget(mine, MY_PAGE, "archive/new"))).toEqual({
-    pages: home.pages.map((page) => ({ ...page, widgets: page.widgets.filter((id) => id !== "archive/new") })),
-  });
+  const gone = withoutWidget(moved, "plaza/moments");
+  expect(pageOf(gone, "plaza/moments")).toBeUndefined();
+  expect(gone.pages.find((page) => page.id === "city")).toEqual({ id: "city", widgets: [] });
 });
 
-test("a page's widgets go on over as many screens as their cells need, and a page with none has one screen; wide and row are drawn at the medium size", () => {
+test("dragged widgets take the places of those they passed, and one this person does not see keeps its own", () => {
+  const home: HomeLayout = { pages: [{ id: "city", widgets: ["a/1", "hidden/2", "a/3", "a/4"], sizes: { "a/3": "wide" } }] };
+  expect(withOrder(home, "city", ["a/4", "a/1", "a/3"])).toEqual({
+    pages: [{ id: "city", widgets: ["a/4", "hidden/2", "a/1", "a/3"], sizes: { "a/3": "wide" } }],
+  });
+  expect(withOrder(home, "share", ["a/4"])).toEqual(home);
+  expect(withOrder(home, "city", ["a/4", "elsewhere/9"]).pages[0]?.widgets).toEqual(["a/1", "hidden/2", "a/3", "a/4"]);
+});
+
+test("pages are added as 我的一页, then mine-2 and on, filling a gap; any page is taken off with its widgets", () => {
+  const home = homeOf(undefined, OFFERS);
+  expect(newPageId(home)).toBe(MY_PAGE);
+  const one = withPage(home, newPageId(home));
+  expect(withPage(one, MY_PAGE)).toBe(one);
+  const two = withPage(one, newPageId(one));
+  expect(two.pages.map((page) => page.id).slice(-2)).toEqual([MY_PAGE, "mine-2"]);
+  expect(newPageId(withoutPage(two, MY_PAGE))).toBe(MY_PAGE);
+  expect(withoutPage(two, "events").pages.map((page) => page.id)).toEqual(["share", "city", "admin", MY_PAGE, "mine-2"]);
+  expect([MY_PAGE, "mine-2", "mine-10", "mine-0", "events", "mine-x"].map(mineNumber)).toEqual([1, 2, 10, undefined, undefined, undefined]);
+});
+
+test("a page's widgets go on over as many screens as the grid needs to place them, and a page with none has one screen; wide and row are drawn at the medium size", () => {
+  const keys = (screens: ReturnType<typeof screensOf>): string[] =>
+    screens.map((screen) => `${screen.key}=${screen.widgets.map((w) => w.id).join(",")}`);
+  const phone = {
+    columns: 4,
+    rows: 6,
+    dense: false,
+    spans: (shape: WidgetShape): readonly [number, number] => (shape === "large" ? [4, 4] : shape === "small" ? [2, 2] : [4, 2]),
+  };
   const pages = [
     { id: "city", widgets: [offer("a", { shape: "large" }), offer("b", { shape: "large" }), offer("c")] },
     { id: MY_PAGE, widgets: [] },
   ];
-  const cells = (widget: WidgetOffer): number => (widget.shape === "large" ? 16 : 4);
-  expect(screensOf(pages, 24, cells).map((screen) => `${screen.key}=${screen.widgets.map((w) => w.id).join(",")}`)).toEqual([
-    "city:0=a",
-    "city:1=b,c",
+  expect(keys(screensOf(pages, phone))).toEqual(["city:0=a", "city:1=b,c", "mine:0="]);
+  const smalls = [{ id: "city", widgets: [offer("s1"), offer("m", { shape: "medium" }), offer("s2"), offer("s3"), offer("s4")] }];
+  expect(keys(screensOf(smalls, phone))).toEqual(["city:0=s1,m,s2,s3", "city:1=s4"]);
+  const computer = {
+    columns: 4,
+    rows: 3,
+    dense: true,
+    spans: (shape: WidgetShape): readonly [number, number] => WIDE[shape],
+  };
+  const shelf = [
+    {
+      id: "events",
+      widgets: [
+        offer("pass"),
+        offer("hero", { shape: "large" }),
+        offer("flash", { shape: "wide" }),
+        offer("next", { shape: "large" }),
+        offer("tail"),
+      ],
+    },
+  ];
+  expect(keys(screensOf(shelf, computer))).toEqual(["events:0=pass,hero,flash", "events:1=next,tail"]);
+  expect(keys(screensOf([...shelf, { id: MY_PAGE, widgets: [] }], computer, true))).toEqual([
+    "events:0=pass,hero,flash,next,tail",
     "mine:0=",
   ]);
   expect((["small", "medium", "large", "wide", "row"] as const).map(drawnSize)).toEqual(["small", "medium", "large", "medium", "medium"]);
