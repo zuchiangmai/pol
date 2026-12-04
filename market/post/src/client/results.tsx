@@ -42,7 +42,9 @@ export function SendResults({
                   ? t("没有连上网络，草稿留着，可稍后再发")
                   : r.error === "account"
                     ? t("这个账号要重新连接，草稿留着，连上后可再发")
-                    : t("没有发出：{why}", { why: r.error ?? "" })}
+                    : r.error === "timeout"
+                      ? t("还没有收到结果，草稿留着；稍后再发，不会重复发出")
+                      : t("没有发出：{why}", { why: r.error ?? "" })}
               </span>
             )}
           </li>

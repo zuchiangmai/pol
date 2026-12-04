@@ -145,6 +145,18 @@ function troubleOf(err: unknown): string {
   return typeof err === "object" && err !== null && "word" in err && typeof err.word === "string" ? err.word : "broken";
 }
 
+const LATE_ASKS = 15;
+
+async function askSameSendAgainWhenLate<T>(ask: () => Promise<T>): Promise<T> {
+  for (let asked = 1; ; asked += 1) {
+    try {
+      return await ask();
+    } catch (err) {
+      if (troubleOf(err) !== "timeout" || asked >= LATE_ASKS) throw err;
+    }
+  }
+}
+
 function defaultTargets(platforms: readonly PlatformStatus[]): DraftTarget[] {
   const out: DraftTarget[] = [];
   for (const p of platforms) {
@@ -1293,13 +1305,15 @@ export function postStudio(ctx: PostCtx): PostModel {
           const replyToId = prev?.state === "partial" && prev.lastId ? prev.lastId : undefined;
           const extras = extrasFor(draft, target.platform);
           const id = publishIdempotencyKey(draft.id, target, skip, replyToId, extras, posts);
-          const res = await svc.call("publish", {
-            id,
-            posts,
-            ...(replyToId ? { replyToId } : {}),
-            ...extras,
-            ...accountArgs(target, account),
-          });
+          const res = await askSameSendAgainWhenLate(() =>
+            svc.call("publish", {
+              id,
+              posts,
+              ...(replyToId ? { replyToId } : {}),
+              ...extras,
+              ...accountArgs(target, account),
+            }),
+          );
           const first = res.items[0];
           const targetHolder = target.owner === "delegated" ? (target.holder ?? account?.holder) : undefined;
           if (first) {
@@ -1341,7 +1355,8 @@ export function postStudio(ctx: PostCtx): PostModel {
           }
         } catch (err) {
           const msg = messageOf(err);
-          const errorVal = troubleOf(err) === "offline" ? "offline" : msg.slice(0, 500);
+          const trouble = troubleOf(err);
+          const errorVal = trouble === "offline" || trouble === "timeout" ? trouble : msg.slice(0, 500);
           const targetHolder = target.owner === "delegated" ? (target.holder ?? account?.holder) : undefined;
           errors.push(`${label}: ${msg}`);
           results.push({ platform: target.platform, label, ok: false, error: errorVal });
@@ -1819,21 +1834,23 @@ export function postStudio(ctx: PostCtx): PostModel {
       const svc = socialBridge(ctx, entry.platform);
       if (!svc) throw new Error("此平台服务尚未连接");
       const id = replyIdempotencyKey(entry, trimmed);
-      await svc.call("reply", {
-        id,
-        replyToId: entry.id,
-        ...(entry.postId ? { postId: entry.postId } : {}),
-        text: trimmed,
-        ...accountArgs(
-          {
-            platform: entry.platform,
-            owner: entry.owner ?? "me",
-            ...(entry.holder ? { holder: entry.holder } : {}),
-            account: entry.account ?? "",
-          },
-          undefined,
-        ),
-      });
+      await askSameSendAgainWhenLate(() =>
+        svc.call("reply", {
+          id,
+          replyToId: entry.id,
+          ...(entry.postId ? { postId: entry.postId } : {}),
+          text: trimmed,
+          ...accountArgs(
+            {
+              platform: entry.platform,
+              owner: entry.owner ?? "me",
+              ...(entry.holder ? { holder: entry.holder } : {}),
+              account: entry.account ?? "",
+            },
+            undefined,
+          ),
+        }),
+      );
       const at = ctx.clock.now();
       const updated = localCell.getSnapshot().replies.map((r) => (r.uid === entry.uid ? { ...r, repliedText: trimmed, repliedAt: at } : r));
       updateLocal({ replies: updated });

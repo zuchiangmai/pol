@@ -12804,6 +12804,10 @@
       "en": "You’re offline. The draft is kept, so you can send it later."
     },
     {
+      "s": "还没有收到结果，草稿留着；稍后再发，不会重复发出",
+      "en": "No result yet. The draft is kept; send it again later and it won’t post twice."
+    },
+    {
       "s": "没有发出：{why}",
       "en": "Not sent: {why}"
     },
