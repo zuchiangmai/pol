@@ -71,7 +71,7 @@ function modelOf(over: Partial<EventsSnap> = {}): EventsModel {
     setHosts: no,
     hostNow: async () => false,
     join: async () => {
-      throw new Error("活动已开始，报名已截止");
+      throw new Error("结束时间须晚于开始时间");
     },
     leave: no,
     decide: no,
@@ -128,7 +128,7 @@ test("the plugin comes up with the app's model, draws 活动 in main, says a ref
   frame.open("events");
   await vi.waitFor(() => expect((box.querySelector('input[type="search"]') as HTMLInputElement)?.value).toBe("茶会"));
   const tea = face.latest(data.TEA) as Ev;
-  await expect(face.join(tea)).rejects.toThrow("The event has started, so sign-up is closed");
+  await expect(face.join(tea)).rejects.toThrow("Choose an end time after the start time.");
 
   await app.dispose();
   await vi.waitFor(() => expect(box.querySelector(".ev-app")).toBeNull());

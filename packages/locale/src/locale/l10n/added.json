@@ -46,10 +46,6 @@
       "en": "No events with items match this date or query."
     },
     {
-      "s": "{n} 语",
-      "en": "{n, plural, one {# lang} other {# langs}}"
-    },
-    {
       "s": "同步图文稿 · {title}",
       "en": "Slide transcript · {title}"
     },
@@ -92,10 +88,6 @@
     {
       "s": "下载讲稿",
       "en": "Download slides"
-    },
-    {
-      "s": "点击右侧任意一句，设为当前页起点",
-      "en": "Click any sentence on the right to set the start of the selected slide"
     },
     {
       "s": "当前标定页",
@@ -498,10 +490,6 @@
       "en": "Upload"
     },
     {
-      "s": "本场活动未开启档案馆",
-      "en": "The Archive isn’t on for this event."
-    },
-    {
       "s": "录音",
       "ctx": "添加素材：托盘里一组的标题",
       "en": "Recordings"
@@ -509,10 +497,6 @@
     {
       "s": "{n} 段录音",
       "en": "{n, plural, one {# recording} other {# recordings}}"
-    },
-    {
-      "s": "无法播放此录音，可下载原文件收听",
-      "en": "Can’t play this recording. Download the file to listen."
     },
     {
       "s": "录音尚未同步",
@@ -527,73 +511,13 @@
       "en": "Nothing shared yet"
     },
     {
-      "s": "只看这一类",
-      "en": "Show only these"
-    },
-    {
-      "s": "最新上传",
-      "en": "Newest first"
-    },
-    {
-      "s": "最早上传",
-      "en": "Oldest first"
-    },
-    {
-      "s": "规格",
-      "en": "Details"
-    },
-    {
       "s": "来自活动",
       "en": "From event"
-    },
-    {
-      "s": "上传人",
-      "en": "Uploaded by"
-    },
-    {
-      "s": "上传时间",
-      "en": "Uploaded"
-    },
-    {
-      "s": "未归入活动",
-      "en": "Not in an event"
-    },
-    {
-      "s": "全部资料",
-      "en": "All materials"
-    },
-    {
-      "s": "我上传的",
-      "en": "My uploads"
-    },
-    {
-      "s": "搜索名称、上传人、活动",
-      "en": "Search names, uploaders, events"
-    },
-    {
-      "s": "找到 {n} 件",
-      "en": "{n, plural, one {# match} other {# matches}}"
-    },
-    {
-      "s": "没有找到「{q}」",
-      "en": "Nothing matches “{q}”"
     },
     {
       "s": "列表",
       "ctx": "切换：资料一件一行，带名称、类型、大小等列",
       "en": "List"
-    },
-    {
-      "s": "还没有带资料的活动",
-      "en": "No events with materials yet"
-    },
-    {
-      "s": "还没有专题",
-      "en": "No collections yet"
-    },
-    {
-      "s": "暂无未归入活动的资料",
-      "en": "Everything here belongs to an event"
     },
     {
       "s": "类型",
@@ -612,29 +536,13 @@
       "en": "Grid"
     },
     {
-      "s": "大小",
-      "en": "Size"
-    },
-    {
       "s": "位置",
       "en": "Location"
-    },
-    {
-      "s": "放大查看",
-      "en": "View larger"
     },
     {
       "s": "复制链接",
       "ctx": "按钮：复制这件资料在档案馆里的地址",
       "en": "Copy link"
-    },
-    {
-      "s": "复制网址",
-      "en": "Copy URL"
-    },
-    {
-      "s": "复制文字",
-      "en": "Copy text"
     },
     {
       "s": "已复制",
@@ -645,20 +553,8 @@
       "en": "Could not copy"
     },
     {
-      "s": "共 {n} 页",
-      "en": "{n} pages"
-    },
-    {
       "s": "全部活动",
       "en": "All events"
-    },
-    {
-      "s": "最近活动",
-      "en": "Recent events"
-    },
-    {
-      "s": "查看全部 {n} 场",
-      "en": "See all {n} events"
     },
     {
       "s": "已取消",
@@ -669,65 +565,17 @@
       "en": "Happening now"
     },
     {
-      "s": "主办 {name}",
-      "en": "Hosted by {name}"
-    },
-    {
-      "s": "未结束",
-      "en": "Not over"
-    },
-    {
       "s": "已结束",
       "en": "Over"
-    },
-    {
-      "s": "活动时间从新到旧",
-      "en": "Event date, newest first"
-    },
-    {
-      "s": "活动时间从旧到新",
-      "en": "Event date, oldest first"
-    },
-    {
-      "s": "最近添加资料",
-      "en": "Recently added material"
-    },
-    {
-      "s": "资料最多",
-      "en": "Most material"
-    },
-    {
-      "s": "找到 {n} 场",
-      "en": "{n} found"
     },
     {
       "s": "{n} 场",
       "en": "{n} events"
     },
     {
-      "s": "搜索活动名、地点、主办、标签",
-      "en": "Search event names, places, hosts, tags"
-    },
-    {
       "s": "列表",
       "ctx": "切换：活动一场一行，带日期、时间地点和资料",
       "en": "List"
-    },
-    {
-      "s": "这一段时间没有带资料的活动",
-      "en": "No events with material in this period"
-    },
-    {
-      "s": "另有 {n} 场活动暂无资料",
-      "en": "{n} more events have no material yet"
-    },
-    {
-      "s": "翻页",
-      "en": "Pages"
-    },
-    {
-      "s": "第 {from}–{to} 场，共 {n} 场",
-      "en": "{from}–{to} of {n} events"
     },
     {
       "s": "活动",
@@ -740,10 +588,6 @@
     {
       "s": "资料",
       "en": "Material"
-    },
-    {
-      "s": "最近更新",
-      "en": "Last updated"
     },
     {
       "s": "待收录",
@@ -1070,10 +914,6 @@
     }
   ],
   "curate": [
-    {
-      "s": "这场活动来自旧版，主办还没有升级，保持旧版的审核结果。",
-      "en": "This event is from the old version. Its host hasn’t upgraded yet, so the old version’s review stands."
-    },
     {
       "s": "已发布",
       "ctx": "标题：通过了、进了城的日历的活动",
@@ -1495,10 +1335,6 @@
       "en": "Self scan"
     },
     {
-      "s": "主办核验",
-      "en": "Host scan"
-    },
-    {
       "s": "现场签到码",
       "en": "Venue Check-in QR"
     },
@@ -1561,10 +1397,6 @@
       "en": "Back to Manage"
     },
     {
-      "s": "这场活动来自旧版，主办还没有升级，暂时不能在这里报名或管理。",
-      "en": "This event is from the old version and its host hasn’t upgraded it yet, so you can’t sign up or manage it here for now."
-    },
-    {
       "s": "新建活动、报名、签到",
       "ctx": "manifest.about",
       "en": "Create events, sign up and check in"
@@ -1575,23 +1407,9 @@
       "en": "Community Calendar"
     },
     {
-      "s": "正在取消…",
-      "ctx": "按钮：正在取消这一场，按不了",
-      "en": "Canceling…"
-    },
-    {
       "s": "正在恢复…",
       "ctx": "按钮：正在恢复这一场，按不了",
       "en": "Restoring…"
-    },
-    {
-      "s": "本城策展人或协调者可在策展中移除你",
-      "ctx": "首位主办自己那一行：自己不能移出，谁能、在哪里移除",
-      "en": "A curator or coordinator of this city can remove you in Curation."
-    },
-    {
-      "s": "仅主办可执行此操作",
-      "en": "Only hosts can do this."
     },
     {
       "s": "请先登录",
@@ -1600,14 +1418,6 @@
     {
       "s": "暂时无法读取这张图片，请稍后重试",
       "en": "Can’t read this image right now. Try again later."
-    },
-    {
-      "s": "仅首位主办、本城策展人和协调者可修改主办名单",
-      "en": "Only the lead host and this city’s curators and coordinators can change the hosts."
-    },
-    {
-      "s": "仅主办、本城策展人和协调者可修改主办名单",
-      "en": "Only hosts and this city’s curators and coordinators can change the hosts."
     },
     {
       "s": "搜索姓名、@handle，或输入名字回车",
@@ -1644,10 +1454,6 @@
     {
       "s": "关闭原因",
       "en": "Reason Closed"
-    },
-    {
-      "s": "活动已开始，报名已截止",
-      "en": "The event has started, so sign-up is closed."
     },
     {
       "s": "本城尚未启用链接卡片",
@@ -1746,10 +1552,6 @@
       "en": "Select a date to skip that session."
     },
     {
-      "s": "场次数量",
-      "en": "Number of sessions"
-    },
-    {
       "s": "{n} 场",
       "en": "{n} sessions"
     },
@@ -1786,10 +1588,6 @@
       "en": "Frequent tags"
     },
     {
-      "s": "添加议程环节",
-      "en": "Add Agenda Item"
-    },
-    {
       "s": "环节主题",
       "en": "Agenda item title"
     },
@@ -1802,28 +1600,12 @@
       "en": "For reference only. Doesn’t limit sign-ups."
     },
     {
-      "s": "联合主办",
-      "en": "Co-hosts"
-    },
-    {
-      "s": "添加联合主办",
-      "en": "Add Co-Host"
-    },
-    {
-      "s": "搜索居民添加联合主办",
-      "en": "Search residents to add as co-hosts"
-    },
-    {
       "s": "发布去向",
       "en": "Where to publish"
     },
     {
       "s": "谁能看到",
       "en": "Visibility"
-    },
-    {
-      "s": "提交后可立即分享链接；经 {city} 策展通过后进入社区日历",
-      "en": "You can share the link right away. It joins {city}’s community calendar after the city’s curators approve it."
     },
     {
       "s": "发布后直接进入 {city} 社区日历，所有人可见",
@@ -1840,14 +1622,6 @@
     {
       "s": "正在读取你在 {city} 的居民身份…",
       "en": "Checking your residency in {city}…"
-    },
-    {
-      "s": "你还不是 {city} 的居民，仅可创建凭链接访问的活动。成为居民后可发布到社区日历。",
-      "en": "You’re not a resident of {city}, so this event will be link-only. Join the city to publish to its community calendar."
-    },
-    {
-      "s": "去护照入城",
-      "en": "Open Passport"
     },
     {
       "s": "提交审核（{n} 场）",
@@ -1971,65 +1745,13 @@
       "en": "Live"
     },
     {
-      "s": "发放电子纪念章",
-      "en": "Hand out digital badges"
-    },
-    {
-      "s": "到场的来宾可以领取本场纪念章",
-      "en": "Guests who attend can claim this event’s badge."
-    },
-    {
-      "s": "收集活动资料",
-      "en": "Collect event materials"
-    },
-    {
-      "s": "照片、讲稿等资料汇入档案馆",
-      "en": "Photos, slides and other materials go to the Archive."
-    },
-    {
       "s": "实时字幕",
       "en": "Live captions"
-    },
-    {
-      "s": "把现场发言转写成字幕",
-      "en": "Turns what’s said into captions."
-    },
-    {
-      "s": "同步到 Social Layer",
-      "en": "Sync to Social Layer"
-    },
-    {
-      "s": "把本场同步到 Social Layer 的日历",
-      "en": "Puts this event on the Social Layer calendar."
-    },
-    {
-      "s": "活动回声",
-      "en": "Event echo"
-    },
-    {
-      "s": "会后汇总本场的数据和反馈",
-      "en": "Sums up this event’s numbers and feedback afterwards."
-    },
-    {
-      "s": "发预热与复盘帖",
-      "en": "Teaser and recap posts"
-    },
-    {
-      "s": "会前预热、会后复盘，一键成帖",
-      "en": "Write a teaser before and a recap after in one tap."
     },
     {
       "s": "发布",
       "ctx": "应用名：发帖",
       "en": "Post"
-    },
-    {
-      "s": "剪辑播客",
-      "en": "Make a podcast"
-    },
-    {
-      "s": "把现场录音剪成播客",
-      "en": "Turns the event’s recording into a podcast."
     },
     {
       "s": "纪念章",
@@ -2050,14 +1772,6 @@
     {
       "s": "去启用",
       "en": "Set up"
-    },
-    {
-      "s": "基础功能",
-      "en": "Basics"
-    },
-    {
-      "s": "插件功能",
-      "en": "Plugins"
     },
     {
       "s": "启用「{title}」",
@@ -2124,10 +1838,6 @@
       "en": "The draft is too long to save."
     },
     {
-      "s": "你是共同主办",
-      "en": "You’re a co-host"
-    },
-    {
       "s": "你是本场记录员",
       "en": "You’re keeping the record for this event"
     },
@@ -2178,10 +1888,6 @@
     {
       "s": "更多工具",
       "en": "More tools"
-    },
-    {
-      "s": "本场能力设置",
-      "en": "Event features"
     },
     {
       "s": "编辑活动内容",
@@ -2254,10 +1960,6 @@
       "en": "Install it in the Workshop, then come back here"
     },
     {
-      "s": "装好后在设置里为这场开启「发布」",
-      "en": "Once installed, turn on Post for this event in Settings"
-    },
-    {
       "s": "通过时不附原因",
       "en": "An approval doesn’t take a reason."
     },
@@ -2300,10 +2002,6 @@
     {
       "s": "{n} 人未完成，其中 {m} 人仍为选中，可再试一次",
       "en": "{n} not done; {m} of them are still selected to try again"
-    },
-    {
-      "s": "活动已建好，在设置里选好纪念章怎么发放",
-      "en": "Event created. Choose how its POAP is issued in Settings."
     },
     {
       "s": "提前开始",
@@ -2410,10 +2108,6 @@
       "en": "Event Feedback"
     },
     {
-      "s": "主办方",
-      "en": "Organizers"
-    },
-    {
       "s": "已提交反馈",
       "en": "Feedback submitted"
     },
@@ -2436,14 +2130,6 @@
     {
       "s": "已收到你的反馈",
       "en": "Thank you! Your feedback was submitted."
-    },
-    {
-      "s": "查看活动回顾",
-      "en": "View Event Recap"
-    },
-    {
-      "s": "返回活动详情",
-      "en": "Back to Event"
     },
     {
       "s": "社区活动",
@@ -2613,11 +2299,6 @@
       "en": "City"
     },
     {
-      "s": "主机",
-      "ctx": "大使馆导航的分组：本城主机上的服务和密钥",
-      "en": "Server"
-    },
-    {
       "s": "记录",
       "ctx": "大使馆导航的分组：城志",
       "en": "Records"
@@ -2676,10 +2357,6 @@
       "en": "To Do"
     },
     {
-      "s": "本城的主机没有运行需要密钥的服务。",
-      "en": "This city’s server runs no service that needs a key."
-    },
-    {
       "s": "城的记录已变更，无法完成此操作",
       "en": "The city’s records changed, so this couldn’t be done."
     },
@@ -2698,10 +2375,6 @@
     {
       "s": "仅协调者和邀请人可邀请",
       "en": "Only coordinators and inviters can invite."
-    },
-    {
-      "s": "邀请已创建，但未能读取，请重试",
-      "en": "The invitation was created but couldn’t be loaded. Try again."
     },
     {
       "s": "仅开设此邀请的人可撤回",
@@ -2794,10 +2467,6 @@
       "en": "Role"
     },
     {
-      "s": "主机服务",
-      "en": "Server Services"
-    },
-    {
       "s": "本城密钥",
       "en": "City key"
     },
@@ -2832,10 +2501,6 @@
     {
       "s": "地点提示",
       "en": "Place suggestions"
-    },
-    {
-      "s": "播客订阅",
-      "en": "Podcast feeds"
     },
     {
       "s": "读取外部网页标题、摘要和题图",
@@ -3098,10 +2763,6 @@
       "en": "No city selected."
     },
     {
-      "s": "城邦社交账号",
-      "en": "City Social Accounts"
-    },
-    {
       "s": "绑定账号",
       "en": "Connect Account"
     },
@@ -3128,10 +2789,6 @@
     {
       "s": "解绑",
       "en": "Disconnect"
-    },
-    {
-      "s": "将组织的社交账号绑入本城，协调者可分配给指定成员在「发布」中共同管理。",
-      "en": "Connect your organization’s social accounts to this city so coordinators can grant members shared publishing access in Post."
     },
     {
       "s": "已绑定 {name} 账号",
@@ -3500,11 +3157,6 @@
       "en": "Delete"
     },
     {
-      "s": "账号与通道",
-      "ctx": "大使馆配置区第三页：城邦绑定的社交账号与外部平台通道状态",
-      "en": "Accounts & Channels"
-    },
-    {
       "s": "社交平台应用凭据",
       "en": "Social Platform App Credentials"
     },
@@ -3702,11 +3354,6 @@
       "s": "第三方服务",
       "ctx": "大使馆配置区：分类管理的第三方服务商凭据与自定义端点",
       "en": "Third-Party Providers"
-    },
-    {
-      "s": "账号与通道",
-      "ctx": "大使馆配置区：城邦社交账号绑定与外部活动同步通道",
-      "en": "Accounts & Channels"
     },
     {
       "s": "ZuTalk 实时字幕与额度",
@@ -4047,10 +3694,6 @@
     {
       "s": "另一个标签页正在处理数据，处理完会让出，这里随后自动继续",
       "en": "Another tab is working on your data. When it finishes, it releases Health, and this tab continues automatically."
-    },
-    {
-      "s": "另一个标签页没有回应，请找到并关闭它，这里会自动继续",
-      "en": "The other tab isn’t responding. Find it and close it, and this tab continues automatically."
     },
     {
       "s": "已在另一个标签页继续使用",
@@ -4451,10 +4094,6 @@
     {
       "s": "已收到 {n, number} 次检测的结果",
       "en": "Results of {n, number} tests have arrived."
-    },
-    {
-      "s": "查看记录",
-      "en": "View Records"
     },
     {
       "s": "这台设备不支持自助检测",
@@ -4941,10 +4580,6 @@
       "en": "On phones, your data is kept out of iCloud and Google backups and isn’t moved when you transfer to a new phone. Backups are files you export yourself, encrypted with a passphrase you set."
     },
     {
-      "s": "化验单识别完全在本机完成，照片不会上传。首次使用需从 Hugging Face 和 GitHub 下载识别模型。",
-      "en": "Lab reports are read entirely on your device, and photos are never uploaded. The first time, the recognition models are downloaded from Hugging Face and GitHub."
-    },
-    {
       "s": "扫码时相机只用来读码，不保存画面。",
       "en": "When you scan a code, the camera is used only to read it. No picture is kept."
     },
@@ -5229,10 +4864,6 @@
       "en": "Reading reports needs private AI set up first"
     },
     {
-      "s": "识别化验单会把报告加密发送到已验证的 Phala 可信硬件。先在「隐私 AI」里填好 Phala API key。",
-      "en": "Reading a report sends it encrypted to verified Phala trusted hardware. Add a Phala API key under Private AI first."
-    },
-    {
       "s": "怎么获得 Phala API key",
       "en": "How to get a Phala API key"
     },
@@ -5513,10 +5144,6 @@
       "en": "Environment variable values and the origin of the model weights are outside the attestation."
     },
     {
-      "s": "GPU 是否挂载在该可信虚拟机上，无法用密码学证明。",
-      "en": "Whether the GPUs are really attached to that trusted VM can't be proven cryptographically."
-    },
-    {
       "s": "AI 健康助理",
       "en": "AI health assistant"
     },
@@ -5593,10 +5220,6 @@
       "en": "Stopped"
     },
     {
-      "s": "验证未通过",
-      "en": "Verification failed"
-    },
-    {
       "s": "（无标题）",
       "en": "(Untitled)"
     },
@@ -5657,10 +5280,6 @@
       "en": "New conversation"
     },
     {
-      "s": "先开启隐私 AI",
-      "en": "Turn on private AI first"
-    },
-    {
       "s": "去设置",
       "en": "Go to settings"
     },
@@ -5689,28 +5308,12 @@
       "en": "AI reading didn't finish; the report was not saved"
     },
     {
-      "s": "正在加密发送给已验证的 AI 识别…",
-      "en": "Sending encrypted to the verified AI for reading…"
-    },
-    {
-      "s": "拍照或选择化验单（图片、PDF），加密发送到已验证的 Phala 可信硬件识别",
-      "en": "Take or choose a lab report (image or PDF); it is sent encrypted to verified Phala trusted hardware for reading"
-    },
-    {
-      "s": "改在本机识别",
-      "en": "Read on this device instead"
-    },
-    {
       "s": "化验单识别要先在「隐私 AI」里开启：报告加密发送到已验证的 Phala 可信硬件识别，PhysiMind 的服务器看不到内容。",
       "en": "Reading lab reports needs Private AI turned on first: reports are sent encrypted to verified Phala trusted hardware for reading, and PhysiMind's servers can't see them."
     },
     {
       "s": "原文里没找到这个结果，请对照原件核对",
       "en": "This result wasn't found in the report's text. Check it against the original."
-    },
-    {
-      "s": "网关可信硬件",
-      "en": "Gateway trusted hardware"
     },
     {
       "s": "获取网关的硬件证明",
@@ -6065,14 +5668,6 @@
     {
       "s": "全部签名记录…",
       "en": "All Signed Records…"
-    },
-    {
-      "s": "已装 {n} 个应用",
-      "en": "{n} apps installed"
-    },
-    {
-      "s": "打开工坊",
-      "en": "Open Workshop"
     },
     {
       "s": "浏览器没有答应，空间不够时它可能清掉这些数据",
@@ -6511,10 +6106,6 @@
     {
       "s": "日志",
       "en": "Log"
-    },
-    {
-      "s": "打印这棵树的日志",
-      "en": "Print logs for this component tree"
     },
     {
       "s": "告诉应用现在在哪座城、本人是什么角色",
@@ -7139,14 +6730,6 @@
   ],
   "echo": [
     {
-      "s": "另有 {n} 个平台未配置密钥",
-      "en": "{n} more platforms have no key set up."
-    },
-    {
-      "s": "本城尚未启用 AI",
-      "en": "AI isn’t turned on in this city."
-    },
-    {
       "s": "记录活动的签到实况、城内衍生与城外传播余波",
       "ctx": "manifest.about",
       "en": "Tracks an event’s check-ins, what it led to in the city and how it spread beyond."
@@ -7162,10 +6745,6 @@
     {
       "s": "仅本城居民可补充回声链接",
       "en": "Only residents of this city can add Echo links."
-    },
-    {
-      "s": "仅本场主办或本城协调者可执行此操作",
-      "en": "Only this event’s hosts or this city’s coordinators can do this."
     },
     {
       "s": "仅本城协调者可执行此操作",
@@ -7268,10 +6847,6 @@
       "en": "Suggest Search Terms with AI"
     },
     {
-      "s": "T+30d 之后另有 {n} 条长尾记录。",
-      "en": "{n} more records after day 30."
-    },
-    {
       "s": "T+7d 城外",
       "en": "Outside the city · day 7"
     },
@@ -7282,14 +6857,6 @@
     {
       "s": "T+7d 提及",
       "en": "Mentions · day 7"
-    },
-    {
-      "s": "T-7d 之前另有 {n} 条预热记录。",
-      "en": "{n} more records from more than 7 days before."
-    },
-    {
-      "s": "{a} 位独立作者 · 官方另发 {o} 条",
-      "en": "{a} independent authors · {o} more official posts"
     },
     {
       "s": "{m} 件素材 · {c} 条讨论",
@@ -7328,28 +6895,12 @@
       "en": "{q} questions · {l} upvotes"
     },
     {
-      "s": "← 回声总览",
-      "en": "← Echo Overview"
-    },
-    {
       "s": "下载 PNG 图片",
       "en": "Download PNG"
     },
     {
       "s": "中位数",
       "en": "Median"
-    },
-    {
-      "s": "主办与讲者社媒账号（自动归为「官方发布」）",
-      "en": "Host and speaker handles (grouped as Official)"
-    },
-    {
-      "s": "主办复盘手记",
-      "en": "Host recap note"
-    },
-    {
-      "s": "件档案",
-      "en": "archive items"
     },
     {
       "s": "传播与沉淀时间轴（T-7d 至 T+14d）",
@@ -7366,14 +6917,6 @@
     {
       "s": "作者角色",
       "en": "Author role"
-    },
-    {
-      "s": "你主办的活动可在此配置传播种子、审核待确认链接并导出复盘卡。",
-      "en": "For events you host, set up seeds, review links waiting for confirmation and export recap cards here."
-    },
-    {
-      "s": "你是本场主办 · 有居民或检索新链接待确认",
-      "en": "You host this event · new links from residents or search are waiting for confirmation"
     },
     {
       "s": "例如：Zuzalu 清迈、Zu 协议工作坊",
@@ -7412,14 +6955,6 @@
       "en": "Monthly call limit for the city"
     },
     {
-      "s": "全城活动回声与周期脉搏",
-      "en": "Event echoes and trends across the city"
-    },
-    {
-      "s": "全城近期 ({n})",
-      "en": "Recent in the city ({n})"
-    },
-    {
       "s": "全部 ({n})",
       "en": "All ({n})"
     },
@@ -7450,14 +6985,6 @@
     {
       "s": "共 {n} 项关联记录",
       "en": "{n} linked records"
-    },
-    {
-      "s": "关于本场 (Y)",
-      "en": "About This Event (Y)"
-    },
-    {
-      "s": "关键节点：",
-      "en": "Key moments:"
     },
     {
       "s": "关闭",
@@ -7492,10 +7019,6 @@
       "en": "Refresh Snapshots"
     },
     {
-      "s": "前 14 天累计报名曲线",
-      "en": "Total sign-ups over 14 days"
-    },
-    {
       "s": "前 {n} 天",
       "en": "{n} days before"
     },
@@ -7528,14 +7051,6 @@
       "en": "How it’s counted: public signed records in the city that link to this event: Live questions that aren’t hidden, residents’ recordings, Archive items and comments, and residents’ Garden pages and Post posts."
     },
     {
-      "s": "口径：本场主办通过扫码或手动签发 ev/seen 的去重人数；签到率分母为开场前已报名人数，不含现场空降。",
-      "en": "How it’s counted: unique people the host checked in by scanning or by hand. The check-in rate is out of sign-ups before the event started and doesn’t include walk-ins."
-    },
-    {
-      "s": "口径：经主办或协调者确认（含检索直通核验与发布台回执）且排除主办/讲者官方账号自发帖后的外部提及数；T+7d 冻结值为 {n} 条。",
-      "en": "How it’s counted: outside mentions confirmed by the host or a coordinator (including ones verified during search and ones confirmed by Post), not counting posts from the host’s or speakers’ own accounts. The day 7 count is fixed at {n}."
-    },
-    {
       "s": "同类「{cat}」T+7d 区间参考",
       "en": "Day 7 range for similar “{cat}” events"
     },
@@ -7556,20 +7071,12 @@
       "en": "Search Channels and Limits"
     },
     {
-      "s": "城内与城外统一时间轴（T-7d 至 T+30d）",
-      "en": "Timeline in and outside the city (day -7 to day +30)"
-    },
-    {
       "s": "城内反链与沉淀",
       "en": "Links and records in the city"
     },
     {
       "s": "城内沉淀",
       "en": "Kept in the city"
-    },
-    {
-      "s": "城外提及证据流",
-      "en": "Mentions outside the city"
     },
     {
       "s": "城外独立提及",
@@ -7608,10 +7115,6 @@
       "en": "Done"
     },
     {
-      "s": "完整复盘 ›",
-      "en": "Full Recap ›"
-    },
-    {
       "s": "官方发布",
       "en": "Official"
     },
@@ -7628,24 +7131,12 @@
       "en": "By residents"
     },
     {
-      "s": "居民自发主办",
-      "en": "Resident-hosted"
-    },
-    {
-      "s": "居民自发主办 {rate}（{n} 场）",
-      "en": "{rate} resident-hosted ({n} events)"
-    },
-    {
       "s": "居民花园长文",
       "en": "Residents’ Garden essays"
     },
     {
       "s": "居民贴链",
       "en": "Link from a resident"
-    },
-    {
-      "s": "已从本场回声排除",
-      "en": "Excluded from this event’s echo"
     },
     {
       "s": "已保存本场传播种子",
@@ -7684,20 +7175,12 @@
       "en": "Excluded ({n})"
     },
     {
-      "s": "已提交链接，待本场主办确认后公开展示",
-      "en": "Link added. It will show after the host confirms it."
-    },
-    {
       "s": "已撤销上一步审核",
       "en": "Last review action undone"
     },
     {
       "s": "已收入活动档案馆",
       "en": "Saved to Archive"
-    },
-    {
-      "s": "已收录外部回声链接",
-      "en": "Outside link added"
     },
     {
       "s": "已更新检索调用额度上限",
@@ -7756,10 +7239,6 @@
       "en": "No started events match this filter."
     },
     {
-      "s": "当前筛选条件下没有匹配的提及。",
-      "en": "No mentions match this filter."
-    },
-    {
       "s": "当前队列已清空。",
       "en": "Nothing left to review."
     },
@@ -7774,10 +7253,6 @@
     {
       "s": "待确认 {n}",
       "en": "{n} to confirm"
-    },
-    {
-      "s": "我主办与参与 ({n})",
-      "en": "Hosting and Attending ({n})"
     },
     {
       "s": "截至第 +{n} 天",
@@ -7828,10 +7303,6 @@
       "en": "Exclude"
     },
     {
-      "s": "提交中…",
-      "en": "Submitting…"
-    },
-    {
       "s": "提问 / 录音 / 档案 / 花园",
       "en": "Questions, recordings, Archive and Garden"
     },
@@ -7856,20 +7327,12 @@
       "en": "Date"
     },
     {
-      "s": "日期未知",
-      "en": "Date unknown"
-    },
-    {
       "s": "暂无现场提问",
       "en": "No live questions yet"
     },
     {
       "s": "暂无预报名基数",
       "en": "No sign-ups before the event"
-    },
-    {
-      "s": "暂未收录城外提及；你可以直接粘贴相关文章、帖子或视频链接。",
-      "en": "No mentions outside the city yet. You can paste a link to a related article, post or video."
     },
     {
       "s": "更换",
@@ -7882,10 +7345,6 @@
     {
       "s": "未命名",
       "en": "Untitled"
-    },
-    {
-      "s": "未找到该活动的回声记录。",
-      "en": "Couldn’t find an echo for this event."
     },
     {
       "s": "未满 7 天",
@@ -7908,10 +7367,6 @@
       "en": "This event’s position"
     },
     {
-      "s": "本城居民登录后可随手补充相关讨论链接。",
-      "en": "Residents of this city can sign in to add links to related discussions."
-    },
-    {
       "s": "本城过往活动 T+7d 区间参考",
       "en": "Day 7 range for this city’s past events"
     },
@@ -7928,16 +7383,8 @@
       "en": "View Original ↗"
     },
     {
-      "s": "查看回声 ›",
-      "en": "View Echo ›"
-    },
-    {
       "s": "样本 {n} 场（不设排名）",
       "en": "{n} similar events (no rankings)"
-    },
-    {
-      "s": "核对原文片段是否确实指向本场活动；支持键盘 J/K 切换、Y 确认、N 排除、Z 撤销。",
-      "en": "Check that each excerpt is about this event. Keys: J and K to move, Y to confirm, N to exclude, Z to undo."
     },
     {
       "s": "核心话题词 / 标签（每行或逗号分隔）",
@@ -7976,24 +7423,8 @@
       "en": "Drawing card…"
     },
     {
-      "s": "段录音",
-      "en": "recordings"
-    },
-    {
-      "s": "每日传播柱状图",
-      "en": "Daily mentions chart"
-    },
-    {
       "s": "活动",
       "en": "Event"
-    },
-    {
-      "s": "活动回声与余波",
-      "en": "Event Echoes"
-    },
-    {
-      "s": "活动开始前可预先配置话题标签、讲者账号与报名外链。",
-      "en": "Before the event starts, you can add hashtags, speaker handles and sign-up links."
     },
     {
       "s": "活动当天",
@@ -8004,24 +7435,12 @@
       "en": "Category (to compare with similar events at day 7)"
     },
     {
-      "s": "浏览本城活动的现场沉淀与外部讨论；登录居民身份后可随手补充链接。",
-      "en": "Browse what this city’s events left behind and the discussion outside the city. Sign in as a resident to add links."
-    },
-    {
       "s": "清除",
       "en": "Clear"
     },
     {
-      "s": "清除筛选（第 {d} 天）",
-      "en": "Clear Filter (Day {d})"
-    },
-    {
       "s": "渠道与配额",
       "en": "Channels and Limits"
-    },
-    {
-      "s": "点击任一日期柱可筛选下方提及卡片；斜纹柱表示当日尚未走完。",
-      "en": "Select a bar to filter the mentions below by day. Striped bars mark days that aren’t over yet."
     },
     {
       "s": "独立参与者",
@@ -8030,10 +7449,6 @@
     {
       "s": "现场互动",
       "en": "Live interaction"
-    },
-    {
-      "s": "现场提问",
-      "en": "live questions"
     },
     {
       "s": "现场空降",
@@ -8076,14 +7491,6 @@
       "en": "Manage Keys ›"
     },
     {
-      "s": "篇花园长文",
-      "en": "Garden essays"
-    },
-    {
-      "s": "粘贴小红书、X、公众号、博客或视频链接…",
-      "en": "Paste a Xiaohongshu, X, WeChat, blog or video link"
-    },
-    {
       "s": "累计到场签到",
       "en": "Total check-ins"
     },
@@ -8096,20 +7503,8 @@
       "en": "Period"
     },
     {
-      "s": "补充相关外部链接",
-      "en": "Add a Related Link"
-    },
-    {
-      "s": "补充链接",
-      "en": "Add Link"
-    },
-    {
       "s": "覆盖 {p} 个外部渠道",
       "en": "Across {p} outside channels"
-    },
-    {
-      "s": "记录本场做得好的细节、参与者反馈或下次改进想法…",
-      "en": "Note what went well, feedback from participants or ideas for next time"
     },
     {
       "s": "请先进入一座城邦。",
@@ -8184,24 +7579,8 @@
       "en": "Host and speaker handles (grouped as Official)"
     },
     {
-      "s": "发起人复盘手记",
-      "en": "Host recap note"
-    },
-    {
-      "s": "你发起的活动可在此配置传播种子、审核待确认链接并导出复盘卡。",
-      "en": "For events you host, set up seeds, review links waiting for confirmation and export recap cards here."
-    },
-    {
-      "s": "你是本场发起人 · 有居民或检索新链接待确认",
-      "en": "You host this event · new links from residents or search are waiting for confirmation"
-    },
-    {
       "s": "口径：本场发起人通过扫码或手动签发 ev/seen 的去重人数；签到率分母为开场前已报名人数，不含现场空降。",
       "en": "How it’s counted: unique people the host checked in by scanning or by hand. The check-in rate is out of sign-ups before the event started and doesn’t include walk-ins."
-    },
-    {
-      "s": "口径：经发起人或协调者确认（含检索直通核验与发布台回执）且排除发起人/讲者官方账号自发帖后的外部提及数；T+7d 冻结值为 {n} 条。",
-      "en": "How it’s counted: outside mentions confirmed by the host or a coordinator (including ones verified during search and ones confirmed by Post), not counting posts from the host’s or speakers’ own accounts. The day 7 count is fixed at {n}."
     },
     {
       "s": "居民发起",
@@ -8214,10 +7593,6 @@
     {
       "s": "已提交链接，待本场发起人确认后公开展示",
       "en": "Link added. It will show after the host confirms it."
-    },
-    {
-      "s": "我发起与参与 ({n})",
-      "en": "Hosting and Attending ({n})"
     },
     {
       "s": "仅本城协调者或绑定该身份的创作者本人可执行此操作",
@@ -8320,28 +7695,8 @@
       "en": "For example, ZuChiangMai or a creator’s name"
     },
     {
-      "s": "例如：ZuChiangMai, 4Seas 清迈",
-      "en": "For example, ZuChiangMai, 4Seas Chiang Mai"
-    },
-    {
-      "s": "例如：公共对谈、政策实测、黑客松",
-      "en": "For example, Public Talk, Policy Notes, Hackathon"
-    },
-    {
       "s": "例如：公共对谈、社区议题、工作坊",
       "en": "For example, Public Talk, Community Topic, Workshop"
-    },
-    {
-      "s": "例如：招聘广告, 同名账号",
-      "en": "For example, job ads, unrelated accounts"
-    },
-    {
-      "s": "例如：新加坡现场 / 4Seas 大厅",
-      "en": "For example, Singapore / 4Seas Hall"
-    },
-    {
-      "s": "例如：游戏沙盒, Minecraft",
-      "en": "For example, sandbox game, Minecraft"
     },
     {
       "s": "例如：游戏沙盒, Minecraft, 广告抽奖",
@@ -8382,10 +7737,6 @@
     {
       "s": "关联原发作品",
       "en": "Linked original post"
-    },
-    {
-      "s": "创作者单子将绑定你的当前城邦身份；仅本城协调者与你本人可贴入链接。",
-      "en": "This creator watch will be linked to your city identity. Only this city’s coordinators and you can paste links into it."
     },
     {
       "s": "创作者原发",
@@ -8514,10 +7865,6 @@
     {
       "s": "外部独立回声",
       "en": "Outside echoes"
-    },
-    {
-      "s": "外部讨论检索词（每行或逗号分隔）",
-      "en": "Search terms for outside discussion (one per line or comma-separated)"
     },
     {
       "s": "实操求证",
@@ -8688,10 +8035,6 @@
       "en": "Date, such as Nov 24"
     },
     {
-      "s": "暂无事件或创作者追踪单。",
-      "en": "No event or creator watches yet."
-    },
-    {
       "s": "暂无平台声量数据；贴入链接或运行扫描后自动汇总。",
       "en": "No platform breakdown yet. Paste links or run a search to populate this."
     },
@@ -8706,10 +8049,6 @@
     {
       "s": "核对原文片段是否确实指向当前追踪对象；支持键盘 J/K 切换、Y 确认、N 排除、Z 撤销。",
       "en": "Check whether each quote refers to this watch. Press J or K to move, Y to confirm, N to exclude and Z to undo."
-    },
-    {
-      "s": "核心检索词（每行或逗号分隔）",
-      "en": "Core search terms (one per line or comma-separated)"
     },
     {
       "s": "核心论据说明（选填）",
@@ -8744,14 +8083,6 @@
       "en": "Peaks:"
     },
     {
-      "s": "独立网站 / 域名（选填，每行一条）",
-      "en": "Websites or domains (optional, one per line)"
-    },
-    {
-      "s": "留空时默认使用事件名称作为检索词",
-      "en": "Uses the event name when left blank"
-    },
-    {
       "s": "确认收录 (Y)",
       "en": "Confirm (Y)"
     },
@@ -8766,10 +8097,6 @@
     {
       "s": "累计公开发声动态",
       "en": "Public posts collected"
-    },
-    {
-      "s": "绑定创作者城邦身份 did:zu（选填，绑定后本人可贴入与管理链接）",
-      "en": "Creator’s did:zu in this city (optional — lets them paste and manage links)"
     },
     {
       "s": "绑定独立网站 / 域名（自动识别原发与外链）",
@@ -8810,10 +8137,6 @@
     {
       "s": "负向排除词（命中即过滤，逗号分隔）",
       "en": "Excluded words (comma-separated)"
-    },
-    {
-      "s": "负向排除词（逗号分隔，选填）",
-      "en": "Excluded words (comma-separated, optional)"
     },
     {
       "s": "账号与检索",
@@ -8868,10 +8191,6 @@
       "en": "Kind"
     },
     {
-      "s": "选择追踪「事件」的过程与观点分歧，或长期追踪「创作者」的原发与外部回响。",
-      "en": "Track how an event unfolds and the viewpoints around it, or follow a creator’s posts and outside echoes over time."
-    },
-    {
       "s": "长期收录",
       "en": "Ongoing"
     },
@@ -8910,10 +8229,6 @@
     {
       "s": "x:zuchiangmai\nxhs:4Seas清迈\nwx:ZuzaluChiangMai",
       "en": "x:zuchiangmai\nxhs:4SeasChiangMai\nwx:ZuzaluChiangMai"
-    },
-    {
-      "s": "x:zuchiangmai\nxhs:4Seas清迈\nxyz:ZuTalk播客",
-      "en": "x:zuchiangmai\nxhs:4SeasChiangMai\nxyz:ZuTalkPodcast"
     },
     {
       "s": "微信公众号",
@@ -9581,14 +8896,6 @@
       "en": "Only residents of this city can write thoughts."
     },
     {
-      "s": "仅主办可执行此操作",
-      "en": "Only hosts can do this."
-    },
-    {
-      "s": "此条由另一位主办隐藏，仅隐藏者可恢复",
-      "en": "Another moderator hid this. Only they can restore it."
-    },
-    {
       "s": "正在载入…",
       "en": "Loading…"
     },
@@ -9659,18 +8966,6 @@
     {
       "s": "尚未启用观点归纳",
       "en": "View summarization isn’t turned on."
-    },
-    {
-      "s": "预置话题",
-      "en": "Starter topics"
-    },
-    {
-      "s": "现场开场时先摆出的几个话题，参与者可以接着写。",
-      "en": "Topics laid out when the room opens; people can write under them."
-    },
-    {
-      "s": "添加话题",
-      "en": "Add a topic"
     },
     {
       "s": "进入现场",
@@ -10094,10 +9389,6 @@
       "en": "No target group selected yet"
     },
     {
-      "s": "发送规则与场地映射",
-      "en": "Posting Rules & Venue Mapping"
-    },
-    {
       "s": "默认类型",
       "en": "Default Kind"
     },
@@ -10195,10 +9486,6 @@
       "en": "This event can’t go to Social Layer until its space booking is approved."
     },
     {
-      "s": "本场未开启 Social Layer",
-      "en": "Social Layer is off for this event."
-    },
-    {
       "s": "找不到这场活动",
       "en": "Can’t find this event."
     }
@@ -10233,24 +9520,8 @@
       "en": "Couldn’t read the preview files."
     },
     {
-      "s": "当前浏览器不支持解压 ZIP 文件，请先解压后选择文件夹上传",
-      "en": "This browser can’t open .zip files. Unzip it first, then choose the folder."
-    },
-    {
       "s": "无法读取 ZIP 文件",
       "en": "Can’t read this ZIP file."
-    },
-    {
-      "s": "ZIP 文件已损坏",
-      "en": "This ZIP file is damaged."
-    },
-    {
-      "s": "不支持此 ZIP 压缩格式，请使用标准 ZIP 压缩或直接选择文件夹",
-      "en": "This ZIP compression method isn’t supported. Use standard ZIP, or choose the folder directly."
-    },
-    {
-      "s": "搜索名字或 @handle",
-      "en": "Search names or @handles"
     },
     {
       "s": "搜索花园",
@@ -10273,14 +9544,6 @@
       "en": "Show All"
     },
     {
-      "s": "展厅里还没有公开发布的花园",
-      "en": "No published gardens in the gallery yet"
-    },
-    {
-      "s": "布置我的花园",
-      "en": "Set Up My Garden"
-    },
-    {
       "s": "纸张",
       "en": "Paper"
     },
@@ -10291,14 +9554,6 @@
     {
       "s": "同步新版",
       "en": "Sync Newer Version"
-    },
-    {
-      "s": "已发布 · 分享",
-      "en": "Published · Share"
-    },
-    {
-      "s": "上传独立网页 (HTML / 文件夹 / .zip)",
-      "en": "Upload Static Webpage (HTML, Folder or .zip)"
     },
     {
       "s": "导出网页或文本",
@@ -10351,66 +9606,6 @@
     {
       "s": "已撤下",
       "en": "Unpublished"
-    },
-    {
-      "s": "独立网页",
-      "en": "Static webpage"
-    },
-    {
-      "s": "上传独立网页",
-      "en": "Upload Static Webpage"
-    },
-    {
-      "s": "发布独立网页",
-      "en": "Publish Static Webpage"
-    },
-    {
-      "s": "独立网页已发布",
-      "en": "Static webpage published"
-    },
-    {
-      "s": "拖入单个 HTML 文件、网站文件夹或 .zip 压缩包，根目录需包含 index.html",
-      "en": "Drop an HTML file, a website folder or a .zip file. The top level must contain index.html."
-    },
-    {
-      "s": "选择 HTML 或 .zip",
-      "en": "Choose HTML or .zip"
-    },
-    {
-      "s": "可用空间",
-      "en": "Available storage"
-    },
-    {
-      "s": "待发布预览",
-      "en": "Draft preview"
-    },
-    {
-      "s": "重新选择",
-      "en": "Choose Again"
-    },
-    {
-      "s": "取消上传",
-      "en": "Cancel Upload"
-    },
-    {
-      "s": "返回信纸写作模式",
-      "en": "Back to Stationery Editor"
-    },
-    {
-      "s": "切回展示写作版花园",
-      "en": "Switch Back to Written Garden"
-    },
-    {
-      "s": "已切换回写作版",
-      "en": "Switched back to written garden"
-    },
-    {
-      "s": "用 AI 帮你生成一个单页 HTML 个人网站",
-      "en": "Generate a single-page HTML personal site with AI"
-    },
-    {
-      "s": "正在生成预览…",
-      "en": "Building preview…"
     },
     {
       "s": "我的花园名片",
@@ -10589,68 +9784,12 @@
       "en": "Create My Garden"
     },
     {
-      "s": "花园模式",
-      "en": "Garden mode"
-    },
-    {
       "s": "写作",
       "en": "Write"
     },
     {
-      "s": "网页",
-      "en": "Webpage"
-    },
-    {
-      "s": "当前公开版本",
-      "en": "Currently published"
-    },
-    {
       "s": "其他",
       "en": "Other"
-    },
-    {
-      "s": "发布网页",
-      "en": "Publish Webpage"
-    },
-    {
-      "s": "拖入单个 index.html、完整静态文件夹或 .zip 压缩包，立即沙箱预览并发布。",
-      "en": "Drop an index.html file, a static folder or a .zip file to preview it in a sandbox and publish."
-    },
-    {
-      "s": "选 HTML",
-      "en": "Choose HTML"
-    },
-    {
-      "s": "选文件夹",
-      "en": "Choose Folder"
-    },
-    {
-      "s": "选 .zip",
-      "en": "Choose .zip"
-    },
-    {
-      "s": "桌面预览",
-      "en": "Desktop Preview"
-    },
-    {
-      "s": "手机预览",
-      "en": "Mobile Preview"
-    },
-    {
-      "s": "公开中",
-      "en": "Public"
-    },
-    {
-      "s": "用 AI 协作做网页",
-      "en": "Build with AI"
-    },
-    {
-      "s": "用 AI 协作做一个专属网页",
-      "en": "Build a Custom Webpage with AI"
-    },
-    {
-      "s": "内置个人网站设计师提示词（已写好沙箱约束），选好工具一键带入。",
-      "en": "Comes with a personal website designer prompt that already includes the sandbox rules. Choose a tool to bring it in."
     },
     {
       "s": "收起提示词",
@@ -10659,14 +9798,6 @@
     {
       "s": "查看提示词",
       "en": "View Prompt"
-    },
-    {
-      "s": "带提示词打开",
-      "en": "Open with Prompt"
-    },
-    {
-      "s": "① 选工具一键带入提示词 → ② 和 AI 聊几句确定风格并生成网页 → ③ 把 HTML、文件夹或 .zip 拖回上方预览发布",
-      "en": "1. Choose a tool to open it with the prompt → 2. Chat with the AI to set the style and make the page → 3. Drop the HTML file, folder or .zip above to preview and publish"
     },
     {
       "s": "发布后公开页面将切换为独立网页，原有写作版保留在历史版本中。",
@@ -10775,10 +9906,6 @@
     {
       "s": "精选",
       "en": "Featured"
-    },
-    {
-      "s": "照这种感觉做",
-      "en": "Create in this vibe"
     },
     {
       "s": "精选排位",
@@ -10901,84 +10028,20 @@
       "en": "No private items yet"
     },
     {
-      "s": "文字已写回静态页",
-      "en": "Text saved to static page."
-    },
-    {
-      "s": "新写的一篇随笔",
-      "en": "Untitled Essay"
-    },
-    {
-      "s": "一句话概括这篇文章…",
-      "en": "A one-line summary for this essay…"
-    },
-    {
-      "s": "在这里写正文，保存与发布时自动烘焙为纯静态页面。",
-      "en": "Write your essay here. It bakes into a pure static page when saved and published."
-    },
-    {
-      "s": "纯静态花园已发布",
-      "en": "Static garden published."
-    },
-    {
-      "s": "已导入图片并自动对齐人像焦点",
-      "en": "Image imported with portrait focal point aligned."
-    },
-    {
-      "s": "已导入静态网页，可直接点击右侧文字微调",
-      "en": "Static webpage imported. Click any text on the right to edit."
-    },
-    {
       "s": "未能从 PDF 中提取到可识别文字",
       "en": "No readable text could be extracted from this PDF."
-    },
-    {
-      "s": "已在本机提取 PDF 文本，原文件不会上传",
-      "en": "Extracted PDF text locally on this device; raw file is not uploaded."
-    },
-    {
-      "s": "已导出纯静态网站压缩包",
-      "en": "Exported static site archive (.zip)."
     },
     {
       "s": "提示词已复制",
       "en": "Prompt copied."
     },
     {
-      "s": "查看生成的纯静态页",
-      "en": "Preview pure static page"
-    },
-    {
-      "s": "导出整站静态 .zip",
-      "en": "Export static site (.zip)"
-    },
-    {
       "s": "上传文件夹",
       "en": "Upload folder"
     },
     {
-      "s": "已加入对话素材",
-      "en": "Added to chat materials."
-    },
-    {
-      "s": "精选策展集",
-      "en": "Curated Collection"
-    },
-    {
-      "s": "已加入策展并烘焙进静态预览",
-      "en": "Added to curations and baked into static preview."
-    },
-    {
       "s": "写文章",
       "en": "Write"
-    },
-    {
-      "s": "展开左栏",
-      "en": "Show sidebar"
-    },
-    {
-      "s": "专注写字",
-      "en": "Focus mode"
     },
     {
       "s": "预览尺寸",
@@ -10997,22 +10060,6 @@
       "en": "Undo"
     },
     {
-      "s": "对话与内容模块",
-      "en": "Chat & Content Modules"
-    },
-    {
-      "s": "返回预览",
-      "en": "Back to preview"
-    },
-    {
-      "s": "内容模块",
-      "en": "Content modules"
-    },
-    {
-      "s": "AI 对话",
-      "en": "AI Chat"
-    },
-    {
       "s": "文章",
       "en": "Articles"
     },
@@ -11025,48 +10072,12 @@
       "en": "Events"
     },
     {
-      "s": "已载入 @{author} 的排版气质（不复制其私人文字与照片）",
-      "en": "Loaded layout vibe from @{author} (without copying personal text or photos)"
-    },
-    {
-      "s": "宣纸水系舆图与朱印手卷",
-      "en": "Xuan Paper River Atlas & Seal"
-    },
-    {
-      "s": "海平线日照倒影与深海夜读",
-      "en": "Solar Horizon & Deep Sea"
-    },
-    {
-      "s": "生命刻度仪与几何细胞切片",
-      "en": "Chronometer & Cellular Grid"
-    },
-    {
-      "s": "七成建筑留白与极简铭牌",
-      "en": "Architectural Negative Space"
-    },
-    {
-      "s": "视觉与动效由 AI 按你的个人气质生成纯静态网页；右侧画布上的任何文字点击即可原地修改，无需调用 AI。",
-      "en": "Visual craft and motion are generated as pure static pages by AI; click any text on the right canvas to edit in place without calling AI."
-    },
-    {
       "s": "撤回上一版",
       "en": "Undo last version"
     },
     {
-      "s": "当前已连接 AI 服务，也可复制提示词到外部 Claude Code / Codex 生成 .html 或 .zip 拖回。",
-      "en": "AI service connected. You can also copy the prompt to Claude Code or Codex and drop back .html or .zip."
-    },
-    {
-      "s": "当前离线或未配置城邦 AI：可一键复制提示词去外部 AI 工具生成，完成后拖回 .html 或 .zip。",
-      "en": "Offline or city AI unavailable: copy the prompt to an external AI tool and drop back .html or .zip."
-    },
-    {
       "s": "在 {tool} 中打开",
       "en": "Open in {tool}"
-    },
-    {
-      "s": "每篇文章自动烘焙为独立纯静态子页面",
-      "en": "Each article bakes into its own pure static subpage"
     },
     {
       "s": "写新文章",
@@ -11077,132 +10088,16 @@
       "en": "Hidden"
     },
     {
-      "s": "编辑全文",
-      "en": "Edit article"
-    },
-    {
       "s": "删除文章",
       "en": "Delete article"
-    },
-    {
-      "s": "勾选展示，右侧画布可直接点击修改策展按语",
-      "en": "Toggle to display; click notes on the right canvas to edit in place"
-    },
-    {
-      "s": "选素材建策展",
-      "en": "Pick items"
-    },
-    {
-      "s": "来自档案馆专题，共 {n} 条记录",
-      "en": "From Archive collection ({n} items)"
-    },
-    {
-      "s": "尚未添加策展。可从档案馆挑选录音、文章或专题生成你的个人策展单。",
-      "en": "No curations yet. Pick recordings, notes, or collections from the Archive."
-    },
-    {
-      "s": "{n} 条目",
-      "en": "{n} items"
     },
     {
       "s": "删除策展",
       "en": "Delete curation"
     },
     {
-      "s": "自动读取你在本城主持的活动，开启即可烘焙进纯静态首页",
-      "en": "Events you host in this city appear automatically; toggle to bake onto your home page"
-    },
-    {
-      "s": "暂无你主持的活动记录。在「活动」应用发起或联席主持后会自动出现在这里。",
-      "en": "No hosted events yet. Events you host or co-host will appear here automatically."
-    },
-    {
-      "s": "移除素材",
-      "en": "Remove attachment"
-    },
-    {
-      "s": "发资料或说想要什么感觉（视觉效果由 AI 量身生成）…",
-      "en": "Drop notes or describe the vibe you want (AI crafts bespoke visuals)…"
-    },
-    {
-      "s": "给 AI 的建站要求",
-      "en": "Instructions for AI site design"
-    },
-    {
-      "s": "档案馆/Pod",
-      "en": "Archive/Pod"
-    },
-    {
-      "s": "PDF 简历",
-      "en": "PDF Resume"
-    },
-    {
-      "s": "导入 HTML",
-      "en": "Import HTML"
-    },
-    {
       "s": "生成中…",
       "en": "Generating…"
-    },
-    {
-      "s": "纯静态个人网站画布",
-      "en": "Pure static personal site canvas"
-    },
-    {
-      "s": "个人网站静态预览",
-      "en": "Personal site static preview"
-    },
-    {
-      "s": "内容/对话",
-      "en": "Modules/Chat"
-    },
-    {
-      "s": "跟 AI 说怎么改视觉…",
-      "en": "Tell AI how to restyle…"
-    },
-    {
-      "s": "从档案馆或个人库引用素材",
-      "en": "Attach from Archive or Private Library"
-    },
-    {
-      "s": "挑选素材新建策展",
-      "en": "Pick items for a new curation"
-    },
-    {
-      "s": "已选 {n} 条素材",
-      "en": "{n} selected"
-    },
-    {
-      "s": "生成策展",
-      "en": "Create curation"
-    },
-    {
-      "s": "加入对话",
-      "en": "Attach to chat"
-    },
-    {
-      "s": "加入策展",
-      "en": "Add to curations"
-    },
-    {
-      "s": "纯静态公开页预览",
-      "en": "Pure static public page preview"
-    },
-    {
-      "s": "静态首页",
-      "en": "Static home"
-    },
-    {
-      "s": "返回工作台",
-      "en": "Back to studio"
-    },
-    {
-      "s": "在这里开始写正文…",
-      "en": "Start writing…"
-    },
-    {
-      "s": "回到首页预览",
-      "en": "Back to home preview"
     },
     {
       "s": "文章排版",
@@ -11225,10 +10120,6 @@
       "en": "Italic"
     },
     {
-      "s": "删除线",
-      "en": "Strikethrough"
-    },
-    {
       "s": "引用",
       "en": "Blockquote"
     },
@@ -11241,36 +10132,16 @@
       "en": "Numbered list"
     },
     {
-      "s": "代码块",
-      "en": "Code block"
-    },
-    {
       "s": "分隔线",
       "en": "Divider"
-    },
-    {
-      "s": "查看静态文章页",
-      "en": "View static post"
-    },
-    {
-      "s": "短地址",
-      "en": "Slug"
     },
     {
       "s": "日期",
       "en": "Date"
     },
     {
-      "s": "文章标题…",
-      "en": "Article title…"
-    },
-    {
       "s": "文章标题",
       "en": "Article title"
-    },
-    {
-      "s": "一句话摘要（显示在静态首页卡片上）…",
-      "en": "One-line summary shown on the home page…"
     },
     {
       "s": "文章摘要",
@@ -11931,14 +10802,6 @@
       "en": "Sign Out"
     },
     {
-      "s": "选择这台设备上的账户，或使用其他身份。",
-      "en": "Choose an account on this device, or use another identity."
-    },
-    {
-      "s": "这个身份还没有保存恢复密钥，从本机移除后将永远无法找回。",
-      "en": "This identity’s recovery key hasn’t been saved yet. If you remove it from this device, you can never get it back."
-    },
-    {
       "s": "从这台设备移除 {name}？下次登录需要用已登录设备扫码或使用恢复密钥。",
       "en": "Remove {name} from this device? To sign in here again, you’ll need to scan with a signed-in device or use the recovery key."
     },
@@ -11959,20 +10822,8 @@
       "en": "Remove"
     },
     {
-      "s": "登录其他身份",
-      "en": "Sign In with Another Identity"
-    },
-    {
-      "s": "添加另一个身份",
-      "en": "Add Another Identity"
-    },
-    {
       "s": "现在的身份会保留在这台设备上，随时可以切回。",
       "en": "Your current identity stays on this device, and you can switch back anytime."
-    },
-    {
-      "s": "取一个名字，建立新的身份",
-      "en": "Choose a name to create a new identity"
     },
     {
       "s": "回到未登录的新用户视角。这个账户仍保留在本机，点登录即可切回。",
@@ -12269,10 +11120,6 @@
       "en": "Caption Quota"
     },
     {
-      "s": "此平台服务尚未启用",
-      "en": "This platform service isn’t turned on yet."
-    },
-    {
       "s": "连接 Bluesky 账号发帖、排期与回复",
       "en": "Connect Bluesky to post, schedule and reply"
     },
@@ -12325,32 +11172,12 @@
       "en": "Connect"
     },
     {
-      "s": "当前节点未配置跳转授权，请在下方填入访问令牌",
-      "en": "Sign-in redirect isn’t set up on this server. Enter an access token below."
-    },
-    {
       "s": "已连接 {name}",
       "en": "Connected to {name}"
     },
     {
       "s": "已断开 {name}",
       "en": "Disconnected from {name}"
-    },
-    {
-      "s": "填写 Bluesky 句柄与应用专用密码（在 bsky.app 设置中生成），凭据仅由主机加密保管。",
-      "en": "Enter your Bluesky handle and an App Password (create one in bsky.app Settings). Only the server keeps your credentials, encrypted."
-    },
-    {
-      "s": "填写 Farcaster 用户名与已授权的 Signer 密钥或 UUID。",
-      "en": "Enter your Farcaster username and an approved Signer key or UUID."
-    },
-    {
-      "s": "支持 Instagram Creator / Business 专业号跳转授权，或直接填入长期访问令牌。",
-      "en": "Authorize with an Instagram Creator or Business account, or paste a long-lived access token."
-    },
-    {
-      "s": "支持 X OAuth 2.0 跳转授权，或填入个人访问令牌。",
-      "en": "Authorize with X OAuth 2.0, or paste a personal access token."
     },
     {
       "s": "应用专用密码",
@@ -12361,10 +11188,6 @@
       "en": "Signer key or UUID"
     },
     {
-      "s": "访问令牌",
-      "en": "Access token"
-    },
-    {
       "s": "再点一次确认断开",
       "en": "Select again to disconnect"
     },
@@ -12373,32 +11196,12 @@
       "en": "Disconnect"
     },
     {
-      "s": "跳转授权",
-      "en": "Authorize"
-    },
-    {
       "s": "保存连接",
       "en": "Save Connection"
     },
     {
-      "s": "当前账号",
-      "en": "Account"
-    },
-    {
-      "s": "待发排期",
-      "en": "Scheduled"
-    },
-    {
       "s": "{n} 条",
       "en": "{n}"
-    },
-    {
-      "s": "账号名（Handle）",
-      "en": "Handle"
-    },
-    {
-      "s": "粘贴密码或令牌",
-      "en": "Paste password or token"
     },
     {
       "s": "PDS 地址（可选）",
@@ -12764,10 +11567,6 @@
       "en": "Settings and Platforms"
     },
     {
-      "s": "本机草稿",
-      "en": "Drafts on this device"
-    },
-    {
       "s": "已发往 {n} 处",
       "en": "Published to {n} destinations"
     },
@@ -12796,44 +11595,12 @@
       "en": "Platform View"
     },
     {
-      "s": "主稿",
-      "en": "Main Draft"
-    },
-    {
       "s": "确认发往 {n} 处",
       "en": "Publish to {n} Destinations"
     },
     {
-      "s": "已纳入本次同步目标",
-      "en": "Included in this post"
-    },
-    {
-      "s": "当前未勾选此目标",
-      "en": "Not selected for this post"
-    },
-    {
-      "s": "移出本次发布",
-      "en": "Exclude"
-    },
-    {
-      "s": "加入本次发布",
-      "en": "Include"
-    },
-    {
       "s": "Farcaster 频道",
       "en": "Farcaster channel"
-    },
-    {
-      "s": "无配图时自动将文字串渲染为 4:5 轮播卡片",
-      "en": "When there’s no image, the text is turned into 4:5 carousel cards."
-    },
-    {
-      "s": "切换浅色卡",
-      "en": "Use Light Cards"
-    },
-    {
-      "s": "切换深色卡",
-      "en": "Use Dark Cards"
     },
     {
       "s": "在此输入正文…",
@@ -12844,20 +11611,8 @@
       "en": "Instagram caption"
     },
     {
-      "s": "留空则自动合并连帖各段正文",
-      "en": "Leave empty to combine the text of all posts in the thread."
-    },
-    {
       "s": "第 {n} 段正文",
       "en": "Post {n}"
-    },
-    {
-      "s": "写下第一段，支持多平台同步与拆段…",
-      "en": "Write the first post. Publish it to several platforms or split it into a thread…"
-    },
-    {
-      "s": "继续写下一段…",
-      "en": "Write the next post…"
     },
     {
       "s": "移除配图",
@@ -12866,10 +11621,6 @@
     {
       "s": "自动拆成两段",
       "en": "Split into Two"
-    },
-    {
-      "s": "配图",
-      "en": "Image"
     },
     {
       "s": "加一段",
@@ -13004,10 +11755,6 @@
       "en": "Back to Editor"
     },
     {
-      "s": "Instagram 卡片",
-      "en": "Instagram cards"
-    },
-    {
       "s": "跨平台评论与提及",
       "en": "Comments and Mentions"
     },
@@ -13028,10 +11775,6 @@
       "en": "Published Posts"
     },
     {
-      "s": "当前未登录城邦身份，草稿保存在本机；登录后即可发布并绑定社交账号",
-      "en": "You’re not signed in, so drafts are saved on this device. Sign in to publish and connect social accounts."
-    },
-    {
       "s": "登录身份",
       "en": "Sign In"
     },
@@ -13048,20 +11791,8 @@
       "en": "Destinations"
     },
     {
-      "s": "同步到",
-      "en": "Publish to"
-    },
-    {
       "s": "绑定",
       "en": "Connect"
-    },
-    {
-      "s": "单段 {n} 字",
-      "en": "{n} characters per post"
-    },
-    {
-      "s": "写下第一段，按 ⌘+Enter 可新增下一段连帖…",
-      "en": "Write the first post. Press ⌘+Enter to add the next one…"
     },
     {
       "s": "原帖",
@@ -13094,14 +11825,6 @@
     {
       "s": "Farcaster 用户名",
       "en": "Farcaster username"
-    },
-    {
-      "s": "需先在 Instagram App 免费切换为 Creator（创作者）或 Business 专业号；请勿输入登录密码。",
-      "en": "First switch to a free Creator or Business account in the Instagram app. Don’t enter your login password."
-    },
-    {
-      "s": "请勿输入 X 登录密码；支持网页跳转授权，或粘贴具备读写权限的 OAuth 2.0 User Access Token。",
-      "en": "Don’t enter your X password. Authorize on the X website, or paste an OAuth 2.0 User Access Token with read and write access."
     },
     {
       "s": "绑定社交平台账号",
@@ -13140,52 +11863,12 @@
       "en": "Moved the link to the last post"
     },
     {
-      "s": "请先输入正文或添加图片",
-      "en": "Write something or add an image first."
-    },
-    {
-      "s": "已唤起系统分享（共 {n} 张 4:5 卡片），文案已复制",
-      "en": "Opened the share sheet with {n} 4:5 cards. Caption copied."
-    },
-    {
-      "s": "已下载 {n} 张 1080×1350 卡片并复制 Ins 文案",
-      "en": "Downloaded {n} 1080×1350 cards and copied the Instagram caption"
-    },
-    {
-      "s": "双端创作",
-      "en": "Studio"
-    },
-    {
-      "s": "X 连帖",
-      "en": "X Thread"
-    },
-    {
-      "s": "Instagram 视觉工坊",
-      "en": "Instagram Studio"
-    },
-    {
-      "s": "X 直达",
-      "en": "Post to X"
-    },
-    {
-      "s": "Ins 图包",
-      "en": "Instagram Images"
-    },
-    {
-      "s": "当前未登录城邦身份，草稿保存在本机；你仍可直接用右上角「X 直达 / Ins 图包」发布",
-      "en": "You’re not signed in, so drafts are saved on this device. You can still post with Post to X or Instagram Images."
-    },
-    {
       "s": "自动同步",
       "en": "Auto-sync"
     },
     {
       "s": "连帖序号 1/N",
       "en": "Number posts 1/N"
-    },
-    {
-      "s": "尾段附园地原文链接",
-      "en": "Add Garden link to the last post"
     },
     {
       "s": "按句拆成连帖",
@@ -13200,14 +11883,6 @@
       "en": "Move Post Down"
     },
     {
-      "s": "写下主推或封面观点（支持直接粘贴截图、⌘+Enter 新增连帖段落）…",
-      "en": "Write the lead post or cover idea. Paste screenshots, or press ⌘+Enter to add a post…"
-    },
-    {
-      "s": "继续写下一段（同步生成 X 连帖与 Ins 第 {n} 张卡片）…",
-      "en": "Write the next post (X thread and Instagram card {n})…"
-    },
-    {
       "s": "X 主推含外链会降低推荐权重",
       "en": "A link in the lead X post reduces its reach."
     },
@@ -13216,20 +11891,12 @@
       "en": "Move to Last Post"
     },
     {
-      "s": "字",
-      "en": "characters"
-    },
-    {
       "s": "实时预览工坊",
       "en": "Live Preview"
     },
     {
       "s": "预览平台",
       "en": "Preview platform"
-    },
-    {
-      "s": "实景",
-      "en": "Timeline"
     },
     {
       "s": "卡片视觉主题",
@@ -13252,64 +11919,12 @@
       "en": "Leave empty to combine the text of all posts, or add your own intro and #hashtags here."
     },
     {
-      "s": "导出 1080×1350 高清图包并复制文案",
-      "en": "Export HD 1080×1350 Images and Copy Caption"
-    },
-    {
-      "s": "免绑号分段发往 X ↗",
-      "en": "Post Thread on X Without Connecting ↗"
-    },
-    {
-      "s": "免绑号在 X 网页发布 ↗",
-      "en": "Post on X Without Connecting ↗"
-    },
-    {
-      "s": "X 连帖分段发送助手",
-      "en": "X Thread Helper"
-    },
-    {
-      "s": "无需开发者 API：先点第 1 段打开 X 发布主推，再依次复制后续段落粘贴到回复框即可。",
-      "en": "No developer API needed. Choose post 1 to open X and post it, then copy each following post into the reply box in order."
-    },
-    {
       "s": "完成",
       "en": "Done"
     },
     {
-      "s": "第 1 段（主推）",
-      "en": "Post 1 (Lead)"
-    },
-    {
-      "s": "第 {n} 段（评论续接）",
-      "en": "Post {n} (Reply)"
-    },
-    {
-      "s": "已打开 X",
-      "en": "X opened"
-    },
-    {
-      "s": "打开 X 发首条",
-      "en": "Open X for Post 1"
-    },
-    {
-      "s": "已复制第 {n} 段",
-      "en": "Post {n} copied"
-    },
-    {
       "s": "已复制",
       "en": "Copied"
-    },
-    {
-      "s": "复制本段",
-      "en": "Copy Post"
-    },
-    {
-      "s": "绑定后支持自动直发带图连帖与关机定时排期；若暂不配置开发者令牌，也可直接用右上角「X 直达 ↗」发布。",
-      "en": "Once connected, threads with images post automatically, and scheduled posts go out even when your device is off. Without a developer token, use Post to X ↗."
-    },
-    {
-      "s": "绑定专业号后支持自动发布 4:5 轮播图与排期；普通个人号可直接用右上角「Ins 图包 ↓」导出高清卡片与文案。",
-      "en": "Connect a Creator or Business account to publish and schedule 4:5 carousels automatically. With a personal account, use Instagram Images ↓ to export HD cards and the caption."
     },
     {
       "s": "上传照片",
@@ -13324,28 +11939,12 @@
       "en": "Over limit"
     },
     {
-      "s": "更多渠道",
-      "en": "More Platforms"
-    },
-    {
-      "s": "更多同步渠道（Bluesky / Farcaster，可选）",
-      "en": "More platforms (Bluesky and Farcaster, optional)"
-    },
-    {
-      "s": "绑定 X / Ins",
-      "en": "Connect X or Instagram"
-    },
-    {
       "s": "多端创作",
       "en": "Composer"
     },
     {
       "s": "编辑",
       "en": "Edit"
-    },
-    {
-      "s": "预览",
-      "en": "Preview"
     },
     {
       "s": "当前未登录城邦身份，草稿保存在本机；登录后即可绑定账号并多端直接发布",
@@ -13442,18 +12041,6 @@
     {
       "s": "私密",
       "en": "Private"
-    },
-    {
-      "s": "私密草稿",
-      "en": "Private draft"
-    },
-    {
-      "s": "私密手记",
-      "en": "Private notes"
-    },
-    {
-      "s": "Pod 照片",
-      "en": "Pod photos"
     },
     {
       "s": "移除",
@@ -13556,66 +12143,6 @@
       "en": "Split into Thread"
     },
     {
-      "s": "调入草稿仍只锁在本机；点「发布」前，Pod 内的私人原件不会对外公开。",
-      "en": "Added items stay in the draft on this device. Nothing private from your Pod is made public until you choose Publish."
-    },
-    {
-      "s": "收起速记",
-      "en": "Close Note"
-    },
-    {
-      "s": "记入个人 Pod",
-      "en": "Save to Pod"
-    },
-    {
-      "s": "管理个人 Pod ↗",
-      "en": "Manage Pod ↗"
-    },
-    {
-      "s": "私仓速记标题",
-      "en": "Note title"
-    },
-    {
-      "s": "标题（可选，如：清迈圆桌灵感）",
-      "en": "Title (optional), like Chiang Mai Roundtable Ideas"
-    },
-    {
-      "s": "私仓速记正文",
-      "en": "Note text"
-    },
-    {
-      "s": "记下私人草稿片段、灵感或备忘，仅加密保存在你的个人 Pod…",
-      "en": "Write a private draft, idea or reminder. It’s saved encrypted, only in your Personal Pod…"
-    },
-    {
-      "s": "保存至个人 Pod",
-      "en": "Save to Personal Pod"
-    },
-    {
-      "s": "搜索个人 Pod",
-      "en": "Search Personal Pod"
-    },
-    {
-      "s": "搜索个人 Pod 笔记、加密私仓或缓存照片…",
-      "en": "Search Pod notes, encrypted items or saved photos…"
-    },
-    {
-      "s": "个人 Pod 中暂无匹配条目，可点击上方「记入个人 Pod」随时沉淀私人素材",
-      "en": "No matching items in your Pod. Choose Save to Pod to add private items anytime."
-    },
-    {
-      "s": "从本机选择照片配入第 #{n} 段",
-      "en": "Choose a photo on this device for Post #{n}"
-    },
-    {
-      "s": "支持 PNG / JPEG / WebP，也可直接粘贴或拖拽图片到左侧段落框",
-      "en": "PNG, JPEG or WebP. You can also paste or drag images into a post."
-    },
-    {
-      "s": "上传本机图片时同步收入个人 Pod（方便日后跨设备复用）",
-      "en": "Also save uploaded photos to your Personal Pod, so you can use them on other devices"
-    },
-    {
       "s": "引用档案馆他人素材时自动附作者署名",
       "en": "Credit the author when quoting someone else’s Archive item"
     },
@@ -13626,10 +12153,6 @@
     {
       "s": "解除关联",
       "en": "Unlink"
-    },
-    {
-      "s": "已从个人 Pod 调入草稿（发布前不会对外公开）",
-      "en": "Added from your Personal Pod. It stays private until you publish."
     },
     {
       "s": "已从档案馆调入 {n} 件素材",
@@ -13658,22 +12181,6 @@
     {
       "s": "已按素材拆成 {n} 段连帖",
       "en": "Split the items into a {n}-post thread"
-    },
-    {
-      "s": "已从个人 Pod 调入第 #{n} 段",
-      "en": "Added from Personal Pod to Post #{n}"
-    },
-    {
-      "s": "已从个人 Pod 拆成 {n} 段连帖",
-      "en": "Split the Personal Pod item into a {n}-post thread"
-    },
-    {
-      "s": "已加密保存至个人 Pod",
-      "en": "Saved encrypted to Personal Pod"
-    },
-    {
-      "s": "请先输入素材内容",
-      "en": "Enter some text first."
     },
     {
       "s": "请先选择有正文的素材",
@@ -13792,24 +12299,12 @@
       "en": "Personal Account"
     },
     {
-      "s": "城的账号",
-      "en": "City Account"
-    },
-    {
-      "s": "还没有读到本城 {name} 服务的状态，请稍后再试。",
-      "en": "Couldn’t get the status of this city’s {name} service. Try again later."
-    },
-    {
       "s": "草稿已排期，如需立即发出请先取消排期",
       "en": "This draft is scheduled. To send it now, unschedule it first."
     },
     {
       "s": "平台的回答：「{text}」",
       "en": "The platform said: “{text}”"
-    },
-    {
-      "s": "连接为",
-      "en": "Connect as"
     },
     {
       "s": "凭据保存在城邦主机，不写入公开记录；关掉网页后，排期的帖子照常发出。",
@@ -14119,10 +12614,6 @@
     {
       "s": "已撤销全部代发授权",
       "en": "All delegated access revoked."
-    },
-    {
-      "s": "如需绑定官方号，请先在浏览器切换到该官方 X 账号（或使用无痕窗口）再授权。",
-      "en": "To connect an official account, switch to that X account in your browser (or use a private window) before authorizing."
     },
     {
       "s": "这场活动没有开启发布",
@@ -14458,10 +12949,6 @@
       "en": "View"
     },
     {
-      "s": "时间表",
-      "en": "Schedule"
-    },
-    {
       "s": "我的",
       "en": "Mine"
     },
@@ -14480,10 +12967,6 @@
     {
       "s": "暂无空间",
       "en": "No spaces yet"
-    },
-    {
-      "s": "添加公共空间、播客室或房间后即可开始排期",
-      "en": "Add a public space, podcast room or other room to start scheduling."
     },
     {
       "s": "前一天",
@@ -14506,10 +12989,6 @@
       "en": "All"
     },
     {
-      "s": "公共空间",
-      "en": "Public Spaces"
-    },
-    {
       "s": "房间",
       "en": "Rooms"
     },
@@ -14518,16 +12997,8 @@
       "en": "Scheduled"
     },
     {
-      "s": "暂无符合条件的空间",
-      "en": "No matching spaces"
-    },
-    {
       "s": "{n}人",
       "en": "{n, plural, one {# person} other {# people}}"
-    },
-    {
-      "s": "日常开放",
-      "en": "Open daily"
     },
     {
       "s": "编辑",
@@ -14570,14 +13041,6 @@
       "en": "Decline"
     },
     {
-      "s": "暂无待审核申请",
-      "en": "No pending requests"
-    },
-    {
-      "s": "申请时段",
-      "en": "Request a Slot"
-    },
-    {
       "s": "关闭",
       "en": "Close"
     },
@@ -14596,14 +13059,6 @@
     {
       "s": "结束",
       "en": "End"
-    },
-    {
-      "s": "用途",
-      "en": "Purpose"
-    },
-    {
-      "s": "填写简短用途",
-      "en": "Briefly describe what it’s for"
     },
     {
       "s": "已预订",
@@ -14670,28 +13125,12 @@
       "en": "Name"
     },
     {
-      "s": "例如：播客室、公共客厅",
-      "en": "Like Podcast Room or Lounge"
-    },
-    {
       "s": "分类",
       "en": "Category"
     },
     {
-      "s": "预订方式",
-      "en": "Booking mode"
-    },
-    {
       "s": "位置",
       "en": "Location"
-    },
-    {
-      "s": "例如：二楼内侧",
-      "en": "Like 2nd floor, inner room"
-    },
-    {
-      "s": "人数",
-      "en": "Capacity"
     },
     {
       "s": "开放时间",
@@ -14700,10 +13139,6 @@
     {
       "s": "说明",
       "en": "Details"
-    },
-    {
-      "s": "设备与使用说明",
-      "en": "Equipment and how to use the space"
     },
     {
       "s": "这座城已关闭，不能再更改预订。",
@@ -14764,10 +13199,6 @@
     {
       "s": "不启用",
       "en": "None"
-    },
-    {
-      "s": "播客室合规筛查（默认）",
-      "en": "Podcast compliance screening (default)"
     },
     {
       "s": "录音与创作",
@@ -14856,10 +13287,6 @@
     {
       "s": "空间列表",
       "en": "Spaces"
-    },
-    {
-      "s": "空间类型",
-      "en": "Space category"
     },
     {
       "s": "该分类下暂无空间",
@@ -14974,24 +13401,8 @@
       "en": "Grant to Resident"
     },
     {
-      "s": "身份管理",
-      "en": "Role management"
-    },
-    {
-      "s": "用于录音室、工坊等空间的直接预订凭证与空间主理分工",
-      "en": "Credentials for instant studio access and delegated space stewards"
-    },
-    {
       "s": "新建身份",
       "en": "New Role"
-    },
-    {
-      "s": "暂无身份凭证",
-      "en": "No roles yet"
-    },
-    {
-      "s": "例如创建「音频证」或「播客主理」，发放给完成培训的成员",
-      "en": "Create roles like Audio Pass or Podcast Steward for trained members."
     },
     {
       "s": "当天已满",
@@ -15218,28 +13629,8 @@
       "en": "Role name"
     },
     {
-      "s": "例如：音频证、播客主理",
-      "en": "Like Audio Pass or Podcast Steward"
-    },
-    {
-      "s": "英文标识（选填）",
-      "en": "Identifier (optional)"
-    },
-    {
       "s": "用途说明（选填）",
       "en": "Description (optional)"
-    },
-    {
-      "s": "例如：完成调音台与话筒培训后可直接预订录音室",
-      "en": "Like Instant studio booking after completing audio orientation"
-    },
-    {
-      "s": "谁可以发放",
-      "en": "Who can grant it"
-    },
-    {
-      "s": "协调与策展人，以及「{role}」持有者",
-      "en": "Coordinators, curators and {role} holders"
     },
     {
       "s": "无权发放该身份",
@@ -15305,10 +13696,6 @@
       "en": "Public archive"
     },
     {
-      "s": "活动现场",
-      "en": "At Events"
-    },
-    {
       "s": "驻地学者与创作者",
       "en": "Resident Scholars and Creators"
     },
@@ -15323,10 +13710,6 @@
     {
       "s": "精选",
       "en": "Feature"
-    },
-    {
-      "s": "已精选",
-      "en": "Featured"
     },
     {
       "s": "配置广场",
@@ -15353,14 +13736,6 @@
       "en": "Include automatically"
     },
     {
-      "s": "仅现场实拍",
-      "en": "Event photos only"
-    },
-    {
-      "s": "含活动封面",
-      "en": "Include event covers"
-    },
-    {
       "s": "折叠重复例会",
       "en": "Group recurring events"
     },
@@ -15377,10 +13752,6 @@
       "en": "Upcoming"
     },
     {
-      "s": "首屏精选顺位",
-      "en": "Featured order"
-    },
-    {
       "s": "上移",
       "en": "Move Up"
     },
@@ -15393,20 +13764,12 @@
       "en": "Remove"
     },
     {
-      "s": "搜索活动…",
-      "en": "Search events"
-    },
-    {
       "s": "搜索活动",
       "en": "Search events"
     },
     {
       "s": "全部",
       "en": "All"
-    },
-    {
-      "s": "有实拍",
-      "en": "With photos"
     },
     {
       "s": "已隐藏",
@@ -15443,10 +13806,6 @@
     {
       "s": "已置顶",
       "en": "Pinned"
-    },
-    {
-      "s": "首屏置顶",
-      "en": "Pinned to top"
     },
     {
       "s": "主题排序",
@@ -15497,16 +13856,8 @@
       "en": "Delete"
     },
     {
-      "s": "输入主题词或主办名…",
-      "en": "Theme or host name"
-    },
-    {
       "s": "添加",
       "en": "Add"
-    },
-    {
-      "s": "有素材",
-      "en": "With items"
     },
     {
       "s": "{n} 场",
@@ -15531,10 +13882,6 @@
     {
       "s": "素材库",
       "en": "Items"
-    },
-    {
-      "s": "实拍图",
-      "en": "Event photos"
     },
     {
       "s": "搜索素材、讲者或活动…",
@@ -15757,10 +14104,6 @@
     {
       "s": "未找到花园",
       "en": "Garden Not Found"
-    },
-    {
-      "s": "此个人花园尚未安装阅读器或不存在。",
-      "en": "This personal garden does not exist or its reader is unavailable."
     },
     {
       "s": "此页面不在内嵌窗口中运行，请在浏览器新标签页中打开。",
@@ -17457,80 +15800,12 @@
       "en": "No city here yet"
     },
     {
-      "s": "桌面客户端",
-      "en": "Desktop app"
-    },
-    {
-      "s": "macOS 实时多语字幕、会议录音与双语精修。用本城身份扫码登录后可使用社区额度。",
-      "en": "Live multilingual captions, meeting recordings, and bilingual transcripts for macOS. Sign in with your city QR code to use community quota."
-    },
-    {
       "s": "下载 macOS 版",
       "en": "Download for macOS"
     },
     {
-      "s": "我的社区额度",
-      "en": "My community quota"
-    },
-    {
-      "s": "登录后查看本城分配给你的字幕额度",
-      "en": "Sign in to view the caption quota allocated to you in this city"
-    },
-    {
-      "s": "约 {hours} 小时实时字幕",
-      "en": "About {hours} hr of live captions"
-    },
-    {
-      "s": "有效期至 {date}",
-      "en": "Valid until {date}"
-    },
-    {
-      "s": "当前暂无有效额度，可联系本城协调者分配",
-      "en": "No active quota right now. Ask a coordinator in this city for an allocation."
-    },
-    {
-      "s": "额度概览",
-      "en": "Quota summary"
-    },
-    {
       "s": "本城居民",
       "en": "Residents"
-    },
-    {
-      "s": "有效受助人",
-      "en": "Active recipients"
-    },
-    {
-      "s": "有效总额",
-      "en": "Active total"
-    },
-    {
-      "s": "分配记录",
-      "en": "Allocations"
-    },
-    {
-      "s": "暂无分配记录",
-      "en": "No allocations yet"
-    },
-    {
-      "s": "分配额度",
-      "en": "Allocate quota"
-    },
-    {
-      "s": "接收居民",
-      "en": "Recipient"
-    },
-    {
-      "s": "填写其他 DID",
-      "en": "Enter another DID"
-    },
-    {
-      "s": "接收人 DID",
-      "en": "Recipient DID"
-    },
-    {
-      "s": "额度（美元）",
-      "en": "Amount (USD)"
     },
     {
       "s": "有效期",
@@ -17539,14 +15814,6 @@
     {
       "s": "{n} 天",
       "en": "{n} days"
-    },
-    {
-      "s": "约可使用 {hours} 小时实时字幕",
-      "en": "Covers about {hours} hr of live captions"
-    },
-    {
-      "s": "请输入 1 至 1000 之间的整数美元",
-      "en": "Enter a whole dollar amount from 1 to 1,000"
     },
     {
       "s": "分配",
@@ -17621,40 +15888,12 @@
       "en": "Caption stream rate"
     },
     {
-      "s": "1 路 · 1–2 语",
-      "en": "1 lane · 1–2 langs"
-    },
-    {
-      "s": "3 路 · 3–4 语",
-      "en": "3 lanes · 3–4 langs"
-    },
-    {
-      "s": "单路实时转写或双语互译 · 约 $0.18/小时",
-      "en": "Single-lane transcription or bilingual translation · ~$0.18/hr"
-    },
-    {
-      "s": "三路并发多语同传 · 约 $0.54/小时",
-      "en": "Three-lane simultaneous multilingual captions · ~$0.54/hr"
-    },
-    {
-      "s": "登录本城身份后，每位居民每月享有 {hours} 小时实时字幕额度。",
-      "en": "Sign in with your city identity; every resident receives {hours} hr of live captions each month."
-    },
-    {
       "s": "当前身份非本城居民且暂无有效补充额度，可联系本城协调者分配。",
       "en": "You are not a city resident and have no active extra quota. Ask a coordinator for an allocation."
     },
     {
       "s": "{hours} 小时",
       "en": "{hours} hr"
-    },
-    {
-      "s": "按 {lanes} 路折算剩余 · 折合 {usd}",
-      "en": "Remaining at {lanes}-lane rate · worth {usd}"
-    },
-    {
-      "s": "实时账本",
-      "en": "Live ledger"
     },
     {
       "s": "本地估算",
@@ -17665,84 +15904,12 @@
       "en": "Refresh"
     },
     {
-      "s": "本城尚未配置语音转写密钥，桌面端暂无法发起实时字幕。",
-      "en": "Speech transcription key is not configured for this city yet; live captions are unavailable."
-    },
-    {
-      "s": "本月居民基础额度",
-      "en": "Monthly resident base"
-    },
-    {
       "s": "{left} / {limit} 小时",
       "en": "{left} / {limit} hr"
     },
     {
-      "s": "下次重置：{date} · 优先扣减",
-      "en": "Resets {date} · used first"
-    },
-    {
-      "s": "每月 1 日 UTC 自动重置 · 优先扣减",
-      "en": "Resets monthly on the 1st UTC · used first"
-    },
-    {
-      "s": "协调者补充额度",
-      "en": "Coordinator extra grants"
-    },
-    {
-      "s": "{left} 小时（{usd}）",
-      "en": "{left} hr ({usd})"
-    },
-    {
       "s": "暂无补充",
       "en": "None"
-    },
-    {
-      "s": "有效期至 {date} · 按最早到期优先扣减",
-      "en": "Valid until {date} · soonest-expiring used first"
-    },
-    {
-      "s": "基础额度用尽后自动启用",
-      "en": "Used automatically after monthly base quota"
-    },
-    {
-      "s": "超出月度基础额度时，可由协调者追加专项额度",
-      "en": "Coordinators can add extra grants beyond the monthly base"
-    },
-    {
-      "s": "今日调用保护：语音会话 {sUsed}/{sLimit} · AI 精修 {aUsed}/{aLimit}",
-      "en": "Daily rate guard: voice sessions {sUsed}/{sLimit} · AI polish {aUsed}/{aLimit}"
-    },
-    {
-      "s": "安装并打开 macOS 版 ZuTalk",
-      "en": "Install and open ZuTalk for macOS"
-    },
-    {
-      "s": "在设置中选择本城并扫码登录",
-      "en": "Pick this city in Settings and scan the QR code to sign in"
-    },
-    {
-      "s": "选 1–2 语走 1 路，选 3–4 语自动开 3 路同传",
-      "en": "1–2 languages use 1 lane; 3–4 languages open 3 lanes"
-    },
-    {
-      "s": "本城额度与消耗",
-      "en": "City quota & usage"
-    },
-    {
-      "s": "语音转写已就绪",
-      "en": "Speech STT ready"
-    },
-    {
-      "s": "语音转写未配密钥",
-      "en": "Speech STT key missing"
-    },
-    {
-      "s": "AI 精修已就绪",
-      "en": "AI polish ready"
-    },
-    {
-      "s": "AI 精修未配密钥",
-      "en": "AI polish key missing"
     },
     {
       "s": "每位居民月度额度",
@@ -17753,88 +15920,12 @@
       "en": "{n} residents"
     },
     {
-      "s": "{n} 位受助人 · 约 {hours} 小时",
-      "en": "{n} recipients · ~{hours} hr"
-    },
-    {
-      "s": "本月全城已耗",
-      "en": "City spend this month"
-    },
-    {
-      "s": "实时 {live}h · 录音 {async}m · AI {ai} 次",
-      "en": "Live {live}h · audio {async}m · AI {ai}"
-    },
-    {
-      "s": "本月活跃人数",
-      "en": "Active users this month"
-    },
-    {
-      "s": "当前并发 {open}/{max} 路",
-      "en": "Open lanes {open}/{max}"
-    },
-    {
-      "s": "生效分配笔数",
-      "en": "Active grants"
-    },
-    {
-      "s": "连接本城服务后显示实时消耗",
-      "en": "Connect to city service for live usage"
-    },
-    {
-      "s": "专项额度按到期时间依次扣减",
-      "en": "Extra grants draw soonest-expiring first"
-    },
-    {
-      "s": "居民每月自带基础额度；可向活动主办方、高频同传者或外部讲者发放专项补充额度。",
-      "en": "Residents already get a monthly base; allocate extra quota for event hosts, heavy interpreters, or guest speakers."
-    },
-    {
-      "s": "本城居民 · 基础额度用尽后扣减此项",
-      "en": "City resident · drawn after monthly base quota"
-    },
-    {
-      "s": "外部访客 DID · 直接使用此专项额度",
-      "en": "External guest DID · draws directly from this grant"
-    },
-    {
-      "s": "折合 1 路约 {h1} 小时 · 3 路约 {h3} 小时",
-      "en": "Covers ~{h1} hr at 1 lane · ~{h3} hr at 3 lanes"
-    },
-    {
-      "s": "筛选记录",
-      "en": "Filter allocations"
-    },
-    {
       "s": "全部 ({n})",
       "en": "All ({n})"
     },
     {
-      "s": "生效中 ({n})",
-      "en": "Active ({n})"
-    },
-    {
-      "s": "已到期 ({n})",
-      "en": "Expired ({n})"
-    },
-    {
-      "s": "当前筛选下暂无记录",
-      "en": "No allocations match this filter"
-    },
-    {
       "s": "居民",
       "en": "Resident"
-    },
-    {
-      "s": "约 {hours} 小时",
-      "en": "~{hours} hr"
-    },
-    {
-      "s": "本笔剩余 {left} / 已用 {used}",
-      "en": "Remaining {left} / used {used}"
-    },
-    {
-      "s": "受助人专项剩余 {left} / 已用 {used}",
-      "en": "Recipient grant left {left} / used {used}"
     },
     {
       "s": "0 分",
@@ -17865,28 +15956,8 @@
       "en": "Live captions time"
     },
     {
-      "s": "本月 {usd} · 并发 {open}/{max} 路",
-      "en": "{usd} this month · {open}/{max} open lanes"
-    },
-    {
-      "s": "录音转写用时",
-      "en": "Audio transcription time"
-    },
-    {
-      "s": "本月 {usd} · 整场高精度转写",
-      "en": "{usd} this month · full-session STT"
-    },
-    {
       "s": "{n} 次",
       "en": "{n} calls"
-    },
-    {
-      "s": "AI 双语精修",
-      "en": "AI bilingual polish"
-    },
-    {
-      "s": "本月活跃 {n} 人",
-      "en": "{n} active users this month"
     },
     {
       "s": "录音转写与 AI",
@@ -17899,10 +15970,6 @@
     {
       "s": "全部账号与配额",
       "en": "All accounts & quotas"
-    },
-    {
-      "s": "查看每位居民与受助访客的三项服务用时，点开任意账号直接追加或撤回额度。",
-      "en": "Inspect per-account usage across all three services and expand any account to add or withdraw quota."
     },
     {
       "s": "筛选账号",
@@ -17921,42 +15988,6 @@
       "en": "Search by name or DID, or paste an external guest DID to allocate quota…"
     },
     {
-      "s": "搜索居民昵称或 DID…",
-      "en": "Search by name or DID…"
-    },
-    {
-      "s": "搜索账号或输入 DID",
-      "en": "Search accounts or enter DID"
-    },
-    {
-      "s": "未找到匹配的账号；可直接输入完整 did:zu: 或 did:web: 分配专项额度",
-      "en": "No matching account; enter a full did:zu: or did:web: to allocate extra quota"
-    },
-    {
-      "s": "暂无账号；可在上方输入完整 DID 直接分配额度",
-      "en": "No accounts yet; enter a full DID above to allocate quota"
-    },
-    {
-      "s": "当前筛选下暂无账号",
-      "en": "No accounts match this filter"
-    },
-    {
-      "s": "新外部 DID",
-      "en": "External DID"
-    },
-    {
-      "s": "直播中 {n} 路",
-      "en": "Live {n} lanes"
-    },
-    {
-      "s": "补充 {usd}",
-      "en": "Extra {usd}"
-    },
-    {
-      "s": "本月各服务用时",
-      "en": "Monthly usage by service"
-    },
-    {
       "s": "录音转写",
       "en": "Audio STT"
     },
@@ -17969,48 +16000,8 @@
       "en": "{hours} hr left"
     },
     {
-      "s": "基础 {b}h + 补充 {g}h",
-      "en": "Base {b}h + extra {g}h"
-    },
-    {
-      "s": "月度基础 {b}h",
-      "en": "Monthly base {b}h"
-    },
-    {
-      "s": "专项补充 {g}h",
-      "en": "Extra grant {g}h"
-    },
-    {
-      "s": "无有效额度",
-      "en": "No active quota"
-    },
-    {
       "s": "收起",
       "en": "Close"
-    },
-    {
-      "s": "管理 ({n})",
-      "en": "Manage ({n})"
-    },
-    {
-      "s": "记录 ({n})",
-      "en": "History ({n})"
-    },
-    {
-      "s": "该账号的补充额度记录",
-      "en": "Extra quota grants for this account"
-    },
-    {
-      "s": "追加专项额度",
-      "en": "Add extra quota"
-    },
-    {
-      "s": "本城居民每月基础额度用尽后，自动按最早到期顺序扣减此专项额度。",
-      "en": "Drawn automatically soonest-expiring first once this resident uses up their monthly base."
-    },
-    {
-      "s": "外部访客无月度基础额度，将直接使用此专项额度。",
-      "en": "External guests have no monthly base and draw directly from this allocation."
     },
     {
       "s": "我的额度",
@@ -18518,16 +16509,8 @@
       "en": "Back to Desk"
     },
     {
-      "s": "正在加载纪念章…",
-      "en": "Loading POAPs…"
-    },
-    {
       "s": "找不到这枚纪念章",
       "en": "POAP not found"
-    },
-    {
-      "s": "返回纪念章列表",
-      "en": "Back to POAPs"
     },
     {
       "s": "已领取纪念章",
@@ -18540,10 +16523,6 @@
     {
       "s": "你已持有这枚纪念章",
       "en": "You hold this POAP"
-    },
-    {
-      "s": "查看我的纪念章",
-      "en": "View my POAPs"
     },
     {
       "s": "输入现场口令",
@@ -18955,10 +16934,6 @@
       "en": "Close"
     },
     {
-      "s": "本场未开启纪念章",
-      "en": "Keepsakes are not on for this event"
-    },
-    {
       "s": "这枚纪念章已被发起人撤销",
       "en": "The host has revoked this keepsake"
     },
@@ -18967,20 +16942,8 @@
       "en": "Grant keepsake"
     },
     {
-      "s": "口令领取",
-      "en": "Claim by code"
-    },
-    {
-      "s": "在纪念章里编辑",
-      "en": "Edit in POAP"
-    },
-    {
       "s": "已发放纪念章",
       "en": "Keepsake granted"
-    },
-    {
-      "s": "已开始发放纪念章",
-      "en": "Keepsakes are now being issued"
     },
     {
       "s": "已撤销纪念章",
@@ -18999,32 +16962,12 @@
       "en": "Keepsake claimed"
     },
     {
-      "s": "开始发放",
-      "en": "Start issuing"
-    },
-    {
-      "s": "恢复领取",
-      "en": "Resume claiming"
-    },
-    {
-      "s": "手动发放",
-      "en": "Grant by hand"
-    },
-    {
       "s": "撤销纪念章",
       "en": "Revoke keepsake"
     },
     {
-      "s": "暂停领取",
-      "en": "Pause claiming"
-    },
-    {
       "s": "未领纪念章",
       "en": "No keepsake yet"
-    },
-    {
-      "s": "纪念章发放",
-      "en": "Keepsake issuing"
     },
     {
       "s": "纪念章口令",
@@ -19037,10 +16980,6 @@
     {
       "s": "领取口令",
       "en": "Claim code"
-    },
-    {
-      "s": "领取方式",
-      "en": "How to claim"
     },
     {
       "s": "已领章",
