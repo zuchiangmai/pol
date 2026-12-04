@@ -545,7 +545,8 @@ export interface HostTurn {
 /**
  * The event's host list over time. Native events start with their creator alone;
  * imported events (`body.src`) start with resident DIDs linked via `sola/account`
- * (or empty when none are linked, never the importer). An ev/hosts record counts
+ * (or empty when none are linked, never the importer); an event the city (`city`, its DID) signs without a source,
+ * one it took over from V0.2, starts with no one. An ev/hosts record counts
  * when any current account host on the list signs it (keeping at least one
  * account host), or when someone who may review the city's events signs it
  * (taken as written). Plain non-DID entries are display-only names.
@@ -555,9 +556,10 @@ export function hostsOf(
   lists: readonly Item<HostsBody>[],
   reviewers: ReadonlySet<string>,
   linked?: ReadonlyMap<string, string>,
+  city?: string,
 ): HostTurn[] {
   const id = ref(event.by, event.key);
-  let cur: readonly string[] = event.body.src ? sourceLinkedHosts(event.body, linked) : [event.by];
+  let cur: readonly string[] = event.body.src ? sourceLinkedHosts(event.body, linked) : event.by === city ? [] : [event.by];
   const turns: HostTurn[] = [{ at: Number.NEGATIVE_INFINITY, by: event.by, hosts: cur }];
   const mine = lists.filter((l) => l.key === id).sort((a, b) => a.at - b.at || compareCid(a.cid, b.cid));
   for (const list of mine) {
@@ -743,7 +745,7 @@ export function calendar(
       const id = ref(event.by, event.key);
       const archived = event.archived === true;
       if (archived && event.listed !== true) return undefined;
-      const turns = hostsOf(event, hostsBy.get(id) ?? NONE, mayReview, linked);
+      const turns = hostsOf(event, hostsBy.get(id) ?? NONE, mayReview, linked, city.did);
       const { body } = archived ? { body: event.body } : bodyOf(event, editsBy.get(id) ?? NONE, turns, city);
       if (body.state === "removed") return undefined;
       const binned = bin.get(id);
@@ -902,7 +904,7 @@ export function uncheckedOf(city: CityView, r: EventRecords): ReadonlyMap<string
     const id = ref(event.by, event.key);
     const undos = seenBy.get(id);
     if (!undos) continue;
-    const turns = hostsOf(event, hostsBy.get(id) ?? NONE, reviewers, linked);
+    const turns = hostsOf(event, hostsBy.get(id) ?? NONE, reviewers, linked, city.did);
     for (const x of undos) {
       const own = x.body.event === undefined ? x.by === event.by && x.key.startsWith(`${event.key}~`) : x.body.event === id;
       if (!own || !runsAt(turns, city, x.by, x.at)) continue;
@@ -989,7 +991,7 @@ export function capabilitiesFromHeld(
     const id = ref(event.by, event.key);
     const archived = event.archived === true;
     if (archived && event.listed !== true) continue;
-    const turns = hostsOf(event, hostsBy.get(id) ?? NONE, reviewers, linked);
+    const turns = hostsOf(event, hostsBy.get(id) ?? NONE, reviewers, linked, city.did);
     const { body } = archived ? { body: event.body } : bodyOf(event, editsBy.get(id) ?? NONE, turns, city);
     out.set(
       id,
