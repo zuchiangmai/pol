@@ -7,6 +7,7 @@ import {
   type PostTarget,
   type PublishedNote,
   type ReplyEntry,
+  replyWaiting,
   type SocialPlatform,
   TARGETS,
   type TargetOutcome,
@@ -219,7 +220,7 @@ export function PostRail(p: PostRailProps): ReactNode {
     .join(" · ");
   const avatarGlyph = (p.authorLabel.replace(/^@/, "").trim()[0] ?? "@").toUpperCase();
 
-  const unrepliedCount = p.replies.filter((r) => !r.repliedText).length;
+  const unrepliedCount = p.replies.filter(replyWaiting).length;
   const scheduledCount = p.drafts.filter((d) => d.scheduledAt !== undefined).length;
   const unscheduledDrafts = p.drafts.filter((d) => {
     if (d.scheduledAt !== undefined) return false;

@@ -110,6 +110,7 @@ test("post interface plugin registers into main when model arrives and unregiste
       replyCalls.push(opts);
     },
     sendReply: async () => {},
+    markRepliesSeen: async () => {},
     polishSegment: async () => "Refined",
     loadTapeQuotes: async () => [],
     updateMaterialPrefs: async () => {},

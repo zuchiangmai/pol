@@ -11,7 +11,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import type { SignInReturn } from "../src/client/sign-in.ts";
-import type { PostDraft, PostSnapshot, PublishOutcome, SetAccountGrantInput } from "../src/model.ts";
+import type { PostDraft, PostSnapshot, PublishOutcome, ReplyEntry, SetAccountGrantInput } from "../src/model.ts";
 
 vi.hoisted(() => {
   process.env.TZ = "UTC";
@@ -152,6 +152,7 @@ async function draw(
   const toasts: string[] = [];
   const went: string[] = [];
   const eventDrafts: { event: string; mode: string; refs: readonly string[] }[] = [];
+  const seen: string[] = [];
 
   await act(async () =>
     root.render(
@@ -238,6 +239,9 @@ async function draw(
         tSocial={(s, v) => tSocial(s, v)}
         refreshReplies={async () => {}}
         sendReply={async () => {}}
+        markRepliesSeen={async (uids) => {
+          seen.push(...uids);
+        }}
         polishSegment={async () => "润色文本"}
         copyLink={async () => true}
         loadTapeQuotes={async () => [
@@ -276,6 +280,7 @@ async function draw(
     toasts,
     went,
     eventDrafts,
+    seen,
   };
 }
 
@@ -1178,5 +1183,26 @@ test("an entity's draft that also goes to another account says so instead of hid
   const extra = box.querySelector("[data-dest-elsewhere]") as HTMLElement;
   expect(extra.querySelector(".ps-dest-label")?.textContent).toBe("也发到");
   expect(extra.textContent).toContain("@kant_zu");
+  act(() => root.unmount());
+});
+
+test("a reply opened in the reply view is marked seen, and the reply count leaves out seen ones", async () => {
+  const twoReplies: PostSnapshot = {
+    ...SAMPLE,
+    replies: [
+      { ...(SAMPLE.replies[0] as ReplyEntry), uid: "bsky:r1", seenAt: NOW - 1000 },
+      { ...(SAMPLE.replies[0] as ReplyEntry), uid: "bsky:r2", id: "r2", text: "第二条" },
+    ],
+  };
+  const { box, root, seen } = await draw([], twoReplies);
+  const replyNav = [...box.querySelectorAll(".ps-nav-btn")].find((el) => el.textContent?.includes("回复")) as HTMLElement;
+  expect(replyNav.textContent).toContain("1");
+  await act(async () => replyNav.click());
+  expect(seen).toEqual([]);
+  const second = [...box.querySelectorAll(".ps-draft-item .ps-pop-item")].find((el) =>
+    el.parentElement?.textContent?.includes("第二条"),
+  ) as HTMLButtonElement;
+  await act(async () => second.click());
+  expect(seen).toEqual(["bsky:r2"]);
   act(() => root.unmount());
 });

@@ -47,6 +47,7 @@ import {
   type PostSnapshot,
   type PublishResult,
   type ReplyEntry,
+  replyWaiting,
   type SocialAccount,
   type TapeQuote,
   type TargetOutcome,
@@ -853,7 +854,7 @@ export function postStudio(ctx: PostCtx): PostModel {
 
   const tile = derive([localCell], (loc) => {
     const queuedLocal = loc.drafts.filter((d) => d.scheduledAt !== undefined).length;
-    const unreplied = loc.replies.filter((r) => !r.repliedText).length;
+    const unreplied = loc.replies.filter(replyWaiting).length;
     return {
       waiting: unreplied,
       label: queuedLocal > 0 ? `${queuedLocal}` : "",
@@ -1753,6 +1754,7 @@ export function postStudio(ctx: PostCtx): PostModel {
                 const prev = prevByUid.get(uid);
                 const repliedText = item.repliedText ?? prev?.repliedText;
                 const repliedAt = item.repliedAt !== undefined ? Number(item.repliedAt) : prev?.repliedAt;
+                const seenAt = prev?.seenAt;
                 merged.push({
                   uid,
                   platform: target.platform,
@@ -1772,6 +1774,7 @@ export function postStudio(ctx: PostCtx): PostModel {
                   ...(item.url ? { url: item.url } : {}),
                   ...(repliedText !== undefined ? { repliedText } : {}),
                   ...(repliedAt !== undefined ? { repliedAt } : {}),
+                  ...(seenAt !== undefined ? { seenAt } : {}),
                 });
               }
               if (res.syncedAt !== undefined) {
@@ -1833,6 +1836,22 @@ export function postStudio(ctx: PostCtx): PostModel {
       });
       const at = ctx.clock.now();
       const updated = localCell.getSnapshot().replies.map((r) => (r.uid === entry.uid ? { ...r, repliedText: trimmed, repliedAt: at } : r));
+      updateLocal({ replies: updated });
+      await ReplyCacheStore.put(ctx.data, "reply-cache", storedReplyCache(updated, localCell.getSnapshot().repliesSyncedAt)).catch(
+        () => {},
+      );
+    },
+
+    async markRepliesSeen(uids) {
+      const wanted = new Set(uids);
+      const at = ctx.clock.now();
+      let changed = false;
+      const updated = localCell.getSnapshot().replies.map((r) => {
+        if (!wanted.has(r.uid) || r.seenAt !== undefined) return r;
+        changed = true;
+        return { ...r, seenAt: at };
+      });
+      if (!changed) return;
       updateLocal({ replies: updated });
       await ReplyCacheStore.put(ctx.data, "reply-cache", storedReplyCache(updated, localCell.getSnapshot().repliesSyncedAt)).catch(
         () => {},
