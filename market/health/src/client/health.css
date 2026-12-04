@@ -806,6 +806,7 @@
   .h-grow::after { content: attr(data-text); grid-area: 1 / 1; visibility: hidden; pointer-events: none; box-sizing: border-box; white-space: pre-wrap; overflow-wrap: anywhere; overflow: hidden; min-block-size: 40px; max-block-size: 160px; padding: 8px 4px; font: inherit; font-size: 16px; line-height: 1.5; }
   .h-compose textarea { grid-area: 1 / 1; box-sizing: border-box; min-inline-size: 0; resize: none; min-block-size: 40px; max-block-size: 160px; margin: 0; padding: 8px 4px; border: 0; outline: 0; background: none; font: inherit; font-size: 16px; line-height: 1.5; overflow-wrap: anywhere; overflow-y: auto; color: var(--h-ink); }
   .h-compose textarea::placeholder { color: var(--h-muted); }
+  .h-compose textarea:placeholder-shown { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .h-compose-bar { display: contents; }
   .h-compose-bar > .h-tool:first-of-type { order: -1; }
   .h-tool { flex: none; display: grid; place-items: center; inline-size: 40px; block-size: 40px; border: 0; border-radius: 50%; background: none; color: var(--h-muted2); cursor: pointer; transition: background-color .15s, color .15s; }
