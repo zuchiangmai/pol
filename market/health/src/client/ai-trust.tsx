@@ -15,7 +15,7 @@ export function checkLabel(id: string): string {
     case "id-1":
       return t("已确认网关运行在 Intel TDX 可信硬件里");
     case "id-2":
-      return t("网关密钥已绑定在硬件证明里");
+      return t("已确认网关密钥的证明位置");
     case "id-3":
       return t("证明未过期");
     case "id-4":

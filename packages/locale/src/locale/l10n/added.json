@@ -4978,15 +4978,23 @@
     },
     {
       "s": "还有 {n} 行",
-      "en": "{n} more lines"
+      "en": "{n, plural, one {# more line} other {# more lines}}"
     },
     {
       "s": "来源 {n}",
       "en": "Source {n}"
     },
     {
-      "s": "查看原因",
-      "en": "See why"
+      "s": "暂时读不到原文。",
+      "en": "Can't read the report text right now."
+    },
+    {
+      "s": "没有识别到日期的报告",
+      "en": "Report with no date found"
+    },
+    {
+      "s": "验证日志",
+      "en": "Verification log"
     },
     {
       "s": "key 已验证并保存",
@@ -5149,8 +5157,8 @@
       "en": "The gateway is confirmed to run on Intel TDX trusted hardware"
     },
     {
-      "s": "网关密钥已绑定在硬件证明里",
-      "en": "The gateway's keys are bound into this hardware attestation"
+      "s": "已确认网关密钥的证明位置",
+      "en": "Confirmed where the gateway's keys sit in the attestation"
     },
     {
       "s": "证明未过期",
@@ -5429,10 +5437,6 @@
       "en": "List reports"
     },
     {
-      "s": "{name} 第 {a}–{b} 行 · {at}",
-      "en": "{name} lines {a}–{b} · {at}"
-    },
-    {
       "s": "{n} 条",
       "en": "{n} rows"
     },
@@ -5537,8 +5541,8 @@
       "en": "Gateway trusted hardware"
     },
     {
-      "s": "用一次性随机数取回网关的硬件证明",
-      "en": "Fetch the gateway's hardware attestation with a one-time nonce"
+      "s": "获取网关的硬件证明",
+      "en": "Fetch the gateway's hardware attestation"
     },
     {
       "s": "核对网关密钥的托管和链上授权",
@@ -5549,8 +5553,8 @@
       "en": "Reuse the verification this device completed at {time}"
     },
     {
-      "s": "核对候选模型节点，只固定全部通过验证的",
-      "en": "Verify the candidate model nodes and pin only those that pass every check"
+      "s": "固定全部通过验证的模型节点",
+      "en": "Pin the model nodes that pass every check"
     },
     {
       "s": "用网关已验证的公钥在本机加密请求",
@@ -5763,10 +5767,6 @@
     {
       "s": "帮你理解你的身体数据",
       "en": "Helps you understand your body's data"
-    },
-    {
-      "s": "验证未通过，回答已丢弃",
-      "en": "Verification failed, the answer was discarded"
     },
     {
       "s": "验证未通过，已停止",

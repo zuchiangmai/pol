@@ -29,7 +29,18 @@ const whenOf = (s: string, now: number): { ms: number; tz_min: number } | null =
 
 /** What a cite in an answer points at: a recorded value, or lines of a report. Both name their import. */
 export type Cite =
-  | { kind: "obs"; import: string; code: string; name: string; at: number; value: string; unit: string; source: string }
+  | {
+      kind: "obs";
+      import: string;
+      code: string;
+      name: string;
+      at: number;
+      /** pol: the record's own UTC offset in minutes, so its day reads as recorded; absent in answers saved before it */
+      tz_min?: number;
+      value: string;
+      unit: string;
+      source: string;
+    }
   | { kind: "report"; import: string; name: string; at: number; lines: [number, number] };
 
 /** The local, read-only queries the tools run. */
@@ -306,6 +317,7 @@ export function createToolbox(db: ToolDb, now: () => number, names: NameLookup =
           code: r.code,
           name: r.name,
           at: r.start_ms,
+          tz_min: r.tz_min,
           value: `${r.cmp ?? ""}${fmt(r.value)}`,
           unit: r.unit,
           source: r.source,

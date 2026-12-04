@@ -17,7 +17,6 @@ import {
   RotateCcw,
   Search,
   ShieldCheck,
-  ShieldX,
   Square,
   SquarePen,
 } from "lucide-react";
@@ -36,6 +35,8 @@ import type { ReportLines } from "./lib/health/db/ai-query.ts";
 import { type ChatSession, keptOnly } from "./lib/health/db/chat.ts";
 import type { OcrCandidates } from "./lib/health/db/ocr.ts";
 import { uuidv7 } from "./lib/health/uuidv7.ts";
+import { unitLabel } from "./model.ts";
+import { metricName } from "./names.ts";
 import { readReport, saveReport } from "./ocr-flow.ts";
 import { failText, unnamedText } from "./ocr-import.tsx";
 import { autoConfirm } from "./ocr-review-form.ts";
@@ -79,44 +80,64 @@ type ReadLines = (a: { import: string; from: number; count: number }) => Promise
 
 const QUOTED_LINES = 12;
 
+const MIN_MS = 60_000;
+
+const citeDay = (at: number, tz?: number): string => {
+  if (!Number.isFinite(at) || at < 1) return "";
+  if (tz === undefined || !Number.isFinite(tz)) return fmt.date(at, "long");
+  return fmt.dateTime(at + tz * MIN_MS, { dateStyle: "long", timeZone: "UTC" });
+};
+
+type Quoted = { s: "reading" } | { s: "read"; lines: string[] } | { s: "gone" } | { s: "failed" };
+
 function CiteCard({ c, read }: { c: Cite; read: ReadLines }) {
-  const [lines, setLines] = useState<string[] | null | undefined>(undefined);
+  const [quoted, setQuoted] = useState<Quoted>({ s: "reading" });
+  const [tries, setTries] = useState(0);
   useEffect(() => {
-    if (c.kind !== "report") return;
+    if (c.kind !== "report" || tries < 0) return;
     let on = true;
+    setQuoted({ s: "reading" });
     const count = Math.min(QUOTED_LINES, c.lines[1] - c.lines[0] + 1);
     read({ import: c.import, from: c.lines[0], count })
-      .then((r) => on && setLines(r ? r.lines : null))
-      .catch(() => on && setLines(null));
+      .then((r) => on && setQuoted(r ? { s: "read", lines: r.lines } : { s: "gone" }))
+      .catch(() => on && setQuoted({ s: "failed" }));
     return () => {
       on = false;
     };
-  }, [c, read]);
-  if (c.kind === "obs")
+  }, [c, read, tries]);
+  if (c.kind === "obs") {
+    const unit = c.unit === "{ratio}" ? "" : unitLabel(c.unit);
     return (
       <>
-        <p className="h-cite-name">{c.name}</p>
+        <p className="h-cite-name">{metricName(c.code, c.name)}</p>
         <p className="h-cite-value">
           {c.value}
-          {c.unit && c.unit !== "{ratio}" ? <small> {c.unit}</small> : null}
+          {unit ? <small> {unit}</small> : null}
         </p>
-        <p className="h-cite-meta">
-          {fmt.date(c.at, "long")} · {sourceName(c.source)}
-        </p>
+        <p className="h-cite-meta">{[citeDay(c.at, c.tz_min), sourceName(c.source)].filter(Boolean).join(" · ")}</p>
       </>
     );
+  }
   const more = c.lines[1] - c.lines[0] + 1 - QUOTED_LINES;
+  const date = citeDay(c.at);
   return (
     <>
-      <p className="h-cite-name">{t("{date}的报告", { date: fmt.date(c.at, "long") })}</p>
+      <p className="h-cite-name">{date ? t("{date}的报告", { date }) : t("没有识别到日期的报告")}</p>
       <p className="h-cite-meta">{sourceName(c.name)}</p>
-      {lines === undefined ? (
+      {quoted.s === "reading" ? (
         <p className="h-cite-meta">{t("正在读取原文…")}</p>
-      ) : lines === null ? (
+      ) : quoted.s === "gone" ? (
         <p className="h-cite-meta">{t("这份报告已不在你的记录里。")}</p>
+      ) : quoted.s === "failed" ? (
+        <p className="h-cite-meta">
+          {t("暂时读不到原文。")}{" "}
+          <button type="button" className="h-cite-retry" onClick={() => setTries((n) => n + 1)}>
+            {t("重试")}
+          </button>
+        </p>
       ) : (
         <blockquote className="h-cite-quote">
-          {lines.join("\n")}
+          {quoted.lines.join("\n")}
           {more > 0 ? <small>{t("还有 {n} 行", { n: more })}</small> : null}
         </blockquote>
       )}
@@ -278,20 +299,14 @@ function activity(blocks: readonly Block[]): string {
     .join(t("、"));
 }
 
-function DoneSeal({ blocks, why }: { blocks: readonly Block[]; why: () => void }) {
+function DoneSeal({ blocks }: { blocks: readonly Block[] }) {
   const verify = find(blocks, "verify");
-  if (!verify) return null;
-  const ok = verify.status === "ok";
+  if (verify?.status !== "ok") return null;
   const did = activity(blocks);
   return (
-    <p className="h-seal-done" data-ok={ok ? "" : undefined}>
-      {ok ? <ShieldCheck aria-hidden="true" /> : <ShieldX aria-hidden="true" />}
-      <span>{ok ? t("已验证，{n} 次加密调用", { n: verify.receipts.length }) : t("验证未通过，回答已丢弃")}</span>
-      {ok ? null : (
-        <button type="button" className="h-seal-why" onClick={why}>
-          {t("查看原因")}
-        </button>
-      )}
+    <p className="h-seal-done">
+      <ShieldCheck aria-hidden="true" />
+      <span>{t("已验证，{n} 次加密调用", { n: verify.receipts.length })}</span>
       {did ? <small>{did}</small> : null}
     </p>
   );
@@ -430,7 +445,6 @@ function AssistantMsg({
   fresh,
   link,
   read,
-  why,
   checks,
   lead,
   tail,
@@ -441,7 +455,6 @@ function AssistantMsg({
   fresh?: boolean;
   link: (url: string) => void;
   read: ReadLines;
-  why: () => void;
   checks?: (folded: boolean) => ReactNode;
   lead?: ReactNode;
   tail?: ReactNode;
@@ -501,7 +514,7 @@ function AssistantMsg({
       {end?.reason === "budget" ? <p className="h-said">{t("这一轮调用次数已到上限，请把问题问得更具体一些")}</p> : null}
       {end?.reason === "cancelled" ? <p className="h-said">{t("已停止")}</p> : null}
       {tail}
-      {live ? null : <DoneSeal blocks={blocks} why={why} />}
+      {live ? null : <DoneSeal blocks={blocks} />}
     </article>
   );
 }
@@ -649,6 +662,9 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
   const readLines = useCallback<ReadLines>((a) => deps.db.rpc.aiReadReport(a), [deps]);
   const [decidedHere, setDecidedHere] = useState<ReadonlySet<string>>(() => new Set());
   const markDecided = (key: string) => setDecidedHere((s) => new Set(s).add(key));
+  useEffect(() => {
+    if (listing) setDecidedHere(new Set());
+  }, [listing]);
   const alive = useRef(true);
   const page = useRef<HTMLElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -711,6 +727,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
       }
       mine.current = want;
       setSid(want);
+      setDecidedHere(new Set());
       setFresh(null);
       setMsgs([]);
       pin(true);
@@ -1094,7 +1111,6 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
   };
 
   const trust = () => deps.shell.go("health/ai");
-  const why = () => deps.shell.go("health/ai/trust");
   const right = (
     <>
       <Button variant="ghost" aria-label={t("历史对话")} onClick={() => deps.shell.go("health/chat/list")}>
@@ -1183,7 +1199,6 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
               fresh={m.uid === fresh}
               link={setLink}
               read={readLines}
-              why={why}
               lead={leadOf(m.blocks)}
               tail={tailOf(m.blocks, m.uid)}
               {...(m === last && retry ? { retry } : {})}
@@ -1196,7 +1211,6 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
             live={live}
             link={setLink}
             read={readLines}
-            why={why}
             lead={leadOf(live.blocks)}
             tail={tailOf(live.blocks)}
             checks={(folded) => (steps.length ? <AiSteps steps={steps} started={started} folded={folded} /> : null)}
