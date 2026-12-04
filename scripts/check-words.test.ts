@@ -44,6 +44,23 @@ test("an English sentence needs its Simplified Chinese in its domain, or in os w
   ]);
 });
 
+test("a sentence another file exports and this file translates needs its Simplified Chinese in this file's domain", () => {
+  const model = `export const NOT_CLOSED = "Only a closed city can do this.";\nexport const NO_POD = "No Vault here.";\nexport const SAID = "已关闭";`;
+  const kit = [
+    `import { domain } from "@pol/locale/words";`,
+    `import { NO_POD, NOT_CLOSED as CLOSED, SAID } from "../model.ts";`,
+    `const tPol = domain("pol-hall");`,
+    `export const ALL = [tPol(CLOSED), tPol(NO_POD), tPol(SAID)];`,
+  ].join("\n");
+  const hans = { "pol-hall": { [localeHashId("No Vault here.")]: "这台设备上没有数据舱。" } };
+  const files = { "packages/app-hall/src/model.ts": model, "packages/app-hall/src/client/kit.ts": kit };
+  expect(checkWords(repo(files, hans), [])).toEqual([
+    expect.stringMatching(
+      /^packages\/app-hall\/src\/client\/kit\.ts:4: no-zh-Hans: "Only a closed city can do this\." has no Simplified Chinese in domain "pol-hall".*Fix: /,
+    ),
+  ]);
+});
+
 test("a file not yet moved to English may still say Chinese, and leaves the list once it no longer does", () => {
   const files = { [PAGE]: `export const A = (t) => t("已发布");`, "market/board/src/client/done.tsx": `export const B = 1;` };
   expect(checkWords(repo(files), [PAGE])).toEqual([]);
