@@ -169,9 +169,9 @@ test("what an app registers into desk.card is drawn in its place on the desktop 
   expect(root.slots.entriesOfSlot("desk.card")).toEqual([]);
 });
 
-test("the row offers the paged home and the classic one; picking classic draws it at / and picking back draws the pages", async () => {
+test("the row offers the paged home, the classic one and 此刻, the pages first; picking one draws it at / and picking back draws the pages", async () => {
   const themes = root.get("theme");
-  expect(themes?.themes().map((one) => one.id)).toEqual([THEMES.pages, THEMES.classic]);
+  expect(themes?.themes().map((one) => one.id)).toEqual([THEMES.pages, THEMES.classic, THEMES.now]);
   root.layout.go("/");
   await vi.waitFor(() => expect(frame.box.querySelector("#desk .pages")).not.toBeNull(), { timeout: 5000 });
 
@@ -180,9 +180,14 @@ test("the row offers the paged home and the classic one; picking classic draws i
   expect(frame.box.querySelector("#desk")).toBeNull();
   expect(root.slots.entriesOfSlot("main").filter((entry) => entry.options.key === "shell.home")).toHaveLength(1);
 
+  expect(themes?.choose(THEMES.now)).toBe(true);
+  await vi.waitFor(() => expect(frame.box.querySelector("#desk-now .nw-apps")).not.toBeNull(), { timeout: 5000 });
+  expect(frame.box.querySelector("#desk-classic")).toBeNull();
+  expect(root.slots.entriesOfSlot("main").filter((entry) => entry.options.key === "shell.home")).toHaveLength(1);
+
   themes?.choose(THEMES.pages);
   await vi.waitFor(() => expect(frame.box.querySelector("#desk .pages")).not.toBeNull(), { timeout: 5000 });
-  expect(frame.box.querySelector("#desk-classic")).toBeNull();
+  expect(frame.box.querySelector("#desk-now")).toBeNull();
   localStorage.removeItem("pol.theme");
 });
 

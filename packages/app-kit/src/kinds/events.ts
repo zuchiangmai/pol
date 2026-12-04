@@ -414,6 +414,8 @@ export interface Happening {
   readonly joined: readonly string[];
   /** Approved attendees (`going`): excludes pending or declined sign-ups when approval is required. */
   readonly approved?: readonly string[];
+  /** Who signed up and still waits for a host's answer, when approval is required. */
+  readonly pending?: readonly string[];
   /** Who a host saw there. */
   readonly seen: readonly string[];
   /** Who hosts it now, the first host first. */
@@ -730,6 +732,7 @@ export function calendar(
       const rawJoined = [...(joinsBy.get(id) ?? NONE)].sort((a, b) => a.at - b.at);
       const joinedList = [...new Set(rawJoined.map((j) => links.did(j.by)))];
       let approvedList: string[] | undefined;
+      let pendingList: string[] | undefined;
       if (decisionsBy) {
         const approveSince = body.approve === true ? (body.approveSince ?? 0) : Number.POSITIVE_INFINITY;
         const hostDecisions = (decisionsBy.get(id) ?? NONE)
@@ -745,6 +748,7 @@ export function calendar(
           if (v === true || (v === undefined && j.at < approveSince)) approved.add(person);
         }
         approvedList = [...approved];
+        if (body.approve === true) pendingList = joinedList.filter((person) => !approved.has(person) && !verdict.has(person));
       }
       const seenSet = new Set<string>(checkedIn(event, seenBy.get(id) ?? NONE, turns).keys());
       if (body.checkin === "self" && body.checkinCode) {
@@ -766,6 +770,7 @@ export function calendar(
         why: review?.body.why,
         joined: joinedList,
         ...(approvedList ? { approved: approvedList } : {}),
+        ...(pendingList ? { pending: pendingList } : {}),
         seen: [...seenSet],
         hosts: turns.at(-1)?.hosts ?? [event.by],
         ...(binned ? { binned } : {}),

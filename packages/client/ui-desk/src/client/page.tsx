@@ -19,6 +19,7 @@ import {
   tiledIds,
   tileMarks,
 } from "../tiles.ts";
+import type { NowFeed } from "./now-rules.ts";
 import "@pol/ui-kit/kiln.css";
 import "./desk.css";
 import type { DeskStoreProps } from "./store.ts";
@@ -37,6 +38,8 @@ export interface DeskFace {
     readonly canLogin: Source<boolean>;
     /** The last key that turns a page of the home on a computer, counted so the same key twice is two turns. */
     readonly turns: Source<Turn>;
+    /** What 此刻 reads while it is the home: the city's calendar, the archive's newest items, the minute it is now. */
+    readonly now: Source<NowFeed>;
   };
   /**
    * The words of V0.2's shared domain (os), the passport's and 设置's (hall), which the desktop says as V0.2 said them,
