@@ -21,6 +21,7 @@
     "@pol/app-kit": "*",
     "@pol/page-testing": "*",
     "@pol/ui": "*",
+    "@pol/ui-desk": "*",
     "@pol/ui-kit": "*",
     "cordis": "*",
     "react": "19.3.0"

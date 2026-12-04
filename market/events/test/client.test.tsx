@@ -236,3 +236,30 @@ test("events injects organizer event count into card.sections and cleans up on d
   await app.dispose();
   await vi.waitFor(() => expect(slots.entriesOfSlot("card.sections")).toEqual([]));
 });
+
+interface DeskPlace {
+  register(options: object, component: unknown): () => void;
+  entriesOfSlot(name: string): readonly { readonly options: { readonly key?: string } }[];
+}
+
+type DrawsCard = (name: "desk.card", owner: { readonly size: string }, opts: { readonly entryKey: string }) => ReactNode;
+
+function deskOf(slots: DeskPlace, app: string, size: string): () => (string | undefined)[] {
+  slots.register(
+    { name: "main", key: "Desk", children: { "desk.card": { kind: "keyed", scope: "root" } }, inject: () => ({}) },
+    ({ renderSlot }: { readonly renderSlot: DrawsCard }) =>
+      createElement("div", { className: "desk-test" }, renderSlot("desk.card", { size }, { entryKey: app })),
+  );
+  return () => slots.entriesOfSlot("desk.card").map((e) => e.options.key);
+}
+
+test("its card goes into the desktop's desk.card place under its name, is drawn there, and leaves with the app", async () => {
+  const { app, frame } = await up(modelOf());
+  const keys = deskOf(root?.slots as unknown as DeskPlace, "events", "small");
+  await vi.waitFor(() => expect(keys()).toEqual(["events"]));
+  frame.open("Desk");
+  await vi.waitFor(() => expect(frame.box.querySelector(".desk-test .dc[data-tinted]")).not.toBeNull(), { timeout: 5000 });
+  await app.dispose();
+  await vi.waitFor(() => expect(keys()).toEqual([]));
+  expect(frame.box.querySelector(".desk-test .dc")).toBeNull();
+});

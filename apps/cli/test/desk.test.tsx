@@ -186,14 +186,14 @@ async function listing(name: string): Promise<Listing> {
 }
 
 const tileOf = (box: HTMLElement, name: string): HTMLButtonElement | undefined =>
-  [...box.querySelectorAll<HTMLButtonElement>("#desk .grid .tile")].find((t) => t.querySelector("span")?.textContent === name);
+  [...box.querySelectorAll<HTMLButtonElement>("#desk .pages .tile")].find((t) => t.querySelector(".tile-name")?.textContent === name);
 
 test("with no network: an app installed gets its tile, what its model says follows the model and touches no other tile, and uninstalled it is gone", async () => {
   const { app, box } = await start();
   const { ctx, loader } = app;
   ctx.layout.go("/");
   await vi.waitFor(() => expect(box.querySelector("#desk .tile.add")).not.toBeNull(), { timeout: 5000 });
-  expect([...box.querySelectorAll("#desk .grid .tile span")].map((s) => s.textContent)).toEqual(["护照", "添加应用"]);
+  expect([...box.querySelectorAll("#desk .pages .tile-name")].map((s) => s.textContent)).toEqual(["护照", "添加应用"]);
 
   const apps = ctx.get("apps");
   const bulletin = await listing("bulletin");
@@ -202,12 +202,12 @@ test("with no network: an app installed gets its tile, what its model says follo
   await loader.await();
   expect(apps?.installed(appId("pol", "count"))?.error).toBeUndefined();
   await vi.waitFor(() => expect(tileOf(box, "计数")?.querySelector(".tile-count")?.textContent).toBe("1"), { timeout: 5000 });
-  expect([...box.querySelectorAll("#desk .grid .tile span")].map((s) => s.textContent)).toEqual(["护照", "布告栏", "计数", "添加应用"]);
+  expect([...box.querySelectorAll("#desk .pages .tile-name")].map((s) => s.textContent)).toEqual(["护照", "布告栏", "计数", "添加应用"]);
   expect(tileOf(box, "计数")?.getAttribute("aria-label")).toBe("计数：1 项待办");
 
   await vi.waitFor(() => expect(box.querySelector("#route-announcer")?.textContent).not.toBe(""));
   const changed = new Set<Node>();
-  const grid = box.querySelector("#desk .grid") as HTMLElement;
+  const grid = box.querySelector("#desk .pages") as HTMLElement;
   const watching = new MutationObserver((records) => {
     for (const record of records) changed.add(record.target);
   });
@@ -220,7 +220,7 @@ test("with no network: an app installed gets its tile, what its model says follo
   const count = tileOf(box, "计数") as HTMLButtonElement;
   expect(changed.size).toBeGreaterThan(0);
   expect([...changed].every((node) => node === count || count.contains(node))).toBe(true);
-  expect(box.querySelector("#desk .grid")).toBe(grid);
+  expect(box.querySelector("#desk .pages")).toBe(grid);
 
   (tileOf(box, "布告栏") as HTMLButtonElement).click();
   expect(ctx.layout.panelInfo.getSnapshot()).toMatchObject({ activePanelId: "bulletin", path: "/bulletin" });
@@ -229,5 +229,5 @@ test("with no network: an app installed gets its tile, what its model says follo
 
   await apps?.uninstall(appId("pol", "count"));
   await vi.waitFor(() => expect(tileOf(box, "计数")).toBeUndefined());
-  expect([...box.querySelectorAll("#desk .grid .tile span")].map((s) => s.textContent)).toEqual(["护照", "布告栏", "添加应用"]);
+  expect([...box.querySelectorAll("#desk .pages .tile-name")].map((s) => s.textContent)).toEqual(["护照", "布告栏", "添加应用"]);
 }, 30_000);

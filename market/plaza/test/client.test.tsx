@@ -9,7 +9,7 @@ import * as renderer from "@pol/ui/renderer";
 import { hasMainEntry } from "@pol/ui/testing";
 import { ViewService } from "@pol/views";
 import { Context } from "cordis";
-import { act } from "react";
+import { act, createElement, type ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
 import type { PlazaFace } from "../src/client/page.tsx";
@@ -213,4 +213,32 @@ test("offline device opens on local model and persists curator hides locally", a
   await act(async () => showBtn?.click());
   await vi.waitFor(() => expect(texts(box, ".pz-chronicle-main h3")).toEqual(["观星夜"]));
   expect(box.querySelector(".pz-curate-count")?.textContent).toBe("已呈现 1 场");
+});
+
+interface DeskPlace {
+  register(options: object, component: unknown): () => void;
+  entriesOfSlot(name: string): readonly { readonly options: { readonly key?: string } }[];
+}
+
+type DrawsCard = (name: "desk.card", owner: { readonly size: string }, opts: { readonly entryKey: string }) => ReactNode;
+
+function deskOf(slots: DeskPlace, app: string, size: string): () => (string | undefined)[] {
+  slots.register(
+    { name: "main", key: "Desk", children: { "desk.card": { kind: "keyed", scope: "root" } }, inject: () => ({}) },
+    ({ renderSlot }: { readonly renderSlot: DrawsCard }) =>
+      createElement("div", { className: "desk-test" }, renderSlot("desk.card", { size }, { entryKey: app })),
+  );
+  return () => slots.entriesOfSlot("desk.card").map((e) => e.options.key);
+}
+
+test("its card goes into the desktop's desk.card place under its name, is drawn there at the place's size, and leaves with the app", async () => {
+  const { model } = modelOf();
+  const { app, frame } = await up(model);
+  const keys = deskOf(root?.slots as unknown as DeskPlace, "plaza", "medium");
+  await vi.waitFor(() => expect(keys()).toEqual(["plaza"]));
+  frame.open("Desk");
+  await vi.waitFor(() => expect(frame.box.querySelector(".desk-test .dc[data-split]")).not.toBeNull(), { timeout: 5000 });
+  await app.dispose();
+  await vi.waitFor(() => expect(keys()).toEqual([]));
+  expect(frame.box.querySelector(".desk-test .dc")).toBeNull();
 });

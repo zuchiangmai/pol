@@ -9,6 +9,7 @@ import * as renderer from "@pol/ui/renderer";
 import { hasMainEntry } from "@pol/ui/testing";
 import { ViewService } from "@pol/views";
 import { Context } from "cordis";
+import { createElement, type ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
 import type { Board, BulletinModel } from "../src/model.ts";
@@ -73,4 +74,40 @@ test("the plugin comes up with the app's model, draws its page in main, says a r
   await vi.waitFor(() => expect(box.querySelector(".bb")).toBeNull());
   expect(hasMainEntry(root, "bulletin")).toBe(false);
   expect(root.slots.entriesOfSlot("main").some((entry) => entry.options.key === "bulletin")).toBe(false);
+});
+
+interface DeskPlace {
+  register(options: object, component: unknown): () => void;
+  entriesOfSlot(name: string): readonly { readonly options: { readonly key?: string } }[];
+}
+
+type DrawsCard = (name: "desk.card", owner: { readonly size: string }, opts: { readonly entryKey: string }) => ReactNode;
+
+function deskOf(slots: DeskPlace, app: string, size: string): () => (string | undefined)[] {
+  slots.register(
+    { name: "main", key: "Desk", children: { "desk.card": { kind: "keyed", scope: "root" } }, inject: () => ({}) },
+    ({ renderSlot }: { readonly renderSlot: DrawsCard }) =>
+      createElement("div", { className: "desk-test" }, renderSlot("desk.card", { size }, { entryKey: app })),
+  );
+  return () => slots.entriesOfSlot("desk.card").map((e) => e.options.key);
+}
+
+test("its card goes into the desktop's desk.card place under its name, says the newest notice there, and leaves with the app", async () => {
+  await applyLanguages(["zh-Hans"]);
+  root = new Context();
+  await root.plugin(ViewService);
+  await root.plugin(renderer);
+  await root.plugin(locale);
+  const frame = await framed(root);
+  await root.plugin(client);
+  const model: BulletinModel = { sources: { board: cell(BOARD) }, post: async () => true, takeDown: async () => true };
+  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.bulletin", model) }, "bulletin"));
+  await app;
+  const keys = deskOf(root.slots as unknown as DeskPlace, "bulletin", "small");
+  await vi.waitFor(() => expect(keys()).toEqual(["bulletin"]));
+  frame.open("Desk");
+  await vi.waitFor(() => expect(frame.box.querySelector(".desk-test .dc-body")?.textContent).toBe("周五停水"), { timeout: 5000 });
+  await app.dispose();
+  await vi.waitFor(() => expect(keys()).toEqual([]));
+  expect(frame.box.querySelector(".desk-test .dc")).toBeNull();
 });
