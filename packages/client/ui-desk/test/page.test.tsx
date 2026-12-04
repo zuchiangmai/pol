@@ -145,7 +145,7 @@ async function draw(setup: Setup = {}): Promise<HTMLElement> {
         useWidgets={hookOf(setup.widgets ?? [])}
         useCanLogin={hookOf(setup.canLogin ?? true)}
         useTurns={hookOf(setup.turns ?? cell<Turn>({ n: 0, by: 0 }))}
-        useNow={hookOf<NowFeed>(setup.now ?? { ready: false, at: 0, happenings: [], blocks: [] })}
+        useNow={hookOf<NowFeed>(setup.now ?? { ready: false, at: 0, happenings: [], blocks: [], notice: undefined })}
         useStore={hookOf(ui)}
         actions={{
           setPage: (page) => ui.set({ ...ui.getSnapshot(), page }),
@@ -617,7 +617,7 @@ test("on a computer the arrows and the keys that turn the home's page turn it, a
   spy.mockRestore();
 });
 
-test("此刻 draws the event under way, the sign-ups waiting, what comes next and what is new, and each leads to its page", async () => {
+test("此刻 draws the event under way, the sign-ups waiting, what comes next and what is new, then the board and the person's page, and each leads to its page", async () => {
   const H = 3_600_000;
   const at = new Date(2026, 11, 4, 20, 12).getTime();
   const happening = (key: string, start: number, end: number, more: object = {}) => ({
@@ -634,43 +634,80 @@ test("此刻 draws the event under way, the sign-ups waiting, what comes next an
     ...more,
   });
   const go = vi.fn();
+  const openApp = vi.fn();
   const box = await draw({
     home: "now",
     go,
+    openApp,
+    apps: [entry("events", "活动"), entry("archive", "档案馆"), entry("bulletin", "布告栏"), entry("garden", "花园")],
+    looks: {
+      ...LOOKS,
+      "id-bulletin": { icon: "p-stoa", color: "blue", error: undefined, for: [], desk: true },
+      "id-garden": { icon: "p-garden", color: "green", error: undefined, for: [], desk: true },
+    },
     now: {
       ready: true,
       at,
       happenings: [
         happening("读书会", at - H, at + H),
         happening("工作坊", at + 18 * H, at + 20 * H, { approved: ["did:zu:b"], pending: ["did:zu:c"] }),
+        happening("茶会", at + 19 * H, at + 21 * H),
       ],
-      blocks: [{ id: "x", title: "周二晚谈的文字稿", at: at - 2 * H, kind: "text" }],
+      blocks: [
+        { id: "x", title: "周二晚谈的文字稿", by: "did:zu:b", at: at - 2 * H, kind: "text", picture: undefined },
+        { id: "y", title: "冬至合影", by: "did:zu:c", at: at - 3 * H, kind: "image", picture: { cid: "bafy", type: "image/jpeg" } },
+      ],
+      notice: { id: "n", text: "厨房本周值日表", at: at - 2 * H },
     },
   });
   const live = box.querySelector<HTMLButtonElement>("#desk-now .nw-live");
   expect(live?.textContent).toContain("读书会");
   expect([...(live?.querySelectorAll(".nw-stat") ?? [])].map((s) => s.textContent)).toEqual(["2人报名", "1人到场", "60分钟后结束"]);
   expect(box.querySelector("#desk-now .nw-num")?.textContent).toContain("1待审批");
+  expect(box.querySelectorAll("#desk-now .nw-num .nw-face")).toHaveLength(1);
+  expect([...box.querySelectorAll("#desk-now .nw-next strong")].map((s) => s.textContent)).toEqual(["茶会"]);
   expect(box.querySelector("#desk-now .nw-next")?.textContent).toContain("明天");
+  expect(box.querySelector<HTMLImageElement>("#desk-now .nw-shot .nw-bg")?.getAttribute("src")).toBe("blob:bafy");
+  expect(box.querySelector("#desk-now .nw-board")?.textContent).toBe("厨房本周值日表布告栏 · 2 小时前");
+  expect(box.querySelector("#desk-now .nw-mine")?.textContent).toContain("花园");
   expect(box.querySelector("#desk-now .nw-fresh")?.textContent).toContain("档案馆 · 2 小时前");
   expect(box.querySelector("#desk-now .nw-clock")?.textContent).toBe("12 月 4 日 周五 20:12");
-  expect([...box.querySelectorAll("#desk-now .nw-apps .nw-cell")].map((c) => c.textContent)).toEqual([
+  expect([...box.querySelectorAll("#desk-now .nw-main ~ .nw-icons .tile-name")].map((c) => c.textContent)).toEqual([
     "护照",
     "活动",
     "档案馆",
+    "布告栏",
+    "花园",
     "添加应用",
   ]);
+  expect([...box.querySelectorAll("#desk-now .library .row-name")].map((c) => c.textContent)).toEqual(["布告栏", "档案馆", "花园", "活动"]);
+  expect([...box.querySelectorAll("#desk-now .nw-dot")].map((d) => d.getAttribute("aria-current"))).toEqual(["page", null, null]);
   live?.click();
   box.querySelector<HTMLButtonElement>("#desk-now .nw-num")?.click();
-  expect(go.mock.calls).toEqual([["/events/did:zu:ada~读书会"], ["/events/did:zu:ada~工作坊/manage/guests/pending"]]);
+  box.querySelector<HTMLButtonElement>("#desk-now .nw-mine")?.click();
+  box.querySelector<HTMLButtonElement>("#desk-now .nw-board")?.click();
+  expect(go.mock.calls).toEqual([["/events/did:zu:ada~读书会"], ["/events/did:zu:ada~工作坊/manage/guests/pending"], ["/garden/edit"]]);
+  expect(openApp.mock.calls).toEqual([["id-bulletin"]]);
 });
 
 test("此刻 says there is nothing coming up once the calendar has been read and holds nothing", async () => {
-  const box = await draw({ home: "now", now: { ready: true, at: Date.UTC(2026, 11, 4), happenings: [], blocks: [] } });
+  const box = await draw({ home: "now", now: { ready: true, at: Date.UTC(2026, 11, 4), happenings: [], blocks: [], notice: undefined } });
   expect(box.querySelector("#desk-now .nw-quiet")?.textContent).toBe("近期没有活动");
   act(() => root?.unmount());
   root = undefined;
   document.body.replaceChildren();
   const unread = await draw({ home: "now" });
   expect(unread.querySelector("#desk-now .nw-quiet")).toBeNull();
+});
+
+test("此刻 with nothing read yet, as on a device offline, still draws its pages: the apps, the library and the dots", async () => {
+  const box = await draw({ home: "now", apps: [entry("events", "活动"), entry("plaza", "广场")] });
+  expect(box.querySelector("#desk-now .nw-main")?.children).toHaveLength(0);
+  expect([...box.querySelectorAll("#desk-now .nw-icons .tile-name")].map((c) => c.textContent)).toEqual([
+    "护照",
+    "活动",
+    "广场",
+    "添加应用",
+  ]);
+  expect(box.querySelectorAll("#desk-now .nw-dot")).toHaveLength(3);
 });

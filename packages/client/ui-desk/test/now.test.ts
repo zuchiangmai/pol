@@ -1,6 +1,6 @@
 import type { Happening } from "@pol/app-kit/kinds";
 import { expect, test } from "vitest";
-import { blocksOf, type NowFeed, nowOf, progressOf } from "../src/client/now-rules.ts";
+import { blocksOf, type NowBlock, type NowFeed, noticeOf, nowOf, progressOf, seatsOf } from "../src/client/now-rules.ts";
 
 const H = 3_600_000;
 const NOW = Date.UTC(2026, 11, 4, 12, 0);
@@ -28,7 +28,14 @@ function event(
   };
 }
 
-const feed = (happenings: readonly Happening[], blocks: NowFeed["blocks"] = []): NowFeed => ({ ready: true, at: NOW, happenings, blocks });
+const feed = (happenings: readonly Happening[], blocks: NowFeed["blocks"] = []): NowFeed => ({
+  ready: true,
+  at: NOW,
+  happenings,
+  blocks,
+  notice: undefined,
+});
+const block = (id: string, at: number): NowBlock => ({ id, title: id, by: "", at, kind: "text", picture: undefined });
 
 test("the happening is the person's own event under way before a public one, and a whole-day event is never the happening", () => {
   const view = nowOf(
@@ -45,14 +52,14 @@ test("the happening is the person's own event under way before a public one, and
   expect(view.next).toEqual([]);
 });
 
-test("a hosted event with sign-ups waiting is an approval; the waiting are those the shared calendar marks pending", () => {
+test("a hosted event with sign-ups waiting is an approval and nothing else; the waiting are those the shared calendar marks pending", () => {
   const view = nowOf(
     feed([
       event("workshop", NOW + 26 * H, NOW + 28 * H, {
         hosts: ["did:zu:host", ME],
         joined: ["a", "b", "c", "d"],
         approved: ["a"],
-        pending: ["b", "c"],
+        pending: ["b", "c", "d"],
         body: { cap: 16, approve: true },
       }),
       event("over", NOW - 5 * H, NOW - 4 * H, { hosts: [ME], joined: ["x"], approved: [], pending: ["x"] }),
@@ -60,8 +67,20 @@ test("a hosted event with sign-ups waiting is an approval; the waiting are those
     ME,
     false,
   );
-  expect(view.approvals).toEqual([{ ref: "did:zu:host~workshop", title: "workshop", start: NOW + 26 * H, waiting: 2, going: 1, cap: 16 }]);
-  expect(view.next.map((e) => [e.title, e.relation])).toEqual([["workshop", "host"]]);
+  expect(view.approvals).toEqual([
+    { ref: "did:zu:host~workshop", title: "workshop", start: NOW + 26 * H, waiting: 3, people: ["b", "c", "d"], going: 1, cap: 16 },
+  ]);
+  expect(view.next).toEqual([]);
+});
+
+test("a hosted event under way is the happening even while sign-ups wait, and is no approval as well", () => {
+  const view = nowOf(
+    feed([event("talk", NOW - H, NOW + H, { hosts: [ME], joined: ["a", "b"], approved: ["a"], pending: ["b"], body: { approve: true } })]),
+    ME,
+    false,
+  );
+  expect(view.happening?.title).toBe("talk");
+  expect(view.approvals).toEqual([]);
 });
 
 test("next lists the week ahead, the person's own first, and leaves out unlisted, declined and cancelled events of others", () => {
@@ -100,30 +119,28 @@ test("someone with no identity sees every listed event as public", () => {
 });
 
 test("fresh holds the archive's items of the last week, newest first", () => {
-  const view = nowOf(
-    feed(
-      [],
-      [
-        { id: "old", title: "old", at: NOW - 8 * 24 * H, kind: "text" },
-        { id: "a", title: "a", at: NOW - 2 * H, kind: "text" },
-        { id: "b", title: "b", at: NOW - H, kind: "tape" },
-      ],
-    ),
-    ME,
-    false,
-  );
+  const view = nowOf(feed([], [block("old", NOW - 8 * 24 * H), block("a", NOW - 2 * H), block("b", NOW - H)]), ME, false);
   expect(view.fresh.map((b) => b.id)).toEqual(["b", "a"]);
 });
 
 test("blocksOf keeps open, public, taken-in items with a title, and reads nothing from what is not the archive", () => {
   const blocks = new Map<string, object>([
-    ["1", { id: "1", title: "文字稿", at: 5, kind: "text", state: "open", private: false }],
+    ["1", { id: "1", title: "文字稿", by: "did:zu:ada", at: 5, kind: "text", state: "open", private: false }],
+    [
+      "6",
+      { id: "6", title: "合影", by: "did:zu:bo", at: 4, kind: "image", state: "open", private: false, pic: "bafy", picType: "image/jpeg" },
+    ],
+    ["7", { id: "7", title: "讲稿", at: 3, kind: "doc", state: "open", private: false, pic: "bafz", picType: "application/pdf" }],
     ["2", { id: "2", title: "私人", at: 6, kind: "text", state: "open", private: true }],
     ["3", { id: "3", title: "藏起", at: 7, kind: "text", state: "hide", private: false }],
     ["4", { id: "4", title: "待收", at: 8, kind: "text", state: "open", private: false, waiting: true }],
     ["5", { id: "5", title: " ", at: 9, kind: "text", state: "open", private: false }],
   ]);
-  expect(blocksOf({ blocks })).toEqual([{ id: "1", title: "文字稿", at: 5, kind: "text" }]);
+  expect(blocksOf({ blocks })).toEqual([
+    { id: "1", title: "文字稿", by: "did:zu:ada", at: 5, kind: "text", picture: undefined },
+    { id: "6", title: "合影", by: "did:zu:bo", at: 4, kind: "image", picture: { cid: "bafy", type: "image/jpeg" } },
+    { id: "7", title: "讲稿", by: "", at: 3, kind: "doc", picture: undefined },
+  ]);
   expect(blocksOf(undefined)).toEqual([]);
   expect(blocksOf({ blocks: [] })).toEqual([]);
 });
@@ -132,4 +149,42 @@ test("progress runs from 0 at the start to 1 at the end", () => {
   expect(progressOf({ start: 0, end: 100 }, 25)).toBe(0.25);
   expect(progressOf({ start: 0, end: 100 }, -5)).toBe(0);
   expect(progressOf({ start: 0, end: 100 }, 500)).toBe(1);
+});
+
+test("an event's cover is its kept file, else the picture of an event taken in from elsewhere", () => {
+  const file = { $type: "blob" as const, ref: { toString: () => "bafycover" }, mime: "image/webp", size: 10 };
+  const view = nowOf(
+    feed([
+      event("kept", NOW + H, NOW + 2 * H, { body: { coverFile: file } }),
+      event("taken", NOW + 3 * H, NOW + 4 * H, { body: { src: { from: "luma", id: "x" }, image: "https://img.example/x.png" } }),
+      event("bare", NOW + 5 * H, NOW + 6 * H, { body: { cover: "v02-id" } }),
+    ]),
+    ME,
+    false,
+  );
+  expect(view.next.map((e) => e.cover)).toEqual([
+    { cid: "bafycover", type: "image/webp" },
+    { url: "https://img.example/x.png" },
+    undefined,
+  ]);
+});
+
+test("the waiting take no seat: the open seats are what the approved leave, and the waiting past them are counted over", () => {
+  expect(seatsOf(10, 4, 16)).toEqual({ going: 10, waiting: 4, free: 6, over: 0 });
+  expect(seatsOf(14, 5, 16)).toEqual({ going: 14, waiting: 2, free: 2, over: 3 });
+  expect(seatsOf(18, 1, 16)).toEqual({ going: 18, waiting: 0, free: 0, over: 1 });
+});
+
+test("the notice 此刻 shows is the board's newest one with words, and nothing comes from what is not a board", () => {
+  const board = {
+    notices: [
+      { id: "blank", by: "did:zu:c", at: 9, body: { text: "  " }, pending: false },
+      { id: "n2", by: "did:zu:c", at: 8, body: { text: "厨房本周值日表" }, pending: false },
+      { id: "n1", by: "did:zu:c", at: 7, body: { text: "旧的" }, pending: false },
+    ],
+  };
+  expect(noticeOf(board)).toEqual({ id: "n2", text: "厨房本周值日表", at: 8 });
+  expect(noticeOf({ notices: [] })).toBeUndefined();
+  expect(noticeOf(undefined)).toBeUndefined();
+  expect(noticeOf({ notices: "x" })).toBeUndefined();
 });

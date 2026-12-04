@@ -51,7 +51,7 @@ export function apply(ctx: Context): void {
   const wide = cell(false);
   ctx.effect(() => watchWide(wide), "ui-desk.wide");
   const turns = cell<Turn>({ n: 0, by: 0 });
-  const now = cell<NowFeed>({ ready: false, at: 0, happenings: [], blocks: [] });
+  const now = cell<NowFeed>({ ready: false, at: 0, happenings: [], blocks: [], notice: undefined });
   const warn = (err: unknown): void => ctx.logger("ui-desk").warn(err);
   const looks = looksOf(ctx);
 
@@ -89,6 +89,7 @@ export function apply(ctx: Context): void {
     after: widgets.after,
   };
   const store = deskStore();
+  const nowStore = deskStore();
   const paged = {
     name: "main",
     key: DESK,
@@ -144,7 +145,7 @@ export function apply(ctx: Context): void {
         import("./now.tsx"),
         ({ NowPage, feedNow }) => {
           const feed = feedNow(ctx, now);
-          const page = ctx.slots.register({ name: "main", key: DESK, locale: "pol-shell", inject: () => face }, NowPage);
+          const page = ctx.slots.register({ name: "main", key: DESK, locale: "pol-shell", store: nowStore, inject: () => face }, NowPage);
           return () => {
             page();
             feed();
