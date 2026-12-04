@@ -389,10 +389,10 @@ export interface Block extends ArcBlock {
 
 export interface Chan extends ArcChan {
   /**
-   * What the person may do here: add to it, add documents (PDF, PPTX) to it, and set what it collects by itself (its
-   * creator; a set's coordinators).
+   * What the person may do here: add to it, add documents (PDF, PPTX) to it, set what it collects by itself (its
+   * creator; a set's coordinators), and delete it (its creator).
    */
-  readonly may: { readonly add: boolean; readonly file: boolean; readonly auto?: boolean };
+  readonly may: { readonly add: boolean; readonly file: boolean; readonly auto?: boolean; readonly drop?: boolean };
 }
 
 /** The archive as the app last read it from the records on this device. A part that did not change keeps its reference. */
@@ -469,6 +469,8 @@ export interface ArchiveModel {
   /** Changes one field: of a channel ("c": title, about, status) or of a block ("b": title, about, sharer). */
   edit(kind: "b" | "c", id: string, key: string, value: unknown): Promise<void>;
   setStatus(id: string, status: "open" | "closed"): Promise<void>;
+  /** Deletes a topic or a set of the person's own; the items in it stay, in no collection unless placed elsewhere. */
+  dropChannel(id: string): Promise<void>;
   comment(id: string, text: string): Promise<void>;
   mark(id: string, to: ArcMarkTo): Promise<void>;
   /** A link of the person's own with no card yet: asks for its card once. */

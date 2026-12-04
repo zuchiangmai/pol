@@ -21,7 +21,8 @@ export type SheetAsk =
   | { readonly kind: "drop"; readonly id: string; readonly after?: () => void }
   | { readonly kind: "minutes"; readonly chan: string; readonly ids: readonly string[] }
   | { readonly kind: "poster"; readonly chan: string; readonly ids: readonly string[] }
-  | { readonly kind: "auto"; readonly chan: string };
+  | { readonly kind: "auto"; readonly chan: string }
+  | { readonly kind: "dropChan"; readonly chan: string };
 export type Ask = (sheet: SheetAsk) => void;
 
 type Face = Pick<
@@ -30,6 +31,7 @@ type Face = Pick<
   | "connect"
   | "autoCollect"
   | "mark"
+  | "dropChannel"
   | "design"
   | "addText"
   | "addCanvas"
@@ -69,6 +71,8 @@ export function Sheets({ open, ...common }: Common & { readonly open: SheetAsk |
       return <PosterSheet {...common} chan={open.chan} ids={open.ids} />;
     case "auto":
       return <AutoSheet {...common} chan={open.chan} />;
+    case "dropChan":
+      return <DropChan {...common} chan={open.chan} />;
   }
 }
 
@@ -253,6 +257,44 @@ function Drop({ w, face, close, t, id, after }: Common & { readonly id: string; 
               {t("Hide Instead")}
             </button>
           ) : null}
+          <button type="button" className="ar-slink" onClick={close}>
+            {t("Cancel")}
+          </button>
+        </div>
+      }
+    />
+  );
+}
+
+function DropChan({ w, face, close, go, t, chan }: Common & { readonly chan: string }): ReactNode {
+  const [err, setErr] = useState("");
+  if (!w.chans.get(chan)) return null;
+  const yes = async (): Promise<void> => {
+    try {
+      await face.dropChannel(chan);
+      close();
+      go("/archive");
+    } catch (x) {
+      setErr(said(x));
+    }
+  };
+  return (
+    <Sheet
+      open
+      onOpenChange={(on) => {
+        if (!on) close();
+      }}
+      title={t("Delete this collection?")}
+      description={t("The items in it are kept; only the collection is deleted. This can’t be undone.")}
+      closeLabel={t("Cancel")}
+      closable={false}
+      className="ar-sheet"
+      {...(err ? { error: err } : {})}
+      actions={
+        <div className="ar-sheet-acts">
+          <button type="button" className="ar-sbtn danger" data-yes onClick={() => void yes()}>
+            {t("Delete", { $ctx: "Button: confirm deleting an item" })}
+          </button>
           <button type="button" className="ar-slink" onClick={close}>
             {t("Cancel")}
           </button>

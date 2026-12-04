@@ -49,6 +49,7 @@ function modelOf(archive: Archive = archiveOf({})) {
     connect: async () => {},
     edit: async () => {},
     setStatus: async () => {},
+    dropChannel: async () => {},
     autoCollect: async () => {},
     comment: async () => {},
     mark: no,

@@ -39,6 +39,7 @@ import {
   linkTitle,
   markable,
   mayAuto,
+  mayDropChan,
   mayTalk,
   type Records,
   type TapeMemo,
@@ -231,7 +232,15 @@ function archiveFrom(w: World, me: string, here: Archive["here"], services: { re
   };
   const chans = new Map<string, Chan>();
   for (const c of w.chans.values())
-    chans.set(c.id, { ...c, may: { add: canAdd(w, c, me), file: fileOk(c), ...(mayAuto(w, c, me) ? { auto: true } : {}) } });
+    chans.set(c.id, {
+      ...c,
+      may: {
+        add: canAdd(w, c, me),
+        file: fileOk(c),
+        ...(mayAuto(w, c, me) ? { auto: true } : {}),
+        ...(mayDropChan(c, me) ? { drop: true } : {}),
+      },
+    });
   const blocks = new Map<string, Block>();
   for (const b of w.blocks.values()) {
     const inCity = homes(w, b).length > 0 || b.in.some((k) => !k.auto && w.chans.get(k.chan)?.city !== "");
@@ -892,6 +901,15 @@ export function archiveOf(
     },
 
     setStatus: (id, status) => model.edit("c", id, "status", status),
+
+    async dropChannel(id) {
+      const c = chanOf(id);
+      if (!mayDropChan(c, me())) throw new Error(NO.mark);
+      const mine = (await Channels.list(ctx.store, { to: to(), by: me() })).find((x) => `${x.by}~${x.key}` === c.ref);
+      if (!mine) throw new Error(NO.gone);
+      await Channels.remove(ctx.store, { key: mine.key, to: to() });
+      await load();
+    },
 
     async comment(id, text) {
       const b = blockOf(id);
