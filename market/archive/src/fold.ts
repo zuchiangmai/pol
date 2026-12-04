@@ -344,7 +344,6 @@ const cityOwns = (e: Happening, city: string, residents: ReadonlySet<string>): b
 
 const onCalendar = (e: ArcEvent): boolean => (e.review === "ok" || e.review === "") && e.state !== "cancelled";
 
-/** Whether `who` leads collection `c`: sets what it collects by itself and the order its items stand in. A topic's creator; a set's coordinators; never an event. */
 const leads = (c: ArcChan, who: string, coordinators: ReadonlySet<string>): boolean =>
   who !== "" && (c.kind === "channel" ? c.by === who : c.kind === "set" && coordinators.has(who));
 
@@ -380,7 +379,6 @@ function rulesOf(
   return out;
 }
 
-/** Each led collection's own order: the place of each item (or a set's topic) it names, by id. */
 function ordersOf(
   orders: readonly Item<OrderRecord>[],
   chans: ReadonlyMap<string, ArcChan>,

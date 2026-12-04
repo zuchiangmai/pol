@@ -1,11 +1,8 @@
 import { type KeyboardEvent, type MouseEvent, type PointerEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-/** How long a finger rests on a cell before it lifts; moving further than SLOP first scrolls instead. */
 const HOLD_MS = 500;
 const SLOP = 10;
-/** How far the mouse moves with its button down before the cell lifts. */
 const NUDGE = 6;
-/** How near an edge of the scrolling area the pointer scrolls it, and how fast at the very edge, per frame. */
 const EDGE = 64;
 const SPEED = 18;
 const SLIDE_MS = 200;
@@ -70,7 +67,6 @@ function scrollerOf(el: HTMLElement): HTMLElement {
   return (document.scrollingElement as HTMLElement | null) ?? document.documentElement;
 }
 
-/** Keeps the pointer's moves coming to `el` even outside it; a pointer that has already ended is left alone. */
 function capture(el: HTMLElement | null, pointer: number): void {
   try {
     el?.setPointerCapture(pointer);
