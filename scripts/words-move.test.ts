@@ -67,6 +67,16 @@ test("a kept file's contexts and notes move too: only its sentences stay as they
   expect(out.texts.get(PAGE)).toBe(`export const A = (t) => t("保存", { $ctx: "button" });`);
 });
 
+test("a test's contexts and notes move with the code's", () => {
+  const spec = "market/board/test/page.test.tsx";
+  const r = repo(
+    { [INDEX]: REG, [PAGE]: `export const A = 1;`, [spec]: `t("保存", { $ctx: "按钮", $note: "数字在前" });` },
+    { packs: { en: {} } },
+  );
+  const out = moveContexts(r, readBook(r), data({ ctx: { 按钮: "button" }, note: { 数字在前: "number first" } }));
+  expect(out.texts.get(spec)).toBe(`t("保存", { $ctx: "button", $note: "number first" });`);
+});
+
 test("a context with no English yet stops the move and says which one", () => {
   const r = repo({ [INDEX]: REG, [PAGE]: `export const A = (t) => t("保存", { $ctx: "按钮" });` }, { packs: { en: {} } });
   const out = moveContexts(r, readBook(r), data());
