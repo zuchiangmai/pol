@@ -47,7 +47,7 @@ export function KeyPage(props: KeyProps): ReactNode {
   const onStepBack = step === "check" ? () => setStep("save") : undefined;
   return (
     <IdentityPage
-      title={joining ? t("注册") : words.kernel("恢复密钥")}
+      title={joining ? t("Sign Up") : words.kernel("Recovery key")}
       renderFactorySlot={renderFactorySlot}
       usePanelInfo={usePanelInfo}
       back={back}
@@ -63,7 +63,8 @@ function Flow(
 ): ReactNode {
   const { recoveryKey, done, toast, usePerson, joining, upgraded, step, setStep, words, t } = props;
   const [way, setWay] = useState<Way>("manager");
-  const head = (part: number): ReactNode => (joining ? <Stages at="key" part={part} names={stageNames(t)} label={t("注册进度")} /> : null);
+  const head = (part: number): ReactNode =>
+    joining ? <Stages at="key" part={part} names={stageNames(t)} label={t("Sign-up progress")} /> : null;
   const person = usePerson((p) => p);
   const key = recoveryKey();
   if (!person) return null;
@@ -71,10 +72,10 @@ function Flow(
     return (
       <div className="id-stack kp">
         {head(0.45)}
-        <h2>{upgraded ? t("你的新恢复密钥") : words.kernel("恢复密钥")}</h2>
-        <p className="muted">{t("换设备或设备丢失时，只有它能找回你的账号。")}</p>
+        <h2>{upgraded ? t("New recovery key") : words.kernel("Recovery key")}</h2>
+        <p className="muted">{t("If you change or lose your device, only this key can recover your account.")}</p>
         <button className="btn primary" type="button" onClick={done}>
-          {t("继续")}
+          {t("Continue")}
         </button>
       </div>
     );
@@ -83,8 +84,8 @@ function Flow(
     return (
       <div className="id-stack kp">
         {head(0.85)}
-        <h2>{t("确认存好了")}</h2>
-        <p className="muted">{t("从你刚才存的地方取回来。")}</p>
+        <h2>{t("Confirm that you saved it")}</h2>
+        <p className="muted">{t("Get it from where you just saved it.")}</p>
         <Prove
           {...props}
           person={person}
@@ -92,12 +93,12 @@ function Flow(
           onWay={setWay}
           tools={props.sheet}
           onProved={() => {
-            toast(t("恢复密钥已确认"));
+            toast(t("Recovery key confirmed"));
             done();
           }}
         >
           <button className="btn link" type="button" onClick={() => setStep("save")}>
-            {t("回去再存一次")}
+            {t("Go Back and Save It Again")}
           </button>
         </Prove>
       </div>
@@ -142,12 +143,18 @@ function Save({
   return (
     <div className="id-stack kp">
       {head}
-      <h2>{upgraded ? t("你的新恢复密钥") : t("保存恢复密钥")}</h2>
-      <p className="muted">{t("换设备或设备丢失时，只有它能找回你的账号。请妥善保存，切勿发给任何人。")}</p>
+      <h2>{upgraded ? t("New recovery key") : t("Save Recovery Key")}</h2>
+      <p className="muted">
+        {t("If you change or lose your device, only this key can recover your account. Keep it safe, and never send it to anyone.")}
+      </p>
       {upgraded ? (
         <div className="id-note">
-          <b>{t("原来的恢复密钥不再使用")}</b>
-          <p>{t("上一个版本的密钥以后不要再用。换设备或设备丢失时，请用这把新的恢复密钥找回身份。")}</p>
+          <b>{t("Your old recovery key is no longer used")}</b>
+          <p>
+            {t(
+              "Don’t use the key from the previous version anymore. If you change or lose your device, use this new recovery key to get your identity back.",
+            )}
+          </p>
         </div>
       ) : null}
       <Ways way={way} onWay={onWay} t={t} />
@@ -163,7 +170,7 @@ function Save({
             t={t}
           />
           <button className="btn primary" type="button" disabled={!copied} onClick={onNext}>
-            {t("我已存好")}
+            {t("I’ve Saved It")}
           </button>
         </>
       ) : (
@@ -171,11 +178,11 @@ function Save({
           <SheetSave person={person} recoveryKey={recoveryKey} tools={sheet} onSaved={() => setKept(true)} primary={!kept} t={t} />
           {kept ? (
             <button className="btn primary" type="button" onClick={onNext}>
-              {t("我已存好")}
+              {t("I’ve Saved It")}
             </button>
           ) : (
             <button className="btn link" type="button" onClick={onNext}>
-              {t("我已长按保存")}
+              {t("I’ve Saved It to Photos")}
             </button>
           )}
         </>

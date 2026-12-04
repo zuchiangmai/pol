@@ -77,13 +77,15 @@ export function ReceivePage(props: ReceiveProps): ReactNode {
   const hasAccounts = accounts.length > 0 && switchAccount !== undefined;
 
   return (
-    <IdentityPage title={words.kernel("登录")} renderFactorySlot={renderFactorySlot} usePanelInfo={usePanelInfo} back={back}>
+    <IdentityPage title={words.kernel("Sign In")} renderFactorySlot={renderFactorySlot} usePanelInfo={usePanelInfo} back={back}>
       <div className="jr">
         {embedded ? <EmbeddedNote t={t} /> : null}
         <CityMark did={city} />
         <h2 {...enter(1, "center")}>{name}</h2>
         <p {...enter(2, "muted center")}>
-          {hasAccounts ? t("选择本机已保存的账号，或用其他方式登录。") : t("在已登录设备上扫码，或用恢复密钥登录。")}
+          {hasAccounts
+            ? t("Choose an account saved on this device, or sign in another way.")
+            : t("Scan with a device that’s already signed in, or sign in with your recovery key.")}
         </p>
         {hasAccounts ? (
           <ul {...enter(3, "jr-accounts")}>
@@ -97,8 +99,13 @@ export function ReceivePage(props: ReceiveProps): ReactNode {
                     <div className="jr-account-confirm">
                       <p>
                         {acc.recovery === "unsaved"
-                          ? t("这个账号还没有保存恢复密钥，从本机移除后将永远无法找回。")
-                          : t("从这台设备移除 {name}？下次登录需要用已登录设备扫码或使用恢复密钥。", { name: label })}
+                          ? t(
+                              "This account’s recovery key hasn’t been saved yet. If you remove the account from this device, you can never get it back.",
+                            )
+                          : t(
+                              "Remove {name} from this device? To sign in here again, you’ll need to scan with a signed-in device or use the recovery key.",
+                              { name: label },
+                            )}
                       </p>
                       <div className="jr-account-acts">
                         <button
@@ -108,10 +115,10 @@ export function ReceivePage(props: ReceiveProps): ReactNode {
                             void removeAccount(acc.did, acc.recovery === "unsaved").then(() => setRemoving(null));
                           }}
                         >
-                          {acc.recovery === "unsaved" ? t("放弃并移除") : t("确认移除")}
+                          {acc.recovery === "unsaved" ? t("Discard and Remove") : t("Remove", { $ctx: "confirm dialog action" })}
                         </button>
                         <button type="button" className="btn" onClick={() => setRemoving(null)}>
-                          {t("取消")}
+                          {t("Cancel")}
                         </button>
                       </div>
                     </div>
@@ -129,10 +136,10 @@ export function ReceivePage(props: ReceiveProps): ReactNode {
                         <button
                           type="button"
                           className="jr-account-rm"
-                          aria-label={t("从本机移除 {name}", { name: label })}
+                          aria-label={t("Remove {name} from This Device", { name: label })}
                           onClick={() => setRemoving(acc.did)}
                         >
-                          {t("移除")}
+                          {t("Remove")}
                         </button>
                       ) : null}
                     </div>
@@ -150,10 +157,10 @@ export function ReceivePage(props: ReceiveProps): ReactNode {
         >
           <i>{QR_ICON}</i>
           <span>
-            <b>{needsCity(t("扫码登录"), down, words)}</b>
-            <span>{t("已经登录本城的手机或电脑")}</span>
+            <b>{needsCity(t("Scan to Sign In"), down, words)}</b>
+            <span>{t("A phone or computer already signed in to this city")}</span>
           </span>
-          <em>{t("最快")}</em>
+          <em>{t("Fastest")}</em>
         </button>
         <button
           {...enter(hasAccounts ? 5 : 4, "jr-choice")}
@@ -163,29 +170,29 @@ export function ReceivePage(props: ReceiveProps): ReactNode {
         >
           <i>{CITY_ICON}</i>
           <span>
-            <b>{needsCity(t("其他城邦登录"), down, words)}</b>
-            <span>{t("本浏览器已登录另一座城邦")}</span>
+            <b>{needsCity(t("Sign in from another city", { $ctx: "sign-in option" }), down, words)}</b>
+            <span>{t("Use a city already signed in on this browser")}</span>
           </span>
         </button>
         <button {...enter(hasAccounts ? 6 : 5, "jr-choice")} type="button" onClick={() => go("/recover")}>
           <i>{KEY_ICON}</i>
           <span>
-            <b>{t("恢复密钥登录")}</b>
-            <span>{t("恢复单图片，或密码管理器里的密钥")}</span>
+            <b>{t("Use Recovery Key")}</b>
+            <span>{t("Recovery sheet image, or the key in your password manager")}</span>
           </span>
         </button>
         <div {...enter(hasAccounts ? 7 : 6, "jr-acts")}>
           <p className="jr-aside">
-            {t("还没有账号？")}
+            {t("Don’t have an account?")}
             <button className="link" type="button" onClick={() => go(hasAccounts ? "/new?add=1" : "/new")}>
-              {t("注册新账号")}
+              {t("Sign Up", { $ctx: "new account option" })}
             </button>
           </p>
           {upgradable ? (
             <p className="jr-aside">
-              {t("有旧版的恢复密钥？")}
+              {t("Have a recovery key from the old version?")}
               <button className="link" type="button" onClick={() => go("/upgrade/key")}>
-                {t("升级旧版身份")}
+                {t("Upgrade Old Identity")}
               </button>
             </p>
           ) : null}
@@ -200,37 +207,37 @@ export function AddAccountPage(props: ReceiveProps): ReactNode {
   const { useLink, usePanelInfo, renderFactorySlot, back, go, words, t } = props;
   const down = useLink((link) => link === "down");
   return (
-    <IdentityPage title={t("添加账户")} renderFactorySlot={renderFactorySlot} usePanelInfo={usePanelInfo} back={back}>
+    <IdentityPage title={t("Add Account")} renderFactorySlot={renderFactorySlot} usePanelInfo={usePanelInfo} back={back}>
       <div className="jr">
-        <h2 {...enter(0)}>{t("添加另一个账号")}</h2>
-        <p {...enter(1, "muted")}>{t("当前账号会保留在这台设备上，随时可以切回。")}</p>
+        <h2 {...enter(0)}>{t("Add Another Account")}</h2>
+        <p {...enter(1, "muted")}>{t("Your current account stays on this device, and you can switch back anytime.")}</p>
         <button {...enter(2, "jr-choice")} type="button" onClick={() => go("/new?add=1")}>
           <i>{NEW_ICON}</i>
           <span>
-            <b>{t("注册新账号")}</b>
-            <span>{t("取一个名字，创建新的账号")}</span>
+            <b>{t("Sign Up", { $ctx: "new account option" })}</b>
+            <span>{t("Choose a name to create a new account")}</span>
           </span>
         </button>
         <button {...enter(3, "jr-choice")} type="button" disabled={down} onClick={() => go("/receive/scan")}>
           <i>{QR_ICON}</i>
           <span>
-            <b>{needsCity(t("扫码登录"), down, words)}</b>
-            <span>{t("已经登录本城的手机或电脑")}</span>
+            <b>{needsCity(t("Scan to Sign In"), down, words)}</b>
+            <span>{t("A phone or computer already signed in to this city")}</span>
           </span>
-          <em>{t("最快")}</em>
+          <em>{t("Fastest")}</em>
         </button>
         <button {...enter(4, "jr-choice")} type="button" disabled={down} onClick={() => go("/receive/city")}>
           <i>{CITY_ICON}</i>
           <span>
-            <b>{needsCity(t("其他城邦登录"), down, words)}</b>
-            <span>{t("本浏览器已登录另一座城邦")}</span>
+            <b>{needsCity(t("Sign in from another city", { $ctx: "sign-in option" }), down, words)}</b>
+            <span>{t("Use a city already signed in on this browser")}</span>
           </span>
         </button>
         <button {...enter(5, "jr-choice")} type="button" onClick={() => go("/recover")}>
           <i>{KEY_ICON}</i>
           <span>
-            <b>{t("恢复密钥登录")}</b>
-            <span>{t("恢复单图片，或密码管理器里的密钥")}</span>
+            <b>{t("Use Recovery Key")}</b>
+            <span>{t("Recovery sheet image, or the key in your password manager")}</span>
           </span>
         </button>
       </div>
@@ -267,7 +274,7 @@ function Again({ again, words }: { again: () => void; words: Words }): ReactNode
   return (
     <div className="row">
       <button className="btn primary" type="button" onClick={again}>
-        {words.kernel("重新生成")}
+        {words.kernel("Generate Again")}
       </button>
     </div>
   );
@@ -292,27 +299,28 @@ function Code({ url, until, now, copy, city, words, t }: CodeProps): ReactNode {
   }, []);
   const ms = until - now();
   const share = Math.max(0, Math.min(100, (ms / CODE_MS) * 100));
-  const take = async (): Promise<void> => setCopied((await copy(url)) ? words.kernel("已复制") : words.health("复制失败，请手动复制"));
+  const take = async (): Promise<void> =>
+    setCopied((await copy(url)) ? words.kernel("Copied") : words.health("Couldn’t copy. Copy it manually."));
   return (
     <>
-      <h2>{t("用手机扫码登录")}</h2>
+      <h2>{t("Sign In with Your Phone")}</h2>
       <div className="id-qr">
         <Qr value={url} />
       </div>
       <ol className="id-steps">
-        <li>{city ? t("在已登录的设备上打开「{city}」", { city }) : t("在已登录的设备上打开本城")}</li>
-        <li>{t("点头像，再点「连接新设备」；或者用手机相机")}</li>
-        <li>{t("扫描此二维码")}</li>
+        <li>{city ? t("Open “{city}” on a device that’s signed in", { city }) : t("Open this city on a device that’s signed in")}</li>
+        <li>{t("Choose your avatar, then “Connect New Device”, or use your phone’s camera")}</li>
+        <li>{t("Scan this QR code")}</li>
       </ol>
       <p className="id-left">
         <span className="id-bar">
           <i style={{ width: `${share}%` }} />
         </span>
-        <span>{t("{time} 后失效", { time: clock(ms) })}</span>
+        <span>{t("Expires in {time}", { time: clock(ms) })}</span>
       </p>
       <div className="row">
         <button className="btn" type="button" onClick={() => void take()}>
-          {t("复制链接")}
+          {t("Copy Link")}
         </button>
       </div>
       <p className="muted">{copied}</p>
@@ -334,34 +342,36 @@ function Step({ at, props, onTaken }: { at: Receiving; props: ScanProps; onTaken
     case "expired":
       return (
         <>
-          <h2>{t("码已过期")}</h2>
+          <h2>{t("Code expired")}</h2>
           <Again again={again} words={words} />
         </>
       );
     case "unreadable":
       return (
         <>
-          <h2>{t("无法登录")}</h2>
-          <p className="muted">{t("收到的信息无法验证。请重新扫码。")}</p>
+          <h2>{t("Couldn’t Sign In")}</h2>
+          <p className="muted">{t("The information received couldn’t be verified. Scan again.")}</p>
           <Again again={again} words={words} />
         </>
       );
     case "cancelled":
       return (
         <>
-          <h2>{t("为安全起见，已取消登录")}</h2>
-          <p className="muted">{t("数字不一致。请重新生成码再试。")}</p>
+          <h2>{t("Sign-in canceled for your safety")}</h2>
+          <p className="muted">{t("The numbers don’t match. Create a new code and try again.")}</p>
           <Again again={again} words={words} />
         </>
       );
     case "compare":
       return (
         <div className="jr">
-          <h2 {...enter(0)}>{t("是你吗？")}</h2>
-          <p {...enter(1, "muted")}>{t("已登录的设备上显示的也是这串数字吗？")}</p>
+          <h2 {...enter(0)}>{t("Is this you?")}</h2>
+          <p {...enter(1, "muted")}>{t("Does the signed-in device show the same number?")}</p>
           <p {...enter(2, "id-code")}>{at.number}</p>
           <Card did={at.did} useName={props.useName} t={t} />
-          {at.replaces ? <p className="muted">{t("现在的身份会保留在这台设备上，随时可以切回。")}</p> : null}
+          {at.replaces ? (
+            <p className="muted">{t("Your current identity stays on this device, and you can switch back anytime.")}</p>
+          ) : null}
           {at.refused ? (
             <Again again={again} words={words} />
           ) : (
@@ -374,10 +384,10 @@ function Step({ at, props, onTaken }: { at: Receiving; props: ScanProps; onTaken
                   void yes().then((taken) => taken && onTaken(at.did));
                 }}
               >
-                {t("一致，登录")}
+                {t("They Match, Sign In")}
               </button>
               <button className="btn" type="button" disabled={at.taking} onClick={no}>
-                {words.kernel("不一致")}
+                {words.kernel("Doesn’t Match")}
               </button>
             </div>
           )}
@@ -392,13 +402,13 @@ export function ScanPage(props: ScanProps): ReactNode {
   const said = useSaid((s) => s);
   const [taken, setTaken] = useState<string | undefined>(undefined);
   return (
-    <IdentityPage title={words.kernel("登录")} renderFactorySlot={renderFactorySlot} usePanelInfo={usePanelInfo} back={back}>
+    <IdentityPage title={words.kernel("Sign In")} renderFactorySlot={renderFactorySlot} usePanelInfo={usePanelInfo} back={back}>
       {taken !== undefined ? (
         <Welcome
           {...props}
           did={taken}
-          rows={[{ id: "identity", label: t("身份"), state: "done", text: t("已接收") }]}
-          note={t("原来那台设备照常可以用。")}
+          rows={[{ id: "identity", label: t("Identity"), state: "done", text: t("Received") }]}
+          note={t("Your other device still works as before.")}
         />
       ) : (
         <>
@@ -410,7 +420,9 @@ export function ScanPage(props: ScanProps): ReactNode {
               {said}
             </p>
           </div>
-          <p className="muted">{at.step === "compare" && at.refused ? t("无法登录：收到的信息无法验证。") : ""}</p>
+          <p className="muted">
+            {at.step === "compare" && at.refused ? t("Couldn’t sign in: the information received couldn’t be verified.") : ""}
+          </p>
         </>
       )}
     </IdentityPage>
@@ -420,10 +432,10 @@ export function ScanPage(props: ScanProps): ReactNode {
 type Say = (key: string, params?: Readonly<Record<string, unknown>>) => string;
 
 export function standingWord(city: { readonly resident: boolean; readonly roles: readonly string[] }, t: Say): string {
-  if (city.roles.includes("coordinator")) return t("协调者");
-  if (city.roles.includes("curator")) return t("策展人");
-  if (city.roles.includes("inviter")) return t("邀请人");
-  return city.resident ? t("居民") : t("访客");
+  if (city.roles.includes("coordinator")) return t("Coordinator");
+  if (city.roles.includes("curator")) return t("Curator");
+  if (city.roles.includes("inviter")) return t("Inviter");
+  return city.resident ? t("Resident") : t("Visitor");
 }
 
 export function Card({
@@ -439,7 +451,7 @@ export function Card({
 }): ReactNode {
   const name = useName(did, (n) => (n === shortName(did) ? "" : n));
   const short = `${did.slice(0, 12)}…${did.slice(-6)}`;
-  return <WhoCard mark={did} name={name || t("这个身份")} line={short} i={i} />;
+  return <WhoCard mark={did} name={name || t("This identity")} line={short} i={i} />;
 }
 
 export interface WelcomeProps {
@@ -465,8 +477,8 @@ export function Welcome({ did, rows, note, useCity, useName, go, enter: enterDes
   const all: Row[] = [
     ...rows,
     loaded
-      ? { id: "city", label: t("本城"), state: resident ? "done" : "wait", text: standing }
-      : { id: "city", label: t("本城"), state: "doing", text: t("正在读取") },
+      ? { id: "city", label: t("This city"), state: resident ? "done" : "wait", text: standing }
+      : { id: "city", label: t("This city"), state: "doing", text: t("Reading…", { $ctx: "status row text" }) },
   ];
   const finish = async (): Promise<void> => {
     const clean = nickname.trim();
@@ -479,12 +491,12 @@ export function Welcome({ did, rows, note, useCity, useName, go, enter: enterDes
   };
   return (
     <div className="jr">
-      <DoneHead city={city} title={name ? t("欢迎回来，{name}", { name }) : t("欢迎回来")} />
-      <Rows rows={all} label={t("登录进度")} i={2} />
+      <DoneHead city={city} title={name ? t("Welcome back, {name}", { name }) : t("Welcome back")} />
+      <Rows rows={all} label={t("Sign-in progress")} i={2} />
       {loaded && name === "" ? (
         <div className="jr-field jr-nick">
           <label className="jr-field-tag" htmlFor="welcome-nickname">
-            {t("昵称")}
+            {t("Display Name")}
           </label>
           <input
             id="welcome-nickname"
@@ -492,8 +504,8 @@ export function Welcome({ did, rows, note, useCity, useName, go, enter: enterDes
             name="nickname"
             autoComplete="nickname"
             maxLength={40}
-            placeholder={t("在本城的昵称（选填）")}
-            aria-label={t("昵称")}
+            placeholder={t("Nickname in this city (optional)")}
+            aria-label={t("Display Name")}
             value={nickname}
             onChange={(e) => setNickname(e.target.value)}
           />
@@ -502,7 +514,7 @@ export function Welcome({ did, rows, note, useCity, useName, go, enter: enterDes
       {note ? <p className="muted">{note}</p> : null}
       <div className="jr-acts">
         <button className="btn primary" type="button" disabled={saving} onClick={() => void finish()}>
-          {t("进入桌面")}
+          {t("Go to Home")}
         </button>
       </div>
     </div>

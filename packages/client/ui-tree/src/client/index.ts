@@ -108,14 +108,14 @@ export function apply(ctx: Context): void {
         v(
           "p",
           { class: "muted" },
-          v("span", { class: "tag orange" }, tWorkshop("新版本")),
+          v("span", { class: "tag orange" }, tWorkshop("New version")),
           " ",
-          tWorkshop("{version} 多要了授权，等你同意", { version: more.version }),
+          tWorkshop("{version} asks for more access and needs your approval.", { version: more.version }),
         ),
         v(
           "div",
           { class: "acts" },
-          v("button", { class: "btn primary", onClick: () => go(`/workshop/app/${installed.id}`) }, tOs("前往工坊")),
+          v("button", { class: "btn primary", onClick: () => go(`/workshop/app/${installed.id}`) }, tOs("Go to Workshop")),
         ),
       ],
     };
@@ -130,9 +130,9 @@ export function apply(ctx: Context): void {
     };
     const view = installed ? views.drawOne(SLOT, installed.name, props) : undefined;
     if (view !== undefined) return { kind: "trees", views: [view] };
-    if (installed?.error !== undefined) return { kind: "trees", views: [tOs("无法打开：{why}", { why: installed.error })] };
+    if (installed?.error !== undefined) return { kind: "trees", views: [tOs("Couldn’t open: {why}", { why: installed.error })] };
     if (installed?.client) return awaited(installed);
-    return { kind: "trees", views: [installed ? tShell("这个应用没有页面。") : tShell("没有装这个应用。")] };
+    return { kind: "trees", views: [installed ? tShell("This app has no page.") : tShell("This app isn’t installed.")] };
   };
 
   const trees = ((): Source<TreeState> => {
@@ -173,7 +173,7 @@ export function apply(ctx: Context): void {
     hooks: { trees, words },
     head: (info) => {
       const installed = installedAt(info);
-      const title = installed ? titleOf(installed.name, installed.title) : tHall("应用");
+      const title = installed ? titleOf(installed.name, installed.title) : tHall("Apps");
       const subRoute = info.rest !== "" && info.rest !== "/";
       const base = installed ? layout.appBase(installed) : "";
       return { title, picture: { app: installed }, ...(subRoute ? { goBack: base || "/" } : {}) };
@@ -182,5 +182,5 @@ export function apply(ctx: Context): void {
     after,
   };
   ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: APP_PAGE, inject: () => face }, TreePage));
-  layout.page({ key: APP_PAGE, prefixes: ["/app/"], title: () => tHall("应用"), wide: true });
+  layout.page({ key: APP_PAGE, prefixes: ["/app/"], title: () => tHall("Apps"), wide: true });
 }

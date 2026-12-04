@@ -2,7 +2,7 @@
 
 import { cell } from "@pol/app-kit/source";
 import { appId } from "@pol/device";
-import { applyLanguages, domain } from "@pol/locale/words";
+import { applyLanguages } from "@pol/locale/words";
 import { act } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { AppWait } from "../src/missing.ts";
@@ -182,8 +182,7 @@ test("an app that will not come by itself is missing at once; the words are the 
   expect(drawMissing(info, wait).box.querySelector(".ms-desc")?.textContent).toBe("未安装此应用");
   try {
     await applyLanguages(["en"]);
-    const english = domain("os")("未安装此应用");
-    expect(english).not.toBe("未安装此应用");
+    const english = "This app isn’t installed.";
     const drawn = drawMissing(info, wait);
     expect(drawn.box.querySelector("h1")?.textContent).toBe("Spaces");
     expect(drawn.box.querySelector(".ms-desc")?.textContent).toBe(english);

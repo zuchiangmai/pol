@@ -24,10 +24,10 @@ export type RecoverProps = MainProps<RecoverFace, "pol-identity">;
 
 const refusal = (why: RecoverCheck, words: Words): string =>
   why === "no-key"
-    ? words.kernel("请填入恢复密钥")
+    ? words.kernel("Enter your recovery key.")
     : why === "bad-key"
-      ? words.kernel("恢复密钥有一位字符不正确，请核对")
-      : words.kernel("请填写账号");
+      ? words.kernel("One character in the recovery key is wrong. Check it.")
+      : words.kernel("Enter the account.");
 
 type Screen =
   | { readonly at: "enter" }
@@ -64,14 +64,14 @@ function Flow(props: RecoverProps & { readonly screen: Screen; readonly setScree
     try {
       const did = await find(name);
       if (!did) {
-        setSaid(t("找不到这个句柄的身份"));
+        setSaid(t("No identity has this handle"));
         return;
       }
       brought.current = text;
       if (key.current) key.current.value = "";
       setScreen({ at: "found", did });
     } catch (err) {
-      setSaid(t("没有找到：{why}", { why: err instanceof Error ? err.message : String(err) }));
+      setSaid(t("Couldn’t find it: {why}", { why: err instanceof Error ? err.message : String(err) }));
     } finally {
       setBusy(false);
     }
@@ -85,7 +85,7 @@ function Flow(props: RecoverProps & { readonly screen: Screen; readonly setScree
       setScreen({ at: "done", did });
     } catch (err) {
       setScreen({ at: "enter" });
-      setSaid(t("没有登录成功：{why}", { why: err instanceof Error ? err.message : String(err) }));
+      setSaid(t("Couldn’t sign in: {why}", { why: err instanceof Error ? err.message : String(err) }));
     } finally {
       brought.current = undefined;
       picked.current = undefined;
@@ -101,11 +101,11 @@ function Flow(props: RecoverProps & { readonly screen: Screen; readonly setScree
     const sheet = text === undefined ? undefined : sheetOf(text);
     if (!sheet) {
       setSheetRead(false);
-      return setSaid(t("这张图里没有找到恢复单的二维码。"));
+      return setSaid(t("Couldn’t find a recovery sheet QR code in this image."));
     }
     picked.current = { did: sheet.did, key: sheet.key };
     setSheetRead(true);
-    setSaid(t("已从恢复单读出账号和恢复密钥。"));
+    setSaid(t("Account and recovery key read from the recovery sheet."));
   };
 
   if (screen.at === "done")
@@ -113,17 +113,19 @@ function Flow(props: RecoverProps & { readonly screen: Screen; readonly setScree
       <Welcome
         {...props}
         did={screen.did}
-        rows={[{ id: "identity", label: t("身份"), note: t("已添加这台设备的新钥匙"), state: "done", text: t("已恢复") }]}
-        note={t("你已登录的其他设备照常可以用。")}
+        rows={[{ id: "identity", label: t("Identity"), note: t("Added a new key for this device"), state: "done", text: t("Restored") }]}
+        note={t("Your other signed-in devices keep working as before.")}
       />
     );
   if (screen.at === "doing")
     return (
       <div className="jr">
-        <h2 {...enter(0)}>{t("正在恢复")}</h2>
+        <h2 {...enter(0)}>{t("Restoring…")}</h2>
         <Rows
-          rows={[{ id: "identity", label: t("身份"), note: t("添加这台设备的新钥匙"), state: "doing", text: t("正在恢复") }]}
-          label={t("恢复进度")}
+          rows={[
+            { id: "identity", label: t("Identity"), note: t("Adding a new key for this device…"), state: "doing", text: t("Restoring…") },
+          ]}
+          label={t("Restore progress")}
           i={1}
         />
       </div>
@@ -131,13 +133,13 @@ function Flow(props: RecoverProps & { readonly screen: Screen; readonly setScree
   if (screen.at === "found")
     return (
       <div className="jr">
-        <h2 {...enter(0)}>{t("登录这个身份？")}</h2>
-        <p {...enter(1, "muted")}>{t("你的账号对应的是：")}</p>
+        <h2 {...enter(0)}>{t("Sign in as this identity?")}</h2>
+        <p {...enter(1, "muted")}>{t("Your account is:")}</p>
         <Card did={screen.did} useName={useName} t={t} i={2} />
-        <p {...enter(3, "jr-note")}>{t("将为这台设备添加一把新钥匙，你已登录的其他设备不受影响。")}</p>
+        <p {...enter(3, "jr-note")}>{t("Adds a new key for this device. Your other signed-in devices stay signed in.")}</p>
         <div className="jr-acts">
           <button className="btn primary" type="button" disabled={down} onClick={() => void login(screen.did)}>
-            {needsCity(t("是我，登录"), down, words)}
+            {needsCity(t("That’s Me, Sign In"), down, words)}
           </button>
           <button
             className="link"
@@ -147,15 +149,15 @@ function Flow(props: RecoverProps & { readonly screen: Screen; readonly setScree
               setScreen({ at: "enter" });
             }}
           >
-            {t("不是，换一个")}
+            {t("No, Try Another")}
           </button>
         </div>
       </div>
     );
   return (
     <form className="jr" onSubmit={(e) => void submit(e)}>
-      <h2 {...enter(0)}>{t("取回你的恢复密钥")}</h2>
-      <p {...enter(1, "muted")}>{t("从你当初存的地方拿出来。")}</p>
+      <h2 {...enter(0)}>{t("Get your recovery key")}</h2>
+      <p {...enter(1, "muted")}>{t("Get it from where you saved it.")}</p>
       {}
       <Ways way={way} onWay={setWay} t={t} />
       {}
@@ -166,9 +168,9 @@ function Flow(props: RecoverProps & { readonly screen: Screen; readonly setScree
           type="text"
           name="username"
           autoComplete="username"
-          placeholder={t("句柄或身份号")}
+          placeholder={t("Handle or Identity ID")}
           spellCheck={false}
-          aria-label={words.kernel("账号")}
+          aria-label={words.kernel("Account")}
           autoCapitalize="off"
         />
         <input
@@ -177,23 +179,23 @@ function Flow(props: RecoverProps & { readonly screen: Screen; readonly setScree
           type="password"
           name="password"
           autoComplete="current-password"
-          placeholder={words.kernel("恢复密钥")}
+          placeholder={words.kernel("Recovery key")}
           spellCheck={false}
-          aria-label={words.kernel("恢复密钥")}
+          aria-label={words.kernel("Recovery key")}
           autoCapitalize="off"
         />
-        <p className="muted">{t("点输入框，密码管理器会提示你存在这里的那一条。")}</p>
+        <p className="muted">{t("Select a field, and your password manager will suggest the entry you saved for this site.")}</p>
       </div>
       {way === "sheet" ? (
         <label className="kp-pick">
-          <b>{sheetRead ? t("已读出，换一张") : t("选择恢复单图片")}</b>
-          <span>{t("从相册或文件里选，二维码只在本机读取")}</span>
+          <b>{sheetRead ? t("Read. Choose another") : t("Choose Recovery Sheet Image")}</b>
+          <span>{t("From your photos or files. The QR code is read only on this device.")}</span>
           <input type="file" accept="image/*" hidden onChange={(e) => void chosen(e)} />
         </label>
       ) : null}
       <div className="jr-acts">
         <button className="btn primary" type="submit" disabled={busy || down || (way === "sheet" && !sheetRead)}>
-          {needsCity(t("继续"), down, words)}
+          {needsCity(t("Continue"), down, words)}
         </button>
       </div>
       <p className="jr-said" aria-live="polite">
@@ -215,7 +217,7 @@ export function RecoverPage(props: RecoverProps): ReactNode {
   const onStepBack = screen.at === "found" ? () => setScreen({ at: "enter" }) : undefined;
   return (
     <IdentityPage
-      title={words.kernel("登录")}
+      title={words.kernel("Sign In")}
       renderFactorySlot={renderFactorySlot}
       usePanelInfo={usePanelInfo}
       back={back}

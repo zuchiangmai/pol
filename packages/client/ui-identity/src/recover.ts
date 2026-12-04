@@ -60,7 +60,7 @@ export function recoverModel(env: RecoverModelEnv): RecoverModel {
       if (!rotation) throw new Error("not a recovery key");
       try {
         const did = await find(account);
-        if (!did) throw new Error(tId("找不到这个句柄的身份"));
+        if (!did) throw new Error(tId("No identity has this handle"));
         if (pendingDevice?.did !== did) {
           pendingDevice = { did, secret: (env.newSecret ?? randomSecretKey)() };
         }

@@ -156,20 +156,20 @@ function itemDayInZone(item: PickerMaterialItem, timeZone?: string): string {
 
 const tOs = domain("os");
 const MATERIAL_FALLBACK_STRINGS: ReadonlySet<string> = new Set([
-  "讲者",
-  "重点标记",
-  "活动配图",
-  "视频",
-  "文档",
-  "现场讨论",
-  "外部链接",
-  "现场手记",
-  "不公开图片素材",
-  "不公开视频",
-  "不公开文档",
-  "仅自己可见的档案素材",
-  "不公开链接",
-  "不公开手记",
+  "Speaker",
+  "Highlight",
+  "Event Image",
+  "Video",
+  "Document",
+  "Live Discussion",
+  "External Link",
+  "Session Notes",
+  "Private Image",
+  "Private Video",
+  "Private Document",
+  "Private archive item visible only to you",
+  "Private Link",
+  "Private Note",
 ]);
 const localizeMaterialText = (text: string): string => (MATERIAL_FALLBACK_STRINGS.has(text) ? tOs(text) : text);
 
@@ -317,7 +317,7 @@ export function MaterialPicker<M extends PickerMaterialItem>(props: MaterialPick
   const kindLabel = (kind: PickerMaterialKind): string => {
     if (kind === "audio") return labels.kindAudio;
     if (kind === "image") return labels.kindImage;
-    if (kind === "video") return labels.kindVideo ?? "视频";
+    if (kind === "video") return labels.kindVideo ?? "Video";
     if (kind === "file") return labels.kindFile;
     if (kind === "link") return labels.kindLink;
     return labels.kindText;

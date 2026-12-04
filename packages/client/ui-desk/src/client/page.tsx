@@ -80,16 +80,16 @@ export function DeskPage({
         {renderFactorySlot("city.button", {})}
         <div className="me-slot">
           {me !== undefined ? (
-            <button className="me-btn" title={words.hall("身份")} aria-label={words.hall("身份")} type="button" onClick={openMe}>
+            <button className="me-btn" title={words.hall("Identity")} aria-label={words.hall("Identity")} type="button" onClick={openMe}>
               <PersonAvatar did={me} avatar={avatar} useFile={useFile} size={44} />
             </button>
           ) : canLogin ? (
             <>
               <Button className="login-btn" onClick={login}>
-                {words.kernel("登录")}
+                {words.kernel("Sign In")}
               </Button>
               <Button variant="primary" className="signup-btn" onClick={signup ?? (() => go("/new"))}>
-                {t("注册")}
+                {t("Sign Up")}
               </Button>
             </>
           ) : null}
@@ -139,7 +139,7 @@ function Grid({ useApps, useCity, useTile, useLooks, go, openApp, warmApp, activ
       {}
       <button className="tile p-passport" type="button" onClick={() => go("/passport")}>
         <Icon name="p-passport" />
-        <span>{words.passport("护照")}</span>
+        <span>{words.passport("Passport")}</span>
       </button>
       {tiles.map((app) => (
         <AppTile
@@ -202,9 +202,9 @@ function AppTile({ app, here, useLooks, useTile, openApp, warmApp, activateApp }
 
 function AddTile({ go, words, t }: Pick<DeskProps, "go" | "words"> & { readonly t: T }): ReactNode {
   return (
-    <button className="tile add" title={t("在工坊里装应用")} type="button" onClick={() => go("/workshop")}>
+    <button className="tile add" title={t("Install apps from Workshop")} type="button" onClick={() => go("/workshop")}>
       <Icon name="i-plus" />
-      <span>{words.os("添加应用")}</span>
+      <span>{words.os("Add Apps")}</span>
     </button>
   );
 }

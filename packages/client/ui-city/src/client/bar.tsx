@@ -26,7 +26,7 @@ function CitySwitcher({
   const [menuOpen, setMenuOpen] = useState(false);
   const path = usePanelInfo((info) => info.path);
   const did = useCity((c) => c.did);
-  const name = useCity((c) => c.name) || t("本城");
+  const name = useCity((c) => c.name) || t("This city");
   const loaded = useCity((c) => c.loaded);
   const resident = useCity((c) => c.resident);
   const roles = useCity((c) => c.roles);
@@ -47,7 +47,7 @@ function CitySwitcher({
   const trigger = (
     <Popover open={menuOpen} onOpenChange={setMenuOpen}>
       <PopoverTrigger asChild>
-        <button type="button" className={pillClass} title={t("切换应用")}>
+        <button type="button" className={pillClass} title={t("Switch App")}>
           <BarImage picture={picture} title={named && !compact ? undefined : title} />
           {compact ? null : named ? <h1 className="city-switch-title">{title}</h1> : <span className="city-switch-title">{title}</span>}
           <i className="city-switch-chev" aria-hidden="true">
@@ -55,12 +55,12 @@ function CitySwitcher({
           </i>
         </button>
       </PopoverTrigger>
-      <PopoverContent className="city-switch-pop" align="start" sideOffset={8} collisionPadding={12} aria-label={t("切换应用")}>
+      <PopoverContent className="city-switch-pop" align="start" sideOffset={8} collisionPadding={12} aria-label={t("Switch App")}>
         <button type="button" className="city-switch-home" onClick={() => jump("/")}>
           <i className="city-sig">
             <Sigil value={did} size={24} />
           </i>
-          <span className="city-switch-home-label">{t("回到 {name} 桌面", { name })}</span>
+          <span className="city-switch-home-label">{t("Back to {name} Home", { name })}</span>
           <span className="city-switch-go" aria-hidden="true">
             ↗
           </span>
@@ -75,11 +75,11 @@ function CitySwitcher({
             }}
           >
             <Icon name="i-search" />
-            <span className="city-switch-cmd-label">{t("搜索或快速跳转…")}</span>
+            <span className="city-switch-cmd-label">{t("Search or jump to…")}</span>
             {shortcut ? <kbd className="city-cmd-kbd">{shortcut}</kbd> : null}
           </button>
         ) : null}
-        <div className="city-switch-label">{t("直接切换到其他应用")}</div>
+        <div className="city-switch-label">{t("Switch to another app")}</div>
         <div className="city-switch-grid">
           {items.map((item) => {
             const current = isSwitchItemCurrent(path, item.path);
@@ -162,9 +162,9 @@ export function CityBar(props: FactoryProps<"city.bar">): ReactNode {
   const stepped = !splitActive && pageBack !== undefined && pageBack !== false;
   const desktopFallback = pageBack === undefined || pageBack === false || pageBack === true || pageBack === "/";
   const backLabel =
-    customBackLabel ?? (typeof pageBack === "function" || fromShell || !desktopFallback ? words.os("返回") : words.os("返回桌面"));
+    customBackLabel ?? (typeof pageBack === "function" || fromShell || !desktopFallback ? words.os("Back") : words.os("Back to Home"));
   const onBack = typeof pageBack === "function" ? pageBack : typeof pageBack === "string" ? () => (up ? up(pageBack) : go(pageBack)) : back;
-  const homeLabel = words.os("返回桌面");
+  const homeLabel = words.os("Back to Home");
   const heading = subTitle ?? title;
   const wideSelfNamed = !named && splitAt !== undefined && vw >= splitAt;
   const showSubHeading = stepped && !wideSelfNamed && (subTitle !== undefined || named);
@@ -219,7 +219,7 @@ export function CityLine({ useMark }: FactoryProps<"city.line">): ReactNode {
 
 export function CityButton({ useMark, useSheet, useCity, open, need, words, t }: FactoryProps<"city.button">): ReactNode {
   const did = useCity((c) => c.did);
-  const name = useCity((c) => c.name) || t("本城");
+  const name = useCity((c) => c.name) || t("This city");
   const expanded = useSheet((s) => s.open);
   const visit = useMark((m) => m.visit);
   const word = useMark((m) => m.word);
@@ -233,7 +233,7 @@ export function CityButton({ useMark, useSheet, useCity, open, need, words, t }:
       className={expanded ? "city-btn open" : "city-btn"}
       aria-haspopup="dialog"
       aria-expanded={expanded}
-      title={t("本城")}
+      title={t("This city")}
       onClick={press}
       data-flow={flow}
     >
@@ -242,7 +242,7 @@ export function CityButton({ useMark, useSheet, useCity, open, need, words, t }:
       </i>
       <span className="city-name">{name}</span>
       <span className="city-visit" hidden={visit === undefined}>
-        {visit === "waiting" ? words.os("待准入") : words.os("参观")}
+        {visit === "waiting" ? words.os("Awaiting admission") : words.os("Visiting")}
       </span>
       <i className="chev">
         <Icon name="i-down" />

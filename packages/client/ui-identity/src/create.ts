@@ -121,7 +121,7 @@ export function createModel(env: CreateEnv): CreateModel {
 
   async function deliverDirect(me: Held, name: string, nick: string): Promise<void> {
     const post = env.postRecords;
-    if (!post) throw new Error(tId("无法取名字"));
+    if (!post) throw new Error(tId("Couldn’t claim this name"));
     const signer = secretKeySigner(me.secret);
     const empty: ValueMap = {};
     const nameBodyCid = bodyCid(empty);
@@ -145,7 +145,7 @@ export function createModel(env: CreateEnv): CreateModel {
     const stat = isValueMap(answer) && isValueMap(answer.stat) ? answer.stat[cid] : undefined;
     if (stat !== "ok" && stat !== "want") {
       const word = typeof stat === "string" ? stat : undefined;
-      throw Object.assign(new Error(word ?? tId("无法取名字")), word ? { word } : {});
+      throw Object.assign(new Error(word ?? tId("Couldn’t claim this name")), word ? { word } : {});
     }
   }
 
@@ -246,7 +246,7 @@ export function createModel(env: CreateEnv): CreateModel {
           await deliverDirect(me, name, nick);
         } else {
           const write = env.write();
-          if (!write) throw new Error(tId("无法取名字"));
+          if (!write) throw new Error(tId("Couldn’t claim this name"));
           await write({ type: NAME_TYPE, key: name, to: env.city, body: {}, confirmed: true });
           if (nick !== "") {
             await write({

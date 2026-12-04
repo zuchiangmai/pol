@@ -11,7 +11,7 @@ type Say = (key: string, params?: Readonly<Record<string, unknown>>) => string;
 
 /** 注册's parts, in the person's words. */
 export function stageNames(t: Say): Readonly<Record<Stage, string>> {
-  return { name: t("名字"), make: t("创建"), key: t("恢复密钥"), join: t("入城") };
+  return { name: t("Name"), make: t("Create"), key: t("Recovery Key"), join: t("Join") };
 }
 
 type Stage = "name" | "make" | "key" | "join";

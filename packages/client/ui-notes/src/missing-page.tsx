@@ -21,19 +21,25 @@ export function MissingPage(props: MissingProps): ReactNode {
     return (
       <MissingStage
         path={path}
-        title={t("旧版的地址")}
+        title={t("Address from the old version")}
         backLabel={backLabel}
         back={back}
         renderFactorySlot={renderFactorySlot}
         actions={
           <button type="button" className="btn primary" onClick={() => go("/")}>
-            {words.os("返回桌面")}
+            {words.os("Back to Home")}
           </button>
         }
       >
-        <p className="ms-desc">{t("这个地址是城邦旧版（V0.2）的。旧版的邀请链接、城的地址、证明页这类链接，里面带的东西新版读不了。")}</p>
+        <p className="ms-desc">
+          {t(
+            "This address is from the old version (V0.2). The new version can’t read what old invite links, city addresses and proof pages contain.",
+          )}
+        </p>
         <p className="ms-desc muted">
-          {t("你在旧版里的身份和记录还在你自己的设备上：用原来那台设备打开首页，按提示升级就能接着用。邀请请向邀请你的人重新要一条。")}
+          {t(
+            "Your identity and records from the old version are still on your own device. Open the home page on that device and follow the steps to upgrade. For an invite, ask your inviter for a new one.",
+          )}
         </p>
       </MissingStage>
     );
@@ -42,7 +48,7 @@ export function MissingPage(props: MissingProps): ReactNode {
   return (
     <MissingStage
       path={path}
-      title={t("找不到这个页面")}
+      title={t("Page Not Found")}
       backLabel={backLabel}
       back={back}
       renderFactorySlot={renderFactorySlot}
@@ -50,25 +56,25 @@ export function MissingPage(props: MissingProps): ReactNode {
         hasPrev ? (
           <>
             <button type="button" className="btn primary" onClick={back}>
-              {t("返回上一页")}
+              {t("Go Back")}
             </button>
             <button type="button" className="btn" onClick={() => go("/")}>
-              {words.os("返回桌面")}
+              {words.os("Back to Home")}
             </button>
           </>
         ) : (
           <>
             <button type="button" className="btn primary" onClick={() => go("/")}>
-              {words.os("返回桌面")}
+              {words.os("Back to Home")}
             </button>
             <button type="button" className="btn" onClick={() => go("/workshop")}>
-              {words.os("前往工坊")}
+              {words.os("Go to Workshop")}
             </button>
           </>
         )
       }
     >
-      <p className="ms-desc muted">{t("地址可能输入有误，或该页面已移除。")}</p>
+      <p className="ms-desc muted">{t("The address may be mistyped, or this page was removed.")}</p>
     </MissingStage>
   );
 }
@@ -140,22 +146,22 @@ function AppComing({
   return (
     <MissingStage
       path={path}
-      title={title || words.os("未安装此应用")}
+      title={title || words.os("This app isn’t installed.")}
       backLabel={backLabel}
       back={back}
       renderFactorySlot={renderFactorySlot}
       actions={
         <>
           <button type="button" className="btn primary" onClick={() => go(`/workshop/app/${targetId}`)}>
-            {words.os("前往工坊")}
+            {words.os("Go to Workshop")}
           </button>
           <button type="button" className="btn" onClick={() => go("/")}>
-            {words.os("返回桌面")}
+            {words.os("Back to Home")}
           </button>
         </>
       }
     >
-      {title ? <p className="ms-desc muted">{words.os("未安装此应用")}</p> : null}
+      {title ? <p className="ms-desc muted">{words.os("This app isn’t installed.")}</p> : null}
     </MissingStage>
   );
 }

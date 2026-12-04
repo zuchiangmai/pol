@@ -148,7 +148,7 @@ export function FormRenderer({
 
       {!def.open ? (
         <p className="ui-form-closed" role="status">
-          {closedText ?? t("该表单已关闭填写")}
+          {closedText ?? t("This form is closed for new responses.")}
         </p>
       ) : null}
 
@@ -218,7 +218,7 @@ export function FormRenderer({
                   value={typeof val === "string" ? val : ""}
                   onChange={(e) => setField(field.id, e.target.value)}
                 >
-                  <option value="">{placeholder ?? t("请选择")}</option>
+                  <option value="">{placeholder ?? t("Select…")}</option>
                   {options.map((opt) => (
                     <option key={opt} value={opt}>
                       {t(opt)}
@@ -237,7 +237,7 @@ export function FormRenderer({
                 <div className="ui-form-contact">
                   <select
                     className="ui-field-box ui-form-channel"
-                    aria-label={`${baseLabel} · ${t("方式")}`}
+                    aria-label={`${baseLabel} · ${t("Channel")}`}
                     data-field={`${field.id}-channel`}
                     disabled={locked}
                     value={contact.channel}
@@ -291,7 +291,7 @@ export function FormRenderer({
       {hideSubmit ? null : (
         <div className="ui-form-actions">
           <Button type="submit" variant="primary" disabled={locked}>
-            {busy || submitting ? t("正在提交…") : (submitLabel ?? t("提交"))}
+            {busy || submitting ? t("Submitting…") : (submitLabel ?? t("Submit"))}
           </Button>
         </div>
       )}

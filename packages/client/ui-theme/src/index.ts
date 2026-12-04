@@ -32,7 +32,7 @@ declare module "cordis" {
 
 export const name = "ui-theme";
 export const inject: string[] = [];
-export const about = { title: "外观", summary: "明暗，以及页面上的图标和图", version: VERSION };
+export const about = { title: "Appearance", summary: "Light and dark themes, icons, and illustrations", version: VERSION };
 
 function elementOf(markup: string): Element {
   const parsed = new DOMParser().parseFromString(markup, "text/html").body.firstElementChild;

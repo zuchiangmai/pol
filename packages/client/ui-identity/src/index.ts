@@ -89,7 +89,11 @@ export class UiIdentityService extends Service {
     dev: field.boolean(false),
     host: field.string(""),
   });
-  static readonly about = { title: "身份", summary: "本机的身份：新建、多账户切换、退出、连接、找回", version: VERSION };
+  static readonly about = {
+    title: "Identity",
+    summary: "Device identities: create, switch accounts, sign out, pair, and recover",
+    version: VERSION,
+  };
 
   /** The active person on this device, their recovery key state, and the keyring's saved accounts. */
   readonly person: PersonModel;
@@ -472,7 +476,12 @@ export class UiIdentityService extends Service {
     });
     const log = async (did: string): Promise<AuditEntry[]> => {
       const res = await fetch(`${directory.replace(/\/$/, "")}/${did}/log/audit`);
-      if (!res.ok) throw new Error(res.status === 404 ? tId("目录里没有这个身份") : tId("目录回答 {status}", { status: res.status }));
+      if (!res.ok)
+        throw new Error(
+          res.status === 404
+            ? tId("The directory doesn’t have this identity")
+            : tId("The directory answered {status}", { status: res.status }),
+        );
       return (await res.json()) as AuditEntry[];
     };
     const submit = (did: string, op: PlcOperation): Promise<void> => submitOperation(directory, did, op);

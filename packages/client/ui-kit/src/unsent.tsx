@@ -8,8 +8,8 @@ export function Unsent({ pending }: { readonly pending: boolean }): ReactNode {
   return (
     <span className="unsent">
       <i className="city-way" aria-hidden="true" />
-      <span className="off">{tShell("未发送")}</span>
-      <span className="on">{tShell("正在发送")}</span>
+      <span className="off">{tShell("Not sent")}</span>
+      <span className="on">{tShell("Sending…")}</span>
     </span>
   );
 }

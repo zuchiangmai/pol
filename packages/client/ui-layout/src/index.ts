@@ -139,7 +139,7 @@ export class LayoutService extends Service {
     standalone: field.boolean(false),
     siteName: field.string(""),
   });
-  static readonly about = { title: "布局", summary: "页面的地址、换页和后退", version: VERSION };
+  static readonly about = { title: "Layout", summary: "Page routing, navigation, and back history", version: VERSION };
 
   /** dsh's panelInfo: where the page is. The root's hook usePanelInfo reads it. */
   readonly panelInfo: Source<PanelInfo>;
@@ -280,8 +280,8 @@ export class LayoutService extends Service {
   titleOf(info: PanelInfo): string | undefined {
     const lost = info.missing;
     if (lost?.kind === "app") return lost.name ? (SHIPPED_APPS.has(lost.name) ? appTitle(lost.name) : lost.title || lost.name) : undefined;
-    if (lost?.kind === "gone") return tShell("旧版的地址");
-    if (lost !== null || info.activePanelId === null) return tShell("找不到这一页");
+    if (lost?.kind === "gone") return tShell("Address from the old version");
+    if (lost !== null || info.activePanelId === null) return tShell("Page Not Found", { $ctx: "panel title" });
     if (info.app !== null) {
       const app = this.apps()?.find((a) => a.id === info.app);
       return app ? titleOfApp(app.name, (app as { readonly title?: string }).title ?? app.name) : undefined;

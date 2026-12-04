@@ -727,10 +727,6 @@
       "en": "Change Avatar"
     },
     {
-      "s": "昵称",
-      "en": "Display Name"
-    },
-    {
       "s": "联系方式",
       "en": "Contact Channels"
     },
@@ -1446,26 +1442,6 @@
     {
       "s": "该时段已有安排",
       "en": "This time slot is already booked."
-    },
-    {
-      "s": "当日 {n} 条占用",
-      "en": "{n, plural, one {# booking today} other {# bookings today}}"
-    },
-    {
-      "s": "当日空闲",
-      "en": "Open all day"
-    },
-    {
-      "s": "当日暂无其他占用",
-      "en": "No other bookings today."
-    },
-    {
-      "s": "时间冲突",
-      "en": "Conflict"
-    },
-    {
-      "s": "已占用",
-      "en": "Booked"
     },
     {
       "s": "待审核",
@@ -5931,24 +5907,12 @@
       "en": "This form is closed."
     },
     {
-      "s": "该表单已关闭填写",
-      "en": "This form is closed for new responses."
-    },
-    {
       "s": "请选择",
       "en": "Select…"
     },
     {
-      "s": "方式",
-      "en": "Channel"
-    },
-    {
       "s": "正在提交…",
       "en": "Submitting…"
-    },
-    {
-      "s": "提交",
-      "en": "Submit"
     },
     {
       "s": "请选择 1 到 5 分",
@@ -5987,28 +5951,8 @@
       "en": "{date}: conflicts with “{title}” ({time})."
     },
     {
-      "s": "当日 {n} 条占用",
-      "en": "{n, plural, one {# booking today} other {# bookings today}}"
-    },
-    {
-      "s": "当日空闲",
-      "en": "Open all day"
-    },
-    {
-      "s": "当日暂无其他占用",
-      "en": "No other bookings today."
-    },
-    {
-      "s": "时间冲突",
-      "en": "Conflict"
-    },
-    {
       "s": "待审核",
       "en": "Pending review"
-    },
-    {
-      "s": "已占用",
-      "en": "Booked"
     },
     {
       "s": "请填写用途",
@@ -6745,6 +6689,96 @@
     {
       "s": "Caption quota",
       "en": "Caption Quota"
+    },
+    {
+      "s": "Current city session scope, city switcher sheet, and status labels"
+    },
+    {
+      "s": "Identity"
+    },
+    {
+      "s": "Device identities: create, switch accounts, sign out, pair, and recover"
+    },
+    {
+      "s": "This form is closed for new responses."
+    },
+    {
+      "s": "Select…"
+    },
+    {
+      "s": "Channel"
+    },
+    {
+      "s": "Submitting…"
+    },
+    {
+      "s": "Submit"
+    },
+    {
+      "s": "Speaker"
+    },
+    {
+      "s": "Highlight"
+    },
+    {
+      "s": "Event Image"
+    },
+    {
+      "s": "Document"
+    },
+    {
+      "s": "External Link"
+    },
+    {
+      "s": "Session Notes"
+    },
+    {
+      "s": "Private Image"
+    },
+    {
+      "s": "Private Video"
+    },
+    {
+      "s": "Private Document"
+    },
+    {
+      "s": "Private archive item visible only to you"
+    },
+    {
+      "s": "Private Link"
+    },
+    {
+      "s": "Private Note"
+    },
+    {
+      "s": "{n, plural, one {# booking today} other {# bookings today}}"
+    },
+    {
+      "s": "Open all day"
+    },
+    {
+      "s": "No other bookings today."
+    },
+    {
+      "s": "Conflict"
+    },
+    {
+      "s": "Pending review"
+    },
+    {
+      "s": "Booked"
+    },
+    {
+      "s": "Layout"
+    },
+    {
+      "s": "Page routing, navigation, and back history"
+    },
+    {
+      "s": "Appearance"
+    },
+    {
+      "s": "Light and dark themes, icons, and illustrations"
     }
   ],
   "echo": [
@@ -10710,122 +10744,6 @@
       "en": "Sign Up"
     },
     {
-      "s": "注册进度",
-      "en": "Sign-up progress"
-    },
-    {
-      "s": "创建",
-      "en": "Create"
-    },
-    {
-      "s": "创建进度",
-      "en": "Creation progress"
-    },
-    {
-      "s": "正在检查…",
-      "en": "Checking…"
-    },
-    {
-      "s": "暂时连不上本城，联网后将自动检查",
-      "en": "Cannot reach this city right now; will check automatically once back online"
-    },
-    {
-      "s": "正在创建…",
-      "en": "Creating…"
-    },
-    {
-      "s": "正在创建你的账号",
-      "en": "Creating your account…"
-    },
-    {
-      "s": "请先登录或注册账号。",
-      "en": "Sign in or sign up first."
-    },
-    {
-      "s": "换设备或设备丢失时，只有它能找回你的账号。",
-      "en": "If you change or lose your device, only this key can recover your account."
-    },
-    {
-      "s": "换设备或设备丢失时，只有它能找回你的账号。请妥善保存，切勿发给任何人。",
-      "en": "If you change or lose your device, only this key can recover your account. Keep it safe, and never send it to anyone."
-    },
-    {
-      "s": "恢复密钥已确认",
-      "en": "Recovery key confirmed"
-    },
-    {
-      "s": "选择本机已保存的账号，或用其他方式登录。",
-      "en": "Choose an account saved on this device, or sign in another way."
-    },
-    {
-      "s": "在已登录设备上扫码，或用恢复密钥登录。",
-      "en": "Scan with a device that’s already signed in, or sign in with your recovery key."
-    },
-    {
-      "s": "这个账号还没有保存恢复密钥，从本机移除后将永远无法找回。",
-      "en": "This account’s recovery key hasn’t been saved yet. If you remove the account from this device, you can never get it back."
-    },
-    {
-      "s": "扫码登录",
-      "en": "Scan to Sign In"
-    },
-    {
-      "s": "恢复密钥登录",
-      "en": "Use Recovery Key"
-    },
-    {
-      "s": "恢复单图片，或密码管理器里的密钥",
-      "en": "Recovery sheet image, or the key in your password manager"
-    },
-    {
-      "s": "还没有账号？",
-      "en": "Don’t have an account?"
-    },
-    {
-      "s": "注册新账号",
-      "en": "Sign Up"
-    },
-    {
-      "s": "添加另一个账号",
-      "en": "Add Another Account"
-    },
-    {
-      "s": "当前账号会保留在这台设备上，随时可以切回。",
-      "en": "Your current account stays on this device, and you can switch back anytime."
-    },
-    {
-      "s": "取一个名字，创建新的账号",
-      "en": "Choose a name to create a new account"
-    },
-    {
-      "s": "切换账户",
-      "en": "Switch Account"
-    },
-    {
-      "s": "切换",
-      "en": "Switch"
-    },
-    {
-      "s": "添加账户",
-      "en": "Add Account"
-    },
-    {
-      "s": "退出登录",
-      "en": "Sign Out"
-    },
-    {
-      "s": "从这台设备移除 {name}？下次登录需要用已登录设备扫码或使用恢复密钥。",
-      "en": "Remove {name} from this device? To sign in here again, you’ll need to scan with a signed-in device or use the recovery key."
-    },
-    {
-      "s": "放弃并移除",
-      "en": "Discard and Remove"
-    },
-    {
-      "s": "确认移除",
-      "en": "Remove"
-    },
-    {
       "s": "从本机移除 {name}",
       "en": "Remove {name} from This Device"
     },
@@ -10834,248 +10752,20 @@
       "en": "Remove"
     },
     {
-      "s": "现在的身份会保留在这台设备上，随时可以切回。",
-      "en": "Your current identity stays on this device, and you can switch back anytime."
-    },
-    {
-      "s": "回到未登录的新用户视角。这个账户仍保留在本机，点登录即可切回。",
-      "en": "Returns to the signed-out view for new users. This account stays on this device, so you can sign in to switch back."
-    },
-    {
-      "s": "这台设备握着唯一的恢复密钥。现在从本机移除，将永远无法找回这个身份。",
-      "en": "This device holds the only recovery key. If you remove it from this device now, you can never get this identity back."
-    },
-    {
-      "s": "先去保存恢复密钥",
-      "en": "Save Recovery Key First"
-    },
-    {
-      "s": "放弃这个身份，直接移除",
-      "en": "Discard Identity and Remove"
-    },
-    {
-      "s": "从这台设备移除后，本机的钥匙和数据都会清除。下次在这台设备上登录，需要用已登录的设备扫码或使用恢复密钥。",
-      "en": "Removing it from this device clears its keys and data here. To sign in on this device again, you’ll need to scan with a signed-in device or use your recovery key."
-    },
-    {
-      "s": "确认从本机移除",
-      "en": "Remove from This Device"
-    },
-    {
-      "s": "从本机移除此账户…",
-      "en": "Remove Account from This Device…"
-    },
-    {
-      "s": "粘贴新设备上的登录链接",
-      "en": "Paste the sign-in link from the new device"
-    },
-    {
       "s": "确定",
       "en": "OK"
-    },
-    {
-      "s": "已添加这台设备的新钥匙",
-      "en": "Added a new key for this device"
-    },
-    {
-      "s": "你已登录的其他设备照常可以用。",
-      "en": "Your other signed-in devices keep working as before."
-    },
-    {
-      "s": "添加这台设备的新钥匙",
-      "en": "Adding a new key for this device…"
-    },
-    {
-      "s": "将为这台设备添加一把新钥匙，你已登录的其他设备不受影响。",
-      "en": "Adds a new key for this device. Your other signed-in devices stay signed in."
-    },
-    {
-      "s": "已同步私人加密数据",
-      "en": "Private encrypted data synced"
-    },
-    {
-      "s": "「{city}」上的登录状态不受影响。",
-      "en": "You stay signed in on {city}."
-    },
-    {
-      "s": "前往「{city}」确认登录",
-      "en": "Confirm sign-in on {city}"
-    },
-    {
-      "s": "将在新窗口打开该城邦登录页，点同意后自动同步身份与私人加密数据。",
-      "en": "Opens the city’s sign-in window. Once you approve, your identity and private encrypted data sync automatically."
-    },
-    {
-      "s": "等待窗口确认…",
-      "en": "Waiting for approval…"
-    },
-    {
-      "s": "打开登录窗口",
-      "en": "Open Sign-In Window"
-    },
-    {
-      "s": "换一座城邦",
-      "en": "Try another city"
-    },
-    {
-      "s": "从其他城邦登录",
-      "en": "Sign in from another city"
-    },
-    {
-      "s": "输入本浏览器已登录的另一座城邦网址，或你在那里的句柄。",
-      "en": "Enter another city you’re signed in to in this browser, or your handle there."
-    },
-    {
-      "s": "例如 zuchiangmai.com 或 alice.zuchiangmai.com",
-      "en": "e.g. zuchiangmai.com or alice.zuchiangmai.com"
-    },
-    {
-      "s": "城邦网址或句柄",
-      "en": "City address or handle"
-    },
-    {
-      "s": "正在核验…",
-      "en": "Verifying…"
-    },
-    {
-      "s": "正在核验城邦身份…",
-      "en": "Verifying city…"
-    },
-    {
-      "s": "无法向该网站交出身份",
-      "en": "Can’t sign in to this site"
-    },
-    {
-      "s": "登录页不能嵌套在其他网页内打开。",
-      "en": "The sign-in page can’t be opened inside another page."
-    },
-    {
-      "s": "这是本城自己的网址，无需通过跨城窗口登录。",
-      "en": "This is already the current city."
-    },
-    {
-      "s": "暂时无法向目录核验 {origin} 的城邦身份，为安全起见已拒绝登录请求。",
-      "en": "Couldn’t verify {origin} in the directory. Sign-in was declined for your safety."
-    },
-    {
-      "s": "{origin} 未在目录登记为合法城邦，已拒绝登录请求。",
-      "en": "{origin} isn’t a registered Pol city. Sign-in was declined."
-    },
-    {
-      "s": "登录「{city}」？",
-      "en": "Sign in to {city}?"
-    },
-    {
-      "s": "同意后将同步你的身份与私人加密数据到 {origin}。",
-      "en": "Approving syncs your identity and private encrypted data to {origin}."
-    },
-    {
-      "s": "你在本城已退出登录。请选择要用于登录 {origin} 的账号：",
-      "en": "You’re signed out here. Choose an account to sign in to {origin}:"
-    },
-    {
-      "s": "选择要同步到 {origin} 的账号：",
-      "en": "Choose an account to sign in to {origin}:"
-    },
-    {
-      "s": "同意登录",
-      "en": "Approve Sign-In"
-    },
-    {
-      "s": "其他城邦登录",
-      "en": "Sign in from another city"
-    },
-    {
-      "s": "本浏览器已登录另一座城邦",
-      "en": "Use a city already signed in on this browser"
-    },
-    {
-      "s": "请填写已登录城邦的网址或你的句柄",
-      "en": "Enter the city address or your handle."
-    },
-    {
-      "s": "请填写有效的 HTTPS 城邦网址或句柄",
-      "en": "Enter a valid HTTPS city address or handle."
-    },
-    {
-      "s": "这是当前所在的城邦，请返回上一页选择登录方式",
-      "en": "This is the current city. Go back to choose another way to sign in."
-    },
-    {
-      "s": "无法连接该城邦，请检查网址或网络后再试",
-      "en": "Couldn’t reach that city. Check the address and your connection."
-    },
-    {
-      "s": "该网址未在目录登记为合法城邦",
-      "en": "That address isn’t a registered Pol city."
-    },
-    {
-      "s": "暂时无法向目录核验该城邦身份，请稍后再试",
-      "en": "Couldn’t verify that city in the directory right now. Try again shortly."
-    },
-    {
-      "s": "浏览器拦截了弹出窗口，请允许弹窗后再试。",
-      "en": "Your browser blocked the pop-up window. Allow pop-ups and try again."
-    },
-    {
-      "s": "收到的身份信息未通过目录验证。",
-      "en": "The received identity couldn’t be verified in the directory."
-    },
-    {
-      "s": "登录窗口已关闭，未完成登录。",
-      "en": "The sign-in window was closed before finishing."
-    },
-    {
-      "s": "无法连接城邦，请联网后修改句柄。",
-      "en": "Couldn’t reach the city. Connect to the internet to change your handle."
-    },
-    {
-      "s": "已保存昵称",
-      "en": "Display name saved"
-    },
-    {
-      "s": "已更新句柄",
-      "en": "Handle updated"
-    },
-    {
-      "s": "已更换头像",
-      "en": "Avatar updated"
-    },
-    {
-      "s": "已恢复默认头像",
-      "en": "Restored default avatar"
     },
     {
       "s": "更换头像",
       "en": "Change Avatar"
     },
     {
-      "s": "恢复默认",
-      "en": "Reset"
-    },
-    {
-      "s": "昵称",
-      "en": "Display Name"
-    },
-    {
-      "s": "输入昵称",
-      "en": "Enter a display name"
-    },
-    {
       "s": "保存",
       "en": "Save"
     },
     {
-      "s": "点击设置昵称",
-      "en": "Set a display name"
-    },
-    {
       "s": "未设置",
       "en": "Not set"
-    },
-    {
-      "s": "点击设置句柄",
-      "en": "Set a handle"
     },
     {
       "s": "修改",
@@ -11086,30 +10776,6 @@
       "en": "Set"
     },
     {
-      "s": "无法保存头像",
-      "en": "Couldn’t save avatar"
-    },
-    {
-      "s": "别人用 @名字 找到你，也是你在本城的网址；昵称是大家平时看到的称呼。",
-      "en": "People find you by @handle, which is also your page address here; your nickname is how everyone sees you."
-    },
-    {
-      "s": "选填，默认 {name}",
-      "en": "Optional, defaults to {name}"
-    },
-    {
-      "s": "例如 陈默（选填）",
-      "en": "e.g. Alex Chen (optional)"
-    },
-    {
-      "s": "完善个人名片",
-      "en": "Set up profile card"
-    },
-    {
-      "s": "在本城的昵称（选填）",
-      "en": "Nickname in this city (optional)"
-    },
-    {
       "s": "正在读取…",
       "en": "Reading…"
     },
@@ -11118,12 +10784,998 @@
       "en": "Try again"
     },
     {
-      "s": "登录中继繁忙（429），请稍候点「重试」。",
-      "en": "The sign-in relay is busy (429). Wait a moment and tap Try again."
+      "s": "Sign in or sign up first."
     },
     {
-      "s": "登录中继暂时繁忙，请稍候点「重试」。",
-      "en": "The sign-in relay is temporarily busy. Wait a moment and tap Try again."
+      "s": "Close"
+    },
+    {
+      "s": "Sign Up"
+    },
+    {
+      "s": "Identity"
+    },
+    {
+      "s": "Private encrypted data synced"
+    },
+    {
+      "s": "Received"
+    },
+    {
+      "s": "You stay signed in on {city}."
+    },
+    {
+      "s": "Confirm sign-in on {city}"
+    },
+    {
+      "s": "Opens the city’s sign-in window. Once you approve, your identity and private encrypted data sync automatically."
+    },
+    {
+      "s": "Waiting for approval…"
+    },
+    {
+      "s": "Open Sign-In Window"
+    },
+    {
+      "s": "Try another city"
+    },
+    {
+      "s": "Sign in from another city"
+    },
+    {
+      "s": "Enter another city you’re signed in to in this browser, or your handle there."
+    },
+    {
+      "s": "e.g. zuchiangmai.com or alice.zuchiangmai.com"
+    },
+    {
+      "s": "City address or handle"
+    },
+    {
+      "s": "Verifying…"
+    },
+    {
+      "s": "Continue"
+    },
+    {
+      "s": "This name is taken. Choose another one."
+    },
+    {
+      "s": "This name can’t be used. Choose another one."
+    },
+    {
+      "s": "Couldn’t claim this name: {why}"
+    },
+    {
+      "s": "2 to 32 characters: lowercase letters, numbers and hyphens"
+    },
+    {
+      "s": "Checking…"
+    },
+    {
+      "s": "Cannot reach this city right now; will check automatically once back online"
+    },
+    {
+      "s": "Available"
+    },
+    {
+      "s": "Creating…"
+    },
+    {
+      "s": "Couldn’t create it: {why}"
+    },
+    {
+      "s": "Your name"
+    },
+    {
+      "s": "How others see you"
+    },
+    {
+      "s": "Sign-up progress"
+    },
+    {
+      "s": "Choose a name"
+    },
+    {
+      "s": "People find you by @handle, which is also your page address here; your nickname is how everyone sees you."
+    },
+    {
+      "s": "For example, lin"
+    },
+    {
+      "s": "Name"
+    },
+    {
+      "s": "Display Name"
+    },
+    {
+      "s": "Optional, defaults to {name}"
+    },
+    {
+      "s": "e.g. Alex Chen (optional)"
+    },
+    {
+      "s": "Keys"
+    },
+    {
+      "s": "Created on this device. They never leave it."
+    },
+    {
+      "s": "Created"
+    },
+    {
+      "s": "Generating…"
+    },
+    {
+      "s": "Waiting"
+    },
+    {
+      "s": "Identity ID"
+    },
+    {
+      "s": "Register in the identity directory"
+    },
+    {
+      "s": "Registered"
+    },
+    {
+      "s": "Registering…"
+    },
+    {
+      "s": "Creating your account…"
+    },
+    {
+      "s": "Creation progress"
+    },
+    {
+      "s": "This takes a few seconds."
+    },
+    {
+      "s": "The sign-in relay is busy (429). Wait a moment and tap Try again."
+    },
+    {
+      "s": "The sign-in relay is temporarily busy. Wait a moment and tap Try again."
+    },
+    {
+      "s": "Reading…"
+    },
+    {
+      "s": "Let a new device sign in as “{name}”?"
+    },
+    {
+      "s": "Let a new device sign in as you?"
+    },
+    {
+      "s": "After it signs in, that device can act as you."
+    },
+    {
+      "s": "City"
+    },
+    {
+      "s": "URL"
+    },
+    {
+      "s": "Allow"
+    },
+    {
+      "s": "Check the number"
+    },
+    {
+      "s": "The new device should show the same number."
+    },
+    {
+      "s": "Done"
+    },
+    {
+      "s": "This code has already been used"
+    },
+    {
+      "s": "Create a new one on the new device."
+    },
+    {
+      "s": "OK",
+      "ctx": "acknowledge button"
+    },
+    {
+      "s": "Not handed over"
+    },
+    {
+      "s": "Try again"
+    },
+    {
+      "s": "On the new device, choose “Sign In with Your Phone”, then scan the code it shows."
+    },
+    {
+      "s": "Paste the sign-in link from the new device"
+    },
+    {
+      "s": "OK"
+    },
+    {
+      "s": "This device isn’t signed in"
+    },
+    {
+      "s": "Scan this code with a phone that’s signed in to {city}."
+    },
+    {
+      "s": "Added “{app}” to your Home Screen?"
+    },
+    {
+      "s": "Your identity is there. Open “{app}” from the Home Screen, choose your avatar in the top-right corner, then choose Connect New Device."
+    },
+    {
+      "s": "Connect New Device"
+    },
+    {
+      "s": "This link is incomplete."
+    },
+    {
+      "s": "Create a new code on the new device and scan again."
+    },
+    {
+      "s": "Recovery sheet"
+    },
+    {
+      "s": "Account"
+    },
+    {
+      "s": "Use it to get your identity back on a new device. Anyone who has it can use your identity. Never send it to anyone."
+    },
+    {
+      "s": "Add Account"
+    },
+    {
+      "s": "Couldn’t send the application: {why}"
+    },
+    {
+      "s": "{name} invited you to join this city"
+    },
+    {
+      "s": "Accept Invitation to Join This City"
+    },
+    {
+      "s": "Once you accept, you’re a resident of this city right away: you can host events, post in Plaza and add to Archive."
+    },
+    {
+      "s": "This city"
+    },
+    {
+      "s": "Joining…",
+      "ctx": "accept invite button busy"
+    },
+    {
+      "s": "Accept and Join"
+    },
+    {
+      "s": "Look Around, Join Later"
+    },
+    {
+      "s": "Join This City"
+    },
+    {
+      "s": "Once you join, you’re a resident of this city: you can host events, post in Plaza and add to Archive."
+    },
+    {
+      "s": "Joining…"
+    },
+    {
+      "s": "Apply to Join This City"
+    },
+    {
+      "s": "Once a coordinator approves, you’re a resident of this city: you can host events, post in Plaza and add to Archive."
+    },
+    {
+      "s": "Introduce yourself briefly (optional, for coordinators to check)"
+    },
+    {
+      "s": "Introduction"
+    },
+    {
+      "s": "Have an invite code?"
+    },
+    {
+      "s": "Join with an Invite Code"
+    },
+    {
+      "s": "Sending…"
+    },
+    {
+      "s": "Send Application"
+    },
+    {
+      "s": "Look Around, Apply Later"
+    },
+    {
+      "s": "Recovery Key"
+    },
+    {
+      "s": "Not saved yet"
+    },
+    {
+      "s": "Confirmed"
+    },
+    {
+      "s": "Waiting for a coordinator to admit you"
+    },
+    {
+      "s": "Not joined yet"
+    },
+    {
+      "s": "Welcome, {name}"
+    },
+    {
+      "s": "Welcome"
+    },
+    {
+      "s": "You"
+    },
+    {
+      "s": "Once a coordinator approves, you’re a resident of this city."
+    },
+    {
+      "s": "You can apply to join this city from Passport at any time."
+    },
+    {
+      "s": "Go to Home"
+    },
+    {
+      "s": "Set up profile card"
+    },
+    {
+      "s": "Create"
+    },
+    {
+      "s": "Join"
+    },
+    {
+      "s": "How to save it"
+    },
+    {
+      "s": "Password manager"
+    },
+    {
+      "s": "Recovery sheet image"
+    },
+    {
+      "s": "Couldn’t copy. Select the key and copy it yourself."
+    },
+    {
+      "s": "Copy Key"
+    },
+    {
+      "s": "Open the Passwords app or your password manager and add a new website password:"
+    },
+    {
+      "s": "Website"
+    },
+    {
+      "s": "Username"
+    },
+    {
+      "s": "Copy"
+    },
+    {
+      "s": "Password"
+    },
+    {
+      "s": "Paste the key you just copied"
+    },
+    {
+      "s": "Save Image"
+    },
+    {
+      "s": "If the download doesn’t start, touch and hold the image above to save it to Photos."
+    },
+    {
+      "s": "That’s your old recovery key, which is no longer used. Use the new one, which starts with p256."
+    },
+    {
+      "s": "Couldn’t find a recovery sheet QR code in this image."
+    },
+    {
+      "s": "This recovery sheet belongs to another identity."
+    },
+    {
+      "s": "Select here to fill it in from your password manager"
+    },
+    {
+      "s": "Choose the “{name}” entry in your password manager."
+    },
+    {
+      "s": "Choose Recovery Sheet Image"
+    },
+    {
+      "s": "From your photos or files. The QR code is read only on this device."
+    },
+    {
+      "s": "New recovery key"
+    },
+    {
+      "s": "If you change or lose your device, only this key can recover your account."
+    },
+    {
+      "s": "Confirm that you saved it"
+    },
+    {
+      "s": "Get it from where you just saved it."
+    },
+    {
+      "s": "Recovery key confirmed"
+    },
+    {
+      "s": "Go Back and Save It Again"
+    },
+    {
+      "s": "Save Recovery Key"
+    },
+    {
+      "s": "If you change or lose your device, only this key can recover your account. Keep it safe, and never send it to anyone."
+    },
+    {
+      "s": "Your old recovery key is no longer used"
+    },
+    {
+      "s": "Don’t use the key from the previous version anymore. If you change or lose your device, use this new recovery key to get your identity back."
+    },
+    {
+      "s": "I’ve Saved It"
+    },
+    {
+      "s": "I’ve Saved It to Photos"
+    },
+    {
+      "s": "This page was opened by the site you’re signing in to."
+    },
+    {
+      "s": "This site has no identity on this device."
+    },
+    {
+      "s": "Waiting for the request…"
+    },
+    {
+      "s": "Verifying city…"
+    },
+    {
+      "s": "Can’t sign in to this site"
+    },
+    {
+      "s": "The sign-in page can’t be opened inside another page."
+    },
+    {
+      "s": "This is already the current city."
+    },
+    {
+      "s": "Couldn’t verify {origin} in the directory. Sign-in was declined for your safety."
+    },
+    {
+      "s": "{origin} isn’t a registered Pol city. Sign-in was declined."
+    },
+    {
+      "s": "Sign in to {city}?"
+    },
+    {
+      "s": "Approving syncs your identity and private encrypted data to {origin}."
+    },
+    {
+      "s": "This identity"
+    },
+    {
+      "s": "You’re signed out here. Choose an account to sign in to {origin}:"
+    },
+    {
+      "s": "Choose an account to sign in to {origin}:"
+    },
+    {
+      "s": "Approve Sign-In"
+    },
+    {
+      "s": "Switch"
+    },
+    {
+      "s": "Recovery and devices"
+    },
+    {
+      "s": "Recovery key not saved"
+    },
+    {
+      "s": "If you lose this device, you can’t get your identity back without it."
+    },
+    {
+      "s": "Switch Account"
+    },
+    {
+      "s": "Sign Out"
+    },
+    {
+      "s": "Open in your system browser"
+    },
+    {
+      "s": "You’re in an in-app browser, like the one in WeChat. An identity created here won’t carry over to Safari or Chrome, and the recovery sheet image may not download. Open the menu in the top-right corner and choose to open this page in your browser."
+    },
+    {
+      "s": "Choose an account saved on this device, or sign in another way."
+    },
+    {
+      "s": "Scan with a device that’s already signed in, or sign in with your recovery key."
+    },
+    {
+      "s": "This account’s recovery key hasn’t been saved yet. If you remove the account from this device, you can never get it back."
+    },
+    {
+      "s": "Remove {name} from this device? To sign in here again, you’ll need to scan with a signed-in device or use the recovery key."
+    },
+    {
+      "s": "Discard and Remove"
+    },
+    {
+      "s": "Remove",
+      "ctx": "confirm dialog action"
+    },
+    {
+      "s": "Cancel"
+    },
+    {
+      "s": "Remove {name} from This Device"
+    },
+    {
+      "s": "Remove"
+    },
+    {
+      "s": "Scan to Sign In"
+    },
+    {
+      "s": "A phone or computer already signed in to this city"
+    },
+    {
+      "s": "Fastest"
+    },
+    {
+      "s": "Sign in from another city",
+      "ctx": "sign-in option"
+    },
+    {
+      "s": "Use a city already signed in on this browser"
+    },
+    {
+      "s": "Use Recovery Key"
+    },
+    {
+      "s": "Recovery sheet image, or the key in your password manager"
+    },
+    {
+      "s": "Don’t have an account?"
+    },
+    {
+      "s": "Sign Up",
+      "ctx": "new account option"
+    },
+    {
+      "s": "Have a recovery key from the old version?"
+    },
+    {
+      "s": "Upgrade Old Identity"
+    },
+    {
+      "s": "Add Another Account"
+    },
+    {
+      "s": "Your current account stays on this device, and you can switch back anytime."
+    },
+    {
+      "s": "Choose a name to create a new account"
+    },
+    {
+      "s": "Sign In with Your Phone"
+    },
+    {
+      "s": "Open “{city}” on a device that’s signed in"
+    },
+    {
+      "s": "Open this city on a device that’s signed in"
+    },
+    {
+      "s": "Choose your avatar, then “Connect New Device”, or use your phone’s camera"
+    },
+    {
+      "s": "Scan this QR code"
+    },
+    {
+      "s": "Expires in {time}"
+    },
+    {
+      "s": "Copy Link"
+    },
+    {
+      "s": "Code expired"
+    },
+    {
+      "s": "Couldn’t Sign In"
+    },
+    {
+      "s": "The information received couldn’t be verified. Scan again."
+    },
+    {
+      "s": "Sign-in canceled for your safety"
+    },
+    {
+      "s": "The numbers don’t match. Create a new code and try again."
+    },
+    {
+      "s": "Is this you?"
+    },
+    {
+      "s": "Does the signed-in device show the same number?"
+    },
+    {
+      "s": "Your current identity stays on this device, and you can switch back anytime."
+    },
+    {
+      "s": "They Match, Sign In"
+    },
+    {
+      "s": "Your other device still works as before."
+    },
+    {
+      "s": "Couldn’t sign in: the information received couldn’t be verified."
+    },
+    {
+      "s": "Coordinator"
+    },
+    {
+      "s": "Curator"
+    },
+    {
+      "s": "Inviter"
+    },
+    {
+      "s": "Resident"
+    },
+    {
+      "s": "Visitor"
+    },
+    {
+      "s": "Reading…",
+      "ctx": "status row text"
+    },
+    {
+      "s": "Welcome back, {name}"
+    },
+    {
+      "s": "Welcome back"
+    },
+    {
+      "s": "Sign-in progress"
+    },
+    {
+      "s": "Nickname in this city (optional)"
+    },
+    {
+      "s": "No identity has this handle"
+    },
+    {
+      "s": "Couldn’t find it: {why}"
+    },
+    {
+      "s": "Couldn’t sign in: {why}"
+    },
+    {
+      "s": "Account and recovery key read from the recovery sheet."
+    },
+    {
+      "s": "Added a new key for this device"
+    },
+    {
+      "s": "Restored"
+    },
+    {
+      "s": "Your other signed-in devices keep working as before."
+    },
+    {
+      "s": "Restoring…"
+    },
+    {
+      "s": "Adding a new key for this device…"
+    },
+    {
+      "s": "Restore progress"
+    },
+    {
+      "s": "Sign in as this identity?"
+    },
+    {
+      "s": "Your account is:"
+    },
+    {
+      "s": "Adds a new key for this device. Your other signed-in devices stay signed in."
+    },
+    {
+      "s": "That’s Me, Sign In"
+    },
+    {
+      "s": "No, Try Another"
+    },
+    {
+      "s": "Get your recovery key"
+    },
+    {
+      "s": "Get it from where you saved it."
+    },
+    {
+      "s": "Handle or Identity ID"
+    },
+    {
+      "s": "Select a field, and your password manager will suggest the entry you saved for this site."
+    },
+    {
+      "s": "Read. Choose another"
+    },
+    {
+      "s": "If you change or lose your device, only this key can get your identity back. You haven’t confirmed that you saved it."
+    },
+    {
+      "s": "There’s no identity on this device yet."
+    },
+    {
+      "s": "Not confirmed"
+    },
+    {
+      "s": "Needs confirmation"
+    },
+    {
+      "s": "Saved"
+    },
+    {
+      "s": "Not on this device"
+    },
+    {
+      "s": "This handle is taken. Choose another."
+    },
+    {
+      "s": "Couldn’t reach the city. Connect to the internet to change your handle."
+    },
+    {
+      "s": "This handle can't be used. Choose another."
+    },
+    {
+      "s": "Display name saved"
+    },
+    {
+      "s": "Handle updated"
+    },
+    {
+      "s": "Avatar updated"
+    },
+    {
+      "s": "Restored default avatar"
+    },
+    {
+      "s": "Change Avatar"
+    },
+    {
+      "s": "Reset"
+    },
+    {
+      "s": "Enter a display name"
+    },
+    {
+      "s": "Save"
+    },
+    {
+      "s": "Set a display name"
+    },
+    {
+      "s": "Edit"
+    },
+    {
+      "s": "Not set"
+    },
+    {
+      "s": "Handle"
+    },
+    {
+      "s": "Set a handle"
+    },
+    {
+      "s": "Change"
+    },
+    {
+      "s": "Set"
+    },
+    {
+      "s": "Copied"
+    },
+    {
+      "s": "Couldn’t copy."
+    },
+    {
+      "s": "PLC registration"
+    },
+    {
+      "s": "Not registered"
+    },
+    {
+      "s": "Recovery"
+    },
+    {
+      "s": "If you change or lose your device, use it to get your identity back."
+    },
+    {
+      "s": "Devices"
+    },
+    {
+      "s": "Advanced"
+    },
+    {
+      "s": "Public key"
+    },
+    {
+      "s": "Returns to the signed-out view for new users. This account stays on this device, so you can sign in to switch back."
+    },
+    {
+      "s": "This device holds the only recovery key. If you remove it from this device now, you can never get this identity back."
+    },
+    {
+      "s": "Save Recovery Key First"
+    },
+    {
+      "s": "Discard Identity and Remove"
+    },
+    {
+      "s": "Removing it from this device clears its keys and data here. To sign in on this device again, you’ll need to scan with a signed-in device or use your recovery key."
+    },
+    {
+      "s": "Remove from This Device"
+    },
+    {
+      "s": "Remove Account from This Device…"
+    },
+    {
+      "s": "Saved to your password manager"
+    },
+    {
+      "s": "This device deleted its copy. On a new device, enter it on the sign-in page."
+    },
+    {
+      "s": "This device doesn’t keep the recovery key"
+    },
+    {
+      "s": "On a new device, fill it in from your password manager."
+    },
+    {
+      "s": "You can get this key back"
+    },
+    {
+      "s": "Time to confirm it"
+    },
+    {
+      "s": "Not confirmed as saved yet"
+    },
+    {
+      "s": "Last confirmed: {day} · this device also keeps a copy"
+    },
+    {
+      "s": "After you save it, get it back once to confirm, so you can get your identity back on another device"
+    },
+    {
+      "s": "Confirm Again"
+    },
+    {
+      "s": "Confirm"
+    },
+    {
+      "s": "Hide"
+    },
+    {
+      "s": "Show"
+    },
+    {
+      "s": "Save to a Password Manager"
+    },
+    {
+      "s": "Copy the key and add a new login to your password manager: website {site}, username {name}, and paste the key as the password."
+    },
+    {
+      "s": "Copy Username"
+    },
+    {
+      "s": "Save Recovery Sheet Image"
+    },
+    {
+      "s": "One image with your account, key and a QR code. Save it in your photos or files. On a new device, choose this image to get your identity back."
+    },
+    {
+      "s": "If you change or lose your device, use it to get your identity back. Never send it to anyone."
+    },
+    {
+      "s": "Get it from where you saved it.",
+      "ctx": "keeping section lead"
+    },
+    {
+      "s": "Confirmed: you can get this key back."
+    },
+    {
+      "s": "You’ll be asked again in a week."
+    },
+    {
+      "s": "Verify your recovery key"
+    },
+    {
+      "s": "You’ll be asked to verify it now and then, to make sure you can still find it."
+    },
+    {
+      "s": "Not Now"
+    },
+    {
+      "s": "Verify"
+    },
+    {
+      "s": "This device still has a copy"
+    },
+    {
+      "s": "Save it now. If you change or lose your device, it’s the only way to get your identity back."
+    },
+    {
+      "s": "Saved, Verify Now"
+    },
+    {
+      "s": "Enter your recovery key"
+    },
+    {
+      "s": "Get it from where you saved it: your password manager or the recovery sheet image."
+    },
+    {
+      "s": "Recovery key is correct. Keep it safe."
+    },
+    {
+      "s": "Forgot your key?"
+    },
+    {
+      "s": "Couldn’t claim this name"
+    },
+    {
+      "s": "The directory doesn’t have this identity"
+    },
+    {
+      "s": "The directory answered {status}"
+    },
+    {
+      "s": "Couldn’t save avatar"
+    },
+    {
+      "s": "The recovery key doesn’t match"
+    },
+    {
+      "s": "This identity has been deactivated"
+    },
+    {
+      "s": "The directory’s records for this identity don’t match ({why})"
+    },
+    {
+      "s": "Enter the city address or your handle."
+    },
+    {
+      "s": "Enter a valid HTTPS city address or handle."
+    },
+    {
+      "s": "This is the current city. Go back to choose another way to sign in."
+    },
+    {
+      "s": "Couldn’t reach that city. Check the address and your connection."
+    },
+    {
+      "s": "That address isn’t a registered Pol city."
+    },
+    {
+      "s": "Couldn’t verify that city in the directory right now. Try again shortly."
+    },
+    {
+      "s": "Your browser blocked the pop-up window. Allow pop-ups and try again."
+    },
+    {
+      "s": "The received identity couldn’t be verified in the directory."
+    },
+    {
+      "s": "The sign-in window was closed before finishing."
     }
   ],
   "pol-services": [
@@ -13049,10 +13701,6 @@
       "en": "Not held: the city closed"
     },
     {
-      "s": "已确认",
-      "en": "Confirmed"
-    },
-    {
       "s": "未通过",
       "en": "Declined"
     },
@@ -13147,10 +13795,6 @@
     {
       "s": "确认签到",
       "en": "Confirm Check-In"
-    },
-    {
-      "s": "创建",
-      "en": "Create"
     },
     {
       "s": "Confirmed"
@@ -14025,18 +14669,6 @@
   ],
   "pol-shell": [
     {
-      "s": "找不到这个页面",
-      "en": "Page Not Found"
-    },
-    {
-      "s": "地址可能输入有误，或该页面已移除。",
-      "en": "The address may be mistyped, or this page was removed."
-    },
-    {
-      "s": "返回上一页",
-      "en": "Go Back"
-    },
-    {
       "s": "注册",
       "en": "Sign Up"
     },
@@ -14047,14 +14679,6 @@
     {
       "s": "已关闭",
       "en": "Closed"
-    },
-    {
-      "s": "这座城已于 {date}关闭，只能查看。",
-      "en": "This city closed on {date}. You can only view it."
-    },
-    {
-      "s": "只显示最近的记录",
-      "en": "Showing recent records only"
     },
     {
       "s": "签",
@@ -14081,40 +14705,12 @@
       "en": "Signed Records"
     },
     {
-      "s": "快速跳转",
-      "en": "Quick Jump"
-    },
-    {
-      "s": "搜索或快速跳转…",
-      "en": "Search or jump to…"
-    },
-    {
-      "s": "搜索应用或前往页面…",
-      "en": "Search apps or pages…"
-    },
-    {
-      "s": "没有匹配的应用或页面",
-      "en": "No matching apps or pages"
-    },
-    {
       "s": "当前",
       "en": "Current"
     },
     {
-      "s": "↑↓ 选择 · ↵ 前往 · Esc 关闭",
-      "en": "↑↓ Navigate · ↵ Open · Esc Close"
-    },
-    {
       "s": "未找到花园",
       "en": "Garden Not Found"
-    },
-    {
-      "s": "此页面不在内嵌窗口中运行，请在浏览器新标签页中打开。",
-      "en": "This page does not run in an embedded frame. Open it in a new browser tab."
-    },
-    {
-      "s": "在浏览器中打开",
-      "en": "Open in Browser"
     },
     {
       "s": "复制链接",
@@ -14133,6 +14729,185 @@
     },
     {
       "s": "Yesterday {time}"
+    },
+    {
+      "s": "This city"
+    },
+    {
+      "s": "Switch App"
+    },
+    {
+      "s": "Back to {name} Home"
+    },
+    {
+      "s": "Search or jump to…"
+    },
+    {
+      "s": "Switch to another app"
+    },
+    {
+      "s": "Vault"
+    },
+    {
+      "s": "Signed Records"
+    },
+    {
+      "s": "Quick Jump"
+    },
+    {
+      "s": "Cancel"
+    },
+    {
+      "s": "Search apps or pages…"
+    },
+    {
+      "s": "No matching apps or pages"
+    },
+    {
+      "s": "Current"
+    },
+    {
+      "s": "↑↓ Navigate · ↵ Open · Esc Close"
+    },
+    {
+      "s": "This city closed on {date}. You can only view it."
+    },
+    {
+      "s": "needs a connection"
+    },
+    {
+      "s": "Sign In or Sign Up"
+    },
+    {
+      "s": "Introduction (optional, for coordinators)"
+    },
+    {
+      "s": "City name or address"
+    },
+    {
+      "s": "Go"
+    },
+    {
+      "s": "There’s no city at this address."
+    },
+    {
+      "s": "Closed on {date}"
+    },
+    {
+      "s": "Closed"
+    },
+    {
+      "s": "Connecting…"
+    },
+    {
+      "s": "Identity not registered"
+    },
+    {
+      "s": "Registering with PLC…",
+      "ctx": "status line"
+    },
+    {
+      "s": "Sending {n, plural, one {# item} other {# items}}…"
+    },
+    {
+      "s": "Updated {time}"
+    },
+    {
+      "s": "{n, plural, one {# item} other {# items}} not sent"
+    },
+    {
+      "s": "Showing recent records only"
+    },
+    {
+      "s": "Syncing…"
+    },
+    {
+      "s": "Sign Up"
+    },
+    {
+      "s": "Install apps from Workshop"
+    },
+    {
+      "s": "Welcome to this city"
+    },
+    {
+      "s": "PLC doesn’t have this identity, so what you write can’t be sent for now."
+    },
+    {
+      "s": "Not Now"
+    },
+    {
+      "s": "Registering with PLC…"
+    },
+    {
+      "s": "Register Again"
+    },
+    {
+      "s": "Not sent"
+    },
+    {
+      "s": "Sending…"
+    },
+    {
+      "s": "Requires the “{service}” service from this city."
+    },
+    {
+      "s": "This page does not run in an embedded frame. Open it in a new browser tab."
+    },
+    {
+      "s": "Open in Browser"
+    },
+    {
+      "s": "Link Copied"
+    },
+    {
+      "s": "Copy Link"
+    },
+    {
+      "s": "Address from the old version"
+    },
+    {
+      "s": "Page Not Found",
+      "ctx": "panel title"
+    },
+    {
+      "s": "This address is from the old version (V0.2). The new version can’t read what old invite links, city addresses and proof pages contain."
+    },
+    {
+      "s": "Your identity and records from the old version are still on your own device. Open the home page on that device and follow the steps to upgrade. For an invite, ask your inviter for a new one."
+    },
+    {
+      "s": "Page Not Found"
+    },
+    {
+      "s": "Go Back"
+    },
+    {
+      "s": "The address may be mistyped, or this page was removed."
+    },
+    {
+      "s": "Written by You"
+    },
+    {
+      "s": "Write a Note"
+    },
+    {
+      "s": "Write something"
+    },
+    {
+      "s": "Send"
+    },
+    {
+      "s": "(No text)"
+    },
+    {
+      "s": "Rejected"
+    },
+    {
+      "s": "This app has no page."
+    },
+    {
+      "s": "This app isn’t installed."
     }
   ],
   "pol-passport": [
@@ -14159,6 +14934,9 @@
     {
       "s": "无法连接到这座城，请联网后再试。",
       "en": "Could not reach this city. Connect to the internet and try again."
+    },
+    {
+      "s": "Application sent. Waiting for a coordinator to admit you."
     }
   ],
   "local": [
@@ -15625,10 +16403,6 @@
       "en": "On"
     },
     {
-      "s": "复制密钥",
-      "en": "Copy Key"
-    },
-    {
       "s": "Fill in all R2 or S3 settings first."
     },
     {
@@ -15806,10 +16580,6 @@
     {
       "s": "协调者",
       "en": "Coordinator"
-    },
-    {
-      "s": "访客",
-      "en": "Guest"
     },
     {
       "s": "刷新",
@@ -16425,6 +17195,12 @@
       "s": "插槽注册表与 React 渲染器，照 DeepSeek Harness",
       "ctx": "Description: what a system component shipped with pol does",
       "en": "Slot registry and React renderer."
+    },
+    {
+      "s": "New version"
+    },
+    {
+      "s": "{version} asks for more access and needs your approval."
     }
   ],
   "pol-embassy": [
@@ -17182,10 +17958,6 @@
       "en": "Cancel"
     },
     {
-      "s": "创建",
-      "en": "Create"
-    },
-    {
       "s": "人群",
       "en": "Cohort"
     },
@@ -17427,5 +18199,6 @@
   "pol-upgrade": [],
   "passport": [],
   "kiln": [],
-  "bulletin": []
+  "bulletin": [],
+  "kernel": []
 }

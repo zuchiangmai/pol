@@ -19,7 +19,7 @@ export function apply(ctx: Context): void {
   const words: Words = { os: ctx.locale.bind("os") as Say, log: ctx.locale.bind("log") as Say };
   const back = (): void => layout.back();
 
-  layout.page({ key: "shell.notes", exact: ["/notes"], title: () => words.log("日志") });
+  layout.page({ key: "shell.notes", exact: ["/notes"], title: () => words.log("Log") });
   ctx.inject(["store", "projections"], (c) => {
     const model = notesModel({
       store: c.store,

@@ -28,7 +28,6 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 import { claimed, claimHandle } from "../src/handle.ts";
 import { accountOf } from "../src/recover.ts";
 import {
-  NO_MATCH,
   NOT_SAVED,
   type Rotation,
   readRecoveryKey,
@@ -68,9 +67,9 @@ test("removing an account from this device never asks for a saved recovery key, 
   const forget = async () => {
     forgotten++;
   };
-  expect(removeRefusal({ rotation })).toBe(NOT_SAVED);
-  expect(NOT_SAVED).toBe("本机未保存恢复密钥，请勿从本机退出");
-  expect(await removeFromDevice({ rotation }, forget)).toBe(NOT_SAVED);
+  expect(removeRefusal({ rotation })).toBe("本机未保存恢复密钥，请勿从本机退出");
+  expect(NOT_SAVED).toBe("The recovery key isn’t saved on this device. Don’t sign out of this device.");
+  expect(await removeFromDevice({ rotation }, forget)).toBe("本机未保存恢复密钥，请勿从本机退出");
   expect(forgotten).toBe(0);
   expect(await removeFromDevice({ rotation }, forget, true)).toBeUndefined();
   expect(forgotten).toBe(1);
@@ -243,7 +242,7 @@ test("a key that is not the identity's recovery key changes nothing", async () =
   const { did, op } = await createGenesis({ rotation: rotationKey("p256", rotation.secret), zuKeys: [secretKeySigner(mine).pub] });
   await submitOperation(directory, did, op);
   const other: Rotation = { curve: "p256", secret: randomRotationSecret("p256") };
-  await expect(recover(did, other, env)).rejects.toThrow(NO_MATCH);
+  await expect(recover(did, other, env)).rejects.toThrow("恢复密钥不匹配");
   const resolver = new DidResolver({ directory, refreshMs: 0, ttlMs: 0 });
   expect(await resolver.isCurrentKey(did, secretKeySigner(mine).pub)).toBe(true);
 });

@@ -2,7 +2,7 @@ import { base64Encode, base64urlEncode, publicKeyOf, randomRotationSecret, rando
 import { expect, test } from "vitest";
 import { type Held, keysHere } from "../src/keys.ts";
 import { personModel } from "../src/person.ts";
-import { NOT_SAVED, recoveryText } from "../src/recovery.ts";
+import { recoveryText } from "../src/recovery.ts";
 
 function device(start: Held | undefined, clock = { now: 1794528000000 }) {
   const keys = keysHere(undefined);
@@ -165,8 +165,8 @@ test("signing out never asks for the recovery key and keeps every account in the
     ["did:zu:abc", false],
   ]);
 
-  expect(api.removeRefusal()).toBe(NOT_SAVED);
-  expect(await api.removeAccount()).toBe(NOT_SAVED);
+  expect(api.removeRefusal()).toBe("本机未保存恢复密钥，请勿从本机退出");
+  expect(await api.removeAccount()).toBe("本机未保存恢复密钥，请勿从本机退出");
   expect(await api.removeAccount(undefined, true)).toBeUndefined();
   expect(purged).toEqual(["did:zu:kai"]);
   expect(api.person.getSnapshot()).toBeUndefined();

@@ -325,13 +325,13 @@ function register(ctx: Context): void {
         key,
         date: new Date(),
         words: {
-          title: t("恢复单"),
-          account: t("账号"),
-          key: words.kernel("恢复密钥"),
-          warning: t("换设备时用它找回身份。谁拿到它，谁就能用你的身份。不要发给任何人。"),
+          title: t("Recovery sheet"),
+          account: t("Account"),
+          key: words.kernel("Recovery key"),
+          warning: t("Use it to get your identity back on a new device. Anyone who has it can use your identity. Never send it to anyone."),
         },
       }),
-    fileName: (p) => `${t("恢复单")}-${cityName()}-${p.handle ?? p.name ?? p.did.slice(-6)}.png`,
+    fileName: (p) => `${t("Recovery sheet")}-${cityName()}-${p.handle ?? p.name ?? p.did.slice(-6)}.png`,
     canShare: canShareSheet,
     share: shareSheet,
     read: async (file) => (await import("@pol/qr")).readImage(file),
@@ -452,19 +452,19 @@ function register(ctx: Context): void {
     refuse: sameGiver.refuse,
   };
   const at = (key: string, exact: string, title: () => string): void => void layout.page({ key, exact: [exact], title });
-  at(PAGES.new, "/new", () => t("注册"));
-  at(PAGES.receive, "/receive", () => words.kernel("登录"));
-  at(PAGES.add, "/receive/add", () => t("添加账户"));
-  at(PAGES.ways, "/receive/ways", () => words.kernel("登录"));
-  at(PAGES.give, "/give", () => t("连接新设备"));
-  at(PAGES.scan, "/receive/scan", () => words.kernel("登录"));
-  at(PAGES.city, "/receive/city", () => words.kernel("登录"));
-  at(PAGES.recover, "/recover", () => words.kernel("登录"));
-  at(PAGES.key, "/new/key", () => (joiningKey.getSnapshot() ? t("注册") : words.kernel("恢复密钥")));
-  at(PAGES.join, "/new/join", () => t("注册"));
-  at(PAGES.done, "/new/done", () => t("注册"));
-  at(PAGES.link, "/link", () => t("连接新设备"));
-  at(PAGES.login, "/login", () => words.kernel("登录"));
+  at(PAGES.new, "/new", () => t("Sign Up"));
+  at(PAGES.receive, "/receive", () => words.kernel("Sign In"));
+  at(PAGES.add, "/receive/add", () => t("Add Account"));
+  at(PAGES.ways, "/receive/ways", () => words.kernel("Sign In"));
+  at(PAGES.give, "/give", () => t("Connect New Device"));
+  at(PAGES.scan, "/receive/scan", () => words.kernel("Sign In"));
+  at(PAGES.city, "/receive/city", () => words.kernel("Sign In"));
+  at(PAGES.recover, "/recover", () => words.kernel("Sign In"));
+  at(PAGES.key, "/new/key", () => (joiningKey.getSnapshot() ? t("Sign Up") : words.kernel("Recovery key")));
+  at(PAGES.join, "/new/join", () => t("Sign Up"));
+  at(PAGES.done, "/new/done", () => t("Sign Up"));
+  at(PAGES.link, "/link", () => t("Connect New Device"));
+  at(PAGES.login, "/login", () => words.kernel("Sign In"));
   const locale = "pol-identity";
   ctx.slots.register({ name: "main", key: PAGES.new, locale, inject: () => createFace }, CreatePage);
   ctx.slots.register({ name: "main", key: PAGES.receive, locale, inject: () => receiveFace }, ReceivePage);

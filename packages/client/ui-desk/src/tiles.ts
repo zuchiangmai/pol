@@ -23,9 +23,9 @@ export function tileMarks(title: string, error: string | undefined, signal: Tile
   const failed = error !== undefined;
   const waiting = !failed && signal !== undefined && signal.waiting > 0 ? signal.waiting : 0;
   const unread = !failed && signal?.unread === true;
-  const note = failed ? tOs("出错") : waiting > 0 && signal?.label ? sentence(app, signal.label, { n: waiting }) : "";
+  const note = failed ? tOs("Couldn’t run") : waiting > 0 && signal?.label ? sentence(app, signal.label, { n: waiting }) : "";
   const count = waiting > 0 ? (waiting > 99 ? "99+" : String(waiting)) : undefined;
-  const label = [title, note, waiting > 0 && note === "" ? tOs("{n} 项待处理", { n: waiting }) : "", unread ? tOs("有新消息") : ""]
+  const label = [title, note, waiting > 0 && note === "" ? tOs("{n} waiting", { n: waiting }) : "", unread ? tOs("New messages") : ""]
     .filter(Boolean)
     .join("：");
   return { state: failed ? "3" : undefined, note, count, dot: count === undefined && unread, label };

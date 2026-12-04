@@ -231,6 +231,15 @@ test("a sentence held apart from its calls moves in every domain its file reads 
   expect(out.book.packs.ja?.relay?.[now]).toBeUndefined();
 });
 
+test("punctuation held apart from a call stays as it is: it is how the code lays words out, not a sentence", () => {
+  const page = `export const A = (t, parts) => parts.join("：") + t("：");`;
+  const old = h("：");
+  const r = repo({ [INDEX]: REG, [PAGE]: page }, { packs: { en: { board: { [old]: ": " } } } });
+  const out = moveSentences(r, readBook(r), data(), [PAGE]);
+  expect(out.problems).toEqual([]);
+  expect(out.texts.get(PAGE)).toBe(`export const A = (t, parts) => parts.join("：") + t(": ");`);
+});
+
 test("Chinese the code compares against stays as it is: it is what another app sends, not what pol says", () => {
   const page = [
     `export const A = (t, child) => (child === "未发送" ? t("未发送") : null);`,
@@ -245,6 +254,25 @@ test("Chinese the code compares against stays as it is: it is what another app s
       `export const B = (k) => { switch (k) { case "未发送": return 1; } return "未发送" !== k; };`,
     ].join("\n"),
   );
+});
+
+test("a plural's branches are words, not placeholders: only the arguments must match", () => {
+  const zh = "{n, plural, other {{who} 的 # 条记录}}";
+  const en = "{n, plural, one {{who}’s record} other {{who}’s records}}";
+  const r = repo(
+    { [INDEX]: REG, [PAGE]: `export const A = (t) => t("${zh}", { n: 1, who: "x" });` },
+    { packs: { en: { board: { [h(zh)]: en } } } },
+  );
+  const out = moveSentences(r, readBook(r), data(), [PAGE]);
+  expect(out.problems).toEqual([]);
+  expect(out.texts.get(PAGE)).toContain(`t("${en}"`);
+  const wrong = repo(
+    { [INDEX]: REG, [PAGE]: `export const A = (t) => t("${zh}", { n: 1, who: "x" });` },
+    { packs: { en: { board: { [h(zh)]: "{n, plural, one {record} other {records}}" } } } },
+  );
+  expect(moveSentences(wrong, readBook(wrong), data(), [PAGE]).problems).toEqual([
+    expect.stringMatching(/placeholders: .* says \{n\} \{who\}, its English .* says \{n\}$/),
+  ]);
 });
 
 test("a sentence whose English has other placeholders than its Chinese is reported", () => {

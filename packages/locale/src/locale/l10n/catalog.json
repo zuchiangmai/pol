@@ -2305,12 +2305,6 @@
     "src/apps/curate/view.jsx"
    ]
   },
-  "1ffqgomaa2j": {
-   "s": "离线",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
   "1y1w18eey1s": {
    "s": "移除「{place}」",
    "prev": [
@@ -2920,12 +2914,6 @@
   },
   "1vpit27mb4k": {
    "s": "选择",
-   "f": [
-    "src/apps/echo/view.jsx"
-   ]
-  },
-  "0axc6r4vjug": {
-   "s": "重新生成",
    "f": [
     "src/apps/echo/view.jsx"
    ]
@@ -3709,13 +3697,6 @@
     "src/apps/embassy/index.js"
    ]
   },
-  "0eeeq36uu9k": {
-   "s": "自我介绍",
-   "f": [
-    "src/apps/embassy/index.js",
-    "src/apps/embassy/work.jsx"
-   ]
-  },
   "0vo1ereipze": {
    "s": "让 {name} 卸任？",
    "f": [
@@ -4046,12 +4027,6 @@
   },
   "01tcse9gvc1": {
    "s": "正在打开…",
-   "f": [
-    "src/apps/embassy/view.jsx"
-   ]
-  },
-  "1ffqgomaa2j": {
-   "s": "离线",
    "f": [
     "src/apps/embassy/view.jsx"
    ]
@@ -6517,12 +6492,6 @@
     "src/apps/events/ticket.tsx"
    ]
   },
-  "1ffqgomaa2j": {
-   "s": "离线",
-   "f": [
-    "src/apps/events/view.jsx"
-   ]
-  },
   "27vhvq9swk3": {
    "s": "返回桌面",
    "f": [
@@ -6595,13 +6564,6 @@
   "1kju1ophz1i": {
    "s": "移除",
    "ctx": "Button: stop this person from being a recorder",
-   "f": [
-    "src/apps/events/index.js"
-   ]
-  },
-  "0smwqo3b1oo": {
-   "s": "提交",
-   "ctx": "Button: submit this event to the city for review; it joins the city calendar once approved",
    "f": [
     "src/apps/events/index.js"
    ]
@@ -7733,12 +7695,6 @@
     "src/apps/garden/view.jsx"
    ]
   },
-  "1ffqgomaa2j": {
-   "s": "离线",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
   "1pdmghl0dor": {
    "s": "移动到",
    "f": [
@@ -8132,15 +8088,6 @@
     "src/apps/hall/index.js"
    ]
   },
-  "259bmpgr2ef": {
-   "s": "新版本",
-   "prev": [
-    "0czha0w4euy"
-   ],
-   "f": [
-    "src/apps/hall/index.js"
-   ]
-  },
   "2b2i5rdxx0e": {
    "s": "本机",
    "f": [
@@ -8314,8 +8261,14 @@
     "src/apps/hall/view.jsx"
    ]
   },
-  "0iv803b4qwb": {
-   "s": "高级",
+  "1g5mx71ihrr": {
+   "s": "Identity",
+   "f": [
+    "src/apps/hall/view.jsx"
+   ]
+  },
+  "0wwqg8eyh8w": {
+   "s": "Apps",
    "f": [
     "src/apps/hall/view.jsx"
    ]
@@ -9999,12 +9952,6 @@
     "src/apps/health/ocr-import.tsx"
    ]
   },
-  "1eq1oxrwsy8": {
-   "s": "稍后再说",
-   "f": [
-    "src/apps/health/ocr-import.tsx"
-   ]
-  },
   "0u174iv45d3": {
    "s": "识别失败，请重试",
    "f": [
@@ -11546,6 +11493,12 @@
    "f": [
     "src/apps/health/whoop.tsx"
    ]
+  },
+  "1smt2v73fdy": {
+   "s": "Couldn’t copy. Copy it manually.",
+   "f": [
+    "src/apps/health/whoop.tsx"
+   ]
   }
  },
  "health-desk": {
@@ -12378,12 +12331,6 @@
     "src/apps/identity/index.js"
    ]
   },
-  "1hmupppv37u": {
-   "s": "切换",
-   "f": [
-    "src/apps/identity/index.js"
-   ]
-  },
   "1s7jd5mrywv": {
    "s": "升级",
    "f": [
@@ -12414,12 +12361,6 @@
     "src/apps/identity/index.js"
    ]
   },
-  "1ybw4p2dfgo": {
-   "s": "密码管理器",
-   "f": [
-    "src/apps/identity/index.js"
-   ]
-  },
   "1o47med06xa": {
    "s": "已保存",
    "f": [
@@ -12438,26 +12379,8 @@
     "src/apps/identity/index.js"
    ]
   },
-  "1v8at92mnc3": {
-   "s": "恢复单",
-   "f": [
-    "src/apps/identity/index.js"
-   ]
-  },
-  "0e4wprtwtaw": {
-   "s": "恢复密钥",
-   "f": [
-    "src/apps/identity/index.js"
-   ]
-  },
   "0k7r0xyoq2x": {
    "s": "扫码",
-   "f": [
-    "src/apps/identity/index.js"
-   ]
-  },
-  "1i0rm8jyz3r": {
-   "s": "找回方式",
    "f": [
     "src/apps/identity/index.js"
    ]
@@ -12558,18 +12481,6 @@
     "src/apps/identity/index.js"
    ]
   },
-  "16bzzrlg3f4": {
-   "s": "连接新设备",
-   "f": [
-    "src/apps/identity/index.js"
-   ]
-  },
-  "0iv803b4qwb": {
-   "s": "高级",
-   "f": [
-    "src/apps/identity/index.js"
-   ]
-  },
   "27o2whgq2t2": {
    "s": "名字、账号与本机身份",
    "ctx": "manifest.about",
@@ -12629,12 +12540,6 @@
     "src/kernel/trusted.js"
    ]
   },
-  "17z9nza3mqx": {
-   "s": "不一致",
-   "f": [
-    "src/kernel/trusted.js"
-   ]
-  },
   "0zwo52lk5ss": {
    "s": "使用恢复密钥登录",
    "prev": [
@@ -12645,23 +12550,8 @@
     "src/kernel/trusted.js"
    ]
   },
-  "2a1mg1xtsp0": {
-   "s": "保存恢复密钥",
-   "prev": [
-    "002qggbh3od"
-   ],
-   "f": [
-    "src/kernel/trusted.js"
-   ]
-  },
   "2eeicfmxjla": {
    "s": "关闭",
-   "f": [
-    "src/kernel/trusted.js"
-   ]
-  },
-  "1hmupppv37u": {
-   "s": "切换",
    "f": [
     "src/kernel/trusted.js"
    ]
@@ -12674,12 +12564,6 @@
   },
   "0atoyjl7ray": {
    "s": "名字",
-   "f": [
-    "src/kernel/trusted.js"
-   ]
-  },
-  "0h8200h6kpm": {
-   "s": "复制用户名",
    "f": [
     "src/kernel/trusted.js"
    ]
@@ -12725,38 +12609,14 @@
     "src/kernel/trusted.js"
    ]
   },
-  "0e4wprtwtaw": {
-   "s": "恢复密钥",
-   "f": [
-    "src/kernel/trusted.js"
-   ]
-  },
   "0bv83mxqyf7": {
    "s": "恢复密钥有一位字符不正确，请核对",
    "f": [
     "src/kernel/trusted.js"
    ]
   },
-  "0ea1hd4h8k3": {
-   "s": "扫码登录",
-   "f": [
-    "src/kernel/trusted.js"
-   ]
-  },
   "1b29fdqwsy5": {
    "s": "无法连接",
-   "f": [
-    "src/kernel/trusted.js"
-   ]
-  },
-  "1yg82scjhvq": {
-   "s": "显示",
-   "f": [
-    "src/kernel/trusted.js"
-   ]
-  },
-  "0ywt8ccmnzq": {
-   "s": "本机未保存恢复密钥，请勿从本机退出",
    "f": [
     "src/kernel/trusted.js"
    ]
@@ -12769,12 +12629,6 @@
   },
   "0pphej4py49": {
    "s": "此码无效",
-   "f": [
-    "src/kernel/trusted.js"
-   ]
-  },
-  "0htzett0oql": {
-   "s": "用户名",
    "f": [
     "src/kernel/trusted.js"
    ]
@@ -12812,12 +12666,6 @@
     "src/kernel/trusted.js"
    ]
   },
-  "16xwawkldpq": {
-   "s": "请填写账号",
-   "f": [
-    "src/kernel/trusted.js"
-   ]
-  },
   "1q2gjeko73w": {
    "s": "账号",
    "f": [
@@ -12836,15 +12684,112 @@
     "src/kernel/trusted.js"
    ]
   },
-  "0axc6r4vjug": {
-   "s": "重新生成",
+  "0nlq9d2khxt": {
+   "s": "隐藏",
    "f": [
     "src/kernel/trusted.js"
    ]
   },
-  "0nlq9d2khxt": {
-   "s": "隐藏",
+  "0knxual5uhc": {
+   "s": "OK",
+   "prev": [
+    "2esw4563856"
+   ],
    "f": [
+    "src/kernel/trusted.js"
+   ]
+  },
+  "0i65pc5ipx9": {
+   "s": "Sign In",
+   "f": [
+    "src/kernel/trusted.js"
+   ]
+  },
+  "27pdwvbm05s": {
+   "s": "Account",
+   "f": [
+    "src/kernel/trusted.js"
+   ]
+  },
+  "1bm5zscauco": {
+   "s": "Cancel",
+   "f": [
+    "src/kernel/trusted.js"
+   ]
+  },
+  "16elbk3td14": {
+   "s": "This code isn’t valid.",
+   "f": [
+    "src/kernel/trusted.js"
+   ]
+  },
+  "1asl3lz3ezo": {
+   "s": "Recovery key",
+   "f": [
+    "src/kernel/trusted.js"
+   ]
+  },
+  "0vh88ypv7zp": {
+   "s": "Copied",
+   "f": [
+    "src/kernel/trusted.js"
+   ]
+  },
+  "17htm0w4ng1": {
+   "s": "Enter your recovery key.",
+   "f": [
+    "src/kernel/trusted.js"
+   ]
+  },
+  "07e1s9qn4gb": {
+   "s": "Confirm",
+   "f": [
+    "src/kernel/trusted.js"
+   ]
+  },
+  "1diexorp2pq": {
+   "s": "Generate Again",
+   "f": [
+    "src/kernel/trusted.js"
+   ]
+  },
+  "0pnvq6dyw4l": {
+   "s": "Doesn’t Match",
+   "f": [
+    "src/kernel/trusted.js"
+   ]
+  },
+  "1hkrj0hfa44": {
+   "s": "One character in the recovery key is wrong. Check it.",
+   "f": [
+    "src/kernel/trusted.js"
+   ]
+  },
+  "1w8r2y4qb67": {
+   "s": "Enter the account.",
+   "f": [
+    "src/kernel/trusted.js"
+   ]
+  },
+  "1s1cicxmcmq": {
+   "s": "Save Recovery Key",
+   "prev": [
+    "002qggbh3od"
+   ],
+   "f": [
+    "src/kernel/trusted.js"
+   ]
+  },
+  "2dvgbufcajn": {
+   "s": "The recovery key isn’t saved on this device. Don’t sign out of this device.",
+   "f": [
+    "src/kernel/trusted.js"
+   ]
+  },
+  "1ydnu8dxopr": {
+   "s": "The recovery key doesn’t match",
+   "f": [
+    "src/kernel/keyring.js",
     "src/kernel/trusted.js"
    ]
   }
@@ -13105,6 +13050,18 @@
   "1y1s1svweaa": {
    "s": "来源",
    "ctx": "App page: which city hosts this app, or built-in app",
+   "f": [
+    "src/apps/kiln/view.jsx"
+   ]
+  },
+  "127dcfbw7kf": {
+   "s": "Workshop",
+   "f": [
+    "src/apps/kiln/view.jsx"
+   ]
+  },
+  "1mge26ozluc": {
+   "s": "Settings",
    "f": [
     "src/apps/kiln/view.jsx"
    ]
@@ -13442,12 +13399,6 @@
   },
   "0a3okt8gika": {
    "s": "已复制",
-   "f": [
-    "src/apps/local/index.js"
-   ]
-  },
-  "24yyvge8cfi": {
-   "s": "已接收",
    "f": [
     "src/apps/local/index.js"
    ]
@@ -13931,6 +13882,18 @@
   "0ugsfaouqzf": {
    "s": "全部",
    "ctx": "Log: filter by type, all types",
+   "f": [
+    "src/apps/log/view.jsx"
+   ]
+  },
+  "1b0f876w67h": {
+   "s": "Log",
+   "f": [
+    "src/apps/log/view.jsx"
+   ]
+  },
+  "1w6gibrf6de": {
+   "s": "No records yet",
    "f": [
     "src/apps/log/view.jsx"
    ]
@@ -15713,12 +15676,6 @@
     "src/proof/read.js"
    ]
   },
-  "1lwwts7s5jy": {
-   "s": "：",
-   "f": [
-    "src/system/desktop.tsx"
-   ]
-  },
   "2fx890whjtc": {
    "s": "{n} 项待处理",
    "f": [
@@ -15784,33 +15741,6 @@
    "prev": [
     "0i742x6nohb"
    ],
-   "f": [
-    "src/system/desktop.tsx"
-   ]
-  },
-  "2cj5vlav0aa": {
-   "s": "无法打开：{why}",
-   "prev": [
-    "05issmwnf8e"
-   ],
-   "f": [
-    "src/system/desktop.tsx"
-   ]
-  },
-  "13irfdvsr7m": {
-   "s": "有新消息",
-   "f": [
-    "src/system/desktop.tsx"
-   ]
-  },
-  "0xflgti8nj6": {
-   "s": "未安装此应用",
-   "f": [
-    "src/system/desktop.tsx"
-   ]
-  },
-  "0zfca8bb8tt": {
-   "s": "添加应用",
    "f": [
     "src/system/desktop.tsx"
    ]
@@ -16354,6 +16284,121 @@
    "f": [
     "src/proof/read.js"
    ]
+  },
+  "1mz4aj1gdcq": {
+   "s": "Awaiting admission",
+   "f": [
+    "src/system/desktop.tsx"
+   ]
+  },
+  "2fx9dmbp0kt": {
+   "s": "Visiting",
+   "f": [
+    "src/system/desktop.tsx"
+   ]
+  },
+  "04ew6qk7qw4": {
+   "s": "New messages",
+   "f": [
+    "src/system/desktop.tsx"
+   ]
+  },
+  "0hl5z5incar": {
+   "s": "Resident",
+   "f": [
+    "src/proof/read.js",
+    "src/system/desktop.tsx"
+   ]
+  },
+  "25g634f09tk": {
+   "s": "Cities",
+   "f": [
+    "src/lib/perm.js",
+    "src/system/desktop.tsx"
+   ]
+  },
+  "07w7ttwjzs3": {
+   "s": "Apply to Join",
+   "f": [
+    "src/system/desktop.tsx"
+   ]
+  },
+  "01xfjafiy2d": {
+   "s": "Remove {name} from the List",
+   "prev": [
+    "16ults3lxzb"
+   ],
+   "f": [
+    "src/system/desktop.tsx"
+   ]
+  },
+  "0xz705kr649": {
+   "s": "Cities",
+   "ctx": "Garden theme: follows the city's look (marble, terracotta, Aegean blue)",
+   "f": [
+    "src/lib/garden-themes.js"
+   ]
+  },
+  "1yxk2xiqtvj": {
+   "s": "Cities",
+   "ctx": "App name: web page title and the name when added to a phone home screen; other languages use Polis",
+   "f": [
+    "src/landing/landing.ts"
+   ]
+  },
+  "150a1mrpeei": {
+   "s": "Add Apps",
+   "f": [
+    "src/system/desktop.tsx"
+   ]
+  },
+  "2b4hh3takru": {
+   "s": "Couldn’t run",
+   "prev": [
+    "0ky1hpj5mhx"
+   ],
+   "f": [
+    "src/system/desktop.tsx"
+   ]
+  },
+  "1mn9hmx67y9": {
+   "s": "{n} waiting",
+   "f": [
+    "src/system/desktop.tsx"
+   ]
+  },
+  "1ydnu8dxopr": {
+   "s": "The recovery key doesn’t match",
+   "f": [
+    "src/lib/didwebvh.js"
+   ]
+  },
+  "0mdoelpfzut": {
+   "s": "Video",
+   "f": [
+    "src/lib/garden-html.js"
+   ]
+  },
+  "2468vz45cru": {
+   "s": "Go to Workshop",
+   "f": [
+    "src/system/desktop.tsx"
+   ]
+  },
+  "17bluba36qj": {
+   "s": "This app isn’t installed.",
+   "f": [
+    "src/system/desktop.tsx"
+   ]
+  },
+  "1xxeg968ba1": {
+   "s": "Couldn’t open: {why}",
+   "prev": [
+    "05issmwnf8e"
+   ],
+   "f": [
+    "src/system/desktop.tsx"
+   ]
   }
  },
  "passport": {
@@ -16446,12 +16491,6 @@
   },
   "1b29fdqwsy5": {
    "s": "无法连接",
-   "f": [
-    "src/apps/passport/index.js"
-   ]
-  },
-  "09rnj52uxdb": {
-   "s": "未找到此城",
    "f": [
     "src/apps/passport/index.js"
    ]
@@ -16638,20 +16677,8 @@
     "src/apps/passport/view.jsx"
    ]
   },
-  "1ffqgomaa2j": {
-   "s": "离线",
-   "f": [
-    "src/apps/passport/view.jsx"
-   ]
-  },
   "01uljumzj5v": {
    "s": "签证",
-   "f": [
-    "src/apps/passport/view.jsx"
-   ]
-  },
-  "0eeeq36uu9k": {
-   "s": "自我介绍",
    "f": [
     "src/apps/passport/view.jsx"
    ]
@@ -16684,6 +16711,24 @@
    "ctx": "Button: withdraw this invitation",
    "f": [
     "src/apps/passport/index.js"
+   ]
+  },
+  "1mu2qsknujg": {
+   "s": "Passport",
+   "f": [
+    "src/apps/passport/view.jsx"
+   ]
+  },
+  "19ny9zdqu0q": {
+   "s": "Couldn’t find this city.",
+   "f": [
+    "src/apps/passport/index.js"
+   ]
+  },
+  "1ydehjptr82": {
+   "s": "Offline",
+   "f": [
+    "src/apps/passport/view.jsx"
    ]
   }
  },
@@ -17043,12 +17088,6 @@
   },
   "0bqt8am12xj": {
    "s": "标题",
-   "f": [
-    "src/apps/podcast/view.jsx"
-   ]
-  },
-  "1ffqgomaa2j": {
-   "s": "离线",
    "f": [
     "src/apps/podcast/view.jsx"
    ]

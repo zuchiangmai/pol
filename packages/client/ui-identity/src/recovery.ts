@@ -24,9 +24,9 @@ const tKernel = domain("kernel");
 export type Rotation = NonNullable<Held["rotation"]>;
 
 /** V0.2's sentence (its source words; said in the person's words): the key exists only on this device, so leaving it would lose the identity. */
-export const NOT_SAVED = "本机未保存恢复密钥，请勿从本机退出";
+export const NOT_SAVED = "The recovery key isn’t saved on this device. Don’t sign out of this device.";
 /** V0.2's sentence for a key that does not belong. */
-export const NO_MATCH = "恢复密钥不匹配";
+export const NO_MATCH = "The recovery key doesn’t match";
 
 /** The recovery key as the person saves it: the curve, a colon, the 32 secret bytes in base64url. */
 export function recoveryText(rotation: Rotation): string {
@@ -104,9 +104,9 @@ export async function removeFromDevice(
 /** The operation in force: the last one the directory has not nullified. */
 export function latestOperation(log: readonly AuditEntry[]): PlcOperation {
   const entry = [...log].reverse().find((e) => !e.nullified);
-  if (!entry) throw new Error(tId("目录里没有这个身份"));
+  if (!entry) throw new Error(tId("The directory doesn’t have this identity"));
   const op = normalizeOperation(entry.operation as PlcOperation);
-  if (op.type !== "plc_operation") throw new Error(tId("这个身份已经停用"));
+  if (op.type !== "plc_operation") throw new Error(tId("This identity has been deactivated"));
   return op as PlcOperation;
 }
 
@@ -151,7 +151,7 @@ function appendedZuKeys(latest: PlcOperation, nextMultikey: string): string[] {
 export async function recover(did: string, key: Rotation, env: RecoverEnv): Promise<Held> {
   const log = await env.log(did);
   const check = checkLog(did, log);
-  if (!check.ok) throw new Error(tId("目录里这个身份的记录核对不上（{why}）", { why: check.why }));
+  if (!check.ok) throw new Error(tId("The directory’s records for this identity don’t match ({why})", { why: check.why }));
   const latest = latestOperation(log);
   const signer = rotationKey(key.curve, key.secret);
   if (!latest.rotationKeys.includes(signer.didKey)) throw new Error(tKernel(NO_MATCH));

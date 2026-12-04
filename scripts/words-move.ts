@@ -52,7 +52,51 @@ type Hash = (s: string, ctx?: string) => string;
 
 const COMPARE = new Set(["===", "!==", "==", "!="]);
 
-const placeholders = (s: string): string[] => [...new Set([...s.matchAll(/\{\s*(\w+)\s*[,}]/g)].map((m) => m[1] as string))].sort();
+const BRANCHED = new Set(["plural", "select", "selectordinal"]);
+
+function messageArgs(s: string, from: number, nested: boolean, out: Set<string>): number {
+  let i = from;
+  while (i < s.length) {
+    if (s[i] === "}" && nested) return i;
+    i = s[i] === "{" ? argumentArgs(s, i, out) : i + 1;
+  }
+  return i;
+}
+
+function argumentArgs(s: string, from: number, out: Set<string>): number {
+  const head = /\{\s*(\w+)\s*(?:,\s*(\w+)\s*)?/y;
+  head.lastIndex = from;
+  const m = head.exec(s);
+  if (!m) return from + 1;
+  out.add(m[1] as string);
+  let i = head.lastIndex;
+  if (s[i] === "}") return i + 1;
+  if (s[i] !== "," || !BRANCHED.has(m[2] ?? "")) {
+    let depth = 1;
+    while (i < s.length && depth > 0) {
+      if (s[i] === "{") depth++;
+      else if (s[i] === "}") depth--;
+      i++;
+    }
+    return i;
+  }
+  i++;
+  while (i < s.length) {
+    while (/\s/.test(s[i] ?? "")) i++;
+    if (s[i] === "}") return i + 1;
+    while (i < s.length && !/[\s{]/.test(s[i] ?? "")) i++;
+    while (/\s/.test(s[i] ?? "")) i++;
+    if (s[i] !== "{") return i;
+    i = messageArgs(s, i + 1, true, out) + 1;
+  }
+  return i;
+}
+
+const placeholders = (s: string): string[] => {
+  const out = new Set<string>();
+  messageArgs(s, 0, false, out);
+  return [...out].sort();
+};
 
 const quoted = (parent: AstNode | undefined, text: string): string => {
   if (parent?.type !== "JSXAttribute") return JSON.stringify(text);
@@ -336,7 +380,9 @@ export function moveSentences(root: string, book: Book, data: MoveData, only: re
       if (parent?.type?.startsWith("TS")) return;
       if (parent?.type === "BinaryExpression" && COMPARE.has(String(parent.operator))) return;
       if (parent?.type === "SwitchCase" && parent.test === node) return;
-      found.push({ node, parent, zh, said: calls.get(node) });
+      const said = calls.get(node);
+      if (!said && !/\p{L}/u.test(zh)) return;
+      found.push({ node, parent, zh, said });
     });
     const edits: Edit[] = [];
     for (const o of found) {

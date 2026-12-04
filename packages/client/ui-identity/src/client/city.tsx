@@ -41,7 +41,7 @@ export function CityLoginPage(props: CityLoginProps): ReactNode {
 
   return (
     <IdentityPage
-      title={words.kernel("登录")}
+      title={words.kernel("Sign In")}
       renderFactorySlot={renderFactorySlot}
       usePanelInfo={usePanelInfo}
       back={back}
@@ -51,26 +51,28 @@ export function CityLoginPage(props: CityLoginProps): ReactNode {
         <Welcome
           {...props}
           did={at.did}
-          rows={[{ id: "identity", label: t("身份"), note: t("已同步私人加密数据"), state: "done", text: t("已接收") }]}
-          note={t("「{city}」上的登录状态不受影响。", { city: at.city.name ?? at.city.site })}
+          rows={[{ id: "identity", label: t("Identity"), note: t("Private encrypted data synced"), state: "done", text: t("Received") }]}
+          note={t("You stay signed in on {city}.", { city: at.city.name ?? at.city.site })}
         />
       ) : at.step === "ready" || at.step === "waiting" ? (
         <div className="jr">
-          <h2 {...enter(0)}>{t("前往「{city}」确认登录", { city: at.city.name ?? at.city.site })}</h2>
-          <p {...enter(1, "muted")}>{t("将在新窗口打开该城邦登录页，点同意后自动同步身份与私人加密数据。")}</p>
+          <h2 {...enter(0)}>{t("Confirm sign-in on {city}", { city: at.city.name ?? at.city.site })}</h2>
+          <p {...enter(1, "muted")}>
+            {t("Opens the city’s sign-in window. Once you approve, your identity and private encrypted data sync automatically.")}
+          </p>
           <WhoCard
             mark={at.city.did}
             name={at.city.name ?? at.city.site}
             line={at.city.origin}
-            rows={at.step === "ready" && at.accountLabel ? [[words.kernel("账号"), at.accountLabel]] : []}
+            rows={at.step === "ready" && at.accountLabel ? [[words.kernel("Account"), at.accountLabel]] : []}
             i={2}
           />
           <div {...enter(3, "jr-acts")}>
             <button className="btn primary" type="button" disabled={at.step === "waiting"} onClick={open}>
-              {at.step === "waiting" ? t("等待窗口确认…") : t("打开登录窗口")}
+              {at.step === "waiting" ? t("Waiting for approval…") : t("Open Sign-In Window")}
             </button>
             <button className="link" type="button" onClick={backToEnter}>
-              {t("换一座城邦")}
+              {t("Try another city")}
             </button>
           </div>
           <p className={said ? "jr-said warn" : "jr-said"} aria-live="polite">
@@ -79,21 +81,21 @@ export function CityLoginPage(props: CityLoginProps): ReactNode {
         </div>
       ) : (
         <form className="jr" onSubmit={submit}>
-          <h2 {...enter(0)}>{t("从其他城邦登录")}</h2>
-          <p {...enter(1, "muted")}>{t("输入本浏览器已登录的另一座城邦网址，或你在那里的句柄。")}</p>
+          <h2 {...enter(0)}>{t("Sign in from another city")}</h2>
+          <p {...enter(1, "muted")}>{t("Enter another city you’re signed in to in this browser, or your handle there.")}</p>
           <input
             ref={inputRef}
             className="id-field"
             type="text"
             autoComplete="url"
-            placeholder={t("例如 zuchiangmai.com 或 alice.zuchiangmai.com")}
-            aria-label={t("城邦网址或句柄")}
+            placeholder={t("e.g. zuchiangmai.com or alice.zuchiangmai.com")}
+            aria-label={t("City address or handle")}
             spellCheck={false}
             autoCapitalize="off"
           />
           <div className="jr-acts">
             <button className="btn primary" type="submit" disabled={at.busy || down}>
-              {at.busy ? t("正在核验…") : needsCity(t("继续"), down, words)}
+              {at.busy ? t("Verifying…") : needsCity(t("Continue"), down, words)}
             </button>
           </div>
           <p className={said ? "jr-said warn" : "jr-said"} aria-live="polite">

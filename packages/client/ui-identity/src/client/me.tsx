@@ -45,7 +45,7 @@ function AccountSwitchRow({
         <b>{title}</b>
         <small>{sub}</small>
       </span>
-      <em>{t("切换")}</em>
+      <em>{t("Switch")}</em>
     </button>
   );
 }
@@ -74,7 +74,7 @@ export function MeSheet({
   const { did, nickname, name, recovery } = person;
   const shownAvatar = person.avatar !== undefined ? (person.avatar ?? undefined) : liveAvatar;
   const primaryTitle = nickname || (name ? `@${name}` : `…${did.slice(-6)}`);
-  const secondaryLine = nickname && name ? `@${name} · ${t("找回方式、设备")}` : t("找回方式、设备");
+  const secondaryLine = nickname && name ? `@${name} · ${t("Recovery and devices")}` : t("Recovery and devices");
   const others = accounts.filter((item) => item.did !== did);
   return (
     <Sheet
@@ -82,8 +82,8 @@ export function MeSheet({
       onOpenChange={(next) => {
         if (!next) close();
       }}
-      title={words.hall("身份")}
-      closeLabel={t("关闭")}
+      title={words.hall("Identity")}
+      closeLabel={t("Close")}
       className="me-sheet"
       onOpenAutoFocus={(e) => {
         if (!cardRef.current) return;
@@ -95,21 +95,25 @@ export function MeSheet({
         <PersonAvatar did={did} avatar={shownAvatar} useFile={useFile} size={56} />
         <span>
           <b>{primaryTitle}</b>
-          {unregistered ? <span className="me-unregistered">{words["pol-shell"]("身份未注册")}</span> : <span>{secondaryLine}</span>}
+          {unregistered ? (
+            <span className="me-unregistered">{words["pol-shell"]("Identity not registered")}</span>
+          ) : (
+            <span>{secondaryLine}</span>
+          )}
         </span>
         <i>›</i>
       </a>
       {recovery === "unsaved" ? (
         <div className="me-sheet-save">
-          <b>{t("恢复密钥还没保存")}</b>
-          <p>{t("设备丢失后，没有它就找不回身份。")}</p>
+          <b>{t("Recovery key not saved")}</b>
+          <p>{t("If you lose this device, you can’t get your identity back without it.")}</p>
           <a className="me-sheet-save-btn" href="/settings/hall/me/key" onClick={close}>
-            {t("保存恢复密钥")}
+            {t("Save Recovery Key")}
           </a>
         </div>
       ) : null}
       {others.length > 0 && switchAccount ? (
-        <section className="me-sheet-accounts" aria-label={t("切换账户")}>
+        <section className="me-sheet-accounts" aria-label={t("Switch Account")}>
           {others.map((acc) => (
             <AccountSwitchRow key={acc.did} acc={acc} useAvatar={useAvatar} useFile={useFile} switchAccount={switchAccount} t={t} />
           ))}
@@ -118,24 +122,24 @@ export function MeSheet({
       <div className="me-sheet-rows">
         <a className="me-sheet-row" href="/receive/add" onClick={close}>
           <Icon name="i-plus" />
-          <span>{t("添加账户")}</span>
+          <span>{t("Add Account")}</span>
           <i>›</i>
         </a>
         <a className="me-sheet-row" href="/settings" onClick={close}>
           <Icon name="i-gear" />
-          <span>{words.kiln("设置")}</span>
+          <span>{words.kiln("Settings")}</span>
           <i>›</i>
         </a>
         <a className="me-sheet-row" href="/give" onClick={close}>
           <Icon name="i-scan" />
-          <span>{t("连接新设备")}</span>
+          <span>{t("Connect New Device")}</span>
           <i>›</i>
         </a>
       </div>
       {signOut ? (
         <div className="me-sheet-rows">
           <button type="button" className="me-sheet-row me-sheet-out" onClick={() => void signOut()}>
-            <span>{t("退出登录")}</span>
+            <span>{t("Sign Out")}</span>
           </button>
         </div>
       ) : null}

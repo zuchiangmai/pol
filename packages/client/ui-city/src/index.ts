@@ -67,7 +67,11 @@ export class UiCityService extends Service {
     other: field.boolean(false),
     index: field.string(""),
   });
-  static readonly about = { title: "城", summary: "这一页的城：dsh 的会话作用域、城的面板和状态词", version: VERSION };
+  static readonly about = {
+    title: "Cities",
+    summary: "Current city session scope, city switcher sheet, and status labels",
+    version: VERSION,
+  };
 
   /** The city the page shows; empty for none. */
   readonly did: string;
