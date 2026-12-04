@@ -327,7 +327,7 @@ function reportsOf(
 }
 
 const cityOwns = (e: Happening, city: string, residents: ReadonlySet<string>): boolean =>
-  residents.has(e.host) || e.host === city || e.archived === true;
+  residents.has(e.host) || e.host === city || e.archived === true || e.standing === "on" || e.standing === "cancelled";
 
 export function fold(city: CityNow, r: Records, how: Fold): World {
   const residents = new Set(city.residents);
