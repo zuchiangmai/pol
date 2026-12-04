@@ -1,0 +1,116 @@
+.dc .arc-w-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: color-mix(in srgb, var(--c, var(--ui-accent)) 70%, var(--ui-ink));
+  font-weight: 600;
+}
+.arc-w-all svg {
+  width: 11px;
+  height: 11px;
+}
+.arc-w-strip {
+  display: flex;
+  flex: 1 1 0;
+  gap: 10px;
+  min-height: 0;
+  margin-inline-end: -14px;
+  padding-inline-end: 14px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.arc-w-strip::-webkit-scrollbar {
+  display: none;
+}
+.arc-w-item {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+  width: 138px;
+  min-height: 0;
+}
+.arc-w-pic,
+.arc-w-doc {
+  box-sizing: border-box;
+  display: block;
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 0;
+  max-height: 80px;
+  border-radius: 12px;
+}
+.arc-w-pic {
+  height: 80px;
+  background: var(--ui-soft);
+  object-fit: cover;
+}
+.arc-w-doc {
+  --arc-w-k: var(--ui-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  height: 80px;
+  padding: 8px 10px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--arc-w-k) 13%, var(--ui-raised));
+}
+.arc-w-k-link {
+  --arc-w-k: var(--ui-accent);
+}
+.arc-w-k-text {
+  --arc-w-k: var(--ui-ok);
+}
+.arc-w-k-audio {
+  --arc-w-k: color-mix(in srgb, var(--ui-accent) 50%, var(--ui-danger));
+}
+.arc-w-k-deck,
+.arc-w-k-file {
+  --arc-w-k: color-mix(in srgb, var(--ui-ink) 75%, var(--ui-accent));
+}
+.arc-w-k-video {
+  --arc-w-k: var(--ui-clay);
+}
+.arc-w-k-report {
+  --arc-w-k: var(--ui-danger);
+}
+.arc-w-kind {
+  flex: none;
+  color: var(--arc-w-k);
+  font-size: 11px;
+  font-weight: 700;
+}
+.arc-w-text {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--ui-ink);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.arc-w-meta {
+  flex: none;
+  overflow: hidden;
+  color: var(--ui-muted);
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.arc-w-none {
+  display: grid;
+  flex: 1 1 0;
+  place-items: center;
+  margin: 0;
+  color: var(--ui-muted);
+  font-size: 13px;
+}
+@container (max-width: 420px) {
+  .arc-w-item {
+    width: 116px;
+  }
+}

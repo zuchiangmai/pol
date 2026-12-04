@@ -108,6 +108,16 @@ test("showcase folds city metrics, normalizes ZuChiangMai, extracts clean photos
   ]);
 });
 
+test("each photo and note on the showcase says who shared it, by the name on their card", async () => {
+  const device = seeded();
+  const model = device.model<PlazaModel>("plaza");
+  await device.settle();
+  const events = model.sources.plaza.getSnapshot().events;
+  expect(events.find((e) => e.title === "开幕论坛")?.photos.map((p) => [p.id, p.who])).toEqual([["did:zu:res~p1", "Andy"]]);
+  expect(events.find((e) => e.title === "读书会")?.materials?.map((m) => [m.kind, m.title, m.who])).toEqual([["note", "读书笔记", "Andy"]]);
+  expect(events.every((e) => e.recordings === undefined)).toBe(true);
+});
+
 test("V0.2 arc/file photos attach across re-imported Social Layer events via v02.here", async () => {
   const device = seeded();
   const model = device.model<PlazaModel>("plaza");
@@ -533,6 +543,8 @@ test("topic, organizer, and personal priority rules admit ETHChiangmai recording
     ["Vitalik Buterin", "15:20"],
     ["ETHChiangmai 2026 Opening (full)", "3:54:07"],
   ]);
+  expect(ethcm?.recordings).toBe(2);
+  expect(ethcm?.materials?.map((m) => m.who)).toEqual(["Andy", "Andy"]);
 
   const qtm = snap1.events.find((e) => e.title === "Crypto: A Spectrum of Views");
   expect(qtm?.shown).toBe(true);

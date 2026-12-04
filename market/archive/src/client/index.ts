@@ -1,12 +1,14 @@
-import { cell } from "@pol/app-kit";
+import { cell, type Source } from "@pol/app-kit";
 import { shortName } from "@pol/contract/names";
 import type { FileService } from "@pol/device";
 import { lang } from "@pol/locale/words";
 import type { NameService } from "@pol/names";
-import { withSaid } from "@pol/ui/helpers";
+import { sentence, withSaid } from "@pol/ui/helpers";
+import type { DeskWidget } from "@pol/ui-desk/model";
 import type {} from "@pol/ui-layout";
 import type { Context } from "cordis";
 import type { ArcNewItem, ArcSharer, ArcTapePart } from "../model.ts";
+import { ArchiveCard, type ArchiveCardFace } from "./card.tsx";
 import type { ArchiveFace, DeckBuildInput, DropHeard, Names } from "./face.ts";
 import { openDeck } from "./lib/deck.ts";
 import { draftFlips } from "./lib/flip.ts";
@@ -31,6 +33,15 @@ const OPEN = '[role="dialog"], [role="alertdialog"], dialog[open]';
 const FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
 const carries = (dt: DataTransfer | null): boolean =>
   !!dt && Array.from(dt.types).some((x) => x === "Files" || x === "text/uri-list" || x === "text/plain");
+
+function minute(ctx: Context): Source<number> {
+  const now = cell(Date.now());
+  ctx.effect(() => {
+    const timer = setInterval(() => now.set(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, "archive.minute");
+  return now;
+}
 
 function drops(heard: DropHeard): () => void {
   let inner = false;
@@ -543,4 +554,24 @@ export function apply(ctx: Context): void {
   ] as const;
   for (const [name, part] of places)
     ctx.slots.inject(name, () => ctx.slots.register({ name, id: "archive", order: 20, locale: "archive", inject: () => block }, part));
+
+  const cardFace: ArchiveCardFace = { hooks: { archive, names, now: minute(ctx) } };
+  const widget: DeskWidget = {
+    shape: "row",
+    page: "share",
+    what: () => sentence("archive", "The newest photos, links, texts and recordings shared in the city"),
+  };
+  ctx.slots.inject("desk.widget", () =>
+    ctx.slots.register(
+      {
+        name: "desk.widget",
+        id: "archive/latest",
+        label: () => sentence("archive", "Latest Shared"),
+        order: 20,
+        locale: "archive",
+        inject: () => ({ ...cardFace, widget }),
+      },
+      ArchiveCard,
+    ),
+  );
 }

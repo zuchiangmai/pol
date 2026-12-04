@@ -1,11 +1,11 @@
-import type { AppEntry, EntryProps, Source } from "@pol/ui";
+import type { EntryProps, Source } from "@pol/ui";
 import { Button } from "@pol/ui-kit/button";
 import { Icon } from "@pol/ui-kit/figures";
 import { Sheet } from "@pol/ui-kit/sheet";
 import type { CSSProperties, ReactNode } from "react";
 import type { Look, Looks } from "../desk.ts";
 import { markClass, markColors, markIcon } from "../mark.ts";
-import type { WidgetOffer, WidgetShape } from "../model.ts";
+import type { DeskEditApp, WidgetOffer, WidgetShape } from "../model.ts";
 import type { Say } from "./page.tsx";
 import "./edit.css";
 
@@ -62,12 +62,12 @@ export function WidgetSheet({ open, close, target, offers, apps, placedOn, add, 
 }
 
 interface WidgetAppProps extends Pick<EditProps, "target" | "placedOn" | "add" | "useLooks" | "t"> {
-  readonly app: AppEntry;
+  readonly app: DeskEditApp;
   readonly own: readonly WidgetOffer[];
 }
 
 function WidgetApp({ app, own, target, placedOn, add, useLooks, t }: WidgetAppProps): ReactNode {
-  const look = useLooks((looks): Look | undefined => looks[app.id]);
+  const look = useLooks((looks): Look | undefined => looks[app.id]) ?? app.look;
   const colors = look ? markColors(look) : undefined;
   const ground = colors ? ({ "--c": colors.c, "--l": colors.l } as CSSProperties) : undefined;
   return (

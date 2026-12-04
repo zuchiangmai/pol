@@ -919,8 +919,8 @@ export function RolePage(props: RolePageProps): ReactNode {
   const board = useBoard((b) => b);
   const cityReady = useCity((c) => c.loaded);
   const title = useApps((apps) => apps.find((a) => a.name === "role")?.title ?? t("Role Groups"));
-  const plain = <PageBar title={title} picture={<Picture art="seal" />} back={{ label: t("Back to Home"), go: () => go("/") }} />;
-  const bar = renderFactorySlot("city.bar", { title, picture: { art: "seal" } }, { fallback: plain });
+  const plain = <PageBar title={title} picture={<Picture art="stele" />} back={{ label: t("Back to Home"), go: () => go("/") }} />;
+  const bar = renderFactorySlot("city.bar", { title, picture: { art: "stele" } }, { fallback: plain });
   const line = renderFactorySlot("city.line", {});
   return (
     <div className="frame rl-frame">

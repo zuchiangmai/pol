@@ -108,6 +108,12 @@ const cleanTakeNoteTitle = (raw: string): string =>
     .replace(/^(?:recording|录音)\s*[·•:-]\s*/i, "")
     .trim();
 
+type WhoOf = (by: string) => string;
+
+const NOBODY: WhoOf = () => "";
+
+const whoOn = (who: string): { readonly who?: string } => (who ? { who } : {});
+
 function materialsOfEvent(
   eventRef: string,
   eventTitle: string,
@@ -116,7 +122,8 @@ function materialsOfEvent(
   decks: readonly Item<DeckMaterial>[],
   takes: readonly Take[],
   codes?: ReadonlyMap<string, string>,
-): { readonly materials: ShowcaseMaterial[]; readonly uniqueCount: number } {
+  whoOf: WhoOf = NOBODY,
+): { readonly materials: ShowcaseMaterial[]; readonly recordings: number; readonly uniqueCount: number } {
   const out: ShowcaseMaterial[] = [];
   const takeKeys = new Set<string>();
   const eventHref = `/events/${recordSlug(eventRef, eventTitle, codes)}`;
@@ -156,6 +163,7 @@ function materialsOfEvent(
       title,
       meta: dur > 0 ? fmtDuration(dur) : "",
       href: eventHref,
+      ...whoOn(whoOf(take.by)),
     });
   }
 
@@ -169,6 +177,7 @@ function materialsOfEvent(
       title: d.body.title.trim(),
       meta: d.body.pages > 0 ? `${d.body.pages}p` : "PDF",
       href: eventHref,
+      ...whoOn(whoOf(d.by)),
     });
   }
 
@@ -183,6 +192,7 @@ function materialsOfEvent(
       title: doc.body.title.trim(),
       meta: pages > 0 ? `${pages}p` : "PDF",
       href: eventHref,
+      ...whoOn(whoOf(doc.by)),
     });
   }
 
@@ -203,6 +213,7 @@ function materialsOfEvent(
         title: it.body.title.trim() || (url ? hostDomainOf(url) : ""),
         meta: it.body.site?.trim() || (url ? hostDomainOf(url) : ""),
         href: url ?? eventHref,
+        ...whoOn(whoOf(it.by)),
       });
     } else {
       const firstLine =
@@ -216,6 +227,7 @@ function materialsOfEvent(
         title: it.body.title.trim() || conciseRole(firstLine, ""),
         meta: "",
         href: eventHref,
+        ...whoOn(whoOf(it.by)),
       });
     }
   }
@@ -223,7 +235,7 @@ function materialsOfEvent(
   const imgCount = files.filter((f) => f.body.event === eventRef && f.body.kind === "image").length;
   const videoCount = files.filter((f) => f.body.event === eventRef && f.body.kind === "video").length;
   const uniqueCount = imgCount + videoCount + evDocs.length + evDecks.length + evTakes.length + extraItemCount;
-  return { materials: out.slice(0, MATERIALS_MAX), uniqueCount };
+  return { materials: out.slice(0, MATERIALS_MAX), recordings: evTakes.length, uniqueCount };
 }
 
 const HERO_PINS_MAX = 3;
@@ -240,6 +252,7 @@ function photosOfEvent(
   files: readonly Item<FileMaterial>[],
   decks: readonly Item<DeckMaterial>[] = [],
   preferredCover = "",
+  whoOf: WhoOf = NOBODY,
 ): { readonly photos: ShowcasePhoto[]; readonly realPhotos: number } {
   const out: ShowcasePhoto[] = [];
   const seenCids = new Set<string>();
@@ -271,6 +284,7 @@ function photosOfEvent(
       h: num(img.body.h),
       ...(title ? { title } : {}),
       real: true,
+      ...whoOn(whoOf(img.by)),
     });
   }
   const realPhotos = out.length;
@@ -299,6 +313,7 @@ function photosOfEvent(
       h: num(cover.h),
       ...(title ? { title } : {}),
       real: false,
+      ...whoOn(whoOf(deck.by)),
     });
   }
 
@@ -326,6 +341,7 @@ function photosOfEvent(
       h: num(cover.h),
       ...(title ? { title } : {}),
       real: false,
+      ...whoOn(whoOf(doc.by)),
     });
   }
 
@@ -576,6 +592,7 @@ function eventsOf(
   takes: readonly Take[] = [],
   names: ReadonlyMap<string, string> = new Map(),
   cardNames: ReadonlyMap<string, string> = new Map(),
+  whoOf: WhoOf = NOBODY,
 ): ShowcaseEvent[] {
   const rules: readonly PlazaRule[] = config.rules ?? DEFAULT_RULES;
   const codes = recordCodeMap(calendar.map((e) => e.ref));
@@ -584,8 +601,8 @@ function eventsOf(
   for (const e of calendar) {
     if (!isPublicEvent(e)) continue;
     const chosenCover = choices.get(e.ref)?.body.cover ?? "";
-    const { photos, realPhotos } = photosOfEvent(e, files, decks, chosenCover);
-    const { materials, uniqueCount } = materialsOfEvent(e.ref, e.body.title, archive, files, decks, takes, codes);
+    const { photos, realPhotos } = photosOfEvent(e, files, decks, chosenCover, whoOf);
+    const { materials, recordings, uniqueCount } = materialsOfEvent(e.ref, e.body.title, archive, files, decks, takes, codes, whoOf);
     if (photos.length === 0 && uniqueCount === 0) continue;
     const base = eventOf(e, names, cardNames, codes);
     const { explicit, pinned, pinOrder } = verdictOf(e.ref, base.seriesKey, choices);
@@ -598,6 +615,7 @@ function eventsOf(
       ...(materials.length > 0 ? { materials } : {}),
       realPhotos,
       count: uniqueCount,
+      ...(recordings > 0 ? { recordings } : {}),
       people,
       pinned,
       pinOrder,
@@ -818,6 +836,11 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
       if (n && !cardNames.has(did)) cardNames.set(did, n);
     }
 
+    const whoOf = (by: string): string => {
+      const did = data.links.did(by);
+      return cardNames.get(did) || prettyHandle(data.names.get(did) ?? "");
+    };
+
     const takeKeySet = new Set(takes.map((t) => t.key));
     const nonDupArchiveCount = archive.filter((it) => !(it.key.startsWith("tape-") && takeKeySet.has(it.key.slice(5)))).length;
 
@@ -837,7 +860,7 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
       city: citySummary,
       config,
       coming: comingOf(calendar, now, activeChoices, data.names, cardNames),
-      events: eventsOf(calendar, archive, files, activeChoices, config, now, decks, takes, data.names, cardNames),
+      events: eventsOf(calendar, archive, files, activeChoices, config, now, decks, takes, data.names, cardNames, whoOf),
       residents,
       mine: city.me !== undefined && offices.has(city.me),
       hidden: hiddenOf(calendar, activeChoices),

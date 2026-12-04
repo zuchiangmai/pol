@@ -16,6 +16,7 @@ import {
   useShown,
   useTurnToPage,
 } from "./page.tsx";
+import { useHold } from "./press.ts";
 import { DOCK_APPS, SHELF_COLUMNS, SHELF_ROWS, wideCellsOf } from "./wide-shelves.ts";
 import "./wide.css";
 
@@ -28,6 +29,17 @@ export function WideDeskPage(props: DeskProps): ReactNode {
 
 type HomeApp = ReturnType<typeof useShown>["shown"][number];
 
+const midnightOf = (at: number): number => {
+  const d = new Date(at);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+};
+
+const dayName = (at: number, t: HomeProps["t"]): string => {
+  const d = new Date(at);
+  const weekday = [t("Sun"), t("Mon"), t("Tue"), t("Wed"), t("Thu"), t("Fri"), t("Sat")][d.getDay()];
+  return `${t("{m}/{d}", { m: d.getMonth() + 1, d: d.getDate() })} ${weekday}`;
+};
+
 function Shelves({
   renderSlot,
   signed,
@@ -38,6 +50,7 @@ function Shelves({
   useTurns,
   useOffers,
   useHome,
+  useNow,
   useStore,
   actions,
   go,
@@ -76,6 +89,13 @@ function Shelves({
     <AppTile key={app.id} app={app} useLooks={useLooks} useTile={useTile} openApp={openApp} warmApp={warmApp} activateApp={activateApp} />
   );
   const target = screens[at]?.page ?? "city";
+  const held = useHold(() => {
+    if (signed) actions.setEditing(true);
+  });
+  const today = dayName(
+    useNow((feed) => midnightOf(feed.at)),
+    t,
+  );
   return (
     <div className="shelves-home">
       {edit.editing ? (
@@ -99,9 +119,10 @@ function Shelves({
       ) : null}
       <div className="shelves" ref={hold} onScroll={turned}>
         {screens.map((screen, n) => (
-          <section key={screen.key} className="shelf" aria-label={named(n + 1, pageTitle(screen.page, t))}>
+          <section key={screen.key} className="shelf" aria-label={named(n + 1, pageTitle(screen.page, t))} {...held}>
             <div className="shelf-head">
               <h2>{pageTitle(screen.page, t)}</h2>
+              {screen.page === "events" ? <span className="shelf-day">{today}</span> : null}
               {edit.editing && screen.page === MY_PAGE && screen.key.endsWith(":0") ? (
                 <Button className="remove-page" onClick={edit.removePage}>
                   {t("Remove Page")}
@@ -110,29 +131,24 @@ function Shelves({
             </div>
             {screen.widgets.length > 0 ? (
               <div className="shelf-grid">
-                {screen.widgets.map((widget) => {
-                  const app = byName.get(widget.app);
-                  return app ? (
-                    <CardPlace
-                      key={widget.id}
-                      app={app}
-                      size={drawnSize(widget.shape)}
-                      shape={widget.shape}
-                      useLooks={useLooks}
-                      openApp={openApp}
-                      {...(edit.editing
-                        ? { remove: { label: t("Remove {name}", { name: widget.name }), go: () => edit.remove(widget.id) } }
-                        : {})}
-                    >
-                      {renderSlot("desk.widget", { size: drawnSize(widget.shape) }, { only: widget.id })}
-                    </CardPlace>
-                  ) : null;
-                })}
+                {screen.widgets.map((widget) => (
+                  <CardPlace
+                    key={widget.id}
+                    widget={widget}
+                    appId={byName.get(widget.app)?.id}
+                    size={drawnSize(widget.shape)}
+                    useLooks={useLooks}
+                    draw={(owner) => renderSlot("desk.widget", owner, { only: widget.id })}
+                    {...(edit.editing
+                      ? { remove: { label: t("Remove {name}", { name: widget.name }), go: () => edit.remove(widget.id) } }
+                      : {})}
+                  />
+                ))}
               </div>
             ) : (
               <div className="shelf-empty">
                 <p>{t("This page is empty")}</p>
-                <p>{t("Click “Add Widget” above to put here what you want to see")}</p>
+                <p>{edit.editing ? t("Click “Add Widget” above to put here what you want to see") : t("Press and hold to add widgets")}</p>
               </div>
             )}
             {n === 0 ? tail : null}

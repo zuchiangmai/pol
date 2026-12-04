@@ -395,6 +395,15 @@ const PICTURES = {
       `<rect x="14" y="71" width="68" height="4" fill="${MARBLE}"/><rect x="10" y="75" width="76" height="5" fill="${MARBLE_SHADE}"/>` +
       `<circle cx="48" cy="28" r="3" fill="${BRONZE}"/>`,
   ),
+
+  pithos: svg(
+    `<ellipse cx="48" cy="87" rx="24" ry="3.5" fill="#000" opacity=".3"/>` +
+      `<path d="M37 21h22v5c10 3 17 10 17 23 0 15-8 28-15 36H35c-7-8-15-21-15-36 0-13 7-20 17-23z" fill="${CLAY}"/>` +
+      `<path d="M59 26c10 3 17 10 17 23 0 15-8 28-15 36h-7c6-8 11-21 11-36 0-12-3-19-6-23z" fill="${CLAY_DARK}" opacity=".6"/>` +
+      `<path d="M22 40q26 7 52 0M21 62q27 7 54 0" stroke="${CLAY_LIGHT}" stroke-width="2.6" fill="none"/>` +
+      `<rect x="33" y="17" width="30" height="6" rx="3" fill="${CLAY_DARK}"/><path d="M36 17c2-6 22-6 24 0z" fill="${BRONZE}"/><circle cx="48" cy="10.5" r="2.8" fill="${BRONZE_DARK}"/>` +
+      `<circle cx="48" cy="51" r="7" fill="${BRONZE}"/><path d="M48 47a2.4 2.4 0 0 1 1.2 4.5l.9 3.8h-4.2l.9-3.8A2.4 2.4 0 0 1 48 47z" fill="${BRONZE_DARK}"/>`,
+  ),
 } as const;
 
 export type ArtName = keyof typeof PICTURES;
@@ -427,6 +436,7 @@ export const TILE: Readonly<Record<ArtName, { readonly c: string; readonly l: st
   kline: { c: "#1C2541", l: "#F3D98B" },
   orchestra: { c: "#2E6FA6", l: "#EAF3FB" },
   tholos: { c: "#2A3B33", l: "#CFE0D2" },
+  pithos: { c: "#3A2840", l: "#F6DCC6" },
 };
 /** V0.2's 工坊, where apps were installed and published: the colonnade on clay. pol's 工坊 and 出品 are its two halves. */
 export const KILN = { c: "#C8643C", l: "#FBE3D2" } as const;

@@ -76,20 +76,73 @@
   color: var(--ui-muted);
   font-size: var(--ui-text-sm);
 }
+#desk[data-editing] .card-face {
+  outline: 2px dashed color-mix(in srgb, var(--ui-ink) 16%, transparent);
+  outline-offset: 5px;
+}
 @keyframes desk-jiggle {
   from {
-    transform: rotate(-0.6deg);
+    transform: rotate(calc(var(--wiggle) * -1));
   }
   to {
-    transform: rotate(0.6deg);
+    transform: rotate(var(--wiggle));
+  }
+}
+@keyframes desk-pop {
+  from {
+    transform: scale(0);
+    opacity: 0;
+  }
+}
+@keyframes desk-drop {
+  from {
+    transform: translateY(-12px);
+    opacity: 0;
+  }
+}
+@keyframes desk-out {
+  to {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+}
+@keyframes desk-in {
+  from {
+    transform: scale(0.85);
+    opacity: 0;
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  #desk[data-editing] .card-place {
-    animation: desk-jiggle 0.26s ease-in-out infinite alternate;
+  #desk[data-editing] :is(.card-place, .page .tile) {
+    --wiggle: 0.35deg;
+    animation: desk-jiggle 0.3s ease-in-out infinite alternate;
   }
-  #desk[data-editing] .card-place:nth-child(even) {
-    animation-delay: -0.13s;
+  #desk[data-editing] .page .tile {
+    --wiggle: 1.6deg;
+    animation-duration: 0.24s;
+  }
+  #desk[data-editing] :is(.card-place, .tile):nth-child(even) {
+    animation-delay: -0.15s;
+  }
+  #desk .card-remove {
+    animation: desk-pop 260ms var(--ui-ease-out) both;
+  }
+  #desk :is(.edit-bar, .done-btn, .add-widget) {
+    animation: desk-drop 280ms var(--ui-ease-out) both;
+  }
+  ::view-transition-group(*) {
+    animation-duration: 320ms;
+    animation-timing-function: var(--ui-ease-out);
+  }
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none;
+  }
+  ::view-transition-old(*):only-child {
+    animation: desk-out 200ms var(--ui-ease-in) both;
+  }
+  ::view-transition-new(*):only-child {
+    animation: desk-in 320ms var(--ui-ease-out) both;
   }
 }
 

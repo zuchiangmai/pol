@@ -322,6 +322,42 @@ test("the archive's way in goes into the places an event's page leaves, and goes
   for (const p of places) await vi.waitFor(() => expect(slots.entriesOfSlot(p)).toEqual([]));
 });
 
+interface DeskPlace {
+  register(options: object, component: unknown): () => void;
+  entriesOfSlot(name: string): readonly {
+    readonly options: { readonly id?: string; readonly label?: string | (() => string) };
+    readonly inject?: () => unknown;
+  }[];
+}
+
+type DrawsWidget = (name: "desk.widget", owner: object, opts: { readonly only: string }) => ReactNode;
+
+test("its widget 最新分享的素材 goes into the home's desk.widget place, is drawn there, and leaves with the app", async () => {
+  const { model } = modelOf();
+  const { app } = await up(model);
+  const slots = root?.slots as unknown as DeskPlace;
+  const owner = { size: "medium", mark: { icon: "p-shelves", ground: "p-shelves" }, name: "Latest Shared" };
+  slots.register(
+    { name: "main", key: "Desk", children: { "desk.widget": { kind: "list", scope: "root" } }, inject: () => ({}) },
+    ({ renderSlot }: { readonly renderSlot: DrawsWidget }) =>
+      createElement("div", { className: "desk-test" }, renderSlot("desk.widget", owner, { only: "archive/latest" })),
+  );
+  const keys = (): string[] =>
+    slots.entriesOfSlot("desk.widget").map((e) => {
+      const { label } = e.options;
+      const face = e.inject?.() as { readonly widget?: { readonly shape: string; readonly page?: string } };
+      return `${e.options.id}:${typeof label === "function" ? label() : label}:${face.widget?.shape}:${face.widget?.page}`;
+    });
+  await vi.waitFor(() => expect(keys()).toEqual(["archive/latest:Latest Shared:row:share"]));
+  const box = frame?.box as HTMLElement;
+  frame?.open("Desk");
+  await vi.waitFor(() => expect(box.querySelectorAll(".desk-test .arc-w-item").length).toBeGreaterThan(0), { timeout: 5000 });
+  expect(box.querySelector(".desk-test .dc-head-title")?.textContent).toBe("Latest Shared");
+  await app.dispose();
+  await vi.waitFor(() => expect(keys()).toEqual([]));
+  expect(box.querySelector(".desk-test .dc")).toBeNull();
+});
+
 test("an item of the add sheet reaches the model as the app takes it; a link's card is asked once and fills in what was added", async () => {
   const { model, added, cards } = modelOf();
   const { face } = await up(model);

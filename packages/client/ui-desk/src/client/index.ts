@@ -5,6 +5,7 @@ import { domain } from "@pol/locale/words";
 import type {} from "@pol/ui-layout";
 import type {} from "@pol/ui-theme";
 import type { Context } from "cordis";
+import { flushSync } from "react-dom";
 import { HOME_APPS, looksOf, offersOf, widgetsOf } from "../desk.ts";
 import type { EditFace } from "./edit.tsx";
 import type { NowFeed } from "./now-rules.ts";
@@ -56,7 +57,7 @@ export function apply(ctx: Context): void {
 
   const face: DeskFace = {
     hooks: { looks, widgets: widgets.source, canLogin, turns, now, offers: offersOf(ctx, warn), home: homeOf(ctx) },
-    arrangeHome: (home) => (ctx.get("apps") as AppsService | undefined)?.arrangeHome(home),
+    arrangeHome: (home) => moved(() => (ctx.get("apps") as AppsService | undefined)?.arrangeHome(home)),
     words: {
       os: ctx.locale.bind("os") as Say,
       passport: ctx.locale.bind("passport") as Say,
@@ -120,7 +121,11 @@ export function apply(ctx: Context): void {
         ({ WideDeskPage, listTurns }) => {
           const page = ctx.slots.register(paged, WideDeskPage);
           const keys = listTurns(onDesk, turns);
+          const tick = (): void => now.set({ ...now.getSnapshot(), at: Date.now() });
+          tick();
+          const minute = setInterval(tick, 60_000);
           return () => {
+            clearInterval(minute);
             keys();
             page();
           };
@@ -257,6 +262,19 @@ function watchWide(wide: Cell<boolean>): () => void {
   read();
   list.addEventListener("change", read);
   return () => list.removeEventListener("change", read);
+}
+
+interface Transitions {
+  readonly startViewTransition?: (change: () => void) => unknown;
+}
+
+function moved(change: () => void): void {
+  const page = document as Document & Transitions;
+  if (page.startViewTransition === undefined || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    change();
+    return;
+  }
+  page.startViewTransition(() => flushSync(change));
 }
 
 function homeOf(ctx: Context): Cell<HomeLayout | undefined> {

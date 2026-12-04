@@ -1,10 +1,16 @@
 import type { Audience } from "@pol/contract/market";
-import type { AppEntry } from "@pol/ui";
+import type { DeskMark } from "@pol/ui-kit/desk-card";
 import type { CardSize } from "./tiles.ts";
 
-/** What the home hands a widget it draws: the size to draw at, which follows the widget's shape and the screen. */
+/**
+ * What the home hands a widget it draws: the size to draw at, which follows the widget's shape and the screen; its
+ * app's mark and the widget's own name, which the widget's head (`DeskHead`) draws inside it. The home draws no
+ * words over or under a widget.
+ */
 export interface DeskWidgetOwner {
   readonly size: CardSize;
+  readonly mark: DeskMark;
+  readonly name: string;
 }
 
 /**
@@ -47,10 +53,18 @@ export interface DeskEditOwner {
   readonly target: string;
   readonly offers: readonly WidgetOffer[];
   /** The apps on the home, whose widgets the sheet lists under each app's name and mark. */
-  readonly apps: readonly AppEntry[];
+  readonly apps: readonly DeskEditApp[];
   /** For a widget on the home, the name of the page it stands on. */
   readonly placedOn: (id: string) => string | undefined;
   readonly add: (id: string) => void;
+}
+
+/** An app the sheet of widgets lists: one installed, drawn by its tile, or a core one (护照, 数据舱) drawn by `look`. */
+export interface DeskEditApp {
+  readonly id: string;
+  readonly name: string;
+  readonly title: string;
+  readonly look?: { readonly icon: string; readonly color: string };
 }
 
 /** A widget the home can draw, as it reads the widgets registered: whose it is, what it is called and says of itself. */

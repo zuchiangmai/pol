@@ -5,7 +5,7 @@ import { sentence, withSaid } from "@pol/ui/helpers";
 import type { DeskWidget } from "@pol/ui-desk/model";
 import type { Context } from "cordis";
 import type { Ev, EventsFormsSnap, EventsModel, Picture } from "../model.ts";
-import { EventsCard, type EventsCardFace } from "./card.tsx";
+import { EventsCard, type EventsCardFace, EventsFeatured } from "./card.tsx";
 import { CardEventFootprint, type CardFootprintFace } from "./card-footprint.tsx";
 import { type Dump, type EventsActions, type EventsDevice, type EventsFace, eventsUiStore, type NameOf } from "./kit.ts";
 import { EventsPage } from "./page.tsx";
@@ -267,16 +267,30 @@ export function apply(ctx: Context): void {
     ),
   );
   const cardFace: EventsCardFace = { hooks: { events: model.sources.events, clock } };
-  const widget: DeskWidget = { shape: "large", page: "events", what: () => sentence("events", "What is on next across the city") };
+  const featured: DeskWidget = { shape: "large", page: "events", what: () => sentence("events", "Your next event and its ticket") };
+  ctx.slots.inject("desk.widget", () =>
+    ctx.slots.register(
+      {
+        name: "desk.widget",
+        id: "events/featured",
+        label: () => sentence("events", "Next for You"),
+        order: 0,
+        locale: "events",
+        inject: () => ({ ...cardFace, widget: featured }),
+      },
+      EventsFeatured,
+    ),
+  );
+  const next: DeskWidget = { shape: "large", page: "events", what: () => sentence("events", "What is on next across the city") };
   ctx.slots.inject("desk.widget", () =>
     ctx.slots.register(
       {
         name: "desk.widget",
         id: "events/next",
         label: () => sentence("events", "Up Next"),
-        order: 0,
+        order: 1,
         locale: "events",
-        inject: () => ({ ...cardFace, widget }),
+        inject: () => ({ ...cardFace, widget: next }),
       },
       EventsCard,
     ),

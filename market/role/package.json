@@ -11,7 +11,7 @@
     "default": true,
     "desk": false,
     "category": "工具",
-    "icon": "p-seal",
+    "icon": "p-stele",
     "color": "blue"
   },
   "exports": {

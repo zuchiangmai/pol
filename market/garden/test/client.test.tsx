@@ -8,7 +8,7 @@ import { type Framed, framed } from "@pol/page-testing";
 import * as renderer from "@pol/ui/renderer";
 import { ViewService } from "@pol/views";
 import { Context } from "cordis";
-import { act } from "react";
+import { act, createElement, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
@@ -96,6 +96,37 @@ test("the plugin registers main and garden.reader without a forced tour overlay,
   await vi.waitFor(() => expect(frame.box.querySelector(".dr-blocks")).toBeNull());
   expect(keys("main")).toEqual([]);
   expect(keys("garden.reader")).toEqual([]);
+});
+
+interface DeskPlace {
+  register(options: object, component: unknown): () => void;
+  entriesOfSlot(name: string): readonly { readonly options: { readonly id?: string }; readonly inject?: () => unknown }[];
+}
+
+type DrawsWidget = (name: "desk.widget", owner: object, opts: { readonly only: string }) => ReactNode;
+
+test("its widget 大家的页面 goes into the home's desk.widget place, is drawn there, and leaves with the app", async () => {
+  const { model } = modelOf();
+  const { app, frame } = await up(model);
+  const slots = root?.slots as unknown as DeskPlace;
+  const owner = { size: "large", mark: { icon: "p-garden", ground: "p-garden" }, name: "大家的页面" };
+  slots.register(
+    { name: "main", key: "Desk", children: { "desk.widget": { kind: "list", scope: "root" } }, inject: () => ({}) },
+    ({ renderSlot }: { readonly renderSlot: DrawsWidget }) =>
+      createElement("div", { className: "desk-test" }, renderSlot("desk.widget", owner, { only: "garden/pages" })),
+  );
+  const ids = (): string[] =>
+    slots.entriesOfSlot("desk.widget").map((e) => {
+      const face = e.inject?.() as { readonly widget?: { readonly shape: string; readonly page?: string } };
+      return `${e.options.id}:${face.widget?.shape}:${face.widget?.page}`;
+    });
+  await vi.waitFor(() => expect(ids()).toEqual(["garden/pages:large:share"]));
+  frame.open("Desk");
+  await vi.waitFor(() => expect(frame.box.querySelector('.desk-test .gd-w-tile[href="/@ada"]')).not.toBeNull(), { timeout: 5000 });
+  expect(frame.box.querySelector(".desk-test .dc-head-title")?.textContent).toBe("大家的页面");
+  await app.dispose();
+  await vi.waitFor(() => expect(ids()).toEqual([]));
+  expect(frame.box.querySelector(".desk-test .dc")).toBeNull();
 });
 
 test("direct visit to /@ada shows pure personal page with zero city chrome; entering from /garden shows the stroll pill", async () => {

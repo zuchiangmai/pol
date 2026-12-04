@@ -9,7 +9,7 @@
     "title": "播客 R2 托管",
     "summary": "自带 S3 / Cloudflare R2 静态订阅源与母带加密备份",
     "category": "工具",
-    "icon": "a-branch",
+    "icon": "p-tablet",
     "color": "teal",
     "desk": false
   },

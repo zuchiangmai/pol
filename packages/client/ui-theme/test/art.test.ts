@@ -16,6 +16,12 @@ test("each picture's class sets its tile's ground and ink, as V0.2 had them", ()
   expect(ART_STYLE).toContain(`.kiln{--c:${KILN.c};--l:${KILN.l}}`);
 });
 
+test("the pithos is the 数据舱's jar: a picture an app can take, on a dark ground with light ink", () => {
+  expect(APP_ART).toContain("p-pithos");
+  expect(ART_SPRITE).toContain(`<symbol id="p-pithos" viewBox="0 0 96 96">`);
+  expect(TILE.pithos).toEqual({ c: "#3A2840", l: "#F6DCC6" });
+});
+
 test("a picture is markup the page wrote: no script, no link out of the page", () => {
   expect(ART_SPRITE).not.toMatch(/<script|href=|url\(|on[a-z]+=/i);
 });

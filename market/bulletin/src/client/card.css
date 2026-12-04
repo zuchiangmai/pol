@@ -1,0 +1,36 @@
+.dc .bb-w-lead {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  min-height: 0;
+}
+.bb-w-text {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 18px;
+  font-weight: 650;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.bb-w-none {
+  color: var(--ui-muted);
+  font-size: 14px;
+}
+.bb-w-foot {
+  margin-top: auto;
+  overflow: hidden;
+  color: var(--ui-muted);
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+@container (min-height: 300px) {
+  .bb-w-text {
+    font-size: 22px;
+    -webkit-line-clamp: 6;
+  }
+}

@@ -246,6 +246,7 @@ export const APP_ART = [
   "p-kline",
   "p-orchestra",
   "p-tholos",
+  "p-pithos",
 ] as const;
 /** Whether an icon's name is a picture's: it is drawn on its own ground, and the listing's color is not used. */
 export const isPicture = (icon: string): boolean => icon.startsWith("p-");

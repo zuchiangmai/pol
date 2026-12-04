@@ -1,0 +1,114 @@
+.pp-w {
+  --pp-ground: var(--ui-ink);
+  --pp-ink: var(--ui-raised);
+  --pp-paper: var(--ui-raised);
+  --pp-print: var(--ui-ink);
+  height: 100%;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .pp-w {
+    --pp-ground: color-mix(in srgb, var(--ui-accent) 16%, var(--ui-bg));
+    --pp-ink: var(--ui-ink);
+    --pp-paper: var(--ui-ink);
+    --pp-print: var(--ui-bg);
+  }
+}
+:root[data-theme="dark"] .pp-w {
+  --pp-ground: color-mix(in srgb, var(--ui-accent) 16%, var(--ui-bg));
+  --pp-ink: var(--ui-ink);
+  --pp-paper: var(--ui-ink);
+  --pp-print: var(--ui-bg);
+}
+
+.pp-w > .dc {
+  display: grid;
+  grid-template-areas:
+    "qr head"
+    "qr name"
+    "qr standing"
+    "qr scan";
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto auto auto minmax(0, 1fr);
+  column-gap: 12px;
+  row-gap: 2px;
+  padding: 12px 14px;
+  background: var(--pp-ground);
+  color: var(--pp-ink);
+}
+.pp-w .dc-head {
+  grid-area: head;
+  color: color-mix(in srgb, var(--pp-ink) 82%, transparent);
+}
+.dc .pp-w-qr {
+  grid-area: qr;
+  align-self: center;
+  box-sizing: border-box;
+  width: min(calc(100cqh - 24px), 46cqw);
+  aspect-ratio: 1;
+  padding: 6px;
+  border-radius: 10px;
+  background: var(--pp-paper);
+  color: var(--pp-print);
+}
+.pp-w-qr svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.pp-w-name {
+  grid-area: name;
+  margin-top: 4px;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.pp-w-standing {
+  grid-area: standing;
+  overflow: hidden;
+  color: color-mix(in srgb, var(--pp-ink) 80%, transparent);
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.dc .pp-w-scan {
+  display: grid;
+  grid-area: scan;
+  place-items: center;
+  align-self: end;
+  height: 26px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--pp-ink) 14%, transparent);
+  font-size: 12px;
+  font-weight: 600;
+}
+@media (hover: hover) {
+  .dc .pp-w-scan:hover {
+    background: color-mix(in srgb, var(--pp-ink) 22%, transparent);
+  }
+}
+
+@container (max-width: 219px) {
+  .pp-w > .dc {
+    grid-template-areas:
+      "head head"
+      "qr name"
+      "qr standing"
+      "qr ."
+      "scan scan";
+    grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+  }
+  .dc .pp-w-qr {
+    align-self: start;
+    width: min(42cqw, calc(100cqh - 100px));
+    margin-top: 8px;
+  }
+  .pp-w-name {
+    margin-top: 8px;
+    font-size: 14px;
+  }
+  .dc .pp-w-scan {
+    margin-top: 8px;
+  }
+}

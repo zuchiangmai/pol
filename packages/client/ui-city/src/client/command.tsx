@@ -17,7 +17,7 @@ interface SwitchItem {
 const SETTINGS_MARK = { icon: "i-gear", color: "blue" } as const;
 const PASSPORT_MARK = { icon: "p-passport", color: "blue" } as const;
 const WORKSHOP_PICTURE: BarPicture = { art: "stoa", ground: "kiln" };
-const VAULT_PICTURE: BarPicture = { art: "seal" };
+const VAULT_PICTURE: BarPicture = { art: "pithos" };
 const LOG_PICTURE: BarPicture = { art: "stele" };
 
 /** Detect whether the host OS uses Command (`⌘`) as its primary shortcut modifier. */

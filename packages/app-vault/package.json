@@ -21,6 +21,7 @@
     "@pol/locale": "*",
     "@pol/pod": "*",
     "@pol/ui": "*",
+    "@pol/ui-desk": "*",
     "@pol/ui-kit": "*",
     "@pol/ui-layout": "*",
     "@pol/zu": "*",

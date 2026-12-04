@@ -245,13 +245,26 @@ interface DeskPlace {
   }[];
 }
 
-type DrawsWidget = (name: "desk.widget", owner: { readonly size: string }, opts: { readonly only: string }) => ReactNode;
+interface WidgetOwner {
+  readonly size: string;
+  readonly mark: { readonly icon: string; readonly ground: string };
+  readonly name: string;
+}
+type DrawsWidget = (name: "desk.widget", owner: WidgetOwner, opts: { readonly only: string }) => ReactNode;
 
-function deskOf(slots: DeskPlace, id: string, size: string): () => string[] {
+const MARK = { icon: "p-theatre", ground: "p-theatre" };
+
+function deskOf(slots: DeskPlace, ids: readonly string[], size: string): () => string[] {
   slots.register(
     { name: "main", key: "Desk", children: { "desk.widget": { kind: "list", scope: "root" } }, inject: () => ({}) },
     ({ renderSlot }: { readonly renderSlot: DrawsWidget }) =>
-      createElement("div", { className: "desk-test" }, renderSlot("desk.widget", { size }, { only: id })),
+      createElement(
+        "div",
+        { className: "desk-test" },
+        ids.map((id) =>
+          createElement("div", { key: id, "data-widget": id }, renderSlot("desk.widget", { size, mark: MARK, name: id }, { only: id })),
+        ),
+      ),
   );
   return () =>
     slots.entriesOfSlot("desk.widget").map((e) => {
@@ -262,12 +275,19 @@ function deskOf(slots: DeskPlace, id: string, size: string): () => string[] {
     });
 }
 
-test("its widget 接下来 goes into the desktop's desk.widget place, is drawn there, and leaves with the app", async () => {
+test("its widgets 下一场 and 接下来 go into the desktop's desk.widget place, are drawn there, and leave with the app", async () => {
   const { app, frame } = await up(modelOf());
-  const keys = deskOf(root?.slots as unknown as DeskPlace, "events/next", "small");
-  await vi.waitFor(() => expect(keys()).toEqual(["events/next:Up Next:large:events:What is on next across the city"]));
+  const keys = deskOf(root?.slots as unknown as DeskPlace, ["events/featured", "events/next"], "large");
+  await vi.waitFor(() =>
+    expect(keys()).toEqual([
+      "events/featured:Next for You:large:events:Your next event and its ticket",
+      "events/next:Up Next:large:events:What is on next across the city",
+    ]),
+  );
   frame.open("Desk");
-  await vi.waitFor(() => expect(frame.box.querySelector(".desk-test .dc[data-tinted]")).not.toBeNull(), { timeout: 5000 });
+  await vi.waitFor(() => expect(frame.box.querySelector('[data-widget="events/next"] .dc .dc-head')).not.toBeNull(), { timeout: 5000 });
+  await vi.waitFor(() => expect(frame.box.querySelector('[data-widget="events/featured"] .dc .dc-head')).not.toBeNull(), { timeout: 5000 });
+  expect(frame.box.querySelector('[data-widget="events/next"] .dc-head-title')?.textContent).toBe("events/next");
   await app.dispose();
   await vi.waitFor(() => expect(keys()).toEqual([]));
   expect(frame.box.querySelector(".desk-test .dc")).toBeNull();

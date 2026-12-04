@@ -353,7 +353,7 @@ export function R2Page(props: R2PageProps): ReactNode {
   const bar =
     renderFactorySlot(
       "city.bar",
-      { title, picture: { app: { icon: "a-branch", color: "teal" } }, actions: barActions },
+      { title, picture: { app: { icon: "p-tablet", color: "teal" } }, actions: barActions },
       { fallback: plain },
     ) ?? plain;
   const line = renderFactorySlot("city.line", {});

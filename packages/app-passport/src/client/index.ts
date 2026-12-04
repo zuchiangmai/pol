@@ -7,7 +7,7 @@ import type { PanelInfo } from "@pol/ui-layout";
 import type { Context } from "cordis";
 import { createElement, type ReactNode, useEffect } from "react";
 import type {} from "../index.ts";
-import type { PassportFace, PassportPage as PassportPageComponent } from "./booklet.tsx";
+import type { PassportFace, PassportPage as PassportPageComponent, pass } from "./booklet.tsx";
 import { browser } from "./browser.ts";
 
 export const inject = ["slots", "layout", "model.passport", "passport"];
@@ -111,6 +111,7 @@ export async function apply(ctx: Context): Promise<void> {
   });
 
   let loaded: typeof PassportPageComponent | undefined;
+  let widget: typeof pass | undefined;
   let loading: Promise<void> | undefined;
   let mainOpen = false;
   let offPage: (() => void) | undefined;
@@ -133,6 +134,7 @@ export async function apply(ctx: Context): Promise<void> {
     loading ??= import("./booklet.tsx")
       .then((mod) => {
         loaded = mod.PassportPage;
+        widget = mod.pass;
         registerPage();
       })
       .catch(() => undefined)
@@ -168,7 +170,21 @@ export async function apply(ctx: Context): Promise<void> {
       });
   };
   ctx.effect(() => layout.panelInfo.subscribe(hand), "passport.handing");
-  ctx.effect(() => scheduleIdle(() => void ensureLoaded()), "passport.preload");
+  ctx.effect(() => {
+    let stop: (() => void) | undefined;
+    let gone = false;
+    const idle = scheduleIdle(
+      () =>
+        void ensureLoaded().then(() => {
+          if (!gone && widget) stop = widget(ctx);
+        }),
+    );
+    return () => {
+      gone = true;
+      idle();
+      stop?.();
+    };
+  }, "passport.preload");
   ctx.on("link/state", (state) => {
     if (state === "up" && !loaded && targetsPassport(layout.panelInfo.getSnapshot())) void ensureLoaded();
   });

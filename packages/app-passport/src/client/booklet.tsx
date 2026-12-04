@@ -8,6 +8,9 @@ import type { Booklet, Met, PassportModel, VisaPage, Wanted } from "../model.ts"
 import { type Book, createBook } from "./book.ts";
 import "@pol/ui-kit/kiln.css";
 import "./passport.css";
+
+export { pass } from "./pass-widget.ts";
+
 import { CodeSheet, Contents, MetSheet, type PassportWords, ScanSheet } from "./sheets.tsx";
 
 const DAY = 86_400_000;
@@ -127,9 +130,15 @@ export function PassportPage({
   const wide = pageW !== undefined;
   const [at, setAt] = useState(0);
   const [over, setOver] = useState(false);
-  const [shown, setShown] = useState<{ readonly city: string | undefined } | undefined>(undefined);
+  const [opened, setShown] = useState<{ readonly city: string | undefined } | undefined>(undefined);
   const [met, setMet] = useState<Met | undefined>(undefined);
-  const [scanning, setScanning] = useState(false);
+  const [scanOpen, setScanning] = useState(false);
+  const asked = usePanelInfo((info) => info.hash);
+  const shown = opened ?? (asked === "#code" ? { city: undefined } : undefined);
+  const scanning = scanOpen || asked === "#scan";
+  const unask = (): void => {
+    if (asked === "#code" || asked === "#scan") go("/passport", { replace: true });
+  };
 
   const guest = holder.did === undefined;
   const openScan = (): void => setScanning(true);
@@ -484,13 +493,26 @@ export function PassportPage({
               : ""
           }
           frame={frame}
-          onClose={() => setShown(undefined)}
+          onClose={() => {
+            setShown(undefined);
+            unask();
+          }}
           t={t}
           words={words}
         />
       ) : null}
       {met ? <MetSheet met={met} frame={frame} onClose={() => setMet(undefined)} t={t} words={words} /> : null}
-      {scanning ? <ScanSheet lens={lens} onCode={onCode} onClose={() => setScanning(false)} words={words} /> : null}
+      {scanning ? (
+        <ScanSheet
+          lens={lens}
+          onCode={onCode}
+          onClose={() => {
+            setScanning(false);
+            unask();
+          }}
+          words={words}
+        />
+      ) : null}
     </div>
   );
 }

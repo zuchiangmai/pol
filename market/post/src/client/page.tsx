@@ -327,7 +327,7 @@ function usePostUi(
 
 export type PostPageProps = MainProps<PostFace, "post"> & PostStoreProps;
 
-const POST_PICTURE = { app: { icon: "a-quote", color: "blue" } } as const;
+const POST_PICTURE = { app: { icon: "p-logographos", color: "blue" } } as const;
 
 const ALL_PLATFORMS: readonly SocialPlatform[] = TARGETS;
 const COMPANION_TABS: readonly CompanionTab[] = ["materials", ...ALL_PLATFORMS];

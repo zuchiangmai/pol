@@ -1,5 +1,57 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
+import { Icon } from "./figures.tsx";
 import "./desk-card.css";
+
+/**
+ * An app's mark as the home hands it to the app's widget: the sprite's name (`icon`), the class that gives a
+ * picture its ground (`ground`), and for a plain icon the colours of its ground (`c`) and ink (`l`).
+ */
+export interface DeskMark {
+  readonly icon: string;
+  readonly ground: string;
+  readonly colors?: { readonly c: string; readonly l: string } | undefined;
+}
+
+export interface DeskHeadProps {
+  /** The app's mark, drawn small before the name: the home passes it to every widget (`mark`). */
+  readonly mark: DeskMark;
+  /** The widget's name: the home passes it too (`name`). */
+  readonly name: string;
+  /** Where pressing the head goes: the app, or the page of what the widget shows. */
+  readonly href: string;
+  /** What the head says on its right: a count, a scope, a link to all. */
+  readonly aside?: ReactNode;
+  /** True draws the head in light ink, for a widget whose picture fills it. */
+  readonly light?: boolean;
+}
+
+/** A widget's head: its app's mark and its own name, with what it adds on the right. No words stand for the app. */
+export function DeskHead({ mark, name, href, aside, light = false }: DeskHeadProps): ReactNode {
+  const ground = mark.colors ? ({ "--c": mark.colors.c, "--l": mark.colors.l } as CSSProperties) : undefined;
+  return (
+    <div className="dc-head" data-light={light ? "" : undefined}>
+      <a className="dc-head-name" href={href}>
+        <span className={`dc-mark ${mark.ground}`} style={ground} aria-hidden="true">
+          <Icon name={mark.icon} />
+        </span>
+        <span className="dc-head-title">{name}</span>
+      </a>
+      {aside ? <span className="dc-head-aside">{aside}</span> : null}
+    </div>
+  );
+}
+
+/** A widget's last line: a wide, quiet link to everything it shows a part of. */
+export function DeskMore({ href, children }: { readonly href: string; readonly children: ReactNode }): ReactNode {
+  return (
+    <a className="dc-more" href={href}>
+      {children}
+      <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+        <path d="M7 4l5 5-5 5" />
+      </svg>
+    </a>
+  );
+}
 
 export interface DeskCardProps {
   /** True paints the card in its app's colours, which the desktop's place gives as --c and --l. */
