@@ -1417,6 +1417,16 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
             </p>
           ) : null}
           <div className="h-compose-box">
+            <input ref={fileIn} type="file" accept="image/*,application/pdf" hidden onChange={picked} />
+            <button
+              type="button"
+              className="h-tool"
+              aria-label={t("Upload a report or image, or take a photo")}
+              disabled={!!run?.live}
+              onClick={pick}
+            >
+              <Paperclip aria-hidden="true" />
+            </button>
             <div className="h-grow" data-text={`${draft} `}>
               <textarea
                 ref={box}
@@ -1441,16 +1451,6 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
               />
             </div>
             <div className="h-compose-bar">
-              <input ref={fileIn} type="file" accept="image/*,application/pdf" hidden onChange={picked} />
-              <button
-                type="button"
-                className="h-tool"
-                aria-label={t("Upload a report or image, or take a photo")}
-                disabled={!!run?.live}
-                onClick={pick}
-              >
-                <Paperclip aria-hidden="true" />
-              </button>
               {live ? (
                 <button type="button" className="h-send" data-stop="" aria-label={t("Stop")} onClick={() => deps.chat.stop()}>
                   <Square aria-hidden="true" />

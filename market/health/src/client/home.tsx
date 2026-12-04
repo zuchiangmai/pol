@@ -106,7 +106,7 @@ function Value({ s, lab = false }: { s: Shown; lab?: boolean }) {
     case "duration":
       return <Duration ms={s.ms} />;
     case "text":
-      return <>{resultText(s.text)}</>;
+      return <span className="h-val-tx">{resultText(s.text)}</span>;
     default:
       return <>–</>;
   }
