@@ -91,8 +91,8 @@ const SPANS: Readonly<Record<PlaceSize, readonly [columns: number, rows: number]
   large: [4, 4],
 };
 
-/** How many cells of the grid a place of this size covers. */
-export const cellsOf = (size: PlaceSize): number => SPANS[size][0] * SPANS[size][1];
+/** How many columns and rows of the grid a place of this size covers. */
+export const spansOf = (size: PlaceSize): readonly [columns: number, rows: number] => SPANS[size];
 
 /**
  * Whether an app's widgets may stand on the home: one pol publishes, whose plugin draws them (desk.widget); a widget

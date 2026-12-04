@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { audienceOf } from "@pol/device";
 import { expect, test } from "vitest";
-import { SHELF_COLUMNS, SHELF_ROWS, wideCellsOf } from "../src/client/wide-shelves.ts";
-import { cellsOf, forSome, hasTile, listedApps, type OnDesk, pagesOf, tiledIds, tileFor, tileMarks } from "../src/tiles.ts";
+import { SHELF_GRID, wideSpansOf } from "../src/client/wide-shelves.ts";
+import { forSome, hasTile, listedApps, type OnDesk, pagesOf, spansOf, tiledIds, tileFor, tileMarks } from "../src/tiles.ts";
 
 test("an app that did not come up is marked 出错, with no count or dot", () => {
   const marks = tileMarks("活动", "did not load", { waiting: 3, label: "", unread: true });
@@ -119,8 +119,13 @@ test("the library is in the order of what each app is called, and a search keeps
   expect(listedApps(apps, "none")).toEqual([]);
 });
 
-test("a place covers its cells of the grid, and a page is filled by cells: a card that does not fit begins the next page", () => {
-  expect(["icon", "small", "medium", "large"].map((size) => cellsOf(size as Parameters<typeof cellsOf>[0]))).toEqual([1, 4, 8, 16]);
+test("a place covers its columns and rows of the grid, and a page is filled by cells: a tile that does not fit begins the next page", () => {
+  expect((["icon", "small", "medium", "large"] as const).map(spansOf)).toEqual([
+    [1, 1],
+    [2, 2],
+    [4, 2],
+    [4, 4],
+  ]);
   const sizes = [8, 4, 4, 1, 1, 1, 1, 1, 1, 1, 1, 1];
   expect(pagesOf(sizes, 24, (n) => n).map((page) => page.length)).toEqual([11, 1]);
   expect(pagesOf([16, 16, 1], 24, (n) => n)).toEqual([[16], [16, 1]]);
@@ -129,8 +134,12 @@ test("a place covers its cells of the grid, and a page is filled by cells: a car
 });
 
 test("on a computer a widget covers its cells of a page of four by three: small one, medium two, large two by two, wide three, row four", () => {
-  expect(["small", "medium", "large", "wide", "row"].map((shape) => wideCellsOf(shape as Parameters<typeof wideCellsOf>[0]))).toEqual([
-    1, 2, 4, 3, 4,
+  expect((["small", "medium", "large", "wide", "row"] as const).map(wideSpansOf)).toEqual([
+    [1, 1],
+    [2, 1],
+    [2, 2],
+    [3, 1],
+    [4, 1],
   ]);
-  expect(SHELF_COLUMNS * SHELF_ROWS).toBe(12);
+  expect(SHELF_GRID).toMatchObject({ columns: 4, rows: 3, dense: true });
 });

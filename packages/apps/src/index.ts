@@ -729,7 +729,13 @@ export class AppsService extends Service {
     this.roster.arranged = {
       at: Math.max(Date.now(), (was?.at ?? 0) + 1),
       order: [...(was?.order ?? this.roster.apps.map((a) => a.id))],
-      home: { pages: home.pages.map((page) => ({ id: page.id, widgets: [...page.widgets] })) },
+      home: {
+        pages: home.pages.map((page) => ({
+          id: page.id,
+          widgets: [...page.widgets],
+          ...(page.sizes ? { sizes: { ...page.sizes } } : {}),
+        })),
+      },
     };
     this.write();
     this.home.emit("apps/chosen");

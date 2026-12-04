@@ -631,7 +631,7 @@ test("the home's pages as the person edits them are kept with the desktop's orde
   const said = chosen();
   const home = {
     pages: [
-      { id: "events", widgets: ["events/next"] },
+      { id: "events", widgets: ["events/next"], sizes: { "events/next": "medium" } },
       { id: "mine", widgets: [] },
     ],
   };
@@ -648,7 +648,7 @@ test("the home's pages as the person edits them are kept with the desktop's orde
   expect(apps.arrangement()).toMatchObject({ order: [b.id, a.id], home: { pages: [] } });
 });
 
-test("an arrangement read back keeps the home's pages that are pages, and has none when it was kept without", () => {
+test("an arrangement read back keeps the home's pages that are pages and the sizes that are words, and has none when it was kept without", () => {
   expect(arrangedOf({ at: 1, order: ["a"] })).toEqual({ at: 1, order: ["a"] });
   expect(
     arrangedOf({
@@ -658,6 +658,29 @@ test("an arrangement read back keeps the home's pages that are pages, and has no
     }),
   ).toEqual({ at: 2, order: [], home: { pages: [{ id: "city", widgets: ["bulletin/latest"] }] } });
   expect(arrangedOf({ at: 3, order: [], home: { pages: "none" } })).toEqual({ at: 3, order: [] });
+  expect(
+    arrangedOf({
+      at: 4,
+      order: [],
+      home: {
+        pages: [
+          { id: "share", widgets: ["archive/latest"], sizes: { "archive/latest": "row", "plaza/moments": 2 } },
+          { id: "city", widgets: [], sizes: { x: null } },
+          { id: "events", widgets: [], sizes: ["wide"] },
+        ],
+      },
+    }),
+  ).toEqual({
+    at: 4,
+    order: [],
+    home: {
+      pages: [
+        { id: "share", widgets: ["archive/latest"], sizes: { "archive/latest": "row" } },
+        { id: "city", widgets: [] },
+        { id: "events", widgets: [] },
+      ],
+    },
+  });
 });
 
 test("the order kept after a choice keeps the places of apps chosen elsewhere that are not here yet", () => {

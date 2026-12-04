@@ -52,6 +52,7 @@ export function pass(ctx: Context): () => void {
   watch();
   const widget: DeskWidget = {
     shape: "small",
+    shapes: ["medium"],
     page: "events",
     what: () => sentence("passport", "Your code to show, and a way to scan another’s"),
   };
@@ -62,7 +63,7 @@ export function pass(ctx: Context): () => void {
         name: "desk.widget",
         id: "passport/pass",
         label: () => sentence("passport", "Passport"),
-        order: 0,
+        order: 30,
         locale: "pol-passport",
         inject: () => ({ ...face, widget }),
       },

@@ -110,7 +110,17 @@ function deskValue(desk: Desk): ValueMap {
     out[part] = {
       at: a.at,
       order: [...a.order],
-      ...(a.home ? { home: { pages: a.home.pages.map((page) => ({ id: page.id, widgets: [...page.widgets] })) } } : {}),
+      ...(a.home
+        ? {
+            home: {
+              pages: a.home.pages.map((page) => ({
+                id: page.id,
+                widgets: [...page.widgets],
+                ...(page.sizes ? { sizes: { ...page.sizes } } : {}),
+              })),
+            },
+          }
+        : {}),
     };
   return out;
 }

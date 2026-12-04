@@ -422,6 +422,7 @@ body:has(.save-remind) #desk .pages {
     display: grid;
     grid-template-columns: repeat(var(--cols), var(--mark));
     grid-template-rows: repeat(var(--rows), var(--cell));
+    grid-auto-rows: var(--cell);
     align-content: start;
     justify-content: center;
     column-gap: var(--gap);

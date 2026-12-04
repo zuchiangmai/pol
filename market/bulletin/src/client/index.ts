@@ -27,7 +27,12 @@ export function apply(ctx: Context): void {
     ctx.slots.register({ name: "main", key: "bulletin", locale: "bulletin", store, inject: face }, BulletinPage),
   );
   const cardFace: BulletinCardFace = { hooks: { board: model.sources.board, now: minute(ctx) } };
-  const widget: DeskWidget = { shape: "medium", page: "city", what: () => sentence("bulletin", "The newest notice and how many more") };
+  const widget: DeskWidget = {
+    shape: "medium",
+    shapes: ["large"],
+    page: "city",
+    what: () => sentence("bulletin", "The newest notice and how many more"),
+  };
   ctx.slots.inject("desk.widget", () =>
     ctx.slots.register(
       {

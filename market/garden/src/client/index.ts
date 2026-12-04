@@ -456,6 +456,7 @@ export function apply(ctx: Context): void {
   const cardFace: GardenCardFace = { hooks: { garden: model.sources.garden, now: minute(ctx) } };
   const widget: DeskWidget = {
     shape: "large",
+    shapes: ["medium"],
     page: "share",
     what: () => sentence("garden", "The pages people in the city updated lately"),
   };

@@ -20,27 +20,31 @@ import type { Look, Looks, Widget } from "../desk.ts";
 import {
   drawnSize,
   homeOf,
-  MY_PAGE,
+  mineNumber,
+  newPageId,
   type PageScreen,
   pageOf,
   pagesFor,
+  type ScreenGrid,
   type ShownPage,
   screensOf,
-  withMyPage,
-  withoutMyPage,
+  withOrder,
+  withoutPage,
   withoutWidget,
+  withPage,
+  withSize,
   withWidget,
 } from "../home.ts";
 import { markClass, markColors, markIcon } from "../mark.ts";
-import type { DeskEditApp, DeskWidgetOwner, WidgetOffer } from "../model.ts";
+import type { DeskEditApp, DeskWidgetOwner, WidgetOffer, WidgetShape } from "../model.ts";
 import {
   type CardSize,
-  cellsOf,
   listedApps,
   PAGE_COLUMNS,
   PAGE_ROWS,
   type PlaceSize,
   pagesOf,
+  spansOf,
   tiledIds,
   tileMarks,
   widgetsFrom,
@@ -48,6 +52,7 @@ import {
 import type { NowFeed } from "./now-rules.ts";
 import "@pol/ui-kit/kiln.css";
 import "./desk.css";
+import { type Arranging, type Grip, type Sizer, type Spans, useArrange } from "./drag.ts";
 import { useHold } from "./press.ts";
 import type { DeskStoreProps } from "./store.ts";
 
@@ -72,8 +77,11 @@ export interface DeskFace {
     /** The home's pages as the person left them; undefined until they edit it (AppsService arrangement). */
     readonly home: Source<HomeLayout | undefined>;
   };
-  /** Keeps the home's pages as the person edited them: they go to their other devices (AppsService arrangeHome). */
-  readonly arrangeHome: (home: HomeLayout) => void;
+  /**
+   * Keeps the home's pages as the person edited them: they go to their other devices (AppsService arrangeHome). The
+   * change is drawn by a view transition unless `animate` is false, for a change the person's pointer has drawn.
+   */
+  readonly arrangeHome: (home: HomeLayout, animate?: boolean) => void;
   /**
    * The words of V0.2's shared domain (os), the passport's and 设置's (hall), which the desktop says as V0.2 said them,
    * and the kernel's (登录, as ui-identity's page is called).
@@ -267,7 +275,7 @@ interface Place {
 const PASSPORT: Place = { key: "shell.passport", size: "icon" };
 const ADD: Place = { key: "shell.add", size: "icon" };
 const PER_PAGE = PAGE_COLUMNS * PAGE_ROWS;
-const BARE = ".page, .shelf, .shelf-grid, .shelf-head";
+const BARE = ".page, .shelf, .shelf-grid";
 const GRID = { "--cols": PAGE_COLUMNS, "--rows": PAGE_ROWS } as CSSProperties;
 
 /** The apps with a tile for this person, and the home's pages of widgets as they see them. */
@@ -329,24 +337,30 @@ const PAGE_TITLES: Readonly<Record<string, (t: T) => string>> = {
   share: (t) => t("Shared"),
   city: (t) => t("In the city"),
   admin: (t) => t("Manage"),
-  [MY_PAGE]: (t) => t("My Page"),
 };
 
-/** What a page of the home is called. */
-export const pageTitle = (page: string, t: T): string => PAGE_TITLES[page]?.(t) ?? page;
+/** What a page of the home is called: 我的一页 and the ones added after it by their number. */
+export const pageTitle = (page: string, t: T): string => {
+  const n = mineNumber(page);
+  if (n !== undefined) return n === 1 ? t("My Page") : t("My Page {n}", { n });
+  return PAGE_TITLES[page]?.(t) ?? page;
+};
 
 /** What editing the home gives a home of pages: whether it is edited, and its changes, each kept at once. */
 export interface HomeEdit {
   readonly editing: boolean;
-  readonly hasMine: boolean;
   readonly remove: (id: string) => void;
-  readonly addPage: () => void;
-  readonly removePage: () => void;
+  /** Adds an empty page last, and says its name. */
+  readonly addPage: () => string;
+  readonly removePage: (page: string) => void;
+  /** The widgets of `page` in the order the person dragged them to, the pointer having drawn the change. */
+  readonly order: (page: string, ids: readonly string[]) => void;
+  readonly size: (id: string, shape: WidgetShape, animate: boolean) => void;
   /** The sheet of widgets to add (desk.edit), adding to page `target`, while the home is edited. */
   readonly sheet: (target: string) => ReactNode;
 }
 
-/** Editing the home: taking a widget off, adding or taking off 我的一页, and the sheet that adds widgets to a page. */
+/** Editing the home: taking a widget off, moving and resizing one, adding or taking off a page, and the sheet that adds widgets to a page. */
 export function useHomeEdit(
   { renderSlot, useStore, actions, arrangeHome, t }: Pick<HomeProps, "renderSlot" | "useStore" | "actions" | "arrangeHome" | "t">,
   { home, offers, shown }: Pick<Shown, "home" | "offers" | "shown">,
@@ -367,10 +381,15 @@ export function useHomeEdit(
   const titleOf = (page: string | undefined): string | undefined => (page === undefined ? undefined : pageTitle(page, t));
   return {
     editing,
-    hasMine: home.pages.some((page) => page.id === MY_PAGE),
     remove: (id) => arrangeHome(withoutWidget(home, id)),
-    addPage: () => arrangeHome(withMyPage(home)),
-    removePage: () => arrangeHome(withoutMyPage(home)),
+    addPage: () => {
+      const id = newPageId(home);
+      arrangeHome(withPage(home, id));
+      return id;
+    },
+    removePage: (page) => arrangeHome(withoutPage(home, page)),
+    order: (page, ids) => arrangeHome(withOrder(home, page, ids), false),
+    size: (id, shape, animate) => arrangeHome(withSize(home, id, shape), animate),
     sheet: (target) =>
       editing
         ? renderSlot("desk.edit", {
@@ -389,7 +408,7 @@ export function useHomeEdit(
   };
 }
 
-/** Turns to the first screen of a page once it is drawn: for 我的一页, just added. */
+/** Turns to the first screen of a page once it is drawn: for a page just added. */
 export function useTurnToPage(screens: readonly PageScreen[], turn: (at: number) => void): (page: string) => void {
   const wanted = useRef<string | undefined>(undefined);
   useLayoutEffect(() => {
@@ -457,7 +476,8 @@ function Pages({
   const shownNow = useShown({ useApps, useCity, useLooks, useOffers, useHome }, signed, editingNow);
   const { shown, pages, byName } = shownNow;
   const edit = useHomeEdit({ renderSlot, useStore, actions, arrangeHome, t }, shownNow, signed);
-  const screens = useMemo(() => screensOf(pages, PER_PAGE, (widget) => cellsOf(drawnSize(widget.shape))), [pages]);
+  const arrange = useArrange(pages, edit.editing, PHONE_SPANS, edit);
+  const screens = useMemo(() => screensOf(arrange.pages, PHONE_GRID, edit.editing), [arrange.pages, edit.editing]);
   const icons = useMemo(
     () => pagesOf([PASSPORT, ...shown.map((app): Place => ({ key: app.id, size: "icon", app })), ADD], PER_PAGE),
     [shown],
@@ -481,21 +501,21 @@ function Pages({
         {screens.map((screen, at) => (
           <section key={screen.key} className="page" aria-label={label(at + 1)} {...held}>
             {screen.widgets.map((widget) => (
-              <CardPlace
+              <HomeCard
                 key={widget.id}
                 widget={widget}
+                page={screen.page}
                 appId={byName.get(widget.app)?.id}
-                size={drawnSize(widget.shape)}
                 useLooks={useLooks}
-                draw={(owner) => renderSlot("desk.widget", owner, { only: widget.id })}
-                {...(edit.editing
-                  ? { remove: { label: t("Remove {name}", { name: widget.name }), go: () => edit.remove(widget.id) } }
-                  : {})}
+                renderSlot={renderSlot}
+                edit={edit}
+                arrange={arrange}
+                t={t}
               />
             ))}
             {screen.widgets.length === 0 ? <p className="page-empty">{t("This page is empty")}</p> : null}
-            {edit.editing && screen.page === MY_PAGE && screen.key.endsWith(":0") ? (
-              <Button className="remove-page" onClick={edit.removePage}>
+            {edit.editing && screen.key.endsWith(":0") ? (
+              <Button className="remove-page" onClick={() => edit.removePage(screen.page)}>
                 {t("Remove Page")}
               </Button>
             ) : null}
@@ -528,14 +548,8 @@ function Pages({
               ),
             )}
             {screens.length === 0 && n === 0 ? tail : null}
-            {edit.editing && n === icons.length - 1 && !edit.hasMine ? (
-              <Button
-                className="add-page"
-                onClick={() => {
-                  turnTo(MY_PAGE);
-                  edit.addPage();
-                }}
-              >
+            {edit.editing && n === icons.length - 1 ? (
+              <Button className="add-page" onClick={() => turnTo(edit.addPage())}>
                 {t("Add Page")}
               </Button>
             ) : null}
@@ -624,24 +638,29 @@ const BUILT_IN: Readonly<Record<string, Pick<Look, "icon" | "color">>> = {
 
 interface CardPlaceProps {
   readonly widget: WidgetOffer;
+  readonly page: string;
   readonly appId: string | undefined;
   readonly size: CardSize;
   readonly useLooks: SourceHook<Looks>;
   readonly draw: (owner: DeskWidgetOwner) => ReactNode;
+  readonly grip?: Grip;
   readonly remove?: { readonly label: string; readonly go: () => void };
+  readonly resize?: { readonly label: string; readonly sizer: Sizer };
 }
 
 /**
  * A widget's place: its app's ground, and the widget, handed its app's mark and its own name to draw in its head. No
- * words of the home's stand over or under it. Named for the page's view transition, so it moves when others go.
+ * words of the home's stand over or under it. Named for the page's view transition, so it moves when others go. While
+ * the home is edited it is dragged by `grip`, taken off by its − and, when it may take more than one shape, resized by
+ * its corner.
  */
-export function CardPlace({ widget, appId, size, useLooks, draw, remove }: CardPlaceProps): ReactNode {
+export function CardPlace({ widget, page, appId, size, useLooks, draw, grip, remove, resize }: CardPlaceProps): ReactNode {
   const own = useLooks((looks): Look | undefined => (appId === undefined ? undefined : looks[appId]));
   const look = own ?? BUILT_IN[widget.app];
   if (look === undefined) return null;
   const mark: DeskMark = { icon: markIcon(look), ground: markClass(look), colors: markColors(look) };
   return (
-    <div className="card-place" data-size={size} data-shape={widget.shape}>
+    <div className="card-place" data-id={widget.id} data-page={page} data-size={size} data-shape={widget.shape} {...grip}>
       <div className={`card-face ${mark.ground}`} style={groundOf(look)} inert={remove ? true : undefined}>
         {draw({ size, mark, name: widget.name })}
       </div>
@@ -650,7 +669,46 @@ export function CardPlace({ widget, appId, size, useLooks, draw, remove }: CardP
           <span aria-hidden="true" />
         </button>
       ) : null}
+      {resize ? (
+        <button className="card-size" type="button" title={resize.label} aria-label={resize.label} {...resize.sizer}>
+          <span aria-hidden="true" />
+        </button>
+      ) : null}
     </div>
+  );
+}
+
+const PHONE_SPANS: Spans = (shape) => spansOf(drawnSize(shape));
+const PHONE_GRID: ScreenGrid = { columns: PAGE_COLUMNS, rows: PAGE_ROWS, spans: PHONE_SPANS, dense: false };
+
+type HomeCardProps = Pick<CardPlaceProps, "widget" | "page" | "appId" | "useLooks"> &
+  Pick<DeskProps, "renderSlot"> & {
+    readonly edit: HomeEdit;
+    readonly arrange: Arranging;
+    readonly t: T;
+  };
+
+/** A widget on a page of the home, with what editing the home hands it: its grip, its −, and its corner. */
+export function HomeCard({ widget, page, appId, useLooks, renderSlot, edit, arrange, t }: HomeCardProps): ReactNode {
+  const editing = edit.editing;
+  return (
+    <CardPlace
+      widget={widget}
+      page={page}
+      appId={appId}
+      size={drawnSize(widget.shape)}
+      useLooks={useLooks}
+      draw={(owner) => renderSlot("desk.widget", owner, { only: widget.id })}
+      {...(editing
+        ? {
+            grip: arrange.grip(page, widget.id),
+            remove: { label: t("Remove {name}", { name: widget.name }), go: () => edit.remove(widget.id) },
+          }
+        : {})}
+      {...(editing && arrange.sizes(widget).length > 1
+        ? { resize: { label: t("Resize {name}", { name: widget.name }), sizer: arrange.sizer(widget) } }
+        : {})}
+    />
   );
 }
 

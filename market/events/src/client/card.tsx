@@ -4,7 +4,7 @@ import { DeskCard, DeskCardLead, DeskHead, DeskMore } from "@pol/ui-kit/desk-car
 import { type ReactNode, useMemo } from "react";
 import type { Ev, EvCity, EventsSnap } from "../model.ts";
 import { coverOf, evSlug } from "./kit.ts";
-import { clock, dayLabel, inCity, isHost, over, phase, tally, wall, weekday } from "./lib/ev.ts";
+import { clock, dayLabel, inCity, isHost, over, phase, tally, wall, wallFmt, weekday } from "./lib/ev.ts";
 import "./card.css";
 
 /** What the events' widgets on the home read: the events this device knows of and the minute. */
@@ -88,6 +88,13 @@ export function EventsCard({ mark, name, useEvents, useClock, t }: Props): React
     );
   }
   const today = (e: Ev): boolean => wall(e.start, e.tz).key === wall(now, e.tz).key;
+  const top = (e: Ev): string => {
+    const at = wall(e.start, e.tz);
+    if (today(e)) return t("Today");
+    const from = wall(now, e.tz);
+    const days = (Date.UTC(at.y, at.mo - 1, at.d) - Date.UTC(from.y, from.mo - 1, from.d)) / 86_400_000;
+    return days < 7 ? weekday(at.wd) : wallFmt(at, { month: "short" });
+  };
   return (
     <DeskCard>
       {head}
@@ -99,7 +106,7 @@ export function EventsCard({ mark, name, useEvents, useClock, t }: Props): React
           return (
             <a key={e.id} className="ev-w-row" href={`/events/${evSlug({ world }, e)}`}>
               <span className="ev-w-date" data-today={today(e) ? "" : undefined}>
-                <span className="ev-w-wd">{today(e) ? t("Today") : weekday(at.wd)}</span>
+                <span className="ev-w-wd">{top(e)}</span>
                 <span className="ev-w-d">{at.d}</span>
               </span>
               <span className="ev-w-what">
@@ -192,7 +199,7 @@ export function EventsFeatured({ mark, name, useEvents, useClock, useFile, t }: 
           <Cover e={e} useFile={useFile} />
         </a>
         <div className="ev-w-top">
-          <DeskHead mark={mark} name={name} href="/events" light />
+          <DeskHead mark={mark} name={name} href="/events" light={coverOf(e) !== null} />
         </div>
         <div className="ev-w-strip">
           <a className="ev-w-said" href={href}>
