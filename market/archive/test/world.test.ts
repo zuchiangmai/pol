@@ -497,8 +497,27 @@ test("an event the city took in from Social Layer is the city's: in its rows, it
   expect(cityBlocks(w, w.here).map((b) => b.id)).toEqual([last, taken, first]);
   expect(w.dests.find((d) => d.id === TAKEN)).toMatchObject({ kind: "event", files: true, open: true });
 
-  expect(w.chans.get(AWAY)).toMatchObject({ kind: "event", by: VISITOR, city: "", ev: { review: "ok" } });
-  expect(w.dests.find((d) => d.id === AWAY)).toMatchObject({ open: false });
+  expect(w.chans.get(AWAY)).toMatchObject({ kind: "event", by: VISITOR, city: CITY, ev: { review: "ok" } });
+  expect(w.dests.find((d) => d.id === AWAY)).toMatchObject({ open: true });
+});
+
+test("a visitor's event belongs to the city once the city's calendar lists it, as 活动 lists it; while it waits for review it does not", async () => {
+  const VISITOR = "did:zu:visitor";
+  const { device, model, world } = open(ADA);
+  device.seed(VISITOR, { type: "ev/event", key: "e8", to: CITY, at: now - 100_000_000, body: { ...event, title: "待审的访客活动" } });
+  device.seed(VISITOR, { type: "ev/event", key: "e9", to: CITY, at: now - 100_000_000, body: { ...event, title: "已通过的访客活动" } });
+  device.seed(COORD, { type: "ev/review", key: `${VISITOR}~e9`, to: CITY, at: now - 99_000_000, body: { ok: true } });
+  await device.settle();
+  const WAITING = idOf(`${VISITOR}~e8`);
+  const LISTED = idOf(`${VISITOR}~e9`);
+  expect(world().chans.get(WAITING)).toMatchObject({ city: "", ev: { review: "pending" } });
+  expect(world().chans.get(LISTED)).toMatchObject({ city: CITY, ev: { review: "ok" } });
+
+  const note = await model.addItem(LISTED, { kind: "text", body: "访客活动的纪要" });
+  const w = world();
+  expect(cityRows(w, { here: w.here, me: ADA }).map((r) => r.chan.id)).toContain(LISTED);
+  expect(cityBlocks(w, w.here).map((b) => b.id)).toContain(note);
+  expect(w.dests.find((d) => d.id === WAITING)).toMatchObject({ open: false });
 });
 
 test("a secondary co-host or checked-in visitor may add materials and files while offline, marked pending until synced", async () => {

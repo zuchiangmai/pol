@@ -11,7 +11,7 @@ import { TZDate } from "react-day-picker";
 import type { Archive, Block, Chan } from "../model.ts";
 import type { ArchiveFace, ArchiveProps, Names, T } from "./face.ts";
 import { KindIcon, Results } from "./home.tsx";
-import { monLabel, wall, weekday } from "./lib/ev.ts";
+import { monLabel, openDay, wall, weekday } from "./lib/ev.ts";
 import { canSelect } from "./lib/pick.ts";
 import { chanCodesOf, chanHref } from "./lib/routes.ts";
 import { cityBlocks, cityRows, itemsOf, personBlocks, personRows, previewOf, type Row, rowOf, subsOf } from "./lib/shelf.ts";
@@ -443,6 +443,8 @@ export function SpacePage({
     [blockEventMeta.allDays, blockEventMeta.tz],
   );
   const selectedDayDate = dayFilter ? noonInZone(dayFilter, blockEventMeta.tz) : undefined;
+  const openKey = calOpen ? openDay(blockEventMeta.allDays, wall(Date.now(), blockEventMeta.tz).key) : undefined;
+  const openDate = selectedDayDate ?? (openKey ? noonInZone(openKey, blockEventMeta.tz) : undefined);
 
   const matchingEvents = useMemo(() => {
     const kw = evSearch.trim().toLowerCase();
@@ -507,7 +509,7 @@ export function SpacePage({
                   <Calendar
                     mode="single"
                     timeZone={blockEventMeta.tz}
-                    {...((selectedDayDate ?? eventDayDates[0]) ? { defaultMonth: selectedDayDate ?? eventDayDates[0] } : {})}
+                    {...(openDate ? { defaultMonth: openDate } : {})}
                     selected={selectedDayDate}
                     modifiers={{ hasItems: eventDayDates }}
                     modifiersClassNames={{ hasItems: "ar-cal-has" }}
