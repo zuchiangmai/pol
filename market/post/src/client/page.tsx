@@ -165,6 +165,7 @@ export interface PostFace {
   readonly tSocial: PostTranslate;
   readonly refreshReplies: (opts?: { readonly force?: boolean }) => Promise<void>;
   readonly sendReply: (entry: ReplyEntry, text: string) => Promise<void>;
+  readonly markRepliesSeen: (uids: readonly string[]) => Promise<void>;
   readonly polishSegment: (text: string, mode: "polish" | "continue") => Promise<string>;
   readonly copyLink: (path: string) => Promise<boolean>;
   readonly loadTapeQuotes: (itemId: string) => Promise<readonly TapeQuote[]>;
@@ -392,6 +393,7 @@ export function PostPage(props: PostPageProps): ReactNode {
     tSocial,
     refreshReplies,
     sendReply,
+    markRepliesSeen,
     polishSegment,
     copyLink,
     loadTapeQuotes,
@@ -515,6 +517,10 @@ export function PostPage(props: PostPageProps): ReactNode {
   latestDraftRef.current = activeDraft;
   const viewingNote: PublishedNote | undefined = viewingNoteKey ? snap.posted.find((n) => n.key === viewingNoteKey) : undefined;
   const activeReply: ReplyEntry | undefined = snap.replies.find((r) => r.uid === activeReplyUid) ?? scoped.replies[0];
+  const unseenShown = mode === "reply" && activeReply !== undefined && activeReply.seenAt === undefined ? activeReply.uid : "";
+  useEffect(() => {
+    if (unseenShown) void markRepliesSeen([unseenShown]).catch(() => {});
+  }, [unseenShown, markRepliesSeen]);
 
   const usableAccounts: SocialAccount[] = snap.platforms.flatMap((p) => p.accounts.filter((a) => !a.broken));
   const connectedSet = new Set(usableAccounts.map((a) => a.platform));

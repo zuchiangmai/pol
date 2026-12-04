@@ -214,12 +214,6 @@ interface EmbassySocialEntityIn {
   readonly accounts: readonly SocialEntityAccount[];
 }
 
-interface EmbassyEntityGrantIn {
-  readonly key: string;
-  readonly members: readonly string[];
-  readonly roles: readonly SocialGrantRole[];
-}
-
 /** Result of starting an OAuth or credential authorization flow for a city social account. */
 export interface EmbassySocialAuthOut {
   readonly kind: string;
@@ -405,8 +399,6 @@ export interface EmbassyModel {
   saveSocialEntity(input: EmbassySocialEntityIn): Promise<string>;
   /** A coordinator removes an entity; its accounts stay bound to the city, and who may post from them stays. */
   removeSocialEntity(key: string): Promise<void>;
-  /** A coordinator sets who may post as an entity: one `social/grant` per account of it, all alike. */
-  setEntityGrant(input: EmbassyEntityGrantIn): Promise<void>;
   /** Sets or clears credentials for any built-in or custom third-party provider via `svc.config`. */
   setProviderCredentials?(provider: string, values: Readonly<Record<string, string>>): Promise<void>;
   /** Probes one provider's key health and balance via `svc.config`. */

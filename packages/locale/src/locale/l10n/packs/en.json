@@ -2806,7 +2806,9 @@
   "1dagcoot0db": "The entity's name is too long",
   "0dvr77kzuff": "An entity binds one account per platform",
   "1usdcg9on00": "This account already belongs to another entity",
-  "0nqsrexwbig": "This entity has no accounts yet"
+  "0nqsrexwbig": "This entity has no accounts yet",
+  "0woilg6ej25": "This account belongs to the entity {name}.",
+  "1wwxts0c6ks": "This account is not in an entity yet; you can add it to one."
  },
  "events": {
   "07gw0opedvi": "Thoughts, likes and the room’s views",

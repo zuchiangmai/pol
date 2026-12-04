@@ -208,6 +208,13 @@ export interface ReplyEntry {
   readonly url?: string;
   readonly repliedText?: string;
   readonly repliedAt?: number;
+  /** When the person first opened it on this device; a reply opened or answered no longer counts as waiting. */
+  readonly seenAt?: number;
+}
+
+/** Whether a reply still waits for the person: neither answered nor opened yet. */
+export function replyWaiting(reply: ReplyEntry): boolean {
+  return !reply.repliedText && reply.seenAt === undefined;
 }
 
 /** Active team/city delegation grant written as a `social/grant` Zu record. */
@@ -385,6 +392,8 @@ export interface PostModel {
   }): Promise<void>;
   refreshReplies(opts?: { readonly force?: boolean }): Promise<void>;
   sendReply(entry: ReplyEntry, text: string): Promise<void>;
+  /** Marks replies as opened on this device, so they stop counting as waiting. */
+  markRepliesSeen(uids: readonly string[]): Promise<void>;
   polishSegment(text: string, mode: "polish" | "continue"): Promise<string>;
   loadTapeQuotes(itemId: string): Promise<readonly TapeQuote[]>;
   updateMaterialPrefs(patch: Partial<MaterialPrefs>): Promise<void>;
