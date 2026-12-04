@@ -535,7 +535,7 @@ mark { padding: 0 1px; border-radius: 3px; background: color-mix(in srgb, var(--
 .ar-wall.sortable .ar-wc { -webkit-touch-callout: none; user-select: none; }
 .ar-wall.sorting, .ar-wall.sorting .ar-pick { cursor: grabbing; }
 .ar-wc.lifted { z-index: 2; will-change: transform; }
-.ar-wc.lifted .ar-wc-box { transform: scale(1.04); box-shadow: inset 0 0 0 1px var(--ui-line), 0 14px 32px rgb(8 16 28 / 18%); transition: transform .15s, box-shadow .15s; }
+.ar-wc.lifted .ar-wc-box { transform: scale(1.04); box-shadow: inset 0 0 0 1px var(--ui-line), var(--ui-shadow-2); transition: transform .15s, box-shadow .15s; }
 .ar-wc.lifted .ar-pick:focus-visible .ar-wc-box { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
 .ar-sort-say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; margin: 0; }
 .ar-wc-box { position: relative; display: block; aspect-ratio: 1; height: calc((100cqw - (var(--cols) - 1) * var(--gap)) / var(--cols)); overflow: hidden; border-radius: 12px; background: var(--ui-raised); box-shadow: inset 0 0 0 1px var(--ui-line); transition: box-shadow .15s; }
