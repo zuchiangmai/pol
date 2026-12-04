@@ -34,10 +34,8 @@ interface Lift {
   skip: string | null;
 }
 
-export interface Sort {
-  /** The ids in the order to draw them now. */
+interface Sort {
   readonly ids: readonly string[];
-  /** The id of the cell that is lifted, if one is. */
   readonly lifted: string | null;
   readonly say: SortSay | null;
   readonly bind: {
