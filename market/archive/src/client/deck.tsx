@@ -1,3 +1,4 @@
+import { lang as uiLang } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
 import { AlertDialog } from "@pol/ui-kit/alert-dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
@@ -18,7 +19,7 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { type CSSProperties, type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { ArcFlip, ArcFlipSet, Archive, ArcTape, Block } from "../model.ts";
 import type { ArchiveFace, ArchiveProps, T } from "./face.ts";
 import type { Deck } from "./lib/deck.ts";
@@ -30,6 +31,7 @@ import {
   draftFlips,
   endonym,
   evenFlips,
+  firstLang,
   formatDeckTranscriptText,
   gapOf,
   joins,
@@ -51,7 +53,26 @@ const ARTICLE_CACHE = new Map<string, DeckArticle>();
 const hush = (quiet: { current: number }): void => {
   quiet.current = Date.now() + 1200;
 };
+const momentHref = (ms: number): string => `?t=${(ms / 1000).toFixed(1).replace(/\.0$/, "")}`;
 const SCROLL_KEYS = new Set(["PageDown", "PageUp", "ArrowDown", "ArrowUp", "Home", "End"]);
+
+type TrPref = Pick<ArchiveProps, "usePref"> & Pick<ArchiveFace, "setPref">;
+
+/**
+ * The transcript language shown for `tp`: it opens on {@link firstLang}, and the language the reader picks is shown
+ * and remembered on this device for the next transcript.
+ */
+export function useTranscriptLang(tp: ArcTape | undefined, face: TrPref): readonly [string, (code: string) => void] {
+  const chosen = face.usePref((p) => p.tr);
+  const [picked, setPicked] = useState<{ readonly take: string; readonly code: string } | null>(null);
+  const take = tp?.id ?? "";
+  const shown = picked && picked.take === take ? picked.code : tp ? firstLang(tp.langs, chosen, uiLang()) : "";
+  const choose = (code: string): void => {
+    setPicked({ take, code });
+    void face.setPref("tr", code).catch(() => undefined);
+  };
+  return [shown, choose];
+}
 
 /**
  * The transcript's language menu, shared by recordings and slide transcripts: one tap shows a language already kept;
@@ -137,7 +158,6 @@ export function TranslateBar({
           <button type="button" className={`ar-lang-btn${lang ? " on" : ""}`} aria-label={t("Transcript language")}>
             <Globe size={14} aria-hidden="true" />
             <span>{lang ? endonym(lang) : t("Original")}</span>
-            {existing.length > 0 ? <span className="ar-lang-n">{fmt.number(existing.length + 1)}</span> : null}
             <ChevronDown size={12} className="ar-chev" aria-hidden="true" />
           </button>
         </PopoverTrigger>
@@ -233,7 +253,8 @@ export function DeckRead({
   readonly w: Archive;
   readonly title?: string;
   readonly face: Pick<ArchiveFace, "openDeck" | "saveFlips" | "translateTake" | "at"> &
-    Partial<Pick<ArchiveFace, "design" | "saveText" | "saveRecording" | "online" | "missing">>;
+    Partial<Pick<ArchiveFace, "design" | "saveText" | "saveRecording" | "online" | "missing">> &
+    TrPref;
   readonly toast: ArchiveProps["toast"];
   readonly useFile: ArchiveProps["useFile"];
   readonly Slide: (props: { readonly d: Deck | null; readonly i: number; readonly label: string; readonly t: T }) => ReactNode;
@@ -310,7 +331,7 @@ export function DeckRead({
   const [playing, setPlaying] = useState(false);
   const [rate, setRate] = useState(1);
   const [follow, setFollow] = useState(true);
-  const [trLang, setTrLang] = useState("");
+  const [trLang, setTrLang] = useTranscriptLang(tp, face);
   const [editing, setEditing] = useState(false);
   const [pickPage, setPickPage] = useState(1);
   const [draft, setDraft] = useState<readonly ArcFlip[]>([]);
@@ -504,7 +525,6 @@ export function DeckRead({
     () => (mode === "article" ? (aiArt ?? defaultArticle(tp, secs, lines, trLang, seps, missing)) : null),
     [mode, aiArt, tp, secs, lines, trLang, seps, missing],
   );
-  const spanTotal = effectiveFlip ? Math.max(1, effectiveFlip.end - (effectiveFlip.flips[0]?.t ?? 0)) : total;
   const nowPara = useMemo(
     () => (article ? article.sections.flatMap((s) => s.paragraphs).reduce((k, p) => (p.t <= cur && p.t >= k ? p.t : k), -1) : -1),
     [article, cur],
@@ -632,6 +652,30 @@ export function DeckRead({
     nowRef.current = el;
   };
 
+  const pick = (e: MouseEvent<HTMLAnchorElement>, at: number): void => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    e.preventDefault();
+    if (!(window.getSelection()?.isCollapsed ?? true)) return;
+    if (editing) assignLine(at);
+    else seek(at);
+  };
+
+  const stepKey = (e: KeyboardEvent<HTMLInputElement>): void => {
+    const to =
+      e.key === "ArrowLeft" || e.key === "ArrowDown"
+        ? cur - 5000
+        : e.key === "ArrowRight" || e.key === "ArrowUp"
+          ? cur + 5000
+          : e.key === "PageUp"
+            ? secs[cur - (secs[nowSec]?.t0 ?? 0) > 2000 ? nowSec : nowSec - 1]?.t0
+            : e.key === "PageDown"
+              ? secs[nowSec + 1]?.t0
+              : undefined;
+    if (to === undefined) return;
+    e.preventDefault();
+    seek(Math.max(0, Math.min(total, to)), playing);
+  };
+
   const turn = (step: number): void => {
     const to = secs[shownSec + step];
     if (to) seek(to.t0, playing);
@@ -662,27 +706,26 @@ export function DeckRead({
               <span className="ar-time">
                 <b>{clock(cur)}</b> / {clock(total)}
               </span>
-              {secs.length > 0 ? (
-                <fieldset className="ar-dk-segs" aria-label={t("Playback progress by slide")}>
-                  {secs.map((s, idx) => {
-                    const dur = Math.max(1, s.t1 - s.t0);
-                    const pct = cur < s.t0 ? 0 : cur >= s.t1 ? 100 : Math.min(100, Math.round(((cur - s.t0) / dur) * 100));
-                    return (
-                      <button
-                        key={`${s.k}-${s.n}`}
-                        type="button"
-                        className={`ar-dk-seg${idx === nowSec ? " on" : ""}`}
-                        style={{ flexGrow: Math.max(1, Math.round((dur / spanTotal) * 100)) }}
-                        title={`${pageName(s.n, t)} · ${clock(s.t0)}`}
-                        aria-label={`${pageName(s.n, t)} ${clock(s.t0)}`}
-                        onClick={() => seek(s.t0)}
-                      >
-                        <i style={{ width: `${pct}%` }} />
-                      </button>
-                    );
-                  })}
-                </fieldset>
-              ) : null}
+              <span className="ar-dk-prog">
+                <span className="ar-dk-track" aria-hidden="true">
+                  <i style={{ width: `${Math.min(100, (cur / total) * 100)}%` }} />
+                  {secs.slice(1).map((s) => (
+                    <b key={`${s.k}-${s.n}-${s.t0}`} style={{ left: `${(s.t0 / total) * 100}%` }} />
+                  ))}
+                </span>
+                <input
+                  type="range"
+                  className="ar-dk-range"
+                  min={0}
+                  max={total}
+                  step={1000}
+                  value={Math.min(cur, total)}
+                  aria-label={t("Playback position")}
+                  aria-valuetext={secs[nowSec] ? `${clock(cur)} · ${pageName(secs[nowSec].n, t)}` : clock(cur)}
+                  onChange={(e) => seek(Number(e.currentTarget.value), playing)}
+                  onKeyDown={stepKey}
+                />
+              </span>
               <button type="button" className="ar-rate" onClick={cycleRate}>
                 {`${rate}×`}
               </button>
@@ -951,19 +994,14 @@ export function DeckRead({
               <>
                 <div className="ar-art-top">
                   {article.collapsed.length > 0 ? (
-                    <details className="ar-art-fold">
-                      <summary>
-                        {t("{n, plural, one {# slide collapsed} other {# slides collapsed}}", { n: fmt.number(article.collapsed.length) })}
-                      </summary>
-                      <div className="ar-dk-rest-grid">
-                        {article.collapsed.map((pg) => (
-                          <div key={pg} className="ar-dk-rest-card">
-                            {fail ? null : <Slide d={d} i={pg - 1} label={pageName(pg, t)} t={t} />}
-                            <span>{pageName(pg, t)}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </details>
+                    <div className="ar-dk-rest-grid ar-art-fold">
+                      {article.collapsed.map((pg) => (
+                        <div key={pg} className="ar-dk-rest-card">
+                          {fail ? null : <Slide d={d} i={pg - 1} label={pageName(pg, t)} t={t} />}
+                          <span>{pageName(pg, t)}</span>
+                        </div>
+                      ))}
+                    </div>
                   ) : null}
                   {canAi ? (
                     <button type="button" className="ar-dk-pill ar-art-ai" disabled={composing} onClick={() => void composeArticle()}>
@@ -1041,16 +1079,17 @@ export function DeckRead({
                               return (
                                 <span key={line.t}>
                                   {sep}
-                                  <button
-                                    type="button"
+                                  <a
+                                    href={momentHref(line.t)}
+                                    draggable={false}
                                     ref={isNow ? holdNow : undefined}
                                     lang={trLang && line.state !== "none" ? trLang : undefined}
                                     data-pin={editing ? pageName(pickPage, t) : undefined}
                                     className={`ar-dk-sent${isNow ? " now" : ""}${editing ? " edit" : ""}${trLang && line.state === "none" ? " dim" : ""}`}
-                                    onClick={() => (editing ? assignLine(line.t) : seek(line.t))}
+                                    onClick={(e) => pick(e, line.t)}
                                   >
                                     {showText}
-                                  </button>
+                                  </a>
                                 </span>
                               );
                             })}
@@ -1077,12 +1116,12 @@ export function DeckRead({
       )}
 
       {mode === "sync" && !fail && missing.length > 0 && secs.length > 0 ? (
-        <details className="ar-dk-rest">
-          <summary>
+        <section className="ar-dk-rest">
+          <h3 className="ar-side-h">
             {t("{n, plural, one {# slide} other {# slides}} not shown during the talk", {
               n: fmt.number(missing.length),
             })}
-          </summary>
+          </h3>
           <div className="ar-dk-rest-grid">
             {missing.map((pg) => (
               <div key={pg} className="ar-dk-rest-card">
@@ -1091,7 +1130,7 @@ export function DeckRead({
               </div>
             ))}
           </div>
-        </details>
+        </section>
       ) : null}
 
       {tp && tp.segs.length > 0 && secs.length === 0 ? (

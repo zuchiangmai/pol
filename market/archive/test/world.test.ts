@@ -415,7 +415,7 @@ test("someone who is not a resident reads, but may neither add to the city's eve
   await expect(model.comment(idOf(`${ADA}~n1`), "外人的话")).rejects.toThrow("You can’t comment here.");
 });
 
-test("how the person looks is remembered on this device: the space the archive opens on, and AI 整理", async () => {
+test("how the person looks is remembered on this device: the space the archive opens on, AI 整理, and the transcript language", async () => {
   const { device, model } = open(ADA);
   await device.settle();
   expect(model.sources.pref.getSnapshot()).toEqual({});
@@ -426,6 +426,13 @@ test("how the person looks is remembered on this device: the space the archive o
   await model.setPref("space", "city");
   expect(model.sources.pref.getSnapshot()).toEqual({ space: "city", tidy: false });
   await model.setPref("space", "elsewhere");
+  expect(model.sources.pref.getSnapshot()).toEqual({ tidy: false });
+  await model.setPref("tr", "zh-Hans");
+  expect(model.sources.pref.getSnapshot()).toEqual({ tidy: false, tr: "zh-Hans" });
+  await model.setPref("tr", "");
+  expect(model.sources.pref.getSnapshot()).toEqual({ tidy: false, tr: "" });
+  expect(device.kept.get(`${Prefs.type}\u0000pref`)).toEqual({ tidy: false, tr: "" });
+  await model.setPref("tr", "x".repeat(36));
   expect(model.sources.pref.getSnapshot()).toEqual({ tidy: false });
 });
 

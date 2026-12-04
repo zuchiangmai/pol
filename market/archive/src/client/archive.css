@@ -152,8 +152,7 @@
 .ar-script li { display: grid; grid-template-columns: 56px 96px minmax(0, 1fr); gap: 12px; padding: 8px 10px; border-radius: 10px; }
 .ar-script li.on { background: var(--bg); }
 .ar-at { text-align: left; color: var(--muted); font-variant-numeric: tabular-nums; }
-.ar-sp { align-self: start; justify-self: start; text-align: left; font-weight: 600; color: var(--soft-ink); border-bottom: 1px dashed color-mix(in srgb, var(--soft-ink) 45%, transparent); }
-b.ar-sp { border-bottom: 0; }
+.ar-sp { align-self: start; justify-self: start; text-align: left; font-weight: 600; color: var(--soft-ink); }
 .ar-line { min-width: 0; overflow-wrap: anywhere; color: var(--ink); }
 
 .ar-fill-why { margin: 0; font-size: 14px; color: var(--danger); }
@@ -833,10 +832,16 @@ button.ar-pick.picking { -webkit-user-select: none; user-select: none; }
 .ar-dk-bar { position: sticky; top: 0; z-index: 4; padding: 8px 12px; border: 1px solid var(--ui-line); border-radius: 12px; background: color-mix(in srgb, var(--ui-raised) 94%, transparent); backdrop-filter: blur(8px); box-shadow: 0 2px 10px rgb(8 16 28 / 5%); }
 .ar-dk-playrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
 .ar-dk-play { width: 34px; height: 34px; font-size: 12px; }
-.ar-dk-segs { flex: 1 1 180px; min-width: 120px; margin: 0; padding: 0; border: 0; display: flex; align-items: center; gap: 3px; height: 20px; }
-.ar-dk-seg { position: relative; flex: 1 1 0; height: 5px; border: 0; border-radius: 999px; background: var(--ui-line); overflow: hidden; cursor: pointer; transition: height .12s; }
-.ar-dk-seg:hover, .ar-dk-seg.on { height: 8px; }
-.ar-dk-seg i { position: absolute; inset: 0 auto 0 0; border-radius: 999px; background: var(--ui-ink); }
+.ar-dk-prog { position: relative; flex: 1 1 180px; min-width: 120px; height: 24px; display: flex; align-items: center; }
+.ar-dk-track { position: absolute; inset: 9px 0; border-radius: 999px; background: var(--ui-line); overflow: hidden; pointer-events: none; }
+.ar-dk-track i { position: absolute; inset: 0 auto 0 0; background: var(--ui-ink); }
+.ar-dk-track b { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--ui-raised); }
+.ar-dk-range { position: relative; width: 100%; height: 24px; margin: 0; padding: 0; background: transparent; appearance: none; -webkit-appearance: none; cursor: pointer; }
+.ar-dk-range::-webkit-slider-runnable-track { height: 24px; background: transparent; }
+.ar-dk-range::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 14px; height: 14px; margin-top: 5px; border: 2px solid var(--ui-raised); border-radius: 50%; background: var(--ui-ink); }
+.ar-dk-range::-moz-range-track { height: 24px; background: transparent; }
+.ar-dk-range::-moz-range-thumb { width: 10px; height: 10px; border: 2px solid var(--ui-raised); border-radius: 50%; background: var(--ui-ink); }
+.ar-dk-range:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; border-radius: 6px; }
 .ar-dk-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; }
 .ar-dk-mode { margin: 0; border: 0; padding: 2px; border-radius: 8px; }
 .ar-dk-mode > button { height: 28px; padding: 0 10px; border-radius: 6px; font-size: 12.5px; }
@@ -849,8 +854,7 @@ button.ar-pick.picking { -webkit-user-select: none; user-select: none; }
 .ar-dl-sub { flex: none; font-size: 11.5px; color: var(--ui-muted); font-variant-numeric: tabular-nums; }
 .ar-art-top { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; }
 .ar-art-top:empty { display: none; }
-.ar-art-fold { flex: 1 1 200px; padding: 6px 10px; border: 1px solid var(--ui-line); border-radius: 8px; background: var(--ui-raised); }
-.ar-art-fold summary { cursor: pointer; font-size: 12.5px; color: var(--ui-muted); }
+.ar-art-fold { flex: 1 1 100%; margin-top: 0; }
 .ar-art-ai { margin-left: auto; }
 .ar-art-sec { display: grid; gap: 14px; }
 .ar-art-h { margin: 4px 0 0; font-size: 20px; line-height: 1.32; font-weight: 700; color: var(--ui-ink); }
@@ -876,8 +880,9 @@ button.ar-pick.picking { -webkit-user-select: none; user-select: none; }
 .ar-dk-p { margin: 0; display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 10px; align-items: baseline; }
 .ar-dk-pt { font-size: 12px; color: var(--ui-muted); font-variant-numeric: tabular-nums; transition: color .12s; }
 .ar-dk-p:hover .ar-dk-pt { color: var(--ui-ink); }
-.ar-dk-pw { font-size: 15px; line-height: 1.75; color: var(--ui-ink); overflow-wrap: anywhere; }
-.ar-dk-sent { position: relative; display: inline; padding: 1px 3px; border: 0; border-radius: 5px; background: none; color: inherit; font: inherit; line-height: inherit; text-align: left; cursor: pointer; }
+.ar-dk-pw { font-size: 15px; line-height: 1.75; color: var(--ui-ink); overflow-wrap: break-word; }
+.ar-dk-sent { position: relative; display: inline; padding: 2px 0; border-radius: 5px; color: inherit; text-decoration: none; cursor: pointer; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.ar-dk-sent:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 1px; }
 .ar-dk-sent:hover { background: var(--ui-hover); }
 .ar-dk-sent.now { background: color-mix(in srgb, var(--ui-accent) 14%, transparent); }
 .ar-dk-sent.edit:hover { background: color-mix(in srgb, var(--ui-accent) 12%, transparent); outline: 1px dashed var(--ui-accent); }
@@ -907,7 +912,7 @@ button.ar-pick.picking { -webkit-user-select: none; user-select: none; }
 .ar-dk-read.full .ar-dk-pw, .ar-dk-read.full .ar-art-p { font-size: 16.5px; }
 .ar-dk-read.full .ar-dk-jump { bottom: 92px; }
 .ar-dk-rest { padding: 12px 14px; border: 1px solid var(--ui-line); border-radius: 12px; background: var(--ui-raised); }
-.ar-dk-rest summary { cursor: pointer; font-size: 13.5px; font-weight: 600; color: var(--ui-muted); }
+.ar-dk-rest .ar-side-h { margin: 0; }
 .ar-dk-rest-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 14px; margin-top: 12px; }
 .ar-dk-rest-card { display: grid; gap: 6px; font-size: 12.5px; color: var(--ui-muted); }
 
@@ -918,7 +923,6 @@ button.ar-pick.picking { -webkit-user-select: none; user-select: none; }
 .ar-lang-btn:hover:not(:disabled) { background: var(--ui-soft); }
 .ar-lang-btn.on { border-color: color-mix(in srgb, var(--ui-accent) 45%, var(--ui-line)); color: var(--ui-accent); }
 .ar-lang-btn:disabled { opacity: .6; cursor: default; }
-.ar-lang-n { font-size: 11px; color: var(--ui-muted); font-variant-numeric: tabular-nums; }
 .ar-chev { opacity: .55; }
 .ar-lang-pop { width: 256px; padding: 8px; display: grid; gap: 8px; }
 .ar-lang-list { display: grid; gap: 2px; }

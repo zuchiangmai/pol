@@ -416,7 +416,7 @@ export function archiveOf(
   const readPref = async (): Promise<void> => {
     const keptPref = await Prefs.list(ctx.data);
     const mine = keptPref.find((x) => x.key === "pref")?.value;
-    pref.set(clean({ space: mine?.space, tidy: mine?.tidy }));
+    pref.set(clean({ space: mine?.space, tidy: mine?.tidy, tr: mine?.tr }));
   };
 
   const triggerSync = (): void => void syncFiles().catch(() => undefined);
@@ -482,8 +482,13 @@ export function archiveOf(
       const was = pref.getSnapshot();
       const asked = key === "space" ? value : was.space;
       const tidy = key === "tidy" ? value : was.tidy;
+      const tr = key === "tr" ? value : was.tr;
       const space: ArchivePref["space"] = asked === "me" || asked === "city" ? asked : undefined;
-      const next: ArchivePref = clean({ space, tidy: typeof tidy === "boolean" ? tidy : undefined });
+      const next: ArchivePref = clean({
+        space,
+        tidy: typeof tidy === "boolean" ? tidy : undefined,
+        tr: typeof tr === "string" && tr.length <= 35 ? tr : undefined,
+      });
       pref.set(next);
       await Prefs.put(ctx.data, "pref", next);
     },

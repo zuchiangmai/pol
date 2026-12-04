@@ -8,6 +8,7 @@ import {
   defaultArticle,
   draftFlips,
   evenFlips,
+  firstLang,
   formatDeckTranscriptText,
   joins,
   paragraphs,
@@ -524,4 +525,18 @@ describe("slide transcript (arc/deck), collaborative flips (arc/flip), and AI tr
     expect(parsed?.sections[0]?.title).toBe("核心架构");
     expect(parsed?.sections[0]?.quote).toBe("好的设计不靠文字提示。");
   });
+});
+
+test("a transcript opens on the reader's last choice, else on a kept translation in the interface language, else on the original", () => {
+  const kept = new Map([
+    ["zh-Hans", 1],
+    ["en", 1],
+  ]);
+  expect(firstLang(kept, "", "zh-Hans")).toBe("");
+  expect(firstLang(kept, "en", "zh-Hans")).toBe("en");
+  expect(firstLang(kept, "zh", "en")).toBe("zh-Hans");
+  expect(firstLang(kept, "fr", "zh-Hans")).toBe("zh-Hans");
+  expect(firstLang(kept, undefined, "zh")).toBe("zh-Hans");
+  expect(firstLang(kept, undefined, "fr")).toBe("");
+  expect(firstLang(new Map(), undefined, "zh-Hans")).toBe("");
 });

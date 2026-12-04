@@ -6,7 +6,7 @@ import { Unsent } from "@pol/ui-kit/unsent";
 import { Check, Ellipsis } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { Archive, ArcMarkTo, ArcTape, Block, Chan } from "../model.ts";
-import { DeckRead, TranslateBar } from "./deck.tsx";
+import { DeckRead, TranslateBar, useTranscriptLang } from "./deck.tsx";
 import type { ArchiveFace, ArchiveProps, Names, T } from "./face.ts";
 import { KindIcon, nameOf } from "./home.tsx";
 import type { Deck } from "./lib/deck.ts";
@@ -119,8 +119,9 @@ interface BlockProps {
     | "online"
     | "at"
     | "replace"
+    | "setPref"
   > &
-    Pick<ArchiveProps, "useStore" | "actions">;
+    Pick<ArchiveProps, "useStore" | "actions" | "usePref">;
   readonly toast: ArchiveProps["toast"];
   readonly useFile: ArchiveProps["useFile"];
   readonly t: T;
@@ -566,7 +567,7 @@ function Player({
       el.scrollIntoView({ block: "center" });
     }
   }, [cur]);
-  const [trLang, setTrLang] = useState("");
+  const [trLang, setTrLang] = useTranscriptLang(tp, face);
   const lines = useMemo(() => (tp ? trLines(tp, trLang) : []), [tp, trLang]);
   const chanCodes = useMemo(() => chanCodesOf(w), [w]);
   const blockCodes = useMemo(() => blockCodesOf(w), [w]);
@@ -579,7 +580,6 @@ function Player({
   const firstPart = tp.parts[0];
   const total = Math.max(tp.dur, b.dur);
   const totalSize = tp.parts.reduce((sum, p) => sum + p.size, 0);
-  const mine = tp.by === w.me;
   const wave = bars(tp, 140);
   const at = total ? cur / total : 0;
   const allAudioMissing = tp.parts.length > 0 && tp.parts.every((p) => missingParts.has(p.n));
@@ -795,23 +795,11 @@ function Player({
               <button type="button" className="ar-at" onClick={() => seek(s.t)}>
                 {clock(s.t)}
               </button>
-              {s.sp ? (
-                mine ? (
-                  <button type="button" className="ar-sp">
-                    {speaker(tp, s.sp, t)}
-                  </button>
-                ) : (
-                  <b className="ar-sp">{speaker(tp, s.sp, t)}</b>
-                )
-              ) : (
-                <span />
-              )}
+              {s.sp ? <b className="ar-sp">{speaker(tp, s.sp, t)}</b> : <span />}
               {trLang ? (
                 <span className={`ar-line${s.state === "none" ? " dim" : ""}`} lang={s.state === "none" ? undefined : trLang}>
                   {s.state === "none" ? s.text : s.tr}
                 </span>
-              ) : mine ? (
-                <Editable as="span" className="ar-line" value={s.text} onSave={async () => true} ph="" max={2000} multi t={t} />
               ) : (
                 <span className="ar-line">{s.text}</span>
               )}

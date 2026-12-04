@@ -386,12 +386,14 @@ export interface ArchivePref {
   readonly space?: "me" | "city";
   /** AI 整理 in the add sheet; on unless turned off. */
   readonly tidy?: boolean;
+  /** The transcript language last chosen: a language code, or "" for the original; none until one is chosen. */
+  readonly tr?: string;
 }
 
 export interface ArchiveModel {
   readonly sources: { readonly archive: Source<Archive>; readonly pref: Source<ArchivePref> };
-  /** Remembers how the person looks, on this device: which space ("me" or "city"), AI 整理 (on or off). */
-  setPref(key: "space" | "tidy", value: string | boolean): Promise<void>;
+  /** Remembers how the person looks, on this device: which space ("me" or "city"), AI 整理 (on or off), the transcript language. */
+  setPref(key: "space" | "tidy" | "tr", value: string | boolean): Promise<void>;
   /** A new topic; a set (only coordinators add to it) when `set`. Its id. */
   newChannel(title: string, set?: boolean): Promise<string>;
   /** Adds one item into a channel. Its id. */
