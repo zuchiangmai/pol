@@ -596,6 +596,7 @@ test("the event calendar opens on the month of the latest event with material, n
         ask={vi.fn()}
         setPicking={vi.fn()}
         wide
+        keys={() => () => {}}
         names={{ of: () => "Alice" }}
         useFile={() => undefined}
         t={t}
