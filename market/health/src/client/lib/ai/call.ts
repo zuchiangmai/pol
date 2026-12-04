@@ -217,6 +217,10 @@ export async function complete(
     const reader = res.body?.pipeThrough(new TextDecoderStream()).getReader();
     let buf = "";
     while (reader) {
+      if (o.signal?.aborted) {
+        void reader.cancel().catch(() => undefined);
+        throw new CallError("cancelled", "cancelled");
+      }
       const { value, done } = await reader.read();
       if (done) break;
       buf += value;
