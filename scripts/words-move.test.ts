@@ -231,6 +231,15 @@ test("a sentence held apart from its calls moves in every domain its file reads 
   expect(out.book.packs.ja?.relay?.[now]).toBeUndefined();
 });
 
+test("punctuation held apart from a call stays as it is: it is how the code lays words out, not a sentence", () => {
+  const page = `export const A = (t, parts) => parts.join("：") + t("：");`;
+  const old = h("：");
+  const r = repo({ [INDEX]: REG, [PAGE]: page }, { packs: { en: { board: { [old]: ": " } } } });
+  const out = moveSentences(r, readBook(r), data(), [PAGE]);
+  expect(out.problems).toEqual([]);
+  expect(out.texts.get(PAGE)).toBe(`export const A = (t, parts) => parts.join("：") + t(": ");`);
+});
+
 test("Chinese the code compares against stays as it is: it is what another app sends, not what pol says", () => {
   const page = [
     `export const A = (t, child) => (child === "未发送" ? t("未发送") : null);`,

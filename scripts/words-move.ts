@@ -336,7 +336,9 @@ export function moveSentences(root: string, book: Book, data: MoveData, only: re
       if (parent?.type?.startsWith("TS")) return;
       if (parent?.type === "BinaryExpression" && COMPARE.has(String(parent.operator))) return;
       if (parent?.type === "SwitchCase" && parent.test === node) return;
-      found.push({ node, parent, zh, said: calls.get(node) });
+      const said = calls.get(node);
+      if (!said && !/\p{L}/u.test(zh)) return;
+      found.push({ node, parent, zh, said });
     });
     const edits: Edit[] = [];
     for (const o of found) {
