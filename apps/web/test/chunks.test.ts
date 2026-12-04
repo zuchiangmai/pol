@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, posix } from "node:path";
 import { runInNewContext } from "node:vm";
@@ -207,6 +207,11 @@ test("chunks find one another through the page's import map, never by another ch
   });
   expect(lost).toEqual([]);
 }, 30_000);
+
+test("the build ships no .mjs file, since hosts type .mjs unevenly and a browser refuses a module or worker served as octet-stream", () => {
+  const mjs = readdirSync(out, { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith(".mjs"));
+  expect(mjs).toEqual([]);
+});
 
 test("built sw.js carries a deterministic release stamp so browser update checks detect every release", () => {
   const builtSw = readFileSync(join(out, "sw.js"), "utf8");

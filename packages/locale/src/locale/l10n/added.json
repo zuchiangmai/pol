@@ -255,6 +255,9 @@
       "s": "This video hasn’t synced yet."
     },
     {
+      "s": "This file hasn’t reached this device yet. It opens here once it arrives."
+    },
+    {
       "s": "Can’t play this video. Download the file to watch it."
     },
     {
