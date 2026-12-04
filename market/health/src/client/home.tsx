@@ -11,6 +11,7 @@ import {
   HeartPulse,
   LockKeyhole,
   Moon,
+  PencilLine,
   PersonStanding,
   QrCode,
   ScanLine,
@@ -18,7 +19,7 @@ import {
   Shapes,
   SmartphoneNfc,
 } from "lucide-react";
-import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { type BikeRide, cardRow } from "./bike-model.ts";
 import { BikeReportRow } from "./bike-report.tsx";
 import type { BodyScan, Counts, LastLab, LatestRow } from "./db/handlers.ts";
@@ -196,13 +197,15 @@ interface HomeProps {
   onReload?(): void;
   go(path: string): void;
   scan?(): void;
+  upload?(file: File): void;
   nameOf(id: string): string;
   open?(r: LatestRow): void;
   apple?: ReactNode;
   keepStart?: boolean;
 }
 
-function Start({ go, apple }: { go(path: string): void; apple?: ReactNode }) {
+function Start({ go, apple, upload }: { go(path: string): void; apple?: ReactNode; upload?(file: File): void }) {
+  const fileIn = useRef<HTMLInputElement>(null);
   return (
     <>
       <section className="h-start" aria-labelledby="h-start-t">
@@ -212,7 +215,26 @@ function Start({ go, apple }: { go(path: string): void; apple?: ReactNode }) {
         </div>
         <ul className="h-rows">
           <li>
-            <RowButton icon={<ScanText />} label={t("化验单拍照")} value={t("拍照或选择文件")} onClick={() => go("health/add")} />
+            <input
+              ref={fileIn}
+              type="file"
+              accept="image/*,application/pdf"
+              hidden
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (file) upload?.(file);
+              }}
+            />
+            <RowButton
+              icon={<ScanText />}
+              label={t("上传化验单")}
+              value={t("自动识别每一项内容")}
+              onClick={() => fileIn.current?.click()}
+            />
+          </li>
+          <li>
+            <RowButton icon={<PencilLine />} label={t("记一项数据")} value={t("手动记录您的数据")} onClick={() => go("health/chat/new")} />
           </li>
           <li>
             <RowButton icon={<QrCode />} label={t("出示身份码")} value={t("领取检测结果")} onClick={() => go("health/id")} />
@@ -324,7 +346,7 @@ export function Home(p: HomeProps) {
       ) : null}
       {view !== "ready" && view !== "opening" ? <DbNotice view={view} onRetry={p.onRetry} trying={p.trying} detail={p.dbDetail} /> : null}
 
-      {start ? <Start go={p.go} apple={p.apple} /> : null}
+      {start ? <Start go={p.go} apple={p.apple} {...(p.upload ? { upload: p.upload } : {})} /> : null}
 
       {view === "ready" && groups.length ? (
         <div className="h-cards">

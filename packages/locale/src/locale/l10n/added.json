@@ -5634,6 +5634,22 @@
       "en": "{n} messages"
     },
     {
+      "s": "上传化验单",
+      "en": "Upload a lab report"
+    },
+    {
+      "s": "自动识别每一项内容",
+      "en": "Recognizes every item automatically"
+    },
+    {
+      "s": "记一项数据",
+      "en": "Record a reading"
+    },
+    {
+      "s": "手动记录您的数据",
+      "en": "Record your data by hand"
+    },
+    {
       "s": "还没有对话",
       "en": "No conversations yet"
     },
@@ -5794,10 +5810,6 @@
       "en": "Review and confirm"
     },
     {
-      "s": "手动记录",
-      "en": "Manual entry"
-    },
-    {
       "s": "检测报告",
       "en": "Test report"
     },
@@ -5808,10 +5820,6 @@
     {
       "s": "没有识别到日期",
       "en": "No date found"
-    },
-    {
-      "s": "自己填一项数据",
-      "en": "Enter a value yourself"
     },
     {
       "s": "这份文件里没有找到检测结果。",

@@ -190,7 +190,7 @@ test("身份码 with no identity on the device asks the person to sign in, and o
   expect([...page.querySelectorAll("button")].some((b) => b.textContent === "去授权")).toBe(false);
 });
 
-test("AI and 更多 are tab pages and 记录 is not: 手动记录 opens from 更多 with a back button; 更多 lists 隐私说明 above 开源许可", async () => {
+test("AI and 更多 are tab pages and 记录 is not, and there is no 记录 page any more; 更多 lists 隐私说明 above 开源许可", async () => {
   const { deps, went } = await openDeps();
   for (const sub of ["chat", "more"]) {
     const page = mount(<App deps={deps} sub={sub} />);
@@ -201,7 +201,8 @@ test("AI and 更多 are tab pages and 记录 is not: 手动记录 opens from 更
   }
   const add = mount(<App deps={deps} sub="add" />);
   await settle(5);
-  expect(add.querySelector(".h-top .h-back")).not.toBeNull();
+  expect(add.querySelector(".h-start")).not.toBeNull();
+  expect(add.textContent).not.toContain("搜索指标名称或编号");
   const more = mount(<App deps={deps} sub="more" />);
   await settle(5);
   const about = more.querySelector('[aria-labelledby="h-more-about"]');
@@ -285,10 +286,17 @@ test("with nothing recorded, the 看板 says where to start, and each way in goe
   expect(home.textContent).toContain("数据加密保存在这台设备上");
   const press = (root: Element, text: string) =>
     act(() => ([...root.querySelectorAll("button")].find((b) => b.textContent?.includes(text)) as HTMLButtonElement).click());
-  press(start, "化验单拍照");
+  press(start, "记一项数据");
   press(start, "出示身份码");
   act(() => (home.querySelector(".h-start-link") as HTMLButtonElement).click());
-  expect(went).toEqual(["health/add", "health/id", "health/link"]);
+  expect(went).toEqual(["health/chat/new", "health/id", "health/link"]);
+  const report = new File(["%PDF-1.4"], "化验单.pdf", { type: "application/pdf" });
+  const input = start.querySelector('input[type="file"]') as HTMLInputElement;
+  Object.defineProperty(input, "files", { configurable: true, value: [report] });
+  act(() => input.dispatchEvent(new Event("change", { bubbles: true })));
+  expect(went.at(-1)).toBe("health/chat/new");
+  expect(deps.report.take()).toBe(report);
+  expect(deps.report.take()).toBeNull();
   press(start, "Apple 健康");
   await settle(2);
   expect(document.querySelector('[role="dialog"]')).not.toBeNull();
@@ -363,9 +371,9 @@ test("the getting-started card is there with the network down: every way in is o
   await settle(5);
   expect(home.querySelector(".h-start")?.textContent).toContain("开始记录你的健康");
   act(() =>
-    ([...home.querySelectorAll(".h-start button")].find((b) => b.textContent?.includes("化验单拍照")) as HTMLButtonElement).click(),
+    ([...home.querySelectorAll(".h-start button")].find((b) => b.textContent?.includes("记一项数据")) as HTMLButtonElement).click(),
   );
-  expect(went).toEqual(["health/add"]);
+  expect(went).toEqual(["health/chat/new"]);
 });
 
 test("the wide screen's side panel: the pages, 报告 only once there is one, 其他设备, 身份码; each goes where it says, and marks where you are", () => {
@@ -421,14 +429,7 @@ test("更多 lists every way in with how far each has come; 身份码 says how t
   expect(more.textContent).toContain("数据来源");
   expect(more.textContent).not.toContain("Health Connect");
   const rows = [...(more.querySelector('[aria-labelledby="h-more-src"]')?.querySelectorAll(".h-rowbtn") ?? [])];
-  expect(rows.map((r) => r.querySelector(".h-rowbtn-l")?.textContent)).toEqual([
-    "管理数据",
-    "WHOOP",
-    "Apple 健康",
-    "化验单拍照",
-    "手动记录",
-    "检测室",
-  ]);
+  expect(rows.map((r) => r.querySelector(".h-rowbtn-l")?.textContent)).toEqual(["管理数据", "WHOOP", "Apple 健康", "检测室"]);
   expect(rows[1]?.textContent).toContain("未连接");
   expect(rows[2]?.textContent).toContain("未导入");
 
@@ -519,14 +520,6 @@ test("局域网同步 shows each device as it stands, asks before a first sync, 
   expect(page.textContent).not.toContain("Mac 版 Health");
 });
 
-test("记录 offers the lab-report reader above the form, and the search says 编号 for a measure's number", async () => {
-  const { deps } = await openDeps();
-  const add = mount(<App deps={deps} sub="add" />);
-  await settle(5);
-  expect(add.textContent).toContain("化验单拍照");
-  expect(add.querySelector(".h-find input")?.getAttribute("placeholder")).toBe("搜索指标名称或编号");
-});
-
 test("a value entered by hand opens from the board, and is changed or deleted; another source's value does not open", async () => {
   const { deps } = await openDeps();
   await deps.db.rpc.enterManual({
@@ -572,18 +565,6 @@ test("a value entered by hand opens from the board, and is changed or deleted; a
   expect((await deps.db.rpc.latest()).map((r) => r.code)).toEqual(["loinc:8867-4"]);
 });
 
-test("logging a weight names the measure only and offers the units a scale reads: kg and lb", async () => {
-  const { deps } = await openDeps();
-  const page = mount(<App deps={deps} sub="add" />);
-  await settle(5);
-  const weight = [...page.querySelectorAll(".h-common button")].find((b) => b.textContent === "体重") as HTMLButtonElement;
-  act(() => weight.click());
-  await settle();
-  expect(page.querySelector(".h-chosen")?.textContent).toContain("体重");
-  expect(page.textContent).not.toContain("loinc:");
-  expect([...page.querySelectorAll(".h-seg button")].map((b) => b.textContent)).toEqual(["kg", "lb"]);
-});
-
 test("隐私说明 says where the data lives and to back it up, and goes back to 更多", async () => {
   const { deps, went } = await openDeps();
   const page = mount(<App deps={deps} sub="privacy" />);
@@ -612,9 +593,9 @@ test("a database that fails its check is not opened: the page says so, offers no
   expect(home.textContent).toContain("数据也没有改动");
   expect(home.textContent).not.toContain("重试");
   expect(log.filter((m) => !(m && typeof m === "object" && "init" in m))).toEqual([]);
-  const add = mount(<App deps={deps} sub="add" />);
+  const more = mount(<App deps={deps} sub="more" />);
   await settle(3);
-  expect(add.textContent).toContain("本机数据库可能已损坏");
+  expect(more.textContent).toContain("本机数据库可能已损坏");
 });
 
 test("held in another tab: the page offers 在这里使用, which asks that tab over the channel; a page that let go says so and can take it back", async () => {

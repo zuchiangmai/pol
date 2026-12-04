@@ -1047,6 +1047,13 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     if (files.length > 1) deps.shell.toast(t("一次读一份报告，先读「{name}」", { name: f.name }));
     void attach(f);
   };
+  useEffect(() => {
+    if (route !== "new" || opening || !db || ready !== true) return;
+    const file = deps.report.take();
+    if (!file) return;
+    if (run?.live) deps.shell.toast(t("等这次回答完，再上传下一份"), true);
+    else void attach(file);
+  });
   const picked = (e: ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
     e.target.value = "";

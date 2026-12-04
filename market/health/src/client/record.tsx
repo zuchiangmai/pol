@@ -5,7 +5,6 @@ import { Sheet } from "@pol/ui-kit/sheet";
 import { useEffect, useState } from "react";
 import type { LatestRow, MetricHit } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
-import { why } from "./manual.tsx";
 import { checkManual, localInput, needsUnit, unitsOf } from "./manual-form.ts";
 import { unitLabel } from "./model.ts";
 import { metricName } from "./names.ts";
@@ -140,3 +139,18 @@ export function EditRecord({ deps, row, close, changed }: { deps: Deps; row: Lat
     </Sheet>
   );
 }
+
+const why = (w: string): string => {
+  switch (w) {
+    case "metric":
+      return t("请先选择指标");
+    case "value":
+      return t("请先填写数值");
+    case "unit":
+      return t("此指标有多种单位，请先选择单位");
+    case "future":
+      return t("时间不能晚于现在");
+    default:
+      return t("请先填写时间");
+  }
+};
