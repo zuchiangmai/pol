@@ -65,3 +65,15 @@ export const monLabel = (w: Wall): string => wallFmt(w, { month: "short" });
 
 /** On the city's calendar: reviewed, or needing none. */
 export const listed = (e: { readonly review?: string }): boolean => e.review === "" || e.review === "ok";
+
+/** The day a calendar of these days opens on: the latest on or before `today`, else the first after it. Days are `YYYY-MM-DD` keys. */
+export function openDay(days: Iterable<string>, today: string): string | undefined {
+  let past: string | undefined;
+  let next: string | undefined;
+  for (const d of days) {
+    if (d <= today) {
+      if (past === undefined || d > past) past = d;
+    } else if (next === undefined || d < next) next = d;
+  }
+  return past ?? next;
+}
