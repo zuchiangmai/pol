@@ -34,6 +34,16 @@ test("a sentence, context or note the code says in Chinese is reported where it 
   ]);
 });
 
+test("a fix for Chinese says what to write by hand, in the sentence's own domain", () => {
+  const page = [`export const A = (t) => t("已发布");`, `export const B = (t) => t("Saved", { $ctx: "按钮" });`].join("\n");
+  const found = checkWords(repo({ [PAGE]: page }, { board: { [localeHashId("Saved", "按钮")]: "已保存" } }), []);
+  expect(found).toEqual([
+    expect.stringContaining(`Fix: say it in English, then add this Chinese under "board" in ${HANS}, at the id the gate gives the English`),
+    expect.stringContaining("Fix: write it in English"),
+  ]);
+  expect(found.join("\n")).not.toContain("words-move");
+});
+
 test("a context held in a constant is read where the call names it", () => {
   const page = [
     `const CTX = "App name: web page title";`,

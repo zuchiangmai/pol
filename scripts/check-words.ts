@@ -10,7 +10,6 @@ const PLACEHOLDER = /\{\w+\}/g;
 const HANS = "packages/locale/src/locale/l10n/packs/zh-Hans.json";
 const EN = "packages/locale/src/locale/l10n/packs/en.json";
 const EXEMPT = "scripts/check-words-exempt.json";
-const MOVE = "node scripts/words-move.ts";
 
 type Pack = Readonly<Record<string, Readonly<Record<string, string>>>>;
 
@@ -101,7 +100,7 @@ export function checkWords(root: string, exempt: readonly string[]): string[] {
       if (CJK.test(src) && viaImport !== undefined) continue;
       if (CJK.test(src)) {
         chinese(
-          `${at(said.call)}: han-source: ${JSON.stringify(src)} is a translation source in Chinese — Fix: say it in English and keep the Chinese in ${HANS} (${MOVE} ${rel} --write)`,
+          `${at(said.call)}: han-source: ${JSON.stringify(src)} is a translation source in Chinese — Fix: say it in English, then add this Chinese under ${JSON.stringify(said.domain)} in ${HANS}, at the id the gate gives the English`,
         );
         continue;
       }
@@ -118,7 +117,7 @@ export function checkWords(root: string, exempt: readonly string[]): string[] {
       const value = staticStringValue(node.value);
       if (value === undefined || !CJK.test(value)) return;
       chinese(
-        `${at(node)}: han-${key.slice(1)}: ${JSON.stringify(value)} is a translation ${key === "$ctx" ? "context" : "note"} in Chinese — Fix: write it in English (${MOVE} ${rel} --write)`,
+        `${at(node)}: han-${key.slice(1)}: ${JSON.stringify(value)} is a translation ${key === "$ctx" ? "context" : "note"} in Chinese — Fix: write it in English`,
       );
     });
   }
