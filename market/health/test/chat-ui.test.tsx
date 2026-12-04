@@ -153,6 +153,34 @@ test("on a phone the return key makes a new line; on a computer it sends", async
   expect(await deps.db.rpc.chatSessions()).toHaveLength(1);
 });
 
+test("after a tool ran, the line saying what it looked at sits right above the verification card at the bottom of the live answer", async () => {
+  const { box, deps } = await open("chat");
+  let step: ((s: Step) => void) | undefined;
+  let n = 0;
+  deps.ai.call = (_req, o) => {
+    step = o?.onStep;
+    n++;
+    return n === 1
+      ? Promise.resolve({
+          turn: {
+            content: "",
+            reasoning: "",
+            toolCalls: [{ id: "c1", name: "query_health_indicators", args: JSON.stringify({ keywords: ["glucose"] }) }],
+            finish: "tool_calls" as const,
+          },
+          receipt: { id: "rc", ok: true, checks: [] },
+        })
+      : new Promise(() => {});
+  };
+  await type(box, "我最近的血糖怎么样？");
+  await submit(box);
+  await until(() => n === 2 && !!box.querySelector('.h-msg[aria-busy="true"] .h-did'));
+  await act(async () => step?.({ id: "up-0", status: "run", node: "a" }));
+  const kids = [...(box.querySelector('.h-msg[aria-busy="true"]')?.children ?? [])];
+  expect(kids.at(-1)?.matches("section.h-seal")).toBe(true);
+  expect(kids.at(-2)?.matches(".h-did")).toBe(true);
+});
+
 test("while the AI works the seal shows each stage; once words arrive it folds into one line; the answer ends with the verified line", async () => {
   const { box, deps } = await open("chat");
   let step: ((s: Step) => void) | undefined;
