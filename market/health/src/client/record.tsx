@@ -74,7 +74,11 @@ export function EditRecord({ deps, row, close, changed }: { deps: Deps; row: Lat
       await deps.db.rpc.editManual({ key, entry: chk.entry });
       done(t("Saved"));
     } catch (e) {
-      setErr(codeOf(e) === "rejected" ? t("Couldn’t save this value. Check it and enter it again.") : t("Couldn’t save. Try again, and reload the page if it keeps failing."));
+      setErr(
+        codeOf(e) === "rejected"
+          ? t("Couldn’t save this value. Check it and enter it again.")
+          : t("Couldn’t save. Try again, and reload the page if it keeps failing."),
+      );
     }
     setBusy(false);
   };

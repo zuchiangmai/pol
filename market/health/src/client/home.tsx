@@ -194,6 +194,7 @@ interface HomeProps {
   onDismissFirst(): void;
   onDismissFresh(): void;
   onRetry(): void;
+  onClear?: (() => void) | undefined;
   trying?: boolean | undefined;
   readFailed?: boolean;
   dbDetail?: string | undefined;
@@ -363,7 +364,9 @@ export function Home(p: HomeProps) {
           action={<Button onClick={p.onReload}>{t("Try Again")}</Button>}
         />
       ) : null}
-      {view !== "ready" && view !== "opening" ? <DbNotice view={view} onRetry={p.onRetry} trying={p.trying} detail={p.dbDetail} /> : null}
+      {view !== "ready" && view !== "opening" ? (
+        <DbNotice view={view} onRetry={p.onRetry} trying={p.trying} detail={p.dbDetail} onClear={p.onClear} />
+      ) : null}
 
       {start ? <Start go={p.go} apple={p.apple} {...(p.upload ? { upload: p.upload } : {})} /> : null}
 
@@ -604,6 +607,7 @@ export function DbPage({
   detail,
   back,
   title,
+  onClear,
 }: {
   view: DbShut;
   onRetry: () => void;
@@ -611,11 +615,12 @@ export function DbPage({
   detail?: string | undefined;
   back?: () => void;
   title?: string;
+  onClear?: (() => void) | undefined;
 }) {
   return (
     <div className="h-page">
       {back ? <TopBar title={title ?? t("PhysiMind")} back="page" onBack={back} /> : <TopBar title={title ?? t("PhysiMind")} />}
-      <DbNotice view={view} onRetry={onRetry} trying={trying} detail={detail} />
+      <DbNotice view={view} onRetry={onRetry} trying={trying} detail={detail} onClear={onClear} />
     </div>
   );
 }
@@ -626,11 +631,13 @@ export function DbNotice({
   onRetry,
   trying,
   detail,
+  onClear,
 }: {
   view: DbShut;
   onRetry: () => void;
   trying?: boolean | undefined;
   detail?: string | undefined;
+  onClear?: (() => void) | undefined;
 }) {
   return (
     <>
@@ -654,9 +661,10 @@ export function DbNotice({
         <Notice
           title={t("The database on this device may be damaged")}
           body={t(
-            "It was not opened, so that it is not written to further, and nothing in it has been changed. You can import your latest backup in another browser or on another device.",
+            "It was not opened, so that it is not written to further, and nothing in it has been changed. Import your latest backup in another browser or on another device, or clear the data here and then import a backup.",
           )}
           detail={detail}
+          action={onClear ? <Button onClick={onClear}>{t("Clear Data and Import a Backup")}</Button> : undefined}
         />
       ) : null}
     </>

@@ -4649,6 +4649,12 @@
     },
     {
       "s": "Use this code"
+    },
+    {
+      "s": "It was not opened, so that it is not written to further, and nothing in it has been changed. Import your latest backup in another browser or on another device, or clear the data here and then import a backup."
+    },
+    {
+      "s": "Clear Data and Import a Backup"
     }
   ],
   "hall": [

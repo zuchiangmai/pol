@@ -31,10 +31,28 @@ const backupFail = (code: string): string => {
 };
 
 type Form = null | "export" | "import" | "wipe";
-function BackupRow({ deps, changed, dbReady = true }: { deps: Deps; changed: () => void; dbReady?: boolean }) {
+function BackupRow({
+  deps,
+  changed,
+  dbReady = true,
+  ask = 0,
+  asked,
+}: {
+  deps: Deps;
+  changed: () => void;
+  dbReady?: boolean;
+  ask?: number;
+  asked?: (() => void) | undefined;
+}) {
   const host = useSheetHost();
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState<Form>(null);
+  useEffect(() => {
+    if (!ask) return;
+    setOpen(true);
+    setForm("wipe");
+    asked?.();
+  }, [ask, asked]);
   const [pw, setPw] = useState("");
   const [pw2, setPw2] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -264,12 +282,16 @@ export function More({
   stamp,
   notice,
   dbReady = true,
+  wipeAsk = 0,
+  onWipeAsked,
 }: {
   deps: Deps;
   changed: () => void;
   stamp?: number;
   notice?: ReactNode;
   dbReady?: boolean;
+  wipeAsk?: number;
+  onWipeAsked?: () => void;
 }) {
   const [past, setPast] = useState(0);
   const [last, setLast] = useState<Record<string, number | null> | null>(null);
@@ -349,7 +371,7 @@ export function More({
       </h2>
       <ul className="h-rows" aria-labelledby="h-more-out">
         <li>
-          <BackupRow deps={deps} changed={changed} dbReady={dbReady} />
+          <BackupRow deps={deps} changed={changed} dbReady={dbReady} ask={wipeAsk} asked={onWipeAsked} />
         </li>
         <li>
           <RowButton icon={<FileSpreadsheet />} label={t("Export Spreadsheet")} value="CSV" onClick={() => deps.shell.go("health/share")} />

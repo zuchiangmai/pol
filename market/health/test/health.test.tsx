@@ -1011,3 +1011,21 @@ test("导出备份 keeps 导出 enabled and, pressed with a short password, says
   const said = document.getElementById(pw.getAttribute("aria-describedby") ?? "");
   expect(said?.textContent).toBe("密码至少 8 位");
 });
+
+test("a damaged database offers 清空后导入备份, which opens 清空数据 in 备份与换设备 on 更多", async () => {
+  const { api } = standInApi();
+  const went: string[] = [];
+  const shell = { me: () => ({ id: ME, name: "" }), go: (to: string) => void went.push(to), toast: () => {} };
+  const deps = await wired(shell, api, quietBackend());
+  const { w } = loopback({ fail: { evt: "fail", code: "damaged", detail: "page 2: btree" } });
+  deps.db = createDbClient({ os: deps.shell, spawn: () => w, storage: {}, hold: () => () => {} });
+  await deps.db.open();
+  const more = mount(<App deps={deps} sub="more" />);
+  await settle(5);
+  const clear = [...more.querySelectorAll("button")].find((b) => b.textContent === "清空后导入备份") as HTMLButtonElement;
+  act(() => clear.click());
+  await settle(3);
+  expect(went).toContain("health/more");
+  const sheet = document.querySelector('[role="dialog"]') as HTMLElement;
+  expect(sheet.textContent).toContain("此操作无法撤销");
+});
