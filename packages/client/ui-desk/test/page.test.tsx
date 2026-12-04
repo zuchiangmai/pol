@@ -8,11 +8,13 @@ import { hookOf, standardKit } from "@pol/ui/testing";
 import { act, type ReactNode, useSyncExternalStore } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
+import type { Turn } from "../src/client/page.tsx";
 import type { Looks, Widget } from "../src/desk.ts";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
 const { DeskPage } = await import("../src/client/page.tsx");
+const { WideDeskPage } = await import("../src/client/wide.tsx");
 type Props = Parameters<typeof DeskPage>[0];
 
 let root: Root | undefined;
@@ -57,6 +59,8 @@ interface Setup {
   readonly canLogin?: boolean;
   readonly avatar?: { readonly file: { readonly hash: string; readonly mime: string; readonly size: number } };
   readonly ui?: Cell<Ui>;
+  readonly wide?: boolean;
+  readonly turns?: Cell<Turn>;
 }
 
 interface Ui {
@@ -85,9 +89,10 @@ async function draw(setup: Setup = {}): Promise<HTMLElement> {
   const renderSlot: Props["renderSlot"] = (name, owner, opts) => (
     <i data-place={name} data-card={opts?.entryKey} data-size={sizeIn(owner)} />
   );
+  const Home = setup.wide ? WideDeskPage : DeskPage;
   await act(async () =>
     root?.render(
-      <DeskPage
+      <Home
         {...kit}
         renderSlot={renderSlot}
         renderFactorySlot={renderFactorySlot}
@@ -95,6 +100,7 @@ async function draw(setup: Setup = {}): Promise<HTMLElement> {
         useLooks={hookOf(setup.looks ?? LOOKS)}
         useWidgets={hookOf(setup.widgets ?? [])}
         useCanLogin={hookOf(setup.canLogin ?? true)}
+        useTurns={hookOf(setup.turns ?? cell<Turn>({ n: 0, by: 0 }))}
         useStore={hookOf(ui)}
         actions={{
           setPage: (page) => ui.set({ ...ui.getSnapshot(), page }),
@@ -307,4 +313,49 @@ test("cards take their cells of a page: with two cards and a full page of tiles,
   const pages = [...box.querySelectorAll(".pages .page:not(.library)")];
   expect(pages.map((page) => page.querySelectorAll(".card-place").length)).toEqual([2, 0]);
   expect(pages.map((page) => page.querySelectorAll(".tile").length)).toEqual([12, 4]);
+});
+
+test("on a computer the home is pages of cards shelf by shelf, then the library; the Dock holds the passport, eight apps and 全部应用", async () => {
+  const many = Array.from({ length: 9 }, (_, i) => entry(`app${i}`, `应用${i}`));
+  const shelf = { icon: "p-shelves", color: "clay", error: undefined, for: [], desk: true };
+  const looks: Looks = { ...LOOKS, ...Object.fromEntries(many.map((app) => [app.id, shelf])) };
+  const box = await draw({ apps: [entry("plaza", "广场"), entry("events", "活动"), ...many], looks, wide: true });
+  expect(box.querySelector(".pages")).toBeNull();
+  const shelves = [...box.querySelectorAll(".shelves > .shelf:not(.library)")];
+  expect(shelves.map((one) => one.querySelector("h2")?.textContent)).toEqual(["活动", "分享"]);
+  expect(shelves.map((one) => one.getAttribute("aria-label"))).toEqual(["第 1 页：活动", "第 2 页：分享"]);
+  const placed = (one: Element): string[] =>
+    [...one.querySelectorAll("[data-card]")].map((c) => `${c.getAttribute("data-card")}:${c.getAttribute("data-size")}`);
+  expect(shelves.map(placed)).toEqual([["events:large"], ["plaza:large"]]);
+  expect(box.querySelector(".shelves")?.lastElementChild?.className).toBe("shelf library");
+  expect(box.querySelectorAll(".shelves .library .row").length).toBe(11);
+  const dock = [...box.querySelectorAll(".dock .tile-name")].map((name) => name.textContent);
+  expect(dock).toEqual(["护照", "广场", "活动", "应用0", "应用1", "应用2", "应用3", "应用4", "应用5", "全部应用"]);
+  expect([...box.querySelectorAll(".dots > .dot")].map((dot) => dot.getAttribute("aria-current"))).toEqual(["page", null, null]);
+});
+
+test("on a computer the arrows and the keys that turn the home's page turn it, and none turns it past the first or last", async () => {
+  const turned: Element[] = [];
+  const spy = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(function (this: HTMLElement) {
+    turned.push(this);
+  });
+  const ui = cell<Ui>({ page: 0, query: "" });
+  const turns = cell<Turn>({ n: 0, by: 0 });
+  const box = await draw({ apps: [entry("plaza", "广场"), entry("events", "活动")], ui, turns, wide: true });
+  const pages = [...(box.querySelector(".shelves")?.children ?? [])];
+  turned.length = 0;
+  expect(box.querySelector(".turn.back")).toBeNull();
+  (box.querySelector(".turn.on") as HTMLButtonElement).click();
+  await act(async () => turns.set({ n: 1, by: 1 }));
+  await act(async () => turns.set({ n: 2, by: -1 }));
+  expect(turned).toEqual([pages[1], pages[1]]);
+  await act(async () => ui.set({ page: 2, query: "" }));
+  turned.length = 0;
+  expect(box.querySelector(".turn.on")).toBeNull();
+  await act(async () => turns.set({ n: 3, by: 1 }));
+  expect(turned).toEqual([]);
+  await act(async () => turns.set({ n: 4, by: -1 }));
+  (box.querySelector(".turn.back") as HTMLButtonElement).click();
+  expect(turned).toEqual([pages[1], pages[1]]);
+  spy.mockRestore();
 });

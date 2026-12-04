@@ -4,12 +4,12 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cell } from "@pol/app-kit";
 import * as locale from "@pol/locale";
-import { framed } from "@pol/page-testing";
+import { framed, viewport } from "@pol/page-testing";
 import * as renderer from "@pol/ui/renderer";
 import * as theme from "@pol/ui-theme";
 import { ViewService } from "@pol/views";
 import { Context } from "cordis";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import * as desk from "../src/client/index.ts";
 import * as data from "./screens/data.ts";
 
@@ -18,6 +18,8 @@ vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.string
 const lines = (html: string): string => `${html.replace(/></g, ">\n<")}\n`;
 
 let root: Context | undefined;
+beforeEach(() => viewport("phone"));
+
 afterEach(async () => {
   await root?.fiber.dispose();
   root = undefined;
