@@ -6,7 +6,6 @@ import type {} from "@pol/ui-layout";
 import type {} from "@pol/ui-theme";
 import type { Context } from "cordis";
 import { HOME_APPS, looksOf, widgetsOf } from "../desk.ts";
-import { ClassicPage } from "./classic.tsx";
 import { type DeskFace, DeskPage, type Say } from "./page.tsx";
 import { deskStore } from "./store.ts";
 import { THEMES } from "./themes.ts";
@@ -92,7 +91,21 @@ export function apply(ctx: Context): void {
         },
         DeskPage,
       ),
-    [THEMES.classic]: () => ctx.slots.register({ name: "main", key: DESK, locale: "pol-shell", inject: () => face }, ClassicPage),
+    [THEMES.classic]: () => {
+      let gone = false;
+      let unregister = (): void => {};
+      void import("./classic.tsx").then(
+        ({ ClassicPage }) => {
+          if (gone) return;
+          unregister = ctx.slots.register({ name: "main", key: DESK, locale: "pol-shell", inject: () => face }, ClassicPage);
+        },
+        (err: unknown) => ctx.logger("ui-desk").warn(err),
+      );
+      return () => {
+        gone = true;
+        unregister();
+      };
+    },
   };
 
   ctx.effect(
