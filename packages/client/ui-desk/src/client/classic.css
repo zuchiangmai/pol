@@ -1,0 +1,257 @@
+@layer tokens, base, parts;
+
+#app:has(#desk-classic) {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+
+#desk-classic {
+  --gap: clamp(12px, 1.3vw, 24px);
+  --r: clamp(24px, 2.2vw, 36px);
+  min-height: 100vh;
+  /* biome-ignore lint/suspicious/noDuplicateProperties: 100vh is the fallback where svh is not known */
+  min-height: 100svh;
+  background: var(--bg);
+  color: var(--ink);
+  font:
+    400 16px / 1.55 system-ui,
+    -apple-system,
+    "PingFang SC",
+    "Noto Sans SC",
+    "Microsoft YaHei",
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+@layer base {
+  :where(#desk-classic) button {
+    font: inherit;
+    color: inherit;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+    background: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+#desk-classic .top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(1160px, 100% - 32px);
+  margin: 0 auto;
+  padding-top: calc(28px + env(safe-area-inset-top, 0px));
+}
+
+#desk-classic .top::before {
+  content: "";
+  flex: 0 1000 44px;
+}
+#desk-classic .top .city-btn {
+  flex: 0 1 auto;
+  margin-inline: auto;
+}
+#desk-classic .top .me-slot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  justify-content: flex-end;
+  min-width: 44px;
+}
+
+#desk-classic .top:not(:has(.city-btn)) .me-slot {
+  margin-inline-start: auto;
+}
+
+#desk-classic .login-btn,
+#desk-classic .signup-btn {
+  height: 44px;
+}
+
+@media (max-width: 420px) {
+  #desk-classic .top:has(.login-btn) :is(.login-btn, .signup-btn) {
+    padding-inline: 12px;
+    font-size: 15px;
+  }
+  #desk-classic .top:has(.login-btn) .city-btn {
+    font-size: 17px;
+    column-gap: 8px;
+    padding-inline: 4px;
+  }
+}
+
+#desk-classic .me-btn {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  transition: transform 0.1s var(--ui-ease-out, ease-out);
+}
+#desk-classic .me-btn:active {
+  transform: scale(var(--ui-press-scale, 0.95));
+}
+#desk-classic .me-btn .sigil,
+#desk-classic .me-btn .ui-avatar {
+  display: block;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+}
+
+#desk-classic .grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--gap);
+  width: min(1160px, 100% - 32px);
+  margin: clamp(24px, 4vw, 48px) auto 96px;
+}
+@media (max-width: 760px) {
+  #desk-classic .grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+@media (max-width: 420px) {
+  #desk-classic .grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+#desk-classic .tile {
+  position: relative;
+  aspect-ratio: 1;
+  border-radius: var(--r);
+  background: var(--c);
+  color: var(--l);
+  text-align: start;
+  transition:
+    transform 0.16s var(--ui-ease-out, ease-out),
+    opacity 0.2s;
+  -webkit-touch-callout: none;
+  user-select: none;
+  container-type: inline-size;
+}
+#desk-classic .tile:hover {
+  transform: scale(1.015);
+}
+#desk-classic .tile:active {
+  transform: scale(0.975);
+}
+@media (prefers-reduced-motion: reduce) {
+  #desk-classic .me-btn,
+  #desk-classic .tile {
+    transition: opacity 0.2s;
+  }
+  #desk-classic .me-btn:active,
+  #desk-classic .tile:hover,
+  #desk-classic .tile:active {
+    transform: none;
+  }
+}
+#desk-classic .tile svg {
+  position: absolute;
+  left: 50%;
+  top: 45%;
+  width: 60%;
+  height: 60%;
+  transform: translate(-50%, -50%);
+}
+#desk-classic .tile span {
+  position: absolute;
+  inset-inline-start: 12%;
+  bottom: 12%;
+  font-size: clamp(15px, 1.35vw, 18px);
+  font-weight: 600;
+}
+#desk-classic .tile.add {
+  background: none;
+  color: var(--muted);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ink) 16%, transparent);
+}
+#desk-classic .tile.add:hover {
+  color: var(--ink);
+  background: var(--soft);
+}
+#desk-classic .tile.add svg {
+  width: 26%;
+  height: 26%;
+}
+
+#desk-classic .tile small {
+  position: absolute;
+  inset-inline-start: 12%;
+  bottom: 5%;
+  font-size: 12px;
+  opacity: 0.8;
+}
+#desk-classic .tile[data-state="3"] {
+  outline: 2px solid var(--ui-danger);
+  outline-offset: -2px;
+}
+#desk-classic .tile-dot {
+  position: absolute;
+  top: 8%;
+  inset-inline-end: 8%;
+  width: clamp(16px, 7cqi, 20px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--ui-clay);
+  box-shadow:
+    0 0 0 3px var(--ui-bg),
+    var(--ui-shadow-1);
+}
+#desk-classic .tile-count {
+  --b: clamp(32px, 10cqi, 44px);
+  position: absolute;
+  top: 6%;
+  inset-inline-end: 6%;
+  min-width: var(--b);
+  height: var(--b);
+  padding: 0 calc(var(--b) / 4);
+  box-sizing: border-box;
+  border-radius: calc(var(--b) / 2);
+  background: var(--ui-danger);
+  color: var(--ui-on-danger);
+  font:
+    800 calc(var(--b) * 0.5) / var(--b) system-ui,
+    sans-serif;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  box-shadow:
+    0 0 0 3px var(--ui-bg),
+    var(--ui-shadow-1);
+}
+
+#desk-classic .widgets {
+  width: min(1160px, 100% - 32px);
+  margin: -64px auto 96px;
+  display: grid;
+  gap: 12px;
+}
+#desk-classic .widgets:empty,
+#desk-classic .widgets > div:empty {
+  display: none;
+}
+
+@layer parts {
+  #desk-classic .tile.app {
+    padding: 24px 26px 30px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+  @media (max-width: 640px) {
+    #desk-classic .tile.app {
+      padding: 18px 16px 22px;
+    }
+  }
+}
+
+body:has(.save-remind) #desk-classic .grid {
+  margin-block-end: 220px;
+}

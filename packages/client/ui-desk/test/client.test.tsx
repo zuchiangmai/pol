@@ -8,10 +8,12 @@ import * as locale from "@pol/locale";
 import { type Framed, framed } from "@pol/page-testing";
 import * as renderer from "@pol/ui/renderer";
 import { MISSING_PAGE } from "@pol/ui-layout";
+import * as theme from "@pol/ui-theme";
 import { ViewService } from "@pol/views";
 import { Context, type Fiber } from "cordis";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import * as desk from "../src/client/index.ts";
+import { THEMES } from "../src/client/themes.ts";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
@@ -31,6 +33,7 @@ beforeEach(async () => {
   await root.plugin(ViewService, { open: ["home.apps"] });
   await root.plugin(renderer);
   await root.plugin(locale);
+  await root.plugin(theme);
   root.provide("apps");
   root.set("apps", { list: () => apps, installed: (id: string) => apps.find((a) => a.id === id) });
   root.provide("keys");
@@ -163,4 +166,27 @@ test("what an app registers into desk.card is drawn in its place on the desktop 
   await vi.waitFor(() => expect(said()).toBeNull());
   expect(frame.box.querySelector('#desk .card-place[data-size="small"] .card-name')?.textContent).toBe("活动");
   expect(root.slots.entriesOfSlot("desk.card")).toEqual([]);
+});
+
+test("the row offers the paged home and the classic one; picking classic draws it at / and picking back draws the pages", async () => {
+  const themes = root.get("theme");
+  expect(themes?.themes().map((one) => one.id)).toEqual([THEMES.pages, THEMES.classic]);
+  root.layout.go("/");
+  await vi.waitFor(() => expect(frame.box.querySelector("#desk .pages")).not.toBeNull(), { timeout: 5000 });
+
+  expect(themes?.choose(THEMES.classic)).toBe(true);
+  await vi.waitFor(() => expect(frame.box.querySelector("#desk-classic")).not.toBeNull(), { timeout: 5000 });
+  expect(frame.box.querySelector("#desk")).toBeNull();
+  expect(root.slots.entriesOfSlot("main").filter((entry) => entry.options.key === "shell.home")).toHaveLength(1);
+
+  themes?.choose(THEMES.pages);
+  await vi.waitFor(() => expect(frame.box.querySelector("#desk .pages")).not.toBeNull(), { timeout: 5000 });
+  expect(frame.box.querySelector("#desk-classic")).toBeNull();
+  localStorage.removeItem("pol.theme");
+});
+
+test("when the row goes its themes and its home go with it", async () => {
+  await row.dispose();
+  expect(root.get("theme")?.themes()).toEqual([]);
+  expect(root.slots.entriesOfSlot("main").some((entry) => entry.options.key === "shell.home")).toBe(false);
 });

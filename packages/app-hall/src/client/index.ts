@@ -6,8 +6,9 @@ import { kindOf } from "@pol/locale/perm";
 import { appTitle, domain } from "@pol/locale/words";
 import { fmt, withSaid } from "@pol/ui/helpers";
 import type { PanelInfo } from "@pol/ui-layout";
+import type { ThemeService } from "@pol/ui-theme";
 import type { Context } from "cordis";
-import type { Dump, HallFace, Kept, LangRow, Languages, Say } from "./kit.ts";
+import type { Dump, HallFace, Kept, LangRow, Languages, Say, Themes } from "./kit.ts";
 import { HallPage } from "./page.tsx";
 
 export const inject = ["slots", "locale", "layout", "model.hall"];
@@ -159,6 +160,23 @@ export function apply(ctx: Context): void {
     if (!same(next, langs.getSnapshot())) langs.set(next);
   });
 
+  const themes = cell<Themes>({ list: [], chosen: "" });
+  ctx.inject(["theme"], (inner) => {
+    const service: ThemeService = inner.theme;
+    const read = (): void => {
+      const next: Themes = {
+        list: service.themes().map((one) => ({ id: one.id, title: one.title(), about: one.about() })),
+        chosen: service.chosen(),
+      };
+      if (!same(next, themes.getSnapshot())) themes.set(next);
+    };
+    read();
+    inner.on("theme/themes", read);
+    inner.on("theme/chosen", read);
+    inner.on("locale/change", read);
+    inner.effect(() => () => themes.set({ list: [], chosen: "" }), "app-hall.themes");
+  });
+
   const kept = cell<Kept | null>(null);
   const readKept = async (): Promise<void> => {
     const storage = globalThis.navigator?.storage;
@@ -185,13 +203,14 @@ export function apply(ctx: Context): void {
     "pol-hall": ctx.locale.bind("pol-hall") as Say,
   };
   const face: HallFace = {
-    hooks: { hall: model.sources.hall, languages: langs, kept },
+    hooks: { hall: model.sources.hall, languages: langs, kept, themes },
     words,
     named: (r) => (r.app && r.appName ? appTitle(r.appName, r.app) : r.app) || kindOf(r.type),
     ...actions,
     exportCity: async (did) => saveBytes(cityFile(did), await actions.exportCity(did), "application/vnd.ipld.car"),
     keep,
     choose: languages.choose,
+    chooseTheme: (id) => void (ctx.get("theme") as ThemeService | undefined)?.choose(id),
     coverage,
     exportPack,
     copy,

@@ -85,3 +85,45 @@ test("the icons and the pictures are in the page while the row is loaded, and th
   expect([...document.head.querySelectorAll("style")].some((s) => s.textContent?.includes(".p-heroes{--c:"))).toBe(false);
   expect(document.body.children).toHaveLength(1);
 });
+
+const offered = (id: string, order: number) => ({ id, order, title: () => id, about: () => `${id} about` });
+
+test("the first theme offered by order is in use until one is picked, and a pick is kept on this device", async () => {
+  systemScheme(false);
+  localStorage.removeItem(theme.PICKED);
+  const { root } = await start();
+  const service = root.get("theme");
+  const chosen: string[] = [];
+  root.on("theme/chosen", (id) => void chosen.push(id));
+  expect(service?.chosen()).toBe("");
+
+  const takeBack = service?.offer(offered("late", 10));
+  service?.offer(offered("early", 0));
+  expect(service?.themes().map((one) => one.id)).toEqual(["early", "late"]);
+  expect(service?.chosen()).toBe("early");
+  expect(() => service?.offer(offered("late", 3))).toThrow(/offered already/);
+
+  expect(service?.choose("nowhere")).toBe(false);
+  expect(service?.choose("late")).toBe(true);
+  expect(service?.chosen()).toBe("late");
+  expect(localStorage.getItem(theme.PICKED)).toBe("late");
+
+  takeBack?.();
+  expect(service?.chosen()).toBe("early");
+  expect(chosen).toEqual(["late", "early", "late", "early"]);
+  await root.fiber.dispose();
+  localStorage.removeItem(theme.PICKED);
+});
+
+test("a theme picked earlier on this device is in use as soon as it is offered", async () => {
+  systemScheme(false);
+  localStorage.setItem(theme.PICKED, "late");
+  const { root } = await start();
+  const service = root.get("theme");
+  service?.offer(offered("early", 0));
+  expect(service?.chosen()).toBe("early");
+  service?.offer(offered("late", 10));
+  expect(service?.chosen()).toBe("late");
+  await root.fiber.dispose();
+  localStorage.removeItem(theme.PICKED);
+});

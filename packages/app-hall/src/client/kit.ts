@@ -58,8 +58,25 @@ export interface Dump {
   readonly text: string;
 }
 
+interface ThemeRow {
+  readonly id: string;
+  readonly title: string;
+  readonly about: string;
+}
+
+/** The themes this device's page is offered and the one in use; none where no row offers themes. */
+export interface Themes {
+  readonly list: readonly ThemeRow[];
+  readonly chosen: string;
+}
+
 export interface HallFace {
-  readonly hooks: { readonly hall: Source<Hall>; readonly languages: Source<Languages>; readonly kept: Source<Kept | null> };
+  readonly hooks: {
+    readonly hall: Source<Hall>;
+    readonly languages: Source<Languages>;
+    readonly kept: Source<Kept | null>;
+    readonly themes: Source<Themes>;
+  };
   /** V0.2's shared words (城, the standings, the copy sheet), 工坊's (设置), 服务's (服务) and pol's own 设置 words. */
   readonly words: { readonly os: Say; readonly kiln: Say; readonly "pol-services": Say; readonly "pol-hall": Say };
   /** A signed record's name: the app that signs its kind, in the person's language; else its kind's word. */
@@ -78,6 +95,8 @@ export interface HallFace {
   readonly uninstallApp: HallModel["uninstallApp"];
   /** Asks the browser to keep this origin's data; whether it agreed. */
   readonly keep: () => Promise<boolean>;
+  /** Picks the theme in use on this device; it applies at once. */
+  readonly chooseTheme: (id: string) => void;
   /** Picks the interface language (empty: following the browser's); it applies at once. */
   readonly choose: (tag: string) => void;
   /** How far each built-in language is translated (it loads every pack: asked for only when 语言 is shown). */

@@ -128,6 +128,7 @@ test("a section another plugin puts into hall.section is drawn in the side list 
   expect([...box.querySelectorAll(".hl-group a")].map((a) => a.getAttribute("href"))).toEqual([
     "/settings/hall/cities",
     "/settings/hall/lang",
+    "/settings/hall/theme",
     "/settings/hall/data",
     "/settings/hall/services",
     "/settings/hall/apps",

@@ -120,8 +120,8 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 ### Page layer (`@pol/bundle-page`)
 
 - `@pol/ui/renderer` mounts `ctx.slots`, React (`ctx.uiRenderer`), `.ui-portals`, and root hooks (`me`, `apps`, `link`, `name`, `file`, `tile`).
-- `@pol/locale` provides `ctx.locale` translation packs and lookup (zero React/dsh dependency).
-- `@pol/ui-theme` owns tokens (`tokens.css`), light/dark state, and SVG sprites; `@pol/ui-layout` owns `root` (`main`, `shell.overlay`), routes (`ctx.layout.page`), History navigation, and toasts.
+- `@pol/locale` provides `ctx.locale` translation packs and lookup (no React or dsh).
+- `@pol/ui-theme` owns tokens (`tokens.css`), light/dark state, sprites, and themes (`theme.offer`); `@pol/ui-layout` owns `root` (`main`, `shell.overlay`), routes (`ctx.layout.page`), History, and toasts.
 - `@pol/ui-city` owns the active city scope, city bar, sync line, and picker; `@pol/ui-desk`, `@pol/ui-identity`, `@pol/ui-notes`, `@pol/ui-tree`, and `app-*/client` plugins (`hall`, `log`, `passport`, `push`, `services`, `vault`, `workshop`) register into `main`.
 
 ## Device and host sync

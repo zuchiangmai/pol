@@ -6,7 +6,7 @@ import { hookOf, standardKit } from "@pol/ui/testing";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
-import type { Dump, HallFace, HallProps, Kept, Languages } from "../src/client/kit.ts";
+import type { Dump, HallFace, HallProps, Kept, Languages, Themes } from "../src/client/kit.ts";
 import type { Hall, HallSectionOwner } from "../src/model.ts";
 import * as data from "./screens/data.ts";
 
@@ -50,6 +50,14 @@ const LANGUAGES: Languages = {
   names: "zh-Hans",
   order: "简体中文",
   source: "zh-Hans",
+};
+
+const THEMES: Themes = {
+  list: [
+    { id: "pol.pages", title: "分页", about: "应用和卡片放在几页上" },
+    { id: "pol.classic", title: "经典", about: "所有应用在一屏" },
+  ],
+  chosen: "pol.pages",
 };
 
 interface Drawn {
@@ -98,6 +106,7 @@ async function draw(
       return true;
     },
     choose: (tag) => void calls.push(`choose ${tag}`),
+    chooseTheme: (id) => void calls.push(`theme ${id}`),
     coverage: async () => {
       calls.push("coverage");
       return data.COVERAGE.map((c) => ({ ...c, pct: 50, domains: c.domains.map((d) => ({ ...d, pct: 50 })) }));
@@ -138,6 +147,7 @@ async function draw(
         useHall={hookOf(cell(hall))}
         useLanguages={hookOf(LANGUAGES)}
         useKept={hookOf(kept)}
+        useThemes={hookOf(THEMES)}
         renderSlot={renderSlot}
         t={domain("hall")}
       />,
@@ -153,13 +163,14 @@ const button = (box: Element, text: string): HTMLButtonElement => {
   return found;
 };
 
-test("the side has the name card, then 城, 语言, 数据 and 应用 with what is in each; 身份 and 服务 come in through hall.section", async () => {
+test("the side has the name card, then 城, 语言, 外观, 数据 and 应用 with what is in each; 身份 and 服务 come in through hall.section", async () => {
   const { box, places } = await draw("");
   expect(box.querySelector(".hl-me")?.getAttribute("href")).toBe("/settings/hall/me");
   expect(box.querySelector(".hl-me b")?.textContent).toBe(data.ME_NAME);
   expect([...box.querySelectorAll(".hl-group > .hl-item")].map((a) => a.getAttribute("href"))).toEqual([
     "/settings/hall/cities",
     "/settings/hall/lang",
+    "/settings/hall/theme",
     "/settings/hall/data",
     "/settings/hall/services",
     "/settings/hall/apps",
@@ -442,4 +453,14 @@ test("Sync picker in 数据 lists only open resident cities, switches Sync, and 
     },
   });
   expect(nomadCities.box.querySelector(".hl-cities-empty")?.textContent).toBe("当前不属于任何城邦。");
+});
+
+test("外观 lists the themes the page is offered with what each is like, and picking one asks for it", async () => {
+  const { box, calls } = await draw("theme");
+  const rows = [...box.querySelectorAll<HTMLButtonElement>(".hl-themes button")];
+  expect(rows.map((row) => row.querySelector("b")?.textContent)).toEqual(["分页", "经典"]);
+  expect(rows.map((row) => row.getAttribute("aria-pressed"))).toEqual(["true", "false"]);
+  expect(rows[1]?.querySelector(".meta")?.textContent).toBe("所有应用在一屏");
+  await act(async () => rows[1]?.click());
+  expect(calls).toContain("theme pol.classic");
 });

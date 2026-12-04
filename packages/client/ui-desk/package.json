@@ -3,7 +3,7 @@
   "version": "0.1.27",
   "private": true,
   "type": "module",
-  "description": "The row ui-desk of the device's page, after DeepSeek Harness: the desktop at \"/\" as a page of props-only components in main, the tiles of the apps installed with what each app says on its own, on pages a narrow screen turns between and a wide screen shows as one, the library of all apps with its search, what apps published by others draw into home.apps, the person's mark, which opens the sheet about them, and in its top the city's button, ui-city's Component Factory city.button.",
+  "description": "The row ui-desk of the device's page, after DeepSeek Harness: the desktop at \"/\" as a page of props-only components in main, drawn by the theme in use of the two it offers (pages with cards, and the classic grid), the tiles of the apps installed with what each app says on its own, on pages a narrow screen turns between and a wide screen shows as one, the library of all apps with its search, what apps published by others draw into home.apps, the person's mark, which opens the sheet about them, and in its top the city's button, ui-city's Component Factory city.button.",
   "exports": {
     "./model": "./src/model.ts",
     "./client": "./src/client/index.ts"
@@ -17,6 +17,7 @@
     "@pol/ui": "*",
     "@pol/ui-kit": "*",
     "@pol/ui-layout": "*",
+    "@pol/ui-theme": "*",
     "@pol/views": "*",
     "cordis": "*",
     "react": "19.3.0"

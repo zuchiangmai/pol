@@ -8,6 +8,7 @@ import { Data } from "./data.tsx";
 import type { HallProps, T } from "./kit.ts";
 import { Lang } from "./lang.tsx";
 import { SyncSheet } from "./sync-sheet.tsx";
+import { ThemesPane } from "./themes.tsx";
 import "@pol/ui-kit/kiln.css";
 import "./hall.css";
 
@@ -27,6 +28,12 @@ const GLYPH: Readonly<Record<string, ReactNode>> = {
       <path d="M3.5 12h17M12 3.5c2.4 2.4 3.6 5.2 3.6 8.5s-1.2 6.1-3.6 8.5M12 3.5C9.6 5.9 8.4 8.7 8.4 12s1.2 6.1 3.6 8.5" />
     </>
   ),
+  theme: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 3.5a8.5 8.5 0 0 1 0 17Z" fill="currentColor" />
+    </>
+  ),
   apps: (
     <>
       <rect x="4" y="4" width="6.5" height="6.5" rx="1.6" />
@@ -42,6 +49,7 @@ type Section = readonly [key: string, name: string, colour: string];
 const before = (t: T, words: Words): readonly Section[] => [
   ["cities", words.os("Cities"), "#3E7B3B"],
   ["lang", t("Language"), "#7B4FA3"],
+  ["theme", t("Appearance"), "#1F6F6B"],
   ["data", t("Data"), "#2E6FA6"],
 ];
 const after = (t: T): readonly Section[] => [["apps", t("Apps"), "#C8643C"]];
@@ -106,6 +114,8 @@ export function HallPage(props: HallProps): ReactNode {
   const body =
     shown === "lang" ? (
       <Lang {...props} inner={inner} />
+    ) : shown === "theme" ? (
+      <ThemesPane {...props} />
     ) : shown === "data" ? (
       <Data {...props} />
     ) : shown === "apps" ? (
