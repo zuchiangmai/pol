@@ -24,21 +24,25 @@ type Filter = { readonly k: string; readonly name: string; readonly has: (p: Per
 const FILTERS = (t: T): Filter[] => [
   { k: "", name: t("全部"), has: () => true },
   { k: "pending", name: t("待审批"), has: (p) => p.status === "pending" },
-  { k: "rejected", name: t("未通过", { $ctx: "名单：主办没通过这个人的报名" }), has: (p) => p.status === "rejected" },
-  { k: "passed", name: t("已通过", { $ctx: "名单筛选：报名通过了的人" }), has: (p) => p.status === "going" || p.status === "checked" },
+  { k: "rejected", name: t("未通过", { $ctx: "List: the host declined this person's sign-up" }), has: (p) => p.status === "rejected" },
+  {
+    k: "passed",
+    name: t("已通过", { $ctx: "Guest list filter: people whose sign-up was approved" }),
+    has: (p) => p.status === "going" || p.status === "checked",
+  },
   { k: "going", name: t("未签到"), has: (p) => p.status === "going", sub: true },
   { k: "checked", name: t("已签到"), has: (p) => p.status === "checked", sub: true },
 ];
 const PAGE = 20;
 const STATE = (t: T): Record<string, string> => ({
   pending: t("待审批"),
-  rejected: t("未通过", { $ctx: "名单：主办没通过这个人的报名" }),
+  rejected: t("未通过", { $ctx: "List: the host declined this person's sign-up" }),
   going: t("未签到"),
   checked: t("已签到"),
 });
-const OK = (t: T) => t("通过", { $ctx: "按钮：通过报名" });
-const NO = (t: T) => t("不通过", { $ctx: "按钮：不通过报名" });
-const CHECK = (t: T) => t("签到", { $ctx: "按钮：给这个人手动签到" });
+const OK = (t: T) => t("通过", { $ctx: "Button: approve this sign-up" });
+const NO = (t: T) => t("不通过", { $ctx: "Button: decline this sign-up" });
+const CHECK = (t: T) => t("签到", { $ctx: "Button: check this person in manually" });
 const UNCHECK = (t: T) => t("撤销签到");
 const undoneHead = (t: T, left: readonly Undone[]): string => {
   const again = left.filter((x) => x.retryable).length;
@@ -63,20 +67,20 @@ const NEXT = (t: T): Record<string, [string, string][]> => ({
   ],
 });
 const LOG = (t: T): Record<string, string> => ({
-  join: t("报名", { $ctx: "来宾详情：报名的时刻" }),
-  rejoin: t("再次报名", { $ctx: "来宾详情：取消或没通过以后又报了一次名" }),
-  leave: t("取消报名", { $ctx: "来宾详情：本人取消了报名" }),
-  add: t("加入名单", { $ctx: "来宾详情：主办把这个人直接加进报名的名单" }),
-  drop: t("移出名单", { $ctx: "来宾详情：主办把直接加的人移出了名单" }),
-  ok: t("通过", { $ctx: "来宾详情：主办通过报名的时刻" }),
-  no: t("不通过", { $ctx: "来宾详情：主办不通过报名的时刻" }),
-  check: t("签到", { $ctx: "来宾详情：签到的时刻" }),
-  uncheck: t("撤销签到", { $ctx: "来宾详情：主办撤销了这个人的签到" }),
+  join: t("报名", { $ctx: "Guest details: when they signed up" }),
+  rejoin: t("再次报名", { $ctx: "Guest details: signed up again after canceling or being declined" }),
+  leave: t("取消报名", { $ctx: "Guest details: the guest canceled their own sign-up" }),
+  add: t("加入名单", { $ctx: "Guest details: the host added this person directly to the list" }),
+  drop: t("移出名单", { $ctx: "Guest details: the host removed a directly added person from the list" }),
+  ok: t("通过", { $ctx: "Guest details: when the host approved the sign-up" }),
+  no: t("不通过", { $ctx: "Guest details: when the host declined the sign-up" }),
+  check: t("签到", { $ctx: "Guest details: when they checked in" }),
+  uncheck: t("撤销签到", { $ctx: "Guest details: the host undid this person's check-in" }),
 });
 const SOURCE = (t: T): Record<string, string> => ({
-  self: t("自己报名", { $ctx: "名单上的小标记：本人报的名" }),
+  self: t("自己报名", { $ctx: "Guest list tag: the person signed up themselves" }),
   host: t("发起人添加"),
-  door: t("现场加入", { $ctx: "名单上的小标记：没报名，在签到页加入并签到" }),
+  door: t("现场加入", { $ctx: "Guest list tag: didn't sign up; joined and checked in on the check-in page" }),
 });
 const when = (e: Ev, ts: number, now: number): string => {
   const w = wall(ts, e.tz);
@@ -185,7 +189,7 @@ export function Guests({ k, e, run, part = "" }: PageProps & { readonly part?: s
         </Button>
       </div>
       <div className="ev-filters">
-        <fieldset className="ev-seg" aria-label={t("按状态筛选", { $ctx: "名单上的一排筛选" })}>
+        <fieldset className="ev-seg" aria-label={t("按状态筛选", { $ctx: "Guest list: row of filters" })}>
           {filters.map(({ k: key, name, sub }) => {
             const n = tally.get(key) ?? 0;
             return (
@@ -254,9 +258,11 @@ export function Guests({ k, e, run, part = "" }: PageProps & { readonly part?: s
                   )
                 }
               />
-              <span>{t("名字", { $ctx: "名单表头" })}</span>
+              <span>{t("名字", { $ctx: "Guest list column header" })}</span>
               <span className="ev-roster-thx">{t("状态")}</span>
-              <span className="ev-roster-thx">{t("时间", { $ctx: "名单表头：已签到的是签到时间，其余是报名时间" })}</span>
+              <span className="ev-roster-thx">
+                {t("时间", { $ctx: "Guest list column header: check-in time for checked-in guests, sign-up time for the rest" })}
+              </span>
             </div>
             <ul className="plain ev-roster-rows">
               {shown.map((p) => {
@@ -329,17 +335,17 @@ export function Guests({ k, e, run, part = "" }: PageProps & { readonly part?: s
         >
           {toOk.length ? (
             <Button variant="primary" onClick={bulk((input) => k.a.decide({ ...input, decision: "approve" }), toOk)}>
-              {t("通过（{n}）", { n: toOk.length, $ctx: "批量按钮：通过勾了的人里待审批、未通过的几个" })}
+              {t("通过（{n}）", { n: toOk.length, $ctx: "Bulk button: approve the selected people who are pending or declined" })}
             </Button>
           ) : null}
           {toNo.length ? (
             <Button onClick={() => setNo(toNo)}>
-              {t("不通过（{n}）", { n: toNo.length, $ctx: "批量按钮：不通过勾了的人里待审批、未签到的几个" })}
+              {t("不通过（{n}）", { n: toNo.length, $ctx: "Bulk button: decline the selected people who are pending and not checked in" })}
             </Button>
           ) : null}
           {toCheck.length ? (
             <Button variant="primary" onClick={bulk(k.a.checkInMany, toCheck)}>
-              {t("签到（{n}）", { n: toCheck.length, $ctx: "批量按钮：给勾了的人里未签到的几个手动签到" })}
+              {t("签到（{n}）", { n: toCheck.length, $ctx: "Bulk button: manually check in the selected people who are not checked in" })}
             </Button>
           ) : null}
           {toUncheck.length ? (
@@ -389,14 +395,14 @@ function NoSheet({
     >
       <Textarea
         className="ev-no-why"
-        label={t("原因（选填）", { $ctx: "不通过报名时写给对方的原因" })}
+        label={t("原因（选填）", { $ctx: "Reason written to the person when declining their sign-up" })}
         maxLength={WHY_MAX}
         rows={4}
         value={why}
         onChange={(x) => setWhy(x.target.value)}
       />
       <p className="ev-no-hint">
-        <span>{t("对方会看到", { $ctx: "不通过的原因会给报名的人看" })}</span>
+        <span>{t("对方会看到", { $ctx: "The decline reason is shown to the person who signed up" })}</span>
         <span className="m">{`${why.length}/${WHY_MAX}`}</span>
       </p>
     </Sheet>

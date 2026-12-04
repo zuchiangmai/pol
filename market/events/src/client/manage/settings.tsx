@@ -190,7 +190,7 @@ export function Restore({ k, e, now, run }: PageProps): ReactNode {
       sub={t("结束以前可以恢复")}
       action={
         <Button variant="primary" disabled={busy} onClick={go(() => k.a.state(e, "upcoming"))}>
-          {busy ? t("正在恢复…", { $ctx: "按钮：正在恢复这一场，按不了" }) : t("恢复活动")}
+          {busy ? t("正在恢复…", { $ctx: "Button: unavailable while this event is being restored" }) : t("恢复活动")}
         </Button>
       }
     />
@@ -214,7 +214,7 @@ export function StartEarly({ k, e, m, run }: PageProps): ReactNode {
           tone="warm"
           trigger={
             <Button variant="primary" disabled={busy}>
-              {busy ? t("正在开始…", { $ctx: "按钮：正在把这一场提前开始，按不了" }) : t("提前开始")}
+              {busy ? t("正在开始…", { $ctx: "Button: unavailable while this event is being started early" }) : t("提前开始")}
             </Button>
           }
           title={t("现在开始「{title}」？", { title })}
@@ -246,7 +246,11 @@ export function EndEvent({ k, e, m, run }: PageProps): ReactNode {
       action={
         <AlertDialog
           tone="warm"
-          trigger={<Button disabled={busy}>{busy ? t("正在结束…", { $ctx: "按钮：正在结束这一场，按不了" }) : t("结束活动")}</Button>}
+          trigger={
+            <Button disabled={busy}>
+              {busy ? t("正在结束…", { $ctx: "Button: unavailable while this event is being ended" }) : t("结束活动")}
+            </Button>
+          }
           title={t("结束「{title}」？", { title })}
           description={t("结束后不能再报名和签到。")}
           cancelLabel={t("返回")}
@@ -310,11 +314,11 @@ export function Remove({ k, e, run }: PageProps): ReactNode {
       action={
         <AlertDialog
           tone="warm"
-          trigger={<Button variant="danger">{t("删除", { $ctx: "按钮：删除这一场，不能恢复" })}</Button>}
+          trigger={<Button variant="danger">{t("删除", { $ctx: "Button: delete this event; can't be undone" })}</Button>}
           title={t("删除「{title}」？", { title })}
           description={t("删除后无法恢复")}
           cancelLabel={t("取消")}
-          actionLabel={t("删除", { $ctx: "按钮：删除这一场，不能恢复" })}
+          actionLabel={t("删除", { $ctx: "Button: delete this event; can't be undone" })}
           danger
           className="ev-sheet"
           onAction={run(async () => {

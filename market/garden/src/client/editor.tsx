@@ -218,7 +218,7 @@ function PageStrip({
       {ordered.map((id) => {
         const isRoot = id === d.root;
         const active = id === pageId;
-        const label = isRoot ? t("首页") : d.pages[id]?.title || t("未命名", { $ctx: "标题没写时" });
+        const label = isRoot ? t("首页") : d.pages[id]?.title || t("未命名", { $ctx: "When no title is set" });
         return (
           <div key={id} className={`dr-tab-wrap${active ? " on" : ""}`}>
             <a
@@ -729,7 +729,7 @@ export function Editor({
               <p className="dr-card-hint dr-ghost" role="note">
                 {t("此内容由他人代写，建议改成自己的表述")}{" "}
                 <button type="button" className="link" onClick={() => setGhostSeen(true)}>
-                  {t("关闭", { $ctx: "按钮：关掉代写的提示" })}
+                  {t("关闭", { $ctx: "Button: dismiss the ghostwriting hint" })}
                 </button>
               </p>
             ) : null}

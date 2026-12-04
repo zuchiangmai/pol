@@ -60,7 +60,7 @@ function permissionsOf(
       })),
     });
     rows.push({
-      kind: t("签名", { $ctx: "明细：应用以本人的身份签名的记录" }),
+      kind: t("签名", { $ctx: "Detail: records the app signs as the person" }),
       words: t("{n} 类记录", { n: signs.length }),
       codes: signs,
     });
@@ -79,11 +79,11 @@ function permissionsOf(
     const kinds = fmt.list(fileKinds(say, files));
     groups.push({
       kind: "files",
-      title: t("文件", { $ctx: "应用页：权限的一组，应用保存的文件" }),
+      title: t("文件", { $ctx: "App page: a permission group, files the app stores" }),
       icon: "i-file",
       lines: [{ what: t("保存{kinds}", { kinds }), means: t("先存本机，再送到本城主机。") }],
     });
-    rows.push({ kind: t("文件", { $ctx: "应用页：权限的一组，应用保存的文件" }), words: kinds, codes: files });
+    rows.push({ kind: t("文件", { $ctx: "App page: a permission group, files the app stores" }), words: kinds, codes: files });
   }
 
   const topics = unique(grants.near?.topics ?? []);

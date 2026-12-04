@@ -125,7 +125,7 @@ export function SharerPick({ value, name, people, onPick, disabled, edit, classN
     >
       <Input label={t("名字")} value={draft.who} maxLength={MAX} autoFocus onChange={(e) => setDraft({ ...draft, who: e.target.value })} />
       <Input
-        label={t("链接", { $ctx: "输入框：写上去的分享者名字带的一个网址" })}
+        label={t("链接", { $ctx: "Input field: a URL carried by the sharer's name" })}
         type="url"
         inputMode="url"
         placeholder="https://"

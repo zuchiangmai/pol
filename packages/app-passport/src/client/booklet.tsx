@@ -650,7 +650,7 @@ function Visa({
   ) : (
     <span className="pf-seal pf-ghost">
       {p.kind === "held"
-        ? tPassport("待领取", { $ctx: "护照上签证页的章：邀请给了，还没领" })
+        ? tPassport("待领取", { $ctx: "Visa page stamp on the passport: invitation sent, not yet claimed" })
         : p.kind === "waiting"
           ? tPassport("待准入")
           : tPassport("参观")}

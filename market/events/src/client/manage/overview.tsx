@@ -47,7 +47,7 @@ function Before(props: PageProps): ReactNode {
       )}
       <Review k={k} e={e} />
       {live ? k.renderSlot("events.next", owner) : null}
-      <Panel title={t("报名", { $ctx: "标题：报名这一块，还没人报名的时候" })}>
+      <Panel title={t("报名", { $ctx: "Heading: sign-up section, shown while nobody has signed up" })}>
         <div className="ev-ov-sum">
           <p>
             {e.going.size ? (
@@ -64,7 +64,7 @@ function Before(props: PageProps): ReactNode {
           ) : (
             <ButtonLink href={`${home}/guests`}>
               <Users aria-hidden />
-              {t("名单", { $ctx: "管理页的标签：报名的人" })}
+              {t("名单", { $ctx: "Manage page tab: the people who signed up" })}
             </ButtonLink>
           )}
         </div>
@@ -107,7 +107,7 @@ function After(props: PageProps): ReactNode {
   if (showCheckin) {
     stats.push([t("签到人数"), fmt.number(came)]);
     if (n.rate !== null) stats.push([t("签到率"), fmt.number(n.rate, { style: "percent", maximumFractionDigits: 0 })]);
-    stats.push([t("临时到场", { $ctx: "会后的数：没报名就到场签到的人数" }), fmt.number(n.walkIn)]);
+    stats.push([t("临时到场", { $ctx: "Post-event number: people who checked in without signing up" }), fmt.number(n.walkIn)]);
   }
   const dump = (): void => {
     const out = exportGuests(t, snapOfKit(k), eventKeyOf(e), k.nameOf);
@@ -132,7 +132,7 @@ function After(props: PageProps): ReactNode {
       </dl>
       {k.renderSlot("events.recap", owner)}
       <PostHint k={k} e={e} owner={owner} />
-      <Panel title={t("延续", { $ctx: "会后管理页的一张卡：导出名单、复制办下一期" })}>
+      <Panel title={t("延续", { $ctx: "Post-event manage page card: export the list, copy to run the next one" })}>
         <Row icon={<Download aria-hidden />} title={t("导出名单")} sub={t("CSV，在本机生成")} onClick={run(dump)} />
         <Row
           icon={<CopyPlus aria-hidden />}
@@ -178,7 +178,7 @@ function Review({ k, e }: Pick<PageProps, "k" | "e">): ReactNode {
         action={
           <ButtonLink href={`/events/new/copy/${evSlug(k, e)}`}>
             <CopyPlus aria-hidden />
-            {t("复制活动", { $ctx: "按钮：照这一场新建一场活动" })}
+            {t("复制活动", { $ctx: "Button: create a new event based on this one" })}
           </ButtonLink>
         }
       />

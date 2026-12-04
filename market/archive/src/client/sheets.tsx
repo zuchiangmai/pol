@@ -90,7 +90,7 @@ function NewChannel({ w, face, close, go, t }: Common): ReactNode {
       actions={
         <div className="ar-sheet-acts">
           <button type="button" className="ar-sbtn primary" data-yes onClick={() => void yes()}>
-            {t("新建", { $ctx: "按钮：新建专题" })}
+            {t("新建", { $ctx: "Button: create a new collection" })}
           </button>
           <button type="button" className="ar-slink" onClick={close}>
             {t("取消")}
@@ -133,7 +133,7 @@ function Connect({ w, names, face, close, toast, t, target }: Common & { readonl
       toast(said(x), true);
     }
   };
-  const search = t("搜索", { $ctx: "搜索框" });
+  const search = t("搜索", { $ctx: "Search field" });
   return (
     <Sheet
       open
@@ -171,7 +171,7 @@ function Connect({ w, names, face, close, toast, t, target }: Common & { readonl
                   <span className="ar-sheet-meta">{`${c.byName || names.of(c.by)} · ${t("{n} 件", { n: c.list.length })}`}</span>
                 </span>
                 <button type="button" className={on ? "ar-slink" : "ar-sbtn"} onClick={() => void put(c.id, !on)}>
-                  {on ? t("已添加") : t("添加", { $ctx: "按钮：添加到这个活动或专题" })}
+                  {on ? t("已添加") : t("添加", { $ctx: "Button: add to this event or collection" })}
                 </button>
               </li>
             );
@@ -229,7 +229,7 @@ function Drop({ w, face, close, t, id, after }: Common & { readonly id: string; 
       actions={
         <div className="ar-sheet-acts">
           <button type="button" className="ar-sbtn danger" data-yes onClick={() => void run("drop")}>
-            {t("删除", { $ctx: "按钮：确认删除一件素材" })}
+            {t("删除", { $ctx: "Button: confirm deleting an item" })}
           </button>
           {b.state !== "hide" && !b.private ? (
             <button type="button" className="ar-sbtn" onClick={() => void run("hide")}>

@@ -117,7 +117,7 @@ function Answer({
       <div className="lv-answer">
         <span className="lv-answer-by">
           <b dir="auto">{name}</b>
-          <span>{t("回应", { $ctx: "便签上别人回应的一条：跟在回应者名字后面" })}</span>
+          <span>{t("回应", { $ctx: "Reply on a note: follows the replier's name" })}</span>
           {lean ? (
             <span className={`lv-vpill ${slotClass(lean.slot)}`} dir="auto">
               <i aria-hidden="true" />

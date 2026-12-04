@@ -57,7 +57,7 @@ function pageWith(siteName?: string): Document {
   return doc;
 }
 
-const APP_NAME = hashId("城", "这个应用的名字：网页标题、加到手机主屏时的名字；别的语言用 Polis");
+const APP_NAME = hashId("城", "App name: web page title and the name when added to a phone home screen; other languages use Polis");
 const homeScreen = (doc: Document): string | null =>
   doc.querySelector('meta[name="apple-mobile-web-app-title"]')?.getAttribute("content") ?? null;
 
@@ -140,7 +140,7 @@ test("following the browser is a choice kept as an empty list: the browser's lan
 });
 
 const SAID: readonly [src: string, ctx: string][] = [
-  ["城", "这个应用的名字：网页标题、加到手机主屏时的名字；别的语言用 Polis"],
+  ["城", "App name: web page title and the name when added to a phone home screen; other languages use Polis"],
   ["正在打开", ""],
   ["正在切换城", ""],
   ["网络较慢，请稍候", ""],

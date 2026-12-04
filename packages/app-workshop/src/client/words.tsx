@@ -7,8 +7,8 @@ import { POL } from "../model.ts";
 /** A domain's words: the person's for its sentences. */
 export type Say = (domain: string) => T;
 
-const PLUGIN = { $ctx: "名字：随 pol 发布的一个系统组件" };
-const ABOUT = { $ctx: "简介：随 pol 发布的一个系统组件做什么" };
+const PLUGIN = { $ctx: "Name: a system component shipped with pol" };
+const ABOUT = { $ctx: "Description: what a system component shipped with pol does" };
 
 /**
  * How long ago, in words: within a minute (or ahead of this device's clock) 刚刚, otherwise as V0.2 said it
@@ -301,7 +301,7 @@ export function categoryTitle(say: Say, category: (typeof CATEGORY_ORDER)[number
   }
 }
 
-const FILE = { $ctx: "应用页：应用保存的一类文件" };
+const FILE = { $ctx: "App page: a type of file the app stores" };
 
 /** The kinds of files an app keeps, in words, each once, from the media types it may write (image/*, audio/ogg …). */
 export function fileKinds(say: Say, types: readonly string[]): string[] {

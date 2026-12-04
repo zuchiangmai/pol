@@ -251,7 +251,7 @@ export function Fields({
         <div className="ev-fbox ev-when-rows">
           <div className="ev-when-row" data-bad={past.start ? "" : undefined}>
             <span className="ev-dot" aria-hidden />
-            <span className="grow">{t("开始", { $ctx: "表单：开始时间" })}</span>
+            <span className="grow">{t("开始", { $ctx: "Form: start time" })}</span>
             <DatePicker
               tone="warm"
               aria-label={t("开始日期")}
@@ -274,7 +274,7 @@ export function Fields({
           </div>
           <div className="ev-when-row" data-bad={bad ? "" : undefined}>
             <span className="ev-dot end" aria-hidden />
-            <span className="grow">{t("结束", { $ctx: "表单：结束时间" })}</span>
+            <span className="grow">{t("结束", { $ctx: "Form: end time" })}</span>
             <DatePicker
               tone="warm"
               aria-label={t("结束日期")}
@@ -395,7 +395,7 @@ function Place({
   if (online) groups = [{ items: [{ value: q, label: q, hint: t("线上链接"), icon: <Link2 aria-hidden /> }] }];
   else if (!q)
     groups = [
-      { heading: t("最近使用", { $ctx: "地点浮层的一组：我建过、主办过的活动用过的地点" }), items: hints.recent.map(item) },
+      { heading: t("最近使用", { $ctx: "Place popover group: places used by events I created or hosted" }), items: hints.recent.map(item) },
       { heading: t("本城常用地点"), items: uniq(hints.common, hints.recent).map(item) },
     ];
   else {

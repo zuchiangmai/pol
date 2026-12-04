@@ -15,7 +15,11 @@ interface Words {
 }
 
 const WORDS = (t: T): Readonly<Record<CapabilityId, Words>> => ({
-  live: { title: t("现场互动"), sub: t("活动当天开放现场，来宾可以发想法和提问"), app: t("现场", { $ctx: "应用名：活动当天的现场互动" }) },
+  live: {
+    title: t("现场互动"),
+    sub: t("活动当天开放现场，来宾可以发想法和提问"),
+    app: t("现场", { $ctx: "App name: interaction during the event itself" }),
+  },
 });
 
 const ICONS: Readonly<Record<CapabilityId, ReactNode>> = {

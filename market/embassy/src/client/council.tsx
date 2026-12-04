@@ -22,7 +22,7 @@ export function Motions({ desk }: { readonly desk: Desk }): ReactNode {
   return (
     <>
       <Head
-        title={t("议案", { $ctx: "议事的一区：还在等票的任免、下架" })}
+        title={t("议案", { $ctx: "Deliberation section: appointments and removals still waiting for votes" })}
         serif
         sub={t("{n} 位协调者 · 新提议需 {k} 票", { n, k: need(n) })}
       >
@@ -40,7 +40,7 @@ export function Motions({ desk }: { readonly desk: Desk }): ReactNode {
             return (
               <section key={m.id} className={`em-card em-motion${voted ? "" : " mine"}`}>
                 <div className="em-mtop">
-                  <span className="em-tag light">{t("表决", { $ctx: "议案的方式：要一半的协调者同意" })}</span>
+                  <span className="em-tag light">{t("表决", { $ctx: "Motion method: needs half of the coordinators to agree" })}</span>
                   {voted ? null : <span className="em-tag seal">{t("待你表态")}</span>}
                   <span className="grow" />
                   <span className="em-sub">{t("剩 {days} 天", { days: daysLeft(m.until, now) })}</span>
@@ -62,7 +62,9 @@ export function Motions({ desk }: { readonly desk: Desk }): ReactNode {
                   {stewardsOf(c).map((w) => (
                     <span key={w} className={`em-voter${m.votes.has(w) ? " yes" : ""}`}>
                       <Face id={w} size={24} />
-                      {w === me ? t("你", { $ctx: "议案上还没表态的人：就是看页面的这位协调者" }) : names.of(w)}
+                      {w === me
+                        ? t("你", { $ctx: "Person on a motion who has not yet voted: the coordinator viewing the page" })
+                        : names.of(w)}
                       {SEP}
                       {m.votes.has(w) ? t("已同意") : t("未表态")}
                     </span>
@@ -91,7 +93,7 @@ export function Motions({ desk }: { readonly desk: Desk }): ReactNode {
                   ) : closed ? null : (
                     <button type="button" className="em-b sm primary" onClick={() => open({ kind: "approve", motion: m })}>
                       <Ico name="shield" size={16} />
-                      {t("同意…", { $ctx: "按钮：打开确认页，同意这条议案" })}
+                      {t("同意…", { $ctx: "Button: open the confirmation page to agree to this motion" })}
                     </button>
                   )}
                 </div>
@@ -108,7 +110,7 @@ export function Motions({ desk }: { readonly desk: Desk }): ReactNode {
           title={t("最近的任免")}
           right={
             <a className="em-more" href={`${base}/log`}>
-              {t("城志", { $ctx: "控制台的一区：这座城里签过名的操作，按时间排" })}
+              {t("城志", { $ctx: "Console section: signed actions in this city, ordered by time" })}
             </a>
           }
         >
@@ -170,7 +172,7 @@ export function Coords({ desk }: { readonly desk: Desk }): ReactNode {
                 ) : all.length > 1 && !closed ? (
                   <button type="button" className="em-b sm ghost" onClick={() => open({ kind: "remove", who })}>
                     {t("卸任", {
-                      $ctx: "按钮：让这位协调者卸任。自己的一行马上生效；别人的一行是提议或同意，要一半的协调者同意",
+                      $ctx: "Button: have this coordinator step down; your own row takes effect at once, another person's row is a proposal or agreement that needs half of the coordinators",
                     })}
                   </button>
                 ) : null}
@@ -196,37 +198,37 @@ function charterOf(t: T, c: EmbassyCity): readonly { readonly tier: Tier; readon
   return [
     {
       tier: "half",
-      title: t("门限", { $ctx: "城规的一条：任免协调者要几票" }),
+      title: t("门限", { $ctx: "City rule: how many votes appointing or removing a coordinator takes" }),
       text: t("任命、卸任协调者，需提议时协调者人数的一半加一同意（向下取整）；现有 {n} 位协调者，需 {k} 票", { n, k }),
     },
     {
       tier: "half",
-      title: t("时效", { $ctx: "城规的一条：议案多久过期" }),
+      title: t("时效", { $ctx: "City rule: how long a motion stays open before it expires" }),
       text: t("议案提出后 {days} 天内未达门限即过期；同一件事的议案并成一条，后提的算同意", { days: APPROVE_DAYS }),
     },
     {
       tier: "one",
-      title: t("日常事务", { $ctx: "城规的一条：哪些事一位协调者签了就算" }),
+      title: t("日常事务", { $ctx: "City rule: which matters count with a single coordinator's signature" }),
       text: t("准入；签发邀请；任命、卸任邀请人和策展人"),
     },
     {
       tier: "self",
-      title: t("本人卸任", { $ctx: "城规的一条" }),
+      title: t("本人卸任", { $ctx: "City rule" }),
       text: t("任何人都可以卸任自己的身份，立即生效；最后一位协调者卸任后，本城没有协调者，直到城重新任命；任何人不能任命自己"),
     },
     {
       tier: "all",
-      title: t("任命", { $ctx: "城规的一条：被任命的人要满足什么" }),
+      title: t("任命", { $ctx: "City rule: what an appointed person must satisfy" }),
       text: t("被任命为协调者、策展人、邀请人的，须是本城居民；离开本城即卸任全部身份"),
     },
     {
       tier: "all",
-      title: t("邀请", { $ctx: "城规的一条：邀请链接的上限" }),
+      title: t("邀请", { $ctx: "City rule: the limit on invitation links" }),
       text: t("一份邀请准入一个人，没有期限；只有开邀请的人能撤回"),
     },
     {
       tier: "all",
-      title: t("城", { $ctx: "城规的一条：城的运营者" }),
+      title: t("城", { $ctx: "City rule: the city's operator" }),
       text: t("持有城的密钥的运营者可随时准入、任命、卸任任何人；这些记录以城的身份签名，人人看得到"),
     },
   ];
@@ -235,10 +237,10 @@ function charterOf(t: T, c: EmbassyCity): readonly { readonly tier: Tier; readon
 export function Charter({ c, t }: { readonly c: EmbassyCity; readonly t: T }): ReactNode {
   const list = charterOf(t, c);
   const tier: Readonly<Record<Tier, string>> = {
-    half: t("过半同意", { $ctx: "城规一条的标记：要一半的协调者同意" }),
+    half: t("过半同意", { $ctx: "City rule marker: needs half of the coordinators to agree" }),
     one: t("一位协调者即可"),
-    self: t("本人", { $ctx: "城规一条的标记：本人决定" }),
-    all: t("通用", { $ctx: "城规一条的标记：对谁都适用" }),
+    self: t("本人", { $ctx: "City rule marker: decided by the person themselves" }),
+    all: t("通用", { $ctx: "City rule marker: applies to everyone" }),
   };
   return (
     <article className="em-charter">
@@ -248,7 +250,7 @@ export function Charter({ c, t }: { readonly c: EmbassyCity; readonly t: T }): R
       </header>
       {list.map((x, i) => (
         <section key={x.title} className="em-art">
-          <h3 className="em-serif">{t("第 {n} 条", { n: i + 1, $ctx: "城规的条目编号" })}</h3>
+          <h3 className="em-serif">{t("第 {n} 条", { n: i + 1, $ctx: "City rule number" })}</h3>
           <div>
             <b>
               {x.title}

@@ -38,7 +38,7 @@ test("Live sealing sheet and Archive report view resolve English translations", 
   ]);
   expect([
     ta("视频"),
-    ta("视频", { $ctx: "查看：按种类筛选，这一种的全部素材" }),
+    ta("视频", { $ctx: "View: filter by kind, all items of this kind" }),
     ta("{n} 段视频", { n: 2 }),
     ta("仅支持图片、视频、PDF 和 PPTX"),
   ]).toEqual(["Video", "Videos", "2 videos", "Only images, videos, PDF and PPTX are supported."]);
@@ -52,7 +52,7 @@ test("Facebook Page publishing, Embassy keys, and Services labels resolve Englis
     tp("各段合并为一篇公共主页帖子 · 最多 10 张配图"),
     tp("还有 {n} 张配图将一同发布", { n: 3 }),
     tp("连接你管理的 Facebook 公共主页后，点击「发布」或「排期」即可直接同步图文帖子与管理评论。"),
-    te("居民绑定 Facebook 公共主页、发布图文", { $ctx: "城的钥匙：Facebook 应用的编号和密钥替这座城做的事" }),
+    te("居民绑定 Facebook 公共主页、发布图文", { $ctx: "City key: what the Facebook app's ID and secret do for this city" }),
     ts("连接 Facebook 公共主页发图文、排期与管理评论"),
   ]).toEqual([
     "Combines posts into one Page update · up to 10 images",

@@ -365,10 +365,11 @@ function runDescent(host: HTMLElement, fly: boolean, deps: RunnerDeps): () => vo
         ? locale.t("我下到{city}", {
             city: at.name,
             $note:
-              "仿《理想国》第一句（Κατέβην χθὲς εἰς Πειραιᾶ，「昨天，我下到比雷埃夫斯港」），港口换成这个人所在的城，不带「昨天」；保留「下去」这个动作",
+              'after the first sentence of Plato\'s Republic (Κατέβην χθὲς εἰς Πειραιᾶ, "I went down yesterday to the Piraeus"), with the port replaced by this person\'s city and without "yesterday"; keep the act of going down',
           })
         : locale.t("昨天，我下到比雷埃夫斯港", {
-            $note: "《理想国》第一句（Κατέβην χθὲς εἰς Πειραιᾶ）。用这门语言通行的译法，保留「下去」这个动作",
+            $note:
+              "the first sentence of Plato's Republic (Κατέβην χθὲς εἰς Πειραιᾶ); use this language's usual translation and keep the act of going down",
           });
 
     say(

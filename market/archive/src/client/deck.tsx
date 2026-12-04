@@ -432,7 +432,7 @@ export function DeckRead({
               <button
                 type="button"
                 className="ar-play ar-dk-play"
-                aria-label={playing ? t("暂停", { $ctx: "按钮：暂停录音" }) : t("播放")}
+                aria-label={playing ? t("暂停", { $ctx: "Button: pause recording" }) : t("播放")}
                 onClick={toggle}
               >
                 {playing ? "❚❚" : "▶"}

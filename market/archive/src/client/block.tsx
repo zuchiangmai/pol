@@ -61,7 +61,7 @@ export function Pager({
       <button
         type="button"
         className="pv"
-        aria-label={t("上一件", { $ctx: "按钮：频道里的上一件素材" })}
+        aria-label={t("上一件", { $ctx: "Button: previous item in the channel" })}
         disabled={at === 0}
         onClick={() => step(-1)}
       >
@@ -71,7 +71,7 @@ export function Pager({
       <button
         type="button"
         className="nx"
-        aria-label={t("下一件", { $ctx: "按钮：频道里的下一件素材" })}
+        aria-label={t("下一件", { $ctx: "Button: next item in the channel" })}
         disabled={at === total - 1}
         onClick={() => step(1)}
       >
@@ -363,7 +363,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
           <div className="ar-btns">
             {/* biome-ignore lint/a11y/useButtonType: V0.2's markup, kept: no form around it, so a button with no type does nothing more */}
             <button className="btn" onClick={() => ask({ kind: "addTo", ids: [b.id] })}>
-              {t("添加到…", { $ctx: "按钮：把这件素材添加到别的活动或专题" })}
+              {t("添加到…", { $ctx: "Button: add this item to other events or collections" })}
             </button>
             {(b.kind === "audio" || b.kind === "report") && minutesIn && minutesOk(minutesIn) ? (
               // biome-ignore lint/a11y/useButtonType: V0.2's markup, kept (see above)
@@ -388,11 +388,11 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
             b.sharer || b.may.share ? [t("创作者"), creator] : null,
             events.length
               ? [
-                  t("活动", { $ctx: "频道的种类标记" }),
+                  t("活动", { $ctx: "Channel type tag" }),
                   <span key="ev" className="ar-evs">
                     {events.map((c, i) => (
                       <Fragment key={c.id}>
-                        {i ? t("、", { $ctx: "并列的几个名字之间的分隔号" }) : ""}
+                        {i ? t("、", { $ctx: "Separator between several names in a list" }) : ""}
                         <a href={eventMatsHref(w, c, chanCodes)}>{c.title || t("未命名")}</a>
                         {c.ev ? ` · ${mdLabel(wall(c.ev.start, c.ev.tz))}` : ""}
                       </Fragment>
@@ -482,7 +482,7 @@ function Tick({ on, t }: { readonly on: boolean; readonly t: T }): ReactNode {
   return (
     <>
       <Check className="ar-tick" />
-      <span className="visually-hidden">{`${t("当前", { $ctx: "更早的版本：现在用的这一版" })} `}</span>
+      <span className="visually-hidden">{`${t("当前", { $ctx: "Earlier versions: the version currently in use" })} `}</span>
     </>
   );
 }
@@ -734,7 +734,12 @@ function Player({
         <span className="ar-playhead" style={{ left: `${at * 100}%` }} />
       </div>
       <div className="ar-player">
-        <button type="button" className="ar-play" aria-label={playing ? t("暂停", { $ctx: "按钮：暂停录音" }) : t("播放")} onClick={toggle}>
+        <button
+          type="button"
+          className="ar-play"
+          aria-label={playing ? t("暂停", { $ctx: "Button: pause recording" }) : t("播放")}
+          onClick={toggle}
+        >
           {playing ? "❚❚" : "▶"}
         </button>
         <span className="ar-time">
@@ -933,7 +938,7 @@ function VideoRead({
       <div className="ar-ftop">
         <span className="ar-fmeta">{[label, b.dur ? clock(b.dur) : "", sizeOf(f.size)].filter(Boolean).join(" · ")}</span>
         <a className="btn" download={f.name || b.title || label.toLowerCase()} href={href || undefined}>
-          {t("下载", { $ctx: "按钮：下载原文件" })}
+          {t("下载", { $ctx: "Button: download the original file" })}
         </a>
       </div>
       {missing && !href ? (
@@ -1007,7 +1012,7 @@ function FileRead({
           {[docLabel(b), sizeOf(f.size), n ? t("{n} 页", { n: fmt.number(n) }) : ""].filter(Boolean).join(" · ")}
         </span>
         <a className="btn" download={f.name || b.title || docLabel(b).toLowerCase()} href={href || undefined}>
-          {t("下载", { $ctx: "按钮：下载原文件" })}
+          {t("下载", { $ctx: "Button: download the original file" })}
         </a>
       </div>
       {bad ? (

@@ -20,7 +20,7 @@ const WHY = (t: T): Readonly<Record<string, string>> => ({
 });
 const FILTERS = (t: T): [string, string][] => [
   ["todo", t("未签到")],
-  ["done", t("已签到", { $ctx: "签到页的筛选：已经签了到的人" })],
+  ["done", t("已签到", { $ctx: "Check-in page filter: people who have checked in" })],
   ["all", t("全部")],
 ];
 const WALK_MAX = 30;
@@ -29,7 +29,7 @@ export function CheckinPage(props: PageProps): ReactNode {
   const { t } = props.k;
   if (props.m !== "cancelled") return <Door {...props} />;
   return (
-    <Box head={t("签到", { $ctx: "标题：签到页" })}>
+    <Box head={t("签到", { $ctx: "Title: check-in page" })}>
       <p className="ev-door-why">{t("活动已取消")}</p>
     </Box>
   );
@@ -51,7 +51,11 @@ function Door({ k, e, run }: PageProps): ReactNode {
       return {
         who,
         tone: "ok",
-        msg: how.ok ? t("已通过并签到") : how.add ? t("已加入并签到") : t("已签到", { $ctx: "签到页：刚给这个人签了到" }),
+        msg: how.ok
+          ? t("已通过并签到")
+          : how.add
+            ? t("已加入并签到")
+            : t("已签到", { $ctx: "Check-in page: this person was just checked in" }),
       };
     } catch (x) {
       if ((x as { stale?: boolean }).stale) {
@@ -164,22 +168,24 @@ function Door({ k, e, run }: PageProps): ReactNode {
             <Mark who={p.who} size={28} />
             {named(p.who)}
             {p.status === "checked" ? (
-              <span className="ev-tag ok">{p.kind === "scan" ? t("扫码", { $ctx: "签到方式" }) : t("手动", { $ctx: "签到方式" })}</span>
+              <span className="ev-tag ok">
+                {p.kind === "scan" ? t("扫码", { $ctx: "Check-in method" }) : t("手动", { $ctx: "Check-in method" })}
+              </span>
             ) : null}
             {p.status === "checked" ? (
               <button type="button" className="link" onClick={() => setUndo(p.who)}>
-                {t("撤销", { $ctx: "按钮：撤销这个人的签到" })}
+                {t("撤销", { $ctx: "Button: undo this person's check-in" })}
               </button>
             ) : p.status === "going" ? (
               <button type="button" className="btn primary" onClick={run(() => k.a.checkIn(e, p.who, {}))}>
-                {t("签到", { $ctx: "按钮：给这个人手动签到" })}
+                {t("签到", { $ctx: "Button: check this person in manually" })}
               </button>
             ) : p.status === "pending" ? (
               <button type="button" className="btn" onClick={run(() => k.a.checkIn(e, p.who, { ok: true }))}>
                 {t("通过并签到")}
               </button>
             ) : (
-              <span className="ev-tag bad">{t("未通过", { $ctx: "签到页：这个人没通过审批" })}</span>
+              <span className="ev-tag bad">{t("未通过", { $ctx: "Check-in page: this person was not approved" })}</span>
             )}
           </li>
         ))}
@@ -235,7 +241,7 @@ export function SelfCheckinPage({ k, e, m, run }: PageProps): ReactNode {
     setErr("");
     try {
       await k.a.selfCheckIn(e, code);
-      k.toast(t("已签到", { $ctx: "签到页：刚给这个人签了到" }));
+      k.toast(t("已签到", { $ctx: "Check-in page: this person was just checked in" }));
     } catch (x) {
       setErr((x as Error).message);
     } finally {
@@ -249,7 +255,7 @@ export function SelfCheckinPage({ k, e, m, run }: PageProps): ReactNode {
         {checked ? (
           <>
             <div className="ev-line">
-              <span className="ev-tag ok">{t("已签到", { $ctx: "小标记：主办给我签了到" })}</span>
+              <span className="ev-tag ok">{t("已签到", { $ctx: "Small badge: the host checked me in" })}</span>
             </div>
             <a className="btn primary wide" href={`/events/${evSlug(k, e)}`}>
               {t("返回活动页")}

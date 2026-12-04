@@ -170,7 +170,7 @@ function All(props: RoomProps & { readonly title: string; readonly slug: string 
         <fieldset className="lv-tabs" aria-label={t("现场")}>
           <button type="button" aria-pressed={tab === "flow"} onClick={() => actions.setTab(e.id, "flow")}>
             <MessagesSquare size={16} aria-hidden="true" />
-            {t("想法", { $ctx: "现场页签：全场的想法时间线" })}
+            {t("想法", { $ctx: "Live tab: timeline of everyone's thoughts at the event" })}
           </button>
           <button type="button" aria-pressed={tab === "views"} onClick={() => actions.setTab(e.id, "views")}>
             <ChartPie size={16} aria-hidden="true" />
@@ -205,15 +205,15 @@ function Side(props: RoomProps): ReactNode {
         <h2 className="lv-h">{t("现场")}</h2>
         <dl className="lv-stats">
           <div>
-            <dt>{t("想法", { $ctx: "统计：现场一共写了几条想法" })}</dt>
+            <dt>{t("想法", { $ctx: "Statistic: how many thoughts were written at the event" })}</dt>
             <dd>{flow.length}</dd>
           </div>
           <div>
-            <dt>{t("参与", { $ctx: "统计：现场有几个人写过或赞过" })}</dt>
+            <dt>{t("参与", { $ctx: "Statistic: how many people wrote or liked at the event" })}</dt>
             <dd>{placed.people}</dd>
           </div>
           <div>
-            <dt>{t("签到", { $ctx: "统计：活动有几个人签到" })}</dt>
+            <dt>{t("签到", { $ctx: "Statistic: how many people checked in to the event" })}</dt>
             <dd>{e.here}</dd>
           </div>
         </dl>
@@ -238,7 +238,7 @@ function Top({ a, useName, t }: { readonly a: Thought; readonly useName: LivePro
   const name = useWho(a, useName, t);
   return (
     <section className="lv-card2 lv-best">
-      <h2 className="lv-h">{t("最多赞", { $ctx: "现场侧栏：赞最多的一条想法" })}</h2>
+      <h2 className="lv-h">{t("最多赞", { $ctx: "Live sidebar: the most liked thought" })}</h2>
       <blockquote dir="auto">{a.text}</blockquote>
       <p className="lv-best-by">
         <span dir="auto">{name}</span>

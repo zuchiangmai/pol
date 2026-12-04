@@ -257,13 +257,13 @@ function RowButton({
     case "install":
       return (
         <button type="button" className="btn accent" onClick={() => void install(e.id)}>
-          {tKiln("安装", { $ctx: "按钮：装上这个应用" })}
+          {tKiln("安装", { $ctx: "Button: install this app" })}
         </button>
       );
     case "open":
       return (
         <a className="btn soft" href={`/app/${e.id}`}>
-          {tKiln("打开", { $ctx: "按钮：打开这个应用" })}
+          {tKiln("打开", { $ctx: "Button: open this app" })}
         </a>
       );
     case "view":

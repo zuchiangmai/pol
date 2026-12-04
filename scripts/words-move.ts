@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { type AstNode, lineColOf, parseModule, staticStringValue, unwrapExpr, walkAst } from "./ast.ts";
 import { localeHashId } from "./i18n-audit.ts";
@@ -200,16 +200,21 @@ function sources(root: string, book: Book, only: (rel: string) => boolean, keep:
   return out;
 }
 
-function chineseSaid(root: string, book: Book): Set<string> {
-  const said = new Set<string>();
-  for (const src of sources(root, book, () => true, [])) {
-    walkAst(src.ast, (node) => {
-      if (node.type !== "Literal" && node.type !== "TemplateLiteral") return;
-      const v = staticStringValue(node);
-      if (v !== undefined && CJK.test(v)) said.add(v);
-    });
-  }
-  return said;
+function testFiles(root: string): string[] {
+  const out: string[] = [];
+  const walk = (dir: string, inTest: boolean): void => {
+    if (!statSync(dir, { throwIfNoEntry: false })?.isDirectory()) return;
+    for (const name of readdirSync(dir)) {
+      if (name === "node_modules" || name === "dist" || name === "vendor" || name === ".git") continue;
+      const path = join(dir, name);
+      if (statSync(path).isDirectory()) walk(path, inTest || name === "test");
+      else if (/\.tsx?$/.test(name) && !name.endsWith(".d.ts") && (inTest || /\.test\.tsx?$/.test(name))) {
+        if (CJK.test(readFileSync(path, "utf8"))) out.push(path);
+      }
+    }
+  };
+  for (const top of ["apps", "packages", "market"]) walk(join(root, top), false);
+  return out;
 }
 
 function contextsSaid(root: string): Set<string> {
@@ -228,13 +233,18 @@ function contextsSaid(root: string): Set<string> {
 
 const at = (src: Source, node: AstNode): string => `${src.rel}:${lineColOf(src.text, node.start).line}`;
 
-/** Every `$ctx` and `$note` the code writes in Chinese, in every file but `data.keep`, said in English; each sentence's id follows its new context. */
+/** Every `$ctx` and `$note` the code and its tests write in Chinese said in English, in kept files too; each sentence's id follows its new context. */
 export function moveContexts(root: string, book: Book, data: MoveData, hash: Hash = localeHashId): Moved {
   const ledger = new Ledger(book, hash);
   const problems: string[] = [];
   const texts = new Map<string, string>();
   const ctxIds = new Map<string, string>();
-  for (const src of sources(root, book, () => true, data.keep)) {
+  const tests = testFiles(root).map((file): Source => {
+    const rel = relative(root, file).replace(/\\/g, "/");
+    const text = readFileSync(file, "utf8");
+    return { root, rel, text, ast: parseModule(text, rel), loc: "" };
+  });
+  for (const src of [...sources(root, book, () => true, []), ...tests]) {
     const edits: Edit[] = [];
     walkAst(src.ast, (node) => {
       const key = propKey(node);
@@ -253,7 +263,7 @@ export function moveContexts(root: string, book: Book, data: MoveData, hash: Has
     if (edits.length > 0) texts.set(src.rel, edited(src.text, edits));
   }
   for (const [zhCtx, enCtx] of Object.entries(data.ctx)) ctxIds.set(zhCtx, enCtx);
-  for (const s of chineseSaid(root, book)) {
+  for (const s of liveOf(root).said) {
     for (const [zhCtx, enCtx] of ctxIds) {
       const oldId = hash(s, zhCtx);
       for (const d of ledger.domainsOf(oldId)) ledger.carry(d, oldId, hash(s, enCtx), s, enCtx, `${JSON.stringify(s)} (${enCtx})`);

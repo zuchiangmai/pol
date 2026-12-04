@@ -150,7 +150,7 @@ export function CreateWhen({
       <div className="ev-fbox ev-time-card">
         <div className="ev-when-row ev-create-when-row" data-allday={d.allDay ? "" : undefined} data-bad={past.start ? "" : undefined}>
           <span className="ev-dot" aria-hidden />
-          <span className="grow">{t("开始", { $ctx: "表单：开始时间" })}</span>
+          <span className="grow">{t("开始", { $ctx: "Form: start time" })}</span>
           <DatePicker
             tone="warm"
             aria-label={t("开始日期")}
@@ -176,7 +176,7 @@ export function CreateWhen({
         <div className="ev-when-row ev-create-when-row" data-allday={d.allDay ? "" : undefined} data-bad={bad ? "" : undefined}>
           <span className="ev-dot end" aria-hidden />
           <span className="grow">
-            {t("结束", { $ctx: "表单：结束时间" })}
+            {t("结束", { $ctx: "Form: end time" })}
             {duration ? <span className="ev-dur-in">{duration}</span> : null}
           </span>
           <DatePicker
@@ -372,7 +372,7 @@ export function InlinePlace({
     };
     if (online) return [{ value: q, label: q, hint: t("线上链接"), online: true }];
     if (!q) {
-      const recentGroup = t("最近使用", { $ctx: "地点浮层的一组：我建过、主办过的活动用过的地点" });
+      const recentGroup = t("最近使用", { $ctx: "Place popover group: places used by events I created or hosted" });
       const commonGroup = t("本城常用地点");
       const usual = uniq([...hints.common, ...hints.past.slice(0, 5)], hints.recent).slice(0, 6);
       return [
@@ -947,7 +947,7 @@ export function PosterWorkbench({
         ) : (
           <Button variant="ghost" onClick={() => onStyleChange(randomStyle())}>
             <Shuffle aria-hidden />
-            {t("随机", { $ctx: "按钮：随机换一套海报的底色和花纹" })}
+            {t("随机", { $ctx: "Button: randomly change the poster's colors and pattern" })}
           </Button>
         )}
       </div>

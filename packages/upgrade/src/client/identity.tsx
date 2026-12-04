@@ -7,7 +7,7 @@ import { enter } from "./page.tsx";
 import type { UpgradeWords } from "./words.ts";
 import emblem from "./zuzalu.png";
 
-const ROLE = { $ctx: "一行的名字：这个人在城里的身份（居民、协调者、策展人）" };
+const ROLE = { $ctx: "Row name: this person's role in the city (resident, coordinator, curator)" };
 const BETWEEN = { $ctx: "between the sentences of one message" };
 
 /** What a person is in the city, in the words the product has for it: the highest office they hold, else a resident. */

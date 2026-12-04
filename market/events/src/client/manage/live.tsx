@@ -37,7 +37,7 @@ export function Live(props: PageProps): ReactNode {
   const recent = list.ok ? list.data.recent.items : [];
   const kind = KIND(t);
   const showCheckin = e.checkin !== "off" || n.checked > 0;
-  const recentTitle = t("刚签到", { $ctx: "管理页概览：最近签到的几个人" });
+  const recentTitle = t("刚签到", { $ctx: "Manage page overview: the most recent check-ins" });
   return (
     <section className="ev-overview ev-live-tab" data-phase="day">
       {m === "before" ? (
@@ -69,7 +69,7 @@ export function Live(props: PageProps): ReactNode {
               ) : (
                 <ButtonLink variant="primary" href={withFrom(`/events/${evSlug(k, e)}/checkin`, home)}>
                   <ScanLine aria-hidden />
-                  {t("扫码签到", { $ctx: "按钮：主办去签到页扫来的人的门票" })}
+                  {t("扫码签到", { $ctx: "Button: the host scans arriving guests' tickets on the check-in page" })}
                 </ButtonLink>
               )}
             </div>
@@ -96,7 +96,7 @@ export function Live(props: PageProps): ReactNode {
               ))}
             </ul>
           ) : (
-            <p className="ev-panel-empty">{t("暂无签到", { $ctx: "管理页概览：当天还没有一个人签到" })}</p>
+            <p className="ev-panel-empty">{t("暂无签到", { $ctx: "Manage page overview: nobody has checked in yet on the day" })}</p>
           )}
         </Panel>
       ) : null}

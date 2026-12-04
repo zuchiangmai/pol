@@ -69,7 +69,7 @@ export function OpeningPage({ useState: useOpening, usePanelInfo, renderFactoryS
             </div>
             <div className="acts">
               <button type="button" className="btn accent lg" onClick={() => void install(l.id)}>
-                {tKiln("打开", { $ctx: "按钮：打开这个应用" })}
+                {tKiln("打开", { $ctx: "Button: open this app" })}
               </button>
               <a className="btn ghost lg" href={addressOf(pageOf(l))}>
                 {tOs("前往工坊")}

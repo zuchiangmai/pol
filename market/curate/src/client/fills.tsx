@@ -50,10 +50,10 @@ export function CurateBanner({ useCurate, useCity, sub, surface, phase, from, re
         {acts ? (
           <>
             <button type="button" className="btn sm" disabled={busy} onClick={() => setDeclining(true)}>
-              {t("驳回", { $ctx: "按钮：不让这一场进城的日历" })}
+              {t("驳回", { $ctx: "Button: keep this event out of the city calendar" })}
             </button>
             <button type="button" className="btn sm primary" disabled={busy} onClick={() => void approve()}>
-              {t("通过", { $ctx: "按钮：让这一场进城的日历" })}
+              {t("通过", { $ctx: "Button: let this event into the city calendar" })}
             </button>
           </>
         ) : null}
@@ -120,7 +120,7 @@ export function TodayRow({ useCurate, useClock, sub, t }: FillProps): ReactNode 
         {next ? <span className="m">{t("最近一场 {date}", { date: fmt.date(next) })}</span> : null}
       </span>
       <a className="cu-b sm primary" href="/curate/inbox">
-        {t("前往策展", { $ctx: "按钮：去策展应用里审等着的活动" })}
+        {t("前往策展", { $ctx: "Button: go to the curation app to review waiting events" })}
       </a>
     </div>
   );

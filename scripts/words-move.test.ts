@@ -61,6 +61,32 @@ test("a context or note said in Chinese becomes English, and every pack follows 
   expect(out.book.meta.board?.prev?.[now]).toEqual(["0ld"]);
 });
 
+test("a kept file's contexts and notes move too: only its sentences stay as they are", () => {
+  const r = repo({ [INDEX]: REG, [PAGE]: `export const A = (t) => t("保存", { $ctx: "按钮" });` }, { packs: { en: {} } });
+  const out = moveContexts(r, readBook(r), data({ ctx: { 按钮: "button" }, keep: [PAGE] }));
+  expect(out.texts.get(PAGE)).toBe(`export const A = (t) => t("保存", { $ctx: "button" });`);
+});
+
+test("a test's contexts and notes move with the code's", () => {
+  const spec = "market/board/test/page.test.tsx";
+  const r = repo(
+    { [INDEX]: REG, [PAGE]: `export const A = 1;`, [spec]: `t("保存", { $ctx: "按钮", $note: "数字在前" });` },
+    { packs: { en: {} } },
+  );
+  const out = moveContexts(r, readBook(r), data({ ctx: { 按钮: "button" }, note: { 数字在前: "number first" } }));
+  expect(out.texts.get(spec)).toBe(`t("保存", { $ctx: "button", $note: "number first" });`);
+});
+
+test("a sentence already in English moves to its new context too", () => {
+  const old = h("AI", "应用的分类");
+  const r = repo(
+    { [INDEX]: REG, [PAGE]: `export const A = (t) => t("AI", { $ctx: "应用的分类" });` },
+    { packs: { en: { board: { [old]: "AI" } } } },
+  );
+  const out = moveContexts(r, readBook(r), data({ ctx: { 应用的分类: "App category" } }));
+  expect(out.book.packs.en?.board?.[h("AI", "App category")]).toBe("AI");
+});
+
 test("a context with no English yet stops the move and says which one", () => {
   const r = repo({ [INDEX]: REG, [PAGE]: `export const A = (t) => t("保存", { $ctx: "按钮" });` }, { packs: { en: {} } });
   const out = moveContexts(r, readBook(r), data());

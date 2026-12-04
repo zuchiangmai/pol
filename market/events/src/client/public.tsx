@@ -90,7 +90,9 @@ export function PublicPage(props: PageProps): ReactNode {
       ) : null}
       {e.about ? (
         <>
-          <h4 className="ev-sec">{t("活动详情", { $ctx: "小标题：活动介绍那一段，抽屉和公开页上都用" })}</h4>
+          <h4 className="ev-sec">
+            {t("活动详情", { $ctx: "Heading: event description section, used in the drawer and on the public page" })}
+          </h4>
           <div className="ev-about">{e.about}</div>
         </>
       ) : null}
@@ -220,7 +222,7 @@ function countOf(t: T, view: PublicEventView): string {
     ? t("已报名 {n} · 计划 {m} 人", { n, m: view.event.plan })
     : n
       ? t("已报名 {n} 人", { n })
-      : t("报名", { $ctx: "标题：报名这一块，还没人报名的时候" });
+      : t("报名", { $ctx: "Heading: sign-up section, shown while nobody has signed up" });
 }
 
 function Card({ at, head, children }: { readonly at: string; readonly head: ReactNode; readonly children: ReactNode }): ReactNode {
@@ -245,7 +247,7 @@ export function ActionCard({ t, view, signedIn, closed, acts, strip, here: from 
   const going = checked || view.mySignup === "going";
   const signed = going || view.mySignup === "pending";
   const sync = <Unsent pending={view.mySync === "pending"} />;
-  const here = <span className="ev-tag ok">{t("已签到", { $ctx: "小标记：主办给我签了到" })}</span>;
+  const here = <span className="ev-tag ok">{t("已签到", { $ctx: "Small badge: the host checked me in" })}</span>;
   if (at === "cancelled")
     return (
       <Card at={at} head={t("活动已取消")}>
@@ -300,11 +302,11 @@ export function ActionCard({ t, view, signedIn, closed, acts, strip, here: from 
         {at === "day" && !checked ? (
           event.checkin === "host" ? (
             <a className="btn primary wide" href={`${from}/ticket`}>
-              {t("门票", { $ctx: "链接：去看自己这一场的门票（二维码）" })}
+              {t("门票", { $ctx: "Link: view your own ticket (QR code) for this event" })}
             </a>
           ) : event.checkin === "self" ? (
             <button type="button" className="btn primary wide" onClick={acts.scan}>
-              {t("扫码签到", { $ctx: "按钮：来宾扫现场二维码自助签到" })}
+              {t("扫码签到", { $ctx: "Button: guests scan the on-site QR code to check themselves in" })}
             </button>
           ) : null
         ) : null}
@@ -319,7 +321,7 @@ export function ActionCard({ t, view, signedIn, closed, acts, strip, here: from 
   else if (view.mySignup === "pending")
     body = (
       <div className="ev-line">
-        <span className="ev-tag wait">{t("等待审批", { $ctx: "小标记：我申请了报名，主办还没通过" })}</span>
+        <span className="ev-tag wait">{t("等待审批", { $ctx: "Tag: I applied to sign up and the host hasn't approved yet" })}</span>
         {sync}
         <span className="grow" />
         {leave}
@@ -329,7 +331,7 @@ export function ActionCard({ t, view, signedIn, closed, acts, strip, here: from 
     body = (
       <>
         <div className="ev-line">
-          <span className="ev-tag bad">{t("未通过", { $ctx: "小标记：主办没有通过我的报名" })}</span>
+          <span className="ev-tag bad">{t("未通过", { $ctx: "Tag: the host didn't approve my sign-up" })}</span>
           {sync}
         </div>
         {view.myDecline ? (
@@ -338,7 +340,7 @@ export function ActionCard({ t, view, signedIn, closed, acts, strip, here: from 
             <span dir="auto">{view.myDecline}</span>
           </p>
         ) : null}
-        {join(t("再次报名", { $ctx: "按钮：报名没通过，再报一次（回到待审批）" }))}
+        {join(t("再次报名", { $ctx: "Button: sign-up wasn't approved; sign up again (goes back to pending approval)" }))}
       </>
     );
   else if (signedIn && event.scope === "polis" && role === "visitor")
@@ -356,7 +358,12 @@ export function ActionCard({ t, view, signedIn, closed, acts, strip, here: from 
         {t("登录后报名")}
       </a>
     );
-  else body = join(event.approve ? t("申请报名", { $ctx: "按钮：报名需要主办审批的一场" }) : t("报名", { $ctx: "按钮：报名这一场" }));
+  else
+    body = join(
+      event.approve
+        ? t("申请报名", { $ctx: "Button: sign up for an event that needs host approval" })
+        : t("报名", { $ctx: "Button: sign up for this event" }),
+    );
   return (
     <Card at={at} head={countOf(t, view)}>
       {body}
@@ -402,7 +409,7 @@ function BannerMe({ k, e, m, view }: { readonly k: Kit; readonly e: Ev; readonly
         <>
           {view.phase !== "day" ? null : e.checkin === "host" ? (
             <a className="btn sm" href={`/events/${evSlug(k, e)}/checkin`}>
-              {t("签到", { $ctx: "链接：去这一场的签到页（主办扫门票）" })}
+              {t("签到", { $ctx: "Link: go to this event's check-in page (host scans tickets)" })}
             </a>
           ) : e.checkin === "self" ? (
             <button type="button" className="btn sm" onClick={() => k.open({ kind: "checkin-qr", e })}>
@@ -410,7 +417,7 @@ function BannerMe({ k, e, m, view }: { readonly k: Kit; readonly e: Ev; readonly
             </button>
           ) : null}
           <a className="btn sm primary" href={`/events/${evSlug(k, e)}/manage`}>
-            {t("管理", { $ctx: "链接：去这一场的管理页" })}
+            {t("管理", { $ctx: "Link: go to this event's management page" })}
           </a>
         </>
       )}
@@ -435,7 +442,7 @@ function headOf(t: T, e: Ev): string {
     ? t("已报名 {n} · 计划 {m} 人", { n, m: e.plan })
     : n
       ? t("已报名 {n} 人", { n })
-      : t("报名", { $ctx: "标题：报名这一块，还没人报名的时候" });
+      : t("报名", { $ctx: "Heading: sign-up section, shown while nobody has signed up" });
 }
 
 export function Join({ k, e, m, run, role }: PageProps): ReactNode {
@@ -448,7 +455,7 @@ export function Join({ k, e, m, run, role }: PageProps): ReactNode {
       <Box head={t("你是发起人")} right={m === "after" ? null : <StatusBadge t={t} e={e} m={m} />}>
         <Why t={t} e={e} />
         <a className="btn primary wide" href={`/events/${slug}/manage`}>
-          {t("管理", { $ctx: "链接：去这一场的管理页" })}
+          {t("管理", { $ctx: "Link: go to this event's management page" })}
         </a>
       </Box>
     );
@@ -457,7 +464,7 @@ export function Join({ k, e, m, run, role }: PageProps): ReactNode {
     return e.here.has(k.me) ? (
       <Box head={t("到场")}>
         <div className="ev-line">
-          <span className="ev-tag ok">{t("已签到", { $ctx: "小标记：主办给我签了到" })}</span>
+          <span className="ev-tag ok">{t("已签到", { $ctx: "Small badge: the host checked me in" })}</span>
         </div>
       </Box>
     ) : null;
@@ -479,17 +486,19 @@ export function Join({ k, e, m, run, role }: PageProps): ReactNode {
     body = (
       <>
         <div className="ev-line">
-          <span className="ev-tag ok">{status === "checked" ? t("已签到", { $ctx: "小标记：主办给我签了到" }) : t("已报名")}</span>
+          <span className="ev-tag ok">
+            {status === "checked" ? t("已签到", { $ctx: "Small badge: the host checked me in" }) : t("已报名")}
+          </span>
           <span className="grow" />
           {e.going.has(k.me) ? leave : null}
         </div>
         {e.checkin === "host" ? (
           <a className="btn primary wide" href={`/events/${slug}/ticket`}>
-            {t("门票", { $ctx: "链接：去看自己这一场的门票（二维码）" })}
+            {t("门票", { $ctx: "Link: view your own ticket (QR code) for this event" })}
           </a>
         ) : e.checkin === "self" && status !== "checked" ? (
           <button type="button" className="btn primary wide" onClick={() => k.open({ kind: "scan" })}>
-            {t("扫码签到", { $ctx: "按钮：来宾扫现场二维码自助签到" })}
+            {t("扫码签到", { $ctx: "Button: guests scan the on-site QR code to check themselves in" })}
           </button>
         ) : null}
         <button type="button" className="btn wide ev-ic" onClick={() => saveIcs(k, e)}>
@@ -501,7 +510,7 @@ export function Join({ k, e, m, run, role }: PageProps): ReactNode {
   else if (status === "pending")
     body = (
       <div className="ev-line">
-        <span className="ev-tag wait">{t("等待审批", { $ctx: "小标记：我申请了报名，主办还没通过" })}</span>
+        <span className="ev-tag wait">{t("等待审批", { $ctx: "Tag: I applied to sign up and the host hasn't approved yet" })}</span>
         <span className="grow" />
         {leave}
       </div>
@@ -510,7 +519,7 @@ export function Join({ k, e, m, run, role }: PageProps): ReactNode {
     body = (
       <>
         <div className="ev-line">
-          <span className="ev-tag bad">{t("未通过", { $ctx: "小标记：主办没有通过我的报名" })}</span>
+          <span className="ev-tag bad">{t("未通过", { $ctx: "Tag: the host didn't approve my sign-up" })}</span>
         </div>
         {mine?.why ? (
           <p className="ev-no-said">
@@ -518,7 +527,7 @@ export function Join({ k, e, m, run, role }: PageProps): ReactNode {
             <span dir="auto">{mine.why}</span>
           </p>
         ) : null}
-        {join(t("再次报名", { $ctx: "按钮：报名没通过，再报一次（回到待审批）" }))}
+        {join(t("再次报名", { $ctx: "Button: sign-up wasn't approved; sign up again (goes back to pending approval)" }))}
       </>
     );
   else if (k.me === "")
@@ -527,7 +536,12 @@ export function Join({ k, e, m, run, role }: PageProps): ReactNode {
         {t("登录后报名")}
       </a>
     );
-  else body = join(e.approve ? t("申请报名", { $ctx: "按钮：报名需要主办审批的一场" }) : t("报名", { $ctx: "按钮：报名这一场" }));
+  else
+    body = join(
+      e.approve
+        ? t("申请报名", { $ctx: "Button: sign up for an event that needs host approval" })
+        : t("报名", { $ctx: "Button: sign up for this event" }),
+    );
   return <Box head={head}>{body}</Box>;
 }
 
@@ -570,12 +584,12 @@ export function Steward({ k, e, m }: Pick<PageProps, "k" | "e" | "m">): ReactNod
       <span className="m">{t("本场由本城代管")}</span>
       {k.closed !== undefined ? null : (
         <a className="link" href={`/events/${slug}/manage`}>
-          {t("管理", { $ctx: "链接：去这一场的管理页" })}
+          {t("管理", { $ctx: "Link: go to this event's management page" })}
         </a>
       )}
       {m === "cancelled" || k.closed !== undefined ? null : e.checkin === "host" ? (
         <a className="link" href={`/events/${slug}/checkin`}>
-          {t("签到", { $ctx: "链接：去这一场的签到页（主办扫门票）" })}
+          {t("签到", { $ctx: "Link: go to this event's check-in page (host scans tickets)" })}
         </a>
       ) : e.checkin === "self" ? (
         <button type="button" className="link" onClick={() => k.open({ kind: "checkin-qr", e })}>

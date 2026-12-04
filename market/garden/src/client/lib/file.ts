@@ -59,7 +59,7 @@ export async function gardenFile(draft: Draft, { proofs, t }: { readonly proofs:
   const data = JSON.stringify(source).replace(/</g, "\\u003c");
   const href = (p: string): string => `#p-${p}`;
   const title = draft.pages[draft.root]?.title || draft.profile.name;
-  const visible: Drawn = { ...draft, name: t("花园", { $ctx: "应用名：花园，一个人的网站" }), profile: { name: "" }, proofs };
+  const visible: Drawn = { ...draft, name: t("花园", { $ctx: "App name: Garden, a person's own website" }), profile: { name: "" }, proofs };
   const ctx: SiteCtx = { site: visible, href, useImg: (hash) => urls[hash] || "", t };
   return (
     `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title><style>${CSS()}</style></head>` +
@@ -75,7 +75,7 @@ export async function exportReading(
 ): Promise<string> {
   const href = (p: string): string => `#p-${p}`;
   const ctx: SiteCtx = { site, href, useImg: img, t };
-  const title = site.pages[site.root]?.title || site.name || t("花园", { $ctx: "应用名：花园，一个人的网站" });
+  const title = site.pages[site.root]?.title || site.name || t("花园", { $ctx: "App name: Garden, a person's own website" });
   const lang = document.documentElement.lang || "zh-Hans";
   return (
     `<!doctype html><html lang="${esc(lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +

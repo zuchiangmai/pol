@@ -49,11 +49,11 @@ export function AppPage({ l, ...parts }: Parts & { readonly l: Listing }): React
           ) : null}
           {installed ? (
             <a className="btn accent lg" href={`/app/${l.id}`}>
-              {tKiln("打开", { $ctx: "按钮：打开这个应用" })}
+              {tKiln("打开", { $ctx: "Button: open this app" })}
             </a>
           ) : (
             <button type="button" className="btn accent lg" disabled={missing.length > 0} onClick={() => void install(l.id)}>
-              {tKiln("安装", { $ctx: "按钮：装上这个应用" })}
+              {tKiln("安装", { $ctx: "Button: install this app" })}
             </button>
           )}
         </div>
@@ -117,12 +117,15 @@ function Facts({
     <div className="facts">
       <Fact k={t("类别")} v={categoryTitle(say, categoryOf(l))} />
       <Fact
-        k={tKiln("来源", { $ctx: "应用页：这个应用由哪座城托管，或是内置应用" })}
+        k={tKiln("来源", { $ctx: "App page: which city hosts this app, or built-in app" })}
         v={l.publisher === POL ? tKiln("内置应用") : workshopOf(shown)}
       />
       <Fact k={tKiln("版本")} v={l.version} />
       {installedHow !== undefined ? (
-        <Fact k={t("安装", { $ctx: "应用页：这个应用是本城默认装上的，还是本人自己装的" })} v={installedHow} />
+        <Fact
+          k={t("安装", { $ctx: "App page: whether this app was installed by default in this city or by the person themselves" })}
+          v={installedHow}
+        />
       ) : null}
       {l.services.length > 0 ? (
         <Fact

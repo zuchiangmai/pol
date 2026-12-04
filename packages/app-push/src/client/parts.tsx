@@ -45,7 +45,7 @@ export function Group({ label, children }: { readonly label: string; readonly ch
 }
 
 /** V0.2's 无 for an empty fact. */
-export const none = (words: PushFace["words"]): string => words.embassy("无", { $ctx: "事实的一项：没有担任任何角色" });
+export const none = (words: PushFace["words"]): string => words.embassy("无", { $ctx: "One fact entry: holds no role" });
 
 function serviceTitle(svc: string, words: PushFace["words"]): string {
   switch (svc) {

@@ -69,18 +69,18 @@ export const Mark = ({ who, size }: { readonly who: string; readonly size: numbe
   );
 
 export const REVIEW = (t: T): Readonly<Record<string, string>> => ({
-  wait: t("待审核", { $ctx: "活动的状态：交给城里审了，还没通过" }),
-  no: t("已驳回", { $ctx: "活动的状态：城里审过，没让它进城的日历" }),
-  off: t("已撤回", { $ctx: "活动的状态：进过城的日历，又被城里撤下来" }),
+  wait: t("待审核", { $ctx: "Event status: submitted to the city, not yet approved" }),
+  no: t("已驳回", { $ctx: "Event status: reviewed by the city and kept off the city calendar" }),
+  off: t("已撤回", { $ctx: "Event status: was on the city calendar, then removed by the city" }),
 });
-export const LISTED = (t: T): string => t("已发布", { $ctx: "活动的状态：进了日历、或者不用审，大家看得到" });
+export const LISTED = (t: T): string => t("已发布", { $ctx: "Event status: on the calendar or needs no review; visible to everyone" });
 export const reviewOf = (e: Ev): string => (e.review === "no" && e.everListed ? "off" : e.review);
 export const rejected = (e: Ev): boolean => reviewOf(e) === "no";
 export const STATUS = (t: T): Readonly<Record<string, string>> => ({
   checked: t("已签到"),
   going: t("已报名"),
   pending: t("待审批"),
-  rejected: t("未通过", { $ctx: "名单：主办没通过这个人的报名" }),
+  rejected: t("未通过", { $ctx: "List: the host declined this person's sign-up" }),
 });
 const TONES: Readonly<Record<string, string>> = {
   wait: "wait",
@@ -308,7 +308,7 @@ export function Agenda({ k, e, host, run }: { readonly k: Kit; readonly e: Ev; r
         {host ? (
           <span className="ev-n">
             {list.length ? `${t("{n} 个环节", { n: list.length })} · ` : ""}
-            {t("改动即时保存", { $ctx: "议程小标题旁的灰字：议程的改动不用按保存，当场就记下" })}
+            {t("改动即时保存", { $ctx: "Gray text by the agenda subheading: agenda changes are saved immediately, no need to tap Save" })}
           </span>
         ) : null}
       </h4>

@@ -11,7 +11,7 @@ import { exportReading, BIG as FILE_BIG, gardenFile } from "./lib/file.ts";
 import { NameRow } from "./name-row.tsx";
 
 const said = (x: unknown): string => (x instanceof Error ? x.message : String(x));
-const GARDEN = (t: T): string => t("花园", { $ctx: "应用名：花园，一个人的网站" });
+const GARDEN = (t: T): string => t("花园", { $ctx: "App name: Garden, a person's own website" });
 const stamp = (): string => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -77,7 +77,7 @@ export function Sheets({ open, env }: { readonly open: Open | null; readonly env
           onOpenChange={(on) => {
             if (!on) done(false);
           }}
-          title={env.t("删除「{title}」？", { title: ask.title || env.t("未命名", { $ctx: "标题没写时" }) })}
+          title={env.t("删除「{title}」？", { title: ask.title || env.t("未命名", { $ctx: "When no title is set" }) })}
           description={
             ask.below > 0 ? env.t("包含的 {n} 个子页面会一起删除（可撤销）", { n: ask.below }) : env.t("页面内的内容会一起删除（可撤销）")
           }
@@ -390,7 +390,7 @@ function Export({ env, done, pageId }: Common & { readonly pageId: string }): Re
   const { face, g, draft: d, t, toast } = env;
   const page = pageOf(d, pageId);
   const [busy, setBusy] = useState(false);
-  const untitled = t("未命名", { $ctx: "标题没写时" });
+  const untitled = t("未命名", { $ctx: "When no title is set" });
   const baseName = (d.profile.name || GARDEN(t)).replace(/[/\\:*?"<>|]/g, "_");
   const html = async (): Promise<void> => {
     setBusy(true);

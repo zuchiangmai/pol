@@ -6,9 +6,9 @@ import { STATUS } from "../parts.tsx";
 
 export const KIND = (t: T): Readonly<Record<string, string>> => ({
   scan: t("扫码"),
-  self: t("自助", { $ctx: "签到方式：来宾扫现场二维码自助签到" }),
-  manual: t("手动", { $ctx: "名单：主办在名单里手动签的到" }),
-  seen: t("手动", { $ctx: "名单：主办在名单里手动签的到" }),
+  self: t("自助", { $ctx: "Check-in method: guests scan the on-site QR code to check in themselves" }),
+  manual: t("手动", { $ctx: "List: the host checked this person in manually" }),
+  seen: t("手动", { $ctx: "List: the host checked this person in manually" }),
 });
 
 function cell(v: string): string {

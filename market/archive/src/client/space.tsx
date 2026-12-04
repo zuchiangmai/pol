@@ -38,7 +38,7 @@ function noonInZone(key: string, tz: string): Date | undefined {
 function EventOn({ c, clear, t }: { readonly c: Chan; readonly clear: () => void; readonly t: T }): ReactNode {
   return (
     <div className="ar-ev-on">
-      <span className="ar-ev-on-k">{t("活动", { $ctx: "频道的种类标记" })}</span>
+      <span className="ar-ev-on-k">{t("活动", { $ctx: "Channel type tag" })}</span>
       <b dir="auto">{c.title || t("未命名")}</b>
       <button type="button" className="ar-ev-on-x" aria-label={t("清除活动筛选")} onClick={clear}>
         <X size={13} aria-hidden="true" />
@@ -199,7 +199,7 @@ export function SpaceSwitch({ tabs, t }: { readonly tabs: SpaceTabs; readonly t:
       label={tabs.label}
       items={[
         ["city", tabs.city],
-        ["me", t("我的", { $ctx: "页签：本人的专题和分享的素材" })],
+        ["me", t("我的", { $ctx: "Tab: the person's own collections and shared items" })],
       ]}
       on={tabs.on}
       pick={tabs.pick}
@@ -497,7 +497,7 @@ export function SpacePage({
                       ? effectiveOnEvent.title || t("未命名")
                       : dayFilter
                         ? dayText(dayFilter, lang(), blockEventMeta.tz)
-                        : t("活动", { $ctx: "频道的种类标记" })}
+                        : t("活动", { $ctx: "Channel type tag" })}
                   </span>
                   <ChevronDown size={12} className="ar-chev" aria-hidden="true" />
                 </button>
@@ -644,7 +644,10 @@ export function SpacePage({
             <Seg
               label={t("查看")}
               items={[
-                ["chans", who === null ? t("专题", { $ctx: "空间页的看法：本城的活动和专题，一行一个" }) : t("专题")],
+                [
+                  "chans",
+                  who === null ? t("专题", { $ctx: "Space page view: this city's events and collections, one per row" }) : t("专题"),
+                ],
                 ["blocks", t("素材")],
               ]}
               on={view}

@@ -225,7 +225,9 @@ function FollowRow(
     ) : s.key === "away" ? (
       <i className="cu-tag">{s.host ? t("在 {host} 上运行", { host: s.host }) : t("在其他服务器上运行")}</i>
     ) : s.key === "stopped" ? (
-      <i className="cu-tag bad">{t("已停止", { $ctx: "小标记：开启自动收入的人卸任了，自动收入停了" })}</i>
+      <i className="cu-tag bad">
+        {t("已停止", { $ctx: "Tag: the person who turned on auto-import stepped down, so auto-import stopped" })}
+      </i>
     ) : null;
   return (
     <li className="sl-follow">
@@ -254,7 +256,7 @@ function FollowRow(
         ) : null}
         {on && can ? (
           <button type="button" className="cu-b sm ghost" disabled={busy} onClick={() => setSheet("auto")}>
-            {t("设置", { $ctx: "按钮：改自动收入的起始日期、范围" })}
+            {t("设置", { $ctx: "Button: change the start date and scope of auto-import" })}
           </button>
         ) : null}
         {!on && can ? (
@@ -438,7 +440,7 @@ function Cal(
           </div>
           <p className="sl-legend" aria-hidden="true">
             <u className="taken" />
-            {t("已收入", { $ctx: "小标记：这一场已收进城的日历" })}
+            {t("已收入", { $ctx: "Tag: this event has been imported into the city calendar" })}
             <u className="open" />
             {t("未收入")}
             {autoFrom ? (
@@ -507,17 +509,17 @@ function Cal(
                         <span className="sl-do">
                           {s === "taken" && e ? (
                             <a className="cu-tag ok" href={`/curate/calendar/${recordSlug(e.id, e.title)}`}>
-                              {t("已收入", { $ctx: "小标记：这一场已收进城的日历" })}
+                              {t("已收入", { $ctx: "Tag: this event has been imported into the city calendar" })}
                             </a>
                           ) : null}
                           {s === "ours" ? <i className="cu-tag on">{t("由本城发送")}</i> : null}
                           {s === "cancelled" ? (
-                            <i className="cu-tag">{t("已取消", { $ctx: "小标记：Social Layer 上这一场已取消" })}</i>
+                            <i className="cu-tag">{t("已取消", { $ctx: "Tag: this event was canceled on Social Layer" })}</i>
                           ) : null}
                           {s === "skipped" ? <i className="cu-tag">{t("已跳过")}</i> : null}
                           {closed ? null : s === "open" || s === "skipped" ? (
                             <button type="button" className="cu-b sm" disabled={busy} onClick={run(takeIn([x]))}>
-                              {t("收入", { $ctx: "按钮：把 Social Layer 上的这一场收进城的日历" })}
+                              {t("收入", { $ctx: "Button: import this event from Social Layer into the city calendar" })}
                             </button>
                           ) : null}
                           {rest.length && !closed ? (

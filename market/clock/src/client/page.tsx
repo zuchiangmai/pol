@@ -93,7 +93,7 @@ const GROUP: Readonly<Record<Group, (t: T) => string>> = {
   lang: (t) => t("语言包"),
   image: (t) => t("图片"),
   api: (t) => t("接口"),
-  doc: (t) => t("页面", { $ctx: "请求的一类：网页本身" }),
+  doc: (t) => t("页面", { $ctx: "Request kind: the web page itself" }),
   other: (t) => t("其他"),
 };
 const budgetValue = (b: { readonly value: number | null; readonly unit: string }): string =>

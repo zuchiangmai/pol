@@ -15,9 +15,9 @@ export const localeNow = (): string => {
 
 /** Who sees an event: the keys are what records hold, the names in the person's words (V0.2's os words). */
 export const SCOPES = (t: Say): Readonly<Record<string, string>> => ({
-  public: t("公开", { $key: true, $ctx: "活动的日历范围：进城的日历和公告栏" }),
-  polis: t("仅本城居民", { $key: true, $ctx: "活动的日历范围" }),
-  link: t("不公开 · 凭链接", { $key: true, $ctx: "活动的日历范围：不进任何列表，有链接才打得开" }),
+  public: t("公开", { $key: true, $ctx: "Event calendar scope: the city calendar and bulletin board" }),
+  polis: t("仅本城居民", { $key: true, $ctx: "Event calendar scope" }),
+  link: t("不公开 · 凭链接", { $key: true, $ctx: "Event calendar scope: not in any list, opens only with the link" }),
 });
 /** The grey line under each in the picker, saying who sees it. */
 export const SCOPE_HINTS = (t: Say): Readonly<Record<string, string>> => ({
@@ -455,7 +455,7 @@ export const TINT_NAMES = (t: Say): Readonly<Record<string, string>> => ({
   pine: t("松绿"),
   teal: t("青绿"),
   ocean: t("海蓝"),
-  plum: t("紫", { $ctx: "海报底色的名字" }),
+  plum: t("紫", { $ctx: "Poster color name" }),
 });
 /** Display names for poster motif patterns. */
 export const MOTIF_NAMES = (t: Say): Readonly<Record<string, string>> => ({

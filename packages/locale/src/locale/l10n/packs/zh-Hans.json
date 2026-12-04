@@ -1,15 +1,15 @@
 {
  "archive": {
-  "28p3yu5bjuh": "、"
+  "1b6xnmkhxzc": "、"
  },
  "curate": {
-  "0c0uj0zsdd9": "{action}（{n}）"
+  "0z40kuweyhg": "{action}（{n}）"
  },
  "echo": {
-  "28p3yu5bjuh": "、"
+  "1b6xnmkhxzc": "、"
  },
  "embassy": {
-  "0zwcwgcdr6t": "{i} / {n}"
+  "2c0xmgjqv9i": "{i} / {n}"
  },
  "health": {
   "06chrc7njl4": "PhysiMind",
@@ -25,6 +25,9 @@
   "0bfh4yrsq40": "Social Layer",
   "0gnb79n3xeq": "{why}（{code}）",
   "1lwwts7s5jy": "："
+ },
+ "pol-push": {
+  "01586hzte0x": "AI"
  },
  "post": {
   "141hudzrlje": "1.91:1 FB",

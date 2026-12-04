@@ -116,13 +116,13 @@ function Pane(props: SolaPageProps & SectionOwner): ReactNode {
   const POL = [
     ["auto", t("通过后发送")],
     ["pick", t("逐场选择")],
-    ["off", t("不发送", { $ctx: "发送范围：一场也不发到 Social Layer" })],
+    ["off", t("不发送", { $ctx: "Send scope: no events posted to Social Layer" })],
   ] as const;
   const conn = st?.broken
     ? [t("连接已断开"), "bad"]
     : st && st.here === false
       ? [t("已在其他服务器上连接"), ""]
-      : [t("已连接", { $ctx: "小标记：这座城已连接 Social Layer" }), "ok"];
+      : [t("已连接", { $ctx: "Tag: this city is connected to Social Layer" }), "ok"];
   const via = (() => {
     try {
       return b?.via ? new URL(b.via).host : "";
@@ -225,7 +225,7 @@ function Pane(props: SolaPageProps & SectionOwner): ReactNode {
           {t("已发送的活动")}
         </button>
         <button type="button" role="tab" aria-selected={tab === "in"} className={tab === "in" ? "on" : ""} onClick={() => selectTab("in")}>
-          {t("收入", { $ctx: "分页：从 Social Layer 收入活动" })}
+          {t("收入", { $ctx: "Tab: import events from Social Layer" })}
         </button>
         <button
           type="button"
@@ -403,7 +403,7 @@ function Sent({ city, useLayer, useNow, useCity, retry, toast, t }: SolaProps & 
       {ahead.length ? <div className="cu-day">{list(ahead)}</div> : null}
       {past.length ? (
         <div className="cu-day">
-          <h3>{t("已结束", { $ctx: "分段：已经结束的活动" })}</h3>
+          <h3>{t("已结束", { $ctx: "Segment: events that have ended" })}</h3>
           {list(past)}
         </div>
       ) : null}

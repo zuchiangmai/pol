@@ -13,11 +13,12 @@ export function Grants({ desk }: { readonly desk: Desk }): ReactNode {
   const since = (x: { readonly by: string; readonly at: number }): string =>
     x.by ? t("{who} 任命 · {date}起", { who: names.of(x.by), date: when(x.at) }) : t("{date}起", { date: when(x.at) });
   const dismiss = (who: string, kind: "curator" | "inviter") => run(() => props.appoint(who, kind, false));
-  const off = (): string => t("卸任", { $ctx: "按钮：策展人、邀请人那一行，让这个人卸任，一位协调者就能决定" });
+  const off = (): string =>
+    t("卸任", { $ctx: "Button: on a curator or inviter row, step this person down; a single coordinator can decide" });
   return (
     <>
       <Head
-        title={t("授权", { $ctx: "控制台的一区：任命、卸任邀请人和策展人" })}
+        title={t("授权", { $ctx: "Console section: appointing and stepping down inviters and curators" })}
         sub={<span className="em-tag on">{t("一位协调者即可")}</span>}
       >
         <a className="em-more" href={`${base}/coords`}>
@@ -57,7 +58,7 @@ export function Grants({ desk }: { readonly desk: Desk }): ReactNode {
                   </a>
                   <span className="em-gstat">
                     <b>{x.brought}</b>
-                    <span>{t("经其入城", { $ctx: "授权页的一个数：凭这位邀请人的邀请入城的人数" })}</span>
+                    <span>{t("经其入城", { $ctx: "Authorization page count: people who joined through this inviter's invitations" })}</span>
                   </span>
                   <span className="em-gstat">
                     <b>{x.live}</b>
@@ -177,15 +178,19 @@ export function Profile({ desk }: { readonly desk: Desk }): ReactNode {
           <ul className="em-rows">
             <li>
               <span className="grow">
-                <b>{t("公开本城", { $ctx: "城的设置：列在服务器门口，谁都能来参观、申请" })}</b>
+                <b>{t("公开本城", { $ctx: "City setting: listed at the server's front door so anyone can visit and apply" })}</b>
                 <span className="em-say">{c.open ? t("列在服务器门口，搜索引擎可以收录") : t("不列在服务器门口，搜索引擎不收录")}</span>
               </span>
               <span className={`em-tag${c.open ? " on" : ""}`}>
-                {c.open ? t("已公开", { $ctx: "门口的状态：公开" }) : t("未公开", { $ctx: "门口的状态：不公开" })}
+                {c.open
+                  ? t("已公开", { $ctx: "Front door status: listed publicly" })
+                  : t("未公开", { $ctx: "Front door status: not listed publicly" })}
               </span>
               {closed ? null : (
                 <button type="button" className="em-b sm" onClick={() => open({ kind: "listing", on: !c.open })}>
-                  {c.open ? t("取消公开", { $ctx: "按钮：不再公开这座城" }) : t("公开", { $ctx: "按钮：公开这座城" })}
+                  {c.open
+                    ? t("取消公开", { $ctx: "Button: stop listing this city publicly" })
+                    : t("公开", { $ctx: "Button: list this city publicly" })}
                 </button>
               )}
             </li>
@@ -306,7 +311,7 @@ export function Log({ desk }: { readonly desk: Desk }): ReactNode {
   }
   return (
     <>
-      <Head title={t("城志", { $ctx: "控制台的一区：这座城里签过名的操作，按时间排" })} sub={fmt.number(all.length)} />
+      <Head title={t("城志", { $ctx: "Console section: signed actions in this city, ordered by time" })} sub={fmt.number(all.length)} />
       <div className="em-tools">
         <label className="em-search">
           <Ico name="search" size={18} />

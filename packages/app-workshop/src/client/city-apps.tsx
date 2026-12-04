@@ -75,7 +75,7 @@ export function CityApps({ useCity, useMarket, say, setDefault, setDesk, setDown
               {a.summary ? <span className="m">{a.summary}</span> : null}
             </span>
             <label className="ca-switch" htmlFor={`ca-desk-${a.id}`}>
-              <span>{t("首页显示", { $ctx: "开关：这个应用是否显示在本城首页（桌面）" })}</span>
+              <span>{t("首页显示", { $ctx: "Switch: whether this app appears on this city's home (desktop)" })}</span>
               <Switch
                 id={`ca-desk-${a.id}`}
                 checked={a.onDesk && !a.down}
@@ -84,7 +84,7 @@ export function CityApps({ useCity, useMarket, say, setDefault, setDesk, setDown
               />
             </label>
             <label className="ca-switch" htmlFor={`ca-def-${a.id}`}>
-              <span>{t("默认安装", { $ctx: "开关：本城给每个人装上这个应用" })}</span>
+              <span>{t("默认安装", { $ctx: "Switch: this city installs this app for everyone" })}</span>
               <Switch
                 id={`ca-def-${a.id}`}
                 checked={a.byDefault && !a.down}
@@ -93,7 +93,7 @@ export function CityApps({ useCity, useMarket, say, setDefault, setDesk, setDown
               />
             </label>
             <label className="ca-switch" htmlFor={`ca-down-${a.id}`}>
-              <span>{t("下架", { $ctx: "开关：把这个应用从本城撤下" })}</span>
+              <span>{t("下架", { $ctx: "Switch: take this app down from this city" })}</span>
               <Switch
                 id={`ca-down-${a.id}`}
                 checked={a.down}

@@ -294,7 +294,7 @@ export function Drawer({
           ) : null}
           {e.src ? (
             <>
-              <dt>{t("收入", { $ctx: "标题：谁、什么时候把这一场从外面收进城的日历" })}</dt>
+              <dt>{t("收入", { $ctx: "Title: who brought this event into the city calendar from outside, and when" })}</dt>
               <dd>
                 {e.autoBy ? t("自动收入 · {name} 开启", { name: k.nameOf(e.autoBy) }) : k.nameOf(e.by)} · {when(e.at)}
               </dd>
@@ -306,10 +306,10 @@ export function Drawer({
             <>
               <dt>
                 {e.review === "ok"
-                  ? t("通过", { $ctx: "标题：谁、什么时候让这一场进了城的日历" })
+                  ? t("通过", { $ctx: "Title: who approved this event into the city calendar, and when" })
                   : e.everListed
                     ? t("已关闭")
-                    : t("驳回", { $ctx: "标题：谁、什么时候驳回了这一场" })}
+                    : t("驳回", { $ctx: "Title: who declined this event, and when" })}
               </dt>
               <dd>
                 {k.nameOf(e.reviewBy)} · {when(e.reviewAt)}
@@ -318,7 +318,7 @@ export function Drawer({
           ) : null}
           {e.trash ? (
             <>
-              <dt>{t("删除", { $ctx: "标题：谁、什么时候删除了这一场" })}</dt>
+              <dt>{t("删除", { $ctx: "Title: who deleted this event, and when" })}</dt>
               <dd>
                 {k.nameOf(e.trash.by)} · {when(e.trash.at)}
               </dd>
@@ -393,7 +393,7 @@ export function Drawer({
               <>
                 <span className="grow" />
                 <button type="button" className="cu-b danger" onClick={act(() => trashStep(k).run([e]))}>
-                  {t("删除", { $ctx: "按钮：删除这一场活动，各个应用都不再显示，可以在「已删除」里恢复" })}
+                  {t("删除", { $ctx: 'Button: delete this event so no app shows it any more; can be restored under "Deleted"' })}
                 </button>
               </>
             )}

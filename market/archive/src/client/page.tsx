@@ -47,7 +47,7 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
   const read = useArchive((a) => a);
   const closed = useCity((c) => c.closed !== undefined);
   const shellName = useCity((c) => c.name);
-  const thisCity = t("本城", { $ctx: "城的名字还没读到时，代替城名" });
+  const thisCity = t("本城", { $ctx: "Stand-in for the city name before it has loaded" });
   const w = useMemo(() => {
     const named = withCityName(read, shellName, thisCity);
     return closed ? viewOnly(named) : named;
@@ -318,7 +318,7 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
     <PageBar
       title={subTitle ?? title}
       picture={null}
-      back={{ label: root ? t("返回桌面") : t("返回", { $ctx: "按钮：回到上一页" }), go: root ? () => go("/") : back }}
+      back={{ label: root ? t("返回桌面") : t("返回", { $ctx: "Button: go back to the previous page" }), go: root ? () => go("/") : back }}
       {...(barActs ? { actions: barActs } : {})}
     />
   );
@@ -550,7 +550,9 @@ function Channel({
       {t("已隐藏 {n}", { n: hidden })}
     </span>
   ) : null;
-  const meta = <Meta items={e ? [when, e.place || null, hiddenN] : [t("专题", { $ctx: "种类：这一个是专题" }), who, owner, hiddenN]} />;
+  const meta = (
+    <Meta items={e ? [when, e.place || null, hiddenN] : [t("专题", { $ctx: "Kind: this one is a collection" }), who, owner, hiddenN]} />
+  );
   const facts: (readonly [string, ReactNode] | null)[] = e
     ? [[t("时间"), when], e.place ? [t("地点"), e.place] : null]
     : [
@@ -623,7 +625,7 @@ function Channel({
               {t("收入于")}{" "}
               {inSets.map((s, i) => (
                 <Fragment key={s.id}>
-                  {i ? t("、", { $ctx: "并列的几个名字之间的分隔号" }) : ""}
+                  {i ? t("、", { $ctx: "Separator between several names in a list" }) : ""}
                   <a href={chanHref(w, s, chanCodes)}>{s.title}</a>
                 </Fragment>
               ))}

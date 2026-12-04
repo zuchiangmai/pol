@@ -85,8 +85,8 @@ export function Home(props: HomeProps): ReactNode {
         <div className="ev-tabs" role="tablist">
           {(
             [
-              ["cal", t("社区日历", { $ctx: "标签：现在这座城的活动日历，排在你的活动前面" })],
-              ["mine", t("你的活动", { $ctx: "标签：你办的和你报名的活动" })],
+              ["cal", t("社区日历", { $ctx: "Label: the city's current event calendar, listed before your events" })],
+              ["mine", t("你的活动", { $ctx: "Label: events you host and events you signed up for" })],
             ] as const
           ).map(([key, n]) => (
             <button
@@ -176,7 +176,7 @@ function When({ t, past, set }: { readonly t: T; readonly past: boolean; readonl
       {(
         [
           ["up", t("即将")],
-          ["past", t("往期", { $ctx: "切换：已经结束的活动" })],
+          ["past", t("往期", { $ctx: "Toggle: events that have ended" })],
         ] as const
       ).map(([key, n]) => (
         <button
@@ -229,7 +229,7 @@ function Mine(props: ListProps): ReactNode {
   const chips = [
     ["all", t("全部")],
     ["mine", t("发起的")],
-    ["going", t("报名的", { $ctx: "筛选：你报名了的活动" })],
+    ["going", t("报名的", { $ctx: "Filter: events you signed up for" })],
   ] as const;
   const f = chips.some(([key]) => key === pref.f) ? (pref.f ?? "all") : "all";
   const q = k.ui.mineQuery;
@@ -313,7 +313,7 @@ const decisionText = (t: T, d: { readonly ok: boolean; readonly why: string }): 
 
 function Reviews({ k, items }: { readonly k: Kit; readonly items: readonly { readonly e: Ev; readonly join: boolean }[] }): ReactNode {
   const { t } = k;
-  const head = t("审核结果", { $ctx: "首页顶上一栏：城里审过你办的活动，结果你还没看过" });
+  const head = t("审核结果", { $ctx: "Home top bar: the city has reviewed an event you host and you have not seen the result" });
   return (
     <section className="ev-notes" aria-label={head}>
       <h2>{head}</h2>
@@ -384,7 +384,7 @@ function Calendar(props: ListProps): ReactNode {
   const card = (e: Ev, date = false): ReactNode => <Card key={e.id} {...props} e={e} cal zone={zone} compact={compact} date={date} />;
   const GROUPS: [string, string][] = [
     ["today", t("今天")],
-    ["week", t("这周", { $ctx: "日历的一组：今天以后、这一周里的活动" })],
+    ["week", t("这周", { $ctx: "Calendar group: events from today within this week" })],
   ];
   const out: ReactNode[] = [];
   for (const [key, n] of GROUPS) {
@@ -411,8 +411,8 @@ function Calendar(props: ListProps): ReactNode {
     out.push(card(e, true));
   }
   const VIEWS: [string, string][] = [
-    ["list", t("列表", { $ctx: "切换：日历一场一张卡，带封面" })],
-    ["compact", t("紧凑", { $ctx: "切换：日历一场一行，没有封面" })],
+    ["list", t("列表", { $ctx: "Toggle: one card per event in the calendar, with a cover" })],
+    ["compact", t("紧凑", { $ctx: "Toggle: one row per event in the calendar, no cover" })],
   ];
   return (
     <>
@@ -448,7 +448,7 @@ function Calendar(props: ListProps): ReactNode {
           ))}
           {more || opts.length <= TAGS_SHOWN ? null : (
             <button type="button" className="chip" aria-expanded={false} onClick={() => setMore(true)}>
-              {t("更多", { $ctx: "按钮：摆出其余的标签" })}
+              {t("更多", { $ctx: "Button: show the remaining tabs" })}
             </button>
           )}
         </fieldset>
@@ -506,14 +506,16 @@ function Card({
     !cal || k.closed !== undefined
       ? ""
       : [
-          e.approve ? t("需审批", { $ctx: "日历卡：报名要主办通过" }) : t("直接报名", { $ctx: "日历卡：报了名就算数，不用审批" }),
+          e.approve
+            ? t("需审批", { $ctx: "Calendar card: signing up needs the host's approval" })
+            : t("直接报名", { $ctx: "Calendar card: signing up counts right away, no approval needed" }),
           ...(e.plan != null ? [t("计划 {n} 人", { n: e.plan })] : []),
         ].join(" · ");
   const tags = [
     e.pending && <Unsent key="u" pending />,
     fresh && (
       <span key="n" className="ev-tag new">
-        {t("新", { $ctx: "小标记：城里审过这一场，结果你还没看过" })}
+        {t("新", { $ctx: "Small badge: the city reviewed this event and you have not seen the result" })}
       </span>
     ),
     p === "live" && (
@@ -553,14 +555,16 @@ function Card({
       ? null
       : host
         ? [
-            [`${go}/manage`, t("管理", { $ctx: "链接：去这一场的管理页" })],
+            [`${go}/manage`, t("管理", { $ctx: "Link: go to this event's management page" })],
             ...(p === "cancelled" || rejected(e) || e.checkin !== "host"
               ? []
-              : [[`${go}/checkin`, t("签到", { $ctx: "链接：去这一场的签到页（主办扫门票）" })] as [string, string]]),
+              : [
+                  [`${go}/checkin`, t("签到", { $ctx: "Link: go to this event's check-in page (host scans tickets)" })] as [string, string],
+                ]),
             [`/events/new/copy/${slug}`, t("复制活动")],
           ]
         : ticket
-          ? [[`${go}/ticket`, t("门票", { $ctx: "链接：去看自己这一场的门票（二维码）" })]]
+          ? [[`${go}/ticket`, t("门票", { $ctx: "Link: view your own ticket (QR code) for this event" })]]
           : null;
   const time = (date ? `${dayLabel(w)} ${clock(w)}` : clock(w)) + suffix;
   const hosts = e.hosts.length ? e.hosts : [e.host];

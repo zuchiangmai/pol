@@ -57,7 +57,7 @@ export function PartPage({ p, say, t }: Parts & { readonly p: Shipped }): ReactN
         <div className="acts">
           {p.home !== undefined ? (
             <a className="btn accent" href={p.home}>
-              {tKiln("打开", { $ctx: "按钮：打开这个应用" })}
+              {tKiln("打开", { $ctx: "Button: open this app" })}
             </a>
           ) : null}
         </div>
