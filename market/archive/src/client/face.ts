@@ -66,11 +66,12 @@ export interface ArchiveFace {
   addDeck?: (chanId: string, input: DeckBuildInput, priv: boolean, sharer: ArcSharer | null) => Promise<string>;
   /** Saves synchronized page-turn timestamps for a deck block. */
   saveFlips?: (blockId: string, flips: readonly ArcFlip[], end: number) => Promise<void>;
-  /** Translates missing or stale transcript segments of a recording into `lang` via the city's AI service. */
+  /** Translates the lines of a recording's transcript with no current translation into `lang` via the city's AI; `stop` ends it, keeping what is done. */
   translateTake?: (
     takeId: string,
     lang: string,
     onProgress?: (done: number, total: number) => void,
+    stop?: AbortSignal,
   ) => Promise<{ readonly done: number; readonly total: number }>;
   /** Adds a text made on the page (minutes), from the blocks it was made of. */
   addText(chanId: string, title: string, body: string, from: readonly string[], priv: boolean): Promise<string>;
