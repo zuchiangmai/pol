@@ -41,6 +41,7 @@ export function apply(ctx: Context): void {
       revokeAccountGrant: model.revokeAccountGrant,
       refreshReplies: model.refreshReplies,
       sendReply: model.sendReply,
+      markRepliesSeen: model.markRepliesSeen,
       polishSegment: model.polishSegment,
       loadTapeQuotes: model.loadTapeQuotes,
       updateMaterialPrefs: model.updateMaterialPrefs,
@@ -206,6 +207,7 @@ export function apply(ctx: Context): void {
     tSocial: (key: string, values?: Readonly<Record<string, string | number>>) => tSocial(key, values),
     refreshReplies: (opts?: { readonly force?: boolean }) => raw.refreshReplies(opts),
     sendReply: (entry: ReplyEntry, text: string) => raw.sendReply(entry, text),
+    markRepliesSeen: (uids: readonly string[]) => raw.markRepliesSeen(uids),
     polishSegment: raw.polishSegment,
     copyLink: (path: string) => {
       const basePath = window.location.pathname || "/post";

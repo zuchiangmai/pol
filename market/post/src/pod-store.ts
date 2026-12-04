@@ -119,6 +119,7 @@ const ReplyCacheItemSchema = s.object({
   url: s.optional(s.string(1000)),
   repliedText: s.optional(s.string(2500)),
   repliedAt: s.optional(s.int()),
+  seenAt: s.optional(s.int()),
 });
 
 const ReplyCacheSchema = s.object({
@@ -153,6 +154,7 @@ export function hydrateReplyCache(raw?: Infer<typeof ReplyCacheSchema>): {
     ...(r.url ? { url: r.url } : {}),
     ...(r.repliedText !== undefined ? { repliedText: r.repliedText } : {}),
     ...(r.repliedAt !== undefined ? { repliedAt: r.repliedAt } : {}),
+    ...(r.seenAt !== undefined ? { seenAt: r.seenAt } : {}),
   }));
   items.sort((a, b) => b.at - a.at || (a.uid < b.uid ? 1 : a.uid > b.uid ? -1 : 0));
   return { items, ...(raw.syncedAt !== undefined ? { syncedAt: raw.syncedAt } : {}) };
@@ -177,6 +179,7 @@ export function storedReplyCache(items: readonly ReplyEntry[], syncedAt?: number
       ...(r.url ? { url: r.url.slice(0, 1000) } : {}),
       ...(r.repliedText !== undefined ? { repliedText: r.repliedText.slice(0, 2500) } : {}),
       ...(r.repliedAt !== undefined ? { repliedAt: Math.round(r.repliedAt) } : {}),
+      ...(r.seenAt !== undefined ? { seenAt: Math.round(r.seenAt) } : {}),
     })),
     ...(syncedAt !== undefined ? { syncedAt: Math.round(syncedAt) } : {}),
   };

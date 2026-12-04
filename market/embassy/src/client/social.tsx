@@ -1,6 +1,6 @@
+import { fmt } from "@pol/ui/helpers";
 import { Unsent } from "@pol/ui-kit/unsent";
 import type { ReactNode } from "react";
-import { entityGrantOf } from "../grants.ts";
 import type { Embassy, EmbassySocialAccount, EmbassySocialEntity, SocialPlatform } from "../model.ts";
 import type { Desk, T } from "./face.ts";
 import { Card, Face, Head, Ico, SOCIAL_NAMES, SOCIAL_ORDER } from "./parts.tsx";
@@ -139,7 +139,7 @@ export function SocialPage({ desk }: { readonly desk: Desk }): ReactNode {
             </h3>
             <div className="em-entity-grants">
               {entities.map((e) => (
-                <EntityGrantCard key={e.key} desk={desk} entity={e} />
+                <EntityAccessCard key={e.key} desk={desk} entity={e} />
               ))}
             </div>
           </section>
@@ -176,11 +176,14 @@ function AccountCell({
   );
 }
 
-function EntityGrantCard({ desk, entity }: { readonly desk: Desk; readonly entity: EmbassySocialEntity }): ReactNode {
+function EntityAccessCard({ desk, entity }: { readonly desk: Desk; readonly entity: EmbassySocialEntity }): ReactNode {
   const { t, names, open, props, closed } = desk;
+  const accounts = props.useEmbassy((s) => s.socialAccounts ?? NO_ACCOUNTS);
   const grants = props.useEmbassy((s) => s.socialGrants ?? NO_GRANTS);
-  const grant = entityGrantOf(entity.accounts, grants);
-  const curators = grant.roles.includes("curator");
+  const rows = SOCIAL_ORDER.flatMap((platform) => {
+    const ref = entity.accounts.find((a) => a.platform === platform);
+    return ref ? [{ ref, account: accounts.find((a) => sameAccount(ref, a)) }] : [];
+  });
   return (
     <div data-entity-grant={entity.key}>
       <Card
@@ -190,47 +193,44 @@ function EntityGrantCard({ desk, entity }: { readonly desk: Desk; readonly entit
             {entity.name}
           </span>
         }
-        right={
-          closed || entity.accounts.length === 0 ? null : (
-            <button
-              type="button"
-              className="em-b sm"
-              data-entity-grant-edit={entity.key}
-              onClick={() => open({ kind: "entityGrant", key: entity.key })}
-            >
-              {t("改权限")}
-            </button>
-          )
-        }
       >
-        <ul className="em-rows">
-          <li>
-            <span className="grow">
-              <b>{t("协调者")}</b>
-            </span>
-            <span className="em-tag light">{t("总能发布", { $ctx: "协调者总能以城的每个主体发帖，不用另外授权" })}</span>
-          </li>
-          <li>
-            <span className="grow">
-              <b>{t("策展人")}</b>
-            </span>
-            <span className={`em-tag${curators ? " on" : ""}`}>{curators ? t("能发布") : t("不能发布")}</span>
-          </li>
-          {grant.members.map((did) => (
-            <li key={did}>
-              <Face id={did} size={28} />
-              <span className="grow">
-                <b>{names.of(did)}</b>
-              </span>
-              <span className="em-tag on">{t("能发布")}</span>
-            </li>
-          ))}
-        </ul>
-        {entity.accounts.length === 0 ? (
+        {rows.length > 0 ? (
+          <ul className="em-rows em-keys">
+            {rows.map(({ ref, account }) => {
+              const grant = grants.find((g) => g.platform === ref.platform && g.account === ref.account);
+              const sharedTo = grant
+                ? [...(grant.roles.includes("curator") ? [t("策展人")] : []), ...grant.members.map((d) => names.of(d))]
+                : [];
+              const id = `${ref.platform}:${ref.account}`;
+              return (
+                <li key={id} data-account-grant={id}>
+                  <span className="grow">
+                    <b>
+                      {`${SOCIAL_NAMES[ref.platform]} · `}
+                      {account ? `@${account.handle || account.name}` : t("已不在本城", { $ctx: "主体记着的账号，本城已解绑" })}
+                    </b>
+                    <span className="m em-key-facts">
+                      {sharedTo.length ? t("协调者及 {who} 可发帖", { who: fmt.list(sharedTo) }) : t("仅协调者可发帖")}
+                      {grant ? (
+                        <>
+                          {" "}
+                          <Unsent pending={grant.pending} />
+                        </>
+                      ) : null}
+                    </span>
+                  </span>
+                  {closed || !account ? null : (
+                    <button type="button" className="em-b sm" data-social-grant={id} onClick={() => open({ kind: "socialGrant", account })}>
+                      {t("改权限")}
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
           <p className="em-quiet">{t("先给这个主体绑定账号，再决定谁能以它发布。")}</p>
-        ) : grant.mixed ? (
-          <p className="em-quiet">{t("这个主体各个账号的权限还不一样；改一次权限，就会统一。")}</p>
-        ) : null}
+        )}
       </Card>
     </div>
   );

@@ -425,6 +425,7 @@ test("PostPage exposes crop entries on media thumbs, Material Studio cards, and 
           tSocial={(s, v) => tSocial(s, v)}
           refreshReplies={async () => {}}
           sendReply={async () => {}}
+          markRepliesSeen={async () => {}}
           polishSegment={async (text) => text}
           copyLink={async () => true}
           loadTapeQuotes={async () => []}

@@ -127,7 +127,6 @@ export async function draw({
       return input.key ?? "e-new";
     },
     removeSocialEntity: async (key) => void asked.push(`removeSocialEntity ${key}`),
-    setEntityGrant: async (input) => void asked.push(`setEntityGrant ${JSON.stringify(input)}`),
     clearSocialReturn: () => void asked.push("clearSocialReturn"),
     openExternal: (url) => void went.push(url),
     decline: no,

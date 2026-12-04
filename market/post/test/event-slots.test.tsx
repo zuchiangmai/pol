@@ -84,6 +84,7 @@ function modelOf(events: PostEvents) {
     revokeAccountGrant: nope,
     refreshReplies: async () => {},
     sendReply: nope,
+    markRepliesSeen: nope,
     polishSegment: nope,
     loadTapeQuotes: nope,
     updateMaterialPrefs: nope,

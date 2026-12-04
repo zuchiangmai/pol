@@ -72,7 +72,6 @@ export interface EmbassyFace {
   readonly setSocialGrant: EmbassyModel["setSocialGrant"];
   readonly saveSocialEntity: EmbassyModel["saveSocialEntity"];
   readonly removeSocialEntity: EmbassyModel["removeSocialEntity"];
-  readonly setEntityGrant: EmbassyModel["setEntityGrant"];
   readonly clearSocialReturn: () => void;
   readonly openExternal: (url: string) => void;
   readonly decline: EmbassyModel["decline"];

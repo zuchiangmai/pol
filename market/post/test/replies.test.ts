@@ -161,3 +161,57 @@ test("offline reply cache preserves replies and sent status while offline", asyn
   expect(offlineSnap.replies[0]).toMatchObject({ id: "br-offline", repliedText: "Yes!" });
   expect(offlineSnap.replyErrors).toBeDefined();
 });
+
+test("a reply opened on this device stops counting as waiting, and stays opened after the next sync and in the cache", async () => {
+  const device = start(postApp, {
+    me: ADA,
+    now: NOW,
+    services: {
+      bsky: async (call: string): Promise<ValueMap> => {
+        if (call === "state") {
+          return {
+            on: true,
+            broken: false,
+            authKind: "password",
+            queued: 0,
+            accounts: [{ id: "b1", handle: "ada.bsky.social", name: "Ada", owner: "me", broken: false }],
+          };
+        }
+        if (call === "queue") return { jobs: [] };
+        if (call === "replies") {
+          return {
+            items: [
+              { id: "br-1", postId: "bp1", authorName: "Lin", authorHandle: "@lin", text: "First", at: NOW - 2_000 },
+              { id: "br-2", postId: "bp1", authorName: "Mo", authorHandle: "@mo", text: "Second", at: NOW - 1_000 },
+            ],
+            syncedAt: NOW,
+          };
+        }
+        return {};
+      },
+    },
+  });
+  const model = device.model<PostModel>("post");
+  await device.settle();
+  await model.refreshConnections();
+  await model.refreshReplies();
+  expect(model.sources.tile.getSnapshot()).toMatchObject({ waiting: 2, unread: true });
+
+  const second = model.sources.studio.getSnapshot().replies.find((r) => r.id === "br-2");
+  if (!second) throw new Error("missing reply");
+  await model.markRepliesSeen([second.uid]);
+  expect(model.sources.tile.getSnapshot()).toMatchObject({ waiting: 1, unread: true });
+  expect(model.sources.studio.getSnapshot().replies.find((r) => r.id === "br-2")?.seenAt).toBe(NOW);
+
+  await model.refreshReplies({ force: true });
+  expect(model.sources.studio.getSnapshot().replies.find((r) => r.id === "br-2")?.seenAt).toBe(NOW);
+  expect(model.sources.tile.getSnapshot()).toMatchObject({ waiting: 1 });
+  const cached = [...device.kept.values()].find((v) => v.kind === "reply-cache");
+  expect(JSON.stringify(cached)).toContain('"seenAt"');
+
+  const first = model.sources.studio.getSnapshot().replies.find((r) => r.id === "br-1");
+  if (!first) throw new Error("missing reply");
+  device.online(false);
+  await model.markRepliesSeen([first.uid]);
+  expect(model.sources.tile.getSnapshot()).toMatchObject({ waiting: 0, unread: false });
+});

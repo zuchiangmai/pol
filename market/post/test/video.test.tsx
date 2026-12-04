@@ -458,6 +458,7 @@ test("PostPage renders Archive video filter, video duration & poster in draft an
         tSocial: domain("pol-services"),
         refreshReplies: async () => {},
         sendReply: async () => {},
+        markRepliesSeen: async () => {},
         polishSegment: async (tx) => tx,
         copyLink: async () => true,
         loadTapeQuotes: async () => [],
