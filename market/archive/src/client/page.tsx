@@ -135,6 +135,9 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
 
   const rootRef = useRef(root);
   rootRef.current = root;
+  const [picking, setPicking] = useState(false);
+  const pickingRef = useRef(picking);
+  pickingRef.current = picking;
   const { keys } = props;
   useEffect(
     () =>
@@ -148,7 +151,7 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
           if (!(field instanceof HTMLInputElement && field.type === "search" && field.value) && field instanceof HTMLElement) field.blur();
           return;
         }
-        if (rootRef.current) return;
+        if (rootRef.current || pickingRef.current) return;
         e.preventDefault();
         backRef.current();
       }),
@@ -164,7 +167,6 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
     }
   };
 
-  const [picking, setPicking] = useState(false);
   const minutesOk: MinutesOk = (chanId) => {
     const d = designOf(w, chanId, t);
     return d.on || d.off !== null;
@@ -251,6 +253,7 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
         actions={actions}
         ask={ask}
         setPicking={setPicking}
+        keys={props.keys}
         wide={wide}
         names={names}
         useFile={useFile}
@@ -485,7 +488,7 @@ function Channel({
   readonly setPicking: (on: boolean) => void;
   readonly minutesOk: MinutesOk;
   readonly closed: boolean;
-  readonly face: Pick<ArchiveFace, "edit" | "setStatus"> & Pick<ArchiveProps, "toast">;
+  readonly face: Pick<ArchiveFace, "edit" | "setStatus" | "keys"> & Pick<ArchiveProps, "toast">;
   readonly useStore: ArchiveProps["useStore"];
   readonly actions: ArchiveProps["actions"];
   readonly wide: boolean;
@@ -500,7 +503,7 @@ function Channel({
   const shown = useMemo(() => shownOf(cells, view), [cells, view]);
   const order = useMemo(() => shown.map((x) => x.b.id), [shown]);
   const chanCodes = useMemo(() => chanCodesOf(w), [w]);
-  const select = useSelecting(order, wide, setPicking);
+  const select = useSelecting(order, wide, setPicking, face.keys);
   if (!c) return <p className="ar-none">{ID.test(id) ? t("Loading…") : t("Event or collection not found")}</p>;
   const e = c.kind === "event" ? c.ev : undefined;
   const own = c.by === w.me && !e;
@@ -525,6 +528,7 @@ function Channel({
   };
   const inSets = c.in.map((x) => w.chans.get(x.chan)).filter((s): s is Chan => !!s);
   const sel = select.sel;
+  const can = canSelect({ cells: cells.length, add, dests: w.dests.length });
   const hidden = cells.filter((x) => x.b.state === "hide").length;
   const who = c.kind === "set" ? t("Coordinators only") : c.status === "open" ? t("Anyone can add") : t("Only the creator can add");
   const owner = <a href={personHrefOf(w, names, c.by)}>{names.of(c.by)}</a>;
@@ -616,7 +620,7 @@ function Channel({
                 {t("Add to a Collection")}
               </button>
             ) : null}
-            {canSelect({ cells: cells.length, add, dests: w.dests.length }) ? <SelectButton s={select} t={t} /> : null}
+            {can ? <SelectButton s={select} t={t} /> : null}
             {closed && (own || w.here?.member) ? (
               <p className="ar-none-s ar-shut">{t("This city has closed. You can no longer add or change anything here.")}</p>
             ) : null}
@@ -669,6 +673,7 @@ function Channel({
         tapes={w.tapes}
         reports={w.reports}
         pick={sel ? select.pick : undefined}
+        begin={!sel && can ? select.begin : undefined}
         sel={sel}
         names={names}
         useFile={useFile}

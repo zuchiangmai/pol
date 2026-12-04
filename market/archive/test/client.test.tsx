@@ -109,7 +109,7 @@ test("under the shell, a block's layer has the focus once it is open, and its ce
   const box = frame?.box as HTMLElement;
   frame?.open("archive", `c/${data.EVENT}`);
   const cell = await vi.waitFor(() => {
-    const got = box.querySelector<HTMLElement>(`a.ar-wc[data-block="${data.PHOTO}"]`);
+    const got = box.querySelector<HTMLElement>(`[data-block="${data.PHOTO}"] > a.ar-pick`);
     if (!got) throw new Error("no wall yet");
     return got;
   });

@@ -414,6 +414,10 @@
       "s": "Select All"
     },
     {
+      "s": "Select {name}",
+      "ctx": "Button: the round check on an item; starts selecting with this item"
+    },
+    {
       "s": "Clear creator"
     },
     {
