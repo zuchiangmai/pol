@@ -597,8 +597,9 @@
       "s": "Too long to generate."
     },
     {
-      "s": "AI isn’t turned on in this city.",
-      "s": "Translate",
+      "s": "AI isn’t turned on in this city."
+    },
+    {
       "s": "Auto-Collect…",
       "ctx": "Button: choose the events and tags a collection collects from by itself"
     },
