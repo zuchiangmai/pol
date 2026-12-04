@@ -32,7 +32,7 @@ export function apply(ctx: Context): void {
     "app-workshop",
   );
 
-  layout.page({ key: KEY, exact: [BASE], prefixes: [`${BASE}/`], title: () => say("kiln")("工坊"), wide: true });
+  layout.page({ key: KEY, exact: [BASE], prefixes: [`${BASE}/`], title: () => say("kiln")("Workshop"), wide: true });
   const listedApps = derive([model.sources.market], (m): ReadonlyMap<string, KnownListing> => {
     const byName = new Map<
       string,

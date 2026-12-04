@@ -1,5 +1,5 @@
 import { readFileSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { type AstNode, lineColOf, parseModule, staticStringValue, walkAst } from "./ast.ts";
 import { localeHashId } from "./i18n-audit.ts";
 import { codeFiles, localesOf, propKey, saidIn } from "./words-calls.ts";
@@ -14,8 +14,37 @@ const MOVE = "node scripts/words-move.ts";
 
 type Pack = Readonly<Record<string, Readonly<Record<string, string>>>>;
 
-const readPack = (path: string): Pack =>
-  statSync(path, { throwIfNoEntry: false })?.isFile() ? (JSON.parse(readFileSync(path, "utf8")) as Pack) : {};
+const isFile = (path: string): boolean => statSync(path, { throwIfNoEntry: false })?.isFile() === true;
+
+const readPack = (path: string): Pack => (isFile(path) ? (JSON.parse(readFileSync(path, "utf8")) as Pack) : {});
+
+const named = (node: unknown): string | undefined => {
+  const n = node as AstNode | undefined;
+  return n?.type === "Identifier" && typeof n.name === "string" ? n.name : undefined;
+};
+
+function exportedStrings(path: string): Map<string, string> {
+  const out = new Map<string, string>();
+  let ast: AstNode;
+  try {
+    ast = parseModule(readFileSync(path, "utf8"), path);
+  } catch {
+    return out;
+  }
+  for (const node of (ast.body as AstNode[] | undefined) ?? []) {
+    const decl = node.type === "ExportNamedDeclaration" ? (node.declaration as AstNode | undefined) : undefined;
+    if (decl?.type !== "VariableDeclaration") continue;
+    for (const d of (decl.declarations as AstNode[] | undefined) ?? []) {
+      const name = named(d.id);
+      const value = staticStringValue(d.init);
+      if (name !== undefined && value !== undefined) out.set(name, value);
+    }
+  }
+  return out;
+}
+
+const resolveRelative = (file: string, spec: string): string | undefined =>
+  [spec, `${spec}.ts`, `${spec}.tsx`, `${spec}/index.ts`].map((s) => join(dirname(file), s)).find(isFile);
 
 /**
  * Reports what the code says to translate in Chinese (a sentence, a `$ctx`, a `$note`) outside the files `exempt`
@@ -30,6 +59,24 @@ export function checkWords(root: string, exempt: readonly string[]): string[] {
   const listed = new Set(exempt);
   const stillChinese = new Set<string>();
   const problems: string[] = [];
+  const exports = new Map<string, Map<string, string>>();
+  const importedStrings = (file: string, ast: AstNode): Map<string, string> => {
+    const out = new Map<string, string>();
+    for (const node of (ast.body as AstNode[] | undefined) ?? []) {
+      const spec = node.type === "ImportDeclaration" ? staticStringValue(node.source) : undefined;
+      if (spec === undefined || !spec.startsWith(".")) continue;
+      const target = resolveRelative(file, spec);
+      if (target === undefined) continue;
+      const values = exports.get(target) ?? exportedStrings(target);
+      exports.set(target, values);
+      for (const sp of (node.specifiers as AstNode[] | undefined) ?? []) {
+        const local = named(sp.local);
+        const value = sp.type === "ImportSpecifier" ? values.get(named(sp.imported) ?? "") : undefined;
+        if (local !== undefined && value !== undefined) out.set(local, value);
+      }
+    }
+    return out;
+  };
   for (const file of files) {
     const rel = relative(root, file).replace(/\\/g, "/");
     const text = readFileSync(file, "utf8");
@@ -44,9 +91,13 @@ export function checkWords(root: string, exempt: readonly string[]): string[] {
       stillChinese.add(rel);
       if (!listed.has(rel)) problems.push(problem);
     };
+    const imported = importedStrings(file, ast);
     for (const said of saidIn(ast, text, localeOf(rel, text))) {
-      const { src, ctx } = said;
+      const { ctx } = said;
+      const viaImport = said.src === undefined ? imported.get(named(said.arg) ?? "") : undefined;
+      const src = said.src ?? viaImport;
       if (src === undefined) continue;
+      if (CJK.test(src) && viaImport !== undefined) continue;
       if (CJK.test(src)) {
         chinese(
           `${at(said.call)}: han-source: ${JSON.stringify(src)} is a translation source in Chinese — Fix: say it in English and keep the Chinese in ${HANS} (${MOVE} ${rel} --write)`,

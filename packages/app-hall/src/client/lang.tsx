@@ -76,7 +76,7 @@ export function Lang({
       )
     : null;
 
-  if (inner && rows === null) return <SectionSkeleton variant="reader" label={t("全部语言")} />;
+  if (inner && rows === null) return <SectionSkeleton variant="reader" label={t("All Languages")} />;
   const selected = inner && rows ? rows.find((r) => r.locale === decoded(inner)) : undefined;
   if (selected) {
     return (
@@ -103,9 +103,9 @@ export function Lang({
     <>
       <ul className="plain set hl-rows">
         <li>
-          <span>{t("界面语言")}</span>
+          <span>{t("Interface language")}</span>
           <Select value={cur || AUTO} onValueChange={(v) => choose(v === AUTO ? "" : v)}>
-            <SelectTrigger className="hl-lang-pick" aria-label={t("界面语言")}>
+            <SelectTrigger className="hl-lang-pick" aria-label={t("Interface language")}>
               <SelectValue>{cur ? <span lang={cur}>{chosenName}</span> : autoTitle}</SelectValue>
             </SelectTrigger>
             <SelectContent align="end">
@@ -122,11 +122,11 @@ export function Lang({
           </Select>
         </li>
         <li>
-          <span>{t("语言顺序")}</span>
+          <span>{t("Language order")}</span>
           <span className="meta hl-order">{order}</span>
         </li>
       </ul>
-      <h3 className="hl-sub">{t("全部语言")}</h3>
+      <h3 className="hl-sub">{t("All Languages")}</h3>
       {rows ? (
         <ul className="plain set hl-rows hl-langs">
           {rows.map((c) => {
@@ -149,7 +149,7 @@ export function Lang({
           })}
         </ul>
       ) : (
-        <SectionSkeleton variant="rows" rows={5} label={t("全部语言")} />
+        <SectionSkeleton variant="rows" rows={5} label={t("All Languages")} />
       )}
     </>
   );
@@ -211,16 +211,23 @@ function LangDetail({
       <ul className="plain set hl-rows hl-lang-acts">
         <li>
           <button type="button" className="link" onClick={() => void take()}>
-            {t("下载待译文本")}
+            {t("Download Strings to Translate")}
           </button>
         </li>
         <li>
           <button
             type="button"
             className="link"
-            onClick={() => toast(t("上传语言包要把译文签成记录发给本城，pol 还没有这种记录。现在请把译好的文件交给 pol 的维护者。"), true)}
+            onClick={() =>
+              toast(
+                t(
+                  "Uploading a language pack needs a signed record type that pol doesn’t have yet. For now, send your translated file to pol’s maintainers.",
+                ),
+                true,
+              )
+            }
           >
-            {t("上传语言包")}
+            {t("Upload Language Pack")}
           </button>
         </li>
       </ul>
@@ -254,7 +261,7 @@ function Copy({
   const pre = useRef<HTMLPreElement>(null);
   const take = async (): Promise<void> => {
     if (!dump) return;
-    if (await copy(dump.text)) return toast(os("已复制"));
+    if (await copy(dump.text)) return toast(os("Copied"));
     const node = pre.current;
     const selection = globalThis.getSelection?.();
     if (node && selection) {
@@ -263,7 +270,7 @@ function Copy({
       selection.removeAllRanges();
       selection.addRange(range);
     }
-    toast(os("已选中，请手动复制"));
+    toast(os("Selected. Copy it manually."));
   };
   return (
     <Sheet
@@ -272,15 +279,15 @@ function Copy({
         if (!on) onClose();
       }}
       title={dump?.name ?? ""}
-      closeLabel={os("关闭")}
+      closeLabel={os("Close")}
       closable={false}
       actions={
         <div className="hl-copy-acts">
           <Button variant="ghost" onClick={onClose}>
-            {os("关闭")}
+            {os("Close")}
           </Button>
           <Button variant="primary" onClick={() => void take()}>
-            {os("复制")}
+            {os("Copy")}
           </Button>
         </div>
       }

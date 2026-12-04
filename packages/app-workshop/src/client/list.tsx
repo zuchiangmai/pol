@@ -65,7 +65,7 @@ function useBrowseEntries({ useMarket, useDevice, say, t }: Parts, search: strin
         id: l.id,
         app: l,
         name: titleOf(say, l),
-        sub: t("本城未加载{services}", { services: fmt.list(missing.map((s) => serviceTitle(say, s))) }),
+        sub: t("{services} not loaded in this city", { services: fmt.list(missing.map((s) => serviceTitle(say, s))) }),
         tone: "err",
         act: "blocked",
       };
@@ -89,13 +89,18 @@ function useInstalledEntries({ useMarket, useDevice, useCities, say, t }: Parts,
   const tKiln = say("kiln");
   const entry = (a: AppStatus): Entry => {
     const base = { path: pageOf(a), id: a.id, app: a, name: titleOf(say, a) };
-    const problem = a.error ?? (down(a) ? tKiln("已在本城下架") : undefined);
+    const problem = a.error ?? (down(a) ? tKiln("Unpublished in this city") : undefined);
     if (problem !== undefined) return { ...base, sub: problem, tone: "err", act: a.enabled ? "open" : "none" };
     if (a.waiting) {
-      return { ...base, sub: t("新版本 {version} 多要了权限，等你同意", { version: a.waiting.version }), tone: "warn", act: "view" };
+      return {
+        ...base,
+        sub: t("Version {version} asks for more permissions and needs your approval.", { version: a.waiting.version }),
+        tone: "warn",
+        act: "view",
+      };
     }
-    if (!a.enabled) return { ...base, sub: `${a.version} · ${t("已停用")}`, act: "none" };
-    return { ...base, sub: `${a.version} · ${byDefault(a) ? t("本城默认") : t("自行安装")}`, act: "open" };
+    if (!a.enabled) return { ...base, sub: `${a.version} · ${t("Turned off")}`, act: "none" };
+    return { ...base, sub: `${a.version} · ${byDefault(a) ? t("Default in this city") : t("Installed by you")}`, act: "open" };
   };
   const shown = all.filter((a) => mayUse(a) && (!q || `${titleOf(say, a)} ${a.title}`.toLowerCase().includes(q)));
   return flat([{ title: "", entries: shown.map(entry) }]);
@@ -119,7 +124,7 @@ export function ListHead({
   const apps = useDevice((d) => d.apps);
   const mayUse = useMayUse(useMarket);
   const installed = apps.filter(mayUse).length;
-  const placeholder = tab === "browse" ? t("搜索应用或作者") : t("搜索已安装的应用");
+  const placeholder = tab === "browse" ? t("Search apps or authors") : t("Search installed apps");
   return (
     <div className="ws-head">
       <label className={tab === "browse" ? "search" : "search wide-only"}>
@@ -136,11 +141,11 @@ export function ListHead({
       </label>
       <div className="seg">
         <a href={addressOf("")} aria-current={tab === "browse" ? "page" : undefined}>
-          <span className={tab === "browse" ? "on" : ""}>{t("浏览")}</span>
+          <span className={tab === "browse" ? "on" : ""}>{t("Browse")}</span>
         </a>
         <a href={addressOf("installed")} aria-current={tab === "installed" ? "page" : undefined}>
           <span className={tab === "installed" ? "on" : ""}>
-            {`${t("已装")} `}
+            {`${t("Installed")} `}
             <span className="num">{installed}</span>
           </span>
         </a>
@@ -177,11 +182,11 @@ export function List({
       ? loading && !read
         ? "…"
         : listings.length === 0
-          ? tKiln("暂无应用")
-          : tKiln("未找到")
+          ? tKiln("No apps yet")
+          : tKiln("No results")
       : searching
-        ? tKiln("未找到")
-        : t("还没有。");
+        ? tKiln("No results")
+        : t("None yet.");
   return (
     <div className="ws-rows">
       {entries.all.length === 0 ? <p className="empty">{empty}</p> : null}
@@ -202,12 +207,12 @@ export function List({
       ))}
       {tab === "installed" && shipped.length > 0 ? (
         <a className="ws-system" href={addressOf("system")}>
-          <span>{t("随 pol 附带的系统组件 · {n} 个", { n: shipped.length })}</span>
+          <span>{t("System parts included with pol · {n}", { n: shipped.length })}</span>
           <Icon name="i-right" />
         </a>
       ) : null}
       <p className="ws-keys wide-only">
-        <kbd>↑</kbd> <kbd>↓</kbd> {t("选择")} <kbd>Enter</kbd> {t("安装或打开")}
+        <kbd>↑</kbd> <kbd>↓</kbd> {t("Select")} <kbd>Enter</kbd> {t("Install or open")}
       </p>
     </div>
   );
@@ -257,25 +262,25 @@ function RowButton({
     case "install":
       return (
         <button type="button" className="btn accent" onClick={() => void install(e.id)}>
-          {tKiln("安装", { $ctx: "Button: install this app" })}
+          {tKiln("Install", { $ctx: "Button: install this app" })}
         </button>
       );
     case "open":
       return (
         <a className="btn soft" href={`/app/${e.id}`}>
-          {tKiln("打开", { $ctx: "Button: open this app" })}
+          {tKiln("Open", { $ctx: "Button: open this app" })}
         </a>
       );
     case "view":
       return (
         <a className="btn accent" href={addressOf(e.path)}>
-          {say("os")("查看")}
+          {say("os")("View")}
         </a>
       );
     case "blocked":
       return (
         <button type="button" className="btn" disabled>
-          {t("无法安装")}
+          {t("Can’t install")}
         </button>
       );
     default:

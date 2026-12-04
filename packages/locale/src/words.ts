@@ -15,6 +15,7 @@ export function appWords(name: string): T {
   const common = v02Domain("os");
   const t = ((src: string, values?: Parameters<T>[1]): string => {
     const said = own(src, values);
+    if (lang() === sourceLang(src)) return said;
     let plain: string;
     try {
       plain = format(src, values, sourceLang(src));

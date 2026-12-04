@@ -136,7 +136,7 @@ export function PassportPage({
   const onCode = async (text: string): Promise<true | string> => {
     const took = await take(text);
     if (took.kind === "no") return took.why;
-    if (took.kind === "login") return giveCode?.(took.code) ? true : words.os("此码无效");
+    if (took.kind === "login") return giveCode?.(took.code) ? true : words.os("This code isn’t valid.");
     if (took.kind === "met") setMet(took.met);
     return true;
   };
@@ -144,7 +144,7 @@ export function PassportPage({
   const pages: PageEntry[] = [
     {
       key: "me",
-      name: t("持有人"),
+      name: t("Holder"),
       old: false,
       alert: false,
       node: guest ? (
@@ -320,9 +320,9 @@ export function PassportPage({
   const panelPath = usePanelInfo((info) => info.path);
   const panelFrom = usePanelInfo((info) => info.from);
   const isSubPage = sub !== "" || panelPath.startsWith("/passport/");
-  const passportTitle = words.passport("护照");
+  const passportTitle = words.passport("Passport");
   const scanAction = (
-    <button type="button" className="pf-ic" aria-label={words.passport("扫码")} onClick={openScan}>
+    <button type="button" className="pf-ic" aria-label={words.passport("Scan")} onClick={openScan}>
       {SCAN}
     </button>
   );
@@ -336,7 +336,7 @@ export function PassportPage({
       title={passportTitle}
       picture={plainPicture}
       back={{
-        label: isSubPage || panelFrom !== undefined ? words.os("返回") : words.passport("返回桌面"),
+        label: isSubPage || panelFrom !== undefined ? words.os("Back") : words.passport("Home"),
         go: () => go(isSubPage ? "/passport" : "/"),
       }}
       actions={scanAction}
@@ -364,7 +364,7 @@ export function PassportPage({
           <button
             type="button"
             className="pf-nav"
-            aria-label={t("上一页")}
+            aria-label={t("Previous Page")}
             disabled={at <= 0}
             onClick={() => book.current?.go(book.current.turned() - 1)}
             onPointerEnter={() => book.current?.peek(-1, true)}
@@ -373,9 +373,16 @@ export function PassportPage({
             <Chevron />
           </button>
         ) : null}
-        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the booklet takes the arrow keys */}
         {/* biome-ignore lint/a11y/useSemanticElements: a booklet of leaves, not a form's fieldset */}
-        <div className="pf-book" ref={bookEl} tabIndex={0} role="group" aria-label={t("护照，左右翻页")} data-last={last}>
+        <div
+          className="pf-book"
+          ref={bookEl}
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: the booklet takes the arrow keys
+          tabIndex={0}
+          role="group"
+          aria-label={t("Passport, turn pages left or right")}
+          data-last={last}
+        >
           {wide ? <i className="pf-ground" /> : null}
           <div className="pf-board">{wide ? <i className="pf-emb" /> : null}</div>
           {leaves.map((leaf, i) => (
@@ -396,7 +403,7 @@ export function PassportPage({
           <button
             type="button"
             className={`pf-ribbon ${at === now ? "pf-here" : at < now ? "pf-ahead" : "pf-behind"}`}
-            aria-label={t("回到现在")}
+            aria-label={t("Back to Now")}
             onClick={() => book.current?.go(now, 60)}
           />
           <i className="pf-gutter" />
@@ -405,7 +412,7 @@ export function PassportPage({
           <button
             type="button"
             className="pf-nav pf-next"
-            aria-label={t("下一页")}
+            aria-label={t("Next Page")}
             disabled={at >= last}
             onClick={() => {
               if (book.current) turnOn(book.current, openAt);
@@ -457,7 +464,7 @@ export function PassportPage({
               n === now ? <i className="pf-rb" key="ribbon" /> : null,
               <button type="button" className={cls} key={n} onClick={() => book.current?.go(n)}>
                 <i />
-                <span className="pf-hidden">{t("第 {n} 页", { n })}</span>
+                <span className="pf-hidden">{t("Page {n}", { n })}</span>
               </button>,
             ];
           })}
@@ -472,8 +479,8 @@ export function PassportPage({
           label={
             shownCity
               ? shownCity.coordinator
-                ? words.passport("{city} · 协调者", { city: shownCity.name })
-                : words.passport("{city} · 居民", { city: shownCity.name })
+                ? words.passport("{city} · Coordinator", { city: shownCity.name })
+                : words.passport("{city} · Resident", { city: shownCity.name })
               : ""
           }
           frame={frame}
@@ -493,7 +500,7 @@ function Cover({ t }: { readonly t: T }): ReactNode {
     <div className="pf-face pf-cv">
       <span className="pf-zu">ZUZALU</span>
       <i className="pf-emb" role="img" aria-label="Zuzalu" />
-      <span className="pf-hint">{t("点一下翻开")}</span>
+      <span className="pf-hint">{t("Select to open")}</span>
     </div>
   );
 }
@@ -527,23 +534,23 @@ function HolderPage({
 }): ReactNode {
   return (
     <div className="pf-face pf-pg pf-me">
-      <p className="pf-k">{t("持有人")}</p>
+      <p className="pf-k">{t("Holder")}</p>
       <span className="pf-photo">
         <Contents>
           <Sigil value={did} size={84} />
         </Contents>
       </span>
-      <h3 className={name === "" ? "pf-none" : undefined}>{name === "" ? t("持照人") : name}</h3>
+      <h3 className={name === "" ? "pf-none" : undefined}>{name === "" ? t("Holder", { $ctx: "name placeholder" }) : name}</h3>
       <dl className="pf-facts">
         <div>
-          <dt>{tPassport("签证")}</dt>
+          <dt>{tPassport("Visa")}</dt>
           <dd>{fmt.number(visas)}</dd>
         </div>
       </dl>
       <div className="pf-foot">
         <button type="button" className="pf-btn" onClick={onShow}>
           {QR}
-          {t("出示")}
+          {t("Show")}
         </button>
       </div>
       <Mrz did={did} />
@@ -562,17 +569,21 @@ function Guest({
 }): ReactNode {
   return (
     <div className="pf-face pf-pg pf-me">
-      <p className="pf-k">{t("持有人")}</p>
-      <h3>{tPassport("欢迎")}</h3>
+      <p className="pf-k">{t("Holder")}</p>
+      <h3>{tPassport("Welcome")}</h3>
       {inApp ? (
-        <p className="pf-ln pf-bad">{t("当前在应用内置浏览器中打开，建议点右上角在系统浏览器（Safari / Chrome）中打开。")}</p>
+        <p className="pf-ln pf-bad">
+          {t(
+            "You’re in an in-app browser. Open the menu in the top-right corner and open this page in your system browser, like Safari or Chrome.",
+          )}
+        </p>
       ) : null}
       <div className="pf-col">
         <a className="pf-btn" href="/new">
-          {t("注册")}
+          {t("Sign Up")}
         </a>
         <a className="pf-btn pf-plain" href="/receive">
-          {t("登录")}
+          {t("Sign In")}
         </a>
       </div>
     </div>
@@ -587,7 +598,7 @@ function Span({ p, t }: { readonly p: VisaPage; readonly t: T }): ReactNode {
         <i className="pf-line" />
         <div className="pf-ends">
           <span>{fmt.date(p.from)}</span>
-          <span>{t("共 {n} 天", { n: Math.max(1, Math.round((p.until - p.from) / DAY)) })}</span>
+          <span>{t("{n} days", { n: Math.max(1, Math.round((p.until - p.from) / DAY)) })}</span>
           <span>{fmt.date(p.until)}</span>
         </div>
       </div>
@@ -597,8 +608,8 @@ function Span({ p, t }: { readonly p: VisaPage; readonly t: T }): ReactNode {
     <div className="pf-span pf-open">
       <i className="pf-line" />
       <div className="pf-ends">
-        <span>{t("{date} 起", { date: fmt.date(p.from) })}</span>
-        <span>{t("长期")}</span>
+        <span>{t("Since {date}", { date: fmt.date(p.from) })}</span>
+        <span>{t("Ongoing")}</span>
       </div>
     </div>
   );
@@ -634,14 +645,14 @@ function Visa({
     was.current = p.kind;
   }, [p.kind]);
   const lived = p.kind === "resident" || p.kind === "past";
-  const role = p.coordinator ? tPassport("协调者") : tPassport("居民");
+  const role = p.coordinator ? tPassport("Coordinator") : tPassport("Resident");
   const line =
     p.kind === "held"
       ? p.inviter !== ""
-        ? tPassport("{name} 邀请你", { name: p.inviter })
-        : t("邀请你入城")
+        ? tPassport("{name} invites you", { name: p.inviter })
+        : t("You’re invited to join")
       : p.kind === "waiting"
-        ? t("申请已发送，等待协调者准入")
+        ? t("Application sent. Waiting for a coordinator to admit you.")
         : p.kind === "visit"
           ? p.about
           : "";
@@ -650,20 +661,20 @@ function Visa({
   ) : (
     <span className="pf-seal pf-ghost">
       {p.kind === "held"
-        ? tPassport("待领取", { $ctx: "Visa page stamp on the passport: invitation sent, not yet claimed" })
+        ? tPassport("Unclaimed", { $ctx: "Visa page stamp on the passport: invitation sent, not yet claimed" })
         : p.kind === "waiting"
-          ? tPassport("待准入")
-          : tPassport("参观")}
+          ? tPassport("Awaiting admission")
+          : tPassport("Visiting")}
     </span>
   );
   return (
     <div className={`pf-face pf-pg pf-${p.kind}`} style={{ "--h": p.hue } as CSSProperties}>
       <p className="pf-k">
-        {tPassport("签证")}
+        {tPassport("Visa")}
         {p.closed !== undefined ? (
-          <span className="pf-here">{t("城已关闭")}</span>
+          <span className="pf-here">{t("City closed")}</span>
         ) : p.here ? (
-          <span className="pf-here">{tPassport("当前所在")}</span>
+          <span className="pf-here">{tPassport("You’re here")}</span>
         ) : null}
       </p>
       <span className="pf-mark">
@@ -676,7 +687,11 @@ function Visa({
       {lived ? <Span p={p} t={t} /> : null}
       {line !== "" ? <p className="pf-ln">{line}</p> : null}
       {guest && inApp && (p.kind === "held" || p.kind === "visit") ? (
-        <p className="pf-ln pf-bad">{t("当前在应用内置浏览器中打开，建议点右上角在系统浏览器（Safari / Chrome）中打开。")}</p>
+        <p className="pf-ln pf-bad">
+          {t(
+            "You’re in an in-app browser. Open the menu in the top-right corner and open this page in your system browser, like Safari or Chrome.",
+          )}
+        </p>
       ) : null}
       {p.error !== "" ? <p className="pf-ln pf-bad">{p.error}</p> : null}
       {seal}
@@ -684,7 +699,7 @@ function Visa({
         <>
           <input
             className="pf-field"
-            placeholder={t("邀请码（可不填）")}
+            placeholder={t("Invite code (optional)")}
             value={invite}
             autoComplete="off"
             onChange={(e) => setInvite(e.target.value)}
@@ -692,7 +707,7 @@ function Visa({
           {p.admit === "manual" && invite.trim() === "" ? (
             <input
               className="pf-field"
-              placeholder={t("自我介绍（可不填）")}
+              placeholder={t("Introduction (optional)")}
               value={note}
               maxLength={280}
               autoComplete="off"
@@ -705,20 +720,20 @@ function Visa({
         {p.kind === "resident" ? (
           <button type="button" className="pf-btn" onClick={onShow}>
             {QR}
-            {t("出示")}
+            {t("Show")}
           </button>
         ) : guest && (p.kind === "held" || p.kind === "visit") ? (
           <>
             <a className="pf-btn" href="/new">
-              {t("注册")}
+              {t("Sign Up")}
             </a>
             <a className="pf-btn pf-plain" href="/receive">
-              {t("登录")}
+              {t("Sign In")}
             </a>
           </>
         ) : p.kind === "held" ? (
           <button type="button" className="pf-btn" disabled={p.busy} onClick={() => void claim(p.city)}>
-            {t("入城")}
+            {t("Join")}
           </button>
         ) : p.kind === "visit" ? (
           <button
@@ -727,8 +742,8 @@ function Visa({
             disabled={p.busy || p.offline}
             onClick={() => void (note.trim() !== "" ? ask(p.city, invite, note) : ask(p.city, invite))}
           >
-            {tPassport("申请加入")}
-            {p.offline ? ` · ${t("要联网")}` : null}
+            {tPassport("Apply to Join")}
+            {p.offline ? ` · ${t("needs a connection")}` : null}
           </button>
         ) : null}
         <span className="pf-pn">{no}</span>
@@ -750,13 +765,13 @@ function Blank({
 }): ReactNode {
   return (
     <div className="pf-face pf-pg pf-blank">
-      <p className="pf-k">{tPassport("签证")}</p>
+      <p className="pf-k">{tPassport("Visa")}</p>
       <div className="pf-cen">
         <span className="pf-plus">+</span>
-        <b>{t("新的一页")}</b>
-        <span>{t("点开邀请链接，或扫邀请码")}</span>
+        <b>{t("New page")}</b>
+        <span>{t("Open an invite link, or scan an invite code.")}</span>
         <button type="button" className="pf-btn pf-plain" onClick={onScan}>
-          {tPassport("扫描邀请码")}
+          {tPassport("Scan Invite Code")}
         </button>
       </div>
       <div className="pf-foot">

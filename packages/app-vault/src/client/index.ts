@@ -69,7 +69,7 @@ function PendingVault(props: VaultProps & { readonly onNeed?: () => void }): Rea
   useEffect(() => {
     onNeed?.();
   }, [onNeed]);
-  const title = props.t("数据舱");
+  const title = props.t("Vault");
   const bar = props.renderFactorySlot("city.bar", { title, picture: { art: "seal" }, goBack: () => props.go("/settings") });
   const line = props.renderFactorySlot("city.line", {});
   return createElement("div", { className: "vault-frame" }, bar, line);
@@ -178,7 +178,7 @@ export async function apply(ctx: Context): Promise<void> {
     key: KEY,
     exact: [VAULT_HOME, "/settings/pod", "/vault"],
     prefixes: [`${VAULT_HOME}/`, "/vault/"],
-    title: () => tVault("数据舱"),
+    title: () => tVault("Vault"),
     wide: true,
     draws: () => [{ key: KEY, sub: "" }],
   });

@@ -20,7 +20,7 @@ const HOME = "/settings/log";
 const ID = /^b[a-z2-7]{20,}$/;
 
 const when = (at: number, t: T): string =>
-  at ? fmt.stamp(at) : t("身份创建", { $ctx: "Log time column: identity records have no time, so show this" });
+  at ? fmt.stamp(at) : t("Identity created", { $ctx: "Log time column: identity records have no time, so show this" });
 const said = (err: unknown): string => sentence("log", err instanceof Error ? err.message : String(err));
 
 type Open =
@@ -53,7 +53,7 @@ function Mark({ did }: { readonly did: string }): ReactNode {
 function Refused({ word, t }: { readonly word: string | undefined; readonly t: T }): ReactNode {
   return word === undefined ? null : (
     <span className="unkept" title={sentence("log", word)}>
-      {t("没收下")}
+      {t("Rejected")}
     </span>
   );
 }
@@ -106,11 +106,11 @@ export function LogPage(props: LogProps): ReactNode {
     if (list.current) list.current.scrollTop = 0;
   };
 
-  const logTitle = t("签名记录", { $ctx: "Page title: all signed records on this device" });
+  const logTitle = t("Signed Records", { $ctx: "Page title: all signed records on this device" });
   const parentAddress = at ? HOME : "/settings";
   const barActions = (
     <>
-      <span className="lg-sum">{t("{n} 条", { n: all.length })}</span>
+      <span className="lg-sum">{t("{n, plural, one {# record} other {# records}}", { n: all.length })}</span>
       <Actions {...props} />
     </>
   );
@@ -118,7 +118,7 @@ export function LogPage(props: LogProps): ReactNode {
     <PageBar
       title={logTitle}
       picture={<Picture art="stele" />}
-      back={{ label: t("返回"), go: () => (props.up ? props.up(parentAddress) : props.go(parentAddress)) }}
+      back={{ label: t("Back"), go: () => (props.up ? props.up(parentAddress) : props.go(parentAddress)) }}
       actions={barActions}
     />
   );
@@ -144,7 +144,7 @@ export function LogPage(props: LogProps): ReactNode {
         <div className="lg-cols">
           <nav className="lg-types">
             <button type="button" className={`lg-type${type ? "" : " on"}`} onClick={() => pick("")}>
-              <span>{t("全部", { $ctx: "Log: filter by type, all types" })}</span>
+              <span>{t("All", { $ctx: "Log: filter by type, all types" })}</span>
               <i>{all.length}</i>
             </button>
             {kinds.map(([ty, n]) => (
@@ -162,19 +162,19 @@ export function LogPage(props: LogProps): ReactNode {
             }}
           >
             <div className="lg-head" aria-hidden="true">
-              <span>{t("类型")}</span>
-              <span>{t("签名者")}</span>
-              <span>{t("时间")}</span>
+              <span>{t("Type")}</span>
+              <span>{t("Signed by")}</span>
+              <span>{t("Time")}</span>
             </div>
             {shown.slice(0, limit).map((r) => (
               <Row key={r.id} r={r} kind={word(r.type)} on={r.id === at} useName={props.useName} t={t} />
             ))}
             {shown.length > limit ? (
               <button type="button" className="lg-page" onClick={actions.more}>
-                {t("更早的 {n} 条", { n: Math.min(PAGE, shown.length - limit) })}
+                {t("{n, plural, one {Show # older record} other {Show # older records}}", { n: Math.min(PAGE, shown.length - limit) })}
               </button>
             ) : null}
-            {shown.length ? null : <p className="lg-none">{t("暂无记录")}</p>}
+            {shown.length ? null : <p className="lg-none">{t("No records yet")}</p>}
           </section>
           <aside className="lg-rec" ref={rec}>
             <Rec {...props} at={at} total={all.length} />
@@ -219,7 +219,7 @@ function Rec(props: LogProps & { readonly at: string; readonly total: number }):
   const r = useBook((b) => (at ? b.byId.get(at) : undefined));
   const stats = useBook((b) => b.stats);
   if (r) return <Opened {...props} r={r} />;
-  if (at) return <p className="lg-none">{t("记录不存在")}</p>;
+  if (at) return <p className="lg-none">{t("Record Not Found")}</p>;
   return <Stats total={total} stats={stats} t={t} />;
 }
 
@@ -269,15 +269,15 @@ function Opened({ r, useBook, useName, json, t }: LogProps & { readonly r: LogRe
         </span>
       </div>
       <dl className="lg-kv">
-        <dt>{t("指纹")}</dt>
+        <dt>{t("Record ID")}</dt>
         <dd>{r.id}</dd>
-        <dt>{t("依赖记录", { $note: "earlier records by the same author that this one depends on (deps)" })}</dt>
+        <dt>{t("Depends on", { $note: "earlier records by the same author that this one depends on (deps)" })}</dt>
         <dd>{refs(r.prev, (d) => byId.has(d))}</dd>
-        <dt>{t("指向", { $note: "identities or records this one points to (links)" })}</dt>
+        <dt>{t("Links to", { $note: "identities or records this one points to (links)" })}</dt>
         <dd>{refs(r.to ? [r.to] : [], () => false)}</dd>
         {r.refused !== undefined ? (
           <>
-            <dt>{t("没收下")}</dt>
+            <dt>{t("Rejected")}</dt>
             <dd>{sentence("log", r.refused)}</dd>
           </>
         ) : null}
@@ -293,19 +293,25 @@ function Stats({ total, stats, t }: { readonly total: number; readonly stats: Lo
       <div>
         <b>{total}</b>
         <span>
-          {t("{n, plural, other {条记录}}", { n: total, $note: "the number is shown separately before this; write only the unit" })}
+          {t("{n, plural, one {record} other {records}}", {
+            n: total,
+            $note: "the number is shown separately before this; write only the unit",
+          })}
         </span>
       </div>
       <div>
         <b>{stats.authors}</b>
         <span>
-          {t("{n, plural, other {个作者}}", { n: stats.authors, $note: "the number is shown separately before this; write only the unit" })}
+          {t("{n, plural, one {author} other {authors}}", {
+            n: stats.authors,
+            $note: "the number is shown separately before this; write only the unit",
+          })}
         </span>
       </div>
       <div>
         <b>{stats.mine}</b>
         <span>
-          {t("{n, plural, other {条为本人签名}}", {
+          {t("{n, plural, other {signed by you}}", {
             n: stats.mine,
             $note: "the number is shown separately before this; write only the rest of the sentence",
           })}
@@ -314,7 +320,7 @@ function Stats({ total, stats, t }: { readonly total: number; readonly stats: Lo
       <div>
         <b>{stats.pending}</b>
         <span>
-          {t("{n, plural, other {条未送出}}", {
+          {t("{n, plural, one {unsent} other {unsent}}", {
             n: stats.pending,
             $note: "the number is shown separately before this; write only the rest of the sentence",
           })}
@@ -323,7 +329,7 @@ function Stats({ total, stats, t }: { readonly total: number; readonly stats: Lo
       <div>
         <b>{stats.refused}</b>
         <span>
-          {t("{n, plural, other {条没收下}}", {
+          {t("{n, plural, one {rejected} other {rejected}}", {
             n: stats.refused,
             $note: "the number is shown separately before this; write only the rest of the sentence",
           })}
@@ -338,19 +344,28 @@ function Actions({ check, importFile, importText, exportFile, give, take, copy, 
   const close = (): void => setOpen(null);
 
   const took = (r: LogImport): void => {
-    const parts = [t("已接收 {n} 条", { n: r.kept })];
-    if (r.held) parts.push(t("已存在 {n}", { n: r.held }));
-    if (r.refused.length) parts.push(t("拒收 {n}", { n: r.refused.length }));
+    const parts = [t("{n, plural, one {Received # record} other {Received # records}}", { n: r.kept })];
+    if (r.held) parts.push(t("{n} already here", { n: r.held }));
+    if (r.refused.length) parts.push(t("{n} rejected", { n: r.refused.length }));
     toast(parts.join(" · "), r.refused.length > 0);
-    if (r.refused.length) setOpen({ kind: "lines", title: t("拒收 {n}", { n: r.refused.length }), lines: r.refused });
+    if (r.refused.length) setOpen({ kind: "lines", title: t("{n} rejected", { n: r.refused.length }), lines: r.refused });
   };
   const checkAll = async (): Promise<void> => {
     try {
       const r = await check();
-      const unchecked = r.unchecked ? ` · ${t("{n} 条现在读不到钥匙，没有验完", { n: r.unchecked })}` : "";
-      const head = r.failed.length ? t("{n} 条未通过验证", { n: r.failed.length }) : t("{n} 条全部通过验证", { n: r.passed });
+      const unchecked = r.unchecked
+        ? ` · ${t("{n, plural, one {# record couldn’t be verified because its key is unavailable.} other {# records couldn’t be verified because their keys are unavailable.}}", { n: r.unchecked })}`
+        : "";
+      const head = r.failed.length
+        ? t("{n, plural, one {# record couldn’t be verified} other {# records couldn’t be verified}}", { n: r.failed.length })
+        : t("{n, plural, one {# record verified} other {All # records verified}}", { n: r.passed });
       toast(head + unchecked, r.failed.length > 0 || r.unchecked > 0);
-      if (r.failed.length) setOpen({ kind: "lines", title: t("{n} 条未通过验证", { n: r.failed.length }), lines: r.failed });
+      if (r.failed.length)
+        setOpen({
+          kind: "lines",
+          title: t("{n, plural, one {# record couldn’t be verified} other {# records couldn’t be verified}}", { n: r.failed.length }),
+          lines: r.failed,
+        });
     } catch (e) {
       toast(said(e), true);
     }
@@ -363,8 +378,8 @@ function Actions({ check, importFile, importText, exportFile, give, take, copy, 
       if (choice === "take") return await take();
       const name =
         choice === "mine"
-          ? t("本人签名的记录", { $note: "file name of the export; .json is added after it" })
-          : t("全部记录", { $note: "file name of the export; .json is added after it" });
+          ? t("signed-records", { $note: "file name of the export; .json is added after it" })
+          : t("all-records", { $note: "file name of the export; .json is added after it" });
       const dump = await exportFile(choice, `${name}.json`);
       if (dump) setOpen({ kind: "dump", dump });
     } catch (e) {
@@ -394,9 +409,9 @@ function Actions({ check, importFile, importText, exportFile, give, take, copy, 
   return (
     <>
       <button type="button" className="lg-check" onClick={checkAll}>
-        {t("重新逐条验证")}
+        {t("Verify All Again")}
       </button>
-      <button type="button" className="lg-more" aria-label={t("导出与导入")} onClick={() => setOpen({ kind: "menu" })}>
+      <button type="button" className="lg-more" aria-label={t("Export and Import")} onClick={() => setOpen({ kind: "menu" })}>
         <MoreIcon />
       </button>
       {open?.kind === "menu" ? <MenuSheet onClose={close} choose={choose} pick={fromFile} t={t} /> : null}

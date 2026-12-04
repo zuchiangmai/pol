@@ -204,7 +204,7 @@ export function apply(ctx: Context): void {
     key: "app-hall",
     exact: ["/settings", ME],
     prefixes: ["/settings/"],
-    title: (path) => (trimmed(path) === ME ? tHall("身份") : words.kiln("设置")),
+    title: (path) => (trimmed(path) === ME ? tHall("Identity") : words.kiln("Settings")),
     wide: true,
     draws: (at) => [{ key: "app-hall", sub: hallSub(at) }],
   });

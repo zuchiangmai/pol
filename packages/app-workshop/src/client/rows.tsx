@@ -60,7 +60,7 @@ function SignRows({ types, say, t }: { readonly types: readonly string[]; readon
         <span className="what">
           {text} <code>{codes.join(" ")}</code>
         </span>
-        <span className={hot ? "who hot" : "who"}>{hot ? say("kiln")("敏感") : t("以你的身份")}</span>
+        <span className={hot ? "who hot" : "who"}>{hot ? say("kiln")("Sensitive") : t("As you")}</span>
       </div>
     ));
 }
@@ -68,15 +68,17 @@ function SignRows({ types, say, t }: { readonly types: readonly string[]; readon
 function grantRows(grants: Grants, say: Say, t: Parts["t"]): RowOf[] {
   const tNear = say("near");
   return [
-    ...(grants.data?.read ?? []).map((type): RowOf => ["i-sheet", t("读"), type, t("本机数据")]),
-    ...(grants.data?.write ?? []).map((type): RowOf => ["i-sheet", t("写"), type, t("本机数据")]),
-    ...(grants.files?.write ?? []).map((type): RowOf => ["i-file", t("存"), type, t("文件，先存本机再送到本城")]),
+    ...(grants.data?.read ?? []).map((type): RowOf => ["i-sheet", t("Read"), type, t("Data on this device")]),
+    ...(grants.data?.write ?? []).map((type): RowOf => ["i-sheet", t("Write"), type, t("Data on this device")]),
+    ...(grants.files?.write ?? []).map(
+      (type): RowOf => ["i-file", t("Store"), type, t("Files, kept on this device and then sent to the city")],
+    ),
     ...(grants.near?.topics ?? []).map(
       (topic): RowOf => [
         "i-link",
-        tNear("同网", { $ctx: "manifest.name" }),
+        tNear("Same Network", { $ctx: "manifest.name" }),
         topic,
-        tNear("发现同一网络或附近的设备，端到端加密传输", { $ctx: "manifest.about" }),
+        tNear("Finds devices on the same network or nearby and transfers with end-to-end encryption.", { $ctx: "manifest.about" }),
       ],
     ),
   ];
@@ -109,9 +111,10 @@ function ServiceRows({
         <Icon name="i-spark" />
       </span>
       <span className="what">
-        {optional.includes(svc) ? t("可选服务") : t("服务", { $ctx: "Row: city services the app uses" })} {serviceTitle(say, svc)}
+        {optional.includes(svc) ? t("Optional service") : t("Service", { $ctx: "Row: city services the app uses" })}{" "}
+        {serviceTitle(say, svc)}
       </span>
-      <span className={active.has(svc) ? "who ok" : "who"}>{active.has(svc) ? tIdentity("可用") : tIdentity("不可用")}</span>
+      <span className={active.has(svc) ? "who ok" : "who"}>{active.has(svc) ? tIdentity("Available") : tIdentity("Unavailable")}</span>
     </div>
   ));
 }
@@ -129,7 +132,7 @@ export function UpdateCard({ l, waiting, ...parts }: Parts & { readonly l: Listi
     <div className="confirm">
       <div className="head">
         <AppIcon app={l} size="sm" />
-        <h4>{t("新版本 {version} 多要了这些", { version: waiting.version })}</h4>
+        <h4>{t("Version {version} asks for more", { version: waiting.version })}</h4>
       </div>
       {any ? (
         <div className="rows">
@@ -142,7 +145,7 @@ export function UpdateCard({ l, waiting, ...parts }: Parts & { readonly l: Listi
       ) : null}
       <div className="foot">
         <button type="button" className="btn accent" disabled={current && missing.length > 0} onClick={() => void update(l.id)}>
-          {t("同意并更新")}
+          {t("Approve and Update")}
         </button>
       </div>
     </div>

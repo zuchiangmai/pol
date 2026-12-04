@@ -58,53 +58,54 @@ const EXTRA_CATEGORY: Readonly<Record<string, string>> = {
 const categoryIdOf = (name: string): string => CAPABILITY_BY_ID.get(name)?.category ?? EXTRA_CATEGORY[name] ?? "infra";
 const categoryTitleOf = (catId: string, t: T): string => {
   const title = SERVICE_CATEGORIES.find((c) => c.id === catId)?.title;
-  return title ? t(title) : t("其他");
+  return title ? t(title) : t("Other");
 };
 
 const named = (name: string, t: T): string =>
   ({
     ai: "AI",
-    stt: t("语音转写"),
-    zutalk: t("ZuTalk 实时字幕与额度"),
-    art: t("纪念章绘制"),
-    echo: t("回声多渠道检索"),
-    link: t("链接预览"),
-    shot: t("网页截图"),
-    geo: t("地点"),
+    stt: t("Speech to text"),
+    zutalk: t("ZuTalk Live Captions & Quota"),
+    art: t("Badge illustration"),
+    echo: t("Echo Multi-Channel Discovery"),
+    link: t("Link previews"),
+    shot: t("Web screenshots"),
+    geo: t("Places"),
     sola: "Social Layer",
     bsky: "Bluesky",
     farcaster: "Farcaster",
     x: "X",
     ins: "Instagram",
     fb: "Facebook",
-    live: t("现场匿名通行"),
+    live: t("Live Anonymous Pass"),
   })[name] ??
   CAPABILITY_BY_ID.get(name)?.title ??
   name;
 
 const describe = (name: string, t: T): string =>
   ({
-    ai: t("观点归纳、翻译与内容整理"),
-    stt: t("活动录音转文字"),
-    zutalk: t("签发实时字幕流密钥，执行社区转写与翻译"),
-    art: t("绘制活动纪念章与相关搜索"),
-    echo: t("跨公开社区、搜索引擎与社交平台检索活动提及"),
-    link: t("读取外部网页标题、摘要和题图"),
-    shot: t("为个人网站和链接生成预览截图"),
-    geo: t("搜索活动地点与坐标"),
-    feed: t("拉取播客节目的订阅源"),
-    sola: t("从 Social Layer 同步活动"),
-    bsky: t("连接 Bluesky 账号发帖、排期与回复"),
-    farcaster: t("连接 Farcaster 账号发 Cast、选频道与回复"),
-    x: t("连接 X 账号发连帖、排期与回复"),
-    ins: t("连接 Instagram 专业号发轮播图与管理评论"),
-    fb: t("连接 Facebook 公共主页发图文、排期与管理评论"),
-    live: t("盲签签发本场活动通行证并匿名代转现场观点"),
+    ai: t("Summarizes views, translates and organizes content"),
+    stt: t("Turns event recordings into text"),
+    zutalk: t("Issues live caption tokens and runs community transcription and translation"),
+    art: t("Draws event badges and runs related searches"),
+    echo: t("Searches event mentions across public communities, web search, and social platforms"),
+    link: t("Fetches titles, summaries and preview images from other websites"),
+    shot: t("Takes preview screenshots of personal websites and links"),
+    geo: t("Finds event places and their coordinates"),
+    feed: t("Fetches podcast feeds"),
+    sola: t("Syncs events from Social Layer"),
+    bsky: t("Connect Bluesky to post, schedule and reply"),
+    farcaster: t("Connect Farcaster to cast, choose channels and reply"),
+    x: t("Connect X to post threads, schedule and reply"),
+    ins: t("Connect an Instagram professional account to post carousels and manage comments"),
+    fb: t("Connect a Facebook Page to post updates, schedule and manage comments"),
+    live: t("Issues blind-signed live session passes and relays anonymous opinions"),
   })[name] ??
   CAPABILITY_BY_ID.get(name)?.summary ??
   "";
 
-const kindLabel = (kind: SourceKind, t: T): string => (kind === "city" ? t("城提供") : kind === "local" ? t("本机") : t("应用"));
+const kindLabel = (kind: SourceKind, t: T): string =>
+  kind === "city" ? t("From the city") : kind === "local" ? t("This device") : t("App");
 
 const sourceName = (s: ServiceSource, city: string): string => (s.kind === "city" && city ? city : s.label);
 
@@ -209,11 +210,11 @@ function Pane({
       {ordered.length ? (
         <>
           <Summary rows={ordered} city={city} resident={resident} t={t} />
-          <h3 className="hl-sub">{t("应用服务")}</h3>
+          <h3 className="hl-sub">{t("App services")}</h3>
           {ordered.length >= 4 && categoriesPresent.length >= 2 ? (
-            <div className="sv-cats" role="tablist" aria-label={t("按能力域筛选")}>
+            <div className="sv-cats" role="tablist" aria-label={t("Filter by capability domain")}>
               <button type="button" className={`sv-cat-chip${catFilter === "" ? " on" : ""}`} onClick={() => setCatFilter("")}>
-                {t("全部")}
+                {t("All")}
               </button>
               {categoriesPresent.map((c) => (
                 <button
@@ -234,12 +235,12 @@ function Pane({
           </ul>
         </>
       ) : (
-        <p className="hl-foot sv-empty">{t("还没有服务。")}</p>
+        <p className="hl-foot sv-empty">{t("No services yet")}</p>
       )}
 
       {social && social.length > 0 ? (
         <>
-          <h3 className="hl-sub">{t("社交平台账号")}</h3>
+          <h3 className="hl-sub">{t("Social accounts")}</h3>
           <ul className="plain set hl-rows sv-social-list">
             {social.map((item) => (
               <SocialRow key={item.platform} item={item} href={`${postPath}?connect=${item.platform}`} t={t} />
@@ -248,15 +249,15 @@ function Pane({
         </>
       ) : null}
 
-      <h3 className="hl-sub">{t("环境变量与密钥")}</h3>
+      <h3 className="hl-sub">{t("Environment variables and keys")}</h3>
       <ul className="plain set hl-rows sv-env-entry">
         <li className="sv-action-li">
           <button type="button" className="sv-action" onClick={() => setImportOpen(true)}>
             <span className="sv-row-main">
-              <b>{t("导入环境变量")}</b>
-              <span className="sv-desc">{t("粘贴 .env 内容或选择文件，批量写入本机密钥")}</span>
+              <b>{t("Import Environment Variables")}</b>
+              <span className="sv-desc">{t("Paste .env contents or choose a file to save keys on this device.")}</span>
             </span>
-            {totalKeys > 0 ? <span className="meta sv-count">{t("{n} 项", { n: totalKeys })}</span> : null}
+            {totalKeys > 0 ? <span className="meta sv-count">{t("{n}", { n: totalKeys })}</span> : null}
             <i className="hl-go" aria-hidden="true">
               ›
             </i>
@@ -266,17 +267,17 @@ function Pane({
           <li className="sv-action-li">
             <button type="button" className="sv-action" data-personal-ai="" onClick={() => setPersonalAiOpen(true)}>
               <span className="sv-row-main">
-                <b>{t("个人或本机 AI 来源 (BYOK / Ollama)")}</b>
+                <b>{t("Personal or Local AI Source (BYOK / Ollama)")}</b>
                 <span className="sv-desc">
                   {personalAi
-                    ? t("已配置 {label} · {model}（仅保存在本机，可离线独立工作）", {
+                    ? t("Configured {label} · {model} (stored locally, works offline)", {
                         label: personalAi.label,
                         model: personalAi.model,
                       })
-                    : t("自带 OpenRouter / OpenAI / DeepSeek 密钥或连接本机 Ollama，优先于城邦默认")}
+                    : t("Bring your own OpenRouter / OpenAI / DeepSeek key or connect local Ollama, overriding city default")}
                 </span>
               </span>
-              <span className={`sv-key-val${personalAi ? "" : " unset"}`}>{personalAi ? t("已配置") : t("未配置")}</span>
+              <span className={`sv-key-val${personalAi ? "" : " unset"}`}>{personalAi ? t("Configured") : t("Not configured")}</span>
               <i className="hl-go" aria-hidden="true">
                 ›
               </i>
@@ -294,7 +295,7 @@ function Pane({
         </div>
       ) : null}
 
-      <p className="hl-foot">{t("本机导入的密钥与变量仅保存在当前设备，不会同步到服务器。")}</p>
+      <p className="hl-foot">{t("Keys and variables imported here stay on this device and are never synced to a server.")}</p>
 
       <ImportSheet open={importOpen} onOpenChange={setImportOpen} importEnv={importEnv} toast={toast} t={t} />
       {configurePersonalAi ? (
@@ -337,21 +338,21 @@ function Summary({
   const custom = rows.filter(isNonCity).length;
   const headline =
     missing === 0
-      ? t("全部 {n} 项服务正常", { n: rows.length })
+      ? t("All {n} services are working", { n: rows.length })
       : available > 0
-        ? t("{available} 项可用，{missing} 项不可用", { available, missing })
-        : t("{n} 项不可用", { n: missing });
+        ? t("{available} available, {missing} unavailable", { available, missing })
+        : t("{n} unavailable", { n: missing });
   const detail = !city
-    ? t("未手动指定来源时，优先使用当前城邦提供的服务。")
+    ? t("When you don’t choose a source, services from the current city are used first.")
     : !resident
-      ? t("当前仅显示公开服务；成为 {city} 居民后可使用 AI、语音转写等更多服务。", { city })
+      ? t("Showing public services only. Become a resident of {city} to use AI, speech to text and more.", { city })
       : custom > 0
-        ? t("默认使用 {city} 提供的服务，其中 {n} 项使用其他来源。", { city, n: custom })
+        ? t("Using services from {city} by default. {n} use another source.", { city, n: custom })
         : missing > 0
-          ? t("可用服务由 {city} 提供；缺少来源的服务暂不可用。", { city })
-          : t("当前均由 {city} 提供，应用可直接使用。", { city });
+          ? t("Services come from {city}. Services without a source are unavailable.", { city })
+          : t("All provided by {city} and ready for apps to use.", { city });
   return (
-    <section className="sv-summary" aria-label={t("服务概览")}>
+    <section className="sv-summary" aria-label={t("Service Overview")}>
       <div className="sv-summary-head">
         <span className={`sv-dot ${missing > 0 ? "bad" : "ok"}`} aria-hidden="true" />
         <b>{headline}</b>
@@ -371,18 +372,21 @@ function Service({ row, choose, city, t }: Pick<Actions, "choose"> & { readonly 
 
   let control: ReactNode;
   if (switchable) {
-    const triggerLabel = active ? sourceName(active, city) : row.chosen !== undefined ? t("来源不可用") : t("跟随默认");
+    const triggerLabel = active ? sourceName(active, city) : row.chosen !== undefined ? t("Source unavailable") : t("Default");
     control = (
       <Select value={row.chosen ?? AUTO} onValueChange={(v) => void choose(row.name, v === AUTO ? undefined : v)}>
         <SelectTrigger
           className={`sv-pick${custom ? " custom" : !active ? " bad" : ""}`}
-          aria-label={t("{service} 的来源", { service: title })}
+          aria-label={t("Source for {service}", { service: title })}
         >
           <SelectValue>{triggerLabel}</SelectValue>
         </SelectTrigger>
         <SelectContent align="end">
-          <SelectItem value={AUTO} hint={defaultSource ? t("当前使用 {source}", { source: sourceName(defaultSource, city) }) : undefined}>
-            {t("跟随默认")}
+          <SelectItem
+            value={AUTO}
+            hint={defaultSource ? t("Currently using {source}", { source: sourceName(defaultSource, city) }) : undefined}
+          >
+            {t("Default")}
           </SelectItem>
           <SelectSeparator />
           {row.sources.map((s) => (
@@ -396,7 +400,7 @@ function Service({ row, choose, city, t }: Pick<Actions, "choose"> & { readonly 
   } else if (active) {
     control = <span className={`sv-source${custom ? " custom" : ""}`}>{sourceName(active, city)}</span>;
   } else {
-    control = <span className="sv-status bad">{t("不可用")}</span>;
+    control = <span className="sv-status bad">{t("Unavailable")}</span>;
   }
 
   return (
@@ -408,7 +412,9 @@ function Service({ row, choose, city, t }: Pick<Actions, "choose"> & { readonly 
         </span>
         {!active ? (
           <span className="sv-bad">
-            {row.sources.length > 0 && row.chosen !== undefined ? t("已选来源不可用，请切换其他来源") : t("没有来源，用到它的应用用不了")}
+            {row.sources.length > 0 && row.chosen !== undefined
+              ? t("The chosen source is unavailable. Choose another source.")
+              : t("No source. Apps that need it won’t work.")}
           </span>
         ) : info ? (
           <span className="sv-desc">{info}</span>
@@ -438,7 +444,7 @@ function Card({
           <span className="sv-badge">{kindLabel(card.source.kind, t)}</span>
         </div>
         {card.services.length ? (
-          <ul className="sv-tags" aria-label={t("提供的服务")}>
+          <ul className="sv-tags" aria-label={t("Provided services")}>
             {card.services.map((s) => (
               <li key={s} className="sv-tag">
                 {named(s, t)}
@@ -463,9 +469,9 @@ function Loose({ keys, onEdit, t }: { readonly keys: readonly SourceKey[]; reado
     <section className="sv-card">
       <header className="sv-card-head">
         <div className="sv-card-title">
-          <b>{t("未使用的密钥")}</b>
+          <b>{t("Unused keys")}</b>
         </div>
-        <p className="sv-card-note">{t("还没有来源用它们。")}</p>
+        <p className="sv-card-note">{t("No source uses them yet.")}</p>
       </header>
       <div className="sv-keys">
         {keys.map((k) => (
@@ -477,7 +483,7 @@ function Loose({ keys, onEdit, t }: { readonly keys: readonly SourceKey[]; reado
 }
 
 function KeyRow({ k, onEdit, t }: { readonly k: SourceKey; readonly onEdit: (key: SourceKey) => void; readonly t: T }) {
-  const where = k.hosts.length ? t("只发往 {hosts}", { hosts: k.hosts.join("、") }) : t("不发往任何网址");
+  const where = k.hosts.length ? t("Sent only to {hosts}", { hosts: k.hosts.join("、") }) : t("Not sent anywhere");
   return (
     <button type="button" className="sv-key" onClick={() => onEdit(k)}>
       <span className="sv-key-main">
@@ -485,7 +491,7 @@ function KeyRow({ k, onEdit, t }: { readonly k: SourceKey; readonly onEdit: (key
         {k.secret ? <span className={`sv-where${k.hosts.length === 0 ? " muted" : ""}`}>{where}</span> : null}
       </span>
       <span className={`sv-key-val${k.set ? "" : " unset"}`}>
-        {k.secret ? (k.set ? t("已设置") : t("未设置")) : (k.value ?? t("未设置"))}
+        {k.secret ? (k.set ? t("Set") : t("Not set")) : (k.value ?? t("Not set"))}
       </span>
       <i className="hl-go" aria-hidden="true">
         ›
@@ -524,7 +530,7 @@ function ImportSheet({
       setText(content);
       setErr("");
     } catch {
-      setErr(t("无法读取这个文件"));
+      setErr(t("Couldn’t read this file."));
     }
   };
 
@@ -535,12 +541,12 @@ function ImportSheet({
     try {
       const taken = await importEnv(text);
       if (taken === 0) {
-        setErr(t("没有识别到有效的环境变量，请按 KEY=VALUE 格式填写"));
+        setErr(t("No variables found. Enter one KEY=VALUE per line."));
         return;
       }
       setText("");
       onOpenChange(false);
-      toast(t("导入了 {n} 个变量", { n: taken }));
+      toast(t("Imported {n, plural, one {# variable} other {# variables}}", { n: taken }));
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     } finally {
@@ -552,22 +558,22 @@ function ImportSheet({
     <Sheet
       open={open}
       onOpenChange={(next) => (next ? onOpenChange(true) : close())}
-      title={t("导入环境变量")}
-      description={t("每行写一条 KEY=VALUE，支持 # 注释和 export 前缀。导入的密钥仅保存在这台设备上。")}
-      closeLabel={t("关闭")}
+      title={t("Import Environment Variables")}
+      description={t("Enter one KEY=VALUE per line. # comments and export prefixes are supported. Imported keys stay on this device.")}
+      closeLabel={t("Close")}
       dismissOutside={!text.trim()}
       {...(err ? { error: err } : {})}
       actions={
         <div className="sv-sheet-foot">
           <Button variant="secondary" disabled={busy} onClick={() => fileRef.current?.click()}>
-            {t("选择文件")}
+            {t("Choose File")}
           </Button>
           <div className="sv-sheet-end">
             <Button variant="ghost" disabled={busy} onClick={close}>
-              {t("取消")}
+              {t("Cancel")}
             </Button>
             <Button variant="primary" disabled={!text.trim() || busy} onClick={() => void submit()}>
-              {t("导入")}
+              {t("Import")}
             </Button>
           </div>
         </div>
@@ -575,10 +581,10 @@ function ImportSheet({
     >
       <input ref={fileRef} type="file" accept=".env,.txt,text/plain" className="sv-file" tabIndex={-1} onChange={(e) => void onFile(e)} />
       <Textarea
-        label={t(".env 内容")}
+        label={t(".env contents")}
         className="sv-mono"
         rows={6}
-        placeholder={t("粘贴 .env 文件的内容")}
+        placeholder={t("Paste the contents of a .env file")}
         value={text}
         onChange={(e) => {
           setText(e.target.value);
@@ -609,8 +615,8 @@ function KeySheet({
 
   if (!target) return null;
 
-  const where = target.hosts.length ? t("只发往 {hosts}", { hosts: target.hosts.join("、") }) : t("不发往任何网址");
-  const status = target.secret ? (target.set ? t("已设置（内容不可回读）") : t("未设置")) : (target.value ?? t("未设置"));
+  const where = target.hosts.length ? t("Sent only to {hosts}", { hosts: target.hosts.join("、") }) : t("Not sent anywhere");
+  const status = target.secret ? (target.set ? t("Set (can’t be shown again)") : t("Not set")) : (target.value ?? t("Not set"));
 
   const save = async (e: FormEvent): Promise<void> => {
     e.preventDefault();
@@ -620,7 +626,7 @@ function KeySheet({
     try {
       await setKey(target.name, value);
       onClose();
-      toast(t("已更新 {name}", { name: target.name }));
+      toast(t("Updated {name}", { name: target.name }));
     } catch (ex) {
       setErr(ex instanceof Error ? ex.message : String(ex));
     } finally {
@@ -639,7 +645,7 @@ function KeySheet({
     try {
       await deleteKey(target.name);
       onClose();
-      toast(t("已删除 {name}", { name: target.name }));
+      toast(t("Deleted {name}", { name: target.name }));
     } catch (ex) {
       setErr(ex instanceof Error ? ex.message : String(ex));
     } finally {
@@ -654,20 +660,20 @@ function KeySheet({
         if (!next) onClose();
       }}
       title={target.name}
-      closeLabel={t("关闭")}
+      closeLabel={t("Close")}
       className="sv-key-sheet"
       {...(err ? { error: err } : {})}
       actions={
         <div className="sv-sheet-foot">
           <Button variant="danger" disabled={busy} onClick={() => void remove()}>
-            {confirmDelete ? t("再点一次确认删除") : t("删除")}
+            {confirmDelete ? t("Select again to delete") : t("Delete")}
           </Button>
           <div className="sv-sheet-end">
             <Button variant="ghost" disabled={busy} onClick={onClose}>
-              {t("取消")}
+              {t("Cancel")}
             </Button>
             <Button variant="primary" type="submit" form={formId} disabled={busy || (target.secret && value === "")}>
-              {t("保存")}
+              {t("Save")}
             </Button>
           </div>
         </div>
@@ -675,23 +681,23 @@ function KeySheet({
     >
       <dl className="sv-meta-list">
         <div>
-          <dt>{t("当前状态")}</dt>
+          <dt>{t("Status")}</dt>
           <dd>{status}</dd>
         </div>
         {target.secret ? (
           <div>
-            <dt>{t("发送范围")}</dt>
+            <dt>{t("Allowed sites")}</dt>
             <dd>{where}</dd>
           </div>
         ) : null}
       </dl>
       <form id={formId} onSubmit={(e) => void save(e)}>
         <Input
-          label={target.secret ? t("新密钥值") : t("变量值")}
+          label={target.secret ? t("New key value") : t("Value")}
           className="sv-mono"
           type={target.secret ? "password" : "text"}
           autoComplete="off"
-          placeholder={target.secret ? t("输入新的密钥值") : t("输入新的值")}
+          placeholder={target.secret ? t("Enter a new key value") : t("Enter a new value")}
           value={value}
           onChange={(e) => {
             setValue(e.target.value);
@@ -762,7 +768,7 @@ function PersonalAiSheet({
       });
       setKey("");
       onOpenChange(false);
-      toast(t("已保存个人 AI 来源"));
+      toast(t("Saved personal AI source"));
     } catch (ex) {
       setErr(ex instanceof Error ? ex.message : String(ex));
     } finally {
@@ -777,7 +783,7 @@ function PersonalAiSheet({
     try {
       await clearPersonalAi();
       onOpenChange(false);
-      toast(t("已移除个人 AI 来源"));
+      toast(t("Removed personal AI source"));
     } catch (ex) {
       setErr(ex instanceof Error ? ex.message : String(ex));
     } finally {
@@ -791,23 +797,25 @@ function PersonalAiSheet({
       onOpenChange={(next) => {
         if (!next && !busy) onOpenChange(false);
       }}
-      title={t("个人或本机 AI 来源")}
-      description={t("密钥与地址仅保存在当前设备并按目标域名隔离发送；不依赖城邦主机，离线亦可对接本机 Ollama。")}
-      closeLabel={t("关闭")}
+      title={t("Personal or Local AI Source")}
+      description={t(
+        "Keys and URLs stay on this device and are scoped strictly to the target hostname. Works offline with local Ollama without a city host.",
+      )}
+      closeLabel={t("Close")}
       {...(err ? { error: err } : {})}
       actions={
         <div className="sv-sheet-foot">
           {current && clearPersonalAi ? (
             <Button variant="danger" disabled={busy} onClick={() => void clear()}>
-              {t("移除来源")}
+              {t("Remove Source")}
             </Button>
           ) : null}
           <div className="sv-sheet-end">
             <Button variant="ghost" disabled={busy} onClick={() => onOpenChange(false)}>
-              {t("取消")}
+              {t("Cancel")}
             </Button>
             <Button variant="primary" type="submit" form={formId} disabled={busy}>
-              {t("保存来源")}
+              {t("Save Source")}
             </Button>
           </div>
         </div>
@@ -821,17 +829,23 @@ function PersonalAiSheet({
         ))}
       </div>
       <form id={formId} className="sv-byok-form" onSubmit={(e) => void submit(e)}>
-        <Input label={t("来源名称")} value={label} onChange={(e) => setLabel(e.target.value)} />
+        <Input label={t("Source Name")} value={label} onChange={(e) => setLabel(e.target.value)} />
         <Input
-          label={t("OpenAI 兼容接口地址")}
+          label={t("OpenAI-Compatible Base URL")}
           className="sv-mono"
           placeholder="http://127.0.0.1:11434/v1"
           value={baseUrl}
           onChange={(e) => setBaseUrl(e.target.value)}
         />
-        <Input label={t("模型名称")} className="sv-mono" placeholder="qwen3:8b" value={model} onChange={(e) => setModel(e.target.value)} />
         <Input
-          label={current?.hasKey ? t("API 密钥（留空保留现有密钥）") : t("API 密钥（本机 Ollama 可留空）")}
+          label={t("Model Name")}
+          className="sv-mono"
+          placeholder="qwen3:8b"
+          value={model}
+          onChange={(e) => setModel(e.target.value)}
+        />
+        <Input
+          label={current?.hasKey ? t("API Key (leave blank to keep existing)") : t("API Key (optional for local Ollama)")}
           className="sv-mono"
           type="password"
           autoComplete="off"
@@ -840,7 +854,7 @@ function PersonalAiSheet({
         />
         <label className="sv-check">
           <input type="checkbox" checked={activate} onChange={(e) => setActivate(e.target.checked)} />
-          <span>{t("保存后立即切换 AI 服务使用此来源")}</span>
+          <span>{t("Switch AI service to this source immediately after saving")}</span>
         </label>
       </form>
     </Sheet>
@@ -850,12 +864,12 @@ function PersonalAiSheet({
 function SocialRow({ item, href, t }: { readonly item: SocialAccountState; readonly href: string; readonly t: T }) {
   const title = platformTitle(item.platform);
   const sub = item.broken
-    ? t("授权已失效，点击重新连接")
+    ? t("Authorization expired. Select to reconnect.")
     : item.on && item.account
       ? item.queued > 0
-        ? t("已连接 @{handle} · {n} 条排期中", { handle: item.account.handle, n: item.queued })
-        : t("已连接 @{handle}", { handle: item.account.handle })
-      : t("未连接账号");
+        ? t("Connected as @{handle} · {n} scheduled", { handle: item.account.handle, n: item.queued })
+        : t("Connected as @{handle}", { handle: item.account.handle })
+      : t("Not connected");
   return (
     <li className="sv-action-li">
       <a className="sv-action" href={href}>
@@ -864,7 +878,7 @@ function SocialRow({ item, href, t }: { readonly item: SocialAccountState; reado
           <span className={item.broken ? "sv-bad" : "sv-desc"}>{sub}</span>
         </span>
         <span className={`sv-key-val${item.on && !item.broken ? "" : " unset"}`}>
-          {item.broken ? t("需重连") : item.on ? t("已连接") : t("连接")}
+          {item.broken ? t("Reconnect needed") : item.on ? t("Connected") : t("Connect")}
         </span>
         <i className="hl-go" aria-hidden="true">
           ›

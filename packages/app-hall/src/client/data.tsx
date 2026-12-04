@@ -24,13 +24,13 @@ export function Data({ useHall, useKept, readSpace, recover, setSyncCity, keep, 
   }, [readSpace]);
   const onKeep = async (): Promise<void> => {
     try {
-      if (!(await keep())) toast(t("浏览器没有答应，空间不够时它可能清掉这些数据"), true);
+      if (!(await keep())) toast(t("The browser didn’t allow this, so it may clear this data when space runs low."), true);
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), true);
     }
   };
   const spaceLine = (used: string, quota: string): ReactNode => {
-    const line = t("已用 {used}，共 {quota}", { used, quota });
+    const line = t("{used} of {quota} used", { used, quota });
     const at = line.indexOf(used);
     if (at < 0) return <span className="meta">{line}</span>;
     return (
@@ -43,11 +43,11 @@ export function Data({ useHall, useKept, readSpace, recover, setSyncCity, keep, 
   };
   const share = space && space.quota > 0 ? Math.min(100, (space.used / space.quota) * 100) : 0;
   const waiting = [
-    d.pending ? t("{n} 条未发送", { n: d.pending }) : "",
-    files?.pending ? t("{n} 个文件未发送", { n: files.pending }) : "",
-    d.refused ? t("{n} 条被拒绝", { n: d.refused }) : "",
+    d.pending ? t("{n} not sent", { n: d.pending }) : "",
+    files?.pending ? t("{n} files not sent", { n: files.pending }) : "",
+    d.refused ? t("{n} rejected", { n: d.refused }) : "",
   ].filter(Boolean);
-  const sync = waiting.length ? waiting.join(" · ") : t("已是最新");
+  const sync = waiting.length ? waiting.join(" · ") : t("Up to date");
   const candidates = cities.filter(isSyncCandidate);
   const anchorEntry = syncCity ? cities.find((c) => c.did === syncCity) : undefined;
   const anchorClosed = anchorEntry?.closed !== undefined;
@@ -56,9 +56,9 @@ export function Data({ useHall, useKept, readSpace, recover, setSyncCity, keep, 
   const syncSummary = !known
     ? "…"
     : syncCity === ""
-      ? t("仅在本机 · 不属于任何城邦")
+      ? t("On this device · Not in any city")
       : anchorClosed && anchorEntry
-        ? t("{city}（已关闭）", { city: anchorEntry.name })
+        ? t("{city} (Closed)", { city: anchorEntry.name })
         : anchorEntry
           ? `${anchorEntry.name} · ${sync}`
           : sync;
@@ -72,29 +72,29 @@ export function Data({ useHall, useKept, readSpace, recover, setSyncCity, keep, 
               <i style={{ width: `${share}%` }} />
             </span>
           </div>
-          <p className="hl-foot">{t("{city} 为每位居民提供 {quota}。", { city, quota: fmt.bytes(space.quota) })}</p>
+          <p className="hl-foot">{t("{city} gives each resident {quota}.", { city, quota: fmt.bytes(space.quota) })}</p>
         </>
       ) : null}
       <ul className="plain set hl-rows">
         <li>
-          <span>{words["pol-hall"]("数据舱")}</span>
+          <span>{words["pol-hall"]("Vault")}</span>
           <a className="link" href="/settings/vault">
-            {words["pol-hall"]("打开数据舱")} ›
+            {words["pol-hall"]("Open Vault")} ›
           </a>
         </li>
         <li>
-          <span>{t("记录")}</span>
+          <span>{t("Records")}</span>
           <a className="link" href="/settings/log">
-            {known ? t("{n} 条", { n: d.records }) : "…"} ›
+            {known ? t("{n, plural, one {# record} other {# records}}", { n: d.records }) : "…"} ›
           </a>
         </li>
         <li>
-          <span>{t("同步")}</span>
+          <span>{t("Sync")}</span>
           {canSwitchSync ? (
             <span className="links">
               <span className={`meta${d.refused || anchorClosed ? " bad" : ""}`}>{syncSummary}</span>
               <button type="button" className="link" onClick={() => setPickingSync(true)}>
-                {t("更换")} ›
+                {t("Change")} ›
               </button>
             </span>
           ) : (
@@ -102,19 +102,19 @@ export function Data({ useHall, useKept, readSpace, recover, setSyncCity, keep, 
           )}
         </li>
         <li>
-          <span>{t("从城的服务器找回")}</span>
+          <span>{t("Recover from the City’s Server")}</span>
           <button type="button" className="link" onClick={() => setAsking(true)}>
-            {t("找回")} ›
+            {t("Recover")} ›
           </button>
         </li>
         <li>
-          <span>{t("防止浏览器清除")}</span>
+          <span>{t("Stop the browser from clearing data")}</span>
           <button
             type="button"
             role="switch"
             className={`hl-switch${kept?.persisted ? " on" : ""}`}
             aria-checked={!!kept?.persisted}
-            aria-label={t("防止浏览器清除")}
+            aria-label={t("Stop the browser from clearing data")}
             disabled={!kept || kept.persisted === true || !kept.can}
             onClick={() => void onKeep()}
           >
@@ -124,7 +124,7 @@ export function Data({ useHall, useKept, readSpace, recover, setSyncCity, keep, 
       </ul>
       {signed.length ? (
         <>
-          <h3 className="hl-sub">{t("最近签过的")}</h3>
+          <h3 className="hl-sub">{t("Recently Signed")}</h3>
           <ul className="plain set hl-rows">
             {signed.map((r) => (
               <li key={r.type + r.at}>
@@ -134,7 +134,7 @@ export function Data({ useHall, useKept, readSpace, recover, setSyncCity, keep, 
             ))}
             <li>
               <a className="link" href="/settings/log">
-                {t("全部签名记录…")}
+                {t("All Signed Records…")}
               </a>
             </li>
           </ul>
@@ -183,9 +183,9 @@ function Recover({
       const r = await recover();
       close();
       const n = r.after - r.before;
-      toast(n > 0 ? t("已找回 {n} 条记录", { n }) : t("本机已有这台服务器上的全部记录"));
+      toast(n > 0 ? t("Recovered {n} records", { n }) : t("This device already has every record from this server."));
     } catch (e) {
-      setErr((e instanceof Error && e.message) || t("找回失败"));
+      setErr((e instanceof Error && e.message) || t("Couldn’t recover. Try again."));
     } finally {
       setBusy(false);
     }
@@ -194,25 +194,27 @@ function Recover({
     <Sheet
       open={open}
       onOpenChange={(on) => (on ? onOpenChange(true) : close())}
-      title={t("从城的服务器找回")}
-      closeLabel={t("取消")}
+      title={t("Recover from the City’s Server")}
+      closeLabel={t("Cancel")}
       closable={false}
       {...(err ? { error: err } : {})}
       actions={
         <div className="hl-sheet-acts">
           <Button variant="primary" data-yes disabled={busy} onClick={() => void go()}>
-            {t("找回")}
+            {t("Recover")}
           </Button>
           <Button variant="ghost" onClick={close}>
-            {t("取消")}
+            {t("Cancel")}
           </Button>
         </div>
       }
     >
-      <p className="hl-sheet-meta">{t("将从此服务器获取你的记录")}</p>
+      <p className="hl-sheet-meta">{t("Your records will be fetched from this server.")}</p>
       <p className="hl-sheet-mono">{host}</p>
       <p className="hl-sheet-meta">
-        {t("和本城的主机再对一遍：本机缺的记录取回来，本机写的、主机还没有的送出去。不删除这台设备上的任何东西。")}
+        {t(
+          "Check again with this city’s server: get the records this device is missing, and send the records written here that the server doesn’t have yet. Nothing on this device is deleted.",
+        )}
       </p>
     </Sheet>
   );

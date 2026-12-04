@@ -393,12 +393,6 @@
     "src/apps/archive/index.js"
    ]
   },
-  "1bek1il59ag": {
-   "s": "内容",
-   "f": [
-    "src/apps/archive/index.js"
-   ]
-  },
   "0vpitijx3ur": {
    "s": "删除此素材？",
    "prev": [
@@ -2847,12 +2841,6 @@
     "src/apps/echo/view.jsx"
    ]
   },
-  "1ok1tml6n1j": {
-   "s": "浏览",
-   "f": [
-    "src/apps/echo/view.jsx"
-   ]
-  },
   "26izr1yaky6": {
    "s": "添加 {n} 件",
    "prev": [
@@ -2939,6 +2927,19 @@
    "f": [
     "src/apps/echo/index.js",
     "src/apps/echo/view.jsx"
+   ]
+  },
+  "05tmc5bst8m": {
+   "s": "Select",
+   "f": [
+    "src/apps/echo/view.jsx"
+   ]
+  },
+  "1v571baqeqy": {
+   "s": "Echo",
+   "ctx": "manifest.name",
+   "f": [
+    "src/apps/echo/manifest.js"
    ]
   }
  },
@@ -4239,12 +4240,6 @@
     "src/apps/embassy/work.jsx"
    ]
   },
-  "19ftzuudrji": {
-   "s": "待准入",
-   "f": [
-    "src/apps/embassy/work.jsx"
-   ]
-  },
   "0s5xpnbcrfb": {
    "s": "按名字",
    "f": [
@@ -4983,6 +4978,26 @@
   "16b24r3zb8x": {
    "s": "表态",
    "ctx": "Button: go to the proposal page to agree or object",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "05ko7d20n8t": {
+   "s": "More",
+   "f": [
+    "src/apps/embassy/work.jsx"
+   ]
+  },
+  "274mqwpcsii": {
+   "s": "None",
+   "ctx": "One fact entry: holds no role",
+   "f": [
+    "src/apps/embassy/council.jsx",
+    "src/apps/embassy/index.js"
+   ]
+  },
+  "0xdvh7jd0mp": {
+   "s": "Signature",
    "f": [
     "src/apps/embassy/work.jsx"
    ]
@@ -7116,6 +7131,13 @@
    "f": [
     "src/apps/events/index.js"
    ]
+  },
+  "0w6ysoj0kj4": {
+   "s": "Status",
+   "f": [
+    "src/apps/events/manage/csv.ts",
+    "src/apps/events/manage/guests.tsx"
+   ]
   }
  },
  "files": {
@@ -7203,12 +7225,6 @@
     "src/apps/garden/view.jsx"
    ]
   },
-  "1l34ddax2pt": {
-   "s": "下架",
-   "f": [
-    "src/apps/garden/index.js"
-   ]
-  },
   "0yge52bz30t": {
    "s": "不支持此类文件",
    "f": [
@@ -7232,15 +7248,6 @@
   },
   "23x9g86ggwt": {
    "s": "二维码",
-   "f": [
-    "src/apps/garden/index.js"
-   ]
-  },
-  "00c2lpxrk1n": {
-   "s": "仅{city}居民可发布",
-   "prev": [
-    "11b0omkwiw7"
-   ],
    "f": [
     "src/apps/garden/index.js"
    ]
@@ -7737,12 +7744,6 @@
     "src/apps/garden/view.jsx"
    ]
   },
-  "1u560hx3vzd": {
-   "s": "重新发布",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
   "1ckaj2o38o1": {
    "s": "首行作为表头",
    "f": [
@@ -8050,40 +8051,38 @@
    "f": [
     "src/lib/card-core.ts"
    ]
+  },
+  "1py7ajeaano": {
+   "s": "URL",
+   "f": [
+    "src/apps/garden/index.js"
+   ]
+  },
+  "1esvztk2tm9": {
+   "s": "Only residents of {city} can publish.",
+   "prev": [
+    "11b0omkwiw7"
+   ],
+   "f": [
+    "src/apps/garden/index.js"
+   ]
+  },
+  "1t5hpt58yos": {
+   "s": "Publish Again",
+   "f": [
+    "src/apps/garden/view.jsx"
+   ]
+  },
+  "0vgtjmrbhm4": {
+   "s": "Garden",
+   "f": [
+    "src/apps/garden/index.js"
+   ]
   }
  },
  "hall": {
-  "05rrfi2suvh": {
-   "s": "从城的服务器找回",
-   "f": [
-    "src/apps/hall/index.js",
-    "src/apps/hall/view.jsx"
-   ]
-  },
   "053cv2wa6a3": {
    "s": "取消",
-   "f": [
-    "src/apps/hall/index.js"
-   ]
-  },
-  "1dy4jhayydy": {
-   "s": "将从此服务器获取你的记录",
-   "prev": [
-    "1onnir5nlpv"
-   ],
-   "f": [
-    "src/apps/hall/index.js"
-   ]
-  },
-  "0fbpgsczav1": {
-   "s": "找回",
-   "f": [
-    "src/apps/hall/index.js",
-    "src/apps/hall/view.jsx"
-   ]
-  },
-  "1w87g7q7ae3": {
-   "s": "找回失败",
    "f": [
     "src/apps/hall/index.js"
    ]
@@ -8114,41 +8113,8 @@
     "src/apps/hall/view.jsx"
    ]
   },
-  "2fx890whjtc": {
-   "s": "{n} 项待处理",
-   "f": [
-    "src/apps/hall/view.jsx"
-   ]
-  },
-  "0ewwtlrdd07": {
-   "s": "一切正常",
-   "f": [
-    "src/apps/hall/view.jsx"
-   ]
-  },
-  "23q314ed60l": {
-   "s": "上传语言包",
-   "f": [
-    "src/apps/hall/view.jsx"
-   ]
-  },
-  "1fyuvv2hn3q": {
-   "s": "下载待译文本",
-   "prev": [
-    "1pxyv7yupe4"
-   ],
-   "f": [
-    "src/apps/hall/view.jsx"
-   ]
-  },
   "0t5tkpeuq53": {
    "s": "停用",
-   "f": [
-    "src/apps/hall/view.jsx"
-   ]
-  },
-  "219jil71gxz": {
-   "s": "全部语言",
    "f": [
     "src/apps/hall/view.jsx"
    ]
@@ -8213,12 +8179,6 @@
     "src/apps/hall/view.jsx"
    ]
   },
-  "12cn4zi1e9b": {
-   "s": "界面语言",
-   "f": [
-    "src/apps/hall/view.jsx"
-   ]
-  },
   "00vzq7l8wd4": {
    "s": "记录",
    "f": [
@@ -8233,12 +8193,6 @@
   },
   "1tjux6llxhq": {
    "s": "身份",
-   "f": [
-    "src/apps/hall/view.jsx"
-   ]
-  },
-  "1573l4kfw6a": {
-   "s": "运行中",
    "f": [
     "src/apps/hall/view.jsx"
    ]
@@ -8269,6 +8223,98 @@
   },
   "0wwqg8eyh8w": {
    "s": "Apps",
+   "f": [
+    "src/apps/hall/view.jsx"
+   ]
+  },
+  "1m67fnyxzs5": {
+   "s": "Records",
+   "f": [
+    "src/apps/hall/view.jsx"
+   ]
+  },
+  "23tib612scc": {
+   "s": "{n, plural, one {# record} other {# records}}",
+   "f": [
+    "src/apps/hall/view.jsx"
+   ]
+  },
+  "0k13fki1h0g": {
+   "s": "Recover from the City’s Server",
+   "f": [
+    "src/apps/hall/index.js",
+    "src/apps/hall/view.jsx"
+   ]
+  },
+  "0o3r7ivswd6": {
+   "s": "Recover",
+   "f": [
+    "src/apps/hall/index.js",
+    "src/apps/hall/view.jsx"
+   ]
+  },
+  "2ba8nzr2sw3": {
+   "s": "Couldn’t recover. Try again.",
+   "f": [
+    "src/apps/hall/index.js"
+   ]
+  },
+  "1bm5zscauco": {
+   "s": "Cancel",
+   "f": [
+    "src/apps/hall/index.js"
+   ]
+  },
+  "0rxod4qpwj2": {
+   "s": "Your records will be fetched from this server.",
+   "prev": [
+    "1onnir5nlpv"
+   ],
+   "f": [
+    "src/apps/hall/index.js"
+   ]
+  },
+  "2d6xzztc00c": {
+   "s": "All Languages",
+   "f": [
+    "src/apps/hall/view.jsx"
+   ]
+  },
+  "0f4pafiep06": {
+   "s": "Interface language",
+   "f": [
+    "src/apps/hall/view.jsx"
+   ]
+  },
+  "0xp1u7rtetb": {
+   "s": "Download Strings to Translate",
+   "prev": [
+    "1pxyv7yupe4"
+   ],
+   "f": [
+    "src/apps/hall/view.jsx"
+   ]
+  },
+  "162x1fbz0og": {
+   "s": "Upload Language Pack",
+   "f": [
+    "src/apps/hall/view.jsx"
+   ]
+  },
+  "0rj1ngyto0o": {
+   "s": "Language",
+   "f": [
+    "src/apps/hall/view.jsx"
+   ]
+  },
+  "1z3udzc4a88": {
+   "s": "Data",
+   "f": [
+    "src/apps/hall/view.jsx"
+   ]
+  },
+  "02ya9mwuy6n": {
+   "s": "Home",
    "f": [
     "src/apps/hall/view.jsx"
    ]
@@ -11499,6 +11545,14 @@
    "f": [
     "src/apps/health/whoop.tsx"
    ]
+  },
+  "1yxsvxh3lml": {
+   "s": "Change",
+   "ctx": "import review row",
+   "f": [
+    "src/apps/health/manual.tsx",
+    "src/apps/health/review.tsx"
+   ]
   }
  },
  "health-desk": {
@@ -12367,12 +12421,6 @@
     "src/apps/identity/index.js"
    ]
   },
-  "14jmjjg7tfs": {
-   "s": "已停用",
-   "f": [
-    "src/apps/identity/index.js"
-   ]
-  },
   "0a3okt8gika": {
    "s": "已复制",
    "f": [
@@ -12403,12 +12451,6 @@
     "src/apps/identity/index.js"
    ]
   },
-  "03kah31e8h7": {
-   "s": "更新",
-   "f": [
-    "src/apps/identity/index.js"
-   ]
-  },
   "07etff3xdyq": {
    "s": "未公开",
    "f": [
@@ -12423,12 +12465,6 @@
   },
   "24ud4ot9utf": {
    "s": "查看",
-   "f": [
-    "src/apps/identity/index.js"
-   ]
-  },
-  "0godrfz1cuv": {
-   "s": "欢迎",
    "f": [
     "src/apps/identity/index.js"
    ]
@@ -12494,6 +12530,18 @@
    "f": [
     "src/apps/identity/manifest.js"
    ]
+  },
+  "1hikkpwixsm": {
+   "s": "Unavailable",
+   "f": [
+    "src/apps/identity/index.js"
+   ]
+  },
+  "05oh4lfelwg": {
+   "s": "Available",
+   "f": [
+    "src/apps/identity/index.js"
+   ]
   }
  },
  "kernel": {
@@ -12528,12 +12576,6 @@
     "src/kernel/trace.js"
    ]
   },
-  "1573l4kfw6a": {
-   "s": "运行中",
-   "f": [
-    "src/kernel/trace.js"
-   ]
-  },
   "1huqgf0cf80": {
    "s": "下一步",
    "f": [
@@ -12564,13 +12606,6 @@
   },
   "0atoyjl7ray": {
    "s": "名字",
-   "f": [
-    "src/kernel/trusted.js"
-   ]
-  },
-  "08ev1w12f5q": {
-   "s": "安装",
-   "key": true,
    "f": [
     "src/kernel/trusted.js"
    ]
@@ -12621,12 +12656,6 @@
     "src/kernel/trusted.js"
    ]
   },
-  "0godrfz1cuv": {
-   "s": "欢迎",
-   "f": [
-    "src/kernel/trusted.js"
-   ]
-  },
   "0pphej4py49": {
    "s": "此码无效",
    "f": [
@@ -12650,12 +12679,6 @@
   },
   "178txx1jzg2": {
    "s": "确认",
-   "f": [
-    "src/kernel/trusted.js"
-   ]
-  },
-  "095xkelfdg5": {
-   "s": "系统",
    "f": [
     "src/kernel/trusted.js"
    ]
@@ -12792,6 +12815,24 @@
     "src/kernel/keyring.js",
     "src/kernel/trusted.js"
    ]
+  },
+  "1z57eyi5dfo": {
+   "s": "Close",
+   "f": [
+    "src/kernel/trusted.js"
+   ]
+  },
+  "0oupwk6przu": {
+   "s": "System",
+   "f": [
+    "src/kernel/trusted.js"
+   ]
+  },
+  "1byqz2gmpay": {
+   "s": "Running",
+   "f": [
+    "src/kernel/trace.js"
+   ]
   }
  },
  "keys": {
@@ -12829,14 +12870,6 @@
     "src/apps/kiln/index.js"
    ]
   },
-  "02f1pszic0d": {
-   "s": "发布应用",
-   "note": "把自己做的应用发到本城的工坊",
-   "f": [
-    "src/apps/kiln/index.js",
-    "src/apps/kiln/view.jsx"
-   ]
-  },
   "053cv2wa6a3": {
    "s": "取消",
    "f": [
@@ -12869,12 +12902,6 @@
   },
   "0jj4z4tixy4": {
    "s": "文件过大",
-   "f": [
-    "src/apps/kiln/index.js"
-   ]
-  },
-  "1d9qnhtiwwn": {
-   "s": "更新说明",
    "f": [
     "src/apps/kiln/index.js"
    ]
@@ -12927,24 +12954,6 @@
     "src/apps/kiln/manifest.js"
    ]
   },
-  "13415l0imfq": {
-   "s": "作者",
-   "f": [
-    "src/apps/kiln/view.jsx"
-   ]
-  },
-  "0xlrhmtkyxi": {
-   "s": "内置应用",
-   "f": [
-    "src/apps/kiln/view.jsx"
-   ]
-  },
-  "1ks5hmvdjcz": {
-   "s": "卸载",
-   "f": [
-    "src/apps/kiln/view.jsx"
-   ]
-  },
   "0rx65blmme3": {
    "s": "历史版本",
    "f": [
@@ -12957,50 +12966,14 @@
     "src/apps/kiln/view.jsx"
    ]
   },
-  "00qn3ck99qu": {
-   "s": "工坊中没有此应用",
-   "prev": [
-    "1x0cupk3esn"
-   ],
-   "f": [
-    "src/apps/kiln/view.jsx"
-   ]
-  },
-  "16ezq8evh55": {
-   "s": "已在本城下架",
-   "f": [
-    "src/apps/kiln/view.jsx"
-   ]
-  },
   "190sks1qzso": {
    "s": "已撤回",
    "f": [
     "src/apps/kiln/view.jsx"
    ]
   },
-  "0rat9j2ds40": {
-   "s": "敏感",
-   "f": [
-    "src/apps/kiln/view.jsx"
-   ]
-  },
-  "20bkl00tbzh": {
-   "s": "暂无应用",
-   "prev": [
-    "0vyfloggkvt"
-   ],
-   "f": [
-    "src/apps/kiln/view.jsx"
-   ]
-  },
   "0imqxn3uf81": {
    "s": "未找到",
-   "f": [
-    "src/apps/kiln/view.jsx"
-   ]
-  },
-  "0rmlg6bpdyk": {
-   "s": "权限",
    "f": [
     "src/apps/kiln/view.jsx"
    ]
@@ -13040,13 +13013,6 @@
     "src/apps/kiln/view.jsx"
    ]
   },
-  "0q89zhlcqx3": {
-   "s": "安装",
-   "ctx": "Button: install this app",
-   "f": [
-    "src/apps/kiln/view.jsx"
-   ]
-  },
   "1y1s1svweaa": {
    "s": "来源",
    "ctx": "App page: which city hosts this app, or built-in app",
@@ -13063,6 +13029,132 @@
   "1mge26ozluc": {
    "s": "Settings",
    "f": [
+    "src/apps/kiln/view.jsx"
+   ]
+  },
+  "0tim3yuk3wo": {
+   "s": "Short description",
+   "f": [
+    "src/apps/kiln/index.js"
+   ]
+  },
+  "07gqysfvinh": {
+   "s": "Name",
+   "f": [
+    "src/apps/kiln/index.js"
+   ]
+  },
+  "13tkxglrvlq": {
+   "s": "Version",
+   "f": [
+    "src/apps/kiln/index.js",
+    "src/apps/kiln/view.jsx"
+   ]
+  },
+  "0xc3fqzc26t": {
+   "s": "Publish",
+   "f": [
+    "src/apps/kiln/index.js"
+   ]
+  },
+  "2carxlpniyw": {
+   "s": "Release notes",
+   "f": [
+    "src/apps/kiln/index.js"
+   ]
+  },
+  "0juvakgj2mm": {
+   "s": "Unpublished in this city",
+   "f": [
+    "src/apps/kiln/view.jsx"
+   ]
+  },
+  "244cp1o6cac": {
+   "s": "Sensitive",
+   "f": [
+    "src/apps/kiln/view.jsx"
+   ]
+  },
+  "15tjuswigz6": {
+   "s": "Permissions",
+   "f": [
+    "src/apps/kiln/view.jsx"
+   ]
+  },
+  "2gium6zpxfu": {
+   "s": "Uninstall",
+   "f": [
+    "src/apps/kiln/view.jsx"
+   ]
+  },
+  "0rz27xfugf2": {
+   "s": "Open",
+   "ctx": "Button: open this app",
+   "f": [
+    "src/apps/kiln/view.jsx"
+   ]
+  },
+  "1kw3p23hde1": {
+   "s": "Install",
+   "ctx": "Button: install this app",
+   "f": [
+    "src/apps/kiln/view.jsx"
+   ]
+  },
+  "1hbrq6duw8g": {
+   "s": "Version History",
+   "f": [
+    "src/apps/kiln/view.jsx"
+   ]
+  },
+  "0t3pfi71wmz": {
+   "s": "Source",
+   "ctx": "App page: which city hosts this app, or built-in app",
+   "f": [
+    "src/apps/kiln/view.jsx"
+   ]
+  },
+  "1gy4a9b8gbh": {
+   "s": "Built-in app",
+   "f": [
+    "src/apps/kiln/view.jsx"
+   ]
+  },
+  "0a8upir2zdx": {
+   "s": "Author",
+   "f": [
+    "src/apps/kiln/view.jsx"
+   ]
+  },
+  "0hzg5xj12qy": {
+   "s": "No apps yet",
+   "prev": [
+    "0vyfloggkvt"
+   ],
+   "f": [
+    "src/apps/kiln/view.jsx"
+   ]
+  },
+  "0yhw4l1o6rm": {
+   "s": "No results",
+   "f": [
+    "src/apps/kiln/view.jsx"
+   ]
+  },
+  "2cda7nczpqk": {
+   "s": "This app isn’t in the Workshop.",
+   "prev": [
+    "1x0cupk3esn"
+   ],
+   "f": [
+    "src/apps/kiln/view.jsx"
+   ]
+  },
+  "14k7cxxlu1u": {
+   "s": "Publish App",
+   "note": "把自己做的应用发到本城的工坊",
+   "f": [
+    "src/apps/kiln/index.js",
     "src/apps/kiln/view.jsx"
    ]
   }
@@ -13125,12 +13217,6 @@
    "f": [
     "src/apps/live/index.js",
     "src/apps/live/view.jsx"
-   ]
-  },
-  "1bek1il59ag": {
-   "s": "内容",
-   "f": [
-    "src/apps/live/index.js"
    ]
   },
   "2c0tgupul8k": {
@@ -13379,12 +13465,6 @@
     "src/apps/local/index.js"
    ]
   },
-  "0kg4i64dlr1": {
-   "s": "口令",
-   "f": [
-    "src/apps/local/index.js"
-   ]
-  },
   "1eb6p02jf90": {
    "s": "复制",
    "f": [
@@ -13411,12 +13491,6 @@
   },
   "1fhjj0tyh4l": {
    "s": "文字",
-   "f": [
-    "src/apps/local/index.js"
-   ]
-  },
-  "0godrfz1cuv": {
-   "s": "欢迎",
    "f": [
     "src/apps/local/index.js"
    ]
@@ -13618,37 +13692,6 @@
   }
  },
  "log": {
-  "10h9s76219s": {
-   "s": "{n} 条全部通过验证",
-   "prev": [
-    "0lfnxnz1nor"
-   ],
-   "f": [
-    "src/apps/log/index.js"
-   ]
-  },
-  "2212ipvm6ww": {
-   "s": "{n} 条未通过验证",
-   "f": [
-    "src/apps/log/index.js"
-   ]
-  },
-  "0cl6zv0a9dn": {
-   "s": "全部记录",
-   "note": "导出的文件名，后面会接 .json",
-   "f": [
-    "src/apps/log/index.js"
-   ]
-  },
-  "29byfat4yi4": {
-   "s": "其中没有记录",
-   "prev": [
-    "0qw13djn8mi"
-   ],
-   "f": [
-    "src/apps/log/index.js"
-   ]
-  },
   "053cv2wa6a3": {
    "s": "取消",
    "f": [
@@ -13667,70 +13710,6 @@
     "src/apps/log/index.js"
    ]
   },
-  "0ku6e4nn29b": {
-   "s": "导出全部",
-   "f": [
-    "src/apps/log/index.js"
-   ]
-  },
-  "1bfcch30e0i": {
-   "s": "导出本人签名的记录",
-   "f": [
-    "src/apps/log/index.js"
-   ]
-  },
-  "11lutdnn11g": {
-   "s": "已存在 {n}",
-   "prev": [
-    "2c1jvros4mn"
-   ],
-   "f": [
-    "src/apps/log/index.js"
-   ]
-  },
-  "28ctc95vo2d": {
-   "s": "已接收 {n} 条",
-   "prev": [
-    "1er2db6uem0"
-   ],
-   "f": [
-    "src/apps/log/index.js"
-   ]
-  },
-  "2e2yr178wmy": {
-   "s": "当面发送",
-   "f": [
-    "src/apps/log/index.js"
-   ]
-  },
-  "06uwcgy4c5l": {
-   "s": "当面接收",
-   "prev": [
-    "225cubbj3m2"
-   ],
-   "f": [
-    "src/apps/log/index.js"
-   ]
-  },
-  "11qx4k2za5w": {
-   "s": "拒收 {n}",
-   "f": [
-    "src/apps/log/index.js"
-   ]
-  },
-  "29tmvrrihub": {
-   "s": "本人签名的记录",
-   "note": "导出的文件名，后面会接 .json",
-   "f": [
-    "src/apps/log/index.js"
-   ]
-  },
-  "0qpdkj742rm": {
-   "s": "粘贴导入",
-   "f": [
-    "src/apps/log/index.js"
-   ]
-  },
   "0l4klku45o8": {
    "s": "全部已签名记录的查验、导出与导入",
    "ctx": "manifest.about",
@@ -13745,58 +13724,8 @@
     "src/apps/log/manifest.js"
    ]
   },
-  "1r203hppenu": {
-   "s": "{n, plural, other {个作者}}",
-   "note": "数字在前面单独显示，这里只写单位",
-   "f": [
-    "src/apps/log/view.jsx"
-   ]
-  },
-  "276ihzu4xcj": {
-   "s": "{n, plural, other {条为本人签名}}",
-   "note": "数字在前面单独显示，这里只写后半句",
-   "prev": [
-    "1bz48wy1ls3"
-   ],
-   "f": [
-    "src/apps/log/view.jsx"
-   ]
-  },
-  "12t093jbiiy": {
-   "s": "{n, plural, other {条记录}}",
-   "note": "数字在前面单独显示，这里只写单位",
-   "f": [
-    "src/apps/log/view.jsx"
-   ]
-  },
   "0cqnp6v4b3a": {
    "s": "{n} 条",
-   "f": [
-    "src/apps/log/view.jsx"
-   ]
-  },
-  "2gkcbt0xkro": {
-   "s": "依赖记录",
-   "note": "这一条依赖的同一作者此前的记录（deps）",
-   "f": [
-    "src/apps/log/view.jsx"
-   ]
-  },
-  "0e328lu3t9s": {
-   "s": "导出与导入",
-   "f": [
-    "src/apps/log/view.jsx"
-   ]
-  },
-  "17ht7r16hvd": {
-   "s": "指向",
-   "note": "这一条指向的身份或记录（links）",
-   "f": [
-    "src/apps/log/view.jsx"
-   ]
-  },
-  "04yiwgvltzq": {
-   "s": "指纹",
    "f": [
     "src/apps/log/view.jsx"
    ]
@@ -13819,41 +13748,14 @@
     "src/apps/log/view.jsx"
    ]
   },
-  "17arw0z4dr9": {
-   "s": "更早的 {n} 条",
-   "prev": [
-    "0pk9ofe0ot3"
-   ],
-   "f": [
-    "src/apps/log/view.jsx"
-   ]
-  },
-  "0f96qsmv1zm": {
-   "s": "签名者",
-   "f": [
-    "src/apps/log/view.jsx"
-   ]
-  },
   "1un7d8qun1a": {
    "s": "类型",
    "f": [
     "src/apps/log/view.jsx"
    ]
   },
-  "07xm4wghsll": {
-   "s": "记录不存在",
-   "f": [
-    "src/apps/log/view.jsx"
-   ]
-  },
   "27vhvq9swk3": {
    "s": "返回桌面",
-   "f": [
-    "src/apps/log/view.jsx"
-   ]
-  },
-  "0qe31nugaja": {
-   "s": "重新逐条验证",
    "f": [
     "src/apps/log/view.jsx"
    ]
@@ -13870,13 +13772,6 @@
    "ctx": "Input field: pasted records",
    "f": [
     "src/apps/log/index.js"
-   ]
-  },
-  "0mpywdzvc56": {
-   "s": "身份创建",
-   "ctx": "Log time column: identity records have no time, so show this",
-   "f": [
-    "src/apps/log/view.jsx"
    ]
   },
   "0ugsfaouqzf": {
@@ -13897,6 +13792,256 @@
    "f": [
     "src/apps/log/view.jsx"
    ]
+  },
+  "1h3w5sq1zo2": {
+   "s": "It contains no records.",
+   "prev": [
+    "0qw13djn8mi"
+   ],
+   "f": [
+    "src/apps/log/index.js"
+   ]
+  },
+  "0s40f6xr00y": {
+   "s": "Identity created",
+   "ctx": "Log time column: identity records have no time, so show this",
+   "f": [
+    "src/apps/log/view.jsx"
+   ]
+  },
+  "23tib612scc": {
+   "s": "{n, plural, one {# record} other {# records}}",
+   "f": [
+    "src/apps/log/view.jsx"
+   ]
+  },
+  "1jkk5vuieah": {
+   "s": "All",
+   "ctx": "Log: filter by type, all types",
+   "f": [
+    "src/apps/log/view.jsx"
+   ]
+  },
+  "0k7wfdtk1dy": {
+   "s": "Type",
+   "f": [
+    "src/apps/log/view.jsx"
+   ]
+  },
+  "0hpub0dmk4o": {
+   "s": "Signed by",
+   "f": [
+    "src/apps/log/view.jsx"
+   ]
+  },
+  "1ellrod4539": {
+   "s": "Time",
+   "f": [
+    "src/apps/log/view.jsx"
+   ]
+  },
+  "1urtktucdgw": {
+   "s": "{n, plural, one {Show # older record} other {Show # older records}}",
+   "prev": [
+    "0pk9ofe0ot3"
+   ],
+   "f": [
+    "src/apps/log/view.jsx"
+   ]
+  },
+  "0upvxc2a4u3": {
+   "s": "Record Not Found",
+   "f": [
+    "src/apps/log/view.jsx"
+   ]
+  },
+  "200i5vkse85": {
+   "s": "Record ID",
+   "f": [
+    "src/apps/log/view.jsx"
+   ]
+  },
+  "03qnqswn9tf": {
+   "s": "Depends on",
+   "note": "这一条依赖的同一作者此前的记录（deps）",
+   "f": [
+    "src/apps/log/view.jsx"
+   ]
+  },
+  "011urhu0unz": {
+   "s": "Links to",
+   "note": "这一条指向的身份或记录（links）",
+   "f": [
+    "src/apps/log/view.jsx"
+   ]
+  },
+  "2cjc342ew9p": {
+   "s": "{n, plural, one {record} other {records}}",
+   "note": "数字在前面单独显示，这里只写单位",
+   "f": [
+    "src/apps/log/view.jsx"
+   ]
+  },
+  "1lcflyevqaj": {
+   "s": "{n, plural, one {author} other {authors}}",
+   "note": "数字在前面单独显示，这里只写单位",
+   "f": [
+    "src/apps/log/view.jsx"
+   ]
+  },
+  "0rntrrdbffw": {
+   "s": "{n, plural, other {signed by you}}",
+   "note": "数字在前面单独显示，这里只写后半句",
+   "prev": [
+    "1bz48wy1ls3"
+   ],
+   "f": [
+    "src/apps/log/view.jsx"
+   ]
+  },
+  "1fattw7wc8s": {
+   "s": "{n, plural, one {Received # record} other {Received # records}}",
+   "prev": [
+    "1er2db6uem0"
+   ],
+   "f": [
+    "src/apps/log/index.js"
+   ]
+  },
+  "25yxlnojo7y": {
+   "s": "{n} already here",
+   "prev": [
+    "2c1jvros4mn"
+   ],
+   "f": [
+    "src/apps/log/index.js"
+   ]
+  },
+  "1fv61r0i0on": {
+   "s": "{n} rejected",
+   "f": [
+    "src/apps/log/index.js"
+   ]
+  },
+  "0d2qqnhdg7g": {
+   "s": "{n, plural, one {# record couldn’t be verified} other {# records couldn’t be verified}}",
+   "f": [
+    "src/apps/log/index.js"
+   ]
+  },
+  "26n381uu33x": {
+   "s": "{n, plural, one {# record verified} other {All # records verified}}",
+   "prev": [
+    "0lfnxnz1nor"
+   ],
+   "f": [
+    "src/apps/log/index.js"
+   ]
+  },
+  "163vzoidjqu": {
+   "s": "signed-records",
+   "note": "导出的文件名，后面会接 .json",
+   "f": [
+    "src/apps/log/index.js"
+   ]
+  },
+  "0vcucuyhw0s": {
+   "s": "all-records",
+   "note": "导出的文件名，后面会接 .json",
+   "f": [
+    "src/apps/log/index.js"
+   ]
+  },
+  "1y43z7zukxa": {
+   "s": "Verify All Again",
+   "f": [
+    "src/apps/log/view.jsx"
+   ]
+  },
+  "0gyotonvcyk": {
+   "s": "Export and Import",
+   "f": [
+    "src/apps/log/view.jsx"
+   ]
+  },
+  "1lfxrypvi5c": {
+   "s": "Records",
+   "ctx": "Title: menu for exporting and importing records",
+   "f": [
+    "src/apps/log/index.js"
+   ]
+  },
+  "07top5skib1": {
+   "s": "Export Your Signed Records",
+   "f": [
+    "src/apps/log/index.js"
+   ]
+  },
+  "0s2r7vdnwzl": {
+   "s": "Export All",
+   "f": [
+    "src/apps/log/index.js"
+   ]
+  },
+  "050fn9z9o8t": {
+   "s": "Import File",
+   "f": [
+    "src/apps/log/index.js"
+   ]
+  },
+  "1oc0eig5649": {
+   "s": "Paste to Import",
+   "f": [
+    "src/apps/log/index.js"
+   ]
+  },
+  "2ccn0qxxlqq": {
+   "s": "Send in Person",
+   "f": [
+    "src/apps/log/index.js"
+   ]
+  },
+  "0uf6628erci": {
+   "s": "Receive in Person",
+   "prev": [
+    "225cubbj3m2"
+   ],
+   "f": [
+    "src/apps/log/index.js"
+   ]
+  },
+  "1bm5zscauco": {
+   "s": "Cancel",
+   "f": [
+    "src/apps/log/index.js"
+   ]
+  },
+  "12pkt0z0xgr": {
+   "s": "Import",
+   "f": [
+    "src/apps/log/index.js"
+   ]
+  },
+  "1zuxef32f3h": {
+   "s": "Records",
+   "ctx": "Input field: pasted records",
+   "f": [
+    "src/apps/log/index.js"
+   ]
+  },
+  "0aam33tqctp": {
+   "s": "Log",
+   "ctx": "manifest.name",
+   "f": [
+    "src/apps/log/manifest.js"
+   ]
+  },
+  "217yw5crz11": {
+   "s": "Verify, export, and import all signed records",
+   "ctx": "manifest.about",
+   "f": [
+    "src/apps/log/manifest.js"
+   ]
   }
  },
  "near": {
@@ -13910,6 +14055,20 @@
   "01vhkxkuipz": {
    "s": "同网",
    "ctx": "manifest.name",
+   "f": [
+    "src/services/near/manifest.js"
+   ]
+  },
+  "2091b9ybyix": {
+   "s": "Same Network",
+   "ctx": "manifest.name",
+   "f": [
+    "src/services/near/manifest.js"
+   ]
+  },
+  "0xxcu0cnn7l": {
+   "s": "Finds devices on the same network or nearby and transfers with end-to-end encryption.",
+   "ctx": "manifest.about",
    "f": [
     "src/services/near/manifest.js"
    ]
@@ -14412,12 +14571,6 @@
   },
   "0iss87hgseb": {
    "s": "应用",
-   "f": [
-    "src/lib/perm.js"
-   ]
-  },
-  "0rat9j2ds40": {
-   "s": "敏感",
    "f": [
     "src/lib/perm.js"
    ]
@@ -15478,13 +15631,6 @@
     "src/lib/tape.js"
    ]
   },
-  "1nul9nvq2j4": {
-   "s": "{city}居民",
-   "key": true,
-   "f": [
-    "src/lib/trust.js"
-   ]
-  },
   "0qhwh0xopbk": {
    "s": "Google 地图",
    "f": [
@@ -15602,12 +15748,6 @@
     "src/lib/ui.js"
    ]
   },
-  "0b73ga6q914": {
-   "s": "{date} 起",
-   "f": [
-    "src/proof/read.js"
-   ]
-  },
   "1z0k2k22edj": {
    "s": "专题",
    "f": [
@@ -15667,30 +15807,6 @@
     "src/proof/read.js"
    ]
   },
-  "04hi7z963ag": {
-   "s": "链接不完整",
-   "prev": [
-    "0xgvrvcvfxn"
-   ],
-   "f": [
-    "src/proof/read.js"
-   ]
-  },
-  "2fx890whjtc": {
-   "s": "{n} 项待处理",
-   "f": [
-    "src/system/desktop.tsx"
-   ]
-  },
-  "0d1rca1yqsk": {
-   "s": "从列表中移除 {name}",
-   "prev": [
-    "16ults3lxzb"
-   ],
-   "f": [
-    "src/system/desktop.tsx"
-   ]
-  },
   "09nitcp28hi": {
    "s": "出错",
    "prev": [
@@ -15700,53 +15816,8 @@
     "src/system/desktop.tsx"
    ]
   },
-  "1ds3s6cmjpf": {
-   "s": "前往工坊",
-   "f": [
-    "src/system/desktop.tsx"
-   ]
-  },
-  "1crld8sn1cl": {
-   "s": "参观",
-   "f": [
-    "src/system/desktop.tsx"
-   ]
-  },
-  "08ev1w12f5q": {
-   "s": "安装",
-   "f": [
-    "src/system/desktop.tsx"
-   ]
-  },
-  "14jmjjg7tfs": {
-   "s": "已停用",
-   "f": [
-    "src/system/desktop.tsx"
-   ]
-  },
-  "19ftzuudrji": {
-   "s": "待准入",
-   "f": [
-    "src/system/desktop.tsx"
-   ]
-  },
   "26bepak80m6": {
    "s": "恢复",
-   "f": [
-    "src/system/desktop.tsx"
-   ]
-  },
-  "27mejkdxtas": {
-   "s": "扫描邀请码",
-   "prev": [
-    "0i742x6nohb"
-   ],
-   "f": [
-    "src/system/desktop.tsx"
-   ]
-  },
-  "159pov9it3p": {
-   "s": "申请加入",
    "f": [
     "src/system/desktop.tsx"
    ]
@@ -16399,36 +16470,71 @@
    "f": [
     "src/system/desktop.tsx"
    ]
+  },
+  "16elbk3td14": {
+   "s": "This code isn’t valid.",
+   "f": [
+    "src/lib/ui.js"
+   ]
+  },
+  "1fz0jo3b4dh": {
+   "s": "Resident",
+   "ctx": "Proof: I live in this city",
+   "f": [
+    "src/lib/garden-html.js"
+   ]
+  },
+  "1u4wne6g4eu": {
+   "s": "Scan Invite Code",
+   "prev": [
+    "0i742x6nohb"
+   ],
+   "f": [
+    "src/system/desktop.tsx"
+   ]
+  },
+  "2elqpfauu9e": {
+   "s": "Paste it first.",
+   "prev": [
+    "15sm5jn5gph"
+   ],
+   "f": [
+    "src/lib/ui.js"
+   ]
+  },
+  "26k3knaafl1": {
+   "s": "Paste a code",
+   "f": [
+    "src/lib/ui.js"
+   ]
+  },
+  "0knxual5uhc": {
+   "s": "OK",
+   "f": [
+    "src/lib/ui.js"
+   ]
+  },
+  "10wzy3eowdj": {
+   "s": "Current version",
+   "f": [
+    "src/lib/garden-html.js"
+   ]
+  },
+  "0gzhsp6gqjx": {
+   "s": "{city} resident",
+   "key": true,
+   "f": [
+    "src/lib/trust.js"
+   ]
+  },
+  "26k5j93b7e5": {
+   "s": "View",
+   "f": [
+    "src/system/prepared-site.tsx"
+   ]
   }
  },
  "passport": {
-  "0gwpfgouak9": {
-   "s": "{city} · 协调者",
-   "prev": [
-    "2ds4bmg4v46"
-   ],
-   "f": [
-    "src/apps/passport/index.js",
-    "src/apps/passport/view.jsx"
-   ]
-  },
-  "18j19nc2pn5": {
-   "s": "{city} · 居民",
-   "prev": [
-    "2ds4bmg4v46"
-   ],
-   "f": [
-    "src/apps/passport/index.js",
-    "src/apps/passport/view.jsx"
-   ]
-  },
-  "0iadirgzxdz": {
-   "s": "{name} 邀请你",
-   "f": [
-    "src/apps/passport/index.js",
-    "src/apps/passport/view.jsx"
-   ]
-  },
   "1lce4blmm6k": {
    "s": "入城",
    "f": [
@@ -16543,15 +16649,6 @@
     "src/apps/passport/index.js"
    ]
   },
-  "04hi7z963ag": {
-   "s": "链接不完整",
-   "prev": [
-    "0xgvrvcvfxn"
-   ],
-   "f": [
-    "src/apps/passport/index.js"
-   ]
-  },
   "2euc61qiri7": {
    "s": "护照",
    "ctx": "manifest.name",
@@ -16584,12 +16681,6 @@
     "src/apps/passport/view.jsx"
    ]
   },
-  "1crld8sn1cl": {
-   "s": "参观",
-   "f": [
-    "src/apps/passport/view.jsx"
-   ]
-  },
   "167668bhvkv": {
    "s": "友人",
    "f": [
@@ -16608,29 +16699,8 @@
     "src/apps/passport/view.jsx"
    ]
   },
-  "1a5oispu88g": {
-   "s": "当前所在",
-   "f": [
-    "src/apps/passport/view.jsx"
-   ]
-  },
-  "19ftzuudrji": {
-   "s": "待准入",
-   "f": [
-    "src/apps/passport/view.jsx"
-   ]
-  },
   "0tmrz1b7qtf": {
    "s": "待领签证",
-   "f": [
-    "src/apps/passport/view.jsx"
-   ]
-  },
-  "27mejkdxtas": {
-   "s": "扫描邀请码",
-   "prev": [
-    "0i742x6nohb"
-   ],
    "f": [
     "src/apps/passport/view.jsx"
    ]
@@ -16647,38 +16717,8 @@
     "src/apps/passport/view.jsx"
    ]
   },
-  "0godrfz1cuv": {
-   "s": "欢迎",
-   "f": [
-    "src/apps/passport/view.jsx"
-   ]
-  },
   "05q6w5zicl1": {
    "s": "申请",
-   "f": [
-    "src/apps/passport/view.jsx"
-   ]
-  },
-  "159pov9it3p": {
-   "s": "申请加入",
-   "f": [
-    "src/apps/passport/view.jsx"
-   ]
-  },
-  "1oq9s71ed6n": {
-   "s": "相遇",
-   "f": [
-    "src/apps/passport/view.jsx"
-   ]
-  },
-  "1vlcsyr0fik": {
-   "s": "码的时间无效",
-   "f": [
-    "src/apps/passport/view.jsx"
-   ]
-  },
-  "01uljumzj5v": {
-   "s": "签证",
    "f": [
     "src/apps/passport/view.jsx"
    ]
@@ -16729,6 +16769,151 @@
    "s": "Offline",
    "f": [
     "src/apps/passport/view.jsx"
+   ]
+  },
+  "0yg6maik0am": {
+   "s": "The time on this code is wrong.",
+   "f": [
+    "src/apps/passport/view.jsx"
+   ]
+  },
+  "1ysr583yboc": {
+   "s": "Scan",
+   "prev": [
+    "103g8car293"
+   ],
+   "f": [
+    "src/apps/passport/index.js",
+    "src/apps/passport/view.jsx"
+   ]
+  },
+  "02ya9mwuy6n": {
+   "s": "Home",
+   "f": [
+    "src/apps/passport/view.jsx"
+   ]
+  },
+  "1ql4nsexyyy": {
+   "s": "{city} · Coordinator",
+   "prev": [
+    "2ds4bmg4v46"
+   ],
+   "f": [
+    "src/apps/passport/index.js",
+    "src/apps/passport/view.jsx"
+   ]
+  },
+  "291aunbga5t": {
+   "s": "{city} · Resident",
+   "prev": [
+    "2ds4bmg4v46"
+   ],
+   "f": [
+    "src/apps/passport/index.js",
+    "src/apps/passport/view.jsx"
+   ]
+  },
+  "0llmm10yw9i": {
+   "s": "Visa",
+   "f": [
+    "src/apps/passport/view.jsx"
+   ]
+  },
+  "2d4idfdtmny": {
+   "s": "Welcome",
+   "f": [
+    "src/apps/passport/view.jsx"
+   ]
+  },
+  "00gds9hspei": {
+   "s": "Coordinator",
+   "f": [
+    "src/apps/passport/view.jsx"
+   ]
+  },
+  "0hl5z5incar": {
+   "s": "Resident",
+   "f": [
+    "src/apps/passport/index.js",
+    "src/apps/passport/view.jsx"
+   ]
+  },
+  "0zpn01vd1ms": {
+   "s": "{name} invites you",
+   "f": [
+    "src/apps/passport/index.js",
+    "src/apps/passport/view.jsx"
+   ]
+  },
+  "16oe5v75zsl": {
+   "s": "Unclaimed",
+   "ctx": "Visa page stamp on the passport: invitation sent, not yet claimed",
+   "prev": [
+    "21ux2uie1kj"
+   ],
+   "f": [
+    "src/apps/passport/view.jsx"
+   ]
+  },
+  "1mz4aj1gdcq": {
+   "s": "Awaiting admission",
+   "f": [
+    "src/apps/passport/view.jsx"
+   ]
+  },
+  "2fx9dmbp0kt": {
+   "s": "Visiting",
+   "f": [
+    "src/apps/passport/view.jsx"
+   ]
+  },
+  "1xsvyusetj2": {
+   "s": "You’re here",
+   "f": [
+    "src/apps/passport/view.jsx"
+   ]
+  },
+  "07w7ttwjzs3": {
+   "s": "Apply to Join",
+   "f": [
+    "src/apps/passport/view.jsx"
+   ]
+  },
+  "1u4wne6g4eu": {
+   "s": "Scan Invite Code",
+   "prev": [
+    "0i742x6nohb"
+   ],
+   "f": [
+    "src/apps/passport/view.jsx"
+   ]
+  },
+  "22d1ujda27b": {
+   "s": "Identity code",
+   "f": [
+    "src/apps/passport/index.js",
+    "src/apps/passport/view.jsx"
+   ]
+  },
+  "1u8r32vhrlv": {
+   "s": "Met",
+   "f": [
+    "src/apps/passport/view.jsx"
+   ]
+  },
+  "0bytgnae74r": {
+   "s": "In person",
+   "f": [
+    "src/apps/passport/view.jsx"
+   ]
+  },
+  "0phxfea4obe": {
+   "s": "This link is incomplete.",
+   "prev": [
+    "0xgvrvcvfxn"
+   ],
+   "f": [
+    "src/apps/passport/index.js"
    ]
   }
  },
@@ -17154,6 +17339,19 @@
   },
   "24cjtyipicl": {
    "s": "音频",
+   "f": [
+    "src/apps/podcast/view.jsx"
+   ]
+  },
+  "19uo088tkr3": {
+   "s": "Category",
+   "f": [
+    "src/apps/podcast/view.jsx"
+   ]
+  },
+  "1ni6u4fq648": {
+   "s": "Edit",
+   "ctx": "edit details button",
    "f": [
     "src/apps/podcast/view.jsx"
    ]

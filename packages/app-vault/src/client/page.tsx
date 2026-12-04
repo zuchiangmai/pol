@@ -76,37 +76,37 @@ function GroupGlyph({ icon }: { readonly icon: VaultGroupIcon }): ReactNode {
 }
 
 function translateGroupName(g: VaultGroup, t: T): string {
-  if (g.id === "sys:identity") return t("身份与名片");
-  if (g.id === "sys:city") return t("城邦治理");
-  if (g.id === "sys:notes") return t("笔记");
-  if (g.id === "space:personal") return t("本地数据");
-  if (g.id === "self:box") return t("账号与偏好");
-  if (g.id === "app:workshop" || g.name === "工坊") return t("工坊");
-  if (g.id === "app:push" || g.name === "出品") return t("出品");
-  if (g.id === "app:hall") return t("设置");
-  if (g.id === "app:services") return t("服务");
-  if (g.id === "app:vault") return t("数据舱");
+  if (g.id === "sys:identity") return t("Identity & Profile");
+  if (g.id === "sys:city") return t("City Governance");
+  if (g.id === "sys:notes") return t("Notes");
+  if (g.id === "space:personal") return t("Local Data");
+  if (g.id === "self:box") return t("Account & Preferences");
+  if (g.id === "app:workshop" || g.name === "工坊") return t("Workshop");
+  if (g.id === "app:push" || g.name === "出品") return t("Publish");
+  if (g.id === "app:hall") return t("Settings");
+  if (g.id === "app:services") return t("Services");
+  if (g.id === "app:vault") return t("Vault");
   return g.name;
 }
 
 function translateEntrySub(sub: string, t: T): string {
-  if (sub === "城") return t("城");
-  if (sub.startsWith("城 · ")) return `${t("城")}${sub.slice(1)}`;
+  if (sub === "城") return t("City");
+  if (sub.startsWith("城 · ")) return `${t("City")}${sub.slice(1)}`;
   return sub;
 }
 
 function groupBadgeLabel(badge: VaultGroup["badge"], t: T): string {
-  if (badge === "uninstalled") return t("未安装");
-  if (badge === "device") return t("仅此设备");
-  if (badge === "encrypted") return t("加密");
+  if (badge === "uninstalled") return t("Not installed");
+  if (badge === "device") return t("This device only");
+  if (badge === "encrypted") return t("Encrypted");
   return "";
 }
 
 function entryBadgeLabel(item: VaultEntryItem, t: T): string {
-  if (item.badge === "device") return t("仅此设备");
-  if (item.badge === "encrypted") return t("加密");
+  if (item.badge === "device") return t("This device only");
+  if (item.badge === "encrypted") return t("Encrypted");
   if (item.badge === "foreign") {
-    return item.foreignCityName ? t("{city} · 仅此设备", { city: item.foreignCityName }) : t("仅此设备");
+    return item.foreignCityName ? t("{city} · This device only", { city: item.foreignCityName }) : t("This device only");
   }
   return "";
 }
@@ -195,12 +195,12 @@ export function VaultPage(props: VaultProps): ReactNode {
   }, [rawNav, snap.groups, cityNavRows]);
 
   const activeNavTitle = useMemo(() => {
-    if (activeNav === "all") return t("全部");
-    if (activeNav === "media") return t("文件与媒体");
+    if (activeNav === "all") return t("All");
+    if (activeNav === "media") return t("Files & Media");
     const g = snap.groups.find((x) => x.id === activeNav);
     if (g) return translateGroupName(g, t);
     const c = cityNavRows.find((x) => x.id === activeNav);
-    return c ? c.name : t("全部");
+    return c ? c.name : t("All");
   }, [activeNav, snap.groups, cityNavRows, t]);
 
   const activeCityRow = useMemo(
@@ -235,7 +235,7 @@ export function VaultPage(props: VaultProps): ReactNode {
   const onCopyDid = async (): Promise<void> => {
     if (!snap.me) return;
     const ok = await copyText(snap.me);
-    toast(ok ? t("已复制") : t("复制失败"), !ok);
+    toast(ok ? t("Copied") : t("Couldn’t copy."), !ok);
   };
 
   const openEntry = async (id: string): Promise<void> => {
@@ -259,7 +259,7 @@ export function VaultPage(props: VaultProps): ReactNode {
     setBusyPin(true);
     try {
       const res = await pinMissingFiles();
-      toast(res.fetched > 0 ? t("已下载 {n} 个文件", { n: res.fetched }) : t("暂无可下载文件"));
+      toast(res.fetched > 0 ? t("Downloaded {n} files", { n: res.fetched }) : t("No files to download"));
     } catch (e) {
       toast(sentence("pol-vault", e instanceof Error ? e.message : String(e)), true);
     } finally {
@@ -271,7 +271,7 @@ export function VaultPage(props: VaultProps): ReactNode {
     setBusyClearCity(cityDid);
     try {
       const removed = await clearCityCache(cityDid);
-      toast(removed > 0 ? t("已清理 {n} 条缓存记录", { n: removed }) : t("暂无可清理缓存"));
+      toast(removed > 0 ? t("Cleared {n} cached records", { n: removed }) : t("No cache to clear"));
     } catch (e) {
       toast(sentence("pol-vault", e instanceof Error ? e.message : String(e)), true);
     } finally {
@@ -289,7 +289,7 @@ export function VaultPage(props: VaultProps): ReactNode {
   return (
     <div className="vault-frame">
       {renderFactorySlot("city.bar", {
-        title: t("数据舱"),
+        title: t("Vault"),
         ...(mobileIn && !isEmpty ? { subTitle: activeNavTitle } : {}),
         picture: { art: "seal" },
         goBack: mobileIn && !isEmpty ? () => actions.backToIndex() : "/settings",
@@ -302,11 +302,13 @@ export function VaultPage(props: VaultProps): ReactNode {
             <div className="vault-summary">
               {snap.settled || !isEmpty ? (
                 <span className="vault-summary-main vault-num">
-                  {isEmpty ? t("0 项") : `${t("{n} 项", { n: totalItems })} · ${fmt.bytes(totalBytes)}`}
+                  {isEmpty
+                    ? t("0 items")
+                    : `${t("{n, plural, one {# item} other {# items}}", { n: totalItems })} · ${fmt.bytes(totalBytes)}`}
                 </span>
               ) : null}
               {snap.me !== "" ? (
-                <button type="button" className="vault-did-btn" title={snap.me} aria-label={t("复制 DID")} onClick={() => void onCopyDid()}>
+                <button type="button" className="vault-did-btn" title={snap.me} aria-label={t("Copy DID")} onClick={() => void onCopyDid()}>
                   {shortDid(snap.me)}
                 </button>
               ) : null}
@@ -316,14 +318,14 @@ export function VaultPage(props: VaultProps): ReactNode {
               {folder.supported ? (
                 <button type="button" className="vault-btn" onClick={() => setDiskOpen(true)}>
                   <i className={diskDotClass} aria-hidden="true" />
-                  <span>{t("本机磁盘")}</span>
+                  <span>{t("Local disk")}</span>
                 </button>
               ) : null}
               <button type="button" className="vault-btn" onClick={() => fileInputRef.current?.click()}>
-                {t("导入")}
+                {t("Import")}
               </button>
               <button type="button" className="vault-btn primary" disabled={isEmpty} onClick={() => setExportOpen(true)}>
-                {t("导出")}
+                {t("Export")}
               </button>
               <input
                 ref={fileInputRef}
@@ -337,7 +339,7 @@ export function VaultPage(props: VaultProps): ReactNode {
 
           {!isEmpty && totalBytes > 0 ? (
             <div className="vault-meter">
-              <div className="vault-meter-track" role="img" aria-label={t("存储占用")}>
+              <div className="vault-meter-track" role="img" aria-label={t("Storage")}>
                 {mediaBytes > 0 ? <i className="vault-seg seg-1" style={{ flexGrow: Math.max(1, mediaBytes) }} /> : null}
                 {recordBytes > 0 ? <i className="vault-seg seg-2" style={{ flexGrow: Math.max(1, recordBytes) }} /> : null}
                 {deviceBytes > 0 ? <i className="vault-seg seg-3" style={{ flexGrow: Math.max(1, deviceBytes) }} /> : null}
@@ -345,15 +347,15 @@ export function VaultPage(props: VaultProps): ReactNode {
               <div className="vault-meter-legend vault-num">
                 <span>
                   <b className="vault-leg-dot seg-1" />
-                  {t("文件与媒体")} {fmt.bytes(mediaBytes)}
+                  {t("Files & Media")} {fmt.bytes(mediaBytes)}
                 </span>
                 <span>
                   <b className="vault-leg-dot seg-2" />
-                  {t("记录")} {fmt.bytes(recordBytes)}
+                  {t("Records")} {fmt.bytes(recordBytes)}
                 </span>
                 <span>
                   <b className="vault-leg-dot seg-3" />
-                  {t("仅此设备")} {fmt.bytes(deviceBytes)}
+                  {t("This device only")} {fmt.bytes(deviceBytes)}
                 </span>
               </div>
             </div>
@@ -361,23 +363,23 @@ export function VaultPage(props: VaultProps): ReactNode {
         </header>
 
         {!snap.settled && isEmpty ? (
-          <SectionSkeleton variant="rows" rows={5} label={t("数据舱")} />
+          <SectionSkeleton variant="rows" rows={5} label={t("Vault")} />
         ) : isEmpty ? (
           <div className="vault-empty">
-            <div className="vault-empty-label">{t("暂无数据")}</div>
+            <div className="vault-empty-label">{t("No data yet")}</div>
             <button type="button" className="vault-btn" onClick={() => fileInputRef.current?.click()}>
-              {t("导入")}
+              {t("Import")}
             </button>
           </div>
         ) : (
           <div className="vault-split" data-mobile-in={mobileIn ? "true" : "false"}>
             <aside className="vault-master">
-              <nav className="vault-side" aria-label={t("数据舱")}>
+              <nav className="vault-side" aria-label={t("Vault")}>
                 <div className="vault-side-sec">
                   <SideRow
                     active={activeNav === "all"}
                     icon={<LayoutGrid size={16} aria-hidden="true" />}
-                    label={t("全部")}
+                    label={t("All")}
                     count={totalItems}
                     tag=""
                     onClick={() => actions.pickNav("all")}
@@ -385,7 +387,7 @@ export function VaultPage(props: VaultProps): ReactNode {
                   <SideRow
                     active={activeNav === "media"}
                     icon={<ImageIcon size={16} aria-hidden="true" />}
-                    label={t("文件与媒体")}
+                    label={t("Files & Media")}
                     count={snap.media.items.length}
                     tag=""
                     onClick={() => actions.pickNav("media")}
@@ -417,7 +419,7 @@ export function VaultPage(props: VaultProps): ReactNode {
                         icon={<MapPin size={16} aria-hidden="true" />}
                         label={c.name}
                         count={c.count}
-                        tag={c.localOnly ? t("仅此设备") : ""}
+                        tag={c.localOnly ? t("This device only") : ""}
                         onClick={() => actions.pickNav(c.id)}
                       />
                     ))}
@@ -426,7 +428,7 @@ export function VaultPage(props: VaultProps): ReactNode {
 
                 <div className="vault-side-foot divided">
                   <button type="button" className="vault-log-link" onClick={() => go("/settings/log")}>
-                    {t("签名记录")} ›
+                    {t("Signed Records")} ›
                   </button>
                 </div>
               </nav>
@@ -435,14 +437,14 @@ export function VaultPage(props: VaultProps): ReactNode {
             <section className="vault-detail">
               {activeCityRow && activeCityRow.cachedOthers > 0 ? (
                 <div className="vault-missing-bar vault-cache-bar">
-                  <span>{t("含 {n} 条他人公开记录缓存", { n: activeCityRow.cachedOthers })}</span>
+                  <span>{t("Includes {n} cached public records from others", { n: activeCityRow.cachedOthers })}</span>
                   <button
                     type="button"
                     className="vault-inline-act"
                     disabled={busyClearCity === activeCityRow.did}
                     onClick={() => void onClearCityCache(activeCityRow.did)}
                   >
-                    {t("清理缓存")}
+                    {t("Clear Cache")}
                   </button>
                 </div>
               ) : null}
@@ -488,12 +490,12 @@ export function VaultPage(props: VaultProps): ReactNode {
                         }))
                       }
                     >
-                      {`+ ${t("{n} 项", { n: hiddenEntryCount })}`}
+                      {`+ ${t("{n, plural, one {# item} other {# items}}", { n: hiddenEntryCount })}`}
                     </button>
                   ) : null}
                 </div>
               ) : (
-                <div className="vault-pane-empty">{t("暂无数据")}</div>
+                <div className="vault-pane-empty">{t("No data yet")}</div>
               )}
             </section>
           </div>
@@ -599,16 +601,16 @@ function MediaGrid({
   readonly t: T;
 }): ReactNode {
   if (items.length === 0) {
-    return <div className="vault-pane-empty">{t("暂无文件与媒体")}</div>;
+    return <div className="vault-pane-empty">{t("No Files or Media")}</div>;
   }
 
   return (
     <div className="vault-media-wrap">
       {missingCount > 0 ? (
         <div className="vault-missing-bar">
-          <span>{t("{n} 个文件尚未下载到此设备", { n: missingCount })}</span>
+          <span>{t("{n} files not downloaded to this device yet", { n: missingCount })}</span>
           <button type="button" className="vault-inline-act" disabled={offline || busy} onClick={() => void onPinMissing()}>
-            {t("下载")}
+            {t("Download")}
           </button>
         </div>
       ) : null}
@@ -664,8 +666,8 @@ function MediaCard({
         <div className="vault-media-name">{label}</div>
         <div className="vault-media-foot vault-num">
           <span>{fmt.bytes(item.size)}</span>
-          {item.encrypted ? <span className="vault-tag">{t("加密")}</span> : null}
-          {!item.local ? <span className="vault-tag">{t("云端")}</span> : null}
+          {item.encrypted ? <span className="vault-tag">{t("Encrypted")}</span> : null}
+          {!item.local ? <span className="vault-tag">{t("Cloud")}</span> : null}
           <Unsent pending={item.state === "pending"} />
         </div>
       </div>

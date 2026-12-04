@@ -62,14 +62,14 @@ const targetsPassport = (at: PanelInfo): boolean =>
   at.activePanelId === KEY || at.activePanelId === HANDING || at.path === "/passport" || at.path.startsWith("/passport/");
 
 function PassportFrame(props: Pick<EntryProps<"main", object>, "renderFactorySlot">, body?: ReactNode): ReactNode {
-  const title = domain("passport")("护照");
+  const title = domain("passport")("Passport");
   const bar = props.renderFactorySlot("city.bar", { title, picture: { app: { icon: "p-passport", color: "blue" } } });
   const line = props.renderFactorySlot("city.line", {});
   return createElement("div", { className: "ppf" }, bar, line, body ?? null);
 }
 
 function Handing(props: EntryProps<"main", object>): ReactNode {
-  const title = domain("passport")("护照");
+  const title = domain("passport")("Passport");
   return PassportFrame(props, createElement(PageSkeleton, { label: title }));
 }
 
@@ -105,7 +105,7 @@ export async function apply(ctx: Context): Promise<void> {
     key: KEY,
     exact: ["/passport"],
     prefixes: ["/passport/"],
-    title: () => words.passport("护照"),
+    title: () => words.passport("Passport"),
     wide: true,
     draws: (at) => [{ key: inviting(at) ? HANDING : KEY, sub: "" }],
   });

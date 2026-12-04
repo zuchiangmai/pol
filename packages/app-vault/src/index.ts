@@ -10,8 +10,8 @@ export { isPortableForCity } from "./vault.ts";
 
 export const name = "app-vault";
 export const about = {
-  title: "数据舱",
-  summary: "个人数据导入、导出与本机磁盘镜像",
+  title: "Vault",
+  summary: "Import, export, and mirror your personal Pod data to disk",
   version: pkg.version,
   home: VAULT_HOME,
 };

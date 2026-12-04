@@ -40,14 +40,14 @@ const GLYPH: Readonly<Record<string, ReactNode>> = {
 type Section = readonly [key: string, name: string, colour: string];
 
 const before = (t: T, words: Words): readonly Section[] => [
-  ["cities", words.os("城"), "#3E7B3B"],
-  ["lang", t("语言"), "#7B4FA3"],
-  ["data", t("数据"), "#2E6FA6"],
+  ["cities", words.os("Cities"), "#3E7B3B"],
+  ["lang", t("Language"), "#7B4FA3"],
+  ["data", t("Data"), "#2E6FA6"],
 ];
-const after = (t: T): readonly Section[] => [["apps", t("应用"), "#C8643C"]];
+const after = (t: T): readonly Section[] => [["apps", t("Apps"), "#C8643C"]];
 const namesOf = (t: T, words: Words): Readonly<Record<string, string>> =>
   Object.fromEntries(
-    [["me", t("身份")], ["services", words["pol-services"]("服务")], ...before(t, words), ...after(t)].map(([k, n]) => [k, n]),
+    [["me", t("Identity")], ["services", words["pol-services"]("Services")], ...before(t, words), ...after(t)].map(([k, n]) => [k, n]),
   );
 
 function Glyph({ k, c }: { readonly k: string; readonly c: string }): ReactNode {
@@ -115,7 +115,7 @@ export function HallPage(props: HallProps): ReactNode {
     ) : shown === "services" ? (
       renderSlot("hall.section", paneOwner)
     ) : null;
-  const title = words.kiln("设置");
+  const title = words.kiln("Settings");
   const innerParent = inner.includes("/") ? `${HOME}/${shown}/${inner.slice(0, inner.lastIndexOf("/"))}` : `${HOME}/${shown}`;
   const parentAddress = inner ? innerParent : "/settings";
   const plain = (
@@ -128,8 +128,8 @@ export function HallPage(props: HallProps): ReactNode {
       }
       back={
         at !== ""
-          ? { label: words.os("返回"), go: () => (props.up ? props.up(parentAddress) : go(parentAddress)) }
-          : { label: t("返回桌面"), go: () => go("/") }
+          ? { label: words.os("Back"), go: () => (props.up ? props.up(parentAddress) : go(parentAddress)) }
+          : { label: t("Home"), go: () => go("/") }
       }
     />
   );
@@ -200,10 +200,10 @@ function Nav({
   const appsAttention = hallApps.filter((a) => a.error !== undefined || a.waiting !== undefined).length;
   const appCount = hallApps.length || apps;
   const peek: Readonly<Record<string, string>> = {
-    cities: kept ? t("{n} 座", { n: kept }) : "",
+    cities: kept ? t("{n}", { $ctx: "city count", n: kept }) : "",
     lang: fmt.language(here, here),
-    data: settled ? t("{n} 条", { n: size }) : "",
-    apps: appsAttention > 0 ? words["pol-hall"]("{n} 项待处理", { n: appsAttention }) : t("{n} 个", { n: appCount }),
+    data: settled ? t("{n, plural, one {# record} other {# records}}", { n: size }) : "",
+    apps: appsAttention > 0 ? words["pol-hall"]("{n} to review", { n: appsAttention }) : t("{n}", { n: appCount }),
   };
   const replaceAttr = replacePeer ? { "data-replace": "" } : {};
   const item = ([k, n, c]: Section): ReactNode => (
@@ -222,7 +222,7 @@ function Nav({
         </span>
         <span className="grow">
           <b>{did ? name : ""}</b>
-          <span>{t("找回方式、设备")}</span>
+          <span>{t("Recovery and devices")}</span>
         </span>
         <i className="hl-go">›</i>
       </a>
@@ -236,11 +236,11 @@ function Nav({
 }
 
 const standingOf = (words: Words): Readonly<Record<NonNullable<HallCity["standing"]>, string>> => ({
-  coordinator: words.os("协调者"),
-  curator: words.os("策展人"),
-  resident: words.os("居民"),
-  waiting: words.os("待准入"),
-  visitor: words.os("参观"),
+  coordinator: words.os("Coordinator"),
+  curator: words.os("Curator"),
+  resident: words.os("Resident"),
+  waiting: words.os("Awaiting admission"),
+  visitor: words.os("Visiting"),
 });
 
 const decoded = (part: string): string => {
@@ -262,7 +262,7 @@ function Cities(props: HallProps & { readonly inner: string }): ReactNode {
   const unaffiliated = Boolean(me) && (syncCity === "" || !list.some(isSyncCandidate));
   return (
     <>
-      {unaffiliated ? <p className="hl-note hl-cities-empty">{t("当前不属于任何城邦。")}</p> : null}
+      {unaffiliated ? <p className="hl-note hl-cities-empty">{t("You’re not in any city.")}</p> : null}
       {list.length > 0 ? (
         <ul className="plain set hl-rows hl-cities">
           {list.map((c) => (
@@ -308,7 +308,7 @@ function OpenCity({ useHall, quiet, forgetCity, leave, setSyncCity, toast, t, wo
     setErr("");
     try {
       await setSyncCity(c.did);
-      toast(t("已改由 {city} 同步", { city: c.name }));
+      toast(t("Now syncing through {city}", { city: c.name }));
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     } finally {
@@ -332,8 +332,8 @@ function OpenCity({ useHall, quiet, forgetCity, leave, setSyncCity, toast, t, wo
     }
   };
   const again = c.lastCoordinator
-    ? t("再点一次：离开{name}，这座城将没有协调者", { name: c.name })
-    : t("再点一次：离开{name}", { name: c.name });
+    ? t("Select again to leave {name}. The city will have no coordinator.", { name: c.name })
+    : t("Select again to leave {name}", { name: c.name });
   return (
     <>
       <div className="hl-cityhead">
@@ -350,13 +350,13 @@ function OpenCity({ useHall, quiet, forgetCity, leave, setSyncCity, toast, t, wo
       </div>
       <ul className="plain set hl-rows">
         <li>
-          <span>{t("新动静提示")}</span>
+          <span>{t("Dots for new activity")}</span>
           <button
             type="button"
             role="switch"
             className={`hl-switch${c.quiet ? "" : " on"}`}
             aria-checked={!c.quiet}
-            aria-label={t("新动静提示")}
+            aria-label={t("Dots for new activity")}
             disabled={c.shown}
             onClick={() => void quiet(c.did, !c.quiet)}
           >
@@ -364,19 +364,19 @@ function OpenCity({ useHall, quiet, forgetCity, leave, setSyncCity, toast, t, wo
           </button>
         </li>
         <li>
-          <span>{t("本机数据")}</span>
+          <span>{t("Data on this device")}</span>
           <a className="link" href="/settings/log">
-            {settled ? t("{n} 条", { n: c.records }) : "…"} ›
+            {settled ? t("{n, plural, one {# record} other {# records}}", { n: c.records }) : "…"} ›
           </a>
         </li>
         {lives && syncCity !== undefined ? (
           <li>
-            <span>{t("同步")}</span>
+            <span>{t("Sync")}</span>
             {syncCity === c.did ? (
-              <span className="meta">{t("正在使用")}</span>
+              <span className="meta">{t("In use")}</span>
             ) : (
               <button type="button" className="link" disabled={busy} onClick={() => void chooseSync()}>
-                {t("用于同步")}
+                {t("Use for Sync")}
               </button>
             )}
           </li>
@@ -386,7 +386,7 @@ function OpenCity({ useHall, quiet, forgetCity, leave, setSyncCity, toast, t, wo
         <ul className="plain set hl-rows">
           <li>
             <button type="button" className="link bad" disabled={busy} onClick={() => void go()}>
-              {sure ? again : t("离开这座城…")}
+              {sure ? again : t("Leave This City…")}
             </button>
           </li>
         </ul>
@@ -394,7 +394,7 @@ function OpenCity({ useHall, quiet, forgetCity, leave, setSyncCity, toast, t, wo
         <ul className="plain set hl-rows">
           <li>
             <button type="button" className="link bad" onClick={() => void forgetCity(c.did)}>
-              {words.os("从列表中移除 {name}", { name: c.name })}
+              {words.os("Remove {name} from the List", { name: c.name })}
             </button>
           </li>
         </ul>
@@ -452,42 +452,44 @@ function ClosedCity({
           <Sigil value={c.did} size={48} />
         </span>
         <b>{c.name}</b>
-        <span className="meta">{t("已于 {date}关闭", { date: fmt.date(closed) })}</span>
+        <span className="meta">{t("Closed on {date}", { date: fmt.date(closed) })}</span>
       </div>
       <ul className="plain set hl-rows">
         <li>
-          <span>{t("你在这里")}</span>
-          <span className="meta">{c.days === undefined ? stood : t("{standing} · 共 {n} 天", { standing: stood, n: c.days })}</span>
+          <span>{t("You were here")}</span>
+          <span className="meta">{c.days === undefined ? stood : t("{standing} · {n} days", { standing: stood, n: c.days })}</span>
         </li>
         <li>
-          <span>{t("本机数据")}</span>
+          <span>{t("Data on this device")}</span>
           <a className="link" href="/settings/log">
-            {settled ? t("{n} 条", { n: c.records }) : "…"} ›
+            {settled ? t("{n, plural, one {# record} other {# records}}", { n: c.records }) : "…"} ›
           </a>
         </li>
         {canSwitchSync ? (
           <li>
-            <span>{t("同步")}</span>
+            <span>{t("Sync")}</span>
             <button type="button" className="link bad" disabled={busy} onClick={() => setPickingSync(true)}>
-              {t("已关闭 · 更换")} ›
+              {t("Closed · Change")} ›
             </button>
           </li>
         ) : null}
         <li>
-          <span>{t("导出这座城的数据")}</span>
+          <span>{t("Export This City’s Data")}</span>
           <button type="button" className="link" disabled={busy} onClick={() => void run(() => exportCity(c.did))}>
-            {t("导出")} ›
+            {t("Export")} ›
           </button>
         </li>
       </ul>
       <ul className="plain set hl-rows hl-city-remove">
         <li>
           <button type="button" className="link bad" disabled={busy} onClick={() => void remove()}>
-            {sure ? t("再点一次：从本机移除{name}", { name: c.name }) : t("从本机移除 {name}", { name: c.name })}
+            {sure
+              ? t("Select again to remove {name} from this device", { name: c.name })
+              : t("Remove {name} from This Device", { name: c.name })}
           </button>
         </li>
       </ul>
-      <p className="hl-note">{t("这座城已关闭。移除后，本机上这座城的数据无法再取回。")}</p>
+      <p className="hl-note">{t("This city has closed. After you remove it, its data on this device can’t be recovered.")}</p>
       {err ? <p className="say bad">{err}</p> : null}
       {canSwitchSync ? (
         <SyncSheet

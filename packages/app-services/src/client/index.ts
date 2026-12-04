@@ -55,7 +55,7 @@ function PendingServicesEntry(props: ServicesProps & { readonly onNeed?: () => v
   }, [needed, onNeed]);
   if (props.place === "nav") return createElement(ServicesNav, props);
   if (!needed) return null;
-  return createElement(SectionSkeleton, { label: props.t("服务") });
+  return createElement(SectionSkeleton, { label: props.t("Services") });
 }
 
 export const inject = ["slots", "model.services"];

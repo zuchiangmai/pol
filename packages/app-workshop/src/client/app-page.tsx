@@ -34,39 +34,43 @@ export function AppPage({ l, ...parts }: Parts & { readonly l: Listing }): React
         <div className="acts">
           {coordinator && !closed ? (
             <a className="btn ghost more" href="/embassy/apps">
-              {t("在大使馆管理")}
+              {t("Manage in Embassy")}
             </a>
           ) : null}
           {installed && !down(installed) ? (
             <button type="button" className="btn lg" onClick={() => void setEnabled(l.id, !installed.enabled)}>
-              {installed.enabled ? t("停用") : t("启用")}
+              {installed.enabled ? t("Turn Off") : t("Turn On")}
             </button>
           ) : null}
           {installed ? (
             <button type="button" className="btn lg" onClick={() => void uninstall(l.id)}>
-              {tKiln("卸载")}
+              {tKiln("Uninstall")}
             </button>
           ) : null}
           {installed ? (
             <a className="btn accent lg" href={`/app/${l.id}`}>
-              {tKiln("打开", { $ctx: "Button: open this app" })}
+              {tKiln("Open", { $ctx: "Button: open this app" })}
             </a>
           ) : (
             <button type="button" className="btn accent lg" disabled={missing.length > 0} onClick={() => void install(l.id)}>
-              {tKiln("安装", { $ctx: "Button: install this app" })}
+              {tKiln("Install", { $ctx: "Button: install this app" })}
             </button>
           )}
         </div>
       </div>
       <DeskLine l={l} {...parts} />
       {installed?.waiting ? <UpdateCard l={l} waiting={installed.waiting} {...parts} /> : null}
-      {coordinator && closed ? <p className="muted">{t("这座城已关闭，不能再更改本城的应用。")}</p> : null}
+      {coordinator && closed ? <p className="muted">{t("This city has closed. Its apps can’t be changed anymore.")}</p> : null}
       <Err text={error} />
-      <Facts l={l} installedHow={installed ? (byDefault(installed) ? t("本城默认") : t("自行安装")) : undefined} {...parts} />
+      <Facts
+        l={l}
+        installedHow={installed ? (byDefault(installed) ? t("Default in this city") : t("Installed by you")) : undefined}
+        {...parts}
+      />
       <Permissions l={l} {...parts} />
       {versions.length > 1 ? (
         <section>
-          <h5>{tKiln("历史版本")}</h5>
+          <h5>{tKiln("Version History")}</h5>
           <div className="versions">
             {versions.map((x) => (
               <div key={x.cid} className="ver">
@@ -94,8 +98,8 @@ function DeskLine({ l, useMarket, say, t }: Parts & { readonly l: Listing }): Re
   return (
     <p className="ws-desk">
       {hosts.length > 0
-        ? spaced(t("此应用在桌面上没有图标。安装后，在{app}的页面中打开。", { app: fmt.list(hosts) }))
-        : t("此应用在桌面上没有图标，安装后从其他应用的页面中打开。")}
+        ? spaced(t("This app doesn’t have an icon on Home. After you install it, open it from {app}.", { app: fmt.list(hosts) }))
+        : t("This app doesn’t have an icon on Home. After you install it, open it from another app’s page.")}
     </p>
   );
 }
@@ -115,22 +119,22 @@ function Facts({
   const notLoaded = l.services.filter((svc) => !active.has(svc)).length;
   return (
     <div className="facts">
-      <Fact k={t("类别")} v={categoryTitle(say, categoryOf(l))} />
+      <Fact k={t("Category")} v={categoryTitle(say, categoryOf(l))} />
       <Fact
-        k={tKiln("来源", { $ctx: "App page: which city hosts this app, or built-in app" })}
-        v={l.publisher === POL ? tKiln("内置应用") : workshopOf(shown)}
+        k={tKiln("Source", { $ctx: "App page: which city hosts this app, or built-in app" })}
+        v={l.publisher === POL ? tKiln("Built-in app") : workshopOf(shown)}
       />
-      <Fact k={tKiln("版本")} v={l.version} />
+      <Fact k={tKiln("Version")} v={l.version} />
       {installedHow !== undefined ? (
         <Fact
-          k={t("安装", { $ctx: "App page: whether this app was installed by default in this city or by the person themselves" })}
+          k={t("Installed", { $ctx: "App page: whether this app was installed by default in this city or by the person themselves" })}
           v={installedHow}
         />
       ) : null}
       {l.services.length > 0 ? (
         <Fact
-          k={t("本城的服务")}
-          v={notLoaded === 0 ? t("均可用") : t("{n} 项未加载", { n: notLoaded })}
+          k={t("City Services")}
+          v={notLoaded === 0 ? t("All available") : t("{n} not loaded", { n: notLoaded })}
           tone={notLoaded === 0 ? "ok" : "warn"}
         />
       ) : null}
@@ -153,7 +157,7 @@ function Author({ l, useMarket, useCities, say }: Parts & { readonly l: Listing 
   const label = useLabel(useCities);
   return (
     <section>
-      <h5>{say("kiln")("作者")}</h5>
+      <h5>{say("kiln")("Author")}</h5>
       <div className="maker">
         <span className="avatar">
           <Sigil value={l.publisher} size={40} />
@@ -161,7 +165,7 @@ function Author({ l, useMarket, useCities, say }: Parts & { readonly l: Listing 
         <div>
           <b>{name}</b>
           <div>
-            <span className="ok">{spaced(say("os")("{city}居民", { city: label(shown) }))}</span>
+            <span className="ok">{spaced(say("os")("{city} resident", { city: label(shown) }))}</span>
           </div>
         </div>
       </div>

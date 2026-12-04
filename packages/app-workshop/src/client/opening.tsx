@@ -39,7 +39,7 @@ export function OpeningPage({ useState: useOpening, usePanelInfo, renderFactoryS
       ? SHIPPED_APPS.has(rawName)
         ? v02AppTitle(rawName)
         : rawTitle || rawName
-      : tKiln("工坊");
+      : tKiln("Workshop");
   const plain = <PageBar title={title} picture={<Picture art="stoa" ground="kiln" />} back={{ label: backLabel, go: back }} />;
   const bar = renderFactorySlot(
     "city.bar",
@@ -69,10 +69,10 @@ export function OpeningPage({ useState: useOpening, usePanelInfo, renderFactoryS
             </div>
             <div className="acts">
               <button type="button" className="btn accent lg" onClick={() => void install(l.id)}>
-                {tKiln("打开", { $ctx: "Button: open this app" })}
+                {tKiln("Open", { $ctx: "Button: open this app" })}
               </button>
               <a className="btn ghost lg" href={addressOf(pageOf(l))}>
-                {tOs("前往工坊")}
+                {tOs("Go to Workshop")}
               </a>
             </div>
           </div>
@@ -85,10 +85,10 @@ export function OpeningPage({ useState: useOpening, usePanelInfo, renderFactoryS
     const services = fmt.list(view.missingServices.map((s) => serviceTitle(say, s)));
     return (
       <ShellPage bar={bar} line={line}>
-        <Err text={t("本城未加载{services}", { services })} />
+        <Err text={t("{services} not loaded in this city", { services })} />
         <div className="acts">
           <button type="button" className="btn primary" onClick={() => go("/")}>
-            {tOs("返回桌面")}
+            {tOs("Back to Home")}
           </button>
         </div>
       </ShellPage>
@@ -98,14 +98,14 @@ export function OpeningPage({ useState: useOpening, usePanelInfo, renderFactoryS
   return (
     <ShellPage bar={bar} line={line}>
       <EmptyState
-        title={tKiln("工坊中没有此应用")}
+        title={tKiln("This app isn’t in the Workshop.")}
         action={
           <>
             <button type="button" className="btn primary" onClick={() => go("/")}>
-              {tOs("返回桌面")}
+              {tOs("Back to Home")}
             </button>
             <button type="button" className="btn" onClick={() => go("/workshop")}>
-              {tOs("前往工坊")}
+              {tOs("Go to Workshop")}
             </button>
           </>
         }

@@ -20,17 +20,17 @@ import type { LogBook, LogCheck, LogExportKind, LogFailure, LogImport, LogModel,
 import { type LogFoldEntry, logRecordsUnit } from "./unit.ts";
 
 const WHY: Readonly<Record<Invalid | "body" | "gone", string>> = {
-  shape: "不是一条记录。",
-  did: "签名者或收件人不是认得的身份。",
-  path: "类型或键写得不对。",
-  prev: "它跟着的记录写得不对。",
-  sig: "签名对不上。",
-  pub: "签名的钥匙不是签名者的钥匙。",
-  at: "时间不晚于它跟着的记录。",
-  body: "正文和它的指纹对不上。",
-  gone: "签名者的身份查不到。",
+  shape: "Not a valid record.",
+  did: "Unrecognized signer or recipient identity.",
+  path: "Invalid record type or key.",
+  prev: "Invalid previous record reference.",
+  sig: "Signature verification failed.",
+  pub: "Signing key does not belong to the signer.",
+  at: "Timestamp is not newer than the record it follows.",
+  body: "Body does not match its digest.",
+  gone: "Signer identity could not be resolved.",
 };
-const UNREACHABLE = "现在读不到签名者的钥匙，联网后再试一次。";
+const UNREACHABLE = "Cannot read the signer’s key right now. Connect to the internet and try again.";
 const NO_TRANSPORT = "暂不支持当面传递，请使用导出和导入。";
 const READ_MS = 250;
 

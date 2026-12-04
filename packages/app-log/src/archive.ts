@@ -72,11 +72,11 @@ export function readArchive(text: string): { readonly records: Incoming[]; reado
   try {
     data = JSON.parse(text);
   } catch {
-    throw new ArchiveError("这不是 JSON。");
+    throw new ArchiveError("This is not valid JSON.");
   }
-  if (!isObject(data) || data.format !== FORMAT) throw new ArchiveError("这不是 pol 导出的记录文件。");
+  if (!isObject(data) || data.format !== FORMAT) throw new ArchiveError("This is not a record file exported by pol.");
   if (data.v !== VERSION) throw new ArchiveError(`这个文件是第 ${String(data.v)} 版的格式，这里只认第 ${VERSION} 版。`);
-  if (!Array.isArray(data.records)) throw new ArchiveError("其中没有记录");
+  if (!Array.isArray(data.records)) throw new ArchiveError("It contains no records.");
   const records: Incoming[] = [];
   const unreadable: Unreadable[] = [];
   data.records.forEach((entry: unknown, index: number) => {
@@ -89,26 +89,26 @@ export function readArchive(text: string): { readonly records: Incoming[]; reado
 }
 
 function readEntry(entry: unknown, named: string): Omit<Incoming, "index"> | string {
-  if (!isObject(entry) || typeof entry.header !== "string") return "这一项不是一条记录。";
+  if (!isObject(entry) || typeof entry.header !== "string") return "This entry is not a record.";
   let bytes: Uint8Array;
   try {
     bytes = base64Decode(entry.header);
   } catch {
-    return "签名的字节不是 base64。";
+    return "Signed header bytes are not valid base64.";
   }
   const header = decodeHeader(bytes);
-  if (typeof header === "string") return "不是一条记录的头。";
+  if (typeof header === "string") return "Invalid record header.";
   const cid = Cid.of(DRISL, bytes).toString();
-  if (cid !== recordCid(header).toString()) return "头的编码不是规范的编码。";
-  if (named !== "" && named !== cid) return "写着的指纹和内容对不上。";
+  if (cid !== recordCid(header).toString()) return "Header encoding is not canonical.";
+  if (named !== "" && named !== cid) return "Recorded digest does not match the content.";
   if (entry.body === undefined) return { cid, header, body: undefined };
-  if (typeof entry.body !== "string" || header.body === null) return "这条记录没有正文，却带着正文。";
+  if (typeof entry.body !== "string" || header.body === null) return "This record declares no body, yet includes one.";
   let bodyBytes: Uint8Array;
   try {
     bodyBytes = base64Decode(entry.body);
   } catch {
-    return "正文的字节不是 base64。";
+    return "Body bytes are not valid base64.";
   }
-  if (!bodyMatches(header, bodyBytes)) return "正文和它的指纹对不上。";
+  if (!bodyMatches(header, bodyBytes)) return "Body does not match its digest.";
   return { cid, header, body: decode(bodyBytes) as ValueMap };
 }

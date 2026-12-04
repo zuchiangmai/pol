@@ -59,7 +59,7 @@ export function WorkshopPage({
     setEnabled,
     update,
   };
-  const title = say("kiln")("工坊");
+  const title = say("kiln")("Workshop");
   const place = placeOf(path);
   const isSubRoute = path !== "" && path !== "installed";
   const parentAddress =
@@ -75,8 +75,8 @@ export function WorkshopPage({
       named={false}
       back={
         isSubRoute
-          ? { label: say("os")("返回"), go: () => (up ? up(parentAddress) : go(parentAddress)) }
-          : { label: say("os")("返回桌面"), go: () => go("/") }
+          ? { label: say("os")("Back"), go: () => (up ? up(parentAddress) : go(parentAddress)) }
+          : { label: say("os")("Back to Home"), go: () => go("/") }
       }
     />
   );
@@ -109,7 +109,7 @@ export function WorkshopPage({
           {...parts}
         />
       ) : (
-        <p className="empty">{t("这台设备还不属于哪座城。")}</p>
+        <p className="empty">{t("This device isn’t part of a city yet.")}</p>
       )}
     </div>
   );
@@ -256,12 +256,12 @@ function Bar({ useCity, useCities, useMarket, t, say, visit }: Parts): ReactNode
   };
   return (
     <div className="bar">
-      <h1 className="apptitle">{tKiln("工坊")}</h1>
+      <h1 className="apptitle">{tKiln("Workshop")}</h1>
       <div className="acts">
         {publishes ? (
           <a className="btn" href="/push">
             <Icon name="i-plus" />
-            {tKiln("发布应用", { $note: "publish an app you made to this city's workshop" })}
+            {tKiln("Publish App", { $note: "publish an app you made to this city's workshop" })}
           </a>
         ) : null}
         <Popover open={open} onOpenChange={setOpen}>
@@ -273,20 +273,20 @@ function Bar({ useCity, useCities, useMarket, t, say, visit }: Parts): ReactNode
             </button>
           </PopoverTrigger>
           <PopoverContent className="pop ws-pop" align="end">
-            <div className="h">{tKiln("工坊")}</div>
+            <div className="h">{tKiln("Workshop")}</div>
             {cities.known.map((city) => (
               <button type="button" key={city} className={city === cities.shown ? "o on" : "o"} onClick={() => to(city)}>
                 <span className="crest" />
                 {label(city)}
-                {city === cities.home ? <span className="end">{t("所在的城")}</span> : null}
+                {city === cities.home ? <span className="end">{t("Current city")}</span> : null}
                 {city === cities.shown ? <Icon name="i-check" className="chk" /> : null}
               </button>
             ))}
             <hr />
             <div className="field">
               <input
-                placeholder={t("输入城的地址")}
-                aria-label={t("输入城的地址")}
+                placeholder={t("Enter a city’s address")}
+                aria-label={t("Enter a city’s address")}
                 value={address}
                 onChange={(e) => setAddress(e.target.value.trim())}
               />
@@ -300,7 +300,7 @@ function Bar({ useCity, useCities, useMarket, t, say, visit }: Parts): ReactNode
                 to(address);
               }}
             >
-              {t("前往")}
+              {t("Go")}
             </button>
           </PopoverContent>
         </Popover>
@@ -315,9 +315,9 @@ function Visiting({ useCities, t, visit }: Parts): ReactNode {
   if (cities.shown === cities.home || !cities.home) return null;
   return (
     <div className="visiting">
-      <span>{spaced(t("正在浏览{city}的工坊", { city: label(cities.shown) }))}</span>
+      <span>{spaced(t("Browsing the {city} Workshop", { city: label(cities.shown) }))}</span>
       <button type="button" className="btn ghost" onClick={() => void visit(cities.home)}>
-        {spaced(t("返回{city}", { city: cities.label }))}
+        {spaced(t("Back to {city}", { city: cities.label }))}
       </button>
     </div>
   );
@@ -330,7 +330,7 @@ function Nowhere({ useMarket, say }: Parts): ReactNode {
   return (
     <div className="ws-app">
       <Err text={error} />
-      <p className="empty">{read ? tKiln("工坊中没有此应用") : "…"}</p>
+      <p className="empty">{read ? tKiln("This app isn’t in the Workshop.") : "…"}</p>
     </div>
   );
 }

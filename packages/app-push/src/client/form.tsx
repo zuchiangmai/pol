@@ -80,20 +80,20 @@ function CodeBox({
           {code.manifest ? (
             <div className="sub">{fmt.bytes(code.size)}</div>
           ) : (
-            <Err text={t("这不是 pol 应用文件。请选择打包好的应用文件（.js）。")} />
+            <Err text={t("This isn’t a pol app file. Choose a packaged app file (.js).")} />
           )}
         </div>
       ) : current ? (
         <div>
-          <b>{t("当前版本的应用文件")}</b>
+          <b>{t("App file for the current version")}</b>
           <div className="sub">{`${current.version} · ${fmt.bytes(current.size)}`}</div>
         </div>
       ) : (
         <div>
-          <b>{t("选择应用文件")}</b>
+          <b>{t("Choose App File")}</b>
         </div>
       )}
-      <span className="btn sm">{code || current ? words.health("更换") : words.echo("选择")}</span>
+      <span className="btn sm">{code || current ? words.health("Change", { $ctx: "import review row" }) : words.echo("Select")}</span>
       <input type="file" accept=".js,.mjs,.cjs,text/javascript" onChange={picked} />
     </label>
   );
@@ -107,7 +107,7 @@ function SummaryField({
   const n = length(draft.summary);
   return (
     <TextField
-      label={words.kiln("简介")}
+      label={words.kiln("Short description")}
       value={draft.summary}
       onChange={(summary) => write({ summary })}
       end={<span className={n > SUMMARY_MAX ? "end bad" : "end"}>{`${fmt.number(n)} / ${fmt.number(SUMMARY_MAX)}`}</span>}
@@ -119,15 +119,15 @@ const CATEGORY = { $ctx: "App category" } as const;
 function categoryWord(c: string, t: Say): string {
   switch (c) {
     case "活动":
-      return t("活动", CATEGORY);
+      return t("Events", CATEGORY);
     case "记录":
-      return t("记录", CATEGORY);
+      return t("Records", CATEGORY);
     case "AI":
       return t("AI", CATEGORY);
     case "空间":
-      return t("空间", CATEGORY);
+      return t("Spaces", CATEGORY);
     case "工具":
-      return t("工具", CATEGORY);
+      return t("Tools", CATEGORY);
     default:
       return c;
   }
@@ -140,7 +140,7 @@ function Category({
   words,
 }: Pick<FormProps, "t" | "words"> & { readonly draft: Draft; readonly write: FormProps["actions"]["write"] }): ReactNode {
   return (
-    <Group label={words.podcast("分类")}>
+    <Group label={words.podcast("Category")}>
       <div className="chips">
         {CATEGORIES.map((c) => (
           <button
@@ -164,7 +164,7 @@ function Looks({
   t,
 }: Pick<FormProps, "t"> & { readonly draft: Draft; readonly write: FormProps["actions"]["write"] }): ReactNode {
   return (
-    <Group label={t("图标")}>
+    <Group label={t("Icon")}>
       <div className="picker">
         {COLORS.map((c) => (
           <button
@@ -218,12 +218,12 @@ function Preview({
   const when = fmt.ago(Date.now());
   return (
     <div className="side">
-      <Cap text={t("工坊里的样子")} />
+      <Cap text={t("How it looks in Workshop")} />
       <article className="card">
         <AppIcon icon={draft.icon} color={draft.color} />
-        <h4>{draft.title || words.kiln("名称")}</h4>
+        <h4>{draft.title || words.kiln("Name")}</h4>
         <span className="by">{myName ? `${myName} · ${when}` : when}</span>
-        <p>{draft.summary || words.kiln("简介")}</p>
+        <p>{draft.summary || words.kiln("Short description")}</p>
       </article>
     </div>
   );
@@ -299,13 +299,13 @@ export function NewForm(props: FormProps & { readonly me: string | undefined; re
   const over = length(d.summary) > SUMMARY_MAX;
   const toList = (): void => actions.open({ kind: "list" });
   const nameEnd = !d.name ? null : !formed ? (
-    <span className="end bad">{words.identity("不可用")}</span>
+    <span className="end bad">{words.identity("Unavailable")}</span>
   ) : reserved ? (
-    <span className="end bad">{t("系统保留")}</span>
+    <span className="end bad">{t("Reserved")}</span>
   ) : mineAlready ? (
-    <span className="end bad">{t("你已有同名应用")}</span>
+    <span className="end bad">{t("You already have an app with this name.")}</span>
   ) : (
-    <span className="end ok">{words.identity("可用")}</span>
+    <span className="end ok">{words.identity("Available")}</span>
   );
   const nameUnder = mineAlready ? (
     <div className="hint">
@@ -314,24 +314,28 @@ export function NewForm(props: FormProps & { readonly me: string | undefined; re
         className="btn sm"
         onClick={() => actions.start({ kind: "edit", id: mineAlready.id }, draftOf(mineAlready, true, d.code))}
       >
-        {t("发新版本")}
+        {t("New Version")}
       </button>
     </div>
   ) : (
-    <div className="hint">{d.name && !formed ? t("只能用小写字母、数字和连字符，以字母开头") : t("发布后不可更改")}</div>
+    <div className="hint">
+      {d.name && !formed
+        ? t("Use lowercase letters, numbers and hyphens, starting with a letter.")
+        : t("Can’t be changed after publishing")}
+    </div>
   );
   const write = actions.write;
   const form = (
     <div className="form">
-      <Group label={t("应用文件")}>
+      <Group label={t("App file")}>
         <CodeBox code={d.code} readFile={props.readFile} onPick={pick} t={t} words={words} />
       </Group>
       {ready ? (
         <>
           <div className="two">
-            <TextField label={words.kiln("名称")} value={d.title} onChange={(title) => write({ title })} />
+            <TextField label={words.kiln("Name")} value={d.title} onChange={(title) => write({ title })} />
             <TextField
-              label={words.garden("网址")}
+              label={words.garden("URL")}
               under={nameUnder}
               value={d.name}
               onChange={(name) => write({ name })}
@@ -343,7 +347,7 @@ export function NewForm(props: FormProps & { readonly me: string | undefined; re
           <SummaryField draft={d} write={write} words={words} />
           <div className="two">
             <Category draft={d} write={write} t={t} words={words} />
-            <TextField label={words.kiln("版本")} value={d.version} onChange={(version) => write({ version })} mono />
+            <TextField label={words.kiln("Version")} value={d.version} onChange={(version) => write({ version })} mono />
           </div>
           <Looks draft={d} write={write} t={t} />
           <Needs manifest={ready} words={words} describe={props.describe} t={t} active={push.services} />
@@ -368,7 +372,7 @@ export function NewForm(props: FormProps & { readonly me: string | undefined; re
       buttons={
         <>
           <button type="button" className="btn ghost" onClick={toList}>
-            {words.kernel("取消")}
+            {words.kernel("Cancel")}
           </button>
           <button
             type="button"
@@ -377,7 +381,7 @@ export function NewForm(props: FormProps & { readonly me: string | undefined; re
             onClick={go}
           >
             <Icon name="i-up" />
-            {words.kiln("发布")}
+            {words.kiln("Publish")}
           </button>
         </>
       }
@@ -411,16 +415,16 @@ export function EditForm(props: FormProps & { readonly app: PushApp; readonly re
   const over = length(d.summary) > SUMMARY_MAX;
   const diff = d.code?.manifest ? differences(l, d.code.manifest) : undefined;
   const versionEnd = details ? (
-    <span className="end">{words.os("当前版本")}</span>
+    <span className="end">{words.os("Current version")}</span>
   ) : repeated ? (
-    <span className="end bad">{t("已发布过")}</span>
+    <span className="end bad">{t("Already published")}</span>
   ) : (
-    <span className="end">{t("上一版 {version}", { version: l.version })}</span>
+    <span className="end">{t("Previous version: {version}", { version: l.version })}</span>
   );
   const shared = { words, describe: props.describe, t, active: push.services };
   const form = (
     <div className="form">
-      <Group label={t("应用文件")}>
+      <Group label={t("App file")}>
         <CodeBox
           code={d.code}
           current={{ version: l.version, size: bytesOf(l.code) }}
@@ -431,11 +435,11 @@ export function EditForm(props: FormProps & { readonly app: PushApp; readonly re
         />
       </Group>
       <div className="two">
-        <TextField label={words.kiln("版本")} value={d.version} onChange={(v) => write({ version: v })} mono end={versionEnd} />
-        {details ? null : <TextField label={words.kiln("更新说明")} value={d.notes} onChange={(notes) => write({ notes })} />}
+        <TextField label={words.kiln("Version")} value={d.version} onChange={(v) => write({ version: v })} mono end={versionEnd} />
+        {details ? null : <TextField label={words.kiln("Release notes")} value={d.notes} onChange={(notes) => write({ notes })} />}
       </div>
       {diff ? (
-        <Group label={t("和上一版的差别")}>
+        <Group label={t("Changes since the previous version")}>
           {diff.services.length + diff.records.length > 0 ? (
             <div className="rows">
               <ServiceRows services={diff.services} added {...shared} />
@@ -447,7 +451,7 @@ export function EditForm(props: FormProps & { readonly app: PushApp; readonly re
           <MissingNote services={diff.services} active={push.services} t={t} />
         </Group>
       ) : null}
-      <TextField label={words.kiln("名称")} value={d.title} onChange={(title) => write({ title })} />
+      <TextField label={words.kiln("Name")} value={d.title} onChange={(title) => write({ title })} />
       <SummaryField draft={d} write={write} words={words} />
       <Category draft={d} write={write} t={t} words={words} />
       <Looks draft={d} write={write} t={t} />
@@ -470,7 +474,7 @@ export function EditForm(props: FormProps & { readonly app: PushApp; readonly re
       buttons={
         <>
           <button type="button" className="btn ghost" onClick={back}>
-            {words.kernel("取消")}
+            {words.kernel("Cancel")}
           </button>
           <button
             type="button"
@@ -479,7 +483,7 @@ export function EditForm(props: FormProps & { readonly app: PushApp; readonly re
             onClick={go}
           >
             {details ? null : <Icon name="i-up" />}
-            {details ? words.os("保存") : version ? t("发布 {version}", { version }) : words.kiln("发布")}
+            {details ? words.os("Save") : version ? t("Publish {version}", { version }) : words.kiln("Publish")}
           </button>
         </>
       }

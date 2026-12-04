@@ -1,5 +1,5 @@
 import { cell } from "@pol/app-kit";
-import { domain } from "@pol/locale/words";
+import { appWords } from "@pol/locale/words";
 import { hookOf, standardKit } from "@pol/ui/testing";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -45,7 +45,7 @@ export async function draw(
   const root = createRoot(box);
   const asked: string[] = [];
   const said: [string, boolean | undefined][] = [];
-  const t = domain("log");
+  const t = appWords("log");
   const ui = cell({ type: "", limit: PAGE });
   const book = cell(bookOf(records));
   const scrolled = { list: 0, frame: 0 };

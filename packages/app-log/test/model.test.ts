@@ -154,17 +154,17 @@ test("a record tampered with is refused, with why; the others are kept", async (
   const read = await second.model.importText(JSON.stringify(file));
   expect(read.kept).toBe(1);
   expect(read.refused.map((r) => [r.index, r.why])).toEqual([
-    [0, "正文和它的指纹对不上。"],
-    [2, "签名对不上。"],
+    [0, "Body does not match its digest."],
+    [2, "Signature verification failed."],
   ]);
   expect(second.book().records.map((r) => r.id)).toEqual([recs[1]?.id]);
 });
 
 test("a file that is not 日志's is refused whole", async () => {
   const { model } = await device(KEYS());
-  await expect(model.importText("not json")).rejects.toThrow("这不是 JSON。");
+  await expect(model.importText("not json")).rejects.toThrow("This is not valid JSON.");
   await expect(model.importText(JSON.stringify({ type: "sibian-os/facts", v: 2, records: [] }))).rejects.toThrow(
-    "这不是 pol 导出的记录文件。",
+    "This is not a record file exported by pol.",
   );
 });
 
@@ -175,7 +175,7 @@ test("checking again finds a record whose key is no longer the signer's, and cou
   keys[BOB] = [];
   const checked = await d.model.check();
   expect(checked.passed).toBe(2);
-  expect(checked.failed).toEqual([{ id: d.book().records[2]?.id, type: "notice/post", why: "签名的钥匙不是签名者的钥匙。" }]);
+  expect(checked.failed).toEqual([{ id: d.book().records[2]?.id, type: "notice/post", why: "Signing key does not belong to the signer." }]);
   d.ctx.on("store/is-key", (by) => (by === BOB ? Promise.reject(new ResolveError("unavailable", "offline")) : undefined), true);
   expect(await d.model.check()).toEqual({ passed: 2, failed: [], unchecked: 1 });
 });

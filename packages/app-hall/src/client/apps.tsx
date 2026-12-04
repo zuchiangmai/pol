@@ -22,11 +22,11 @@ const displayTitle = (app: HallApp): string => (app.publisher === "pol" ? appTit
 const serviceName = (name: string, tSvc: Say): string =>
   ({
     ai: "AI",
-    stt: tSvc("语音转写"),
-    art: tSvc("纪念章绘制"),
-    link: tSvc("链接预览"),
-    shot: tSvc("网页截图"),
-    geo: tSvc("地点"),
+    stt: tSvc("Speech to text"),
+    art: tSvc("Badge illustration"),
+    link: tSvc("Link previews"),
+    shot: tSvc("Web screenshots"),
+    geo: tSvc("Places"),
     sola: "Social Layer",
     bsky: "Bluesky",
     farcaster: "Farcaster",
@@ -94,7 +94,7 @@ export function Apps({
   }
 
   if (list.length === 0) {
-    return <p className="hl-foot hl-apps-empty">{t("这台设备上还没有安装应用。")}</p>;
+    return <p className="hl-foot hl-apps-empty">{t("No apps installed on this device yet.")}</p>;
   }
 
   const byTitle = (a: HallApp, b: HallApp): number => displayTitle(a).localeCompare(displayTitle(b));
@@ -109,7 +109,7 @@ export function Apps({
     <div className="hl-apps">
       {attention.length > 0 ? (
         <>
-          <h3 className="hl-sub">{t("需要处理")}</h3>
+          <h3 className="hl-sub">{t("Needs attention")}</h3>
           <ul className="plain set hl-rows hl-apps-list">
             {attention.map((app) => (
               <AppRow key={app.id} app={app} t={t} />
@@ -120,7 +120,7 @@ export function Apps({
 
       {active.length > 0 ? (
         <>
-          <h3 className="hl-sub">{t("已安装")}</h3>
+          <h3 className="hl-sub">{t("Installed")}</h3>
           <ul className="plain set hl-rows hl-apps-list">
             {active.map((app) => (
               <AppRow key={app.id} app={app} t={t} />
@@ -131,7 +131,7 @@ export function Apps({
 
       {disabled.length > 0 ? (
         <>
-          <h3 className="hl-sub">{t("已停用")}</h3>
+          <h3 className="hl-sub">{t("Turned off")}</h3>
           <ul className="plain set hl-rows hl-apps-list">
             {disabled.map((app) => (
               <AppRow key={app.id} app={app} t={t} />
@@ -146,14 +146,14 @@ export function Apps({
 function AppRow({ app, t }: { readonly app: HallApp; readonly t: Say }): ReactNode {
   const title = displayTitle(app);
   const statusText = app.error
-    ? t("启动失败")
+    ? t("Couldn’t start")
     : app.waiting
-      ? t("有新版 v{version} 待确认", { version: app.waiting.version })
+      ? t("v{version} needs approval", { version: app.waiting.version })
       : !app.enabled
-        ? t("已停用")
+        ? t("Turned off")
         : app.byDefault
-          ? t("本城默认")
-          : t("自行安装");
+          ? t("Default in this city")
+          : t("Installed by you");
   const pillClass = app.error ? "hl-app-pill bad" : app.waiting ? "hl-app-pill warn" : "meta";
 
   return (
@@ -203,7 +203,7 @@ function AppDetail({
   const [err, setErr] = useState("");
   const title = displayTitle(app);
   const perms = grantLines(app.grants);
-  const originLabel = app.byDefault ? (city ? t("{city} 默认安装", { city }) : t("城邦默认安装")) : t("自行安装");
+  const originLabel = app.byDefault ? (city ? t("Default in {city}", { city }) : t("Default in the city")) : t("Installed by you");
 
   const onToggle = async (next: boolean): Promise<void> => {
     if (busy) return;
@@ -211,7 +211,7 @@ function AppDetail({
     setErr("");
     try {
       await setAppEnabled(app.id, next);
-      toast(next ? t("已启用 {title}", { title }) : t("已停用 {title}", { title }));
+      toast(next ? t("Turned on {title}", { title }) : t("Turned off {title}", { title }));
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     } finally {
@@ -226,7 +226,7 @@ function AppDetail({
     setErr("");
     try {
       await updateApp(app.id);
-      toast(t("已更新 {title} 到 v{version}", { title, version: nextVersion }));
+      toast(t("Updated {title} to v{version}", { title, version: nextVersion }));
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     } finally {
@@ -244,7 +244,7 @@ function AppDetail({
     setErr("");
     try {
       await uninstallApp(app.id);
-      toast(t("已卸载 {title}", { title }));
+      toast(t("Uninstalled {title}", { title }));
       go(`${HOME}/apps`);
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
@@ -269,28 +269,28 @@ function AppDetail({
 
       {app.error ? (
         <section className="hl-app-alert bad" role="alert">
-          <b>{t("启动失败")}</b>
+          <b>{t("Couldn’t start")}</b>
           <p>{app.error}</p>
         </section>
       ) : null}
 
       {app.waiting ? (
         <section className="hl-app-alert warn">
-          <b>{t("有新版本 v{version} 等待确认", { version: app.waiting.version })}</b>
-          <p>{t("新版请求了额外的权限或服务，确认后才会替换当前运行的版本。")}</p>
+          <b>{t("v{version} needs your approval", { version: app.waiting.version })}</b>
+          <p>{t("This version asks for more permissions or services. It replaces the running version only after you approve.")}</p>
           {extraPerms.length > 0 || app.waiting.services.length > 0 ? (
             <ul className="hl-app-extra">
               {extraPerms.map((p) => (
                 <li key={p.text}>{p.text}</li>
               ))}
               {app.waiting.services.map((s) => (
-                <li key={s}>{t("新增服务：{service}", { service: serviceName(s, tSvc) })}</li>
+                <li key={s}>{t("New service: {service}", { service: serviceName(s, tSvc) })}</li>
               ))}
             </ul>
           ) : null}
           <div className="hl-app-alert-acts">
             <Button variant="primary" disabled={busy} onClick={() => void onUpdate()}>
-              {t("同意并更新到 v{version}", { version: app.waiting.version })}
+              {t("Approve and Update to v{version}", { version: app.waiting.version })}
             </Button>
           </div>
         </section>
@@ -298,15 +298,15 @@ function AppDetail({
 
       <ul className="plain set hl-rows">
         <li>
-          <span>{t("启用此应用")}</span>
-          <Switch checked={app.enabled} disabled={busy} aria-label={t("启用此应用")} onCheckedChange={(on) => void onToggle(on)} />
+          <span>{t("Turn On App")}</span>
+          <Switch checked={app.enabled} disabled={busy} aria-label={t("Turn On App")} onCheckedChange={(on) => void onToggle(on)} />
         </li>
       </ul>
-      <p className="hl-foot">{t("停用后应用将暂停运行并从桌面隐藏，已保存的数据不会丢失。")}</p>
+      <p className="hl-foot">{t("Turning off an app pauses it and hides it from Home. Its saved data isn’t lost.")}</p>
 
-      <h3 className="hl-sub">{t("权限与服务")}</h3>
+      <h3 className="hl-sub">{t("Permissions and Services")}</h3>
       <section className="hl-app-card">
-        <div className="hl-app-card-label">{t("已授权限")}</div>
+        <div className="hl-app-card-label">{t("Granted permissions")}</div>
         {perms.length > 0 ? (
           <ul className="hl-app-perms">
             {perms.map((p) => (
@@ -317,7 +317,7 @@ function AppDetail({
             ))}
           </ul>
         ) : (
-          <p className="meta">{t("仅读写应用自身的数据，不代你签名。")}</p>
+          <p className="meta">{t("Reads and writes only its own data. Doesn’t sign as you.")}</p>
         )}
       </section>
 
@@ -328,7 +328,7 @@ function AppDetail({
             return (
               <li key={s}>
                 <span>{serviceName(s, tSvc)}</span>
-                {ok ? <span className="meta">{t("可用")}</span> : <span className="hl-app-pill bad">{t("不可用")}</span>}
+                {ok ? <span className="meta">{t("Available")}</span> : <span className="hl-app-pill bad">{t("Unavailable")}</span>}
               </li>
             );
           })}
@@ -338,14 +338,16 @@ function AppDetail({
       <ul className="plain set hl-rows hl-app-danger">
         <li>
           <button type="button" className="link bad" disabled={busy} onClick={() => void onUninstall()}>
-            {sure ? t("再点一次：卸载 {title}", { title }) : t("卸载此应用…")}
+            {sure ? t("Select again to uninstall {title}", { title }) : t("Uninstall App…")}
           </button>
         </li>
       </ul>
       <p className="hl-foot">
         {app.byDefault
-          ? t("卸载只会移除应用本身，你在其中写下的记录仍保留在你的设备上。卸载后本城不会自动为你重新安装。")
-          : t("卸载只会移除应用本身，你在其中写下的记录仍保留在你的设备上。")}
+          ? t(
+              "Uninstalling removes only the app. The records you wrote in it stay on your device. This city won’t reinstall it for you automatically.",
+            )
+          : t("Uninstalling removes only the app. The records you wrote in it stay on your device.")}
       </p>
 
       {err ? <p className="say bad">{err}</p> : null}

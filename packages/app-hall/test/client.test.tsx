@@ -106,7 +106,7 @@ test("the plugin comes up with 设置's model, draws 设置 in main in the perso
   const { box } = frame;
   frame.open("app-hall", "data");
   await vi.waitFor(() => expect(box.querySelector(".ui-root .hl .hl-head h2")?.textContent).toBe(domain("hall")("数据")));
-  expect(box.querySelector(".hl-frame > .v2bar h1")?.textContent).toBe(domain("kiln")("设置"));
+  expect(box.querySelector(".hl-frame > .v2bar h1")?.textContent).toBe(domain("kiln")("Settings"));
   expect(box.querySelector(".hl-frame > .v2bar h1")?.textContent).not.toBe("设置");
   expect(box.querySelector(".hl-frame > .v2bar .city-bar-word")).not.toBeNull();
   expect(box.querySelector(".hl-frame > .city-line")).not.toBeNull();
@@ -142,7 +142,7 @@ test("what an action throws is said in the person's words: 找回 with the host 
   const { frame } = await up(modelOf().model);
   const { box } = frame;
   frame.open("app-hall", "data");
-  const find = domain("hall")("找回");
+  const find = domain("hall")("Recover");
   await vi.waitFor(() => expect([...box.querySelectorAll("button")].some((b) => b.textContent === `${find} ›`)).toBe(true));
   [...box.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === `${find} ›`)?.click();
   await vi.waitFor(() => expect(document.querySelector(".ui-sheet [data-yes]")).not.toBeNull());
@@ -153,7 +153,7 @@ test("what an action throws is said in the person's words: 找回 with the host 
     return text;
   });
   expect(said).toBe(SAID()[0]);
-  expect(said).not.toBe(OFFLINE);
+  expect(said).not.toMatch(/\p{Script=Han}/u);
 });
 
 test("the page's languages are its own: what can be picked, and the text still to translate of a language, from every source sentence", async () => {
@@ -187,5 +187,5 @@ test("the page's languages are its own: what can be picked, and the text still t
   expect(blobs).toHaveLength(1);
   const file = JSON.parse(await (blobs[0] as Blob).text()) as { locale: string; entries: { domain: string; s: string }[] };
   expect(file.locale).toBe("ja");
-  expect(file.entries.some((e) => e.domain === "log" && e.s === "重新逐条验证")).toBe(true);
+  expect(file.entries.some((e) => e.domain === "log" && e.s === "Verify All Again")).toBe(true);
 });
