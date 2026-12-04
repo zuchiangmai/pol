@@ -265,13 +265,23 @@ test("回到最新 while the answer streams follows the newest text again, not j
 });
 
 test("the check for being at the newest text watches a mark after the input box, so the box moving or covering more needs no measuring", async () => {
-  const made: { root: unknown; margin: string; target: Element | null }[] = [];
+  const made: { root: unknown; margin: string; target: Element | null; cb: (e: { isIntersecting: boolean }[]) => void }[] = [];
+  const sized: { el: Element; box?: string }[] = [];
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe(el: Element, o?: { box?: string }) {
+        sized.push({ el, ...(o?.box ? { box: o.box } : {}) });
+      }
+      disconnect() {}
+    },
+  );
   vi.stubGlobal(
     "IntersectionObserver",
     class {
-      own: { root: unknown; margin: string; target: Element | null };
-      constructor(_cb: unknown, o: { root?: unknown; rootMargin: string }) {
-        this.own = { root: o.root ?? null, margin: o.rootMargin, target: null };
+      own: { root: unknown; margin: string; target: Element | null; cb: (e: { isIntersecting: boolean }[]) => void };
+      constructor(cb: (e: { isIntersecting: boolean }[]) => void, o: { root?: unknown; rootMargin: string }) {
+        this.own = { root: o.root ?? null, margin: o.rootMargin, target: null, cb };
         made.push(this.own);
       }
       observe(el: Element) {
@@ -298,6 +308,12 @@ test("the check for being at the newest text watches a mark after the input box,
     expect(form && watched?.target && form.compareDocumentPosition(watched.target) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const shell = box.querySelector(".h-chat")?.closest(".h-shell");
     expect(watched?.root).toBe(shell ?? null);
+    expect(sized.some((x) => x.el === box.querySelector(".h-chat"))).toBe(true);
+    expect(sized.find((x) => x.el === form)?.box).toBe("border-box");
+    await act(async () => watched?.cb([{ isIntersecting: false }]));
+    expect(box.querySelector(".h-jump")).not.toBeNull();
+    await act(async () => watched?.cb([{ isIntersecting: true }]));
+    expect(box.querySelector(".h-jump")).toBeNull();
   } finally {
     vi.unstubAllGlobals();
   }
