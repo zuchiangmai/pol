@@ -6,7 +6,7 @@ export interface Wire {
 
 export type Reply = { id: number; ok: true; value: unknown } | { id: number; ok: false; code: string; detail?: string };
 
-/** fail 的 code：busy 另一个标签页已打开；nostore 没有 OPFS；open 开库失败（钥匙不对、文件坏了） */
+/** fail 的 code：busy 另一个标签页已打开；nostore 没有 OPFS 或打不开（Safari 无痕）；open 开库失败（钥匙不对、文件坏了） */
 export type FailCode = "busy" | "nostore" | "open" | "damaged";
 export type WorkerEvent =
   | { evt: "ready"; ms?: Record<string, number> }

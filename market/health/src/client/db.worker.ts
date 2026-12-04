@@ -1,7 +1,7 @@
 import init from "@aztec/sqlite3mc-wasm";
 import { type CheckGate, checkGate } from "./db/check-gate.ts";
 import { createHandlers, openPrepared, type PlainFiles, quickCheck } from "./db/handlers.ts";
-import { dirOf } from "./db/key.ts";
+import { dirOf, opfsUsable } from "./db/key.ts";
 import { dispatch, type FailCode, type HandlerMap, type InitMsg, isWire, type Reply, transfersOf, type WorkerEvent } from "./db/rpc.ts";
 import { openWasm, type Sqlite3Like } from "./lib/health/db/wasm.ts";
 
@@ -21,11 +21,11 @@ type WithPool = Sqlite3Like & {
 const post = (m: WorkerEvent | Reply, transfer: Transferable[] = []) => self.postMessage(m, { transfer });
 const fail = (code: FailCode, detail?: string) => post({ evt: "fail", code, ...(detail === undefined ? {} : { detail }) });
 
-const hasStore = (): boolean =>
+const hasStore = async (): Promise<boolean> =>
   typeof navigator !== "undefined" &&
-  typeof navigator.storage?.getDirectory === "function" &&
   typeof FileSystemFileHandle !== "undefined" &&
-  "createSyncAccessHandle" in FileSystemFileHandle.prototype;
+  "createSyncAccessHandle" in FileSystemFileHandle.prototype &&
+  (await opfsUsable(navigator.storage));
 
 let release: (() => void) | null = null;
 const lock = (uid: string): Promise<boolean> =>
@@ -82,7 +82,7 @@ function checkLater() {
 async function start(uid: string, hexkey: string, check: boolean) {
   if (started) return;
   started = true;
-  if (!hasStore()) return fail("nostore");
+  if (!(await hasStore())) return fail("nostore");
   const t0 = performance.now();
   const ms: Record<string, number> = {};
   let mark = t0;
