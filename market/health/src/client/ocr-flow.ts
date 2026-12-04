@@ -185,7 +185,8 @@ async function namesFor(
 
 /**
  * Names again the parts of a report that still wait for review after the same file was sent again: the verified model
- * picks from the fresh reading, so a report first saved while the model was out can now be confirmed. Returns the reports
+ * picks from the fresh reading, so a report first saved while the model was out can now be confirmed. When the model
+ * fails nothing is renamed, so picks already settled stay. Returns the reports
  * waiting, empty when none does.
  */
 export async function renamePending(
@@ -199,6 +200,7 @@ export async function renamePending(
   const ids = await d.db.rpc.pendingOf({ sha });
   if (!ids.length) return { ids };
   const { items, failed } = await namesFor(d, got);
+  if (failed) return { ids, failed };
   if (d.signal?.aborted) return { ids };
   const picks = items.map(({ name, panel, named, pre }) => ({
     name,

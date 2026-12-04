@@ -142,11 +142,30 @@ export interface ReviewItem {
   candidates: ResultCandidates | OcrCandidates | { kind: string; [k: string]: unknown };
 }
 
+export interface LastLab {
+  importId: number;
+  day: number;
+  metrics: number;
+}
+
 export interface Counts {
   observations: number;
   reviews: number;
   imports: number;
+  /** The newest lab report saved from a photo or PDF: its import, the day it was tested, and how many indicators it gave */
+  lab?: LastLab | null;
 }
+
+const lastLab = (db: Db): LastLab | null => {
+  const r = db.all<{ id: number; day: number | null; n: number }>(
+    `SELECT i.id, (SELECT min(o.start_ms) FROM observation o WHERE o.import_id = i.id) AS day,
+            (SELECT count(DISTINCT o.metric_id) FROM observation o WHERE o.import_id = i.id) AS n
+       FROM import i JOIN source s ON s.id = i.source_id
+      WHERE s.connector = 'ocr' AND i.status = 'done' AND EXISTS (SELECT 1 FROM observation o WHERE o.import_id = i.id)
+      ORDER BY i.uid DESC LIMIT 1`,
+  )[0];
+  return r && r.day !== null ? { importId: num(r.id), day: num(r.day), metrics: num(r.n) } : null;
+};
 
 /** 新库建表灌目录；已有的库补外键、补新指标，再清崩溃残留。返回要删的文件（现在没有原始文件，总是空） */
 /** SQLite's own quick check of the file's structure, before anything is written to it: the problems it names, none when it is sound. */
@@ -577,9 +596,7 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       aliases?: { name: string; unit: string; panel?: string; code: string }[];
       newMetrics?: NewMetric[];
       strict?: boolean;
-      /** Keep a report beside what other reports hold that day (ocr.ts besideOthers) instead of overwriting it */
       noOverwrite?: boolean;
-      /** Confirm only these rows of the report; the rest wait for review as a report of their own (ocr.ts splitOcrReview) */
       keep?: number[];
     }) {
       return db.tx(() => {
@@ -594,6 +611,7 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
         const res = confirmReview(db, a.importId, kept, a.text, { now: now() });
         if (a.strict && Object.keys(res.rejected).length) throw new HealthDbError("rejected", JSON.stringify(res.rejected));
         if (a.aliases?.length) learnAliases(db, a.aliases);
+        if (rows.length && !res.written) erase(db, res.importId, { now: now() });
         return { importId: res.importId, written: res.written, rest };
       });
     },
@@ -631,6 +649,7 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
         observations: num((db.all<{ n: number }>("SELECT count(*) AS n FROM observation")[0] as { n: number }).n),
         reviews: num((db.all<{ n: number }>("SELECT count(*) AS n FROM import WHERE status = 'review'")[0] as { n: number }).n),
         imports: num((db.all<{ n: number }>("SELECT count(*) AS n FROM import WHERE status = 'done'")[0] as { n: number }).n),
+        lab: lastLab(db),
       };
     },
 

@@ -27,7 +27,9 @@ import { Confirm, MetricPicker, UnitChoice } from "./parts.tsx";
 const t = domain("health");
 
 function rejectedText(e: unknown): string | null {
-  if ((e as { code?: unknown } | null)?.code !== "rejected") return null;
+  const code = (e as { code?: unknown } | null)?.code;
+  if (code === "conflict") return t("这份报告已经存过其中一项的指标，请改选或略过");
+  if (code !== "rejected") return null;
   const msg = e instanceof Error ? e.message : "";
   let by: Record<string, unknown> = {};
   try {

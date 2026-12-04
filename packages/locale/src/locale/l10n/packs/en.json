@@ -5701,7 +5701,10 @@
   "06sibak1nlc": "test date is invalid",
   "25u5d1x92tp": "{why}: {n}",
   "0kk21q374gy": "Couldn't save: {why}",
-  "1h40beloitl": "{n, number} to review"
+  "1h40beloitl": "{n, number} to review",
+  "1nmmi4dnium": "This report already saved a result to one of these indicators; pick another or skip it",
+  "1hwecsqofou": "Latest lab report uploaded",
+  "0af7xymfqus": "Tested {date} · {n, number} results"
  },
  "health-desk": {
   "1mcwbwn38tr": "Health desk",

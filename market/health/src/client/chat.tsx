@@ -978,8 +978,15 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     const plan = autoSave(c, known);
     if (!plan) return { saved: 0, left: c.items.length };
     try {
-      await deps.db.rpc.confirmReview({ importId, rows: plan.rows, text: c.text, strict: true, noOverwrite: true, keep: plan.keep });
-      return { saved: plan.rows.length, left: plan.left };
+      const res = await deps.db.rpc.confirmReview({
+        importId,
+        rows: plan.rows,
+        text: c.text,
+        strict: true,
+        noOverwrite: true,
+        keep: plan.keep,
+      });
+      return { saved: res.written, left: plan.left };
     } catch {
       deps.shell.toast(t("没能直接保存对上的几项，整份报告留在待确认"), true);
       return { saved: 0, left: c.items.length };

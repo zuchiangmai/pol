@@ -168,7 +168,9 @@ export function renameOcrReview(
     const cand = meta.candidates as OcrCandidates | undefined;
     if (cand?.kind !== "ocr") return;
     const key = (x: { name: string; panel?: string }) => `${x.panel ?? ""}\u0000${x.name}`;
-    const by = new Map(picks.map((p) => [key(p), p]));
+    const count = new Map<string, number>();
+    for (const it of cand.items) count.set(key(it), (count.get(key(it)) ?? 0) + 1);
+    const by = new Map(picks.filter((p) => count.get(key(p)) === 1).map((p) => [key(p), p]));
     const items = cand.items.map((it) => {
       const p = by.get(key(it));
       if (!p) return it;
@@ -186,25 +188,37 @@ const SLOTS = 60;
 /**
  * Keeps a report's rows beside what other reports from the same source already hold on that day: a row whose value is
  * already there (the same report photographed again) is dropped; one that differs moves to the next free minute after the
- * printed time, so both reports keep their value and the later one shows as the latest.
+ * printed time, so both reports keep their value and the later one shows as the latest. A row whose metric another part of
+ * the same file already holds is refused with `conflict`: one report gives a metric one value.
  */
 export function besideOthers(db: Db, importId: number, rows: readonly ObsRow[]): ObsRow[] {
-  const sid = db.all<{ source_id: number }>("SELECT source_id FROM import WHERE id = ?", [importId])[0]?.source_id;
-  if (sid === undefined) return [...rows];
+  const imp = db.all<{ source_id: number; blob: string | null; meta: string | null }>(
+    "SELECT source_id, blob, meta FROM import WHERE id = ?",
+    [importId],
+  )[0];
+  if (!imp) return [...rows];
+  const meta = parseMeta(imp.meta);
+  const file = imp.blob ?? (typeof meta.file === "string" ? meta.file : null);
   const taken = new Set<string>();
   return rows.flatMap((r) => {
     const m = db.all<{ id: number; code: string; unit: string; agg: string }>("SELECT id, code, unit, agg FROM metric WHERE code = ?", [
       r.metric,
     ])[0];
     if (!m) return [r];
-    const held = db.all<{ start_ms: number; value: unknown }>(
-      "SELECT start_ms, value FROM observation WHERE metric_id = ? AND source_id = ? AND start_ms BETWEEN ? AND ? AND import_id <> ?",
-      [m.id, sid, r.start_ms, r.start_ms + (SLOTS - 1) * MINUTE_MS, importId],
+    const held = db.all<{ start_ms: number; value: unknown; cmp: unknown; file: unknown }>(
+      `SELECT o.start_ms, o.value, CASE WHEN json_valid(o.detail) THEN json_extract(o.detail, '$.comparator') END AS cmp,
+              coalesce(i.blob, CASE WHEN json_valid(i.meta) THEN json_extract(i.meta, '$.file') END) AS file
+         FROM observation o JOIN import i ON i.id = o.import_id
+        WHERE o.metric_id = ? AND o.source_id = ? AND o.start_ms BETWEEN ? AND ? AND o.import_id <> ?`,
+      [m.id, imp.source_id, r.start_ms, r.start_ms + (SLOTS - 1) * MINUTE_MS, importId],
     );
     if (!held.length) return [r];
+    if (file && held.some((h) => h.file === file)) throw new HealthDbError("conflict", JSON.stringify([r.metric]));
     const mine = checkRow(m, r);
-    if ("value" in mine && held.some((h) => h.value === mine.value || (typeof mine.value === "number" && Number(h.value) === mine.value)))
-      return [];
+    const cmp = r.detail?.comparator ?? null;
+    const same = (v: number | string | null, h: { value: unknown; cmp: unknown }) =>
+      (h.cmp ?? null) === cmp && (h.value === v || (typeof v === "number" && Number(h.value) === v));
+    if ("value" in mine && held.some((h) => same(mine.value, h))) return [];
     const busy = new Set(held.map((h) => Number(h.start_ms)));
     for (let k = 1; k < SLOTS; k++) {
       const at = r.start_ms + k * MINUTE_MS;
