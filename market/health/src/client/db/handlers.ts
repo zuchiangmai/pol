@@ -27,12 +27,16 @@ import { type IngestOutcome, ingestResult, type ResultCandidates } from "../lib/
 import { editManual, enterManual, type ManualEntry, type ManualKey, removeManual } from "../lib/health/db/manual.ts";
 import { exportPlain, type MergeReport, mergeFrom, upgradeForMerge } from "../lib/health/db/merge.ts";
 import {
+  besideOthers,
   createMetrics,
   ingestOcr,
   learnAliases,
   type NewMetric,
   type OcrCandidates,
   type OcrInput,
+  pendingOf,
+  renameOcrReview,
+  splitOcrReview,
   userMetrics,
 } from "../lib/health/db/ocr.ts";
 import { initDb, pragmas } from "../lib/health/db/open.ts";
@@ -138,11 +142,40 @@ export interface ReviewItem {
   candidates: ResultCandidates | OcrCandidates | { kind: string; [k: string]: unknown };
 }
 
+export interface LastLab {
+  importId: number;
+  day: number;
+  metrics: number;
+}
+
 export interface Counts {
   observations: number;
   reviews: number;
   imports: number;
+  /** The newest lab report saved from a photo or PDF: its import, the day it was tested, and how many indicators it gave */
+  lab?: LastLab | null;
 }
+
+const lastLab = (db: Db): LastLab | null => {
+  const by = new Map<string, { uid: string; parts: { id: number; span: [number, number][] }[] }>();
+  for (const r of db.all<{ id: number; uid: string; blob: string | null; meta: string | null }>(
+    `SELECT i.id, i.uid, i.blob, i.meta FROM import i JOIN source s ON s.id = i.source_id WHERE s.connector = 'ocr' AND i.status = 'done'`,
+  )) {
+    const meta = parseMeta(r.meta);
+    const span = Object.values(meta.span ?? {});
+    if (!span.length) continue;
+    const key = r.blob ?? (typeof meta.file === "string" ? meta.file : `#${r.id}`);
+    const g = by.get(key) ?? { uid: r.uid, parts: [] };
+    if (r.uid < g.uid) g.uid = r.uid;
+    g.parts.push({ id: num(r.id), span });
+    by.set(key, g);
+  }
+  const newest = [...by.values()].sort((x, y) => (x.uid < y.uid ? 1 : x.uid > y.uid ? -1 : 0))[0];
+  if (!newest) return null;
+  const main = [...newest.parts].sort((x, y) => y.span.length - x.span.length)[0] as { id: number; span: [number, number][] };
+  const all = newest.parts.flatMap((p) => p.span);
+  return { importId: main.id, day: Math.min(...all.map(([from]) => from)), metrics: all.length };
+};
 
 /** 新库建表灌目录；已有的库补外键、补新指标，再清崩溃残留。返回要删的文件（现在没有原始文件，总是空） */
 /** SQLite's own quick check of the file's structure, before anything is written to it: the problems it names, none when it is sound. */
@@ -546,7 +579,20 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
     },
 
     blobKept(a: { sha: string }): boolean {
-      return db.all("SELECT 1 FROM import WHERE blob = ? AND status = 'done'", [a.sha]).length > 0;
+      return (
+        db.all(
+          "SELECT 1 FROM import WHERE status = 'done' AND (blob = ? OR (CASE WHEN json_valid(meta) THEN json_extract(meta, '$.file') END) = ?)",
+          [a.sha, a.sha],
+        ).length > 0
+      );
+    },
+
+    pendingOf(a: { sha: string }): number[] {
+      return pendingOf(db, a.sha);
+    },
+
+    renameReview(a: { importId: number; picks: { name: string; panel?: string; named?: string; pre?: string }[] }): void {
+      renameOcrReview(db, a.importId, a.picks);
     },
 
     ingestOcr(a: OcrInput) {
@@ -561,6 +607,7 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       newMetrics?: NewMetric[];
       strict?: boolean;
       noOverwrite?: boolean;
+      keep?: number[];
     }) {
       return db.tx(() => {
         if (a.newMetrics?.length) createMetrics(db, a.newMetrics);
@@ -569,27 +616,13 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
           const have = db.all<{ unit: string }>("SELECT unit FROM metric WHERE code = ?", [r.metric])[0]?.unit;
           return have && have !== r.unit && sameUnit(have, r.unit) ? { ...r, unit: have } : r;
         });
-        if (a.noOverwrite) {
-          const sid = db.all<{ source_id: number }>("SELECT source_id FROM import WHERE id = ?", [a.importId])[0]?.source_id;
-          const clash = [
-            ...new Set(
-              rows
-                .filter(
-                  (r) =>
-                    db.all(
-                      "SELECT 1 FROM observation o JOIN metric m ON m.id = o.metric_id WHERE m.code = ? AND o.start_ms = ? AND o.source_id = ? AND o.import_id <> ?",
-                      [r.metric, r.start_ms, sid ?? -1, a.importId],
-                    ).length,
-                )
-                .map((r) => r.metric),
-            ),
-          ];
-          if (clash.length) throw new HealthDbError("conflict", JSON.stringify(clash));
-        }
-        const res = confirmReview(db, a.importId, rows, a.text, { now: now() });
+        const rest = a.keep ? splitOcrReview(db, a.importId, a.keep) : null;
+        const kept = a.noOverwrite ? besideOthers(db, a.importId, rows) : rows;
+        const res = confirmReview(db, a.importId, kept, a.text, { now: now() });
         if (a.strict && Object.keys(res.rejected).length) throw new HealthDbError("rejected", JSON.stringify(res.rejected));
         if (a.aliases?.length) learnAliases(db, a.aliases);
-        return { importId: res.importId, written: res.written };
+        if (rows.length && !res.written) erase(db, res.importId, { now: now() });
+        return { importId: res.importId, written: res.written, rest };
       });
     },
 
@@ -626,6 +659,7 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
         observations: num((db.all<{ n: number }>("SELECT count(*) AS n FROM observation")[0] as { n: number }).n),
         reviews: num((db.all<{ n: number }>("SELECT count(*) AS n FROM import WHERE status = 'review'")[0] as { n: number }).n),
         imports: num((db.all<{ n: number }>("SELECT count(*) AS n FROM import WHERE status = 'done'")[0] as { n: number }).n),
+        lab: lastLab(db),
       };
     },
 

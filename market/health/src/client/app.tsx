@@ -288,17 +288,20 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   else if (sub === "add") page = <Manual deps={deps} saved={() => (refresh(), home())} changed={refresh} back={up} />;
   else if (sub === "share") page = <Share deps={deps} ready={ready} back={toMore} />;
   else if (sub === "sources") page = <SourcesPage deps={deps} ready={ready} back={toMore} stamp={version} />;
-  else if (sub.startsWith("sources/"))
+  else if (sub.startsWith("sources/")) {
+    const [connector = "", id] = sub.slice("sources/".length).split("/");
+    const focus = id && /^\d+$/.test(id) ? Number(id) : undefined;
     page = (
       <SourcePage
         deps={deps}
         ready={ready}
-        connector={decodeURIComponent(sub.slice("sources/".length))}
-        back={() => shell.go("health/sources")}
+        connector={decodeURIComponent(connector)}
+        focus={focus}
+        back={() => (focus === undefined ? shell.go("health/sources") : home())}
         changed={refresh}
       />
     );
-  else if (sub === "profile") page = <ProfilePage deps={deps} back={toMore} changed={refresh} />;
+  } else if (sub === "profile") page = <ProfilePage deps={deps} back={toMore} changed={refresh} />;
   else if (sub === "review") page = <Review deps={deps} back={up} changed={refresh} />;
   else if (sub === "seca") page = <SecaReport scans={ready ? scans : null} back={up} pdfFor={deps.seca.pdfFor} />;
   else if (sub === "fd") page = <FdReport sessions={ready ? fd : null} back={up} />;

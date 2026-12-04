@@ -28,6 +28,8 @@ export type Block =
       items?: number;
       matched?: number;
       confirmed?: number;
+      /** Results that still wait in the review queue when only some were saved straight away */
+      pending?: number;
       earlier?: true;
     }
   | { type: "records"; id: string; items: Proposed[] }
@@ -140,11 +142,12 @@ const proposedText = (x: Proposed) => `${x.name} ${x.value}${x.unit ? ` ${x.unit
  * what the person chose.
  */
 export function historyOf(rows: readonly Past[]): ChatMessage[] {
-  const reports = new Map<string, "review" | "kept" | "earlier" | "no">();
+  const reports = new Map<string, "review" | "kept" | "part" | "earlier" | "no">();
   const records = new Map<string, boolean>();
   for (const r of rows)
     for (const b of r.blocks) {
-      if (b.type === "report_done") reports.set(b.of ?? b.sha, !b.saved ? "no" : b.confirmed ? "kept" : b.earlier ? "earlier" : "review");
+      if (b.type === "report_done")
+        reports.set(b.of ?? b.sha, !b.saved ? "no" : b.confirmed ? (b.pending ? "part" : "kept") : b.earlier ? "earlier" : "review");
       if (b.type === "records_done") records.set(b.id, b.saved);
     }
   const out: ChatMessage[] = [];
@@ -156,7 +159,7 @@ export function historyOf(rows: readonly Past[]): ChatMessage[] {
       const note =
         saved === undefined
           ? reportData(rep.name, rep.got, rep.scan)
-          : `[The report "${rep.name.replace(/["<>\n]/g, " ")}" was ${saved === "kept" ? "saved: every result matched a known indicator and is now in the person's records" : saved === "earlier" ? "already in the person's records from an earlier save" : saved === "review" ? "saved to the review queue, where the person confirms each result" : "not saved: the person chose not to keep it"}.]`;
+          : `[The report "${rep.name.replace(/["<>\n]/g, " ")}" was ${saved === "kept" ? "saved: every result matched a known indicator and is now in the person's records" : saved === "part" ? "partly saved: the results that matched a known indicator are in the person's records, and the rest wait in the review queue for the person to confirm" : saved === "earlier" ? "already in the person's records from an earlier save" : saved === "review" ? "saved to the review queue, where the person confirms each result" : "not saved: the person chose not to keep it"}.]`;
       const prev = out.at(-1);
       if (prev?.role === "user" && typeof prev.content === "string") prev.content = `${prev.content}\n\n${note}`;
       else out.push({ role: "user", content: note });

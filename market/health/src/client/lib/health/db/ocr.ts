@@ -3,7 +3,7 @@ import { codeFor } from "../ocr/codes.ts";
 import { unitFits } from "../ocr/unit.ts";
 import type { Db } from "./engine.ts";
 import { addAlias, lookupAlias } from "./review.ts";
-import { begin, HealthDbError } from "./write.ts";
+import { begin, checkRow, HealthDbError, newUid, type ObsRow, parseMeta } from "./write.ts";
 
 export interface OcrItem {
   /** 印刷的名称 */
@@ -68,6 +68,23 @@ export interface OcrInput {
   tz: number;
 }
 
+const fits = (db: Db, code: string | null | undefined, it: Omit<OcrItem, "code">): string | undefined => {
+  const m = code
+    ? db.all<{ code: string; unit: string; agg: string }>("SELECT code, unit, agg FROM metric WHERE code = ?", [code])[0]
+    : undefined;
+  if (!m) return undefined;
+  const text = m.agg === "none";
+  if (text !== (typeof it.v === "string")) return undefined;
+  if (!text && m.unit !== "{ratio}" && !unitFits(it.unit, allowedUnits(m))) return undefined;
+  return m.code;
+};
+
+const codeItem = (db: Db, it: Omit<OcrItem, "code" | "guess">, named?: string, pre?: string): OcrItem => {
+  const sure = lookupAlias(db, it.name, it.unit, it.panel) ?? fits(db, named, it);
+  const code = sure ?? fits(db, pre, it) ?? fits(db, codeFor(it), it);
+  return code ? { ...it, code, ...(sure ? {} : { guess: true as const }) } : { ...it };
+};
+
 export function ingestOcr(db: Db, a: OcrInput): { importId: number; matched: number } {
   if (!/^[0-9a-f]{64}$/.test(a.sha)) throw new HealthDbError("bad_blob", "sha");
   const source = a.source ?? "ocr";
@@ -75,22 +92,9 @@ export function ingestOcr(db: Db, a: OcrInput): { importId: number; matched: num
   const parser = PARSER[source];
   return db.tx(() => {
     let matched = 0;
-    const fits = (code: string | null | undefined, it: Omit<OcrItem, "code">): string | undefined => {
-      const m = code
-        ? db.all<{ code: string; unit: string; agg: string }>("SELECT code, unit, agg FROM metric WHERE code = ?", [code])[0]
-        : undefined;
-      if (!m) return undefined;
-      const text = m.agg === "none";
-      if (text !== (typeof it.v === "string")) return undefined;
-      if (!text && m.unit !== "{ratio}" && !unitFits(it.unit, allowedUnits(m))) return undefined;
-      return m.code;
-    };
     const items: OcrItem[] = a.items.map(({ pre, named, ...it }) => {
-      const alias = lookupAlias(db, it.name, it.unit, it.panel);
-      if (alias) matched++;
-      const sure = alias ?? fits(named, it);
-      const code = sure ?? fits(codeFor(it), it) ?? fits(pre, it);
-      return code ? { ...it, code, ...(sure ? {} : { guess: true as const }) } : { ...it };
+      if (lookupAlias(db, it.name, it.unit, it.panel)) matched++;
+      return codeItem(db, it, named, pre);
     });
     const cand: OcrCandidates = {
       kind: "ocr",
@@ -104,6 +108,128 @@ export function ingestOcr(db: Db, a: OcrInput): { importId: number; matched: num
       review: { candidates: cand },
     });
     return { importId, matched };
+  });
+}
+
+/**
+ * Splits a report waiting for review so the rows at `keep` can be confirmed now: the other rows move to a new import that
+ * waits for review on its own, naming the same file in meta.file. Returns that import's id, or null when every row is kept.
+ */
+export function splitOcrReview(db: Db, importId: number, keep: readonly number[]): number | null {
+  return db.tx(() => {
+    const imp = db.all<{ status: string; meta: string | null; source_id: number; parser: string; blob: string | null }>(
+      "SELECT status, meta, source_id, parser, blob FROM import WHERE id = ?",
+      [importId],
+    )[0];
+    if (!imp) throw new HealthDbError("no_import", String(importId));
+    if (imp.status !== "review") throw new HealthDbError("import_state", imp.status);
+    const meta = parseMeta(imp.meta);
+    const cand = meta.candidates as OcrCandidates | undefined;
+    if (cand?.kind !== "ocr") throw new HealthDbError("not_ocr", String(importId));
+    const kept = new Set(keep.filter((i) => Number.isInteger(i) && i >= 0 && i < cand.items.length));
+    if (kept.size === cand.items.length) return null;
+    if (!kept.size) throw new HealthDbError("nothing_kept", String(importId));
+    const rest: OcrCandidates = { ...cand, items: cand.items.filter((_, i) => !kept.has(i)), text: "" };
+    const file = imp.blob ?? (typeof meta.file === "string" ? meta.file : null);
+    const uid = newUid(db);
+    db.exec("INSERT INTO import (uid, source_id, parser, blob, status, meta) VALUES (?, ?, ?, NULL, 'review', ?)", [
+      uid,
+      imp.source_id,
+      imp.parser,
+      JSON.stringify({ candidates: rest, ...(file ? { file } : {}) }),
+    ]);
+    meta.candidates = { ...cand, items: cand.items.filter((_, i) => kept.has(i)) };
+    db.exec("UPDATE import SET meta = ? WHERE id = ?", [JSON.stringify(meta), importId]);
+    return Number((db.all<{ id: number }>("SELECT id FROM import WHERE uid = ?", [uid])[0] as { id: number }).id);
+  });
+}
+
+/** Reports waiting for review that came from this file: the one holding it, or a part split off it. */
+export function pendingOf(db: Db, sha: string): number[] {
+  return db
+    .all<{ id: number }>(
+      `SELECT id FROM import WHERE status = 'review' AND (blob = ? OR (CASE WHEN json_valid(meta) THEN json_extract(meta, '$.file') END) = ?)
+       ORDER BY id`,
+      [sha, sha],
+    )
+    .map((r) => Number(r.id));
+}
+
+/** Puts fresh picks on a report waiting for review: each row keeps the person's learned alias, then takes the model's checked pick. */
+export function renameOcrReview(
+  db: Db,
+  importId: number,
+  picks: readonly { name: string; panel?: string; named?: string; pre?: string }[],
+): void {
+  db.tx(() => {
+    const imp = db.all<{ status: string; meta: string | null }>("SELECT status, meta FROM import WHERE id = ?", [importId])[0];
+    if (imp?.status !== "review") return;
+    const meta = parseMeta(imp.meta);
+    const cand = meta.candidates as OcrCandidates | undefined;
+    if (cand?.kind !== "ocr") return;
+    const key = (x: { name: string; panel?: string }) => `${x.panel ?? ""}\u0000${x.name}`;
+    const count = new Map<string, number>();
+    for (const it of cand.items) count.set(key(it), (count.get(key(it)) ?? 0) + 1);
+    for (const p of picks) count.set(`p${key(p)}`, (count.get(`p${key(p)}`) ?? 0) + 1);
+    const once = (p: { name: string; panel?: string }) => count.get(key(p)) === 1 && count.get(`p${key(p)}`) === 1;
+    const by = new Map(picks.filter((p) => once(p) && (p.named || p.pre)).map((p) => [key(p), p]));
+    const items = cand.items.map((it) => {
+      const p = by.get(key(it));
+      if (!p) return it;
+      const { code: _code, guess: _guess, ...bare } = it;
+      return codeItem(db, bare, p.named, p.pre);
+    });
+    meta.candidates = { ...cand, items };
+    db.exec("UPDATE import SET meta = ? WHERE id = ?", [JSON.stringify(meta), importId]);
+  });
+}
+
+const MINUTE_MS = 60_000;
+const SLOTS = 60;
+
+/**
+ * Keeps a report's rows beside what other reports from the same source already hold on that day: a row whose value is
+ * already there (the same report photographed again) is dropped; one that differs moves to the next free minute after the
+ * printed time, so both reports keep their value and the later one shows as the latest. A row whose metric another part of
+ * the same file already holds is refused with `conflict`: one report gives a metric one value.
+ */
+export function besideOthers(db: Db, importId: number, rows: readonly ObsRow[]): ObsRow[] {
+  const imp = db.all<{ source_id: number; blob: string | null; meta: string | null }>(
+    "SELECT source_id, blob, meta FROM import WHERE id = ?",
+    [importId],
+  )[0];
+  if (!imp) return [...rows];
+  const meta = parseMeta(imp.meta);
+  const file = imp.blob ?? (typeof meta.file === "string" ? meta.file : null);
+  const taken = new Set<string>();
+  return rows.flatMap((r) => {
+    const m = db.all<{ id: number; code: string; unit: string; agg: string }>("SELECT id, code, unit, agg FROM metric WHERE code = ?", [
+      r.metric,
+    ])[0];
+    if (!m) return [r];
+    const held = db.all<{ start_ms: number; value: unknown; cmp: unknown; file: unknown }>(
+      `SELECT o.start_ms, o.value, CASE WHEN json_valid(o.detail) THEN json_extract(o.detail, '$.comparator') END AS cmp,
+              coalesce(i.blob, CASE WHEN json_valid(i.meta) THEN json_extract(i.meta, '$.file') END) AS file
+         FROM observation o JOIN import i ON i.id = o.import_id
+        WHERE o.metric_id = ? AND o.source_id = ? AND o.start_ms BETWEEN ? AND ? AND o.import_id <> ?`,
+      [m.id, imp.source_id, r.start_ms, r.start_ms + (SLOTS - 1) * MINUTE_MS, importId],
+    );
+    if (!held.length) return [r];
+    const mine = checkRow(m, r);
+    const cmp = r.detail?.comparator ?? null;
+    const same = (v: number | string | null, h: { value: unknown; cmp: unknown }) =>
+      (h.cmp ?? null) === cmp && (h.value === v || (typeof v === "number" && Number(h.value) === v));
+    if ("value" in mine && held.some((h) => same(mine.value, h))) return [];
+    if (file && held.some((h) => h.file === file)) throw new HealthDbError("conflict", JSON.stringify([r.metric]));
+    const busy = new Set(held.map((h) => Number(h.start_ms)));
+    for (let k = 1; k < SLOTS; k++) {
+      const at = r.start_ms + k * MINUTE_MS;
+      const key = `${m.id}:${at}`;
+      if (busy.has(at) || taken.has(key)) continue;
+      taken.add(key);
+      return [{ ...r, start_ms: at }];
+    }
+    return [r];
   });
 }
 

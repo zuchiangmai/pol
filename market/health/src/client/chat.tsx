@@ -37,9 +37,9 @@ import type { OcrCandidates } from "./lib/health/db/ocr.ts";
 import { uuidv7 } from "./lib/health/uuidv7.ts";
 import { unitLabel } from "./model.ts";
 import { metricName } from "./names.ts";
-import { readReport, saveReport } from "./ocr-flow.ts";
+import { readReport, renamePending, saveReport } from "./ocr-flow.ts";
 import { failText, unnamedText } from "./ocr-import.tsx";
-import { autoConfirm } from "./ocr-review-form.ts";
+import { autoSave } from "./ocr-review-form.ts";
 import { Confirm, TopBar, useLive, useSheetHost } from "./parts.tsx";
 
 const t = domain("health");
@@ -969,20 +969,38 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     return decided.get(of) ?? (old?.of && old.of > of ? old : undefined);
   };
   const review = () => deps.shell.go("health/review");
-  const keepMatched = async (importId: number): Promise<number> => {
+  const keepMatched = async (importId: number): Promise<{ saved: number; left: number }> => {
+    const item = (await deps.db.rpc.reviews()).find((i) => i.importId === importId);
+    const c = item?.candidates;
+    if (!isOcr(c)) return { saved: 0, left: 0 };
+    const codes = [...new Set(c.items.flatMap((x) => (x.code ? [x.code] : [])))];
+    const known = new Map((codes.length ? await deps.db.rpc.metricsByCode({ codes }) : []).map((m) => [m.code, m]));
+    const plan = autoSave(c, known);
+    if (!plan) return { saved: 0, left: c.items.length };
     try {
-      const item = (await deps.db.rpc.reviews()).find((i) => i.importId === importId);
-      const c = item?.candidates;
-      if (!isOcr(c)) return 0;
-      const codes = [...new Set(c.items.flatMap((x) => (x.code ? [x.code] : [])))];
-      const known = new Map((codes.length ? await deps.db.rpc.metricsByCode({ codes }) : []).map((m) => [m.code, m]));
-      const plan = autoConfirm(c, known);
-      if (!plan) return 0;
-      await deps.db.rpc.confirmReview({ importId, rows: plan.rows, text: c.text, strict: true, noOverwrite: true });
-      return plan.rows.length;
+      const res = await deps.db.rpc.confirmReview({
+        importId,
+        rows: plan.rows,
+        text: c.text,
+        strict: true,
+        noOverwrite: true,
+        keep: plan.keep,
+      });
+      return { saved: res.written, left: plan.left };
     } catch {
-      return 0;
+      deps.shell.toast(t("没能直接保存对上的几项，整份报告留在待确认"), true);
+      return { saved: 0, left: c.items.length };
     }
+  };
+  const keepAll = async (ids: readonly number[]): Promise<{ saved: number; left: number }> => {
+    let saved = 0;
+    let left = 0;
+    for (const id of ids) {
+      const r = await keepMatched(id).catch(() => ({ saved: 0, left: 1 }));
+      saved += r.saved;
+      left += r.left;
+    }
+    return { saved, left };
   };
   const decide = async (b: Of<"report">, of: string, save: boolean) => {
     if (!sid || live) return;
@@ -990,16 +1008,29 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     let done: Block = { type: "report_done", sha: b.sha, of, saved: false };
     if (save) {
       const from = latest.current;
-      const r = await saveReport({ db: deps.db, now: deps.now, ai: deps.ai }, { sha: b.sha, scan: b.scan }, b.got);
+      const flow = { db: deps.db, now: deps.now, ai: deps.ai };
+      const r = await saveReport(flow, { sha: b.sha, scan: b.scan }, b.got);
       if (!r.ok && r.code !== "dup") return deps.shell.toast(failText(r.code, r.ai), true);
-      if (r.ok && r.unnamed) deps.shell.toast(unnamedText(r.unnamed), true);
-      const confirmed = r.ok ? await keepMatched(r.importId) : 0;
-      const earlier = !r.ok && (await deps.db.rpc.blobKept({ sha: b.sha }).catch(() => false));
-      done = r.ok
-        ? { type: "report_done", sha: b.sha, of, saved: true, items: r.items, matched: r.matched, ...(confirmed ? { confirmed } : {}) }
-        : { type: "report_done", sha: b.sha, of, saved: true, ...(earlier ? { earlier: true as const } : {}) };
+      const again = r.ok
+        ? null
+        : await renamePending(flow, b.sha, b.got).catch((): { ids: number[]; failed?: AiFailCode } => ({ ids: [] }));
+      const failed = r.ok ? r.unnamed : again?.failed;
+      if (failed) deps.shell.toast(unnamedText(failed), true);
+      const { saved, left } = await keepAll(r.ok ? [r.importId] : (again?.ids ?? []));
+      const earlier =
+        (r.ok && !saved && !left) || (!r.ok && !again?.ids.length && (await deps.db.rpc.blobKept({ sha: b.sha }).catch(() => false)));
+      done = {
+        type: "report_done",
+        sha: b.sha,
+        of,
+        saved: true,
+        ...(r.ok ? { items: r.items, matched: r.matched } : {}),
+        ...(saved ? { confirmed: saved } : {}),
+        ...(saved && left ? { pending: left } : {}),
+        ...(earlier ? { earlier: true as const } : {}),
+      };
       changed?.();
-      if (!confirmed && !earlier && alive.current && latest.current === from) review();
+      if (!saved && !earlier && alive.current && latest.current === from) review();
     }
     if (await reply(sid, [done]))
       setMsgs((list) =>
@@ -1077,14 +1108,16 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
             text={
               !s.saved
                 ? t("没有保存这份报告。")
-                : s.confirmed
-                  ? t("每项都对上了指标，已保存 {n} 项到你的记录。", { n: s.confirmed })
-                  : s.earlier
-                    ? t("这份报告之前已经存进你的记录了。")
-                    : t("已放进待确认，逐项确认后才进入你的记录。")
+                : s.confirmed && s.pending
+                  ? t("已保存对上指标的 {n} 项到你的记录；另外 {m} 项放进待确认，由你确认。", { n: s.confirmed, m: s.pending })
+                  : s.confirmed
+                    ? t("每项都对上了指标，已保存 {n} 项到你的记录。", { n: s.confirmed })
+                    : s.earlier
+                      ? t("这份报告之前已经存进你的记录了。")
+                      : t("已放进待确认，逐项确认后才进入你的记录。")
             }
             action={
-              s.saved && !s.confirmed && !s.earlier ? (
+              s.saved && (!s.confirmed || s.pending) && !s.earlier ? (
                 <Button variant="ghost" onClick={review}>
                   {t("去确认")}
                 </Button>
@@ -1096,7 +1129,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
         out.push(
           <Decide
             key="rep-d"
-            ask={t("要把这份报告的 {n} 项结果存进你的记录吗？每项都对得上指标就直接保存；有对不上的，先放进待确认由你确认。", {
+            ask={t("要把这份报告的 {n} 项结果存进你的记录吗？对上指标的直接保存；对不上的放进待确认，由你确认。", {
               n: rep.got.items.length,
             })}
             yes={t("保存到我的记录")}
