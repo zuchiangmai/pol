@@ -7,7 +7,7 @@ export type * from "./model.ts";
 export { POL } from "./model.ts";
 
 export const name = "app-workshop";
-export const about = { title: "工坊", summary: "浏览和安装城里的应用", version: pkg.version, home: "/workshop" };
+export const about = { title: "Workshop", summary: "Browse and install apps in the city", version: pkg.version, home: "/workshop" };
 export const inject = ["store", "projections", "apps", "services"];
 
 export interface Config {

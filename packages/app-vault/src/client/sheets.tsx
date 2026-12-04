@@ -73,7 +73,7 @@ export function ExportSheet({
       };
       const out = await exportCarFile(opts);
       close();
-      toast(t("已导出 {name}", { name: out.name }));
+      toast(t("Exported {name}", { name: out.name }));
     } catch (e) {
       setErr(sentence("pol-vault", e instanceof Error ? e.message : String(e)));
     } finally {
@@ -88,7 +88,7 @@ export function ExportSheet({
       const dump = await exportReadableFile("mine");
       close();
       if (dump) onDump(dump);
-      else toast(t("已导出 JSON"));
+      else toast(t("Exported JSON"));
     } catch (e) {
       setErr(sentence("pol-vault", e instanceof Error ? e.message : String(e)));
     } finally {
@@ -100,14 +100,14 @@ export function ExportSheet({
     <Sheet
       open={open}
       onOpenChange={(next) => (next ? onOpenChange(true) : close())}
-      title={t("导出")}
-      closeLabel={t("关闭")}
+      title={t("Export")}
+      closeLabel={t("Close")}
       className="vault-sheet"
       {...(err ? { error: err } : {})}
       actions={
         <div className="vault-sheet-actions">
           <Button variant="primary" className="vault-flex-1" disabled={busy} onClick={() => void runCar()}>
-            {t("导出 .car")}
+            {t("Export .car")}
           </Button>
           <Button variant="secondary" disabled={busy} onClick={() => void runReadable()}>
             JSON
@@ -119,24 +119,28 @@ export function ExportSheet({
         <div className="vault-well-list">
           <div className="vault-well-row">
             <span>
-              {t("文件与媒体")}（{fmt.bytes(mediaBytes)}）
+              {t("Files & Media")}（{fmt.bytes(mediaBytes)}）
             </span>
-            <Switch aria-label={t("文件与媒体")} checked={includeFiles} onCheckedChange={setIncludeFiles} />
+            <Switch aria-label={t("Files & Media")} checked={includeFiles} onCheckedChange={setIncludeFiles} />
           </div>
           <div className="vault-well-row">
             <span>
-              {t("仅此设备的数据")}（{fmt.bytes(deviceBytes)}）
+              {t("Data on this device only")}（{fmt.bytes(deviceBytes)}）
             </span>
-            <Switch aria-label={t("仅此设备的数据")} checked={includeLocalData} onCheckedChange={setIncludeLocalData} />
+            <Switch aria-label={t("Data on this device only")} checked={includeLocalData} onCheckedChange={setIncludeLocalData} />
           </div>
         </div>
 
         {includeLocalData ? (
           <Input
             type="password"
-            aria-label={t("口令")}
+            aria-label={t("Passphrase")}
             value={passphrase}
-            placeholder={seals ? t("口令（可选，默认用当前身份加密）") : t("口令（保护仅此设备的数据）")}
+            placeholder={
+              seals
+                ? t("Passphrase (optional; encrypted with your identity by default)")
+                : t("Passphrase (protects data kept only on this device)")
+            }
             onChange={(e) => setPassphrase(e.target.value)}
           />
         ) : null}
@@ -214,12 +218,12 @@ export function ImportSheet({
       const res = await importFile(file, opts);
       if (res.needsPassphrase) {
         setAskPassphrase(true);
-        setErr(res.refused[0]?.why ? sentence("pol-vault", res.refused[0].why) : t("请输入口令"));
+        setErr(res.refused[0]?.why ? sentence("pol-vault", res.refused[0].why) : t("Enter a passphrase."));
         return;
       }
       const totalAdded = res.recordsKept + res.blobsKept + res.localItemsRestored;
       close();
-      toast(totalAdded > 0 ? t("已导入 {n} 项", { n: totalAdded }) : t("所有内容均已在此设备上"));
+      toast(totalAdded > 0 ? t("Imported {n} items", { n: totalAdded }) : t("Everything is already on this device"));
     } catch (e) {
       setErr(sentence("pol-vault", e instanceof Error ? e.message : String(e)));
     } finally {
@@ -231,17 +235,17 @@ export function ImportSheet({
     <Sheet
       open={open}
       onOpenChange={(next) => (next ? onOpenChange(true) : close())}
-      title={t("导入")}
-      closeLabel={t("关闭")}
+      title={t("Import")}
+      closeLabel={t("Close")}
       className="vault-sheet"
       {...(err ? { error: err } : {})}
       actions={
         <div className="vault-sheet-actions">
           <Button variant="primary" className="vault-flex-1" disabled={busy || !file} onClick={() => void runImport()}>
-            {t("导入")}
+            {t("Import")}
           </Button>
           <Button variant="ghost" onClick={close}>
-            {t("取消")}
+            {t("Cancel")}
           </Button>
         </div>
       }
@@ -256,12 +260,12 @@ export function ImportSheet({
         {preview ? (
           <div className="vault-well-list">
             <div className="vault-well-row">
-              <span>{preview.cityName ? t("同步到{city}", { city: preview.cityName }) : t("跨设备同步")}</span>
-              <b className="vault-num">{t("{n} 项", { n: preview.syncCount })}</b>
+              <span>{preview.cityName ? t("Sync to {city}", { city: preview.cityName }) : t("Sync across devices")}</span>
+              <b className="vault-num">{t("{n, plural, one {# item} other {# items}}", { n: preview.syncCount })}</b>
             </div>
             <div className="vault-well-row">
-              <span>{t("仅存此设备")}</span>
-              <b className="vault-num">{t("{n} 项", { n: preview.localOnlyCount })}</b>
+              <span>{t("Keep on this device only")}</span>
+              <b className="vault-num">{t("{n, plural, one {# item} other {# items}}", { n: preview.localOnlyCount })}</b>
             </div>
           </div>
         ) : null}
@@ -269,9 +273,9 @@ export function ImportSheet({
         {askPassphrase ? (
           <Input
             type="password"
-            aria-label={t("口令")}
+            aria-label={t("Passphrase")}
             value={passphrase}
-            placeholder={t("输入导出时设置的口令")}
+            placeholder={t("Enter the passphrase you set when exporting")}
             onChange={(e) => setPassphrase(e.target.value)}
           />
         ) : null}
@@ -326,8 +330,8 @@ export function DiskSheet({
     <Sheet
       open={open}
       onOpenChange={onOpenChange}
-      title={t("本机磁盘镜像")}
-      closeLabel={t("关闭")}
+      title={t("Copy on local disk")}
+      closeLabel={t("Close")}
       className="vault-sheet"
       {...(folder.error ? { error: sentence("pol-vault", folder.error) } : {})}
       actions={
@@ -335,7 +339,7 @@ export function DiskSheet({
           <div className="vault-sheet-actions">
             {folder.status === "needs-permission" ? (
               <Button variant="primary" className="vault-flex-1" onClick={() => void onReconnect()}>
-                {t("恢复同步")}
+                {t("Resume Sync")}
               </Button>
             ) : (
               <Button
@@ -344,7 +348,7 @@ export function DiskSheet({
                 disabled={folder.status === "syncing"}
                 onClick={() => void syncFolderNow()}
               >
-                {t("立即同步")}
+                {t("Sync Now")}
               </Button>
             )}
             <Button
@@ -354,13 +358,13 @@ export function DiskSheet({
                 onOpenChange(false);
               }}
             >
-              {t("停止")}
+              {t("Stop")}
             </Button>
           </div>
         ) : (
           <div className="vault-sheet-actions">
             <Button variant="primary" className="vault-flex-1" onClick={() => void onPick()}>
-              {t("选择磁盘位置")}
+              {t("Choose Disk Location")}
             </Button>
           </div>
         )
@@ -374,7 +378,7 @@ export function DiskSheet({
 ├─ blobs/*
 └─ .zu/`}</pre>
         ) : (
-          <p className="vault-sheet-hint">{t("在所选磁盘位置下按你的 DID 建立独立目录并实时同步。")}</p>
+          <p className="vault-sheet-hint">{t("Creates a separate folder for your DID in the chosen location and keeps it in sync.")}</p>
         )}
       </div>
     </Sheet>
@@ -408,9 +412,9 @@ export function InspectSheet({
         if (!next) setShowRaw(false);
         onOpenChange(next);
       }}
-      title={detail?.title || t("详情")}
+      title={detail?.title || t("Details")}
       {...(description ? { description } : {})}
-      closeLabel={t("关闭")}
+      closeLabel={t("Close")}
       className="vault-sheet vault-sheet-wide"
     >
       {detail ? (
@@ -435,18 +439,18 @@ export function InspectSheet({
             <div className="vault-inspect-btns">
               {hasRows ? (
                 <Button variant="ghost" onClick={() => setShowRaw((v) => !v)}>
-                  {showRaw ? t("内容") : "JSON"}
+                  {showRaw ? t("Content") : "JSON"}
                 </Button>
               ) : null}
               <Button
                 variant="ghost"
                 onClick={() =>
                   void copyText(detail.json).then((ok) => {
-                    toast(ok ? t("已复制") : t("复制失败"), !ok);
+                    toast(ok ? t("Copied") : t("Couldn’t copy."), !ok);
                   })
                 }
               >
-                {t("复制")}
+                {t("Copy")}
               </Button>
             </div>
           </div>

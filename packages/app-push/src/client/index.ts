@@ -62,7 +62,7 @@ function PendingPush(props: PushProps & { readonly onNeed?: () => void }): React
     onNeed?.();
   }, [onNeed]);
   const bar = props.renderFactorySlot("city.bar", {
-    title: props.t("出品"),
+    title: props.t("Publish"),
     picture: { art: "stoa", ground: "kiln" },
     goBack: "/workshop",
   });
@@ -83,7 +83,7 @@ export async function apply(ctx: Context): Promise<void> {
     readFile: async (file) => model.inspect({ name: file.name, size: file.size, text: await file.text() }),
     ...actions,
   });
-  ctx.layout.page({ key: KEY, exact: ["/push"], title: () => own("出品"), wide: true });
+  ctx.layout.page({ key: KEY, exact: ["/push"], title: () => own("Publish"), wide: true });
   const store = pushStore();
 
   let loaded: typeof PushPageComponent | undefined;

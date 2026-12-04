@@ -17,7 +17,7 @@ const ABOUT = { $ctx: "Description: what a system component shipped with pol doe
  */
 export function ago(say: Say, at: number, now: number = Date.now()): string {
   if (at <= 0) return "";
-  if (now - at < 60_000) return say("pol-workshop")("刚刚");
+  if (now - at < 60_000) return say("pol-workshop")("Just now");
   return fmt.ago(at, now);
 }
 
@@ -60,21 +60,21 @@ export function serviceTitle(say: Say, name: string): string {
     case "ai":
       return "AI";
     case "stt":
-      return t("语音转写");
+      return t("Speech to text");
     case "art":
-      return t("纪念章绘制");
+      return t("Badge illustration");
     case "link":
-      return t("链接预览");
+      return t("Link previews");
     case "shot":
-      return t("网页截图");
+      return t("Web screenshots");
     case "geo":
-      return t("地点");
+      return t("Places");
     case "sola":
       return "Social Layer";
     case "echo":
-      return say("echo")("回声", { $ctx: "manifest.name" });
+      return say("echo")("Echo", { $ctx: "manifest.name" });
     case "zutalk":
-      return t("字幕额度");
+      return t("Caption Quota");
     default:
       return name;
   }
@@ -93,35 +93,35 @@ function partTitle(say: Say, id: string): string | undefined {
   const tW = say("pol-workshop");
   switch (id) {
     case "log":
-      return tW("运行日志", PLUGIN);
+      return tW("Runtime log", PLUGIN);
     case "data-health":
-      return tW("健康数据", PLUGIN);
+      return tW("Health data", PLUGIN);
     case "garden":
-      return say("garden")("花园");
+      return say("garden")("Garden");
     case "upgrade":
-      return tW("升级", PLUGIN);
+      return tW("Upgrade", PLUGIN);
     case "app-vault":
-      return say("pol-vault")("数据舱");
+      return say("pol-vault")("Vault");
     case "roster":
-      return tW("应用跟着人走", PLUGIN);
+      return tW("App Roster", PLUGIN);
     case "uiIdentity":
-      return say("hall")("身份");
+      return say("hall")("Identity");
     case "layout":
-      return tW("布局", PLUGIN);
+      return tW("Layout", PLUGIN);
     case "ui-theme":
-      return tW("外观", PLUGIN);
+      return tW("Appearance", PLUGIN);
     case "registration":
-      return tW("身份注册", PLUGIN);
+      return tW("Identity Registration", PLUGIN);
     case "locale":
-      return tW("语言", PLUGIN);
+      return tW("Language", PLUGIN);
     case "names":
-      return tW("名字", PLUGIN);
+      return tW("Names", PLUGIN);
     case "places":
-      return tW("城的列表", PLUGIN);
+      return tW("Places", PLUGIN);
     case "pod":
-      return tW("个人 Pod", PLUGIN);
+      return tW("Personal Pod", PLUGIN);
     case "ui-renderer":
-      return tW("渲染器", PLUGIN);
+      return tW("Renderer", PLUGIN);
     default:
       return undefined;
   }
@@ -135,85 +135,96 @@ export function partSummary(say: Say, p: Shipped): string {
   const tW = say("pol-workshop");
   switch (p.id) {
     case "log":
-      return tW("记下本机各个组件的运行情况，用于排查问题", ABOUT);
+      return tW("Logs how each part of this device runs, to help find problems", ABOUT);
     case "keys":
-      return tW("保管本人的密钥，为每一条记录签名", ABOUT);
+      return tW("Keeps your keys and signs each record", ABOUT);
     case "confirm":
-      return tW("签名之前，请本人确认", ABOUT);
+      return tW("Asks you to confirm before anything is signed", ABOUT);
     case "services":
-      return tW("记下每种服务由哪里提供", ABOUT);
+      return tW("Notes where each service comes from", ABOUT);
     case "env":
-      return tW("本人导入的密钥和地址，只保存在本机", ABOUT);
+      return tW("Keys and addresses you imported, kept only on this device", ABOUT);
     case "views":
-      return tW("应用在页面上放置内容的位置", ABOUT);
+      return tW("The places on a page where apps put their content", ABOUT);
     case "data":
-      return tW("应用保存在本机的数据，加密存放", ABOUT);
+      return tW("Data apps keep on this device, encrypted", ABOUT);
     case "data-health":
-      return tW("健康应用保存在本机的数据，单独加密存放", ABOUT);
+      return tW("Data the Health app keeps on this device, encrypted separately", ABOUT);
     case "link":
-      return tW("本机与本城主机之间的往来都经过这里", ABOUT);
+      return tW("Everything between this device and the city’s server goes through here", ABOUT);
     case "host":
-      return tW("让本机使用本城主机提供的服务", ABOUT);
+      return tW("Lets this device use services from the city’s server", ABOUT);
     case "store":
-      return tW("本机保存的记录，每一条都核对签名", ABOUT);
+      return tW("Records kept on this device, each with its signature checked", ABOUT);
     case "sync":
-      return tW("让本机与本城主机的记录保持一致；离线时先保存在本机，恢复联网后再发送", ABOUT);
+      return tW(
+        "Keeps this device’s records in sync with the city’s server. When offline, keeps them here and sends them when back online",
+        ABOUT,
+      );
     case "files":
-      return tW("应用的图片、音频等文件，先保存在本机，再发送到本城主机", ABOUT);
+      return tW("Images, audio and other files from apps, kept on this device first, then sent to the city’s server", ABOUT);
     case "near":
-      return say("near")("发现同一网络或附近的设备，端到端加密传输", { $ctx: "manifest.about" });
+      return say("near")("Finds devices on the same network or nearby and transfers with end-to-end encryption.", {
+        $ctx: "manifest.about",
+      });
     case "projections":
-      return tW("把记录整理成应用需要的样子", ABOUT);
+      return tW("Arranges records the way each app needs them", ABOUT);
     case "city":
-      return tW("告诉应用当前在哪座城，以及本人在城里的角色", ABOUT);
+      return tW("Tells apps which city you’re in and your role there", ABOUT);
     case "clock":
-      return tW("告诉应用现在的时间", ABOUT);
+      return tW("Tells apps the current time", ABOUT);
     case "random":
-      return tW("为应用生成随机数", ABOUT);
+      return tW("Generates random numbers for apps", ABOUT);
     case "garden":
-      return tW("每位居民在城里的空间：名字、个人页和用量", ABOUT);
+      return tW("Each resident’s space in the city: name, personal page and usage", ABOUT);
     case "apps":
-      return tW("本机装了哪些应用", ABOUT);
+      return tW("The apps installed on this device", ABOUT);
     case "app-services":
-      return tW("每种服务由哪里提供，以及各自需要的密钥", ABOUT);
+      return tW("Where each service comes from, and the keys each one needs", ABOUT);
     case "app-log":
-      return tW("查验、导出和导入全部已签名的记录", ABOUT);
+      return tW("Verifies, exports and imports all signed records", ABOUT);
     case "app-hall":
-      return tW("界面使用的语言；这台设备存了什么、占用多少", ABOUT);
+      return tW("The interface language, and what this device stores and how much space it uses", ABOUT);
     case "app-workshop":
-      return tW("浏览和安装城里的应用", ABOUT);
+      return tW("Browse and install the city’s apps", ABOUT);
     case "app-push":
-      return tW("发布自己的应用、发布新版本、撤下应用", ABOUT);
+      return tW("Publish your own apps and new versions, and withdraw apps", ABOUT);
     case "app-passport":
-      return tW("本人的身份，以及住在和参观过的城", ABOUT);
+      return tW("Your identity, and the cities you live in and have visited", ABOUT);
     case "upgrade":
-      return tW("把本人在旧版里的身份和记录带到新版", ABOUT);
+      return tW("Brings your identity and records from the old version to this one", ABOUT);
     case "ui":
-      return tW("显示随系统附带的页面", ABOUT);
+      return tW("Shows the pages that come with the system", ABOUT);
     case "app-vault":
-      return tW("个人数据导入、导出与本机磁盘镜像", ABOUT);
+      return tW("Import, export, and mirror your personal data to local disk.", ABOUT);
     case "roster":
-      return tW("本人装了、卸了、停了哪些应用，带到本人的每台设备", ABOUT);
+      return tW("Syncs which apps you installed, removed, or disabled across your devices.", ABOUT);
     case "uiCity":
-      return tW("这一页的城：dsh 的会话作用域、城的面板和状态词", ABOUT);
+      return tW("The current city’s session scope, city panel, and status labels.", ABOUT);
     case "uiIdentity":
-      return tW("本机的身份：新建、多账户切换、退出、连接、找回", ABOUT);
+      return tW("Identities on this device: create, switch accounts, sign out, connect, and recover.", ABOUT);
     case "layout":
-      return tW("页面的地址、换页和后退", ABOUT);
+      return tW("Page addresses, navigation, and back history.", ABOUT);
     case "ui-theme":
-      return tW("明暗，以及页面上的图标和图", ABOUT);
+      return tW("Light and dark appearance, plus icons and graphics on screen.", ABOUT);
     case "registration":
-      return tW("问 PLC 这台设备的身份还在不在；不在时重新注册，注册好之前不往城里发", ABOUT);
+      return tW(
+        "Checks with the PLC directory that this device’s identity is registered, and re-registers before sending to any city.",
+        ABOUT,
+      );
     case "locale":
-      return tW("界面的文字，按人选的语言", ABOUT);
+      return tW("Interface text in your chosen language.", ABOUT);
     case "names":
-      return tW("本机知道的每个人叫什么", ABOUT);
+      return tW("Display names this device knows for people.", ABOUT);
     case "places":
-      return tW("这台设备记着哪几座城、各在哪里，后台同步住的城", ABOUT);
+      return tW("Cities saved on this device, their addresses, and background sync for cities you belong to.", ABOUT);
     case "pod":
-      return tW("一账户一 Pod：应用与公共域的受控中间层、统一表驱动、首城同步锚点与本机归档内核", ABOUT);
+      return tW(
+        "One Pod per account: mediated access between apps and shared data, unified tables, home-city sync, and local archiving.",
+        ABOUT,
+      );
     case "ui-renderer":
-      return tW("插槽注册表与 React 渲染器，照 DeepSeek Harness", ABOUT);
+      return tW("Slot registry and React renderer.", ABOUT);
     default:
       return say("os")(p.summary);
   }
@@ -223,55 +234,55 @@ function pluginTitle(say: Say, title: string): string | undefined {
   const tW = say("pol-workshop");
   switch (title) {
     case "日志":
-      return say("log")("日志");
+      return say("log")("Log");
     case "护照":
-      return say("passport")("护照");
+      return say("passport")("Passport");
     case "花园":
-      return say("garden")("花园");
+      return say("garden")("Garden");
     case "工坊":
-      return say("kiln")("工坊");
+      return say("kiln")("Workshop");
     case "出品":
-      return say("pol-shell")("出品");
+      return say("pol-shell")("Publish");
     case "服务":
-      return tW("服务");
+      return tW("Services");
     case "语言与数据":
-      return say("pol-hall")("语言与数据");
+      return say("pol-hall")("Language & Data");
     case "主机连接":
-      return tW("主机连接", PLUGIN);
+      return tW("Server connection", PLUGIN);
     case "变量":
-      return tW("变量", PLUGIN);
+      return tW("Variables", PLUGIN);
     case "同步":
-      return tW("同步", PLUGIN);
+      return tW("Sync", PLUGIN);
     case "城":
-      return tW("城", PLUGIN);
+      return tW("City", PLUGIN);
     case "应用名册":
-      return tW("应用名册", PLUGIN);
+      return tW("App list", PLUGIN);
     case "投影":
-      return tW("投影", PLUGIN);
+      return tW("Projections", PLUGIN);
     case "插槽":
-      return tW("插槽", PLUGIN);
+      return tW("Slots", PLUGIN);
     case "数据":
-      return tW("数据", PLUGIN);
+      return tW("Data", PLUGIN);
     case "文件":
-      return tW("文件", PLUGIN);
+      return tW("Files", PLUGIN);
     case "时钟":
-      return tW("时钟", PLUGIN);
+      return tW("Clock", PLUGIN);
     case "服务表":
-      return tW("服务表", PLUGIN);
+      return tW("Service table", PLUGIN);
     case "界面":
-      return tW("界面", PLUGIN);
+      return tW("Interface", PLUGIN);
     case "确认框":
-      return tW("确认框", PLUGIN);
+      return tW("Confirmation", PLUGIN);
     case "签名":
-      return tW("签名", PLUGIN);
+      return tW("Signing", PLUGIN);
     case "记录":
-      return tW("记录", PLUGIN);
+      return tW("Records", PLUGIN);
     case "连接":
-      return tW("连接", PLUGIN);
+      return tW("Connection", PLUGIN);
     case "随机数":
-      return tW("随机数", PLUGIN);
+      return tW("Random numbers", PLUGIN);
     case "同网":
-      return say("near")("同网", { $ctx: "manifest.name" });
+      return say("near")("Same Network", { $ctx: "manifest.name" });
     default:
       return undefined;
   }
@@ -289,15 +300,15 @@ export function categoryTitle(say: Say, category: (typeof CATEGORY_ORDER)[number
   const tW = say("pol-workshop");
   switch (category) {
     case "活动":
-      return tW("活动");
+      return tW("Events");
     case "空间":
-      return tW("空间");
+      return tW("Spaces");
     case "记录":
-      return tW("记录");
+      return tW("Records");
     case "AI":
       return "AI";
     default:
-      return tW("工具");
+      return tW("Tools");
   }
 }
 
@@ -308,9 +319,9 @@ export function fileKinds(say: Say, types: readonly string[]): string[] {
   const tW = say("pol-workshop");
   const kinds = new Set(types.map((type) => (/^(image|audio|video)\//.exec(type)?.[1] ?? "data") as "image" | "audio" | "video" | "data"));
   const out: string[] = [];
-  if (kinds.has("image")) out.push(tW("图片", FILE));
-  if (kinds.has("audio")) out.push(tW("音频", FILE));
-  if (kinds.has("video")) out.push(tW("视频", FILE));
-  if (kinds.has("data")) out.push(tW("数据", FILE));
+  if (kinds.has("image")) out.push(tW("images", FILE));
+  if (kinds.has("audio")) out.push(tW("audio", FILE));
+  if (kinds.has("video")) out.push(tW("video", FILE));
+  if (kinds.has("data")) out.push(tW("data files", FILE));
   return out;
 }

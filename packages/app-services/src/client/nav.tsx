@@ -47,8 +47,8 @@ export function ServicesNav({ useServices, t, section, place, home = "/settings/
           <path d="M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0zM12 16v5" />
         </svg>
       </i>
-      <span className="grow">{t("服务")}</span>
-      <span className="hl-peek">{missing ? t("{n} 项不可用", { n: missing }) : list.length ? t("一切正常") : ""}</span>
+      <span className="grow">{t("Services")}</span>
+      <span className="hl-peek">{missing ? t("{n} unavailable", { n: missing }) : list.length ? t("Everything’s working") : ""}</span>
       <i className="hl-go">›</i>
     </a>
   );

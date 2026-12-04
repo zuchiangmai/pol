@@ -28,8 +28,8 @@ import { foldHallRecords, type HallFoldView, hallRecordsUnit, signedBy } from ".
 
 export const name = "app-hall";
 export const about = {
-  title: "语言与数据",
-  summary: "界面用哪门语言；这台设备存着什么、存了多少",
+  title: "Language & Data",
+  summary: "Interface language and local storage usage on this device",
   version: pkg.version,
   home: "/settings",
 };

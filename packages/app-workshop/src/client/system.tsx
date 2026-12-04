@@ -13,7 +13,7 @@ export function SystemList(parts: Parts): ReactNode {
   const shipped = useDevice((d) => d.shipped);
   return (
     <div className="ws-app">
-      <h4>{say("kernel")("系统")}</h4>
+      <h4>{say("kernel")("System")}</h4>
       <div className="group">
         {shipped.map((p) => (
           <PartRow key={p.id} p={p} {...parts} />
@@ -35,7 +35,7 @@ function PartRow({ p, say, t }: Parts & { readonly p: Shipped }): ReactNode {
             <code>{p.id}</code>
           </div>
         ) : (
-          <Err text={t("没有运行")} />
+          <Err text={t("Not running")} />
         )}
       </a>
     </div>
@@ -57,18 +57,18 @@ export function PartPage({ p, say, t }: Parts & { readonly p: Shipped }): ReactN
         <div className="acts">
           {p.home !== undefined ? (
             <a className="btn accent" href={p.home}>
-              {tKiln("打开", { $ctx: "Button: open this app" })}
+              {tKiln("Open", { $ctx: "Button: open this app" })}
             </a>
           ) : null}
         </div>
       </div>
       <Rows
         rows={[
-          ["a-sheet", tKiln("版本"), p.version, t("随 pol 发布")],
-          ["a-sheet", t("包"), p.name, p.id],
-          ["a-sheet", say("events")("状态"), p.running ? say("kernel")("运行中") : t("没有运行"), ""],
-          ...p.uses.map((svc) => ["i-spark", t("用到"), svc, ""] as const),
-          ...types.map((type) => ["i-key", t("签"), type, t("以你的身份")] as const),
+          ["a-sheet", tKiln("Version"), p.version, t("Comes with pol")],
+          ["a-sheet", t("Package"), p.name, p.id],
+          ["a-sheet", say("events")("Status"), p.running ? say("kernel")("Running") : t("Not running"), ""],
+          ...p.uses.map((svc) => ["i-spark", t("Uses"), svc, ""] as const),
+          ...types.map((type) => ["i-key", t("Sign"), type, t("As you")] as const),
         ]}
       />
     </div>

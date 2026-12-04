@@ -44,16 +44,16 @@ export function MenuSheet({
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title={t("记录", { $ctx: "Title: menu for exporting and importing records" })}
-      closeLabel={t("关闭")}
+      title={t("Records", { $ctx: "Title: menu for exporting and importing records" })}
+      closeLabel={t("Close")}
       closable={false}
     >
       <ul className="lg-menu">
-        {item("mine", t("导出本人签名的记录"))}
-        {item("all", t("导出全部"))}
+        {item("mine", t("Export Your Signed Records"))}
+        {item("all", t("Export All"))}
         <li>
           <label className="lg-menu-item">
-            {t("导入文件")}
+            {t("Import File")}
             <input
               type="file"
               accept=".json,application/json"
@@ -66,9 +66,9 @@ export function MenuSheet({
             />
           </label>
         </li>
-        {item("paste", t("粘贴导入"))}
-        {item("give", t("当面发送"))}
-        {item("take", t("当面接收"))}
+        {item("paste", t("Paste to Import"))}
+        {item("give", t("Send in Person"))}
+        {item("take", t("Receive in Person"))}
       </ul>
     </Sheet>
   );
@@ -95,17 +95,17 @@ export function PasteSheet({
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title={t("粘贴导入")}
-      closeLabel={t("取消")}
+      title={t("Paste to Import")}
+      closeLabel={t("Cancel")}
       closable={false}
       {...(error === undefined ? {} : { error })}
       actions={
         <div className="lg-sheet-acts">
           <Button variant="primary" data-yes onClick={() => void yes()}>
-            {t("导入")}
+            {t("Import")}
           </Button>
           <Button variant="ghost" data-close onClick={onClose}>
-            {t("取消")}
+            {t("Cancel")}
           </Button>
         </div>
       }
@@ -113,7 +113,7 @@ export function PasteSheet({
       <Textarea
         rows={8}
         spellCheck={false}
-        aria-label={t("记录", { $ctx: "Input field: pasted records" })}
+        aria-label={t("Records", { $ctx: "Input field: pasted records" })}
         value={text}
         onChange={(e) => setText(e.currentTarget.value)}
       />
@@ -140,12 +140,12 @@ export function LinesSheet({
         if (!open) onClose();
       }}
       title={title}
-      closeLabel={t("关闭")}
+      closeLabel={t("Close")}
       closable={false}
       actions={
         <div className="lg-sheet-acts">
           <Button variant="ghost" data-close onClick={onClose}>
-            {t("关闭")}
+            {t("Close")}
           </Button>
         </div>
       }
@@ -178,7 +178,7 @@ export function CopySheet({
 }): ReactNode {
   const pre = useRef<HTMLPreElement>(null);
   const take = async (): Promise<void> => {
-    if (await copy(dump.text)) return toast(t("已复制"));
+    if (await copy(dump.text)) return toast(t("Copied"));
     const node = pre.current;
     const selection = globalThis.getSelection?.();
     if (node && selection) {
@@ -187,7 +187,7 @@ export function CopySheet({
       selection.removeAllRanges();
       selection.addRange(range);
     }
-    toast(t("已选中，请手动复制"));
+    toast(t("Selected. Copy it manually."));
   };
   return (
     <Sheet
@@ -196,15 +196,15 @@ export function CopySheet({
         if (!open) onClose();
       }}
       title={dump.name}
-      closeLabel={t("关闭")}
+      closeLabel={t("Close")}
       closable={false}
       actions={
         <div className="lg-sheet-acts">
           <Button variant="primary" data-copy onClick={() => void take()}>
-            {t("复制")}
+            {t("Copy")}
           </Button>
           <Button variant="ghost" data-close onClick={onClose}>
-            {t("关闭")}
+            {t("Close")}
           </Button>
         </div>
       }

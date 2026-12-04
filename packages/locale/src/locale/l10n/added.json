@@ -2374,10 +2374,6 @@
       "en": "Searches event places and coordinates"
     },
     {
-      "s": "拉取播客节目的订阅源",
-      "en": "Fetches podcast feeds"
-    },
-    {
       "s": "从 Social Layer 同步活动",
       "en": "Syncs events from Social Layer"
     },
@@ -5581,208 +5577,184 @@
   ],
   "hall": [
     {
-      "s": "找回方式、设备",
-      "en": "Recovery and devices"
-    },
-    {
-      "s": "{n} 个",
-      "en": "{n}"
-    },
-    {
       "s": "已是最新",
       "en": "Up to date"
-    },
-    {
-      "s": "{n} 条未发送",
-      "en": "{n} not sent"
-    },
-    {
-      "s": "{n} 条被拒绝",
-      "en": "{n} rejected"
     },
     {
       "s": "同步",
       "en": "Sync"
     },
     {
-      "s": "防止浏览器清除",
-      "en": "Stop the browser from clearing data"
-    },
-    {
-      "s": "已用 {used}，共 {quota}",
-      "en": "{used} of {quota} used"
-    },
-    {
-      "s": "{city} 为每位居民提供 {quota}。",
-      "en": "{city} gives each resident {quota}."
-    },
-    {
-      "s": "最近签过的",
-      "en": "Recently Signed"
-    },
-    {
-      "s": "全部签名记录…",
-      "en": "All Signed Records…"
-    },
-    {
-      "s": "浏览器没有答应，空间不够时它可能清掉这些数据",
-      "en": "The browser didn’t allow this, so it may clear this data when space runs low."
-    },
-    {
-      "s": "{n} 个文件未发送",
-      "en": "{n} files not sent"
-    },
-    {
-      "s": "{n} 座",
-      "en": "{n}"
-    },
-    {
-      "s": "新动静提示",
-      "en": "Dots for new activity"
-    },
-    {
-      "s": "本机数据",
-      "en": "Data on this device"
-    },
-    {
-      "s": "离开这座城…",
-      "en": "Leave This City…"
-    },
-    {
-      "s": "再点一次：离开{name}",
-      "en": "Select again to leave {name}"
-    },
-    {
-      "s": "再点一次：离开{name}，这座城将没有协调者",
-      "en": "Select again to leave {name}. The city will have no coordinator."
-    },
-    {
-      "s": "语言顺序",
-      "en": "Language order"
-    },
-    {
-      "s": "上传语言包要把译文签成记录发给本城，pol 还没有这种记录。现在请把译好的文件交给 pol 的维护者。",
-      "en": "Uploading a language pack needs a signed record type that pol doesn’t have yet. For now, send your translated file to pol’s maintainers."
-    },
-    {
-      "s": "已找回 {n} 条记录",
-      "en": "Recovered {n} records"
-    },
-    {
-      "s": "本机已有这台服务器上的全部记录",
-      "en": "This device already has every record from this server."
-    },
-    {
-      "s": "和本城的主机再对一遍：本机缺的记录取回来，本机写的、主机还没有的送出去。不删除这台设备上的任何东西。",
-      "en": "Check again with this city’s server: get the records this device is missing, and send the records written here that the server doesn’t have yet. Nothing on this device is deleted."
-    },
-    {
-      "s": "已于 {date}关闭",
-      "en": "Closed on {date}"
-    },
-    {
       "s": "你在这里",
       "en": "You were here"
-    },
-    {
-      "s": "{standing} · 共 {n} 天",
-      "en": "{standing} · {n} days"
-    },
-    {
-      "s": "导出这座城的数据",
-      "en": "Export This City’s Data"
     },
     {
       "s": "导出",
       "en": "Export"
     },
     {
-      "s": "从本机移除 {name}",
-      "en": "Remove {name} from This Device"
-    },
-    {
-      "s": "再点一次：从本机移除{name}",
-      "en": "Select again to remove {name} from this device"
-    },
-    {
-      "s": "这座城已关闭。移除后，本机上这座城的数据无法再取回。",
-      "en": "This city has closed. After you remove it, its data on this device can’t be recovered."
-    },
-    {
       "s": "更换",
       "en": "Change"
-    },
-    {
-      "s": "正在使用",
-      "en": "In use"
-    },
-    {
-      "s": "用于同步",
-      "en": "Use for Sync"
-    },
-    {
-      "s": "使用这座城",
-      "en": "Use This City"
     },
     {
       "s": "当前",
       "en": "Current"
     },
     {
-      "s": "已改由 {city} 同步",
-      "en": "Now syncing through {city}"
-    },
-    {
-      "s": "仅在本机 · 不属于任何城邦",
-      "en": "On this device · Not in any city"
-    },
-    {
-      "s": "当前不属于任何城邦。",
-      "en": "You’re not in any city."
-    },
-    {
-      "s": "{city}（已关闭）",
-      "en": "{city} (Closed)"
-    },
-    {
-      "s": "已关闭 · 更换",
-      "en": "Closed · Change"
-    },
-    {
-      "s": "个人数据（应用列表、桌面布局与城邦列表）加密后经由这座城在你的设备间同步。只能选择你是居民的开放城邦。",
-      "en": "Your personal data — installed apps, desktop layout, and cities — is encrypted and synced across your devices through this city. Only open cities where you’re a resident can be used."
-    },
-    {
-      "s": "同步失败",
-      "en": "Couldn’t change Sync."
-    },
-    {
       "s": "设置",
       "ctx": "manifest.name",
       "en": "Settings"
+    },
+    {
+      "s": "The browser didn’t allow this, so it may clear this data when space runs low."
+    },
+    {
+      "s": "{used} of {quota} used"
+    },
+    {
+      "s": "{n} not sent"
+    },
+    {
+      "s": "{n} files not sent"
+    },
+    {
+      "s": "{n} rejected"
+    },
+    {
+      "s": "Up to date"
+    },
+    {
+      "s": "On this device · Not in any city"
+    },
+    {
+      "s": "{city} (Closed)"
+    },
+    {
+      "s": "{city} gives each resident {quota}."
+    },
+    {
+      "s": "Sync"
+    },
+    {
+      "s": "Change"
+    },
+    {
+      "s": "Stop the browser from clearing data"
+    },
+    {
+      "s": "Recently Signed"
+    },
+    {
+      "s": "All Signed Records…"
+    },
+    {
+      "s": "Recovered {n} records"
+    },
+    {
+      "s": "This device already has every record from this server."
+    },
+    {
+      "s": "Check again with this city’s server: get the records this device is missing, and send the records written here that the server doesn’t have yet. Nothing on this device is deleted."
+    },
+    {
+      "s": "Language order"
+    },
+    {
+      "s": "Uploading a language pack needs a signed record type that pol doesn’t have yet. For now, send your translated file to pol’s maintainers."
+    },
+    {
+      "s": "{n}",
+      "ctx": "city count"
+    },
+    {
+      "s": "{n}"
+    },
+    {
+      "s": "Recovery and devices"
+    },
+    {
+      "s": "You’re not in any city."
+    },
+    {
+      "s": "Now syncing through {city}"
+    },
+    {
+      "s": "Select again to leave {name}. The city will have no coordinator."
+    },
+    {
+      "s": "Select again to leave {name}"
+    },
+    {
+      "s": "Dots for new activity"
+    },
+    {
+      "s": "Data on this device"
+    },
+    {
+      "s": "In use"
+    },
+    {
+      "s": "Use for Sync"
+    },
+    {
+      "s": "Leave This City…"
+    },
+    {
+      "s": "Closed on {date}"
+    },
+    {
+      "s": "You were here"
+    },
+    {
+      "s": "{standing} · {n} days"
+    },
+    {
+      "s": "Closed · Change"
+    },
+    {
+      "s": "Export This City’s Data"
+    },
+    {
+      "s": "Export"
+    },
+    {
+      "s": "Select again to remove {name} from this device"
+    },
+    {
+      "s": "Remove {name} from This Device"
+    },
+    {
+      "s": "This city has closed. After you remove it, its data on this device can’t be recovered."
+    },
+    {
+      "s": "Couldn’t change Sync."
+    },
+    {
+      "s": "Use This City"
+    },
+    {
+      "s": "Your personal data — installed apps, desktop layout, and cities — is encrypted and synced across your devices through this city. Only open cities where you’re a resident can be used."
+    },
+    {
+      "s": "Current"
     }
   ],
   "log": [
     {
-      "s": "没收下",
-      "en": "Rejected"
+      "s": "Signed Records",
+      "ctx": "Page title: all signed records on this device"
     },
     {
-      "s": "{n, plural, other {条未送出}}",
-      "en": "{n, plural, one {unsent} other {unsent}}"
+      "s": "Rejected"
     },
     {
-      "s": "{n, plural, other {条没收下}}",
-      "en": "{n, plural, one {rejected} other {rejected}}"
+      "s": "{n, plural, one {unsent} other {unsent}}"
     },
     {
-      "s": "{n} 条现在读不到钥匙，没有验完",
-      "en": "{n, plural, one {# record couldn’t be verified because its key is unavailable.} other {# records couldn’t be verified because their keys are unavailable.}}"
+      "s": "{n, plural, one {rejected} other {rejected}}"
     },
     {
-      "s": "签名记录",
-      "ctx": "Page title: all signed records on this device",
-      "en": "Signed Records"
+      "s": "{n, plural, one {# record couldn’t be verified because its key is unavailable.} other {# records couldn’t be verified because their keys are unavailable.}}"
     }
   ],
   "os": [
@@ -6159,14 +6131,6 @@
       "en": "Slots where third-party apps mount checked declarative view trees"
     },
     {
-      "s": "渲染器",
-      "en": "Renderer"
-    },
-    {
-      "s": "插槽注册表与 React 渲染器，照 DeepSeek Harness",
-      "en": "Slot registry and React renderer built on DeepSeek Harness"
-    },
-    {
       "s": "同网",
       "en": "Nearby"
     },
@@ -6211,80 +6175,32 @@
       "en": "Each resident’s space in the city: handle, personal site, and storage quota"
     },
     {
-      "s": "这一页的城：dsh 的会话作用域、城的面板和状态词",
-      "en": "Current city session scope, city switcher sheet, and status labels"
-    },
-    {
       "s": "身份",
       "en": "Identity"
-    },
-    {
-      "s": "本机的身份：新建、多账户切换、退出、连接、找回",
-      "en": "Device identities: create, switch accounts, sign out, pair, and recover"
-    },
-    {
-      "s": "布局",
-      "en": "Layout"
-    },
-    {
-      "s": "页面的地址、换页和后退",
-      "en": "Page routing, navigation, and back history"
     },
     {
       "s": "外观",
       "en": "Appearance"
     },
     {
-      "s": "明暗，以及页面上的图标和图",
-      "en": "Light and dark themes, icons, and illustrations"
-    },
-    {
       "s": "语言与数据",
       "en": "Language & Data"
-    },
-    {
-      "s": "界面用哪门语言；这台设备存着什么、存了多少",
-      "en": "Interface language and local storage usage on this device"
-    },
-    {
-      "s": "全部已签名记录的查验、导出与导入",
-      "en": "Verify, export, and import all signed records"
-    },
-    {
-      "s": "本人的身份，和住在、参观的城",
-      "en": "Your identity and the cities you live in or visit"
     },
     {
       "s": "出品",
       "en": "Publish"
     },
     {
-      "s": "发布自己的应用、发新版本、撤下",
-      "en": "Publish your own apps, release updates, or take them down"
-    },
-    {
       "s": "服务",
       "en": "Services"
-    },
-    {
-      "s": "每种服务用哪个来源，和各来源要的密钥",
-      "en": "Configure service providers and their API keys"
     },
     {
       "s": "数据舱",
       "en": "Data Vault"
     },
     {
-      "s": "个人数据导入、导出与本机磁盘镜像",
-      "en": "Import, export, and mirror your personal Pod data to disk"
-    },
-    {
       "s": "工坊",
       "en": "Workshop"
-    },
-    {
-      "s": "浏览和安装城里的应用",
-      "en": "Browse and install apps in the city"
     },
     {
       "s": "这不是有效的 .car 或 JSON 归档文件。",
@@ -6455,48 +6371,8 @@
       "en": "No identity is unlocked on this device."
     },
     {
-      "s": "这不是 JSON。",
-      "en": "This is not valid JSON."
-    },
-    {
-      "s": "这不是 pol 导出的记录文件。",
-      "en": "This is not a record file exported by pol."
-    },
-    {
       "s": "这个文件是第 {v} 版的格式，这里只认第 {supported} 版。",
       "en": "This file uses format version {v}; only version {supported} is supported."
-    },
-    {
-      "s": "其中没有记录",
-      "en": "No records found in this file."
-    },
-    {
-      "s": "这一项不是一条记录。",
-      "en": "This entry is not a record."
-    },
-    {
-      "s": "签名的字节不是 base64。",
-      "en": "Signed header bytes are not valid base64."
-    },
-    {
-      "s": "不是一条记录的头。",
-      "en": "Invalid record header."
-    },
-    {
-      "s": "头的编码不是规范的编码。",
-      "en": "Header encoding is not canonical."
-    },
-    {
-      "s": "写着的指纹和内容对不上。",
-      "en": "Recorded digest does not match the content."
-    },
-    {
-      "s": "这条记录没有正文，却带着正文。",
-      "en": "This record declares no body, yet includes one."
-    },
-    {
-      "s": "正文的字节不是 base64。",
-      "en": "Body bytes are not valid base64."
     },
     {
       "s": "同网只有收和递两种。",
@@ -6779,6 +6655,114 @@
     },
     {
       "s": "Light and dark themes, icons, and illustrations"
+    },
+    {
+      "s": "Language & Data"
+    },
+    {
+      "s": "Interface language and local storage usage on this device"
+    },
+    {
+      "s": "Couldn’t connect to this city. Try again when you’re online.",
+      "en": "Cannot reach this city. Connect to the internet and try again."
+    },
+    {
+      "s": "This is not valid JSON."
+    },
+    {
+      "s": "This is not a record file exported by pol."
+    },
+    {
+      "s": "It contains no records.",
+      "en": "No records found in this file."
+    },
+    {
+      "s": "This entry is not a record."
+    },
+    {
+      "s": "Signed header bytes are not valid base64."
+    },
+    {
+      "s": "Invalid record header."
+    },
+    {
+      "s": "Header encoding is not canonical."
+    },
+    {
+      "s": "Recorded digest does not match the content."
+    },
+    {
+      "s": "This record declares no body, yet includes one."
+    },
+    {
+      "s": "Body bytes are not valid base64."
+    },
+    {
+      "s": "Body does not match its digest."
+    },
+    {
+      "s": "Not a valid record."
+    },
+    {
+      "s": "Unrecognized signer or recipient identity."
+    },
+    {
+      "s": "Invalid record type or key."
+    },
+    {
+      "s": "Invalid previous record reference."
+    },
+    {
+      "s": "Signature verification failed."
+    },
+    {
+      "s": "Signing key does not belong to the signer."
+    },
+    {
+      "s": "Timestamp is not newer than the record it follows."
+    },
+    {
+      "s": "Signer identity could not be resolved."
+    },
+    {
+      "s": "Cannot read the signer’s key right now. Connect to the internet and try again."
+    },
+    {
+      "s": "Log"
+    },
+    {
+      "s": "Verify, export, and import all signed records"
+    },
+    {
+      "s": "Passport"
+    },
+    {
+      "s": "Your identity and the cities you live in or visit"
+    },
+    {
+      "s": "Publish"
+    },
+    {
+      "s": "Publish your own apps, release updates, or take them down"
+    },
+    {
+      "s": "Services"
+    },
+    {
+      "s": "Configure service providers and their API keys"
+    },
+    {
+      "s": "Vault",
+      "en": "Data Vault"
+    },
+    {
+      "s": "Import, export, and mirror your personal Pod data to disk"
+    },
+    {
+      "s": "Workshop"
+    },
+    {
+      "s": "Browse and install apps in the city"
     }
   ],
   "echo": [
@@ -10740,14 +10724,6 @@
   ],
   "pol-identity": [
     {
-      "s": "注册",
-      "en": "Sign Up"
-    },
-    {
-      "s": "从本机移除 {name}",
-      "en": "Remove {name} from This Device"
-    },
-    {
       "s": "移除",
       "en": "Remove"
     },
@@ -11784,44 +11760,8 @@
       "en": "Caption Quota"
     },
     {
-      "s": "连接 Bluesky 账号发帖、排期与回复",
-      "en": "Connect Bluesky to post, schedule and reply"
-    },
-    {
-      "s": "连接 Farcaster 账号发 Cast、选频道与回复",
-      "en": "Connect Farcaster to cast, choose channels and reply"
-    },
-    {
-      "s": "连接 X 账号发连帖、排期与回复",
-      "en": "Connect X to post threads, schedule and reply"
-    },
-    {
-      "s": "连接 Instagram 专业号发轮播图与管理评论",
-      "en": "Connect an Instagram professional account to post carousels and manage comments"
-    },
-    {
-      "s": "连接 Facebook 公共主页发图文、排期与管理评论",
-      "en": "Connect a Facebook Page to post updates, schedule and manage comments"
-    },
-    {
       "s": "社交平台账号",
       "en": "Social accounts"
-    },
-    {
-      "s": "授权已失效，点击重新连接",
-      "en": "Authorization expired. Select to reconnect."
-    },
-    {
-      "s": "已连接 @{handle} · {n} 条排期中",
-      "en": "Connected as @{handle} · {n} scheduled"
-    },
-    {
-      "s": "已连接 @{handle}",
-      "en": "Connected as @{handle}"
-    },
-    {
-      "s": "未连接账号",
-      "en": "Not connected"
     },
     {
       "s": "需重连",
@@ -11916,10 +11856,6 @@
       "en": "Live Anonymous Pass"
     },
     {
-      "s": "签发实时字幕流密钥，执行社区转写与翻译",
-      "en": "Issues live caption tokens and runs community transcription and translation"
-    },
-    {
       "s": "跨公开社区、搜索引擎与社交平台检索活动提及",
       "en": "Searches event mentions across public communities, web search, and social platforms"
     },
@@ -11936,18 +11872,6 @@
       "en": "All"
     },
     {
-      "s": "个人或本机 AI 来源 (BYOK / Ollama)",
-      "en": "Personal or Local AI Source (BYOK / Ollama)"
-    },
-    {
-      "s": "已配置 {label} · {model}（仅保存在本机，可离线独立工作）",
-      "en": "Configured {label} · {model} (stored locally, works offline)"
-    },
-    {
-      "s": "自带 OpenRouter / OpenAI / DeepSeek 密钥或连接本机 Ollama，优先于城邦默认",
-      "en": "Bring your own OpenRouter / OpenAI / DeepSeek key or connect local Ollama, overriding city default"
-    },
-    {
       "s": "已配置",
       "en": "Configured"
     },
@@ -11956,52 +11880,334 @@
       "en": "Not configured"
     },
     {
-      "s": "已保存个人 AI 来源",
-      "en": "Saved personal AI source"
+      "s": "Speech to text"
     },
     {
-      "s": "已移除个人 AI 来源",
-      "en": "Removed personal AI source"
+      "s": "Badge illustration"
     },
     {
-      "s": "个人或本机 AI 来源",
-      "en": "Personal or Local AI Source"
+      "s": "Link previews"
     },
     {
-      "s": "密钥与地址仅保存在当前设备并按目标域名隔离发送；不依赖城邦主机，离线亦可对接本机 Ollama。",
-      "en": "Keys and URLs stay on this device and are scoped strictly to the target hostname. Works offline with local Ollama without a city host."
+      "s": "Web screenshots"
     },
     {
-      "s": "移除来源",
-      "en": "Remove Source"
+      "s": "Places"
     },
     {
-      "s": "保存来源",
-      "en": "Save Source"
+      "s": "Services"
     },
     {
-      "s": "来源名称",
-      "en": "Source Name"
+      "s": "{n} unavailable"
     },
     {
-      "s": "OpenAI 兼容接口地址",
-      "en": "OpenAI-Compatible Base URL"
+      "s": "Everything’s working"
     },
     {
-      "s": "模型名称",
-      "en": "Model Name"
+      "s": "Other"
     },
     {
-      "s": "API 密钥（留空保留现有密钥）",
-      "en": "API Key (leave blank to keep existing)"
+      "s": "ZuTalk Live Captions & Quota"
     },
     {
-      "s": "API 密钥（本机 Ollama 可留空）",
-      "en": "API Key (optional for local Ollama)"
+      "s": "Echo Multi-Channel Discovery"
     },
     {
-      "s": "保存后立即切换 AI 服务使用此来源",
-      "en": "Switch AI service to this source immediately after saving"
+      "s": "Live Anonymous Pass"
+    },
+    {
+      "s": "Summarizes views, translates and organizes content"
+    },
+    {
+      "s": "Turns event recordings into text"
+    },
+    {
+      "s": "Issues live caption tokens and runs community transcription and translation"
+    },
+    {
+      "s": "Draws event badges and runs related searches"
+    },
+    {
+      "s": "Searches event mentions across public communities, web search, and social platforms"
+    },
+    {
+      "s": "Fetches titles, summaries and preview images from other websites"
+    },
+    {
+      "s": "Takes preview screenshots of personal websites and links"
+    },
+    {
+      "s": "Finds event places and their coordinates"
+    },
+    {
+      "s": "Fetches podcast feeds"
+    },
+    {
+      "s": "Syncs events from Social Layer"
+    },
+    {
+      "s": "Connect Bluesky to post, schedule and reply"
+    },
+    {
+      "s": "Connect Farcaster to cast, choose channels and reply"
+    },
+    {
+      "s": "Connect X to post threads, schedule and reply"
+    },
+    {
+      "s": "Connect an Instagram professional account to post carousels and manage comments"
+    },
+    {
+      "s": "Connect a Facebook Page to post updates, schedule and manage comments"
+    },
+    {
+      "s": "Issues blind-signed live session passes and relays anonymous opinions"
+    },
+    {
+      "s": "From the city"
+    },
+    {
+      "s": "This device"
+    },
+    {
+      "s": "App"
+    },
+    {
+      "s": "App services"
+    },
+    {
+      "s": "Filter by capability domain"
+    },
+    {
+      "s": "All"
+    },
+    {
+      "s": "No services yet"
+    },
+    {
+      "s": "Social accounts"
+    },
+    {
+      "s": "Environment variables and keys"
+    },
+    {
+      "s": "Import Environment Variables"
+    },
+    {
+      "s": "Paste .env contents or choose a file to save keys on this device."
+    },
+    {
+      "s": "{n}"
+    },
+    {
+      "s": "Personal or Local AI Source (BYOK / Ollama)"
+    },
+    {
+      "s": "Configured {label} · {model} (stored locally, works offline)"
+    },
+    {
+      "s": "Bring your own OpenRouter / OpenAI / DeepSeek key or connect local Ollama, overriding city default"
+    },
+    {
+      "s": "Configured"
+    },
+    {
+      "s": "Not configured"
+    },
+    {
+      "s": "Keys and variables imported here stay on this device and are never synced to a server."
+    },
+    {
+      "s": "All {n} services are working"
+    },
+    {
+      "s": "{available} available, {missing} unavailable"
+    },
+    {
+      "s": "When you don’t choose a source, services from the current city are used first."
+    },
+    {
+      "s": "Showing public services only. Become a resident of {city} to use AI, speech to text and more."
+    },
+    {
+      "s": "Using services from {city} by default. {n} use another source."
+    },
+    {
+      "s": "Services come from {city}. Services without a source are unavailable."
+    },
+    {
+      "s": "All provided by {city} and ready for apps to use."
+    },
+    {
+      "s": "Service Overview"
+    },
+    {
+      "s": "Source unavailable"
+    },
+    {
+      "s": "Default"
+    },
+    {
+      "s": "Source for {service}"
+    },
+    {
+      "s": "Currently using {source}"
+    },
+    {
+      "s": "Unavailable"
+    },
+    {
+      "s": "The chosen source is unavailable. Choose another source."
+    },
+    {
+      "s": "No source. Apps that need it won’t work."
+    },
+    {
+      "s": "Provided services"
+    },
+    {
+      "s": "Unused keys"
+    },
+    {
+      "s": "No source uses them yet."
+    },
+    {
+      "s": "Sent only to {hosts}"
+    },
+    {
+      "s": "Not sent anywhere"
+    },
+    {
+      "s": "Set"
+    },
+    {
+      "s": "Not set"
+    },
+    {
+      "s": "Couldn’t read this file."
+    },
+    {
+      "s": "No variables found. Enter one KEY=VALUE per line."
+    },
+    {
+      "s": "Imported {n, plural, one {# variable} other {# variables}}"
+    },
+    {
+      "s": "Enter one KEY=VALUE per line. # comments and export prefixes are supported. Imported keys stay on this device."
+    },
+    {
+      "s": "Close"
+    },
+    {
+      "s": "Choose File"
+    },
+    {
+      "s": "Cancel"
+    },
+    {
+      "s": "Import"
+    },
+    {
+      "s": ".env contents"
+    },
+    {
+      "s": "Paste the contents of a .env file"
+    },
+    {
+      "s": "Set (can’t be shown again)"
+    },
+    {
+      "s": "Updated {name}"
+    },
+    {
+      "s": "Deleted {name}"
+    },
+    {
+      "s": "Select again to delete"
+    },
+    {
+      "s": "Delete"
+    },
+    {
+      "s": "Save"
+    },
+    {
+      "s": "Status"
+    },
+    {
+      "s": "Allowed sites"
+    },
+    {
+      "s": "New key value"
+    },
+    {
+      "s": "Value"
+    },
+    {
+      "s": "Enter a new key value"
+    },
+    {
+      "s": "Enter a new value"
+    },
+    {
+      "s": "Saved personal AI source"
+    },
+    {
+      "s": "Removed personal AI source"
+    },
+    {
+      "s": "Personal or Local AI Source"
+    },
+    {
+      "s": "Keys and URLs stay on this device and are scoped strictly to the target hostname. Works offline with local Ollama without a city host."
+    },
+    {
+      "s": "Remove Source"
+    },
+    {
+      "s": "Save Source"
+    },
+    {
+      "s": "Source Name"
+    },
+    {
+      "s": "OpenAI-Compatible Base URL"
+    },
+    {
+      "s": "Model Name"
+    },
+    {
+      "s": "API Key (leave blank to keep existing)"
+    },
+    {
+      "s": "API Key (optional for local Ollama)"
+    },
+    {
+      "s": "Switch AI service to this source immediately after saving"
+    },
+    {
+      "s": "Authorization expired. Select to reconnect."
+    },
+    {
+      "s": "Connected as @{handle} · {n} scheduled"
+    },
+    {
+      "s": "Connected as @{handle}"
+    },
+    {
+      "s": "Not connected"
+    },
+    {
+      "s": "Reconnect needed"
+    },
+    {
+      "s": "Connected"
+    },
+    {
+      "s": "Connect"
+    },
+    {
+      "s": "Caption Quota"
     }
   ],
   "post": [
@@ -13533,10 +13739,6 @@
       "en": "This time slot is already booked."
     },
     {
-      "s": "记录不存在",
-      "en": "Booking not found"
-    },
-    {
       "s": "只能取消自己的预订",
       "en": "You can only cancel your own bookings."
     },
@@ -14386,10 +14588,6 @@
       "en": "Tag"
     },
     {
-      "s": "启用",
-      "en": "On"
-    },
-    {
       "s": "暂停",
       "en": "Paused"
     },
@@ -14669,10 +14867,6 @@
   ],
   "pol-shell": [
     {
-      "s": "注册",
-      "en": "Sign Up"
-    },
-    {
       "s": "{date}关闭",
       "en": "Closed on {date}"
     },
@@ -14699,10 +14893,6 @@
     {
       "s": "数据舱",
       "en": "Vault"
-    },
-    {
-      "s": "签名记录",
-      "en": "Signed Records"
     },
     {
       "s": "当前",
@@ -14908,42 +15098,134 @@
     },
     {
       "s": "This app isn’t installed."
+    },
+    {
+      "s": "Publish"
     }
   ],
   "pol-passport": [
     {
-      "s": "注册",
-      "en": "Sign Up"
-    },
-    {
       "s": "登录",
       "en": "Sign In"
-    },
-    {
-      "s": "城已关闭",
-      "en": "City closed"
-    },
-    {
-      "s": "要联网",
-      "en": "needs a connection"
     },
     {
       "s": "此码应由发起人扫描",
       "en": "This code is for a host to scan."
     },
     {
-      "s": "无法连接到这座城，请联网后再试。",
-      "en": "Could not reach this city. Connect to the internet and try again."
+      "s": "Application sent. Waiting for a coordinator to admit you."
     },
     {
-      "s": "Application sent. Waiting for a coordinator to admit you."
+      "s": "This code has expired."
+    },
+    {
+      "s": "This code couldn’t be verified."
+    },
+    {
+      "s": "Holder"
+    },
+    {
+      "s": "Previous Page"
+    },
+    {
+      "s": "Passport, turn pages left or right"
+    },
+    {
+      "s": "Back to Now"
+    },
+    {
+      "s": "Next Page"
+    },
+    {
+      "s": "Page {n}"
+    },
+    {
+      "s": "Select to open"
+    },
+    {
+      "s": "Holder",
+      "ctx": "name placeholder"
+    },
+    {
+      "s": "Show"
+    },
+    {
+      "s": "You’re in an in-app browser. Open the menu in the top-right corner and open this page in your system browser, like Safari or Chrome."
+    },
+    {
+      "s": "Sign Up"
+    },
+    {
+      "s": "Sign In"
+    },
+    {
+      "s": "{n} days"
+    },
+    {
+      "s": "Since {date}"
+    },
+    {
+      "s": "Ongoing"
+    },
+    {
+      "s": "You’re invited to join"
+    },
+    {
+      "s": "City closed"
+    },
+    {
+      "s": "Invite code (optional)"
+    },
+    {
+      "s": "Introduction (optional)"
+    },
+    {
+      "s": "Join"
+    },
+    {
+      "s": "needs a connection"
+    },
+    {
+      "s": "New page"
+    },
+    {
+      "s": "Open an invite link, or scan an invite code."
+    },
+    {
+      "s": "Not a resident of {city}"
+    },
+    {
+      "s": "{city} · Not verified"
+    },
+    {
+      "s": "Signature checked against their identity"
+    },
+    {
+      "s": "Created {n, plural, one {# second} other {# seconds}} ago"
+    },
+    {
+      "s": "This city"
+    },
+    {
+      "s": "This invite is for another city."
+    },
+    {
+      "s": "Could not reach this city. Connect to the internet and try again."
+    },
+    {
+      "s": "No identity"
+    },
+    {
+      "s": "This code is for a host to scan."
+    },
+    {
+      "s": "This invite link is from the old version and no longer works. Ask your inviter for a new one."
+    },
+    {
+      "s": "Not an invite code"
     }
   ],
   "local": [
-    {
-      "s": "注册",
-      "en": "Sign Up"
-    },
     {
       "s": "登录",
       "en": "Sign In"
@@ -16365,6 +16647,9 @@
     {
       "s": "可展开读取逐句转写与重点标记",
       "en": "Expand to read transcript & highlights"
+    },
+    {
+      "s": "Category"
     }
   ],
   "podcast-r2": [
@@ -17070,46 +17355,130 @@
   ],
   "pol-hall": [
     {
-      "s": "只有已关闭的城可以这样做。",
-      "en": "Only a closed city can do this."
+      "s": "No apps installed on this device yet."
     },
     {
-      "s": "这台设备上没有数据舱。",
-      "en": "There’s no Vault on this device."
+      "s": "Needs attention"
     },
     {
-      "s": "只能选择你是居民且仍在开放的城用于同步。",
-      "en": "Choose an open city where you’re a resident for Sync."
+      "s": "Installed"
     },
     {
-      "s": "请先更换同步所在的城，再从本机移除这座城。",
-      "en": "Change your Sync city first, then remove this city from this device."
+      "s": "Turned off"
+    },
+    {
+      "s": "Couldn’t start"
+    },
+    {
+      "s": "v{version} needs approval"
+    },
+    {
+      "s": "Default in this city"
+    },
+    {
+      "s": "Installed by you"
+    },
+    {
+      "s": "Default in {city}"
+    },
+    {
+      "s": "Default in the city"
+    },
+    {
+      "s": "Turned on {title}"
+    },
+    {
+      "s": "Turned off {title}"
+    },
+    {
+      "s": "Updated {title} to v{version}"
+    },
+    {
+      "s": "Uninstalled {title}"
+    },
+    {
+      "s": "v{version} needs your approval"
+    },
+    {
+      "s": "This version asks for more permissions or services. It replaces the running version only after you approve."
+    },
+    {
+      "s": "New service: {service}"
+    },
+    {
+      "s": "Approve and Update to v{version}"
+    },
+    {
+      "s": "Turn On App"
+    },
+    {
+      "s": "Turning off an app pauses it and hides it from Home. Its saved data isn’t lost."
+    },
+    {
+      "s": "Permissions and Services"
+    },
+    {
+      "s": "Granted permissions"
+    },
+    {
+      "s": "Reads and writes only its own data. Doesn’t sign as you."
+    },
+    {
+      "s": "Available"
+    },
+    {
+      "s": "Unavailable"
+    },
+    {
+      "s": "Select again to uninstall {title}"
+    },
+    {
+      "s": "Uninstall App…"
+    },
+    {
+      "s": "Uninstalling removes only the app. The records you wrote in it stay on your device. This city won’t reinstall it for you automatically."
+    },
+    {
+      "s": "Uninstalling removes only the app. The records you wrote in it stay on your device."
+    },
+    {
+      "s": "Vault"
+    },
+    {
+      "s": "Open Vault"
+    },
+    {
+      "s": "{n} to review"
+    },
+    {
+      "s": "Language & Data"
+    },
+    {
+      "s": "Couldn’t connect to this city. Try again when you’re online."
+    },
+    {
+      "s": "Only a closed city can do this."
+    },
+    {
+      "s": "There’s no Vault on this device."
+    },
+    {
+      "s": "Choose an open city where you’re a resident for Sync."
+    },
+    {
+      "s": "Change your Sync city first, then remove this city from this device."
     }
   ],
   "pol-workshop": [
-    {
-      "s": "这座城已关闭，不能再更改本城的应用。",
-      "en": "This city has closed. Its apps can’t be changed anymore."
-    },
     {
       "s": "语言",
       "ctx": "Name: a system component shipped with pol",
       "en": "Language"
     },
     {
-      "s": "个人数据导入、导出与本机磁盘镜像",
-      "ctx": "Description: what a system component shipped with pol does",
-      "en": "Import, export, and mirror your personal data to local disk."
-    },
-    {
       "s": "应用跟着人走",
       "ctx": "Name: a system component shipped with pol",
       "en": "App Roster"
-    },
-    {
-      "s": "布局",
-      "ctx": "Name: a system component shipped with pol",
-      "en": "Layout"
     },
     {
       "s": "外观",
@@ -17137,34 +17506,9 @@
       "en": "Personal Pod"
     },
     {
-      "s": "渲染器",
-      "ctx": "Name: a system component shipped with pol",
-      "en": "Renderer"
-    },
-    {
       "s": "本人装了、卸了、停了哪些应用，带到本人的每台设备",
       "ctx": "Description: what a system component shipped with pol does",
       "en": "Syncs which apps you installed, removed, or disabled across your devices."
-    },
-    {
-      "s": "这一页的城：dsh 的会话作用域、城的面板和状态词",
-      "ctx": "Description: what a system component shipped with pol does",
-      "en": "The current city’s session scope, city panel, and status labels."
-    },
-    {
-      "s": "本机的身份：新建、多账户切换、退出、连接、找回",
-      "ctx": "Description: what a system component shipped with pol does",
-      "en": "Identities on this device: create, switch accounts, sign out, connect, and recover."
-    },
-    {
-      "s": "页面的地址、换页和后退",
-      "ctx": "Description: what a system component shipped with pol does",
-      "en": "Page addresses, navigation, and back history."
-    },
-    {
-      "s": "明暗，以及页面上的图标和图",
-      "ctx": "Description: what a system component shipped with pol does",
-      "en": "Light and dark appearance, plus icons and graphics on screen."
     },
     {
       "s": "问 PLC 这台设备的身份还在不在；不在时重新注册，注册好之前不往城里发",
@@ -17192,27 +17536,690 @@
       "en": "One Pod per account: mediated access between apps and shared data, unified tables, home-city sync, and local archiving."
     },
     {
-      "s": "插槽注册表与 React 渲染器，照 DeepSeek Harness",
-      "ctx": "Description: what a system component shipped with pol does",
-      "en": "Slot registry and React renderer."
-    },
-    {
       "s": "New version"
     },
     {
       "s": "{version} asks for more access and needs your approval."
+    },
+    {
+      "s": "As you"
+    },
+    {
+      "s": "Data on this device"
+    },
+    {
+      "s": "Services"
+    },
+    {
+      "s": "Manage in Embassy"
+    },
+    {
+      "s": "Turn Off"
+    },
+    {
+      "s": "Turn On"
+    },
+    {
+      "s": "This city has closed. Its apps can’t be changed anymore."
+    },
+    {
+      "s": "Default in this city"
+    },
+    {
+      "s": "Installed by you"
+    },
+    {
+      "s": "This app doesn’t have an icon on Home. After you install it, open it from {app}."
+    },
+    {
+      "s": "This app doesn’t have an icon on Home. After you install it, open it from another app’s page."
+    },
+    {
+      "s": "Category"
+    },
+    {
+      "s": "Installed",
+      "ctx": "App page: whether this app was installed by default in this city or by the person themselves"
+    },
+    {
+      "s": "City Services"
+    },
+    {
+      "s": "All available"
+    },
+    {
+      "s": "{n} not loaded"
+    },
+    {
+      "s": "{services} not loaded in this city"
+    },
+    {
+      "s": "Version {version} asks for more permissions and needs your approval."
+    },
+    {
+      "s": "Turned off"
+    },
+    {
+      "s": "Search apps or authors"
+    },
+    {
+      "s": "Search installed apps"
+    },
+    {
+      "s": "Browse"
+    },
+    {
+      "s": "Installed"
+    },
+    {
+      "s": "None yet."
+    },
+    {
+      "s": "System parts included with pol · {n}"
+    },
+    {
+      "s": "Select"
+    },
+    {
+      "s": "Install or open"
+    },
+    {
+      "s": "Can’t install"
+    },
+    {
+      "s": "This device isn’t part of a city yet."
+    },
+    {
+      "s": "Current city"
+    },
+    {
+      "s": "Enter a city’s address"
+    },
+    {
+      "s": "Go"
+    },
+    {
+      "s": "Browsing the {city} Workshop"
+    },
+    {
+      "s": "Back to {city}"
+    },
+    {
+      "s": "{city} Workshop"
+    },
+    {
+      "s": "Write {word} records"
+    },
+    {
+      "s": "Signs as you"
+    },
+    {
+      "s": "Signed records are public. Everyone in the city can see them."
+    },
+    {
+      "s": "Signs",
+      "ctx": "Detail: records the app signs as the person"
+    },
+    {
+      "s": "{n, plural, one {# kind of record} other {# kinds of records}}"
+    },
+    {
+      "s": "Reads and writes {n, plural, one {# kind of data} other {# kinds of data}}"
+    },
+    {
+      "s": "Reads {n, plural, one {# kind of data} other {# kinds of data}}"
+    },
+    {
+      "s": "Kept only on this device."
+    },
+    {
+      "s": "Files",
+      "ctx": "App page: a permission group, files the app stores"
+    },
+    {
+      "s": "Saves {kinds}"
+    },
+    {
+      "s": "Saved on this device first, then sent to the city’s server."
+    },
+    {
+      "s": "{name} (optional)"
+    },
+    {
+      "s": "Not loaded in this city."
+    },
+    {
+      "s": "Not loaded in this city. The app still works, but the features that use it aren’t available."
+    },
+    {
+      "s": "Loaded in this city."
+    },
+    {
+      "s": "Details"
+    },
+    {
+      "s": "Read"
+    },
+    {
+      "s": "Write"
+    },
+    {
+      "s": "Store"
+    },
+    {
+      "s": "Files, kept on this device and then sent to the city"
+    },
+    {
+      "s": "Optional service"
+    },
+    {
+      "s": "Service",
+      "ctx": "Row: city services the app uses"
+    },
+    {
+      "s": "Version {version} asks for more"
+    },
+    {
+      "s": "Approve and Update"
+    },
+    {
+      "s": "Not running"
+    },
+    {
+      "s": "Comes with pol"
+    },
+    {
+      "s": "Package"
+    },
+    {
+      "s": "Uses"
+    },
+    {
+      "s": "Sign"
+    },
+    {
+      "s": "Just now"
+    },
+    {
+      "s": "Runtime log",
+      "ctx": "Name: a system component shipped with pol"
+    },
+    {
+      "s": "Health data",
+      "ctx": "Name: a system component shipped with pol"
+    },
+    {
+      "s": "Upgrade",
+      "ctx": "Name: a system component shipped with pol"
+    },
+    {
+      "s": "App Roster",
+      "ctx": "Name: a system component shipped with pol"
+    },
+    {
+      "s": "Layout",
+      "ctx": "Name: a system component shipped with pol"
+    },
+    {
+      "s": "Appearance",
+      "ctx": "Name: a system component shipped with pol"
+    },
+    {
+      "s": "Identity Registration",
+      "ctx": "Name: a system component shipped with pol"
+    },
+    {
+      "s": "Language",
+      "ctx": "Name: a system component shipped with pol"
+    },
+    {
+      "s": "Names",
+      "ctx": "Name: a system component shipped with pol"
+    },
+    {
+      "s": "Places",
+      "ctx": "Name: a system component shipped with pol"
+    },
+    {
+      "s": "Personal Pod",
+      "ctx": "Name: a system component shipped with pol"
+    },
+    {
+      "s": "Renderer",
+      "ctx": "Name: a system component shipped with pol"
+    },
+    {
+      "s": "Logs how each part of this device runs, to help find problems",
+      "ctx": "Description: what a system component shipped with pol does"
+    },
+    {
+      "s": "Keeps your keys and signs each record",
+      "ctx": "Description: what a system component shipped with pol does"
+    },
+    {
+      "s": "Asks you to confirm before anything is signed",
+      "ctx": "Description: what a system component shipped with pol does"
+    },
+    {
+      "s": "Notes where each service comes from",
+      "ctx": "Description: what a system component shipped with pol does"
+    },
+    {
+      "s": "Keys and addresses you imported, kept only on this device",
+      "ctx": "Description: what a system component shipped with pol does"
+    },
+    {
+      "s": "The places on a page where apps put their content",
+      "ctx": "Description: what a system component shipped with pol does"
+    },
+    {
+      "s": "Data apps keep on this device, encrypted",
+      "ctx": "Description: what a system component shipped with pol does"
+    },
+    {
+      "s": "Data the Health app keeps on this device, encrypted separately",
+      "ctx": "Description: what a system component shipped with pol does"
+    },
+    {
+      "s": "Everything between this device and the city’s server goes through here",
+      "ctx": "Description: what a system component shipped with pol does"
+    },
+    {
+      "s": "Lets this device use services from the city’s server",
+      "ctx": "Description: what a system component shipped with pol does"
+    },
+    {
+      "s": "Records kept on this device, each with its signature checked",
+      "ctx": "Description: what a system component shipped with pol does"
+    },
+    {
+      "s": "Keeps this device’s records in sync with the city’s server. When offline, keeps them here and sends them when back online",
+      "ctx": "Description: what a system component shipped with pol does"
+    },
+    {
+      "s": "Images, audio and other files from apps, kept on this device first, then sent to the city’s server",
+      "ctx": "Description: what a system component shipped with pol does"
+    },
+    {
+      "s": "Arranges records the way each app needs them",
+      "ctx": "Description: what a system component shipped with pol does"
+    },
+    {
+      "s": "Tells apps which city you’re in and your role there",
+      "ctx": "Description: what a system component shipped with pol does"
+    },
+    {
+      "s": "Tells apps the current time",
+      "ctx": "Description: what a system component shipped with pol does"
+    },
+    {
+      "s": "Generates random numbers for apps",
+      "ctx": "Description: what a system component shipped with pol does"
+    },
+    {
+      "s": "Each resident’s space in the city: name, personal page and usage",
+      "ctx": "Description: what a system component shipped with pol does"
+    },
+    {
+      "s": "The apps installed on this device",
+      "ctx": "Description: what a system component shipped with pol does"
+    },
+    {
+      "s": "Where each service comes from, and the keys each one needs",
+      "ctx": "Description: what a system component shipped with pol does"
+    },
+    {
+      "s": "Verifies, exports and imports all signed records",
+      "ctx": "Description: what a system component shipped with pol does"
+    },
+    {
+      "s": "The interface language, and what this device stores and how much space it uses",
+      "ctx": "Description: what a system component shipped with pol does"
+    },
+    {
+      "s": "Browse and install the city’s apps",
+      "ctx": "Description: what a system component shipped with pol does"
+    },
+    {
+      "s": "Publish your own apps and new versions, and withdraw apps",
+      "ctx": "Description: what a system component shipped with pol does"
+    },
+    {
+      "s": "Your identity, and the cities you live in and have visited",
+      "ctx": "Description: what a system component shipped with pol does"
+    },
+    {
+      "s": "Brings your identity and records from the old version to this one",
+      "ctx": "Description: what a system component shipped with pol does"
+    },
+    {
+      "s": "Shows the pages that come with the system",
+      "ctx": "Description: what a system component shipped with pol does"
+    },
+    {
+      "s": "Import, export, and mirror your personal data to local disk.",
+      "ctx": "Description: what a system component shipped with pol does"
+    },
+    {
+      "s": "Syncs which apps you installed, removed, or disabled across your devices.",
+      "ctx": "Description: what a system component shipped with pol does"
+    },
+    {
+      "s": "The current city’s session scope, city panel, and status labels.",
+      "ctx": "Description: what a system component shipped with pol does"
+    },
+    {
+      "s": "Identities on this device: create, switch accounts, sign out, connect, and recover.",
+      "ctx": "Description: what a system component shipped with pol does"
+    },
+    {
+      "s": "Page addresses, navigation, and back history.",
+      "ctx": "Description: what a system component shipped with pol does"
+    },
+    {
+      "s": "Light and dark appearance, plus icons and graphics on screen.",
+      "ctx": "Description: what a system component shipped with pol does"
+    },
+    {
+      "s": "Checks with the PLC directory that this device’s identity is registered, and re-registers before sending to any city.",
+      "ctx": "Description: what a system component shipped with pol does"
+    },
+    {
+      "s": "Interface text in your chosen language.",
+      "ctx": "Description: what a system component shipped with pol does"
+    },
+    {
+      "s": "Display names this device knows for people.",
+      "ctx": "Description: what a system component shipped with pol does"
+    },
+    {
+      "s": "Cities saved on this device, their addresses, and background sync for cities you belong to.",
+      "ctx": "Description: what a system component shipped with pol does"
+    },
+    {
+      "s": "One Pod per account: mediated access between apps and shared data, unified tables, home-city sync, and local archiving.",
+      "ctx": "Description: what a system component shipped with pol does"
+    },
+    {
+      "s": "Slot registry and React renderer.",
+      "ctx": "Description: what a system component shipped with pol does"
+    },
+    {
+      "s": "Server connection",
+      "ctx": "Name: a system component shipped with pol"
+    },
+    {
+      "s": "Variables",
+      "ctx": "Name: a system component shipped with pol"
+    },
+    {
+      "s": "Sync",
+      "ctx": "Name: a system component shipped with pol"
+    },
+    {
+      "s": "City",
+      "ctx": "Name: a system component shipped with pol"
+    },
+    {
+      "s": "App list",
+      "ctx": "Name: a system component shipped with pol"
+    },
+    {
+      "s": "Projections",
+      "ctx": "Name: a system component shipped with pol"
+    },
+    {
+      "s": "Slots",
+      "ctx": "Name: a system component shipped with pol"
+    },
+    {
+      "s": "Data",
+      "ctx": "Name: a system component shipped with pol"
+    },
+    {
+      "s": "Files",
+      "ctx": "Name: a system component shipped with pol"
+    },
+    {
+      "s": "Clock",
+      "ctx": "Name: a system component shipped with pol"
+    },
+    {
+      "s": "Service table",
+      "ctx": "Name: a system component shipped with pol"
+    },
+    {
+      "s": "Interface",
+      "ctx": "Name: a system component shipped with pol"
+    },
+    {
+      "s": "Confirmation",
+      "ctx": "Name: a system component shipped with pol"
+    },
+    {
+      "s": "Signing",
+      "ctx": "Name: a system component shipped with pol"
+    },
+    {
+      "s": "Records",
+      "ctx": "Name: a system component shipped with pol"
+    },
+    {
+      "s": "Connection",
+      "ctx": "Name: a system component shipped with pol"
+    },
+    {
+      "s": "Random numbers",
+      "ctx": "Name: a system component shipped with pol"
+    },
+    {
+      "s": "Events"
+    },
+    {
+      "s": "Spaces"
+    },
+    {
+      "s": "Records"
+    },
+    {
+      "s": "Tools"
+    },
+    {
+      "s": "images",
+      "ctx": "App page: a type of file the app stores"
+    },
+    {
+      "s": "audio",
+      "ctx": "App page: a type of file the app stores"
+    },
+    {
+      "s": "video",
+      "ctx": "App page: a type of file the app stores"
+    },
+    {
+      "s": "data files",
+      "ctx": "App page: a type of file the app stores"
+    },
+    {
+      "s": "Browse and install apps in the city",
+      "ctx": "Description: what a system component shipped with pol does",
+      "en": "Browse and install the city’s apps"
     }
   ],
   "pol-embassy": [
     {
-      "s": "这座城已关闭，不能再更改本城的应用。",
-      "en": "This city has closed. Its apps can no longer be changed."
+      "s": "No apps in Workshop yet"
+    },
+    {
+      "s": "This city has closed. Its apps can no longer be changed."
+    },
+    {
+      "s": "Show on Home",
+      "ctx": "Switch: whether this app appears on this city's home (desktop)"
+    },
+    {
+      "s": "Install for everyone",
+      "ctx": "Switch: this city installs this app for everyone"
+    },
+    {
+      "s": "Unpublish",
+      "ctx": "Switch: take this app down from this city"
     }
   ],
   "pol-push": [
     {
-      "s": "这座城已关闭，不能再更改这个应用。",
-      "en": "This city has closed. This app can’t be changed anymore."
+      "s": "Tools",
+      "ctx": "App category"
+    },
+    {
+      "s": "This isn’t a pol app file. Choose a packaged app file (.js)."
+    },
+    {
+      "s": "App file for the current version"
+    },
+    {
+      "s": "Choose App File"
+    },
+    {
+      "s": "Events",
+      "ctx": "App category"
+    },
+    {
+      "s": "Records",
+      "ctx": "App category"
+    },
+    {
+      "s": "Spaces",
+      "ctx": "App category"
+    },
+    {
+      "s": "Icon"
+    },
+    {
+      "s": "How it looks in Workshop"
+    },
+    {
+      "s": "Reserved"
+    },
+    {
+      "s": "You already have an app with this name."
+    },
+    {
+      "s": "New Version"
+    },
+    {
+      "s": "Use lowercase letters, numbers and hyphens, starting with a letter."
+    },
+    {
+      "s": "Can’t be changed after publishing"
+    },
+    {
+      "s": "App file"
+    },
+    {
+      "s": "Already published"
+    },
+    {
+      "s": "Previous version: {version}"
+    },
+    {
+      "s": "Changes since the previous version"
+    },
+    {
+      "s": "Publish {version}"
+    },
+    {
+      "s": "Publish"
+    },
+    {
+      "s": "New App"
+    },
+    {
+      "s": "This device isn’t part of a city yet."
+    },
+    {
+      "s": "This city"
+    },
+    {
+      "s": "No apps published yet"
+    },
+    {
+      "s": "Updated"
+    },
+    {
+      "s": "Withdraw"
+    },
+    {
+      "s": "View in Workshop"
+    },
+    {
+      "s": "This city has closed. This app can’t be changed anymore."
+    },
+    {
+      "s": "Unpublished by this city. New versions can’t be published."
+    },
+    {
+      "s": "First published"
+    },
+    {
+      "s": "{ago} · current"
+    },
+    {
+      "s": "Published"
+    },
+    {
+      "s": "Withdrawn"
+    },
+    {
+      "s": "New service "
+    },
+    {
+      "s": "Available in this city"
+    },
+    {
+      "s": "Not loaded in this city"
+    },
+    {
+      "s": "New signing "
+    },
+    {
+      "s": "New writing "
+    },
+    {
+      "s": "New reading "
+    },
+    {
+      "s": "You can publish it, but it shows an error for people who install it."
+    },
+    {
+      "s": "Publish {title}"
+    },
+    {
+      "s": "Visible"
+    },
+    {
+      "s": "{city} Workshop, now"
+    },
+    {
+      "s": "Sign and Publish"
+    },
+    {
+      "s": "Publish {title} Again"
+    },
+    {
+      "s": "Withdraw {title}"
+    },
+    {
+      "s": "No longer shown"
+    },
+    {
+      "s": "People who installed it"
+    },
+    {
+      "s": "Keeps working, no more updates"
+    },
+    {
+      "s": "Sign and Withdraw"
     }
   ],
   "poap": [
@@ -17235,10 +18242,6 @@
     {
       "s": "签到",
       "en": "Check-in"
-    },
-    {
-      "s": "口令",
-      "en": "Secret"
     },
     {
       "s": "撤销",
@@ -17660,92 +18663,12 @@
       "en": "Device Keychain"
     },
     {
-      "s": "（已撤回）",
-      "en": "(Removed)"
-    },
-    {
       "s": "{n} 张图片",
       "en": "{n, plural, one {# image} other {# images}}"
     },
     {
-      "s": "{n} 段音频",
-      "en": "{n, plural, one {# audio clip} other {# audio clips}}"
-    },
-    {
-      "s": "{n} 个附件",
-      "en": "{n, plural, one {# attachment} other {# attachments}}"
-    },
-    {
-      "s": "（空）",
-      "en": "(Empty)"
-    },
-    {
-      "s": "{cities} 座城 · {total} 项应用选择（{names}）",
-      "en": "{cities, plural, one {# city} other {# cities}} · {total, plural, one {# app choice} other {# app choices}} ({names})"
-    },
-    {
-      "s": "{cities} 座城 · {total} 项应用选择",
-      "en": "{cities, plural, one {# city} other {# cities}} · {total, plural, one {# app choice} other {# app choices}}"
-    },
-    {
-      "s": "{n} 座已存城邦",
-      "en": "{n, plural, one {# saved city} other {# saved cities}}"
-    },
-    {
-      "s": "{n} 行有效数据",
-      "en": "{n, plural, one {# active row} other {# active rows}}"
-    },
-    {
-      "s": "{n} 条记录",
-      "en": "{n, plural, one {# record} other {# records}}"
-    },
-    {
-      "s": "第 {kv} 代密钥 · 授权 {n} 把设备钥匙",
-      "en": "Key generation {kv} · {n, plural, one {# authorized device key} other {# authorized device keys}}"
-    },
-    {
-      "s": "已解密数据",
-      "en": "Decrypted Data"
-    },
-    {
-      "s": "解锁身份后可查看",
-      "en": "Unlock your identity to view."
-    },
-    {
-      "s": "同步表 · {type}",
-      "en": "Sync Table · {type}"
-    },
-    {
-      "s": "个人随身（不绑定城邦）",
-      "en": "Personal (Not Tied to a City)"
-    },
-    {
-      "s": "密钥代数",
-      "en": "Key Generation"
-    },
-    {
-      "s": "授权设备数",
-      "en": "Authorized Devices"
-    },
-    {
       "s": "状态",
       "en": "Status"
-    },
-    {
-      "s": "加密存储",
-      "en": "Encrypted"
-    },
-    {
-      "s": "身份与名片",
-      "en": "Identity & Profile"
-    },
-    {
-      "s": "账号与偏好",
-      "en": "Account & Preferences"
-    },
-    {
-      "s": "城邦治理",
-      "en": "City Governance"
     },
     {
       "s": "出品",
@@ -17764,60 +18687,8 @@
       "en": "Podcasts"
     },
     {
-      "s": "本地数据",
-      "en": "Local Data"
-    },
-    {
-      "s": "文件与媒体",
-      "en": "Files & Media"
-    },
-    {
-      "s": "暂无文件与媒体",
-      "en": "No Files or Media"
-    },
-    {
-      "s": "加入城邦",
-      "en": "Joined City"
-    },
-    {
-      "s": "退出城邦",
-      "en": "Left City"
-    },
-    {
-      "s": "协调者任命",
-      "en": "Appointed Coordinator"
-    },
-    {
       "s": "卸任协调者",
       "en": "Removed as Coordinator"
-    },
-    {
-      "s": "策展人任命",
-      "en": "Appointed Curator"
-    },
-    {
-      "s": "卸任策展人",
-      "en": "Removed as Curator"
-    },
-    {
-      "s": "邀请人任命",
-      "en": "Appointed Inviter"
-    },
-    {
-      "s": "卸任邀请人",
-      "en": "Removed as Inviter"
-    },
-    {
-      "s": "旧版身份认领 · {id}",
-      "en": "Legacy Identity Claim · {id}"
-    },
-    {
-      "s": "城邦护照",
-      "en": "City Passport"
-    },
-    {
-      "s": "加密附件 · {mime}",
-      "en": "Encrypted Attachment · {mime}"
     },
     {
       "s": "句柄",
@@ -17848,10 +18719,6 @@
       "en": "Garden Preferences"
     },
     {
-      "s": "{n} 项",
-      "en": "{n, plural, one {# item} other {# items}}"
-    },
-    {
       "s": "工坊",
       "en": "Workshop"
     },
@@ -17866,6 +18733,309 @@
     {
       "s": "服务",
       "en": "Services"
+    },
+    {
+      "s": "Signed Records"
+    },
+    {
+      "s": "Vault"
+    },
+    {
+      "s": "{n, plural, one {# item} other {# items}}"
+    },
+    {
+      "s": "Identity & Profile"
+    },
+    {
+      "s": "City Governance"
+    },
+    {
+      "s": "Notes"
+    },
+    {
+      "s": "Local Data"
+    },
+    {
+      "s": "Account & Preferences"
+    },
+    {
+      "s": "Workshop"
+    },
+    {
+      "s": "Publish"
+    },
+    {
+      "s": "Settings"
+    },
+    {
+      "s": "Services"
+    },
+    {
+      "s": "City"
+    },
+    {
+      "s": "Not installed"
+    },
+    {
+      "s": "This device only"
+    },
+    {
+      "s": "Encrypted"
+    },
+    {
+      "s": "{city} · This device only"
+    },
+    {
+      "s": "All"
+    },
+    {
+      "s": "Files & Media"
+    },
+    {
+      "s": "Copied"
+    },
+    {
+      "s": "Couldn’t copy."
+    },
+    {
+      "s": "Downloaded {n} files"
+    },
+    {
+      "s": "No files to download"
+    },
+    {
+      "s": "Cleared {n} cached records"
+    },
+    {
+      "s": "No cache to clear"
+    },
+    {
+      "s": "0 items"
+    },
+    {
+      "s": "Copy DID"
+    },
+    {
+      "s": "Local disk"
+    },
+    {
+      "s": "Import"
+    },
+    {
+      "s": "Export"
+    },
+    {
+      "s": "Storage"
+    },
+    {
+      "s": "Records"
+    },
+    {
+      "s": "No data yet"
+    },
+    {
+      "s": "Includes {n} cached public records from others"
+    },
+    {
+      "s": "Clear Cache"
+    },
+    {
+      "s": "No Files or Media"
+    },
+    {
+      "s": "{n} files not downloaded to this device yet"
+    },
+    {
+      "s": "Download"
+    },
+    {
+      "s": "Cloud"
+    },
+    {
+      "s": "Exported {name}"
+    },
+    {
+      "s": "Exported JSON"
+    },
+    {
+      "s": "Close"
+    },
+    {
+      "s": "Export .car"
+    },
+    {
+      "s": "Data on this device only"
+    },
+    {
+      "s": "Passphrase"
+    },
+    {
+      "s": "Passphrase (optional; encrypted with your identity by default)"
+    },
+    {
+      "s": "Passphrase (protects data kept only on this device)"
+    },
+    {
+      "s": "Enter a passphrase."
+    },
+    {
+      "s": "Imported {n} items"
+    },
+    {
+      "s": "Everything is already on this device"
+    },
+    {
+      "s": "Cancel"
+    },
+    {
+      "s": "Sync to {city}"
+    },
+    {
+      "s": "Sync across devices"
+    },
+    {
+      "s": "Keep on this device only"
+    },
+    {
+      "s": "Enter the passphrase you set when exporting"
+    },
+    {
+      "s": "Copy on local disk"
+    },
+    {
+      "s": "Resume Sync"
+    },
+    {
+      "s": "Sync Now"
+    },
+    {
+      "s": "Stop"
+    },
+    {
+      "s": "Choose Disk Location"
+    },
+    {
+      "s": "Creates a separate folder for your DID in the chosen location and keeps it in sync."
+    },
+    {
+      "s": "Details"
+    },
+    {
+      "s": "Content"
+    },
+    {
+      "s": "Copy"
+    },
+    {
+      "s": "Installed Apps"
+    },
+    {
+      "s": "Saved Cities"
+    },
+    {
+      "s": "Imported Records"
+    },
+    {
+      "s": "Contacts & Notes"
+    },
+    {
+      "s": "Device Keychain"
+    },
+    {
+      "s": "Left City"
+    },
+    {
+      "s": "Joined City"
+    },
+    {
+      "s": "Removed as Coordinator"
+    },
+    {
+      "s": "Appointed Coordinator"
+    },
+    {
+      "s": "Removed as Curator"
+    },
+    {
+      "s": "Appointed Curator"
+    },
+    {
+      "s": "Removed as Inviter"
+    },
+    {
+      "s": "Appointed Inviter"
+    },
+    {
+      "s": "(Removed)"
+    },
+    {
+      "s": "Legacy Identity Claim · {id}"
+    },
+    {
+      "s": "City Passport"
+    },
+    {
+      "s": "{n, plural, one {# image} other {# images}}"
+    },
+    {
+      "s": "{n, plural, one {# audio clip} other {# audio clips}}"
+    },
+    {
+      "s": "{n, plural, one {# attachment} other {# attachments}}"
+    },
+    {
+      "s": "(Empty)"
+    },
+    {
+      "s": "{cities, plural, one {# city} other {# cities}} · {total, plural, one {# app choice} other {# app choices}} ({names})"
+    },
+    {
+      "s": "{cities, plural, one {# city} other {# cities}} · {total, plural, one {# app choice} other {# app choices}}"
+    },
+    {
+      "s": "{n, plural, one {# saved city} other {# saved cities}}"
+    },
+    {
+      "s": "{n, plural, one {# active row} other {# active rows}}"
+    },
+    {
+      "s": "Encrypted Attachment · {mime}"
+    },
+    {
+      "s": "{n, plural, one {# record} other {# records}}"
+    },
+    {
+      "s": "Nearby"
+    },
+    {
+      "s": "Podcasts"
+    },
+    {
+      "s": "Key generation {kv} · {n, plural, one {# authorized device key} other {# authorized device keys}}"
+    },
+    {
+      "s": "Decrypted Data"
+    },
+    {
+      "s": "Unlock your identity to view."
+    },
+    {
+      "s": "Sync Table · {type}"
+    },
+    {
+      "s": "Personal (Not Tied to a City)"
+    },
+    {
+      "s": "Key Generation"
+    },
+    {
+      "s": "Authorized Devices"
+    },
+    {
+      "s": "Status"
+    },
+    {
+      "s": "Stored encrypted"
     }
   ],
   "pol-perm": [
@@ -18200,5 +19370,7 @@
   "passport": [],
   "kiln": [],
   "bulletin": [],
-  "kernel": []
+  "kernel": [],
+  "identity": [],
+  "near": []
 }

@@ -65,7 +65,7 @@ const tPol = domain("pol-passport");
 
 /** What the checker reads when a code does not count, in the person's words (V0.2's where it had them). */
 export function whyNotChecked(why: Exclude<Checked, { ok: true }>["why"]): string {
-  if (why === "old") return tPol("这个码过期了。");
-  if (why === "future") return tPassport("码的时间无效");
-  return tPol("这个码验不过。");
+  if (why === "old") return tPol("This code has expired.");
+  if (why === "future") return tPassport("The time on this code is wrong.");
+  return tPol("This code couldn’t be verified.");
 }

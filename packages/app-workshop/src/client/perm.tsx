@@ -47,21 +47,21 @@ function permissionsOf(
       const said = describe(type, "write");
       const word = said.own ? (l.types ?? []).find((x) => x.type === type)?.word : undefined;
       if (!word) return said.text;
-      return spaced(t("写入{word}的记录", { word: l.publisher === POL && word === l.title ? titleOf(say, l) : word }));
+      return spaced(t("Write {word} records", { word: l.publisher === POL && word === l.title ? titleOf(say, l) : word }));
     };
     const open = (l.types ?? []).some((x) => signs.includes(x.type) && x.reach === "public");
     groups.push({
       kind: "sign",
-      title: t("以你的身份签名"),
+      title: t("Signs as you"),
       icon: "i-key",
       lines: unique(signs.map(signed)).map((what, i, all) => ({
         what,
-        means: open && i === all.length - 1 ? t("签名的记录公开，城里的人都能看到。") : "",
+        means: open && i === all.length - 1 ? t("Signed records are public. Everyone in the city can see them.") : "",
       })),
     });
     rows.push({
-      kind: t("签名", { $ctx: "Detail: records the app signs as the person" }),
-      words: t("{n} 类记录", { n: signs.length }),
+      kind: t("Signs", { $ctx: "Detail: records the app signs as the person" }),
+      words: t("{n, plural, one {# kind of record} other {# kinds of records}}", { n: signs.length }),
       codes: signs,
     });
   }
@@ -69,9 +69,17 @@ function permissionsOf(
   const writes = unique(grants.data?.write ?? []);
   const local = unique([...(grants.data?.read ?? []), ...writes]);
   if (local.length > 0) {
-    const what = writes.length > 0 ? t("读写 {n} 类数据", { n: local.length }) : t("读取 {n} 类数据", { n: local.length });
-    groups.push({ kind: "local", title: t("本机数据"), icon: "a-sheet", lines: [{ what, means: t("只保存在本机。") }] });
-    rows.push({ kind: t("本机数据"), words: what, codes: local });
+    const what =
+      writes.length > 0
+        ? t("Reads and writes {n, plural, one {# kind of data} other {# kinds of data}}", { n: local.length })
+        : t("Reads {n, plural, one {# kind of data} other {# kinds of data}}", { n: local.length });
+    groups.push({
+      kind: "local",
+      title: t("Data on this device"),
+      icon: "a-sheet",
+      lines: [{ what, means: t("Kept only on this device.") }],
+    });
+    rows.push({ kind: t("Data on this device"), words: what, codes: local });
   }
 
   const files = unique(grants.files?.write ?? []);
@@ -79,36 +87,40 @@ function permissionsOf(
     const kinds = fmt.list(fileKinds(say, files));
     groups.push({
       kind: "files",
-      title: t("文件", { $ctx: "App page: a permission group, files the app stores" }),
+      title: t("Files", { $ctx: "App page: a permission group, files the app stores" }),
       icon: "i-file",
-      lines: [{ what: t("保存{kinds}", { kinds }), means: t("先存本机，再送到本城主机。") }],
+      lines: [{ what: t("Saves {kinds}", { kinds }), means: t("Saved on this device first, then sent to the city’s server.") }],
     });
-    rows.push({ kind: t("文件", { $ctx: "App page: a permission group, files the app stores" }), words: kinds, codes: files });
+    rows.push({ kind: t("Files", { $ctx: "App page: a permission group, files the app stores" }), words: kinds, codes: files });
   }
 
   const topics = unique(grants.near?.topics ?? []);
   if (topics.length > 0) {
     const tNear = say("near");
     rows.push({
-      kind: tNear("同网", { $ctx: "manifest.name" }),
-      words: tNear("发现同一网络或附近的设备，端到端加密传输", { $ctx: "manifest.about" }),
+      kind: tNear("Same Network", { $ctx: "manifest.name" }),
+      words: tNear("Finds devices on the same network or nearby and transfers with end-to-end encryption.", { $ctx: "manifest.about" }),
       codes: topics,
     });
   }
 
   if (l.services.length > 0) {
     const named = (svc: string): string =>
-      optional.includes(svc) ? t("{name}（可选）", { name: serviceTitle(say, svc) }) : serviceTitle(say, svc);
+      optional.includes(svc) ? t("{name} (optional)", { name: serviceTitle(say, svc) }) : serviceTitle(say, svc);
     const needed = l.services.filter((svc) => !active.has(svc) && !optional.includes(svc));
     const spare = l.services.filter((svc) => !active.has(svc) && optional.includes(svc));
     const loaded = l.services.filter((svc) => active.has(svc));
     const lines: Line[] = [];
-    if (needed.length > 0) lines.push({ what: fmt.list(needed.map(named)), means: t("本城未加载。"), tone: "danger" });
+    if (needed.length > 0) lines.push({ what: fmt.list(needed.map(named)), means: t("Not loaded in this city."), tone: "danger" });
     if (spare.length > 0)
-      lines.push({ what: fmt.list(spare.map(named)), means: t("本城未加载。应用仍可使用，用到它的功能不可用。"), tone: "warn" });
-    if (loaded.length > 0) lines.push({ what: fmt.list(loaded.map(named)), means: t("本城已加载。") });
-    groups.push({ kind: "services", title: t("本城的服务"), icon: "i-spark", lines });
-    rows.push({ kind: t("服务"), words: fmt.list(l.services.map(named)), codes: l.services });
+      lines.push({
+        what: fmt.list(spare.map(named)),
+        means: t("Not loaded in this city. The app still works, but the features that use it aren’t available."),
+        tone: "warn",
+      });
+    if (loaded.length > 0) lines.push({ what: fmt.list(loaded.map(named)), means: t("Loaded in this city.") });
+    groups.push({ kind: "services", title: t("City Services"), icon: "i-spark", lines });
+    rows.push({ kind: t("Services"), words: fmt.list(l.services.map(named)), codes: l.services });
   }
   return { groups, rows };
 }
@@ -123,7 +135,7 @@ export function Permissions({ l, useMarket, useDevice, say, t }: Parts & { reado
     <>
       {groups.length > 0 ? (
         <section className="ws-perm">
-          <h4>{say("kiln")("权限")}</h4>
+          <h4>{say("kiln")("Permissions")}</h4>
           <div className="ws-groups">
             {groups.map((g) => (
               <div key={g.kind} className={`ws-group ${g.kind}${g.lines.some((x) => x.tone) ? " warn" : ""}`}>
@@ -143,7 +155,7 @@ export function Permissions({ l, useMarket, useDevice, say, t }: Parts & { reado
         </section>
       ) : null}
       <section className="ws-details">
-        <h5>{t("明细")}</h5>
+        <h5>{t("Details")}</h5>
         {rows.map((row) => (
           <div key={row.kind} className="dt">
             <span className="k">{row.kind}</span>

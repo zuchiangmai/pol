@@ -27,7 +27,7 @@ export function Err({ text }: { readonly text: string | undefined }): ReactNode 
 const STATUS_CLASS: Readonly<Record<PublishedStatus, string>> = { published: "tag on", takenDown: "tag down", withdrawn: "tag off" };
 
 export function Tag({ status, t, words }: { readonly status: PublishedStatus } & Pick<PushFace, "words"> & { readonly t: Say }): ReactNode {
-  const text = status === "published" ? t("已发布") : status === "takenDown" ? words.kiln("已在本城下架") : t("已撤下");
+  const text = status === "published" ? t("Published") : status === "takenDown" ? words.kiln("Unpublished in this city") : t("Withdrawn");
   return <span className={STATUS_CLASS[status]}>{text}</span>;
 }
 
@@ -45,22 +45,22 @@ export function Group({ label, children }: { readonly label: string; readonly ch
 }
 
 /** V0.2's 无 for an empty fact. */
-export const none = (words: PushFace["words"]): string => words.embassy("无", { $ctx: "One fact entry: holds no role" });
+export const none = (words: PushFace["words"]): string => words.embassy("None", { $ctx: "One fact entry: holds no role" });
 
 function serviceTitle(svc: string, words: PushFace["words"]): string {
   switch (svc) {
     case "ai":
       return "AI";
     case "stt":
-      return words["pol-services"]("语音转写");
+      return words["pol-services"]("Speech to text");
     case "art":
-      return words["pol-services"]("纪念章绘制");
+      return words["pol-services"]("Badge illustration");
     case "link":
-      return words["pol-services"]("链接预览");
+      return words["pol-services"]("Link previews");
     case "shot":
-      return words["pol-services"]("网页截图");
+      return words["pol-services"]("Web screenshots");
     case "geo":
-      return words["pol-services"]("地点");
+      return words["pol-services"]("Places");
     case "sola":
       return "Social Layer";
     default:
@@ -96,10 +96,14 @@ export function ServiceRows({
         <Icon name="i-spark" />
       </span>
       <span className="what">
-        {added ? <>{t("新增服务")} </> : null}
+        {added ? <>{t("New service ")} </> : null}
         {serviceTitle(svc, words)}
       </span>
-      {active.includes(svc) ? <span className="who ok">{t("本城可用")}</span> : <span className="who bad">{t("本城未加载")}</span>}
+      {active.includes(svc) ? (
+        <span className="who ok">{t("Available in this city")}</span>
+      ) : (
+        <span className="who bad">{t("Not loaded in this city")}</span>
+      )}
     </div>
   ));
 }
@@ -132,8 +136,12 @@ export function RecordRows({
   };
   for (const mode of ["sign", "read", "write"] as const) for (const a of access) if (a[mode]) put(mode, a.type);
   const who = (x: { mode: Mode; hot: boolean }): string => {
-    if (added) return x.mode === "sign" ? t("新增签名") : x.mode === "write" ? t("新增写入") : t("新增读取");
-    return x.mode === "sign" ? (x.hot ? words.kiln("敏感") : words["pol-workshop"]("以你的身份")) : words["pol-workshop"]("本机数据");
+    if (added) return x.mode === "sign" ? t("New signing ") : x.mode === "write" ? t("New writing ") : t("New reading ");
+    return x.mode === "sign"
+      ? x.hot
+        ? words.kiln("Sensitive")
+        : words["pol-workshop"]("As you")
+      : words["pol-workshop"]("Data on this device");
   };
   return [...lines.entries()]
     .sort(([, a], [, b]) => Number(b.hot) - Number(a.hot))
@@ -160,7 +168,9 @@ export function MissingNote({
   readonly active: readonly string[];
   readonly t: Say;
 }): ReactNode {
-  return services.some((svc) => !active.includes(svc)) ? <Err text={t("可以发布，安装者使用时报错")} /> : null;
+  return services.some((svc) => !active.includes(svc)) ? (
+    <Err text={t("You can publish it, but it shows an error for people who install it.")} />
+  ) : null;
 }
 
 /** What an app needs, read from its file (0135): the city services, and what it does with records. */
@@ -168,7 +178,7 @@ export function Needs({ manifest, ...words }: Words & { readonly manifest: Manif
   const access = recordAccess(manifest.grants);
   return (
     <>
-      <Group label={words.words["pol-workshop"]("服务")}>
+      <Group label={words.words["pol-workshop"]("Services")}>
         {manifest.services.length > 0 ? (
           <div className="rows">
             <ServiceRows services={manifest.services} {...words} />
@@ -178,7 +188,7 @@ export function Needs({ manifest, ...words }: Words & { readonly manifest: Manif
         )}
         <MissingNote services={manifest.services} active={words.active} t={words.t} />
       </Group>
-      <Group label={words.words.kiln("权限")}>
+      <Group label={words.words.kiln("Permissions")}>
         {access.length > 0 ? (
           <div className="rows">
             <RecordRows access={access} {...words} />

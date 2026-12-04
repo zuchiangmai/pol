@@ -145,7 +145,7 @@ test("最近签过的 names the app on this device that signs each kind; one tha
 
 test("从城的服务器找回 says the host cannot be reached when there is no sync, in source words", async () => {
   const { model } = await device();
-  await expect(model.recover()).rejects.toThrow("无法连接到本城，请联网后再试。");
+  await expect(model.recover()).rejects.toThrow("Couldn’t connect to this city. Try again when you’re online.");
 });
 
 test("从城的服务器找回 asks the sync for the person's own records and compares every set, and counts what came", async () => {
@@ -238,7 +238,7 @@ test("城 lists the page's cities with how much of each this device holds; their
   await model.quiet("did:zu:there", true);
   expect(await model.forgetCity("did:zu:visited00")).toBe(true);
   expect(await model.forgetCity("did:zu:here")).toBe(false);
-  await expect(model.leave("did:zu:there")).rejects.toThrow("无法连接到本城");
+  await expect(model.leave("did:zu:there")).rejects.toThrow("Couldn’t connect to this city");
   const left: string[] = [];
   ctx.provide("passport");
   ctx.set("passport", { leave: async (did: string) => void left.push(did) } as never);
@@ -305,8 +305,8 @@ test("a closed city: how long the person lived there, its export holds its recor
   const archive = parsePodArchive(new Uint8Array(chunks.flatMap((c) => [...c])));
   expect(archive.records.map((r) => r.header.key).sort()).toEqual(["a1", "b1", "card"]);
 
-  await expect(model.exportCity(OPEN)).rejects.toThrow("只有已关闭的城可以这样做。");
-  await expect(model.removeCity(OPEN)).rejects.toThrow("只有已关闭的城可以这样做。");
+  await expect(model.exportCity(OPEN)).rejects.toThrow("Only a closed city can do this.");
+  await expect(model.removeCity(OPEN)).rejects.toThrow("Only a closed city can do this.");
 
   expect(await model.removeCity(SEASIDE)).toBe(2);
   expect((await ctx.store.localQuery({ to: SEASIDE })).map((r) => r.header.key)).toEqual(["card"]);
@@ -388,10 +388,10 @@ test("setSyncCity allows only open resident cities, blocks closed/visitor/waitin
   await vi.waitFor(() => expect(now(model).settled).toBe(true));
   expect(now(model).syncCity).toBe(C1);
 
-  await expect(model.setSyncCity(VISITED)).rejects.toThrow("只能选择你是居民且仍在开放的城用于同步。");
-  await expect(model.setSyncCity(WAITING)).rejects.toThrow("只能选择你是居民且仍在开放的城用于同步。");
-  await expect(model.setSyncCity(CLOSED)).rejects.toThrow("只能选择你是居民且仍在开放的城用于同步。");
-  await expect(model.setSyncCity("")).rejects.toThrow("只能选择你是居民且仍在开放的城用于同步。");
+  await expect(model.setSyncCity(VISITED)).rejects.toThrow("Choose an open city where you’re a resident for Sync.");
+  await expect(model.setSyncCity(WAITING)).rejects.toThrow("Choose an open city where you’re a resident for Sync.");
+  await expect(model.setSyncCity(CLOSED)).rejects.toThrow("Choose an open city where you’re a resident for Sync.");
+  await expect(model.setSyncCity("")).rejects.toThrow("Choose an open city where you’re a resident for Sync.");
 
   await model.setSyncCity(C2);
   expect(now(model).syncCity).toBe(C2);
@@ -439,7 +439,7 @@ test("removeCity on a closed Sync city asks to switch Sync first when another op
   const model = ctx.get("model.hall") as HallModel;
   await vi.waitFor(() => expect(now(model).settled).toBe(true));
 
-  await expect(model.removeCity(CLOSED)).rejects.toThrow("请先更换同步所在的城，再从本机移除这座城。");
+  await expect(model.removeCity(CLOSED)).rejects.toThrow("Change your Sync city first, then remove this city from this device.");
 
   keptList = [{ did: CLOSED, name: "停服城", standing: "resident", own: false, shown: false, quiet: true, closed: T }];
   ctx.emit("places/changed");

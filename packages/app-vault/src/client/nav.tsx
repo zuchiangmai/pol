@@ -36,8 +36,8 @@ export function VaultSettingsNav({ useVault, t, place }: VaultNavProps): ReactNo
           <path d="M12 8.8V7M12 17v-1.8M8.8 12H7M17 12h-1.8" />
         </svg>
       </i>
-      <span className="grow">{t("数据舱")}</span>
-      <span className="hl-peek">{settled ? t("{n} 项", { n: count }) : ""}</span>
+      <span className="grow">{t("Vault")}</span>
+      <span className="hl-peek">{settled ? t("{n, plural, one {# item} other {# items}}", { n: count }) : ""}</span>
       <i className="hl-go">›</i>
     </a>
   );

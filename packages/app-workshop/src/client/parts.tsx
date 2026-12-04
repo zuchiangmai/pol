@@ -122,7 +122,7 @@ export const useClosed = (useCity: Parts["useCity"], city: string): boolean => u
 /** A city's workshop, as the 来源 fact and 已装 name it. */
 export const useWorkshopOf = (useCities: Parts["useCities"], t: T): ((city: string) => string) => {
   const label = useLabel(useCities);
-  return (city) => spaced(t("{city}工坊", { city: label(city) }));
+  return (city) => spaced(t("{city} Workshop", { city: label(city) }));
 };
 
 /**

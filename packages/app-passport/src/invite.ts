@@ -68,9 +68,9 @@ const tPol = domain("pol-passport");
 
 /** What a person reads when text is not an invitation, in the person's words (V0.2's where it had them). */
 export function whyNot(why: NotInvitation["why"]): string {
-  if (why === "old") return tPol("这是旧版的邀请链接，已不能使用。请向邀请人要一个新的邀请链接。");
-  if (why === "broken") return tPassport("链接不完整");
-  return tPol("不是邀请码");
+  if (why === "old") return tPol("This invite link is from the old version and no longer works. Ask your inviter for a new one.");
+  if (why === "broken") return tPassport("This link is incomplete.");
+  return tPol("Not an invite code");
 }
 
 /** The link an invitation travels in, preferring a confirmed city domain handle when available. */

@@ -109,19 +109,19 @@ export interface HallApp {
 export const HOME = "/settings/hall";
 
 /** What an action that needs the city's host says when it cannot be reached, in source words: the interface plugin says it in the person's (pol-hall). */
-export const OFFLINE = "无法连接到本城，请联网后再试。";
+export const OFFLINE = "Couldn’t connect to this city. Try again when you’re online.";
 
 /** What exporting or removing a city's data says when the city is not closed (zumind 0184), in source words. */
-export const NOT_CLOSED = "只有已关闭的城可以这样做。";
+export const NOT_CLOSED = "Only a closed city can do this.";
 
 /** What they say on a page with no data pod. */
-export const NO_POD = "这台设备上没有数据舱。";
+export const NO_POD = "There’s no Vault on this device.";
 
 /** Refusal when choosing a non-resident or closed city for Sync. */
-export const NOT_RESIDENT_SYNC = "只能选择你是居民且仍在开放的城用于同步。";
+export const NOT_RESIDENT_SYNC = "Choose an open city where you’re a resident for Sync.";
 
 /** Refusal when removing a closed city that still carries Sync while another open resident city exists. */
-export const SWITCH_SYNC_FIRST = "请先更换同步所在的城，再从本机移除这座城。";
+export const SWITCH_SYNC_FIRST = "Change your Sync city first, then remove this city from this device.";
 
 /** True when `c` is an open city where the person is a resident (`coordinator`, `curator`, or `resident`). */
 export function isSyncCandidate(c: { readonly closed?: number; readonly standing?: HallStanding }): boolean {

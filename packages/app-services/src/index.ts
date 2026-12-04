@@ -4,8 +4,8 @@ import { servicesModel } from "./table.ts";
 
 export const name = "app-services";
 export const about = {
-  title: "服务",
-  summary: "每种服务用哪个来源，和各来源要的密钥",
+  title: "Services",
+  summary: "Configure service providers and their API keys",
   version: pkg.version,
   home: "/settings/hall/services",
 };

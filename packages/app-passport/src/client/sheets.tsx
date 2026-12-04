@@ -68,8 +68,8 @@ export function CodeSheet({
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title={words.passport("身份码")}
-      closeLabel={words.kernel("关闭")}
+      title={words.passport("Identity code")}
+      closeLabel={words.kernel("Close")}
       closable={false}
       container={frame}
       className="pf-sheet pf-code"
@@ -82,7 +82,7 @@ export function CodeSheet({
             </Contents>
           </span>
           <div>
-            <b>{name === "" ? t("持照人") : name}</b>
+            <b>{name === "" ? t("Holder", { $ctx: "name placeholder" }) : name}</b>
             {label !== "" ? <small>{label}</small> : null}
           </div>
         </div>
@@ -115,27 +115,27 @@ export function MetSheet({
     met.city === ""
       ? ""
       : met.standing === "coordinator"
-        ? words.passport("{city} · 协调者", { city: met.cityName })
+        ? words.passport("{city} · Coordinator", { city: met.cityName })
         : met.standing === "resident"
-          ? words.passport("{city} · 居民", { city: met.cityName })
+          ? words.passport("{city} · Resident", { city: met.cityName })
           : met.standing === "not"
-            ? t("不是{city}居民", { city: met.cityName })
-            : t("{city} · 未能核实", { city: met.cityName });
+            ? t("Not a resident of {city}", { city: met.cityName })
+            : t("{city} · Not verified", { city: met.cityName });
   return (
     <Sheet
       open
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title={words.passport("相遇")}
-      closeLabel={words.kernel("关闭")}
+      title={words.passport("Met")}
+      closeLabel={words.kernel("Close")}
       closable={false}
       container={frame}
       className="pf-sheet pf-met"
     >
       <div className="pf-metpage">
         <div className="pf-face pf-pg pf-me">
-          <p className="pf-k">{t("持有人")}</p>
+          <p className="pf-k">{t("Holder")}</p>
           <span className="pf-photo">
             <Contents>
               <Sigil value={met.who} size={84} />
@@ -143,16 +143,18 @@ export function MetSheet({
           </span>
           <h3 className={met.name === "" ? "pf-none" : undefined}>{met.name === "" ? `${met.who.slice(0, 16)}…` : met.name}</h3>
           {where !== "" ? <p className="pf-ln">{where}</p> : null}
-          <p className="pf-ln">{t("签名已按 TA 的身份文档核验")}</p>
+          <p className="pf-ln">{t("Signature checked against their identity")}</p>
           {age <= FRESH_MS ? (
-            <span className="pf-seal pf-okay">{words.passport("本人")}</span>
+            <span className="pf-seal pf-okay">{words.passport("In person")}</span>
           ) : (
-            <span className="pf-seal pf-ghost">{t("{n} 秒前生成", { n: Math.round(age / 1000) })}</span>
+            <span className="pf-seal pf-ghost">
+              {t("Created {n, plural, one {# second} other {# seconds}} ago", { n: Math.round(age / 1000) })}
+            </span>
           )}
         </div>
       </div>
       <button type="button" className="pf-big" onClick={onClose}>
-        {words.kernel("关闭")}
+        {words.kernel("Close")}
       </button>
     </Sheet>
   );
@@ -187,14 +189,14 @@ export function ScanSheet({
     if (said === true) {
       done.current = true;
       onClose();
-    } else setErr(said || words.os("此码无效"));
+    } else setErr(said || words.os("This code isn’t valid."));
   };
   const takeRef = useRef(take);
   takeRef.current = take;
   const cam = useCallback((node: HTMLDivElement | null) => (node ? lens(node, (s) => void takeRef.current(s)) : undefined), [lens]);
   const ok = (): void => {
     if (code.trim()) void take(code);
-    else setErr(words.os("请先粘贴"));
+    else setErr(words.os("Paste it first."));
   };
   return (
     <Sheet
@@ -202,16 +204,16 @@ export function ScanSheet({
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title={words.passport("扫码")}
-      closeLabel={words.kernel("关闭")}
+      title={words.passport("Scan")}
+      closeLabel={words.kernel("Close")}
       {...(err ? { error: err } : {})}
     >
       <div className="cam" ref={cam} />
       <div className="pf-scan-row">
         <input
           className="pf-scan-in"
-          placeholder={words.os("粘贴码")}
-          aria-label={words.os("粘贴码")}
+          placeholder={words.os("Paste a code")}
+          aria-label={words.os("Paste a code")}
           autoComplete="off"
           value={code}
           onChange={(e) => {
@@ -223,7 +225,7 @@ export function ScanSheet({
           }}
         />
         <Button variant="primary" data-ok onClick={ok}>
-          {words.os("确定")}
+          {words.os("OK")}
         </Button>
       </div>
     </Sheet>

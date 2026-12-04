@@ -26,14 +26,14 @@ export function PushPage(props: PushProps): ReactNode {
   const activeApp = screen.kind === "app" || screen.kind === "edit" ? push.apps.find((x) => x.id === screen.id) : undefined;
   const stepBack: string | (() => void) =
     screen.kind === "list" ? "/workshop" : () => actions.open(screen.kind === "edit" ? { kind: "app", id: screen.id } : { kind: "list" });
-  const subTitle = screen.kind === "new" ? t("新应用") : screen.kind === "edit" && activeApp ? activeApp.latest.title : undefined;
-  const title = t("出品");
+  const subTitle = screen.kind === "new" ? t("New App") : screen.kind === "edit" && activeApp ? activeApp.latest.title : undefined;
+  const title = t("Publish");
   const plain = (
     <PageBar
       title={subTitle ?? title}
       picture={null}
       back={{
-        label: words.os("返回"),
+        label: words.os("Back"),
         go: () => (typeof stepBack === "string" ? (props.up ? props.up(stepBack) : go(stepBack)) : stepBack()),
       }}
     />
@@ -48,7 +48,11 @@ export function PushPage(props: PushProps): ReactNode {
     <div className="app push">
       {bar}
       {line}
-      {push.city ? <Screen {...props} push={push} me={me} closed={closed} /> : <p className="empty">{t("这台设备还不属于哪座城。")}</p>}
+      {push.city ? (
+        <Screen {...props} push={push} me={me} closed={closed} />
+      ) : (
+        <p className="empty">{t("This device isn’t part of a city yet.")}</p>
+      )}
     </div>
   );
 }
@@ -84,11 +88,11 @@ function List(props: Shown): ReactNode {
   const openNew = (): void => {
     if (may) actions.start({ kind: "new" }, BLANK);
   };
-  const here = push.label === "本城" ? t("本城") : push.label;
+  const here = push.label === "本城" ? t("This city") : push.label;
   const newButton = (can: boolean): ReactNode => (
     <button type="button" className={can ? "btn accent" : "btn"} disabled={!can} onClick={openNew}>
       <Icon name="i-plus" />
-      {t("新应用")}
+      {t("New App")}
     </button>
   );
   const bar = (
@@ -101,7 +105,7 @@ function List(props: Shown): ReactNode {
       <>
         {bar}
         <div className="empty">
-          <b>{words.garden("仅{city}居民可发布", { city: here })}</b>
+          <b>{words.garden("Only residents of {city} can publish.", { city: here })}</b>
           {newButton(false)}
         </div>
       </>
@@ -115,7 +119,7 @@ function List(props: Shown): ReactNode {
           <p className="empty">…</p>
         ) : (
           <div className="empty">
-            <b>{t("你还没有发布应用")}</b>
+            <b>{t("No apps published yet")}</b>
             {may ? newButton(true) : null}
           </div>
         )}
@@ -128,10 +132,10 @@ function List(props: Shown): ReactNode {
       <div className="list">
         <div className="li head">
           <span />
-          <span>{words.hall("应用")}</span>
-          <span>{words.kiln("版本")}</span>
-          <span>{t("更新")}</span>
-          <span>{words.events("状态")}</span>
+          <span>{words.hall("Apps")}</span>
+          <span>{words.kiln("Version")}</span>
+          <span>{t("Updated")}</span>
+          <span>{words.events("Status")}</span>
           <span />
         </div>
         {push.apps.map((a) => (
@@ -171,7 +175,7 @@ function AppPage(props: Shown & { readonly app: PushApp }): ReactNode {
   const [error, setError] = useState<string | undefined>(undefined);
   const l = a.latest;
   const status: PublishedStatus = a.status;
-  const here = push.label === "本城" ? t("本城") : push.label;
+  const here = push.label === "本城" ? t("This city") : push.label;
   const versions = a.versions.filter((x, i, all) => all.findIndex((y) => y.version === x.version) === i);
   const flip = (): void => {
     setError(undefined);
@@ -192,26 +196,26 @@ function AppPage(props: Shown & { readonly app: PushApp }): ReactNode {
           {status !== "takenDown" && !closed ? (
             <Menu
               trigger={
-                <button type="button" className="btn ghost" title={words.embassy("更多")} aria-label={words.embassy("更多")}>
+                <button type="button" className="btn ghost" title={words.embassy("More")} aria-label={words.embassy("More")}>
                   <Icon name="i-more" />
                 </button>
               }
-              items={[{ label: status === "withdrawn" ? words.garden("重新发布") : t("撤下"), onSelect: flip }]}
+              items={[{ label: status === "withdrawn" ? words.garden("Publish Again") : t("Withdraw"), onSelect: flip }]}
             />
           ) : null}
           {status === "published" ? (
             <>
               <a className="btn" href={`/workshop/app/${a.id}`}>
-                {t("在工坊查看")}
+                {t("View in Workshop")}
               </a>
               {closed ? null : (
                 <>
                   <button type="button" className="btn" onClick={() => actions.start({ kind: "edit", id: a.id }, draftOf(a, false))}>
-                    {words.podcast("编辑")}
+                    {words.podcast("Edit", { $ctx: "edit details button" })}
                   </button>
                   <button type="button" className="btn accent" onClick={() => actions.start({ kind: "edit", id: a.id }, draftOf(a, true))}>
                     <Icon name="i-up" />
-                    {t("发新版本")}
+                    {t("New Version")}
                   </button>
                 </>
               )}
@@ -219,23 +223,23 @@ function AppPage(props: Shown & { readonly app: PushApp }): ReactNode {
           ) : null}
         </div>
       </div>
-      {closed && status !== "takenDown" ? <p className="muted">{t("这座城已关闭，不能再更改这个应用。")}</p> : null}
-      {status === "takenDown" ? <Err text={t("已被本城下架，不能发新版本")} /> : null}
+      {closed && status !== "takenDown" ? <p className="muted">{t("This city has closed. This app can’t be changed anymore.")}</p> : null}
+      {status === "takenDown" ? <Err text={t("Unpublished by this city. New versions can’t be published.")} /> : null}
       <Err text={error} />
       <div className="facts">
-        <Fact k={words.garden("网址")} v={`${host}/${a.name}`} mono />
-        <Fact k={words.os("当前版本")} v={l.version} />
-        <Fact k={t("首次发布")} v={fmt.ago(a.first)} />
-        <Fact k={words.kiln("工坊")} v={here} />
+        <Fact k={words.garden("URL")} v={`${host}/${a.name}`} mono />
+        <Fact k={words.os("Current version")} v={l.version} />
+        <Fact k={t("First published")} v={fmt.ago(a.first)} />
+        <Fact k={words.kiln("Workshop")} v={here} />
       </div>
       <div className="fld">
-        <span className="cap">{words.kiln("版本")}</span>
+        <span className="cap">{words.kiln("Version")}</span>
         <div className="versions">
           {versions.map((x, i) => (
             <div className="ver" key={x.cid}>
               <b>{x.version}</b>
               <span>{x.notes}</span>
-              <span className="when">{i === 0 ? t("{ago} · 当前", { ago: fmt.ago(x.at) }) : fmt.ago(x.at)}</span>
+              <span className="when">{i === 0 ? t("{ago} · current", { ago: fmt.ago(x.at) }) : fmt.ago(x.at)}</span>
             </div>
           ))}
         </div>

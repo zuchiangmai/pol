@@ -32,7 +32,12 @@ export { type Invitation, invitationLink, readInvitation } from "./invite.ts";
 export { REDO_MS } from "./model.ts";
 
 export const name = "app-passport";
-export const about = { title: "护照", summary: "本人的身份，和住在、参观的城", version: pkg.version, home: "/passport" };
+export const about = {
+  title: "Passport",
+  summary: "Your identity and the cities you live in or visit",
+  version: pkg.version,
+  home: "/passport",
+};
 export const inject = ["store", "keys"];
 
 const GARDEN_NAME = "garden/name";
@@ -187,7 +192,7 @@ export function apply(ctx: Context, config: Config): void {
   const wanted = cell<Wanted | null>(null);
 
   const me = (): string | undefined => ctx.keys.did();
-  const here = (): string => (config.label === "本城" ? tPol("本城") : config.label);
+  const here = (): string => (config.label === "本城" ? tPol("This city") : config.label);
   const isOffline = (city: string): boolean =>
     (ctx.get("places")?.get(city)?.link ?? (city === config.city ? ctx.get("link")?.state : undefined)) === "down";
   const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -641,7 +646,7 @@ export function apply(ctx: Context, config: Config): void {
     const matchesTarget =
       resolved === city ||
       (!inv.city.startsWith("did:") && ctx.get("places")?.get?.(city)?.handle?.toLowerCase() === inv.city.toLowerCase());
-    if (!matchesTarget) throw new Error(tPol("这是另一座城的邀请"));
+    if (!matchesTarget) throw new Error(tPol("This invite is for another city."));
     return { ...inv, city };
   }
 
@@ -649,7 +654,7 @@ export function apply(ctx: Context, config: Config): void {
     const raw = readInvitation(text, config.city);
     if ("why" in raw) return { error: whyNot(raw.why) };
     const resolvedCity = await resolveInviteCity(raw.city);
-    if (!resolvedCity) return { error: tPol("无法连接到这座城，请联网后再试。") };
+    if (!resolvedCity) return { error: tPol("Could not reach this city. Connect to the internet and try again.") };
     const inv: Invitation = { ...raw, city: resolvedCity };
     wake();
     add(inv.city);
@@ -698,7 +703,7 @@ export function apply(ctx: Context, config: Config): void {
 
   async function code(city: string | undefined): Promise<string> {
     const did = me();
-    if (!did) throw new Error(tPol("没有身份"));
+    if (!did) throw new Error(tPol("No identity"));
     const body: ValueMap = city ? { city } : {};
     const header = await ctx.keys.sign({
       by: did,
@@ -733,7 +738,7 @@ export function apply(ctx: Context, config: Config): void {
     const text = input.trim();
     const login = loginCodeOf(text);
     if (login) return { kind: "login", code: login };
-    if (text.startsWith("os:ticket:")) return { kind: "no", why: tPol("此码应由发起人扫描") };
+    if (text.startsWith("os:ticket:")) return { kind: "no", why: tPol("This code is for a host to scan.") };
     const taken = await joinWith(text);
     if (!("error" in taken)) return { kind: "city", city: taken.city };
     if (taken.error !== whyNot("kind")) return { kind: "no", why: taken.error };

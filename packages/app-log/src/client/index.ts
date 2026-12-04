@@ -65,7 +65,7 @@ function PendingLog(props: LogProps & { readonly onNeed?: () => void }): ReactNo
   useEffect(() => {
     onNeed?.();
   }, [onNeed]);
-  const title = props.t("签名记录", LOG_TITLE_CTX);
+  const title = props.t("Signed Records", LOG_TITLE_CTX);
   const bar = props.renderFactorySlot("city.bar", { title, picture: { art: "stele" }, goBack: true });
   const line = props.renderFactorySlot("city.line", {});
   return createElement("div", { className: "frame" }, createElement("div", { className: "lg" }, bar, line));
@@ -104,7 +104,7 @@ export async function apply(ctx: Context): Promise<void> {
     key: KEY,
     exact: ["/settings/log"],
     prefixes: ["/settings/log/"],
-    title: () => tVault("签名记录"),
+    title: () => tVault("Signed Records"),
     wide: true,
     draws: (at) => [{ key: KEY, sub: decodedRest(at.rest) }],
   });

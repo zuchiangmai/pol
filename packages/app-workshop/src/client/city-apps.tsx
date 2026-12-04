@@ -58,10 +58,10 @@ export function CityApps({ useCity, useMarket, say, setDefault, setDesk, setDown
       setBusy("");
     }
   };
-  if (apps.length === 0) return <p className="em-quiet">{t("工坊里还没有应用。")}</p>;
+  if (apps.length === 0) return <p className="em-quiet">{t("No apps in Workshop yet")}</p>;
   return (
     <>
-      {closed ? <p className="em-quiet">{t("这座城已关闭，不能再更改本城的应用。")}</p> : null}
+      {closed ? <p className="em-quiet">{t("This city has closed. Its apps can no longer be changed.")}</p> : null}
       {error ? (
         <p className="say bad" role="alert">
           {error}
@@ -75,7 +75,7 @@ export function CityApps({ useCity, useMarket, say, setDefault, setDesk, setDown
               {a.summary ? <span className="m">{a.summary}</span> : null}
             </span>
             <label className="ca-switch" htmlFor={`ca-desk-${a.id}`}>
-              <span>{t("首页显示", { $ctx: "Switch: whether this app appears on this city's home (desktop)" })}</span>
+              <span>{t("Show on Home", { $ctx: "Switch: whether this app appears on this city's home (desktop)" })}</span>
               <Switch
                 id={`ca-desk-${a.id}`}
                 checked={a.onDesk && !a.down}
@@ -84,7 +84,7 @@ export function CityApps({ useCity, useMarket, say, setDefault, setDesk, setDown
               />
             </label>
             <label className="ca-switch" htmlFor={`ca-def-${a.id}`}>
-              <span>{t("默认安装", { $ctx: "Switch: this city installs this app for everyone" })}</span>
+              <span>{t("Install for everyone", { $ctx: "Switch: this city installs this app for everyone" })}</span>
               <Switch
                 id={`ca-def-${a.id}`}
                 checked={a.byDefault && !a.down}
@@ -93,7 +93,7 @@ export function CityApps({ useCity, useMarket, say, setDefault, setDesk, setDown
               />
             </label>
             <label className="ca-switch" htmlFor={`ca-down-${a.id}`}>
-              <span>{t("下架", { $ctx: "Switch: take this app down from this city" })}</span>
+              <span>{t("Unpublish", { $ctx: "Switch: take this app down from this city" })}</span>
               <Switch
                 id={`ca-down-${a.id}`}
                 checked={a.down}
