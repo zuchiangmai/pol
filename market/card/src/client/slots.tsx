@@ -76,9 +76,9 @@ export function HallCardPanel({ did, useCards, openCard, openEditor, t }: HallCa
   return (
     <div className="cd-hall-card">
       <div className="cd-hall-who">
-        <strong className="cd-hall-name">{t("个人名片")}</strong>
+        <strong className="cd-hall-name">{t("Profile Card")}</strong>
         <p className={bio !== "" ? "cd-hall-bio" : "cd-hall-bio muted"} dir="auto">
-          {bio !== "" ? bio : t("添加一句话简介与联系方式，在活动等处点击你的名字即可联系你。")}
+          {bio !== "" ? bio : t("Add a one-line bio and contact channels so people can reach you from events.")}
         </p>
         {contacts.length > 0 ? (
           <div className="cd-chip-row">
@@ -92,11 +92,11 @@ export function HallCardPanel({ did, useCards, openCard, openEditor, t }: HallCa
       </div>
       <div className="cd-hall-acts">
         <button type="button" className="btn" onClick={() => openCard(did)}>
-          {t("预览名片")}
+          {t("Preview Card")}
         </button>
         {!snap.closed ? (
           <button type="button" className="btn primary" onClick={openEditor}>
-            {t("编辑名片")}
+            {t("Edit Card")}
           </button>
         ) : null}
       </div>
@@ -121,7 +121,7 @@ export function EventPersonItem({ did, variant, subtitle, useCards, useNames, us
         <span className="cd-ev-guest-name" dir="auto">
           {displayName}
         </span>
-        {contacts.length > 0 ? <span className="cd-ev-dot">{t("名片")}</span> : null}
+        {contacts.length > 0 ? <span className="cd-ev-dot">{t("Card")}</span> : null}
       </button>
     );
   }
@@ -147,7 +147,7 @@ export function EventPersonItem({ did, variant, subtitle, useCards, useNames, us
         ) : null}
       </span>
       <span className="cd-ev-open" aria-hidden="true">
-        {t("名片")} ›
+        {t("Card")} ›
       </span>
     </button>
   );
@@ -163,7 +163,7 @@ export function GardenCardBar({ did, useCards, openCard, t }: GardenCardProps): 
   return (
     <div className="cd-garden-bar">
       <button type="button" className="cd-garden-btn" onClick={() => openCard(did)}>
-        <span>{t("名片与联系方式")}</span>
+        <span>{t("Card & Contacts")}</span>
         {profile.contacts.slice(0, 3).map((c) => (
           <span key={contactKey(c)} className="cd-mini-chip">
             {channelShortLabel(c.kind, t)}

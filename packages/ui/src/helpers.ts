@@ -10,7 +10,7 @@ const tOs = domain("os");
 const tShell = domain("pol-shell");
 
 /** What the back button says it does. */
-export const backTitle = (state: unknown): string => (cameFrom(state) === undefined ? tOs("返回桌面") : tOs("返回"));
+export const backTitle = (state: unknown): string => (cameFrom(state) === undefined ? tOs("Back to Home") : tOs("Back"));
 
 /** What a person calls one of pol's shipped apps (SHIPPED_APPS) in their language: the name in the app's own manifest. */
 export const v02AppTitle = (name: string): string => {
@@ -26,7 +26,7 @@ export function clockOf(at: number, now: number): string {
     return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   };
   const days = Math.round((day(now) - day(at)) / 86_400_000);
-  if (days === 0) return tShell("今天 {time}", { time: clock });
-  if (days === 1) return tShell("昨天 {time}", { time: clock });
+  if (days === 0) return tShell("Today {time}", { time: clock });
+  if (days === 1) return tShell("Yesterday {time}", { time: clock });
   return fmt.dateTime(at, { month: "short", day: "numeric", ...clockOpts() });
 }

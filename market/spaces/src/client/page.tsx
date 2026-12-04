@@ -111,18 +111,18 @@ function tabFromSub(sub: string | undefined, canManage: boolean): TabKey {
 }
 
 function categoryLabel(cat: CategoryFilter, t: T): string {
-  if (cat === "studio") return t("录音与创作");
-  if (cat === "venue") return t("展厅与活动");
-  if (cat === "booth") return t("电话亭");
-  if (cat === "meeting") return t("研讨室");
-  if (cat === "commons") return t("开放工位");
-  if (cat === "coliving") return t("长住院落");
-  return t("全部");
+  if (cat === "studio") return t("Studios");
+  if (cat === "venue") return t("Venues & Galleries");
+  if (cat === "booth") return t("Phone Booths");
+  if (cat === "meeting") return t("Meeting Rooms");
+  if (cat === "commons") return t("Open Desks");
+  if (cat === "coliving") return t("Co-living");
+  return t("All");
 }
 
 function sourceLabel(from: string, t: T): string {
-  if (from === "podcast") return t("来自播客");
-  if (from === "events") return t("来自活动");
+  if (from === "podcast") return t("From Podcast");
+  if (from === "events") return t("From Events");
   return "";
 }
 
@@ -152,21 +152,21 @@ function atomTitleOf(atom: CohortAtomId, board: SpacesBoard, t: T): string {
   }
   if (atom.startsWith("fact:poap:")) {
     const id = atom.slice(10);
-    return board.cohorts?.poaps.find((p) => p.id === id)?.title ?? t("纪念章");
+    return board.cohorts?.poaps.find((p) => p.id === id)?.title ?? t("Keepsake");
   }
-  if (atom === "city:resident") return t("常驻居民");
-  return t("身份凭证");
+  if (atom === "city:resident") return t("Residents");
+  return t("Role");
 }
 
 function humanAccessHint(sp: CitySpace, access: SpacePersonAccess, board: SpacesBoard, t: T): string {
-  if (sp.rule === "open") return t("日常随时入座 · 办活动可申请时段");
-  if (access.instant) return t("可直接预订");
-  if (access.blockedByCooldown) return t("近期未按时签到，本次由主理人确认");
+  if (sp.rule === "open") return t("Walk in anytime · request a slot for events");
+  if (access.instant) return t("Instant booking");
+  if (access.blockedByCooldown) return t("Missed recent check-in · steward confirmation required");
   const firstNeed = access.missingAny[0];
   if (firstNeed) {
-    return t("持有「{badge}」可直接预订，也可申请", { badge: atomTitleOf(firstNeed, board, t) });
+    return t("Instant with {badge}, or send a request", { badge: atomTitleOf(firstNeed, board, t) });
   }
-  return t("主理人确认后生效");
+  return t("Confirmed by steward");
 }
 
 function liveSpaceStatus(
@@ -182,16 +182,16 @@ function liveSpaceStatus(
   const todayOk = holds.filter((h) => h.space === sp.id && h.standing === "ok" && h.start < cut && h.end > todayFrom && h.start < todayTo);
   const current = todayOk.find((h) => now >= h.start && now < h.end);
   if (current) {
-    return { busy: true, label: t("使用中 · {time} 空出", { time: hmOf(current.end, zone) }) };
+    return { busy: true, label: t("In use · free at {time}", { time: hmOf(current.end, zone) }) };
   }
   if (sp.rule === "open") {
-    return { busy: false, label: t("随时入座") };
+    return { busy: false, label: t("Walk in") };
   }
   const next = todayOk.find((h) => h.start > now);
   if (next) {
-    return { busy: false, label: t("空闲 · 至 {time}", { time: hmOf(next.start, zone) }) };
+    return { busy: false, label: t("Available · until {time}", { time: hmOf(next.start, zone) }) };
   }
-  return { busy: false, label: t("现在空闲") };
+  return { busy: false, label: t("Available now") };
 }
 
 export function SpacesPage(props: SpacesProps): ReactNode {
@@ -224,9 +224,9 @@ export function SpacesPage(props: SpacesProps): ReactNode {
   const cityReady = useCity((c) => c.loaded);
   const closedAt = useCity((c) => c.closed);
   const closed = closedAt !== undefined;
-  const title = useApps((apps) => apps.find((a) => a.name === "spaces")?.title ?? t("空间"));
+  const title = useApps((apps) => apps.find((a) => a.name === "spaces")?.title ?? t("Spaces"));
 
-  const plain = <PageBar title={title} picture={<Picture art="tholos" />} back={{ label: t("返回桌面"), go: () => go("/") }} />;
+  const plain = <PageBar title={title} picture={<Picture art="tholos" />} back={{ label: t("Home"), go: () => go("/") }} />;
   const bar = renderFactorySlot("city.bar", { title, picture: { art: "tholos" } }, { fallback: plain });
   const line = renderFactorySlot("city.line", {});
 
@@ -257,7 +257,7 @@ export function SpacesPage(props: SpacesProps): ReactNode {
         {bar}
         {line}
         <div className="sp-body">
-          <EmptyState title={t("暂无所在的城")} />
+          <EmptyState title={t("Not in a city yet")} />
         </div>
       </div>
     );
@@ -296,20 +296,20 @@ export function SpacesPage(props: SpacesProps): ReactNode {
       {line}
       <main className="sp-body">
         <div className="sp-top">
-          <nav className="seg sp-tabs" aria-label={t("视图")}>
+          <nav className="seg sp-tabs" aria-label={t("View", { $ctx: "view switcher label" })}>
             <button
               type="button"
               className={tab === "schedule" || tab === "list" ? "sp-tab on" : "sp-tab"}
               onClick={() => switchTab("schedule")}
             >
-              {t("空间")}
+              {t("Spaces")}
             </button>
             <button type="button" className={tab === "mine" ? "sp-tab on" : "sp-tab"} onClick={() => switchTab("mine")}>
-              {myCount > 0 ? `${t("我的")} (${fmt.number(myCount)})` : t("我的")}
+              {myCount > 0 ? `${t("Mine")} (${fmt.number(myCount)})` : t("Mine")}
             </button>
             {!loading && board.canManage ? (
               <button type="button" className={tab === "review" ? "sp-tab on" : "sp-tab"} onClick={() => switchTab("review")}>
-                <span>{t("待确认")}</span>
+                <span>{t("To Confirm")}</span>
                 {waitCount > 0 ? <b className="sp-badge">{fmt.number(waitCount)}</b> : null}
               </button>
             ) : null}
@@ -318,12 +318,12 @@ export function SpacesPage(props: SpacesProps): ReactNode {
           <div className="acts sp-top-acts">
             {!loading && !closed && canCreateSpace ? (
               <button type="button" className="btn" onClick={() => setModal({ kind: "space" })}>
-                {t("添加空间")}
+                {t("Add Space")}
               </button>
             ) : null}
             {!loading && !closed && board.spaces.length > 0 ? (
               <button type="button" className="btn sp-cta" onClick={() => openBook()}>
-                {t("预订时段")}
+                {t("Book a Slot")}
               </button>
             ) : null}
           </div>
@@ -333,12 +333,12 @@ export function SpacesPage(props: SpacesProps): ReactNode {
           <SectionSkeleton variant={tab === "schedule" || tab === "list" ? "cards" : "rows"} rows={4} label={title} />
         ) : board.spaces.length === 0 && tab !== "mine" ? (
           <EmptyState
-            title={t("暂无空间")}
-            description={canCreateSpace && !closed ? t("添加录音室、展厅或房间后即可开放预订") : undefined}
+            title={t("No spaces yet")}
+            description={canCreateSpace && !closed ? t("Add a studio, gallery or room to open bookings.") : undefined}
             action={
               canCreateSpace && !closed ? (
                 <button type="button" className="btn sp-cta" onClick={() => setModal({ kind: "space" })}>
-                  {t("添加空间")}
+                  {t("Add Space")}
                 </button>
               ) : undefined
             }
@@ -490,26 +490,27 @@ function GallerySection({
   );
 
   const dayDateLabel = fmt.dateTime(viewFrom + 12 * 3_600_000, { month: "short", day: "numeric", weekday: "short" });
-  const dayTitle = dayOffset === 0 ? `${t("今天")} · ${dayDateLabel}` : dayOffset === 1 ? `${t("明天")} · ${dayDateLabel}` : dayDateLabel;
+  const dayTitle =
+    dayOffset === 0 ? `${t("Today")} · ${dayDateLabel}` : dayOffset === 1 ? `${t("Tomorrow")} · ${dayDateLabel}` : dayDateLabel;
 
   const ribbonStartMs = viewFrom + RIBBON_START * 3_600_000;
   const ribbonEndMs = viewFrom + RIBBON_END * 3_600_000;
   const ribbonSpan = ribbonEndMs - ribbonStartMs;
 
   return (
-    <section className="sp-sec" aria-label={t("空间列表")}>
+    <section className="sp-sec" aria-label={t("Spaces", { $ctx: "spaces list section" })}>
       <div className="sp-subbar">
         <div className="sp-daynav">
-          <button type="button" className="btn ghost sp-iconbtn" aria-label={t("前一天")} onClick={() => shiftDay(-1)}>
+          <button type="button" className="btn ghost sp-iconbtn" aria-label={t("Previous Day")} onClick={() => shiftDay(-1)}>
             ‹
           </button>
           <span className="sp-daylabel">{dayTitle}</span>
-          <button type="button" className="btn ghost sp-iconbtn" aria-label={t("后一天")} onClick={() => shiftDay(1)}>
+          <button type="button" className="btn ghost sp-iconbtn" aria-label={t("Next Day")} onClick={() => shiftDay(1)}>
             ›
           </button>
           {dayOffset !== 0 ? (
             <button type="button" className="btn ghost sm" onClick={resetDay}>
-              {t("今天")}
+              {t("Today")}
             </button>
           ) : null}
         </div>
@@ -524,7 +525,7 @@ function GallerySection({
       </div>
 
       {visible.length === 0 ? (
-        <p className="empty">{t("该分类下暂无空间")}</p>
+        <p className="empty">{t("No spaces in this category")}</p>
       ) : (
         <div className="sp-gallery">
           {visible.map((sp) => {
@@ -537,7 +538,9 @@ function GallerySection({
                 h.end > Math.max(viewFrom, ribbonStartMs) &&
                 h.start < Math.min(viewTo, ribbonEndMs),
             );
-            const metaParts = [sp.place, sp.cap > 0 ? t("{n} 人", { n: sp.cap }) : ""].filter(Boolean).join(" · ");
+            const metaParts = [sp.place, sp.cap > 0 ? t("{n, plural, one {# person} other {# people}}", { n: sp.cap }) : ""]
+              .filter(Boolean)
+              .join(" · ");
 
             return (
               <article key={sp.id} className="sp-card">
@@ -546,13 +549,13 @@ function GallerySection({
                     <button
                       type="button"
                       className="sp-media-trigger"
-                      aria-label={`${t("查看")} ${sp.name}`}
+                      aria-label={`${t("View")} ${sp.name}`}
                       onClick={() => onOpenBook(sp.id)}
                     >
-                      <SpaceVisual space={sp} useFile={useFile} prevLabel={t("上一张")} nextLabel={t("下一张")} />
+                      <SpaceVisual space={sp} useFile={useFile} prevLabel={t("Previous photo")} nextLabel={t("Next photo")} />
                     </button>
                   ) : (
-                    <SpaceVisual space={sp} useFile={useFile} prevLabel={t("上一张")} nextLabel={t("下一张")} />
+                    <SpaceVisual space={sp} useFile={useFile} prevLabel={t("Previous photo")} nextLabel={t("Next photo")} />
                   )}
                   <div className="sp-media-top">
                     <div className="sp-media-badges">
@@ -563,7 +566,7 @@ function GallerySection({
                     </div>
                     {metaParts ? <span className="sp-float-pill sp-float-meta">{metaParts}</span> : null}
                   </div>
-                  {sp.exhibition ? <div className="sp-exhibit-pill">{t("展出中 · {title}", { title: sp.exhibition })}</div> : null}
+                  {sp.exhibition ? <div className="sp-exhibit-pill">{t("On view · {title}", { title: sp.exhibition })}</div> : null}
                 </div>
 
                 <div className="sp-card-body">
@@ -574,7 +577,7 @@ function GallerySection({
                     </h3>
                     {!closed && access.canManage ? (
                       <button type="button" className="btn ghost sm sp-card-edit" onClick={() => onEditSpace(sp)}>
-                        {t("编辑")}
+                        {t("Edit")}
                       </button>
                     ) : null}
                   </div>
@@ -608,7 +611,7 @@ function GallerySection({
                               key={hour}
                               type="button"
                               className="sp-cell"
-                              aria-label={t("选择 {space} {hour}:00", { space: sp.name, hour: String(hour).padStart(2, "0") })}
+                              aria-label={t("Select {space} at {hour}:00", { space: sp.name, hour: String(hour).padStart(2, "0") })}
                               onClick={() => onPickSlot(sp.id, hour)}
                             />
                           ))
@@ -627,7 +630,7 @@ function GallerySection({
                         const width = Math.max(6, ((clampedEnd - clampedStart) / ribbonSpan) * 100);
                         const closedFuture = notHeld(h, cut);
                         const cls = closedFuture ? "sp-hold muted" : h.standing === "wait" ? "sp-hold wait" : "sp-hold";
-                        const label = closedFuture ? `${h.title} · ${t("城已关闭，未举行")}` : h.title;
+                        const label = closedFuture ? `${h.title} · ${t("Not held: the city closed")}` : h.title;
                         const spanHint = `${hmOf(h.start, board.zone)}–${hmOf(h.end, board.zone)}`;
                         return (
                           <button
@@ -651,7 +654,7 @@ function GallerySection({
                     {!closed ? (
                       <div className="acts">
                         <button type="button" className="btn sm sp-card-cta" onClick={() => onOpenBook(sp.id)}>
-                          {sp.rule === "open" ? t("办活动申请") : access.instant ? t("预订") : t("申请")}
+                          {sp.rule === "open" ? t("Request for Event") : access.instant ? t("Book") : t("Request")}
                         </button>
                       </div>
                     ) : null}
@@ -682,7 +685,7 @@ function SpacesListSection({
   readonly t: T;
 }): ReactNode {
   return (
-    <section className="sp-list" aria-label={t("空间目录")}>
+    <section className="sp-list" aria-label={t("Space directory")}>
       {board.spaces.map((sp) => {
         const access = accessOfSpace(board, sp);
         const live = liveSpaceStatus(sp, board.holds, board.now, board.todayFrom, board.todayTo, board.zone, cut, t);
@@ -692,19 +695,23 @@ function SpacesListSection({
               <div className="sp-item-head">
                 <h3 dir="auto">{sp.name}</h3>
                 <span className={live.busy ? "sp-pill wait" : "sp-pill ok"}>{live.label}</span>
-                {sp.exhibition ? <span className="sp-pill podcast">{t("展出中 · {title}", { title: sp.exhibition })}</span> : null}
+                {sp.exhibition ? <span className="sp-pill podcast">{t("On view · {title}", { title: sp.exhibition })}</span> : null}
                 <Unsent pending={sp.pending} />
               </div>
-              <p>{[sp.place, sp.cap > 0 ? t("{n} 人", { n: sp.cap }) : "", sp.hours, sp.about].filter(Boolean).join(" · ")}</p>
+              <p>
+                {[sp.place, sp.cap > 0 ? t("{n, plural, one {# person} other {# people}}", { n: sp.cap }) : "", sp.hours, sp.about]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
             </div>
             {closed ? null : (
               <div className="acts">
                 <button type="button" className="btn" onClick={() => onBook(sp.id)}>
-                  {access.instant ? t("预订") : t("申请")}
+                  {access.instant ? t("Book") : t("Request")}
                 </button>
                 {access.canManage ? (
                   <button type="button" className="btn ghost" onClick={() => onEdit(sp)}>
-                    {t("编辑")}
+                    {t("Edit")}
                   </button>
                 ) : null}
               </div>
@@ -745,14 +752,14 @@ function MineSection({
   const holdCodes = useMemo(() => recordCodeMap(board.holds.flatMap((x) => (x.eventHold && x.ref ? [x.ref] : []))), [board.holds]);
 
   if (mine.length === 0) {
-    return <p className="empty">{t("还没有你的预订记录")}</p>;
+    return <p className="empty">{t("You have no bookings yet")}</p>;
   }
 
   const onCancel = async (id: string): Promise<void> => {
     setBusyId(id);
     try {
       await cancelHold(id);
-      toast(t("已取消"));
+      toast(t("Canceled"));
     } catch (err) {
       toast(errMsg(err), true);
     }
@@ -760,7 +767,7 @@ function MineSection({
   };
 
   return (
-    <section className="sp-list" aria-label={t("我的预订")}>
+    <section className="sp-list" aria-label={t("My bookings")}>
       {mine.map((h) => {
         const sp = spaceMap.get(h.space);
         const closedFuture = notHeld(h, cut);
@@ -772,12 +779,12 @@ function MineSection({
               ? "sp-pill no"
               : "sp-pill wait";
         const pillText = closedFuture
-          ? t("城已关闭，未举行")
+          ? t("Not held: the city closed")
           : h.standing === "ok"
-            ? t("已排期")
+            ? t("Scheduled")
             : h.standing === "no"
-              ? t("未通过")
-              : t("待确认");
+              ? t("Not approved")
+              : t("To Confirm");
         const fromTag = sourceLabel(h.from, t);
         const canCheckin =
           !closed &&
@@ -795,7 +802,7 @@ function MineSection({
               <div className="sp-item-head">
                 <h3 dir="auto">{h.title}</h3>
                 <span className={pillClass}>{pillText}</span>
-                {h.checkedIn ? <span className="sp-pill ok">{t("已签到")}</span> : null}
+                {h.checkedIn ? <span className="sp-pill ok">{t("Checked in")}</span> : null}
                 {fromTag ? <span className={h.from === "podcast" ? "sp-pill podcast" : "sp-pill muted"}>{fromTag}</span> : null}
                 <Unsent pending={h.pending} />
               </div>
@@ -814,18 +821,18 @@ function MineSection({
                 <div className="acts">
                   {canCheckin ? (
                     <button type="button" className="btn sp-cta" onClick={() => onOpenCheckin(h.id)}>
-                      {t("扫码签到")}
+                      {t("Scan to Check In")}
                     </button>
                   ) : null}
                   <button type="button" className="btn" disabled={busyId === h.id} onClick={() => void onCancel(h.id)}>
-                    {t("取消")}
+                    {t("Cancel")}
                   </button>
                 </div>
               )
             ) : h.eventHold && h.ref ? (
               <div className="acts">
                 <a className="btn" href={`/events/${recordSlug(h.ref, h.title, holdCodes)}`}>
-                  {t("查看活动")}
+                  {t("View Event")}
                 </a>
               </div>
             ) : null}
@@ -907,14 +914,14 @@ function HolderRow({
         <div className="sp-item-head">
           <h3 dir="auto">{h.title}</h3>
           {fromTag ? <span className={h.from === "podcast" ? "sp-pill podcast" : "sp-pill muted"}>{fromTag}</span> : null}
-          {notHeld(h, cut) ? <span className="sp-pill muted">{t("城已关闭，未举行")}</span> : null}
+          {notHeld(h, cut) ? <span className="sp-pill muted">{t("Not held: the city closed")}</span> : null}
           <Unsent pending={h.pending} />
         </div>
         <p>
           {[
             space?.name ?? "",
             `${fmt.dateTime(h.start, { month: "short", day: "numeric" })} ${hmOf(h.start, zone)}–${hmOf(h.end, zone)}`,
-            `${t("申请人")} · ${who}`,
+            `${t("Requested by")} · ${who}`,
           ]
             .filter(Boolean)
             .join(" · ")}
@@ -927,7 +934,7 @@ function HolderRow({
         {screenEntry ? (
           <div className="sp-screen-box">
             <button type="button" className="sp-link-btn" aria-expanded={screenOpen} onClick={() => setScreenOpen((v) => !v)}>
-              {screenOpen ? t("收起申请详情") : t("查看申请详情")}
+              {screenOpen ? t("Hide Details") : t("View Details")}
             </button>
             {screenOpen ? <ScreenDetails entry={screenEntry} space={space} defs={screenDefs} t={t} /> : null}
           </div>
@@ -939,16 +946,16 @@ function HolderRow({
               value={rejectWhy}
               maxLength={REVIEW_WHY_MAX}
               dir="auto"
-              aria-label={t("婉拒说明（选填）")}
-              placeholder={t("简短说明原因")}
+              aria-label={t("Note for applicant (optional)")}
+              placeholder={t("Briefly explain why")}
               onChange={(e) => setRejectWhy(e.target.value)}
             />
             <div className="sp-reject-acts">
               <button type="button" className="btn" disabled={busy} onClick={() => setRejectOpen(false)}>
-                {t("取消")}
+                {t("Cancel")}
               </button>
               <button type="button" className="btn sp-danger" disabled={busy} onClick={() => onDecision(h.id, false, rejectWhy)}>
-                {t("确认婉拒")}
+                {t("Confirm Decline")}
               </button>
             </div>
           </div>
@@ -957,10 +964,10 @@ function HolderRow({
       {closed ? null : (
         <div className="acts">
           <button type="button" className="btn accent" disabled={busy} onClick={() => onDecision(h.id, true)}>
-            {t("同意")}
+            {t("Approve")}
           </button>
           <button type="button" className="btn" disabled={busy} onClick={() => setRejectOpen((v) => !v)}>
-            {t("婉拒")}
+            {t("Decline")}
           </button>
         </div>
       )}
@@ -993,7 +1000,7 @@ function ReviewSection({
   });
 
   if (waiting.length === 0) {
-    return <p className="empty">{t("暂无待确认申请")}</p>;
+    return <p className="empty">{t("No requests waiting for confirmation")}</p>;
   }
 
   const onDecision = async (id: string, ok: boolean, why?: string): Promise<void> => {
@@ -1011,7 +1018,7 @@ function ReviewSection({
   };
 
   return (
-    <section className="sp-list" aria-label={t("待确认")}>
+    <section className="sp-list" aria-label={t("To Confirm")}>
       {waiting.map((h) => (
         <HolderRow
           key={h.id}
@@ -1130,7 +1137,7 @@ function BookSheet({
       const ms = baseDay + idx * DAY_MS;
       const ymd = ymdOf(ms, board.zone);
       const label = fmt.dateTime(ms + 12 * 3_600_000, { month: "short", day: "numeric", weekday: "short" });
-      return { ymd, label: idx === 0 ? `${t("今天")} · ${label}` : idx === 1 ? `${t("明天")} · ${label}` : label };
+      return { ymd, label: idx === 0 ? `${t("Today")} · ${label}` : idx === 1 ? `${t("Tomorrow")} · ${label}` : label };
     });
   }, [todayYmd, board.zone, t]);
 
@@ -1141,7 +1148,7 @@ function BookSheet({
     e?.preventDefault();
     if (!picked || busy || noFreeToday) return;
     if (!purpose.trim()) {
-      setError(t("请填写用途"));
+      setError(t("Enter a purpose."));
       return;
     }
     if (conflict) {
@@ -1170,7 +1177,7 @@ function BookSheet({
         ...(screenDef ? { answers } : {}),
       });
       onClose();
-      toast(isDirect ? t("已预订") : t("已提交申请"));
+      toast(isDirect ? t("Booked") : t("Request submitted"));
     } catch (err) {
       setError(errMsg(err));
     }
@@ -1183,21 +1190,21 @@ function BookSheet({
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title={picked ? picked.name : t("预订时段")}
-      closeLabel={t("关闭")}
+      title={picked ? picked.name : t("Book a Slot")}
+      closeLabel={t("Close")}
       {...(error ? { error } : {})}
       actions={
         <>
           {picked && access.canManage ? (
             <button type="button" className="btn ghost sp-left" onClick={() => onEditSpace(picked)}>
-              {t("编辑空间")}
+              {t("Edit Space")}
             </button>
           ) : null}
           <button type="button" className="btn" onClick={onClose}>
-            {t("取消")}
+            {t("Cancel")}
           </button>
           <button type="button" className="btn sp-cta" disabled={busy || noFreeToday || Boolean(conflict)} onClick={() => void submit()}>
-            {noFreeToday ? t("当天已满") : isDirect ? t("预订 {span}", { span: spanText }) : t("申请 {span}", { span: spanText })}
+            {noFreeToday ? t("Day Full") : isDirect ? t("Book {span}", { span: spanText }) : t("Request {span}", { span: spanText })}
           </button>
         </>
       }
@@ -1205,16 +1212,16 @@ function BookSheet({
       {picked ? (
         <>
           <div className="sp-sheet-hero">
-            <SpaceVisual space={picked} useFile={useFile} interactive prevLabel={t("上一张")} nextLabel={t("下一张")} />
+            <SpaceVisual space={picked} useFile={useFile} interactive prevLabel={t("Previous photo")} nextLabel={t("Next photo")} />
           </div>
-          {picked.exhibition ? <div className="sp-exhibit-banner">{t("展出中 · {title}", { title: picked.exhibition })}</div> : null}
+          {picked.exhibition ? <div className="sp-exhibit-banner">{t("On view · {title}", { title: picked.exhibition })}</div> : null}
         </>
       ) : null}
 
       <div className="sp-form">
         <div className="sp-row2">
           <label className="sp-field" htmlFor={`${idPrefix}-space`}>
-            <span>{t("空间")}</span>
+            <span>{t("Spaces")}</span>
             <select
               id={`${idPrefix}-space`}
               value={spaceId}
@@ -1233,7 +1240,7 @@ function BookSheet({
           </label>
 
           <label className="sp-field" htmlFor={`${idPrefix}-day`}>
-            <span>{t("日期")}</span>
+            <span>{t("Date")}</span>
             <select
               id={`${idPrefix}-day`}
               value={dayYmd}
@@ -1253,11 +1260,11 @@ function BookSheet({
         </div>
 
         {noFreeToday ? (
-          <p className="sp-note-line">{t("当天时段已排满，请切换其他日期")}</p>
+          <p className="sp-note-line">{t("All slots on this date are booked. Choose another date.")}</p>
         ) : (
           <>
             <div className="sp-field">
-              <span>{t("开始时间")}</span>
+              <span>{t("Start time")}</span>
               <div className="sp-slot-pills">
                 {RIBBON_HOURS.map((hour) => {
                   const hm = `${String(hour).padStart(2, "0")}:00`;
@@ -1281,7 +1288,7 @@ function BookSheet({
             </div>
 
             <div className="sp-field">
-              <span>{t("时长")}</span>
+              <span>{t("Duration")}</span>
               <div className="sp-dur-pills">
                 {DURATION_CHOICES.filter((h) => h <= Math.max(1, access.maxHours)).map((dur) => {
                   const fits = dur <= maxDur;
@@ -1293,7 +1300,7 @@ function BookSheet({
                       disabled={!fits}
                       onClick={() => setDurationHours(dur)}
                     >
-                      {t("{n} 小时", { n: dur })}
+                      {t("{n, plural, one {# hr} other {# hrs}}", { n: dur })}
                     </button>
                   );
                 })}
@@ -1305,28 +1312,28 @@ function BookSheet({
         <SpaceSchedulePanel t={t} space={picked} holds={board.holds} startMs={startMs} endMs={endMs} tz={board.zone} conflict={conflict} />
 
         <label className="sp-field" htmlFor={`${idPrefix}-purpose`}>
-          <span>{t("主题备注")}</span>
+          <span>{t("Topic")}</span>
           <input
             id={`${idPrefix}-purpose`}
             type="text"
             value={purpose}
             maxLength={HOLD_TITLE_MAX}
             dir="auto"
-            placeholder={t("例如：播客对谈录制、项目研讨")}
+            placeholder={t("Like Episode 4 recording or design sync")}
             onChange={(e) => setPurpose(e.target.value)}
           />
         </label>
 
         {!isDirect && !screenDef ? (
           <label className="sp-field" htmlFor={`${idPrefix}-note`}>
-            <span>{t("给主理人留言（选填）")}</span>
+            <span>{t("Note to steward (optional)")}</span>
             <input
               id={`${idPrefix}-note`}
               type="text"
               value={note}
               maxLength={HOLD_NOTE_MAX}
               dir="auto"
-              placeholder={t("人数、设备需求或补充说明")}
+              placeholder={t("Group size, gear needs or context")}
               onChange={(e) => setNote(e.target.value)}
             />
           </label>
@@ -1334,7 +1341,7 @@ function BookSheet({
 
         {screenDef ? (
           <div className="sp-screen-box">
-            <h3 className="sp-screen-heading">{t(screenDef.title) || t("申请资料")}</h3>
+            <h3 className="sp-screen-heading">{t(screenDef.title) || t("Request details")}</h3>
             <FormRenderer
               def={screenDef}
               hideHeader
@@ -1425,7 +1432,7 @@ function HoldDetailSheet({
         if (!open) onClose();
       }}
       title={hold.title}
-      closeLabel={t("关闭")}
+      closeLabel={t("Close")}
       {...(error ? { error } : {})}
       actions={
         <>
@@ -1439,17 +1446,22 @@ function HoldDetailSheet({
                 go(`/events/${recordSlug(hold.ref ?? "", hold.title, holdCodes)}`);
               }}
             >
-              {t("查看活动")}
+              {t("View Event")}
             </button>
           ) : null}
           {canStewardCheckin && checkInHold ? (
-            <button type="button" className="btn" disabled={busy} onClick={() => void act(() => checkInHold(hold.id), t("已登记到场"))}>
-              {t("标记已到场")}
+            <button
+              type="button"
+              className="btn"
+              disabled={busy}
+              onClick={() => void act(() => checkInHold(hold.id), t("Marked as arrived"))}
+            >
+              {t("Mark Arrived")}
             </button>
           ) : null}
           {canCancel ? (
-            <button type="button" className="btn" disabled={busy} onClick={() => void act(() => cancelHold(hold.id), t("已取消"))}>
-              {t("取消该时段")}
+            <button type="button" className="btn" disabled={busy} onClick={() => void act(() => cancelHold(hold.id), t("Canceled"))}>
+              {t("Cancel Slot")}
             </button>
           ) : null}
           {canReview ? (
@@ -1459,18 +1471,18 @@ function HoldDetailSheet({
                 className="btn"
                 disabled={busy}
                 onClick={() =>
-                  void act(() => decided(t, reviewHold({ city, holdId: hold.id, decision: "decline", reason: why })), t("已婉拒"))
+                  void act(() => decided(t, reviewHold({ city, holdId: hold.id, decision: "decline", reason: why })), t("Declined"))
                 }
               >
-                {t("婉拒")}
+                {t("Decline")}
               </button>
               <button
                 type="button"
                 className="btn sp-cta"
                 disabled={busy}
-                onClick={() => void act(() => decided(t, reviewHold({ city, holdId: hold.id, decision: "approve" })), t("已同意"))}
+                onClick={() => void act(() => decided(t, reviewHold({ city, holdId: hold.id, decision: "approve" })), t("Approved"))}
               >
-                {t("同意")}
+                {t("Approve")}
               </button>
             </>
           ) : null}
@@ -1479,11 +1491,11 @@ function HoldDetailSheet({
     >
       <div className="sp-kv">
         <div>
-          <span>{t("空间")}</span>
+          <span>{t("Spaces")}</span>
           <b>{sp?.name ?? ""}</b>
         </div>
         <div>
-          <span>{t("时间")}</span>
+          <span>{t("Time")}</span>
           <b>
             {`${fmt.dateTime(hold.start, { month: "short", day: "numeric", weekday: "short" })} ${hmOf(
               hold.start,
@@ -1492,21 +1504,21 @@ function HoldDetailSheet({
           </b>
         </div>
         <div>
-          <span>{t("申请人")}</span>
+          <span>{t("Requested by")}</span>
           <b>{who}</b>
         </div>
         <div>
-          <span>{t("状态")}</span>
+          <span>{t("Status")}</span>
           <b>
             {notHeld(hold, cut)
-              ? t("城已关闭，未举行")
+              ? t("Not held: the city closed")
               : hold.standing === "ok"
                 ? hold.checkedIn
-                  ? t("已签到")
-                  : t("已排期")
+                  ? t("Checked in")
+                  : t("Scheduled")
                 : hold.standing === "no"
-                  ? t("未通过")
-                  : t("待确认")}
+                  ? t("Not approved")
+                  : t("To Confirm")}
             {fromTag ? ` · ${fromTag}` : ""}
           </b>
         </div>
@@ -1520,22 +1532,24 @@ function HoldDetailSheet({
 
       {screenEntry ? (
         <div className="sp-screen-box sp-mt">
-          <h3 className="sp-screen-heading">{t("申请详情")}</h3>
+          <h3 className="sp-screen-heading">{t("Request Details")}</h3>
           <ScreenDetails entry={screenEntry} space={sp} defs={board.screenDefs} t={t} />
         </div>
       ) : null}
 
-      {closed && (mayCancel || mayReview) ? <p className="muted sp-mt">{t("这座城已关闭，不能再更改预订。")}</p> : null}
+      {closed && (mayCancel || mayReview) ? (
+        <p className="muted sp-mt">{t("This city has closed. You can no longer change bookings.")}</p>
+      ) : null}
 
       {canReview ? (
         <label className="sp-field sp-mt">
-          <span>{t("婉拒说明（选填）")}</span>
+          <span>{t("Note for applicant (optional)")}</span>
           <input
             type="text"
             value={why}
             maxLength={REVIEW_WHY_MAX}
             dir="auto"
-            placeholder={t("简短说明原因")}
+            placeholder={t("Briefly explain why")}
             onChange={(e) => setWhy(e.target.value)}
           />
         </label>
@@ -1629,8 +1643,8 @@ function SpaceEditSheet({
 
   const screenOptions = useMemo(() => {
     const out: Array<{ readonly id: string; readonly label: string }> = [
-      { id: "", label: t("不启用") },
-      { id: "space-screen:podcast", label: t("播客室申请表") },
+      { id: "", label: t("None") },
+      { id: "space-screen:podcast", label: t("Podcast Studio Form") },
     ];
     const seen = new Set(out.map((o) => o.id));
     if (board.screenDefs) {
@@ -1653,7 +1667,7 @@ function SpaceEditSheet({
       items.push({ id: `badge:${b.slug}`, label: b.title });
     }
     for (const p of board.cohorts?.poaps ?? []) {
-      items.push({ id: `fact:poap:${p.id}`, label: `${t("纪念章")} · ${p.title}` });
+      items.push({ id: `fact:poap:${p.id}`, label: `${t("Keepsake")} · ${p.title}` });
     }
     return items;
   }, [board.cohorts, t]);
@@ -1695,7 +1709,7 @@ function SpaceEditSheet({
     e.preventDefault();
     if (busy) return;
     if (!name.trim()) {
-      setError(t("请填写空间名称"));
+      setError(t("Enter a space name."));
       return;
     }
     setBusy(true);
@@ -1735,7 +1749,7 @@ function SpaceEditSheet({
         screenForm: cleanScreen,
       });
       onClose();
-      toast(t("已保存"));
+      toast(t("Saved"));
     } catch (err) {
       setError(errMsg(err));
     }
@@ -1749,7 +1763,7 @@ function SpaceEditSheet({
     try {
       await removeSpace(edit.id);
       onClose();
-      toast(t("已删除空间"));
+      toast(t("Space deleted"));
     } catch (err) {
       setError(errMsg(err));
     }
@@ -1762,37 +1776,37 @@ function SpaceEditSheet({
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title={edit ? t("编辑空间") : t("添加空间")}
-      closeLabel={t("关闭")}
+      title={edit ? t("Edit Space") : t("Add Space")}
+      closeLabel={t("Close")}
       {...(error ? { error } : {})}
       actions={
         confirmRemove ? (
           <>
             <button type="button" className="btn" onClick={() => setConfirmRemove(false)}>
-              {t("取消")}
+              {t("Cancel")}
             </button>
             <button type="button" className="btn sp-danger" disabled={busy} onClick={() => void doRemove()}>
-              {t("确认删除")}
+              {t("Delete")}
             </button>
           </>
         ) : (
           <>
             {edit && canManageCity ? (
               <button type="button" className="btn ghost sp-left" onClick={() => setConfirmRemove(true)}>
-                {t("删除空间")}
+                {t("Delete Space")}
               </button>
             ) : null}
             <button type="button" className="btn" onClick={onClose}>
-              {t("取消")}
+              {t("Cancel")}
             </button>
             <button type="submit" form={`${idPrefix}-spform`} className="btn sp-cta" disabled={busy}>
-              {t("保存")}
+              {t("Save")}
             </button>
           </>
         )
       }
     >
-      <div className="sp-seg-switch" role="tablist" aria-label={t("空间配置")}>
+      <div className="sp-seg-switch" role="tablist" aria-label={t("Space settings")}>
         <button
           type="button"
           role="tab"
@@ -1800,7 +1814,7 @@ function SpaceEditSheet({
           className={section === "gallery" ? "sp-seg-btn on" : "sp-seg-btn"}
           onClick={() => setSection("gallery")}
         >
-          {t("实景与展览")}
+          {t("Photos & Exhibition")}
         </button>
         <button
           type="button"
@@ -1809,7 +1823,7 @@ function SpaceEditSheet({
           className={section === "access" ? "sp-seg-btn on" : "sp-seg-btn"}
           onClick={() => setSection("access")}
         >
-          {t("预订权限")}
+          {t("Access")}
         </button>
       </div>
 
@@ -1817,21 +1831,21 @@ function SpaceEditSheet({
         {section === "gallery" ? (
           <>
             <label className="sp-field" htmlFor={`${idPrefix}-name`}>
-              <span>{t("名称")}</span>
+              <span>{t("Name")}</span>
               <input
                 id={`${idPrefix}-name`}
                 type="text"
                 value={name}
                 maxLength={SPACE_NAME_MAX}
                 dir="auto"
-                placeholder={t("例如：光影播客室、一楼展厅")}
+                placeholder={t("Like Content Studio or Main Gallery")}
                 onChange={(e) => setName(e.target.value)}
               />
             </label>
 
             {readImage && uploadPhoto ? (
               <div className="sp-field">
-                <span>{t("空间与展览图片")}</span>
+                <span>{t("Space & exhibition photos")}</span>
                 {photos.length > 0 ? (
                   <div className="sp-photo-list">
                     {photos.map((p, idx) => (
@@ -1842,7 +1856,7 @@ function SpaceEditSheet({
                           value={p.caption ?? ""}
                           maxLength={120}
                           dir="auto"
-                          placeholder={t("图片说明（选填）")}
+                          placeholder={t("Caption (optional)")}
                           onChange={(e) => {
                             const val = e.target.value;
                             setPhotos((prev) => prev.map((item, i) => (i === idx ? { ...item, caption: val } : item)));
@@ -1853,7 +1867,7 @@ function SpaceEditSheet({
                           className="btn ghost sm"
                           onClick={() => setPhotos((prev) => prev.filter((_, i) => i !== idx))}
                         >
-                          {t("移除")}
+                          {t("Remove")}
                         </button>
                       </div>
                     ))}
@@ -1861,7 +1875,7 @@ function SpaceEditSheet({
                 ) : null}
                 {photos.length < 8 ? (
                   <label className="sp-upload-label">
-                    <span>{t("上传实景或展览照片")}</span>
+                    <span>{t("Upload Space or Exhibition Photo")}</span>
                     <input type="file" accept="image/*" disabled={busy} onChange={(e) => void onFilePick(e)} />
                   </label>
                 ) : null}
@@ -1869,21 +1883,21 @@ function SpaceEditSheet({
             ) : null}
 
             <label className="sp-field" htmlFor={`${idPrefix}-exhibition`}>
-              <span>{t("当期展览（选填）")}</span>
+              <span>{t("Current exhibition (optional)")}</span>
               <input
                 id={`${idPrefix}-exhibition`}
                 type="text"
                 value={exhibition}
                 maxLength={SPACE_EXHIBITION_MAX}
                 dir="auto"
-                placeholder={t("例如：清迈声音地景文献展（留空则不显示）")}
+                placeholder={t("Like Soundscapes of Chiang Mai (leave blank if none)")}
                 onChange={(e) => setExhibition(e.target.value)}
               />
             </label>
 
             <div className="sp-row2">
               <label className="sp-field" htmlFor={`${idPrefix}-category`}>
-                <span>{t("类型")}</span>
+                <span>{t("Type")}</span>
                 <select
                   id={`${idPrefix}-category`}
                   value={category}
@@ -1901,27 +1915,27 @@ function SpaceEditSheet({
               </label>
 
               <label className="sp-field" htmlFor={`${idPrefix}-cap`}>
-                <span>{t("容纳人数")}</span>
+                <span>{t("Capacity")}</span>
                 <input id={`${idPrefix}-cap`} type="number" min={0} max={9999} value={cap} onChange={(e) => setCap(e.target.value)} />
               </label>
             </div>
 
             <div className="sp-row2">
               <label className="sp-field" htmlFor={`${idPrefix}-place`}>
-                <span>{t("位置")}</span>
+                <span>{t("Location")}</span>
                 <input
                   id={`${idPrefix}-place`}
                   type="text"
                   value={place}
                   maxLength={SPACE_PLACE_MAX}
                   dir="auto"
-                  placeholder={t("例如：主楼二层内侧")}
+                  placeholder={t("Like Main Building, 2F")}
                   onChange={(e) => setPlace(e.target.value)}
                 />
               </label>
 
               <label className="sp-field" htmlFor={`${idPrefix}-hours`}>
-                <span>{t("开放时间")}</span>
+                <span>{t("Hours")}</span>
                 <input
                   id={`${idPrefix}-hours`}
                   type="text"
@@ -1935,33 +1949,33 @@ function SpaceEditSheet({
             </div>
 
             <label className="sp-field" htmlFor={`${idPrefix}-highlights`}>
-              <span>{t("空间亮点（选填，用逗号分隔）")}</span>
+              <span>{t("Highlights (optional, comma-separated)")}</span>
               <input
                 id={`${idPrefix}-highlights`}
                 type="text"
                 value={highlightsText}
                 maxLength={240}
                 dir="auto"
-                placeholder={t("例如：四路话筒，声学隔音，自然采光")}
+                placeholder={t("Like 4x mics, acoustic isolation, daylight")}
                 onChange={(e) => setHighlightsText(e.target.value)}
               />
             </label>
 
             <label className="sp-field" htmlFor={`${idPrefix}-about`}>
-              <span>{t("空间介绍")}</span>
+              <span>{t("About")}</span>
               <input
                 id={`${idPrefix}-about`}
                 type="text"
                 value={about}
                 maxLength={SPACE_ABOUT_MAX}
                 dir="auto"
-                placeholder={t("环境氛围、设备与使用礼仪")}
+                placeholder={t("Atmosphere, equipment and house etiquette")}
                 onChange={(e) => setAbout(e.target.value)}
               />
             </label>
 
             <label className="sp-field" htmlFor={`${idPrefix}-screen`}>
-              <span>{t("申请表单（选填）")}</span>
+              <span>{t("Request form (optional)")}</span>
               <select id={`${idPrefix}-screen`} value={screenForm} onChange={(e) => setScreenForm(e.target.value)}>
                 {screenOptions.map((opt) => (
                   <option key={opt.id || "_none"} value={opt.id}>
@@ -1975,13 +1989,13 @@ function SpaceEditSheet({
           <>
             <label className="sp-check-row">
               <input type="checkbox" checked={isOpenWalkin} onChange={(e) => setIsOpenWalkin(e.target.checked)} />
-              <span>{t("日常随时入座（仅办活动时申请时段）")}</span>
+              <span>{t("Open for daily walk-in (request slots only for events)")}</span>
             </label>
 
             {!isOpenWalkin ? (
               <>
                 <label className="sp-field" htmlFor={`${idPrefix}-basegroup`}>
-                  <span>{t("谁可以直接预订")}</span>
+                  <span>{t("Who can book instantly")}</span>
                   <select
                     id={`${idPrefix}-basegroup`}
                     value={baseGroup}
@@ -1997,19 +2011,19 @@ function SpaceEditSheet({
                       }
                     }}
                   >
-                    <option value="member">{t("所有成员")}</option>
-                    <option value="resident">{t("常驻居民")}</option>
-                    <option value="officer">{t("协调与策展人")}</option>
+                    <option value="member">{t("All members")}</option>
+                    <option value="resident">{t("Residents")}</option>
+                    <option value="officer">{t("Coordinators & curators")}</option>
                     {(board.cohorts?.cohortList?.length ?? 0) > 0 || baseGroup === "cohort" ? (
-                      <option value="cohort">{t("按大使馆组合人群")}</option>
+                      <option value="cohort">{t("By Embassy cohort")}</option>
                     ) : null}
-                    <option value="none">{t("均需主理人确认")}</option>
+                    <option value="none">{t("Everyone requests confirmation")}</option>
                   </select>
                 </label>
 
                 {baseGroup === "cohort" && (board.cohorts?.cohortList?.length ?? 0) > 0 ? (
                   <label className="sp-field" htmlFor={`${idPrefix}-cohort`}>
-                    <span>{t("选择组合人群")}</span>
+                    <span>{t("Choose cohort")}</span>
                     <select id={`${idPrefix}-cohort`} value={cohortRef} onChange={(e) => setCohortRef(e.target.value)}>
                       {(board.cohorts?.cohortList ?? []).map((c) => (
                         <option key={c.slug} value={c.slug}>
@@ -2022,7 +2036,7 @@ function SpaceEditSheet({
 
                 {baseGroup !== "none" && baseGroup !== "cohort" && credentialChoices.length > 0 ? (
                   <div className="sp-field">
-                    <span>{t("还需持有任一身份或纪念章（不选则不限）")}</span>
+                    <span>{t("Also require any of these roles or keepsakes (optional)")}</span>
                     <div className="sp-slot-pills">
                       {credentialChoices.map((c) => {
                         const on = needAny.includes(c.id);
@@ -2043,7 +2057,7 @@ function SpaceEditSheet({
 
                 <label className="sp-check-row">
                   <input type="checkbox" checked={requireCheckin} onChange={(e) => setRequireCheckin(e.target.checked)} />
-                  <span>{t("开场 15 分钟内扫码签到，未到场暂停 7 天直接预订")}</span>
+                  <span>{t("Require QR check-in within 15 min (7-day pause on no-show)")}</span>
                 </label>
 
                 {edit?.graceMin && venueQrToken ? (
@@ -2058,17 +2072,17 @@ function SpaceEditSheet({
                             className="btn sm"
                             onClick={() => {
                               void copyText(qrToken).then((ok) => {
-                                if (ok) toast(t("已复制签到码"));
+                                if (ok) toast(t("Check-in code copied"));
                               });
                             }}
                           >
-                            {t("复制签到码")}
+                            {t("Copy Code")}
                           </button>
                         ) : null}
                       </div>
                     ) : (
                       <button type="button" className="btn sm" disabled={busy} onClick={() => void showDoorQr()}>
-                        {t("查看门口签到码")}
+                        {t("Show Door Check-in QR")}
                       </button>
                     )}
                   </div>
@@ -2078,9 +2092,9 @@ function SpaceEditSheet({
 
             {canManageCity && (board.cohorts?.badges.length ?? 0) > 0 ? (
               <label className="sp-field" htmlFor={`${idPrefix}-steward`}>
-                <span>{t("委托空间主理身份（选填）")}</span>
+                <span>{t("Delegated steward role (optional)")}</span>
                 <select id={`${idPrefix}-steward`} value={stewardBadge} onChange={(e) => setStewardBadge(e.target.value)}>
-                  <option value="">{t("仅协调与策展人管理")}</option>
+                  <option value="">{t("Coordinators & curators only")}</option>
                   {(board.cohorts?.badges ?? []).map((b) => (
                     <option key={b.slug} value={b.slug}>
                       {b.title}
@@ -2099,7 +2113,7 @@ function SpaceEditSheet({
                   go(canManageCity ? "/embassy/roles" : "/role");
                 }}
               >
-                {canManageCity ? t("前往大使馆管理身份组 →") : t("打开身份组管理 →")}
+                {canManageCity ? t("Manage role groups in Embassy →") : t("Open role groups →")}
               </button>
             </div>
           </>
@@ -2139,7 +2153,7 @@ function CheckinSheet({
     try {
       await checkInHold(hold.id, token.trim());
       onClose();
-      toast(t("签到成功"));
+      toast(t("Check-in complete"));
     } catch (err) {
       setError(errMsg(err));
     }
@@ -2152,29 +2166,29 @@ function CheckinSheet({
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title={t("到场签到")}
-      closeLabel={t("关闭")}
+      title={t("Check In")}
+      closeLabel={t("Close")}
       {...(error ? { error } : {})}
       actions={
         <>
           <button type="button" className="btn" onClick={onClose}>
-            {t("取消")}
+            {t("Cancel")}
           </button>
           <button type="submit" form={`${idPrefix}-chkform`} className="btn sp-cta" disabled={busy}>
-            {t("确认签到")}
+            {t("Confirm Check-In")}
           </button>
         </>
       }
     >
       <form id={`${idPrefix}-chkform`} className="sp-form" onSubmit={submit}>
         <label className="sp-field" htmlFor={`${idPrefix}-qr`}>
-          <span>{t("门口签到码")}</span>
+          <span>{t("Door check-in code")}</span>
           <input
             id={`${idPrefix}-qr`}
             type="text"
             value={token}
             dir="auto"
-            placeholder={t("粘贴或扫描房间门口的签到码")}
+            placeholder={t("Paste or scan the code at the room entrance")}
             onChange={(e) => setToken(e.target.value)}
           />
         </label>

@@ -138,7 +138,7 @@ function materialsOfEvent(
     .filter((t) => t.body.event === eventRef)
     .map((t) => {
       const dur = takeDurationMs(t);
-      const title = noteTitleByTake.get(t.key) || t.body.title.trim() || "录音";
+      const title = noteTitleByTake.get(t.key) || t.body.title.trim() || "Recording";
       return { take: t, dur, title };
     })
     .sort((a, b) => {

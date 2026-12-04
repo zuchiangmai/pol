@@ -12,8 +12,8 @@ const MAX_PHOTO_BYTES = 4_000_000;
 function deviceHelpers(): Required<SpacesDevice> {
   return {
     async readImage(file: File): Promise<SpacePictureInput> {
-      if (!/^image\//.test(file.type)) throw new Error("仅支持图片文件");
-      if (file.size > MAX_PHOTO_BYTES) throw new Error("图片过大，请控制在 4 MB 以内");
+      if (!/^image\//.test(file.type)) throw new Error("Choose an image file.");
+      if (file.size > MAX_PHOTO_BYTES) throw new Error("Choose an image under 4 MB.");
       const bytes = new Uint8Array(await file.arrayBuffer());
       return { bytes, type: file.type || "image/jpeg" };
     },
@@ -29,14 +29,14 @@ function deviceHelpers(): Required<SpacesDevice> {
 }
 
 const unsupportedPhoto = async (): Promise<SpacePhotoDraft> => {
-  throw new Error("当前设备不支持图片存储");
+  throw new Error("Photo storage isn’t available on this device.");
 };
 const unsupportedQr = async (): Promise<string> => {
-  throw new Error("请先为该空间开启到场签到");
+  throw new Error("Turn on check-in for this space first.");
 };
 const noopAsync = async (): Promise<void> => {};
 const unsupportedBadge = async (): Promise<string> => {
-  throw new Error("仅协调者或策展人可管理空间");
+  throw new Error("Only coordinators or curators can manage spaces.");
 };
 
 export function apply(ctx: Context): void {

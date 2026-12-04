@@ -131,11 +131,11 @@ test("new words come with a new t, and the page is not drawn anew: what is typed
     setValue?.call(area, "写了一半");
     area.dispatchEvent(new Event("input", { bubbles: true }));
   });
+  expect(box.querySelector(".bb-post")?.textContent).toBe("张贴");
   await applyLanguages(["en"]);
   const t = domain("bulletin");
   act(() => root.render(<BulletinPage {...props} t={(s, v) => t(s, v)} />));
-  expect(box.querySelector(".bb-post")?.textContent).toBe(t("张贴"));
-  expect(box.querySelector(".bb-post")?.textContent).not.toBe("张贴");
+  expect(box.querySelector(".bb-post")?.textContent).toBe("Post");
   expect(box.querySelector(".bb-compose textarea")).toBe(area);
   expect(area.value).toBe("写了一半");
   await applyLanguages(["zh-Hans"]);

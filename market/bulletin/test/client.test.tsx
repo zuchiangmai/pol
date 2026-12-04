@@ -35,7 +35,7 @@ const BOARD: Board = {
 };
 
 test("the plugin comes up with the app's model, draws its page in main, says a refusal in the person's words, and goes with the app", async () => {
-  await applyLanguages(["en"]);
+  await applyLanguages(["zh-Hans"]);
   root = new Context();
   await root.plugin(ViewService);
   await root.plugin(renderer);
@@ -48,7 +48,7 @@ test("the plugin comes up with the app's model, draws its page in main, says a r
     sources: { board: cell(BOARD) },
     post: async () => true,
     takeDown: async () => {
-      throw new Error("仅协调者可张贴告示");
+      throw new Error("Only coordinators can post notices.");
     },
   };
   const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.bulletin", model) }, "bulletin"));
@@ -67,7 +67,7 @@ test("the plugin comes up with the app's model, draws its page in main, says a r
   (box.querySelector(".bb-off") as HTMLElement).click();
   await vi.waitFor(() => expect(box.querySelector("[data-yes]")).not.toBeNull());
   (box.querySelector("[data-yes]") as HTMLElement).click();
-  await vi.waitFor(() => expect(box.querySelector("#toast")?.textContent).toBe("Only coordinators can post notices."));
+  await vi.waitFor(() => expect(box.querySelector("#toast")?.textContent).toBe("仅协调者可张贴告示"));
 
   await app.dispose();
   await vi.waitFor(() => expect(box.querySelector(".bb")).toBeNull());

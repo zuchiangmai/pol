@@ -39,7 +39,7 @@ test("a person who reads English gets the desktop in English", () => {
 
   expect(tileMarks("Curation", undefined, { waiting: 4, label: "", unread: true }).label).toContain("4 waiting");
   expect(tileMarks("Curation", "boom", undefined).note).toBe("Couldn’t run");
-  expect(backTitle(null)).toBe("Home");
+  expect(backTitle(null)).toBe("Back to Home");
   expect(wordOf({ link: "down", pending: 0 }, false)?.text).toBe("Offline");
   const now = new Date(2026, 10, 18, 21, 40).getTime();
   expect(clockOf(new Date(2026, 10, 18, 21, 24).getTime(), now)).toBe("Today 9:24 PM");

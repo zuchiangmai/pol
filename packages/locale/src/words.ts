@@ -1,4 +1,4 @@
-import { applyPrefs, clockOpts, dirOf, fmt, lang, type T, domain as v02Domain } from "./locale/i18n.ts";
+import { applyPrefs, clockOpts, dirOf, fmt, format, lang, sourceLang, type T, domain as v02Domain } from "./locale/i18n.ts";
 
 export type { T, Values } from "./locale/i18n.ts";
 export { clockOpts, fmt, lang };
@@ -6,6 +6,26 @@ export { clockOpts, fmt, lang };
 /** The words of a domain. */
 export function domain(name: string): T {
   return v02Domain(name);
+}
+
+/** The words an app's pages are handed (`ctx.locale.bind`): its own domain's, then os's for what it does not say itself. */
+export function appWords(name: string): T {
+  const own = v02Domain(name);
+  if (name === "os") return own;
+  const common = v02Domain("os");
+  const t = ((src: string, values?: Parameters<T>[1]): string => {
+    const said = own(src, values);
+    let plain: string;
+    try {
+      plain = format(src, values, sourceLang(src));
+    } catch {
+      plain = src;
+    }
+    return said !== plain ? said : common(src, values);
+  }) as T;
+  Object.defineProperty(t, "domain", { value: name });
+  Object.defineProperty(t, "id", { value: own.id });
+  return t;
 }
 
 /** The direction of the language in use. */

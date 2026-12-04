@@ -73,8 +73,8 @@ const BOARD: SpacesBoard = {
   ],
 };
 
-test("registers in main, translates thrown refusal to English, and tears down on app unload", async () => {
-  await applyLanguages(["en"]);
+test("registers in main, says a thrown refusal in the person's words, and tears down on app unload", async () => {
+  await applyLanguages(["zh-Hans"]);
   root = new Context();
   await root.plugin(ViewService);
   await root.plugin(renderer);
@@ -91,7 +91,7 @@ test("registers in main, translates thrown refusal to English, and tears down on
     book: async () => "h2",
     cancelHold: async () => {},
     reviewHold: async () => {
-      throw new Error("仅协调者或策展人可审核");
+      throw new Error("Only coordinators or curators can review.");
     },
   };
 
@@ -103,7 +103,7 @@ test("registers in main, translates thrown refusal to English, and tears down on
   frame.open("spaces", "review");
   await vi.waitFor(() => expect(box.querySelector(".sp-item .btn.accent")).not.toBeNull(), { timeout: 5000 });
   (box.querySelector(".sp-item .btn.accent") as HTMLElement).click();
-  await vi.waitFor(() => expect(box.querySelector("#toast")?.textContent).toBe("Only coordinators or curators can review."));
+  await vi.waitFor(() => expect(box.querySelector("#toast")?.textContent).toBe("仅协调者或策展人可审核"));
 
   frame.open("spaces");
   await vi.waitFor(() => expect(box.querySelectorAll(".sp-chips .chip").length).toBe(2));

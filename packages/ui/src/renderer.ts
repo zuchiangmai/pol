@@ -7,7 +7,7 @@ import { VERSION } from "./version.ts";
 
 export const name = "ui-renderer";
 export const inject: string[] = [];
-export const about = { title: "渲染器", summary: "插槽注册表与 React 渲染器，照 DeepSeek Harness", version: VERSION };
+export const about = { title: "Renderer", summary: "Slot registry and React renderer built on DeepSeek Harness", version: VERSION };
 
 function mountRenderer(ctx: Context, renderer: Awaited<ReturnType<typeof loadRenderer>>): void {
   renderer.apply(ctx);

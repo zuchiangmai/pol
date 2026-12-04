@@ -56,12 +56,12 @@ type ModalState =
 const errMsg = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 function termLabel(term: CohortTermId, cohorts: FoldedCohorts | null, t: T): string {
-  if (term === "city:member") return t("全部成员");
-  if (term === "city:resident") return t("常驻居民");
-  if (term === "city:curator") return t("策展人");
-  if (term === "city:coordinator") return t("协调者");
-  if (term === "city:builder") return t("建设者");
-  if (term === "fact:spaces:cooldown") return t("近期未按时签到");
+  if (term === "city:member") return t("All members");
+  if (term === "city:resident") return t("Residents");
+  if (term === "city:curator") return t("Curator");
+  if (term === "city:coordinator") return t("Coordinator");
+  if (term === "city:builder") return t("Builders");
+  if (term === "fact:spaces:cooldown") return t("Recent no-show cooldown");
   if (term.startsWith("badge:")) {
     const slug = term.slice(6);
     return cohorts?.badges.find((b) => b.slug === slug)?.title ?? slug;
@@ -69,7 +69,7 @@ function termLabel(term: CohortTermId, cohorts: FoldedCohorts | null, t: T): str
   if (term.startsWith("fact:poap:")) {
     const id = term.slice(10);
     const hit = cohorts?.poaps.find((p) => p.id === id);
-    return hit ? `${t("纪念章")} · ${hit.title}` : t("纪念章");
+    return hit ? `${t("POAP")} · ${hit.title}` : t("POAP");
   }
   if (term.startsWith("cohort:")) {
     const slug = term.slice(7);
@@ -82,9 +82,9 @@ function issuerSummary(issuer: CohortExpr, cohorts: FoldedCohorts | null, t: T):
   if (issuer.op === "atom") return termLabel(issuer.id, cohorts, t);
   if (issuer.op === "ref") return cohorts?.cohortTitles.get(issuer.cohort) ?? issuer.cohort;
   if (issuer.op === "any" && issuer.of.every((c) => c.op === "atom" && (c.id === "city:coordinator" || c.id === "city:curator"))) {
-    return t("协调者与策展人");
+    return t("Coordinators & Curators");
   }
-  return t("指定身份组");
+  return t("Designated role group");
 }
 
 function matchingResidents(expr: CohortExpr | null, cohorts: FoldedCohorts | null, residents: readonly string[]): readonly string[] {
@@ -158,7 +158,7 @@ function BadgeRow({
     try {
       await grantBadge({ badge: badge.slug, subject: effectiveDid, ...(note.trim() ? { note: note.trim() } : {}) });
       setNote("");
-      toast(t("已发放"));
+      toast(t("Granted"));
     } catch (err) {
       toast(errMsg(err), true);
     }
@@ -170,7 +170,7 @@ function BadgeRow({
     setBusy(true);
     try {
       await revokeBadge(badge.slug, subject);
-      toast(t("已移除"));
+      toast(t("Removed"));
     } catch (err) {
       toast(errMsg(err), true);
     }
@@ -182,18 +182,18 @@ function BadgeRow({
       <div className="rl-card-head">
         <div className="rl-card-title-row">
           <h3 dir="auto">{badge.title}</h3>
-          <span className="rl-pill ok">{t("{n} 人持有", { n: badge.holders.length })}</span>
+          <span className="rl-pill ok">{t("{n, plural, one {# holder} other {# holders}}", { n: badge.holders.length })}</span>
           <Unsent pending={badge.pending} />
         </div>
         {!closed && board.canManage ? (
           <button type="button" className="btn ghost sm" onClick={onEdit}>
-            {t("编辑")}
+            {t("Edit")}
           </button>
         ) : null}
       </div>
 
       <p className="rl-meta">
-        {[badge.about, `${t("发证人")}：${issuerSummary(badge.issuer, board.cohorts, t)}`].filter(Boolean).join(" · ")}
+        {[badge.about, `${t("Issuers")}：${issuerSummary(badge.issuer, board.cohorts, t)}`].filter(Boolean).join(" · ")}
       </p>
 
       {badge.holders.length > 0 ? (
@@ -205,17 +205,17 @@ function BadgeRow({
               useName={useName}
               canRevoke={mayIssue}
               onRevoke={() => void doRevoke(h.subject)}
-              removeLabel={t("移除")}
+              removeLabel={t("Remove")}
             />
           ))}
         </div>
       ) : (
-        <p className="rl-empty-line">{t("暂未发放给任何成员")}</p>
+        <p className="rl-empty-line">{t("Not granted to anyone yet")}</p>
       )}
 
       {mayIssue && candidates.length > 0 ? (
         <div className="rl-grant-bar">
-          <select aria-label={t("选择居民")} value={effectiveDid} onChange={(e) => setSelectedDid(e.target.value)}>
+          <select aria-label={t("Select resident")} value={effectiveDid} onChange={(e) => setSelectedDid(e.target.value)}>
             {candidates.map((did) => (
               <ResidentOption key={did} did={did} useName={useName} />
             ))}
@@ -225,11 +225,11 @@ function BadgeRow({
             value={note}
             maxLength={ROLE_GRANT_NOTE_MAX}
             dir="auto"
-            placeholder={t("备注（选填）")}
+            placeholder={t("Note (optional)")}
             onChange={(e) => setNote(e.target.value)}
           />
           <button type="button" className="btn sm rl-cta" disabled={busy || !effectiveDid} onClick={() => void doGrant()}>
-            {t("发放给居民")}
+            {t("Grant to resident")}
           </button>
         </div>
       ) : null}
@@ -265,12 +265,12 @@ function CohortRow({
       <div className="rl-card-head">
         <div className="rl-card-title-row">
           <h3 dir="auto">{cohort.title}</h3>
-          <span className="rl-pill">{t("命中 {n} 人", { n: matched.length })}</span>
+          <span className="rl-pill">{t("{n, plural, one {# match} other {# matches}}", { n: matched.length })}</span>
           <Unsent pending={cohort.pending} />
         </div>
         {!closed && board.canManage ? (
           <button type="button" className="btn ghost sm" onClick={onEdit}>
-            {t("编辑")}
+            {t("Edit")}
           </button>
         ) : null}
       </div>
@@ -284,22 +284,22 @@ function CohortRow({
       <div className="rl-rules">
         {spec.baseGroup !== "any" ? (
           <span className="rl-rule-pill">
-            {spec.baseGroup === "member" ? t("全部成员") : spec.baseGroup === "resident" ? t("常驻居民") : t("协调者与策展人")}
+            {spec.baseGroup === "member" ? t("All members") : spec.baseGroup === "resident" ? t("Residents") : t("Coordinators & Curators")}
           </span>
         ) : null}
         {spec.requireAll.map((term) => (
           <span key={`all-${term}`} className="rl-rule-pill all">
-            {`${t("且")} ${termLabel(term, board.cohorts, t)}`}
+            {`${t("AND")} ${termLabel(term, board.cohorts, t)}`}
           </span>
         ))}
         {spec.requireAny.length > 0 ? (
           <span className="rl-rule-pill any">
-            {`${t("任一")}：${spec.requireAny.map((term) => termLabel(term, board.cohorts, t)).join(" / ")}`}
+            {`${t("ANY")}：${spec.requireAny.map((term) => termLabel(term, board.cohorts, t)).join(" / ")}`}
           </span>
         ) : null}
         {spec.excludeAny.map((term) => (
           <span key={`exc-${term}`} className="rl-rule-pill exc">
-            {`${t("排除")} ${termLabel(term, board.cohorts, t)}`}
+            {`${t("EXCLUDE")} ${termLabel(term, board.cohorts, t)}`}
           </span>
         ))}
       </div>
@@ -311,12 +311,12 @@ function CohortRow({
           ))}
           {matched.length > 8 ? (
             <button type="button" className="rl-more-btn" onClick={() => setShowAll((v) => !v)}>
-              {showAll ? t("收起") : t("还有 {n} 人", { n: matched.length - 8 })}
+              {showAll ? t("Collapse") : t("+{n} more", { n: matched.length - 8 })}
             </button>
           ) : null}
         </div>
       ) : (
-        <p className="rl-empty-line">{t("当前没有符合条件的居民")}</p>
+        <p className="rl-empty-line">{t("No residents match yet")}</p>
       )}
     </article>
   );
@@ -352,7 +352,7 @@ function BadgeEditSheet({
   const submit = async (): Promise<void> => {
     if (busy) return;
     if (!title.trim()) {
-      setError(t("请填写身份名称"));
+      setError(t("Please enter a badge title"));
       return;
     }
     setBusy(true);
@@ -365,7 +365,7 @@ function BadgeEditSheet({
         ...(issuerSlug ? { issuer: { op: "atom", id: `badge:${issuerSlug}` } } : {}),
       });
       onClose();
-      toast(edit ? t("已更新") : t("已创建身份"));
+      toast(edit ? t("Updated") : t("Badge created"));
     } catch (err) {
       setError(errMsg(err));
     }
@@ -379,7 +379,7 @@ function BadgeEditSheet({
     try {
       await removeBadge(edit.slug);
       onClose();
-      toast(t("已删除"));
+      toast(t("Deleted"));
     } catch (err) {
       setError(errMsg(err));
     }
@@ -392,64 +392,64 @@ function BadgeEditSheet({
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title={edit ? t("编辑专项身份") : t("新建专项身份")}
-      closeLabel={t("关闭")}
+      title={edit ? t("Edit badge") : t("New badge")}
+      closeLabel={t("Close")}
       {...(error ? { error } : {})}
       actions={
         <>
           {edit ? (
             confirmRemove ? (
               <button type="button" className="btn rl-danger rl-left" disabled={busy} onClick={() => void doRemove()}>
-                {t("确认删除")}
+                {t("Confirm delete")}
               </button>
             ) : (
               <button type="button" className="btn ghost rl-left" disabled={busy} onClick={() => setConfirmRemove(true)}>
-                {t("删除")}
+                {t("Delete")}
               </button>
             )
           ) : null}
           <button type="button" className="btn" onClick={onClose}>
-            {t("取消")}
+            {t("Cancel")}
           </button>
           <button type="button" className="btn rl-cta" disabled={busy} onClick={() => void submit()}>
-            {edit ? t("保存") : t("创建")}
+            {edit ? t("Save") : t("Create")}
           </button>
         </>
       }
     >
       <div className="rl-form">
         <label className="rl-field">
-          <span>{t("身份名称")}</span>
+          <span>{t("Badge name")}</span>
           <input
             type="text"
             value={title}
             maxLength={ROLE_BADGE_TITLE_MAX}
             dir="auto"
-            placeholder={t("例如：音频证、播客主理、驻地艺术家")}
+            placeholder={t("e.g., Audio Pass, Podcast Steward, Artist")}
             onChange={(e) => setTitle(e.target.value)}
           />
         </label>
 
         <label className="rl-field">
-          <span>{t("用途说明（选填）")}</span>
+          <span>{t("Purpose (optional)")}</span>
           <input
             type="text"
             value={about}
             maxLength={ROLE_BADGE_ABOUT_MAX}
             dir="auto"
-            placeholder={t("例如：完成录音室设备培训后发放")}
+            placeholder={t("e.g., Granted after studio equipment orientation")}
             onChange={(e) => setAbout(e.target.value)}
           />
         </label>
 
         {otherBadges.length > 0 ? (
           <label className="rl-field">
-            <span>{t("谁可以发放此身份")}</span>
+            <span>{t("Who can issue this badge")}</span>
             <select value={issuerSlug} onChange={(e) => setIssuerSlug(e.target.value)}>
-              <option value="">{t("默认：协调者与策展人")}</option>
+              <option value="">{t("Default: Coordinators & Curators")}</option>
               {otherBadges.map((b) => (
                 <option key={b.slug} value={b.slug}>
-                  {t("委托给「{title}」持有人", { title: b.title })}
+                  {t('Delegate to "{title}" holders', { title: b.title })}
                 </option>
               ))}
             </select>
@@ -492,27 +492,27 @@ function CohortEditSheet({
 
   const termChoices = useMemo(() => {
     const list: Array<{ readonly id: CohortTermId; readonly label: string }> = [
-      { id: "city:resident", label: t("常驻居民") },
-      { id: "city:curator", label: t("策展人") },
-      { id: "city:coordinator", label: t("协调者") },
-      { id: "city:builder", label: t("建设者") },
+      { id: "city:resident", label: t("Residents") },
+      { id: "city:curator", label: t("Curator") },
+      { id: "city:coordinator", label: t("Coordinator") },
+      { id: "city:builder", label: t("Builders") },
     ];
     for (const b of board.cohorts?.badges ?? []) {
       list.push({ id: `badge:${b.slug}`, label: b.title });
     }
     for (const p of board.cohorts?.poaps ?? []) {
-      list.push({ id: `fact:poap:${p.id}`, label: `${t("纪念章")} · ${p.title}` });
+      list.push({ id: `fact:poap:${p.id}`, label: `${t("POAP")} · ${p.title}` });
     }
     for (const c of board.cohorts?.cohortList ?? []) {
       if (c.slug !== edit?.slug) {
-        list.push({ id: `cohort:${c.slug}`, label: `${t("人群")} · ${c.title}` });
+        list.push({ id: `cohort:${c.slug}`, label: `${t("Cohort")} · ${c.title}` });
       }
     }
     return list;
   }, [board.cohorts, edit?.slug, t]);
 
   const excludeChoices = useMemo(
-    () => [...termChoices, { id: "fact:spaces:cooldown" as CohortTermId, label: t("近期未按时签到") }],
+    () => [...termChoices, { id: "fact:spaces:cooldown" as CohortTermId, label: t("Recent no-show cooldown") }],
     [termChoices, t],
   );
 
@@ -531,11 +531,11 @@ function CohortEditSheet({
   const submit = async (): Promise<void> => {
     if (busy) return;
     if (!title.trim()) {
-      setError(t("请填写组合人群名称"));
+      setError(t("Please enter a cohort name"));
       return;
     }
     if (!liveExpr) {
-      setError(t("请至少选择一个身份条件"));
+      setError(t("Please select at least one condition"));
       return;
     }
     setBusy(true);
@@ -548,7 +548,7 @@ function CohortEditSheet({
         expr: liveExpr,
       });
       onClose();
-      toast(edit ? t("已更新") : t("已创建组合人群"));
+      toast(edit ? t("Updated") : t("Cohort created"));
     } catch (err) {
       setError(errMsg(err));
     }
@@ -562,7 +562,7 @@ function CohortEditSheet({
     try {
       await removeCohort(edit.slug);
       onClose();
-      toast(t("已删除"));
+      toast(t("Deleted"));
     } catch (err) {
       setError(errMsg(err));
     }
@@ -575,68 +575,68 @@ function CohortEditSheet({
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title={edit ? t("编辑组合人群") : t("新建组合人群")}
-      closeLabel={t("关闭")}
+      title={edit ? t("Edit cohort") : t("New cohort")}
+      closeLabel={t("Close")}
       {...(error ? { error } : {})}
       actions={
         <>
           {edit ? (
             confirmRemove ? (
               <button type="button" className="btn rl-danger rl-left" disabled={busy} onClick={() => void doRemove()}>
-                {t("确认删除")}
+                {t("Confirm delete")}
               </button>
             ) : (
               <button type="button" className="btn ghost rl-left" disabled={busy} onClick={() => setConfirmRemove(true)}>
-                {t("删除")}
+                {t("Delete")}
               </button>
             )
           ) : null}
           <button type="button" className="btn" onClick={onClose}>
-            {t("取消")}
+            {t("Cancel")}
           </button>
           <button type="button" className="btn rl-cta" disabled={busy || !liveExpr} onClick={() => void submit()}>
-            {edit ? t("保存") : t("创建")}
+            {edit ? t("Save") : t("Create")}
           </button>
         </>
       }
     >
       <div className="rl-form">
         <label className="rl-field">
-          <span>{t("人群名称")}</span>
+          <span>{t("Cohort name")}</span>
           <input
             type="text"
             value={title}
             maxLength={ROLE_COHORT_TITLE_MAX}
             dir="auto"
-            placeholder={t("例如：认证播客创作者、活跃居民")}
+            placeholder={t("e.g., Verified Podcasters, Active Residents")}
             onChange={(e) => setTitle(e.target.value)}
           />
         </label>
 
         <label className="rl-field">
-          <span>{t("说明（选填）")}</span>
+          <span>{t("Description (optional)")}</span>
           <input
             type="text"
             value={about}
             maxLength={ROLE_COHORT_ABOUT_MAX}
             dir="auto"
-            placeholder={t("供空间、播客与活动直接选用")}
+            placeholder={t("Reusable across Spaces, Podcast, and Events")}
             onChange={(e) => setAbout(e.target.value)}
           />
         </label>
 
         <label className="rl-field">
-          <span>{t("基础范围")}</span>
+          <span>{t("Base audience")}</span>
           <select value={baseGroup} onChange={(e) => setBaseGroup(e.target.value as CohortBuilderSpec["baseGroup"])}>
-            <option value="resident">{t("常驻居民")}</option>
-            <option value="member">{t("全部成员")}</option>
-            <option value="officer">{t("协调者与策展人")}</option>
-            <option value="any">{t("不限（按下方条件自由组合）")}</option>
+            <option value="resident">{t("Residents")}</option>
+            <option value="member">{t("All members")}</option>
+            <option value="officer">{t("Coordinators & Curators")}</option>
+            <option value="any">{t("Any (compose from conditions below)")}</option>
           </select>
         </label>
 
         <div className="rl-field">
-          <span>{t("必须同时满足（且）")}</span>
+          <span>{t("Must match all (AND)")}</span>
           <div className="rl-pick-grid">
             {termChoices.map((c) => {
               const on = requireAll.includes(c.id);
@@ -655,7 +655,7 @@ function CohortEditSheet({
         </div>
 
         <div className="rl-field">
-          <span>{t("满足任一即可（或）")}</span>
+          <span>{t("Match any of (OR)")}</span>
           <div className="rl-pick-grid">
             {termChoices.map((c) => {
               const on = requireAny.includes(c.id);
@@ -674,7 +674,7 @@ function CohortEditSheet({
         </div>
 
         <div className="rl-field">
-          <span>{t("排除以下人群（不包含）")}</span>
+          <span>{t("Exclude (NOT)")}</span>
           <div className="rl-pick-grid">
             {excludeChoices.map((c) => {
               const on = excludeAny.includes(c.id);
@@ -694,8 +694,8 @@ function CohortEditSheet({
 
         <div className="rl-preview-box">
           <div className="rl-preview-head">
-            <span>{t("实时预览")}</span>
-            <b>{t("命中 {n} 人", { n: liveMatched.length })}</b>
+            <span>{t("Live preview")}</span>
+            <b>{t("{n, plural, one {# match} other {# matches}}", { n: liveMatched.length })}</b>
           </div>
           {liveMatched.length > 0 ? (
             <div className="rl-chips">
@@ -705,7 +705,7 @@ function CohortEditSheet({
               {liveMatched.length > 12 ? <span className="rl-more-hint">{`+${fmt.number(liveMatched.length - 12)}`}</span> : null}
             </div>
           ) : (
-            <p className="rl-empty-line">{t("当前条件未命中任何居民")}</p>
+            <p className="rl-empty-line">{t("No residents match current rules")}</p>
           )}
         </div>
       </div>
@@ -748,23 +748,23 @@ function RoleWorkbench({
   const cohortList = board.cohorts?.cohortList ?? [];
 
   if (loading) {
-    return <SectionSkeleton variant="rows" rows={4} label={t("身份组")} />;
+    return <SectionSkeleton variant="rows" rows={4} label={t("Role Groups")} />;
   }
 
   if (!board.city) {
-    return <EmptyState title={t("暂无所在的城")} />;
+    return <EmptyState title={t("No cities yet")} />;
   }
 
   return (
     <div className={embedded ? "rl-embed" : "rl-body"}>
       <div className="rl-top">
-        <nav className="rl-tabs" aria-label={t("身份组")}>
+        <nav className="rl-tabs" aria-label={t("Role Groups")}>
           <button type="button" className={tab === "badges" ? "rl-tab on" : "rl-tab"} onClick={() => setTab("badges")}>
-            <span>{t("专项身份")}</span>
+            <span>{t("Badges")}</span>
             {badges.length > 0 ? <i className="rl-count">{fmt.number(badges.length)}</i> : null}
           </button>
           <button type="button" className={tab === "cohorts" ? "rl-tab on" : "rl-tab"} onClick={() => setTab("cohorts")}>
-            <span>{t("组合人群")}</span>
+            <span>{t("Cohorts")}</span>
             {cohortList.length > 0 ? <i className="rl-count">{fmt.number(cohortList.length)}</i> : null}
           </button>
         </nav>
@@ -773,11 +773,11 @@ function RoleWorkbench({
           <div className="rl-top-acts">
             {tab === "badges" ? (
               <button type="button" className="btn rl-cta" onClick={() => setModal({ kind: "badge" })}>
-                {t("新建身份")}
+                {t("New badge", { $ctx: "badges tab button" })}
               </button>
             ) : (
               <button type="button" className="btn rl-cta" onClick={() => setModal({ kind: "cohort" })}>
-                {t("新建组合")}
+                {t("New cohort", { $ctx: "cohorts tab button" })}
               </button>
             )}
           </div>
@@ -787,12 +787,14 @@ function RoleWorkbench({
       {tab === "badges" ? (
         badges.length === 0 ? (
           <EmptyState
-            title={t("暂无专项身份")}
-            description={board.canManage && !closed ? t("创建如「音频证」「播客主理」等身份，供空间、播客和活动共用") : undefined}
+            title={t("No badges yet")}
+            description={
+              board.canManage && !closed ? t("Create badges like Audio Pass or Podcast Steward for Spaces, Podcast, and Events") : undefined
+            }
             action={
               board.canManage && !closed ? (
                 <button type="button" className="btn rl-cta" onClick={() => setModal({ kind: "badge" })}>
-                  {t("新建身份")}
+                  {t("New badge", { $ctx: "badges tab button" })}
                 </button>
               ) : undefined
             }
@@ -817,14 +819,14 @@ function RoleWorkbench({
         )
       ) : cohortList.length === 0 ? (
         <EmptyState
-          title={t("暂无组合人群")}
+          title={t("No cohorts yet")}
           description={
-            board.canManage && !closed ? t("用「且 / 或 / 排除」自由组合居民职务、专项身份与纪念章，供各应用直接选用") : undefined
+            board.canManage && !closed ? t("Compose resident roles, badges, and POAPs with AND / OR / EXCLUDE rules") : undefined
           }
           action={
             board.canManage && !closed ? (
               <button type="button" className="btn rl-cta" onClick={() => setModal({ kind: "cohort" })}>
-                {t("新建组合")}
+                {t("New cohort", { $ctx: "cohorts tab button" })}
               </button>
             ) : undefined
           }
@@ -916,8 +918,8 @@ export function RolePage(props: RolePageProps): ReactNode {
   } = props;
   const board = useBoard((b) => b);
   const cityReady = useCity((c) => c.loaded);
-  const title = useApps((apps) => apps.find((a) => a.name === "role")?.title ?? t("身份组"));
-  const plain = <PageBar title={title} picture={<Picture art="seal" />} back={{ label: t("返回桌面"), go: () => go("/") }} />;
+  const title = useApps((apps) => apps.find((a) => a.name === "role")?.title ?? t("Role Groups"));
+  const plain = <PageBar title={title} picture={<Picture art="seal" />} back={{ label: t("Back to Home"), go: () => go("/") }} />;
   const bar = renderFactorySlot("city.bar", { title, picture: { art: "seal" } }, { fallback: plain });
   const line = renderFactorySlot("city.line", {});
   return (

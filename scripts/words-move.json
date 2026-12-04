@@ -661,7 +661,7 @@
       "zh": "审核活动、管理发起人和常用地点",
       "ctxZh": "manifest.about",
       "do": "en",
-      "value": "Review events and manage organizers and usual places."
+      "value": "Review events and manage hosts and usual places."
     },
     {
       "domain": "curate",
@@ -1425,6 +1425,13 @@
       "ctxZh": "",
       "do": "ctx",
       "value": "cohorts tab button"
+    },
+    {
+      "domain": "zutalk",
+      "zh": "{h} 小时",
+      "ctxZh": "",
+      "do": "ctx",
+      "value": "hours, spelled out"
     }
   ],
   "keep": ["packages/locale/src/said/server.ts", "packages/locale/src/locale/i18n.ts", "packages/contract/src/refusal.ts"]

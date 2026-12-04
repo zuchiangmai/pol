@@ -160,7 +160,7 @@ function R2ConfigCard({
         encryptVault: form.encryptVault,
       });
       setSheetOpen(false);
-      toast(t("已保存 R2 配置"));
+      toast(t("R2 settings saved"));
     } catch (err) {
       toast(err instanceof Error ? err.message : String(err), true);
     }
@@ -173,7 +173,9 @@ function R2ConfigCard({
     }
     try {
       const res = await pushToR2(owner);
-      toast(res.encryptedTracks > 0 ? `${t("已推送 RSS 与加密母带")} (${res.encryptedTracks})` : t("已推送至 R2 订阅源"));
+      toast(
+        res.encryptedTracks > 0 ? `${t("RSS feed and encrypted tracks uploaded")} (${res.encryptedTracks})` : t("Uploaded to the R2 feed"),
+      );
     } catch (err) {
       toast(err instanceof Error ? err.message : String(err), true);
     }
@@ -185,10 +187,10 @@ function R2ConfigCard({
         <div className="pod-r2-hd">
           <span className="pod-r2-title">
             <i className={`pod-r2-dot ${ready ? "ready" : ""}`} />
-            <span>{t("R2 订阅源")}</span>
+            <span>{t("R2 Feed")}</span>
           </span>
           <button type="button" className="pod-r2-btn" onClick={openConfigSheet}>
-            {t("设置")}
+            {t("Settings")}
           </button>
         </div>
       ) : null}
@@ -200,27 +202,29 @@ function R2ConfigCard({
             type="button"
             className="pod-r2-btn"
             onClick={async () => {
-              if (await copy(feedUrl)) toast(t("已复制 RSS 地址"));
+              if (await copy(feedUrl)) toast(t("RSS feed URL copied"));
             }}
           >
-            {t("复制")}
+            {t("Copy")}
           </button>
         </div>
       ) : (
-        <span style={{ color: "var(--ui-muted)" }}>{t("自带 S3 / R2 托管公开 RSS，分轨母带端到端加密备份")}</span>
+        <span style={{ color: "var(--ui-muted)" }}>
+          {t("Host a public RSS feed on your own S3 or R2 storage, with end-to-end encrypted backups of the original tracks.")}
+        </span>
       )}
 
       <div className="pod-r2-actions">
         <span style={{ fontSize: "11.5px", color: "var(--ui-muted)" }}>
-          {status.busy ? t(status.step) : cfg.encryptVault ? t("AES-256 母带加密已开") : t("仅推送公开 RSS")}
+          {status.busy ? t(status.step) : cfg.encryptVault ? t("AES-256 backup encryption is on") : t("Public RSS feed only")}
         </span>
         {owner && pushToR2 ? (
           <button type="button" className="pod-r2-btn primary" disabled={status.busy || !owner.activeDraft} onClick={handlePush}>
-            {status.busy ? t("推送中…") : ready ? t("推送至 R2") : t("配置 R2")}
+            {status.busy ? t("Uploading…") : ready ? t("Upload to R2") : t("Set Up R2")}
           </button>
         ) : (
           <button type="button" className="pod-r2-btn primary" onClick={openConfigSheet}>
-            {ready ? t("设置") : t("配置 R2")}
+            {ready ? t("Settings") : t("Set Up R2")}
           </button>
         )}
       </div>
@@ -228,22 +232,22 @@ function R2ConfigCard({
       <Sheet
         open={form.sheetOpen}
         onOpenChange={setSheetOpen}
-        title={t("S3 / Cloudflare R2 设置")}
-        closeLabel={t("关闭")}
+        title={t("S3 or Cloudflare R2 Settings")}
+        closeLabel={t("Close")}
         actions={
           <div style={{ display: "flex", gap: "8px", justifyContent: "flex-end" }}>
             <button type="button" className="pod-r2-btn" onClick={() => setSheetOpen(false)}>
-              {t("取消")}
+              {t("Cancel")}
             </button>
             <button type="button" className="pod-r2-btn primary" onClick={() => void handleSave()}>
-              {t("保存")}
+              {t("Save")}
             </button>
           </div>
         }
       >
         <form onSubmit={(e) => void handleSave(e)} style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
           <label className="pod-r2-field">
-            <span>{t("S3 接口地址")}</span>
+            <span>{t("S3 endpoint")}</span>
             <input
               type="url"
               className="pod-r2-input"
@@ -254,16 +258,16 @@ function R2ConfigCard({
           </label>
           <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: "8px" }}>
             <label className="pod-r2-field">
-              <span>{t("存储桶")}</span>
+              <span>{t("Bucket")}</span>
               <input type="text" className="pod-r2-input" value={form.bucket} onChange={(e) => patchField({ bucket: e.target.value })} />
             </label>
             <label className="pod-r2-field">
-              <span>{t("区域")}</span>
+              <span>{t("Region")}</span>
               <input type="text" className="pod-r2-input" value={form.region} onChange={(e) => patchField({ region: e.target.value })} />
             </label>
           </div>
           <label className="pod-r2-field">
-            <span>{t("访问密钥 ID")}</span>
+            <span>{t("Access key ID")}</span>
             <input
               type="text"
               className="pod-r2-input"
@@ -272,7 +276,7 @@ function R2ConfigCard({
             />
           </label>
           <label className="pod-r2-field">
-            <span>{t("访问密钥 Secret")}</span>
+            <span>{t("Secret access key")}</span>
             <input
               type="password"
               className="pod-r2-input"
@@ -281,7 +285,7 @@ function R2ConfigCard({
             />
           </label>
           <label className="pod-r2-field">
-            <span>{t("公开访问域名")}</span>
+            <span>{t("Public URL")}</span>
             <input
               type="url"
               className="pod-r2-input"
@@ -292,7 +296,7 @@ function R2ConfigCard({
           </label>
 
           <div className="pod-r2-switch">
-            <span>{t("分轨母带端到端加密备份")}</span>
+            <span>{t("End-to-end encrypted backup of original tracks")}</span>
             <button
               type="button"
               role="switch"
@@ -300,7 +304,7 @@ function R2ConfigCard({
               className="pod-r2-btn"
               onClick={() => patchField({ encryptVault: !form.encryptVault })}
             >
-              {form.encryptVault ? t("开启") : t("关闭")}
+              {form.encryptVault ? t("On") : t("Close")}
             </button>
           </div>
 
@@ -311,20 +315,20 @@ function R2ConfigCard({
                 type="button"
                 className="pod-r2-btn"
                 onClick={async () => {
-                  if (await copy(cfg.vaultKeyHex)) toast(t("已复制加密主密钥"));
+                  if (await copy(cfg.vaultKeyHex)) toast(t("Master encryption key copied"));
                 }}
               >
-                {t("复制密钥")}
+                {t("Copy Key")}
               </button>
               <button
                 type="button"
                 className="pod-r2-btn"
                 onClick={async () => {
                   await rotateVaultKey();
-                  toast(t("已轮换加密主密钥"));
+                  toast(t("Master encryption key replaced"));
                 }}
               >
-                {t("轮换")}
+                {t("Replace Key")}
               </button>
             </div>
           </div>
@@ -339,13 +343,13 @@ export function R2Page(props: R2PageProps): ReactNode {
   const cfg = useConfig((c) => c);
   const status = useStatus((s) => s);
   const { form, openConfig, setSheetOpen, patchField } = useR2FormState(useStore, actions);
-  const title = useApps((apps) => apps.find((a) => a.name === "podcast-r2")?.title ?? t("R2 订阅源"));
+  const title = useApps((apps) => apps.find((a) => a.name === "podcast-r2")?.title ?? t("R2 Feed"));
   const barActions = (
     <button type="button" className="pod-r2-btn" onClick={() => openConfig(cfg)}>
-      {t("设置")}
+      {t("Settings")}
     </button>
   );
-  const plain = <PageBar title={title} picture={null} back={{ label: t("返回桌面"), go: () => go("/") }} actions={barActions} />;
+  const plain = <PageBar title={title} picture={null} back={{ label: t("Back to Home"), go: () => go("/") }} actions={barActions} />;
   const bar =
     renderFactorySlot(
       "city.bar",

@@ -127,9 +127,9 @@ export function cardOf(ctx: CardCtx): CardModel {
     async saveCard(input: SaveCardInput): Promise<void> {
       const view = ctx.city.now();
       const me = view.me ?? "";
-      if (me === "") throw refusal("请先登录");
-      if (view.did === "") throw refusal("当前未进入城邦");
-      if (view.closed !== undefined) throw refusal("这座城邦已封存");
+      if (me === "") throw refusal("Sign in first.");
+      if (view.did === "") throw refusal("Not in a city right now.");
+      if (view.closed !== undefined) throw refusal("This city has been archived.");
 
       const existing = await Cards.list(ctx.store, { to: view.did, by: me, key: "card" });
       const had = existing.find((c) => c.by === me && c.key === "card")?.body;

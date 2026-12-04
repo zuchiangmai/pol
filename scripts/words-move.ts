@@ -27,11 +27,12 @@ export interface MoveData {
   readonly keep: readonly string[];
 }
 
-/** The language files after a move, each changed code file's new text by path, and what stopped the move. */
+/** The language files after a move, each changed code file's new text by path, what stopped the move, and what it left for a hand. */
 export interface Moved {
   readonly book: Book;
   readonly texts: ReadonlyMap<string, string>;
   readonly problems: readonly string[];
+  readonly left: readonly string[];
 }
 
 interface Work {
@@ -48,6 +49,8 @@ interface Edit {
 }
 
 type Hash = (s: string, ctx?: string) => string;
+
+const COMPARE = new Set(["===", "!==", "==", "!="]);
 
 const placeholders = (s: string): string[] => [...new Set([...s.matchAll(/\{\s*(\w+)\s*[,}]/g)].map((m) => m[1] as string))].sort();
 
@@ -270,7 +273,7 @@ export function moveContexts(root: string, book: Book, data: MoveData, hash: Has
     }
   }
   problems.push(...ledger.problems());
-  return { book: ledger.book(), texts: problems.length > 0 ? new Map() : texts, problems };
+  return { book: ledger.book(), texts: problems.length > 0 ? new Map() : texts, problems, left: [] };
 }
 
 interface Occurrence {
@@ -298,8 +301,9 @@ function ctxEdit(src: Source, said: Said, ctx: string): Edit | string {
 
 /**
  * The Chinese sentences the files under `only` (paths or folders) say, in English: each literal becomes the English
- * its domain shows, the Chinese goes to zh-Hans under the new id, every other pack follows, and a domain whose English
- * differed keeps it in en.json. Run after `moveContexts`: contexts are English already.
+ * the domain its call reads shows (the file's domain for a literal held apart from its call, or os where the call
+ * falls back to it), the Chinese goes to zh-Hans under the new id there, and every other pack follows. Another domain
+ * that says the same Chinese keeps its id until its own file moves. Run after `moveContexts`.
  */
 export function moveSentences(root: string, book: Book, data: MoveData, only: readonly string[], hash: Hash = localeHashId): Moved {
   const ledger = new Ledger(book, hash);
@@ -310,12 +314,16 @@ export function moveSentences(root: string, book: Book, data: MoveData, only: re
   for (const ids of Object.values(book.catalog)) for (const e of Object.values(ids)) if (e.ctx) contexts.add(e.ctx);
   for (const list of Object.values(book.added)) for (const x of list) if (x.ctx) contexts.add(x.ctx);
   const inside = (rel: string): boolean => only.some((p) => rel === p || rel.startsWith(p.endsWith("/") ? p : `${p}/`));
+  const left: string[] = [];
   const fixes = new Map(data.fix.map((f) => [`${f.domain}\u0004${data.ctx[f.ctxZh] ?? f.ctxZh}\u0004${f.zh}`, f]));
   for (const src of sources(root, book, inside, data.keep)) {
     const calls = new Map<AstNode, Said>();
+    const read = new Set<string>([src.loc]);
     for (const said of saidIn(src.ast, src.text, src.loc)) {
       if (said.arg.type === "Literal" || said.arg.type === "TemplateLiteral") calls.set(said.arg, said);
+      read.add(said.domain);
     }
+    read.add("os");
     const found: Occurrence[] = [];
     walkAst(src.ast, (node, ancestors) => {
       if (node.type !== "Literal" && !(node.type === "TemplateLiteral" && ((node.expressions as unknown[]) ?? []).length === 0)) return;
@@ -326,25 +334,30 @@ export function moveSentences(root: string, book: Book, data: MoveData, only: re
       if (parent?.type === "Property" && (propKey(parent) === "$ctx" || propKey(parent) === "$note")) return;
       if (parent && /^(Import|Export)/.test(parent.type)) return;
       if (parent?.type?.startsWith("TS")) return;
+      if (parent?.type === "BinaryExpression" && COMPARE.has(String(parent.operator))) return;
+      if (parent?.type === "SwitchCase" && parent.test === node) return;
       found.push({ node, parent, zh, said: calls.get(node) });
     });
     const edits: Edit[] = [];
     for (const o of found) {
-      const ctxs = o.said ? [o.said.ctx] : [...contexts].filter((c) => ledger.domainsOf(hash(o.zh, c)).length > 0);
-      if (ctxs.length === 0 || (o.said && ledger.domainsOf(hash(o.zh, o.said.ctx)).length === 0)) {
-        if (o.said) problems.push(`${at(src, o.node)}: ${JSON.stringify(o.zh)} has no English in any domain`);
+      const reach = o.said ? [...new Set([o.said.domain, ...(o.said.allowOs ? ["os"] : [])])] : [...read];
+      const homeOf = (id: string): string | undefined => reach.find((d) => en[d]?.[id] !== undefined);
+      const ctxs = o.said ? [o.said.ctx] : [...contexts].filter((c) => homeOf(hash(o.zh, c)) !== undefined);
+      const first = ctxs[0];
+      const home = first === undefined ? undefined : homeOf(hash(o.zh, first));
+      if (first === undefined || home === undefined) {
+        if (o.said) problems.push(`${at(src, o.node)}: ${JSON.stringify(o.zh)} has no English in ${reach.join(" or ")}`);
+        else {
+          const elsewhere = [...new Set([...contexts].flatMap((c) => ledger.domainsOf(hash(o.zh, c))))];
+          if (elsewhere.length > 0) {
+            left.push(
+              `${at(src, o.node)}: ${JSON.stringify(o.zh)} is known in ${elsewhere.join(", ")}, not in ${reach.join(" or ")}; move it by hand`,
+            );
+          }
+        }
         continue;
       }
-      const first = ctxs[0] as string;
       const firstId = hash(o.zh, first);
-      const domains = ledger.domainsOf(firstId);
-      const home =
-        [o.said?.domain, src.loc, "os", ...domains].find((d) => d !== undefined && domains.includes(d) && en[d]?.[firstId] !== undefined) ??
-        domains.find((d) => en[d]?.[firstId] !== undefined);
-      if (home === undefined) {
-        if (o.said) problems.push(`${at(src, o.node)}: ${JSON.stringify(o.zh)} has no English in any domain`);
-        continue;
-      }
       const fix = fixes.get(`${home}\u0004${first}\u0004${o.zh}`);
       const enSource = fix?.do === "en" ? fix.value : (en[home]?.[firstId] as string);
       const want = placeholders(o.zh);
@@ -375,18 +388,22 @@ export function moveSentences(root: string, book: Book, data: MoveData, only: re
       for (const c of ctxs) {
         const oldId = hash(o.zh, c);
         const ctx = c === first ? newFirst : c;
-        const newId = hash(enSource, ctx);
         const label = `${JSON.stringify(enSource)}${ctx ? ` (${ctx})` : ""}`;
-        for (const d of ledger.domainsOf(oldId)) {
-          const enHere = d === home && c === first ? enSource : undefined;
-          ledger.carry(d, oldId, newId, enSource, ctx, label, { zh: o.zh, enSource, enHere });
+        const into = o.said ? [homeOf(oldId)] : reach.filter((d) => en[d]?.[oldId] !== undefined);
+        for (const d of into) {
+          if (d === undefined) continue;
+          ledger.carry(d, oldId, hash(enSource, ctx), enSource, ctx, label, {
+            zh: o.zh,
+            enSource,
+            enHere: c === first && d === home ? enSource : undefined,
+          });
         }
       }
     }
     if (edits.length > 0) texts.set(src.rel, edited(src.text, edits));
   }
   problems.push(...ledger.problems());
-  return { book: ledger.book(), texts: problems.length > 0 ? new Map() : texts, problems };
+  return { book: ledger.book(), texts: problems.length > 0 ? new Map() : texts, problems, left };
 }
 
 if (import.meta.main) {
@@ -397,6 +414,7 @@ if (import.meta.main) {
     ? moveContexts(root, readBook(root), data)
     : moveSentences(root, readBook(root), data, args);
   for (const p of out.problems) console.error(p);
+  for (const l of out.left) console.info(`left: ${l}`);
   if (out.problems.length > 0) process.exit(1);
   if (process.argv.includes("--write")) {
     for (const [rel, text] of out.texts) writeFileSync(join(root, rel), text);

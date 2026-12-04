@@ -88,7 +88,7 @@ export function PoapPage(props: PoapProps): ReactNode {
   const { sub = "", usePoap, useStore, actions, useApps, renderFactorySlot, go, t } = props;
   const snap = usePoap((s) => s);
   const tab = useStore((s) => s.tab);
-  const title = useApps((apps) => apps.find((a) => a.name === "poap")?.title ?? t("纪念章"));
+  const title = useApps((apps) => apps.find((a) => a.name === "poap")?.title ?? t("POAP"));
   const parts = sub.split("/").filter(Boolean);
   const routeKind = parts[0] ?? "";
   const routeArg = parts[1] ? decodeURIComponent(parts[1]) : "";
@@ -127,11 +127,11 @@ export function PoapPage(props: PoapProps): ReactNode {
   const isClaim = routeKind === "claim" && Boolean(routeArg);
   const isSubRoute = isClaim || routeKind === "new" || (routeKind === "studio" && Boolean(routeArg));
   const subTitle = isClaim
-    ? resolvedDrop?.title || t("领取纪念章")
+    ? resolvedDrop?.title || t("Claim POAP")
     : routeKind === "new"
-      ? t("新建纪念章")
+      ? t("New POAP")
       : routeKind === "studio" && routeArg
-        ? resolvedDrop?.title || t("发行")
+        ? resolvedDrop?.title || t("Issue")
         : undefined;
 
   const plain = (
@@ -140,8 +140,8 @@ export function PoapPage(props: PoapProps): ReactNode {
       picture={null}
       back={
         isSubRoute
-          ? { label: t("返回"), go: () => (props.up ? props.up("/poap") : go("/poap")) }
-          : { label: t("返回桌面"), go: () => go("/") }
+          ? { label: t("Back"), go: () => (props.up ? props.up("/poap") : go("/poap")) }
+          : { label: t("Back to Desk"), go: () => go("/") }
       }
     />
   );
@@ -207,7 +207,7 @@ function ClaimView({
   if (!drop) {
     return (
       <section className="poap-panel">
-        <h2>{t("找不到这枚纪念章")}</h2>
+        <h2>{t("POAP not found")}</h2>
       </section>
     );
   }
@@ -216,7 +216,7 @@ function ClaimView({
     setBusy(true);
     try {
       await claim(drop.id, code);
-      toast(t("已领取纪念章"));
+      toast(t("POAP claimed"));
     } catch (err) {
       toast((err as Error).message, true);
     } finally {
@@ -239,38 +239,38 @@ function ClaimView({
         />
         <h2>{drop.title}</h2>
         {drop.about ? <p className="poap-meta">{drop.about}</p> : null}
-        {drop.eventTitle ? <p className="poap-meta">{t("关联活动：{title}", { title: drop.eventTitle })}</p> : null}
+        {drop.eventTitle ? <p className="poap-meta">{t("Linked event: {title}", { title: drop.eventTitle })}</p> : null}
       </div>
       {drop.owned ? (
         <div className="poap-actions">
-          <span className="poap-pill ok">{t("你已持有这枚纪念章")}</span>
+          <span className="poap-pill ok">{t("You hold this POAP")}</span>
         </div>
       ) : drop.mode === "secret" ? (
         <div className="poap-claim-row">
           <input
             className="poap-input"
             value={code}
-            placeholder={t("输入现场口令")}
-            aria-label={t("输入现场口令")}
+            placeholder={t("Enter venue secret")}
+            aria-label={t("Enter venue secret")}
             onChange={(e) => setCode(e.target.value)}
           />
           <Button variant="primary" disabled={busy} onClick={() => void runClaim()}>
-            {t("立即领取")}
+            {t("Claim now")}
           </Button>
         </div>
       ) : drop.mode === "checkin" ? (
         <div className="poap-actions">
           <Button variant="primary" disabled={busy || !drop.eligible} onClick={() => void runClaim()}>
-            {drop.eligible ? t("签到验证通过，立即领取") : t("请先完成活动签到")}
+            {drop.eligible ? t("Check-in verified — Claim now") : t("Complete event check-in first")}
           </Button>
           {drop.event ? (
             <Button variant="ghost" onClick={() => go(`/events/${recordSlug(drop.event, drop.eventTitle || "", evCodes)}`)}>
-              {t("前往活动页")}
+              {t("Open event")}
             </Button>
           ) : null}
         </div>
       ) : (
-        <p className="poap-meta">{t("这枚纪念章为手动空投模式，请联系发行人发放。")}</p>
+        <p className="poap-meta">{t("This POAP is distributed by manual airdrop. Contact the issuer.")}</p>
       )}
     </section>
   );
@@ -294,15 +294,15 @@ function Workbench({
   const { actions, t } = props;
   const mine = useMemo(() => snap.drops.filter((d) => d.owned), [snap.drops]);
   const tabs: readonly [PoapTab, string][] = [
-    ["mine", t("我的徽章（{n}）", { n: mine.length })],
-    ["all", t("城邦全部（{n}）", { n: snap.drops.length })],
-    ["studio", t("发行")],
+    ["mine", t("My POAPs ({n})", { n: mine.length })],
+    ["all", t("All in City ({n})", { n: snap.drops.length })],
+    ["studio", t("Issue")],
   ];
 
   return (
     <>
       <div className="poap-top">
-        <div className="poap-tabs" role="tablist" aria-label={t("纪念章视图")}>
+        <div className="poap-tabs" role="tablist" aria-label={t("POAP views")}>
           {tabs.map(([key, label]) => (
             <button
               key={key}
@@ -326,11 +326,11 @@ function Workbench({
             actions.setTab("studio");
           }}
         >
-          {t("新建纪念章")}
+          {t("New POAP")}
         </Button>
       </div>
       {!snap.loaded ? (
-        <SectionSkeleton variant="cards" rows={3} label={t("纪念章视图")} />
+        <SectionSkeleton variant="cards" rows={3} label={t("POAP views")} />
       ) : tab === "studio" ? (
         <StudioView props={props} snap={snap} initialEvent={initialEvent} dropCodes={dropCodes} />
       ) : (
@@ -339,7 +339,7 @@ function Workbench({
           snap={snap}
           drops={tab === "mine" ? mine : snap.drops}
           evCodes={evCodes}
-          emptyText={tab === "mine" ? t("暂未领取任何纪念章") : t("本城尚未发行纪念章")}
+          emptyText={tab === "mine" ? t("No POAPs claimed yet") : t("No POAPs issued in this city yet")}
         />
       )}
     </>
@@ -369,7 +369,7 @@ function DropList({
     setBusyId(drop.id);
     try {
       await claim(drop.id, codes[drop.id] ?? "");
-      toast(t("已领取纪念章"));
+      toast(t("POAP claimed"));
     } catch (err) {
       toast((err as Error).message, true);
     } finally {
@@ -397,15 +397,15 @@ function DropList({
               <h3>{drop.title}</h3>
               {drop.about ? <p className="poap-meta">{drop.about}</p> : null}
               <p className="poap-meta">
-                {drop.eventTitle ? t("活动：{title}", { title: drop.eventTitle }) : t("城邦独立纪念章")}
+                {drop.eventTitle ? t("Event: {title}", { title: drop.eventTitle }) : t("City POAP")}
                 {" · "}
-                {t("已发放 {n} 枚", { n: drop.count })}
+                {t("{n} issued", { n: drop.count })}
               </p>
               <div className="poap-pills">
-                {drop.owned ? <span className="poap-pill ok">{t("已持有")}</span> : null}
+                {drop.owned ? <span className="poap-pill ok">{t("Owned")}</span> : null}
                 <Unsent pending={drop.pending} />
                 <span className="poap-pill">
-                  {drop.mode === "checkin" ? t("签到领取") : drop.mode === "secret" ? t("口令 / 扫码") : t("手动空投")}
+                  {drop.mode === "checkin" ? t("Claim at check-in") : drop.mode === "secret" ? t("Secret / QR") : t("Manual airdrop")}
                 </span>
               </div>
             </div>
@@ -414,22 +414,22 @@ function DropList({
             drop.mode === "checkin" ? (
               drop.eligible ? (
                 <Button variant="primary" disabled={busyId === drop.id} onClick={() => void doClaim(drop)}>
-                  {t("领取纪念章")}
+                  {t("Claim POAP")}
                 </Button>
               ) : (
-                <p className="poap-meta">{t("完成活动签到后即可领取")}</p>
+                <p className="poap-meta">{t("Check in to the event to claim")}</p>
               )
             ) : drop.mode === "secret" ? (
               <div className="poap-claim-row">
                 <input
                   className="poap-input"
                   value={codes[drop.id] ?? ""}
-                  placeholder={t("输入口令领取")}
-                  aria-label={t("输入口令领取")}
+                  placeholder={t("Enter secret to claim")}
+                  aria-label={t("Enter secret to claim")}
                   onChange={(e) => setCodes((prev) => ({ ...prev, [drop.id]: e.target.value }))}
                 />
                 <Button variant="primary" disabled={busyId === drop.id} onClick={() => void doClaim(drop)}>
-                  {t("领取")}
+                  {t("Claim")}
                 </Button>
               </div>
             ) : null
@@ -437,7 +437,7 @@ function DropList({
           <div className="poap-actions">
             {drop.event ? (
               <Button variant="ghost" onClick={() => go(`/events/${recordSlug(drop.event, drop.eventTitle || "", evCodes)}`)}>
-                {t("查看活动")}
+                {t("View event")}
               </Button>
             ) : null}
             {drop.canManage ? (
@@ -448,7 +448,7 @@ function DropList({
                   actions.setTab("studio");
                 }}
               >
-                {t("编辑 / 空投")}
+                {t("Edit / Airdrop")}
               </Button>
             ) : null}
           </div>
@@ -536,11 +536,11 @@ function StudioView({
       const draft = { title, about, event: eventId, frame, image, mode, secret, active };
       if (current) {
         await updateDrop(current.id, draft);
-        toast(t("纪念章配置已更新"));
+        toast(t("POAP drop updated"));
       } else {
         const id = await createDrop(draft);
         actions.setEditing(id);
-        toast(t("纪念章已发行"));
+        toast(t("POAP issued"));
       }
     } catch (err) {
       toast((err as Error).message, true);
@@ -554,7 +554,7 @@ function StudioView({
     try {
       await deleteDrop(current.id);
       actions.setEditing("");
-      toast(t("已删除纪念章配置"));
+      toast(t("POAP drop deleted"));
     } catch (err) {
       toast((err as Error).message, true);
     }
@@ -565,7 +565,7 @@ function StudioView({
       const pic = await readImage(file);
       const uploaded = await uploadImage(pic);
       setImage(uploaded);
-      toast(t("图像已上传"));
+      toast(t("Artwork uploaded"));
     } catch (err) {
       toast((err as Error).message, true);
     }
@@ -589,7 +589,7 @@ function StudioView({
     try {
       await grant(current.id, airdropWho.trim());
       setAirdropWho("");
-      toast(t("已空投纪念章"));
+      toast(t("POAP airdropped"));
     } catch (err) {
       toast((err as Error).message, true);
     }
@@ -599,7 +599,7 @@ function StudioView({
     if (!current) return;
     try {
       await revoke(current.id, who);
-      toast(t("已撤销该持有记录"));
+      toast(t("POAP revoked"));
     } catch (err) {
       toast((err as Error).message, true);
     }
@@ -614,23 +614,23 @@ function StudioView({
   const copyUrl = async (): Promise<void> => {
     if (!claimUrl) return;
     const ok = await copyText(claimUrl);
-    toast(ok ? t("已复制领取链接") : t("复制失败"), !ok);
+    toast(ok ? t("Claim link copied") : t("Copy failed"), !ok);
   };
 
   return (
     <div className="poap-studio">
       <section className="poap-panel">
         <div className="poap-slot-head">
-          <h2>{current ? t("编辑纪念章") : t("发行新纪念章")}</h2>
+          <h2>{current ? t("Edit POAP") : t("Issue New POAP")}</h2>
           {manageableDrops.length ? (
             <select
               className="poap-select"
               style={{ width: "auto" }}
-              aria-label={t("选择已有纪念章")}
+              aria-label={t("Select existing POAP")}
               value={editingId}
               onChange={(e) => actions.setEditing(e.target.value)}
             >
-              <option value="">{t("+ 新建一枚")}</option>
+              <option value="">{t("+ Create new")}</option>
               {manageableDrops.map((d) => (
                 <option key={d.id} value={d.id}>
                   {d.title}
@@ -641,32 +641,32 @@ function StudioView({
         </div>
 
         <div className="poap-field">
-          <label htmlFor="poap-title">{t("纪念章名称")}</label>
+          <label htmlFor="poap-title">{t("POAP title")}</label>
           <input
             id="poap-title"
             className="poap-input"
             maxLength={POAP_TITLE_MAX}
-            placeholder={t("例如：清迈夜谈纪念章")}
+            placeholder={t("e.g. Chiang Mai Night Seal")}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
           />
         </div>
 
         <div className="poap-field">
-          <label htmlFor="poap-about">{t("说明（选填）")}</label>
+          <label htmlFor="poap-about">{t("Description (optional)")}</label>
           <textarea
             id="poap-about"
             className="poap-textarea"
             rows={2}
             maxLength={POAP_ABOUT_MAX}
-            placeholder={t("这枚纪念章的纪念意义或领取说明")}
+            placeholder={t("What this POAP commemorates or how to claim it")}
             value={about}
             onChange={(e) => setAbout(e.target.value)}
           />
         </div>
 
         <div className="poap-field">
-          <label htmlFor="poap-event">{t("绑定范围")}</label>
+          <label htmlFor="poap-event">{t("Scope")}</label>
           <select
             id="poap-event"
             className="poap-select"
@@ -677,7 +677,7 @@ function StudioView({
               if (next === "" && mode === "checkin") setMode("secret");
             }}
           >
-            <option value="">{t("城邦独立纪念章（不绑定活动）")}</option>
+            <option value="">{t("Standalone city POAP (no event)")}</option>
             {manageableEvents.map((ev) => (
               <option key={ev.id} value={ev.id}>
                 {ev.title}
@@ -687,13 +687,13 @@ function StudioView({
         </div>
 
         <div className="poap-field">
-          <span className="poap-label">{t("发放方式")}</span>
+          <span className="poap-label">{t("Distribution mode")}</span>
           <div className="poap-seg">
             {(
               [
-                ["checkin", t("关联活动签到"), eventId === ""],
-                ["secret", t("口令 / 现场扫码"), false],
-                ["manual", t("发起人手动空投"), false],
+                ["checkin", t("Linked event check-in"), eventId === ""],
+                ["secret", t("Secret / Venue QR"), false],
+                ["manual", t("Manual airdrop by host"), false],
               ] as const
             ).map(([k, label, disabled]) => (
               <button key={k} type="button" aria-pressed={mode === k} disabled={disabled} onClick={() => setMode(k)}>
@@ -705,12 +705,12 @@ function StudioView({
 
         {mode === "secret" ? (
           <div className="poap-field">
-            <label htmlFor="poap-secret">{t("领取口令（扫码链接会自动携带）")}</label>
+            <label htmlFor="poap-secret">{t("Claim secret (embedded in QR link)")}</label>
             <input
               id="poap-secret"
               className="poap-input"
               maxLength={POAP_SECRET_MAX}
-              placeholder={t("例如：CNX2026")}
+              placeholder={t("e.g. CNX2026")}
               value={secret}
               onChange={(e) => setSecret(e.target.value)}
             />
@@ -718,13 +718,13 @@ function StudioView({
         ) : null}
 
         <div className="poap-field">
-          <span className="poap-label">{t("样式框")}</span>
+          <span className="poap-label">{t("Frame style")}</span>
           <div className="poap-seg">
             {(
               [
-                ["stamp", t("邮票")],
-                ["badge", t("徽章")],
-                ["date", t("文字日戳")],
+                ["stamp", t("Stamp")],
+                ["badge", t("Badge")],
+                ["date", t("Date stamp")],
               ] as const
             ).map(([k, label]) => (
               <button key={k} type="button" aria-pressed={frame === k} onClick={() => setFrame(k)}>
@@ -735,15 +735,15 @@ function StudioView({
         </div>
 
         <div className="poap-field">
-          <span className="poap-label">{t("章面图像")}</span>
+          <span className="poap-label">{t("Artwork")}</span>
           <div className="poap-actions">
             <Button onClick={() => fileInput.current?.click()}>
               <Upload aria-hidden />
-              {t("上传本地图片")}
+              {t("Upload image")}
             </Button>
             {image ? (
               <Button variant="ghost" onClick={() => setImage(null)}>
-                {t("清除图片（改用文字日戳）")}
+                {t("Clear image (use date stamp)")}
               </Button>
             ) : null}
             <input
@@ -761,22 +761,24 @@ function StudioView({
         </div>
 
         <div className="poap-field">
-          <label htmlFor="poap-prompt">{t("AI 绘制候选（可选）")}</label>
+          <label htmlFor="poap-prompt">{t("AI artwork candidates (optional)")}</label>
           <div className="poap-claim-row">
             <input
               id="poap-prompt"
               className="poap-input"
               maxLength={POAP_PROMPT_MAX}
-              placeholder={t("画面描述，例如：海边灯塔，蓝色与橙色邮票风")}
+              placeholder={t("Prompt, e.g. seaside lighthouse, blue and orange stamp")}
               value={artPrompt}
               onChange={(e) => setArtPrompt(e.target.value)}
             />
             <Button disabled={drawing} onClick={() => void onDraw()}>
               <Sparkles aria-hidden />
-              {drawing ? t("绘制中…") : t("绘制四枚")}
+              {drawing ? t("Drawing…") : t("Draw 4 options")}
             </Button>
           </div>
-          {!snap.artAvailable ? <p className="poap-meta">{t("当前城邦未启用 AI 绘图服务，可直接上传图片或使用文字日戳。")}</p> : null}
+          {!snap.artAvailable ? (
+            <p className="poap-meta">{t("AI art service is not enabled in this city. Upload an image or use the date stamp.")}</p>
+          ) : null}
           {artList.length ? (
             <div className="poap-art-grid">
               {artList.map((pic) => (
@@ -806,29 +808,29 @@ function StudioView({
         <div className="poap-actions">
           <label className="poap-meta" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
             <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} />
-            {t("开放领取")}
+            {t("Open for claiming")}
           </label>
         </div>
 
         <div className="poap-actions">
           <Button variant="primary" disabled={saving} onClick={() => void onSave()}>
-            {current ? t("保存修改") : t("发行纪念章")}
+            {current ? t("Save changes") : t("Issue POAP")}
           </Button>
           {current && current.by === snap.me ? (
             <Button variant="danger" onClick={() => void onDelete()}>
-              {t("删除配置")}
+              {t("Delete drop")}
             </Button>
           ) : null}
         </div>
       </section>
 
       <aside className="poap-panel">
-        <h3>{t("实时预览")}</h3>
+        <h3>{t("Live Preview")}</h3>
         <div className="poap-preview-stage">
           <DropVisual
             frame={frame}
             image={image}
-            title={title || t("未命名纪念章")}
+            title={title || t("Untitled POAP")}
             cityName={snap.city?.name ?? ""}
             id={current?.id ?? title}
             at={current?.eventStart || current?.at || Date.now()}
@@ -837,10 +839,10 @@ function StudioView({
           />
           <div className="poap-seg">
             <button type="button" aria-pressed={!previewOff} onClick={() => actions.setPreviewOff(false)}>
-              {t("已持有效果")}
+              {t("Owned state")}
             </button>
             <button type="button" aria-pressed={previewOff} onClick={() => actions.setPreviewOff(true)}>
-              {t("未领取灰态")}
+              {t("Unclaimed state")}
             </button>
           </div>
         </div>
@@ -852,12 +854,12 @@ function StudioView({
               <p className="poap-mono">{claimUrl}</p>
               <Button onClick={() => void copyUrl()}>
                 <Copy aria-hidden />
-                {t("复制领取链接")}
+                {t("Copy claim link")}
               </Button>
             </div>
 
             <div className="poap-field">
-              <label htmlFor="poap-airdrop">{t("手动空投（输入 DID 或选择本城居民）")}</label>
+              <label htmlFor="poap-airdrop">{t("Manual airdrop (enter DID or pick resident)")}</label>
               <div className="poap-claim-row">
                 <input
                   id="poap-airdrop"
@@ -873,13 +875,13 @@ function StudioView({
                   ))}
                 </datalist>
                 <Button variant="primary" onClick={() => void onGrant()}>
-                  {t("空投")}
+                  {t("Airdrop")}
                 </Button>
               </div>
             </div>
 
             <div className="poap-field">
-              <span className="poap-label">{t("已持有名单（{n}）", { n: current.holders.length })}</span>
+              <span className="poap-label">{t("Holders ({n})", { n: current.holders.length })}</span>
               {current.holders.length ? (
                 <ul className="poap-holders">
                   {current.holders.map((h) => (
@@ -895,12 +897,12 @@ function StudioView({
                   ))}
                 </ul>
               ) : (
-                <p className="poap-meta">{t("暂无持有者")}</p>
+                <p className="poap-meta">{t("No holders yet")}</p>
               )}
             </div>
           </>
         ) : (
-          <p className="poap-meta">{t("发行后将自动生成领取二维码与手动空投名单。")}</p>
+          <p className="poap-meta">{t("Claim QR code and manual airdrop controls appear after issuing.")}</p>
         )}
       </aside>
     </div>
@@ -928,11 +930,11 @@ function HolderRow({
       <span>
         <strong>{name}</strong>
         {" · "}
-        <span className="poap-meta">{via === "checkin" ? t("签到") : via === "secret" ? t("口令") : t("空投")}</span>
+        <span className="poap-meta">{via === "checkin" ? t("Check-in") : via === "secret" ? t("Secret") : t("Airdrop")}</span>
         <Unsent pending={pending} />
       </span>
       <Button variant="ghost" onClick={onRevoke}>
-        {t("撤销")}
+        {t("Revoke")}
       </Button>
     </li>
   );

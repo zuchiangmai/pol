@@ -37,7 +37,7 @@ test("podcast-r2 model persists encrypted device-local config, validates https U
       publicBaseUrl: "https://pod.example.com",
       encryptVault: true,
     }),
-  ).rejects.toThrow("接口地址须以 https:// 开头");
+  ).rejects.toThrow("Enter an endpoint URL that starts with https://.");
 
   const saved = await model.saveConfig({
     endpoint: "https://acct.r2.cloudflarestorage.com/",

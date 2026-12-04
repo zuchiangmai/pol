@@ -32,23 +32,23 @@ export function SpaceBanner({ useBoard, useCity, sub, role, surface, phase, revi
   if (!status || city === null) return null;
   if (!canManage && !hostsEvent(role)) return null;
   if (status.rule === "direct" && status.standing === "ok") return null;
-  const word = status.standing === "ok" ? t("已确认") : status.standing === "no" ? t("未通过") : t("待审批");
+  const word = status.standing === "ok" ? t("Confirmed") : status.standing === "no" ? t("Not approved") : t("Awaiting approval");
   const acts = canManage && status.standing === "wait" && !closed && phase !== "cancelled";
   const approve = async (): Promise<void> => {
     setBusy(true);
     try {
       const out = await reviewHold({ city, holdId: status.holdId, decision: "approve" });
-      if (out.ok) toast(t("已通过"));
+      if (out.ok) toast(t("Approved", { $ctx: "event page booking approved" }));
       else toast(t(out.error.messageKey), true);
     } catch {
-      toast(t("没有保存，请再试一次"), true);
+      toast(t("Not saved. Please try again."), true);
     } finally {
       setBusy(false);
     }
   };
   return (
     <div className="sp-ban" data-standing={status.standing} data-compact={surface === "drawer" ? "" : undefined}>
-      <span className="sp-ban-k">{t("空间审批")}</span>
+      <span className="sp-ban-k">{t("Space approval")}</span>
       <span className="sp-ban-v">
         {status.spaceName} · <b>{word}</b>
         <Unsent pending={status.sync === "pending"} />
@@ -57,20 +57,20 @@ export function SpaceBanner({ useBoard, useCity, sub, role, surface, phase, revi
       {acts ? (
         <span className="sp-ban-acts">
           <button type="button" className="btn sm" disabled={busy} onClick={() => setDeclining(true)}>
-            {t("驳回")}
+            {t("Decline", { $ctx: "event page booking decline" })}
           </button>
           <button type="button" className="btn sm primary" disabled={busy} onClick={() => void approve()}>
-            {t("通过")}
+            {t("Approve", { $ctx: "event page booking approve" })}
           </button>
         </span>
       ) : null}
       {declining ? (
         <ReasonSheet
-          title={t("驳回空间预订")}
-          label={t("驳回说明（选填）")}
-          placeholder={t("简短说明原因")}
-          submitLabel={t("确认驳回")}
-          closeLabel={t("关闭")}
+          title={t("Decline the space booking")}
+          label={t("Reason for declining (optional)")}
+          placeholder={t("Briefly explain why")}
+          submitLabel={t("Confirm Decline", { $ctx: "event page booking decline confirm" })}
+          closeLabel={t("Close")}
           maxLength={REVIEW_WHY_MAX}
           optional
           onClose={() => setDeclining(false)}
@@ -79,9 +79,9 @@ export function SpaceBanner({ useBoard, useCity, sub, role, surface, phase, revi
               const out = await reviewHold({ city, holdId: status.holdId, decision: "decline", reason });
               if (!out.ok) return t(out.error.messageKey);
             } catch {
-              return t("没有保存，请再试一次");
+              return t("Not saved. Please try again.");
             }
-            toast(t("已驳回"));
+            toast(t("Declined", { $ctx: "event page booking declined" }));
             return "";
           }}
         />
@@ -97,7 +97,7 @@ export function SpaceDuty({ useBoard, t }: DutyProps): ReactNode {
   if (count === 0 || target === "") return null;
   return (
     <a className="sp-duty" href={target}>
-      <b>{t("{n} 条空间预订待审批", { n: count })}</b>
+      <b>{t("{n, plural, one {# space booking awaits approval} other {# space bookings await approval}}", { n: count })}</b>
     </a>
   );
 }

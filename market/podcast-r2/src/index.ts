@@ -67,10 +67,10 @@ export function apply(ctx: R2Ctx): void {
       const bucket = input.bucket.trim();
       const publicBaseUrl = input.publicBaseUrl.trim().replace(/\/+$/, "");
       if (endpoint && !/^https?:\/\//i.test(endpoint)) {
-        throw refusal("接口地址须以 https:// 开头");
+        throw refusal("Enter an endpoint URL that starts with https://.");
       }
       if (publicBaseUrl && !/^https?:\/\//i.test(publicBaseUrl)) {
-        throw refusal("公开域名须以 https:// 开头");
+        throw refusal("Enter a public URL that starts with https://.");
       }
       const prev = configCell.getSnapshot();
       const next: R2BucketConfig = {

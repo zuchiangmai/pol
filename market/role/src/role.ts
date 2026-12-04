@@ -109,17 +109,17 @@ export function roleOf(ctx: RoleCtx): RoleModel {
 
   const requireActiveCity = () => {
     const view = ctx.city.now();
-    if (!view.did) throw new Error("当前没有所在的城");
-    if (view.closed !== undefined) throw new Error("这座城已关闭，不能更改身份组");
+    if (!view.did) throw new Error("Not currently in a city.");
+    if (view.closed !== undefined) throw new Error("This city has closed; role groups can no longer be changed.");
     return view;
   };
 
   const saveBadge = async (input: SaveRoleBadgeInput): Promise<string> => {
     const view = requireActiveCity();
     const me = view.me ?? "";
-    if (!canManageSpaces(view, me)) throw new Error("只有城邦协调者或策展人可以管理身份定义");
+    if (!canManageSpaces(view, me)) throw new Error("Only city coordinators or curators can manage badge definitions.");
     const title = clip(input.title, ROLE_BADGE_TITLE_MAX);
-    if (!title) throw new Error("请填写身份名称");
+    if (!title) throw new Error("Please enter a badge title");
     const slug = cohortSlugOf(input.slug?.trim() || title);
     const about = clip(input.about, ROLE_BADGE_ABOUT_MAX);
     await BadgeDefs.put(ctx.store, {
@@ -137,7 +137,7 @@ export function roleOf(ctx: RoleCtx): RoleModel {
   const removeBadge = async (slug: string): Promise<void> => {
     const view = requireActiveCity();
     const me = view.me ?? "";
-    if (!canManageSpaces(view, me)) throw new Error("只有城邦协调者或策展人可以删除身份定义");
+    if (!canManageSpaces(view, me)) throw new Error("Only city coordinators or curators can delete badge definitions.");
     const clean = slug.trim();
     const existing = board.getSnapshot().cohorts?.badges.find((b) => b.slug === clean);
     if (!existing) return;
@@ -153,10 +153,10 @@ export function roleOf(ctx: RoleCtx): RoleModel {
     const me = view.me ?? "";
     const snap = board.getSnapshot();
     const badge = snap.cohorts?.badges.find((b) => b.slug === input.badge.trim());
-    if (!badge || !snap.cohorts) throw new Error("未找到该身份");
-    if (!canIssueBadge(badge, snap.cohorts, me)) throw new Error("你没有发放该身份的权限");
+    if (!badge || !snap.cohorts) throw new Error("Badge not found.");
+    if (!canIssueBadge(badge, snap.cohorts, me)) throw new Error("You don’t have permission to issue this badge.");
     const subject = input.subject.trim();
-    if (!subject) throw new Error("请选择要发放的居民");
+    if (!subject) throw new Error("Please select a resident to grant this badge to.");
     const note = clip(input.note, ROLE_GRANT_NOTE_MAX);
     await BadgeGrants.put(ctx.store, {
       to: view.did,
@@ -176,8 +176,8 @@ export function roleOf(ctx: RoleCtx): RoleModel {
     const me = view.me ?? "";
     const snap = board.getSnapshot();
     const badge = snap.cohorts?.badges.find((b) => b.slug === badgeSlug.trim());
-    if (!badge || !snap.cohorts) throw new Error("未找到该身份");
-    if (!canIssueBadge(badge, snap.cohorts, me)) throw new Error("你没有撤销该身份的权限");
+    if (!badge || !snap.cohorts) throw new Error("Badge not found.");
+    if (!canIssueBadge(badge, snap.cohorts, me)) throw new Error("You don’t have permission to revoke this badge.");
     const cleanSubj = subject.trim();
     if (!cleanSubj) return;
     await BadgeGrants.put(ctx.store, {
@@ -194,9 +194,9 @@ export function roleOf(ctx: RoleCtx): RoleModel {
   const saveCohort = async (input: SaveRoleCohortInput): Promise<string> => {
     const view = requireActiveCity();
     const me = view.me ?? "";
-    if (!canManageSpaces(view, me)) throw new Error("只有城邦协调者或策展人可以管理组合人群");
+    if (!canManageSpaces(view, me)) throw new Error("Only city coordinators or curators can manage cohorts.");
     const title = clip(input.title, ROLE_COHORT_TITLE_MAX);
-    if (!title) throw new Error("请填写组合人群名称");
+    if (!title) throw new Error("Please enter a cohort name");
     const slug = cohortSlugOf(input.slug?.trim() || title);
     const about = clip(input.about, ROLE_COHORT_ABOUT_MAX);
     await CohortDefs.put(ctx.store, {
@@ -214,7 +214,7 @@ export function roleOf(ctx: RoleCtx): RoleModel {
   const removeCohort = async (slug: string): Promise<void> => {
     const view = requireActiveCity();
     const me = view.me ?? "";
-    if (!canManageSpaces(view, me)) throw new Error("只有城邦协调者或策展人可以删除组合人群");
+    if (!canManageSpaces(view, me)) throw new Error("Only city coordinators or curators can delete cohorts.");
     const clean = slug.trim();
     const existing = board.getSnapshot().cohorts?.cohortList?.find((c) => c.slug === clean);
     if (!existing) return;

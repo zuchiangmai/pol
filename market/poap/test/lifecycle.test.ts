@@ -111,7 +111,7 @@ test("a check-in claim by someone a host never checked in counts for nothing, an
   device.seed(GUEST, { type: "poap/claim", key: DROP, to: CITY, at: NOW + 1_000, body: {} });
   await device.settle();
   expect(drop(device).holders).toEqual([]);
-  await expect(model.claim(DROP)).rejects.toThrow("请先完成本场活动签到后再领取");
+  await expect(model.claim(DROP)).rejects.toThrow("Check in to the event before claiming.");
   expect(device.records("poap/claim").filter((r) => r.header.by === STRANGER)).toHaveLength(0);
 });
 
@@ -122,7 +122,7 @@ test("a wrong code is refused in the action and a forged claim with it is not co
   seedDrop(device, "secret");
   await device.settle();
   for (const wrong of ["", "   ", "lantern-41", `${CODE}x`, "\u0000", "x".repeat(200)]) {
-    await expect(model.claim(DROP, wrong)).rejects.toThrow("领取口令不正确");
+    await expect(model.claim(DROP, wrong)).rejects.toThrow("Incorrect claim secret.");
   }
   expect(device.records("poap/claim")).toHaveLength(0);
   device.seed(STRANGER, { type: "poap/claim", key: DROP, to: CITY, at: NOW + 1, body: { code: "guess" } });
@@ -186,7 +186,7 @@ test("only a host of the event or a coordinator can revoke, and a revoke sticks 
   await model.claim(DROP, CODE);
   await device.settle();
 
-  await expect(model.revoke(DROP, GUEST)).rejects.toThrow("仅发行人或协调者可撤销纪念章");
+  await expect(model.revoke(DROP, GUEST)).rejects.toThrow("Only the issuer or a coordinator can revoke this POAP.");
   device.seed(STRANGER, {
     type: "poap/grant",
     key: `${DROP}~${GUEST}`,
@@ -208,7 +208,7 @@ test("only a host of the event or a coordinator can revoke, and a revoke sticks 
   await device.settle();
   expect(drop(device).revoked).toBe(true);
   expect(drop(device).eligible).toBe(false);
-  await expect(model.claim(DROP, CODE)).rejects.toThrow("这枚纪念章已被发起人撤销");
+  await expect(model.claim(DROP, CODE)).rejects.toThrow("The host has revoked this keepsake");
   device.seed(GUEST, { type: "poap/claim", key: DROP, to: CITY, at: NOW + 900_000, body: { code: CODE } });
   await device.settle();
   expect(drop(device).owned).toBe(false);

@@ -74,24 +74,24 @@ import { spaceFormsUnit, spacesUnit } from "./units.ts";
 
 export type SpacesCtx = AppContext<(typeof PAGE_SERVICES)[number], "files" | "data" | "random" | "domain.events">;
 
-const ERR_OFFICE_MANAGE = "仅协调者或策展人可管理空间";
-const ERR_OFFICE_REVIEW = "仅协调者或策展人可审核";
-const ERR_BADGE_ISSUE = "无权发放该身份";
-const ERR_NO_SPACE_NAME = "请填写空间名称";
-const ERR_SPACE_MISSING = "空间不存在";
-const ERR_PICK_SPACE = "请选择空间";
-const ERR_NO_HOLD_TITLE = "请填写用途";
-const ERR_TIME_ORDER = "结束时间须晚于开始时间";
-const ERR_SLOT_TAKEN = "该时段已有安排";
-const ERR_HOLD_MISSING = "记录不存在";
-const ERR_CANCEL_OWN = "只能取消自己的预订";
-const ERR_CITY_CLOSED = "这座城已关闭，不能再更改预订。";
-const ERR_NO_BADGE_TITLE = "请填写身份名称";
-const ERR_BADGE_MISSING = "身份不存在";
-const ERR_PICK_RESIDENT = "请选择居民";
-const ERR_FILES_UNAVAILABLE = "当前设备不支持图片存储";
-const ERR_QR_UNAVAILABLE = "请先为该空间开启到场签到";
-const ERR_CHECKIN_MISMATCH = "签到码不匹配，请扫描门口二维码";
+const ERR_OFFICE_MANAGE = "Only coordinators or curators can manage spaces.";
+const ERR_OFFICE_REVIEW = "Only coordinators or curators can review.";
+const ERR_BADGE_ISSUE = "You don’t have permission to grant this role.";
+const ERR_NO_SPACE_NAME = "Enter a space name.";
+const ERR_SPACE_MISSING = "Space not found";
+const ERR_PICK_SPACE = "Choose a space.";
+const ERR_NO_HOLD_TITLE = "Enter a purpose.";
+const ERR_TIME_ORDER = "Choose an end time after the start time.";
+const ERR_SLOT_TAKEN = "This time slot is already booked.";
+const ERR_HOLD_MISSING = "Booking not found";
+const ERR_CANCEL_OWN = "You can only cancel your own bookings.";
+const ERR_CITY_CLOSED = "This city has closed. You can no longer change bookings.";
+const ERR_NO_BADGE_TITLE = "Enter a role name.";
+const ERR_BADGE_MISSING = "Role not found";
+const ERR_PICK_RESIDENT = "Select a resident.";
+const ERR_FILES_UNAVAILABLE = "Photo storage isn’t available on this device.";
+const ERR_QR_UNAVAILABLE = "Turn on check-in for this space first.";
+const ERR_CHECKIN_MISMATCH = "Invalid check-in code. Scan the QR code at the room.";
 
 const VenueSeeds = local("spaces/venue", s.object({ seed: s.text(128) }));
 
