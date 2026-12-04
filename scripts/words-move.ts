@@ -62,6 +62,21 @@ function edited(text: string, edits: readonly Edit[]): string {
   return out;
 }
 
+function relined<T extends { readonly s: string; readonly ctx?: string }>(
+  line: T,
+  s: string,
+  ctx: string,
+  drop: readonly string[] = [],
+): T {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(line)) {
+    if (k === "ctx" || drop.includes(k)) continue;
+    out[k] = k === "s" ? s : v;
+    if (k === "s" && ctx) out.ctx = ctx;
+  }
+  return out as T;
+}
+
 function within<V>(map: Map<string, V>, key: string, make: () => V): V {
   const found = map.get(key);
   if (found !== undefined) return found;
@@ -141,16 +156,12 @@ class Ledger {
       if (english !== undefined && english !== sentence.enSource) this.put("en", d, newId, english, label);
     }
     const line = this.work.catalog[d]?.[oldId];
-    if (line) {
-      const { ctx: _ctx, ...rest } = line;
-      under<Record<string, Entry>>(this.work.catalog, d, () => ({}))[newId] = { ...rest, s, ...(ctx ? { ctx } : {}) };
-    }
+    if (line) under<Record<string, Entry>>(this.work.catalog, d, () => ({}))[newId] = relined(line, s, ctx);
     const added = under(this.work.added, d, () => []);
     const old = added.find((x) => this.hash(x.s, x.ctx ?? "") === oldId);
     if (old && !added.some((x) => this.hash(x.s, x.ctx ?? "") === newId)) {
-      const { ctx: _ctx, en: _en, ...rest } = old;
       const english = sentence ? this.text("en", d, newId) : typeof old.en === "string" ? old.en : undefined;
-      added.push({ ...rest, s, ...(ctx ? { ctx } : {}), ...(english !== undefined ? { en: english } : {}) });
+      added.push({ ...relined(old, s, ctx, ["en"]), ...(english !== undefined ? { en: english } : {}) });
     } else if (sentence && !line && !old && !added.some((x) => this.hash(x.s, x.ctx ?? "") === newId)) {
       const english = this.text("en", d, newId);
       added.push({ s, ...(ctx ? { ctx } : {}), ...(english !== undefined ? { en: english } : {}) });

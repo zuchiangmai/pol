@@ -55,7 +55,8 @@ test("a context or note said in Chinese becomes English, and every pack follows 
   const now = h("保存", "button");
   expect(out.book.packs.fr?.board?.[now]).toBe("Enregistrer");
   expect(out.book.packs.en?.board?.[now]).toBe("Save");
-  expect(out.book.added.board).toContainEqual({ s: "保存", ctx: "button", en: "Save" });
+  expect(out.book.added.board?.at(-1)).toEqual({ s: "保存", ctx: "button", en: "Save" });
+  expect(Object.keys(out.book.added.board?.at(-1) ?? {})).toEqual(["s", "ctx", "en"]);
   expect(out.book.meta.board?.key).toContain(now);
   expect(out.book.meta.board?.prev?.[now]).toEqual(["0ld"]);
 });
@@ -90,6 +91,7 @@ test("a sentence becomes its English; the Chinese goes to zh-Hans and every othe
   expect(out.book.packs.fr?.board?.[now]).toBe("Publié");
   expect(out.book.packs.en?.board?.[now]).toBeUndefined();
   expect(out.book.catalog.board?.[now]).toEqual({ s: "Published", note: "status" });
+  expect(Object.keys(out.book.catalog.board?.[now] ?? {})).toEqual(["s", "note"]);
 });
 
 test("where another domain says the same Chinese in other English, that domain keeps its English as an override", () => {
