@@ -632,6 +632,7 @@ export function resolve(chainList: readonly string[], layers: readonly Layer[], 
         }
       }
       for (const [id, e] of here) if (!got.has(id)) got.set(id, e);
+      if (loc === SOURCE) continue;
       for (const [id, olds] of Object.entries(prev)) {
         if (got.has(id)) continue;
         const old = olds.map((o) => here.get(o)).find((e) => e && (!keys.has(id) || e.tier !== 5));
