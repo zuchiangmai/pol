@@ -4055,7 +4055,29 @@
   "1g4w07mkrvr": "{a} / {b} 人",
   "04gl99tzers": "档案馆",
   "0wwqg8eyh8w": "应用",
-  "1z8avah44y9": "此刻"
+  "1z8avah44y9": "此刻",
+  "011np5ld27l": "完成",
+  "0c5v5rwlh4i": "添加小组件",
+  "1pxhlax2bj7": "编辑主页",
+  "0lifumzs91k": "加一页",
+  "10fpj081cqq": "删掉这一页",
+  "1deuc0buuk9": "管理",
+  "1d94dub5d66": "我的一页",
+  "0ygq5si8ner": "移除{name}",
+  "1afq7jmgyp3": "小",
+  "25dyckone7a": "中",
+  "0npww5bg4pe": "大",
+  "1ncoy0nx0l7": "宽",
+  "2b9n11ez377": "整行",
+  "1xssg1638v7": "已放上",
+  "1r54hpt6rac": "添加",
+  "1xu3fyrk6hu": "在「{page}」",
+  "157yczwew6o": "添加到「{page}」。",
+  "0ub7aa6u4wg": "没有可添加的小组件",
+  "2d43pv9b4wx": "这一页还空着",
+  "1av7krdt390": "点上面的「添加小组件」，放你想看的",
+  "23lm9ybhsrf": "在编辑主页",
+  "1u6h55hdqhd": "在编辑主页 · 点 − 拿掉"
  },
  "bulletin": {
   "08oko43n4uo": "仅协调者可张贴告示",
@@ -4079,7 +4101,9 @@
   "0hfeplq59f6": "撤回",
   "27wtno890xf": "撤回这条告示？",
   "1bm5zscauco": "取消",
-  "0ss6zgciqos": "布告栏"
+  "0ss6zgciqos": "布告栏",
+  "1ygvb5hrn9n": "最新公告",
+  "0coc2eursd5": "最新一条和还有几条"
  },
  "card": {
   "05wj2ruwz0q": "请先登录",
@@ -4325,7 +4349,9 @@
   "22xps7f4hop": "出现在广场的近期日程",
   "1j82v7zj3qo": "公开且通过审核的活动会出现在广场的近期日程",
   "0978072cm89": "广场",
-  "1tiareauifx": "文件"
+  "1tiareauifx": "文件",
+  "0gnksmrt0df": "时刻",
+  "1nghha67usr": "广场置顶的活动和那天的照片"
  },
  "poap": {
   "0g0117jrqgz": "纪念章口令",
@@ -7022,7 +7048,9 @@
   "1wp55nhwb7v": "给发起人扫码签到，截图无效",
   "1xtm8tbmgd4": "查询无效",
   "00qtw65avhn": "活动",
-  "2go0ij3qt44": "未命名"
+  "2go0ij3qt44": "未命名",
+  "00oknyp35aw": "接下来",
+  "1ip6wsgksmn": "全城接下来的活动"
  },
  "pol-embassy": {
   "09zebugu6w5": "工坊里还没有应用。",

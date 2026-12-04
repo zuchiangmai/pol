@@ -452,3 +452,15 @@ body:has(.save-remind) #desk .pages {
     scroll-behavior: smooth;
   }
 }
+
+#desk .page:not(.library) {
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+#desk .page-empty {
+  grid-column: 1 / -1;
+  align-self: center;
+  margin: 0;
+  color: var(--ui-muted);
+  text-align: center;
+}

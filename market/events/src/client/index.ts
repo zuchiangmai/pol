@@ -1,7 +1,8 @@
 import { cell, type Source } from "@pol/app-kit";
 import { shortName } from "@pol/contract/names";
 import type { NameService } from "@pol/names";
-import { withSaid } from "@pol/ui/helpers";
+import { sentence, withSaid } from "@pol/ui/helpers";
+import type { DeskWidget } from "@pol/ui-desk/model";
 import type { Context } from "cordis";
 import type { Ev, EventsFormsSnap, EventsModel, Picture } from "../model.ts";
 import { EventsCard, type EventsCardFace } from "./card.tsx";
@@ -266,7 +267,18 @@ export function apply(ctx: Context): void {
     ),
   );
   const cardFace: EventsCardFace = { hooks: { events: model.sources.events, clock } };
-  ctx.slots.inject("desk.card", () =>
-    ctx.slots.register({ name: "desk.card", key: "events", locale: "events", inject: () => cardFace }, EventsCard),
+  const widget: DeskWidget = { shape: "large", page: "events", what: () => sentence("events", "What is on next across the city") };
+  ctx.slots.inject("desk.widget", () =>
+    ctx.slots.register(
+      {
+        name: "desk.widget",
+        id: "events/next",
+        label: () => sentence("events", "Up Next"),
+        order: 0,
+        locale: "events",
+        inject: () => ({ ...cardFace, widget }),
+      },
+      EventsCard,
+    ),
   );
 }

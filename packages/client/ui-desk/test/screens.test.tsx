@@ -32,9 +32,15 @@ interface Shape {
   readonly resident?: boolean;
   readonly roles?: readonly string[];
   readonly widgets?: boolean;
+  readonly placed?: boolean;
 }
 
-async function screen({ me = true, apps = data.APPS, resident = true, roles = ["coordinator"], widgets = false }: Shape) {
+const PLACED = [
+  { id: "events/next", label: "接下来", widget: { shape: "large", page: "events", what: () => "全城接下来的活动" } },
+  { id: "bulletin/latest", label: "最新公告", widget: { shape: "medium", page: "city", what: () => "最新一条和还有几条" } },
+] as const;
+
+async function screen({ me = true, apps = data.APPS, resident = true, roles = ["coordinator"], widgets = false, placed = false }: Shape) {
   const did = me ? data.ME : undefined;
   root = new Context();
   await root.plugin(ViewService, { open: ["home.apps"] });
@@ -42,7 +48,7 @@ async function screen({ me = true, apps = data.APPS, resident = true, roles = ["
   await root.plugin(locale);
   await root.plugin(theme);
   root.provide("apps");
-  root.set("apps", { list: () => apps, installed: (id: string) => apps.find((a) => a.id === id) });
+  root.set("apps", { list: () => apps, installed: (id: string) => apps.find((a) => a.id === id), arrangement: () => undefined });
   root.provide("keys");
   root.set("keys", { did: () => did });
   root.provide("city");
@@ -61,6 +67,19 @@ async function screen({ me = true, apps = data.APPS, resident = true, roles = ["
       });
     }
   }
+  if (placed) {
+    await root.plugin({
+      name: "placed",
+      inject: ["slots"],
+      apply: (c: Context) => {
+        for (const { id, label, widget } of PLACED) {
+          c.slots.inject("desk.widget", () =>
+            c.slots.register({ name: "desk.widget", id, label, order: 0, inject: () => ({ widget }) }, () => <b>{label}</b>),
+          );
+        }
+      },
+    });
+  }
   root.provide("uiIdentity");
   root.set("uiIdentity", { openMe: () => {}, login: () => {} });
   await root.plugin(desk);
@@ -71,7 +90,7 @@ async function screen({ me = true, apps = data.APPS, resident = true, roles = ["
 }
 
 const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
-  desk: () => screen({}),
+  desk: () => screen({ placed: true }),
   visiting: () => screen({ resident: false, roles: [] }),
   "no-apps": () => screen({ apps: [] }),
   widgets: () => screen({ apps: data.APPS.slice(0, 1), widgets: true }),

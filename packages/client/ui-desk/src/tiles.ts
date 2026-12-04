@@ -94,34 +94,11 @@ const SPANS: Readonly<Record<PlaceSize, readonly [columns: number, rows: number]
 /** How many cells of the grid a place of this size covers. */
 export const cellsOf = (size: PlaceSize): number => SPANS[size][0] * SPANS[size][1];
 
-const DEFAULT_CARDS: ReadonlyMap<string, CardSize> = new Map([
-  ["plaza", "medium"],
-  ["events", "small"],
-  ["bulletin", "small"],
-]);
-
-interface Carded {
-  readonly name: string;
-  readonly publisher: string;
-}
-
-/** A card that stands on the home: whose it is, and how large among a phone's icons. */
-export interface CardPlan<T> {
-  readonly app: T;
-  readonly size: CardSize;
-}
-
 /**
- * The cards that stand on the desktop beside the apps' tiles, in the order they stand: one for each of `apps` that
- * pol publishes and DEFAULT_CARDS names, until the person arranges the desktop. An app keeps its tile; its card is one
- * more place.
+ * Whether an app's widgets may stand on the home: one pol publishes, whose plugin draws them (desk.widget); a widget
+ * registered under the name of an app another publisher made is not that app's.
  */
-export function cardsOf<T extends Carded>(apps: readonly T[]): readonly CardPlan<T>[] {
-  return [...DEFAULT_CARDS].flatMap(([name, size]) => {
-    const app = apps.find((one) => one.publisher === "pol" && one.name === name);
-    return app ? [{ app, size }] : [];
-  });
-}
+export const widgetsFrom = (app: { readonly publisher: string }): boolean => app.publisher === "pol";
 
 /**
  * The desktop's tiles as pages, in the order given: every tile is on exactly one page and no page is empty. A page is

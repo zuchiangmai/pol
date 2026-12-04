@@ -1,4 +1,5 @@
-import { withSaid } from "@pol/ui/helpers";
+import { sentence, withSaid } from "@pol/ui/helpers";
+import type { DeskWidget } from "@pol/ui-desk/model";
 import type { Context } from "cordis";
 import type { BulletinModel } from "../model.ts";
 import { BulletinCard, type BulletinCardFace } from "./card.tsx";
@@ -16,7 +17,18 @@ export function apply(ctx: Context): void {
     ctx.slots.register({ name: "main", key: "bulletin", locale: "bulletin", store, inject: face }, BulletinPage),
   );
   const cardFace: BulletinCardFace = { hooks: model.sources };
-  ctx.slots.inject("desk.card", () =>
-    ctx.slots.register({ name: "desk.card", key: "bulletin", locale: "bulletin", inject: () => cardFace }, BulletinCard),
+  const widget: DeskWidget = { shape: "medium", page: "city", what: () => sentence("bulletin", "The newest notice and how many more") };
+  ctx.slots.inject("desk.widget", () =>
+    ctx.slots.register(
+      {
+        name: "desk.widget",
+        id: "bulletin/latest",
+        label: () => sentence("bulletin", "Latest Notice"),
+        order: 0,
+        locale: "bulletin",
+        inject: () => ({ ...cardFace, widget }),
+      },
+      BulletinCard,
+    ),
   );
 }

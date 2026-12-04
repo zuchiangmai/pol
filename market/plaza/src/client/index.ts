@@ -1,5 +1,6 @@
 import { cell, type Source } from "@pol/app-kit";
-import { withSaid } from "@pol/ui/helpers";
+import { sentence, withSaid } from "@pol/ui/helpers";
+import type { DeskWidget } from "@pol/ui-desk/model";
 import type { Context } from "cordis";
 import { PlazaCard, type PlazaCardFace } from "./card.tsx";
 import { type PlazaFace, PlazaPage } from "./page.tsx";
@@ -53,7 +54,22 @@ export function apply(ctx: Context): void {
     ctx.slots.register({ name: "events.promote", id: "plaza", order: 10, locale: "plaza", inject: () => face }, EventShowcase),
   );
   const cardFace: PlazaCardFace = { hooks: { plaza: model.sources.plaza, now } };
-  ctx.slots.inject("desk.card", () =>
-    ctx.slots.register({ name: "desk.card", key: "plaza", locale: "plaza", inject: () => cardFace }, PlazaCard),
+  const widget: DeskWidget = {
+    shape: "large",
+    page: "share",
+    what: () => sentence("plaza", "Pinned events in the plaza and the photos of the day"),
+  };
+  ctx.slots.inject("desk.widget", () =>
+    ctx.slots.register(
+      {
+        name: "desk.widget",
+        id: "plaza/moments",
+        label: () => sentence("plaza", "Moments"),
+        order: 0,
+        locale: "plaza",
+        inject: () => ({ ...cardFace, widget }),
+      },
+      PlazaCard,
+    ),
   );
 }

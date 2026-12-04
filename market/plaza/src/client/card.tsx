@@ -12,7 +12,7 @@ export interface PlazaCardFace {
   readonly hooks: { readonly plaza: Source<Plaza>; readonly now: Source<number> };
 }
 
-type Props = EntryProps<"desk.card", PlazaCardFace, never, "plaza">;
+type Props = EntryProps<"desk.widget", PlazaCardFace, never, "plaza">;
 
 /** One event the card says, with the picture it leads with when the showcase has one. */
 export interface CardItem {

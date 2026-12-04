@@ -142,7 +142,7 @@ test("page profile kernel and shell modules stay in eager boot chunks while mark
   const bootPkg =
     /[\\/]packages[\\/](?:zu|boot|contract|device|pod|places|apps|views|names|near|bundle-base|bundle-device|bundle-page|ui|app-hall|app-workshop|garden|client[\\/](?:ui-theme|ui-layout|ui-city|ui-identity|ui-desk|ui-notes|ui-tree))[\\/]|[\\/]packages[\\/](?:app-log|app-passport|app-push|app-services|app-vault|upgrade)[\\/]src[\\/](?!client[\\/])|[\\/]packages[\\/](?:app-log|app-passport|app-push|app-services|app-vault|upgrade)[\\/]src[\\/]client[\\/](?:index\.ts|nav\.tsx)$/;
   const deskTheme =
-    /[\\/]packages[\\/]client[\\/]ui-desk[\\/]src[\\/]client[\\/](?:classic|wide|wide-keys|wide-shelves|now|now-feed|now-rules)\.(?:tsx?|css)$/;
+    /[\\/]packages[\\/]client[\\/]ui-desk[\\/]src[\\/]client[\\/](?:classic|wide|wide-keys|wide-shelves|now|now-feed|now-rules|edit)\.(?:tsx?|css)$/;
   const leaked = chunks
     .filter(
       (chunk) =>
@@ -153,7 +153,7 @@ test("page profile kernel and shell modules stay in eager boot chunks while mark
     )
     .map((chunk) => chunk.fileName);
   expect(leaked).toEqual([]);
-  for (const home of ["classic.tsx", "wide.tsx", "wide-keys.ts", "wide-shelves.ts", "now.tsx", "now-feed.ts", "now-rules.ts"]) {
+  for (const home of ["classic.tsx", "wide.tsx", "wide-keys.ts", "wide-shelves.ts", "now.tsx", "now-feed.ts", "now-rules.ts", "edit.tsx"]) {
     const chunk = chunks.find((one) => one.moduleIds.some((id) => deskTheme.test(id) && id.endsWith(home)));
     expect(chunk?.fileName).toMatch(/^assets\/routes\//);
   }

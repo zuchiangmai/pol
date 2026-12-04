@@ -106,7 +106,12 @@ function laterOf(a: Arranged | undefined, b: Arranged | undefined): Arranged | u
 
 function deskValue(desk: Desk): ValueMap {
   const out: ValueMap = {};
-  for (const [part, a] of Object.entries(desk)) out[part] = { at: a.at, order: [...a.order] };
+  for (const [part, a] of Object.entries(desk))
+    out[part] = {
+      at: a.at,
+      order: [...a.order],
+      ...(a.home ? { home: { pages: a.home.pages.map((page) => ({ id: page.id, widgets: [...page.widgets] })) } } : {}),
+    };
   return out;
 }
 

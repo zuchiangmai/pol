@@ -1,21 +1,30 @@
+import { Button } from "@pol/ui-kit/button";
 import { Icon } from "@pol/ui-kit/figures";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef } from "react";
-import { AddTile, AppTile, CardPlace, DeskFrame, type DeskProps, type HomeProps, Library, type Say, usePager, useShown } from "./page.tsx";
-import { DOCK_APPS, type Shelf, shelvesOf } from "./wide-shelves.ts";
+import { drawnSize, MY_PAGE, screensOf } from "../home.ts";
+import {
+  AddTile,
+  AppTile,
+  CardPlace,
+  DeskFrame,
+  type DeskProps,
+  type HomeProps,
+  Library,
+  pageTitle,
+  useHomeEdit,
+  usePager,
+  useShown,
+  useTurnToPage,
+} from "./page.tsx";
+import { DOCK_APPS, SHELF_COLUMNS, SHELF_ROWS, wideCellsOf } from "./wide-shelves.ts";
 import "./wide.css";
 
 export { listTurns } from "./wide-keys.ts";
 
-/** The desktop's home on a computer: pages of cards shelf by shelf, the library last, and the apps in a Dock. */
+/** The desktop's home on a computer: the home's pages of widgets, the library last, and the apps in a Dock. */
 export function WideDeskPage(props: DeskProps): ReactNode {
-  return <DeskFrame {...props} Home={Shelves} />;
+  return <DeskFrame {...props} Home={Shelves} wide />;
 }
-
-const SHELF_TITLES: Readonly<Record<Shelf, (t: Say) => string>> = {
-  events: (t) => t("Events"),
-  share: (t) => t("Shared"),
-  city: (t) => t("In the city"),
-};
 
 type HomeApp = ReturnType<typeof useShown>["shown"][number];
 
@@ -27,20 +36,27 @@ function Shelves({
   useTile,
   useLooks,
   useTurns,
+  useOffers,
+  useHome,
   useStore,
   actions,
   go,
   openApp,
   warmApp,
   activateApp,
+  arrangeHome,
   words,
   t,
   tail,
 }: HomeProps): ReactNode {
-  const { shown, cards } = useShown({ useApps, useCity, useLooks }, signed);
-  const shelves = useMemo(() => shelvesOf(cards), [cards]);
+  const editingNow = useStore((state) => state.editing) && signed;
+  const shownNow = useShown({ useApps, useCity, useLooks, useOffers, useHome }, signed, editingNow);
+  const { shown, pages, byName } = shownNow;
+  const edit = useHomeEdit({ renderSlot, useStore, actions, arrangeHome, t }, shownNow, signed);
+  const screens = useMemo(() => screensOf(pages, SHELF_COLUMNS * SHELF_ROWS, (widget) => wideCellsOf(widget.shape)), [pages]);
   const { page, hold, turned, turn, box } = usePager({ useStore, actions });
-  const count = shelves.length + 1;
+  const turnTo = useTurnToPage(screens, turn);
+  const count = screens.length + 1;
   const at = Math.min(page, count - 1);
   const kept = useRef(at);
   kept.current = at;
@@ -59,19 +75,66 @@ function Shelves({
   const tile = (app: HomeApp): ReactNode => (
     <AppTile key={app.id} app={app} useLooks={useLooks} useTile={useTile} openApp={openApp} warmApp={warmApp} activateApp={activateApp} />
   );
+  const target = screens[at]?.page ?? "city";
   return (
     <div className="shelves-home">
+      {edit.editing ? (
+        <div className="edit-bar" role="toolbar" aria-label={t("Editing the home")}>
+          <span className="edit-hint">{t("Editing the home · click − to take a widget off")}</span>
+          <Button onClick={() => actions.setAdding(true)}>{t("Add Widget")}</Button>
+          {edit.hasMine ? null : (
+            <Button
+              onClick={() => {
+                turnTo(MY_PAGE);
+                edit.addPage();
+              }}
+            >
+              {t("Add Page")}
+            </Button>
+          )}
+          <Button variant="primary" onClick={() => actions.setEditing(false)}>
+            {t("Done")}
+          </Button>
+        </div>
+      ) : null}
       <div className="shelves" ref={hold} onScroll={turned}>
-        {shelves.map((on, n) => (
-          <section key={`${on.shelf}:${on.cards[0]?.app.id}`} className="shelf" aria-label={named(n + 1, SHELF_TITLES[on.shelf](t))}>
-            <h2>{SHELF_TITLES[on.shelf](t)}</h2>
-            <div className="shelf-grid">
-              {on.cards.map((card) => (
-                <CardPlace key={card.app.id} app={card.app} size={card.size} useLooks={useLooks} openApp={openApp}>
-                  {renderSlot("desk.card", { size: card.size }, { entryKey: card.app.name })}
-                </CardPlace>
-              ))}
+        {screens.map((screen, n) => (
+          <section key={screen.key} className="shelf" aria-label={named(n + 1, pageTitle(screen.page, t))}>
+            <div className="shelf-head">
+              <h2>{pageTitle(screen.page, t)}</h2>
+              {edit.editing && screen.page === MY_PAGE && screen.key.endsWith(":0") ? (
+                <Button className="remove-page" onClick={edit.removePage}>
+                  {t("Remove Page")}
+                </Button>
+              ) : null}
             </div>
+            {screen.widgets.length > 0 ? (
+              <div className="shelf-grid">
+                {screen.widgets.map((widget) => {
+                  const app = byName.get(widget.app);
+                  return app ? (
+                    <CardPlace
+                      key={widget.id}
+                      app={app}
+                      size={drawnSize(widget.shape)}
+                      shape={widget.shape}
+                      useLooks={useLooks}
+                      openApp={openApp}
+                      {...(edit.editing
+                        ? { remove: { label: t("Remove {name}", { name: widget.name }), go: () => edit.remove(widget.id) } }
+                        : {})}
+                    >
+                      {renderSlot("desk.widget", { size: drawnSize(widget.shape) }, { only: widget.id })}
+                    </CardPlace>
+                  ) : null;
+                })}
+              </div>
+            ) : (
+              <div className="shelf-empty">
+                <p>{t("This page is empty")}</p>
+                <p>{t("Click “Add Widget” above to put here what you want to see")}</p>
+              </div>
+            )}
             {n === 0 ? tail : null}
           </section>
         ))}
@@ -98,12 +161,12 @@ function Shelves({
         </button>
       ) : null}
       <nav className="dots" aria-label={t("Pages")}>
-        {shelves.map((on, n) => (
+        {screens.map((screen, n) => (
           <button
-            key={`${on.shelf}:${on.cards[0]?.app.id}`}
+            key={screen.key}
             className="dot"
             type="button"
-            aria-label={named(n + 1, SHELF_TITLES[on.shelf](t))}
+            aria-label={named(n + 1, pageTitle(screen.page, t))}
             aria-current={at === n ? "page" : undefined}
             onClick={() => turn(n)}
           />
@@ -134,6 +197,7 @@ function Shelves({
           <span className="tile-name">{t("All Apps")}</span>
         </button>
       </nav>
+      {edit.sheet(target)}
     </div>
   );
 }

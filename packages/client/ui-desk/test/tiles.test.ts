@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { audienceOf } from "@pol/device";
 import { expect, test } from "vitest";
-import { SHELF_COLUMNS, SHELF_ROWS, shelvesOf, wideCellsOf } from "../src/client/wide-shelves.ts";
-import { cardsOf, cellsOf, forSome, hasTile, listedApps, type OnDesk, pagesOf, tiledIds, tileFor, tileMarks } from "../src/tiles.ts";
+import { SHELF_COLUMNS, SHELF_ROWS, wideCellsOf } from "../src/client/wide-shelves.ts";
+import { cellsOf, forSome, hasTile, listedApps, type OnDesk, pagesOf, tiledIds, tileFor, tileMarks } from "../src/tiles.ts";
 
 test("an app that did not come up is marked 出错, with no count or dot", () => {
   const marks = tileMarks("活动", "did not load", { waiting: 3, label: "", unread: true });
@@ -128,37 +128,9 @@ test("a place covers its cells of the grid, and a page is filled by cells: a car
   expect(pagesOf([0, 1, 1], 2, (n) => n)).toEqual([[0, 1], [1]]);
 });
 
-test("the cards are those of pol's own apps the desktop names, in the desktop's order whatever the apps' order", () => {
-  const app = (name: string, publisher = "pol"): { name: string; publisher: string } => ({ name, publisher });
-  const apps = [app("archive"), app("bulletin"), app("events"), app("plaza")];
-  expect(cardsOf(apps).map(({ app: one, size }) => `${one.name}:${size}`)).toEqual(["plaza:medium", "events:small", "bulletin:small"]);
-  expect(cardsOf([app("events", "did:zu:someone"), app("archive")])).toEqual([]);
-  expect(cardsOf(apps)[0]?.app).toBe(apps[3]);
-});
-
-test("on a computer a card covers its cells of a page of cards: small one, medium two side by side, large two by two", () => {
-  expect(wideCellsOf("small")).toBe(1);
-  expect(wideCellsOf("medium")).toBe(2);
-  expect(wideCellsOf("large")).toBe(4);
-  expect(SHELF_COLUMNS * SHELF_ROWS).toBe(12);
-});
-
-test("a computer's pages of cards go shelf by shelf, events first, each card at its computer size; a card no rule names stays off, a shelf with no card has no page, a full one goes on over", () => {
-  const card = (name: string): { app: { name: string } } => ({ app: { name } });
-  const pages = (cards: readonly { app: { name: string } }[], rules?: Parameters<typeof shelvesOf>[1]): string[] =>
-    shelvesOf(cards, rules).map((page) => `${page.shelf}:${page.cards.map((one) => `${one.app.name}:${one.size}`).join(",")}`);
-  expect(pages([card("plaza"), card("events"), card("bulletin"), card("archive")])).toEqual([
-    "events:events:large",
-    "share:plaza:large",
-    "city:bulletin:medium",
+test("on a computer a widget covers its cells of a page of four by three: small one, medium two, large two by two, wide three, row four", () => {
+  expect(["small", "medium", "large", "wide", "row"].map((shape) => wideCellsOf(shape as Parameters<typeof wideCellsOf>[0]))).toEqual([
+    1, 2, 4, 3, 4,
   ]);
-  expect(pages([card("plaza")])).toEqual(["share:plaza:large"]);
-  expect(pages([])).toEqual([]);
-  const rules = new Map<string, { size: "small" | "large"; shelf: "city" }>(
-    ["a", "b", "c", "d"].map((name) => [name, { size: "large", shelf: "city" }]),
-  );
-  rules.set("e", { size: "small", shelf: "city" });
-  const many = ["a", "b", "c", "d"].map(card);
-  expect(pages(many, rules)).toEqual(["city:a:large,b:large,c:large", "city:d:large"]);
-  expect(pages([...many, card("e")], rules)).toEqual(["city:a:large,b:large,c:large", "city:d:large,e:small"]);
+  expect(SHELF_COLUMNS * SHELF_ROWS).toBe(12);
 });

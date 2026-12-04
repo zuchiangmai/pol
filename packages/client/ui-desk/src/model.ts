@@ -1,20 +1,81 @@
+import type { Audience } from "@pol/contract/market";
+import type { AppEntry } from "@pol/ui";
 import type { CardSize } from "./tiles.ts";
 
-/** What the desktop hands the card an app draws into its place: the size the place has on the grid. */
-export interface DeskCardOwner {
+/** What the home hands a widget it draws: the size to draw at, which follows the widget's shape and the screen. */
+export interface DeskWidgetOwner {
   readonly size: CardSize;
 }
 
 /**
- * The place the desktop leaves, as dsh's SlotMap names a slot: `desk.card`, keyed by the app's name. The desktop
- * decides where the card stands and how large it is; the app draws what the card says at that size.
+ * A widget's shape on a computer's page of four columns: small is one cell, medium two side by side, large two by
+ * two, wide three side by side, row the whole row. On a phone, small is two columns by two rows, large four by four,
+ * and the others four by two.
+ */
+export type WidgetShape = "small" | "medium" | "large" | "wide" | "row";
+
+/** The home's own pages: 活动, 分享, 城里, and 管理, which only the city's coordinators see. */
+export type HomePageId = "events" | "share" | "city" | "admin";
+
+/** What a widget says of itself, beside its name (the registration's label) and its place among others (its order). */
+export interface DeskWidget {
+  readonly shape: WidgetShape;
+  /** What it shows, in a few words, said in the 添加小组件 sheet. */
+  readonly what: () => string;
+  /** The page it stands on until the person edits the home; without one it is only in the sheet. */
+  readonly page?: HomePageId;
+  /** Whom it is for, as a listing says it (forPerson); empty or absent: everyone. */
+  readonly for?: readonly Audience[];
+}
+
+/**
+ * What every widget's registration carries in its face, beside its own: what the widget says of itself. A widget is
+ * registered into `desk.widget` with the ID `<app's name>/<the widget's name>`, its name as the label and its order.
+ */
+export interface DeskWidgetFace {
+  readonly widget: DeskWidget;
+}
+
+/**
+ * What a home hands its sheet of widgets to add (desk.edit) while the person edits it: whether the sheet is open, the
+ * page a widget is added to, and what to do with a choice.
+ */
+export interface DeskEditOwner {
+  readonly open: boolean;
+  readonly close: () => void;
+  /** The page's name a widget added now goes on. */
+  readonly target: string;
+  readonly offers: readonly WidgetOffer[];
+  /** The apps on the home, whose widgets the sheet lists under each app's name and mark. */
+  readonly apps: readonly AppEntry[];
+  /** For a widget on the home, the name of the page it stands on. */
+  readonly placedOn: (id: string) => string | undefined;
+  readonly add: (id: string) => void;
+}
+
+/** A widget the home can draw, as it reads the widgets registered: whose it is, what it is called and says of itself. */
+export interface WidgetOffer extends DeskWidget {
+  /** `<app's name>/<the widget's name>`. */
+  readonly id: string;
+  /** The name of the app whose widget it is. */
+  readonly app: string;
+  readonly name: string;
+  readonly order: number;
+}
+
+/**
+ * The places the desktop leaves, as dsh's SlotMap names a slot: `desk.widget`, where each app registers its widgets
+ * and the home draws each one in its place; and `desk.edit`, where the sheet of widgets to add is drawn, loaded apart
+ * from the home since only someone editing it needs it.
  */
 export interface DeskPlaces {
-  "desk.card": { kind: "keyed"; scope: "root"; owner: DeskCardOwner };
+  "desk.widget": { kind: "list"; scope: "root"; owner: DeskWidgetOwner };
+  "desk.edit": { kind: "list"; scope: "root"; owner: DeskEditOwner };
 }
 
 declare module "../../../ui/node_modules/@deepseek-ai/dsh-client-ui-slots/lib/types/index.js" {
   interface SlotMap {
-    "desk.card": { kind: "keyed"; scope: "root"; owner: DeskCardOwner };
+    "desk.widget": { kind: "list"; scope: "root"; owner: DeskWidgetOwner };
+    "desk.edit": { kind: "list"; scope: "root"; owner: DeskEditOwner };
   }
 }

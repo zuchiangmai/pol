@@ -82,21 +82,31 @@
 </div>
 </header>
 <div class="pages" style="--cols: 4; --rows: 6;">
-<section class="page" aria-label="第 1 页">
-<div class="card-place" data-size="small">
+<section class="page" aria-label="第 1 页：活动">
+<div class="card-place" data-size="large" data-shape="large">
 <div class="card-face p-theatre">
-<div data-slot="desk.card" style="display: contents;">
+<div data-slot="desk.widget" style="display: contents;">
+<b>接下来</b>
 </div>
 </div>
 <button class="card-name" type="button">活动</button>
 </div>
-<div class="card-place" data-size="small">
+<section class="widgets">
+<div>
+</div>
+</section>
+</section>
+<section class="page" aria-label="第 2 页：城里">
+<div class="card-place" data-size="medium" data-shape="medium">
 <div class="card-face p-heroes">
-<div data-slot="desk.card" style="display: contents;">
+<div data-slot="desk.widget" style="display: contents;">
+<b>最新公告</b>
 </div>
 </div>
 <button class="card-name" type="button">布告栏</button>
 </div>
+</section>
+<section class="page" aria-label="第 3 页">
 <button class="tile" type="button">
 <span class="tile-mark p-passport">
 <svg aria-hidden="true">
@@ -174,10 +184,6 @@
 </span>
 <span class="tile-name">添加应用</span>
 </button>
-<section class="widgets">
-<div>
-</div>
-</section>
 </section>
 <section class="page library" aria-label="全部应用">
 <h2>全部应用</h2>
@@ -253,7 +259,11 @@
 </section>
 </div>
 <nav class="dots" aria-label="页面">
-<button class="dot" type="button" aria-label="第 1 页" aria-current="page">
+<button class="dot" type="button" aria-label="第 1 页：活动" aria-current="page">
+</button>
+<button class="dot" type="button" aria-label="第 2 页：城里">
+</button>
+<button class="dot" type="button" aria-label="第 3 页">
 </button>
 <button class="dot" type="button" aria-label="全部应用">
 </button>

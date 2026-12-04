@@ -78,21 +78,30 @@ test("the plugin comes up with the app's model, draws its page in main, says a r
 
 interface DeskPlace {
   register(options: object, component: unknown): () => void;
-  entriesOfSlot(name: string): readonly { readonly options: { readonly key?: string } }[];
+  entriesOfSlot(name: string): readonly {
+    readonly options: { readonly id?: string; readonly label?: string | (() => string) };
+    readonly inject?: () => unknown;
+  }[];
 }
 
-type DrawsCard = (name: "desk.card", owner: { readonly size: string }, opts: { readonly entryKey: string }) => ReactNode;
+type DrawsWidget = (name: "desk.widget", owner: { readonly size: string }, opts: { readonly only: string }) => ReactNode;
 
-function deskOf(slots: DeskPlace, app: string, size: string): () => (string | undefined)[] {
+function deskOf(slots: DeskPlace, id: string, size: string): () => string[] {
   slots.register(
-    { name: "main", key: "Desk", children: { "desk.card": { kind: "keyed", scope: "root" } }, inject: () => ({}) },
-    ({ renderSlot }: { readonly renderSlot: DrawsCard }) =>
-      createElement("div", { className: "desk-test" }, renderSlot("desk.card", { size }, { entryKey: app })),
+    { name: "main", key: "Desk", children: { "desk.widget": { kind: "list", scope: "root" } }, inject: () => ({}) },
+    ({ renderSlot }: { readonly renderSlot: DrawsWidget }) =>
+      createElement("div", { className: "desk-test" }, renderSlot("desk.widget", { size }, { only: id })),
   );
-  return () => slots.entriesOfSlot("desk.card").map((e) => e.options.key);
+  return () =>
+    slots.entriesOfSlot("desk.widget").map((e) => {
+      const { label } = e.options;
+      const face = e.inject?.() as { readonly widget?: { readonly shape: string; readonly page?: string; readonly what: () => string } };
+      const said = typeof label === "function" ? label() : label;
+      return `${e.options.id}:${said}:${face.widget?.shape}:${face.widget?.page}:${face.widget?.what()}`;
+    });
 }
 
-test("its card goes into the desktop's desk.card place under its name, says the newest notice there, and leaves with the app", async () => {
+test("its widget 最新公告 goes into the desktop's desk.widget place, says the newest notice there, and leaves with the app", async () => {
   await applyLanguages(["zh-Hans"]);
   root = new Context();
   await root.plugin(ViewService);
@@ -103,8 +112,8 @@ test("its card goes into the desktop's desk.card place under its name, says the 
   const model: BulletinModel = { sources: { board: cell(BOARD) }, post: async () => true, takeDown: async () => true };
   const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.bulletin", model) }, "bulletin"));
   await app;
-  const keys = deskOf(root.slots as unknown as DeskPlace, "bulletin", "small");
-  await vi.waitFor(() => expect(keys()).toEqual(["bulletin"]));
+  const keys = deskOf(root.slots as unknown as DeskPlace, "bulletin/latest", "small");
+  await vi.waitFor(() => expect(keys()).toEqual(["bulletin/latest:最新公告:medium:city:最新一条和还有几条"]));
   frame.open("Desk");
   await vi.waitFor(() => expect(frame.box.querySelector(".desk-test .dc-body")?.textContent).toBe("周五停水"), { timeout: 5000 });
   await app.dispose();

@@ -46,7 +46,7 @@
       "package": "@pol/ui-desk",
       "source": "packages/client/ui-desk/src/client/index.ts",
       "routes": ["/"],
-      "slots": ["main"]
+      "slots": ["desk.edit", "main"]
     },
     {
       "package": "@pol/ui-identity",

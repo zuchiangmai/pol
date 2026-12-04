@@ -1,10 +1,13 @@
 import { cell, type Source } from "@pol/app-kit/source";
 import type { AppsService } from "@pol/apps";
+import { audienceOf } from "@pol/contract/market";
 import type { View } from "@pol/contract/view";
 import { checkView } from "@pol/contract/view";
 import type { Audience, ServiceTable } from "@pol/device";
 import type { ViewService } from "@pol/views";
 import type { Context } from "cordis";
+import { HOME_PAGES } from "./home.ts";
+import type { DeskWidget, HomePageId, WidgetOffer, WidgetShape } from "./model.ts";
 
 /** How an installed app looks on its tile, besides its name (useApps): its mark, whether it came up, whom it is for. */
 export interface Look {
@@ -133,4 +136,49 @@ export function widgetsOf(ctx: Context, shown: () => boolean, base: () => string
     void (ctx.get("services") as ServiceTable | undefined)?.settled().then(read);
   };
   return { source: drawn, after, read };
+}
+
+const SHAPES: ReadonlySet<unknown> = new Set<WidgetShape>(["small", "medium", "large", "wide", "row"]);
+const isShape = (v: unknown): v is WidgetShape => SHAPES.has(v);
+const isPage = (v: unknown): v is HomePageId => HOME_PAGES.some((page) => page === v);
+const WIDGET_ID = /^([a-z0-9][a-z0-9-]*)\/[a-z0-9][a-z0-9-]*$/;
+
+function aboutOf(face: unknown): DeskWidget | undefined {
+  if (face === null || typeof face !== "object" || !("widget" in face)) return undefined;
+  const widget: unknown = face.widget;
+  if (widget === null || typeof widget !== "object") return undefined;
+  const { shape, what, page } = widget as { shape?: unknown; what?: unknown; page?: unknown };
+  const audience = "for" in widget ? audienceOf(widget.for) : [];
+  if (!isShape(shape) || typeof what !== "function") return undefined;
+  if (page !== undefined && !isPage(page)) return undefined;
+  const said = (): string => String(what());
+  return { shape, what: said, ...(page ? { page } : {}), ...(audience.length > 0 ? { for: audience } : {}) };
+}
+
+/**
+ * The widgets apps register into desk.widget, read again when one is registered or taken back and when the words
+ * change: each with its app's name (the part of its ID before the slash), its name and order, and what its face says
+ * of it. One whose ID or face is not a widget's is left out, and said to `warn`.
+ */
+export function offersOf(ctx: Context, warn: (err: unknown) => void): Source<readonly WidgetOffer[]> {
+  const offers = cell<readonly WidgetOffer[]>([]);
+  const read = (): void => {
+    const next = ctx.slots.entriesOfSlot("desk.widget").flatMap((entry): WidgetOffer[] => {
+      const { id = "", label, order = 0 } = entry.options;
+      const app = WIDGET_ID.exec(id)?.[1];
+      const about = aboutOf(entry.inject?.());
+      if (app === undefined || about === undefined) {
+        warn(
+          new Error(`desk.widget: ${id || "an entry"} is not a widget (<app>/<name>, with a face that says its shape and what it shows)`),
+        );
+        return [];
+      }
+      return [{ ...about, id, app, name: typeof label === "function" ? label() : (label ?? id), order }];
+    });
+    offers.set(next);
+  };
+  ctx.effect(() => ctx.slots.subscribe("desk.widget", read), "ui-desk.offers");
+  ctx.on("locale/change", read);
+  read();
+  return offers;
 }
