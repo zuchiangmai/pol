@@ -26,7 +26,11 @@ const SPACE_MS = 30_000;
 const FAILED_MS = 10_000;
 
 export default class GardenClient extends Service implements AppFacing {
-  static readonly about = { title: "花园", summary: "每位居民在城里的空间：名字、个人页、用量", version: pkg.version };
+  static readonly about = {
+    title: "Garden",
+    summary: "Each resident’s space in the city: handle, personal site, and storage quota",
+    version: pkg.version,
+  };
 
   static readonly Config = fields<GardenConfig>({ origin: field.string(""), city: field.string(""), label: field.string("本城") });
 

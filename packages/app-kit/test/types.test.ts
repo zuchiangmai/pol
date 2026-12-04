@@ -4,9 +4,9 @@ import { declareTypes, POL_TYPES, typeTable } from "../src/index.ts";
 test("pol's own types are declared, each with a word, and me/box is its signer's alone", () => {
   const table = typeTable({ pol: POL_TYPES });
   expect(table.get("me/box")).toMatchObject({ app: "pol", reach: "self", growth: "state" });
-  expect(table.get("garden/name")).toMatchObject({ app: "pol", word: "句柄", reach: "public", growth: "state" });
-  expect(table.get("site/card")).toMatchObject({ app: "pol", word: "个人名片", reach: "public", growth: "state" });
-  expect(table.get("upgrade/steps")).toMatchObject({ app: "pol", word: "升级进度", reach: "device", growth: "state" });
+  expect(table.get("garden/name")).toMatchObject({ app: "pol", word: "Handle", reach: "public", growth: "state" });
+  expect(table.get("site/card")).toMatchObject({ app: "pol", word: "Profile Card", reach: "public", growth: "state" });
+  expect(table.get("upgrade/steps")).toMatchObject({ app: "pol", word: "Upgrade Progress", reach: "device", growth: "state" });
   for (const d of table.values()) expect(d.word).not.toBe("");
 });
 

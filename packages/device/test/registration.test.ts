@@ -102,7 +102,10 @@ test("missing, and no recovery key here: the queue waits and nothing is refused,
   await new Promise((resolve) => setTimeout(resolve, 150));
   expect(deliveries(s.r)).toBe(before);
   expect(s.device.sync.status()).toMatchObject({ pending: 1, refused: [] });
-  await expect(write(s.r, "must", true)).rejects.toMatchObject({ word: "unregistered", message: "身份未注册。这一步要先重新注册。" });
+  await expect(write(s.r, "must", true)).rejects.toMatchObject({
+    word: "unregistered",
+    message: "This identity isn’t registered. Register it again first.",
+  });
   expect(s.device.sync.status().pending).toBe(1);
 
   await expect(s.device.registration.register(OTHER)).rejects.toThrow(NO_MATCH);

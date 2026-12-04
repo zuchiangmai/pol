@@ -303,12 +303,13 @@ export const POLL_MAX_MS = 30_000;
 export const POLL_TIMES = 45;
 
 /** The sentences the actions throw, for the person. */
-export const OTHER_PERSON = "这台设备上已经有别的身份。请先退出这个身份，再用旧版的身份升级。";
-export const NOT_A_NAME = "2 到 32 位：小写字母、数字、-";
-export const NAME_TAKEN = "这个句柄已被使用，请换一个。";
-export const NAME_UNUSABLE = "这个句柄不能使用，请换一个。";
-export const NO_IDENTITY_YET = "新版的身份还没有建好，暂时不能取句柄。";
-export const NAME_HELD = "你已经有句柄了。";
+export const OTHER_PERSON =
+  "This device already has another identity. Sign out of it first, then upgrade with your identity from the old version.";
+export const NOT_A_NAME = "2 to 32 characters: lowercase letters, numbers and hyphens";
+export const NAME_TAKEN = "This handle is taken. Choose another one.";
+export const NAME_UNUSABLE = "This handle can’t be used. Choose another one.";
+export const NO_IDENTITY_YET = "Your new identity isn’t ready yet, so you can’t get a handle yet.";
+export const NAME_HELD = "You already have a handle.";
 
 export const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 /** The word a refused write or request carries (the device's RecordError, LinkError). */

@@ -23,11 +23,11 @@ export interface RegistrationStatus {
 }
 
 /** What the person reads when the key they gave does not make this identity (the page's sentence for a key that does not belong). */
-export const NO_MATCH = "恢复密钥不匹配";
+export const NO_MATCH = "The recovery key doesn’t match.";
 /** What the person reads when the directory did not take the registration. */
-export const NO_PLC = "无法连接到 PLC。这一步需要联网。";
+export const NO_PLC = "Can’t connect to PLC. This step needs an internet connection.";
 /** What the person reads when there is no identity on this device to register. */
-export const NO_IDENTITY = "要先登录。";
+export const NO_IDENTITY = "Sign in first.";
 
 declare module "cordis" {
   interface Context {
@@ -59,8 +59,8 @@ export function againIn(tries: number): number {
 
 export class RegistrationService extends Service {
   static readonly about = {
-    title: "身份注册",
-    summary: "问 PLC 这台设备的身份还在不在；不在时重新注册，注册好之前不往城里发",
+    title: "Identity Registration",
+    summary: "Verify this device’s identity on PLC and re-register before syncing to the city",
     version: VERSION,
   };
 

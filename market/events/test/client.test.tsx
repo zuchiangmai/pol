@@ -71,7 +71,7 @@ function modelOf(over: Partial<EventsSnap> = {}): EventsModel {
     setHosts: no,
     hostNow: async () => false,
     join: async () => {
-      throw new Error("结束时间须晚于开始时间");
+      throw new Error("Choose an end time after the start time.");
     },
     leave: no,
     decide: no,

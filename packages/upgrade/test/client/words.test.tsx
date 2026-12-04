@@ -95,7 +95,7 @@ test("the steps, as they run, with no way to the city, failed, and done, are in 
     old: UNDER_WAY,
     outcome: "new",
     steps: steps({
-      name: { state: "failed", detail: { error: "这个句柄已被使用，请换一个。" } },
+      name: { state: "failed", detail: { error: "This handle is taken. Choose another one." } },
       records: { state: "failed", detail: { written: 0, total: 0, refused: "key-not-current" } },
     }),
   });

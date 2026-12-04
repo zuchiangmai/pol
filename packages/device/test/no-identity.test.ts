@@ -45,7 +45,7 @@ test("a visitor's write asks for an identity first, and is refused once they hav
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(ended).toBe(false);
   answer();
-  expect(await ending).toMatchObject({ name: "RecordError", word: "auth", message: "这台设备上还没有打开身份。" });
+  expect(await ending).toMatchObject({ name: "RecordError", word: "auth", message: "No identity is unlocked on this device." });
 });
 
 test("with nothing on the page to ask, the write is refused at once, as before", async () => {

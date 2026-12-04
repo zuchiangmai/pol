@@ -305,7 +305,7 @@ test("with no identity, 入城 and 申请加入 go to the store, which asks for 
   await vi.waitFor(() => expect(visa()?.kind).toBe("held"));
   await model().claim(city);
   expect(asked).toEqual([ROLE_TYPE]);
-  expect(visa()).toMatchObject({ kind: "held", busy: false, error: "这台设备上还没有打开身份。" });
+  expect(visa()).toMatchObject({ kind: "held", busy: false, error: "No identity is unlocked on this device." });
   await model().ask(city, "");
   expect(asked).toEqual([ROLE_TYPE, ROLE_TYPE]);
   await expect(device.ctx.get("passport")?.ask()).rejects.toMatchObject({ name: "RecordError", word: "auth" });

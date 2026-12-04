@@ -39,8 +39,8 @@ export function KeyScreen({ read, found, words }: KeyScreenProps): ReactNode {
 
   return (
     <form className="id-stack" noValidate onSubmit={(e) => void submit(e)}>
-      <h2 {...enter(0)}>{t("输入旧版的恢复密钥")}</h2>
-      <p {...enter(1, "upg-line")}>{t("旧版的恢复密钥以 sibian-key-1: 开头。")}</p>
+      <h2 {...enter(0)}>{t("Enter your recovery key from the old version")}</h2>
+      <p {...enter(1, "upg-line")}>{t("A recovery key from the old version starts with sibian-key-1:")}</p>
       <div {...enter(2)}>
         <div className={shaking ? "upg-shake" : undefined} onAnimationEnd={() => setShaking(false)}>
           <input
@@ -52,7 +52,7 @@ export function KeyScreen({ read, found, words }: KeyScreenProps): ReactNode {
             autoCapitalize="off"
             autoCorrect="off"
             spellCheck={false}
-            aria-label={t("旧版的恢复密钥")}
+            aria-label={t("Recovery key from the old version")}
             aria-describedby={said}
             aria-invalid={refused !== undefined}
             onInput={() => setRefused(undefined)}
@@ -60,10 +60,14 @@ export function KeyScreen({ read, found, words }: KeyScreenProps): ReactNode {
         </div>
       </div>
       <p id={said} className="upg-said" role="alert">
-        {refused === "empty" ? tKernel("请填入恢复密钥") : refused === "wrong" ? tKernel("恢复密钥有一位字符不正确，请核对") : ""}
+        {refused === "empty"
+          ? tKernel("Enter your recovery key.")
+          : refused === "wrong"
+            ? tKernel("One character in the recovery key is wrong. Check it.")
+            : ""}
       </p>
       <button type="submit" {...enter(3, "btn primary")} disabled={busy}>
-        {tId("继续")}
+        {tId("Continue")}
       </button>
     </form>
   );

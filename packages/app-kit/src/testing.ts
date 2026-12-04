@@ -46,13 +46,13 @@ export interface ServiceCall {
 }
 
 const SENTENCES: Readonly<Record<string, string>> = {
-  offline: "没有联网。",
-  auth: "要先登录。",
-  none: "本城没有这一项。",
-  busy: "本城的主机现在忙，稍后会自动再试。",
-  full: "你在本城的空间用完了。",
-  big: "内容太大，本城不收。",
-  bad: "这一条不合格，本城不收。",
+  offline: "You’re offline.",
+  auth: "Sign in first.",
+  none: "The city doesn’t offer this.",
+  busy: "The city’s server is busy. It will try again automatically.",
+  full: "You’ve used up your storage in this city.",
+  big: "This is too large for the city to accept.",
+  bad: "This entry isn’t valid, so the city won’t accept it.",
 };
 const STEPS: Readonly<Record<string, ServiceFailure["step"]>> = {
   offline: "wait",
@@ -65,7 +65,9 @@ const STEPS: Readonly<Record<string, ServiceFailure["step"]>> = {
 
 /** A failed call as the device gives it to an app; a fake throws one to play the host saying no. */
 export function failure(word: string, detail = word, service = "", call = ""): Error & ServiceFailure {
-  const err = new Error(SENTENCES[word] ?? "本城不接受这一条。") as Error & { -readonly [K in keyof ServiceFailure]: ServiceFailure[K] };
+  const err = new Error(SENTENCES[word] ?? "The city doesn’t accept this entry.") as Error & {
+    -readonly [K in keyof ServiceFailure]: ServiceFailure[K];
+  };
   err.name = "ServiceError";
   err.word = word;
   err.err = word;
@@ -538,7 +540,7 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
     if (!types.has(type)) throw new Error(`the app may not sign ${type}: it is not in its grants`);
     if (me === "") {
       asked += 1;
-      throw Object.assign(new Error("这台设备上还没有打开身份。"), { name: "RecordError", word: "auth" });
+      throw Object.assign(new Error("No identity is unlocked on this device."), { name: "RecordError", word: "auth" });
     }
   };
   const cleanups: (() => void)[] = [];
@@ -735,7 +737,7 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
       },
       write: async (input: WriteInput) => {
         mayWrite(input.type);
-        if (away && input.confirmed) throw new Error("无法连接到本城。这一步需要联网。");
+        if (away && input.confirmed) throw new Error("Can’t connect to the city. This step needs an internet connection.");
         if (input.type === "garden/name") {
           const held = names.get(input.key);
           if (held !== undefined && held !== me) throw new Error("the host did not keep the garden/name record: deny");
@@ -839,7 +841,7 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
         }
         if (me === "") {
           asked += 1;
-          throw Object.assign(new Error("这台设备上还没有打开身份。"), { name: "RecordError", word: "auth" });
+          throw Object.assign(new Error("No identity is unlocked on this device."), { name: "RecordError", word: "auth" });
         }
         const cur = podSelfRows.get(spec.type) ?? {};
         const nextRow = writeCausalRow(cur[input.key], input.key, input.body, input.at ?? now);
@@ -865,7 +867,7 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
         }
         if (me === "") {
           asked += 1;
-          throw Object.assign(new Error("这台设备上还没有打开身份。"), { name: "RecordError", word: "auth" });
+          throw Object.assign(new Error("No identity is unlocked on this device."), { name: "RecordError", word: "auth" });
         }
         const cur = podSelfRows.get(spec.type) ?? {};
         const tomb = deleteCausalRow(cur[input.key], input.key, input.at ?? now);

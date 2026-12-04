@@ -120,7 +120,7 @@ test("with no way to the city an invitation waits on the device and says so, and
 
   await api.invite();
   expect(city(api).invites[0]?.pending).toBe(true);
-  await expect(api.admit(city(api).pending[0] as never)).rejects.toThrow("无法连接");
+  await expect(api.admit(city(api).pending[0] as never)).rejects.toThrow("Can’t connect");
   expect(city(api).members.has(CY)).toBe(false);
 
   device.online(true);

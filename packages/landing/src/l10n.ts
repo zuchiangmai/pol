@@ -97,7 +97,7 @@ export function readPreferredLanguages(storage: StorageLike | undefined, navLang
 function pickBootDict(bootDicts: BootDicts, languages: readonly string[]): Record<string, DictEntry> {
   for (const tag of languages) {
     const low = tag.toLowerCase();
-    if (/^zh(-hans|-cn|-sg|-my)?$|^zh-hans-/.test(low)) return {};
+    if (/^zh(-hans|-cn|-sg|-my)?$|^zh-hans-/.test(low)) return { ...bootDicts["zh-Hans"] };
     if (/^zh-(hk|mo)|^zh-hant-(hk|mo)/.test(low)) return { ...bootDicts["zh-Hant"], ...bootDicts["zh-Hant-HK"] };
     if (/^zh-(hant|tw)/.test(low)) return { ...bootDicts["zh-Hant"] };
     const base = low === "en-xa" ? "en" : (low.split("-")[0] ?? low);
@@ -128,24 +128,26 @@ export interface LandingLocaleOptions {
 
 const APP_TITLE_CTX = "App name: web page title and the name when added to a phone home screen; other languages use Polis";
 
-const ENGLISH: readonly (readonly [src: string, ctx: string, text: string])[] = [
-  ["城", APP_TITLE_CTX, "Polis"],
-  ["正在打开", "", "Opening"],
-  ["正在切换城", "", "Switching cities…"],
-  ["网络较慢，请稍候", "", "The connection is slow. This may take a moment."],
-  ["我下到{city}", "", "I went down to {city}"],
-  ["昨天，我下到比雷埃夫斯港", "", "I went down yesterday to the Piraeus"],
-  ["下到{city}去", "", "Going down to {city}"],
-  ["回到自己的城", "", "Heading back to your city"],
+const CHINESE: readonly (readonly [src: string, ctx: string, hans: string, hant: string])[] = [
+  ["Polis", APP_TITLE_CTX, "城", "城"],
+  ["Opening", "", "正在打开", "正在打開"],
+  ["Switching cities…", "", "正在切换城", "正在切換城"],
+  ["The connection is slow. This may take a moment.", "", "网络较慢，请稍候", "網絡較慢，請稍候"],
+  ["I went down to {city}", "", "我下到{city}", "我下到{city}"],
+  ["I went down yesterday to the Piraeus", "", "昨天，我下到比雷埃夫斯港", "昨天，我下到比雷埃夫斯港"],
+  ["Going down to {city}", "", "下到{city}去", "下到{city}去"],
+  ["Heading back to your city", "", "回到自己的城", "回到自己的城"],
 ];
 
+const dictOf = (lang: string, at: 2 | 3): LandingDict =>
+  Object.fromEntries(CHINESE.map((row): [string, DictEntry] => [hashId(row[0], row[1]), [row[at], lang]]));
+
 /**
- * The words the landing carries itself, for a device with none cached yet (a first visit): English, the language of
- * a person who never picked one, so that visit is in English from its first frame.
+ * The words the landing carries itself, for a device with none cached yet (a first visit). Its sources are English,
+ * said as they are to a person who never picked a language; Chinese is carried so a Chinese browser's first frame is
+ * in Chinese.
  */
-export const BOOT_DICTS: BootDicts = {
-  [DEFAULT_LANG]: Object.fromEntries(ENGLISH.map(([src, ctx, text]): [string, DictEntry] => [hashId(src, ctx), [text, DEFAULT_LANG]])),
-};
+export const BOOT_DICTS: BootDicts = { "zh-Hans": dictOf("zh-Hans", 2), "zh-Hant": dictOf("zh-Hant", 3) };
 
 /**
  * The city's name the page came with. The host fills the page's head from the city's card, its name in og:site_name
@@ -178,7 +180,7 @@ export function createLandingLocale(options: LandingLocaleOptions = {}): Landing
 
   const name = (doc: Document, tab: boolean): void => {
     if (doc.querySelector('link[rel="manifest"]')?.getAttribute("href") === "/health.webmanifest") return;
-    const title = t("城", { $ctx: APP_TITLE_CTX });
+    const title = t("Polis", { $ctx: APP_TITLE_CTX });
     doc.querySelector('meta[name="apple-mobile-web-app-title"]')?.setAttribute("content", title);
     if (!tab || siteNameOf(doc) !== undefined) return;
     doc.title = title;

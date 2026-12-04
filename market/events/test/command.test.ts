@@ -566,7 +566,7 @@ describe("batch guards", () => {
     const out = await api.checkInMany({ key: KEY, whos: [IN] });
     store.write = write;
     expect(out.items).toEqual([
-      { who: IN, status: "failed", error: { code: "forbidden", retryable: false, messageKey: "本城不接受这一条。" } },
+      { who: IN, status: "failed", error: { code: "forbidden", retryable: false, messageKey: "The city doesn’t accept this entry." } },
     ]);
   });
 });

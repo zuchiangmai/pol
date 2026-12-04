@@ -232,7 +232,7 @@ describe("@pol/pod unified kernel service", () => {
 
     await expect(
       appCtxInCityB.store.write({ to: CITY_A, type: "note/item", key: "forged", body: { title: "Cross-city leak" } }),
-    ).rejects.toThrow("应用只能写给它所在的城。");
+    ).rejects.toThrow("An app can only write records to its current city.");
 
     const projSrc = appCtxInCityB.projections.register(noteTitlesUnit);
     await vi.waitFor(() => {

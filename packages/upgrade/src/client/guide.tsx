@@ -130,8 +130,8 @@ export function UpgradeGuide({
   }, [made, go]);
 
   const screen = screenOf(sub, snapshot);
-  const home = { label: words.os("返回桌面"), go: () => go("/") };
-  const title = words["pol-identity"]("升级你的身份");
+  const home = { label: words.os("Back to Home"), go: () => go("/") };
+  const title = words["pol-identity"]("Upgrade Your Identity");
   const old = snapshot.old;
   const mark = old ? <PersonMark value={identity?.detail.did ?? markOf(old.id)} size={24} slot="bar" flight={flight} /> : undefined;
 
@@ -140,8 +140,8 @@ export function UpgradeGuide({
     if (sub === "key") {
       return (
         <Page
-          title={words.kernel("登录")}
-          back={{ label: words.os("返回"), go: () => (up ? up("/receive") : go("/receive")) }}
+          title={words.kernel("Sign In")}
+          back={{ label: words.os("Back"), go: () => (up ? up("/receive") : go("/receive")) }}
           {...(renderFactorySlot ? { renderFactorySlot } : {})}
         >
           <KeyScreen read={read} found={() => go("/upgrade")} words={words} />
@@ -159,7 +159,7 @@ export function UpgradeGuide({
     return (
       <Page
         title={title}
-        back={screen.typed ? { label: words.os("返回"), go: () => (up ? up("/upgrade/key") : go("/upgrade/key")) } : home}
+        back={screen.typed ? { label: words.os("Back"), go: () => (up ? up("/upgrade/key") : go("/upgrade/key")) } : home}
         {...(renderFactorySlot ? { renderFactorySlot } : {})}
       >
         <IdentityScreen
@@ -202,7 +202,7 @@ export function UpgradeGuide({
     return (
       <Page
         title={title}
-        back={{ label: words.os("返回桌面"), go: leaveNow }}
+        back={{ label: words.os("Back to Home"), go: leaveNow }}
         mark={mark}
         {...(renderFactorySlot ? { renderFactorySlot } : {})}
       >

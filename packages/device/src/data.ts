@@ -64,7 +64,7 @@ export class DataError extends Error {
 }
 
 export class DataService extends Service implements AppFacing, AppData {
-  static readonly about = { title: "数据", summary: "应用存在本机的数据，按空间加密", version: VERSION };
+  static readonly about = { title: "Data", summary: "Encrypted per-space local app storage", version: VERSION };
 
   static readonly Config = fields<DataConfig>({
     space: field.string("personal"),

@@ -224,7 +224,7 @@ test("a curator: the role is given back by itself; the short name someone took f
   expect(hasRole(cities().state(r.city), did, "curator")).toBe(true);
   expect(stepOf(s, "name")?.detail).toEqual({ old: "curator", why: "taken" });
   expect(await holderOf("curator")).toBe(squatter);
-  await expect(desk.model.setName("resident")).rejects.toThrow("这个句柄已被使用，请换一个。");
+  await expect(desk.model.setName("resident")).rejects.toThrow("This handle is taken. Choose another one.");
   expect(stepOf(desk.model.getSnapshot(), "name")).toMatchObject({ state: "waiting", detail: { why: "taken", tried: "resident" } });
   await desk.model.setName("curator-2");
   expect(stepOf(desk.model.getSnapshot(), "name")).toMatchObject({ state: "done", detail: { name: "curator-2" } });

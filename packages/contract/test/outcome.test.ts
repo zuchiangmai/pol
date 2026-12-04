@@ -11,15 +11,19 @@ describe("actionErrorOf", () => {
       expect(error.code).toBe("forbidden");
       expect(error.retryable).toBe(false);
     }
-    expect(actionErrorOf(worded("auth")).messageKey).toBe("要先登录。");
+    expect(actionErrorOf(worded("auth")).messageKey).toBe("Sign in first.");
   });
 
   test("a word the software does not know is read as a refusal, as the protocol says", () => {
-    expect(actionErrorOf(worded("mystery"))).toEqual({ code: "forbidden", retryable: false, messageKey: "本城不接受这一条。" });
+    expect(actionErrorOf(worded("mystery"))).toEqual({
+      code: "forbidden",
+      retryable: false,
+      messageKey: "The city doesn’t accept this entry.",
+    });
   });
 
   test("no network or a busy host can be tried again", () => {
-    expect(actionErrorOf(worded("offline"))).toEqual({ code: "offline", retryable: true, messageKey: "没有联网。" });
+    expect(actionErrorOf(worded("offline"))).toEqual({ code: "offline", retryable: true, messageKey: "You’re offline." });
     expect(actionErrorOf(worded("busy"))).toMatchObject({ code: "unavailable", retryable: true });
     expect(actionErrorOf(worded("stale"))).toMatchObject({ code: "conflict", retryable: true });
   });
@@ -32,9 +36,9 @@ describe("actionErrorOf", () => {
   test("raw text from an unknown error never becomes the message key", () => {
     for (const err of [new Error("SQLITE_BUSY: database is locked"), "boom", null, undefined, { message: "x" }]) {
       const error = actionErrorOf(err);
-      expect(error.messageKey).toBe("这里出了问题。");
+      expect(error.messageKey).toBe("Something went wrong here.");
       expect(error.code).toBe("unavailable");
     }
-    expect(actionErrorOf(worded("deny", "SQLITE says no")).messageKey).toBe("本城不接受这一条。");
+    expect(actionErrorOf(worded("deny", "SQLITE says no")).messageKey).toBe("The city doesn’t accept this entry.");
   });
 });

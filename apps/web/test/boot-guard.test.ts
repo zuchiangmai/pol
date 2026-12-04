@@ -286,13 +286,12 @@ test("the sentences pol also says are said in pol's own words, in each language 
   const pack = (name: string): Record<string, Record<string, string>> =>
     JSON.parse(readFileSync(join(import.meta.dirname, `../../../packages/locale/src/locale/l10n/packs/${name}.json`), "utf8"));
   const shared: [domain: string, source: string][] = [
-    ["pol-shell", "pol 没有启动起来：{why}"],
-    ["os", "网络较慢，请稍候"],
-    ["kernel", "重试"],
+    ["pol-shell", "pol couldn’t start: {why}"],
+    ["os", "The connection is slow. This may take a moment."],
   ];
   for (const [domain, source] of shared) {
     expect(SOURCE).toContain(JSON.stringify(source));
-    for (const name of ["en", "zh-Hant"]) {
+    for (const name of ["zh-Hans", "zh-Hant"]) {
       const said = pack(name)[domain]?.[hashId(source)];
       expect(said, `${name} ${domain} ${source}`).toBeTypeOf("string");
       expect(SOURCE).toContain(JSON.stringify(said));

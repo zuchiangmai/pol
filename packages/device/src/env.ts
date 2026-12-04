@@ -59,7 +59,7 @@ export interface VariableStoreConfig {
 }
 
 export class VariableStore extends Service {
-  static readonly about = { title: "变量", summary: "本人导入的密钥和地址，只留在本机", version: VERSION };
+  static readonly about = { title: "Secrets", summary: "Device-local API keys and endpoints imported by the user", version: VERSION };
 
   private readonly vars = new Map<string, { value: string; secret: boolean; hosts: Set<string>; plugins: Set<string> }>();
   private readonly send: typeof fetch;

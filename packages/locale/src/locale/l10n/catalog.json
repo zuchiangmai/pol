@@ -16,26 +16,11 @@
   }
  },
  "archive": {
-  "053cv2wa6a3": {
-   "s": "取消",
-   "f": [
-    "src/apps/archive/add.tsx",
-    "src/apps/archive/deck-edit.tsx",
-    "src/apps/archive/index.js",
-    "src/apps/archive/view.jsx"
-   ]
-  },
   "1s3gh9q5drr": {
    "s": "重试",
    "f": [
     "src/apps/archive/add.tsx",
     "src/apps/archive/view.jsx"
-   ]
-  },
-  "0cqnp6v4b3a": {
-   "s": "{n} 条",
-   "f": [
-    "src/apps/archive/index.js"
    ]
   },
   "1bh9cd0278p": {
@@ -96,23 +81,10 @@
     "src/apps/archive/view.jsx"
    ]
   },
-  "1j6l5yzzuvg": {
-   "s": "链接",
-   "f": [
-    "src/apps/archive/sections.tsx",
-    "src/apps/archive/shelf.tsx"
-   ]
-  },
   "0atoyjl7ray": {
    "s": "名字",
    "f": [
     "src/apps/archive/sharer.tsx"
-   ]
-  },
-  "27vhvq9swk3": {
-   "s": "返回桌面",
-   "f": [
-    "src/apps/archive/view.jsx"
    ]
   },
   "0npqnmyfg0k": {
@@ -120,20 +92,6 @@
    "ctx": "Button: go back to the previous page",
    "f": [
     "src/apps/archive/view.jsx"
-   ]
-  },
-  "0d6s520yd6z": {
-   "s": "链接",
-   "ctx": "Add items: group title in the tray",
-   "f": [
-    "src/apps/archive/add.tsx"
-   ]
-  },
-  "0lrhffto5dj": {
-   "s": "链接",
-   "ctx": "Input field: a URL carried by the sharer's name",
-   "f": [
-    "src/apps/archive/sharer.tsx"
    ]
   },
   "1znd4xnps5n": {
@@ -1348,6 +1306,13 @@
    "f": [
     "src/apps/archive/manifest.js"
    ]
+  },
+  "1j6l5yzzuvg": {
+   "s": "链接",
+   "f": [
+    "src/apps/archive/sections.tsx",
+    "src/apps/archive/shelf.tsx"
+   ]
   }
  },
  "beam": {
@@ -1379,24 +1344,6 @@
    "ctx": "manifest.about",
    "f": [
     "src/apps/bulletin/manifest.js"
-   ]
-  },
-  "053cv2wa6a3": {
-   "s": "取消",
-   "f": [
-    "src/apps/bulletin/view.jsx"
-   ]
-  },
-  "129chnsa96t": {
-   "s": "居民",
-   "f": [
-    "src/apps/bulletin/view.jsx"
-   ]
-  },
-  "27vhvq9swk3": {
-   "s": "返回桌面",
-   "f": [
-    "src/apps/bulletin/view.jsx"
    ]
   },
   "08oko43n4uo": {
@@ -1540,12 +1487,6 @@
   }
  },
  "clock": {
-  "053cv2wa6a3": {
-   "s": "取消",
-   "f": [
-    "src/apps/clock/index.js"
-   ]
-  },
   "1ym0ln1008v": {
    "s": "水钟",
    "ctx": "manifest.name",
@@ -1574,18 +1515,6 @@
   },
   "1i4xy9o5ehb": {
    "s": "数据",
-   "f": [
-    "src/apps/clock/view.jsx"
-   ]
-  },
-  "1kjn60d39j1": {
-   "s": "桌面",
-   "f": [
-    "src/apps/clock/view.jsx"
-   ]
-  },
-  "27vhvq9swk3": {
-   "s": "返回桌面",
    "f": [
     "src/apps/clock/view.jsx"
    ]
@@ -1854,24 +1783,6 @@
   }
  },
  "curate": {
-  "1gnej0ns7tb": {
-   "s": "协调者",
-   "f": [
-    "src/apps/curate/index.js"
-   ]
-  },
-  "053cv2wa6a3": {
-   "s": "取消",
-   "f": [
-    "src/apps/curate/index.js"
-   ]
-  },
-  "0t0ch9fazg7": {
-   "s": "策展人",
-   "f": [
-    "src/apps/curate/index.js"
-   ]
-  },
   "0d5w4t6cik5": {
    "s": "审核活动、管理主办和常用地点",
    "ctx": "manifest.about",
@@ -1887,12 +1798,6 @@
    "ctx": "manifest.name",
    "f": [
     "src/apps/curate/manifest.js"
-   ]
-  },
-  "0cqnp6v4b3a": {
-   "s": "{n} 条",
-   "f": [
-    "src/apps/curate/view.jsx"
    ]
   },
   "2gkleg27hqv": {
@@ -1915,12 +1820,6 @@
   },
   "0brwmr1xl3a": {
    "s": "未命名",
-   "f": [
-    "src/apps/curate/view.jsx"
-   ]
-  },
-  "27vhvq9swk3": {
-   "s": "返回桌面",
    "f": [
     "src/apps/curate/view.jsx"
    ]
@@ -2667,12 +2566,6 @@
     "src/apps/echo/manifest.js"
    ]
   },
-  "0cqnp6v4b3a": {
-   "s": "{n} 条",
-   "f": [
-    "src/apps/echo/view.jsx"
-   ]
-  },
   "1r90cq4nb3q": {
    "s": "全部",
    "f": [
@@ -2711,12 +2604,6 @@
   },
   "25exfaxljfr": {
    "s": "表格",
-   "f": [
-    "src/apps/echo/view.jsx"
-   ]
-  },
-  "27vhvq9swk3": {
-   "s": "返回桌面",
    "f": [
     "src/apps/echo/view.jsx"
    ]
@@ -2902,16 +2789,6 @@
   }
  },
  "embassy": {
-  "1gnej0ns7tb": {
-   "s": "协调者",
-   "f": [
-    "src/apps/embassy/council.jsx",
-    "src/apps/embassy/index.js",
-    "src/apps/embassy/parts.jsx",
-    "src/apps/embassy/view.jsx",
-    "src/apps/embassy/work.jsx"
-   ]
-  },
   "0xloqerr5le": {
    "s": "介绍",
    "f": [
@@ -2922,35 +2799,6 @@
    "s": "博查",
    "f": [
     "src/apps/embassy/index.js"
-   ]
-  },
-  "053cv2wa6a3": {
-   "s": "取消",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "0t0ch9fazg7": {
-   "s": "策展人",
-   "f": [
-    "src/apps/embassy/index.js",
-    "src/apps/embassy/parts.jsx",
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "04efod1bfom": {
-   "s": "结束时间须晚于开始时间",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "10wnxmyzw2c": {
-   "s": "邀请人",
-   "f": [
-    "src/apps/embassy/index.js",
-    "src/apps/embassy/inviter.jsx",
-    "src/apps/embassy/parts.jsx",
-    "src/apps/embassy/work.jsx"
    ]
   },
   "0yuy5xwcpw5": {
@@ -2989,19 +2837,6 @@
     "src/apps/embassy/view.jsx"
    ]
   },
-  "129chnsa96t": {
-   "s": "居民",
-   "f": [
-    "src/apps/embassy/view.jsx",
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "27vhvq9swk3": {
-   "s": "返回桌面",
-   "f": [
-    "src/apps/embassy/view.jsx"
-   ]
-  },
   "0atoyjl7ray": {
    "s": "名字",
    "f": [
@@ -3018,28 +2853,6 @@
    "s": "记录",
    "f": [
     "src/apps/embassy/work.jsx"
-   ]
-  },
-  "22leqts4o57": {
-   "s": "居民",
-   "ctx": "My role in this city: a resident with no management duties",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "1ylucepw4v5": {
-   "s": "链接",
-   "ctx": "Button: view this invitation's link again",
-   "f": [
-    "src/apps/embassy/inviter.jsx",
-    "src/apps/embassy/work.jsx"
-   ]
-  },
-  "12094vzxc7i": {
-   "s": "链接",
-   "ctx": "How a resident joined: through an invitation link",
-   "f": [
-    "src/apps/embassy/parts.jsx"
    ]
   },
   "16ksdebywv5": {
@@ -4996,15 +4809,6 @@
     "src/apps/events/manage/guests.tsx"
    ]
   },
-  "053cv2wa6a3": {
-   "s": "取消",
-   "f": [
-    "src/apps/events/checkin.tsx",
-    "src/apps/events/index.js",
-    "src/apps/events/manage/guests.tsx",
-    "src/apps/events/manage/more.tsx"
-   ]
-  },
   "0brwmr1xl3a": {
    "s": "未命名",
    "f": [
@@ -5040,12 +4844,6 @@
     "src/apps/events/index.js"
    ]
   },
-  "04efod1bfom": {
-   "s": "结束时间须晚于开始时间",
-   "f": [
-    "src/apps/events/form.tsx"
-   ]
-  },
   "2gkleg27hqv": {
    "s": "主办",
    "f": [
@@ -5072,22 +4870,8 @@
     "src/apps/events/parts.tsx"
    ]
   },
-  "1r5gj174fjw": {
-   "s": "讲者",
-   "f": [
-    "src/apps/events/index.js",
-    "src/apps/events/parts.tsx",
-    "src/apps/events/public.tsx"
-   ]
-  },
   "0atoyjl7ray": {
    "s": "名字",
-   "f": [
-    "src/apps/events/manage/csv.ts"
-   ]
-  },
-  "2ds4tvlfju5": {
-   "s": "身份号",
    "f": [
     "src/apps/events/manage/csv.ts"
    ]
@@ -5096,13 +4880,6 @@
    "s": "返回",
    "f": [
     "src/apps/events/manage/more.tsx"
-   ]
-  },
-  "1uon0fo1aib": {
-   "s": "录制",
-   "f": [
-    "src/apps/events/manage/overview.tsx",
-    "src/apps/events/public.tsx"
    ]
   },
   "2edcch9jyyv": {
@@ -5117,12 +4894,6 @@
    "ctx": "manifest.name",
    "f": [
     "src/apps/events/manifest.js"
-   ]
-  },
-  "27vhvq9swk3": {
-   "s": "返回桌面",
-   "f": [
-    "src/apps/events/view.jsx"
    ]
   },
   "1fivy3faikr": {
@@ -7172,6 +6943,21 @@
    "f": [
     "src/apps/events/manifest.js"
    ]
+  },
+  "1r5gj174fjw": {
+   "s": "讲者",
+   "f": [
+    "src/apps/events/index.js",
+    "src/apps/events/parts.tsx",
+    "src/apps/events/public.tsx"
+   ]
+  },
+  "1uon0fo1aib": {
+   "s": "录制",
+   "f": [
+    "src/apps/events/manage/overview.tsx",
+    "src/apps/events/public.tsx"
+   ]
   }
  },
  "files": {
@@ -7191,13 +6977,6 @@
   }
  },
  "garden": {
-  "053cv2wa6a3": {
-   "s": "取消",
-   "f": [
-    "src/apps/garden/components/AvatarPicker.tsx",
-    "src/apps/garden/index.js"
-   ]
-  },
   "05dws7unxne": {
    "s": "仅此服务器所属城的居民可发布网站",
    "note": "服务器的回话：这台服务器归一座城，只有住在那座城里的人能在这里发花园、网站",
@@ -7242,18 +7021,6 @@
     "src/apps/garden/index.js"
    ]
   },
-  "2bbelp3zdye": {
-   "s": "继续",
-   "f": [
-    "src/apps/garden/index.js"
-   ]
-  },
-  "1j6l5yzzuvg": {
-   "s": "链接",
-   "f": [
-    "src/apps/garden/index.js"
-   ]
-  },
   "003m7eiv39t": {
    "s": "个人网站：直接编辑，签名后发布",
    "ctx": "manifest.about",
@@ -7268,14 +7035,6 @@
     "src/apps/garden/manifest.js"
    ]
   },
-  "27vhvq9swk3": {
-   "s": "返回桌面",
-   "f": [
-    "src/apps/garden/PreparedView.tsx",
-    "src/apps/garden/view.jsx",
-    "src/garden/square.ts"
-   ]
-  },
   "1s3gh9q5drr": {
    "s": "重试",
    "f": [
@@ -7286,26 +7045,6 @@
   },
   "177ocrgt1bb": {
    "s": "返回",
-   "f": [
-    "src/apps/garden/view.jsx"
-   ]
-  },
-  "129chnsa96t": {
-   "s": "居民",
-   "f": [
-    "src/garden/square.ts"
-   ]
-  },
-  "1hjwnic4oc9": {
-   "s": "联系方式",
-   "f": [
-    "src/lib/card-core.ts",
-    "src/lib/draft-core.ts"
-   ]
-  },
-  "28axeqamon2": {
-   "s": "链接",
-   "ctx": "Toolbar: add a link to the selected text",
    "f": [
     "src/apps/garden/view.jsx"
    ]
@@ -8158,15 +7897,22 @@
    "f": [
     "src/apps/garden/index.js"
    ]
+  },
+  "1j6l5yzzuvg": {
+   "s": "链接",
+   "f": [
+    "src/apps/garden/index.js"
+   ]
+  },
+  "1hjwnic4oc9": {
+   "s": "联系方式",
+   "f": [
+    "src/lib/card-core.ts",
+    "src/lib/draft-core.ts"
+   ]
   }
  },
  "hall": {
-  "053cv2wa6a3": {
-   "s": "取消",
-   "f": [
-    "src/apps/hall/index.js"
-   ]
-  },
   "15c06sn9dgf": {
    "s": "市政厅",
    "ctx": "manifest.name",
@@ -8181,32 +7927,8 @@
     "src/apps/hall/manifest.js"
    ]
   },
-  "0cqnp6v4b3a": {
-   "s": "{n} 条",
-   "f": [
-    "src/apps/hall/view.jsx"
-   ]
-  },
-  "09nitcp28hi": {
-   "s": "出错",
-   "f": [
-    "src/apps/hall/view.jsx"
-   ]
-  },
-  "167668bhvkv": {
-   "s": "友人",
-   "f": [
-    "src/apps/hall/view.jsx"
-   ]
-  },
   "0uu1kbtxyk7": {
    "s": "已停止",
-   "f": [
-    "src/apps/hall/view.jsx"
-   ]
-  },
-  "0iss87hgseb": {
-   "s": "应用",
    "f": [
     "src/apps/hall/view.jsx"
    ]
@@ -8225,18 +7947,6 @@
   },
   "1kno315v7q3": {
    "s": "语言",
-   "f": [
-    "src/apps/hall/view.jsx"
-   ]
-  },
-  "1tjux6llxhq": {
-   "s": "身份",
-   "f": [
-    "src/apps/hall/view.jsx"
-   ]
-  },
-  "27vhvq9swk3": {
-   "s": "返回桌面",
    "f": [
     "src/apps/hall/view.jsx"
    ]
@@ -8394,13 +8104,6 @@
     "src/apps/health/home.tsx"
    ]
   },
-  "0t47e4t45gz": {
-   "s": "睡眠",
-   "f": [
-    "src/apps/health/home.tsx",
-    "src/apps/health/share.tsx"
-   ]
-  },
   "1s3gh9q5drr": {
    "s": "重试",
    "f": [
@@ -8429,16 +8132,6 @@
    "s": "时间",
    "f": [
     "src/apps/health/manual.tsx",
-    "src/apps/health/share.tsx"
-   ]
-  },
-  "053cv2wa6a3": {
-   "s": "取消",
-   "f": [
-    "src/apps/health/more.tsx",
-    "src/apps/health/review-ocr.tsx",
-    "src/apps/health/review.tsx",
-    "src/apps/health/seca-self.tsx",
     "src/apps/health/share.tsx"
    ]
   },
@@ -8597,22 +8290,10 @@
     "src/apps/health/parts.tsx"
    ]
   },
-  "27vhvq9swk3": {
-   "s": "返回桌面",
-   "f": [
-    "src/apps/health/parts.tsx"
-   ]
-  },
   "178txx1jzg2": {
    "s": "确认",
    "f": [
     "src/apps/health/review.tsx"
-   ]
-  },
-  "2bbelp3zdye": {
-   "s": "继续",
-   "f": [
-    "src/apps/health/seca-self.tsx"
    ]
   },
   "05rk2xwnaho": {
@@ -11880,20 +11561,6 @@
     "src/apps/health-desk/board.tsx"
    ]
   },
-  "053cv2wa6a3": {
-   "s": "取消",
-   "f": [
-    "src/apps/health-desk/board.tsx",
-    "src/apps/health-desk/staff.tsx",
-    "src/apps/health-desk/stop.tsx"
-   ]
-  },
-  "2bbelp3zdye": {
-   "s": "继续",
-   "f": [
-    "src/apps/health-desk/board.tsx"
-   ]
-  },
   "0hqjtc1noio": {
    "s": "{name} · {day}",
    "f": [
@@ -11924,12 +11591,6 @@
    "s": "请求无效",
    "f": [
     "src/apps/health-desk/text.ts"
-   ]
-  },
-  "2ds4tvlfju5": {
-   "s": "身份号",
-   "f": [
-    "src/apps/health-desk/view.tsx"
    ]
   },
   "1xrq19e4u96": {
@@ -12719,20 +12380,8 @@
   }
  },
  "identity": {
-  "1s7jd5mrywv": {
-   "s": "升级",
-   "f": [
-    "src/apps/identity/index.js"
-   ]
-  },
   "0atoyjl7ray": {
    "s": "名字",
-   "f": [
-    "src/apps/identity/index.js"
-   ]
-  },
-  "146un1lurzi": {
-   "s": "登录",
    "f": [
     "src/apps/identity/index.js"
    ]
@@ -12745,12 +12394,6 @@
   },
   "1kno315v7q3": {
    "s": "语言",
-   "f": [
-    "src/apps/identity/index.js"
-   ]
-  },
-  "2ds4tvlfju5": {
-   "s": "身份号",
    "f": [
     "src/apps/identity/index.js"
    ]
@@ -12783,29 +12426,10 @@
   }
  },
  "kernel": {
-  "27vhvq9swk3": {
-   "s": "返回桌面",
-   "f": [
-    "src/kernel/caps.js"
-   ]
-  },
   "1s3gh9q5drr": {
    "s": "重试",
    "f": [
     "src/kernel/caps.js"
-   ]
-  },
-  "14mdtmvt3h4": {
-   "s": "恢复密钥不匹配",
-   "f": [
-    "src/kernel/keyring.js",
-    "src/kernel/trusted.js"
-   ]
-  },
-  "09nitcp28hi": {
-   "s": "出错",
-   "f": [
-    "src/kernel/trace.js"
    ]
   },
   "0uu1kbtxyk7": {
@@ -12814,48 +12438,14 @@
     "src/kernel/trace.js"
    ]
   },
-  "0zwo52lk5ss": {
-   "s": "使用恢复密钥登录",
-   "prev": [
-    "1laq2pukwr1",
-    "2efxdflilqn"
-   ],
-   "f": [
-    "src/kernel/trusted.js"
-   ]
-  },
-  "053cv2wa6a3": {
-   "s": "取消",
-   "f": [
-    "src/kernel/trusted.js"
-   ]
-  },
   "0atoyjl7ray": {
    "s": "名字",
    "f": [
     "src/kernel/trusted.js"
    ]
   },
-  "0bv83mxqyf7": {
-   "s": "恢复密钥有一位字符不正确，请核对",
-   "f": [
-    "src/kernel/trusted.js"
-   ]
-  },
-  "146un1lurzi": {
-   "s": "登录",
-   "f": [
-    "src/kernel/trusted.js"
-   ]
-  },
   "178txx1jzg2": {
    "s": "确认",
-   "f": [
-    "src/kernel/trusted.js"
-   ]
-  },
-  "1cp3ujakvu1": {
-   "s": "请填入恢复密钥",
    "f": [
     "src/kernel/trusted.js"
    ]
@@ -12986,6 +12576,29 @@
    "f": [
     "src/kernel/trace.js"
    ]
+  },
+  "07gqysfvinh": {
+   "s": "Name",
+   "f": [
+    "src/kernel/trusted.js"
+   ]
+  },
+  "0isameqniew": {
+   "s": "Sign In with Recovery Key",
+   "prev": [
+    "1laq2pukwr1",
+    "2efxdflilqn"
+   ],
+   "f": [
+    "src/kernel/trusted.js"
+   ]
+  },
+  "29mt29gpm2u": {
+   "s": "The recovery key doesn’t match.",
+   "f": [
+    "src/kernel/keyring.js",
+    "src/kernel/trusted.js"
+   ]
   }
  },
  "keys": {
@@ -13011,12 +12624,6 @@
     "src/apps/kiln/index.js"
    ]
   },
-  "053cv2wa6a3": {
-   "s": "取消",
-   "f": [
-    "src/apps/kiln/index.js"
-   ]
-  },
   "0jj4z4tixy4": {
    "s": "文件过大",
    "f": [
@@ -13025,12 +12632,6 @@
   },
   "1ciqs27j9eg": {
    "s": "简介",
-   "f": [
-    "src/apps/kiln/index.js"
-   ]
-  },
-  "2ds4tvlfju5": {
-   "s": "身份号",
    "f": [
     "src/apps/kiln/index.js"
    ]
@@ -13054,12 +12655,6 @@
   },
   "1am25dh4tc0": {
    "s": "工坊",
-   "f": [
-    "src/apps/kiln/view.jsx"
-   ]
-  },
-  "27vhvq9swk3": {
-   "s": "返回桌面",
    "f": [
     "src/apps/kiln/view.jsx"
    ]
@@ -13223,30 +12818,11 @@
   }
  },
  "live": {
-  "0cqnp6v4b3a": {
-   "s": "{n} 条",
-   "f": [
-    "src/apps/live/index.js"
-   ]
-  },
-  "2c0tgupul8k": {
-   "s": "匿名",
-   "f": [
-    "src/apps/live/index.js",
-    "src/apps/live/view.jsx"
-   ]
-  },
   "1mi614hpsmz": {
    "s": "发布",
    "f": [
     "src/apps/live/index.js",
     "src/apps/live/view.jsx"
-   ]
-  },
-  "053cv2wa6a3": {
-   "s": "取消",
-   "f": [
-    "src/apps/live/index.js"
    ]
   },
   "26wdm44g8nx": {
@@ -13284,15 +12860,6 @@
   },
   "177ocrgt1bb": {
    "s": "返回",
-   "f": [
-    "src/apps/live/view.jsx"
-   ]
-  },
-  "27vhvq9swk3": {
-   "s": "返回桌面",
-   "prev": [
-    "117363a7xqe"
-   ],
    "f": [
     "src/apps/live/view.jsx"
    ]
@@ -13519,15 +13086,16 @@
    "f": [
     "src/apps/live/manifest.js"
    ]
+  },
+  "2c0tgupul8k": {
+   "s": "匿名",
+   "f": [
+    "src/apps/live/index.js",
+    "src/apps/live/view.jsx"
+   ]
   }
  },
  "local": {
-  "053cv2wa6a3": {
-   "s": "取消",
-   "f": [
-    "src/apps/local/index.js"
-   ]
-  },
   "2bro2gt3w2u": {
    "s": "文件",
    "f": [
@@ -13731,12 +13299,6 @@
   }
  },
  "log": {
-  "053cv2wa6a3": {
-   "s": "取消",
-   "f": [
-    "src/apps/log/index.js"
-   ]
-  },
   "0l4klku45o8": {
    "s": "全部已签名记录的查验、导出与导入",
    "ctx": "manifest.about",
@@ -13751,12 +13313,6 @@
     "src/apps/log/manifest.js"
    ]
   },
-  "0cqnp6v4b3a": {
-   "s": "{n} 条",
-   "f": [
-    "src/apps/log/view.jsx"
-   ]
-  },
   "0v2cqqcex2s": {
    "s": "日志",
    "f": [
@@ -13765,12 +13321,6 @@
   },
   "1bsyw68rujf": {
    "s": "时间",
-   "f": [
-    "src/apps/log/view.jsx"
-   ]
-  },
-  "27vhvq9swk3": {
-   "s": "返回桌面",
    "f": [
     "src/apps/log/view.jsx"
    ]
@@ -14090,12 +13640,6 @@
   }
  },
  "os": {
-  "0esk8lfjob9": {
-   "s": "未找到花园",
-   "f": [
-    "src/garden/read.js"
-   ]
-  },
   "1kno315v7q3": {
    "s": "语言",
    "f": [
@@ -14158,138 +13702,16 @@
     "src/landing/landing.ts"
    ]
   },
-  "0bv83mxqyf7": {
-   "s": "恢复密钥有一位字符不正确，请核对",
-   "f": [
-    "src/lib/did.js"
-   ]
-  },
-  "14mdtmvt3h4": {
-   "s": "恢复密钥不匹配",
-   "f": [
-    "src/lib/didwebvh.js"
-   ]
-  },
   "177ocrgt1bb": {
    "s": "返回",
    "f": [
     "src/lib/frame.js"
    ]
   },
-  "27vhvq9swk3": {
-   "s": "返回桌面",
-   "f": [
-    "src/lib/frame.js",
-    "src/lib/live.jsx",
-    "src/system/desktop.tsx"
-   ]
-  },
   "1ehibwjsqvv": {
    "s": "视频",
    "f": [
     "src/lib/garden-html.js"
-   ]
-  },
-  "13mpofcffie": {
-   "s": "微信",
-   "f": [
-    "src/lib/inapp.js"
-   ]
-  },
-  "1j6l5yzzuvg": {
-   "s": "链接",
-   "f": [
-    "src/lib/outside.js"
-   ]
-  },
-  "1ycc2ca6z80": {
-   "s": "为他人设置备注名",
-   "f": [
-    "src/lib/perm.js"
-   ]
-  },
-  "0evubzg22ec": {
-   "s": "以你的身份使用设计助手排版",
-   "f": [
-    "src/lib/perm.js"
-   ]
-  },
-  "0bjf02d1ggc": {
-   "s": "以你的身份发布应用",
-   "prev": [
-    "12qe2xh6d8n"
-   ],
-   "f": [
-    "src/lib/perm.js"
-   ]
-  },
-  "057z7nekj2d": {
-   "s": "以你的身份发布网站，所有人可见",
-   "f": [
-    "src/lib/perm.js"
-   ]
-  },
-  "0edeur70ovz": {
-   "s": "以你的身份向档案馆添加内容",
-   "f": [
-    "src/lib/perm.js"
-   ]
-  },
-  "216bl69u123": {
-   "s": "以你的身份在城内分享睡眠指数、发表评论",
-   "prev": [
-    "03os3pqg9zg"
-   ],
-   "f": [
-    "src/lib/perm.js"
-   ]
-  },
-  "13hxt6hedjv": {
-   "s": "以你的身份申请入城",
-   "prev": [
-    "29gm3wl9ejr"
-   ],
-   "f": [
-    "src/lib/perm.js"
-   ]
-  },
-  "2e3pz3tgm3s": {
-   "s": "以你的身份确认友人",
-   "f": [
-    "src/lib/perm.js"
-   ]
-  },
-  "14lz84wrmw0": {
-   "s": "以你的身份配置城的 API 密钥",
-   "f": [
-    "src/lib/perm.js"
-   ]
-  },
-  "09dnesqrw2l": {
-   "s": "修改你的名字和简介",
-   "prev": [
-    "0rw4dflfv6o"
-   ],
-   "f": [
-    "src/lib/perm.js"
-   ]
-  },
-  "1tdftg2lt63": {
-   "s": "写入任意记录",
-   "f": [
-    "src/lib/perm.js"
-   ]
-  },
-  "13v9ed5g898": {
-   "s": "写入应用自身的记录",
-   "f": [
-    "src/lib/perm.js"
-   ]
-  },
-  "167668bhvkv": {
-   "s": "友人",
-   "f": [
-    "src/lib/perm.js"
    ]
   },
   "1mi614hpsmz": {
@@ -14303,24 +13725,6 @@
    "f": [
     "src/lib/perm.js",
     "src/system/desktop.tsx"
-   ]
-  },
-  "14lyp70jwsr": {
-   "s": "备注名",
-   "f": [
-    "src/lib/perm.js"
-   ]
-  },
-  "2dxq3wk936n": {
-   "s": "安装或卸载应用",
-   "f": [
-    "src/lib/perm.js"
-   ]
-  },
-  "0iss87hgseb": {
-   "s": "应用",
-   "f": [
-    "src/lib/perm.js"
    ]
   },
   "02cmzea38uq": {
@@ -14343,105 +13747,6 @@
   },
   "00vzq7l8wd4": {
    "s": "记录",
-   "f": [
-    "src/lib/perm.js"
-   ]
-  },
-  "2cp02vzl9ov": {
-   "s": "读取个人网站",
-   "prev": [
-    "2f45b56awk3"
-   ],
-   "f": [
-    "src/lib/perm.js"
-   ]
-  },
-  "0lf6zgwzi32": {
-   "s": "读取你为他人设置的备注名",
-   "f": [
-    "src/lib/perm.js"
-   ]
-  },
-  "1znckqi1tel": {
-   "s": "读取你所在的城",
-   "f": [
-    "src/lib/perm.js"
-   ]
-  },
-  "1om38f9ufj0": {
-   "s": "读取你提交给设计助手的网站",
-   "prev": [
-    "1d4o538t0kt"
-   ],
-   "f": [
-    "src/lib/perm.js"
-   ]
-  },
-  "03470133i4y": {
-   "s": "读取你的全部记录",
-   "f": [
-    "src/lib/perm.js"
-   ]
-  },
-  "0llqx30s9xc": {
-   "s": "读取你的友人关系",
-   "f": [
-    "src/lib/perm.js"
-   ]
-  },
-  "1vsj8ce7zlf": {
-   "s": "读取名字和简介",
-   "prev": [
-    "2ff2yskvvux"
-   ],
-   "f": [
-    "src/lib/perm.js"
-   ]
-  },
-  "16ukb8627vf": {
-   "s": "读取城内分享的睡眠指数和评论",
-   "prev": [
-    "10huufmq01y"
-   ],
-   "f": [
-    "src/lib/perm.js"
-   ]
-  },
-  "0wq6cvhsc5z": {
-   "s": "读取工坊里的发布",
-   "f": [
-    "src/lib/perm.js"
-   ]
-  },
-  "1fy4vgxbrtm": {
-   "s": "读取已安装的应用",
-   "f": [
-    "src/lib/perm.js"
-   ]
-  },
-  "1581gs7g6oq": {
-   "s": "读取应用自身的记录",
-   "f": [
-    "src/lib/perm.js"
-   ]
-  },
-  "1bl3cqsmpn7": {
-   "s": "读取档案馆",
-   "prev": [
-    "0qxcivy3wce"
-   ],
-   "f": [
-    "src/lib/perm.js"
-   ]
-  },
-  "1qw1ut2e9yt": {
-   "s": "读取活动和你的到场记录",
-   "f": [
-    "src/lib/perm.js"
-   ]
-  },
-  "0ffdxpl766p": {
-   "s": "资料",
    "f": [
     "src/lib/perm.js"
    ]
@@ -15319,51 +14624,10 @@
     "src/lib/said.js"
    ]
   },
-  "1gnej0ns7tb": {
-   "s": "协调者",
-   "f": [
-    "src/proof/read.js",
-    "src/system/desktop.tsx"
-   ]
-  },
-  "129chnsa96t": {
-   "s": "居民",
-   "f": [
-    "src/proof/read.js",
-    "src/system/desktop.tsx"
-   ]
-  },
   "0brwmr1xl3a": {
    "s": "未命名",
    "f": [
     "src/proof/read.js"
-   ]
-  },
-  "2ds4tvlfju5": {
-   "s": "身份号",
-   "f": [
-    "src/proof/read.js"
-   ]
-  },
-  "09nitcp28hi": {
-   "s": "出错",
-   "prev": [
-    "0ky1hpj5mhx"
-   ],
-   "f": [
-    "src/system/desktop.tsx"
-   ]
-  },
-  "25wpr4vm4lh": {
-   "s": "等待中",
-   "f": [
-    "src/system/desktop.tsx"
-   ]
-  },
-  "0t0ch9fazg7": {
-   "s": "策展人",
-   "f": [
-    "src/system/desktop.tsx"
    ]
   },
   "178txx1jzg2": {
@@ -15384,13 +14648,6 @@
    "ctx": "App name: web page title and the name when added to a phone home screen; other languages use Polis",
    "f": [
     "src/landing/landing.ts"
-   ]
-  },
-  "0grprb19ebq": {
-   "s": "居民",
-   "ctx": "Proof: I live in this city",
-   "f": [
-    "src/lib/garden-html.js"
    ]
   },
   "2ghabksyd01": {
@@ -15595,13 +14852,6 @@
    "ctx": "Garden theme: follows the city's look (marble, terracotta, Aegean blue)",
    "f": [
     "src/lib/garden-themes.js"
-   ]
-  },
-  "1yxk2xiqtvj": {
-   "s": "Cities",
-   "ctx": "App name: web page title and the name when added to a phone home screen; other languages use Polis",
-   "f": [
-    "src/landing/landing.ts"
    ]
   },
   "150a1mrpeei": {
@@ -16477,16 +15727,335 @@
    "f": [
     "src/lib/said.js"
    ]
+  },
+  "0j4ygdj0ung": {
+   "s": "WeChat",
+   "f": [
+    "src/lib/inapp.js"
+   ]
+  },
+  "11jm8vdf8i9": {
+   "s": "Releases",
+   "f": [
+    "src/lib/perm.js"
+   ]
+  },
+  "0li96xukygq": {
+   "s": "Signing",
+   "ctx": "Verification: the signature row",
+   "f": [
+    "src/lib/garden-html.js",
+    "src/proof/read.js"
+   ]
+  },
+  "1m67fnyxzs5": {
+   "s": "Records",
+   "f": [
+    "src/lib/perm.js"
+   ]
+  },
+  "2bxn58fs40i": {
+   "s": "Switching cities…",
+   "prev": [
+    "1tm6s8ykczt"
+   ],
+   "f": [
+    "src/landing/landing.ts"
+   ]
+  },
+  "29p6ftdb91v": {
+   "s": "Opening",
+   "f": [
+    "src/landing/landing.ts",
+    "src/system/desktop.tsx"
+   ]
+  },
+  "1vil76728m8": {
+   "s": "I went down to {city}",
+   "note": "仿《理想国》第一句（Κατέβην χθὲς εἰς Πειραιᾶ，「昨天，我下到比雷埃夫斯港」），港口换成这个人所在的城，不带「昨天」；保留「下去」这个动作",
+   "prev": [
+    "21uoqigxv9t",
+    "09kqemhuia5",
+    "0ulptixhb3g"
+   ],
+   "f": [
+    "src/landing/landing.ts"
+   ]
+  },
+  "18d99sk5t50": {
+   "s": "I went down yesterday to the Piraeus",
+   "note": "《理想国》第一句（Κατέβην χθὲς εἰς Πειραιᾶ）。用这门语言通行的译法，保留「下去」这个动作",
+   "f": [
+    "src/landing/landing.ts"
+   ]
+  },
+  "0ztk7g38a1z": {
+   "s": "Going down to {city}",
+   "prev": [
+    "0gfczar7c4w"
+   ],
+   "f": [
+    "src/landing/landing.ts"
+   ]
+  },
+  "289o1o6e78r": {
+   "s": "Heading back to your city",
+   "f": [
+    "src/landing/landing.ts"
+   ]
+  },
+  "1o0wv6bam0w": {
+   "s": "The connection is slow. This may take a moment.",
+   "f": [
+    "src/landing/landing.ts"
+   ]
+  },
+  "0f2v04nqkh9": {
+   "s": "Read all your records",
+   "f": [
+    "src/lib/perm.js"
+   ]
+  },
+  "2a37zd26lzd": {
+   "s": "Write any record",
+   "f": [
+    "src/lib/perm.js"
+   ]
+  },
+  "07yu1bcky6n": {
+   "s": "Read names and bios",
+   "prev": [
+    "2ff2yskvvux"
+   ],
+   "f": [
+    "src/lib/perm.js"
+   ]
+  },
+  "25ztxhup6e3": {
+   "s": "Change your name and bio",
+   "prev": [
+    "0rw4dflfv6o"
+   ],
+   "f": [
+    "src/lib/perm.js"
+   ]
+  },
+  "0tn7r916txs": {
+   "s": "Read the nicknames you gave people",
+   "f": [
+    "src/lib/perm.js"
+   ]
+  },
+  "20k1de978tj": {
+   "s": "Give people nicknames",
+   "f": [
+    "src/lib/perm.js"
+   ]
+  },
+  "0qvojbe549z": {
+   "s": "See your friends",
+   "f": [
+    "src/lib/perm.js"
+   ]
+  },
+  "0p98yk624en": {
+   "s": "Confirm friends as you",
+   "f": [
+    "src/lib/perm.js"
+   ]
+  },
+  "28keywpbfmc": {
+   "s": "See which cities you live in",
+   "f": [
+    "src/lib/perm.js"
+   ]
+  },
+  "1ce788a3s5p": {
+   "s": "Apply to join cities as you",
+   "prev": [
+    "29gm3wl9ejr"
+   ],
+   "f": [
+    "src/lib/perm.js"
+   ]
+  },
+  "1fzmov5ui00": {
+   "s": "See events and which ones you attended",
+   "f": [
+    "src/lib/perm.js"
+   ]
+  },
+  "1ugcrq4ll9k": {
+   "s": "Read Archive",
+   "prev": [
+    "0qxcivy3wce"
+   ],
+   "f": [
+    "src/lib/perm.js"
+   ]
+  },
+  "1gl5efwg3rw": {
+   "s": "Add content to Archive as you",
+   "f": [
+    "src/lib/perm.js"
+   ]
+  },
+  "01qr9g9dx3u": {
+   "s": "Read personal websites",
+   "prev": [
+    "2f45b56awk3"
+   ],
+   "f": [
+    "src/lib/perm.js"
+   ]
+  },
+  "11wski7xnnq": {
+   "s": "Publish websites as you, visible to everyone",
+   "f": [
+    "src/lib/perm.js"
+   ]
+  },
+  "1um115t8vch": {
+   "s": "Read the websites you gave the design assistant",
+   "prev": [
+    "1d4o538t0kt"
+   ],
+   "f": [
+    "src/lib/perm.js"
+   ]
+  },
+  "06mtnvzjqxc": {
+   "s": "Lay out pages with the design assistant as you",
+   "f": [
+    "src/lib/perm.js"
+   ]
+  },
+  "1v1nn3tkzvx": {
+   "s": "See which apps you’ve installed",
+   "f": [
+    "src/lib/perm.js"
+   ]
+  },
+  "0dq3xhhg59b": {
+   "s": "Install or uninstall apps",
+   "f": [
+    "src/lib/perm.js"
+   ]
+  },
+  "270qvoaublw": {
+   "s": "Read Workshop releases",
+   "f": [
+    "src/lib/perm.js"
+   ]
+  },
+  "1dp5ybl15k4": {
+   "s": "Publish apps as you",
+   "prev": [
+    "12qe2xh6d8n"
+   ],
+   "f": [
+    "src/lib/perm.js"
+   ]
+  },
+  "1kxpzjxsabm": {
+   "s": "Read sleep scores and comments shared in the city",
+   "prev": [
+    "10huufmq01y"
+   ],
+   "f": [
+    "src/lib/perm.js"
+   ]
+  },
+  "2cuuk2s4ind": {
+   "s": "Share sleep scores and comment in the city as you",
+   "prev": [
+    "03os3pqg9zg"
+   ],
+   "f": [
+    "src/lib/perm.js"
+   ]
+  },
+  "2ef3kfyyy4r": {
+   "s": "Set up the city’s API keys as you",
+   "f": [
+    "src/lib/perm.js"
+   ]
+  },
+  "1ciz5bik9f6": {
+   "s": "Read its own records",
+   "f": [
+    "src/lib/perm.js"
+   ]
+  },
+  "0giwwzyz3oj": {
+   "s": "Write its own records",
+   "f": [
+    "src/lib/perm.js"
+   ]
+  },
+  "0nij1kqyxc0": {
+   "s": "Profile",
+   "f": [
+    "src/lib/perm.js"
+   ]
+  },
+  "1dogxb8we1p": {
+   "s": "Nicknames",
+   "f": [
+    "src/lib/perm.js"
+   ]
+  },
+  "1fo1ckfw7ju": {
+   "s": "Friends",
+   "f": [
+    "src/lib/perm.js"
+   ]
+  },
+  "0lakxlr7glx": {
+   "s": "Websites",
+   "f": [
+    "src/lib/perm.js"
+   ]
+  },
+  "0wwqg8eyh8w": {
+   "s": "Apps",
+   "f": [
+    "src/lib/perm.js"
+   ]
+  },
+  "2440onw29f2": {
+   "s": "Waiting",
+   "f": [
+    "src/system/desktop.tsx"
+   ]
+  },
+  "1nr5ir0aly1": {
+   "s": "Identity ID",
+   "f": [
+    "src/proof/read.js"
+   ]
+  },
+  "13mpofcffie": {
+   "s": "微信",
+   "f": [
+    "src/lib/inapp.js"
+   ]
+  },
+  "1j6l5yzzuvg": {
+   "s": "链接",
+   "f": [
+    "src/lib/outside.js"
+   ]
+  },
+  "1tifzxsbom2": {
+   "s": "Polis",
+   "ctx": "App name: web page title and the name when added to a phone home screen; other languages use Polis",
+   "f": [
+    "src/landing/landing.ts"
+   ]
   }
  },
  "passport": {
-  "129chnsa96t": {
-   "s": "居民",
-   "f": [
-    "src/apps/passport/index.js",
-    "src/apps/passport/view.jsx"
-   ]
-  },
   "1nl7s5dnhhx": {
    "s": "纪念章",
    "f": [
@@ -16514,41 +16083,10 @@
     "src/apps/passport/manifest.js"
    ]
   },
-  "1gnej0ns7tb": {
-   "s": "协调者",
-   "f": [
-    "src/apps/passport/view.jsx"
-   ]
-  },
-  "167668bhvkv": {
-   "s": "友人",
-   "f": [
-    "src/apps/passport/view.jsx"
-   ]
-  },
-  "053cv2wa6a3": {
-   "s": "取消",
-   "f": [
-    "src/apps/passport/view.jsx"
-   ]
-  },
   "1n678dwzaq5": {
    "s": "护照",
    "f": [
     "src/apps/passport/view.jsx"
-   ]
-  },
-  "27vhvq9swk3": {
-   "s": "返回桌面",
-   "f": [
-    "src/apps/passport/view.jsx"
-   ]
-  },
-  "1ylucepw4v5": {
-   "s": "链接",
-   "ctx": "Button: view this invitation's link again",
-   "f": [
-    "src/apps/passport/index.js"
    ]
   },
   "1mu2qsknujg": {
@@ -16736,12 +16274,6 @@
     "src/apps/plaza/view.tsx"
    ]
   },
-  "129chnsa96t": {
-   "s": "居民",
-   "f": [
-    "src/apps/plaza/view.tsx"
-   ]
-  },
   "0t66xsdbmnr": {
    "s": "录音",
    "f": [
@@ -16756,12 +16288,6 @@
   },
   "02cmzea38uq": {
    "s": "档案馆",
-   "f": [
-    "src/apps/plaza/view.tsx"
-   ]
-  },
-  "27vhvq9swk3": {
-   "s": "返回桌面",
    "f": [
     "src/apps/plaza/view.tsx"
    ]
@@ -16907,13 +16433,6 @@
   }
  },
  "podcast": {
-  "053cv2wa6a3": {
-   "s": "取消",
-   "f": [
-    "src/apps/podcast/index.js",
-    "src/apps/podcast/view.jsx"
-   ]
-  },
   "2dn2vmx5ufj": {
    "s": "邮箱格式不正确",
    "f": [
@@ -16948,12 +16467,6 @@
   },
   "1kno315v7q3": {
    "s": "语言",
-   "f": [
-    "src/apps/podcast/view.jsx"
-   ]
-  },
-  "27vhvq9swk3": {
-   "s": "返回桌面",
    "f": [
     "src/apps/podcast/view.jsx"
    ]
@@ -17047,12 +16560,6 @@
   }
  },
  "relay": {
-  "14mdtmvt3h4": {
-   "s": "恢复密钥不匹配",
-   "f": [
-    "src/services/relay/index.js"
-   ]
-  },
   "2edrc4781hz": {
    "s": "中继",
    "ctx": "manifest.name",
@@ -17072,13 +16579,6 @@
   }
  },
  "sola": {
-  "053cv2wa6a3": {
-   "s": "取消",
-   "f": [
-    "src/apps/sola/auto.js",
-    "src/apps/sola/index.js"
-   ]
-  },
   "275c7reomnc": {
    "s": "无法连接 Social Layer",
    "prev": [
@@ -17087,13 +16587,6 @@
    "f": [
     "src/apps/sola/auto.jsx",
     "src/apps/sola/index.js",
-    "src/apps/sola/parts.jsx"
-   ]
-  },
-  "08gbbixhc7b": {
-   "s": "自动收入",
-   "f": [
-    "src/apps/sola/auto.jsx",
     "src/apps/sola/parts.jsx"
    ]
   },

@@ -66,10 +66,10 @@ function PendingUpgrade(props: Parameters<typeof UpgradePageComponent>[0] & { re
     onNeed?.();
   }, [onNeed]);
   const onKeyPath = isKeyPath(props.usePanelInfo((i) => i.path));
-  const title = onKeyPath ? props.words.kernel("登录") : props.words["pol-identity"]("升级你的身份");
+  const title = onKeyPath ? props.words.kernel("Sign In") : props.words["pol-identity"]("Upgrade Your Identity");
   const back = onKeyPath
-    ? { label: props.words.os("返回"), go: () => props.go("/receive") }
-    : { label: props.words.os("返回桌面"), go: () => props.go("/") };
+    ? { label: props.words.os("Back"), go: () => props.go("/receive") }
+    : { label: props.words.os("Back to Home"), go: () => props.go("/") };
   const bar = props.renderFactorySlot("city.bar", {
     title,
     picture: { art: "seal" },
@@ -101,7 +101,7 @@ export async function apply(ctx: Context): Promise<void> {
   ctx.layout.page({
     key: GUIDE,
     exact: ["/upgrade", KEY_PATH],
-    title: (path) => (isKeyPath(path) ? words.kernel("登录") : words["pol-identity"]("升级你的身份")),
+    title: (path) => (isKeyPath(path) ? words.kernel("Sign In") : words["pol-identity"]("Upgrade Your Identity")),
     wide: true,
     draws: (at) => [{ key: GUIDE, sub: isKeyPath(at.path) ? "key" : "" }],
   });

@@ -310,7 +310,7 @@ describe("what a failed write reports", () => {
     };
     const out = await set(api, "live", true);
     store.write = write;
-    expect(out).toEqual({ ok: false, error: { code: "forbidden", retryable: false, messageKey: "要先登录。" } });
+    expect(out).toEqual({ ok: false, error: { code: "forbidden", retryable: false, messageKey: "Sign in first." } });
   });
 
   test("an unknown failure is said in one sentence and may be tried again", async () => {
@@ -322,7 +322,7 @@ describe("what a failed write reports", () => {
     };
     const out = await api.saveRules({ key: KEY, patch: { approve: true } });
     store.write = write;
-    expect(out).toEqual({ ok: false, error: { code: "unavailable", retryable: true, messageKey: "这里出了问题。" } });
+    expect(out).toEqual({ ok: false, error: { code: "unavailable", retryable: true, messageKey: "Something went wrong here." } });
   });
 
   test("a switch handed nothing, or not an object, is refused as invalid instead of throwing", async () => {

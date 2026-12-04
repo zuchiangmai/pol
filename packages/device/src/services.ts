@@ -84,7 +84,7 @@ export function pick(sources: readonly Source[], chosen: string | undefined): st
 }
 
 export class ServiceTable extends Service {
-  static readonly about = { title: "服务表", summary: "每种服务用哪个来源", version: VERSION };
+  static readonly about = { title: "Service Registry", summary: "Track which provider backs each service", version: VERSION };
 
   private readonly home: Context;
   private readonly offers = new Map<string, Source[]>();

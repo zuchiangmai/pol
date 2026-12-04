@@ -273,7 +273,7 @@ describe("what a failed review write reports", () => {
     };
     const out = await modelOf(d).reviewHold(approve());
     store.write = write;
-    expect(out).toEqual({ ok: false, error: { code: "forbidden", retryable: false, messageKey: "要先登录。" } });
+    expect(out).toEqual({ ok: false, error: { code: "forbidden", retryable: false, messageKey: "Sign in first." } });
   });
 
   test("an unknown failure is said in one sentence and may be tried again", async () => {
@@ -286,7 +286,7 @@ describe("what a failed review write reports", () => {
     };
     const out = await modelOf(d).reviewHold(decline("维修中"));
     store.write = write;
-    expect(out).toEqual({ ok: false, error: { code: "unavailable", retryable: true, messageKey: "这里出了问题。" } });
+    expect(out).toEqual({ ok: false, error: { code: "unavailable", retryable: true, messageKey: "Something went wrong here." } });
   });
 });
 
