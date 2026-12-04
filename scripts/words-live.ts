@@ -157,12 +157,12 @@ export function liveOf(root: string): Live {
 const entries = (o: Readonly<Record<string, unknown>>): number => Object.keys(o).length;
 
 /**
- * The book without the sentences the code no longer says: their catalogue and added.json lines, their meta, and
- * every pack entry no live sentence (nor a live sentence's earlier wording) owns. An app's name and summary stay
- * (`manifest.*` contexts): records written before keep naming apps by them.
+ * The book without the sentences the code no longer says, or no longer says in their context: their catalogue and
+ * added.json lines, their meta, and every pack entry no live sentence (nor a live sentence's earlier wording) owns.
+ * An app's name and summary stay (`manifest.*` contexts): records written before keep naming apps by them.
  */
 export function pruned(book: Book, live: Live, hash: (s: string, ctx?: string) => string = localeHashId) {
-  const keep = (s: string, ctx = ""): boolean => live.said.has(s) || MANIFEST.has(ctx);
+  const keep = (s: string, ctx = ""): boolean => MANIFEST.has(ctx) || (live.said.has(s) && (ctx === "" || live.said.has(ctx)));
   const ids = new Set<string>();
   for (const s of live.said) {
     ids.add(hash(s));
