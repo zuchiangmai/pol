@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { type AstNode, lineColOf, parseModule, staticStringValue, unwrapExpr, walkAst } from "./ast.ts";
+import { type AstNode, lineColOf, memberPropName, parseModule, staticStringValue, unwrapExpr, walkAst } from "./ast.ts";
 import { localeHashId } from "./i18n-audit.ts";
-import { codeFiles, localesOf, propKey, type Said, saidIn } from "./words-calls.ts";
+import { appOf, appTranslators, type Binding, codeFiles, localesOf, propKey, type Said, saidIn } from "./words-calls.ts";
 import { type Added, type Book, type Entry, liveOf, pruned, readBook, writeBook } from "./words-live.ts";
 
 const CJK = /[　-〿㐀-鿿豈-﫿＀-￯]/;
@@ -97,6 +97,88 @@ const placeholders = (s: string): string[] => {
   messageArgs(s, 0, false, out);
   return [...out].sort();
 };
+
+const isCompared = (node: AstNode, parent: AstNode | undefined): boolean =>
+  (parent?.type === "BinaryExpression" && COMPARE.has(String(parent.operator))) || (parent?.type === "SwitchCase" && parent.test === node);
+
+function tokensOf(ast: AstNode, more: ReadonlySet<string> = new Set()): Set<string> {
+  const tokens = new Set<string>(more);
+  const lists: string[][] = [];
+  const compared = new Set<string>();
+  const consts = new Map<string, string>();
+  const named = new Map<string, string[]>();
+  const asked = new Set<string>();
+  walkAst(ast, (node, ancestors) => {
+    const up = ancestors[ancestors.length - 1];
+    if (node.type === "VariableDeclarator" && (node.id as AstNode | undefined)?.type === "Identifier") {
+      const name = String((node.id as AstNode).name);
+      const value = staticStringValue(node.init);
+      if (value !== undefined) consts.set(name, value);
+      const list = listOf(node.init);
+      if (list) named.set(name, list);
+    }
+    if (node.type === "ArrayExpression") {
+      lists.push(((node.elements as unknown[] | undefined) ?? []).map((e) => staticStringValue(e)).filter((v) => v !== undefined));
+    }
+    if (node.type === "CallExpression") {
+      const callee = unwrapExpr(node.callee);
+      const method = callee?.type === "MemberExpression" ? memberPropName(callee) : undefined;
+      const on = callee?.type === "MemberExpression" ? unwrapExpr(callee.object) : undefined;
+      if ((method === "has" || method === "includes") && on) {
+        if (on.type === "Identifier") asked.add(String(on.name));
+        for (const v of listOf(on) ?? []) tokens.add(v);
+      }
+    }
+    if (!isCompared(node, up)) return;
+    if (node.type === "Identifier") compared.add(String(node.name));
+    const value = staticStringValue(node);
+    if (value !== undefined && CJK.test(value)) tokens.add(value);
+  });
+  for (const name of compared) {
+    const value = consts.get(name);
+    if (value !== undefined) tokens.add(value);
+  }
+  for (const name of asked) for (const v of named.get(name) ?? []) tokens.add(v);
+  for (const list of lists) if (list.some((v) => tokens.has(v))) for (const v of list) tokens.add(v);
+  return tokens;
+}
+
+function listOf(node: unknown): string[] | undefined {
+  let at = unwrapExpr(node);
+  if (at?.type === "NewExpression" && unwrapExpr(at.callee)?.type === "Identifier" && unwrapExpr(at.callee)?.name === "Set") {
+    at = unwrapExpr(((at.arguments as unknown[] | undefined) ?? [])[0]);
+  }
+  if (at?.type !== "ArrayExpression") return undefined;
+  return ((at.elements as unknown[] | undefined) ?? [])
+    .map((e) => staticStringValue(e))
+    .filter((v): v is string => v !== undefined && CJK.test(v));
+}
+
+function appTokensOf(root: string): (rel: string) => ReadonlySet<string> {
+  const byApp = new Map<string, Set<string>>();
+  for (const file of codeFiles(root)) {
+    const rel = relative(root, file).replace(/\\/g, "/");
+    const app = appOf(rel);
+    if (!app) continue;
+    const text = readFileSync(file, "utf8");
+    if (!CJK.test(text)) continue;
+    const into = byApp.get(app) ?? new Set<string>();
+    byApp.set(app, into);
+    for (const v of tokensOf(parseModule(text, rel))) into.add(v);
+  }
+  const none = new Set<string>();
+  return (rel) => byApp.get(appOf(rel) ?? "") ?? none;
+}
+
+function eachPassed(o: Occurrence, want: readonly string[], got: readonly string[]): boolean {
+  const call = o.said?.call ?? (o.parent?.type === "CallExpression" ? o.parent : undefined);
+  const args = (call?.arguments as unknown[] | undefined) ?? [];
+  if (unwrapExpr(args[0]) !== o.node) return false;
+  const values = unwrapExpr(args[1]);
+  if (values?.type !== "ObjectExpression") return false;
+  const passed = new Set((values.properties as AstNode[]).map(propKey));
+  return got.some((p) => !want.includes(p)) && [...want, ...got].every((p) => passed.has(p));
+}
 
 const quoted = (parent: AstNode | undefined, text: string): string => {
   if (parent?.type !== "JSXAttribute") return JSON.stringify(text);
@@ -230,19 +312,24 @@ interface Source {
   readonly text: string;
   readonly ast: AstNode;
   readonly loc: string;
+  readonly shared: ReadonlyMap<string, Binding>;
+  readonly own: readonly string[];
 }
 
-function sources(root: string, book: Book, only: (rel: string) => boolean, keep: readonly string[]): Source[] {
+function sources(root: string, book: Book, only: (rel: string) => boolean, keep: readonly string[], calls = false): Source[] {
   const files = codeFiles(root);
   const known = new Set(Object.values(book.packs).flatMap((p) => Object.keys(p)));
   const localeOf = localesOf(root, files, (d) => known.has(d));
+  const sharedOf = calls ? appTranslators(root, files) : () => new Map<string, Binding>();
   const out: Source[] = [];
   for (const file of files) {
     const rel = relative(root, file).replace(/\\/g, "/");
     if (!only(rel) || keep.includes(rel)) continue;
     const text = readFileSync(file, "utf8");
     if (!CJK.test(text)) continue;
-    out.push({ root, rel, text, ast: parseModule(text, rel), loc: localeOf(rel, text) });
+    const app = appOf(rel);
+    const own = app ? [app, `pol-${app}`].filter((d) => known.has(d)) : [];
+    out.push({ root, rel, text, ast: parseModule(text, rel), loc: localeOf(rel, text), shared: sharedOf(rel), own });
   }
   return out;
 }
@@ -289,7 +376,7 @@ export function moveContexts(root: string, book: Book, data: MoveData, hash: Has
   const tests = testFiles(root).map((file): Source => {
     const rel = relative(root, file).replace(/\\/g, "/");
     const text = readFileSync(file, "utf8");
-    return { root, rel, text, ast: parseModule(text, rel), loc: "" };
+    return { root, rel, text, ast: parseModule(text, rel), loc: "", shared: new Map(), own: [] };
   });
   for (const src of [...sources(root, book, () => true, []), ...tests]) {
     const edits: Edit[] = [];
@@ -372,34 +459,18 @@ export function moveSentences(root: string, book: Book, data: MoveData, only: re
   const left: string[] = [];
   const fixes = new Map(data.fix.map((f) => [`${f.domain}\u0004${data.ctx[f.ctxZh] ?? f.ctxZh}\u0004${f.zh}`, f]));
   const fallbacks: { at: string; zh: string; en: string; domain: string; home: string; id: string }[] = [];
-  for (const src of sources(root, book, inside, data.keep)) {
+  const appTokens = appTokensOf(root);
+  for (const src of sources(root, book, inside, data.keep, true)) {
     const calls = new Map<AstNode, Said>();
-    const read = new Set<string>([src.loc]);
-    for (const said of saidIn(src.ast, src.text, src.loc)) {
+    const read = new Set<string>([src.loc, ...src.own]);
+    for (const said of saidIn(src.ast, src.text, src.loc, src.shared)) {
       if (said.arg.type === "Literal" || said.arg.type === "TemplateLiteral") calls.set(said.arg, said);
       read.add(said.domain);
     }
     read.add("os");
     const found: Occurrence[] = [];
-    const tokens = new Set<string>();
-    const lists: string[][] = [];
-    const compared = new Set<string>();
-    const consts = new Map<string, string>();
+    const tokens = tokensOf(src.ast, appTokens(src.rel));
     walkAst(src.ast, (node, ancestors) => {
-      const up = ancestors[ancestors.length - 1];
-      if (
-        node.type === "Identifier" &&
-        ((up?.type === "BinaryExpression" && COMPARE.has(String(up.operator))) || (up?.type === "SwitchCase" && up.test === node))
-      ) {
-        compared.add(String(node.name));
-      }
-      if (node.type === "VariableDeclarator" && (node.id as AstNode | undefined)?.type === "Identifier") {
-        const value = staticStringValue(node.init);
-        if (value !== undefined) consts.set(String((node.id as AstNode).name), value);
-      }
-      if (node.type === "ArrayExpression") {
-        lists.push(((node.elements as unknown[] | undefined) ?? []).map((e) => staticStringValue(e)).filter((v) => v !== undefined));
-      }
       if (node.type !== "Literal" && !(node.type === "TemplateLiteral" && ((node.expressions as unknown[]) ?? []).length === 0)) return;
       const zh = staticStringValue(node);
       if (zh === undefined || !CJK.test(zh)) return;
@@ -408,23 +479,12 @@ export function moveSentences(root: string, book: Book, data: MoveData, only: re
       if (parent?.type === "Property" && (propKey(parent) === "$ctx" || propKey(parent) === "$note")) return;
       if (parent && /^(Import|Export)/.test(parent.type)) return;
       if (parent?.type?.startsWith("TS")) return;
-      if (
-        (parent?.type === "BinaryExpression" && COMPARE.has(String(parent.operator))) ||
-        (parent?.type === "SwitchCase" && parent.test === node)
-      ) {
-        tokens.add(zh);
-        return;
-      }
+      if (isCompared(node, parent)) return;
       const said = calls.get(node);
       if (!said && !/\p{L}/u.test(zh)) return;
       found.push({ node, parent, zh, said, also: !said && isTypeWord(parent, ancestors) ? TYPE_WORD_DOMAINS : [] });
     });
     const edits: Edit[] = [];
-    for (const name of compared) {
-      const value = consts.get(name);
-      if (value !== undefined) tokens.add(value);
-    }
-    for (const list of lists) if (list.some((v) => tokens.has(v))) for (const v of list) tokens.add(v);
     for (const o of found.filter((f) => f.said !== undefined || !tokens.has(f.zh))) {
       const reach = o.said ? [...new Set([o.said.domain, ...(o.said.allowOs ? ["os"] : [])])] : [...new Set([...read, ...o.also])];
       const homeOf = (id: string): string | undefined => reach.find((d) => en[d]?.[id] !== undefined);
@@ -448,7 +508,7 @@ export function moveSentences(root: string, book: Book, data: MoveData, only: re
       const enSource = fix?.do === "en" ? fix.value : (en[home]?.[firstId] as string);
       const want = placeholders(o.zh);
       const got = placeholders(enSource);
-      if (want.join() !== got.join()) {
+      if (want.join() !== got.join() && !eachPassed(o, want, got)) {
         problems.push(
           `${at(src, o.node)}: placeholders: ${JSON.stringify(o.zh)} says ${want.map((p) => `{${p}}`).join(" ") || "none"}, its English ${JSON.stringify(enSource)} says ${got.map((p) => `{${p}}`).join(" ") || "none"}`,
         );

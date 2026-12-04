@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { type AstNode, lineColOf, parseModule, staticStringValue, unwrapExpr, walkAst } from "./ast.ts";
-import { codeFiles, isCheckedClientOrShellFile, localesOf, propKey, saidIn } from "./words-calls.ts";
+import { appTranslators, codeFiles, isCheckedClientOrShellFile, localesOf, propKey, saidIn } from "./words-calls.ts";
 
 const HAN = /[㐀-鿿豈-﫿]/;
 
@@ -171,6 +171,7 @@ export function auditEnglishPack(root: string): string[] {
   }
 
   const localeOf = localesOf(root, allFiles, (d) => enPack[d] !== undefined);
+  const sharedOf = appTranslators(root, allFiles);
   for (const file of allFiles) {
     const rel = relative(root, file).replace(/\\/g, "/");
     if (!isCheckedClientOrShellFile(rel)) continue;
@@ -183,7 +184,7 @@ export function auditEnglishPack(root: string): string[] {
       continue;
     }
     const reported = new Set<string>();
-    for (const said of saidIn(ast, text, localeOf(rel, text))) {
+    for (const said of saidIn(ast, text, localeOf(rel, text), sharedOf(rel))) {
       const { src, ctx } = said;
       if (!src || !HAN.test(src)) continue;
       if (hasEntry(enPack, said.domain, src, ctx, said.allowOs)) continue;

@@ -2,7 +2,7 @@ import { readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { type AstNode, lineColOf, parseModule, staticStringValue, walkAst } from "./ast.ts";
 import { localeHashId } from "./i18n-audit.ts";
-import { codeFiles, localesOf, propKey, saidIn } from "./words-calls.ts";
+import { appTranslators, codeFiles, localesOf, propKey, saidIn } from "./words-calls.ts";
 
 const CJK = /[　-〿㐀-鿿豈-﫿＀-￯]/;
 const LETTER = /\p{L}/u;
@@ -56,6 +56,7 @@ export function checkWords(root: string, exempt: readonly string[]): string[] {
   const known = new Set([...Object.keys(hans), ...Object.keys(readPack(join(root, EN)))]);
   const files = codeFiles(root);
   const localeOf = localesOf(root, files, (d) => known.has(d));
+  const sharedOf = appTranslators(root, files);
   const listed = new Set(exempt);
   const stillChinese = new Set<string>();
   const problems: string[] = [];
@@ -92,7 +93,7 @@ export function checkWords(root: string, exempt: readonly string[]): string[] {
       if (!listed.has(rel)) problems.push(problem);
     };
     const imported = importedStrings(file, ast);
-    for (const said of saidIn(ast, text, localeOf(rel, text))) {
+    for (const said of saidIn(ast, text, localeOf(rel, text), sharedOf(rel))) {
       const { ctx } = said;
       const viaImport = said.src === undefined ? imported.get(named(said.arg) ?? "") : undefined;
       const src = said.src ?? viaImport;

@@ -144,14 +144,78 @@ export function localesOf(
   };
 }
 
+/** The app a file belongs to: `market/<name>` or `packages/app-<name>`. */
+export const appOf = (rel: string): string | undefined => /^market\/([^/]+)\//.exec(rel)?.[1] ?? /^packages\/app-([^/]+)\//.exec(rel)?.[1];
+
+/** A translator's domain, and whether it falls back to `os`. */
+export interface Binding {
+  readonly domain: string;
+  readonly allowOs: boolean;
+}
+
+const DECLARES_TRANSLATOR = /\b(?:domain|say|v02Domain)\(\s*["'`]/;
+
+/**
+ * Reads, for each app, the translators one of its files makes with `domain("d")` or `say("d")` under a name other files
+ * of the app receive by that name (`props.tSocial`, `({ tSocial })`); a name two files bind to different domains is left out.
+ */
+export function appTranslators(root: string, files: readonly string[]): (rel: string) => ReadonlyMap<string, Binding> {
+  const byApp = new Map<string, Map<string, Binding | null>>();
+  for (const file of files) {
+    const rel = toRel(root, file);
+    const app = appOf(rel);
+    if (!app) continue;
+    const text = readFileSync(file, "utf8");
+    if (!DECLARES_TRANSLATOR.test(text)) continue;
+    let ast: AstNode;
+    try {
+      ast = parseModule(text, rel);
+    } catch {
+      continue;
+    }
+    const names = byApp.get(app) ?? new Map<string, Binding | null>();
+    byApp.set(app, names);
+    for (const [name, b] of declaredTranslators(ast, text)) {
+      if (name === "t") continue;
+      const was = names.get(name);
+      names.set(name, was === undefined || (was && was.domain === b.domain && was.allowOs === b.allowOs) ? b : null);
+    }
+  }
+  const empty = new Map<string, Binding>();
+  const out = new Map<string, Map<string, Binding>>();
+  for (const [app, names] of byApp) {
+    const kept = new Map<string, Binding>();
+    for (const [name, b] of names) if (b) kept.set(name, b);
+    out.set(app, kept);
+  }
+  return (rel) => out.get(appOf(rel) ?? "") ?? empty;
+}
+
+function declaredTranslators(ast: AstNode, text: string): Map<string, Binding> {
+  const out = new Map<string, Binding>();
+  const importsRawDomainAsSay = /import\s*\{[^}]*\bdomain\s+as\s+say\b/.test(text);
+  walkAst(ast, (node) => {
+    if (node.type !== "VariableDeclarator") return;
+    const id = node.id as AstNode | undefined;
+    const init = unwrapExpr(node.init);
+    if (id?.type !== "Identifier" || typeof id.name !== "string" || init?.type !== "CallExpression") return;
+    const callee = unwrapExpr(init.callee);
+    const arg0 = staticStringValue(((init.arguments as unknown[] | undefined) ?? [])[0]);
+    if (arg0 === undefined || callee?.type !== "Identifier") return;
+    if (callee.name === "domain" || callee.name === "v02Domain") out.set(id.name, { domain: arg0, allowOs: false });
+    else if (callee.name === "say") out.set(id.name, { domain: arg0, allowOs: !importsRawDomainAsSay });
+  });
+  return out;
+}
+
 const isWords = (obj: AstNode | undefined): boolean =>
   (obj?.type === "Identifier" && obj.name === "words") || (obj?.type === "MemberExpression" && memberPropName(obj) === "words");
 
 /** Every call in `ast` that translates its first argument, with the domain `loc` (the file's) or its own binding reads. */
-export function saidIn(ast: AstNode, text: string, loc: string): Said[] {
+export function saidIn(ast: AstNode, text: string, loc: string, shared: ReadonlyMap<string, Binding> = new Map()): Said[] {
   const strConsts = new Map<string, string>();
   const ctxConsts = new Map<string, string>();
-  const transBindings = new Map<string, { domain: string; allowOs: boolean }>();
+  const transBindings = new Map<string, Binding>(shared);
   transBindings.set("t", { domain: loc, allowOs: true });
   const importsRawDomainAsSay = /import\s*\{[^}]*\bdomain\s+as\s+say\b/.test(text);
 
@@ -204,7 +268,7 @@ export function saidIn(ast: AstNode, text: string, loc: string): Said[] {
     const callee = unwrapExpr(node.callee);
     const args = (node.arguments as unknown[] | undefined) ?? [];
     if (!callee || args.length === 0) return;
-    let info: { domain: string; allowOs: boolean } | undefined;
+    let info: Binding | undefined;
     if (callee.type === "Identifier" && typeof callee.name === "string") {
       info = transBindings.get(callee.name);
       if (!info && (callee.name === "os" || callee.name === "tOs")) info = { domain: "os", allowOs: true };
@@ -218,6 +282,7 @@ export function saidIn(ast: AstNode, text: string, loc: string): Said[] {
       const prop = memberPropName(callee);
       if (prop === "t") info = { domain: loc, allowOs: true };
       else if (prop && isWords(unwrapExpr(callee.object))) info = { domain: prop, allowOs: false };
+      else if (prop && shared.has(prop)) info = shared.get(prop);
     }
     if (!info) return;
     const arg = unwrapExpr(args[0]);

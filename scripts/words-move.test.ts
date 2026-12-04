@@ -197,6 +197,79 @@ test("two Chinese sentences that would land on one English id stop the move and 
   expect(out.texts.size).toBe(0);
 });
 
+test("a translator another file of the app makes and hands down by name says its sentences in that domain", () => {
+  const index = `${REG}\nconst tSocial = domain("pol-services");\nexport const props = { tSocial };`;
+  const page = `export const A = (props) => props.tSocial("已连接");\nexport const B = ({ tSocial }) => tSocial("已断开");`;
+  const r = repo(
+    { [INDEX]: index, [PAGE]: page },
+    {
+      packs: {
+        en: { "pol-services": { [h("已连接")]: "Connected", [h("已断开")]: "Disconnected" } },
+        ja: { "pol-services": { [h("已连接")]: "接続済み" } },
+      },
+    },
+  );
+  const out = moveSentences(r, readBook(r), data(), [PAGE]);
+  expect(out.problems).toEqual([]);
+  expect(out.texts.get(PAGE)).toBe(
+    `export const A = (props) => props.tSocial("Connected");\nexport const B = ({ tSocial }) => tSocial("Disconnected");`,
+  );
+  expect(out.book.packs.ja?.["pol-services"]?.[h("Connected")]).toBe("接続済み");
+  expect(out.book.packs["zh-Hans"]?.["pol-services"]?.[h("Disconnected")]).toBe("已断开");
+});
+
+test("a sentence an app's model holds apart reaches the app's own domain, where its refusals are said", () => {
+  const MODEL = "market/board/src/model.ts";
+  const model = `export const pin = () => { throw new Error("仅协调者可设置"); };`;
+  const r = repo(
+    { [INDEX]: REG.replace('locale: "board"', 'locale: "pol-board"'), [MODEL]: model },
+    { packs: { en: { "pol-board": { [h("看板")]: "Board" }, board: { [h("仅协调者可设置")]: "Only coordinators can change this." } } } },
+  );
+  const out = moveSentences(r, readBook(r), data(), [MODEL]);
+  expect(out.problems).toEqual([]);
+  expect(out.texts.get(MODEL)).toContain(`new Error("Only coordinators can change this.")`);
+  expect(out.book.packs["zh-Hans"]?.board?.[h("Only coordinators can change this.")]).toBe("仅协调者可设置");
+});
+
+test("a value another file of the app compares against stays where the app writes it", () => {
+  const MODEL = "market/board/src/model.ts";
+  const LIB = "market/board/src/client/lib/show.ts";
+  const r = repo(
+    {
+      [INDEX]: REG,
+      [MODEL]: `export const make = (d) => ({ date: d || "阶段", note: "已保存" });`,
+      [LIB]: `export const show = (d, t) => (d === "阶段" ? t("阶段") : d);`,
+    },
+    { packs: { en: { board: { [h("阶段")]: "Stage", [h("已保存")]: "Saved" } } } },
+  );
+  const out = moveSentences(r, readBook(r), data(), [MODEL, LIB]);
+  expect(out.problems).toEqual([]);
+  expect(out.texts.get(MODEL)).toBe(`export const make = (d) => ({ date: d || "阶段", note: "Saved" });`);
+  expect(out.texts.get(LIB)).toBe(`export const show = (d, t) => (d === "阶段" ? t("Stage") : d);`);
+});
+
+test("the values a set or list is asked whether it has are tokens too, in every file of the app", () => {
+  const MODEL = "market/board/src/model.ts";
+  const LIB = "market/board/src/client/lib/show.ts";
+  const lib = [
+    `const KNOWN = new Set(["现场录音", "档案收录"]);`,
+    `export const label = (l, t) => (KNOWN.has(l) ? t(l) : l);`,
+    `export const kind = (k) => ["图片", "视频"].includes(k);`,
+  ].join("\n");
+  const r = repo(
+    { [INDEX]: REG, [MODEL]: `export const at = (n) => ({ label: n.title || "现场录音" });`, [LIB]: lib },
+    {
+      packs: {
+        en: { board: { [h("现场录音")]: "Live Recording", [h("档案收录")]: "Archived Item", [h("图片")]: "Image", [h("视频")]: "Video" } },
+      },
+    },
+  );
+  const out = moveSentences(r, readBook(r), data(), [MODEL, LIB]);
+  expect(out.problems).toEqual([]);
+  expect(out.texts.get(MODEL)).toBeUndefined();
+  expect(out.texts.get(LIB)).toBeUndefined();
+});
+
 test("a call that finds its sentence in os stops the move when its own domain says that English as other Chinese", () => {
   const page = `export const A = (t) => [t("已撤下"), t("已取消发布")];`;
   const r = repo(
@@ -360,6 +433,23 @@ test("a sentence whose English has other placeholders than its Chinese is report
   expect(out.problems).toEqual([
     expect.stringMatching(/placeholders: "共\{n\}项" says \{n\}, its English "\{count\} items" says \{count\}/),
   ]);
+});
+
+test("a call that passes each language its own count may say other placeholders in English", () => {
+  const zh = "{n}/140 字";
+  const page = `export const A = (t, a, b) => t("${zh}", { n: a, weight: b });`;
+  const r = repo({ [INDEX]: REG, [PAGE]: page }, { packs: { en: { board: { [h(zh)]: "{weight}/280 characters" } } } });
+  const out = moveSentences(r, readBook(r), data(), [PAGE]);
+  expect(out.problems).toEqual([]);
+  expect(out.texts.get(PAGE)).toBe(`export const A = (t, a, b) => t("{weight}/280 characters", { n: a, weight: b });`);
+  expect(out.book.packs["zh-Hans"]?.board?.[h("{weight}/280 characters")]).toBe(zh);
+  const MODEL = "market/board/src/model.ts";
+  const over = "超出（{used}/140 字）";
+  const model = `export const f = (u, w) => { throw refusal("${over}", { used: u, weight: w }); };`;
+  const m = repo({ [INDEX]: REG, [MODEL]: model }, { packs: { en: { board: { [h(over)]: "Too long ({weight}/280)." } } } });
+  const moved = moveSentences(m, readBook(m), data(), [MODEL]);
+  expect(moved.problems).toEqual([]);
+  expect(moved.texts.get(MODEL)).toContain(`refusal("Too long ({weight}/280).", { used: u, weight: w })`);
 });
 
 test("the repository's contexts and notes all have English", () => {
