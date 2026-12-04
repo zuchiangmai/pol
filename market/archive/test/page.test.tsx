@@ -46,13 +46,13 @@ const blocksView = (box: HTMLElement): void => click(box, ".ar-sp-tools .ar-seg 
 const wallOf = (box: HTMLElement) => [...box.querySelectorAll(".ar-wall > .ar-wc")].map((x) => x.getAttribute("data-block"));
 const short = (id: string): string => id.slice(0, 10);
 
-test("the home is the city's space: 专题 lists only the topics people gathered, no events, in no months", async () => {
+test("the home is the city's space: 专题 lists only the topics people gathered, with no one's name, no events, in no months", async () => {
   const box = await page("");
   expect(rowsOf(box)).toEqual([`/archive/c/${short(data.TOPIC)}`]);
   expect(box.querySelector(".ar-month, .ar-month > h2")).toBeNull();
   expect(headOf(box)).toEqual(["测试城", "活动 1 场·专题 1 个·素材 10 件"]);
   const [topic] = [...box.querySelectorAll(".ar-row")];
-  expect(topic?.querySelector(".ar-row-by")?.textContent).toBe("小明");
+  expect(topic?.textContent).not.toContain("小明");
   expect(topic?.querySelector(".ar-row-who")?.textContent).toBe("所有人可添加");
   expect(box.querySelector(`.ar-row[data-chan="${data.EVENT}"], .ar-row.event, .ar-rest`)).toBeNull();
   expect(box.querySelector(".ar-fab [data-add]")?.textContent).toBe("添加素材");
@@ -326,6 +326,13 @@ test("on a topic of her own, 「…」 offers 删除…: after asking, it delete
   await unmount();
   const ev = await page(`c/${data.EVENT}`);
   expect(ev.querySelector(".ar-wh-act .ar-bmore")).toBeNull();
+});
+
+test("a topic's page names no one: no creator before its title, in its line or in its details", async () => {
+  const box = await page(`c/${data.TOPIC}`);
+  expect(box.querySelector(".ar-wh-own")).toBeNull();
+  expect(box.querySelector(".ar-wh")?.textContent).not.toContain("小明");
+  expect([...box.querySelectorAll(".ar-wh .ar-kv dt, .ar-wh .ar-kv .k")].map((x) => x.textContent)).not.toContain("创建者");
 });
 
 test("a new topic is made from the person's page, and the page moves to it", async () => {

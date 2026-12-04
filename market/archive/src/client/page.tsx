@@ -24,7 +24,6 @@ import {
   chanHrefById,
   eventHrefOf,
   eventMatsHref,
-  personHrefOf,
   resolveArchivePerson,
   resolveBlockId,
   resolveChanId,
@@ -534,8 +533,7 @@ function Channel({
   const can = canSelect({ cells: cells.length, add, dests: w.dests.length });
   const hidden = cells.filter((x) => x.b.state === "hide").length;
   const who = c.kind === "set" ? t("Coordinators only") : c.status === "open" ? t("Anyone can add") : t("Only the creator can add");
-  const owner = <a href={personHrefOf(w, names, c.by)}>{names.of(c.by)}</a>;
-  const whose = e ? (w.cities.get(c.city)?.name ?? "") : owner;
+  const whose = e ? (w.cities.get(c.city)?.name ?? "") : "";
   const title = mine ? (
     <Editable
       as="span"
@@ -558,15 +556,12 @@ function Channel({
     </span>
   ) : null;
   const meta = (
-    <Meta
-      items={e ? [when, e.place || null, hiddenN] : [t("Collection", { $ctx: "Kind: this one is a collection" }), who, owner, hiddenN]}
-    />
+    <Meta items={e ? [when, e.place || null, hiddenN] : [t("Collection", { $ctx: "Kind: this one is a collection" }), who, hiddenN]} />
   );
   const facts: (readonly [string, ReactNode] | null)[] = e
     ? [[t("Time"), when], e.place ? [t("Location"), e.place] : null]
     : [
         [t("Who can add"), who],
-        [t("Created by"), owner],
         [t("Items"), t("{n, plural, one {# item} other {# items}}", { n: cells.length })],
       ];
   if (c.auto) facts.push([t("Auto-collects"), <Meta key="auto" items={autoFact(c.auto, t)} />]);
@@ -703,7 +698,7 @@ function Channel({
         useFile={useFile}
         t={t}
       />
-      <SetPart w={w} c={c} wide={wide} names={names} useFile={useFile} t={t} />
+      <SetPart w={w} c={c} wide={wide} useFile={useFile} t={t} />
       {has ? null : <p className="ar-none">{e ? t("Nothing in this event yet") : t("Nothing in this collection yet")}</p>}
       {sel ? (
         <SelectBar

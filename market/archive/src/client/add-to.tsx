@@ -62,7 +62,6 @@ function Place({
 export function AddTo({
   w,
   ids,
-  names,
   face,
   close,
   toast,
@@ -125,8 +124,7 @@ export function AddTo({
   };
   const factOf = (c: Chan): string => {
     if (c.kind === "event") return c.ev ? mdLabel(wall(c.ev.start, c.ev.tz)) : "";
-    const n = t("{n, plural, one {# item} other {# items}}", { n: c.list.length });
-    return c.by === w.me ? n : `${c.byName || names.of(c.by)} · ${n}`;
+    return t("{n, plural, one {# item} other {# items}}", { n: c.list.length });
   };
   const one = blocks.length === 1 ? blocks[0] : undefined;
   const search = t("Search", { $ctx: "Search field" });
