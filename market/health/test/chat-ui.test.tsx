@@ -264,6 +264,61 @@ test("回到最新 while the answer streams follows the newest text again, not j
   }
 });
 
+test("the check for being at the newest text watches a mark after the input box, so the box moving or covering more needs no measuring", async () => {
+  const made: { root: unknown; margin: string; target: Element | null; cb: (e: { isIntersecting: boolean }[]) => void }[] = [];
+  const sized: { el: Element; box?: string }[] = [];
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe(el: Element, o?: { box?: string }) {
+        sized.push({ el, ...(o?.box ? { box: o.box } : {}) });
+      }
+      disconnect() {}
+    },
+  );
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      own: { root: unknown; margin: string; target: Element | null; cb: (e: { isIntersecting: boolean }[]) => void };
+      constructor(cb: (e: { isIntersecting: boolean }[]) => void, o: { root?: unknown; rootMargin: string }) {
+        this.own = { root: o.root ?? null, margin: o.rootMargin, target: null, cb };
+        made.push(this.own);
+      }
+      observe(el: Element) {
+        this.own.target = el;
+      }
+      disconnect() {}
+    },
+  );
+  try {
+    const seed = async (deps: Deps) => {
+      await deps.db.rpc.chatAdd({
+        session_uid: SID,
+        uid: uid(1),
+        role: "user",
+        blocks: JSON.stringify([{ type: "text", text: "旧问题" }]),
+      });
+    };
+    const { box } = await open(`chat/${SID}`, seed);
+    await until(() => !!box.querySelector(".h-msg"));
+    const watched = made.at(-1);
+    const form = box.querySelector("form.h-compose");
+    expect(watched?.margin).toBe("0px 0px 24px 0px");
+    expect(watched?.target?.classList.contains("h-chat-end")).toBe(true);
+    expect(form && watched?.target && form.compareDocumentPosition(watched.target) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const shell = box.querySelector(".h-chat")?.closest(".h-shell");
+    expect(watched?.root).toBe(shell ?? null);
+    expect(sized.some((x) => x.el === box.querySelector(".h-chat"))).toBe(true);
+    expect(sized.find((x) => x.el === form)?.box).toBe("border-box");
+    await act(async () => watched?.cb([{ isIntersecting: false }]));
+    expect(box.querySelector(".h-jump")).not.toBeNull();
+    await act(async () => watched?.cb([{ isIntersecting: true }]));
+    expect(box.querySelector(".h-jump")).toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 test("while the AI works the seal shows each stage; once words arrive it folds into one line; the answer ends with the verified line", async () => {
   const { box, deps } = await open("chat");
   let step: ((s: Step) => void) | undefined;

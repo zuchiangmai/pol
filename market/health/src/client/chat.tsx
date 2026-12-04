@@ -799,7 +799,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
   const away = (up: boolean) => {
     const shell = scroller();
     if (!follow.current || !up || !shell) return;
-    if (shell.scrollHeight - shell.scrollTop - shell.clientHeight > NEAR) pin(false);
+    if (shell.scrollHeight - shell.scrollTop - shell.clientHeight > NEAR + 1) pin(false);
   };
 
   useEffect(() => {
@@ -861,8 +861,6 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     const mark = end.current;
     const shell = scroller();
     if (!mark || listing || !composing) return;
-    const bar = form.current?.getBoundingClientRect().top;
-    const covered = empty || bar === undefined ? 0 : Math.max(0, window.innerHeight - bar);
     const seen =
       typeof IntersectionObserver === "undefined"
         ? null
@@ -872,16 +870,17 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
                 if (!follow.current) pin(true);
               } else if (follow.current) pin(false);
             },
-            { rootMargin: `0px 0px ${NEAR - covered}px 0px` },
+            { root: shell === document.scrollingElement ? null : shell, rootMargin: `0px 0px ${NEAR}px 0px` },
           );
-    const grew = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => follow.current && toEnd());
     seen?.observe(mark);
-    for (const el of [list.current, form.current, shell]) if (el) grew?.observe(el);
+    const grew = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => follow.current && toEnd());
+    for (const el of [list.current, page.current, shell]) if (el) grew?.observe(el);
+    if (form.current) grew?.observe(form.current, { box: "border-box" });
     return () => {
       seen?.disconnect();
       grew?.disconnect();
     };
-  }, [listing, composing, empty, scroller, toEnd, pin]);
+  }, [listing, composing, scroller, toEnd, pin]);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -1358,7 +1357,6 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
             checks={(folded) => (steps.length ? <AiSteps steps={steps} started={started} folded={folded} /> : null)}
           />
         ) : null}
-        <div ref={end} className="h-chat-end" />
       </div>
       {composing ? (
         <form
@@ -1432,6 +1430,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
           </div>
         </form>
       ) : null}
+      <div ref={end} className="h-chat-end" />
       <Confirm
         open={!!link}
         onOpenChange={(o) => !o && setLink(null)}
