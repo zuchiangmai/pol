@@ -575,6 +575,42 @@ test("saving a report opens the review page, and home shows it waiting without a
   expect(box.textContent).toContain("1 份待确认");
 });
 
+test("home's lab card links the newest saved report even when its test day is older than the values shown", async () => {
+  let id = 0;
+  const seed = async (deps: Deps) => {
+    const at = (d: number) => new Date(2026, 2, d, 12).getTime();
+    const save = async (sha: string, day: number, v: number) => {
+      const r = await deps.db.rpc.ingestOcr({
+        sha,
+        source: "ai",
+        items: [{ name: "葡萄糖", v, unit: "mg/dL", named: "loinc:2345-7", text: "葡萄糖" }],
+        text: "",
+        at: at(day),
+        tz: 480,
+        dated: true,
+      });
+      await deps.db.rpc.confirmReview({
+        importId: r.importId,
+        rows: [{ metric: "loinc:2345-7", start_ms: at(day), tz_min: 480, value: v, unit: "mg/dL" }],
+        strict: true,
+        noOverwrite: true,
+      });
+      return (await deps.db.rpc.counts()).lab?.importId ?? -1;
+    };
+    await save("cd".repeat(32), 20, 110);
+    id = await save("ef".repeat(32), 3, 97);
+  };
+  const { box, went, draw } = await open("", seed);
+  await draw("");
+  await tick();
+  const row = [...box.querySelectorAll<HTMLButtonElement>(".h-cat[data-cat='lab'] .h-report")].find((b) =>
+    b.textContent?.includes("最近上传的化验单"),
+  );
+  expect(row?.textContent).toContain("1 项");
+  await act(async () => row?.click());
+  expect(went.at(-1)).toBe(`health/sources/ocr/${id}`);
+});
+
 test("while an answer runs, another conversation offers no retry, and erasing the running conversation stops its answer", async () => {
   const OTHER = "0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4c00";
   const seed = async (deps: Deps) => {
