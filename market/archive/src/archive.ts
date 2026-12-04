@@ -678,7 +678,7 @@ export function archiveOf(
       const w = currentWorld();
       const tape = w.tapes.get(takeId);
       if (!tape) throw new Error(NO.gone);
-      if (!services.policy(w.city.did).on) throw new Error("This city hasn’t turned on the design assistant.");
+      if (!services.policy(w.city.did).on) throw new Error("AI isn’t turned on in this city.");
       const lang = translationLang(asked);
       const existing = tape.langs.get(lang);
       const pending = tape.segs.filter((s) => {

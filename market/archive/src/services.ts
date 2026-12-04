@@ -47,7 +47,7 @@ export interface ArchiveServices {
   transcript(job: string): Promise<Transcript>;
 }
 
-const NO_AI = "This city hasn’t turned on the design assistant.";
+const NO_AI = "AI isn’t turned on in this city.";
 const NO_STT = "Transcription isn’t turned on in this city.";
 
 const AI_MISS = "Couldn’t generate. Try again.";

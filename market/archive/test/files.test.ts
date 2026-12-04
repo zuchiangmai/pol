@@ -162,7 +162,7 @@ test("the design assistant is on only while the city runs it, for a resident; mi
 
   device.serve("ai", undefined);
   expect((await read()).ai).toBe("");
-  await expect(api.design({ v: 1, mode: "minutes" })).rejects.toThrow("This city hasn’t turned on the design assistant.");
+  await expect(api.design({ v: 1, mode: "minutes" })).rejects.toThrow("AI isn’t turned on in this city.");
 });
 
 test("AI tidy keeps only what was asked for, as V0.2's server checked it", async () => {

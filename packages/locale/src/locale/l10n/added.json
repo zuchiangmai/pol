@@ -591,6 +591,9 @@
     },
     {
       "s": "Too long to generate."
+    },
+    {
+      "s": "AI isn’t turned on in this city."
     }
   ],
   "card": [
@@ -10368,9 +10371,6 @@
       "s": "API Key (optional for local Ollama)"
     },
     {
-      "s": "Switch AI service to this source immediately after saving"
-    },
-    {
       "s": "Authorization expired. Select to reconnect."
     },
     {
@@ -10420,6 +10420,9 @@
     },
     {
       "s": "FID (optional)"
+    },
+    {
+      "s": "Use this source for AI right after saving"
     }
   ],
   "post": [
@@ -14188,9 +14191,6 @@
       "s": "Allocated by coordinators beyond monthly base"
     },
     {
-      "s": "Speech or AI service keys are not configured for this city yet."
-    },
-    {
       "s": "My extra quota grants"
     },
     {
@@ -14447,6 +14447,9 @@
     },
     {
       "s": "Caption quota"
+    },
+    {
+      "s": "Speech or AI keys aren’t set up for this city yet."
     }
   ],
   "pol-said": [
