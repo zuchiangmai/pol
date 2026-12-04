@@ -200,6 +200,75 @@ test("DeckRead renders synchronized slide sections, switches AI translation lang
   expect(saveFlips).toHaveBeenCalledTimes(1);
 });
 
+const STAND_IN_DECK = {
+  kind: "pdf" as const,
+  count: 2,
+  ratio: () => 9 / 16,
+  draw: () => undefined,
+  text: async () => "",
+  cover: async () => null,
+  close: () => undefined,
+};
+
+test("DeckRead with its file not yet on this device reads the transcript without slide boxes, then opens the deck by itself once the file arrives", async () => {
+  let arrived = false;
+  const openDeck = vi.fn(async () => {
+    if (!arrived) throw new Error("Can’t preview this file.");
+    return STAND_IN_DECK;
+  });
+  const missing = vi.fn(async () => !arrived);
+  const face = { openDeck, missing, at: () => 0 };
+  const render = (): React.ReactNode => (
+    <DeckRead
+      b={DECK_BLOCK}
+      w={WORLD}
+      face={face}
+      toast={vi.fn()}
+      useFile={() => (arrived ? "blob:arrived" : "")}
+      Slide={({ label }) => <div className="mock-slide">{label}</div>}
+      t={t}
+    />
+  );
+  const box = mount(render());
+  await act(async () => {});
+  expect(box.querySelector(".ar-fill-why")?.textContent).toBe(t("文件尚未同步到这台设备，到了会自动打开。"));
+  expect(box.querySelectorAll(".mock-slide")).toHaveLength(0);
+  expect(box.textContent).toContain("Prediction markets are epistemic engines.");
+
+  arrived = true;
+  await act(async () => {
+    root?.render(render());
+  });
+  await act(async () => {});
+  expect(openDeck).toHaveBeenCalledTimes(2);
+  expect(box.querySelector(".ar-fill-why")).toBeNull();
+  expect(box.querySelectorAll(".mock-slide").length).toBeGreaterThan(0);
+});
+
+test("DeckRead with a file on this device that will not parse says so and shows no endless slide boxes", async () => {
+  const box = mount(
+    <DeckRead
+      b={DECK_BLOCK}
+      w={WORLD}
+      face={{
+        openDeck: async () => {
+          throw new Error("Can’t preview this file.");
+        },
+        missing: async () => false,
+        at: () => 0,
+      }}
+      toast={vi.fn()}
+      useFile={() => "blob:here"}
+      Slide={({ label }) => <div className="mock-slide">{label}</div>}
+      t={t}
+    />,
+  );
+  await act(async () => {});
+  expect(box.querySelector(".ar-fill-why")?.textContent).toBe(t("无法预览此文件"));
+  expect(box.querySelectorAll(".mock-slide")).toHaveLength(0);
+  expect(box.textContent).toContain("Prediction markets are epistemic engines.");
+});
+
 test("TranslateBar opens compact globe popover exposing existing and AI translation languages", async () => {
   const box = mount(
     <TranslateBar

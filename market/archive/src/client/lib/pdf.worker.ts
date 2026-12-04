@@ -1,12 +1,14 @@
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
-import workerSrc from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
+import "pdfjs-dist/legacy/build/pdf.worker.mjs";
 
 /**
  * What the page asks of the PDF worker. Running pdf.js inside a dedicated worker keeps PDF parsing and rasterization
  * off the main UI thread in its own realm. Only bytes, numbers, strings, blobs and bitmaps cross, by structured clone,
  * so no object of the worker's realm reaches the page. Pages are drawn on OffscreenCanvas, which pdf.js takes at run
  * time though its types name only HTMLCanvasElement; glyphs are drawn as paths (`disableFontFace`), since FontFace
- * needs a document, and fonts are never compiled with eval (`isEvalSupported: false`).
+ * needs a document, and fonts are never compiled with eval (`isEvalSupported: false`). pdf.js's parser is bundled into
+ * this worker, so a PDF already on the device opens with no further fetch: offline, and whatever MIME types a host
+ * gives its files.
  */
 export type PdfAsk =
   | { readonly id: number; readonly op: "open"; readonly bytes: Uint8Array }
@@ -47,8 +49,6 @@ export type PdfAnswer =
 export interface PdfHello {
   readonly port: MessagePort;
 }
-
-pdfjs.GlobalWorkerOptions.workerSrc = workerSrc;
 
 class Canvases {
   create(width: number, height: number): { canvas: OffscreenCanvas; context: OffscreenCanvasRenderingContext2D | null } {

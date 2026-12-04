@@ -482,6 +482,10 @@
       "en": "This video hasn’t synced yet."
     },
     {
+      "s": "文件尚未同步到这台设备，到了会自动打开。",
+      "en": "This file hasn’t reached this device yet. It opens here once it arrives."
+    },
+    {
       "s": "无法预览此视频，可下载原文件查看",
       "en": "Can’t play this video. Download the file to watch it."
     },

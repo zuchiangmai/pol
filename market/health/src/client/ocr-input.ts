@@ -62,8 +62,8 @@ const realDecoders: Decoders = {
   },
   async pdf(bytes) {
     const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
-    if (!pdfjs.GlobalWorkerOptions.workerSrc)
-      pdfjs.GlobalWorkerOptions.workerSrc = (await import("pdfjs-dist/legacy/build/pdf.worker.min.mjs?url")).default;
+    if (!pdfjs.GlobalWorkerOptions.workerPort)
+      pdfjs.GlobalWorkerOptions.workerPort = new Worker(new URL("./pdf-parser.worker.ts", import.meta.url), { type: "module" });
     const { PDF_ASSET_OPTIONS } = await import("./pdf-assets.ts");
     const task = pdfjs.getDocument({ data: bytes.slice(), enableXfa: false, disableAutoFetch: true, ...PDF_ASSET_OPTIONS });
     const out: Page[] = [];
