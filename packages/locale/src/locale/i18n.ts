@@ -32,7 +32,10 @@ export interface ResolvedEntry {
 
 export type ResolvedDict = Map<string, Map<string, ResolvedEntry>>;
 
-export const SOURCE = "zh-Hans";
+/** The language of the sentences written in the code. */
+export const SOURCE = "en";
+/** Simplified Chinese: a pack like any other, and where every Chinese chain ends (it has every sentence). */
+export const HANS = "zh-Hans";
 const PREF = "pol.langs";
 const CACHE = "pol.l10n";
 const LEGACY_PREF = "sibian-os:langs";
@@ -87,7 +90,7 @@ export function candidates(tag: string): string[] {
   const code = l.language;
   if (code === "zh") {
     const m = l.maximize();
-    if (m.script !== "Hant") return [SOURCE];
+    if (m.script !== "Hant") return [HANS];
     const out: string[] = [];
     if (m.region && m.region !== "TW") out.push(`zh-Hant-${m.region}`);
     if (m.region === "MO") out.push("zh-Hant-HK");
@@ -115,8 +118,8 @@ export function chainOf(list: readonly string[]): string[] {
     }
     for (const c of candidates(p)) if (!out.includes(c)) out.push(c);
   }
-  if (out.some((c) => c.startsWith("zh-Hant")) && !out.includes(SOURCE)) out.push(SOURCE);
-  for (const x of ["en", SOURCE]) if (!out.includes(x)) out.push(x);
+  if (out.some((c) => c.startsWith("zh-Hant")) && !out.includes(HANS)) out.push(HANS);
+  if (!out.includes(SOURCE)) out.push(SOURCE);
   return out;
 }
 
@@ -134,7 +137,7 @@ function kept(): string[] | undefined {
   }
   const old = store.get(OLD);
   if (old === "en") return ["en"];
-  if (old === "zh") return [SOURCE];
+  if (old === "zh") return [HANS];
   return undefined;
 }
 
@@ -618,8 +621,7 @@ export function resolve(chainList: readonly string[], layers: readonly Layer[], 
     const keys = new Set(meta[d]?.key || []);
     const prev = meta[d]?.prev || {};
     const mine = layers.filter((l) => l.domain === d).sort((a, b) => a.tier - b.tier || (b.at || 0) - (a.at || 0));
-    for (const loc of chainList) {
-      if (loc === SOURCE) break;
+    for (const loc of packsFor(chainList)) {
       const here = new Map<string, ResolvedEntry>();
       for (const l of mine) {
         if (l.locale !== loc) continue;
@@ -641,10 +643,16 @@ export function resolve(chainList: readonly string[], layers: readonly Layer[], 
   return out;
 }
 
+/** The chain's languages whose packs are read: up to Simplified Chinese or English, whichever comes first, included. */
 export function packsFor(chainList: readonly string[]): string[] {
-  const stop = chainList.indexOf(SOURCE);
-  return stop < 0 ? [...chainList] : chainList.slice(0, stop);
+  const stop = chainList.findIndex((loc) => loc === HANS || loc === SOURCE);
+  return stop < 0 ? [...chainList] : chainList.slice(0, stop + 1);
 }
+
+const CJK = /[\u3000-\u303f\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]/;
+
+/** The language a sentence of the code is formatted in: Chinese for one still written in Chinese (Han or full-width marks), else the source's. */
+export const sourceLang = (src: string): string => (CJK.test(src) ? HANS : SOURCE);
 
 let DICT: ResolvedDict = new Map();
 const WORDS_LISTENERS = new Set<() => void>();
@@ -708,8 +716,8 @@ function page(): void {
   const el = globalThis.document?.documentElement;
   if (!el) return;
   const l = lang() === PSEUDO ? "en" : lang();
-  el.lang = l;
-  el.dir = dirOf(l);
+  if (el.lang !== l) el.lang = l;
+  if (el.dir !== dirOf(l)) el.dir = dirOf(l);
 }
 page();
 
@@ -729,10 +737,10 @@ export function domain(d: string): T {
     const hit = DICT.get(d)?.get(id);
     let s: string;
     try {
-      s = hit ? format(hit.text, values, hit.loc === PSEUDO ? "en" : hit.loc) : format(src, values, SOURCE);
+      s = hit ? format(hit.text, values, hit.loc === PSEUDO ? "en" : hit.loc) : format(src, values, sourceLang(src));
     } catch {
       try {
-        s = format(src, values, SOURCE);
+        s = format(src, values, sourceLang(src));
       } catch {
         s = src;
       }

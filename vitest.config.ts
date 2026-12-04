@@ -10,5 +10,6 @@ export default defineConfig({
     // machine, where a failure should be seen at once.
     retry: process.env.CI ? 1 : 0,
     exclude: [...configDefaults.exclude, ".worktrees/**", ".delta/**", ".claude/**"],
+    setupFiles: ["packages/locale/test/hans-setup.ts"],
   },
 });

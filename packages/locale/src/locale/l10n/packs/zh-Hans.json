@@ -1,0 +1,26 @@
+{
+ "archive": {
+  "28p3yu5bjuh": "、"
+ },
+ "curate": {
+  "0c0uj0zsdd9": "{action}（{n}）"
+ },
+ "echo": {
+  "28p3yu5bjuh": "、"
+ },
+ "embassy": {
+  "0zwcwgcdr6t": "{i} / {n}"
+ },
+ "health-desk": {
+  "04d632azv6i": "{device} · {time}",
+  "1gs6ndmfj81": "{place} · {name}",
+  "0hqjtc1noio": "{name} · {day}"
+ },
+ "os": {
+  "0gnb79n3xeq": "{why}（{code}）",
+  "1lwwts7s5jy": "："
+ },
+ "sola": {
+  "1xu1om2fkis": "Social Layer"
+ }
+}

@@ -1,7 +1,7 @@
 /* 覆盖度：每门语言、每个域，当前原文里有多少句有译文（设计见 I18N.md 第五节）。
    分四份：人翻的（作者自带、人工改译）、机翻的、过时的（原文改过，还在用旧译文）、缺的。
    只在打开市政厅「语言」时算：要载全部原文（catalog.json）和各门语言的包。 */
-import { candidates } from "../i18n.ts";
+import { candidates, HANS, sourceLang } from "../i18n.ts";
 import { builtinLocales, builtinPack, catalog } from "./load.ts";
 import SOURCES from "./packs.json" with { type: "json" };
 
@@ -68,7 +68,7 @@ export async function coverage(extra: readonly ExtraLayer[] = []): Promise<Cover
             : more.some((l) => l.entries?.[id])
               ? "h"
               : "";
-        if (hit === "h") h++;
+        if (hit === "h" || (loc === HANS && sourceLang(e.s) === HANS)) h++;
         else if (hit === "m") m++;
         else if ((e.prev || []).some((o) => mine[o] || more.some((l) => l.entries?.[o]))) s++;
       }
