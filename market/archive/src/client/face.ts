@@ -50,6 +50,7 @@ export interface ArchiveFace {
   readonly connect: ArchiveModel["connect"];
   readonly edit: ArchiveModel["edit"];
   readonly setStatus: ArchiveModel["setStatus"];
+  readonly autoCollect: ArchiveModel["autoCollect"];
   readonly comment: ArchiveModel["comment"];
   readonly mark: ArchiveModel["mark"];
   readonly design: ArchiveModel["design"];

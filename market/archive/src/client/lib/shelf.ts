@@ -54,7 +54,8 @@ export function rowOf(w: Shelf, c: Chan): Row {
 
 const newest = (a: Row, b: Row): number => b.at - a.at || (a.chan.id < b.chan.id ? -1 : 1);
 
-function onShelf(c: Chan, here: Here): boolean {
+/** An event the city's rows may list: of the city here, on its calendar, not reached only by its link, and for its members only when the person is one. */
+export function onShelf(c: Chan, here: Here): boolean {
   const e = c.ev;
   if (c.kind !== "event" || !e) return false;
   if (here && c.city !== here.id) return false;

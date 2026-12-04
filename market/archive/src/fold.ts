@@ -14,6 +14,7 @@ import {
   translationLang,
 } from "@pol/app-kit";
 import type {
+  ArcAuto,
   ArcBlock,
   ArcChan,
   ArcComment,
@@ -32,7 +33,7 @@ import type {
   ArcTapeSeg,
   ArcWorld,
 } from "./model.ts";
-import type { DeckRecord, Edit, FlipRecord, TrRecord } from "./records.ts";
+import type { AutoRecord, DeckRecord, Edit, FlipRecord, TrRecord } from "./records.ts";
 import { sha256 } from "./sha.ts";
 
 /** A block's or a channel's id: the SHA-256 of its record's ref. */
@@ -60,6 +61,8 @@ export interface Records {
   readonly flips?: readonly Item<FlipRecord>[];
   readonly trs?: readonly Item<TrRecord>[];
   readonly connects: readonly Item<{ chan: string; to: string; off?: boolean | undefined }>[];
+  /** arc/auto: what a topic collects by itself, keyed by the topic's ref; the newest by one who may set it counts. */
+  readonly autos?: readonly Item<AutoRecord>[];
   readonly edits: readonly Item<Edit>[];
   readonly sharers: readonly Item<{ sharer: { by?: string | undefined; who?: string | undefined; url?: string | undefined } }>[];
   readonly marks: readonly Item<{ to: ArcMarkTo }>[];
@@ -331,6 +334,43 @@ function reportsOf(
 
 const cityOwns = (e: Happening, city: string, residents: ReadonlySet<string>): boolean =>
   residents.has(e.host) || e.host === city || e.archived === true || e.standing === "on" || e.standing === "cancelled";
+
+const onCalendar = (e: ArcEvent): boolean => (e.review === "ok" || e.review === "") && e.state !== "cancelled";
+
+const setsAuto = (c: ArcChan, who: string, coordinators: ReadonlySet<string>): boolean =>
+  who !== "" && (c.kind === "channel" ? c.by === who : c.kind === "set" && coordinators.has(who));
+
+interface Rule extends ArcAuto {
+  readonly by: string;
+}
+
+function rulesOf(
+  autos: readonly Item<AutoRecord>[],
+  chans: ReadonlyMap<string, ArcChan>,
+  byRef: ReadonlyMap<string, string>,
+  here: (ref: string) => string,
+  coordinators: ReadonlySet<string>,
+): Map<string, Rule> {
+  const out = new Map<string, Rule>();
+  for (const a of [...autos].sort(byTime)) {
+    const id = byRef.get(here(a.key));
+    const c = id === undefined ? undefined : chans.get(id);
+    if (!c || !setsAuto(c, a.by, coordinators)) continue;
+    const events = new Set<string>();
+    for (const ref of a.body.events) {
+      const ev = byRef.get(here(ref));
+      if (ev !== undefined && chans.get(ev)?.kind === "event") events.add(ev);
+    }
+    const tags = new Map<string, string>();
+    for (const raw of a.body.tags) {
+      const tag = raw.trim();
+      if (tag !== "" && !tags.has(tag.toLowerCase())) tags.set(tag.toLowerCase(), tag);
+    }
+    out.set(c.id, { by: a.by, events: [...events], tags: [...tags.values()] });
+  }
+  for (const [id, rule] of out) if (rule.events.length === 0 && rule.tags.length === 0) out.delete(id);
+  return out;
+}
 
 export function fold(city: CityNow, r: Records, how: Fold): World {
   const residents = new Set(city.residents);
@@ -685,6 +725,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
   };
   const placings: Placing[] = [];
   const origins = new Map<Block, string>();
+  const takenOut = new Map<string, Set<string>>();
   for (const c of r.connects)
     placings.push({ chan: here(c.body.chan), to: here(c.body.to), by: c.by, at: c.at, cid: c.cid, off: c.body.off === true });
   for (const item of [...r.items, ...r.files]) {
@@ -751,15 +792,51 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     if (p.off) {
       const was = conns.get(k);
       if (was && (was.by === p.by || c.by === p.by || (c.kind === "set" && coordinators.has(p.by)))) conns.delete(k);
+      if (b && setsAuto(c, p.by, coordinators)) takenOut.set(c.id, (takenOut.get(c.id) ?? new Set()).add(toId));
       continue;
     }
     if (!p.kept && !mayPut(c, p.by, residents, coordinators)) continue;
+    if (b) takenOut.get(c.id)?.delete(toId);
     if (p.named && b && c.kind === "event") origins.set(b, c.id);
     const had = conns.get(k);
     if (!had) conns.set(k, { chan: c.id, ...(b ? { block: toId } : { sub: toId }), by: p.by, at: p.at, own: !!b && p.by === b.by });
     else if (b && p.by === b.by) had.own = true;
   }
   for (const [b, chanId] of origins) if (conns.has(`${chanId}|${b.id}`)) b.event = chanId;
+  const rules = rulesOf(r.autos ?? [], chans, byRef, here, coordinators);
+  if (rules.size > 0) {
+    const inEvent = new Map<string, { readonly block: string; readonly at: number }[]>();
+    for (const x of conns.values()) {
+      if (x.block === undefined || !events.has(x.chan)) continue;
+      const list = inEvent.get(x.chan) ?? [];
+      list.push({ block: x.block, at: x.at });
+      inEvent.set(x.chan, list);
+    }
+    const tagged = new Map<string, string[]>();
+    for (const c of chans.values()) {
+      if (c.kind !== "event" || !c.ev || c.city !== city.did || !onCalendar(c.ev)) continue;
+      for (const raw of c.ev.tags ?? []) {
+        const tag = raw.trim().toLowerCase();
+        if (tag !== "") tagged.set(tag, [...(tagged.get(tag) ?? []), c.id]);
+      }
+    }
+    for (const [chanId, rule] of rules) {
+      const c = chans.get(chanId);
+      if (!c) continue;
+      c.auto = { events: rule.events, tags: rule.tags };
+      const from = new Set(rule.events);
+      for (const tag of rule.tags) for (const id of tagged.get(tag.toLowerCase()) ?? []) from.add(id);
+      const out = takenOut.get(chanId);
+      const got = new Map<string, Conn>();
+      for (const ev of from)
+        for (const x of inEvent.get(ev) ?? []) {
+          if (conns.has(`${chanId}|${x.block}`) || out?.has(x.block)) continue;
+          const had = got.get(x.block);
+          if (!had || x.at < had.at) got.set(x.block, { chan: chanId, block: x.block, by: rule.by, at: x.at, own: false, auto: true });
+        }
+      for (const [block, x] of got) conns.set(`${chanId}|${block}`, x);
+    }
+  }
   for (const x of conns.values()) {
     const c = chans.get(x.chan);
     if (!c) continue;
@@ -860,12 +937,18 @@ export const canAdd = (w: World, c: ArcChan, who: string): boolean => {
   return mayPut(c, who, residents, coordinators);
 };
 
-/** The channels a block belongs to: those its author placed it in, and those of the city its author lives in. */
+/** Whether `who` may set what topic `c` collects by itself: its creator; for a set, a coordinator. */
+export const mayAuto = (w: World, c: ArcChan, who: string): boolean => setsAuto(c, who, cityOf(w).coordinators);
+
+/**
+ * The channels a block belongs to: those its author placed it in, and those of the city its author lives in; never a
+ * topic that only collected it by itself.
+ */
 export function homes(w: World, b: ArcBlock): ArcChan[] {
   const { residents } = cityOf(w);
   const out: ArcChan[] = [];
   for (const x of b.in) {
-    const c = w.chans.get(x.chan);
+    const c = x.auto ? undefined : w.chans.get(x.chan);
     if (c && (x.own || (c.city !== "" && (c.kind !== "event" || c.ev?.review === "ok") && residents.has(b.by)))) out.push(c);
   }
   return out;
@@ -907,13 +990,13 @@ export const visible = (w: World, b: ArcBlock, who: string): boolean =>
   (b.state !== "hide" || markable(w, b, who, "open")) &&
   (b.waiting !== true || markable(w, b, who, "open"));
 
-/** Who may comment on a block: the residents, and anyone who may add to a channel it is in. */
+/** Who may comment on a block: the residents, and anyone who may add to a channel it was placed in. */
 export function mayTalk(w: World, b: ArcBlock, who: string): boolean {
   const { residents } = cityOf(w);
   if (who === "") return false;
   if (residents.has(who)) return true;
   return b.in.some((x) => {
-    const c = w.chans.get(x.chan);
+    const c = x.auto ? undefined : w.chans.get(x.chan);
     return !!c && canAdd(w, c, who);
   });
 }

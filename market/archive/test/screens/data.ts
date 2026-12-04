@@ -1,4 +1,4 @@
-import type { ArcBlock, ArcChan, ArcComment, ArcConn, ArcEvent, ArcTape } from "../../src/model.ts";
+import type { ArcBlock, ArcChan, ArcComment, ArcConn, ArcEvent, ArcTape, Chan } from "../../src/model.ts";
 
 export const NOW = Date.UTC(2026, 10, 18, 12);
 const HOUR = 3_600_000;
@@ -296,8 +296,8 @@ export const MAY: Readonly<Record<string, May>> = {
   [LOOSE]: own,
 };
 /** Where the person may add, and where documents may go. */
-export const MAY_CHAN: Readonly<Record<string, { readonly add: boolean; readonly file: boolean }>> = {
+export const MAY_CHAN: Readonly<Record<string, Chan["may"]>> = {
   [EVENT]: { add: true, file: true },
   [QUIET]: { add: true, file: true },
-  [TOPIC]: { add: true, file: false },
+  [TOPIC]: { add: true, file: false, auto: true },
 };
