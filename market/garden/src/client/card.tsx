@@ -1,9 +1,9 @@
 import type { Source } from "@pol/app-kit";
 import type { EntryProps } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
-import type { WidgetOption } from "@pol/ui-desk/model";
 import { DeskCard, DeskHead, DeskMore } from "@pol/ui-kit/desk-card";
 import { PersonAvatar } from "@pol/ui-kit/figures";
+import type { WidgetOption } from "@pol/ui-widgets/model";
 import { type CSSProperties, type ReactNode, useMemo } from "react";
 import type { Exhibit, Garden, Run } from "../model.ts";
 import "./card.css";

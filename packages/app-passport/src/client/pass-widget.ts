@@ -1,7 +1,7 @@
 import { cell } from "@pol/app-kit";
 import { sentence } from "@pol/ui/helpers";
-import type { DeskWidget } from "@pol/ui-desk/model";
 import type {} from "@pol/ui-layout";
+import type { DeskWidget } from "@pol/ui-widgets/model";
 import type { Context } from "cordis";
 import { REDO_MS } from "../model.ts";
 import { type PassFace, PassportPass } from "./pass.tsx";

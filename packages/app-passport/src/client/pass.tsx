@@ -1,8 +1,8 @@
 import type { Source } from "@pol/app-kit";
 import type { EntryProps } from "@pol/ui";
-import type {} from "@pol/ui-desk/model";
 import { DeskCard, DeskHead } from "@pol/ui-kit/desk-card";
 import { Qr } from "@pol/ui-kit/figures";
+import type {} from "@pol/ui-widgets/model";
 import type { ReactNode } from "react";
 import type { Booklet, VisaPage } from "../model.ts";
 import "./pass.css";

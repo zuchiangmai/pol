@@ -4,6 +4,7 @@ import { Button } from "@pol/ui-kit/button";
 import { Icon, PersonAvatar } from "@pol/ui-kit/figures";
 import { type CSSProperties, type ReactNode, useMemo } from "react";
 import { AddTile, AppTile, Library, usePager } from "./app-tiles.tsx";
+import type { DeskFace } from "./face.ts";
 import { useCount, usePress, useTurns } from "./now-motion.ts";
 import {
   type NowApproval,
@@ -17,7 +18,6 @@ import {
   type Relation,
   seatsOf,
 } from "./now-rules.ts";
-import type { DeskFace } from "./page.tsx";
 import type { DeskStoreProps } from "./store.ts";
 import "./now.css";
 

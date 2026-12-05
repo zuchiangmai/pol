@@ -54,7 +54,7 @@ React components (props only, no subscriptions)
 | `base` | `@pol/zu`, `@pol/boot`, `@pol/contract` | `base` | `base` |
 | `kit` | `@pol/app-kit`, `@pol/health-kit`, `@pol/landing`, `@pol/locale`, `@pol/qr`, `@pol/svc-kit`, `@pol/ui-kit`, `@pol/ui` | `base`, `kit` | `base`, `kit` |
 | `framework` | `@pol/device`, `@pol/host`, `@pol/apps`, `@pol/places`, `@pol/pod`, `@pol/views`, `@pol/ui-layout`, `@pol/ui-theme`, `@pol/ui-tree` | `base`, `kit` | `base`, `kit`, `framework` |
-| `domain` | `app-*`, `svc-*`, `ui-city`, `ui-desk`, `ui-identity`, `ui-notes`, `garden`, `names`, `near`, `upgrade`, `city-head`, `city-index`, `devdir`, `@pol-market/*` | `base`, `kit` | `base`, `kit`, `framework`, `domain` |
+| `domain` | `app-*`, `svc-*`, `ui-city`, `ui-desk`, `ui-widgets`, `ui-identity`, `ui-notes`, `garden`, `names`, `near`, `upgrade`, `city-head`, `city-index`, `devdir`, `@pol-market/*` | `base`, `kit` | `base`, `kit`, `framework`, `domain` |
 | `compose` | `bundle-*`, `page-testing`, `@pol/cli`, `@pol/web` | any | any |
 
 - No package imports another back (zero cycles).
@@ -122,7 +122,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 - `@pol/ui/renderer` mounts `ctx.slots`, React (`ctx.uiRenderer`), `.ui-portals`, and root hooks (`me`, `apps`, `link`, `name`, `file`, `tile`).
 - `@pol/locale` provides `ctx.locale` translation packs and lookup (no React or dsh).
 - `@pol/ui-theme` owns tokens (`tokens.css`), light/dark state, sprites, and themes (`theme.offer`); `@pol/ui-layout` owns `root` (`main`, `shell.overlay`), routes (`ctx.layout.page`), History, and toasts.
-- `@pol/ui-city` owns the active city scope, city bar, sync line, and picker; `@pol/ui-desk`, `@pol/ui-identity`, `@pol/ui-notes`, `@pol/ui-tree`, and `app-*/client` plugins (`hall`, `log`, `passport`, `push`, `services`, `vault`, `workshop`) register into `main`.
+- `@pol/ui-city` owns the active city scope, city bar, sync line, and picker; `@pol/ui-{desk,widgets,identity,notes,tree}`, and `app-*/client` plugins (`hall`, `log`, `passport`, `push`, `services`, `vault`, `workshop`) register into `main`.
 
 ## Device and host sync
 

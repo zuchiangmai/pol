@@ -6,11 +6,12 @@ import { cell } from "@pol/app-kit";
 import * as locale from "@pol/locale";
 import { framed, viewport } from "@pol/page-testing";
 import * as renderer from "@pol/ui/renderer";
+import * as desk from "@pol/ui-desk/client";
 import * as theme from "@pol/ui-theme";
 import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import * as desk from "../src/client/index.ts";
+import * as cards from "../src/client/index.ts";
 import * as data from "./screens/data.ts";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
@@ -83,6 +84,7 @@ async function screen({ me = true, apps = data.APPS, resident = true, roles = ["
   root.provide("uiIdentity");
   root.set("uiIdentity", { openMe: () => {}, login: () => {} });
   await root.plugin(desk);
+  await root.plugin(cards);
   root.layout.go("/");
   const page = (): HTMLElement | null => frame.box.querySelector('.pol-page > [data-slot="main"]');
   await vi.waitFor(() => expect(page()?.querySelector("#desk .pages")).not.toBeNull(), { timeout: 5000 });

@@ -45,6 +45,7 @@
     "@pol/ui": "*",
     "@pol/ui-city": "*",
     "@pol/ui-desk": "*",
+    "@pol/ui-widgets": "*",
     "@pol/ui-identity": "*",
     "@pol/ui-layout": "*",
     "@pol/ui-notes": "*",

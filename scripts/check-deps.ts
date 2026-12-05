@@ -32,6 +32,7 @@ export const KINDS = {
   domain: [
     "@pol/ui-city",
     "@pol/ui-desk",
+    "@pol/ui-widgets",
     "@pol/ui-identity",
     "@pol/ui-notes",
     "@pol/app-hall",

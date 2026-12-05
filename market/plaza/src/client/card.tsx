@@ -1,6 +1,6 @@
 import type { EntryProps, Source } from "@pol/ui";
-import type {} from "@pol/ui-desk/model";
 import { DeskCard, DeskCardLead, type DeskCardRow, DeskCardRows, DeskHead, type DeskMark } from "@pol/ui-kit/desk-card";
+import type {} from "@pol/ui-widgets/model";
 import { type ReactNode, type UIEvent, useMemo, useRef, useState } from "react";
 import type { Plaza, PlazaConfig, PlazaEvent, ShowcaseEvent, ShowcasePhoto } from "../model.ts";
 import { splitShowcase, usePhotoSrc } from "./page.tsx";

@@ -4,17 +4,12 @@ import { defineStore } from "@pol/ui/helpers";
 interface DeskUiState {
   page: number;
   query: string;
-  editing: boolean;
-  adding: boolean;
 }
 
-/**
- * Creates the desktop's store, one per registration: the page the person is on, what they search the library for, and
- * whether they edit the home and have its sheet of widgets open.
- */
+/** Creates the store of 此刻, one per registration: the page the person is on, and what they search the library for. */
 export const deskStore = () =>
   defineStore({
-    init: (): DeskUiState => ({ page: 0, query: "", editing: false, adding: false }),
+    init: (): DeskUiState => ({ page: 0, query: "" }),
     actions: {
       setPage(state, page: number) {
         state.page = page;
@@ -22,23 +17,14 @@ export const deskStore = () =>
       setQuery(state, query: string) {
         state.query = query;
       },
-      setEditing(state, editing: boolean) {
-        state.editing = editing;
-        if (!editing) state.adding = false;
-      },
-      setAdding(state, adding: boolean) {
-        state.adding = adding;
-      },
     },
   });
 
-/** Store props injected into DeskPage by `ctx.slots.register`. */
+/** Store props injected into NowPage by `ctx.slots.register`. */
 export interface DeskStoreProps {
   readonly useStore: SourceHook<DeskUiState>;
   readonly actions: {
     readonly setPage: (page: number) => void;
     readonly setQuery: (query: string) => void;
-    readonly setEditing: (editing: boolean) => void;
-    readonly setAdding: (adding: boolean) => void;
   };
 }

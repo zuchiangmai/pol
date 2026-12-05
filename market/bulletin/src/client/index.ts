@@ -1,6 +1,6 @@
 import { cell, type Source } from "@pol/app-kit";
 import { sentence, withSaid } from "@pol/ui/helpers";
-import type { DeskWidget } from "@pol/ui-desk/model";
+import type { DeskWidget } from "@pol/ui-widgets/model";
 import type { Context } from "cordis";
 import type { BulletinModel } from "../model.ts";
 import { BulletinCard, type BulletinCardFace } from "./card.tsx";

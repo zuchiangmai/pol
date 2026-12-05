@@ -3,7 +3,7 @@
   "version": "0.1.27",
   "private": true,
   "type": "module",
-  "description": "The row ui-desk of the device's page, after DeepSeek Harness: the desktop at \"/\" as a page of props-only components in main, drawn by the theme in use of the two it offers (pages with cards, and the classic grid), the tiles of the apps installed with what each app says on its own, on pages a narrow screen turns between and a wide screen shows as one, the library of all apps with its search, what apps published by others draw into home.apps, the person's mark, which opens the sheet about them, and in its top the city's button, ui-city's Component Factory city.button.",
+  "description": "The row ui-desk of the device's page, after DeepSeek Harness: the desktop at \"/\", drawn by the theme in use; it offers two (the classic grid, and 此刻) and hands the home of cards (ui-widgets) and any other theme its model (model.desk): how each installed app looks on its tile, what apps published by others draw into home.apps, and what a press on a tile, on the person's mark, on 登录 or on 注册 does. The tiles of the apps installed with what each app says on its own, the library of all apps with its search, the person's mark, which opens the sheet about them, and in its top the city's button, ui-city's Component Factory city.button.",
   "exports": {
     "./model": "./src/model.ts",
     "./client": "./src/client/index.ts"
@@ -20,8 +20,7 @@
     "@pol/ui-theme": "*",
     "@pol/views": "*",
     "cordis": "*",
-    "react": "19.3.0",
-    "react-dom": "19.3.0"
+    "react": "19.3.0"
   },
   "devDependencies": {
     "@pol/page-testing": "*"

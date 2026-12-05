@@ -1,0 +1,28 @@
+{
+  "name": "@pol/ui-widgets",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The row ui-widgets of the device's page, after DeepSeek Harness and iPhone's widgets: the home theme of cards it offers (卡片), drawn at \"/\" while it is the theme in use, with the widgets apps register into desk.widget on pages the person arranges (kept in the roster's arrangement so they go to their other devices), edited by a long press, with the sheet of widgets to add and 编辑小组件 for a widget that may be set; on a phone the pages turn before the apps' icons and the library, on a computer they stand side by side with the apps in a Dock. What the apps look like and what a press on one does come from the desk (model.desk). Its `./model` is the contract an app's widget is written against.",
+  "exports": {
+    "./model": "./src/model.ts",
+    "./client": "./src/client/index.ts"
+  },
+  "dependencies": {
+    "@pol/app-kit": "*",
+    "@pol/apps": "*",
+    "@pol/contract": "*",
+    "@pol/locale": "*",
+    "@pol/ui": "*",
+    "@pol/ui-desk": "*",
+    "@pol/ui-kit": "*",
+    "@pol/ui-layout": "*",
+    "@pol/ui-theme": "*",
+    "cordis": "*",
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
+  },
+  "devDependencies": {
+    "@pol/page-testing": "*"
+  }
+}

@@ -21,6 +21,7 @@ export const bundle = {
       },
     },
     { op: "insert", row: { id: "ui-desk", name: "@pol/ui-desk/client" } },
+    { op: "insert", row: { id: "ui-widgets", name: "@pol/ui-widgets/client" } },
     { op: "insert", row: { id: "ui-notes", name: "@pol/ui-notes", intercept: { keys: { types: ["pol/note"] } } } },
     { op: "insert", row: { id: "app-passport-ui", name: "@pol/app-passport/client" } },
     { op: "insert", row: { id: "app-log-ui", name: "@pol/app-log/client" } },

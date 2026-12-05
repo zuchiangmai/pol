@@ -6,7 +6,7 @@ import { TreeView } from "@pol/ui-kit/tree";
 import { type CSSProperties, type ReactNode, useMemo } from "react";
 import "@pol/ui-kit/kiln.css";
 import "./classic.css";
-import type { DeskFace } from "./page.tsx";
+import type { DeskFace } from "./face.ts";
 
 type ClassicProps = MainProps<DeskFace, "pol-shell">;
 type T = ClassicProps["t"];
