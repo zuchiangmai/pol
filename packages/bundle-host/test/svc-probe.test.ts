@@ -2,9 +2,20 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SvcFailure } from "@pol/host";
-import { Config as AiConfig, description as aiDescription, aiProvider, deepseekProber } from "@pol/svc-ai";
-import { balanceOf, cityKeys, KeyProbe, KeyState, type Prober, ProviderError, probeMsField, type Who, watchKey } from "@pol/svc-kit";
-import { Config as SttConfig, sonioxProber, description as sttDescription, sttProvider } from "@pol/svc-stt";
+import { Config as AiConfig, description as aiDescription, aiMeter, aiProvider, deepseekProber } from "@pol/svc-ai";
+import {
+  balanceOf,
+  cityKeys,
+  KeyProbe,
+  KeyState,
+  memoryQuota,
+  type Prober,
+  ProviderError,
+  probeMsField,
+  type Who,
+  watchKey,
+} from "@pol/svc-kit";
+import { Config as SttConfig, sonioxProber, description as sttDescription, sttMeter, sttProvider } from "@pol/svc-stt";
 import { retOf, valueProblem } from "@pol/zu";
 import { Context } from "cordis";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -41,8 +52,10 @@ test("ai and stt answer state in the one shape their description allows: balance
     json({ is_available: true, balance_infos: [{ currency: "CNY", total_balance: "110.00", granted_balance: "10.00" }] }),
   ]);
   const probe = new KeyProbe(keys, deepseekProber("https://api.deepseek.com/", fetcher), { probeMs: 0 });
+  const aiConfig = valid<AiConfig>(AiConfig);
   const ai = aiProvider({
-    config: valid<AiConfig>(AiConfig),
+    config: aiConfig,
+    meter: memoryQuota().register(aiMeter(aiConfig)).meter,
     city: CITY,
     keys,
     is,
@@ -66,8 +79,10 @@ test("ai and stt answer state in the one shape their description allows: balance
   t = 2_000;
   const sttKeys = new KeyState("snx-secret", () => t);
   const sttProbe = new KeyProbe(sttKeys, sonioxProber("https://api.soniox.com", fakeFetch([new TypeError("down")])), { probeMs: 0 });
+  const sttConfig = valid<SttConfig>(SttConfig);
   const stt = sttProvider({
-    config: valid<SttConfig>(SttConfig),
+    config: sttConfig,
+    meter: memoryQuota().register(sttMeter(sttConfig)).meter,
     keys: sttKeys,
     is,
     open: async () => undefined,

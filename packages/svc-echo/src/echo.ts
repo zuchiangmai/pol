@@ -16,8 +16,6 @@ import {
   provider,
   readKey,
   SvcFailure,
-  type UsageBook,
-  usageBook,
   type Who,
   ward,
   whoField,
@@ -256,8 +254,6 @@ export interface EchoProviderOptions {
   readonly checkHostPublic?: (hostname: string) => Promise<boolean>;
   readonly env?: NodeJS.ProcessEnv;
   readonly now?: () => number;
-  /** Where the uses are counted on disk, so a quota holds across a restart (svc-kit usage.ts); in memory only without one. */
-  readonly usage?: UsageBook;
   /** Optional multi-provider hub for routed AI verification and unified credential events. */
   readonly hub?: CityServiceHub;
   /** Optional hook notified when a coordinator updates a provider key. */
@@ -269,7 +265,7 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
   const fetcher = opts.fetcher ?? fetch;
   const procEnv = opts.env ?? process.env;
   const now = opts.now ?? Date.now;
-  const inspectAllowance = new Allowance(MINUTE, now, opts.usage && { book: opts.usage, name: "inspect" });
+  const inspectAllowance = new Allowance(MINUTE, now);
   const activeStops = new Map<string, { cancelled: boolean }>();
 
   const resolveProviderKey = (p: EchoProviderId): { key: string | undefined; from: "city" | "host" | "" } => {
@@ -712,8 +708,6 @@ export function apply(ctx: Context, config: Config): void {
   const keyStore = cityKeys(root, city);
   const logger = ctx.logger(name);
   const stateStore = fileEchoStateStore(root, city, { perEvent: config.perEvent, perMonth: config.perMonth }, (m) => logger.warn(m));
-  const usage = usageBook(root, city, name);
-  ctx.effect(() => () => usage.close(), "echo usage");
   const hub = new CityServiceHub({ root, city, timeoutMs: config.timeoutMs, warn: (m) => logger.warn(m) });
   hub.bindContext(ctx);
   const svc = echoProvider({
@@ -721,7 +715,6 @@ export function apply(ctx: Context, config: Config): void {
     config,
     keyStore,
     stateStore,
-    usage,
     hub,
     onKeyChanged: (keyName) => ctx.emit("svc/key", keyName),
     is: (asker, who) => isWho(ctx, city, asker, who),

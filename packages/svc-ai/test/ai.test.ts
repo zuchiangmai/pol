@@ -2,8 +2,8 @@ import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SvcFailure } from "@pol/host";
-import { type AiOptions, aiProvider, type Completer, Config, deepseek } from "@pol/svc-ai";
-import { fileKeys, KeyState, type KeyStore, type Who } from "@pol/svc-kit";
+import { type AiOptions, aiMeter, aiProvider, type Completer, Config, deepseek, estimateTokens } from "@pol/svc-ai";
+import { fileKeys, KeyState, type KeyStore, memoryQuota, type Who } from "@pol/svc-kit";
 import { expect, test } from "vitest";
 
 const CITY = "did:zu:cccccccccccccccccccccccc";
@@ -34,8 +34,10 @@ function fake(answer: (key: string) => Promise<void> | void = () => {}): Complet
   };
 }
 
-function provider(over: Partial<AiOptions> = {}, conf: Partial<Config> = {}) {
-  return aiProvider({ config: config(conf), city: CITY, keys: new KeyState("sk-test"), completer: fake(), is, ...over });
+function provider(over: Partial<AiOptions> = {}, conf: Partial<Config> = {}, now: () => number = Date.now) {
+  const c = config(conf);
+  const { meter } = memoryQuota(now).register(aiMeter(c));
+  return aiProvider({ config: c, city: CITY, keys: new KeyState("sk-test"), completer: fake(), is, meter, ...over });
 }
 
 const words = (p: Promise<unknown>) =>
@@ -58,9 +60,9 @@ test("a resident gets the model's answer; the provider hears a stand-in for the 
   expect(req.maxTokens).toBe(4000);
 });
 
-test("limits: messages, characters, tokens, a day's allowance per person and for the city", async () => {
+test("limits: messages, characters, tokens, a day's tokens per person and for the city, counted from each answer", async () => {
   let t = 0;
-  const p = provider({ now: () => t }, { perDay: 2, cityPerDay: 3, maxChars: 10, maxMessages: 2 });
+  const p = provider({}, { tokensPerDay: 14, cityTokensPerDay: 21, maxChars: 10, maxMessages: 2 }, () => t);
   const as = { asker: ANA, to: CITY };
   expect(await words(p.call("chat", { messages: [] }, as))).toBe("bad");
   expect(await words(p.call("chat", { messages: [{ role: "x", content: "" }] }, as))).toBe("bad");
@@ -151,13 +153,13 @@ test("DeepSeek: the request V0.2 sent, the answer read back, a refused key marke
 
 test("the config's defaults are V0.2's provider and model", () => {
   const c = config();
-  expect([c.base, c.model, c.keyEnv, c.who, c.perDay, c.cityPerDay]).toEqual([
+  expect([c.base, c.model, c.keyEnv, c.who, c.tokensPerDay, c.cityTokensPerDay]).toEqual([
     "https://api.deepseek.com",
     "deepseek-flash",
     "DEEPSEEK_API_KEY",
     "resident",
-    30,
-    200,
+    500_000,
+    3_000_000,
   ]);
   expect(() => config({ who: "mayor" as Who })).toThrow();
 });
@@ -228,4 +230,22 @@ test("the city's keys are kept in a file only the host reads", () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("an answer without a token count is counted at about four characters a token, and priced at the list price", async () => {
+  const silent: Completer = {
+    provider: "Fake",
+    model: "fake-1",
+    async chat() {
+      return { text: "x".repeat(38), model: "fake-1", tokens: 0, cut: false };
+    },
+  };
+  const c = config({ microsPerMillionTokens: 1_000_000 });
+  const quota = memoryQuota();
+  const { meter } = quota.register(aiMeter(c));
+  const p = aiProvider({ config: c, city: CITY, keys: new KeyState("sk-test"), completer: silent, is, meter });
+  await p.call("chat", hi, { asker: ANA, to: CITY });
+  expect(estimateTokens([{ role: "user", content: "hi" }], "x".repeat(38))).toBe(10);
+  expect(meter.used(ANA)).toBe(10);
+  expect(quota.overview().monthMicros).toBe(10);
 });

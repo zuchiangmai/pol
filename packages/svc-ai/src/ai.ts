@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import { field, fields } from "@pol/boot/config";
 import { description } from "@pol/contract/svc/ai";
 import type {} from "@pol/host";
+import type {} from "@pol/host/quota";
 import {
-  Allowance,
   asArray,
   asFailure,
   asObject,
@@ -15,6 +15,8 @@ import {
   type KeyStore,
   keyCalls,
   keyWards,
+  type Meter,
+  type MeterSpec,
   operatedCity,
   type Prober,
   type Provider,
@@ -25,8 +27,6 @@ import {
   Running,
   SvcFailure,
   timedFetch,
-  type UsageBook,
-  usageBook,
   type Who,
   watchKey,
   whoField,
@@ -35,7 +35,7 @@ import type { ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
 
 export const name = "ai";
-export const inject = ["svc", "cities", "records"];
+export const inject = ["svc", "cities", "records", "quota"];
 
 export interface Config {
   /** The provider's API, OpenAI-compatible chat completions. */
@@ -44,10 +44,12 @@ export interface Config {
   /** The environment variable that holds the provider's key. */
   readonly keyEnv: string;
   readonly who: Who;
-  /** Calls a person may make a day. */
-  readonly perDay: number;
-  /** Calls the whole city may make a day. */
-  readonly cityPerDay: number;
+  /** Tokens, asked and answered, a person may use a UTC day before grants; a coordinator may change it in 额度. */
+  readonly tokensPerDay: number;
+  /** Tokens the whole city may use a UTC day. */
+  readonly cityTokensPerDay: number;
+  /** What a million tokens cost at the provider, input and output together, in micro-dollars: its list price. */
+  readonly microsPerMillionTokens: number;
   /** The most tokens one answer may have, and the default. */
   readonly maxTokens: number;
   readonly defaultTokens: number;
@@ -66,8 +68,9 @@ export const Config = fields<Config>({
   model: field.string("deepseek-flash"),
   keyEnv: field.string("DEEPSEEK_API_KEY"),
   who: whoField("resident"),
-  perDay: field.integer(0, 100_000, 30),
-  cityPerDay: field.integer(0, 1_000_000, 200),
+  tokensPerDay: field.integer(0, 1_000_000_000, 500_000),
+  cityTokensPerDay: field.integer(0, 10_000_000_000, 3_000_000),
+  microsPerMillionTokens: field.integer(0, 1_000_000_000, 420_000),
   maxTokens: field.integer(1, 64_000, 16_000),
   defaultTokens: field.integer(1, 64_000, 4_000),
   maxChars: field.integer(1, 10_000_000, 80_000),
@@ -183,11 +186,10 @@ export interface AiOptions {
   completer: Completer;
   /** Optional multi-provider router backing `chat` when configured via `@pol/svc-config`. */
   hub?: CityServiceHub;
-  /** Where the uses are counted on disk, so a quota holds across a restart (usage.ts); in memory only without one. */
-  usage?: UsageBook;
+  /** The person's and the city's tokens of the day, in the city's quota ledger. */
+  meter: Meter;
   /** Whether the asker is `who` in the city. */
   is(asker: string | undefined, who: Who): boolean;
-  now?: () => number;
   /** Where the city's own key is kept; without one, the `key` call is refused. */
   store?: KeyStore;
   /** Asks the provider about the key in use (svc-kit.ts KeyProbe). */
@@ -198,6 +200,27 @@ export interface AiOptions {
 
 function plain(v: unknown): unknown {
   return JSON.parse(JSON.stringify(v, (_k, x: unknown) => (typeof x === "bigint" ? Number(x) : x)));
+}
+
+/** About four characters a token, for an answer whose provider did not say how many it used. */
+export function estimateTokens(messages: readonly ChatMessage[], text: string): number {
+  let chars = text.length;
+  for (const m of messages) chars += m.content.length;
+  return Math.max(1, Math.ceil(chars / 4));
+}
+
+/** The meter of the ai service: tokens a day, for a person and for the city. */
+export function aiMeter(config: Config): MeterSpec {
+  return {
+    service: name,
+    id: "tokens",
+    label: "AI chat",
+    unit: "tokens",
+    window: "day",
+    perPerson: config.tokensPerDay,
+    perCity: config.cityTokensPerDay,
+    costMicrosPerUnit: config.microsPerMillionTokens / 1_000_000,
+  };
 }
 
 export function messagesOf(input: ValueMap, config: Config): ChatMessage[] {
@@ -223,8 +246,6 @@ export function messagesOf(input: ValueMap, config: Config): ChatMessage[] {
 /** The ai service as a provider for zu-svc. */
 export function aiProvider(opts: AiOptions): Provider {
   const { config, city, keys, completer, hub, is } = opts;
-  const now = opts.now ?? Date.now;
-  const day = new Allowance(86_400_000, now, opts.usage && { book: opts.usage, name: "day" });
   const running = new Running(config.running);
   const useHub = (): boolean => hub !== undefined && hub.aiChain("main").length > 0;
   return provider(
@@ -249,7 +270,7 @@ export function aiProvider(opts: AiOptions): Provider {
         if (max < 1 || max > config.maxTokens) throw new SvcFailure("bad", `max is from 1 to ${config.maxTokens}`);
         const tools = Array.isArray(input.tools) ? asArray(plain(input.tools)) : undefined;
         return running.run(asker, async () => {
-          day.take([`p:${asker}`, config.perDay], ["city", config.cityPerDay]);
+          opts.meter.check(asker, 1);
           const user = createHash("sha256").update(`${city}${asker}`).digest("hex").slice(0, 16);
           try {
             const answer =
@@ -275,6 +296,7 @@ export function aiProvider(opts: AiOptions): Provider {
                     key,
                   );
             if (!routed) keys.worked();
+            opts.meter.add(asker, answer.tokens > 0 ? answer.tokens : estimateTokens(messages, answer.text));
             return {
               text: answer.text,
               model: answer.model,
@@ -305,8 +327,7 @@ export function apply(ctx: Context, config: Config): void {
   });
   const hub = new CityServiceHub({ root, city, timeoutMs: config.timeoutMs });
   hub.bindContext(ctx);
-  const usage = usageBook(root, city, name);
-  ctx.effect(() => () => usage.close(), "ai usage");
+  const meter = ctx.quota.meter(aiMeter(config));
   ctx.svc.provide(
     city,
     aiProvider({
@@ -314,7 +335,7 @@ export function apply(ctx: Context, config: Config): void {
       city,
       keys,
       hub,
-      usage,
+      meter,
       completer: deepseek(config.base, config.model, config.timeoutMs),
       is: (asker, who) => isWho(ctx, city, asker, who),
       store,
