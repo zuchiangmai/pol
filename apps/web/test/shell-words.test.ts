@@ -3,7 +3,7 @@
 import { backTitle } from "@pol/ui-layout/back";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { clockOf, lineOf, wordOf } from "../../../packages/client/ui-city/src/status.ts";
-import { tileMarks } from "../../../packages/client/ui-desk/src/tiles.ts";
+import { tileMarks } from "../../../packages/client/ui-kit/src/app-look.ts";
 import { bootL10n } from "../../../packages/locale/src/locale/l10n/load.ts";
 import { chooseLang } from "../../../packages/locale/src/locale/l10n/pick.ts";
 import { applyLanguages } from "../../../packages/locale/src/words.ts";

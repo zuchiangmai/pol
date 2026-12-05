@@ -6,12 +6,13 @@ import { v } from "@pol/contract/view";
 import { domain } from "@pol/locale/words";
 import type { AppEntry, CityNow, Me, TileNow } from "@pol/ui";
 import { hookOf, standardKit } from "@pol/ui/testing";
+import type { Looks } from "@pol/ui-kit/app-look";
 import { act, type ReactNode, useSyncExternalStore } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import type { NowFeed } from "../src/client/now-rules.ts";
 import type { Turn } from "../src/client/page.tsx";
-import type { Looks, Widget, WidgetChoices } from "../src/desk.ts";
+import type { Widget, WidgetChoices } from "../src/desk.ts";
 import type { WidgetOffer } from "../src/model.ts";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));

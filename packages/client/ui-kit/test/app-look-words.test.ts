@@ -1,6 +1,6 @@
 import { applyLanguages } from "@pol/locale/words";
 import { beforeAll, expect, test } from "vitest";
-import { tileMarks } from "../src/tiles.ts";
+import { tileMarks } from "../src/app-look.ts";
 
 beforeAll(async () => {
   await applyLanguages(["en"]);

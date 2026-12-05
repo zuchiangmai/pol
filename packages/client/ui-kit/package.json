@@ -6,6 +6,8 @@
   "description": "pol's widget library: V0.2's eighteen widgets on Radix with their styles (on the city's design variables, @pol/ui-theme), the mark of a record not sent yet, the bar at the top of a page of the shell, and the icon, QR code and sigil the kernel draws. One module per widget, so a page loads only the styles of what it uses.",
   "exports": {
     "./alert-dialog": "./src/alert-dialog.tsx",
+    "./app-look": "./src/app-look.ts",
+    "./app-tile": "./src/app-tile.tsx",
     "./avatar-art": "./src/avatar-art.ts",
     "./avatar": "./src/avatar.tsx",
     "./bulk-bar": "./src/bulk-bar.tsx",
@@ -25,6 +27,7 @@
     "./menu": "./src/menu.tsx",
     "./page-bar": "./src/page-bar.tsx",
     "./page-state": "./src/page-state.tsx",
+    "./pager": "./src/pager.ts",
     "./popover": "./src/popover.tsx",
     "./reason-sheet": "./src/reason-sheet.tsx",
     "./select": "./src/select.tsx",

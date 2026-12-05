@@ -1,10 +1,9 @@
 import type { AppEntry, MainProps } from "@pol/ui";
+import { forSome, groundOf, hasTile, type Look, markClass, markIcon, tileFor } from "@pol/ui-kit/app-look";
 import { Button } from "@pol/ui-kit/button";
 import { Icon, PersonAvatar } from "@pol/ui-kit/figures";
 import { type CSSProperties, type ReactNode, useMemo } from "react";
-import type { Look } from "../desk.ts";
-import { markClass, markIcon } from "../mark.ts";
-import { forSome, hasTile, tileFor } from "../tiles.ts";
+import { AddTile, AppTile, Library, usePager } from "./app-tiles.tsx";
 import { useCount, usePress, useTurns } from "./now-motion.ts";
 import {
   type NowApproval,
@@ -18,7 +17,7 @@ import {
   type Relation,
   seatsOf,
 } from "./now-rules.ts";
-import { AddTile, AppTile, type DeskFace, groundOf, Library, usePager } from "./page.tsx";
+import type { DeskFace } from "./page.tsx";
 import type { DeskStoreProps } from "./store.ts";
 import "./now.css";
 

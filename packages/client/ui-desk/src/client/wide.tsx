@@ -3,21 +3,9 @@ import { ContextMenu, type ContextMenuEntry } from "@pol/ui-kit/context-menu";
 import { Icon } from "@pol/ui-kit/figures";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { screensOf } from "../home.ts";
+import { AddTile, AppTile, Library, usePager } from "./app-tiles.tsx";
 import { useArrange } from "./drag.ts";
-import {
-  AddTile,
-  AppTile,
-  DeskFrame,
-  type DeskProps,
-  HomeCard,
-  type HomeProps,
-  Library,
-  pageTitle,
-  useHomeEdit,
-  usePager,
-  useShown,
-  useTurnToPage,
-} from "./page.tsx";
+import { DeskFrame, type DeskProps, HomeCard, type HomeProps, pageTitle, useHomeEdit, useShown, useTurnToPage } from "./page.tsx";
 import { DOCK_APPS, SHELF_GRID } from "./wide-shelves.ts";
 import "./wide.css";
 

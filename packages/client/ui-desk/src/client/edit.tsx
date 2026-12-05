@@ -1,10 +1,9 @@
 import type { EntryProps, Source } from "@pol/ui";
+import { type Look, type Looks, markClass, markColors, markIcon } from "@pol/ui-kit/app-look";
 import { Button } from "@pol/ui-kit/button";
 import { Icon } from "@pol/ui-kit/figures";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type CSSProperties, type ReactNode, useLayoutEffect, useRef, useState } from "react";
-import type { Look, Looks } from "../desk.ts";
-import { markClass, markColors, markIcon } from "../mark.ts";
 import type { DeskEditApp, WidgetOffer, WidgetShape } from "../model.ts";
 import type { Say } from "./page.tsx";
 import { shapeWord } from "./shape-words.ts";

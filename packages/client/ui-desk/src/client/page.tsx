@@ -3,6 +3,7 @@ import type { Standing } from "@pol/contract/market";
 import { forPerson } from "@pol/contract/market";
 import type { AppEntry, EntryProps, Source, SourceHook } from "@pol/ui";
 import { AlertDialog } from "@pol/ui-kit/alert-dialog";
+import { groundOf, type Look, type Looks, markClass, markColors, markIcon } from "@pol/ui-kit/app-look";
 import { Button } from "@pol/ui-kit/button";
 import { ContextMenu, type ContextMenuEntry } from "@pol/ui-kit/context-menu";
 import type { DeskMark } from "@pol/ui-kit/desk-card";
@@ -20,7 +21,7 @@ import {
   useRef,
   useState,
 } from "react";
-import type { Look, Looks, Widget, WidgetChoices } from "../desk.ts";
+import type { Widget, WidgetChoices } from "../desk.ts";
 import {
   drawnSize,
   footprints,
@@ -48,20 +49,9 @@ import {
   withWidget,
   withWidgetAt,
 } from "../home.ts";
-import { markClass, markColors, markIcon } from "../mark.ts";
 import type { DeskEditApp, DeskWidgetOwner, WidgetOffer, WidgetOption, WidgetShape } from "../model.ts";
-import {
-  type CardSize,
-  listedApps,
-  PAGE_COLUMNS,
-  PAGE_ROWS,
-  type PlaceSize,
-  pagesOf,
-  spansOf,
-  tiledIds,
-  tileMarks,
-  widgetsFrom,
-} from "../tiles.ts";
+import { type CardSize, PAGE_COLUMNS, PAGE_ROWS, type PlaceSize, pagesOf, spansOf, tiledIds, widgetsFrom } from "../tiles.ts";
+import { AddTile, AppTile, Library, usePager } from "./app-tiles.tsx";
 import { ChoiceSheet } from "./choice-sheet.tsx";
 import type { NowFeed } from "./now-rules.ts";
 import { PageSheet } from "./page-sheet.tsx";
@@ -632,34 +622,6 @@ export function useTurnToPage(screens: readonly PageScreen[], turn: (at: number)
   }, []);
 }
 
-/** A row of pages that snap: the page shown, the box's ref and scroll handler, and a way to turn to a page. */
-export interface Pager {
-  readonly page: number;
-  readonly hold: (el: HTMLDivElement | null) => void;
-  readonly turned: () => void;
-  readonly turn: (at: number) => void;
-  readonly box: RefObject<HTMLDivElement | null>;
-}
-
-/** Keeps the page shown in the desktop's store as the row of pages scrolls, and turns to a page on request. */
-export function usePager({ useStore, actions }: Pick<DeskProps, "useStore" | "actions">): Pager {
-  const page = useStore((state) => state.page);
-  const box = useRef<HTMLDivElement | null>(null);
-  const left = useRef(page);
-  const hold = useCallback((el: HTMLDivElement | null) => {
-    box.current = el;
-    if (left.current > 0) el?.children[left.current]?.scrollIntoView?.({ behavior: "instant", inline: "start", block: "nearest" });
-  }, []);
-  const turned = (): void => {
-    const el = box.current;
-    if (!el || el.clientWidth === 0) return;
-    const at = Math.round(Math.abs(el.scrollLeft) / el.clientWidth);
-    if (at !== page) actions.setPage(at);
-  };
-  const turn = useCallback((at: number): void => box.current?.children[at]?.scrollIntoView?.({ inline: "start", block: "nearest" }), []);
-  return { page, hold, turned, turn, box };
-}
-
 function Pages({
   renderSlot,
   signed,
@@ -801,56 +763,6 @@ function Pages({
   );
 }
 
-interface AppTileProps {
-  readonly app: AppEntry;
-  readonly useLooks: SourceHook<Looks>;
-  readonly useTile: DeskProps["useTile"];
-  readonly openApp: DeskFace["openApp"];
-  readonly warmApp?: DeskFace["warmApp"];
-  readonly activateApp?: DeskFace["activateApp"];
-  readonly still?: boolean;
-}
-
-/** The ground and ink an app's mark is drawn in, as the `--c` and `--l` its tile reads; none for a picture. */
-export const groundOf = (look: Pick<Look, "icon" | "color">): CSSProperties | undefined => {
-  const colors = markColors(look);
-  return colors ? ({ "--c": colors.c, "--l": colors.l } as CSSProperties) : undefined;
-};
-
-/** An app's tile: its mark, its name, and what its model says. While the home is edited (`still`) it opens nothing. */
-export function AppTile({ app, useLooks, useTile, openApp, warmApp, activateApp, still }: AppTileProps): ReactNode {
-  const look = useLooks((looks): Look | undefined => looks[app.id]);
-  const said = useTile(app.name, (tile) => tile);
-  if (look === undefined) return null;
-  const marks = tileMarks(app.title, look.error, said, app.name);
-  return (
-    <button
-      className="tile"
-      inert={still || undefined}
-      aria-label={marks.label}
-      title={marks.note !== "" ? marks.note : undefined}
-      data-state={marks.state}
-      type="button"
-      onPointerEnter={warmApp ? () => warmApp(app.id) : undefined}
-      onPointerDown={activateApp ? () => activateApp(app.id) : warmApp ? () => warmApp(app.id) : undefined}
-      onFocus={warmApp ? () => warmApp(app.id) : undefined}
-      onClick={() => openApp(app.id)}
-    >
-      <span className={`tile-mark ${markClass(look)}`} style={groundOf(look)}>
-        <Icon name={markIcon(look)} />
-        {marks.count !== undefined ? (
-          <b className="tile-count" aria-hidden="true">
-            {marks.count}
-          </b>
-        ) : marks.dot ? (
-          <b className="tile-dot" aria-hidden="true" />
-        ) : null}
-      </span>
-      <span className="tile-name">{app.title}</span>
-    </button>
-  );
-}
-
 const BUILT_IN: Readonly<Record<string, Pick<Look, "icon" | "color">>> = {
   passport: { icon: "p-passport", color: "blue" },
   vault: { icon: "p-pithos", color: "ink" },
@@ -978,77 +890,6 @@ export function HomeCard({ widget, page, appId, useLooks, renderSlot, edit, arra
         ? { resize: { label: t("Resize {name}", { name: widget.name }), sizer: arrange.sizer(widget) } }
         : {})}
     />
-  );
-}
-
-/** The tile that leads to the workshop, to add apps. */
-export function AddTile({ go, words, t, still }: Pick<DeskProps, "go" | "words"> & { readonly t: T; readonly still?: boolean }): ReactNode {
-  return (
-    <button
-      className="tile add"
-      title={t("Install apps from Workshop")}
-      type="button"
-      inert={still || undefined}
-      onClick={() => go("/workshop")}
-    >
-      <span className="tile-mark">
-        <Icon name="i-plus" />
-      </span>
-      <span className="tile-name">{words.os("Add Apps")}</span>
-    </button>
-  );
-}
-
-type LibraryProps = Pick<DeskProps, "useLooks" | "useStore" | "actions" | "openApp" | "t"> & {
-  readonly apps: readonly AppEntry[];
-  readonly kind?: "page" | "shelf";
-  readonly after?: ReactNode;
-  readonly label?: string;
-};
-
-/** 全部应用: every app with a tile, by name, with a search. */
-export function Library({ apps, useLooks, useStore, actions, openApp, t, kind = "page", after: trailing, label }: LibraryProps): ReactNode {
-  const query = useStore((state) => state.query);
-  const listed = useMemo(() => listedApps(apps, query), [apps, query]);
-  return (
-    <section className={`${kind} library`} aria-label={label ?? t("All Apps")}>
-      <h2>{t("All Apps")}</h2>
-      <input
-        type="search"
-        value={query}
-        placeholder={t("Search apps")}
-        aria-label={t("Search apps")}
-        onChange={(event) => actions.setQuery(event.target.value)}
-      />
-      {listed.length > 0 ? (
-        <ul>
-          {listed.map((app) => (
-            <li key={app.id}>
-              <LibraryRow app={app} useLooks={useLooks} openApp={openApp} />
-            </li>
-          ))}
-          {trailing ? <li>{trailing}</li> : null}
-        </ul>
-      ) : (
-        <>
-          <p>{query.trim() === "" ? t("No apps yet") : t("No apps match your search")}</p>
-          {trailing}
-        </>
-      )}
-    </section>
-  );
-}
-
-function LibraryRow({ app, useLooks, openApp }: Pick<AppTileProps, "app" | "useLooks" | "openApp">): ReactNode {
-  const look = useLooks((looks): Look | undefined => looks[app.id]);
-  if (look === undefined) return null;
-  return (
-    <button className="row" type="button" onClick={() => openApp(app.id)}>
-      <span className={`tile-mark row-mark ${markClass(look)}`} style={groundOf(look)}>
-        <Icon name={markIcon(look)} />
-      </span>
-      <span className="row-name">{app.title}</span>
-    </button>
   );
 }
 
