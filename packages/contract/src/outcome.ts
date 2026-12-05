@@ -52,10 +52,14 @@ const CODE: Readonly<Record<string, ActionErrorCode>> = {
 
 const BROKEN = "Something went wrong here.";
 
+const SERVICE_FULL = "This service has reached its usage limit. Try again later.";
+
 const wordOf = (err: object): string | undefined => {
   const word = (err as { readonly word?: unknown }).word;
   return typeof word === "string" && word !== "" ? word : undefined;
 };
+
+const fromService = (err: object): boolean => typeof (err as { readonly service?: unknown }).service === "string";
 
 const wordsOf = (err: object): { readonly s: string; readonly values?: WordValues } | undefined => {
   const words = (err as { readonly words?: unknown }).words;
@@ -80,7 +84,7 @@ export function actionErrorOf(err: unknown): ActionError {
       return {
         code: CODE[word] ?? "forbidden",
         retryable: step === "wait" || step === "again",
-        messageKey: SAID[word] ?? (SAID.deny as string),
+        messageKey: word === "full" && fromService(err) ? SERVICE_FULL : (SAID[word] ?? (SAID.deny as string)),
       };
     }
     const words = wordsOf(err);

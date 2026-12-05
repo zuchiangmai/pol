@@ -1,6 +1,6 @@
 import { actionErrorOf } from "@pol/contract/outcome";
 import { malformed, notYet } from "@pol/contract/refusal";
-import { NO_IDENTITY, NO_MATCH, NO_PLC, sentenceOf } from "@pol/device";
+import { NO_IDENTITY, NO_MATCH, NO_PLC, sentenceOf, serviceSentenceOf } from "@pol/device";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { bootL10n } from "../src/locale/l10n/load.ts";
 import { sayError, sentence } from "../src/said/index.ts";
@@ -100,6 +100,19 @@ test("the registration refusals and a fault an action reports read the same in e
     for (const row of REGISTRATION) expect(shown(row[0]), `${row[1]} in ${lang}`).toBe(row[at]);
     const fault = actionErrorOf(new Error("boom"));
     expect(sentence("events", fault.messageKey, fault.messageValues)).toBe(LINK[13]?.[at]);
+  }
+});
+
+test("a city service's used-up allowance is its own sentence in every language", async () => {
+  for (const [lang, said] of [
+    ["zh-Hans", "这项服务的用量已达上限，请稍后再试。"],
+    ["zh-Hant", "這項服務的用量已達上限，請稍後再試。"],
+    ["en", "This service has reached its usage limit. Try again later."],
+    ["ko", "이 서비스의 사용 한도에 도달했습니다. 나중에 다시 시도하세요."],
+  ] as const) {
+    await applyLanguages([lang]);
+    expect(shown(serviceSentenceOf("full")), lang).toBe(said);
+    expect(shown(serviceSentenceOf("busy")), lang).toBe(shown(sentenceOf("busy")));
   }
 });
 

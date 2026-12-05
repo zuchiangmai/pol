@@ -28,6 +28,13 @@ describe("actionErrorOf", () => {
     expect(actionErrorOf(worded("stale"))).toMatchObject({ code: "conflict", retryable: true });
   });
 
+  test("full from a city service is its usage limit; full from the host that keeps records is the person's storage", () => {
+    expect(actionErrorOf(Object.assign(worded("full"), { service: "ai", call: "chat" })).messageKey).toBe(
+      "This service has reached its usage limit. Try again later.",
+    );
+    expect(actionErrorOf(worded("full")).messageKey).toBe("You’ve used up your storage in this city.");
+  });
+
   test("a refusal carries its source sentence and values, never the filled-in text", () => {
     const error = actionErrorOf(refusal("没有报名。直接加的人已满 {n} 个", { n: 200 }));
     expect(error).toEqual({ code: "conflict", retryable: false, messageKey: "没有报名。直接加的人已满 {n} 个", messageValues: { n: 200 } });

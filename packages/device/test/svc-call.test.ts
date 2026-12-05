@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadInCompartment, SandboxError } from "@pol/boot/sandbox";
-import { createHandler, type Provider, type Services, Storage, SvcRegistry, staticKeys } from "@pol/host";
+import { createHandler, type Provider, type Services, Storage, SvcFailure, SvcRegistry, staticKeys } from "@pol/host";
 import { type Description, readAuthorization } from "@pol/zu";
 import { Context } from "cordis";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -33,6 +33,7 @@ const note: Provider = {
   description,
   allows: (asker) => open || asker === ALICE,
   async call(_call, input, ctx) {
+    if (input.text === "spent") throw new SvcFailure("full", "the allowance for this period is used up; try again later");
     return { text: `· ${input.text}`, who: ctx.asker ?? "nobody" };
   },
 };
@@ -188,4 +189,23 @@ test("a call marked anon: true omits Authorization even while signed in", async 
   const bridge = device.get("svc.note");
   await expect(bridge.call("whisper", { text: "secret" })).resolves.toEqual({ text: "· secret", who: "nobody" });
   expect(seen).toEqual([null]);
+});
+
+test("a service whose allowance is used up says so, and does not say the person's storage is used up", async () => {
+  open = true;
+  await device.host.refresh();
+  await device.services.settled();
+  const err = await device
+    .get("svc.note")
+    .call("tidy", { text: "spent" })
+    .catch((e: unknown) => e);
+  expect(err).toBeInstanceOf(ServiceError);
+  expect(err).toMatchObject({
+    word: "full",
+    status: 429,
+    message: "This service has reached its usage limit. Try again later.",
+    service: "note",
+    call: "tidy",
+  });
+  expect((err as ServiceError).detail).toContain("the allowance for this period is used up");
 });
