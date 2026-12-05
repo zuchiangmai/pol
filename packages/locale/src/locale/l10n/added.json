@@ -609,6 +609,10 @@
       "ctx": "Auto-collect sheet: choose every event of the day shown"
     },
     {
+      "s": "Collections",
+      "ctx": "Add items: the collections listed below the day's events"
+    },
+    {
       "s": "End of talk"
     },
     {
