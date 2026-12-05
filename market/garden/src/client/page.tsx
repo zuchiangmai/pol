@@ -100,8 +100,10 @@ function View({
   const { draft: d } = env;
   const [a = "", b = ""] = (sub || "").split("/");
   if (!a) return <Hall env={env} />;
-  if (a === "studio" || a === "upload") return <Studio env={env} openCard={openCard} defaultStyleTab={a === "upload"} />;
-  if (!env.g.read && d.rev === 0) {
+  if ((a === "studio" || a === "upload") && (env.g.read || env.studio.rev > 0)) {
+    return <Studio env={env} openCard={openCard} defaultStyleTab={a === "upload"} />;
+  }
+  if (!env.g.read && (a === "studio" || a === "upload" || d.rev === 0)) {
     return (
       <div className="frame dr-studio">
         <StudioBar env={env} right={null} />
