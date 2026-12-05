@@ -202,7 +202,8 @@ export function apply(ctx: Context, config: Config): void {
     return c !== undefined && ctx.cities.state(c).residents.has(did);
   };
   const used = (did: string): number => ctx.records.recordBytes(did);
-  const meter = city() === undefined ? undefined : ctx.quota.meter({
+  const quota = city() === undefined ? undefined : ctx.quota;
+  const meter = quota?.meter({
     service: "garden",
     id: "records",
     label: "Garden storage",
