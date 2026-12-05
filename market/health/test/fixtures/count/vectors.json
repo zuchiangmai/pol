@@ -1,0 +1,75 @@
+{
+  "plan": [
+    {
+      "name": "first day on a new device",
+      "state": {},
+      "today": "2026-12-05",
+      "items": [{ "date": "2026-12-05", "new": 1, "month": 1, "age": "0", "platform": "desktop", "v": "0.1.45" }]
+    },
+    {
+      "name": "already counted today, nothing waiting",
+      "state": { "first": "2026-12-01", "month": "2026-12", "reported": ["2026-12-05"] },
+      "today": "2026-12-05",
+      "items": []
+    },
+    {
+      "name": "a later day in the same month",
+      "state": { "first": "2026-12-01", "month": "2026-12", "reported": ["2026-12-01"] },
+      "today": "2026-12-09",
+      "items": [{ "date": "2026-12-09", "new": 0, "month": 0, "age": "8-30", "platform": "desktop", "v": "0.1.45" }]
+    },
+    {
+      "name": "first day of a new month",
+      "state": { "first": "2026-10-01", "month": "2026-11", "reported": ["2026-11-30"] },
+      "today": "2026-12-01",
+      "items": [{ "date": "2026-12-01", "new": 0, "month": 1, "age": "31-90", "platform": "desktop", "v": "0.1.45" }]
+    },
+    {
+      "name": "days that waited across a month boundary, oldest first",
+      "state": { "first": "2026-08-01", "month": "2026-11", "reported": ["2026-11-28"], "pending": ["2026-11-30", "2026-12-01"] },
+      "today": "2026-12-02",
+      "items": [
+        { "date": "2026-11-30", "new": 0, "month": 0, "age": "91+", "platform": "desktop", "v": "0.1.45" },
+        { "date": "2026-12-01", "new": 0, "month": 1, "age": "91+", "platform": "desktop", "v": "0.1.45" },
+        { "date": "2026-12-02", "new": 0, "month": 0, "age": "91+", "platform": "desktop", "v": "0.1.45" }
+      ]
+    },
+    {
+      "name": "a first day that never reached the server is still new when it is finally sent",
+      "state": { "pending": ["2026-12-03"] },
+      "today": "2026-12-05",
+      "items": [
+        { "date": "2026-12-03", "new": 1, "month": 1, "age": "0", "platform": "desktop", "v": "0.1.45" },
+        { "date": "2026-12-05", "new": 0, "month": 0, "age": "1-7", "platform": "desktop", "v": "0.1.45" }
+      ]
+    },
+    {
+      "name": "a day more than 30 days old is dropped",
+      "state": { "first": "2026-10-01", "month": "2026-10", "pending": ["2026-11-04", "2026-11-05"] },
+      "today": "2026-12-05",
+      "items": [
+        { "date": "2026-11-05", "new": 0, "month": 1, "age": "31-90", "platform": "desktop", "v": "0.1.45" },
+        { "date": "2026-12-05", "new": 0, "month": 1, "age": "31-90", "platform": "desktop", "v": "0.1.45" }
+      ]
+    }
+  ],
+  "server": {
+    "today": "2026-12-05",
+    "accepted": [
+      { "date": "2026-12-05", "new": 1, "month": 1, "age": "0", "platform": "ios-pwa", "v": "0.1.45" },
+      { "date": "2026-11-04", "new": 0, "month": 0, "age": "91+", "platform": "desktop", "v": "0.1.45" },
+      { "date": "2026-12-06", "new": 0, "month": 0, "age": "1-7", "platform": "android-web", "v": "1.0.0" }
+    ],
+    "dropped": [
+      { "date": "2026-11-03", "new": 0, "month": 0, "age": "91+", "platform": "desktop", "v": "0.1.45" },
+      { "date": "2026-12-07", "new": 0, "month": 0, "age": "0", "platform": "desktop", "v": "0.1.45" },
+      { "date": "2026-12-05", "new": 2, "month": 0, "age": "0", "platform": "desktop", "v": "0.1.45" },
+      { "date": "2026-12-05", "new": 0, "month": 0, "age": "2-7", "platform": "desktop", "v": "0.1.45" },
+      { "date": "2026-12-05", "new": 0, "month": 0, "age": "0", "platform": "windows", "v": "0.1.45" },
+      { "date": "2026-12-05", "new": 0, "month": 0, "age": "0", "platform": "desktop", "v": "latest" },
+      { "date": "2026-12-05", "new": 0, "month": 0, "age": "0", "platform": "desktop", "v": "0.1.45", "id": "abc" },
+      { "date": "2026-12-05", "new": 0, "month": 0, "age": "0", "platform": "desktop" },
+      { "date": "5 Dec 2026", "new": 0, "month": 0, "age": "0", "platform": "desktop", "v": "0.1.45" }
+    ]
+  }
+}

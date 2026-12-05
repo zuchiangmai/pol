@@ -33,6 +33,7 @@ import { deviceOf, secaDeviceOf } from "./self-flow.ts";
 import { watchTests } from "./self-watch.ts";
 import { Share } from "./share.tsx";
 import { SourcePage, SourcesPage } from "./sources.tsx";
+import { StatsPage } from "./stats-page.tsx";
 import { SyncPage } from "./sync-page.tsx";
 import { abandonedText, WhoopReturn } from "./whoop.tsx";
 
@@ -287,6 +288,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   else if (sub === "sync") page = <SyncPage deps={deps} back={toMore} />;
   else if (sub === "licenses") page = <Licenses back={toMore} />;
   else if (sub === "privacy") page = <Privacy back={toMore} />;
+  else if (sub === "stats") page = <StatsPage deps={deps} back={toMore} />;
   else if (sub === "ai") page = <AiSettings deps={deps} db={ready} back={toMore} />;
   else if (sub === "ai/trust") page = <AiTrust deps={deps} back={() => shell.go("health/ai")} />;
   else if (sub === "chat" || sub.startsWith("chat/")) {

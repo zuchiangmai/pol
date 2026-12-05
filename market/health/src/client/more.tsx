@@ -2,10 +2,11 @@ import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { Sheet } from "@pol/ui-kit/sheet";
-import { DatabaseBackup, FileSpreadsheet, History, Info, QrCode, Scale, ShieldCheck, SmartphoneNfc } from "lucide-react";
+import { ChartColumn, DatabaseBackup, FileSpreadsheet, History, Info, QrCode, Scale, ShieldCheck, SmartphoneNfc } from "lucide-react";
 import { type ChangeEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { AiRow } from "./ai-row.tsx";
 import { AppleRow } from "./apple-import.tsx";
+import { countOn } from "./count.ts";
 import type { Deps } from "./deps.ts";
 import { backupName, makeBackup, passwordProblem, restoreBackup } from "./export-flow.ts";
 import { LinkRecordsRow } from "./link-records.tsx";
@@ -274,6 +275,26 @@ function BackupRow({
   );
 }
 
+function CountRow({ deps }: { deps: Deps }) {
+  const [on, setOn] = useState<boolean | null>(null);
+  useEffect(() => {
+    let live = true;
+    const gpc = typeof navigator !== "undefined" && (navigator as { globalPrivacyControl?: boolean }).globalPrivacyControl === true;
+    void deps.count.state().then((s) => live && setOn(countOn(s, gpc)));
+    return () => {
+      live = false;
+    };
+  }, [deps]);
+  return (
+    <RowButton
+      icon={<ChartColumn />}
+      label={t("Anonymous Usage Count")}
+      value={on === null ? "" : on ? t("On") : t("Off")}
+      onClick={() => deps.shell.go("health/stats")}
+    />
+  );
+}
+
 /** notice：库开不了时放在最上面的说明。页照样摆出来：隐私说明、开源许可、检测室这些不用库的还能用 */
 /** dbReady：库开着没有（默认开着）。没开时要用库的行（WHOOP 同步、Apple 导入、备份）点不了，纸上说为什么 */
 export function More({
@@ -390,6 +411,15 @@ export function More({
         </li>
         <li>
           <RowButton icon={<SmartphoneNfc />} label={t("Connect Another Device")} onClick={() => deps.shell.go("health/link")} />
+        </li>
+      </ul>
+
+      <h2 className="h-sect" id="h-more-priv">
+        {t("Privacy and Statistics")}
+      </h2>
+      <ul className="h-rows" aria-labelledby="h-more-priv">
+        <li>
+          <CountRow deps={deps} />
         </li>
       </ul>
 
