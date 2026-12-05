@@ -19,6 +19,7 @@ const kept = (name: string): string => readFileSync(join(import.meta.dirname, "s
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(data.NOW);
+  vi.stubGlobal("IntersectionObserver", undefined);
   const context = new Proxy({}, { get: (_, key) => (key === "measureText" ? () => ({ width: 10 }) : () => undefined) });
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(context as never);
 });
@@ -26,6 +27,7 @@ afterEach(async () => {
   await unmount();
   vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   document.body.replaceChildren();
 });
 
