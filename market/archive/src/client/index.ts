@@ -1,4 +1,4 @@
-import { cell, type Source } from "@pol/app-kit";
+import { cell, derive, type Source } from "@pol/app-kit";
 import { shortName } from "@pol/contract/names";
 import type { FileService } from "@pol/device";
 import { lang } from "@pol/locale/words";
@@ -8,7 +8,7 @@ import type { DeskWidget } from "@pol/ui-desk/model";
 import type {} from "@pol/ui-layout";
 import type { Context } from "cordis";
 import type { ArcNewItem, ArcSharer, ArcTapePart } from "../model.ts";
-import { ArchiveCard, type ArchiveCardFace } from "./card.tsx";
+import { ArchiveCard, type ArchiveCardFace, topicOptions } from "./card.tsx";
 import type { ArchiveFace, DeckBuildInput, DropHeard, Names } from "./face.ts";
 import { openDeck } from "./lib/deck.ts";
 import { draftFlips } from "./lib/flip.ts";
@@ -560,11 +560,17 @@ export function apply(ctx: Context): void {
     ctx.slots.inject(name, () => ctx.slots.register({ name, id: "archive", order: 20, locale: "archive", inject: () => block }, part));
 
   const cardFace: ArchiveCardFace = { hooks: { archive, names, now: minute(ctx) } };
+  const words = cell(0);
+  ctx.on("locale/change", (revision) => words.set(revision));
   const widget: DeskWidget = {
     shape: "row",
     shapes: ["wide"],
     page: "share",
     what: () => sentence("archive", "The newest photos, links, texts and recordings shared in the city"),
+    choose: {
+      question: () => sentence("archive", "Which collection?"),
+      options: derive([archive, words], (w) => topicOptions(w, (s, values) => sentence("archive", s, values))),
+    },
   };
   ctx.slots.inject("desk.widget", () =>
     ctx.slots.register(

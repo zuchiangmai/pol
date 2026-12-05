@@ -11,9 +11,20 @@ import { person, rec } from "./screens/data.ts";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
-const { EventsCard, EventsFeatured, EventsSeasons, featuredEvent, nextEvents, rowState, SEASON_TILES, shownSeasons } = await import(
-  "../src/client/card.tsx"
-);
+const {
+  EventsCard,
+  EventsFeatured,
+  EventsSeasons,
+  featuredEvent,
+  MINE,
+  nextEvents,
+  nextOnly,
+  nextOptions,
+  rowState,
+  SEASON_TILES,
+  shownSeasons,
+  WHOLE_CITY,
+} = await import("../src/client/card.tsx");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -120,7 +131,7 @@ afterEach(() => {
 
 type Widget = typeof EventsCard;
 
-function draw(Widget: Widget, snap: EventsSnap, files: Readonly<Record<string, string>> = {}): HTMLElement {
+function draw(Widget: Widget, snap: EventsSnap, files: Readonly<Record<string, string>> = {}, choice?: string): HTMLElement {
   const box = document.createElement("div");
   document.body.append(box);
   root = createRoot(box);
@@ -131,6 +142,7 @@ function draw(Widget: Widget, snap: EventsSnap, files: Readonly<Record<string, s
         size="large"
         mark={MARK}
         name="Widget"
+        {...(choice !== undefined ? { choice } : {})}
         useEvents={hookOf(cell(snap))}
         useClock={hookOf(cell(NOW))}
         t={t}
@@ -362,4 +374,38 @@ test("主题季 draws each Season's cover, name, days and events, marks the one 
   act(() => root?.unmount());
   const none = draw(EventsSeasons, snapOf([ev("plain", "Plain", NOW + HOUR)]));
   expect(text(none, ".ev-w-none")).toBe(t("No Seasons on now or coming"));
+});
+
+test("接下来 set by 编辑小组件 lists the person's own, or a Season's on the city's calendar; a Season gone or cancelled, the whole city", () => {
+  const fest = season("fest", "Winter Fest", NOW - DAY, 30);
+  const past = season("past", "Last Year", NOW - 400 * DAY, 30);
+  const mine = ev("dinner", "Community Dinner", NOW + 10 * HOUR, { going: goingOf(ME) });
+  const inFest = ev("walk", "City Walk", NOW + 30 * HOUR, { season: fest.id });
+  const other = ev("talk", "Talk", NOW + 5 * HOUR);
+  const world = worldOf([fest, past, mine, inFest, other]);
+  const titles = (only: ReturnType<typeof nextOnly>): string[] => nextEvents(world, city, NOW, undefined, only).map((e) => e.title);
+  expect(titles(nextOnly(world, city, ME, MINE))).toEqual(["Community Dinner"]);
+  expect(titles(nextOnly(world, city, "", MINE))).toEqual([]);
+  expect(titles(nextOnly(world, city, ME, fest.id))).toEqual(["City Walk"]);
+  expect(nextOnly(world, city, ME, other.id)).toBeUndefined();
+  expect(nextOnly(world, city, ME, "gone")).toBeUndefined();
+  expect(nextOnly(world, city, ME, WHOLE_CITY)).toBeUndefined();
+  expect(nextOnly(worldOf([{ ...fest, state: "cancelled" }]), city, ME, fest.id)).toBeUndefined();
+
+  const options = nextOptions({ world, city }, NOW, (s) => s);
+  expect(options.map((one) => [one.value, one.label])).toEqual([
+    [WHOLE_CITY, "Whole City"],
+    [MINE, "My Events"],
+    [fest.id, "Winter Fest"],
+  ]);
+  expect(options[2]?.note).toBeTruthy();
+
+  const box = draw(EventsCard, snapOf([fest, mine, inFest, other]), {}, fest.id);
+  expect(text(box, ".dc-head-title")).toBe("Winter Fest");
+  expect(box.querySelector(".dc-head-name")?.getAttribute("href")).toMatch(/^\/events\/./);
+  expect(texts(box, ".ev-w-name")).toEqual(["City Walk"]);
+  act(() => root?.unmount());
+  const own = draw(EventsCard, snapOf([fest, mine, inFest, other]), {}, MINE);
+  expect(text(own, ".dc-head-title")).toBe(t("My Events"));
+  expect(texts(own, ".ev-w-name")).toEqual(["Community Dinner"]);
 });

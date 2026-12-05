@@ -1,5 +1,5 @@
 import type { EntryProps, Source } from "@pol/ui";
-import type {} from "@pol/ui-desk/model";
+import type { WidgetOption } from "@pol/ui-desk/model";
 import { DeskCard, DeskCardLead, DeskHead, DeskMore } from "@pol/ui-kit/desk-card";
 import { type ReactNode, useMemo } from "react";
 import type { Ev, EvCity, EventsSnap } from "../model.ts";
@@ -24,13 +24,62 @@ const listed = (e: Ev, city: EvCity | null): boolean => e.kind !== "season" && e
 /**
  * The events 接下来 lists: those on the city's calendar that are not over and not cancelled, the one starting first
  * before the others, five at most, leaving out `shown` (the one 下一场 draws). An event reached by its link alone is not
- * on the calendar.
+ * on the calendar. `only`, when 接下来 is set to show some (nextOnly), says which instead of the calendar.
  */
-export function nextEvents(world: ReadonlyMap<string, Ev>, city: EvCity | null, now: number, shown?: Ev): readonly Ev[] {
+export function nextEvents(
+  world: ReadonlyMap<string, Ev>,
+  city: EvCity | null,
+  now: number,
+  shown?: Ev,
+  only?: (e: Ev) => boolean,
+): readonly Ev[] {
+  const shows = only ?? ((e: Ev) => listed(e, city));
   return [...world.values()]
-    .filter((e) => e !== shown && listed(e, city) && e.state !== "cancelled" && !over(e, now))
+    .filter((e) => e !== shown && e.kind !== "season" && shows(e) && e.state !== "cancelled" && !over(e, now))
     .sort((a, b) => a.start - b.start || a.id.localeCompare(b.id))
     .slice(0, NEXT_ROWS);
+}
+
+/** The value of 全城, what 接下来 shows while the person chose nothing else (编辑小组件). */
+export const WHOLE_CITY = "all";
+
+/** The value of 我的活动: the events the person signed up for or hosts. */
+export const MINE = "mine";
+
+const mineOf =
+  (me: string) =>
+  (e: Ev): boolean =>
+    me !== "" && (e.going.has(me) || isHost(e, me));
+
+/**
+ * Which events 接下来 is set to show: the person's own (MINE), or a Season's on the city's calendar, by the Season's ID;
+ * none for the whole city's calendar, and none for a Season gone.
+ */
+export function nextOnly(
+  world: ReadonlyMap<string, Ev>,
+  city: EvCity | null,
+  me: string,
+  choice: string | undefined,
+): ((e: Ev) => boolean) | undefined {
+  if (choice === MINE) return mineOf(me);
+  const season = choice === undefined ? undefined : world.get(choice);
+  if (season?.kind !== "season" || season.state === "cancelled") return undefined;
+  return (e) => e.season === season.id && listed(e, city);
+}
+
+/** What 编辑小组件 offers for 接下来: the whole city first, the person's own, then each Season on now or coming, with its days. */
+export function nextOptions(
+  { world, city }: Pick<EventsSnap, "world" | "city">,
+  now: number,
+  say: (s: string) => string,
+): readonly WidgetOption[] {
+  return [
+    { value: WHOLE_CITY, label: say("Whole City"), note: say("What is on next across the city") },
+    { value: MINE, label: say("My Events"), note: say("Ones you signed up for or host") },
+    ...seasonsOf({ world, city })
+      .filter((s) => !over(s, now))
+      .map((s) => ({ value: s.id, label: s.title || say("No name"), note: seasonSpan(s) })),
+  ];
 }
 
 /** Where the person stands with an event in a row: going, kept out by a full list, or neither. */
@@ -85,14 +134,23 @@ export function whenWord(t: Say, e: Ev, now: number): string {
   return `${dayWord(t, e, now)} ${e.allDay ? t("All day") : clock(wall(e.start, e.tz))}`;
 }
 
-export function EventsCard({ mark, name, useEvents, useClock, t }: Props): ReactNode {
+export function EventsCard({ mark, name, choice, useEvents, useClock, t }: Props): ReactNode {
   const world = useEvents((snap) => snap.world);
   const city = useEvents((snap) => snap.city);
   const me = useEvents((snap) => snap.me);
   const loaded = useEvents((snap) => snap.loaded);
   const now = useClock((n) => n);
-  const next = useMemo(() => nextEvents(world, city, now, featuredEvent(world, city, me, now)), [world, city, me, now]);
-  const head = <DeskHead mark={mark} name={name} href="/events" />;
+  const only = useMemo(() => nextOnly(world, city, me, choice), [world, city, me, choice]);
+  const next = useMemo(
+    () => (only ? nextEvents(world, city, now, undefined, only) : nextEvents(world, city, now, featuredEvent(world, city, me, now))),
+    [world, city, me, now, only],
+  );
+  const season = only && choice !== MINE && choice !== undefined ? world.get(choice) : undefined;
+  const head = season ? (
+    <DeskHead mark={mark} name={season.title || t("No name")} href={`/events/${evSlug({ world }, season)}`} />
+  ) : (
+    <DeskHead mark={mark} name={only ? t("My Events") : name} href="/events" />
+  );
   const more = <DeskMore href="/events">{t("All Events")}</DeskMore>;
   if (next.length === 0) {
     return (

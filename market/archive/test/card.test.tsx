@@ -13,7 +13,9 @@ import * as data from "./screens/data.ts";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["en"])));
 
-const { ArchiveCard, kindWord, latestShared, sharedToday, shortTitle, whoOf } = await import("../src/client/card.tsx");
+const { ArchiveCard, kindWord, latestShared, sharedToday, shortTitle, topicOf, topicOptions, whoOf, WHOLE_CITY } = await import(
+  "../src/client/card.tsx"
+);
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -47,7 +49,7 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-function draw(w: Archive): HTMLElement {
+function draw(w: Archive, choice?: string): HTMLElement {
   const box = document.createElement("div");
   document.body.append(box);
   root = createRoot(box);
@@ -57,6 +59,7 @@ function draw(w: Archive): HTMLElement {
       <ArchiveCard
         {...kit}
         size="medium"
+        {...(choice !== undefined ? { choice } : {})}
         mark={MARK}
         name="Latest Shared"
         useArchive={hookOf(cell(w))}
@@ -135,6 +138,38 @@ test("the widget draws its head with today's count and the way to the archive, p
   expect(texts(box, ".arc-w-kind")).toEqual(["Text", "Text", "Link", "Files", "Recording", "Link"]);
   expect(texts(box, ".arc-w-text")).toContain("Full recording");
   expect(texts(box, ".arc-w-meta").slice(0, 2)).toEqual(["小明", "小明 · 城邦夜谈：身份怎么带走"]);
+});
+
+test("编辑小组件 offers the whole city first, then each collection of the city with items open to everyone, with how many", () => {
+  const say = (s: string, values?: Readonly<Record<string, number>>): string => s.replace("{n}", String(values?.n ?? ""));
+  expect(topicOptions(archiveOf({}), say)).toEqual([
+    { value: WHOLE_CITY, label: "Whole City", note: "Everything shared in the city" },
+    { value: data.TOPIC, label: "城史", note: "1 items" },
+  ]);
+  expect(topicOptions(archiveOf({ empty: true }), say).map((one) => one.value)).toEqual([WHOLE_CITY]);
+  const w = archiveOf({});
+  expect(topicOf(w, data.TOPIC)?.id).toBe(data.TOPIC);
+  expect(topicOf(w, data.EVENT)).toBeUndefined();
+  expect(topicOf(w, WHOLE_CITY)).toBeUndefined();
+  expect(topicOf(w, "gone")).toBeUndefined();
+  const topic = topicOf(w, data.TOPIC);
+  expect(latestShared(w, 12, topic).map((x) => x.b.id)).toEqual([data.KEPT]);
+});
+
+test("set to a collection, the widget shows the newest in it under its title and leads to it; set to one gone, the whole city", () => {
+  const box = draw(world(), data.TOPIC);
+  expect(box.querySelector(".dc-head-title")?.textContent).toBe("城史");
+  const to = box.querySelector(".dc-head-name")?.getAttribute("href");
+  expect(to).toMatch(/^\/archive\/c\//);
+  expect(box.querySelector(".arc-w-all")?.getAttribute("href")).toBe(to);
+  expect(box.querySelectorAll(".arc-w-item")).toHaveLength(1);
+  act(() => root?.unmount());
+  root = undefined;
+  document.body.replaceChildren();
+
+  const gone = draw(world(), "gone");
+  expect(gone.querySelector(".dc-head-title")?.textContent).toBe("Latest Shared");
+  expect(gone.querySelectorAll(".arc-w-item")).toHaveLength(8);
 });
 
 test("with nothing shared the widget says so, and names no count for today", () => {
