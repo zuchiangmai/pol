@@ -13,6 +13,7 @@ import type { Deck } from "./lib/deck.ts";
 import { mdLabel, wall } from "./lib/ev.ts";
 import { trLines } from "./lib/flip.ts";
 import { hostOf, linkParts } from "./lib/link.ts";
+import { nearWatch } from "./lib/near.ts";
 import { blockCodesOf, blockHrefOf, chanCodesOf, chanHref, eventMatsHref, personHrefOf } from "./lib/routes.ts";
 import { audioFormatLabel, audioPartFileName, bars, clock, formatTranscriptText, locate, speaker, transcriptFileName } from "./lib/tape.ts";
 import { wallOf } from "./lib/wall.ts";
@@ -835,7 +836,7 @@ function Slide({ d, i, label, t }: { readonly d: Deck | null; readonly i: number
     const el = box.current;
     if (!el || !d) return undefined;
     let last = 0;
-    let near = typeof IntersectionObserver === "undefined";
+    let near = false;
     const draw = (): void => {
       const width = Math.floor(el.clientWidth);
       if (!near || !width || Math.abs(width - last) < 2) return;
@@ -847,24 +848,15 @@ function Slide({ d, i, label, t }: { readonly d: Deck | null; readonly i: number
       const into = d.kind === "pdf" ? canvas.current : frame.current;
       if (into) Promise.resolve(d.draw(i, into, width)).catch(() => setBad(true));
     };
-    const io = near
-      ? null
-      : new IntersectionObserver(
-          (xs) => {
-            if (xs.some((x) => x.isIntersecting)) {
-              near = true;
-              io?.disconnect();
-              draw();
-            }
-          },
-          { rootMargin: "900px 0px" },
-        );
-    io?.observe(el);
+    const ahead = nearWatch("900px 0px");
+    ahead.track(el, () => {
+      near = true;
+      draw();
+    });
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(draw) : null;
     ro?.observe(el);
-    draw();
     return () => {
-      io?.disconnect();
+      ahead.stop();
       ro?.disconnect();
     };
   }, [d, i]);
