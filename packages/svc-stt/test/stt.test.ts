@@ -3,7 +3,7 @@ import { open } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SvcFailure } from "@pol/host";
-import { CityServiceHub, defaultCityRoutes, KeyState, usageBook, type Who } from "@pol/svc-kit";
+import { CityServiceHub, defaultCityRoutes, KeyState, memoryQuota, type Who } from "@pol/svc-kit";
 import {
   type Audio,
   audioOf,
@@ -11,7 +11,9 @@ import {
   fileAudio,
   type HeldAudio,
   type SttOptions,
+  secondsOf,
   soniox,
+  sttMeter,
   sttProvider,
   type Token,
   type Transcriber,
@@ -55,8 +57,10 @@ function fake(gate?: Promise<void>): Transcriber & { seen: { mime: string; langs
 }
 
 function provider(over: Partial<SttOptions> = {}, conf: Partial<Config> = {}) {
+  const c = config(conf);
   return sttProvider({
-    config: config(conf),
+    config: c,
+    meter: memoryQuota(over.now).register(sttMeter(c)).meter,
     keys: new KeyState("snx-test"),
     transcriber: fake(),
     open: async (cid) => (cid.equals(held) ? audioOf(audio) : undefined),
@@ -95,7 +99,7 @@ test("bytes sent along, the city's languages by default; a blob not held is gone
 test("limits: size, one running per person, a few in all, a day's allowance", async () => {
   let release!: () => void;
   const gate = new Promise<void>((r) => (release = r));
-  const p = provider({ transcriber: fake(gate) }, { maxBytes: 100, running: 2, perDay: 1 });
+  const p = provider({ transcriber: fake(gate) }, { maxBytes: 100, running: 2, secondsPerDay: 1 });
   expect(await words(p.call("start", { audio: new Uint8Array(101) }, { asker: ANA, to: CITY }))).toBe("big");
   expect(await words(p.call("start", { audio }, { asker: ANA, to: CITY }))).toBe("ok");
   expect(await words(p.call("start", { audio }, { asker: ANA, to: CITY }))).toBe("busy");
@@ -208,7 +212,7 @@ test("busy, used up or too large is said before the recording is read; an opened
       return tokens;
     },
   };
-  const p = provider({ transcriber, open }, { perDay: 1 });
+  const p = provider({ transcriber, open }, { secondsPerDay: 1 });
   expect(await words(p.call("start", { ref: held }, { asker: ANA, to: CITY }))).toBe("ok");
   expect(await words(p.call("start", { ref: held }, { asker: ANA, to: CITY }))).toBe("busy");
   expect(blobs.length).toBe(1);
@@ -226,27 +230,20 @@ test("busy, used up or too large is said before the recording is read; an opened
   expect(await words(provider({ transcriber, open }).call("start", { ref: held }, { asker: BEN, to: CITY }))).toBe("ok");
 });
 
-test("a day's allowance holds across a restart of the host", async () => {
-  const root = mkdtempSync(join(tmpdir(), "pol-stt-usage-"));
-  try {
-    let t = Date.UTC(2026, 10, 27, 9);
-    const first = usageBook(root, CITY, "stt");
-    const before = provider({ usage: first, now: () => t }, { perDay: 1 });
-    expect(await words(before.call("start", { audio }, { asker: ANA, to: CITY }))).toBe("ok");
-    await before.idle();
-    first.close();
-    const second = usageBook(root, CITY, "stt");
-    const after = provider({ usage: second, now: () => t }, { perDay: 1 });
-    expect(await words(after.call("start", { audio }, { asker: ANA, to: CITY }))).toBe("full");
-    expect(await words(after.call("start", { audio }, { asker: BEN, to: CITY }))).toBe("ok");
-    await after.idle();
-    t += 86_400_000;
-    expect(await words(after.call("start", { audio }, { asker: ANA, to: CITY }))).toBe("ok");
-    await after.idle();
-    second.close();
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+test("a recording counts the seconds its transcript covers, rounded up, or untimedSeconds without times", async () => {
+  let t = Date.UTC(2026, 10, 27, 9);
+  const c = config({ secondsPerDay: 100, untimedSeconds: 60 });
+  const quota = memoryQuota(() => t);
+  const { meter } = quota.register(sttMeter(c));
+  const p = provider({ meter, now: () => t }, { secondsPerDay: 100 });
+  expect(await words(p.call("start", { audio }, { asker: ANA, to: CITY }))).toBe("ok");
+  await p.idle();
+  expect(meter.used(ANA)).toBe(1);
+  expect(secondsOf([{ text: "x", start: 0, end: 0 }], 60)).toBe(60);
+  expect(secondsOf([{ text: "x", start: 0, end: 61_001 }], 60)).toBe(62);
+  expect(quota.overview().meters[0]).toMatchObject({ unit: "seconds", monthMicros: 28 });
+  t += 86_400_000;
+  expect(meter.used(ANA)).toBe(0);
 });
 
 test("Soniox gets the recording as a streamed form whose length is told beforehand", async () => {

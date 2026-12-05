@@ -1,6 +1,6 @@
 # Calling City Host Services from Apps
 
-City hosts provide built-in typed services—`ai`, `stt`, `art`, `link`, `live`, `shot`, `geo`, `sola`, `echo`, social publishing services (`@pol/svc-social`: `bsky`, `farcaster`, `x`, `ins`, `fb`, `threads`), and the city service toggle `switch` (`@pol/svc-switch`)—defined under `packages/contract/src/svc/`. For host plugin architecture see [ARCHITECTURE.md](../../ARCHITECTURE.md) ("Kernel and default plugins"); exact schemas live on each `packages/contract/src/svc/<name>.ts` `description` and are served by CID at `/.well-known/zu-svc`.
+City hosts provide built-in typed services—`ai`, `stt`, `art`, `link`, `live`, `shot`, `geo`, `sola`, `echo`, social publishing services (`@pol/svc-social`: `bsky`, `farcaster`, `x`, `ins`, `fb`, `threads`), `zutalk`, the city service toggle `switch` (`@pol/svc-switch`), and the coordinators' quota view `quota` (`@pol/svc-quota`)—defined under `packages/contract/src/svc/`. For host plugin architecture see [ARCHITECTURE.md](../../ARCHITECTURE.md) ("Kernel and default plugins"); exact schemas live on each `packages/contract/src/svc/<name>.ts` `description` and are served by CID at `/.well-known/zu-svc`.
 
 ## Usage
 
@@ -30,6 +30,7 @@ async function summarize(ctx, note) {
 | `bsky` / `farcaster` / `x` / `ins` / `fb` / `threads` | `await ctx["svc.x"].call("publish", { posts })` (`packages/contract/src/svc/social.ts`); coordinators configure platform OAuth/API credentials in Embassy via `keys` and `key { name, key }` (empty string falls back to host env vars; stored in host city keys, zumind 0179) |
 | `echo` | `await ctx["svc.echo"].call("inspect", { url })`; coordinators run multi-channel discovery via `start`, `job`, `key`, and `caps` |
 | `switch` | `await ctx["svc.switch"].call("set", { id: "social", on: true })`; coordinator-only `list` and `set` over operator-offered host service rows |
+| `quota` | `await ctx["svc.quota"].call("person", { did })`; coordinator-only `overview`, `people`, `person`, `set-limit`, `reset` (see Quotas below) |
 
 ## Static & Runtime Typing
 
@@ -54,9 +55,12 @@ type Chat = CallInput<"svc.ai", "chat">;
 - Pass large files by uploading blobs first and sending their CID (`ref` in `stt`), keeping inline `audio` under the host body limit (default 8 MiB).
 - Asynchronous jobs (`stt`, `art`, `shot`) return `{ job }` immediately from `start` and complete via `get` (default `shot` timeout `timeoutMs` is 30 s; unreferenced `shot` blobs expire after 24 hours).
 
-## Persistent Quotas and State Files
+## Quotas and State Files
 
-- Per-person daily, city-wide daily, and per-minute quotas persist in `<dataDir>/svc-usage/<city>/<service>.sqlite` (`@pol/svc-kit` `usage.ts`), surviving host restarts and resetting cleanly on the next window (`ai`, `art`, `stt` daily; `shot` per-minute + daily; each social platform daily; `echo` `inspect` per-minute and monthly quota in `echo/<city>.json`). `geo` and `link` keep per-minute counters in memory only.
+- Every quota is a meter a service registers on the host: `ctx.quota.meter({ service, id, label, unit, window, perPerson, perCity?, costMicrosPerUnit? })` returns `check(person, n)`, `take(person, n, cost?)`, `add(person, n, cost?)` and `giveBack(person, n, cost?)`; disposing the plugin takes the meter away. `window` is a UTC `day`, a UTC `month` or a `total`. Units are native: `ai` counts tokens (checks before the call, adds the reply's tokens after), `stt` seconds of audio, `art` images, `shot` shots, each social platform posts, `garden` stored bytes, `zutalk` micro-dollars a month and calls a day.
+- One ledger per city, `<dataDir>/quota/<city>.sqlite`, holds the counts of the current window and a daily rollup kept 400 days (count and micro-dollars spent per person, meter and UTC day). On first start each meter with `carry` takes today's count from its old `svc-usage/<city>/<book>.sqlite` once.
+- Limits come from each service's config; a coordinator's change (`set-limit`) goes to `<dataDir>/quota/<city>.limits.json`, applies at once, and the city signs a `pol/quota` record to its log, as it does for `reset`. Grants are `pol/grant` records `{ to, service, meter, amount, until }` signed by a coordinator to the city (ZuTalk's money keeps `talk/grant`); an active grant raises that person's limit, and only its signer can remove it.
+- Per-minute limits (`shot`, `geo`, `link`, `echo` `inspect`) stay in memory and are not meters; `echo` keeps its monthly discovery quota in `echo/<city>.json`.
 - Social publishing queues (`social/<city>/queue.json`) and `echo` state write atomically via temp-file fsync + rename with `.bak` fallback (`state-file.ts`); corrupt files move aside to `.bad-<ts>`, answering `busy` if both primary and `.bak` fail.
 
 ## Social Layer Auto-Intake (`sola`)

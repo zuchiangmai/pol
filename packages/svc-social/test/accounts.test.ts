@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Allowance, ProviderError, Running, SvcFailure, type Who } from "@pol/svc-kit";
+import { memoryQuota, ProviderError, Running, SvcFailure, type Who } from "@pol/svc-kit";
 import { afterEach, expect, test } from "vitest";
 import {
   type AdapterEnv,
@@ -16,6 +16,7 @@ import {
   socialPlatformProvider,
   startSocialScheduler,
 } from "../src/social.ts";
+import { dayMeter } from "./meter.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -76,7 +77,7 @@ function setup(cityWho: Who = "coordinator") {
   const creds = fileAccountCreds(root, CITY);
   const queue = fileQueueStore(root, CITY);
   const adapter = bskyAdapter(env);
-  const allowance = new Allowance(86_400_000, () => clock.t);
+  const allowance = memoryQuota(() => clock.t);
   const is = (asker: string | undefined, who: Who): boolean =>
     who === "resident" ? asker === ADA || asker === BOB : who === "coordinator" ? asker === ADA : false;
   const bsky = socialPlatformProvider({
@@ -85,9 +86,7 @@ function setup(cityWho: Who = "coordinator") {
     adapter,
     creds,
     queue,
-    allowance,
-    perDay: 50,
-    cityPerDay: 500,
+    meter: dayMeter(allowance, 50, 500),
     running: new Running(4),
     is,
     who: "resident",
@@ -200,13 +199,13 @@ test("a thread that stops midway answers with what went out, now and from the qu
     queue: s.queue,
     creds: s.creds,
     adapters: { bsky: s.adapter, farcaster: s.adapter, x: s.adapter, ins: s.adapter, fb: s.adapter, threads: s.adapter },
-    allowances: {
-      bsky: { allowance: s.allowance, perDay: 50, cityPerDay: 500 },
-      farcaster: { allowance: s.allowance, perDay: 50, cityPerDay: 500 },
-      x: { allowance: s.allowance, perDay: 50, cityPerDay: 500 },
-      ins: { allowance: s.allowance, perDay: 50, cityPerDay: 500 },
-      fb: { allowance: s.allowance, perDay: 50, cityPerDay: 500 },
-      threads: { allowance: s.allowance, perDay: 50, cityPerDay: 500 },
+    meters: {
+      bsky: dayMeter(s.allowance, 50, 500),
+      farcaster: dayMeter(s.allowance, 50, 500),
+      x: dayMeter(s.allowance, 50, 500),
+      ins: dayMeter(s.allowance, 50, 500),
+      fb: dayMeter(s.allowance, 50, 500),
+      threads: dayMeter(s.allowance, 50, 500),
     },
     retryDelayMs: () => 1_000,
     tickMs: 3_600_000,
@@ -249,13 +248,13 @@ test("a job waits and is tried again while the platform cannot be reached, then 
     queue: s.queue,
     creds: s.creds,
     adapters: { bsky: s.adapter, farcaster: s.adapter, x: s.adapter, ins: s.adapter, fb: s.adapter, threads: s.adapter },
-    allowances: {
-      bsky: { allowance: s.allowance, perDay: 50, cityPerDay: 500 },
-      farcaster: { allowance: s.allowance, perDay: 50, cityPerDay: 500 },
-      x: { allowance: s.allowance, perDay: 50, cityPerDay: 500 },
-      ins: { allowance: s.allowance, perDay: 50, cityPerDay: 500 },
-      fb: { allowance: s.allowance, perDay: 50, cityPerDay: 500 },
-      threads: { allowance: s.allowance, perDay: 50, cityPerDay: 500 },
+    meters: {
+      bsky: dayMeter(s.allowance, 50, 500),
+      farcaster: dayMeter(s.allowance, 50, 500),
+      x: dayMeter(s.allowance, 50, 500),
+      ins: dayMeter(s.allowance, 50, 500),
+      fb: dayMeter(s.allowance, 50, 500),
+      threads: dayMeter(s.allowance, 50, 500),
     },
     retryDelayMs: (_err, attempts) => {
       waits.push(attempts);
@@ -299,13 +298,13 @@ test("a job for the city's account is not sent once the one who queued it may no
     queue: s.queue,
     creds: s.creds,
     adapters: { bsky: s.adapter, farcaster: s.adapter, x: s.adapter, ins: s.adapter, fb: s.adapter, threads: s.adapter },
-    allowances: {
-      bsky: { allowance: s.allowance, perDay: 50, cityPerDay: 500 },
-      farcaster: { allowance: s.allowance, perDay: 50, cityPerDay: 500 },
-      x: { allowance: s.allowance, perDay: 50, cityPerDay: 500 },
-      ins: { allowance: s.allowance, perDay: 50, cityPerDay: 500 },
-      fb: { allowance: s.allowance, perDay: 50, cityPerDay: 500 },
-      threads: { allowance: s.allowance, perDay: 50, cityPerDay: 500 },
+    meters: {
+      bsky: dayMeter(s.allowance, 50, 500),
+      farcaster: dayMeter(s.allowance, 50, 500),
+      x: dayMeter(s.allowance, 50, 500),
+      ins: dayMeter(s.allowance, 50, 500),
+      fb: dayMeter(s.allowance, 50, 500),
+      threads: dayMeter(s.allowance, 50, 500),
     },
     mayPost: (by, holder) => holder === by || inOffice,
     tickMs: 3_600_000,
@@ -394,13 +393,13 @@ test("the schedule survives a damaged queue file: its backup is read; with none,
     queue: broken,
     creds: s.creds,
     adapters: { bsky: s.adapter, farcaster: s.adapter, x: s.adapter, ins: s.adapter, fb: s.adapter, threads: s.adapter },
-    allowances: {
-      bsky: { allowance: s.allowance, perDay: 50, cityPerDay: 500 },
-      farcaster: { allowance: s.allowance, perDay: 50, cityPerDay: 500 },
-      x: { allowance: s.allowance, perDay: 50, cityPerDay: 500 },
-      ins: { allowance: s.allowance, perDay: 50, cityPerDay: 500 },
-      fb: { allowance: s.allowance, perDay: 50, cityPerDay: 500 },
-      threads: { allowance: s.allowance, perDay: 50, cityPerDay: 500 },
+    meters: {
+      bsky: dayMeter(s.allowance, 50, 500),
+      farcaster: dayMeter(s.allowance, 50, 500),
+      x: dayMeter(s.allowance, 50, 500),
+      ins: dayMeter(s.allowance, 50, 500),
+      fb: dayMeter(s.allowance, 50, 500),
+      threads: dayMeter(s.allowance, 50, 500),
     },
     tickMs: 3_600_000,
     log: (m) => said.push(m),

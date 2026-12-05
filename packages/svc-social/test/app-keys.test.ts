@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { descriptions as all } from "@pol/contract/svc/social";
-import { Allowance, cityKeys, Running, type Who } from "@pol/svc-kit";
+import { cityKeys, memoryQuota, Running, type Who } from "@pol/svc-kit";
 import { changeProblem, type Description } from "@pol/zu";
 import { afterEach, expect, test } from "vitest";
 import {
@@ -19,6 +19,7 @@ import {
   socialPlatformProvider,
   xAdapter,
 } from "../src/social.ts";
+import { dayMeter } from "./meter.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -69,9 +70,7 @@ function setup(o: { root?: string; env?: Readonly<Record<string, string>> } = {}
       adapter,
       creds: fileAccountCreds(root, CITY),
       queue: fileQueueStore(root, CITY),
-      allowance: new Allowance(86_400_000),
-      perDay: 10,
-      cityPerDay: 100,
+      meter: dayMeter(memoryQuota(), 10, 100),
       running: new Running(2),
       is,
       who: "resident",

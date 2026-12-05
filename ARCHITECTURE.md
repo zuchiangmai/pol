@@ -91,10 +91,11 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 | `@pol/host/auth` | `ctx.auth` | Signed request auth and nonces |
 | `@pol/host/cities` | `ctx.cities` | City keys, governance fold, residents/roles, `zu-did` handle lookup |
 | `@pol/host/svc` | `ctx.svc` | Typed host service registry (`zu-svc`) |
+| `@pol/host/quota` | `ctx.quota` | Service meters, ledger, limits, grants |
 | `@pol/near/host` | — | Nearby room directory, handshake mailbox, iroh relay tickets |
 | `@pol/garden/host` | — | Resident `/@name` claims and storage quotas |
 | `@pol/city-head` | — | SSR head tags from city card (`pol-head/`, zumind 0173) |
-| `@pol/svc-*` | `ctx.svc` | City services (`ai`, `stt`, `link`, `live`, `shot`, `geo`, `sola`, `art`, `social`, `echo`, `zutalk`): off until enabled or toggled via `switch` (`pol/svc`) |
+| `@pol/svc-*` | `ctx.svc` | City services (listed in `host/SERVICES.md`): off until enabled or `switch` (`pol/svc`) |
 
 ### Device (`@pol/device` + defaults in `@pol/bundle-device`)
 

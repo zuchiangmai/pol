@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Storage } from "@pol/host";
-import { CityServiceHub, KeyState, usageBook } from "@pol/svc-kit";
+import { CityServiceHub, KeyState } from "@pol/svc-kit";
 import { bodyCid, encode, randomSecretKey, recordCid, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
 import fc from "fast-check";
 import { afterEach, expect, test } from "vitest";
@@ -222,7 +222,6 @@ test("LedgerBook preserves budget conservation across reserve, warm, extend, set
 test("expired grants never swallow newly issued grants, monthly base resets on UTC month rollover, and abandoned sessions charge reservation until reconciled", async () => {
   dir = mkdtempSync(join(tmpdir(), "pol-zutalk-expiry-"));
   const storage = new Storage(dir);
-  const usage = usageBook(dir, CITY, "zutalk");
   try {
     let nowMs = Date.UTC(2026, 10, 28, 4, 0, 0);
     let mintedCount = 0;
@@ -243,7 +242,6 @@ test("expired grants never swallow newly issued grants, monthly base resets on U
       city: CITY,
       sttKeys: new KeyState("soniox-master-key", () => nowMs),
       aiKeys: new KeyState("ds-key", () => nowMs),
-      usage,
       is: (asker, who) => (who === "resident" ? asker === RESIDENT : who === "coordinator" ? asker === COORD : false),
       maySignGrant: (by) => by === COORD,
       now: () => nowMs,
@@ -290,7 +288,6 @@ test("expired grants never swallow newly issued grants, monthly base resets on U
     expect(decQuota.left).toBe(3_600_000);
     expect(decQuota.monthlyUsed).toBe(0);
   } finally {
-    usage.close();
     storage.close();
   }
 });
@@ -298,7 +295,6 @@ test("expired grants never swallow newly issued grants, monthly base resets on U
 test("zutalk provider mints live keys, rolls back upstream errors without burning quota, settles idempotently, and serves coordinator overview", async () => {
   dir = mkdtempSync(join(tmpdir(), "pol-zutalk-live-"));
   const storage = new Storage(dir);
-  const usage = usageBook(dir, CITY, "zutalk");
   try {
     let failMint = false;
     let mintedCount = 0;
@@ -328,7 +324,6 @@ test("zutalk provider mints live keys, rolls back upstream errors without burnin
       city: CITY,
       sttKeys,
       aiKeys,
-      usage,
       is: (asker, who) => (who === "resident" ? asker === RESIDENT || asker === COORD : who === "coordinator" ? asker === COORD : false),
       maySignGrant: (by) => by === COORD,
       now: () => nowMs,
@@ -442,7 +437,6 @@ test("zutalk provider mints live keys, rolls back upstream errors without burnin
     const hubQuota = await hubSvc.call("quota", {}, { asker: RESIDENT, to: CITY });
     expect(hubQuota.sttReady).toBe(true);
   } finally {
-    usage.close();
     storage.close();
   }
 });
@@ -450,7 +444,6 @@ test("zutalk provider mints live keys, rolls back upstream errors without burnin
 test("zutalk provider charges async WAV uploads by audio duration, refunds exact pools and daily count on upstream failure, and deletes files", async () => {
   dir = mkdtempSync(join(tmpdir(), "pol-zutalk-async-"));
   const storage = new Storage(dir);
-  const usage = usageBook(dir, CITY, "zutalk");
   try {
     const deletedPaths: string[] = [];
     let uploadedBytes = 0;
@@ -497,7 +490,6 @@ test("zutalk provider charges async WAV uploads by audio duration, refunds exact
       city: CITY,
       sttKeys: new KeyState("soniox-key"),
       aiKeys: new KeyState(undefined),
-      usage,
       is: (asker, who) => who === "resident" && asker === RESIDENT,
       maySignGrant: (by) => by === COORD,
       now: () => nowMs,
@@ -567,7 +559,6 @@ test("zutalk provider charges async WAV uploads by audio duration, refunds exact
       expect(readdirSync(tmpDir)).toEqual([]);
     }
   } finally {
-    usage.close();
     storage.close();
   }
 });
@@ -575,7 +566,6 @@ test("zutalk provider charges async WAV uploads by audio duration, refunds exact
 test("zutalk provider generates titles and translates lines with the city's DeepSeek ai key and retries 400 without thinking", async () => {
   dir = mkdtempSync(join(tmpdir(), "pol-zutalk-ai-"));
   const storage = new Storage(dir);
-  const usage = usageBook(dir, CITY, "zutalk");
   try {
     let rejectThinkingOnce = true;
     const fetcher: typeof fetch = async (input, init) => {
@@ -633,7 +623,6 @@ test("zutalk provider generates titles and translates lines with the city's Deep
       city: CITY,
       sttKeys: new KeyState("soniox-key"),
       aiKeys: new KeyState("ds-key"),
-      usage,
       is: (asker, who) => who === "resident" && asker === RESIDENT,
       maySignGrant: () => false,
       fetcher,
@@ -667,7 +656,6 @@ test("zutalk provider generates titles and translates lines with the city's Deep
       answers: [{ id: 0, unclear: false, facts: ["40"], to: { en: "", zh: "每天40次" } }],
     });
   } finally {
-    usage.close();
     storage.close();
   }
 });

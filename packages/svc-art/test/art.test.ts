@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { blobPath, madeBlobs, Storage, SvcFailure } from "@pol/host";
 import {
   type ArtOptions,
+  artMeter,
   artProvider,
   Config,
   description,
@@ -13,7 +14,7 @@ import {
   openrouterProber,
   type Picture,
 } from "@pol/svc-art";
-import { CityServiceHub, defaultCityRoutes, KeyProbe, KeyState, type KeyStore, ProviderError, type Who } from "@pol/svc-kit";
+import { CityServiceHub, defaultCityRoutes, KeyProbe, KeyState, type KeyStore, memoryQuota, ProviderError, type Who } from "@pol/svc-kit";
 import { Cid, RAW, retOf, valueProblem } from "@pol/zu";
 import { afterEach, beforeEach, expect, test } from "vitest";
 
@@ -56,8 +57,11 @@ function fake(draw: (i: number, key: string) => Promise<Picture> | Picture = (i)
 
 function provider(over: Partial<ArtOptions> = {}, conf: Partial<Config> = {}) {
   const kept: Uint8Array[] = [];
+  const c = config(conf);
+  const { meter } = memoryQuota(over.now).register(artMeter(c));
   const p = artProvider({
-    config: config(conf),
+    config: c,
+    meter,
     city: CITY,
     keys: new KeyState("or-test"),
     illustrator: fake(),

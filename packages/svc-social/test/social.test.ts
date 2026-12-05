@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Allowance, Running, SvcFailure, type Who } from "@pol/svc-kit";
+import { memoryQuota, Running, SvcFailure, type Who } from "@pol/svc-kit";
 import { changeProblem, type Description } from "@pol/zu";
 import { afterEach, expect, test } from "vitest";
 import {
@@ -23,6 +23,7 @@ import {
   threadsAdapter,
   xAdapter,
 } from "../src/social.ts";
+import { dayMeter } from "./meter.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -94,9 +95,7 @@ test("Bluesky login, thread publishing, notifications, and replies stay isolated
     adapter: bskyAdapter(env),
     creds,
     queue,
-    allowance: new Allowance(86_400_000),
-    perDay: 20,
-    cityPerDay: 200,
+    meter: dayMeter(memoryQuota(), 20, 200),
     running: new Running(4),
     is: (asker, who: Who) => asker === ADA && who === "resident",
     who: "resident",
@@ -188,16 +187,14 @@ test("X OAuth PKCE exchange, daily resident quota cap, Instagram 4:5 carousel, a
 
   const creds = fileAccountCreds(root, CITY);
   const queue = fileQueueStore(root, CITY);
-  const xAllow = new Allowance(86_400_000, () => clock);
+  const xAllow = memoryQuota(() => clock);
   const xProv = socialPlatformProvider({
     city: CITY,
     description: descriptions.x,
     adapter: xAdapter(env),
     creds,
     queue,
-    allowance: xAllow,
-    perDay: 2,
-    cityPerDay: 50,
+    meter: dayMeter(xAllow, 2, 50),
     running: new Running(4),
     is: (asker) => asker === ADA,
     who: "resident",
@@ -221,9 +218,11 @@ test("X OAuth PKCE exchange, daily resident quota cap, Instagram 4:5 carousel, a
     adapter: insAdapter(env),
     creds,
     queue,
-    allowance: new Allowance(86_400_000, () => clock),
-    perDay: 20,
-    cityPerDay: 200,
+    meter: dayMeter(
+      memoryQuota(() => clock),
+      20,
+      200,
+    ),
     running: new Running(4),
     is: (asker) => asker === ADA,
     who: "resident",
@@ -245,16 +244,14 @@ test("X OAuth PKCE exchange, daily resident quota cap, Instagram 4:5 carousel, a
   expect(igCalls.some((b) => b.includes("media_type=CAROUSEL"))).toBe(true);
 
   const fcAdapter = farcasterAdapter(env);
-  const fcAllow = new Allowance(86_400_000, () => clock);
+  const fcAllow = memoryQuota(() => clock);
   const fcProv = socialPlatformProvider({
     city: CITY,
     description: descriptions.farcaster,
     adapter: fcAdapter,
     creds,
     queue,
-    allowance: fcAllow,
-    perDay: 20,
-    cityPerDay: 200,
+    meter: dayMeter(fcAllow, 20, 200),
     running: new Running(4),
     is: (asker) => asker === ADA,
     who: "resident",
@@ -279,13 +276,13 @@ test("X OAuth PKCE exchange, daily resident quota cap, Instagram 4:5 carousel, a
       fb: fbAdapter(env),
       threads: threadsAdapter(env),
     },
-    allowances: {
-      bsky: { allowance: new Allowance(86_400_000), perDay: 20, cityPerDay: 200 },
-      farcaster: { allowance: fcAllow, perDay: 20, cityPerDay: 200 },
-      x: { allowance: xAllow, perDay: 20, cityPerDay: 200 },
-      ins: { allowance: new Allowance(86_400_000), perDay: 20, cityPerDay: 200 },
-      fb: { allowance: new Allowance(86_400_000), perDay: 20, cityPerDay: 200 },
-      threads: { allowance: new Allowance(86_400_000), perDay: 20, cityPerDay: 200 },
+    meters: {
+      bsky: dayMeter(memoryQuota(), 20, 200),
+      farcaster: dayMeter(fcAllow, 20, 200),
+      x: dayMeter(xAllow, 20, 200),
+      ins: dayMeter(memoryQuota(), 20, 200),
+      fb: dayMeter(memoryQuota(), 20, 200),
+      threads: dayMeter(memoryQuota(), 20, 200),
     },
     tickMs: 60_000,
     now: () => clock,
@@ -384,9 +381,11 @@ test("X v2 chunked media upload + refresh_token renewal and Instagram IN_PROGRES
     adapter: xAdapter(env),
     creds,
     queue,
-    allowance: new Allowance(86_400_000, () => clock),
-    perDay: 20,
-    cityPerDay: 200,
+    meter: dayMeter(
+      memoryQuota(() => clock),
+      20,
+      200,
+    ),
     running: new Running(4),
     is: (asker) => asker === ADA,
     who: "resident",
@@ -414,9 +413,11 @@ test("X v2 chunked media upload + refresh_token renewal and Instagram IN_PROGRES
     adapter: insAdapter(env),
     creds,
     queue,
-    allowance: new Allowance(86_400_000, () => clock),
-    perDay: 20,
-    cityPerDay: 200,
+    meter: dayMeter(
+      memoryQuota(() => clock),
+      20,
+      200,
+    ),
     running: new Running(4),
     is: (asker) => asker === ADA,
     who: "resident",
@@ -525,7 +526,7 @@ test("staged upload serves unreferred media to X publish and scheduler, sweeps u
 
   const creds = fileAccountCreds(root, CITY);
   const queue = fileQueueStore(root, CITY);
-  const xAllow = new Allowance(86_400_000, () => clock);
+  const xAllow = memoryQuota(() => clock);
   const xProv = socialPlatformProvider({
     city: CITY,
     description: descriptions.x,
@@ -533,9 +534,7 @@ test("staged upload serves unreferred media to X publish and scheduler, sweeps u
     creds,
     queue,
     media,
-    allowance: xAllow,
-    perDay: 3,
-    cityPerDay: 50,
+    meter: dayMeter(xAllow, 3, 50),
     running: new Running(4),
     is: (asker) => asker === ADA,
     who: "resident",
@@ -733,9 +732,11 @@ test("Facebook OAuth stores every authorized Page, stages multi-photo feed posts
     creds,
     queue,
     media,
-    allowance: new Allowance(86_400_000, () => clock),
-    perDay: 20,
-    cityPerDay: 200,
+    meter: dayMeter(
+      memoryQuota(() => clock),
+      20,
+      200,
+    ),
     running: new Running(4),
     is: (asker) => asker === ADA,
     who: "resident",
@@ -899,9 +900,11 @@ test("Threads OAuth swaps for a long-lived token, chains text and carousel posts
     creds: fileAccountCreds(root, CITY),
     queue: fileQueueStore(root, CITY),
     media,
-    allowance: new Allowance(86_400_000, () => clock),
-    perDay: 20,
-    cityPerDay: 200,
+    meter: dayMeter(
+      memoryQuota(() => clock),
+      20,
+      200,
+    ),
     running: new Running(4),
     is: (asker) => asker === ADA,
     who: "resident",
@@ -1035,7 +1038,7 @@ test("publish and reply deduplicate concurrent, sequential, and restarted retrie
 
   const creds = fileAccountCreds(root, CITY);
   const queue = fileQueueStore(root, CITY);
-  const allowance = new Allowance(24 * 60 * 60 * 1_000, () => clock);
+  const allowance = memoryQuota(() => clock);
 
   const makeProvider = (perDay: number) =>
     socialPlatformProvider({
@@ -1045,9 +1048,7 @@ test("publish and reply deduplicate concurrent, sequential, and restarted retrie
       creds,
       queue,
       idempotency: fileSocialIdempotencyStore(root, CITY),
-      allowance,
-      perDay,
-      cityPerDay: 100,
+      meter: dayMeter(allowance, perDay, 100),
       running: new Running(4),
       is: (asker: string | undefined, w: Who) => w === "resident" && asker === ADA,
       who: "resident",
@@ -1208,9 +1209,11 @@ test("Instagram Unified login authorizes via Facebook Login for Business, discov
     creds,
     queue: fileQueueStore(root, CITY),
     media,
-    allowance: new Allowance(86_400_000, () => clock),
-    perDay: 20,
-    cityPerDay: 200,
+    meter: dayMeter(
+      memoryQuota(() => clock),
+      20,
+      200,
+    ),
     running: new Running(4),
     is: (asker) => asker === ADA,
     who: "resident",
@@ -1411,9 +1414,11 @@ test("Instagram Unified login refreshes expiring Facebook-graph tokens via fb_ex
     }),
     creds,
     queue: fileQueueStore(root, CITY),
-    allowance: new Allowance(86_400_000, () => clock),
-    perDay: 20,
-    cityPerDay: 200,
+    meter: dayMeter(
+      memoryQuota(() => clock),
+      20,
+      200,
+    ),
     running: new Running(4),
     is: (asker) => asker === ADA,
     who: "resident",
@@ -1498,9 +1503,11 @@ test("Instagram API with Facebook Login (without configId) discovers page-linked
     creds,
     queue: fileQueueStore(root, CITY),
     media,
-    allowance: new Allowance(86_400_000, () => clock),
-    perDay: 20,
-    cityPerDay: 200,
+    meter: dayMeter(
+      memoryQuota(() => clock),
+      20,
+      200,
+    ),
     running: new Running(4),
     is: (asker) => asker === ADA,
     who: "resident",
