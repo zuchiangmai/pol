@@ -5,6 +5,7 @@ import type { AppServices } from "../context.ts";
 import { type Item, record } from "../record.ts";
 import { type Infer, type Schema, s } from "../schema.ts";
 import { blobSchema } from "./archive.ts";
+import { type Seats, seatDid } from "./seat.ts";
 import { isStandIn, parseHeld, readV02, standIn, v02FromHeld } from "./v02.ts";
 
 /** Supported structured contact channel identifiers on `site/card`. */
@@ -75,6 +76,30 @@ export type SitePage = Infer<typeof PageBody>;
 export const Cards = record("site/card", CardBody);
 export const Pages = record("site/page", PageBody);
 export const Names = record("garden/name", s.object({}));
+
+/**
+ * Each person's handle in a city, by DID (pure): the newest garden/name each signed, those the city keeps from V0.2
+ * under their old identity or the DID that continues it, and a reserved visa's name for its stand-in, or for the
+ * person it went to, while no one else is called by it.
+ */
+export function handlesOf(held: readonly HeldRecord[], city: string, seats: Seats): Map<string, string> {
+  const v02 = v02FromHeld(held, city);
+  const names = new Map<string, string>();
+  const namedAt = new Map<string, number>();
+  for (const n of v02.with(Names, parseHeld(held, Names, city))) {
+    const did = v02.links.did(n.by);
+    const had = namedAt.get(did);
+    if (had !== undefined && had >= n.at) continue;
+    namedAt.set(did, n.at);
+    names.set(did, n.key);
+  }
+  for (const seat of seats.list) {
+    if (seat.released) continue;
+    const did = seats.did(seatDid(seat.cid));
+    if (!names.has(did) && ![...names.values()].includes(seat.name)) names.set(did, seat.name);
+  }
+  return names;
+}
 const SiteSummaries = record("site/index", IndexSummaryBody);
 
 /** A name as the city's host takes it (`garden/name`; the site's address `/@name`): 2 to 32 of `a-z`, `0-9` and `-`, not at either end. */

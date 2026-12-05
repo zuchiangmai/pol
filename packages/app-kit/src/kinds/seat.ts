@@ -1,10 +1,19 @@
+import type { CityView } from "@pol/contract/city";
 import { compareCid } from "@pol/contract/projection";
-import { concat, equalBytes, INVITE_TYPE, sha256, utf8 } from "@pol/zu";
+import { concat, equalBytes, heldAt, INVITE_TYPE, sha256, utf8 } from "@pol/zu";
 import type { Item } from "../record.ts";
 import type { V02Held } from "./v02.ts";
 
 /** A claim of a reserved visa: its signer takes the visa's handle and garden. Key: the visa's invitation CID; body `{ code }`. */
 export const SEAT_CLAIM_TYPE = "seat/claim";
+/** A coordinator binds a reserved visa to someone who already has an identity. Key: the visa's invitation CID; body `{ did }`. */
+export const SEAT_ASSIGN_TYPE = "seat/assign";
+/** The person a reserved visa went to lets its handle go and keeps their own. Key: the visa's invitation CID; body `{}`. */
+export const SEAT_RELEASE_TYPE = "seat/release";
+/** A coordinator withdraws a reserved visa: its handle and garden are no longer held. Key: the visa's invitation CID; body `{}`. */
+export const SEAT_WITHDRAW_TYPE = "seat/withdraw";
+/** Every record type that settles a reserved visa after it was issued. */
+export const SEAT_STEP_TYPES = [SEAT_CLAIM_TYPE, SEAT_ASSIGN_TYPE, SEAT_RELEASE_TYPE, SEAT_WITHDRAW_TYPE] as const;
 const NAME = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])$/;
 const SEAT_DID = "did:seat:";
 const INVITE_KEY = /^seat:([a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9]))$/;
@@ -36,11 +45,26 @@ export const claimCode = (secret: Uint8Array): Uint8Array => sha256(concat(CLAIM
 /** What a reserved visa's invitation carries in `seat`: the hash of the claim code. */
 export const seatLock = (secret: Uint8Array): Uint8Array => sha256(claimCode(secret));
 
-/** The claim that took a reserved visa. */
+/** Says whether `did` held the coordinator's office at `at` (ms): what counts a coordinator's word on a reserved visa. */
+export type SeatOffice = (did: string, at: number) => boolean;
+const NO_OFFICE: SeatOffice = () => false;
+/** The coordinator's office as a city view on the device knows it: by its terms when it has them, else who holds it now. */
+export function seatOffice(view: Pick<CityView, "holders" | "terms">): SeatOffice {
+  const { terms } = view;
+  if (terms) return (did, at) => heldAt(terms, did, "coordinator", at);
+  const now = new Set(view.holders.coordinator);
+  return (did) => now.has(did);
+}
+
+/** What bound a reserved visa to a person: their own claim, or a coordinator's assignment to them. */
 export interface SeatClaim {
+  /** The claim's or the assignment's CID. */
   readonly cid: string;
+  /** The person the visa went to. */
   readonly by: string;
   readonly at: number;
+  /** For an assignment: the coordinator who signed it. */
+  readonly assigned?: string;
 }
 
 /** A reserved visa: a current city/invite that reserves a handle. */
@@ -54,6 +78,8 @@ export interface Seat {
   /** When it ends unclaimed, in milliseconds. */
   readonly until: number;
   readonly claim?: SeatClaim;
+  /** The person it went to let its handle go and kept their own (seat/release). */
+  readonly released?: boolean;
 }
 
 /** Where a reserved visa stands at `now`. */
@@ -70,26 +96,42 @@ export interface Seats {
   /** The DID a claimed visa's stand-in is now; any other DID as it is. */
   did(did: string): string;
   /**
-   * Items with the issuer's seat keys taken to the stand-in and the record's own key, while they count: signed by the
-   * visa's issuer and, once it is claimed, no later than the claim. Other seat-keyed items are left out; the rest stay.
+   * Items with seat keys taken to the stand-in and the record's own key, while they count: signed by the visa's issuer
+   * or by someone in the coordinator's office when they signed, and, once the visa is bound, no later than that. Other
+   * seat-keyed items are left out; the rest stay.
    */
   with<T>(items: readonly Item<T>[]): Item<T>[];
 }
 
 const isMap = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === "object" && !Array.isArray(x);
 const bytes32 = (x: unknown): x is Uint8Array => x instanceof Uint8Array && x.length === 32;
+const PERSON = /^did:[a-z0-9]+:[A-Za-z0-9._:%-]+$/;
+/** A DID a visa can be assigned to: a person's, not a stand-in. */
+export const assignable = (did: string): boolean => PERSON.test(did) && seatOfDid(did) === undefined && !did.startsWith("did:v02:");
 
 interface Lock {
   readonly seat: Seat;
   readonly lock: Uint8Array;
 }
 
+interface Step {
+  readonly cid: string;
+  readonly at: number;
+  readonly claim?: SeatClaim;
+}
+
+const before = (a: Step, b: Step): boolean => a.at < b.at || (a.at === b.at && compareCid(a.cid, b.cid) < 0);
+
 /**
  * Reads the reserved visas from the records the city holds (pure): `held` are the city/invite records current at
- * their paths and the seat/claim records. A claim counts when its code hashes to the visa's lock, it is no later
- * than `until`, and no earlier claim counts (by `at`, then CID).
+ * their paths and the seat/claim, seat/assign, seat/release and seat/withdraw records. `office` says who was a
+ * coordinator when; without it no assignment or withdrawal counts and only the issuer's seat records do.
+ *
+ * The first of these steps (by `at`, then CID) settles a visa: a claim whose code hashes to the visa's lock, an
+ * assignment to a person's DID signed in office, or a withdrawal signed in office (the visa is then gone). Claims and
+ * assignments after `until` do not count. A release by the person the visa went to frees its handle.
  */
-export function seatsOf(held: readonly V02Held[], city: string): Seats {
+export function seatsOf(held: readonly V02Held[], city: string, office: SeatOffice = NO_OFFICE): Seats {
   const open: Lock[] = [];
   for (const r of held) {
     const { header, body } = r;
@@ -102,21 +144,44 @@ export function seatsOf(held: readonly V02Held[], city: string): Seats {
   }
   open.sort((a, b) => a.seat.at - b.seat.at || compareCid(a.seat.cid, b.seat.cid));
   const locks = new Map(open.map((l) => [l.seat.cid, l]));
-  const claims = new Map<string, SeatClaim>();
+  const firsts = new Map<string, Step>();
+  const releases: { readonly key: string; readonly by: string }[] = [];
   for (const r of held) {
     const { header, body } = r;
-    if (header.type !== SEAT_CLAIM_TYPE || header.to !== city || !isMap(body) || !bytes32(body.code)) continue;
+    if (header.to !== city || !isMap(body)) continue;
     const l = locks.get(header.key);
+    if (!l) continue;
     const at = Number(header.at);
-    if (!l || at > l.seat.until || !equalBytes(sha256(body.code), l.lock)) continue;
     const cid = r.cid.toString();
-    const was = claims.get(header.key);
-    if (!was || at < was.at || (at === was.at && compareCid(cid, was.cid) < 0)) claims.set(header.key, { cid, by: header.by, at });
+    let step: Step | undefined;
+    if (header.type === SEAT_CLAIM_TYPE) {
+      if (bytes32(body.code) && at <= l.seat.until && equalBytes(sha256(body.code), l.lock))
+        step = { cid, at, claim: { cid, by: header.by, at } };
+    } else if (header.type === SEAT_ASSIGN_TYPE) {
+      const did = body.did;
+      if (typeof did === "string" && assignable(did) && at <= l.seat.until && office(header.by, at))
+        step = { cid, at, claim: { cid, by: did, at, assigned: header.by } };
+    } else if (header.type === SEAT_WITHDRAW_TYPE) {
+      if (office(header.by, at) || header.by === l.seat.by) step = { cid, at };
+    } else if (header.type === SEAT_RELEASE_TYPE) {
+      releases.push({ key: header.key, by: header.by });
+    }
+    if (!step) continue;
+    const was = firsts.get(header.key);
+    if (!was || before(step, was)) firsts.set(header.key, step);
   }
-  const list = open.map(({ seat }) => {
-    const claim = claims.get(seat.cid);
-    return claim ? { ...seat, claim } : seat;
-  });
+  const list: Seat[] = [];
+  for (const { seat } of open) {
+    const first = firsts.get(seat.cid);
+    if (first && !first.claim) continue;
+    const claim = first?.claim;
+    if (!claim) {
+      list.push(seat);
+      continue;
+    }
+    const released = releases.some((r) => r.key === seat.cid && r.by === claim.by);
+    list.push(released ? { ...seat, claim, released } : { ...seat, claim });
+  }
   const byCid = new Map(list.map((s) => [s.cid, s]));
   const byName = new Map<string, Seat>();
   for (const s of list) if (!byName.has(s.name)) byName.set(s.name, s);
@@ -137,7 +202,7 @@ export function seatsOf(held: readonly V02Held[], city: string): Seats {
           continue;
         }
         const s = byCid.get(path.seat);
-        if (!s || s.by !== item.by || (s.claim && item.at > s.claim.at)) continue;
+        if (!s || (s.by !== item.by && !office(item.by, item.at)) || (s.claim && item.at > s.claim.at)) continue;
         out.push({ ...item, by: seatDid(s.cid), key: path.key });
       }
       return out;
