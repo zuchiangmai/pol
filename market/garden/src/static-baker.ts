@@ -580,11 +580,11 @@ export function normalizeSlug(raw: string, fallback: string): string {
 }
 
 /** Creates an initial `StudioDraft` seeded with the resident's profile name and bio. */
-export function defaultStudioDraft(seed: { readonly name?: string; readonly bio?: string; readonly now?: number } = {}): StudioDraft {
+export function defaultStudioDraft(seed: { readonly name?: string; readonly bio?: string; readonly now: number }): StudioDraft {
   const st = styleById("letter");
   const name = seed.name?.trim() || "我的花园";
   const tagline = seed.bio?.trim() || "在这里记录我的近况、随笔、策展与在城邦主持的活动。";
-  const today = new Date(seed.now ?? 0).toISOString().slice(0, 10);
+  const today = new Date(seed.now).toISOString().slice(0, 10);
   return {
     v: 1,
     styleId: st.id,
