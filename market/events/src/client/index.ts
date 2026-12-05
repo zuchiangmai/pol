@@ -280,7 +280,7 @@ export function apply(ctx: Context): void {
     shape: "large",
     shapes: ["medium"],
     page: "events",
-    what: () => sentence("events", "Your next event and its ticket"),
+    what: () => sentence("events", "The event under way or the next one, with its poster"),
   };
   ctx.slots.inject("desk.widget", () =>
     ctx.slots.register(

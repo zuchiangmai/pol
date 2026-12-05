@@ -18,13 +18,16 @@ type Say = Props["t"];
 /** How many coming events 接下来 lists at most; a shorter card shows fewer. */
 export const NEXT_ROWS = 5;
 
+const listed = (e: Ev, city: EvCity | null): boolean => e.kind !== "season" && e.scope !== "link" && inCity(e, city);
+
 /**
  * The events 接下来 lists: those on the city's calendar that are not over and not cancelled, the one starting first
- * before the others, five at most. An event reached by its link alone is not on the calendar.
+ * before the others, five at most, leaving out `shown` (the one 下一场 draws). An event reached by its link alone is not
+ * on the calendar.
  */
-export function nextEvents(world: ReadonlyMap<string, Ev>, city: EvCity | null, now: number): readonly Ev[] {
+export function nextEvents(world: ReadonlyMap<string, Ev>, city: EvCity | null, now: number, shown?: Ev): readonly Ev[] {
   return [...world.values()]
-    .filter((e) => e.kind !== "season" && e.scope !== "link" && e.state !== "cancelled" && inCity(e, city) && !over(e, now))
+    .filter((e) => e !== shown && listed(e, city) && e.state !== "cancelled" && !over(e, now))
     .sort((a, b) => a.start - b.start || a.id.localeCompare(b.id))
     .slice(0, NEXT_ROWS);
 }
@@ -40,16 +43,28 @@ export function rowState(e: Pick<Ev, "going" | "cap">, me: string): RowState {
 }
 
 /**
- * The event 下一场 shows: of those the person is going to or hosts, not taken away, not cancelled and not over, the
- * one starting first. None without an identity.
+ * The event 下一场 shows, of those on the city's calendar and those the person goes to or hosts (seasons aside), not
+ * taken away, not cancelled and not over: one under way before any to come, else the one starting first. The person's
+ * own comes first among those under way, and before another starting at the same time.
  */
-export function featuredEvent(world: ReadonlyMap<string, Ev>, me: string, now: number): Ev | undefined {
-  if (me === "") return undefined;
+export function featuredEvent(world: ReadonlyMap<string, Ev>, city: EvCity | null, me: string, now: number): Ev | undefined {
+  const mine = (e: Ev): number => (me !== "" && (e.going.has(me) || isHost(e, me)) ? 0 : 1);
+  const on = (e: Ev): number => {
+    const p = phase(e, now);
+    return p === "live" || p === "due" ? 0 : 1;
+  };
+  const rank = (e: Ev): readonly number[] => (on(e) === 0 ? [0, mine(e), e.start] : [1, e.start, mine(e)]);
+  const before = (a: Ev, b: Ev): boolean => {
+    const x = rank(a);
+    const y = rank(b);
+    const i = x.findIndex((n, k) => n !== y[k]);
+    return i >= 0 ? (x[i] ?? 0) < (y[i] ?? 0) : a.id.localeCompare(b.id) < 0;
+  };
   let best: Ev | undefined;
   for (const e of world.values()) {
-    if (e.removed || e.state === "cancelled" || over(e, now)) continue;
-    if (!e.going.has(me) && !isHost(e, me)) continue;
-    if (!best || e.start < best.start || (e.start === best.start && e.id.localeCompare(best.id) < 0)) best = e;
+    if (e.kind === "season" || e.removed || e.state === "cancelled" || over(e, now)) continue;
+    if (mine(e) !== 0 && !listed(e, city)) continue;
+    if (!best || before(e, best)) best = e;
   }
   return best;
 }
@@ -75,7 +90,7 @@ export function EventsCard({ mark, name, useEvents, useClock, t }: Props): React
   const me = useEvents((snap) => snap.me);
   const loaded = useEvents((snap) => snap.loaded);
   const now = useClock((n) => n);
-  const next = useMemo(() => nextEvents(world, city, now), [world, city, now]);
+  const next = useMemo(() => nextEvents(world, city, now, featuredEvent(world, city, me, now)), [world, city, me, now]);
   const head = <DeskHead mark={mark} name={name} href="/events" />;
   const more = <DeskMore href="/events">{t("All Events")}</DeskMore>;
   if (next.length === 0) {
@@ -150,15 +165,16 @@ function Stat({ label, n, due = false }: { readonly label: string; readonly n: n
 
 export function EventsFeatured({ mark, name, useEvents, useClock, useFile, t }: Props): ReactNode {
   const world = useEvents((snap) => snap.world);
+  const city = useEvents((snap) => snap.city);
   const me = useEvents((snap) => snap.me);
   const loaded = useEvents((snap) => snap.loaded);
   const now = useClock((n) => n);
-  const e = useMemo(() => featuredEvent(world, me, now), [world, me, now]);
+  const e = useMemo(() => featuredEvent(world, city, me, now), [world, city, me, now]);
   if (e === undefined) {
     return (
       <DeskCard>
         <DeskHead mark={mark} name={name} href="/events" />
-        <p className="ev-w-none">{loaded ? t("Events you sign up for show here") : null}</p>
+        <p className="ev-w-none">{loaded ? t("No upcoming events") : null}</p>
         <DeskMore href="/events">{t("All Events")}</DeskMore>
       </DeskCard>
     );
@@ -166,6 +182,7 @@ export function EventsFeatured({ mark, name, useEvents, useClock, useFile, t }: 
   const href = `/events/${evSlug({ world }, e)}`;
   const when = whenWord(t, e, now);
   const title = e.title || t("No name");
+  const going = me !== "" && e.going.has(me);
   if (isHost(e, me)) {
     const { checked, pending } = tally(e);
     return (
@@ -205,14 +222,16 @@ export function EventsFeatured({ mark, name, useEvents, useClock, useFile, t }: 
           <a className="ev-w-said" href={href}>
             <span className="ev-w-kicker">
               <span className="ev-w-when">{when}</span>
-              <span className="ev-w-chip">{t("Signed up")}</span>
+              {going ? <span className="ev-w-chip">{t("Signed up")}</span> : null}
             </span>
             <span className="ev-w-title">{title}</span>
             {e.place ? <span className="ev-w-place">{e.place}</span> : null}
           </a>
-          <a className="ev-w-ticket" href={`${href}/ticket`}>
-            {t("Ticket", { $ctx: "Link: view your own ticket (QR code) for this event" })}
-          </a>
+          {going ? (
+            <a className="ev-w-ticket" href={`${href}/ticket`}>
+              {t("Ticket", { $ctx: "Link: view your own ticket (QR code) for this event" })}
+            </a>
+          ) : null}
         </div>
       </div>
     </DeskCard>

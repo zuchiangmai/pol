@@ -152,6 +152,7 @@ test("接下来 lists the city's events that are not over, the one starting firs
     ev("else", "else", NOW + HOUR, { polis: "did:zu:else" }),
   ]);
   expect(nextEvents(world, city, NOW).map((e) => e.title)).toEqual(["dinner", "night", "walk", "talk", "read"]);
+  expect(nextEvents(world, city, NOW, coming[0]).map((e) => e.title)).toEqual(["night", "walk", "talk", "read", "run"]);
   expect(nextEvents(world, null, NOW)).toEqual([]);
 });
 
@@ -164,28 +165,38 @@ test("a row says the person is going when on the list, the list is full when its
   expect(rowState(ev("a", "a", NOW, { going: goingOf(OTHER), cap: 1 }), "")).toBe("full");
 });
 
-test("下一场 is the soonest event the person goes to or hosts that is not over, cancelled or taken away", () => {
+test("下一场 is an event under way, else the soonest on the city's calendar or the person's own, not over, cancelled or taken away", () => {
   const mine = ev("mine", "mine", NOW + 30 * HOUR, { going: goingOf(ME) });
   const hosted = ev("hosted", "hosted", NOW + 20 * HOUR, { hosts: [ME] });
-  const world = worldOf([
-    mine,
-    hosted,
-    ev("theirs", "theirs", NOW + HOUR, { going: goingOf(OTHER) }),
+  const theirs = ev("theirs", "theirs", NOW + 10 * HOUR, { going: goingOf(OTHER) });
+  const skipped = [
     ev("past", "past", NOW - 30 * HOUR, { going: goingOf(ME) }),
     ev("off", "off", NOW + HOUR, { going: goingOf(ME), state: "cancelled" }),
     ev("gone", "gone", NOW + HOUR, { going: goingOf(ME), removed: true }),
-  ]);
-  expect(featuredEvent(world, ME, NOW)?.title).toBe("hosted");
-  expect(featuredEvent(worldOf([mine]), ME, NOW)?.title).toBe("mine");
-  expect(featuredEvent(worldOf([ev("live", "live", NOW - HOUR, { going: goingOf(ME) }), mine]), ME, NOW)?.title).toBe("live");
-  expect(featuredEvent(world, "", NOW)).toBeUndefined();
-  expect(featuredEvent(worldOf([]), ME, NOW)).toBeUndefined();
+    ev("season", "season", NOW - 30 * HOUR, { kind: "season", end: NOW + 300 * HOUR }),
+    ev("link", "link", NOW + HOUR, { scope: "link" }),
+    ev("else", "else", NOW + HOUR, { polis: "did:zu:else" }),
+  ];
+  expect(featuredEvent(worldOf([mine, hosted, theirs, ...skipped]), city, ME, NOW)?.title).toBe("theirs");
+  expect(featuredEvent(worldOf([mine, hosted, ...skipped]), city, ME, NOW)?.title).toBe("hosted");
+  const live = ev("live", "live", NOW - HOUR, { going: goingOf(OTHER) });
+  expect(featuredEvent(worldOf([live, theirs, mine]), city, ME, NOW)?.title).toBe("live");
+  const mineLive = ev("mine-live", "mine live", NOW - 2 * HOUR + 1, { going: goingOf(ME) });
+  expect(featuredEvent(worldOf([live, mineLive]), city, ME, NOW)?.title).toBe("mine live");
+  const same = ev("a-same", "same", NOW + 30 * HOUR);
+  expect(featuredEvent(worldOf([same, mine]), city, ME, NOW)?.title).toBe("mine");
+  expect(featuredEvent(worldOf([theirs]), city, "", NOW)?.title).toBe("theirs");
+  const linked = ev("linked", "linked", NOW + HOUR, { scope: "link", going: goingOf(ME) });
+  expect(featuredEvent(worldOf([linked, theirs]), city, ME, NOW)?.title).toBe("linked");
+  expect(featuredEvent(worldOf(skipped), city, ME, NOW)).toBeUndefined();
+  expect(featuredEvent(worldOf([]), city, ME, NOW)).toBeUndefined();
 });
 
-test("接下来 draws its head, a dated row per event with the person's state, and a link to all events", () => {
+test("接下来 draws its head, a dated row per event with the person's state, and a link to all events, leaving out 下一场's", () => {
   const box = draw(
     EventsCard,
     snapOf([
+      ev("now", "Under Way", NOW - HOUR),
       ev("dinner", "Community Dinner", NOW + 10 * HOUR, { going: goingOf(ME) }),
       ev("night", "Hardware Night", NOW + 34 * HOUR, { going: goingOf(OTHER), cap: 1, place: "" }),
       ev("walk", "City Walk", NOW + 58 * HOUR),
@@ -286,10 +297,25 @@ test("下一场 for a host draws the tinted card with its numbers, check-in and 
   expect(open.querySelectorAll(".ev-w-btn")[1]?.getAttribute("href")).toMatch(/\/manage\/guests$/);
 });
 
-test("with nothing coming for the person 下一场 still draws, says where their events will show, and leads to all events", () => {
-  const box = draw(EventsFeatured, snapOf([ev("theirs", "Theirs", NOW + HOUR, { going: goingOf(OTHER) })]));
+test("下一场 draws an event the person is not on the list of with its cover, when and where, but no chip or ticket", () => {
+  const box = draw(
+    EventsFeatured,
+    snapOf([ev("theirs", "Theirs", NOW + HOUR, { going: goingOf(OTHER), cover: "bafy", coverType: "image/jpeg" })]),
+    {
+      bafy: "blob:poster",
+    },
+  );
+  expect(box.querySelector(".ev-w-img")?.getAttribute("src")).toBe("blob:poster");
+  expect(text(box, ".ev-w-title")).toBe("Theirs");
+  expect(text(box, ".ev-w-when")).toBe(`${t("Today")} 10:00`);
+  expect(box.querySelector(".ev-w-chip")).toBeNull();
+  expect(box.querySelector(".ev-w-ticket")).toBeNull();
+});
+
+test("with no event to come 下一场 still draws, says so, and leads to all events", () => {
+  const box = draw(EventsFeatured, snapOf([ev("past", "Past", NOW - 30 * HOUR)]));
   expect(text(box, ".dc-head-title")).toBe("Widget");
-  expect(text(box, ".ev-w-none")).toBe(t("Events you sign up for show here"));
+  expect(text(box, ".ev-w-none")).toBe(t("No upcoming events"));
   expect(box.querySelector(".dc-more")?.getAttribute("href")).toBe("/events");
   act(() => root?.unmount());
   const unread = draw(EventsFeatured, snapOf([], { loaded: false }));
