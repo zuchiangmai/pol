@@ -77,6 +77,29 @@ const dataUrl = (blob: Blob): Promise<string> =>
     fr.readAsDataURL(blob);
   });
 
+async function copyPlain(text: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return;
+  } catch {}
+  const ta = Object.assign(document.createElement("textarea"), { value: text, readOnly: true });
+  ta.setAttribute("aria-hidden", "true");
+  ta.style.cssText = "position:fixed;inset:0 auto auto 0;width:1px;height:1px;opacity:0;font-size:16px";
+  const was = document.activeElement;
+  document.body.append(ta);
+  let ok = false;
+  try {
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    ok = document.execCommand("copy");
+  } catch {
+    ok = false;
+  }
+  ta.remove();
+  if (was instanceof HTMLElement) was.focus({ preventScroll: true });
+  if (!ok) throw new Error("Couldn’t copy.");
+}
+
 async function siteFiles(list: readonly File[]): Promise<SiteFile[]> {
   const only = list[0];
   if (list.length === 1 && only && !only.webkitRelativePath && (/\.zip$/i.test(only.name) || only.type === "application/zip")) {
@@ -372,7 +395,7 @@ export function apply(ctx: Context): void {
     },
 
     async copy(text) {
-      await navigator.clipboard.writeText(text);
+      await copyPlain(text);
     },
     async copyBlocks(text, html) {
       const blob = (type: string, x: string): Blob => new Blob([x], { type });
@@ -381,7 +404,7 @@ export function apply(ctx: Context): void {
           new ClipboardItem({ "text/plain": blob("text/plain", text), "text/html": blob("text/html", html) }),
         ]);
       } catch {
-        await navigator.clipboard.writeText(text);
+        await copyPlain(text);
       }
     },
     download(name, text, type) {
