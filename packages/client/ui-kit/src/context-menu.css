@@ -1,0 +1,5 @@
+.ui-context-trigger { -webkit-touch-callout: none; }
+.ui-context-anchor { position: fixed; width: 0; height: 0; pointer-events: none; }
+.ui-context-menu .ui-menu-item { min-height: 36px; }
+.ui-menu-check { width: 14px; flex: none; text-align: center; color: var(--ui-accent); font-size: var(--ui-text-xs); }
+.ui-menu-separator { height: 1px; margin: var(--ui-space-1) var(--ui-space-2); background: var(--ui-line); }

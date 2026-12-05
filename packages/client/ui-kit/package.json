@@ -13,6 +13,7 @@
     "./calendar": "./src/calendar.tsx",
     "./chevron": "./src/chevron.tsx",
     "./combobox": "./src/combobox.tsx",
+    "./context-menu": "./src/context-menu.tsx",
     "./date-picker": "./src/date-picker.tsx",
     "./desk-card": "./src/desk-card.tsx",
     "./field": "./src/field.tsx",
