@@ -1,5 +1,6 @@
 import type { Audience } from "@pol/contract/market";
 import type { DeskMark } from "@pol/ui-kit/desk-card";
+import type { ReactNode } from "react";
 import type { CardSize } from "./tiles.ts";
 
 /**
@@ -58,7 +59,14 @@ export interface DeskEditOwner {
   readonly apps: readonly DeskEditApp[];
   /** For a widget on the home, the name of the page it stands on. */
   readonly placedOn: (id: string) => string | undefined;
-  readonly add: (id: string) => void;
+  /** Puts widget `id` on the home at `shape`. */
+  readonly add: (id: string, shape: WidgetShape) => void;
+  /** The shapes widget `id` may be added at on this screen, one for each footprint, from the smallest. */
+  readonly sizes: (id: string) => readonly WidgetShape[];
+  /** Widget `id` drawn at `shape` as the home draws it, with its app's ground and mark, to be looked at. */
+  readonly preview: (id: string, shape: WidgetShape) => ReactNode;
+  /** Whether the home is a computer's, where the apps are listed beside their widgets as macOS's gallery does. */
+  readonly wide: boolean;
 }
 
 /** An app the sheet of widgets lists: one installed, drawn by its tile, or a core one (护照, 数据舱) drawn by `look`. */

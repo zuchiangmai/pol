@@ -628,9 +628,9 @@ test("＋ lists the passport's and 数据舱's widgets under their own names and
   const offers = [offer("passport/pass", "护照", "small", "events"), offer("vault/records", "数据舱", "small", "share")];
   const box = await draw({ apps: [], offers, ui });
   await act(async () => (box.querySelector(".top .add-widget") as HTMLButtonElement).click());
-  const groups = [...document.querySelectorAll(".widget-sheet .widget-app")];
-  expect(groups.map((group) => group.querySelector(".widget-app-name")?.textContent)).toEqual(["护照", "数据舱"]);
-  expect(groups.map((group) => group.querySelector(".widget-app-mark")?.className)).toEqual([
+  const rows = [...document.querySelectorAll(".widget-sheet .widget-app-row")];
+  expect(rows.map((row) => row.querySelector(".widget-app-name")?.textContent)).toEqual(["护照", "数据舱"]);
+  expect(rows.map((row) => row.querySelector(".widget-app-mark")?.className)).toEqual([
     "widget-app-mark p-passport",
     "widget-app-mark p-pithos",
   ]);
@@ -644,30 +644,61 @@ test("someone with no identity holds the home and nothing changes: there is noth
   expect(box.querySelector(".top .add-widget")).toBeNull();
 });
 
-test("＋ lists each app's widgets with their size and what they show; one there is marked, one elsewhere says where, and one chosen goes on the page shown", async () => {
+async function typeIn(input: Element | null, text: string): Promise<void> {
+  const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+  await act(async () => {
+    set?.call(input, text);
+    input?.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+const sheetOf = (): Element => document.querySelector(".widget-sheet") as Element;
+const drawnIn = (at: Element | null | undefined): string[] =>
+  [...(at?.querySelectorAll(".widget-preview") ?? [])].map(
+    (preview) => `${preview.getAttribute("data-shape")}:${preview.querySelector("[data-card]")?.getAttribute("data-card")}`,
+  );
+
+test("＋ on a phone lists the apps that have widgets, and an app opened shows its widgets one size at a time as the home draws them, to add the one shown", async () => {
   const kept: HomeLayout[] = [];
   const ui = cell<Ui>({ ...UI, editing: true });
-  const box = await draw({ apps: HOME_APPS, ui, arrangeHome: (home) => void kept.push(home) });
+  const offers = [...OFFERS, { ...offer("events/today", "今天", "small"), shapes: ["medium" as const, "wide" as const] }];
+  const box = await draw({
+    apps: HOME_APPS,
+    offers: offers.filter((one, at) => at !== 2),
+    ui,
+    arrangeHome: (home) => void kept.push(home),
+  });
   await act(async () => (box.querySelector(".top .add-widget") as HTMLButtonElement).click());
-  const sheet = document.querySelector(".widget-sheet");
-  expect(sheet?.querySelector(".ui-sheet-title")?.textContent).toBe("添加小组件");
-  expect(sheet?.textContent).toContain("添加到「活动」。");
-  const groups = [...(sheet?.querySelectorAll(".widget-app") ?? [])];
-  expect(groups.map((group) => group.querySelector(".widget-app-name")?.textContent)).toEqual(["活动", "广场"]);
-  const items = [...(sheet?.querySelectorAll(".widget-item") ?? [])];
-  expect(items.map((item) => item.querySelector(".widget-about")?.textContent)).toEqual([
-    "接下来大 · 接下来的内容",
-    "今天小 · 今天的内容",
-    "时刻大 · 时刻的内容",
-  ]);
-  const buttons = items.map((item) => item.querySelector<HTMLButtonElement>("button"));
-  expect(buttons.map((button) => `${button?.textContent}${button?.disabled ? "×" : ""}`)).toEqual(["已放上×", "添加", "在「分享」"]);
+  const sheet = sheetOf();
+  expect(sheet.querySelector(".ui-sheet-title")?.textContent).toBe("添加小组件");
+  expect(sheet.textContent).toContain("添加到「活动」。");
+  expect(sheet.querySelector('input[type="search"]')?.getAttribute("aria-label")).toBe("搜索小组件");
+  expect(document.activeElement).toBe(sheet);
+  const rows = (): string[] => [...sheet.querySelectorAll(".widget-app-row .widget-about")].map((row) => row.textContent ?? "");
+  expect(rows()).toEqual(["活动2 个小组件", "广场1 个小组件"]);
 
-  await act(async () => buttons[1]?.click());
+  await act(async () => (sheet.querySelector(".widget-app-row") as HTMLButtonElement).click());
+  expect(sheet.querySelector(".widget-slides-app")?.textContent).toBe("活动");
+  expect(drawnIn(sheet.querySelector(".widget-slides"))).toEqual(["large:events/next", "small:events/today", "medium:events/today"]);
+  expect(sheet.querySelector(".widget-slide [data-place]")?.getAttribute("data-place")).toBe("desk.widget");
+  expect(sheet.querySelector(".widget-preview")?.hasAttribute("inert")).toBe(true);
+  const dots = (): string[] =>
+    [...sheet.querySelectorAll(".widget-dot")].map(
+      (dot) => `${dot.getAttribute("aria-label")}${dot.hasAttribute("aria-current") ? "*" : ""}`,
+    );
+  expect(dots()).toEqual(["接下来 · 大*", "今天 · 小", "今天 · 中"]);
+  const about = (): string => sheet.querySelector(".widget-slide-about")?.textContent ?? "";
+  expect(about()).toBe("接下来接下来的内容已放上");
+  expect(sheet.querySelector<HTMLButtonElement>(".widget-add")?.disabled).toBe(true);
+
+  await act(async () => [...sheet.querySelectorAll<HTMLButtonElement>(".widget-dot")][2]?.click());
+  expect(dots()[2]).toBe("今天 · 中*");
+  expect(about()).toBe("今天今天的内容添加小组件");
+  await act(async () => sheet.querySelector<HTMLButtonElement>(".widget-add")?.click());
   expect(kept).toEqual([
     {
       pages: [
-        { id: "events", widgets: ["events/next", "events/today"] },
+        { id: "events", widgets: ["events/next", "events/today"], sizes: { "events/today": "medium" } },
         { id: "share", widgets: ["plaza/moments"] },
         { id: "city", widgets: [] },
         { id: "admin", widgets: [] },
@@ -675,6 +706,62 @@ test("＋ lists each app's widgets with their size and what they show; one there
     },
   ]);
   expect(ui.getSnapshot()).toMatchObject({ editing: true, adding: false });
+
+  await act(async () => ui.set({ ...ui.getSnapshot(), adding: true }));
+  const again = sheetOf();
+  expect(again.querySelector(".widget-slides")).toBeNull();
+  await typeIn(again.querySelector('input[type="search"]'), "时刻");
+  expect([...again.querySelectorAll(".widget-app-row .widget-about")].map((row) => row.textContent)).toEqual(["时刻广场 · 时刻的内容"]);
+  await act(async () => (again.querySelector(".widget-app-row") as HTMLButtonElement).click());
+  expect(again.querySelector(".widget-slide-about")?.textContent).toBe("时刻时刻的内容在「分享」移到这一页");
+  await act(async () => (again.querySelector(".widget-back") as HTMLButtonElement).click());
+  await typeIn(again.querySelector('input[type="search"]'), "没有的");
+  expect(again.querySelector(".widget-none")?.textContent).toBe("没有找到「没有的」相关的小组件");
+});
+
+test("＋ on a computer lists the apps beside the widgets of the one chosen, each drawn at the size picked, which one click adds; a search looks through every app", async () => {
+  const kept: HomeLayout[] = [];
+  const ui = cell<Ui>({ ...UI, editing: true });
+  const offers = [
+    ...OFFERS.filter((one) => one.id !== "events/today"),
+    { ...offer("events/today", "今天", "small"), shapes: ["medium" as const, "wide" as const] },
+  ];
+  const box = await draw({ wide: true, apps: HOME_APPS, offers, ui, arrangeHome: (home) => void kept.push(home) });
+  await act(async () =>
+    [...box.querySelectorAll<HTMLButtonElement>(".edit-bar button")].find((b) => b.textContent === "添加小组件")?.click(),
+  );
+  const sheet = sheetOf();
+  expect(sheet.classList.contains("widget-sheet-wide")).toBe(true);
+  const side = (): string[] =>
+    [...sheetOf().querySelectorAll(".widget-gallery-side .widget-app-row")].map(
+      (row) => `${row.textContent}${row.hasAttribute("aria-current") ? "*" : ""}`,
+    );
+  expect(side()).toEqual(["活动*", "广场"]);
+  expect(drawnIn(sheet.querySelector(".widget-cards"))).toEqual(["large:events/next", "small:events/today"]);
+  const card = (name: string): Element =>
+    [...sheetOf().querySelectorAll(".widget-card")].find((one) => one.querySelector(".widget-about b")?.textContent === name) as Element;
+  expect(card("接下来").querySelector<HTMLButtonElement>(".widget-pick")?.disabled).toBe(true);
+  expect(card("接下来").querySelector(".widget-on")?.textContent).toBe("已放上");
+  const sizes = card("今天").querySelectorAll<HTMLInputElement>('input[type="radio"]');
+  expect([...sizes].map((one) => `${one.parentElement?.textContent}${one.checked ? "*" : ""}`)).toEqual(["小*", "中", "宽"]);
+  expect(card("今天").querySelector("fieldset")?.getAttribute("aria-label")).toBe("「今天」的大小");
+
+  await act(async () => sizes[2]?.click());
+  expect(drawnIn(card("今天"))).toEqual(["wide:events/today"]);
+  expect(card("今天").querySelector(".widget-pick")?.getAttribute("aria-label")).toBe("添加「今天」");
+  await act(async () => card("今天").querySelector<HTMLButtonElement>(".widget-pick")?.click());
+  expect(kept[0]?.pages[0]).toEqual({ id: "events", widgets: ["events/next", "events/today"], sizes: { "events/today": "wide" } });
+
+  await act(async () => ui.set({ ...ui.getSnapshot(), adding: true }));
+  const again = sheetOf();
+  await act(async () => [...again.querySelectorAll<HTMLButtonElement>(".widget-gallery-side .widget-app-row")][1]?.click());
+  expect(side()).toEqual(["活动", "广场*"]);
+  expect(card("时刻").querySelector(".widget-on")?.textContent).toBe("在「分享」");
+  expect(card("时刻").querySelector(".widget-pick")?.getAttribute("aria-label")).toBe("把「时刻」移到这一页");
+
+  await typeIn(again.querySelector('input[type="search"]'), "内容");
+  expect(side()).toEqual(["活动", "广场"]);
+  expect(drawnIn(again.querySelector(".widget-cards"))).toEqual(["large:events/next", "small:events/today", "large:plaza/moments"]);
 });
 
 test("a page of the home is one screen: a widget added where there is no room goes on the first page that has, which is turned to and said; a size the page has no room for is not offered", async () => {
@@ -705,8 +792,8 @@ test("a page of the home is one screen: a widget added where there is no room go
   const bar = (label: string): HTMLButtonElement | undefined =>
     [...box.querySelectorAll<HTMLButtonElement>(".edit-bar button")].find((button) => button.textContent === label);
   await act(async () => bar("添加小组件")?.click());
-  const today = [...document.querySelectorAll(".widget-item")].find((item) => item.textContent?.includes("今天"));
-  await act(async () => today?.querySelector<HTMLButtonElement>("button")?.click());
+  const today = [...document.querySelectorAll(".widget-card")].find((item) => item.textContent?.includes("今天"));
+  await act(async () => today?.querySelector<HTMLButtonElement>(".widget-pick")?.click());
   expect(kept.at(-1)?.pages).toEqual([
     { id: "events", widgets: ["events/next", "events/big", "events/row"] },
     { id: "share", widgets: ["plaza/moments", "events/today"] },
@@ -716,8 +803,9 @@ test("a page of the home is one screen: a widget added where there is no room go
 
   const before = kept.length;
   await act(async () => bar("添加小组件")?.click());
-  const moments = [...document.querySelectorAll(".widget-item")].find((item) => item.textContent?.includes("时刻"));
-  await act(async () => moments?.querySelector<HTMLButtonElement>("button")?.click());
+  await act(async () => [...document.querySelectorAll<HTMLButtonElement>(".widget-gallery-side .widget-app-row")][1]?.click());
+  const moments = [...document.querySelectorAll(".widget-card")].find((item) => item.textContent?.includes("时刻"));
+  await act(async () => moments?.querySelector<HTMLButtonElement>(".widget-pick")?.click());
   expect(kept.length).toBe(before);
   expect(box.querySelector(".home-line")?.textContent).toBe("这一页放不下「时刻」");
 

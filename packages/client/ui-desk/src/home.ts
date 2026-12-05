@@ -44,6 +44,21 @@ const SHAPES: readonly WidgetShape[] = ["small", "medium", "large", "wide", "row
 export const shapesOf = (widget: DeskWidget): readonly WidgetShape[] =>
   SHAPES.filter((shape) => shape === widget.shape || widget.shapes?.includes(shape));
 
+/**
+ * The shapes a widget may be given on a screen whose grid gives each shape `spans`: one for each footprint, its own
+ * shape kept where another covers the same, so that every step changes what is seen.
+ */
+export function footprints(widget: DeskWidget, spans: ScreenGrid["spans"]): readonly WidgetShape[] {
+  const shapes = shapesOf(widget);
+  const by = new Map<string, WidgetShape>();
+  for (const shape of shapes) {
+    const key = spans(shape).join("x");
+    if (!by.has(key) || shape === widget.shape) by.set(key, shape);
+  }
+  const kept = new Set(by.values());
+  return shapes.filter((shape) => kept.has(shape));
+}
+
 function shaped(offer: WidgetOffer, chosen: string | undefined): WidgetOffer {
   const shapes = shapesOf(offer);
   if (shapes.length < 2) return offer;

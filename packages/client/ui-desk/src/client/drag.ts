@@ -1,5 +1,5 @@
 import { type MouseEvent, type PointerEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { fitsOn, type ScreenGrid, type ShownPage, shapesOf } from "../home.ts";
+import { fitsOn, footprints, type ScreenGrid, type ShownPage } from "../home.ts";
 import type { WidgetOffer, WidgetShape } from "../model.ts";
 
 /** How many columns and rows of a page a widget of this shape covers, where the home is drawn. */
@@ -92,16 +92,6 @@ function follow(d: Moving): void {
   const r = d.el.getBoundingClientRect();
   d.shift = { x: d.at.x - d.grab.x - (r.left - d.shift.x), y: d.at.y - d.grab.y - (r.top - d.shift.y) };
   d.el.style.translate = `${d.shift.x}px ${d.shift.y}px`;
-}
-
-function distinct(shapes: readonly WidgetShape[], current: WidgetShape, spans: Spans): readonly WidgetShape[] {
-  const by = new Map<string, WidgetShape>();
-  for (const shape of shapes) {
-    const key = spans(shape).join("x");
-    if (!by.has(key) || shape === current) by.set(key, shape);
-  }
-  const kept = new Set(by.values());
-  return shapes.filter((shape) => kept.has(shape));
 }
 
 /**
@@ -210,7 +200,7 @@ export function useArrange(pages: readonly ShownPage[], editing: boolean, grid: 
         on.map((one) => (one.id === widget.id ? { ...one, shape } : one)),
         grid,
       );
-    return distinct(shapesOf(widget), widget.shape, spans).filter(room);
+    return footprints(widget, spans).filter(room);
   };
 
   const nearest = (s: Sizing, width: number, height: number): WidgetShape => {
